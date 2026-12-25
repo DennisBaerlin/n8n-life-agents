@@ -20,8 +20,8 @@
 --   interest_rate, interest_rate_fixed_until, term_end_date, monthly_annuity, schedule_day_of_month, effective_from,
 --   original_amount, disbursement_date, status, notes.
 --   RUECKGABE: {ok:true, loan_id, recurring_payment_id (Kopf), split, previous_id (nur bei Split), effective_from (nur
---   bei Raten-/Tagesaenderung, ebenso previous_amount = bisherige Rate, later_planned und card_lines aus
---   fn_change_owned_terms), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
+--   bei Raten-/Tagesaenderung, ebenso previous_amount = bisherige Rate, previous_planned = true, wenn sie selbst erst geplant war,
+--   later_planned und card_lines aus fn_change_owned_terms; derselbe Abbuchungstag ist keine Aenderung), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
 --   effective (aufgeloeste relative Daten)}.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), neg. Zins, Rate<=0, aktiv ohne Rate, Rate ohne ersten Termin, unbekannter status, paid_off mit Restschuld -> code use_settle_tool (tool_settle_loan bucht die Abloese), wirksame Rate unter
 --   dem Monatszins der Restschuld -> {interest, payment}, Ursprungswerte bei frischem Kredit / Datum in der Zukunft /
@@ -89,6 +89,7 @@ BEGIN
     IF v_rp IS NOT NULL AND (v_annuity IS NOT NULL OR v_dom IS NOT NULL) THEN
         v_tgt := finance.fn_recurring_change_target(v_rp, v_eff_from);
         IF NOT (v_tgt->>'ok')::boolean THEN RETURN v_tgt; END IF;
+        v_dom := NULLIF(v_dom, (v_tgt->>'dom')::smallint);   -- derselbe Tag ist keine Aenderung
     END IF;
     SELECT abs(amount) INTO v_cur_amount FROM finance.recurring_payments
      WHERE id = COALESCE((v_tgt->>'id')::int, finance.fn_recurring_current(v_rp, COALESCE(v_eff_from, v_today)));
@@ -194,8 +195,7 @@ BEGIN
          OR v_eff_status IS DISTINCT FROM v_loan.status
          OR COALESCE(NULLIF(p->>'notes', ''), v_loan.notes) IS DISTINCT FROM v_loan.notes
          OR (v_annuity IS NOT NULL AND v_annuity IS DISTINCT FROM v_cur_amount)
-         OR (v_dom IS NOT NULL AND v_dom IS DISTINCT FROM (SELECT schedule_day_of_month FROM finance.recurring_payments
-                                                            WHERE id = (v_tgt->>'id')::int))) THEN
+         OR v_dom IS NOT NULL) THEN
         RETURN jsonb_build_object('ok', false, 'no_change', true,
             'reason', 'Nothing to change: the loan already has exactly these values - the earlier change is saved. '
                    || 'Do not call tool_set_loan again for it.');
@@ -260,6 +260,7 @@ BEGIN
         || jsonb_strip_nulls(jsonb_build_object(
                'split', v_chg->'split', 'previous_id', v_chg->'previous_id', 'effective_from', v_chg->'effective_from',
                'previous_amount', CASE WHEN v_chg <> '{}'::jsonb THEN v_cur_amount END,
+               'previous_planned', CASE WHEN v_chg <> '{}'::jsonb THEN v_tgt->'planned' END,
                'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines'))
         || jsonb_build_object('balance_at_fixed_until', v_ov.balance_at_fixed_until_projected,
                               'balance_at_term_end', v_ov.balance_at_term_end_projected,

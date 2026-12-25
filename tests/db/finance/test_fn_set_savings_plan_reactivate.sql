@@ -122,7 +122,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL savings plan reactivate [P6 davor]: % | %', r, pg_temp.due('__ssr_p5b__'); END IF;
   PERFORM pg_temp.mkplan('__ssr_p6__', true, true);
   r := pg_temp.setplan('__ssr_p6__', jsonb_build_object('status', 'active', 'valid_from', pg_temp.m(5)));
-  IF pg_temp.due('__ssr_p6__') IS DISTINCT FROM pg_temp.soll(v_chg, pg_temp.m(5)) OR pg_temp.notes(r) <> '' OR (r->>'first_due')::date IS DISTINCT FROM pg_temp.m(5) THEN
+  IF pg_temp.due('__ssr_p6__') IS DISTINCT FROM pg_temp.soll(v_chg, pg_temp.m(5)) OR pg_temp.notes(r) <> '' OR (r->>'first_due')::date IS DISTINCT FROM pg_temp.m(5)
+     OR (r->>'first_due_amount')::numeric IS DISTINCT FROM 200 THEN
     RAISE EXCEPTION 'FAIL savings plan reactivate [P6 danach]: % | %', r, pg_temp.due('__ssr_p6__'); END IF;
   -- pausiert mit kuenftigem Ende, Neustart erst nach diesem Ende: bis dahin bleibt er pausiert
   PERFORM pg_temp.mkplan('__ssr_p6b__', false, false);

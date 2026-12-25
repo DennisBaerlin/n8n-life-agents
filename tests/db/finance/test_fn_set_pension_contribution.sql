@@ -348,6 +348,53 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT count(*) FROM finance.recurring_payments) <> v_n OR pg_temp.due(i) <> '20 20 20 20 20 20 20'
      OR pg_temp.notes(r) <> '' OR r ? 'first_due' THEN
     RAISE EXCEPTION 'FAIL pension reactivate [R9 laeuft schon]: % | %', r, pg_temp.due(i); END IF;
-  RAISE NOTICE 'PASS set_pension [wieder aktiv: geschlossen, geplante Aenderung, pausiert, neuer Beitrag, Rollback, Altbestand]';
+
+  -- R10 der Stichtag der geplanten Aenderung lag zwischen Ende und Wieder-Aktivieren: ihr Betrag gilt, die Antwort nennt ihn
+  i := pg_temp.mkpen('__spc_r10__', a, true, true);
+  UPDATE finance.recurring_payments SET valid_to = pg_temp.m(-1) + 4 WHERE id = (SELECT predecessor_id FROM finance.recurring_payments WHERE id = pg_temp.rp(i));
+  UPDATE finance.recurring_payments SET valid_from = pg_temp.m(-1) + 9, valid_to = pg_temp.m(-1) + 9 WHERE id = pg_temp.rp(i);
+  r := pg_temp.setpen(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '25 25 25 25 25 25 25' OR pg_temp.notes(r) <> ''
+     OR (r->>'next_due')::date IS DISTINCT FROM finance.fn_recurring_next_open(pg_temp.rp(i), core.fn_today()) OR (r->>'next_due_amount')::numeric IS DISTINCT FROM 25 THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R10 Stichtag verstrichen]: % | %', r, pg_temp.due(i); END IF;
+
+  -- R11 heute gebucht, heute geschlossen, wieder aktiv mit 30 ab heute: ablehnen und nichts schreiben (sonst liefe still der alte
+  -- Beitrag weiter); ohne Datum gelten 30 ab der naechsten Abbuchung
+  i := (finance.fn_create_pension(jsonb_build_object('name', '__spc_r11__', 'pension_type', 'private', 'contribution_amount', 20, 'schedule_unit', 'month',
+         'first_payment_date', core.fn_today(), 'debit_account_id', a))->>'pension_id')::int;
+  r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', pg_temp.rp(i), 'due_date', core.fn_today()));
+  r := finance.fn_close_pension('{"pension_name":"__spc_r11__"}');
+  SELECT count(*) INTO v_n FROM finance.recurring_payments;
+  r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 30, 'effective_from', core.fn_today()));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'already_booked' OR r->>'reason' LIKE '%lready planned%'
+     OR (SELECT count(*) FROM finance.recurring_payments) <> v_n OR pg_temp.due(i) <> '- - - - - - -' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R11 ab heute]: % | %', r, pg_temp.due(i); END IF;
+  r := pg_temp.setpen(i, '{"status":"active","contribution_amount":30}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '30 30 30 30 30 30 30' OR r ? 'previous_planned' OR r ? 'later_planned'
+     OR (r->>'previous_contribution_amount')::numeric IS DISTINCT FROM 20 OR r ? 'next_due' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R11 ohne Datum]: % | %', r, pg_temp.due(i); END IF;
+
+  -- R12 zwei Monate pausiert: die Termine der Pause werden nicht nachgefordert und stehen auf der Karte, was davor offen war, bleibt offen
+  i := (finance.fn_create_pension(jsonb_build_object('name', '__spc_r12__', 'pension_type', 'private', 'contribution_amount', 20, 'schedule_unit', 'month',
+         'first_payment_date', pg_temp.m(-3) + 9, 'debit_account_id', a))->>'pension_id')::int;
+  r := pg_temp.setpen(i, '{"status":"paused"}');
+  UPDATE finance.recurring_payments SET paused_since = pg_temp.m(-2) + 1 WHERE id = pg_temp.rp(i);
+  r := pg_temp.setpen(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 20 20 20 20 20'
+     OR (SELECT string_agg(o.due_date::text, ' ') FROM finance.fn_recurring_due_open(pg_temp.m(-4), core.fn_today() - 1) o WHERE o.recurring_payment_id = pg_temp.rp(i))
+        IS DISTINCT FROM (pg_temp.m(-3) + 9)::text
+     OR NOT EXISTS (SELECT 1 FROM finance.recurring_payment_skips s WHERE s.recurring_payment_id = pg_temp.rp(i) AND s.due_date = pg_temp.m(-1) + 9 AND s.paused)
+     OR r->'card_lines'->0->>'value' IS DISTINCT FROM 'finance.note.recurring_skipped' OR (r->>'next_due')::date < core.fn_today() THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R12 Pause ueber Monate]: % | %', r,
+      (SELECT string_agg(o.due_date::text, ' ') FROM finance.fn_recurring_due_open(pg_temp.m(-4), core.fn_today() - 1) o WHERE o.recurring_payment_id = pg_temp.rp(i)); END IF;
+
+  -- R13 wieder aktiv mit neuem Beitrag erst ab einem spaeteren Tag: beide Termine mit Betrag
+  i := pg_temp.mkpen('__spc_r13__', a, false, true);
+  r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 22, 'effective_from', pg_temp.m(4)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 20 22 22 22 22' OR (r->>'first_due')::date IS DISTINCT FROM pg_temp.m(4)
+     OR (r->>'next_due')::date IS DISTINCT FROM finance.fn_recurring_next_open(pg_temp.rp(i), core.fn_today()) OR (r->>'next_due')::date > pg_temp.m(1)
+     OR (r->>'next_due_amount')::numeric IS DISTINCT FROM 20 THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R13 spaeterer Beitrag]: % | %', r, pg_temp.due(i); END IF;
+  RAISE NOTICE 'PASS set_pension [wieder aktiv: geschlossen, geplante Aenderung, pausiert, neuer Beitrag, Rollback, Altbestand, Stichtag verstrichen, heute gebucht, Pause ueber Monate, spaeterer Beitrag]';
 END $$;
 ROLLBACK;

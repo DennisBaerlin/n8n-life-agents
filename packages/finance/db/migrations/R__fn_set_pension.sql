@@ -7,14 +7,15 @@
 --     - contribution_amount je Abbuchung, roh und positiv -> fn_change_owned_terms: Korrektur direkt nach der Anlage
 --       oder an einer geplanten Aenderung in place, sonst neues Glied ab effective_from (Default: naechster noch nicht erledigter Termin) -- der alte Beitrag
 --       bleibt Historie, ein ueberfaelliger offener Termin behaelt seinen Betrag. Gleicher Beitrag im gleichen Rhythmus
---       = keine Aenderung. Ein neuer Rhythmus nur zusammen mit dem Betrag.
+--       = keine Aenderung. Ein neuer Rhythmus nur zusammen mit dem Betrag; nur die Einheit genannt ("monatlich") = Intervall 1.
 --     - Beitrag 0 gibt es nicht: beitragsfrei stellen = status 'paused' (eine Adresse).
 --     - Vorsorge ohne Beitrag (recurring_payment_id NULL): der Beitrag legt die Kette an -- effective_from = erste
 --       Abbuchung und debit_account_id sind dann Pflicht, Rhythmus Default 1 x Monat (wie fn_create_pension).
 --     - Ist schon eine Aenderung geplant, korrigiert ein Beitrag ohne effective_from diese; mehrere oder ein Tag davor -> code
 --       planned_change (fn_recurring_change_target).
 --   Status-Kaskade ueber alle Glieder der Beitrags-Kette: status in ('paused','paid_out') -> 'paused' (Beitrag verlaesst
---   den Cashflow); status='active' -> der Beitrag laeuft wieder, auch ein beendeter (fn_close_pension; fn_resume_owned_chain).
+--   den Cashflow); status='active' -> der Beitrag laeuft wieder, auch ein beendeter (fn_close_pension; fn_resume_owned_chain);
+--   Termine einer Pause werden nicht nachgefordert.
 --   status='active' + Beitrag im selben Aufruf: erst reaktivieren, dann der Beitrag.
 --   Namen: eine Umbenennung fuehrt 'AV-Beitrag <Name>' an der Beitrags-Kette mit.
 --   Eingabe jsonb: pension_id (im n8n via fn_resolve_pension aufgeloest), name, provider,
@@ -24,9 +25,11 @@
 --   RUECKGABE: {ok:true, pension_id, recurring_payment_id (Kopf der Beitrags-Kette, nach einem Reaktivieren die Folge-Zeile),
 --   effective (aufgeloeste relative Daten; mit current_value auch das gespeicherte value_updated_at)}; nur bei geaendertem
 --   oder erstem Beitrag zusaetzlich split, previous_id (nur Split), first_due (erster Termin mit dem neuen Beitrag),
---   contribution_amount (je Abbuchung), monthly_contribution (Monatswert), previous_contribution_amount (Beitrag davor am
---   Stichtag; fehlt beim ersten Beitrag), later_planned und card_lines (fn_change_owned_terms). Laeuft der Beitrag wieder:
---   first_due (naechste Abbuchung), later_planned und card_lines auch ohne Beitragsaenderung (fn_resumed_chain_fold).
+--   contribution_amount (je Abbuchung), monthly_contribution (Monatswert), schedule_interval + schedule_unit (wirksamer Rhythmus),
+--   previous_contribution_amount (Beitrag davor am Stichtag; fehlt beim ersten Beitrag), previous_planned (true: er war selbst erst
+--   geplant), later_planned und card_lines (fn_change_owned_terms). Laeuft der Beitrag wieder: first_due (naechste Abbuchung),
+--   later_planned und card_lines auch ohne Beitragsaenderung (fn_resumed_chain_fold), dazu next_due + next_due_amount (naechste Abbuchung
+--   und ihr Betrag), ausser ein neuer Beitrag gilt schon ab dieser.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), current_value<0, unbekannter status/Rhythmus,
 --   gesetzliche Rente mit Monatsrente/Wert oder als zweite aktive der Person, Beitrag <= 0, Rhythmus/Stichtag ohne Beitrag,
 --   Konto ausser beim ersten Beitrag, Beitrag an einer nicht aktiven Vorsorge, erster Beitrag ohne effective_from/Konto
@@ -89,7 +92,8 @@ BEGIN
         RETURN jsonb_build_object('ok', false,
             'reason', 'The payment interval (schedule_interval) must be a whole number of at least 1, got "' || (p->>'schedule_interval') || '".');
     END IF;
-    v_interval := NULLIF(btrim(p->>'schedule_interval'), '')::smallint;
+    v_interval := COALESCE(NULLIF(btrim(p->>'schedule_interval'), '')::smallint,
+                           CASE WHEN v_unit IS NOT NULL THEN 1 END);   -- nur "monatlich" genannt = jeden Monat
 
     -- Korrigierbar: Wert darf nicht negativ sein.
     IF v_cv IS NOT NULL AND v_cv < 0 THEN
@@ -206,7 +210,12 @@ BEGIN
             v_chg := jsonb_build_object('split', false);
         ELSIF v_contrib IS NOT NULL THEN
             -- verglichen wird mit dem Glied, das gemeint ist: eine geplante Aenderung, nach einem Reaktivieren die Folge-Zeile
-            SELECT * INTO v_cur FROM finance.recurring_payments WHERE id = (finance.fn_recurring_change_target(v_rp, v_eff)->>'id')::int;
+            v_tgt := finance.fn_recurring_change_target(v_rp, v_eff);
+            IF NOT (v_tgt->>'ok')::boolean THEN
+                v_chg := v_tgt;
+                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'change target refused';
+            END IF;
+            SELECT * INTO v_cur FROM finance.recurring_payments WHERE id = (v_tgt->>'id')::int;
             IF v_contrib <> abs(v_cur.amount) OR COALESCE(v_interval, v_cur.schedule_interval) <> v_cur.schedule_interval
                OR COALESCE(v_unit, v_cur.schedule_unit) <> v_cur.schedule_unit THEN
                 v_chg := finance.fn_change_owned_terms(v_rp, v_eff, -v_contrib, v_interval, v_unit, NULL);
@@ -214,7 +223,7 @@ BEGIN
                     RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = COALESCE(v_chg->>'reason', 'contribution change refused');
                 END IF;
                 v_rp := (v_chg->>'recurring_payment_id')::int;
-                v_chg := v_chg || jsonb_build_object('previous_contribution_amount', abs(v_cur.amount));
+                v_chg := v_chg || jsonb_build_object('previous_contribution_amount', abs(v_cur.amount), 'previous_planned', v_tgt->'planned');
             END IF;
         END IF;
     EXCEPTION WHEN SQLSTATE 'FN001' THEN
@@ -226,14 +235,18 @@ BEGIN
                    'split', v_chg->'split', 'previous_id', v_chg->'previous_id',
                    'first_due', COALESCE(v_chg->'first_due', to_jsonb(finance.fn_recurring_first_due(r.id))),
                    'contribution_amount', abs(r.amount), 'monthly_contribution', abs(r.monthly_equivalent),
+                   'schedule_interval', r.schedule_interval, 'schedule_unit', r.schedule_unit, 'previous_planned', v_chg->'previous_planned',
                    'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines',
                    'previous_contribution_amount', v_chg->'previous_contribution_amount'))
           INTO v_post FROM finance.recurring_payments r
          WHERE r.id = finance.fn_recurring_current(v_rp, COALESCE((v_chg->>'effective_from')::date, v_today));   -- der Kopf kann eine spaetere Aenderung sein
     END IF;
 
-    -- wieder aufgenommen: Hinweise fuer Karte und Antwort; first_due einer Beitragsaenderung geht vor
-    v_post := v_post || finance.fn_resumed_chain_fold(v_resume, v_chg, false) || jsonb_strip_nulls(jsonb_build_object('first_due', v_post->'first_due'));
+    -- wieder aufgenommen: Hinweise fuer Karte und Antwort. first_due einer Beitragsaenderung geht vor; eine Abbuchung davor steht in next_due
+    v_resume := finance.fn_resumed_chain_fold(v_resume, v_chg, false);
+    v_post   := v_post || (v_resume - 'first_due_amount') || jsonb_strip_nulls(jsonb_build_object('first_due', v_post->'first_due'))
+             || CASE WHEN v_post ? 'first_due' AND (v_post->>'first_due')::date <= (v_resume->>'first_due')::date THEN '{}'::jsonb
+                     ELSE jsonb_strip_nulls(jsonb_build_object('next_due', v_resume->'first_due', 'next_due_amount', v_resume->'first_due_amount')) END;
 
     RETURN jsonb_build_object('ok', true, 'pension_id', v_id, 'recurring_payment_id', v_rp) || v_post
         || jsonb_build_object('effective', COALESCE(v_dates->'resolved', '{}'::jsonb)

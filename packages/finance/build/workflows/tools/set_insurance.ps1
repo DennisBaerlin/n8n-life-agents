@@ -31,7 +31,7 @@ function Build-SetInsurance {
     # Den wirksamen Beitrag je Abbuchung + Jahreswert + Stichtag zeigt die Karte aus dem Probelauf (r.*).
     $preview = Build-Pg 'Preview Rate' @(880, 0) `
         "=SELECT r IS NULL AND (f->>'ok')::boolean AS ok, COALESCE(r, f->>'reason') AS reason, (f->>'coverage_amount')::numeric AS coverage_amount FROM finance.fn_insurance_fields(`$1::jsonb) AS f, finance.fn_enum_reason('finance.insurance_status'::regtype, (`$1::jsonb)->>'status', 'status') AS r;" `
-        ([ordered]@{ premium_amount = '$(''Start'').item.json.premium_amount'; annual_premium = '$(''Start'').item.json.annual_premium'; coverage_amount = '$(''Start'').item.json.coverage_amount'; claim_deadline_hours = '$(''Start'').item.json.claim_deadline_hours'; insurance_type = '$(''Start'').item.json.insurance_type'; status = '$(''Start'').item.json.status'; schedule_interval = '($(''Start'').item.json.schedule_interval || $(''Read Current'').item.json.schedule_interval)'; schedule_unit = '($(''Start'').item.json.schedule_unit || $(''Read Current'').item.json.schedule_unit)' })
+        ([ordered]@{ premium_amount = '$(''Start'').item.json.premium_amount'; annual_premium = '$(''Start'').item.json.annual_premium'; coverage_amount = '$(''Start'').item.json.coverage_amount'; claim_deadline_hours = '$(''Start'').item.json.claim_deadline_hours'; insurance_type = '$(''Start'').item.json.insurance_type'; status = '$(''Start'').item.json.status'; schedule_interval = '($(''Start'').item.json.schedule_interval || ($(''Start'').item.json.schedule_unit ? 1 : $(''Read Current'').item.json.schedule_interval))'; schedule_unit = '($(''Start'').item.json.schedule_unit || $(''Read Current'').item.json.schedule_unit)' })
     $ifFields = Build-If 'Fields ok?' @(1100, -120) "={{ `$('Preview Rate').item.json.ok }}" 'true' 'equals' 'boolean'
     $errFields = Build-ToolError 'Invalid values' @(1320, -240) "={{ `$('Preview Rate').item.json.reason }}"
 
@@ -56,7 +56,7 @@ function Build-SetInsurance {
     # Der Probelauf laeuft nach Preview Rate / Fields ok?.
     $wg = New-FnWriteGate -Fn 'finance.fn_set_insurance' -DryPos @(1100, 0) -WritePos @(2420, 0) `
         -WriteName 'Set insurance (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, r->>'later_planned' AS later_planned" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'later_planned' AS later_planned" `
         -Params ([ordered]@{
             insurance_id          = '$(''Resolve Insurance'').item.json.id'
             name                  = '$(''Start'').item.json.new_name'
@@ -90,12 +90,12 @@ function Build-SetInsurance {
         (New-HitlLine 'finance.label.insurance'           "$S.insurance_name")
         (New-HitlLine 'finance.label.new_name'            "$S.new_name" -If "$S.new_name")
         # alt und neu aus dem Probelauf: "alt" kann eine geplante Aenderung sein; ohne Aenderung liefert er nichts, die Zeilen entfallen
-        (New-HitlLine 'finance.label.rate_per_debit'      "'finance.tpl.change'" -Kind tpl -If "$D.premium_amount" -Params @{
+        (New-HitlLine 'finance.label.rate_per_debit'      "($D.previous_planned ? 'finance.tpl.change_planned' : 'finance.tpl.change')" -Kind tpl -If "$D.premium_amount" -Params @{
             from = (New-HitlValue -Kind money -Value "$D.previous_premium_amount" -EurByModel)
             to   = (New-HitlValue -Kind money -Value "$D.premium_amount" -EurByModel) })
-        # Intervall ohne neue Angabe = das gespeicherte (wie Preview und fn_set_insurance), sonst stuende "monatlich" fuer alle 3 Monate
-        (Get-FinanceRhythmLine -Label 'finance.label.payment_mode' -Interval "($S.schedule_interval || $R.schedule_interval)" -Unit "$S.schedule_unit" -If "$S.schedule_unit")
-        (New-HitlLine 'finance.label.annual_contribution' "'finance.tpl.change'" -Kind tpl -If "$D.premium_amount" -Params @{
+        # wirksamer Rhythmus aus dem Probelauf: genannt oder anders als der laufende (Korrektur einer geplanten Aenderung)
+        (Get-FinanceRhythmLine -Label 'finance.label.payment_mode' -Interval "$D.schedule_interval" -Unit "$D.schedule_unit" -If (Get-FinanceRhythmIf $S $R $D))
+        (New-HitlLine 'finance.label.annual_contribution' "($D.previous_planned ? 'finance.tpl.change_planned' : 'finance.tpl.change')" -Kind tpl -If "$D.premium_amount" -Params @{
             from = (New-HitlValue -Kind money -Value "$D.previous_annual_premium" -EurByModel)
             to   = (New-HitlValue -Kind money -Value "$D.annual_premium" -EurByModel) })
         (New-HitlLine 'finance.label.effective_from'      "$D.effective_from" -Kind date -If "($hasPrem || $S.schedule_day_of_month)" -OmitEmpty)
@@ -110,7 +110,7 @@ function Build-SetInsurance {
         (New-HitlLine 'core.label.status'                 "'finance.tpl.change'" -Kind tpl -If "$S.status" -Params @{
             from = (New-HitlValue -Kind enum -Value "$R.status" -Enum 'finance.enum.insurance_status')
             to   = (New-HitlValue -Kind enum -Value "$S.status" -Enum 'finance.enum.insurance_status') })
-        (New-HitlLine 'finance.label.next_payment'        "$D.first_due" -Kind date -If "$D.first_due")   # nur wenn der Beitrag wieder laeuft
+        (Get-FinanceNextDueLine 'finance.label.next_payment' "$D.first_due" "$D.first_due_amount")   # nur wenn der Beitrag wieder laeuft
         (New-HitlLine 'finance.label.valid_to'            (Get-DryEffectiveExpr 'valid_to') -Kind date -If "$S.valid_to")
         (New-HitlLine 'core.label.note'                   "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'finance.note.set_insurance_pause' -If "($S.status == 'cancelled' || $S.status == 'expired')")
@@ -135,6 +135,7 @@ function Build-SetInsurance {
         ,@('recurring_payment_id', "={{ `$('Set insurance (atomic)').item.json.recurring_payment_id }}", 'number')
         ,@('effective_from', "={{ `$('Set insurance (atomic)').item.json.effective_from }}", 'string')
         ,@('first_due', "={{ `$('Set insurance (atomic)').item.json.first_due }}", 'string')
+        ,@('first_due_amount', "={{ `$('Set insurance (atomic)').item.json.first_due_amount }}", 'number')
         ,@('later_planned', "={{ `$('Set insurance (atomic)').item.json.later_planned }}", 'string')
     )
 
@@ -144,7 +145,7 @@ function Build-SetInsurance {
 
     $stickyGen = Build-Sticky 'DB-Automatik Beitrags-Kette' @(2420, -280) `
         'Eine Quelle: Beitrags-Kette (WP2)' `
-        'Beitrag, Rhythmus, Tag und Vertragsende stehen nur an der Beitrags-Kette. Neuer Beitrag/Rhythmus/Tag -> fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from (Default nächster offener Termin), der alte Beitrag bleibt Historie. status=cancelled/expired -> Kette endet zum Vertragsende (paused erst, wenn erreicht). status=active -> Beendetes läuft ab heute wieder, ein künftiges Ende entfällt (fn_resume_owned_chain). Umbenennung führt Versicherung <Name> an allen Gliedern mit. Police ohne Beitrag: ein Beitrag legt die Kette neu an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account), wie beim Kredit ohne Rate. WS-0b (estate): die optionalen Nachlass-Felder insurance_type (geschlossene Liste, CHECK=Backstop) / beneficiary / coverage_amount / claim_deadline_hours werden partiell mitgesetzt (leer=unverändert) und vom estate-Paket über finance.fn_insurance_register() (Oberfläche A) gelesen.' 220 480
+        'Beitrag, Rhythmus, Tag und Vertragsende stehen nur an der Beitrags-Kette. Neuer Beitrag/Rhythmus/Tag -> fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from (Default nächster offener Termin), der alte Beitrag bleibt Historie. status=cancelled/expired -> Kette endet zum Vertragsende (paused erst, wenn erreicht). status=active -> Beendetes läuft ab heute wieder, ein künftiges Ende entfällt (fn_resume_owned_chain); die Karte nennt die nächste Zahlung mit Betrag. Umbenennung führt Versicherung <Name> an allen Gliedern mit. Police ohne Beitrag: ein Beitrag legt die Kette neu an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account), wie beim Kredit ohne Rate. WS-0b (estate): die optionalen Nachlass-Felder insurance_type (geschlossene Liste, CHECK=Backstop) / beneficiary / coverage_amount / claim_deadline_hours werden partiell mitgesetzt (leer=unverändert) und vom estate-Paket über finance.fn_insurance_register() (Oberfläche A) gelesen.' 220 480
 
     $stickyOk = Build-Sticky 'Write ok? (korrigierbare Ablehnung)' @(2860, -240) `
         'fn-Rückgabe {ok:false, reason}' `

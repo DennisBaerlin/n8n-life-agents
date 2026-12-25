@@ -33,7 +33,7 @@ function Build-SetSavingsPlan {
     # - valid_to gesetzt: Ende am Kopf der Kette, siehe Sticky 'Künftiges Ende'
     $wg = New-FnWriteGate -Fn 'finance.fn_set_savings_plan' -DryPos @(440, 0) -WritePos @(1760, 0) `
         -WriteName 'Set plan (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'savings_plan_id')::int AS savings_plan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'split')::boolean AS split, COALESCE(r->'savings_squeeze'->>'note', '') AS savings_squeeze, COALESCE(r->'savings_funding'->>'note', '') AS savings_funding, r->>'last_execution' AS last_execution, r->>'first_due' AS first_due, r->>'later_planned' AS later_planned, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'savings_plan_id')::int AS savings_plan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'split')::boolean AS split, COALESCE(r->'savings_squeeze'->>'note', '') AS savings_squeeze, COALESCE(r->'savings_funding'->>'note', '') AS savings_funding, r->>'last_execution' AS last_execution, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'later_planned' AS later_planned, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
         -Params ([ordered]@{
             handoff_task_id       = '$(''Start'').item.json.handoff_task_id'   # vereinbarte Plan-Aufgabe: finance.fn_with_handoff prueft + schliesst sie im selben Write
             chat_id               = '$(''Start'').item.json.chat_id'           # Person der Plan-Aufgabe (nie LLM)
@@ -73,7 +73,7 @@ function Build-SetSavingsPlan {
         (New-HitlLine 'core.label.status'                "'finance.tpl.change'" -Kind tpl -If "$S.status" -Params @{
             from = (New-HitlValue -Kind enum -Value "$R.plan_status" -Enum 'finance.enum.status')
             to   = (New-HitlValue -Kind enum -Value "$S.status" -Enum 'finance.enum.status') })
-        (New-HitlLine 'finance.label.next_execution'     "$Y.first_due" -Kind date -If "$Y.first_due")   # nur wenn der Plan wieder laeuft
+        (Get-FinanceNextDueLine 'finance.label.next_execution' "$Y.first_due" "$Y.first_due_amount" -Currency "$R.currency")   # nur wenn der Plan wieder laeuft
         (New-HitlLine 'finance.label.asset_class'        "'finance.tpl.asset_class_from_next'" -Kind tpl -Params @{ value = "$S.asset_class" } -If "$S.asset_class")
         (New-HitlLine 'finance.label.last_execution'     "$Y.last_execution" -Kind date -If "$S.valid_to")
         (New-HitlLine 'finance.label.new_note'           "$S.notes" -If "$S.notes")
@@ -102,6 +102,7 @@ function Build-SetSavingsPlan {
         ,@('savings_funding', "={{ `$('Set plan (atomic)').item.json.savings_funding }}", 'string')
         ,@('last_execution', "={{ `$('Set plan (atomic)').item.json.last_execution || '' }}", 'string')
         ,@('first_due', "={{ `$('Set plan (atomic)').item.json.first_due || '' }}", 'string')
+        ,@('first_due_amount', "={{ `$('Set plan (atomic)').item.json.first_due_amount }}", 'number')
         ,@('later_planned', "={{ `$('Set plan (atomic)').item.json.later_planned || '' }}", 'string')
     )
 

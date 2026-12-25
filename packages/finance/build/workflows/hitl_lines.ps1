@@ -48,6 +48,20 @@ function Get-FinanceRhythmLine {
         unit     = (New-HitlValue -Kind enum -Value $u -Enum 'finance.enum.schedule_unit') }
 }
 
+# Bedingung der Rhythmus-Zeile beim Aendern eines Beitrags (Versicherung, Vorsorge): Der Probelauf ($D) nennt den wirksamen Rhythmus
+# nur bei geaendertem Beitrag; gezeigt wird er, wenn der Nutzer einen nennt ($S) oder er vom laufenden ($R) abweicht.
+function Get-FinanceRhythmIf {
+    param([Parameter(Mandatory)][string]$S, [Parameter(Mandatory)][string]$R, [Parameter(Mandatory)][string]$D)
+    "($D.schedule_unit && ($S.schedule_unit || $S.schedule_interval || ($R.schedule_unit && ($D.schedule_unit !== $R.schedule_unit || Number($D.schedule_interval) !== Number($R.schedule_interval)))))"
+}
+
+# "Naechste Zahlung/Ausfuehrung: 20,00 EUR am 01.02.2027" nach dem Wieder-Aktivieren; Termin und Betrag aus dem Probelauf.
+function Get-FinanceNextDueLine {
+    param([Parameter(Mandatory)][string]$Label, [Parameter(Mandatory)][string]$Date, [Parameter(Mandatory)][string]$Amount, [string]$Currency)
+    $money = if ($Currency) { New-HitlValue -Kind money -Value $Amount -Currency $Currency } else { New-HitlValue -Kind money -Value $Amount -EurByModel }
+    New-HitlLine $Label "'finance.tpl.amount_on_date'" -Kind tpl -If $Date -Params @{ amount = $money; date = (New-HitlValue -Kind date -Value $Date) }
+}
+
 # Zins-Kadenz in Klartext (keine Codes wie "ACT/365" oder "-1" auf der Karte) — eine Definition
 # fuer die Konto-Karte (Einzel-Tool + Import) und die Karte von tool_set_account_interest. Werte als JS-Ausdruecke:
 # Unit/Interval/Dom/Pdom = die Kadenz, die der Write schreibt (Konto: Eingabe, von fn_create_account unveraendert

@@ -64,7 +64,7 @@ function Build-SetLoan {
         (New-HitlLine 'finance.label.new_name'        "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'finance.label.borrower_person' "($P.full_name || $S.borrower_person)" -If "$S.borrower_person")
         (New-HitlLine 'finance.label.interest_rate'   "'finance.tpl.percent_change'" -Kind tpl -Params @{ from = "$R.interest_rate"; to = "$S.interest_rate" } -If "$S.interest_rate")
-        (New-HitlLine 'finance.label.monthly_instalment'    "'finance.tpl.change'" -Kind tpl -If "$S.monthly_annuity" -Params @{
+        (New-HitlLine 'finance.label.monthly_instalment'    "($D.previous_planned ? 'finance.tpl.change_planned' : 'finance.tpl.change')" -Kind tpl -If "$S.monthly_annuity" -Params @{
             from = (New-HitlValue -Kind money -Value "($D.previous_amount || $R.monthly_annuity)" -EurByModel)   # kann eine geplante Rate sein
             to   = (New-HitlValue -Kind money -Value "$S.monthly_annuity" -EurByModel) })
         (New-HitlLine 'finance.label.debit_day'       $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" } -If "$S.schedule_day_of_month")

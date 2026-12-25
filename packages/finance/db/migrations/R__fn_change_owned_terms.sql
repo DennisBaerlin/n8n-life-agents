@@ -7,7 +7,7 @@
 --     das leere Glied und wirkte nie.
 --   Args und Vorzeichen wie fn_change_owned_recurring. Rueckgabe: deren Felder (effective_from = Stichtag, auch wenn das Glied danach
 --   entfaellt), dazu first_due (nur wenn es entfiel: erster Termin ab dem Stichtag), later_planned und card_lines (entfallene und
---   spaetere Aenderungen) | {ok:false, ...}: dann rollt der Aufrufer zurueck, wenn er selbst schon geschrieben hat.
+--   spaetere Aenderungen) | {ok:false, ...}: nichts geschrieben, auch das Aufraeumen am Kopf ist zurueckgerollt (SQLSTATE FN001).
 --   Gerufen von fn_set_loan, fn_set_insurance, fn_set_pension. Das Sparziel bleibt bei fn_change_owned_recurring: Seine Rate rechnet
 --   die DB neu, einen Betrag "doch wie vorher" nennt dort niemand zu einem Stichtag.
 --   Tests: tests/db/finance/test_fn_change_owned_terms.sql
@@ -38,12 +38,13 @@ BEGIN
 
     v_tgt := finance.fn_recurring_change_target(v_id, p_eff_from);
     IF NOT (v_tgt->>'ok')::boolean THEN
-        RETURN v_tgt;
+        v_res := v_tgt;
+        RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'change target refused';
     END IF;
     v_from := (v_tgt->>'eff')::date;
     v_res  := finance.fn_change_owned_recurring(v_id, COALESCE(p_eff_from, v_from), p_amount, p_interval, p_unit, p_dom);
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN
-        RETURN v_res;
+        RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'change refused';
     END IF;
     v_id := (v_res->>'recurring_payment_id')::int;
 
@@ -78,19 +79,25 @@ BEGIN
       FROM finance.recurring_payments r JOIN finance.accounts a ON a.id = r.account_id
      WHERE r.id = finance.fn_recurring_current(v_id, (v_res->>'effective_from')::date);
     RETURN v_res;
+EXCEPTION WHEN SQLSTATE 'FN001' THEN
+    RETURN v_res;
 END;
 $$;
 
 -- ============================================================
 -- fn_recurring_change_target (READ HELPER, STABLE) -- welches Glied meint eine Aenderung an einer Kette mit geplanten Aenderungen?
---   Geplant = Glied mit Vorgaenger, nicht leer, Beginn nach heute und nach dem letzten gebuchten oder uebersprungenen Termin. Damit vergleichen die Aufrufer Betrag, Rhythmus und Tag; das
---   heute laufende Glied waere falsch: "doch 20" zu einer geplanten Aenderung 20 -> 25 saehe dort wie "schon 20" aus.
+--   Geplant = Glied, das lueckenlos an seinen Vorgaenger anschliesst, nicht leer, Beginn nach heute und nach dem letzten gebuchten oder
+--   uebersprungenen Termin. Nach einer Luecke beginnt ein Neustart (fn_restart_recurring_chain: heute gebucht -> er beginnt morgen), keine
+--   Aenderung. Mit dem gemeinten Glied vergleichen die Aufrufer Betrag, Rhythmus und Tag; das heute laufende waere falsch: "doch 20" zu
+--   einer geplanten Aenderung 20 -> 25 saehe dort wie "schon 20" aus.
 --   - Nichts geplant, oder p_eff liegt nach allen geplanten Aenderungen -> das am Tag p_eff (sonst das am naechsten offenen Termin) geltende Glied.
---   - p_eff ist der Beginn einer geplanten Aenderung -> diese; ist dort schon ein Termin gebucht oder uebersprungen -> already_booked.
+--   - p_eff ist der Beginn einer geplanten Aenderung -> diese; ist dort schon ein Termin gebucht oder uebersprungen -> already_booked,
+--     ebenso, wenn p_eff vor einem kommenden Neustart an oder vor dem letzten erledigten Termin liegt.
 --   - Genau eine geplant und kein p_eff -> diese.
 --   - Sonst (mehrere ohne p_eff, oder p_eff davor) -> code planned_change: Der Grund nennt jeden Tag mit Betrag, der Nutzer waehlt.
 --   Eingabe: p_rp_id (beliebiges Glied), p_eff (NULL = kein Tag genannt).
---   Rueckgabe: {ok:true, id, eff (Beginn der gemeinten geplanten Aenderung, nur wenn eine gemeint ist)}
+--   Rueckgabe: {ok:true, id, eff (Beginn der gemeinten geplanten Aenderung, nur wenn eine gemeint ist), planned (true: das Glied id gilt
+--   noch nicht, sein Betrag ist selbst nur geplant), dom (sein Abbuchungstag, nur bei einem Tag je Monat oder Jahr; derselbe Tag ist keine Aenderung)}
 --   | {ok:false, code, reason, planned_from, planned_amount (positiv, die erste geplante)}.
 --   Gerufen von fn_set_loan, fn_set_insurance, fn_set_pension (vor dem Vergleich) und fn_change_owned_terms.
 --   Tests: tests/db/finance/test_fn_change_owned_terms.sql
@@ -106,25 +113,35 @@ DECLARE
     v_first NUMERIC;
     v_list  TEXT;
     v_id    INT;
+    v_eff   DATE;
 BEGIN
-    IF v_done >= p_eff AND EXISTS (SELECT 1 FROM finance.recurring_payments r
-                                    WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.predecessor_id IS NOT NULL
-                                      AND r.valid_from = p_eff AND r.valid_from > v_today AND (r.valid_to IS NULL OR r.valid_to > r.valid_from)) THEN
+    IF v_done >= p_eff AND EXISTS (SELECT 1 FROM finance.recurring_payments r JOIN finance.recurring_payments pr ON pr.id = r.predecessor_id
+                                    WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id))
+                                      AND (r.valid_from = p_eff OR (r.valid_from > p_eff AND r.valid_from > pr.valid_to))
+                                      AND r.valid_from > v_today AND (r.valid_to IS NULL OR r.valid_to > r.valid_from)) THEN
         RETURN jsonb_build_object('ok', false, 'code', 'already_booked', 'planned_from', p_eff,
-            'reason', 'The payment due ' || v_done || ' is already booked or skipped with the terms that start on ' || p_eff || ', so they '
-                   || 'cannot change from that day. Nothing was changed. To change what follows, call again with effective_from empty (next open debit).');
+            'reason', 'The payment due ' || v_done || ' is already booked or skipped, so the terms cannot change from ' || p_eff
+                   || '. Nothing was changed. To change what follows, call again with effective_from empty (next open debit).');
     END IF;
     SELECT count(*), max(r.valid_from), min(r.valid_from), (array_agg(abs(r.amount) ORDER BY r.valid_from))[1],
            string_agg(abs(r.amount) || ' from ' || r.valid_from, ', ' ORDER BY r.valid_from),
            max(r.id) FILTER (WHERE r.valid_from = p_eff OR p_eff IS NULL)
       INTO v_n, v_last, v_start, v_first, v_list, v_id
-      FROM finance.recurring_payments r
-     WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.predecessor_id IS NOT NULL
+      FROM finance.recurring_payments r JOIN finance.recurring_payments pr ON pr.id = r.predecessor_id
+     WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.valid_from <= COALESCE(pr.valid_to, r.valid_from)
        AND r.valid_from > GREATEST(v_today, v_done) AND (r.valid_to IS NULL OR r.valid_to > r.valid_from);
     IF v_n = 0 OR p_eff > v_last THEN
-        RETURN jsonb_build_object('ok', true, 'id', finance.fn_recurring_current(p_rp_id, COALESCE(p_eff, GREATEST(v_today, v_done + 1))));
+        v_id := finance.fn_recurring_current(p_rp_id, COALESCE(p_eff, GREATEST(v_today, v_done + 1)));
     ELSIF v_id IS NOT NULL AND (p_eff IS NOT NULL OR v_n = 1) THEN
-        RETURN jsonb_build_object('ok', true, 'id', v_id, 'eff', COALESCE(p_eff, v_start));
+        v_eff := COALESCE(p_eff, v_start);
+    ELSE
+        v_id := NULL;
+    END IF;
+    IF v_id IS NOT NULL THEN
+        RETURN (SELECT jsonb_strip_nulls(jsonb_build_object('ok', true, 'id', v_id, 'eff', v_eff, 'planned', CASE WHEN v_n > 0 THEN true END,
+                           'dom', CASE WHEN r.schedule_unit IN ('month', 'year') AND r.schedule_days_of_month IS NULL
+                                       THEN COALESCE(r.schedule_day_of_month, extract(day FROM r.first_payment_date)::smallint) END))
+                  FROM finance.recurring_payments r WHERE r.id = v_id);
     END IF;
     RETURN jsonb_build_object('ok', false, 'code', 'planned_change', 'planned_from', v_start, 'planned_amount', v_first,
         'reason', 'Already planned: ' || v_list || '. Nothing was changed. Ask the user which of these to correct, then call again with '

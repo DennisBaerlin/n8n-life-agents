@@ -45,11 +45,11 @@ BEGIN
 
         -- A1 geplant 25 ab m3, "doch 20" ohne Datum: die Aenderung ist weg, die Karte nennt 25 -> 20
         r := pg_temp.setx(k, i, 25, pg_temp.m(3));
-        IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>v_prev)::numeric IS DISTINCT FROM 20 OR pg_temp.due(pg_temp.rp(k, i)) <> '20 20 25 25 25 25 25' THEN
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>v_prev)::numeric IS DISTINCT FROM 20 OR r ? 'previous_planned' OR pg_temp.due(pg_temp.rp(k, i)) <> '20 20 25 25 25 25 25' THEN
             RAISE EXCEPTION 'FAIL % A1 Setup: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
         r := pg_temp.setx(k, i, 20);
         IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 20 20 20 20 20 20' OR pg_temp.links(pg_temp.rp(k, i)) <> 1
-           OR (r->>v_prev)::numeric IS DISTINCT FROM 25 OR (r->>v_from)::date IS DISTINCT FROM pg_temp.m(3)
+           OR (r->>v_prev)::numeric IS DISTINCT FROM 25 OR (r->>'previous_planned')::boolean IS DISTINCT FROM true OR (r->>v_from)::date IS DISTINCT FROM pg_temp.m(3)
            OR (r->>'recurring_payment_id')::int IS DISTINCT FROM pg_temp.rp(k, i)
            OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_change_dropped@' || pg_temp.m(3) || '=20' THEN
             RAISE EXCEPTION 'FAIL % A1 zurueck auf 20: % | % | % Glieder | %', k, r, pg_temp.due(pg_temp.rp(k, i)), pg_temp.links(pg_temp.rp(k, i)), pg_temp.notes(r); END IF;
@@ -70,7 +70,7 @@ BEGIN
             RAISE EXCEPTION 'FAIL % A4 Datum davor: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
         -- A5 eine weitere Aenderung danach
         r := pg_temp.setx(k, i, 35, pg_temp.m(5));
-        IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>v_prev)::numeric IS DISTINCT FROM 28 OR pg_temp.due(pg_temp.rp(k, i)) <> '20 28 28 28 35 35 35' THEN
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>v_prev)::numeric IS DISTINCT FROM 28 OR (r->>'previous_planned')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 28 28 28 35 35 35' THEN
             RAISE EXCEPTION 'FAIL % A5 zweite Aenderung: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
         -- A6 zwei geplant, kein Datum: fragen, beide genannt
         r := pg_temp.setx(k, i, 20);
@@ -164,5 +164,67 @@ BEGIN
        OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_change_dropped@' || pg_temp.m(5) || '=22' THEN
         RAISE EXCEPTION 'FAIL B7 Ende vor der Aenderung: % | % | %', r, pg_temp.due(pg_temp.rp('insurance', i)), pg_temp.notes(r); END IF;
     RAISE NOTICE 'PASS Tag, Rhythmus, Jahresbeitrag, pausiert, Ende vor der geplanten Aenderung';
+END $$;
+
+-- C: nur die Einheit genannt, derselbe Tag, Ablehnung nach dem Aufraeumen, "geplant" am bisherigen Betrag
+CREATE FUNCTION pg_temp.snap(p_rp int) RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(concat_ws('|', r.id, r.valid_from, r.valid_to, r.amount, r.status, r.predecessor_id), ' ' ORDER BY r.id)
+      FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp)) $$;
+DO $$
+DECLARE a int; i int; k text; r jsonb; v_snap text;
+BEGIN
+    a := (finance.fn_create_account('{"name":"__t_cot_giro3__","account_type":"cash","opening_balance":"5000"}'::jsonb)->>'account_id')::int;
+    FOREACH k IN ARRAY ARRAY['insurance', 'pension'] LOOP
+        -- C1 20 im Monat, 60 alle 3 Monate geplant, "doch 20 monatlich" nur mit der Einheit: monatlich, die Aenderung entfaellt
+        i := pg_temp.mk(k, '__t_cot_c1_' || k || '__', a, 20);
+        r := pg_temp.setx(k, i, 60, pg_temp.m(3), '{"schedule_interval":3,"schedule_unit":"month"}');
+        IF pg_temp.due(pg_temp.rp(k, i)) <> '20 20 60 - - 60 -' OR (r->>'schedule_interval')::int IS DISTINCT FROM 3 OR r->>'schedule_unit' IS DISTINCT FROM 'month' THEN
+            RAISE EXCEPTION 'FAIL % C1 Setup: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
+        r := pg_temp.setx(k, i, 20, NULL, '{"schedule_unit":"month"}');
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 20 20 20 20 20 20' OR pg_temp.links(pg_temp.rp(k, i)) <> 1
+           OR (r->>'schedule_interval')::int IS DISTINCT FROM 1 OR r->>'schedule_unit' IS DISTINCT FROM 'month' OR (r->>'previous_planned')::boolean IS DISTINCT FROM true THEN
+            RAISE EXCEPTION 'FAIL % C1 nur die Einheit: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
+        -- C2 laeuft alle 3 Monate, "ab jetzt 20 monatlich"; ohne genannten Rhythmus bleibt der bisherige
+        r := pg_temp.setx(k, i, 60, NULL, '{"schedule_interval":3,"schedule_unit":"month"}');
+        r := pg_temp.setx(k, i, 66);
+        IF pg_temp.due(pg_temp.rp(k, i)) <> '66 - - 66 - - 66' OR (r->>'schedule_interval')::int IS DISTINCT FROM 3 OR r ? 'previous_planned' THEN
+            RAISE EXCEPTION 'FAIL % C2 Rhythmus bleibt: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
+        r := pg_temp.setx(k, i, 20, NULL, '{"schedule_unit":"month"}');
+        IF pg_temp.due(pg_temp.rp(k, i)) <> '20 20 20 20 20 20 20' OR (r->>'schedule_interval')::int IS DISTINCT FROM 1 THEN
+            RAISE EXCEPTION 'FAIL % C2 monatlich: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
+    END LOOP;
+
+    -- C3 derselbe Abbuchungstag ist keine Aenderung: kein Glied 20 -> 20, auch neben einem neuen Betrag nicht im Weg
+    FOREACH k IN ARRAY ARRAY['loan', 'insurance'] LOOP
+        i := pg_temp.mk(k, '__t_cot_c3_' || k || '__', a, 20);
+        UPDATE finance.recurring_payments SET schedule_day_of_month = NULL WHERE id = pg_temp.rp(k, i);   -- der Tag steht nur im ersten Termin
+        r := pg_temp.setx(k, i, NULL, pg_temp.m(3), '{"schedule_day_of_month":1}');
+        IF pg_temp.links(pg_temp.rp(k, i)) <> 1 OR pg_temp.due(pg_temp.rp(k, i)) <> '20 20 20 20 20 20 20' OR r ? 'effective_from'
+           OR (r->>'no_change')::boolean IS DISTINCT FROM (CASE WHEN k = 'loan' THEN true END) THEN
+            RAISE EXCEPTION 'FAIL % C3 derselbe Tag: % | % Glieder', k, r, pg_temp.links(pg_temp.rp(k, i)); END IF;
+        PERFORM pg_temp.setx(k, i, 25, pg_temp.m(3));
+        PERFORM pg_temp.setx(k, i, 30, pg_temp.m(5));
+        r := pg_temp.setx(k, i, 26, pg_temp.m(3), '{"schedule_day_of_month":1}');
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 20 26 26 30 30 30' OR (r->>'previous_planned')::boolean IS DISTINCT FROM true THEN
+            RAISE EXCEPTION 'FAIL % C3 Betrag mit demselben Tag: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
+        -- ein anderer Tag bleibt eine Aenderung
+        r := pg_temp.setx(k, i, NULL, pg_temp.m(5), '{"schedule_day_of_month":15}');
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT schedule_day_of_month FROM finance.recurring_payments WHERE id = pg_temp.rp(k, i)) IS DISTINCT FROM 15 THEN
+            RAISE EXCEPTION 'FAIL % C3 anderer Tag: %', k, r; END IF;
+    END LOOP;
+
+    -- C4 Ende vor der geplanten Aenderung und eine Ablehnung (Termin schon erledigt): Glieder und Betraege unveraendert
+    FOREACH k IN ARRAY ARRAY['loan', 'insurance'] LOOP
+        i := pg_temp.mk(k, '__t_cot_c4_' || k || '__', a, 20);
+        PERFORM pg_temp.setx(k, i, 25, pg_temp.m(5));
+        PERFORM finance.fn_set_recurring_chain_end(pg_temp.rp(k, i), pg_temp.m(4));
+        INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)
+            SELECT predecessor_id, pg_temp.m(2) FROM finance.recurring_payments WHERE id = pg_temp.rp(k, i);
+        v_snap := pg_temp.snap(pg_temp.rp(k, i));
+        r := pg_temp.setx(k, i, 22, pg_temp.m(2));
+        IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' IS NULL OR pg_temp.snap(pg_temp.rp(k, i)) IS DISTINCT FROM v_snap OR pg_temp.links(pg_temp.rp(k, i)) <> 2 THEN
+            RAISE EXCEPTION 'FAIL % C4 Ablehnung: % | % statt %', k, r, pg_temp.snap(pg_temp.rp(k, i)), v_snap; END IF;
+    END LOOP;
+    RAISE NOTICE 'PASS nur die Einheit, derselbe Tag, Ablehnung ohne Rest, bisheriger Betrag geplant';
 END $$;
 ROLLBACK;

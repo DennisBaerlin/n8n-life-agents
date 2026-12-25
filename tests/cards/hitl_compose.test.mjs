@@ -314,7 +314,7 @@ const toolCard = (tool, start, dry, current = {}) => {
 const note = (key, date, value) => ({ kind: 'note', value: 'finance.note.' + key, params: { date: { kind: 'date', value: date }, amount: { kind: 'money', value, currency: 'EUR' } } });
 
 test('Geplante Aenderung zurueckgenommen: die Karte zeigt den geplanten Betrag als bisherigen und den Wegfall', () => {
-  const lines = { effective_from: '2027-03-01', card_lines: [note('recurring_change_dropped', '2027-03-01', 20)] };
+  const lines = { effective_from: '2027-03-01', previous_planned: true, card_lines: [note('recurring_change_dropped', '2027-03-01', 20)] };
   const cards = {
     tool_set_insurance: toolCard('tool_set_insurance', { insurance_name: 'Probe', premium_amount: '20' },
       Object.assign({ previous_premium_amount: 25, premium_amount: 20, previous_annual_premium: 300, annual_premium: 240 }, lines), { status: 'active' }),
@@ -323,11 +323,13 @@ test('Geplante Aenderung zurueckgenommen: die Karte zeigt den geplanten Betrag a
       Object.assign({ previous_contribution_amount: 25, contribution_amount: 20, monthly_contribution: 20, first_due: '2027-03-01' }, lines)),
   };
   for (const [tool, text] of Object.entries(cards)) {
-    assert.match(text, /25,00\s€ → 20,00\s€/, tool);
+    assert.match(text, /25,00\s€ \(geplant\) → 20,00\s€/, tool);
     assert.match(text, /Gilt ab: 01\.03\.2027/, tool);
     assert.match(text, /Die geplante Änderung ab 01\.03\.2027 entfällt\. Es gilt 20,00\s€\./, tool);
   }
-  assert.match(cards.tool_set_insurance, /300,00\s€ → 240,00\s€/);
+  assert.match(cards.tool_set_insurance, /300,00\s€ \(geplant\) → 240,00\s€/);
+  const heute = toolCard('tool_set_loan', { loan_name: 'Probe', monthly_annuity: '25' }, { previous_amount: 20, effective_from: '2027-03-01' }, { monthly_annuity: 20 });
+  assert.match(heute, /20,00\s€ → 25,00\s€/);
 });
 
 test('Fruehere von zwei geplanten Aenderungen: die Karte nennt, was danach kommt', () => {
@@ -338,31 +340,53 @@ test('Fruehere von zwei geplanten Aenderungen: die Karte nennt, was danach kommt
 });
 
 test('Gekuendigte Versicherung wieder aktiv: naechste Zahlung, entfallenes Ende, was wie geplant kommt', () => {
-  const text = toolCard('tool_set_insurance', { insurance_name: 'Probe', status: 'active' }, { first_due: '2027-02-01', card_lines: [
+  const text = toolCard('tool_set_insurance', { insurance_name: 'Probe', status: 'active' }, { first_due: '2027-02-01', first_due_amount: 20, card_lines: [
     { kind: 'note', value: 'finance.note.insurance_end_lifted', params: { date: day('2027-05-31') } }, note('recurring_planned_next', '2027-09-01', 25)] }, { status: 'cancelled' });
   assert.match(text, /Gekündigt → Aktiv/);
-  assert.match(text, /Nächste Zahlung: 01\.02\.2027/);
-  assert.match(text, /Das Vertragsende am 31\.05\.2027 entfällt\. Der Beitrag läuft weiter\./);
+  assert.match(text, /Nächste Zahlung: 20,00\s€ am 01\.02\.2027/);
+  assert.match(text, /Das eingetragene Vertragsende am 31\.05\.2027 entfällt\. Der Beitrag läuft weiter\./);
   assert.match(text, /Ab 01\.09\.2027 gilt wie geplant 25,00\s€\./);
   assert.ok(!/Beitrag je Abbuchung|Jahresbeitrag/.test(text), text);
 });
 
 test('Beendete Vorsorge wieder aktiv: naechste Zahlung und die entfallene Aenderung', () => {
   const text = toolCard('tool_set_pension', { pension_name: 'Probe', status: 'active' },
-    { first_due: '2027-02-01', card_lines: [note('recurring_change_dropped', '2027-05-01', 20)] }, { status: 'paused' });
+    { first_due: '2027-02-01', next_due: '2027-02-01', next_due_amount: 20, card_lines: [note('recurring_change_dropped', '2027-05-01', 20)] }, { status: 'paused' });
   assert.match(text, /Pausiert → Aktiv/);
-  assert.match(text, /Nächste Zahlung: 01\.02\.2027/);
+  assert.match(text, /Nächste Zahlung: 20,00\s€ am 01\.02\.2027/);
   assert.match(text, /Die geplante Änderung ab 01\.05\.2027 entfällt\. Es gilt 20,00\s€\./);
   assert.ok(!/Gilt ab|Beitrag je Abbuchung/.test(text), text);
+});
+
+test('Vorsorge wieder aktiv mit neuem Beitrag ab einem spaeteren Tag: naechste Zahlung zum alten und Beginn des neuen Beitrags', () => {
+  const text = toolCard('tool_set_pension', { pension_name: 'Probe', status: 'active', contribution_amount: '22' },
+    { previous_contribution_amount: 20, contribution_amount: 22, monthly_contribution: 22, first_due: '2027-05-01', next_due: '2027-02-01', next_due_amount: 20 }, { status: 'paused' });
+  assert.match(text, /20,00\s€ → 22,00\s€/);
+  assert.match(text, /Gilt ab: 01\.05\.2027/);
+  assert.match(text, /Nächste Zahlung: 20,00\s€ am 01\.02\.2027/);
+});
+
+test('Rhythmus auf der Karte kommt aus dem Probelauf, nicht aus der Eingabe', () => {
+  const running = { status: 'active', schedule_interval: 1, schedule_unit: 'month' };
+  const cards = (start, dry, current) => [
+    toolCard('tool_set_insurance', Object.assign({ insurance_name: 'Probe', premium_amount: '20' }, start), Object.assign({ previous_premium_amount: 60, premium_amount: 20 }, dry), current),
+    toolCard('tool_set_pension', Object.assign({ pension_name: 'Probe', contribution_amount: '20' }, start), Object.assign({ previous_contribution_amount: 60, contribution_amount: 20 }, dry), current)];
+  // laeuft alle 3 Monate, genannt nur "monatlich"
+  for (const text of cards({ schedule_unit: 'month' }, { schedule_interval: 1, schedule_unit: 'month' }, { status: 'active', schedule_interval: 3, schedule_unit: 'month' })) {
+    assert.match(text, /monatlich/i); assert.ok(!/vierteljährlich/i.test(text), text); }
+  // nichts genannt, die korrigierte geplante Aenderung laeuft alle 3 Monate
+  for (const text of cards({}, { schedule_interval: 3, schedule_unit: 'month' }, running)) assert.match(text, /viertelj|quartal/i);
+  // nichts genannt, Rhythmus bleibt: keine Zeile
+  for (const text of cards({}, { schedule_interval: 1, schedule_unit: 'month' }, running)) assert.ok(!/monatlich/i.test(text), text);
 });
 
 test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene Aenderung', () => {
   const start = { savings_plan_name: 'Probe', status: 'active' };
   const current = { symbol: 'IUSQ', currency: 'EUR', current_amount: 200, plan_status: 'paused' };
   const text = toolCard('tool_set_savings_plan', start,
-    { first_due: '2027-02-01', card_lines: [note('recurring_change_dropped', '2027-05-01', 150)] }, current);
+    { first_due: '2027-02-01', first_due_amount: 150, card_lines: [note('recurring_change_dropped', '2027-05-01', 150)] }, current);
   assert.match(text, /Pausiert → Aktiv/);
-  assert.match(text, /Nächste Ausführung: 01\.02\.2027/);
+  assert.match(text, /Nächste Ausführung: 150,00\s€ am 01\.02\.2027/);
   assert.match(text, /Die geplante Änderung ab 01\.05\.2027 entfällt\. Es gilt 150,00\s€\./);
   assert.ok(!/200,00/.test(text), text);
   assert.ok(!/Nächste Ausführung/.test(toolCard('tool_set_savings_plan', { savings_plan_name: 'Probe', notes: 'x' }, {}, current)));

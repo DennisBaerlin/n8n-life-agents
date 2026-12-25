@@ -322,6 +322,31 @@ BEGIN
   r := pg_temp.setins(i, '{"status":"active"}');
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 - - - - -' OR pg_temp.notes(r) <> '' OR r ? 'first_due' THEN
     RAISE EXCEPTION 'FAIL reactivate [R9 laeuft schon]: % | %', r, pg_temp.due(i); END IF;
-  RAISE NOTICE 'PASS set_insurance [wieder aktiv: Beitrag laeuft, geplante Aenderung, neues Ende, neuer Beitrag, Rollback]';
+
+  -- R10 der Stichtag der geplanten Aenderung lag zwischen Ende und Wieder-Aktivieren: ihr Betrag gilt, die Antwort nennt ihn
+  i := pg_temp.mkins('__test_set_ins_r10__', a, true);
+  r := pg_temp.setins(i, '{"status":"cancelled"}');
+  UPDATE finance.recurring_payments SET first_payment_date = pg_temp.m(-3), valid_to = pg_temp.m(-2) + 4
+   WHERE id = (SELECT predecessor_id FROM finance.recurring_payments WHERE id = pg_temp.rp(i));
+  UPDATE finance.recurring_payments SET first_payment_date = pg_temp.m(-3), valid_from = pg_temp.m(-1), valid_to = pg_temp.m(-1) WHERE id = pg_temp.rp(i);
+  r := pg_temp.setins(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '25 25 25 25 25 25 25' OR pg_temp.notes(r) <> ''
+     OR r->>'first_due' IS NULL OR (r->>'first_due_amount')::numeric IS DISTINCT FROM 25 THEN
+    RAISE EXCEPTION 'FAIL reactivate [R10 Stichtag verstrichen]: % | %', r, pg_temp.due(i); END IF;
+
+  -- R11 am Abbuchungstag gekuendigt (heute gebucht), wieder aktiv mit neuem Beitrag ab heute: der Grund nennt die Buchung, nicht eine
+  -- angeblich geplante Aenderung; ohne Datum gilt der Beitrag ab der naechsten Abbuchung
+  i := (finance.fn_create_insurance(jsonb_build_object('name', '__test_set_ins_r11__', 'premium_amount', 20, 'schedule_unit', 'month',
+         'valid_from', pg_temp.m(-3), 'first_payment_date', core.fn_today(), 'debit_account_id', a))->>'insurance_id')::int;
+  r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', pg_temp.rp(i), 'due_date', core.fn_today()));
+  r := pg_temp.setins(i, '{"status":"cancelled"}');
+  r := pg_temp.setins(i, jsonb_build_object('status', 'active', 'premium_amount', 30, 'effective_from', core.fn_today()));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'already_booked' OR r->>'reason' LIKE '%lready planned%' OR pg_temp.listed(i) THEN
+    RAISE EXCEPTION 'FAIL reactivate [R11 ab heute]: %', r; END IF;
+  r := pg_temp.setins(i, '{"status":"active","premium_amount":30}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '30 30 30 30 30 30 30' OR r ? 'previous_planned' OR r ? 'later_planned'
+     OR (r->>'previous_premium_amount')::numeric IS DISTINCT FROM 20 OR (r->>'first_due_amount')::numeric IS DISTINCT FROM 30 THEN
+    RAISE EXCEPTION 'FAIL reactivate [R11 ohne Datum]: % | %', r, pg_temp.due(i); END IF;
+  RAISE NOTICE 'PASS set_insurance [wieder aktiv: Beitrag laeuft, geplante Aenderung, neues Ende, neuer Beitrag, Rollback, Stichtag verstrichen, heute gebucht]';
 END $$;
 ROLLBACK;

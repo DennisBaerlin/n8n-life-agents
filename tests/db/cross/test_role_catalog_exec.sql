@@ -126,7 +126,6 @@ BEGIN
   ('core_ro', 'core.fn_advisor_plan_status'),
   ('core_ro', 'core.fn_config_require'),
   ('core_ro', 'core.fn_daypart'),
-  ('core_ro', 'core.fn_get_llm_cost_report'),
   ('core_ro', 'core.fn_get_next_step'),
   ('core_ro', 'core.fn_hitl_texts'),
   ('core_ro', 'core.fn_onboarding_overview'),

@@ -25,6 +25,14 @@ BEGIN
   IF to_regclass('core.llm_usage') IS NULL OR has_table_privilege('core_ro', 'core.llm_usage', 'SELECT') THEN
     RAISE EXCEPTION 'FAIL acl [core_ro liest core.llm_usage direkt (oder Tabelle fehlt) — Deny-Liste pruefen]';
   END IF;
+  -- ... und auch das Fenster nicht: im Frei-SQL-Pfad waehlt das Modell die chat_id selbst, ein Mitglied kaeme so ueber
+  -- den Guide an die Kosten des Owners. /kosten liest mit der Haupt-Credential.
+  IF to_regprocedure('core.fn_get_llm_cost_report(jsonb)') IS NULL THEN RAISE EXCEPTION 'FAIL acl [Kosten-fn fehlt — Test prueft ins Leere]'; END IF;
+  SELECT string_agg(rolname, ', ') INTO v_bad FROM pg_roles
+   WHERE rolname IN ('core_ro', 'core_ro_eval', 'context_ro') AND has_function_privilege(rolname, 'core.fn_get_llm_cost_report(jsonb)', 'EXECUTE');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL acl [% darf core.fn_get_llm_cost_report ausfuehren — util_create_core_ro.sql pruefen]', v_bad;
+  END IF;
   IF has_table_privilege('context_ro', 'agent.core_contexts', 'SELECT') THEN
     RAISE EXCEPTION 'FAIL acl [context_ro liest agent.core_contexts direkt — util_create_context_ro.sql pruefen]';
   END IF;

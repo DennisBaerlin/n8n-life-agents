@@ -714,19 +714,19 @@ BEGIN
     RAISE EXCEPTION 'FAIL [core_ro -> /reminders-Texte]: Titel=% Fenster=%', COALESCE(v_out,'<null>'), COALESCE(v_out2,'<null>'); END IF;
   RAISE NOTICE 'PASS [core_ro -> /reminders-Texte (fn_ui_texts + Sprach-Kette + general.reminders_from)]';
 
-  -- (3c-k) /kosten: core.sub_send_cost_report liest den Kosten-Report unter core_ro ueber das DEFINER-Fenster
-  -- core.fn_get_llm_cost_report (Grant in util_create_core_ro.sql). Unbekannter Absender -> owner_only (kein Fehler).
+  -- (3c-k) /kosten: core.fn_get_llm_cost_report ist fuer core_ro gesperrt (REVOKE in util_create_core_ro.sql): dort waehlt
+  -- das Modell die chat_id selbst. core.sub_send_cost_report liest mit der Haupt-Credential.
+  v_out := NULL;
   BEGIN
     SET LOCAL ROLE core_ro;
-    SELECT (core.fn_get_llm_cost_report('{"chat_id":"999999999"}'::jsonb)->>'reason') INTO v_out;
+    SELECT 'aufgerufen: ' || core.fn_get_llm_cost_report('{"chat_id":"999999999"}'::jsonb)::text INTO v_out;
     RESET ROLE;
-  EXCEPTION WHEN OTHERS THEN
+  EXCEPTION WHEN insufficient_privilege THEN
     RESET ROLE;
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_llm_cost_report]: Fenster bricht unter core_ro -- %', SQLERRM;
   END;
-  IF v_out IS DISTINCT FROM 'owner_only' THEN
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_llm_cost_report]: erwartet owner_only, got %', COALESCE(v_out,'<null>'); END IF;
-  RAISE NOTICE 'PASS [core_ro -> core.fn_get_llm_cost_report (Kosten-Report lesbar)]';
+  IF v_out IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_llm_cost_report]: muss gesperrt sein, %', v_out; END IF;
+  RAISE NOTICE 'PASS [core_ro -> core.fn_get_llm_cost_report gesperrt]';
 
   -- ===== (3d) core_ro -> core.fn_onboarding_pending_packages =====
   -- Der Guide bietet nach Haushalts-Abschluss generisch die offenen Paket-Onboardings an -> liest die

@@ -17,6 +17,7 @@ UPDATE agent.handoff_tasks t SET status = 'open'
  WHERE t.domain = d.domain AND (d.person_id IS NULL OR t.person_id = d.person_id) AND t.created_at >= d.created_at
    AND t.follows_task_id IS NULL AND t.status = 'working' AND t.claimed_at < now() - interval '7 days';
 
+-- clone-lint: ok Migration ohne eigene fn; das zweite UPDATE braucht das Ergebnis des ersten und dieselbe Auswahl
 WITH draft AS (
     SELECT d.domain, d.person_id, d.created_at
       FROM agent.advisor_plans d

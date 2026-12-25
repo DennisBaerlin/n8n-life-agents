@@ -26,15 +26,8 @@ LANGUAGE plpgsql STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
-DECLARE
-    v_ctx    text;
-    v_pkg    text;
-    v_caller text := core.fn_session_package();
 BEGIN
-    SELECT a.plan_context, a.package INTO v_ctx, v_pkg FROM core.advisors a WHERE a.domain = p_domain;
-    IF COALESCE((SELECT cs.scope FROM core.context_scopes cs
-                  WHERE cs.context_name = COALESCE(v_ctx, p_domain || '_planning')), 'household') <> 'household'
-       OR (v_caller IS NOT NULL AND v_caller IS DISTINCT FROM v_pkg) THEN
+    IF NOT core.fn_advisor_domain_visible(p_domain) THEN
         RETURN jsonb_build_object('draft_open', false, 'deferred', '[]'::jsonb);
     END IF;
     RETURN jsonb_build_object(
@@ -54,15 +47,8 @@ LANGUAGE plpgsql STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
-DECLARE
-    v_ctx    text;
-    v_pkg    text;
-    v_caller text := core.fn_session_package();
 BEGIN
-    SELECT a.plan_context, a.package INTO v_ctx, v_pkg FROM core.advisors a WHERE a.domain = p_domain;
-    IF COALESCE((SELECT cs.scope FROM core.context_scopes cs
-                  WHERE cs.context_name = COALESCE(v_ctx, p_domain || '_planning')), 'household') <> 'household'
-       OR (v_caller IS NOT NULL AND v_caller IS DISTINCT FROM v_pkg) THEN
+    IF NOT core.fn_advisor_domain_visible(p_domain) THEN
         RETURN '{}'::jsonb;
     END IF;
     RETURN COALESCE((SELECT jsonb_object_agg(s.nm, s.state) FROM (

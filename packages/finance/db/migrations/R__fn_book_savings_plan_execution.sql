@@ -36,13 +36,9 @@ DECLARE
     v_rp_in     INT     := NULLIF(p->>'recurring_payment_id', '')::int;
     v_tx_date   DATE;
     v_dates     JSONB;
-    v_nums      JSONB;
 BEGIN
-    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['order_fee']);
-    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
-    p := v_nums->'p';
     -- due_date kommt aus dem DB-Lookup (Vorkommen-Identitaet), nie vom LLM -> nicht aufgeloest.
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'execution_date']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'execution_date']), ARRAY['order_fee']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     IF v_shares IS NULL OR v_shares <= 0 THEN

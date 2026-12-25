@@ -3113,8 +3113,9 @@
 
 ## core.fn_session_package
 - `core.fn_session_package() -> text`
+- `core.fn_advisor_domain_visible(p_domain text) -> boolean`
 - jsonb-Keys: --
-- core.fn_session_package() — Paket der Login-Rolle, die eine publizierte Lese-fn gerade aufruft (READ) Die eine Regel fuer die Paket-Grenze der Lesefenster auf agent.*: session_user (bleibt auch in SECURITY DEFINER die Login-Rolle) der Form <pkg>_ro/<pkg>_rw -> '<pkg>'; core_ro/core_rw, Haupt-Credential und Superuser -> NULL (sieht alle Pakete). Aufrufer vergleichen: v_pkg IS NULL OR v_pkg = <Paket der Zeile bzw. Domain>. Keine Eingabe, keine Tabelle. SQL STABLE INVOKER, search_path gepinnt. Konsumenten: core.fn_advisor_read_plan, core.fn_advisor_open_handoffs, core.fn_advisor_hint_state, core.fn_advisor_handoff_states, core.fn_handoff_tasks_read, core.fn_handoff_register. Tests: tests/db/core/test_fn_advisor_open_handoffs.sql (SET SESSION AUTHORIZATION career_ro)
+- core.fn_session_package() — Paket der Login-Rolle, die eine publizierte Lese-fn gerade aufruft (READ) Die eine Regel fuer die Paket-Grenze der Lesefenster auf agent.*: session_user (bleibt auch in SECURITY DEFINER die Login-Rolle) der Form <pkg>_ro/<pkg>_rw -> '<pkg>'; core_ro/core_rw, Haupt-Credential und Superuser -> NULL (sieht alle Pakete). Aufrufer vergleichen: v_pkg IS NULL OR v_pkg = <Paket der Zeile bzw. Domain>. Keine Eingabe, keine Tabelle. SQL STABLE INVOKER, search_path gepinnt. Konsumenten: core.fn_advisor_domain_visible, core.fn_advisor_read_plan, core.fn_handoff_tasks_read, core.fn_handoff_register. Familie: core.fn_advisor_domain_visible(p_domain) -> boolean: darf ein Lesefenster ohne Absender diese Berater-Domain zeigen? Nur ein Haushalts-Plan (per_user: false, fail-closed) und nur fuer das Paket der Domain (core.advisors.package). SQL STABLE INVOKER: liest mit den Rechten der aufrufenden SECURITY-DEFINER-fn. Konsumenten: core.fn_advisor_open_handoffs, core.fn_advisor_hint_state, core.fn_advisor_handoff_states. Tests: tests/db/core/test_fn_advisor_open_handoffs.sql (SET SESSION AUTHORIZATION career_ro)
 
 ## finance.fn_set_account_interest (ATOMIC WRITE)
 - `finance.fn_set_account_interest(p jsonb) -> jsonb`

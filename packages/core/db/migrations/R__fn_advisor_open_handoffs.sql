@@ -21,15 +21,8 @@ SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 -- plpgsql: core.fn_today liegt alphabetisch spaeter (R__fn_today), eine sql-fn pruefte den Body schon beim CREATE.
-DECLARE
-    v_ctx    text;
-    v_pkg    text;
-    v_caller text := core.fn_session_package();
 BEGIN
-    SELECT a.plan_context, a.package INTO v_ctx, v_pkg FROM core.advisors a WHERE a.domain = p_domain;
-    IF COALESCE((SELECT cs.scope FROM core.context_scopes cs
-                  WHERE cs.context_name = COALESCE(v_ctx, p_domain || '_planning')), 'household') <> 'household'
-       OR (v_caller IS NOT NULL AND v_caller IS DISTINCT FROM v_pkg) THEN
+    IF NOT core.fn_advisor_domain_visible(p_domain) THEN
         RETURN '[]'::jsonb;
     END IF;
     RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('kind', t.kind, 'text', t.text, 'topic', t.topic,

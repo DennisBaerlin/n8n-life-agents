@@ -47,6 +47,7 @@ BEGIN
     p := v_dates->'p';
     v_day := NULLIF(p->>'execution_date', '')::date;
 
+    -- clone-lint: ok das Aufloesen liegt schon in fn_resolve_savings_plan; hier steht nur die Absage, die jede fn selbst zurueckgibt
     SELECT r.id, r.hit_count INTO v_resolve
     FROM finance.fn_resolve_savings_plan(v_name, FALSE) r;
     IF v_resolve.hit_count = 0 THEN

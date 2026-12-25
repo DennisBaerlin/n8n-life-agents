@@ -58,14 +58,10 @@ DECLARE
     v_rate    NUMERIC;   -- Depot-Waehrung je EUR am Verkaufsdatum (Erloes / Erloes in EUR)
     v_m       NUMERIC;   -- umgeschichteter Betrag (Depot-/Settlement-Waehrung)
     v_cur     NUMERIC;
-    v_nums    JSONB;
     v_bal_before NUMERIC;
     v_card    JSONB;     -- Hinweis, wenn der Verkauf schon im Kontostand steckt
 BEGIN
-    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['order_fee']);
-    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
-    p := v_nums->'p';
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date']), ARRAY['order_fee']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)

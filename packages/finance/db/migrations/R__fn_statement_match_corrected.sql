@@ -11,6 +11,7 @@
 --   Anteile: nicht genannte Teile der Zeile behalten ihren Betrag, den Rest traegt der einzige bzw. die Hauptzahlung; ein Betrag ueber
 --   die ganze Zeile gilt allein; ist die Hauptzahlung geloest, sind es auch ihre nicht genannten Teile. Uebertrag, Sparplan und
 --   Kredit werden nie geteilt oder neu gesetzt, nur geloest. Korrigierte Treffer tragen combined (keine Plan-Anpassung).
+--   Passt keine Zahlung des Auszugs (payment_dates leer), sagt reason genau das: nach einem Datum zu fragen liefe ins Leere.
 --   RUECKGABE: wie fn_statement_match oder {ok:false, code, reason, candidates[Namen], payment_dates[]}: correction_unknown (Name, Betrag
 --   oder Datum unlesbar, nicht erkannt, oder Datum noetig), correction_not_possible (Anteile ergeben die Zahlung nicht, keine passende
 --   Zahlung an dem Tag, der Termin haengt noch an einer anderen, oder die Angabe aendert nichts).
@@ -115,7 +116,9 @@ BEGIN
         END IF;
         IF jsonb_array_length(v_hits) > 1 OR jsonb_array_length(v_dates) > 1 OR (v_name IS NOT NULL AND v_hits = '[]'::jsonb) THEN
             v_code := CASE WHEN jsonb_array_length(v_dates) = 1 AND v_hits <> '[]'::jsonb THEN 'correction_not_possible' ELSE 'correction_unknown' END;
-            v_why  := CASE WHEN v_code = 'correction_unknown' THEN '"' || (v_t->>'name') || '" ' || v_name || ': name the date of the payment (possible: payment_dates) as "'
+            v_why  := CASE WHEN v_code = 'correction_unknown' AND v_dates = '[]'::jsonb THEN '"' || (v_t->>'name') || '" is not on this statement: no open payment near its due date is exactly '
+                                || (v_t->>'amount') || ' - tell the user that instead of asking for a date; only if the user says it is part of another payment there: "' || (v_t->>'name') || ' | YYYY-MM-DD = amount" with the date of that payment'
+                           WHEN v_code = 'correction_unknown' THEN '"' || (v_t->>'name') || '" ' || v_name || ': name the date of the payment (possible: payment_dates) as "'
                                 || (v_t->>'name') || ' | YYYY-MM-DD = amount"'
                            ELSE 'several payments of the same day are named "' || (v_t->>'name') || '" and cannot be told apart' END;
             EXIT;

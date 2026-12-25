@@ -780,6 +780,12 @@ BEGIN
     IF m->>'code' IS DISTINCT FROM 'correction_unknown' OR m->>'reason' NOT LIKE '%YYYY-MM-DD%' OR jsonb_array_length(m->'payment_dates') <> 1 THEN
       RAISE EXCEPTION 'FAIL [K20 fragt nach dem Datum, %]: %', txt, m; END IF;
   END LOOP;
+  -- (K20b) keine Zahlung des Auszugs passt: genau das sagen statt nach einem Datum zu fragen
+  FOREACH txt IN ARRAY ARRAY['Bonus Vier = 77', 'Lohn Vier = 5'] LOOP
+    m := finance.fn_statement_match_corrected(a, DATE '2026-10-31', e, jsonb_build_array(pg_temp.tx('2026-11-20', -30, 'Laden Beispiel')), jsonb_build_object('payment_corrections', txt));
+    IF m->>'code' IS DISTINCT FROM 'correction_unknown' OR m->>'reason' NOT LIKE '%not on this statement%' OR m->>'reason' LIKE '%name the date of the payment%'
+       OR m->'payment_dates' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [K20b nicht auf dem Auszug, %]: %', txt, m; END IF;
+  END LOOP;
   RAISE NOTICE 'PASS [K16-K20 nicht raten]';
 END $$;
 DO $$

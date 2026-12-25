@@ -181,6 +181,22 @@ BEGIN
     PERFORM pg_temp.t(200, '2', '100'), pg_temp.ca(150, 'MERGER', '-2'), pg_temp.ca(150, 'MERGER', '4', 'DE00TESTNEW1'), pg_temp.ca(100, 'WRITE_OFF', '-4', 'DE00TESTNEW1');
     PERFORM pg_temp.eq('K11 Fusion unveraendert', pg_temp.run(a), 'keine | shares_unclear:WRITE_OFF');
 
+    -- faellt der Bestand laut Datei unter null, fehlen Zeilen am Anfang: Summe 0 beweist dann nichts
+    PERFORM pg_temp.t(200, '-10', '90'), pg_temp.ca(100, 'SPLIT', '10');
+    PERFORM pg_temp.eq('K12 Verkauf vor dem ersten Kauf der Datei, dann Split', pg_temp.run(a), 'keine | shares_unclear:SPLIT');
+    PERFORM pg_temp.t(200, '-1', '90'), pg_temp.z(100, 'DELIVERY', 'FREE_RECEIPT', 'STOCK', 'Gratis A', 'DE00TESTAAA1', '1', '');
+    PERFORM pg_temp.eq('K13 Verkauf, spaeter Gratis-Aktie', pg_temp.run(a), 'keine | free_receipt');
+    PERFORM pg_temp.t(200, '5', '50'), pg_temp.t(150, '-8', '90'), pg_temp.t(120, '5', '50'), pg_temp.ca(100, 'WRITE_OFF', '-2');
+    PERFORM pg_temp.eq('K14 zwischendurch unter null', pg_temp.run(a), 'keine | shares_unclear:WRITE_OFF');
+    -- am selben Tag steht die Reihenfolge nicht in der Datei: nur das Tagesende zaehlt
+    PERFORM pg_temp.t(200, '-10', '90'), pg_temp.t(200, '10', '80'), pg_temp.t(150, '5', '50'), pg_temp.ca(100, 'WRITE_OFF', '-5');
+    PERFORM pg_temp.eq('K15 Kauf und Verkauf am selben Tag', pg_temp.run(a), 'keine | -');
+    -- Zeilen, die nach dem Einstand fragen, bewegen auch ohne Stueckzahl etwas
+    PERFORM pg_temp.ca(200, 'SPIN_OFF', ''), pg_temp.t(150, '5', '50'), pg_temp.t(100, '-5', '60');
+    PERFORM pg_temp.eq('K16 Abspaltung ohne Stueckzahl', pg_temp.run(a), 'keine | spin_off');
+    PERFORM pg_temp.z(200, 'DELIVERY', 'FREE_RECEIPT', 'STOCK', 'Gratis A', 'DE00TESTAAA1', '', ''), pg_temp.t(150, '5', '50'), pg_temp.t(100, '-5', '60');
+    PERFORM pg_temp.eq('K17 Gratis-Aktie ohne Stueckzahl', pg_temp.run(a), 'keine | free_receipt');
+
     -- Frage: genug fuer den Nutzer, kein Feld, das den Kursabruf startet
     PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'WRITE_OFF', '-4');
     v := finance.fn_setup_positions(finance.fn_bank_export_normalize(pg_temp.tab())->'rows', '{}', a, core.fn_today())->'open_items'->0;
@@ -206,6 +222,31 @@ BEGIN
     PERFORM pg_temp.eq('G8 Zeile der alten Kennung nach der Fusion', pg_temp.run(a), 'NEW1=10/50["merger"] | shares_unclear:UNBUNDLING');
     PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(150, 'UNBUNDLING', '3', 'DE00TESTNEW1'), pg_temp.ca(100, 'MERGER', '-10'), pg_temp.ca(100, 'MERGER', '10', 'DE00TESTNEW1');
     PERFORM pg_temp.eq('G9 Zeile der neuen Kennung', pg_temp.run(a), 'keine | shares_unclear:UNBUNDLING');
+    -- auch offene Einstands-Fragen der alten Kennung sind erledigt, wenn alle ihre Zeilen zusammen die umgezogene Stueckzahl ergeben
+    FOREACH k IN ARRAY ARRAY['FREE_RECEIPT', 'SPIN_OFF', 'BUY'] LOOP
+        PERFORM pg_temp.t(200, '10', '50'),
+                pg_temp.z(150, CASE k WHEN 'SPIN_OFF' THEN 'CORPORATE_ACTION' WHEN 'BUY' THEN 'TRADING' ELSE 'DELIVERY' END, k, 'STOCK', 'A', 'DE00TESTAAA1', '1', ''),
+                pg_temp.ca(140, 'WRITE_OFF', '-1'), pg_temp.ca(100, 'MERGER', '-10'), pg_temp.ca(100, 'MERGER', '10', 'DE00TESTNEW1');
+        PERFORM pg_temp.eq('G10 Einstands-Frage erledigt ' || k, pg_temp.run(a), 'NEW1=10/50["merger"] | -');
+    END LOOP;
+    -- die Gratis-Aktie ist mit umgezogen: Frage bleibt, die Antwort macht die Fusion rechenbar
+    FOREACH k IN ARRAY ARRAY['offen', 'amount'] LOOP
+        PERFORM pg_temp.t(200, '9', '45'), pg_temp.z(150, 'DELIVERY', 'FREE_RECEIPT', 'STOCK', 'Gratis A', 'DE00TESTAAA1', '1', ''),
+                pg_temp.ca(100, 'MERGER', '-10'), pg_temp.ca(100, 'MERGER', '10', 'DE00TESTNEW1');
+        v := (SELECT jsonb_build_object(md5(r->>18), CASE k WHEN 'amount' THEN '{"amount":7}'::jsonb ELSE '{}'::jsonb END) FROM f WHERE r->>4 = 'FREE_RECEIPT');
+        PERFORM pg_temp.eq('G11 Gratis-Aktie mit umgezogen ' || k, pg_temp.run(a, v), CASE k WHEN 'offen' THEN 'keine | free_receipt merger_unclear'
+            ELSE 'NEW1=10/52["merger", "estimated"] | -' END);
+    END LOOP;
+    -- mehr Stueck in der Datei als umgezogen: der Rest der alten Kennung bleibt eine Frage
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.z(150, 'DELIVERY', 'FREE_RECEIPT', 'STOCK', 'Gratis A', 'DE00TESTAAA1', '1', ''),
+            pg_temp.ca(100, 'MERGER', '-10'), pg_temp.ca(100, 'MERGER', '10', 'DE00TESTNEW1');
+    PERFORM pg_temp.eq('G12 Gratis-Aktie nicht umgezogen', pg_temp.run(a), 'NEW1=10/50["merger"] | free_receipt');
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(150, 'STOCK_DIVIDEND', '3'), pg_temp.ca(100, 'MERGER', '-10'), pg_temp.ca(100, 'MERGER', '10', 'DE00TESTNEW1');
+    PERFORM pg_temp.eq('G13 unbekannte Stuecke nicht umgezogen', pg_temp.run(a), 'NEW1=10/50["merger"] | shares_unclear:STOCK_DIVIDEND');
+    -- eine erledigte Einstands-Frage darf einen spaeteren Split der alten Kennung nicht verschlucken
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.z(150, 'DELIVERY', 'FREE_RECEIPT', 'STOCK', 'Gratis A', 'DE00TESTAAA1', '1', ''), pg_temp.ca(140, 'WRITE_OFF', '-1'),
+            pg_temp.ca(100, 'MERGER', '-10'), pg_temp.ca(100, 'MERGER', '10', 'DE00TESTNEW1'), pg_temp.ca(50, 'SPLIT', '4');
+    PERFORM pg_temp.eq('G14 Split der alten Kennung nach der Fusion', pg_temp.run(a), 'NEW1=10/50["merger"] | shares_unclear:SPLIT');
     -- Fusion unklar: genau ihre Frage, auch nach dem Weglassen keine zweite
     k := 'merger:' || (core.fn_today() - 100);
     PERFORM pg_temp.t(200, '2', '100'), pg_temp.ca(100, 'MERGER', '-3'), pg_temp.ca(100, 'MERGER', '8', 'DE00TESTNEW1'),

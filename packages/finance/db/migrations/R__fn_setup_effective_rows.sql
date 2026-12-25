@@ -14,8 +14,9 @@
 --   Nur bei genau einem ueblichen Verhaeltnis und vollstaendig bekanntem Bestand davor, sonst Frage.
 --   Jede andere Zeile mit Stueckzahl ausser CASH (Dividenden tragen dort Stueck): open_item shares_unclear, eine je Position, sie
 --   bleibt draussen (excluded); hebt sich ein Tag auf, nur note zero_sum; ist die Position laengst geschlossen (alle Stueck-Zeilen
---   bekannt, Summe 0), nur note closed. Bei Split und Rueckzahlung gilt Stueckzahl 0 wie eine leere Zelle.
---   Die Felder row_date/row_shares heissen absichtlich nicht date/shares: die starten im Werkzeug den Kursabruf. Eine unklare Fusion fragt schon selbst nach der Position.
+--   bekannt, Summe 0, Bestand an keinem Tagesende unter null), nur note closed.
+--   Bei Split und Rueckzahlung gilt Stueckzahl 0 wie eine leere Zelle. Die Felder row_date/row_shares heissen absichtlich nicht
+--   date/shares: die starten im Werkzeug den Kursabruf. Eine unklare Fusion fragt schon selbst nach der Position.
 --   SPIN_OFF, FREE_RECEIPT: open_item, mit Antwort {amount} ein Kauf (origin estimated), mit {skip} weg.
 --   CASH/MERGER und CASH/IPO_SUBSCRIPTION aendern keinen Bestand (nur note): das Geld steckt im Kontostand.
 --   RUECKGABE: {rows:[Zeile || {origin, merged_from?}], open_items:[{key, type, date, isin, symbol, name, shares}],
@@ -45,7 +46,8 @@ DECLARE
     v_pos   TEXT;
     v_unk   JSONB := '[]'::jsonb;   -- Stueck-Zeilen, die kein Zweig sicher kennt
     v_wait  JSONB := '[]'::jsonb;   -- offene (skip false) und weggelassene Einstands-Fragen je Position und Tag
-    v_closed JSONB;                 -- laengst geschlossene Positionen: alle Stueck-Zeilen bekannt, Summe 0
+    v_mov   JSONB;                  -- alle Zeilen, die laut Datei Stueck bewegen: pos, date, type, n (mit Vorzeichen; null = keine Angabe)
+    v_closed JSONB;                 -- laengst geschlossene Positionen: alle Stueck-Zeilen bekannt, Summe 0, nie unter null
     v_add   NUMERIC;
     v_name  TEXT;
 BEGIN
@@ -112,6 +114,16 @@ BEGIN
             END IF;
         END IF;
     END LOOP;
+
+    -- Kapitalmassnahmen ohne Stueckzahl bewegen nichts (note no_share_change), ausser den Arten, die oben oder unten eine Frage ausloesen
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('pos', COALESCE(e->>'isin', 'sym:' || upper(e->>'symbol')), 'date', e->>'date', 'type', e->>'type',
+               'n', NULLIF(CASE WHEN e->>'category' = 'TRADING' AND e->>'type' = 'BUY' THEN abs((e->>'shares_signed')::numeric)
+                                WHEN e->>'category' = 'TRADING' AND e->>'type' = 'SELL' THEN -abs((e->>'shares_signed')::numeric)
+                                ELSE (e->>'shares_signed')::numeric END, 0))), '[]'::jsonb) INTO v_mov
+    FROM jsonb_array_elements(COALESCE(p_rows, '[]'::jsonb)) e
+    WHERE (e->>'date')::date <= p_cut AND e->>'category' IS DISTINCT FROM 'CASH' AND COALESCE(e->>'isin', e->>'symbol') IS NOT NULL
+      AND NOT (e->>'category' IS NOT DISTINCT FROM 'CORPORATE_ACTION' AND COALESCE((e->>'shares_signed')::numeric, 0) = 0
+               AND COALESCE(e->>'type', '') NOT IN ('SPLIT', 'MERGER', 'REDEMPTION', 'FINAL_MATURITY', 'WARRANT_EXERCISE', 'SPIN_OFF'));
 
     -- Splits und Fusionen in Datums-Folge: jede setzt auf dem Bestand nach der vorigen auf
     FOR v_m IN
@@ -219,24 +231,32 @@ BEGIN
                       to_jsonb((v_rows->v_last->>'shares')::numeric + round((v_new->>'shares_signed')::numeric, 8) - v_net));
         v_notes := v_notes || jsonb_build_object('type', 'merger', 'from_isin', v_old->>'isin', 'to_isin', v_new->>'isin',
                                                  'date', v_m.d, 'name', v_new->>'name');
-        -- die Datei bestaetigt den Bestand der alten Kennung: ihre unbekannten Zeilen bis hierher sind damit erledigt
-        SELECT COALESCE(jsonb_agg(u ORDER BY o), '[]'::jsonb) INTO v_unk FROM jsonb_array_elements(v_unk) WITH ORDINALITY AS t(u, o)
-        WHERE NOT (u->>'isin' IS NOT DISTINCT FROM v_old->>'isin' AND (u->>'date')::date <= v_m.d);
+        -- ergeben alle Zeilen der alten Kennung zusammen genau die umgezogene Stueckzahl, bestaetigt die Datei den Bestand: ihre offenen
+        -- Punkte bis hierher sind erledigt. Sonst bleibt ein Rest, und die Frage bleibt.
+        IF (SELECT round(sum((q->>'n')::numeric), 8) FROM jsonb_array_elements(v_mov) q
+            WHERE q->>'pos' = v_old->>'isin' AND (q->>'date')::date <= v_m.d AND NOT (q->>'type' = 'MERGER' AND (q->>'date')::date = v_m.d))
+           = round(abs((v_old->>'shares_signed')::numeric), 8) THEN
+            SELECT COALESCE(jsonb_agg(u ORDER BY o), '[]'::jsonb) INTO v_unk FROM jsonb_array_elements(v_unk) WITH ORDINALITY AS t(u, o)
+            WHERE NOT (u->>'isin' IS NOT DISTINCT FROM v_old->>'isin' AND (u->>'date')::date <= v_m.d);
+            SELECT COALESCE(jsonb_agg(u ORDER BY o), '[]'::jsonb) INTO v_open FROM jsonb_array_elements(v_open) WITH ORDINALITY AS t(u, o)
+            WHERE NOT (u->>'type' IN ('spin_off', 'free_receipt', 'buy_without_amount') AND u->>'isin' IS NOT DISTINCT FROM v_old->>'isin'
+                       AND COALESCE(u->>'date', u->>'row_date')::date <= v_m.d);
+            -- sonst wartete ein spaeterer Split der alten Kennung auf eine Frage, die es nicht mehr gibt
+            SELECT COALESCE(jsonb_agg(w ORDER BY o), '[]'::jsonb) INTO v_wait FROM jsonb_array_elements(v_wait) WITH ORDINALITY AS t(w, o)
+            WHERE NOT (w->>'pos' IS NOT DISTINCT FROM v_old->>'isin' AND (w->>'date')::date <= v_m.d);
+        END IF;
     END LOOP;
 
-    -- Kapitalmassnahmen ohne Stueckzahl bewegen keinen Bestand (note no_share_change); Fusionen klaert ihr eigener Zweig
+    -- laengst geschlossen: Summe 0 und an keinem Tagesende unter null (sonst fehlen Zeilen am Anfang der Datei); Fusionen klaert ihr
+    -- eigener Zweig. run zaehlt alle Zeilen eines Tages zusammen, die Reihenfolge am selben Tag steht nicht in der Datei.
     SELECT COALESCE(jsonb_agg(to_jsonb(z.pos)), '[]'::jsonb) INTO v_closed
-    FROM (SELECT COALESCE(e->>'isin', 'sym:' || upper(e->>'symbol')) AS pos
-          FROM jsonb_array_elements(COALESCE(p_rows, '[]'::jsonb)) e
-          WHERE (e->>'date')::date <= p_cut AND e->>'category' IS DISTINCT FROM 'CASH' AND COALESCE(e->>'isin', e->>'symbol') IS NOT NULL
-            AND NOT (e->>'category' IS NOT DISTINCT FROM 'CORPORATE_ACTION' AND COALESCE((e->>'shares_signed')::numeric, 0) = 0
-                     AND COALESCE(e->>'type', '') NOT IN ('SPLIT', 'MERGER', 'REDEMPTION', 'FINAL_MATURITY', 'WARRANT_EXERCISE'))
+    FROM (SELECT r.pos
+          FROM (SELECT q->>'pos' AS pos, q->>'type' AS typ, (q->>'n')::numeric AS n,
+                       sum((q->>'n')::numeric) OVER (PARTITION BY q->>'pos' ORDER BY (q->>'date')::date) AS run
+                FROM jsonb_array_elements(v_mov) q) r
           GROUP BY 1
-          HAVING bool_and(COALESCE((e->>'shares_signed')::numeric, 0) <> 0)
-             AND NOT bool_or(e->>'category' IS NOT DISTINCT FROM 'CORPORATE_ACTION' AND e->>'type' IS NOT DISTINCT FROM 'MERGER')
-             AND round(sum(CASE WHEN e->>'category' = 'TRADING' AND e->>'type' = 'BUY' THEN abs((e->>'shares_signed')::numeric)
-                                WHEN e->>'category' = 'TRADING' AND e->>'type' = 'SELL' THEN -abs((e->>'shares_signed')::numeric)
-                                ELSE (e->>'shares_signed')::numeric END), 8) = 0) z;
+          HAVING bool_and(r.n IS NOT NULL) AND NOT bool_or(r.typ IS NOT DISTINCT FROM 'MERGER')
+             AND round(sum(r.n), 8) = 0 AND min(round(r.run, 8)) >= 0) z;
     -- davon nur, was sonst eine Frage ausloeste: draussen, ohne Frage und ohne left_out (es gibt nichts nachzutragen)
     FOR v_m IN
         SELECT z.pos, min(z.isin) AS isin, min(z.name) AS name

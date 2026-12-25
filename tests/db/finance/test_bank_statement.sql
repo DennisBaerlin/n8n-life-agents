@@ -110,6 +110,11 @@ BEGIN
   v_res := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', 'veraltet'));
   IF v_res->>'code' IS DISTINCT FROM 'stale_preview' OR EXISTS (SELECT 1 FROM finance.bank_statements WHERE account_id = v_giro) THEN
     RAISE EXCEPTION 'FAIL stale_preview: %', v_res; END IF;
+  -- ein anderer Kurs zwischen Karte und Tipp: der Sparplan haette eine andere geschaetzte Stueckzahl als auf der Karte
+  UPDATE finance.market_prices SET price = 40 WHERE symbol = 'VWCE';
+  v_res := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
+  IF v_res->>'code' IS DISTINCT FROM 'stale_preview' THEN RAISE EXCEPTION 'FAIL stale_preview bei neuem Kurs: %', v_res; END IF;
+  UPDATE finance.market_prices SET price = 50 WHERE symbol = 'VWCE';
   v_res := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL apply: %', v_res; END IF;
   IF finance.fn_get_balance(v_giro) IS DISTINCT FROM v_closing OR finance.fn_get_balance(v_tg) IS DISTINCT FROM 300.00 THEN

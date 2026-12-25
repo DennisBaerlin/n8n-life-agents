@@ -795,6 +795,10 @@ BEGIN
     v := finance.fn_void_bank_statement(jsonb_build_object('account_id', pg_temp.konto('i6')));
     PERFORM pg_temp.gleich('9d Ruecknahme abgelehnt', (v->>'ok') || ' ' || starts_with(v->>'reason', 'The share count of "Ulmen ETF"') || ' ' || pg_temp.stueck('i6'),
                            'false true 0 aus 0.498753 -0.498753');
+    v := finance.fn_void_transaction(jsonb_build_object('transaction_id', (SELECT max(t.id) FROM finance.transactions t JOIN finance.depot_holdings h ON h.id = t.holding_id
+                                     WHERE h.account_id = pg_temp.konto('i6', 'Depot') AND t.category = 'sell')));
+    v := finance.fn_void_bank_statement(jsonb_build_object('account_id', pg_temp.konto('i6')));
+    PERFORM pg_temp.gleich('9d erst den Verkauf stornieren, dann geht sie', (v->>'ok') || ' ' || pg_temp.stueck('i6'), 'true 0.49 aus 0.49');
 
     -- 9e: Bestandsuebernahme bleibt, wie sie ist; ein anderer Kauf mit gleichem Betrag ist ein eigener
     PERFORM pg_temp.start('i7', '2026-10-01', 1000); PERFORM pg_temp.hand('i7', '2026-10-10', '0.5', 100, '{"existing_position":true}');
@@ -813,5 +817,13 @@ BEGIN
     PERFORM pg_temp.zeile('i9', '2026-11-02', 'BUY', '1.243902', '-100');
     v := pg_temp.monat('i9', '2026-11-20', 900);
     PERFORM pg_temp.gleich('9f Sparplan', pg_temp.ersetzt(v) || ' / ' || pg_temp.stueck('i9') || ' / ' || pg_temp.hinweis(v), 'replaced 1.25 1.243902 / neu - / 1.243902 aus 1.243902 / nein');
+
+    -- 9g: die Bank rundet jeden Kauf auf acht Stellen, der Verkauf der ganzen Position liegt eine letzte Stelle darueber
+    PERFORM pg_temp.start('i10', '2026-10-01', 1000); PERFORM pg_temp.hand('i10', '2026-10-10', '0.3334', 100); PERFORM pg_temp.hand('i10', '2026-10-11', '0.3334', 100);
+    PERFORM pg_temp.zeile('i10', '2026-10-10', 'BUY', '0.33336667', '-33.34'); PERFORM pg_temp.zeile('i10', '2026-10-11', 'BUY', '0.33336667', '-33.34');
+    PERFORM pg_temp.zeile('i10', '2026-10-12', 'SELL', '-0.66673335', '70');
+    v := pg_temp.monat('i10', '2026-11-02', 1003.32);
+    PERFORM pg_temp.gleich('9g letzte Stelle', pg_temp.ersetzt(v) || ' / ' || pg_temp.stueck('i10'),
+                           'replaced 0.3334 0.33336667, replaced 0.3334 0.33336667 / neu sell / 0 aus 0.33336667 0.33336667 -0.66673334');
 END $$;
 ROLLBACK;

@@ -1,0 +1,150 @@
+// Ausgang zu Telegram: die einzige Stelle, die die Bot-API ruft. Vorbilder New-TelegramRelayChain (Teilen), New-TelegramPhotoSendChain
+// (zweiter Foto-Versuch) und das Relay des Gateways (protect_content). Der Bot-Schlüssel steckt in jeder Adresse: Weder Adresse noch
+// Fehlertext verlassen diese Datei.
+import { setTimeout as sleep } from 'node:timers/promises';
+import { KernError } from './types.ts';
+import type { InlineButton, JsonObject, Log, SendOptions, TelegramOut } from './types.ts';
+
+const LIMIT = 3500;
+const HARD_LIMIT = 4096;
+const TIMEOUT_MS = 15_000;
+const EDIT_TIMEOUT_MS = 5_000;
+// Telegram erlaubt etwa eine Nachricht je Sekunde und Chat.
+const PACE_MS = 1_000;
+// Längere Sperren wartet niemand ab: Eine Karte liefe darüber ab.
+const MAX_RETRY_AFTER_S = 60;
+
+export const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const plainOf = (html: string): string => html.replace(/<[^>]+>/g, '').replace(/&(lt|gt|quot|amp);/g, (_m, e: string) => ({ lt: '<', gt: '>', quot: '"', amp: '&' })[e]!);
+
+// Teilt an Absätzen, dann Zeilen, dann Wörtern, zuletzt hart, aber nie in einem Zeichenpaar (halbes Emoji).
+export function splitText(text: string): string[] {
+  const chunks: string[] = [];
+  const push = (s: string): void => { if (s.trim()) chunks.push(s); };
+  let current = '';
+  for (const paragraph of text.trim().split('\n\n')) {
+    const joined = current ? `${current}\n\n${paragraph}` : paragraph;
+    if (joined.length <= LIMIT) { current = joined; continue; }
+    push(current);
+    let rest = paragraph;
+    while (rest.length > LIMIT) {
+      let cut = rest.lastIndexOf('\n', LIMIT);
+      if (cut < LIMIT / 2) cut = rest.lastIndexOf(' ', LIMIT);
+      if (cut < LIMIT / 2) {
+        cut = LIMIT;
+        const last = rest.charCodeAt(cut - 1);
+        if (last >= 0xD800 && last <= 0xDBFF) cut--;
+      }
+      push(rest.slice(0, cut));
+      rest = rest.slice(cut).replace(/^\s+/, '');
+    }
+    current = rest;
+  }
+  push(current);
+  return chunks;
+}
+
+type Payload = () => { body: string | FormData; headers?: Record<string, string> };
+const json = (fields: JsonObject): Payload => () => ({ body: JSON.stringify(fields), headers: { 'content-type': 'application/json' } });
+// Je Versuch neu gebaut: Ein FormData-Körper ist nach dem Senden verbraucht.
+const multipart = (fields: JsonObject, file: { field: string; name: string; mime: string; bytes: Buffer }): Payload => () => {
+  const body = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined) body.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+  body.set(file.field, new Blob([new Uint8Array(file.bytes)], { type: file.mime }), file.name);
+  return { body };
+};
+
+const keyboard = (rows: InlineButton[][] | undefined): JsonObject | undefined => (rows?.length
+  ? { inline_keyboard: rows.map((r) => r.map((b): JsonObject => ({ text: b.text, ...(b.url ? { url: b.url } : { callback_data: b.data ?? '' }) }))) }
+  : undefined);
+
+interface Answer { ok?: boolean; result?: unknown; error_code?: number; parameters?: { retry_after?: number } }
+
+// wait: nur Tests.
+export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { log: Log; wait?: (ms: number) => Promise<unknown> }): TelegramOut {
+  const base = `${cfg.baseUrl.replace(/\/+$/, '')}/bot${cfg.token}`;
+  const wait = deps.wait ?? ((ms: number) => sleep(ms));
+  const nextFree = new Map<string, number>();
+
+  async function pace(chatId: string): Promise<void> {
+    const now = Date.now();
+    for (const [chat, at] of nextFree) if (at <= now) nextFree.delete(chat);
+    const slot = Math.max(now, nextFree.get(chatId) ?? 0);
+    nextFree.set(chatId, slot + PACE_MS);
+    if (slot > now) await wait(slot - now);
+  }
+
+  async function once(method: string, payload: Payload, timeoutMs: number): Promise<unknown> {
+    let status: number;
+    let answer: Answer;
+    try {
+      const r = await fetch(`${base}/${method}`, { method: 'POST', ...payload(), signal: AbortSignal.timeout(timeoutMs) });
+      status = r.status;
+      answer = await r.json().catch(() => ({})) as Answer;
+    } catch { throw new KernError('telegram', 'tg_unreachable'); }
+    if (status === 200 && answer?.ok === true) return answer.result;
+    const code = status === 200 ? Number(answer?.error_code) || 500 : status;
+    const after = Number(answer?.parameters?.retry_after);
+    throw new KernError('telegram', `tg_${code}`, { status: code, ...(code === 429 && after > 0 ? { retryAfterS: after } : {}) });
+  }
+
+  // Kein zweiter Versuch nach einem sicheren Nein (4xx). Ein 5xx oder ein Abriss kann doch zugestellt sein: Eine doppelte Nachricht ist
+  // harmloser als eine verlorene.
+  async function send(method: string, chatId: string, payload: Payload, o: { attempts: number; pauseMs: number }): Promise<number> {
+    for (let attempt = 1; ; attempt++) {
+      await pace(chatId);
+      try {
+        const id = (await once(method, payload, TIMEOUT_MS) as { message_id?: number } | null)?.message_id;
+        return typeof id === 'number' ? id : 0;
+      } catch (err) {
+        const e = err as KernError;
+        const refused = e.status !== null && e.status >= 400 && e.status < 500 && e.status !== 429;
+        const pause = e.status === 429 ? (e.retryAfterS ?? 1) * 1000 : o.pauseMs;
+        if (refused || attempt >= o.attempts || pause > MAX_RETRY_AFTER_S * 1000) {
+          deps.log('telegram_error', { method, code: e.code, attempts: attempt });
+          throw e;
+        }
+        deps.log('telegram_retry', { method, code: e.code, attempt, wait_ms: pause });
+        await wait(pause);
+      }
+    }
+  }
+  const TEXT = { attempts: 3, pauseMs: 2_000 };
+  const PHOTO = { attempts: 2, pauseMs: 1_500 };
+
+  // Nur Anzeige: ein Versuch, ein Fehler steht im Protokoll und hält nichts auf.
+  async function show(method: string, fields: JsonObject): Promise<void> {
+    try { await once(method, json(fields), EDIT_TIMEOUT_MS); }
+    catch (err) { deps.log('telegram_error', { method, code: (err as KernError).code, attempts: 1 }); }
+  }
+
+  const common = (o: SendOptions): JsonObject => ({ parse_mode: o.html ? 'HTML' : undefined, disable_notification: o.silent ? true : undefined });
+  const file = (chatId: string, o: SendOptions & { caption?: string }): JsonObject =>
+    ({ chat_id: chatId, caption: o.caption || undefined, ...common(o), reply_markup: keyboard(o.buttons) });
+
+  return {
+    async sendText(chatId, text, opts = {}) {
+      // Fertiges HTML bleibt ganz, sonst stünde ein Tag halb da. Ist es zu lang, geht der reine Text raus: lieber ohne Schmuck als gar nicht.
+      const whole = opts.html === true && plainOf(text).length <= HARD_LIMIT;
+      const chunks = whole ? [text] : splitText(opts.html ? plainOf(text) : text);
+      if (!chunks.length || !chunks[0]!.trim()) throw new KernError('telegram', 'tg_empty_text');
+      const ids: number[] = [];
+      for (const [i, chunk] of chunks.entries()) {
+        const last = i === chunks.length - 1;
+        ids.push(await send('sendMessage', chatId, json({ chat_id: chatId, text: chunk, ...common({ ...opts, html: whole }), reply_markup: last ? keyboard(opts.buttons) : undefined }), TEXT));
+      }
+      return ids;
+    },
+    // Bild-Karten lassen sich nicht weiterleiten (docs/reference/ui.md *Bild-Karten*); ein Dokument soll es können.
+    sendPhoto: (chatId, png, opts = {}) => send('sendPhoto', chatId, multipart({ ...file(chatId, opts), protect_content: true }, { field: 'photo', name: 'card.png', mime: 'image/png', bytes: png }), PHOTO),
+    sendDocument: (chatId, doc, opts = {}) => send('sendDocument', chatId, multipart(file(chatId, opts), { field: 'document', name: doc.name, mime: doc.mime, bytes: doc.bytes }), PHOTO),
+    sendSticker: (chatId, webp) => send('sendSticker', chatId, multipart({ chat_id: chatId }, { field: 'sticker', name: 'sticker.webp', mime: 'image/webp', bytes: webp }), { attempts: 1, pauseMs: 0 }),
+    react: (chatId, messageId, emoji) => show('setMessageReaction', { chat_id: chatId, message_id: messageId, reaction: [{ type: 'emoji', emoji }] }),
+    // Ohne reply_markup nimmt Telegram die Knöpfe weg.
+    editText: (chatId, messageId, html) => show('editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML' }),
+    editCaption: (chatId, messageId, html) => show('editMessageCaption', { chat_id: chatId, message_id: messageId, caption: html, parse_mode: 'HTML' }),
+    answerCallback: (callbackId, text) => show('answerCallbackQuery', { callback_query_id: callbackId, text: text || undefined }),
+    // Leerer Entwurf = Anzeige „Thinking…“; es gibt sie nur in privaten Chats.
+    showThinking: (chatId) => show('sendMessageDraft', { chat_id: chatId, draft_id: 1, text: '' }),
+  };
+}

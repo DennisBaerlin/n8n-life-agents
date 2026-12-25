@@ -1,0 +1,291 @@
+// Zusammenbau und Start des Kerns. assemble ist die einzige Stelle, die Module verbindet; die Tests benutzen dieselbe.
+import pg from 'pg';
+import { contextFor, makeRunner } from './agent.ts';
+import type { Runner } from './agent.ts';
+import { loadConfig } from './config.ts';
+import type { KernConfig } from './config.ts';
+import { makeDb } from './db.ts';
+import type { DbConfig } from './db.ts';
+import { makeErrorNotifier } from './error_notify.ts';
+import type { Alert } from './error_notify.ts';
+import { makeHttp } from './http.ts';
+import { loadRegistry, specialistNames, withoutTools } from './loader.ts';
+import { codeOf, makeLog } from './log.ts';
+import { makeModel } from './model.ts';
+import { makeParking } from './park.ts';
+import { isEnabled, makeScheduler } from './scheduler.ts';
+import { makeServer } from './server.ts';
+import { makeServices } from './services.ts';
+import { handleTap } from './tap.ts';
+import { makeTelegram } from './telegram.ts';
+import { KernError } from './types.ts';
+import type { CronContext, Db, DefinitionProblem, HttpClient, LoadedCron, Log, Queryable, Registry, ToolKey } from './types.ts';
+import { makeToolRunner } from './write_tool.ts';
+
+export interface KernUnderTest {
+  url: string; config: KernConfig; registry: Registry; db: Db; runner: Runner;
+  parking: ReturnType<typeof makeParking>; scheduler: ReturnType<typeof makeScheduler>;
+  // Derselbe Weg wie SIGTERM.
+  stop(o?: { waitMs?: number }): Promise<void>;
+  // Wie ein Absturz: kein Aufräumen, ab sofort geht nichts mehr an Datenbank, Modell oder Telegram.
+  kill(): Promise<void>;
+  // Erfüllt sich nur, wenn ein zweiter Kern die Sperre übernommen hat.
+  lockLost: Promise<void>;
+}
+
+const STOP_WAIT_MS = 25_000;
+// Danach für Nachrichten, die noch unterwegs sind. Abgebrochene Läufe und begonnene Schreibvorgänge wartet runner.stop ab.
+const ABORT_WAIT_MS = 5_000;
+const FINISH_RIGHT = 'core.fn_run_write_finished(jsonb)';
+
+// ---- Nur ein Kern je Datenbank ------------------------------------------------------------------------------------
+// Die Sperre hängt an einer eigenen Verbindung. Reißt sie ab, ist die Sperre frei; ensure holt sie zurück.
+async function holdLock(cfg: DbConfig, log: Log) {
+  let client: pg.Client | null = null;
+  async function take(): Promise<boolean> {
+    const c = new pg.Client({ host: cfg.host, port: cfg.port, database: cfg.database, user: cfg.user, password: cfg.password, application_name: 'kern_lock', keepAlive: true, connectionTimeoutMillis: 10_000 });
+    c.on('error', () => { if (client === c) client = null; log('db_error', { where: 'lock', code: 'db_unreachable' }); });
+    try {
+      await c.connect();
+      const { rows } = await c.query<{ held: boolean }>(`SELECT pg_try_advisory_lock(hashtext('lifeagents.kern')) AS held`);
+      if (rows[0]?.held) { client = c; return true; }
+    } catch (cause) {
+      await c.end().catch(() => {});
+      throw new KernError('db', 'db_unreachable', { cause });
+    }
+    await c.end();
+    return false;
+  }
+  if (!(await take())) throw new KernError('config', 'already_running');
+  return {
+    ensure: async (): Promise<boolean> => client !== null || take(),
+    release: async (): Promise<void> => { const c = client; client = null; await c?.end().catch(() => {}); },
+  };
+}
+
+// ---- Abreißbare Verbindungen --------------------------------------------------------------------------------------
+// Nach kill darf weder ein neuer Aufruf hinaus noch ein altes Ergebnis zurück, sonst liefe der „abgestürzte“ Kern im Test weiter.
+function severable(isDead: () => boolean) {
+  const live = async <T>(work: () => Promise<T>): Promise<T> => {
+    if (isDead()) throw new KernError('run', 'stopped');
+    const value = await work();
+    if (isDead()) throw new KernError('run', 'stopped');
+    return value;
+  };
+  const queryable = (q: Queryable): Queryable => ({
+    many: (sql, params) => live(() => q.many(sql, params)),
+    one: (sql, params) => live(() => q.one(sql, params)),
+    fn: (name, params) => live(() => q.fn(name, params)),
+  });
+  return {
+    db: (db: Db): Db => ({
+      as: (role) => queryable(db.as(role)),
+      tx: (role, work) => live(() => db.tx(role, (q) => work(queryable(q)))),
+      freeSql: (role, sql, opts) => live(() => db.freeSql(role, sql, opts)),
+      hasRole: (role) => db.hasRole(role), ping: () => live(() => db.ping()), close: () => db.close(),
+    }),
+    // Für Schnittstellen, deren Methoden alle ein Promise liefern.
+    all: <T extends object>(target: T): T => new Proxy(target, {
+      get(obj, key) {
+        const value: unknown = Reflect.get(obj, key);
+        return typeof value === 'function' ? (...args: unknown[]) => live(() => Reflect.apply(value, obj, args) as Promise<unknown>) : value;
+      },
+    }),
+  };
+}
+
+// Werkzeuge, deren Karte oder Schreibvorgang an einem fehlenden Zugang oder Recht scheiterte: Der Nutzer erführe es erst nach seiner Bitte.
+async function brokenTools(registry: Registry, db: Db): Promise<Map<ToolKey, string>> {
+  const broken = new Map<ToolKey, string>();
+  const byRole = new Map<string, string | null>();
+  for (const tool of registry.tools.values()) {
+    if (tool.def.kind === 'read') continue;
+    // Die Texte jeder Karte liest park.ts unter core_ro.
+    if (tool.def.kind === 'write' && !db.hasRole('core_ro')) { broken.set(tool.key, 'card_role_login_missing'); continue; }
+    if (tool.def.write.role === 'host') continue;
+    const { role } = tool.def.write;
+    if (!byRole.has(role)) {
+      let problem: string | null = null;
+      if (!db.hasRole(role)) problem = 'role_login_missing';
+      else {
+        const row = await db.as('host').one<{ may: boolean }>(
+          'SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1 AND has_function_privilege(rolname, $2, \'EXECUTE\')) AS may', [role, FINISH_RIGHT]);
+        if (row?.may !== true) problem = 'role_may_not_finish_write';
+      }
+      byRole.set(role, problem);
+    }
+    const problem = byRole.get(role);
+    if (problem) broken.set(tool.key, problem);
+  }
+  return broken;
+}
+
+// Ein Tippfehler in KERN_AGENTS oder KERN_CRONS schaltete sonst still nichts ein.
+function unknownNames(config: KernConfig, registry: Registry): DefinitionProblem[] {
+  const check = (where: string, names: '*' | readonly string[], known: ReadonlyMap<string, unknown>): DefinitionProblem[] =>
+    (names === '*' ? [] : names.filter((n) => !known.has(n)).map((n) => ({ where, problem: `not_loaded: ${n}` })));
+  return [...check('KERN_AGENTS', config.agents, registry.agents), ...check('KERN_CRONS', config.crons, registry.crons)];
+}
+
+export async function assemble(config: KernConfig, overrides: { db?: Db; http?: HttpClient; log?: Log } = {}): Promise<KernUnderTest> {
+  const log = overrides.log ?? makeLog();
+  let dead = false;
+  let stopping = false;
+  const cut = severable(() => dead);
+  const ownDb = overrides.db ? null : makeDb(config.db, log);
+  const db = cut.db(overrides.db ?? ownDb!);
+  let lock: Awaited<ReturnType<typeof holdLock>> | null = null;
+  const undo: (() => Promise<unknown>)[] = [];
+  try {
+    await db.ping();
+    lock = await holdLock(config.db, log);
+
+    // Was neben dem Runner läuft (Tipps, Weckrufe, Durchgänge) und beim Stopp noch fertig werden soll.
+    const background = new Set<Promise<unknown>>();
+    const track = <T>(p: Promise<T>): Promise<T> => {
+      background.add(p);
+      const done = (): void => { background.delete(p); };
+      p.then(done, done);
+      return p;
+    };
+
+    const tg = cut.all(makeTelegram({ baseUrl: config.tgUrl, token: config.tgToken }, { log }));
+    const notify = makeErrorNotifier({ db, tg, log, ownerChatId: config.ownerChatId, timeZone: config.timeZone });
+    const alert: Alert = async (where, err, runId) => { if (!dead) await track(notify(where, err, runId)); };
+    const http = overrides.http ?? makeHttp({ allow: [config.cardUrl] }, { log });
+    const rawModel = makeModel({ baseUrl: config.modelUrl, apiKey: config.apiKey, keepAliveHours: config.keepAliveHours }, { db, log });
+    const model = cut.all(rawModel);
+    undo.push(() => rawModel.close());
+
+    let registry = await loadRegistry({ packagesDir: config.packagesDir, log });
+    registry = withoutTools(registry, await brokenTools(registry, db), log);
+    const unknown = unknownNames(config, registry);
+    for (const { where, problem } of unknown) log('definition_problem', { where, problem });
+    registry = { ...registry, problems: [...registry.problems, ...unknown] };
+
+    let port = config.port;
+    const services = makeServices({ registry, db, log });
+    const tools = makeToolRunner({ registry, db, log, alert });
+    const parking = makeParking({
+      db, log, tg, http, ownerChatId: config.ownerChatId, painterUrl: config.cardUrl, tools, alert,
+      wakeUrl: (runId) => `http://127.0.0.1:${port}/hitl/wake?run=${runId}`,
+      runner: () => runner,
+      context: (frame, sender) => contextFor({ registry, db, model, http, tg, log }, frame, sender, new AbortController().signal),
+    });
+    const runner = makeRunner({ registry, db, model, http, services, tg, log, alert, specialists: await specialistNames(config.packagesDir), runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater });
+
+    function cronContext(cron: LoadedCron, runId: string, dueAt: Date, signal: AbortSignal): CronContext {
+      let writes = 0;
+      return {
+        runId, key: cron.key, package: cron.package, dueAt, db: { as: (role) => db.as(role) }, http, model, tg, log, signal,
+        async write(call, params) {
+          if (call.role !== 'host' && call.role !== `${cron.package}_rw`) throw new KernError('definition', 'write_role_of_other_package');
+          try {
+            return await tools.write({ runId, ref: `w${++writes}`, name: cron.key, call, params });
+          } catch (err) {
+            if (err instanceof KernError && err.code === 'write_unknown') parking.settleLater(runId);
+            throw err;
+          }
+        },
+      };
+    }
+
+    let reportLost: () => void = () => {};
+    const lockLost = new Promise<void>((resolve) => { reportLost = resolve; });
+    const held = lock;
+    const scheduler = makeScheduler({
+      registry, db, log, enabled: config.crons, context: cronContext, alert, timeZone: config.timeZone,
+      sweep: async () => {
+        if (!(await held.ensure())) { reportLost(); return 0; }
+        return stopping ? 0 : track(parking.sweep());
+      },
+    });
+    // Beim Stopp wird ein Tipp noch vermerkt, aber nicht mehr fortgesetzt: Den Lauf findet der nächste Start.
+    const wake = async (ref: { token?: string; run_id?: string }): Promise<void> => { if (!stopping) await track(parking.wake(ref)); };
+    const server = makeServer({
+      registry, db, log, secret: config.secret, agents: config.agents, alert,
+      run: (req) => runner.start(req), wake, tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
+    });
+
+    const recovered = await db.as('host').fn<{ failed: number; messages: { chat_id: string; text: string }[] }>('agent.fn_run_recover', {});
+    if (recovered.failed) log('run_recovered', { failed: recovered.failed, messages: recovered.messages.length });
+    for (const m of recovered.messages) {
+      try { await tg.sendText(m.chat_id, m.text); } catch (err) {
+        log('telegram_error', { where: 'recover', code: codeOf(err) });
+        void alert('kern recover', err);
+      }
+    }
+    // Nur eingeschaltete Zeitpläne: Ein Schlüssel beginnt an dem Tag, an dem der Kern ihn übernimmt.
+    const keys = [...registry.crons.keys()].filter((key) => isEnabled(config.crons, key));
+    if (keys.length) await db.as('host').fn('core.fn_schedule_sync', { keys });
+
+    port = await server.listen(config.port, config.host);
+    undo.push(() => server.close(0));
+    if (registry.problems.length) void alert('kern start', new KernError('definition', 'definition_problem'));
+    log('kern_ready', { port, agents: registry.agents.size, tools: registry.tools.size, crons: keys.length, problems: registry.problems.length });
+
+    let ending: Promise<void> | null = null;
+    async function shutDown(waitMs: number): Promise<void> {
+      stopping = true;
+      log('kern_stop', { background: background.size });
+      const until = Date.now() + waitMs;
+      const crons = scheduler.stop({ waitMs });
+      await runner.stop(waitMs);
+      await crons;
+      // Ein Tipp oder Durchgang kann danach noch einen Lauf beginnen. Nach der Frist wird auch der abgebrochen.
+      while (background.size && Date.now() < until + ABORT_WAIT_MS) {
+        if (Date.now() >= until) await runner.stop(0);
+        await Promise.race([Promise.allSettled([...background]), new Promise((r) => { setTimeout(r, 50); })]);
+      }
+      await server.close();
+      await rawModel.close();
+      await held.release();
+      await ownDb?.close();
+    }
+
+    return {
+      url: `http://127.0.0.1:${port}`, config, registry, db, runner, parking, scheduler, lockLost,
+      stop: (o = {}) => (ending ??= shutDown(o.waitMs ?? STOP_WAIT_MS)),
+      kill: () => (ending ??= (async () => {
+        dead = stopping = true;
+        void scheduler.stop({ waitMs: 0 });
+        void runner.stop(0);
+        await server.close(0);
+        void rawModel.close().catch(() => {});
+        await held.release();
+        void ownDb?.close();
+      })()),
+    };
+  } catch (err) {
+    for (const step of undo.reverse()) await step().catch(() => {});
+    await lock?.release();
+    await ownDb?.close();
+    throw err;
+  }
+}
+
+async function main(): Promise<void> {
+  const log = makeLog();
+  log('kern_start', { node: process.version });
+  let kern: KernUnderTest;
+  try {
+    kern = await assemble(loadConfig(process.env), { log });
+  } catch (err) {
+    log('kern_config_error', { code: codeOf(err) });
+    process.exit(1);
+  }
+  // Ein vergessenes Promise in einem Paket soll nicht die Läufe aller anderen abbrechen.
+  process.on('unhandledRejection', (err) => { log('run_failed', { where: 'unhandled', code: codeOf(err) }); });
+  let signalled = false;
+  const end = (code: number): void => {
+    if (signalled) return;
+    signalled = true;
+    kern.stop().then(() => process.exit(code), (err) => { log('kern_stop', { code: codeOf(err) }); process.exit(1); });
+  };
+  process.on('SIGTERM', () => end(0));
+  process.on('SIGINT', () => end(0));
+  void kern.lockLost.then(() => { log('kern_config_error', { code: 'already_running' }); end(1); });
+  kern.scheduler.start();
+}
+
+if (import.meta.main) await main();

@@ -1,0 +1,67 @@
+// Zwillings-Test: dieselben Felder wie der Knoten 'Return cancelled' in jedem gebauten Werkzeug, für jeden Ausgang mit und ohne Notiz.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { cancelledResult, ownerOnlyResult, repeatBlockedResult } from '../src/tool_messages.ts';
+import type { CardKind, CardSummary, JsonObject } from '../src/types.ts';
+
+const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+const summary = (card_kind: CardKind): CardSummary => ({ title: 'x', card_kind, lines: [] });
+
+interface Shipped { file: string; action: string; handoff: boolean; more: boolean; adjustAsks: boolean; run(gate: JsonObject, start: JsonObject): JsonObject }
+const tools: Shipped[] = [];
+for (const pkg of ['core', 'finance', 'estate', 'career']) {
+  const dir = path.join(ROOT, 'packages', pkg, 'workflows');
+  for (const file of fs.readdirSync(dir)) {
+    const wf = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { nodes?: { name: string; parameters: { assignments?: { assignments: { name: string; value: unknown }[] } } }[] };
+    for (const node of (wf.nodes ?? []).filter((n) => n.name.startsWith('Return cancelled'))) {
+      const fields = node.parameters.assignments!.assignments;
+      const message = String(fields.find((f) => f.name === 'message')!.value);
+      const action = /The same confirmation card for (.+?) was already not confirmed/.exec(message)?.[1];
+      if (!action) continue;
+      tools.push({ file, action, handoff: message.includes('changed in the plan conversation'), more: message.includes('Nothing was saved for this entry.'),
+        adjustAsks: !message.includes('call this tool again now'),
+        run(gate, start) {
+          const $ = (name: string) => { const json = name === 'Start' ? start : gate; return { item: { json }, first: () => ({ json }) }; };
+          const out = Object.fromEntries(fields.map((f) => {
+            const v = String(f.value);
+            return [f.name, v.startsWith('={{') ? new Function('$', '$json', `return (${v.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '')});`)($, gate) : v];
+          }));
+          return { ...out, ok: String(out.ok) === 'true', cancelled: String(out.cancelled) === 'true' };
+        } });
+    }
+  }
+}
+
+test('Vorbilder gefunden: einfache, mit Eintrage-Modus, mit weiteren Karten, mit Rückfrage beim Anpassen', () => {
+  assert.ok(tools.length > 40, `nur ${tools.length} Werkzeuge`);
+  for (const kind of ['handoff', 'more', 'adjustAsks'] as const) assert.ok(tools.some((t) => t[kind]), kind);
+  assert.ok(tools.some((t) => !t.handoff && !t.adjustAsks));
+});
+
+test('jeder Ausgang gleicht jedem gebauten Werkzeug', () => {
+  let compared = 0;
+  for (const t of tools) {
+    // Einzelne Werkzeuge gelten auch ohne handoff_task_id als Eintrage-Modus.
+    const always = String(t.run({ outcome: 'expired', card_kind: 'create' }, { handoff_task_id: '' }).message).includes('the entry stays as it was');
+    for (const outcome of ['declined', 'adjust', 'expired', 'owner_declined', 'owner_expired', 'etwas_neues']) {
+      for (const card_kind of ['create', 'delete', 'end'] as CardKind[]) {
+        for (const note of ['', 'lieber "am 15."\nund mehr']) {
+          for (const entry of t.handoff ? ['', '7'] : ['']) {
+            const input: JsonObject = { name: 'Streaming', amount: '15.99', handoff_task_id: entry, chat_id: '900501' };
+            const want = t.run({ approved: false, outcome, card_kind, note }, input);
+            const got = cancelledResult({ action: t.action, outcome, summary: summary(card_kind), input, note, handoff: always || entry !== '', handoffMore: t.more, adjustAsks: t.adjustAsks });
+            assert.deepEqual(got, want, `${t.file} ${outcome} ${card_kind} Notiz ${JSON.stringify(note)} Eintrag ${entry}`);
+            compared++;
+          }
+        }
+      }
+    }
+    assert.deepEqual(repeatBlockedResult({ action: t.action }), t.run({ approved: false, repeat_blocked: true }, {}), t.file);
+    assert.deepEqual(ownerOnlyResult({ action: t.action }), t.run({ approved: false, reason: 'owner_only' }, {}), t.file);
+    const failed = cancelledResult({ action: t.action, outcome: 'card_failed', summary: summary('create'), input: {}, note: 'egal' });
+    assert.equal(failed.message, t.run({ error: 'x', note: 'egal' }, {}).message, t.file);
+  }
+  assert.ok(compared > 1000, String(compared));
+});

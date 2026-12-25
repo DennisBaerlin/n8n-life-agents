@@ -1,0 +1,167 @@
+// Telegram-Ausgang gegen einen eigenen kleinen Server: genaue Status-Codes, Abrisse und Kopfzeilen kann die Attrappe des Repos nicht.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { makeTelegram, splitText } from '../src/telegram.ts';
+import type { TelegramOut } from '../src/types.ts';
+
+const TOKEN = 'test-fake-bot';
+interface Call { method: string; type: string; body: Buffer; fields: Record<string, unknown> }
+type Reply = { status?: number; body?: unknown; drop?: true };
+let calls: Call[] = [];
+let answers: Reply[] = [];
+let logs: { event: string; [k: string]: unknown }[] = [];
+let waits: number[] = [];
+let nextId = 0;
+let tg: TelegramOut;
+
+const server = http.createServer((req, res) => {
+  const chunks: Buffer[] = [];
+  req.on('data', (c: Buffer) => chunks.push(c));
+  req.on('end', () => {
+    const body = Buffer.concat(chunks);
+    const type = String(req.headers['content-type'] ?? '');
+    const fields: Record<string, unknown> = type.startsWith('application/json') ? JSON.parse(body.toString('utf8'))
+      : Object.fromEntries([...body.toString('latin1').matchAll(/name="(\w+)"\r\n\r\n([^\r]*)\r\n/g)].map((m) => [m[1]!, Buffer.from(m[2]!, 'latin1').toString('utf8')]));
+    calls.push({ method: String(req.url).replace(`/bot${TOKEN}/`, ''), type, body, fields });
+    const a = answers.shift() ?? {};
+    if (a.drop) { req.socket.destroy(); return; }
+    res.writeHead(a.status ?? 200, { 'content-type': 'application/json' });
+    res.end(typeof a.body === 'string' ? a.body : JSON.stringify(a.body ?? { ok: true, result: { message_id: ++nextId } }));
+  });
+});
+before(async () => { await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); }); });
+after(() => { server.closeAllConnections(); server.close(); });
+
+function reset(...next: Reply[]): void {
+  calls = []; logs = []; waits = []; answers = next; nextId = 0;
+  tg = makeTelegram({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, token: TOKEN },
+    { log: (event, fields) => { logs.push({ event, ...fields }); }, wait: async (ms) => { waits.push(ms); } });
+}
+const texts = (): string[] => calls.map((c) => String(c.fields.text));
+
+test('Text: reiner Text ohne parse_mode, Knöpfe als Tastatur, Kennung zurück', async () => {
+  reset();
+  assert.deepEqual(await tg.sendText('900501', 'A < B & C', { buttons: [[{ text: 'Ja', data: 'hitl:x:a' }, { text: 'Seite', url: 'https://example.org' }]], silent: true }), [1]);
+  assert.deepEqual(calls[0]!.fields, { chat_id: '900501', text: 'A < B & C', disable_notification: true,
+    reply_markup: { inline_keyboard: [[{ text: 'Ja', callback_data: 'hitl:x:a' }, { text: 'Seite', url: 'https://example.org' }]] } });
+});
+
+test('Teilen wie New-TelegramRelayChain; Knöpfe nur am letzten Teil', async () => {
+  const dir = path.resolve(import.meta.dirname, '..', '..', '..', 'packages', 'core', 'workflows');
+  const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-agent.orchestrator.main_route.json'))!), 'utf8'));
+  const code = wf.nodes.map((n: { parameters?: { jsCode?: string } }) => n.parameters?.jsCode ?? '').find((c: string) => c.includes('const LIMIT = 3500;')) as string;
+  const chunker = code.slice(code.indexOf('const LIMIT = 3500;'), code.indexOf('const esc = '));
+  const shipped = new Function('body', `${chunker}\nreturn chunks;`) as (s: string) => string[];
+  const long = Array.from({ length: 30 }, (_, i) => `Absatz ${i} ${'wort '.repeat(60 + i)}`.trim()).join('\n\n');
+  for (const s of [long, 'x'.repeat(9000), `${'zeile\n'.repeat(1500)}ende`, 'wort '.repeat(3000).trim(), `kurz\n\n${'y '.repeat(2500)}\n\nEnde`, 'eins', long.slice(0, 3500), long.slice(0, 3501)]) {
+    assert.deepEqual(splitText(s), shipped(s.trim()), s.slice(0, 20));
+  }
+  reset();
+  const ids = await tg.sendText('900501', long, { buttons: [[{ text: 'Ja', data: 'x' }]] });
+  assert.ok(ids.length >= 3);
+  assert.deepEqual(texts(), splitText(long));
+  assert.ok(calls.every((c) => String(c.fields.text).length <= 3500));
+  assert.deepEqual(calls.map((c) => 'reply_markup' in c.fields), calls.map((_, i) => i === calls.length - 1));
+});
+
+test('Teilen zerreißt kein Emoji', () => {
+  const s = `a${'🎄'.repeat(4000)}`;
+  const parts = splitText(s);
+  assert.equal(parts.join(''), s);
+  for (const p of parts) assert.ok(p.isWellFormed());
+});
+
+test('HTML bleibt bis 4096 sichtbare Zeichen ganz, darüber kommt der reine Text', async () => {
+  reset();
+  await tg.sendText('1', `<b>${'&amp;'.repeat(4000)}</b>`, { html: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.fields.parse_mode, 'HTML');
+  await tg.sendText('1', `<b>${'&lt; '.repeat(2500)}</b>`, { html: true });
+  assert.ok(calls.length > 2);
+  assert.ok(calls.slice(1).every((c) => c.fields.parse_mode === undefined && /^(< )*<?$/.test(String(c.fields.text))));
+});
+
+test('429 wartet retry_after, 5xx und Abriss wiederholen, höchstens drei Versuche', async () => {
+  reset({ status: 429, body: { ok: false, error_code: 429, parameters: { retry_after: 7 } } }, { status: 502, body: '<html>' });
+  assert.deepEqual(await tg.sendText('1', 'x'), [1]);
+  assert.equal(calls.length, 3);
+  assert.ok(waits.includes(7000) && waits.includes(2000), String(waits));
+  reset({ drop: true }, { status: 500 }, { status: 503 }, {});
+  await assert.rejects(tg.sendText('1', 'x'), { kind: 'telegram', code: 'tg_503', status: 503 });
+  assert.equal(calls.length, 3);
+  reset({ status: 429, body: { ok: false, parameters: { retry_after: 3000 } } });
+  await assert.rejects(tg.sendText('1', 'x'), { code: 'tg_429', retryAfterS: 3000 });
+  assert.equal(calls.length, 1, 'eine lange Sperre wartet niemand ab');
+});
+
+test('kein zweiter Versuch nach 400; 200 mit ok:false ist kein Erfolg', async () => {
+  reset({ status: 400, body: { ok: false, error_code: 400, description: 'geheim' } });
+  await assert.rejects(tg.sendText('1', 'x'), (err: Error) => !String(err.message).includes('geheim') && !JSON.stringify(err).includes(TOKEN));
+  assert.equal(calls.length, 1);
+  assert.ok(!JSON.stringify(logs).includes(TOKEN) && !JSON.stringify(logs).includes('geheim'));
+  reset({ body: { ok: false, error_code: 403 } });
+  await assert.rejects(tg.sendText('1', 'x'), { code: 'tg_403' });
+});
+
+test('je Chat eine Nachricht je Sekunde, andere Chats warten nicht', async () => {
+  reset();
+  await tg.sendText('1', 'a'); await tg.sendText('2', 'b');
+  assert.deepEqual(waits, []);
+  await tg.sendText('1', 'c');
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0]! > 500 && waits[0]! <= 1000, String(waits));
+});
+
+test('Foto: Datei als multipart, geschützt, Knöpfe; ein zweiter Versuch nach 1,5 s, keiner nach 4xx', async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0, 255, 13, 10]);
+  reset({ status: 504 });
+  assert.equal(await tg.sendPhoto('900501', png, { caption: 'Zeile <x>', buttons: [[{ text: 'Ja', data: 'hitl:x:a' }]] }), 2);
+  assert.equal(calls.length, 2);
+  assert.ok(waits.includes(1500));
+  const c = calls[1]!;
+  assert.match(c.type, /^multipart\/form-data/);
+  assert.ok(c.body.includes(png), 'Bytes unverändert');
+  assert.equal(c.fields.protect_content, 'true');
+  assert.equal(c.fields.caption, 'Zeile <x>');
+  assert.deepEqual(JSON.parse(String(c.fields.reply_markup)), { inline_keyboard: [[{ text: 'Ja', callback_data: 'hitl:x:a' }]] });
+  reset({ status: 500 }, { drop: true }, {});
+  await assert.rejects(tg.sendPhoto('1', png), { code: 'tg_unreachable' });
+  assert.equal(calls.length, 2);
+  reset({ status: 413 });
+  await assert.rejects(tg.sendPhoto('1', png), { code: 'tg_413' });
+  assert.equal(calls.length, 1);
+});
+
+test('Dokument bleibt weiterleitbar; Sticker', async () => {
+  reset();
+  await tg.sendDocument('1', { name: 'liste.md', mime: 'text/markdown', bytes: Buffer.from('# x') }, { caption: 'Hier' });
+  assert.equal(calls[0]!.fields.protect_content, undefined);
+  assert.match(calls[0]!.body.toString('utf8'), /name="document"; filename="liste\.md"/);
+  await tg.sendSticker('2', Buffer.from('webp'));
+  assert.equal(calls[1]!.method, 'sendSticker');
+});
+
+test('Anzeige-Aufrufe werfen nie und wiederholen nicht', async () => {
+  const each: [string, () => Promise<void>, Record<string, unknown>][] = [
+    ['setMessageReaction', () => tg.react('1', 5, '❤'), { chat_id: '1', message_id: 5, reaction: [{ type: 'emoji', emoji: '❤' }] }],
+    ['editMessageText', () => tg.editText('1', 5, '<b>x</b>'), { chat_id: '1', message_id: 5, text: '<b>x</b>', parse_mode: 'HTML' }],
+    ['editMessageCaption', () => tg.editCaption('1', 5, 'x'), { chat_id: '1', message_id: 5, caption: 'x', parse_mode: 'HTML' }],
+    ['answerCallbackQuery', () => tg.answerCallback('77', 'Hallo'), { callback_query_id: '77', text: 'Hallo' }],
+    ['sendMessageDraft', () => tg.showThinking('1'), { chat_id: '1', draft_id: 1, text: '' }],
+  ];
+  for (const [method, call, fields] of each) {
+    for (const bad of [{ status: 400 }, { drop: true as const }, { status: 429, body: { ok: false, parameters: { retry_after: 9 } } }]) {
+      reset(bad);
+      await call();
+      assert.equal(calls.length, 1, method);
+      assert.equal(calls[0]!.method, method);
+      assert.deepEqual(calls[0]!.fields, fields);
+      assert.equal(logs[0]!.event, 'telegram_error');
+      assert.equal(waits.length, 0);
+    }
+  }
+});

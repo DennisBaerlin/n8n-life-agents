@@ -1,0 +1,22 @@
+{
+  "name": "lifeagents-kern",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Runtime of the agents: loads package definitions, runs agents, cards and schedules.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/main.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 'test/**/*.test.ts'"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.22.0",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "typescript": "7.1.2"
+  }
+}

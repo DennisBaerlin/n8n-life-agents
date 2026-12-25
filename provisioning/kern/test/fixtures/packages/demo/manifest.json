@@ -1,0 +1,25 @@
+{
+  "_comment": "Muster-Paket der Kern-Tests (provisioning/kern/test/helpers.ts household): ein Verteiler, ein Fach-Agent, je Stufe ein Schreib-Werkzeug. Es schreibt über career.fn_record_job_match und hat kein eigenes Schema.",
+  "name": "demo",
+  "version": "0.0.1",
+  "provides": {
+    "agents": [
+      { "name": "demo_router", "router_description": "Entry point of the demo package.", "order": 90, "audience": "all" },
+      { "name": "demo_agent", "router_description": "Demo notes: saves and lists job postings the user mentions. Use it for every request about demo notes.", "order": 91 }
+    ],
+    "tools": ["note_info", "note_approval", "note_owner", "note_self"]
+  },
+  "consumes": { "services": ["demo_svc:lookup"] },
+  "config": {
+    "model": {
+      "demo_router": { "value": "claude-haiku-latest", "description": "LLM of the demo router (tests only).", "summary": "Test-Verteiler" },
+      "demo_agent": { "value": "claude-sonnet-latest", "description": "LLM of the demo agent (tests only).", "summary": "Test-Agent" }
+    }
+  },
+  "approval_matrix": {
+    "agent.demo.tool_note_info": { "tier": "owner_info", "reason": "Test der Stufe." },
+    "agent.demo.tool_note_approval": { "tier": "owner_approval", "reason": "Test der Stufe." },
+    "agent.demo.tool_note_owner": { "tier": "owner_only", "reason": "Test der Stufe." },
+    "agent.demo.tool_note_self": { "tier": "self", "reason": "Test der Stufe." }
+  }
+}

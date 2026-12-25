@@ -1,0 +1,238 @@
+// Zusammenbau: Start, Aufräumen nach einem Absturz, nur ein Kern je Datenbank, Zeitplan mit echtem Schreibweg, Stopp, eigener Prozess.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, afterEach, before, test } from 'node:test';
+import { KernError } from '../src/types.ts';
+import type { Db, HttpClient, JsonObject, Queryable } from '../src/types.ts';
+import { breakWrite, call, collectLog, faultyDb, freshDb, household, kern as assembled, launchKern, mocks, OWNER, PARTNER, REPO, SECRET, text, until } from './helpers.ts';
+import type { KernOptions, Mocks } from './helpers.ts';
+import type { KernUnderTest } from '../src/main.ts';
+
+let db: Db;
+let admin: Queryable;
+let drop: () => Promise<void>;
+let m: Mocks;
+before(async () => {
+  ({ db, admin, drop } = await freshDb());
+  await household(admin);
+  m = await mocks();
+});
+// Ein gescheiterter Test darf den Platz nicht belegt lassen.
+const open = new Set<KernUnderTest>();
+async function kern(o: KernOptions): Promise<KernUnderTest> { const k = await assembled(o); open.add(k); return k; }
+afterEach(async () => { for (const k of open) await k.stop({ waitMs: 0 }); open.clear(); });
+after(async () => { await m?.stop(); await drop?.(); });
+
+const sentTo = (chat: number): string[] => m.tgCalls('sendMessage').filter((c) => String(c.body.chat_id) === String(chat)).map((c) => String(c.body.text));
+const runOf = (name: string) => admin.one<{ run_id: string; state: string; error_code: string | null; output: string | null }>('SELECT run_id, state, error_code, output FROM agent.runs WHERE name = $1 ORDER BY started_at DESC LIMIT 1', [name]);
+// Jede Minute fällig, seit einer Stunde angemeldet.
+async function due(pkg: string, name: string): Promise<void> {
+  await admin.many(`INSERT INTO core.config (category, key, value, package) VALUES ('schedule', $1, '* * * * *', $2), ('cron_enable', $1, 'true', $2) ON CONFLICT (category, key) DO UPDATE SET value = EXCLUDED.value`, [name, pkg]);
+  await admin.many('DELETE FROM core.schedule_state WHERE key = $1', [`${pkg}.${name}`]);
+  await admin.many(`INSERT INTO core.schedule_state (key, last_due_at) VALUES ($1, now() - interval '1 hour')`, [`${pkg}.${name}`]);
+}
+// Paket career mit eigenen Dateien: Der Name muss zu einem aktiven Paket mit eigener Rolle gehören.
+function packages(files: Record<string, string>, more: JsonObject = {}): string {
+  const dir = mkdtempSync(join(tmpdir(), 'kern-main-'));
+  const names = ['fest', 'fremd'];
+  const manifest = { name: 'career', config: { schedule: Object.fromEntries(names.map((n) => [n, { value: '* * * * *' }])), cron_enable: Object.fromEntries(names.map((n) => [n, { value: 'true' }])) }, ...more };
+  for (const [file, content] of Object.entries({ 'manifest.json': JSON.stringify(manifest), 'kern/package.json': '{"private":true,"type":"module"}', ...files })) {
+    mkdirSync(dirname(join(dir, 'career', file)), { recursive: true });
+    writeFileSync(join(dir, 'career', file), content);
+  }
+  return dir;
+}
+const cronFile = (name: string, run: string): Record<string, string> => ({ [`kern/crons/${name}.ts`]: `export default { scheduleKey: '${name}', enableKey: '${name}', timeoutS: 30, run: ${run} };` });
+
+test('Nur ein Kern je Datenbank; nach dem Stopp ist der Platz frei', async () => {
+  const k = await kern({ db });
+  const h = await call(k, 'GET', '/health', undefined, {});
+  assert.deepEqual([h.status, h.body.ok, h.body.agents, h.body.problems, h.body.waiting], [200, true, 2, 0, 0]);
+  await assert.rejects(kern({ db }), (e: KernError) => e.kind === 'config' && e.code === 'already_running');
+  assert.equal((await call(k, 'GET', '/health', undefined, {})).status, 200);
+  await Promise.all([k.stop(), k.stop()]);
+  await assert.rejects(fetch(`${k.url}/health`));
+  const next = await kern({ db });
+  await next.kill();
+  await assert.rejects(next.db.ping(), (e: KernError) => e.code === 'stopped');
+  await (await kern({ db })).stop();
+});
+
+test('Reißt die Verbindung der Sperre ab, holt der nächste Durchgang sie zurück; hat sie inzwischen ein anderer, meldet er das', async () => {
+  const k = await kern({ db });
+  let lost = false;
+  void k.lockLost.then(() => { lost = true; });
+  const cutLock = () => admin.many("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'kern_lock' AND datname = current_database()");
+  const holders = async () => (await admin.one<{ n: number }>("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"))!.n;
+  await cutLock();
+  await until(async () => (await holders()) === 0, 'Sperre frei');
+  await until(async () => { await k.scheduler.tick(); return (await holders()) === 1; }, 'Sperre zurück');
+  assert.equal(lost, false);
+  await cutLock();
+  await until(async () => (await holders()) === 0, 'Sperre frei');
+  const other = await kern({ db });
+  await until(async () => { await k.scheduler.tick(); return lost; }, 'Verlust gemeldet');
+  await other.stop();
+});
+
+test('Start räumt hängende Läufe auf und sagt es jedem einmal; wartende und Zeitpläne bleiben still', async () => {
+  const begin = (p: JsonObject) => admin.fn<{ run_id: string }>('agent.fn_run_start', p);
+  await begin({ kind: 'agent', name: 'demo_agent', chat_id: String(OWNER), task: 'x' });
+  await begin({ kind: 'agent', name: 'demo_agent', chat_id: 'test_absturz', task: 'x' });
+  await begin({ kind: 'cron', name: 'career.fest' });
+  const before = [sentTo(OWNER).length, sentTo(PARTNER).length];
+  const { log, rows } = collectLog();
+  const k = await kern({ db, log });
+  assert.deepEqual(sentTo(OWNER).slice(before[0]), [text('core.run.interrupted')]);
+  assert.equal(sentTo(PARTNER).length, before[1]);
+  assert.equal(rows.find((r) => r.event === 'run_recovered')!.fields.failed, 3);
+  assert.equal((await admin.one<{ n: number }>("SELECT count(*)::int AS n FROM agent.runs WHERE state = 'running'"))!.n, 0);
+  await k.stop();
+  await (await kern({ db })).stop();
+  assert.equal(sentTo(OWNER).length, before[0]! + 1);
+});
+
+test('Zeitplan career.refresh_market_signals: holt, schreibt über den einen Schreibweg, läuft je Termin einmal', async () => {
+  await admin.many(`INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, managed_by, metadata) VALUES ('career_planning__kern_erika', 't', NULL, 'lazy', 'x', 'agent', $1::jsonb)`,
+    [JSON.stringify({ facts: { target_roles: [{ title: 'Kern-Test Gärtnerin' }], target_locations: ['Musterstadt'] } })]);
+  const urls: string[] = [];
+  const http: HttpClient = { request: async (req) => { urls.push(req.url); return { status: 200, contentType: 'application/json', body: Buffer.from(''), json: <T>() => ({ maxErgebnisse: 42 }) as T }; } };
+  await due('career', 'refresh_market_signals');
+  await admin.many("DELETE FROM core.schedule_state WHERE key = 'career.refresh_market_signals'");
+  const k = await kern({ db, packagesDir: join(REPO, 'packages'), crons: ['career.refresh_market_signals'], http });
+  // Der Start meldet den eingeschalteten Schlüssel an, ohne Vergangenes nachzuholen.
+  assert.equal((await admin.one<{ n: number }>("SELECT count(*)::int AS n FROM core.schedule_state WHERE key = 'career.refresh_market_signals'"))!.n, 1);
+  await due('career', 'refresh_market_signals');
+  const now = new Date();
+  await k.scheduler.tick(now);
+  await k.scheduler.tick(now);
+  assert.equal(urls.length, 1);
+  assert.equal(new URL(urls[0]!).searchParams.get('was'), 'Kern-Test Gärtnerin');
+  assert.deepEqual(await admin.many("SELECT postings_count, raw FROM career.market_signals WHERE scope_key ILIKE '%rtnerin%'"), [{ postings_count: 42, raw: { maxErgebnisse: 42 } }]);
+  const run = (await runOf('career.refresh_market_signals'))!;
+  assert.deepEqual([run.state, JSON.parse(run.output!)], ['done', { pairs: 1, upserted: 1 }]);
+  assert.deepEqual(await admin.many('SELECT kind, name, ref, ok FROM agent.run_steps WHERE run_id = $1 ORDER BY seq', [run.run_id]), [
+    { kind: 'write_started', name: 'career.refresh_market_signals', ref: 'w1', ok: null }, { kind: 'write_finished', name: 'career.refresh_market_signals', ref: 'w1', ok: true }]);
+  await k.stop();
+});
+
+test('Zeitplan career.refresh_market_signals: eine Stelle ohne Antwort kostet nur ihr Paar; lehnt die Datenbank ab, gilt der Lauf als gescheitert', async () => {
+  for (const [person, role] of [['kern_erika', 'Muster Töpferin'], ['kern_lena', 'Muster Glaserin'], ['kern_kim', 'Muster Webering']]) {
+    await admin.many(`INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, managed_by, metadata) VALUES ($1, 't', NULL, 'lazy', 'x', 'agent', $2::jsonb)
+      ON CONFLICT (name) DO UPDATE SET metadata = EXCLUDED.metadata`, [`career_planning__${person}`, JSON.stringify({ facts: { target_roles: [{ title: role }], target_locations: ['Musterstadt'] } })]);
+  }
+  const http: HttpClient = { request: async (req) => {
+    const what = new URL(req.url).searchParams.get('was')!;
+    if (what.includes('Töpferin')) throw new KernError('http', 'http_timeout');
+    return { status: what.includes('Glaserin') ? 500 : 200, contentType: 'application/json', body: Buffer.from(''), json: <T>() => ({ maxErgebnisse: 7 }) as T };
+  } };
+  await due('career', 'refresh_market_signals');
+  const k = await kern({ db, packagesDir: join(REPO, 'packages'), crons: ['career.refresh_market_signals'], http });
+  await k.scheduler.tick();
+  const run = (await runOf('career.refresh_market_signals'))!;
+  assert.deepEqual([run.state, JSON.parse(run.output!)], ['done', { pairs: 3, upserted: 1 }]);
+  assert.deepEqual(await admin.many("SELECT postings_count FROM career.market_signals WHERE scope_key ILIKE '%muster%erin%' OR scope_key ILIKE '%muster%webering%'"), [{ postings_count: 7 }]);
+  await k.stop();
+
+  const refusing = faultyDb(db, (real) => ({ tx: (role, work) => real.tx(role, (q) => work({ ...q, many: q.many, one: q.one, fn: (name, p) => (name === 'career.fn_upsert_market_signals' ? Promise.resolve({ ok: false, reason: 'nein' } as never) : q.fn(name, p)) })) }));
+  await due('career', 'refresh_market_signals');
+  const no = await kern({ db: refusing, packagesDir: join(REPO, 'packages'), crons: ['career.refresh_market_signals'], http });
+  await no.scheduler.tick();
+  const failed = (await runOf('career.refresh_market_signals'))!;
+  assert.deepEqual([failed.state, failed.error_code], ['failed', 'write_rejected']);
+  await no.stop();
+});
+
+// Der Kern wartet zwischen seinen drei Versuchen 1, 5 und 15 Sekunden.
+test('Zeitplan mit unklarem Schreibvorgang: der nächste Durchgang klärt den Lauf', async () => {
+  let down = false;
+  let cuts = 0;
+  const broken = breakWrite(db, { fn: 'core.fn_schedule_sync', afterCommit: async () => { if (cuts++ === 0) { down = true; throw new Error('Verbindung weg'); } }, down: () => down });
+  const dir = packages(cronFile('fest', "async (ctx) => { await ctx.write({ fn: 'core.fn_schedule_sync', role: 'host' }, { keys: ['career.unklar'] }); return {}; }"));
+  await due('career', 'fest');
+  const k = await kern({ db: broken, packagesDir: dir, crons: ['career.fest'] });
+  const running = k.scheduler.tick();
+  await until(() => down, 'Datenbank fällt weg');
+  await running;
+  const unclear = (await runOf('career.fest'))!;
+  assert.equal(unclear.state, 'running');
+  down = false;
+  // Inzwischen kann der nächste Termin fällig sein; geprüft wird genau der unklare Lauf.
+  await k.scheduler.tick();
+  assert.equal((await admin.one<{ error_code: string | null }>('SELECT error_code FROM agent.runs WHERE run_id = $1', [unclear.run_id]))!.error_code, 'interrupted');
+  await k.stop();
+});
+
+test('Zeitplan darf nicht mit der Rolle eines fremden Pakets schreiben', async () => {
+  await due('career', 'fremd');
+  const before = sentTo(OWNER).length;
+  const k = await kern({ db, packagesDir: packages(cronFile('fremd', "async (ctx) => { await ctx.write({ fn: 'finance.fn_x', role: 'finance_rw' }, {}); return {}; }")), crons: ['career.fremd'] });
+  await k.scheduler.tick();
+  assert.equal((await runOf('career.fremd'))!.error_code, 'write_role_of_other_package');
+  assert.match(sentTo(OWNER).slice(before).join('\n'), /career\.fremd[^]*write_role_of_other_package/);
+  await k.stop();
+});
+
+test('Stopp mit Frist 0: der Lauf bleibt offen, der nächste Start beendet ihn', async () => {
+  await due('career', 'fest');
+  const dir = packages(cronFile('fest', '() => new Promise(() => {})'));
+  const k = await kern({ db, packagesDir: dir, crons: ['career.fest'] });
+  const before = sentTo(OWNER).length;
+  void k.scheduler.tick();
+  await until(async () => (await runOf('career.fest'))?.state === 'running', 'Zeitplan läuft');
+  await k.stop({ waitMs: 0 });
+  assert.equal((await runOf('career.fest'))!.state, 'running');
+  await (await kern({ db, packagesDir: dir })).stop();
+  assert.deepEqual([(await runOf('career.fest'))!.error_code, sentTo(OWNER).length], ['interrupted', before]);
+});
+
+test('Falsche Namen und fehlende Rechte: Teil abgeschaltet, eine Meldung an den Owner', async () => {
+  const tool = `export default { kind: 'write', description: 'd', action: 'a', fields: {}, write: { fn: 'career.fn_x', role: 'career_rw' }, params: () => ({}), card: () => ({}), result: (r) => r };`;
+  const dir = packages({ 'kern/tools/w.ts': tool }, { approval_matrix: { 'agent.career.tool_w': { tier: 'self' } } });
+  const good = await kern({ db, packagesDir: dir });
+  assert.deepEqual([good.registry.problems, good.registry.tools.size], [[], 1]);
+  await good.stop();
+  await admin.many('REVOKE EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) FROM career_rw');
+  const before = sentTo(OWNER).length;
+  try {
+    const bad = await kern({ db, packagesDir: dir, crons: ['career.tippfehler'], agents: ['niemand'] });
+    assert.deepEqual(bad.registry.problems.map((p) => p.problem), ['role_may_not_finish_write', 'not_loaded: niemand', 'not_loaded: career.tippfehler']);
+    assert.equal(bad.registry.tools.size, 0);
+    await bad.stop();
+    assert.equal(sentTo(OWNER).slice(before).filter((t) => t.includes('definition_problem')).length, 1);
+  } finally { await admin.many('GRANT EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) TO career_rw'); }
+});
+
+test('Gescheiterter Start gibt den Platz wieder frei', async () => {
+  await assert.rejects(kern({ db, packagesDir: '/gibt/es/nicht' }));
+  await (await kern({ db })).stop();
+});
+
+test('Eigener Prozess: meldet sich, endet auf SIGTERM mit 0, bei falscher Einstellung mit 1', async (t) => {
+  const bad = await launchKern({ db }, { KERN_SECRET: 'zu-kurz' });
+  assert.equal(await bad.code, 1);
+  assert.ok(bad.out().includes('"invalid_kern_secret"') && !bad.out().includes('zu-kurz'));
+
+  // Ohne Anmeldung für core_ro hat keine Karte einen Text: Das meldet der Start, nicht erst der erste Eintrag.
+  const mute = await launchKern({ db }, { CORE_RO_PASSWORD: '' });
+  t.after(() => { mute.child.kill('SIGKILL'); });
+  await mute.ready();
+  const health = await (await fetch(`${mute.url}/health`)).json() as JsonObject;
+  assert.ok(Number(health.problems) >= 4 && mute.out().includes('"card_role_login_missing"'), JSON.stringify(health));
+  mute.child.kill('SIGTERM');
+  assert.equal(await mute.code, 0);
+
+  const main = await launchKern({ db });
+  t.after(() => { main.child.kill('SIGKILL'); });
+  await main.ready();
+  assert.equal((await fetch(`${main.url}/health`)).status, 200);
+  const second = await launchKern({ db });
+  assert.equal(await second.code, 1);
+  assert.ok(second.out().includes('"already_running"'));
+  main.child.kill('SIGTERM');
+  assert.equal(await main.code, 0);
+  for (const line of main.out().trim().split('\n')) assert.ok((JSON.parse(line) as { event: string }).event, line);
+  assert.ok(!main.out().includes('test-fake') && !main.out().includes(SECRET));
+});

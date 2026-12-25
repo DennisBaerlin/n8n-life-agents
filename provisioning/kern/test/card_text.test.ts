@@ -1,0 +1,159 @@
+// Zwillings-Test: composeCards liefert genau das, was der ausgelieferte Knoten 'Compose messages' von agent.tool_human_approval rechnet.
+// Verglichen wird mit dem gebauten Workflow wie in tests/cards/hitl_compose.test.mjs, nicht mit der Build-Quelle.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { composeCards, makeRenderer } from '../src/card_text.ts';
+import type { CardName, HitlTexts, TextBundle } from '../src/card_text.ts';
+import { drawnEmoji } from '../src/card_picture.ts';
+import type { ApprovalTier, CardKind, CardLine, CardSummary, CardValue, RenderedCard } from '../src/types.ts';
+
+const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+const WF = path.join(ROOT, 'packages', 'core', 'workflows');
+const gate = JSON.parse(fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith('-agent.tool_human_approval.json'))!), 'utf8'));
+const shipped = gate.nodes.find((n: { name: string }) => n.name === 'Compose messages').parameters.jsCode as string;
+const script = new vm.Script(`(function ($) {${shipped}\n})`);
+
+const LOCALES: Record<string, string> = { de: 'de-DE', en: 'en-GB', ko: 'ko-KR' };
+const EXTRA = { 'zz.hitl.title': 'Konto {name} anlegen', 'zz.hitl.ask': 'Schon da – abhaken?', 'zz.label.a': 'Betrag', 'zz.note.warn': '⚠️ Achtung: {amount} am {day}', 'zz.enum.kind.a_b': 'Wert AB', 'zz.tpl.x': '{a} von {b}, {fehlt}' };
+const catalog = (lang: string): Record<string, string> => Object.assign({}, ...['core', 'finance', 'estate', 'career']
+  .map((p) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', `${lang}.json`), 'utf8'))), EXTRA);
+const catalogs = Object.fromEntries(Object.keys(LOCALES).map((l) => [l, catalog(l)]));
+const bundle = (lang: string): TextBundle => ({ lang, locale: LOCALES[lang]!, t: catalogs[lang]! });
+const texts = (owner: string, member: string | null): HitlTexts => ({ owner: bundle(owner), member: member ? { ...bundle(member), name: 'Lena' } : null,
+  languages: { de: 'Deutsch', en: 'English', ko: '한국어' }, today: '2026-12-02' });
+
+const shippedCards = (summary: CardSummary, t: HitlTexts): Record<CardName, RenderedCard> => {
+  const nodes: Record<string, unknown> = { Start: { summary }, 'Render texts': { r: t } };
+  return JSON.parse(JSON.stringify(script.runInThisContext()((name: string) => ({ first: () => ({ json: nodes[name] }) })).json));
+};
+const emoji = drawnEmoji();
+const compose = (summary: CardSummary, t: HitlTexts, tier: ApprovalTier): Record<CardName, RenderedCard | null> =>
+  composeCards(summary, t, { tier, maxImages: 4, emoji });
+
+function same(summary: CardSummary, t: HitlTexts, what: string): Record<CardName, RenderedCard> {
+  const want = shippedCards(summary, t);
+  const seen = new Set<string>();
+  for (const tier of ['owner_info', 'owner_approval', 'self', 'owner_only'] as const) {
+    for (const [name, card] of Object.entries(compose(summary, t, tier)) as [CardName, RenderedCard | null][]) {
+      if (!card) continue;
+      seen.add(name);
+      assert.deepEqual(JSON.parse(JSON.stringify(card)), want[name], `${what}: ${name} (${tier})`);
+    }
+  }
+  assert.deepEqual([...seen].sort(), ['co', 'info', 'member', 'member_co', 'owner'], 'jede der fünf Karten verglichen');
+  return want;
+}
+
+const name: CardLine = { label: 'core.label.name', kind: 'text', value: 'Girokonto Lindenbank' };
+const everyKind: CardLine[] = [
+  name,
+  { label: 'zz.label.a', kind: 'money', value: '-1234.5', currency: 'EUR', headline: true },
+  { label: 'zz.label.a', kind: 'money', value: 12, currency: 'EUR', sign: true, digits: 0 },
+  { label: 'zz.label.a', kind: 'money', value: 12.345, currency: 'nix' },
+  { label: 'zz.label.a', kind: 'money', value: 'viel', currency: 'EUR' },
+  { label: 'zz.label.a', kind: 'date', value: '2026-12-24', is_default: true, before: { kind: 'date', value: '2025-01-03' } },
+  { label: 'zz.label.a', kind: 'date', value: 'bald' },
+  { label: 'zz.label.a', kind: 'month', value: '2027-04' },
+  { label: 'zz.label.a', kind: 'month', value: '2027-04', style: 'long' },
+  { label: 'zz.label.a', kind: 'number', value: '1234.56700', digits: -1 },
+  { label: 'zz.label.a', kind: 'number', value: 3, digits: 2, sign: true },
+  { label: 'zz.label.a', kind: 'enum', value: 'A-B', enum: 'zz.enum.kind' },
+  { label: 'zz.label.a', kind: 'enum', value: 'unbekannt', enum: 'zz.enum.kind' },
+  { label: 'zz.label.a', kind: 'bool', value: 'true' },
+  { label: 'zz.label.a', kind: 'bool', value: null },
+  { label: 'zz.label.a', kind: 'language', value: 'ko' },
+  { label: 'zz.label.a', kind: 'key', value: 'core.label.name' },
+  { label: 'zz.label.a', kind: 'key', value: 'zz.nichts', fallback: 'Ersatz' },
+  { label: 'zz.label.a', kind: 'tpl', value: 'zz.tpl.x', params: { a: { kind: 'money', value: 5, currency: 'EUR' }, b: '{a}' } },
+  { label: 'zz.label.a', kind: 'removed', value: 'weg' },
+  { label: 'zz.label.a', kind: 'list', value: ['a', { kind: 'date', value: '2026-02-01' }] },
+  { label: 'zz.label.a', kind: 'list', value: [] },
+  { label: 'neu', label_fallback: 'Neues Feld', kind: 'text', value: ['x', 'y'] },
+  { label: 'zz.label.a', kind: 'heading', value: null },
+  { label: 'zz.label.a', kind: 'text', value: '' },
+  { label: 'zz.label.a', kind: 'heading', value: 'leer' },
+  { kind: 'raw', value: 'fertige Zeile' },
+  { kind: 'raw', value: { kind: 'tpl', value: 'zz.tpl.x', params: { a: 1, b: 2 } } },
+  { kind: 'note', value: 'zz.note.warn', params: { amount: { kind: 'money', value: 9, currency: 'EUR' }, day: { kind: 'date', value: '2026-12-31' } } },
+];
+const summary = (over: Partial<CardSummary> = {}): CardSummary => ({ title: 'zz.hitl.title', title_params: { name: 'Haus' }, card_kind: 'create', symbol: '🏦', lines: everyKind, ...over });
+
+test('alle Zeilen-Arten, fünf Karten, drei Sprachen, alle Karten-Arten', () => {
+  for (const card_kind of ['create', 'change', 'book', 'delete', 'end'] as CardKind[]) {
+    for (const [o, m] of [['de', 'en'], ['en', 'ko'], ['ko', 'de'], ['de', null]] as [string, string | null][]) {
+      const want = same(summary({ card_kind }), texts(o, m), `${card_kind} ${o}/${m}`);
+      assert.ok(want.owner.picture!.length >= 3, 'mit Bild-Kandidaten');
+    }
+  }
+});
+
+test('eigene Knopf-Texte, Frage als Titel, Fließtext', () => {
+  const t = texts('de', 'de');
+  same(summary({ approve_key: 'finance.hitl.accept_depot_risk' }), t, 'eigenes Ja');
+  const both = same(summary({ card_kind: 'end', title: 'zz.hitl.ask', approve_key: 'finance.hitl.btn_tick_off', keep_key: 'finance.hitl.btn_leave_open' }), t, 'eigenes Ja und Behalten');
+  assert.equal(both.owner.buttons[0]![1]!.text, '↩️ Offen lassen');
+  const body = same(summary({ lines: [name, { kind: 'body', value: 'Erster {name}\r\n\r\nZweiter' }] }), t, 'Fließtext');
+  assert.equal(body.owner.picture, null);
+});
+
+test('lange Karten: Teile, harte Schnitte, nie ein halbes Emoji', () => {
+  const t = texts('de', 'en');
+  const rows = Array.from({ length: 120 }, (_, i): CardLine => ({ label: 'zz.label.a', kind: 'text', value: `Wert ${i} ${'y'.repeat(80)}` }));
+  assert.ok(same(summary({ lines: rows }), t, '120 Zeilen').owner.parts.length >= 3);
+  same(summary({ lines: [{ label: 'zz.label.a', kind: 'text', value: 'z'.repeat(9000) }, ...everyKind] }), t, 'eine Zeile über dem Limit');
+  same(summary({ lines: [{ kind: 'body', value: `${'🎄'.repeat(4500)}\n\n${'Wort '.repeat(2000)}\nEnde` }, everyKind.at(-1)!] }), t, 'Fließtext über dem Limit');
+  same(summary({ lines: [...rows.slice(0, 43), ...Array.from({ length: 30 }, () => everyKind.at(-1)!)] }), t, 'Hinweise passen nicht mehr in den letzten Teil');
+  same(summary({ lines: rows.map((l, i) => (i % 9 ? l : { label: 'zz.label.a', kind: 'heading', value: `Block ${i}` })) }), t, 'Blöcke');
+});
+
+// Fester Startwert: derselbe Lauf bei jedem Aufruf.
+test('250 gewürfelte Karten, auch mit kaputten Werten', () => {
+  let seed = 20261202;
+  const rnd = (n: number): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+  const pick = <T,>(xs: readonly T[]): T => xs[rnd(xs.length)]!;
+  const values: CardValue[] = ['', null, undefined, 0, -3.5, '12.340', '1e-7', 'abc', '2026-12-24', '2026-13-45', '2026-02', true, false, 'false', 'de', 'xx', 'core.label.name', 'zz.tpl.x', ['a', 'b'], [],
+    '☎️ Anruf', '🏦', '✓ fertig', 'Text mit {name}', 'x'.repeat(230), { kind: 'money', value: 3, currency: 'USD' }, { kind: 'account', name: 'Giro', symbol: '🏦' }, { kind: 'account' }];
+  const kinds: CardLine['kind'][] = ['text', 'money', 'date', 'month', 'number', 'enum', 'bool', 'language', 'key', 'tpl', 'removed', 'list', 'heading', 'note', 'raw', 'body'];
+  const line = (): CardLine => ({
+    kind: pick(rnd(12) ? kinds.slice(0, 15) : kinds), value: pick(values), label: pick(['core.label.name', 'finance.label.designation', 'zz.label.a', 'ohne.eintrag']),
+    ...(rnd(2) ? { currency: pick(['EUR', 'usd', 'JPY', '', 'nix', 'ZZZ']) } : {}), ...(rnd(3) ? {} : { digits: pick([-1, 0, 2, 9]) }), ...(rnd(4) ? {} : { sign: true }),
+    ...(rnd(2) ? { enum: 'zz.enum.kind' } : {}), ...(rnd(4) ? {} : { before: pick(values) }), ...(rnd(5) ? {} : { is_default: true }), ...(rnd(6) ? {} : { object: true }),
+    ...(rnd(8) ? {} : { headline: true }), ...(rnd(6) ? {} : { label_fallback: 'Ersatz-Name' }), ...(rnd(3) ? {} : { params: { a: pick(values), b: pick(values), name: 'N' } }),
+    ...(rnd(9) ? {} : { tone: 'alert' as const }), ...(rnd(6) ? {} : { fallback: 'Ersatz' }),
+  });
+  let pictures = 0;
+  for (let i = 0; i < 250; i++) {
+    const s = summary({ card_kind: pick(['create', 'change', 'book', 'delete', 'end'] as const), title: pick(['zz.hitl.title', 'zz.hitl.ask', 'fehlt.im_katalog', '']),
+      ...(rnd(3) ? {} : { approve_key: 'core.hitl.btn_publish' }), lines: Array.from({ length: rnd(14) }, line) });
+    if (same(s, texts(pick(['de', 'en', 'ko']), pick(['de', 'en', 'ko', null])), `Karte ${i} ${JSON.stringify(s)}`).owner.picture) pictures++;
+  }
+  assert.ok(pictures > 60, `zu wenige Bild-Karten für eine Aussage: ${pictures}`);
+});
+
+test('nur die Karten der Stufe; ohne gültige Art kein Ergebnis', () => {
+  const made = (tier: ApprovalTier): string[] => Object.entries(compose(summary(), texts('de', 'de'), tier)).filter(([, c]) => c).map(([k]) => k).sort();
+  assert.deepEqual(made('owner_info'), ['info', 'member', 'owner']);
+  assert.deepEqual(made('owner_approval'), ['co', 'member_co', 'owner']);
+  assert.deepEqual(made('owner_only'), ['owner']);
+  assert.deepEqual(made('self'), ['member', 'owner']);
+  assert.throws(() => compose(summary({ card_kind: 'weg' as CardKind }), texts('de', null), 'self'), { code: 'card_kind_invalid' });
+});
+
+test('weniger Bilder erlaubt: Kandidaten wie nach dem Filter von core.sub_hitl_send', () => {
+  const s = summary({ lines: Array.from({ length: 24 }, (_, i): CardLine => ({ label: 'zz.label.a', kind: 'text', value: `Wert ${i}` })) });
+  const t = texts('de', null);
+  const want = shippedCards(s, t).owner.picture!;
+  assert.deepEqual(want.map((c) => c.length), [1, 1, 2, 3, 4]);
+  for (const maxImages of [1, 2, 3]) {
+    assert.deepEqual(JSON.parse(JSON.stringify(composeCards(s, t, { tier: 'self', maxImages, emoji }).owner!.picture)), want.filter((c) => c.length <= maxImages));
+  }
+});
+
+test('Renderer: ein eingesetzter Wert wird nicht erneut nach Platzhaltern durchsucht', () => {
+  const r = makeRenderer({ lang: 'de', locale: 'de-DE', t: { k: '{a}|{b}|{c}' } }, {});
+  assert.equal(r.fill('k', { a: '{b}', b: 'B' }), '{b}|B|');
+  assert.equal(r.money(5, 'EUR'), '5,00\u00a0€');
+});

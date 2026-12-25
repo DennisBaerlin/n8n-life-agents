@@ -1,0 +1,42 @@
+# Kern
+
+Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Schreib-Werkzeuge mit Bestätigungs-Karte und Zeitpläne. Er läuft neben n8n und ist noch nicht im Verbund eingebunden: Eingang und Verteilung der Telegram-Nachrichten macht weiter n8n.
+
+## Aufbau
+
+| Ort | Inhalt |
+|---|---|
+| `src/types.ts` | Typen und Definitions-Helfer; das Einzige, was ein Paket von hier einbindet |
+| `src/main.ts` | Zusammenbau (`assemble`), Start und Stopp |
+| `src/config.ts` | alle Einstellungen aus der Umgebung |
+| `test/` | Tests, dazu Muster-Pakete und Muster-Fälle unter `test/fixtures/` |
+| `packages/<pkg>/kern/{agents,tools,crons}` | was ein Paket beiträgt; der Dateiname ist der Schlüssel, `lib/` wird nicht geladen |
+| `packages/core/db/agent.runs_init.sql` | Zustand und Protokoll der Läufe |
+
+Regeln, die Tests durchsetzen: Geschrieben wird nur über `fn_*`, die Identität kommt nie vom Modell, Karten-Texte stehen im Textkatalog, jedes Schreib-Werkzeug, jeder Agent und jeder Zeitplan steht im Manifest (`test/coverage.test.ts`). Der Stand eines wartenden Laufs liegt nur in der Datenbank (`test/restart.test.ts`).
+
+## Neues Werkzeug
+
+Vorbild: `packages/career/kern/` (Lesen, Schreiben, Zeitplan) und `test/fixtures/packages/demo/kern/` (Verteiler, Fach-Agent, alle Karten-Stufen).
+
+1. `packages/<pkg>/kern/tools/<name>.ts` mit genau einem `export default`. Beim ersten Mal dazu `packages/<pkg>/kern/package.json` wie in `career`.
+2. Form wählen: `defineReadTool` liest; `defineWriteTool` schreibt nach einer Karte; `defineActionTool` schreibt sofort und nennt in `noCard` den Grund.
+3. `write.fn` nennt die `fn_*`, `write.role` die Rolle, unter der sie läuft (im Zweifel `host`). Gerechnet wird nur dort. `params` baut die Werte einmal; Probelauf, Karte und Schreibvorgang benutzen dasselbe Objekt.
+4. Titel und Zeilen der Karte sind Schlüssel aus `packages/<pkg>/locales/`. Die Stufe steht in der `approval_matrix` des Manifests.
+5. In `tools` des Agenten eintragen (`use: '<pkg>:<name>'`) und einen Test schreiben, Vorbild `test/career.test.ts`.
+
+Ein Fehler in einer Definition schaltet nur dieses Teil ab; `GET /health` zählt ihn unter `problems`, das Protokoll nennt ihn als `definition_problem`, und der Owner bekommt beim Start eine Meldung.
+
+## Testen
+
+Node ist auf dem Rechner nicht nötig, alles läuft in einem Wegwerf-Container neben der Test-Datenbank:
+
+```powershell
+$env:DBTEST_CONTAINER = '<name>'
+.\provisioning\kern\test.ps1                 # Typprüfung und alle Tests
+.\provisioning\kern\test.ps1 -Check          # nur Typprüfung
+.\provisioning\kern\test.ps1 -Only cases     # nur passende Test-Dateien
+```
+
+- `test/helpers.ts`: `freshDb()` klont die Test-Datenbank, `household()` legt den erfundenen Haushalt an, `mocks()` startet die Attrappen für Claude und Telegram, `kern()` startet den Dienst.
+- `test/case_runner.ts` spielt die Fall-Dateien aus `tests/agent/` für jeden Agenten, den der Kern schon lädt. Ein Fall ohne Szenario zählt nie als grün.

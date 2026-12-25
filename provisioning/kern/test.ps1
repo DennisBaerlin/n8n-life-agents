@@ -1,0 +1,76 @@
+#Requires -Version 7.6
+# provisioning/kern/test.ps1: Typprüfung und Tests des Kerns (provisioning/kern, packages/*/kern) in einem Wegwerf-Container.
+# Der Container teilt das Netz der Test-Datenbank ($env:DBTEST_CONTAINER, aufgebaut von scripts/bootstrap_test_db.ps1): PostgreSQL liegt
+# darin auf 127.0.0.1:5432, die Attrappen für Claude und Telegram startet der Test selbst. Das Repo ist nur lesbar eingehängt; die Module
+# liegen in /node_modules, Node findet sie von /repo aus durch die Suche nach oben. Kein Aufruf an ein echtes Modell oder an Telegram.
+# Usage:
+#   $env:DBTEST_CONTAINER='<name>'; $env:DBTEST_PG_PORT='<port>'; .\scripts\bootstrap_test_db.ps1
+#   .\provisioning\kern\test.ps1                      # Typprüfung, dann alle Tests; ein Typfehler beendet den Lauf
+#   .\provisioning\kern\test.ps1 -Check               # nur die Typprüfung
+#   .\provisioning\kern\test.ps1 -Only db,cases       # nur Test-Dateien, deren Name eines der Muster enthält (* erlaubt); Typfehler werden
+#                                                     # je Datei gezählt und halten den Lauf nicht auf
+#   .\provisioning\kern\test.ps1 -Only cases -Name 'falsches Werkzeug'   # davon nur Tests, deren Titel auf den regulären Ausdruck passt
+# Umgebung: DBTEST_PG_DATABASE (Vorlage für die Klone, Standard lifeagents_dbtest).
+# Exit: 0 = alles grün; 2 = kein Test passt auf -Only; 97 = npm ci gescheitert; sonst der Code von tsc bzw. node --test;
+#       throw = die Test-Datenbank läuft nicht.
+param([string[]]$Only, [string]$Name, [switch]$Check)
+
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+$RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
+$Container = if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }
+$Template = if ($env:DBTEST_PG_DATABASE) { $env:DBTEST_PG_DATABASE } else { 'lifeagents_dbtest' }
+if (-not $Check -and -not (docker ps --filter "name=^$Container$" --format '{{.Names}}')) {
+    throw "Test-Datenbank '$Container' läuft nicht. Zuerst: .\scripts\bootstrap_test_db.ps1"
+}
+
+# pwsh -File liefert "a,b" als ein Element.
+$patterns = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$testRoot = Join-Path $PSScriptRoot 'test'
+$files = @(Get-ChildItem -LiteralPath $testRoot -Filter '*.test.ts' -File | ForEach-Object { $_.Name } | Where-Object {
+        $file = $_
+        $patterns.Count -eq 0 -or @($patterns | Where-Object { $file -like "*$_*" }).Count -gt 0
+    } | Sort-Object)
+if (-not $Check -and $files.Count -eq 0) {
+    Write-Host "Kein Test in provisioning/kern/test passt auf: $($patterns -join ', ')" -ForegroundColor Red
+    exit 2
+}
+
+$run = [guid]::NewGuid().ToString('n').Substring(0, 8)
+$inner = @'
+set -u
+cp /repo/provisioning/kern/package.json /repo/provisioning/kern/package-lock.json / && cd / || exit 97
+npm ci --ignore-scripts --no-audit --no-fund --loglevel=error || exit 97
+cd /repo/provisioning/kern
+/node_modules/.bin/tsc -p . --noEmit --pretty false > /tmp/tsc.txt 2>&1
+rc=$?
+if [ "$rc" -ne 0 ] && [ -n "$KERN_ONLY" ]; then
+  echo "tsc: Fehler je Datei (halten einen Lauf mit -Only nicht auf)"
+  sed -n 's/^\([^( ][^(]*\)([0-9]*,[0-9]*): error .*/\1/p' /tmp/tsc.txt | sort | uniq -c
+elif [ "$rc" -ne 0 ]; then
+  cat /tmp/tsc.txt; exit "$rc"
+else
+  echo "tsc: keine Fehler"
+fi
+[ -n "$KERN_CHECK" ] && exit "$rc"
+cd test
+exec node --test --test-concurrency=2 --test-timeout=240000 "$@"
+'@ -replace "`r", ''
+
+$dockerArgs = @('run', '--rm', '--name', "kern-test-$run", '--memory', '768m',
+    '-v', "${RepoRoot}:/repo:ro", '-e', 'npm_config_update_notifier=false', '-e', "KERN_TEST_RUN=$run", '-e', "KERN_PG_TEMPLATE=$Template",
+    '-e', "KERN_ONLY=$($patterns -join ',')", '-e', "KERN_CHECK=$(if ($Check) { '1' })")
+if (-not $Check) { $dockerArgs += @('--network', "container:$Container") }
+$nodeArgs = @(if ($Name) { "--test-name-pattern=$Name" }) + $files
+try {
+    docker @dockerArgs node:24-slim sh -c $inner sh @nodeArgs
+    $code = $LASTEXITCODE
+} finally {
+    # Klone eines abgebrochenen Laufs; ein sauberer Lauf hat seine schon gelöscht.
+    if (-not $Check) {
+        $left = @(docker exec $Container psql -U postgres -d postgres -Atc "SELECT datname FROM pg_database WHERE datname LIKE 'kern\_t\_$run\_%'")
+        foreach ($db in $left) { if ($db) { docker exec $Container psql -q -U postgres -d postgres -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" } }
+    }
+}
+exit $code

@@ -32,7 +32,7 @@
 --   RAISE nur bei unbekanntem mode oder Konto.
 --   Rueckgabe: {suggestions:[{name, kind, direction, counterparty_iban?, from_account?, to_account?, from_account_id?,
 --   to_account_id?, amount, average_amount, amount_varies, schedule_unit, schedule_interval, schedule_day_of_month,
---   first_payment_date, occurrences, first_date, last_date, dates:[{date, amount}], statement: recurring_kind, confidence,
+--   first_payment_date, occurrences, first_date, last_date, dates:[{date, amount, lines?}], statement: recurring_kind, confidence,
 --   rhythm_assumed, series, creditor_id?, mandate_ref?}] (nach Monatsbetrag absteigend), known_elsewhere:[{name,
 --   account_name}], hints:[{kind:'area', area, name}]}.
 -- ============================================================
@@ -76,7 +76,7 @@ DECLARE
     v_other    INT;
     v_sign     INT;
     v_kind     TEXT;
-    v_known    JSONB;
+    v_known    JSONB;  v_dates JSONB;
     v_pol      JSONB;
     v_conf     TEXT;
     v_assumed  BOOLEAN;
@@ -363,10 +363,12 @@ BEGIN
             v_other := (v_c->0->>'other')::int;
             v_mand  := (SELECT max(x->>'mand') FROM jsonb_array_elements(v_c) x);
 
+            v_dates := (SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('date', x->>'d', 'amount', (x->>'amt')::numeric, 'lines', NULLIF(
+                            (SELECT count(*) FROM jsonb_array_elements(v_lines) y WHERE y->'d' = x->'d' AND y->'amt' = x->'amt'), 1))) ORDER BY (x->>'d')::date) FROM jsonb_array_elements(v_c) x);
             -- ---------- Bekannt-Filter (eine Adresse) ----------
             v_known := finance.fn_recurring_known(jsonb_build_object('account_id', v_acct.id, 'sign', v_sign, 'amount', v_amt,
                            'iban', v_iban, 'shared', v_shared, 'other_account_id', v_other, 'unit', v_unit, 'interval', v_int,
-                           'dom', v_dom, 'tol', v_tol, 'mandate', v_mand,
+                           'dom', v_dom, 'tol', v_tol, 'mandate', v_mand, 'dates', v_dates,
                            'name', COALESCE(v_name, '') || CASE WHEN v_stmt THEN ' ' || COALESCE(v_c->0->>'ser', '') ELSE '' END));
             CONTINUE WHEN (v_known->>'known')::boolean;
             IF v_known ? 'elsewhere' THEN
@@ -388,9 +390,7 @@ BEGIN
                 'to_account_id', CASE WHEN v_kind = 'transfer' THEN CASE WHEN v_sign < 0 THEN v_other ELSE v_acct.id END END, 'to_account_label', CASE WHEN v_kind = 'transfer' THEN finance.fn_account_label_of(CASE WHEN v_sign < 0 THEN v_other ELSE v_acct.id END) END,
                 'amount', v_amt, 'average_amount', v_avg, 'amount_varies', v_var,
                 'schedule_unit', v_unit, 'schedule_interval', v_int, 'first_payment_date', v_next,
-                'occurrences', v_occ, 'first_date', v_ds[1], 'last_date', v_lastd,
-                'dates', (SELECT jsonb_agg(jsonb_build_object('date', x->>'d', 'amount', (x->>'amt')::numeric) ORDER BY (x->>'d')::date)
-                          FROM jsonb_array_elements(v_c) x),
+                'occurrences', v_occ, 'first_date', v_ds[1], 'last_date', v_lastd, 'dates', v_dates,
                 'recurring_kind', CASE WHEN v_stmt THEN v_pol->>'kind' END,
                 'confidence', CASE WHEN v_stmt THEN v_conf END,
                 'rhythm_assumed', CASE WHEN v_stmt THEN v_assumed END,

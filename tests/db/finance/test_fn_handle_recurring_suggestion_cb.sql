@@ -226,4 +226,23 @@ BEGIN
     END IF;
     RAISE NOTICE 'PASS [H1-H15 fn_handle_recurring_suggestion_cb]';
 END $$;
+-- H16: die Zahlung ist inzwischen als Rate eines Dauerauftrags gebucht, Name und Betrag weichen vom Plan ab, keine IBAN: der Knopf
+--   einer frueheren Nachricht legt keinen zweiten Dauerauftrag an
+DO $$
+DECLARE
+    v_due  DATE := (date_trunc('month', core.fn_today()) - interval '1 month' + interval '2 days')::date;
+    v_acct INT; v_rp INT; v_id INT; v JSONB;
+BEGIN
+    v_acct := (finance.fn_create_account(jsonb_build_object('name', '__t_rh_g16__', 'account_type', 'cash', 'currency', 'EUR'))->>'account_id')::int;
+    v_rp := (finance.fn_create_recurring_payment(jsonb_build_object('name', 'Energiekonto', 'account_id', v_acct, 'direction', 'expense',
+                 'amount', 80, 'schedule_unit', 'month', 'schedule_day_of_month', 3, 'first_payment_date', v_due::text))->>'recurring_payment_id')::int;
+    v := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', v_due, 'amount', 88));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP H16: %', v; END IF;
+    v_id := pg_temp.row('7601', v_acct, 'Nordlicht Versorgung', 88, jsonb_build_object('account', '__t_rh_g16__', 'counterparty_iban', NULL,
+                'occurrences', jsonb_build_array(jsonb_build_object('date', v_due, 'amount', -88, 'account_id', v_acct))));
+    v := pg_temp.cb('ok', v_id, 1, '7601');
+    IF v->>'reason' IS DISTINCT FROM 'already_known' OR (SELECT count(*) FROM finance.recurring_payments WHERE account_id = v_acct) <> 1 THEN
+        RAISE EXCEPTION 'FAIL [H16 kein zweiter Dauerauftrag]: % / % Dauerauftraege', v, (SELECT count(*) FROM finance.recurring_payments WHERE account_id = v_acct); END IF;
+    RAISE NOTICE 'PASS [H16 schon gebuchte Zahlung]';
+END $$;
 ROLLBACK;

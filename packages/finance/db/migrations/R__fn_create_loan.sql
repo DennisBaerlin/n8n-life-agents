@@ -3,7 +3,7 @@
 --   Legt in einer Transaktion an: (1) Loan-Konto, (2) optional die Raten-Kette (recurring_payment, nur wenn
 --   monthly_annuity gesetzt), (3) Loan-Stammdaten mit FK-Link, (4) Restschuld-Eroeffnung auf dem Loan-Konto
 --   (-Restschuld), (5) optionale Auszahlungsbuchung (+original_amount) auf disbursement_account_id nur wenn dieses gesetzt
---   ist (Kreditsumme floss auf ein eigenes Konto). Eingabe als jsonb:
+--   ist (Kreditsumme floss auf ein eigenes Konto); steckt sie schon im bestaetigten Stand, bleibt er (fn_offset_confirmed_trade). Eingabe als jsonb:
 --     name, lender, borrower_person_id (Slug, NULL=Haushalt), original_amount, current_balance (aktuelle Restschuld),
 --     disbursement_date, interest_rate, interest_rate_fixed_until, term_end_date (Laufzeitende = Termin der letzten Rate;
 --     bei Schlussrate deren Termin, Betrag in notes), monthly_annuity, schedule_day_of_month (1-28 | -1 | -2),
@@ -87,6 +87,8 @@ DECLARE
     v_labels    TEXT[];
     v_inst_end  DATE;
     v_nums      JSONB;
+    v_pay_tx    INT;
+    v_card      JSONB := '[]'::jsonb;
 BEGIN
     v_nums := finance.fn_resolve_numeric_inputs(p,
                   ARRAY['original_amount', 'current_balance', 'interest_rate', 'monthly_annuity']);
@@ -305,9 +307,12 @@ BEGIN
     --    (Kreditsumme floss tatsaechlich auf ein eigenes Konto). NULL = an Dritte/Verkaeufer
     --    oder laufender Kredit -> keine Buchung.
     IF v_disbursement_id IS NOT NULL THEN
+        PERFORM 1 FROM finance.account_balances WHERE account_id = v_disbursement_id FOR UPDATE;
         INSERT INTO finance.transactions
             (account_id, amount, transaction_date, category, loan_id, description, group_id)
-        VALUES (v_disbursement_id, v_amount, v_disb, 'disbursement', v_loan_id, 'Kreditauszahlung ' || (p->>'name'), v_group);
+        VALUES (v_disbursement_id, v_amount, v_disb, 'disbursement', v_loan_id, 'Kreditauszahlung ' || (p->>'name'), v_group)
+        RETURNING id INTO v_pay_tx;
+        v_card := COALESCE(finance.fn_offset_confirmed_trade(v_pay_tx), v_card);   -- schon im bestaetigten Kontostand
     END IF;
 
     SELECT initial_principal_rate, balance_at_fixed_until_projected, balance_at_term_end_projected
@@ -316,7 +321,7 @@ BEGIN
     RETURN jsonb_build_object(
         'ok', true,
         'loan_id', v_loan_id,
-        'card_lines', finance.fn_similar_note(COALESCE(v_sim, v_names->'similar'->>0)),
+        'card_lines', finance.fn_similar_note(COALESCE(v_sim, v_names->'similar'->>0)) || v_card,
         'existing_names', v_names->'existing_names', 'similar_names', v_names->'similar',
         'loan_account_id', v_loan_acc,
         'debit_account_id', v_debit,

@@ -15,7 +15,8 @@
 --     Datum in der Zukunft -> code payoff_in_future; nicht aufloesbares Datum -> code invalid_date; unlesbarer settlement_amount (fn_resolve_numeric_inputs) -> {ok:false, reason}.
 --   Eingabe jsonb: loan_name, debit_account_id (n8n-resolved), settlement_date (optional; leer = heute, auch relativ),
 --     settlement_amount (optional; default = Restschuld).
---   RUECKGABE: {ok:true, settlement_tx_id, principal_tx_id, remaining_debt, interest, effective}.
+--   RUECKGABE: {ok:true, settlement_tx_id, principal_tx_id, remaining_debt, interest, card_lines (Abloesung liegt im bestaetigten
+--   Kontostand -> der Stand bleibt, fn_offset_confirmed_trade), effective}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_settle_loan(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -29,6 +30,7 @@ DECLARE
     v_rest     NUMERIC;
     v_interest NUMERIC;
     v_giro_tx  INT;
+    v_card     JSONB;
     v_prin_tx  INT;
     v_reason   TEXT;
     v_group    UUID := gen_random_uuid();
@@ -96,6 +98,9 @@ BEGIN
 
     v_interest := ROUND(v_amount - v_rest, 2);
 
+    -- Geldkonto nach dem Kreditkonto sperren (Reihenfolge wie fn_book_loan_payment), bevor fn_offset_confirmed_trade den Stand liest
+    PERFORM 1 FROM finance.account_balances WHERE account_id = v_debit FOR UPDATE;
+
     -- 1. Abbuchung vom Giro (volle Abloesesumme inkl. evtl. Restzins)
     INSERT INTO finance.transactions
         (account_id, amount, transaction_date, category, loan_id, description, group_id)
@@ -110,13 +115,16 @@ BEGIN
             'Ablösung Tilgung ' || v_loan.name, v_group)
     RETURNING id INTO v_prin_tx;
 
+    -- schon im bestaetigten Kontostand -> der Stand bleibt, die Karte sagt es
+    v_card := finance.fn_offset_confirmed_trade(v_giro_tx);
+
     -- 3. Kredit beendet + Rate beenden ueber den gemeinsamen Helfer (vorheriger Zustand in
     --    settled_from -> Void stellt ihn exakt wieder her, inkl. vorher pausiert und vertraglichem Raten-Ende).
     PERFORM finance.fn_mark_loan_paid_off(v_loan.id, v_date);
 
     RETURN jsonb_build_object('ok', true,
         'settlement_tx_id', v_giro_tx, 'principal_tx_id', v_prin_tx,
-        'remaining_debt', v_rest, 'interest', v_interest,
+        'remaining_debt', v_rest, 'interest', v_interest, 'card_lines', COALESCE(v_card, '[]'::jsonb),
         'effective', (v_dates->'resolved') || jsonb_build_object('settlement_date', v_date));
 END;
 $$;

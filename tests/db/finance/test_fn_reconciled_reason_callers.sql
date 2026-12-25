@@ -11,6 +11,8 @@
 --        packages/finance/CLAUDE.md).
 --   [R7] fn_book_stock_buy / fn_book_stock_sell vor dem Abgleich und am Stichtag: Stuecke gebucht, Kontostand
 --        unveraendert; am Tag danach bucht der Kauf normal (Einzelheiten: test_fn_offset_confirmed_trade).
+--   [R8] fn_settle_loan, fn_create_loan (Auszahlung), fn_sell_real_estate im bestaetigten Stand: gebucht, Kontostand unveraendert, Satz auf
+--        der Karte; Storno aendert das Konto nicht; am Tag danach normal. Startbetrag von heute zaehlt wie ein Abgleich.
 -- fn_statement_match filtert nur (keine eigene Ablehnung).
 -- Werte erfunden. BEGIN..ROLLBACK -> kein Residual-State.
 BEGIN;
@@ -237,6 +239,71 @@ BEGIN
   IF (v_res->>'settlement_balance')::numeric IS DISTINCT FROM 2637.50 OR (v_res->>'settlement_change')::numeric IS DISTINCT FROM -362.50 THEN
     RAISE EXCEPTION 'FAIL [R7 Tag danach]: %', v_res; END IF;
   RAISE NOTICE 'PASS [R7 Kauf/Verkauf im bestaetigten Stand: Kontostand unveraendert, danach normal]';
+END $$;
+
+-- ---------- [R8] Abloesung, Auszahlung und Immobilienverkauf im bestaetigten Stand ----------
+DO $$
+DECLARE
+  T DATE := core.fn_today();
+  v_k INT; v_la INT; v_l INT; v_res JSONB; v_tag INT; v_i INT := 0; v_soll NUMERIC; v_note TEXT := 'finance.note.booking_in_confirmed_balance'; v_mode TEXT;
+BEGIN
+  -- T-3 = im Stand, T-1 = am Stichtag, 0 = danach
+  FOREACH v_tag IN ARRAY ARRAY[3, 1, 0] LOOP
+    v_i := v_i + 1;
+    -- Abloesung 4.000 von 16.000
+    v_k := (finance.fn_create_account(jsonb_build_object('name', '__t_rrc8_k' || v_i, 'account_type', 'cash', 'currency', 'EUR'))->>'account_id')::int;
+    v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_rrc8_kredit' || v_i, 'lender', 'B', 'original_amount', 4000, 'interest_rate', 3,
+      'disbursement_date', (T - 20)::text, 'monthly_annuity', 200, 'first_payment_date', (T + 9)::text, 'debit_account_id', v_k));
+    v_l := (v_res->>'loan_id')::int; v_la := (v_res->>'loan_account_id')::int;
+    PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_k, 'confirmed_balance', 16000, 'reconciliation_date', (T - 1)::text));
+    v_res := finance.fn_settle_loan(jsonb_build_object('loan_name', '__t_rrc8_kredit' || v_i, 'debit_account_id', v_k, 'settlement_date', (T - v_tag)::text));
+    v_soll := CASE WHEN v_tag = 0 THEN 12000 ELSE 16000 END;
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_k) IS DISTINCT FROM v_soll OR finance.fn_get_balance(v_la) IS DISTINCT FROM 0
+       OR (SELECT status::text FROM finance.loans WHERE id = v_l) IS DISTINCT FROM 'paid_off'
+       OR (v_tag = 0) IS DISTINCT FROM (COALESCE(v_res->'card_lines', '[]') = '[]'::jsonb)
+       OR (v_tag > 0 AND (v_res->'card_lines'->0->>'value' IS DISTINCT FROM v_note
+             OR v_res->'card_lines'->0->'params'->'balance' IS DISTINCT FROM core.fn_ui_money(16000, 'EUR'))) THEN
+      RAISE EXCEPTION 'FAIL [R8 Abloesung T-%]: % / %', v_tag, finance.fn_get_balance(v_k), v_res; END IF;
+    v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_res->'settlement_tx_id'));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_k) IS DISTINCT FROM 16000 OR finance.fn_get_balance(v_la) IS DISTINCT FROM -4000
+       OR (SELECT status::text FROM finance.loans WHERE id = v_l) IS DISTINCT FROM 'active' THEN
+      RAISE EXCEPTION 'FAIL [R8 Storno der Abloesung T-%]: % / %', v_tag, finance.fn_get_balance(v_k), v_res; END IF;
+
+    -- Auszahlung 8.000 auf ein Konto mit 9.000; einmal abgeglichen, einmal heute mit Startbetrag angelegt
+    FOREACH v_mode IN ARRAY ARRAY['abgleich', 'start'] LOOP
+      v_k := (finance.fn_create_account(jsonb_build_object('name', '__t_rrc8_a' || v_i || v_mode, 'account_type', 'cash', 'currency', 'EUR')
+               || CASE WHEN v_mode = 'start' THEN '{"opening_balance":9000}'::jsonb ELSE '{}'::jsonb END)->>'account_id')::int;
+      IF v_mode = 'abgleich' THEN
+        PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_k, 'confirmed_balance', 9000, 'reconciliation_date', (T - 1)::text));
+      END IF;
+      v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_rrc8_ausz' || v_i || v_mode, 'lender', 'B', 'original_amount', 8000, 'interest_rate', 3,
+        'disbursement_date', (T - v_tag)::text, 'monthly_annuity', 200, 'first_payment_date', (T + 9)::text, 'debit_account_id', v_k, 'disbursement_account_id', v_k));
+      v_soll := CASE WHEN v_tag = 0 THEN 17000 ELSE 9000 END;
+      IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'disbursement_balance')::numeric IS DISTINCT FROM v_soll
+         OR finance.fn_get_balance(v_k) IS DISTINCT FROM v_soll OR (v_res->>'remaining_debt')::numeric IS DISTINCT FROM 8000
+         OR (v_tag > 0) IS DISTINCT FROM EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'card_lines') l WHERE l->>'value' = v_note) THEN
+        RAISE EXCEPTION 'FAIL [R8 Auszahlung % T-%]: % / %', v_mode, v_tag, finance.fn_get_balance(v_k), v_res; END IF;
+      -- eine Fehlanlage nimmt auch die Gegenbuchung mit
+      v_res := finance.fn_delete_loan(jsonb_build_object('loan_name', '__t_rrc8_ausz' || v_i || v_mode));
+      IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_k) IS DISTINCT FROM 9000 THEN
+        RAISE EXCEPTION 'FAIL [R8 Kredit loeschen % T-%]: % / %', v_mode, v_tag, finance.fn_get_balance(v_k), v_res; END IF;
+    END LOOP;
+
+    -- Verkauf 30.000 auf ein Konto mit 31.000
+    v_k := (finance.fn_create_account(jsonb_build_object('name', '__t_rrc8_v' || v_i, 'account_type', 'cash', 'currency', 'EUR'))->>'account_id')::int;
+    PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_k, 'confirmed_balance', 31000, 'reconciliation_date', (T - 1)::text));
+    INSERT INTO finance.real_estate (name, current_value, status) VALUES ('__t_rrc8_haus' || v_i, 25000, 'active');
+    v_res := finance.fn_sell_real_estate(jsonb_build_object('real_estate_name', '__t_rrc8_haus' || v_i, 'proceeds_account_id', v_k,
+      'sale_price', 30000, 'sale_date', (T - v_tag)::text));
+    v_soll := CASE WHEN v_tag = 0 THEN 61000 ELSE 31000 END;
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_k) IS DISTINCT FROM v_soll
+       OR (v_tag > 0) IS DISTINCT FROM (COALESCE(v_res->'card_lines'->0->>'value', '') = v_note) THEN
+      RAISE EXCEPTION 'FAIL [R8 Verkauf T-%]: % / %', v_tag, finance.fn_get_balance(v_k), v_res; END IF;
+    v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_res->'proceeds_tx_id'));
+    IF finance.fn_get_balance(v_k) IS DISTINCT FROM 31000 OR (SELECT status::text FROM finance.real_estate WHERE name = '__t_rrc8_haus' || v_i) IS DISTINCT FROM 'active' THEN
+      RAISE EXCEPTION 'FAIL [R8 Storno des Verkaufs T-%]: % / %', v_tag, finance.fn_get_balance(v_k), v_res; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [R8 Abloesung/Auszahlung/Verkauf im bestaetigten Stand: gebucht, Kontostand bleibt, Satz auf der Karte]';
 END $$;
 
 ROLLBACK;

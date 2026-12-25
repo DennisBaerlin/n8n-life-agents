@@ -13,7 +13,8 @@
 --   sale_price.
 --   Resolve findet auch sold (p_active_only=FALSE) -> freundliches {ok:false} statt RAISE.
 --   RUECKGABE: {ok:true, real_estate_id, proceeds_tx_id, sale_price, linked_loan_count, linked_loans, note,
---   linked_reserve ({goal_id, name, current_amount} der weiterlaufenden Instandhaltungsruecklage oder null), effective}.
+--   linked_reserve ({goal_id, name, current_amount} der weiterlaufenden Instandhaltungsruecklage oder null),
+--   card_lines (Erloes liegt im bestaetigten Kontostand -> der Stand bleibt, fn_offset_confirmed_trade), effective}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_sell_real_estate(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -25,6 +26,7 @@ DECLARE
     v_resolve   RECORD;
     v_re        finance.real_estate%ROWTYPE;
     v_tx        INT;
+    v_card      JSONB;
     v_loans     JSONB;
     v_cnt       INT;
     v_note      TEXT;
@@ -68,11 +70,13 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', v_note);
     END IF;
 
-    -- 1. Verkaufserloes gutschreiben (einbeinig; Saldo via Trigger)
+    -- 1. Verkaufserloes gutschreiben (einbeinig; Saldo via Trigger); schon im bestaetigten Kontostand -> der Stand bleibt
+    PERFORM 1 FROM finance.account_balances WHERE account_id = v_acct FOR UPDATE;
     INSERT INTO finance.transactions
         (account_id, amount, transaction_date, category, description)
     VALUES (v_acct, v_price, v_date, 'other', 'Verkaufserlös ' || v_re.name)
     RETURNING id INTO v_tx;
+    v_card := finance.fn_offset_confirmed_trade(v_tx);
 
     -- 2. Immobilie als verkauft markieren; sale_tx_id = Erloes-Tx (Void dieser Tx setzt zurueck)
     UPDATE finance.real_estate
@@ -108,6 +112,7 @@ BEGIN
     RETURN jsonb_build_object('ok', true,
         'real_estate_id', v_re.id, 'proceeds_tx_id', v_tx, 'sale_price', v_price,
         'linked_loan_count', v_cnt, 'linked_loans', v_loans, 'note', v_note, 'linked_reserve', v_reserve,
+        'card_lines', COALESCE(v_card, '[]'::jsonb),
         'effective', (v_dates->'resolved') || jsonb_build_object('sale_date', v_date));
 END;
 $$;

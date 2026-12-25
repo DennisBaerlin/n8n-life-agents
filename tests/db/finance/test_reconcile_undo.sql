@@ -501,6 +501,42 @@ BEGIN
   RAISE NOTICE 'PASS Kauf im bestaetigten Stand zaehlt nach der Ruecknahme wieder (Abgleich, aelterer Abgleich, Auszug)';
 END $$;
 
+-- Abloesung, Auszahlung und Verkauf im bestaetigten Stand, dann Ruecknahme: Jede Buchung zaehlt wieder und bleibt ein Paar
+DO $$
+DECLARE
+  T DATE := core.fn_today();
+  v_k INT; v_res JSONB; v_set INT; v_l INT; v_n INT; v_txt TEXT;
+BEGIN
+  v_k := (finance.fn_create_account('{"name":"__t_ru_geld__","account_type":"cash","currency":"EUR","opening_balance":"50000"}'::jsonb
+           || jsonb_build_object('opening_balance_date', (T - 40)::text))->>'account_id')::int;
+  v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_ru_alt__', 'lender', 'B', 'original_amount', 4000, 'interest_rate', 3,
+    'disbursement_date', (T - 30)::text, 'monthly_annuity', 200, 'first_payment_date', (T + 9)::text, 'debit_account_id', v_k));
+  v_l := (v_res->>'loan_id')::int;
+  INSERT INTO finance.real_estate (name, current_value, status) VALUES ('__t_ru_haus__', 25000, 'active');
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_k, 'confirmed_balance', 50000, 'reconciliation_date', (T - 5)::text));
+  v_res := finance.fn_settle_loan(jsonb_build_object('loan_name', '__t_ru_alt__', 'debit_account_id', v_k, 'settlement_date', (T - 7)::text));
+  v_set := (v_res->>'settlement_tx_id')::int;
+  PERFORM finance.fn_create_loan(jsonb_build_object('name', '__t_ru_neu__', 'lender', 'B', 'original_amount', 8000, 'interest_rate', 3,
+    'disbursement_date', (T - 7)::text, 'monthly_annuity', 200, 'first_payment_date', (T + 9)::text, 'debit_account_id', v_k, 'disbursement_account_id', v_k));
+  PERFORM finance.fn_sell_real_estate(jsonb_build_object('real_estate_name', '__t_ru_haus__', 'proceeds_account_id', v_k, 'sale_price', 30000, 'sale_date', (T - 7)::text));
+  IF finance.fn_get_balance(v_k) IS DISTINCT FROM 50000 THEN RAISE EXCEPTION 'SETUP [G] %', finance.fn_get_balance(v_k); END IF;
+
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_k));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_k) IS DISTINCT FROM 84000 THEN
+    RAISE EXCEPTION 'FAIL [G Ruecknahme]: erwartet 50000 - 4000 + 8000 + 30000, got % / %', finance.fn_get_balance(v_k), v_res; END IF;
+  SELECT string_agg(replace(l->>'value', 'finance.note.', '') || ':' || (l->'params'->>'name'), ' ' ORDER BY l->>'value') INTO v_txt
+    FROM jsonb_array_elements(v_res->'card_lines') l WHERE l->>'value' LIKE '%counts_again%';
+  IF v_txt IS DISTINCT FROM 'payoff_counts_again:__t_ru_alt__ payout_counts_again:__t_ru_neu__ sale_counts_again:__t_ru_haus__' THEN
+    RAISE EXCEPTION 'FAIL [G Karte]: % / %', v_txt, v_res->'card_lines'; END IF;
+  SELECT count(*) INTO v_n FROM finance.transactions WHERE group_id = (SELECT group_id FROM finance.transactions WHERE id = v_set);
+  IF v_n <> 2 THEN RAISE EXCEPTION 'FAIL [G Paar]: Abloesung hat % Beine', v_n; END IF;
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_set));
+  IF (v_res->>'deleted_count')::int IS DISTINCT FROM 2 OR finance.fn_get_balance(v_k) IS DISTINCT FROM 88000
+     OR (SELECT status::text FROM finance.loans WHERE id = v_l) IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'FAIL [G Storno danach]: % / %', finance.fn_get_balance(v_k), v_res; END IF;
+  RAISE NOTICE 'PASS Abloesung, Auszahlung und Verkauf zaehlen nach der Ruecknahme wieder, Storno nimmt beide Beine';
+END $$;
+
 -- Rolle finance_rw: Abgleich und Ruecknahme laufen unter der Laufzeit-Rolle
 DO $$
 DECLARE v_a INT;

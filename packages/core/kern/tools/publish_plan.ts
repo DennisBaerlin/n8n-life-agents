@@ -8,7 +8,7 @@ const STATE_SQL = `WITH r AS (SELECT COALESCE((SELECT a.plan_context FROM core.a
      s AS (SELECT COALESCE((SELECT cs.scope FROM core.context_scopes cs JOIN r ON cs.context_name = r.ctx), 'household') AS scope),
      p AS (SELECT s.scope, CASE WHEN s.scope = 'per_user' AND $2 ~ '^[0-9]+$'
                                 THEN agent.fn_resolve_sender($2::bigint)->>'person_id' END AS pid FROM s)
-SELECT p.scope, d.version AS draft_version, a.version AS active_version
+SELECT p.scope, d.version AS draft_version, a.version AS active_version, md5(d.interview_state::text) AS draft_key
   FROM p
   LEFT JOIN agent.advisor_plans d ON d.domain = $1 AND d.person_id IS NOT DISTINCT FROM p.pid AND d.status = 'draft'
   LEFT JOIN agent.advisor_plans a ON a.domain = $1 AND a.person_id IS NOT DISTINCT FROM p.pid AND a.status = 'active'`;
@@ -33,17 +33,17 @@ export default defineWriteTool({
   // Eine zweite Karte im selben Lauf hält die Sperre je domain auf, darum nach „Anpassen“ erst fragen.
   cancel: { adjustAsks: true },
   async params(input, ctx) {
-    const state = await ctx.db.as('host').one<{ scope: string; draft_version: number | null; active_version: number | null }>(STATE_SQL, [input.domain, ctx.chatId]);
+    const state = await ctx.db.as('host').one<{ scope: string; draft_version: number | null; active_version: number | null; draft_key: string }>(STATE_SQL, [input.domain, ctx.chatId]);
     if (!state || state.draft_version === null) {
       return { ok: false as const, error: `No draft plan exists for domain '${input.domain}'. Propose the topics of at least one part with tool_propose_plan_topics; the user saves them by tapping the topic card. Publish only after that.` };
     }
-    return withCard({ ...input, chat_id: ctx.chatId }, { scope: state.scope, activeVersion: state.active_version });
+    return withCard({ ...input, chat_id: ctx.chatId }, { scope: state.scope, activeVersion: state.active_version, draftKey: state.draft_key });
   },
   card(params, preview, extra) {
     // Die Testdomäne __e2e_<domain>__ hat keine eigenen Katalog-Texte.
     const domain = params.domain.replace(/^__e2e_(.+)__$/, '$1');
     return {
-      title: 'core.hitl.publish_plan', card_kind: 'change', approve_key: 'core.hitl.btn_publish', repeat_key: params.domain,
+      title: 'core.hitl.publish_plan', card_kind: 'change', approve_key: 'core.hitl.btn_publish', repeat_key: params.domain, content_key: extra.draftKey,
       lines: [
         { label: 'core.label.version', kind: 'tpl', value: extra.activeVersion === null ? 'core.tpl.plan_version_first' : 'core.tpl.plan_version_replaces', params: { draft: preview.version, active: extra.activeVersion } },
         { label: 'core.label.sections', kind: 'text', value: preview.section_count },

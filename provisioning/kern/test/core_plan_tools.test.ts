@@ -265,6 +265,17 @@ describe('publish_plan', () => {
     assert.equal(request.summary.lines[1]!.value, 3);
   });
 
+  test('Geänderter Entwurf bei sonst gleicher Karte: nicht dieselbe wie vor „Anpassen“; der unveränderte schon', async () => {
+    const summaries: CardSummary[] = [];
+    for (const content of ['Teamleitung im Gartenbau.', null, 'Teamleitung in einer Baumschule.']) {
+      if (content) await save('targets', 'Rolle', content);
+      summaries.push((await card('publish_plan', { domain: D })).request.summary);
+    }
+    assert.deepEqual(summaries[2]!.lines, summaries[0]!.lines, 'auf der Karte steht dasselbe');
+    const same = (a: CardSummary, b: CardSummary) => admin.one('SELECT agent.fn_hitl_adjust_keys($1::jsonb) && agent.fn_hitl_adjust_keys($2::jsonb) AS same', [JSON.stringify(a), JSON.stringify(b)]);
+    assert.deepEqual([await same(summaries[0]!, summaries[1]!), await same(summaries[0]!, summaries[2]!)], [{ same: true }, { same: false }]);
+  });
+
   test('Gemeinsamer Plan: Dokument für alle; die Funktion legt ihre Zeilen hinter die drei festen', async () => {
     await save('goals_triggers', 'Rente', 'Mit 65 aufhören.', {}, OWNER, 'finance');
     const input = { domain: 'finance', check_findings: '[{"text":"Das Datum ist offen.","outcome":"deferred"}]', check_passes: 1, reminders: '[]' };

@@ -29,6 +29,9 @@ $script:IMPORT_TOOL_SPECS = @{
         ,@('more_file_ids', 'When several photos or PDFs came together: the file_ids of the other markers, comma separated; empty for one file', 'string', '')
         ,@('doc_hint', 'Short user context about the document (type, bank, which depot/pension it belongs to)', 'string', '')
         ,@('batch_id', 'Existing batch UUID to add the rows to. Empty = new batch.', 'string', '')
+        ,@('person', 'Tax assessment only, after the tool asked: first name, or joint', 'string', '')
+        ,@('account_name', 'Tax assessment only, after the tool asked: account the tax is paid from', 'string', '')
+        ,@('replace_payment', 'Tax assessment only, after the tool asked: payment it replaces, or none', 'string', '')
     )
 }
 

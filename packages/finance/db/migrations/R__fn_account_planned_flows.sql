@@ -6,6 +6,7 @@
 --   Quell-Seite = Buchungsbetrag aus finance.fn_upcoming_payments (signiert; Kredit-Schlussrate = Abloese);
 --   Ziel-Seite eines Uebertrags = abs(geplanter Betrag) in Zielwaehrung: gleiche Waehrung roh, sonst ueber den Kurs
 --   (fn_to_eur_unrounded, 2 Stellen); fehlt ein Kurs, zaehlt der Quellbetrag roh (nie still 0) und fx_gap ist true.
+--   Eine erwartete Steuererstattung (finance.fn_tax_refund_expected) zaehlt nicht: ihr Tag ist offen.
 --   Rueckgabe: (due_date, recurring_payment_id, amount, fx_gap); unbekanntes Konto -> leer
 --   Tests: tests/db/finance/test_fn_account_projection.sql
 -- ============================================================
@@ -29,7 +30,8 @@ BEGIN
                abs(u.planned_amount) AS raw
         FROM finance.fn_upcoming_payments(p_from, p_until) u
         JOIN finance.accounts sa ON sa.id = u.account_id
-        WHERE u.account_id = p_account_id OR u.target_account_id = p_account_id
+        WHERE (u.account_id = p_account_id OR u.target_account_id = p_account_id)
+          AND NOT finance.fn_tax_refund_expected(u.recurring_payment_id)
     )
     SELECT occ.fd, occ.rp, COALESCE(occ.amt, occ.raw), occ.amt IS NULL FROM occ;
 END;

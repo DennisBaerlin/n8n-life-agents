@@ -4,7 +4,7 @@
 --   Das Tool tool_invite_household_member (agent.guide) ruft die fn nach dem HITL-Approve. Atomar:
 --     1. (Re-)Validierung ueber den geteilten Kern fn_check_household_invite (Owner-Gate +
 --        Person existiert & ungepairt) -> TOCTOU-sicher zur Write-Zeit, eine Quelle.
---     2. Einmal-Code generieren (>=8 alphanumerisch = pairing_state-CHECK; md5 = kein pgcrypto noetig).
+--     2. Einmal-Code generieren (UUID ohne Striche, 32 Zeichen; >=8 alphanumerisch = pairing_state-CHECK).
 --     3. fn_arm_pairing_challenge(role, challenge, person_id) armt die Member-Einladung (10-Min-Expiry,
 --        superseded aeltere offene Einladungen derselben person_id).
 --   Der Owner teilt den zurueckgegebenen Code als Deep-Link t.me/<bot>?start=<code> ausserhalb; das
@@ -32,8 +32,8 @@ BEGIN
     v_role := v_chk->>'role';
     v_full := v_chk->>'full_name';
 
-    -- Einmal-Code: 16 Hex-Zeichen (~64 bit), erfuellt den >=8-alphanumerisch-CHECK von pairing_state.
-    v_code := substr(md5(random()::text || clock_timestamp()::text || v_pid), 1, 16);
+    -- Einmal-Code: ganze UUID ohne Striche (32 Hex-Zeichen, kryptografischer Zufall); Telegrams Start-Parameter fasst 64.
+    v_code := replace(gen_random_uuid()::text, '-', '');
 
     v_arm := agent.fn_arm_pairing_challenge(
                  jsonb_build_object('role', v_role, 'challenge', v_code, 'person_id', v_pid));

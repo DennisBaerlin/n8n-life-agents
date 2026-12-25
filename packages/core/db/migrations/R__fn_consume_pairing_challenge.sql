@@ -12,6 +12,9 @@
 --      person_id        = bestehende family-Person, an die telegram_user_id+role gemergt werden;
 --        Pflicht bei Treffer (fehlt -> RAISE, Rollback der Consume).
 --   Ablauf:
+--     Nur Codes der Hauptperson (pairing_state.person_id IS NULL, Spiegel zu fn_claim_pairing_challenge): eine Mitglieder-
+--     Einladung bindet erst fn_confirm_pairing, und falsche Codes eines Fremden sperren sie nicht (Code 128 bit, 10 Minuten,
+--     einmalig, dazu die Bestaetigung der Hauptperson).
 --     1) Exakt-Match-Consume (race-fest): Code exakt (getrimmt), Chat passt (chat_id IS NULL =
 --        Owner-Bootstrap matcht jeden Chat), armierte Identitaet passt (telegram_user_id IS NULL
 --        oder == Sender), nicht konsumiert, nicht abgelaufen, fail_count < 3.
@@ -54,13 +57,13 @@ BEGIN
     UPDATE agent.pairing_state
     SET consumed_at = NOW()
     WHERE id = (SELECT id FROM agent.pairing_state
-                WHERE challenge = trim(COALESCE(p->>'challenge', ''))
+                WHERE challenge = trim(COALESCE(p->>'challenge', '')) AND person_id IS NULL
                   AND (chat_id IS NULL OR chat_id = v_chat)
                   AND (telegram_user_id IS NULL OR telegram_user_id = v_tg)
                   AND consumed_at IS NULL AND expires_at > NOW() AND fail_count < 3
                 ORDER BY id DESC LIMIT 1
                 FOR UPDATE SKIP LOCKED)
-      AND consumed_at IS NULL AND expires_at > NOW() AND fail_count < 3
+      AND person_id IS NULL AND consumed_at IS NULL AND expires_at > NOW() AND fail_count < 3
     RETURNING role INTO v_role;
 
     IF v_role IS NOT NULL THEN
@@ -87,11 +90,11 @@ BEGIN
     SET fail_count  = fail_count + 1,
         consumed_at = CASE WHEN fail_count + 1 >= 3 THEN NOW() ELSE consumed_at END
     WHERE id = (SELECT id FROM agent.pairing_state
-                WHERE (chat_id IS NULL OR chat_id = v_chat)
+                WHERE (chat_id IS NULL OR chat_id = v_chat) AND person_id IS NULL
                   AND consumed_at IS NULL AND expires_at > NOW()
                 ORDER BY id DESC LIMIT 1
                 FOR UPDATE SKIP LOCKED)
-      AND consumed_at IS NULL AND expires_at > NOW()
+      AND person_id IS NULL AND consumed_at IS NULL AND expires_at > NOW()
     RETURNING fail_count INTO v_fail;
 
     IF v_fail IS NOT NULL THEN

@@ -8,6 +8,9 @@
 --   Idempotent: zweites ✅ (Telegram-Retry / Doppel-Tap) findet consumed_at gesetzt ->
 --   {ok:false, resolved:true}, kein zweiter Merge, kein Owner-Alert. Schon-gepairt/Merge-Fehler reicht der
 --   Kern als freundliches {ok:false} bzw. RAISE (Rollback) durch.
+--   Rolle = heutiger Stand in family, nicht der aus der Einladung (family gesperrt gelesen). Endgueltige Ablehnung (Person
+--   fehlt, ist inzwischen Hauptperson, Konto gehoert schon einer anderen Person): {ok:false, reason} UND consumed_at = NOW(),
+--   sonst antwortete fn_claim dem Eingeladenen fuer immer "wartet".
 --   Eingabe p: { id }   (pairing_state.id aus dem callback_data confirm:<id>, Pflicht)
 --   Rueckgabe: {ok:true, person_id, role, full_name, telegram_user_id, member_chat_id, language_hint, has_language, members_have_areas}
 --            (language_hint = Telegram-App-Sprache vom claim, nur Vorschlag; has_language = Person hat schon eine
@@ -16,7 +19,8 @@
 --             Bestaetigung traegt den Knopf 'Meine Bereiche'; 'Es kann losgehen' kommt nur einmal, beim ersten
 --             Haushalts-Abschluss, ein spaeter verbundenes Mitglied erfuehre sonst nie von seinen Bereichen)
 --            | {ok:false, resolved:true}        (bereits bestaetigt/abgelehnt -> idempotent)
---            | {ok:false, reason, member_chat_id?}  (pairing id fehlt / request nicht gefunden / noch nicht eingeloest / already paired)
+--            | {ok:false, reason, member_chat_id?}  (pairing id fehlt / request nicht gefunden / noch nicht eingeloest / already paired
+--              / endgueltige Ablehnung, s. o.)
 --   Seiteneffekt: Merge der Identitaet in die family-Facts (fn_merge_member_identity), pairing_state.consumed_at = NOW().
 --   Invarianten-Tests: tests/db/core/test_fn_pairing_challenge.sql
 -- ============================================================
@@ -33,13 +37,14 @@ DECLARE
     v_name  TEXT;
     v_hint  TEXT;
     v_haslang BOOLEAN;
+    v_reason TEXT;
 BEGIN
     IF v_id IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'pairing id is required');
     END IF;
 
-    SELECT person_id, role, claimed_uid, claimed_chat_id, consumed_at, language_hint
-    INTO v_pid, v_role, v_uid, v_chat, v_done, v_hint
+    SELECT person_id, claimed_uid, claimed_chat_id, consumed_at, language_hint
+    INTO v_pid, v_uid, v_chat, v_done, v_hint
     FROM agent.pairing_state WHERE id = v_id FOR UPDATE;
 
     IF NOT FOUND THEN
@@ -51,6 +56,23 @@ BEGIN
     END IF;
     IF v_uid IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'pairing was not claimed by a member yet');
+    END IF;
+
+    -- family sperren, dann erst die heutige Rolle lesen (Lock-Disziplin wie fn_remove_household_person).
+    PERFORM 1 FROM agent.core_contexts WHERE name = 'family' FOR UPDATE;
+    SELECT pp->>'role' INTO v_role
+    FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') pp
+    WHERE c.name = 'family' AND pp->>'person_id' = v_pid
+    LIMIT 1;
+    v_reason := CASE
+        WHEN v_role IS NULL    THEN 'the invited person is no longer in the household'
+        WHEN v_role = 'owner'  THEN 'the invited person is now an owner; an owner connects with an owner code'
+        WHEN agent.fn_resolve_sender(v_uid)->>'person_id' IS DISTINCT FROM v_pid
+             AND (agent.fn_resolve_sender(v_uid)->>'found')::boolean
+                               THEN 'this Telegram account already belongs to another household member' END;
+    IF v_reason IS NOT NULL THEN
+        UPDATE agent.pairing_state SET consumed_at = NOW() WHERE id = v_id;
+        RETURN jsonb_build_object('ok', false, 'reason', v_reason, 'member_chat_id', v_chat);
     END IF;
 
     -- Bindung committen (as_of-Bewahrung + Doppel-Bind-Backstop im Kern). RAISE im Kern -> Rollback,

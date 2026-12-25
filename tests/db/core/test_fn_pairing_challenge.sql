@@ -264,10 +264,10 @@ BEGIN
 
   -- claim: zwei offene Einladungen, gleiche Member-uid, verschiedene Personen -> kein Index-Konflikt
   PERFORM agent.fn_set_context_facts(jsonb_build_object('context_name','family','facts', jsonb_build_object('persons', jsonb_build_array(
-    jsonb_build_object('person_id','pchildA','first_name','KindA','last_name','Person','role','child','birth_date','2018-01-01'),
-    jsonb_build_object('person_id','pchildB','first_name','KindB','last_name','Person','role','child','birth_date','2019-02-02')))));
-  PERFORM agent.fn_arm_pairing_challenge('{"role":"child","challenge":"INVITEAAA","person_id":"pchildA"}'::jsonb);
-  PERFORM agent.fn_arm_pairing_challenge('{"role":"child","challenge":"INVITEBBB","person_id":"pchildB"}'::jsonb);
+    jsonb_build_object('person_id','pchilda','first_name','KindA','last_name','Person','role','child','birth_date','2018-01-01'),
+    jsonb_build_object('person_id','pchildb','first_name','KindB','last_name','Person','role','child','birth_date','2019-02-02')))));
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"child","challenge":"INVITEAAA","person_id":"pchilda"}'::jsonb);
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"child","challenge":"INVITEBBB","person_id":"pchildb"}'::jsonb);
   r := agent.fn_claim_pairing_challenge('{"challenge":"INVITEAAA","telegram_user_id":8888,"chat_id":"8888"}'::jsonb);
   IF (r->>'staged')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL claim-A [%]', r; END IF;
   r := agent.fn_claim_pairing_challenge('{"challenge":"INVITEBBB","telegram_user_id":8888,"chat_id":"8888"}'::jsonb);
@@ -300,6 +300,102 @@ BEGIN
   RAISE NOTICE 'PASS [gesperrte uid: claim staged:false + consume ok:false; Einladung nicht verbrannt]';
 
   RAISE NOTICE 'PASS fn_arm/fn_consume_pairing_challenge [alle Sicherheits-Invarianten]';
+END $$;
+
+
+-- ============================================================
+-- Einladung haengt am Code der Einladung und am heutigen Stand der Familie (eigene Fixture)
+-- ============================================================
+DO $$
+DECLARE
+  r     JSONB;
+  v_id  INT;
+  v_cnt INT;
+BEGIN
+  DELETE FROM agent.pairing_state;
+  UPDATE agent.core_contexts SET metadata = jsonb_build_object('managed_by','agent','protected', true,
+    'facts', jsonb_build_object('persons', jsonb_build_array(
+      jsonb_build_object('person_id','powner','first_name','Owner','last_name','Person','role','owner',
+                         'birth_date','1980-01-01','telegram_user_id',111,'as_of','2026-06-11'),
+      jsonb_build_object('person_id','pmax','first_name','Max','last_name','Person','role','partner',
+                         'birth_date','1985-02-02','as_of','2026-06-11'),
+      jsonb_build_object('person_id','plena','first_name','Lena','last_name','Person','role','partner',
+                         'birth_date','1986-02-02','as_of','2026-06-11'))))
+   WHERE name = 'family';
+
+  -- drei falsche Codes eines Fremden sperren keine Einladung (nur der Code der Hauptperson zaehlt Fehlversuche)
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"partner","challenge":"INVMAX0001","person_id":"pmax"}');
+  FOR v_cnt IN 1..3 LOOP
+    r := agent.fn_consume_pairing_challenge('{"chat_id":"999","telegram_user_id":999,"challenge":"WRONGCODE9","person_id":"powner"}');
+  END LOOP;
+  IF r->>'reason' IS DISTINCT FROM 'no open pairing challenge' THEN RAISE EXCEPTION 'FAIL fremde Codes [zaehlen an einer Einladung: %]', r; END IF;
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVMAX0001","telegram_user_id":222,"chat_id":"222"}');
+  IF (r->>'staged')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL fremde Codes [Einladung danach ungueltig: %]', r; END IF;
+
+  -- zweiter Tipp: pending mit Person und Chat (Antwort "wartet"), kein zweiter Owner-Hinweis
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVMAX0001","telegram_user_id":222,"chat_id":"222"}');
+  IF (r->>'pending')::boolean IS DISTINCT FROM true OR (r->>'staged')::boolean
+     OR r->>'person_id' IS DISTINCT FROM 'pmax' OR r->>'member_chat_id' IS DISTINCT FROM '222' THEN
+    RAISE EXCEPTION 'FAIL zweiter Tipp [%]', r; END IF;
+
+  -- ein Einladungs-Code bindet nie ueber consume (Hauptperson getrennt -> sonst haengt das Mitglied an ihrem Eintrag)
+  r := agent.fn_consume_pairing_challenge('{"chat_id":"222","telegram_user_id":222,"challenge":"INVMAX0001","person_id":"powner"}');
+  IF (r->>'ok')::boolean OR (agent.fn_resolve_sender(222)->>'found')::boolean THEN
+    RAISE EXCEPTION 'FAIL consume [Einladungs-Code ueber den Hauptperson-Weg gebunden: %]', r; END IF;
+
+  -- Rolle nach dem Vormerken geaendert: es gilt der heutige Stand
+  PERFORM agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[{"person_id":"pmax","role":"child"}]}}');
+  SELECT id INTO v_id FROM agent.pairing_state WHERE challenge = 'INVMAX0001';
+  r := agent.fn_confirm_pairing(jsonb_build_object('id', v_id));
+  IF NOT (r->>'ok')::boolean OR r->>'role' IS DISTINCT FROM 'child'
+     OR agent.fn_resolve_sender(222)->>'role' IS DISTINCT FROM 'child' THEN
+    RAISE EXCEPTION 'FAIL confirm [Rolle aus der Einladung statt aus family: %]', r; END IF;
+
+  -- Rolle vor dem Einloesen geaendert: die Owner-Karte zeigt die heutige Rolle
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"partner","challenge":"INVLENA001","person_id":"plena"}');
+  PERFORM agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[{"person_id":"plena","role":"child"}]}}');
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVLENA001","telegram_user_id":222,"chat_id":"222"}');
+  IF (r->>'staged')::boolean IS DISTINCT FROM true OR r->>'role' IS DISTINCT FROM 'child' THEN
+    RAISE EXCEPTION 'FAIL claim [Karte zeigt die alte Rolle: %]', r; END IF;
+
+  -- das Konto 222 gehoert schon Max -> freundliche, endgueltige Ablehnung (kein RAISE, danach kein "wartet" mehr)
+  SELECT id INTO v_id FROM agent.pairing_state WHERE challenge = 'INVLENA001';
+  r := agent.fn_confirm_pairing(jsonb_build_object('id', v_id));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'member_chat_id' IS DISTINCT FROM '222' OR COALESCE(r->>'reason','') = '' THEN
+    RAISE EXCEPTION 'FAIL confirm [Konto schon vergeben: %]', r; END IF;
+  IF (SELECT consumed_at FROM agent.pairing_state WHERE id = v_id) IS NULL THEN RAISE EXCEPTION 'FAIL confirm [Konto vergeben: Anfrage bleibt offen]'; END IF;
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVLENA001","telegram_user_id":222,"chat_id":"222"}');
+  IF (r->>'pending')::boolean THEN RAISE EXCEPTION 'FAIL claim [nach endgueltiger Ablehnung weiter pending: %]', r; END IF;
+
+  -- Person nach dem Vormerken entfernt
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"child","challenge":"INVLENA002","person_id":"plena"}');
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVLENA002","telegram_user_id":333,"chat_id":"333"}');
+  IF (r->>'staged')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL claim [Setup Person entfernt: %]', r; END IF;
+  v_id := (r->>'id')::int;
+  r := agent.fn_remove_household_person('{"person_id":"plena"}');
+  IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL Setup entfernen [%]', r; END IF;
+  r := agent.fn_confirm_pairing(jsonb_build_object('id', v_id));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'member_chat_id' IS DISTINCT FROM '333' OR COALESCE(r->>'reason','') = '' THEN
+    RAISE EXCEPTION 'FAIL confirm [Person fehlt: %]', r; END IF;
+  IF (SELECT consumed_at FROM agent.pairing_state WHERE id = v_id) IS NULL THEN RAISE EXCEPTION 'FAIL confirm [Person fehlt: Anfrage bleibt offen]'; END IF;
+
+  -- Person vor dem Einloesen entfernt -> nichts vormerken
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"child","challenge":"INVGONE001","person_id":"pgone"}');
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVGONE001","telegram_user_id":444,"chat_id":"444"}');
+  IF (r->>'staged')::boolean OR (SELECT claimed_at FROM agent.pairing_state WHERE challenge = 'INVGONE001') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL claim [ohne Person vorgemerkt: %]', r; END IF;
+
+  -- inzwischen Hauptperson: weder vormerken noch binden
+  PERFORM agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[{"person_id":"pneu","first_name":"Neu","last_name":"Person","role":"partner","birth_date":"1990-01-01"}]}}');
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"partner","challenge":"INVNEU0001","person_id":"pneu"}');
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVNEU0001","telegram_user_id":555,"chat_id":"555"}');
+  v_id := (r->>'id')::int;
+  PERFORM agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[{"person_id":"pneu","role":"owner"}]}}');
+  r := agent.fn_confirm_pairing(jsonb_build_object('id', v_id));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR (agent.fn_resolve_sender(555)->>'found')::boolean
+     OR (SELECT consumed_at FROM agent.pairing_state WHERE id = v_id) IS NULL THEN
+    RAISE EXCEPTION 'FAIL confirm [Einladung bindet an eine Hauptperson: %]', r; END IF;
+  RAISE NOTICE 'PASS Einladung [fremde Codes, zweiter Tipp, heutige Rolle, endgueltige Ablehnungen]';
 END $$;
 
 ROLLBACK;

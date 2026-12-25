@@ -579,6 +579,47 @@ BEGIN
   RAISE NOTICE 'PASS [17] Chat-Pfad [Slug von der fn, Merge per Name, anderes Geburtsdatum/mehrdeutig/unbekannt/unvollstaendig abgelehnt, as_of-Stempel, relative Daten]';
 END $$;
 
+-- ---------- TEST 18 (Chat-Pfad): die Hauptperson bleibt Hauptperson ----------
+-- family traegt hier erika (Owner 111) und lena (Partner 222); otto kommt als zweite Hauptperson per CLI-Weg dazu.
+DO $$
+DECLARE
+  r jsonb;
+  v_case record;
+BEGIN
+  PERFORM agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[
+    {"person_id":"otto","first_name":"Otto","last_name":"Mustermann","birth_date":"1975-03-03","role":"owner","telegram_user_id":333}]}}');
+  FOR v_case IN SELECT * FROM (VALUES
+      ('sich selbst herabstufen',          '{"person_id":"erika","role":"partner"}'),
+      ('eigene Nummer loeschen',           '{"person_id":"erika","telegram_user_id":null}'),
+      ('eigene Nummer aendern',            '{"person_id":"erika","telegram_user_id":999}'),
+      ('Partner wird Hauptperson',         '{"person_id":"lena","role":"owner"}'),
+      ('neue Person als Hauptperson',      '{"first_name":"Neu","last_name":"Mustermann","birth_date":"1990-01-01","role":"owner"}')
+    ) AS t(name, person) LOOP
+    r := agent.fn_set_context_facts(jsonb_build_object('context_name','family','chat_id','111',
+           'facts', jsonb_build_object('persons', jsonb_build_array(v_case.person::jsonb))));
+    IF (r->>'ok')::boolean IS DISTINCT FROM false OR COALESCE(r->>'reason','') = '' THEN
+      RAISE EXCEPTION 'FAIL Hauptperson [% im Chat gespeichert: %]', v_case.name, r; END IF;
+  END LOOP;
+  IF agent.fn_resolve_sender(111)->>'role' IS DISTINCT FROM 'owner' OR agent.fn_resolve_sender(222)->>'role' IS DISTINCT FROM 'partner' THEN
+    RAISE EXCEPTION 'FAIL Hauptperson [family trotz Ablehnung geaendert]'; END IF;
+
+  -- weiter erlaubt: Partner <-> Kind, eigene andere Angaben (auch mit unveraenderter Rolle), eine ANDERE Hauptperson herabstufen
+  FOR v_case IN SELECT * FROM (VALUES
+      ('Partner wird Kind',                '{"person_id":"lena","role":"child"}'),
+      ('Kind wird Partner',                '{"person_id":"lena","role":"partner"}'),
+      ('eigene Sprache, Rolle gleich',     '{"person_id":"erika","role":"owner","language":"en"}'),
+      ('andere Hauptperson herabstufen',   '{"person_id":"otto","role":"partner"}')
+    ) AS t(name, person) LOOP
+    r := agent.fn_set_context_facts(jsonb_build_object('context_name','family','chat_id','111',
+           'facts', jsonb_build_object('persons', jsonb_build_array(v_case.person::jsonb))));
+    IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL Hauptperson [% abgelehnt: %]', v_case.name, r; END IF;
+  END LOOP;
+  -- ohne chat_id (Befehlszeile, Verbinden) bleibt alles frei
+  r := agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[{"person_id":"otto","role":"owner"}]}}');
+  IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL Hauptperson [CLI-Weg gesperrt: %]', r; END IF;
+  RAISE NOTICE 'PASS Hauptperson [im Chat fest, andere Aenderungen und CLI frei]';
+END $$;
+
 -- ---------- TEST 15: die entfernten fns existieren nicht mehr ----------
 DO $$
 BEGIN

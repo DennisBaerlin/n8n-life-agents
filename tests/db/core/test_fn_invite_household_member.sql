@@ -74,7 +74,8 @@ BEGIN
   IF NOT (r->>'ok')::boolean OR r->>'person_id' IS DISTINCT FROM 'pchild' OR r->>'role' IS DISTINCT FROM 'child' THEN
     RAISE EXCEPTION 'FAIL invite [gueltige Einladung nicht erstellt: %]', r;
   END IF;
-  IF COALESCE(r->>'challenge','') !~ '^[A-Za-z0-9]{8,}$' THEN
+  -- ganze UUID ohne Striche, passt in Telegrams Start-Parameter (hoechstens 64 Zeichen)
+  IF COALESCE(r->>'challenge','') !~ '^[a-f0-9]{32}$' THEN
     RAISE EXCEPTION 'FAIL invite [Code unter Entropie-Boden / nicht alphanumerisch: %]', r->>'challenge';
   END IF;
   SELECT count(*) INTO v_after FROM agent.pairing_state;

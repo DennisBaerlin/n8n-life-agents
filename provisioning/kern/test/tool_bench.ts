@@ -52,7 +52,7 @@ export function evaluate(value: string, items: Items = {}, more: Record<string, 
 }
 
 // Ein Werkzeug-Knoten, wie das Modell ihn sieht. Felder stehen nur in $fromAI(Name, Beschreibung, Typ, Vorgabe); ohne Vorgabe sind sie Pflicht.
-function shippedTool({ name, parameters: p }: Node): ToolSchema {
+export function shippedTool({ name, parameters: p }: Node): ToolSchema {
   const input_schema: ToolSchema['input_schema'] = { type: 'object', properties: {}, required: [], additionalProperties: false };
   const $fromAI = (field: string, description: string, type: string, ...fallback: unknown[]): string => {
     input_schema.properties[field] = { type, description } as ToolSchema['input_schema']['properties'][string];
@@ -123,9 +123,9 @@ export interface ToolBench {
   card(name: string, input: JsonObject, who?: Who): Promise<Parked>;
   // Das Ja.
   commit(parked: Parked): Promise<JsonObject>;
-  // Feld eines Knotens im gebauten Ablauf, mit derselben Eingabe gerechnet. Fehlende Felder sind dort ''. given: siehe shippedFlow.
+  // Feld eines Knotens im gebauten Ablauf, mit derselben Eingabe gerechnet. Fehlende Felder sind dort ''; user_message gibt nur mit, wer sie nennt. given: siehe shippedFlow.
   shipped(name: string, input: JsonObject, chat?: number, given?: Given): (node: string, field: string) => Promise<unknown>;
-  // Karte wie card, dazu verglichen mit der des gebauten Ablaufs: Text und Knöpfe in de, en und ko, und der Satz der Aktion.
+  // Karte wie card, dazu verglichen mit der des gebauten Ablaufs: Text und Knöpfe in de, en und ko, Stufe und der Satz der Aktion.
   sameCard(name: string, input: JsonObject, who?: Who, given?: Given): Promise<Parked>;
   // Ablehnung vor der Karte, wörtlich wie der Fehler-Knoten node des gebauten Ablaufs.
   sameRefusal(name: string, input: JsonObject, node: string, who?: Who, given?: Given): Promise<void>;
@@ -177,9 +177,10 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
   const shipped: ToolBench['shipped'] = (name, input, chat = OWNER, given = {}) =>
     shippedFlow(built(name), { ...Object.fromEntries(Object.keys(tool(name).def.fields).map((f) => [f, ''])), ...input, chat_id: String(chat) }, admin, given);
 
+  const shippedTier = (name: string) => built(name).map((n) => n.parameters.workflowInputs?.value?.approval_tier).find(Boolean);
+
   return {
-    db, admin, registry, alerts, sent, log: rows, tool, context, result, card, shipped, drop,
-    shippedTier: (name) => built(name).map((n) => n.parameters.workflowInputs?.value?.approval_tier).find(Boolean),
+    db, admin, registry, alerts, sent, log: rows, tool, context, result, card, shipped, shippedTier, drop,
     sameAgent() {
       const { def, tools } = registry.agents.get(agent) ?? assert.fail(`${agent} nicht geladen: ${JSON.stringify(registry.problems)}`);
       const nodes = builtNodes(pkg, `agent.${agent}`);
@@ -232,15 +233,16 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
     commit: async ({ request, ctx }) => await runner.commit(request, ctx) as JsonObject,
     async sameCard(name, input, who, given) {
       const parked = await card(name, input, who);
-      const want = await shipped(name, input, Number(parked.ctx.chatId), given)('Build Approval Summary', 'summary') as CardSummary;
+      const want = await shipped(name, { ...input, user_message: parked.ctx.task }, Number(parked.ctx.chatId), given)('Build Approval Summary', 'summary') as CardSummary;
       for (const lang of Object.keys(LOCALES)) assert.deepEqual(plain(renderCard(parked.request.summary, pkg, lang)), plain(renderCard(want, pkg, lang)), `${name} (${lang})`);
+      assert.equal(parked.request.tier, shippedTier(name), `${name}: Stufe`);
       const { def } = tool(name);
       assert.ok('action' in def && fieldOf(built(name), 'Return cancelled', 'message').includes(`The same confirmation card for ${def.action} was already`), `${name}: Satz der Aktion`);
       return parked;
     },
     async sameRefusal(name, input, node, who = OWNER, given) {
-      const chat = typeof who === 'number' ? who : Number(who.chatId);
-      assert.deepEqual(await result(name, input, who), { ok: false, error: await shipped(name, input, chat, given)(node, 'error') }, name);
+      const ctx = typeof who === 'number' ? await context(who) : who;
+      assert.deepEqual(await result(name, input, ctx), { ok: false, error: await shipped(name, { ...input, user_message: ctx.task }, Number(ctx.chatId), given)(node, 'error') }, name);
     },
   };
 }

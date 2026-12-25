@@ -454,4 +454,47 @@ BEGIN
   END;
   RAISE NOTICE 'PASS set_savings_goal [Start in der Zukunft, Ziel am Termin, gebuchte Rate]';
 END $$;
+
+-- ---------- Laufende oder neue Rate von einem Fremdwaehrungskonto: nicht in EUR rechnen, sondern ablehnen ----------
+DO $$
+DECLARE
+  T DATE := core.fn_today(); m DATE := date_trunc('month', core.fn_today())::date;
+  v_chf INT; v_pot INT; v_g INT; v_g2 INT; v_e INT; v_rp INT; v_r JSONB; v_row TEXT;
+BEGIN
+  INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
+  INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of) VALUES ('EUR', 'CHF', 0.80, T) ON CONFLICT DO NOTHING;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__ssgc_chf__', 'cash', 'CHF', 'active') RETURNING id INTO v_chf;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__ssgc_pot__', 'cash', 'EUR', 'active') RETURNING id INTO v_pot;
+  -- hand-injected: Altbestand, eine Rate in CHF entsteht ueber die Write-fns nicht mehr
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+    VALUES ('Sparrate __ssgc_alt__', v_chf, v_pot, -200, 'month', 1, (m + interval '1 month')::date, (m + interval '1 month')::date) RETURNING id INTO v_rp;
+  INSERT INTO finance.savings_goals (name, target_amount, target_date, recurring_payment_id) VALUES ('__ssgc_alt__', 2400, (m + interval '12 months')::date, v_rp) RETURNING id INTO v_g;
+  INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('__ssgc_neu__', 2400, (m + interval '12 months')::date) RETURNING id INTO v_g2;
+  -- C1 Ziel aendern rechnete die CHF-Rate in EUR neu
+  SELECT g::text || r::text INTO v_row FROM finance.savings_goals g JOIN finance.recurring_payments r ON r.id = v_rp WHERE g.id = v_g;
+  v_r := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_g, 'target_amount', 3600));
+  IF v_r->>'code' IS DISTINCT FROM 'rate_currency' OR (SELECT g::text || r::text FROM finance.savings_goals g JOIN finance.recurring_payments r ON r.id = v_rp WHERE g.id = v_g) IS DISTINCT FROM v_row THEN
+    RAISE EXCEPTION 'FAIL set_savings_goal [C1 laufende CHF-Rate]: %', v_r; END IF;
+  -- C2 neue Rate von einem CHF-Konto
+  v_r := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_g2, 'account_id', v_chf, 'reserve_account_id', v_pot));
+  IF v_r->>'code' IS DISTINCT FROM 'rate_currency' OR (SELECT recurring_payment_id FROM finance.savings_goals WHERE id = v_g2) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL set_savings_goal [C2 neue CHF-Rate]: %', v_r; END IF;
+  -- C3 Ruecklage: genannte Monatsrate an einer CHF-Kette
+  INSERT INTO finance.savings_goals (name, kind, target_amount, recurring_payment_id) VALUES ('__ssgc_not__', 'emergency_reserve', 5000, NULL) RETURNING id INTO v_e;
+  UPDATE finance.savings_goals SET recurring_payment_id = NULL WHERE id = v_g;
+  UPDATE finance.savings_goals SET recurring_payment_id = v_rp WHERE id = v_e;
+  v_r := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_e, 'monthly_savings_rate', 100));
+  IF v_r->>'code' IS DISTINCT FROM 'rate_currency' OR (SELECT amount FROM finance.recurring_payments WHERE id = v_rp) IS DISTINCT FROM -200 THEN
+    RAISE EXCEPTION 'FAIL set_savings_goal [C3 Ruecklage]: %', v_r; END IF;
+  -- C4 was die Rate nicht rechnet, geht weiter: Name, Beitraege stoppen, danach auch der Zielbetrag
+  UPDATE finance.savings_goals SET recurring_payment_id = NULL WHERE id = v_e;
+  UPDATE finance.savings_goals SET recurring_payment_id = v_rp WHERE id = v_g;
+  v_r := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_g, 'name', '__ssgc_alt2__', 'stop_funders', true));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL set_savings_goal [C4 stoppen]: %', v_r; END IF;
+  v_r := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_g, 'target_amount', 3600));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT amount FROM finance.recurring_payments WHERE id = v_rp) IS DISTINCT FROM -200 THEN
+    RAISE EXCEPTION 'FAIL set_savings_goal [C4 Ziel nach dem Stopp]: %', v_r; END IF;
+  RAISE NOTICE 'PASS set_savings_goal [Rate nur in EUR]';
+END $$;
+
 ROLLBACK;

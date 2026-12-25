@@ -152,4 +152,23 @@ BEGIN
     RAISE EXCEPTION 'FAIL schedule [A5 Raten-Modus Rest]: %', v; END IF;
   RAISE NOTICE 'PASS schedule [already_saved: Rest-Rate, gedeckt = Rate 0, Datum Pflicht/Zukunft, Raten-Modus auf dem Rest]';
 END $$;
+
+-- ---------- count_from: Termine davor zaehlen nicht, Raster und erste Rate bleiben ----------
+DO $$
+DECLARE v JSONB; p JSONB := '{"target_amount":1000,"first_payment_date":"2030-01-31","schedule_day_of_month":-1}';
+BEGIN
+  v := finance.fn_savings_rate_schedule(p || '{"target_date":"2030-10-31","count_from":"2030-06-01"}');   -- 30.06. .. 31.10. = 5
+  IF (v->>'months')::int IS DISTINCT FROM 5 OR (v->>'monthly_rate')::numeric IS DISTINCT FROM 200 OR v->>'first_payment_date' IS DISTINCT FROM '2030-01-31' THEN
+    RAISE EXCEPTION 'FAIL schedule [count_from, Rate]: %', v; END IF;
+  v := finance.fn_savings_rate_schedule(p || '{"monthly_savings_rate":200,"count_from":"2030-06-01"}');
+  IF v->>'target_date' IS DISTINCT FROM '2030-10-31' OR (v->>'months')::int IS DISTINCT FROM 5 THEN RAISE EXCEPTION 'FAIL schedule [count_from, Datum]: %', v; END IF;
+  -- vor der ersten Rate wirkt count_from nicht: 31.01. .. 31.10. = 10
+  v := finance.fn_savings_rate_schedule(p || '{"target_date":"2030-10-31","count_from":"2029-06-01"}');
+  IF (v->>'months')::int IS DISTINCT FROM 10 THEN RAISE EXCEPTION 'FAIL schedule [count_from vor der ersten Rate]: %', v; END IF;
+  -- kein Termin mehr zwischen count_from und Ziel
+  v := finance.fn_savings_rate_schedule(p || '{"target_date":"2030-10-30","count_from":"2030-10-01"}');
+  IF (v->>'ok')::boolean IS DISTINCT FROM false OR v->>'reason' NOT LIKE '%2030-10-01%' THEN RAISE EXCEPTION 'FAIL schedule [count_from ohne Termin]: %', v; END IF;
+  RAISE NOTICE 'PASS schedule [count_from]';
+END $$;
+
 ROLLBACK;

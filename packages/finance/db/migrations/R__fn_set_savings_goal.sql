@@ -63,7 +63,7 @@
 --   savings_squeeze (fn_savings_squeeze_fold, nur bei Raten-Aenderung: neu gerechnet, angelegt, reaktiviert, Topf
 --   gewechselt, Beitraege gestoppt) (Post-State-Vertrag: kein Echo der Eingabe reserve_account_id). Korrigierbar
 --   (unlesbare Zahl (fn_resolve_numeric_inputs), target<=0, Zieldatum nicht in der Zukunft, reserve==funding, Reserve-Konto kein aktives saldo-basiertes Konto,
---   Topf fuer eine neue Rate fehlt, Status completed/cancelled (-> close_savings_goal), Sparplan nicht gefunden/
+--   Topf fuer eine neue Rate fehlt, neue oder neu zu rechnende Rate von einem Fremdwaehrungskonto (code rate_currency), Status completed/cancelled (-> close_savings_goal), Sparplan nicht gefunden/
 --   mehrdeutig, link eines schon an ein anderes Ziel gebundenen Plans (kein stilles Umhaengen), unlink eines
 --   nicht-gebundenen Plans, unbekannter status) -> {ok:false}. RAISE bei unbekannter goal_id und wenn das Reaktivieren
 --   der beendeten Rate (fn_reopen_recurring_payment) scheitert.
@@ -89,7 +89,7 @@ DECLARE
     v_recompute BOOLEAN;
     v_link_name   TEXT := NULLIF(p->>'link_savings_plan_name', '');     -- Sparplan zuordnen
     v_unlink_name TEXT := NULLIF(p->>'unlink_savings_plan_name', '');   -- Sparplan loesen
-    v_plan_res    RECORD;
+    v_plan_check  JSONB; -- fn_goal_plan_link_check
     v_link_plan   INT;   -- validierte Plan-ID zum Verknuepfen (Apply nach den Goal-Writes)
     v_unlink_plan INT;   -- validierte Plan-ID zum Loesen
     v_touched_plan INT;  -- zuletzt ver-/entknuepfter Plan (Return-Handle)
@@ -121,6 +121,7 @@ DECLARE
     v_tmonths     NUMERIC := finance.fn_parse_numeric_or_null(p->>'target_months', false);   -- nur Notreserve
     v_convert     BOOLEAN := false;
     v_risk_flag   TEXT    := lower(btrim(COALESCE(p->>'depot_risk_accepted', '')));   -- true = das bleibt so, false = erinnere mich wieder
+    v_ccy         JSONB;     -- fn_goal_rate_currency_reject
     v_risk        RECORD;
     v_fold        JSONB;
     v_revoke      BOOLEAN := false;
@@ -260,6 +261,10 @@ BEGIN
                     'reason', 'To stop paying into the reserve, pass stop_funders=true (the money stays earmarked).');
             END IF;
             v_rate_change := v_mrate;
+            IF v_mrate IS NOT NULL THEN
+                v_ccy := finance.fn_goal_rate_currency_reject((SELECT r.account_id FROM finance.recurring_payments r WHERE r.id = v_row.recurring_payment_id), true);
+                IF v_ccy IS NOT NULL THEN RETURN v_ccy; END IF;
+            END IF;
         ELSIF v_mrate IS NOT NULL OR v_new_acct IS NOT NULL THEN
             IF v_mrate IS NULL AND v_kind = 'emergency_reserve' THEN
                 RETURN jsonb_build_object('ok', false,
@@ -348,7 +353,12 @@ BEGIN
     -- (Rate anlegen; Topf vorab validieren -> {ok:false} bleibt write-frei) oder Hinweis no_rate_running.
     IF v_need IS NOT NULL THEN
         IF v_row.recurring_payment_id IS NOT NULL THEN
-            v_rate := v_need;
+            v_ccy := finance.fn_goal_rate_currency_reject((SELECT r.account_id FROM finance.recurring_payments r WHERE r.id = v_row.recurring_payment_id), true);
+            IF v_ccy IS NULL THEN
+                v_rate := v_need;
+            ELSIF v_status = 'active' OR NOT finance.fn_recurring_chain_ended(v_row.recurring_payment_id, CURRENT_DATE) THEN
+                RETURN v_ccy;
+            END IF;   -- gestoppte Rate in Fremdwaehrung: Betrag bleibt, die Antwort nennt nur required_monthly_rate
         ELSE
             -- "laeuft gerade" nur ueber active_recurring_payments (nie payment_status roh, .claude/rules/sql.md)
             v_has_plan := EXISTS (SELECT 1 FROM finance.savings_plans sp
@@ -374,6 +384,8 @@ BEGIN
                 IF v_funding_reason IS NOT NULL THEN
                     RETURN jsonb_build_object('ok', false, 'reason', v_funding_reason);
                 END IF;
+                v_ccy := finance.fn_goal_rate_currency_reject(v_new_acct);
+                IF v_ccy IS NOT NULL THEN RETURN v_ccy; END IF;
                 v_rate := v_need;
                 -- Bestehender Dauerauftrag vom Abbuchungskonto in den Topf (dieselbe Entscheidung wie beim Anlegen,
                 -- fn_goal_transfer_choice): ohne Antwort existing_transfer; true -> die Rate fuehrt ihn fort (sein
@@ -393,44 +405,13 @@ BEGIN
     END IF;
 
     -- Quellen-Verknuepfung validieren (vor jedem Write -> {ok:false} bleibt write-frei/atomar).
-    -- Sparplan-Name -> ID (inkl. paused: p_active_only=FALSE); 0/>1 = korrigierbar. unlink nur, wenn der Plan
-    -- an dieses Ziel gebunden ist (ein fremd-gebundener Plan bleibt unangetastet).
-    IF v_link_name IS NOT NULL THEN
-        SELECT r.id, r.hit_count INTO v_plan_res FROM finance.fn_resolve_savings_plan(v_link_name, FALSE) r;
-        IF v_plan_res.hit_count = 0 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'No savings plan found matching "' || v_link_name || '" to link to this goal.');
+    IF v_link_name IS NOT NULL OR v_unlink_name IS NOT NULL THEN
+        v_plan_check := finance.fn_goal_plan_link_check(v_id, v_link_name, v_unlink_name);
+        IF (v_plan_check->>'ok')::boolean IS DISTINCT FROM true THEN
+            RETURN v_plan_check;
         END IF;
-        IF v_plan_res.hit_count > 1 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Multiple savings plans match "' || v_link_name || '". Please be more specific.',
-                'hit_count', v_plan_res.hit_count);
-        END IF;
-        -- Ein Sparplan gehoert zu einem Ziel: ein bereits an ein anderes Ziel gebundener Plan wird nicht
-        -- stillschweigend umgehaengt (das waere ein ueberraschender Seiteneffekt). Erst loesen, dann neu binden.
-        IF EXISTS (SELECT 1 FROM finance.savings_plans
-                   WHERE id = v_plan_res.id AND savings_goal_id IS NOT NULL AND savings_goal_id <> v_id) THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Savings plan "' || v_link_name || '" is already linked to a different goal. Unlink it from that goal first, then link it here.');
-        END IF;
-        v_link_plan := v_plan_res.id;
-    END IF;
-    IF v_unlink_name IS NOT NULL THEN
-        SELECT r.id, r.hit_count INTO v_plan_res FROM finance.fn_resolve_savings_plan(v_unlink_name, FALSE) r;
-        IF v_plan_res.hit_count = 0 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'No savings plan found matching "' || v_unlink_name || '" to unlink.');
-        END IF;
-        IF v_plan_res.hit_count > 1 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Multiple savings plans match "' || v_unlink_name || '". Please be more specific.',
-                'hit_count', v_plan_res.hit_count);
-        END IF;
-        IF NOT EXISTS (SELECT 1 FROM finance.savings_plans WHERE id = v_plan_res.id AND savings_goal_id = v_id) THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Savings plan "' || v_unlink_name || '" is not linked to this goal — nothing to unlink.');
-        END IF;
-        v_unlink_plan := v_plan_res.id;
+        v_link_plan   := (v_plan_check->>'link_plan_id')::int;
+        v_unlink_plan := (v_plan_check->>'unlink_plan_id')::int;
     END IF;
 
     -- Instandhaltungsruecklage: laufende Rate aendern (vor allen anderen Writes; ok:false der Split-Guards bleibt write-frei)

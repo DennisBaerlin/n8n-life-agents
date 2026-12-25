@@ -193,6 +193,10 @@ eq RW.altes-release-dann-naechstes-raeumt "$R3|$R3|Daten $R3|1 nein" "$(rw_stand
 rw_zurueck; eq RW.altes-release-dann-naechstes-rueckweg "$R1|$R3|Daten $R1|1" "$(rw_stand)"
 rw_neu altweg; rw_update $R2 r2 spaet; rw_update $R1 r1; rw_zurueck
 eq RW.altes-release-dann-rueckweg "$R1|$R1|Daten $R1|1 nein" "$(rw_stand) $(rw_merkzettel)"
+# Der Merkzettel einer alten Fassung kann das falsche Programm nennen: Der Rueckweg merkt es, bevor er die Daten anfasst.
+rw_neu falsch; rw_update $R2 r2; sed -i "s|^FROM_MASTER_IMAGE=.*|FROM_MASTER_IMAGE=$(rw_ref r0)|" "$RW/bk/pre-upgrade-1.dump.gpg.meta"; rw_zurueck
+eq RW.falsches-abbild-vor-den-daten "$R2|$R2|Daten $R2|1 an" "$(rw_stand) $(cat "$RW/n8n")"
+rw_sagt RW.falsches-abbild-satz "Das gemerkte Programm-Paket gehört nicht zu $R1 — Rückweg abgebrochen, es wurde nichts geändert."
 
 # Der Merkzettel geht erst, wenn eine Version fertig ist, die mindestens so neu ist wie die neueste, die an den Daten gearbeitet hat.
 # "spaet" = nach dem Beginn des Umbaus gescheitert, "frueh" = der Merkzettel liegt, an den Daten ist noch nichts geschehen.

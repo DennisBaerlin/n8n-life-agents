@@ -571,6 +571,9 @@ upgrade_rollback() {
     || die "Der Merkzettel nennt kein vorheriges Programm-Paket (FROM_MASTER_IMAGE/FROM_COMPOSE) — kein automatischer Rückweg, es wurde nichts geändert."
   rt_image_ensure "$from_compose" "$from_img" \
     || die_because net "Die vorherige Version ließ sich nicht herunterladen (keine Internet-Verbindung oder zu wenig Speicherplatz?) — Rückweg abgebrochen, es wurde nichts geändert. Beides prüfen, dann 'lifeagents rollback' erneut starten."
+  # Ein Merkzettel aelterer Fassungen konnte ein anderes Programm nennen; es faende Daten vor, die nicht zu ihm passen.
+  _upg_is_release "$from_rel" rt_image_release_tag "$from_img" \
+    || die "Das gemerkte Programm-Paket gehört nicht zu ${from_rel} — Rückweg abgebrochen, es wurde nichts geändert. Vorwärts geht es mit „$(rt_master_cli_hint tty) update“."
   # Auch die Dienste des vorherigen Stands (nach einem Versionssprung ein anderes n8n): fehlte eines erst beim Einspielen,
   # waeren die Daten schon zurueckgesetzt.
   rt_target_images "$from_compose" "$from_img" \

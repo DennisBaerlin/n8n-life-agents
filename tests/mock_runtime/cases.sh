@@ -2480,18 +2480,19 @@ vh_rb() (   # vh_rb <FROM_RELEASE> <env-tag des Ziel-Abbilds> [stub-fail] -> "da
   printf '%s%s' "$(cat "$d/why" 2>/dev/null)" "$(head -c 40 "$d/out")"
 )
 eq VH.rueckweg-dev-nimmt-nummer-des-ziels 'daten:v0.43.1' "$(vh_rb dev v0.43.1)"
-eq VH.rueckweg-mit-nummer-unveraendert 'daten:v1.2.3' "$(vh_rb v1.2.3 v0.43.1)"
+eq VH.rueckweg-mit-nummer-unveraendert 'daten:v1.2.3' "$(vh_rb v1.2.3 v1.2.3)"
+eq VH.rueckweg-entwickler-stand 'daten:dev-0123abc' "$(vh_rb dev-0123abc v0.43.1)"
 case "$(vh_rb dev '')" in 'no_version|abbruch:'*) pass VH.rueckweg-ohne-nummer-vor-den-daten ;; *) fail VH.rueckweg-ohne-nummer-vor-den-daten "$(vh_rb dev '')" ;; esac
 # Dienst-Abbilder des vorherigen Stands (nach einem n8n-Versionssprung ein anderes n8n): nicht ladbar -> Abbruch, bevor die Daten
 # zurueckgesetzt sind; geladen wird aus der compose.yml des Merkzettels mit dem vorherigen master-Abbild.
-case "$(vh_rb v1.2.3 v0.43.1 '|pull|')" in 'net|abbruch:'*) pass VH.rueckweg-abbilder-fehlen-vor-den-daten ;; *) fail VH.rueckweg-abbilder-fehlen-vor-den-daten "$(vh_rb v1.2.3 v0.43.1 '|pull|')" ;; esac
+case "$(vh_rb v1.2.3 v1.2.3 '|pull|')" in 'net|abbruch:'*) pass VH.rueckweg-abbilder-fehlen-vor-den-daten ;; *) fail VH.rueckweg-abbilder-fehlen-vor-den-daten "$(vh_rb v1.2.3 v1.2.3 '|pull|')" ;; esac
 # Liegen alle bereit, geht der Rueckweg auch ohne Netz.
 # hand-injected: Antwort der docker-Attrappe auf 'compose config' (Abbilder des vorherigen Stands), kein Wert des geprueften Codes
-eq VH.rueckweg-ohne-netz-wenn-alles-da 'daten:v1.2.3' "$(STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v0.43.1 '|pull|')"
+eq VH.rueckweg-ohne-netz-wenn-alles-da 'daten:v1.2.3' "$(STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v1.2.3 '|pull|')"
 # Ein laufender Zusatzdienst, den der vorherige Stand nicht kennt, haelt den Rueckweg nicht auf.
 # hand-injected: Antwort der docker-Attrappe auf 'compose config' (vorheriger Stand ohne lan), kein Wert des geprueften Codes
-eq VH.rueckweg-dienst-fehlt-im-alten-stand 'daten:v1.2.3' "$(STUB_RUNNING=lifeagents-lan STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v0.43.1 '|pull|')"
-vh_rb v1.2.3 v0.43.1 >/dev/null
+eq VH.rueckweg-dienst-fehlt-im-alten-stand 'daten:v1.2.3' "$(STUB_RUNNING=lifeagents-lan STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v1.2.3 '|pull|')"
+vh_rb v1.2.3 v1.2.3 >/dev/null
 if grep -qxF "$W/vhrb/b.compose.yml|reg.example/master@sha256:dddd" "${STUB_LOG}.env"; then pass VH.rueckweg-laedt-aus-altem-stand; else fail VH.rueckweg-laedt-aus-altem-stand "$(sort -u "${STUB_LOG}.env" | tr '\n' ';')"; fi
 
 # ---------------------------------------------------------------------------- IK: lifeagents images keep (Liste "wird noch gebraucht")

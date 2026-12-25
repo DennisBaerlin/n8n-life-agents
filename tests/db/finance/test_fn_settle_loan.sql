@@ -133,7 +133,7 @@ END $$;
 -- Umschuldung: Ein neuer Kredit loest den alten ab, vom Girokonto geht nichts ab. Jede Schuld zaehlt genau einmal.
 DO $$
 DECLARE
-  v_res JSONB; v_giro INT; v_a INT; v_aacc INT; v_b INT; v_bacc INT; v_c INT; v_cacc INT; v_d INT; v_rate INT; v_refi INT; v_rp INT;
+  v_res JSONB; v_giro INT; v_a INT; v_aacc INT; v_b INT; v_bacc INT; v_c INT; v_cacc INT; v_d INT; v_rate INT; v_refi INT; v_refi2 INT; v_rp INT;
   v_worth NUMERIC; v_x JSONB; v_t DATE := core.fn_today();
 BEGIN
   SELECT (finance.fn_create_account('{"name":"__t_ref_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int INTO v_giro;
@@ -252,8 +252,41 @@ BEGIN
   v_res := finance.fn_settle_loan(jsonb_build_object('loan_name','__t_ref_klein__','debit_account_id',v_giro));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL U7: %', v_res; END IF;
   v_res := finance.fn_settle_loan('{"loan_name":"__t_ref_alt2__","new_loan_name":"__t_ref_klein__"}');
-  IF v_res->>'code' IS DISTINCT FROM 'new_loan_missing' THEN RAISE EXCEPTION 'FAIL U7 [neuer Kredit ohne Schuld]: %', v_res; END IF;
+  IF v_res->>'code' IS DISTINCT FROM 'new_loan_closed' OR v_res->>'reason' NOT LIKE '%paid off%transaction id %' THEN
+    RAISE EXCEPTION 'FAIL U7 [neuer Kredit ohne Schuld]: %', v_res; END IF;
   RAISE NOTICE 'PASS refinance [U7 neuer Kredit ohne Schuld]';
+
+  -- U8: Kette A -> B -> C zurueck: Jeder Schritt nennt die Buchung, die zuerst weg muss, und der genannte Weg geht bis zum Ende
+  FOR v_x IN SELECT to_jsonb(n) FROM unnest(ARRAY['a', 'b', 'c']) n LOOP
+    v_res := finance.fn_create_loan(jsonb_build_object('name','__t_ref_kette_' || (v_x#>>'{}') || '__','lender','Buchenbank','original_amount',9000,
+      'disbursement_date',v_t::text,'interest_rate',0,'monthly_annuity',300,'first_payment_date',(v_t + 20)::text,'debit_account_id',v_giro));
+    IF v_x = '"a"' THEN
+      v_a := (v_res->>'loan_id')::int; v_aacc := (v_res->>'loan_account_id')::int;
+      v_res := finance.fn_book_loan_payment(jsonb_build_object('loan_id',v_a,'loan_account_id',v_aacc,'debit_account_id',v_giro,'payment_amount',50,'payment_date',v_t::text));
+      v_rate := (v_res->>'loan_payment_tx_id')::int;
+    END IF;
+  END LOOP;
+  v_worth := (SELECT sum(balance) FROM finance.account_balances);
+  v_refi := (finance.fn_settle_loan('{"loan_name":"__t_ref_kette_a__","new_loan_name":"__t_ref_kette_b__"}')->>'principal_tx_id')::int;
+  v_refi2 := (finance.fn_settle_loan('{"loan_name":"__t_ref_kette_b__","new_loan_name":"__t_ref_kette_c__"}')->>'principal_tx_id')::int;
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_rate));
+  IF v_res->>'code' IS DISTINCT FROM 'loan_replaced' OR v_res->>'reason' NOT LIKE '%transaction id ' || v_refi2 || ')%transaction id ' || v_refi || ')%' THEN
+    RAISE EXCEPTION 'FAIL U8 [Storno an A nennt beide Buchungen, B zuerst]: %', v_res; END IF;
+  -- nur die Umschuldung von A zurueckgenommen, dann neu: B hat keine Schuld, der Grund nennt dessen Buchung statt „neu anlegen“
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_refi));
+  v_res := finance.fn_settle_loan('{"loan_name":"__t_ref_kette_a__","new_loan_name":"__t_ref_kette_b__"}');
+  IF v_res->>'code' IS DISTINCT FROM 'new_loan_closed' OR v_res->>'reason' NOT LIKE '%__t_ref_kette_c__%transaction id ' || v_refi2 || ')%' THEN
+    RAISE EXCEPTION 'FAIL U8 [B selbst umgeschuldet]: %', v_res; END IF;
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_refi2));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL U8 [B zurueck]: %', v_res; END IF;
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_rate));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL U8 [Buchung an A]: %', v_res; END IF;
+  -- und wieder vor: A -> B -> C, jede Schuld einmal
+  v_res := finance.fn_settle_loan('{"loan_name":"__t_ref_kette_a__","new_loan_name":"__t_ref_kette_b__"}');
+  IF (v_res->>'ok')::boolean THEN v_res := finance.fn_settle_loan('{"loan_name":"__t_ref_kette_b__","new_loan_name":"__t_ref_kette_c__"}'); END IF;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (SELECT sum(balance) FROM finance.account_balances) IS DISTINCT FROM v_worth + 18000 THEN
+    RAISE EXCEPTION 'FAIL U8 [wieder vor]: % / % / %', v_res, v_worth, (SELECT sum(balance) FROM finance.account_balances); END IF;
+  RAISE NOTICE 'PASS refinance [U8 Kette A -> B -> C zurueck und wieder vor]';
 END $$;
 
 ROLLBACK;

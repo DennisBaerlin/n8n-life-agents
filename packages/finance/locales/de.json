@@ -724,6 +724,7 @@
   "finance.label.void_balance_effect": "Wirkung",
   "finance.tpl.void_balance_effect": "{account}: {change} (danach {balance})",
   "finance.note.void_warning": "⚠️ Die Buchung wird endgültig gelöscht, alle Stände rechnen sich neu.",
+  "finance.note.loan_interest_moved": "Die Zahlung enthielt auch den Zins der Rate vom {date}. Diese {amount} trägt jetzt die Rate selbst, sie tilgt entsprechend weniger.",
   "finance.note.void_holding_stays": "Die Depot-Position {symbol} bleibt, nur ihr Bestand ändert sich.",
   "finance.cash.ask_first": "Du hast gerade {amount} für {description} bar bezahlt. Soll ich mitschreiben, wie viel Bargeld du hast? Wenn ja, zeige ich dir nach jeder Zahlung, wie viel noch in der Geldbörse ist. Wenn nicht, trage ich Bar-Einkäufe nicht ein, denn das Geld zählt schon beim Abheben am Automaten als Ausgabe.",
   "finance.cash.ask_first_in": "Du hast gerade {amount} für {description} bar erhalten. Soll ich mitschreiben, wie viel Bargeld du hast? Wenn ja, zeige ich dir, wie viel in der Geldbörse ist. Wenn nicht, trage ich Bargeld nicht ein.",

@@ -1,9 +1,10 @@
 -- ============================================================
 -- fn_loan_interest_due_date (READ HELPER, STABLE) -- zu welcher Rate gehoert der Zins einer Zahlung an diesem Tag?
---   Der juengste Termin der Raten-Kette in den p_months Monaten bis p_on, sonst der naechste in der Periode danach; offen oder gebucht, nie
---   uebersprungen. So findet die Zahlung und spaeter die Rate dieselbe Antwort, und der Zins faellt genau einmal an.
+--   Der juengste Termin der Raten-Kette in den p_months Monaten bis p_on, sonst der naechste in der Periode danach. Gefragt wird der
+--   Rhythmus, nicht der Zustand: Auch ein uebersprungener (Kontoabgleich, Pause) oder pausierter Termin zaehlt, sonst wechselte eine
+--   Zahlung nachtraeglich zum naechsten Termin und dessen Zins entfiele. So finden Zahlung, Rate und Storno dieselbe Antwort.
 --   Eingabe: p_loan_id, p_on, p_months (Monate je Raten-Periode). Rueckgabe: date, NULL ohne Termin in der Naehe.
---   Tests: tests/db/finance/test_fn_get_loan_payment_split.sql (Z1-Z7)
+--   Tests: tests/db/finance/test_fn_get_loan_payment_split.sql (Z1-Z12)
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_loan_interest_due_date(p_loan_id int, p_on date, p_months numeric)
 RETURNS date LANGUAGE plpgsql STABLE AS $$
@@ -13,8 +14,11 @@ BEGIN
     ), span AS (
         SELECT (p_on - p_months * interval '1 month')::date AS after, (p_on + p_months * interval '1 month')::date AS until
     ), occ AS (
-        SELECT o.due_date FROM span, finance.fn_recurring_due_open(span.after + 1, span.until) o
-         WHERE o.recurring_payment_id IN (SELECT id FROM chain)
+        SELECT o.d AS due_date
+          FROM span, finance.recurring_payments r
+         CROSS JOIN LATERAL finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month,
+                       r.schedule_days_of_month, GREATEST(span.after + 1, r.valid_from), LEAST(span.until, r.valid_to - 1)) AS o(d)
+         WHERE r.id IN (SELECT id FROM chain) AND r.first_payment_date <= span.until
         UNION
         SELECT t.recurring_due_date FROM span, finance.transactions t
          WHERE t.recurring_payment_id IN (SELECT id FROM chain) AND t.recurring_due_date > span.after AND t.recurring_due_date <= span.until
@@ -71,8 +75,8 @@ $$;
 --   die ganze Vorgaenger-Kette und unabhaengig vom Belastungskonto. Aeltere offene Raten werden
 --   nie still rueckdatiert; abweichende Betraege (Sondertilgung) bleiben ungestempelt.
 --   Sondertilgung: ohne principal_amount und ohne passendes offenes Vorkommen, waehrend die Rate der laufenden Periode
---   (Faelligkeit in payment_date - Periode .. payment_date + 14) schon gebucht ist -> Zins 0, Tilgung = Zahlung. Ebenso, wenn
---   principal_amount die ganze Zahlung ist und der Kredit Zins kostet: Das ist nie die Rate, auch nicht bei gleichem Betrag.
+--   (Faelligkeit in payment_date - Periode .. payment_date + 14) schon gebucht oder beim Kontoabgleich
+--   erledigt ist -> Zins 0, Tilgung = Zahlung. Ebenso, wenn principal_amount die ganze Zahlung ist und der Kredit Zins kostet: Das ist nie die Rate, auch nicht bei gleichem Betrag.
 --   Ohne Betrag (weniger Rueckfragen): payment_amount leer = die faellige Rate -- der Betrag
 --   des naechstgelegenen offenen Vorkommens der Raten-Kette im selben Fenster (bzw. am expliziten due_date), bei der
 --   letzten Rate der Abloesebetrag (Restschuld + Zins), wenn die volle Rate ueberzahlen wuerde. Ohne Raten-Kette oder
@@ -102,7 +106,7 @@ DECLARE
     v_link       INT;       -- das Glied dieses Termins
     v_dates      JSONB;
     v_extra      BOOLEAN := false;
-    v_booked     BOOLEAN := false;   -- die Rate der laufenden Periode ist schon gebucht
+    v_booked     BOOLEAN := false;   -- die Rate der laufenden Periode ist schon gebucht oder im bestaetigten Kontostand enthalten
     v_nums       JSONB;
 BEGIN
     -- unlesbare Rate/Tilgung -> {ok:false}; die HITL-Vorschau ruft diese fn direkt mit der Tool-Eingabe
@@ -203,7 +207,12 @@ BEGIN
                 SELECT 1 FROM finance.transactions t
                 WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_loan.recurring_payment_id))
                   AND t.recurring_due_date > (v_date - v_months * interval '1 month')::date
-                  AND t.recurring_due_date <= v_date + 14);
+                  AND t.recurring_due_date <= v_date + 14)
+            OR EXISTS (
+                SELECT 1 FROM finance.recurring_payment_skips s
+                WHERE s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_loan.recurring_payment_id)) AND NOT s.paused
+                  AND s.due_date > (v_date - v_months * interval '1 month')::date
+                  AND s.due_date <= v_date + 14);
         v_extra := v_booked
             -- die Abloese-Zahlung (Restschuld + Periodenzins) bleibt die letzte Rate mit Zins
             AND v_payment < COALESCE(v_restschuld, 0)

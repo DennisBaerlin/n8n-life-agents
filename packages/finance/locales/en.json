@@ -724,6 +724,7 @@
   "finance.label.void_balance_effect": "Effect",
   "finance.tpl.void_balance_effect": "{account}: {change} (then {balance})",
   "finance.note.void_warning": "⚠️ The booking is deleted permanently and all balances are recalculated.",
+  "finance.note.loan_interest_moved": "The payment also covered the interest of the installment due {date}. That installment now carries these {amount} itself and repays that much less.",
   "finance.note.void_holding_stays": "The holding {symbol} stays, only its units change.",
   "finance.cash.ask_first": "You just paid {amount} in cash for {description}. Shall I keep track of how much cash you have? If yes, I'll show you after each payment how much is left in your wallet. If not, I won't record cash purchases, because the money already counts as spent when you withdraw it.",
   "finance.cash.ask_first_in": "You just received {amount} in cash for {description}. Shall I keep track of how much cash you have? If yes, I'll show you how much is in your wallet. If not, I won't record cash.",

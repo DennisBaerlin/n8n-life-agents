@@ -62,4 +62,32 @@ BEGIN
   IF EXISTS (SELECT 1 FROM finance.active_insurances WHERE id = v_ended) THEN RAISE EXCEPTION 'FAIL [5 beendet sichtbar]'; END IF;
   RAISE NOTICE 'PASS [5 Vertragsende erreicht -> nicht sichtbar, Ende in der Zukunft -> sichtbar]';
 END $$;
+
+-- Gekuendigt zu einem kuenftigen Ende: der Schutz gilt noch und der Beitrag laeuft -> in der Liste und im Nachlass-Register
+-- bis zum letzten Tag, danach nicht; ohne Ende (sofort gekuendigt) nie
+DO $$
+DECLARE v_a INT; i INT; k TEXT; T DATE := core.fn_today(); v_want BOOLEAN; r JSONB;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__vaik_acct__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH k IN ARRAY ARRAY['kuenftig', 'heute', 'gestern', 'sofort', 'planung', 'aktiv'] LOOP
+    i := (finance.fn_create_insurance(jsonb_build_object('name', '__vaik_' || k, 'premium_amount', '20', 'schedule_unit', 'month', 'valid_from', T - 200, 'first_payment_date', T - 100,
+            'debit_account_id', v_a))->>'insurance_id')::int;
+    IF k = 'planung' THEN r := finance.fn_set_insurance(jsonb_build_object('insurance_id', i, 'premium_amount', 30, 'effective_from', T + 200)); END IF;
+    IF k <> 'aktiv' THEN
+      r := finance.fn_set_insurance(jsonb_build_object('insurance_id', i, 'status', 'cancelled')
+             || CASE k WHEN 'kuenftig' THEN jsonb_build_object('valid_to', T + 40) WHEN 'planung' THEN jsonb_build_object('valid_to', T + 40)
+                       WHEN 'heute' THEN jsonb_build_object('valid_to', T) WHEN 'gestern' THEN jsonb_build_object('valid_to', T - 1) ELSE '{}'::jsonb END);
+      IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [gekuendigt %]: %', k, r; END IF;
+    END IF;
+    v_want := k IN ('kuenftig', 'heute', 'planung', 'aktiv');
+    IF EXISTS (SELECT 1 FROM finance.active_insurances WHERE id = i) IS DISTINCT FROM v_want
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_insurance_register()) e WHERE (e->>'id')::int = i) IS DISTINCT FROM v_want THEN
+      RAISE EXCEPTION 'FAIL active_insurances [gekuendigt %]: Liste %, Register %', k, EXISTS (SELECT 1 FROM finance.active_insurances WHERE id = i),
+        EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_insurance_register()) e WHERE (e->>'id')::int = i); END IF;
+    IF k = 'kuenftig' AND NOT EXISTS (SELECT 1 FROM finance.active_insurances WHERE id = i AND last_valid_day = T + 40 AND premium_amount = 20) THEN
+      RAISE EXCEPTION 'FAIL active_insurances [Ende steht dabei]'; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS active_insurances [gekuendigt, Schutz laeuft noch]';
+END $$;
+
 ROLLBACK;

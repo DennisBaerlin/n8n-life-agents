@@ -374,4 +374,48 @@ BEGIN
     RAISE EXCEPTION 'FAIL reactivate [R14 nichts mehr geplant]: % | % | %', r, pg_temp.due(i), pg_temp.notes(r); END IF;
   RAISE NOTICE 'PASS set_insurance [wieder aktiv: Beitrag laeuft, geplante Aenderung, neues Ende, neuer Beitrag, Rollback, Stichtag verstrichen, heute gebucht]';
 END $$;
+
+-- Wieder aktiv mit neuem Abbuchungstag: je Monat hoechstens ein Beitrag, nichts aus der Zwischenzeit, keine erfundene Planung
+DO $$
+DECLARE a int; i int; r jsonb; d int; T date := core.fn_today(); v_first date; v_n int;
+BEGIN
+  a := (finance.fn_create_account('{"name":"__test_set_ins_nd__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH d IN ARRAY ARRAY[28, 5] LOOP
+    -- N1 der Beitrag dieses Monats ist bezahlt: der erste mit dem neuen Tag kommt im naechsten Monat
+    i := (finance.fn_create_insurance(jsonb_build_object('name', '__test_set_ins_n1_' || d, 'premium_amount', 20, 'schedule_unit', 'month', 'valid_from', pg_temp.m(-3),
+           'first_payment_date', pg_temp.m(0), 'debit_account_id', a))->>'insurance_id')::int;
+    r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', pg_temp.rp(i), 'due_date', pg_temp.m(0)));
+    IF (r->>'ok')::boolean IS FALSE THEN RAISE EXCEPTION 'SETUP FAIL [N1]: %', r; END IF;
+    r := pg_temp.setins(i, '{"status":"cancelled"}');
+    r := pg_temp.setins(i, jsonb_build_object('status', 'active', 'schedule_day_of_month', d));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'first_due')::date IS DISTINCT FROM pg_temp.m(1) + d - 1 OR pg_temp.due(i) <> '20 20 20 20 20 20 20'
+       OR EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(pg_temp.m(-3), pg_temp.m(1) - 1) o WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp(i))))
+       OR r ? 'later_planned' OR r ? 'previous_planned' OR NOT pg_temp.listed(i) THEN
+      RAISE EXCEPTION 'FAIL reactivate [N1 Tag %]: % | %', d, r, pg_temp.due(i); END IF;
+    -- N2 seit dem Vormonat beendet: ab dem ersten neuen Tag ab heute, nichts davor; neuer Beitrag im selben Aufruf
+    i := (finance.fn_create_insurance(jsonb_build_object('name', '__test_set_ins_n2_' || d, 'premium_amount', 20, 'schedule_unit', 'month', 'valid_from', pg_temp.m(-3),
+           'first_payment_date', pg_temp.m(-2), 'debit_account_id', a))->>'insurance_id')::int;
+    FOR v_n IN -2 .. -1 LOOP r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', pg_temp.rp(i), 'due_date', pg_temp.m(v_n))); END LOOP;
+    r := pg_temp.setins(i, jsonb_build_object('status', 'cancelled', 'valid_to', pg_temp.m(0) - 1));
+    r := pg_temp.setins(i, jsonb_build_object('status', 'active', 'schedule_day_of_month', d, 'premium_amount', 30));
+    v_first := CASE WHEN pg_temp.m(0) + d - 1 >= T THEN pg_temp.m(0) + d - 1 ELSE pg_temp.m(1) + d - 1 END;
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'first_due')::date IS DISTINCT FROM v_first OR (r->>'first_due_amount')::numeric IS DISTINCT FROM 30
+       OR (r->>'previous_premium_amount')::numeric IS DISTINCT FROM 20 OR r ? 'previous_planned' OR pg_temp.due(i) <> '30 30 30 30 30 30 30'
+       OR EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(pg_temp.m(-3), v_first - 1) o WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp(i)))) THEN
+      RAISE EXCEPTION 'FAIL reactivate [N2 Tag %]: erwartet %, % | %', d, v_first, r, pg_temp.due(i); END IF;
+  END LOOP;
+  -- N3 zusammen mit einem spaeteren Stichtag: Rueckfrage, nichts geschrieben
+  r := pg_temp.setins(i, '{"status":"cancelled"}');
+  SELECT count(*) INTO v_n FROM finance.recurring_payments;
+  r := pg_temp.setins(i, jsonb_build_object('status', 'active', 'schedule_day_of_month', 12, 'effective_from', pg_temp.m(3)));
+  IF r->>'code' IS DISTINCT FROM 'resumes_today' OR pg_temp.listed(i) OR (SELECT count(*) FROM finance.recurring_payments) <> v_n THEN RAISE EXCEPTION 'FAIL reactivate [N3 spaeterer Stichtag]: %', r; END IF;
+  -- N4 zu einem kuenftigen Ende gekuendigt (laeuft noch): das Ende entfaellt, der neue Tag gilt ab der naechsten Abbuchung
+  i := pg_temp.mkins('__test_set_ins_n4__', a, false);
+  r := pg_temp.setins(i, jsonb_build_object('status', 'cancelled', 'valid_to', pg_temp.m(3) - 1));
+  r := pg_temp.setins(i, '{"status":"active","schedule_day_of_month":15}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 20 20 20 20 20' OR (SELECT last_valid_day FROM finance.active_insurances WHERE id = i) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL reactivate [N4 kuenftiges Ende]: % | %', r, pg_temp.due(i); END IF;
+  RAISE NOTICE 'PASS set_insurance [N1-N4 wieder aktiv mit neuem Tag]';
+END $$;
+
 ROLLBACK;

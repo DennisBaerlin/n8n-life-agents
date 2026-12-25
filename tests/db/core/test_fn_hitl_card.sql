@@ -19,7 +19,7 @@ DECLARE
     'buttons', '[[{"text":"A","choice":"a"}]]'::jsonb, 'caption', 'Zeile', 'lang', 'de',
     'picture', '[[{"template":"object","data":{"name":"X"}}]]'::jsonb);
   v_tap jsonb;
-  v_s jsonb := '{"title":"core.hitl.x","card_kind":"book","lines":[{"value":"80"}]}'; v_k jsonb; v_i int := 0; v_c record;
+  v_s jsonb := '{"title":"core.hitl.x","card_kind":"book","lines":[{"value":"80"}]}'; v_b jsonb := '{"title":"core.hitl.x","card_kind":"book"}'; v_k jsonb; v_i int := 0; v_c record;
 BEGIN
   -- ---------- open: Zeile, Token, Ablauf ----------
   r := agent.fn_open_hitl_card(v_base);
@@ -188,7 +188,12 @@ BEGIN
       (6, '900316', v_k, 'e'), (7, '900316', v_s || '{"title":"core.hitl.y"}', 'a'),
       (8, '900317', v_s, 'e'), (9, '900317', v_s, 'a'), (10, '900318', v_s || '{"repeat_key":"plan:x"}', 'e'),
       (11, '900319', v_k, 'e'), (12, 'test_unchanged', v_s, 'e'), (13, '900320', NULL, 'e'), (14, '900321', v_k, 'e'),
-      (15, '900322', v_s, 'e'), (16, '900322', v_s || '{"lines":[{"value":"90"}]}', 'a'),
+      (15, '900322', v_b || '{"lines":[{"kind":"text","value":"Konto A"},{"kind":"money","value":"5"},{"kind":"text","value":"Kaffee"}]}', 'e'),
+      (16, '900322', v_b || '{"lines":[{"kind":"text","value":"Konto A"},{"kind":"money","value":"6"},{"kind":"text","value":"Kaffee"}]}', 'a'),
+      (19, '900324', v_b || '{"title_params":{"account":"Konto A"},"lines":[{"kind":"money","value":"5"}]}', 'e'),
+      (20, '900324', v_b || '{"title_params":{"account":"Konto B"},"lines":[{"kind":"money","value":"5"}]}', 'a'),
+      (21, '900325', v_b || '{"lines":[{"kind":"text","value":"Konto A"},{"kind":"money","value":"5"},{"kind":"text","value":"Kaffee"}]}', 'e'),
+      (22, '900325', v_b || '{"lines":[{"kind":"text","value":"Konto A"},{"kind":"money","value":"3"},{"kind":"text","value":"Brot"}]}', 'a'),
       (17, '900323', v_s, 'e'), (18, '900323', v_s || '{"title":"core.hitl.y"}', 'a')) x(n, chat, s, ch) ORDER BY n LOOP
     t2 := agent.fn_open_hitl_card(v_base || jsonb_build_object('execution_id', 'hu' || v_c.n, 'origin_chat_id', v_c.chat, 'summary', v_c.s))->>'token';
     UPDATE agent.hitl_cards SET created_at = now() - interval '1 hour' + v_c.n * interval '1 minute', choice = v_c.ch,
@@ -203,7 +208,9 @@ BEGIN
       ('adjust_key: danach Hinweis',            '900312', v_k, false, true),
       ('andere Lage und anderer Text',          '900312', v_k || '{"adjust_key":"lage-2","lines":[]}', false, false),
       ('andere Lage, gleicher Text: erst zurueck', '900321', v_k || '{"adjust_key":"lage-2"}', true, false),
-      ('geaenderte Karte schon bestaetigt: neuer Vorgang', '900322', v_s, false, false),
+      ('geaenderte Karte schon bestaetigt: neuer Vorgang', '900322', v_b || '{"lines":[{"kind":"text","value":"Konto A"},{"kind":"money","value":"5"},{"kind":"text","value":"Kaffee"}]}', false, false),
+      ('gleicher Titel, anderes Konto bestaetigt', '900324', v_b || '{"title_params":{"account":"Konto A"},"lines":[{"kind":"money","value":"5"}]}', false, true),
+      ('gleiches Konto, andere Buchung bestaetigt', '900325', v_b || '{"lines":[{"kind":"text","value":"Konto A"},{"kind":"money","value":"5"},{"kind":"text","value":"Kaffee"}]}', false, true),
       ('nur eine fremde Karte bestaetigt',      '900323', v_s, false, true),
       ('nach Bestaetigen',                      '900313', v_s, false, false),
       ('nach Abbrechen',                        '900314', v_s, false, false),
@@ -220,7 +227,7 @@ BEGIN
     IF r IS DISTINCT FROM jsonb_build_object('unchanged', v_c.unchanged, 'hint', v_c.hint) THEN RAISE EXCEPTION 'FAIL unchanged [%: %]', v_c.name, r; END IF;
     v_i := v_i + 1;
   END LOOP;
-  IF v_i <> 20 THEN RAISE EXCEPTION 'FAIL unchanged [nur % Faelle gelaufen]', v_i; END IF;
+  IF v_i <> 22 THEN RAISE EXCEPTION 'FAIL unchanged [nur % Faelle gelaufen]', v_i; END IF;
   IF agent.fn_claim_hitl_unchanged('{}') IS DISTINCT FROM '{"unchanged":false,"hint":false}'::jsonb THEN RAISE EXCEPTION 'FAIL unchanged [leere Eingabe]'; END IF;
   RAISE NOTICE 'PASS unchanged [gleiche Karte nach Anpassen nie still, alle anderen Wege frei]';
 

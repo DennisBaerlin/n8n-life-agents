@@ -5,7 +5,7 @@
 --     unchanged = keine Karte, das Modell bekommt einen zweiten Versuch (die genannte Aenderung fehlt im Aufruf). Genau einmal je Karte, nur
 --                 bei einem Summary mit adjust_key und nur, wenn es die letzte Karte des Chats war.
 --     hint      = die Karte kommt, mit dem sichtbaren Hinweis core.hitl.note_unchanged.
---   Hat der Nutzer danach eine Karte mit demselben Titel bestaetigt, ist die Anpassung erledigt und der Aufruf ein neuer Vorgang.
+--   Hat der Nutzer danach eine Karte zum selben Gegenstand bestaetigt (summary_subject: Titel, Konto, Texte), ist die Anpassung erledigt und der Aufruf ein neuer Vorgang.
 --   Bei uns anders als agent.fn_get_hitl_repeat_blocked: jene gilt fuer den laufenden Vorgang und faellt mit der Antwort weg; die Aenderung
 --   nach Anpassen kommt aber erst mit der naechsten Nachricht.
 --   Eingabe p: {chat_id, summary}. Rueckgabe {unchanged, hint}, hoechstens eines wahr.
@@ -29,7 +29,7 @@ BEGIN
      ORDER BY c.created_at DESC LIMIT 1;
     IF v_c.choice IS DISTINCT FROM 'e' OR EXISTS (
            SELECT 1 FROM agent.hitl_cards n WHERE n.origin_chat_id = v_c.origin_chat_id AND n.created_at > v_c.created_at
-              AND n.choice = 'a' AND n.summary_title IS NOT DISTINCT FROM v_c.summary_title) THEN
+              AND n.choice = 'a' AND n.summary_subject = v_c.summary_subject) THEN
         RETURN jsonb_build_object('unchanged', false, 'hint', false);
     END IF;
     IF NULLIF(btrim(p->'summary'->>'adjust_key'), '') IS NOT NULL THEN

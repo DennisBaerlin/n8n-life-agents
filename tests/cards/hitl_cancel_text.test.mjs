@@ -118,6 +118,12 @@ test('Monats-Check: adjust_key haengt nur an der Lage, nicht am neu gelesenen Te
     const base = key(P([m(-40)]));
     assert.ok(base);
     assert.equal(key(P([m(-40, { name: 'anders gelesen', line_idx: 7 })], { fingerprint: 'b', learn: [{ mandate: 'x' }] })), base);
-    for (const other of [P([m(-80)]), P([]), P([m(-40), m(-80, { recurring_payment_id: 5 })]), P([m(-40)], { closing_balance: 3500 }), P([m(-40, { other_account_id: 3 })])]) assert.notEqual(key(other), base);
+    for (const other of [P([m(-80)]), P([]), P([m(-40), m(-80, { recurring_payment_id: 5 })]), P([m(-40)], { closing_balance: 3500 }), P([m(-40, { other_account_id: 3 })]),
+      P([m(-40, { line_date: '2026-11-05' })])]) assert.notEqual(key(other), base);   // gleicher Betrag, andere Zahlung des Auszugs
+    // erkannt, aber nicht gebucht (Rate nicht aufteilbar, Kurs fehlt): Der Nutzer kann auch das aendern
+    for (const list of ['blocked', 'savings_plan_pending']) {
+      assert.notEqual(key(P([], { [list]: [m(-40)] })), key(P([])), list);
+      assert.notEqual(key(P([], { [list]: [m(-40)] })), base, list);
+    }
   }
 });

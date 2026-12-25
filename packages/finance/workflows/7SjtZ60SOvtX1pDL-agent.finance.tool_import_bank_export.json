@@ -876,7 +876,7 @@
             {
               "id": "3fc6a0b8-c801-5176-8b92-21e8707e82d1",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.import_bank_export', title_params: { account: ($('Prepare statement').item.json.r.account_label) }, card_kind: 'book', adjust_key: ([$('Prepare statement').item.json.r.account_id, $('Prepare statement').item.json.r.cut, $('Prepare statement').item.json.r.period_end, $('Prepare statement').item.json.r.drift, $('Prepare statement').item.json.r.closing_balance].concat(($('Prepare statement').item.json.r.matched || []).concat($('Prepare statement').item.json.r.already_booked || []).map(m => [m.kind, m.recurring_payment_id, m.due_date, m.amount, m.other_account_id].join(':')).sort()).join('|')), lines: [  ].concat(($('Prepare statement').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.import_bank_export', title_params: { account: ($('Prepare statement').item.json.r.account_label) }, card_kind: 'book', adjust_key: ([$('Prepare statement').item.json.r.account_id, $('Prepare statement').item.json.r.cut, $('Prepare statement').item.json.r.period_end, $('Prepare statement').item.json.r.drift, $('Prepare statement').item.json.r.closing_balance].concat(['matched', 'already_booked', 'blocked', 'savings_plan_pending'].flatMap(list => ($('Prepare statement').item.json.r[list] || []).map(m => [list, m.kind, m.recurring_payment_id, m.due_date, m.line_date, m.amount, m.other_account_id].join(':'))).sort()).join('|')), lines: [  ].concat(($('Prepare statement').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

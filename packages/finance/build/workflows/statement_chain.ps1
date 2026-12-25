@@ -58,7 +58,8 @@ function New-StatementGateChain {
 
     # adjust_key = was gebucht wuerde, aus Kennungen, Tagen und Betraegen: Ein neu gelesenes Foto schreibt Namen und Verwendungszweck anders
     # (sie stecken auch im fingerprint), die Lage bleibt dieselbe. Hier wirkt alles, was der Nutzer nach Anpassen aendern kann.
-    $adjustKey = "[$P.account_id, $P.cut, $P.period_end, $P.drift, $P.closing_balance].concat(($P.matched || []).concat($P.already_booked || []).map(m => [m.kind, m.recurring_payment_id, m.due_date, m.amount, m.other_account_id].join(':')).sort()).join('|')"
+    # Je Liste eine eigene Kennung: Auch erkannte, aber nicht gebuchte Zahlungen (blocked, savings_plan_pending) lassen sich korrigieren.
+    $adjustKey = "[$P.account_id, $P.cut, $P.period_end, $P.drift, $P.closing_balance].concat(['matched', 'already_booked', 'blocked', 'savings_plan_pending'].flatMap(list => ($P[list] || []).map(m => [list, m.kind, m.recurring_payment_id, m.due_date, m.line_date, m.amount, m.other_account_id].join(':'))).sort()).join('|')"
     $summary = New-HitlSummary -Kind book -Pos @(($X + 440), 0) -Title $Title `
         -AdjustKey $adjustKey `
         -TitleParams @{ account = "$P.account_label" } -LinesExpr "($P.card_lines || [])"

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.orchestrator` → Spezialisten-Agenten als Sub-Workflows, Daten und Instruktionen in PostgreSQL. Zielgruppe: Familien. Der Owner nimmt Verhalten und Aussehen ab, nicht den Code.
+Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.orchestrator` → Spezialisten-Agenten als Sub-Workflows, Daten und Instruktionen in PostgreSQL. Zielgruppe: Familien. Der Owner nimmt Verhalten und Aussehen ab, nicht den Code.
 
 ## Der Weg: ein Wunsch, eine Session, fünf Schritte
 
@@ -15,24 +15,25 @@ Ein Tippfehler braucht weder Plan noch Schritt 1. Nach dem zweiten Fehlversuch a
 ## Mit dem Owner
 
 - Alltagssprache, das Ergebnis zuerst, Fachwort nur in Klammern. Fehler und Unsicherheit klar nennen, Belegtes von Vermutetem trennen.
-- Fragen mit Empfehlung und Beispiel. Rein Technisches entscheidet Claude selbst; Entschiedenes nicht neu fragen; Aufträge nicht verkleinern.
-- Ein Befehl für den Owner steht fertig in einem eigenen `powershell`-Block.
+- Fragen als Karte (`AskUserQuestion`) und im Text, mit Empfehlung und Beispiel. Wartet Claude auf die Antwort: vorher `PushNotification`.
+- Rein Technisches entscheidet Claude selbst; Entschiedenes nicht neu fragen; Aufträge nicht verkleinern.
+- Befehle für ihn stehen je fertig im eigenen `powershell`-Block.
 
 ## Nur mit dem Ja des Owners
 
 - Hauptstand, Version, Tag, Force-Push, Löschen von GitHub-Zweigen; Regeln und Grenzen, auch das Anheben einer Obergrenze.
 - Bezahlte Tests (Owner-Fenster) und Änderungen an der Übersicht-App (App-Fenster).
-- Schreiben im Live-System, außer dem Update nach einer freigegebenen Version; Proxmox nur über die Operator-Session. Lesen zum Untersuchen ist frei. Den echten Chat in Telegram Web nur auf Bitte öffnen und nur lesen.
+- Schreiben im Live-System, außer dem Update nach einer freigegebenen Version; Proxmox nur über die Operator-Session. Lesen zum Untersuchen ist frei. Den echten Chat in Telegram Web nur auf Bitte und nur lesend.
 
-Eine Sperre wird nicht umgangen. Wirkt sie falsch, dem Owner sagen.
+Sperren nie umgehen. Wirkt eine falsch, dem Owner sagen.
 
 ## Beim Bauen immer
 
 - Vorhandenes übernehmen (Vorbild meist `finance`); ein Sonderweg braucht einen belegten Grund.
 - Das Sprachmodell rechnet nicht: Jede abgeleitete Größe rechnet eine `fn_*`. Bei Widerspruch gilt der DB-Constraint vor `fn_*` vor Tool und Prompt.
-- Vor jedem n8n-Node die n8n-Doku lesen: Ungültige Parameter scheitern erst zur Laufzeit, und zwar still.
+- Vor jedem n8n-Node die n8n-Doku lesen: Ungültige Parameter scheitern still zur Laufzeit.
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` (`build.ps1`), `docs/site/public/` (`build_site.ps1`), `docs/fn_catalog.md` (`gen_fn_catalog.ps1`).
-- n8n und Datenbank nur über `scripts/`; `.ps1` nur über das PowerShell-Tool. Volle Prüfläufe laufen bei GitHub, lokal nur die eigenen Tests im eigenen Container (`DBTEST_*`, `N8NTEST_*`); fremde Container und Arbeitsordner nicht anfassen.
+- n8n und Datenbank nur über `scripts/`; `.ps1` nur über das PowerShell-Tool. Volle Prüfläufe bei GitHub, lokal nur eigene Tests im eigenen Container (`DBTEST_*`, `N8NTEST_*`); fremde Container und Arbeitsordner nicht anfassen.
 - Was nicht zum Wunsch gehört, kommt ins private Backlog (`scripts/dev/backlog_add.ps1`), nicht in die Änderung.
 
 ## Öffentlich und privat
@@ -48,4 +49,4 @@ Englisch: Prompts und Tool-Descriptions, Namen im Code, Commits, Release-Notes, 
 
 Immer nötig → hier. Bei einem Schritt → sein Skill. In einem Ordner → dessen `CLAUDE.md`, je Dateityp `.claude/rules/`. Nur zum Nachschlagen → `docs/reference/<ordner>.md`.
 
-Keine neue Datei, solange der Text in eine vorhandene passt. Die Zahl der Werkzeug- und Regel-Dateien sinkt nur (`scripts/size_lint.ps1`). Code-Suche über viele Dateien macht der Agent `Explore`. Der Plan eines Wunsches wird nach dem Einspielen gelöscht; das Warum steht in der Anfrage bei GitHub.
+Keine neue Datei, solange der Text in eine vorhandene passt. Die Zahl der Werkzeug- und Regel-Dateien sinkt nur (`scripts/size_lint.ps1`). Breite Code-Suche: Agent `Explore`. Der Plan eines Wunsches wird nach dem Einspielen gelöscht; das Warum steht in der Anfrage bei GitHub.

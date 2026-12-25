@@ -713,7 +713,7 @@ rt_swap_helper_stop() { docker stop "${LA_PROJECT}-swap" >/dev/null 2>&1; }
 #   eines Rueckwegs) auf stdout; Quelle von lifeagents_version_heal und release_tag_resolve. Zuerst RELEASE_TAG aus der
 #   Umgebung des Abbilds (ENV ab v0.48.0; die Prozess-Umgebung taugt nicht, Aufrufer ueberschreiben RELEASE_TAG mit 'dev'),
 #   sonst das Etikett org.opencontainers.image.version (Release-Bau, .github/workflows/version.yml). Nur vX.Y.Z oder ein Vorab-Tag
-#   vX.Y.Z-<suffix> (common.sh is_prerelease_tag), sonst rc 1.
+#   vX.Y.Z-<suffix> (common.sh is_prerelease_tag), sonst rc 1; rc 2 = Docker hat nicht geantwortet oder kennt es nicht.
 _RT_REL_FMT='{{range .Config.Env}}{{println .}}{{end}}{{index .Config.Labels "org.opencontainers.image.version"}}'
 _rt_release_tag_pick() {   # stdin = Ausgabe von _RT_REL_FMT
   local out env lab
@@ -725,11 +725,29 @@ _rt_release_tag_pick() {   # stdin = Ausgabe von _RT_REL_FMT
 }
 rt_master_release_tag() {
   local out
-  out="$(docker inspect -f "$_RT_REL_FMT" "$(rt_master_container)" 2>/dev/null)" || return 1
+  out="$(docker inspect -f "$_RT_REL_FMT" "$(rt_master_container)" 2>/dev/null)" || return 2
   _rt_release_tag_pick <<<"$out"
 }
 rt_image_release_tag() {
   local out
-  out="$(docker image inspect -f "$_RT_REL_FMT" "$1" 2>/dev/null)" || return 1
+  out="$(docker image inspect -f "$_RT_REL_FMT" "$1" 2>/dev/null)" || return 2
   _rt_release_tag_pick <<<"$out"
+}
+# rt_master_image_by_tag <release> -> das lokale master-Abbild mit dieser Release-Nummer (Name mit Digest zuerst); rc 1 = keins
+#   oder mehrere verschiedene. Kandidaten sind nur die Namen der beiden Merklisten: `docker image ls` steht nicht auf der
+#   Positivliste und laesst ab Docker 29 Abbilder ohne Namen weg.
+rt_master_image_by_tag() {
+  local dir="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}" ref id hit='' hit_id=''
+  while IFS= read -r ref; do
+    [ -n "$ref" ] && rt_image_has_core "$ref" && [ "$(rt_image_release_tag "$ref")" = "$1" ] || continue
+    id="$(rt_image_id "$ref")" || continue
+    [ -z "$hit_id" ] || [ "$id" = "$hit_id" ] || return 1
+    hit_id="$id"
+    case "$hit" in *@*) ;; *) hit="$ref" ;; esac
+  done < <(cat "$dir/$LA_OWN_IMAGES_FILE" "$dir/$LA_FOREIGN_IMAGES_FILE" 2>/dev/null)
+  [ -n "$hit" ] && printf '%s\n' "$hit"
+}
+# rt_image_compose <master-abbild> -> seine compose.yml (die Pins der uebrigen Dienste dieses Release).
+rt_image_compose() {
+  docker run --rm --label "${LA_LABEL}=${LA_PROJECT}" --network none --entrypoint cat "$1" /opt/lifeagents/provisioning/compose/compose.yml
 }

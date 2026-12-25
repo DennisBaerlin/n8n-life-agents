@@ -40,14 +40,26 @@ function Build-HumanApproval {
     # Tool-Ergebnis haelt es nicht ab). Ganz vorn, vor Texten und Zweigen: wurde dieselbe Karte in diesem Chat schon nicht bestaetigt
     # und lebt die Zeile noch -> keine Karte, {approved:false, repeat_blocked:true}. onError continue: scheitert die Abfrage, ist
     # blocked leer und die Karte geht normal raus (eine Karte verlangt ohnehin einen Tipp, fail-open schuetzt jeden Write).
-    $repeatCheck = Build-Pg 'Repeat check' @(-20, -720) `
+    $repeatCheck = Build-Pg 'Repeat check' @(-280, -720) `
         "=SELECT agent.fn_get_hitl_repeat_blocked(`$1::jsonb) AS blocked;" `
         ([ordered]@{ chat_id = 'String($(''Start'').first().json.chat_id || '''')'; summary = '$(''Start'').first().json.summary' })
     $repeatCheck['onError'] = 'continueRegularOutput'
-    $ifRepeat = Build-If 'Repeat blocked?' @(110, -720) '={{ $json.blocked === true }}' 'true' 'equals' 'boolean'
-    $retRepeat = Build-Set 'Return repeat' @(240, -560) @(
+    $ifRepeat = Build-If 'Repeat blocked?' @(-150, -720) '={{ $json.blocked === true }}' 'true' 'equals' 'boolean'
+    $retRepeat = Build-Set 'Return repeat' @(-20, -560) @(
         ,@('approved', 'false', 'boolean')
         ,@('repeat_blocked', 'true', 'boolean')
+    )
+    # --- Gleiche Karte nach Anpassen, auch noch eine Nachricht spaeter (agent.fn_claim_hitl_unchanged): entweder einmal zurueck ans Modell
+    # ({approved:false, unchanged:true}, nur Summary mit adjust_key) oder die Karte kommt mit Hinweis (Compose messages liest hint).
+    # Eigener Knoten: ein Fehler hier reisst die Wiederhol-Sperre nicht mit; onError continue -> die Karte kommt wie immer.
+    $sameCheck = Build-Pg 'Unchanged check' @(-20, -720) `
+        "=SELECT agent.fn_claim_hitl_unchanged(`$1::jsonb) AS r;" `
+        ([ordered]@{ chat_id = 'String($(''Start'').first().json.chat_id || '''')'; summary = '$(''Start'').first().json.summary' })
+    $sameCheck['onError'] = 'continueRegularOutput'
+    $ifSame = Build-If 'Unchanged?' @(110, -720) '={{ ($json.r || {}).unchanged === true }}' 'true' 'equals' 'boolean'
+    $retSame = Build-Set 'Return unchanged' @(240, -560) @(
+        ,@('approved', 'false', 'boolean')
+        ,@('unchanged', 'true', 'boolean')
     )
     # Empfaenger = einziger Entscheider der Karte: der Owner fest, ein Mitglied als kanonische chat_id der via fn_resolve_sender
     # verifizierten Person, nicht die roh eingehende chat_id. .first() statt .item: dazwischen liegen Pg-Knoten (Item-Paarung).
@@ -225,16 +237,25 @@ function Build-HumanApproval {
         'Karte senden und warten (New-HitlCardWait)' `
         'Je Karte: Open card legt eine Zeile in agent.hitl_cards an (Token, Empfänger, erlaubte Knöpfe, Texte, Bilddaten, Weck-Adresse, Ablauf) -> Send card ruft core.sub_hitl_send (Bild, sonst Text-Fassung; lange Texte in Teilen, Knöpfe nur am letzten) -> Choice fragt, ob schon getippt wurde -> Wait wartet auf das Wecken durch core.sub_hitl_tap, höchstens bis zur Wartegrenze -> Read decision schließt die Zeile (agent.fn_close_hitl_card) und liefert die Wahl genau einmal. ENTSCHIEDEN WIRD NUR NACH DIESER WAHL: Die Weck-Anfrage trägt keine Entscheidung, eine gefälschte weckt höchstens auf und endet als expired. Open card und Send card haben kein onError: Ein Fehler stoppt das Gate (kein Write); eine Rückgabe ohne bekannte Form schließt die Karte und bricht ab (Close unsent card, Card not sent). Card messages und Mark tapped nehmen nach dem Tipp die Knöpfe weg.' 400 460
 
+    $stSame = Build-Sticky 'Doc Gleiche Karte nach Anpassen' @(-420, -1180) -Header 'Ablauf' `
+        'Gleiche Karte nach „Anpassen“ (agent.fn_claim_hitl_unchanged)' `
+        'Befund: das Modell übergab die genannte Änderung nicht, dieselbe Karte kam kommentarlos wieder. Die Wiederhol-Sperre hilft hier nicht, sie fällt mit der Antwort weg und die Änderung kommt erst mit der nächsten Nachricht. Unchanged check vergleicht darum mit der letzten gleichen Karte in agent.hitl_cards. Nach Anpassen kommt sie nur mit Hinweis (core.hitl.note_unchanged, Compose messages, nur für den Fragenden). Trägt das Summary adjust_key (Monats-Check), geht es vorher einmal ohne Karte zurück ans Modell (Return unchanged). onError continue: scheitert die Abfrage, kommt die Karte wie immer.' 520 380
+
     $cards = @($cardOwner, $cardMem, $cardCo, $cardInfo, $cardSelf)
-    $nodes = @($trig, $repeatCheck, $ifRepeat, $retRepeat, $render, $compose, $stTexts, $numeric, $resolve, $isMember,
+    $nodes = @($trig, $repeatCheck, $ifRepeat, $retRepeat, $sameCheck, $ifSame, $retSame, $render, $compose, $stTexts, $numeric, $resolve, $isMember,
                $retOwner, $tierSwitch, $retBlocked, $memberOk, $retCo, $memberOkInfo, $retInfo, $retDeclined, $retSelf,
                $markOwner, $markCo, $markInfo, $markSelf, $markDeclined, $takeOwner, $takeCo, $takeSelf, $takeDeclined,
-               $stOverview, $stStage2, $stPending, $stParts) + @($guards | ForEach-Object { $_.Open; $_.Close }) + @(($cards + @($ownerInfo)) | ForEach-Object { $_.Nodes })
+               $stOverview, $stStage2, $stPending, $stParts, $stSame) + @($guards | ForEach-Object { $_.Open; $_.Close }) + @(($cards + @($ownerInfo)) | ForEach-Object { $_.Nodes })
     $conns = [ordered]@{
         'Start'            = @{ main = @( ,@( E 'Repeat check' ) ) }
         'Repeat check'     = @{ main = @( ,@( E 'Repeat blocked?' ) ) }
         'Repeat blocked?'  = @{ main = @(
             @( E 'Return repeat' ),           # [0] gleiche Karte schon nicht bestaetigt -> keine Karte
+            @( E 'Unchanged check' )          # [1] normaler Weg (auch wenn die Abfrage scheiterte)
+        ) }
+        'Unchanged check'  = @{ main = @( ,@( E 'Unchanged?' ) ) }
+        'Unchanged?'       = @{ main = @(
+            @( E 'Return unchanged' ),        # [0] gleiche Lage wie vor dem Anpassen -> zweiter Versuch des Modells
             @( E 'Render texts' )             # [1] normaler Weg (auch wenn die Abfrage scheiterte)
         ) }
         'Render texts'     = @{ main = @( ,@( E 'Compose messages' ) ) }

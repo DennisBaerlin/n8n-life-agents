@@ -700,4 +700,47 @@ BEGIN
     END LOOP;
     RAISE NOTICE 'PASS [R21]';
 END $$;
+
+-- R-Vorschau: die offene, zurueckgekommene Rate liegt vor dem bestaetigten Stand; die Reihe zieht sie heute ab, einmal, solange sie offen ist
+CREATE FUNCTION pg_temp.reihe(bis text) RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(p.day || ' ' || p.planned_out::numeric(12,2), ', ' ORDER BY p.day) FILTER (WHERE p.planned_out <> 0) || ' = '
+           || (array_agg(p.bal::numeric(12,2) ORDER BY p.day DESC))[1]
+    FROM finance.fn_account_projection(pg_temp.konto(), (SELECT last_reconciled_at + 1 FROM finance.accounts WHERE id = pg_temp.konto()), bis::date, 0) p $$;
+DO $$
+BEGIN
+    BEGIN
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.heute('2026-11-03');
+        PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-31', 3000, pg_temp.z('2026-10-10', -250, 'Rate Kuechenkredit'), pg_temp.z('2026-10-13', 250, 'RUECKLASTSCHRIFT Rate Kuechenkredit')));
+        PERFORM pg_temp.soll('Vorschau offen', pg_temp.reihe('2026-11-15'), '2026-11-03 -250.00, 2026-11-10 -250.00 = 2500.00');
+        -- Einzelzeilen = Reihe; ein Zeitraum ohne heute nennt sie nicht (der Gehaltstag wird allein abgefragt)
+        PERFORM pg_temp.soll('Vorschau Zeilen', (SELECT string_agg(f.due_date || ' ' || f.amount::numeric(12,2), ', ' ORDER BY f.due_date)
+                                                  FROM finance.fn_account_planned_flows(pg_temp.konto(), '2026-11-01', '2026-11-15') f), '2026-11-03 -250.00, 2026-11-10 -250.00');
+        PERFORM pg_temp.soll('Vorschau nur spaeter', (SELECT string_agg(f.due_date::text, ',') FROM finance.fn_account_planned_flows(pg_temp.konto(), '2026-11-10', '2026-11-10') f), '2026-11-10');
+        -- bis heute bestaetigt: der erste Tag der Reihe ist morgen
+        PERFORM pg_temp.heute('2026-10-31');
+        PERFORM pg_temp.soll('Vorschau ab morgen', pg_temp.reihe('2026-11-15'), '2026-11-01 -250.00, 2026-11-10 -250.00 = 2500.00');
+        PERFORM pg_temp.heute('2026-11-03');
+        PERFORM finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', pg_temp.rate(), 'due_date', '2026-10-10', 'transaction_date', '2026-11-03'));
+        PERFORM pg_temp.soll('Vorschau nachgeholt', pg_temp.reihe('2026-11-15'), '2026-11-10 -250.00 = 2500.00');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    BEGIN   -- nach der Frist (60 Tage ab der Rueckgabe) zaehlt sie nicht mehr
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.heute('2026-11-03');
+        PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-31', 3000, pg_temp.z('2026-10-10', -250, 'Rate Kuechenkredit'), pg_temp.z('2026-10-13', 250, 'RUECKLASTSCHRIFT Rate Kuechenkredit')));
+        PERFORM pg_temp.heute('2026-12-13');
+        PERFORM pg_temp.soll('Vorschau nach der Frist', pg_temp.reihe('2026-12-15'), '2026-11-10 -250.00, 2026-12-10 -250.00 = 2500.00');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    BEGIN   -- fast getilgt: die offene Rate mindert die Restschuld auch fuer die spaeteren, zusammen geht nie mehr ab als die Schuld
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.heute('2026-10-01');
+        UPDATE finance.loans SET interest_rate = 0;
+        PERFORM finance.fn_set_loan(jsonb_build_object('loan_id', (SELECT id FROM finance.loans WHERE name = 'Kuechenkredit'), 'monthly_annuity', '2400'));
+        PERFORM pg_temp.heute('2026-11-03');
+        PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-31', 3000, pg_temp.z('2026-10-10', -2400, 'Rate Kuechenkredit'), pg_temp.z('2026-10-13', 2400, 'RUECKLASTSCHRIFT Rate Kuechenkredit')));
+        PERFORM pg_temp.soll('Vorschau fast getilgt', pg_temp.reihe('2027-01-15'), '2026-11-03 -2400.00, 2026-11-10 -2400.00 = -1800.00');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    RAISE NOTICE 'PASS [Vorschau]';
+END $$;
+
 ROLLBACK;

@@ -16,7 +16,7 @@
 --   fn_offset_confirmed_trade), proceeds (gebuchter Netto-Erloes), remaining_shares (Trigger-gepflegt), effective, card_lines?}. ok:false ohne Write und ohne RAISE
 --   ({reason, ...}; das Tool reicht reason an den Agenten): oversell (mit available, requested), nicht-positive
 --   oder unlesbare shares/Kurs, mehrdeutige (fn_ambiguous_number), unlesbare (fn_resolve_numeric_inputs) oder negative Gebuehr, > 8 Stueck-Stellen oder Erloes <= 0 Cent via fn_trade_amount_reason, Kurswaehrung
---   (s. o.), total_credited und Kurs widersprechen sich, {code:'invalid_date'}, {code:'corporate_action_after'} (fn_corporate_action_guard).
+--   (s. o.), total_credited und Kurs widersprechen sich, {code:'invalid_date'}, {code:'future_date'}, {code:'corporate_action_after'} (fn_corporate_action_guard).
 --   RAISE nur fuer echte Ausnahmen (Holding-not-found = Tool faengt es vor dem Gate ab).
 --   Umschichten fuer ein Sparziel (Hilfe vor dem Zieldatum): optional savings_goal_name (aktives Ziel,
 --   fn_resolve_savings_goal). Dann haengt die fn zwei Journal-Zeilen kind='derisk'
@@ -67,6 +67,7 @@ BEGIN
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)
+    IF finance.fn_future_date_refusal(p, v_date) IS NOT NULL THEN RETURN finance.fn_future_date_refusal(p, v_date); END IF;
     -- Gebuehr auf Cent (order_fee numeric(12,2)): Betrag und order_fee entstehen aus demselben Wert.
     v_fee := round(v_fee, 2);
     IF v_fee < 0 THEN

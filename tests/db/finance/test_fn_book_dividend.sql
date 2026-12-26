@@ -148,4 +148,19 @@ BEGIN
 
 END $$;
 
+-- Dividende mit einem Tag in der Zukunft: {ok:false, code:'future_date'}, Stand bleibt; heute geht.
+DO $$
+DECLARE T DATE := core.fn_today(); v_s INT; v_d INT; v_h INT; r JSONB;
+BEGIN
+  v_s := (finance.fn_create_account(jsonb_build_object('name','__fut_div_s__','account_type','cash','currency','EUR','opening_balance','100','opening_balance_date',(T - 30)::text))->>'account_id')::int;
+  v_d := (finance.fn_create_account(jsonb_build_object('name','__fut_div_d__','account_type','stocks_depot','currency','EUR','settlement_id',v_s))->>'account_id')::int;
+  INSERT INTO finance.depot_holdings (account_id, symbol, name, shares, currency) VALUES (v_d, 'FUTDIV', 'Welt ETF', 0, 'EUR') RETURNING id INTO v_h;
+  r := finance.fn_book_dividend(jsonb_build_object('account_id', v_s, 'holding_id', v_h, 'amount', 5, 'transaction_date', (T + 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'future_date' OR finance.fn_get_balance(v_s) <> 100 THEN
+    RAISE EXCEPTION 'FAIL dividend [morgen]: %', r; END IF;
+  r := finance.fn_book_dividend(jsonb_build_object('account_id', v_s, 'holding_id', v_h, 'amount', 5, 'transaction_date', T::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_s) <> 105 THEN RAISE EXCEPTION 'FAIL dividend [heute]: %', r; END IF;
+  RAISE NOTICE 'PASS dividend [future_date]';
+END $$;
+
 ROLLBACK;

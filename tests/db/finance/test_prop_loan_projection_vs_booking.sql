@@ -61,7 +61,7 @@ BEGIN
       END IF;
       -- K4: nach -change_after gebuchten Raten eine Sondertilgung (kein Raten-Betrag, zwei Tage nach der letzten Rate)
       IF NOT v_changed AND r.change_after < 0 AND v_n = -r.change_after THEN
-        v_res := finance.fn_book_loan_payment(jsonb_build_object('loan_id',v_loan,'loan_account_id',v_la,'debit_account_id',v_giro,
+        v_res := finance.fn_book_loan_payment(jsonb_build_object('in_transit','true','loan_id',v_loan,'loan_account_id',v_la,'debit_account_id',v_giro,
                    'payment_amount',1234.56,'payment_date',v_last + 2));
         IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'principal_amount')::numeric IS DISTINCT FROM 1234.56
            OR (v_res->>'matched_due_date') IS NOT NULL THEN

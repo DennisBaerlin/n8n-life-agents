@@ -313,4 +313,23 @@ BEGIN
   RAISE NOTICE 'PASS sell [Kurs fehlt abgelehnt, Ziel-Verkauf nach Gebuehr]';
 END $$;
 
+-- Verkauf mit einem Tag in der Zukunft: {ok:false, code:'future_date'}, Stueck und Stand bleiben; heute geht.
+DO $$
+DECLARE T DATE := core.fn_today(); v_s INT; v_d INT; v_h INT; n INT; b NUMERIC; r JSONB; v_sell JSONB;
+BEGIN
+  v_s := (finance.fn_create_account('{"name":"__fut_sell_s__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_d := (finance.fn_create_account(jsonb_build_object('name','__fut_sell_d__','account_type','stocks_depot','currency','EUR','settlement_id',v_s))->>'account_id')::int;
+  v_h := (finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',v_d,'settlement_id',v_s,'isin','IE00B4L5Y983','symbol','FUTSELL',
+            'name','Welt ETF','shares',3,'price_per_share',100,'transaction_date',(T - 30)::text))->>'holding_id')::int;
+  v_sell := jsonb_build_object('price_currency_confirmed',true,'settlement_id',v_s,'holding_id',v_h,'shares',1,'price_per_share',110);
+  SELECT count(*) INTO n FROM finance.transactions; b := finance.fn_get_balance(v_s);
+  r := finance.fn_book_stock_sell(v_sell || jsonb_build_object('transaction_date', (T + 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'future_date' THEN RAISE EXCEPTION 'FAIL sell [morgen]: %', r; END IF;
+  IF (SELECT count(*) FROM finance.transactions) <> n OR finance.fn_get_balance(v_s) <> b
+     OR (SELECT shares FROM finance.depot_holdings WHERE id = v_h) <> 3 THEN RAISE EXCEPTION 'FAIL sell [morgen, doch gebucht]'; END IF;
+  r := finance.fn_book_stock_sell(v_sell || jsonb_build_object('transaction_date', T::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL sell [heute]: %', r; END IF;
+  RAISE NOTICE 'PASS sell [future_date]';
+END $$;
+
 ROLLBACK;

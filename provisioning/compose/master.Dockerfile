@@ -6,6 +6,12 @@
 #   git archive --format=tar HEAD provisioning packages .gitattributes | docker build -f provisioning/compose/master.Dockerfile -t <name> -
 # Bau fuer amd64 + arm64 und Veroeffentlichung: .github/workflows/version.yml; den Digest traegt scripts/lib/release_images.ps1 in compose.yml ein.
 FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS node
+# Laufzeit-Pakete des Dienstes kern: genau nach Sperrdatei (Pruefsummen), ohne Installations-Skripte und Entwickler-Pakete. Dasselbe Bild
+# wie die Stufe node, beide Zeilen gemeinsam aendern (contract_lint 33 will an jeder FROM-Zeile den Digest).
+FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS kernmods
+WORKDIR /k
+COPY provisioning/kern/package.json provisioning/kern/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 FROM docker:cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS dockercli
 FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 # zlib1g ist genannt, weil apt eine Bibliothek des Grundbilds sonst nicht auf den Stand von bookworm-security hebt.
@@ -20,6 +26,9 @@ COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/
 RUN groupadd -g 1000 n8n && useradd -u 1000 -g 1000 -M -d /nonexistent -s /usr/sbin/nologin n8n
 COPY provisioning /opt/lifeagents/provisioning
 COPY packages /opt/lifeagents/packages
+# Neben provisioning/, damit install_cli die Pakete nicht in den Laufzeit-Baum spiegelt.
+COPY --from=kernmods /k/node_modules /opt/lifeagents/kern_modules/node_modules
+COPY --from=kernmods /k/package-lock.json /opt/lifeagents/kern_modules/package-lock.json
 # Die CLI selbst legt install_cli ins Volume rt_tree (ueberlebt jede Neuanlage des master, Update = Image-Wechsel); bis zur
 # ersten Installation zeigt der Link ins Leere (die Tick-Schleife in compose.yml wartet so still).
 RUN ln -s /usr/local/lib/lifeagents/bin/lifeagents /usr/local/bin/lifeagents

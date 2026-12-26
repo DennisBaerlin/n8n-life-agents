@@ -218,7 +218,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     const { def } = agent;
     const maxIterations = def.noHousehold && !ctx.household ? Math.min(s.snapshot.maxIterations, def.noHousehold.maxIterations) : s.snapshot.maxIterations;
     const r = await runLoop({
-      model: deps.model, tools: loopTools(level), history: s.history, notes: s.notes, emptyOk: def.emptyOk === true,
+      model: deps.model, tools: loopTools(level), history: s.history, notes: s.notes, emptyOk: def.emptyOk === true, unusable: def.unusable,
       request: { usageName: def.usageName, model: s.snapshot.model, system: s.snapshot.system, maxTokens: def.model.maxTokens, effort: def.model.effort },
       ...(s.resumed ? { startIteration: s.snapshot.iterations } : {}), maxIterations,
       run, signal, log: deps.log, isKnownTool,

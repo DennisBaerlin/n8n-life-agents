@@ -627,6 +627,9 @@ test('Verteiler ohne Antwort: Die Ausgabe bleibt leer, nachgefragt wird trotzdem
   const r = await s.runner.start({ agent: 'demo_router', task: '__mock_empty_always__ kern', chat_id: String(PARTNER), deliver: 'poll' });
   assert.deepEqual([r.status, r.status === 'done' && r.output, s.asked.length], ['done', '', 2]);
   assert.ok((await windowOf('demo_router', PARTNER)).includes(`"${text('core.fmt.yes')}"`));
+  const signal = setup({ agents: { demo_router: def({ unusable: (said) => said === 'FRAME' }) } });
+  const again = await signal.runner.start({ agent: 'demo_router', task: '__mock_empty_always_signal__ kern', chat_id: String(PARTNER), deliver: 'poll' });
+  assert.deepEqual([again.status === 'done' && again.output, signal.asked.length], ['FRAME', 2], 'unusable zählt wie leer, danach gilt die Antwort');
 });
 
 test('Nach der Schleife: KI-Pause und Zeitgrenze beenden den Lauf wie immer', async () => {

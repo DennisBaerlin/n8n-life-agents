@@ -13,6 +13,16 @@ const isMarker = (line: string): boolean => MARKER_LINES.some((re) => re.test(li
 const joined = (lines: string[]): string => lines.join('\n').trim();
 const lastFilled = (lines: string[]): string => lines.findLast((l) => l.trim() !== '') ?? '';
 
+// Antwort des Verteilers ohne Inhalt: nur die Signal-Zeile oder ein Aufruf als Text (der Name allein auf einer Zeile), aber nie eine Abgabe mit
+// Ziel, die führt das Netz aus. Wörtlich aus provisioning/llm_gateway/server.js, durch das der Kern nicht geht.
+const SIGNAL_ONLY = /^[^A-Za-z\n]*(?:NOFRAME|FRAME)(?:[^A-Za-z\n]+(?:LOVE|CHEER|RELIEF|FUN))?[^A-Za-z\n]*$/i;
+const WRITTEN_CALL = /^[\s*`]*Call_agent_\w+[\s*`]*$/m;
+const HANDS_OVER = /^[\s*_]*HANDOVER[ \t*_:]+\w/m;
+export function saidNothing(text: string): boolean {
+  const said = text.split('\n').filter((l) => !/^\s*NEXT_STEP\s*$/i.test(l) && !/^[\s*_]*(?:CHOICES\b|HANDOVER[\s*_:]*$)/.test(l));
+  return SIGNAL_ONLY.test(joined(said)) || (WRITTEN_CALL.test(text) && !HANDS_OVER.test(text));
+}
+
 export const firstSentence = (text: string): string => (FIRST_SENTENCE.exec(text)?.[0] ?? text).trim();
 
 // text = alles außer den Abgabe-Zeilen, auch die übrigen Marken. cut = echte Abgabe (HANDOVER groß oder bekanntes Ziel): Dann ist sentence nur

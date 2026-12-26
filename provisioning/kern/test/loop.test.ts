@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { saidNothing } from '../src/ingress/markers.ts';
 import { codeOf } from '../src/log.ts';
 import { answerUses, ModelFailed, RunLeftOpen, runLoop, type LoopTool } from '../src/loop.ts';
 import { makeModel } from '../src/model.ts';
@@ -92,6 +93,23 @@ test('Attrappe: Ablehnung des Modells und leere Antworten', async () => {
   assert.equal(m.modelCalls().length - before, 8, 'je einmal wiederholt');
   const once = await (await loop({ model: mockModel, history: [user('__mock_empty_once__ bitte')] })).outcome;
   assert.equal(once.kind === 'text' && once.text !== '', true);
+});
+
+test('Attrappe: Was der Agent als unbrauchbar meldet, zählt wie leer: ein zweiter Versuch, danach gilt die Antwort', async () => {
+  for (const [kind, asked, want] of [
+    ['once_signal', 2, null], ['once_signalmood', 2, null], ['once_toolname', 2, null], ['always_signal', 2, 'FRAME'],
+    ['always_signaltext', 1, 'FRAME\nIch schaue nach.'], ['always_signalhand', 1, 'FRAME\nHANDOVER: finance']] as const) {
+    const before = m.modelCalls().length;
+    const o = await (await loop({ model: mockModel, history: [user(`__mock_empty_${kind}__`)], unusable: saidNothing })).outcome;
+    assert.equal(m.modelCalls().length - before, asked, kind);
+    assert.ok(o.kind === 'text' && (want === null ? o.text && !saidNothing(o.text) : o.text === want), `${kind}: ${JSON.stringify(o)}`);
+  }
+  const s = script(answer('tool_use', use('a')), answer('end_turn', text('FRAME')));
+  const o = await (await loop({ model: s.model, tools: [{ schema: schema('a'), run: result({ kind: 'result', value: { ok: true } }) }], unusable: saidNothing })).outcome;
+  assert.deepEqual([o.kind === 'text' && o.text, s.asked.length], ['FRAME', 2], 'nach einem Werkzeug-Ergebnis nie');
+  const cut = script(answer('max_tokens', text('FRAME')));
+  const o2 = await (await loop({ model: cut.model, unusable: saidNothing })).outcome;
+  assert.deepEqual([o2.kind === 'text' && o2.text, cut.asked.length], ['FRAME', 1], 'nur bei end_turn');
 });
 
 test('leer nach einem Werkzeug-Ergebnis oder mit emptyOk: kein zweiter Versuch', async () => {

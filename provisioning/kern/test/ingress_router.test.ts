@@ -1,7 +1,9 @@
 // Der Verteiler aus den Manifesten: Ansicht, Agent und Merker, jeweils gegen den gebauten Ablauf agent.orchestrator.main_route.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { runtimeFlags } from '../src/ingress/flags.ts';
 import { manifestView } from '../src/ingress/manifest_view.ts';
 import { routerAgent } from '../src/ingress/router.ts';
@@ -77,6 +79,18 @@ test('Verteiler wie der gebaute Agent: Modell, Runden, Gedächtnis, Kontext, Zie
   assert.deepEqual([bound(registry), registry.agents.get('orchestrator')!.audience, registry.problems], [['monitor', 'guide', 'career_advisor'], 'all', []]);
   const gone = await load({ ...m, routed: [...m.routed, { ...m.routed[0]!, name: 'gibt_es_nicht' }] }, ['core', 'career']);
   assert.deepEqual([bound(gone), gone.problems.map((p) => p.problem)], [['monitor', 'guide', 'career_advisor'], ['tool_missing: gibt_es_nicht']]);
+});
+
+test('Unbrauchbare Antwort wie im Gateway, durch das der Kern nicht geht: nur die Signal-Zeile oder ein Aufruf als Text', () => {
+  const src = readFileSync(join(REPO, 'provisioning/llm_gateway/server.js'), 'utf8');
+  const [from, to] = [src.indexOf('const SIGNAL_ONLY'), src.indexOf('function isEmptyReply')];
+  const rule = /return !text\.trim\(\) \|\| (.+);/.exec(src.slice(to))![1]!;
+  const shipped = runInNewContext(`${src.slice(from, to)}(text) => ${rule}`) as (text: string) => boolean;
+  const { unusable } = routerAgent(view(...ALL));
+  for (const [text, want] of [
+    ['FRAME', true], ['**noframe love**\nNEXT_STEP\nHANDOVER\nCHOICES a | b', true], ['Call_agent_finance_\n\nWas steht an?', true], ['Moment.\n`Call_agent_guide`', true],
+    ['FRAME\nIch schaue nach.', false], ['FRAME\nHANDOVER: finance', false], ['Call_agent_finance_\nHANDOVER: finance', false], ['Ich frage Call_agent_finance_ dazu.', false], ['Hallo Erika.', false],
+  ] as const) assert.deepEqual([unusable!(text), shipped(text)], [want, want], text);
 });
 
 // ---- Merker -----------------------------------------------------------------------------------------------------------

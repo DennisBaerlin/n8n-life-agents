@@ -391,6 +391,8 @@ export interface AgentDef {
   noHousehold?: { tools: readonly string[]; maxIterations: number };
   // Leere Antwort ist erlaubt (Berater: die Karte sagt schon alles).
   emptyOk?: boolean;
+  // Text, der wie eine leere Antwort zählt: Die Schleife fragt einmal nach, danach gilt, was kommt.
+  unusable?(text: string): boolean;
   // strict nur, solange alle Werkzeuge zusammen die Grenzen des Anbieters einhalten (20 Werkzeuge, 24 Kann-Felder).
   strictTools?: boolean;
   // Auftrag für einen Unter-Agenten; ohne Angabe die Nachricht wörtlich.

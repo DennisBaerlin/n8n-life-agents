@@ -2,6 +2,7 @@
 import type { AgentDef } from '../types.ts';
 import { compose, COMPOSE_KEYS, composeInput } from './compose.ts';
 import { runtimeFlags } from './flags.ts';
+import { saidNothing } from './markers.ts';
 import { netRun, netTask, previousReply } from './net.ts';
 import type { ManifestView } from './types.ts';
 
@@ -18,6 +19,7 @@ export function routerAgent(m: ManifestView): AgentDef {
     tools: m.routed.map((a) => ({ agent: a.name, description: a.description })),
     childTask: (ctx, agent) => ctx.task + previousReply(ctx.turn?.previous, agent),
     // Kein emptyOk: Sonst fragte die Schleife nach einer leeren Antwort nicht noch einmal.
+    unusable: saidNothing,
     onLoopFailure: 'finish',
     afterLoop(ctx, end) {
       const run = netRun(end, ctx.turn?.has_file === true, m);

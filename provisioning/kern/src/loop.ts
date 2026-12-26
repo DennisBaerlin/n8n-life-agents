@@ -103,7 +103,7 @@ function endsWithToolResult(history: Message[]): boolean {
 
 // isKnownTool: Der Name eines Fehlgriffs darf nur ins Protokoll, wenn es das Werkzeug gibt. Er könnte
 // sonst ein Wort des Nutzers sein.
-export async function runLoop(o: { model: ModelClient; request: Omit<ModelRequest, 'messages' | 'tools'>; tools: LoopTool[]; history: Message[]; emptyOk: boolean;
+export async function runLoop(o: { model: ModelClient; request: Omit<ModelRequest, 'messages' | 'tools'>; tools: LoopTool[]; history: Message[]; emptyOk: boolean; unusable?: ((text: string) => boolean) | undefined;
   notes?: StepNote[]; startIteration?: number; maxIterations: number; run: RunLog; signal: AbortSignal; log?: Log; isKnownTool?: (name: string) => boolean }): Promise<LoopOutcome> {
   let history = [...o.history];
   const notes = [...(o.notes ?? [])];
@@ -145,8 +145,9 @@ export async function runLoop(o: { model: ModelClient; request: Omit<ModelReques
     if (cut) raw = '';
     const text = `${pausedText}${raw}`.trim();
 
-    if (!uses.length && !text && reply.stop !== 'pause_turn') {
-      if (o.emptyOk || !mayAskAgain || endsWithToolResult(history)) return { kind: 'text', text: '', notes };
+    const useless = !text || (reply.stop === 'end_turn' && o.unusable?.(text) === true);
+    if (!uses.length && useless && reply.stop !== 'pause_turn') {
+      if (o.emptyOk || !mayAskAgain || endsWithToolResult(history)) return { kind: 'text', text, notes };
       mayAskAgain = false;
       i--;
       continue;

@@ -359,7 +359,7 @@ _wire_telegram() {
        --data "$body" >/dev/null 2>&1; then
     ok "Verbindung zu Telegram vorbereitet (${done_note})."
   else
-    warn "Verbindung zu Telegram noch nicht vorbereitet. Der Bot wird in einem späteren Schritt neu angemeldet; klappt das nicht, steht es dort."
+    warn "Telegram hat gerade nicht geantwortet. Du musst nichts tun: Der Bot wird gleich noch einmal angemeldet. Klappt das nicht, kommt hier eine eigene Meldung."
   fi
 }
 

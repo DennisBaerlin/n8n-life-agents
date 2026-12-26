@@ -29,26 +29,36 @@ export const renderCard = (summary: CardSummary, pkg: PackageName, lang = 'de') 
   composeCards(summary, cardTexts(pkg, lang), { tier: 'owner_only', maxImages: 4, emoji: drawnEmoji() }).owner!;
 
 // ---- Gebauter Ablauf ----------------------------------------------------------------------------------------------
-export interface Node { name: string; type: string; parameters: {
+export interface Node { name: string; type: string; position: [number, number]; parameters: {
   query?: string; jsCode?: string; mode?: string; assignments?: { assignments: { name: string; value: string }[] };
   options?: { queryReplacement?: string; maxIterations?: number; maxTokensToSample?: number; effort?: string; systemMessage?: string };
   toolDescription?: string; description?: string; workflowInputs?: { value?: Record<string, string> }; tableName?: string; contextWindowLength?: number } }
+// main[i] = Ziele am Ausgang i, in der Reihenfolge des Baus.
+export interface Workflow { nodes: Node[]; connections: Record<string, { main?: ({ node: string }[] | null)[] }> }
 // workflow: ganzer Name oder sein letzter Teil, etwa cron_review.
-export function builtNodes(pkg: PackageName, workflow: string): Node[] {
+export function builtWorkflow(pkg: PackageName, workflow: string): Workflow {
   const dir = join(PACKAGES, pkg, 'workflows');
   const files = readdirSync(dir).filter((f) => f.endsWith(`-${workflow}.json`) || f.endsWith(`.${workflow}.json`));
   assert.equal(files.length, 1, `gebauter Ablauf ${workflow}`);
-  return (json(join(dir, files[0]!)) as unknown as { nodes: Node[] }).nodes;
+  return json(join(dir, files[0]!)) as unknown as Workflow;
 }
+export const builtNodes = (pkg: PackageName, workflow: string): Node[] => builtWorkflow(pkg, workflow).nodes;
 export const nodeOf = (nodes: Node[], name: string): Node => nodes.find((n) => n.name === name) ?? assert.fail(`Knoten ${name} fehlt; es gibt: ${nodes.map((n) => n.name).join(', ')}`);
 const fieldOf = (nodes: Node[], node: string, field: string): string =>
   nodeOf(nodes, node).parameters.assignments?.assignments.find((a) => a.name === field)?.value ?? assert.fail(`Feld ${field} fehlt in ${node}`);
 
-// Rechnet einen Wert des gebauten Ablaufs. items: Ausgaben der Knoten, die er beim Namen liest; more: weitere Namen darin, etwa $json.
-export type Items = Record<string, JsonObject | JsonObject[]>;
+// Ausgaben der Knoten, die ein Ausdruck beim Namen liest. null: Der Knoten lief nicht; dann antwortet wie in n8n nur isExecuted.
+export type Items = Record<string, JsonObject | JsonObject[] | null>;
+export function nodeView(items: Items, from: string, i = 0) {
+  const rows = items[from];
+  if (rows === undefined) assert.fail(`liest ${from}`);
+  const all = () => [rows ?? assert.fail(`Knoten ${from} lief nicht`)].flat().map((json) => ({ json }));
+  return { isExecuted: rows !== null, get item() { return all()[i]; }, first: () => all()[0], all };
+}
+// Rechnet einen Wert des gebauten Ablaufs. more: weitere Namen darin, etwa $json oder $runIndex.
 export function evaluate(value: string, items: Items = {}, more: Record<string, unknown> = {}): unknown {
   if (!value.startsWith('={{')) return value;
-  const $ = (from: string) => { const all = [items[from] ?? assert.fail(`liest ${from}`)].flat().map((json) => ({ json })); return { item: all[0], first: () => all[0], all: () => all }; };
+  const $ = (from: string) => nodeView(items, from);
   return new Function('$', ...Object.keys(more), `return (${value.slice(3, -2)});`)($, ...Object.values(more));
 }
 

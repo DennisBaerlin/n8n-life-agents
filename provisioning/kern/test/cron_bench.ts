@@ -5,15 +5,14 @@ import { join } from 'node:path';
 import type { Db, HttpClient, JsonObject, PackageName, Queryable } from '../src/types.ts';
 import { collectLog, kern, OWNER, REPO } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
+import { builtNodes, evaluate, nodeOf, nodeView } from './tool_bench.ts';
 import type { Items, Node } from './tool_bench.ts';
 
 // Ein Code-Knoten mit vorgegebenen Eingaben: input = Ausgabe des Knotens davor, items = Ausgaben der Knoten, die er beim Namen liest.
-export function runCode(nodes: Node[], name: string, input: JsonObject[], items: Record<string, JsonObject[]> = {}): JsonObject[] {
+export function runCode(nodes: Node[], name: string, input: JsonObject[], items: Items = {}): JsonObject[] {
   const { jsCode, mode } = nodeOf(nodes, name).parameters;
   const code = new Function('$', '$input', '$json', jsCode ?? assert.fail(`${name} ist kein Code-Knoten`));
-  const view = (rows: JsonObject[], i: number) => { const all = rows.map((json) => ({ json })); return { item: all[i], first: () => all[0], all: () => all }; };
-  const run = (i: number) => [code((from: string) => view(items[from] ?? assert.fail(`${name} liest ${from}`), i), view(input, i), input[i])].flat() as { json: JsonObject }[];
+  const run = (i: number) => [code((from: string) => nodeView(items, from, i), nodeView({ $input: input }, '$input', i), input[i])].flat() as { json: JsonObject }[];
   return (mode === 'runOnceForEachItem' ? input.flatMap((_, i) => run(i)) : run(0)).map((item) => item.json);
 }
 

@@ -7,10 +7,10 @@
 # oder eine Antwort mit einer Frage endet. Eigener Sub statt Kreis im Orchestrator: der groesste Workflow waechst nicht.
 # Eingaben (JSON-Text bzw. Text): chat_id, task_ids, tasks (Liste des ersten Laufs), last_output (dessen Antwort),
 # open_text (core.orch.handover_open in der Sprache der Person: ersetzt eine Antwort, die nur aus der Abgabe-Zeile besteht),
-# task_prefix/task_suffix (fester Auftrag des Orchestrators um die Liste), workflow_id/package/thinking/audience/empty_ok
+# task_prefix/task_suffix (fester Auftrag des Orchestrators um die Liste), workflow_id/package/thinking/audience/empty_ok/agent/runtime
 # (Eingaben des Vermittlers agent.sub_dispatch_agent). Ausgang { output } = die zuletzt gesendete Antwort.
 function Build-CoreSubHandoffNext {
-    $trig = Build-Trigger @('task_ids', 'tasks', 'last_output', 'open_text', 'task_prefix', 'task_suffix', 'workflow_id', 'package', 'thinking', 'audience', 'empty_ok') @(-1100, 0)
+    $trig = Build-Trigger @('task_ids', 'tasks', 'last_output', 'open_text', 'task_prefix', 'task_suffix', 'workflow_id', 'package', 'thinking', 'audience', 'empty_ok', 'agent', 'runtime') @(-1100, 0)
     $S = "`$('Start').first().json"
 
     $state = Build-Pg 'Handoff state' @(-880, 0) `
@@ -50,6 +50,8 @@ return [{ json: { more: tasks.length > 0 && out !== '' && !question, tasks, rele
         thinking    = "={{ String($S.thinking || '') }}"
         audience    = "={{ String($S.audience || '') }}"
         empty_ok    = "={{ String($S.empty_ok || '') }}"
+        agent       = "={{ String($S.agent || '') }}"
+        runtime     = "={{ String($S.runtime || '') }}"
     })
     $run['onError'] = 'continueErrorOutput'   # main[1] = Fehler -> Claims freigeben
     # Ein eigener Sende-Knoten statt New-TelegramRelayChain: deren splitInBatches startet im Kreis nicht neu. Die Regeln halten

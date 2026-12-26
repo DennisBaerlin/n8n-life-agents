@@ -65,7 +65,8 @@ $CRED_ANTHROPIC   = @{ id = '__CRED_ANTHROPIC__'; name = 'Anthropic account' }
 $CRED_GEMINI      = @{ id = '__CRED_GEMINI__'; name = 'Google Gemini(PaLM) Api account' }
 $CRED_HARNESS     = @{ id = '__CRED_HARNESS__'; name = 'lifeagents test harness auth' }   # nur Test-Harnesses (lib/harness.ps1)
 $CRED_TELEGRAM_RELAY = @{ id = '__CRED_TELEGRAM_RELAY__'; name = 'Telegram relay (gateway)' }   # Bot-Token als Header fuer den Gateway-Relay (New-TelegramRelayNode)
-$HostCredentialVars = @('CRED_POSTGRES', 'CRED_CORE_RO', 'CRED_CONTEXT_RO', 'CRED_TELEGRAM', 'CRED_ANTHROPIC', 'CRED_GEMINI', 'CRED_HARNESS', 'CRED_TELEGRAM_RELAY')
+$CRED_KERN = @{ id = '__CRED_KERN__'; name = 'Kern access' }   # Geheimnis des Dienstes provisioning/kern als Header (agent.sub_dispatch_agent)
+$HostCredentialVars = @('CRED_POSTGRES', 'CRED_CORE_RO', 'CRED_CONTEXT_RO', 'CRED_TELEGRAM', 'CRED_ANTHROPIC', 'CRED_GEMINI', 'CRED_HARNESS', 'CRED_TELEGRAM_RELAY', 'CRED_KERN')
 
 # Paket-Credentials: aus den Manifesten abgeleitet (lib/credentials.ps1 — Rollen-Konvention
 # <pkg>_rw/_ro + `credentials`-Block, dieselbe Formel wie der Installer). Ein Paket-Write-Tool setzt

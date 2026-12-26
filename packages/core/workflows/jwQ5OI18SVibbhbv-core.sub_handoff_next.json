@@ -40,6 +40,12 @@
               "name": "empty_ok"
             },
             {
+              "name": "agent"
+            },
+            {
+              "name": "runtime"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -143,7 +149,9 @@
             "package": "={{ String($('Start').first().json.package || '') }}",
             "thinking": "={{ String($('Start').first().json.thinking || '') }}",
             "audience": "={{ String($('Start').first().json.audience || '') }}",
-            "empty_ok": "={{ String($('Start').first().json.empty_ok || '') }}"
+            "empty_ok": "={{ String($('Start').first().json.empty_ok || '') }}",
+            "agent": "={{ String($('Start').first().json.agent || '') }}",
+            "runtime": "={{ String($('Start').first().json.runtime || '') }}"
           },
           "matchingColumns": [],
           "schema": [],

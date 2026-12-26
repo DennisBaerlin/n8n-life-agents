@@ -44,7 +44,9 @@
             "chat_id": "={{ $('Test Webhook').item.json.body.chat_id }}",
             "call_depth": "={{ $('Test Webhook').item.json.body.call_depth }}",
             "audience": "={{ $('Test Webhook').item.json.body.audience }}",
-            "empty_ok": "={{ $('Test Webhook').item.json.body.empty_ok }}"
+            "empty_ok": "={{ $('Test Webhook').item.json.body.empty_ok }}",
+            "agent": "={{ $('Test Webhook').item.json.body.agent }}",
+            "runtime": "={{ $('Test Webhook').item.json.body.runtime }}"
           },
           "matchingColumns": [],
           "schema": [],
@@ -79,7 +81,7 @@
     },
     {
       "parameters": {
-        "content": "## agent.sub_dispatch_agent.test_harness\n**Test-Eingang.** Kein Produktiv-Workflow.\n\nWebhook (POST, Header-Auth, responseMode=lastNode) -> Execute Workflow ruft agent.sub_dispatch_agent\nueber dessen executeWorkflowTrigger auf -> Run Info antwortet mit der Harness-Execution-ID\n(Skripte korrelieren darueber deterministisch zur Sub-Execution). Body: workflow_id, package, task, chat_id, call_depth, audience, empty_ok.\nBei Nichtbenutzung deaktivieren (Webhook-Pfad dann nicht registriert).",
+        "content": "## agent.sub_dispatch_agent.test_harness\n**Test-Eingang.** Kein Produktiv-Workflow.\n\nWebhook (POST, Header-Auth, responseMode=lastNode) -> Execute Workflow ruft agent.sub_dispatch_agent\nueber dessen executeWorkflowTrigger auf -> Run Info antwortet mit der Harness-Execution-ID\n(Skripte korrelieren darueber deterministisch zur Sub-Execution). Body: workflow_id, package, task, chat_id, call_depth, audience, empty_ok, agent, runtime.\nBei Nichtbenutzung deaktivieren (Webhook-Pfad dann nicht registriert).",
         "height": 250,
         "width": 480,
         "color": 7

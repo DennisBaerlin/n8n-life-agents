@@ -25,11 +25,15 @@ function Build-AgentOrchestrator {
 
     # Sub-Workflow-IDs aus dem State (per Name; Build+Push der Ziele vorausgesetzt).
     function Resolve-Id([string]$Name) { Get-RequiredWorkflowId $Name 'Build-AgentOrchestrator' }
+    # Ein Agent eines Pakets mit runtime 'kern' hat keinen n8n-Ablauf: leere Kennung, der Vermittler ruft den Dienst.
+    $runtimeOf = @{}
+    foreach ($ra in $AgentRoutingList) { $runtimeOf[[string]$ra.Name] = [string]$ra.Runtime }
+    function Resolve-AgentId([string]$Agent) { if ($runtimeOf[($Agent -replace '^agent\.', '')] -eq 'kern') { '' } else { Resolve-Id $Agent } }
     # $idGuide: der Core-Onboarding-Callback (household -> Run onboarding cb) ruft agent.guide ueber den Vermittler
     # (Host-Sonderfall, kein provides.onboarding). Die Paket-Onboarding-Arme entstehen unten build-time aus
     # $OnboardingDispatchList (Resolve-Id je Paket-Agent) -> kein Paket-Agent-Literal hier (core_literal).
     # Die Route-Tool-IDs loest die Routing-Schleife ($AgentRoutingList) selbst auf.
-    $idGuide    = Resolve-Id 'agent.guide'
+    $idGuide    = Resolve-AgentId 'agent.guide'
     $idVoice    = Resolve-Id 'agent.tool_transcribe_telegram_voice'
     $idMenu     = Resolve-Id 'core.sub_send_onboarding_menu'   # /onboarding-Wiedereinstiegs-Menue (deterministisch)
     # Reihenfolge fuer core.fn_get_next_step / core.fn_check_next_step_tap: dieselbe build-time-Quelle wie das Menue.
@@ -68,7 +72,7 @@ function Build-AgentOrchestrator {
         # empty_ok: ein Berater darf leer antworten (er hat eine Karte vorgeschlagen, die am Laufende kommt); sonst fuellt der
         # Vermittler eine leere Antwort mit core.dispatch.no_answer.
         $emptyOk = if (@($AdvisorList | Where-Object { [string]$_.Agent -eq $Agent }).Count) { 'true' } else { 'false' }
-        [ordered]@{ workflow_id = $TargetId; package = $Package; thinking = $(if ($Thinking) { 'loop' } else { '' }); audience = $aud; empty_ok = $emptyOk }
+        [ordered]@{ workflow_id = $TargetId; package = $Package; thinking = $(if ($Thinking) { 'loop' } else { '' }); audience = $aud; empty_ok = $emptyOk; agent = $bare; runtime = $(if ($runtimeOf[$bare] -eq 'kern') { 'kern' } else { '' }) }
     }
 
     # === FESTE TEXTE (docs/package-contract.md §3.11) ==========================================================
@@ -153,7 +157,7 @@ function Build-AgentOrchestrator {
             task       = "={{ `$('Agent input').first().json.chat_message + $(Get-PrevSpecialistTaskJs $selfKey) }}"
         }
         if ($viaDispatch) {
-            $schema += @( (New-IOSchema 'workflow_id'), (New-IOSchema 'package'), (New-IOSchema 'thinking'), (New-IOSchema 'audience'), (New-IOSchema 'empty_ok') )
+            $schema += @( (New-IOSchema 'workflow_id'), (New-IOSchema 'package'), (New-IOSchema 'thinking'), (New-IOSchema 'audience'), (New-IOSchema 'empty_ok'), (New-IOSchema 'agent'), (New-IOSchema 'runtime') )
             foreach ($kv in (Get-DispatchInputs $Package $AgentId $AgentName).GetEnumerator()) { $value[$kv.Key] = $kv.Value }
         }
         $p['workflowInputs'] = [ordered]@{
@@ -422,7 +426,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
             chat_id    = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
             call_depth = '1'
         }
-        foreach ($kv in (Get-DispatchInputs $od.Package (Resolve-Id $odWf) $odWf -Thinking).GetEnumerator()) { $odInputs[$kv.Key] = $kv.Value }
+        foreach ($kv in (Get-DispatchInputs $od.Package (Resolve-AgentId $odWf) $odWf -Thinking).GetEnumerator()) { $odInputs[$kv.Key] = $kv.Value }
         $nOdRun = Build-CallWorkflow $odRun @(-620, $onbY) $idDispatch 'agent.sub_dispatch_agent' $odInputs
         $nOdAns = New-TelegramAnswerCallbackNode $odAns @(-400, $onbY) "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
         $nOdAns['onError'] = 'continueRegularOutput'   # ein abgelaufener Callback (langer Agent-Lauf) darf den Relay nie verhindern
@@ -623,7 +627,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
                 chat_id    = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
                 call_depth = '1'
             }
-            foreach ($kv in (Get-DispatchInputs $pd.Package (Resolve-Id $pd.Agent) $pd.Agent -Thinking).GetEnumerator()) { $pInputs[$kv.Key] = $kv.Value }
+            foreach ($kv in (Get-DispatchInputs $pd.Package (Resolve-AgentId $pd.Agent) $pd.Agent -Thinking).GetEnumerator()) { $pInputs[$kv.Key] = $kv.Value }
             $nPRun = Build-CallWorkflow $pRun @(-400, $planY) $idDispatch 'agent.sub_dispatch_agent' $pInputs
             $pDone = Add-FollowupSet "Set followup plan $($pd.Domain)" @(40, $planY) $pd.Agent $pRun -AgentExpr (Get-NoNetAgentJs $pRun $pd.Agent)
             if ($pd.Domain -eq 'general') { [void]$openSplitNames.Add("$pRel split") }
@@ -718,7 +722,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
                 chat_id    = "={{ String(($CQ.message || {}).chat.id) }}"
                 call_depth = '1'
             }
-            foreach ($kv in (Get-DispatchInputs $qd.Package (Resolve-Id $qd.Agent) $qd.Agent -Thinking).GetEnumerator()) { $qInputs[$kv.Key] = $kv.Value }
+            foreach ($kv in (Get-DispatchInputs $qd.Package (Resolve-AgentId $qd.Agent) $qd.Agent -Thinking).GetEnumerator()) { $qInputs[$kv.Key] = $kv.Value }
             $nQRun = Build-CallWorkflow $qRun @(700, $qY) $idDispatch 'agent.sub_dispatch_agent' $qInputs
             $qChain = New-AdvisorReplyChain $qRel @(920, $qY) $qRun $qd.Agent (Add-FollowupSet "Set followup prompt $($qd.Key)" @(1360, $qY) $qd.Agent $qRun) -ArmTaskJs $qTask
             $promptNodes += @($nQRun) + $qChain.Nodes
@@ -886,7 +890,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
             chat_id    = "={{ String(`$('Trigger normalize').item.json.message.chat.id) }}"
             call_depth = '1'
         }
-        foreach ($kv in (Get-DispatchInputs $cd.Package (Resolve-Id $cmdWf) $cmdWf -Thinking).GetEnumerator()) { $cmdInputs[$kv.Key] = $kv.Value }
+        foreach ($kv in (Get-DispatchInputs $cd.Package (Resolve-AgentId $cmdWf) $cmdWf -Thinking).GetEnumerator()) { $cmdInputs[$kv.Key] = $kv.Value }
         $nCmdRun = Build-CallWorkflow $cmdRun @(224, $cmdY) $idDispatch 'agent.sub_dispatch_agent' $cmdInputs
         [void]$openSplitNames.Add("$cmdRel split")
         $cmdChain = New-TelegramRelayChain $cmdRel @(448, $cmdY) "`$('$cmdRun').first().json.output" `
@@ -1164,7 +1168,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $agentRouteY = 80
     foreach ($ra in $AgentRoutingList) {
         $raWf   = "agent.$($ra.Name)"
-        $raId   = Resolve-Id $raWf
+        $raId   = Resolve-AgentId $raWf
         $raDesc = [string]$ra.Description
         foreach ($fk in @($ra.FallbackFor)) { $raDesc = $raDesc + ' ' + (Get-AgentFallbackSentence $fk) }
         $agentCallNodes += (New-AgentCall $raWf $raId $raDesc @(1600, $agentRouteY) $ra.Package)

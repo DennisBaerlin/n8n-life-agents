@@ -3477,7 +3477,9 @@
             "package": "core",
             "thinking": "loop",
             "audience": "all",
-            "empty_ok": "false"
+            "empty_ok": "false",
+            "agent": "guide",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -6102,6 +6104,26 @@
               "removed": false,
               "required": false,
               "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "agent",
+              "id": "agent",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "runtime",
+              "id": "runtime",
+              "removed": false,
+              "required": false,
+              "type": "string"
             }
           ],
           "value": {
@@ -6112,7 +6134,9 @@
             "package": "finance",
             "thinking": "",
             "audience": "adults",
-            "empty_ok": "false"
+            "empty_ok": "false",
+            "agent": "finance",
+            "runtime": ""
           }
         }
       },
@@ -6220,6 +6244,26 @@
               "removed": false,
               "required": false,
               "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "agent",
+              "id": "agent",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "runtime",
+              "id": "runtime",
+              "removed": false,
+              "required": false,
+              "type": "string"
             }
           ],
           "value": {
@@ -6230,7 +6274,9 @@
             "package": "finance",
             "thinking": "",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "finance_advisor",
+            "runtime": ""
           }
         }
       },
@@ -6464,6 +6510,26 @@
               "removed": false,
               "required": false,
               "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "agent",
+              "id": "agent",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "runtime",
+              "id": "runtime",
+              "removed": false,
+              "required": false,
+              "type": "string"
             }
           ],
           "value": {
@@ -6474,7 +6540,9 @@
             "package": "career",
             "thinking": "",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "career_advisor",
+            "runtime": ""
           }
         }
       },
@@ -6582,6 +6650,26 @@
               "removed": false,
               "required": false,
               "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "agent",
+              "id": "agent",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "runtime",
+              "id": "runtime",
+              "removed": false,
+              "required": false,
+              "type": "string"
             }
           ],
           "value": {
@@ -6592,7 +6680,9 @@
             "package": "estate",
             "thinking": "",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "estate_advisor",
+            "runtime": ""
           }
         }
       },
@@ -6700,6 +6790,26 @@
               "removed": false,
               "required": false,
               "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "agent",
+              "id": "agent",
+              "removed": false,
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "runtime",
+              "id": "runtime",
+              "removed": false,
+              "required": false,
+              "type": "string"
             }
           ],
           "value": {
@@ -6710,7 +6820,9 @@
             "package": "paperless",
             "thinking": "",
             "audience": "adults",
-            "empty_ok": "false"
+            "empty_ok": "false",
+            "agent": "paperless_assistant",
+            "runtime": ""
           }
         }
       },
@@ -6742,7 +6854,9 @@
             "package": "finance",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "false"
+            "empty_ok": "false",
+            "agent": "finance",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -6890,7 +7004,9 @@
             "package": "estate",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "estate_advisor",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -7038,7 +7154,9 @@
             "package": "career",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "career_advisor",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -7607,7 +7725,9 @@
             "package": "finance",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "finance_advisor",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -7981,7 +8101,9 @@
             "package": "career",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "career_advisor",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -8355,7 +8477,9 @@
             "package": "core",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "false"
+            "empty_ok": "false",
+            "agent": "monitor",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -8824,7 +8948,9 @@
             "package": "career",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "career_advisor",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -9170,7 +9296,9 @@
             "package": "estate",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "estate_advisor",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -9516,7 +9644,9 @@
             "package": "finance",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "finance_advisor",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -9862,7 +9992,9 @@
             "package": "finance",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "false"
+            "empty_ok": "false",
+            "agent": "finance",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -10327,7 +10459,9 @@
             "package": "finance",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "false"
+            "empty_ok": "false",
+            "agent": "finance",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -10453,7 +10587,9 @@
             "package": "finance",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "false"
+            "empty_ok": "false",
+            "agent": "finance",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -10727,7 +10863,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Abgabe-Netz: nur wenn jede Spezialisten-Antwort dieses Laufs abgibt. Eine gueltige leere Antwort (Karte) oder NO_REPLY ohne Abgabe ist eine\n// Antwort ohne Abgabe. ran = jeder gerufene Spezialist, auch mit leerer Antwort (kein zweiter Lauf im selben Zug).\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst split = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst pick = ((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":true},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\",\"choices\":false},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); });\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nconst bare = (tool) => String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst ran = [];\nlet answered = false;\nlet last = null;\nfor (const st of steps) {\n  const from = bare(st && st.action && st.action.tool);\n  ran.push(from);\n  const t = textOf(st && st.observation);\n  const s = split(t.split('\\n').filter((l) => !NOREPLY_RE.test(l)).join('\\n'));\n  if (s.hand) s.text = s.sentence;   // nur der erste Satz geht weiter\n  if (!s.hand && t.split('\\n').some((l) => NOREPLY_RE.test(l))) { answered = true; continue; }\n  if (!t.trim()) { if (emptyOk(st && st.observation)) answered = true; continue; }\n  if (s.hand) last = { from, target: s.target, text: s.text, raw: t }; else answered = true;\n}\n// Der Router selbst schrieb Satz und Abgabe-Zeile, statt das Ziel zu rufen (kein Schritt): dasselbe Netz, ohne Abgebenden.\nconst own = steps.length ? null : split(String(a.output || ''));\nif (own && own.cut) last = { from: '', target: own.target, text: own.sentence, raw: '' };\nconst handGo = (last && !answered) ? pick(last.from, last.target, ran) : null;\n// Datei-Netz: der Workflow selbst hat eine Datei markiert (Foto-/Dokument-Zweig lief) und kein Route-Werkzeug lief, auch nicht vor\n// einer Schrittgrenze (isExecuted statt intermediateSteps: die fehlen an der Grenze). Kein Inhalt wird geprueft.\nconst executed = (n) => { try { return $(n).isExecuted === true; } catch (e) { return false; } };\nconst fileGo = (!handGo && \"finance\" && [\"Chat message normalization photo\",\"Chat message normalization document\"].some(executed) && ![\"Call \\u0027agent.finance\\u0027\",\"Call \\u0027agent.finance_advisor\\u0027\",\"Call \\u0027agent.monitor\\u0027\",\"Call \\u0027agent.guide\\u0027\",\"Call \\u0027agent.career_advisor\\u0027\",\"Call \\u0027agent.estate_advisor\\u0027\",\"Call \\u0027agent.paperless_assistant\\u0027\"].some(executed)) ? pick('', \"finance\", []) : null;\nconst go = handGo || fileGo;\nreturn [{ json: Object.assign({ net: !!go, file_net: !!fileGo, from_agent: (handGo && last.from) ? 'agent.' + last.from : '', sentence: handGo ? last.text : '', from_output: handGo ? last.raw : '', router_handover: !!(handGo && own && own.cut), self_key: go ? ('callagent' + go.name).replace(/[^a-z0-9]/g, '') : '', net_tool: go ? 'Call_agent_' + go.name + '_' : '', agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
+        "jsCode": "// Abgabe-Netz: nur wenn jede Spezialisten-Antwort dieses Laufs abgibt. Eine gueltige leere Antwort (Karte) oder NO_REPLY ohne Abgabe ist eine\n// Antwort ohne Abgabe. ran = jeder gerufene Spezialist, auch mit leerer Antwort (kein zweiter Lauf im selben Zug).\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst split = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst pick = ((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"runtime\":\"\",\"choices\":true},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"runtime\":\"\",\"choices\":true},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"runtime\":\"\",\"choices\":false},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\",\"runtime\":\"\",\"choices\":false},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"runtime\":\"\",\"choices\":true},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"runtime\":\"\",\"choices\":true},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"runtime\":\"\",\"choices\":false}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); });\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nconst bare = (tool) => String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst ran = [];\nlet answered = false;\nlet last = null;\nfor (const st of steps) {\n  const from = bare(st && st.action && st.action.tool);\n  ran.push(from);\n  const t = textOf(st && st.observation);\n  const s = split(t.split('\\n').filter((l) => !NOREPLY_RE.test(l)).join('\\n'));\n  if (s.hand) s.text = s.sentence;   // nur der erste Satz geht weiter\n  if (!s.hand && t.split('\\n').some((l) => NOREPLY_RE.test(l))) { answered = true; continue; }\n  if (!t.trim()) { if (emptyOk(st && st.observation)) answered = true; continue; }\n  if (s.hand) last = { from, target: s.target, text: s.text, raw: t }; else answered = true;\n}\n// Der Router selbst schrieb Satz und Abgabe-Zeile, statt das Ziel zu rufen (kein Schritt): dasselbe Netz, ohne Abgebenden.\nconst own = steps.length ? null : split(String(a.output || ''));\nif (own && own.cut) last = { from: '', target: own.target, text: own.sentence, raw: '' };\nconst handGo = (last && !answered) ? pick(last.from, last.target, ran) : null;\n// Datei-Netz: der Workflow selbst hat eine Datei markiert (Foto-/Dokument-Zweig lief) und kein Route-Werkzeug lief, auch nicht vor\n// einer Schrittgrenze (isExecuted statt intermediateSteps: die fehlen an der Grenze). Kein Inhalt wird geprueft.\nconst executed = (n) => { try { return $(n).isExecuted === true; } catch (e) { return false; } };\nconst fileGo = (!handGo && \"finance\" && [\"Chat message normalization photo\",\"Chat message normalization document\"].some(executed) && ![\"Call \\u0027agent.finance\\u0027\",\"Call \\u0027agent.finance_advisor\\u0027\",\"Call \\u0027agent.monitor\\u0027\",\"Call \\u0027agent.guide\\u0027\",\"Call \\u0027agent.career_advisor\\u0027\",\"Call \\u0027agent.estate_advisor\\u0027\",\"Call \\u0027agent.paperless_assistant\\u0027\"].some(executed)) ? pick('', \"finance\", []) : null;\nconst go = handGo || fileGo;\nreturn [{ json: Object.assign({ net: !!go, file_net: !!fileGo, from_agent: (handGo && last.from) ? 'agent.' + last.from : '', sentence: handGo ? last.text : '', from_output: handGo ? last.raw : '', router_handover: !!(handGo && own && own.cut), self_key: go ? ('callagent' + go.name).replace(/[^a-z0-9]/g, '') : '', net_tool: go ? 'Call_agent_' + go.name + '_' : '', agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -10789,6 +10925,8 @@
             "package": "={{ String($('Handover check').first(0).json.package || '') }}",
             "audience": "={{ String($('Handover check').first(0).json.audience || '') }}",
             "empty_ok": "={{ String($('Handover check').first(0).json.empty_ok || '') }}",
+            "runtime": "={{ String($('Handover check').first(0).json.runtime || '') }}",
+            "agent": "={{ String($('Handover check').first(0).json.name || '') }}",
             "thinking": "loop"
           },
           "matchingColumns": [],
@@ -10912,7 +11050,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const i = $input.first().json || {};\nconst from = String(i.from_agent || '').replace(/^agent\\./, '');\nconst go = (((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":true},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\",\"choices\":false},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); }))(from, String(i.target || ''), [from]);\nreturn [{ json: Object.assign({ net: !!go, from_agent: String(i.from_agent || ''), sentence: String(i.sentence || ''), cut: i.cut === true, rest: String(i.rest || ''), arm_task: String(i.arm_task || ''), agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
+        "jsCode": "const i = $input.first().json || {};\nconst from = String(i.from_agent || '').replace(/^agent\\./, '');\nconst go = (((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"runtime\":\"\",\"choices\":true},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"runtime\":\"\",\"choices\":true},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"runtime\":\"\",\"choices\":false},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\",\"runtime\":\"\",\"choices\":false},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"runtime\":\"\",\"choices\":true},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"runtime\":\"\",\"choices\":true},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"runtime\":\"\",\"choices\":false}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); }))(from, String(i.target || ''), [from]);\nreturn [{ json: Object.assign({ net: !!go, from_agent: String(i.from_agent || ''), sentence: String(i.sentence || ''), cut: i.cut === true, rest: String(i.rest || ''), arm_task: String(i.arm_task || ''), agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -10974,6 +11112,8 @@
             "package": "={{ String($('Button handover check').first(0).json.package || '') }}",
             "audience": "={{ String($('Button handover check').first(0).json.audience || '') }}",
             "empty_ok": "={{ String($('Button handover check').first(0).json.empty_ok || '') }}",
+            "runtime": "={{ String($('Button handover check').first(0).json.runtime || '') }}",
+            "agent": "={{ String($('Button handover check').first(0).json.name || '') }}",
             "thinking": "loop"
           },
           "matchingColumns": [],
@@ -11836,7 +11976,9 @@
             "package": "estate",
             "thinking": "loop",
             "audience": "adults",
-            "empty_ok": "true"
+            "empty_ok": "true",
+            "agent": "estate_advisor",
+            "runtime": ""
           },
           "matchingColumns": [],
           "schema": [],

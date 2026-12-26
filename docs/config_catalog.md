@@ -199,6 +199,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `burst_quiet_ms` | `1000` | integer >= 1 | So viele Millisekunden Ruhe wartet der neue Dienst nach der letzten Nachricht, bevor er antwortet. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `burst_sent_gap_s` | `3` | integer >= 1 | Mehr als so viele Sekunden auseinander geschriebene Nachrichten werden einzeln beantwortet. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `failed_window_s` | `86400` | integer >= 3600 | So viele Sekunden zurück zählt der Zustandsbericht gescheiterte Läufe des neuen Dienstes. | packages/core/db/migrations/R__fn_kern_status.sql |
+| `kern_packages` | `none` | string | Pakete, deren Assistenten im neuen Dienst laufen (Kommaliste, z. B. career,estate; none = keins). | agent.sub_dispatch_agent / Runtime |
 | `run_content_days` | `14` | integer >= 1 | Nach so vielen Tagen werden die Inhalte beendeter Läufe geleert; Zahlen und Zeitpunkte bleiben. | packages/core/db/migrations/R__fn_run_prune.sql |
 | `schedule_valid_s` | `120` | integer >= 1 | So viele Sekunden nach der geplanten Zeit startet eine Aufgabe noch; danach fällt sie aus. | packages/core/db/migrations/R__fn_schedule_claim.sql |
 | `uncollected_after_s` | `90` | integer 60..600 | So viele Sekunden wartet der neue Dienst auf n8n, bevor er eine fertige Antwort selbst schickt. | packages/core/db/migrations/R__fn_run_collect.sql |

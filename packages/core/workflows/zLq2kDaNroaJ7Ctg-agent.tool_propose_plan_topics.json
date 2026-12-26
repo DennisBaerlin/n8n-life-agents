@@ -22,6 +22,9 @@
               "name": "more_in_part"
             },
             {
+              "name": "full_review"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -41,7 +44,7 @@
         "operation": "executeQuery",
         "query": "=SELECT agent.fn_advisor_propose_topics($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ domain: String($('Start').item.json.domain || ''), chat_id: String($('Start').item.json.chat_id || ''), section_key: String($('Start').item.json.section_key || ''), topics: $('Start').item.json.topics, one_card: String($('Start').item.json.one_card === true || String($('Start').item.json.one_card).toLowerCase() === 'true'), more_in_part: String($('Start').item.json.more_in_part === true || String($('Start').item.json.more_in_part).toLowerCase() === 'true') }) }}"
+          "queryReplacement": "={{ JSON.stringify({ domain: String($('Start').item.json.domain || ''), chat_id: String($('Start').item.json.chat_id || ''), section_key: String($('Start').item.json.section_key || ''), topics: $('Start').item.json.topics, one_card: String($('Start').item.json.one_card === true || String($('Start').item.json.one_card).toLowerCase() === 'true'), more_in_part: String($('Start').item.json.more_in_part === true || String($('Start').item.json.more_in_part).toLowerCase() === 'true'), full_review: String($('Start').item.json.full_review === true || String($('Start').item.json.full_review).toLowerCase() === 'true') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",

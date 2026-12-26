@@ -165,6 +165,8 @@ BEGIN
     ('__fc__','p','active',1,'{"household_basics":{"topics":[{"topic":"H","content":"Haushalt bleibt."}]},"goals_triggers":{"topics":[{"topic":"Z","content":"alt"}]}}', now() - interval '9 days'),
     ('__fc__','p','draft',2,'{"goals_triggers":{"topics":[{"topic":"Z","content":"neu"}]}}', now() - interval '1 day');
   INSERT INTO agent.handoff_tasks (domain,package,person_id,section_key,topic,kind,text) VALUES ('__fc__','finance','erika','goals_triggers','Z','other','t');
+  -- die Schlusspruefung mit Punkten gibt es zu einem gueltigen Plan nur beim ausdruecklich gewuenschten ganzen Durchgang
+  UPDATE agent.advisor_plans SET full_review = true WHERE domain = '__fc__' AND status = 'draft';
   r := agent.fn_advisor_record_check_findings('{"domain":"__fc__","chat_id":"111","findings":[{"category":"missing","ref_a":{"section_key":"household_basics","topic":"H"},"quote_a":"Haushalt bleibt.","question":"Stimmt das?"}]}');
   IF ((r->>'ok')::boolean IS NOT TRUE OR (r->'counts'->>'missing_part')::int <> 0) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [aufgefuellt]: %', r; END IF;
   IF (NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE payload->>'role' = 'overview' AND card::text LIKE '%check_step_enter", "kind": "row", "params": {"n": 1}%')) IS NOT FALSE THEN

@@ -49,6 +49,7 @@ INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
     ('choice',  'core.fn_prompt_answer_choice',   'core', 'supersede'),
     ('topic',   'agent.fn_prompt_answer_topic',   'core', 'resend'),
     ('finding', 'agent.fn_prompt_answer_finding', 'core', 'resend'),
+    ('plan_change', 'agent.fn_prompt_answer_plan_change', 'core', 'resend'),
     ('hint',    'core.fn_prompt_answer_hint',     'core', 'resend')
 ON CONFLICT (kind) DO UPDATE SET answer_fn = excluded.answer_fn, package = excluded.package, on_reply = excluded.on_reply,
                                  updated_at = now();

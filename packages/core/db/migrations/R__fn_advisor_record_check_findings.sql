@@ -11,7 +11,8 @@
 --     einer von beiden ist Pflicht}}.
 --   Pruefung vor jedem Write: Entwurf der Domaene (Personen-Regel wie fn_advisor_save_section, Schreibrecht ueber
 --     agent.fn_check_write_permission) -> sonst no_draft bzw. no_permission; je Fund invalid_finding {index}, quote_not_found
---     {index}, proposal_rejected {index, save_code, reason} (Probelauf von fn_advisor_save_section, zurueckgerollt).
+--     {index}, proposal_rejected {index, save_code, reason} (Probelauf von fn_advisor_save_section, zurueckgerollt). Kleine Aenderung
+--     am gueltigen Plan (core.fn_advisor_progress, Phase change) -> small_change: dort gibt es nur die eine Frage.
 --   Durchgang = hoechster bisheriger + 1, hoechstens core.config advisor.check_max_passes (Default 2), sonst
 --     check_passes_exhausted. Wartende/offene Zeilen eines frueheren Durchgangs werden superseded.
 --   Stapel (ein batch): Uebersicht (ord 0, payload.role overview, Knoepfe go/pause, Zaehlwerte je Art; im letzten
@@ -20,7 +21,7 @@
 --     Knoepfe accept (nur mit Vorschlag) / keep / note). payload je Punkt: {pass, category, text (<= 300, fuer die
 --     Version), ref_a, quote_a, ref_b, quote_b, proposal, question, section_key, open_point_id, label}.
 --   Rueckgabe {ok:true, pass, last_pass, counts {contradiction, missing, missing_part, open_point}, prompt_ids} |
---     {ok:false, code, reason[, index | max]}; codes invalid_input, no_permission, no_draft, invalid_finding, quote_not_found,
+--     {ok:false, code, reason[, index | max]}; codes invalid_input, no_permission, no_draft, small_change, invalid_finding, quote_not_found,
 --     proposal_rejected, check_passes_exhausted {max}.
 --   Familie: agent.fn_prompt_answer_finding(p) = answer_fn der Art finding. Uebersicht: go -> next (ohne Punkte:
 --     continue mit Auftrag "veroeffentlichen"), pause -> none (die Punkte warten, bis der Berater wieder antwortet,
@@ -40,17 +41,14 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     v_domain text := NULLIF(btrim(COALESCE(p->>'domain', '')), '');
-    v_chat   text := COALESCE(p->>'chat_id', '');
+    v_chat   text := COALESCE(p->>'chat_id', '');   -- clone-lint: ok nur dieselben Eingaben, die Logik ist eine andere
     v_dom    text;
     v_agent  text;
     v_pkg    text;
-    v_ctx    text;
-    v_scope  text;
-    v_perm   text;
+    v_draft  jsonb;
     v_target text;
     v_pid    text;
     v_lang   text;
-    v_err    text;
     v_plan   agent.advisor_plans%ROWTYPE;
     v_list   jsonb;
     v_f      jsonb;
@@ -72,26 +70,23 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'invalid_input', 'reason', 'domain and chat_id are required');
     END IF;
     v_dom := regexp_replace(v_domain, '^__e2e_(.+)__$', '\1');
-    SELECT a.advisor_agent, a.package, a.plan_context INTO v_agent, v_pkg, v_ctx FROM core.advisors a WHERE a.domain = v_dom;
-    v_ctx := COALESCE(v_ctx, v_domain || '_planning');
-    SELECT cs.scope, cs.write_permission INTO v_scope, v_perm FROM core.context_scopes cs WHERE cs.context_name = v_ctx;
+    SELECT a.advisor_agent, a.package INTO v_agent, v_pkg FROM core.advisors a WHERE a.domain = v_dom;
     v_pid := core.fn_chat_person(v_chat)->>'person_id';
-    IF COALESCE(v_scope, 'household') = 'per_user' THEN
-        v_target := v_pid;
-        IF v_target IS NULL THEN
-            RETURN jsonb_build_object('ok', false, 'code', 'no_draft', 'reason', 'cannot resolve person for per-user plan');
-        END IF;
+    v_draft := agent.fn_advisor_own_draft(v_domain, v_chat);
+    IF (v_draft->>'ok')::boolean IS NOT TRUE THEN
+        RETURN v_draft;
     END IF;
-    v_err := agent.fn_check_write_permission(COALESCE(v_perm, 'owner_only'), v_chat, v_target);
-    IF v_err IS NOT NULL THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'no_permission', 'reason', v_err);
-    END IF;
-    SELECT * INTO v_plan FROM agent.advisor_plans
-     WHERE domain = v_domain AND person_id IS NOT DISTINCT FROM v_target AND status = 'draft' FOR UPDATE;
-    IF NOT FOUND OR v_agent IS NULL OR v_pid IS NULL THEN
+    v_target := v_draft->>'target';
+    SELECT * INTO v_plan FROM agent.advisor_plans WHERE id = (v_draft->>'plan_id')::int;
+    IF v_agent IS NULL OR v_pid IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'no_draft', 'reason', 'there is no plan draft to check');
     END IF;
     v_plan.interview_state := agent.fn_advisor_fill_draft(v_plan.id);   -- sonst meldete ein alter Entwurf Uebernommenes als fehlend
+    IF core.fn_advisor_progress(jsonb_build_object('domain', v_domain, 'chat_id', v_chat))->>'phase' = 'change' THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'small_change', 'reason', 'this is a small change to the published plan, there is no walk through '
+            || 'check points: compare only the changed topics with the rest of the plan; settle a real contradiction with a corrected topic or one '
+            || 'question, then call tool_publish_plan with check_findings');
+    END IF;
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
     BEGIN
         v_list := core.fn_jsonb_list(p->'findings');
@@ -305,12 +300,9 @@ BEGIN
     IF v_key = 'accept' AND jsonb_typeof(v_pay->'proposal') = 'object' THEN
         v_r := agent.fn_advisor_save_section(jsonb_build_object('domain', v_domain, 'chat_id', v_chat) || (v_pay->'proposal'));
         IF (v_r->>'ok')::boolean IS NOT TRUE THEN
-            UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_id;
-            RETURN jsonb_build_object('ok', false, 'reason', 'save_failed',
-                'toast', core.fn_ui_text('core.toast.prompt_save_failed', v_lang), 'then', 'continue',
-                'continue', jsonb_build_object('agent', v_row->>'agent', 'as', 'task',
-                    'text', format('Saving the proposal of check point "%s" failed (%s): %s Propose a corrected change for this point.',
-                                   v_pay->>'text', COALESCE(v_r->>'code', 'rejected'), v_r->>'reason')));
+            RETURN agent.fn_prompt_save_failed(v_id, v_lang,
+                format('Saving the proposal of check point "%s" failed (%s): %s Propose a corrected change for this point.',
+                       v_pay->>'text', COALESCE(v_r->>'code', 'rejected'), v_r->>'reason'));
         END IF;
         UPDATE agent.chat_prompts SET payload = payload || '{"outcome":"resolved","changed":true}' WHERE id = v_id;
         v_out := jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.accept_proposal_done', v_lang));

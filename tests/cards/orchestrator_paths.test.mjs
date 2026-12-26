@@ -61,3 +61,39 @@ test('Knopf-Quittung: eine zu alte Quittung (Telegram 400) stoppt keinen Lauf', 
   assert.ok(answers.length >= 10);
   assert.deepEqual(answers.filter((n) => n.onError !== 'continueRegularOutput').map((n) => n.name), []);
 });
+
+// Laufende: welcher Berater geantwortet hat und ob die Antwort mit einer Rueckfrage endet, entscheidet, ob eine wartende Karte kommt.
+const runExpr = (value, data) => new Function('$', `return (${String(value).replace(/^=\{\{/, '').replace(/\}\}$/, '')})`)((name) => {
+  const ran = Object.hasOwn(data, name);
+  const get = () => { if (!ran) throw new Error(`Node '${name}' hasn't been executed`); return { json: data[name] }; };
+  return { isExecuted: ran, first: get, get item() { return get(); } };
+});
+const input = (name, field) => node(name).parameters.workflowInputs.value[field];
+
+test('Karte am Laufende: nennt den Agenten der Antwort, auch wenn es nicht der Berater ist', () => {
+  assert.equal(runExpr(input('Send due prompt', 'agent'), { 'Relay compose': { answer_agent: 'agent.finance', body: 'Fertig.' } }), 'agent.finance');
+});
+test('Karte am Laufende: nach einem Tipp zaehlt der Berater, der weiterarbeitet', () => {
+  const data = { 'Dispatch callback': { result: { then: 'continue', continue: { agent: 'agent.finance_advisor' } } } };
+  assert.equal(runExpr(input('Send due prompt', 'agent'), data), 'agent.finance_advisor');
+});
+for (const [body, asked] of [['Welches Konto meinst du?', 'true'], ['Dein Kontostand stimmt.', 'false']]) {
+  test(`Karte am Laufende: "${body}" -> Rueckfrage offen: ${asked}`, () => {
+    assert.equal(runExpr(input('Send due prompt', 'asked'), { 'Relay compose': { body, open: false } }), asked);
+  });
+}
+
+const afterTap = (result, sent) => {
+  const data = { 'Dispatch callback': { result }, 'Prompt card': { sent } };
+  let next = targets('Prompt card', 0);
+  while (next.length === 1 && node(next[0]).type === 'n8n-nodes-base.if') next = targets(next[0], ifOut(next[0], data));
+  return next;
+};
+test('Plan-Aenderung uebernommen: die vereinbarten Eintraege folgen im selben Lauf', () => {
+  assert.deepEqual(afterTap({ then: 'next', rollout: true }, false), ['Run plan rollout']);
+  assert.equal(runExpr(input('Run plan rollout', 'skip'), { 'Dispatch callback': { result: {} }, 'Prompt card': { sent: false } }), 'false');
+});
+test('Plan-Aenderung uebernommen, aber die naechste Frage steht schon da: nichts darunter', () => {
+  assert.deepEqual(afterTap({ then: 'next', rollout: true }, true), []);
+});
+test('Anderer Tipp ohne Folge: der Lauf endet still', () => assert.deepEqual(afterTap({ then: 'next' }, false), []));

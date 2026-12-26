@@ -8,7 +8,7 @@
 # Darum kein HITL-Gate: das Werkzeug aendert den Plan nicht. domain ist beim Aufrufer fixer Binding-Input (nie $fromAI),
 # chat_id die Identitaet. Die Karte sendet der Orchestrator am Laufende (core.sub_send_chat_prompt).
 function Build-ProposePlanTopics {
-    $trig = Build-Trigger @('domain', 'section_key', 'topics', 'one_card', 'more_in_part')
+    $trig = Build-Trigger @('domain', 'section_key', 'topics', 'one_card', 'more_in_part', 'full_review')
 
     $S = "`$('Start').item.json"
     $run = Build-Pg 'Propose topics' @(220, 0) '=SELECT agent.fn_advisor_propose_topics($1::jsonb) AS r;' `
@@ -20,6 +20,7 @@ function Build-ProposePlanTopics {
             one_card    = "String($S.one_card === true || String($S.one_card).toLowerCase() === 'true')"
             # Weitere Themen desselben Teils folgen: nach dem letzten Tipp dieses Stapels bekommt der Berater den Auftrag, sie vorzuschlagen.
             more_in_part = "String($S.more_in_part === true || String($S.more_in_part).toLowerCase() === 'true')"
+            full_review  = "String($S.full_review === true || String($S.full_review).toLowerCase() === 'true')"
         })
     $ifOk = Build-If 'Proposed?' @(440, 0) '={{ ($json.r || {}).ok === true }}' 'true' 'equals' 'boolean'
     $ret = Build-Return @(660, -100) @(

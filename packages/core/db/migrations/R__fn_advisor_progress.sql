@@ -11,7 +11,12 @@
 --   phase: none (kein Plan) | talk (Entwurf, Teile offen) | check (alle Teile da, Schlusspruefung nicht abgeschlossen) |
 --     publish (letzter Durchgang ohne offene Zeile: weder ein Punkt noch spaeteres Speichern hat Themen geaendert,
 --     agent.fn_advisor_changed_after_check, oder advisor.check_max_passes erreicht) |
+--     change (kleine Aenderung an einem gueltigen Plan: eine Frage statt eines Durchgangs, agent.fn_advisor_propose_change) |
 --     enter (veroeffentlicht, vereinbarte Eintraege offen) | done.
+--   scope: whole = erster Plan, ganzer Durchgang auf Wunsch (advisor_plans.full_review) oder schon begonnene Schlusspruefung: nur selbst
+--     Besprochenes zaehlt als fertig. change = sonst: was der gueltige Plan traegt, gilt als besprochen. Fuellt der Entwurf dabei Teile,
+--     die dem gueltigen Plan fehlen, bleibt er bis zum letzten fehlenden Teil in talk; sonst ist die Phase change und current leer.
+--   changes {new, changed, removed}: Themen gegen den gueltigen Plan (agent.fn_advisor_plan_changes), nur in Phase change.
 --   mode: existing = es gibt einen aktiven Plan oder der Entwurf traegt einen Alt-Text (legacy_content), sonst fresh.
 --   check {pass, total, done}: Prüfpunkte (Art finding ohne Uebersicht) des letzten Durchgangs am Entwurf.
 --   handoffs {total, done, deferred}: vereinbarte Aufgaben der Domaene seit Anlage der aktuellen Plan-Zeile (im Entwurf samt planned; ohne
@@ -28,7 +33,7 @@
 --   stage_boundary (der naechste offene Teil ist der erste einer Etappe und die vorige ist fertig; bei einer Etappe nie),
 --   current = der naechste offene Teil {n, stage, section_key, annex?, slot?} (erstes offenes in Folge, kein gespeicherter Fokus),
 --   parts [{key, stage, state done|current|open, headline (erstes Thema), annex?, slot?}] in Folge.
---   Eingabe p: {domain, chat_id}. Rueckgabe {ok:true, mode, phase, parts_total, parts_done, current_key, open_points, check,
+--   Eingabe p: {domain, chat_id}. Rueckgabe {ok:true, mode, scope, changes, phase, parts_total, parts_done, current_key, open_points, check,
 --   handoffs, rollout_next, stages, stage_current, stage_boundary, current, parts} | {ok:false, reason} (unaufgeloester Absender, fehlende Domaene,
 --   persoenlicher Plan aus Frei-SQL).
 --   SECURITY DEFINER (liest agent.*), STABLE, search_path gepinnt; EXECUTE core_ro (util_create_core_ro.sql) + Host-Cred.
@@ -71,6 +76,8 @@ DECLARE
     v_who     text;
     v_pid     text;
     v_reg     jsonb;
+    v_whole   boolean;
+    v_change  boolean := false;
 BEGIN
     IF v_domain IS NULL OR NOT core.fn_chat_id_ok(v_chat) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'domain and chat_id are required');
@@ -94,16 +101,28 @@ BEGIN
     v_state := COALESCE(v_draft.interview_state, v_active.interview_state, '{}'::jsonb);
     v_since := COALESCE(v_draft.created_at, v_active.created_at);
 
+    SELECT max((c.payload->>'pass')::int) INTO v_pass FROM agent.chat_prompts c
+     WHERE c.plan_id = v_draft.id AND c.kind = 'finding' AND c.status <> 'superseded';
+    v_whole := v_active.id IS NULL OR COALESCE(v_draft.full_review, false) OR v_pass IS NOT NULL;
+
     v_parts := core.fn_advisor_parts(v_domain);
     SELECT COALESCE(jsonb_agg(e ORDER BY (e->>'n')::int), '[]'::jsonb) INTO v_done
       FROM jsonb_array_elements(v_parts) e
      WHERE (jsonb_typeof(v_state->(e->>'section_key')->'topics') = 'array'
             AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_state->(e->>'section_key')->'topics') t
-                         WHERE v_draft.id IS NULL OR t->'carried' IS DISTINCT FROM 'true'::jsonb))
+                         WHERE v_draft.id IS NULL OR NOT v_whole OR t->'carried' IS DISTINCT FROM 'true'::jsonb))
         OR (btrim(COALESCE(v_state->(e->>'section_key')->>'content', '')) <> ''
-            AND (v_draft.id IS NULL OR v_state->(e->>'section_key')->'carried' IS DISTINCT FROM 'true'::jsonb));
+            AND (v_draft.id IS NULL OR NOT v_whole OR v_state->(e->>'section_key')->'carried' IS DISTINCT FROM 'true'::jsonb))
+        -- ein Entwurf von vor dem Auffuellen traegt den gueltigen Plan noch nicht
+        OR (NOT v_whole AND core.fn_advisor_part_filled(v_active.interview_state, e->>'section_key'));
     SELECT e INTO v_cur FROM jsonb_array_elements(v_parts) e WHERE NOT (v_done @> jsonb_build_array(e))
      ORDER BY (e->>'n')::int LIMIT 1;
+    v_change := v_draft.id IS NOT NULL AND NOT v_whole
+        AND (v_cur IS NULL OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_done) e
+                                           WHERE NOT core.fn_advisor_part_filled(v_active.interview_state, e->>'section_key')));
+    IF v_change THEN
+        v_cur := NULL;
+    END IF;
 
     SELECT COALESCE(jsonb_agg(jsonb_build_object('key', s.stage, 'parts_total', s.t, 'parts_done', s.d, 'done', s.t = s.d) ORDER BY s.first_n), '[]'::jsonb)
       INTO v_stages
@@ -117,8 +136,6 @@ BEGIN
     END IF;
 
     IF v_draft.id IS NOT NULL THEN
-        SELECT max((c.payload->>'pass')::int) INTO v_pass FROM agent.chat_prompts c
-         WHERE c.plan_id = v_draft.id AND c.kind = 'finding' AND c.status <> 'superseded';
         SELECT count(*), count(*) FILTER (WHERE c.status = 'answered'),
                bool_or(c.status IN ('queued', 'open')), bool_or(COALESCE((c.payload->>'changed')::boolean, false))
           INTO v_total, v_ok, v_openchk, v_changed
@@ -140,6 +157,7 @@ BEGIN
 
     v_phase := CASE
         WHEN v_draft.id IS NULL AND v_active.id IS NULL THEN 'none'
+        WHEN v_change THEN 'change'
         WHEN v_draft.id IS NOT NULL AND v_cur IS NOT NULL THEN 'talk'
         WHEN v_draft.id IS NOT NULL AND (v_pass IS NULL OR v_openchk OR (COALESCE(v_changed, false) AND v_pass < v_max)) THEN 'check'
         WHEN v_draft.id IS NOT NULL THEN 'publish'
@@ -173,7 +191,9 @@ BEGIN
                                  WHERE btrim(COALESCE(s.value->>'legacy_content', '')) <> '')
                    THEN 'existing' ELSE 'fresh' END;
 
-    RETURN jsonb_build_object('ok', true, 'mode', v_mode, 'phase', v_phase,
+    RETURN jsonb_build_object('ok', true, 'mode', v_mode, 'phase', v_phase, 'scope', CASE WHEN v_whole THEN 'whole' ELSE 'change' END,
+        'changes', CASE WHEN v_change AND v_draft.base_plan_id IS NOT NULL
+                        THEN agent.fn_advisor_plan_changes(v_draft.id) - 'first' - 'text' END,
         'parts_total', jsonb_array_length(v_parts), 'parts_done', jsonb_array_length(v_done),
         'current_key', v_cur->>'section_key',
         'open_points', (SELECT count(*) FROM core.fn_plan_open_points(v_state) o WHERE NOT o.resolved),
@@ -192,6 +212,16 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_advisor_progress(jsonb) FROM public;
+
+-- core.fn_advisor_part_filled(p_state, p_key): traegt der Plan-Stand zu diesem Teil ein Thema oder einen Abschnitts-Text? (nie NULL)
+CREATE OR REPLACE FUNCTION core.fn_advisor_part_filled(p_state jsonb, p_key text)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT COALESCE(btrim(COALESCE(p_state->p_key->>'content', '')) <> ''
+                    OR (jsonb_typeof(p_state->p_key->'topics') = 'array' AND p_state->p_key->'topics' <> '[]'::jsonb), false);
+$$;
 
 -- ============================================================
 -- core.fn_advisor_parts(p_domain) — Hilfs-fn derselben Familie: die Teile eines Plan-Gespraechs in Reihenfolge, mit Etappe (READ)

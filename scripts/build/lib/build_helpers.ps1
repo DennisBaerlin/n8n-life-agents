@@ -638,14 +638,13 @@ function New-AdvisorConversationRead {
     $n
 }
 
-# JS-Ausdruck (ohne ={{ }}) fuer das Ende des System-Prompts: '' oder Zeilen progress (mit '| next <schritt>' aus rollout_next) /
-# open_prompt / open_points / other_plans / review_block (core.fn_advisor_review_block; nur mit -ReviewBlock, wenn der Prompt daily_check erklaert). Die offene
-# Frage nur, wenn sie diesem Agenten gehoert ($AgentName = Wert von agent.chat_prompts.agent).
+# JS-Ausdruck (ohne ={{ }}) fuer das Ende des System-Prompts: '' oder die Zeilen progress / open_prompt / open_points / other_plans / review_block
+# (nur mit -ReviewBlock, wenn der Prompt daily_check erklaert). Die offene Frage nur, wenn sie diesem Agenten gehoert ($AgentName).
 function Get-AdvisorConversationHeadJs([string]$AgentName, [string]$ReadNode = 'Advisor conversation read') {
     return "(() => { const r = `$('$ReadNode').item.json || {}; " +
         "const j = (v) => { if (typeof v !== 'string') { return v; } try { return JSON.parse(v); } catch (e) { return null; } }; " +
         "const pr = j(r.progress) || {}; const op = j(r.open_prompt); const pts = j(r.open_points); const out = []; " +
-        "if (pr.ok === true) { const cur = pr.current || null; out.push('progress: ' + (cur && cur.n ? 'part ' + cur.n + ' of ' + (pr.parts_total || 0) + ' (' + cur.section_key + ')' : 'all ' + (pr.parts_total || 0) + ' parts present') + ' | ' + (pr.parts_done || 0) + ' done | mode ' + pr.mode + ' | phase ' + pr.phase + (pr.rollout_next ? ' | next ' + pr.rollout_next : '')); } " +
+        "if (pr.ok === true) { const cur = pr.current || null; const ch = pr.changes || {}; const chg = [].concat(ch.new || [], ch.changed || [], ch.removed || []); out.push('progress: ' + (pr.phase === 'change' ? 'small change to the published plan' + (chg.length ? ' (' + chg.map(t => JSON.stringify(String(t))).join(', ') + ')' : '') : cur && cur.n ? 'part ' + cur.n + ' of ' + (pr.parts_total || 0) + ' (' + cur.section_key + ')' : 'all ' + (pr.parts_total || 0) + ' parts present') + (pr.phase === 'change' ? '' : ' | ' + (pr.parts_done || 0) + ' done') + ' | mode ' + pr.mode + ' | phase ' + pr.phase + (pr.rollout_next ? ' | next ' + pr.rollout_next : '')); } " +
         "if (op && op.id && String(op.agent || '') === '$AgentName') { out.push('open_prompt: ' + op.kind + ' ' + JSON.stringify(String(op.label || '')) + ' (' + op.id + ')'); } " +
         "if (Array.isArray(pts) && pts.length) { out.push('open_points: ' + pts.map(o => '[' + o.id + '] ' + o.text).join('; ')); } " +
         "if (r.other_plans) { out.push('other_plans: ' + String(r.other_plans)); } if (r.review_block) { out.push(String(r.review_block)); } " +
@@ -672,6 +671,7 @@ function New-AdvisorPlanToolNodes {
             ,@('topics', 'JSON array string of 1-8 topic objects of this part, fields as in the tool description', 'string')
             ,@('one_card', 'true = all topics on one card (going through an existing plan); false = one card per topic', 'boolean')
             ,@('more_in_part', 'true = this part gets further topics in a later proposal (it is not complete with these cards); false = these cards complete the part', 'boolean')
+            ,@('full_review', 'true only when the user explicitly asked to go through the whole published plan part by part; false for every other change', 'boolean', 'false')
         ) ([ordered]@{ domain = $DomainExpr }) $ProposePos -StartNode $StartNode
     $record = New-AdvisorToolNode 'tool_record_check_findings' (Resolve-CoreServiceAlias 'core:record_check_findings' $ServiceMap) `
         'Record the findings of ONE final-check pass over the whole draft: every real contradiction between two topics (or against the data) and every topic covered only halfway. The database adds open points and missing parts itself, brings an overview and then one card per point, and asks you for a second (last) pass only when a point changed topics. Write nothing about the findings in the chat, never count or number them. Each finding: category contradiction|missing, ref_a {"section_key":"...","topic":"..."} and quote_a (max 300 characters); for a contradiction also ref_b and quote_b. quote_a/quote_b: copy a short passage character for character from that topic text (same case, punctuation and umlauts; never paraphrase or translate). ref.topic is required whenever the part has topics and must be that topic exact name; then proposal (the changed topic: section_key, topic, content and the other topic fields) or question (max 300 characters). [] when nothing was found. ok:false invalid_finding or quote_not_found with index: fix that finding and call again; check_passes_exhausted: no further pass, offer to publish; no_draft: there is nothing to check.' `

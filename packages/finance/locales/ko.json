@@ -1198,7 +1198,7 @@
   "finance.note.statement_returned_open": "“{name}”({amount})이 {paid}에 출금되었다가 {back}에 되돌아왔어요. 아무것도 기록하지 않고 미납 상태로 둘게요.",
   "finance.note.statement_returned_reopened": "“{name}”({amount})이 {back}에 되돌아왔어요. 아무것도 기록하지 않고 미납 상태로 둘게요.",
   "finance.note.statement_returned_paid": "“{name}”({amount}): 출금 한 건이 {back}에 되돌아왔어요. 결제는 한 번만 기록할게요.",
-  "finance.note.statement_returned_earlier": "⚠️ {paid}의 “{name}”({amount})은 이미 기록되어 있지만 {back}에 되돌아왔어요. 아직 여기서 확인하지 마세요. 먼저 {paid}의 기록을 취소한 다음 명세서를 다시 보내 주세요. 이미 확인했다면 먼저 명세서를 되돌려 주세요.",
+  "finance.note.statement_returned_earlier": "⚠️ {paid}의 “{name}”({amount})은 이미 기록되어 있지만 {back}에 되돌아왔어요. 아직 여기서 확인하지 말고 먼저 {paid}의 기록을 취소한 다음 명세서를 다시 보내 주세요. 이미 확인했다면 먼저 명세서를 되돌려 주세요.",
   "finance.note.statement_returned_unclear": "{back}에 {amount}이 되돌아왔어요. 어느 결제인지 알 수 없어요({names}). 입금으로 계산하며 계좌 잔액은 맞아요.",
   "finance.note.statement_shares_replaced": "{date} “{name}”: 은행 수량은 {old}주가 아니라 {new}주예요. 은행 수량으로 바꿀게요.",
   "finance.note.statement_shares_kept": "{date} “{name}”: 은행 수량은 {old}주가 아니라 {new}주예요. 매도 내역과 보유 수량이 맞지 않게 되므로 {old}주를 그대로 둘게요.",

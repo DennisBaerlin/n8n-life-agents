@@ -36,7 +36,7 @@ Drei Blickwinkel: wie stark die Nachfrage nach deiner Zielrolle in deiner Region
 
 ## "Kann ich mir den Wechsel leisten?"
 
-Die sogenannte Runway-Frage: wie viele Monate trägt dein Geldpolster, falls die neue Stelle in der Probezeit endet? Dafür liest der Coach — rein lesend — deinen aktuellen Kontostand und deine monatlichen Ausgaben beim [Buchhalter](buchhalter.html) und rechnet die Dauer deiner Probezeit dagegen. Das Ergebnis erscheint als Zeile im Plan. Ist das Finanzpaket nicht eingerichtet, sagt der Coach das offen statt zu raten.
+Die sogenannte Runway-Frage: wie viele Monate trägt dein Geldpolster, falls die neue Stelle in der Probezeit endet? Dafür liest der Coach — rein lesend — deinen aktuellen Kontostand und deine monatlichen Ausgaben beim [Buchhalter](buchhalter.html) und rechnet die Dauer deiner Probezeit dagegen. Das Ergebnis erscheint als Zeile im Plan. Sind noch keine Ausgaben erfasst, sagt er das, statt eine Dauer zu nennen. Ist das Finanzpaket nicht eingerichtet, sagt der Coach das offen statt zu raten.
 
 ## Jede Person im Haushalt hat ihr eigenes Profil
 

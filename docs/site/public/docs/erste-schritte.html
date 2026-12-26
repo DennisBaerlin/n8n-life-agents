@@ -236,6 +236,7 @@
 <h2 id="wie-die-einladung-entsteht">Wie die Einladung entsteht</h2>
 <p>Bevor du irgendetwas tust, passiert etwas beim Owner: Er trägt dich zunächst als Person im Haushalt ein — Vorname, Nachname, Geburtsdatum und deine Rolle (Partner oder Kind; er selbst ist &ldquo;Owner&rdquo;). Das geht entweder direkt am Server über die Kommandozeile (<code>lifeagents household add</code>) oder während der Owner sein eigenes Setup durchläuft.</p>
 <p>Danach bittet der Owner den Bot im Chat, dich einzuladen (z. B. &ldquo;lade meine Partnerin ein&rdquo;). Der Bot erzeugt daraufhin einen einmaligen Einladungslink der Form <code>https://t.me/&lt;botname&gt;?start=&lt;code&gt;</code> und schickt ihn dem Owner zurück — der Owner leitet ihn dir dann privat weiter (WhatsApp, SMS, persönlich).</p>
+<p>Hast du später ein neues Telegram-Konto, trennt der Owner am Server das alte (<code>lifeagents household unlink &lt;person_id&gt;</code>, die Kennung zeigt <code>lifeagents household list</code>) und lädt dich neu ein. Im Chat lässt sich das nicht ändern.</p>
 <pre tabindex="0"><code>Owner:  lade meinen Partner Max ein
 Bot:    Einladungslink erstellt: https://t.me/unser_familienbot?start=k7x2p9qz
         Bitte teile ihn mit Max — gültig für begrenzte Zeit.

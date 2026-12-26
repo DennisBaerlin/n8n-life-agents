@@ -12,6 +12,8 @@ Bevor du irgendetwas tust, passiert etwas beim Owner: Er trägt dich zunächst a
 
 Danach bittet der Owner den Bot im Chat, dich einzuladen (z. B. "lade meine Partnerin ein"). Der Bot erzeugt daraufhin einen einmaligen Einladungslink der Form `https://t.me/<botname>?start=<code>` und schickt ihn dem Owner zurück — der Owner leitet ihn dir dann privat weiter (WhatsApp, SMS, persönlich).
 
+Hast du später ein neues Telegram-Konto, trennt der Owner am Server das alte (`lifeagents household unlink <person_id>`, die Kennung zeigt `lifeagents household list`) und lädt dich neu ein. Im Chat lässt sich das nicht ändern.
+
 ```
 Owner:  lade meinen Partner Max ein
 Bot:    Einladungslink erstellt: https://t.me/unser_familienbot?start=k7x2p9qz

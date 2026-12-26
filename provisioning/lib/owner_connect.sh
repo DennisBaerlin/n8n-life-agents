@@ -43,6 +43,16 @@ _oc_owner_person_exists() {
   [ -n "$n" ] && [ "$n" != "0" ]
 }
 
+# _oc_open_owner_rows -> "label<TAB>person_id" der Hauptpersonen ohne Telegram-Verknuepfung (Kandidaten fuer pair-owner).
+_oc_open_owner_rows() {
+  lifeagents_db_name >/dev/null
+  _owner_psql -q -tA -F $'\t' -c \
+    "SELECT concat_ws(' ', pp->>'first_name', pp->>'last_name') || ' (' || (pp->>'person_id') || ')', pp->>'person_id'
+     FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons','[]'::jsonb)) pp
+     WHERE c.name='family' AND pp->>'role'='owner' AND COALESCE(jsonb_typeof(pp->'telegram_user_id'),'null') = 'null'
+     ORDER BY pp->>'person_id'" 2>/dev/null || true
+}
+
 _oc_is_chat_id() { printf '%s' "$1" | grep -qE '^[0-9]+$' && [ "$1" != "0" ]; }
 
 # _oc_webhook_info -> getWebhookInfo-JSON (leer bei Fehler). Token nur ueber den Config-Kanal.
@@ -289,13 +299,14 @@ _oc_finalize() {
   OWNER_CHAT_ID="$chat"
   # Explizit pruefen: im if-Kontext des Aufrufers ist set -e aus, ein Fehler-Rueckgabewert liefe sonst still weiter.
   deploy_workflows core || return 1
-  pkgs="$(_owner_psql -tA -c "SELECT package FROM core.package_registry WHERE status='active' AND package <> 'core' ORDER BY package;" 2>/dev/null || true)"
+  # Auch ausgeschaltete Pakete (wie beim Update): ihre Workflows bleiben in n8n und truegen sonst die alte Nummer weiter.
+  pkgs="$(_owner_psql -tA -c "SELECT package FROM core.package_registry WHERE status IN ('active','inactive') AND package <> 'core' ORDER BY package;" 2>/dev/null || true)"
   for p in $pkgs; do deploy_workflows "$p" || return 1; done
   _set_bot_command_menus "${TELEGRAM_BOT_TOKEN:-}"
 }
 
 # _oc_finalize_verified — der eine Abschluss nach dem Pairing (Terminal, Wizard, Reparatur): unter der Update-Sperre
-#   einspielen und nachpruefen, dass kein Telegram-Knoten mehr chat_id 0 traegt. rc0 nur nach bestandener Pruefung; sonst
+#   einspielen und nachpruefen, dass jeder Telegram-Knoten die Nummer des Owners traegt. rc0 nur nach bestandener Pruefung; sonst
 #   OC_FINALIZE_REASON = busy|finalize_failed|check_failed|placeholders_left (+ OC_FINALIZE_PLACEHOLDERS). Nur im
 #   if-/||-Kontext rufen (deploy_workflows ist auf set -e aus nicht ausgelegt). Die Sperre verhindert auch den zweiten Lauf
 #   neben einem Vorgaenger, dessen Elternprozess schon weg ist.
@@ -352,7 +363,7 @@ _oc_send_welcome() {
 # OWNER_WELCOME_SENT (1 = die Begruessung kam per Installer an; der Recap nennt sonst „/start").
 owner_connect_guided() {
   OWNER_CONNECT_RESULT=''; OWNER_CONNECT_REASON=''; OWNER_CONNECT_FIX=''; OWNER_WELCOME_SENT=0
-  local person="${1:-}" chat _reconf='nachtragen mit: lifeagents reconfigure (verbindet danach mit Telegram)'
+  local person="${1:-}" chat _open _reconf='nachtragen mit: lifeagents reconfigure (verbindet danach mit Telegram)'
   chat="$(_owner_chat_id_db "$person")"
   if _oc_is_chat_id "$chat"; then
     OWNER_CONNECT_RESULT='connected'
@@ -366,6 +377,15 @@ owner_connect_guided() {
   if [ -z "${DOMAIN:-}" ]; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='keine Internet-Adresse (ohne öffentliche Adresse erreicht Telegram den Bot nicht)'; OWNER_CONNECT_FIX="$_reconf"; return 0; fi
   if [ -z "${N8N_API_KEY:-}" ]; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='n8n-Zugang fehlt (Owner-Bootstrap unvollständig)'; OWNER_CONNECT_FIX='Abhilfe: lifeagents update (richtet den n8n-Zugang neu ein)'; return 0; fi
   if ! _oc_owner_person_exists; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='Name/Geburtsdatum des Owners fehlen'; OWNER_CONNECT_FIX="$_reconf"; return 0; fi
+  # Mehrere offene Hauptpersonen ohne Angabe: der Code gaelte der ersten nach Kennung, egal wer ihn antippt.
+  if [ -z "$person" ]; then
+    _open="$(_oc_open_owner_rows)"
+    if [ "$(printf '%s\n' "$_open" | grep -c .)" -gt 1 ]; then
+      OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='mehrere Hauptpersonen sind noch nicht verbunden'
+      OWNER_CONNECT_FIX="bitte einzeln: $(printf '%s\n' "$_open" | awk -F '\t' '{ printf "%s%s: \047lifeagents household pair-owner %s\047", (NR > 1 ? " · " : ""), $1, $2 }')"
+      return 0
+    fi
+  fi
   if ! ui_interactive; then OWNER_CONNECT_RESULT='later'; return 0; fi
   need_cmd jq || { OWNER_CONNECT_RESULT='later'; OWNER_CONNECT_REASON='jq fehlt'; return 0; }
 

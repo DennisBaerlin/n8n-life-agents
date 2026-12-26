@@ -69,15 +69,6 @@ _hh_person_rows() {
      FROM agent.persons p ${cond} ORDER BY p.role, p.person_id" 2>/dev/null || true
 }
 
-# _hh_open_owner_rows -> "label<TAB>person_id" der Hauptpersonen ohne Telegram-Verknuepfung (Kandidaten fuer pair-owner).
-_hh_open_owner_rows() {
-  _hh_psql -tA -F $'\t' -c \
-    "SELECT concat_ws(' ', pp->>'first_name', pp->>'last_name') || ' (' || (pp->>'person_id') || ')', pp->>'person_id'
-     FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons','[]'::jsonb)) pp
-     WHERE c.name='family' AND pp->>'role'='owner' AND COALESCE(jsonb_typeof(pp->'telegram_user_id'),'null') = 'null'
-     ORDER BY pp->>'person_id'" 2>/dev/null || true
-}
-
 # --- list: Personen + Telegram-Verknuepfung ------------------------------------------------------
 household_cmd_list() {
   local rows
@@ -165,7 +156,7 @@ household_cmd_unlink() {
   _hh_call_fn fn_unlink_member_identity "jsonb_build_object('person_id','$(_hh_sql_lit "$pid")')"
   [ "$HH_OK" = "true" ] || die "Entknuepfen abgelehnt: ${HH_REASON:-unbekannter Grund}."
   local again='Die Person kann per neuer Einladung wieder verbunden werden.'
-  if _hh_open_owner_rows | cut -f2 | grep -qxF "$pid"; then again="Neu verbinden: lifeagents household pair-owner ${pid}"; fi
+  if _oc_open_owner_rows | cut -f2 | grep -qxF "$pid"; then again="Neu verbinden: lifeagents household pair-owner ${pid}"; fi
   ok "Telegram-ID von '${pid}' getrennt. ${again}"
 }
 
@@ -295,26 +286,25 @@ household_cmd_pair_owner() {
   if [ -n "$person" ]; then
     _hh_slug_ok "$person" || die "Ungueltige person_id (erwarte ^[a-z0-9_]+\$): $person"
     chat="$(_owner_chat_id_db "$person")"
-    if _oc_is_chat_id "$chat"; then
-      die "'${person}' ist bereits mit Telegram verbunden. Für ein anderes Telegram-Konto erst 'lifeagents household unlink ${person}'."
-    fi
-    _hh_open_owner_rows | cut -f2 | grep -qxF "$person" \
+    _oc_is_chat_id "$chat" || _oc_open_owner_rows | cut -f2 | grep -qxF "$person" \
       || die "'${person}' ist keine Hauptperson (owner) im Haushalt. Wer es ist, zeigt: lifeagents household list"
-    chat=''
   else
     chat="$(_owner_chat_id_db)"
   fi
   if _oc_is_chat_id "$chat"; then
-    # Reparatur (Hinweis von doctor): verbunden, aber Workflows tragen noch chat_id 0. Braucht kein Terminal.
+    # Reparatur (Hinweis von doctor): verbunden, aber Workflows tragen noch chat_id 0 oder eine alte Nummer. Braucht kein Terminal.
     local _left
-    if _left="$(owner_chat_placeholder_count)" && [ "$_left" -gt 0 ]; then
+    _left="$(owner_chat_placeholder_count)" \
+      || die "Die Verbindung steht, aber n8n antwortet gerade nicht. Deshalb ist offen, ob der Bot schon auf dich eingestellt ist. Was fehlt, zeigt: lifeagents doctor"
+    if [ "$_left" -gt 0 ]; then
       log "Verbunden, aber ${_left} Telegram-Schritt(e) kennen dich noch nicht — stelle den Bot jetzt auf dich ein."
       _oc_finalize_verified || die "Das hat nicht geklappt (${OC_FINALIZE_REASON}). Details stehen oben; danach noch einmal: lifeagents household pair-owner"
       ok "Fertig — Bestätigungen im Chat funktionieren jetzt."
       return 0
     fi
+    [ -z "$person" ] || die "'${person}' ist bereits mit Telegram verbunden. Für ein anderes Telegram-Konto erst 'lifeagents household unlink ${person}'."
     local _open
-    _open="$(_hh_open_owner_rows | head -n1 | cut -f2)"
+    _open="$(_oc_open_owner_rows | head -n1 | cut -f2)"
     [ -z "$_open" ] || _open="Die andere Hauptperson verbinden: 'lifeagents household pair-owner ${_open}'. "
     die "Der Owner ist bereits mit Telegram verbunden. ${_open}Für ein anderes Telegram-Konto erst 'lifeagents household unlink <owner-person-id>'."
   fi

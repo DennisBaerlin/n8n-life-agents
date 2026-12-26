@@ -125,6 +125,19 @@ test('finalize: Filter lässt Fehlermeldungen lesbar, schwärzt aber Schlüssel=
   assert.doesNotMatch(log, /geheimXYZ/);
 });
 
+// Nach einem Kontowechsel tragen Workflows die alte Nummer. Eigene Workflows des Nutzers in n8n (anderer Name) zählen nie.
+test('finalize: eine alte feste Nummer in unseren Workflows zählt, fremde Workflows nicht', () => {
+  const ours = api(wfPage([tg('4711'), Object.assign(tg('990'), { name: 'Alt' }), Object.assign(tg("={{ '990' }}"), { name: 'Ausdruck' })], { name: 'agent.finance.cron_beispiel' }));
+  assert.deepEqual(logged(`_oc_finalize() { :; }; ${ours}`).r, { ok: false, reason: 'placeholders_left', placeholders: 1 });
+  assert.equal(logged(`_oc_finalize() { :; }; ${api(wfPage([tg('-100990'), tg('990')], { name: 'Meine Gruppe' }))}`).r.ok, true);
+});
+
+test('_oc_finalize: auch ausgeschaltete Pakete bekommen die neue Nummer', () => {
+  const { log } = logged(`deploy_workflows() { echo "deploy $1"; }; _set_bot_command_menus() { :; }
+    _owner_psql() { case "$*" in *inactive*) printf 'estate\nfinance\n';; *) echo finance;; esac; }; ${GOOD}`);
+  assert.match(log, /deploy estate/); assert.match(log, /deploy finance/);
+});
+
 // Zwei Hauptpersonen: Erika (erika) ist verbunden, Otto (otto) nach dem Entknüpfen nicht. `pair-owner otto` gilt nur ihm.
 const TWO = `_pkg_resolve_env() { :; }; load_install_env() { :; }; ensure_gum() { :; }; ui_interactive() { return 0; }
   owner_chat_placeholder_count() { echo 0; }
@@ -151,6 +164,28 @@ test('pair-owner <person_id>: nur eine unverbundene Hauptperson, die andere darf
   // Ohne Angabe wie bisher abgelehnt, aber mit dem Befehl für die noch unverbundene Hauptperson.
   const bare = household('household_cmd_pair_owner', guided);
   assert.notEqual(bare.rc, 0); assert.doesNotMatch(bare.out, /guided/); assert.match(bare.out, /pair-owner otto/);
+});
+
+test('pair-owner: verbunden, aber noch die alte Nummer = einstellen, mit und ohne person_id', () => {
+  const repair = 'owner_chat_placeholder_count() { echo 3; }; _oc_finalize_verified() { echo EINGESTELLT; }';
+  for (const call of ['household_cmd_pair_owner', 'household_cmd_pair_owner erika']) {
+    const r = household(call, repair);
+    assert.equal(r.rc, 0, r.out); assert.match(r.out, /EINGESTELLT/); assert.doesNotMatch(r.out, /unlink/);
+    // n8n antwortet nicht: das Trennen wäre der falsche Rat.
+    const down = household(call, 'owner_chat_placeholder_count() { return 1; }; _oc_finalize_verified() { echo EINGESTELLT; }');
+    assert.notEqual(down.rc, 0); assert.doesNotMatch(down.out, /unlink|EINGESTELLT/); assert.match(down.out, /n8n antwortet/);
+  }
+});
+
+test('pair-owner ohne Angabe bei zwei offenen Hauptpersonen: Befehl je Person statt die erste zu verbinden', () => {
+  const open = (rows) => `pg_su_psql() { case "$*" in *"LIMIT 1"*) : ;; *) printf '${rows}';; esac; }
+    _oc_wait_reachable() { return 0; }; _oc_device_check() { :; }; _oc_pair() { echo "PAIR:$1"; return 1; }`;
+  const two = open('Erika Muster (erika)\\terika\\nOtto Muster (otto)\\totto\\n');
+  const bare = household('household_cmd_pair_owner', two);
+  assert.notEqual(bare.rc, 0); assert.doesNotMatch(bare.out, /PAIR/);
+  assert.match(bare.out, /pair-owner erika/); assert.match(bare.out, /pair-owner otto/);
+  assert.match(household('household_cmd_pair_owner otto', two).out, /PAIR:otto/);
+  assert.match(household('household_cmd_pair_owner', open('Erika Muster (erika)\\terika\\n')).out, /PAIR:/);
 });
 
 test('Verbinden für eine Person: Code für sie, warten auf sie, Begrüßung nicht an die andere', () => {

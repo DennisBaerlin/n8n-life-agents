@@ -11,6 +11,7 @@ export interface TgMessage {
   message_id: number; date?: number; chat?: { id: number; type: string }; from?: TgFrom; text?: string; caption?: string;
   photo?: { file_id: string; file_size?: number; width?: number }[]; document?: { file_id: string; file_name?: string };
   voice?: { file_id: string; mime_type?: string }; audio?: { file_id: string; mime_type?: string };
+  video?: unknown; video_note?: unknown; location?: unknown; contact?: unknown;
   // Weitere Dateien eines Bündels; setzt die Datenbank beim Zusammenlegen, nicht Telegram.
   extra_files?: { file_id: string; type: 'photo' | 'document'; file_name?: string }[];
   reply_to_message?: { from?: TgFrom }; forward_origin?: unknown; forward_date?: number;
@@ -20,7 +21,7 @@ export interface TgUpdate { update_id: number; message?: TgMessage; callback_que
 
 // ---- update.ts: intakeOf(u), messageKind(m) -------------------------------------------------------------------------
 export type Intake = { kind: 'message' | 'callback' } | { kind: 'drop'; answerCallbackId?: string };
-export type MessageKind = 'audio' | 'voice' | 'text' | 'photo' | 'document' | 'none';
+export type MessageKind = 'audio' | 'voice' | 'text' | 'photo' | 'document' | 'unsupported' | 'none';
 
 // ---- Abholen und Schlange -------------------------------------------------------------------------------------------
 // next ohne offset: alles, was noch offen ist. webhookUrl leer: Telegram liefert über next.

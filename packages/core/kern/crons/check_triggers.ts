@@ -79,7 +79,7 @@ export default defineCron({
     try {
       await ctx.tg.sendText(ctx.ownerChatId, message(texts, r), { once: true, ...(r.in_window === true ? {} : { silent: true }) });
     } catch (cause) {
-      await ctx.write({ fn: 'agent.fn_monitor_reset_unsent', role: 'host' }, { trigger_ids: r.fired.map((f) => f.id), problem_ids: r.problems.map((p) => p.id) });
+      await ctx.write({ fn: 'agent.fn_monitor_reset_unsent', role: 'host' }, { trigger_ids: r.fired.map((f) => f.id), problem_ids: r.problems.map((p) => p.id), info_ids: r.info.map((i) => i.id) });
       throw new KernError('telegram', 'monitor_alert_unsent', { cause });
     }
     return { ...counts, sent: true };

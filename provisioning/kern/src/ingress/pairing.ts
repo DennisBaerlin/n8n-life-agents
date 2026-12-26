@@ -5,8 +5,9 @@ import type { Incoming } from './message.ts';
 import { once } from './queue.ts';
 import type { IngressDeps } from './types.ts';
 
-interface Claim extends JsonObject { staged?: boolean; id: number; person_id: string; role: string | null; full_name: string | null; member_chat_id: string }
-type Paired = { pairing: 'staged'; claim: Claim } | { pairing: 'ok' | 'invalid' };
+interface Waiting extends JsonObject { person_id: string; member_chat_id: string }
+interface Claim extends Waiting { id: number; role: string | null; full_name: string | null }
+type Paired = { pairing: 'staged'; claim: Claim } | { pairing: 'pending'; claim: Waiting } | { pairing: 'ok' | 'invalid' };
 
 const codeIn = (text: string): string | undefined => /^\/start\s+(\S+)/.exec(text.trim())?.[1];
 
@@ -22,8 +23,10 @@ async function pair(challenge: string, { c, m, from, chatId, step }: Incoming, d
   const who = { challenge, telegram_user_id: String(from.id), chat_id: chatId };
   const redeem = async (q: Queryable): Promise<Paired> => {
     // Erst als Einladung eines Mitglieds versuchen: Sie wird nur vorgemerkt, verbinden darf erst der Owner.
-    const claim = await q.fn<Claim>('agent.fn_claim_pairing_challenge', { ...who, language_code: from.language_code ?? '' });
+    const claim = await q.fn<Claim & { staged?: boolean; pending?: boolean }>('agent.fn_claim_pairing_challenge', { ...who, language_code: from.language_code ?? '' });
     if (claim.staged === true) return { pairing: 'staged', claim };
+    // Noch ein Tipp auf denselben Link, während der Owner entscheidet: keine Ablehnung und keine zweite Karte.
+    if (claim.pending === true) return { pairing: 'pending', claim };
     const owner = await q.one<{ person_id: string }>(`SELECT pp->>'person_id' AS person_id
       FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons', '[]'::jsonb)) pp
       WHERE c.name = 'family' AND pp->>'role' = 'owner' AND NOT (pp ? 'telegram_user_id' AND jsonb_typeof(pp->'telegram_user_id') <> 'null')
@@ -38,20 +41,23 @@ async function pair(challenge: string, { c, m, from, chatId, step }: Incoming, d
     return { pairing: 'invalid' };
   });
   step(`pairing_${r.pairing}`);
-  if (r.pairing !== 'staged') {
+  if (r.pairing !== 'staged' && r.pairing !== 'pending') {
     const key = r.pairing === 'ok' ? 'core.orch.pairing_ok' : 'core.orch.pairing_invalid';
     await d.tg.sendText(chatId, (await d.texts({ chatId, keys: [key] })).text(key));
     return;
   }
-  const { claim } = r;
+  if (r.pairing === 'staged') await askOwner(r.claim, d);
+  // Ihr Chat ist noch keiner Person zugeordnet, darum die Sprache über die Einladung.
+  const waiting = await d.db.as('host').one<{ t: string }>("SELECT core.fn_ui_text('core.orch.member_waiting', agent.fn_person_lang($1)->>'lang') AS t", [r.claim.person_id]);
+  await d.tg.sendText(r.claim.member_chat_id, waiting!.t);
+}
+
+async function askOwner(claim: Claim, d: IngressDeps): Promise<void> {
   const roleKey = `core.enum.role.${claim.role ?? ''}`;
   const t = await d.texts({ keys: ['core.orch.invite_request', 'core.orch.invite_request_unnamed', 'core.orch.btn_confirm', 'core.orch.btn_reject', roleKey] });
   const role = t.has(roleKey) ? t.text(roleKey) : claim.role ?? '?';
   await d.tg.sendText(d.ownerChatId, claim.full_name ? t.fill('core.orch.invite_request', { name: claim.full_name, role }) : t.fill('core.orch.invite_request_unnamed', { role }),
     { buttons: [[{ text: t.text('core.orch.btn_confirm'), data: `confirm:${claim.id}` }, { text: t.text('core.orch.btn_reject'), data: `reject:${claim.id}` }]] });
-  // Ihr Chat ist noch keiner Person zugeordnet, darum die Sprache über die Einladung.
-  const waiting = await d.db.as('host').one<{ t: string }>("SELECT core.fn_ui_text('core.orch.member_waiting', agent.fn_person_lang($1)->>'lang') AS t", [claim.person_id]);
-  await d.tg.sendText(claim.member_chat_id, waiting!.t);
 }
 
 async function knock({ c, from, step }: Incoming, d: IngressDeps): Promise<void> {

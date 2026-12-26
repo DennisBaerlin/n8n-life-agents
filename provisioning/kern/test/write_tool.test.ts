@@ -285,7 +285,7 @@ test('nach dem Speichern: Fehler in result und after ändern den Erfolg nicht', 
   const n = await count();
   assert.deepEqual(await r.commit(await parked(r, tool, ctx), ctx), { ok: true });
   assert.equal(await count(), n + 1);
-  assert.deepEqual(seen, [['12.50', true]]);
+  assert.deepEqual(seen, [[12.5, true]]);
   assert.equal(alerts.length, 2);
 });
 
@@ -305,7 +305,7 @@ test('nicht bestätigt: aufräumen mit eigener fn, Fehler dabei egal, Eintrage-M
   assert.equal(one.proposal, '{"amount":"12.50"}');
   const two = await r.cancelled({ ...p, input: { ...p.input, task: '7' } }, 'declined', undefined, ctx);
   assert.match(String(two.message), /Nothing was saved for this entry\./);
-  assert.deepEqual(calls, [{ role: 'career_rw', outcome: 'adjust', amount: '12.50' }, { role: 'career_rw', outcome: 'declined', amount: '12.50' }]);
+  assert.deepEqual(calls, [{ role: 'career_rw', outcome: 'adjust', amount: 12.5 }, { role: 'career_rw', outcome: 'declined', amount: 12.5 }]);
   assert.equal(alerts.length, 2);
   assert.match(String((await r.cancelled({ ...p, tool: 'finance:weg' }, 'expired', undefined, ctx)).message), /^The confirmation card for this action expired/);
   await assert.rejects(r.commit({ ...p, tool: 'finance:weg' }, ctx), { code: 'tool_not_loaded' });
@@ -364,7 +364,7 @@ test('Karten-Werte: nur auf der Karte, nie in Schreib-Werten, Schritten oder Pro
 
 test('Karte nur bei Bedarf: ohne Karte wird sofort und einmal geschrieben, am Tor vorbei; mit Karte wie bisher', async () => {
   const released: string[] = [];
-  const tool = load(defineWriteTool({ ...base, params: (i) => values(i.amount), card: (p: JsonObject) => (p.amount === '5' ? null : plainCard(p)),
+  const tool = load(defineWriteTool({ ...base, params: (i) => values(i.amount), card: (p: JsonObject) => (p.amount === 5 ? null : plainCard(p)),
     result: (r, p) => ({ tx_id: r.tx_id, day: p.transaction_date }), cancel: { release: (o) => { released.push(o.outcome); return null; } } }), 'owner_only');
   const asked: string[] = [];
   const spy: Db = { ...db, as: (role) => ({ ...db.as(role), fn: async (name, params) => { asked.push(name); return db.as(role).fn(name, params); } }) };
@@ -429,7 +429,7 @@ test('result sieht die Schreib-Werte; after ergänzt nur und schreibt Folge-Date
   const ctx = await context(OWNER);
   const n = await count();
   const value = await r.commit(await parked(r, tool, ctx), ctx) as JsonObject;
-  assert.deepEqual([value.ok, value.amount, value.price_status], [true, '12.50', 'fresh']);
+  assert.deepEqual([value.ok, value.amount, value.price_status], [true, 12.5, 'fresh']);
   assert.equal(await count(), n + 2);
   assert.deepEqual(back.map((b) => b.ok !== false), [true, false], 'eine Absage der fn ist ein Rückgabewert');
   assert.deepEqual((await steps(ctx.runId)).filter((s) => s.kind === 'write_finished').map((s) => [s.ref, s.ok, s.name]),

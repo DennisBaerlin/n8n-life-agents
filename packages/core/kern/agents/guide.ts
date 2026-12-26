@@ -49,7 +49,8 @@ function blocks({ sees, household_status, persons, step, sender }: Row): string[
 async function household(ctx: ReadContext): Promise<string[]> {
   const { stepOrder, planOrder } = packageKnowledge();
   try {
-    const row = await ctx.db.as('core_ro').one<Row>(HOUSEHOLD, [JSON.stringify({ chat_id: ctx.chatId, order: stepOrder, plan_order: planOrder, with_example: true })]);
+    // Nicht core_ro: Der Rolle fehlt core.fn_get_next_step, dort wählte das Modell die chat_id selbst.
+    const row = await ctx.db.as('host').one<Row>(HOUSEHOLD, [JSON.stringify({ chat_id: ctx.chatId, order: stepOrder, plan_order: planOrder, with_example: true })]);
     return row ? blocks(row) : [];
   } catch (err) {
     ctx.log('db_error', { where: 'guide_household', run_id: ctx.runId, code: err instanceof KernError ? err.code : 'internal_error' });

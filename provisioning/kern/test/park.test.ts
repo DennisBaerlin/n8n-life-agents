@@ -708,7 +708,7 @@ test('Karten-Werte: in der Datenbank nur in der fertigen Karte, beim Nutzer sich
   assert.ok(card(OWNER).text.includes(hint));
   const row = await admin.one<{ params: JsonObject; summary: Json }>("SELECT pending->'params' AS params, pending->'summary' AS summary FROM agent.runs WHERE pending->>'kind' = 'write'");
   assert.ok(JSON.stringify(row!.summary).includes(hint));
-  assert.equal(row!.params.amount, '12.50');
+  assert.equal(row!.params.amount, 12.5);
   assert.equal((await stored()).includes(hint), false);
   await s.tap(OWNER, `hitl:${p.token}:a`);
   assert.equal(await count(), n + 1);

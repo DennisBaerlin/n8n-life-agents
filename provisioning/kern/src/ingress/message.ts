@@ -42,6 +42,11 @@ export async function handleMessage(c: Claimed, d: IngressDeps): Promise<string 
 
   const kind = messageKind(m);
   if (kind === 'none') return undefined;
+  if (kind === 'unsupported') {
+    x.step('unsupported_type');
+    await tell(d, chatId, 'core.orch.unsupported_type');
+    return undefined;
+  }
   if (kind === 'text') {
     const command = await handleCommand(x, d);
     if (command) return 'dispatch' in command ? run(x, d, { ...command.dispatch, mode: 'command' }) : undefined;
@@ -56,6 +61,10 @@ export async function handleMessage(c: Claimed, d: IngressDeps): Promise<string 
   }
   await seen(x, d);
   return route(x, d, attachmentTask(m), true);
+}
+
+async function tell(d: IngressDeps, chatId: string, key: string): Promise<void> {
+  await d.tg.sendText(chatId, (await d.texts({ chatId, keys: [key] })).text(key));
 }
 
 async function lenient<T>(d: IngressDeps, where: string, read: () => Promise<T>): Promise<T | null> {
@@ -88,7 +97,7 @@ async function cardLocked({ c, m, chatId, step }: Incoming, d: IngressDeps): Pro
     }));
     if ((note?.stored ?? 0) > 0) key = note?.entry === true ? 'core.orch.card_note_entry' : 'core.orch.card_note_saved';
   }
-  await d.tg.sendText(chatId, (await d.texts({ chatId, keys: [key] })).text(key));
+  await tell(d, chatId, key);
   return true;
 }
 
@@ -100,8 +109,7 @@ async function listen({ c, chatId, step }: Incoming, d: IngressDeps, file: { fil
   if (heard.ok) return heard.text;
   await d.thinking.close(thinkingKey(c.updateId));
   step('voice_failed');
-  const key = `core.orch.${heard.error}`;
-  await d.tg.sendText(chatId, (await d.texts({ chatId, keys: [key] })).text(key));
+  await tell(d, chatId, `core.orch.${heard.error}`);
   if (heard.error === 'voice_empty') return null;
 
   step('voice_owner_check');

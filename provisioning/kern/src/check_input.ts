@@ -25,6 +25,9 @@ export function isPlainObject(v: unknown): v is JsonObject {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+// „200.000“ meint bei einem Betrag 200000, Number() liest 200. Das Feld weiß nicht, was gilt: Das Modell schickt die Zahl neu.
+const GROUPED = /^\s*[+-]?[1-9]\d{0,2}\.\d{3}\s*$/;
+
 function convert(field: Field, value: unknown): { ok: true; value: Json } | { ok: false } {
   if (field.type === 'string') {
     // Eine Nummer oder ein Ja/Nein aus einer Abfrage schickt das Modell gern ohne Anführungszeichen.
@@ -36,6 +39,7 @@ function convert(field: Field, value: unknown): { ok: true; value: Json } | { ok
     const b = value === 'true' ? true : value === 'false' ? false : value;
     return typeof b === 'boolean' ? { ok: true, value: b } : { ok: false };
   }
+  if (typeof value === 'string' && GROUPED.test(value)) return { ok: false };
   // Number('  ') ist 0: Leerraum darf nie zu einem Betrag werden.
   const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
   if (typeof n !== 'number' || !Number.isFinite(n)) return { ok: false };

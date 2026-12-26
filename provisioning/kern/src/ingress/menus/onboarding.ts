@@ -78,10 +78,14 @@ export function onboardingMenu({ overview, plans, step }: OnboardingState, r: Re
   // Wie core.fn_get_next_step: Offene Einträge eines veröffentlichten Plans führt die geführte Abfolge, nicht „Weiter“.
   const planNext = (p: Plan): boolean => planOpen(p) && p.state !== 'enter';
   // Fehlen Daten, führt der Schritt zuerst zum Abschnitt des ersten fehlenden Punkts, auch wenn der schon erledigt ist.
-  const target = (p: Plan): { label: string; data: string; first: boolean } => {
-    if (p.ready) return { label: stateText(p, 'btn'), data: `plan:${p.domain}`, first: false };
+  // label steht im Satz und ist ausführlich, btn im Knopf und ist kurz. Beide nennen das Fehlende, nicht den Abschnitt, in dem es liegt.
+  const target = (p: Plan): { label: string; btn: string; data: string; first: boolean } => {
+    if (p.ready) { const text = stateText(p, 'btn'); return { label: text, btn: text, data: `plan:${p.domain}`, first: false }; }
     const s = inArea(p.package).find((x) => x.key === p.missing[0]?.section);
-    return { label: s ? label(s) : areaName(p.package), data: s ? `onboarding:${s.id}` : `onboarding:_area:${p.package}`, first: true };
+    const place = s ? label(s) : areaName(p.package);
+    const key = `${p.package}.plan_ready.${p.missing[0]?.key}`;
+    return { label: r.has(key) ? r.text(key).replace(/\s*\([^()]*\)$/, '') : place, btn: r.has(`${key}_short`) ? r.text(`${key}_short`) : place,
+      data: s ? `onboarding:${s.id}` : `onboarding:_area:${p.package}`, first: true };
   };
   const planHint = (p: Plan): string => (p.ready ? planText(p, 'intro') : planText(p, 'not_ready', { items: p.missing.map((m) => {
     const key = `${p.package}.plan_ready.${m.key}`;
@@ -120,7 +124,7 @@ export function onboardingMenu({ overview, plans, step }: OnboardingState, r: Re
       if (p && !p.can_write) return [{ text: `${CLIP} ${planText(p, 'btn_owner')}`, data: `plan:${domain}` }];
       if (!p?.available) return [{ text: `${CLIP} ${r.text(`${area}.plan_step.btn_later`)}`, data: `onboarding:_area:${area}` }];
       const t = target(p);
-      return [{ text: t.first ? `${POINT} ${menu('btn_first', { label: t.label })}` : `${CLIP} ${t.label}`, data: t.data }];
+      return [{ text: t.first ? `${POINT} ${menu('btn_first', { label: t.btn })}` : `${CLIP} ${t.btn}`, data: t.data }];
     };
     return { text: lines.join('\n'), buttons: [...inArea(area).map(sectionButton), ...domains.filter((p) => p.package === area).map(planButton), [{ text: menu('btn_overview'), data: 'onboarding:_area:' }]] };
   }
@@ -147,7 +151,7 @@ export function onboardingMenu({ overview, plans, step }: OnboardingState, r: Re
   if (nextPlan) {
     const t = target(nextPlan);
     lines.push(`${POINT} ${menu(nextSection || done?.mode === 'all' ? 'next' : 'setup_done_next', { label: t.label })}`, '', planHint(nextPlan));
-    go = { text: `${POINT} ${menu(t.first ? 'btn_first' : 'btn_next', { label: t.label })}`, data: t.data };
+    go = { text: `${POINT} ${menu(t.first ? 'btn_first' : 'btn_next', { label: t.btn })}`, data: t.data };
   } else if (next) {
     lines.push(`${POINT} ${next.package === 'core' ? menu('next', { label: label(next) }) : menu('next_in_area', { label: label(next), area: areaName(next.package) })}`, menu('tap_next'));
     go = { text: `${POINT} ${menu('btn_next', { label: label(next) })}`, data: `onboarding:${next.id}` };

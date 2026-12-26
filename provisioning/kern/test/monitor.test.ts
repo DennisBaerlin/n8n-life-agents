@@ -87,14 +87,17 @@ test('Web-Wert: Auftrag und Auswertung wie in n8n; ein Ausfall des Modells oder 
 
 // ---- Anlegen ------------------------------------------------------------------------------------------------------
 const long = 'Beispiel '.repeat(40);
-const CREATES: { name: string; input: JsonObject; probe?: JsonObject; stored: JsonObject; result?: JsonObject }[] = [
+// Bis 200 Zeichen steht ein Text ganz auf der Karte, darüber folgt ein Hinweis.
+const PROMPT_200 = PROMPT.padEnd(200, '.');
+const SQL_201 = `SELECT 0 ${'+0'.repeat(96)}`;
+const CREATES: { name: string; input: JsonObject; probe?: JsonObject; stored: JsonObject; result?: JsonObject; full?: boolean }[] = [
   { name: 'Schwelle aus dem Netz, mit Quelle und Grenzen', probe: FOUND,
     input: { label: 'Preis', domain: 'finance', trigger_type: 'threshold', acquisition_method: 'web_search', acquisition_prompt: `${PROMPT} ${long}`, comparator: 'gte', threshold_value: '5000,5', expected_unit: 'USD/t',
       min_plausible: '100', max_plausible: '20000', max_jump_pct: '30', check_interval: '12 hours', action_note: 'Plan prüfen' },
     stored: { domain: 'finance', package: 'core', acquisition_method: 'web_search', comparator: 'gte', threshold_value: 5000.5, last_value: 4188.5, min_plausible: 100, max_plausible: 20000, max_jump_pct: 30, action_note: 'Plan prüfen' } },
   { name: 'Schwelle aus dem Netz, Quelle ohne Datum', probe: { ...FOUND, as_of: '' },
-    input: { label: 'Preis unten', trigger_type: 'threshold', acquisition_method: 'web_search', acquisition_prompt: PROMPT, comparator: 'lte', threshold_value: '10', expected_unit: 'USD/t', max_plausible: '20000', check_interval: '1 day' },
-    stored: { domain: 'general', comparator: 'lte', max_plausible: 20000, acquisition_spec: { prompt: PROMPT } } },
+    input: { label: 'Preis unten', trigger_type: 'threshold', acquisition_method: 'web_search', acquisition_prompt: PROMPT_200, comparator: 'lte', threshold_value: '10', expected_unit: 'USD/t', max_plausible: '20000', check_interval: '1 day' },
+    stored: { domain: 'general', comparator: 'lte', max_plausible: 20000, acquisition_spec: { prompt: PROMPT_200 } }, full: false },
   { name: 'Schwelle mit Methode eines Pakets', input: { label: 'Kurs', trigger_type: 'threshold', acquisition_method: 'fx_rate', acquisition_params: '{"base":"eur","quote":"usd"}', comparator: 'lte', threshold_value: '1', check_interval: '1 week' },
     stored: { acquisition_method: 'fx_rate', acquisition_spec: { base: 'EUR', quote: 'USD' }, last_value: 1.1 } },
   { name: 'Rückgang: Höchststand aus der Datenbank', input: { label: 'Rückgang', trigger_type: 'drawdown', acquisition_method: 'sql', acquisition_sql: 'SELECT 80.50', history_sql: "SELECT CURRENT_DATE - 10, 100 UNION ALL SELECT CURRENT_DATE - 5, 90",
@@ -105,16 +108,17 @@ const CREATES: { name: string; input: JsonObject; probe?: JsonObject; stored: Js
   { name: 'Vorschlag: eigener Titel, ohne Quelle und ohne wiederholten Text', input: { label: 'Ordner sichten', domain: 'general', trigger_type: 'recurring_info', first_check: 'next monday', check_interval: '2 weeks', action_note: ' ordner sichten ', proposal_reason: long },
     stored: { action_note: 'ordner sichten' } },
   { name: 'Vorschlag für einen Termin mit eigenem Text', input: { label: 'Vertrag', domain: 'general', trigger_type: 'date', due_date: 'in 10 days', warn_days_before: '2', check_interval: '1 day', action_note: 'Kündigen', proposal_reason: 'Passt.' }, stored: { warn_days_before: 2 } },
-  { name: 'Begründung an einem Wert-Wächter zählt nicht als Vorschlag', input: { label: 'Zahl', trigger_type: 'threshold', acquisition_method: 'sql', acquisition_sql: 'SELECT 0', comparator: 'gte', threshold_value: '3', check_interval: '3 months', proposal_reason: 'x' },
-    stored: { last_value: 0 } },
+  { name: 'Begründung an einem Wert-Wächter zählt nicht als Vorschlag', input: { label: 'Zahl', trigger_type: 'threshold', acquisition_method: 'sql', acquisition_sql: SQL_201, comparator: 'gte', threshold_value: '3', check_interval: '3 months', proposal_reason: 'x' },
+    stored: { last_value: 0 }, full: true },
 ];
-for (const { name, input, probe, stored, result } of CREATES) test(`Anlegen, ${name}: Karte wie in n8n, danach steht genau das in der Tabelle`, async () => {
+for (const { name, input, probe, stored, result, full } of CREATES) test(`Anlegen, ${name}: Karte wie in n8n, danach steht genau das in der Tabelle`, async () => {
   const { asked, model } = web(said(JSON.stringify(probe)));
   const given = { $json: probe ? { probe } : {} };
   const parked = await b.sameCard(CREATE, { ...input, ...PKG }, await b.context(OWNER, probe ? { model } : {}), given);
   assert.deepEqual(asked.map((r) => [r.usageName, r.model]), probe ? [['agent.tool_create_monitor_trigger', acquirer]] : []);
   const want = await b.shipped(CREATE, { ...input, ...PKG }, OWNER, given)('Build Approval Summary', 'summary') as JsonObject;
   assert.equal(parked.request.summary.repeat_key || '', want.repeat_key || '', 'Wiederhol-Sperre');
+  if (full !== undefined) assert.equal(parked.request.summary.lines.some((l) => l.value === 'core.note.monitor_full_text'), full);
   // Ohne chat_id prüfte die fn beim Schreiben nicht, ob der Absender das darf.
   assert.deepEqual([parked.request.tier, 'proposal_reason' in parked.request.params, parked.request.params.chat_id, await trigger(input.label as string)], ['owner_info', false, String(OWNER), undefined]);
   const done = await b.commit(parked);
@@ -323,7 +327,7 @@ test('Zeitplan, Web-Abruf scheitert: ein Fehlversuch steht am Wächter, die ande
   assert.equal(clock!.same, true);
 });
 
-test('Zeitplan, Senden scheitert: genau ein Versuch, der Lauf ist gescheitert, Ausgelöstes ist wieder scharf und Probleme sind vorgemerkt; Hinweise gehen wie heute verloren', async () => {
+test('Zeitplan, Senden scheitert: genau ein Versuch, der Lauf ist gescheitert, Ausgelöstes ist wieder scharf, Probleme sind vorgemerkt, Hinweise kommen am nächsten Tag', async () => {
   await add({ label: 'T Frist', trigger_type: 'date', due_date: await day(0) });
   await add(sql('T Schwelle', 'SELECT 5'));
   await add(sql('T Problem', 'SELECT NULL::numeric', { fail_streak: 2 }));
@@ -333,11 +337,13 @@ test('Zeitplan, Senden scheitert: genau ein Versuch, der Lauf ist gescheitert, A
   assert.deepEqual([failed.ran, failed.code, failed.sent.filter((s) => s.text.startsWith(text('core.monitor.title'))).length], [false, 'monitor_alert_unsent', 1]);
   assert.equal(failed.sent.length, 2, 'dazu genau ein Alarm');
   const state = await b.admin.many("SELECT label, status, next_check_at <= now() AS due, problem_pending_at IS NOT NULL AS pending FROM agent.monitor_triggers WHERE label LIKE 'T %' ORDER BY label");
-  assert.deepEqual(state, [{ label: 'T Frist', status: 'armed', due: true, pending: false }, { label: 'T Hinweis', status: 'armed', due: false, pending: false },
+  assert.deepEqual(state, [{ label: 'T Frist', status: 'armed', due: true, pending: false }, { label: 'T Hinweis', status: 'armed', due: true, pending: false },
     { label: 'T Problem', status: 'armed', due: false, pending: true }, { label: 'T Schwelle', status: 'armed', due: false, pending: false }]);
   assert.equal((await b.admin.one<{ state: string }>('SELECT state FROM agent.runs WHERE name = $1 ORDER BY started_at DESC LIMIT 1', [CHECK]))!.state, 'failed');
   const next = await c.run(CHECK);
   assert.deepEqual(['T Frist', 'T Problem', 'T Hinweis'].map((l) => next.sent[0]!.text.includes(l)), [true, true, false]);
+  await b.admin.many('DELETE FROM core.proactive_budget');
+  assert.equal((await c.run(CHECK)).sent[0]?.text.includes('T Hinweis'), true, 'der Platz von heute ist frei');
 });
 
 test('Zeitplan: Scheitert das Laden der Texte oder fehlt das Modell, ist nichts ausgelöst und nichts weitergestellt; abgeschaltet prüft er nichts', async () => {

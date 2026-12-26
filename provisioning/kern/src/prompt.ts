@@ -25,12 +25,17 @@ manifest AS (
 SELECT COALESCE((SELECT static_part FROM static_docs), '')
     || CASE WHEN (($1::jsonb)->>'include_manifest') = 'false' THEN '' ELSE COALESCE((SELECT manifest_part FROM manifest), '') END AS system_prompt;`;
 
-// Der wechselnde Teil steht immer am Ende: Alles davor bleibt byte-gleich und trifft den Zwischenspeicher des Anbieters.
+// Wörtlich $script:ReplyLanguageRule (scripts/build/lib/workflow_lifecycle.ps1). Steht als Letztes: Vorher kommen viele
+// deutsche Beispiele und Daten.
+export const REPLY_LANGUAGE_RULE = "## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies.";
+
+// Der wechselnde Teil steht hinter allem Festen aus der Datenbank: Bis dorthin bleibt der Prompt byte-gleich und trifft den Zwischenspeicher
+// des Anbieters.
 export async function buildSystem(def: AgentDef, ctx: ReadContext): Promise<string> {
   const row = await ctx.db.as('host').one<{ system_prompt: string }>(LOAD_CONTEXT_SQL, [JSON.stringify({
     agent_name: def.context.agentName, include_manifest: String(def.context.manifest), audience: def.context.audience ?? '',
   })]);
   const base = row?.system_prompt ?? '';
   const tail = (await def.promptTail?.(ctx))?.trim();
-  return tail ? `${base}\n\n${tail}` : base;
+  return `${base}${tail ? `\n\n${tail}` : ''}\n\n${REPLY_LANGUAGE_RULE}`;
 }

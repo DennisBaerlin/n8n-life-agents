@@ -148,6 +148,7 @@ test('Offene Karte: fester Hinweis statt Lauf, für jede Art von Nachricht; eige
     ['Befehl', true, { text: ' /help' }, 'card_open', null],
     ['Sprache', true, { voice: { file_id: 'v' } }, 'card_open', null],
     ['Foto', true, { photo: [{ file_id: 'p' }], caption: 'Kuchen' }, 'card_open', null],
+    ['Video', true, { video: {} }, 'card_open', null],
     ['Karte bei jemand anderem', false, { text: PRIVATE }, 'card_waiting', null],
   ];
   for (const [name, own, m, key, note] of cases) {
@@ -196,7 +197,7 @@ test('Sprache nicht verstanden oder Ausfall: Anzeige aus, Text; der Owner hört 
   }
 });
 
-test('Foto und Dokument: Augen, dann Anzeige, dann der Auftrag mit Marker; was der Eingang nicht kennt, endet still', async () => {
+test('Foto und Dokument: Augen, dann Anzeige, dann der Auftrag mit Marker; zu einem Video kommt ein fester Text, ein Sticker endet still', async () => {
   const b = bench();
   const { id } = await b.send(OWNER, { photo: [{ file_id: 'klein' }, { file_id: 'gross' }], caption: 'Kuchen' });
   assert.deepEqual(b.events, [['react', OWNER, id, '👀'], ['open', OWNER, `kern-${id}`], ['run', 'orchestrator', 'Kuchen [attachment file_id=gross type=photo]'], ['close', `kern-${id}`]]);
@@ -205,7 +206,9 @@ test('Foto und Dokument: Augen, dann Anzeige, dann der Auftrag mit Marker; was d
   await doc.send(OWNER, { document: { file_id: 'd', file_name: `${PRIVATE}.PDF` } });
   assert.equal(doc.runs[0]!.task, 'Der Nutzer hat ein Dokument ohne Bildunterschrift gesendet. [attachment file_id=d type=document ext=pdf]');
   const none = bench();
-  assert.deepEqual([(await none.send(OWNER, {})).code, none.events], [undefined, []]);
+  assert.deepEqual([(await none.send(OWNER, { sticker: {} } as Partial<TgMessage>)).code, none.events], [undefined, []]);
+  const video = bench();
+  assert.deepEqual([(await video.send(PARTNER, { video: {} })).code, video.events, steps(video)], [undefined, [said('core.orch.unsupported_type', PARTNER)], ['unsupported_type']]);
 });
 
 test('Befehle: fester Weg ohne Lauf und ohne Anzeige; Groß- und Kleinschreibung und Zusätze sind egal, ein unbekannter Befehl ist Text', async () => {
@@ -296,7 +299,7 @@ const invite = async (challenge: string, person: { person_id: string | null; rol
 const family = async (...persons: [string, 'owner' | 'partner', number?][]) => writeFamily(admin, persons.map(([person_id, role, telegram_user_id]) =>
   ({ person_id, first_name: 'Nora', last_name: 'Muster', role, birth_date: '1990-01-02', language: role === 'owner' ? 'de' : 'en', ...(telegram_user_id ? { telegram_user_id } : {}) })));
 
-test('Einladung: Der Owner entscheidet, das Mitglied wartet; nach einem Abbruch kommt beides noch einmal gleich, eingelöst wird einmal', async () => {
+test('Einladung: Der Owner entscheidet, das Mitglied wartet; nach einem Abbruch kommt beides noch einmal gleich, eingelöst wird einmal; ein weiterer Tipp auf den Link sagt nur wieder „wartet“', async () => {
   await family(['kern_erika', 'owner', OWNER], ['kern_nora', 'partner']);
   const id = await invite('ErfundeneEinladung1', { person_id: 'kern_nora', role: 'partner' });
   const cut = bench({ failSend: true });
@@ -306,15 +309,24 @@ test('Einladung: Der Owner entscheidet, das Mitglied wartet; nach einem Abbruch 
   assert.equal(await first.again(b), undefined);
   const row = await admin.one('SELECT claimed_uid::text AS uid, language_hint AS lang, consumed_at FROM agent.pairing_state');
   assert.deepEqual(row, { uid: String(STRANGER), lang: 'en', consumed_at: null });
+  const waiting = ['text', STRANGER, text('core.orch.member_waiting', 'en').replace('{owner}', 'Nora')];
   assert.deepEqual(b.events, [
     ['text', OWNER, text('core.orch.invite_request').replace('{name}', 'Nora Muster').replace('{role}', text('core.enum.role.partner')),
       [[[text('core.orch.btn_confirm'), `confirm:${id}`], [text('core.orch.btn_reject'), `reject:${id}`]]]],
-    ['text', STRANGER, text('core.orch.member_waiting', 'en').replace('{owner}', 'Nora')],
+    waiting,
   ]);
   assert.deepEqual([steps(cut), steps(b)], [['pairing_staged'], ['pairing_staged']]);
+
+  // Ein offener Code des Owners: Jeder falsche Versuch zählte an ihm.
+  await invite('ErfundenerCode5', { person_id: null, role: 'owner' });
+  const second = await bench({ failSend: true }).send(STRANGER, { text: '/start ErfundeneEinladung1' });
+  const again = bench();
+  assert.deepEqual([second.code, await second.again(again)], ['telegram_unreachable', undefined]);
+  assert.deepEqual([again.events, steps(again)], [[waiting], ['pairing_pending']]);
+  assert.deepEqual(await admin.many('SELECT consumed_at, fail_count FROM agent.pairing_state'), Array(2).fill({ consumed_at: null, fail_count: 0 }));
 });
 
-test('Erster Owner: sofort verbunden, auch wenn die Antwort erst im zweiten Versuch ankommt; falscher Code und fehlender Platzhalter sind ungültig', async () => {
+test('Erster Owner: sofort verbunden, auch wenn die Antwort erst im zweiten Versuch ankommt; falscher Code, fehlender Platzhalter und der Code von jemandem, der nicht mehr Owner ist, sind ungültig', async () => {
   await family(['kern_erika', 'owner']);
   await invite('ErfundenerCode2', { person_id: null, role: 'owner' });
   const wrong = bench();
@@ -329,6 +341,12 @@ test('Erster Owner: sofort verbunden, auch wenn die Antwort erst im zweiten Vers
   const taken = bench();
   await taken.send(PARTNER, { text: '/start ErfundenerCode3' });
   assert.deepEqual([taken.events, (await admin.one("SELECT consumed_at FROM agent.pairing_state WHERE challenge = 'ErfundenerCode3'"))!], [[said('core.orch.pairing_invalid', PARTNER)], { consumed_at: null }]);
+  await family(['kern_erika', 'owner', OWNER], ['kern_nora', 'partner']);
+  await admin.many('DELETE FROM agent.pairing_state');
+  await invite('ErfundenerCode6', { person_id: 'kern_nora', role: 'owner' });
+  const former = bench();
+  await former.send(STRANGER, { text: '/start ErfundenerCode6' });
+  assert.deepEqual([former.events, await admin.one('SELECT consumed_at IS NOT NULL AS used FROM agent.pairing_state')], [[said('core.orch.pairing_invalid', STRANGER)], { used: true }]);
 });
 
 test('Abbruch nach dem Merken an der Karte: Der zweite Versuch sagt dasselbe, auch wenn die Karte inzwischen weg ist, und merkt nichts doppelt', async () => {

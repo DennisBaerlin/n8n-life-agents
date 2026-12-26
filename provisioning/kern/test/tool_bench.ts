@@ -8,6 +8,7 @@ import { composeCards, textAccess } from '../src/card_text.ts';
 import type { HitlTexts } from '../src/card_text.ts';
 import { toolSchema } from '../src/check_input.ts';
 import { loadRegistry } from '../src/loader.ts';
+import { REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { secretsFor } from '../src/secrets.ts';
 import { KernError } from '../src/types.ts';
 import type { CallContext, CardSummary, Db, HttpClient, JsonObject, LoadedTool, PackageName, PendingWrite, Queryable, ReadContext, Registry, Sender, TelegramOut, ToolSchema } from '../src/types.ts';
@@ -133,7 +134,7 @@ export interface ToolBench {
   // Modell-Einstellung, Denk-Tiefe.
   // Seine Anweisung nennt nur Werkzeuge, die er hat.
   sameAgent(): void;
-  // Wechselnder Teil des System-Prompts wie im Agenten-Knoten node des gebauten Ablaufs. given: siehe shippedFlow.
+  // System-Prompt wie im Agenten-Knoten node des gebauten Ablaufs, samt Sprachregel; Rückgabe: nur der wechselnde Teil. given: siehe shippedFlow.
   sameTail(node: string, ctx: CallContext, given?: Given): Promise<string>;
   // Freigabe-Stufe im gebauten Ablauf.
   shippedTier(name: string): string | undefined;
@@ -227,7 +228,7 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       const want = await shippedFlow(nodes, start, admin, { $json: { system_prompt } })(node, 'systemMessage');
       const { def } = registry.agents.get(agent)!;
       const tail = await def.promptTail!(ctx);
-      assert.equal(`<<la-wf:${def.usageName}>>\nBASE${tail ? `\n\n${tail}` : ''}`, want);
+      assert.equal(`<<la-wf:${def.usageName}>>\nBASE${tail ? `\n\n${tail}` : ''}\n\n${REPLY_LANGUAGE_RULE}`, want);
       return tail;
     },
     commit: async ({ request, ctx }) => await runner.commit(request, ctx) as JsonObject,

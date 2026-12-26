@@ -3,7 +3,7 @@
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import type { CardLine, CardValue, JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { every } from '../lib/check_interval.ts';
-import { DATE_HINT } from '../lib/date_hint.ts';
+import { DATE_HINT_FORWARD } from '../lib/date_hint.ts';
 import { modelId } from '../lib/model_id.ts';
 import { cut, DOMAINS, methodParams, notFound, PROBE_COLUMNS, probeLine, rangeLine, triggerDomain, webValue } from '../lib/monitor_value.ts';
 import type { Probe, Resolved } from '../lib/monitor_value.ts';
@@ -24,7 +24,7 @@ export default defineWriteTool({
     comparator: { type: 'string', description: 'threshold: gte or lte' },
     threshold_value: { type: 'string', description: 'threshold: new numeric limit' },
     drawdown_pct: { type: 'string', description: 'drawdown: new percent' },
-    due_date: { type: 'string', description: `date: new due date, ${DATE_HINT}` },
+    due_date: { type: 'string', description: `date: new due date, ${DATE_HINT_FORWARD}` },
     warn_days_before: { type: 'string', description: 'date: new warning lead time in days' },
     expected_unit: { type: 'string', description: 'New expected unit' },
     min_plausible: { type: 'string', description: 'New lower bound' },

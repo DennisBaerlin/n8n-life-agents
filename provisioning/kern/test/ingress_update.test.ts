@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attachmentTask, commandOf, intakeOf, messageKind } from '../src/ingress/update.ts';
 import type { TgMessage, TgUpdate } from '../src/ingress/types.ts';
+import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
 
 const chat = { id: 900501, type: 'private' };
 const from = { id: 900501 };
@@ -32,7 +33,15 @@ test('Art der Nachricht, in fester Reihenfolge', () => {
   const all = { audio: { file_id: 'a' }, voice: { file_id: 'v' }, text: 't', photo: [{ file_id: 'p' }], document: { file_id: 'd' } };
   const order = ['audio', 'voice', 'text', 'photo', 'document'] as const;
   for (const [i, kind] of order.entries()) assert.equal(messageKind(msg(Object.fromEntries(order.slice(i).map((k) => [k, all[k]])))), kind);
-  assert.equal(messageKind(msg({ location: {} })), 'none');
+  // Was kein Agent lesen kann, bekommt eine feste Antwort; Sticker und Ähnliches bleiben still.
+  const { conditions } = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), 'Unsupported type?').parameters as unknown as { conditions: { conditions: { leftValue: string }[] } };
+  const kinds = ['video', 'video_note', 'location', 'contact', 'sticker', 'poll', 'dice', 'story'].map((key) => {
+    const message = msg({ [key]: {} });
+    const kind = messageKind(message);
+    assert.equal(kind === 'unsupported', evaluate(conditions.conditions[0]!.leftValue, { 'Trigger normalize': { message } as never }), key);
+    return kind;
+  });
+  assert.deepEqual(kinds, [...Array(4).fill('unsupported'), ...Array(4).fill('none')]);
 });
 
 test('Auftrag für Dateien: Unterschrift oder fester Satz, je Datei ein Marker, nie der Dateiname', () => {

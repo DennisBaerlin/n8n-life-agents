@@ -110,7 +110,7 @@ test('onboarding: die reine Bau-Funktion ist der Zwilling des gebauten Textes, Ã
   const plans: OnboardingState['plans'][] = [
     [], [plan('finance', 'none'), plan('career', 'draft', { part: 2, parts_total: 5 })], [plan('finance', 'draft', { parts_total: 5 }), plan('career', 'complete')],
     [plan('finance', 'gaps', { open: 3 }), plan('career', 'none')], [plan('finance', 'enter', { handoffs_open: 1 })], [plan('finance', 'enter', { handoffs_open: 4 }), plan('career', 'none', { can_write: false })],
-    [plan('finance', 'none', { ready: false, missing: [{ key: 'income', section: 'liabilities' }, { key: 'nameless', section: 'goals' }] })], [plan('finance', 'none', { ready: false, missing: [{ key: 'nameless', section: 'gone' }] })],
+    [plan('finance', 'none', { ready: false, missing: [{ key: 'income', section: 'liabilities' }, { key: 'nameless', section: 'goals' }] })], [plan('finance', 'none', { ready: false, missing: [{ key: 'nameless', section: 'gone' }] })], [plan('finance', 'none', { ready: false, missing: [{ key: 'expenses', section: 'liabilities' }] })],
     [plan('finance', 'complete', { can_write: false }), plan('career', 'complete', { can_write: false })],
   ];
   const steps: OnboardingState['step'][] = [

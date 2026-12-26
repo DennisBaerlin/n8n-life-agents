@@ -381,7 +381,7 @@ export interface AgentDef {
   refuse?(ctx: ReadContext): Promise<string | null>;
   // Zusammenbau: prompt.ts.
   context: { agentName: string; audience?: string; manifest: boolean };
-  // Wechselnder Teil am Ende des System-Prompts; nie Datum oder Uhrzeit (Zwischenspeicher des Anbieters).
+  // Wechselnder Teil des System-Prompts, dahinter steht nur die Sprachregel; nie Datum oder Uhrzeit (Zwischenspeicher des Anbieters).
   promptTail?(ctx: ReadContext): Promise<string>;
   tools: readonly (ToolBinding | AgentBinding)[];
   // Enge Fassung für Absender, die den Haushalt nicht sehen dürfen: nur diese Werkzeuge (Namen beim Modell), so viele Runden. Eine Schutz-Grenze:

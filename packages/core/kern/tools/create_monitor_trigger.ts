@@ -3,7 +3,7 @@
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import type { CardLine, Json, JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { every } from '../lib/check_interval.ts';
-import { DATE_HINT } from '../lib/date_hint.ts';
+import { DATE_HINT, DATE_HINT_FORWARD } from '../lib/date_hint.ts';
 import { packageKnowledge } from '../lib/manifests.ts';
 import { modelId } from '../lib/model_id.ts';
 import { cut, DOMAINS, methodParams, PROBE_COLUMNS, probeLine, rangeLine, triggerDomain, webValue, withUnit } from '../lib/monitor_value.ts';
@@ -40,7 +40,7 @@ export default defineWriteTool({
     comparator: { type: 'string', description: 'threshold only: gte (fires at or above) or lte (fires at or below)' },
     threshold_value: { type: 'string', description: 'threshold only: the numeric limit' },
     drawdown_pct: { type: 'string', description: 'drawdown only: percent drop from peak that fires, e.g. 20' },
-    due_date: { type: 'string', description: `date only: ${DATE_HINT}` },
+    due_date: { type: 'string', description: `date only: ${DATE_HINT_FORWARD}` },
     warn_days_before: { type: 'string', description: 'date only: non-latching advance warning this many days before due_date' },
     expected_unit: { type: 'string', description: 'Unit the value must be quoted in, e.g. USD/barrel or EUR (REQUIRED for web_search; render label otherwise)' },
     min_plausible: { type: 'string', description: 'Lower plausibility bound - values below count as failed acquisition' },
@@ -80,14 +80,16 @@ export default defineWriteTool({
     lines.push({ label: 'core.label.type', kind: 'enum', enum: 'core.enum.trigger_type', value: p.trigger_type });
     if (p.trigger_type === 'threshold') lines.push({ label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_threshold',
       params: { op: p.comparator === 'lte' ? '<=' : '>=', value: p.threshold_value, unit: withUnit(p.expected_unit) } });
-    if (p.trigger_type === 'drawdown') lines.push({ label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_drawdown', params: { pct: p.drawdown_pct } });
-    // Höchststand und Meldegrenze rechnet die Datenbank im Probelauf.
-    lines.push(...((preview.card_lines ?? []) as Json[] as unknown as CardLine[]));
+    // Aus dem Probelauf: bei drawdown Höchststand und Meldegrenze, bei Erinnerungen das Uhrzeit-Fenster.
+    const own = (preview.card_lines ?? []) as Json[] as unknown as CardLine[];
+    if (p.trigger_type === 'drawdown') lines.push({ label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_drawdown', params: { pct: p.drawdown_pct } }, ...own);
     if (p.trigger_type === 'date') lines.push(Number(p.warn_days_before) > 0
       ? { label: 'core.label.due', kind: 'tpl', value: 'core.tpl.monitor_due_warn', params: { date: { kind: 'date', value: p.due_date }, days: p.warn_days_before } }
       : { label: 'core.label.due', kind: 'date', value: p.due_date });
-    lines.push(every('core.label.check_interval', p.check_interval));
+    // Ein Termin hat keinen Rhythmus.
+    if (p.trigger_type !== 'date') lines.push(every('core.label.check_interval', p.check_interval));
     if (p.first_check) lines.push({ label: 'core.label.first_check', kind: 'date', value: p.first_check });
+    if (p.trigger_type !== 'drawdown') lines.push(...own);
     if (reason) lines.push({ label: 'core.label.reason', kind: 'text', value: cut(reason) });
     if (!(reason && method === 'none')) lines.push({ label: 'core.label.source', kind: 'key', value: `${monitorMethods[method]?.package ?? 'core'}.monitor_method.${method}`, fallback: method });
     if (method === 'web_search') lines.push({ label: 'core.label.prompt_start', kind: 'text', value: `"${cut(p.acquisition_prompt ?? '')}"` });
@@ -99,7 +101,8 @@ export default defineWriteTool({
     // Ein Vorschlag, dessen Text nur den Namen wiederholt, zeigt ihn nicht zweimal.
     const plain = (text = ''): string => text.trim().toLowerCase();
     if (!(reason && plain(p.action_note) === plain(p.label))) lines.push({ label: 'core.label.action_on_fire', kind: 'text', value: p.action_note });
-    lines.push({ kind: 'note', value: reason ? 'core.note.monitor_proposal' : 'core.note.monitor_full_text' });
+    if (reason) lines.push({ kind: 'note', value: 'core.note.monitor_proposal' });
+    else if ([p.acquisition_prompt, p.acquisition_sql].some((s) => (s ?? '').length > 200)) lines.push({ kind: 'note', value: 'core.note.monitor_full_text' });
     return {
       title: reason ? 'core.hitl.create_monitor_proposal' : 'core.hitl.create_monitor_trigger', card_kind: 'create', lines,
       // Den Grund formuliert das Modell bei jedem Aufruf neu; ohne feste Felder griffe die Sperre nach „Abbrechen“ nicht.

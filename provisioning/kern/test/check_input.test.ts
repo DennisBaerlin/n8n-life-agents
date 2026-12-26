@@ -55,6 +55,16 @@ test('Eingabe: Umwandlung aus Text, leere Werte gelten als nicht genannt', () =>
   assert.deepEqual(ok({ title: 'T', amount: 0, urgent: false }), { title: 'T', amount: 0, urgent: false });
 });
 
+// Ein Punkt vor genau drei Ziffern sind im Deutschen Tausender: Number() machte aus 200.000 Euro still 200.
+test('Eingabe: ein Zahlenfeld rät bei „200.000“ als Text nicht, das Modell schickt die Zahl neu', () => {
+  for (const text of ['200.000', '-1.250', '+1.250', ' 12.000 ']) {
+    assert.equal(reason({ title: 'T', amount: text }), 'field amount must be number', text);
+    assert.equal(reason({ title: 'T', count: text }), 'field count must be integer', text);
+  }
+  assert.deepEqual(ok({ title: 'T', amount: 200000, count: '200000' }), { title: 'T', amount: 200000, count: 200000 });
+  for (const text of ['0.125', '1.2500', '1250.125']) assert.deepEqual(ok({ title: 'T', amount: text }), { title: 'T', amount: Number(text) });
+});
+
 test('Eingabe: feste Werte setzen sich durch', () => {
   assert.deepEqual(ok({ count: 1 }, { title: 'Fest' }), { title: 'Fest', count: 1 });
   assert.equal(reason({ title: 'Modell' }, { title: 'Fest' }), 'unknown field title');

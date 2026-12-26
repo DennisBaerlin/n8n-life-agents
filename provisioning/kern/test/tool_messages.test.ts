@@ -47,7 +47,7 @@ test('Vorbilder gefunden: einfache, mit Eintrage-Modus, mit weiteren Karten, mit
   const short = (t: Shipped): string => /-agent\.(.+?)\.json$/.exec(t.file)![1]!;
   assert.deepEqual(tools.filter((t) => t.askMore).map((t) => [short(t), t.askMore.slice(0, 13)]), [['finance.tool_import_bank_export', ' If proposal ']]);
   assert.deepEqual(tools.filter((t) => t.extra.length).map((t) => [short(t).replace('.test_harness', ''), ...t.extra]).sort().filter((v, i, all) => String(v) !== String(all[i - 1])),
-    [['finance.tool_import_bank_export', 'recognised_payments'], ['finance.tool_reconcile_bank_statement', 'recognised_payments']]);
+    [['finance.tool_import_bank_export', 'recognised_payments', 'positions_replaced_by_purchases', 'purchases_cash_effect', 'already_saved'], ['finance.tool_reconcile_bank_statement', 'recognised_payments']]);
 });
 
 test('Zusatz-Felder: nach „Anpassen“ die erkannten Zahlungen, sonst eine leere Liste', () => {

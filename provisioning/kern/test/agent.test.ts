@@ -8,7 +8,7 @@ import { tellPause } from '../src/ingress/pause.ts';
 import type { Turn } from '../src/ingress/turn.ts';
 import { loadRegistry, specialistNames } from '../src/loader.ts';
 import { makeModel } from '../src/model.ts';
-import { buildSystem } from '../src/prompt.ts';
+import { buildSystem, REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { makeServices } from '../src/services.ts';
 import { KernError, type AgentDef, type Db, type FnName, type Json, type JsonObject, type LoadedAgent, type LoopEnd, type ModelRequest, type Queryable, type Registry, type RunFrame, type Sender, type TelegramOut } from '../src/types.ts';
 import { CHILD, collectLog, FIXTURE_PACKAGES, freshDb, household, mocks, OWNER, PARTNER, REPO, STRANGER, text, type Mocks } from './helpers.ts';
@@ -175,6 +175,7 @@ test('Anfrage ans Modell: Prompt, Grenzen und Modell des Agenten, Fenster des Ge
   const { frames, sender } = s.parked[0]!;
   const system = await buildSystem(agent.def, contextFor({ registry, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, log: () => {} }, frames[1]!, sender, new AbortController().signal));
   assert.match(system, /Regeln des Musters/);
+  assert.deepEqual(s.asked.map((q) => q.system.split(REPLY_LANGUAGE_RULE).slice(1)), s.asked.map(() => ['']), 'jeder Agent, ohne Zusatz: einmal, ganz am Ende');
   const id = (await t.admin.one<{ id: string }>("SELECT m.n8n_model_id AS id FROM core.config c JOIN agent.ai_models m ON m.model_key = c.value WHERE c.category = 'model' AND c.key = 'demo_agent'"))!.id;
   const first = s.asked.find((q) => q.usageName === 'agent.demo_agent')!;
   assert.deepEqual([first.system, first.model, first.maxTokens, first.effort], [system, id, 1024, 'low']);

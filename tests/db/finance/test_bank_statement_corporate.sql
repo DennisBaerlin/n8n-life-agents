@@ -434,6 +434,14 @@ BEGIN
             pg_temp.z('u12', '2026-10-15', 'ISIN_CHANGE_CANCELLED', '100', '', p_gemeldet => '2026-10-20'), pg_temp.z('u12', '2026-10-15', 'ISIN_CHANGE_CANCELLED', '-100', '', 'XS00TESTBBB2', 'Muster SE', '2026-10-20');
     PERFORM pg_temp.gleich('7g fremdes Storno', pg_temp.monat('u12', '2026-11-02'), 'AAA1 100 zu 10 | Rest 0 | - | split:already | - | 0');
 
+    -- die Datei beginnt erst nach dem Split; ihre Fehlbuchung samt Storno sagt nichts ueber den Eintrag aus dem frueheren Auszug
+    PERFORM pg_temp.start('u21'); PERFORM pg_temp.z('u21', '2026-10-28', 'SPLIT', '90', ''); PERFORM pg_temp.monat('u21', '2026-11-02'); DELETE FROM t_z WHERE k = 'u21';
+    PERFORM pg_temp.z('u21', '2026-11-05', 'SPLIT', '100', ''), pg_temp.z('u21', '2026-11-05', 'SPLIT_CANCELLED', '-100', '', p_gemeldet => '2026-11-06');
+    PERFORM pg_temp.gleich('7g Fehlbuchung nach dem Split', pg_temp.monat('u21', '2026-12-02'), 'AAA1 100 zu 10 | Rest 0 | - | - | - | 0');
+    PERFORM pg_temp.start('u22'); PERFORM pg_temp.z('u22', '2026-10-28', 'SPLIT', '90', ''); PERFORM pg_temp.monat('u22', '2026-11-02'); DELETE FROM t_z WHERE k = 'u22';
+    PERFORM pg_temp.z('u22', '2026-11-05', 'SPLIT', '90', ''), pg_temp.z('u22', '2026-11-05', 'SPLIT_CANCELLED', '-90', '', p_gemeldet => '2026-11-06');
+    PERFORM pg_temp.gleich('7g doppelt gebucht und storniert', pg_temp.monat('u22', '2026-12-02'), 'AAA1 100 zu 10 | Rest 0 | - | - | - | 0');
+
     -- storniert wird ein zweiter Split, eingetragen ist nur der erste: der bleibt, auch wenn er laenger her ist
     PERFORM pg_temp.start('u19'); PERFORM pg_temp.massnahme('u19', '{"kind":"split","ratio_new":"10","ratio_old":"1","action_date":"2026-10-02"}');
     PERFORM pg_temp.z('u19', '2026-10-02', 'SPLIT', '90', ''), pg_temp.z('u19', '2026-10-25', 'SPLIT_CANCELLED', '-100', '');

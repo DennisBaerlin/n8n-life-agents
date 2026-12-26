@@ -81,19 +81,22 @@ $$;
 
 -- ============================================================
 -- fn_split_missing (READ) -- der Split, der in einem anderen Depot steht und hier fehlt
---   Solange zaehlt fuer diese Position kein Kurs, auch keiner von Hand (fn_holding_prices). Heraus fuehrt nur, ihn auch hier einzutragen.
---   Eingabe: p_holding. Rueckgabe: {date, depot (Anzeige-Name), ratio_new, ratio_old} des juengsten | NULL.
+--   Solange zaehlt fuer diese Position kein Kurs, auch keiner von Hand (fn_holding_prices). Heraus fuehrt, ihn auch hier einzutragen;
+--   sind die Stuecke hier schon neue (gekauft zwischen dem ersten Handelstag und dem Tag, an dem die Bank buchte), mit 1:1.
+--   Eingabe: p_holding. Rueckgabe: {date, depot (Anzeige-Name), ratio_new, ratio_old, kind, isin_new (NULL = dieselbe ISIN)} des
+--   aeltesten (ein spaeterer sperrt jeden Eintrag davor) | NULL.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_split_missing(p_holding int)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 BEGIN
     RETURN (SELECT jsonb_build_object('date', c.action_date, 'depot', finance.fn_account_label(a.emoji, a.account_type, a.name),
-                       'ratio_new', trim_scale(c.ratio_new), 'ratio_old', trim_scale(c.ratio_old))
+                       'ratio_new', trim_scale(c.ratio_new), 'ratio_old', trim_scale(c.ratio_old),
+                       'kind', c.kind, 'isin_new', c.isin_new)
             FROM finance.fn_split_unrecorded(p_holding) u
             JOIN finance.corporate_actions c ON c.transaction_id = u.transaction_id
             JOIN finance.depot_holdings h ON h.id = c.holding_id
             JOIN finance.accounts a ON a.id = h.account_id
             WHERE u.old_units AND c.ratio_new <> c.ratio_old
-            ORDER BY c.action_date DESC, c.transaction_id DESC LIMIT 1);
+            ORDER BY c.action_date, c.transaction_id LIMIT 1);
 END;
 $$;

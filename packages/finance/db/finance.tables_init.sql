@@ -3501,7 +3501,7 @@ RETURNS text LANGUAGE sql STABLE AS $$ SELECT finance.fn_price_status(p_as_of, N
 --   price/price_currency/as_of/source = dieser Kurs, sonst NULL. status = fn_price_status, dazu 'pending' ("Kurs folgt"): Split
 --   gebucht, noch kein sicherer neuer Kurs, hoechstens finance.split_price_wait_days her; danach 'missing'.
 --   Steht der Split nur in einem anderen Depot (fn_split_unrecorded), sind die Stuecke hier noch alte: kein Kurs, auch keiner von Hand,
---   bis er auch hier steht (Grund und Ausweg: fn_split_missing).
+--   bis er auch hier steht (Grund und Ausweg: fn_split_missing). Das gilt, solange einer fehlt, auch wenn ein juengerer schon da steht.
 --   sum_price/sum_currency = Kurs fuer Summen (Vermoegen, Depotwert, Rendite): ohne neuen Kurs der letzte von vor dem Split, auf die
 --   neuen Stuecke umgelegt. Ein Split aendert den Wert nicht, sonst fiele die Position im Gesamtvermoegen auf den Einstand. Ist offen,
 --   zu welchen Stuecken er gehoert, entscheidet der Einstand.
@@ -3523,7 +3523,7 @@ BEGIN
                 ELSE finance.fn_price_status(lp.as_of, lp.source::text) END,
            COALESCE(lp.price, op.price), COALESCE(lp.currency, op.currency)::text
     FROM finance.depot_holdings h
-    LEFT JOIN LATERAL (   -- der letzte Split; f = Kurs danach : davor
+    LEFT JOIN LATERAL (   -- der letzte Split, oder der aelteste, der hier fehlt; f = Kurs danach : davor
         SELECT x.last_day, x.booked_at, x.f, x.other
         FROM (SELECT c.action_date AS last_day, c.created_at AS booked_at, c.ratio_old / c.ratio_new AS f, false AS other
               FROM finance.corporate_actions c
@@ -3532,7 +3532,7 @@ BEGIN
               SELECT c.action_date, c.created_at, c.ratio_old / c.ratio_new, true
               FROM finance.fn_split_unrecorded(h.id) u JOIN finance.corporate_actions c ON c.transaction_id = u.transaction_id
               WHERE u.old_units AND c.ratio_new <> c.ratio_old AND c.action_date <= v_day) x
-        ORDER BY x.last_day DESC, x.other LIMIT 1
+        ORDER BY x.other DESC, CASE WHEN x.other THEN x.last_day END, x.last_day DESC LIMIT 1
     ) s ON true
     LEFT JOIN LATERAL (   -- Vergleichskurs: der letzte sicher alte, sonst der erste bekannte
         SELECT mp.price, mp.currency, COALESCE(mp.traded_on, mp.as_of) < s.last_day - v_wait AS sure
@@ -3552,11 +3552,10 @@ BEGIN
         ORDER BY mp.as_of DESC LIMIT 1
     ) lp ON true
     LEFT JOIN LATERAL (
-        SELECT CASE WHEN s.other THEN mp.price
-                    WHEN k.side = 'open' AND h.average_purchase_price > 0 AND h.currency = mp.currency
+        SELECT CASE WHEN NOT s.other AND k.side = 'open' AND h.average_purchase_price > 0 AND h.currency = mp.currency
                          AND abs(ln(mp.price / h.average_purchase_price)) < abs(ln(mp.price * s.f / h.average_purchase_price)) THEN mp.price
-                    ELSE round(mp.price * (
-                        SELECT exp(sum(ln(c.ratio_old / c.ratio_new))) FROM finance.corporate_actions c
+                    ELSE round(mp.price * (   -- nur, was hier steht: ein fehlender Split hat die Stuecke nicht geaendert
+                        SELECT COALESCE(exp(sum(ln(c.ratio_old / c.ratio_new))), 1) FROM finance.corporate_actions c
                         WHERE c.holding_id = h.id AND c.kind <> 'spin_off' AND c.ratio_new <> c.ratio_old
                           AND (c.action_date > k.d OR c.action_date = s.last_day) AND c.action_date <= v_day), 8) END AS price, mp.currency
         FROM finance.market_prices mp
@@ -3602,12 +3601,16 @@ $$;
 
 -- ============================================================
 -- fn_split_hits (READ) -- trifft eine Massnahme eines Papiers auch diese Position, obwohl sie hier nicht eingetragen ist?
---   Ja, wenn sie das Papier an dem Tag schon hielt (Kennung von damals, ohne ISIN gleiches Symbol), seither nie leer war und keine
---   eigene Massnahme binnen finance.corporate_action_repeat_days hat. Wer das neue Papier eines Umtauschs schon haelt, ist nicht betroffen.
---   Eingabe: p_holding, p_isin und p_symbol des Papiers vor der Massnahme, p_day. Rueckgabe: NULL = nicht betroffen; true = Stuecke
---   wurden bis zu diesem Tag eingetragen, sind also sicher alte; false = spaeter eingetragen, koennen schon neue sein.
+--   Ja, wenn sie das Papier an dem Tag schon hielt (Kennung von damals, ohne ISIN gleiches Symbol), seither nie leer war und dieselbe
+--   Massnahme nicht selbst hat: nach fn_corporate_action_repeat, oder dasselbe Verhaeltnis binnen finance.corporate_action_same_ratio_days
+--   (die zweite Bank bucht Wochen spaeter); zwei gleiche Splits im Abstand von Jahren bleiben zwei. Ein eigener Kennungswechsel ist kein
+--   Split; wechselte die Kennung um den Tag herum, zaehlt sie davor wie danach, denn die Tage der beiden Depots weichen voneinander ab.
+--   Wer das neue Papier eines Umtauschs schon haelt, ist nicht betroffen.
+--   Eingabe: p_holding, p_isin und p_symbol des Papiers vor der Massnahme, p_day, p_kind, p_new, p_old (ihre Art und ihr Verhaeltnis).
+--   Rueckgabe: NULL = nicht betroffen; true = Stuecke wurden bis zu diesem Tag eingetragen, sind also alte (Ausnahme und Ausweg:
+--   fn_split_missing); false = spaeter eingetragen, koennen schon neue sein.
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_split_hits(p_holding int, p_isin text, p_symbol text, p_day date)
+CREATE OR REPLACE FUNCTION finance.fn_split_hits(p_holding int, p_isin text, p_symbol text, p_day date, p_kind text, p_new numeric, p_old numeric)
 RETURNS boolean LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_h    finance.depot_holdings%ROWTYPE;
@@ -3618,9 +3621,16 @@ BEGIN
     SELECT c.isin_old INTO v_isin FROM finance.corporate_actions c
     WHERE c.holding_id = p_holding AND c.isin_new IS NOT NULL AND c.action_date >= p_day ORDER BY c.action_date, c.transaction_id LIMIT 1;
     IF NOT FOUND THEN v_isin := v_h.isin; END IF;
+    -- wird je Position und Massnahme gerufen: die teuren Fragen nur, wenn es eigene Massnahmen gibt
     IF (upper(v_isin) = upper(p_isin) OR (v_isin IS NULL AND p_isin IS NULL AND upper(v_h.symbol) = upper(p_symbol))) IS DISTINCT FROM true
-       OR EXISTS (SELECT 1 FROM finance.corporate_actions o WHERE o.holding_id = p_holding AND o.kind <> 'spin_off'
-                    AND abs(o.action_date - p_day) <= core.fn_config_require('finance', 'finance', 'corporate_action_repeat_days')::int) THEN
+       AND NOT EXISTS (SELECT 1 FROM finance.corporate_actions o WHERE o.holding_id = p_holding AND upper(p_isin) IN (upper(o.isin_old), upper(o.isin_new))
+                         AND abs(o.action_date - p_day) <= core.fn_config_require('finance', 'finance', 'corporate_action_repeat_days')::int) THEN
+        RETURN NULL;
+    END IF;
+    IF EXISTS (SELECT 1 FROM finance.corporate_actions o WHERE o.holding_id = p_holding AND o.kind <> 'spin_off')
+       AND (finance.fn_corporate_action_repeat(p_holding, p_kind, p_day, p_new, p_old) IS NOT NULL
+            OR EXISTS (SELECT 1 FROM finance.corporate_actions o WHERE o.holding_id = p_holding AND o.kind <> 'spin_off' AND p_new <> p_old AND o.ratio_new * p_old = o.ratio_old * p_new
+                         AND abs(o.action_date - p_day) <= core.fn_config_require('finance', 'finance', 'corporate_action_same_ratio_days')::int)) THEN
         RETURN NULL;
     END IF;
     RETURN (WITH r AS (SELECT t.transaction_date AS d, t.created_at, row_number() OVER w AS no, sum(t.shares) OVER w AS run
@@ -3634,9 +3644,11 @@ $$;
 -- ============================================================
 -- fn_split_unrecorded (READ) -- Massnahmen desselben Papiers, die nur an einer anderen Position stehen
 --   Zwei Depots, dieselbe Aktie: Die Bank aendert beide, gebucht wird je Depot. Wen eine Massnahme trifft, sagt fn_split_hits.
---   Eingabe: p_holding. Rueckgabe je Massnahme: transaction_id, old_units (Rueckgabe von fn_split_hits).
+--   Ein Split 1:1 (Stuecke waren schon neue, fn_book_corporate_action) sagt nur etwas ueber sein eigenes Depot.
+--   Eingabe: p_holding, p_tx (NULL = alle; sonst nur diese Massnahme). Rueckgabe je Massnahme: transaction_id, old_units (Rueckgabe von
+--   fn_split_hits).
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_split_unrecorded(p_holding int)
+CREATE OR REPLACE FUNCTION finance.fn_split_unrecorded(p_holding int, p_tx int DEFAULT NULL)
 RETURNS TABLE (transaction_id int, old_units boolean) LANGUAGE plpgsql STABLE AS $$
 BEGIN
     RETURN QUERY
@@ -3647,8 +3659,8 @@ BEGIN
         SELECT true AS changed, n.isin_old AS isin FROM finance.corporate_actions n
         WHERE n.holding_id = c.holding_id AND n.isin_new IS NOT NULL AND (n.action_date, n.transaction_id) >= (c.action_date, c.transaction_id)
         ORDER BY n.action_date, n.transaction_id LIMIT 1) n ON true
-    CROSS JOIN LATERAL (SELECT finance.fn_split_hits(p_holding, CASE WHEN n.changed THEN n.isin ELSE x.isin END, x.symbol, c.action_date) AS old_units) u
-    WHERE c.holding_id <> p_holding AND c.kind <> 'spin_off' AND u.old_units IS NOT NULL;
+    CROSS JOIN LATERAL (SELECT finance.fn_split_hits(p_holding, CASE WHEN n.changed THEN n.isin ELSE x.isin END, x.symbol, c.action_date, c.kind, c.ratio_new, c.ratio_old) AS old_units) u
+    WHERE c.transaction_id = COALESCE(p_tx, c.transaction_id) AND c.holding_id <> p_holding AND c.kind <> 'spin_off' AND NOT (c.kind = 'split' AND c.ratio_new = c.ratio_old) AND u.old_units IS NOT NULL;
 END;
 $$;
 

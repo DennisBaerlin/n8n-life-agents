@@ -167,7 +167,8 @@ function Build-AgentOrchestrator {
     # === INGRESS ===============================================================================
     $nTrigger = [ordered]@{
         parameters = [ordered]@{ updates = @('message', 'callback_query'); additionalFields = @{} }
-        type = 'n8n-nodes-base.telegramTrigger'; typeVersion = 1.3
+        # Nicht hoeher: ab 1.3 meldet n8n mit drop_pending_updates=true an, jedes Update loeschte dann wartende Nachrichten.
+        type = 'n8n-nodes-base.telegramTrigger'; typeVersion = 1.2
         position = @(-2960, 48); id = (New-Id); name = 'New Telegram message'
         webhookId = (New-Id)   # stabil wie jede webhookId (Set-StableNodeIds) -> keine Telegram-Re-Registrierung je Build
         credentials = @{ telegramApi = $CRED_TELEGRAM }

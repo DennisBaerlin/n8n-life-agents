@@ -194,6 +194,33 @@ OUT="$( ( set -euo pipefail
           _wire_telegram; echo RC_REACHED ) 2>&1 )"; RC=$?
 eq 'wire-telegram: Upload' 1 "$(calls setMyProfilePhoto)"; eq 'wire-telegram: Rueckgabe 0' 0 "$RC"
 
+# --- 10b) Wartende Nachrichten: nur bei einem Bot, der neu an dieser Installation ist, verwerfen (sonst ging bei jedem Update verloren,
+#          was man waehrenddessen schrieb). Neu = der abgeleitete App-Schluessel wurde angelegt oder geaendert. Unklar -> nichts loeschen.
+# wire <ausgabe von psql> <rc von psql>: der echte _ensure_app_secret mit einer Datenbank-Attrappe.
+wire() {
+  reset_case 1
+  OUT="$( ( set -euo pipefail
+            N8N_DB_NAME=n8n; APP_SECRET_CHANGED=1   # Rest eines frueheren Laufs darf nicht gelten
+            # Wie psql: eine Zeile kommt nur mit RETURNING und nur nackt mit -tA (sonst Kopf + Zaehler).
+            pg_su_psql() {
+              local sql; sql="$(cat)"
+              if [ -n "$PSQL_OUT" ] && grep -q RETURNING <<<"$sql"; then
+                case " $* " in *' -tA '*) printf '%s\n' "$PSQL_OUT" ;; *) printf ' x\n---\n %s\n(1 row)\n' "$PSQL_OUT" ;; esac
+              fi
+              return "$PSQL_RC"
+            }
+            _set_bot_command_menus() { :; }
+            PSQL_OUT="$PSQL_OUT_T"; PSQL_RC="$PSQL_RC_T"; TELEGRAM_BOT_TOKEN="$TOKEN"
+            _wire_telegram; echo RC_REACHED ) 2>&1 )"; RC=$?
+  DROPS="$(grep '"method":"deleteWebhook"' "$LOG" | grep -c 'drop_pending_updates')"
+}
+PSQL_OUT_T=changed PSQL_RC_T=0; wire
+eq 'neuer Bot: ein deleteWebhook' 1 "$(calls deleteWebhook)"; eq 'neuer Bot: wartende Nachrichten verworfen' 1 "$DROPS"; eq 'neuer Bot: Rueckgabe 0' 0 "$RC"
+PSQL_OUT_T='' PSQL_RC_T=0; wire
+eq 'gleicher Bot: ein deleteWebhook' 1 "$(calls deleteWebhook)"; eq 'gleicher Bot: wartende Nachrichten bleiben' 0 "$DROPS"; eq 'gleicher Bot: Rueckgabe 0' 0 "$RC"
+PSQL_OUT_T='' PSQL_RC_T=2; wire
+eq 'Datenbank-Fehler: ein deleteWebhook' 1 "$(calls deleteWebhook)"; eq 'Datenbank-Fehler: wartende Nachrichten bleiben' 0 "$DROPS"; eq 'Datenbank-Fehler: Rueckgabe 0' 0 "$RC"
+
 # --- 11) Das committete Bild + der installierte Baum ------------------------------------------------------------------------
 # jpeg_info <datei> -> "<breite>x<hoehe> <bytes>" aus dem SOF-Marker, leer = kein JPEG.
 jpeg_info() {

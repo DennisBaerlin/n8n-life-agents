@@ -8,7 +8,7 @@
 #   relink            Bot wieder mit DIESER Installation verbinden: Orchestrator abmelden + neu veroeffentlichen (n8n ruft dann
 #                     setWebhook; ein Neustart von n8n tut das nicht), danach getWebhookInfo gegen die eigene Domain pruefen.
 #                     Nur auf Zuruf, nie im Hintergrund: zwei Systeme mit demselben Bot nahmen ihn sich sonst gegenseitig weg.
-#                     Schon verbunden = nichts tun (ein Re-Publish verwirft bei Telegram wartende Nachrichten).
+#                     Schon verbunden = nichts tun (ein Re-Publish naehme den Bot kurz vom Netz). Wartende Nachrichten bleiben.
 # Exit: 0 = Webhook gelost oder nichts zu loesen (kein Bot-Schluessel); 1 = Telegram nicht erreichbar/abgelehnt
 #   (Grund auf stderr, nie der Schluessel); 2 = unbekanntes Verb. Die App wertet nur 0 gegen != 0 aus.
 #   relink: 0 = verbunden oder schon verbunden; 1 = Voraussetzung fehlt, n8n oder Telegram lehnt ab.
@@ -71,13 +71,13 @@ telegram_cmd_relink() {
   if tg_webhook_foreign "$info" "$DOMAIN"; then
     log "Telegram stellt den Bot gerade an $(url_host "$url") zu — ein anderes System nutzt denselben Bot. Es wird jetzt auf diese Installation zurueckgestellt; das andere System bekommt dann keine Nachrichten mehr."
   else
-    log "Telegram stellt an ${DOMAIN} nicht zu ($(printf '%s' "$info" | jq -r '.result.pending_update_count // 0') Nachricht(en) warten, Fehler: $(printf '%s' "$info" | jq -r '.result.last_error_message // "unbekannt"')) — die Adresse wird neu angemeldet; bei Telegram wartende Nachrichten koennen dabei verloren gehen."
+    log "Telegram stellt an ${DOMAIN} nicht zu ($(printf '%s' "$info" | jq -r '.result.pending_update_count // 0') Nachricht(en) warten, Fehler: $(printf '%s' "$info" | jq -r '.result.last_error_message // "unbekannt"')) — die Adresse wird neu angemeldet; wartende Nachrichten kommen danach an."
   fi
   st="$(n8n_orchestrator_state "$N8N_API_KEY" "$N8N_URL")"
   if [ -z "$st" ]; then warn "n8n antwortet nicht oder der Bot-Workflow fehlt (lifeagents doctor zeigt Details)."; return 1; fi
   id="${st%%$'\t'*}"
   # Abmelden + neu veroeffentlichen erzwingt ein frisches setWebhook; ein Neustart von n8n tut das nicht. Nachrichten, die
-  # Telegram noch fuer die fremde Adresse vorhielt, gehen dabei verloren.
+  # Telegram noch vorhielt, kommen danach hier an (Telegram-Trigger 1.2 meldet ohne drop_pending_updates an).
   if ! _oc_activate_orchestrator "$id"; then
     warn "n8n konnte den Bot nicht neu veroeffentlichen: ${_OC_ACT_ERR}. Der Bot ist jetzt abgemeldet und empfaengt nichts — bitte gleich noch einmal: lifeagents telegram relink"
     return 1

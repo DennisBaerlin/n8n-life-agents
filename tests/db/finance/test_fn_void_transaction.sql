@@ -314,6 +314,51 @@ BEGIN
   RAISE NOTICE 'PASS void [V2: goal-Verkauf storniert, Anteile Depot 100 / Verrechnungskonto 900 wie vorher]';
 END $$;
 
+-- Eine Einzahlung ins Sparziel stornieren, deren Geld schon weiter ist: nichts wird geloescht, der Anteil nie negativ.
+--  (V3) senkte eine Buchung den Anteil (Entnahme), nennt der Grund sie; in dieser Reihenfolge storniert, gehen beide
+--  (V4) senkte eine reine Zuordnung ohne Buchung ihn, bleibt der Weg "erst die Reserve wiederherstellen"
+DO $$
+DECLARE v_giro int; v_pot int; v_goal int; v_in int; v_out int; v_r jsonb; v_n bigint; v_case text;
+BEGIN
+  FOREACH v_case IN ARRAY ARRAY['V3', 'V4'] LOOP
+    v_giro := (finance.fn_create_account(jsonb_build_object('name', '__' || v_case || '_giro__', 'account_type', 'cash', 'opening_balance', 5000))->>'account_id')::int;
+    v_pot  := (finance.fn_create_account(jsonb_build_object('name', '__' || v_case || '_pot__', 'account_type', 'cash'))->>'account_id')::int;
+    INSERT INTO finance.savings_goals (name, target_amount, target_date, status)
+      VALUES ('__' || v_case || ' Ziel__', 9000, core.fn_today() + 900, 'active') RETURNING id INTO v_goal;
+    INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id)
+      VALUES (v_pot, 300, core.fn_today() - 5, 'other', v_goal) RETURNING id INTO v_in;
+    IF v_case = 'V3' THEN
+      INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id)
+        VALUES (v_pot, -120, core.fn_today() - 2, 'other', v_goal) RETURNING id INTO v_out;
+    ELSE
+      v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_pot, 'amount', 180));
+      IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP void [V4]: %', v_r; END IF;
+    END IF;
+    IF (SELECT share_native FROM finance.savings_goal_account_share WHERE goal_id = v_goal AND account_id = v_pot) IS DISTINCT FROM 180 THEN
+      RAISE EXCEPTION 'SETUP void [% Anteil]: %', v_case, (SELECT share_native FROM finance.savings_goal_account_share WHERE goal_id = v_goal AND account_id = v_pot); END IF;
+    SELECT count(*) INTO v_n FROM finance.savings_goal_reserve_entries;
+    v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_in));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR NOT EXISTS (SELECT 1 FROM finance.transactions WHERE id = v_in)
+       OR (SELECT count(*) FROM finance.savings_goal_reserve_entries) <> v_n OR (v_r->>'resulting_reserve')::numeric IS DISTINCT FROM -120 THEN
+      RAISE EXCEPTION 'FAIL void [% Einzahlung, deren Geld weiter ist]: %', v_case, v_r; END IF;
+    IF v_case = 'V3' THEN
+      IF (v_r->>'later_transaction_id')::int IS DISTINCT FROM v_out OR v_r->>'reason' NOT LIKE '%already left savings goal "__V3 Ziel__"%120.00 EUR%' THEN
+        RAISE EXCEPTION 'FAIL void [V3 nennt die spaetere Buchung]: %', v_r; END IF;
+      v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_out));
+      IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL void [V3 erst die Entnahme]: %', v_r; END IF;
+    ELSE
+      IF v_r ? 'later_transaction_id' OR v_r->>'reason' NOT LIKE '%Restore the reserve of "__V4 Ziel__"% to 300.00 EUR%' THEN
+        RAISE EXCEPTION 'FAIL void [V4 reine Zuordnung]: %', v_r; END IF;
+      v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_pot, 'amount', 300));
+      IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL void [V4 Reserve wiederherstellen]: %', v_r; END IF;
+    END IF;
+    v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_in));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT current_amount FROM finance.savings_goal_progress WHERE id = v_goal) IS DISTINCT FROM 0 THEN
+      RAISE EXCEPTION 'FAIL void [% danach die Einzahlung]: %', v_case, v_r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS void [V3/V4: Einzahlung, deren Sparziel-Geld weiter ist, nennt den Weg]';
+END $$;
+
 -- TEST 10 (Post-State-Vertrag): der Void meldet je beruehrtem Konto den neuen Saldo und die
 -- Netto-Aenderung (DB-Delta) und je Position Stueck/Einstand -- das Modell erfindet sonst eine "Gutschrift".
 DO $$

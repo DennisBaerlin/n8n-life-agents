@@ -17,13 +17,14 @@
 --       Feldnamen vs. fn_reconcile_accounts: name = account_name, db_balance = db_balance_before, confirmed =
 --       confirmed_balance, diff = difference.
 --   Read-only -> baut die eine Approval-Summary, bevor geschrieben wird (CQRS-Read-Seite).
---   Form-Guards (accounts nicht leeres Array, confirmed_balance schlichte Zahl) als {ok:false} statt
+--   Form-Guards (accounts nicht leeres Array, confirmed_balance eine Zahl, Geld-Regel) als {ok:false} statt
 --     Cast-RAISE — die Eingabe kommt vom Modell (Spiegel der Guards in fn_reconcile_accounts).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_reconcile_accounts_preview(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_acct  JSONB;
+    v_num   NUMERIC;
     v_id    INT;
     v_skip_n     INT;
     v_skip_until TEXT;
@@ -44,18 +45,10 @@ BEGIN
     END IF;
 
     FOR v_acct IN SELECT * FROM jsonb_array_elements(p->'accounts') LOOP
-        IF COALESCE(v_acct->>'confirmed_balance', '') !~ '^\s*[+-]?[0-9]+(\.[0-9]+)?\s*$' THEN
-            RETURN jsonb_build_object('ok', false, 'reason', format(
-                'confirmed_balance for %L must be a plain number like 1234.56, got %L',
-                v_acct->>'account_name', v_acct->>'confirmed_balance'));
-        END IF;
-
-        -- Stichtag je Zeile wie fn_reconcile_accounts: ISO oder relativ -> ISO, leer = heute (Haushalts-Zeitzone)
-        v_dates := core.fn_resolve_input_dates(v_acct, ARRAY['reconciliation_date']);
-        IF NOT (v_dates->>'ok')::boolean THEN
-            RETURN v_dates || jsonb_build_object('reason', format('Account %L: %s',
-                v_acct->>'account_name', v_dates->>'reason'));
-        END IF;
+        -- Saldo und Stichtag der Zeile gelesen (fn_reconcile_row); leerer Stichtag = heute (Haushalts-Zeitzone).
+        v_dates := finance.fn_reconcile_row(v_acct);
+        IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
+        v_num := (v_dates->'p'->'confirmed_balance')::numeric;
         SELECT id, hit_count, candidates INTO v_id, v_hit, v_cand
         FROM finance.fn_resolve_account(v_acct->>'account_name');
 
@@ -74,7 +67,7 @@ BEGIN
         END IF;
         SELECT a.currency INTO v_cur FROM finance.accounts a WHERE a.id = v_id;
         -- vor dem Blocker: ein Angebot traegt den Stichtag; sammeln statt abbrechen (eine Rueckfrage, fn_unstated_values)
-        v_origin := finance.fn_stated_or_offered(p, (v_acct->>'confirmed_balance')::numeric,
+        v_origin := finance.fn_stated_or_offered(p, v_num,
                         NULLIF(v_dates->'p'->>'reconciliation_date', '')::date,
                         jsonb_build_object('account_id', v_id, 'currency', v_cur), v_acct->>'account_name');
         IF NOT (v_origin->>'ok')::boolean THEN v_missing := v_missing || v_origin; CONTINUE; END IF;
@@ -84,7 +77,7 @@ BEGIN
             RETURN jsonb_build_object('ok', false, 'reason', v_reason);
         END IF;
         v_bal  := finance.fn_get_balance_as_of(v_id, v_date);
-        v_conf := finance.fn_round_money((v_acct->>'confirmed_balance')::numeric, v_cur);
+        v_conf := finance.fn_round_money(v_num, v_cur);
 
         -- offene Vorkommen, die der Abgleich als erledigt markiert (dieselbe Menge wie fn_reconcile_account), ein Durchlauf
         SELECT count(*)::int, to_char(max(COALESCE(o.due_date, o.interest_period_end)), 'YYYY-MM-DD')

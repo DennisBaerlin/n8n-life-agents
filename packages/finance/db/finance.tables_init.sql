@@ -2150,7 +2150,8 @@ ALTER TABLE finance.savings_goals ADD COLUMN IF NOT EXISTS priority smallint;
 --   * kind: 'sparplan_buy' (goal-verknuepfter Kauf, source_tx_id gesetzt), 'manual' (Hand-Zuordnung
 --     via fn_book_savings_reservation), 'derisk' (Umschichten beim Verkauf, fn_book_stock_sell: Depot -m,
 --     Verrechnungskonto +m, Summe 0), 'void' (Gegenzeile, s. u.). CHECK = Backstop.
---   * source_tx_id: Herkunfts-Buchung (Kauf bei sparplan_buy, Verkauf bei derisk); NULL bei manual und void. ON DELETE SET
+--   * source_tx_id: Herkunfts-Buchung (Kauf bei sparplan_buy, Verkauf bei derisk, beim Abbrechen festgehaltene Buchung bei
+--     manual, fn_close_savings_goal); sonst NULL. ON DELETE SET
 --     NULL — eine spaeter stornierte Herkunfts-Tx soll das Journal nicht blocken (Provenance-Link entfaellt, Zahl bleibt).
 --   * account_id: das Konto, auf dem das Ziel-Geld liegt. Depot: gedeckt durch den Gesamt-Marktwert
 --     (depot_reserve_status); saldo-basiert: gedeckt durch den Saldo (account_reserve_status).

@@ -157,4 +157,59 @@ BEGIN
   IF pg_temp.cur(v_g) <> 0 THEN RAISE EXCEPTION 'FAIL reopen [K1 geschlossenes Konto]: %', pg_temp.cur(v_g); END IF;
   RAISE NOTICE 'PASS reopen [K1 geschlossenes Konto]';
 END $$;
+
+-- ===== P1 echt Gespartes zaehlt nach dem Oeffnen weiter zum Spartempo, P2 Storno nimmt es aus Tempo und Soll-Stand =====
+DO $$
+DECLARE v_giro INT := pg_temp.acct('__sgp_giro__', 9000); v_pot INT := pg_temp.acct('__sgp_pot__', 1000); v_g INT; v_tx INT; a RECORD; b RECORD; v_mon NUMERIC; v_exp NUMERIC;
+BEGIN
+  v_g := pg_temp.goal('__sgp_a__', 6000, v_giro, v_pot, 1000);
+  UPDATE finance.savings_goals SET created_at = core.fn_today() - 300 WHERE id = v_g;
+  v_mon := (current_date - (core.fn_today() - 300))::numeric / finance.fn_days_per_month();
+  v_tx := (pg_temp.move(v_g, 'deposit', v_giro, v_pot, 100)->>'credit_tx_id')::int;
+  PERFORM pg_temp.move(v_g, 'deposit', v_giro, v_pot, 200);
+  SELECT observed_monthly_rate AS tempo, earmarked_amount AS hand INTO a FROM finance.savings_goal_progress WHERE id = v_g;
+  IF a.tempo IS DISTINCT FROM round(300 / v_mon, 2) OR a.hand <> 1000 THEN RAISE EXCEPTION 'SETUP FAIL [P1]: %', a; END IF;
+  PERFORM pg_temp.cancel('__sgp_a__'); PERFORM pg_temp.reopen(v_g);
+  SELECT observed_monthly_rate AS tempo, earmarked_amount AS hand INTO b FROM finance.savings_goal_progress WHERE id = v_g;
+  IF b IS DISTINCT FROM a THEN RAISE EXCEPTION 'FAIL reopen [P1 Spartempo bleibt]: % statt %', b, a; END IF;
+  v_exp := finance.fn_savings_goal_expected(v_g);
+  PERFORM pg_temp.ok('void', finance.fn_void_transaction(jsonb_build_object('transaction_id', v_tx)));
+  SELECT observed_monthly_rate AS tempo, earmarked_amount AS hand INTO b FROM finance.savings_goal_progress WHERE id = v_g;
+  IF b.tempo IS DISTINCT FROM round(200 / v_mon, 2) OR b.hand <> 1000 THEN RAISE EXCEPTION 'FAIL reopen [P2 Tempo nach Storno]: % (vorher %)', b, a; END IF;
+  IF finance.fn_savings_goal_expected(v_g) IS DISTINCT FROM v_exp - 100 THEN
+    RAISE EXCEPTION 'FAIL reopen [P2 Soll-Stand nach Storno]: % statt %', finance.fn_savings_goal_expected(v_g), v_exp - 100; END IF;
+  RAISE NOTICE 'PASS reopen [P1 Spartempo, P2 nach Storno]';
+END $$;
+
+-- ===== R1 Storno, wenn das Geld inzwischen einem anderen Ziel zugeordnet ist: der Grund nennt einen Weg, der bis zum Ende geht =====
+DO $$
+DECLARE v_giro INT := pg_temp.acct('__sgr_giro__', 9000); v_pot INT := pg_temp.acct('__sgr_pot__', 1000); v_g INT; v_h INT; v_k INT; v_tx INT; r JSONB;
+BEGIN
+  v_g  := pg_temp.goal('__sgr_a__', 6000, v_giro, v_pot, 0);
+  v_tx := (pg_temp.move(v_g, 'deposit', v_giro, v_pot, 150)->>'credit_tx_id')::int;
+  PERFORM pg_temp.cancel('__sgr_a__');
+  v_h := pg_temp.goal('__sgr_b__', 5000, v_giro, v_pot, 1040);
+  v_k := pg_temp.goal('__sgr_c__', 5000, v_giro, v_pot, 60);
+  PERFORM pg_temp.reopen(v_g);
+  IF pg_temp.cur(v_g) <> 50 THEN RAISE EXCEPTION 'SETUP FAIL [R1]: %', pg_temp.cur(v_g); END IF;
+  r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_tx));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' NOT LIKE '%lower%"\_\_sgr\_b\_\_"%to 940.00%"\_\_sgr\_a\_\_"%to 150.00%' THEN RAISE EXCEPTION 'FAIL void [R1 Weg im Grund]: %', r; END IF;
+  -- genau der genannte Weg: ohne den ersten Schritt scheitert der zweite
+  IF (finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_g, 'account_id', v_pot, 'amount', 150))->>'ok')::boolean THEN RAISE EXCEPTION 'SETUP FAIL [R1 Geld ist frei]'; END IF;
+  PERFORM pg_temp.ok('senken', finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_h, 'account_id', v_pot, 'amount', 940)));
+  PERFORM pg_temp.ok('anheben', finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_g, 'account_id', v_pot, 'amount', 150)));
+  PERFORM pg_temp.ok('void', finance.fn_void_transaction(jsonb_build_object('transaction_id', v_tx)));
+  IF pg_temp.cur(v_g) <> 0 OR pg_temp.cur(v_h) <> 940 OR pg_temp.cur(v_k) <> 60 OR finance.fn_account_free_balance(v_pot) <> 0 THEN
+    RAISE EXCEPTION 'FAIL void [R1 am Ende]: % / % / % frei %', pg_temp.cur(v_g), pg_temp.cur(v_h), pg_temp.cur(v_k), finance.fn_account_free_balance(v_pot); END IF;
+
+  -- R2 das Geld ist nur freigegeben, nicht vergeben: kein anderes Ziel im Grund, der eine Schritt genuegt
+  v_tx := (pg_temp.move(v_g, 'deposit', v_giro, v_pot, 80)->>'credit_tx_id')::int;
+  PERFORM pg_temp.cancel('__sgr_a__'); PERFORM pg_temp.reopen(v_g);
+  PERFORM pg_temp.ok('freigeben', finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_g, 'account_id', v_pot, 'amount', 10)));
+  r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_tx));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' LIKE '%lower%' OR r->>'reason' NOT LIKE '%"\_\_sgr\_a\_\_"%to 80.00%' THEN RAISE EXCEPTION 'FAIL void [R2 Weg im Grund]: %', r; END IF;
+  PERFORM pg_temp.ok('anheben', finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_g, 'account_id', v_pot, 'amount', 80)));
+  PERFORM pg_temp.ok('void', finance.fn_void_transaction(jsonb_build_object('transaction_id', v_tx)));
+  RAISE NOTICE 'PASS void [R1 anderes Ziel zuerst senken, R2 nur freigegeben]';
+END $$;
 ROLLBACK;

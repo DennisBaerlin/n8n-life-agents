@@ -541,7 +541,7 @@ _ur_swap_tell() {
 #   fahren und den Auftrag abschliessen; nach einem Rueckweg des Helfers den Auftrag als gescheitert melden (nichts
 #   geaendert). Laeuft unter der Update-Sperre (update_run_requested).
 _ur_swap_continue() {
-  local what id tag mode allow log rf rc=0 drop note asked=1
+  local what id tag mode allow log rf rc=0 drop note asked=1 whole
   what="$(master_swap_resolve)"
   id="$(_swap_get REQUEST_ID)"; tag="$(_swap_get TAG)"; mode="$(_swap_get MODE)"; allow="$(_swap_get ALLOW_DOWNGRADE)"
   # Vom Terminal gestartet hoert niemand auf die eine Antwort im Chat: Fehlt eine Angabe, sagt es provision.sh dann selbst.
@@ -562,13 +562,14 @@ _ur_swap_continue() {
         rc="${PIPESTATUS[0]}"
       } || true
       chmod 0640 "$log" 2>/dev/null || true
-      # Rueckweg (lifeagents rollback): erst nach erfolgreichem Einspielen die beiseitegelegte DB loeschen + Owner melden. Den Vermerk raeumt
-      # hier nur ab, was ein altes Release uebrig liess; das neue tat es selbst (upgrade_finish).
-      drop="$(_swap_get DROP_DB_AFTER)"; note="$(_swap_get NOTIFY)"
-      if [ "$rc" -eq 0 ] && [ -f "$RB_NOTE" ]; then RELEASE_TAG="$tag" rollback_finish
-      elif [ "$rc" -eq 0 ] && [ -n "$drop" ]; then pg_su_exec dropdb --if-exists --force "$drop" >/dev/null 2>&1 || true; fi
-      if [ "$rc" -eq 0 ] && [ -n "$note" ] && [ ! -f "$RB_NOTE" ]; then notify_owner_telegram "$note" || true; fi
-      if [ "$rc" -ne 0 ] || { [ "$mode" = rollback ] && [ -f "$RB_NOTE" ]; }; then rc="${rc/#0/1}"; svc_start n8n 2>/dev/null || true; fi   # der Lauf hielt es an
+      # Rueckweg (lifeagents rollback): erst nach vollstaendigem Einspielen (Exit 0 gibt es auch bei partial und held) die beiseitegelegte DB
+      # loeschen + Owner melden. Den Vermerk raeumt hier nur ab, was ein altes Release uebrig liess; das neue tat es selbst (upgrade_finish).
+      drop="$(_swap_get DROP_DB_AFTER)"; note="$(_swap_get NOTIFY)"; whole=0
+      if [ "$rc" -eq 0 ] && [ "$(_ur_result "$rf" status)" = ok ]; then whole=1; fi
+      if [ "$whole" = 1 ] && [ -f "$RB_NOTE" ]; then RELEASE_TAG="$tag" rollback_finish
+      elif [ "$whole" = 1 ] && [ -n "$drop" ]; then pg_su_exec dropdb --if-exists --force "$drop" >/dev/null 2>&1 || true; fi
+      if [ "$whole" = 1 ] && [ -n "$note" ] && [ ! -f "$RB_NOTE" ]; then notify_owner_telegram "$note" || true; fi
+      if [ "$rc" -ne 0 ] || { [ "$mode" = rollback ] && { [ "$whole" = 0 ] || [ -f "$RB_NOTE" ]; }; }; then rc="${rc/#0/1}"; svc_start n8n 2>/dev/null || true; fi   # der Lauf hielt es an
       master_swap_close
       if [ -n "$id" ]; then _ur_conclude "$id" "$rc" "$rf" "$log"; else rm -f -- "$rf"; fi
       if [ "$rc" -ne 0 ] && [ -z "$id" ]; then _ur_swap_tell "$mode" "$tag"; fi

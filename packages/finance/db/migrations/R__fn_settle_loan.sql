@@ -48,7 +48,7 @@ DECLARE
     v_name     TEXT := p->>'loan_name';
     v_debit    INT  := (p->>'debit_account_id')::int;
     v_date     DATE;
-    v_amount   NUMERIC := finance.fn_parse_numeric_or_null(p->>'settlement_amount', false);
+    v_amount   NUMERIC := finance.fn_parse_numeric_or_null(p, 'settlement_amount', true);
     v_resolve  RECORD;
     v_loan     finance.loans%ROWTYPE;
     v_new_name TEXT := NULLIF(btrim(p->>'new_loan_name'), '');
@@ -207,6 +207,6 @@ BEGIN
     RETURN jsonb_build_object('ok', true,
         'settlement_tx_id', v_giro_tx, 'principal_tx_id', v_prin_tx,
         'remaining_debt', v_rest, 'interest', v_interest, 'card_lines', COALESCE(v_card, '[]'::jsonb),
-        'effective', (v_dates->'resolved') || jsonb_build_object('settlement_date', v_date));
+        'effective', (v_nums->'resolved') || (v_dates->'resolved') || jsonb_build_object('settlement_date', v_date));
 END;
 $$;

@@ -97,12 +97,23 @@ _rb_settle() {
   { sed -n 's/^TRY_\(BACKUP\|KEY_TABLE\|FROM_[A-Z_]*\)=/\1=/p' "$RB_NOTE"; printf 'KEEP_DB=%s\nKEEP_OID=%s\n' "$keep" "$koid"; } | _rb_write "$RB_NOTE" 0600
 }
 
+# _rb_stale — 0, wenn der Vermerk nur noch Rest ist und `rollback` alles seither mitnaehme: Der Rueckweg ist fertig (DONE), oder seit dem
+#   Tausch wurde eine andere Version fertig. Der Rueckweg selbst schreibt VERSION = FROM_RELEASE, bevor er APPLIED setzt; eine andere Nummer
+#   schreibt danach nur install_cli am Ende eines Laufs, und dessen Merkzettel geht erst im letzten Schritt. Nicht vergleichbare Staende
+#   (dev) gelten als offen.
+_rb_stale() {
+  [ "$(_rb_get DONE)" != 1 ] || return 0
+  [ -n "$(_rb_get KEEP_DB)" ] && [ "$(_rb_get APPLIED)" = 1 ] && [ ! -e "$UPGRADE_MARKER" ] || return 1
+  case "$(release_cmp "$(_upg_installed_release)" "$(_rb_get FROM_RELEASE)" || true)" in 1|-1) return 0 ;; esac
+  return 1
+}
+
 # _rb_recover [quiet] — nach einem Abbruch (Strom, Strg-C) aus Vermerk und Kennungen den Stand bestimmen und aufraeumen. RB_STATE:
 #   none    nichts offen
 #   undone  Versuch vor dem Tausch abgebrochen: die Daten sind, wie sie waren, n8n laeuft wieder
 #   swapped die Daten sind zurueck, das Programm noch nicht
 #   healed  ein Rueckweg einer aelteren Fassung war mitten im Herstellen gestorben: die Daten von davor sind wieder da
-#   done    die beiseitegelegte Datenbank ist schon weg, das alte Release lief also
+#   done    die beiseitegelegte Datenbank ist schon weg, das alte Release lief also; oder ein neueres Update ist fertig (_rb_stale)
 #   unknown (rc 1) Postgres antwortet nicht oder die App-Datenbank fehlt: nichts angefasst; stuck (rc 1) = Platte voll
 #   n8n geht vor jedem Vermerk wieder an. Nach dem Tausch startet es nur der Aufrufer: Vor dem Einspielen des alten Releases liefe sonst
 #   das neue n8n noch einmal ueber die alten Daten.
@@ -125,7 +136,7 @@ _rb_recover() {
     undone=1
   fi
   keep="$(_rb_get KEEP_DB)"; have="$(_rb_oid "$keep")" || return 1
-  if [ "$(_rb_get DONE)" = 1 ] || [ "$have" != "$(_rb_get KEEP_OID)" ]; then
+  if [ "$have" != "$(_rb_get KEEP_OID)" ] || _rb_stale; then
     _rb_drop "$keep" "$(_rb_get KEEP_OID)" && rm -f "$RB_NOTE" && RB_STATE='done'
     return
   fi
@@ -166,11 +177,15 @@ _rb_resume() { svc_start n8n 2>/dev/null || true; }
 
 # rollback_guard — provision.sh vor jeder Frage und Aenderung, auch bei offenem master-Wechsel: Ein Lauf ueber einer fehlenden oder halben
 #   App-Datenbank legte sonst eine leere an bzw. baute auf der halben weiter. Still; melden darf nur der Minuten-Lauf, denn der Rueckweg
-#   selbst kommt auch hier vorbei.
+#   selbst kommt auch hier vorbei. Ein angehaltenes Postgres startet unveraendert: `up` legte es schon mit dem neuen Abbild an, also vor der
+#   Sicherung; nur ohne Container (neu eingerichtet auf alten Daten) gibt es nichts zu tauschen.
 rollback_guard() {
-  local what=''
+  local what='' up=svc_up
   [ -e "$(lifeagents_version_marker)" ] || return 0
-  svc_is_active postgresql || { svc_up postgresql && rt_wait_healthy "$LA_PG_CONTAINER" 180 && pg_wait_ready 30; } >/dev/null 2>&1 || true
+  if ! svc_is_active postgresql; then
+    if [ -n "$(rt_container_image "$LA_PG_CONTAINER")" ]; then up=svc_start; fi
+    { "$up" postgresql && rt_wait_healthy "$LA_PG_CONTAINER" 180 && pg_wait_ready 30; } >/dev/null 2>&1 || true
+  fi
   _rb_recover && return 0
   what='Die Datenbank ist nicht erreichbar'
   [ "$RB_STATE" != stuck ] || what='Ein früherer Rückweg lässt sich nicht abschließen, vermutlich ist der Speicher voll'
@@ -210,9 +225,10 @@ rollback_text() {
 _rb_tell() { notify_owner_telegram "$(rollback_text "$1" "$2")" || note "Owner konnte nicht per Telegram informiert werden."; }
 
 # rollback_finish — nach einem fertigen Lauf (upgrade_finish, auch ein neueres Update): Laeuft n8n mit dem Release des laufenden master, geht
-#   die beiseitegelegte Datenbank samt Vermerk. DONE zuerst: Stirbt es beim Loeschen, raeumt die naechste Erholung weiter.
+#   die beiseitegelegte Datenbank samt Vermerk. DONE zuerst: Stirbt es beim Loeschen, raeumt die naechste Erholung weiter. Fehlt ein Paket
+#   oder fehlen die Workflows (provision.sh, status=partial), ist der Rueckweg nicht fertig.
 rollback_finish() {
-  [ -n "$(_rb_get KEEP_DB)" ] || return 0
+  [ -n "$(_rb_get KEEP_DB)" ] && [ -z "${FAILED_PACKAGES:-}" ] && [ "${_DEPLOY_SKIPPED:-0}" != 1 ] || return 0
   _upg_is_release "${RELEASE_TAG:-}" rt_master_release_tag || return 0
   wait_n8n_health 60 || { warn "n8n meldet sich noch nicht bereit — die Daten von vor dem Rückweg bleiben deshalb aufgehoben."; return 0; }
   if _rb_set DONE 1 && _rb_drop "$(_rb_get KEEP_DB)" "$(_rb_get KEEP_OID)"; then rm -f "$RB_NOTE"; fi
@@ -374,7 +390,7 @@ _rb_trap() {
     undone|none) err "Es wurde nichts geändert, dein Assistent läuft weiter wie bisher. Noch einmal versuchen: „${cli} rollback“." ;;
     swapped)
       _rb_resume; _rb_set TOLD 1 || true
-      err "Deine Daten sind auf dem Stand vom ${when}, das Programm ${from_rel} ist noch nicht eingespielt. Noch einmal starten: „${cli} rollback“." ;;
+      err "Deine Daten sind auf dem Stand vom ${when}, das Programm ${from_rel} ist noch nicht vollständig eingespielt. Noch einmal starten: „${cli} rollback“." ;;
     *) _rb_resume
        err "Der Rückweg wurde unterbrochen; dein Assistent räumt in den nächsten Minuten selbst auf und meldet sich. Prüfen: „${cli} doctor“." ;;
   esac
@@ -430,7 +446,7 @@ _rb_restore() {
 #   der vorherige master spielt danach seinen Stand ein, schliesst ab und loescht die beiseitegelegte DB. Laeuft schon das vorherige
 #   Image (kein Image-Wechsel seitdem), spielt dieser master den Stand direkt ein.
 _rb_program() {
-  local rc=0 done_text="Rückweg fertig: dein System läuft wieder auf ${from_rel}, mit den Daten vom ${when}."
+  local rc=0 rf status done_text="Rückweg fertig: dein System läuft wieder auf ${from_rel}, mit den Daten vom ${when}."
   [ "$mode" = data ] || done_text="$(rollback_text update.rollback.program_done "$from_rel")"
   if [ "$from_img" != "${LA_MASTER_IMAGE:-}" ]; then
     LIFEAGENTS_ALLOW_DOWNGRADE=1 LIFEAGENTS_UPDATE_REQUEST_ID='' SWAP_DROP_DB_AFTER="$(_rb_get KEEP_DB)" SWAP_NOTIFY="$done_text" \
@@ -440,7 +456,11 @@ _rb_program() {
     return 0
   fi
   log "Vorherigen Stand ${from_rel} einspielen ..."
-  RELEASE_TAG="$from_rel" LIFEAGENTS_ALLOW_DOWNGRADE=1 bash "${MASTER_IMAGE_TREE}/provisioning/provision.sh" </dev/null || rc=$?
+  rf="$(mktemp /tmp/lifeagents-update-result.XXXXXX)" || return 1
+  RELEASE_TAG="$from_rel" LIFEAGENTS_ALLOW_DOWNGRADE=1 LIFEAGENTS_RESULT_FILE="$rf" bash "${MASTER_IMAGE_TREE}/provisioning/provision.sh" </dev/null || rc=$?
+  status="$(read_env_value "$rf" status || true)"; rm -f -- "$rf"
+  # Ein Lauf kann mit Exit 0 enden und doch unvollstaendig sein (partial, held).
+  [ "$status" = ok ] || rc="${rc/#0/1}"
   # Eine aeltere Fassung kennt den Vermerk nicht: dann raeumt dieser Lauf.
   [ "$rc" -ne 0 ] || [ ! -f "$RB_NOTE" ] || RELEASE_TAG="$from_rel" rollback_finish
   if [ "$rc" -ne 0 ] || [ -f "$RB_NOTE" ]; then warn "Das Einspielen von ${from_rel} ist nicht fertig geworden (Exit ${rc})."; return 1; fi

@@ -38,7 +38,7 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_goal   INT     := NULLIF(p->>'savings_goal_id', '')::int;
     v_acct   INT     := NULLIF(p->>'account_id', '')::int;
-    v_amount NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    v_amount NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_gname  TEXT;
     v_target NUMERIC;
     v_gstatus TEXT;
@@ -166,6 +166,6 @@ BEGIN
     IF v_depot AND v_delta > 0 AND NOT COALESCE((p->>'suppress_depot_risk')::boolean, false) THEN
         v_out := v_out || finance.fn_goal_depot_risk_fold(v_goal, p->'depot_risk_shown');
     END IF;
-    RETURN v_out;
+    RETURN v_out || jsonb_build_object('effective', (v_nums->'resolved') || COALESCE(v_out->'effective', '{}'::jsonb));
 END;
 $$;

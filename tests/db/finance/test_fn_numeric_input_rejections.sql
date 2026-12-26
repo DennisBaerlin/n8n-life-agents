@@ -5,29 +5,28 @@
 --   Abweichungen (Tausenderpunkt, Komma). Werte erfunden.
 BEGIN;
 
--- Wertetabelle: Alle umgestellten Felder (Geld, Stueck, Kurs) lesen mit Schalter false. Jede Schreibweise, die der
---   Cast las, liefert exakt den Cast-Wert; Soll-Zeilen nennen die bewussten Abweichungen.
+-- Wertetabelle: Stueck, Kurs, Zins (Schalter false) lesen jede Schreibweise, die der Cast las, mit genau dem Cast-Wert;
+--   Geld (Schalter true) liest den Punkt vor drei Ziffern als Tausenderpunkt. Soll-Zeilen nennen die bewussten Abweichungen.
 DO $$
 DECLARE
   r RECORD;
 BEGIN
-  -- (a) Schalter false = Cast fuer jede cast-gueltige Schreibweise (auch Geld mit drei Nachkommastellen)
+  -- (a) Schalter false = Cast fuer jede cast-gueltige Schreibweise
   FOR r IN SELECT x FROM unnest(ARRAY['100', '1234.50', '12.5', '0.125', '1.234', '10.005', '2.5', '-5', '+7', ' 42 ',
                                        '.5', '5.', '1e3', '1E-7', '0.00000001', '250.12345678', '1234.5678']) x LOOP
     IF finance.fn_parse_numeric_or_null(r.x, false) IS DISTINCT FROM r.x::numeric THEN
       RAISE EXCEPTION 'FAIL [Tabelle %]: % statt %', r.x, finance.fn_parse_numeric_or_null(r.x, false), r.x::numeric;
     END IF;
   END LOOP;
-  -- (b) Soll-Zeilen der bewussten Abweichungen: x | Schalter | neu | Cast. Die true-Zeilen belegen, warum die
-  --     Geldfelder hier false lesen: der Tausenderpunkt aenderte cast-gueltige Werte ("10.005" -> 10005).
+  -- (b) Soll-Zeilen der bewussten Abweichungen: x | Schalter | neu | Cast.
   FOR r IN SELECT * FROM (VALUES
       ('1.234,50', false, 1234.50::numeric, 'error'),     -- deutsche Schreibweise, der Cast warf
       ('12,5',     false, 12.5::numeric,    'error'),     -- Dezimalkomma, der Cast warf
       ('100 EUR',  false, 100::numeric,     'error'),     -- Waehrung abgestreift, der Cast warf
       ('abc',      false, NULL::numeric,    'error'),     -- unlesbar -> NULL -> {ok:false}
       ('1.000.000', false, NULL::numeric,   'error'),     -- mehrere Punkte ohne Tausender-Schalter: auch fuer den Cast unlesbar
-      ('10.005',   true,  10005::numeric,   '10.005'),    -- nicht genutzt: Tausenderpunkt veraenderte den Wert
-      ('0.125',    true,  125::numeric,     '0.125')) t(x, sw, want, old) LOOP
+      ('10.005',   true,  10005::numeric,   '10.005'),    -- Geld: Tausenderpunkt
+      ('1234.567', true,  NULL::numeric,    '1234.567')) t(x, sw, want, old) LOOP
     IF finance.fn_parse_numeric_or_null(r.x, r.sw) IS DISTINCT FROM r.want THEN
       RAISE EXCEPTION 'FAIL [Soll % / %]: erwartet %, got %', r.x, r.sw, r.want, finance.fn_parse_numeric_or_null(r.x, r.sw);
     END IF;
@@ -50,7 +49,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [book_transaction abc]: Exception statt ok:false: %', SQLERRM;
   END;
   SELECT count(*) INTO v_n FROM finance.transactions WHERE account_id = v_acct;
-  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'reason' NOT LIKE '%Amount%abc%' OR v_n <> 0 THEN
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'reason' NOT ILIKE '%amount%abc%' OR v_n <> 0 THEN
     RAISE EXCEPTION 'FAIL [book_transaction abc]: got %, Zeilen %', v_r, v_n;
   END IF;
   v_r := finance.fn_book_transaction(jsonb_build_object('account_id', v_acct, 'amount', '1234.50', 'direction', 'inflow'));

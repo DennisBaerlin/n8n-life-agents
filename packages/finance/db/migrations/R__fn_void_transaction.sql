@@ -13,7 +13,7 @@
 --   3. Die Holding-Zeile wird nie geloescht: der shares-Trigger setzt nur shares (ggf. 0); die Zeile
 --      (inkl. ISIN) bleibt fuer Historie/spaetere Dividenden bestehen.
 --   4. Sparziel-Reserve: haengt an einer geloeschten Kauf-Tx eine Reserve-Journal-Zeile
---      (source_tx_id), wird eine Gegenzeile kind='void' angehaengt (delta=-original, gleiche currency/
+--      (source_tx_id), wird eine Gegenzeile angehaengt (fn_void_goal_reserve; delta=-original, gleiche currency/
 --      value_date) -> current_amount bleibt konserviert, das Journal bleibt append-only. Wuerde die Reserve
 --      (Ziel, Depot) dadurch negativ (Reserve schon freigegeben) -> {ok:false}, nichts geloescht.
 --   5. Status-Ruecknahme: traegt ein abbezahlter Kredit (paid_off, Vorzustand in
@@ -208,6 +208,22 @@ BEGIN
         END IF;
     END LOOP;
 
+    -- 2a. Umzug eines Sparziels (beide Beine gehoeren zum Ziel): das Geld geht zurueck, die Rate zeigt weiter auf den neuen Topf.
+    --     Nach Abbrechen und Oeffnen kennt nur noch die Journal-Zeile das Ziel; Schritt 2b loest sie von der Buchung.
+    WITH leg AS (
+        SELECT t.account_id, t.amount, COALESCE(t.savings_goal_id, e.savings_goal_id) AS goal
+        FROM finance.transactions t
+        LEFT JOIN finance.savings_goal_reserve_entries e ON e.source_tx_id = t.id AND e.kind = 'manual'
+        WHERE t.id = ANY(v_ids)
+    )
+    SELECT finance.fn_account_label_of(c.account_id) INTO v_pot
+    FROM leg c
+    JOIN leg d ON d.goal = c.goal AND d.amount < 0
+    JOIN finance.savings_goals g ON g.id = c.goal
+    JOIN finance.recurring_payments r ON r.id = g.recurring_payment_id AND r.target_account_id = c.account_id
+         AND r.status = 'active' AND (r.valid_to IS NULL OR r.valid_to > GREATEST(CURRENT_DATE, r.valid_from))
+    WHERE c.amount > 0 LIMIT 1;
+
     -- 2b. Sparziel-Reserve: Gegenzeilen, abgelehnt, wenn ein Anteil dadurch negativ wuerde (danach lehnt nichts mehr ab)
     v_res := finance.fn_void_goal_reserve(v_ids);
     IF v_res IS NOT NULL THEN
@@ -264,15 +280,6 @@ BEGIN
     LEFT JOIN finance.account_balances b ON b.account_id = a.account_id;
     v_holds := to_jsonb(ARRAY(SELECT DISTINCT holding_id FROM finance.transactions
                               WHERE id = ANY(v_ids) AND holding_id IS NOT NULL ORDER BY 1));
-
-    -- 3d. Umzug eines Sparziels (beide Beine tragen das Ziel): das Geld geht zurueck, die Rate zeigt weiter auf den neuen Topf
-    SELECT finance.fn_account_label_of(c.account_id) INTO v_pot
-    FROM finance.transactions c
-    JOIN finance.transactions d ON d.id = ANY(v_ids) AND d.savings_goal_id = c.savings_goal_id AND d.amount < 0
-    JOIN finance.savings_goals g ON g.id = c.savings_goal_id
-    JOIN finance.recurring_payments r ON r.id = g.recurring_payment_id AND r.target_account_id = c.account_id
-         AND r.status = 'active' AND (r.valid_to IS NULL OR r.valid_to > GREATEST(CURRENT_DATE, r.valid_from))
-    WHERE c.id = ANY(v_ids) AND c.amount > 0 LIMIT 1;
 
     -- 4. Hard-DELETE der Gruppe; Trigger pflegen balance/shares/avg/Restschuld neu (Holding-Zeile bleibt).
     DELETE FROM finance.transactions WHERE id = ANY(v_ids);

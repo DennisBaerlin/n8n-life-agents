@@ -29,7 +29,7 @@ DECLARE
     v_rp_id    INT  := (p->>'recurring_payment_id')::int;
     v_due      DATE := (p->>'due_date')::date;
     v_date     DATE;
-    v_override NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    v_override NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);   -- clone-lint: ok nur dieselben Eingaben, ein Transfer geht an fn_book_recurring_transfer
     v_acct     INT;
     v_target   INT;
     v_amount   NUMERIC;
@@ -106,7 +106,7 @@ BEGIN
             'principal_amount', (v_loan_res->>'principal_amount')::numeric,
             'remaining_debt',   (v_loan_res->>'remaining_debt')::numeric,
             'loan_status',      v_loan_res->>'loan_status',
-            'effective',        v_dates->'resolved');
+            'effective',        (v_nums->'resolved') || (v_dates->'resolved'));
     END IF;
 
     -- Ein Dauerauftrag auf einem Depot-/Kreditkonto bucht nie frei (sonst Backstop-RAISE mit Owner-Alarm).
@@ -143,6 +143,6 @@ BEGIN
     END IF;
 
     RETURN jsonb_build_object('ok', true, 'transaction_id', v_tx,
-        'amount', v_book_amt, 'plan_amount', v_amount, 'effective', v_dates->'resolved');
+        'amount', v_book_amt, 'plan_amount', v_amount, 'effective', (v_nums->'resolved') || (v_dates->'resolved'));
 END;
 $$;

@@ -41,13 +41,14 @@ function Build-BookSavingsGoalTransfer {
     # Konten, Waehrungen und Datum aus dem Probelauf (effective = von der fn eingesetzt/abgeleitet): Betrag in der
     # Waehrung des Quellkontos, to_amount (nur bei Fremdwaehrung) in der des Ziels.
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $E = "`$('Dry run').item.json.r.effective"
     $D = "`$('Dry run').item.json.r"
     $re = "($S.direction === 'reassign')"
     $summary = New-HitlSummary -Kind book -Pos @(1320, 0) -Title 'finance.hitl.book_savings_goal_transfer' -LinesExpr $wg.CardLinesExpr -ApproveKeyExpr $wg.ApproveKeyExpr -Lines @(
         (New-HitlLine 'finance.label.savings_goal'          "$S.savings_goal_name")
         (New-HitlLine 'finance.label.kind'                  "$S.direction" -Kind enum -Enum 'finance.enum.savings_move')
-        (New-HitlLine 'core.label.amount'                   "($D.amount || $S.amount)" -Kind money -Currency "$E.from_currency")
+        (New-HitlLine 'core.label.amount'                   "($D.amount || $W.amount)" -Kind money -Currency "$E.from_currency")
         (New-HitlLine 'finance.label.target_amount_after'   "$E.to_amount" -Kind money -Currency "$E.to_currency" -If "$E.to_amount && !$re")
         (New-HitlLine 'finance.label.from'                  "$E.from_account_label")
         (New-HitlLine 'finance.label.to'                    "$E.to_account_label")

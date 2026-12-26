@@ -426,6 +426,42 @@ BEGIN
     RAISE NOTICE 'PASS [3e Ruecknahme samt Reserve]';
 END $$;
 
+-- der Auszug bucht die Einzahlung ins Sparziel (Dauerauftrag) und verknuepft danach den schon eingetragenen Kauf, der sie verbraucht:
+-- die Ruecknahme loest erst die Verknuepfung, sonst fehlte dem Ziel beim Loeschen der Einzahlung das Geld des Kaufs
+DO $$
+DECLARE v jsonb; v_giro int; v_ziel int; v_rp int; v_tx int; v_ist text;
+BEGIN
+    PERFORM pg_temp.start('c6', '2026-11-01', 0);
+    v_giro := (finance.fn_create_account(jsonb_build_object('name', '__tb_c6_Giro__', 'account_type', 'cash', 'currency', 'EUR',
+                  'opening_balance', 5000, 'opening_balance_date', '2026-11-01'))->>'account_id')::int;
+    v_rp := pg_temp.sparplan('c6', '2026-11-05');
+    v := finance.fn_create_savings_goal(jsonb_build_object('name', '__tb_c6_Ziel__', 'target_amount', 5000, 'monthly_savings_rate', 100,
+             'reserve_account_id', pg_temp.konto('c6'), 'account_id', v_giro, 'schedule_day_of_month', 3, 'first_payment_date', '2026-11-03'));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP c6 Ziel: %', v; END IF;
+    v_ziel := (v->>'goal_id')::int;
+    v := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_ziel, 'link_savings_plan_name', '__tb_c6_Plan__'));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP c6 Verknuepfung: %', v; END IF;
+    v_tx := pg_temp.hand('c6', '2026-11-05', '1', 100);
+    INSERT INTO t_zeile (k, d, r) VALUES ('c6', '2026-11-03', jsonb_build_array('2026-11-03T10:00:00Z', '2026-11-03', 'DEFAULT', 'CASH', 'CUSTOMER_INBOUND',
+        '', '', '', '', '', '100', '', '', 'EUR', '', '', '', 'Sparrate', 'tb-c6-ein', '', '', '', ''));
+    PERFORM pg_temp.zeile('c6', '2026-11-05', 'BUY', '1', '-100');
+    v := pg_temp.monat('c6', '2026-12-01', 0);
+    SELECT string_agg(a.name || ' ' || trim_scale(s.share_eur), ', ' ORDER BY a.name) INTO v_ist
+      FROM finance.savings_goal_account_share s JOIN finance.accounts a ON a.id = s.account_id WHERE s.goal_id = v_ziel AND s.share_eur <> 0;
+    IF v_ist IS DISTINCT FROM '__tb_c6_Depot__ 100'
+       OR (SELECT recurring_payment_id FROM finance.transactions WHERE id = v_tx) IS DISTINCT FROM v_rp
+       OR NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.savings_goal_id = v_ziel AND t.amount = 100 AND t.bank_statement_id IS NOT NULL) THEN
+        RAISE EXCEPTION 'FAIL [3g Auszug bucht die Einzahlung und verknuepft den Kauf]: Anteile % %', v_ist, v->'app'; END IF;
+    v := finance.fn_void_bank_statement(jsonb_build_object('account_id', pg_temp.konto('c6')));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true
+       OR (SELECT current_amount FROM finance.savings_goal_progress WHERE id = v_ziel) IS DISTINCT FROM 0
+       OR EXISTS (SELECT 1 FROM finance.transactions t WHERE t.savings_goal_id = v_ziel)
+       OR NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.id = v_tx AND t.recurring_payment_id IS NULL) THEN
+        RAISE EXCEPTION 'FAIL [3g Ruecknahme]: % Ziel %', v, (SELECT current_amount FROM finance.savings_goal_progress WHERE id = v_ziel); END IF;
+    PERFORM pg_temp.monat('c6', '2026-12-01', 0);
+    RAISE NOTICE 'PASS [3g Einzahlung und verknuepfter Kauf im selben Auszug, Ruecknahme und dieselbe Datei noch einmal]';
+END $$;
+
 -- zwei gebuchte Ausfuehrungen, jede vier Tage vor ihrer Bankzeile: die naechste Buchung (13.11. fuer den 10.11.) waere die falsche
 DO $$
 DECLARE v jsonb; v_rp int; v_ist text;

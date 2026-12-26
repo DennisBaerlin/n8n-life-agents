@@ -45,6 +45,7 @@ function Build-SetRecurringPayment {
     # Nur gelieferte Felder (-If je Zeile). Betrag in der Konto-Waehrung (Read Current).
     # until_free_money: das Ende setzt die DB (Probelauf: effective.last_execution / free_after) -> eigene Zeile + Hinweis.
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $R = "`$('Read Current').item.json"
     $free = "(!!" + (Get-DryEffectiveExpr 'last_execution') + ")"   # aus dem Probelauf, nie aus der LLM-Eingabe: Karte = Write
     # Ausfuehrung (bank|manual|unknown) aus dem Probelauf (fn_transfer_executed_by, EIGENES Feld r.execution, nicht unter effective:
@@ -64,7 +65,7 @@ function Build-SetRecurringPayment {
     $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_recurring_payment' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.payment'    "$S.payment_name")
         (New-HitlLine 'finance.label.new_amount' "($D.resumed ? 'finance.tpl.new_amount_resumed' : ($S.valid_from ? 'finance.tpl.new_amount_from_date' : 'finance.tpl.new_amount_from_today'))" -Kind tpl -If "$S.amount" -Params @{
-            amount = (New-HitlValue -Kind money -Value "$S.amount" -Currency "$R.currency")
+            amount = (New-HitlValue -Kind money -Value "$W.amount" -Currency "$R.currency")
             date   = (New-HitlValue -Kind date -Value ("($domDue ? $firstDue : " + (Get-DryEffectiveExpr 'valid_from') + ")")) })
         (New-HitlLine 'finance.label.new_name'   "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'core.label.status'        "'finance.tpl.change'" -Kind tpl -If "($S.status && ($D.status_before !== $D.status_after || !($other)))" -Params @{

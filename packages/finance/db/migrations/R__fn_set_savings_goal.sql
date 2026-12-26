@@ -77,7 +77,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_savings_goal(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id        INT     := (p->>'goal_id')::int;
-    v_target    NUMERIC := finance.fn_parse_numeric_or_null(p->>'target_amount', false);
+    v_target    NUMERIC := finance.fn_parse_numeric_or_null(p, 'target_amount', true);
     v_tdate     DATE;
     v_status    finance.goal_status;   -- Cast erst nach dem Enum-Guard
     v_reason    TEXT    := finance.fn_enum_reason('finance.goal_status'::regtype, p->>'status', 'status');
@@ -116,12 +116,12 @@ DECLARE
     v_old         JSONB;     -- fortgefuehrter Dauerauftrag (fn_goal_transfer_candidates)
     v_old_id      INT;
     v_dom         SMALLINT;
-    v_mrate       NUMERIC := finance.fn_parse_numeric_or_null(p->>'monthly_savings_rate', false);   -- nur Ruecklagen (Instandhaltung, Notreserve)
+    v_mrate       NUMERIC := finance.fn_parse_numeric_or_null(p, 'monthly_savings_rate', true);   -- nur Ruecklagen (Instandhaltung, Notreserve)
     v_rec        JSONB;
     v_chg         JSONB;     -- fn_change_owned_recurring
     v_rate_change NUMERIC;   -- neue Rate einer laufenden Ruecklagen-Rate
     v_kind        finance.savings_goal_kind;   -- wirksame Art (nach einer Umwidmung goal -> emergency_reserve)
-    v_tmonths     NUMERIC := finance.fn_parse_numeric_or_null(p->>'target_months', false);   -- nur Notreserve
+    v_tmonths     NUMERIC := finance.fn_parse_numeric_or_null(p, 'target_months', false);   -- nur Notreserve
     v_convert     BOOLEAN := false;
     v_risk_flag   TEXT    := lower(btrim(COALESCE(p->>'depot_risk_accepted', '')));   -- true = das bleibt so, false = erinnere mich wieder
     v_ccy         JSONB;     -- fn_goal_rate_currency_reject
@@ -138,7 +138,7 @@ BEGIN
         RETURN finance.fn_with_handoff('finance.fn_set_savings_goal(jsonb)'::regprocedure, p);
     END IF;
     -- relative Datumsangabe ("in 2 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}; unlesbare Zahl -> {ok:false}
-    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['target_date']), ARRAY['target_amount', 'monthly_savings_rate', 'target_months']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['target_date']), ARRAY['target_amount', 'monthly_savings_rate'], ARRAY['target_months']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_tdate := NULLIF(p->>'target_date', '')::date;

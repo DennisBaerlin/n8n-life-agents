@@ -56,6 +56,7 @@ function Build-CreateRecurringTransfer {
     # Rate in der Waehrung des Quellkontos (Resolve From liest accounts.currency mit).
     # until_free_money: das Ende setzt die DB (Probelauf: effective.last_execution / free_after) statt „unbegrenzt".
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $free = "(!!" + (Get-DryEffectiveExpr 'last_execution') + ")"   # aus dem Probelauf, nie aus der LLM-Eingabe: Karte = Write
     # Ausfuehrung (bank|manual|unknown) aus dem Probelauf (fn_transfer_executed_by, EIGENES Feld r.execution, nicht unter effective:
     # das Gate mischt effective in den echten Write): waehlt den Schlusssatz; nie aus der LLM-Eingabe geraten.
@@ -66,7 +67,7 @@ function Build-CreateRecurringTransfer {
         (New-HitlLine 'core.label.name'            "$S.name")
         (New-HitlLine 'finance.label.from'         "`$('Resolve From').item.json.label")
         (New-HitlLine 'finance.label.to'           "`$('Resolve To').item.json.label")
-        (New-HitlLine 'core.label.amount'          "$S.amount" -Kind money -Currency "`$('Resolve From').item.json.currency")
+        (New-HitlLine 'core.label.amount'          "$W.amount" -Kind money -Currency "`$('Resolve From').item.json.currency")
         (Get-FinanceRhythmLine -Label 'finance.label.cycle' -Interval "$S.schedule_interval" -Unit "$S.schedule_unit")
         (New-HitlLine 'finance.label.debit_day'    $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" })
         (New-HitlLine 'finance.label.first_transfer' (Get-DryEffectiveExpr 'first_payment_date') -Kind date)

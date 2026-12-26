@@ -812,7 +812,7 @@ BEGIN
         FROM jsonb_array_elements(v_alloc->'blocks') b
         WHERE b->>'key' IS NOT NULL
           AND (b->>'key') NOT IN ('real_estate', 'pension', 'p2p', 'loan', 'fixed_deposit');
-        -- fehlt in einer geplanten Klasse ein Wechselkurs, sind alle Anteile falsch: kein Drift-Alarm (die Luecke meldet null_rate)
+        -- fehlt in einer geplanten Klasse ein Wechselkurs, sind alle Anteile falsch: kein Drift-Alarm, keine Markierung in der Uebersicht (die Luecke meldet null_rate)
         SELECT COALESCE(sum(c.value::numeric), 0), COALESCE(bool_or(c.key = ANY (v_gap_cls)), false) INTO v_trade_total, v_cls_gap
         FROM jsonb_each_text(v_cls) c
         WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(v_alloc->'blocks') b WHERE b->>'key' = c.key);
@@ -841,12 +841,12 @@ BEGIN
                 v_lo := round((v_blk->'corridor'->>0)::numeric * 100 / v_tgt_trade_sum, 2);
                 v_hi := round((v_blk->'corridor'->>1)::numeric * 100 / v_tgt_trade_sum, 2);
             END IF;
-            v_breach := CASE WHEN v_lo IS NOT NULL THEN (v_act_pct < v_lo OR v_act_pct > v_hi)
-                             ELSE abs(v_drift) > v_drift_tol END;
+            v_breach := NOT v_cls_gap AND CASE WHEN v_lo IS NOT NULL THEN (v_act_pct < v_lo OR v_act_pct > v_hi)
+                                               ELSE abs(v_drift) > v_drift_tol END;
             v_reb := v_reb || jsonb_build_object('key', v_bkey, 'name', v_blk->>'name',
                         'target_pct', v_btgt, 'plan_pct', v_btgt_raw, 'actual_pct', v_act_pct,
                         'drift', v_drift, 'breach', v_breach);
-            IF v_breach AND NOT v_cls_gap THEN
+            IF v_breach THEN
                 v_alerts := v_alerts || jsonb_build_object(
                     'metric_key', 'alloc:' || v_bkey,
                     'kind',       'allocation_drift',

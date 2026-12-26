@@ -19,7 +19,7 @@ DECLARE
     v_acct     INT  := (p->>'account_id')::int;
     v_value    DATE := (p->>'value_date')::date;
     v_pend     DATE := (p->>'period_end')::date;
-    v_override NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    v_override NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_amount   NUMERIC;
     v_acct_type finance.account_type;
     v_tx       INT;
@@ -78,6 +78,7 @@ BEGIN
 
     SELECT balance INTO v_bal FROM finance.account_balances WHERE account_id = v_acct;
 
-    RETURN jsonb_build_object('ok', true, 'transaction_id', v_tx, 'amount', v_amount, 'account_balance', v_bal);
+    RETURN jsonb_build_object('ok', true, 'transaction_id', v_tx, 'amount', v_amount, 'account_balance', v_bal,
+        'effective', v_nums->'resolved');
 END;
 $$;

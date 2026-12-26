@@ -363,15 +363,15 @@ _seed_owner_skeleton() {
   fi
 }
 
-# _arm_owner_challenge <code> — Owner-Pairing-Code in der DB armieren; das jsonb-Ergebnis von
+# _arm_owner_challenge <code> [person_id] — Owner-Pairing-Code in der DB armieren; das jsonb-Ergebnis von
 # fn_arm_pairing_challenge ({ok, expires_at} bzw. {ok:false, reason}) auf stdout. Zeigt nichts an — die
 # Anzeige (Deep-Link + Warten) macht owner_connect_guided am Ende des Laufs, wenn der Bot erreichbar ist
 # (mitten im Lauf waere der Code vor der Webhook-Aktivierung bis zum Ende abgelaufen). fn_arm guardt selbst:
-# bereits gepairter Owner -> {ok:false}; ein neuer Code ersetzt eine offene Owner-Challenge. Code via \set
-# im 600-Treiber (nie als -v / argv).
+# bereits gepairter Owner -> {ok:false}; ein neuer Code ersetzt eine offene Owner-Challenge. Mit person_id
+# gilt der Code nur dieser Hauptperson (die andere darf verbunden sein). Code via \set im 600-Treiber (nie als -v / argv).
 _arm_owner_challenge() {
-  { psql_setvar code "$1"
-    printf "SELECT agent.fn_arm_pairing_challenge(jsonb_build_object('role','owner','challenge', :'code'));\n"
+  { psql_setvar code "$1"; psql_setvar person "${2:-}"
+    printf "SELECT agent.fn_arm_pairing_challenge(jsonb_build_object('role','owner','challenge', :'code', 'person_id', :'person'));\n"
   } | psql_superuser_driver -At 2>/dev/null || true
 }
 

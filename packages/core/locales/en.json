@@ -1156,7 +1156,7 @@
   "core.update.held.running": "Your assistant keeps running as before{from_note}.",
   "core.update.held_notice": "⏸️ The update is waiting: a required setting for the new version is missing ({labels}). This attempt changed nothing in your data. {running} How to add the setting is described here: {help_url}\nEnter the missing information on the computer your assistant runs on, not here in the chat. Confirm the overview there, then the update is installed.",
   "core.update.rollback.undone": "↩️ Going back to {tag} was interrupted. Your data is unchanged and your assistant keeps running as before. If you want to try again, enter this {where}:\n{cli_tty} rollback",
-  "core.update.rollback.half": "⚠️ Going back to {tag} is not finished yet: your data is fine, only the program is not on {tag} yet. Until then your assistant may not work completely. Enter this {where}:\n{cli_tty} rollback\nAnything you save before that is lost.",
+  "core.update.rollback.half": "⚠️ Going back to {tag} is not finished yet: your data is fine, only the program is not fully on {tag} yet. Until then your assistant may not work completely. Enter this {where}:\n{cli_tty} rollback\nAnything you save before that is lost.",
   "core.update.rollback.healed": "↩️ An earlier attempt to go back stopped halfway. I have put your data from before it back in place, and your assistant is running again. If you want to try again, enter this {where}:\n{cli_tty} rollback",
   "core.update.rollback.program_done": "↩️ Done: your system is running {tag} again. Your data stayed as it was.",
   "core.update.unfinished": "⚠️ The update to {tag} did not finish. Enter this {where}:\n{cli_tty} update\nIt continues where it stopped. If it fails again, this page helps you: {help_url}",

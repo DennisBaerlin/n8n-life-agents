@@ -22,7 +22,7 @@ DECLARE
     v_name      TEXT := p->>'real_estate_name';
     v_acct      INT  := (p->>'proceeds_account_id')::int;
     v_date      DATE;
-    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p->>'sale_price', false);
+    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p, 'sale_price', true);
     v_resolve   RECORD;
     v_re        finance.real_estate%ROWTYPE;
     v_tx        INT;
@@ -118,6 +118,6 @@ BEGIN
         'real_estate_id', v_re.id, 'proceeds_tx_id', v_tx, 'sale_price', v_price,
         'linked_loan_count', v_cnt, 'linked_loans', v_loans, 'note', v_note, 'linked_reserve', v_reserve,
         'card_lines', COALESCE(v_card, '[]'::jsonb),
-        'effective', (v_dates->'resolved') || jsonb_build_object('sale_date', v_date));
+        'effective', (v_nums->'resolved') || (v_dates->'resolved') || jsonb_build_object('sale_date', v_date));
 END;
 $$;

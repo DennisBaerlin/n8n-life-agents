@@ -324,7 +324,7 @@ BEGIN
                LATERAL regexp_matches(l[1], '(?:THEN|ELSE)\s+''(\w+)''', 'g') km
         UNION   -- Betrag aus freiem Text statt aus einem Schluessel: fn(<Text>, true)
         SELECT fn, '(Text)' FROM src WHERE fn <> 'fn_parse_numeric_or_null'
-           AND s ~ 'fn_parse_numeric_or_null\(\s*(?!\w+(?:->''\w+'')*\s*,\s*(?!true|false))'
+           AND s ~ 'fn_parse_numeric_or_null\(\s*(?!\w+(?:->''\w+'')*\s*,(?!\s*(?:true|false)))'
         UNION
         SELECT fn, km[1] FROM src, LATERAL regexp_matches(s, 'fn_resolve_(?:numeric_inputs\(\s*\w+|inputs\(\s*core\.fn_resolve_input_dates\([^)]*\))\s*,\s*ARRAY\[([^]]*)\]', 'g') l,
                LATERAL regexp_matches(l[1], '''(\w+)''', 'g') km
@@ -346,7 +346,8 @@ BEGIN
             IF r->'call'->'input'->v_k IS DISTINCT FROM '200000'::jsonb THEN RAISE EXCEPTION 'FAIL [Vereinbart %.%]: %', x.tool, v_k, r; END IF;
             IF (finance.fn_handoff_check_call(x.kind, x.inp || jsonb_build_object('tool', x.tool, v_k, 'ca. 200'), NULL)->>'ok')::boolean IS DISTINCT FROM false THEN
                 RAISE EXCEPTION 'FAIL [Vereinbart %.% "ca. 200" angenommen]', x.tool, v_k; END IF;
-            IF (finance.fn_handoff_item(jsonb_build_object('kind', x.kind, 'wanted', jsonb_build_object('tool', x.tool, 'input', jsonb_build_object(v_k, '200.000'))))->'value'->>'value')::numeric <> 200000 THEN
+            IF v_k IN ('amount', 'new_amount', 'target_amount', 'monthly_savings_rate', 'contribution_amount')   -- Felder, die das Bild zeigt
+               AND (finance.fn_handoff_item(jsonb_build_object('kind', x.kind, 'wanted', jsonb_build_object('tool', x.tool, 'input', jsonb_build_object(v_k, '200.000'))))->'value'->>'value')::numeric IS DISTINCT FROM 200000 THEN
                 RAISE EXCEPTION 'FAIL [Vereinbart %.% im Bild]', x.tool, v_k; END IF;
             CONTINUE WHEN NOT x.state ? v_k;
             IF finance.fn_handoff_ref_state(x.typ, (v_ref->>'id')::int) IS NULL THEN RAISE EXCEPTION 'FAIL Setup [Vereinbart %]: keine Sache', x.tool; END IF;

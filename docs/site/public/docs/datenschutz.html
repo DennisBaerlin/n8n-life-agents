@@ -243,7 +243,7 @@
 <li><strong>Stellenmarkt-Zählung</strong> (montags, nur mit einer Zielrolle im Karriereplan): Deine erste Zielrolle und dein erster Wunschort gehen an die Jobbörse der Bundesagentur für Arbeit, ohne deinen Namen. Abschalten: <code>lifeagents config set cron_enable refresh_market_signals false</code>.</li>
 <li><strong>Beobachtungen, die du angelegt hast</strong> (z. B. ein Zins-Alarm, höchstens zweimal am Tag): Muss der Wert im Internet gesucht werden, geht die dafür gespeicherte Suchfrage an Claude. Abschalten: dem Bot sagen, dass er die Beobachtung löschen soll, oder alle mit <code>lifeagents config set feature monitor_triggers false</code>.</li>
 <li><strong>Nachlass-Prüfung</strong> (monatlich, nur wenn etwas Neues auffällt): Der Hinweis, was im Notfall-Register fehlt, geht zum Formulieren an Claude, auch mit Namen aus dem Haushalt. Abschalten: <code>/reminders</code>.</li>
-<li><strong>Sicherungs-Kopie</strong> (nachts): Die verschlüsselte Sicherung geht an deinen Telegram-Chat. Abschalten: der Knopf an der Nachricht oder <code>/reminders</code>.</li>
+<li><strong>Sicherungs-Kopie</strong> (nachts, sobald ein Sicherungs-Ordner gewählt ist): Die verschlüsselte Sicherung geht an deinen Telegram-Chat. Abschalten: der Knopf an der Nachricht oder <code>/reminders</code>.</li>
 <li><strong>Update-Prüfung</strong> (alle zwei Stunden): Der Server fragt bei GitHub nach der neuesten Version, ohne Angaben über dich. Abschalten: <code>lifeagents config set feature update_check false</code>.</li>
 <li><strong>Nachsehen nach einem Ausfall:</strong> Antwortet Claude nicht mehr, fragt der Bot ab und zu mit einem einzigen Wort nach, ob es wieder geht. Darin steht nichts von dir; einen Schalter dafür gibt es nicht.</li>
 </ul>

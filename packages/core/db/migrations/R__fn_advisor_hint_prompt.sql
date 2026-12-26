@@ -8,13 +8,24 @@
 --   der payload-summary, account im payload), Merker "spaeter" (core.notification_state advisor_hint '<domain>:<key>') fuer Hinweise,
 --   die es nicht mehr gibt, werden zurueckgesetzt (core.fn_notify_resolve: der Hinweis hat sich in den Daten erledigt).
 --   Gewaehlt wird der erste Hinweis der Klasse urgent ohne Merker, zu dem es an diesem Entwurf noch keine Zeile gibt (ein
---   Hinweis kommt in einem Gespraech nur einmal). Karte: Warnzeile text_key mit params (amount -> core.fn_fmt_money,
+--   Hinweis kommt in einem Gespraech nur einmal; eine zurueckgezogene Zeile, payload.withdrawn, zaehlt nicht). Karte: Warnzeile text_key mit params (amount -> core.fn_fmt_money,
 --   date -> core.fn_ui_date in der Sprache des Chats), Knoepfe now/later; nennt eine eintragbare Vormerkung das Konto (pending_entry)
 --   enter/later (das Eintragen behebt die Luecke). Nennt es nur eine aus dem Entwurf (planned_entry), bleibt es bei now/later: [Jetzt eintragen]
 --   faende nichts, der Auftrag hinter now nennt sie. Zwischen Karte und Tipp kann der Plan veroeffentlicht sein: der Tipp auf now
 --   liest den Stand der Vormerkung neu (core.fn_advisor_handoff_states) und gibt dann den Auftrag von enter.
 --   Liefert der Hinweis ein Feld picture (Bild-Spezifikation des Pakets), traegt die Karte es; Unterschrift = die Warnzeile.
 --   Rueckgabe die id der neuen Zeile (status queued; der Aufrufer oeffnet sie) oder NULL.
+--   Familie: core.fn_advisor_hint_row(domain, hint, lang) -> {card, options, payload}: Inhalt der Zeile aus einem Hinweis der
+--     hints_fn; Anlegen und Auffrischen bauen damit dasselbe.
+--   Familie: core.fn_advisor_hint_refresh(prompt_id, mode) -> boolean: vor jedem Zeigen einer schon angelegten Hinweis-Zeile
+--     (core.fn_next_chat_prompt) und vor jedem Tipp (core.fn_answer_chat_prompt). mode show = Senden, nur im laufenden Plan-Gespraech;
+--     text = „Als Text zeigen“, auch danach; tap = Tipp, auch danach, schreibt nur payload: Karte und Knoepfe der Zeile bleiben
+--     die der Nachricht im Chat (zweiter Tipp nach save_failed, Neuzeichnen der alten Nachricht).
+--     true = zeigen, die Zeile traegt die heutigen Werte (photo, text_shown_at bleiben);
+--     false = zurueckgezogen (superseded, payload.withdrawn): das Plan-Gespraech ruht, der Hinweis ist geloest, nicht mehr urgent
+--     oder stillgelegt, die Person darf den Plan nicht mehr schreiben, das Paket ist aus oder der Hinweis nicht lesbar (lieber
+--     keine Karte als alte Zahlen). Mindestens so streng wie beim Anlegen, sonst kaeme sie sofort neu; nur ein eben veroeffentlichter
+--     Plan (active, noch frisch) haelt eine unbeantwortete Karte. Zeilen anderer Arten und ohne payload.domain/key: true, unveraendert.
 --   Familie: core.fn_prompt_answer_hint(p {prompt, key, chat_id, lang}) = answer_fn der Art hint, Zeile nach dem Tipp =
 --     Vergangenheitsform des Knopfs (core.prompt.button.<…>_done in lang): now -> continue mit festem Auftrag an den Berater;
 --     enter -> continue mit dem Auftrag, die vereinbarten Eintraege jetzt anzubieten;
@@ -24,6 +35,89 @@
 --   VOLATILE, INVOKER (Host-Cred), search_path gepinnt; Paket-fns nur ueber Registry + to_regprocedure.
 --   Tests: tests/db/finance/test_fn_advisor_hints.sql
 -- ============================================================
+CREATE OR REPLACE FUNCTION core.fn_advisor_hint_row(p_domain text, p_hint jsonb, p_lang text)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_par jsonb := COALESCE(p_hint->'params', '{}'::jsonb);
+BEGIN
+    IF v_par ? 'amount' THEN
+        v_par := v_par || jsonb_build_object('amount', core.fn_fmt_money((v_par->>'amount')::numeric, COALESCE(v_par->>'currency', 'EUR'), p_lang));
+    END IF;
+    IF v_par ? 'date' THEN
+        v_par := v_par || jsonb_build_object('date', core.fn_ui_date((v_par->>'date')::date));
+    END IF;
+    RETURN jsonb_build_object(
+        'card', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'warning', 'key', p_hint->>'text_key', 'params', v_par)))
+                || CASE WHEN jsonb_typeof(p_hint->'picture') = 'object' THEN jsonb_build_object('picture', (p_hint->'picture')
+                       || jsonb_build_object('caption', jsonb_build_object('key', p_hint->>'text_key', 'params', v_par))) ELSE '{}'::jsonb END,
+        'options', CASE WHEN COALESCE((p_hint->>'pending_entry')::boolean, false)
+                     THEN '[{"key":"enter","label_key":"core.prompt.button.enter_now"},{"key":"later","label_key":"core.prompt.button.later"}]'::jsonb
+                     ELSE '[{"key":"now","label_key":"core.prompt.button.clear_now"},{"key":"later","label_key":"core.prompt.button.later"}]'::jsonb END,
+        'payload', jsonb_build_object('domain', p_domain, 'key', p_hint->>'key', 'label', 'hint ' || (p_hint->>'key'), 'account', p_hint->>'account',
+            'summary', format('%s on %s (problem date %s, amount %s %s)', p_hint->>'kind', p_hint->>'account',
+                              p_hint->'params'->>'date', p_hint->'params'->>'amount', p_hint->'params'->>'currency')));
+END;
+$$;
+REVOKE ALL ON FUNCTION core.fn_advisor_hint_row(text, jsonb, text) FROM public;
+
+CREATE OR REPLACE FUNCTION core.fn_advisor_hint_refresh(p_prompt_id bigint, p_mode text DEFAULT 'show')
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_row    agent.chat_prompts%ROWTYPE;
+    v_domain text;
+    v_key    text;
+    v_fn     regprocedure;
+    v_hints  jsonb;
+    v_new    jsonb;
+BEGIN
+    SELECT * INTO v_row FROM agent.chat_prompts WHERE id = p_prompt_id FOR UPDATE;
+    v_domain := v_row.payload->>'domain';
+    v_key    := v_row.payload->>'key';
+    IF v_row.kind IS DISTINCT FROM 'hint' OR v_domain IS NULL OR v_key IS NULL THEN
+        RETURN true;
+    END IF;
+    SELECT to_regprocedure(a.hints_fn || '(text)') INTO v_fn
+      FROM core.advisors a JOIN core.package_registry pr ON pr.package = a.package AND pr.status = 'active'
+      LEFT JOIN core.context_scopes cs ON cs.context_name = a.plan_context
+     WHERE a.domain = v_domain AND COALESCE(cs.scope, 'household') = 'household'
+       AND agent.fn_check_write_permission(COALESCE(cs.write_permission, 'owner_only'), v_row.chat_id, NULL) IS NULL;
+    -- active: gerade veroeffentlicht, das Gespraech laeuft noch und die Warnung ist unbeantwortet
+    IF v_fn IS NOT NULL AND (p_mode <> 'show' OR EXISTS (
+           SELECT 1 FROM agent.advisor_plans ap WHERE ap.id = v_row.plan_id AND ap.status IN ('draft', 'active')
+              AND ap.updated_at > core.fn_advisor_hot_since())) THEN
+        BEGIN
+            EXECUTE format('SELECT %s($1)', v_fn::regproc) INTO v_hints USING v_domain;
+            SELECT core.fn_advisor_hint_row(v_domain, h, agent.fn_person_lang(v_row.person_id)->>'lang') INTO v_new
+              FROM jsonb_array_elements(v_hints) h
+             WHERE h->>'key' = v_key AND h->>'class' = 'urgent'
+               AND NOT EXISTS (SELECT 1 FROM core.notification_state n
+                                WHERE n.source = 'advisor_hint' AND n.key = v_domain || ':' || v_key AND n.state = 'fired'
+                                  AND (n.expires_at IS NULL OR n.expires_at > now()));
+        EXCEPTION WHEN OTHERS THEN
+            v_new := NULL;
+        END;
+    END IF;
+    IF v_new IS NULL THEN
+        UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp(),
+               payload = payload || jsonb_build_object('withdrawn', true)
+         WHERE id = p_prompt_id;
+        RETURN false;
+    END IF;
+    UPDATE agent.chat_prompts SET card = CASE WHEN p_mode = 'tap' THEN card ELSE v_new->'card' END,
+           options = CASE WHEN p_mode = 'tap' THEN options ELSE v_new->'options' END,
+           payload = payload || (v_new->'payload')
+     WHERE id = p_prompt_id;
+    RETURN true;
+END;
+$$;
+REVOKE ALL ON FUNCTION core.fn_advisor_hint_refresh(bigint, text) FROM public;
+
 CREATE OR REPLACE FUNCTION core.fn_advisor_hint_prompt(p_chat_id text)
 RETURNS bigint
 LANGUAGE plpgsql VOLATILE
@@ -38,8 +132,7 @@ DECLARE
     v_fn    regprocedure;
     v_hints jsonb;
     v_h     jsonb;
-    v_key   text;
-    v_par   jsonb;
+    v_new   jsonb;
     v_id    bigint;
 BEGIN
     IF NOT core.fn_chat_id_ok(p_chat_id) THEN
@@ -83,29 +176,14 @@ BEGIN
                             WHERE n.source = 'advisor_hint' AND n.key = r.domain || ':' || (h->>'key') AND n.state = 'fired'
                               AND (n.expires_at IS NULL OR n.expires_at > now()))
            AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts c
-                            WHERE c.plan_id = v_plan AND c.kind = 'hint' AND c.payload->>'key' = h->>'key')
+                            WHERE c.plan_id = v_plan AND c.kind = 'hint' AND c.payload->>'key' = h->>'key'
+                              AND NOT c.payload ? 'withdrawn')
          ORDER BY i LIMIT 1;
         CONTINUE WHEN v_h IS NULL;
 
-        v_key := v_h->>'key';
-        v_par := COALESCE(v_h->'params', '{}'::jsonb);
-        IF v_par ? 'amount' THEN
-            v_par := v_par || jsonb_build_object('amount', core.fn_fmt_money((v_par->>'amount')::numeric, COALESCE(v_par->>'currency', 'EUR'), v_lang));
-        END IF;
-        IF v_par ? 'date' THEN
-            v_par := v_par || jsonb_build_object('date', core.fn_ui_date((v_par->>'date')::date));
-        END IF;
+        v_new := core.fn_advisor_hint_row(r.domain, v_h, v_lang);
         INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, plan_id, ord, status, card, options, payload)
-        VALUES (p_chat_id, v_pid, r.advisor_agent, 'hint', v_plan, 1, 'queued',
-                jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'warning', 'key', v_h->>'text_key', 'params', v_par)))
-                || CASE WHEN jsonb_typeof(v_h->'picture') = 'object' THEN jsonb_build_object('picture', (v_h->'picture')
-                       || jsonb_build_object('caption', jsonb_build_object('key', v_h->>'text_key', 'params', v_par))) ELSE '{}'::jsonb END,
-                CASE WHEN COALESCE((v_h->>'pending_entry')::boolean, false)
-                     THEN '[{"key":"enter","label_key":"core.prompt.button.enter_now"},{"key":"later","label_key":"core.prompt.button.later"}]'::jsonb
-                     ELSE '[{"key":"now","label_key":"core.prompt.button.clear_now"},{"key":"later","label_key":"core.prompt.button.later"}]'::jsonb END,
-                jsonb_build_object('domain', r.domain, 'key', v_key, 'label', 'hint ' || v_key, 'account', v_h->>'account',
-                    'summary', format('%s on %s (problem date %s, amount %s %s)', v_h->>'kind', v_h->>'account',
-                                      v_h->'params'->>'date', v_h->'params'->>'amount', v_h->'params'->>'currency')))
+        VALUES (p_chat_id, v_pid, r.advisor_agent, 'hint', v_plan, 1, 'queued', v_new->'card', v_new->'options', v_new->'payload')
         RETURNING id INTO v_id;
         RETURN v_id;
     END LOOP;

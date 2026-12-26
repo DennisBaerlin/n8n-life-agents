@@ -6,6 +6,8 @@
 --     * nur Privatchat (not_private_chat); bei offener Bestaetigungs-Karte im Chat gilt deren Sperre (card_open);
 --     * Zeile fehlt -> unknown_prompt; Chat der Zeile <> Chat des Tippenden -> not_yours; Zeile nicht open -> outdated;
 --       Schluessel nicht unter den Optionen -> unknown_option (veraltet/unbekannt: edit {keep_text} nimmt die Knoepfe weg);
+--     * Hinweis (Art hint) -> core.fn_advisor_hint_refresh: der Tipp gilt den heutigen Werten; inzwischen geloest -> outdated mit
+--       then:'next' (die naechste wartende Frage ist dran). Geprueft wird der Schluessel gegen die Knoepfe vor dem Auffrischen;
 --     * reservierter Schluessel text (Foto einer Frage mit Bild, payload.photo): einmal -> {ok, then:'text', edit {mode:'replace',
 --       append core.prompt.show_text_done}}, Zeile bleibt offen, payload.text_shown_at; sonst outdated (Doppeltipp, kein Foto);
 --     * Schluessel note -> force_reply {text, placeholder} (Eingabefeld "Was soll anders sein?"), die Zeile bleibt offen;
@@ -67,6 +69,11 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'edit', jsonb_build_object('keep_text', true),
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
+    IF NOT core.fn_advisor_hint_refresh(v_row.id, 'tap') THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'then', 'next', 'edit', jsonb_build_object('keep_text', true),
+            'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
+    END IF;
+    SELECT c.payload INTO v_row.payload FROM agent.chat_prompts c WHERE c.id = v_row.id;
     -- Reservierter Knopf text („Als Text zeigen“ am Foto einer Frage mit Bild): einmal je Zeile; die Frage bleibt offen und kommt als
     -- Text neu (Orchestrator then:'text' -> core.sub_send_chat_prompt text_only). Die Zeile core.prompt.show_text_done ersetzt die
     -- Bildunterschrift samt Frage (mode replace), damit die Frage nur dort steht, wo man sie beantworten kann.

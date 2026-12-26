@@ -18,7 +18,8 @@
 --   Eingabe: p_account, p_cut, p_period_end, p_lines (wie fn_statement_match).
 --   RUECKGABE: {lines (p_lines, Paare markiert), returned [{line_idx (NULL = Abbuchung vor dem Schnitt), return_idx,
 --   recurring_payment_id, due_date, name, amount, paid_on (NULL wie line_idx), returned_on, open (keine andere Zeile traegt den
---   Termin)}], earlier [{name, amount, paid_on, returned_on}], unclear [{names, amount, returned_on}]}
+--   Termin)}], earlier [{name, amount, paid_on, returned_on}], unclear [{names, amount, returned_on, voided (keine von
+--   ihnen ist gebucht)}]}
 --   Tests: tests/db/finance/test_fn_statement_returned.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_returned(p_account int, p_cut date, p_period_end date, p_lines jsonb)
@@ -108,12 +109,12 @@ BEGIN
                   AND NOT EXISTS (SELECT 1 FROM gut a WHERE a.rp <> g.rp AND w = ANY (regexp_split_to_array(a.txt, c_trenner)))) DESC, g.stufe DESC) AS rang
             FROM gut g
         )
-        SELECT count(DISTINCT g.rp) AS n, string_agg(DISTINCT g.name, ', ') AS names,
+        SELECT count(DISTINCT g.rp) AS n, bool_and(g.stufe = 2) AS voided, string_agg(DISTINCT g.name, ', ') AS names,
                jsonb_agg(to_jsonb(g) - ARRAY['stufe', 'mandat', 'txt', 'rang'] ORDER BY g.d DESC, g.idx DESC NULLS LAST, g.tx DESC, g.rp) AS cand
         INTO k FROM reihe g WHERE g.rang = 1;
         CONTINUE WHEN k.n = 0;
         IF k.n > 1 THEN
-            v_unsure := v_unsure || jsonb_build_object('names', k.names, 'amount', r.amt, 'returned_on', r.real_d, 'return_idx', r.idx, 'cand', k.cand);
+            v_unsure := v_unsure || jsonb_build_object('names', k.names, 'amount', r.amt, 'returned_on', r.real_d, 'return_idx', r.idx, 'cand', k.cand, 'voided', k.voided);
         ELSE
             v_new := v_new || (k.cand->0 || jsonb_build_object('return_idx', r.idx, 'returned_on', r.real_d, 'amount', -r.amt));
         END IF;

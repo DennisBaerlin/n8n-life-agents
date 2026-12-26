@@ -52,3 +52,7 @@ $env:DBTEST_CONTAINER = '<name>'
 - `test/tool_bench.ts`: `toolBench('<pkg>', '<agent>')` führt ein Werkzeug bis zur Karte und nach dem Ja aus. `sameCard`, `sameRefusal` und `sameAgent` vergleichen Karte, Ablehnung und Agent mit dem gebauten n8n-Ablauf.
 - `test/cron_bench.ts`: `cronBench({ db, admin }, mocks)` führt mit `run('<pkg>.<Datei>')` einen fälligen Zeitplan aus; `shipped`, `runCode` und `shippedSend` rechnen die Nachricht mit den Knoten des gebauten Ablaufs, `evaluate` aus `tool_bench.ts` einen einzelnen Ausdruck.
 - `test/case_runner.ts` spielt die Fall-Dateien aus `tests/agent/` für jeden Agenten, den der Kern schon lädt. Ein Fall ohne Szenario zählt nie als grün.
+- `test/e2e_runner.ts` spielt die Schreib-Fälle (`*_e2e_cases*.json`): Ja auf jeder Karte, `verify_sql` gegen `expect`, danach muss die Datenbank wieder wie vorher sein. Fehlende Szenarien stehen in `test/fixtures/cases/e2e_scenarios.json`.
+- `test/recorder.ts`: `startRecorder()` schreibt jede Anfrage ganz mit, vor dem Modell oder als Bild-Maler; `startJobBoards()` lenkt die drei Job-Börsen auf `tests/mock_jobs/server.js`.
+- `test/twin_compare.ts` vergleicht zwei mitgeschriebene Durchgänge (n8n und Kern). Erlaubte Unterschiede stehen dort einzeln mit Grund.
+- `test/twin_coverage.test.ts` berichtet je Paket, welche Werkzeuge, Karten-Ausgänge, Zeitpläne und Knöpfe kein Fall prüft; rot wird es erst bei `"runtime": "kern"` im Manifest.

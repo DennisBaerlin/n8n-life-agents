@@ -1,9 +1,11 @@
-// Knopf-Tipps, fester Teil: feste Arme des Owners, Registry-Knöpfe, Einrichtung und Plan. Die Funktionen der Datenbank sind echt; Runner,
+// Knopf-Tipps: feste Arme des Owners, Registry-Knöpfe, Einrichtung, Plan, Eintragen, offene Fragen und Listen. Die Funktionen der Datenbank sind echt; Runner,
 // Menüs und Telegram schreiben nur mit, was sie bekämen und in welcher Reihenfolge.
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import { handleCallback } from '../src/ingress/callbacks/dispatch.ts';
-import type { CallbackDeps, Route } from '../src/ingress/callbacks/dispatch.ts';
+import type { CallbackDeps, Route, Tap } from '../src/ingress/callbacks/dispatch.ts';
+import { makeRoutes } from '../src/ingress/callbacks/routes.ts';
+import type { RouteSenders } from '../src/ingress/callbacks/routes.ts';
 import { makeQueue } from '../src/ingress/queue.ts';
 import type { Claimed, ManifestView, TgMessage } from '../src/ingress/types.ts';
 import { KernError } from '../src/types.ts';
@@ -24,13 +26,15 @@ await runSql(db, `CREATE TABLE core.kern_cb (ret jsonb, calls int NOT NULL DEFAU
   CREATE FUNCTION core.fn_kern_cb(p jsonb) RETURNS jsonb LANGUAGE sql AS 'UPDATE core.kern_cb SET calls = calls + 1 RETURNING ret';
   DELETE FROM core.callback_handlers;
   INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package)
-  SELECT p, 'core.fn_kern_cb', true, 'core' FROM unnest(ARRAY['tst', 'plan', 'rem', 'llm', 'own']) p;
-  INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('onboarding', 'core.fn_handle_onboarding_cb', true, 'core');
+  SELECT p, 'core.fn_kern_cb', true, 'core' FROM unnest(ARRAY['tst', 'plan', 'rem', 'llm', 'own', 'list']) p;
+  INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('onboarding', 'core.fn_handle_onboarding_cb', true, 'core'),
+    ('handoff', 'core.fn_handle_handoff_cb', true, 'core'), ('q', 'core.fn_answer_chat_prompt', true, 'core');
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('kern', 'core.fn_kern_cb', 'core');
   UPDATE core.callback_handlers SET member_permeable = false WHERE prefix = 'own'`);
 
 const manifests: ManifestView = {
   routed: [], attachmentFallback: null, handoffAgent: new Map(), commands: new Map(), languages: [],
-  advisors: new Map([['advisor', { domain: 'finance', agent: 'advisor', handoffAgent: null, planStep: true }], ['helper', { domain: 'estate', agent: 'helper', handoffAgent: null, planStep: false }]]),
+  advisors: new Map([['advisor', { domain: 'finance', agent: 'advisor', handoffAgent: 'entry', planStep: true }], ['helper', { domain: 'estate', agent: 'helper', handoffAgent: null, planStep: false }]]),
   onboardingAgent: new Map([['finance', 'onboarding'], ['career', 'career_onboarding']]),
   nextStepOrder: ['core:household', 'finance:accounts'], planOrder: ['finance'],
 };
@@ -38,12 +42,12 @@ const manifests: ManifestView = {
 type Seen = [string, ...unknown[]];
 const rowsOf = (buttons?: InlineButton[][]) => buttons?.map((r) => r.map((b) => [b.text, b.data])) ?? [];
 interface Options {
-  db?: Db; outcomes?: RunOutcome[]; routes?: Route[]; message?: Partial<TgMessage>; menus?: Record<string, () => Promise<unknown>>;
+  db?: Db; outcomes?: RunOutcome[]; routes?: readonly Route[]; message?: Partial<TgMessage>; menus?: Record<string, () => Promise<unknown>>;
   // Schritt, der einmal scheitert, etwa 'ack'.
   breaks?: string;
 }
 let updateId = 7000;
-beforeEach(async () => { await admin.many('DELETE FROM agent.tg_updates'); await admin.many('UPDATE core.kern_cb SET calls = 0'); });
+beforeEach(async () => { await admin.many('DELETE FROM agent.tg_updates'); await admin.many('DELETE FROM agent.chat_prompts'); await admin.many('UPDATE core.kern_cb SET calls = 0'); });
 
 const LABEL = 'Los';
 async function record(who: number, data: string, message: Partial<TgMessage> = {}) {
@@ -69,7 +73,7 @@ function bench(o: Options = {}) {
   const { log, rows } = collectLog();
   const outcomes = [...o.outcomes ?? []];
   const d = {
-    db: o.db ?? db, log, manifests, ownerChatId: String(OWNER), routes: o.routes ?? [], ...textAccess(db.as('host')),
+    db: o.db ?? db, log, manifests, ownerChatId: String(OWNER), routes: o.routes ?? makeRoutes(), ...textAccess(db.as('host')),
     alert: async (where: string, err: KernError) => { note('alert', where, err.code); },
     tg: {
       answerCallback: async (_id: string, toast?: string) => { note('ack', toast ?? ''); return true; },
@@ -232,6 +236,18 @@ test('Folgen: Erinnerungs-Liste und von außen dazugesteckte', async () => {
   assert.deepEqual([r.seen, r.code], [[['ack', text('core.orch.toast_handoff')], ['mark', CHOSEN], ['send', PARTNER, 'more']], 'more_code']);
 });
 
+test('Lauf aus einer Folge: der Text einer Antwort ohne Sprach-Satz; Einträge gehen an der Antwort mit', async () => {
+  await handler({ ok: true, route: 'more' });
+  const handoff = { domain: 'finance', ids: [4, 5], tasks: [{ id: 4 }] };
+  const ask = async (more: Partial<Parameters<Tap['run']>[0]>) => {
+    const go: Route = { prefix: 'tst', accepts: () => true, run: (t) => t.run({ agent: 'helper', mode: 'advisor', task: 'Ja, bitte', ...more }) };
+    const { task, turn } = (await tap(OWNER, 'tst:1', { routes: [go] })).requests[0]!;
+    return [task, turn!.tap_task, turn!.handoff];
+  };
+  assert.deepEqual(await ask({ language: false, tapTask: true }), ['Ja, bitte', 'Ja, bitte', undefined]);
+  assert.deepEqual(await ask({ handoff }), ['Ja, bitte Reply in the language with ISO code de.', undefined, handoff]);
+});
+
 test('Gemerkte Nachrichten beantworten: zurück in die Schlange, dort ein gewöhnliches Update', async () => {
   const held = { update_id: 41, message: { message_id: 3, date: 1_781_100_000, chat: { id: PARTNER, type: 'private' }, from: { id: PARTNER }, text: 'gemerkt' } };
   await handler({ ok: true, route: 'replay', toast: 'Kommt', update: held });
@@ -365,4 +381,118 @@ test('Einrichtungs-Knöpfe ohne Lauf: Bereich öffnen, unbekannter Bereich, übe
 test('Entsteht kein Lauf, sagt der Eingang ab', async () => {
   const r = await tap(OWNER, 'onboarding:core:household', { outcomes: [{ status: 'refused', error: 'unknown_agent' }] });
   assert.deepEqual([r.code, r.seen.slice(5)], ['unknown_agent', [['quiet', `kern-${r.c.updateId}`], ['alert', 'kern.ingress', 'unknown_agent'], ['send', OWNER, text('core.orch.agent_unavailable')]]]);
+});
+
+// ---- Übrige Folgen ------------------------------------------------------------------------------------------------
+test('Tipp auf eine Antwort: Berater und Fach-Agent mit Knopf-Recht laufen mit dem Text der Option, jeder andere nicht', async () => {
+  // Zwei Knöpfe legt die echte Funktion an, wie nach CHOICES in einer Antwort.
+  for (const [agent, node] of [['advisor', 'Run prompt finance'], ['entry', 'Run prompt finance entry'], ['nobody', null]] as const) {
+    const { prompt_id: id } = await admin.fn<{ prompt_id: number }>('core.fn_create_choice_prompt', { chat_id: String(OWNER), agent: `agent.${agent}`, options: ['Ja, "gern"', 'Nein'] });
+    const r = await tap(OWNER, `q:${id}:o1`);
+    const lines: Seen[] = [['ack', ''], ['mark', `Frage\n\n${fill(text('core.tap.chosen'), { label: 'Ja, "gern"' })}`]];
+    const key = `kern-${r.c.updateId}`;
+    assert.deepEqual(r.seen, node ? [...lines, ['thinking', key], ['free'], ['run', agent], ['quiet', key]] : lines, agent);
+    if (!node) continue;
+    assert.equal(r.requests[0]!.task, shippedTask(node, `q:${id}:o1`, 'de', { continue: { text: 'Ja, "gern"', as: 'message' } }));
+    turnOf(r, { mode: 'advisor', lang: 'de', tap_task: 'Ja, "gern"' });
+    assert.deepEqual((await tap(OWNER, `q:${id}:o1`)).seen, [['ack', text('core.toast.prompt_outdated')], ['mark', 'Frage']], 'zweiter Tipp');
+  }
+});
+
+const question = async (status: 'open' | 'queued', body: string): Promise<string> => String((await admin.one<{ id: string }>(
+  `INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options) VALUES ($1, 'kern_erika', 'agent.advisor', 'kern', $2, $3::jsonb, '[{"key": "yes", "label": "Ja"}, {"key": "note", "label": "Anders"}]') RETURNING id`,
+  [String(OWNER), status, JSON.stringify({ lines: [{ text: body }] })]))!.id);
+
+test('Antwort auf eine Frage: fester Auftrag mit Sprach-Satz, auch nach einer Absage; nächste Frage und Eingabefeld ohne Lauf', async () => {
+  const go = { then: 'continue', continue: { agent: 'agent.advisor', text: 'Resume the plan.', as: 'task' } };
+  for (const [ret, toast] of [[{ ok: true, ...go }, ''], [{ ok: false, toast: 'Nicht gespeichert', ...go }, 'Nicht gespeichert']] as const) {
+    await handler(ret);
+    const r = await tap(OWNER, `q:${await question('open', 'A')}:yes`);
+    assert.equal(r.seen[0]![1], toast);
+    assert.equal(r.requests[0]!.task, shippedTask('Run prompt finance', '', 'de', ret));
+    turnOf(r, { mode: 'advisor', lang: 'de', tap_task: 'Resume the plan.' });
+    await admin.many('DELETE FROM agent.chat_prompts');
+  }
+  const next = await question('queued', 'Zweite Frage');
+  for (const [then, want] of [['none', 0], ['next', 1]] as const) {
+    await handler({ ok: true, then });
+    const first = await question('open', 'Erste Frage');
+    const r = await tap(OWNER, `q:${first}:yes`);
+    assert.deepEqual([r.requests.length, r.seen.length, r.seen.slice(2).map((s) => s[0])], [0, 2 + want, want ? ['send'] : []], then);
+  }
+  assert.equal((await admin.one<{ status: string }>('SELECT status FROM agent.chat_prompts WHERE id = $1', [next]))!.status, 'open');
+  const note = await tap(OWNER, `q:${next}:note`);
+  assert.deepEqual([note.requests.length, note.seen.slice(2)], [0, [['send', OWNER, text('core.prompt.note_ask')]]]);
+  // Schon als Foto gesendet: Nur „Als Text zeigen“ holt sie noch einmal.
+  await admin.many(`UPDATE agent.chat_prompts SET sent_at = now(), message_id = 55, payload = '{"photo": "true"}' WHERE id = $1`, [next]);
+  const shown = await tap(OWNER, `q:${next}:text`, { message: { text: undefined, caption: 'Bild' } });
+  assert.deepEqual(shown.seen.map((s) => s.slice(0, s[0] === 'send' ? 3 : 2)), [['ack', ''], ['caption', text('core.prompt.show_text_done')], ['send', OWNER, 'Zweite Frage']]);
+});
+
+test('Als Text zeigen: Der Sender bekommt Liste und Chat; kommt nichts an, sagt es der Satz des gebauten Ablaufs', async () => {
+  await handler({ ok: true, route: 'list', package: 'finance', list: 'accounts' });
+  const node = nodeOf(main, 'Notify list text failed').parameters as unknown as { text: string };
+  const KEYS = ['core.list.text_refused', 'core.list.text_empty', 'core.list.text_unavailable'];
+  const say = (key: string): Seen[] => [['send', PARTNER, text(key)]];
+  for (const got of [{ ok: true, sent: true, count: 3 }, { ok: true, sent: false, count: 0 }, { ok: true, sent: false, count: 0, reason: 'send_failed' }, { ok: true, sent: false, count: 2 }, { ok: false, sent: false }, null]) {
+    const asked: unknown[] = [];
+    const r = await tap(PARTNER, 'list:finance:accounts', { routes: makeRoutes({ list: async (p) => { asked.push(p); if (!got) throw new KernError('telegram', 'tg_broken'); return got; } }) });
+    const shipped = evaluate(node.text, { 'Resolve callback sender': { t: Object.fromEntries(KEYS.map((k) => [k, k])) } }, { $json: got ?? { error: 'x' } });
+    assert.deepEqual(r.seen, [['ack', ''], ['mark', CHOSEN], ...(got?.sent ? [] : say(String(shipped).replace(/\\/g, '')))], JSON.stringify(got));
+    assert.deepEqual([asked, r.requests.length], [[{ package: 'finance', list: 'accounts', chatId: String(PARTNER) }], 0]);
+  }
+  assert.deepEqual((await tap(PARTNER, 'list:finance:accounts')).seen.slice(2), say('core.list.text_unavailable'), 'ohne Sender');
+});
+
+test('KI prüfen: nach der Quittung die Nachschau; ohne sie bleibt eine Zeile im Protokoll', async () => {
+  await handler({ ok: true, route: 'llm_probe', toast: 'Ich prüfe' });
+  let probed = 0;
+  for (const [routes, codes] of [[makeRoutes({ llmProbe: async () => { probed++; } }), []], [makeRoutes(), ['llm_probe_missing']]] as const) {
+    const r = await tap(OWNER, 'llm:check:1', { routes });
+    assert.deepEqual([r.seen, r.log.filter((l) => l.event === 'ingress_error').map((l) => l.fields.code)], [[['ack', 'Ich prüfe'], ['mark', CHOSEN]], codes]);
+  }
+  assert.equal(probed, 1);
+});
+
+// Zuletzt: Der Bereich mit Plan ändert, was die Einrichtung als Nächstes vorschlägt.
+test('Jetzt eintragen: Der Fach-Agent bekommt die beanspruchten Einträge; ohne Lauf sind sie sofort wieder frei', async () => {
+  await seedRegistries(admin, 'finance');
+  const add = async (what: string): Promise<number> => (await admin.one<{ id: number }>(
+    `INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status) VALUES ('finance', 'finance', 'kern_erika', 'goals_triggers', 'other', $1, 'open') RETURNING id`, [what]))!.id;
+  const ids = [await add('Sparziel "Rad"'), await add('Dauerauftrag')];
+  const states = async () => (await admin.many<{ status: string }>('SELECT status FROM agent.handoff_tasks ORDER BY id')).map((t) => t.status);
+  const data = `handoff:finance:${ids[1]}`;
+  const started = (r: { c: Claimed }): Seen[] => [['ack', text('core.orch.toast_handoff')], ['mark', CHOSEN], ['thinking', `kern-${r.c.updateId}`], ['free'], ['run', 'entry'], ['quiet', `kern-${r.c.updateId}`]];
+
+  // Die Liste als Text beansprucht nichts.
+  for (const [sent, want] of [[true, []], [false, [['send', OWNER, text('core.orch.agent_unavailable')]]], [null, [['send', OWNER, text('core.orch.agent_unavailable')]]]] as const) {
+    const asked: unknown[] = [];
+    const senders: RouteSenders = sent === null ? {} : { handoffText: async (p) => { asked.push(p); return { sent }; } };
+    assert.deepEqual((await tap(OWNER, `${data}:text`, { routes: makeRoutes(senders) })).seen, [['ack', ''], ['mark', CHOSEN], ...want]);
+    assert.deepEqual(asked, sent === null ? [] : [{ domain: 'finance', chatId: String(OWNER) }]);
+  }
+  assert.deepEqual(await states(), ['open', 'open']);
+
+  // Es entsteht kein Lauf, einmal mit Absage und einmal mit einem Fehler davor.
+  for (const o of [{ outcomes: [{ status: 'refused', error: 'unknown_agent' }] }, { breaks: 'run' }] as Options[]) {
+    if (o.breaks) await assert.rejects(tap(OWNER, data, o), { code: 'tg_broken' }); else assert.equal((await tap(OWNER, data, o)).code, 'unknown_agent');
+    assert.deepEqual(await states(), ['open', 'open']);
+  }
+  // Angehalten: Der nächste Start holt den Tipp nach und braucht dieselben Einträge.
+  assert.equal((await tap(OWNER, data, { outcomes: [{ status: 'failed', code: 'stopped' }] as unknown as RunOutcome[] })).code, 'stopped');
+  assert.deepEqual(await states(), ['working', 'working']);
+  await admin.many("UPDATE agent.handoff_tasks SET status = 'open'");
+
+  // Abbruch nach dem Beanspruchen: Der zweite Versuch nimmt die gemerkten Einträge, die Funktion fände keinen mehr.
+  const b = bench({ breaks: 'ack' });
+  const c = await claimed(OWNER, data);
+  await assert.rejects(b.go(c), { code: 'tg_broken' });
+  assert.deepEqual(await states(), ['working', 'working']);
+  await b.go(c);
+  assert.deepEqual(b.seen, started({ c }));
+  const { tasks, task_ids } = (await admin.one<{ result: { tasks: JsonObject[]; task_ids: number[] } }>('SELECT result FROM agent.tg_updates WHERE update_id = $1', [c.updateId]))!.result;
+  assert.deepEqual([task_ids, tasks.map((t) => t.text)], [ids, ['Sparziel "Rad"', 'Dauerauftrag']]);
+  assert.equal(b.requests[0]!.task, shippedTask('Run handoff finance', data, 'de', { tasks }));
+  turnOf({ requests: b.requests, c }, { mode: 'handoff', lang: 'de', handoff: { domain: 'finance', ids, tasks } });
+  assert.deepEqual((await tap(OWNER, data)).seen, [['ack', text('core.toast.handoff_nothing_open')]]);
 });

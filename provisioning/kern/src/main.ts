@@ -10,8 +10,12 @@ import type { DbConfig } from './db.ts';
 import { makeErrorNotifier } from './error_notify.ts';
 import type { Alert } from './error_notify.ts';
 import { makeHttp } from './http.ts';
+import { makeRoutes } from './ingress/callbacks/routes.ts';
+import { finishTurn, stickerSender } from './ingress/deliver.ts';
 import { makeIngress } from './ingress/ingress.ts';
 import type { Ingress, IngressParts } from './ingress/ingress.ts';
+import { manifestView } from './ingress/manifest_view.ts';
+import { routerAgent } from './ingress/router.ts';
 import { loadRegistry, specialistNames, withoutTools } from './loader.ts';
 import { codeOf, makeLog } from './log.ts';
 import { makeModel } from './model.ts';
@@ -142,7 +146,7 @@ function unknownNames(config: KernConfig, registry: Registry): DefinitionProblem
   return [...check('KERN_AGENTS', config.agents, registry.agents), ...check('KERN_CRONS', config.crons, registry.crons)];
 }
 
-// overrides.ingress: Bis der Verteiler gebaut ist, bringen nur Tests diese Teile mit.
+// overrides.ingress: Tests bringen eigene Teile mit; dann baut der Dienst keinen Verteiler.
 export async function assemble(config: KernConfig, overrides: { db?: Db; http?: HttpClient; log?: Log; ingress?: IngressParts } = {}): Promise<KernUnderTest> {
   const log = overrides.log ?? makeLog();
   let dead = false;
@@ -178,11 +182,13 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     // 'installing' fehlt: Ein abgebrochener Einbau hat seine Rollen und Einstellungen vielleicht noch nicht.
     const rows = await db.as('host').many<{ package: string }>("SELECT package FROM core.package_registry WHERE status IN ('active', 'inactive')");
     const installed: Installed = new Set(rows.map((r) => r.package));
-    let registry = await loadRegistry({ packagesDir: config.packagesDir, installed, log });
+    const view = config.ingress && !overrides.ingress ? manifestView({ packagesDir: config.packagesDir, installed }) : null;
+    let registry = await loadRegistry({ packagesDir: config.packagesDir, installed, log, ...(view ? { built: [{ package: 'core', audience: 'all', def: routerAgent(view) }] } : {}) });
     registry = withoutTools(registry, await brokenTools(registry, db, installed), log);
-    const parts = config.ingress ? overrides.ingress : undefined;
-    // Ohne Verteiler holt der Kern auch eingeschaltet nichts ab, sonst wären die Nachrichten weg, ohne dass jemand antwortet.
-    const early = config.ingress && !parts ? [{ where: 'KERN_INGRESS', problem: 'ingress_not_available' }] : [];
+    // Fehlt ein Agent, holt der Kern auch eingeschaltet nichts ab: Eine abgeholte Nachricht für ihn wäre weg, ohne dass jemand antwortet.
+    const missing = view ? ['orchestrator', ...view.routed.map((a) => a.name)].filter((name) => !registry.agents.has(name)) : [];
+    if (missing.length) registry = { ...registry, agents: new Map([...registry.agents].filter(([name]) => name !== 'orchestrator')) };
+    const early = missing.length ? [{ where: 'KERN_INGRESS', problem: `ingress_agents_missing: ${missing.join(', ')}` }] : [];
     const hints = [...readsWithoutLogin(registry, db, installed), ...unknownNames(config, registry), ...early];
     for (const { where, problem } of hints) log('definition_problem', { where, problem });
     registry = { ...registry, problems: [...registry.problems, ...hints] };
@@ -199,6 +205,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       context: (frame, sender) => contextFor(reach, frame, sender, new AbortController().signal),
     });
     const specialists = await specialistNames(config.packagesDir);
+    const parts: IngressParts | undefined = !config.ingress || missing.length ? undefined : overrides.ingress ?? { manifests: view!, routes: makeRoutes(), sticker: stickerSender({ tg, log }), finishTurn };
     let ingress: Ingress | null = null;
     const runner = makeRunner({ ...reach, services, alert, specialists, runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater,
       ...(parts ? { finishTurn: (turn, o, x) => ingress!.finishTurn(turn, o, x) } : {}) });
@@ -240,14 +247,14 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const wake = async (ref: { token?: string; run_id?: string }): Promise<void> => { if (!stopping) await track(parking.wake(ref)); };
     if (parts) {
       ingress = makeIngress({
-        db, tg, log, alert, services, texts: textAccess(db.as('host')).texts, runner, registry, ownerChatId: config.ownerChatId, wake, http, files,
+        db, tg, log, alert, services, texts: textAccess(db.as('host')).texts, runner, registry, ownerChatId: config.ownerChatId, wake, http, painterUrl: config.cardUrl, files,
         googleApiKey: config.googleApiKey, source: cut.all(makeUpdateSource(bot)),
       }, parts);
     }
     const server = makeServer({
       registry, db, log, secret: config.secret, agents: config.agents, alert,
       open: (req) => runner.open(req), cronKeys: keys.map((key) => ({ key, enable_key: registry.crons.get(key)!.def.enableKey })), lastTickAt: scheduler.lastTickAt,
-      ingress: () => ingress?.status() ?? { on: false, last_ok_at: null, failures: 0, blocked: null }, wake, tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
+      ingress: () => ingress?.status() ?? { on: false, last_ok_at: null, failures: 0, blocked: null, ...(missing.length ? { agents_missing: missing } : {}) }, wake, tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
     });
 
     type Lost = { messages: { chat_id: string; text: string }[] };

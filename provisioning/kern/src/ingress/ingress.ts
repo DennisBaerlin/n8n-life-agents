@@ -3,7 +3,7 @@ import type { RunnerDeps } from '../agent.ts';
 import { makeVoice } from '../media/voice.ts';
 import type { TapDeps } from '../tap.ts';
 import { KernError } from '../types.ts';
-import type { HttpClient, TelegramFiles } from '../types.ts';
+import type { TelegramFiles } from '../types.ts';
 import { handleCallback } from './callbacks/dispatch.ts';
 import type { CallbackDeps } from './callbacks/dispatch.ts';
 import { sendCost } from './menus/cost.ts';
@@ -19,12 +19,12 @@ import { makePoller } from './poll.ts';
 import { makeQueue } from './queue.ts';
 import type { Read } from './queue.ts';
 import { makeThinking } from './thinking.ts';
-import type { Claimed, IngressDeps, PollStatus, UpdateSource } from './types.ts';
+import type { Claimed, DeliverDeps, PollStatus, UpdateSource } from './types.ts';
 
 type FinishTurn = NonNullable<RunnerDeps['finishTurn']>;
 // Was erst mit dem Verteiler entsteht: die Angaben der Manifeste, seine Antwort und die übrigen Knöpfe.
 export interface IngressParts extends Pick<CallbackDeps, 'manifests' | 'routes' | 'sticker'> {
-  finishTurn(...p: [...Parameters<FinishTurn>, d: IngressDeps]): Promise<void>;
+  finishTurn(...p: [...Parameters<FinishTurn>, d: DeliverDeps]): Promise<void>;
 }
 export interface Ingress {
   finishTurn: FinishTurn;
@@ -35,14 +35,14 @@ export interface Ingress {
   stop(waitMs: number): Promise<void>;
 }
 
-export function makeIngress(base: Omit<IngressDeps, 'manifests' | 'thinking' | 'voice' | 'menus' | 'signal'> & Pick<TapDeps, 'wake'>
-  & { http: HttpClient; files: TelegramFiles; googleApiKey: string | undefined; source: UpdateSource }, parts: IngressParts): Ingress {
+export function makeIngress(base: Omit<DeliverDeps, 'manifests' | 'thinking' | 'voice' | 'menus' | 'signal' | 'sticker'> & Pick<TapDeps, 'wake'>
+  & { files: TelegramFiles; googleApiKey: string | undefined; source: UpdateSource }, parts: IngressParts): Ingress {
   const { db, tg, log, alert } = base;
   const halt = new AbortController();
-  const d: IngressDeps = {
-    ...base, manifests: parts.manifests, signal: halt.signal, thinking: makeThinking(base), voice: makeVoice(base),
+  const d: DeliverDeps = {
+    ...base, manifests: parts.manifests, sticker: parts.sticker, signal: halt.signal, thinking: makeThinking(base), voice: makeVoice(base),
     menus: {
-      onboarding: (chatId, area) => sendOnboarding(base, chatId, area), reminders: (chatId) => sendReminders(base, chatId),
+      onboarding: (chatId, area, done) => sendOnboarding(base, chatId, area, done), reminders: (chatId) => sendReminders(base, chatId),
       language: (p) => sendLanguagePicker(base, p), persona: (personId, chatId) => sendPersonaPicker(base, personId, chatId),
       cost: (chatId) => sendCost(base, chatId), sharePlan: (p) => sharePlan(base, p), rolloutNext: (p) => rolloutNext(base, p),
     },
@@ -61,7 +61,7 @@ export function makeIngress(base: Omit<IngressDeps, 'manifests' | 'thinking' | '
   }
   const queue = makeQueue({
     db, log, alert, onError, onMessage: (c) => handleMessage(c, d),
-    onTap: (c, freeSlot) => handleCallback(c, { ...d, wake: base.wake, queue, sticker: parts.sticker, routes: parts.routes }, freeSlot),
+    onTap: (c, freeSlot) => handleCallback(c, { ...d, wake: base.wake, queue, routes: parts.routes }, freeSlot),
   });
   const poller = makePoller({ source: base.source, db, log, alert, queue, ack: (id) => tg.answerCallback(id) });
 

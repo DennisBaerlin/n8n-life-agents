@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { after, afterEach, before, test } from 'node:test';
+import { finishTurn } from '../src/ingress/deliver.ts';
 import type { KernUnderTest } from '../src/main.ts';
 import type { Db, FnName, JsonObject, Queryable } from '../src/types.ts';
 import { OWNER, PARTNER, breakWrite, call, commandIngress, dbConfig, faultyDb, freshDb, household, kern, lastCard, launchKern, messageUpdate, mocks, stopKerns, tap, tapUpdate, text, until } from './helpers.ts';
@@ -21,7 +22,8 @@ const SCENARIOS: JsonObject[] = [
   scenario('Neuerprozess', { calls: [{ tool: 'Call_agent_demo_agent', args: {} }, note('Neuerprozess')], final_router: 'Antwort nach dem neuen Prozess.' }),
   scenario('Harterabbruch', { delay_ms: 2_500 }),
   scenario('Ohneweckruf'),
-  ...['Abgelegt', 'Beansprucht', 'Begonnen'].map((title) => scenario(title, { calls: [] })), scenario('Erste', { calls: [], delay_ms: 1_500 }), scenario('Zweite', { calls: [] }),
+  scenario('Kartebleibt'),
+  ...['Abgelegt', 'Beansprucht', 'Begonnen', 'Ungesendet', 'Unvermerkt'].map((title) => scenario(title, { calls: [] })), scenario('Erste', { calls: [], delay_ms: 1_500 }), scenario('Zweite', { calls: [] }),
 ];
 const MESSAGES = ['core.run.interrupted', 'core.run.interrupted_saved', 'core.run.interrupted_partly'] as const;
 
@@ -209,7 +211,7 @@ test('Eigener Prozess verliert die Sperre an einen anderen: er endet mit 1', asy
 });
 
 // ---- Eingang ------------------------------------------------------------------------------------------------------
-const ingress = commandIngress(Object.fromEntries(['Abgelegt', 'Beansprucht', 'Begonnen', 'Erste', 'Zweite'].map((title) => [`/${title.toLowerCase()}`, say(title)])));
+const ingress = commandIngress(Object.fromEntries(['Abgelegt', 'Beansprucht', 'Begonnen', 'Erste', 'Zweite', 'Ungesendet', 'Unvermerkt', 'Kartebleibt'].map((title) => [`/${title.toLowerCase()}`, say(title)])));
 const update = (id: number) => admin.one<{ state: string; code: string | null }>('SELECT state, code FROM agent.tg_updates WHERE update_id = $1', [id]);
 const handled = (id: number) => until(async () => (await update(id))?.state === 'done', `Update ${id} erledigt`);
 const runsOf = async (title: string) => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM agent.runs WHERE task = $1', [say(title)]))!.n;
@@ -283,4 +285,39 @@ test('Stopp des Eingangs: Die begonnene Nachricht wird fertig, die nächste blei
   await (await kern({ db, mocks: m, ingress })).stop();
   assert.deepEqual([await update(8203), await update(8204), await runsOf('Erste'), sent('Antwort zu Zweite.')], [{ state: 'done', code: 'interrupted' }, { state: 'done', code: 'gave_up' }, 2, 1]);
   assert.deepEqual([...counts(), sent(text('core.dispatch.no_answer'), PARTNER)].map((n, i) => n - before[i]!), [1, 0, 0, 1]);
+});
+
+// Ab hier mit dem echten Ausgang.
+const answering = { ...ingress, finishTurn };
+for (const [title, id, answers] of [['Ungesendet', 8301, 0], ['Unvermerkt', 8302, 1]] as const) {
+  test(`Absturz ${answers ? 'nach dem Senden, bevor es vermerkt ist' : 'vor dem Senden'}: Der Bot meldet den Abbruch genau einmal`, async () => {
+    const seen = counts();
+    let k: KernUnderTest | undefined;
+    let crashed = false;
+    const crash = async (): Promise<never> => { await k!.kill(); crashed = true; throw new Error('Absturz'); };
+    const dying = faultyDb(db, (real) => ({ as: (role) => {
+      const q = real.as(role);
+      return { ...q, fn: (name, p) => (answers && name === 'agent.fn_finish_turn' && !crashed ? crash() : q.fn(name, p)) };
+    } }));
+    k = await kern({ db: dying, mocks: m, ingress: answers ? answering : { ...answering, finishTurn: crash } });
+    await m.tgPush(messageUpdate(id, OWNER, `/${title.toLowerCase()}`));
+    await until(() => crashed, 'Absturz');
+    // Der zweite Start findet nichts mehr zu melden.
+    for (let start = 0; start < 2; start++) await (await kern({ db, mocks: m, ingress: answering })).stop();
+    assert.deepEqual([await runsOf(title), sent(`Antwort zu ${title}.`), counts().map((n, i) => n - seen[i]!)], [1, answers, [1, 0, 0]]);
+  });
+}
+
+test('Neustart bei offener Karte einer Nachricht: Nach dem Tipp kommt die Antwort einmal, gemeldet wird nichts', async () => {
+  const seen = counts();
+  const first = await kern({ db, mocks: m, ingress: answering });
+  await m.tgPush(messageUpdate(8303, OWNER, '/kartebleibt'));
+  const { token } = await cardFor('Kartebleibt');
+  await first.kill();
+  const second = await kern({ db, mocks: m, ingress: answering });
+  await m.tgPush(tapUpdate(8304, OWNER, `hitl:${token}:a`));
+  const left = async () => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM agent.runs WHERE task = $1 AND turn IS NOT NULL', [say('Kartebleibt')]))!.n;
+  await until(async () => await left() === 0 && sent('Antwort zu Kartebleibt.') === 1, 'Antwort nach dem Tipp');
+  await second.stop();
+  assert.deepEqual([await rows('Kartebleibt'), await runsOf('Kartebleibt'), counts()], [1, 1, seen]);
 });

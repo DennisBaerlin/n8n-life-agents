@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { Db, FnName, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
-import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, SECRET, sleep, STRANGER, tapUpdate, text, until } from './helpers.ts';
+import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, sleep, STRANGER, tapUpdate, text, until } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import type { KernUnderTest } from '../src/main.ts';
 
@@ -250,18 +250,21 @@ test('Falsche Namen und fehlende Rechte: Teil abgeschaltet, eine Meldung an den 
   } finally { await admin.many('GRANT EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) TO career_rw'); }
 });
 
-test('Eingang aus oder noch ohne Verteiler: Der Dienst läuft und holt nichts ab; nur bei KERN_INGRESS=on sagt er es, einmal', async () => {
+test('Eingang aus, oder ein Agent eines installierten Pakets fehlt: Der Dienst läuft und holt nichts ab; nur bei KERN_INGRESS=on sagt er es, einmal und mit Namen', async () => {
   // Liegt nichts bereit, schreibt die Attrappe einen Abruf nicht mit.
   await m.tgPush(messageUpdate(9001, PARTNER, '/help'));
-  const missing = { where: 'KERN_INGRESS', problem: 'ingress_not_available' };
-  for (const [name, o, problems] of [['an, ohne Teile', { ingress: true }, [missing]], ['aus', {}, []], ['aus, mit Teilen', { ingress: commandIngress({}), ingressOff: true }, []]] as const) {
+  const packagesDir = packages({}, { provides: { agents: [{ name: 'fehlt', router_description: 'x' }] } });
+  mkdirSync(join(packagesDir, 'core'));
+  writeFileSync(join(packagesDir, 'core', 'manifest.json'), '{"name":"core","provides":{"agents":[{"name":"orchestrator"}]}}');
+  const problems = [{ where: 'core/agents/orchestrator.ts', problem: 'tool_missing: fehlt' }, { where: 'KERN_INGRESS', problem: 'ingress_agents_missing: fehlt' }];
+  for (const [name, o, missing] of [['an, Agenten fehlen', { ingress: true, packagesDir }, ['fehlt']], ['aus', { packagesDir }, []], ['aus, mit Teilen', { ingress: commandIngress({}), ingressOff: true }, []]] as const) {
     const before = sentTo(OWNER).length;
     const k = await kern({ db, ...o });
     const { body } = await call(k, 'GET', '/health');
     await k.stop();
-    assert.deepEqual([body.ok, body.ingress], [true, { on: false, last_ok_at: null, failures: 0, blocked: null }], name);
-    assert.deepEqual(k.registry.problems, problems, name);
-    assert.equal(sentTo(OWNER).slice(before).filter((t) => t.includes('definition_problem')).length, problems.length, name);
+    assert.deepEqual([body.ok, body.ingress], [true, { on: false, last_ok_at: null, failures: 0, blocked: null, ...(missing.length ? { agents_missing: missing } : {}) }], name);
+    assert.deepEqual([k.registry.problems, k.registry.agents.has('orchestrator')], [missing.length ? problems : [], false], name);
+    assert.equal(sentTo(OWNER).slice(before).filter((t) => t.includes('definition_problem')).length, missing.length ? 1 : 0, name);
     assert.deepEqual([m.tgCalls('getUpdates'), await admin.many('SELECT 1 FROM agent.tg_updates')], [[], []], name);
   }
   const fetched = async (offset?: number) => (await (await fetch(`${m.tgUrl}/bottest-fake-bot/getUpdates`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ offset }) })).json() as { result: unknown[] }).result.length;
@@ -290,6 +293,26 @@ test('Scheitert der Weg einer Nachricht oder eines Tipps, erfährt es der Owner,
   assert.deepEqual([sentTo(PARTNER), sentTo(CHILD), sentTo(STRANGER)], [Array(2).fill(text('core.dispatch.no_answer')), [text('core.dispatch.no_answer')], []]);
   assert.deepEqual(await admin.many('SELECT execution_id FROM agent.thinking_lease'), [], 'keine Anzeige unter der Absage');
   assert.ok(sentTo(OWNER).some((t) => t.includes('db_57014')), 'Meldung an den Owner');
+});
+
+test('KERN_INGRESS=on ohne fremde Teile: Der Dienst baut Verteiler, Antwort und Knopf-Wege selbst; ein Fach-Agent eines nicht installierten Pakets wird nicht angeboten', async () => {
+  await admin.many("UPDATE core.package_registry SET status = 'installing' WHERE package = 'finance'");
+  await runSql(db, `CREATE FUNCTION core.fn_kern_list(p jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"ok":true,"route":"list","package":"demo","list":"x"}'::jsonb $$;
+    INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('list', 'core.fn_kern_list', true, 'core') ON CONFLICT (prefix) DO UPDATE SET handler_fn = EXCLUDED.handler_fn, member_permeable = true`);
+  await m.scenarios([{ match: 'Verdrahtung', calls: [{ tool: 'Call_agent_guide', args: {} }], final: 'Antwort der Einrichtung.', final_router: 'NOFRAME' }, { match: 'Hallo', calls: [], final: 'Hallo Erika!' }]);
+  try {
+    const k = await kern({ db, ingress: true, packagesDir: join(REPO, 'packages') });
+    assert.deepEqual([k.registry.problems, k.registry.agents.get('orchestrator')?.tools.map((t) => 'agent' in t && t.agent)], [[], ['monitor', 'guide', 'career_advisor', 'estate_advisor', 'paperless_assistant']]);
+    const before = sentTo(PARTNER).length;
+    await m.tgPush(messageUpdate(9051, PARTNER, 'Verdrahtung'));
+    await m.tgPush(tapUpdate(9052, PARTNER, 'list:demo:x'));
+    await m.tgPush(messageUpdate(9053, OWNER, 'Hallo'));
+    await until(async () => (await admin.many("SELECT 1 FROM agent.tg_updates WHERE update_id IN (9051, 9052, 9053) AND state = 'done'")).length === 3
+      && !(await admin.many('SELECT 1 FROM agent.runs WHERE turn IS NOT NULL')).length, 'alle beantwortet');
+    await k.stop();
+    assert.deepEqual(sentTo(PARTNER).slice(before).sort(), ['Antwort der Einrichtung.', text('core.list.text_unavailable')].sort());
+    assert.deepEqual(m.tgCalls('sendSticker').map((c) => String(c.body.chat_id)), [String(OWNER)], 'Sticker zum Gruß');
+  } finally { await admin.many("UPDATE core.package_registry SET status = 'active' WHERE package = 'finance'"); }
 });
 
 test('Werkzeug, das sendet: nach der Karte braucht es nur die Anmeldung für die Karten-Texte, ohne Karte gar keine', async () => {

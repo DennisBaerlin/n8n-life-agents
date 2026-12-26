@@ -1,0 +1,61 @@
+// Übrige Folgen von Registry-Knöpfen: Antwort auf eine offene Frage, Eintragen, „Als Text zeigen“ und Nachschau in der KI-Pause.
+import { KernError } from '../../types.ts';
+import { sendDuePrompt } from '../due_prompt.ts';
+import { choiceAgents } from '../manifest_view.ts';
+import type { Result, Route, Tap } from './dispatch.ts';
+import { handoffRoute } from './handoff.ts';
+
+// Sender, die nicht zum Eingang gehören. Fehlt einer, bekommt der Nutzer denselben Satz wie nach einem gescheiterten Versuch.
+export interface RouteSenders {
+  // ok false: abgelehnt, etwa wegen der Rolle
+  list?(p: { package: string; list: string; chatId: string }): Promise<{ ok: boolean; sent: boolean; count?: number; reason?: string }>;
+  // Liste der vereinbarten Einträge samt [Jetzt eintragen]
+  handoffText?(p: { domain: string; chatId: string }): Promise<{ sent: boolean }>;
+  llmProbe?(): Promise<void>;
+}
+
+async function answered(t: Tap, r: Result): Promise<string | undefined> {
+  const { then, continue: next, force_reply: note } = r as Result & { then?: string; continue?: { agent?: string; text?: string; as?: string } | null; force_reply?: { text?: string } };
+  await t.soft('prompt_card', () => sendDuePrompt(t.chatId, {
+    replied: false, runStartedAt: '', sendNext: then === 'text' ? 'text' : then === 'next' ? 'true' : 'false', agent: '', ...(note?.text ? { noteText: note.text } : {}),
+  }, t.d));
+  const agent = then === 'continue' ? next?.agent?.replace(/^agent\./, '') : undefined;
+  if (!agent || !choiceAgents(t.d.manifests).has(agent)) return undefined;
+  return t.run({ agent, mode: 'advisor', task: next?.text ?? '', tapTask: true, ...(next?.as === 'task' ? {} : { language: false }) });
+}
+
+const tell = (t: Tap, where: string, chatId: string, key: string): Promise<void> => t.soft(where, async () => t.d.tg.sendText(chatId, await t.text(key)));
+
+export const makeRoutes = (s: RouteSenders = {}): readonly Route[] => [
+  handoffRoute,
+  { prefix: 'q', accepts: () => true, run: answered },
+  {
+    prefix: 'list', accepts: (r) => r.route === 'list',
+    async run(t, r) {
+      let key = s.list ? 'core.list.text_refused' : 'core.list.text_unavailable';
+      await t.soft('list_text', async () => {
+        const o = await s.list?.({ package: String(r.package), list: String(r.list), chatId: t.uid });
+        if (o?.sent) key = '';
+        else if (o?.ok) key = !o.count && o.reason !== 'send_failed' ? 'core.list.text_empty' : 'core.list.text_unavailable';
+      });
+      if (key) await tell(t, 'list_text_failed', t.uid, key);
+      return undefined;
+    },
+  },
+  {
+    prefix: 'handoff', accepts: (r) => r.route === 'handoff_text',
+    async run(t, r) {
+      let sent = false;
+      await t.soft('handoff_text', async () => { sent = (await s.handoffText?.({ domain: String(r.domain), chatId: t.chatId }))?.sent === true; });
+      if (!sent) await tell(t, 'handoff_text_failed', t.chatId, 'core.orch.agent_unavailable');
+      return undefined;
+    },
+  },
+  {
+    prefix: 'llm', accepts: (r) => r.route === 'llm_probe',
+    async run(t) {
+      await t.soft('llm_probe', () => { if (!s.llmProbe) throw new KernError('definition', 'llm_probe_missing'); return s.llmProbe(); });
+      return undefined;
+    },
+  },
+];

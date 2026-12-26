@@ -12,8 +12,12 @@ export interface Turn {
   previous: { agent: string; agents: string[]; reply: string } | null;
   // Auftrag des Knopfs, fürs Netz.
   tap_task?: string;
-  // Was nach diesem Lauf noch einzutragen ist.
-  handoff?: { domain: string; tasks: JsonObject[] };
-  // Zweiter Lauf der Berater-Kette: wer abgab und mit welchem Satz.
-  net?: { from: string; sentence: string };
+  // tasks = Liste dieses Laufs, der erste Eintrag ist der laufende. ids = alles, was der Tipp beansprucht hat: Am Ende wird frei, was davon
+  // noch läuft, auch ein Eintrag, dessen Karte abgebrochen wurde und der darum nicht mehr in tasks steht.
+  handoff?: { domain: string; ids: number[]; tasks: JsonObject[] };
+  // Zweiter Lauf der Berater-Kette: die Abgabe des ersten (HandSplit aus markers.ts), für den Fall, dass auch das Ziel nicht übernimmt.
+  net?: { from: string; sentence: string; cut: boolean; rest: string };
 }
+
+// Schluss jedes Auftrags, den der Eingang selbst schreibt.
+export const replyIn = (lang: Lang): string => ` Reply in the language with ISO code ${lang}.`;

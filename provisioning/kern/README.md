@@ -8,7 +8,7 @@ Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Sch
 |---|---|
 | `src/types.ts` | Typen und Definitions-Helfer; das Einzige, was ein Paket von hier einbindet |
 | `src/main.ts` | Zusammenbau (`assemble`), Start und Stopp |
-| `src/ingress/`, `src/media/` | Eingang: Abruf bei Telegram, Schlange (`agent.tg_updates`), feste Wege für Nachrichten und Knöpfe, Menüs, Sprachnachrichten. Läuft erst, wenn der Verteiler gebaut ist: `KERN_INGRESS=on` meldet bis dahin nur `ingress_not_available` |
+| `src/ingress/`, `src/media/` | Eingang: Abruf bei Telegram, Schlange (`agent.tg_updates`), feste Wege für Nachrichten und Knöpfe, Menüs, Sprachnachrichten, Verteiler und Antwort. Nur mit `KERN_INGRESS=on`. Fehlt ein Agent, den ein installiertes Paket anbietet, holt der Dienst nichts ab und nennt ihn in `GET /health` (`ingress.agents_missing`) |
 | `src/config.ts` | alle Einstellungen aus der Umgebung |
 | `package-lock.json`, `THIRD_PARTY_LICENSES` | feste Fassungen der npm-Pakete und ihre Lizenztexte, siehe „npm-Pakete“ |
 | `test/` | Tests, dazu Muster-Pakete und Muster-Fälle unter `test/fixtures/` |

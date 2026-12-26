@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { makeRenderer, textAccess } from '../src/card_text.ts';
+import { makeIngress } from '../src/ingress/ingress.ts';
+import type { IngressParts } from '../src/ingress/ingress.ts';
 import { costMessage, sendCost } from '../src/ingress/menus/cost.ts';
 import type { CostReport } from '../src/ingress/menus/cost.ts';
 import { sendLanguagePicker } from '../src/ingress/menus/language.ts';
@@ -16,10 +18,11 @@ import { sendReminders } from '../src/ingress/menus/reminders.ts';
 import { rolloutNext } from '../src/ingress/menus/rollout.ts';
 import type { RolloutDeps } from '../src/ingress/menus/rollout.ts';
 import { sharePlan } from '../src/ingress/menus/share_plan.ts';
+import type { Turn } from '../src/ingress/turn.ts';
 import { KernError } from '../src/types.ts';
-import type { Db, FnName, Json, JsonObject, Queryable, Renderer, TelegramOut } from '../src/types.ts';
+import type { Db, FnName, Json, JsonObject, Queryable, Renderer, Sender, TelegramOut } from '../src/types.ts';
 import { cronBench, runCode, shippedSend } from './cron_bench.ts';
-import { CHILD, collectLog, freshDb, household, OWNER, PARTNER, REPO, runSql, seedRegistries, STRANGER, text } from './helpers.ts';
+import { CHILD, collectLog, commandIngress, freshDb, household, OWNER, PARTNER, REPO, runSql, seedRegistries, STRANGER, text } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
 import type { Items } from './tool_bench.ts';
@@ -150,6 +153,17 @@ test('onboarding: der Sender liest dieselben Stände, je Betrachter und Sprache;
   await sendOnboarding(d, String(OWNER));
   assert.ok(sent[0]!.text.includes(text('core.onboarding.menu.tap_next')) && !sent[0]!.text.includes('✅'));
   assert.deepEqual(rows.map((r) => r.fields.where).sort(), ['menu_onboarding_overview', 'menu_onboarding_step']);
+});
+
+test('onboarding: Die Antwort eines Laufs erreicht das Menü mit der Kopfzeile eines fertigen Bereichs', async () => {
+  const { d, sent } = menus();
+  const base = { ...d, painterUrl: 'http://127.0.0.1:1' } as unknown as Parameters<typeof makeIngress>[0];
+  const parts = { ...commandIngress({}), finishTurn: async (_t, _o, _x, deps) => {
+    assert.equal(deps.painterUrl, base.painterUrl);
+    await deps.menus.onboarding(String(OWNER), undefined, { area: 'finance', mode: 'done' });
+  } } satisfies IngressParts;
+  await makeIngress(base, parts).finishTurn({} as Turn, { kind: 'done', output: '', steps: [] }, { runId: '', sender: {} as Sender });
+  assert.ok(sent[0]!.text.startsWith(text('core.onboarding.menu.done_area').replace('{area}', text('finance.package.name'))), sent[0]!.text);
 });
 
 // ---- Erinnerungen -------------------------------------------------------------------------------------------------

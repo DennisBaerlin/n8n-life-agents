@@ -6,8 +6,9 @@ import type { TapDeps } from '../../tap.ts';
 import type { FnName, InlineButton, Json, JsonObject } from '../../types.ts';
 import { launch, thinkingKey } from '../launch.ts';
 import { once } from '../queue.ts';
+import { replyIn } from '../turn.ts';
 import type { Turn } from '../turn.ts';
-import type { Claimed, IngressContext, IngressDeps, Queue } from '../types.ts';
+import type { Claimed, DeliverDeps, IngressContext, IngressDeps, Queue } from '../types.ts';
 import { FIXED } from './fixed.ts';
 import { markTapped } from './mark.ts';
 import type { MarkMode } from './mark.ts';
@@ -30,11 +31,9 @@ export interface Route {
   run(t: Tap, r: Result): Promise<string | undefined>;
 }
 
-export interface CallbackDeps extends IngressDeps {
+export interface CallbackDeps extends DeliverDeps {
   wake: TapDeps['wake'];
   queue: Pick<Queue, 'message'>;
-  // name = Rückgabe von agent.fn_claim_persona_sticker
-  sticker(chatId: string, name: string): Promise<void>;
   // Weitere Folgen, die nicht hier wohnen.
   routes: readonly Route[];
 }
@@ -51,7 +50,8 @@ export interface Tap {
   // Was scheitern darf, ohne den Weg aufzuhalten.
   soft(where: string, work: () => Promise<unknown>): Promise<void>;
   // Agenten-Lauf mit dem Auftrag des Knopfs. Vorher wird der Platz in der Schlange frei; die Antwort sendet finishTurn.
-  run(p: { agent: string; mode: Turn['mode']; task: string; tapTask?: true }): Promise<string | undefined>;
+  // language false: task sind Worte des Nutzers und gehen ohne Zusatz hinein.
+  run(p: { agent: string; mode: Turn['mode']; task: string; tapTask?: true; language?: false; handoff?: Turn['handoff'] }): Promise<string | undefined>;
 }
 
 export async function handleCallback(c: Claimed, d: CallbackDeps, freeSlot: () => void): Promise<string | undefined> {
@@ -92,11 +92,11 @@ function makeTap(c: Claimed, d: CallbackDeps, freeSlot: () => void, ctx: Ingress
     async soft(where, work) {
       try { await work(); } catch (err) { d.log('ingress_error', { update_id: c.updateId, where, code: codeOf(err) }); }
     },
-    async run({ agent, mode, task, tapTask }) {
-      const turn: Turn = { v: 1, mode, update_id: c.updateId, message_id: message?.message_id ?? null, run_at: ctx.run_at, lang, smalltalk: null, has_file: false, next: null, previous: null, ...(tapTask ? { tap_task: task } : {}) };
+    async run({ agent, mode, task, tapTask, language, handoff }) {
+      const turn: Turn = { v: 1, mode, update_id: c.updateId, message_id: message?.message_id ?? null, run_at: ctx.run_at, lang, smalltalk: null, has_file: false, next: null, previous: null, ...(tapTask ? { tap_task: task } : {}), ...(handoff ? { handoff } : {}) };
       await d.thinking.open(chatId, thinkingKey(c.updateId));
       freeSlot();
-      return launch({ agent, task: `${task} Reply in the language with ISO code ${lang}.`, chatId, turn, unanswered: 'core.orch.agent_unavailable' }, d);
+      return launch({ agent, task: language === false ? task : task + replyIn(lang), chatId, turn, unanswered: 'core.orch.agent_unavailable' }, d);
     },
   };
 }

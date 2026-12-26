@@ -2,7 +2,8 @@
 import type { Runner } from '../agent.ts';
 import type { Alert } from '../error_notify.ts';
 import type { Services } from '../services.ts';
-import type { Db, JsonObject, Lang, Log, Registry, TelegramOut, TextAccess } from '../types.ts';
+import type { Db, HttpClient, JsonObject, Lang, Log, Registry, TelegramOut, TextAccess } from '../types.ts';
+import type { DoneArea } from './menus/onboarding.ts';
 
 // ---- Telegram: nur die Felder, die der Eingang liest ----------------------------------------------------------------
 export interface TgFrom { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string; language_code?: string }
@@ -26,7 +27,8 @@ export type MessageKind = 'audio' | 'voice' | 'text' | 'photo' | 'document' | 'u
 // ---- Abholen und Schlange -------------------------------------------------------------------------------------------
 // next ohne offset: alles, was noch offen ist. webhookUrl leer: Telegram liefert über next.
 export interface UpdateSource { next(offset: number | undefined, signal: AbortSignal): Promise<TgUpdate[]>; webhookUrl(): Promise<string> }
-export interface PollStatus { on: boolean; last_ok_at: string | null; failures: number; blocked: 'webhook_set' | 'conflict' | null }
+// agents_missing: eingeschaltet, aber diese Agenten installierter Pakete sind nicht geladen; dann holt der Kern nichts ab.
+export interface PollStatus { on: boolean; last_ok_at: string | null; failures: number; blocked: 'webhook_set' | 'conflict' | null; agents_missing?: string[] }
 // updateId = führende Zeile des Bündels; update.update_id kann eine andere sein. Gerechnet wird immer mit updateId.
 export interface Claimed { updateId: number; update: TgUpdate; attempts: number; result?: JsonObject }
 export interface Queue { message(chatId: string): void; tap(updateId: number): void; stop(waitMs: number): Promise<void> }
@@ -41,7 +43,14 @@ export interface IngressDeps {
   // Abgebrochen, wenn beim Anhalten die Frist um ist.
   signal: AbortSignal;
 }
-// Was in n8n der Build aus den Manifesten einsetzt, einmal beim Start gelesen.
+// Was über eine einfache Nachricht hinausgeht: Karte als Bild und Sticker.
+export interface DeliverDeps extends IngressDeps {
+  http: HttpClient; painterUrl: string;
+  // name = Rückgabe von agent.fn_claim_persona_sticker. Wirft nie: Fehlt die Datei, bleibt nur der Sticker aus.
+  sticker(chatId: string, name: string): Promise<void>;
+}
+// Was in n8n der Build aus den Manifesten einsetzt, einmal beim Start gelesen. Agenten heißen hier und im Runner ohne „agent.“ davor; die
+// Datenbank kennt sie mit.
 export interface ManifestView {
   routed: { name: string; package: string; description: string; audience: 'all' | 'adults'; emptyOk: boolean }[];
   attachmentFallback: string | null;
@@ -64,7 +73,7 @@ export type Transcript =
 export interface Voice { transcribe(file: { fileId: string; mime?: string }, signal: AbortSignal): Promise<Transcript> }
 
 export interface Menus {
-  onboarding(chatId: string, area?: string): Promise<void>;
+  onboarding(chatId: string, area?: string, done?: DoneArea): Promise<void>;
   reminders(chatId: string): Promise<void>;
   language(p: { personId: string; chatId: string; mode: 'self' | 'other'; suggest?: string }): Promise<void>;
   persona(personId: string, chatId: string): Promise<void>;

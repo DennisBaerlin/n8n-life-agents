@@ -19,10 +19,17 @@ function Test-CiReleaseRun($Run) {
 function Test-CiSelectionRun($Run) {
     return ("$($Run.event)" -eq 'workflow_dispatch' -and "$($Run.display_title)".StartsWith('free-gates [Auswahl]', [StringComparison]::Ordinal))
 }
+function Test-CiFreeGatesRun($Run) { return ("$($Run.path)" -like '*/free-gates.yml' -or "$($Run.name)" -eq 'free-gates') }
 function Test-CiPartialRun($Run) {
     if (Test-CiSelectionRun $Run) { return $true }
-    $isFree = "$($Run.path)" -like '*/free-gates.yml' -or "$($Run.name)" -eq 'free-gates'
-    return ($isFree -and -not (Test-CiReleaseRun $Run))
+    return ((Test-CiFreeGatesRun $Run) -and -not (Test-CiReleaseRun $Run))
+}
+# Teil-Lauf, den schon die Felder des Laufs beweisen, vor dem Abruf der Jobs: Ein Handstart auf einem Arbeits-Zweig hat in der
+# Warteschlange noch keinen Job plan und hielte sonst als wartend oder abgebrochen einen gruenen Stand auf.
+function Test-CiHandPartialRun($Run) {
+    if (Test-CiSelectionRun $Run) { return $true }
+    return ("$($Run.event)" -eq 'workflow_dispatch' -and (Test-CiFreeGatesRun $Run) -and
+        "$($Run.head_branch)" -ne 'main' -and "$($Run.head_branch)" -notmatch '^v[0-9][\w.+-]*$')
 }
 
 # Je Workflow, dessen Pruef-Teil ausfallen kann (Schritt gate einer Anfrage, Urteil seen auf main), ein Job, der nur dann mit success endet,
@@ -32,7 +39,7 @@ $script:CiGateMarkerJob = @{ 'free-gates' = 'plan-all'; 'genericity' = 'job-budg
 $script:CiPartialPlanJob = 'plan'
 
 # Der juengste Lauf, der den Stand beurteilt. Gruen zaehlt nur mit erfolgreichem Marken-Job (Jobs nicht lesbar oder kein Abruf = nicht
-# voll). Rot und laufend faellt nur weg, wenn die Jobs ausdruecklich einen Teil-Lauf nennen; Unbekanntes bleibt, damit kein Rot verdeckt wird.
+# voll). Rot und laufend faellt nur weg, wenn ein gelaufener Job plan den Teil-Lauf belegt; Unbekanntes bleibt, damit kein Rot verdeckt wird.
 # $Runs: juengste zuerst; $FetchJobs: { param($runId) Jobs des Laufs }. Rueckgabe: Run (voll, sonst $null), Skipped (juengster weggefallener).
 function Select-CiFullRun([object[]]$Runs, [string]$Workflow, [scriptblock]$FetchJobs) {
     $marker = $script:CiGateMarkerJob[$Workflow]
@@ -42,7 +49,7 @@ function Select-CiFullRun([object[]]$Runs, [string]$Workflow, [scriptblock]$Fetc
             $jobs = try { @(& $FetchJobs ([long]$r.id)) } catch { @() }
             $green = "$($r.status)" -eq 'completed' -and "$($r.conclusion)" -eq 'success'
             $drop = if ($green) { @($jobs | Where-Object { "$($_.name)" -eq $marker -and "$($_.conclusion)" -eq 'success' }).Count -eq 0 }
-            else { $Workflow -eq 'free-gates' -and @($jobs | Where-Object { "$($_.name)" -eq $script:CiPartialPlanJob }).Count -gt 0 }
+            else { $Workflow -eq 'free-gates' -and @($jobs | Where-Object { "$($_.name)" -eq $script:CiPartialPlanJob -and "$($_.conclusion)" -ne 'skipped' }).Count -gt 0 }
             if ($drop) { if (-not $skipped) { $skipped = $r }; continue }
         }
         return [pscustomobject]@{ Run = $r; Skipped = $skipped }
@@ -63,7 +70,7 @@ function Get-CiWaitVerdict {
             $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and
             ("$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -or ($Tree -and "$($_.head_commit.tree_id)" -eq $Tree)) -and
             (-not $Branch -or "$($_.head_branch)" -eq $Branch) -and
-            -not $(if ($IncludeBranchRuns -or $FetchJobs) { Test-CiSelectionRun $_ } else { Test-CiPartialRun $_ })
+            -not $(if ($IncludeBranchRuns) { Test-CiSelectionRun $_ } elseif ($FetchJobs) { Test-CiHandPartialRun $_ } else { Test-CiPartialRun $_ })
         } | Sort-Object { [datetime]$_.created_at } -Descending)
     if ($mine.Count -eq 0) { return [pscustomobject]@{ verdict = 'none'; run = $null; branches = @() } }
     # Derselbe Stand auf zwei Branches (z. B. Arbeits-Branch und main nach dem Merge): ohne -Branch zaehlt der juengste Lauf, die Namen stehen im Urteil.
@@ -111,7 +118,7 @@ function Test-CiSeenGreen {
     $done = @($Runs | Where-Object {
             $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and
             ("$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -or ($Tree -and "$($_.head_commit.tree_id)" -eq $Tree)) -and
-            [long]$_.id -ne $OwnRunId -and "$($_.head_branch)" -ne 'main' -and "$($_.status)" -eq 'completed' -and -not (Test-CiSelectionRun $_)
+            [long]$_.id -ne $OwnRunId -and "$($_.head_branch)" -ne 'main' -and "$($_.status)" -eq 'completed' -and -not (Test-CiHandPartialRun $_)
         } | Sort-Object { [datetime]$_.created_at } -Descending)
     return ("$((Select-CiFullRun $done $Workflow $FetchJobs).Run.conclusion)" -eq 'success')
 }

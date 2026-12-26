@@ -185,7 +185,7 @@ function SeenRun([string]$Wf, [string]$Branch, [string]$Status, [string]$Conclus
         pull_requests = @($(if ($Branch -eq 'feat/s1') { [pscustomobject]@{ base = [pscustomobject]@{ ref = 'main' } } })) }
 }
 $own = SeenRun 'free-gates' 'main' 'in_progress' '' '2026-01-01T12:00:00Z' 99
-$prOkRun = SeenRun 'free-gates' 'feat/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 10 'workflow_dispatch' 'free-gates'
+$prOkRun = SeenRun 'free-gates' 'feat/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 10 'pull_request' 'free-gates'
 Check 'gruener Anfrage-Lauf desselben Stands: gesehen' (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $prOkRun) -Workflow 'free-gates' -Sha $sha -OwnRunId 99) ''
 Check 'nur der eigene laufende Lauf: nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $prRedRun = SeenRun 'free-gates' 'feat/s1' 'completed' 'failure' '2026-01-01T11:00:00Z' 11
@@ -269,13 +269,22 @@ Check 'laufender Lauf, plan noch nicht angelegt: laeuft noch' ((Rel @($merged, $
 $fromMain = TreeRun $merge $tree 'main' 'success' '2026-01-01T10:00:00Z' 40; $fromMain.pull_requests = @()
 Check 'Anfrage von main auf einen Arbeits-Zweig: zaehlt nicht' ((Rel @($fromMain) $someOnly) -eq 'skipped') (Rel @($fromMain) $someOnly)
 $handFeat = TreeRun $sha $tree 'feat/s1' 'success' '2026-01-01T10:00:00Z' 40 'workflow_dispatch'
-Check 'Handstart auf einem Arbeits-Zweig mit offener Anfrage: zaehlt nicht' (-not (Seen @($handFeat) $someOnly) -and (Rel @($handFeat) $someOnly) -eq 'skipped') ''
+Check 'Handstart auf einem Arbeits-Zweig mit offener Anfrage: zaehlt nicht' (-not (Seen @($handFeat) $someOnly) -and (Rel @($handFeat) $someOnly) -eq 'none') ''
+$handWait = TreeRun $sha $tree 'feat/s1' '' '2026-01-01T11:00:00Z' 44 'workflow_dispatch'; $handWait.status = 'queued'
+$handStop = TreeRun $sha $tree 'feat/s1' 'cancelled' '2026-01-01T11:00:00Z' 45 'workflow_dispatch'
+$noJobsYet = { param($id) if ($id -eq 40) { [pscustomobject]@{ name = 'plan-all'; conclusion = 'success' } } }
+Check 'Handstart auf einem Arbeits-Zweig, wartend oder vor dem Start abgebrochen: haelt nichts auf' ((Rel @($merged, $handWait) $noJobsYet) -eq 'green' -and (Rel @($merged, $handStop) $noJobsYet) -eq 'green' -and (Seen @($merged, $handStop) $noJobsYet)) ''
+$handMainStop = TreeRun $merge $tree 'main' 'failure' '2026-01-01T13:00:00Z' 46 'workflow_dispatch'
+Check 'roter Handstart auf main ohne Jobs bleibt rot' ((Rel @($merged, $handMainStop) $noJobsYet) -eq 'red') ''
 $vBranch = TreeRun $sha $tree 'v1-umbau' 'success' '2026-01-01T10:00:00Z' 40 'push'
 Check 'Arbeits-Zweig mit Namen wie ein Tag: zaehlt nicht' (-not (Seen @($vBranch) $someOnly) -and (Rel @($vBranch) $someOnly) -eq 'skipped') ''
 $mainFull = TreeRun $merge $tree 'main' 'success' '2026-01-01T12:30:00Z' 40 'push'
 Check 'voller gruener Push-Lauf auf main: zaehlt fuers Release, nie fuer seen' ((Rel @($mainFull) $allFull) -eq 'green' -and -not (Seen @($mainFull) $allFull)) (Rel @($mainFull) $allFull)
 $fillers = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'success' }, [pscustomobject]@{ name = 'plan'; conclusion = 'skipped' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'success' }, [pscustomobject]@{ name = 'job-budget'; conclusion = 'skipped' }) }
 Check 'uebersprungener Push-Lauf auf main (nur Speicher-Fueller liefen): zaehlt nicht' ((Rel @($mainFull) $fillers) -eq 'skipped') (Rel @($mainFull) $fillers)
+$mainRed = TreeRun $merge $tree 'main' 'failure' '2026-01-01T12:30:00Z' 43 'push'
+$redFiller = { param($id) if ($id -eq 43) { [pscustomobject]@{ name = 'stack-seed'; conclusion = 'failure' }; [pscustomobject]@{ name = 'plan'; conclusion = 'skipped' } } else { [pscustomobject]@{ name = 'plan-all'; conclusion = 'success' } } }
+Check 'roter main-Lauf mit uebersprungenem plan bleibt rot' ((Rel @($merged, $mainRed) $redFiller) -eq 'red') (Rel @($merged, $mainRed) $redFiller)
 $seenScript = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\ci_seen_green.ps1'))
 Check 'ci_seen_green.ps1 fragt auch nach dem Baum (-Tree, Laeufe des Workflows)' ($seenScript.Contains('-Tree') -and $seenScript.Contains('-Workflow "$Workflow.yml"')) ''
 Check 'ci_seen_green.ps1 reicht die Jobs der Laeufe herein' ($seenScript.Contains('-FetchJobs') -and $seenScript.Contains('Get-WorkflowRunJobs')) ''

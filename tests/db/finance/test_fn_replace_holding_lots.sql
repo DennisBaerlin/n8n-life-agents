@@ -161,6 +161,11 @@ BEGIN
         RAISE EXCEPTION 'FAIL [R3e Kurs "50.000" heisst zweierlei]: %', v_res;
     END IF;
     v_res := finance.fn_replace_holding_lots(jsonb_build_object('depot_name', '__t_hl_depot__', 'position', 'IE00HLOTE001', 'lots',
+                 jsonb_build_array(jsonb_build_object('date', (T - 9)::text, 'shares', '1.500', 'price_per_share', 1))));
+    IF v_res->>'code' IS DISTINCT FROM 'shares_ambiguous' OR (v_res->>'lot_no')::int <> 1 THEN
+        RAISE EXCEPTION 'FAIL [R3f Stueck "1.500" heisst zweierlei]: %', v_res;
+    END IF;
+    v_res := finance.fn_replace_holding_lots(jsonb_build_object('depot_name', '__t_hl_depot__', 'position', 'IE00HLOTE001', 'lots',
                  jsonb_build_array(jsonb_build_object('date', (T - 9)::text, 'shares', 10, 'price_per_share', 2, 'cost_basis_total', 20))));
     IF (v_res->>'ok')::boolean IS NOT DISTINCT FROM true OR (v_res->>'lot_no')::int <> 1 THEN
         RAISE EXCEPTION 'FAIL [R3c Kurs UND Gesamtbetrag]: %', v_res;

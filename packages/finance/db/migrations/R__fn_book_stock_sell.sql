@@ -15,7 +15,7 @@
 --   (DB-Delta; 0 mit Hinweis in card_lines, wenn der Verkauf schon im bestaetigten Stand oder Startbetrag steckt:
 --   fn_offset_confirmed_trade), proceeds (gebuchter Netto-Erloes), remaining_shares (Trigger-gepflegt), effective, card_lines?}. ok:false ohne Write und ohne RAISE
 --   ({reason, ...}; das Tool reicht reason an den Agenten): oversell (mit available, requested), nicht-positive
---   oder unlesbare shares/Kurs, unlesbare (fn_resolve_numeric_inputs) oder negative Gebuehr, > 8 Stueck-Stellen oder Erloes <= 0 Cent via fn_trade_amount_reason, Kurswaehrung
+--   oder unlesbare shares/Kurs, mehrdeutige (fn_ambiguous_number), unlesbare (fn_resolve_numeric_inputs) oder negative Gebuehr, > 8 Stueck-Stellen oder Erloes <= 0 Cent via fn_trade_amount_reason, Kurswaehrung
 --   (s. o.), total_credited und Kurs widersprechen sich, {code:'invalid_date'}.
 --   RAISE nur fuer echte Ausnahmen (Holding-not-found = Tool faengt es vor dem Gate ab).
 --   Umschichten fuer ein Sparziel (Hilfe vor dem Zieldatum): optional savings_goal_name (aktives Ziel,
@@ -61,6 +61,8 @@ DECLARE
     v_bal_before NUMERIC;
     v_card    JSONB;     -- Hinweis, wenn der Verkauf schon im Kontostand steckt
 BEGIN
+    v_dates := finance.fn_ambiguous_number(p, 'shares', 'price_per_share');   -- "1.500" als Text: 1,5 oder 1500?
+    IF v_dates IS NOT NULL THEN RETURN v_dates; END IF;
     v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date']), ARRAY['order_fee', 'total_credited'], ARRAY['shares', 'price_per_share']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';

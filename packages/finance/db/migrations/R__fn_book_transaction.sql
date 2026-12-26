@@ -26,8 +26,7 @@ CREATE OR REPLACE FUNCTION finance.fn_book_transaction(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account INT     := (p->>'account_id')::int;
-    -- Schalter false: ohne Tausenderpunkt-Heuristik liest der Parser jede cast-gueltige Eingabe wie der Cast
-    -- ("10.005" bleibt 10.005 und rundet auf 10.01); unlesbar -> NULL -> {ok:false} unten.
+    -- Geld: Text mit Punkt vor drei Ziffern ist ein Tausenderpunkt ("10.005" = 10005), eine JSON-Zahl behaelt ihren Wert; unlesbar -> {ok:false}
     v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_dir     TEXT    := p->>'direction';
     v_cat_raw TEXT    := COALESCE(NULLIF(p->>'category',''), 'other');

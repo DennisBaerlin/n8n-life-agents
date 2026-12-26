@@ -427,6 +427,11 @@ test('Antwort auf eine Frage: fester Auftrag mit Sprach-Satz, auch nach einer Ab
   await admin.many(`UPDATE agent.chat_prompts SET sent_at = now(), message_id = 55, payload = '{"photo": "true"}' WHERE id = $1`, [next]);
   const shown = await tap(OWNER, `q:${next}:text`, { message: { text: undefined, caption: 'Bild' } });
   assert.deepEqual(shown.seen.map((s) => s.slice(0, s[0] === 'send' ? 3 : 2)), [['ack', ''], ['caption', text('core.prompt.show_text_done')], ['send', OWNER, 'Zweite Frage']]);
+  // Ein Hinweis, den die heutigen Werte erledigt haben: Die Datenbank lehnt den Tipp ab, trotzdem ist die nächste Frage dran.
+  await admin.many('DELETE FROM agent.chat_prompts');
+  const [gone] = [await question('open', 'Hinweis'), await question('queued', 'Dritte Frage')];
+  await admin.many(`UPDATE agent.chat_prompts SET kind = 'hint', payload = '{"domain": "finance", "key": "kern"}' WHERE id = $1`, [gone]);
+  assert.deepEqual((await tap(OWNER, `q:${gone}:yes`)).seen.map((s) => s.slice(0, 3)), [['ack', text('core.toast.prompt_outdated')], ['mark', 'Frage'], ['send', OWNER, 'Dritte Frage']]);
 });
 
 test('Als Text zeigen: Der Sender bekommt Liste und Chat; kommt nichts an, sagt es der Satz des gebauten Ablaufs', async () => {

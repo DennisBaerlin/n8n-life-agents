@@ -7,8 +7,11 @@ import { after, before, beforeEach, test } from 'node:test';
 import learnContext from '../../../packages/core/kern/crons/learn_context.ts';
 import { noteProactiveTurn } from '../../../packages/core/kern/lib/proactive_note.ts';
 import { textAccess } from '../src/card_text.ts';
+import { netTask, previousReply } from '../src/ingress/net.ts';
+import type { TgMessage } from '../src/ingress/types.ts';
+import { attachmentTask } from '../src/ingress/update.ts';
 import { KernError } from '../src/types.ts';
-import type { CronContext, Db, Json, JsonObject, ModelRequest, Queryable } from '../src/types.ts';
+import type { CronContext, Db, Json, JsonObject, ModelRequest, Queryable, ReadContext } from '../src/types.ts';
 import { cronBench, runCode, shippedSend } from './cron_bench.ts';
 import type { CronBench } from './cron_bench.ts';
 import { freshDb, household, mocks, OWNER, ownModel, PARTNER, REPO, runSql, text } from './helpers.ts';
@@ -77,23 +80,31 @@ test('review: Bericht wie in n8n, ohne Ton, je Person mit Namen; setzt nie Merke
 
 // ---- Lernen -------------------------------------------------------------------------------------------------------
 const LEARN = 'agent.guide.cron_learn_context';
-// In der Form, die core.fn_collect_chat_since liest.
-const say = (content: string, chat = OWNER) => admin.many('INSERT INTO agent.guide_chat_memory (session_id, message) VALUES ($1, $2::jsonb)', [String(chat), JSON.stringify({ type: 'human', data: { content } })]);
+// Wie nach einem Zug: Der Verteiler merkt sich die Nachricht, der Spezialist seinen Auftrag, nach einem Wechsel samt der vorigen Antwort (net.ts).
+const say = async (said: string | null, chat = OWNER, task = said ?? '') => {
+  for (const [memory, user] of [['orchestrator', said], ['guide', task]] as const) if (user !== null) await admin.fn('agent.fn_memory_append', { memory, session: String(chat), user });
+};
+const SWITCHED = previousReply({ agent: 'agent.monitor', agents: [], reply: 'Kern-Test geheim' }, 'guide');
 const watermark = async () => (await admin.one<{ id: number }>("SELECT (SELECT last_seen_id FROM agent.guide_learn_watermark WHERE agent_name = 'guide') = (SELECT max(id) FROM agent.guide_chat_memory WHERE message->>'type' = 'human' AND session_id = $1) AS id", [String(OWNER)]))!.id;
 const proposals = () => admin.many<{ id: string; proposed_value: string; status: string }>('SELECT id, proposed_value, status FROM agent.guide_learn_candidates ORDER BY id');
 
-// Fehler von heute: core.fn_collect_chat_since sucht den Text unter data.content, agent.fn_memory_append und alle anderen Leser des
-// Gedächtnisses haben ihn unter content. Ist die fn berichtigt, muss dieser Test einen Modell-Aufruf erwarten, und say darf entfallen.
-test('learn_context: Eine Gesprächsrunde aus agent.fn_memory_append findet der Lauf heute nicht, er lernt still nichts', async () => {
-  await admin.fn('agent.fn_memory_append', { memory: 'guide', session: String(OWNER), user: 'Kern-Test: Wir ziehen im Mai um.', assistant: 'Gern.' });
-  const { sent, prompts, ran } = await c.run('core.learn_context');
-  assert.deepEqual([ran, sent, prompts], [true, [], []]);
+test('learn_context: Vom Gedächtnis des Kerns gehen nur Worte des Owners ans Modell, ohne Wechsel-Block und Datei-Marken', async () => {
+  const file = { document: { file_id: 'kern-datei', file_name: 'brief.pdf' } } as unknown as TgMessage;
+  await say('Kern-Test: Frage nach einem Wechsel', OWNER, `Kern-Test: Frage nach einem Wechsel${SWITCHED}`);
+  await say(attachmentTask({ ...file, caption: 'Kern-Test: Unser neuer Vertrag' }));
+  await say(attachmentTask(file));
+  await say('Kern-Test: abgegeben', OWNER, netTask({ agent: 'guide', sentence: null }, { task: 'Kern-Test: abgegeben', sender: { lang: 'de' } } as unknown as ReadContext));
+  await say(null, OWNER, 'Kern-Test: fester Auftrag eines Knopfs');
+  await say('Kern-Test Nachricht der Partnerin', PARTNER);
+  assert.deepEqual((await admin.many<{ content: string }>('SELECT content FROM core.fn_collect_chat_since() ORDER BY source_id')).map((r) => r.content), ['Kern-Test: Frage nach einem Wechsel', 'Kern-Test: Unser neuer Vertrag']);
+  await admin.many('DELETE FROM agent.guide_chat_memory');
 });
 
 test('learn_context: Auftrag und Karten wie in n8n, speichert nur Vorschläge; ohne Neues kein Modell', async () => {
   const model = await ownModel(admin, 'learn_context');
   const contexts = () => admin.many('SELECT name, content, metadata FROM agent.core_contexts ORDER BY name');
-  await say('Kern-Test: Lena heißt jetzt Musterfrau, wir ziehen im Mai um.\n\n[System context, not written by the user: Kern-Test geheim]');
+  const news = 'Kern-Test: Lena heißt jetzt Musterfrau, wir ziehen im Mai um.';
+  await say(news, OWNER, news + SWITCHED);
   await say('Kern-Test Nachricht der Partnerin', PARTNER);
   await c.setLang(0, 'ko');
   const [before, nodes, collected] = [await contexts(), builtNodes('core', LEARN), await query(LEARN, 'Collect chat')];

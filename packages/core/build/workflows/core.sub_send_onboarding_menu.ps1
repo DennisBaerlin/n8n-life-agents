@@ -185,13 +185,15 @@ const planNext = (P) => { const i = planOpen(P); return (i && i.state !== 'enter
 // Ziel eines offenen Plan-Schritts: reif -> plan:<domain> mit Zustands-Text; Mindestdaten fehlen -> der Onboarding-
 // Abschnitt des ersten fehlenden Punkts (bestehende Route zum Erfass-Agenten, auch fuer einen schon erledigten Abschnitt).
 const planTarget = (i) => {
-  if (i.ready) return { label: PT(i.P, 'btn_' + planSfx(i), planParams(i)), cb: 'plan:' + i.P.domain, first: false };
+  // label = voller Text fuer den Satz, btn = kurzer Text fuer den Knopf (plan_ready.<key>_short, sonst der Abschnitt)
+  if (i.ready) { const l = PT(i.P, 'btn_' + planSfx(i), planParams(i)); return { label: l, btn: l, cb: 'plan:' + i.P.domain, first: false }; }
   // Unbekannter Abschnitt (Drift readiness_fn <-> sections.json) -> der Bereich selbst (nie ein Knopf, der wie der Plan heisst)
   const sec = SECTIONS.find(s => s.package === i.P.package && s.key === String(i.missing[0].section || '')) || null;
   const area = AREAS.find(a => a.package === i.P.package);
   // Der Knopf nennt das Fehlende (dein regelmäßiges Einkommen), nicht den Abschnitt, in dem es liegt; ohne Beispiele in Klammern.
   const k = i.P.package + '.plan_ready.' + String(i.missing[0].key || '');
-  return { label: T[k] ? tx(k).replace(/\s*\([^()]*\)$/, '') : (sec ? label(sec) : group(area)), cb: sec ? ('onboarding:' + sec.package + ':' + sec.key) : ('onboarding:_area:' + i.P.package), first: true };
+  const place = sec ? label(sec) : group(area);
+  return { label: T[k] ? tx(k).replace(/\s*\([^()]*\)$/, '') : place, btn: T[k + '_short'] ? tx(k + '_short') : place, cb: sec ? ('onboarding:' + sec.package + ':' + sec.key) : ('onboarding:_area:' + i.P.package), first: true };
 };
 const planLine = (i) => !i.available ? PT(i.P, 'line_later') : (!i.ready ? PT(i.P, 'line_not_ready') : PT(i.P, 'line_' + planSfx(i), planParams(i)));
 const planHint = (i) => i.ready ? PT(i.P, 'intro')
@@ -310,7 +312,7 @@ if (area) {
 // Offener Plan-Schritt -> Weiter auf plan:<domain> ("Weiter: Finanzplan erstellen") bzw. bei fehlenden Mindestdaten auf
 // den ersten fehlenden Abschnitt ("Zuerst: ...").
 const nt = nextPlan ? planTarget(nextPlan) : null;
-let next_text = nt ? (POINT + ' ' + tx(nt.first ? 'core.onboarding.menu.btn_first' : 'core.onboarding.menu.btn_next', { label: nt.label }))
+let next_text = nt ? (POINT + ' ' + tx(nt.first ? 'core.onboarding.menu.btn_first' : 'core.onboarding.menu.btn_next', { label: nt.btn }))
   : (next ? (POINT + ' ' + tx('core.onboarding.menu.btn_next', { label: label(next) })) : (waitOwner ? tx('core.onboarding.menu.btn_wait') : (EMOJI.completed + ' ' + tx('core.onboarding.menu.btn_all_done'))));
 let next_cb = nt ? nt.cb : (next ? ('onboarding:' + next.package + ':' + next.key) : 'onboarding:_area:');
 // Weiter-Knopf der Uebersicht (ohne Fertig-Karte eines Pakets): Text + Ziel aus core.fn_get_next_step, damit Menue und
@@ -327,7 +329,7 @@ for (const P of PLANS) {
   else if (!i || !i.available) { pbtn[P.domain] = CLIP + ' ' + PT(P, 'btn_later'); pcb[P.domain] = 'onboarding:_area:' + P.package; }
   else {
     const t = planTarget(i);
-    pbtn[P.domain] = (t.first ? POINT + ' ' + tx('core.onboarding.menu.btn_first', { label: t.label }) : CLIP + ' ' + t.label);
+    pbtn[P.domain] = (t.first ? POINT + ' ' + tx('core.onboarding.menu.btn_first', { label: t.btn }) : CLIP + ' ' + t.btn);
     pcb[P.domain] = t.cb;
   }
 }

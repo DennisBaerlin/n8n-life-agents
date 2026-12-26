@@ -24,7 +24,8 @@
 --   Void-Schutz: liegt ein Transfer-Bein dieses Auszugs auf einem anderen Konto, das an dessen Datum schon abgeglichen
 --   ist (dessen Auszug kam danach), -> {ok:false, code:'partner_reconciled', account, account_label} ohne Write (erst dort
 --   zuruecknehmen).
---   Eine Bein-Verschiebung an der Monatsgrenze (moved_legs) bleibt bestehen (Datum innerhalb der eigenen Gruppe).
+--   Vom Auszug verschobene Buchungen (redated) bekommen ihr altes Datum zurueck; laege eine damit auf einem anderen Konto diesseits statt
+--   jenseits eines seither bestaetigten Standes, lehnt es ab (fn_statement_redate_undo).
 --   Eine Verrechnung mit dem Rest eines Gegenkontos (apply, partner_lump): das Gegenbein liegt in dessen bestaetigtem Zeitraum,
 --   der Schutz greift also, bis dessen Auszug zurueck ist; dabei faellt der geminderte Rest weg, nichts ist wiederherzustellen.
 --   Eingabe jsonb: account_id; reconciliation_id bzw. im Rueckfall bank_statement_id (opt, aus effective des Probelaufs:
@@ -191,6 +192,8 @@ BEGIN
 
         -- nach dem Storno: erst dann zaehlen die Verkaeufe dieses Auszugs nicht mehr
         v_text := finance.fn_statement_write_shares(v_s.replaced_shares, true);
+        IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
+        v_text := finance.fn_statement_redate_undo(v_acct, v_s.redated);
         IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
         PERFORM finance.fn_reconciliation_release_skips(v_acct, v_s.skipped || v_rows_skipped);
         DELETE FROM finance.recurring_payment_keys WHERE id = ANY(v_s.learned_key_ids);

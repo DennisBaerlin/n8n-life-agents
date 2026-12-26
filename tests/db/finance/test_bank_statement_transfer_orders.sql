@@ -21,7 +21,11 @@ DECLARE
     c_iban_a CONSTANT text := 'DE89370400440532013000'; c_iban_b CONSTANT text := 'DE09000000000000000001';
     v_app boolean := c->>'asrc' = 'app'; v_mode text := c->>'mode'; v_ovl int := COALESCE((c->>'ovl')::int, 0);
     v_alltag numeric := COALESCE((c->>'alltag')::numeric, 0); v_pend boolean := COALESCE((c->>'pend')::boolean, false);
-    a int; b int; acct int; y int; i int := 0; na int := 0; nb int := 0; k int; n int;
+    a int; b int; acct int; y int; i int := 0; na int := 0; nb int := 0; n int; k int;
+    v_ck int := CASE WHEN v_mode = 'rp_chat' THEN 1 ELSE 0 END;   -- das im Chat gebuchte Bein; rp_chat: ein freier Uebertrag neben dem Dauerauftrag
+    -- beide gleich hoch: welche Zeile zu welchem gehoert, ist nicht zu erkennen. Dann zaehlt nur der Stand; zieht die App den Betrag schon ab,
+    -- stimmt er erst wieder nach dem naechsten Auszug beider Konten
+    v_gleich boolean := v_mode = 'rp_chat' AND c->'legs'->0->'amt' = c->'legs'->1->'amt';
     v_leg jsonb; v_legs jsonb := '[]'; r jsonb; v_st jsonb; v_ln jsonb; v_rows jsonb; v_side text; v_iban text; v_x jsonb;
     v_ps date; v_pe date; v_heute date; v_pday date; v_d date; v_amt numeric; v_op numeric; v_cl numeric; v_bal numeric; v_soll numeric;
     v_d0 date; v_stat text; v_in boolean; v_out text; v_err text;
@@ -40,7 +44,7 @@ BEGIN
     b := (r->>'account_id')::int;
     FOR v_leg IN SELECT e FROM jsonb_array_elements(c->'legs') e LOOP
         k := jsonb_array_length(v_legs);
-        IF v_mode IN ('rp', 'chat_rp') AND v_leg ? 'due' THEN
+        IF v_mode IN ('rp', 'chat_rp', 'rp_chat') AND v_leg ? 'due' THEN
             r := finance.fn_create_recurring_transfer(jsonb_build_object('name', (ARRAY['Umzug Polster', 'Ruecklage Dach'])[k + 1],
                      'from_account_id', a, 'to_account_id', b, 'amount', v_leg->>'amt', 'schedule_interval', '1', 'schedule_unit', 'month',
                      'schedule_day_of_month', CASE WHEN right(v_leg->>'due', 2) = '31' THEN '-1' ELSE right(v_leg->>'due', 2)::int::text END,
@@ -52,10 +56,10 @@ BEGIN
     END LOOP;
 
     -- vorher im Chat gebucht
-    v_leg := v_legs->0; v_amt := (v_leg->>'amt')::numeric;
+    v_leg := v_legs->v_ck; v_amt := (v_leg->>'amt')::numeric;
     v_d0 := COALESCE((c->>'chat')::date, (v_leg->>'da')::date);
     PERFORM set_config('t_to.today', GREATEST(DATE '2026-11-01', v_d0)::text, true);
-    r := CASE v_mode
+    r := CASE replace(v_mode, 'rp_chat', 'chat')
         WHEN 'chat' THEN finance.fn_book_transfer(jsonb_build_object('from_account_id', a, 'to_account_id', b, 'amount', v_amt,
                              'transaction_date', v_d0, 'from_account_name', 'Haushalt', 'to_account_name', 'Polster'))
         WHEN 'chat_rp' THEN finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_leg->'rp',
@@ -101,7 +105,7 @@ BEGIN
             END IF;
             v_cl := 2100 + COALESCE((SELECT sum((l->>'amount')::numeric) FROM jsonb_array_elements(v_ln) l
                         WHERE (l->>'date')::date <= v_heute
-                           OR ((l->>'k')::int = 0 AND v_mode IN ('chat', 'chat_rp') AND v_d0 <= v_heute)), 0);
+                           OR ((l->>'k')::int = v_ck AND v_mode IN ('chat', 'chat_rp', 'rp_chat') AND v_d0 <= v_heute)), 0);
             v_st := jsonb_build_object('source', 'file', 'account_name', 'Haushalt', 'closing_balance', v_cl::text,
                         'table', jsonb_build_object('rows', jsonb_build_array(hdr) || v_rows));
             -- Zeilen von heute gehoeren noch nicht zum Zeitraum
@@ -128,9 +132,15 @@ BEGIN
                 v_stat := 'rest';
                 SELECT x INTO v_x FROM jsonb_array_elements(r->'blocked') x WHERE (x->>'line_date')::date = v_d AND (x->>'amount')::numeric = v_amt LIMIT 1;
                 IF v_x IS NOT NULL AND v_x->>'reason' IS NULL THEN v_err := concat_ws('; ', v_err, 'OHNE GRUND Bein ' || (v_leg->>'k')); END IF;
-                IF v_x IS NULL AND (v_leg ? 'rp' OR v_iban <> '') THEN v_err := concat_ws('; ', v_err, 'NICHT ERKANNT Bein ' || (v_leg->>'k')); END IF;
-                -- ein Dauerauftrag bleibt nur liegen, wenn das Geld drueben wirklich schon im Rest steckt
-                IF v_x IS NOT NULL AND v_leg ? 'rp' AND v_seen->>(CASE v_side WHEN 'A' THEN 'B' ELSE 'A' END || (v_leg->>'k')) IS DISTINCT FROM 'rest' THEN
+                IF v_x IS NULL AND (v_leg ? 'rp' OR v_iban <> '') AND NOT v_gleich THEN v_err := concat_ws('; ', v_err, 'NICHT ERKANNT Bein ' || (v_leg->>'k')); END IF;
+                -- ein Uebertrag bleibt nur liegen, wenn das Geld drueben wirklich schon im Rest steckt. Ein freier auch im echten Zweifel:
+                -- von Hand eingetragen, der Rest drueben koennte ihn enthalten, oder ein anderer freier Uebertrag ist noch offen
+                IF v_x IS NOT NULL AND v_seen->>(CASE v_side WHEN 'A' THEN 'B' ELSE 'A' END || (v_leg->>'k')) IS DISTINCT FROM 'rest'
+                   AND NOT v_gleich AND (v_leg ? 'rp' OR NOT CASE v_x->>'reason'
+                           WHEN 'hand_booked' THEN v_mode IN ('free_a', 'free_b')
+                           WHEN 'partner_lump_possible' THEN v_side = 'B' AND (v_alltag > 0 OR v_pend)
+                           WHEN 'pending_pair' THEN v_mode = 'rp_chat' AND (v_leg->>'k')::int <> v_ck
+                           ELSE false END) THEN
                     v_err := concat_ws('; ', v_err, 'ZU VORSICHTIG Bein ' || (v_leg->>'k') || ' ' || (v_x->>'reason'));
                 END IF;
                 IF v_x IS NOT NULL THEN v_sperre := v_sperre || jsonb_build_object(v_leg->>'k', v_x->>'reason'); END IF;
@@ -143,7 +153,7 @@ BEGIN
         IF (r->>'ok')::boolean IS DISTINCT FROM true THEN v_err := 'Buchen ' || (r->>'reason'); EXIT; END IF;
         v_conf := v_conf || jsonb_build_object(acct::text, jsonb_build_object('c', v_cl, 'e', v_pe,
                       'drin', (SELECT COALESCE(jsonb_agg(l->'k'), '[]') FROM jsonb_array_elements(v_ln) l WHERE (l->>'date')::date <= v_pe
-                                  OR (v_side = 'A' AND v_app AND v_mode IN ('chat', 'chat_rp') AND (l->>'k')::int = 0 AND v_d0 <= v_heute AND (l->>'date')::date > v_heute))));
+                                  OR (v_side = 'A' AND v_app AND v_mode IN ('chat', 'chat_rp', 'rp_chat') AND (l->>'k')::int = v_ck AND v_d0 <= v_heute AND (l->>'date')::date > v_heute))));
 
         FOREACH y IN ARRAY ARRAY[a, b] LOOP
             v_bal  := finance.fn_get_balance(y);
@@ -155,7 +165,7 @@ BEGIN
                         WHERE (m::bit(2) & (o::int)::bit(2)) <> B'00'
                           AND NOT COALESCE(v_conf->y::text->'drin' @> (l->'k'), false)
                         GROUP BY m) z);
-            IF NOT v_in THEN v_err := concat_ws('; ', v_err, 'HEUTE ' || CASE WHEN y = a THEN 'A ' ELSE 'B ' END || v_bal || ' statt ' || v_soll); END IF;
+            IF NOT v_in AND NOT (v_gleich AND v_app AND i < length(c->>'ord')) THEN v_err := concat_ws('; ', v_err, 'HEUTE ' || CASE WHEN y = a THEN 'A ' ELSE 'B ' END || v_bal || ' statt ' || v_soll); END IF;
             IF v_conf ? y::text AND finance.fn_get_balance_as_of(y, (v_conf->y::text->>'e')::date) <> v_soll THEN
                 v_err := concat_ws('; ', v_err, 'BESTAETIGT ' || CASE WHEN y = a THEN 'A ' ELSE 'B ' END
                              || finance.fn_get_balance_as_of(y, (v_conf->y::text->>'e')::date) || ' statt ' || v_soll);
@@ -225,6 +235,11 @@ BEGIN
             '[{"amt":300,"da":"2026-11-02","db":"2026-11-02"}]', 'OK 2'),
         ('dazu eine Vormerkung im vorigen App-Stand', '{"mode":"chat","ord":"AABAB","asrc":"app","pend":true,"chat":"2026-10-31","ae":["2026-10-20","2026-10-31","2026-11-04"],"be":["2026-10-31","2026-11-04"]}',
             '[{"amt":300,"da":"2026-11-02","db":"2026-11-02"}]', 'OK 2'),
+        -- ein freier Uebertrag im Chat neben dem Dauerauftrag zum selben Konto: zwei Zahlungen
+        ('im Chat 100, der Auftrag 300, die Bank bucht die 100 spaeter', '{"mode":"rp_chat","ord":"ABBA","alltag":0,"chat":"2026-10-30"}',
+            '[{"amt":300,"da":"2026-10-31","db":"2026-11-02","due":"2026-10-31"},{"amt":100,"da":"2026-11-02","db":"2026-11-02"}]', 'OK 4'),
+        ('ebenso, Gegenkonto zuerst', '{"mode":"rp_chat","ord":"BAAB","chat":"2026-10-30"}',
+            '[{"amt":300,"da":"2026-10-31","db":"2026-10-31","due":"2026-10-31"},{"amt":100,"da":"2026-11-02","db":"2026-11-02"}]', 'OK 4'),
         -- kleine Rate neben gewoehnlichem Alltag: der offene Alltag drueben ist kein Grund, sie liegen zu lassen
         ('Rate 50 neben 640 Alltag', '{"mode":"rp","ord":"ABBA","alltag":640}', '[{"amt":50,"da":"2026-11-01","db":"2026-11-01","due":"2026-11-01"}]', 'OK 2'),
         ('zwei Raten 50 und 80 am selben Tag', '{"mode":"rp","ord":"ABBA","alltag":640}',
@@ -269,8 +284,10 @@ BEGIN
             SELECT e INTO v_note FROM jsonb_array_elements(r->'card_lines') e
              WHERE e->>'value' = CASE WHEN v_alltag = 0 THEN 'finance.note.statement_lump_offset' ELSE 'finance.note.statement_partner_lump_possible' END;
             IF v_note->'params'->>'account' IS DISTINCT FROM v_lbl THEN RAISE EXCEPTION 'FAIL [Karte nennt das Gegenkonto, Alltag %]: % / %', v_alltag, v_note, r->'blocked'; END IF;
+            r := finance.fn_apply_bank_statement(v_st || jsonb_build_object('fingerprint', r->>'fingerprint'));
+            IF v_alltag > 0 AND (r->'transfers_unclear'->0->>'account_name' IS DISTINCT FROM 'Haushalt' OR r->'transfers_unclear'->0->>'account_label' IS DISTINCT FROM v_lbl) THEN
+                RAISE EXCEPTION 'FAIL [Antwort nennt das Gegenkonto, unklar]: %', r->'transfers_unclear'; END IF;
             IF v_alltag = 0 THEN
-                r := finance.fn_apply_bank_statement(v_st || jsonb_build_object('fingerprint', r->>'fingerprint'));
                 IF NOT jsonb_path_exists(r, '$.** ? (@.account_name == "Haushalt" && @.amount == 300)') THEN RAISE EXCEPTION 'FAIL [Antwort nennt das Gegenkonto]: %', r; END IF;
                 IF finance.fn_get_balance(a) <> 1800 OR finance.fn_get_balance(b) <> 4300 THEN
                     RAISE EXCEPTION 'FAIL [verrechnet]: % / %', finance.fn_get_balance(a), finance.fn_get_balance(b);
@@ -282,15 +299,21 @@ BEGIN
     RAISE NOTICE 'PASS [Kontoname auf der Karte]';
 END $$;
 
--- Von Hand eingetragener Uebertrag: der Hinweis nennt Konto, Betrag und Tag
+-- Uebertrag, der schon erfasst sein kann oder drueben in einem bestaetigten Zeitraum laege: der Hinweis nennt Konto, Betrag und Tag
 DO $$
-DECLARE r jsonb;
+DECLARE r jsonb; g text; i int := 0;
 BEGIN
-    r := finance.fn_statement_exception_notes('{"blocked":[{"reason":"hand_booked","line_idx":2,"name":"Polster","amount":-300,"line_date":"2026-10-31"},{"reason":"pending_pair","line_idx":3,"amount":-5}]}', 'EUR');
-    IF jsonb_array_length(r) <> 1 OR r->0->>'value' <> 'finance.note.statement_hand_booked' OR r->0->'params'->>'name' <> 'Polster'
-       OR r->0->'params'->'amount' <> core.fn_ui_money(300, 'EUR') THEN
-        RAISE EXCEPTION 'FAIL [Hinweis hand_booked]: %', r;
-    END IF;
-    RAISE NOTICE 'PASS [Hinweis hand_booked]';
+    r := finance.fn_statement_exception_notes('{"blocked":[{"reason":"hand_booked","line_idx":2,"name":"Polster","amount":-300,"line_date":"2026-10-31"},
+             {"reason":"pending_pair","line_idx":3,"name":"Umzug","other_account_label":"Polster","amount":-300,"line_date":"2026-10-31"},
+             {"reason":"partner_reconciled","line_idx":4,"name":"Polster","amount":300,"line_date":"2026-10-31"},{"reason":"not_bookable","line_idx":5,"amount":-5}]}', 'EUR');
+    FOREACH g IN ARRAY ARRAY['hand_booked', 'pending_pair', 'partner_reconciled'] LOOP
+        IF r->i->>'value' IS DISTINCT FROM 'finance.note.statement_' || g OR r->i->'params'->>'name' <> 'Polster'
+           OR r->i->'params'->'amount' <> core.fn_ui_money(300, 'EUR') OR r->i->'params'->'date' <> core.fn_ui_date('2026-10-31') THEN
+            RAISE EXCEPTION 'FAIL [Hinweis %]: %', g, r;
+        END IF;
+        i := i + 1;
+    END LOOP;
+    IF jsonb_array_length(r) <> 3 THEN RAISE EXCEPTION 'FAIL [Hinweise]: %', r; END IF;
+    RAISE NOTICE 'PASS [Hinweise zu nicht gebuchten Uebertraegen]';
 END $$;
 ROLLBACK;

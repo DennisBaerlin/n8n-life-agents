@@ -446,8 +446,8 @@ _rb_restore() {
 #   der vorherige master spielt danach seinen Stand ein, schliesst ab und loescht die beiseitegelegte DB. Laeuft schon das vorherige
 #   Image (kein Image-Wechsel seitdem), spielt dieser master den Stand direkt ein.
 _rb_program() {
-  local rc=0 rf status done_text="Rückweg fertig: dein System läuft wieder auf ${from_rel}, mit den Daten vom ${when}."
-  [ "$mode" = data ] || done_text="$(rollback_text update.rollback.program_done "$from_rel")"
+  local rc=0 rf status done_text; done_text="$(rollback_text "update.rollback.${mode}_done" "$from_rel")"
+  done_text="${done_text//"{when}"/"$when"}"
   if [ "$from_img" != "${LA_MASTER_IMAGE:-}" ]; then
     LIFEAGENTS_ALLOW_DOWNGRADE=1 LIFEAGENTS_UPDATE_REQUEST_ID='' SWAP_DROP_DB_AFTER="$(_rb_get KEEP_DB)" SWAP_NOTIFY="$done_text" \
       master_swap_begin "$from_rel" "$from_compose" "$from_img" rollback || return 1

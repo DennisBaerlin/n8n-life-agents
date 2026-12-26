@@ -3,6 +3,8 @@
 --   S1 Bestand danach = vorher + Summe (neu - alt); Kontostand und Kaufkosten (Stueck x Durchschnittspreis, ohne Verkauf) bleiben
 --   S2 zuruecknehmen(schreiben(x)) = x: Bestand, Durchschnittspreis, Stueck und Schaetz-Kennzeichen je Buchung
 --   S3 fiele der Bestand unter null, kommt ein Grund zurueck und nichts aendert sich, in beiden Richtungen
+--   S4 fn_statement_replace_shares gibt ok genau dann, wenn kein gerundeter Verkauf an der Position haengt und der Bestand an keinem Tag
+--      unter null faellt (bis auf eine letzte Stelle je Zugang), hier Tag fuer Tag nachgerechnet; mit ok geht auch das Schreiben
 -- Zufaellige Kaeufe (1 bis 4, mit und ohne Schaetzung) x Verkauf (keiner, ein Teil, alles). Werte erfunden.
 BEGIN;
 
@@ -80,5 +82,75 @@ BEGIN
   END LOOP;
   IF v_ja < 40 OR v_nein < 10 OR v_undo_nein < 10 THEN RAISE EXCEPTION 'FAIL zu wenig Faelle: % ja, % nein, % Rueckweg nein', v_ja, v_nein, v_undo_nein; END IF;
   RAISE NOTICE 'PASS S1-S3 (% geschrieben, % abgelehnt, % Rueckwege abgelehnt)', v_ja, v_nein, v_undo_nein;
+END $$;
+
+DO $$
+DECLARE
+  v_cash INT; v_depot INT; v_h INT; v_r JSONB; v_pairs JSONB; v_lines JSONB; v_out JSONB; v_tage JSONB; v_st NUMERIC; v_bank NUMERIC; v_rund BOOLEAN; v_zug INT;
+  v_tag DATE; v_soll BOOLEAN; v_ist BOOLEAN; v_alt NUMERIC; v_neu NUMERIC; v_summe NUMERIC; v_paar BOOLEAN; v_ja INT := 0; v_nein INT := 0; v_tief INT := 0; z JSONB; d DATE;
+BEGIN
+  PERFORM setseed(0.7);
+  FOR i IN 1..200 LOOP
+    BEGIN
+      v_cash := (finance.fn_create_account('{"name":"__t_psh_cash__","account_type":"cash","currency":"EUR","opening_balance":"9000"}')->>'account_id')::int;
+      v_depot := (finance.fn_create_account(jsonb_build_object('name', '__t_psh_depot__', 'account_type', 'stocks_depot', 'currency', 'EUR',
+                    'settlement_id', v_cash))->>'account_id')::int;
+      v_pairs := '[]'; v_lines := '[]'; v_tage := '[]'; v_rund := false; v_zug := 0; v_summe := 0; v_h := NULL;
+      -- 2 bis 5 Bewegungen, je Tag eine: Kauf (gerundet eingetragen), Verkauf von Hand (genau, gerundet oder ohne Zeile in der Datei), Verkauf der Datei
+      FOR k IN 1..2 + floor(random() * 4)::int LOOP
+        v_tag := core.fn_today() - 20 + k;
+        IF k = 1 OR random() < 0.45 THEN
+          v_bank := round((0.2 + random())::numeric, 8); v_st := round(v_bank, 2);
+          v_r := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_depot, 'settlement_id', v_cash, 'quote_currency', 'EUR',
+                   'isin', 'IE00TESTULM1', 'name', 'Ulmen ETF', 'shares', v_st::text, 'price_per_share', 100, 'transaction_date', v_tag));
+          IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Kauf: %', v_r; END IF;
+          v_pairs := v_pairs || jsonb_build_object('transaction_id', v_r->'buy_tx_id', 'row_no', k, 'shares', v_bank);
+          v_lines := v_lines || jsonb_build_object('row_no', k, 'kind', 'buy', 'isin', 'IE00TESTULM1', 'date', v_tag, 'shares', v_bank);
+          v_tage := v_tage || jsonb_build_object('d', v_tag, 'alt', v_st, 'neu', v_bank);
+          v_zug := v_zug + 1; v_summe := v_summe + v_bank;
+          SELECT id INTO v_h FROM finance.depot_holdings WHERE account_id = v_depot;
+        ELSE
+          SELECT shares INTO v_alt FROM finance.depot_holdings WHERE id = v_h;
+          CONTINUE WHEN v_alt <= 0.02 OR v_summe <= 0.02;
+          v_bank := CASE WHEN random() < 0.5 THEN v_summe ELSE round(v_summe / 2, 8) END;   -- alles oder die Haelfte
+          IF random() < 0.5 THEN   -- von Hand
+            v_st := CASE WHEN random() < 0.4 THEN LEAST(v_bank, v_alt) ELSE LEAST(round(v_bank, 2), v_alt) END; v_paar := random() < 0.6;
+            v_r := finance.fn_book_stock_sell(jsonb_build_object('settlement_id', v_cash, 'holding_id', v_h, 'quote_currency', 'EUR', 'price_per_share', 110, 'shares', v_st::text, 'transaction_date', v_tag));
+            IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Verkauf: %', v_r; END IF;
+            v_tage := v_tage || jsonb_build_object('d', v_tag, 'alt', -v_st, 'neu', -v_st);
+            IF v_paar THEN
+              v_pairs := v_pairs || jsonb_build_object('transaction_id', v_r->'sell_tx_id', 'row_no', k, 'shares', v_bank);
+              v_lines := v_lines || jsonb_build_object('row_no', k, 'kind', 'sell', 'isin', 'IE00TESTULM1', 'date', v_tag, 'shares', v_bank);
+              v_rund := v_rund OR v_st <> v_bank;
+            END IF;
+            v_summe := v_summe - v_st;
+          ELSE                      -- bucht erst die Datei; die Bank rundet ihre Summe auf ihre Weise
+            v_bank := v_bank + (floor(random() * 3)::int - 1) * 0.00000001;
+            v_lines := v_lines || jsonb_build_object('row_no', k, 'kind', 'sell', 'isin', 'IE00TESTULM1', 'date', v_tag, 'shares', v_bank);
+            v_tage := v_tage || jsonb_build_object('d', v_tag, 'alt', -v_bank, 'neu', -v_bank);
+            v_summe := v_summe - v_bank;
+          END IF;
+        END IF;
+      END LOOP;
+      -- Bestand am Ende jedes Tages mit den neuen Zahlen; ein Tag, der schon vorher nicht aufging, zaehlt nur, wenn er schlechter wird
+      v_soll := NOT v_rund;
+      FOR d IN SELECT DISTINCT (e->>'d')::date FROM jsonb_array_elements(v_tage) e LOOP
+        SELECT sum((e->>'alt')::numeric), sum((e->>'neu')::numeric) INTO v_alt, v_neu FROM jsonb_array_elements(v_tage) e WHERE (e->>'d')::date <= d;
+        IF v_neu < -v_zug * 0.00000001 AND v_neu < v_alt THEN
+          v_soll := false; v_tief := v_tief + (NOT v_rund)::int; END IF;
+      END LOOP;
+      v_out := finance.fn_statement_replace_shares(v_cash, v_pairs, v_lines);
+      SELECT bool_and((e->>'ok')::boolean) INTO v_ist FROM jsonb_array_elements(v_out) e;
+      IF v_ist IS NOT NULL THEN
+        IF v_ist IS DISTINCT FROM v_soll THEN RAISE EXCEPTION 'FAIL S4 %: ok %, nachgerechnet % (gerundeter Verkauf %): %', i, v_ist, v_soll, v_rund, v_tage; END IF;
+        IF v_ist AND finance.fn_statement_write_shares(v_out) IS NOT NULL THEN RAISE EXCEPTION 'FAIL S4 %: ok, aber nicht schreibbar: %', i, v_tage; END IF;
+        v_ja := v_ja + v_ist::int; v_nein := v_nein + (NOT v_ist)::int;
+      END IF;
+      RAISE EXCEPTION USING ERRCODE = 'RS001', MESSAGE = 'rollback';
+    EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL;
+    END;
+  END LOOP;
+  IF v_ja < 40 OR v_nein < 20 OR v_tief < 5 THEN RAISE EXCEPTION 'FAIL zu wenig Faelle: % ja, % nein, davon % wegen des Bestands', v_ja, v_nein, v_tief; END IF;
+  RAISE NOTICE 'PASS S4 (% ja, % nein, davon % wegen des Bestands)', v_ja, v_nein, v_tief;
 END $$;
 ROLLBACK;

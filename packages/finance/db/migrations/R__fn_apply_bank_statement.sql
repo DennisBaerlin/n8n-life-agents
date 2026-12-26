@@ -76,7 +76,7 @@ DECLARE
     v_adjusted JSONB := '[]'::jsonb;  v_resplit JSONB := '[]';
     v_spe      JSONB := '[]'::jsonb;
     v_stmt     INT;
-    v_redated  INT := 0;
+    v_redated  JSONB;
     v_hold     INT;
     v_fee      JSONB;
     v_tg       JSONB := '[]'::jsonb;   -- Transfer-Gruppen dieses Auszugs {g, d (Zeilendatum), b (schon gebucht), fa (fee_add)}
@@ -375,23 +375,7 @@ BEGIN
                                                            'recurring_payment_id', (v_r->>'recurring_payment_id')::int);
         END LOOP;
 
-        -- Schon gebuchte Zahlung mit Buchungsdatum nach dem Auszugsende -> aufs Ist-Datum laut Auszug (alle Beine der
-        -- Gruppe; die Verschiebbarkeit prueft fn_statement_match, prepare zaehlt sie schon zum Stand am period_end).
-        FOR v_m IN SELECT e FROM jsonb_array_elements(v_prep->'already_booked') e
-                   WHERE (e->>'tx_date')::date > (v_prep->>'period_end')::date LOOP
-            UPDATE finance.transactions t SET transaction_date = (v_m->>'line_date')::date
-            WHERE t.id = (v_m->>'transaction_id')::int
-               OR (v_m->>'group_id' IS NULL
-                   AND t.group_id = (SELECT x.group_id FROM finance.transactions x
-                                     WHERE x.id = (v_m->>'transaction_id')::int AND x.group_id IS NOT NULL))
-               -- Ad-hoc-Transfer ('g:'): nur die Beine DIESES Kontos (das Partnerbein steht im Partner-Auszug)
-               OR (t.group_id = (v_m->>'group_id')::uuid AND t.account_id = v_acct);
-            v_redated := v_redated + 1;
-        END LOOP;
-        -- Monatsgrenze: unterwegs befindliche Transfer-Beine (prepare.moved_legs) auf period_end+1
-        UPDATE finance.transactions t SET transaction_date = (v_prep->>'period_end')::date + 1
-        WHERE t.id IN (SELECT (x->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'moved_legs') x);
-        v_redated := v_redated + jsonb_array_length(v_prep->'moved_legs');
+        v_redated := finance.fn_statement_redate(v_acct, v_prep);
         v_linked := finance.fn_apply_savings_links(v_prep->'already_booked');   -- vor dem Abgleich: er ueberspringt offene Termine
 
         v_final := finance.fn_reconcile_account(jsonb_build_object('account_id', v_acct,
@@ -406,7 +390,7 @@ BEGIN
         INSERT INTO finance.bank_statements
             (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count,
              unmatched_out, unmatched_in, prev_last_reconciled_balance, prev_last_reconciled_at, skipped, learned_key_ids,
-             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, file_from, checked_tx_ids, replaced_shares, returned)
+             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, file_from, checked_tx_ids, replaced_shares, returned, redated)
         VALUES (v_acct, (v_prep->>'period_start')::date, (v_prep->>'period_end')::date,
                 (v_prep->>'opening_balance')::numeric, (v_prep->>'closing_balance')::numeric, v_prep->>'currency',
                 (v_prep->>'line_count')::int, (v_prep->>'matched_count')::int,
@@ -414,7 +398,7 @@ BEGIN
                 v_skipped, v_keys, v_prep->>'balance_source', (v_prep->>'export_gap')::numeric,
                 (v_prep->>'oneoff_out')::numeric, (v_prep->>'oneoff_threshold')::numeric, (v_prep->>'expense_threshold')::numeric, v_linked, (v_prep->>'file_from')::date,
                 ARRAY(SELECT (e->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e->>'transaction_id' IS NOT NULL), v_shares,
-                (SELECT COALESCE(jsonb_agg(e - 'open'), '[]'::jsonb) FROM jsonb_array_elements(v_prep->'returned') e WHERE (e->>'open')::boolean))
+                (SELECT COALESCE(jsonb_agg(e - 'open'), '[]'::jsonb) FROM jsonb_array_elements(v_prep->'returned') e WHERE (e->>'open')::boolean), v_redated)
         RETURNING id INTO v_stmt;
         INSERT INTO finance.statement_expenses (statement_id, expense_date, payee, amount, is_oneoff)
         SELECT v_stmt, x.date, x.payee, x.amount, x.oneoff
@@ -482,7 +466,7 @@ BEGIN
         'lump_offsets', (SELECT COALESCE(jsonb_agg((o - 'account_id' - 'lump_tx_id') || jsonb_build_object('balance_after',
                              (SELECT balance FROM finance.account_balances b WHERE b.account_id = (o->>'account_id')::int))), '[]'::jsonb)
                          FROM jsonb_array_elements(v_offsets) o),
-        'transfers_unclear', (SELECT COALESCE(jsonb_agg(jsonb_build_object('account_name', m->>'name', 'account_label', m->>'label',
+        'transfers_unclear', (SELECT COALESCE(jsonb_agg(jsonb_build_object('account_name', COALESCE(m->>'other_account_name', m->>'name'), 'account_label', COALESCE(m->>'other_account_label', m->>'label'),
                                   'amount', (m->>'amount')::numeric, 'date', (m->>'line_date')::date)
                                   ORDER BY (m->>'line_idx')::int), '[]'::jsonb)
                               FROM jsonb_array_elements(v_prep->'blocked') m WHERE m->>'reason' = 'partner_lump_possible'),
@@ -493,7 +477,7 @@ BEGIN
         'drift_amount', v_drift,
         'lump_amount', v_lump,
         'skipped_occurrences', jsonb_array_length(v_skipped),
-        'redated_count', v_redated,
+        'redated_count', jsonb_array_length(v_prep->'moved_legs') + (SELECT count(*) FROM jsonb_array_elements(v_prep->'already_booked') e WHERE (e->>'tx_date')::date > (v_prep->>'period_end')::date),
         'learned_keys', cardinality(v_keys),
         'learned_accounts', COALESCE(v_prep->'learned_accounts', '[]'::jsonb),
         'plan_adjusted', v_adjusted, 'loan_payments_resplit', v_resplit,

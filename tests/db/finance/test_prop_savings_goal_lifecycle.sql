@@ -22,10 +22,59 @@ CREATE FUNCTION pg_temp.book(p_tx int, p_goal int, p_acct int, p_share numeric, 
   INSERT INTO booked VALUES (p_tx, p_goal, p_journal) ON CONFLICT DO NOTHING;
   INSERT INTO leg VALUES (p_tx, p_acct, p_share, p_money);
   SELECT pg_temp.put(p_goal, p_acct, p_share, p_money) $$;
+-- Buchung stornieren und bei einer Ablehnung den Weg gehen, den der Grund nennt (spaetere Buchung zuerst, anderes Ziel senken, Reserve
+-- wiederherstellen), jeden Schritt im Buch mitgefuehrt. Rueckgabe NULL = gelungen, sonst woran der Weg endete ('ausgegeben' = bekannter Rest).
+CREATE FUNCTION pg_temp.storno_weg(p_tx int, p_depth int DEFAULT 0) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r jsonb; v_tx int; v_goal int; v_amt numeric; v_acct int; m text[]; n text[]; v_end text; v_moved boolean;
+BEGIN
+  IF p_depth > 15 THEN RETURN 'zu tief'; END IF;
+  FOR i IN 1 .. 15 LOOP
+    r := finance.fn_void_transaction(jsonb_build_object('transaction_id', p_tx));
+    IF (r->>'ok')::boolean THEN
+      PERFORM pg_temp.put(b.goal, e.acct, -e.share, -e.money) FROM leg e JOIN booked b ON b.tx = e.tx WHERE e.tx = p_tx;
+      UPDATE live SET voided = true WHERE goal = (SELECT goal FROM booked WHERE tx = p_tx);
+      DELETE FROM leg WHERE tx = p_tx; DELETE FROM booked WHERE tx = p_tx;
+      RETURN NULL;
+    END IF;
+    IF r ? 'later_transaction_id' THEN
+      SELECT b.tx INTO v_tx FROM booked b JOIN finance.transactions t ON t.id = b.tx
+       WHERE t.id = (r->>'later_transaction_id')::int OR t.group_id = (SELECT group_id FROM finance.transactions WHERE id = (r->>'later_transaction_id')::int);
+      IF v_tx IS NULL OR v_tx = p_tx THEN RETURN 'nennt keine stehende andere Buchung: ' || r::text; END IF;
+      v_end := pg_temp.storno_weg(v_tx, p_depth + 1);
+      IF v_end IS NOT NULL THEN RETURN v_end; END IF;
+      CONTINUE;
+    END IF;
+    n := regexp_match(r->>'reason', 'estore the reserve of "([^"]+)" on "([^"]+)" to ([0-9.]+)');
+    IF n IS NULL THEN RETURN 'ohne Betrag: ' || (r->>'reason'); END IF;
+    SELECT id INTO v_acct FROM finance.accounts WHERE finance.fn_account_label_of(id) = n[2];
+    m := regexp_match(r->>'reason', 'lower the earmark of "([^"]+)" there to ([0-9.]+)');
+    v_moved := false;
+    IF m IS NOT NULL THEN
+      SELECT id INTO v_goal FROM finance.savings_goals WHERE name = m[1];
+      v_amt := m[2]::numeric - pg_temp.has(v_goal, v_acct);
+      r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_acct, 'amount', m[2]::numeric));
+      IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RETURN 'anderes Ziel senken: ' || r::text; END IF;
+      PERFORM pg_temp.put(v_goal, v_acct, v_amt, 0); v_moved := true;
+    END IF;
+    SELECT id INTO v_goal FROM finance.savings_goals WHERE name = n[1];
+    v_amt := n[3]::numeric - pg_temp.has(v_goal, v_acct);
+    r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_acct, 'amount', n[3]::numeric));
+    IF (r->>'ok')::boolean THEN PERFORM pg_temp.put(v_goal, v_acct, v_amt, 0);
+    ELSIF NOT v_moved THEN   -- sonst nennt der naechste Versuch das naechste Ziel
+      -- bekannter Rest: ein anderes Ziel hat das Geld ausgegeben. Nur dann darf der Weg enden: niemand haelt es, keine eigene Buchung hat es bewegt
+      IF r->>'code' = 'insufficient_free_balance' AND NOT EXISTS (SELECT 1 FROM led JOIN live USING (goal) WHERE led.acct = v_acct AND led.goal <> v_goal AND live.active AND led.amt > 0)
+         AND NOT EXISTS (SELECT 1 FROM leg e JOIN booked b USING (tx) WHERE b.goal = v_goal AND e.acct = v_acct AND e.share < 0) THEN RETURN 'ausgegeben'; END IF;
+      RETURN 'Reserve wiederherstellen: ' || r::text;
+    END IF;
+  END LOOP;
+  RETURN 'kein Ende';
+END $$;
+CREATE FUNCTION pg_temp.weiter(p_tx int, p_goal int) RETURNS boolean LANGUAGE sql AS $$   -- ist Geld dieser Buchung beim Ziel schon weiter?
+  SELECT EXISTS (SELECT 1 FROM leg e WHERE e.tx = p_tx AND pg_temp.has(p_goal, e.acct) < e.share) $$;
 DO $$
 DECLARE
   v_giro INT; v_depot INT; v_pot INT[]; v_goal INT[]; v_log TEXT; r JSONB; x RECORD; op TEXT; g INT; a INT; v_g INT; v_a INT; v_o INT; v_b INT; v_amt NUMERIC; v_c NUMERIC;
-  v_run INT; v_step INT; v_due DATE; v_ok BOOLEAN; v_want BOOLEAN; v_now NUMERIC; v_cnt JSONB := '{}'; k TEXT;
+  v_run INT; v_step INT; v_due DATE; v_ok BOOLEAN; v_want BOOLEAN; v_now NUMERIC; v_cnt JSONB := '{}'; k TEXT; v_weg TEXT;
 BEGIN
   FOR v_run IN 1 .. 20 LOOP
    BEGIN   -- jeder Lauf wird am Ende zurueckgenommen: viele Konten und Sparplaene in einer Transaktion machten die spaeten Laeufe zaeh
@@ -49,6 +98,8 @@ BEGIN
     END LOOP;
     FOR v_step IN 1 .. 40 LOOP
       op := (ARRAY['einzahlen', 'entnehmen', 'umbuchen', 'zuordnen', 'zuordnen', 'zuordnen', 'umhaengen', 'rate', 'kaufen', 'abbrechen', 'abbrechen', 'oeffnen', 'oeffnen', 'stornieren', 'stornieren'])[1 + floor(random() * 15)::int];
+      IF random() < 0.4 AND EXISTS (SELECT 1 FROM booked b JOIN live l USING (goal) WHERE l.active AND NOT b.journal AND pg_temp.weiter(b.tx, b.goal)) THEN
+        op := 'stornieren'; END IF;   -- selten genug: oefter gerade dann stornieren, wenn Geld einer Einzahlung schon weiter ist
       g := 1 + floor(random() * 2)::int; a := 1 + floor(random() * 2)::int; v_amt := 10 * (1 + floor(random() * 30)::int);
       IF op NOT IN ('oeffnen', 'stornieren') AND NOT (SELECT active FROM live WHERE goal = v_goal[g]) THEN g := 3 - g; END IF;   -- das andere Ziel macht weiter
       v_g := v_goal[g]; v_o := v_goal[3 - g]; v_a := v_pot[a]; v_b := v_pot[3 - a];
@@ -80,15 +131,20 @@ BEGIN
         UPDATE live SET active = true WHERE goal = v_g;
       ELSIF op = 'stornieren' THEN
         SELECT b.tx, b.goal, b.journal, l.active, bool_or(pg_temp.has(b.goal, e.acct) < e.share) AS below, bool_or(e.acct <> v_depot AND pg_temp.free(e.acct) < e.money) AS short INTO x
-          FROM (SELECT * FROM booked ORDER BY random() LIMIT 1) b JOIN live l ON l.goal = b.goal JOIN leg e ON e.tx = b.tx GROUP BY 1, 2, 3, 4;
-        -- Uebersprungen: das Geld ist auf dem Konto selbst nicht mehr da bzw. nicht mehr frei. Das Storno berichtigt dann nur den Stand, das Konto ist zu Recht ueberplant
-        CONTINUE WHEN x.tx IS NULL OR (x.active AND x.below AND NOT x.journal) OR (NOT x.active AND x.short);
+          FROM (SELECT * FROM booked k ORDER BY random() * CASE WHEN pg_temp.weiter(k.tx, k.goal) THEN 0.1 ELSE 1 END LIMIT 1) b JOIN live l ON l.goal = b.goal JOIN leg e ON e.tx = b.tx GROUP BY 1, 2, 3, 4;
+        -- Uebersprungen: das Geld eines abgebrochenen Ziels ist nicht mehr frei. Das Storno berichtigt dann nur den Stand, das Konto ist zu Recht ueberplant
+        CONTINUE WHEN x.tx IS NULL OR (NOT x.active AND x.short);
         r := finance.fn_void_transaction(jsonb_build_object('transaction_id', x.tx));
-        v_want := NOT (x.active AND x.below);   -- haengt sie am Journal und ist das Geld beim Ziel nicht mehr da: abgelehnt
+        v_want := NOT (x.active AND x.below);   -- das Geld ist beim Ziel nicht mehr da (Einzahlung oder Kauf): abgelehnt
         IF (r->>'ok')::boolean AND v_want THEN
           PERFORM pg_temp.put(x.goal, e.acct, -e.share, -e.money) FROM leg e WHERE e.tx = x.tx;
           DELETE FROM leg WHERE tx = x.tx; DELETE FROM booked WHERE tx = x.tx;
           UPDATE live SET voided = true WHERE goal = x.goal;
+        ELSIF NOT (r->>'ok')::boolean AND NOT v_want THEN
+          v_weg := pg_temp.storno_weg(x.tx);
+          k := CASE WHEN v_weg IS NOT NULL THEN 'weg ausgegeben' WHEN x.journal THEN 'weg Kauf' ELSE 'weg Einzahlung' END;
+          v_cnt := v_cnt || jsonb_build_object(k, COALESCE((v_cnt->>k)::int, 0) + 1);
+          IF v_weg <> 'ausgegeben' THEN RAISE EXCEPTION 'FAIL lifecycle [genannter Weg endet: %] Lauf %:%', v_weg, v_run, v_log; END IF;
         END IF;
       ELSE
         CONTINUE WHEN NOT (SELECT active FROM live WHERE goal = v_g);
@@ -162,7 +218,7 @@ BEGIN
    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
    END;
   END LOOP;
-  FOREACH k IN ARRAY ARRAY['einzahlen', 'entnehmen', 'entnehmen abgelehnt', 'umbuchen', 'zuordnen', 'zuordnen abgelehnt', 'umhaengen', 'rate', 'kaufen', 'abbrechen', 'voll', 'gekuerzt', 'stornieren', 'stornieren abgelehnt'] LOOP
+  FOREACH k IN ARRAY ARRAY['einzahlen', 'entnehmen', 'entnehmen abgelehnt', 'umbuchen', 'zuordnen', 'zuordnen abgelehnt', 'umhaengen', 'rate', 'kaufen', 'abbrechen', 'voll', 'gekuerzt', 'stornieren', 'stornieren abgelehnt', 'weg Einzahlung'] LOOP
     IF COALESCE((v_cnt->>k)::int, 0) < 3 THEN RAISE EXCEPTION 'FAIL lifecycle [zu wenig geprueft: %]: %', k, v_cnt; END IF;
   END LOOP;
   RAISE NOTICE 'PASS lifecycle %', v_cnt;

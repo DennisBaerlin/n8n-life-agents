@@ -359,6 +359,57 @@ BEGIN
   RAISE NOTICE 'PASS void [V3/V4: Einzahlung, deren Sparziel-Geld weiter ist, nennt den Weg]';
 END $$;
 
+--  (V5) erst eine Entnahme, danach eine reine Zuordnung: auf dem Konto ist zu wenig frei, um die Reserve wiederherzustellen -> der
+--       Grund nennt die Entnahme; nach ihrem Storno die Reserve, danach geht das Storno der Einzahlung
+--  (V6) das Ziel ist erfuellt und ein anderes haelt einen Teil: zuerst wieder oeffnen, dann das andere senken, dann die Reserve
+DO $$
+DECLARE v_pot int; v_goal int; v_other int; v_in int; v_out int; v_r jsonb;
+BEGIN
+  v_pot := (finance.fn_create_account('{"name":"__V5_pot__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__V5 Ziel__', 9000, core.fn_today() + 900, 'active') RETURNING id INTO v_goal;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id) VALUES (v_pot, 100, core.fn_today() - 5, 'other', v_goal) RETURNING id INTO v_in;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id) VALUES (v_pot, -50, core.fn_today() - 3, 'other', v_goal) RETURNING id INTO v_out;
+  v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_pot, 'amount', 0));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP void [V5]: %', v_r; END IF;
+  v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_in));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR (v_r->>'later_transaction_id')::int IS DISTINCT FROM v_out THEN
+    RAISE EXCEPTION 'FAIL void [V5 Entnahme, danach Zuordnung: nennt die Entnahme]: %', v_r; END IF;
+  v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_out));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL void [V5 erst die Entnahme]: %', v_r; END IF;
+  v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_in));
+  IF v_r ? 'later_transaction_id' OR v_r->>'reason' NOT LIKE '%Restore the reserve of "__V5 Ziel__"% to 100.00 EUR%' THEN
+    RAISE EXCEPTION 'FAIL void [V5 dann die Zuordnung]: %', v_r; END IF;
+  v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_pot, 'amount', 100));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL void [V5 Reserve wiederherstellen]: %', v_r; END IF;
+  v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_in));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_pot) IS DISTINCT FROM 0
+     OR (SELECT current_amount FROM finance.savings_goal_progress WHERE id = v_goal) IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL void [V5 danach die Einzahlung]: %', v_r; END IF;
+
+  v_pot := (finance.fn_create_account('{"name":"__V6_pot__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__V6 Ziel__', 9000, core.fn_today() + 900, 'active') RETURNING id INTO v_goal;
+  INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__V6 Anderes__', 9000, core.fn_today() + 900, 'active') RETURNING id INTO v_other;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id) VALUES (v_pot, 100, core.fn_today() - 5, 'other', v_goal) RETURNING id INTO v_in;
+  v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_pot, 'amount', 0));
+  v_r := finance.fn_close_savings_goal('{"savings_goal_name":"__V6 Ziel__","outcome":"completed"}'::jsonb);
+  IF (SELECT status::text FROM finance.savings_goals WHERE id = v_goal) IS DISTINCT FROM 'completed' THEN RAISE EXCEPTION 'SETUP void [V6 erfuellt]: %', v_r; END IF;
+  v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_other, 'account_id', v_pot, 'amount', 60));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP void [V6 anderes Ziel]: %', v_r; END IF;
+  v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_in));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false
+     OR v_r->>'reason' NOT LIKE '%re-open%"__V6 Ziel__"%lower the earmark of "__V6 Anderes__" there to 0.00 EUR%restore the reserve of "__V6 Ziel__"% to 100.00 EUR%then void%' THEN
+    RAISE EXCEPTION 'FAIL void [V6 erfuelltes Ziel: erst wieder oeffnen]: %', v_r; END IF;
+  v_r := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_goal, 'status', 'active'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL void [V6 wieder oeffnen]: %', v_r; END IF;
+  v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_other, 'account_id', v_pot, 'amount', 0));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL void [V6 anderes Ziel senken]: %', v_r; END IF;
+  v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_pot, 'amount', 100));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL void [V6 Reserve wiederherstellen]: %', v_r; END IF;
+  v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_in));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_pot) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL void [V6 danach die Einzahlung]: %', v_r; END IF;
+  RAISE NOTICE 'PASS void [V5/V6: der genannte Weg fuehrt jeweils bis zum Storno]';
+END $$;
+
 -- TEST 10 (Post-State-Vertrag): der Void meldet je beruehrtem Konto den neuen Saldo und die
 -- Netto-Aenderung (DB-Delta) und je Position Stueck/Einstand -- das Modell erfindet sonst eine "Gutschrift".
 DO $$

@@ -281,7 +281,7 @@ BEGIN
         v_balance_ok := (v_open + v_sum = v_close);
         ELSE
         IF finance.fn_account_confirmed_until(v_acct.id) IS NULL
-           AND round(finance.fn_parse_numeric_or_null(p->>'closing_balance', true), 2) IS NOT NULL THEN
+           AND round(finance.fn_parse_numeric_or_null(p, 'closing_balance', true), 2) IS NOT NULL THEN
             RETURN jsonb_build_object('ok', false, 'code', 'no_starting_point', 'account_name', v_acct.name, 'account_label', v_label,
                 'reason','The account "' || v_label || '" has no confirmed balance date yet - confirm its balance once '
                        || '(tool_reconcile_account), then send the export again.');
@@ -297,7 +297,7 @@ BEGIN
                        || '; only a statement reaching ' || (v_cut + 1) || ' or later helps.');
         END IF;
         -- so, wie der Nutzer ihn nennt ("1.234,56", "1234.56 EUR"): die eine Adresse fuer freie Geld-Eingaben
-        v_owner := round(finance.fn_parse_numeric_or_null(p->>'closing_balance', true), 2);
+        v_owner := round(finance.fn_parse_numeric_or_null(p, 'closing_balance', true), 2);
         IF v_owner IS NULL OR (p ? 'user_message' AND NOT finance.fn_stated_amount(v_owner, p->>'user_message')) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'closing_balance_required', 'account_name', v_acct.name, 'account_label', v_label,
                 'reason', CASE WHEN v_owner IS NULL THEN 'The export has no balance' ELSE 'The balance is not in the current message (one from an earlier message or in words does not count)' END

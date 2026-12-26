@@ -96,6 +96,16 @@ BEGIN
     PERFORM finance.fn_book_corporate_action(jsonb_build_object('holding_id', v_h, 'kind', 'split', 'ratio_new', 10, 'ratio_old', 1, 'new_isin', 'DE000TESTBB9', 'action_date', (T - 5)::text));
     SELECT finance.fn_feed_symbol(isin, symbol, provider_symbol) INTO v_r FROM finance.depot_holdings WHERE id = v_h;
     IF v_r IS DISTINCT FROM 'TKSA.DE' THEN RAISE EXCEPTION 'FAIL [Kuerzel beim Split]: %', v_r; END IF;
+    -- die Kurs-Erinnerung setzt danach ein anderes Kuerzel; die Ruecknahme stellt trotzdem das alte her
+    UPDATE finance.depot_holdings SET provider_symbol = 'TKSB.DE' WHERE id = v_h;
+    PERFORM finance.fn_void_transaction(jsonb_build_object('transaction_id', (SELECT transaction_id FROM finance.corporate_actions WHERE holding_id = v_h)));
+    SELECT concat_ws(' ', isin, provider_symbol) INTO v_r FROM finance.depot_holdings WHERE id = v_h;
+    IF v_r IS DISTINCT FROM 'DE000TESTAA1 TKSA.DE' THEN RAISE EXCEPTION 'FAIL [Kuerzel der Erinnerung nach der Ruecknahme, Split]: %', v_r; END IF;
+    v := finance.fn_book_corporate_action(jsonb_build_object('holding_id', v_h, 'kind', 'isin_change', 'new_isin', 'DE000TESTBB9', 'action_date', (T - 5)::text));
+    UPDATE finance.depot_holdings SET provider_symbol = 'TKSB.DE' WHERE id = v_h;
+    PERFORM finance.fn_void_transaction(jsonb_build_object('transaction_id', (v->>'transaction_id')::int));
+    SELECT concat_ws(' ', isin, provider_symbol) INTO v_r FROM finance.depot_holdings WHERE id = v_h;
+    IF v_r IS DISTINCT FROM 'DE000TESTAA1 TKSA.DE' THEN RAISE EXCEPTION 'FAIL [Kuerzel der Erinnerung nach der Ruecknahme, neue ISIN]: %', v_r; END IF;
     RAISE NOTICE 'PASS [Kurs-Kuerzel nach dem Umtausch]';
 END $$;
 ROLLBACK;

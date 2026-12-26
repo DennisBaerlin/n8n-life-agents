@@ -142,6 +142,18 @@ END;
 $$;
 
 -- ============================================================
+-- fn_savings_kept_open (READ, STABLE) -- wartet dieser Sparplan-Termin noch auf seinen gesperrten Kauf (bank_statements.kept_open)?
+--   Wie fn_recurring_kept_open nur finance.returned_payment_open_days lang, hier ab dem Ende des Auszugs, der den Kauf zeigte, gerechnet zum
+--   Stichtag p_date; danach gilt er wie jeder andere als erledigt (fn_reconcile_open_due).
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_savings_kept_open(p_recurring_payment_id int, p_due_date date, p_date date)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM finance.bank_statements s, jsonb_array_elements(s.kept_open) x
+                   WHERE (x->>'recurring_payment_id')::int = p_recurring_payment_id AND (x->>'due_date')::date = p_due_date
+                     AND p_date - s.period_end <= core.fn_config_require('finance', 'finance', 'returned_payment_open_days')::int);
+$$;
+
+-- ============================================================
 -- fn_statement_plan_fits (READ, IMMUTABLE) -- passt ein Kauf nach Tag und Betrag zu einer Sparplan-Ausfuehrung?
 --   Hoechstens 5 Tage auseinander, Betrag +-5 % (mind. 2,00). Die eine Adresse fuer fn_statement_link_savings und fn_statement_blocked_dues.
 -- ============================================================

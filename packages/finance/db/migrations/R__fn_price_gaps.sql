@@ -7,7 +7,7 @@
 --   Yahoo offenbar gar nichts -> feed_down=true, stale_since = juengster Kurs; der Cron sendet dann eine Meldung statt
 --   einer Karte je Position (die Symbol-Suche fiele ohnehin aus). Ein alter Hand-Kurs zaehlt dabei nicht: kein Abruf fiel aus.
 --   manual = der juengste Kurs stammt vom Nutzer (fn_manual_rate_source()): der Cron fragt dann nur, ob er noch stimmt,
---   statt eine Notierung zu suchen.
+--   statt eine Notierung zu suchen. split_missing: hier fehlt kein Kurs, sondern ein Split; der Cron nennt den.
 --   Re-Arm (Seiteneffekt, darum VOLATILE): jede Position ohne Luecke (auch verkaufte) bekommt
 --   core.fn_notify_resolve('finance:prices', <id>), ohne Feed-Ausfall auch der Key 'feed_down' -> eine spaeter neu
 --   entstehende Luecke meldet sofort. Bewusst nicht core.fn_notify_reconcile: das ist advisor-only (kein Paket-Grant,
@@ -15,7 +15,7 @@
 --   fn_feed_down_claim('prices').
 --   Rueckgabe: jsonb { feed_down, stale_since, fx:{CCY: rate EUR->CCY, EUR:1},
 --     gaps:[{holding_id, name, isin, symbol, feed_symbol, account_name, account_label, currency, status, price, price_currency,
---            price_as_of, avg_price, manual, age_days (Tage seit dem juengsten Kurs, NULL ohne Kurs)}] }
+--            price_as_of, avg_price, manual, age_days (Tage seit dem juengsten Kurs, NULL ohne Kurs), split_missing (fn_split_missing)}] }
 --   Tests: tests/db/finance/test_fn_price_gaps.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_price_gaps()
@@ -47,7 +47,8 @@ BEGIN
                'price_as_of',    s.price_as_of,
                'avg_price',      s.avg_price,
                'manual',         s.price_source IS NOT DISTINCT FROM finance.fn_manual_rate_source(),
-               'age_days',       current_date - s.price_as_of)
+               'age_days',       current_date - s.price_as_of,
+               'split_missing',  finance.fn_split_missing(s.holding_id))
              ORDER BY s.holding_id) FILTER (WHERE s.status NOT IN ('ok', 'pending')), '[]'::jsonb),   -- pending: nach einem Split folgt der Kurs erst
            count(*) FILTER (WHERE s.status = 'ok'),
            count(*) FILTER (WHERE s.status = 'stale' AND s.price_source IS DISTINCT FROM finance.fn_manual_rate_source()),
@@ -75,5 +76,24 @@ BEGIN
         'stale_since', CASE WHEN v_feed_down THEN v_since END,
         'fx',          v_fx,
         'gaps',        v_gaps);
+END;
+$$;
+
+-- ============================================================
+-- fn_split_missing (READ) -- der Split, der in einem anderen Depot steht und hier fehlt
+--   Solange zaehlt fuer diese Position kein Kurs, auch keiner von Hand (fn_holding_prices). Heraus fuehrt nur, ihn auch hier einzutragen.
+--   Eingabe: p_holding. Rueckgabe: {date, depot (Anzeige-Name), ratio_new, ratio_old} des juengsten | NULL.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_split_missing(p_holding int)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN (SELECT jsonb_build_object('date', c.action_date, 'depot', finance.fn_account_label(a.emoji, a.account_type, a.name),
+                       'ratio_new', trim_scale(c.ratio_new), 'ratio_old', trim_scale(c.ratio_old))
+            FROM finance.fn_split_unrecorded(p_holding) u
+            JOIN finance.corporate_actions c ON c.transaction_id = u.transaction_id
+            JOIN finance.depot_holdings h ON h.id = c.holding_id
+            JOIN finance.accounts a ON a.id = h.account_id
+            WHERE u.old_units AND c.ratio_new <> c.ratio_old
+            ORDER BY c.action_date DESC, c.transaction_id DESC LIMIT 1);
 END;
 $$;

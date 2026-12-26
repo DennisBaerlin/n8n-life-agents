@@ -106,7 +106,7 @@ BEGIN
     UPDATE finance.depot_holdings h SET
         isin            = CASE WHEN c.isin_new IS NOT NULL AND h.isin = c.isin_new THEN c.isin_old ELSE h.isin END,
         name            = CASE WHEN h.name = c.name_new THEN c.name_old ELSE h.name END,
-        provider_symbol = CASE WHEN h.provider_symbol = c.provider_symbol_new THEN c.provider_symbol_old ELSE h.provider_symbol END,
+        provider_symbol = CASE WHEN h.isin = c.isin_new OR h.provider_symbol = c.provider_symbol_new THEN c.provider_symbol_old ELSE h.provider_symbol END,
         updated_at      = now()
     FROM finance.corporate_actions c
     WHERE c.transaction_id = ANY(p_tx_ids) AND c.holding_id = h.id AND c.kind <> 'spin_off';
@@ -135,15 +135,18 @@ $$;
 
 -- ============================================================
 -- fn_split_ratio (READ, IMMUTABLE) -- das uebliche Verhaeltnis hinter einer Stueck-Aenderung
---   Eingabe: p_before, p_after (Stuecke davor und danach). Rueckgabe: ARRAY[neu, alt], NULL = keines oder mehrere passen.
+--   Eingabe: p_before, p_after (Stuecke davor und danach), p_whole = true: das Bruchstueck kann ausgezahlt sein, dann passt auch jedes
+--   Verhaeltnis mit denselben ganzen Stuecken. Rueckgabe: ARRAY[neu, alt], NULL = keines oder mehrere passen.
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_split_ratio(p_before numeric, p_after numeric)
+DROP FUNCTION IF EXISTS finance.fn_split_ratio(numeric, numeric);
+CREATE OR REPLACE FUNCTION finance.fn_split_ratio(p_before numeric, p_after numeric, p_whole boolean DEFAULT FALSE)
 RETURNS numeric[] LANGUAGE sql IMMUTABLE AS $$
     SELECT CASE WHEN count(*) = 1 AND p_before > 0 AND p_after > 0 THEN min(ARRAY[r.k, r.m]) END
     FROM (VALUES (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1), (8, 1), (10, 1), (15, 1), (20, 1), (25, 1), (30, 1), (50, 1),
                  (3, 2), (4, 3), (5, 4), (5, 2)) AS q(hi, lo)
     CROSS JOIN LATERAL (VALUES (q.hi::numeric, q.lo::numeric), (q.lo::numeric, q.hi::numeric)) AS r(k, m)
-    WHERE round(p_after - p_before * r.k / r.m, 5) = 0;   -- Dateien mit 6 Nachkommastellen
+    WHERE round(p_after - p_before * r.k / r.m, 5) = 0   -- Dateien mit 6 Nachkommastellen
+       OR (p_whole AND trunc(p_before * r.k / r.m) = p_after);
 $$;
 
 -- ============================================================

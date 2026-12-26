@@ -12,7 +12,7 @@
 --   core.fn_handoff_register als wanted nur die vereinbarten Aufrufe, zu denen noch nichts eingetragen ist.
 --   Rueckgabe:
 --     {ok:true, call:{tool, input}} | {ok:true, calls:[…]} (Namen der eindeutig gefundenen Sachen; relative Daten beim
---       Vereinbaren zu ISO aufgeloest, damit das Soll fest bleibt) | {ok:true} (kind other ohne Werkzeug-Felder).
+--       Vereinbaren zu ISO aufgeloest, Betraege wie beim Buchen gelesen und als Zahl, "1.200" = 1200, damit das Soll fest bleibt) | {ok:true} (kind other ohne Werkzeug-Felder).
 --     {ok:true, unsupported:true, blocked_code, call? | calls?, reason} "geht noch nicht": target_missing (Sache gibt es nicht;
 --       Wahl und Aufteilung eines "bis Betrag" sind dann trotzdem schon geklaert, das Soll traegt nie until_amount),
 --       tool_missing (Werkzeug passt nicht zur Art), goal_irregular_payments (Sparziel aus nicht monatlicher Quelle),
@@ -21,7 +21,7 @@
 --       goal_irregular_payments mit schedule_unit/schedule_interval).
 --     {ok:false, code:'handoff_ref_ambiguous', field, candidates:[{id, label}], reason}
 --     {ok:false, code:'handoff_not_enterable', missing:[…] | unknown:[…], reason} (missing 'change' = Aenderung ohne Feld;
---       missing until_amount = kein positiver Gesamtbetrag, auch 0)
+--       missing until_amount = kein positiver Gesamtbetrag, auch 0; ohne beides = ein Betrag ist nicht lesbar, reason nennt ihn)
 --     {ok:false, code:'handoff_choice_needed', options:[{key, label_key, params, calls, recommended, reason_key}], reason} mit
 --       genau einer empfohlenen; erneut mit option:<key>. Die Rest-Zahlung heisst "<Name> (Rest)": denselben Namen lehnt
 --       finance.fn_recurring_name_check beim Eintragen ab.
@@ -113,6 +113,7 @@ DECLARE
     v_unit   text;
     v_ival   text;
     v_until  numeric;
+    v_nums   jsonb;
     v_miss   text[] := '{}';
     v_unk    text[];
     v_f      text;
@@ -162,7 +163,14 @@ BEGIN
     END IF;
     v_s  := v_spec->v_tool;
     v_in := v_pl - 'tool' - 'until_amount';
-    v_until := CASE WHEN (v_pl->>'until_amount') ~ '^[0-9]+(\.[0-9]+)?$' THEN (v_pl->>'until_amount')::numeric END;
+    v_until := finance.fn_parse_numeric_or_null(v_pl, 'until_amount', true);
+    -- Betraege wie die Write-fns lesen und als Zahl ins Soll: Bild, Abgleich und Buchung kennen dann nur einen Wert
+    v_nums := finance.fn_resolve_numeric_inputs(v_in, ARRAY['amount', 'new_amount', 'target_amount', 'monthly_savings_rate', 'already_saved',
+                                                            'contribution_amount', 'current_value', 'guaranteed_monthly_pension']);
+    IF NOT (v_nums->>'ok')::boolean THEN
+        RETURN v_nums || jsonb_build_object('code', 'handoff_not_enterable');
+    END IF;
+    v_in := v_nums->'p';
     -- relative Daten ("in 2 years") werden beim Vereinbaren fest: das Soll darf nicht mit jedem Tag wandern, sonst
     -- meldete finance.fn_handoff_diff einen korrekt eingetragenen Termin am naechsten Tag als Abweichung
     FOR v_f IN SELECT k FROM jsonb_object_keys(v_in) k
@@ -255,7 +263,7 @@ BEGIN
             'reason', 'until_amount must be a positive number.');
     END IF;
     -- Raten bis zu einem Gesamtbetrag: die DB rechnet Anzahl, Ende und Rest
-    v_amt   := CASE WHEN (v_in->>'amount') ~ '^[0-9]+(\.[0-9]+)?$' THEN (v_in->>'amount')::numeric END;
+    v_amt   := finance.fn_parse_numeric_or_null(v_in, 'amount', true);
     v_first := core.fn_resolve_date(v_in->>'first_payment_date');
     IF v_tool NOT IN ('create_recurring_transfer', 'create_recurring_payment')
        OR lower(COALESCE(v_in->>'schedule_unit', '')) <> 'month' OR COALESCE(v_in->>'schedule_interval', '1') <> '1'

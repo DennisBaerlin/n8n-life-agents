@@ -8,7 +8,7 @@
 --   fn_handoff_diff_of(p_wanted jsonb, p_entered_refs jsonb): die Rechnung selbst. wanted = {tool, input} oder Array davon
 --   (finance.fn_handoff_precheck); je Aufruf seine Sache aus entered_refs (finance.fn_handoff_pairs).
 --   Verglichen werden nur Felder, die der Aufruf nennt und finance.fn_handoff_tool_spec unter state fuehrt; Betraege und
---   Tage als Zahl, Daten ueber core.fn_resolve_date (nicht aufloesbar -> kein Vergleich), Namen und Status ohne Gross-/
+--   Tage als Zahl (Text wie beim Buchen gelesen, fn_parse_numeric_or_null), Daten ueber core.fn_resolve_date (nicht aufloesbar -> kein Vergleich), Namen und Status ohne Gross-/
 --   Kleinschreibung; Namen einer Sache (spec refs) zuvor ueber finance.fn_handoff_resolve_ref wie beim Eintragen (fehlte die
 --   Sache beim Vereinbaren, steht im Soll der getippte Name). Ohne wanted (Altbestand) -> [].
 --   Rueckgabe: [{field, wanted, current, ref:{type, id}}], [] = wie vereinbart. Ein vereinbarter Aufruf, zu dem noch keine
@@ -73,6 +73,7 @@ DECLARE
     v_want  jsonb;
     v_cur   jsonb;
     v_d     date;
+    v_num   numeric;
     v_res   jsonb;
     v_out   jsonb := '[]'::jsonb;
 BEGIN
@@ -97,9 +98,10 @@ BEGIN
             CONTINUE WHEN NULLIF(btrim(COALESCE(v_call->'input'->>v_in, '')), '') IS NULL;
             v_cur := v_state->v_fld;
             IF v_fld IN ('amount', 'target_amount', 'guaranteed_monthly_pension', 'contribution_amount', 'day') THEN
-                CONTINUE WHEN (v_call->'input'->>v_in) !~ '^-?[0-9]+(\.[0-9]+)?$';
-                v_want := to_jsonb((v_call->'input'->>v_in)::numeric);
-                CONTINUE WHEN v_cur IS NOT NULL AND jsonb_typeof(v_cur) = 'number' AND (v_cur #>> '{}')::numeric = (v_want #>> '{}')::numeric;
+                v_num := finance.fn_parse_numeric_or_null(v_call->'input', v_in, v_fld <> 'day');
+                CONTINUE WHEN v_num IS NULL;
+                v_want := to_jsonb(v_num);
+                CONTINUE WHEN v_cur IS NOT NULL AND jsonb_typeof(v_cur) = 'number' AND (v_cur #>> '{}')::numeric = v_num;
             ELSIF v_fld IN ('valid_to', 'target_date') THEN
                 v_d := (core.fn_resolve_input_dates(jsonb_build_object(v_fld, v_call->'input'->v_in), ARRAY[v_fld])->'resolved'->>v_fld)::date;
                 CONTINUE WHEN v_d IS NULL;

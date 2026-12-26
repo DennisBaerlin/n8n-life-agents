@@ -86,7 +86,7 @@ $$;
 --     account_name, account_label, currency, amount (fn_interest_amount_due), auto_post. Aufsteigend nach period_end.
 --   Nie schon abgeglichen (fn_reconciled_reason am Gutschrift-Tag: die Buchung wuerde abgelehnt).
 --   Konto genannt: hoechstens eine Zeile, die aelteste Periode mit Betrag > 0 (auch mit Kontoauszug und auto_post); rechnet die DB
---     ueberall 0, die aelteste, damit ein vom Nutzer genannter Betrag buchbar bleibt.
+--     ueberall 0, die juengste: ein vom Nutzer genannter Betrag ist die letzte Gutschrift, nicht eine von vor Monaten.
 --   Cron: nur Betrag > 0.
 --   Frage (auto_post false): nicht an einem Konto mit Kontoauszug (den Zins hakt der Auszug ab, fn_statement_match) und je Konto
 --     nur die aelteste -- der Betrag der naechsten rechnet mit der gebuchten Gutschrift davor, und wer die spaetere zuerst
@@ -113,7 +113,7 @@ BEGIN
           AND finance.fn_reconciled_reason(o.account_id, o.value_date) IS NULL
     ), ranked AS (
         SELECT d.*, min(d.pe) FILTER (WHERE NOT d.ap) OVER (PARTITION BY d.aid) AS first_ask,
-               row_number() OVER (PARTITION BY d.aid ORDER BY COALESCE(d.amt > 0, false) DESC, d.pe) AS n
+               row_number() OVER (PARTITION BY d.aid ORDER BY COALESCE(d.amt > 0, false) DESC, CASE WHEN d.amt > 0 THEN d.pe END, d.pe DESC) AS n
         FROM due d WHERE d.amt > 0 OR p_account_id IS NOT NULL
     )
     SELECT r.aid, r.vd, r.pe, r.account_name, r.account_label, r.ccy, r.amt, r.ap

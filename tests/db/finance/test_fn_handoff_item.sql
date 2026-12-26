@@ -42,6 +42,12 @@ BEGIN
          'wanted', jsonb_build_object('tool', 'set_savings_plan', 'input', jsonb_build_object('savings_plan_name', '__hi_plan__', 'new_amount', 'etwas mehr'))));
   IF r->>'name' IS DISTINCT FROM '__hi_plan__' THEN RAISE EXCEPTION 'FAIL [4 name]: %', r; END IF;
   IF r->'note'->>'value' IS DISTINCT FROM 'finance.handoff.amount_open' THEN RAISE EXCEPTION 'FAIL [4 note]: %', r; END IF;
+  -- Betrag als Text wie beim Buchen gelesen: "1.200" sind 1200, nicht 1,20; negativ ist kein Betrag
+  FOR v_tool IN SELECT unnest(ARRAY['1.200=1200', '1.200,50=1200.50', '1200 €=1200', '1200.5=1200.5', '-5=']) LOOP
+    r := finance.fn_handoff_item(jsonb_build_object('kind', 'savings_plan', 'text', 'x', 'wanted', jsonb_build_object('tool', 'set_savings_plan',
+           'input', jsonb_build_object('savings_plan_name', '__hi_plan__', 'new_amount', split_part(v_tool, '=', 1)))));
+    IF (r->'value'->>'value')::numeric IS DISTINCT FROM NULLIF(split_part(v_tool, '=', 2), '')::numeric THEN RAISE EXCEPTION 'FAIL [4 Text-Betrag %]: %', v_tool, r; END IF;
+  END LOOP;
   r := finance.fn_handoff_item(jsonb_build_object('kind', 'other', 'text', repeat('x', 200)));
   IF char_length(r->>'name') > 60 THEN RAISE EXCEPTION 'FAIL [4 kuerzen]: %', r; END IF;
 

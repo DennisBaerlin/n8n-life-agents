@@ -6,6 +6,7 @@
 --   (2) Unlesbares ("ca. 200") lehnt jede dieser fns ab, nie "nicht genannt" oder ein geratener Wert.
 --   (3) Vollstaendig: jedes Geldfeld, das eine finance-fn ueber die gemeinsamen Leser liest, hat hier eine Zeile (aus pg_proc abgeleitet);
 --       ein neues Feld ohne Zeile macht den Test rot. Die Geldfelder des Imports kommen aus fn_import_normalize_payload selbst.
+--       Dazu vereinbarte Plan-Aufgaben: jedes Geldfeld eines Werkzeugs aus fn_handoff_tool_spec liest Vorpruefung, Bild und Abgleich wie die Write-fn.
 --   (4) Stueckzahl und Kurs als Text mit Punkt vor genau drei Ziffern ("1.500") heissen zweierlei: nachfragen statt raten; echte Zahlen nie.
 --   (5) Waechter: keine finance-fn liest ein Geldfeld eines Payloads per Cast, sondern ueber fn_parse_numeric_or_null.
 BEGIN;
@@ -286,9 +287,9 @@ END $$;
 -- Vollstaendig: Geldfelder aus dem Quelltext der fns gegen die geprueften Zeilen
 DO $$
 DECLARE
-    v_miss TEXT; v_n INT; x RECORD; r JSONB;
+    v_miss TEXT; v_n INT; x RECORD; r JSONB; v_k TEXT; v_ref JSONB;
 BEGIN
-    WITH src AS (
+    CREATE TEMP TABLE mic_feld ON COMMIT DROP AS WITH src AS (
         SELECT p.proname::text AS fn, regexp_replace(p.prosrc, '--[^\n]*', '', 'g') AS s
           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'finance'
     ), feld AS (
@@ -296,9 +297,40 @@ BEGIN
         UNION
         SELECT fn, km[1] FROM src, LATERAL regexp_matches(s, 'fn_resolve_(?:numeric_inputs\(\s*\w+|inputs\(\s*core\.fn_resolve_input_dates\([^)]*\))\s*,\s*ARRAY\[([^]]*)\]', 'g') l,
                LATERAL regexp_matches(l[1], '''(\w+)''', 'g') km
-    )
+    ) SELECT fn, k FROM feld;
+
+    -- vereinbarte Plan-Aufgaben: alle Geldfelder des Werkzeugs auf einmal als Text, alles andere traegt einen unbekannten Namen
+    v_n := 0;
+    FOR x IN SELECT t.key AS tool, t.value->'kinds'->>0 AS kind, t.value->>'type' AS typ, t.value->'state' AS state,
+                    ARRAY(SELECT f.k FROM mic_feld f WHERE f.fn = 'fn_' || t.key AND t.value->'inputs' ? f.k) AS keys,
+                    (SELECT jsonb_object_agg(i, '__mic_ohne') FROM jsonb_array_elements_text(t.value->'inputs') i) AS inp
+               FROM jsonb_each(finance.fn_handoff_tool_spec()) t LOOP
+        IF cardinality(x.keys) = 0 THEN RAISE EXCEPTION 'FAIL [Vereinbart %]: kein Geldfeld erkannt', x.tool; END IF;
+        x.inp := x.inp || (SELECT jsonb_object_agg(i, '200.000') FROM unnest(x.keys) i);
+        r := finance.fn_handoff_check_call(x.kind, x.inp || jsonb_build_object('tool', x.tool), NULL);
+        EXECUTE format('SELECT jsonb_build_object(''type'', %L, ''id'', max(id)) FROM finance.%I', x.typ, CASE x.typ WHEN 'pension' THEN 'pension' ELSE x.typ || 's' END) INTO v_ref;
+        FOREACH v_k IN ARRAY x.keys LOOP
+            v_n := v_n + 1;
+            INSERT INTO mic_done VALUES ('fn_handoff_check_call', v_k);
+            IF r->'call'->'input'->v_k IS DISTINCT FROM '200000'::jsonb THEN RAISE EXCEPTION 'FAIL [Vereinbart %.%]: %', x.tool, v_k, r; END IF;
+            IF (finance.fn_handoff_check_call(x.kind, x.inp || jsonb_build_object('tool', x.tool, v_k, 'ca. 200'), NULL)->>'ok')::boolean IS DISTINCT FROM false THEN
+                RAISE EXCEPTION 'FAIL [Vereinbart %.% "ca. 200" angenommen]', x.tool, v_k; END IF;
+            IF (finance.fn_handoff_item(jsonb_build_object('kind', x.kind, 'wanted', jsonb_build_object('tool', x.tool, 'input', jsonb_build_object(v_k, '200.000'))))->'value'->>'value')::numeric <> 200000 THEN
+                RAISE EXCEPTION 'FAIL [Vereinbart %.% im Bild]', x.tool, v_k; END IF;
+            CONTINUE WHEN NOT x.state ? v_k;
+            IF finance.fn_handoff_ref_state(x.typ, (v_ref->>'id')::int) IS NULL THEN RAISE EXCEPTION 'FAIL Setup [Vereinbart %]: keine Sache', x.tool; END IF;
+            IF EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_handoff_diff_of(jsonb_build_object('tool', x.tool, 'input', jsonb_build_object(v_k, '200.000')), jsonb_build_array(v_ref))) d
+                        WHERE d->'wanted' IS DISTINCT FROM '200000'::jsonb) THEN RAISE EXCEPTION 'FAIL [Vereinbart %.% im Abgleich]', x.tool, v_k; END IF;
+        END LOOP;
+    END LOOP;
+    IF v_n < 15 THEN RAISE EXCEPTION 'FAIL Vereinbart: nur % Geldfelder erkannt', v_n; END IF;
+    INSERT INTO mic_done VALUES ('fn_handoff_check_call', 'until_amount');
+    r := finance.fn_handoff_check_call('recurring_transfer', jsonb_build_object('name', '__mic', 'from_account_name', '__mic_ohne', 'to_account_name', '__mic_ohne', 'amount', '200.000',
+             'until_amount', '400.000', 'schedule_unit', 'month', 'schedule_day_of_month', 1, 'first_payment_date', '2027-04-01'), NULL);
+    IF r->'call'->'input'->>'valid_to' IS DISTINCT FROM '2027-05-01' THEN RAISE EXCEPTION 'FAIL [Vereinbart bis Betrag]: %', r; END IF;
+
     SELECT count(*), string_agg(fn || '.' || k, ', ' ORDER BY fn, k) FILTER (WHERE NOT EXISTS (SELECT 1 FROM mic_done d WHERE d.fn = feld.fn AND d.k = feld.k))
-      INTO v_n, v_miss FROM feld;
+      INTO v_n, v_miss FROM mic_feld feld;
     IF v_n < 50 THEN RAISE EXCEPTION 'FAIL Vollstaendig: nur % Geldfelder erkannt, das Muster passt nicht mehr zum Quelltext', v_n; END IF;
     IF v_miss IS NOT NULL THEN RAISE EXCEPTION 'FAIL Vollstaendig: Geldfeld ohne Pruef-Zeile "200.000" (oben mit pg_temp.chk ergaenzen): %', v_miss; END IF;
 
@@ -370,10 +402,10 @@ DECLARE
 BEGIN
     SELECT string_agg(DISTINCT p.proname || '.' || m[1], ', ') INTO v_bad
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace,
-           LATERAL regexp_matches(p.prosrc, '\m(?:p|v_acct|v_row|v_lot)\s*->>\s*''(amount|actual_amount|new_amount|from_amount|to_amount|payment_amount|principal_amount'
+           LATERAL regexp_matches(p.prosrc, '\m(?:p|v_in|v_pl|v_acct|v_row|v_lot)\s*->>\s*''(amount|actual_amount|new_amount|from_amount|to_amount|payment_amount|principal_amount'
              || '|settlement_amount|original_amount|current_balance|monthly_annuity|current_value|contribution_amount|guaranteed_monthly_pension|target_amount'
              || '|monthly_savings_rate|already_saved|confirmed_balance|sale_price|order_fee|cost_basis_total|total_credited|premium_amount|annual_premium'
-             || '|coverage_amount|fee_amount|opening_balance|min_balance|everyday_amount)''\s*\)?(?:\s*,\s*''''\s*\))?\s*\)?\s*::\s*numeric', 'g') m
+             || '|coverage_amount|until_amount|fee_amount|opening_balance|min_balance|everyday_amount)''\s*\)?(?:\s*,\s*''''\s*\))?\s*\)?\s*::\s*numeric', 'g') m
      WHERE n.nspname = 'finance' AND p.proname NOT IN (
            -- bekommen schon gelesene Zahlen einer anderen fn
            'fn_savings_goal_funding', 'fn_savings_rate_schedule', 'fn_recurring_known', 'fn_recurring_dismissed', 'fn_recurring_dismiss',

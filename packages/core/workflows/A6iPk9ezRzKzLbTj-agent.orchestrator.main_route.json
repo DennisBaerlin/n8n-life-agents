@@ -113,7 +113,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1072,7 +1073,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1395,7 +1397,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1645,7 +1648,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1752,7 +1756,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1844,7 +1849,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -1938,7 +1944,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -2047,7 +2054,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -2979,7 +2987,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -3105,7 +3114,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -3156,7 +3166,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -3183,7 +3194,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -3208,7 +3220,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -7087,7 +7100,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -7145,7 +7159,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {

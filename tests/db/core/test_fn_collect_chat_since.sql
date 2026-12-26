@@ -7,7 +7,7 @@
 --   * nur Worte des Owners: dieselbe Nachricht steht als human-Zeile derselben Session im Verteiler; feste Auftraege (Knoepfe,
 --     Handoff, Abgabe-Netz) und [Proactive message] fallen weg
 --   * fehlende Watermark = 0 auch in einem laufenden Loop (neue Agent-Tabelle: erstes Gespraech zaehlt;
---     die einmalige Startmarke der Umstellung macht core:V023, nicht die fn); die fn schreibt nichts
+--     die einmaligen Startmarken machen core:V023 und V045, nicht die fn); die fn schreibt nichts
 -- Self-seedend (minimale n8n-Memory-Tabellen + family mit gepairtem Owner), BEGIN..ROLLBACK.
 BEGIN;
 
@@ -96,6 +96,21 @@ BEGIN
       (SELECT array_agg(source_id::text || ':' || content ORDER BY source_id) FROM core.fn_collect_chat_since());
   END IF;
   RAISE NOTICE 'PASS collect [Auftraege aus Knoepfen, Handoff, Abgabe-Netz und Proactive message fallen weg]';
+
+  -- ===== Dateien: der Anhang-Marker und der Ersatz-Satz ohne Bildunterschrift stehen auch beim Verteiler, sind aber keine Owner-Worte =====
+  DELETE FROM agent.finance_chat_memory WHERE id > 5;
+  INSERT INTO agent.finance_chat_memory (id, session_id, message) VALUES
+    (15, '123456789', jsonb_build_object('type','human','content','Der Nutzer hat ein Foto ohne Bildunterschrift gesendet. [attachment file_id=ERFUNDEN1 type=photo]')),
+    (16, '123456789', jsonb_build_object('type','human','content','Der Nutzer hat mehrere Dateien ohne Bildunterschrift gesendet. [attachment file_id=ERFUNDEN2 type=document ext=pdf] [attachment file_id=ERFUNDEN3 type=photo]')),
+    (17, '123456789', jsonb_build_object('type','human','content','Unser neuer Vertrag [attachment file_id=ERFUNDEN4 type=document ext=pdf]'));
+  INSERT INTO agent.orchestrator_chat_memory (id, session_id, message)
+    SELECT 1000 + id, session_id, message FROM agent.finance_chat_memory WHERE id > 14;
+  IF (SELECT array_agg(source_id::text || ':' || content ORDER BY source_id) FROM core.fn_collect_chat_since())
+     IS DISTINCT FROM ARRAY['17:Unser neuer Vertrag'] THEN
+    RAISE EXCEPTION 'FAIL collect [Dateien]: erwartet nur den Satz von Zeile 17, got %',
+      (SELECT array_agg(source_id::text || ':' || content ORDER BY source_id) FROM core.fn_collect_chat_since());
+  END IF;
+  RAISE NOTICE 'PASS collect [Anhang-Marker abgeschnitten; Datei ohne Text faellt weg]';
 
   -- ===== Owner nicht gepairt -> nichts (fail-closed) =====
   UPDATE agent.core_contexts

@@ -49,6 +49,11 @@ foreach ($wfFile in Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.j
         $failed++
         Write-Host "    [FAIL] $($wfFile.Name): '$($n.name)' hat typeVersion $($n.typeVersion), n8n loescht damit bei jedem Update wartende Nachrichten (hoechstens 1.2)" -ForegroundColor Red
     }
+    # Ein Tipp von waehrend des Updates kommt erst danach an; seine Quittung lehnt Telegram dann ab ('query is too old').
+    foreach ($n in @(($wfText | ConvertFrom-Json).nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegram' -and $_.parameters.resource -eq 'callback' -and $_.onError -ne 'continueRegularOutput' })) {
+        $failed++
+        Write-Host "    [FAIL] $($wfFile.Name): '$($n.name)' bricht bei einem alten Knopf-Tipp den Ablauf ab (onError fehlt)" -ForegroundColor Red
+    }
 }
 
 try {

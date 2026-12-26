@@ -1640,7 +1640,8 @@ function New-TelegramAnswerCallbackNode {
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
         id = (New-Id); name = $Name
         retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
-        credentials = @{ telegramApi = $CRED_TELEGRAM }
+        # onError: eine alte Quittung lehnt Telegram ab ('query is too old': langer Lauf, Tipp waehrend eines Updates). Der Rest laeuft trotzdem.
+        credentials = @{ telegramApi = $CRED_TELEGRAM }; onError = 'continueRegularOutput'
     }
 }
 

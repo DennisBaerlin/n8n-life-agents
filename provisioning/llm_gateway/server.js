@@ -644,10 +644,10 @@ function wantsEmptyRetry(wf, body) {
 }
 // Nur die Signal-Zeile des Routers (FRAME/NOFRAME, evtl. Stimmung): ohne Spezialisten-Aufruf nie erlaubt (Regel 6 in
 // packages/core/contexts/orchestrator_agent_instructions.md), der Nutzer saehe nur den festen Hinweis. Gegenstueck: isSignal in
-// 'Relay compose' (agent.orchestrator.ps1), dieselbe Regel. Mit Text auf einer weiteren Zeile zeigt Relay compose den Text -> kein Neuversuch.
+// 'Relay compose' (agent.orchestrator.ps1), das die Marker-Zeilen NEXT_STEP, CHOICES und HANDOVER ebenso vorher entfernt. Mit Text auf einer weiteren Zeile zeigt Relay compose den Text -> kein Neuversuch.
 const SIGNAL_ONLY = /^[^A-Za-z\n]*(?:NOFRAME|FRAME)(?:[^A-Za-z\n]+(?:LOVE|CHEER|RELIEF|FUN))?[^A-Za-z\n]*$/i;
 function isSignalOnly(text) {
-  return SIGNAL_ONLY.test(text.split('\n').filter((l) => !/^\s*NEXT_STEP\s*$/i.test(l)).join('\n').trim());
+  return SIGNAL_ONLY.test(text.split('\n').filter((l) => !/^\s*NEXT_STEP\s*$/i.test(l) && !/^[\s*_]*(?:CHOICES|HANDOVER)\b/.test(l)).join('\n').trim());
 }
 // true nur bei vollstaendiger Antwort (JSON oder SSE) mit end_turn, die ausser Denk-Bloecken und Leerraum oder der Signal-Zeile nichts traegt, oder mit
 // tool_use ohne tool_use-Block und ohne Text, gleich welche Block-Arten sonst dabei sind: daraus macht n8n keinen Aufruf und

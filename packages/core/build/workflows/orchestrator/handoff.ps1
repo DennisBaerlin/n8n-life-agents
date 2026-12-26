@@ -28,7 +28,6 @@ if ($handoffList.Count -gt 0) {
         $hAns = "Answer handoff $($hd.Domain)"; $hRun = "Run handoff $($hd.Domain)"; $hRel = "Relay handoff $($hd.Domain)"
         $hRelease = "Release handoff $($hd.Domain)"; $hFail = "Notify handoff failed $($hd.Domain)"
         $nHAns = New-TelegramAnswerCallbackNode $hAns @(-620, $hY) "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_handoff')
-        $nHAns['onError'] = 'continueRegularOutput'
         $hInputs = [ordered]@{
             task       = "={{ $handoffTask + JSON.stringify($RH.tasks || []) + $replyInJs }}"
             chat_id    = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
@@ -82,7 +81,6 @@ if ($handoffList.Count -gt 0) {
     $nHTRoute = Build-If 'Handoff text route?' @(40, 1620) `
         "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('handoff:') && ($RH.route) === 'handoff_text' }}" 'true' 'equals' 'boolean'
     $nHTAns = New-TelegramAnswerCallbackNode 'Answer handoff text cb' @(260, 1540) "={{ `$('Trigger normalize').item.json.callback_query.id }}" -MaxTries 1
-    $nHTAns['onError'] = 'continueRegularOutput'
     $nHTRun = Build-CallWorkflow 'Run handoff as text' @(480, 1540) (Get-RequiredWorkflowId 'core.sub_send_handoff_picture' 'handoff.ps1') 'core.sub_send_handoff_picture' ([ordered]@{
         chat_id     = "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}"
         domain      = "={{ String($RH.domain || '') }}"

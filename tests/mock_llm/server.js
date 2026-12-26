@@ -354,7 +354,7 @@ function anthropicText(text) {
 // _tooluse: nur ein Denk-Block, stop_reason tool_use ohne tool_use-Block (Form C2 der Weiterleit-Zaehlung,
 // Get-RouterFailClass in scripts/dev/lib/run_outcome_checks.ps1); _tooluse_other: dazu ein Block erfundener Art (Feld blocks
 // zaehlt ihn als other); _tooluse_text: Text-Block mit Inhalt statt Denken (nicht leer, kein Neuversuch). _signal/_signalmood: nur die
-// Signal-Zeile des Routers ohne Werkzeug-Aufruf, auf zwei Text-Bloecke verteilt bzw. klein, mit Stimmung und Marker-Zeile; _signaltext: Signal + Satz (kein Neuversuch).
+// Signal-Zeile des Routers ohne Werkzeug-Aufruf, auf zwei Text-Bloecke verteilt bzw. klein, mit Stimmung und Marker-Zeilen; _signaltext: Signal + Satz (kein Neuversuch).
 const EMPTY_RE = /__mock_empty_(once|always)(?:_(blank|thinking|signalmood|signaltext|signal|maxtokens|tooluse_other|tooluse_text|tooluse))?__/;
 const MOCK_OTHER_BLOCK = { type: 'mock_future_block', data: 'mock' };
 const EMPTY_PAIR_MS = 5000;
@@ -371,7 +371,7 @@ function emptyReply(payload, messages, raw) {
   const think = { type: 'thinking', thinking: '', signature: 'mock-signature-empty' };
   const text = (...parts) => parts.map((t) => ({ type: 'text', text: t }));
   const content = { blank: text(' \n'), thinking: [think], tooluse: [think],
-    signal: [think, ...text('FRA', 'ME')], signalmood: text('**noframe love**\nNEXT_STEP\n'), signaltext: text('FRAME\nIch schaue nach.'),
+    signal: [think, ...text('FRA', 'ME')], signalmood: text('**noframe love**\nNEXT_STEP\nHANDOVER\nCHOICES a | b\n'), signaltext: text('FRAME\nIch schaue nach.'),
     tooluse_other: [think, MOCK_OTHER_BLOCK], tooluse_text: text('Ich schaue nach.') }[m[2]] || [];
   const stop = m[2] === 'maxtokens' ? 'max_tokens' : (/^tooluse/.test(m[2] || '') ? 'tool_use' : 'end_turn');
   return Object.assign({}, payload, { content, stop_reason: stop });

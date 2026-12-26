@@ -138,7 +138,7 @@
     "seed_sql": [
       "CREATE TABLE agent.crontext_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL);",
       "INSERT INTO agent.crontext_chat_memory (session_id, message) VALUES ('__OWNER_UID__', '{\"type\": \"human\", \"content\": \"CRONTEXT-LERN-7Q: Wir feiern unseren Hochzeitstag immer im Mai.\"}'::jsonb);",
-      "CREATE TABLE IF NOT EXISTS agent.orchestrator_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL);",
+      "CREATE TABLE IF NOT EXISTS agent.orchestrator_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL); GRANT ALL ON SEQUENCE agent.orchestrator_chat_memory_id_seq TO PUBLIC;",
       "INSERT INTO agent.orchestrator_chat_memory (session_id, message) VALUES ('__OWNER_UID__', '{\"type\": \"human\", \"content\": \"CRONTEXT-LERN-7Q: Wir feiern unseren Hochzeitstag immer im Mai.\"}'::jsonb);"
     ],
     "mock_llm_scenario": {

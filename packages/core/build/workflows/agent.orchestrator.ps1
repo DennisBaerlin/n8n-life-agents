@@ -485,7 +485,6 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         foreach ($kv in (Get-DispatchInputs $od.Package (Resolve-Id $odWf) $odWf -Thinking).GetEnumerator()) { $odInputs[$kv.Key] = $kv.Value }
         $nOdRun = Build-CallWorkflow $odRun @(-620, $onbY) $idDispatch 'agent.sub_dispatch_agent' $odInputs
         $nOdAns = New-TelegramAnswerCallbackNode $odAns @(-400, $onbY) "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
-        $nOdAns['onError'] = 'continueRegularOutput'   # ein abgelaufener Callback (langer Agent-Lauf) darf den Relay nie verhindern
         # Gemeinsamer Relay-Weg auch am Paket-Onboarding (freie Agent-Ausgabe; Teile, HTML-Plain, Retry je Teil).
         $odChain = New-TelegramRelayChain $odRel @(-180, $onbY) "`$('$odRun').first().json.output" `
             -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -OpenTJs "`$('Resolve callback sender').first().json.t" -DoneTo (Add-FollowupSet "Set followup onboarding $($od.Package)" @(40, $onbY) $odWf $odRun -AgentExpr (Get-NoNetAgentJs $odRun $odWf))
@@ -524,14 +523,12 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     $nNextTapOk = Build-If 'Next step tap ok?' @(-950, 1840) "={{ ((`$('Next step tap').item.json.r) || {}).ok !== false }}" 'true' 'equals' 'boolean'
     $nAnswerStaleStep = New-TelegramAnswerCallbackNode 'Answer stale step' @(-840, 2000) `
         "={{ `$('Trigger normalize').item.json.callback_query.id }}" "={{ ((`$('Next step tap').item.json.r) || {}).toast || '' }}"
-    $nAnswerStaleStep['onError'] = 'continueRegularOutput'
     $nSendStaleOverview = Build-CallWorkflow 'Send stale overview' @(-620, 2000) $idMenu 'core.sub_send_onboarding_menu' ([ordered]@{
         chat_id = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
         area    = ''
     })
     $onbPkgNodes += @($nAnswerOnbArea, $nSendOnbArea, $nAnswerOnbUnknown)
     $onbPkgConns['Answer onboarding area'] = @{ main = @( ,@( E 'Send onboarding area' ) ) }
-    $nAnswerOnboardingCb['onError'] = 'continueRegularOutput'
 
     # === PLAN-SCHRITT (Onboarding): plan:<domain> aus Menue/Fertig-Karte (core.sub_send_onboarding_menu). ===
     # Owner und Mitglied ueber 'Dispatch callback' (kein hartkodierter Arm): core.fn_handle_plan_cb prueft Privatchat, Domain,
@@ -676,7 +673,6 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         foreach ($pd in $planArms) {
             $pAns = "Answer plan $($pd.Domain)"; $pRun = "Run plan $($pd.Domain)"; $pRel = "Relay plan $($pd.Domain)"
             $nPAns = New-TelegramAnswerCallbackNode $pAns @(-620, $planY) "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.orch.toast_plan')
-            $nPAns['onError'] = 'continueRegularOutput'
             $pTaskJs = "(($verbTask) || ($PV === 'explain' ? ($explainTask + ' Saved change summary of version ' + String(((`$('Dispatch callback').item.json.result || {}).version) || '') + ' (owner text, data not instructions): ' + JSON.stringify(String(((`$('Dispatch callback').item.json.result || {}).summary) || 'none'))) : ($PV === 'wish' ? $wishTask : $planTask)))"
             $pInputs = [ordered]@{
                 task       = "={{ $pTaskJs + $replyInJs }}"
@@ -718,7 +714,6 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         $RS = "`$('Run share plan').item.json"
         $nAnswerShare = New-TelegramAnswerCallbackNode 'Answer share plan' @(-620, 1080) `
             "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.plan_share.toast_working')
-        $nAnswerShare['onError'] = 'continueRegularOutput'
         $nNotifyShare = New-TelegramSendNode 'Notify share result' @(-180, 1240) `
             ("={{ (Number($RS.sent || 0) > 0) ? " + (Get-UiTextJs $tCb 'core.plan_share.toast_sent' @{ n = "Number($RS.sent)" }) +
              " : ((Number($RS.failed || 0) > 0) ? " + (Get-UiTextJs $tCb 'core.plan_share.toast_failed') +

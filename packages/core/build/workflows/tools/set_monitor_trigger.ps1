@@ -102,7 +102,7 @@ function Build-SetMonitorTrigger {
               status: { kind: 'enum', enum: 'core.enum.trigger_status', value: r.cur_status } } });
   const add = (cond, line) => { if (cond) L.push(line); };
   add(s.new_label, { label: 'core.label.new_label', kind: 'text', value: s.new_label });
-  add(s.comparator, { label: 'core.label.comparison', kind: 'text', value: (s.comparator === 'lte' ? '<=' : '>=') });
+  add(s.comparator, { label: 'core.label.comparison', kind: 'enum', enum: 'core.enum.comparator', value: (s.comparator === 'lte' ? 'lte' : 'gte') });
   add(s.threshold_value, { label: 'core.label.new_threshold', kind: 'text', value: s.threshold_value });
   add(s.drawdown_pct, { label: 'core.label.new_drawdown', kind: 'tpl', value: 'core.tpl.percent', params: { pct: s.drawdown_pct } });
   add(s.due_date, { label: 'core.label.new_due', kind: 'date', value: $('Resolve trigger').item.json.due_resolved || s.due_date });

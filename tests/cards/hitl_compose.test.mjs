@@ -598,3 +598,32 @@ test('Preis je Stueck unter 1: bis drei zaehlende Stellen, sonst wie jeder Betra
   assert.match(line(0, true), /0,00 €/);
   assert.match(line(0.00412, false), /0,00 €/);
 });
+
+// Ueberwachungen: Karten und Alarm-Meldung sagen die Bedingung in Worten. Ein Rechenzeichen (<=) liest ein Laie nicht.
+const coreWf = (name) => JSON.parse(fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith('-' + name + '.json'))), 'utf8'));
+const monitorCard = (tool, nodes) => {
+  const a = coreWf(tool).nodes.flatMap((n) => n.parameters.assignments?.assignments || []).find((x) => x.name === 'summary');
+  const summary = new Function('$', 'return ' + a.value.replace(/^=\{\{/, '').replace(/\}\}\s*$/, ''))((name) => ({ item: { json: nodes[name] || {} }, first: () => ({ json: nodes[name] || {} }) }));
+  return JSON.stringify(compose(summary).owner);
+};
+const watch = { label: 'Ölpreis', trigger_type: 'threshold', threshold_value: '60', expected_unit: 'EUR', check_interval: '1 day' };
+const watchNodes = (start) => ({ Start: Object.assign({}, watch, start), 'Resolve domain': { domain: 'general' }, 'Dry run': { r: { card_lines: [] } }, 'Resolve trigger': { cur_status: 'armed' } });
+
+test('Ueberwachung anlegen und aendern: Bedingung in Worten', () => {
+  for (const [comparator, word] of [['lte', 'höchstens'], ['gte', 'mindestens']]) {
+    const c = monitorCard('agent.tool_create_monitor_trigger', watchNodes({ comparator }));
+    assert.match(c, new RegExp(word + ' 60'));
+    const s = monitorCard('agent.tool_set_monitor_trigger', watchNodes({ comparator }));
+    assert.match(s, new RegExp(word));
+    for (const t of [c, s]) assert.ok(!/[<>]=/.test(t), t);
+  }
+});
+
+test('Alarm-Meldung: Grenze in Worten', () => {
+  const code = coreWf('agent.monitor.cron_check_triggers').nodes.map((n) => n.parameters.jsCode || '').find((x) => x.includes('core.monitor.fired_note'));
+  const used = [...JSON.stringify(coreWf('agent.monitor.cron_check_triggers')).matchAll(/core\.enum\.comparator\.\w+/g)].map((m) => m[0]);
+  assert.ok(used.includes('core.enum.comparator.lte') && used.includes('core.enum.comparator.gte'), 'Woerter fehlen in der Textliste des Laufs');
+  const fired = [{ trigger_type: 'threshold', label: 'Ölpreis', value: 58.7, unit: 'EUR', comparator: 'lte', threshold_value: 60 }];
+  const out = JSON.stringify(new Function('$input', '$', code)({ first: () => ({ json: { fired: JSON.stringify(fired), info: '[]', problems: '[]', ui: JSON.stringify(bundle('de', 'de-DE')) } }) }, () => ({ first: () => ({ json: {} }), item: { json: {} } })));
+  assert.match(out, /58,7 EUR \(deine Grenze: höchstens 60\)/);
+});

@@ -99,7 +99,7 @@
   "estate.value.household_shared": "Household / shared",
   "estate.value.household_joint": "Household / joint",
   "estate.value.unchanged": "— (unchanged)",
-  "estate.value.key_account_yes": "YES (e.g. email – secures password resets)",
+  "estate.value.key_account_yes": "yes",
   "estate.value.key_account_no": "no",
   "estate.value.binder_scope": "the whole emergency register as one file to pass on",
   "estate.value.masked": "partly hidden",

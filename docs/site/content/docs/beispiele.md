@@ -207,20 +207,19 @@ Bot: Verstanden: Ölpreis in Euro pro Barrel, Alarm bei
      Unterschreiten von 60,00 €, Prüfung einmal täglich.
      Aktueller Testwert: 64,00 €.
      (Bild) Neue Überwachung anlegen
-     • Label: Ölpreis-Alarm
-     • Bedingung: unter 60,00 €
+     • Name: Ölpreis-Alarm
+     • Bedingung: Wert höchstens 60 €
      • Prüfrhythmus: täglich
      [✅ Anlegen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
 
 Max: [tippt ✅ Anlegen]
 
-Bot: Trigger "Ölpreis-Alarm" ist scharf. Nächste Prüfung: morgen.
+Bot: Ich passe jetzt auf den Ölpreis auf und schaue morgen das erste Mal nach.
 
 — einige Wochen später —
 
-Bot: 🔔 Ölpreis-Alarm ausgelöst: 58,70 € (Schwelle 60,00 €
-     unterschritten).
+Bot: • Ölpreis-Alarm: 58,7 € (deine Grenze: höchstens 60)
 
 Max: Lohnt sich jetzt ein Kauf?
 

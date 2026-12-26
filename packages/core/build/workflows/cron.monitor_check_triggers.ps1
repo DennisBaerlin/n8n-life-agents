@@ -65,7 +65,7 @@ return [{ json: {
     # ein Ladefehler rollt die Auswertung zurueck (nie "ausgeloest", ohne gemeldet zu sein). Paketnamen der Advisor-
     # Hinweise als <pkg>.package.name (Liste build-time aus den Manifest-advisors-Bloecken, $AdvisorDomainList).
     $monKeys = @('core.monitor.title', 'core.monitor.fired', 'core.monitor.date_reached', 'core.monitor.drawdown',
-        'core.monitor.threshold', 'core.monitor.threshold_previous', 'core.monitor.source', 'core.monitor.source_as_of',
+        'core.monitor.threshold', 'core.monitor.threshold_previous', 'core.enum.comparator.lte', 'core.enum.comparator.gte', 'core.monitor.source', 'core.monitor.source_as_of',
         'core.monitor.action', 'core.monitor.advisor_hint', 'core.monitor.info', 'core.monitor.date_warning',
         'core.monitor.value_as_of', 'core.monitor.problems', 'core.monitor.problem', 'core.monitor.repair',
         'core.monitor.fired_note') + $script:UiRenderKeys +
@@ -107,7 +107,7 @@ if (fired.length) {
     else if (f.trigger_type === 'drawdown') detail = U.fill(U.t('core.monitor.drawdown'), { pct: nv(f.drawdown_observed),
       reference: withUnit(f.reference_value, f.unit), value: withUnit(f.value, f.unit) });
     else detail = U.fill(U.t((f.previous_value !== undefined && f.previous_value !== null) ? 'core.monitor.threshold_previous' : 'core.monitor.threshold'),
-      { value: withUnit(f.value, f.unit), comparator: (f.comparator === 'lte' ? '<=' : '>='), threshold: nv(f.threshold_value), previous: nv(f.previous_value) });
+      { value: withUnit(f.value, f.unit), comparator: U.t(f.comparator === 'lte' ? 'core.enum.comparator.lte' : 'core.enum.comparator.gte'), threshold: nv(f.threshold_value), previous: nv(f.previous_value) });
     L.push('• ' + f.label + ': ' + detail);
     if (f.source_url) L.push('  ' + U.fill(U.t(f.as_of ? 'core.monitor.source_as_of' : 'core.monitor.source'), { url: f.source_url, date: d(f.as_of) }));
     if (f.action_note) L.push('  ' + U.fill(U.t('core.monitor.action'), { note: f.action_note }));

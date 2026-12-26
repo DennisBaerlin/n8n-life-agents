@@ -99,7 +99,7 @@
   "estate.value.household_shared": "가구/공동",
   "estate.value.household_joint": "가구/공동",
   "estate.value.unchanged": "— (변경 없음)",
-  "estate.value.key_account_yes": "예 (예: 이메일 – 비밀번호 재설정 수단)",
+  "estate.value.key_account_yes": "예",
   "estate.value.key_account_no": "아니요",
   "estate.value.binder_scope": "전체 비상 등록부를 전달할 수 있는 파일 하나로",
   "estate.value.masked": "일부 가림",

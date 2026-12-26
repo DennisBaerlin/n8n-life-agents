@@ -99,7 +99,7 @@
   "estate.value.household_shared": "Haushalt/geteilt",
   "estate.value.household_joint": "Haushalt/gemeinsam",
   "estate.value.unchanged": "— (unverändert)",
-  "estate.value.key_account_yes": "JA (z. B. E-Mail — sichert Resets)",
+  "estate.value.key_account_yes": "ja",
   "estate.value.key_account_no": "nein",
   "estate.value.binder_scope": "das ganze Notfall-Register als eine Datei zum Weitergeben",
   "estate.value.masked": "teilweise verdeckt",

@@ -61,8 +61,8 @@ Steht als Gegenkonto die IBAN eines deiner eigenen Konten, bucht der Bot einen *
 
 - **Geld unterwegs:** Geht eine Überweisung am Monatsende ab und kommt erst im nächsten Monat an, zählt sie beim anderen Konto im neuen Monat. Die Karte zeigt das im Abschnitt „Unterwegs“.
 - **Vor dem Eröffnungstag:** Liegt eine Überweisung vor dem Tag, ab dem das andere Konto im Bot geführt wird, steckt das Geld dort schon im Startbetrag. Der Bot bucht sie dann nur auf dem Konto dieses Auszugs, und die Karte sagt warum. Im Chat lehnt er so eine Umbuchung ab und erklärt den nächsten Schritt.
-- **Anderer Betrag:** Passt eine Zeile zu einem schon gebuchten Übertrag, aber nicht im Betrag, bucht der Bot keinen zweiten. Die Zeile bleibt im Rest.
-- **Andere Seite schon im Rest:** Kannte der erste Auszug das andere Konto noch nicht, steckt die Überweisung dort im Rest. Passt der Betrag genau, verrechnet der Bot sie beim zweiten Auszug damit, und sie zählt einmal. Lässt sich das nicht sicher sagen, bucht er keinen Übertrag; die Zeile bleibt im Rest, die Karte nennt den Fall, und beide Kontostände stimmen mit ihren Auszügen überein. Das gilt auch für Daueraufträge auf eigene Konten.
+- **Anderer Betrag:** Passt eine Zeile zu einem schon gebuchten Übertrag, aber nicht im Betrag, bucht der Bot keinen zweiten. Die Zeile steht unter „Alles andere“.
+- **Andere Seite schon unter „Alles andere“:** Kannte der erste Auszug das andere Konto noch nicht, steckt die Überweisung dort unter „Alles andere“. Passt der Betrag genau, verrechnet der Bot sie beim zweiten Auszug damit, und sie zählt einmal. Lässt sich das nicht sicher sagen, bucht er keinen Übertrag; die Zeile steht unter „Alles andere“, die Karte nennt den Fall, und beide Kontostände stimmen mit ihren Auszügen überein. Das gilt auch für Daueraufträge auf eigene Konten.
 - **Schon von Hand eingetragen:** Hast du die Überweisung schon als einfache Ausgabe oder Einnahme eingetragen, bucht der Bot sie nicht noch einmal als Übertrag. Die Karte nennt Konto, Betrag und Tag. Ein Übertrag, den du im Chat gebucht hast, gilt neben einem Dauerauftrag mit anderem Betrag als eigene Zahlung.
 - **Zurücknehmen mit Übertrag:** Ist das andere Konto schon für diesen Tag bestätigt, lässt sich der Auszug nicht mehr allein zurücknehmen. Der Bot sagt dir, wessen Auszug du zuerst zurücknehmen musst. Das gilt auch für das Stornieren eines solchen Übertrags.
 
@@ -106,15 +106,15 @@ Bei Trade Republic zusätzlich zum normalen Ablauf:
 - **Einzelkäufe statt einer Übernahme:** Hast du eine Position beim Einrichten als einen Bestand eingetragen, ersetzt der Bot sie auf Wunsch durch die echten Einzelkäufe aus dem Export. Dafür kommt vorher eine eigene Karte. Er ersetzt nur, wenn die Stückzahlen genau übereinstimmen. Käufe nach dem Tag deines bestätigten Kontostands werden dabei echte Käufe und mindern den Kontostand; die Karte zeigt diese Wirkung.
 - **Aktiensplits, neue Kennungen und Abspaltungen** erkennt der Bot und zeigt sie auf der Karte, zum Beispiel „Muster AG: Aktiensplit am 03.06.2026, 10 → 100 Stück“. Er trägt sie nur ein, wenn sie eindeutig zu deinem Bestand passen. Sonst nennt die Karte sie mit dem Grund, und du sagst ihm danach in einem Satz, was passiert ist. Hast du den Split schon selbst gemeldet, zählt er nicht doppelt. Storniert die Bank einen Split, den du schon eingetragen hast, bittet die Karte dich, erst den Eintrag zurückzunehmen. Mehr dazu beim [Buchhalter](buchhalter.html).
 - **Stornierte Käufe und Verkäufe:** Hat die Bank einen Kauf storniert, zählt er nicht. Steht er bei dir schon als Eintrag, nennt die Karte ihn, und du kannst ihn danach zurücknehmen lassen.
-- **Käufe von vor einem Split,** der schon eingetragen ist, bucht der Bot nicht nachträglich, denn sonst stimmte die Stückzahl nicht mehr. Die Karte nennt sie, ihr Betrag zählt zum Rest. Nachtragen geht so: Split zurücknehmen, Kauf buchen, Split neu eintragen. Ist es ein Sparplan-Kauf, bleibt sein Termin offen.
-- **Unbekannte Zeilen** (eine neue Umsatzart, eine korrigierte Dividende) bucht er nicht automatisch. Die Karte nennt sie einzeln, ihr Betrag zählt zum Rest.
+- **Käufe von vor einem Split,** der schon eingetragen ist, bucht der Bot nicht nachträglich, denn sonst stimmte die Stückzahl nicht mehr. Die Karte nennt sie, ihr Betrag steht unter „Alles andere“. Nachtragen geht so: Split zurücknehmen, Kauf buchen, Split neu eintragen. Ist es ein Sparplan-Kauf, bleibt sein Termin offen.
+- **Unbekannte Zeilen** (eine neue Umsatzart, eine korrigierte Dividende) bucht er nicht automatisch. Die Karte nennt sie einzeln, ihr Betrag steht unter „Alles andere“.
 
 Bei N26:
 
 - **Export:** In der N26-App bzw. im Web-Banking die Umsätze als CSV herunterladen, am einfachsten für dieses Jahr. Exportiere das Hauptkonto und jeden Space einzeln; mischt die Datei mehrere Spaces, fragt der Bot nach einer Datei je Konto.
-- **Eigene Konten:** Überweisungen an oder von einem deiner Konten erkennt der Bot an der IBAN und bucht sie als Übertrag. Kennt er die IBAN des anderen Kontos noch nicht, lernt er sie meist aus der Überweisung selbst (siehe oben), sonst bleibt die Zahlung einmal im Rest.
+- **Eigene Konten:** Überweisungen an oder von einem deiner Konten erkennt der Bot an der IBAN und bucht sie als Übertrag. Kennt er die IBAN des anderen Kontos noch nicht, lernt er sie meist aus der Überweisung selbst (siehe oben), sonst steht die Zahlung einmal unter „Alles andere“.
 - **Datum:** Es zählt der Buchungstag, nicht die Wertstellung.
-- **Unbekannte Umsatzarten** bucht er nicht automatisch. Die Karte nennt sie einzeln, ihr Betrag zählt zum Rest.
+- **Unbekannte Umsatzarten** bucht er nicht automatisch. Die Karte nennt sie einzeln, ihr Betrag steht unter „Alles andere“.
 
 Bei Bitvavo:
 
@@ -133,13 +133,13 @@ Hast du noch kein passendes Konto oder Depot, reicht es, den Export einmal zu sc
 
 Den Kontoauszug von Bondora Go&Grow lädst du in der Bondora-App als Excel-Datei herunter und schickst ihn an den Bot. Diese Datei enthält Zeitraum, Anfangs- und Endstand. Du musst also keinen Kontostand nennen. Auch sie liest ein fester Leser, kein Sprachmodell. Ob die Datei deutsch oder englisch ist (je nach Spracheinstellung deines Bondora-Kontos), spielt keine Rolle.
 
-- **Verrechnungskonto:** Bondora zahlt nur auf dein verifiziertes Bankkonto aus. Sag dem Bot einmal, welches das ist, z. B. „Mein Go&Grow zahlt auf mein Testbroker Konto aus". Dann bucht er Ein- und Auszahlungen als Übertrag mit diesem Konto. Ohne Verrechnungskonto bleiben sie im Rest, und die Karte weist darauf hin.
+- **Verrechnungskonto:** Bondora zahlt nur auf dein verifiziertes Bankkonto aus. Sag dem Bot einmal, welches das ist, z. B. „Mein Go&Grow zahlt auf mein Testbroker Konto aus". Dann bucht er Ein- und Auszahlungen als Übertrag mit diesem Konto. Ohne Verrechnungskonto stehen sie unter „Alles andere“, und die Karte weist darauf hin.
 - **Gebühr:** Bondora behält bei jeder Auszahlung 1 € ein. Der Bot bucht sie als Gebühr beim Go&Grow-Konto, die Karte zeigt sie getrennt vom Übertrag.
 - **Zinsen:** Der Bot schätzt die täglichen Zinsen vorab. Der Auszug enthält die echten. Der Bot bucht die Differenz als eine Zinskorrektur und schließt die noch offenen Zinstage ab, nichts zählt doppelt.
 - **Kleinstbeträge alter Bondora-Kredite** (Rückflüsse aus Krediten außerhalb von Go&Grow) bucht er als eine Summe.
 - **Zeilen „Unallocated balance"** ändern deinen Stand nicht. Der Bot bucht sie nicht.
 
-**Auf deinem Bankkonto:** Bondora zahlt über ein Sammelkonto aus, das alle Kunden teilen. Kommt eine Zahlung von Bondora auf deinem Bankkonto an, ordnet der Bot sie dem Go&Grow-Konto zu, das auf dieses Konto auszahlt. Bei einer Einzahlung an Bondora entscheidet die Bondora-Referenz im Verwendungszweck. Hinterlege sie als Kontonummer des Go&Grow-Kontos. Fehlt die Referenz und kommen zwei Go&Grow-Konten in Frage (z. B. deins und das eines anderen Haushaltsmitglieds), fragt der Bot einmal nach, welches gemeint ist. Die Karte zeigt die Zuordnung, bevor gebucht wird. Kann er eine Zahlung nicht zuordnen, bleibt sie im Rest, und die Karte sagt, was hilft: bei Einzahlungen die Referenz als Kontonummer, bei Auszahlungen das Verrechnungskonto.
+**Auf deinem Bankkonto:** Bondora zahlt über ein Sammelkonto aus, das alle Kunden teilen. Kommt eine Zahlung von Bondora auf deinem Bankkonto an, ordnet der Bot sie dem Go&Grow-Konto zu, das auf dieses Konto auszahlt. Bei einer Einzahlung an Bondora entscheidet die Bondora-Referenz im Verwendungszweck. Hinterlege sie als Kontonummer des Go&Grow-Kontos. Fehlt die Referenz und kommen zwei Go&Grow-Konten in Frage (z. B. deins und das eines anderen Haushaltsmitglieds), fragt der Bot einmal nach, welches gemeint ist. Die Karte zeigt die Zuordnung, bevor gebucht wird. Kann er eine Zahlung nicht zuordnen, steht sie unter „Alles andere“, und die Karte sagt, was hilft: bei Einzahlungen die Referenz als Kontonummer, bei Auszahlungen das Verrechnungskonto.
 
 ## Konten ohne Kontoauszug
 

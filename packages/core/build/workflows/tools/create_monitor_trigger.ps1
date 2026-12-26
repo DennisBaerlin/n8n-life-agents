@@ -96,7 +96,7 @@ function Build-CreateMonitorTrigger {
   if ($('Resolve domain').item.json.domain !== 'general') L.push({ label: 'core.label.domain', kind: 'text', value: $('Resolve domain').item.json.domain });
   L.push({ label: 'core.label.type', kind: 'enum', enum: 'core.enum.trigger_type', value: s.trigger_type });
   if (s.trigger_type === 'threshold') L.push({ label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_threshold',
-    params: { op: (s.comparator === 'lte' ? '<=' : '>='), value: s.threshold_value, unit: unit(s.expected_unit) } });
+    params: { op: { kind: 'enum', enum: 'core.enum.comparator', value: (s.comparator === 'lte' ? 'lte' : 'gte') }, value: s.threshold_value, unit: unit(s.expected_unit) } });
   if (s.trigger_type === 'drawdown') L.push({ label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_drawdown',
     params: { pct: s.drawdown_pct } });
   const own = $('Dry run').item.json.r.card_lines || [];   // drawdown: Hoechststand; date und recurring_info: Uhrzeit-Fenster

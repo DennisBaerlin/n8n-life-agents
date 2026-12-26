@@ -14,7 +14,8 @@
 #       (ein Repo ohne beliebiges Domaenen-Paket bleibt baubar; zur Laufzeit meldet der Verteiler "nicht installiert");
 #   (c) fallback_for ist eine Liste aus $AgentFallbackKinds, nicht am 'orchestrator', und jede Art
 #       beansprucht hoechstens ein Agent ueber alle Pakete;
-#   (d) audience ist adults (Default) oder all (Kinder-Sicht, Tor in agent.sub_dispatch_agent).
+#   (d) audience ist adults (Default) oder all (Kinder-Sicht, Tor in agent.sub_dispatch_agent);
+#   (e) runtime auf oberster Ebene des Manifests fehlt (n8n) oder ist kern (die Agenten laufen in provisioning/kern).
 # Konsumenten: build.ps1 ($AgentRoutingList -> throw bei Verstoss), contract_lint.ps1 Check 19 (freundliche
 # Meldung + synthetische Negativ-Asserts) und die Test-Treiber ueber scripts/dev/test_n8n_state.ps1
 # Get-TestRouteAgent (kein Paket im Treiber).
@@ -252,6 +253,11 @@ function Get-AgentRouting($Manifests) {
     $claimed = @{}
     foreach ($m in $Manifests) {
         $pkg = [string]$m.Json.name
+        $runtime = 'n8n'
+        if ($m.Json.PSObject.Properties.Name -ccontains 'runtime') {
+            if ([string]$m.Json.runtime -ceq 'kern') { $runtime = 'kern' }
+            else { $errors.Add("$($m.Path): runtime '$($m.Json.runtime)' unbekannt (erlaubt: kern; fehlt = n8n).") }
+        }
         foreach ($a in @($m.Json.provides.agents)) {
             if ($null -eq $a) { continue }
             if ($a -is [string]) {
@@ -323,9 +329,41 @@ function Get-AgentRouting($Manifests) {
 
             $entries += [pscustomobject]@{
                 Name = $name; Description = $desc; Order = [int]$a.order
-                Package = $pkg; FallbackFor = $kinds; Audience = $aud
+                Package = $pkg; FallbackFor = $kinds; Audience = $aud; Runtime = $runtime
             }
         }
     }
     return @{ List = @($entries | Sort-Object Order, Name); Errors = @($errors); Warnings = @($warnings | Select-Object -Unique) }
+}
+
+# Abläufe des Grundpakets, die auch mit runtime 'kern' in n8n bleiben, bis der Eingang umzieht oder n8n geht: Verteiler samt Eingang, beide
+# Vermittler, die Zeitpläne an n8n-eigenen Teilen und deren Test-Starter core.cron_run. Dienste stehen nicht hier: Get-DoubleFormIssue
+# liest sie aus provides.services, denn Agenten in n8n rufen sie weiter.
+$KernStaysInN8n = @('agent.orchestrator.main_route', 'agent.sub_dispatch_agent', 'agent.sub_dispatch_tool', 'core.main_app_serve', 'core.sub_*',
+    'agent.advisor.cron_plan_rollout', 'core.cron_llm_probe', 'core.cron_import_llm_usage', 'core.cron_run')
+
+# Nie zwei Formen: Ein Paket mit runtime 'kern' hat keinen eigenen Ablauf mehr. Ein Test-Eingang zählt wie sein Ziel.
+# $WorkflowNames: Paket -> Namen seiner Abläufe. Rückgabe: ein Satz je Verstoß.
+function Get-DoubleFormIssue($Manifests, [hashtable]$WorkflowNames) {
+    foreach ($m in @($Manifests | Where-Object { [string]$_.Json.runtime -ceq 'kern' })) {
+        $services = @($m.Json.provides.services.PSObject.Properties | ForEach-Object { if ($_.Value -is [string]) { $_.Value } else { [string]$_.Value.workflow } })
+        foreach ($name in @($WorkflowNames[[string]$m.Json.name] | Where-Object { $_ })) {
+            $target = $name -creplace '\.test_harness$', ''
+            if ($services -ccontains $target -or @($KernStaysInN8n | Where-Object { $target -clike $_ }).Count) { continue }
+            "$($m.Path): runtime 'kern', aber der Ablauf '$name' liegt noch in n8n."
+        }
+    }
+}
+
+# Ziel eines Vermittler-Aufrufs mit fester workflow_id: ein vorhandener Ablauf; leer nur mit runtime 'kern' und der Datei des Agenten.
+# $KernAgents: '<paket>/<agent>' je Datei packages/<paket>/kern/agents/<agent>.ts. Rückgabe: der Verstoß oder nichts.
+function Get-DispatchTargetIssue($Bind, [string[]]$WorkflowIds, [string[]]$KernAgents) {
+    $id = [string]$Bind.workflow_id
+    if ($id) {
+        if ($WorkflowIds -cnotcontains $id) { "uebergibt workflow_id '$id', die im State nicht existiert." }
+    } elseif ([string]$Bind.runtime -cne 'kern') {
+        "uebergibt eine leere workflow_id ohne runtime 'kern'."
+    } elseif ($KernAgents -cnotcontains "$($Bind.package)/$($Bind.agent)") {
+        "nennt runtime 'kern', aber packages/$($Bind.package)/kern/agents/$($Bind.agent).ts fehlt."
+    }
 }

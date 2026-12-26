@@ -67,7 +67,8 @@
 #   (19) AGENTEN-ROUTING: provides.agents aller Manifeste inkl. core ueber die mit build.ps1 geteilte
 #       Funktion scripts/build/lib/agent_routing.ps1 — Pflicht-router_description (kein Agent ausser orchestrator
 #       ohne Routing-Wissen), agent.<x>-Verweise in Beschreibungen sind deklarierte Agenten, fallback_for
-#       (Liste, erlaubte Art, nicht am orchestrator, je Art hoechstens ein Agent). Selbst-Asserts.
+#       (Liste, erlaubte Art, nicht am orchestrator, je Art hoechstens ein Agent), runtime fehlt oder kern; mit kern liegt kein
+#       eigener Ablauf des Pakets mehr in n8n (Ausnahmen: $KernStaysInN8n, provides.services). Selbst-Asserts.
 #   (19b) ONBOARDING-REIHENFOLGE: die aus consumes abgeleitete Paket-Reihenfolge (Get-OnboardingPackageOrder, geteilt mit
 #       build.ps1) laesst sich bilden (kein Zyklus). Selbst-Asserts (Konsument nach Lieferant, Tie-Break, Zyklus).
 #   (20) UTF-8-PFLICHT BEI DB-ANLAGE: jede createdb / CREATE DATABASE / pg_createcluster / initdb-Anweisung
@@ -151,7 +152,7 @@ $wfIdDupes = @()   # Check 16(d): dieselbe id in zwei Dateien (z. B. Rename ohne
 foreach ($f in $wfFiles) {
     $j = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom) | ConvertFrom-Json
     if ($j.id -and $workflows.ContainsKey($j.id)) { $wfIdDupes += "$($j.id): $($workflows[$j.id].File) + $($f.Name)" }
-    if ($j.id) { $workflows[$j.id] = @{ Name = $j.name; Json = $j; File = $f.Name } }
+    if ($j.id) { $workflows[$j.id] = @{ Name = $j.name; Json = $j; File = $f.Name; Package = $f.Directory.Parent.Name } }
 }
 
 # Bekannte Functions: eine Datei pro fn (packages/*/db/migrations/R__fn_*.sql, Flyway-Repeatable) +
@@ -289,6 +290,8 @@ function Get-TriggerInput($WfJson) {
 # ---------------------------------------------------------------
 # Caller-Abdeckung sammeln fuer die Reverse-Warnung: targetId -> Set gelieferter Input-Keys
 $supplied = @{}
+. (Join-Path $RepoRoot 'scripts\build\lib\agent_routing.ps1')
+$kernAgents = @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\kern\agents\*.ts') | ForEach-Object { "$($_.Directory.Parent.Parent.Name)/$($_.BaseName)" })
 
 foreach ($id in $workflows.Keys) {
     $wf = $workflows[$id].Json
@@ -333,16 +336,13 @@ foreach ($id in $workflows.Keys) {
             $bindKeys = @()
             if ($bind) { $bindKeys = @($bind.PSObject.Properties | ForEach-Object { $_.Name }) }
 
-            # Vermittler-Kante: ruft ein Core-Workflow agent.sub_dispatch_agent mit einer festen workflow_id-Daten-Eingabe,
-            # ist das echte Ziel dieser Agent; sein Trigger muss die Eingaben kennen, die der Vermittler durchreicht
-            # (task/chat_id/call_depth). Ersetzt die statische Kante, die durch den Ausdrucks-Aufruf im Vermittler sonst
-            # verloren ginge (dort nur "ZIEL NICHT IM STATE"). Eine Ausdrucks-workflow_id (Test-Harness: Ziel kommt aus dem
-            # Request-Body) ist statisch nicht aufloesbar -> uebersprungen.
-            if ($targetId -and $workflows.ContainsKey($targetId) -and $workflows[$targetId].Name -eq 'agent.sub_dispatch_agent' -and $bind -and $bind.workflow_id -and -not "$($bind.workflow_id)".StartsWith("=")) {
+            # Vermittler-Kante: Das echte Ziel eines agent.sub_dispatch_agent-Aufrufs ist der Agent in workflow_id; der Ausdrucks-Aufruf im
+            # Vermittler zeigt es nicht. Eine workflow_id als Ausdruck (Test-Eingang, Netz) ist statisch nicht aufloesbar -> uebersprungen.
+            if ($targetId -and $workflows.ContainsKey($targetId) -and $workflows[$targetId].Name -eq 'agent.sub_dispatch_agent' -and -not "$($bind.workflow_id)".StartsWith("=")) {
                 $realId = "$($bind.workflow_id)"
-                if (-not $workflows.ContainsKey($realId)) {
-                    $errors.Add("VERMITTLER-ZIEL FEHLT: $wfName :: $($n.name) uebergibt workflow_id '$realId', die im State nicht existiert.")
-                } else {
+                $targetIssue = Get-DispatchTargetIssue $bind @($workflows.Keys) $kernAgents
+                if ($targetIssue) { $errors.Add("VERMITTLER-ZIEL FEHLT: $wfName :: $($n.name) $targetIssue") }
+                elseif ($realId) {
                     $rtin = Get-TriggerInput $workflows[$realId].Json
                     foreach ($k in @('task', 'chat_id', 'call_depth')) {
                         if ($null -ne $rtin -and $rtin -notcontains $k) {
@@ -1844,13 +1844,9 @@ if ($null -ne $coreMf -and $coreMf.PSObject.Properties.Name -contains 'monitor_a
 }
 
 # ---------------------------------------------------------------
-# (19) AGENTEN-ROUTING (Core-Prompt kennt kein Paket): provides.agents aller Manifeste inkl. core
-#      durch dieselbe Pruef-Funktion wie build.ps1 (scripts/build/lib/agent_routing.ps1 -> erlaubte
-#      fallback_for-Arten an einer Adresse): (a) Pflicht-router_description, (b) agent.<x> in einer Beschreibung
-#      ist deklariert (Verweis auf ein im Repo abwesendes Paket = Warnung; Beinahe-Treffer = Fehler), (c) fallback_for Liste/erlaubte Art/nicht am orchestrator/hoechstens ein Agent je Art.
-#      Der Build bricht bei denselben Verstoessen ab; hier die Meldung beim Commit + Selbst-Asserts.
+# (19) AGENTEN-ROUTING (Core-Prompt kennt kein Paket): Regeln im Kopf von lib/agent_routing.ps1; build.ps1 bricht bei denselben
+#      Verstoessen ab. ZWEI FORMEN meldet nur dieser Lint.
 # ---------------------------------------------------------------
-. (Join-Path $RepoRoot 'scripts\build\lib\agent_routing.ps1')
 $routingMfs = @(Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue | ForEach-Object {
     $mfr = Read-Manifest $_.Name
     if ($null -ne $mfr) { @{ Path = "packages/$($_.Name)/manifest.json"; Json = $mfr } }
@@ -1858,9 +1854,11 @@ $routingMfs = @(Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue |
 $routingRes = Get-AgentRouting $routingMfs
 foreach ($re in $routingRes.Errors)   { $errors.Add("AGENTEN-ROUTING: $re") }
 foreach ($rw in $routingRes.Warnings) { $warns.Add("AGENTEN-ROUTING: $rw") }
-# Selbst-Asserts: jeder synthetische Verstoss wird genau als Fehler erkannt (stirbt die Pruefung still,
-# waere Check 19 wertlos); der saubere Fall bleibt fehlerfrei.
-function New-SynthMf([string]$Agents) { @{ Path = 'synthetic'; Json = ('{"name":"zzp","provides":{"agents":[' + $Agents + ']}}' | ConvertFrom-Json) } }
+$wfByPackage = @{}
+foreach ($w in $workflows.Values) { $wfByPackage[$w.Package] = @($wfByPackage[$w.Package]) + $w.Name }
+foreach ($di in @(Get-DoubleFormIssue $routingMfs $wfByPackage)) { $errors.Add("ZWEI FORMEN: $di") }
+# Selbst-Asserts: Stirbt die Pruefung still, waere Check 19 wertlos.
+function New-SynthMf([string]$Agents, [string]$Top = '') { @{ Path = 'synthetic'; Json = ('{"name":"zzp",' + $Top + '"provides":{"services":{"a":"agent.tool_y","b":{"workflow":"agent.zzp.tool_x"}},"agents":[' + $Agents + ']}}' | ConvertFrom-Json) } }
 $synthOk = 'ok sentence. NOT for x -> agent.zzb.'
 $synth = @(
     @{ n = 'sauber';                 mfs = @((New-SynthMf ('{"name":"zza","router_description":"' + $synthOk + '","order":1,"fallback_for":["attachment"]},{"name":"zzb","router_description":"b","order":2}'))); want = 0 },
@@ -1871,6 +1869,7 @@ $synth = @(
     @{ n = 'fallback_for als String'; mfs = @((New-SynthMf '{"name":"zza","router_description":"a","order":1,"fallback_for":"attachment"}')); want = 1 },
     @{ n = 'fallback_for unbekannt';  mfs = @((New-SynthMf '{"name":"zza","router_description":"a","order":1,"fallback_for":["voice"]}')); want = 1 },
     @{ n = 'fallback_for doppelt beansprucht'; mfs = @((New-SynthMf '{"name":"zza","router_description":"a","order":1,"fallback_for":["attachment"]},{"name":"zzb","router_description":"b","order":2,"fallback_for":["attachment"]}')); want = 1 },
+    @{ n = 'runtime unbekannt'; mfs = @((New-SynthMf '{"name":"zza","router_description":"a","order":1}' '"runtime":"n8n",')); want = 1 },
     @{ n = 'fallback_for am orchestrator'; mfs = @((New-SynthMf '{"name":"orchestrator","router_description":"","order":0,"fallback_for":["attachment"]}')); want = 1 }
 )
 foreach ($sc in $synth) {
@@ -1880,12 +1879,20 @@ foreach ($sc in $synth) {
     $wantW = if ($sc.ContainsKey('warn')) { $sc.warn } else { 0 }
     if (@($res.Warnings).Count -ne $wantW) { $errors.Add("AGENTEN-ROUTING SELBST-ASSERT '$($sc.n)': erwartet $wantW Warnung(en), gefunden $(@($res.Warnings).Count) -- lib/agent_routing.ps1 defekt.") }
 }
+$mfN8n = New-SynthMf '{"name":"zza","router_description":"a","order":1}'
+$mfKern = New-SynthMf '{"name":"zza","router_description":"a","order":1}' '"runtime":"kern",'
+foreach ($sc in @(
+    @{ n = 'Runtime je Eintrag'; got = @($mfN8n, $mfKern | ForEach-Object { (Get-AgentRouting @($_)).List[0].Runtime }) -join ','; want = 'n8n,kern' },
+    @{ n = 'n8n mit Agenten-Ablauf'; got = @(Get-DoubleFormIssue @($mfN8n) @{ zzp = @('agent.zza') }).Count; want = 0 },
+    @{ n = 'kern mit Agenten-Ablauf, Test-Eingang, Zeitplan'; got = @(Get-DoubleFormIssue @($mfKern) @{ zzp = @('agent.zza', 'agent.zza.test_harness', 'agent.zzp.cron_z') }).Count; want = 3 },
+    @{ n = 'kern mit ausgenommenen Ablaeufen'; got = @(Get-DoubleFormIssue @($mfKern) @{ zzp = @('agent.orchestrator.main_route', 'agent.tool_y.test_harness', 'agent.zzp.tool_x', 'core.sub_zz') }).Count; want = 0 },
+    @{ n = 'Vermittler-Ziele'; want = '0,1,1,0,1'; got = @(@('W1', ''), @('W2', ''), @('', ''), @('', 'kern'), @('', 'kern', 'zzb') | ForEach-Object {
+        @(Get-DispatchTargetIssue ([pscustomobject]@{ workflow_id = $_[0]; runtime = $_[1]; package = 'zzp'; agent = ($_[2] ?? 'zza') }) @('W1') @('zzp/zza')).Count }) -join ',' })) {
+    if ([string]$sc.got -cne [string]$sc.want) { $errors.Add("AGENTEN-ROUTING SELBST-ASSERT '$($sc.n)': erwartet $($sc.want), gefunden $($sc.got) -- lib/agent_routing.ps1 defekt.") }
+}
 
 # ---------------------------------------------------------------
-# (19b) ONBOARDING-REIHENFOLGE (Menue/Weiter-Knopf): abgeleitet aus consumes (lib/agent_routing.ps1
-#      Get-OnboardingPackageOrder, dieselbe Funktion wie build.ps1). Die Repo-Manifeste muessen sich ordnen
-#      lassen (kein Zyklus). Selbst-Asserts: Konsument nach Lieferant, Gleichstand haushaltsweit vor per_user, dann
-#      Name; Zyklus wirft.
+# (19b) ONBOARDING-REIHENFOLGE (Menue/Weiter-Knopf); Gleichstand: haushaltsweit vor per_user, dann Name.
 # ---------------------------------------------------------------
 try { $null = Get-OnboardingPackageOrder $RepoRoot } catch { $errors.Add("ONBOARDING-REIHENFOLGE: $($_.Exception.Message)") }
 function New-SynthOnbMf([string]$Name, [string]$Body) { @{ Path = "synthetic/$Name"; Json = ('{"name":"' + $Name + '"' + $Body + '}' | ConvertFrom-Json) } }

@@ -353,13 +353,13 @@ _wire_telegram() {
   # kann dann getUpdates nutzen (Dev). Wartende Nachrichten verwirft nur ein Bot, der neu an dieser Installation ist
   # (APP_SECRET_CHANGED: Erstinstallation, Bot-Wechsel), sonst ginge verloren, was man waehrend eines Updates schreibt. Dazu gehoert
   # typeVersion 1.2 des Telegram-Triggers (agent.orchestrator.ps1). Bricht ein Lauf vor diesem Aufruf ab oder scheitert er dreimal, bleiben sie auch beim neuen Bot.
-  local body='{}' done_note='wartende Nachrichten bleiben'
-  if [ "${APP_SECRET_CHANGED:-0}" = 1 ]; then body='{"drop_pending_updates":true}'; done_note='neuer Bot: wartende Nachrichten verworfen'; fi
+  local body='{}' done_note='Nachrichten, die noch warten, kommen danach an'
+  if [ "${APP_SECRET_CHANGED:-0}" = 1 ]; then body='{"drop_pending_updates":true}'; done_note='neuer Bot, ältere Nachrichten an ihn wurden gelöscht'; fi
   if tg_api_curl "$TELEGRAM_BOT_TOKEN" deleteWebhook -fsS --max-time 10 --retry 2 --retry-connrefused -X POST -H 'content-type: application/json' \
        --data "$body" >/dev/null 2>&1; then
-    ok "Telegram-Webhook-State bereinigt (${done_note})."
+    ok "Verbindung zu Telegram vorbereitet (${done_note})."
   else
-    warn "Telegram deleteWebhook fehlgeschlagen — unkritisch."
+    warn "Verbindung zu Telegram nicht vorbereitet — unkritisch, der Bot meldet sich gleich selbst neu an."
   fi
 }
 

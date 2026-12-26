@@ -12,9 +12,10 @@
 # docker ist dort eine Attrappe (PATH): nichts wird wirklich gestartet. Braucht kein n8n und kein Netz.
 # Der Wegwerf-Container stammt aus dem master-Abbild des Arbeitsstands (baut das Abbild;
 # $env:N8NTEST_CONTAINER = eigener Projektname ist Pflicht; Container am Ende abgebaut).
-# Usage:  .\scripts\dev\runtime_test.ps1 [-Verbose]
+# Usage:  .\scripts\dev\runtime_test.ps1 [-Part 1|2] [-Verbose]
+#   -Part: nur dieser Teil (1 = alles ausser den Rueckweg-Faellen, 2 = nur sie, siehe cases.sh); ohne -Part alles.
 # Exit-Code = Anzahl Fehler.
-param([switch]$Verbose)
+param([ValidateSet('', '1', '2')][string]$Part = '', [switch]$Verbose)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -56,8 +57,11 @@ foreach ($pair in (@(@('provisioning', 'provisioning'), @('packages\core\locales
 }
 
 # cases.sh = die Betriebsart-Naht; seed_pipe_cases.sh = der Daten-Seed bricht an keiner Pipe mit fruehem Leser ab (141).
-foreach ($caseFile in @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh')) {
-    $r = Invoke-Native docker @('exec', $Container, 'bash', "$root/mock_runtime/$caseFile", $root)
+$caseFiles = if ($Part -eq '2') { @('cases.sh') } else { @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh') }
+foreach ($caseFile in $caseFiles) {
+    $caseArgs = @('exec', $Container, 'bash', "$root/mock_runtime/$caseFile", $root)
+    if ($Part -and $caseFile -eq 'cases.sh') { $caseArgs += $Part }
+    $r = Invoke-Native docker $caseArgs
     $lines = @($r.Output)
     foreach ($l in $lines) {
         if ($l -match '^PASS ') { if ($Verbose) { Write-Host "    [OK]   $($l.Substring(5))" -ForegroundColor DarkGray } }

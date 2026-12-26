@@ -622,13 +622,13 @@ const server = http.createServer((req, res) => {
     if (poison && poison.raw) { out.raw = poison.raw; out.why = 'shape-unreadable'; }
     else if (poison) { out.payload = poison; out.why = 'shape-poison'; }
     // Aufzeichnung (eine JSON-Zeile je Call; der Harness liest sie via `docker exec cat`).
-    // system_tail: die letzten Zeichen des System-Prompts (dort stehen die wechselnden Runtime-Flags, z. B.
+    // system_tail: die letzten Zeichen des System-Prompts (dort stehen die wechselnden Runtime-Flags vor der Sprachregel, z. B.
     // "persona: butler") -> real_ingress_test prueft gratis, dass ein Flag das Modell erreicht.
     const sysText = systemTextOf(body);
     logLine({ url: req.url, dialect: 'anthropic', conn, model: body ? body.model : null, offered: out.offered, task: out.task, decision: out.why, markers,
       replay_lost: out.replay_lost || [],                   // mock_route_test: zurueckgespielte Aufrufe ohne Angaben
       file_blocks: fileBlocks(body && body.messages),       // infra_test: wie viele verschiedene Dateien im Request stehen
-      system_tail: sysText.slice(-300),
+      system_tail: sysText.slice(-900),
       // Workflow-Kennung des Gateways (Kosten-Report): darf upstream NIE ankommen, weder als Kennzeile im Body noch
       // als Header -> llm_gateway_test + die Mock-Tiers pruefen beide Felder.
       wf_tag_seen: raw.indexOf('<<la-wf:') !== -1,

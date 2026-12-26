@@ -22,10 +22,12 @@
 #      eigene Datei shell_trap_cases.sh.
 # Braucht kein n8n, kein Docker und kein Netz.
 #
-# Usage: bash cases.sh <root>      Ausgabe je Fall "PASS <fall>" / "FAIL <fall>: <grund>"; Exit = Anzahl FAIL.
+# Usage: bash cases.sh <root> [1|2]   Teil 1 = alles ausser RW und RA, Teil 2 = nur RW und RA (sie dauern am laengsten), leer = alles.
+#        Ausgabe je Fall "PASS <fall>" / "FAIL <fall>: <grund>"; Exit = Anzahl FAIL.
 # shellcheck disable=SC2016,SC2329,SC1003,SC2034,SC2015,SC2030,SC2031  # Windows-Pfade mit Backslash am Ende; Env-Prefixe fuer Funktionen; Pruef-Ausdruecke stehen bewusst in einfachen Quotes (eval im Fall); Attrappen-Funktionen ruft der Lib-Code
 set -uo pipefail
-ROOT="$1"
+ROOT="$1"; PART="${2:-}"
+case "$PART" in ''|1|2) ;; *) printf 'FAIL setup: unbekannter Teil %s\n' "$PART"; exit 1 ;; esac
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 GUM_DISABLE=1
 fails=0
 pass() { printf 'PASS %s\n' "$1"; }
@@ -175,6 +177,17 @@ export PATH="$W/bin:$PATH" STUB_LOG="$W/log"
 . "$ROOT/provisioning/lib/release_inputs.sh"
 # Abbruch statt exit: die laeuft in den Faellen in einer Subshell.
 die() { printf 'DIE: %s\n' "$*" >&2; exit 1; }
+rollback_cases() { . "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"; . "$(dirname "${BASH_SOURCE[0]}")/rollback_abort_cases.sh"; }
+if [ "$PART" = 2 ]; then   # was die Abschnitte davor sonst schon geladen und gesetzt haben
+  # shellcheck source=/dev/null
+  for f in master_swap upgrade_guard backup_cli update_runner fetch_release; do . "$ROOT/provisioning/lib/$f.sh"; done
+  # hand-injected: Abbilder wie in Abschnitt S; im Verbund setzt sie compose.yml, das echte laufende gibt rw_bash je Fall vor
+  export LIFEAGENTS_RUNTIME=compose LA_PROJECT=lifeagents LA_MASTER_IMAGE=reg.example/master@sha256:aaaa LA_PROBE_IMAGE=busybox:test \
+    LIFEAGENTS_UPDATE_LOCK="$W/upd.lock" LIFEAGENTS_DIR="$W/etc" N8N_ENV_FILE="$W/n8n.env" UNATTENDED=1 \
+    LA_N8N_IMAGE=n8nio/n8n:neu LA_PG_IMAGE=postgres:17@neu PG_VERSION=17
+  SWAP_DIR="$W/swap"; SWAP_STATE="$SWAP_DIR/state"; mkdir -p "$SWAP_DIR" "$LIFEAGENTS_DIR"
+  rollback_cases; exit "$fails"
+fi
 
 # ---------------------------------------------------------------------------- A: Antwort-Datei
 P="$W/pwned"
@@ -2573,8 +2586,7 @@ eq IK.offener-wechsel-und-merkzettel 'busybox:1.37@sha256:b1 m:new m:old m:older
 # ---------------------------------------------------------------------------- IP: alte eigene Abbilder aufraeumen
 . "$(dirname "${BASH_SOURCE[0]}")/images_cases.sh"
 # ---------------------------------------------------------------------------- RW: Rueckweg nach einem wiederholten Update
-. "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"
-. "$(dirname "${BASH_SOURCE[0]}")/rollback_abort_cases.sh"
+[ "$PART" = 1 ] || rollback_cases
 # ---------------------------------------------------------------------------- CL: Befehl in Meldungen
 # Eine Adresse (rt_master_cli_hint): `docker exec -i <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage
 # (rollback/reconfigure brechen mit nur -i ab). Der Runner gibt beide Formen an core.fn_update_report mit.

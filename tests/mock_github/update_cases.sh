@@ -61,7 +61,7 @@ case "$sc" in
            result_set failed_packages Finanzen; result_set reason_code package; result_set status partial ;;
   held)    result_set missing_keys 'Anthropic (ANTHROPIC_API_KEY)'; result_set changed false; result_set status held ;;
   fail|fail_ohne) if [ "$sc" = fail ]; then result_set backup /tmp/upd_test/vorher.gpg   # wie echt: der Merkzettel bleibt offen (Fall 9 raeumt ihn)
-             printf 'FROM_RELEASE=v9.9.8\nFROM_MASTER_IMAGE=%s\n' "$LA_MASTER_IMAGE" > /var/lib/lifeagents/upgrade.pending; fi
+             printf 'FROM_RELEASE=v9.9.8\nFROM_MASTER_IMAGE=%s\n' "$LA_MASTER_IMAGE" > /var/lib/lifeagents/upgrade.pending; else result_set backup ''; fi   # leer = es gibt keine (_upg_backup_recorded)
            result_set changed true; result_set stage workflows; die "Workflow-Import fehlgeschlagen (Test)" ;;
 esac
 STUB

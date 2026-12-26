@@ -4,6 +4,8 @@
 # darin auf 127.0.0.1:5432, die Attrappen für Claude und Telegram startet der Test selbst. Das Repo ist nur lesbar eingehängt und wird
 # zuerst nach /work kopiert: Aus dem eingehängten Ordner braucht ein Dienst-Start unter Last mehr als die 20 s der Tests. Die Module liegen in
 # /node_modules, Node findet sie von /work aus durch die Suche nach oben. Kein Aufruf an ein echtes Modell oder an Telegram.
+# Das Abbild ist die Stufe "node" aus master.Dockerfile (mit npm, im Spiegel der CI). Nicht Alpine: typescript bringt je Plattform ein eigenes
+# Programm mit, ohne Fassung für musl.
 # Usage:
 #   $env:DBTEST_CONTAINER='<name>'; $env:DBTEST_PG_PORT='<port>'; .\scripts\bootstrap_test_db.ps1
 #   .\provisioning\kern\test.ps1                      # Typprüfung, dann alle Tests; ein Typfehler beendet den Lauf
@@ -12,8 +14,8 @@
 #                                                     # je Datei gezählt und halten den Lauf nicht auf
 #   .\provisioning\kern\test.ps1 -Only cases -Name 'falsches Werkzeug'   # davon nur Tests, deren Titel auf den regulären Ausdruck passt
 # Umgebung: DBTEST_PG_DATABASE (Vorlage für die Klone, Standard lifeagents_dbtest).
-# Exit: 0 = alles grün; 2 = kein Test passt auf -Only; 97 = Kopieren oder npm ci gescheitert; sonst der Code von tsc bzw. node --test;
-#       throw = die Test-Datenbank läuft nicht.
+# Exit: 0 = alles grün; 2 = kein Test passt auf -Only; 97 = Kopieren oder npm ci (drei Versuche) gescheitert; sonst der Code von tsc bzw. node --test;
+#       throw = die Test-Datenbank läuft nicht oder das Abbild fehlt.
 param([string[]]$Only, [string]$Name, [switch]$Check)
 
 $ErrorActionPreference = 'Stop'
@@ -38,12 +40,22 @@ if (-not $Check -and $files.Count -eq 0) {
     exit 2
 }
 
+$dockerfile = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/compose/master.Dockerfile'))
+$image = [regex]::Match($dockerfile, '(?m)^FROM (node:24-bookworm-slim@sha256:[0-9a-f]{64}) AS node\r?$').Groups[1].Value
+if (-not $image) { throw 'Stufe "node" (node:24-bookworm-slim mit Digest) in provisioning/compose/master.Dockerfile nicht gefunden' }
+. (Join-Path $RepoRoot 'scripts/lib/ci_retry.ps1')
+Install-DockerImage $image
+
 $run = [guid]::NewGuid().ToString('n').Substring(0, 8)
 $inner = @'
 set -u
 mkdir /work && tar -C /repo --exclude=./.git --exclude=./.claude --exclude=./.local -cf /tmp/repo.tar . && tar -C /work -xf /tmp/repo.tar && rm /tmp/repo.tar || exit 97
 cp /work/provisioning/kern/package.json /work/provisioning/kern/package-lock.json / && cd / || exit 97
-npm ci --ignore-scripts --no-audit --no-fund --loglevel=error || exit 97
+try=1
+until npm ci --ignore-scripts --no-audit --no-fund --loglevel=error; do
+  [ "$try" -ge 3 ] && exit 97
+  try=$((try + 1)); sleep 5
+done
 cd /work/provisioning/kern
 /node_modules/.bin/tsc -p . --noEmit --pretty false > /tmp/tsc.txt 2>&1
 rc=$?
@@ -66,7 +78,7 @@ $dockerArgs = @('run', '--rm', '--name', "kern-test-$run", '--memory', '768m',
 if (-not $Check) { $dockerArgs += @('--network', "container:$Container") }
 $nodeArgs = @(if ($Name) { "--test-name-pattern=$Name" }) + $files
 try {
-    docker @dockerArgs node:24-slim sh -c $inner sh @nodeArgs
+    docker @dockerArgs $image sh -c $inner sh @nodeArgs
     $code = $LASTEXITCODE
 } finally {
     # Klone eines abgebrochenen Laufs; ein sauberer Lauf hat seine schon gelöscht.

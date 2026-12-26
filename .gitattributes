@@ -13,6 +13,7 @@ provisioning/** text eol=lf
 # tests/mock_telegram/server.js runs under Node IN the Debian test container — keep LF like the rest.
 *.js   text eol=lf
 *.mjs  text eol=lf
+*.ts   text eol=lf
 *.json text eol=lf
 *.jsonc text eol=lf
 *.sql  text eol=lf
@@ -51,6 +52,9 @@ docs/config_catalog.md merge=union
 # Start-App (Tauri): gehoert nicht in das Server-Release (git archive), das der Installer auf dem Rechner/LXC auspackt;
 # DMG und Setup baut desktop.yml/release.yml aus dem Baum. Symbole sind binaer (provisioning/** oben waere sonst Text).
 provisioning/desktop/** export-ignore
+# Tests des Kerns: laufen nur aus dem Repo (provisioning/kern/test.ps1).
+provisioning/kern/test/** export-ignore
+provisioning/kern/test.ps1 export-ignore
 *.icns binary
 *.ico binary
 # Pruefwert des Bot-Profilbilds (scripts/dev/render_bot_profile.ps1) -- LF wie der Rest des Baums.

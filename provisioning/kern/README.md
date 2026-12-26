@@ -9,6 +9,7 @@ Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Sch
 | `src/types.ts` | Typen und Definitions-Helfer; das Einzige, was ein Paket von hier einbindet |
 | `src/main.ts` | Zusammenbau (`assemble`), Start und Stopp |
 | `src/config.ts` | alle Einstellungen aus der Umgebung |
+| `package-lock.json`, `THIRD_PARTY_LICENSES` | feste Fassungen der npm-Pakete und ihre Lizenztexte, siehe „npm-Pakete“ |
 | `test/` | Tests, dazu Muster-Pakete und Muster-Fälle unter `test/fixtures/` |
 | `packages/<pkg>/kern/{agents,tools,crons}` | was ein Paket beiträgt; der Dateiname ist der Schlüssel, `lib/` wird nicht geladen |
 | `packages/core/kern/lib/` | gemeinsame Hilfsdateien; die einzigen, die auch ein anderes Paket einbinden darf |
@@ -27,6 +28,14 @@ Vorbild: `packages/career/kern/` (Lesen, Schreiben, Zeitplan) und `test/fixtures
 5. In `tools` des Agenten eintragen (`use: '<pkg>:<name>'`) und einen Test schreiben, Vorbild `test/career.test.ts`. Solange das Paket noch in n8n läuft, braucht jede neue Datei eine Zeile in `test/fixtures/source_state.json` (Kopf von `test/source_drift.test.ts`).
 
 Ein Fehler in einer Definition schaltet nur dieses Teil ab; `GET /health` zählt ihn unter `problems`, das Protokoll nennt ihn als `definition_problem`, und der Owner bekommt beim Start eine Meldung.
+
+## npm-Pakete
+
+`package.json` nennt genaue Fassungen, installiert wird nur mit `npm ci --ignore-scripts`. Zur Laufzeit ist kein Paket erlaubt, das es je Plattform anders gibt. Nach jeder Änderung an der Sperrdatei die Lizenz-Hinweise neu erzeugen, `test/supply_chain.test.ts` prüft beides:
+
+```powershell
+docker run --rm -v "${PWD}/provisioning/kern:/kern" -w /tmp node:24-bookworm-slim sh -c 'cp /kern/package*.json . && npm ci --ignore-scripts --omit=dev && node /kern/licenses.mjs . /kern/THIRD_PARTY_LICENSES'
+```
 
 ## Testen
 

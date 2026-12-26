@@ -184,12 +184,13 @@ _upg_snapshot() {
   return 1
 }
 
-# _upg_stop_n8n — n8n anhalten (idempotent).
+# _upg_stop_n8n — n8n und danach den Dienst kern anhalten (idempotent); in dieser Reihenfolge geht keine neue Nachricht mehr an ihn.
 _upg_stop_n8n() {
   if svc_is_active n8n; then
     log "n8n für das Update anhalten ..."
     svc_stop n8n
   fi
+  kern_stop
 }
 
 # upgrade_detect — 0, wenn dieser Lauf geschuetzt tauschen muss (fuellt UPGRADE_CHANGES). Vor install_postgres rufen.
@@ -238,7 +239,7 @@ upgrade_prepare() {
     UPGRADE_CHANGES="$(_upg_changes)"
     warn "Ein früheres Update wurde nicht abgeschlossen — setze es fort (Sicherung: ${backup:-keine})."
     if [ -z "$UPGRADE_CHANGES" ] && { [ "$swapping" = 1 ] || [ "$old" = 1 ]; }; then   # alles schon getauscht -> nur Neustart + Pruefung
-      _upg_backup_recorded "$backup"; _upg_mark_swapping "$old"; return 0
+      _upg_backup_recorded "$backup"; _upg_mark_swapping "$old"; kern_stop; return 0   # sonst liefe er mit altem Code weiter
     fi
     _upg_drain; _upg_stop_n8n
     # Damals ohne Schluessel, inzwischen mit -> jetzt doch sichern (der Merkzettel bekommt den Pfad nachgetragen).
@@ -284,6 +285,7 @@ upgrade_prepare() {
   else
     rm -f "$UPGRADE_MARKER"
     svc_start n8n || true
+    kern_start
     if svc_is_active n8n; then
       result_set changed false
       die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, es wurde nichts getauscht (n8n läuft weiter in Version ${from}). Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"

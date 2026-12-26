@@ -36,6 +36,7 @@ case "$1 ${2:-}" in
       *Config.Image*'|'*-n8n) [ -n "${RW_N8N_IMG:-}" ] || exit 1; echo "$RW_N8N_IMG" ;;
       *Config.Image*'|'*-postgres) [ -n "${RW_PG_IMG:-}" ] || exit 1; echo "$RW_PG_IMG" ;;
       *State.Running*'|'*-n8n) [ "$(cat "$RW/n8n")" = an ] && echo true || echo false ;;
+      *State.Running*'|'*-kern) [ "$(cat "$RW/kern" 2>/dev/null)" = an ] && echo true || echo false ;;   # RW_KERN_FEST = laesst sich nicht anhalten (stopp: neu starten geht)
       *State.Running*'|'*-postgres) [ "$(cat "$RW/pg")" = an ] && echo true || echo false ;;
       *) exit 1 ;;
     esac; exit 0 ;;
@@ -45,8 +46,11 @@ case "$1 ${2:-}" in
     case " $* " in
       *' stop '*n8n*) echo aus > "$RW/n8n" ;;
       *' start '*n8n*) [ -n "${RW_N8N_DEAD:-}" ] || echo an > "$RW/n8n" ;;
+      *' stop kern '*) [ ! -e "$RW/kern" ] || [ -n "${RW_KERN_FEST:-}" ] || echo aus > "$RW/kern" ;;
+      *' start kern '*) [ ! -e "$RW/kern" ] || echo an > "$RW/kern" ;;
       *' start '*postgres*|*' up '*postgres*) [ -z "${RW_PG_KOMMT:-}" ] || { echo an > "$RW/pg"; case " $* " in *' up '*) echo neu ;; *) echo alt ;; esac >> "$RW/pg.start"; } ;;
     esac; exit 0 ;;
+  "restart lifeagents-kern") [ "${RW_KERN_FEST:-stopp}" = stopp ] || exit 1; if [ -s "$LA_KERN_DIR/kern.env" ]; then echo an; else echo aus; fi > "$RW/kern"; exit 0 ;;
   "run -d")   # der Helfer des master-Wechsels: am Ende laeuft das Ziel, oder (RW_HELFER=zurueck) wieder der Ausgang; tot = er startet nicht
     [ "${RW_HELFER:-}" != tot ] || exit 1
     s="$RW/swap/state"; to="$(sed -n 's/^TO=//p' "$s")"
@@ -63,7 +67,7 @@ UPGRADE_BACKUP_DIR="$RW/bk"; RB_NOTE="$RW/state/rollback.pending"; N8N_DB_NAME=n
 lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }
 for f in require_root update_lock_acquire load_install_env schema_baseline_guard reach_prepare apply_db_timezone _ask_initial_packages \
          derive_network_config telegram_webhook_preflight _preflight_summary prepare_n8n_env install_llm_gateway \
-         install_card_renderer ensure_lifeagents_dir wf_index_build register_package seed_data menus_defer_begin inject_credentials \
+         install_card_renderer install_kern ensure_lifeagents_dir wf_index_build register_package seed_data menus_defer_begin inject_credentials \
          _wf_live_versions deploy_workflows _packages_to_process activate_inactive_workflows menus_flush install_release_keyring \
          drop_legacy_repo_token reach_converge owner_connect_guided display_install_recap _recap_backup_kit heartbeat_record \
          n8n_patches_prune images_prune_own pg_wait_ready _upg_drain _upg_carry_backup_keys rt_image_ensure rt_target_images \

@@ -98,8 +98,9 @@ $$;
 --   Ein Wort aus dem Namen des Empfaengers (p_payee) unterscheidet seine Zahlungen nicht. p_named = Name steht im Zeilentext.
 CREATE OR REPLACE FUNCTION finance.fn_statement_key_rank(p_rp int, p_named boolean, p_mandate text, p_repeated boolean,
                                                          p_payee text, p_text text, p_rivals int[])
-RETURNS int LANGUAGE sql STABLE AS $$
-    WITH z AS (
+RETURNS int LANGUAGE plpgsql STABLE AS $$   -- plpgsql: fn_is_tax_payment wird erst danach geladen
+BEGIN
+    RETURN (WITH z AS (
         SELECT r.id, EXISTS (SELECT 1 FROM regexp_split_to_table(r.name, '\s+') w
                              WHERE finance.fn_statement_names(w, p_text) AND NOT finance.fn_statement_names(w, COALESCE(p_payee, ''))) AS genannt,
                ARRAY(SELECT k.key_value FROM finance.recurring_payment_keys k
@@ -111,5 +112,6 @@ RETURNS int LANGUAGE sql STABLE AS $$
                                        AND (p_repeated OR (a.genannt AND NOT e.genannt) OR (finance.fn_is_tax_payment(e.id) AND finance.fn_is_tax_payment(a.id)))) THEN 0
                 WHEN p_named AND (e.genannt OR p_rivals = '{}') THEN 1
                 ELSE 2 END
-    FROM z e WHERE e.id = p_rp;
+    FROM z e WHERE e.id = p_rp);
+END;
 $$;

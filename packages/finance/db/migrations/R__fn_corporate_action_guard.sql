@@ -3,7 +3,8 @@
 --   Die Stueck-Aenderung eines Splits steht fest in seiner Buchung (Bestand davor x Verhaeltnis). Ein Kauf, Verkauf oder Storno davor
 --   machte sie falsch. Gefragt von jeder fn, die Buchungen mit Stuecken schreibt oder loescht, vor ihrem ersten Write.
 --   Der Grund nennt den ganzen Rueckweg in Reihenfolge: spaetere Verkaeufe, die ohne die Massnahme nicht gedeckt waeren, dann die
---   Massnahmen, juengste zuerst; danach alles neu buchen.
+--   Massnahmen, juengste zuerst; danach alles neu buchen. Gedeckt sein muss jeder Verkauf nach jedem Schritt, nicht nur am Ende: Zwei
+--   gegenlaeufige Splits heben sich auf, dazwischen liegen aber viel weniger Stuecke im Depot.
 --   Eingabe: p_holding (NULL = neue Position, nie gesperrt), p_date (Tag der Buchung), p_void (Buchungen, die geloescht werden).
 --   Steht in p_void selbst eine Massnahme der Position, sperren jede spaetere Massnahme und Verkaeufe, die sie brauchen; sonst
 --   sperren Massnahmen nach p_date, die den Bestand aendern (nicht Abspaltung, nicht reiner Kennungswechsel).
@@ -17,9 +18,10 @@ RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_own   finance.corporate_actions%ROWTYPE;
     v_acts  INT[];
-    v_skip  INT[];      -- faellt weg: p_void, die Massnahmen und der Rest ihrer Gruppen (Barausgleich)
+    v_step  INT[];      -- ein Schritt: eine Massnahme samt ihrer Gruppe (Barausgleich), zuletzt p_void
+    v_skip  INT[] := '{}';   -- bis zu diesem Schritt weg
     v_sells INT[] := '{}';
-    v_run   NUMERIC := 0;
+    v_run   NUMERIC;
     v_t     RECORD;
     v_ids   INT[];
     v_chain TEXT;
@@ -38,16 +40,26 @@ BEGIN
         IF v_acts IS NULL THEN RETURN NULL; END IF;
     END IF;
 
-    v_skip := p_void || ARRAY(SELECT g.id FROM finance.transactions g
-                              WHERE g.group_id IN (SELECT t.group_id FROM finance.transactions t WHERE t.id = ANY(v_acts)));
-    FOR v_t IN SELECT t.id, t.shares, t.transaction_date FROM finance.transactions t
-               WHERE t.holding_id = p_holding AND t.shares IS NOT NULL AND t.id <> ALL (v_skip)
-               ORDER BY t.transaction_date, (t.category::text = 'corporate_action') DESC, t.id LOOP
-        IF v_run + v_t.shares < 0 AND v_t.transaction_date >= COALESCE(v_own.action_date, p_date) THEN
-            v_sells := v_sells || v_t.id;
-        ELSE
-            v_run := v_run + v_t.shares;
-        END IF;
+    FOR v_step IN
+        SELECT x.ids FROM (
+            SELECT c.action_date AS d, c.transaction_id AS id, ARRAY(SELECT g.id FROM finance.transactions g WHERE g.group_id = t.group_id) AS ids
+            FROM finance.corporate_actions c JOIN finance.transactions t ON t.id = c.transaction_id WHERE c.transaction_id = ANY(v_acts)
+            UNION ALL SELECT '-infinity', 0, p_void) x
+        ORDER BY x.d DESC, x.id DESC
+    LOOP
+        v_skip := v_skip || v_step;
+        v_run  := 0;
+        FOR v_t IN SELECT t.id, t.shares, t.transaction_date FROM finance.transactions t
+                   LEFT JOIN finance.corporate_actions c ON c.transaction_id = t.id
+                   WHERE t.holding_id = p_holding AND t.shares IS NOT NULL AND t.id <> ALL (v_skip || v_sells)
+                   -- am selben Tag: Massnahme vor Kauf und Verkauf, wertlos ausgebucht zuletzt (nimmt den ganzen Tag mit)
+                   ORDER BY t.transaction_date, (c.kind = 'write_off') IS TRUE, (t.category::text = 'corporate_action') DESC, t.id LOOP
+            IF v_run + v_t.shares < 0 AND v_t.transaction_date >= COALESCE(v_own.action_date, p_date) THEN
+                v_sells := v_sells || v_t.id;
+            ELSE
+                v_run := v_run + v_t.shares;
+            END IF;
+        END LOOP;
     END LOOP;
     v_ids := ARRAY(SELECT t.id FROM finance.transactions t WHERE t.id = ANY(v_sells || v_acts)
                    ORDER BY t.transaction_date DESC, (t.category::text = 'corporate_action'), t.id DESC);

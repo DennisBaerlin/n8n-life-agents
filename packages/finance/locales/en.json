@@ -1310,6 +1310,8 @@
   "finance.note.corporate_savings_plan": "Your savings plan continues with the new identifier.",
   "finance.note.corporate_price_follows": "Until the next price arrives, the position shows “price to follow”.",
   "finance.note.corporate_price_watch": "If you watch this price with an alert, set it up again: the old high no longer fits.",
+  "finance.note.corporate_entered_later": "⚠️ {shares} units have a purchase date before {date} but were entered only afterwards. If those were already the new units, cancel: otherwise the split counts twice.",
+  "finance.note.corporate_other_depots": "The same security is also held here: {names}. It is still missing there. If I should enter it there too, tell me afterwards.",
   "finance.note.corporate_write_off": "You will then hold 0 shares. Your purchases stay in the history.",
   "finance.note.lots_corporate_action": "{name}: There was a stock split afterwards. Nothing changes here.",
   "finance.label.statement_corporate": "Changes without a purchase or sale",

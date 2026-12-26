@@ -153,9 +153,73 @@
     {
       "parameters": {
         "operation": "executeQuery",
+        "query": "=SELECT (SELECT jsonb_build_object('price', s.price * q.f, 'price_currency', s.price_currency, 'avg', CASE WHEN s.price IS NULL THEN s.avg_price * q.f END, 'currency', s.currency) FROM finance.fn_holding_price_status(ARRAY[(($1::jsonb)->>'holding_id')::int]) s CROSS JOIN LATERAL (SELECT COALESCE(finance.fn_parse_numeric_or_null($1::jsonb, 'ratio_old', false) / NULLIF(finance.fn_parse_numeric_or_null($1::jsonb, 'ratio_new', false), 0), 1) AS f) q WHERE ($1::jsonb)->>'kind' <> 'spin_off') AS ref, finance.fn_fx_rate_map() AS fx;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ holding_id: $('Find Holding').item.json.r.holding_id, kind: $('Start').item.json.kind, ratio_new: $('Start').item.json.ratio_new, ratio_old: $('Start').item.json.ratio_old }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        -420
+      ],
+      "id": "898719b9-561b-5156-a085-ff46d30ee314",
+      "name": "Load price reference",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "SfcrWDA4cwgCsa8T",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/SfcrWDA4cwgCsa8T",
+          "cachedResultName": "agent.finance.sub_resolve_yahoo_symbol"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "isin": "={{ $('Start').item.json.new_isin || ($('Start').item.json.new_symbol && $('Find Holding').item.json.r.isin) || '' }}",
+            "raw_symbol": "={{ $('Start').item.json.new_symbol || $('Find Holding').item.json.r.symbol }}",
+            "price_currency": "={{ ($('Find Holding').item.json.r.holding_currency || '').toUpperCase() }}",
+            "price_per_share": "={{ '' }}",
+            "provider_symbol": "={{ $('Start').item.json.new_symbol }}",
+            "try_symbols": "={{ '' }}",
+            "chat_id": "={{ $('Start').item.json.chat_id }}",
+            "ref_price": "={{ (($('Load price reference').item.json.ref || {})).price != null ? String((($('Load price reference').item.json.ref || {})).price) : '' }}",
+            "ref_currency": "={{ (($('Load price reference').item.json.ref || {})).price_currency || '' }}",
+            "cost_price": "={{ Number((($('Load price reference').item.json.ref || {})).avg) > 0 ? String((($('Load price reference').item.json.ref || {})).avg) : '' }}",
+            "cost_currency": "={{ (($('Load price reference').item.json.ref || {})).currency || '' }}",
+            "fx_rates": "={{ JSON.stringify($('Load price reference').item.json.fx || {}) }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        -220
+      ],
+      "id": "4805bb89-ad79-51b2-9aae-5158abeaec7a",
+      "name": "Resolve Yahoo symbol"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
         "query": "=SELECT core.fn_dry_run('finance.fn_book_corporate_action(jsonb)'::regprocedure, $1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ holding_id: $('Find Holding').item.json.r.holding_id, kind: $('Start').item.json.kind, action_date: $('Start').item.json.action_date, ratio_new: $('Start').item.json.ratio_new, ratio_old: $('Start').item.json.ratio_old, new_isin: $('Start').item.json.new_isin, new_name: $('Start').item.json.new_name, new_symbol: $('Start').item.json.new_symbol, new_shares: $('Start').item.json.new_shares, cash_amount: $('Start').item.json.cash_amount }) }}"
+          "queryReplacement": "={{ JSON.stringify({ holding_id: $('Find Holding').item.json.r.holding_id, kind: $('Start').item.json.kind, action_date: $('Start').item.json.action_date, ratio_new: $('Start').item.json.ratio_new, ratio_old: $('Start').item.json.ratio_old, new_isin: $('Start').item.json.new_isin, new_name: $('Start').item.json.new_name, new_symbol: ($('Start').item.json.new_symbol || (($('Start').item.json.kind === 'split' || $('Start').item.json.kind === 'isin_change') && $('Start').item.json.new_isin && $('Resolve Yahoo symbol').item.json.adoptable === true ? $('Resolve Yahoo symbol').item.json.provider_symbol : '')), new_shares: $('Start').item.json.new_shares, cash_amount: $('Start').item.json.cash_amount }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -255,9 +319,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'transaction_id')::int AS transaction_id, (r->>'holding_id')::int AS holding_id, (r->>'shares_before')::numeric AS shares_before, (r->>'shares_after')::numeric AS shares_after, (r->>'avg_before')::numeric AS avg_before, (r->>'avg_after')::numeric AS avg_after, (r->>'settlement_balance')::numeric AS settlement_balance, (r->>'settlement_change')::numeric AS settlement_change FROM finance.fn_book_corporate_action(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'transaction_id')::int AS transaction_id, (r->>'holding_id')::int AS holding_id, (r->>'shares_before')::numeric AS shares_before, (r->>'shares_after')::numeric AS shares_after, (r->>'avg_before')::numeric AS avg_before, (r->>'avg_after')::numeric AS avg_after, (r->>'settlement_balance')::numeric AS settlement_balance, (r->>'settlement_change')::numeric AS settlement_change, r->'other_depots' AS other_depots FROM finance.fn_book_corporate_action(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ holding_id: $('Find Holding').item.json.r.holding_id, kind: $('Start').item.json.kind, action_date: $('Start').item.json.action_date, ratio_new: $('Start').item.json.ratio_new, ratio_old: $('Start').item.json.ratio_old, new_isin: $('Start').item.json.new_isin, new_name: $('Start').item.json.new_name, new_symbol: $('Start').item.json.new_symbol, new_shares: $('Start').item.json.new_shares, cash_amount: $('Start').item.json.cash_amount, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ holding_id: $('Find Holding').item.json.r.holding_id, kind: $('Start').item.json.kind, action_date: $('Start').item.json.action_date, ratio_new: $('Start').item.json.ratio_new, ratio_old: $('Start').item.json.ratio_old, new_isin: $('Start').item.json.new_isin, new_name: $('Start').item.json.new_name, new_symbol: ($('Start').item.json.new_symbol || (($('Start').item.json.kind === 'split' || $('Start').item.json.kind === 'isin_change') && $('Start').item.json.new_isin && $('Resolve Yahoo symbol').item.json.adoptable === true ? $('Resolve Yahoo symbol').item.json.provider_symbol : '')), new_shares: $('Start').item.json.new_shares, cash_amount: $('Start').item.json.cash_amount, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -282,7 +346,7 @@
             {
               "id": "830bd6f2-36b2-50b0-9feb-288e904a59c4",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.book_corporate_action', card_kind: 'change', lines: [ { label: 'finance.label.position', kind: 'tpl', value: ('finance.tpl.name_symbol'), params: { name: ($('Find Holding').item.json.r.name), symbol: ($('Find Holding').item.json.r.symbol) } } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.book_corporate_action', card_kind: 'change', lines: [ { label: 'finance.label.position', kind: 'tpl', value: ('finance.tpl.name_symbol'), params: { name: ($('Find Holding').item.json.r.name), symbol: ($('Find Holding').item.json.r.symbol) } }, (($('Start').item.json.kind !== 'write_off' && ($('Start').item.json.new_isin || $('Start').item.json.new_symbol) && !$('Resolve Yahoo symbol').item.json.adoptable) ? { kind: 'note', value: 'finance.note.quote_symbol_unverified' } : null) ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -588,6 +652,12 @@
             },
             {
               "id": "be367696-2a4e-54ca-9f9b-8264ab90039a",
+              "name": "other_depots",
+              "value": "={{ $('Book corporate action (atomic)').item.json.other_depots || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "1a481747-acc6-50a0-ae43-61e4bd314c07",
               "name": "price_status",
               "value": "={{ $('Price status').item.json.st || {} }}",
               "type": "object"
@@ -607,7 +677,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Aktiensplit, neue Kennung, Abspaltung, wertlos ausgebucht**\n\nDie Bank ändert die Stückzahl, ohne dass gekauft oder verkauft wurde. Find Holding sucht die Position (unbekannt oder mehrdeutig -> candidates, keine Karte). Dry run = fn_book_corporate_action, immer zurückgerollt: Er rechnet Stück und Einstand und liefert die Kartenzeilen; eine Ablehnung kommt mit Grund an den Agenten, ohne Karte.",
+        "content": "## DB-Automatik\n**Aktiensplit, neue Kennung, Abspaltung, wertlos ausgebucht**\n\nDie Bank ändert die Stückzahl, ohne dass gekauft oder verkauft wurde. Find Holding sucht die Position (unbekannt oder mehrdeutig -> candidates, keine Karte). Dry run = fn_book_corporate_action, immer zurückgerollt: Er rechnet Stück und Einstand und liefert die Kartenzeilen; eine Ablehnung kommt mit Grund an den Agenten, ohne Karte. Davor prüft Resolve Yahoo symbol das Kurs-Kürzel zur neuen ISIN wie bei set_holding (Vergleich = letzter Kurs mal alt : neu); ohne sicheren Treffer warnt die Karte, und nach einem Umtausch wird das alte Kürzel nicht weiter abgefragt.",
         "height": 280,
         "width": 520,
         "color": 4
@@ -666,7 +736,7 @@
         [
           {
             "index": 0,
-            "node": "Dry run",
+            "node": "Load price reference",
             "type": "main"
           }
         ],
@@ -772,6 +842,28 @@
           {
             "index": 0,
             "node": "Booking rejected",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Load price reference": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Resolve Yahoo symbol",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Resolve Yahoo symbol": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Dry run",
             "type": "main"
           }
         ]

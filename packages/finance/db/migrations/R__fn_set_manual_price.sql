@@ -67,7 +67,7 @@ BEGIN
     INSERT INTO finance.market_prices (symbol, price, currency, as_of, source)
     VALUES (v_h.symbol, v_price, v_ccy, v_date, finance.fn_manual_rate_source())
     ON CONFLICT (symbol, as_of)
-    DO UPDATE SET price = EXCLUDED.price, currency = EXCLUDED.currency, source = EXCLUDED.source, updated_at = now();
+    DO UPDATE SET price = EXCLUDED.price, currency = EXCLUDED.currency, source = EXCLUDED.source, traded_on = NULL, updated_at = now();
 
     SELECT hp.status INTO v_last FROM finance.fn_holding_prices() hp WHERE hp.holding_id = v_h.id;
     RETURN jsonb_build_object('ok', true, 'holding_id', v_h.id, 'symbol', v_h.symbol, 'price', v_price, 'currency', v_ccy,

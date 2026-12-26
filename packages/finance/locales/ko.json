@@ -1310,6 +1310,8 @@
   "finance.note.corporate_savings_plan": "적립식 투자는 새 식별 번호로 계속됩니다.",
   "finance.note.corporate_price_follows": "다음 시세가 나올 때까지 이 종목에는 “시세 대기 중”으로 표시됩니다.",
   "finance.note.corporate_price_watch": "이 시세에 알림을 설정했다면 다시 설정해 주세요. 이전 최고가는 더 이상 맞지 않습니다.",
+  "finance.note.corporate_entered_later": "⚠️ {shares}주는 매수일이 {date} 이전이지만 그 이후에 입력되었습니다. 이미 분할 후 수량이었다면 취소해 주세요. 그렇지 않으면 분할이 두 번 반영됩니다.",
+  "finance.note.corporate_other_depots": "같은 종목이 다음 계좌에도 있습니다: {names}. 그곳에는 아직 반영되지 않았습니다. 그곳에도 입력하려면 나중에 말씀해 주세요.",
   "finance.note.corporate_write_off": "이후 보유 수량은 0주입니다. 매수 기록은 그대로 남습니다.",
   "finance.note.lots_corporate_action": "{name}: 이후 주식 분할이 있었습니다. 여기서는 아무것도 바뀌지 않습니다.",
   "finance.label.statement_corporate": "매수·매도 없는 변경",

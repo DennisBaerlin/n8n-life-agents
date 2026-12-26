@@ -1310,6 +1310,8 @@
   "finance.note.corporate_savings_plan": "Dein Sparplan läuft mit der neuen Kennung weiter.",
   "finance.note.corporate_price_follows": "Bis zum nächsten Kurs zeige ich bei der Position „Kurs folgt“.",
   "finance.note.corporate_price_watch": "Beobachtest du den Kurs mit einer Meldung, richte sie neu ein: Der alte Höchststand passt nicht mehr.",
+  "finance.note.corporate_entered_later": "⚠️ {shares} Stück haben einen Kauftag vor dem {date}, wurden aber erst danach eingetragen. Waren das schon die neuen Stücke, brich ab: Sonst zählt der Split doppelt.",
+  "finance.note.corporate_other_depots": "Dasselbe Papier liegt auch hier: {names}. Dort fehlt das noch. Soll ich es dort auch eintragen, sag es mir danach.",
   "finance.note.corporate_write_off": "Danach hast du 0 Stück. Deine Käufe bleiben im Verlauf.",
   "finance.note.lots_corporate_action": "{name}: Danach gab es einen Aktiensplit. Hier ändert sich nichts.",
   "finance.label.statement_corporate": "Änderungen ohne Kauf oder Verkauf",

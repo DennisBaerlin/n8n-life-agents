@@ -77,4 +77,27 @@ BEGIN
     IF v_r->>'code' IS DISTINCT FROM 'corporate_action_after' THEN RAISE EXCEPTION 'FAIL [CU5 Lots]: %', v_r; END IF;
     RAISE NOTICE 'PASS [CU1-CU5]';
 END $$;
+
+-- ---------- gegenlaeufige Splits: der genannte Rueckweg traegt nach jedem Schritt ----------
+DO $$
+DECLARE T date := core.fn_today(); v_set int; v_dep int; v_h int; v_1 int; v_2 int; v_s int; v jsonb; v_id int;
+BEGIN
+    v_set := (finance.fn_create_account('{"name":"__t_gl_set__","account_type":"cash","currency":"EUR","bank":"Musterbank"}'::jsonb)->>'account_id')::int;
+    v_dep := (finance.fn_create_account(jsonb_build_object('name', '__t_gl_dep__', 'account_type', 'stocks_depot', 'currency', 'EUR', 'settlement_id', v_set))->>'account_id')::int;
+    v_h := (finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_dep, 'settlement_id', v_set, 'isin', 'DE000TESTAA1', 'symbol', 'TGLA', 'name', 'Muster AG', 'shares', '100',
+               'price_per_share', '10', 'price_currency_confirmed', true, 'transaction_date', (T - 90)::text))->>'holding_id')::int;
+    v_1 := (finance.fn_book_corporate_action(jsonb_build_object('holding_id', v_h, 'kind', 'split', 'ratio_new', 1, 'ratio_old', 10, 'action_date', (T - 60)::text))->>'transaction_id')::int;
+    v_2 := (finance.fn_book_corporate_action(jsonb_build_object('holding_id', v_h, 'kind', 'split', 'ratio_new', 10, 'ratio_old', 1, 'action_date', (T - 20)::text))->>'transaction_id')::int;
+    v_s := (finance.fn_book_stock_sell(jsonb_build_object('settlement_id', v_set, 'holding_id', v_h, 'shares', '50', 'price_per_share', '12', 'price_currency_confirmed', true,
+               'transaction_date', (T - 5)::text))->>'sell_tx_id')::int;
+    v := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_1));
+    -- ohne 10:1 bleiben 10 Stueck: der Verkauf von 50 muss davor weg, obwohl am Ende wieder 100 da sind
+    IF v->'transaction_ids' IS DISTINCT FROM jsonb_build_array(v_s, v_2) THEN RAISE EXCEPTION 'FAIL [gegenlaeufig, Weg]: soll %, ist %', jsonb_build_array(v_s, v_2), v; END IF;
+    FOR v_id IN SELECT e::int FROM jsonb_array_elements_text(v->'transaction_ids' || to_jsonb(v_1)) WITH ORDINALITY AS x(e, o) ORDER BY o LOOP
+        v := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_id));
+        IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [gegenlaeufig, Schritt %]: %', v_id, v; END IF;
+    END LOOP;
+    IF (SELECT shares FROM finance.depot_holdings WHERE id = v_h) <> 100 THEN RAISE EXCEPTION 'FAIL [gegenlaeufig, Ende]'; END IF;
+    RAISE NOTICE 'PASS [gegenlaeufige Splits]';
+END $$;
 ROLLBACK;

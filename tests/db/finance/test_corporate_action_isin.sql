@@ -77,4 +77,25 @@ BEGIN
         RAISE EXCEPTION 'FAIL [CI6 alte ISIN vergeben]: %', v_r; END IF;
     RAISE NOTICE 'PASS [CI1-CI6]';
 END $$;
+
+-- ---------- Umtausch ohne neues Kuerzel: das alte Papier liefert keinen Kurs mehr fuer das neue ----------
+DO $$
+DECLARE T date := core.fn_today(); v_set int; v_dep int; v_h int; v jsonb; v_r text;
+BEGIN
+    v_set := (finance.fn_create_account('{"name":"__t_ks_set__","account_type":"cash","currency":"EUR","bank":"Musterbank"}'::jsonb)->>'account_id')::int;
+    v_dep := (finance.fn_create_account(jsonb_build_object('name', '__t_ks_dep__', 'account_type', 'stocks_depot', 'currency', 'EUR', 'settlement_id', v_set))->>'account_id')::int;
+    v_h := (finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_dep, 'settlement_id', v_set, 'isin', 'DE000TESTAA1', 'symbol', 'TKSA', 'provider_symbol', 'TKSA.DE', 'name', 'Muster AG',
+               'shares', '10', 'price_per_share', '100', 'price_currency_confirmed', true, 'transaction_date', (T - 40)::text))->>'holding_id')::int;
+    v := finance.fn_book_corporate_action(jsonb_build_object('holding_id', v_h, 'kind', 'isin_change', 'ratio_new', 2, 'ratio_old', 1, 'new_isin', 'DE000TESTBB9', 'action_date', (T - 5)::text));
+    SELECT finance.fn_feed_symbol(isin, symbol, provider_symbol) INTO v_r FROM finance.depot_holdings WHERE id = v_h;
+    IF v_r IS DISTINCT FROM 'DE000TESTBB9' THEN RAISE EXCEPTION 'FAIL [altes Kuerzel nach dem Umtausch]: % %', v_r, v; END IF;
+    PERFORM finance.fn_void_transaction(jsonb_build_object('transaction_id', (v->>'transaction_id')::int));
+    SELECT finance.fn_feed_symbol(isin, symbol, provider_symbol) INTO v_r FROM finance.depot_holdings WHERE id = v_h;
+    IF v_r IS DISTINCT FROM 'TKSA.DE' THEN RAISE EXCEPTION 'FAIL [Kuerzel nach der Ruecknahme]: %', v_r; END IF;
+    -- ein Split mit neuer ISIN ist dasselbe Unternehmen: das Kuerzel bleibt
+    PERFORM finance.fn_book_corporate_action(jsonb_build_object('holding_id', v_h, 'kind', 'split', 'ratio_new', 10, 'ratio_old', 1, 'new_isin', 'DE000TESTBB9', 'action_date', (T - 5)::text));
+    SELECT finance.fn_feed_symbol(isin, symbol, provider_symbol) INTO v_r FROM finance.depot_holdings WHERE id = v_h;
+    IF v_r IS DISTINCT FROM 'TKSA.DE' THEN RAISE EXCEPTION 'FAIL [Kuerzel beim Split]: %', v_r; END IF;
+    RAISE NOTICE 'PASS [Kurs-Kuerzel nach dem Umtausch]';
+END $$;
 ROLLBACK;

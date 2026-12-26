@@ -5774,7 +5774,7 @@
     {
       "parameters": {
         "name": "tool_book_corporate_action",
-        "description": "Record what a company did to a depot position without a purchase or sale: stock split or reverse split (kind split), new ISIN or exchange into another security (isin_change), spin-off (spin_off: the depot received units of a new company), removed as worthless (write_off). Use it whenever the user reports one; never void or rebook purchases for it. The database computes units and cost per unit: never compute or guess, ask for what is missing (day, ratio, new units). ok:false = nothing saved, relay the reason; code already_booked: do not retry. Shows ONE approval card. Quote shares_after and avg_after. price_status pending = no new price yet (Kurs folgt): say so, never estimate a value. No tax advice. Undo: tool_void_transaction.",
+        "description": "Record what a company did to a depot position without a purchase or sale: stock split or reverse split (kind split), new ISIN or exchange into another security (isin_change), spin-off (spin_off: the depot received units of a new company), removed as worthless (write_off). Use it whenever the user reports one; never void or rebook purchases for it. The database computes units and cost per unit: never compute or guess, ask for what is missing (day, ratio, new units). 9 extra shares per share = 10 and 1; ask which way a bare 1:10 goes. ok:false = nothing saved, relay the reason; code already_booked: do not retry. Shows ONE approval card. Quote shares_after and avg_after. price_status pending = no new price yet (Kurs folgt): say so, never estimate a value. No tax advice. Undo: tool_void_transaction.",
         "workflowId": {
           "__rl": true,
           "value": "YG7OvzBYTQ7fWxjP",

@@ -154,4 +154,70 @@ BEGIN
     END LOOP;
     RAISE NOTICE 'PASS [CB Ablehnungen]';
 END $$;
+
+-- ---------- CB Grenzfaelle ----------
+CREATE FUNCTION pg_temp.gleich(p_was text, ist text, soll text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF ist IS DISTINCT FROM soll THEN RAISE EXCEPTION 'FAIL [%]: soll %, ist %', p_was, soll, ist; END IF;
+    RAISE NOTICE 'PASS [%]', p_was;
+END $$;
+SELECT finance.fn_create_account('{"name":"__t_cb_set__","account_type":"cash","currency":"EUR","bank":"Musterbank"}'::jsonb)->>'ok';
+-- neues Depot je Fall; Kauf in alten Stuecken
+CREATE FUNCTION pg_temp.depot(k text) RETURNS int LANGUAGE sql AS $$
+    SELECT (finance.fn_create_account(jsonb_build_object('name', '__t_cb_' || k || '__', 'account_type', 'stocks_depot', 'currency', 'EUR',
+               'settlement_id', (SELECT id FROM finance.accounts WHERE name = '__t_cb_set__')))->>'account_id')::int $$;
+CREATE FUNCTION pg_temp.kauf(p_dep int, p_vor int, p_stk text, p_preis numeric, p_isin text DEFAULT 'DE000TESTAA1') RETURNS int LANGUAGE sql AS $$
+    SELECT (finance.fn_book_stock_buy(jsonb_build_object('depot_id', p_dep, 'settlement_id', (SELECT settlement_account_id FROM finance.accounts WHERE id = p_dep), 'isin', p_isin,
+               'symbol', right(p_isin, 6), 'name', 'Muster ' || right(p_isin, 3), 'shares', p_stk, 'price_per_share', p_preis, 'price_currency_confirmed', true,
+               'transaction_date', (core.fn_today() - p_vor)::text))->>'holding_id')::int $$;
+CREATE FUNCTION pg_temp.tu(p_h int, p_vor int, p jsonb) RETURNS jsonb LANGUAGE sql AS $$
+    SELECT finance.fn_book_corporate_action(p || jsonb_build_object('holding_id', p_h, 'action_date', (core.fn_today() - p_vor)::text)) $$;
+CREATE FUNCTION pg_temp.stand(p_h int) RETURNS text LANGUAGE sql AS $$
+    SELECT COALESCE(isin, symbol) || ' ' || trim_scale(shares) || ' zu ' || trim_scale(round(average_purchase_price, 4)) FROM finance.depot_holdings WHERE id = p_h $$;
+CREATE FUNCTION pg_temp.weg(p_tx int) RETURNS text LANGUAGE sql AS $$ SELECT COALESCE(r->>'reason', 'weg') FROM finance.fn_void_transaction(jsonb_build_object('transaction_id', p_tx)) r $$;
+DO $$
+DECLARE T date := core.fn_today(); d int; h int; h2 int; v jsonb; x int; v_w text;
+BEGIN
+    -- CB1 zwei Toechter derselben Mutter binnen Tagen sind zwei Abspaltungen; dieselbe noch einmal nicht, auch nicht ohne ISIN
+    h := pg_temp.kauf(pg_temp.depot('1'), 40, '10', 100);
+    v := pg_temp.tu(h, 6, '{"kind":"spin_off","new_shares":"2","new_isin":"DE000TESTCC7","new_name":"Tochter Eins"}');
+    PERFORM pg_temp.gleich('CB1 erste Tochter', v->>'ok', 'true');
+    v := pg_temp.tu(h, 4, '{"kind":"spin_off","new_shares":"3","new_isin":"DE000TESTDD5","new_name":"Tochter Zwei"}');
+    PERFORM pg_temp.gleich('CB1 zweite Tochter', COALESCE(v->>'code', v->>'shares_after'), '3.00000000');
+    v := pg_temp.tu(h, 3, '{"kind":"spin_off","new_shares":"3","new_isin":"DE000TESTDD5","new_name":"Tochter Zwei"}');
+    PERFORM pg_temp.gleich('CB1 noch einmal', v->>'code', 'already_booked');
+    v := pg_temp.tu(h, 3, '{"kind":"spin_off","new_shares":"3","new_symbol":"TOZW","new_name":"Tochter Zwei"}');
+    PERFORM pg_temp.gleich('CB1 ohne ISIN', v->>'code', 'already_booked');
+
+    -- CB2 Stuecke mit altem Kaufdatum, erst nach dem Split eingetragen: vielleicht schon neue
+    h := pg_temp.kauf(pg_temp.depot('2'), 40, '100', 10);
+    v := pg_temp.tu(h, 6, '{"kind":"split","ratio_new":"10","ratio_old":"1"}');
+    PERFORM pg_temp.gleich('CB2 Hinweis', (SELECT l->'params'->'shares'->>'value' FROM jsonb_array_elements(v->'card_lines') l WHERE l->>'value' = 'finance.note.corporate_entered_later'), '100.00000000');
+    PERFORM pg_temp.weg((v->>'transaction_id')::int);
+    UPDATE finance.transactions SET created_at = now() - interval '39 days' WHERE holding_id = h;
+    v := pg_temp.tu(h, 6, '{"kind":"split","ratio_new":"10","ratio_old":"1"}');
+    PERFORM pg_temp.gleich('CB2 davor eingetragen: kein Hinweis', (v->>'ok') || (v->'card_lines' @> '[{"value":"finance.note.corporate_entered_later"}]')::text, 'truefalse');
+
+    -- CB3 unter der neuen ISIN schon gekauft: der genannte Weg fuehrt ans Ziel
+    d := pg_temp.depot('3'); h := pg_temp.kauf(d, 40, '10', 100); h2 := pg_temp.kauf(d, 5, '2', 110, 'DE000TESTBB9');
+    v := pg_temp.tu(h, 6, '{"kind":"isin_change","new_isin":"DE000TESTBB9"}');
+    x := (SELECT id FROM finance.transactions WHERE holding_id = h2);
+    PERFORM pg_temp.gleich('CB3 abgelehnt, mit Weg', (v->>'code') || ' ' || (v->>'transaction_ids') || ' ' || (v->>'reason' LIKE '%transaction id ' || x || '%tool_delete_holding%')::text, 'isin_taken [' || x || '] true');
+    PERFORM pg_temp.gleich('CB3 Kauf zurueck', pg_temp.weg(x), 'weg');
+    PERFORM pg_temp.gleich('CB3 Position weg', finance.fn_delete_holding(jsonb_build_object('holding_id', h2))->>'ok', 'true');
+    PERFORM pg_temp.gleich('CB3 Kennung', pg_temp.tu(h, 6, '{"kind":"isin_change","new_isin":"DE000TESTBB9"}')->>'ok', 'true');
+    PERFORM pg_temp.gleich('CB3 Kauf neu: dieselbe Position', (pg_temp.kauf(d, 5, '2', 110, 'DE000TESTBB9') = h) || ' ' || pg_temp.stand(h), 'true DE000TESTBB9 12 zu 101.6667');
+
+    -- CB4 wertlos am Tag eines Splits und eines Kaufs: nichts bleibt uebrig, wie die Karte sagt
+    h := pg_temp.kauf(pg_temp.depot('4'), 40, '10', 100);
+    PERFORM pg_temp.tu(h, 6, '{"kind":"split","ratio_new":"10","ratio_old":"1"}'), pg_temp.kauf((SELECT account_id FROM finance.depot_holdings WHERE id = h), 6, '5', 12);
+    v_w := pg_temp.stand(h);
+    v := pg_temp.tu(h, 6, '{"kind":"write_off"}');
+    PERFORM pg_temp.gleich('CB4 wertlos', COALESCE(v->>'code', (v->>'shares_before') || ' ' || (v->>'shares_after')) || ' ' || split_part(pg_temp.stand(h), ' ', 2), '105.00000000 0.00000000 0');
+    PERFORM pg_temp.gleich('CB4 zurueck', pg_temp.weg((v->>'transaction_id')::int) || ' ' || pg_temp.stand(h), 'weg ' || v_w);
+    -- danach wieder gekauft: der alte Einstand zaehlt nicht mit
+    v := pg_temp.tu(h, 6, '{"kind":"write_off"}');
+    PERFORM pg_temp.kauf((SELECT account_id FROM finance.depot_holdings WHERE id = h), 2, '4', 3);
+    PERFORM pg_temp.gleich('CB4 Neukauf', pg_temp.stand(h), 'DE000TESTAA1 4 zu 3');
+END $$;
 ROLLBACK;

@@ -8,6 +8,11 @@
 --   finance.corporate_actions. Stuecke = Bestand vor dem Tag x neu : alt, auf 8 Stellen; was am Tag selbst gekauft oder verkauft
 --   wurde, zaehlt schon in neuen Stuecken. Das bezahlte Geld bleibt (fn_holding_avg_cost). symbol bleibt: Es ist der Schluessel der
 --   Kursreihe, ein neuer Ticker geht nach provider_symbol. Sparplaene des Depots mit der alten ISIN wechseln mit.
+--   isin_change ohne neues Kuerzel: das alte wird nicht weiter abgefragt (es liefert den Kurs des alten Papiers), sondern die neue ISIN;
+--   findet der Kursdienst dazu nichts, fehlt der Kurs und wird gemeldet. Ein Split mit neuer ISIN behaelt das Kuerzel.
+--   write_off nimmt auch weg, was am Tag selbst dazukam (Split, Kauf).
+--   Die Karte nennt andere Depots mit demselben Papier, in denen die Massnahme fehlt (fn_split_unrecorded), und Stuecke mit altem
+--   Kaufdatum, die erst nach dem Tag eingetragen wurden (vielleicht schon neue).
 --   Barausgleich (cash_amount): das Bruchstueck ueber den ganzen Stuecken wird in derselben Gruppe verkauft (fn_book_stock_sell).
 --   Ruecknahme: fn_void_transaction (die ganze Gruppe, stellt Kennungen wieder her).
 --   Eingabe jsonb: holding_id, kind, action_date (Pflicht, ISO oder relativ), ratio_new, ratio_old (Stuecke danach : davor; bei
@@ -15,10 +20,10 @@
 --   depot_id statt holding_id nur bei spin_off mit new_shares (Bank-Datei: die alte Position steht nicht in der Zeile).
 --   Rueckgabe: {ok:true, transaction_id, group_id, holding_id (bei spin_off die neue Position), kind, shares_before, shares_after,
 --   avg_before, avg_after, fraction_shares (Bruchstueck danach; mit Barausgleich das verkaufte), cash_tx_id, settlement_balance,
---   settlement_change, effective, card_lines}.
+--   settlement_change, other_depots [{holding_id, depot_label}], effective, card_lines}.
 --   {ok:false, reason, code}: invalid_kind, invalid_date, date_missing, ratio_missing, ratio_unchanged, invalid_isin, isin_missing,
---   isin_unchanged, isin_taken, no_shares, already_booked (gleiche Art binnen
---   finance.corporate_action_repeat_days, auch bei anderem Verhaeltnis), corporate_action_after, later_sales, invalid_cash,
+--   isin_unchanged, isin_taken (mit transaction_ids und dem ganzen Weg), no_shares, already_booked
+--   (fn_corporate_action_repeat), corporate_action_after, later_sales, invalid_cash,
 --   shares_missing, name_missing, price_ambiguous (fn_ambiguous_number); ohne code: eine Zahl ist unlesbar. RAISE nur bei unbekannter holding_id.
 --   Tests: tests/db/finance/test_fn_book_corporate_action.sql, test_corporate_action_isin.sql,
 --   test_prop_corporate_action_vs_replay.sql
@@ -55,6 +60,10 @@ DECLARE
     v_sell_id INT;
     v_bal    NUMERIC;
     v_what   TEXT;
+    v_ids    INT[];
+    v_feed   TEXT;       -- neues Kurs-Symbol
+    v_late   NUMERIC;    -- Stuecke von vor dem Tag, erst danach eingetragen
+    v_other  JSONB;
     v_card   JSONB;
 BEGIN
     IF v_kind IS NULL OR v_kind NOT IN ('split', 'isin_change', 'spin_off', 'write_off') THEN
@@ -112,11 +121,17 @@ BEGIN
         END IF;
         v_isin := NULL;
     END IF;
-    IF v_kind IN ('split', 'isin_change') AND v_isin IS NOT NULL
-       AND EXISTS (SELECT 1 FROM finance.depot_holdings x WHERE x.account_id = v_h.account_id AND x.id <> v_h.id AND upper(x.isin) = v_isin) THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'isin_taken',
-            'reason', 'This depot already has another position with the ISIN ' || v_isin || '. Two positions cannot be merged. Tell the user; '
-                   || 'if that position was booked by mistake, void its bookings and delete it first.');
+    IF v_kind IN ('split', 'isin_change') AND v_isin IS NOT NULL THEN
+        SELECT x.id INTO v_target FROM finance.depot_holdings x WHERE x.account_id = v_h.account_id AND x.id <> v_h.id AND upper(x.isin) = v_isin LIMIT 1;
+        IF FOUND THEN
+            v_ids := ARRAY(SELECT t.id FROM finance.transactions t WHERE t.holding_id = v_target ORDER BY t.transaction_date DESC, t.id DESC);
+            RETURN jsonb_build_object('ok', false, 'code', 'isin_taken', 'transaction_ids', to_jsonb(v_ids),
+                'reason', 'This depot already has another position with the ISIN ' || v_isin || ', and two positions cannot be merged. The way: '
+                       || CASE WHEN cardinality(v_ids) > 0 THEN 'void its bookings in this order with tool_void_transaction (transaction id ' || array_to_string(v_ids, ', ') || '), then ' ELSE '' END
+                       || 'delete the empty position (tool_delete_holding), then book this again'
+                       || CASE WHEN cardinality(v_ids) > 0 THEN ', and afterwards book the voided ones again, oldest first; they then go to this position' ELSE '' END
+                       || '. Tell the user all steps before you start.');
+        END IF;
     END IF;
 
     -- Nie doppelt (fn_corporate_action_repeat)
@@ -131,7 +146,7 @@ BEGIN
     END IF;
 
     SELECT COALESCE(sum(t.shares), 0) INTO v_before
-    FROM finance.transactions t WHERE t.holding_id = v_h.id AND t.transaction_date < v_day;
+    FROM finance.transactions t WHERE t.holding_id = v_h.id AND (t.transaction_date < v_day OR (v_kind = 'write_off' AND t.transaction_date = v_day));
     IF v_before <= 0 AND v_h.id IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'no_shares',
             'reason', 'No units of this position are booked before ' || v_day || '. Units booked on or after that day count as already in new units, so there may be '
@@ -186,7 +201,8 @@ BEGIN
         SELECT min(x.run) INTO v_min
         FROM (SELECT v_after - v_frac + sum(t.shares) OVER (ORDER BY t.transaction_date, (t.category::text = 'corporate_action') DESC, t.id) AS run
               FROM finance.transactions t
-              WHERE t.holding_id = v_h.id AND t.transaction_date >= v_day AND t.shares IS NOT NULL) x;
+              WHERE t.holding_id = v_h.id AND t.transaction_date >= v_day AND t.shares IS NOT NULL
+                AND (v_kind <> 'write_off' OR t.transaction_date > v_day)) x;
         IF v_min < 0 THEN
             RETURN jsonb_build_object('ok', false, 'code', 'later_sales',
                 'reason', 'After this only ' || trim_scale(v_after - v_frac) || ' units are left, but later sales need more. They were probably booked in units from before. '
@@ -211,17 +227,18 @@ BEGIN
                     WHERE s.depot_id = v_h.account_id AND upper(s.isin) = upper(v_h.isin) RETURNING s.id)
         SELECT COALESCE(array_agg(u.id ORDER BY u.id), '{}') INTO v_plans FROM u;
     END IF;
+    v_feed := COALESCE(v_symbol, CASE WHEN v_kind = 'isin_change' THEN v_isin END);
     INSERT INTO finance.corporate_actions
         (transaction_id, holding_id, source_holding_id, kind, action_date, ratio_new, ratio_old, isin_old, isin_new,
          name_old, name_new, provider_symbol_old, provider_symbol_new, savings_plan_ids)
     SELECT v_tx, v_target, CASE WHEN v_kind = 'spin_off' THEN v_h.id END, v_kind, v_day, v_new, v_old,
            CASE WHEN x.ids AND v_isin IS NOT NULL THEN v_h.isin END, CASE WHEN x.ids THEN v_isin END,
            CASE WHEN x.ids AND v_name IS NOT NULL THEN v_h.name END, CASE WHEN x.ids THEN v_name END,
-           CASE WHEN x.ids AND v_symbol IS NOT NULL THEN v_h.provider_symbol END, CASE WHEN x.ids THEN v_symbol END, v_plans
+           CASE WHEN x.ids AND v_feed IS NOT NULL THEN v_h.provider_symbol END, CASE WHEN x.ids THEN v_feed END, v_plans
     FROM (SELECT v_kind IN ('split', 'isin_change') AS ids) x;
     IF v_kind IN ('split', 'isin_change') THEN
         UPDATE finance.depot_holdings SET isin = COALESCE(v_isin, isin), name = COALESCE(v_name, name),
-               provider_symbol = COALESCE(v_symbol, provider_symbol), updated_at = now()
+               provider_symbol = COALESCE(v_feed, provider_symbol), updated_at = now()
         WHERE id = v_h.id;
     END IF;
 
@@ -294,15 +311,31 @@ BEGIN
             v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_price_follows'),
                                                   jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_price_watch'));
         END IF;
+        IF v_new <> v_old THEN
+            SELECT sum(t.shares) INTO v_late FROM finance.transactions t
+            WHERE t.holding_id = v_h.id AND t.transaction_date < v_day AND t.shares > 0 AND t.category::text <> 'corporate_action' AND core.fn_today(t.created_at) > v_day;
+            IF v_late > 0 THEN
+                v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_entered_later',
+                              'params', jsonb_build_object('shares', core.fn_ui_num(v_late, 8), 'date', core.fn_ui_date(v_day)));
+            END IF;
+        END IF;
         IF v_kind = 'write_off' THEN
             v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_write_off');
         END IF;
     END IF;
 
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('holding_id', o.id, 'depot_label', finance.fn_account_label(d.emoji, d.account_type, d.name)) ORDER BY o.id), '[]'::jsonb) INTO v_other
+    FROM finance.depot_holdings o JOIN finance.accounts d ON d.id = o.account_id AND d.status = 'active'
+    CROSS JOIN LATERAL finance.fn_split_unrecorded(o.id) u WHERE u.transaction_id = v_tx;
+    IF jsonb_array_length(v_other) > 0 THEN
+        v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_other_depots', 'params',
+                      jsonb_build_object('names', (SELECT string_agg(e->>'depot_label', ', ' ORDER BY o) FROM jsonb_array_elements(v_other) WITH ORDINALITY AS x(e, o))));
+    END IF;
+
     RETURN jsonb_build_object('ok', true, 'transaction_id', v_tx, 'group_id', v_group, 'holding_id', v_target, 'kind', v_kind,
         'shares_before', CASE WHEN v_kind = 'spin_off' THEN v_n.shares - v_after ELSE v_h.shares END, 'shares_after', v_n.shares,
         'avg_before', CASE WHEN v_kind <> 'spin_off' THEN v_avg END, 'avg_after', v_n.average_purchase_price,
-        'fraction_shares', v_frac, 'cash_tx_id', v_sell_id,
+        'fraction_shares', v_frac, 'cash_tx_id', v_sell_id, 'other_depots', v_other,
         'settlement_balance', finance.fn_get_balance(v_settle), 'settlement_change', finance.fn_get_balance(v_settle) - v_bal,
         'effective', (v_dates->'resolved') || jsonb_build_object('action_date', v_day), 'card_lines', v_card);
 END;

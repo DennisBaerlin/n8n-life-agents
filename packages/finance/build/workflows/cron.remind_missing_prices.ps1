@@ -113,7 +113,7 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_stale_manual'), { n
             provider_symbol = "={{ '' }}"
             ref_price       = "={{ $it.price != null ? String($it.price) : '' }}"
             ref_currency    = "={{ $it.price_currency || '' }}"
-            cost_price      = "={{ $it.avg_price != null ? String($it.avg_price) : '' }}"
+            cost_price      = "={{ Number($it.avg_price) > 0 ? String($it.avg_price) : '' }}"
             cost_currency   = "={{ $it.currency || '' }}"
             fx_rates        = "={{ $it.fx_json || '{}' }}"
             try_symbols     = $Try

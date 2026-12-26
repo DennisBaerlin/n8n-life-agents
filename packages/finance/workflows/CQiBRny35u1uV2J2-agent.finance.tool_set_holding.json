@@ -203,7 +203,7 @@
             "chat_id": "={{ $('Start').item.json.chat_id }}",
             "ref_price": "={{ (($('Load price reference').item.json.ref || {})).price != null ? String((($('Load price reference').item.json.ref || {})).price) : '' }}",
             "ref_currency": "={{ (($('Load price reference').item.json.ref || {})).price_currency || '' }}",
-            "cost_price": "={{ (($('Load price reference').item.json.ref || {})).avg != null ? String((($('Load price reference').item.json.ref || {})).avg) : '' }}",
+            "cost_price": "={{ Number((($('Load price reference').item.json.ref || {})).avg) > 0 ? String((($('Load price reference').item.json.ref || {})).avg) : '' }}",
             "cost_currency": "={{ (($('Load price reference').item.json.ref || {})).currency || '' }}",
             "fx_rates": "={{ JSON.stringify($('Load price reference').item.json.fx || {}) }}"
           },

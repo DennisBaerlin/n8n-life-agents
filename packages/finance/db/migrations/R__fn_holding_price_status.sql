@@ -2,11 +2,11 @@
 -- fn_holding_price_status (READ) — Kurs-Status je gehaltener Position
 --   Die eine Adresse fuer "hat diese Position einen Kurs?": Kurs-Luecken-Erinnerung (fn_price_gaps), Tool-Antworten
 --   nach dem Sofort-Kursabruf (book_stock_buy/set_holding/commit_import/book_savings_plan_execution),
---   fn_apply_price_symbol (Guard) und fn_advisor_review (null_price). Status-Regel = finance.fn_price_status
---   (Init-Helfer; missing | stale | ok), angefragtes Symbol = finance.fn_feed_symbol.
+--   fn_apply_price_symbol (Guard) und fn_advisor_review (null_price). Status-Regel = finance.fn_holding_prices
+--   (Init-Helfer; missing | stale | ok | pending = Split gebucht, neuer Kurs folgt), angefragtes Symbol = finance.fn_feed_symbol.
 --   Eingabe: p_holding_ids (int[], optional; NULL = alle). Nur gehaltene Positionen (shares > 0).
 --   Rueckgabe je Zeile: holding_id, name, symbol, isin, feed_symbol, account_name, currency (Holding/Buchwert),
---     avg_price, price (juengster market_prices-Kurs, NULL ohne Kurs), price_currency, price_as_of, status,
+--     avg_price, price (juengster Kurs, NULL ohne Kurs, nach einem Split erst wieder ab dem Tag danach), price_currency, price_as_of, status,
 --     account_label (Depot mit Konto-Zeichen, fn_account_label), price_source (Quelle des juengsten Kurses; ein Hand-Kurs
 --     hat in fn_price_status eine eigene Frist).
 --   plpgsql (late-bound, R__-Reihenfolge), STABLE, SECURITY INVOKER: liest nur finance.* (+ core.fn_config_get
@@ -44,20 +44,14 @@ BEGIN
            h.currency::text,
            h.average_purchase_price,
            lp.price,
-           lp.currency::text,
+           lp.price_currency,
            lp.as_of,
-           finance.fn_price_status(lp.as_of, lp.source::text),
+           lp.status,
            finance.fn_account_label(a.emoji, a.account_type, a.name),
-           lp.source::text
+           lp.source
     FROM finance.depot_holdings h
     JOIN finance.accounts a ON a.id = h.account_id
-    LEFT JOIN LATERAL (
-        SELECT mp.price, mp.currency, mp.as_of, mp.source
-        FROM finance.market_prices mp
-        WHERE mp.symbol = h.symbol
-        ORDER BY mp.as_of DESC
-        LIMIT 1
-    ) lp ON true
+    JOIN finance.fn_holding_prices() lp ON lp.holding_id = h.id
     WHERE h.shares > 0
       AND (p_holding_ids IS NULL OR h.id = ANY (p_holding_ids))
     ORDER BY h.id;

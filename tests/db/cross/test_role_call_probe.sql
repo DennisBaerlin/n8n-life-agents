@@ -265,6 +265,7 @@ BEGIN
   ('finance_rw', 'finance.fn_apply_price_symbol'),
   ('finance_rw', 'finance.fn_bank_end_claim'),
   ('finance_rw', 'finance.fn_bank_todo_claim'),
+  ('finance_rw', 'finance.fn_book_corporate_action'),
   ('finance_rw', 'finance.fn_book_dividend'),
   ('finance_rw', 'finance.fn_book_interest_occurrence'),
   ('finance_rw', 'finance.fn_book_loan_payment'),

@@ -48,7 +48,7 @@ BEGIN
                'avg_price',      s.avg_price,
                'manual',         s.price_source IS NOT DISTINCT FROM finance.fn_manual_rate_source(),
                'age_days',       current_date - s.price_as_of)
-             ORDER BY s.holding_id) FILTER (WHERE s.status <> 'ok'), '[]'::jsonb),
+             ORDER BY s.holding_id) FILTER (WHERE s.status NOT IN ('ok', 'pending')), '[]'::jsonb),   -- pending: nach einem Split folgt der Kurs erst
            count(*) FILTER (WHERE s.status = 'ok'),
            count(*) FILTER (WHERE s.status = 'stale' AND s.price_source IS DISTINCT FROM finance.fn_manual_rate_source()),
            max(s.price_as_of)

@@ -8,7 +8,7 @@
 --   von einer anderen Zeile getragen (statement_returned_paid). unclear: mehrere Zahlungen kommen gleich gut infrage.
 --   earlier: sie ist schon gebucht. Nach dem Ja waere der Stand falsch, denn ein spaeteres Storno aendert den bestaetigten Saldo ohne
 --   Rueckfrage (fn_void_transaction) -> der Text nennt die Reihenfolge: erst stornieren, dann den Auszug neu einlesen.
---   share_changes: die Bank nennt eine genauere Stueckzahl; uebernommen (statement_shares_replaced) oder nicht (statement_shares_kept).
+--   share_changes: die Bank nennt eine genauere Stueckzahl; uebernommen (statement_shares_replaced) oder nicht (statement_shares_kept, statement_shares_kept_split).
 --   Rueckgabe: Kartenzeilen als Array, [] ohne Anlass.
 --   Tests: tests/db/finance/test_bank_statement_transfer_orders.sql, test_fn_statement_returned.sql
 -- ============================================================
@@ -35,7 +35,8 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
                                             'back', core.fn_ui_date((e->>'returned_on')::date))) ORDER BY e->>'returned_on', e->>'names')
            FROM jsonb_array_elements(p->'unclear') e), '[]'::jsonb)
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note',
-               'value', CASE WHEN (c->>'ok')::boolean THEN 'finance.note.statement_shares_replaced' ELSE 'finance.note.statement_shares_kept' END,
+               'value', CASE WHEN (c->>'ok')::boolean THEN 'finance.note.statement_shares_replaced' WHEN (c->>'split')::boolean THEN 'finance.note.statement_shares_kept_split'
+                             ELSE 'finance.note.statement_shares_kept' END,
                'params', jsonb_build_object('name', c->>'name', 'date', core.fn_ui_date((c->>'date')::date),
                                             'old', core.fn_ui_num((c->>'old')::numeric, scale(trim_scale((c->>'old')::numeric))),
                                             'new', core.fn_ui_num((c->>'new')::numeric, scale(trim_scale((c->>'new')::numeric)))))

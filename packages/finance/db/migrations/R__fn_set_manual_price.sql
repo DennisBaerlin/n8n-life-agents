@@ -58,17 +58,20 @@ BEGIN
     SELECT mp.currency INTO v_ccy FROM finance.market_prices mp WHERE mp.symbol = v_h.symbol ORDER BY mp.as_of DESC LIMIT 1;
     v_ccy := COALESCE(v_ccy, v_h.ccy);
     SELECT mp.price, mp.as_of INTO v_prev
-      FROM finance.market_prices mp WHERE mp.symbol = v_h.symbol AND mp.as_of < v_date ORDER BY mp.as_of DESC LIMIT 1;
+      FROM finance.market_prices mp WHERE mp.symbol = v_h.symbol AND mp.as_of < v_date
+       AND NOT EXISTS (SELECT 1 FROM finance.corporate_actions c WHERE c.holding_id = v_h.id AND c.kind <> 'spin_off' AND c.ratio_new <> c.ratio_old
+                          AND c.action_date BETWEEN mp.as_of AND v_date)   -- vor einem Split nicht vergleichbar
+     ORDER BY mp.as_of DESC LIMIT 1;
     v_far := finance.fn_manual_rate_far(v_price, v_prev.price, v_h.name::text, v_prev.as_of);
 
     INSERT INTO finance.market_prices (symbol, price, currency, as_of, source)
     VALUES (v_h.symbol, v_price, v_ccy, v_date, finance.fn_manual_rate_source())
     ON CONFLICT (symbol, as_of)
-    DO UPDATE SET price = EXCLUDED.price, currency = EXCLUDED.currency, source = EXCLUDED.source, updated_at = now();
+    DO UPDATE SET price = EXCLUDED.price, currency = EXCLUDED.currency, source = EXCLUDED.source, traded_on = NULL, updated_at = now();
 
-    SELECT mp.as_of, mp.source INTO v_last FROM finance.market_prices mp WHERE mp.symbol = v_h.symbol ORDER BY mp.as_of DESC LIMIT 1;
+    SELECT hp.status INTO v_last FROM finance.fn_holding_prices() hp WHERE hp.holding_id = v_h.id;
     RETURN jsonb_build_object('ok', true, 'holding_id', v_h.id, 'symbol', v_h.symbol, 'price', v_price, 'currency', v_ccy,
-               'as_of', v_date, 'price_status', finance.fn_price_status(v_last.as_of, v_last.source::text))
+               'as_of', v_date, 'price_status', v_last.status)
         || jsonb_strip_nulls(jsonb_build_object('previous_price', v_prev.price, 'previous_as_of', v_prev.as_of))
         || v_far;
 END;

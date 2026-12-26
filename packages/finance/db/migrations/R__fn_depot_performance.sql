@@ -16,7 +16,7 @@
 --   Geldfluesse in EUR zum Buchungstag (fn_to_eur(amount, Kontowaehrung, Datum)): jede Buchung mit holding_id einer
 --     Position des Depots mit ihrem Vorzeichen (Kauf -, Verkauf/Dividende +, Positions-Gebuehr -); ausverkaufte
 --     Positionen zaehlen mit. Endwert = Bestand am Stichtag (Summe shares bis as_of) x juengster Kurs <= as_of,
---     fn_to_eur zum Stichtag (wie depot_holdings_overview).
+--     fn_to_eur zum Stichtag (wie depot_holdings_overview); nach einem Split bis zum neuen Kurs der letzte Wert (fn_holding_prices).
 --   Uebernahme (Kauf mit position_takeover-Gegenbuchung derselben group_id; mehrere Tranchen moeglich): der
 --     Einstand ist kein echter Geldfluss (sonst verteilten sich Jahre an Gewinn auf Wochen). Start S = erster Kurs-Tag
 --     >= juengster Uebernahme-Tag der Position; Startwert = Bestand nach allen Buchungen bis S x Kurs an S als
@@ -96,19 +96,20 @@ BEGIN
                finance.fn_to_eur(round((SELECT COALESCE(sum(tx.shares), 0) FROM tx
                                          WHERE tx.holding_id = pos.id AND tx.d <= s.as_of) * s.price, 2),
                                  s.currency, s.as_of) AS s_eur,
-               lp.price AS lp_price,
+               lp.sum_price AS lp_price,
                -- veraltet relativ zum Stichtag, mit DER Regel fn_price_status (die misst gegen heute: Datum verschieben)
-               (finance.fn_price_status(lp.as_of + (current_date - v_as_of)) = 'stale') AS lp_stale,
-               finance.fn_to_eur(round(pos.shares_now * lp.price, 2), lp.currency, v_as_of) AS value_eur
+               -- der Wert von vor einem Split traegt nur, bis der neue Kurs faellig ist
+               (finance.fn_price_status(lp.as_of + (current_date - v_as_of)) = 'stale' OR (lp.price IS NULL AND lp.status = 'missing')) AS lp_stale,
+               finance.fn_to_eur(round(pos.shares_now * lp.sum_price, 2), lp.sum_currency, v_as_of) AS value_eur
           FROM pos
           LEFT JOIN LATERAL (SELECT mp.as_of, mp.price, mp.currency
                                FROM finance.market_prices mp
                               WHERE mp.symbol = pos.symbol AND mp.as_of >= pos.d_take AND mp.as_of <= v_as_of
+                                -- am Split-Tag ist offen, zu welchen Stuecken der Kurs gehoert
+                                AND NOT EXISTS (SELECT 1 FROM finance.corporate_actions c WHERE c.holding_id = pos.id AND c.action_date = mp.as_of
+                                                   AND c.kind <> 'spin_off' AND c.ratio_new <> c.ratio_old)
                               ORDER BY mp.as_of LIMIT 1) s ON pos.d_take IS NOT NULL
-          LEFT JOIN LATERAL (SELECT mp.as_of, mp.price, mp.currency
-                               FROM finance.market_prices mp
-                              WHERE mp.symbol = pos.symbol AND mp.as_of <= v_as_of
-                              ORDER BY mp.as_of DESC LIMIT 1) lp ON true
+          LEFT JOIN finance.fn_holding_prices(v_as_of) lp ON lp.holding_id = pos.id
     ), flows AS (
         -- kind: flow (echte Buchung) | start (Startwert einer Uebernahme) | value (Endwert) | gap (Uebernahme ohne Kurs)
         SELECT st.account_id, 'flow' AS kind, tx.d, tx.eur, NULL::date AS shifted

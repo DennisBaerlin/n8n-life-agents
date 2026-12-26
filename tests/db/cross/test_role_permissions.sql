@@ -1487,6 +1487,32 @@ BEGIN
   END;
   RAISE NOTICE 'PASS [finance_rw: Anlageklassen-Zuordnung (fn_set_asset_classes, Probelauf + Write)]';
 
+  -- ===== (4g6) Kapitalmassnahme unter finance_rw: fn_book_corporate_action (Probelauf + Write, neue Tabelle corporate_actions) und
+  -- ihr Storno; die Kurs-Regel danach unter finance_ro (depot_holdings_overview -> fn_holding_prices).
+  DECLARE v_ca JSONB; v_st TEXT; v_in JSONB; BEGIN
+    v_in := (SELECT jsonb_build_object('holding_id', h.id, 'kind', 'split', 'ratio_new', '2', 'ratio_old', '1', 'action_date', core.fn_today()::text)
+             FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__rp_isin_depot' AND h.symbol = 'IE00B5BMR087');
+    UPDATE finance.transactions SET transaction_date = core.fn_today() - 5 WHERE holding_id = (v_in->>'holding_id')::int;
+    SET LOCAL ROLE finance_rw;
+    v_ca := core.fn_dry_run('finance.fn_book_corporate_action(jsonb)'::regprocedure, v_in);
+    IF (v_ca->>'ok')::boolean THEN v_ca := finance.fn_book_corporate_action(v_in); END IF;
+    RESET ROLE;
+    IF (v_ca->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [finance_rw fn_book_corporate_action]: %', v_ca; END IF;
+    SET LOCAL ROLE finance_ro;
+    SELECT o.price_status INTO v_st FROM finance.depot_holdings_overview o WHERE o.id = (v_in->>'holding_id')::int;
+    RESET ROLE;
+    IF v_st IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'FAIL [finance_ro price_status]: %', v_st; END IF;
+    SET LOCAL ROLE finance_rw;
+    v_ca := finance.fn_void_transaction(jsonb_build_object('transaction_id', (v_ca->>'transaction_id')::int));
+    RESET ROLE;
+    IF (v_ca->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [finance_rw Storno Kapitalmassnahme]: %', v_ca; END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    IF SQLERRM LIKE 'FAIL %' THEN RAISE; END IF;
+    RAISE EXCEPTION 'FAIL [finance_rw fn_book_corporate_action]: %', SQLERRM;
+  END;
+  RAISE NOTICE 'PASS [finance_rw: Kapitalmassnahme (fn_book_corporate_action, Storno, Kurs folgt)]';
+
   -- ===== (4h) geteilte Notify-Schicht-Schreibfenster + Cross-Schema-Saldo-Trigger =====
   -- finance_rw erreicht core.notification_state nur ueber die DEFINER-Fenster fn_should_notify/fn_notify_resolve
   -- (kein direktes Tabellenrecht). Positiv: beide Fenster unter finance_rw aufrufbar.

@@ -186,6 +186,9 @@ ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'reward';
 -- Gegenbuchung zu einem Kauf/Verkauf, der schon im bestaetigten Kontostand steckt (fn_offset_confirmed_trade); Form-CHECK
 -- finance_transactions_balance_offset_shape, Vergleiche wie bei 'reward' nur ueber category::text.
 ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'balance_offset';
+-- Kapitalmassnahme (Split, Kennungswechsel, Abspaltung, wertlos ausgebucht): Stueck-Aenderung ohne Geldfluss (amount 0), Rest in
+-- finance.corporate_actions; Form-CHECK finance_transactions_corporate_action_shape, Vergleiche nur ueber category::text.
+ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'corporate_action';
 
 -- ============================================================
 -- CURRENCIES (ISO-4217 dimension — EUR geseedet; fn_ensure_currency legt genutzte Codes an, fn_upsert_fx_rates
@@ -276,8 +279,10 @@ CREATE TABLE IF NOT EXISTS finance.market_prices (
     as_of      date           NOT NULL,
     source     varchar(50)    NOT NULL DEFAULT 'yahoo',
     updated_at timestamptz    NOT NULL DEFAULT now(),
+    traded_on  date,                                    -- Tag, an dem der Kurs gehandelt wurde (Yahoo regularMarketTime, Zeit der Boerse); am Wochenende davor. NULL = nicht bekannt
     PRIMARY KEY (symbol, as_of)
 );
+ALTER TABLE finance.market_prices ADD COLUMN IF NOT EXISTS traded_on date;
 
 CREATE INDEX IF NOT EXISTS idx_market_prices_lookup
     ON finance.market_prices (symbol, as_of DESC);
@@ -2645,6 +2650,49 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- Form einer Kapitalmassnahme: kein Geld, immer an einer Position, immer mit Gruppe (ein Barausgleich gehoert dazu). shares traegt
+-- das Vorzeichen; 0 = nur die Kennung wechselt. Anlegen wie reward_shape.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_transactions_corporate_action_shape') THEN
+        ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_corporate_action_shape CHECK (
+            category::text <> 'corporate_action'
+            OR (amount = 0 AND holding_id IS NOT NULL AND shares IS NOT NULL AND group_id IS NOT NULL)
+        );
+    END IF;
+END $$;
+
+-- ============================================================
+-- KAPITALMASSNAHMEN (Aktiensplit, Kennungswechsel, Abspaltung, wertlos ausgebucht) -- schreibt allein fn_book_corporate_action
+--   Je Massnahme eine Zeile zu ihrer Buchung (category corporate_action, dort steht die Stueck-Aenderung). Zweck: Ruecknahme
+--   (fn_void_transaction stellt *_old wieder her, solange noch *_new gilt), fruehere ISIN wiederfinden (fn_current_isin), nie doppelt,
+--   Kurse von vor einem Split erkennen (fn_holding_prices). Faellt mit der Buchung weg (CASCADE).
+--   ratio_new : ratio_old = Stuecke danach : davor (10 : 1 = aus 1 werden 10); NULL ohne Verhaeltnis.
+--   holding_id bei spin_off = die neue Position; source_holding_id = die alte.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.corporate_actions (
+    transaction_id      int PRIMARY KEY REFERENCES finance.transactions(id) ON DELETE CASCADE,
+    holding_id          int  NOT NULL REFERENCES finance.depot_holdings(id) ON DELETE CASCADE,
+    source_holding_id   int  REFERENCES finance.depot_holdings(id) ON DELETE SET NULL,
+    kind                text NOT NULL,
+    action_date         date NOT NULL,
+    ratio_new           numeric(18,8),
+    ratio_old           numeric(18,8),
+    isin_old            varchar(12),
+    isin_new            varchar(12),
+    name_old            varchar(100),
+    name_new            varchar(100),
+    provider_symbol_old varchar(30),
+    provider_symbol_new varchar(30),
+    savings_plan_ids    int[] NOT NULL DEFAULT '{}',   -- Sparplaene, deren ISIN mitgewechselt hat
+    created_at          timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT finance_corporate_actions_kind_chk CHECK (kind IN ('split', 'isin_change', 'spin_off', 'write_off')),
+    CONSTRAINT finance_corporate_actions_ratio_chk CHECK (
+        (ratio_new IS NULL AND ratio_old IS NULL AND kind <> 'split') OR (ratio_new > 0 AND ratio_old > 0)),
+    CONSTRAINT finance_corporate_actions_isin_chk CHECK (
+        isin_new IS NOT NULL OR (isin_old IS NULL AND kind <> 'isin_change'))
+);
+CREATE INDEX IF NOT EXISTS idx_corporate_actions_holding ON finance.corporate_actions (holding_id, action_date);
+
 -- Umbuchungs-Gruppierung (Backstop zu fn_book_transaction, das 'transfer' gar nicht annimmt, und zu
 -- fn_book_transfer/fn_book_recurring_transfer, die beide Beine mit EINER group_id schreiben): eine transfer-Zeile
 -- ohne group_id waere ein einbeiniger Transfer, den fn_void_transaction nicht als Paar stornieren kann.
@@ -3203,6 +3251,9 @@ CREATE TRIGGER trg_finance_update_holding_shares
 --   Kostenbasis je Kauf: Bestandsuebernahme mit unit_price -> shares x unit_price + order_fee (der genannte
 --   Einstand, ungerundet; Betrag/Stueck waere der Einstand mit Rundungsrest); sonst
 --   |amount| = der abgebuchte Cent-Betrag inkl. Gebuehr (Broker-Konvention).
+--   corporate_action (Split, wertlos ausgebucht): die Stuecke aendern sich, das bezahlte Geld bleibt; ohne Bestand danach faellt es
+--   weg. Am selben Tag vor Kauf und Verkauf (die zaehlen schon in neuen Stuecken). Wertlos ausgebucht nimmt auch weg, was an diesem Tag
+--   dazukam: Was der Bestand davor nicht hergibt (v_off), geht vom Kauf desselben Tages ab.
 --   reward (Staking-Ertrag) zaehlt wie ein Kauf mit Kosten 0: der Durchschnitt sinkt, eine Position nur aus
 --   Ertraegen hat Einstand 0 (Bewertung zum Marktwert bei Zufluss ist bewusst nicht umgesetzt, keine Steuerrechnung).
 -- ============================================================
@@ -3213,6 +3264,7 @@ DECLARE
     v_shares NUMERIC := 0;
     v_cost   NUMERIC := 0;
     v_avg    NUMERIC;
+    v_off    NUMERIC := 0;
 BEGIN
     FOR v_tx IN
         SELECT category::text AS category, shares,
@@ -3221,11 +3273,22 @@ BEGIN
                     ELSE abs(amount) END AS cost
         FROM finance.transactions
         WHERE holding_id = p_holding_id
-          AND category::text IN ('buy', 'sell', 'reward')
+          AND category::text IN ('buy', 'sell', 'reward', 'corporate_action')
           AND shares IS NOT NULL
-        ORDER BY transaction_date, id
+        ORDER BY transaction_date, (category::text = 'corporate_action') DESC, id
     LOOP
-        IF v_tx.category IN ('buy', 'reward') THEN
+        IF v_tx.category = 'corporate_action' THEN
+            v_shares := v_shares + v_tx.shares;
+            IF v_shares > 0 THEN
+                v_avg := v_cost / v_shares;
+            ELSE
+                v_off    := -v_shares;
+                v_shares := 0;
+                v_cost   := 0;
+            END IF;
+        ELSIF v_off > 0 THEN
+            v_off := v_off - v_tx.shares;   -- Kauf oder Verkauf am Tag der Ausbuchung: schon mit ausgebucht
+        ELSIF v_tx.category IN ('buy', 'reward') THEN
             IF v_shares <= 0 THEN
                 v_shares := 0;
                 v_cost   := 0;
@@ -3423,6 +3486,135 @@ $$;
 
 CREATE OR REPLACE FUNCTION finance.fn_price_status(p_as_of date)
 RETURNS text LANGUAGE sql STABLE AS $$ SELECT finance.fn_price_status(p_as_of, NULL::text) $$;
+
+-- ============================================================
+-- fn_holding_prices (READ) -- der Kurs je Position, die eine Adresse fuer Anzeige und Summen
+--   Im Init, weil R__finance_views vor allen R__fn_* laeuft.
+--   Ein Kurs von vor einem Split passt nicht zu den neuen Stuecken. Danach zaehlt nur ein Kurs, der zu ihnen gehoert (fn_split_price_side).
+--   price/price_currency/as_of/source = dieser Kurs, sonst NULL. status = fn_price_status, dazu 'pending' ("Kurs folgt"): Split
+--   gebucht, noch kein sicherer neuer Kurs, hoechstens finance.split_price_wait_days her; danach 'missing'.
+--   Steht der Split nur in einem anderen Depot (fn_split_unrecorded), sind die Stuecke hier noch alte: pending, bis er auch hier steht.
+--   sum_price/sum_currency = Kurs fuer Summen (Vermoegen, Depotwert, Rendite): ohne neuen Kurs der letzte von vor dem Split, auf die
+--   neuen Stuecke umgelegt. Ein Split aendert den Wert nicht, sonst fiele die Position im Gesamtvermoegen auf den Einstand. Ist offen,
+--   zu welchen Stuecken er gehoert, entscheidet der Einstand.
+--   Eingabe: p_as_of (NULL = heute) = Stichtag fuer Kurse und Massnahmen. Je Position genau eine Zeile (auch ohne Bestand).
+--   Tests: tests/db/finance/test_corporate_action_prices.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_holding_prices(p_as_of date DEFAULT NULL)
+RETURNS TABLE (holding_id int, price numeric, price_currency text, as_of date, source text, status text,
+               sum_price numeric, sum_currency text)
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_day   date := COALESCE(p_as_of, 'infinity'::date);
+    v_now   date := LEAST(p_as_of, core.fn_today());
+    v_wait  int  := core.fn_config_require('finance', 'finance', 'split_price_wait_days')::int;
+BEGIN
+    RETURN QUERY
+    SELECT h.id, lp.price, lp.currency::text, lp.as_of, lp.source::text,
+           CASE WHEN lp.price IS NULL AND (s.other OR s.last_day >= v_now - v_wait) THEN 'pending'
+                ELSE finance.fn_price_status(lp.as_of, lp.source::text) END,
+           COALESCE(lp.price, op.price), COALESCE(lp.currency, op.currency)::text
+    FROM finance.depot_holdings h
+    LEFT JOIN LATERAL (   -- der letzte Split; f = Kurs danach : davor
+        SELECT x.last_day, x.booked_at, x.f, x.other
+        FROM (SELECT c.action_date AS last_day, c.created_at AS booked_at, c.ratio_old / c.ratio_new AS f, false AS other
+              FROM finance.corporate_actions c
+              WHERE c.holding_id = h.id AND c.kind <> 'spin_off' AND c.ratio_new <> c.ratio_old AND c.action_date <= v_day
+              UNION ALL
+              SELECT c.action_date, c.created_at, c.ratio_old / c.ratio_new, true
+              FROM finance.fn_split_unrecorded(h.id) u JOIN finance.corporate_actions c ON c.transaction_id = u.transaction_id
+              WHERE u.old_units AND c.ratio_new <> c.ratio_old AND c.action_date <= v_day) x
+        ORDER BY x.last_day DESC, x.other LIMIT 1
+    ) s ON true
+    LEFT JOIN LATERAL (   -- Vergleichskurs: der letzte sicher alte, sonst der erste bekannte
+        SELECT mp.price, mp.currency, COALESCE(mp.traded_on, mp.as_of) < s.last_day - v_wait AS sure
+        FROM finance.market_prices mp
+        WHERE s.last_day IS NOT NULL AND mp.symbol = h.symbol AND mp.as_of <= v_day
+        ORDER BY (COALESCE(mp.traded_on, mp.as_of) < s.last_day - v_wait) DESC,
+                 CASE WHEN COALESCE(mp.traded_on, mp.as_of) < s.last_day - v_wait THEN mp.as_of END DESC, mp.as_of LIMIT 1
+    ) r ON true
+    LEFT JOIN LATERAL (
+        SELECT mp.price, mp.currency, mp.as_of, mp.source
+        FROM finance.market_prices mp
+        WHERE mp.symbol = h.symbol AND mp.as_of <= v_day
+          AND (s.last_day IS NULL OR NOT s.other AND (
+                  (mp.source = finance.fn_manual_rate_source() AND mp.as_of >= s.last_day AND mp.updated_at >= s.booked_at)   -- danach von Hand genannt
+                  OR finance.fn_split_price_side(COALESCE(mp.traded_on, mp.as_of), s.last_day, v_wait, v_now,
+                         CASE WHEN r.currency = mp.currency THEN mp.price / r.price END, s.f, r.sure) = 'new'))
+        ORDER BY mp.as_of DESC LIMIT 1
+    ) lp ON true
+    LEFT JOIN LATERAL (
+        SELECT CASE WHEN s.other THEN mp.price
+                    WHEN k.side = 'open' AND h.average_purchase_price > 0 AND h.currency = mp.currency
+                         AND abs(ln(mp.price / h.average_purchase_price)) < abs(ln(mp.price * s.f / h.average_purchase_price)) THEN mp.price
+                    ELSE round(mp.price * (
+                        SELECT exp(sum(ln(c.ratio_old / c.ratio_new))) FROM finance.corporate_actions c
+                        WHERE c.holding_id = h.id AND c.kind <> 'spin_off' AND c.ratio_new <> c.ratio_old
+                          AND (c.action_date > k.d OR c.action_date = s.last_day) AND c.action_date <= v_day), 8) END AS price, mp.currency
+        FROM finance.market_prices mp
+        CROSS JOIN LATERAL (SELECT COALESCE(mp.traded_on, mp.as_of) AS d,
+                                   finance.fn_split_price_side(COALESCE(mp.traded_on, mp.as_of), s.last_day, v_wait, v_now,
+                                       CASE WHEN r.currency = mp.currency THEN mp.price / r.price END, s.f, r.sure) AS side) k
+        WHERE lp.price IS NULL AND s.last_day IS NOT NULL AND mp.symbol = h.symbol AND mp.as_of <= v_day AND k.side <> 'new'
+        ORDER BY (k.side = 'open' AND k.d >= s.last_day), mp.as_of DESC LIMIT 1
+    ) op ON true;
+END;
+$$;
+
+-- ============================================================
+-- fn_split_price_side (READ) -- gehoert ein Kurs zu den Stuecken vor oder nach einem Split?
+--   Der genannte Tag allein sagt es nicht: Die Bank bucht oft Tage nach dem ersten Handel in neuen Stuecken, und am Wochenende liefert
+--   der Kursdienst noch den alten Kurs. Bis finance.split_price_wait_days vor und nach dem Tag entscheidet darum die Hoehe des
+--   Kurses, wenn beide Lesarten mindestens finance.split_price_clear_pct auseinanderliegen; weiter weg entscheidet der Tag.
+--   Eingabe: p_day (Handelstag, sonst Abruf-Tag), p_split, p_wait, p_now, p_move (Kurs : Vergleichskurs, NULL = keiner),
+--   p_factor (Kurs danach : davor), p_sure (Vergleichskurs ist sicher ein alter).
+--   Rueckgabe: 'old' | 'new' | 'open' (noch nicht zu entscheiden; nach Ablauf der Tage entscheidet der Tag, so endet "Kurs folgt").
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_split_price_side(p_day date, p_split date, p_wait int, p_now date, p_move numeric, p_factor numeric, p_sure boolean)
+RETURNS text LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_clear numeric;
+    v_old   numeric;   -- Abstand zum alten und zum umgerechneten Kurs
+    v_new   numeric;
+BEGIN
+    IF abs(p_day - p_split) > p_wait THEN
+        RETURN CASE WHEN p_day > p_split THEN 'new' ELSE 'old' END;
+    END IF;
+    IF p_move IS NOT NULL THEN
+        v_clear := ln(1 + core.fn_config_require('finance', 'finance', 'split_price_clear_pct')::numeric / 100);
+        v_old   := abs(ln(p_move));
+        v_new   := abs(ln(p_move / p_factor));
+        IF v_new < v_old AND v_old > v_clear THEN RETURN 'new'; END IF;
+        IF v_old < v_new AND v_new > v_clear AND p_sure THEN RETURN 'old'; END IF;
+    END IF;
+    RETURN CASE WHEN p_now - p_split <= p_wait THEN 'open' WHEN p_day > p_split THEN 'new' ELSE 'old' END;
+END;
+$$;
+
+-- ============================================================
+-- fn_split_unrecorded (READ) -- Massnahmen desselben Papiers, die nur an einer anderen Position stehen
+--   Zwei Depots, dieselbe Aktie: Die Bank aendert beide, gebucht wird je Depot. Gleiche ISIN (auch die fruehere der anderen Position),
+--   ohne ISIN gleiches Symbol; mit Stuecken von vor dem Tag und ohne eigene Massnahme binnen finance.corporate_action_repeat_days.
+--   Eingabe: p_holding. Rueckgabe je Massnahme: transaction_id, old_units = die Stuecke wurden bis zu diesem Tag eingetragen, sind also
+--   sicher alte; spaeter eingetragene koennen schon neue sein.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_split_unrecorded(p_holding int)
+RETURNS TABLE (transaction_id int, old_units boolean) LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN QUERY
+    SELECT c.transaction_id, t.old_units
+    FROM finance.depot_holdings h
+    JOIN finance.depot_holdings x ON x.id <> h.id
+    JOIN finance.corporate_actions c ON c.holding_id = x.id AND c.kind <> 'spin_off'
+    CROSS JOIN LATERAL (SELECT bool_or(core.fn_today(b.created_at) <= c.action_date) AS old_units FROM finance.transactions b
+                        WHERE b.holding_id = h.id AND b.shares IS NOT NULL AND b.transaction_date < c.action_date) t
+    WHERE h.id = p_holding AND h.shares > 0 AND t.old_units IS NOT NULL
+      AND (upper(h.isin) IN (upper(x.isin), upper(c.isin_old)) OR (h.isin IS NULL AND x.isin IS NULL AND upper(h.symbol) = upper(x.symbol)))
+      AND NOT EXISTS (SELECT 1 FROM finance.corporate_actions o
+                      WHERE o.holding_id = h.id AND o.kind <> 'spin_off'
+                        AND abs(o.action_date - c.action_date) <= core.fn_config_require('finance', 'finance', 'corporate_action_repeat_days')::int);
+END;
+$$;
 
 -- ============================================================
 -- RESTSCHULD-VORSCHAU -- Lese-Helfer ueber die Raten-Kette, im Init (loan_overview nutzt sie;

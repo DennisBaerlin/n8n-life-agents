@@ -15,7 +15,7 @@ Ausgaben/Einnahmen buchen, zwischen eigenen Konten überweisen, Fehlbuchungen st
 - "Storniere meine letzte Buchung auf dem Lindenbank Giro."
 
 ## Depot & Wertpapiere
-Aktien-/ETF-/Krypto-Käufe und -Verkäufe, Dividenden, Sparpläne.
+Aktien-/ETF-/Krypto-Käufe und -Verkäufe, Dividenden, Aktiensplits, Sparpläne.
 - "Buche eine Dividende von 12,50 Euro für meine Vanguard FTSE All-World Position (VWCE) im Testbroker Depot auf das Testbroker Cash Girokonto, Datum heute."
 - "Der Broker hat meinen VWCE Bestandsplan heute ausgeführt: 0,44 Anteile zu 113,50 Euro je Anteil, Ordergebühr 0 Euro."
 - "Kauf im Testbroker Depot 10 Anteile Vanguard FTSE All-World (ISIN IE00BK5BQT80, Symbol VWCE) zu 110 Euro je Anteil, Ordergebühr 1 Euro, Kaufdatum heute."

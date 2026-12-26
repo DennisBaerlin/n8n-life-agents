@@ -366,7 +366,7 @@
             "provider_symbol": "={{ '' }}",
             "ref_price": "={{ $('Loop Over Items').first().json.price != null ? String($('Loop Over Items').first().json.price) : '' }}",
             "ref_currency": "={{ $('Loop Over Items').first().json.price_currency || '' }}",
-            "cost_price": "={{ $('Loop Over Items').first().json.avg_price != null ? String($('Loop Over Items').first().json.avg_price) : '' }}",
+            "cost_price": "={{ Number($('Loop Over Items').first().json.avg_price) > 0 ? String($('Loop Over Items').first().json.avg_price) : '' }}",
             "cost_currency": "={{ $('Loop Over Items').first().json.currency || '' }}",
             "fx_rates": "={{ $('Loop Over Items').first().json.fx_json || '{}' }}",
             "try_symbols": "={{ '' }}"
@@ -560,7 +560,7 @@
             "provider_symbol": "={{ '' }}",
             "ref_price": "={{ $('Loop Over Items').first().json.price != null ? String($('Loop Over Items').first().json.price) : '' }}",
             "ref_currency": "={{ $('Loop Over Items').first().json.price_currency || '' }}",
-            "cost_price": "={{ $('Loop Over Items').first().json.avg_price != null ? String($('Loop Over Items').first().json.avg_price) : '' }}",
+            "cost_price": "={{ Number($('Loop Over Items').first().json.avg_price) > 0 ? String($('Loop Over Items').first().json.avg_price) : '' }}",
             "cost_currency": "={{ $('Loop Over Items').first().json.currency || '' }}",
             "fx_rates": "={{ $('Loop Over Items').first().json.fx_json || '{}' }}",
             "try_symbols": "={{ $('Parse tickers').first().json.tickers }}"

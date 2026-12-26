@@ -34,9 +34,10 @@ $$;
 
 -- fn_statement_redate_undo (ATOMIC WRITE, Schritt von fn_void_bank_statement): die alten Datumswerte zurueck, sonst zaehlte ein Abgleich
 --   danach das Geld an einem Tag mit, an dem es noch unterwegs war. Traegt die Buchung inzwischen ein anderes Datum, bleibt es.
---   Eingabe: p_account, p_changes (bank_statements.redated). Rueckgabe: NULL = zurueckgestellt, sonst der Grund: das Datum wanderte
---   ueber die Grenze eines Standes, der seither auf einem anderen Konto bestaetigt wurde.
-CREATE OR REPLACE FUNCTION finance.fn_statement_redate_undo(p_account int, p_changes jsonb)
+--   Eingabe: p_account, p_changes (bank_statements.redated), p_at (wann der Auszug gebucht wurde). Rueckgabe: NULL = zurueckgestellt,
+--   sonst der Grund: das Datum wanderte ueber die Grenze eines Standes, der seither auf einem anderen Konto bestaetigt wurde, oder
+--   ueber einen Split, der seither eingetragen wurde und die Buchung schon umgerechnet hat.
+CREATE OR REPLACE FUNCTION finance.fn_statement_redate_undo(p_account int, p_changes jsonb, p_at timestamptz)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
     v_label TEXT;
@@ -51,6 +52,13 @@ BEGIN
         RETURN 'This statement moved the date of a booking shared with "' || v_label || '", whose balance was confirmed afterwards - '
                || 'take back the latest reconciliation of "' || v_label || '" first.';
     END IF;
+    SELECT finance.fn_corporate_action_guard(t.holding_id, c.new)->>'reason' INTO v_label
+    FROM jsonb_to_recordset(p_changes) AS c(transaction_id int, old date, new date)
+    JOIN finance.transactions t ON t.id = c.transaction_id AND t.transaction_date = c.new AND t.shares IS NOT NULL
+    -- stand der Split schon vor dem Auszug da, hat er die Buchung nie mitgerechnet
+    JOIN finance.corporate_actions a ON a.holding_id = t.holding_id AND a.action_date = finance.fn_split_between(t.holding_id, c.new, c.old) AND a.created_at > p_at
+    ORDER BY t.id LIMIT 1;
+    IF v_label IS NOT NULL THEN RETURN v_label; END IF;
     UPDATE finance.transactions t SET transaction_date = c.old
     FROM jsonb_to_recordset(p_changes) AS c(transaction_id int, old date, new date)
     WHERE t.id = c.transaction_id AND t.transaction_date = c.new;

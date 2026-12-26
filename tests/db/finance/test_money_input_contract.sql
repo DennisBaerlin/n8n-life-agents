@@ -152,6 +152,9 @@ BEGIN
         'SELECT abs(($1->>''settlement_change'')::numeric)');
     PERFORM pg_temp.chk('fn_book_stock_sell', 'order_fee', jsonb_build_object('price_currency_confirmed', true, 'settlement_id', g, 'holding_id', h, 'shares', 5, 'price_per_share', 100000),
         '{effective,order_fee}', 'SELECT order_fee FROM finance.transactions WHERE id = ($1->>''sell_tx_id'')::int');
+    -- 10 Stueck 1:4 -> 2,5: das halbe Stueck zahlt die Bank aus
+    PERFORM pg_temp.chk('fn_book_corporate_action', 'cash_amount', jsonb_build_object('holding_id', h, 'kind', 'split', 'ratio_new', '1', 'ratio_old', '4', 'action_date', t - 1),
+        '{effective,cash_amount}', 'SELECT abs(($1->>''settlement_change'')::numeric)');
     -- Einzelkaeufe einer Bestandsuebernahme: die Betraege stehen je Kauf in der Liste
     PERFORM pg_temp.need('Uebernahme', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed', true, 'depot_id', d, 'settlement_id', g, 'symbol', 'MICL', 'isin', 'IE00HLOTX001',
         'name', 'Muster Lots', 'shares', 10, 'price_per_share', 100, 'transaction_date', t - 5, 'existing_position', true)));

@@ -32,6 +32,13 @@ for (const [raw, price, ccy, want] of [['GBp', 250, 'GBP', 2.5], ['ZAc', 15000, 
     assert.deepEqual([past.ok, past.price, past.currency], [true, want, ccy]);
   });
 }
+test('Handelstag des Kurses in der Zeit der Boerse: am Wochenende der Freitag, nicht der Tag des Abrufs', async () => {
+  const quote = (time, gmtoffset) => { const q = chart('USD', 12); Object.assign(q.chart.result[0].meta, { regularMarketTime: time, gmtoffset }); return q; };
+  const day = async (iso, offset) => (await run(cron, { symbols: [{ s: 'BSP', q: 'BSP.X' }] }, quote(iso && Date.parse(iso) / 1000, offset)))[0].json.traded_on;
+  assert.deepEqual(await day('2026-03-06T21:00:00Z', -18000), { BSP: '2026-03-06' });
+  assert.deepEqual(await day('2026-03-06T23:30:00Z', 39600), { BSP: '2026-03-07' });
+  assert.deepEqual(await day(undefined, undefined), {});
+});
 for (const raw of ['', 'XYc']) {
   test(`Unbekannte Einheit "${raw}" beim taeglichen Kurs und bei der Suche: kein Kurs`, async () => {
     const day = (await run(cron, { symbols: [{ s: 'BSP', q: 'BSP.X' }] }, chart(raw, 100)))[0].json;

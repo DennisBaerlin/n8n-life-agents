@@ -420,8 +420,8 @@ BEGIN
                 v_r := finance.fn_book_reward(v_ref_id, v_settle, NULLIF(v_payload->>'isin', ''),
                            finance.fn_holding_symbol(v_payload->>'symbol', v_payload->>'isin'), v_payload->>'name',
                            (v_payload->>'shares')::numeric, (v_payload->>'transaction_date')::date);
-                v_id := (v_r->>'holding_id')::int;
-                v_tx := (v_r->>'transaction_id')::int;
+                IF NOT (v_r->>'ok')::boolean THEN v_errors := v_errors || jsonb_build_object('row_no', v_cur_row, 'error', v_r->>'reason'); CONTINUE; END IF;
+                v_id := (v_r->>'holding_id')::int; v_tx := (v_r->>'transaction_id')::int;
                 v_created := v_created || jsonb_build_object('row_no', v_cur_row, 'entity_type', 'reward', 'id', v_tx);
                 IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_positions) x WHERE (x->>'holding_id')::int = v_id) THEN
                     v_positions := v_positions || (

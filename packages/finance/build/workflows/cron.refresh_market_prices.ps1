@@ -65,6 +65,7 @@ FROM held
 const symbols = ($('Get held symbols').first().json.symbols || []);
 const prices = {};
 const currencies = {};   // symbol -> Yahoo-meta.currency (autoritativ; fn_upsert nimmt sie, ^[A-Z]{3}$-Backstop)
+const traded_on = {};    // symbol -> Handelstag in der Zeit der Boerse: am Wochenende der Freitag (fn_split_price_side)
 
 // Yahoo Finance v8/finance/chart je Symbol (Aktien/ETF wie Portfolio Performance UND Krypto als TICKER-FIAT).
 // q = Yahoo-Feed-Symbol: Aktie/ETF mit Boersen-Suffix (VWCE.DE Xetra, VWRL.L London); Krypto als BTC-EUR /
@@ -82,11 +83,13 @@ for (const h of symbols) {
     if (px > 0) {   // unbekannte Einheit -> kein Kurs: ohne Waehrung naehme fn_upsert die des Bestands
       prices[h.s] = px;
       currencies[h.s] = unit.ccy;
+      const t = Number(m.regularMarketTime);
+      if (t > 0) traded_on[h.s] = new Date((t + (Number(m.gmtoffset) || 0)) * 1000).toISOString().slice(0, 10);
     }
   } catch (e) { /* Symbol-Ausfall -> ohne Kurs; cron_remind_missing_prices meldet die Luecke */ }
 }
 
-return [{ json: { prices, currencies, source: 'yahoo' } }];
+return [{ json: { prices, currencies, traded_on, source: 'yahoo' } }];
 '@
     $fetch = [ordered]@{
         parameters = [ordered]@{ jsCode = $fetchJs }
@@ -100,7 +103,7 @@ return [{ json: { prices, currencies, source: 'yahoo' } }];
     # Symbole + numerisch>0 werden geschrieben; ON CONFLICT (symbol,as_of) idempotenter Tages-Upsert.
     $upsert = Build-Pg 'Upsert market_prices' @(420, 0) `
         "=SELECT (r->>'ok')::boolean AS ok, (r->>'upserted')::int AS upserted FROM finance.fn_upsert_market_prices(`$1::jsonb) AS r;" `
-        ([ordered]@{ prices = '$json.prices'; currencies = '$json.currencies'; source = '$json.source' })
+        ([ordered]@{ prices = '$json.prices'; currencies = '$json.currencies'; traded_on = '$json.traded_on'; source = '$json.source' })
 
     $stickyOverview = Build-Sticky 'Überblick' @(-540, -300) `
         'Markt-Preis-Refresh (Dual-Trigger, kein LLM)' `

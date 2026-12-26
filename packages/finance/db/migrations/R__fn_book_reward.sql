@@ -8,7 +8,7 @@
 --   plpgsql (late-bound): fn_depot_holding_id liegt alphabetisch spaeter.
 --   Eingabe: p_depot, p_settle, p_isin (NULL bei Krypto), p_symbol, p_name, p_shares (> 0), p_date, p_group (opt: Gruppe
 --   der Lots-Ersetzung fn_replace_takeover_apply, ein Write = eine group_id = ein Void).
---   Rueckgabe: {ok:true, transaction_id, holding_id, shares (Bestand danach)}.
+--   Rueckgabe: {ok:true, transaction_id, holding_id, shares (Bestand danach)} | {ok:false, code:'corporate_action_after', reason} (fn_corporate_action_guard).
 -- ============================================================
 DROP FUNCTION IF EXISTS finance.fn_book_reward(int, int, text, text, text, numeric, date);
 CREATE OR REPLACE FUNCTION finance.fn_book_reward(p_depot int, p_settle int, p_isin text, p_symbol text, p_name text,
@@ -17,9 +17,12 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_hold INT;
     v_tx   INT;
+    v_no   JSONB;
 BEGIN
     v_hold := finance.fn_depot_holding_id(p_depot, p_isin, p_symbol, jsonb_build_object('name', p_name,
                   'currency', (SELECT d.currency FROM finance.accounts d WHERE d.id = p_depot)));
+    v_no := finance.fn_corporate_action_guard(v_hold, p_date);
+    IF v_no IS NOT NULL THEN RETURN v_no; END IF;
     INSERT INTO finance.transactions (account_id, holding_id, category, amount, shares, transaction_date, description, group_id)
     VALUES (p_settle, v_hold, 'reward', 0, p_shares, p_date, 'Staking ' || p_symbol, p_group)
     RETURNING id INTO v_tx;

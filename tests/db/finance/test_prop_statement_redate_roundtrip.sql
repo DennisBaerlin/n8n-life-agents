@@ -78,7 +78,7 @@ BEGIN
             r := finance.fn_statement_redate(pg_temp.k('Polster'), r);
             IF finance.fn_get_balance_as_of(pg_temp.k('Polster'), '2026-10-31') <> v_vor - v_amt OR pg_temp.bild()->'konten' IS DISTINCT FROM v_x0->'konten' THEN
                 RAISE EXCEPTION 'FAIL D0 %: %', i, r; END IF;
-            IF finance.fn_statement_redate_undo(pg_temp.k('Polster'), r) IS NOT NULL OR pg_temp.bild() IS DISTINCT FROM v_x0 THEN RAISE EXCEPTION 'FAIL D0 % Rueckweg: %', i, r; END IF;
+            IF finance.fn_statement_redate_undo(pg_temp.k('Polster'), r, now()) IS NOT NULL OR pg_temp.bild() IS DISTINCT FROM v_x0 THEN RAISE EXCEPTION 'FAIL D0 % Rueckweg: %', i, r; END IF;
             -- ein oder beide Konten einlesen
             v_namen := CASE i % 4 WHEN 0 THEN ARRAY['Haushalt'] WHEN 1 THEN ARRAY['Polster'] WHEN 2 THEN ARRAY['Haushalt', 'Polster'] ELSE ARRAY['Polster', 'Haushalt'] END;
             FOREACH v_name IN ARRAY v_namen LOOP

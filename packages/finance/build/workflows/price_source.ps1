@@ -3,7 +3,7 @@
 # Ausfuehrung, Kurs-Symbol-Pruefung und die Kurs-Luecken-Erinnerung. Helper-Datei ohne Build-* (die Builder-Discovery
 # liefert hier 0 Builder); gelesen nur in Funktionskoerpern -> Ladereihenfolge egal.
 
-# 'Price status' (Postgres): Kurs-Status einer Position nach dem Sofort-Kursabruf -> Feld st {status ok|stale|missing,
+# 'Price status' (Postgres): Kurs-Status einer Position nach dem Sofort-Kursabruf -> Feld st {status ok|stale|missing|pending,
 # price, price_currency, price_as_of, feed_symbol}. Die eine Regel ist finance.fn_holding_price_status. Aggregiert -> immer ein
 # Item; onError continue + alwaysOutputData: ein Lesefehler darf eine schon gebuchte Aenderung nie als Fehler melden.
 # Bewusster Read nach dem HTTP-Abruf (der Kurs kommt erst nach der Write-fn; Vorbild commit_import 'Check positions').
@@ -25,7 +25,7 @@ function Get-FinancePriceRefInputs {
     [ordered]@{
         ref_price     = "={{ ($RefJs).price != null ? String(($RefJs).price) : '' }}"
         ref_currency  = "={{ ($RefJs).price_currency || '' }}"
-        cost_price    = "={{ ($RefJs).avg != null ? String(($RefJs).avg) : '' }}"
+        cost_price    = "={{ Number(($RefJs).avg) > 0 ? String(($RefJs).avg) : '' }}"  # Abspaltung: Einstand 0 ist kein Vergleich
         cost_currency = "={{ ($RefJs).currency || '' }}"
         fx_rates      = "={{ JSON.stringify($FxJs || {}) }}"
     }

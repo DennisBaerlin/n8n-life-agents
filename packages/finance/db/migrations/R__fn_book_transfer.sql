@@ -26,7 +26,7 @@
 --   (fn_reconciled_reason; sonst zaehlte das Bein dort doppelt); {code:'before_opening', reason} wenn ein Bein im Startbetrag seines Kontos liegt
 --   (fn_opening_balance_reason; reason nennt Konto, Stichtag, naechsten Schritt; auch ueber
 --   fn_book_savings_goal_transfer; bei skip_opening_leg nur, wenn beide Beine im Startbetrag liegen);
---   {code:'invalid_date'}.
+--   {code:'future_date'} bei einem Tag nach heute (nie mit in_transit, INTERN wie fn_book_transaction); {code:'invalid_date'}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_book_transfer(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -49,6 +49,7 @@ DECLARE
     v_breach   JSONB;
     v_card     JSONB;
     v_reason   TEXT;
+    v_refusal  JSONB;
     v_suppress BOOLEAN := COALESCE(p->>'suppress_breach', '') = 'true';   -- INTERN (nie $fromAI): fn_book_savings_goal_transfer
                                                               -- ruft mit true -> kein Fold und kein Latch-Touch. COALESCE:
                                                               -- ohne den Key waere (NULL = 'true') = NULL -> NOT NULL -> Block uebersprungen.
@@ -83,6 +84,8 @@ BEGIN
     IF v_reason IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', v_reason);
     END IF;
+    v_refusal := finance.fn_future_date_refusal(p, v_date);
+    IF v_refusal IS NOT NULL THEN RETURN v_refusal; END IF;
     -- Startbetrag vor der Abgleich-Sperre: er nennt den naechsten Schritt
     v_open_date := CASE WHEN v_skip_leg THEN COALESCE(NULLIF(p->>'opening_date', '')::date, v_date) ELSE v_date END;
     v_from_open := finance.fn_opening_balance_reason(v_from, v_open_date);

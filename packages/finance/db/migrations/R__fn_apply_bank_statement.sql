@@ -199,7 +199,7 @@ BEGIN
                     v_fee := finance.fn_book_transaction(jsonb_build_object(
                                  'account_id', CASE WHEN v_m ? 'fee' THEN v_acct ELSE (v_m->>'other_account_id')::int END,
                                  'amount', COALESCE((v_m->>'fee')::numeric, (v_m->>'partner_fee')::numeric),
-                                 'direction', 'outflow', 'category', 'fee',
+                                 'direction', 'outflow', 'category', 'fee', 'in_transit', 'true',
                                  'transaction_date', CASE WHEN v_m ? 'fee' THEN v_m->>'line_date'
                                                           ELSE COALESCE(v_m->>'partner_date', v_m->>'line_date') END,
                                  'description', 'Gebühr Auszahlung -> '

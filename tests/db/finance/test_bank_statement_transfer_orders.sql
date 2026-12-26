@@ -58,7 +58,7 @@ BEGIN
     -- vorher im Chat gebucht
     v_leg := v_legs->v_ck; v_amt := (v_leg->>'amt')::numeric;
     v_d0 := COALESCE((c->>'chat')::date, (v_leg->>'da')::date);
-    PERFORM set_config('t_to.today', GREATEST(DATE '2026-11-01', v_d0)::text, true);
+    PERFORM set_config('t_to.today', GREATEST(DATE '2026-11-01', v_d0, CASE WHEN v_mode = 'free_b' THEN (v_leg->>'db')::date END)::text, true);
     r := CASE replace(v_mode, 'rp_chat', 'chat')
         WHEN 'chat' THEN finance.fn_book_transfer(jsonb_build_object('from_account_id', a, 'to_account_id', b, 'amount', v_amt,
                              'transaction_date', v_d0, 'from_account_name', 'Haushalt', 'to_account_name', 'Polster'))

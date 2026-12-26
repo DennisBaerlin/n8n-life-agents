@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { secretsFor } from '../src/secrets.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
-import { defineActionTool, defineReadTool, defineSendTool, defineWriteTool, KernError, withCard } from '../src/types.ts';
+import { defineActionTool, defineReadTool, defineSendNowTool, defineSendTool, defineWriteTool, KernError, withCard } from '../src/types.ts';
 import type { AfterContext, ApprovalTier, CallContext, CancelRules, CardSummary, Db, Json, JsonObject, LoadedTool, PendingWrite, Queryable, Registry, Sender, TelegramOut, ToolDef } from '../src/types.ts';
 import { collectLog, freshDb, household, OWNER, PARTNER, STRANGER } from './helpers.ts';
 
@@ -362,6 +362,27 @@ test('Karten-Werte: nur auf der Karte, nie in Schreib-Werten, Schritten oder Pro
   assert.equal(inLog(r, HINT), false);
 });
 
+test('Karte nur bei Bedarf: ohne Karte wird sofort und einmal geschrieben, am Tor vorbei; mit Karte wie bisher', async () => {
+  const released: string[] = [];
+  const tool = load(defineWriteTool({ ...base, params: (i) => values(i.amount), card: (p: JsonObject) => (p.amount === '5' ? null : plainCard(p)),
+    result: (r, p) => ({ tx_id: r.tx_id, day: p.transaction_date }), cancel: { release: (o) => { released.push(o.outcome); return null; } } }), 'owner_only');
+  const asked: string[] = [];
+  const spy: Db = { ...db, as: (role) => ({ ...db.as(role), fn: async (name, params) => { asked.push(name); return db.as(role).fn(name, params); } }) };
+  const cards = async (): Promise<Json> => (await admin.one<{ n: Json }>('SELECT jsonb_build_array((SELECT count(*) FROM agent.hitl_cards), (SELECT count(*) FROM agent.hitl_pending)) AS n'))!.n;
+  const [n, open] = [await count(), await cards()];
+  const today = (await admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d;
+  // Ein Mitglied: Mit Karte dürfte das nur der Owner.
+  const ctx = await context(PARTNER);
+  const r = runner(tool, spy);
+  const { kind, value } = await r.runTool(tool, { amount: '5' }, ctx, 'toolu_1') as { kind: string; value: JsonObject };
+  assert.deepEqual([kind, value.ok, value.day], ['result', true, today], 'geschrieben werden die Werte aus dem Probelauf');
+  assert.deepEqual((await steps(ctx.runId)).map((s) => [s.kind, s.ref, s.ok, s.name]), [['write_started', 'toolu_1', null, 'finance:book'], ['write_finished', 'toolu_1', true, 'finance:book']]);
+  assert.deepEqual([await count(), await cards(), asked, released, alerts], [n + 1, open, ['agent.fn_run_step'], [], []]);
+  assert.match(String((await r.runTool(tool, { amount: '6' }, ctx, 'toolu_2') as { value: JsonObject }).value.message), /^Only the household owner may do the booking/);
+  await parked(r, tool, await context(OWNER));
+  assert.equal(await count(), n + 1);
+});
+
 test('Ablehnung in params behält Code und Vorschläge', async () => {
   const no = { ok: false as const, error: 'Several entries match.', code: 'ambiguous', candidates: [{ id: 1, name: 'Tagesgeld' }], hint: 'Ask which one.' };
   const tool = load(defineWriteTool({ ...base, params: (): JsonObject | typeof no => no, card: plainCard, result: () => ({}) }));
@@ -564,4 +585,24 @@ test('Senden: eigene Absage ohne Alarm; nicht bestätigt räumt auf und sendet n
   assert.deepEqual([released, out.sent], [['declined'], []]);
   assert.deepEqual(await r.commit(p, ctx), { ok: false, error: 'nothing to send' });
   assert.deepEqual([(await steps(ctx.runId)).at(-1)!.ok, alerts], [false, []]);
+});
+
+// ---- Senden ohne Karte ----------------------------------------------------------------------------------------------
+test('Senden ohne Karte: Das Ergebnis geht unverändert ans Modell, ein Vermerk hat seinen eigenen Schritt, ein Wurf alarmiert', async () => {
+  const mark = (ctx: AfterContext, over: JsonObject = {}) => ctx.write({ fn: 'finance.fn_book_transaction', role: 'finance_rw' }, { ...values('1'), ...over });
+  const run = async (act: (ctx: AfterContext) => Promise<Json>) => {
+    const tool = load(defineSendNowTool({ description: 'x', noCard: 'Test', fields: {}, run: async (_i, ctx) => { await ctx.tg.sendText(ctx.chatId, CONTENT); return act(ctx); } }), null, 'show');
+    const out = chat();
+    const ctx = await context(OWNER, out.tg);
+    const outcome = await runner(tool).runTool(tool, {}, ctx, 'toolu_1').catch((err: KernError) => err.code);
+    assert.deepEqual(out.sent, [CONTENT]);
+    return { outcome, alerts: [...alerts], steps: (await steps(ctx.runId)).map((s) => [s.kind, s.ref]) };
+  };
+  const failed = { sent: false, reason: 'send_failed' };
+  assert.deepEqual(await run(async () => failed), { outcome: { kind: 'result', value: failed }, alerts: [], steps: [] });
+  assert.deepEqual(await run(async (ctx) => ({ sent: (await mark(ctx)).ok !== false })),
+    { outcome: { kind: 'result', value: { sent: true } }, alerts: [], steps: [['write_started', 'toolu_1:a1'], ['write_finished', 'toolu_1:a1']] });
+  assert.deepEqual(await run(async () => { throw new KernError('telegram', 'tg_502'); }), { outcome: 'tg_502', alerts: [{ where: 'finance:show', code: 'tg_502' }], steps: [] });
+  assert.deepEqual(await run((ctx) => mark(ctx, { account_id: 'kein Konto' })),
+    { outcome: 'write_failed', alerts: [{ where: 'finance:show', code: 'write_failed' }], steps: [['write_started', 'toolu_1:a1'], ['error', 'toolu_1:a1']] });
 });

@@ -21,7 +21,7 @@ Regeln, die Tests durchsetzen: Geschrieben wird nur über `fn_*`, die Identität
 Vorbild: `packages/career/kern/` (Lesen, Schreiben, Zeitplan) und `test/fixtures/packages/demo/kern/` (Verteiler, Fach-Agent, alle Karten-Stufen).
 
 1. `packages/<pkg>/kern/tools/<name>.ts` mit genau einem `export default`. Beim ersten Mal dazu `packages/<pkg>/kern/package.json` wie in `career`.
-2. Form wählen: `defineReadTool` liest; `defineWriteTool` schreibt nach einer Karte; `defineActionTool` schreibt sofort und nennt in `noCard` den Grund; `defineSendTool` sendet nach einer Karte und speichert nichts.
+2. Form wählen: `defineReadTool` liest; `defineWriteTool` schreibt nach einer Karte; `defineActionTool` schreibt sofort und nennt in `noCard` den Grund; `defineSendTool` sendet nach einer Karte und speichert nichts; `defineSendNowTool` sendet sofort, nennt in `noCard` den Grund und gibt das Ergebnis des Sendens ans Modell. Liefert `card()` bei `defineWriteTool` `null`, wird ohne Karte geschrieben: nur, wenn es für den Nutzer nichts zu bestätigen gibt.
 3. `write.fn` nennt die `fn_*`, `write.role` die Rolle, unter der sie läuft (im Zweifel `host`). Gerechnet wird nur dort. `params` baut die Werte einmal; Probelauf, Karte und Schreibvorgang benutzen dasselbe Objekt. Was nur auf der Karte stehen soll, kommt mit `withCard` dazu und wird nie gespeichert.
 4. Titel und Zeilen der Karte sind Schlüssel aus `packages/<pkg>/locales/`. Die Stufe steht in der `approval_matrix` des Manifests.
 5. In `tools` des Agenten eintragen (`use: '<pkg>:<name>'`) und einen Test schreiben, Vorbild `test/career.test.ts`.

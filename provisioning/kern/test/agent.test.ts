@@ -68,7 +68,7 @@ function setup(o: Setup = {}) {
     alert: (where: string, err: unknown, run?: string) => { alerts.push([where, err instanceof KernError ? err.code : 'unexpected', run]); return Promise.resolve(); },
     runTool: o.runTool ?? (async (tool, input, ctx, id) => {
       ran.push(tool.name);
-      if ('run' in tool.def) return { kind: 'result', value: await tool.def.run(input as never, ctx) as Json };
+      if (tool.def.kind === 'read') return { kind: 'result', value: await tool.def.run(input as never, ctx) as Json };
       const { seq } = await db.as('host').fn<{ seq: number }>('agent.fn_run_step', { run_id: ctx.runId, kind: 'card', ref: id, name: tool.name });
       return { kind: 'park', frames: [], request: { kind: 'write', tool: tool.key, tool_use_id: id, input, params: input, tier: tool.tier!, stage: 'owner', gate_id: `kern-${ctx.runId}-${seq}`, summary: {} as never } };
     }),

@@ -1,4 +1,4 @@
-// Werkzeuge ausführen: lesen, schreiben ohne Karte, schreiben oder senden mit Karte bis zum Parken, und nach dem Ja der Vorgang selbst.
+// Werkzeuge ausführen: lesen, schreiben oder senden ohne Karte, beides mit Karte bis zum Parken, und nach dem Ja der Vorgang selbst.
 // Vorbild: New-FnWriteGate und agent.tool_human_approval.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { firstStep } from './gate.ts';
@@ -204,6 +204,11 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
     }
   }
 
+  async function writeNow(tool: LoadedTool, def: AnyWrite | AnyAction, params: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome> {
+    const r = await write({ runId: ctx.runId, ref: toolUseId, name: tool.key, call: def.write, params });
+    return { kind: 'result', value: await finish(def, tool.key, params, r, writable(ctx, tool, toolUseId)) };
+  }
+
   async function prepare(tool: LoadedTool, def: AnyWrite | AnySend, input: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome> {
     const { tier } = tool;
     if (!tier) throw new KernError('definition', 'approval_tier_missing');
@@ -220,7 +225,8 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
     }
     // Werte, die die fn selbst gesetzt hat (Datum von heute), gehören zum Ja: Karte und Schreibvorgang lesen dieses eine Objekt.
     const params: JsonObject = { ...own, ...(preview.effective as JsonObject | null | undefined) };
-    return ask({ tool, tier, def, input, params, card: def.card(params, preview, extra), ctx, toolUseId });
+    const card = def.card(params, preview, extra);
+    return card === null ? writeNow(tool, def, params, ctx, toolUseId) : ask({ tool, tier, def, input, params, card, ctx, toolUseId });
   }
 
   async function ask(o: { tool: LoadedTool; tier: ApprovalTier; def: AnyWrite | AnySend; input: JsonObject; params: JsonObject; card: CardSummary; ctx: CallContext; toolUseId: string }): Promise<ToolOutcome> {
@@ -265,13 +271,14 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
       try {
         if (def.kind === 'read') return { kind: 'result', value: await def.run(input, ctx) };
         if (def.kind === 'write' || def.kind === 'send') return await prepare(tool, def, input, ctx, toolUseId);
+        if (def.kind === 'send_now') return { kind: 'result', value: await def.run(input, writable(ctx, tool, toolUseId)) };
         const params: JsonObject | ToolRefusal = await def.params(input, ctx);
         if (isRefusal(params)) return { kind: 'result', value: { ...params } };
-        const r = await write({ runId: ctx.runId, ref: toolUseId, name: tool.key, call: def.write, params });
-        return { kind: 'result', value: await finish(def, tool.key, params, r, writable(ctx, tool, toolUseId)) };
+        return await writeNow(tool, def, params, ctx, toolUseId);
       } catch (err) {
-        // Eine fremde Seite, die nicht antwortet, ist kein Fall für den Owner; write_unknown meldet der Runner.
-        const silent = err instanceof KernError && (err.kind === 'http' || err.kind === 'run');
+        // Eine fremde Seite, die nicht antwortet, ist kein Fall für den Owner; write_unknown meldet der Runner. write_failed kommt hier nur
+        // aus ctx.write eines send_now an, und das hat selbst nicht alarmiert.
+        const silent = err instanceof KernError && (err.kind === 'http' || (err.kind === 'run' && err.code !== 'write_failed'));
         if (!silent && !ctx.signal.aborted) await deps.alert(tool.key, err, ctx.runId).catch(() => {});
         throw err;
       }

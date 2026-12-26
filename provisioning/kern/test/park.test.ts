@@ -748,7 +748,7 @@ test('Senden scheitert nach dem Ja oder bricht ab: ein Alarm, der nächste Diens
 
 // Jeder Schritt läuft in einem neuen Dienst: Was die nächste Karte wissen muss, steht in der Datenbank.
 test('Anpassen, dann dieselbe Karte: mit Hinweis, mit adjust_key vorher einmal zurück ans Modell; geändert, bestätigt oder ohne Abfrage kommt sie ohne', async () => {
-  const keyed = defineWriteTool({ ...bookTool, card: (p, preview) => ({ ...bookTool.card(p, preview, undefined), adjust_key: `lage-${String(p.amount)}` }) });
+  const keyed = defineWriteTool({ ...bookTool, card: (p, preview) => ({ ...bookTool.card(p, preview, undefined)!, adjust_key: `lage-${String(p.amount)}` }) });
   const broken: Db = { ...db, as: (r) => { const q = db.as(r); return { ...q, fn: async (name, params) => { if (name === 'agent.fn_claim_hitl_unchanged') throw new KernError('db', 'db_57014'); return q.fn(name, params); } }; } };
   const note = text('core.hitl.note_unchanged');
   type Step = [amount: string, want: 'card' | 'hint' | 'unchanged', choice?: 'e' | 'a', db?: Db];

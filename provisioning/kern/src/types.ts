@@ -288,8 +288,9 @@ export interface WriteToolDef<F extends Fields = Fields, P extends JsonObject = 
   // Nur lesend. Rückgabe mit ok:false = Ablehnung vor der Karte, die das Modell korrigieren kann.
   params(input: InputOf<F>, ctx: ReadContext): ParamsOf<P, C> | Promise<ParamsOf<P, C>>;
   // params = mit preview.effective gemischt; preview = Rückgabe von core.fn_dry_run (auch card_lines, card_approve_key); extra = zweite Angabe
-  // von withCard. Kein Zugriff auf die Modell-Eingabe.
-  card(params: P, preview: JsonObject, extra: C): CardSummary;
+  // von withCard. Kein Zugriff auf die Modell-Eingabe. null = sofort schreiben, ohne Karte und ohne Stufen-Prüfung; nur, wo auch der
+  // n8n-Ablauf am Tor vorbeigeht.
+  card(params: P, preview: JsonObject, extra: C): CardSummary | null;
   result(r: JsonObject, params: P): JsonObject;
   // Antwort ans Modell, wenn die fn nach dem Ja ablehnt; ohne Angabe {ok:false, reason}. Ein technischer Fehler geht nie hier durch.
   rejected?(r: JsonObject): JsonObject;
@@ -319,7 +320,15 @@ export interface SendToolDef<F extends Fields = Fields, P extends JsonObject = J
   send(params: P, ctx: AfterContext): Promise<JsonObject>;
   cancel?: CancelRules<F, P>;
 }
-export type ToolDef = ReadToolDef<any> | WriteToolDef<any, any, any> | ActionToolDef<any, any> | SendToolDef<any, any, any>;
+// Sendet sofort und ohne Karte; das Ergebnis hängt vom Senden ab. noCard nennt den Grund; steht das Werkzeug in der approval_matrix, lehnt
+// der Lader die Definition ab.
+export interface SendNowToolDef<F extends Fields = Fields> extends ToolBase<F> {
+  kind: 'send_now';
+  noCard: string;
+  // Rückgabe geht unverändert ans Modell, auch sent:false. Vermerke in der Datenbank nur über ctx.write.
+  run(input: InputOf<F>, ctx: AfterContext): Promise<Json>;
+}
+export type ToolDef = ReadToolDef<any> | WriteToolDef<any, any, any> | ActionToolDef<any, any> | SendToolDef<any, any, any> | SendNowToolDef<any>;
 
 export function defineReadTool<const F extends Fields>(def: Omit<ReadToolDef<F>, 'kind'>): ReadToolDef<F> {
   return { kind: 'read', ...def };
@@ -332,6 +341,9 @@ export function defineActionTool<const F extends Fields, P extends JsonObject>(d
 }
 export function defineSendTool<const F extends Fields, P extends JsonObject, C = undefined>(def: Omit<SendToolDef<F, P, C>, 'kind'>): SendToolDef<F, P, C> {
   return { kind: 'send', ...def };
+}
+export function defineSendNowTool<const F extends Fields>(def: Omit<SendNowToolDef<F>, 'kind'>): SendNowToolDef<F> {
+  return { kind: 'send_now', ...def };
 }
 
 // ---- Agent --------------------------------------------------------------------------------------------------------

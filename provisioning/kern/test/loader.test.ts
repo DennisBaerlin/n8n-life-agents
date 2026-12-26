@@ -12,6 +12,7 @@ const read = (fields = '{}') => `export default { kind: 'read', description: 'd'
 const write = (more = '') => `export default { kind: 'write', description: 'd', action: 'a', fields: {}, write: { fn: 'demo.fn_x', role: 'host' }, params: () => ({}), card: () => ({}), result: (r) => r, ${more} };`;
 const action = `export default { kind: 'action', description: 'd', noCard: 'grund', fields: {}, write: { fn: 'demo.fn_x', role: 'host' }, params: () => ({}), result: (r) => r };`;
 const send = (more = '') => `export default { kind: 'send', description: 'd', action: 'a', fields: {}, params: () => ({}), card: () => ({}), send: async () => ({}), ${more} };`;
+const sendNow = (more = '') => `export default { kind: 'send_now', description: 'd', noCard: 'grund', fields: {}, run: async () => ({}), ${more} };`;
 const cron = (more = '') => `export default { scheduleKey: 's', enableKey: 'e', timeoutS: 5, run: async () => ({}), ${more} };`;
 const agent = (name: string, tools: string, more = '') => `export default { name: '${name}', usageName: 'u', model: { configKey: 'm', effort: 'low', maxTokens: 10 }, maxIterations: 3,
   memory: null, gates: { packageActive: true, coreOnboarding: false }, context: { agentName: 'x', manifest: false }, tools: ${tools}, ${more} };`;
@@ -92,6 +93,12 @@ test('Form „senden“: nur mit Stufe, mit Karte und mit send', async () => {
   const { registry, problems } = await demo({ 'kern/tools/w.ts': send(), 'kern/tools/ohne.ts': send(), 'kern/tools/s1.ts': send('send: 1'), 'kern/tools/s2.ts': send('card: undefined'), 'kern/tools/s3.ts': send('cancel: 1'), 'kern/tools/s4.ts': send("action: ''") }, tiers);
   assert.deepEqual(problems, { 'demo/tools/ohne.ts': 'send_without_approval_tier', 'demo/tools/s1.ts': 'params_or_send_missing', 'demo/tools/s2.ts': 'action_or_card_missing', 'demo/tools/s3.ts': 'cancel_invalid', 'demo/tools/s4.ts': 'action_or_card_missing' });
   assert.deepEqual([[...registry.tools.keys()], registry.tools.get('demo:w')!.tier], [['demo:w'], 'self']);
+});
+
+test('Form „sofort senden“: nur ohne Stufe, mit Grund und mit run', async () => {
+  const { registry, problems } = await demo({ 'kern/tools/gut.ts': sendNow(), 'kern/tools/w.ts': sendNow(), 'kern/tools/grund.ts': sendNow("noCard: ' '"), 'kern/tools/ohne.ts': sendNow('run: undefined') });
+  assert.deepEqual(problems, { 'demo/tools/w.ts': 'send_now_with_approval_tier', 'demo/tools/grund.ts': 'no_card_reason_missing', 'demo/tools/ohne.ts': 'run_missing' });
+  assert.deepEqual([[...registry.tools.keys()], registry.tools.get('demo:gut')!.tier], [['demo:gut'], null]);
 });
 
 test('rejected und die Rolle eines Lese-Werkzeugs werden geprüft', async () => {

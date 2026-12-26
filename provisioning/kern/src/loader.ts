@@ -170,7 +170,7 @@ function workflowNames(pkg: PackageName, name: string, manifest: Manifest): stri
 }
 
 function toolProblem(def: Record<string, unknown>, pkg: PackageName, tier: string | null): string | null {
-  if (def.kind !== 'read' && def.kind !== 'write' && def.kind !== 'action' && def.kind !== 'send') return 'kind_does_not_match_folder';
+  if (!['read', 'write', 'action', 'send', 'send_now'].includes(String(def.kind))) return 'kind_does_not_match_folder';
   if (!isText(def.description)) return 'description_missing';
   if (!isObject(def.fields)) return 'fields_missing';
   for (const [name, field] of Object.entries(def.fields)) {
@@ -181,6 +181,10 @@ function toolProblem(def: Record<string, unknown>, pkg: PackageName, tier: strin
   if (def.kind === 'read') {
     if (def.role !== undefined && !(typeof def.role === 'string' && RO_ROLE.test(def.role))) return 'read_role_invalid';
     return isFn(def.run) ? (tier === null ? null : 'read_tool_with_approval_tier') : 'run_missing';
+  }
+  if (def.kind === 'send_now') {
+    if (!isFn(def.run)) return 'run_missing';
+    return !isText(def.noCard) ? 'no_card_reason_missing' : tier === null ? null : 'send_now_with_approval_tier';
   }
   const cardProblem = (): string | null => {
     if (!isText(def.action) || !isFn(def.card)) return 'action_or_card_missing';

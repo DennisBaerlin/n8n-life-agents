@@ -239,14 +239,15 @@ test('Falsche Namen und fehlende Rechte: Teil abgeschaltet, eine Meldung an den 
   } finally { await admin.many('GRANT EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) TO career_rw'); }
 });
 
-test('Werkzeug, das nach der Karte sendet: braucht nur die Anmeldung für die Karten-Texte, keine Schreib-Rolle', async () => {
+test('Werkzeug, das sendet: nach der Karte braucht es nur die Anmeldung für die Karten-Texte, ohne Karte gar keine', async () => {
   const tool = `export default { kind: 'send', description: 'd', action: 'a', fields: {}, params: () => ({}), card: () => ({}), send: async () => ({}) };`;
-  const dir = packages({ 'kern/tools/s.ts': tool }, { approval_matrix: { 'agent.career.tool_s': { tier: 'self' } } });
+  const now = `export default { kind: 'send_now', description: 'd', noCard: 'grund', fields: {}, run: async () => ({}) };`;
+  const dir = packages({ 'kern/tools/s.ts': tool, 'kern/tools/sofort.ts': now }, { approval_matrix: { 'agent.career.tool_s': { tier: 'self' } } });
   const good = await kern({ db, packagesDir: dir });
-  assert.deepEqual([good.registry.problems, [...good.registry.tools.keys()]], [[], ['career:s']]);
+  assert.deepEqual([good.registry.problems, [...good.registry.tools.keys()]], [[], ['career:s', 'career:sofort']]);
   await good.stop();
   const mute = await kern({ db: faultyDb(db, (real) => ({ hasRole: (role) => role !== 'core_ro' && real.hasRole(role) })), packagesDir: dir });
-  assert.deepEqual([mute.registry.problems, mute.registry.tools.size], [[{ where: 'career:s', problem: 'card_role_login_missing' }], 0]);
+  assert.deepEqual([mute.registry.problems, [...mute.registry.tools.keys()]], [[{ where: 'career:s', problem: 'card_role_login_missing' }], ['career:sofort']]);
   await mute.stop();
 });
 

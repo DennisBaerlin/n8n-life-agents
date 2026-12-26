@@ -102,7 +102,7 @@ async function brokenTools(registry: Registry, db: Db): Promise<Map<ToolKey, str
   const broken = new Map<ToolKey, string>();
   const byRole = new Map<string, string | null>();
   for (const tool of registry.tools.values()) {
-    if (tool.def.kind === 'read') continue;
+    if (tool.def.kind === 'read' || tool.def.kind === 'send_now') continue;
     // Die Texte jeder Karte liest park.ts unter core_ro.
     if (tool.def.kind !== 'action' && !db.hasRole('core_ro')) { broken.set(tool.key, 'card_role_login_missing'); continue; }
     // Den Abschluss eines gesendeten Inhalts schreibt der Haupt-Zugang.

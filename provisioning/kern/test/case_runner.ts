@@ -36,9 +36,9 @@ export const CASE_OWNER = 880055071;
 const CASE_SENDERS: Record<string, string> = { 880055200: 'lena', 880055201: 'lisa' };
 
 // Datums-Platzhalter {{date:…}} löst die Attrappe auf; dieselbe Funktion hier, sonst passte ein Fall nicht zu seinem Szenario.
-const { resolveDatePlaceholders } = createRequire(import.meta.url)(join(REPO, 'tests/mock_llm/server.js')) as { resolveDatePlaceholders<T>(v: T): T };
+export const { resolveDatePlaceholders } = createRequire(import.meta.url)(join(REPO, 'tests/mock_llm/server.js')) as { resolveDatePlaceholders<T>(v: T): T };
 
-const readList = <T>(file: string): T[] => {
+export const readList = <T>(file: string): T[] => {
   const parsed = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as T | T[];
   return Array.isArray(parsed) ? parsed : [parsed];
 };
@@ -69,12 +69,14 @@ export function loadScenarios(dir = join(REPO, 'tests', 'mock_llm')): Scenario[]
     .flatMap((f) => readList<Scenario>(join(dir, f))).filter((s) => typeof s.match === 'string').map((s) => resolveDatePlaceholders(s));
 }
 
-// Wie die Attrappe wählt: Teil-Text ohne Groß- und Kleinschreibung in allen Nachrichten des Nutzers, auch den früheren.
-export function hasScenario(spec: AgentCase, scenarios: readonly Scenario[]): boolean {
+// Wie die Attrappe wählt: Teil-Text ohne Groß- und Kleinschreibung in allen Nachrichten des Nutzers, auch den früheren; bei mehreren Treffern
+// der längste, bei gleicher Länge der erste.
+export function pickScenario(spec: Pick<AgentCase, 'task' | 'chat_history'>, scenarios: readonly Scenario[]): Scenario | undefined {
   const earlier = (spec.chat_history?.messages ?? []).filter((m) => m.type === 'human').map((m) => String(m.content));
   const said = [...earlier, spec.task ?? ''].join('\n').toLowerCase();
-  return scenarios.some((s) => said.includes(s.match.toLowerCase()));
+  return scenarios.filter((s) => said.includes(s.match.toLowerCase())).toSorted((a, b) => b.match.length - a.match.length)[0];
 }
+export const hasScenario = (spec: AgentCase, scenarios: readonly Scenario[]): boolean => pickScenario(spec, scenarios) !== undefined;
 
 // ---- Urteil -------------------------------------------------------------------------------------------------------
 export interface ToolCall { tool: string; input: Json; result?: Json; code?: string | null }
@@ -212,22 +214,24 @@ function sqlPrelude(): string {
 
 const STATES = ['completed', 'unknown', 'skipped'];
 
-export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; mocks: Mocks; scenarios: readonly Scenario[] }): CaseDeps {
+// answer = Tipp auf jede Karte. Mit der Vorgabe d wird nur der Weg bis zur Karte geprüft, geschrieben wird nichts.
+// keepChat: Ein Test-Chat (test_e2e_…) kommt unverändert an, damit die Werkzeuge in ihren Test-Bereich schreiben; sonst schreibt der Owner.
+export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; mocks: Mocks; scenarios: readonly Scenario[]; answer?: 'd' | 'a'; keepChat?: boolean }): CaseDeps {
   const { kern: k, db, admin } = o;
   const prelude = sqlPrelude();
-  const chatOf = (spec: AgentCase): number => (/^\d{1,18}$/.test(String(spec.chat_id ?? '')) ? Number(spec.chat_id) : CASE_OWNER);
+  const chatOf = ({ chat_id: chat = '' }: AgentCase): string => String((o.keepChat && chat) || /^\d{1,18}$/.test(String(chat)) ? chat : CASE_OWNER);
 
   async function resetState(spec: AgentCase): Promise<void> {
     const chat = chatOf(spec);
     const memories = await admin.many<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'agent' AND table_name LIKE '%\\_chat\\_memory'");
-    for (const { name } of memories) await admin.many(`DELETE FROM agent.${name} WHERE session_id = $1`, [String(chat)]);
+    for (const { name } of memories) await admin.many(`DELETE FROM agent.${name} WHERE session_id = $1`, [chat]);
     await runSql(db, 'DELETE FROM agent.hitl_pending; DELETE FROM agent.hitl_cards; DELETE FROM agent.chat_prompts;');
     // Nur der Absender des Falls behält neben dem Owner eine Kennung, sonst sähe ein Fall die Zuordnung des vorigen.
     await admin.many(`UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', (
         SELECT jsonb_agg(CASE WHEN p->>'person_id' = 'owner' THEN p || jsonb_build_object('telegram_user_id', $1::bigint)
                               WHEN p->>'person_id' = $2 THEN p || jsonb_build_object('telegram_user_id', $3::bigint)
                               ELSE p - 'telegram_user_id' END)
-        FROM jsonb_array_elements(metadata->'facts'->'persons') p)) WHERE name = 'family'`, [CASE_OWNER, CASE_SENDERS[chat] ?? '', chat]);
+        FROM jsonb_array_elements(metadata->'facts'->'persons') p)) WHERE name = 'family'`, [CASE_OWNER, CASE_SENDERS[chat] ?? '', CASE_SENDERS[chat] ? chat : null]);
     const household = spec.onboarding ?? 'completed';
     if (!STATES.includes(household)) throw new Error(`onboarding: ${household} gibt es nicht`);
     await admin.many('UPDATE agent.guide_onboarding_state SET status = $1, status_changed_at = now()', [household]);
@@ -250,7 +254,7 @@ export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; moc
     for (const m of history.messages) {
       const row = { type: m.type, content: m.content, additional_kwargs: {}, response_metadata: {},
         ...(m.type === 'ai' ? { tool_calls: [], invalid_tool_calls: [] } : {}), ...(m.type === 'tool' ? { name: m.name, tool_call_id: m.tool_call_id } : {}) };
-      await admin.many(`INSERT INTO agent.${history.table} (session_id, message) VALUES ($1, $2::jsonb)`, [String(chatOf(spec)), JSON.stringify(row)]);
+      await admin.many(`INSERT INTO agent.${history.table} (session_id, message) VALUES ($1, $2::jsonb)`, [chatOf(spec), JSON.stringify(row)]);
     }
   }
 
@@ -271,10 +275,9 @@ export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; moc
       const end = Date.now() + (spec.timeout_s ?? TIMEOUT_S) * 1000;
       const sentBefore = o.mocks.tgCalls().length;
       // ref: false, sonst hielte die Zeitgrenze jedes fertigen Falls den Prozess noch bis zu fünf Minuten offen.
-      const first = await Promise.race([k.runner.start({ agent, task: spec.task!, chat_id: String(chat), deliver: 'poll' }), pause(end - Date.now(), undefined, { ref: false })]);
+      const first = await Promise.race([k.runner.start({ agent, task: spec.task!, chat_id: chat, deliver: 'poll' }), pause(end - Date.now(), undefined, { ref: false })]);
       if (!first) return { status: 'timeout', calls: [], cards: [] };
       if (first.status === 'refused') return { status: 'refused', detail: first.error, calls: [], cards: [] };
-      // Jede Karte wird abgelehnt: Geprüft wird der Weg bis zur Karte, geschrieben wird nichts.
       const cards: string[] = [];
       for (let seen = ''; ;) {
         const run = await admin.one<{ state: CaseRun['status'] | 'running' | 'waiting'; error_code: string | null; token: string | null; to: string | null }>(
@@ -284,7 +287,7 @@ export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; moc
           if (card?.token === run.token) {
             seen = run.token;
             cards.push(card.text);
-            await tap(k, Number(run.to), `hitl:${run.token}:d`);
+            await tap(k, Number(run.to), `hitl:${run.token}:${o.answer ?? 'd'}`);
           }
         } else if (run && run.state !== 'waiting' && run.state !== 'running') {
           const calls = await admin.many<{ tool: string; code: string | null; content: { input?: Json; result?: Json } | null }>(

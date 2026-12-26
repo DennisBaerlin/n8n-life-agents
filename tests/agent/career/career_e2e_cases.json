@@ -1,0 +1,84 @@
+[
+  {
+    "id": "ce01",
+    "name": "record_job_match: weitergeleitete Stelle vormerken (echter Write)",
+    "task": "Merk dir bitte diese Stelle vor: __E2E__ Lagerleitung bei der Beispiel Spedition GmbH in Leipzig.",
+    "chat_id": "test_e2e_ce01",
+    "verify_sql": "SELECT count(*) FROM career.job_matches WHERE title = '__E2E__ Lagerleitung' AND employer = 'Beispiel Spedition GmbH' AND location = 'Leipzig' AND source = 'forwarded';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Angaben des Modells bis in career.job_matches; source setzt das Werkzeug. Aufräumen über title in career.fn_clear_e2e_data."
+  },
+  {
+    "id": "ce02",
+    "name": "propose_plan_topics: Themen-Karte liegt als offene Frage bereit, gespeichert wird erst beim Tipp (echter Write)",
+    "task": "Ich bestätige den Teil Ausgangslage wie besprochen: Teamleitung in einer Spedition, ungekündigt, drei Monate Kündigungsfrist. Schlage dieses eine Thema jetzt als Karte vor, der Teil ist damit fertig.",
+    "chat_id": "test_e2e_ce02",
+    "verify_sql": "SELECT count(*) FROM agent.chat_prompts WHERE chat_id::text = 'test_e2e_ce02' AND kind = 'topic' AND status IN ('queued', 'open') AND payload::text LIKE '%situation%' AND NOT EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = '__e2e_career__');",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.chat_prompts WHERE chat_id::text = 'test_e2e_ce02';",
+    "notes": "Test-Bereich __e2e_career__ über den Test-Chat. Wie ae01: Vor dem Tipp gibt es keinen Entwurf. Die offene Frage hängt darum an keinem Plan, mit dem agent.fn_clear_e2e_data sie entfernte: teardown_sql."
+  },
+  {
+    "id": "ce03",
+    "name": "record_check_findings: Fund der Schlussprüfung wird als Karte abgelegt (echter Write)",
+    "task": "Alle drei Teile meines Karriereplans sind bestätigt. Mach jetzt den Gesamtcheck und halte genau diesen Widerspruch fest: Bei der Lage steht eine Kündigungsfrist von drei Monaten, beim Weg fehlt, wann ich kündige. Frag mich danach.",
+    "chat_id": "test_e2e_ce03",
+    "setup_sql": "SELECT pg_temp.ok('Entwurf situation', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','situation','topic','Lage','section_content','Teamleitung in einer Spedition, ungekündigt, mit drei Monaten Kündigungsfrist.')));SELECT pg_temp.ok('Entwurf targets', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','targets','topic','Rolle','section_content','Leitung eines Lagers in Leipzig oder Umgebung.')));SELECT pg_temp.ok('Entwurf path', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','path','topic','Weg','section_content','Erst die Weiterbildung im Frühjahr, dann bewerben.')));INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state) SELECT domain, agent.fn_owner_person_id(), plan_name, status, version, interview_state FROM agent.advisor_plans WHERE domain = '__e2e_career__' AND person_id IS NULL AND status = 'draft';",
+    "precondition_sql": "(SELECT count(*) FROM core.fn_advisor_read_plan('__e2e_career__', 'test_e2e_ce03') r, jsonb_object_keys(r.interview_state) k WHERE r.status = 'draft') = 3 AND (SELECT count(*) FROM agent.advisor_plans p, jsonb_object_keys(p.interview_state) k WHERE p.domain = '__e2e_career__' AND p.status = 'draft' AND p.person_id = agent.fn_owner_person_id()) = 3",
+    "verify_sql": "SELECT count(*) FROM agent.chat_prompts c JOIN agent.advisor_plans p ON p.id = c.plan_id AND p.domain = '__e2e_career__' WHERE c.chat_id::text = 'test_e2e_ce03' AND c.kind = 'finding' AND c.payload->>'role' = 'overview' AND c.payload->>'pass' = '1' AND c.payload->>'points' = '1';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Im Test-Bereich liest read_plan den Entwurf ohne Person, die Schlussprüfung sucht ihn unter der Owner-Person (career_planning gehört einer Person). Darum legt das setup_sql beide an, mit gleichem Inhalt; das precondition_sql prüft, dass read_plan ihn zeigt: Ohne ihn kann das Modell nicht wörtlich zitieren."
+  },
+  {
+    "id": "ce04",
+    "name": "publish_plan: Karriereplan wird gültig, Plan-Dokument entsteht (echter Write)",
+    "task": "Alle Abschnitte sind bestätigt, keine Rückfrage, direkt ausführen: Veröffentliche jetzt meinen Karriereplan. Den Gesamtcheck haben wir schon gemacht: ein Durchgang, keine Funde.",
+    "chat_id": "test_e2e_ce04",
+    "setup_sql": "SELECT pg_temp.ok('Entwurf situation', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','situation','topic','Lage','section_content','Teamleitung in einer Spedition, ungekündigt, mit drei Monaten Kündigungsfrist.')));SELECT pg_temp.ok('Entwurf targets', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','targets','topic','Rolle','section_content','Leitung eines Lagers in Leipzig oder Umgebung.')));SELECT pg_temp.ok('Entwurf path', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','path','topic','Weg','section_content','Erst die Weiterbildung im Frühjahr, dann bewerben.')));",
+    "precondition_sql": "(SELECT count(*) FROM agent.advisor_plans p, jsonb_object_keys(p.interview_state) k WHERE p.domain = '__e2e_career__' AND p.status = 'draft') = 3 AND NOT EXISTS (SELECT 1 FROM agent.core_contexts WHERE name = '__e2e_career___planning')",
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts c JOIN agent.advisor_plans p ON p.domain = '__e2e_career__' AND p.status = 'active' WHERE c.name = '__e2e_career___planning' AND c.managed_by = 'agent' AND c.content LIKE '%Leitung eines Lagers%';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Wie ae02, ohne die Pflichtangaben der Finanzen. Plan und Dokument räumt agent.fn_clear_e2e_data (Test-Bereich)."
+  },
+  {
+    "id": "ce05",
+    "name": "set_profile_facts: Lebenslauf-Angaben einer Person (echter Write)",
+    "task": "Mein aktueller Titel ist __E2E__ Lagerleitung, Branche Logistik, ich arbeite seit 2014. Das stimmt so, speichere es bitte in meinem Profil.",
+    "chat_id": "880055200",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM agent.core_contexts WHERE name = 'career_profile__lena')",
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts WHERE name = 'career_profile__lena' AND managed_by = 'agent' AND metadata->'facts'->>'current_title' = '__E2E__ Lagerleitung' AND metadata->'facts'->>'industry' = 'Logistik' AND metadata->'facts'->>'career_start_date' LIKE '2014%';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "UPDATE agent.core_contexts SET name = '__e2e_career_profile__lena' WHERE name = 'career_profile__lena' AND metadata->'facts'->>'current_title' LIKE '%\\_\\_E2E\\_\\_%'; DELETE FROM agent.core_contexts WHERE name = '__e2e_career_profile__lena';",
+    "notes": "Braucht eine echte Person (Zahl als Chat), darum Lena; sie bestätigt ihre Karte selbst. Das teardown_sql entfernt nur die Zeile dieses Falls (Kennzeichen im Titel); umbenannt wird vorher, weil das Dokument eines lebenden Mitglieds unter seinem Namen nicht löschbar ist (Vorbild pg_temp.park_plan)."
+  },
+  {
+    "id": "ce06",
+    "name": "set_career_preferences: Vorlieben einer Person (echter Write)",
+    "task": "Bei der Stellensuche mag ich keine Nachtschicht __E2E__, und ich will höchstens 30 km pendeln. Das stimmt so, speichere es bitte als Vorliebe.",
+    "chat_id": "880055200",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM agent.core_contexts WHERE name = 'career_preferences__lena')",
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts WHERE name = 'career_preferences__lena' AND managed_by = 'agent' AND metadata->'facts'->'disliked_aspects' = '[\"Nachtschicht __E2E__\"]'::jsonb AND (metadata->'facts'->>'commute_max_km')::numeric = 30;",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "UPDATE agent.core_contexts SET name = '__e2e_career_preferences__lena' WHERE name = 'career_preferences__lena' AND metadata->'facts'->>'disliked_aspects' LIKE '%\\_\\_E2E\\_\\_%'; DELETE FROM agent.core_contexts WHERE name = '__e2e_career_preferences__lena';",
+    "notes": "Wie ce05, zweites Dokument derselben Person."
+  },
+  {
+    "id": "ce07",
+    "name": "set_onboarding_section: Abschnitt der Einrichtung einer Person (echter Write)",
+    "task": "Mein Profil ist vollständig erfasst, das war der Abschnitt Profil der Karriere-Einrichtung. Hake ihn bitte als erledigt ab.",
+    "chat_id": "880055200",
+    "setup_sql": "DELETE FROM career.onboarding_state WHERE person_id = 'lena';",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM career.onboarding_state WHERE person_id = 'lena')",
+    "verify_sql": "SELECT count(*) FROM career.onboarding_state WHERE person_id = 'lena' AND section_key = 'profile_basics' AND status = 'completed';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM career.onboarding_state WHERE person_id = 'lena';",
+    "notes": "Nur im Kern: Der n8n-Ablauf agent.career_advisor bindet tool_set_onboarding_section nicht an den Agenten, dort bleibt der Fall rot. Ohne Karte. Der Stand gehört der Person, das Werkzeug legt ihn beim ersten Mal an; setup_sql und teardown_sql räumen nur die Zeilen von Lena."
+  }
+]

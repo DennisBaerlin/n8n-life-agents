@@ -1,6 +1,6 @@
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import { enumLine, personLine, textLine } from '../lib/card.ts';
-import { find, ownerPerson, refuse } from '../lib/register.ts';
+import { isDuplicate, ownerPerson, refuse } from '../lib/register.ts';
 
 export default defineWriteTool({
   description: 'Add a NEW key contact to the register (notary, tax advisor, lawyer, physician, undertaker, employer HR, landlord, trusted person). Several contacts of the same role are fine.',
@@ -17,11 +17,11 @@ export default defineWriteTool({
   action: 'the create_contact action',
   write: { fn: 'estate.fn_create_contact', role: 'estate_rw' },
   async params({ owner_person, ...entry }, ctx) {
-    if ((await find(ctx, 'contact', entry.name, entry.role)).hits >= 1) {
-      return refuse(`A contact named '${entry.name}' with this role already exists. I will NOT create a duplicate. Use the update tool to change it.`);
-    }
     const who = await ownerPerson(ctx, owner_person, 'a household contact');
     if ('ok' in who) return who;
+    if (await isDuplicate(ctx, 'contact', entry.name, entry.role, who)) {
+      return refuse(`A contact named '${entry.name}' with this role already exists for ${who.name || 'the household'}. I will NOT create a duplicate. Use the update tool to change it. If it belongs to another member, pass that person as owner_person.`);
+    }
     return withCard({ chat_id: ctx.chatId, owner_person_id: who.id, ...entry }, who.name);
   },
   card: (p, _preview, person) => ({

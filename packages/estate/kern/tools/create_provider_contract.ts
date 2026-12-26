@@ -1,10 +1,10 @@
 // Vertrag, der nicht zu finance gehört.
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import { enumLine, personLine, textLine } from '../lib/card.ts';
-import { find, ownerPerson, refuse } from '../lib/register.ts';
+import { isDuplicate, ownerPerson, refuse } from '../lib/register.ts';
 
 export default defineWriteTool({
-  description: 'Add a NEW non-finance provider contract to the register (utilities, telecom, media, subscription, membership, housing, mobility). Insurance, bank-account and loan MASTER DATA live in the finance package - do NOT use this for those. death_action is what should happen to the contract when the holder dies. This records the CONTRACT for the emergency register; its monthly payment (the money flow) is a finance recurring payment, booked by the bookkeeper.',
+  description: 'Add a NEW non-finance provider contract to the register (utilities, telecom, media, subscription, membership, housing, mobility). Insurance, bank-account and loan MASTER DATA live in the finance package - do NOT use this for those. death_action is what should happen to the contract when the holder dies. Its monthly payment is a finance recurring payment, booked by the bookkeeper.',
   fields: {
     provider: { type: 'string', required: true, description: 'Provider/company name' },
     category: { type: 'string', required: true, description: 'utilities, telecom, media, subscription, membership, housing, mobility or other' },
@@ -18,11 +18,11 @@ export default defineWriteTool({
   action: 'the create_provider_contract action',
   write: { fn: 'estate.fn_create_provider_contract', role: 'estate_rw' },
   async params({ owner_person, ...entry }, ctx) {
-    if ((await find(ctx, 'provider_contract', entry.provider, entry.category)).hits >= 1) {
-      return refuse(`A provider contract for '${entry.provider}' in this category already exists. I will NOT create a duplicate. Use the update tool to change it, or a different category.`);
-    }
     const who = await ownerPerson(ctx, owner_person, 'a household contract');
     if ('ok' in who) return who;
+    if (await isDuplicate(ctx, 'provider_contract', entry.provider, entry.category, who)) {
+      return refuse(`A provider contract for '${entry.provider}' in this category already exists for ${who.name || 'the household'}. I will NOT create a duplicate. Use the update tool to change it. If it belongs to another member, pass that person as owner_person.`);
+    }
     return withCard({ chat_id: ctx.chatId, owner_person_id: who.id, ...entry }, who.name);
   },
   card: (p, _preview, person) => ({

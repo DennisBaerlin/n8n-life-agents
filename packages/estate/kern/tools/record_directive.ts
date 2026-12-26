@@ -33,7 +33,7 @@ export default defineWriteTool({
       enumLine('core.label.status', 'estate.enum.doc_status', p.doc_status),
       enumLine('estate.label.form', 'estate.enum.doc_form', p.form, true),
       textLine('estate.label.registry', p.registry?.toUpperCase(), true),
-      textLine('estate.label.storage_place', p.storage_place_name || p.location_note, true),
+      textLine('estate.label.storage_place', [p.storage_place_name, p.location_note].filter(Boolean).join(' · '), true),
       textLine('estate.label.authorized_person', p.authorized_person, true),
       textLine('estate.label.notes', p.notes, true),
     ],

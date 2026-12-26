@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { EnumGroup } from '../../../packages/estate/kern/lib/card.ts';
 import { CASE_FLAGS, STATES } from '../../../packages/estate/kern/lib/register.ts';
+import { KernError } from '../src/types.ts';
 import type { JsonObject } from '../src/types.ts';
-import { CHILD, kern, lastCard, mocks, OWNER, PARTNER, REPO, tap, text, until } from './helpers.ts';
+import { CHILD, collectLog, kern, lastCard, mocks, OWNER, PARTNER, REPO, STRANGER, tap, text, until } from './helpers.ts';
 import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
@@ -26,6 +27,29 @@ test('Der Berater gleicht dem gebauten: 31 Werkzeuge, Texte, Felder, Kontext und
   const sections = JSON.parse(readFileSync(join(REPO, 'packages', 'estate', 'onboarding', 'sections.json'), 'utf8')) as { key: string }[];
   const { description, fields } = b.tool('set_onboarding_section').def;
   for (const told of [description, fields.section_key!.description]) assert.ok(told.includes(`: ${sections.map((x) => x.key).join(', ')}`), told);
+});
+
+// Der Hinweis entsteht nur, wenn die Fristen dadurch neu an den Fragenden gehen: Dafür braucht es außer dem Betroffenen zwei Erwachsene.
+test('Wer nach einem offenen Fall fragt, bekommt dessen Fristen und hört es einmal, wortgleich im gebauten Agenten; ein Lesefehler hält den Lauf nicht auf', async () => {
+  const family = (change: string, params: unknown[] = []) => b.admin.many(`UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', (metadata #> '{facts,persons}') ${change}) WHERE name = 'family'`, params);
+  await family('|| $1::jsonb', [JSON.stringify({ person_id: 'kern_mia', first_name: 'Mia', last_name: 'Beispiel', role: 'partner', birth_date: '1950-02-02', telegram_user_id: STRANGER, language: 'de', as_of: '2026-06-11' })]);
+  await b.admin.many("INSERT INTO estate.cases (case_type, subject_person_id, event_date, knowledge_date, bundesland) VALUES ('death', 'kern_erika', current_date, current_date, 'berlin')");
+  const contact = async () => (await b.admin.one<{ who: string | null }>('SELECT contact_person_id AS who FROM estate.cases'))!.who;
+  const asks = async (chat: number, given?: { 'Note case contact': JsonObject }) => b.sameTail('Advisor Agent', await b.context(chat), given);
+
+  // Beide Fassungen schreiben: Die Antwort der gebauten kommt vorweg, danach steht alles wieder wie zuvor.
+  const { notice } = await b.admin.fn<{ notice: string }>('estate.fn_note_case_contact', { chat_id: String(STRANGER) });
+  await b.admin.many('UPDATE estate.cases SET contact_person_id = NULL');
+  assert.match(notice, /\(Erika Mustermann\) are sent to the user you are talking to/);
+  assert.deepEqual([await asks(STRANGER, { 'Note case contact': { notice } }), await contact()], [notice, 'kern_mia']);
+  for (const chat of [STRANGER, CHILD, OWNER]) assert.deepEqual([await asks(chat), await contact()], ['', 'kern_mia'], String(chat));
+
+  const { log, rows } = collectLog();
+  const db = { as: () => ({ fn: async () => { throw new KernError('db', 'db_unreachable'); } }) } as never;
+  assert.equal(await b.registry.agents.get('estate_advisor')!.def.promptTail!(await b.context(PARTNER, { db, log })), '');
+  assert.deepEqual(rows.map((r) => [r.event, r.fields.where, r.fields.code]), [['db_error', 'case_contact', 'db_unreachable']]);
+  await b.admin.many('DELETE FROM estate.cases');
+  await family('- 3');
 });
 
 // ---- Rechte -------------------------------------------------------------------------------------------------------

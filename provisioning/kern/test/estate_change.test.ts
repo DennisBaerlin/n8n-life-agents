@@ -96,6 +96,40 @@ for (const [tool, table, name, filter, value, id] of [
   assert.deepEqual(b.alerts, []);
 });
 
+test('Gleicher Name bei zwei Personen und im Haushalt: erst nachfragen, dann genau der Eintrag der genannten Person; Karte und Schreibvorgang meinen denselben', async () => {
+  const [name, shared] = ['Geteilt', "SELECT 'Geteilt', $1::text, p FROM unnest(ARRAY['kern_erika', 'kern_lena', NULL]) p"];
+  for (const [entry, table, field, filter, kind, ambiguous] of [
+    ['provider_contract', 'provider_contracts', 'provider', 'category', 'media', 'Contract ambiguous'], ['contact', 'contacts', 'name', 'role', 'notary', 'Contact ambiguous'],
+    ['special_asset', 'special_assets', 'description', 'asset_type', 'pet', 'Asset ambiguous'],
+  ] as const) {
+    await b.admin.many(`INSERT INTO estate.${table} (${field}, ${filter}, owner_person_id) ${shared}`, [kind]);
+    const rows = () => b.admin.many<{ who: string | null; notes: string | null }>(`SELECT owner_person_id AS who, notes FROM estate.${table} WHERE ${field} = $1 ORDER BY owner_person_id`, [name]);
+    const input = { [field]: name };
+    const [change, remove] = [`set_${entry}`, `delete_${entry}`];
+    const tools = b.registry.tools.has(`estate:${change}`) ? [change, remove] : [remove];
+    for (const tool of tools) {
+      await b.sameRefusal(tool, input, ambiguous);
+      await b.sameRefusal(tool, { [field]: 'Nirgendwo', owner_person: 'Niemand' }, 'Person unresolved');
+      await b.sameRefusal(tool, { [field]: 'Nirgendwo', owner_person: 'Lena' }, ambiguous);
+    }
+    if (tools.length === 2) {
+      await b.commit(await b.sameCard(change, { ...input, owner_person: 'Lena', notes: 'von Lena' }));
+      await b.commit(await b.sameCard(change, { ...input, owner_person: ' Household ', notes: 'für alle' }));
+      assert.deepEqual(await rows(), [{ who: 'kern_erika', notes: null }, { who: 'kern_lena', notes: 'von Lena' }, { who: null, notes: 'für alle' }]);
+    }
+    await b.commit(await b.sameCard(remove, { ...input, owner_person: 'Lena' }));
+    assert.deepEqual((await rows()).map((r) => r.who), ['kern_erika', null]);
+    await b.commit(await b.sameCard(remove, { ...input, owner_person: 'household' }));
+    // Ohne Angabe nennt die Karte die Person trotzdem, und ein neuer Eintrag gleichen Namens ändert nicht, wen das Ja trifft.
+    const parked = await b.sameCard(remove, input);
+    assert.equal(parked.request.summary.lines[1]!.value, 'Erika Mustermann');
+    await b.admin.many(`INSERT INTO estate.${table} (${field}, ${filter}) VALUES ($1, $2)`, [name, kind]);
+    assert.equal((await b.commit(parked)).ok, true, remove);
+    assert.deepEqual((await rows()).map((r) => r.who), [null]);
+  }
+  assert.deepEqual(b.alerts, []);
+});
+
 test('Ein geänderter Eintrag, den es nach dem Ja nicht mehr gibt: nicht gespeichert und genau ein Alarm', async () => {
   const parked = await b.card('set_contact', { name: 'Doppelt', phone: '0000' });
   await b.admin.many("DELETE FROM estate.contacts WHERE name = 'Doppelt'");

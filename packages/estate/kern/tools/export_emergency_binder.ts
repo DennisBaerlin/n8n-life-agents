@@ -4,9 +4,9 @@ import { isYes } from '../lib/card.ts';
 import { refuse } from '../lib/register.ts';
 
 export default defineSendTool({
-  description: 'Export the ENTIRE emergency register as ONE forwardable document (sent to the chat as a Telegram file) - the printable Notfallmappe the surviving partner keeps so they have everything even if the system is off. Only an adult household member may request it and the export is confirmed once before sending. By default it is COMPLETE (contains tax ID / pension number); set mask_sensitive=true only if the user wants a redacted copy to share more widely. The tool SENDS the document itself - after it succeeds, confirm briefly and do NOT repeat the register content.',
+  description: 'Export the ENTIRE emergency register as ONE forwardable document (sent to the chat as a Telegram file) - the printable Notfallmappe the surviving partner keeps so they have everything even if the system is off. Only an adult household member may request it and the export is confirmed once before sending. By default it is COMPLETE (all numbers and notes); set mask_sensitive=true only if the user wants a redacted copy to share more widely, and say what stays readable in it. The tool SENDS the document itself - after it succeeds, confirm briefly and do NOT repeat the register content.',
   fields: {
-    mask_sensitive: { type: 'string', description: 'true to redact the most sensitive numbers (tax ID, pension number) for a copy shared with third parties; default false = complete binder for the partner' },
+    mask_sensitive: { type: 'string', description: 'true for a copy shared with third parties: tax ID, pension, bank account and health insurance numbers are hidden, notes and addresses left out; customer, contract and policy numbers, usernames and locations stay readable; default false = complete binder for the partner' },
   },
   action: 'the export_emergency_binder action',
   async params(i, ctx) {

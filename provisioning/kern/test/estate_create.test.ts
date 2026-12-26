@@ -19,20 +19,22 @@ interface Case {
   full: JsonObject; min: JsonObject;
   // Eingabe, die full noch einmal anlegen würde, und der Fehler-Knoten dazu.
   again?: JsonObject; exists?: string;
+  // Die Dublette zählt für alle und wird vor der Person geprüft; sonst erst die Person, und die Dublette nur bei ihr.
+  dupFirst?: true;
   // Was die Datenbank anders ablegt als eingegeben, je Eintrag.
   storedFull?: JsonObject; storedMin?: JsonObject;
   // Weitere Rückgabe-Felder beim vollen Eintrag.
   more?: JsonObject;
 }
 const CASES: Case[] = [
-  { tool: 'create_storage_place', table: 'storage_places', id: 'storage_place_id', exists: 'Place exists',
+  { tool: 'create_storage_place', table: 'storage_places', id: 'storage_place_id', exists: 'Place exists', dupFirst: true,
     full: { name: 'Muster-Tresor', kind: 'safe', location: 'Keller', access_hint: 'Schlüssel im Schreibtisch', notes: 'feuerfest' },
     again: { name: 'Muster-Tresor', kind: 'folder' }, min: { name: 'Musterordner', kind: 'folder' } },
   { tool: 'create_provider_contract', table: 'provider_contracts', id: 'provider_contract_id', exists: 'Contract exists',
     full: { provider: 'Musterstrom', category: 'utilities', customer_no: 'K-1', contract_no: 'V-2', contact_info: 'Kundenportal', death_action: 'cancel', notes: 'Zähler im Flur' },
     again: { provider: 'Musterstrom', category: 'utilities' }, min: { provider: 'Musterstrom', category: 'telecom' } },
   // Ohne Nutzername zählt jedes Konto beim selben Anbieter.
-  { tool: 'create_digital_account', table: 'digital_accounts', id: 'digital_account_id', exists: 'Account exists',
+  { tool: 'create_digital_account', table: 'digital_accounts', id: 'digital_account_id', exists: 'Account exists', dupFirst: true,
     full: { provider: 'Musterbörse', category: 'crypto', username: 'lena.beispiel', is_key_account: 'Yes', desired_action: 'transfer', access_path: 'Passwortmanager, Zugang im Tresor',
       legacy_contact_status: 'not_configured', twofa_hint: 'altes Handy', seed_backup_location: 'Umschlag im Tresor', notes: 'nur Altbestand' },
     storedFull: { is_key_account: true }, more: { is_key_account: true }, storedMin: { is_key_account: false },
@@ -49,7 +51,7 @@ const CASES: Case[] = [
 ];
 
 for (const c of CASES) {
-  test(`${c.tool}: Karte wie in n8n, gespeichert wie eingegeben; Dublette vor Person, Person ohne Treffer`, async () => {
+  test(`${c.tool}: Karte wie in n8n, gespeichert wie eingegeben; Person ohne Treffer${c.dupFirst ? ', Dublette davor' : c.exists ? ', danach eine Dublette nur bei derselben Person' : ''}`, async () => {
     const unknown = { owner_person: 'Niemand' };
     const full = await bench.sameCard(c.tool, { ...c.full, owner_person: 'ich' }, PARTNER);
     const saved = await bench.commit(full);
@@ -65,13 +67,19 @@ for (const c of CASES) {
     const empty = Object.fromEntries(Object.keys(household).map((k) => [k, null]));
     assert.deepEqual(household, { ...empty, ...c.min, ...c.storedMin }, 'ohne Person gehört der Eintrag dem Haushalt, Ungenanntes bleibt leer');
 
-    if (c.exists) await bench.sameRefusal(c.tool, { ...c.again, ...unknown }, c.exists);
+    if (c.exists && c.dupFirst) await bench.sameRefusal(c.tool, { ...c.again, ...unknown }, c.exists);
+    else if (c.exists) {
+      await bench.sameRefusal(c.tool, { ...c.again, ...unknown }, 'Person unresolved');
+      await bench.sameRefusal(c.tool, { ...c.again, owner_person: 'Lena' }, c.exists);
+      await bench.sameRefusal(c.tool, c.min, c.exists);
+      await bench.sameCard(c.tool, c.again!);
+    }
     assert.deepEqual(bench.alerts, []);
   });
 }
 
 test('create_provider_contract: eine Dublette in anderer Schreibweise hält der Probelauf auf', async () => {
-  const r = await bench.result('create_provider_contract', { provider: 'Musterstrom', category: 'Utilities' });
+  const r = await bench.result('create_provider_contract', { provider: 'Musterstrom', category: 'Utilities', owner_person: 'Lena' });
   assert.deepEqual([r.ok, r.card_sent, r.code, (r.candidates as JsonObject[]).map((c) => c.category)], [false, false, 'duplicate', ['utilities']]);
 });
 

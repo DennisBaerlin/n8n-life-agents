@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { JsonObject } from '../src/types.ts';
 import { collectLog, kern, lastCard, mocks, OWNER, PARTNER, REPO, seedRegistries, STRANGER, text } from './helpers.ts';
+import { startRecorder } from './recorder.ts';
 import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
@@ -57,7 +58,8 @@ test('Ganze Läufe: Ein fertiger Abschnitt fehlt im nächsten Prompt; veröffent
   await b.admin.fn('agent.fn_advisor_save_section', { domain: 'career', chat_id: String(PARTNER), section_key: 'targets', topic: 'Rolle', section_content: 'Leitung.' });
   // Die Werkbank beendet ihre Läufe nicht; der Dienst meldete sie sonst beim Start als unterbrochen.
   await b.admin.many('DELETE FROM agent.runs');
-  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), agents: ['career_advisor'], mocks: m });
+  const rec = await startRecorder(m.modelUrl);
+  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), agents: ['career_advisor'], mocks: { ...m, modelUrl: rec.url } });
   try {
     const run = async (tool: string) => {
       const r = await k.runner.start({ agent: 'career_advisor', task: `kern: ${tool}`, chat_id: String(PARTNER), deliver: 'poll' });
@@ -66,7 +68,7 @@ test('Ganze Läufe: Ein fertiger Abschnitt fehlt im nächsten Prompt; veröffent
       assert.deepEqual(steps.map((s) => s.name), [tool]);
       return steps[0]!.result;
     };
-    const system = () => String(m.modelCalls().at(-1)!.system_tail);
+    const system = () => (rec.calls.at(-1)!.body.system as { text: string }[])[0]!.text;
     assert.equal((await run('tool_set_onboarding_section')).ok, true);
     assert.match(system(), /in this order: profile_basics \(/);
     const refused = await run('tool_publish_plan');
@@ -74,5 +76,5 @@ test('Ganze Läufe: Ein fertiger Abschnitt fehlt im nächsten Prompt; veröffent
     assert.match(String(refused.message), /^Only the household owner may do the publish_plan action; no card was sent\./, JSON.stringify(refused));
     assert.deepEqual([lastCard(m.tgCalls(), PARTNER), lastCard(m.tgCalls(), OWNER)], [null, null]);
     assert.deepEqual(await b.admin.many("SELECT status FROM agent.advisor_plans WHERE domain = 'career'"), [{ status: 'draft' }]);
-  } finally { await k.stop({ waitMs: 5_000 }); await m.stop(); }
+  } finally { await k.stop({ waitMs: 5_000 }); await rec.stop(); await m.stop(); }
 });

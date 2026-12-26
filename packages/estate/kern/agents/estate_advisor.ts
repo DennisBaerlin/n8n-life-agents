@@ -1,6 +1,6 @@
 // Nachlass- und Vorsorge-Berater: Notfall-Register pflegen und im Ereignisfall begleiten.
 // Zwilling von packages/estate/build/workflows/agent.estate_advisor.ps1.
-import { defineAgent } from '../../../../provisioning/kern/src/types.ts';
+import { defineAgent, KernError } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineAgent({
   name: 'estate_advisor',
@@ -11,6 +11,16 @@ export default defineAgent({
   // Kein eigenes Einrichtungs-Tor: Im Ereignisfall muss der Berater auch ohne Einrichtung antworten.
   gates: { packageActive: true, coreOnboarding: true },
   context: { agentName: 'estate_advisor', audience: 'advisor', manifest: true },
+  // Fragt ein Erwachsener bei offenem Ereignisfall, bekommt er dessen Fristen, falls der Owner ausfällt; notice sagt es ihm. Schreibt ohne
+  // Karte und hält den Lauf nie auf.
+  async promptTail(ctx) {
+    try {
+      return (await ctx.db.as('estate_rw').fn<{ notice: string }>('estate.fn_note_case_contact', { chat_id: ctx.chatId })).notice;
+    } catch (err) {
+      ctx.log('db_error', { where: 'case_contact', run_id: ctx.runId, code: err instanceof KernError ? err.code : 'internal_error' });
+      return '';
+    }
+  },
   // Nach einer Karte darf die Antwort leer bleiben.
   emptyOk: true,
   tools: [

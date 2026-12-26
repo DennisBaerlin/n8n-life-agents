@@ -1,6 +1,6 @@
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import { enumLine, personLine, textLine } from '../lib/card.ts';
-import { find, ownerPerson, refuse } from '../lib/register.ts';
+import { isDuplicate, ownerPerson, refuse } from '../lib/register.ts';
 
 export default defineWriteTool({
   description: 'Add a NEW special-case stub (vehicle, business interest, firearm or pet) that needs dedicated handling in an event. Recording it does not replace legal advice - you refer to a notary/lawyer/tax advisor when the case arises.',
@@ -13,11 +13,11 @@ export default defineWriteTool({
   action: 'the create_special_asset action',
   write: { fn: 'estate.fn_create_special_asset', role: 'estate_rw' },
   async params({ owner_person, ...entry }, ctx) {
-    if ((await find(ctx, 'special_asset', entry.description, entry.asset_type)).hits >= 1) {
-      return refuse('A special asset with this exact description already exists. I will NOT create a duplicate. Use the delete tool to remove it if it no longer applies, or a distinct description.');
-    }
     const who = await ownerPerson(ctx, owner_person, 'a household asset');
     if ('ok' in who) return who;
+    if (await isDuplicate(ctx, 'special_asset', entry.description, entry.asset_type, who)) {
+      return refuse(`A special asset with this description already exists for ${who.name || 'the household'}. I will NOT create a duplicate. If it belongs to another member, pass that person as owner_person. Use the delete tool to remove it if it no longer applies, or a distinct description.`);
+    }
     return withCard({ chat_id: ctx.chatId, owner_person_id: who.id, ...entry }, who.name);
   },
   card: (p, _preview, person) => ({

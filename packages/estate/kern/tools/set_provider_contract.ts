@@ -1,12 +1,13 @@
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
-import { enumLine, textLine } from '../lib/card.ts';
-import { findOne } from '../lib/register.ts';
+import { enumLine, personLine, textLine } from '../lib/card.ts';
+import { findOwned, OWNER_PERSON } from '../lib/register.ts';
 
 export default defineWriteTool({
-  description: 'Change an existing provider contract (partial update: only send what changes). Identify it by provider (add category to disambiguate). Rename via new_provider.',
+  description: 'Change an existing provider contract (partial update: only send what changes). Identify it by provider (+ category/owner_person if ambiguous). Rename via new_provider.',
   fields: {
     provider: { type: 'string', required: true, description: 'Current provider name to identify the contract' },
     category: { type: 'string', description: 'Optional category filter to disambiguate' },
+    owner_person: { type: 'string', description: OWNER_PERSON },
     new_provider: { type: 'string', description: 'New provider name (rename)' },
     new_category: { type: 'string', description: 'New category' },
     customer_no: { type: 'string', description: 'Customer number' },
@@ -17,15 +18,16 @@ export default defineWriteTool({
   },
   action: 'the set_provider_contract action',
   write: { fn: 'estate.fn_set_provider_contract', role: 'estate_rw' },
-  async params({ provider, category, ...change }, ctx) {
-    const hit = await findOne(ctx, 'provider_contract', provider, category, { what: 'contract', ask: 'Ask the user which one (add the category), or check the name.' });
+  async params({ provider, category, owner_person, ...change }, ctx) {
+    const hit = await findOwned(ctx, 'provider_contract', provider, category, owner_person, { what: 'contract', ask: 'Ask the user which one (add the category or whose it is as owner_person), or check the name.' });
     if ('ok' in hit) return hit;
-    return withCard({ chat_id: ctx.chatId, provider_contract_id: hit.id, ...change }, provider);
+    return withCard({ chat_id: ctx.chatId, provider_contract_id: hit.id, ...change }, { provider, owner: hit.ownerName });
   },
-  card: (p, _preview, provider) => ({
+  card: (p, _preview, { provider, owner }) => ({
     title: 'estate.hitl.set_provider_contract', card_kind: 'change',
     lines: [
       textLine('estate.label.contract', provider),
+      personLine('core.label.person', owner, 'estate.value.household'),
       textLine('estate.label.new_provider', p.new_provider, true),
       enumLine('estate.label.new_category', 'estate.enum.contract_category', p.new_category, true),
       textLine('estate.label.customer_no', p.customer_no, true),

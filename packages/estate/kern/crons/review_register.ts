@@ -1,6 +1,6 @@
 // Monatlicher Blick auf das Notfall-Register: meldet nur neue Lücken, von Claude behutsam formuliert.
 // Zwilling von packages/estate/build/workflows/cron.review_register.ps1.
-import { defineCron, FORMAT_KEYS, type Json, type UiTexts } from '../../../../provisioning/kern/src/types.ts';
+import { defineCron, FORMAT_KEYS, KernError, type Json, type UiTexts } from '../../../../provisioning/kern/src/types.ts';
 import { modelId } from '../../../core/kern/lib/model_id.ts';
 import { rephrase } from '../../../core/kern/lib/phrase.ts';
 
@@ -12,7 +12,7 @@ const EVALUATE = `WITH ev AS MATERIALIZED (SELECT core.fn_advisor_review_evaluat
 cap AS MATERIALIZED (SELECT core.fn_advisor_alerts_cap(ev.r->'alerts', COALESCE((ev.r->>'first_run')::boolean, false)) AS c FROM ev)
 SELECT ev.r, cap.c AS cap, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb($1::text[]), 'doc', cap.c)) AS ui FROM ev, cap`;
 
-interface Row { r: { send?: boolean }; cap: { alerts?: { msg?: Json; text?: string }[]; more_line?: Json }; ui: UiTexts }
+interface Row { r: { send?: boolean }; cap: { alerts?: { msg?: Json; text?: string }[]; more_line?: Json; latched?: Json }; ui: UiTexts }
 
 export default defineCron({
   scheduleKey: 'review_register',
@@ -32,7 +32,13 @@ export default defineCron({
       usageName: 'agent.estate.cron_review_register', model, prompt: LEAD(row.ui.language_label || 'en'),
       fallback: `${r.text('estate.advisor.review_intro')}\n\n${points.join('\n\n')}${more}`,
     });
-    await ctx.tg.sendText(ctx.ownerChatId, message, { buttons: [[{ text: r.text('core.reminders.btn_off'), data: 'cron_off:review_register' }]] });
+    try {
+      await ctx.tg.sendText(ctx.ownerChatId, message, { buttons: [[{ text: r.text('core.reminders.btn_off'), data: 'cron_off:review_register' }]] });
+    } catch (cause) {
+      // Scheitert auch das, steht es im Protokoll des Datenbank-Zugangs; gemeldet wird das Senden.
+      await ctx.db.as('host').many("SELECT core.fn_notify_resolve(x->>'source', x->>'key') FROM jsonb_array_elements($1::jsonb) x", [JSON.stringify(row.cap.latched ?? [])]).catch(() => {});
+      throw new KernError('telegram', 'advisor_message_unsent', { cause, message: 'The advisor message could not be sent. Its hints are released and come again on the next run.' });
+    }
     return { alerts: points.length, sent: true };
   },
 });

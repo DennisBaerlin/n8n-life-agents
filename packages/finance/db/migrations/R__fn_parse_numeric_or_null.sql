@@ -12,7 +12,8 @@
 --   50 oder 50000? Beides kommt vor -> nachfragen. Echte Zahlen (Datei-Leser, JSON) sind nie mehrdeutig.
 -- fn_ambiguous_number (rein, IMMUTABLE) -- dieselbe Pruefung fuer mehrere Felder als fertige Ablehnung; vor fn_resolve_inputs aufrufen, das den
 --   Text zur Zahl macht. Rueckgabe: NULL | {ok:false, code: shares_ambiguous|price_ambiguous, reason} (erstes mehrdeutiges Feld; der
---   Grund nennt beide Lesarten so geschrieben, dass sie beim naechsten Aufruf eindeutig sind: 1234 oder 1.2340).
+--   Grund nennt beide Lesarten so geschrieben, dass sie beim naechsten Aufruf eindeutig sind: 1234 oder 1.2340). Unlesbares
+--   ("etwa 1.500") ist nicht mehrdeutig: NULL, der Aufrufer lehnt es wie jede unlesbare Zahl ab.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_parse_numeric_or_null(p_raw text, p_thousands_dot boolean)
 RETURNS numeric LANGUAGE plpgsql IMMUTABLE AS $$
@@ -52,6 +53,6 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
       FROM unnest(p_keys) WITH ORDINALITY AS u(k, o)
       CROSS JOIN LATERAL (SELECT trim_scale(finance.fn_parse_numeric_or_null(p, k, true)) AS big, trim_scale(finance.fn_parse_numeric_or_null(p, k, false)) AS dec) n
       CROSS JOIN LATERAL (SELECT n.big, n.dec::text || CASE WHEN scale(n.dec) = 3 THEN '0' ELSE '' END AS small) x
-     WHERE finance.fn_price_text_ambiguous(p, k)
+     WHERE finance.fn_price_text_ambiguous(p, k) AND n.big IS NOT NULL AND n.dec IS NOT NULL
      ORDER BY o LIMIT 1;
 $$;

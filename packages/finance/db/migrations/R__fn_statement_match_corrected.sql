@@ -59,7 +59,7 @@ BEGIN
 
     FOR v_entry IN SELECT e FROM regexp_split_to_table(v_text, ';') e WHERE btrim(e) <> '' LOOP
         v_left   := btrim(left(v_entry, length(v_entry) - position('=' IN reverse(v_entry))));
-        v_amount := round(finance.fn_parse_numeric_or_null(regexp_replace(right(v_entry, position('=' IN reverse(v_entry)) - 1), '€|eur', '', 'gi'), true), 2);
+        v_amount := round(finance.fn_parse_numeric_or_null(right(v_entry, position('=' IN reverse(v_entry)) - 1), true), 2);
         v_name   := btrim(split_part(v_left, '|', 1));
         v_date   := core.fn_resolve_date(split_part(v_left, '|', 2));
         v_heads  := ARRAY(SELECT DISTINCT (x->>'head')::int FROM jsonb_array_elements(v_occ) x WHERE finance.fn_name_matches(x->>'name', v_name, true));

@@ -265,6 +265,31 @@ BEGIN
     r := finance.fn_cash_route('{"chat_id":"7811","paid_in_cash":"true","amount":"ca. 200","description":"Muster"}');
     IF (r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [Bar-Einkauf "ca. 200" angenommen]: %', r; END IF;
 
+    -- Bank-Export: der Kontostand, den der Nutzer nennt, als Text oder Zahl
+    INSERT INTO mic_done VALUES ('fn_statement_prepare', 'closing_balance');
+    PERFORM pg_temp.need('Export-Konto', finance.fn_create_account(jsonb_build_object('name', '__mic Broker', 'account_type', 'cash', 'bank', 'Trade Republic',
+        'opening_balance', 1000, 'opening_balance_date', t - 20)));
+    lp := jsonb_build_object('source', 'file', 'account_name', '__mic Broker', 'table', jsonb_build_object('rows', jsonb_build_array(
+        '["datetime","date","account_type","category","type","asset_class","name","symbol","shares","price","amount","fee","tax","currency","original_amount","original_currency","fx_rate","description","transaction_id","counterparty_name","counterparty_iban","payment_reference","mcc_code"]'::jsonb,
+        jsonb_build_array((t - 4) || 'T10:00:00Z', t - 4, 'DEFAULT', 'CASH', 'CARD_TRANSACTION', '', '', '', '', '', '-30.000000', '', '', 'EUR', '', '', '', 'Muster', 'mic-1', '', '', '', ''))));
+    FOR k, r IN SELECT x.soll, x.v FROM (VALUES ('200000', '"200.000"'::jsonb), ('200000', '200000'), ('200.13', '200.125'), (NULL, '"ca. 200"')) x(soll, v) LOOP
+        r := finance.fn_statement_prepare(lp || jsonb_build_object('closing_balance', r));
+        IF (r->>'owner_balance')::numeric IS DISTINCT FROM k::numeric OR (k IS NULL AND r->>'code' IS DISTINCT FROM 'closing_balance_required') THEN
+            RAISE EXCEPTION 'FAIL [Kontostand zum Bank-Export, soll %]: %', k, left(r::text, 900); END IF;
+    END LOOP;
+
+    -- Korrektur einer Zahlung auf der Karte des Monats-Checks: "Name = Betrag"
+    INSERT INTO mic_done VALUES ('fn_statement_match_corrected', '(Text)');
+    PERFORM pg_temp.need('Zahlung ' || x.n, finance.fn_create_recurring_payment(jsonb_build_object('name', x.n, 'account_id', g2, 'direction', 'expense', 'amount', x.a, 'category', 'other',
+        'schedule_interval', 1, 'schedule_unit', 'month', 'first_payment_date', t - 5))) FROM (VALUES ('Micpacht', 210000), ('Micstrom', 45)) x(n, a);
+    FOREACH k IN ARRAY ARRAY['200.000', '200.000 Euro', '200.000 €', '200000', 'ca. 200'] LOOP
+        r := finance.fn_statement_match_corrected(g2, t - 20, t - 1, jsonb_build_array(jsonb_build_object('date', t - 5, 'amount', -200000, 'counterparty', 'Muster GmbH', 'purpose', 'x')),
+                 jsonb_build_object('payment_corrections', 'Micpacht | ' || (t - 5) || ' = ' || k));
+        IF (CASE k WHEN 'ca. 200' THEN r->>'code' IS DISTINCT FROM 'correction_unknown'
+                  ELSE (SELECT sum(abs((m->>'amount')::numeric)) FROM jsonb_array_elements(r->'matched') m WHERE m->>'name' = 'Micpacht') IS DISTINCT FROM 200000 END) THEN
+            RAISE EXCEPTION 'FAIL [Korrektur einer Zahlung "%"]: %', k, left(r::text, 900); END IF;
+    END LOOP;
+
     -- gedruckter Kontostand aus einem Dokument
     INSERT INTO mic_done VALUES ('fn_import_balance_targets', 'balance');
     r := finance.fn_import_balance_targets(NULL, jsonb_build_array(jsonb_build_object('depot', '__mic Depot', 'balance', '200.000', 'balance_date', t),
@@ -294,6 +319,12 @@ BEGIN
           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'finance'
     ), feld AS (
         SELECT fn, m[1] AS k FROM src, LATERAL regexp_matches(s, 'fn_parse_numeric_or_null\(\s*\w+\s*,\s*''(\w+)''\s*,\s*true', 'gi') m
+        UNION   -- Schluessel je nach Eingabe: fn(p, CASE … END, true)
+        SELECT fn, km[1] FROM src, LATERAL regexp_matches(s, 'fn_parse_numeric_or_null\(\s*\w+\s*,\s*CASE\M([^;]*?)\mEND\s*,\s*true', 'gi') l,
+               LATERAL regexp_matches(l[1], '(?:THEN|ELSE)\s+''(\w+)''', 'g') km
+        UNION   -- Betrag aus freiem Text statt aus einem Schluessel: fn(<Text>, true)
+        SELECT fn, '(Text)' FROM src WHERE fn <> 'fn_parse_numeric_or_null'
+           AND s ~ 'fn_parse_numeric_or_null\(\s*(?!\w+(?:->''\w+'')*\s*,\s*(?!true|false))'
         UNION
         SELECT fn, km[1] FROM src, LATERAL regexp_matches(s, 'fn_resolve_(?:numeric_inputs\(\s*\w+|inputs\(\s*core\.fn_resolve_input_dates\([^)]*\))\s*,\s*ARRAY\[([^]]*)\]', 'g') l,
                LATERAL regexp_matches(l[1], '''(\w+)''', 'g') km
@@ -375,6 +406,12 @@ BEGIN
             r := core.fn_dry_run(format('finance.%I(jsonb)', x.fn)::regprocedure, x.p || '{"shares":2,"price_per_share":2}' || jsonb_build_object(x.k, r));
             IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [% % eindeutig, trotzdem abgelehnt]: %', x.fn, x.k, r; END IF;
         END LOOP;
+    END LOOP;
+    -- ein Zusatz macht den Text unlesbar: keine Ablehnung ohne Grund, sondern die gewoehnliche "must be a number"
+    FOR x IN SELECT f.fn, f.p, k.k FROM (VALUES ('fn_book_stock_sell', jsonb_build_object('price_currency_confirmed', true, 'settlement_id', g, 'holding_id', h))) f(fn, p),
+             unnest(ARRAY['shares', 'price_per_share']) k(k) LOOP
+        r := finance.fn_book_stock_sell(x.p || '{"shares":2,"price_per_share":2}' || jsonb_build_object(x.k, 'etwa 1.500'));
+        IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' IS NULL OR r ? 'code' THEN RAISE EXCEPTION 'FAIL [% "etwa 1.500" ohne Grund]: %', x.k, r; END IF;
     END LOOP;
     -- drei echte Nachkommastellen: der Grund nennt eine Schreibweise, die danach angenommen wird
     r := finance.fn_ambiguous_number('{"shares":"1.234"}', 'shares');

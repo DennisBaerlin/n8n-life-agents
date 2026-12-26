@@ -276,7 +276,7 @@ BEGIN
                 v_chg := (v_chg - 'later_planned') || (finance.fn_recurring_later_planned(v_head, (v_chg->>'effective_from')::date) - 'card_lines')
                     || jsonb_build_object('card_lines', COALESCE((SELECT jsonb_agg(l.line ORDER BY l.i)
                            FROM jsonb_array_elements(v_chg->'card_lines') WITH ORDINALITY l(line, i)
-                          WHERE NOT (l.line->>'value' = 'finance.note.recurring_planned_next' AND (l.line #>> '{params,date,value}')::date >= v_end)), '[]'::jsonb));
+                          WHERE NOT (l.line->>'value' LIKE 'finance.note.recurring\_planned\_%' AND (l.line #>> '{params,date,value}')::date >= v_end)), '[]'::jsonb));
             END IF;
         END IF;
     END IF;

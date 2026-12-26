@@ -24,6 +24,23 @@ BEGIN
     RAISE EXCEPTION 'FAIL [fn_recurring_later_planned gleich: %]', finance.fn_recurring_later_planned(v_id, v_t); END IF;
   RAISE NOTICE 'PASS [planned_changes Zahlung]';
 
+  -- anderer Rhythmus: steht dabei; reiner Tageswechsel: gleicher Betrag, als unveraendert benannt
+  v_id := finance.fn_add_recurring_payment(v_acct, -50, '__t_pc woche', 1::smallint, 'week', NULL, v_t, v_t, NULL, NULL, NULL);
+  PERFORM finance.fn_split_recurring_payment(v_id, v_from, -200, 1::smallint, 'month', 1::smallint, NULL, NULL, NULL);
+  SELECT planned_changes INTO v FROM finance.active_recurring_payments WHERE id = v_id;
+  IF v IS DISTINCT FROM '200.00 from ' || v_from || ' (monthly, on day 1)' THEN RAISE EXCEPTION 'FAIL [Rhythmus: %]', v; END IF;
+  v_id := finance.fn_add_recurring_payment(v_acct, -80, '__t_pc tag', 1::smallint, 'month', NULL, date_trunc('month', v_t)::date, v_t, NULL, NULL, NULL);
+  r := finance.fn_split_recurring_payment(v_id, v_from, NULL, NULL, NULL, 10::smallint, NULL, NULL, NULL);
+  IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'Setup Tag: %', r; END IF;
+  SELECT planned_changes INTO v FROM finance.active_recurring_payments WHERE id = v_id;
+  IF v IS NULL OR v !~ '^80\.00 \(unchanged\) from [0-9-]+ \(monthly, on day 10\)$' THEN RAISE EXCEPTION 'FAIL [nur der Tag: %]', v; END IF;
+  -- Einzeltag leer und derselbe Tag ausgeschrieben sind derselbe Rhythmus
+  v_id := finance.fn_add_recurring_payment(v_acct, -80, '__t_pc anker', 1::smallint, 'month', NULL, date_trunc('month', v_t)::date, v_t, NULL, NULL, NULL);
+  PERFORM finance.fn_split_recurring_payment(v_id, v_from, -90, NULL, NULL, 1::smallint, NULL, NULL, NULL);
+  SELECT planned_changes INTO v FROM finance.active_recurring_payments WHERE id = v_id;
+  IF v IS DISTINCT FROM '90.00 from ' || v_from THEN RAISE EXCEPTION 'FAIL [gleicher Tag: %]', v; END IF;
+  RAISE NOTICE 'PASS [planned_changes Rhythmus und Tag]';
+
   v_l := (finance.fn_create_loan(jsonb_build_object('name', '__t_pc kredit', 'lender', 'Testbank', 'original_amount', 10000, 'interest_rate', 3, 'monthly_annuity', 200,
              'debit_account_id', v_acct, 'first_payment_date', v_t + 5))->>'loan_id')::int;
   r := finance.fn_set_loan(jsonb_build_object('loan_id', v_l, 'monthly_annuity', 250, 'effective_from', (v_from + 40)::text));

@@ -305,7 +305,7 @@ export async function startMock(script: string, env: (port: number, logFile: str
   throw new Error(`${script}: kein freier Port`);
 }
 
-function readLines(file: string): JsonObject[] {
+export function readLines(file: string): JsonObject[] {
   const rows: JsonObject[] = [];
   for (const line of readFileSync(file, 'utf8').split('\n')) if (line) rows.push(JSON.parse(line) as JsonObject);
   return rows;

@@ -3,14 +3,13 @@
 // Szenario und Suchwort in der Datenbank.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import type { KernUnderTest } from '../src/main.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, Json, JsonObject, Queryable } from '../src/types.ts';
 import { CHILD, OWNER, PARTNER, STRANGER, breakWrite, call, freshDb, household, kern, lastCard, mocks, tap, text, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
+import { startRecorder } from './recorder.ts';
 
 const say = (title: string): string => `Notiz ${title}`;
 const note = (title: string, tool = 'tool_note_info', args: JsonObject = {}): JsonObject => (
@@ -268,28 +267,21 @@ test('Weckruf an die Adresse der Karte: weckt die Kette über zwei Ebenen, ohne 
 }));
 
 test('Karte als Bild im echten Zusammenbau: der eingestellte Maler malt, Telegram bekommt ein Foto mit Knöpfen', async () => {
-  const asked: JsonObject[] = [];
-  const painter = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (d) => { raw += d; });
-    req.on('end', () => { asked.push({ url: req.url ?? '', ...JSON.parse(raw) as JsonObject }); res.writeHead(200, { 'content-type': 'image/png' }); res.end(Buffer.from('89504e470d0a1a0a', 'hex')); });
-  });
-  await new Promise<void>((r) => { painter.listen(0, '127.0.0.1', r); });
+  const painter = await startRecorder();
   await admin.many("UPDATE core.config SET value = 'true' WHERE category = 'cards' AND key = 'confirm_picture'");
-  const k = await kern({ db, mocks: m, cardUrl: `http://127.0.0.1:${(painter.address() as AddressInfo).port}` });
+  const k = await kern({ db, mocks: m, cardUrl: painter.url });
   try {
     const photos = m.tgCalls('sendPhoto').length;
     const runId = await ask(k, OWNER, say('Bildkarte'));
     await until(() => m.tgCalls('sendPhoto').length > photos, 'Karte als Foto');
-    assert.deepEqual(asked.map((a) => [a.url, a.template]), [['/render', 'object']]);
+    assert.deepEqual(painter.calls.map((c) => [c.path, c.body.template]), [['/render', 'object']]);
     assert.equal(m.tgCalls('sendPhoto').length, photos + 1);
     await tap(k, OWNER, `hitl:${lastCard(m.tgCalls(), OWNER)!.token}:d`);
     assert.equal(await finished(runId), 'done');
   } finally {
     await k.stop({ waitMs: 5_000 });
     await admin.many("UPDATE core.config SET value = 'false' WHERE category = 'cards' AND key = 'confirm_picture'");
-    painter.closeAllConnections();
-    painter.close();
+    await painter.stop();
   }
 });
 

@@ -1,9 +1,6 @@
 // Stellen-Suche: Quellen, Auswahl, Karte und der ganze Zeitplan. Maßstab sind die Knoten des gebauten n8n-Ablaufs; Börsen, Modell und
 // Telegram sind Attrappen.
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { text as readAll } from 'node:stream/consumers';
 import { after, before, beforeEach, test } from 'node:test';
 import scoreJobs, { choose } from '../../../packages/career/kern/crons/score_jobs.ts';
 import { JOB_CARD_KEYS, jobCard } from '../../../packages/career/kern/lib/job_card.ts';
@@ -17,6 +14,8 @@ import { cronBench, runCode, shippedSend } from './cron_bench.ts';
 import type { CronBench } from './cron_bench.ts';
 import { collectLog, freshDb, household, mocks, OWNER, ownModel, PARTNER, sleep } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
+import { BOARDS, startJobBoards, startRecorder } from './recorder.ts';
+import type { JobBoards, Recorder } from './recorder.ts';
 import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
 
 const CRON = 'career.score_jobs';
@@ -24,29 +23,18 @@ const KEYS = { ADZUNA_APP_ID: 'test-fake-adzuna-id', ADZUNA_APP_KEY: 'test-fake-
 const LIB_KEYS = { adzunaId: KEYS.ADZUNA_APP_ID, adzunaKey: KEYS.ADZUNA_APP_KEY, jsearchKey: KEYS.JSEARCH_API_KEY };
 
 // ---- Börsen -------------------------------------------------------------------------------------------------------
-const HOSTS: Record<string, Source> = { 'rest.arbeitsagentur.de': 'bundesagentur', 'api.adzuna.com': 'adzuna', 'jsearch.p.rapidapi.com': 'jsearch' };
 const FETCH: Record<Source, string> = { bundesagentur: 'Fetch BA', adzuna: 'Fetch Adzuna', jsearch: 'Fetch JSearch' };
 type Replies = Record<Source, JsonObject>;
-const REPLIES: Replies = {
-  bundesagentur: { stellenangebote: [
-    { refnr: 'kern-1', titel: 'Töpferin (m/w/d)', beruf: 'Töpfer/in', arbeitgeber: 'Beispiel GmbH', arbeitsort: { ort: 'Musterstadt', plz: '00000' }, eintrittsdatum: '2027-02-01', aktuelleVeroeffentlichungsdatum: '2026-12-01' },
-    { refnr: 'kern/2 ü', beruf: 'Glaser/in', arbeitsort: { plz: '00000' } }, { refnr: 'bekannt', titel: 'Schon da' }, { refnr: 3, arbeitsort: {} }, { titel: 'Ohne Kennung' }, null] },
-  // Dieselbe Kennung wie bei der ersten Quelle: eine andere Stelle.
-  adzuna: { results: [
-    { id: 'kern-1', title: 'Keramik *Studio* [Teilzeit]', company: { display_name: 'Muster & Co' }, location: { display_name: 'Musterstadt, Beispielland' }, redirect_url: 'https://example.org/a?x=1&y=2',
-      created: '2026-12-02T08:00:00Z', salary_min: 0, salary_max: 41000.5, category: { label: 'Handwerk' } },
-    { id: 'bekannt', title: 'In dieser Quelle neu' }, { id: 5, title: ' ' }, { id: 6 }] },
-  jsearch: { data: [
-    { job_id: 'kern_j1', job_publisher: 'Beispiel-Börse', job_title: 'Ton_Meisterin', employer_name: 'Muster AG', job_city: 'Musterstadt', job_country: 'DE', job_apply_link: 'https://example.org/j_1',
-      job_posted_at: '2026-12-03', job_is_remote: false, job_employment_type: 'FULLTIME' }, { job_id: 'kern_j2' }] },
-};
+const REPLIES: Replies = { bundesagentur: BOARDS.bundesagentur.reply, adzuna: BOARDS.adzuna.reply, jsearch: BOARDS.jsearch.reply };
 let calls: HttpRequest[] = [];
-let answer: (source: Source, nth: number) => JsonObject | number;
-const sourceOf = (req: HttpRequest): Source => HOSTS[new URL(req.url).host] ?? assert.fail(`fremde Adresse ${req.url}`);
+// Antwort oder Fehler eines Falls; undefined = die Attrappe antwortet mit ihren Stellen.
+let answer: (source: Source, nth: number) => JsonObject | number | undefined;
+const sourceOf = (req: HttpRequest): Source => (Object.keys(BOARDS) as Source[]).find((s) => BOARDS[s].host === new URL(req.url).host) ?? assert.fail(`fremde Adresse ${req.url}`);
 const called = () => calls.map(sourceOf);
 const board: HttpClient = { async request(req) {
   calls.push(req);
   const reply = answer(sourceOf(req), called().filter((s) => s === sourceOf(req)).length);
+  if (reply === undefined) return boards.http.request(req);
   if (reply === 0) throw new KernError('http', 'http_timeout');
   return { status: typeof reply === 'number' ? reply : 200, contentType: 'application/json', body: Buffer.alloc(0), json: <T>() => (typeof reply === 'number' ? {} : reply) as T };
 } };
@@ -75,15 +63,9 @@ let m: Mocks;
 let bare: CronBench;
 let full: CronBench;
 let model: string;
+let boards: JobBoards;
 // Ganze Anfragen ans Modell: Die Attrappe schreibt nur einen Teil mit.
-let bodies: JsonObject[] = [];
-const recorder = createServer(async (req, res) => {
-  const body = await readAll(req);
-  bodies.push(JSON.parse(body) as JsonObject);
-  const reply = await fetch(`${m.modelUrl}${req.url}`, { method: 'POST', body });
-  res.writeHead(reply.status, { 'content-type': reply.headers.get('content-type')! });
-  res.end(await reply.text());
-});
+let recorder: Recorder;
 
 before(async () => {
   ({ db, admin, drop } = await freshDb());
@@ -91,16 +73,17 @@ before(async () => {
   await admin.many("INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('score_jobs', 'career', 'person', false)");
   model = await ownModel(admin, 'job_scorer');
   m = await mocks();
-  await new Promise<void>((resolve) => { recorder.listen(0, '127.0.0.1', resolve); });
-  const seen = { ...m, modelUrl: `http://127.0.0.1:${(recorder.address() as AddressInfo).port}` };
+  boards = await startJobBoards();
+  recorder = await startRecorder(m.modelUrl);
+  const seen = { ...m, modelUrl: recorder.url };
   bare = cronBench({ db, admin }, seen, { http: board });
   full = cronBench({ db, admin }, seen, { http: board, secrets: KEYS });
 });
-after(async () => { recorder.close(); await m?.stop(); await drop?.(); });
+after(async () => { await recorder?.stop(); boards?.stop(); await m?.stop(); await drop?.(); });
 beforeEach(async () => {
   calls = [];
-  bodies = [];
-  answer = (source) => REPLIES[source];
+  recorder.calls.length = 0;
+  answer = () => undefined;
   await admin.many('DELETE FROM career.job_matches');
   await admin.many('DELETE FROM agent.reminder_prefs');
   await admin.many("DELETE FROM agent.core_contexts WHERE name LIKE 'career\\_%\\_\\_kern\\_%'");
@@ -228,7 +211,7 @@ test('Zwei Personen: Anfrage, gespeicherte Zeilen und Karten wie im gebauten Abl
     const { found } = shippedPostings(person, REPLIES);
     const request = JSON.parse(String(evaluate((nodeOf(flow, 'Score postings').parameters as unknown as { jsonBody: string }).jsonBody,
       { 'Loop persons': person, 'Load model config': { model: { job_scorer: 'claude-sonnet-latest' } } }, { $json: found }))) as JsonObject;
-    const { stream: _stream, system, ...body } = bodies[n]!;
+    const { stream: _stream, system, ...body } = recorder.calls[n]!.body;
     assert.deepEqual({ ...body, system: (system as { text: string }[]).map((s) => s.text).join('') }, { ...request, model }, id);
 
     const built = shippedScores(found, final[id]).filter((s) => String(s.title).trim());
@@ -241,15 +224,15 @@ test('Zwei Personen: Anfrage, gespeicherte Zeilen und Karten wie im gebauten Abl
   }
   assert.deepEqual(sent, wanted);
   assert.deepEqual([sent.filter((s) => s.chat === String(OWNER)).length, sent.filter((s) => s.chat === String(PARTNER)).length], [5, 1]);
-  assert.ok(JSON.stringify(bodies).includes('Wichtig: ruhig, hell; Garten'), 'Vorlieben einzeln erkennbar');
+  assert.ok(JSON.stringify(recorder.calls).includes('Wichtig: ruhig, hell; Garten'), 'Vorlieben einzeln erkennbar');
   assert.deepEqual(rows.filter((r) => r.event === 'model_call').map((r) => r.fields.wf), ['agent.career.cron_score_jobs', 'agent.career.cron_score_jobs']);
 
-  bodies = [];
+  recorder.calls.length = 0;
   const count = (await matches()).length;
   // Adzuna 5 wurde nie gespeichert und bleibt deshalb neu.
   answer = (source) => (source === 'adzuna' ? { results: (REPLIES.adzuna.results as JsonObject[]).filter((j) => j.id !== 5) } : REPLIES[source]);
   const again = await full.run(CRON);
-  assert.deepEqual([again.sent, bodies.length, again.ran, (await matches()).length], [[], 0, true, count]);
+  assert.deepEqual([again.sent, recorder.calls.length, again.ran, (await matches()).length], [[], 0, true, count]);
 });
 
 test('Ohne brauchbare Bewertung ist alles gespeichert und nichts geschickt; der nächste Lauf bewertet eine Woche lang nach', async (t) => {
@@ -278,7 +261,7 @@ test('Ohne Zielrolle, ohne eigenes Ja und mit Notschalter aus fragt niemand eine
   await seeker('kern_erika', { target_roles: [], target_locations: ['Musterstadt'] });
   await context('career_planning__kern_lena', { target_roles: [{ title: 'Töpfer/in' }] });
   assert.equal((await bare.run(CRON)).ran, true);
-  assert.deepEqual([calls.length, bodies.length], [0, 0]);
+  assert.deepEqual([calls.length, recorder.calls.length], [0, 0]);
 
   await optIn('kern_lena');
   const rename = (from: string, to: string) => admin.many("UPDATE core.config SET key = $2 WHERE category = 'model' AND key = $1", [from, to]);

@@ -5,8 +5,8 @@
 --   Rate / Abbuchungstag: stehen nur an der Raten-Kette. Eine Aenderung laeuft ueber
 --   fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten Aenderung in place, sonst ein neues Glied ab effective_from
 --   (Default: naechster noch nicht erledigter Termin) -- die alte Rate bleibt Historie (in place ueberschrieben
---   verschoebe ein neuer Tag das Raster gebuchter Termine). Gilt der neue Tag rueckwirkend, werden gebuchte Zahlungen neu aufgeteilt
---   (fn_loan_reallocate, Zeilen in card_lines; kaeme der Kredit dadurch ins Guthaben: code overpaid). Kredit ohne Raten-Kette + Rate -> neue Kette ab
+--   verschoebe ein neuer Tag das Raster gebuchter Termine). Aendern sich Termine, auch beim Fortsetzen, werden gebuchte Zahlungen neu
+--   aufgeteilt (fn_loan_rescheduled, Zeilen in card_lines; kaeme der Kredit dadurch ins Guthaben: code overpaid). Kredit ohne Raten-Kette + Rate -> neue Kette ab
 --   effective_from (Pflicht: Termin der ersten Rate); ohne genannten Status wird der Kredit dabei aktiv.
 --   Ursprungswerte: original_amount / disbursement_date nur bei einem Kredit, der zum Stichtag eroeffnet wurde
 --   (Kreditkonto mit opening_balance_date, ohne eigenes Auszahlungskonto) -- dort haengt keine Buchung daran. Bei einem
@@ -137,7 +137,9 @@ BEGIN
                 'reason', 'Setting the loan active resumes its rate from today, not from ' || v_eff_from || '. Nothing was changed. Ask the user: '
                        || 'resume it now (call again without effective_from), or stay paused and set it active on that day.');
         END IF;
+        v_split := finance.fn_loan_split_state(ARRAY[v_id]);
         BEGIN
+            PERFORM finance.fn_loan_reallocate(v_id, true);
             v_resume := CASE WHEN v_new_dom IS NOT NULL THEN finance.fn_resume_recurring_terms(v_rp, v_today, NULL, v_new_dom, NULL) END;
             v_resume := CASE WHEN v_resume IS NULL THEN finance.fn_resume_owned_chain(v_rp, false)
                              ELSE v_resume || '{"resumed":true}'::jsonb END;
@@ -157,6 +159,11 @@ BEGIN
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'effective date during the pause';
             END IF;
             UPDATE finance.loans SET status = 'active', recurring_payment_id = v_rp WHERE id = v_id;
+            v_split := finance.fn_loan_rescheduled(v_id, v_split, 'resume');
+            IF v_split ? 'reason' THEN
+                v_res := v_split;
+                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'loan would be overpaid';
+            END IF;
             IF v_new_dom IS NOT NULL THEN   -- das neue Glied kann erst im Folgemonat beginnen; es ist selbst keine geplante Aenderung
                 v_resume := v_resume || jsonb_build_object('from', (SELECT r.valid_from FROM finance.recurring_payments r WHERE r.id = v_rp));
             END IF;
@@ -177,6 +184,7 @@ BEGIN
             v_res := v_res - 'previous_planned';
         END IF;
         v_resume   := finance.fn_resumed_chain_fold(v_resume, v_res, false);
+        v_resume   := v_resume || jsonb_build_object('card_lines', COALESCE(v_resume->'card_lines', v_res->'card_lines', '[]'::jsonb) || (v_split->'card_lines'));
         v_eff_from := (v_resume->>'first_due')::date;
         RETURN v_res || jsonb_strip_nulls(jsonb_build_object('next_due', v_eff_from, 'next_due_amount',   -- wie gebucht: die letzte Rate kann kleiner sein
                             abs(finance.fn_recurring_occurrence_amount(finance.fn_recurring_current((v_res->>'recurring_payment_id')::int, v_eff_from), v_eff_from))))
@@ -332,13 +340,10 @@ BEGIN
             notes                     = COALESCE(NULLIF(p->>'notes', ''), notes)
         WHERE id = v_id;
 
-        -- Ein rueckwirkender Tag ordnet gebuchte Sondertilgungen anderen Terminen zu
         IF v_chg <> '{}'::jsonb THEN
-            PERFORM finance.fn_loan_reallocate(v_id);
-            v_split := finance.fn_loan_resplit(v_split, ARRAY[v_id]);
-            IF (v_split->>'count')::int > 0 AND finance.fn_get_balance(v_loan.loan_account_id) >= 0 THEN
-                v_res := jsonb_build_object('ok', false, 'code', 'overpaid', 'reason', 'Nothing was changed: from this day on, payments already booked would carry less '
-                             || 'interest and pay off more than the remaining debt. Use a later start day (effective_from), at the latest today.');
+            v_split := finance.fn_loan_rescheduled(v_id, v_split, CASE WHEN v_loan.recurring_payment_id IS NULL THEN 'first' ELSE 'change' END, (v_chg->>'effective_from')::date);
+            IF v_split ? 'reason' THEN
+                v_res := v_split;
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'loan would be overpaid';
             END IF;
             v_chg := v_chg || jsonb_build_object('card_lines', COALESCE(v_chg->'card_lines', '[]'::jsonb) || (v_split->'card_lines'));

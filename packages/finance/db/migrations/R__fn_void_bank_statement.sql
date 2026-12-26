@@ -38,7 +38,7 @@
 --   Verkaeufe, neu aufgeteilte Kredit-Zahlungen (fn_loan_resplit); beim Chat dazu Saldo am Stichtag und Hinweise),
 --   reverted_loans [{loan_id, status}] (wieder laufende Kredite), effective {reconciliation_id | bank_statement_id}}
 --   | {ok:false, code?, account?, account_label?, reason}: nichts zurueckzunehmen; Saldo danach erneut bestaetigt
---   (last_reconciled_at <> Stichtag); code partner_reconciled; code stale_card (reconciliation_id nicht mehr die
+--   (last_reconciled_at <> Stichtag); code partner_reconciled; code loan_replaced (der Auszug buchte an einem umgeschuldeten Kredit); code stale_card (reconciliation_id nicht mehr die
 --   juengste, bzw. der Auszug des Rueckfalls nicht mehr der juengste oder inzwischen eine Zeile da); code not_undoable (nachgetragene Zeile ohne gemerkten Stand davor); Ablehnung von fn_void_transaction.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_void_bank_statement(p jsonb)
@@ -167,6 +167,12 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'partner_reconciled', 'account', v_partner, 'account_label', v_partner_label,
             'reason', 'This statement booked a transfer with "' || v_partner_label || '", whose balance was confirmed afterwards - '
                    || 'take back the latest statement of "' || v_partner_label || '" first.');
+    END IF;
+
+    -- vor dem Loeschen: Der Storno einer einzelnen Buchung nennte sonst den Weg fuer sie allein
+    v_r := finance.fn_loan_replaced_refusal(ARRAY(SELECT loan_id FROM finance.transactions WHERE bank_statement_id = v_s.id AND loan_id IS NOT NULL), '{}', 'take this reconciliation back');
+    IF v_r IS NOT NULL THEN
+        RETURN v_r;
     END IF;
 
     -- eigenes Konto, die Kreditkonten und jedes, auf dem eine Gruppe des Auszugs ein Bein hat (Umbuchung, Kreditrate)

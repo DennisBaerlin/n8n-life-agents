@@ -7,7 +7,7 @@
 --   Z2 nach jedem Schritt: Girokonto und Vermoegen haben sich genau um Zahlungen bzw. Zinsen veraendert, eine Umschuldung aendert beide nicht
 --   Z3 nach jedem Schritt: ohne Restschuld ist der Kredit abbezahlt oder umgeschuldet und fordert keine Rate; mit Restschuld laeuft er
 --   Z4 ohne Zins ist die Summe der Raten in der Vorschau genau die Restschuld
---   Z5 abgelehnt wird ein Storno nur bei einem umgeschuldeten Kredit; eine abgelehnte Buchung aendert nichts, und der Betrag, den sie nennt,
+--   Z5 abgelehnt wird ein Storno nur bei einem umgeschuldeten Kredit, eine Ruecknahme nur, wenn er danach wieder Schuld truege; Abgelehntes aendert nichts, und der Betrag, den sie nennt,
 --      geht; am Ende laesst sich alles zuruecknehmen, Stand wie am Anfang
 --   Z6 nach jedem Schritt: jeder Betrag bleibt, eine genannte Tilgung auch; keine Zahlung traegt mehr Zins als ihren Betrag oder weniger als 0,
 --      ein Kredit ohne Zins gar keinen
@@ -39,6 +39,7 @@ CREATE FUNCTION pg_temp.sync() RETURNS void LANGUAGE sql AS $$
 -- now() steht in der Transaktion still: Buchungen und Abgleiche bekommen ihre echte Reihenfolge, alle in der Vergangenheit
 CREATE SEQUENCE pg_temp.takt;
 CREATE SEQUENCE pg_temp.neu_geteilt;   -- Ruecknahmen, nach denen ein Zins wandert
+CREATE SEQUENCE pg_temp.abgelehnt;     -- Ruecknahmen, die zu Recht abgelehnt sind
 CREATE FUNCTION pg_temp.stamp() RETURNS void LANGUAGE plpgsql AS $$
 DECLARE v timestamptz := now() - interval '1 day' + nextval('pg_temp.takt') * interval '1 second';
 BEGIN
@@ -108,16 +109,19 @@ BEGIN
     END LOOP;
 END $$;
 
--- Ruecknahme des juengsten Abgleichs: true = zurueckgenommen, false = zu Recht abgelehnt (ein umgeschuldeter Kredit truege wieder Schuld)
+-- Ruecknahme des juengsten Abgleichs: true = zurueckgenommen, false = zu Recht abgelehnt. Zu Recht nur, wenn ein umgeschuldeter Kredit danach wirklich wieder
+-- Schuld truege: Ohne diesen Abgleich faellt an einem seiner Termine mehr Zins an, als dort gebucht ist
 CREATE FUNCTION pg_temp.uncheck(p_giro int, p_log text) RETURNS boolean LANGUAGE plpgsql AS $$
-DECLARE r jsonb := finance.fn_void_bank_statement(jsonb_build_object('account_id', p_giro));
+DECLARE r jsonb; v_old skp[]; v_no boolean; v_legs text := pg_temp.legs();
 BEGIN
-    IF (r->>'ok')::boolean THEN
-        IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'card_lines') e WHERE e->>'value' LIKE 'finance.note.loan_resplit_%') THEN PERFORM nextval('pg_temp.neu_geteilt'); END IF;
-        DELETE FROM skp WHERE rec = (SELECT max(rec) FROM skp); RETURN true; END IF;
-    IF NOT EXISTS (SELECT 1 FROM led JOIN skp USING (loan) WHERE led.kind = 'refi') OR r->>'reason' NOT LIKE '%was refinanced%' THEN
-        RAISE EXCEPTION 'FAIL Z5 Ruecknahme: % | %', r, p_log; END IF;
-    RETURN false;
+    WITH d AS (DELETE FROM skp WHERE rec = (SELECT max(rec) FROM skp) RETURNING skp) SELECT array_agg(d.skp) INTO v_old FROM d;
+    v_no := EXISTS (SELECT 1 FROM buch b JOIN led f ON f.loan = b.loan AND f.kind = 'refi' GROUP BY b.loan, b.term HAVING pg_temp.term_interest(b.loan, b.term) > sum(b.paid - b.principal));
+    r := finance.fn_void_bank_statement(jsonb_build_object('account_id', p_giro));
+    IF (r->>'ok')::boolean IS NOT DISTINCT FROM v_no OR (v_no AND (r->>'reason' NOT LIKE '%was refinanced%take this reconciliation back%' OR pg_temp.legs() IS DISTINCT FROM v_legs)) THEN
+        RAISE EXCEPTION 'FAIL Z5 Ruecknahme, Ablehnung erwartet %: % | %', v_no, r, p_log; END IF;
+    IF v_no THEN INSERT INTO skp SELECT * FROM unnest(v_old); PERFORM nextval('pg_temp.abgelehnt'); RETURN false; END IF;
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'card_lines') e WHERE e->>'value' LIKE 'finance.note.loan_resplit_%') THEN PERFORM nextval('pg_temp.neu_geteilt'); END IF;
+    RETURN true;
 END $$;
 
 -- ein Storno: true = zurueckgenommen, false = zu Recht abgelehnt
@@ -139,7 +143,7 @@ DECLARE
     v_due date; v_rec date; v_again led%ROWTYPE; v_max numeric; v_tx int;
 BEGIN
     PERFORM setseed(0.4711);
-    FOR v_run IN 1..66 LOOP
+    FOR v_run IN 1..82 LOOP
         TRUNCATE led, lo, skp; v_rec := v_t - 6;
         v_giro := (finance.fn_create_account(jsonb_build_object('name', '__prop_lro_giro' || v_run || '__', 'account_type', 'cash'))->>'account_id')::int;
         v_worth0 := pg_temp.worth();
@@ -151,7 +155,8 @@ BEGIN
         INSERT INTO lo VALUES (v_first, (r->>'loan_account_id')::int, 6000, CASE v_run % 4 WHEN 0 THEN 0 ELSE 14.2 END, 700, v_t - 50);
         FOR v_step IN 1..14 LOOP
             -- ab Lauf 17 dreht sich alles um Sondertilgungen vor und nach einem Abgleich, der zurueckgenommen wird
-            v_dice := CASE WHEN v_run <= 16 THEN random() ELSE (ARRAY[0.1, 0.3, 0.4, 0.45, 0.5, 0.52, 0.6, 0.75, 0.82, 0.9])[1 + floor(random() * 10)::int] END;
+            -- ab Lauf 67 beginnt es mit Abgleich, Sondertilgung (abwechselnd ohne und mit genannter Tilgung), Umschuldung, Ruecknahme: mal zu Recht abgelehnt, mal nicht
+            v_dice := CASE WHEN v_run > 66 AND v_step <= 4 THEN (ARRAY[0.9, 0.3 + 0.1 * (v_run % 2), 0.56, 0.82])[v_step] WHEN v_run <= 16 THEN random() ELSE (ARRAY[0.1, 0.3, 0.4, 0.45, 0.5, 0.52, 0.6, 0.75, 0.82, 0.9])[1 + floor(random() * 10)::int] END;
             v_again := NULL;
             SELECT lo.*, l.recurring_payment_id AS rp, l.name, pg_temp.debt(lo.loan) AS debt INTO c FROM lo JOIN finance.loans l ON l.id = lo.loan
              WHERE pg_temp.debt(lo.loan) > 0 ORDER BY random() LIMIT 1;
@@ -278,9 +283,9 @@ BEGIN
         IF pg_temp.debt(v_first) <> 6000 OR finance.fn_get_balance(v_giro) <> 0 THEN RAISE EXCEPTION 'FAIL Z5 Stand am Ende | %', v_log; END IF;
         PERFORM finance.fn_delete_loan(jsonb_build_object('loan_name', '__prop_lro_' || v_run || '_0__'));
     END LOOP;
-    v_cnt := v_cnt || jsonb_build_object('neu_geteilt', nextval('pg_temp.neu_geteilt') - 1);
+    v_cnt := v_cnt || jsonb_build_object('neu_geteilt', nextval('pg_temp.neu_geteilt') - 1, 'abgelehnt', nextval('pg_temp.abgelehnt') - 1);
     -- ohne diese Zaehlung bliebe unbemerkt, wenn eine Art nie vorkaeme
-    IF (SELECT count(*) FROM jsonb_each_text(v_cnt) WHERE value::int >= 5) < 11 THEN RAISE EXCEPTION 'FAIL zu wenig Faelle: %', v_cnt; END IF;
+    IF (SELECT count(*) FROM jsonb_each_text(v_cnt) WHERE value::int >= 5) < 12 THEN RAISE EXCEPTION 'FAIL zu wenig Faelle: %', v_cnt; END IF;
     RAISE NOTICE 'PASS prop loan random order [%]', v_cnt;
 END $$;
 

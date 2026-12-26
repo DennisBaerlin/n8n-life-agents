@@ -374,10 +374,22 @@ BEGIN
   PERFORM pg_temp.abgleich('e4', 0, e + 14); x := pg_temp.gut('E4', pg_temp.zahl('e4', 15000, e + 19));
   r1 := pg_temp.gut('E4', finance.fn_settle_loan(jsonb_build_object('loan_name', '__lra_e4', 'new_loan_name', '__lra_e4n')));
   v := pg_temp.zurueck('e4');
-  PERFORM pg_temp.wahr('E4 abgelehnt', (v->>'ok')::boolean IS FALSE AND v->>'reason' LIKE '%' || (r1->>'principal_tx_id') || '%' AND pg_temp.zins(x) = 0
+  PERFORM pg_temp.wahr('E4 abgelehnt', (v->>'ok')::boolean IS FALSE AND v->>'reason' LIKE '%transaction id ' || (r1->>'principal_tx_id') || '), then take this reconciliation back,%then record the refinancing again (tool_settle_loan with new_loan_name "\_\_lra\_e4n", settlement_date ' || core.fn_today() || ')%' AND pg_temp.zins(x) = 0
           AND EXISTS (SELECT 1 FROM finance.reconciliations WHERE account_id = k.giro), v::text);
   PERFORM pg_temp.gut('E4', finance.fn_void_transaction(jsonb_build_object('transaction_id', r1->'principal_tx_id')));
   PERFORM pg_temp.gut('E4', pg_temp.zurueck('e4')); PERFORM pg_temp.wahr('E4 danach', pg_temp.rest('e4') = 75270 AND pg_temp.stand('e4') = 'active', pg_temp.rest('e4')::text);
+  PERFORM pg_temp.gut('E4', finance.fn_settle_loan(jsonb_build_object('loan_name', '__lra_e4', 'new_loan_name', '__lra_e4n', 'settlement_date', core.fn_today())));
+  PERFORM pg_temp.wahr('E4 wieder umgeschuldet', pg_temp.rest('e4') = 0 AND pg_temp.stand('e4') = 'refinanced' AND pg_temp.rest('e4n') = 75000, pg_temp.stand('e4'));
+  -- Der Auszug hat selbst eine Rate des umgeschuldeten Kredits gebucht: derselbe Weg, nicht der einer einzelnen Buchung, und er geht bis zum Ende
+  PERFORM pg_temp.kredit('e4b', 90000, 3.6, 800, e); PERFORM pg_temp.auszug('e4b', e + 14, e, -800, '__lra_r_e4b');
+  r1 := pg_temp.gut('E4b', finance.fn_settle_loan(jsonb_build_object('loan_name', '__lra_e4b', 'new_loan_name', '__lra_e4n', 'settlement_date', core.fn_today() - 3)));
+  v := pg_temp.zurueck('e4b');
+  PERFORM pg_temp.wahr('E4b abgelehnt', (v->>'ok')::boolean IS FALSE AND v->>'reason' LIKE '%transaction id ' || (r1->>'principal_tx_id') || '), then take this reconciliation back,%settlement_date ' || (core.fn_today() - 3) || ')%'
+          AND pg_temp.rest('e4b') = 0, v::text);
+  PERFORM pg_temp.gut('E4b', finance.fn_void_transaction(jsonb_build_object('transaction_id', r1->'principal_tx_id')));
+  PERFORM pg_temp.gut('E4b', pg_temp.zurueck('e4b')); PERFORM pg_temp.soll('E4b danach', pg_temp.rest('e4b'), 90000);
+  PERFORM pg_temp.gut('E4b', finance.fn_settle_loan(jsonb_build_object('loan_name', '__lra_e4b', 'new_loan_name', '__lra_e4n', 'settlement_date', core.fn_today() - 3)));
+  PERFORM pg_temp.wahr('E4b wieder umgeschuldet', pg_temp.rest('e4b') = 0 AND pg_temp.stand('e4b') = 'refinanced', pg_temp.stand('e4b'));
 
   -- [E5] Gegenrichtung: 1.000 statt 800 gezahlt, der Auszug kennt nur diese Zahlung und erledigt den Termin. Ihr Zins bleibt 270, sonst traege ihn niemand
   PERFORM pg_temp.kredit('e5', 90000, 3.6, 800, e); x := pg_temp.gut('E5', pg_temp.zahl('e5', 1000, e + 2)); PERFORM pg_temp.vorher('e5');
@@ -406,6 +418,73 @@ BEGIN
   v := pg_temp.gut('E7', finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'schedule_day_of_month', 1, 'effective_from', core.fn_today())));
   PERFORM pg_temp.wahr('E7 ab heute', pg_temp.rest('e7') = 5.5 AND pg_temp.zeile(v, 'loan_resplit_less') IS NULL, v::text);
   RAISE NOTICE 'PASS reallocate [E1-E7 Ruecknahme eines Abgleichs, neuer Abbuchungstag]';
+END $$;
+
+-- Eine Rate, die erst beginnt oder wieder laeuft, gibt Zahlungen ohne Termin in der Naehe nachtraeglich einen gemeinsamen
+DO $$
+DECLARE t date := core.fn_today(); x jsonb; y jsonb; v jsonb; k kr%ROWTYPE; m int; frei date; v_def text;
+BEGIN
+  -- [F1] erste Rate eines Kredits ohne Kette: 5.000 zu 12 %, 4.000 traegt 50, 1.055 traegt 10,50 -> Rest 5,50. Mit einem Termin im Monat danach truegen beide zusammen 50, 5,00
+  --      im Plus. Der genannte Tag geht, heute nicht; ebenso die Abloesung des Rests
+  FOR m IN 1..2 LOOP
+    PERFORM pg_temp.kredit('f1' || m, 5000, 12, NULL, t - 60); SELECT * INTO k FROM kr WHERE name = 'f1' || m;
+    PERFORM pg_temp.gut('F1', pg_temp.zahl(k.name, 4000, t - 10)); PERFORM pg_temp.gut('F1', pg_temp.zahl(k.name, 1055, t - 5)); PERFORM pg_temp.soll('F1 vorher', pg_temp.rest(k.name), 5.5);
+    v := finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'monthly_annuity', 100, 'effective_from', t + 5));
+    frei := (t - 5 + interval '1 month')::date + 1;
+    PERFORM pg_temp.wahr('F1 abgelehnt', v->>'code' = 'overpaid' AND v->>'reason' LIKE '%' || frei || '%tool\_settle\_loan%' AND v->>'reason' NOT LIKE '%today%' AND (v->>'earliest_from')::date = frei
+            AND pg_temp.stand(k.name) = 'paused', v::text);
+    IF m = 1 THEN
+      PERFORM pg_temp.gut('F1', finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'monthly_annuity', 100, 'effective_from', v->>'earliest_from')));
+      PERFORM pg_temp.wahr('F1 danach', pg_temp.rest(k.name) = 5.5 AND pg_temp.stand(k.name) = 'active', pg_temp.rest(k.name)::text);
+    ELSE
+      PERFORM pg_temp.gut('F1', finance.fn_settle_loan(jsonb_build_object('loan_name', '__lra_' || k.name, 'debit_account_id', k.giro)));
+      PERFORM pg_temp.wahr('F1 abgeloest', pg_temp.rest(k.name) = 0 AND pg_temp.stand(k.name) = 'paid_off', pg_temp.stand(k.name));
+    END IF;
+  END LOOP;
+
+  -- [F2] dasselbe bei einer Kette, die noch nicht begonnen hat: Ein neuer Tag behaelt ihren Startmonat, erst eine Aenderung ab dem Monat danach geht
+  x := to_jsonb((date_trunc('month', t) + interval '1 month')::date);   -- der 28. des naechsten Monats; Zahlungen, die ihn gerade nicht erreichen
+  PERFORM pg_temp.kredit('f2', 5000, 12, 800, (x#>>'{}')::date + 27); SELECT * INTO k FROM kr WHERE name = 'f2';
+  frei := LEAST(t, (k.erste - interval '1 month')::date - 1);
+  PERFORM pg_temp.gut('F2', pg_temp.zahl('f2', 4000, frei)); PERFORM pg_temp.gut('F2', pg_temp.zahl('f2', 1055, frei)); PERFORM pg_temp.soll('F2 vorher', pg_temp.rest('f2'), 5.5);
+  v := finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'schedule_day_of_month', 1));
+  PERFORM pg_temp.wahr('F2 abgelehnt', v->>'code' = 'overpaid' AND (v->>'earliest_from')::date = (k.erste - 27 + interval '1 month')::date AND v->>'reason' LIKE '%' || (v->>'earliest_from') || '%', v::text);
+  PERFORM pg_temp.gut('F2', finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'schedule_day_of_month', 1, 'effective_from', v->>'earliest_from')));
+  PERFORM pg_temp.soll('F2 danach', pg_temp.rest('f2'), 5.5);
+
+  -- [F3] pausierter Kredit, dessen Kette zu Ende war: 4.000 traegt 270, 1.000 traegt 258,81 -> 85.528,81. Er laeuft ab heute wieder, beide gehoeren zum ersten neuen
+  --      Termin und tragen seinen Zins einmal -> 85.270; gebucht und auf der Karte. Mit neuem Tag oder neuer Rate dasselbe
+  FOR m IN 1..3 LOOP
+    PERFORM pg_temp.kredit('f3' || m, 90000, 3.6, 800, (t - interval '4 months')::date); SELECT * INTO k FROM kr WHERE name = 'f3' || m;
+    UPDATE finance.recurring_payments SET valid_to = t - 75, status = 'paused' WHERE id = k.rp; UPDATE finance.loans SET status = 'paused' WHERE id = k.loan;
+    x := pg_temp.gut('F3', pg_temp.zahl(k.name, 4000, t - 3)); y := pg_temp.gut('F3', pg_temp.zahl(k.name, 1000, t - 1)); PERFORM pg_temp.soll('F3 vorher', pg_temp.rest(k.name), 85528.81);
+    v := pg_temp.gut('F3', finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'status', 'active') || CASE m WHEN 2 THEN jsonb_build_object('schedule_day_of_month', extract(day FROM t - 5)::int % 28 + 1)
+                                                                                                                     WHEN 3 THEN '{"monthly_annuity": 700}' ELSE '{}' END));
+    PERFORM pg_temp.wahr('F3 ' || m, pg_temp.zins(x) = 270 AND pg_temp.zins(y) = 0 AND pg_temp.rest(k.name) = 85270 AND pg_temp.stand(k.name) = 'active'
+            AND (SELECT count(*) FROM jsonb_array_elements(v->'card_lines') l WHERE l->>'value' LIKE 'finance.note.loan\_resplit\_%') = 1
+            AND (pg_temp.zeile(v, 'loan_resplit_less')->'amount'->>'value')::numeric = 258.81, pg_temp.rest(k.name) || ' ' || v);
+  END LOOP;
+
+  -- [F4] ... und kaeme er dadurch ins Guthaben, bleibt er pausiert. Am genannten Tag geht es: m = 2 ist derselbe Kredit, so viele Tage aelter
+  frei := (t - 5 + interval '1 month')::date + 1;
+  FOR m IN 1..2 LOOP
+    PERFORM pg_temp.kredit('f4' || m, 5000, 12, 800, (t - interval '5 months')::date); SELECT * INTO k FROM kr WHERE name = 'f4' || m;
+    UPDATE finance.recurring_payments SET valid_to = t - 110, status = 'paused' WHERE id = k.rp; UPDATE finance.loans SET status = 'paused' WHERE id = k.loan;
+    PERFORM pg_temp.gut('F4', pg_temp.zahl(k.name, 4000, t - 10 - CASE m WHEN 2 THEN frei - t ELSE 0 END)); PERFORM pg_temp.gut('F4', pg_temp.zahl(k.name, 1055, t - 5 - CASE m WHEN 2 THEN frei - t ELSE 0 END));
+    v := finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'status', 'active'));
+    PERFORM pg_temp.wahr('F4 ' || m, pg_temp.rest(k.name) = 5.5 AND CASE m WHEN 2 THEN (v->>'ok')::boolean AND pg_temp.stand(k.name) = 'active'
+            ELSE v->>'code' = 'overpaid' AND (v->>'earliest_from')::date = frei AND v->>'reason' LIKE '%' || frei || '%' AND pg_temp.stand(k.name) = 'paused'
+                 AND (SELECT recurring_payment_id FROM finance.loans WHERE id = k.loan) = k.rp END, v::text);
+  END LOOP;
+  PERFORM pg_temp.gut('F4', finance.fn_settle_loan(jsonb_build_object('loan_name', '__lra_f41', 'debit_account_id', (SELECT giro FROM kr WHERE name = 'f41'))));
+  PERFORM pg_temp.wahr('F4 abgeloest', pg_temp.rest('f41') = 0 AND pg_temp.stand('f41') = 'paid_off', pg_temp.stand('f41'));
+
+  -- [F5] Buchen und Zuruecknehmen eines Auszugs sperren erst die Kreditkonten, dann das Geldkonto, wie jede Kredit-Buchung; andersherum verklemmten sie sich. Eine zweite
+  --      Verbindung hat das Framework nicht, geprueft wird deshalb die Reihenfolge im Text
+  FOR v_def IN SELECT pg_get_functiondef(f) FROM unnest(ARRAY['finance.fn_apply_bank_statement(jsonb)', 'finance.fn_void_bank_statement(jsonb)']::regprocedure[]) f LOOP
+    PERFORM pg_temp.wahr('F5', strpos(v_def, 'fn_loan_lock_account(v_acct)') BETWEEN 1 AND strpos(v_def, 'FROM finance.account_balances'), left(v_def, 80));
+  END LOOP;
+  RAISE NOTICE 'PASS reallocate [F1-F5 erste und fortgesetzte Rate, Sperr-Reihenfolge]';
 END $$;
 
 -- unter den Rollen der Werkzeuge: Buchen und Storno finance_rw, Vorschau auch finance_ro

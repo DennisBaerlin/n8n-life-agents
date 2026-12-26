@@ -93,17 +93,18 @@ $$;
 -- fn_loan_replaced_refusal (READ HELPER, STABLE) -- an einem umgeschuldeten Kredit laesst sich nur die Umschuldung selbst zuruecknehmen
 --   Der neue Kredit hat die Schuld uebernommen, jede andere Aenderung liesse einen Teil doppelt aufleben.
 --   Eingabe: p_loans, p_ids (Buchungen, die gerade geloescht werden; ist die Umschuldung dabei, ist es erlaubt), p_then (was danach geht, fuer den Text).
---   Rueckgabe: NULL oder {ok:false, code:'loan_replaced', reason mit den Buchungen davor}.
+--   Rueckgabe: NULL oder {ok:false, code:'loan_replaced', reason mit dem ganzen Weg: was davor zurueckzunehmen und danach wieder einzutragen ist, sonst staende
+--   die Schuld am Ende doppelt}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_loan_replaced_refusal(p_loans int[], p_ids int[], p_then text)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_bad RECORD;
 BEGIN
-    SELECT l.name AS old_name, n.name AS new_name, s.id AS refi_id, finance.fn_loan_closed_by(n.id) AS closed_by INTO v_bad
+    SELECT l.name AS old_name, n.name AS new_name, s.id AS refi_id, s.transaction_date AS refi_day, finance.fn_loan_closed_by(n.id) AS closed_by INTO v_bad
       FROM finance.loans l
       JOIN finance.loans n ON n.id = l.replaced_by_loan_id
-      LEFT JOIN LATERAL (SELECT t.id FROM finance.transactions t WHERE t.loan_id = l.id AND t.account_id = l.loan_account_id AND t.category = 'settlement'
+      LEFT JOIN LATERAL (SELECT t.id, t.transaction_date FROM finance.transactions t WHERE t.loan_id = l.id AND t.account_id = l.loan_account_id AND t.category = 'settlement'
                             AND NOT EXISTS (SELECT 1 FROM finance.transactions x WHERE x.group_id = t.group_id AND x.id <> t.id)
                           ORDER BY t.id DESC LIMIT 1) s ON true
      WHERE l.id = ANY (p_loans) AND s.id IS NOT NULL AND s.id <> ALL (p_ids)   -- NULL <> ALL (leer) waere wahr
@@ -113,7 +114,9 @@ BEGIN
             'reason', 'The loan "' || v_bad.old_name || '" was refinanced, "' || v_bad.new_name || '" '
                    || COALESCE('took over its debt and was itself ' || v_bad.closed_by || '. Void that booking first, then the refinancing of "' || v_bad.old_name || '" ',
                                'carries its debt now. Void the refinancing first ')
-                   || '(transaction id ' || v_bad.refi_id || '), then ' || p_then || '. Tell the user all steps before you start.');
+                   || '(transaction id ' || v_bad.refi_id || '), then ' || p_then || ', correct the old loan if needed, then record '
+                   || CASE WHEN v_bad.closed_by IS NULL THEN 'the refinancing again' ELSE 'the voided bookings again, first the refinancing of "' || v_bad.old_name || '"' END
+                   || ' (tool_settle_loan with new_loan_name "' || v_bad.new_name || '", settlement_date ' || v_bad.refi_day || '). Tell the user all steps before you start.');
     END IF;
     RETURN NULL;
 END;

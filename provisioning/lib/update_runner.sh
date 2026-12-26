@@ -290,7 +290,15 @@ update_check() {
 
 # _ur_check_in <workdir> <installed> <scheduled:true|false> — Rumpf von update_check (Aufraeumen des workdir macht der Aufrufer).
 _ur_check_in() {
-  local work="$1" installed="$2" scheduled="${3:-false}" code json card tag
+  local work="$1" installed="$2" scheduled="${3:-false}" code json card tag on
+  # Schalter aus = keine Anfrage an GitHub; core.fn_release_card liest ihn erst danach.
+  on="$(_ur_sql '{}' "SELECT COALESCE(core.fn_config_get('core', 'feature', 'update_check') = 'true', false);")" \
+    || { _ur_alert "Release-Check: DB nicht erreichbar."; _ur_outcome undecided; return 0; }
+  if [ "$on" != t ]; then
+    log "Release-Check: ausgeschaltet (Einstellung feature update_check) — GitHub wird nicht gefragt."
+    heartbeat_record check skipped; _ur_outcome decided
+    return 0
+  fi
   code="$(_gh_http 'application/vnd.github+json' "${PROVISION_GH_API}/repos/${PROVISION_REPO_SLUG}/releases?per_page=20" "$work/rel.json" 30)"
   case "$code" in
     2??) ;;

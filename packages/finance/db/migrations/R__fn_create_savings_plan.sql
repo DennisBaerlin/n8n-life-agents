@@ -40,7 +40,7 @@ DECLARE
     v_isin        TEXT              := NULLIF(p->>'isin', '');
     v_symbol      TEXT              := finance.fn_holding_symbol(p->>'symbol', p->>'isin');  -- ohne Ticker = ISIN (wie fn_book_stock_buy)
     v_sec_name    TEXT              := p->>'security_name';
-    -- Schalter false wie in fn_resolve_numeric_inputs; unlesbar -> {ok:false}
+    -- Geld wie in fn_resolve_numeric_inputs ("1.200" = 1200); unlesbar -> {ok:false}
     v_amount      NUMERIC           := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_interval    SMALLINT          := COALESCE(NULLIF(p->>'schedule_interval', '')::smallint, 1);
     v_unit        finance.schedule_unit := (COALESCE(NULLIF(p->>'schedule_unit', ''), 'month'))::finance.schedule_unit;

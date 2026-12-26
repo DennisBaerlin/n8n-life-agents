@@ -85,8 +85,7 @@ BEGIN
     LOOP
         -- fn_import_normalize_payload hat jede lesbare Zahl zur JSON-Zahl gemacht: uebriger Text ist unlesbar oder mehrdeutig
         IF NULLIF(p->>v_key,'') IS NOT NULL AND jsonb_typeof(p->v_key) <> 'number' THEN
-            RETURN format('%s "%s" must be a number%s', v_key, p->>v_key, CASE WHEN finance.fn_price_text_ambiguous(p, v_key)
-                THEN ' - the dot can be a decimal or a thousands separator: ask the user which price is meant, then pass it like 50000.00' ELSE '' END);
+            RETURN format('%s "%s" must be a number%s', v_key, p->>v_key, COALESCE(' - ' || (finance.fn_ambiguous_number(p, v_key)->>'reason'), ''));
         END IF;
     END LOOP;
     IF NULLIF(p->>'interest_credit_unit','') IS NOT NULL THEN

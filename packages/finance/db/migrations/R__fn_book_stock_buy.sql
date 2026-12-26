@@ -49,7 +49,7 @@
 --   bestaetigten Stand oder Startbetrag 0 mit Hinweis in card_lines, auch Sparplan: fn_offset_confirmed_trade; card_lines nennt
 --   auch einen gleichen Kauf, der schon eingetragen ist: fn_possible_duplicate_note, nicht bei Sparplan und Uebernahme).
 --   ok:false ohne Write und ohne RAISE ({reason}; das Tool reicht reason an den Agenten): ohne Ticker/ISIN, Depot-Typ-
---   Mismatch (mit depot_type), nicht-positive oder unlesbare shares/Kurs (unlesbarer Kurs auch neben cost_basis_total),
+--   Mismatch (mit depot_type), nicht-positive, unlesbare oder mehrdeutige (fn_ambiguous_number) shares/Kurs (auch neben cost_basis_total),
 --   unlesbare oder negative order_fee, cost_basis_total unlesbar/<= 0/<= order_fee
 --   (echter Kauf) oder abweichend vom price_per_share, Stueckzahl/Betrag-Regel fn_trade_amount_reason, Kurswaehrung (s. o.),
 --   {code:'already_booked'} (Sparplan-Ausfuehrung schon gebucht), {code:'invalid_date'}.
@@ -104,6 +104,8 @@ DECLARE
     v_offset JSONB;
     v_group      UUID;             -- Handle der Uebernahme-Gruppe (Import haengt weitere Tranchen an)
 BEGIN
+    v_dates := finance.fn_ambiguous_number(p, 'shares', 'price_per_share');   -- "1.500" als Text: 1,5 oder 1500?
+    IF v_dates IS NOT NULL THEN RETURN v_dates; END IF;
     v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'due_date']), ARRAY['order_fee', 'cost_basis_total'], ARRAY['shares', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';

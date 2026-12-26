@@ -33,7 +33,7 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account  INT      := (p->>'account_id')::int;
     v_dir      TEXT     := p->>'direction';
-    -- Schalter false wie in fn_resolve_numeric_inputs; unlesbar -> {ok:false}
+    -- Geld wie in fn_resolve_numeric_inputs ("1.200" = 1200); unlesbar -> {ok:false}
     v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_interval SMALLINT := COALESCE(NULLIF(p->>'schedule_interval','')::smallint, 1);
     v_unit     finance.schedule_unit;   -- Cast erst nach dem Enum-Guard

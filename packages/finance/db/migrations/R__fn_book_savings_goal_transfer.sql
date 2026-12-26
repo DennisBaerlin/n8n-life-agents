@@ -184,7 +184,7 @@ BEGIN
         'from_account_id',  v_from,
         'to_account_id',    v_to,
         'from_amount',      v_amount,
-        'to_amount',        NULLIF(p->>'to_amount', ''),
+        'to_amount',        p->'to_amount',
         'transaction_date', p->>'transaction_date',
         'from_account_name', v_fname,
         'to_account_name',   v_tname,

@@ -130,6 +130,10 @@ BEGIN
                        || 'that day is a new purchase: book it with tool_book_stock_buy. Here only the purchases that make up the '
                        || 'taken-over holding are replaced.');
         END IF;
+        v_dates := finance.fn_ambiguous_number(v_lot, 'shares', 'price_per_share');
+        IF v_dates IS NOT NULL THEN
+            RETURN v_dates || jsonb_build_object('lot_no', v_i, 'reason', 'Lot ' || v_i || ': ' || (v_dates->>'reason'));
+        END IF;
         v_shares := finance.fn_parse_numeric_or_null(v_lot, 'shares', false);
         IF v_shares IS NULL OR v_shares <= 0 THEN
             RETURN jsonb_build_object('ok', false, 'code', 'lot_invalid', 'lot_no', v_i,
@@ -142,10 +146,6 @@ BEGIN
         IF NULLIF(btrim(v_lot->>'cost_basis_total'), '') IS NOT NULL THEN
             v_total := finance.fn_parse_numeric_or_null(v_lot, 'cost_basis_total', true);
             v_price := CASE WHEN v_total > 0 THEN finance.fn_unit_price_from_total(v_total, v_shares) END;
-        ELSIF finance.fn_price_text_ambiguous(v_lot, 'price_per_share') THEN
-            RETURN jsonb_build_object('ok', false, 'code', 'price_ambiguous', 'lot_no', v_i,
-                'reason', 'Lot ' || v_i || ': the price "' || (v_lot->>'price_per_share') || '" can mean a decimal or a thousands separator. '
-                       || 'Ask the user which price is meant, then pass it without a thousands separator, e.g. 50000.00.');
         ELSE
             v_price := round(finance.fn_parse_numeric_or_null(v_lot, 'price_per_share', false), 8);
         END IF;

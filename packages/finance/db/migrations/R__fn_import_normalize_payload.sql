@@ -9,7 +9,7 @@
 --   * Nur String-Werte werden geparst; eine JSON-Zahl (LLM liefert 0.125) ist schon kanonisch und bleibt
 --     unberuehrt -> idempotent (update_row normalisiert das ganze Payload erneut).
 --   * Tausenderpunkt-Heuristik nur fuer Geld-Felder; Stueckzahl/Kurs/Zinssatz parsen rein dezimal.
---   * Ein nicht lesbarer String bleibt String (validate_row lehnt jeden Text in einem Zahl-Feld ab), ebenso ein Kurs mit Punkt vor genau
+--   * Ein nicht lesbarer String bleibt String (validate_row lehnt jeden Text in einem Zahl-Feld ab), ebenso Kurs und Stueckzahl mit Punkt vor genau
 --     drei Ziffern (fn_price_text_ambiguous): nachfragen. Der Datei-Leser liefert echte Zahlen, die bleiben unberuehrt.
 --   Nicht-Zahl-Felder (Namen, Datum, Enums) bleiben unberuehrt.
 --   Depot-Position (Broker-Auszug ohne Stueckpreis):
@@ -55,8 +55,8 @@ BEGIN
 
     FOREACH v_k IN ARRAY v_money || v_plain LOOP
         CONTINUE WHEN jsonb_typeof(p->v_k) IS DISTINCT FROM 'string' OR NULLIF(p->>v_k, '') IS NULL;
-        -- unlesbar oder ein Kurs, der zweierlei heissen kann -> der Rohtext bleibt stehen, validate_row lehnt jeden Text ab
-        CONTINUE WHEN v_k IN ('price_per_share', 'average_purchase_price') AND finance.fn_price_text_ambiguous(p, v_k);
+        -- unlesbar oder Kurs/Stueckzahl, die zweierlei heissen koennen -> der Rohtext bleibt stehen, validate_row lehnt jeden Text ab
+        CONTINUE WHEN v_k IN ('shares', 'price_per_share', 'average_purchase_price') AND finance.fn_price_text_ambiguous(p, v_k);
         v_num := finance.fn_parse_numeric_or_null(p, v_k, v_k = ANY(v_money));
         IF v_num IS NOT NULL THEN p := jsonb_set(p, ARRAY[v_k], to_jsonb(v_num)); END IF;
     END LOOP;

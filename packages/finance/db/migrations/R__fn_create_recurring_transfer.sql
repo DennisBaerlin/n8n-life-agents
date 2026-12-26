@@ -41,7 +41,7 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_from     INT      := (p->>'from_account_id')::int;
     v_to       INT      := (p->>'to_account_id')::int;
-    -- Schalter false wie in fn_resolve_numeric_inputs; unlesbar -> {ok:false}
+    -- Geld wie in fn_resolve_numeric_inputs ("1.200" = 1200); unlesbar -> {ok:false}
     v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_interval SMALLINT := COALESCE(NULLIF(p->>'schedule_interval','')::smallint, 1);
     v_unit     finance.schedule_unit := (p->>'schedule_unit')::finance.schedule_unit;

@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_loan_reallocate (ATOMIC WRITE) -- die Zahlungen eines Kredits neu in Zins und Tilgung aufteilen
---   Gerufen nach jedem Loeschen und jeder Buchung (fn_void_transaction, fn_book_loan_payment); der Aufrufer haelt die Sperre auf dem Saldo des Kreditkontos.
+--   Gerufen nach jeder Buchung (fn_book_loan_payment), Ruecknahme (fn_loan_recompute) und Aenderung der Raten-Kette (fn_set_loan); der Aufrufer haelt die Sperre auf dem Saldo des Kreditkontos.
 --   Schreibt nur, was sich aendert: das Tilgungs-Bein, faellt es auf 0, geht es ins Audit, entsteht es neu, traegt es group_id, Tag und Auszug der Zahlung;
 --   dazu den Text. Betraege, Tage, Termine und Geldkonten bleiben. Zu jeder Zahlung gilt der Satz, der an ihr steht (transactions.loan_interest_rate).
 --   Eingabe: p_loan_id; p_adopt = true vor der Aenderung: nur den Satz an Altbestand eintragen, den das System aufgeteilt hat (fn_loan_allocate).
@@ -28,6 +28,47 @@ BEGIN
         UPDATE finance.transactions SET description = 'Kreditrate ' || r.amount || ' EUR (Tilgung ' || r.principal || ' + Zins ' || r.interest || ')'
          WHERE id = r.tx_id AND description LIKE 'Kreditrate %(Tilgung %';
     END LOOP;
+END;
+$$;
+
+-- ============================================================
+-- fn_loan_recompute (ATOMIC WRITE) -- nach einer Ruecknahme: Kredite neu aufteilen, erst dann ihr Status
+--   Erst nach dem Neurechnen steht die Restschuld fest: Ein abbezahlter Kredit, der wieder welche traegt, laeuft wieder (fn_loan_reopen). Truege ein
+--   umgeschuldeter Kredit wieder Schuld, die der neue schon uebernommen hat: RAISE FN001 mit dem Weg; der Aufrufer rollt zurueck.
+--   Eingabe: p_loans. Rueckgabe: [{loan_id, status}] der wieder geoeffneten. Gerufen von fn_void_transaction und fn_void_bank_statement.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_loan_recompute(p_loans int[])
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE
+    v_bad JSONB;
+BEGIN
+    PERFORM finance.fn_loan_reallocate(l) FROM unnest(p_loans) l;
+    v_bad := finance.fn_loan_replaced_refusal(ARRAY(SELECT l.id FROM finance.loans l JOIN finance.account_balances b ON b.account_id = l.loan_account_id
+                                                     WHERE l.id = ANY (p_loans) AND b.balance < 0), '{}', 'take this reconciliation back');
+    IF v_bad IS NOT NULL THEN
+        RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_bad->>'reason';
+    END IF;
+    RETURN finance.fn_loan_reopen(p_loans);
+END;
+$$;
+
+-- ============================================================
+-- fn_loan_lock_account (ATOMIC WRITE, nur Sperren) -- die Kredite, deren Zahlungen ueber ein Geldkonto laufen
+--   Sperrt die Salden ihrer Kreditkonten. Vor der Sperre des Geldkontos rufen: Eine Kredit-Buchung sperrt in dieser Reihenfolge, andersherum verklemmten
+--   sich beide. Eingabe: p_account_id. Rueckgabe: Kredit-ids mit einer Buchung oder einem Glied der Raten-Kette auf diesem Konto.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_loan_lock_account(p_account_id int)
+RETURNS int[] LANGUAGE plpgsql AS $$
+DECLARE
+    v_loans INT[] := ARRAY(SELECT l.id FROM finance.loans l
+                            WHERE EXISTS (SELECT 1 FROM finance.transactions t WHERE t.loan_id = l.id AND t.account_id = p_account_id)
+                               OR EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(l.recurring_payment_id))
+                                                                                       AND r.account_id = p_account_id)
+                            ORDER BY l.id);
+BEGIN
+    PERFORM 1 FROM finance.account_balances b WHERE b.account_id IN (SELECT l.loan_account_id FROM finance.loans l WHERE l.id = ANY (v_loans))
+      ORDER BY b.account_id FOR UPDATE;
+    RETURN v_loans;
 END;
 $$;
 
@@ -122,7 +163,7 @@ $$;
 --   Basis eines Termins = Eroeffnung minus aller Tilgungen davor (Rate mit ihrem Termin, sonst mit ihrem Tag). Eine vom System aufgeteilte Zahlung vor der
 --   ersten Rate mindert deren Basis nicht (sie traegt deren Zins), eine Abloesung nur die Basis spaeter eingetragener Zahlungen. Ohne Termin in der Naehe
 --   traegt jede Zahlung einen Monatszins auf die Schuld davor; am selben Tag zaehlt die groessere zuerst, damit die Eintragung nichts aendert.
---   Fest bleibt eine Zahlung ohne gespeicherten Satz (Aufteilung genannt oder Altbestand); p_adopt erkennt Altbestand, den das System aufgeteilt hat:
+--   Fest bleibt eine Zahlung ohne gespeicherten Satz: Aufteilung genannt (transactions.loan_split_named) oder Altbestand; p_adopt erkennt Altbestand, den das System aufgeteilt hat:
 --   sein Zins ist genau der, den die Regel heute zum heutigen Satz ergibt (bei Zins 0 nur Raten).
 --   Eingabe: p_loan_id; p_add = gedachte Zahlungen [{amount, date, due_date?, recurring_payment_id?, principal?, cap?}] in der Reihenfolge ihrer Eintragung,
 --   nach allen vorhandenen (cap: hoechstens bis zur Restschuld samt Zins). Sie rechnen mit dem Satz der naechsten spaeteren Zahlung, sonst dem heutigen.
@@ -154,7 +195,7 @@ BEGIN
                -t.amount AS amt, COALESCE(g.amount, 0) AS prin, t.loan_interest_rate AS pct,
                CASE WHEN t.recurring_due_date IS NULL THEN COALESCE(k.months, finance.fn_loan_period_months(v_head)) ELSE finance.fn_loan_period_months(t.recurring_payment_id) END AS mon,
                t.recurring_due_date IS NOT NULL AS rate, t.created_at AS at, false AS cap,
-               p_adopt AND t.loan_interest_rate IS NULL AND t.group_id IS NOT NULL AND (t.recurring_due_date IS NOT NULL OR -t.amount > COALESCE(g.amount, 0)) AS cand,
+               p_adopt AND t.loan_interest_rate IS NULL AND NOT t.loan_split_named AND t.group_id IS NOT NULL AND (t.recurring_due_date IS NOT NULL OR -t.amount > COALESCE(g.amount, 0)) AS cand,
                t.loan_interest_rate IS NULL AS named
           FROM finance.transactions t
           -- Altbestand ohne group_id: das Tilgungs-Bein desselben Tages, das nach der Abbuchung geschrieben wurde
@@ -292,8 +333,8 @@ $$;
 
 -- ============================================================
 -- fn_loan_resplit (READ, STABLE) -- was eine Aenderung an den uebrigen Kredit-Zahlungen bewirkt hat
---   Vergleicht den Stand davor (fn_loan_split_state) mit jetzt. Gerufen nach dem Neurechnen von fn_book_loan_payment, fn_void_transaction und
---   fn_void_bank_statement (dort einmal fuer alle Buchungen des Auszugs).
+--   Vergleicht die gebuchte Aufteilung davor (fn_loan_split_state) mit der jetzt gebuchten. Gerufen nach dem Neurechnen von fn_book_loan_payment,
+--   fn_void_transaction, fn_set_loan und fn_void_bank_statement (dort einmal fuer den ganzen Abgleich).
 --   Eingabe: p_before, p_loans. Rueckgabe: {count (andere Zahlungen mit neuer Aufteilung), from (Tag der fruehesten), interest_change (Zins zusammen
 --   mehr/weniger), kept (spaetere mit fester Aufteilung, die unveraendert bleiben), card_lines}. card_lines je Kredit: loan_resplit_more/_less/_even,
 --   loan_resplit_kept, je Rate, die ihren Zins nicht mehr traegt, loan_rate_short bzw. im bestaetigten Zeitraum loan_rate_short_confirmed.
@@ -306,7 +347,7 @@ BEGIN
     ), old AS (
         SELECT b.key::int AS tx_id, (b.value->>'loan')::int AS loan, (b.value->>'interest')::numeric AS interest, (b.value->>'term')::date AS term FROM jsonb_each(p_before) b
     ), cmp AS (
-        SELECT COALESCE(n.loan, o.loan) AS loan, n.tx_id, o.tx_id AS old_id, COALESCE(n.term_date, o.term) AS term, n.interest - o.interest AS diff, n.principal, n.interest,
+        SELECT COALESCE(n.loan, o.loan) AS loan, n.tx_id, o.tx_id AS old_id, COALESCE(n.term_date, o.term) AS term, n.stored_interest - o.interest AS diff, n.principal, n.interest,
                n.interest_due - n.interest AS short, n.is_rate, n.rate_pct, t.transaction_date AS day, t.account_id
           FROM now n FULL JOIN old o ON o.tx_id = n.tx_id LEFT JOIN finance.transactions t ON t.id = n.tx_id
     ), hit AS (

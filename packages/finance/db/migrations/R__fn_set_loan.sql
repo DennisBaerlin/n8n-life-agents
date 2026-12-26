@@ -5,7 +5,8 @@
 --   Rate / Abbuchungstag: stehen nur an der Raten-Kette. Eine Aenderung laeuft ueber
 --   fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten Aenderung in place, sonst ein neues Glied ab effective_from
 --   (Default: naechster noch nicht erledigter Termin) -- die alte Rate bleibt Historie (in place ueberschrieben
---   verschoebe ein neuer Tag das Raster gebuchter Termine). Kredit ohne Raten-Kette + Rate -> neue Kette ab
+--   verschoebe ein neuer Tag das Raster gebuchter Termine). Gilt der neue Tag rueckwirkend, werden gebuchte Zahlungen neu aufgeteilt
+--   (fn_loan_reallocate, Zeilen in card_lines; kaeme der Kredit dadurch ins Guthaben: code overpaid). Kredit ohne Raten-Kette + Rate -> neue Kette ab
 --   effective_from (Pflicht: Termin der ersten Rate); ohne genannten Status wird der Kredit dabei aktiv.
 --   Ursprungswerte: original_amount / disbursement_date nur bei einem Kredit, der zum Stichtag eroeffnet wurde
 --   (Kreditkonto mit opening_balance_date, ohne eigenes Auszahlungskonto) -- dort haengt keine Buchung daran. Bei einem
@@ -54,12 +55,10 @@ DECLARE
     v_reason      TEXT     := finance.fn_enum_reason('finance.loan_status'::regtype, p->>'status', 'status');
     v_today       DATE     := core.fn_today();
     v_loan        finance.loans%ROWTYPE;
-    v_acc         finance.accounts%ROWTYPE;
     v_cur_amount  NUMERIC;
     v_eff_status  finance.loan_status;
     v_eff_annuity NUMERIC;
     v_interest    NUMERIC;
-    v_open_debt   NUMERIC;
     v_fixed       DATE;
     v_term_end    DATE;
     v_name        TEXT;
@@ -74,6 +73,7 @@ DECLARE
     v_new_dom     SMALLINT;
     v_alone       JSONB;     -- gesetzt = neuer Zins mit Stichtag; die Antwort, falls der Aufruf auch Rate, Tag oder Status aendert
     v_later       JSONB;
+    v_split       JSONB;     -- Aufteilung der Kredit-Zahlungen davor
 BEGIN
     -- unlesbare Zahl -> {ok:false}; sonst bliebe der alte Wert still stehen (leer = unveraendert)
     v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['monthly_annuity', 'original_amount'], ARRAY['interest_rate']);
@@ -94,11 +94,12 @@ BEGIN
     IF finance.fn_schedule_dom_reason(v_dom) IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', finance.fn_schedule_dom_reason(v_dom));
     END IF;
+    -- Saldo vor der Kredit-Zeile sperren, wie jede Kredit-Buchung; andersherum verklemmten sich beide
+    PERFORM 1 FROM finance.account_balances b WHERE b.account_id = (SELECT loan_account_id FROM finance.loans WHERE id = v_id) FOR UPDATE;
     SELECT * INTO v_loan FROM finance.loans WHERE id = v_id FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Loan % not found.', v_id;
     END IF;
-    SELECT * INTO v_acc FROM finance.accounts WHERE id = v_loan.loan_account_id;
     v_rp := v_loan.recurring_payment_id;
     IF v_irate <> v_loan.interest_rate AND v_eff_from IS NOT NULL THEN
         v_alone := jsonb_build_object('ok', false, 'code', 'interest_alone', 'reason',
@@ -240,32 +241,8 @@ BEGIN
     END IF;
 
     -- Ursprungswerte: nur bei einem zum Stichtag eroeffneten Kredit ohne eigenes Auszahlungskonto (keine Buchung haengt daran)
-    IF v_amount IS NOT NULL OR v_disb IS NOT NULL THEN
-        IF v_acc.opening_balance_date IS NULL OR v_loan.disbursement_account_id IS NOT NULL THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'The loan amount and payout date of this loan are part of its payout booking and cannot be changed here. '
-                       || 'If they are wrong, delete the loan and record it again.');
-        END IF;
-        IF v_amount IS NOT NULL AND v_amount <= 0 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Loan amount (original_amount) must be a positive number, got ' || v_amount || '.');
-        END IF;
-        IF v_disb > v_today OR v_disb > v_acc.opening_balance_date THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'The payout date ' || v_disb || ' must not be after ' || LEAST(v_today, v_acc.opening_balance_date)
-                       || ' (the loan was recorded with its remaining debt as of that day).',
-                'opening_balance_date', v_acc.opening_balance_date);
-        END IF;
-        SELECT -t.amount INTO v_open_debt FROM finance.transactions t
-         WHERE t.loan_id = v_id AND t.account_id = v_loan.loan_account_id AND t.category = 'disbursement'
-         ORDER BY t.id LIMIT 1;
-        IF v_amount IS NOT NULL AND v_amount < v_open_debt THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'The loan amount ' || v_amount || ' is below the remaining debt ' || v_open_debt
-                       || ' the loan was recorded with - check the amount.',
-                'opening_remaining_debt', v_open_debt);
-        END IF;
-    END IF;
+    v_res := finance.fn_loan_origin_refusal(v_id, v_amount, v_disb);
+    IF v_res IS NOT NULL THEN RETURN v_res; END IF;
 
     -- Laufzeit (Spiegel CHECK finance_loans_term_end_chk)
     v_fixed    := COALESCE(NULLIF(p->>'interest_rate_fixed_until', '')::date, v_loan.interest_rate_fixed_until);
@@ -320,7 +297,9 @@ BEGIN
                    || 'Do not call tool_set_loan again for it.');
     END IF;
 
+    v_split := finance.fn_loan_split_state(ARRAY[v_id]);
     BEGIN
+        PERFORM finance.fn_loan_reallocate(v_id, true);   -- vor einem neuen Zins: Altbestand wird am bisherigen erkannt
         -- Rate / Abbuchungstag: neue Kette bzw. Aenderung ueber die Kette (Historie)
         IF v_rp IS NULL AND v_annuity IS NOT NULL THEN
             v_rp := finance.fn_add_recurring_payment(
@@ -352,6 +331,18 @@ BEGIN
             status                    = v_eff_status,
             notes                     = COALESCE(NULLIF(p->>'notes', ''), notes)
         WHERE id = v_id;
+
+        -- Ein rueckwirkender Tag ordnet gebuchte Sondertilgungen anderen Terminen zu
+        IF v_chg <> '{}'::jsonb THEN
+            PERFORM finance.fn_loan_reallocate(v_id);
+            v_split := finance.fn_loan_resplit(v_split, ARRAY[v_id]);
+            IF (v_split->>'count')::int > 0 AND finance.fn_get_balance(v_loan.loan_account_id) >= 0 THEN
+                v_res := jsonb_build_object('ok', false, 'code', 'overpaid', 'reason', 'Nothing was changed: from this day on, payments already booked would carry less '
+                             || 'interest and pay off more than the remaining debt. Use a later start day (effective_from), at the latest today.');
+                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'loan would be overpaid';
+            END IF;
+            v_chg := v_chg || jsonb_build_object('card_lines', COALESCE(v_chg->'card_lines', '[]'::jsonb) || (v_split->'card_lines'));
+        END IF;
 
         -- Namenskopien mitfuehren (Raten-Kette + Kreditkonto); Kreditgeber-Kopie am Kreditkonto (accounts.bank, Kuerzel der
         -- Mini-App) nur, solange sie noch die alte Kopie ist

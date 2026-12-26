@@ -2455,7 +2455,10 @@ CREATE TRIGGER trg_finance_default_recurring_due_date
 -- Depot-Check korrigiert sie spaeter).
 ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS loan_interest_rate numeric(6,4);
 COMMENT ON COLUMN finance.transactions.loan_interest_rate IS
-    'Nur am Geld-Bein einer Kredit-Zahlung: der Jahreszins, mit dem das System sie in Zins und Tilgung geteilt hat (Provenienz, Ausnahme c der Regel "keine ableitbaren Spalten"): loans.interest_rate kennt nur den heutigen Satz, nach einer Zinsaenderung waere eine alte Rate sonst nicht neu zu rechnen. NULL = Aufteilung genannt oder Buchung von vor diesem Feld.';
+    'Nur am Geld-Bein einer Kredit-Zahlung: der Jahreszins, mit dem das System sie in Zins und Tilgung geteilt hat (Provenienz, Ausnahme c der Regel "keine ableitbaren Spalten"): loans.interest_rate kennt nur den heutigen Satz, nach einer Zinsaenderung waere eine alte Rate sonst nicht neu zu rechnen. NULL = Aufteilung genannt (loan_split_named) oder Buchung von vor diesem Feld.';
+ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS loan_split_named boolean NOT NULL DEFAULT FALSE;
+COMMENT ON COLUMN finance.transactions.loan_split_named IS
+    'Nur am Geld-Bein einer Kredit-Zahlung: Der Nutzer hat die Tilgung genannt, sie wird nie neu gerechnet. FALSE ohne loan_interest_rate = Buchung von vor diesen Feldern.';
 ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS bank_statement_id int
     REFERENCES finance.bank_statements(id) ON DELETE SET NULL;
 ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS shares_estimated boolean NOT NULL DEFAULT FALSE;
@@ -2628,6 +2631,16 @@ DO $$ BEGIN
         ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_balance_offset_shape CHECK (
             category::text <> 'balance_offset'
             OR (amount <> 0 AND group_id IS NOT NULL AND holding_id IS NULL AND shares IS NULL)
+        );
+    END IF;
+END $$;
+
+-- Wie eine Kredit-Zahlung geteilt wurde, steht nur an ihrem Geld-Bein: mit dem Satz des Systems oder genannt, nie beides. Anlegen wie reward_shape.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_transactions_loan_split_shape') THEN
+        ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_loan_split_shape CHECK (
+            (loan_interest_rate IS NULL AND NOT loan_split_named)
+            OR (category::text = 'loan_payment' AND (loan_interest_rate IS NULL) = loan_split_named)
         );
     END IF;
 END $$;

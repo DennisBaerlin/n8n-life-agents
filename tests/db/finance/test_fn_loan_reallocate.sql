@@ -155,7 +155,12 @@ BEGIN
   UPDATE finance.transactions SET loan_interest_rate = NULL WHERE loan_id = (SELECT loan FROM kr WHERE name = 'b6'); PERFORM pg_temp.zinssatz('b6', 2.4);
   v := pg_temp.gut('B6', pg_temp.weg(x)); PERFORM pg_temp.soll('B6 Zins Rate 2', pg_temp.zins(r2), 225);
   PERFORM pg_temp.wahr('B6 Karte', (pg_temp.zeile(v, 'loan_resplit_kept')->'n'->>'value')::int = 1, v::text);
-  RAISE NOTICE 'PASS reallocate [B1-B6 Zinsaenderung, Altbestand]';
+  -- [B7] genannte Tilgung, deren Zins zufaellig die Regel trifft: Sie bleibt fest wie genannt, 90.000 - 530 - 990 = 88.480; erkannt wird nur echter Altbestand
+  PERFORM pg_temp.kredit('b7', 90000, 3.6, 800, e);
+  r1 := pg_temp.gut('B7', pg_temp.zahl('b7', 800, pg_temp.due('b7', 1), 530)); x := pg_temp.gut('B7', pg_temp.zahl('b7', 1000, pg_temp.due('b7', 1) + 5, 990));
+  PERFORM pg_temp.wahr('B7', pg_temp.zins(r1) = 270 AND pg_temp.zins(x) = 10 AND pg_temp.rest('b7') = 88480, pg_temp.rest('b7')::text);
+  PERFORM pg_temp.gut('B7', pg_temp.weg(x)); PERFORM pg_temp.soll('B7 zweite weg', pg_temp.rest('b7'), 89470);
+  RAISE NOTICE 'PASS reallocate [B1-B7 Zinsaenderung, Altbestand]';
 END $$;
 
 -- Abloesung, zu kleine Rate, Guthaben
@@ -305,6 +310,104 @@ BEGIN
   RAISE NOTICE 'PASS reallocate [D1-D6 Pause, Abgleich, Auszug]';
 END $$;
 
+-- Ruecknahme eines Abgleichs: Ein uebersprungener Raten-Termin ist wieder offen, sein Zins gehoert wieder der Zahlung, die ihn traegt
+CREATE FUNCTION pg_temp.abgleich(p_name text, p_stand numeric, p_tag date) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_temp.gut(p_name || ' Abgleich', finance.fn_reconcile_account(jsonb_build_object('account_id', giro, 'confirmed_balance', p_stand, 'reconciliation_date', p_tag)))
+     FROM kr WHERE name = p_name;
+  PERFORM pg_temp.vorher(p_name);
+END $$;
+-- eine Zeile (Tag, Betrag, Text) als Kontoauszug vom Tag vor dem ersten Termin bis p_bis
+CREATE FUNCTION pg_temp.auszug(p_name text, p_bis date, p_tag date, p_betrag numeric, p_text text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE a jsonb; v jsonb;
+BEGIN
+  SELECT jsonb_build_object('account_name', ac.name, 'currency', 'EUR', 'period_start', kr.erste - 1, 'period_end', p_bis, 'opening_balance', 0, 'closing_balance', p_betrag,
+           'lines', jsonb_build_array(jsonb_build_object('date', p_tag, 'amount', p_betrag, 'counterparty', p_text, 'purpose', p_text)))
+    INTO a FROM kr JOIN finance.accounts ac ON ac.id = kr.giro WHERE kr.name = p_name;
+  v := pg_temp.gut(p_name || ' Auszug', finance.fn_apply_bank_statement(a || jsonb_build_object('fingerprint', pg_temp.gut(p_name, finance.fn_statement_prepare(a))->>'fingerprint')));
+  PERFORM pg_temp.vorher(p_name); RETURN v;
+END $$;
+-- in einer Transaktion steht now() still: Was bis hier uebersprungen und gebucht ist, liegt vor dem Naechsten
+CREATE FUNCTION pg_temp.vorher(p_name text) RETURNS void LANGUAGE sql AS $$
+  UPDATE finance.transactions t SET created_at = t.created_at - interval '1 hour' FROM kr WHERE kr.name = p_name AND t.loan_id = kr.loan;
+  UPDATE finance.recurring_payment_skips s SET skipped_at = s.skipped_at - interval '1 hour' FROM kr WHERE kr.name = p_name AND s.recurring_payment_id = kr.rp $$;
+CREATE FUNCTION pg_temp.zurueck(p_name text) RETURNS jsonb LANGUAGE sql AS $$ SELECT finance.fn_void_bank_statement(jsonb_build_object('account_id', giro)) FROM kr WHERE name = p_name $$;
+CREATE FUNCTION pg_temp.kontozeile(p_name text, p jsonb) RETURNS numeric LANGUAGE sql AS $$
+  SELECT (e->'params'->'change'->>'value')::numeric FROM jsonb_array_elements(p->'card_lines') e, kr
+   WHERE kr.name = p_name AND e->>'value' = 'finance.tpl.void_balance_effect' AND e->'params'->>'account' LIKE '%\_\_lra\_k\_' || p_name $$;
+
+DO $$
+DECLARE e date := (current_date - interval '3 months')::date; x jsonb; r1 jsonb; v jsonb; k kr%ROWTYPE;
+BEGIN
+  -- [E1] Chat: Abgleich erledigt Termin 1, die Sondertilgung danach ist reine Tilgung -> 75.000. Zurueckgenommen traegt sie 270, Rest 75.270; gebucht und auf der Karte
+  PERFORM pg_temp.kredit('e1', 90000, 3.6, 800, e); PERFORM pg_temp.abgleich('e1', 0, e + 14);
+  x := pg_temp.gut('E1', pg_temp.zahl('e1', 15000, e + 19)); PERFORM pg_temp.soll('E1 vorher', pg_temp.rest('e1'), 75000);
+  v := pg_temp.gut('E1', pg_temp.zurueck('e1'));
+  PERFORM pg_temp.soll('E1 Zins', pg_temp.zins(x), 270); PERFORM pg_temp.soll('E1 Rest', pg_temp.rest('e1'), 75270);
+  PERFORM pg_temp.wahr('E1 Karte', (pg_temp.zeile(v, 'loan_resplit_more')->'n'->>'value')::int = 1 AND (pg_temp.zeile(v, 'loan_resplit_more')->'amount'->>'value')::numeric = 270
+          AND pg_temp.kontozeile('e1', v) = -270, v::text);
+  r1 := pg_temp.gut('E1', pg_temp.rate('e1', 1)); PERFORM pg_temp.wahr('E1 Rate nachgeholt', pg_temp.zins(r1) = 0 AND pg_temp.rest('e1') = 74470, pg_temp.rest('e1')::text);
+
+  -- [E2] Auszug: Er bucht Rate 1 und ueberspringt Rate 2; die Sondertilgung danach traegt nichts, 89.470 - 15.000 = 74.470. Zurueckgenommen fehlt auch Rate 1: 270 auf 90.000
+  PERFORM pg_temp.kredit('e2', 90000, 3.6, 800, e); PERFORM pg_temp.auszug('e2', pg_temp.due('e2', 2) + 12, e, -800, '__lra_r_e2');
+  x := pg_temp.gut('E2', pg_temp.zahl('e2', 15000, pg_temp.due('e2', 2) + 19)); PERFORM pg_temp.soll('E2 vorher', pg_temp.rest('e2'), 74470);
+  v := pg_temp.gut('E2', pg_temp.zurueck('e2'));
+  PERFORM pg_temp.soll('E2 Zins', pg_temp.zins(x), 270); PERFORM pg_temp.soll('E2 Rest', pg_temp.rest('e2'), 75270);
+  PERFORM pg_temp.wahr('E2 Karte', (pg_temp.zeile(v, 'loan_resplit_more')->'n'->>'value')::int = 1 AND (pg_temp.zeile(v, 'loan_resplit_more')->'amount'->>'value')::numeric = 270
+          AND pg_temp.kontozeile('e2', v) = -800, v::text);   -- 530 Tilgung der Rate und 270 der Sondertilgung
+
+  -- [E3] Die Zahlung danach loest den Kredit ab: 75.000 bei Rest 75.000. Zurueckgenommen bleiben 225 Zins offen (0,3 %), der Kredit laeuft wieder, die Rate holt den Rest
+  FOR m IN 1..2 LOOP
+    PERFORM pg_temp.kredit('e3' || m, 75000, 3.6, 800, e); SELECT * INTO k FROM kr WHERE name = 'e3' || m;
+    IF m = 1 THEN PERFORM pg_temp.abgleich(k.name, 0, e + 14); ELSE PERFORM pg_temp.auszug(k.name, e + 14, e + 2, -20, 'Kiosk am Park'); END IF;
+    x := pg_temp.gut('E3', pg_temp.zahl(k.name, 75000, e + 19));
+    PERFORM pg_temp.wahr('E3 abbezahlt', pg_temp.rest(k.name) = 0 AND pg_temp.stand(k.name) = 'paid_off', pg_temp.rest(k.name)::text);
+    v := pg_temp.gut('E3', pg_temp.zurueck(k.name));
+    PERFORM pg_temp.wahr('E3 wieder offen', pg_temp.rest(k.name) = 225 AND pg_temp.zins(x) = 225 AND pg_temp.stand(k.name) = 'active', pg_temp.rest(k.name) || ' ' || pg_temp.stand(k.name));
+    PERFORM pg_temp.wahr('E3 Rueckgabe', v->'reverted_loans' = jsonb_build_array(jsonb_build_object('loan_id', k.loan, 'status', 'active')), v::text);
+    r1 := pg_temp.gut('E3', pg_temp.rate(k.name, 1));
+    PERFORM pg_temp.wahr('E3 Rest geholt', pg_temp.rest(k.name) = 0 AND pg_temp.stand(k.name) = 'paid_off', r1::text);
+  END LOOP;
+
+  -- [E4] umgeschuldeter Kredit: Den Zins koennte nur noch die alte Schuld tragen, die der neue uebernommen hat. Abgelehnt mit dem Weg, der danach geht
+  PERFORM pg_temp.kredit('e4', 90000, 3.6, 800, e); PERFORM pg_temp.kredit('e4n', 75000, 3.6, 700, current_date + 20); SELECT * INTO k FROM kr WHERE name = 'e4';
+  PERFORM pg_temp.abgleich('e4', 0, e + 14); x := pg_temp.gut('E4', pg_temp.zahl('e4', 15000, e + 19));
+  r1 := pg_temp.gut('E4', finance.fn_settle_loan(jsonb_build_object('loan_name', '__lra_e4', 'new_loan_name', '__lra_e4n')));
+  v := pg_temp.zurueck('e4');
+  PERFORM pg_temp.wahr('E4 abgelehnt', (v->>'ok')::boolean IS FALSE AND v->>'reason' LIKE '%' || (r1->>'principal_tx_id') || '%' AND pg_temp.zins(x) = 0
+          AND EXISTS (SELECT 1 FROM finance.reconciliations WHERE account_id = k.giro), v::text);
+  PERFORM pg_temp.gut('E4', finance.fn_void_transaction(jsonb_build_object('transaction_id', r1->'principal_tx_id')));
+  PERFORM pg_temp.gut('E4', pg_temp.zurueck('e4')); PERFORM pg_temp.wahr('E4 danach', pg_temp.rest('e4') = 75270 AND pg_temp.stand('e4') = 'active', pg_temp.rest('e4')::text);
+
+  -- [E5] Gegenrichtung: 1.000 statt 800 gezahlt, der Auszug kennt nur diese Zahlung und erledigt den Termin. Ihr Zins bleibt 270, sonst traege ihn niemand
+  PERFORM pg_temp.kredit('e5', 90000, 3.6, 800, e); x := pg_temp.gut('E5', pg_temp.zahl('e5', 1000, e + 2)); PERFORM pg_temp.vorher('e5');
+  v := pg_temp.auszug('e5', e + 14, e + 2, -1000, '__lra_r_e5');
+  PERFORM pg_temp.wahr('E5 uebersprungen', EXISTS (SELECT 1 FROM finance.recurring_payment_skips s JOIN kr ON kr.rp = s.recurring_payment_id WHERE kr.name = 'e5') AND pg_temp.stand('e5') = 'active', v::text);
+  PERFORM pg_temp.wahr('E5', pg_temp.zins(x) = 270 AND pg_temp.rest('e5') = 89270, pg_temp.rest('e5')::text);
+  v := pg_temp.gut('E5', pg_temp.zurueck('e5')); PERFORM pg_temp.wahr('E5 zurueck', pg_temp.rest('e5') = 89270 AND pg_temp.zeile(v, 'loan_resplit_more') IS NULL, v::text);
+
+  -- [E6] neuer Abbuchungstag rueckwirkend (10. -> 1., ab dem 20. des zweiten Monats): Die zweite Zahlung faellt vom Termin 10. auf den 1. ihres Monats, dessen
+  --      Zins schon die erste traegt. Statt 0,3 % von 86.270 = 258,81 traegt sie 0, Rest 90.000 - 3.730 - 1.000 = 85.270; die Karte der Aenderung sagt es
+  e := date_trunc('month', current_date - interval '3 months')::date + 9;
+  PERFORM pg_temp.kredit('e6', 90000, 3.6, 800, e); SELECT * INTO k FROM kr WHERE name = 'e6';
+  PERFORM pg_temp.gut('E6', pg_temp.zahl('e6', 4000, pg_temp.due('e6', 3) - 8)); x := pg_temp.gut('E6', pg_temp.zahl('e6', 1000, pg_temp.due('e6', 3) + 10));
+  PERFORM pg_temp.soll('E6 vorher', pg_temp.zins(x), 258.81);
+  v := pg_temp.gut('E6', finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'schedule_day_of_month', 1, 'effective_from', pg_temp.due('e6', 2) + 10)));
+  PERFORM pg_temp.wahr('E6', pg_temp.zins(x) = 0 AND pg_temp.rest('e6') = 85270 AND (pg_temp.zeile(v, 'loan_resplit_less')->'amount'->>'value')::numeric = 258.81,
+          pg_temp.rest('e6') || ' ' || v);
+  -- [E7] ... und kaeme der Kredit dadurch ins Guthaben, wird sie abgelehnt; der genannte Weg geht. 5.000 zu 12 %: 4.000 traegt 50, 1.055 traegt 10,50 -> Rest 5,50;
+  --      ohne die 10,50 waere er 5,00 im Plus
+  PERFORM pg_temp.kredit('e7', 5000, 12, 800, e); SELECT * INTO k FROM kr WHERE name = 'e7';
+  PERFORM pg_temp.gut('E7', pg_temp.zahl('e7', 4000, pg_temp.due('e7', 3) - 8)); PERFORM pg_temp.gut('E7', pg_temp.zahl('e7', 1055, pg_temp.due('e7', 3) + 10));
+  PERFORM pg_temp.soll('E7 vorher', pg_temp.rest('e7'), 5.5);
+  v := finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'schedule_day_of_month', 1, 'effective_from', pg_temp.due('e7', 2) + 10));
+  PERFORM pg_temp.wahr('E7 abgelehnt', (v->>'ok')::boolean IS FALSE AND v->>'code' = 'overpaid' AND pg_temp.rest('e7') = 5.5
+          AND (SELECT recurring_payment_id FROM finance.loans WHERE id = k.loan) = k.rp, v::text);
+  v := pg_temp.gut('E7', finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'schedule_day_of_month', 1, 'effective_from', core.fn_today())));
+  PERFORM pg_temp.wahr('E7 ab heute', pg_temp.rest('e7') = 5.5 AND pg_temp.zeile(v, 'loan_resplit_less') IS NULL, v::text);
+  RAISE NOTICE 'PASS reallocate [E1-E7 Ruecknahme eines Abgleichs, neuer Abbuchungstag]';
+END $$;
+
 -- unter den Rollen der Werkzeuge: Buchen und Storno finance_rw, Vorschau auch finance_ro
 DO $$
 DECLARE e date := (current_date - interval '2 months')::date; x jsonb; v jsonb; k kr%ROWTYPE;
@@ -316,6 +419,13 @@ BEGIN
   v := finance.fn_void_transaction(jsonb_build_object('transaction_id', x->'loan_payment_tx_id'));
   RESET ROLE;
   PERFORM pg_temp.wahr('R1 finance_rw', (v->>'ok')::boolean AND pg_temp.rest('r1') = 90000 AND pg_temp.zeile(v, 'loan_rate_short') IS NOT NULL, v::text);
+  PERFORM pg_temp.kredit('r2', 90000, 3.6, 800, e); SELECT * INTO k FROM kr WHERE name = 'r2';
+  SET LOCAL ROLE finance_rw;
+  PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', k.giro, 'confirmed_balance', 0, 'reconciliation_date', e + 14));
+  x := finance.fn_void_bank_statement(jsonb_build_object('account_id', k.giro));
+  RESET ROLE;
+  PERFORM pg_temp.wahr('R2 finance_rw nimmt einen Abgleich zurueck', (x->>'ok')::boolean AND x->'reverted_loans' = '[]'::jsonb, x::text);
+  SELECT * INTO k FROM kr WHERE name = 'r1';
   SET LOCAL ROLE finance_ro;
   v := finance.fn_get_loan_payment_split(jsonb_build_object('loan_id', k.loan, 'payment_amount', 5000, 'payment_date', e + 5));
   RESET ROLE;

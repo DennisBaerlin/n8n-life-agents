@@ -110,7 +110,7 @@ BEGIN
     --    recurring_due_date). Race-Backstop: partieller UNIQUE (recurring_payment_id, recurring_due_date, account_id).
     INSERT INTO finance.transactions
         (account_id, amount, transaction_date, category, loan_id, recurring_payment_id, recurring_due_date,
-         description, group_id, loan_interest_rate)
+         description, group_id, loan_interest_rate, loan_split_named)
     VALUES (
         v_debit_acc,
         -v_payment,
@@ -121,7 +121,8 @@ BEGIN
         CASE WHEN v_rp_id IS NOT NULL THEN (v_split->>'matched_due_date')::date END,
         'Kreditrate ' || v_payment || ' EUR (Tilgung ' || v_principal || ' + Zins ' || v_interest || ')',
         v_group,
-        (v_split->>'interest_rate')::numeric
+        (v_split->>'interest_rate')::numeric,
+        v_split->>'interest_rate' IS NULL
     )
     ON CONFLICT (recurring_payment_id, recurring_due_date, account_id) WHERE recurring_payment_id IS NOT NULL
     DO NOTHING

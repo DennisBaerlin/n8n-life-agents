@@ -1,6 +1,6 @@
 // Karten-Texte je Empfänger: Portierung von Get-UiRenderLibJs (scripts/build/lib/build_helpers.ps1) und Get-HitlComposeJs
-// (scripts/build/lib/hitl.ps1). Gleichheit mit dem ausgelieferten n8n-Gate prüft test/card_text.test.ts; wer hier etwas ändert,
-// ändert es dort mit. Entscheidet nie über Empfänger. Kaputte Werte werfen nie (Rohwert), nur eine fehlende Karten-Art bricht ab.
+// (scripts/build/lib/hitl.ps1). Gleichheit mit dem ausgelieferten agent.tool_human_approval prüft test/card_text.test.ts; wer
+// hier etwas ändert, ändert es dort mit. Entscheidet nie über Empfänger. Kaputte Werte werfen nie (Rohwert), nur eine fehlende Karten-Art bricht ab.
 import { FORMAT_KEYS, KernError } from './types.ts';
 import type { ApprovalTier, CardButton, CardChoice, CardKind, CardLine, CardSummary, CardValue, Json, Queryable, ReadContext, RenderedCard, Renderer, UiTexts } from './types.ts';
 import { objectPicture } from './card_picture.ts';

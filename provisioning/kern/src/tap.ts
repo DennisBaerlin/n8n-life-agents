@@ -1,5 +1,5 @@
-// Tipp auf eine Karte (callback_data hitl:<token>:<wahl>). Prüfen und Vermerken macht agent.fn_tap_hitl_card; hier folgt nur die
-// Quittung, das Wecken und die Text-Fassung hinter „Als Text zeigen“.
+// Tipp auf eine Karte (callback_data hitl:<token>:<wahl>), Vorbild core.sub_hitl_tap. Prüfen und Vermerken macht agent.fn_tap_hitl_card; hier
+// folgt nur die Quittung, das Wecken und die Text-Fassung hinter „Als Text zeigen“.
 import { codeOf } from './log.ts';
 import { escapeHtml } from './telegram.ts';
 import { KernError } from './types.ts';

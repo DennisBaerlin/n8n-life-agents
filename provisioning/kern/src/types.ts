@@ -376,7 +376,7 @@ export interface AgentDef {
   gates: { packageActive: boolean; coreOnboarding: boolean };
   // Eigenes Tor des Pakets nach den gemeinsamen und vor dem Modell. Ein Text (aus dem Katalog) beendet den Lauf mit dieser Antwort.
   refuse?(ctx: ReadContext): Promise<string | null>;
-  // Zusammenbau wie agent.tool_load_context.
+  // Zusammenbau: prompt.ts.
   context: { agentName: string; audience?: string; manifest: boolean };
   // Wechselnder Teil am Ende des System-Prompts; nie Datum oder Uhrzeit (Zwischenspeicher des Anbieters).
   promptTail?(ctx: ReadContext): Promise<string>;

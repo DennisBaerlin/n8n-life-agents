@@ -1,5 +1,5 @@
-// Wer bekommt welche Karte, und was folgt auf eine Antwort. Reine Entscheidung, Vorbild
-// packages/core/build/workflows/tools/human_approval.ps1.
+// Wer bekommt welche Karte, und was folgt auf eine Antwort. Reine Entscheidung, Vorbild agent.tool_human_approval
+// (packages/core/build/workflows/tools/human_approval.ps1).
 import type { ApprovalTier, CardOutcome, CardStage, Sender } from './types.ts';
 
 export type GateStep =

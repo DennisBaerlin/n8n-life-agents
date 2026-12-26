@@ -1,0 +1,122 @@
+// Abgleich-Wächter: Solange ein Paket noch in n8n läuft, ändert sich dort weiter, was der Kern schon nachgebaut hat. Je Kern-Datei stehen in
+// fixtures/source_state.json ihre Quellen im gebauten n8n-Ablauf, "<Ablauf>" oder "<Ablauf>#<Knoten>", mit Prüfsumme. Wird der Test rot:
+// die Änderung in der genannten Datei nachziehen, dann die Zeile durch die ausgegebene ersetzen. Neue Kern-Datei: Zeile mit leeren Summen
+// eintragen, der Test nennt sie. Eine Datei in provisioning/kern/src braucht eine Zeile mit jedem gebauten Ablauf, den sie nennt. Mit dem Umzug eines Pakets fallen seine Zeilen weg.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import type { Json, JsonObject } from '../src/types.ts';
+import { REPO } from './helpers.ts';
+
+type State = Record<string, Record<string, string>>;
+interface Node { name: string; type: string; parameters: JsonObject; [key: string]: Json }
+interface Workflow { id: string; name: string; pkg: string; nodes: Node[]; connections: JsonObject; settings: JsonObject }
+
+const STATE = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'source_state.json'), 'utf8')) as State;
+const list = (dir: string): string[] => (existsSync(join(REPO, dir)) ? readdirSync(join(REPO, dir)).sort().map((f) => `${dir}/${f}`) : []);
+const packages = readdirSync(join(REPO, 'packages'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+const kernFiles = (...kinds: string[]): string[] => packages.flatMap((p) => kinds.flatMap((k) => list(`packages/${p}/kern/${k}`))).filter((f) => f.endsWith('.ts'));
+
+function loadWorkflows(): Map<string, Workflow> {
+  const files = packages.flatMap((pkg) => list(`packages/${pkg}/workflows`).map((file) => ({ pkg, file }))).filter(({ file }) => file.endsWith('.json') && !file.includes('test_harness'));
+  return new Map(files.map(({ pkg, file }) => {
+    const wf = { ...JSON.parse(readFileSync(join(REPO, file), 'utf8')) as Workflow, pkg };
+    return [wf.name, wf];
+  }));
+}
+
+// Notizen, Kennung und Lage eines Knotens ändern nichts am Verhalten.
+const essence = ({ id: _id, position: _position, ...node }: Node): JsonObject => node;
+
+// Ein einzeln genannter Knoten zählt beim ganzen Ablauf nicht mit: Eine geänderte Beschreibung nennt so das Werkzeug, nicht auch den Agenten.
+function sumOf(source: string, workflows: Map<string, Workflow>, named: Set<string>): string {
+  const [name, node] = source.split('#') as [string, string?];
+  const wf = workflows.get(name);
+  const nodes = wf?.nodes.filter((n) => (node ? n.name === node : n.type !== 'n8n-nodes-base.stickyNote' && !named.has(`${name}#${n.name}`))).map(essence);
+  if (!wf || !nodes?.length) return 'fehlt';
+  return createHash('sha256').update(JSON.stringify(node ? nodes : [nodes, wf.connections, wf.settings])).digest('hex').slice(0, 10);
+}
+
+function imports(file: string): string[] {
+  const seen = new Set<string>();
+  const visit = (from: string): void => {
+    for (const m of readFileSync(join(REPO, from), 'utf8').matchAll(/from '(\.[^']*\/lib\/[^']+|\.\/[^']+)'/g)) {
+      const f = posix.join(posix.dirname(from), m[1]!);
+      if (!seen.has(f)) { seen.add(f); visit(f); }
+    }
+  };
+  visit(file);
+  return [...seen];
+}
+
+// Dieselben Zeilen mit den Summen von heute.
+function current(state: State, workflows: Map<string, Workflow>): State {
+  const named = new Set(Object.values(state).flatMap((row) => Object.keys(row)));
+  return Object.fromEntries(Object.entries(state).map(([file, row]) => [file, Object.fromEntries(Object.keys(row).map((s) => [s, sumOf(s, workflows, named)]))]));
+}
+const changed = (file: string, then: State, now: State): string[] => Object.keys(then[file]!).filter((s) => now[file]![s] !== then[file]![s] || now[file]![s] === 'fehlt');
+
+test('jede Kern-Datei nennt ihre n8n-Quelle', () => {
+  const rows = Object.keys(STATE);
+  assert.deepEqual(rows.filter((f) => !existsSync(join(REPO, f))), [], 'Zeile ohne Kern-Datei');
+  assert.deepEqual(rows.filter((f) => !Object.keys(STATE[f]!).length), [], 'Zeile ohne Quelle');
+  assert.deepEqual(kernFiles('agents', 'tools', 'crons').filter((f) => !STATE[f]), [], 'Kern-Datei ohne Zeile');
+  // Eine Hilfsdatei ohne eigenen Ablauf steckt in den Abläufen der Dateien, die sie einbinden; deren Meldung nennt sie mit.
+  const reached = new Set(rows.flatMap((f) => imports(f)));
+  assert.deepEqual(kernFiles('lib').filter((f) => !STATE[f] && !reached.has(f)), [], 'Hilfsdatei, die keine Zeile erreicht');
+
+  const workflows = loadWorkflows();
+  const unlisted = list('provisioning/kern/src').filter((f) => f.endsWith('.ts')).flatMap((f) => {
+    const copied = new Set([...readFileSync(join(REPO, f), 'utf8').matchAll(/\b(?:agent|core)\.sub_\w+|\bagent\.tool_\w+/g)].map(([name]) => name).filter((name) => workflows.has(name)));
+    const listed = new Set(Object.keys(STATE[f] ?? {}).map((s) => s.split('#')[0]!));
+    return [...copied].filter((name) => !listed.has(name)).map((name) => `${f}: ${name}`);
+  });
+  assert.deepEqual(unlisted, [], 'im Text genannter Ablauf ohne Zeile');
+});
+
+test('zu jedem Werkzeug steht auch der Knoten im Agenten, mit Beschreibung und Feldern', () => {
+  const workflows = loadWorkflows();
+  const sources = new Set(Object.values(STATE).flatMap((row) => Object.keys(row)));
+  const missing = [...workflows.values()].filter((wf) => !sources.has(wf.name)).flatMap((agent) => agent.nodes.flatMap((n) => {
+    if (n.type !== '@n8n/n8n-nodes-langchain.toolWorkflow') return [];
+    const called = [...workflows.values()].find((w) => w.id === (n.parameters.workflowId as { value?: string }).value);
+    // Geteilte Werkzeuge beschreibt der Agent selbst; seine Datei nennt später den ganzen Ablauf.
+    return called?.pkg === agent.pkg && called.name.includes('.tool_') && sources.has(called.name) && !sources.has(`${agent.name}#${n.name}`) ? [`${agent.name}#${n.name}`] : [];
+  }));
+  assert.deepEqual(missing, []);
+});
+
+test('keine n8n-Quelle hat sich seit dem Nachbau geändert', () => {
+  const now = current(STATE, loadWorkflows());
+  const stale = Object.keys(STATE).filter((f) => changed(f, STATE, now).length);
+  const report = stale.map((f) => {
+    const libs = imports(f).filter((i) => i.includes('/lib/'));
+    return `${f}: geändert ${changed(f, STATE, now).join(', ')}${libs.length ? ` (bindet ein: ${libs.join(', ')})` : ''}`;
+  });
+  const lines = stale.map((f) => `  "${f}": { ${Object.entries(now[f]!).map(([s, sum]) => `"${s}": "${sum}"`).join(', ')} },`);
+  assert.ok(!stale.length, `Erst nachziehen, dann diese Zeilen in test/fixtures/source_state.json ersetzen.\n${report.join('\n')}\n\n${lines.join('\n')}`);
+});
+
+test('Gegenprobe: ein verfälschtes Zeichen nennt genau die betroffene Kern-Datei', () => {
+  const falsify = (workflow: string, change: (nodes: Node[]) => void): string[] => {
+    const workflows = loadWorkflows();
+    const before = current(STATE, workflows);
+    change(workflows.get(workflow)!.nodes);
+    const after = current(STATE, workflows);
+    return Object.keys(STATE).filter((f) => changed(f, before, after).length);
+  };
+  const edit = (name: string, key: string) => (nodes: Node[]): void => {
+    const p = nodes.find((n) => n.name === name)!.parameters;
+    assert.equal(typeof p[key], 'string');
+    p[key] = `${(p[key] as string).slice(0, -1)}~`;
+  };
+  assert.deepEqual(falsify('agent.career.tool_extract_cv', edit('List files', 'jsCode')), ['packages/career/kern/tools/extract_cv.ts']);
+  assert.deepEqual(falsify('agent.finance', edit('tool_delete_loan', 'description')), ['packages/finance/kern/tools/delete_loan.ts']);
+  assert.deepEqual(falsify('agent.estate_advisor', edit('web_search', 'description')), ['packages/estate/kern/agents/estate_advisor.ts']);
+  assert.deepEqual(falsify('agent.career.tool_extract_cv', (nodes) => {
+    for (const n of nodes) n.position = [1, 1];
+    nodes.push({ name: 'Notiz', type: 'n8n-nodes-base.stickyNote', parameters: { content: 'neu' } });
+  }), []);
+});

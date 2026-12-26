@@ -6,7 +6,7 @@ Deine Finanz-, Karriere- und Vorsorgedaten sind sensibel. Diese Seite erklärt, 
 
 ## Alles läuft bei dir zuhause
 
-Der ganze Assistent läuft auf einer eigenen, selbst betriebenen kleinen Servermaschine (self-hosted n8n in Docker auf einem Linux-Server im eigenen Netzwerk) oder, mit der Start-App, auf deinem eigenen Mac oder PC, jeweils mit einer eigenen Datenbank (PostgreSQL). Es gibt keinen fremden Cloud-Dienst, der deine Daten dauerhaft speichert. Nach außen ist dein Rechner bewusst eng abgeriegelt: Ein Türsteher, ein kleines Programm darauf, lässt nur durch, was Telegram und die Übersicht brauchen — jeder andere Zugriffsversuch, etwa auf die Verwaltungsoberfläche, wird abgewiesen. (Mehr unter [So funktioniert’s](so-funktionierts.html).)
+Der ganze Assistent läuft auf einer eigenen, selbst betriebenen kleinen Servermaschine (self-hosted n8n in Docker auf einem Linux-Server im eigenen Netzwerk) oder, mit der Start-App, auf deinem eigenen Mac oder PC, jeweils mit einer eigenen Datenbank (PostgreSQL). Außer Telegram, über das der Chat läuft, gibt es keinen fremden Cloud-Dienst, der deine Daten dauerhaft speichert. Nach außen ist dein Rechner bewusst eng abgeriegelt: Ein Türsteher, ein kleines Programm darauf, lässt nur durch, was Telegram und die Übersicht brauchen — jeder andere Zugriffsversuch, etwa auf die Verwaltungsoberfläche, wird abgewiesen. (Mehr unter [So funktioniert’s](so-funktionierts.html).)
 
 ## Nach draußen geht nur, was für eine Antwort nötig ist
 
@@ -30,7 +30,7 @@ Damit ein Agent überhaupt „denken" kann, schickt er deine Anfrage an ein Spra
 - **Lern-Vorschläge** (täglich): Die neuen eigenen Nachrichten des Owners gehen gesammelt an Claude, das daraus Vorschläge zum Merken macht. Ausschalten: der Knopf an der Karte oder `/reminders`.
 - **Plan-Wächter** (täglich) und **Quartals-Bericht** zum Plan: Der Text mit den Zahlen aus deinem Plan geht zum Formulieren an Claude. Aus- und einschalten: `/reminders`.
 
-Alle Nachrichten des Bots, auch Erinnerungen, kommen über Telegram zu dir.
+Alle Nachrichten, deine und die des Bots samt Erinnerungen, laufen über die Server von Telegram und bleiben dort im Chatverlauf; Ende-zu-Ende-verschlüsselt sind Chats mit Bots bei Telegram nicht.
 
 Auf dem Weg zu Anthropic gibt es einen kleinen **Zwischenschritt auf deinem eigenen Server**: Er markiert den immer gleichen Anfang jeder Anfrage (Anweisungen und Werkzeug-Beschreibungen des Agenten), damit Anthropic ihn zwischenspeichert und nicht jedes Mal voll berechnet (Prompt-Caching — spart den Großteil der Kosten). Dieser Zwischenschritt reicht deine Anfrage nur weiter; er notiert nur Zahlen: wie viel Text verarbeitet wurde und welcher Assistent die Anfrage geschickt hat, nie was darin stand. Diese Zahlen legt er für 62 Tage in einer Datei auf deinem Server ab, und übernimmt sie jede Nacht sowie bei `/costs` in deine Datenbank (dort 13 Monate) — daraus entsteht die Kostenübersicht. Damit der Zwischenspeicher bei Anthropic nicht nach einer Stunde verfällt, behält er den immer gleichen Anfang (Anweisungen und Werkzeug-Beschreibungen, nie deine Gespräche) bis zu 24 Stunden nach der letzten Nutzung im Arbeitsspeicher und schickt ihn knapp jede Stunde (alle 55 Minuten) kurz an Anthropic. Abschalten: `LLM_GATEWAY_KEEPALIVE_HOURS=0` in `/etc/lifeagents/core.env`, dann `lifeagents update`. Deine Daten gehen dadurch an niemanden zusätzlich.
 

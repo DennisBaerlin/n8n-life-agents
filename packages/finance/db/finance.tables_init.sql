@@ -1511,21 +1511,35 @@ $$;
 
 -- fn_recurring_planned_changes (READ, STABLE): die geplanten Aenderungen einer Raten-Kette nach p_after: Glieder, die lueckenlos an
 --   ihren Vorgaenger anschliessen und nicht leer sind (ein Neustart nach einer Luecke ist keine Aenderung). Eine Zeile je Aenderung,
---   amount positiv. Konsumenten: active_recurring_payments und loan_overview (planned_changes), fn_recurring_later_planned.
+--   amount positiv. kind = was sich gegenueber dem Vorgaenger aendert: 'amount', 'dates' (Rhythmus oder Tag, gleicher Betrag), 'both',
+--   'none'. label = '95.00 from 2027-06-01', bei anderen Terminen mit dem neuen Rhythmus dahinter und, wenn der Betrag gleich bleibt,
+--   mit '(unchanged)': sonst liest sich 50 je Woche -> 200 je Monat wie eine Vervierfachung und ein neuer Zahltag wie ein neuer Betrag.
+--   Konsumenten: active_recurring_payments und loan_overview (planned_changes), fn_recurring_later_planned, fn_change_owned_terms.
 --   Init wie fn_recurring_effective. Tests: tests/db/finance/test_view_planned_changes.sql
-CREATE OR REPLACE FUNCTION finance.fn_recurring_planned_changes(p_rp_id int, p_after date)
-RETURNS TABLE (valid_from date, amount numeric) LANGUAGE sql STABLE AS $$
-    SELECT r.valid_from, abs(r.amount)
+DROP FUNCTION IF EXISTS finance.fn_recurring_planned_changes(int, date);   -- anderer Rueckgabetyp
+CREATE FUNCTION finance.fn_recurring_planned_changes(p_rp_id int, p_after date)
+RETURNS TABLE (valid_from date, amount numeric, kind text, label text) LANGUAGE sql STABLE AS $$
+    SELECT r.valid_from, abs(r.amount),
+           CASE WHEN r.amount = pr.amount THEN CASE WHEN d.other THEN 'dates' ELSE 'none' END
+                ELSE CASE WHEN d.other THEN 'both' ELSE 'amount' END END,
+           abs(r.amount) || CASE WHEN d.other AND r.amount = pr.amount THEN ' (unchanged)' ELSE '' END || ' from ' || r.valid_from
+               || CASE WHEN d.other THEN ' (' || finance.fn_schedule_label(r.schedule_unit, r.schedule_interval, d.dom, r.schedule_days_of_month) || ')' ELSE '' END
     FROM finance.recurring_payments r
     JOIN finance.recurring_payments pr ON pr.id = r.predecessor_id
+    CROSS JOIN LATERAL (SELECT x.dom, (r.schedule_unit, r.schedule_interval, r.schedule_days_of_month, x.dom)
+                                      IS DISTINCT FROM (pr.schedule_unit, pr.schedule_interval, pr.schedule_days_of_month, x.pr_dom) AS other
+                          FROM (SELECT CASE WHEN r.schedule_unit IN ('month', 'year') AND r.schedule_days_of_month IS NULL
+                                            THEN COALESCE(r.schedule_day_of_month, extract(day FROM r.first_payment_date)::smallint) END AS dom,
+                                       CASE WHEN pr.schedule_unit IN ('month', 'year') AND pr.schedule_days_of_month IS NULL
+                                            THEN COALESCE(pr.schedule_day_of_month, extract(day FROM pr.first_payment_date)::smallint) END AS pr_dom) x) d
     WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.valid_from <= COALESCE(pr.valid_to, r.valid_from)
       AND r.valid_from > p_after AND (r.valid_to IS NULL OR r.valid_to > r.valid_from);
 $$;
 
--- fn_recurring_planned_text (READ, STABLE): dieselben Aenderungen als Text fuer Agenten: '95.00 from 2027-06-01, ...'; NULL = keine.
+-- fn_recurring_planned_text (READ, STABLE): ihre label als ein Text fuer Agenten: '95.00 from 2027-06-01, ...'; NULL = keine.
 CREATE OR REPLACE FUNCTION finance.fn_recurring_planned_text(p_rp_id int, p_after date)
 RETURNS text LANGUAGE sql STABLE AS $$
-    SELECT string_agg(c.amount || ' from ' || c.valid_from, ', ' ORDER BY c.valid_from)
+    SELECT string_agg(c.label, ', ' ORDER BY c.valid_from)
     FROM finance.fn_recurring_planned_changes(p_rp_id, p_after) c;
 $$;
 

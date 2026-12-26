@@ -13,7 +13,7 @@ function Get-FinanceViewHints {
         'account_overview'               = @('id', 'name = account name', 'account_holder = owner as a name, Haushalt for a joint account', 'account_type', 'balance = always 0 for a depot, its value is market_value in depot_holdings_overview', 'currency', 'status', 'settlement_account_id', 'balance_eur', 'label')
         'depot_holdings_overview'        = @('id = holding_id', 'account_id = the depot id', 'account_name = the DEPOT name', 'name = the position (security) name', 'isin', 'symbol', 'shares', 'book_value', 'market_value', 'market_value_eur', 'price_as_of')
         'savings_goal_progress'          = @('id', 'name = goal name', 'target_amount', 'current_amount', 'progress_percent', 'status')
-        'active_recurring_payments'      = @('id', 'name', 'account_id', 'target_account_id', 'amount', 'rhythm', 'monthly_equivalent', 'last_valid_day', 'planned_changes = later amounts already saved, name them too')
+        'active_recurring_payments'      = @('id', 'name', 'account_id', 'target_account_id', 'amount', 'rhythm', 'monthly_equivalent', 'last_valid_day', 'planned_changes = later amounts or debit days already saved, name them too')
         'upcoming_recurring_payments'    = @('id', 'name', 'account_id', 'amount', 'rhythm', 'starts_on', 'last_valid_day', 'counted_in_cashflow')
         'monthly_cashflow_overview'      = @('id', 'name', 'account_id', 'account_name', 'monthly_equivalent_eur', 'annual_equivalent_eur = per year', 'cashflow_class', 'starts_on = first date still ahead, name it', 'last_valid_day')
         'pension_overview'               = @('id', 'name', 'provider', 'owner = owner as a name, Haushalt for a joint provision', 'current_value', 'monthly_contribution', 'status')
@@ -25,7 +25,7 @@ function Get-FinanceViewHints {
         'savings_goal_reserve_breakdown' = @('goal_id', 'source', 'account_id', 'account_name', 'reserved_amount')
         'depot_performance'              = @('depot_name', 'is_total', 'return_pa_pct', 'return_since_start_pct', 'takeover_start_date', 'price_stale', 'missing_reason')
         'account_everyday_spending'      = @('account_id', 'account_name', 'has_history', 'everyday_per_day', 'everyday_per_month', 'everyday_source = account (set by the user) | estimate | collecting or none (not counted yet)')
-        'loan_overview'                  = @('id', 'name', 'lender', 'borrower = owner as a name, Haushalt for a joint loan', 'current_remaining_debt', 'monthly_annuity', 'planned_changes = later rates already saved', 'status', 'label')
+        'loan_overview'                  = @('id', 'name', 'lender', 'borrower = owner as a name, Haushalt for a joint loan', 'current_remaining_debt', 'monthly_annuity', 'planned_changes = later rates or debit days already saved', 'status', 'label')
         'active_insurances'              = @('id', 'name', 'insurance_company', 'policyholder = owner as a name, Haushalt for a joint policy', 'annual_premium = empty when the premium is still missing (say so, never guess it)', 'account_name', 'last_valid_day')
         'real_estate_overview'           = @('id', 'name', 'owner = owner as a name, Haushalt for joint property', 'current_value', 'associated_debt', 'net_equity')
     }

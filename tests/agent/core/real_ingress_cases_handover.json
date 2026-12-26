@@ -57,7 +57,9 @@
       "Das gebe ich an die Buchhaltung weiter",
       "HANDOVER"
     ],
-    "notes": "Ohne Netz stand nur der Satz im Chat und niemand arbeitete."
+    "check_sql": "SELECT string_agg(CASE WHEN m.message->>'type' = 'ai' AND m.message->>'content' = 'NOFRAME' THEN 'NOFRAME' WHEN m.message->>'type' = 'tool' THEN (m.message->>'name') || ((m.message->>'content') LIKE '%Routerabgabe angekommen.%')::text ELSE m.message->>'type' END, ',' ORDER BY m.id) = 'human,ai,Call_agent_finance_true,NOFRAME' FROM (SELECT id, message FROM agent.orchestrator_chat_memory WHERE session_id = '880055071' ORDER BY id DESC LIMIT 4) m;",
+    "diag_nodes": ["Handover check", "Run handover", "Set followup handover", "Relay final"],
+    "notes": "Ohne Netz stand nur der Satz im Chat und niemand arbeitete. Im Gedaechtnis stehen Aufruf und Antwort des Ziels statt des Satzes, sonst weiss der Router beim naechsten kurzen Satz nichts davon."
   },
   {
     "id": "ri200",

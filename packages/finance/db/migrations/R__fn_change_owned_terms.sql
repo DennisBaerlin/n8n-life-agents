@@ -9,7 +9,7 @@
 --   entfaellt), dazu first_due (nur wenn es entfiel: erster Termin ab dem Stichtag), earlier_planned und later_planned (was vor bzw. nach dem
 --   Stichtag kommt, als Text fuer die Antwort) und
 --   card_lines (entfallene Aenderungen und jede, die bestehen bleibt, auch vor dem Stichtag,
---   dort nur mit anderem Betrag als davor) | {ok:false, ...}: nichts geschrieben, auch das Aufraeumen am Kopf ist zurueckgerollt (SQLSTATE FN001).
+--   dort nur mit anderem Betrag oder anderen Terminen als davor) | {ok:false, ...}: nichts geschrieben, auch das Aufraeumen am Kopf ist zurueckgerollt (SQLSTATE FN001).
 --   Gerufen von fn_set_loan, fn_set_insurance, fn_set_pension. Das Sparziel bleibt bei fn_change_owned_recurring: Seine Rate rechnet
 --   die DB neu, einen Betrag "doch wie vorher" nennt dort niemand zu einem Stichtag.
 --   Tests: tests/db/finance/test_fn_change_owned_terms.sql
@@ -30,6 +30,7 @@ DECLARE
     v_res     JSONB;
     v_before  JSONB;
     v_earlier TEXT;
+    v_eff     DATE;   -- ab hier gilt eine Aenderung noch als geplant
 BEGIN
     LOOP
         SELECT * INTO h FROM finance.recurring_payments WHERE id = v_id;
@@ -77,13 +78,13 @@ BEGIN
     END IF;
 
     v_gone := finance.fn_recurring_later_planned(v_id, (v_res->>'effective_from')::date);
-    SELECT jsonb_agg(l.line ORDER BY l.i), string_agg((l.line #>> '{params,amount,value}') || ' from ' || (l.line #>> '{params,date,value}'), ', ' ORDER BY l.i)
+    v_eff := GREATEST(core.fn_today(), finance.fn_recurring_last_done(v_id));
+    SELECT jsonb_agg(l.line ORDER BY c.valid_from), string_agg(c.label, ', ' ORDER BY c.valid_from)
       INTO v_before, v_earlier
-      FROM jsonb_array_elements(finance.fn_recurring_later_planned(v_id, GREATEST(core.fn_today(), finance.fn_recurring_last_done(v_id)))->'card_lines') WITH ORDINALITY l(line, i)
-     WHERE (l.line #>> '{params,date,value}')::date < (v_res->>'effective_from')::date
-       AND EXISTS (SELECT 1 FROM finance.recurring_payments r JOIN finance.recurring_payments p ON p.id = r.predecessor_id   -- 20 -> 20 aendert nichts
-                    WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_id)) AND r.amount <> p.amount
-                      AND r.valid_from = (l.line #>> '{params,date,value}')::date);
+      FROM finance.fn_recurring_planned_changes(v_id, v_eff) c
+      JOIN jsonb_array_elements(finance.fn_recurring_later_planned(v_id, v_eff)->'card_lines') l(line)
+        ON (l.line #>> '{params,date,value}')::date = c.valid_from
+     WHERE c.valid_from < (v_res->>'effective_from')::date AND c.kind <> 'none';   -- 20 -> 20 aendert nichts
     SELECT v_res || (v_gone - 'card_lines') || jsonb_strip_nulls(jsonb_build_object('earlier_planned', v_earlier)) || jsonb_build_object('card_lines',
                finance.fn_recurring_resume_note('[]'::jsonb, v_dropped, abs(r.amount), a.currency)
                || COALESCE(v_before, '[]'::jsonb) || COALESCE(v_gone->'card_lines', '[]'::jsonb))
@@ -106,7 +107,7 @@ $$;
 --   - p_eff ist der Beginn einer geplanten Aenderung -> diese; ist dort schon ein Termin gebucht oder uebersprungen -> already_booked,
 --     ebenso, wenn p_eff vor einem kommenden Neustart an oder vor dem letzten erledigten Termin liegt.
 --   - Genau eine geplant und kein p_eff -> diese.
---   - Sonst (mehrere ohne p_eff, oder p_eff davor) -> code planned_change: Der Grund nennt jeden Tag mit Betrag, der Nutzer waehlt.
+--   - Sonst (mehrere ohne p_eff, oder p_eff davor) -> code planned_change: Der Grund nennt jeden Tag mit Betrag (fn_recurring_planned_text), der Nutzer waehlt.
 --   Eingabe: p_rp_id (beliebiges Glied), p_eff (NULL = kein Tag genannt).
 --   Rueckgabe: {ok:true, id, eff (Beginn der gemeinten geplanten Aenderung, nur wenn eine gemeint ist), planned (true: das Glied id gilt
 --   noch nicht, sein Betrag ist selbst nur geplant), dom (sein Abbuchungstag, nur bei einem Tag je Monat oder Jahr; derselbe Tag ist keine Aenderung)}
@@ -123,7 +124,6 @@ DECLARE
     v_last  DATE;
     v_start DATE;
     v_first NUMERIC;
-    v_list  TEXT;
     v_id    INT;
     v_eff   DATE;
 BEGIN
@@ -136,9 +136,8 @@ BEGIN
                    || '. Nothing was changed. To change what follows, call again with effective_from empty (next open debit).');
     END IF;
     SELECT count(*), max(r.valid_from), min(r.valid_from), (array_agg(abs(r.amount) ORDER BY r.valid_from))[1],
-           string_agg(abs(r.amount) || ' from ' || r.valid_from, ', ' ORDER BY r.valid_from),
            max(r.id) FILTER (WHERE r.valid_from = p_eff OR p_eff IS NULL)
-      INTO v_n, v_last, v_start, v_first, v_list, v_id
+      INTO v_n, v_last, v_start, v_first, v_id
       FROM finance.recurring_payments r JOIN finance.recurring_payments pr ON pr.id = r.predecessor_id
      WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.valid_from <= COALESCE(pr.valid_to, r.valid_from)
        AND r.valid_from > GREATEST(v_today, v_done) AND (r.valid_to IS NULL OR r.valid_to > r.valid_from);
@@ -156,7 +155,7 @@ BEGIN
                   FROM finance.recurring_payments r WHERE r.id = v_id);
     END IF;
     RETURN jsonb_build_object('ok', false, 'code', 'planned_change', 'planned_from', v_start, 'planned_amount', v_first,
-        'reason', 'Already planned: ' || v_list || '. Nothing was changed. Ask the user which of these to correct, then call again with '
+        'reason', 'Already planned: ' || finance.fn_recurring_planned_text(p_rp_id, GREATEST(v_today, v_done)) || '. Nothing was changed. Ask the user which of these to correct, then call again with '
                || 'effective_from = its date. For a change on another, earlier day, first set each planned one after it back to the amount before it.');
 END;
 $$;
@@ -165,7 +164,8 @@ $$;
 -- fn_recurring_later_planned (READ HELPER, STABLE) -- was nach einem Tag noch geplant ist, fuer Karte und Antwort
 --   Eingabe: p_rp_id (beliebiges Glied), p_after. Geplant = wie fn_recurring_change_target (ein Neustart nach einer Luecke zaehlt nicht),
 --   Beginn nach heute und nach p_after.
---   Rueckgabe: {later_planned: '35.00 from 2027-06-01, ...', card_lines: [je Aenderung eine Zeile finance.note.recurring_planned_next]};
+--   Rueckgabe: {later_planned: '35.00 from 2027-06-01, ...', card_lines: [je Aenderung eine Zeile
+--   finance.note.recurring_planned_next (neuer Betrag), _dates (nur neue Termine) oder _both]};
 --   {} wenn nichts mehr kommt.
 --   Tests: tests/db/finance/test_fn_change_owned_terms.sql
 -- ============================================================
@@ -176,7 +176,9 @@ DECLARE
     v_list  TEXT := finance.fn_recurring_planned_text(p_rp_id, v_after);
     v_lines JSONB;
 BEGIN
-    SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.recurring_planned_next', 'params', jsonb_build_object(
+    SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value',
+               CASE c.kind WHEN 'dates' THEN 'finance.note.recurring_planned_dates' WHEN 'both' THEN 'finance.note.recurring_planned_both'
+                           ELSE 'finance.note.recurring_planned_next' END, 'params', jsonb_build_object(
                'date', jsonb_build_object('kind', 'date', 'value', c.valid_from),
                'amount', jsonb_build_object('kind', 'money', 'value', c.amount, 'currency', a.currency))) ORDER BY c.valid_from)
       INTO v_lines

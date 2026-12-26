@@ -8,7 +8,7 @@
 function Build-BookRecurringOccurrence {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred.
     $CRED_POSTGRES = $CRED_FINANCE_RW
-    $trig = Build-Trigger @('recurring_payment_name', 'actual_amount')
+    $trig = Build-Trigger @('recurring_payment_name', 'actual_amount', 'due_date')
 
     # Aktive Zahlung aufloesen (nur status='active' = die laufende Zeile).
     $resRp = Build-Pg 'Resolve Payment' @(220, 0) `
@@ -20,17 +20,23 @@ function Build-BookRecurringOccurrence {
     $errRp = Build-ToolError 'Payment ambiguous' @(660, 220) `
         "=Recurring payment '{{ `$('Start').item.json.recurring_payment_name }}' resolves to {{ `$('Resolve Payment').item.json.hit_count }} active matches. Candidates: {{ JSON.stringify(`$('Resolve Payment').item.json.candidates) }}. Ask the user which exact payment."
 
-    # Offenes Vorkommen + Plan-Felder fuer die Summary (frueheste offene Faelligkeit der ganzen Kette: nach einem
-    # Betragswechsel gehoert der offene Termin oft dem alten Glied; dessen id geht in den Write). Immer eine Zeile: ohne offenen
+    # Offenes Vorkommen + Plan-Felder fuer die Summary (ueber die ganze Kette: nach einem Betragswechsel gehoert der offene
+    # Termin oft dem alten Glied; dessen id geht in den Write). Mehrere offen und keiner genannt, oder der genannte ist nicht
+    # offen -> nur candidates, das Tool fragt statt den aeltesten zu nehmen. Immer eine Zeile: ohne offenen
     # Termin nennt paused_due den juengsten der letzten 90 Tage, den eine Pause uebersprungen hat (Grund der Ablehnung).
     $findOcc = Build-Pg 'Find occurrence' @(660, 0) `
-        "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency, (SELECT max(k.due_date)::text FROM finance.recurring_payment_skips k WHERE k.paused AND k.due_date BETWEEN CURRENT_DATE - 90 AND CURRENT_DATE AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(((`$1::jsonb)->>'id')::int))) AS paused_due FROM (VALUES (1)) one LEFT JOIN finance.fn_recurring_open_occurrence(((`$1::jsonb)->>'id')::int, CURRENT_DATE) o ON true LEFT JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id LEFT JOIN finance.accounts a ON a.id = rp.account_id;" `
-        ([ordered]@{ id = '$(''Resolve Payment'').item.json.id' })
+        "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, o.candidates, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency, (SELECT max(k.due_date)::text FROM finance.recurring_payment_skips k WHERE k.paused AND k.due_date BETWEEN CURRENT_DATE - 90 AND CURRENT_DATE AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(((`$1::jsonb)->>'id')::int))) AS paused_due FROM (VALUES (1)) one LEFT JOIN finance.fn_recurring_open_occurrence(((`$1::jsonb)->>'id')::int, CURRENT_DATE, (`$1::jsonb)->>'due_date') o ON true LEFT JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id LEFT JOIN finance.accounts a ON a.id = rp.account_id;" `
+        ([ordered]@{ id = '$(''Resolve Payment'').item.json.id'; due_date = '$(''Start'').item.json.due_date' })
     $findOcc['alwaysOutputData'] = $true
 
     $ifOcc = Build-If 'Occurrence open?' @(880, 0) "={{ !!`$json.due_date }}" 'true' 'equals' 'boolean'
 
-    $errOcc = Build-ToolError 'No open occurrence' @(1100, 220) `
+    $ifCand = Build-If 'Due dates to choose?' @(1100, 220) "={{ !!`$json.candidates }}" 'true' 'equals' 'boolean'
+
+    $errCand = Build-ToolError 'Due date unclear' @(1320, 220) `
+        "=Nothing was booked: it is not clear which due date of '{{ `$('Start').item.json.recurring_payment_name }}' is meant. Open due dates with their planned amounts (candidates): {{ JSON.stringify(`$json.candidates) }}. If the user already named one of these dates or its month, call again with that due_date; otherwise name them all and ask which one is meant."
+
+    $errOcc = Build-ToolError 'No open occurrence' @(1320, 420) `
         "=No open due occurrence for '{{ `$('Start').item.json.recurring_payment_name }}'. Either already booked for this period or not yet due (90-day window).{{ `$json.paused_due ? ' The due date ' + `$json.paused_due + ' fell into a pause and was skipped: tell the user so.' : '' }}"
 
     # amount-Override im Write: sign(rp.amount)*abs(amount).
@@ -87,7 +93,7 @@ function Build-BookRecurringOccurrence {
         'fn-Rückgabe {ok:false, reason}' `
         'amount<=0, Transfer-Anpassung oder bereits gebucht -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 220 420
 
-    $nodes = @($trig, $resRp, $ifRp, $errRp, $findOcc, $ifOcc, $errOcc) + $wg.Nodes + @($summary, $reqApproval,
+    $nodes = @($trig, $resRp, $ifRp, $errRp, $findOcc, $ifOcc, $ifCand, $errCand, $errOcc) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv, $stickyOk)
 
     $conns = [ordered]@{
@@ -100,6 +106,10 @@ function Build-BookRecurringOccurrence {
         'Find occurrence'        = @{ main = @( ,@( E 'Occurrence open?' ) ) }
         'Occurrence open?'       = @{ main = @(
             @( E 'Dry run' ),
+            @( E 'Due dates to choose?' )
+        ) }
+        'Due dates to choose?'   = @{ main = @(
+            @( E 'Due date unclear' ),
             @( E 'No open occurrence' )
         ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }

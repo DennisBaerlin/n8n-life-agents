@@ -73,6 +73,7 @@ _cfg_redeploy_pkg() {
     active|inactive) ;;
     *) log "Paket '$pkg' ist nicht installiert — der Zeitplan gilt ab der Installation."; return 0 ;;
   esac
+  if [ "$(_pkg_manifest_field "$pkg" .runtime || true)" = kern ]; then ok "Neuer Zeitplan gilt sofort."; return 0; fi
   log "Zeitplan geändert -> Workflows von '$pkg' neu einspielen ..."
   _pkg_resolve_env
   # DEPLOY_STRICT_ACTIVATE=1: lief ein deaktivierter Workflow danach nicht wieder an, ist das ein Fehler (sonst

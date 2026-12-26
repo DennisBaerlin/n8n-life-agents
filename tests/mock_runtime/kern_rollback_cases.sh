@@ -1,0 +1,111 @@
+# kern_rollback_cases.sh — RK: der Dienst kern (provisioning/kern) bei Rueckweg, Update, Koppeln, Purge. Eingebunden von cases.sh nach
+# rollback_abort_cases.sh (nutzt dessen Aufbau: ra_*, rw_*). Der laufende Dienst ist $RW/kern (an|aus), seine kern.env liegt in $RW/kdir.
+# Zwei Zustaende sind verboten: Er laeuft mit alter kern.env auf zurueckgeholten Daten, oder er steht, obwohl seine kern.env noch gilt.
+# real-path-test: .github/workflows/genericity.yml (Rueckweg mit laufendem Dienst kern, ab T10)
+# shellcheck shell=bash disable=SC2016,SC2030,SC2031,SC2034,SC2153,SC2154,SC2329  # Kind-Skripte in einfachen Quotes; R1, R2, RW setzt der Aufbau, Attrappen ruft der Lib-Code
+# hand-injected: wie in rollback_abort_cases.sh: echter master-Wechsel, der Bot antwortet hier nie
+export RW_WECHSEL=echt UPDATE_BOT_WAIT_TRIES=1
+
+rk_an() { export LA_KERN_DIR="$RW/kdir"; mkdir -p "$LA_KERN_DIR"; echo an > "$RW/kern"; echo KERN_CRONS_READY=example.daily > "$LA_KERN_DIR/kern.env"; }
+rk_neu() { ra_neu "$1" mitdienst; export LA_KERN_DIR="$RW/kdir"; }
+rk_env() { if [ -s "$LA_KERN_DIR/kern.env" ]; then echo da; else echo weg; fi; }
+rk_lage() { printf 'n8n %s, Dienst %s, kern.env %s' "$(cat "$RW/n8n")" "$(cat "$RW/kern")" "$(rk_env)"; }
+rk_verboten() { case "$(cat "$RW/kern") $(rk_env) $(cat "$RW/db")" in "an da Daten $R1") printf ' laeuft-auf-alten-Daten' ;; esac; }
+rk_passt() { case "$(cat "$RW/kern") $(rk_env) $(cat "$RW/db")" in "an da Daten $R2"|"aus weg Daten $R1") ;; *) printf ' %s auf %s' "$(rk_lage)" "$(cat "$RW/db")" ;; esac; }
+ra_neu mitdienst; rk_an
+
+rk_neu ks; RW_ABBRUCH=0 ra_zurueck; cp "$RW/punkte" "$W/ra_erg/dienst.punkte"; RK_N="$(ra_punkte)"
+eq RK.steht-vor-dem-tausch 'n8n kern umbenennen kern.env ' "$(sed -nE 's/.* stop (n8n|kern)$/\1/p; s/^(umbenennen)$/\1/p; s/^rm .*(kern\.env)$/\1/p' "$RW/punkte" | tr '\n' ' ')"
+ra_minute; eq RK.nach-dem-rueckweg-aus "$RA_FERTIG | n8n an, Dienst aus, kern.env weg" "$(ra_lage) | $(rk_lage)"
+RK_NICHTS="$R2|$R2|Daten $R2|1 | n8n an, Dienst an, kern.env da"
+rk_neu kf; RW_KERN_FEST=1 ra_zurueck; eq RK.laesst-sich-nicht-anhalten "$RK_NICHTS" "$(rw_stand) | $(rk_lage)"
+rw_sagt RK.laesst-sich-nicht-anhalten-satz 'Der Dienst kern ließ sich nicht anhalten.'
+rk_neu kt; ra_zurueck tausch; eq RK.tausch-scheitert-beide-wieder-an "$RK_NICHTS" "$(rw_stand) | $(rk_lage)"
+rk_abbruch() { rk_neu "k$1"; RW_ABBRUCH="$1" ra_zurueck; rk_verboten; ra_minute; rk_passt; ra_heil; }
+ra_reihe dienst "$RK_N" rk_abbruch
+# Strom weg gleich nach dem Tausch, dann startet der Verbund alles, was da ist (sc_start in stack_core.sh).
+rk_neu kw; RW_ABBRUCH="$(($(grep -nm1 '^umbenennen' "$W/ra_erg/dienst.punkte" | cut -d: -f1) + 1))" ra_zurueck
+eq RK.tot-nach-dem-tausch "Daten $R1 | n8n aus, Dienst aus, kern.env da" "$(cat "$RW/db") | $(rk_lage)"
+echo an | tee "$RW/n8n" > "$RW/kern"; cp -a "$RW" "$RW.stopp"
+RW_KERN_FEST=1 ra_minute; eq RK.verbund-start-dienst-haengt 'n8n an, Dienst an, kern.env weg' "$(rk_lage)"
+ra_minute; eq RK.verbund-start-naechste-minute 'n8n an, Dienst aus, kern.env weg' "$(rk_lage)"
+rm -rf "$RW"; mv "$RW.stopp" "$RW"
+RW_KERN_FEST=stopp ra_minute; eq RK.verbund-start-nach-dem-tausch 'n8n an, Dienst aus, kern.env weg' "$(rk_lage)"
+# Das dritte Schreiben des Vermerks ist das erste nach dem Tausch.
+rk_neu kv; RW_VOLL=3 ra_zurueck; eq RK.platte-voll-nach-dem-tausch "$R2|$R2|Daten $R1|1 | n8n an, Dienst aus, kern.env weg" "$(rw_stand) | $(rk_lage)"
+
+# Update: Alles ist schon getauscht, nur der Abschluss fehlt. Der Dienst haelt an, sonst liefe er mit altem Code weiter.
+rw_neu k_fort; rk_an; RW_ABBRUCH=0 rw_update "$R2" r2 spaet; eq RK.update-haelt-an 'aus da' "$(cat "$RW/kern") $(rk_env)"
+eq RK.update-haelt-n8n-zuerst-an 'n8n kern ' "$(sed -nE 's/.* stop (n8n|kern)$/\1/p' "$RW/punkte" | tr '\n' ' ')"
+echo "$R2" > "$RW/VERSION"; rk_an; rw_lauf "$R2"
+eq RK.fortgesetztes-update-haelt-an 'ok aus da' "$(rw_erg status) $(cat "$RW/kern") $(rk_env)"
+rw_neu k_sich; rk_an; rw_update "$R2" r2 sicherung; eq RK.sicherung-scheitert-beide-wieder-an 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+rw_neu k_spaet; rk_an; ra_update spaet; eq RK.update-scheitert-beide-wieder-an 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+# Der Lauf starb, waehrend beide standen: ein zurueckgerollter master-Wechsel bzw. ein Auftrag, den die Datenbank als unterbrochen meldet.
+for f in zurueckgerollt unterbrochen; do
+  rw_neu "k_$f"; rk_an; echo aus > "$RW/kern"; echo aus > "$RW/n8n"
+  if [ "$f" = zurueckgerollt ]; then printf 'PHASE=rolled_back\nMODE=update\nTAG=%s\n' "$R2" > "$RW/swap/state"; ra_minute
+  else echo x > "$RW/state/upgrade.pending"; rw_bash "$R1" - 'for f in fetch_release update_runner; do . "$LIB_DIR/$f.sh"; done
+    _ur_sql() { echo "{\"recovered\":[{\"outcome\":\"interrupted\"}],\"claimed\":null}"; }; update_run_requested --no-idle'; fi
+  eq "RK.$f-beide-wieder-an" 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+done
+unset RW_WECHSEL UPDATE_BOT_WAIT_TRIES
+
+# Das echte main ruft den Abgleich einmal, nach den Paketen; sein Fehler macht den Lauf unvollstaendig.
+rk_main() {   # rk_main <rc von install_kern> -> <Reihenfolge> <Ergebnis>
+  rw_neu "k_main$1"; RK_RC="$1" rw_lauf "$R1" paket; printf '%s%s %s' "$(tr '\n' ' ' < "$RW/folge")" "$(rw_erg status)" "$(rw_erg failed_packages)"
+}
+echo 'pkg_install_one() { echo paket >> "$RW/folge"; }; install_kern() { echo dienst >> "$RW/folge"; return "${RK_RC:-0}"; }' >> "$RWT/stubs.sh"
+eq RK.main-ruft-abgleich 'paket dienst ok |paket dienst partial Dienst kern' "$(rk_main 0)|$(rk_main 1)"
+
+# Purge: Waehrend das Schema faellt, steht der Dienst; danach laeuft er wieder, auch wenn der Purge scheitert.
+# Der Abgleich faellt hier immer aus, wie bei belegter Update-Sperre.
+rk_purge() {   # rk_purge <rc der Datenbank> [stand davor] [--keep-data] -> <Dienst waehrend des Purge> <danach>
+  rw_neu "k_purge$1${2:-}${3:-}"; rk_an; echo "${2:-an}" > "$RW/kern"
+  rw_bash "$R1" - '. "$LIB_DIR/pkg_lifecycle.sh"; _pkg_psql_scalar() { echo "{\"ok\":true,\"dependents\":[]}"; }; _pkgt_teardown() { :; }; _pkg_refresh_surfaces() { :; }
+    _pkg_psql_exec() { cp "$RW/kern" "$RW/waehrend"; return '"$1"'; }; pkg_cmd_uninstall finance '"${3:---purge}"' --yes'
+  printf '%s %s' "$(cat "$RW/waehrend" 2>/dev/null)" "$(cat "$RW/kern")"
+}
+eq RK.purge-scheitert-dienst-laeuft-wieder 'aus an' "$(rk_purge 1)"
+eq RK.purge-gelingt-dienst-laeuft-wieder 'aus an' "$(rk_purge 0)"
+# Ein laufendes Update hatte ihn schon angehalten: Nur das startet ihn wieder.
+eq RK.vorher-aus-bleibt-aus 'aus aus|aus aus| aus' "$(rk_purge 1 aus)|$(rk_purge 0 aus)|$(rk_purge 0 aus --keep-data)"
+unset LA_KERN_DIR
+
+# Koppeln: Startet der Dienst nicht, gelingt es trotzdem. Ein Fehler bei den Befehlsmenues zaehlt weiter.
+rk_koppeln() (   # rk_koppeln <rc install_kern> <rc Befehlsmenues>
+  # shellcheck source=/dev/null
+  . "$ROOT/provisioning/lib/owner_connect.sh"
+  _owner_chat_id_db() { echo 4711; }; deploy_workflows() { :; }; _owner_psql() { echo finance; }
+  _set_bot_command_menus() { return "$RK_MENUE"; }; install_kern() { : > "$W/rk.versucht"; return "$RK_DIENST"; }
+  RK_DIENST="$1"; RK_MENUE="$2"; rm -f "$W/rk.versucht"
+  if ( _oc_finalize ) >/dev/null 2>&1; then printf gekoppelt; else printf gescheitert; fi
+  [ ! -e "$W/rk.versucht" ] || printf '+versucht'
+)
+eq RK.koppeln 'gekoppelt+versucht gekoppelt+versucht gescheitert' "$(rk_koppeln 0 0) $(rk_koppeln 1 0) $(rk_koppeln 0 1)"
+
+# Der Wizard koppelt in einem Kind-Prozess: Ohne beide Ordner schriebe der Abgleich an den falschen Ort bzw. faende gateway.env nicht.
+# hand-injected: beide Ordner setzt im Verbund compose.yml fuer den master
+eq RK.wizard-reicht-ordner-durch '/x/kern|/x/gw' "$(LA_KERN_DIR=/x/kern LLM_GATEWAY_DIR=/x/gw node -e 'const e = require(process.argv[1]).childEnv(); console.log(`${e.LA_KERN_DIR}|${e.LLM_GATEWAY_DIR}`); process.exit(0)' "$ROOT/provisioning/wizard/server.js" 2>&1)"
+
+# Neuer Pin: Ein laufender Dienst kommt mit, ein bewusst angehaltener bleibt aus.
+rk_erneuern() ( export STUB_RUNNING="$1"; rt_container_id() { echo e1; }; _rt_compose() { echo "$*" > "$W/rk.up"; }; rt_stack_refresh >/dev/null 2>&1; cat "$W/rk.up" )
+eq RK.erneuern-nur-wenn-er-laeuft 'up -d --no-deps edge gateway cards kern|up -d --no-deps edge gateway cards' "$(rk_erneuern lifeagents-kern)|$(rk_erneuern '')"
+
+# Das Geheimnis entsteht einmal und steht danach immer in der Umgebung, sonst legte inject_credentials den Platzhalter an.
+rk_geheimnis() (
+  # shellcheck source=/dev/null
+  . "$ROOT/provisioning/lib/bootstrap_owner.sh"
+  N8N_OWNER_ENV_FILE="$W/rk.env"; N8N_USER=root; rand_hex() { echo neu; }; ok() { :; }; unset KERN_SECRET
+  printf '%s' "$1" > "$N8N_OWNER_ENV_FILE"; _ensure_kern_secret >/dev/null 2>&1; printf '%s %s' "$(read_env_value "$N8N_OWNER_ENV_FILE" KERN_SECRET)" "$(bash -c 'echo "$KERN_SECRET"')"
+)
+eq RK.geheimnis-einmal 'neu neu|alt alt' "$(rk_geheimnis '')|$(rk_geheimnis $'KERN_SECRET=alt\n')"
+
+# Zeitplan geaendert: Ein Paket im Dienst kern wird nicht neu eingespielt.
+rk_zeitplan() (
+  # shellcheck source=/dev/null
+  . "$ROOT/provisioning/lib/pkg_lifecycle.sh"; . "$ROOT/provisioning/lib/config_cli.sh"
+  _pkg_manifest_field() { echo "$RK_LAEUFT_IN"; }; _cfg_psql() { echo active; }; _pkg_resolve_env() { :; }
+  deploy_workflows() { echo eingespielt; }; RK_LAEUFT_IN="$1"; _cfg_redeploy_pkg finance 2>&1 | grep -oE 'eingespielt|gilt sofort'
+)
+eq RK.neuer-zeitplan 'gilt sofort|eingespielt' "$(rk_zeitplan kern)|$(rk_zeitplan '')"

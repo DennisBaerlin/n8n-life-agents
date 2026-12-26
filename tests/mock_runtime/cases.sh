@@ -16,6 +16,7 @@
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
 #   RW Rueckweg nach einem wiederholten Update (echtes main von provision.sh); eigene Datei rollback_retry_cases.sh.
 #   RA Rueckweg, an jeder Stelle einmal abgebrochen; eigene Datei rollback_abort_cases.sh.
+#   RK Dienst kern bei Rueckweg, Update, Koppeln und Purge; eigene Datei kern_rollback_cases.sh, laeuft mit RW und RA.
 #   SU Linux-Einrichter provisioning/setup.sh (Pruefungen vor jeder Aenderung, Docker-Einrichtung, Kern-Aufruf, Befehl + Systemd-Einheit,
 #      Abbau); eigene Datei setup_cases.sh, hier eingebunden.
 #   SH Fallen der Shell im Lib-Code (Geheimnis im argv, umgeleitetes stderr, offene Sperre, stiller Abbruch unter pipefail);
@@ -177,7 +178,7 @@ export PATH="$W/bin:$PATH" STUB_LOG="$W/log"
 . "$ROOT/provisioning/lib/release_inputs.sh"
 # Abbruch statt exit: die laeuft in den Faellen in einer Subshell.
 die() { printf 'DIE: %s\n' "$*" >&2; exit 1; }
-rollback_cases() { . "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"; . "$(dirname "${BASH_SOURCE[0]}")/rollback_abort_cases.sh"; }
+rollback_cases() { . "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"; . "$(dirname "${BASH_SOURCE[0]}")/rollback_abort_cases.sh"; . "$(dirname "${BASH_SOURCE[0]}")/kern_rollback_cases.sh"; }
 if [ "$PART" = 2 ]; then   # was die Abschnitte davor sonst schon geladen und gesetzt haben
   # shellcheck source=/dev/null
   for f in master_swap upgrade_guard backup_cli update_runner fetch_release; do . "$ROOT/provisioning/lib/$f.sh"; done

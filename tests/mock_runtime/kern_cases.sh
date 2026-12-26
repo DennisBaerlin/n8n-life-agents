@@ -1,0 +1,319 @@
+#!/usr/bin/env bash
+# kern_cases.sh — der Installer-Baustein des Dienstes kern (provisioning/lib/install_kern.sh) und `lifeagents runs` (lib/runs_cli.sh).
+# Fährt den echten Lib-Code gegen einen kleinen erfundenen Baum; docker (samt psql) und curl sind Attrappen, die jede Aktion nach außen
+# als eine Zeile in $K/log festhalten. Der Rückweg mit laufendem Dienst: kern_rollback_cases.sh.
+# Usage: bash kern_cases.sh <root>   (<root>/provisioning/lib/ vorhanden)   Ausgabe je Fall PASS/FAIL, Exit = Anzahl FAIL.
+# Braucht root, bash 5, jq und die Gruppe n8n (wie im master-Abbild); kein n8n, kein Docker, kein Netz.
+# real-path-test: .github/workflows/genericity.yml (ab T10: Installation, Update und Rückweg mit dem echten Dienst)
+# shellcheck disable=SC2016,SC1091  # Texte der Kind-Skripte stehen in einfachen Quotes
+set -uo pipefail
+ROOT="$1"; export ROOT
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
+fails=0
+pass() { printf 'PASS %s\n' "$1"; }
+fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
+eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "erwartet '$2', bekommen '$3'"; fi; }
+sagt() { if grep -qF -- "$2" "$K/out"; then pass "$1"; else fail "$1" "'$2' fehlt in: $(tr '\n' ' ' < "$K/out")"; fi; }
+
+W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+mkdir "$W/bin"
+
+# --- Attrappen: $K/an/<dienst> = läuft (kern: darin das Telegram-Konto, das der Prozess beim Start gelesen hat; leer = er wartet auf
+#     kern.env), $K/stoer = Aktionen, die scheitern (je Zeile eine, wie im Protokoll); config = compose.yml nicht lesbar ---
+cat > "$W/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+tu() { printf '%s\n' "$1" >> "$K/log"; ! grep -qxF -- "${1%% \[*}" "$K/stoer"; }
+an() { if [ "$1" = kern ]; then sed -n 's/^OWNER_CHAT_ID=//p' "$LA_KERN_DIR/kern.env" 2>/dev/null > "$K/an/kern" || true; else touch "$K/an/$1"; fi; }
+last="${*: -1}"
+case "$1" in
+  restart) last="${last#lifeagents-}"; tu "restart $last" || exit 1; an "$last" ;;
+  inspect) [ -e "$K/an/${last#lifeagents-}" ] || { echo false false; exit 0; }
+    case "$3" in *Restarting*) echo true false ;; *) echo true ;; esac ;;
+  compose) ! grep -qx config "$K/stoer" || exit 1   # jeder Unterbefehl liest dieselbe Datei
+    case " $* " in
+      *' config '*) cat "$K/compose.json" ;;
+      *' stop '*)  tu "stop $last" || exit 1; rm -f "$K/an/$last" ;;
+      *' start '*) tu "start $last" || exit 1; [ -e "$K/an/$last" ] || an "$last" ;;
+      *' up '*)    tu "up $last" || exit 1; [ -e "$K/an/$last" ] || an "$last" ;;
+    esac ;;
+  exec)
+    ! grep -qx datenbank "$K/stoer" || exit 2
+    case "$last" in
+      *telegram_user_id*) cat "$K/chat" ;;
+      'SELECT 1') echo 1 ;;
+      *package_registry*) cat "$K/pakete" ;;
+      *fn_expire_n8n_cards*) tu ablaufen || exit 1
+        echo '{"ok":true,"messages":[{"chat_id":"101","text":"Erste Karte"},{"chat_id":"102","text":"Zweite Karte"}]}' ;;
+      *fn_schedule_sync*) tu "uebernehmen [$(grep -oE '\{.*\}' <<<"$last")]" || exit 1; echo '{"ok":true,"taken":1}' ;;
+      *fn_kern_status*) printf '%s\n' "$last" > "$K/status.sql"; cat "$K/status.json" ;;
+      *fn_run_overview*) grep -oE '\{.*\}' <<<"$last" > "$K/runs.p"; cat "$K/runs.json" ;;
+      *) echo "docker-Attrappe: unerwartet: $last" >&2; exit 9 ;;
+    esac ;;
+  *) echo "docker-Attrappe: unerwartet: $*" >&2; exit 9 ;;
+esac
+STUB
+cat > "$W/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+cfg=''; [ "$1" != -K ] || cfg="$(cat)"
+stumm=0; case " $* " in *' -o /dev/null '*) stumm=1 ;; esac
+case "$cfg $*" in
+  *:8095/health*) [ -s "$K/an/kern" ] && ! grep -qx gesundheit "$K/stoer" || exit 7; [ "$stumm" = 1 ] || cat "$K/health.json" ;;
+  *:5678/healthz/readiness*) [ -e "$K/an/n8n" ] && ! grep -qx bereit "$K/stoer" ;;
+  *:5678/api/v1/workflows/*) id="${cfg#*/workflows/}"; id="${id%%\"*}"; cat "$K/n8n/$id" 2>/dev/null || printf 404 ;;
+  */sendMessage*) a="$*"; a="${a#*chat_id=}"; printf 'tg %s\n' "${a/ --data-urlencode text=/ }" >> "$K/log" ;;
+  *) echo "curl-Attrappe: unerwartet" >&2; exit 9 ;;
+esac
+STUB
+chmod +x "$W/bin/docker" "$W/bin/curl"
+
+# neu <fall> — gekoppeltes Gerät mit den Paketen core und alpha, Dienst kern noch nie gestartet, nichts umgezogen.
+neu() {
+  K="$W/$1"; export K; T="$K/baum"
+  mkdir -p "$K"/{an,n8n,etc,gw,kern,mod/node_modules/pg} "$T"/provisioning/kern/{src/lib,test} \
+    "$T"/packages/core/{kern,build/cards,build/stickers} "$T"/packages/alpha/{kern/tools,onboarding,workflows,db}
+  : > "$K/log"; : > "$K/stoer"; touch "$K/an/n8n" "$K/an/postgres"
+  echo 4711 > "$K/chat"; printf 'alpha\ncore\n' > "$K/pakete"; version ''
+  echo '{"lock":1}' | tee "$K/mod/package-lock.json" > "$T/provisioning/kern/package-lock.json"; echo pg > "$K/mod/node_modules/pg/index.js"
+  for f in provisioning/kern/{package.json,README.md,src/main.ts,src/lib/x.ts,test/x.test.ts} packages/core/kern/a.ts \
+           packages/core/build/cards/{emoji.txt,karte.html} packages/core/build/stickers/{hallo.webp,film.html} \
+           packages/alpha/{kern/tools/lesen.ts,onboarding/sections.json,db/x.sql}; do echo "$f" > "$T/$f"; done
+  echo '{"name":"core"}' > "$T/packages/core/manifest.json"; paket ''
+  printf '%s\n' DB_POSTGRESDB_DATABASE=n8n DB_POSTGRESDB_USER=n8n DB_POSTGRESDB_PASSWORD=test-db N8N_ENCRYPTION_KEY=test-geheim > "$K/etc/n8n.env"
+  printf '%s\n' ANTHROPIC_API_KEY=test-modell TELEGRAM_BOT_TOKEN=test-bot KERN_SECRET=test-kern CORE_RO_PASSWORD=test-ro \
+    CONTEXT_RO_PASSWORD=test-ctx HOUSEHOLD_TIMEZONE=Europe/Berlin N8N_API_KEY=test-api GOOGLE_API_KEY=test-google > "$K/etc/core.env"
+  printf '%s\n' ALPHA_RW_PASSWORD=test-arw ALPHA_RO_PASSWORD=test-aro ALPHA_URL=http://alpha.example KERN_CRONS=alpha.boese > "$K/etc/alpha.env"
+  echo LLM_GATEWAY_PORT=8090 > "$K/gw/gateway.env"
+  echo '{"ok":true,"problems":0,"cron_keys":[]}' > "$K/health.json"
+  echo '{"ok":true,"crons":[],"failed_recent":0,"running_over_1h":0}' > "$K/status.json"
+}
+version() { jq -n --arg c "$1" '{services:{kern:{environment:{KERN_CRONS:$c}},anchor:{}}}' > "$K/compose.json"; }
+paket() { echo "{\"name\":\"alpha\",\"credentials\":{\"_comment\":\"x\",\"a\":{\"env\":{\"ALPHA_URL\":{}}}}${1:+,$1}}" > "$T/packages/alpha/manifest.json"; }
+# umzug <zeitpläne> — die neue Version bringt alpha im Dienst kern mit, je Zeitplan ein Grabstein mit der Kennung wf-<name>.
+umzug() {
+  local c l=''
+  for c in ${1//,/ }; do l="$l${l:+,}{\"id\":\"wf-$c\",\"name\":\"agent.alpha.cron_$c\",\"kern_cron\":\"alpha.$c\"}"; done
+  paket "\"runtime\":\"kern\",\"retired_workflows\":{\"kern_new\":[\"alpha.neu\"],\"list\":[$l]}"
+  version "alpha.${1//,/,alpha.}"
+}
+# lauf <befehl> [vorher] — wie in der CLI: eigene Shell mit set -euo pipefail, Rückgabe in $rc, Protokoll in $K/out.
+lauf() {
+  rc=0; : > "$K/log"
+  # hand-injected: Pause 0 s statt 10 s je Wiederholung von `up`; Ordner statt der Volumes, im master nennt sie compose.yml
+  RT_UP_RETRY_DELAY=0 PATH="$W/bin:$PATH" LIFEAGENTS_DIR="$K/etc" N8N_ENV_FILE="$K/etc/n8n.env" N8N_OWNER_ENV_FILE="$K/etc/core.env" LA_KERN_DIR="$K/kern" \
+    LLM_GATEWAY_DIR="$K/gw" KERN_TREE="$T" KERN_MODULES_SRC="$K/mod" LIFEAGENTS_LIB="$T" LIFEAGENTS_UPDATE_LOCK="$K/sperre" LA_PROJECT=lifeagents \
+    bash -euo pipefail -c 'for f in common pkg_lifecycle install_kern runs_cli; do . "$ROOT/provisioning/lib/$f.sh"; done
+      sleep() { :; }; eval "${2:-:}"; eval "$1"' _ "$1" "${2:-}" > "$K/out" 2>&1 < /dev/null || rc=$?
+}
+env_wert() { sed -n "s/^$1=//p" "$K/kern/kern.env" 2>/dev/null; }
+frei() { printf '%s|%s|%s|%s' "$rc" "$(env_wert KERN_CRONS_READY)" "$(env_wert KERN_PACKAGES)" "$([ -e "$K/an/n8n" ] && echo n8n-an)"; }
+log() { paste -sd, "$K/log"; }
+
+# --- (e) leerer Dienst: n8n bleibt unberührt, ein zweiter Lauf ändert nichts, ein Ausfall zählt nicht ---
+neu leer; lauf install_kern
+eq KN.leer '0|up kern' "$rc|$(log)"
+eq KN.dateien "$(printf '%s\n' node_modules/.kern-lock.json node_modules/pg/index.js packages/alpha/{kern/tools/lesen.ts,manifest.json,onboarding/sections.json} \
+  packages/core/build/{cards/emoji.txt,stickers/hallo.webp} packages/core/{kern/a.ts,manifest.json} provisioning/kern/{package.json,src/lib/x.ts,src/main.ts} kern.env | LC_ALL=C sort)" \
+  "$(cd "$K/kern" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
+lauf install_kern; eq KN.zweiter-lauf '0|up kern' "$rc|$(log)"
+lauf install_kern 'UPGRADE_ACTIVE=1'; eq KN.versionswechsel-startet-neu '0|stop kern,up kern' "$rc|$(log)"
+for s in gesundheit 'up kern' config; do
+  echo "$s" > "$K/stoer"; lauf install_kern; eq "KN.leer-ausfall-zaehlt-nicht ($s)" 0 "$rc"
+done
+
+# --- (b) kern.env: Rechte, genau diese Namen, Test-Adressen nur auf 127.0.0.1 ---
+# Den Keep-Alive hat das Gateway schon geprüft; mit dem rohen Wert aus core.env startete der Dienst nicht.
+neu env; echo LLM_GATEWAY_KEEPALIVE_HOURS=72 >> "$K/etc/core.env"
+printf '%s\n' LLM_GATEWAY_KEEPALIVE_HOURS=24 LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8099 LLM_GATEWAY_TELEGRAM_API=http://127.0.0.1:8089 >> "$K/gw/gateway.env"; lauf install_kern
+eq KN.env-rechte '640 root:n8n' "$(stat -c '%a %U:%G' "$K/kern/kern.env")"
+eq KN.env-namen 'ALPHA_RO_PASSWORD ALPHA_RW_PASSWORD ALPHA_URL ANTHROPIC_API_KEY CONTEXT_RO_PASSWORD CORE_RO_PASSWORD DB_POSTGRESDB_DATABASE DB_POSTGRESDB_PASSWORD DB_POSTGRESDB_USER HOUSEHOLD_TIMEZONE KERN_CRONS_READY KERN_MODEL_URL KERN_PACKAGES KERN_SECRET LLM_GATEWAY_KEEPALIVE_HOURS OWNER_CHAT_ID TELEGRAM_API_URL TELEGRAM_BOT_TOKEN' \
+  "$(cut -d= -f1 "$K/kern/kern.env" | LC_ALL=C sort | paste -sd' ')"
+eq KN.env-werte 'http://127.0.0.1:8099 http://127.0.0.1:8089 4711 test-kern 24' \
+  "$(env_wert KERN_MODEL_URL) $(env_wert TELEGRAM_API_URL) $(env_wert OWNER_CHAT_ID) $(env_wert KERN_SECRET) $(env_wert LLM_GATEWAY_KEEPALIVE_HOURS)"
+for s in 'echo LLM_GATEWAY_UPSTREAM=https://modell.example >> "$K/gw/gateway.env"' 'rm "$K/gw/gateway.env"' 'sed -i /^KERN_SECRET=/d "$K/etc/core.env"'; do
+  neu env-nicht; eval "$s"; lauf install_kern; eq "KN.env-nicht-geschrieben ($s)" '0||nein' "$rc|$(log)|$([ -e "$K/kern/kern.env" ] && echo ja || echo nein)"
+  rm -r "$K"
+done
+# Der Code war schon neu, als kern.env scheiterte: Der nächste Lauf muss trotzdem neu starten.
+neu nachholen; lauf install_kern; echo neu > "$T/provisioning/kern/src/main.ts"; mv "$K/gw/gateway.env" "$K/gw/weg"; lauf install_kern
+mv "$K/gw/weg" "$K/gw/gateway.env"; lauf install_kern; eq KN.neustart-nachgeholt '0|stop kern,up kern' "$rc|$(log)"
+# Lässt er sich nicht anhalten, liefe er nach `up` mit altem Code weiter: nicht starten, die Merkdatei bleibt.
+echo neuer > "$T/provisioning/kern/src/main.ts"; echo 'stop kern' > "$K/stoer"; lauf install_kern
+eq KN.laesst-sich-nicht-anhalten '0|stop kern|gemerkt' "$rc|$(log)|$([ -e "$K/kern/restart.pending" ] && echo gemerkt)"
+: > "$K/stoer"; lauf install_kern; eq KN.laesst-sich-wieder-anhalten '0|stop kern,up kern' "$rc|$(log)"
+
+# --- (f) entfernte Datei, (g) entferntes Paket ---
+neu weg; lauf install_kern; rm -r "$T/packages/alpha/kern/tools"; lauf install_kern
+eq KN.entfernte-datei '0|stop kern,up kern|nein' "$rc|$(log)|$([ -e "$K/kern/packages/alpha/kern" ] && echo ja || echo nein)"
+echo core > "$K/pakete"; lauf install_kern
+eq KN.entferntes-paket '0|stop kern,up kern|0' "$rc|$(log)|$(grep -c ALPHA "$K/kern/kern.env")"
+
+# --- (a) ungekoppelt, (j) Datenbank nicht lesbar ---
+neu ungekoppelt; lauf install_kern; : > "$K/chat"; lauf install_kern
+eq KN.ungekoppelt '0|stop kern|nein' "$rc|$(log)|$([ -e "$K/kern/kern.env" ] && echo ja || echo nein)"
+lauf install_kern; eq KN.ungekoppelt-startet-nie '0|' "$rc|$(log)"
+neu datenbank; lauf install_kern; echo datenbank > "$K/stoer"; lauf install_kern
+eq KN.datenbank-nicht-lesbar '0||4711' "$rc|$(log)|$(env_wert OWNER_CHAT_ID)"
+umzug daily; lauf install_kern; eq KN.datenbank-nicht-lesbar-gebraucht '1||4711' "$rc|$(log)|$(env_wert OWNER_CHAT_ID)"
+
+# --- (h) Programm-Paket und npm-Pakete aus verschiedenen Ständen ---
+neu sperrdatei; echo '{"lock":2}' > "$K/mod/package-lock.json"; lauf install_kern
+eq KN.andere-sperrdatei '0||0' "$rc|$(log)|$(find "$K/kern" -type f | wc -l)"
+sagt KN.andere-sperrdatei-sagt-es "'lifeagents update' erneut starten"
+umzug daily; lauf install_kern; eq KN.andere-sperrdatei-gebraucht '1|' "$rc|$(log)"
+neu npm; lauf install_kern; echo '{"lock":2}' | tee "$K/mod/package-lock.json" > "$T/provisioning/kern/package-lock.json"; echo neu > "$K/mod/node_modules/pg/index.js"
+lauf install_kern; eq KN.neue-npm-pakete '0|stop kern,up kern|neu|node_modules' "$rc|$(log)|$(cat "$K/kern/node_modules/pg/index.js")|$(cd "$K/kern" && echo node_modules*)"
+
+# --- Konto getrennt: Der Dienst steht danach immer, auch wenn der volle Abgleich ausfaellt ---
+# Mit unlesbarer compose.yml geht auch `stop` nicht: Dann startet er ohne kern.env neu und wartet nur noch.
+konto() { printf '%s|%s' "$(cat "$K/an/kern" 2>/dev/null)" "$(env_wert OWNER_CHAT_ID)"; }   # <kennt der Prozess>|<steht in kern.env>
+for s in : "flock() { return 1; }" 'echo config > "$K/stoer"' 'echo "stop kern" > "$K/stoer"' "echo '{\"lock\":3}' > \"\$K/mod/package-lock.json\""; do
+  neu trennen; lauf install_kern; lauf 'household_cmd_unlink owner' '. "$ROOT/provisioning/lib/household_cli.sh"; _oc_open_owner_rows() { :; }
+    _hh_call_fn() { : > "$K/chat"; HH_OK=true; }; '"$s"
+  eq "KN.getrennt-haelt-an ($s)" '0||' "$rc|$(konto)"; rm -r "$K"
+done
+# Geht beides nicht, bleibt kern.env: Nur an ihr erkennen doctor und der nächste Lauf, dass er das alte Konto noch kennt.
+neu haengt; lauf install_kern; : > "$K/chat"; printf '%s\n' 'stop kern' 'restart kern' > "$K/stoer"; lauf install_kern
+eq KN.getrennt-haengt '0|4711|4711' "$rc|$(konto)"; sagt KN.getrennt-haengt-sagt-es 'ließ sich nicht anhalten'
+: > "$K/stoer"; lauf install_kern; eq KN.getrennt-haengt-nachgeholt '0||' "$rc|$(konto)"
+# Anderes Konto: Der volle Abgleich wechselt es, bei belegter Sperre steht der Dienst.
+neu wechsel; lauf install_kern; echo 4712 > "$K/chat"; lauf install_kern; eq KN.anderes-konto '0|4712|4712' "$rc|$(konto)"
+echo 4713 > "$K/chat"; lauf _pkg_kern_sync 'flock() { return 1; }'; eq KN.anderes-konto-sperre-belegt '0||' "$rc|$(konto)"
+# Scheitert dabei ein Schritt, kennt der Prozess das alte Konto trotzdem nicht mehr: Er geht aus, solange kern.env es noch nennt.
+for s in 'stop kern:|4712' 'schreiben:|' 'stop kern,restart kern:4711|4711'; do
+  neu wechsel2; lauf install_kern; echo 4712 > "$K/chat"; tr , '\n' <<<"${s%%:*}" > "$K/stoer"
+  lauf install_kern '! grep -qx schreiben "$K/stoer" || chown() { return 1; }'; eq "KN.anderes-konto-scheitert (${s%%:*})" "0|${s#*:}" "$rc|$(konto)"; rm -r "$K"
+done
+# Auch ohne Wechsel: Ohne kern.env sähe niemand mehr, welches Konto der Prozess kennt.
+neu schreiben; lauf install_kern; echo LLM_GATEWAY_KEEPALIVE_HOURS=24 >> "$K/gw/gateway.env"; lauf install_kern 'chown() { return 1; }'
+eq KN.nicht-geschrieben-haelt-an '0|stop kern||' "$rc|$(log)|$(konto)"; lauf install_kern; eq KN.nicht-geschrieben-nachgeholt '0|4711|4711' "$rc|$(konto)"
+# Getrennt, während die Übernahme von n8n läuft: Das eben gelesene Konto gilt nicht mehr.
+neu mitten; lauf install_kern; umzug daily; lauf install_kern '_upg_drain() { : > "$K/chat"; _kern_let_go; }'
+eq KN.getrennt-waehrend-der-uebernahme '0||' "$rc|$(konto)"
+
+# --- (d) Umzug: Reihenfolge, Hinweise je Chat, jeder Schritt einmal gescheitert ---
+SOLL='stop n8n,ablaufen,tg 101 Erste Karte,tg 102 Zweite Karte,start n8n,uebernehmen [{"keys":["alpha.daily"],"takeover":true}]'
+neu umzug; lauf install_kern; umzug daily; lauf install_kern
+eq KN.umzug-reihenfolge "$SOLL,stop kern,up kern" "$(log)"; eq KN.umzug-ergebnis '0|alpha.daily|alpha|n8n-an' "$(frei)"
+lauf install_kern; eq KN.umzug-nur-einmal '0|up kern' "$rc|$(log)"
+umzug daily,abend; lauf install_kern
+eq KN.nur-neuer-zeitplan 'stop n8n,start n8n,uebernehmen [{"keys":["alpha.abend"],"takeover":true}],stop kern,up kern' "$(log)"
+for s in 'stop n8n' ablaufen bereit uebernehmen; do
+  neu "umzug-${s// /-}"; umzug daily; echo "$s" > "$K/stoer"; lauf install_kern
+  eq "KN.umzug-scheitert ($s)" '1|||n8n-an' "$(frei)"
+  : > "$K/stoer"; lauf install_kern; eq "KN.umzug-nachgeholt ($s)" '0|alpha.daily|alpha|n8n-an' "$(frei)"
+done
+neu drain; umzug daily; lauf install_kern '_upg_drain() { echo "warten $N8N_PORT" >> "$K/log"; }'
+eq KN.laufende-laeufe-zuerst 'warten 5678,stop n8n' "$(head -n2 "$K/log" | paste -sd,)"
+
+# --- (c) Freigabe der Zeitpläne, (i) n8n antwortet nicht klar ---
+frei_fall() {   # frei_fall <fall> <soll rc|frei> <zeitplan der Version> <vorbereitung>
+  neu "frei"; umzug daily; version "$3"; eval "$4"; lauf install_kern
+  eq "KN.frei-$1" "$2" "$rc|$(env_wert KERN_CRONS_READY)"; rm -r "$K"
+}
+frei_fall 404 '0|alpha.daily' alpha.daily :
+frei_fall 200 '1|' alpha.daily 'echo 200 > "$K/n8n/wf-daily"'
+frei_fall 500 '1|' alpha.daily 'echo 500 > "$K/n8n/wf-daily"'
+frei_fall keine-antwort '1|' alpha.daily 'echo 000 > "$K/n8n/wf-daily"'
+frei_fall kein-schluessel '1|' alpha.daily 'sed -i /^N8N_API_KEY=/d "$K/etc/core.env"'
+# Zwei Abläufe wurden zu einem Zeitplan: Erst wenn beide weg sind, ist er frei.
+# shellcheck disable=SC2329  # frei_fall ruft sie per eval
+zwei() { sed -i 's/"list":\[/&{"id":"wf-alt","name":"agent.alpha.cron_alt","kern_cron":"alpha.daily"},/' "$T/packages/alpha/manifest.json"; }
+frei_fall zwei-404-200 '1|' alpha.daily 'zwei; echo 200 > "$K/n8n/wf-daily"'
+frei_fall zwei-500-404 '1|' alpha.daily 'zwei; echo 500 > "$K/n8n/wf-alt"'
+frei_fall zwei-404-404 '0|alpha.daily' alpha.daily zwei
+frei_fall ohne-grabstein '1|' alpha.fremd :
+frei_fall nie-in-n8n '0|alpha.neu' alpha.neu :
+frei_fall ablauf-noch-im-paket '1|' alpha.daily 'touch "$T/packages/alpha/workflows/Ab12-agent.alpha.cron_daily.json"'
+frei_fall paket-nicht-da '0|' beta.daily :
+neu aussetzer; umzug daily; lauf install_kern; umzug daily,abend; printf 500 | tee "$K/n8n/wf-daily" > "$K/n8n/wf-abend"; lauf install_kern
+eq KN.aussetzer-behaelt-alten '1|alpha.daily' "$rc|$(env_wert KERN_CRONS_READY)"
+echo 200 > "$K/n8n/wf-daily"; lauf install_kern; eq KN.wieder-da-sperrt '1|' "$rc|$(env_wert KERN_CRONS_READY)"
+
+# --- (k) Update-Sperre, _pkg_kern_sync scheitert nie ---
+neu sperre; lauf _pkg_kern_sync 'flock() { echo "flock $*" >> "$K/log"; return 1; }'
+eq KN.sperre-belegt '0|flock -w 30 9|0' "$rc|$(log)|$(find "$K/kern" -type f | wc -l)"
+umzug daily; echo gesundheit > "$K/stoer"; lauf '_pkg_kern_sync; [ "${LIFEAGENTS_UPDATE_LOCK_HELD:-0}" = 0 ]'
+eq KN.abgleich-nie-fatal 0 "$rc"; sagt KN.abgleich-sagt-es 'lifeagents doctor'
+
+neu sperre2; lauf install_kern; lauf _pkg_kern_sync 'flock() { return 1; }'; eq KN.sperre-belegt-laeuft-weiter '0||4711' "$rc|$(log)|$(env_wert OWNER_CHAT_ID)"
+
+# --- Wer den Abgleich ruft ---
+ruft() {   # ruft <befehl> <mal> [vorher]
+  neu ruft; lauf "$1" "_pkg_resolve_env() { :; }; _pkg_kern_sync() { echo abgleich >> \"\$K/log\"; }; ${3:-}"
+  eq "KN.ruft-abgleich ($1, $2)" "0|$2" "$rc|$(grep -c abgleich "$K/log")"; rm -r "$K"
+}
+ruft _pkg_menus_flush 1
+ruft _pkg_refresh_surfaces 1
+ruft _pkg_refresh_surfaces 0 LIFEAGENTS_MENU_DEFER=1
+ruft 'pkg_cmd_reconfigure alpha' 1 '_pkg_psql_scalar() { echo active; }; for f in ui_interactive ensure_lifeagents_dir _pkg_secrets_wizard inject_package_credentials; do eval "$f() { :; }"; done; N8N_API_KEY=x'
+# lifeagents.tpl selbst; jede Bibliothek nennt nur ihren Namen, die Befehle dahinter tun nichts.
+arm() { : > "$K/log"; bash "$K/cli" "$@" > "$K/out" 2>&1; rc=$?; }
+neu arme; mkdir -p "$K/provisioning/lib"; sed "s|@@LIBDIR@@|$K|g" "$ROOT/provisioning/templates/lifeagents.tpl" > "$K/cli"
+for f in "$ROOT"/provisioning/lib/*.sh; do echo "echo ${f##*/} >> \"\$K/log\"" > "$K/provisioning/lib/${f##*/}"; done
+echo 'for f in pkg_lifecycle reconfigure_cli household_cli backup_cli _bkp_restore_parts; do eval "$f() { echo befehl >> \"\$K/log\"; }"; done' >> "$K/provisioning/lib/common.sh"
+echo '_pkg_kern_sync() { echo abgleich >> "$K/log"; }' >> "$K/provisioning/lib/install_kern.sh"
+for s in package reconfigure household backup; do arm "$s"; eq "KN.cli-kennt-den-dienst ($s)" '0|install_kern.sh befehl ' "$rc|$(grep -xE 'install_kern.sh|befehl|abgleich' "$K/log" | tr '\n' ' ')"; done
+# Der Restore mit dem echten backup_cli.sh: Der Abgleich kommt nach Daten und Zugängen, auf jedem Weg, und nur nach einem echten Restore.
+# hand-injected: config_cli.sh lädt als letzte und ersetzt Entschlüsseln, Datenbank und Paket-Schleife.
+cp "$ROOT"/provisioning/lib/{common,runtime,reach,pkg_text,backup_snapshot,backup_cli}.sh "$K/provisioning/lib/"
+mkdir "$K/bundle"; echo '{"bundle_format":2,"packages":[],"parts":["access"]}' > "$K/bundle/manifest.json"; echo '{}' > "$K/bundle/shared.json"; : > "$K/bundle/data.dump"
+tar -czf "$K/bundle.nla.enc" -C "$K/bundle" .
+cat > "$K/provisioning/lib/config_cli.sh" <<'STUB'
+merk() { echo "$1" >> "$K/log"; }
+for f in require_cmd ensure_gum _bkp_require_pg _bkp_deferred_tables _bkp_skip_tables _bkp_col_changes _bkp_keep_sequences _bkp_rewrite_copies \
+  _bkp_filtered _bkp_converge _bkp_access_inject _pkg_menus_defer pg_su_stdin; do eval "$f() { :; }"; done
+ui_interactive() { [ -n "${MENUE+x}" ]; }; ui_choose() { echo "$MENUE"; }; backup_cmd_key() { merk blatt; }
+gpg_sym_decrypt_any() { cp "$1" "$2"; }; _bkp_schema_check() { : > "$1/sc.bundle"; }; _bkp_bulk_tables() { echo alpha.x; }; _bkp_has_data() { return 1; }
+_bkp_psql_scalar() { case "$1" in *own_rows*) echo f ;; esac; }; _bkp_tx_state() { echo committed; }
+_pkg_menus_flush() { merk pakete; }; pg_su_psql() { cat > /dev/null; merk daten; }; _bkp_access_write_env() { merk zugaenge; _BKP_ACCESS_FAILED=0; }
+STUB
+export BACKUP_STATE_FILE="$K/state" BACKUP_RESTORE_LOCK="$K/rlock" LIFEAGENTS_LOG_DIR="$K" LIFEAGENTS_UPDATE_LOCK="$K/sperre" N8N_ENV_FILE="$K/etc/n8n.env"
+for s in '--yes:pakete,daten,zugaenge,abgleich' '--yes --detach --json:pakete,daten,zugaenge,abgleich' '--yes --parts:zugaenge,abgleich' '--plan --json:'; do
+  read -ra a <<<"${s%%:*}"; rm -f "$K/state"; arm backup restore "$K/bundle.nla.enc" "${a[@]}"
+  case "$s" in *--detach*) for _ in $(seq 100); do ! grep -q '^LAST_RESTORE_OK=.' "$K/state" || break; sleep 0.1; done ;; esac
+  eq "KN.restore-gleicht-zuletzt-ab (${s%%:*})" "0|${s#*:}" "$rc|$(grep -v '\.sh$' "$K/log" | paste -sd,)"
+done
+for s in key:blatt help: :; do MENUE="${s%:*}" arm backup; eq "KN.menue-ohne-restore-gleicht-nicht-ab (${s%:*})" "0|${s#*:}" "$rc|$(grep -v '\.sh$' "$K/log" | paste -sd,)"; done
+
+# --- kern_doctor ---
+doc() { lauf kern_doctor "${3:-}"; eq "KD.$1" "0|$2" "$rc|$(sed 's/ — .*//; s/ Diagnose:.*//' "$K/out" | tr '\t\n' ' ,')"; }
+OK='pass Dienst kern Health OK,'
+neu doctor; : > "$K/chat"; doc ungekoppelt 'pass Dienst kern wartet auf das Koppeln,'
+umzug daily; doc ungekoppelt-gebraucht 'red Dienst kern wartet auf das Koppeln,'
+neu doctor1; lauf install_kern
+for s in '' 4712; do echo "$s" > "$K/chat"; doc "getrennt ($s)" 'warn Dienst kern kennt noch das getrennte Telegram-Konto,'; done
+neu doctor2; doc keine-env 'warn Dienst kern wartet, kern.env fehlt,'
+lauf install_kern; doc gesund "$OK"
+rm "$K/an/kern"; doc steht 'warn Dienst kern läuft nicht.,'; echo 4711 > "$K/an/kern"
+echo gesundheit > "$K/stoer"; doc stumm 'warn Dienst kern antwortet nicht.,'
+umzug daily; doc stumm-gebraucht 'red Dienst kern antwortet nicht.,'; : > "$K/stoer"
+doc zeitplan-fehlt "${OK}red Zeitplan alpha.daily läuft nirgends,"
+echo 200 > "$K/n8n/wf-daily"; doc zeitplan-noch-in-n8n "${OK}red Zeitplan alpha.daily läuft nicht im Kern,"
+echo '{"ok":true,"problems":2,"cron_keys":[{"key":"alpha.daily","enable_key":"daily"}]}' > "$K/health.json"
+doc doppelt "${OK}warn Dienst kern meldet 2 Problem(e) beim Start.,red Zeitplan alpha.daily läuft doppelt, im Dienst kern und in n8n,"
+echo 500 > "$K/n8n/wf-daily"; sed -i 's/"problems":2/"problems":0/' "$K/health.json"
+doc nicht-geprueft "${OK}warn Zeitplan alpha.daily: nicht geprüft, ob er auch in n8n läuft (keine klare Antwort von n8n),"
+rm "$K/n8n/wf-daily"
+echo '{"crons":[{"key":"alpha.daily","enabled":true,"ok":false,"error_code":"timeout"},{"key":"alpha.aus","enabled":false,"ok":false},{"key":"alpha.immer","enabled":null,"ok":true}],"failed_recent":3,"running_over_1h":1}' > "$K/status.json"
+doc letzter-lauf "${OK}warn Zeitplan alpha.daily: letzter Lauf gescheitert (timeout),warn Dienst kern: 3 Läufe zuletzt gescheitert,warn Dienst kern: 1 Läufe dauern schon über eine Stunde,"
+eq KD.schalter-gehen-mit "SELECT core.fn_kern_status('{\"keys\":[{\"key\":\"alpha.daily\",\"enable_key\":\"daily\"}]}'::jsonb)" "$(cat "$K/status.sql")"
+neu doctor3; lauf install_kern; sed -i 's/^KERN_SECRET=.*/KERN_SECRET=test-anders/' "$K/etc/core.env"
+doc geheimnis-anders "red KERN_SECRET in kern.env weicht von core.env ab,$OK"
+if grep -qE 'test-(kern|anders)' "$K/out"; then fail KD.geheimnis-nie-genannt "$(cat "$K/out")"; else pass KD.geheimnis-nie-genannt; fi
+sed -i /^KERN_SECRET=/d "$K/etc/core.env"; doc geheimnis-fehlt "red KERN_SECRET fehlt in core.env,$OK"
+
+# --- lifeagents runs ---
+ID=00000000-0000-4000-8000-000000000001
+LAUF="\"run_id\":\"$ID\",\"kind\":\"agent\",\"name\":\"alpha\",\"state\":\"failed\",\"error_code\":\"timeout\",\"started_at\":\"2026-01-02T03:04:05+01:00\",\"ms\":1540,\"parent_run_id\":null"
+neu runs; echo "{\"ok\":true,\"runs\":[{$LAUF}]}" > "$K/runs.json"; lauf 'runs_cli --errors -n 50'
+eq KR.liste "$ID  2026-01-02 03:04  agent  alpha                         failed   1.5 s      timeout" "$(cat "$K/out")"
+eq KR.liste-frage '{"limit":50,"errors":true}' "$(cat "$K/runs.p")"
+lauf 'runs_cli --json'; eq KR.json "$(cat "$K/runs.json")" "$(cat "$K/out")"
+eq KR.standard '{"limit":20,"errors":false}' "$(cat "$K/runs.p")"
+printf '{"ok":true,"run":{%s,"task":"Hallo\\u001b[2J\\u009b2J","output":null},"steps":[{"seq":1,"kind":"tool","name":"lesen","ok":false,"code":"kaputt","ms":240,"input_tokens":null,"output_tokens":null,"content":{"a":1}}]}\n' "$LAUF" > "$K/runs.json"
+lauf "runs_cli $ID --content"; eq KR.ein-lauf-frage "{\"run_id\":\"$ID\",\"content\":true}" "$(cat "$K/runs.p")"
+for s in 'Auftrag: Hallo[2J2J' 'lesen                         gescheitert  0.2 s' '{"a":1}'; do sagt "KR.ein-lauf ($s)" "$s"; done
+echo '{"ok":false,"error":"unknown_run"}' > "$K/runs.json"; lauf "runs_cli $ID"; eq KR.unbekannt 1 "$rc"; sagt KR.unbekannt-sagt-es 'Diesen Lauf gibt es nicht.'
+for s in "\"x' OR 1=1\"" '-n 0' '-n 201' -n --content --falsch; do rm -f "$K/runs.p"; lauf "runs_cli $s"; eq "KR.abgelehnt ($s)" '1|' "$rc|$(cat "$K/runs.p" 2>/dev/null)"; done
+
+exit "$fails"

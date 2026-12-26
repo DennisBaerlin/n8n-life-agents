@@ -1,0 +1,335 @@
+# install_kern.sh — den Dienst kern (provisioning/kern: Agenten, Karten und Zeitpläne ohne n8n) auf diesem Gerät abgleichen.
+# Gesourct von provision.sh, doctor.sh und lifeagents.tpl. Für andere Dateien: install_kern, kern_required, _pkg_kern_sync, kern_doctor.
+#
+# Zwei Listen verhindern doppelte Zeitpläne: KERN_CRONS (compose.yml) sagt, was diese Version erlaubt; KERN_CRONS_READY (kern.env, von
+# hier) sagt, was auf diesem Gerät frei ist: Paket installiert und n8n-Fassung nachweislich weg. Es läuft nur die Schnittmenge.
+#
+# Nie fatal: Solange kein Paket im Dienst läuft, darf sein Ausfall kein Update abbrechen. provision.sh ruft `install_kern || …`, das
+# schaltet set -e in allem hier ab: Jeder Schritt prüft seine Rückgabe selbst. Der Aufrufer braucht pipefail (rt_service_env).
+
+# Dienstname wie in svc_service (runtime.sh).
+KERN_UNIT_NAME="lifeagents-kern"
+# Port fest, wie in compose.yml und provisioning/kern/src/config.ts.
+KERN_PORT=8095
+# Baum, aus dem diese Datei stammt: im Installer der des Abbilds, in der CLI der gespiegelte. Nicht _pkg_dir: Vor install_cli zeigt das
+# noch auf den alten Baum.
+KERN_TREE="${KERN_TREE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+KERN_MODULES_SRC="${KERN_MODULES_SRC:-/opt/lifeagents/kern_modules}"
+
+_kern_sql() { pg_su_psql -v ON_ERROR_STOP=1 -X -tA -d "${N8N_DB_NAME:-n8n}" -c "$1"; }
+_kern_installed() { _kern_sql "SELECT package FROM core.package_registry WHERE status IN ('active','inactive') ORDER BY 1"; }
+
+# _kern_moved <pakete…> -> Komma-Liste der Pakete, die im Dienst kern laufen.
+_kern_moved() {
+  local p out=''
+  for p in "$@"; do
+    if jq -e '.runtime == "kern"' "$KERN_TREE/packages/$p/manifest.json" >/dev/null 2>&1; then out="${out:+$out,}$p"; fi
+  done
+  printf '%s' "$out"
+}
+# _kern_minus <liste> <liste> -> Einträge der ersten Komma-Liste, die in der zweiten fehlen.
+_kern_minus() {
+  local x out=''
+  for x in ${1//,/ }; do [[ ",$2," == *",$x,"* ]] || out="${out:+$out,}$x"; done
+  printf '%s' "$out"
+}
+# _kern_chat -> Telegram-Konto des Owners, leer = nicht gekoppelt; rc 1 = Datenbank nicht lesbar (_owner_chat_id_db verschluckt das).
+_kern_chat() {
+  local c; c="$(_owner_chat_id_db)"
+  if [ -z "$c" ]; then _kern_sql 'SELECT 1' >/dev/null 2>&1 || return 1; c="$(_owner_chat_id_db)"; fi
+  printf '%s' "$c"
+}
+_kern_env_old() { read_env_value "$LA_KERN_DIR/kern.env" "$1" || true; }
+
+# kern_required — 0 = ein Ausfall zählt: KERN_CRONS ist nicht leer oder ein installiertes Paket läuft im Dienst. Ist die Datenbank nicht
+#   lesbar, zählt jedes Paket des Baums.
+kern_required() {
+  local crons pkgs
+  lifeagents_db_name >/dev/null
+  if crons="$(rt_service_env kern KERN_CRONS)" && [ -n "$crons" ]; then return 0; fi
+  pkgs="$(_kern_installed 2>/dev/null)" || pkgs="$(cd "$KERN_TREE/packages" && printf '%s\n' */ | tr -d /)"
+  # shellcheck disable=SC2086  # Paketnamen, ein Wort je Zeile
+  [ -n "$(_kern_moved $pkgs)" ]
+}
+# _kern_off — der Dienst vergisst sein Telegram-Konto: anhalten, kern.env weg. Geht der Stopp nicht (er braucht eine lesbare compose.yml),
+#   startet er ohne die Datei neu und wartet nur noch. rc 1 = beides ging nicht: kern.env bleibt, nur an ihr erkennen es doctor und der
+#   nächste Lauf.
+_kern_off() {
+  local f="$LA_KERN_DIR/kern.env"
+  kern_stop
+  if svc_is_active "$KERN_UNIT_NAME"; then
+    mv -f "$f" "$f.off" 2>/dev/null
+    if ! svc_restart "$KERN_UNIT_NAME" 2>/dev/null; then
+      mv -f "$f.off" "$f" 2>/dev/null
+      warn "Dienst kern ließ sich nicht anhalten — er schickt vielleicht weiter an das getrennte Telegram-Konto. 'lifeagents update' erneut starten."
+      return 1
+    fi
+  fi
+  rm -f "$f" "$f.off"
+}
+# _kern_unpaired — kein Owner gekoppelt: rc wie install_kern.
+_kern_unpaired() { _kern_off || { ! kern_required; return; }; log "Dienst kern startet nach dem Koppeln."; }
+# _kern_let_go — nennt kern.env ein anderes Telegram-Konto als die Datenbank, geht der Dienst aus: Er schickte sonst weiter an das getrennte
+#   Konto. Für alle Wege, auf denen der volle Abgleich ausfällt; ohne lesbare Datenbank passiert nichts.
+_kern_let_go() {
+  local old chat; old="$(_kern_env_old OWNER_CHAT_ID)"
+  [ -n "$old" ] && chat="$(_kern_chat)" && [ "$chat" != "$old" ] || return 0
+  _kern_off
+}
+_kern_skip() { warn "$1"; _kern_let_go; ! kern_required; }
+
+# _kern_sync — Code, Definitionen und npm-Pakete nach $LA_KERN_DIR; Überzähliges geht, sonst lebte ein entferntes Werkzeug weiter.
+#   rc 1 = Fehler. Jede Änderung hinterlässt restart.pending: Scheitert ein späterer Schritt, holt der nächste Lauf den Neustart nach.
+_kern_sync() {
+  local dst="$LA_KERN_DIR" want have f
+  local rx='(provisioning/kern/(package\.json|src/.+)|packages/[^/]+/(manifest\.json|kern/.+|onboarding/sections\.json)|packages/core/build/(cards/emoji\.txt|stickers/[^/]+\.webp))'
+  want="$(cd "$KERN_TREE" && find provisioning/kern packages -regextype posix-extended -type f -regex "$rx" | LC_ALL=C sort)" || return 1
+  [[ $'\n'"$want"$'\n' == *$'\nprovisioning/kern/src/main.ts\n'* ]] || return 1
+  install -d -m 0755 "$dst" "$dst/provisioning" "$dst/packages" || return 1
+  while IFS= read -r f; do
+    cmp -s "$KERN_TREE/$f" "$dst/$f" && continue
+    : > "$dst/restart.pending" && install -D -m 0644 "$KERN_TREE/$f" "$dst/$f" || return 1
+  done <<<"$want"
+  have="$(cd "$dst" && find provisioning packages ! -type d | LC_ALL=C sort)" || return 1
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    : > "$dst/restart.pending" && rm -f -- "$dst/$f" || return 1
+  done <<<"$(LC_ALL=C comm -13 <(printf '%s\n' "$want") <(printf '%s\n' "$have"))"
+  find "$dst/provisioning" "$dst/packages" -mindepth 1 -type d -empty -delete || return 1
+  # Die Sperrdatei liegt im Ordner selbst: Das Umbenennen setzt beide zugleich.
+  if ! cmp -s "$KERN_MODULES_SRC/package-lock.json" "$dst/node_modules/.kern-lock.json"; then
+    : > "$dst/restart.pending" && rm -rf "$dst/node_modules.new" \
+      && cp -R "$KERN_MODULES_SRC/node_modules" "$dst/node_modules.new" \
+      && cp "$KERN_MODULES_SRC/package-lock.json" "$dst/node_modules.new/.kern-lock.json" \
+      && chmod -R a+rX "$dst/node_modules.new" && rm -rf "$dst/node_modules" && mv "$dst/node_modules.new" "$dst/node_modules" || return 1
+  fi
+}
+
+# _kern_n8n_code <id> -> HTTP-Code von GET /api/v1/workflows/<id>; leer = keine Antwort oder kein Schlüssel.
+_kern_n8n_code() {
+  local key code
+  key="${N8N_API_KEY:-$(read_env_value "$(lifeagents_env_file core)" N8N_API_KEY || true)}"
+  [ -n "$key" ] || return 0
+  code="$(n8n_api_curl "$key" "${N8N_URL:-http://127.0.0.1:${N8N_PORT:-5678}}/api/v1/workflows/$1" -sS --max-time 10 -o /dev/null -w '%{http_code}' 2>/dev/null || true)"
+  printf '%s' "${code#000}"
+}
+# _kern_n8n_state <pkg>.<cron> -> wo die n8n-Fassung eines Zeitplans steht: weg | da | unklar (keine klare Antwort) | nie (gab es nicht,
+#   retired_workflows.kern_new) | unbekannt (kein Grabstein nennt ihn).
+_kern_n8n_state() {
+  local mf="$KERN_TREE/packages/${1%%.*}" ids id state=weg
+  if compgen -G "$mf/workflows/*.cron_${1#*.}.json" >/dev/null; then printf da; return 0; fi
+  mf="$mf/manifest.json"
+  ids="$(jq -r --arg k "$1" '(.retired_workflows.list // [])[] | select(.kern_cron == $k) | .id' "$mf" 2>/dev/null || true)"
+  if [ -z "$ids" ]; then
+    if jq -e --arg k "$1" '(.retired_workflows.kern_new // []) | any(. == $k)' "$mf" >/dev/null 2>&1; then printf nie; else printf unbekannt; fi
+    return 0
+  fi
+  for id in $ids; do
+    case "$(_kern_n8n_code "$id")" in 404) ;; 200) printf da; return 0 ;; *) state=unklar ;; esac
+  done
+  printf '%s' "$state"
+}
+
+# _kern_cron_gate — setzt KERN_READY und KERN_BLOCKED aus $crons und $installed (install_kern). Im Zweifel startet ein neuer Zeitplan nicht.
+#   Ein schon freigegebener bleibt es ohne klare Antwort: Seine n8n-Fassung war nachweislich weg, zurück bringt sie nur der Rückweg, und
+#   der löscht kern.env. Sonst schaltete ein Aussetzer von n8n alle umgezogenen Zeitpläne ab.
+_kern_cron_gate() {
+  local key state old; old="$(_kern_env_old KERN_CRONS_READY)"
+  KERN_READY='' KERN_BLOCKED=''
+  for key in ${crons//,/ }; do
+    [[ $'\n'"$installed"$'\n' == *$'\n'"${key%%.*}"$'\n'* ]] || continue
+    state="$(_kern_n8n_state "$key")"
+    if [ "$state" = unklar ] && [[ ",$old," == *",$key,"* ]]; then
+      warn "Zeitplan ${key}: n8n gab keine klare Antwort — er bleibt im Dienst kern."; state=weg
+    fi
+    case "$state" in
+      weg|nie) KERN_READY="${KERN_READY:+$KERN_READY,}$key" ;;
+      *) KERN_BLOCKED="${KERN_BLOCKED:+$KERN_BLOCKED,}$key" ;;
+    esac
+  done
+}
+
+# _kern_tell <messages> — die Hinweise aus agent.fn_expire_n8n_cards senden (Text fertig übersetzt), je Chat einmal.
+_kern_tell() {
+  local row token; token="$(owner_tg_token)"
+  while IFS= read -r row; do
+    [ -n "$row" ] || continue
+    tg_api_curl "$token" sendMessage -fsS --max-time 20 -o /dev/null --data-urlencode "chat_id=$(jq -r .chat_id <<<"$row")" \
+      --data-urlencode "text=$(jq -r .text <<<"$row")" >/dev/null 2>&1 || warn "Ein Hinweis auf eine abgelaufene Karte ließ sich nicht senden."
+  done <<<"$(jq -c '.messages[]' <<<"$1")"
+}
+
+# _kern_takeover — was seit der vorigen kern.env dazukam, übernimmt der Dienst von n8n: Pakete ($moved) und Zeitpläne (KERN_READY).
+#   Dafür steht n8n einmal still: Ein gelöschter Zeitplan liefe sonst in seinem Speicher weiter, und alte Karten gäben noch frei. Ohne
+#   Neues bleibt n8n unberührt. Scheitert etwas, läuft n8n trotzdem wieder, das Neue bleibt gesperrt (rc 1), der nächste Lauf versucht es erneut.
+_kern_takeover() {
+  local keys pkgs res rc=0
+  keys="$(_kern_minus "$KERN_READY" "$(_kern_env_old KERN_CRONS_READY)")"
+  pkgs="$(_kern_minus "$moved" "$(_kern_env_old KERN_PACKAGES)")"
+  KERN_PACKAGES="$moved"
+  [ -n "$keys$pkgs" ] || return 0
+  log "Dienst kern übernimmt von n8n: ${pkgs}${pkgs:+${keys:+, }}${keys} — n8n hält dafür kurz an ..."
+  # Die CLI lädt upgrade_guard.sh nicht immer und setzt dann auch dessen Namen nicht.
+  : "${N8N_OWNER_ENV_FILE:=$(lifeagents_env_file core)}" "${N8N_PORT:=5678}"
+  if declare -F _upg_drain >/dev/null; then _upg_drain; fi
+  svc_stop n8n && ! svc_is_active n8n || rc=1
+  if [ "$rc" -eq 0 ] && [ -n "$pkgs" ]; then
+    if res="$(_kern_sql "SELECT agent.fn_expire_n8n_cards('{}'::jsonb)")"; then _kern_tell "$res"; else rc=1; fi
+  fi
+  svc_start n8n && wait_n8n_health || rc=1
+  if [ "$rc" -eq 0 ] && [ -n "$keys" ]; then
+    _kern_sql "SELECT core.fn_schedule_sync('$(jq -cn --arg k "$keys" '{keys: ($k | split(",")), takeover: true}')'::jsonb)" >/dev/null || rc=1
+  fi
+  [ "$rc" -ne 0 ] || return 0
+  KERN_READY="$(_kern_minus "$KERN_READY" "$keys")"; KERN_PACKAGES="$(_kern_minus "$moved" "$pkgs")"
+  if [ -n "$keys" ]; then KERN_BLOCKED="${KERN_BLOCKED:+$KERN_BLOCKED,}$keys"; fi
+  warn "Die Übernahme von n8n ist gescheitert — der nächste Lauf ('lifeagents update') versucht es erneut."
+  return 1
+}
+
+# _kern_env_take <datei> <name…> — vorhandene Werte an $out hängen, fehlende Namen an $missing (beide aus _kern_env_write).
+_kern_env_take() {
+  local f="$1" n v; shift
+  for n in "$@"; do
+    v="$(read_env_value "$f" "$n" || true)"
+    if [ -n "$v" ]; then out+="$n=$v"$'\n'; else missing="${missing:+$missing, }$n"; fi
+  done
+}
+# _kern_env_write — kern.env, nur mit den Namen von hier; rc 1 = nicht geschrieben. N8N_ENCRYPTION_KEY braucht der Dienst nicht. KERN_CRONS,
+#   KERN_AGENTS und KERN_INGRESS dürfen nie hinein: Die Schleife in compose.yml überschriebe damit den Stand der Version.
+_kern_env_write() {
+  local out='' missing='' core f="$LA_KERN_DIR/kern.env" gw p n v
+  core="$(lifeagents_env_file core)"
+  _kern_env_take "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_DATABASE DB_POSTGRESDB_USER DB_POSTGRESDB_PASSWORD
+  _kern_env_take "$core" ANTHROPIC_API_KEY TELEGRAM_BOT_TOKEN KERN_SECRET CORE_RO_PASSWORD CONTEXT_RO_PASSWORD
+  if [ -n "$missing" ]; then warn "Für den Dienst kern fehlen Angaben: ${missing}."; return 1; fi
+  _kern_env_take "$core" HOUSEHOLD_TIMEZONE
+  out+="OWNER_CHAT_ID=$chat"$'\n'
+  for p in $installed; do
+    [ "$p" != core ] || continue
+    # shellcheck disable=SC2046  # Namen von Einstellungen, ein Wort je Zeile
+    _kern_env_take "$(lifeagents_env_file "$p")" "${p^^}_RW_PASSWORD" "${p^^}_RO_PASSWORD" \
+      $(jq -r '(.credentials // {}) | to_entries[] | select(.key != "_comment") | (.value.env // {}) | keys[]' "$KERN_TREE/packages/$p/manifest.json" 2>/dev/null)
+  done
+  out+="KERN_CRONS_READY=$KERN_READY"$'\n'"KERN_PACKAGES=$KERN_PACKAGES"$'\n'
+  # Den Keep-Alive hat install_llm_gateway.sh schon geprüft; mit einem ungültigen Wert aus core.env startete der Dienst nicht.
+  # Test-Weiche: Beim Koppeln kennt nur gateway.env die Adressen der Attrappen. Im Zweifel nicht schreiben, sonst riefe ein Test-Verbund
+  # die echte Adresse.
+  gw="${LLM_GATEWAY_DIR:-/usr/local/lib/lifeagents-llm-gateway}/gateway.env"
+  [ -r "$gw" ] || { warn "Einstellungen des LLM-Gateways nicht lesbar (${gw})."; return 1; }
+  _kern_env_take "$gw" LLM_GATEWAY_KEEPALIVE_HOURS
+  for n in LLM_GATEWAY_UPSTREAM:KERN_MODEL_URL LLM_GATEWAY_TELEGRAM_API:TELEGRAM_API_URL; do
+    v="$(read_env_value "$gw" "${n%%:*}" || true)"
+    [ -n "$v" ] || continue
+    [[ "$v" =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]] || { warn "${n%%:*} in ${gw} ist keine Test-Adresse (http://127.0.0.1:<port>)."; return 1; }
+    out+="${n#*:}=$v"$'\n'
+  done
+  if printf '%s' "$out" | write_if_changed "$f" 0640 "root:${N8N_USER:-n8n}"; then : > "$LA_KERN_DIR/restart.pending"; fi
+  # Volle Platte oder fehlende Gruppe: Der Dienst geht aus. Liefe er ohne gültige Datei weiter, sähe niemand mehr, welches Konto er kennt.
+  [ "$(cat "$f" 2>/dev/null)"$'\n' = "$out" ] && [ "$(stat -c '%a %U:%G' "$f")" = "640 root:${N8N_USER:-n8n}" ] || { _kern_off; return 1; }
+}
+
+_kern_health_wait() {
+  local _
+  for _ in $(seq 1 "$1"); do
+    curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# install_kern — rc 0 = läuft oder darf noch nicht laufen; rc 1 = ein Paket braucht ihn, und er läuft nicht oder nicht vollständig.
+install_kern() {
+  local crons chat installed moved rc=0
+  lifeagents_db_name >/dev/null
+  crons="$(rt_service_env kern KERN_CRONS)" || { _kern_skip "Beschreibung des Dienstes kern nicht lesbar (compose.yml) — nichts geändert."; return; }
+  cmp -s "$KERN_TREE/provisioning/kern/package-lock.json" "$KERN_MODULES_SRC/package-lock.json" \
+    || { _kern_skip "Programm-Paket und Pakete des Dienstes kern passen nicht zusammen — 'lifeagents update' erneut starten."; return; }
+  chat="$(_kern_chat)" || { _kern_skip "Datenbank nicht lesbar — am Dienst kern nichts geändert."; return; }
+  [ -n "$chat" ] || { _kern_unpaired; return; }
+  installed="$(_kern_installed)" || { _kern_skip "Datenbank nicht lesbar — am Dienst kern nichts geändert."; return; }
+  # shellcheck disable=SC2086  # Paketnamen, ein Wort je Zeile
+  moved="$(_kern_moved $installed)"
+  _kern_sync || { _kern_skip "Dateien des Dienstes kern ließen sich nicht abgleichen (${LA_KERN_DIR})."; return; }
+  _kern_cron_gate
+  _kern_takeover || rc=1
+  # Noch einmal lesen: Die Übernahme dauert Minuten, und wer in der Zeit trennt, wartet nur 30 s auf die Sperre.
+  chat="$(_kern_chat)" || { _kern_skip "Datenbank nicht lesbar — Einstellungen des Dienstes kern nicht geändert."; return; }
+  [ -n "$chat" ] || { _kern_unpaired; return; }
+  # Vor dem Schreiben: Nennt kern.env erst das neue Konto, sieht nach einem gescheiterten Stopp niemand mehr, dass der Prozess das alte kennt.
+  _kern_let_go || { ! kern_required; return; }
+  _kern_env_write || { _kern_skip "Einstellungen des Dienstes kern nicht geschrieben (${LA_KERN_DIR}/kern.env)."; return; }
+  # Stopp und `up` statt enable_start_unit: `docker restart` übernähme eine geänderte compose.yml nicht, ein neues KERN_CRONS käme nie an.
+  if [ -e "$LA_KERN_DIR/restart.pending" ] || [ "${UPGRADE_ACTIVE:-0}" -eq 1 ]; then
+    kern_stop
+    ! svc_is_active "$KERN_UNIT_NAME" || { _kern_skip "Dienst kern ließ sich nicht neu starten — er läuft mit dem alten Stand."; return; }
+  fi
+  svc_up "$KERN_UNIT_NAME" || { _kern_skip "Dienst kern ließ sich nicht starten. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return; }
+  rm -f "$LA_KERN_DIR/restart.pending"
+  _kern_health_wait 60 || { _kern_skip "Dienst kern antwortet nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return; }
+  if [ -n "$KERN_BLOCKED" ]; then warn "Zeitpläne nicht freigegeben, sie laufen nicht im Dienst kern: ${KERN_BLOCKED//,/, }"; rc=1; fi
+  [ "$rc" -ne 0 ] || ok "Dienst kern Health OK (http://127.0.0.1:${KERN_PORT}/health)."
+  return "$rc"
+}
+
+# _pkg_kern_sync — install_kern für die CLI, immer rc 0. Mit Update-Sperre: Die Paket-Befehle nehmen selbst keine, und der Abgleich
+#   startete den Dienst sonst mitten in der Sicherung oder im Umbau eines Updates aus dem Chat.
+_pkg_kern_sync() {
+  _pkg_resolve_env
+  (
+    update_lock_acquire 30 || { _kern_let_go
+      warn "Dienst kern nicht abgeglichen: Gerade läuft ein Update (es holt das am Ende nach) oder eine Sicherung (dann danach 'lifeagents update')."; exit 0; }
+    install_kern
+  ) || warn "Dienst kern läuft nicht oder nicht vollständig — lifeagents doctor"
+}
+
+# kern_doctor -> Zeilen <pass|warn|red>\t<text> für doctor.sh; nur lesend, immer rc 0.
+kern_doctor() {
+  local bad=warn f="$LA_KERN_DIR/kern.env" secret chat health crons installed key state keys st
+  _kern_line() { printf '%s\t%s\n' "$1" "$2"; }
+  [ "$(id -u)" -eq 0 ] || { _kern_line warn "Dienst kern nicht geprüft (braucht root)"; return 0; }
+  lifeagents_db_name >/dev/null
+  if kern_required; then bad=red; fi
+  secret="$(read_env_value "$(lifeagents_env_file core)" KERN_SECRET || true)"
+  if [ -z "$secret" ]; then _kern_line red "KERN_SECRET fehlt in core.env — 'lifeagents update' erneut starten"
+  elif [ -s "$f" ] && [ "$(_kern_env_old KERN_SECRET)" != "$secret" ]; then
+    _kern_line red "KERN_SECRET in kern.env weicht von core.env ab — 'lifeagents update' erneut starten"
+  fi
+  if chat="$(_kern_chat)"; then
+    if [ -s "$f" ] && [ "$(_kern_env_old OWNER_CHAT_ID)" != "$chat" ]; then
+      _kern_line "$bad" "Dienst kern kennt noch das getrennte Telegram-Konto — 'lifeagents update' erneut starten"; return 0
+    fi
+    [ -n "$chat" ] || { _kern_line "${bad/warn/pass}" "Dienst kern wartet auf das Koppeln"; return 0; }
+  fi
+  [ -s "$f" ] || { _kern_line "$bad" "Dienst kern wartet, kern.env fehlt — 'lifeagents update' erneut starten"; return 0; }
+  rt_container_up "$LA_KERN_CONTAINER" || { _kern_line "$bad" "Dienst kern läuft nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0; }
+  health="$(curl -fsS --max-time 5 "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null)" \
+    || { _kern_line "$bad" "Dienst kern antwortet nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0; }
+  _kern_line pass "Dienst kern Health OK"
+  st="$(jq -r '.problems // 0' <<<"$health")"
+  [ "$st" = 0 ] || _kern_line warn "Dienst kern meldet ${st} Problem(e) beim Start. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"
+
+  keys="$(jq -r '.cron_keys[]?.key' <<<"$health")"
+  for key in $keys; do
+    state="$(_kern_n8n_state "$key")"
+    case "$state" in
+      da) _kern_line red "Zeitplan ${key} läuft doppelt, im Dienst kern und in n8n — 'lifeagents update' erneut starten" ;;
+      unklar) _kern_line warn "Zeitplan ${key}: nicht geprüft, ob er auch in n8n läuft (keine klare Antwort von n8n)" ;;
+    esac
+  done
+  crons="$(rt_service_env kern KERN_CRONS || true)"; installed="$(_kern_installed 2>/dev/null || true)"
+  for key in ${crons//,/ }; do
+    [[ $'\n'"$installed"$'\n' == *$'\n'"${key%%.*}"$'\n'* ]] || continue
+    [[ $'\n'"$keys"$'\n' != *$'\n'"$key"$'\n'* ]] || continue
+    if [ "$(_kern_n8n_state "$key")" = weg ]; then st='läuft nirgends'; else st='läuft nicht im Kern'; fi
+    _kern_line red "Zeitplan ${key} ${st} — 'lifeagents update' erneut starten"
+  done
+
+  st="$(jq -c '{keys: (.cron_keys // [])}' <<<"$health")"
+  if st="$(_kern_sql "SELECT core.fn_kern_status('${st}'::jsonb)" 2>/dev/null)"; then
+    jq -r '(.crons[] | select(.enabled != false and .ok == false) | "warn\tZeitplan \(.key): letzter Lauf gescheitert (\(.error_code // "ohne Code"))"),
+      (select(.failed_recent > 0) | "warn\tDienst kern: \(.failed_recent) Läufe zuletzt gescheitert — lifeagents runs --errors"),
+      (select(.running_over_1h > 0) | "warn\tDienst kern: \(.running_over_1h) Läufe dauern schon über eine Stunde — lifeagents runs")' <<<"$st"
+  else _kern_line warn "Dienst kern: Stand der Läufe nicht lesbar"; fi
+  return 0
+}

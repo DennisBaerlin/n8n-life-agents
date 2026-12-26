@@ -52,6 +52,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$LIB_DIR/install_llm_gateway.sh"   # lokaler LLM-Gateway: Prompt-Caching + Nutzungs-Messung (vor inject_credentials)
 # shellcheck source=lib/install_card_renderer.sh
 . "$LIB_DIR/install_card_renderer.sh"   # Bild-Maler der Bild-Karten (nie fail-closed: ohne ihn kommt die Text-Liste)
+# shellcheck source=lib/install_kern.sh
+. "$LIB_DIR/install_kern.sh"   # Dienst kern (provisioning/kern)
 # shellcheck source=lib/upgrade_guard.sh
 . "$LIB_DIR/upgrade_guard.sh"   # Versionswechsel auf Bestands-Instanzen: erst sichern, dann tauschen
 # shellcheck source=lib/master_swap.sh
@@ -447,10 +449,7 @@ main() {
   ui_step_done
 
   # --- owner bootstrap: owner-setup + API key + host-only RO-secrets + Telegram-Basis -------------
-  # n8n bootet in install_n8n im setup-pending-Zustand; der Owner wird hier via /rest/owner/setup
-  # eingerichtet (versions-stabil) und der API-Key aus der Session geminted. RO-Secrets sind host-only
-  # (core_ro/context_ro -> /etc/lifeagents/core.env); die Paket-Passwoerter mintet pkg_install_one.
-  # Der Pairing-Code kommt erst im gefuehrten Ende (owner_connect_guided).
+  # RO-Secrets sind host-only (core_ro/context_ro -> core.env); die Paket-Passwoerter mintet pkg_install_one.
   ui_step 'Zugänge einrichten' access
   N8N_URL="http://127.0.0.1:${N8N_PORT}"
   menus_defer_begin   # Befehlsmenue, Bot-Name und Knoepfe einmal am Ende (menus_flush), nicht nach jedem Paket
@@ -507,6 +506,7 @@ main() {
   fi
   rm -f -- "$WF_INDEX_FILE" ${WF_LIVE_FILE:+"$WF_LIVE_FILE"}
   menus_flush   # dazu der /help-Katalog fuer den Endstand der Paket-Schleife (refresh_capabilities_catalog)
+  install_kern || FAILED_PACKAGES="${FAILED_PACKAGES:+$FAILED_PACKAGES, }Dienst kern"
 
   ui_step 'Verwaltungsbefehl lifeagents einrichten' cli
   install_cli            # lifeagents-Admin-CLI nach /usr/local/bin + Provisioning-Baum spiegeln

@@ -990,7 +990,8 @@ pkg_cmd_reconfigure() {
   if [ -n "$_pw" ]; then eval "${up}_RO_PASSWORD=\$_pw; export ${up}_RO_PASSWORD"; fi
   _pkg_secrets_wizard "$pkg" "$envf" 1
   inject_package_credentials "$pkg"
-  ok "Paket '$pkg' rekonfiguriert — Credentials id-stabil aktualisiert (sofort wirksam, kein Redeploy)."
+  if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi
+  ok "Paket '$pkg' rekonfiguriert — Credentials id-stabil aktualisiert (gilt sofort)."
 }
 
 # --- activate / deactivate: reiner Runtime-Status-Flip (kein Redeploy, keine Daten geloescht) ------
@@ -1009,10 +1010,10 @@ _pkg_set_status() {
   return 0
 }
 
-# _pkg_menus_defer / _pkg_menus_flush — Menue, Bot-Name, Knoepfe und /help-Katalog einmal nach einer Paket-Schleife statt je Paket
+# _pkg_menus_defer / _pkg_menus_flush — Menue, Bot-Name, Knoepfe, /help-Katalog und der Dienst kern einmal nach einer Paket-Schleife statt je Paket
 #   (deploy_workflows.sh menus_defer_begin/menus_flush; ohne diese Datei im Lauf: no-op, jeder Statuswechsel setzt sofort).
 _pkg_menus_defer() { if declare -F menus_defer_begin >/dev/null; then menus_defer_begin; fi; return 0; }
-_pkg_menus_flush() { if declare -F menus_flush >/dev/null; then _pkg_resolve_env; menus_flush; fi; return 0; }
+_pkg_menus_flush() { if declare -F menus_flush >/dev/null; then _pkg_resolve_env; menus_flush; fi; if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi; return 0; }
 
 # _pkg_refresh_surfaces — /help-Katalog (seed_data.sh) + Telegram-Befehlsmenue (deploy_workflows.sh) nach
 # einem Paket-Statuswechsel neu setzen (beide zeigen nur aktive Pakete). Nie fatal; _pkg_resolve_env stellt
@@ -1022,6 +1023,7 @@ _pkg_refresh_surfaces() {
   _pkg_resolve_env
   if [ "${LIFEAGENTS_MENU_DEFER:-0}" != 1 ] && declare -F refresh_capabilities_catalog >/dev/null; then refresh_capabilities_catalog; fi
   if declare -F refresh_bot_command_menus >/dev/null; then refresh_bot_command_menus; fi
+  if [ "${LIFEAGENTS_MENU_DEFER:-0}" != 1 ] && declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi
   return 0
 }
 # Missing-Arg-Picker: der Statusfilter folgt der Verb-Semantik —
@@ -1089,7 +1091,7 @@ pkg_cmd_uninstall() {
 
   # 2) Reverse-Dep-Guard: kein aktives Paket darf <pkg> in requires fuehren (sonst risse der Abbau
   #    dessen Abhaengigkeit weg — apt/dpkg-rdepends-Muster).
-  local rd dependents esc="${pkg//\'/\'\'}"
+  local kern_lief=0 rd dependents esc="${pkg//\'/\'\'}"
   rd="$(_pkg_psql_scalar "SELECT (core.fn_pkg_reverse_deps(jsonb_build_object('package','${esc}')))::text")" \
     || die "Reverse-Dep-Pruefung (fn_pkg_reverse_deps) fehlgeschlagen."
   if ! printf '%s' "$rd" | jq -e '.ok == true' >/dev/null 2>&1; then
@@ -1126,6 +1128,7 @@ pkg_cmd_uninstall() {
     # Dependency-Check ist nur unter genau einer App-DB unkritisch. Ein fn-{ok:false} -> RAISE -> Rollback,
     # nichts geloescht. (Kein CASE...1/0-Guard: ein konstantes 1/0 wird vom Planner gefaltet und faellt
     # immer, nicht nur im ELSE-Zweig.) DROP SCHEMA via format %I (pkg ist _pkg_name_ok-validiert).
+    if rt_container_running "$LA_KERN_CONTAINER"; then kern_lief=1; kern_stop; fi   # bei jedem Paket: ein Lauf griffe sonst in ein Schema, das gerade verschwindet
     if _pkg_psql_exec "
 DO \$do\$
 DECLARE r jsonb;
@@ -1145,6 +1148,7 @@ END
       [ -f "$_penv" ] && { rm -f "$_penv" && ok "Paket-Secrets ${_penv} entfernt."; }
       ok "Purge '$pkg' abgeschlossen: Schema + Rollen + Host-Daten + Secret-Datei entfernt, Registry dereg (atomar)."
     else
+      [ "$kern_lief" = 0 ] || kern_start
       die "Purge '$pkg' fehlgeschlagen — Transaktion zurueckgerollt, nichts geloescht."
     fi
   else
@@ -1156,6 +1160,7 @@ END
   fi
   # /help-Katalog + Telegram-Befehlsmenue ohne das entfernte Paket.
   _pkg_refresh_surfaces
+  [ "$kern_lief" = 0 ] || kern_start   # falls der Abgleich darin ausfiel; ein Update, das ihn schon anhielt, startet ihn selbst
   return 0
 }
 

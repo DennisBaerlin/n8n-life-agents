@@ -99,7 +99,8 @@ function rnd(n = 32) { return crypto.randomBytes(n).toString('base64url'); }
 // Umgebung für Kind-Prozesse: nur, was sie brauchen (der Wizard selbst hat keine Geheimnisse in seiner Env).
 function childEnv(extra) {
   const keep = ['PATH', 'LANG', 'LC_ALL', 'HOME', 'REPO_ROOT', 'LIFEAGENTS_LIB', 'LIFEAGENTS_TELEGRAM_API', 'LIFEAGENTS_RUNTIME',
-    'COMPOSE_PROJECT_NAME', 'COMPOSE_FILE', 'TZ'];
+    'COMPOSE_PROJECT_NAME', 'COMPOSE_FILE', 'TZ',
+    'LLM_GATEWAY_DIR'];   // install_kern liest nach dem Koppeln dort die Test-Adressen
   const env = {};
   for (const k of keep) if (process.env[k] !== undefined) env[k] = process.env[k];
   for (const k of Object.keys(process.env)) if (k.startsWith('LA_') || k.startsWith('WIZARD_FAKE_')) env[k] = process.env[k];
@@ -1487,4 +1488,4 @@ async function main() {
 }
 
 if (require.main === module) main();
-module.exports = { report };
+module.exports = { report, childEnv };

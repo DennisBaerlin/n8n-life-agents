@@ -158,6 +158,7 @@ household_cmd_unlink() {
   local again='Die Person kann per neuer Einladung wieder verbunden werden.'
   if _oc_open_owner_rows | cut -f2 | grep -qxF "$pid"; then again="Neu verbinden: lifeagents household pair-owner ${pid}"; fi
   ok "Telegram-ID von '${pid}' getrennt. ${again}"
+  if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi   # sonst schickte der Dienst kern weiter an das alte Konto
 }
 
 # --- block: unbekannten Anklopfer sperren --------------------------------------------------------

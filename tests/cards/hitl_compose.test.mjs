@@ -580,3 +580,13 @@ test('Bank-Zettel: nicht zugestellte Nachrichten gelten nicht als gesendet', () 
   assert.match(some[0].json.note, /2 of 3/);
   assert.match(none[0].json.note, /could not be delivered/);
 });
+
+test('Preis je Stueck unter 1: bis drei zaehlende Stellen, sonst wie jeder Betrag', () => {
+  const line = (value, unit) => compose(sum('book', { lines: [Object.assign({ label: 'zz.label.a', kind: 'money', value, currency: 'EUR' }, unit ? { unit: true } : {})] })).owner.parts.join('\n').replace(/\u00a0/g, ' ');
+  assert.match(line(0.00412, true), /0,00412 €/);
+  assert.match(line(0.0040000, true), /0,004 €/);
+  assert.match(line(0.5, true), /0,50 €/);
+  assert.match(line(12.4, true), /12,40 €/);
+  assert.match(line(0, true), /0,00 €/);
+  assert.match(line(0.00412, false), /0,00 €/);
+});

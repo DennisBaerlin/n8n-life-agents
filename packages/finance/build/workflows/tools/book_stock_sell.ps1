@@ -81,7 +81,7 @@ function Build-BookStockSell {
         (New-HitlLine 'finance.label.depot'         "$G.depot_label")
         (New-HitlLine 'finance.label.available'     "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$G.available_shares" -Digits -1) })
         (New-HitlLine 'finance.label.sell'          "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$W.shares" -Digits -1) })
-        (New-HitlLine 'finance.label.price'         "($E.effective.price_per_share || $W.price_per_share)" -Kind money -Currency "$G.currency")
+        (New-HitlLine 'finance.label.price'         "($E.effective.price_per_share || $W.price_per_share)" -Kind money -Unit -Currency "$G.currency")
         (New-HitlLine 'finance.label.order_fee'     "$E.effective.order_fee" -Kind money -Currency "$G.currency")
         (New-HitlLine 'finance.label.proceeds_net'  "$E.proceeds" -Kind money -Currency "$G.currency")
         (New-HitlLine 'core.label.date'             "$E.effective.transaction_date" -Kind date)

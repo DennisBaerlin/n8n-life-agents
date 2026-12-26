@@ -140,7 +140,7 @@ const accept = hasQuote && y.adoptable === true;
 const head = g.status === 'stale'
   ? U.fill(U.t('finance.dialog.price_gap_stale'), { name: g.name, account: g.account_label, feed: g.feed_symbol, date: { kind: 'date', value: g.price_as_of } })
   : U.fill(U.t('finance.dialog.price_gap_missing'), { name: g.name, account: g.account_label, feed: g.feed_symbol });
-const price = { kind: 'money', value: y.market_price, currency: y.currency };
+const price = { kind: 'money', value: y.market_price, currency: y.currency, unit: true };
 const footer = U.t('core.reminders.card_footer');
 const card = head + '\n\n' + U.fill(U.t('finance.dialog.price_gap_found'), { symbol: sym, listing: y.name || sym, exchange: y.exchange || '', price: price })
            + '\n\n' + footer;
@@ -233,7 +233,7 @@ const a = $('Accept?').first(0).json;
 const st = ($input.first().json || {}).st || {};
 const text = (st.price !== null && st.price !== undefined && st.status === 'ok')
   ? U.fill(U.t('finance.dialog.price_gap_applied'), { name: g.name, symbol: a.cand_symbol,
-      price: { kind: 'money', value: st.price, currency: st.price_currency }, date: { kind: 'date', value: st.price_as_of } })
+      price: { kind: 'money', value: st.price, currency: st.price_currency, unit: true }, date: { kind: 'date', value: st.price_as_of } })
   : U.fill(U.t('finance.dialog.price_gap_applied_noprice'), { name: g.name, symbol: a.cand_symbol });
 return [{ json: { text: text } }];
 '@) }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3220, -380); id = (New-Id); name = 'Compose applied' }

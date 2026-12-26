@@ -52,7 +52,7 @@ function Build-BookSavingsPlanExecution {
         (New-HitlLine 'finance.label.due_on'        "$P.due_date" -Kind date)
         (New-HitlLine 'finance.label.target_sum'    "$P.plan_amount" -Kind money -Currency "$P.currency")
         (New-HitlLine 'finance.label.shares_pieces' "$W.shares" -Kind number -Digits -1)
-        (New-HitlLine 'finance.label.price'         "$W.price_per_share" -Kind money -Currency "$P.currency")
+        (New-HitlLine 'finance.label.price'         "$W.price_per_share" -Kind money -Unit -Currency "$P.currency")
         (New-HitlLine 'finance.label.order_fee'     "($W.order_fee || 0)" -Kind money -Currency "$P.currency")
         (New-HitlLine 'finance.label.actual_cost'   "$D.total_cost" -Kind money -Currency "$P.currency")
         (New-HitlNote -Key 'finance.note.deviation_target' -If "($D.variance > 5)")

@@ -168,7 +168,7 @@ function Get-FinanceHitlLines {
                 (New-HitlLine 'finance.label.depot'              (& $need 'DepotLabel'))
                 (& $settle (& $need 'SettlementLabel') $null)
                 (New-HitlLine 'finance.label.pieces'             "$S.shares" -Kind number -Digits -1)
-                (New-HitlLine 'finance.label.price'              "$S.price_per_share" -Kind money -Currency $ccy)
+                (New-HitlLine 'finance.label.price'              "$S.price_per_share" -Kind money -Unit -Currency $ccy)
                 (New-HitlLine 'finance.label.order_fee'          "($S.order_fee || 0)" -Kind money -Currency $ccy)
             )
             if (-not $Import) {
@@ -204,7 +204,7 @@ function Get-FinanceHitlLines {
                 $symKey = "($quoteOk ? ($Y.exchange ? 'finance.tpl.quote_symbol_price_exchange' : 'finance.tpl.quote_symbol_price') : 'finance.tpl.quote_symbol_plain')"
                 $lines += (New-HitlLine 'finance.label.quote_symbol' $symKey -Kind tpl -Params @{
                     symbol   = "($S.provider_symbol || $sym)"
-                    price    = (New-HitlValue -Kind money -Value "$Y.market_price" -Currency "($Y.currency || $ccy)")
+                    price    = (New-HitlValue -Kind money -Unit -Value "$Y.market_price" -Currency "($Y.currency || $ccy)")
                     exchange = "$Y.exchange" })
             }
             $lines += (New-HitlLine 'core.label.date'            (& $need 'Date') -Kind date)

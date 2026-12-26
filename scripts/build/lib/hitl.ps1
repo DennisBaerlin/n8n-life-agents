@@ -98,7 +98,7 @@ function Assert-HitlCurrency([string]$Currency, [bool]$EurByModel, [string]$Ctx)
 function New-HitlValue {
     param([Parameter(Mandatory)][ValidateSet('text','money','date','number','enum','bool','language','key')][string]$Kind,
           [Parameter(Mandatory)][string]$Value, [string]$Currency, [switch]$EurByModel, [string]$Enum, [int]$Digits = 0,
-          [string]$Fallback)   # -Fallback (nur kind key): JS-Ausdruck, lesbarer Ersatz fuer einen Key ohne Katalogeintrag
+          [switch]$Unit, [string]$Fallback)   # -Fallback (nur kind key): JS-Ausdruck, lesbarer Ersatz fuer einen Key ohne Katalogeintrag
     if ($Fallback -and $Kind -ne 'key') { throw "New-HitlValue: -Fallback gibt es nur bei kind key" }
     $o = "{ kind: '$Kind', value: ($Value)"
     if ($Fallback) { $o += ", fallback: ($Fallback)" }
@@ -106,6 +106,7 @@ function New-HitlValue {
         if ($EurByModel -and -not $Currency) { $Currency = "'EUR'" }
         Assert-HitlCurrency $Currency $EurByModel.IsPresent 'New-HitlValue'
         $o += ", currency: ($Currency)"
+        if ($Unit) { $o += ', unit: true' }   # Preis je Stueck (core.fn_ui_money p_unit)
     }
     if ($Kind -eq 'number') { $o += ", digits: $Digits" }
     if ($Kind -eq 'enum')  { Assert-HitlEnumPrefix $Enum 'New-HitlValue'; $o += ", enum: '$Enum'" }
@@ -143,7 +144,7 @@ function New-HitlLine {
     param([Parameter(Mandatory)][string]$Label, [string]$Value = 'null',
           [ValidateSet('text','money','date','number','enum','bool','language','key','tpl','removed','list','heading')][string]$Kind = 'text',
           [string]$Currency, [switch]$EurByModel, [string]$Enum, [hashtable]$Params, [string]$If, [string]$IsDefault, [int]$Digits = 0,
-          [switch]$OmitEmpty)
+          [switch]$OmitEmpty, [switch]$Unit)
     $ctx = "New-HitlLine '$Label'"
     Assert-HitlKey $Label $ctx
     if ($OmitEmpty) {
@@ -162,6 +163,7 @@ function New-HitlLine {
             if ($EurByModel -and -not $Currency) { $Currency = "'EUR'" }
             Assert-HitlCurrency $Currency $EurByModel.IsPresent $ctx
             $o += ", currency: ($Currency)"
+            if ($Unit) { $o += ', unit: true' }
         }
         'number' { $o += ", digits: $Digits" }
         'enum'  { if (-not $Enum) { throw "${ctx}: kind enum braucht -Enum <prefix>" }; Assert-HitlEnumPrefix $Enum $ctx; $o += ", enum: '$Enum'" }

@@ -536,6 +536,8 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
   function open(target, reset) {
     if (!isTarget(target)) return;
     if (closeSheet) closeSheet();
+    // Doppeltipp: Die Zielseite ist schon offen, sonst laege sie zweimal im Verlauf
+    if (!reset && current && current.screen === target.screen && JSON.stringify(current.params) === JSON.stringify(target.params || {})) return;
     if (reset) stack = [];
     else if (current) stack.push(current);
     current = { screen: target.screen, params: (target.params && typeof target.params === 'object') ? target.params : {} };
@@ -871,7 +873,8 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
       box.appendChild(legend);
     }
     if (c.note) box.appendChild(el('div', 'cal-note', txt(R, c.note)));
-    const info = el('div', 'cal-dayinfo', c.hint ? txt(R, c.hint) : '');
+    const hint = c.hint ? txt(R, c.hint) : '';
+    const info = el('div', 'cal-dayinfo', hint);
     info.setAttribute('aria-live', 'polite');
     box.appendChild(info);
     const wd = [];
@@ -930,8 +933,16 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
         if (mk) legend.firstChild.firstChild.className = 'mark-bar cal-key st-' + stateOf(mk.state);
       }
     }
-    prev.addEventListener('click', () => { if (cur > 0) { cur--; render(); } });
-    next.addEventListener('click', () => { if (cur < months.length - 1) { cur++; render(); } });
+    // Der Text gehoert zum angetippten Tag, im neuen Monat ist keiner gewaehlt
+    function go(to) {
+      if (to < 0 || to >= months.length) return;
+      cur = to;
+      info.classList.remove('picked');
+      info.textContent = hint;
+      render();
+    }
+    prev.addEventListener('click', () => go(cur - 1));
+    next.addEventListener('click', () => go(cur + 1));
     render();
     return box;
   }

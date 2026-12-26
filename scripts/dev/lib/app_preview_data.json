@@ -416,14 +416,22 @@
                 { "label": { "kind": "tpl", "value": "finance.app.depot.d_avg_price", "params": {} }, "value": { "kind": "money", "value": 52.14, "currency": "EUR" } },
                 { "label": { "kind": "tpl", "value": "finance.app.depot.d_book_value", "params": {} }, "value": { "kind": "money", "value": 7560.00, "currency": "EUR" } }
               ] },
-            { "label": "Beispiel AG", "sub": null, "value": { "kind": "money", "value": 2000.00, "currency": "EUR" }, "gap": false, "progress": null, "target": null, "trend": null,
+            { "label": "Beispiel AG", "sub": null, "value": { "kind": "money", "value": 1000.00, "currency": "EUR" }, "gap": false, "progress": null, "target": null, "trend": null,
               "pill": { "state": "warn", "icon": "clock", "text": { "kind": "tpl", "value": "finance.app.depot.price_outdated", "params": {} } },
               "details": [
                 { "label": { "kind": "tpl", "value": "finance.app.depot.i_price_outdated", "params": { "date": { "kind": "date", "value": "2026-10-20" } } }, "value": null, "kind": "info" },
                 { "label": { "kind": "tpl", "value": "finance.app.depot.todo_price_outdated", "params": {} }, "value": null, "kind": "todo", "ask": { "kind": "tpl", "value": "finance.app.depot.ask_price_outdated", "params": { "name": "Beispiel AG" } } },
-                { "label": { "kind": "tpl", "value": "finance.app.depot.d_holding", "params": {} }, "value": { "kind": "tpl", "value": "finance.app.depot.d_holding_value", "params": { "shares": { "kind": "number", "value": 40, "digits": 0, "sign": false }, "price": { "kind": "money", "value": 50.00, "currency": "EUR" } } } },
+                { "label": { "kind": "tpl", "value": "finance.app.depot.d_holding", "params": {} }, "value": { "kind": "tpl", "value": "finance.app.depot.d_holding_value", "params": { "shares": { "kind": "number", "value": 20, "digits": 0, "sign": false }, "price": { "kind": "money", "value": 50.00, "currency": "EUR" } } } },
                 { "label": { "kind": "tpl", "value": "finance.app.depot.d_avg_price", "params": {} }, "value": { "kind": "money", "value": 47.50, "currency": "EUR" } },
-                { "label": { "kind": "tpl", "value": "finance.app.depot.d_book_value", "params": {} }, "value": { "kind": "money", "value": 1900.00, "currency": "EUR" } }
+                { "label": { "kind": "tpl", "value": "finance.app.depot.d_book_value", "params": {} }, "value": { "kind": "money", "value": 950.00, "currency": "EUR" } }
+              ] },
+            { "label": "Muster AG", "sub": null, "value": { "kind": "money", "value": 1000.00, "currency": "EUR" }, "gap": false, "progress": null, "target": null, "trend": null,
+              "pill": { "state": "neutral", "icon": "clock", "text": { "kind": "tpl", "value": "finance.app.depot.price_follows", "params": {} } },
+              "details": [
+                { "label": { "kind": "tpl", "value": "finance.app.depot.i_price_follows", "params": {} }, "value": null, "kind": "info" },
+                { "label": { "kind": "tpl", "value": "finance.app.depot.d_holding", "params": {} }, "value": { "kind": "tpl", "value": "finance.app.depot.d_holding_shares", "params": { "shares": { "kind": "number", "value": 100, "digits": 0, "sign": false } } } },
+                { "label": { "kind": "tpl", "value": "finance.app.depot.d_avg_price", "params": {} }, "value": { "kind": "money", "value": 9.00, "currency": "EUR" } },
+                { "label": { "kind": "tpl", "value": "finance.app.depot.d_book_value", "params": {} }, "value": { "kind": "money", "value": 900.00, "currency": "EUR" } }
               ] }
           ] },
         { "title": { "kind": "tpl", "value": "finance.app.depot.section", "params": { "name": { "kind": "account", "symbol": "💎", "badge": "KB", "name": "Krypto-Depot", "tap": "acem:107" } } }, "value": null, "empty": { "kind": "tpl", "value": "finance.app.depot.empty", "params": {} },

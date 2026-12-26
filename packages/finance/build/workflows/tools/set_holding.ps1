@@ -89,13 +89,13 @@ function Build-SetHolding {
         # nur wenn adoptable, sonst das Standard-Symbol des Tickers; den Kurs nur zu einem tatsaechlich gepruefen Symbol.
         (New-HitlLine 'finance.label.quote_symbol'    "((($S.provider_symbol || $Y.adoptable) && $Y.market_price) ? 'finance.tpl.quote_symbol_price' : 'finance.tpl.quote_symbol_plain')" -Kind tpl -If $quoted -Params @{
             symbol = "($S.provider_symbol || ($Y.adoptable ? $Y.provider_symbol : ($S.symbol || $R.symbol)))"
-            price  = (New-HitlValue -Kind money -Value "$Y.market_price" -Currency "($Y.currency || $S.quote_currency || $R.holding_currency)") })
+            price  = (New-HitlValue -Kind money -Unit -Value "$Y.market_price" -Currency "($Y.currency || $S.quote_currency || $R.holding_currency)") })
         (New-HitlLine 'finance.label.quote_currency'  "$S.quote_currency" -If "$S.quote_currency")
         (New-HitlNote -Key 'finance.note.quote_symbol_unverified' -If "$quoted && !$Y.adoptable")
         (New-HitlNote -Key 'finance.note.quote_symbol_foreign' -If "$quoted && $Y.foreign_listing && $Y.plausible" -Params @{ currency = "$Y.currency" })
         # Kurs und Wechselkurs von Hand: Werte aus dem Probelauf; Plausi-Hinweise (finance.note.manual_rate_far_*) ueber card_lines
         (New-HitlNote -Key 'finance.hitl.line.price_manual' -If "`$('Dry run').item.json.r.price_manual" -Params @{
-            price = (New-HitlValue -Kind money -Value "`$('Dry run').item.json.r.price_manual.price" -Currency "`$('Dry run').item.json.r.price_manual.currency")
+            price = (New-HitlValue -Kind money -Unit -Value "`$('Dry run').item.json.r.price_manual.price" -Currency "`$('Dry run').item.json.r.price_manual.currency")
             date  = (New-HitlValue -Kind date -Value "`$('Dry run').item.json.r.price_manual.as_of") })
         (New-HitlNote -Key 'finance.hitl.line.fx_manual' -If "`$('Dry run').item.json.r.fx_manual" -Params @{
             rate     = (New-HitlValue -Kind number -Digits -1 -Value "`$('Dry run').item.json.r.fx_manual.rate")

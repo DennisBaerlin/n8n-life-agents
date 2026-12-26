@@ -147,7 +147,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT d.settlement_account_id, d.currency, s.name AS settlement_name, finance.fn_account_label(s.emoji, s.account_type, s.name) AS settlement_label, finance.fn_unit_price_from_total(finance.fn_parse_numeric_or_null(($1::jsonb)->>'cost_basis_total', true) - CASE WHEN NULLIF(($1::jsonb)->>'existing_position', '')::boolean IS TRUE THEN 0 ELSE COALESCE(finance.fn_parse_numeric_or_null(($1::jsonb)->>'order_fee', false), 0) END, finance.fn_parse_numeric_or_null(($1::jsonb)->>'shares', false)) AS derived_price FROM finance.accounts d LEFT JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.id = (($1::jsonb)->>'depot_id')::int;",
+        "query": "=SELECT d.settlement_account_id, d.currency, s.name AS settlement_name, finance.fn_account_label(s.emoji, s.account_type, s.name) AS settlement_label, finance.fn_unit_price_from_total(finance.fn_parse_numeric_or_null($1::jsonb, 'cost_basis_total', true) - CASE WHEN NULLIF(($1::jsonb)->>'existing_position', '')::boolean IS TRUE THEN 0 ELSE COALESCE(finance.fn_parse_numeric_or_null($1::jsonb, 'order_fee', true), 0) END, finance.fn_parse_numeric_or_null($1::jsonb, 'shares', false)) AS derived_price FROM finance.accounts d LEFT JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.id = (($1::jsonb)->>'depot_id')::int;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ depot_id: $('Resolve Depot').item.json.id, cost_basis_total: $('Start').item.json.cost_basis_total, shares: $('Start').item.json.shares, order_fee: $('Start').item.json.order_fee, existing_position: $('Start').item.json.existing_position }) }}"
         }

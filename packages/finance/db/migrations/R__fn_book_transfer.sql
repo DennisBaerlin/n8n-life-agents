@@ -34,8 +34,8 @@ DECLARE
     v_from     INT     := (p->>'from_account_id')::int;
     v_to       INT     := (p->>'to_account_id')::int;
     v_from_raw TEXT    := COALESCE(NULLIF(btrim(p->>'from_amount'), ''), NULLIF(btrim(p->>'amount'), ''));
-    v_from_amt NUMERIC := finance.fn_parse_numeric_or_null(v_from_raw, true);
-    v_to_amt   NUMERIC := finance.fn_parse_numeric_or_null(p->>'to_amount', true);
+    v_from_amt NUMERIC := finance.fn_parse_numeric_or_null(p, CASE WHEN NULLIF(btrim(p->>'from_amount'), '') IS NOT NULL THEN 'from_amount' ELSE 'amount' END, true);
+    v_to_amt   NUMERIC := finance.fn_parse_numeric_or_null(p, 'to_amount', true);
     v_date     DATE;
     v_purpose  TEXT    := NULLIF(p->>'purpose', '');   -- optionaler Verwendungszweck (sonst Auto)
     v_from_ccy CHAR(3);
@@ -164,7 +164,7 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'debit_tx_id', v_debit, 'credit_tx_id', v_credit_id,
         'fx_rate', v_fx, 'from_balance', v_bal_from, 'to_balance', v_bal_to,
-        'effective', (v_dates->'resolved') || jsonb_build_object('transaction_date', v_date)
+        'effective', (v_dates->'resolved') || jsonb_build_object('transaction_date', v_date, 'amount', v_from_amt)
             || CASE WHEN v_fx IS NOT NULL THEN jsonb_build_object('to_amount', round(v_credit, 2)) ELSE '{}'::jsonb END,
         'card_lines', v_card)
         || CASE WHEN v_breach IS NOT NULL THEN jsonb_build_object('reserve_breach', v_breach) ELSE '{}'::jsonb END;

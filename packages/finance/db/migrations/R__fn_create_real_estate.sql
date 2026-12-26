@@ -27,7 +27,7 @@ BEGIN
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     -- freie Tool-Eingabe: "350.000" ist ein deutscher Tausender (der rohe Cast las 350); unlesbar -> korrigierbar
-    v_cv := finance.fn_parse_numeric_or_null(p->>'current_value', true);
+    v_cv := finance.fn_parse_numeric_or_null(p, 'current_value', true);
     IF v_cv IS NULL AND NULLIF(btrim(p->>'current_value'), '') IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Current value "' || (p->>'current_value') || '" is not a readable amount - give it as a plain number.');

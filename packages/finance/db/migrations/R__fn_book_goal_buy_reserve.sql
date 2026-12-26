@@ -42,8 +42,10 @@ $$;
 --   source_tx_id wie beim Loeschen der Buchung (FK SET NULL), sonst nahme ein spaeteres Storno sie ein zweites Mal zurueck.
 --   Eine manual-Zeile (Buchung aus der Zeit vor einem Abbruch, fn_close_savings_goal) bekommt ihre Gegenzeile ebenfalls als manual:
 --   mit void bliebe der Betrag in manual_eur stehen, der Soll-Stand waere zu hoch und das Spartempo zu niedrig.
---   Eingabe: p_tx_ids. Rueckgabe: NULL = erledigt (auch ohne Zeilen) | {ok:false, reason, savings_goal_id, resulting_reserve}
---   ohne Write, wenn ein Anteil (Ziel, Konto) dadurch negativ wuerde (Reserve schon freigegeben). Der Grund nennt den Weg mit
+--   Eingabe: p_tx_ids. Rueckgabe: NULL = erledigt (auch ohne Zeilen) | {ok:false, reason, savings_goal_id, resulting_reserve,
+--   later_transaction_id?} ohne Write, wenn die Ruecknahme einen Anteil (Ziel, Konto) senkt und er dadurch negativ wuerde: eine
+--   Einzahlung (getaggte Buchung) oder ein Kauf, dessen Geld schon weiter ist. Senkte zuletzt eine Buchung den Anteil, nennt der
+--   Grund sie (erst sie zurueck). War es eine reine Zuordnung ohne Buchung, nennt er die Reserve mit
 --   fertigen Betraegen: Haelt inzwischen ein anderes Ziel das Geld, ist erst dessen Zuordnung auf dem Konto zu senken (die
 --   groesste; reicht sie nicht, nennt der naechste Versuch die naechste). Ein abgebrochenes Ziel
 --   haelt nichts mehr: dort lehnt nichts ab, fn_goal_reopen_cut hebt einen negativen Rest beim Wieder-Oeffnen auf 0.
@@ -52,17 +54,21 @@ CREATE OR REPLACE FUNCTION finance.fn_void_goal_reserve(p_tx_ids int[])
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_bad   RECORD;
+    v_out   RECORD;   -- juengste Bewegung, die den Anteil senkte
     v_other RECORD;   -- das andere Ziel mit dem groessten Anteil auf dem Konto
 BEGIN
     -- Basis ist der volle Anteil aus savings_goal_account_share (getaggte Transfers + Journal, EUR), nicht nur die
     -- Journal-Summe: sonst wuerde ein zweiter Kauf mit negativer Verrechnungskonto-Zeile faelschlich abgelehnt.
     FOR v_bad IN
         WITH rev AS (
-            SELECT e.savings_goal_id, e.account_id,
-                   sum(finance.fn_to_eur(e.delta_native, e.currency, e.value_date)) AS removed, sum(e.delta_native) AS removed_native
-            FROM finance.savings_goal_reserve_entries e
-            WHERE e.source_tx_id = ANY(p_tx_ids)
-            GROUP BY e.savings_goal_id, e.account_id
+            SELECT x.savings_goal_id, x.account_id, sum(x.eur) AS removed, sum(x.native) AS removed_native
+            FROM (SELECT e.savings_goal_id, e.account_id, e.delta_native AS native, finance.fn_to_eur(e.delta_native, e.currency, e.value_date) AS eur
+                  FROM finance.savings_goal_reserve_entries e WHERE e.source_tx_id = ANY(p_tx_ids)
+                  UNION ALL
+                  SELECT t.savings_goal_id, t.account_id, t.amount, finance.fn_to_eur(t.amount, a.currency, t.transaction_date)
+                  FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id
+                  WHERE t.id = ANY(p_tx_ids) AND t.savings_goal_id IS NOT NULL) x
+            GROUP BY x.savings_goal_id, x.account_id
         )
         SELECT g.name AS goal_name, r.savings_goal_id, r.account_id,
                COALESCE(s.share_eur, 0) - COALESCE(r.removed, 0) AS resulting, r.removed_native, a.currency,
@@ -73,9 +79,27 @@ BEGIN
         JOIN finance.savings_goals g ON g.id = r.savings_goal_id
         JOIN finance.accounts a ON a.id = r.account_id
         LEFT JOIN finance.savings_goal_account_share s ON s.goal_id = r.savings_goal_id AND s.account_id = r.account_id
-        WHERE g.status <> 'cancelled'
+        WHERE g.status <> 'cancelled' AND r.removed > 0
     LOOP
         IF v_bad.resulting < -0.005 THEN
+            -- war es eine Buchung, die das Geld weiterbewegt hat, muss sie zuerst zurueck; nach einer reinen Zuordnung reicht die Reserve
+            SELECT * INTO v_out FROM (
+                SELECT t.id AS tx_id, t.amount, t.transaction_date AS d, t.created_at
+                FROM finance.transactions t
+                WHERE t.savings_goal_id = v_bad.savings_goal_id AND t.account_id = v_bad.account_id AND t.amount < 0 AND t.id <> ALL(p_tx_ids)
+                UNION ALL
+                SELECT e.source_tx_id, e.delta_native, e.value_date, e.created_at
+                FROM finance.savings_goal_reserve_entries e
+                WHERE e.savings_goal_id = v_bad.savings_goal_id AND e.account_id = v_bad.account_id AND e.delta_native < 0
+                  AND (e.kind = 'manual' OR e.source_tx_id <> ALL(p_tx_ids))) x
+            ORDER BY x.d DESC, x.created_at DESC, x.tx_id DESC NULLS LAST LIMIT 1;
+            IF v_out.tx_id IS NOT NULL THEN
+                RETURN jsonb_build_object('ok', false,
+                    'reason', 'This money already left savings goal "' || v_bad.goal_name || '" on "' || v_bad.account || '" again: '
+                           || to_char(abs(v_out.amount), 'FM999999990D00') || ' ' || v_bad.currency || ' on ' || v_out.d || ' (transaction id ' || v_out.tx_id
+                           || '). Void that later booking first, then this one. Tell the user both steps before you start. Nothing was changed.',
+                    'later_transaction_id', v_out.tx_id, 'savings_goal_id', v_bad.savings_goal_id, 'resulting_reserve', round(v_bad.resulting, 2));
+            END IF;
             SELECT g.name, s.share_native AS share INTO v_other
             FROM finance.savings_goal_account_share s JOIN finance.savings_goals g ON g.id = s.goal_id
             WHERE v_bad.short > 0 AND s.account_id = v_bad.account_id AND s.goal_id <> v_bad.savings_goal_id

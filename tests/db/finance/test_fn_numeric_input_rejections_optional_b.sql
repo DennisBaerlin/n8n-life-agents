@@ -36,17 +36,19 @@ BEGIN
 END;
 $f$;
 
--- Wertetabelle fn_resolve_numeric_inputs: x | gelesener Wert = x::numeric
+-- Wertetabelle fn_resolve_numeric_inputs: x | genaue Zahl = x::numeric; Geld liest "1.234" als 1234
 DO $$
 DECLARE
   r RECORD; v JSONB;
 BEGIN
   FOR r IN SELECT x FROM unnest(ARRAY['100', '1234.50', '12.5', '0.125', '1.234', '10.005', '-5', '+7', ' 42 ', '.5', '5.',
                                        '1e3', '0.00000001', '250.12345678']) x LOOP
-    v := finance.fn_resolve_numeric_inputs(jsonb_build_object('v', r.x), ARRAY['v']);
+    v := finance.fn_resolve_numeric_inputs(jsonb_build_object('v', r.x), '{}', ARRAY['v']);
     IF (v->>'ok')::boolean IS DISTINCT FROM true OR (v->'p'->>'v')::numeric IS DISTINCT FROM r.x::numeric THEN
       RAISE EXCEPTION 'FAIL [Tabelle %]: got %', r.x, v; END IF;
   END LOOP;
+  v := finance.fn_resolve_numeric_inputs('{"g":"200.000","k":"200.000","j":200.000}'::jsonb, ARRAY['g', 'j'], ARRAY['k']);
+  IF v->'resolved' IS DISTINCT FROM '{"g":200000,"k":200,"j":200}'::jsonb THEN RAISE EXCEPTION 'FAIL [Geld/genau]: got %', v; END IF;
   -- bewusste Abweichung: deutsche Schreibweise, die der Cast nicht las, wird lesbar
   v := finance.fn_resolve_numeric_inputs('{"v":"12,5","w":"1.234,50"}'::jsonb, ARRAY['v', 'w']);
   IF (v->'p'->>'v')::numeric IS DISTINCT FROM 12.5 OR (v->'p'->>'w')::numeric IS DISTINCT FROM 1234.50 THEN

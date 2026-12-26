@@ -43,11 +43,12 @@ function Build-BookSavingsReservation {
         })
 
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $A = "`$('Resolve Account').item.json"
     $summary = New-HitlSummary -Kind book -Pos @(1760, 0) -Title 'finance.hitl.book_savings_reservation' -LinesExpr $wg.CardLinesExpr -ApproveKeyExpr $wg.ApproveKeyExpr -Lines @(
         (New-HitlLine 'finance.label.savings_goal'    "$S.savings_goal_name")
         (New-HitlLine 'finance.label.account'         "`$('Resolve Account').item.json.label")
-        (New-HitlLine 'finance.label.reserved_amount' "$S.amount" -Kind money -Currency "($A.is_depot ? 'EUR' : $A.currency)" -EurByModel)  # Depot-Zuordnung ist EUR (fn_goal_earmark_account_types), Saldo-Konto Kontowaehrung
+        (New-HitlLine 'finance.label.reserved_amount' "$W.amount" -Kind money -Currency "($A.is_depot ? 'EUR' : $A.currency)" -EurByModel)  # Depot-Zuordnung ist EUR (fn_goal_earmark_account_types), Saldo-Konto Kontowaehrung
         (New-HitlNote -KeyExpr "($A.is_depot ? 'finance.note.reserve_fixed' : 'finance.note.earmark_balance')")
     )
 

@@ -36,8 +36,11 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'missing_required',
             'reason', 'A manual price needs the price per share (price) - ask the user.');
     END IF;
-    v_price := CASE WHEN jsonb_typeof(p->'price') = 'number' THEN (p->>'price')::numeric
-                    ELSE finance.fn_parse_numeric_or_null(p->>'price', false) END;
+    v_price := finance.fn_parse_numeric_or_null(p, 'price', false);
+    IF finance.fn_price_text_ambiguous(p, 'price') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'price_ambiguous',
+            'reason', 'The price "' || (p->>'price') || '" can mean a decimal or a thousands separator. Ask the user which price is meant, then pass it without a thousands separator, e.g. 50000.00.');
+    END IF;
     IF v_price IS NULL OR v_price <= 0 OR v_price >= 1e12 OR round(v_price, 8) <> v_price THEN   -- Spalte numeric(20,8)
         RETURN jsonb_build_object('ok', false,
             'reason', 'The price "' || (p->>'price') || '" is not a positive number per share - give it as e.g. 12.40.');

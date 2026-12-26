@@ -69,6 +69,7 @@ function Build-SetPension {
     # Nur gelieferte Felder (-If je Zeile). Betraege in EUR-Konvention
     # (entity-Werte in EUR erfasst).
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $R = "`$('Read Current').item.json"
     $P = "`$('Resolve Person').item.json"
     # Beitrag: alter und neuer Wert, Monatswert und erster Termin kommen aus dem Probelauf (r.*), nie aus der Eingabe;
@@ -88,9 +89,9 @@ function Build-SetPension {
         (New-HitlLine 'finance.label.debit_account' "($S.debit_account_name ? `$('Resolve Debit Account').item.json.label : null)" -If "$S.debit_account_name")
         (New-HitlLine 'finance.label.value'         "'finance.tpl.change'" -Kind tpl -If "$S.current_value" -Params @{
             from = (New-HitlValue -Kind money -Value "$R.current_value" -EurByModel)
-            to   = (New-HitlValue -Kind money -Value "$S.current_value" -EurByModel) })
+            to   = (New-HitlValue -Kind money -Value "$W.current_value" -EurByModel) })
         (New-HitlLine 'finance.label.valuation_date' (Get-DryEffectiveExpr 'value_updated_at') -Kind date -If "($S.value_updated_at || (`$('Dry run').item.json.r.effective || {}).value_updated_at)")   # nur ein Wert genannt: die fn stempelt das Datum und meldet es in effective
-        (New-HitlLine 'finance.label.guaranteed_monthly_pension' "$S.guaranteed_monthly_pension" -Kind money -EurByModel -If "$S.guaranteed_monthly_pension")
+        (New-HitlLine 'finance.label.guaranteed_monthly_pension' "$W.guaranteed_monthly_pension" -Kind money -EurByModel -If "$S.guaranteed_monthly_pension")
         (New-HitlLine 'finance.label.retirement_start' (Get-DryEffectiveExpr 'retirement_start_date') -Kind date -If "$S.retirement_start_date")
         (New-HitlLine 'finance.label.provider'      "$S.provider" -If "$S.provider")
         (New-HitlLine 'finance.label.contract_number' "$S.contract_number" -If "$S.contract_number")

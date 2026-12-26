@@ -58,10 +58,11 @@ function Build-BookTransaction {
     # --- HITL approval gate (before the atomic write) ---
     # Betrag in der Konto-Waehrung (Resolve Account liest accounts.currency mit), nie ein festes EUR.
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $summary = New-HitlSummary -Kind book -Pos @(1320, 0) -Title 'finance.hitl.book_transaction' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account'   "`$('Resolve Account').item.json.label")
         (New-HitlLine 'finance.label.direction' "$S.direction" -Kind enum -Enum 'finance.enum.direction')
-        (New-HitlLine 'core.label.amount'       "$S.amount" -Kind money -Currency "`$('Resolve Account').item.json.currency")
+        (New-HitlLine 'core.label.amount'       "$W.amount" -Kind money -Currency "`$('Resolve Account').item.json.currency")
         (New-HitlLine 'finance.label.purpose'   "$S.description")
         (New-HitlLine 'core.label.date'         "`$('Dry run').item.json.r.effective.transaction_date" -Kind date)   # DB-Default heute (Probelauf)
     )

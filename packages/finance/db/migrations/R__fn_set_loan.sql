@@ -44,11 +44,11 @@ CREATE OR REPLACE FUNCTION finance.fn_set_loan(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id          INT      := (p->>'loan_id')::int;
-    v_irate       NUMERIC  := finance.fn_parse_numeric_or_null(p->>'interest_rate', false);
-    v_annuity     NUMERIC  := finance.fn_parse_numeric_or_null(p->>'monthly_annuity', false);
+    v_irate       NUMERIC  := finance.fn_parse_numeric_or_null(p, 'interest_rate', false);
+    v_annuity     NUMERIC  := finance.fn_parse_numeric_or_null(p, 'monthly_annuity', true);
     v_dom         SMALLINT := NULLIF(p->>'schedule_day_of_month', '')::smallint;
     v_eff_from    DATE;
-    v_amount      NUMERIC  := finance.fn_parse_numeric_or_null(p->>'original_amount', false);
+    v_amount      NUMERIC  := finance.fn_parse_numeric_or_null(p, 'original_amount', true);
     v_disb        DATE;
     v_status      finance.loan_status;   -- Cast erst nach dem Enum-Guard
     v_reason      TEXT     := finance.fn_enum_reason('finance.loan_status'::regtype, p->>'status', 'status');
@@ -76,7 +76,7 @@ DECLARE
     v_later       JSONB;
 BEGIN
     -- unlesbare Zahl -> {ok:false}; sonst bliebe der alte Wert still stehen (leer = unveraendert)
-    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['interest_rate', 'monthly_annuity', 'original_amount']);
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['monthly_annuity', 'original_amount'], ARRAY['interest_rate']);
     IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
     p := v_nums->'p';
     -- relative Datumsangaben ("in 1 month", "+10 years") -> ISO; nicht aufloesbar -> {ok:false,
@@ -179,7 +179,7 @@ BEGIN
         v_eff_from := (v_resume->>'first_due')::date;
         RETURN v_res || jsonb_strip_nulls(jsonb_build_object('next_due', v_eff_from, 'next_due_amount',   -- wie gebucht: die letzte Rate kann kleiner sein
                             abs(finance.fn_recurring_occurrence_amount(finance.fn_recurring_current((v_res->>'recurring_payment_id')::int, v_eff_from), v_eff_from))))
-            || (v_resume - 'first_due' - 'first_due_amount') || jsonb_build_object('effective', v_dates->'resolved');
+            || (v_resume - 'first_due' - 'first_due_amount') || jsonb_build_object('effective', (v_nums->'resolved') || (v_dates->'resolved'));
     END IF;
 
     -- Rate/Tag: verglichen wird mit dem Glied, das gemeint ist (auch eine geplante Aenderung)
@@ -395,6 +395,6 @@ BEGIN
                'earlier_planned', v_chg->'earlier_planned', 'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines'))
         || jsonb_build_object('balance_at_fixed_until', v_ov.balance_at_fixed_until_projected,
                               'balance_at_term_end', v_ov.balance_at_term_end_projected,
-                              'effective', v_dates->'resolved');
+                              'effective', (v_nums->'resolved') || (v_dates->'resolved'));
 END;
 $$;

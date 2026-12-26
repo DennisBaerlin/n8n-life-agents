@@ -22,9 +22,9 @@ CREATE OR REPLACE FUNCTION finance.fn_book_savings_plan_execution(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_plan_name TEXT    := p->>'savings_plan_name';
-    v_shares    NUMERIC := finance.fn_parse_numeric_or_null(p->>'shares', false);            -- unlesbar -> NULL -> {ok:false}
-    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p->>'price_per_share', false);
-    v_fee       NUMERIC := COALESCE(finance.fn_parse_numeric_or_null(p->>'order_fee', false), 0);
+    v_shares    NUMERIC := finance.fn_parse_numeric_or_null(p, 'shares', false);            -- unlesbar -> NULL -> {ok:false}
+    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p, 'price_per_share', false);
+    v_fee       NUMERIC := COALESCE(finance.fn_parse_numeric_or_null(p, 'order_fee', true), 0);
     v_plan      finance.savings_plans%ROWTYPE;
     v_next      JSONB;
     v_plan_amt  NUMERIC;
@@ -38,7 +38,7 @@ DECLARE
     v_dates     JSONB;
 BEGIN
     -- due_date kommt aus dem DB-Lookup (Vorkommen-Identitaet), nie vom LLM -> nicht aufgeloest.
-    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'execution_date']), ARRAY['order_fee']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'execution_date']), ARRAY['order_fee'], ARRAY['shares', 'price_per_share']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     IF v_shares IS NULL OR v_shares <= 0 THEN

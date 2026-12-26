@@ -251,6 +251,48 @@ test('Werkzeug, das sendet: nach der Karte braucht es nur die Anmeldung für die
   await mute.stop();
 });
 
+test('Nicht installiertes Paket: weder Agent noch Zeitplan, kein Problem und keine Meldung, obwohl seine Rollen fehlen', async () => {
+  const dir = packages({
+    ...cronFile('fest', 'async () => ({})'),
+    'kern/tools/w.ts': `export default { kind: 'write', description: 'd', action: 'a', fields: {}, write: { fn: 'career.fn_x', role: 'career_rw' }, params: () => ({}), card: () => ({}), result: (r) => r };`,
+    'kern/tools/sql.ts': `export default { kind: 'read', description: 'd', fields: {}, role: 'career_ro', run: async () => null };`,
+    'kern/agents/berater.ts': `export default { name: 'berater', usageName: 'u', model: { configKey: 'm', effort: 'low', maxTokens: 10 }, maxIterations: 3, memory: null, gates: { packageActive: true, coreOnboarding: false }, context: { agentName: 'x', manifest: false }, tools: [{ use: 'career:w' }] };`,
+  }, { approval_matrix: { 'agent.career.tool_w': { tier: 'self' } }, provides: { agents: [{ name: 'berater', router_description: 'r' }] } });
+  const noRoles = () => faultyDb(db, (real) => ({ hasRole: (role) => !role.startsWith('career_') && real.hasRole(role) }));
+  const before = sentTo(OWNER).length;
+  const seen = async (status: string, o: Partial<KernOptions> = {}) => {
+    await admin.many("UPDATE core.package_registry SET status = $1 WHERE package = 'career'", [status]);
+    const k = await kern({ db, packagesDir: dir, ...o });
+    await k.stop();
+    return [[...k.registry.agents.keys()], [...k.registry.crons.keys()], k.registry.problems.map((p) => p.problem)];
+  };
+  try {
+    // Ein abgebrochener Einbau zählt noch nicht als installiert.
+    assert.deepEqual(await seen('installing', { db: noRoles() }), [[], [], []]);
+    assert.equal(sentTo(OWNER).length, before);
+    assert.deepEqual(await seen('inactive'), [['berater'], ['career.fest'], []]);
+    assert.deepEqual(await seen('active', { db: noRoles() }), [[], ['career.fest'], ['role_login_missing', 'tool_missing: career:w', 'role_login_missing']]);
+  } finally { await admin.many("UPDATE core.package_registry SET status = 'active' WHERE package = 'career'"); }
+});
+
+test('Dienst eines nicht installierten Pakets: der Agent bleibt und bekommt den Hinweis', async () => {
+  await m.scenarios([{ match: 'kern: dienst fehlt', per_run: true, calls: [{ tool: 'tool_lookup', args: { query: 'Erle' } }], final: 'fertig' }]);
+  const services = await admin.many<{ row: JsonObject }>("DELETE FROM core.services s WHERE s.package = 'demo_svc' RETURNING to_jsonb(s) AS row");
+  const registered = await admin.many<{ row: JsonObject }>("DELETE FROM core.package_registry p WHERE p.package = 'demo_svc' RETURNING to_jsonb(p) AS row");
+  assert.deepEqual([services.length, registered.length], [1, 1]);
+  try {
+    const k = await kern({ db });
+    assert.deepEqual([[...k.registry.agents.keys()].sort(), k.registry.problems], [['demo_agent', 'demo_router'], []]);
+    const r = await k.runner.start({ agent: 'demo_router', task: 'kern: dienst fehlt', chat_id: String(OWNER), deliver: 'poll' });
+    assert.ok(r.status === 'done', JSON.stringify(r));
+    assert.deepEqual(r.steps.map((x) => x.result), [{ ok: false, error: 'unknown_service', hint: 'The tool "demo_svc:lookup" is not registered on this installation. Do not retry; tell the user the feature is currently not available.' }]);
+    await k.stop();
+  } finally {
+    await admin.many('INSERT INTO core.package_registry SELECT * FROM jsonb_populate_record(NULL::core.package_registry, $1::jsonb)', [JSON.stringify(registered[0]!.row)]);
+    await admin.many('INSERT INTO core.services SELECT * FROM jsonb_populate_record(NULL::core.services, $1::jsonb)', [JSON.stringify(services[0]!.row)]);
+  }
+});
+
 test('Lese-Werkzeug mit eigener Rolle ohne Anmeldung: der Start meldet es, das Werkzeug bleibt', async () => {
   const read = (role: string) => `export default { kind: 'read', description: 'd', fields: {}, ${role} run: async () => null };`;
   const dir = packages({ 'kern/tools/frei.ts': read(''), 'kern/tools/sql.ts': read("role: 'career_ro',") });

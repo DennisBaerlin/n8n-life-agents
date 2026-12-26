@@ -33,7 +33,9 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !=
 const isFn = (v: unknown): boolean => typeof v === 'function';
 const optionalFn = (v: unknown): boolean => v === undefined || typeof v === 'function';
 
-export async function loadRegistry(opts: { packagesDir: string; packages?: readonly string[]; log: Log }): Promise<Registry> {
+// installed: Agenten und Zeitpläne kommen nur aus diesen Paketen, ohne Angabe aus allen (Tests). Manifeste und Werkzeuge lädt er immer von
+// allen: Ein Agent, der den Dienst eines fehlenden Pakets nutzt, fiele sonst ganz weg.
+export async function loadRegistry(opts: { packagesDir: string; packages?: readonly string[]; installed?: ReadonlySet<PackageName>; log: Log }): Promise<Registry> {
   const problems: DefinitionProblem[] = [];
   const report = (where: string, problem: string): void => {
     problems.push({ where, problem });
@@ -83,9 +85,10 @@ export async function loadRegistry(opts: { packagesDir: string; packages?: reado
     }
   }
 
+  const installed = [...manifests].filter(([pkg]) => !opts.installed || opts.installed.has(pkg));
   const agents = new Map<string, LoadedAgent>();
   const agentFiles = new Map<string, string>();
-  for (const [pkg, manifest] of manifests) {
+  for (const [pkg, manifest] of installed) {
     for (const { name, where, value } of await find(pkg, 'agents')) {
       if (agents.has(name)) { report(where, 'agent_name_taken'); continue; }
       const loaded = loadAgent(value, name, pkg, manifest, manifests, tools);
@@ -107,7 +110,7 @@ export async function loadRegistry(opts: { packagesDir: string; packages?: reado
   }
 
   const crons = new Map<string, LoadedCron>();
-  for (const [pkg, manifest] of manifests) {
+  for (const [pkg, manifest] of installed) {
     for (const { name, where, value } of await find(pkg, 'crons')) {
       const problem = cronProblem(value as Record<string, unknown>, manifest);
       if (problem) { report(where, problem); continue; }

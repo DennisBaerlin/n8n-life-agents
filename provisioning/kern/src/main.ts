@@ -22,7 +22,7 @@ import { handleTap } from './tap.ts';
 import { makeTelegram } from './telegram.ts';
 import { makeTelegramFiles } from './telegram_file.ts';
 import { KernError } from './types.ts';
-import type { CronContext, Db, DefinitionProblem, HttpClient, LoadedCron, Log, Queryable, Registry, ToolKey } from './types.ts';
+import type { CronContext, Db, DefinitionProblem, HttpClient, LoadedCron, Log, PackageName, Queryable, Registry, ToolKey } from './types.ts';
 import { makeToolRunner } from './write_tool.ts';
 
 export interface KernUnderTest {
@@ -97,12 +97,15 @@ function severable(isDead: () => boolean) {
   };
 }
 
+type Installed = ReadonlySet<PackageName>;
+
 // Werkzeuge, deren Karte oder Schreibvorgang an einem fehlenden Zugang oder Recht scheiterte: Der Nutzer erführe es erst nach seiner Bitte.
-async function brokenTools(registry: Registry, db: Db): Promise<Map<ToolKey, string>> {
+// Die Rollen eines nicht installierten Pakets gibt es nicht; seine Werkzeuge lehnt core.fn_resolve_service bei jedem Aufruf ab.
+async function brokenTools(registry: Registry, db: Db, installed: Installed): Promise<Map<ToolKey, string>> {
   const broken = new Map<ToolKey, string>();
   const byRole = new Map<string, string | null>();
   for (const tool of registry.tools.values()) {
-    if (tool.def.kind === 'read' || tool.def.kind === 'send_now') continue;
+    if (tool.def.kind === 'read' || tool.def.kind === 'send_now' || !installed.has(tool.package)) continue;
     // Die Texte jeder Karte liest park.ts unter core_ro.
     if (tool.def.kind !== 'action' && !db.hasRole('core_ro')) { broken.set(tool.key, 'card_role_login_missing'); continue; }
     // Den Abschluss eines gesendeten Inhalts schreibt der Haupt-Zugang.
@@ -125,8 +128,8 @@ async function brokenTools(registry: Registry, db: Db): Promise<Map<ToolKey, str
 }
 
 // Ohne eigene Anmeldung scheitert ein solches Lese-Werkzeug bei jedem Aufruf. Es bleibt trotzdem da: Sein Agent kann auch ohne.
-function readsWithoutLogin(registry: Registry, db: Db): DefinitionProblem[] {
-  return [...registry.tools.values()].flatMap(({ key, def }) => (def.kind === 'read' && def.role && !db.hasRole(def.role) ? [{ where: key, problem: 'role_login_missing' }] : []));
+function readsWithoutLogin(registry: Registry, db: Db, installed: Installed): DefinitionProblem[] {
+  return [...registry.tools.values()].flatMap(({ key, package: pkg, def }) => (def.kind === 'read' && def.role && installed.has(pkg) && !db.hasRole(def.role) ? [{ where: key, problem: 'role_login_missing' }] : []));
 }
 
 // Ein Tippfehler in KERN_AGENTS oder KERN_CRONS schaltete sonst still nichts ein.
@@ -168,9 +171,12 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const model = cut.all(rawModel);
     undo.push(() => rawModel.close());
 
-    let registry = await loadRegistry({ packagesDir: config.packagesDir, log });
-    registry = withoutTools(registry, await brokenTools(registry, db), log);
-    const hints = [...readsWithoutLogin(registry, db), ...unknownNames(config, registry)];
+    // 'installing' fehlt: Ein abgebrochener Einbau hat seine Rollen und Einstellungen vielleicht noch nicht.
+    const rows = await db.as('host').many<{ package: string }>("SELECT package FROM core.package_registry WHERE status IN ('active', 'inactive')");
+    const installed: Installed = new Set(rows.map((r) => r.package));
+    let registry = await loadRegistry({ packagesDir: config.packagesDir, installed, log });
+    registry = withoutTools(registry, await brokenTools(registry, db, installed), log);
+    const hints = [...readsWithoutLogin(registry, db, installed), ...unknownNames(config, registry)];
     for (const { where, problem } of hints) log('definition_problem', { where, problem });
     registry = { ...registry, problems: [...registry.problems, ...hints] };
 

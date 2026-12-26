@@ -23,7 +23,7 @@ const manifest = (more: JsonObject = {}): JsonObject => ({
   approval_matrix: { _comment: 'x', 'agent.demo.tool_w': { tier: 'owner_info' } }, ...more,
 });
 
-async function load(packages: Record<string, { manifest: JsonObject; files?: Record<string, string> }>): Promise<{ registry: Registry; logs: LogFields[]; problems: Record<string, string> }> {
+async function load(packages: Record<string, { manifest: JsonObject; files?: Record<string, string> }>, installed?: ReadonlySet<string>): Promise<{ registry: Registry; logs: LogFields[]; problems: Record<string, string> }> {
   const dir = mkdtempSync(join(tmpdir(), 'kern-pkg-'));
   for (const [pkg, { manifest: m, files = {} }] of Object.entries(packages)) {
     for (const [file, content] of Object.entries({ 'manifest.json': JSON.stringify(m), 'kern/package.json': '{"private":true,"type":"module"}', ...files })) {
@@ -32,7 +32,7 @@ async function load(packages: Record<string, { manifest: JsonObject; files?: Rec
     }
   }
   const logs: LogFields[] = [];
-  const registry = await loadRegistry({ packagesDir: dir, log: (event, f = {}) => { assert.equal(event, 'definition_problem'); logs.push(f); } });
+  const registry = await loadRegistry({ packagesDir: dir, installed, log: (event, f = {}) => { assert.equal(event, 'definition_problem'); logs.push(f); } });
   return { registry, logs, problems: Object.fromEntries(registry.problems.map((p) => [p.where, p.problem])) };
 }
 const demo = (files: Record<string, string>, m = manifest()) => load({ demo: { manifest: m, files } });
@@ -202,6 +202,24 @@ test('Fremder Dienst: Texte und Felder aus dem Manifest des Anbieters, die Regis
   const moved = await load({ docs: { manifest: other as unknown as JsonObject, files }, demo: { manifest: m, files: { 'kern/agents/a1.ts': agent('a1', "[{ use: 'docs:find' }]") } } });
   assert.equal(moved.problems['demo/agents/a1.ts'], 'tool_missing: docs:find');
   assert.equal((await go({ q }, "[{ use: 'docs:search' }]")).problems['demo/agents/a1.ts'], 'service_not_in_consumes: docs:search');
+});
+
+test('Nicht installiertes Paket: weder Agent noch Zeitplan und kein Problem; seine Werkzeuge bleiben für fremde Agenten', async () => {
+  const inputs = { q: { type: 'string', required: true, description: 'Query' } };
+  const docs = {
+    manifest: manifest({ provides: { agents: [{ name: 'a2' }], services: { find: { workflow: 'agent.docs.tool_search', permission: 'adults_only', description: 'd', inputs } } }, approval_matrix: {} }),
+    // Ohne Paket wird die kaputte Zeitplan-Datei nicht einmal gelesen.
+    files: { 'kern/tools/search.ts': read("{ q: { type: 'string', required: true, description: 'own' } }"), 'kern/agents/a2.ts': agent('a2', '[]'), 'kern/crons/daily.ts': cron(), 'kern/crons/kaputt.ts': 'export default {;' },
+  };
+  const all = { docs, demo: { manifest: manifest({ consumes: { services: ['docs:find'] } }), files: { 'kern/agents/a1.ts': agent('a1', "[{ use: 'docs:find' }]"), 'kern/crons/daily.ts': cron() } } };
+  for (const [installed, agents, crons, broken] of [
+    [new Set(['demo']), ['a1'], ['demo.daily'], {}],
+    [new Set(['demo', 'docs']), ['a1', 'a2'], ['demo.daily', 'docs.daily'], { 'docs/crons/kaputt.ts': 'import_failed: SyntaxError' }],
+    [new Set<string>(), [], [], {}],
+  ] as const) {
+    const { registry, problems } = await load(all, installed);
+    assert.deepEqual([[...registry.agents.keys()].sort(), [...registry.crons.keys()].sort(), problems, [...registry.tools.keys()]], [agents, crons, broken, ['docs:search']]);
+  }
 });
 
 test('Unlesbares Manifest schaltet nur sein Paket ab', async () => {

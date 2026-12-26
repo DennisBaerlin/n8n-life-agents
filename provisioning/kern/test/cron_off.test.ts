@@ -102,7 +102,7 @@ test('KERN_CRONS: fehlt oder leer heißt keiner, ein Stern wird abgelehnt', () =
 });
 
 // Hier tickt der Dienst selbst und nach der echten Uhr: jeder Zeitplan jede Minute fällig und seit einer Stunde angemeldet.
-test('Eigener Prozess ohne KERN_CRONS: wird bereit und führt nichts aus; mit einem Eintrag nur diesen', async () => {
+test('Eigener Prozess ohne KERN_CRONS oder ohne Freigabe: wird bereit und führt nichts aus; mit einem Eintrag nur diesen', async () => {
   await admin.many("DELETE FROM agent.runs WHERE kind = 'cron'");
   await admin.many("UPDATE core.config SET value = '* * * * *' WHERE category = 'schedule'");
   // Kein Paar mehr: Der Zeitplan der Gegenprobe liefe hier sonst mit dem echten Zugang ins Netz.
@@ -120,12 +120,15 @@ test('Eigener Prozess ohne KERN_CRONS: wird bereit und führt nichts aus; mit ei
     return { crons: ready.crons, end: async () => { p.child.kill('SIGTERM'); await p.code; } };
   };
 
-  const off = await start({});
-  try {
-    // Der erste Durchgang beginnt sofort nach dem Start; die Gegenprobe unten zeigt, dass er in dieser Zeit fertig wäre.
-    await sleep(3000);
-    assert.deepEqual([off.crons, await cronRuns(), await touched()], [0, [], []]);
-  } finally { await off.end(); }
+  // Der zweite Fall: Der Verbund nennt den Zeitplan schon, dieses Gerät hat ihn noch nicht freigegeben.
+  for (const env of [{}, { KERN_CRONS: ONE, KERN_CRONS_READY: '' }] as Record<string, string>[]) {
+    const off = await start(env);
+    try {
+      // Der erste Durchgang beginnt sofort nach dem Start; die Gegenprobe unten zeigt, dass er in dieser Zeit fertig wäre.
+      await sleep(3000);
+      assert.deepEqual([off.crons, await cronRuns(), await touched()], [0, [], []], JSON.stringify(env));
+    } finally { await off.end(); }
+  }
 
   const on = await start({ KERN_CRONS: ONE });
   const began = performance.now();

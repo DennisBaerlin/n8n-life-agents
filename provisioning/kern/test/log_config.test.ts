@@ -47,6 +47,14 @@ test('Einstellungen: Listen, Rollen-Passwörter, Zahlen', () => {
   assert.throws(() => loadConfig({ ...env, KERN_CRONS: 'x.y,*' }), (e: KernError) => e.kind === 'config' && e.code === 'invalid_kern_crons');
 });
 
+test('KERN_CRONS_READY grenzt nur ein: ohne Angabe gilt KERN_CRONS, leer gibt nichts frei, fremde Schlüssel schalten nichts ein', () => {
+  for (const [ready, crons] of [[undefined, ['x.y', 'z.w']], ['', []], [' , ', []], ['z.w', ['z.w']], ['z.w, a.b ,x.y', ['x.y', 'z.w']], ['a.b', []]] as const) {
+    assert.deepEqual(loadConfig({ ...env, KERN_CRONS: 'x.y,z.w', KERN_CRONS_READY: ready }).crons, crons, String(ready));
+  }
+  assert.deepEqual(loadConfig({ ...env, KERN_CRONS_READY: 'x.y' }).crons, []);
+  assert.throws(() => loadConfig({ ...env, KERN_CRONS: 'x.y', KERN_CRONS_READY: 'x.y,*' }), (e: KernError) => e.kind === 'config' && e.code === 'invalid_kern_crons_ready');
+});
+
 test('Einstellungen: ein Fehler nennt nur den Namen', () => {
   for (const name of Object.keys(env)) {
     assert.throws(() => loadConfig({ ...env, [name]: '  ' }), (e: KernError) => e.kind === 'config' && e.code === `missing_${name.toLowerCase()}`);

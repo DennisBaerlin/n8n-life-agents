@@ -41,6 +41,9 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): K
   const crons = list('KERN_CRONS');
   // „Alle“ schlösse jeden später gebauten Zeitplan ein, dessen n8n-Fassung noch läuft (test/cron_off.test.ts).
   if (crons === '*') throw invalid('KERN_CRONS');
+  // Was dieses Gerät freigibt; schreibt der Installer. Leer = nichts, nicht gesetzt = keine Einschränkung (Tests).
+  const ready = env.KERN_CRONS_READY === undefined ? null : list('KERN_CRONS_READY');
+  if (ready === '*') throw invalid('KERN_CRONS_READY');
 
   const timeZone = text('HOUSEHOLD_TIMEZONE') ?? 'Europe/Berlin';
   try { new Intl.DateTimeFormat('en-US', { timeZone }); } catch { throw invalid('HOUSEHOLD_TIMEZONE'); }
@@ -60,6 +63,6 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): K
     tgToken: need('TELEGRAM_BOT_TOKEN'), tgUrl: url('TELEGRAM_API_URL', 'https://api.telegram.org'), ownerChatId,
     cardUrl: url('CARD_RENDERER_URL', 'http://127.0.0.1:8085'),
     timeZone, secret, host: text('KERN_HOST') ?? '127.0.0.1', port: number('KERN_PORT', 8095, 1, 65535),
-    packagesDir: text('KERN_PACKAGES_DIR') ?? PACKAGES, agents: list('KERN_AGENTS'), crons, packageSecret: text,
+    packagesDir: text('KERN_PACKAGES_DIR') ?? PACKAGES, agents: list('KERN_AGENTS'), crons: ready ? crons.filter((key) => ready.includes(key)) : crons, packageSecret: text,
   };
 }

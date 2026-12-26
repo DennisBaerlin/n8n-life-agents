@@ -1,15 +1,18 @@
 -- ============================================================
 -- agent.fn_run_start(p) — Lauf des Dienstes provisioning/kern anlegen
 --   Eingabe p: {kind (agent|cron), name, chat_id (Pflicht bei agent), task?, parent_run_id?, deliver? (telegram|poll, Standard poll),
---     run_id? (Kennung vom Aufrufer, macht den Start wiederholbar)}.
+--     run_id? (Kennung vom Aufrufer, macht den Start wiederholbar), turn? (Objekt; nur Wurzel mit deliver telegram),
+--     update_id? (führende Nachricht aus agent.tg_updates, nur an einer Wurzel)}.
 --   Rückgabe {ok:true, run_id, depth, sender:{chat_id, person_id, role, is_owner, lang}, existing, fresh}
 --     | {ok:false, reason:'max_call_depth'|'run_id_conflict'}.
 --   Gibt es die eigene Kennung schon mit demselben Auftrag (kind, name, chat_id, task, deliver, ohne Eltern-Lauf), entsteht keine zweite
 --   Zeile: existing true, fresh = läuft und hat noch keinen Schritt. Jeder andere Auftrag unter dieser Kennung: run_id_conflict.
+--   update_id verknüpft Nachricht und Lauf in derselben Transaktion, und nur, wenn die Zeile neu entsteht: Danach wird die Nachricht nie
+--   wiederholt. RAISE, wenn sie nicht in Arbeit ist oder schon einen Lauf hat; Folge-Läufe derselben Nachricht starten ohne update_id.
 --   depth = Eltern-Lauf + 1; ab 2 abgelehnt (ein Fach-Agent ruft keinen weiteren Agenten). Der Eltern-Lauf muss running sein und
 --   denselben chat_id haben, sonst RAISE (Bau-Fehler). Ein zweiter offener Unter-Lauf scheitert am Index runs_one_open_child.
 --   sender kommt aus agent.fn_run_sender, nie aus der Anfrage; bei einem Zeitplan null.
---   Seiteneffekt: INSERT agent.runs, sperrt die Zeile des Eltern-Laufs.
+--   Seiteneffekt: INSERT agent.runs, UPDATE agent.tg_updates, sperrt die Zeile des Eltern-Laufs.
 --   Tests: tests/db/core/test_fn_run_lifecycle.sql
 -- agent.fn_run_sender(p_chat) — Absender eines Laufs: Person, Rolle, Owner ja/nein, Sprache fester Texte
 --   Unbekannter Chat und Test-Sentinel (test_*): person_id und role null, is_owner false, Sprache des Owners. NULL -> NULL.
@@ -61,9 +64,9 @@ BEGIN
     END IF;
 
     v_sender := agent.fn_run_sender(v_chat);
-    INSERT INTO agent.runs (run_id, kind, name, parent_run_id, depth, chat_id, person_id, deliver, task)
+    INSERT INTO agent.runs (run_id, kind, name, parent_run_id, depth, chat_id, person_id, deliver, task, turn)
     VALUES (COALESCE((p->>'run_id')::uuid, gen_random_uuid()), v_kind, p->>'name', v_parent, v_depth, v_chat, v_sender->>'person_id',
-            COALESCE(p->>'deliver', 'poll'), p->>'task')
+            COALESCE(p->>'deliver', 'poll'), p->>'task', NULLIF(p->'turn', 'null'))
     ON CONFLICT (run_id) DO NOTHING RETURNING run_id INTO v_id;
     IF v_id IS NULL THEN  -- nur mit eigener Kennung möglich
         SELECT * INTO v_old FROM agent.runs WHERE run_id = (p->>'run_id')::uuid;
@@ -73,6 +76,13 @@ BEGIN
                                       'run_id', v_old.run_id, 'depth', v_old.depth, 'sender', v_sender);
         END IF;
         RETURN jsonb_build_object('ok', false, 'reason', 'run_id_conflict');
+    END IF;
+    IF p->>'update_id' IS NOT NULL THEN
+        UPDATE agent.tg_updates SET run_id = v_id
+         WHERE update_id = (p->>'update_id')::bigint AND lead_id = update_id AND state = 'working' AND run_id IS NULL AND v_parent IS NULL;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'fn_run_start: update % is not in work or already has a run', p->>'update_id';
+        END IF;
     END IF;
     RETURN jsonb_build_object('ok', true, 'existing', false, 'fresh', true, 'run_id', v_id, 'depth', v_depth, 'sender', v_sender);
 END;

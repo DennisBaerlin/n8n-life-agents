@@ -3,6 +3,7 @@
 -- Invarianten:
 --   * Absender aus agent.fn_resolve_sender; Fremder und Test-Sentinel ohne Person, in der Sprache des Owners; Zeitplan ohne Absender
 --   * eigene Kennung: derselbe Auftrag legt keine zweite Zeile an, ein anderer wird abgelehnt (zwei Starts zugleich: test_fn_run_collect.sql)
+--   * die Nachricht aus dem Eingang hängt genau am ersten Lauf, in derselben Transaktion; turn nur an einer Wurzel, die selbst sendet
 --   * Tiefe höchstens 1; Eltern-Lauf muss laufen und denselben Chat haben; ein offener Unter-Lauf zur Zeit
 --   * Schritte zählen lückenlos; write_finished geht hier nie; auf einem beendeten Lauf kein Schritt
 --   * Beenden leert den Zwischenstand; failed schließt offene Karten und löst die Sperre, done nicht; offener Unter-Lauf hält auf
@@ -60,6 +61,31 @@ BEGIN
   r := agent.fn_run_start(v_own || jsonb_build_object('run_id', v_id));
   IF r->>'fresh' IS DISTINCT FROM 'false' OR r->>'existing' IS DISTINCT FROM 'true' OR (SELECT count(*) FROM agent.runs WHERE task = v_own->>'task') <> 1 THEN RAISE EXCEPTION 'FAIL Kennung [beendet: %]', r; END IF;
   RAISE NOTICE 'PASS Kennung [neu, wiederholt, frisch nur ohne Schritt und laufend, anderer Auftrag abgelehnt]';
+
+  -- ---------- start: Nachricht aus dem Eingang ----------
+  INSERT INTO agent.tg_updates (update_id, kind, burst, chat_id, from_id, payload, state, lead_id)
+    SELECT i, 'message', 'text', '900501', '900501', '{}', 'working', 990101 FROM generate_series(990101, 990102) i;
+  INSERT INTO agent.tg_updates (update_id, kind, burst, chat_id, from_id, payload) VALUES (990103, 'message', 'text', '900501', '900501', '{}');
+  v_id := gen_random_uuid();
+  v_other := v_own || jsonb_build_object('run_id', v_id, 'deliver', 'telegram', 'update_id', 990101, 'turn', '{"v":1}'::jsonb);
+  FOR i IN 1..2 LOOP
+    r := agent.fn_run_start(v_other);
+    IF r->>'existing' IS DISTINCT FROM (i = 2)::text OR (SELECT run_id FROM agent.tg_updates WHERE update_id = 990101) IS DISTINCT FROM v_id
+       OR (SELECT turn FROM agent.runs WHERE run_id = v_id) IS DISTINCT FROM '{"v":1}'::jsonb THEN RAISE EXCEPTION 'FAIL Eingang [Versuch %: %]', i, r; END IF;
+  END LOOP;
+  -- schon verknüpft, nicht in Arbeit, nicht die führende Zeile, unbekannt, am Unter-Lauf: gar kein Lauf
+  FOR v_other IN SELECT v_own || '{"deliver":"telegram"}' || x FROM jsonb_array_elements(jsonb_build_array('{"update_id":990101}'::jsonb, '{"update_id":990103}'::jsonb, '{"update_id":990102}'::jsonb, '{"update_id":990199}'::jsonb,
+      jsonb_build_object('update_id', 990101, 'deliver', 'poll', 'chat_id', '900502', 'parent_run_id', v_root))) x LOOP
+    BEGIN PERFORM agent.fn_run_start(v_other);
+      RAISE EXCEPTION 'FAIL Eingang [angenommen: %]', v_other; EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
+  END LOOP;
+  FOR v_other IN SELECT v_own || x FROM jsonb_array_elements(jsonb_build_array('{"turn":{"v":1}}'::jsonb, '{"turn":"x","deliver":"telegram"}'::jsonb, jsonb_build_object('turn', '{"v":1}'::jsonb, 'chat_id', '900502', 'parent_run_id', v_root))) x LOOP
+    BEGIN PERFORM agent.fn_run_start(v_other);
+      RAISE EXCEPTION 'FAIL Eingang [turn angenommen: %]', v_other; EXCEPTION WHEN check_violation THEN NULL; END;
+  END LOOP;
+  r := agent.fn_run_start(v_own || '{"deliver":"telegram","turn":{"v":1},"task":"Folge-Lauf"}');
+  IF (r->>'ok')::boolean IS NOT TRUE OR (SELECT count(*) FROM agent.tg_updates WHERE run_id IS NOT NULL) <> 1 THEN RAISE EXCEPTION 'FAIL Eingang [Folge-Lauf ohne Nachricht: %]', r; END IF;
+  RAISE NOTICE 'PASS Eingang [genau ein Lauf je Nachricht, wiederholbar mit eigener Kennung, turn nur an der sendenden Wurzel]';
 
   -- ---------- start: Unter-Lauf und Tiefe ----------
   r := agent.fn_run_start(jsonb_build_object('kind', 'agent', 'name', 'demo_agent', 'chat_id', '900502', 'parent_run_id', v_root));

@@ -9,9 +9,23 @@
 --   Eine Meldung je Wurzel mit deliver telegram und numerischem Chat, in der Sprache des Empfängers, nach agent.fn_run_saved:
 --   core.run.interrupted (nichts gespeichert), core.run.interrupted_saved, core.run.interrupted_partly. Senden muss sie der Aufrufer.
 --   Bei deliver poll keine: Dort sagt es agent.fn_run_collect bzw. agent.fn_run_take_uncollected.
+--   Leert turn der beendeten Läufe: Gemeldet sind sie damit, sonst meldete agent.fn_recover_updates sie noch einmal.
 --   Seiteneffekt: UPDATE agent.runs, agent.hitl_cards, agent.hitl_pending. Wiederholt: keine zweite Meldung.
 --   Tests: tests/db/core/test_fn_run_recover.sql
+-- agent.fn_run_lost_message(p_run, p_chat) (READ-ONLY) — die Meldung {chat_id, text} zu einer verlorenen Antwort nach dem gespeicherten Stand
 -- ============================================================
+CREATE OR REPLACE FUNCTION agent.fn_run_lost_message(p_run uuid, p_chat text)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN jsonb_build_object('chat_id', p_chat, 'text', core.fn_ui_text(
+        CASE agent.fn_run_saved(jsonb_build_object('run_id', p_run))->>'saved'
+            WHEN 'all' THEN 'core.run.interrupted_saved'
+            WHEN 'partly' THEN 'core.run.interrupted_partly'
+            ELSE 'core.run.interrupted' END,
+        agent.fn_run_sender(p_chat)->>'lang'));
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION agent.fn_run_recover(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
@@ -40,12 +54,8 @@ BEGIN
         PERFORM agent.fn_run_finish(jsonb_build_object('run_id', v_id, 'state', 'failed', 'error_code', 'interrupted'));
     END LOOP;
 
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('chat_id', r.chat_id, 'text', core.fn_ui_text(
-               CASE agent.fn_run_saved(jsonb_build_object('run_id', r.run_id))->>'saved'
-                   WHEN 'all' THEN 'core.run.interrupted_saved'
-                   WHEN 'partly' THEN 'core.run.interrupted_partly'
-                   ELSE 'core.run.interrupted' END,
-               agent.fn_run_sender(r.chat_id)->>'lang')) ORDER BY r.started_at, r.run_id), '[]'::jsonb)
+    UPDATE agent.runs SET turn = NULL WHERE run_id = ANY (v_ids) AND turn IS NOT NULL;
+    SELECT COALESCE(jsonb_agg(agent.fn_run_lost_message(r.run_id, r.chat_id) ORDER BY r.started_at, r.run_id), '[]'::jsonb)
       INTO v_msgs
       FROM agent.runs r
      WHERE r.run_id = ANY (v_ids) AND r.parent_run_id IS NULL AND r.deliver = 'telegram' AND r.chat_id ~ '^[0-9]+$';
@@ -53,9 +63,11 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION agent.fn_run_lost_message(uuid, text) FROM public;
 REVOKE ALL ON FUNCTION agent.fn_run_recover(jsonb) FROM public;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN
+        REVOKE ALL ON FUNCTION agent.fn_run_lost_message(uuid, text) FROM context_ro;
         REVOKE ALL ON FUNCTION agent.fn_run_recover(jsonb) FROM context_ro;
     END IF;
 END $$;

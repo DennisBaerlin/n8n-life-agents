@@ -2,7 +2,7 @@
 -- Warten auf eine Karte und Weitermachen: agent.fn_run_park / fn_run_list_due / fn_run_claim_resume.
 -- Invarianten:
 --   * geparkt wird nur die ganze Kette Wurzel bis Blatt mit offener Karte; die Karte hängt am Blatt
---   * claim gibt die Wahl genau einmal heraus, samt allem, was das Weitermachen braucht; offene Karte hält auf
+--   * claim gibt die Wahl genau einmal heraus, samt allem, was das Weitermachen braucht (auch turn der Wurzel); offene Karte hält auf
 --   * abort und Ablauf geben nie frei; eine gelöschte Karte zählt als abgelaufen
 --   * list_due nennt nur Blätter, deren Karte entschieden, abgelaufen, geschlossen oder weg ist, älteste zuerst
 -- Zwei gleichzeitige Übernahmen brauchen zwei Sitzungen: provisioning/kern/test/db.test.ts.
@@ -26,6 +26,7 @@ DECLARE
   r jsonb; v_root uuid; v_child uuid; v_single uuid; v_tok text; v_tok2 text; v_row agent.runs%ROWTYPE;
 BEGIN
   v_root := pg_temp.run();
+  UPDATE agent.runs SET turn = '{"v":1}' WHERE run_id = v_root;
   v_child := pg_temp.run(v_root);
   v_tok := pg_temp.card('g1', 'member');
 
@@ -69,7 +70,7 @@ BEGIN
      OR agent.fn_run_list_due(jsonb_build_object('run_id', v_root))->'runs' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL due [entschieden]'; END IF;
   r := agent.fn_run_claim_resume(jsonb_build_object('run_id', v_child, 'abort', false));
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->'card' IS DISTINCT FROM '{"outcome":"approved","choice":"a","messages":[{"id":71,"kind":"text","text":"Karte"}],"stage":"member"}'::jsonb
-     OR r->>'deliver' IS DISTINCT FROM 'telegram' OR r->'sender'->>'chat_id' IS DISTINCT FROM '900501' THEN RAISE EXCEPTION 'FAIL claim [%]', r; END IF;
+     OR r->>'deliver' IS DISTINCT FROM 'telegram' OR r->'turn' IS DISTINCT FROM '{"v":1}'::jsonb OR r->'sender'->>'chat_id' IS DISTINCT FROM '900501' THEN RAISE EXCEPTION 'FAIL claim [%]', r; END IF;
   IF jsonb_array_length(r->'frames') <> 2
      OR r->'frames'->0 IS DISTINCT FROM pg_temp.frame(v_root, 'agent') || '{"agent":"demo_router","depth":0,"task":"Merk dir die Stelle"}'::jsonb
      OR r->'frames'->1 IS DISTINCT FROM pg_temp.frame(v_child, 'write') || '{"agent":"demo_agent","depth":1,"task":"Merk dir die Stelle"}'::jsonb THEN RAISE EXCEPTION 'FAIL claim [Ebenen: %]', r->'frames'; END IF;
@@ -98,7 +99,7 @@ BEGIN
   IF r->'runs' IS DISTINCT FROM jsonb_build_array(jsonb_build_object('run_id', v_single, 'reason', 'expired'), jsonb_build_object('run_id', v_child, 'reason', 'expired'))
      OR agent.fn_run_list_due('{"limit":1}')->'runs' IS DISTINCT FROM jsonb_build_array(jsonb_build_object('run_id', v_single, 'reason', 'expired')) THEN RAISE EXCEPTION 'FAIL due [Ablauf, Reihenfolge, limit: %]', r; END IF;
   r := agent.fn_run_claim_resume(jsonb_build_object('run_id', v_single));
-  IF r->'card'->>'outcome' IS DISTINCT FROM 'expired' OR jsonb_array_length(r->'frames') <> 1 THEN RAISE EXCEPTION 'FAIL claim [Ablauf: %]', r; END IF;
+  IF r->'card'->>'outcome' IS DISTINCT FROM 'expired' OR jsonb_array_length(r->'frames') <> 1 OR r->'turn' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'FAIL claim [Ablauf: %]', r; END IF;
   DELETE FROM agent.hitl_cards WHERE token = v_tok2;
   IF agent.fn_run_list_due('{}')->'runs' IS DISTINCT FROM jsonb_build_array(jsonb_build_object('run_id', v_child, 'reason', 'expired')) THEN RAISE EXCEPTION 'FAIL due [gelöschte Karte]'; END IF;
   r := agent.fn_run_claim_resume(jsonb_build_object('run_id', v_child));

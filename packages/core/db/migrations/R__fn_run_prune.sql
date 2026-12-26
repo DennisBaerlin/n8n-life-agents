@@ -1,6 +1,6 @@
 -- ============================================================
 -- agent.fn_run_prune(p) — Inhalte beendeter Läufe leeren
---   Eingabe p: leer. Rückgabe {ok:true, cleared (Zahl der Läufe)}. Leert task, output, notes und run_steps.content, sobald finished_at länger
+--   Eingabe p: leer. Rückgabe {ok:true, cleared (Zahl der Läufe)}. Leert task, output, notes, turn und run_steps.content, sobald finished_at länger
 --   als runtime.run_content_days her ist. Löscht keine Zeile: Kennungen, Zahlen und Zeitpunkte bleiben dauerhaft. Offene Läufe nie.
 --   Seiteneffekt: UPDATE agent.runs (setzt content_cleared_at) und agent.run_steps. Idempotent.
 --   Tests: tests/db/core/test_fn_run_recover.sql
@@ -11,7 +11,7 @@ DECLARE
     v_ids uuid[];
 BEGIN
     WITH cleared AS (
-        UPDATE agent.runs SET task = NULL, output = NULL, notes = NULL, content_cleared_at = now()
+        UPDATE agent.runs SET task = NULL, output = NULL, notes = NULL, turn = NULL, content_cleared_at = now()
          WHERE content_cleared_at IS NULL
            AND finished_at < now() - make_interval(days => core.fn_config_require('core', 'runtime', 'run_content_days')::int)
         RETURNING run_id

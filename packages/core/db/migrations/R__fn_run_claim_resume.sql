@@ -3,7 +3,7 @@
 --   Eingabe p: {run_id (unterste Ebene), abort? (Karte konnte nicht gesendet werden: nicht auf sie warten),
 --     claim_id? (eigene uuid des Aufrufers, für agent.fn_run_recover, falls die Bestätigung verloren geht)}.
 --   Rückgabe {ok:true, frames (oberste Ebene zuerst: run_id, agent, depth, task, snapshot, history, notes, pending),
---     card:{outcome, choice, messages, stage}, sender (agent.fn_run_sender), deliver (der Wurzel)}
+--     card:{outcome, choice, messages, stage}, sender (agent.fn_run_sender), deliver und turn (der Wurzel)}
 --     | {ok:false, reason:'not_waiting' (jemand anders war schneller) | 'card_open'}.
 --   Setzt die ganze Kette auf running und schließt die Karte (agent.fn_close_hitl_card) in derselben Transaktion: Genau ein Aufruf
 --   bekommt die Wahl. abort gibt nie frei, es zählt allein die vermerkte Wahl. Karte nicht mehr vorhanden: outcome expired.
@@ -21,6 +21,7 @@ DECLARE
     v_close  jsonb;
     v_frames jsonb;
     v_deliver text;
+    v_turn   jsonb;
 BEGIN
     -- Eltern ändern sich nie: die Kette nach oben lässt sich ohne Sperre lesen, dann von oben sperren.
     WITH RECURSIVE up AS (
@@ -49,12 +50,12 @@ BEGIN
     SELECT jsonb_agg(jsonb_build_object('run_id', r.run_id, 'agent', r.name, 'depth', r.depth, 'task', COALESCE(r.task, ''),
                                         'snapshot', r.snapshot, 'history', r.history, 'notes', COALESCE(r.notes, '[]'::jsonb),
                                         'pending', r.pending) ORDER BY r.depth),
-           max(r.deliver) FILTER (WHERE r.parent_run_id IS NULL)
-      INTO v_frames, v_deliver
+           max(r.deliver) FILTER (WHERE r.parent_run_id IS NULL), (array_agg(r.turn ORDER BY r.depth))[1]
+      INTO v_frames, v_deliver, v_turn
       FROM agent.runs r WHERE r.run_id = ANY (v_ids);
     UPDATE agent.runs SET state = 'running', pending = NULL, claim_id = (p->>'claim_id')::uuid WHERE run_id = ANY (v_ids);
 
-    RETURN jsonb_build_object('ok', true, 'frames', v_frames, 'sender', agent.fn_run_sender(v_leaf.chat_id), 'deliver', v_deliver,
+    RETURN jsonb_build_object('ok', true, 'frames', v_frames, 'sender', agent.fn_run_sender(v_leaf.chat_id), 'deliver', v_deliver, 'turn', v_turn,
         'card', jsonb_build_object('outcome', v_close->'outcome', 'choice', v_close->'choice', 'messages', v_close->'messages',
                                    'stage', COALESCE(v_card.stage, v_leaf.pending->>'stage')));
 END;

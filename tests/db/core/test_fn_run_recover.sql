@@ -5,6 +5,7 @@
 --   * je Wurzel, die selbst sendet, eine Meldung mit dem wahren Stand (nichts, alles, ein Teil gespeichert) in der Sprache des Empfängers;
 --     Test-Chat, Zeitplan und poll-Wurzel (dort spricht, wer abholt): keine
 --   * mit run_id nur diese Kette; wiederholt keine zweite Meldung; mit claim_id nur, wenn genau diese Übernahme die Kette hält
+--   * eine gemeldete Wurzel verliert ihr turn, sonst meldete agent.fn_recover_updates sie noch einmal; eine wartende behält es
 --   * prune leert Inhalte erst nach der eingestellten Frist, nie bei offenen Läufen, und löscht keine Zeile
 -- BEGIN...ROLLBACK -> kein Residual-State.
 BEGIN;
@@ -43,8 +44,10 @@ BEGIN
   -- ---------- nur eine Kette ----------
   v_only := pg_temp.run('900501');
   v_none := pg_temp.run('900501');
+  UPDATE agent.runs SET turn = '{"v":1}' WHERE run_id IN (v_only, v_none);
   r := agent.fn_run_recover(jsonb_build_object('run_id', v_only));
-  IF r IS DISTINCT FROM '{"ok":true,"failed":1,"messages":[{"chat_id":"900501","text":"de nichts"}]}'::jsonb OR (SELECT state FROM agent.runs WHERE run_id = v_none) <> 'running' THEN
+  IF r IS DISTINCT FROM '{"ok":true,"failed":1,"messages":[{"chat_id":"900501","text":"de nichts"}]}'::jsonb OR (SELECT state FROM agent.runs WHERE run_id = v_none) <> 'running'
+     OR (SELECT jsonb_agg(turn IS NULL ORDER BY run_id = v_none) FROM agent.runs WHERE run_id IN (v_only, v_none)) <> '[true, false]' THEN
     RAISE EXCEPTION 'FAIL recover [eine Kette: %]', r; END IF;
   IF agent.fn_run_recover(jsonb_build_object('run_id', v_only)) IS DISTINCT FROM '{"ok":true,"failed":0,"messages":[]}'::jsonb
      OR agent.fn_run_recover(jsonb_build_object('run_id', gen_random_uuid()))->>'failed' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'FAIL recover [wiederholt oder unbekannt]'; END IF;
@@ -78,6 +81,7 @@ BEGIN
   v_test := pg_temp.run('test_recover');
   v_cron := (agent.fn_run_start('{"kind":"cron","name":"core.demo"}')->>'run_id')::uuid;
   v_wait := pg_temp.run('900501');
+  UPDATE agent.runs SET turn = '{"v":1}' WHERE run_id = v_wait;
   v_tok := agent.fn_open_hitl_card(v_card || '{"execution_id":"rw"}')->>'token';
   PERFORM agent.fn_run_park(jsonb_build_object('token', v_tok, 'frames', jsonb_build_array(jsonb_build_object('run_id', v_wait, 'snapshot', '{}'::jsonb, 'history', '[]'::jsonb,
     'notes', '[]'::jsonb, 'pending', '{"kind":"write","tool_use_id":"toolu_1"}'::jsonb))));
@@ -91,20 +95,21 @@ BEGIN
   IF (r->>'failed')::int IS DISTINCT FROM 6 OR r->'messages' IS DISTINCT FROM
      '[{"chat_id":"900501","text":"de nichts"},{"chat_id":"900502","text":"en all"},{"chat_id":"900501","text":"de teil"}]'::jsonb THEN RAISE EXCEPTION 'FAIL recover [alle: %]', r; END IF;
   SELECT count(*) INTO v_n FROM agent.runs WHERE run_id IN (v_none, v_root, v_child, v_part, v_test, v_cron) AND state = 'failed' AND error_code = 'interrupted' AND finished_at IS NOT NULL;
-  IF v_n <> 6 OR (SELECT state FROM agent.runs WHERE run_id = v_wait) <> 'waiting' THEN RAISE EXCEPTION 'FAIL recover [Zeilen: %]', v_n; END IF;
+  IF v_n <> 6 OR (SELECT state FROM agent.runs WHERE run_id = v_wait) <> 'waiting'
+     OR (SELECT array_agg(run_id) FROM agent.runs WHERE turn IS NOT NULL) IS DISTINCT FROM ARRAY[v_wait] THEN RAISE EXCEPTION 'FAIL recover [Zeilen: %]', v_n; END IF;
   IF (SELECT status FROM agent.hitl_cards WHERE execution_id = 'kern-' || v_part || '-4') IS DISTINCT FROM 'expired' OR agent.fn_get_hitl_pending_state(900501) IS NOT NULL
      OR (SELECT status FROM agent.hitl_cards WHERE token = v_tok) <> 'open' THEN RAISE EXCEPTION 'FAIL recover [Karten und Sperren]'; END IF;
   IF agent.fn_run_recover('{}') IS DISTINCT FROM '{"ok":true,"failed":0,"messages":[]}'::jsonb THEN RAISE EXCEPTION 'FAIL recover [zweite Meldung]'; END IF;
   RAISE NOTICE 'PASS recover [Stand je Wurzel, Sprache, Test-Chat und Zeitplan still, wartende bleiben]';
 
   -- ---------- prune ----------
-  UPDATE agent.runs SET output = 'Antwort', notes = '[]' WHERE run_id = v_part;
+  UPDATE agent.runs SET output = 'Antwort', notes = '[]', turn = '{"v":1}' WHERE run_id = v_part;
   UPDATE agent.runs SET started_at = now() - interval '40 days', finished_at = now() - interval '14 days 1 minute' WHERE run_id = v_part;
   UPDATE agent.runs SET finished_at = now() - interval '13 days 23 hours' WHERE run_id = v_child;
   UPDATE agent.runs SET started_at = now() - interval '40 days', parked_at = now() - interval '40 days' WHERE run_id = v_wait;
   SELECT count(*) INTO v_n FROM agent.run_steps;
   IF agent.fn_run_prune('{}') IS DISTINCT FROM '{"ok":true,"cleared":1}'::jsonb THEN RAISE EXCEPTION 'FAIL prune [Zahl]'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM agent.runs WHERE run_id = v_part AND task IS NULL AND output IS NULL AND notes IS NULL AND content_cleared_at IS NOT NULL AND name = 'demo_agent')
+  IF NOT EXISTS (SELECT 1 FROM agent.runs WHERE run_id = v_part AND task IS NULL AND output IS NULL AND notes IS NULL AND turn IS NULL AND content_cleared_at IS NOT NULL AND name = 'demo_agent')
      OR EXISTS (SELECT 1 FROM agent.run_steps WHERE run_id = v_part AND content IS NOT NULL) OR (SELECT count(*) FROM agent.run_steps) <> v_n THEN RAISE EXCEPTION 'FAIL prune [Inhalte oder Zeilen]'; END IF;
   IF (SELECT task FROM agent.runs WHERE run_id = v_wait) IS DISTINCT FROM 'Auftrag' OR (SELECT task FROM agent.runs WHERE run_id = v_child) IS DISTINCT FROM 'Auftrag'
      OR NOT EXISTS (SELECT 1 FROM agent.run_steps WHERE run_id = v_child AND content IS NOT NULL) THEN RAISE EXCEPTION 'FAIL prune [offener oder junger Lauf geleert]'; END IF;

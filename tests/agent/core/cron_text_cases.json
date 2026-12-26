@@ -132,11 +132,14 @@
     "reset_sql": [
       "DELETE FROM agent.guide_learn_candidates WHERE agent_name = 'crontext';",
       "DELETE FROM agent.guide_learn_watermark WHERE agent_name = 'crontext';",
-      "DROP TABLE IF EXISTS agent.crontext_chat_memory;"
+      "DROP TABLE IF EXISTS agent.crontext_chat_memory;",
+      "DO $$ BEGIN IF to_regclass('agent.orchestrator_chat_memory') IS NOT NULL THEN DELETE FROM agent.orchestrator_chat_memory WHERE message->>'content' LIKE 'CRONTEXT-LERN-7Q%'; END IF; END $$;"
     ],
     "seed_sql": [
       "CREATE TABLE agent.crontext_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL);",
-      "INSERT INTO agent.crontext_chat_memory (session_id, message) VALUES ('__OWNER_UID__', '{\"type\": \"human\", \"data\": {\"content\": \"CRONTEXT-LERN-7Q: Wir feiern unseren Hochzeitstag immer im Mai.\"}}'::jsonb);"
+      "INSERT INTO agent.crontext_chat_memory (session_id, message) VALUES ('__OWNER_UID__', '{\"type\": \"human\", \"content\": \"CRONTEXT-LERN-7Q: Wir feiern unseren Hochzeitstag immer im Mai.\"}'::jsonb);",
+      "CREATE TABLE IF NOT EXISTS agent.orchestrator_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL); GRANT ALL ON SEQUENCE agent.orchestrator_chat_memory_id_seq TO PUBLIC;",
+      "INSERT INTO agent.orchestrator_chat_memory (session_id, message) VALUES ('__OWNER_UID__', '{\"type\": \"human\", \"content\": \"CRONTEXT-LERN-7Q: Wir feiern unseren Hochzeitstag immer im Mai.\"}'::jsonb);"
     ],
     "mock_llm_scenario": {
       "match": "CRONTEXT-LERN-7Q",

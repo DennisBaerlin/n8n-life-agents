@@ -560,7 +560,7 @@ BEGIN
     v_ret := jsonb_build_object('ok', true, 'goal_id', v_id,
         -- Instandhaltungsruecklage: eine aus der Empfehlung angelegte Rate fest in den Write (Karte = Write)
         'effective', (v_dates->'resolved') || CASE WHEN v_kind <> 'goal' AND v_rate IS NOT NULL
-                         THEN jsonb_build_object('monthly_savings_rate', v_rate::text) ELSE '{}'::jsonb END,
+                         THEN jsonb_build_object('monthly_savings_rate', v_rate) ELSE '{}'::jsonb END,
         'recurring_payment_id', v_row.recurring_payment_id, 'new_monthly_rate', CASE WHEN NOT v_dormant THEN COALESCE(v_rate, v_rate_change) END,
         'linked_savings_plan_id', v_touched_plan,
         -- Post-State der Funder-Pausierung (kein Input-Echo): was wirklich pausiert wurde. Ohne stop_funders

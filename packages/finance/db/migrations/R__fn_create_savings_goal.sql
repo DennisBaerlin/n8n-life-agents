@@ -425,7 +425,7 @@ BEGIN
                          -- fest in den Write; goal_name fuer die Karte (Feldname des Einzel-Tools)
                          'name', CASE WHEN v_re_id IS NOT NULL OR v_emerg THEN v_name END,
                          'goal_name', CASE WHEN v_re_id IS NOT NULL OR v_emerg THEN v_name END,
-                         'monthly_savings_rate', CASE WHEN v_re_id IS NOT NULL THEN v_rate::text END))
+                         'monthly_savings_rate', CASE WHEN v_re_id IS NOT NULL THEN v_rate END))
                      || COALESCE(v_fold->'effective', '{}'::jsonb))
         || CASE WHEN v_re_id IS NOT NULL
                 THEN jsonb_build_object('real_estate_id', v_re_id,

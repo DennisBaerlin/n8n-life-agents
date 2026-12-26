@@ -113,7 +113,7 @@ BEGIN
      OR r->>'band' IS DISTINCT FROM 'from32' OR (r->>'rate_eur_m2')::numeric IS DISTINCT FROM 18.62
      OR (r->>'real_estate_id')::int IS DISTINCT FROM v_haus OR r->'target_date' <> 'null'::jsonb
      OR (r->>'current_amount')::numeric IS DISTINCT FROM 1500
-     OR (r->'effective'->>'monthly_savings_rate')::numeric IS DISTINCT FROM 171
+     OR r->'effective'->'monthly_savings_rate' IS DISTINCT FROM to_jsonb(171.00)
      OR r->'effective'->>'name' IS DISTINCT FROM 'Instandhaltungsrücklage __mr_haus__' THEN
     RAISE EXCEPTION 'FAIL [B2 Rueckgabe]: %', r; END IF;
   IF NOT EXISTS (SELECT 1 FROM finance.savings_goals WHERE id = v_goal AND real_estate_id = v_haus
@@ -274,6 +274,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [D5 no_rate_running]: %', r; END IF;
   r := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_goal, 'account_id', v_giro));
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'new_monthly_rate')::numeric IS DISTINCT FROM 94
+     OR r->'effective'->'monthly_savings_rate' IS DISTINCT FROM to_jsonb(94.00)   -- Zahl, kein Text
      OR (SELECT recurring_payment_id FROM finance.savings_goals WHERE id = v_goal) IS NULL THEN
     RAISE EXCEPTION 'FAIL [D5 Rate aus Empfehlung anlegen]: %', r; END IF;
   RAISE NOTICE 'PASS [D5 Ruecklage ohne Rate: Startbestand ok, Rate spaeter = Empfehlung 94]';

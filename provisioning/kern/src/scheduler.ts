@@ -50,6 +50,7 @@ export function makeScheduler(deps: SchedulerDeps) {
   let sweeping: Promise<void> | null = null;
   let stopped = false;
   let prunedOn = '';
+  let lastTick: Date | null = null;
 
   // Jüngster Termin bis now, der noch nicht angesehen wurde. Mehrere verpasste Termine werden zu einem: nachgeholt wird nichts.
   function latestDue(cron: LoadedCron, expr: string, now: number): number | null {
@@ -174,6 +175,7 @@ export function makeScheduler(deps: SchedulerDeps) {
   }
 
   async function lookAtAll(now: number): Promise<Promise<void>[]> {
+    lastTick = new Date();
     const started: Promise<void>[] = [];
     // Nacheinander: Es sind wenige kurze Abfragen, und ein Schwall belegte alle Verbindungen der Haupt-Rolle.
     for (const cron of crons) {
@@ -214,6 +216,8 @@ export function makeScheduler(deps: SchedulerDeps) {
       void tick();
     },
     tick,
+    // Beginn des letzten Durchgangs nach der echten Uhr, nicht nach dem Zeitpunkt, den tick bekam.
+    lastTickAt: (): Date | null => lastTick,
     // Wartet höchstens waitMs auf laufende Zeitpläne (ohne Angabe: bis sie fertig sind) und bricht sie dann ab.
     async stop(o: { waitMs?: number } = {}): Promise<void> {
       stopped = true;

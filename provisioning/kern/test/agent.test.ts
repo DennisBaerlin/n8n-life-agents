@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
@@ -260,7 +261,9 @@ test('Kinder-Sicht: direkt und über den Verteiler abgelehnt, ohne Modell-Aufruf
   assert.deepEqual(direct, { status: 'refused', error: 'household_only', output: text('core.dispatch.household_only') });
   assert.equal(m.modelCalls().length, before);
   assert.deepEqual(s.sent, [[String(CHILD), text('core.dispatch.household_only')]]);
-  assert.equal((await lastRun())!.state, 'done');
+  const direct_run = (await lastRun())!;
+  assert.equal(direct_run.state, 'done');
+  assert.deepEqual(await t.admin.many('SELECT kind, name, code, ref FROM agent.run_steps WHERE run_id = $1', [direct_run.run_id]), [{ kind: 'error', name: 'refused', code: 'household_only', ref: null }], 'der Aufrufer liest den Code aus dem Protokoll');
   const via = await s.runner.start(request('liste', { chat: CHILD }));
   assert.ok(via.status === 'done');
   assert.deepEqual((via.steps[0]!.result as JsonObject).error, 'household_only');
@@ -362,6 +365,31 @@ test('Datenbank weg vor dem Lauf: failed ohne Kennung, Alarm; Test-Chat ohne Ala
   await s.runner.start(request('liste', { chat: 'test_kern' }));
   assert.equal(s.alerts.length, 1);
   assert.deepEqual(await s.runner.start(request('liste', { agent: 'gibtesnicht' })), { status: 'refused', error: 'unknown_agent' });
+});
+
+test('Karten-Sperre: Bei poll bleibt sie, bis die Antwort gesendet ist; bei telegram fällt sie nach dem Senden', async () => {
+  for (const [deliver, left] of [['poll', 1], ['telegram', 0]] as const) {
+    await t.admin.fn('agent.fn_create_hitl_pending', { chat_id: String(PARTNER), execution_id: 'kern-sperre', ttl_minutes: 16 });
+    await t.admin.fn('agent.fn_set_hitl_pending_released', { execution_id: 'kern-sperre', grace_minutes: 2 });
+    assert.equal((await setup().runner.start(request('liste', { agent: 'demo_agent', chat: PARTNER, deliver }))).status, 'done');
+    assert.equal((await t.admin.many('SELECT 1 AS x FROM agent.hitl_pending WHERE chat_id = $1', [PARTNER])).length, left, deliver);
+  }
+});
+
+test('open: antwortet, sobald die Zeile steht, sonst mit dem Code; stop wartet auf den Lauf dahinter', async () => {
+  const s = setup();
+  const task = { ...request('langsam', { agent: 'demo_agent', deliver: 'poll' }), run_id: randomUUID() };
+  const opened = await s.runner.open(task);
+  assert.ok(opened.ok && opened.run_id === task.run_id && opened.outcome, JSON.stringify(opened));
+  assert.equal((await run(task.run_id))!.state, 'running');
+  await s.runner.stop(8000);
+  assert.deepEqual([(await run(task.run_id))!.state, (await opened.outcome).status], ['done', 'done']);
+  assert.deepEqual(await s.runner.open({ ...task, task: 'kern: anders' }), { ok: false, error: 'run_id_conflict' });
+  assert.deepEqual(await s.runner.open({ ...task, agent: 'gibtesnicht' }), { ok: false, error: 'unknown_agent' });
+  assert.deepEqual(s.alerts, []);
+  const down = setup({ db: broken((w) => w === 'agent.fn_run_start') });
+  assert.deepEqual(await down.runner.open(request('liste')), { ok: false, error: 'db_unreachable' });
+  assert.equal(down.alerts.length, 1);
 });
 
 test('Telegram lehnt die Antwort ab: Lauf bleibt done, Alarm', async () => {

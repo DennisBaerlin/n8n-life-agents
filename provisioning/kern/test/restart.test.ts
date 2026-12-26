@@ -2,6 +2,7 @@
 // kill() trennt den Kern an der genannten Stelle von allem ab; danach startet auf derselben Datenbank ein neuer. Die letzten beiden Tests
 // belegen dasselbe mit echten Prozessen und Signalen.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { after, before, test } from 'node:test';
 import type { KernUnderTest } from '../src/main.ts';
@@ -34,7 +35,6 @@ before(async () => {
 });
 after(async () => { await m?.stop(); await drop?.(); });
 
-const ask = (k: Pick<KernUnderTest, 'url'>, title: string, agent = 'demo_agent') => call(k, 'POST', '/agent/run', { agent, task: say(title), chat_id: String(OWNER), deliver: 'telegram' });
 const rows = async (title: string): Promise<number> => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM career.job_matches WHERE title LIKE $1', [`${title}%`]))!.n;
 const run = async (runId: string) => (await admin.one<{ state: string; error_code: string | null }>('SELECT state, error_code FROM agent.runs WHERE run_id = $1', [runId]))!;
 const sent = (needle: string): number => m.tgCalls('sendMessage').filter((c) => String(c.body.chat_id) === String(OWNER) && String(c.body.text).includes(needle)).length;
@@ -42,10 +42,12 @@ const cardFor = (title: string) => until(() => { const c = lastCard(m.tgCalls(),
 const pendingState = async () => (await admin.one<{ s: string | null }>('SELECT agent.fn_get_hitl_pending_state($1) AS s', [OWNER]))!.s;
 const counts = () => MESSAGES.map((key) => sent(text(key)));
 
-async function parked(k: Pick<KernUnderTest, 'url'>, title: string, agent?: string): Promise<string> {
-  const r = await ask(k, title, agent);
-  assert.equal(r.status, 202, JSON.stringify(r.body));
-  return String(r.body.run_id);
+async function parked(k: Pick<KernUnderTest, 'url'>, title: string, agent = 'demo_agent'): Promise<string> {
+  const run_id = randomUUID();
+  const r = await call(k, 'POST', '/runs', { run_id, agent, task: say(title), chat_id: String(OWNER), deliver: 'telegram' });
+  assert.deepEqual([r.status, r.body], [202, { ok: true, run_id }]);
+  await until(async () => (await run(run_id)).state === 'waiting', `${title} wartet auf die Karte`);
+  return run_id;
 }
 
 // Startet neu und prüft, dass genau eine Meldung ankam, und zwar die erwartete.

@@ -2,12 +2,13 @@
 // E14 bis E16 des Vertrags; Neustart und Absturz stehen in restart.test.ts. Jeder Titel kommt nur in einem Fall vor: Er ist zugleich
 // Szenario und Suchwort in der Datenbank.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import type { KernUnderTest } from '../src/main.ts';
 import { KernError } from '../src/types.ts';
-import type { Db, JsonObject, Queryable } from '../src/types.ts';
+import type { Db, Json, JsonObject, Queryable } from '../src/types.ts';
 import { CHILD, OWNER, PARTNER, STRANGER, breakWrite, call, freshDb, household, kern, lastCard, mocks, tap, text, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 
@@ -41,7 +42,12 @@ async function withKern(work: (k: KernUnderTest) => Promise<void>, over: Db = db
   const k = await kern({ db: over, mocks: m });
   try { await work(k); } finally { await k.stop({ waitMs: 5_000 }); }
 }
-const ask = (k: KernUnderTest, chat: number, task: string, agent = 'demo_agent') => call(k, 'POST', '/agent/run', { agent, task, chat_id: String(chat), deliver: 'telegram' });
+async function ask(k: KernUnderTest, chat: number, task: string, agent = 'demo_agent'): Promise<string> {
+  const run_id = randomUUID();
+  const r = await call(k, 'POST', '/runs', { run_id, agent, task, chat_id: String(chat), deliver: 'telegram' });
+  assert.deepEqual([r.status, r.body], [202, { ok: true, run_id }]);
+  return run_id;
+}
 const rows = async (title: string): Promise<number> => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM career.job_matches WHERE title = $1', [title]))!.n;
 const cardFor = (chat: number, title: string) => until(() => { const c = lastCard(m.tgCalls(), chat); return c?.text.includes(title) ? c : null; }, `Karte zu ${title}`);
 const sent = (chat: number, needle: string): number => m.tgCalls('sendMessage').filter((c) => String(c.body.chat_id) === String(chat) && String(c.body.text).includes(needle)).length;
@@ -49,6 +55,12 @@ const steps = (runId: string, kind: string) => admin.many<{ ok: boolean | null; 
   'SELECT ok, code, content FROM agent.run_steps WHERE run_id = $1 AND kind = $2 ORDER BY seq', [runId, kind]);
 const state = async (runId: string): Promise<string> => (await admin.one<{ state: string }>('SELECT state FROM agent.runs WHERE run_id = $1', [runId]))!.state;
 const finished = (runId: string) => until(async () => { const s = await state(runId); return s !== 'running' && s !== 'waiting' ? s : null; }, `Lauf ${runId} endet`);
+// Endet ohne Karte: Ausgabe wie sie der Aufrufer sieht, dazu der Code einer Ablehnung.
+async function answered(k: KernUnderTest, runId: string): Promise<{ output: Json; refused: string | null }> {
+  assert.equal(await finished(runId), 'done');
+  const { body } = await call(k, 'GET', `/runs/${runId}`);
+  return { output: (body.run as JsonObject).output ?? null, refused: (await steps(runId, 'error'))[0]?.code ?? null };
+}
 const toolResult = async (runId: string): Promise<JsonObject> => (await steps(runId, 'tool'))[0]?.content?.result ?? {};
 const pendingState = async (chat: number) => (await admin.one<{ s: string | null }>('SELECT agent.fn_get_hitl_pending_state($1) AS s', [chat]))!.s;
 // Die Sperre fällt erst nach der gesendeten Antwort, der Lauf ist da schon beendet.
@@ -57,9 +69,7 @@ const openCards = async (): Promise<number> => (await admin.one<{ n: number }>("
 const expireCards = () => admin.many("UPDATE agent.hitl_cards SET expires_at = created_at + interval '1 millisecond' WHERE status = 'open'");
 
 async function parked(k: KernUnderTest, chat: number, title: string) {
-  const r = await ask(k, chat, say(title));
-  assert.equal(r.status, 202, JSON.stringify(r.body));
-  return { runId: String(r.body.run_id), card: await cardFor(chat, title) };
+  return { runId: await ask(k, chat, say(title)), card: await cardFor(chat, title) };
 }
 
 test('E1 Owner bestätigt: eine Zeile, ein Schreibvorgang, Antwort im Chat', () => withKern(async (k) => {
@@ -120,8 +130,8 @@ test('E3 Mitglied: jede Stufe geht ihren Weg', () => withKern(async (k) => {
   assert.equal(await rows('Stufeneinowner'), 0);
 
   const only = await ask(k, PARTNER, say('Stufeowner'));
-  assert.equal(only.status, 200);
-  assert.match(String((await toolResult(String(only.body.run_id))).message), /^Only the household owner may do/);
+  assert.equal(await finished(only), 'done');
+  assert.match(String((await toolResult(only)).message), /^Only the household owner may do/);
   assert.equal(sent(PARTNER, 'Titel: Stufeowner') + sent(OWNER, 'Stufeowner'), 0);
   assert.equal(await rows('Stufeowner'), 0);
 
@@ -151,9 +161,7 @@ test('E4 Doppel-Tipp und Tipp gleichzeitig mit dem Ablauf: höchstens eine Zeile
 
 test('Konto getrennt, während eine Karte offen ist: kein weiterer Modell-Aufruf, nichts an den alten Chat, der Owner erfährt es', async () => {
   for (const title of ['Kontoweg', 'Kontowegja']) await withKern(async (k) => {
-    const r = await ask(k, PARTNER, say(title), 'demo_router');
-    assert.equal(r.status, 202, JSON.stringify(r.body));
-    const runId = String(r.body.run_id);
+    const runId = await ask(k, PARTNER, say(title), 'demo_router');
     const card = await cardFor(PARTNER, title);
     if (title === 'Kontowegja') await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${card.token}:a`, chat_id: String(PARTNER), chat_type: 'private' });
     else await expireCards();
@@ -174,9 +182,7 @@ test('Konto getrennt, während eine Karte offen ist: kein weiterer Modell-Aufruf
 test('Konto erst nach dem Speichern getrennt: die Eingabe bleibt, die Kette endet still, der Owner erfährt es genau einmal', async () => {
   try {
     await withKern(async (k) => {
-      const r = await ask(k, PARTNER, say('Kontospät'), 'demo_router');
-      assert.equal(r.status, 202, JSON.stringify(r.body));
-      const runId = String(r.body.run_id);
+      const runId = await ask(k, PARTNER, say('Kontospät'), 'demo_router');
       const card = await cardFor(PARTNER, 'Kontospät');
       const before = [m.modelCalls().length, sent(PARTNER, ''), sent(OWNER, 'sender_unlinked')] as const;
       await tap(k, PARTNER, `hitl:${card.token}:a`);
@@ -228,9 +234,9 @@ test('Schreiben scheitert nach dem Ja: nichts gespeichert, das Modell erfährt e
 test('E8 Karte lässt sich nicht senden: nichts gespeichert, keine offene Karte, keine Sperre', () => withKern(async (k) => {
   await m.tgSwitch('fail', { method: 'sendMessage', code: 400, markup: 1, times: 20 });
   try {
-    const r = await ask(k, OWNER, say('Sendefehler'));
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    const result = await toolResult(String(r.body.run_id));
+    const runId = await ask(k, OWNER, say('Sendefehler'));
+    assert.equal(await finished(runId), 'done');
+    const result = await toolResult(runId);
     assert.equal(result.outcome, 'card_failed', JSON.stringify(result));
     assert.equal(await rows('Sendefehler'), 0);
     assert.equal(await openCards(), 0);
@@ -249,15 +255,14 @@ test('E9 verlorener Weckruf: der Minuten-Lauf macht weiter', () => withKern(asyn
 }));
 
 test('Weckruf an die Adresse der Karte: weckt die Kette über zwei Ebenen, ohne Minuten-Lauf', () => withKern(async (k) => {
-  const r = await ask(k, OWNER, say('Weckadresse'), 'demo_router');
-  assert.equal(r.status, 202, JSON.stringify(r.body));
+  const runId = await ask(k, OWNER, say('Weckadresse'), 'demo_router');
   const card = await cardFor(OWNER, 'Weckadresse');
   const { resume_url: url } = (await admin.one<{ resume_url: string }>('SELECT resume_url FROM agent.hitl_cards WHERE token = $1', [card.token]))!;
   assert.ok(url.startsWith(k.url), url);
   await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${card.token}:a`, chat_id: String(OWNER), chat_type: 'private' });
   // Wie n8n: nur die Adresse, ohne Geheimnis.
   assert.equal((await fetch(url, { method: 'POST' })).status, 202);
-  assert.equal(await finished(String(r.body.run_id)), 'done');
+  assert.equal(await finished(runId), 'done');
   assert.equal(await rows('Weckadresse'), 1);
   await unlocked(OWNER);
 }));
@@ -274,13 +279,12 @@ test('Karte als Bild im echten Zusammenbau: der eingestellte Maler malt, Telegra
   const k = await kern({ db, mocks: m, cardUrl: `http://127.0.0.1:${(painter.address() as AddressInfo).port}` });
   try {
     const photos = m.tgCalls('sendPhoto').length;
-    const r = await ask(k, OWNER, say('Bildkarte'));
-    assert.equal(r.status, 202, JSON.stringify(r.body));
+    const runId = await ask(k, OWNER, say('Bildkarte'));
+    await until(() => m.tgCalls('sendPhoto').length > photos, 'Karte als Foto');
     assert.deepEqual(asked.map((a) => [a.url, a.template]), [['/render', 'object']]);
     assert.equal(m.tgCalls('sendPhoto').length, photos + 1);
-    const card = lastCard(m.tgCalls(), OWNER)!;
-    await tap(k, OWNER, `hitl:${card.token}:d`);
-    assert.equal(await finished(String(r.body.run_id)), 'done');
+    await tap(k, OWNER, `hitl:${lastCard(m.tgCalls(), OWNER)!.token}:d`);
+    assert.equal(await finished(runId), 'done');
   } finally {
     await k.stop({ waitMs: 5_000 });
     await admin.many("UPDATE core.config SET value = 'false' WHERE category = 'cards' AND key = 'confirm_picture'");
@@ -310,13 +314,13 @@ test('Stopp wartet auf ein begonnenes Ja; ein Tipp danach wird vermerkt, und ers
 });
 
 test('E10 Probelauf lehnt ab: keine Karte, der Grund geht ans Modell', () => withKern(async (k) => {
-  const r = await ask(k, OWNER, say('Probelauf'));
-  assert.equal(r.status, 200);
-  const result = await toolResult(String(r.body.run_id));
+  const runId = await ask(k, OWNER, say('Probelauf'));
+  assert.equal(await finished(runId), 'done');
+  const result = await toolResult(runId);
   assert.deepEqual([result.ok, result.card_sent], [false, false]);
   assert.match(String(result.error), /score/);
   assert.equal(m.tgCalls().filter((c) => c.body.reply_markup && String(c.body.text ?? '').includes('Probelauf')).length, 0);
-  assert.equal((await steps(String(r.body.run_id), 'card')).length, 0);
+  assert.equal((await steps(runId, 'card')).length, 0);
 }));
 
 test('E12 Verbindung reißt nach dem COMMIT: eine Zeile, Erfolg gemeldet', () => withKern(async (k) => {
@@ -351,22 +355,22 @@ test('E12 Datenbank bleibt weg: keine Aussage ans Modell, Meldung über den Minu
 
 test('E14 fremder Dienst nur für Erwachsene: läuft beim Kind nicht', () => withKern(async (k) => {
   const adult = await ask(k, OWNER, 'Schlag nach: Erle', 'demo_router');
-  assert.equal(adult.body.output, 'Antwort zum Nachschlagen.');
-  assert.equal((await toolResult(String(adult.body.run_id))).entry, 'demo entry for Erle');
+  assert.equal((await answered(k, adult)).output, 'Antwort zum Nachschlagen.');
+  assert.equal((await toolResult(adult)).entry, 'demo entry for Erle');
   const child = await ask(k, CHILD, 'Schlag nach: Erle', 'demo_router');
-  assert.equal(child.status, 200);
-  const refused = await toolResult(String(child.body.run_id));
+  assert.equal(await finished(child), 'done');
+  const refused = await toolResult(child);
   assert.deepEqual([refused.error, refused.reason, refused.entry], ['not_permitted', 'adults_only', undefined]);
 }));
 
 test('E15 Kind und ein Agent für Erwachsene: direkt und über den Verteiler gesperrt, ohne Modell-Aufruf', () => withKern(async (k) => {
   const before = m.modelCalls().length;
   const direct = await ask(k, CHILD, say('Kinderweg'));
-  assert.deepEqual([direct.body.ok, direct.body.error, direct.body.output], [false, 'household_only', text('core.dispatch.household_only')]);
+  assert.deepEqual(await answered(k, direct), { refused: 'household_only', output: text('core.dispatch.household_only') });
   assert.equal(m.modelCalls().length, before);
   const routed = await ask(k, CHILD, say('Kinderweg'), 'demo_router');
-  assert.equal(routed.body.output, 'Antwort zum Kinderweg.');
-  assert.equal((await toolResult(String(routed.body.run_id))).error, 'household_only');
+  assert.equal((await answered(k, routed)).output, 'Antwort zum Kinderweg.');
+  assert.equal((await toolResult(routed)).error, 'household_only');
   const offered = m.modelCalls().slice(before).map((c) => c.offered as string[]);
   assert.ok(offered.length > 0 && offered.every((names) => names.includes('Call_agent_demo_agent') && !names.includes('tool_note_info')), JSON.stringify(offered));
   assert.equal(await rows('Kinderweg'), 0);
@@ -375,9 +379,9 @@ test('E15 Kind und ein Agent für Erwachsene: direkt und über den Verteiler ges
 test('E16 ohne oder mit falschem Geheimnis: 401 und kein Lauf', () => withKern(async (k) => {
   const runs = async () => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM agent.runs'))!.n;
   const before = await runs();
-  const body = { agent: 'demo_agent', task: say('Bestätigt'), chat_id: String(OWNER) };
+  const body = { run_id: randomUUID(), agent: 'demo_agent', task: say('Bestätigt'), chat_id: String(OWNER) };
   for (const headers of [{}, { 'x-kern-secret': 'falsch' }] as Record<string, string>[]) {
-    assert.deepEqual(await call(k, 'POST', '/agent/run', body, headers), { status: 401, body: {} });
+    assert.deepEqual(await call(k, 'POST', '/runs', body, headers), { status: 401, body: {} });
     assert.equal((await call(k, 'GET', '/runs/00000000-0000-4000-8000-000000000000', undefined, headers)).status, 401);
     assert.equal((await call(k, 'POST', '/telegram/callback', { data: 'hitl:x:a' }, headers)).status, 401);
   }

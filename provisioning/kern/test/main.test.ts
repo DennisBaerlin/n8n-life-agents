@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
-import type { Db, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
-import { breakWrite, call, collectLog, faultyDb, freshDb, household, kern as assembled, launchKern, mocks, OWNER, PARTNER, REPO, SECRET, text, until } from './helpers.ts';
+import type { Db, FnName, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
+import { breakWrite, call, collectLog, faultyDb, freshDb, household, kern as assembled, launchKern, mocks, OWNER, PARTNER, REPO, SECRET, sleep, text, until } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import type { KernUnderTest } from '../src/main.ts';
 
@@ -79,8 +79,8 @@ test('Reißt die Verbindung der Sperre ab, holt der nächste Durchgang sie zurü
 
 test('Start räumt hängende Läufe auf und sagt es jedem einmal; wartende und Zeitpläne bleiben still', async () => {
   const begin = (p: JsonObject) => admin.fn<{ run_id: string }>('agent.fn_run_start', p);
-  await begin({ kind: 'agent', name: 'demo_agent', chat_id: String(OWNER), task: 'x' });
-  await begin({ kind: 'agent', name: 'demo_agent', chat_id: 'test_absturz', task: 'x' });
+  await begin({ kind: 'agent', name: 'demo_agent', chat_id: String(OWNER), task: 'x', deliver: 'telegram' });
+  await begin({ kind: 'agent', name: 'demo_agent', chat_id: 'test_absturz', task: 'x', deliver: 'telegram' });
   await begin({ kind: 'cron', name: 'career.fest' });
   const before = [sentTo(OWNER).length, sentTo(PARTNER).length];
   const { log, rows } = collectLog();
@@ -106,8 +106,10 @@ test('Zeitplan career.refresh_market_signals: holt, schreibt über den einen Sch
   assert.equal((await admin.one<{ n: number }>("SELECT count(*)::int AS n FROM core.schedule_state WHERE key = 'career.refresh_market_signals'"))!.n, 1);
   await due('career', 'refresh_market_signals');
   const now = new Date();
+  assert.deepEqual((({ cron_keys, last_tick_at }) => [cron_keys, last_tick_at])((await call(k, 'GET', '/health')).body), [[{ key: 'career.refresh_market_signals', enable_key: 'refresh_market_signals' }], null]);
   await k.scheduler.tick(now);
   await k.scheduler.tick(now);
+  assert.ok(Date.parse(String((await call(k, 'GET', '/health')).body.last_tick_at)) >= now.getTime());
   assert.equal(urls.length, 1);
   assert.equal(new URL(urls[0]!).searchParams.get('was'), 'Kern-Test Gärtnerin');
   assert.deepEqual(await admin.many("SELECT postings_count, raw FROM career.market_signals WHERE scope_key ILIKE '%rtnerin%'"), [{ postings_count: 42, raw: { maxErgebnisse: 42 } }]);
@@ -116,6 +118,15 @@ test('Zeitplan career.refresh_market_signals: holt, schreibt über den einen Sch
   assert.deepEqual(await admin.many('SELECT kind, name, ref, ok FROM agent.run_steps WHERE run_id = $1 ORDER BY seq', [run.run_id]), [
     { kind: 'write_started', name: 'career.refresh_market_signals', ref: 'w1', ok: null }, { kind: 'write_finished', name: 'career.refresh_market_signals', ref: 'w1', ok: true }]);
   await k.stop();
+});
+
+test('Schalter eines Zeitplans heißt anders als der Zeitplan: /health nennt ihn, und core.fn_kern_status liest damit ein und aus', async () => {
+  const k = await kern({ db, packagesDir: join(REPO, 'packages'), crons: ['core.check_triggers', 'core.resume_nudge', 'core.review'] });
+  const { cron_keys } = (await call(k, 'GET', '/health')).body;
+  await k.stop();
+  assert.deepEqual(cron_keys, [{ key: 'core.check_triggers', enable_key: null }, { key: 'core.resume_nudge', enable_key: 'advisor_resume' }, { key: 'core.review', enable_key: 'plan_review' }]);
+  const { crons } = await admin.fn<{ crons: JsonObject[] }>('core.fn_kern_status', { keys: cron_keys! });
+  assert.deepEqual(crons.map((c) => [c.key, c.enabled]), [['core.check_triggers', null], ['core.resume_nudge', true], ['core.review', false]]);
 });
 
 test('Zeitplan career.refresh_market_signals: eine Stelle ohne Antwort kostet nur ihr Paar; lehnt die Datenbank ab, gilt der Lauf als gescheitert', async () => {
@@ -291,6 +302,68 @@ test('Dienst eines nicht installierten Pakets: der Agent bleibt und bekommt den 
     await admin.many('INSERT INTO core.package_registry SELECT * FROM jsonb_populate_record(NULL::core.package_registry, $1::jsonb)', [JSON.stringify(registered[0]!.row)]);
     await admin.many('INSERT INTO core.services SELECT * FROM jsonb_populate_record(NULL::core.services, $1::jsonb)', [JSON.stringify(services[0]!.row)]);
   }
+});
+
+// Fertige Antwort, die seit fünf Minuten niemand abholt.
+async function leftOver(output: string): Promise<string> {
+  const { run_id } = await admin.fn<{ run_id: string }>('agent.fn_run_start', { kind: 'agent', name: 'demo_agent', chat_id: String(OWNER), task: 'x', deliver: 'poll' });
+  await admin.fn('agent.fn_run_finish', { run_id, state: 'done', output });
+  await admin.many("UPDATE agent.runs SET finished_at = now() - interval '5 minutes' WHERE run_id = $1", [run_id]);
+  return run_id;
+}
+
+test('Antwort, die niemand abholt: der Durchgang sendet sie, aber erst nach der eingestellten Wartezeit ab dem Start', async (t) => {
+  await leftOver('Kern-Test: liegen geblieben');
+  const wait = (s: number) => admin.many("UPDATE core.config SET value = $1 WHERE category = 'runtime' AND key = 'uncollected_after_s'", [String(s)]);
+  await wait(120);
+  t.after(() => wait(90));
+  const k = await kern({ db });
+  const left = (): number => sentTo(OWNER).filter((x) => x === 'Kern-Test: liegen geblieben').length;
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(115_000);
+  await k.scheduler.tick();
+  await sleep(300);
+  assert.equal(left(), 0);
+  t.mock.timers.tick(10_000);
+  await k.scheduler.tick();
+  t.mock.timers.reset();
+  await until(() => left() === 1, 'Antwort gesendet');
+  await k.stop();
+});
+
+test('Selbst senden und Stopp: Nach dem Stopp beginnt es nicht mehr; begonnen wartet es nicht auf die Karten, und der Stopp wartet darauf', async (t) => {
+  const output = 'Kern-Test: beim Stopp unterwegs';
+  const id = await leftOver(output);
+  const taken = async () => (await admin.one<{ by: string | null }>('SELECT collected_by AS by FROM agent.runs WHERE run_id = $1', [id]))!.by === 'kern';
+  // Vermerkt, aber noch nicht gesendet: Wer jetzt endet, verliert die Antwort.
+  const slow = faultyDb(db, (real) => ({ as: (role) => {
+    const q = real.as(role);
+    return { ...q, fn: async <T>(name: FnName, p: JsonObject): Promise<T> => {
+      const r = await q.fn<T>(name, p);
+      if (name === 'agent.fn_run_take_uncollected') await sleep(1_000);
+      return r;
+    } };
+  } }));
+  let ahead = 0;
+  const real = Date.now.bind(Date);
+  t.mock.method(Date, 'now', () => real() + ahead);
+
+  const first = await kern({ db: slow });
+  ahead += 91_000;
+  void first.scheduler.tick();
+  await first.stop();
+  assert.deepEqual([await taken(), sentTo(OWNER).includes(output)], [false, false]);
+
+  const k = await kern({ db: slow });
+  ahead += 91_000;
+  const cards = Promise.withResolvers<number>();
+  t.mock.method(k.parking, 'sweep', () => cards.promise);
+  void k.scheduler.tick();
+  await until(taken, 'Antwort vermerkt, während der Durchgang über die Karten noch läuft');
+  assert.equal(sentTo(OWNER).includes(output), false);
+  cards.resolve(0);
+  await k.stop();
+  assert.equal(sentTo(OWNER).filter((x) => x === output).length, 1);
 });
 
 test('Lese-Werkzeug mit eigener Rolle ohne Anmeldung: der Start meldet es, das Werkzeug bleibt', async () => {

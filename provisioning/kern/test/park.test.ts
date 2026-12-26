@@ -64,7 +64,7 @@ function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; ht
     household: true, files: null as never, texts: null as never, renderer: null as never, secret: () => undefined });
   const deps: ParkingDeps = { db: useDb, log, tg, http: over.http ?? { request: async () => { throw new KernError('http', 'http_unreachable'); } }, ownerChatId: String(OWNER), painterUrl: 'http://127.0.0.1:1',
     wakeUrl: (id) => `http://127.0.0.1:1/hitl/wake?run=${id}`, context, tools: runner, alert,
-    runner: () => ({ start: async () => { throw new Error('nicht hier'); }, async continueChain(frames, sender, deliver, result) {
+    runner: () => ({ open: async () => { throw new Error('nicht hier'); }, start: async () => { throw new Error('nicht hier'); }, async continueChain(frames, sender, deliver, result) {
       continued.push({ frames, sender, deliver, ...result });
       return { status: 'done', run_id: frames[0]!.run_id, output: 'fertig', steps: [] };
     } }) };
@@ -342,7 +342,7 @@ test('verlorener Weckruf: der Minuten-Durchgang findet die Wahl; ein leerer Weck
 test('ein langer Lauf hält den nächsten Durchgang nicht auf', async () => {
   let finish: () => void = () => {};
   const s = setup();
-  s.deps.runner = () => ({ start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }) } as ReturnType<ParkingDeps['runner']>);
+  s.deps.runner = () => ({ open: async () => { throw new Error('nicht hier'); }, start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }) } as ReturnType<ParkingDeps['runner']>);
   s.deps.sweepWaitMs = 300;
   await park(s, OWNER, 'owner_info');
   await expire();
@@ -511,7 +511,7 @@ test('Übernahme kam nie an und ein anderer Aufruf führt die Kette weiter: der 
   const s = setup({ db: broken.db });
   let finish: () => void = () => {};
   let resumed = 0;
-  s.deps.runner = () => ({ start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => { resumed++; return new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }); } } as ReturnType<ParkingDeps['runner']>);
+  s.deps.runner = () => ({ open: async () => { throw new Error('nicht hier'); }, start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => { resumed++; return new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }); } } as ReturnType<ParkingDeps['runner']>);
   s.deps.sweepWaitMs = 200;
   const p = await park(s, OWNER, 'owner_info');
   broken.arm();
@@ -532,7 +532,7 @@ test('Karte gilt als nicht gesendet und auch die Rücknahme scheitert: ein Tipp 
   const s = setup({ db: broken.db, tg: (real) => ({ sendText: async (...a) => { await real.sendText(...a); broken.arm(); throw new KernError('telegram', 'tg_unreachable'); } }) });
   let finish: () => void = () => {};
   let resumed = 0;
-  s.deps.runner = () => ({ start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => { resumed++; return new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }); } } as ReturnType<ParkingDeps['runner']>);
+  s.deps.runner = () => ({ open: async () => { throw new Error('nicht hier'); }, start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => { resumed++; return new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }); } } as ReturnType<ParkingDeps['runner']>);
   s.deps.sweepWaitMs = 200;
   const p = await park(s, OWNER, 'owner_info');
   assert.deepEqual([await states(), s.alerts], [['waiting', 'waiting'], ['finance:owner_info tg_unreachable']]);

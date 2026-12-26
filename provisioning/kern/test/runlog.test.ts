@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { openRun, senderLeft, startRun } from '../src/runlog.ts';
 import type { JsonObject } from '../src/types.ts';
@@ -24,6 +25,19 @@ test('Lauf anlegen, Schritte, Ende', async () => {
   await s.log.finish('done', { output: 'Antwort' });
   await s.log.finish('failed', { code: 'interrupted' });
   assert.deepEqual(await t.admin.one('SELECT state, output, error_code, deliver, task FROM agent.runs WHERE run_id = $1', [s.log.runId]), { state: 'done', output: 'Antwort', error_code: null, deliver: 'telegram', task: 'Frage' });
+});
+
+test('Eigene Kennung: derselbe Auftrag legt keine zweite Zeile an und gilt nur ohne Schritt als frisch; ein anderer ist ein Konflikt', async () => {
+  const run_id = randomUUID();
+  const start = async (task = 'Frage') => {
+    const s = await startRun(t.db, { kind: 'agent', name: 'demo_agent', chat_id: String(OWNER), task, run_id });
+    return 'log' in s ? [s.log.runId, s.existing, s.fresh, s.depth, s.sender?.role] : s;
+  };
+  assert.deepEqual(await start(), [run_id, false, true, 0, 'owner']);
+  assert.deepEqual(await start(), [run_id, true, true, 0, 'owner']);
+  await openRun(t.db, run_id).step({ kind: 'model', ok: true });
+  assert.deepEqual(await start(), [run_id, true, false, 0, 'owner']);
+  assert.deepEqual(await start('andere Frage'), { ok: false, error: 'run_id_conflict' });
 });
 
 test('Unter-Lauf: Tiefe 1, darunter abgelehnt', async () => {

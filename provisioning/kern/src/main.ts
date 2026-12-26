@@ -23,6 +23,7 @@ import { makeTelegram } from './telegram.ts';
 import { makeTelegramFiles } from './telegram_file.ts';
 import { KernError } from './types.ts';
 import type { CronContext, Db, DefinitionProblem, HttpClient, LoadedCron, Log, PackageName, Queryable, Registry, ToolKey } from './types.ts';
+import { makeUncollected } from './uncollected.ts';
 import { makeToolRunner } from './write_tool.ts';
 
 export interface KernUnderTest {
@@ -191,7 +192,8 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       runner: () => runner,
       context: (frame, sender) => contextFor(reach, frame, sender, new AbortController().signal),
     });
-    const runner = makeRunner({ ...reach, services, alert, specialists: await specialistNames(config.packagesDir), runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater });
+    const specialists = await specialistNames(config.packagesDir);
+    const runner = makeRunner({ ...reach, services, alert, specialists, runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater });
 
     function cronContext(cron: LoadedCron, runId: string, dueAt: Date, signal: AbortSignal): CronContext {
       let writes = 0;
@@ -213,18 +215,24 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     let reportLost: () => void = () => {};
     const lockLost = new Promise<void>((resolve) => { reportLost = resolve; });
     const held = lock;
+    let uncollected: ReturnType<typeof makeUncollected> | null = null;
     const scheduler = makeScheduler({
       registry, db, log, enabled: config.crons, context: cronContext, alert, timeZone: config.timeZone,
       sweep: async () => {
         if (!(await held.ensure())) { reportLost(); return 0; }
-        return stopping ? 0 : track(parking.sweep());
+        if (stopping) return 0;
+        // Nebenher: parking.sweep kann viele Sekunden dauern.
+        if (uncollected) void track(uncollected.send());
+        return track(parking.sweep());
       },
     });
+    // Nur eingeschaltete Zeitpläne: Ein Schlüssel beginnt an dem Tag, an dem der Kern ihn übernimmt.
+    const keys = [...registry.crons.keys()].filter((key) => isEnabled(config.crons, key));
     // Beim Stopp wird ein Tipp noch vermerkt, aber nicht mehr fortgesetzt: Den Lauf findet der nächste Start.
     const wake = async (ref: { token?: string; run_id?: string }): Promise<void> => { if (!stopping) await track(parking.wake(ref)); };
     const server = makeServer({
       registry, db, log, secret: config.secret, agents: config.agents, alert,
-      run: (req) => runner.start(req), wake, tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
+      open: (req) => runner.open(req), cronKeys: keys.map((key) => ({ key, enable_key: registry.crons.get(key)!.def.enableKey })), lastTickAt: scheduler.lastTickAt, wake, tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
     });
 
     const recovered = await db.as('host').fn<{ failed: number; messages: { chat_id: string; text: string }[] }>('agent.fn_run_recover', {});
@@ -235,14 +243,18 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
         void alert('kern recover', err);
       }
     }
-    // Nur eingeschaltete Zeitpläne: Ein Schlüssel beginnt an dem Tag, an dem der Kern ihn übernimmt.
-    const keys = [...registry.crons.keys()].filter((key) => isEnabled(config.crons, key));
     if (keys.length) await db.as('host').fn('core.fn_schedule_sync', { keys });
+    // So lange nach dem Start bleibt eine nicht abgeholte Antwort liegen: n8n fragt nach einem Neustart des Kerns noch danach.
+    const wait = await db.as('host').one<{ s: number }>("SELECT core.fn_config_require('core', 'runtime', 'uncollected_after_s')::int AS s");
 
     port = await server.listen(config.port, config.host);
     undo.push(() => server.close(0));
     if (registry.problems.length) void alert('kern start', new KernError('definition', 'definition_problem'));
     log('kern_ready', { port, agents: registry.agents.size, tools: registry.tools.size, crons: keys.length, problems: registry.problems.length });
+    uncollected = makeUncollected({
+      db, tg, log, alert, specialists, notBefore: Date.now() + wait!.s * 1000,
+      text: async (key, lang) => (await db.as('host').one<{ t: string }>('SELECT core.fn_ui_text($1, $2) AS t', [key, lang]))?.t ?? '',
+    });
 
     let ending: Promise<void> | null = null;
     async function shutDown(waitMs: number): Promise<void> {

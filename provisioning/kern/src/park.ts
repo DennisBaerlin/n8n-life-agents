@@ -289,8 +289,8 @@ export function makeParking(deps: ParkingDeps): Parking {
       if (o.parked) return { status: 'parked', run_id: root, token: o.token };
       return await deps.runner().continueChain(c.frames, c.sender, c.deliver, { value: o.result, ...(o.isError ? { isError: true } : {}), ...(o.unlinkAlerted ? { unlinkAlerted: true } : {}) });
     } catch (err) {
-      // Die Kette steht auf 'running' und gehört nur noch diesem Aufruf. Was gespeichert ist, weiß die Datenbank: Sie beendet den Lauf und
-      // sagt es dem Nutzer, sobald sie antwortet.
+      // Die Kette steht auf 'running' und gehört nur noch diesem Aufruf. Was gespeichert ist, weiß die Datenbank: Sie beendet den Lauf,
+      // sobald sie antwortet; erst danach erfährt es der Nutzer.
       const code = codeOf(err);
       log('run_failed', { run_id: root, code });
       settleLater(root);

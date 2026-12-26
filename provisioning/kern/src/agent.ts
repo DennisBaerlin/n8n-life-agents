@@ -9,7 +9,7 @@ import { buildSystem } from './prompt.ts';
 import { openRun, senderLeft, startRun, type RunLog } from './runlog.ts';
 import type { Services } from './services.ts';
 import type { ToolRunnerDeps } from './write_tool.ts';
-import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type Message, type ModelClient, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal } from './types.ts';
+import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type Message, type ModelClient, type Opened, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal } from './types.ts';
 
 // Ein Lauf rechnet höchstens so lange am Stück; die Wartezeit auf eine Karte zählt nicht.
 const RUN_MS = 25 * 60_000;
@@ -18,6 +18,8 @@ type ToolResult = { value: Json; isError?: boolean };
 type ChainResult = ToolResult & { unlinkAlerted?: true };
 
 export interface Runner {
+  // Antwortet, sobald die Lauf-Zeile steht; der Lauf rechnet weiter.
+  open(req: RunRequest): Promise<Opened>;
   start(req: RunRequest): Promise<RunOutcome>;
   // Kette nach der Karte zu Ende führen: Ergebnis geht an die unterste Ebene, deren Antwort als Werkzeug-Ergebnis nach oben.
   // unlinkAlerted: Der Owner weiß schon, dass ein Konto getrennt ist; sonst meldet es die Kette, sobald sie es bemerkt.
@@ -69,6 +71,8 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   const memory = makeMemory(deps.db);
   const stopping = new AbortController();
   const active = new Set<Promise<unknown>>();
+  // Vom Aufrufer vergebene Kennungen, an denen dieser Dienst rechnet oder rechnete; wird nie geleert.
+  const begun = new Set<string>();
 
   // Hält den Lauf für stop() fest, bis alles samt Senden erledigt ist.
   function track<T>(work: () => Promise<T>): Promise<T> {
@@ -251,11 +255,24 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     return { kind: 'failed', code, open };
   }
 
-  async function enter(agent: LoadedAgent, req: { task: string; chat_id: string; deliver: Deliver }, parent?: Level): Promise<{ runId: string; sender: Sender | null; outcome: LevelOutcome }> {
+  // Ob dieser Aufruf den Lauf rechnen darf. existing und fresh zusammen heißt: Die Zeile steht, aber die Bestätigung ging verloren, und niemand
+  // rechnet daran (alte Läufe hat fn_run_recover beim Start beendet). begun entscheidet auch zwischen zwei gleichzeitigen Starts, deren
+  // Antworten sich überholen. Prüfen und eintragen ohne await dazwischen.
+  function claims(runId: string, existing: boolean, fresh: boolean): boolean {
+    if (begun.has(runId) || (existing && !fresh)) return false;
+    begun.add(runId);
+    return true;
+  }
+
+  // onRow: die Lauf-Zeile steht; mine = dieser Aufruf rechnet. runId leer: Es gibt nichts zu rechnen und nichts zu melden.
+  async function enter(agent: LoadedAgent, req: Omit<RunRequest, 'agent'>, parent?: Level, onRow?: (runId: string, mine: boolean) => void): Promise<{ runId: string; sender: Sender | null; outcome: LevelOutcome }> {
     const { def } = agent;
-    const started = await startRun(deps.db, { kind: 'agent', name: def.name, chat_id: req.chat_id, task: req.task, deliver: req.deliver, ...(parent ? { parent_run_id: parent.run.runId } : {}) });
+    const started = await startRun(deps.db, { kind: 'agent', name: def.name, chat_id: req.chat_id, task: req.task, deliver: req.deliver, run_id: req.run_id, ...(parent ? { parent_run_id: parent.run.runId } : {}) });
     if ('ok' in started) return { runId: '', sender: null, outcome: { kind: 'refused', error: started.error } };
     const { log: run, depth, sender } = started;
+    const mine = req.run_id === undefined || claims(run.runId, started.existing, started.fresh);
+    onRow?.(run.runId, mine);
+    if (!mine) return { runId: '', sender, outcome: { kind: 'refused', error: 'run_exists' } };
     const root = parent?.root ?? run.runId;
     deps.log('run_start', { run_id: run.runId, agent: def.name, depth });
     const limit = limited(parent?.signal);
@@ -265,6 +282,8 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
       const ctx = contextFor(deps, { run_id: run.runId, agent: def.name, depth, task: req.task, snapshot: view }, sender, limit.signal);
       const refused = await gate(agent, ctx);
       if (refused) {
+        // Der Lauf endet als done; nur hieraus liest agent.fn_run_collect den Code.
+        await run.step({ kind: 'error', name: 'refused', code: refused.error });
         await run.finish('done', { output: refused.output });
         deps.log('run_finished', { run_id: run.runId, agent: def.name, code: refused.error });
         return { runId: run.runId, sender, outcome: { kind: 'refused', ...refused } };
@@ -362,38 +381,35 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     return text(saved === 'all' ? 'core.run.interrupted_saved' : saved === 'partly' ? 'core.run.interrupted_partly' : 'core.dispatch.no_answer', lang);
   }
 
-  // Ende der Wurzel: einmal senden, Karten-Sperre des Chats lösen, Ergebnis für den Aufrufer.
+  // Ende der Wurzel: einmal senden, Karten-Sperre des Chats lösen, Ergebnis für den Aufrufer. Bei 'poll' löst die Sperre, wer sendet: Eine
+  // neue Nachricht liefe sonst neben der noch nicht gesendeten Antwort.
   async function settle(runId: string, chatId: string, sender: Sender | null, deliver: Deliver, o: LevelOutcome): Promise<RunOutcome> {
     if (o.kind === 'park') throw new KernError('run', 'unexpected_park');
-    // Offen gebliebene Läufe meldet fn_run_recover; jede Nachricht hier wäre eine zweite, womöglich falsche.
+    // Offen gebliebene Läufe beendet fn_run_recover, erst danach erfährt es der Nutzer; jede Nachricht hier wäre eine zweite, womöglich falsche.
     if (o.kind === 'failed' && o.open) return { status: 'failed', run_id: runId, code: o.code };
     try {
       const unlinked = o.kind === 'failed' && o.code === 'sender_unlinked';
       if (deliver === 'telegram' && /^[0-9]+$/.test(chatId) && !unlinked) {
         const lang = sender?.lang ?? 'en';
-        let out = o.kind === 'failed' ? await failureText(runId, lang) : o.output;
-        if (o.kind === 'done') {
-          const reply = chatText(o.output, deps.specialists);
-          out = reply.notice ? [await text(reply.notice, lang), reply.rest].filter(Boolean).join('\n') : reply.text;
-        }
+        const out = o.kind === 'failed' ? await failureText(runId, lang) : o.kind === 'done' ? await replyText(o.output, lang, deps.specialists, text) : o.output;
         if (out) await deps.tg.sendText(chatId, out);
       }
     } catch (err) {
       deps.log('telegram_error', { run_id: runId, code: codeOf(err) });
       await deps.alert('agent.reply', err, runId);
     }
-    await host.fn('agent.fn_delete_hitl_pending', { chat_id: chatId }).catch((err) => deps.log('db_error', { where: 'hitl_pending', run_id: runId, code: codeOf(err) }));
+    if (deliver === 'telegram') await host.fn('agent.fn_delete_hitl_pending', { chat_id: chatId }).catch((err) => deps.log('db_error', { where: 'hitl_pending', run_id: runId, code: codeOf(err) }));
     if (o.kind === 'failed') return { status: 'failed', run_id: runId, code: o.code };
     if (o.kind === 'refused') return { status: 'refused', error: o.error, ...(o.output === undefined ? {} : { output: o.output }) };
     return { status: 'done', run_id: runId, output: o.output, steps: o.steps };
   }
 
-  async function begin(req: RunRequest): Promise<RunOutcome> {
+  async function begin(req: RunRequest, onRow?: (runId: string, mine: boolean) => void): Promise<RunOutcome> {
     const agent = deps.registry.agents.get(req.agent);
     if (!agent) return { status: 'refused', error: 'unknown_agent' };
     let entered: Awaited<ReturnType<typeof enter>>;
     try {
-      entered = await enter(agent, req);
+      entered = await enter(agent, req, undefined, onRow);
     } catch (err) {
       // Ohne Lauf-Zeile keine Sprache und kein Text: Hier hilft nur der Alarm. Der Fehler-Fänger erkennt Test-Chats an der Lauf-Zeile.
       deps.log('run_failed', { agent: req.agent, code: codeOf(err) });
@@ -401,11 +417,20 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
       return { status: 'failed', run_id: '', code: codeOf(err) };
     }
     const { runId, sender, outcome } = entered;
+    if (!runId && outcome.kind === 'refused') return { status: 'refused', error: outcome.error };
     if (outcome.kind === 'park' && sender) return hold(outcome.frames, sender, req.deliver);
     return settle(runId, req.chat_id, sender, req.deliver, outcome);
   }
 
   return {
+    open: (req) => new Promise((resolve) => {
+      const outcome = track(() => begin(req, (run_id, mine) => { resolve({ ok: true, run_id, outcome: mine ? outcome : null }); }));
+      // Steht die Zeile, ist die Zusage schon gegeben und dies wirkungslos. Der Aufrufer muss outcome nicht beachten.
+      outcome.then((o) => { resolve({ ok: false, error: o.status === 'refused' ? o.error : o.status === 'failed' ? o.code : 'unexpected' }); }, (err) => {
+        deps.log('run_failed', { agent: req.agent, code: codeOf(err) });
+        resolve({ ok: false, error: codeOf(err) });
+      });
+    }),
     start: (req) => track(() => begin(req)),
     continueChain: (frames, sender, deliver, result) => track(() => climb(frames, sender, deliver, result)),
     async stop(waitMs) {
@@ -451,6 +476,12 @@ export function chatText(output: string, specialists: readonly string[]): { text
   const clean = kept.filter((l) => !HANDOVER_LINE.test(l)).join('\n').trim();
   const rest = clean.includes('\n') || /[?？]\s*$/.test(clean) || MORE_THAN_ONE_SENTENCE.test(clean) ? clean : '';
   return { text, notice: rest ? 'core.orch.handover_part' : 'core.orch.handover_open', rest };
+}
+
+// Was von einer Antwort in den Chat geht, wenn der Kern sie selbst sendet; leer = nichts.
+export async function replyText(output: string, lang: string, specialists: readonly string[], text: (key: string, lang: string) => Promise<string>): Promise<string> {
+  const reply = chatText(output, specialists);
+  return reply.notice ? [await text(reply.notice, lang), reply.rest].filter(Boolean).join('\n') : reply.text;
 }
 
 // Endet das Gedächtnis mit dem Nutzer (Antwort ging verloren), kommt der Auftrag in dieselbe Nachricht: Die Rollen wechseln so ab.

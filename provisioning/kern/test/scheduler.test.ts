@@ -84,6 +84,23 @@ test('Zeitumstellung: fester Termin läuft in beiden Nächten einmal, ein Takt n
   }
 });
 
+test('Beginn des letzten Durchgangs: nach der echten Uhr, nicht nach dem übergebenen Zeitpunkt', async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const { s } = scheduler([], { sweep: () => gate.then(() => 0) });
+  assert.equal(s.lastTickAt(), null);
+  const from = Date.now();
+  const first = s.tick(new Date('2020-01-01T00:00:00Z'));
+  const began = s.lastTickAt()!.getTime();
+  assert.ok(began >= from && began <= Date.now());
+  await sleep(20);
+  release();
+  await first;
+  assert.equal(s.lastTickAt()!.getTime(), began, 'es zählt der Beginn');
+  await s.tick(new Date('2020-01-01T00:01:00Z'));
+  assert.ok(s.lastTickAt()!.getTime() > began);
+});
+
 test('Ausgeschaltet, Paket inaktiv, nicht freigegeben: kein Lauf, der Termin gilt als vorbei', async () => {
   let ran = 0;
   const run = async () => { ran++; return {}; };

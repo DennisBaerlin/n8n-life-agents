@@ -133,7 +133,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `monitor_triggers` | `true` | boolean | Hauptschalter für alle Wert-Beobachtungen, z. B. Kurs-Alarme (true/false). | agent.monitor.cron_check_triggers / Read feature flag |
-| `update_check` | `true` | boolean | Regelmäßig nach neuen Versionen schauen und dir eine Update-Karte schicken (true/false). | packages/core/db/migrations/R__fn_release_card.sql |
+| `update_check` | `true` | boolean | Regelmäßig nach neuen Versionen schauen und dir eine Update-Karte schicken (true/false). | packages/core/db/migrations/R__fn_release_card.sql<br>provisioning/lib/update_runner.sh |
 
 ### core / general
 

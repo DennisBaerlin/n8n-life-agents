@@ -1342,6 +1342,18 @@ case "$(cat "$W/chk.log")" in "log "*Update-Sperre*) pass K.check-sperre-belegt-
 case "$(cat "$W/chk.log")" in "check "*) pass K.check-eigene-sperre-prueft ;; *) fail K.check-eigene-sperre-prueft "$(cat "$W/chk.log")" ;; esac
 _unhold "$chk_holder"
 
+# Schalter feature.update_check aus: keine Anfrage an GitHub (nicht erst keine Karte). An: genau eine Abfrage. DB weg: keine.
+_chk_sw() (   # _chk_sw <Ausgabe der DB, FAIL = nicht erreichbar> -> Aufrufe in der Reihenfolge
+  : > "$W/sw.log"
+  _ur_sql() { [ "$1" != '{}' ] && { echo '{"due":false,"reason":"current"}'; return 0; }; [ "$SW" != FAIL ] && echo "$SW"; }
+  _gh_http() { echo '[]' > "$3"; echo github >> "$W/sw.log"; printf 200; }
+  heartbeat_record() { echo "$1/$2" >> "$W/sw.log"; }; _ur_outcome() { echo "$1" >> "$W/sw.log"; }
+  SW="$1"; mkdir -p "$W/sw"; _ur_check_in "$W/sw" v9.0.0 true >/dev/null 2>&1; tr '\n' ' ' < "$W/sw.log"
+)
+eq K.check-schalter-aus-fragt-nicht 'check/skipped decided ' "$(_chk_sw f)"
+eq K.check-schalter-an-fragt 'github check/ok decided ' "$(_chk_sw t)"
+eq K.check-schalter-db-weg-fragt-nicht 'undecided ' "$(_chk_sw FAIL)"
+
 # `lifeagents update` liest VERSION (Rueckschritt-Schutz) erst unter der Sperre: ein zweites Update waehrend eines laufenden
 # sah sonst die alte VERSION. Belegt = Abbruch "locked" vor jedem Schritt; frei = laeuft los.
 # shellcheck source=/dev/null

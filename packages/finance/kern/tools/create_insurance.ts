@@ -1,5 +1,5 @@
 // Ohne Beitrag gibt es keine Abbuchung: Rhythmus, Konto und Tag fehlen dann auch auf der Karte.
-import { DATE_HINT } from '../../../core/kern/lib/date_hint.ts';
+import { DATE_HINT, DATE_HINT_FORWARD } from '../../../core/kern/lib/date_hint.ts';
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, domKey, eur, isSet, lines, opt, owner, rhythm, text, tpl } from '../lib/card_lines.ts';
 import { findAccount, householdPerson, refuse } from '../lib/resolve.ts';
@@ -16,7 +16,7 @@ export default defineWriteTool({
     schedule_interval: { type: 'number', description: 'Schedule interval as integer (optional, default 1)' },
     schedule_unit: { type: 'string', description: 'How often the premium is debited: day, week, month or year (required with premium_amount; default year with annual_premium)' },
     valid_from: { type: 'string', description: `Contract/policy start date (${DATE_HINT}) (when the cover begins; distinct from the first debit). Optional, defaults to first_payment_date.` },
-    first_payment_date: { type: 'string', description: `Date of the FIRST actual debit (${DATE_HINT}) - the recurrence anchor. For yearly/quarterly this carries month+day (e.g. yearly, first debit 15 Nov -> 2026-11-15). Ask the user if only a contract start was given. Leave empty when the premium is unknown.` },
+    first_payment_date: { type: 'string', description: `Date of the FIRST actual debit (${DATE_HINT_FORWARD}) - the recurrence anchor. For yearly/quarterly this carries month+day (e.g. yearly, first debit 15 Nov -> 2026-11-15). Ask the user if only a contract start was given. Leave empty when the premium is unknown.` },
     schedule_day_of_month: { type: 'string', description: 'ONLY set to -1 for "last day of month" or -2 for "second-to-last day of month", or to pin a monthly debit to a fixed day; otherwise leave empty (day comes from first_payment_date)' },
     debit_account_name: { type: 'string', description: 'Exact name of the debit account - needed with a premium; leave empty when the premium is unknown' },
     notes: { type: 'string', description: 'OPTIONAL free-text note the user states about the policy (e.g. tariff details); never a placeholder for a missing premium' },
@@ -35,14 +35,11 @@ export default defineWriteTool({
     }
     const debit = debit_account_name ? await findAccount(ctx, debit_account_name) : null;
     if (debit && debit.hit_count !== 1) return refuse(`Debit account '${debit_account_name}' resolves to ${debit.hit_count} matches. Ask the user which exact account to use.`);
-    const read = await db.fn<{ ok: boolean; reason: string; coverage_amount: number | null }>('finance.fn_insurance_fields', entry);
+    const read = await db.fn<{ ok: boolean; reason: string }>('finance.fn_insurance_fields', entry);
     if (!read.ok) return refuse(read.reason);
     const person = await householdPerson(ctx, policyholder_person, { what: 'policyholder', ask: 'Ask which household member, or leave empty for a joint/household policy.' });
     if ('ok' in person) return person;
-    return withCard(
-      // coverage_amount wie gelesen: „100.000“ stünde sonst als 100 Euro auf der Karte.
-      { ...entry, coverage_amount: read.coverage_amount, policyholder_person_id: person.person_id, debit_account_id: debit?.id },
-      { policyholder: person.full_name, debit: debit?.label });
+    return withCard({ ...entry, policyholder_person_id: person.person_id, debit_account_id: debit?.id }, { policyholder: person.full_name, debit: debit?.label });
   },
   card: (p, preview, c) => {
     const premium = isSet(preview.premium_amount);

@@ -4,7 +4,7 @@ import { dbLines, eur, lines, opt, owner, text, tpl } from '../lib/card_lines.ts
 import { householdPerson, refuse } from '../lib/resolve.ts';
 
 export default defineWriteTool({
-  description: 'Create a real-estate asset (NOT an account - no transaction flow). OWNER: optionally assign the single household member who owns it (owner_person) as the user names them (a first name is enough); leave empty for a joint/household asset. For a building also pass living_area_m2 and year_built when the user knows them: the card then shows the recommended monthly maintenance reserve (II. BV lower bound, computed by the tool - never calculate it yourself) and whether a reserve exists; offer to set it up afterwards with tool_create_savings_goal (real_estate_name). Required: name. Optional: current_value, value_updated_at, owner_person, status (default active), notes, living_area_m2, year_built.',
+  description: 'Create a real-estate asset (NOT an account - no transaction flow). OWNER: optionally assign the single household member who owns it (owner_person) as the user names them (a first name is enough); leave empty for a joint/household asset. For a building also pass living_area_m2 and year_built when the user knows them: the card then shows the recommended monthly maintenance reserve (II. BV lower bound, computed by the tool - never calculate it yourself) and whether a reserve exists; offer to set it up afterwards with tool_create_savings_goal (real_estate_name). Status defaults to active.',
   fields: {
     name: { type: 'string', required: true, description: 'Display name (e.g. "Wohnung Beispielstadt")' },
     current_value: { type: 'string', description: 'Estimated current market value in EUR (optional)' },

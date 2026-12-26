@@ -9,12 +9,14 @@ export async function refreshMarketPrices(ctx: Pick<CronContext, 'http' | 'db' |
     'SELECT DISTINCT symbol AS s, finance.fn_feed_symbol(isin, symbol, provider_symbol) AS q FROM finance.depot_holdings WHERE shares > 0');
   const prices: Record<string, number> = {};
   const currencies: Record<string, string> = {};
+  const traded_on: Record<string, string> = {};
   for (const { s, q } of held) {
     const found = await loadListing(ctx, q, 15_000);
     if (!found) continue;
-    prices[s] = found.price;
-    if (/^[A-Z]{3}$/.test(found.currency)) currencies[s] = found.currency;
+    prices[s] = found.listing.price;
+    currencies[s] = found.listing.currency;
+    if (found.traded_on) traded_on[s] = found.traded_on;
   }
-  const r = await ctx.write({ fn: 'finance.fn_upsert_market_prices', role: 'finance_rw' }, { prices, currencies, source: 'yahoo' });
+  const r = await ctx.write({ fn: 'finance.fn_upsert_market_prices', role: 'finance_rw' }, { prices, currencies, traded_on, source: 'yahoo' });
   return { symbols: held.length, upserted: Number(r.upserted) };
 }

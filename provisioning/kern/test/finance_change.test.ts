@@ -19,9 +19,10 @@ before(async () => {
   await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('Reise', 6000, current_date + 740, 'active'), ('Fahrrad', 700, current_date + 740, 'active')");
   await b.admin.many("INSERT INTO finance.real_estate (name, status) VALUES ('Garten', 'active')");
   await b.admin.many("INSERT INTO finance.real_estate (name, status, current_value, owner_person_id, living_area_m2, year_built) SELECT n, 'active', 300000, 'kern_lena', 90, 1990 FROM unnest(ARRAY['Ferienhaus', 'Altbau']) n");
-  for (const name of ['Baukredit', 'Autokredit', 'Restkredit']) {
+  for (const name of ['Baukredit', 'Autokredit', 'Restkredit', 'Altkredit']) {
     await make('loan', { name, lender: 'Musterbank', original_amount: '10000', current_balance: '10000', disbursement_date: 'today', interest_rate: '3', monthly_annuity: '500', schedule_day_of_month: '1', first_payment_date: 'today', debit_account_id: giro });
   }
+  await make('loan', { name: 'Neukredit', lender: 'Lindenbank', original_amount: '9000', interest_rate: '2', debit_account_id: giro });
   await b.admin.many("UPDATE finance.loans SET real_estate_id = (SELECT id FROM finance.real_estate WHERE name = 'Ferienhaus') WHERE name = 'Restkredit'");
   // Zweimal derselbe Name: nicht eindeutig.
   await b.admin.many("INSERT INTO finance.accounts (name, account_type, currency, status) SELECT 'Doppelt', 'cash', 'EUR', 'active' FROM generate_series(1, 2)");
@@ -37,7 +38,9 @@ test('Nicht eindeutig oder unbekannt: dieselbe Absage wie n8n; bei zwei Fehlern 
     ['book_savings_reservation', { savings_goal_name: 'Doppelt', account_name: 'Nirgendwo', amount: 1 }, 'Goal ambiguous'],
     ['book_savings_reservation', { savings_goal_name: 'Reise', account_name: 'Doppelt', amount: 1 }, 'Account ambiguous'],
     ['settle_loan', { loan_name: 'Nirgendwo', debit_account_name: 'Musterdepot' }, 'Debit ambiguous'],
+    ['settle_loan', { loan_name: 'Autokredit' }, 'Debit ambiguous'],
     ['settle_loan', { loan_name: 'Nirgendwo', debit_account_name: 'Musterkonto' }, 'Loan not found'],
+    ['settle_loan', { loan_name: 'Nirgendwo', new_loan_name: 'Neukredit' }, 'Loan not found'],
     ['sell_real_estate', { real_estate_name: 'Nirgendwo', proceeds_account_name: 'Doppelt', sale_price: 1 }, 'Proceeds ambiguous'],
     ['sell_real_estate', { real_estate_name: 'Nirgendwo', proceeds_account_name: 'Musterkonto', sale_price: 1 }, 'Property not found'],
     ['set_account_interest', { account_name: 'Doppelt', annual_rate: '-1' }, 'Account ambiguous'],
@@ -51,6 +54,8 @@ test('Was erst der Probelauf ablehnt, kommt mit Code und ohne Karte zurück', as
   for (const [tool, input, code, candidates] of [
     ['book_savings_reservation', { savings_goal_name: 'Reise', account_name: 'Dollarkonto', amount: 901 }, 'insufficient_free_balance', 0],
     ['sell_real_estate', { real_estate_name: 'Doppelt', proceeds_account_name: 'Musterkonto', sale_price: 1 }, 'ambiguous', 2],
+    ['settle_loan', { loan_name: 'Autokredit', new_loan_name: 'Nirgendwo' }, 'new_loan_missing', 0],
+    ['settle_loan', { loan_name: 'Altkredit', new_loan_name: 'Neukredit', settlement_amount: '10100' }, 'fee_separately', 0],
     ['set_real_estate', { real_estate_name: 'Garten', status: 'sold' }, 'use_sell_tool', 0],
   ] as const) {
     const r = await b.result(tool, input);
@@ -59,13 +64,17 @@ test('Was erst der Probelauf ablehnt, kommt mit Code und ohne Karte zurück', as
 });
 
 // Eingabe nur mit Pflichtfeldern, Eingabe mit allen Feldern, danach der gespeicherte Stand (sql) und die Rückgabe mit der Nummer der neuen Zeile. now = Stand des Ziels nach dem Ja.
-const CASES: { tool: string; least: JsonObject; full: JsonObject; sql: string; stored: JsonObject; result: (id: Json | undefined, now: Json | undefined) => JsonObject }[] = [
+const CASES: { tool: string; what?: string; least: JsonObject; full: JsonObject; sql: string; stored: JsonObject; result: (id: Json | undefined, now: Json | undefined) => JsonObject }[] = [
   { tool: 'book_savings_reservation', least: { savings_goal_name: 'Fahrrad', account_name: 'Musterkonto', amount: 100 }, full: { savings_goal_name: 'Fahrrad', account_name: 'Dollarkonto', amount: 200.5 },
     sql: "SELECT e.id, p.current_amount AS now, delta_native, e.currency FROM finance.savings_goal_reserve_entries e JOIN finance.savings_goal_progress p ON p.id = e.savings_goal_id JOIN finance.accounts a ON a.id = e.account_id WHERE a.name = 'Dollarkonto'",
     stored: { delta_native: 200.5, currency: 'USD' }, result: (id, now) => ({ entry_id: id, delta: 200.5, reserved: 200.5, current_amount: now, free_balance: 699.5, depot_risk_recorded: false, depot_risk_reminder_month: '', savings_goal_reached: '' }) },
   { tool: 'settle_loan', least: { loan_name: 'Autokredit', debit_account_name: 'Musterkonto' }, full: { loan_name: 'Baukredit', debit_account_name: 'Musterkonto', settlement_date: 'yesterday', settlement_amount: '10100' },
     sql: "SELECT t.id, amount, l.status, transaction_date = current_date - 1 AS yesterday, b.balance FROM finance.loans l JOIN finance.transactions t ON t.loan_id = l.id AND t.amount < 0 AND t.category = 'settlement' JOIN finance.account_balances b ON b.account_id = l.loan_account_id WHERE l.name = 'Baukredit'",
     stored: { amount: -10100, status: 'paid_off', yesterday: true, balance: 0 }, result: (id) => ({ remaining_debt: 10000, interest: 100, settlement_tx_id: id }) },
+  // Ein genanntes Konto zählt dabei nicht, auch kein unbekanntes.
+  { tool: 'settle_loan', what: 'Umschuldung', least: { loan_name: 'Altkredit', new_loan_name: 'Neukredit' }, full: { loan_name: 'Altkredit', new_loan_name: 'Neukredit', debit_account_name: 'Nirgendwo', settlement_date: 'yesterday', settlement_amount: '10.000' },
+    sql: "SELECT l.id, l.status, n.name AS new_loan, t.legs, t.yesterday, b.balance FROM finance.loans l JOIN finance.loans n ON n.id = l.replaced_by_loan_id JOIN finance.account_balances b ON b.account_id = l.loan_account_id CROSS JOIN LATERAL (SELECT array_agg(amount) AS legs, bool_and(transaction_date = current_date - 1) AS yesterday FROM finance.transactions WHERE loan_id = l.id AND category = 'settlement') t WHERE l.name = 'Altkredit'",
+    stored: { status: 'refinanced', new_loan: 'Neukredit', legs: [10000], yesterday: true, balance: 0 }, result: () => ({ remaining_debt: 10000, interest: 0, settlement_tx_id: null }) },
   { tool: 'sell_real_estate', least: { real_estate_name: 'Garten', proceeds_account_name: 'Musterkonto', sale_price: 5000 }, full: { real_estate_name: 'Ferienhaus', proceeds_account_name: 'Musterkonto', sale_date: 'yesterday', sale_price: 320000 },
     sql: "SELECT re.id, re.status, current_value, amount, transaction_date = current_date - 1 AS yesterday FROM finance.real_estate re JOIN finance.transactions t ON t.id = sale_tx_id WHERE name = 'Ferienhaus'",
     stored: { status: 'sold', current_value: 320000, amount: 320000, yesterday: true },
@@ -82,7 +91,7 @@ const CASES: { tool: string; least: JsonObject; full: JsonObject; sql: string; s
     stored: { name: 'Stadthaus', current_value: 350000.5, yesterday: true, owner_person_id: 'kern_erika', status: 'active', notes: 'Notiz', living_area_m2: 105.5, year_built: 1985 }, result: (id) => ({ real_estate_id: id }) },
 ];
 
-for (const c of CASES) test(`${c.tool}: Karte wie in n8n; nach dem Ja steht genau das in der Datenbank`, async () => {
+for (const c of CASES) test(`${c.tool}${c.what ? `, ${c.what}` : ''}: Karte wie in n8n; nach dem Ja steht genau das in der Datenbank`, async () => {
   const least = await b.sameCard(c.tool, c.least);
 
   // n8n schickt leere Angaben als '', der Kern lässt sie weg: Die Funktion macht daraus dasselbe. Nummern neuer Zeilen zählen auch im Probelauf weiter.
@@ -117,13 +126,11 @@ test('book_savings_reservation im Dollar-Depot: Betrag in Euro, Warnung und eige
   assert.equal((await b.commit(await b.sameCard('book_savings_reservation', { ...goal, amount: 0 }))).delta, -6000);
 });
 
-test('settle_loan: Ein Betrag mit Komma zeigt den Zins aus der Datenbank; die n8n-Karte lässt ihn weg', async () => {
-  const input = { loan_name: 'Autokredit', debit_account_name: 'Musterkonto', settlement_amount: '10100,50' };
-  const { request } = await b.card('settle_loan', input);
-  const sum = (summary: unknown) => (summary as typeof request.summary).lines.find((l) => l.label === 'finance.label.settlement_sum')!;
-  assert.deepEqual([sum(request.summary).value, sum(request.summary).params!.interest], ['finance.tpl.settle_with_interest', { kind: 'money', value: 100.5, currency: 'EUR' }]);
+test('settle_loan: Ein Betrag mit Komma zeigt den Zins aus der Datenbank', async () => {
+  const { request } = await b.sameCard('settle_loan', { loan_name: 'Autokredit', debit_account_name: 'Musterkonto', settlement_amount: '10100,50' });
+  const sum = request.summary.lines.find((l) => l.label === 'finance.label.settlement_sum')!;
+  assert.deepEqual([sum.value, sum.params!.interest], ['finance.tpl.settle_with_interest', { kind: 'money', value: 100.5, currency: 'EUR' }]);
   assert.match(renderCard(request.summary, 'finance').parts.join(''), /100,50\s€/);
-  assert.equal(sum(await b.shipped('settle_loan', input)('Build Approval Summary', 'summary')).value, 'finance.tpl.plain');
 });
 
 test('set_account_interest: Ein neuer Satz beendet den alten und erbt Rhythmus, Tag und Zinsmethode', async () => {
@@ -134,11 +141,15 @@ test('set_account_interest: Ein neuer Satz beendet den alten und erbt Rhythmus, 
   assert.deepEqual(r, { ok: true, interest_rate_id: rates[1]!.r.id, closed_previous: true });
 });
 
-test('set_real_estate: Nur ein neuer Wert; das Datum setzt die Datenbank, und die Karte nennt es', async () => {
-  const parked = await b.sameCard('set_real_estate', { real_estate_name: 'Garten', current_value: '7000' });
+test('set_real_estate: Nur ein neuer Wert, auch 0; das Datum setzt die Datenbank, und die Karte nennt beides', async () => {
   const { today } = (await one("SELECT to_char(current_date, 'YYYY-MM-DD') AS today"))!;
-  assert.equal(parked.request.summary.lines.find((l) => l.label === 'finance.label.valuation_date')?.value, today);
-  await b.commit(parked);
-  assert.deepEqual(await one("SELECT current_value, value_updated_at, owner_person_id FROM finance.real_estate WHERE name = 'Garten'"), { current_value: 7000, value_updated_at: today, owner_person_id: null });
+  // Der gelesene Betrag, nicht 7,00.
+  for (const [given, shown, stored] of [['7.000', /7\.000,00/, 7000], ['0', /7\.000,00\s€ → 0,00\s€/, 0]] as const) {
+    const parked = await b.sameCard('set_real_estate', { real_estate_name: 'Garten', current_value: given });
+    assert.match(renderCard(parked.request.summary, 'finance').parts.join(''), shown);
+    assert.equal(parked.request.summary.lines.find((l) => l.label === 'finance.label.valuation_date')?.value, today);
+    await b.commit(parked);
+    assert.deepEqual(await one("SELECT current_value, value_updated_at, owner_person_id FROM finance.real_estate WHERE name = 'Garten'"), { current_value: stored, value_updated_at: today, owner_person_id: null });
+  }
   assert.deepEqual(b.alerts, []);
 });

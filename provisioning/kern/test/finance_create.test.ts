@@ -1,7 +1,7 @@
 // Finanz-Werkzeuge, die etwas anlegen: von der Eingabe bis zum gespeicherten Eintrag. Karten und Ablehnungen sind mit dem gebauten n8n-Ablauf verglichen.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import type { CardSummary, FnName, JsonObject } from '../src/types.ts';
+import type { FnName, JsonObject } from '../src/types.ts';
 import { OWNER, PARTNER } from './helpers.ts';
 import { renderCard, toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
@@ -60,7 +60,7 @@ const CASES: Case[] = [
     stored: { fixed_deposit_maturity_date: '2028-12-01', fixed_deposit_auto_renew: false, annual_rate: 2.75, auto_post: true, day_count_convention: 'ACT/360', valid_from: '2026-12-01' } },
 
   { title: 'Immobilie mit Eckdaten', what: 'real_estate', who: PARTNER,
-    input: { name: 'Wohnung Beispielstadt', current_value: '350000', value_updated_at: 'yesterday', owner_person: 'Lena', status: 'active', notes: 'vermietet', living_area_m2: '105', year_built: '1994' },
+    input: { name: 'Wohnung Beispielstadt', current_value: '350.000', value_updated_at: 'yesterday', owner_person: 'Lena', status: 'active', notes: 'vermietet', living_area_m2: '105', year_built: '1994' },
     result: { real_estate_id: 'id', name: 'Wohnung Beispielstadt' }, stored: { current_value: 350000, owner_person_id: 'kern_lena', status: 'active', notes: 'vermietet', living_area_m2: 105, year_built: 1994 } },
   { title: 'Immobilie, nur Pflichtfelder', what: 'real_estate', input: { name: 'Garten' },
     result: { real_estate_id: 'id', name: 'Garten' }, stored: { current_value: null, value_updated_at: null, owner_person_id: null, status: 'active' } },
@@ -80,13 +80,13 @@ const CASES: Case[] = [
   { title: 'Laufender Kredit für die Immobilie', what: 'loan', who: PARTNER,
     input: { name: 'Baufi Musterbank', lender: 'Musterbank', borrower_person: 'ich', original_amount: '200000', current_balance: '150000', disbursement_date: '2020-03-01', interest_rate: 2, interest_rate_fixed_until: fifteenth(48),
       term_end_date: fifteenth(120), monthly_annuity: '900', schedule_day_of_month: '-1', first_payment_date: '2027-01-31', debit_account_name: 'Haushaltskonto', real_estate_id: 'Wohnung Beispielstadt', notes: 'Schlussrate offen' },
-    result: { ...LOAN_IDS, recurring_payment_id: 'id', remaining_debt: 150000, disbursement_balance: null, monthly_annuity: null, term_end_date: fifteenth(120), installment_count: null },
+    result: { ...LOAN_IDS, recurring_payment_id: 'id', remaining_debt: 150000, disbursement_balance: null, monthly_annuity: 900, term_end_date: fifteenth(120), installment_count: null },
     stored: { lender: 'Musterbank', borrower_person_id: 'kern_lena', original_amount: 200000, interest_rate: 2, interest_rate_fixed_until: fifteenth(48), status: 'active', debit: 'Haushaltskonto', payout: null,
       property: 'Wohnung Beispielstadt', amount: -900, schedule_day_of_month: -1, notes: 'Schlussrate offen' } },
   { title: 'Neuer Kredit, auf das eigene Konto ausgezahlt', what: 'loan',
     input: { name: 'Autokredit', lender: 'Musterbank', original_amount: '12000', disbursement_date: '2026-12-01', interest_rate: 4.5, monthly_annuity: '350', first_payment_date: '2027-01-15',
       disbursement_account_name: 'Haushaltskonto', debit_account_name: 'Musterbank Giro' },
-    result: { ...LOAN_IDS, recurring_payment_id: 'id', balance_at_fixed_until: null, balance_at_term_end: null, remaining_debt: 12000, disbursement_balance: 12000, monthly_annuity: null, term_end_date: null, installment_count: null },
+    result: { ...LOAN_IDS, recurring_payment_id: 'id', balance_at_fixed_until: null, balance_at_term_end: null, remaining_debt: 12000, disbursement_balance: 12000, monthly_annuity: 350, term_end_date: null, installment_count: null },
     stored: { borrower_person_id: null, debit: 'Musterbank Giro', payout: 'Haushaltskonto', disbursement_date: '2026-12-01', amount: -350 } },
   { title: 'Ratenkauf: Rate und Laufzeitende rechnet die Datenbank', what: 'loan',
     input: { name: 'Küche', lender: 'Musterhaus', original_amount: '1200', interest_rate: 0, installment_count: '12', first_payment_date: fifteenth(1), debit_account_name: 'Haushaltskonto' },
@@ -152,10 +152,7 @@ test('create_account: ein Startstand, den die Nachricht nicht nennt, kommt nicht
 });
 
 test('create_insurance: die Versicherungssumme steht so auf der Karte, wie die Datenbank sie liest', async () => {
-  const input = { name: 'Muster-Unfall', coverage_amount: '100.000' };
-  const { request } = await bench.card('create_insurance', input);
+  const { request } = await bench.sameCard('create_insurance', { name: 'Muster-Unfall', coverage_amount: '100.000' });
   assert.equal(request.params.coverage_amount, 100000);
   assert.match(renderCard(request.summary, 'finance').parts.join('\n'), /100\.000,00/);
-  // Die n8n-Karte zeigt 100 Euro und speichert 100.000.
-  assert.match(renderCard(await bench.shipped('create_insurance', input)('Build Approval Summary', 'summary') as CardSummary, 'finance').parts.join('\n'), /\D100,00/);
 });

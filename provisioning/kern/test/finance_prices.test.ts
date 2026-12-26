@@ -91,14 +91,16 @@ const NONE = { provider_symbol: 'ROH', verified: false, plausible: false, foreig
 
 const SEARCHES: { name: string; query: YahooQuery; quotes?: string[] | number; listings?: typeof listings; want: JsonObject; calls?: number }[] = [
   { name: 'Wunschwährung vor Reihenfolge', query: eur({ ref: last(100), fx: { USD: 1.25 } }), quotes: ['A', 'A.DE'],
-    listings: { A: at(125, 'USD', { fullExchangeName: 'NYSE', shortName: 'Kurz' }), 'A.DE': at(101, 'eur', { exchangeName: 'GER', fullExchangeName: 'XETRA', longName: 'Lang', shortName: 'Kurz' }) },
+    listings: { A: at(125, 'USD', { fullExchangeName: 'NYSE', shortName: 'Kurz' }), 'A.DE': at(101, 'EUR', { exchangeName: 'GER', fullExchangeName: 'XETRA', longName: 'Lang', shortName: 'Kurz' }) },
     want: { provider_symbol: 'A.DE', verified: true, adoptable: true, foreign_listing: false, exchange: 'GER', name: 'Lang' } },
   { name: 'darin die erste plausible', query: eur({ ref: last(100) }), quotes: ['A.F', 'A.DE'], listings: { 'A.F': at(9), 'A.DE': at(99) }, want: { provider_symbol: 'A.DE', verified: true } },
   { name: 'keine plausible: die erste, nicht annehmbar', query: eur({ ref: last(100) }), quotes: ['A.F', 'A.DE'], listings: { 'A.F': at(9), 'A.DE': at(8) }, want: { provider_symbol: 'A.F', verified: false, adoptable: false } },
   { name: 'nur Fremdwährung, in Euro verglichen', query: eur({ ref: last(100), fx: { USD: 1.25 } }), quotes: ['A'], listings: { A: at(125, 'USD') }, want: { provider_symbol: 'A', verified: false, plausible: true, foreign_listing: true, adoptable: true } },
   { name: 'ohne Wechselkurs zählt das enge Band nicht', query: eur({ ref: last(100) }), quotes: ['A'], listings: { A: at(100, 'USD') }, want: { plausible: false, foreign_listing: true, adoptable: false } },
   { name: 'ohne Wechselkurs vergleicht der Einstand roh', query: eur({ ref: cost(100) }), quotes: ['A'], listings: { A: at(125, 'USD') }, want: { plausible: true, adoptable: true } },
-  { name: 'Pence', query: eur({ price_currency: 'gbp', ref: last(50, 'GBP') }), quotes: ['A.L'], listings: { 'A.L': at(5000, 'GBp') }, want: { verified: true, market_price: 50, currency: 'GBP' } },
+  ...[['GBp', 'GBP'], ['ZAc', 'ZAR'], ['ILA', 'ILS']].map(([unit, currency]) => (
+    { name: `Untereinheit ${unit}`, query: eur({ price_currency: currency!.toLowerCase(), ref: last(50, currency) }), quotes: ['A'], listings: { A: at(5000, unit) }, want: { verified: true, market_price: 50, currency } })),
+  { name: 'unbekannte Einheit ist keine Notierung', query: eur({ ref: last(100) }), quotes: ['A', 'B', 'C'], listings: { A: at(100, 'eur'), B: at(100, ''), C: at(100, 'EURO') }, want: NONE },
   { name: 'Einstand reicht neben einem unpassenden letzten Kurs', query: eur({ ref: { ...cost(60), price: 1, price_currency: 'EUR' } }), quotes: ['A'], listings: { A: at(100) }, want: { verified: true } },
   { name: 'Kaufkurs statt Einstand', query: eur({ price_per_share: '60' }), quotes: ['A'], listings: { A: at(100) }, want: { verified: true } },
   { name: 'Einstand geht vor Kaufkurs', query: eur({ ref: cost(1), price_per_share: 100 }), quotes: ['A'], listings: { A: at(100) }, want: { plausible: false } },
@@ -294,17 +296,19 @@ async function quietRun(name: string): Promise<JsonObject> {
   return JSON.parse((await b.admin.one<{ output: string }>("SELECT output FROM agent.runs WHERE kind = 'cron' ORDER BY started_at DESC LIMIT 1"))!.output) as JsonObject;
 }
 
-test('refresh_market_prices: ein Ausfall kostet nur sein Symbol, Pence in Pfund, einmal je Tag', async () => {
-  listings = { 'KERNA.DE': null, KERNB: at(4100, 'GBp'), 'KERNC-EUR': at(21.5) };
+test('refresh_market_prices: ein Ausfall kostet nur sein Symbol, Pence in Pfund, Handelstag der Börse, einmal je Tag', async () => {
+  // In Weltzeit noch der 15., an der Börse schon der 16.
+  listings = { 'KERNA.DE': null, KERNB: at(4100, 'GBp', { regularMarketTime: Date.UTC(2026, 11, 15, 23, 30) / 1000, gmtoffset: 39_600 }), 'KERNC-EUR': at(21.5, 'EUR', { regularMarketTime: 0, gmtoffset: 3600 }) };
   assert.deepEqual(await quietRun('refresh_market_prices'), { due: true, symbols: 3, upserted: 2 });
   assert.ok(calls.every((x) => x.timeoutMs === 15_000));
-  const stored = await b.admin.many<{ symbol: string; price: string; currency: string; source: string }>('SELECT symbol, price::float8 AS price, currency, source FROM finance.market_prices WHERE as_of = current_date ORDER BY symbol');
-  assert.deepEqual(stored, [{ symbol: 'KERNB', price: 41, currency: 'GBP', source: 'yahoo' }, { symbol: 'KERNC', price: 21.5, currency: 'EUR', source: 'yahoo' }]);
+  const stored = await b.admin.many<{ symbol: string; price: string; currency: string; source: string; traded_on: string | null }>('SELECT symbol, price::float8 AS price, currency, source, traded_on::text FROM finance.market_prices WHERE as_of = current_date ORDER BY symbol');
+  assert.deepEqual(stored, [{ symbol: 'KERNB', price: 41, currency: 'GBP', source: 'yahoo', traded_on: '2026-12-16' }, { symbol: 'KERNC', price: 21.5, currency: 'EUR', source: 'yahoo', traded_on: null }]);
   const held = (await b.admin.one<JsonObject>(nodeOf(builtNodes('finance', 'cron_refresh_market_prices'), 'Get held symbols').parameters.query!))!;
   const asked = paths().sort();
   calls = [];
   const built = await shippedCode('cron_refresh_market_prices', 'Fetch prices', { 'Get held symbols': held });
-  assert.deepEqual([built.prices, built.currencies], [Object.fromEntries(stored.map((r) => [r.symbol, r.price])), Object.fromEntries(stored.map((r) => [r.symbol, r.currency]))]);
+  const by = (field: 'price' | 'currency' | 'traded_on') => Object.fromEntries(stored.filter((r) => r[field] !== null).map((r) => [r.symbol, r[field]]));
+  assert.deepEqual([built.prices, built.currencies, built.traded_on], [by('price'), by('currency'), by('traded_on')]);
   assert.deepEqual(asked, paths().sort());
   assert.deepEqual([await quietRun('refresh_market_prices'), calls], [{ due: false }, []]);
 });
@@ -312,7 +316,8 @@ test('refresh_market_prices: Verkauftes wird nicht abgerufen', async () => {
   await b.admin.many('UPDATE finance.depot_holdings SET shares = 0');
   assert.deepEqual([await quietRun('refresh_market_prices'), calls], [{ due: false }, []]);
   await b.admin.many("UPDATE finance.depot_holdings SET shares = 1 WHERE symbol <> 'KERNB'");
-  listings = { 'KERNA.DE': at(50), KERNB: at(41), 'KERNC-EUR': at(21) };
+  // Eine Zeit jenseits jedes Datums kostet nur den Handelstag.
+  listings = { 'KERNA.DE': at(50, 'EUR', { regularMarketTime: 1e300 }), KERNB: at(41), 'KERNC-EUR': at(21) };
   assert.deepEqual(await quietRun('refresh_market_prices'), { due: true, symbols: 2, upserted: 2 });
 });
 

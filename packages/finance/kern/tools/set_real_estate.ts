@@ -11,7 +11,7 @@ const status = (value: CardValue) => ({ kind: 'enum', value, enum: 'finance.enum
 interface Stored extends Hit { current_value: string | null; status: string | null; living_area_m2: string | null; year_built: number | null }
 
 export default defineWriteTool({
-  description: 'Update an EXISTING real-estate asset: revalue it (current_value; if you change the value without a date the tool stamps today as value_updated_at), assign/retag the owner (owner_person), rename, or edit notes. Only the fields you pass change (you cannot clear the owner back to household here). Resolve by exact name (ambiguity -> candidates). A SALE is never recorded here: use tool_sell_real_estate (status sold here returns ok:false with code use_sell_tool). Also records living_area_m2 / year_built (the card then shows the recommended monthly maintenance reserve per II. BV - never calculate it yourself). Required: real_estate_name. Optional: new_name, current_value, value_updated_at, owner_person, status (active), notes, living_area_m2, year_built. Returns ok:false if current_value is negative or the area/year is invalid.',
+  description: 'Update an EXISTING real-estate asset: revalue it (current_value; if you change the value without a date the tool stamps today as value_updated_at), assign/retag the owner (owner_person), rename, or edit notes. Only the fields you pass change (you cannot clear the owner back to household here). Resolve by exact name (ambiguity -> candidates). A SALE is never recorded here: use tool_sell_real_estate (status sold here returns ok:false with code use_sell_tool). Also records living_area_m2 / year_built (the card then shows the recommended monthly maintenance reserve per II. BV - never calculate it yourself). Returns ok:false if current_value is negative or the area/year is invalid.',
   fields: {
     real_estate_name: { type: 'string', required: true, description: 'Exact name of the property to update' },
     new_name: { type: 'string', description: 'New display name (only if renaming)' },
@@ -39,7 +39,8 @@ export default defineWriteTool({
     lines: lines(
       text('finance.label.object', object),
       !!p.name && text('finance.label.new_name', p.name),
-      !!p.current_value && change('finance.label.value', eur(cur.current_value), eur(p.current_value)),
+      // Nach dem Probelauf eine Zahl: Auch die 0 wird geschrieben, also steht sie auf der Karte.
+      p.current_value !== undefined && change('finance.label.value', eur(cur.current_value), eur(p.current_value)),
       !!p.value_updated_at && { label: 'finance.label.valuation_date', kind: 'date', value: p.value_updated_at },
       !!owner && text('finance.label.owner_person', owner),
       !!p.status && change('core.label.status', status(cur.status), status(p.status)),

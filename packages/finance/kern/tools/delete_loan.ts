@@ -3,7 +3,7 @@ import { dbLines, eur, lines, text } from '../lib/card_lines.ts';
 import { findLoan } from '../lib/resolve.ts';
 
 export default defineWriteTool({
-  description: 'Delete a loan that was created BY MISTAKE (the inverse of creating it: removes the loan, its loan account, the opening/disbursement bookings and the rate). Hard-DELETE only when NO repayments have been booked yet; if repayments exist the tool returns ok:false - to pay a real loan off use tool_settle_loan, to mark it refinanced use tool_set_loan. The debit/disbursement accounts are kept. Relay an ok:false and do NOT retry. Call this tool directly - it shows an approve/decline summary first. Input: loan_name.',
+  description: 'Delete a loan that was created BY MISTAKE (the inverse of creating it: removes the loan, its loan account, the opening/disbursement bookings and the rate). Hard-DELETE only when NO repayments have been booked yet; if repayments exist the tool returns ok:false - to close a real loan use tool_settle_loan. The debit/disbursement accounts are kept. Relay an ok:false and do NOT retry. Call this tool directly - it shows an approve/decline summary first. Input: loan_name.',
   fields: {
     loan_name: { type: 'string', required: true, description: 'Exact name of the loan to delete' },
   },

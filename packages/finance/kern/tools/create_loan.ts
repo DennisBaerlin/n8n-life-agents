@@ -1,5 +1,5 @@
 // Beim Ratenkauf setzt die fn Rate, Laufzeitende und Anzahl selbst; sie kommen über effective in die Karte und ins Ergebnis.
-import { DATE_HINT } from '../../../core/kern/lib/date_hint.ts';
+import { DATE_HINT, DATE_HINT_PAYDAY } from '../../../core/kern/lib/date_hint.ts';
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import type { JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, domKey, eur, isSet, lines, opt, owner, text, tpl } from '../lib/card_lines.ts';
@@ -20,7 +20,7 @@ export default defineWriteTool({
     monthly_annuity: { type: 'string', description: 'Monthly rate in EUR (Zins + Tilgung) - the amount actually debited; leave empty only for a paused/family loan without a rate or for installment_count. If given, first_payment_date is required.' },
     installment_count: { type: 'string', description: 'Number of rates in total of a FRESH installment purchase, exactly as the user states it. Never compute a rate or the last date yourself.' },
     schedule_day_of_month: { type: 'string', description: 'Day of month 1-28, -1 for last day or -2 for second-to-last day; leave empty to use the day of first_payment_date' },
-    first_payment_date: { type: 'string', description: `First/NEXT actual rate debit date (${DATE_HINT}) - recurrence anchor for the monthly rate (for running loans the next upcoming rate). REQUIRED when monthly_annuity is given - ASK if unclear; leave empty only for a loan without a rate.` },
+    first_payment_date: { type: 'string', description: `First/NEXT actual rate debit date (${DATE_HINT_PAYDAY}) (for running loans the next upcoming rate). REQUIRED when monthly_annuity is given; ask when neither a date nor the payday of a monthly rate is known; empty only for a loan without a rate.` },
     disbursement_account_name: { type: 'string', description: 'Exact name of the cash account the loan was paid INTO, if it went to one of your OWN accounts (fresh loan) -> books +original_amount there and links it. Leave EMPTY for a mortgage paid to the seller / a third party, or an already-running loan (no disbursement booking, link stays NULL). Ask the user if unclear.' },
     debit_account_name: { type: 'string', required: true, description: 'Exact name of cash account from which the monthly rate is debited' },
     real_estate_id: { type: 'string', description: 'finance.real_estate.id if loan is mortgage (optional; lookup via postgres_select first)' },

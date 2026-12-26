@@ -14,15 +14,23 @@ async function load({ http, signal }: Reach, url: string, timeoutMs: number): Pr
   } catch { signal.throwIfAborted(); return null; }
 }
 
-// null = kein brauchbarer Kurs. London notiert manches in Pence (GBp).
-export async function loadListing(ctx: Reach, symbol: string, timeoutMs: number): Promise<Listing | null> {
+// Pence, Cent und Agorot: ein Hundertstel. Jede andere Schreibweise ist keine Währung: lieber kein Kurs als einer in falscher Einheit.
+const MINOR: Record<string, string> = { GBp: 'GBP', ZAc: 'ZAR', ILA: 'ILS' };
+
+// null = kein brauchbarer Kurs. traded_on = Handelstag in der Zeit der Börse; er fehlt, wenn Yahoo keine Zeit nennt.
+export async function loadListing(ctx: Reach, symbol: string, timeoutMs: number): Promise<{ listing: Listing; traded_on?: string } | null> {
   const chart = await load(ctx, `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d&lang=en-US&region=US&corsDomain=finance.yahoo.com`, timeoutMs);
   const meta = chart?.chart?.result?.[0]?.meta as Raw | undefined;
   if (!meta) return null;
-  const pence = meta.currency === 'GBp';
-  const price = Number(meta.regularMarketPrice) / (pence ? 100 : 1);
-  if (!(price > 0)) return null;
-  return { symbol, price, currency: pence ? 'GBP' : String(meta.currency || ''), exchange: String(meta.exchangeName || meta.fullExchangeName || ''), name: String(meta.longName || meta.shortName || '') };
+  const minor = MINOR[meta.currency];
+  const currency = minor ?? String(meta.currency);
+  const price = Number(meta.regularMarketPrice) / (minor ? 100 : 1);
+  if (!(price > 0) || !/^[A-Z]{3}$/.test(currency)) return null;
+  const time = Number(meta.regularMarketTime);
+  const day = new Date((time + (Number(meta.gmtoffset) || 0)) * 1000);
+  const listing = { symbol, price, currency, exchange: String(meta.exchangeName || meta.fullExchangeName || ''), name: String(meta.longName || meta.shortName || '') };
+  // Eine Zeit jenseits jedes Datums kostet nur den Tag, nicht den Kurs.
+  return time > 0 && !Number.isNaN(day.getTime()) ? { listing, traded_on: day.toISOString().slice(0, 10) } : { listing };
 }
 
 // Womit ein gefundener Kurs verglichen wird: letzter Kurs und Einstand der Position, dazu die Wechselkurse (Einheiten je Euro).
@@ -58,10 +66,7 @@ export async function resolveYahooSymbol(ctx: Reach, q: YahooQuery) {
       adoptable: verified || (foreign_listing && plausible),
     };
   };
-  const chart = async (symbol: string): Promise<Listing | null> => {
-    const found = await loadListing(ctx, symbol, 3_000);
-    return found && { ...found, currency: found.currency.toUpperCase() };
-  };
+  const chart = async (symbol: string): Promise<Listing | null> => (await loadListing(ctx, symbol, 3_000))?.listing ?? null;
 
   // Eine passende Referenz reicht. Der letzte Kurs kann veraltet sein oder von einer falschen Notierung stammen, deshalb zählt auch der Einstand, nur gröber.
   const bought = Number(q.ref?.avg) > 0 ? { price: Number(q.ref!.avg), currency: upper(q.ref!.currency) || want } : { price: Number(q.price_per_share), currency: want };

@@ -1,15 +1,15 @@
 -- ============================================================
 -- fn_statement_returned (READ, STABLE, RAISE-frei) -- Ruecklastschrift: eine Zahlung ging ab und kam auf demselben Konto zurueck
---   Anlass ist ein Eingang ohne eigenen Treffer; Eingaenge eigener Konten sind Uebertraege und nie einer. Dazu passt eine gleich hohe
---   Zahlung eines Dauerauftrags ohne eigenes Zielkonto, hoechstens finance.returned_payment_days davor:
---     1. eine Abbuchung dieses Auszugs vom selben Gegenkonto (IBAN) oder mit dessen Namen im Text, oder eine schon gebuchte Zahlung
---        mit bekanntem Schluessel oder Namen im Text;
---     2. eine stornierte Buchung vor dem Schnitt, deren Termin offen ist (der Weg aus earlier).
---   Jede Zahlung kommt hoechstens einmal zurueck. Von mehreren gilt die mit demselben Mandat, dann die, deren Name am besten im Text
---   steht: nur ganze Woerter, die auf keiner anderen dieser Abbuchungen stehen (sonst entschiede der Name der gemeinsamen Bank);
---   dann die stornierte, denn das Storno war die Antwort des Nutzers; von zwei Terminen desselben Dauerauftrags der spaetere. Passen
---   danach noch verschiedene gleich gut und gibt es genau so viele solche Eingaenge, kamen alle zurueck. Sonst bleibt der Eingang ein
---   Eingang und steht in unclear: Raten truege den falschen Termin als offen ein.
+--   Anlass ist ein Eingang ohne eigenen Treffer; Eingaenge eigener Konten sind Uebertraege und nie einer. Infrage kommt jede gleich
+--   hohe Zahlung ohne eigenes Zielkonto, hoechstens finance.returned_payment_days davor, ausser ihr Empfaenger ist nachweislich ein
+--   anderer: Abbuchungen dieses Auszugs, gebuchte Zahlungen, einmalige Ausgaben und (stufe 2) vor dem Schnitt stornierte Buchungen.
+--   Ein Ergebnis gibt es nur, wenn fuer einen Dauerauftrag darunter etwas spricht: Mandat, IBAN, Empfaenger oder ein ganzes Wort.
+--   Jede Zahlung kommt hoechstens einmal zurueck. Von mehreren gilt die mit demselben Mandat (gegen alle, deren eigenes bekannt ist),
+--   dann die, deren Name im Text steht, aber nur gegen Abbuchungen dieses Auszugs: Den Banktext gebuchter Zahlungen merkt sich
+--   niemand, dort koennte dasselbe Wort gestanden haben. Dann gilt die stornierte, denn das Storno war die Antwort des Nutzers; von
+--   zwei Terminen desselben Dauerauftrags der spaetere. Bleiben mehrere und gibt es genau so viele solche Eingaenge, kamen alle
+--   zurueck. Sonst bleibt der Eingang ein Eingang und steht in unclear: lieber alle nennen als zum Storno der falschen raten. Eine
+--   einmalige Zahlung als Ergebnis bleibt ohne Hinweis.
 --   Ein Paar bekommt kind returned: keine Zuordnung, kein Alltag. Abbuchung und Eingang heben sich auf; beim offenen Termin gleicht
 --   der Eingang die Abweichung aus, die das Storno am Schnitt hinterlaesst. Eine der Zeilen traegt dazu returned
 --   {recurring_payment_id, due_date, amount, returned_on} fuer fn_statement_retried.
@@ -19,7 +19,7 @@
 --   RUECKGABE: {lines (p_lines, Paare markiert), returned [{line_idx (NULL = Abbuchung vor dem Schnitt), return_idx,
 --   recurring_payment_id, due_date, name, amount, paid_on (NULL wie line_idx), returned_on, open (keine andere Zeile traegt den
 --   Termin)}], earlier [{name, amount, paid_on, returned_on}], unclear [{names, amount, returned_on, voided (keine von
---   ihnen ist gebucht)}]}
+--   ihnen ist gebucht), booked (Namen derer, bei denen Storno und neues Einlesen hilft: gebucht vor dem Schnitt; sonst NULL)}]}
 --   Tests: tests/db/finance/test_fn_statement_returned.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_returned(p_account int, p_cut date, p_period_end date, p_lines jsonb)
@@ -30,7 +30,7 @@ DECLARE
     v_match  JSONB;
     v_again  JSONB;
     v_lines  JSONB := p_lines;
-    v_hits   JSONB := '[]'::jsonb;   -- Eingang samt Zahlung: {return_idx, returned_on, idx, tx, rp, due, d, name}
+    v_hits   JSONB := '[]'::jsonb;   -- Eingang samt Zahlung: {return_idx, returned_on, k, idx, tx, rp, due, d, name}; rp NULL = einmalige Zahlung
     v_new    JSONB;
     v_used   INT[];
     v_pairs  JSONB;
@@ -62,59 +62,91 @@ BEGIN
                AND NOT EXISTS (SELECT 1 FROM finance.accounts a WHERE a.account_number = o.iban)
                AND NOT v_hits @> jsonb_build_array(jsonb_build_object('return_idx', o.idx))
              ORDER BY o.real_d, o.idx LOOP
-        WITH zeile AS (   -- Abbuchungen dieses Auszugs, tx = schon gebucht
+        WITH offen AS (   -- stornierte Buchungen vor dem Schnitt
+            SELECT o.recurring_payment_id AS rp, o.due_date AS due FROM finance.fn_statement_returned_due(p_account, p_cut, r.real_d, r.amt, v_days) o
+        ), zeile AS (   -- Abbuchungen dieses Auszugs, tx = schon gebucht, rp NULL = kein Dauerauftrag
             SELECT o.idx, (m.e->>'transaction_id')::int AS tx, (m.e->>'recurring_payment_id')::int AS rp, (m.e->>'due_date')::date AS due,
-                   o.real_d AS d, o.mkey, lower(concat_ws(' ', o.line->>'counterparty', o.line->>'purpose')) AS txt
+                   o.real_d AS d, o.mkey, COALESCE(NULLIF(btrim(o.line->>'counterparty'), ''), o.line->>'purpose') AS name,
+                   -- traegt die Zeile den Termin einer stornierten Buchung, kann auch die gemeint sein, und deren Banktext fehlt
+                   CASE WHEN NOT EXISTS (SELECT 1 FROM offen f WHERE f.rp = (m.e->>'recurring_payment_id')::int AND f.due = (m.e->>'due_date')::date)
+                        THEN lower(concat_ws(' ', o.line->>'counterparty', o.line->>'purpose')) END AS txt,
+                   COALESCE(o.iban = r.iban, false) OR COALESCE(position(' ' || c.cp || ' ' IN r.txt) > 0, false) AS fest
             FROM finance.fn_statement_lines(p_cut, p_lines) o
             CROSS JOIN LATERAL (SELECT NULLIF(lower(btrim(o.line->>'counterparty')), '') AS cp) c
-            CROSS JOIN LATERAL (
-                -- nach einer Nachholung steht der Termin vielleicht an der anderen der beiden gleichen Zeilen
+            LEFT JOIN LATERAL (
+                -- nach einer Nachholung steht der Termin vielleicht an der anderen der beiden gleichen Zeilen; dann liegt eine Rueckgabe
+                -- dazwischen. Sonst sind es zwei Zahlungen, und die ohne Termin ist eine eigene.
                 SELECT x.e FROM jsonb_array_elements(v_match->'matched') x(e)
                 JOIN finance.fn_statement_lines(p_cut, p_lines) s ON s.idx = (x.e->>'line_idx')::int
                 WHERE x.e->>'recurring_payment_id' IS NOT NULL AND s.amt = o.amt AND s.iban IS NOT DISTINCT FROM o.iban
                   AND NULLIF(lower(btrim(s.line->>'counterparty')), '') IS NOT DISTINCT FROM c.cp
-                ORDER BY s.idx <> o.idx, s.idx LIMIT 1) m
+                  AND (s.idx = o.idx OR EXISTS (SELECT 1 FROM finance.fn_statement_lines(p_cut, p_lines) i
+                                                WHERE i.amt = r.amt AND i.real_d BETWEEN LEAST(s.real_d, o.real_d) AND GREATEST(s.real_d, o.real_d)))
+                ORDER BY s.idx <> o.idx, s.idx LIMIT 1) m ON true
             WHERE o.amt = -r.amt AND COALESCE(o.kind, 'cash') = 'cash' AND r.real_d - o.real_d BETWEEN 0 AND v_days
-              AND (COALESCE(o.iban = r.iban, false) OR position(' ' || c.cp || ' ' IN r.txt) > 0)
+              AND (COALESCE(o.iban = r.iban, false) OR position(' ' || c.cp || ' ' IN r.txt) > 0
+                   OR ((o.iban IS NULL OR r.iban IS NULL) AND (c.cp IS NULL OR r.cp IS NULL)))   -- nichts zu vergleichen
               AND COALESCE(o.mkey = r.mkey, true)
         ), kand AS (
-            SELECT 1 AS stufe, z.idx, z.tx, z.rp, z.due, z.d, z.mkey, z.txt, true AS fest FROM zeile z WHERE z.tx IS NULL
+            SELECT 'l' || z.idx AS k, 1 AS stufe, z.idx, z.tx, z.rp, z.due, z.d, z.mkey, z.txt, z.name, z.fest
+            FROM zeile z WHERE z.tx IS NULL
             UNION ALL
-            SELECT 1, NULL, t.id, t.recurring_payment_id, t.recurring_due_date, t.transaction_date, z.mkey, z.txt, z.tx IS NOT NULL
+            SELECT 't' || t.id, 1, NULL, t.id, t.recurring_payment_id, t.recurring_due_date, t.transaction_date, z.mkey, z.txt,
+                   t.description, COALESCE(z.fest, false)
             FROM finance.transactions t LEFT JOIN zeile z ON z.tx = t.id
-            WHERE t.account_id = p_account AND t.amount = -r.amt AND t.recurring_payment_id IS NOT NULL
-              AND r.real_d - t.transaction_date BETWEEN 0 AND v_days
+            WHERE t.account_id = p_account AND t.amount = -r.amt AND r.real_d - t.transaction_date BETWEEN 0 AND v_days
+              AND (t.recurring_payment_id IS NOT NULL
+                   -- einmalige Zahlung von Hand (wie hand in fn_statement_match), deren Zeile nicht schon oben steht
+                   OR (t.interest_period_end IS NULL AND t.holding_id IS NULL AND t.group_id IS NULL AND t.bank_statement_id IS NULL
+                       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_match->'matched') m WHERE (m->>'transaction_id')::int = t.id)))
             UNION ALL
-            SELECT 2, NULL, NULL, o.recurring_payment_id, o.due_date, o.due_date, NULL, NULL, false
-            FROM finance.fn_statement_returned_due(p_account, p_cut, r.real_d, r.amt, v_days) o
-            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_match->'matched') m
-                              WHERE (m->>'recurring_payment_id')::int = o.recurring_payment_id AND (m->>'due_date')::date = o.due_date)
+            SELECT 'a' || a.id, 2, NULL, NULL, NULL, NULL, t.transaction_date, NULL, NULL, t.description, false
+            FROM finance.transaction_audit a
+            CROSS JOIN LATERAL jsonb_to_record(a.payload) AS t(account_id int, amount numeric, transaction_date date, description text,
+                recurring_payment_id int, interest_period_end date, holding_id int, group_id uuid, bank_statement_id int)
+            WHERE t.account_id = p_account AND t.amount = -r.amt AND t.transaction_date BETWEEN r.real_d - v_days AND LEAST(r.real_d, p_cut)
+              AND COALESCE(t.recurring_payment_id, t.holding_id, t.bank_statement_id) IS NULL AND t.interest_period_end IS NULL AND t.group_id IS NULL
+            UNION ALL   -- groessere einmalige Ausgaben frueherer Auszuege stecken in deren Rest, gemerkt sind Empfaenger, Tag und Betrag
+            SELECT 'e' || x.id, 1, NULL, NULL, NULL, NULL, x.expense_date, NULL, NULL, x.payee, false
+            FROM finance.statement_expenses x JOIN finance.bank_statements s ON s.id = x.statement_id
+            WHERE s.account_id = p_account AND x.amount = -r.amt AND r.real_d - x.expense_date BETWEEN 0 AND v_days
+              AND (r.cp IS NULL OR position(' ' || lower(btrim(x.payee)) || ' ' IN r.txt) > 0)
+            UNION ALL
+            SELECT 'd' || o.rp || o.due, 2, NULL, NULL, o.rp, o.due, o.due, NULL, NULL, NULL, false
+            FROM offen o WHERE NOT EXISTS (SELECT 1 FROM zeile z WHERE z.rp = o.rp AND z.due = o.due)
         ), gut AS (
-            SELECT x.stufe, x.idx, x.tx, x.rp, x.due, x.d, rp.name, s.mandat,
-                   -- ohne Zeile auf diesem Auszug kennt nur das Gegenkonto den Text der Abbuchung: es ist derselbe Empfaenger
-                   COALESCE(x.txt, CASE WHEN s.konto THEN lower(r.cp) END, '') AS txt
+            SELECT x.k, x.stufe, x.idx, x.tx, x.rp, x.due, x.d, COALESCE(rp.name, x.name) AS name, s.mandat, s.anderes, x.txt,
+                   x.fest OR s.mandat OR s.konto OR EXISTS (SELECT 1 FROM regexp_split_to_table(lower(rp.name), c_trenner) w
+                                                            WHERE finance.fn_statement_names(w, r.txt) AND w = ANY (regexp_split_to_array(r.txt, c_trenner))) AS beleg
             FROM kand x
-            JOIN finance.recurring_payments rp ON rp.id = x.rp AND rp.target_account_id IS NULL
+            LEFT JOIN finance.recurring_payments rp ON rp.id = x.rp
             CROSS JOIN LATERAL (
                 SELECT COALESCE(x.mkey = r.mkey, false) OR COALESCE(bool_or(q.key_type = 'sepa_mandate' AND q.key_value = r.mkey), false) AS mandat,
-                       COALESCE(bool_or(q.key_type = 'counterparty_iban' AND q.key_value = r.iban), false) AS konto
+                       x.mkey IS NOT NULL OR COALESCE(bool_or(q.key_type = 'sepa_mandate'), false) AS anderes,
+                       COALESCE(bool_or(q.key_type = 'counterparty_iban' AND q.key_value = r.iban), false) AS konto,
+                       COALESCE(bool_or(q.key_type = 'counterparty_iban'), false) AND r.iban IS NOT NULL AS bekannt
                 FROM finance.recurring_payment_keys q WHERE q.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(rp.id))) s
-            WHERE (x.fest OR s.mandat OR s.konto OR finance.fn_statement_names(rp.name, r.txt))
-              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_new) h WHERE CASE WHEN x.idx IS NOT NULL THEN (h->>'idx')::int = x.idx
-                      WHEN x.tx IS NOT NULL THEN (h->>'tx')::int = x.tx ELSE (h->>'rp')::int = x.rp AND (h->>'due')::date = x.due END)
+            WHERE rp.target_account_id IS NULL AND (x.fest OR s.mandat OR s.konto OR NOT s.bekannt)
+              AND NOT v_new @> jsonb_build_array(jsonb_build_object('k', x.k))
         ), reihe AS (
-            SELECT g.*, dense_rank() OVER (ORDER BY NOT g.mandat, (
+            -- das Mandat schliesst nur aus, wessen eigenes bekannt ist: Zwei Zahlungen koennen sich eines teilen, gespeichert ist es bei einer
+            SELECT g.*, dense_rank() OVER (ORDER BY NOT g.mandat AND g.anderes AND EXISTS (SELECT 1 FROM gut b WHERE b.mandat), (
                 SELECT count(DISTINCT w) FROM regexp_split_to_table(lower(g.name), c_trenner) w
                 WHERE finance.fn_statement_names(w, r.txt) AND w = ANY (regexp_split_to_array(r.txt, c_trenner))
-                  AND NOT EXISTS (SELECT 1 FROM gut a WHERE a.rp <> g.rp AND w = ANY (regexp_split_to_array(a.txt, c_trenner)))) DESC, g.stufe DESC) AS rang
-            FROM gut g
+                  AND NOT EXISTS (SELECT 1 FROM gut a WHERE a.k <> g.k AND (a.rp = g.rp) IS NOT TRUE   -- txt NULL = Banktext unbekannt
+                                  AND COALESCE(w = ANY (regexp_split_to_array(a.txt, c_trenner)), true))) DESC, g.stufe DESC) AS rang
+            FROM gut g WHERE EXISTS (SELECT 1 FROM gut b WHERE b.beleg AND b.rp IS NOT NULL)
         )
-        SELECT count(DISTINCT g.rp) AS n, bool_and(g.stufe = 2) AS voided, string_agg(DISTINCT g.name, ', ') AS names,
-               jsonb_agg(to_jsonb(g) - ARRAY['stufe', 'mandat', 'txt', 'rang'] ORDER BY g.d DESC, g.idx DESC NULLS LAST, g.tx DESC, g.rp) AS cand
-        INTO k FROM reihe g WHERE g.rang = 1;
+        SELECT count(DISTINCT COALESCE(g.rp::text, g.k)) FILTER (WHERE e.echt) AS n, bool_and(g.stufe = 2) AS voided,
+               string_agg(DISTINCT g.name, ', ') AS names,
+               string_agg(DISTINCT g.name, ', ') FILTER (WHERE g.tx IS NOT NULL AND g.d <= p_cut) AS booked,
+               jsonb_agg(to_jsonb(g) - ARRAY['stufe', 'mandat', 'anderes', 'txt', 'rang', 'beleg']
+                         ORDER BY g.d DESC, g.idx DESC NULLS LAST, g.tx DESC, g.rp) AS cand
+        INTO k FROM reihe g CROSS JOIN (SELECT bool_or(b.rp IS NOT NULL) AS echt FROM reihe b WHERE b.rang = 1) e WHERE g.rang = 1;
         CONTINUE WHEN k.n = 0;
         IF k.n > 1 THEN
-            v_unsure := v_unsure || jsonb_build_object('names', k.names, 'amount', r.amt, 'returned_on', r.real_d, 'return_idx', r.idx, 'cand', k.cand, 'voided', k.voided);
+            v_unsure := v_unsure || jsonb_build_object('names', k.names, 'amount', r.amt, 'returned_on', r.real_d, 'return_idx', r.idx,
+                                                       'cand', k.cand, 'voided', k.voided, 'booked', k.booked);
         ELSE
             v_new := v_new || (k.cand->0 || jsonb_build_object('return_idx', r.idx, 'returned_on', r.real_d, 'amount', -r.amt));
         END IF;
@@ -133,10 +165,10 @@ BEGIN
     END LOOP;
 
     SELECT COALESCE(jsonb_agg(jsonb_build_object('name', h->'name', 'amount', h->'amount', 'paid_on', h->'d', 'returned_on', h->'returned_on') ORDER BY o)
-                        FILTER (WHERE h->>'tx' IS NOT NULL), '[]'::jsonb),
+                        FILTER (WHERE h->>'rp' IS NOT NULL AND h->>'tx' IS NOT NULL), '[]'::jsonb),
            COALESCE(jsonb_agg(jsonb_build_object('line_idx', h->'idx', 'return_idx', h->'return_idx', 'name', h->'name', 'amount', h->'amount',
                         'paid_on', CASE WHEN h->>'idx' IS NOT NULL THEN h->'d' END, 'returned_on', h->'returned_on',
-                        'recurring_payment_id', h->'rp', 'due_date', h->'due') ORDER BY o) FILTER (WHERE h->>'tx' IS NULL), '[]'::jsonb)
+                        'recurring_payment_id', h->'rp', 'due_date', h->'due') ORDER BY o) FILTER (WHERE h->>'rp' IS NOT NULL AND h->>'tx' IS NULL), '[]'::jsonb)
     INTO v_early, v_pairs FROM jsonb_array_elements(v_hits) WITH ORDINALITY AS x(h, o);
     v_used := ARRAY(SELECT i::int FROM jsonb_array_elements(v_pairs) p, unnest(ARRAY[p->>'line_idx', p->>'return_idx']) i WHERE i IS NOT NULL);
 

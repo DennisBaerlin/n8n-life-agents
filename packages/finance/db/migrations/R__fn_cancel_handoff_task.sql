@@ -13,7 +13,8 @@
 --   finance.label.target_amount, soweit finance.fn_handoff_ref_state einen kennt), ihr Status, wenn sie nicht laeuft (core.label.status), und finance.label.handoff_stays_open (offener Rest
 --   der Aufgabe, sonst leer). card_title_key = Titel-Key der Karte je Grund (finance.hitl.cancel_handoff_task_done_elsewhere |
 --   _dropped; fehlt bei skipped, das ohne Karte laeuft), das Werkzeug liest ihn aus dem Probelauf. Korrigierbar: {ok:false, code:'nothing_to_tick', reason} (keine Sache genannt oder
---   gefunden, oder die Dauerzahlung ist beendet und das vereinbarte Soll traegt kein Ende oder ein spaeteres, oder sie ist pausiert und keine Pause vereinbart), {ok:false, code:'handoff_ref_ambiguous', candidates, reason}, sonst unveraendert aus dem Core-Fenster.
+--   gefunden, oder die Dauerzahlung ist beendet und das vereinbarte Soll traegt keine Pause und kein Ende oder ein spaeteres, oder sie ist pausiert und keine Pause vereinbart;
+--   ohne gespeicherten Aufruf nennt reason nur den Stand und beide Wege: eintragen bzw. fortsetzen, oder dropped), {ok:false, code:'handoff_ref_ambiguous', candidates, reason}, sonst unveraendert aus dem Core-Fenster.
 --   Tests: tests/db/finance/test_fn_with_handoff.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_cancel_handoff_task(p jsonb)
@@ -55,8 +56,8 @@ BEGIN
         v_state := finance.fn_handoff_ref_state(v_type, v_id);
         -- fn_end_recurring_chain setzt auch paused: beendet geht vor
         v_stat := CASE WHEN v_type = 'recurring_payment' AND finance.fn_recurring_chain_ended(v_id, core.fn_today()) THEN 'ended' ELSE v_state->>'status' END;
-        -- Eine beendete Zahlung erfuellt nur, was selbst enden sollte: ein vereinbartes Ende bis zu ihrem letzten Tag; eine
-        -- pausierte nur eine vereinbarte Pause. Ohne gespeicherten Aufruf (Altbestand) reicht nur eine beendete einmalige
+        -- Eine beendete Zahlung erfuellt nur, was selbst enden oder ruhen sollte: ein vereinbartes Ende bis zu ihrem letzten Tag
+        -- oder eine Pause; eine pausierte nur eine vereinbarte Pause. Ohne gespeicherten Aufruf (Altbestand) reicht nur eine beendete einmalige
         -- Zahlung; die Art other bindet nichts, dort nennt die Karte den Status.
         IF v_type = 'recurring_payment' AND v_stat <> 'active' THEN
             v_last := (v_state->>'valid_to')::date;
@@ -64,10 +65,19 @@ BEGIN
             IF (CASE WHEN jsonb_typeof(v_t->'wanted') IN ('object', 'array') THEN NOT EXISTS (
                         SELECT 1 FROM jsonb_array_elements(finance.fn_handoff_pairs(v_t->'wanted', v_t->'entered_refs')) x
                          WHERE COALESCE(x->'ref', 'null'::jsonb) = 'null'::jsonb
-                           AND CASE v_stat WHEN 'ended' THEN core.fn_resolve_date(x->'call'->'input'->>'valid_to') <= v_last
-                                           ELSE lower(btrim(x->'call'->'input'->>'status')) = v_stat END)
+                           AND (lower(btrim(x->'call'->'input'->>'status')) = 'paused'
+                                OR v_stat = 'ended' AND core.fn_resolve_date(x->'call'->'input'->>'valid_to') <= v_last))
                     ELSE v_t->>'kind' IN ('recurring_payment', 'recurring_transfer') AND NOT (v_stat = 'ended' AND EXISTS (
                         SELECT 1 FROM finance.recurring_payments r WHERE r.id = v_id AND r.valid_from = v_last)) END) THEN
+                IF jsonb_typeof(v_t->'wanted') IS NULL OR jsonb_typeof(v_t->'wanted') NOT IN ('object', 'array') THEN
+                    RETURN jsonb_build_object('ok', false, 'code', 'nothing_to_tick',
+                        'reason', concat('"', v_ref->>'name', '" ', CASE v_stat WHEN 'ended' THEN 'has ended' || COALESCE(' (last day ' || v_last || ')', '')
+                                                                               ELSE 'is ' || v_stat END,
+                                      ', and this older entry does not say whether that was agreed. Ask the user. To run again: ',
+                                      CASE v_stat WHEN 'ended' THEN 'enter it with its tool instead of ticking it off'
+                                                  ELSE 'resume it first (tool_set_recurring_payment with status active), then tick this entry off' END,
+                                      '. To stay as it is: close this entry with reason dropped.'));
+                END IF;
                 IF v_stat <> 'ended' THEN
                     RETURN jsonb_build_object('ok', false, 'code', 'nothing_to_tick',
                         'reason', format('"%s" is %s, but the agreed payment should run. If the user wants it to run again, resume it first '

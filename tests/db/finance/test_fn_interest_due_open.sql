@@ -288,10 +288,10 @@ BEGIN
   r := finance.fn_book_interest_occurrence(jsonb_build_object('account_id', v_b, 'value_date', '2026-12-01', 'period_end', '2026-12-01'));
   IF r->>'code' IS DISTINCT FROM 'already_booked' OR (SELECT count(*) FROM finance.transactions WHERE account_id = v_b AND category = 'interest') <> 1 THEN
     RAISE EXCEPTION 'FAIL [zweite Antwort]: %', r; END IF;
-  -- rechnet die DB ueberall 0, bleibt die aelteste Periode mit einem genannten Betrag buchbar
+  -- rechnet die DB ueberall 0, ist ein genannter Betrag die juengste Gutschrift, nicht eine von vor Monaten
   DELETE FROM finance.transactions WHERE account_id = v_b;
   SELECT string_agg(period_end || '=' || amount, ' ') INTO v_q FROM finance.fn_interest_to_ask('2026-12-05', v_b);
-  IF v_q IS DISTINCT FROM '2026-10-01=0' OR EXISTS (SELECT 1 FROM finance.fn_interest_to_ask('2026-12-05') WHERE account_id = v_b) THEN
+  IF v_q IS DISTINCT FROM '2026-12-01=0' OR EXISTS (SELECT 1 FROM finance.fn_interest_to_ask('2026-12-05') WHERE account_id = v_b) THEN
     RAISE EXCEPTION 'FAIL [Konto genannt: ueberall 0]: %', v_q; END IF;
 
   -- monatlich mit Frage, ab 03.12. taeglich still: die stillen Tage warten hinter der Frage ...

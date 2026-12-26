@@ -489,10 +489,21 @@ test('Sparplan-Ausfuehrung: Kosten und Abweichung aus dem Probelauf, auch bei Za
   assert.match(card(5.01), /Mehr als 5 %/);
 });
 
-test('Zins buchen: ein schon abgeglichenes Vorkommen verdeckt das naechste nicht', () => {
-  const wf = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith('-agent.finance.tool_book_interest.json'))), 'utf8'));
-  const query = wf.nodes.find((n) => n.name === 'Find occurrence').parameters.query;
-  assert.match(query, /fn_reconciled_reason\(o\.account_id, o\.value_date\) IS NULL ORDER BY o\.period_end LIMIT 1/);
+// Anlegen und Aendern der Vorsorge: die Karte zeigt die gelesene Zahl (Beweis der Lesart: test_money_input_contract.sql)
+test('Vorsorge: „350.000“ steht als 350.000,00 auf beiden Karten', () => {
+  for (const tool of ['tool_create_pension', 'tool_set_pension']) {
+    const text = toolCard(tool, { pension_type: 'private', current_value: '350.000', guaranteed_monthly_pension: '1.200' },
+      { effective: { current_value: 350000, guaranteed_monthly_pension: 1200 } }, { current_value: 1000 }, { 'Resolve Owner': {} });
+    assert.match(text, /350\.000,00\s€/, `${tool}: ${text}`);
+    assert.match(text, /1\.200,00\s€/, `${tool}: ${text}`);
+    assert.doesNotMatch(text, /(^|[^.\d])(350|1),(00|20)\s€/m, `${tool}: ${text}`);
+  }
+});
+
+// Abhaken: Betrag und Status kommen als fertige Zeilen aus dem Probelauf (Beweis: test_fn_with_handoff.sql, Block 18)
+test('Plan-Eintrag abhaken: Status einer pausierten Sache steht uebersetzt auf der Karte', () => {
+  const text = toolCard('tool_cancel_handoff_task', {}, { card_lines: [{ label: 'core.label.status', kind: 'enum', enum: 'finance.enum.status', value: 'paused' }] });
+  assert.match(text, /Pausiert/);
 });
 
 test('Sparziel: „Einzahlungen stoppen“ steht nur auf der Karte, wenn die Datenbank es auch tut', () => {

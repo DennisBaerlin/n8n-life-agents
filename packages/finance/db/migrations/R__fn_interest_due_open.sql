@@ -80,10 +80,14 @@ ORDER BY p.pe ASC;
 $$;
 
 -- ============================================================
--- fn_interest_to_ask (READ, STABLE) -- was der Zins-Cron heute bucht oder fragt (agent.finance.cron_remind_interest)
---   Eingabe: p_until (Stichtag). Rueckgabe je Vorkommen aus fn_interest_due_open: account_id, value_date, period_end,
+-- fn_interest_to_ask (READ, STABLE) -- was der Zins-Cron heute bucht oder fragt (agent.finance.cron_remind_interest), und welches
+--   Vorkommen tool_book_interest zu einem genannten Konto bucht: eine Auswahl fuer beide, sonst bucht die Antwort eine andere Periode.
+--   Eingabe: p_until (Stichtag), p_account_id (NULL = Cron, alle Konten). Rueckgabe je Vorkommen aus fn_interest_due_open: account_id, value_date, period_end,
 --     account_name, account_label, currency, amount (fn_interest_amount_due), auto_post. Aufsteigend nach period_end.
---   Nur Betrag > 0 und nicht schon abgeglichen (fn_reconciled_reason am Gutschrift-Tag: die Buchung wuerde abgelehnt).
+--   Nie schon abgeglichen (fn_reconciled_reason am Gutschrift-Tag: die Buchung wuerde abgelehnt).
+--   Konto genannt: hoechstens eine Zeile, die aelteste Periode mit Betrag > 0 (auch mit Kontoauszug und auto_post); rechnet die DB
+--     ueberall 0, die aelteste, damit ein vom Nutzer genannter Betrag buchbar bleibt.
+--   Cron: nur Betrag > 0.
 --   Frage (auto_post false): nicht an einem Konto mit Kontoauszug (den Zins hakt der Auszug ab, fn_statement_match) und je Konto
 --     nur die aelteste -- der Betrag der naechsten rechnet mit der gebuchten Gutschrift davor, und wer die spaetere zuerst
 --     bucht, verliert die aeltere (offen ist nur, was nach der juengsten erledigten Periode liegt).
@@ -92,7 +96,7 @@ $$;
 --   Tests: tests/db/finance/test_fn_interest_due_open.sql
 -- ============================================================
 DROP FUNCTION IF EXISTS finance.fn_interest_to_ask(date);
-CREATE OR REPLACE FUNCTION finance.fn_interest_to_ask(p_until date)
+CREATE OR REPLACE FUNCTION finance.fn_interest_to_ask(p_until date, p_account_id int DEFAULT NULL)
 RETURNS TABLE(account_id int, value_date date, period_end date, account_name text, account_label text, currency text,
               amount numeric, auto_post boolean)
 LANGUAGE plpgsql STABLE AS $$
@@ -104,15 +108,18 @@ BEGIN
                a.name::text AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name)::text AS account_label, a.currency::text AS ccy,
                finance.fn_interest_amount_due(o.account_id, o.period_end) AS amt
         FROM finance.fn_interest_due_open(p_until) o JOIN finance.accounts a ON a.id = o.account_id
-        WHERE (o.auto_post OR NOT EXISTS (SELECT 1 FROM finance.bank_statements b WHERE b.account_id = o.account_id))
+        WHERE (p_account_id IS NULL OR o.account_id = p_account_id)
+          AND (p_account_id IS NOT NULL OR o.auto_post OR NOT EXISTS (SELECT 1 FROM finance.bank_statements b WHERE b.account_id = o.account_id))
           AND finance.fn_reconciled_reason(o.account_id, o.value_date) IS NULL
     ), ranked AS (
-        SELECT d.*, min(d.pe) FILTER (WHERE NOT d.ap) OVER (PARTITION BY d.aid) AS first_ask
-        FROM due d WHERE d.amt > 0
+        SELECT d.*, min(d.pe) FILTER (WHERE NOT d.ap) OVER (PARTITION BY d.aid) AS first_ask,
+               row_number() OVER (PARTITION BY d.aid ORDER BY COALESCE(d.amt > 0, false) DESC, d.pe) AS n
+        FROM due d WHERE d.amt > 0 OR p_account_id IS NOT NULL
     )
     SELECT r.aid, r.vd, r.pe, r.account_name, r.account_label, r.ccy, r.amt, r.ap
     FROM ranked r
-    WHERE r.first_ask IS NULL OR r.pe < r.first_ask OR (NOT r.ap AND r.pe = r.first_ask)
+    WHERE CASE WHEN p_account_id IS NOT NULL THEN r.n = 1
+               ELSE r.first_ask IS NULL OR r.pe < r.first_ask OR (NOT r.ap AND r.pe = r.first_ask) END
     ORDER BY r.pe, r.account_name;
 END;
 $$;

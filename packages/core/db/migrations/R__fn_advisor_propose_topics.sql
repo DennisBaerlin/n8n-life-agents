@@ -23,7 +23,8 @@
 --     fn_advisor_save_section. Echte Fehler (RAISE) gehen durch.
 --   Familie: agent.fn_prompt_answer_topic(p) = answer_fn der Art topic (Tipp accept): speichert alle Themen der Zeile in
 --     einer Transaktion (eines abgelehnt -> keines, Zeile superseded, {ok:false, then:'continue', continue:{agent, as:'task',
---     text}} mit dem Grund); ok -> append core.prompt.button.accept_done, then 'next' solange im Chat noch Fragen warten, sonst
+--     text}} mit dem Grund); ok -> append core.prompt.button.accept_done, then 'next' solange im Chat noch Fragen warten (ein Hinweis
+--     zaehlt nicht: er kann beim Auffrischen wegfallen, dann stuende das Gespraech still; er kommt am Laufende), sonst
 --     'continue' mit festem Auftrag an den Berater.
 --   VOLATILE, INVOKER (Host-Cred des Werkzeugs bzw. des Dispatchers), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_advisor_propose_topics.sql
@@ -243,7 +244,7 @@ BEGIN
                 'text', format('Saving the topic card for part %s failed (topic %s, %s): %s Propose the topics again, corrected.',
                                v_pay->>'section_key', v_err->>'topic_index', COALESCE(v_err->>'code', 'rejected'), v_err->>'reason')));
     END;
-    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued') THEN
+    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.kind <> 'hint') THEN
         RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.accept_done', v_lang), 'then', 'next');
     END IF;
     RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.accept_done', v_lang), 'then', 'continue',

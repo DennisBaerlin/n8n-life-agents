@@ -69,7 +69,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'edit', jsonb_build_object('keep_text', true),
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
-    IF NOT core.fn_advisor_hint_refresh(v_row.id, false) THEN
+    IF NOT core.fn_advisor_hint_refresh(v_row.id, 'tap') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'then', 'next', 'edit', jsonb_build_object('keep_text', true),
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;

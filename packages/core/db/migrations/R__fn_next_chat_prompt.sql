@@ -106,11 +106,11 @@ BEGIN
         END IF;
     END IF;
 
-    IF v_id IS NOT NULL AND NOT v_text THEN
+    IF v_id IS NOT NULL THEN
         IF v_resend AND v_open.message_id IS NOT NULL THEN
             v_old := core.fn_render_prompt(v_id);
         END IF;
-        IF NOT core.fn_advisor_hint_refresh(v_id) THEN
+        IF NOT core.fn_advisor_hint_refresh(v_id, CASE WHEN v_text THEN 'text' ELSE 'show' END) THEN
             v_id := NULL;
             v_resend := false;
             v_old := NULL;

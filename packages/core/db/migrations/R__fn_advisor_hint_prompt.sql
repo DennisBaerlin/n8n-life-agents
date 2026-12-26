@@ -17,9 +17,11 @@
 --   Rueckgabe die id der neuen Zeile (status queued; der Aufrufer oeffnet sie) oder NULL.
 --   Familie: core.fn_advisor_hint_row(domain, hint, lang) -> {card, options, payload}: Inhalt der Zeile aus einem Hinweis der
 --     hints_fn; Anlegen und Auffrischen bauen damit dasselbe.
---   Familie: core.fn_advisor_hint_refresh(prompt_id, need_hot) -> boolean: vor jedem Zeigen einer schon angelegten Hinweis-Zeile
---     (core.fn_next_chat_prompt) und vor jedem Tipp (core.fn_answer_chat_prompt, need_hot false: wer tippt, will es klaeren).
---     true = zeigen, Karte, Knoepfe (nicht beim Tipp) und payload tragen die heutigen Werte (photo, text_shown_at bleiben);
+--   Familie: core.fn_advisor_hint_refresh(prompt_id, mode) -> boolean: vor jedem Zeigen einer schon angelegten Hinweis-Zeile
+--     (core.fn_next_chat_prompt) und vor jedem Tipp (core.fn_answer_chat_prompt). mode show = Senden, nur im laufenden Plan-Gespraech;
+--     text = „Als Text zeigen“, auch danach; tap = Tipp, auch danach, schreibt nur payload: Karte und Knoepfe der Zeile bleiben
+--     die der Nachricht im Chat (zweiter Tipp nach save_failed, Neuzeichnen der alten Nachricht).
+--     true = zeigen, die Zeile traegt die heutigen Werte (photo, text_shown_at bleiben);
 --     false = zurueckgezogen (superseded, payload.withdrawn): das Plan-Gespraech ruht, der Hinweis ist geloest, nicht mehr urgent
 --     oder stillgelegt, die Person darf den Plan nicht mehr schreiben, das Paket ist aus oder der Hinweis nicht lesbar (lieber
 --     keine Karte als alte Zahlen). Mindestens so streng wie beim Anlegen, sonst kaeme sie sofort neu; nur ein eben veroeffentlichter
@@ -61,7 +63,7 @@ END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_advisor_hint_row(text, jsonb, text) FROM public;
 
-CREATE OR REPLACE FUNCTION core.fn_advisor_hint_refresh(p_prompt_id bigint, p_need_hot boolean DEFAULT TRUE)
+CREATE OR REPLACE FUNCTION core.fn_advisor_hint_refresh(p_prompt_id bigint, p_mode text DEFAULT 'show')
 RETURNS boolean
 LANGUAGE plpgsql VOLATILE
 SET search_path = pg_catalog, pg_temp
@@ -86,7 +88,7 @@ BEGIN
      WHERE a.domain = v_domain AND COALESCE(cs.scope, 'household') = 'household'
        AND agent.fn_check_write_permission(COALESCE(cs.write_permission, 'owner_only'), v_row.chat_id, NULL) IS NULL;
     -- active: gerade veroeffentlicht, das Gespraech laeuft noch und die Warnung ist unbeantwortet
-    IF v_fn IS NOT NULL AND (NOT p_need_hot OR EXISTS (
+    IF v_fn IS NOT NULL AND (p_mode <> 'show' OR EXISTS (
            SELECT 1 FROM agent.advisor_plans ap WHERE ap.id = v_row.plan_id AND ap.status IN ('draft', 'active')
               AND ap.updated_at > core.fn_advisor_hot_since())) THEN
         BEGIN
@@ -107,14 +109,14 @@ BEGIN
          WHERE id = p_prompt_id;
         RETURN false;
     END IF;
-    -- beim Tipp bleiben die Knoepfe, die in der Nachricht stehen: ein zweiter Tipp nach save_failed muss noch gelten
-    UPDATE agent.chat_prompts SET card = v_new->'card', options = CASE WHEN p_need_hot THEN v_new->'options' ELSE options END,
+    UPDATE agent.chat_prompts SET card = CASE WHEN p_mode = 'tap' THEN card ELSE v_new->'card' END,
+           options = CASE WHEN p_mode = 'tap' THEN options ELSE v_new->'options' END,
            payload = payload || (v_new->'payload')
      WHERE id = p_prompt_id;
     RETURN true;
 END;
 $$;
-REVOKE ALL ON FUNCTION core.fn_advisor_hint_refresh(bigint, boolean) FROM public;
+REVOKE ALL ON FUNCTION core.fn_advisor_hint_refresh(bigint, text) FROM public;
 
 CREATE OR REPLACE FUNCTION core.fn_advisor_hint_prompt(p_chat_id text)
 RETURNS bigint

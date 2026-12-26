@@ -49,6 +49,8 @@ BEGIN
       SELECT b.tx INTO v_tx FROM booked b JOIN finance.transactions t ON t.id = b.tx
        WHERE t.id = (r->>'later_transaction_id')::int OR t.group_id = (SELECT group_id FROM finance.transactions WHERE id = (r->>'later_transaction_id')::int);
       IF v_tx IS NULL OR v_tx = p_tx THEN RETURN 'nennt keine stehende andere Buchung: ' || r::text; END IF;
+      IF (SELECT (t.transaction_date, t.created_at, t.id) FROM finance.transactions t WHERE t.id = (r->>'later_transaction_id')::int)
+         <= (SELECT (t.transaction_date, t.created_at, t.id) FROM finance.transactions t WHERE t.id = p_tx) THEN RETURN 'nennt eine aeltere Buchung: ' || r::text; END IF;
       v_end := pg_temp.storno_weg(v_tx, p_depth + 1);
       IF v_end IS NOT NULL THEN RETURN v_end; END IF;
       v_before := true;
@@ -103,8 +105,8 @@ BEGIN
    BEGIN   -- jeder Lauf wird am Ende zurueckgenommen: viele Konten und Sparplaene in einer Transaktion machten die spaeten Laeufe zaeh
     PERFORM setseed(v_run / 25.0);
     v_log := ''; v_due := core.fn_today() + 40;
-    v_giro := (finance.fn_create_account(jsonb_build_object('name', '__pgl_giro' || v_run, 'account_type', 'cash', 'opening_balance', 90000))->>'account_id')::int;
-    v_pot := ARRAY[(finance.fn_create_account(jsonb_build_object('name', '__pgl_a' || v_run, 'account_type', 'cash', 'opening_balance', 300))->>'account_id')::int,
+    v_giro := (finance.fn_create_account(jsonb_build_object('name', '__pgl_giro' || v_run, 'account_type', 'cash', 'opening_balance', 90000, 'opening_balance_date', core.fn_today() - 30))->>'account_id')::int;
+    v_pot := ARRAY[(finance.fn_create_account(jsonb_build_object('name', '__pgl_a' || v_run, 'account_type', 'cash', 'opening_balance', 300, 'opening_balance_date', core.fn_today() - 30))->>'account_id')::int,
                    (finance.fn_create_account(jsonb_build_object('name', '__pgl_b' || v_run, 'account_type', 'cash'))->>'account_id')::int];
     v_depot := (finance.fn_create_account(jsonb_build_object('name', '__pgl_depot' || v_run, 'account_type', 'stocks_depot', 'settlement_id', v_pot[1]))->>'account_id')::int;
     INSERT INTO bal VALUES (v_pot[1], 300), (v_pot[2], 0);
@@ -118,6 +120,12 @@ BEGIN
       IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL lifecycle [Sparplan]: %', r; END IF;
       r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id', v_goal[g], 'direction', 'deposit', 'from_account_id', v_giro, 'to_account_id', v_pot[g], 'amount', 100));
       PERFORM pg_temp.book((r->>'credit_tx_id')::int, v_goal[g], v_pot[g], 100, 100);   -- damit Abbrechen das Ziel behaelt
+      -- dazu 400 hinein und richtig wieder heraus, vor allem anderen: diese Entnahme darf nie als "spaetere" genannt sein (nicht im Buch)
+      FOREACH k IN ARRAY ARRAY['deposit', 'withdrawal'] LOOP
+        r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id', v_goal[g], 'direction', k, 'from_account_id', CASE k WHEN 'deposit' THEN v_giro ELSE v_pot[g] END,
+               'to_account_id', CASE k WHEN 'deposit' THEN v_pot[g] ELSE v_giro END, 'amount', 400, 'transaction_date', core.fn_today() - 9));
+        IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL lifecycle [alte Entnahme]: %', r; END IF;
+      END LOOP;
     END LOOP;
     FOR v_step IN 1 .. 40 LOOP
       op := (ARRAY['einzahlen', 'entnehmen', 'umbuchen', 'zuordnen', 'zuordnen', 'zuordnen', 'umhaengen', 'rate', 'kaufen', 'abbrechen', 'abbrechen', 'oeffnen', 'oeffnen', 'stornieren', 'stornieren', 'ausgeben', 'ausgeben'])[1 + floor(random() * 17)::int];
@@ -169,11 +177,11 @@ BEGIN
       ELSE
         CONTINUE WHEN NOT (SELECT active FROM live WHERE goal = v_g);
         IF op = 'einzahlen' THEN   -- auf ein Konto ohne Geld des Ziels lehnt die fn ab
-          r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id', v_g, 'direction', 'deposit', 'from_account_id', v_giro, 'to_account_id', v_a, 'amount', v_amt));
+          r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id', v_g, 'direction', 'deposit', 'from_account_id', v_giro, 'to_account_id', v_a, 'amount', v_amt, 'transaction_date', core.fn_today() - v_step % 4));   -- die Reihenfolge der Tage ist nicht die des Eintragens
           IF (r->>'ok')::boolean THEN PERFORM pg_temp.book((r->>'credit_tx_id')::int, v_g, v_a, v_amt, v_amt); END IF;
         ELSIF op = 'entnehmen' THEN
           v_want := pg_temp.has(v_g, v_a) >= v_amt;
-          r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id', v_g, 'direction', 'withdrawal', 'from_account_id', v_a, 'to_account_id', v_giro, 'amount', v_amt));
+          r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id', v_g, 'direction', 'withdrawal', 'from_account_id', v_a, 'to_account_id', v_giro, 'amount', v_amt, 'transaction_date', core.fn_today() - v_step % 3));
           IF (r->>'ok')::boolean THEN PERFORM pg_temp.book((r->>'debit_tx_id')::int, v_g, v_a, -v_amt, -v_amt); END IF;
         ELSIF op = 'umbuchen' THEN
           v_want := pg_temp.has(v_g, v_a) >= v_amt;

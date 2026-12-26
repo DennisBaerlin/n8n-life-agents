@@ -88,5 +88,29 @@ BEGIN
     IF v IS NOT NULL OR (SELECT share_eur FROM finance.savings_goal_account_share WHERE goal_id = v_goal AND account_id = v_depot) IS DISTINCT FROM 0 THEN
         RAISE EXCEPTION 'FAIL [G5 mit dem genannten Betrag]: %', v; END IF;
     RAISE NOTICE 'PASS [G5 Depot in Fremdwaehrung]';
+
+    -- Topf in Fremdwaehrung: geprueft und genannt wird in seiner Waehrung. Zwischen Einzahlen, Freigeben und Zuordnen hat sich der Kurs
+    -- geaendert, der EUR-Wert der Buchungen geht also nicht auf (G6); in EUR reichte es noch, in USD nicht mehr (G7)
+    INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of) VALUES ('EUR', 'USD', 1.0, T - 10), ('EUR', 'USD', 0.8, T - 5);
+    FOR v_n IN 6 .. 7 LOOP
+        v_cash := (finance.fn_create_account(jsonb_build_object('name', '__gr_usd_pot' || v_n, 'account_type', 'cash', 'currency', 'USD'))->>'account_id')::int;
+        INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id)
+        VALUES (v_cash, 100, CASE v_n WHEN 6 THEN T - 10 ELSE T END, 'other', v_goal) RETURNING id INTO v_tx;
+        IF v_n = 6 THEN
+            INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, currency, value_date, kind) VALUES (v_goal, v_cash, -100, 'USD', T - 5, 'manual');
+        ELSE
+            INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, currency, value_date, kind)
+            VALUES (v_goal, v_cash, 60, 'USD', T - 5, 'manual'), (v_goal, v_cash, -90, 'USD', T, 'manual');
+        END IF;
+        v := finance.fn_void_goal_reserve(ARRAY[v_tx]);
+        IF v->>'reason' IS NULL OR v->>'reason' NOT LIKE '%Restore the reserve of "__gr_goal__" on "%__gr_usd_pot' || v_n || '" to 100.00 USD%'
+           OR v->>'reason' NOT LIKE '%negative (-' || (CASE v_n WHEN 6 THEN 100 ELSE 30 END) || '.00 USD)%' THEN
+            RAISE EXCEPTION 'FAIL [G% Topf in USD]: %', v_n, v; END IF;
+        v := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_cash, 'amount', 100));
+        IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [G% genannter Betrag]: %', v_n, v; END IF;
+        v := finance.fn_void_goal_reserve(ARRAY[v_tx]);
+        IF v IS NOT NULL THEN RAISE EXCEPTION 'FAIL [G% mit dem genannten Betrag]: %', v_n, v; END IF;
+    END LOOP;
+    RAISE NOTICE 'PASS [G6-G7 Topf in Fremdwaehrung]';
 END $$;
 ROLLBACK;

@@ -219,8 +219,8 @@ BEGIN
                          THEN 'already' ELSE 'unclear' END
                 WHEN jsonb_typeof(v_e->'pair') = 'object' AND v_h.id = finance.fn_statement_holding(p_account, v_e->'pair'->>'isin', NULL)
                     THEN CASE WHEN v_net + (v_e->'pair'->>'net')::numeric = 0 THEN 'already' ELSE 'unclear' END
-                -- eine Geldzeile dazu (Barausgleich, Abfindung): die Stuecke allein sagen dann nicht, was passiert ist
-                WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(p_rows) r WHERE (r->>'cash_amount')::numeric <> 0 AND r->>'kind' NOT IN ('buy', 'sell', 'dividend', 'reward', 'tax')
+                -- eine Geldzeile dazu (Barausgleich, Abfindung): aus den Stuecken allein folgt dann kein Verhaeltnis
+                WHEN v_e->>'base' NOT IN ('SPIN_OFF', 'UNBUNDLING') AND EXISTS (SELECT 1 FROM jsonb_array_elements(p_rows) r WHERE (r->>'cash_amount')::numeric <> 0 AND r->>'kind' NOT IN ('buy', 'sell', 'dividend', 'reward', 'tax')
                                AND upper(r->>'isin') IN (v_e->>'isin', v_e->'pair'->>'isin') AND abs((r->>'date')::date - v_day) <= v_days) THEN 'unclear'
                 -- dieselbe ISIN in zwei Depots: welche Stuecke meint die Bank?
                 WHEN (SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id

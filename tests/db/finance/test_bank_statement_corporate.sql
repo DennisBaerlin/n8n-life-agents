@@ -371,6 +371,11 @@ BEGIN
     PERFORM pg_temp.z('u4', '2026-10-10', 'SPLIT', '-15', ''), pg_temp.z('u4', '2026-10-10', 'SPLIT', '4', '', 'XS00TESTBBB2', 'Muster AG neu');
     PERFORM pg_temp.gleich('7c krummes Verhaeltnis', pg_temp.monat('u4', '2026-11-02'), 'AAA1 15 zu 66.6667 | Rest 0 | - | split:unclear | - | 0');
 
+    -- bei einer Abspaltung stehen die neuen Stuecke in der Zeile: ausgezahltes Bruchstueck aendert daran nichts
+    PERFORM pg_temp.start('u9');
+    PERFORM pg_temp.z('u9', '2026-10-10', 'SPIN_OFF', '2', '', 'XS00TESTCCC3', 'Tochter AG'), pg_temp.z('u9', '2026-10-14', 'CASH_COMPENSATION', '', '30', 'XS00TESTCCC3', 'Tochter AG');
+    PERFORM pg_temp.gleich('7c Abspaltung mit Auszahlung', pg_temp.monat('u9', '2026-11-02'), 'AAA1 10 zu 100, CCC3 2 zu 0 | Rest 30 | - | spin_off | - | 1');
+
     -- Kauf und Split spaet gemeldet, der Split passt nicht: der Kauf darf nicht auf einen "eingetragenen" Split verweisen
     PERFORM pg_temp.start('u5'); PERFORM pg_temp.z('u5', '2026-10-05', 'CARD_TRANSACTION', '', '-5'); PERFORM pg_temp.monat('u5', '2026-11-02');
     PERFORM pg_temp.z('u5', '2026-10-20', 'BUY', '1', '-120', p_gemeldet => '2026-11-05'), pg_temp.z('u5', '2026-10-25', 'SPLIT', '37', '', p_gemeldet => '2026-11-05');

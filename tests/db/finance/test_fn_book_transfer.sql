@@ -304,6 +304,19 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'amounts_differ'
      OR (SELECT count(*) FROM finance.transactions) <> v_n THEN
     RAISE EXCEPTION 'FAIL book_transfer [100/98 gleiche Waehrung]: %', r; END IF;
+  -- der genannte Weg geht auf: beide Salden wie auf den Auszuegen, einmal weniger (Gebuehr), einmal mehr (Bonus) angekommen
+  IF r->>'reason' NOT LIKE '%transfer with the 98 that arrives%missing 2 %expense on the source account%' THEN RAISE EXCEPTION 'FAIL book_transfer [Weg 100/98]: %', r; END IF;
+  PERFORM finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','98'));
+  r := finance.fn_book_transaction(jsonb_build_object('account_id',v_a,'amount',2,'direction','outflow'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_a) <> 400 OR finance.fn_get_balance(v_b) <> 98 THEN
+    RAISE EXCEPTION 'FAIL book_transfer [Salden 100/98]: % / %, %', finance.fn_get_balance(v_a), finance.fn_get_balance(v_b), r; END IF;
+  r := finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','100','to_amount','102'));
+  IF r->>'code' IS DISTINCT FROM 'amounts_differ' OR r->>'reason' NOT LIKE '%transfer with the 100 that leaves%extra 2 %income on the destination account%' THEN
+    RAISE EXCEPTION 'FAIL book_transfer [Weg 100/102]: %', r; END IF;
+  PERFORM finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','100'));
+  r := finance.fn_book_transaction(jsonb_build_object('account_id',v_b,'amount',2,'direction','inflow'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_a) <> 300 OR finance.fn_get_balance(v_b) <> 200 THEN
+    RAISE EXCEPTION 'FAIL book_transfer [Salden 100/102]: % / %, %', finance.fn_get_balance(v_a), finance.fn_get_balance(v_b), r; END IF;
   FOREACH v_to IN ARRAY ARRAY['100', '100,00', '', '0'] LOOP
     r := finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','100','to_amount',v_to));
     IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->'effective' ? 'to_amount' THEN

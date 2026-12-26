@@ -1,9 +1,10 @@
 -- ============================================================
 -- fn_advisor_changed_after_check (READ, STABLE) -- was am Entwurf nach dem letzten Lesedurchgang gespeichert wurde.
---   Vergleicht saved_at der Themen und der Abschnitte (ein gestrichenes Thema hinterlaesst nur die Speicherzeit seines Abschnitts) mit
---   dem Anlegen der Pruefpunkte des juengsten Durchgangs. Ein uebernommener Vorschlag dieser Schlusspruefung zaehlt nicht: den Fall fuehrt
+--   Vergleicht saved_at der Themen und der Abschnitte und die Zeit gestrichener Themen (gone_at: {thema: {topic, at}}, schreibt
+--   agent.fn_advisor_save_section; nicht mehr, sobald das Thema wieder da ist) mit dem Anlegen der Pruefpunkte des juengsten
+--   Durchgangs. Ein uebernommener Vorschlag dieser Schlusspruefung zaehlt nicht: den Fall fuehrt
 --   payload.changed; ein spaeteres Speichern desselben Themas zaehlt.
---   Rueckgabe jsonb [{section_key, topic?}] nach Abschnitt (ohne topic = Abschnitts-Text oder gestrichenes Thema); [] ohne Durchgang.
+--   Rueckgabe jsonb [{section_key, topic?}] nach Abschnitt (ohne topic = Abschnitts-Text oder ein vor gone_at gestrichenes Thema); [] ohne Durchgang.
 --   Tests: tests/db/core/test_fn_advisor_record_check_findings.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_advisor_changed_after_check(p_plan_id int)
@@ -28,6 +29,11 @@ AS $$
     ), top AS (
         SELECT sec.key, t->>'topic' AS topic, i, (t->>'saved_at')::timestamptz AS at
           FROM sec, jsonb_array_elements(CASE WHEN jsonb_typeof(sec.v->'topics') = 'array' THEN sec.v->'topics' ELSE '[]'::jsonb END) WITH ORDINALITY x(t, i)
+        UNION ALL
+        SELECT sec.key, g.value->>'topic', 0, (g.value->>'at')::timestamptz
+          FROM sec, jsonb_each(CASE WHEN jsonb_typeof(sec.v->'gone_at') = 'object' THEN sec.v->'gone_at' ELSE '{}'::jsonb END) g
+         WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(sec.v->'topics') = 'array' THEN sec.v->'topics' ELSE '[]'::jsonb END) t
+                            WHERE lower(btrim(t->>'topic')) = g.key)
     ), late AS (
         SELECT top.key, top.topic, top.i FROM top, chk
          WHERE top.at > chk.at AND NOT EXISTS (SELECT 1 FROM own WHERE own.sec = top.key AND own.topic = lower(btrim(top.topic)) AND own.at >= top.at)
@@ -36,7 +42,7 @@ AS $$
          WHERE sec.at > chk.at AND NOT EXISTS (SELECT 1 FROM own WHERE own.sec = sec.key AND own.at >= sec.at)
            AND NOT EXISTS (SELECT 1 FROM top WHERE top.key = sec.key AND top.at = sec.at)
     )
-    SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('section_key', key, 'topic', topic)) ORDER BY key, i), '[]'::jsonb) FROM late;
+    SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('section_key', key, 'topic', topic)) ORDER BY key, i, topic), '[]'::jsonb) FROM late;
 $$;
 REVOKE ALL ON FUNCTION agent.fn_advisor_changed_after_check(int) FROM public;
 

@@ -366,7 +366,7 @@ DO $$
 DECLARE
   r     jsonb;
   w     jsonb;
-  v_acc int; v_t int; v_old int; v_run int; v_once int;
+  v_acc int; v_t int; v_t2 int; v_x int; v_run int; v_nm text;
   v_d   date := core.fn_today();
 BEGIN
   INSERT INTO finance.accounts (name, account_type, currency) VALUES ('__t_h18_giro', 'cash', 'EUR') RETURNING id INTO v_acc;
@@ -403,6 +403,39 @@ BEGIN
   r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111',
          'reason', 'done_elsewhere', 'ref_type', 'recurring_payment', 'ref_name', '__t_h18_alt'));
   IF r->>'code' IS DISTINCT FROM 'nothing_to_tick' THEN RAISE EXCEPTION 'FAIL [18 Altbestand beendet]: %', r; END IF;
+  -- pausiert -> nicht abhakbar; der genannte Weg (fortsetzen, dann abhaken) geht auf
+  INSERT INTO finance.recurring_payments (account_id, name, amount, schedule_unit, schedule_interval, first_payment_date, valid_from, status)
+  VALUES (v_acc, '__t_h18_pause', -200, 'month', 1, v_d - 400, v_d - 400, 'active') RETURNING id INTO v_run;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_run, 'status', 'paused'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'SETUP FAIL [18 pausieren]: %', r; END IF;
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
+  VALUES ('finance','finance','erika','s','recurring_payment','Sparen 200 € monatlich','working',now(), w) RETURNING id INTO v_t2;
+  FOREACH v_x IN ARRAY ARRAY[v_t, v_t2] LOOP   -- ohne und mit gespeichertem Aufruf
+    r := finance.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_x, 'chat_id', '111', 'reason', 'done_elsewhere',
+           'ref_type', 'recurring_payment', 'ref_name', '__t_h18_pause'));
+    IF r->>'code' IS DISTINCT FROM 'nothing_to_tick' OR r->>'reason' NOT LIKE '%is paused%tool_set_recurring_payment%status active%'
+       OR (SELECT status FROM agent.handoff_tasks WHERE id = v_x) <> 'working' THEN RAISE EXCEPTION 'FAIL [18 pausiert]: %', r; END IF;
+  END LOOP;
+  -- vereinbart war genau die Pause -> abhakbar; eine offene Vereinbarung ohne Aufruf (Art other) auch, die Karte nennt den Status
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
+  VALUES ('finance','finance','erika','s','recurring_payment','Sparen pausieren','working',now(),
+          jsonb_build_object('tool', 'set_recurring_payment', 'input', jsonb_build_object('payment_name', '__t_h18_pause', 'status', 'paused'))) RETURNING id INTO v_x;
+  r := finance.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_x, 'chat_id', '111', 'reason', 'done_elsewhere',
+         'ref_type', 'recurring_payment', 'ref_name', '__t_h18_pause'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [18 vereinbarte Pause]: %', r; END IF;
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at)
+  VALUES ('finance','finance','erika','s','other','Sparen klären','working',now()) RETURNING id INTO v_x;
+  FOREACH v_nm IN ARRAY ARRAY['__t_h18_pause=paused', '__t_h18_alt=ended', '__t_h18_laeuft='] LOOP
+    r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_x, 'chat_id', '111',
+           'reason', 'done_elsewhere', 'ref_type', 'recurring_payment', 'ref_name', split_part(v_nm, '=', 1)));
+    IF (r->>'ok')::boolean IS NOT TRUE OR COALESCE((SELECT x->>'value' FROM jsonb_array_elements(r->'card_lines') x WHERE x->>'label' = 'core.label.status'
+         AND x->>'kind' = 'enum' AND x->>'enum' = 'finance.enum.status'), '') <> split_part(v_nm, '=', 2) THEN RAISE EXCEPTION 'FAIL [18 Status auf der Karte %]: %', v_nm, r; END IF;
+  END LOOP;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_run, 'status', 'active'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [18 fortsetzen]: %', r; END IF;
+  r := finance.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_t2, 'chat_id', '111', 'reason', 'done_elsewhere',
+         'ref_type', 'recurring_payment', 'ref_name', '__t_h18_pause'));
+  IF (r->>'ok')::boolean IS NOT TRUE OR (SELECT status FROM agent.handoff_tasks WHERE id = v_t2) <> 'done' THEN RAISE EXCEPTION 'FAIL [18 fortgesetzt, dann abgehakt]: %', r; END IF;
   -- laufende Zahlung: abhakbar, die Karte nennt den Betrag
   r := finance.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111', 'reason', 'done_elsewhere',
          'ref_type', 'recurring_payment', 'ref_name', '__t_h18_laeuft'));

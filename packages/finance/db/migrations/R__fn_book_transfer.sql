@@ -119,8 +119,10 @@ BEGIN
         IF v_to_amt > 0 AND v_to_amt <> v_from_amt THEN
             RETURN jsonb_build_object('ok', false, 'code', 'amounts_differ',
                 'reason', 'Both accounts use ' || v_from_ccy || ', but ' || v_from_amt || ' leaves and ' || v_to_amt || ' arrives. '
-                       || 'Nothing was booked. A transfer moves one amount: book the transfer with the amount that arrives and the '
-                       || 'difference (e.g. a fee) as its own transaction on the account that paid it.');
+                       || 'Nothing was booked. A transfer moves one amount: book the transfer with the '
+                       || CASE WHEN v_to_amt < v_from_amt
+                               THEN v_to_amt || ' that arrives, then the missing ' || (v_from_amt - v_to_amt) || ' (e.g. a fee) as an expense on the source account.'
+                               ELSE v_from_amt || ' that leaves, then the extra ' || (v_to_amt - v_from_amt) || ' (e.g. a bonus) as income on the destination account.' END);
         END IF;
         v_credit := v_from_amt;
         v_fx     := NULL;

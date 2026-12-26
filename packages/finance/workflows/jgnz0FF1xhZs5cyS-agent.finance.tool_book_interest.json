@@ -114,7 +114,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT o.value_date::text AS value_date, o.period_end::text AS period_end, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency, finance.fn_interest_amount_due(o.account_id, o.period_end) AS computed FROM finance.fn_interest_due_open(CURRENT_DATE) o JOIN finance.accounts a ON a.id = o.account_id WHERE o.account_id = (($1::jsonb)->>'id')::int AND finance.fn_reconciled_reason(o.account_id, o.value_date) IS NULL ORDER BY o.period_end LIMIT 1;",
+        "query": "=SELECT q.value_date::text AS value_date, q.period_end::text AS period_end, q.account_name, q.account_label, q.currency, q.amount AS computed FROM finance.fn_interest_to_ask(CURRENT_DATE, (($1::jsonb)->>'id')::int) q;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ id: $('Resolve Account').item.json.id }) }}"
         }

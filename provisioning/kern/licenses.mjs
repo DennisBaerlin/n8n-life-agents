@@ -4,8 +4,31 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Diese Pakete liefern nachgesehen gar keinen Text mit, auch nicht in der README: Der Hinweis nennt dann das Feld und die Herkunft.
-const NO_TEXT = ['standardwebhooks'];
+// Diese Pakete liefern gar keinen Text mit, auch nicht in der README. Er steht darum hier, wörtlich aus ihrer Quelle.
+const SOURCE_TEXT = {
+  // https://github.com/standard-webhooks/standard-webhooks, libraries/javascript/LICENSE; die LICENSE im Wurzelordner gilt der Spezifikation.
+  standardwebhooks: `The MIT License
+
+Copyright (c) 2023 Standard Webhooks
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.`,
+};
 
 const [folder, target] = process.argv.slice(2);
 const lock = JSON.parse(readFileSync(join(folder, 'package-lock.json'), 'utf8'));
@@ -25,10 +48,7 @@ function licenseText(dir) {
 
 const blocks = Object.entries(lock.packages).filter(([path, entry]) => path !== '' && !entry.dev).map(([path, { version, license }]) => {
   const name = path.replace(/^.*node_modules\//, '');
-  let text = licenseText(join(folder, path));
-  if (!text && NO_TEXT.includes(name)) {
-    text = `The npm package ships no license text; license field: ${license}. Source: ${JSON.parse(readFileSync(join(folder, path, 'package.json'), 'utf8')).repository}`;
-  }
+  const text = licenseText(join(folder, path)) ?? SOURCE_TEXT[name];
   if (!text) {
     console.error(`${name} ${version}: kein Lizenztext im Paket`);
     process.exit(1);

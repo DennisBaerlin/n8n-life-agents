@@ -286,7 +286,12 @@ BEGIN
                   FROM finance.recurring_payments r CROSS JOIN LATERAL (
                        SELECT min(x.d) AS d FROM finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month,
                            r.schedule_days_of_month, r.valid_from, (GREATEST(r.valid_from, r.first_payment_date) + 2 * r.schedule_interval * ('1 ' || r.schedule_unit)::interval)::date + 31) x(d)) o
-                 WHERE r.id = finance.fn_recurring_current(v_head, v_today) AND r.valid_from >= v_end AND (r.valid_to IS NULL OR r.valid_to > r.valid_from);
+                 WHERE r.valid_from >= v_end
+                   AND CASE WHEN EXISTS (SELECT 1 FROM finance.recurring_payments l WHERE l.id IN (SELECT finance.fn_recurring_lineage(v_head)) AND (l.valid_to IS NULL OR l.valid_to > l.valid_from))
+                            THEN r.id = finance.fn_recurring_current(v_head, v_today) AND (r.valid_to IS NULL OR r.valid_to > r.valid_from)
+                            -- alle leer (vor dem Beginn ohne Datum gekuendigt): ein jetzt genanntes Ende gilt ab dem fruehesten Glied, ohne Datum bleibt es dabei
+                            ELSE v_valid_to IS NOT NULL AND r.id = (SELECT l.id FROM finance.recurring_payments l WHERE l.id IN (SELECT finance.fn_recurring_lineage(v_head))
+                                                                     ORDER BY l.valid_from, l.id LIMIT 1) END;
                 IF (v_next.schedule_unit = 'year' OR (v_next.schedule_unit = 'month' AND v_next.schedule_day_of_month IS NULL AND v_next.schedule_days_of_month IS NULL))
                    AND extract(day FROM v_next.next_due) <> extract(day FROM v_next.first_payment_date) THEN
                     INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)

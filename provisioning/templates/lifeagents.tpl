@@ -240,10 +240,6 @@ case "$cmd" in
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
-    # Der Abgleich in der Paket-Schleife des Restores kommt vor den Daten. Darum folgt noch einer auf den letzten Schritt jedes echten
-    # Restores, auch im Hintergrund-Lauf der Start-App (--detach), den dieser Aufruf nicht abwartet.
-    eval "_bkp_parts$(declare -f _bkp_restore_parts | sed '1s/^_bkp_restore_parts//')"
-    _bkp_restore_parts() { local rc=0; _bkp_parts "$@" || rc=$?; _pkg_kern_sync; return "$rc"; }
     backup_cli "$@"
     ;;
   telegram)

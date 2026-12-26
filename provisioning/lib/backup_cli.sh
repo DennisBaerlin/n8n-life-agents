@@ -1844,7 +1844,12 @@ _bkp_rs_apply() {
   local tmp="$1" brought="$2" others="$3" has_data="$4" to_install="$5" to_activate="$6" to_skip="${7:-}" parts_only="${8:?parts_only (8. Argument: 0 oder 1) fehlt}" pkg
   # --parts (parts_only): nur die Teile nach den Daten nachholen, keine Paket-Einrichtung, keine Vorab-Sicherung, kein Ersetzen. Ein
   # gescheiterter Teil steht in backup.state (LAST_RESTORE_PARTS); rc 0, damit ein Hintergrund-Lauf sein Ergebnis noch schreibt.
-  if [ "$parts_only" = 1 ]; then _bkp_restore_parts "$tmp" || true; return 0; fi
+  # _pkg_kern_sync auf beiden Wegen zuletzt: Der Abgleich in der Paket-Schleife kommt vor den Daten und Zugängen.
+  if [ "$parts_only" = 1 ]; then
+    _bkp_restore_parts "$tmp" || true
+    if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi
+    return 0
+  fi
   # Zugaenge der einzurichtenden Pakete vorher: pkg_install_one liest sie wie eingegebene Werte (kein Nachfragen, kein Abbruch).
   # Die uebrigen erst nach der Daten-TX (_bkp_restore_parts), damit ein Abbruch davor die env-Dateien nicht veraendert hat.
   [ -z "$to_install" ] || _bkp_access_write_env "$tmp" "$to_install"
@@ -1991,6 +1996,7 @@ SQL
   fi
   # Ein Abbruch hier ist kein gescheiterter Restore: nur Warnung, im Hintergrund-Lauf dazu LAST_RESTORE_CONVERGE (converged:false).
   _bkp_restore_parts "$tmp" || true
+  if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi
 }
 
 # _bkp_restore_parts <arbeitsordner> — nach den Daten: Gespraeche (eigene TX), Abgleich mit dieser Version (_bkp_converge),

@@ -492,10 +492,13 @@ SELECT
                     / GREATEST(1, (current_date - b.created_at::date)::numeric / finance.fn_days_per_month()))
                  * finance.fn_days_per_month())::int) * interval '1 day')::date
          ELSE NULL END                                  AS projected_completion_date,
-    -- noetige Nachhol-Rate, um das Zieldatum zu halten; NULL wenn Zieldatum nicht in der Zukunft oder gedeckt
+    -- noetige Nachhol-Rate pro Monat, um das Zieldatum zu halten; NULL wenn Zieldatum nicht in der Zukunft oder gedeckt. Bei
+    -- monatlicher Rate geteilt durch die Raten, die bis dahin noch abgehen, sonst durch die Kalendermonate (aufgerundet)
     CASE WHEN b.target_date > current_date AND b.target_amount - b.saved > 0 AND b.measurable
          THEN round((b.target_amount - b.saved)
-                    / GREATEST(1, ceil((b.target_date - current_date)::numeric / finance.fn_days_per_month())), 2)
+                    / COALESCE((SELECT NULLIF(finance.fn_savings_goal_open_rates(rp.id, b.target_date), 0) FROM finance.recurring_payments rp
+                                 WHERE rp.id = b.recurring_payment_id AND rp.schedule_unit = 'month' AND rp.schedule_interval = 1 AND rp.schedule_days_of_month IS NULL),
+                               GREATEST(1, ceil((b.target_date - current_date)::numeric / finance.fn_days_per_month()))), 2)
          ELSE NULL END                                  AS required_catchup_rate,
     b.recurring_payment_id,
     b.beneficiary_person_id,

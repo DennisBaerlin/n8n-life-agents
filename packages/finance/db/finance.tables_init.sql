@@ -450,6 +450,24 @@ BEGIN
 END;
 $$;
 
+-- fn_savings_goal_open_rates (READ, STABLE): wie viele Raten eines Sparziels ab heute bis einschliesslich p_until noch abgehen
+--   (Raster der Rate ab ihrem Start, gebuchte zaehlen nicht). Teiler der noetigen Rate in fn_set_savings_goal und der Nachhol-Rate
+--   der View savings_goal_progress; im Init und in plpgsql aus demselben Grund wie fn_savings_goal_expected.
+--   Eingabe: p_rp_id (Rate des Ziels), p_until (Zieldatum). Rueckgabe: Anzahl, 0 = keine mehr.
+--   Tests: tests/db/finance/test_savings_goal_pace_plan.sql
+CREATE OR REPLACE FUNCTION finance.fn_savings_goal_open_rates(p_rp_id int, p_until date)
+RETURNS int LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN (SELECT count(*)
+    FROM finance.recurring_payments r
+    CROSS JOIN LATERAL finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit,
+             r.schedule_day_of_month, r.schedule_days_of_month, GREATEST(core.fn_today(), r.valid_from), p_until) d
+    WHERE r.id = p_rp_id
+      AND NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_due_date = d
+                        AND t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(r.id))));
+END;
+$$;
+
 -- fn_loan_balance_at: voraussichtliche Restschuld zum Zieldatum -- rein, alle Eingaben als Argumente.
 --   p_balance  = Restschuld heute (positiv), p_rate_pct = Jahreszins, p_segments = die Raten-Glieder der Kette
 --   [{anchor, interval, unit, dom, days, valid_from, valid_to (exklusiv), amount (positiv)}], p_after = juengster

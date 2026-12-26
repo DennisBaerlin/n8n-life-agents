@@ -135,16 +135,16 @@ BEGIN
         WHERE l.amt > 0 AND (l.kind = 'interest' OR (l.kind IS NULL AND l.txt LIKE '%zins%'))
     ),
     found AS (
-        -- Stufe 0: schon gebuchte Dauerauftrags-/Zinsbuchung dieses Kontos
+        -- Stufe 0: schon gebuchte Dauerauftrags-/Zinsbuchung dieses Kontos oder Kreditzahlung ohne Rate (Sondertilgung, Abloesung)
         SELECT l.idx, '0'::text AS stage, 'booked' AS kind, 't:' || t.id AS ckey, t.recurring_payment_id AS rp_id,
                t.recurring_due_date AS due, t.interest_period_end AS ipe, t.id AS tx_id, l.d, l.amt, t.amount AS expected,
-               COALESCE(r.name, t.description) AS name, NULL::text AS side, abs(l.d - t.transaction_date) AS ddiff,
+               COALESCE(r.name, (SELECT ln.name FROM finance.loans ln WHERE ln.id = t.loan_id), t.description) AS name, NULL::text AS side, abs(l.d - t.transaction_date) AS ddiff,
                NULL::text AS learn_mandate, NULL::text AS learn_iban, t.transaction_date AS tx_date,
                -- Uebertrag: apply verschiebt nur das Bein dieses Kontos, das andere gehoert dem Auszug des anderen Kontos
                CASE WHEN t.category::text = 'transfer' THEN t.group_id END AS group_id, NULL::int AS other_id
         FROM lines l
         JOIN finance.transactions t ON t.account_id = p_account_id
-             AND (t.recurring_payment_id IS NOT NULL OR t.interest_period_end IS NOT NULL)
+             AND (t.recurring_payment_id IS NOT NULL OR t.interest_period_end IS NOT NULL OR t.category::text IN ('loan_payment', 'settlement'))
              AND t.transaction_date > p_cut AND t.transaction_date <= p_period_end + 5
              AND abs(l.d - t.transaction_date) <= 5
              -- Auszahlung mit Gebuehr (Profil), deren Dauerauftrags-Transfer der Auszug des Partnerkontos ohne Gebuehr

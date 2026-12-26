@@ -1039,4 +1039,30 @@ BEGIN
   IF m->'matched'->0->>'learn_iban' IS DISTINCT FROM 'DE09000000000000000001' THEN RAISE EXCEPTION 'FAIL [X31 eindeutig]: %', m; END IF;
   RAISE NOTICE 'PASS [X29-X31 gleiche Betraege]';
 END $$;
+-- Von Hand gebuchte Sondertilgung oder Abloesung (Kreditzahlung ohne Rate): die Zeile der Bank ist dieselbe Zahlung, keine Ausgabe
+DO $$
+DECLARE t DATE := CURRENT_DATE; v_acc INT; v_loan INT; r JSONB; m JSONB; v_tx INT; v_kto INT;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"Abbuchungskonto Tilgung","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  r := finance.fn_create_loan(jsonb_build_object('name', '__sm_kredit__', 'lender', 'Beispielbank', 'current_balance', 5000, 'interest_rate', 3,
+         'debit_account_id', v_acc, 'monthly_annuity', 200, 'first_payment_date', (t + 20)::text));
+  v_loan := (r->>'loan_id')::int; v_kto := (r->>'loan_account_id')::int;
+  IF v_loan IS NULL THEN RAISE EXCEPTION 'SETUP FAIL [Kredit]: %', r; END IF;
+  r := finance.fn_book_loan_payment(jsonb_build_object('loan_id', v_loan, 'loan_account_id', v_kto, 'debit_account_id', v_acc, 'payment_amount', 1000, 'principal_amount', 1000, 'payment_date', t::text));
+  v_tx := (r->>'loan_payment_tx_id')::int;
+  IF v_tx IS NULL THEN RAISE EXCEPTION 'SETUP FAIL [Sondertilgung]: %', r; END IF;
+  m := finance.fn_statement_match(v_acc, t - 30, t + 1, jsonb_build_array(
+         jsonb_build_object('date', (t + 1)::text, 'amount', -1000, 'counterparty', 'Beispielbank', 'purpose', 'Sondertilgung')));
+  IF (m->'matched'->0->>'transaction_id')::int IS DISTINCT FROM v_tx OR m->'matched'->0->>'kind' IS DISTINCT FROM 'booked'
+     OR m->'matched'->0->>'name' IS DISTINCT FROM '__sm_kredit__' THEN
+    RAISE EXCEPTION 'FAIL [Sondertilgung schon gebucht]: %', m; END IF;
+  r := finance.fn_settle_loan(jsonb_build_object('loan_name', '__sm_kredit__', 'debit_account_id', v_acc, 'settlement_date', t::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [Abloesung]: %', r; END IF;
+  SELECT id INTO v_tx FROM finance.transactions WHERE loan_id = v_loan AND account_id = v_acc AND category = 'settlement';
+  m := finance.fn_statement_match(v_acc, t - 30, t + 1, jsonb_build_array(jsonb_build_object('date', t::text,
+         'amount', (SELECT amount FROM finance.transactions WHERE id = v_tx), 'counterparty', 'Beispielbank')));
+  IF v_tx IS NULL OR (m->'matched'->0->>'transaction_id')::int IS DISTINCT FROM v_tx THEN
+    RAISE EXCEPTION 'FAIL [Abloesung schon gebucht]: % | %', v_tx, m; END IF;
+  RAISE NOTICE 'PASS [Sondertilgung und Abloesung von Hand gebucht]';
+END $$;
 ROLLBACK;

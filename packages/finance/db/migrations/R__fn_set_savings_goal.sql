@@ -341,13 +341,7 @@ BEGIN
               OR (v_tdate  IS NOT NULL AND v_tdate  IS DISTINCT FROM v_row.target_date) THEN
             -- Rest / offene Termine bis einschliesslich Zieldatum: Raster der laufenden Rate ab ihrem Start, gebuchte zaehlen nicht.
             IF v_row.recurring_payment_id IS NOT NULL THEN
-                SELECT count(*) INTO v_months
-                FROM finance.recurring_payments r
-                CROSS JOIN LATERAL finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit,
-                         r.schedule_day_of_month, r.schedule_days_of_month, GREATEST(core.fn_today(), r.valid_from), v_eff_tdate) d
-                WHERE r.id = v_row.recurring_payment_id
-                  AND NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_due_date = d
-                                    AND t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(r.id)));
+                v_months := finance.fn_savings_goal_open_rates(v_row.recurring_payment_id, v_eff_tdate);
             ELSE
                 SELECT count(*) INTO v_months
                 FROM finance.fn_schedule_occurrences(core.fn_today(), 1, 'month', NULLIF(p->>'schedule_day_of_month', '')::smallint,

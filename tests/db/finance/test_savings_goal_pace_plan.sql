@@ -99,4 +99,23 @@ BEGIN
   RAISE NOTICE 'PASS [P5 Pause zaehlt nicht als Rueckstand]';
 END $$;
 
+-- P6: die Nachhol-Rate teilt den Rest auf die Raten, die bis zum Zieldatum wirklich noch abgehen (nicht auf angefangene Kalendermonate)
+DO $$
+DECLARE t DATE := CURRENT_DATE; v_giro INT; v_pot INT; r JSONB; v_g INT; v_n INT; v_first DATE; v_end DATE; v_got NUMERIC;
+BEGIN
+  v_giro := (finance.fn_create_account('{"name":"__pp6_giro__","account_type":"cash","opening_balance":9000}'::jsonb)->>'account_id')::int;
+  v_pot := (finance.fn_create_account('{"name":"__pp6_topf__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOR v_n IN 1..6 LOOP
+    -- n Raten, das Zieldatum liegt 25 Tage nach der letzten
+    v_first := t + 9; v_end := (v_first + make_interval(months => v_n - 1))::date + 25;
+    r := finance.fn_create_savings_goal(jsonb_build_object('name', '__pp6_' || v_n || '__', 'target_amount', 1800, 'target_date', v_end,
+           'account_id', v_giro, 'reserve_account_id', v_pot, 'first_payment_date', v_first));
+    v_g := (r->>'goal_id')::int;
+    IF v_g IS NULL THEN RAISE EXCEPTION 'SETUP FAIL [P6 n=%]: %', v_n, r; END IF;
+    SELECT required_catchup_rate INTO v_got FROM finance.savings_goal_progress WHERE id = v_g;
+    IF v_got IS DISTINCT FROM round(1800.0 / v_n, 2) THEN RAISE EXCEPTION 'FAIL [P6 Nachhol-Rate, % Raten]: %', v_n, v_got; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [P6 Nachhol-Rate nach Terminen]';
+END $$;
+
 ROLLBACK;

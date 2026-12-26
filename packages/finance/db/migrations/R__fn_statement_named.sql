@@ -91,18 +91,21 @@ END;
 $$;
 
 -- fn_statement_key_rank (READ, STABLE): Reihenfolge von fn_statement_match in Stufe A, wenn mehrere gleich hohe Zahlungen desselben
---   Empfaengers zu einer Zeile passen (p_rivals = die anderen). 0 = Mandat, 1 = Name, 2 = keins, dann zaehlt der Tag.
+--   Empfaengers zu einer Zeile passen (p_rivals = die anderen). 0 = Mandat, 1 = Name, NULL = keins (hinten), dann zaehlt der Tag.
 --   Ein Mandat gehoert laut SEPA zu einem Vertrag und ist nur bei einer Kette gespeichert, auch wenn der Empfaenger zwei damit
 --   abbucht. Gegen eine andere Zahlung ohne eigenes Mandat zaehlt es darum nicht, wenn es mehrere Zeilen tragen (p_repeated) oder
 --   die Zeile nur die andere nennt; zwei Steuerzahlungen teilen es sich immer.
---   Ein Wort aus dem Namen des Empfaengers (p_payee) unterscheidet seine Zahlungen nicht. p_named = Name steht im Zeilentext.
+--   Ein Wort, das im Namen des Empfaengers auf allen Zeilen dieser IBAN steht (p_payees), unterscheidet seine Zahlungen nicht; ein
+--   Zahlungsdienst zieht dagegen fuer verschiedene ein. Nennt die Zeile auch eine andere, entscheidet der Name nicht. Nur mit
+--   Rang ist die Zuordnung sicher genug, um ein Mandat zu lernen. p_named = Name steht im Zeilentext.
 CREATE OR REPLACE FUNCTION finance.fn_statement_key_rank(p_rp int, p_named boolean, p_mandate text, p_repeated boolean,
-                                                         p_payee text, p_text text, p_rivals int[])
+                                                         p_payees text[], p_text text, p_rivals int[])
 RETURNS int LANGUAGE plpgsql STABLE AS $$   -- plpgsql: fn_is_tax_payment wird erst danach geladen
 BEGIN
     RETURN (WITH z AS (
         SELECT r.id, EXISTS (SELECT 1 FROM regexp_split_to_table(r.name, '\s+') w
-                             WHERE finance.fn_statement_names(w, p_text) AND NOT finance.fn_statement_names(w, COALESCE(p_payee, ''))) AS genannt,
+                             WHERE finance.fn_statement_names(w, p_text)
+                               AND COALESCE((SELECT bool_or(NOT finance.fn_statement_names(w, c)) FROM unnest(p_payees) c WHERE c IS NOT NULL), true)) AS genannt,
                ARRAY(SELECT k.key_value FROM finance.recurring_payment_keys k
                      WHERE k.key_type = 'sepa_mandate' AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(r.id))) AS mandate
         FROM finance.recurring_payments r WHERE r.id = p_rp OR r.id = ANY (p_rivals)
@@ -110,8 +113,7 @@ BEGIN
     SELECT CASE WHEN p_mandate = ANY (e.mandate)
                      AND NOT EXISTS (SELECT 1 FROM z a WHERE a.id <> p_rp AND a.mandate = '{}'
                                        AND (p_repeated OR (a.genannt AND NOT e.genannt) OR (finance.fn_is_tax_payment(e.id) AND finance.fn_is_tax_payment(a.id)))) THEN 0
-                WHEN p_named AND (e.genannt OR p_rivals = '{}') THEN 1
-                ELSE 2 END
+                WHEN p_named AND (p_rivals = '{}' OR (e.genannt AND NOT EXISTS (SELECT 1 FROM z a WHERE a.id <> p_rp AND a.genannt))) THEN 1 END
     FROM z e WHERE e.id = p_rp);
 END;
 $$;

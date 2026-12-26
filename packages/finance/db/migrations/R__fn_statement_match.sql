@@ -93,8 +93,8 @@ BEGIN
                lower(COALESCE(o.line->>'counterparty', '') || ' ' || COALESCE(o.line->>'purpose', '')) AS txt,
                upper(o.line->>'isin') AS isin, upper(o.line->>'symbol') AS symbol,
                NULLIF(o.line->>'sub_kind', '') AS sub_kind, NULLIF(o.line->>'transfer_fee', '')::numeric AS tfee,
-               (o.line->>'booked_tx')::int AS btx, o.mkey, lower(o.line->>'counterparty') AS cp,
-               count(*) OVER (PARTITION BY o.mkey, o.amt < 0) AS mkey_n
+               (o.line->>'booked_tx')::int AS btx, o.mkey, count(*) OVER (PARTITION BY o.mkey, o.amt < 0) AS mkey_n,
+               CASE WHEN o.iban IS NULL THEN ARRAY[lower(o.line->>'counterparty')] ELSE array_agg(lower(o.line->>'counterparty')) OVER (PARTITION BY o.iban) END AS cps
         FROM finance.fn_statement_lines(p_cut, p_lines) o
     ),
     occ AS (
@@ -334,14 +334,14 @@ BEGIN
                'recurring_payment_id', p.rp_id, 'due_date', p.due, 'interest_period_end', p.ipe,
                'transaction_id', p.tx_id, 'group_id', p.group_id, 'other_account_id', p.other_id,
                'tx_date', p.tx_date, 'line_date', p.d, 'amount', p.amt, 'expected', round(p.expected, 2),
-               'name', p.name, 'side', p.side, 'learn_mandate', CASE WHEN g.sure THEN p.learn_mandate END,
+               'name', p.name, 'side', p.side, 'learn_mandate', CASE WHEN g.sure AND (k.rang IS NOT NULL OR v.andere = '{}') THEN p.learn_mandate END,
                'learn_iban', CASE WHEN g.sure THEN p.learn_iban END)
                || CASE WHEN p.kind = 'interest' THEN jsonb_build_object('interest_deviation', p.amt - round(p.expected, 2)) ELSE '{}'::jsonb END
                || CASE WHEN p.stage = 'T'
                        THEN jsonb_build_object('label', (SELECT finance.fn_account_label(a.emoji, a.account_type, a.name)
                                                          FROM finance.accounts a WHERE a.id = p.other_id))
                        ELSE '{}'::jsonb END
-             ORDER BY p.stage::text, abs(p.amt - p.expected), k.rang, p.ddiff, p.idx, p.ckey), '[]'::jsonb)
+             ORDER BY p.stage::text, abs(p.amt - p.expected), CASE WHEN p.stage = 'A' THEN k.rang ELSE (NOT n.hit)::int END, p.ddiff, p.idx, p.ckey), '[]'::jsonb)
     INTO v_pairs
     FROM (SELECT idx, stage::text AS stage, kind, ckey, rp_id, due, ipe, tx_id, d, amt, expected, name, side, ddiff,
                  learn_mandate, learn_iban, tx_date, group_id, other_id FROM pairs
@@ -349,11 +349,11 @@ BEGIN
           SELECT idx, stage, kind, ckey, rp_id, due, ipe, tx_id, d, amt, expected, name, side, ddiff,
                  learn_mandate, learn_iban, tx_date, group_id, other_id FROM manual) p
     CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM named x WHERE x.idx = p.idx AND x.ckey = p.ckey) AS hit) n
-    CROSS JOIN LATERAL (SELECT CASE WHEN p.stage = 'A' THEN (
-                            SELECT finance.fn_statement_key_rank(p.rp_id, n.hit, l.mkey, l.mkey_n > 1, l.cp, l.txt,
-                                ARRAY(SELECT o.rp_id FROM pairs o WHERE o.idx = p.idx AND o.stage = 'A' AND o.rp_id <> p.rp_id
-                                        AND abs(o.amt - o.expected) = abs(p.amt - p.expected)))
-                            FROM lines l WHERE l.idx = p.idx) ELSE (NOT n.hit)::int END AS rang) k
+    CROSS JOIN LATERAL (SELECT ARRAY(SELECT o.rp_id FROM pairs o WHERE o.idx = p.idx AND o.stage = p.stage AND o.rp_id <> p.rp_id
+                                       AND abs(o.amt - o.expected) = abs(p.amt - p.expected)) AS andere) v
+    CROSS JOIN LATERAL (SELECT CASE WHEN p.stage IN ('A', 'B') THEN (   -- in B nur fuers Lernen: dort ist der Empfaenger noch unbekannt
+                            SELECT finance.fn_statement_key_rank(p.rp_id, n.hit, l.mkey, l.mkey_n > 1, l.cps, l.txt, v.andere)
+                            FROM lines l WHERE l.idx = p.idx) END AS rang) k
     CROSS JOIN LATERAL (SELECT p.stage <> 'B' OR n.hit OR NOT EXISTS (
                             SELECT 1 FROM pairs o WHERE o.idx = p.idx AND o.stage::text = 'B' AND o.rp_id <> p.rp_id
                                AND abs(o.amt - o.expected) = abs(p.amt - p.expected)) AS sure) g;

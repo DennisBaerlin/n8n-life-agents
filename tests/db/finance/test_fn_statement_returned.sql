@@ -578,4 +578,49 @@ BEGIN
     EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
     RAISE NOTICE 'PASS [R17]';
 END $$;
+-- R18: ein Mandat wird nur gelernt, wenn es sicher zu dieser Zahlung gehoert. Entscheidet unter gleich guten nur der Tag oder die
+-- Reihenfolge der Zeilen, bliebe eine Verwechslung sonst fuer immer.
+DO $$
+DECLARE p jsonb; x record; v_iban boolean;
+BEGIN
+    FOREACH v_iban IN ARRAY ARRAY[true, false] LOOP
+        FOR x IN SELECT * FROM (VALUES
+            ('nur der Tag', 'Strom', 'Abschlag', 'Abschlag', NULL),
+            ('Zeile nennt beide', 'Strom', 'Strom und Wasser', 'Strom und Wasser', NULL),
+            ('Name des Empfaengers', 'Stadtwerke Strom', 'Abschlag', 'Abschlag', NULL),
+            ('Name', 'Strom', 'Abschlag Wasser', 'Abschlag Strom', 'Strom>MS, Wasser>MW')) AS t(name, a, w, s, soll) LOOP
+            BEGIN
+                PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-03', x.a); PERFORM pg_temp.abschlag('2026-10-05', 'Wasser');
+                PERFORM pg_temp.nur_mandat('{}');
+                IF NOT v_iban THEN DELETE FROM finance.recurring_payment_keys; END IF;
+                PERFORM pg_temp.heute('2026-10-10');
+                p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-09', 3000, pg_temp.sw('2026-10-05', -80, x.w, 'MW'), pg_temp.sw('2026-10-05', -80, x.s, 'MS')));
+                PERFORM pg_temp.soll('R18 gebucht, ' || x.name, pg_temp.gebucht(), x.a || ', Wasser');
+                PERFORM pg_temp.soll('R18 gelernt, ' || x.name || ' IBAN bekannt ' || v_iban,
+                    (SELECT string_agg(rp.name || '>' || split_part(k.key_value, '|', 2), ', ' ORDER BY rp.name) FROM finance.recurring_payment_keys k
+                     JOIN finance.recurring_payments rp ON rp.id = k.recurring_payment_id WHERE k.key_type = 'sepa_mandate'), x.soll);
+                RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+            EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+        END LOOP;
+    END LOOP;
+    RAISE NOTICE 'PASS [R18]';
+END $$;
+
+-- R19: ein Zahlungsdienst zieht fuer verschiedene Empfaenger von derselben IBAN ein: dann unterscheidet der Name des Empfaengers doch
+DO $$
+DECLARE p jsonb; v_dreh boolean; a jsonb; b jsonb;
+BEGIN
+    FOREACH v_dreh IN ARRAY ARRAY[false, true] LOOP
+        BEGIN
+            PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-03', 'Musterfilm'); PERFORM pg_temp.abschlag('2026-10-05', 'Mustermusik');
+            PERFORM pg_temp.nur_mandat('{}'); PERFORM pg_temp.heute('2026-10-10');
+            a := pg_temp.z('2026-10-05', -80, 'Abo', 'Musterfilm', 'DE52000000000000000003'); b := pg_temp.z('2026-10-04', -80, 'Abo', 'Mustermusik', 'DE52000000000000000003');
+            p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-09', 3000, VARIADIC CASE WHEN v_dreh THEN ARRAY[b, a] ELSE ARRAY[a, b] END));
+            PERFORM pg_temp.soll('R19 gedreht ' || v_dreh, (SELECT string_agg(rp.name || ' ' || t.transaction_date, ', ' ORDER BY rp.name) FROM finance.transactions t
+                JOIN finance.recurring_payments rp ON rp.id = t.recurring_payment_id), 'Musterfilm 2026-10-05, Mustermusik 2026-10-04');
+            RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+        EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    END LOOP;
+    RAISE NOTICE 'PASS [R19]';
+END $$;
 ROLLBACK;

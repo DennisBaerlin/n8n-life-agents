@@ -1695,6 +1695,9 @@ ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS returned jsonb NOT 
 -- [{transaction_id, old, new, estimated (shares_estimated davor), holding_id, name, date}] (fn_statement_write_shares). Provenienz-
 -- Snapshot wie checked_tx_ids: der alte Wert steht sonst nirgends, und die Ruecknahme des Auszugs stellt ihn wieder her.
 ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS replaced_shares jsonb NOT NULL DEFAULT '[]';
+-- redated = Buchungen, deren Datum dieser Abgleich an den Auszug angepasst hat: [{transaction_id, old, new}] (fn_statement_redate).
+-- Provenienz-Snapshot wie replaced_shares: das alte Datum steht sonst nirgends, und die Ruecknahme des Auszugs stellt es wieder her.
+ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS redated jsonb NOT NULL DEFAULT '[]';
 
 -- Groessere Ausgaben eines Auszugs einzeln: keine erkannte Zahlung, ab expense_threshold (core.config
 -- finance.everyday_list_eur bzw. everyday_oneoff_eur, der kleinere Wert, in Kontowaehrung). is_oneoff = Sonderausgabe, zaehlt

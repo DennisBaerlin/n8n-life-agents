@@ -2,8 +2,10 @@
 -- fn_statement_replace_shares (READ, STABLE, RAISE-frei) -- fuer welche schon gebuchten Kaeufe gilt die genaue Stueckzahl der Bank-Datei?
 --   Der Betrag stimmt, die Stueckzahl ist geschaetzt (Sparplan) oder von Hand gerundet. Nur Zeilen dieses Auszugs, nur ohne Zweifel am
 --   Paar (doubt_rows) und nie eine Bestandsuebernahme oder ein Kauf aus einem Import.
---   ok = der Bestand reicht mit den neuen Zahlen fuer alles, was verkauft ist und was die Datei noch verkauft, und kein von Hand
---   gerundeter Verkauf haengt an der Position (sonst bliebe ein Rest stehen). Sonst bleibt jede Stueckzahl der Position.
+--   ok = mit den neuen Zahlen reicht der Bestand an jedem Tag fuer alles, was verkauft ist und was die Datei noch verkauft (bis auf eine
+--   letzte Stelle je Zugang, die fn_statement_sell_all ausgleicht; ein Tag, der schon vorher nicht aufging, darf nur nicht schlechter
+--   werden), und kein von Hand gerundeter Verkauf haengt an der Position (sonst bliebe ein Rest stehen). Sonst bleibt jede Stueckzahl
+--   der Position.
 --   Eingabe: p_account (Verrechnungskonto), p_pairs (fn_statement_trades_booked), p_lines (Zeilen, die der Monats-Check bucht).
 --   Rueckgabe: jsonb-Array {transaction_id, holding_id, name, date, old, new, estimated, ok}, Zugaenge zuerst.
 --   Tests: tests/db/finance/test_fn_statement_trades_booked.sql
@@ -22,24 +24,29 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
           AND jsonb_typeof(p.b->'doubt_rows') IS DISTINCT FROM 'array'
           AND EXISTS (SELECT 1 FROM jsonb_array_elements(p_lines) l WHERE l->'row_no' = p.b->'row_no')
           AND NOT EXISTS (SELECT 1 FROM finance.transactions g WHERE g.group_id = p.group_id AND g.category::text = 'position_takeover')
-    ), f AS (   -- was die Datei an dieser Position noch bucht
-        SELECT h.id, sum(CASE WHEN l->>'kind' = 'sell' THEN -1 ELSE 1 END * (l->>'shares')::numeric) AS net
+    ), bew AS (   -- jede Bewegung der Position, bisher und mit den neuen Zahlen; gebucht oder erst durch diese Datei
+        SELECT t.holding_id, t.transaction_date AS d, t.shares AS alt, COALESCE(c.new, t.shares) AS neu
+        FROM finance.transactions t LEFT JOIN c ON c.id = t.id WHERE t.holding_id IN (SELECT x.holding_id FROM c x) AND t.shares <> 0
+        UNION ALL
+        SELECT h.id, (l->>'date')::date, z.st, z.st
         FROM jsonb_array_elements(p_lines) l
         JOIN finance.depot_holdings h ON upper(h.isin) = upper(l->>'isin') OR (l->>'isin' IS NULL AND h.isin IS NULL AND upper(h.symbol) = upper(l->>'symbol'))
         JOIN finance.accounts d ON d.id = h.account_id AND d.settlement_account_id = p_account AND d.status = 'active'
+        CROSS JOIN LATERAL (SELECT CASE WHEN l->>'kind' = 'sell' THEN -1 ELSE 1 END * (l->>'shares')::numeric AS st) z
         WHERE l->>'kind' IN ('buy', 'sell', 'reward')
           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_pairs) b WHERE b->'row_no' = l->'row_no')
-        GROUP BY h.id
-    ), n AS (
-        SELECT c.holding_id, h.name, h.shares + sum(c.new - c.old) AS bestand
-        FROM c JOIN finance.depot_holdings h ON h.id = c.holding_id GROUP BY c.holding_id, h.name, h.shares
+    ), tag AS (
+        SELECT holding_id, sum(sum(alt)) OVER w AS alt, sum(sum(neu)) OVER w AS neu, sum(count(*) FILTER (WHERE neu > 0)) OVER (PARTITION BY holding_id) AS zugaenge
+        FROM bew GROUP BY holding_id, d WINDOW w AS (PARTITION BY holding_id ORDER BY d)
     )
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('transaction_id', c.id, 'holding_id', c.holding_id, 'name', n.name, 'date', c.d, 'old', c.old,
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('transaction_id', c.id, 'holding_id', c.holding_id, 'name', h.name, 'date', c.d, 'old', c.old,
                'new', c.new, 'estimated', c.est,
-               'ok', n.bestand + LEAST(COALESCE(f.net, 0), 0) >= 0
+               'ok', h.shares + (SELECT sum(x.new - x.old) FROM c x WHERE x.holding_id = c.holding_id) >= 0
+                     AND NOT EXISTS (SELECT 1 FROM tag g WHERE g.holding_id = c.holding_id AND g.neu < g.alt
+                                     AND g.neu * 10 ^ scale(h.shares::numeric(18,8)) < - g.zugaenge)
                      AND NOT EXISTS (SELECT 1 FROM paar s WHERE s.holding_id = c.holding_id AND s.kind = 'sell' AND abs(s.shares) <> s.bank))
                ORDER BY c.new < c.old, c.id), '[]'::jsonb)
-    FROM c JOIN n ON n.holding_id = c.holding_id LEFT JOIN f ON f.id = c.holding_id;
+    FROM c JOIN finance.depot_holdings h ON h.id = c.holding_id;
 $$;
 
 -- ============================================================

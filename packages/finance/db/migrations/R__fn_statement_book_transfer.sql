@@ -24,6 +24,7 @@ BEGIN
                'to_account_id',   CASE WHEN v_out THEN v_other ELSE p_account END,
                'from_account_name', CASE WHEN v_out THEN p_account_name ELSE p_match->>'name' END,
                'to_account_name',   CASE WHEN v_out THEN p_match->>'name' ELSE p_account_name END,
+               'in_transit', 'true',   -- unterwegs: der Tag nach dem Abgleich des Gegenkontos kann morgen sein
                'amount', abs((p_match->>'amount')::numeric) - COALESCE((p_match->>'fee')::numeric, 0),
                'transaction_date', COALESCE(p_match->>'partner_date', p_match->>'book_date', p_match->>'line_date'),
                'purpose', CASE WHEN p_match ? 'partner_lump' THEN 'Monats-Check, aus Sammelbetrag' ELSE 'Monats-Check' END)

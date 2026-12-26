@@ -261,4 +261,27 @@ BEGIN
   RAISE NOTICE 'PASS [variance 0.33 im Kontoauszug-Pfad]';
 END $$;
 
+-- Ausfuehrung mit einem Kauftag in der Zukunft: {ok:false, code:'future_date'}, der Termin bleibt offen; mit heute bucht sie.
+DO $$
+DECLARE T DATE := core.fn_today(); v_s INT; v_d INT; v_rp INT; r JSONB; v_exec JSONB := '{"savings_plan_name":"__fut_plan__","shares":1,"price_per_share":50}';
+BEGIN
+  v_s := (finance.fn_create_account('{"name":"__fut_bse_s__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_d := (finance.fn_create_account(jsonb_build_object('name','__fut_bse_d__','account_type','stocks_depot','currency','EUR','settlement_id',v_s))->>'account_id')::int;
+  r := finance.fn_create_savings_plan(jsonb_build_object('name','__fut_plan__','depot_name','__fut_bse_d__','isin','IE00B4L5Y983','symbol','IWDA','security_name','Welt ETF',
+         'amount',50,'schedule_interval',1,'schedule_unit','month','first_payment_date',(T - 2)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP plan: %', r; END IF;
+  SELECT recurring_payment_id INTO v_rp FROM finance.savings_plans WHERE name = '__fut_plan__';
+  r := finance.fn_book_savings_plan_execution(v_exec || jsonb_build_object('transaction_date', (T + 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'future_date' THEN RAISE EXCEPTION 'FAIL execution [morgen]: %', r; END IF;
+  -- der Chat nennt den Tag als execution_date: Vorschau und Buchung lehnen ab, statt den letzten offenen Termin zu nehmen
+  r := finance.fn_book_savings_plan_execution(v_exec || jsonb_build_object('execution_date', (T + 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'future_date' THEN RAISE EXCEPTION 'FAIL execution [execution_date morgen]: %', r; END IF;
+  r := finance.fn_savings_plan_next_execution(jsonb_build_object('savings_plan_name', '__fut_plan__', 'execution_date', (T + 1)::text));
+  IF r->>'code' IS DISTINCT FROM 'future_date' THEN RAISE EXCEPTION 'FAIL execution [Vorschau morgen]: %', r; END IF;
+  IF NOT EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(T) o WHERE o.recurring_payment_id = v_rp AND o.due_date = T - 2) THEN RAISE EXCEPTION 'FAIL execution [Termin nicht mehr offen]'; END IF;
+  r := finance.fn_book_savings_plan_execution(v_exec || jsonb_build_object('transaction_date', T::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL execution [heute]: %', r; END IF;
+  RAISE NOTICE 'PASS execution [future_date]';
+END $$;
+
 ROLLBACK;

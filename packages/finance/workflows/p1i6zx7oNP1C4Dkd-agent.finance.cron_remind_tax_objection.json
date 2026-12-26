@@ -306,6 +306,19 @@
     },
     {
       "parameters": {
+        "errorMessage": "The tax objection deadline reminder could not be sent. It is released and comes again on the next run."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        120
+      ],
+      "id": "e02e0f8b-2cd7-572e-8dae-cc51aca4c5bb",
+      "name": "Send failed"
+    },
+    {
+      "parameters": {
         "content": "## Ablauf\n**Erinnerung: Einspruchsfrist endet (täglich, kein LLM)**\n\nTäglich 10:18 (schedule.remind_tax_objection, im Erinnerungs-Fenster). Einmal je Steuer- oder Vorauszahlungsbescheid, finance.tax_objection_notice_days vor dem Ende der Einspruchsfrist, nur an den Owner. finance.fn_tax_objection_claim entscheidet: nur der jüngste Bescheid, nie am Tag des Einlesens, ein ausgefallener Lauf wird bis zum letzten Tag der Frist nachgeholt. Bescheide mit derselben Frist stehen in einer Nachricht. Keine Steuerberatung: Die Nachricht nennt nur den Tag und den Bescheid. Split messages -> Load texts (Owner-Sprache) -> Build message -> Send owner -> Sent?",
         "height": 340,
         "width": 560,
@@ -322,7 +335,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Erst gesendet, dann erledigt**\n\nDer Claim merkt den Bescheid nur für 30 Minuten. Commit latch schreibt den Merker nach dem Senden fest; scheitert das Senden, setzt Reset latch ihn zurück; stirbt der Lauf dazwischen, läuft er aus. In beiden Fällen kommt die Nachricht am nächsten Tag. Anders als bei der Kredit-Erinnerung (Merker vor dem Senden), weil eine verpasste gesetzliche Frist nicht nachzuholen ist; im seltensten Fall kommt die Nachricht doppelt. Note turn trägt sie danach in das Gedächtnis von Buchhalter und Router ein (nur Katalog-Struktur).",
+        "content": "## DB-Automatik\n**Erst gesendet, dann erledigt**\n\nDer Claim merkt den Bescheid nur für 30 Minuten. Commit latch schreibt den Merker nach dem Senden fest; scheitert das Senden, setzt Reset latch ihn zurück und Send failed beendet den Lauf als Fehler (Alarm an den Owner); stirbt der Lauf dazwischen, läuft er aus. In beiden Fällen kommt die Nachricht am nächsten Tag. Anders als bei der Kredit-Erinnerung (Merker vor dem Senden), weil eine verpasste gesetzliche Frist nicht nachzuholen ist; im seltensten Fall kommt die Nachricht doppelt. Note turn trägt sie danach in das Gedächtnis von Buchhalter und Router ein (nur Katalog-Struktur).",
         "height": 340,
         "width": 520,
         "color": 4
@@ -492,6 +505,17 @@
           {
             "index": 0,
             "node": "Note turn",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reset latch": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send failed",
             "type": "main"
           }
         ]

@@ -109,7 +109,10 @@ jobs:
   # (scripts/ci_affected_suites.ps1, Zuordnung
   # config/ci_suite_paths.json, Waechter scripts/ci_suite_paths_lint.ps1); main, Tags und Anfragen nach main immer alle; ein Handstart mit
   # suites faehrt genau die Auswahl. Scheitert die Auswahl, faehrt der Lauf alles.
+  # Der Name sagt dem Urteil ueber den Lauf, ob er alle Suiten fuhr (plan-all, Select-CiFullRun in scripts/lib/ci_wait.ps1); Bedingung wie
+  # Test-TestStackReleaseRef.
   plan:
+    name: ${{ !inputs.suites && (github.ref_name == 'main' || github.ref_type == 'tag' || github.base_ref == 'main') && 'plan-all' || 'plan' }}
     needs: seen
     if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04

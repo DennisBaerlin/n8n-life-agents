@@ -836,4 +836,26 @@ BEGIN
   RAISE NOTICE 'PASS buy [Kennung ohne Gross-/Kleinschreibung]';
 END $$;
 
+-- Kauf mit einem Tag in der Zukunft: {ok:false, code:'future_date'}, nichts angelegt, Stand bleibt; heute und gestern gehen.
+DO $$
+DECLARE T DATE := core.fn_today(); v_s INT; v_d INT; n INT; r JSONB; v_buy JSONB;
+BEGIN
+  v_s := (finance.fn_create_account(jsonb_build_object('name','__fut_buy_s__','account_type','cash','currency','EUR','opening_balance','1000','opening_balance_date',(T - 30)::text))->>'account_id')::int;
+  v_d := (finance.fn_create_account(jsonb_build_object('name','__fut_buy_d__','account_type','stocks_depot','currency','EUR','settlement_id',v_s))->>'account_id')::int;
+  v_buy := jsonb_build_object('price_currency_confirmed',true,'depot_id',v_d,'settlement_id',v_s,'isin','IE00B4L5Y983','symbol','FUTBUY','name','Welt ETF','shares',1,'price_per_share',100);
+  SELECT count(*) INTO n FROM finance.transactions;
+  r := finance.fn_book_stock_buy(v_buy || jsonb_build_object('transaction_date', (T + 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'future_date' THEN RAISE EXCEPTION 'FAIL buy [morgen]: %', r; END IF;
+  IF (SELECT count(*) FROM finance.transactions) <> n OR finance.fn_get_balance(v_s) <> 1000
+     OR EXISTS (SELECT 1 FROM finance.depot_holdings WHERE account_id = v_d) THEN RAISE EXCEPTION 'FAIL buy [morgen, doch gebucht]'; END IF;
+  -- auch eine Bestandsuebernahme hat keinen Kauftag, der noch kommt
+  r := finance.fn_book_stock_buy(v_buy || jsonb_build_object('transaction_date', (T + 1)::text, 'existing_position', true));
+  IF r->>'code' IS DISTINCT FROM 'future_date' THEN RAISE EXCEPTION 'FAIL buy [Uebernahme morgen]: %', r; END IF;
+  r := finance.fn_book_stock_buy(v_buy || jsonb_build_object('transaction_date', T::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL buy [heute]: %', r; END IF;
+  r := finance.fn_book_stock_buy(v_buy || jsonb_build_object('transaction_date', (T - 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_s) <> 800 THEN RAISE EXCEPTION 'FAIL buy [gestern]: %', r; END IF;
+  RAISE NOTICE 'PASS buy [future_date]';
+END $$;
+
 ROLLBACK;

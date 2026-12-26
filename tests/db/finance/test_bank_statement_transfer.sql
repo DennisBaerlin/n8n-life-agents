@@ -561,4 +561,27 @@ BEGIN
     END IF;
     RAISE NOTICE 'PASS [OB10 Dauerauftrag blocked]';
 END $$;
+
+-- Gegenkonto heute abgeglichen: Der Uebertrag ist unterwegs, sein Bein liegt dort auf morgen. Die Sperre fuer kuenftige Tage
+-- (code future_date) gilt fuer den Chat, nie fuer den Auszug.
+DO $$
+DECLARE
+    T DATE := core.fn_today(); a INT; b INT; s JSONB; v_prep JSONB; r JSONB;
+BEGIN
+    a := (finance.fn_create_account(jsonb_build_object('name', '__t_tm_a__', 'account_type', 'cash', 'opening_balance', '1000', 'opening_balance_date', (T - 40)::text, 'account_number', 'DE88000000000000000034'))->>'account_id')::int;
+    b := (finance.fn_create_account(jsonb_build_object('name', '__t_tm_b__', 'account_type', 'cash', 'opening_balance', '500', 'opening_balance_date', (T - 40)::text, 'account_number', 'DE61000000000000000035'))->>'account_id')::int;
+    PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', b, 'confirmed_balance', 500));
+    s := jsonb_build_object('account_name', '__t_tm_a__', 'currency', 'EUR', 'period_start', T - 30, 'period_end', T - 1,
+             'opening_balance', 1000, 'closing_balance', 950, 'lines', jsonb_build_array(jsonb_build_object('date', T - 1, 'amount', -50,
+             'counterparty', 'Ich', 'counterparty_iban', 'DE61000000000000000035', 'purpose', 'Umbuchung')));
+    v_prep := finance.fn_statement_prepare(s);
+    IF v_prep->'matched'->0->>'partner_date' IS DISTINCT FROM (T + 1)::text THEN RAISE EXCEPTION 'SETUP unterwegs: %', v_prep; END IF;
+    r := finance.fn_apply_bank_statement(s || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [unterwegs, Gegenkonto heute abgeglichen]: %', r; END IF;
+    IF finance.fn_get_balance(a) <> 950 OR finance.fn_get_balance(b) <> 550
+       OR NOT EXISTS (SELECT 1 FROM finance.transactions WHERE account_id = b AND amount = 50 AND transaction_date = T + 1)
+       OR NOT EXISTS (SELECT 1 FROM finance.transactions WHERE account_id = a AND amount = -50 AND transaction_date = T - 1) THEN
+        RAISE EXCEPTION 'FAIL [unterwegs: 950 / 550, Beine gestern und morgen]: % / %', finance.fn_get_balance(a), finance.fn_get_balance(b); END IF;
+    RAISE NOTICE 'PASS [unterwegs, Gegenkonto heute abgeglichen]';
+END $$;
 ROLLBACK;

@@ -1,6 +1,6 @@
 # Einen Bereich gründlich prüfen
 
-Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzelne Änderung. Nur auf Wunsch des Owners; ändert nichts (Ausnahme: die Fehler-Probe unter *Testfälle*, nur im Wegwerf-Arbeitsordner).
+Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzelne Änderung. Monatlich ein Bereich (`/weekly`), mehr nur auf Wunsch des Owners; ändert nichts (Ausnahmen: die Fehler-Probe unter *Testfälle* und die Probe *Andere Reihenfolge*, nur im Wegwerf-Arbeitsordner und eigenen Test-Container).
 
 1. Bereich wählen und dem Owner sagen, wie viele Unteragenten laufen.
 2. Je Bereich ein `Explore` mit der Prüfliste unten: nur lesen, jeder Fund mit Datei:Zeile und verletztem Gesetz, ohne Beleg kein Fund. Dateien bezahlter Suiten nur mit Read, Grep und Glob öffnen, eine Sperre stoppt ihren Namen in Shell-Befehlen.
@@ -15,6 +15,8 @@ Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzeln
 - Das LLM rechnet nicht: keine abgeleiteten Größen als Tool-Input; Datums-Keys über `core.fn_resolve_input_dates`.
 - Zu jeder `fn_*` und jeder Invariante ein Test in `tests/db/<pkg>/`; `docs/fn_catalog.md` ist generiert, nicht von Hand geändert.
 - Zustand gegen Vorschau: Jede `fn`, die eine Quelle von Datum, Frist oder Betrag ändert, wird in einem `test_prop_*` aufgerufen, der den gespeicherten Zustand mit der abgeleiteten Vorschau vergleicht. Funktion für Funktion zu lesen findet diese Fehlerart nicht. Fehlt so ein Test oder steht die `fn` nur auf der Ausnahmeliste von `prop_test_lint`, ist das ein Fund.
+- Andere Reihenfolge (probiert die Session selbst, nicht der `Explore`): Storno, Nachtrag mit älterem Datum, Pause, Abgleich vor und nach jeder Buchung. Stimmt der Stand danach mit einem von Hand gerechneten Fall überein?
+- Jeder Weg, zu dem eine Ablehnung rät, führt ans Ziel; über mehrere Ablehnungen hinweg verfolgen.
 - Migrations-Modell: eine Function je `R__`-Datei, Init und `R__` synchron.
 
 **Workflows** (`packages/*/build/workflows/`, Gesetze `packages/CLAUDE.md` *Workflow-Bau*, *Build-Gotchas*)
@@ -27,6 +29,7 @@ Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzeln
 **Installer** (`provisioning/`, `scripts/`, Gesetze `provisioning/CLAUDE.md`, `.claude/rules/powershell.md`)
 - Bash-Libs werden gesourct (keine `set -e`-Annahmen); Idempotenz: ein zweiter Lauf ändert nichts; UTF-8 überall (Referenz-Umgebung `LANG="C"`).
 - Keine Secrets in Logs, Prozesslisten oder Befehlszeilen; Dateirechte der Env-Dateien; Firewall-/Proxy-Bind wie dokumentiert (nur `/webhook*`).
+- Abbruch nach jedem Schritt: Hilft der Befehl aus der Meldung wirklich weiter, und bleibt die gute Sicherung erhalten?
 - Update-Pfad: Backup vor Schema-Änderung, Plattenplatz-Prüfung, kein Überschreiben von Owner-Werten.
 - PowerShell-Skripte UTF-8, Scripts-Only-Policy eingehalten.
 

@@ -16,10 +16,12 @@
 --        Ein Stapel, dessen Uebersicht mit pause beantwortet wurde, wartet, bis ein spaeterer Lauf desselben Beraters (Eingang
 --        agent = chat_prompts.agent) endet: dieser Lauf stempelt payload.resumed_at an der Uebersicht und gibt ihn frei. Ohne
 --        agent bleibt er liegen, bis ein neuer Pruef-Durchgang ihn ersetzt.
+--     Eine Hinweis-Zeile (offen oder aus der Schlange) wird vor dem Senden aufgefrischt (core.fn_advisor_hint_refresh): heutige Werte,
+--     oder zurueckgezogen und die naechste Zeile ist dran.
 --     4. Nichts wartet -> core.fn_advisor_hint_prompt legt hoechstens einen faelligen Hinweis (Art hint) an.
 --     text_only (Knopf „Als Text zeigen“ einer Frage mit Bild, core.fn_answer_chat_prompt then:'text'): nur die offene Zeile wird
 --     ohne Bild erneut geliefert; ihr Foto meldet sie nicht als veraltet (das markiert der Knopf-Ausgang), keine wartende Zeile.
---   stale_message_ids = Nachrichten, deren Knoepfe der Orchestrator entfernen soll: die eben neu gesendete Zeile und alle
+--   stale_message_ids = Nachrichten, deren Knoepfe der Orchestrator entfernen soll: die fruehere Nachricht der eben gesendeten Zeile und alle
 --   Zeilen des Chats, die seit run_started_at superseded wurden und eine message_id tragen; stale = dieselben Nachrichten als
 --   [{message_id, card, photo, caption}] (Karte ohne Knoepfe, Form wie core.fn_render_prompt; bei einem Foto (payload.photo) die
 --   gerenderte Bildunterschrift) zum Neuzeichnen bzw. Unterschrift-Ersetzen.
@@ -53,6 +55,7 @@ DECLARE
     v_agent  text := NULLIF(btrim(COALESCE(p->>'agent', '')), '');
     v_supersede boolean;
     v_text   boolean := COALESCE(p->>'text_only', '') = 'true';
+    v_old    jsonb;     -- fruehere Nachricht der Zeile, wie sie im Chat steht (vor dem Auffrischen)
 BEGIN
     IF NOT core.fn_chat_id_ok(v_chat) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid_chat_id');
@@ -103,15 +106,35 @@ BEGIN
         END IF;
     END IF;
 
+    IF v_id IS NOT NULL THEN
+        IF v_resend AND v_open.message_id IS NOT NULL THEN
+            v_old := core.fn_render_prompt(v_id);
+        END IF;
+        IF NOT core.fn_advisor_hint_refresh(v_id, CASE WHEN v_text THEN 'text' ELSE 'show' END) THEN
+            v_id := NULL;
+            v_resend := false;
+            v_old := NULL;
+        END IF;
+    END IF;
+
     IF v_id IS NULL AND NOT v_text AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open') THEN
-        SELECT q.id INTO v_id
-          FROM agent.chat_prompts q
-         WHERE q.chat_id = v_chat AND q.status = 'queued'
-           AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts o
-                            WHERE o.batch_id = q.batch_id AND o.status = 'answered' AND o.answer_key = 'pause'
-                              AND o.payload->>'role' = 'overview' AND NOT o.payload ? 'resumed_at')
-         ORDER BY (SELECT max(b.id) FROM agent.chat_prompts b WHERE b.batch_id = q.batch_id) DESC, q.ord, q.id
-         LIMIT 1;
+        LOOP
+            SELECT q.* INTO v_open
+              FROM agent.chat_prompts q
+             WHERE q.chat_id = v_chat AND q.status = 'queued'
+               AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts o
+                                WHERE o.batch_id = q.batch_id AND o.status = 'answered' AND o.answer_key = 'pause'
+                                  AND o.payload->>'role' = 'overview' AND NOT o.payload ? 'resumed_at')
+             ORDER BY (SELECT max(b.id) FROM agent.chat_prompts b WHERE b.batch_id = q.batch_id) DESC, q.ord, q.id
+             LIMIT 1;
+            v_id := v_open.id;
+            EXIT WHEN v_id IS NULL;
+            -- schon einmal gezeigt und von einer Auswahl zurueck in die Schlange gestellt (core.fn_create_choice_prompt)
+            v_old := CASE WHEN v_open.message_id IS NOT NULL THEN core.fn_render_prompt(v_id) END;
+            EXIT WHEN core.fn_advisor_hint_refresh(v_id);
+            v_id := NULL;
+            v_old := NULL;
+        END LOOP;
         IF v_id IS NULL THEN
             BEGIN
                 v_id := core.fn_advisor_hint_prompt(v_chat);
@@ -130,12 +153,12 @@ BEGIN
            COALESCE(jsonb_agg(jsonb_build_object('message_id', s.m, 'card', s.r->'card',
                                                  'photo', s.photo, 'caption', s.r->'picture'->>'caption') ORDER BY s.m), '[]'::jsonb)
       INTO v_stale, v_staleo FROM (
-        SELECT u.m, core.fn_render_prompt(u.id) AS r,
+        SELECT u.m, CASE WHEN u.id = v_id THEN v_old ELSE core.fn_render_prompt(u.id) END AS r,
                COALESCE((SELECT c2.payload->>'photo' = 'true' FROM agent.chat_prompts c2 WHERE c2.id = u.id), false) AS photo FROM (
             SELECT DISTINCT ON (c.message_id) c.message_id AS m, c.id FROM agent.chat_prompts c
              WHERE c.chat_id = v_chat AND c.status = 'superseded' AND c.decided_at >= v_since AND c.message_id IS NOT NULL
             UNION
-            SELECT v_open.message_id, v_open.id WHERE v_resend AND v_open.message_id IS NOT NULL) u) s;
+            SELECT v_open.message_id, v_id WHERE v_old IS NOT NULL) u) s;
 
     IF v_id IS NULL THEN
         RETURN jsonb_build_object('ok', true, 'send', false, 'stale_message_ids', v_stale, 'stale', v_staleo);

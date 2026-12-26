@@ -7,7 +7,8 @@
 --   amount         = Betrag, den die Buchung nehmen wuerde, signiert aus Sicht von account_id (Quelle).
 --   Kreditraten    = der Reihe nach gerechnet: Jede offene Rate mindert die Restschuld, auf die die naechste Zins traegt; die letzte ist
 --                    der Rest samt Zins, danach kommt keine mehr. Offene Raten vor p_from zaehlen mit, solange sie noch buchbar sind
---                    (Scheduler-Fenster, nicht im bestaetigten Stand). Gerechnet wie bei der Buchung (fn_loan_allocate).
+--                    (Scheduler-Fenster, nicht im bestaetigten Stand)
+--                    oder nach einer Rueckgabe offen gehalten werden (fn_recurring_kept_open). Gerechnet wie bei der Buchung (fn_loan_allocate).
 --   planned_amount = recurring_payments.amount roh (die Ziel-Seite eines Uebertrags rechnet abs() davon).
 --   RUECKGABE: (recurring_payment_id, due_date, account_id, target_account_id, amount, planned_amount)
 --   Tests: tests/db/finance/test_fn_upcoming_payments.sql
@@ -27,7 +28,8 @@ LANGUAGE sql STABLE AS $$
           JOIN finance.recurring_payments r ON r.id = c.rp_id
          CROSS JOIN LATERAL finance.fn_recurring_due_open(LEAST(p_from, core.fn_today() - 90), p_until) o
          WHERE c.owes AND o.recurring_payment_id = c.rp_id
-           AND (o.due_date >= p_from OR finance.fn_reconciled_reason(r.account_id, o.due_date) IS NULL)
+           AND (o.due_date >= p_from OR finance.fn_reconciled_reason(r.account_id, o.due_date) IS NULL
+                OR finance.fn_recurring_kept_open(c.rp_id, o.due_date, core.fn_today()))
     ), paid AS MATERIALIZED (
         SELECT q.loan_id, a.add_no AS n, a.amount AS pay
           FROM (SELECT d.loan_id, jsonb_agg(jsonb_build_object('due_date', d.due_date, 'recurring_payment_id', d.rp_id, 'amount', d.amount, 'cap', true) ORDER BY d.n) AS adds

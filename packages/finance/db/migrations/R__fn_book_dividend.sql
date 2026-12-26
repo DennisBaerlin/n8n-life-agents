@@ -7,7 +7,7 @@
 --   gelesen), effective (aufgeloeste Datumsangaben inkl. transaction_date)}. ok:false ohne Write und ohne RAISE:
 --   {reason} bei amount <= 0 oder unlesbar, unlesbarer account_id/holding_id, nicht buchbarem Konto
 --   (fn_bookable_account_reason); {code:'before_opening'|'reconciled', reason} wie fn_book_transaction;
---   {code:'invalid_date'} bei nicht aufloesbarem Datum.
+--   {code:'invalid_date'} bei nicht aufloesbarem Datum; {code:'future_date'} (fn_future_date_refusal).
 --   Aufrufer: Tool book_dividend, fn_apply_bank_statement (Dividende im Kontoauszug; ok:false -> dort RAISE FN001).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_book_dividend(p jsonb)
@@ -41,6 +41,7 @@ BEGIN
     v_account := (p->>'account_id')::int;
     v_holding := NULLIF(p->>'holding_id', '')::int;
     v_date    := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());
+    IF finance.fn_future_date_refusal(p, v_date) IS NOT NULL THEN RETURN finance.fn_future_date_refusal(p, v_date); END IF;
 
     v_reason := finance.fn_bookable_account_reason(v_account);
     IF v_reason IS NOT NULL THEN

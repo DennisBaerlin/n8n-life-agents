@@ -326,4 +326,24 @@ BEGIN
     RAISE EXCEPTION 'FAIL loan [USD-Belastungskonto]: trotzdem gebucht'; END IF;
   RAISE NOTICE 'PASS loan [Belastungskonto in fremder Waehrung -> ok:false, nichts gebucht]';
 END $$;
+
+-- Kreditrate mit einem Zahlungstag in der Zukunft: {ok:false, code:'future_date'}, nichts gebucht. Eine heute bezahlte, erst in drei
+-- Tagen faellige Rate geht weiter (TEST 11); ebenso der Termin-Weg, der den Buchungstag selbst mitgibt.
+DO $$
+DECLARE T DATE := core.fn_today(); v_g INT; v_l INT; v_la INT; v_rp INT; n INT; r JSONB; v_pay JSONB;
+BEGIN
+  v_g := (finance.fn_create_account('{"name":"__fut_lp_g__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  r := finance.fn_create_loan(jsonb_build_object('name','__fut_lp__','lender','B','original_amount',12000,'disbursement_date',(T - 30)::text,'interest_rate',6,
+         'monthly_annuity',600,'first_payment_date',(T + 3)::text,'debit_account_id',v_g));
+  v_l := (r->>'loan_id')::int; v_la := (r->>'loan_account_id')::int; v_rp := (r->>'recurring_payment_id')::int;
+  v_pay := jsonb_build_object('loan_id',v_l,'loan_account_id',v_la,'debit_account_id',v_g,'payment_amount',600);
+  SELECT count(*) INTO n FROM finance.transactions;
+  r := finance.fn_book_loan_payment(v_pay || jsonb_build_object('payment_date', (T + 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'future_date' THEN RAISE EXCEPTION 'FAIL loan [morgen]: %', r; END IF;
+  IF (SELECT count(*) FROM finance.transactions) <> n OR finance.fn_get_balance(v_la) <> -12000 THEN RAISE EXCEPTION 'FAIL loan [morgen, doch gebucht]'; END IF;
+  r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', (T + 3)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL loan [Termin-Weg]: %', r; END IF;
+  RAISE NOTICE 'PASS loan [future_date]';
+END $$;
+
 ROLLBACK;

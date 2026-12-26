@@ -23,9 +23,14 @@ try {
     function Run-Cc([string[]]$a) { Push-Location $sandbox; try { $o = & $exe -NoProfile -ExecutionPolicy Bypass -File $Script @a 2>&1 | Out-String; @{ out = $o; code = $LASTEXITCODE } } finally { Pop-Location } }
     function Msg([string]$text) { $p = Join-Path $sandbox '..\cc_msg.txt'; [IO.File]::WriteAllText($p, $text, $u8); (Resolve-Path $p).Path }
 
+    # Der Haken wartet zwei Sekunden: Die Dauer muss die Haken einschliessen.
+    $slow = Join-Path $sandbox '.git/hooks/pre-commit'
+    [IO.File]::WriteAllText($slow, "#!/bin/sh`nsleep 2`n", $u8)
     Write-SandboxFile 'a.txt' "zwei`n"; Invoke-SandboxGit @('add', '-A')
     $r = Run-Cc @('-MessageFile', (Msg "feat: zweiter Stand`n`nText`n"))
     Check 'Erfolg: Exit 0 und Titel in der Meldung' ($r.code -eq 0 -and $r.out -match 'COMMIT OK' -and $r.out -match 'feat: zweiter Stand') $r
+    Check 'Erfolg: Meldung nennt die Dauer samt Haken (der Wochen-Bericht liest sie)' ($r.out -match '(?m)^COMMIT OK: [0-9a-f]{9} feat: zweiter Stand \((\d+) s\)\s*$' -and [int]$Matches[1] -ge 2) $r
+    Remove-Item $slow -Force
     Check 'Erfolg: HEAD hat den Titel' (([string](& git -C $sandbox log -1 --format=%s)) -eq 'feat: zweiter Stand')
 
     Write-SandboxFile 'a.txt' "drei`n"; Invoke-SandboxGit @('add', '-A')

@@ -50,6 +50,8 @@ BEGIN
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_day := NULLIF(p->>'execution_date', '')::date;
+    -- der Tag waehlt nur den Termin; ein kuenftiger buchte sonst den letzten offenen, obwohl noch nichts gekauft ist
+    IF finance.fn_future_date_refusal(p, v_day) IS NOT NULL THEN RETURN finance.fn_future_date_refusal(p, v_day); END IF;
 
     -- clone-lint: ok das Aufloesen liegt schon in fn_resolve_savings_plan; hier steht nur die Absage, die jede fn selbst zurueckgibt
     SELECT r.id, r.hit_count INTO v_resolve

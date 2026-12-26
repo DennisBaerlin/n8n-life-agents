@@ -361,10 +361,10 @@ BEGIN
                     CONTINUE;
                 END IF;
                 IF v_lot IS NOT NULL THEN
-                    v_r := finance.fn_book_takeover_pair((v_lot->>'holding_id')::int, v_settle,
+                    v_r := COALESCE(finance.fn_future_date_refusal('{}'::jsonb, (v_dates->'p'->>'transaction_date')::date), finance.fn_book_takeover_pair((v_lot->>'holding_id')::int, v_settle,
                         NULLIF(v_payload->>'shares', '')::numeric, NULLIF(v_payload->>'price_per_share', '')::numeric,
                         NULLIF(v_payload->>'order_fee', '')::numeric, (v_dates->'p'->>'transaction_date')::date,
-                        (v_lot->>'group_id')::uuid, v_lot->>'symbol', TRUE, NULLIF(v_payload->>'cost_origin', ''));
+                        (v_lot->>'group_id')::uuid, v_lot->>'symbol', TRUE, NULLIF(v_payload->>'cost_origin', '')));   -- der Weg geht an der Sperre in fn_book_stock_buy vorbei
                     IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN
                         v_errors := v_errors || jsonb_build_object('row_no', v_cur_row, 'error', v_r->>'reason');
                         CONTINUE;

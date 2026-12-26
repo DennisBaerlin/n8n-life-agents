@@ -192,7 +192,7 @@ BEGIN
   -- ===== TEST 6b: Reserve schon freigegeben -> Void wuerde Ziel-Reserve negativ machen -> ok:false =====
   SELECT finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',v_depot,'settlement_id',v_settle,
     'isin','IE00B4L5Y983','symbol','IUSQ','name','iShares MSCI World','shares',0.5,'price_per_share',100,
-    'order_fee',0,'transaction_date',(CURRENT_DATE + 1)::text,'recurring_payment_id',v_plan_rp)) INTO v_res;
+    'order_fee',0,'transaction_date',CURRENT_DATE::text,'due_date',(CURRENT_DATE + 1)::text,'recurring_payment_id',v_plan_rp)) INTO v_res;
   v_buy := (v_res->>'buy_tx_id')::int;
   -- Freigabe simulieren: Depot-Reserve des Ziels auf 0 (manual -50)
   INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, currency, kind)

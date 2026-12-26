@@ -29,7 +29,7 @@
 --   principal_amount (fn_resolve_numeric_inputs), Belastungskonto ohne freie
 --   Buchung oder in anderer Waehrung als das Kreditkonto per fn_loan_debit_currency_reason): {reason, ...betraege};
 --   {code:'already_booked'} wenn das Vorkommen schon gebucht ist; {code:'reconciled'} wenn das Buchungsdatum <= letzter
---   Abgleich des Belastungskontos; {code:'invalid_date'}. Bei Ueberzahlung kommt die exakte Abloesesumme
+--   Abgleich des Belastungskontos; {code:'invalid_date'}; {code:'future_date'} bei payment_date nach heute. Bei Ueberzahlung kommt die exakte Abloesesumme
 --   (payoff_amount = Restschuld + Zins) aus der Split-fn mit, damit der Agent sie anbieten kann.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_book_loan_payment(p jsonb)
@@ -65,6 +65,11 @@ BEGIN
     p := v_dates->'p';
     -- leeres Zahlungsdatum = heute, FEST im Payload: der Write nach der Karte bucht denselben Tag wie die Vorschau
     p := p || jsonb_build_object('payment_date', COALESCE(NULLIF(p->>'payment_date', ''), to_char(core.fn_today(), 'YYYY-MM-DD')));
+    -- mit transaction_date bucht der Termin-Weg (fn_book_recurring_occurrence), der seinen Tag selbst bestimmt
+    IF NULLIF(p->>'transaction_date', '') IS NULL AND finance.fn_future_date_refusal(p, (p->>'payment_date')::date) IS NOT NULL THEN
+        RETURN finance.fn_future_date_refusal(p, (p->>'payment_date')::date) || jsonb_build_object('reason', 'The payment day ' || (p->>'payment_date')
+            || ' is in the future. Nothing was booked. The regular instalment is already planned, so never add it as another payment: tell the user to report it once it has been debited.');
+    END IF;
     -- Eine genannte Rate muss positiv sein (vor dem Lock; die Split-fn prueft es ebenfalls).
     IF v_payment <= 0 THEN
         RETURN jsonb_build_object('ok', false,

@@ -60,7 +60,7 @@ CREATE VIEW finance.active_recurring_payments AS
 SELECT *,
        finance.fn_recurring_last_valid_day(id) AS last_valid_day,  -- inklusives Ende der Kette; valid_to ist exklusiv und je Glied
        finance.fn_schedule_label(schedule_unit, schedule_interval, schedule_day_of_month, schedule_days_of_month) AS rhythm,
-       finance.fn_recurring_planned_text(id, current_date) AS planned_changes   -- schon gespeicherte spaetere Betraege
+       finance.fn_recurring_planned_overview(id, current_date) AS planned_changes   -- schon gespeicherte spaetere Betraege und Pausen
 FROM finance.recurring_payments
 WHERE status = 'active'
   AND valid_from <= current_date

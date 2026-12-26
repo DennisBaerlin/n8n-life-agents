@@ -59,4 +59,39 @@ BEGIN
   IF n IS DISTINCT FROM -359.88 THEN RAISE EXCEPTION 'FAIL [Jahr monatlich: %]', n; END IF;
   RAISE NOTICE 'PASS [annual_equivalent_eur]';
 END $$;
+
+-- Geplante Pause: letzter Tag gesetzt, danach Neustart -> die Ansicht nennt die Luecke, geordnet mit einem geplanten Betrag.
+DO $$
+DECLARE T date := core.fn_today(); m date := (date_trunc('month', core.fn_today()) + interval '2 months')::date; v_acct int; v_id int; r jsonb; v text;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type) VALUES ('__t_pp', 'cash') RETURNING id INTO v_acct;
+  v_id := (finance.fn_create_recurring_payment(jsonb_build_object('name', '__t_pp sport', 'account_id', v_acct, 'direction', 'expense', 'amount', 30,
+             'schedule_unit', 'month', 'first_payment_date', 'today'))->>'recurring_payment_id')::int;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_id, 'valid_to', (m - 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'Setup Ende: %', r; END IF;
+  SELECT planned_changes INTO v FROM finance.active_recurring_payments WHERE id = v_id;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'FAIL [nur ein Ende ist keine Pause: %]', v; END IF;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_id, 'status', 'active', 'valid_from', (m + interval '3 months')::date::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'Setup Neustart: %', r; END IF;
+  SELECT planned_changes INTO v FROM finance.active_recurring_payments WHERE name = '__t_pp sport';
+  IF v IS DISTINCT FROM 'paused from ' || m || ' to ' || ((m + interval '3 months')::date - 1) THEN RAISE EXCEPTION 'FAIL [Pause: %]', v; END IF;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', (SELECT max(id) FROM finance.recurring_payments WHERE name = '__t_pp sport'), 'amount', 35, 'valid_from', (m + interval '5 months')::date::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'Setup Betrag: %', r; END IF;
+  SELECT planned_changes INTO v FROM finance.active_recurring_payments WHERE name = '__t_pp sport';
+  IF v IS DISTINCT FROM 'paused from ' || m || ' to ' || ((m + interval '3 months')::date - 1) || ', 35.00 from ' || (m + interval '5 months')::date THEN
+    RAISE EXCEPTION 'FAIL [Pause und Betrag: %]', v; END IF;
+  -- vor der Pause geplant und durch sie weggefallen: das leere Glied verdeckt die Pause nicht, ihr neuer Betrag steht dabei
+  v_id := (finance.fn_create_recurring_payment(jsonb_build_object('name', '__t_pp kurs', 'account_id', v_acct, 'direction', 'expense', 'amount', 50,
+             'schedule_unit', 'month', 'first_payment_date', 'today'))->>'recurring_payment_id')::int;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_id, 'amount', 60, 'valid_from', (m + interval '1 month')::date::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'Setup Betrag vor der Pause: %', r; END IF;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_id, 'valid_to', (m - 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'Setup Ende 2: %', r; END IF;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', (SELECT max(id) FROM finance.recurring_payments WHERE name = '__t_pp kurs'), 'status', 'active', 'valid_from', (m + interval '3 months')::date::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'Setup Neustart 2: %', r; END IF;
+  SELECT planned_changes INTO v FROM finance.active_recurring_payments WHERE name = '__t_pp kurs';
+  IF v IS NULL OR v NOT LIKE 'paused from ' || m || ' to ' || ((m + interval '3 months')::date - 1) || '%' THEN RAISE EXCEPTION 'FAIL [Pause nach leerem Glied: %]', v; END IF;
+  RAISE NOTICE 'PASS [planned_changes Pause]';
+END $$;
+
 ROLLBACK;

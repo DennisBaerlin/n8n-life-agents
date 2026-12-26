@@ -15,7 +15,7 @@
 --   (DB-Delta; 0 mit Hinweis in card_lines, wenn der Verkauf schon im bestaetigten Stand oder Startbetrag steckt:
 --   fn_offset_confirmed_trade), proceeds (gebuchter Netto-Erloes), remaining_shares (Trigger-gepflegt), effective, card_lines?}. ok:false ohne Write und ohne RAISE
 --   ({reason, ...}; das Tool reicht reason an den Agenten): oversell (mit available, requested), nicht-positive
---   oder unlesbare shares/Kurs, unlesbare (fn_resolve_numeric_inputs) oder negative Gebuehr, > 8 Stueck-Stellen oder Erloes <= 0 Cent via fn_trade_amount_reason, Kurswaehrung
+--   oder unlesbare shares/Kurs, mehrdeutige (fn_ambiguous_number), unlesbare (fn_resolve_numeric_inputs) oder negative Gebuehr, > 8 Stueck-Stellen oder Erloes <= 0 Cent via fn_trade_amount_reason, Kurswaehrung
 --   (s. o.), total_credited und Kurs widersprechen sich, {code:'invalid_date'}.
 --   RAISE nur fuer echte Ausnahmen (Holding-not-found = Tool faengt es vor dem Gate ab).
 --   Umschichten fuer ein Sparziel (Hilfe vor dem Zieldatum): optional savings_goal_name (aktives Ziel,
@@ -31,15 +31,15 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_settle  INT     := (p->>'settlement_id')::int;
     v_holding INT     := (p->>'holding_id')::int;
-    v_shares  NUMERIC := finance.fn_parse_numeric_or_null(p->>'shares', false);   -- positiver Eingabewert; unlesbar -> NULL
+    v_shares  NUMERIC := finance.fn_parse_numeric_or_null(p, 'shares', false);   -- positiver Eingabewert; unlesbar -> NULL
     -- 0 = nicht genannt (Tool-Default bei total_credited; ein Kurs 0 ist ohnehin ungueltig)
-    v_price   NUMERIC := NULLIF(finance.fn_parse_numeric_or_null(p->>'price_per_share', false), 0);
+    v_price   NUMERIC := NULLIF(finance.fn_parse_numeric_or_null(p, 'price_per_share', false), 0);
     v_quote   TEXT    := finance.fn_normalize_currency(NULLIF(p->>'quote_currency', ''));
     v_confirmed BOOLEAN := COALESCE(NULLIF(p->>'price_currency_confirmed', '')::boolean, false);
     v_total   NUMERIC;   -- total_credited, geparst
     v_derived NUMERIC;
     v_pccy    TEXT;
-    v_fee     NUMERIC := COALESCE(finance.fn_parse_numeric_or_null(p->>'order_fee', false), 0);
+    v_fee     NUMERIC := COALESCE(finance.fn_parse_numeric_or_null(p, 'order_fee', true), 0);
     v_date    DATE;
     v_avail   NUMERIC;
     v_sell    INT;
@@ -61,7 +61,9 @@ DECLARE
     v_bal_before NUMERIC;
     v_card    JSONB;     -- Hinweis, wenn der Verkauf schon im Kontostand steckt
 BEGIN
-    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date']), ARRAY['order_fee']);
+    v_dates := finance.fn_ambiguous_number(p, 'shares', 'price_per_share');   -- "1.500" als Text: 1,5 oder 1500?
+    IF v_dates IS NOT NULL THEN RETURN v_dates; END IF;
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date']), ARRAY['order_fee', 'total_credited'], ARRAY['shares', 'price_per_share']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)
@@ -74,14 +76,8 @@ BEGIN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Share count must be a positive number, got ' || COALESCE(p->>'shares', 'null') || '.');
     END IF;
-    -- unlesbarer Kurs: ablehnen, auch neben total_credited (sonst still aus dem Gesamtbetrag abgeleitet)
-    IF NULLIF(btrim(p->>'price_per_share'), '') IS NOT NULL
-       AND finance.fn_parse_numeric_or_null(p->>'price_per_share', false) IS NULL THEN
-        RETURN jsonb_build_object('ok', false,
-            'reason', 'Price per share must be a positive number, got ' || (p->>'price_per_share') || '.');
-    END IF;
     IF NULLIF(p->>'total_credited', '') IS NOT NULL THEN
-        v_total := finance.fn_parse_numeric_or_null(p->>'total_credited', true);
+        v_total := finance.fn_parse_numeric_or_null(p, 'total_credited', true);
         IF v_total IS NULL OR v_total <= 0 THEN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'total_credited (the amount credited after fees) must be a positive number, got ' || (p->>'total_credited') || '.');

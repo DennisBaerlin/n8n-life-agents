@@ -64,7 +64,7 @@ CREATE OR REPLACE FUNCTION finance.fn_create_account(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account_id INT;
-    v_rate       NUMERIC := NULLIF(p->>'interest_rate', '')::numeric;
+    v_rate       NUMERIC := finance.fn_parse_numeric_or_null(p, 'interest_rate', false);
     v_dup_cand   JSONB;
     v_similar    JSONB;
     v_names      JSONB;   -- fn_entity_name_report
@@ -108,14 +108,13 @@ BEGIN
     END IF;
     v_acct_type := (p->>'account_type')::finance.account_type;
     -- Saldo: JSON-Zahl (Import, schon kanonisch) direkt; Text (Einzel-Tool, wie vom Nutzer genannt, z. B. "1.234,56")
-    -- ueber fn_parse_de_numeric (Geld -> Tausenderpunkt). Unlesbar -> korrigierbares {ok:false} statt Cast-RAISE.
-    BEGIN
-        v_opening := CASE WHEN jsonb_typeof(p->'opening_balance') = 'number' THEN (p->>'opening_balance')::numeric
-                          ELSE NULLIF(finance.fn_parse_de_numeric(p->>'opening_balance', true), '')::numeric END;
-    EXCEPTION WHEN invalid_text_representation THEN
-        RETURN jsonb_build_object('ok', false,
-            'reason', 'The balance "' || (p->>'opening_balance') || '" is not a number - give it as e.g. 1234.56 (negative if overdrawn).');
-    END;
+    -- ueber fn_parse_de_numeric (Geld -> Tausenderpunkt). Unlesbar -> korrigierbares {ok:false}, nie "nicht genannt".
+    v_opening := finance.fn_parse_numeric_or_null(p, 'opening_balance', true);
+    IF finance.fn_numeric_unreadable(p, 'opening_balance', true) OR finance.fn_numeric_unreadable(p, 'interest_rate', false) THEN
+        RETURN jsonb_build_object('ok', false, 'reason', CASE WHEN finance.fn_numeric_unreadable(p, 'opening_balance', true)
+            THEN 'The balance "' || (p->>'opening_balance') || '" is not a number - give it as e.g. 1234.56 (negative if overdrawn).'
+            ELSE 'The interest rate "' || (p->>'interest_rate') || '" is not a number - give it in percent, e.g. 2.5.' END);
+    END IF;
     -- Stichtag: oben schon auf ISO aufgeloest (core.fn_resolve_input_dates)
     IF v_open_raw IS NOT NULL THEN
         v_open_date := v_open_raw::date;
@@ -389,7 +388,7 @@ BEGIN
         'currency', v_currency,
         'emoji', finance.fn_account_emoji(v_emoji, v_acct_type),
         'label', finance.fn_account_label(v_emoji, v_acct_type, p->>'name'),
-        'effective', (v_dates->'resolved') || CASE WHEN v_origin ? 'offer_id' THEN jsonb_build_object('opening_balance_date', v_open_date) ELSE '{}'::jsonb END,
+        'effective', (v_dates->'resolved') || jsonb_strip_nulls(jsonb_build_object('opening_balance', v_opening, 'interest_rate', v_rate)) || CASE WHEN v_origin ? 'offer_id' THEN jsonb_build_object('opening_balance_date', v_open_date) ELSE '{}'::jsonb END,
         'card_lines', COALESCE(v_similar, '[]'::jsonb),
         'value_origin', v_origin->>'value_origin',
         'opening_balance_value', finance.fn_ui_value_origin(core.fn_ui_money(COALESCE(v_opening, 0), v_currency), v_origin->>'value_origin', v_open_date),

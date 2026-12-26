@@ -196,15 +196,15 @@ _oc_device_check() {
   done
 }
 
-# _oc_pair — Code armieren, Deep-Link zeigen, auf /start warten. 0 = verbunden, 1 = spaeter/Fehler.
+# _oc_pair [person_id] — Code armieren, Deep-Link zeigen, auf /start warten. 0 = verbunden, 1 = spaeter/Fehler.
 _oc_pair() {
-  local bot code result exp fd frames i n key shown_at err_seen info err_date err_msg choice chat rc
+  local person="${1:-}" bot code result exp fd frames i n key shown_at err_seen info err_date err_msg choice chat rc
   fd="$(ui_fd)"
   bot="$(tg_api_curl "$TELEGRAM_BOT_TOKEN" getMe -fsS --max-time 10 2>/dev/null | jq -r '.result.username // empty' 2>/dev/null || true)"
   frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
   while :; do
     code="$(rand_hex 8)"   # 16 Hex = 64 bit (OWASP-Entropie-Boden); gueltiger Deep-Link-Payload [A-Za-z0-9_-]
-    result="$(_arm_owner_challenge "$code")"
+    result="$(_arm_owner_challenge "$code" "$person")"
     if [ "$(printf '%s' "$result" | jq -r '.ok // false' 2>/dev/null || echo false)" != "true" ]; then
       OWNER_CONNECT_REASON="Pairing-Code nicht erzeugt: $(printf '%s' "$result" | jq -r '.reason // "unbekannt"' 2>/dev/null || echo unbekannt)"
       warn "$OWNER_CONNECT_REASON"
@@ -232,7 +232,7 @@ EOF
     while :; do
       # Alle ~3 s: verbunden? (DB-only — kein Env-Fallback)
       if [ $((i % 15)) -eq 0 ]; then
-        chat="$(_owner_chat_id_db)"
+        chat="$(_owner_chat_id_db "$person")"
         if _oc_is_chat_id "$chat"; then
           { printf '\r\033[2K' >&"$fd"; } 2>/dev/null || true
           ui_step 'Telegram-Verbindung'; ui_step_done 'verbunden'
@@ -347,12 +347,13 @@ _oc_send_welcome() {
     --data "{\"chat_id\":${chat},${rest#\{}" >/dev/null 2>&1
 }
 
-# owner_connect_guided — siehe Datei-Kopf. Setzt OWNER_CONNECT_RESULT (+ OWNER_CONNECT_REASON) und
+# owner_connect_guided [person_id] — siehe Datei-Kopf; mit person_id fuer genau diese Hauptperson (`pair-owner <person_id>`).
+# Setzt OWNER_CONNECT_RESULT (+ OWNER_CONNECT_REASON) und
 # OWNER_WELCOME_SENT (1 = die Begruessung kam per Installer an; der Recap nennt sonst „/start").
 owner_connect_guided() {
   OWNER_CONNECT_RESULT=''; OWNER_CONNECT_REASON=''; OWNER_CONNECT_FIX=''; OWNER_WELCOME_SENT=0
-  local chat _reconf='nachtragen mit: lifeagents reconfigure (verbindet danach mit Telegram)'
-  chat="$(_owner_chat_id_db)"
+  local person="${1:-}" chat _reconf='nachtragen mit: lifeagents reconfigure (verbindet danach mit Telegram)'
+  chat="$(_owner_chat_id_db "$person")"
   if _oc_is_chat_id "$chat"; then
     OWNER_CONNECT_RESULT='connected'
     ui_step 'Telegram-Verbindung'; ui_step_done 'bereits verbunden'
@@ -371,7 +372,7 @@ owner_connect_guided() {
   ui_section 'Verbindung zu Telegram'
   if ! _oc_wait_reachable; then OWNER_CONNECT_RESULT='later'; OWNER_CONNECT_REASON='Reverse Proxy noch nicht erreichbar'; return 0; fi
   _oc_device_check ask
-  if ! _oc_pair; then OWNER_CONNECT_RESULT='later'; return 0; fi
+  if ! _oc_pair "$person"; then OWNER_CONNECT_RESULT='later'; return 0; fi
   ui_step 'Bot auf dich einstellen'
   if ! _oc_finalize_verified; then
     ui_step_bad "nicht fertig (${OC_FINALIZE_REASON}) — Bestätigungen im Chat gehen so nicht"
@@ -379,6 +380,8 @@ owner_connect_guided() {
     return 0
   fi
   ui_step_done
+  # Die Begruessung nennt den Vornamen der ersten Hauptperson und geht an deren Chat -> eine zweite bekommt sie nicht.
+  if [ -n "$person" ] && [ "$(_owner_chat_id_db "$person")" != "$(_owner_chat_id_db)" ]; then OWNER_CONNECT_RESULT='connected'; return 0; fi
   ui_step 'Begrüßung in Telegram schicken'
   if _oc_send_welcome; then
     OWNER_WELCOME_SENT=1; ui_step_done

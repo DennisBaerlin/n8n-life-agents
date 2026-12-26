@@ -69,7 +69,7 @@
     {
       "name": "Stromabschlag Stadtwerke",
       "check": { "type": "name", "table": "finance.recurring_payments", "column": "name", "value": "Stromabschlag Stadtwerke" },
-      "note": "monatlicher Dauerauftrag (Ausgabe 80) auf Lindenbank Giro, erste Zahlung CURRENT_DATE-30 -> offenes Vorkommen; tc42 book_recurring_occurrence (Betrags-Anpassung)."
+      "note": "monatlicher Dauerauftrag (Ausgabe 80) auf Lindenbank Giro, erste Zahlung CURRENT_DATE-20 -> genau ein offenes Vorkommen; tc42 book_recurring_occurrence (Betrags-Anpassung)."
     },
     {
       "name": "Jahresbeitrag Testfixture",

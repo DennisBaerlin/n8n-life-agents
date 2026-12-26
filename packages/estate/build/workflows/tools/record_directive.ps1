@@ -74,6 +74,7 @@ function Build-EstateRecordDirective {
 
     $nodes = @($trig, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
                $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    # clone-lint: ok nur Knotenliste und Verdrahtung hinter dem gemeinsamen Schreib-Gate, keine Logik
     $conns = [ordered]@{
         'Start'                     = @{ main = @( ,@( E 'Resolve Person' ) ) }
         'Resolve Person'            = @{ main = @( ,@( E 'Person invalid?' ) ) }

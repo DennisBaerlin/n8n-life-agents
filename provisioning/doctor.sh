@@ -348,9 +348,9 @@ _doctor_have() { head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:
 #   Updates. Ist inzwischen eine andere, zu alte Version fertig, spielte 'update' nur sie noch einmal ein -> upgrade_open_text.
 _doctor_open_update() {
   local _backup _cli _have _txt _to
-  if [ ! -f "$UPGRADE_MARKER" ] && [ -n "$(_rb_get KEEP_DB)" ]; then
+  if [ "$(_upg_rollback_src)" = "$RB_NOTE" ]; then   # dieselbe Regel wie der Befehl selbst
     # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
-    _red "Der Rückweg auf $(_rb_get FROM_RELEASE) ist noch nicht fertig: Deine Daten sind schon zurück, das Programm ist noch nicht umgestellt. Weiter: „$(rt_master_cli_hint tty) rollback“."
+    _red "Der Rückweg auf $(_rb_get FROM_RELEASE) ist noch nicht fertig: Deine Daten sind schon zurück, das Programm ist noch nicht vollständig umgestellt. Weiter: „$(rt_master_cli_hint tty) rollback“."
     return 0
   fi
   _backup="$(upgrade_open_backup)" || return 0

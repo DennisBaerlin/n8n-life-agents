@@ -40,7 +40,8 @@ $nOwnerInvite = New-TelegramInlineKeyboardSendNode 'Notify owner invite' @(-320,
 $nMemberWaiting = New-TelegramSendNode 'Reply member waiting' @(-100, 40) `
     (Get-UiTextExpr "`$('Run claim pairing').item.json.t_person" 'core.orch.member_waiting') `
     -ChatIdExpr "={{ String((`$('Run claim pairing').item.json.result||{}).member_chat_id || '') }}"
-# Owner-Bootstrap-Pfad: das unverknuepfte Owner-Skelett aufloesen -> fn_consume bindet sofort.
+# Owner-Bootstrap-Pfad: das unverknuepfte Owner-Skelett aufloesen -> fn_consume bindet sofort. Nennt der Code selbst eine
+# Hauptperson (pair-owner <person_id>), nimmt fn_consume diese und nicht die hier gefundene.
 $nResolveTarget = New-OrchPg 'Resolve pairing target' @(-720, 280) `
     "SELECT (SELECT pp->>'person_id' FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons','[]'::jsonb)) pp WHERE c.name='family' AND pp->>'role'='owner' AND NOT (pp ? 'telegram_user_id' AND jsonb_typeof(pp->'telegram_user_id') <> 'null') ORDER BY pp->>'person_id' LIMIT 1) AS person_id;" `
     $CRED_PG_RO

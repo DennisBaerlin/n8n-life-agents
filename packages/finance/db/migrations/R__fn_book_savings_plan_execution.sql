@@ -12,7 +12,7 @@
 --   Kontoauszug-Pfad vermeidet, dass ein aelteres, noch offenes Vorkommen getroffen wird; Plan ueber den Kettenkopf.
 --   Rueckgabe: ok:true -> {ok:true, holding_id, buy_tx_id, due_date, total_cost, plan_amount, variance (Abweichung in %
 --   zum Planbetrag, informativ), settlement_change, settlement_balance, card_lines? (aus fn_book_stock_buy; steckt der Termin
---   schon im bestaetigten Stand, ist die Aenderung 0), effective (execution_date = der gezeigte Termin)}. ok:false ohne Write: {reason} bei shares/price <= 0 oder unlesbar, order_fee unlesbar, rp ohne Sparplan,
+--   schon im bestaetigten Stand, ist die Aenderung 0), effective (execution_date = der gezeigte Termin)}. ok:false ohne Write: {reason} bei shares/price <= 0, unlesbar oder mehrdeutig (fn_ambiguous_number), order_fee unlesbar, rp ohne Sparplan,
 --   Plan nicht gefunden/mehrdeutig/nicht aktiv, kein offenes Vorkommen (aus fn_savings_plan_next_execution
 --   durchgereicht), oder jede Ablehnung von fn_book_stock_buy (z. B. Depot-Typ-Mismatch); {code:'invalid_date'}.
 --   Die null_tag-Note aus fn_book_stock_buy wird nicht durchgereicht (diese fn baut ihren eigenen Return; der
@@ -22,9 +22,9 @@ CREATE OR REPLACE FUNCTION finance.fn_book_savings_plan_execution(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_plan_name TEXT    := p->>'savings_plan_name';
-    v_shares    NUMERIC := finance.fn_parse_numeric_or_null(p->>'shares', false);            -- unlesbar -> NULL -> {ok:false}
-    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p->>'price_per_share', false);
-    v_fee       NUMERIC := COALESCE(finance.fn_parse_numeric_or_null(p->>'order_fee', false), 0);
+    v_shares    NUMERIC := finance.fn_parse_numeric_or_null(p, 'shares', false);            -- unlesbar -> NULL -> {ok:false}
+    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p, 'price_per_share', false);
+    v_fee       NUMERIC := COALESCE(finance.fn_parse_numeric_or_null(p, 'order_fee', true), 0);
     v_plan      finance.savings_plans%ROWTYPE;
     v_next      JSONB;
     v_plan_amt  NUMERIC;
@@ -38,7 +38,9 @@ DECLARE
     v_dates     JSONB;
 BEGIN
     -- due_date kommt aus dem DB-Lookup (Vorkommen-Identitaet), nie vom LLM -> nicht aufgeloest.
-    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'execution_date']), ARRAY['order_fee']);
+    v_dates := finance.fn_ambiguous_number(p, 'shares', 'price_per_share');   -- "1.500" als Text: 1,5 oder 1500?
+    IF v_dates IS NOT NULL THEN RETURN v_dates; END IF;
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'execution_date']), ARRAY['order_fee'], ARRAY['shares', 'price_per_share']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     IF v_shares IS NULL OR v_shares <= 0 THEN

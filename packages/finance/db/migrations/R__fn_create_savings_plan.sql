@@ -40,8 +40,8 @@ DECLARE
     v_isin        TEXT              := NULLIF(p->>'isin', '');
     v_symbol      TEXT              := finance.fn_holding_symbol(p->>'symbol', p->>'isin');  -- ohne Ticker = ISIN (wie fn_book_stock_buy)
     v_sec_name    TEXT              := p->>'security_name';
-    -- Schalter false wie in fn_resolve_numeric_inputs; unlesbar -> {ok:false}
-    v_amount      NUMERIC           := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    -- Geld wie in fn_resolve_numeric_inputs ("1.200" = 1200); unlesbar -> {ok:false}
+    v_amount      NUMERIC           := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_interval    SMALLINT          := COALESCE(NULLIF(p->>'schedule_interval', '')::smallint, 1);
     v_unit        finance.schedule_unit := (COALESCE(NULLIF(p->>'schedule_unit', ''), 'month'))::finance.schedule_unit;
     v_dom         SMALLINT          := NULLIF(p->>'schedule_day_of_month', '')::smallint;
@@ -65,7 +65,7 @@ BEGIN
         RETURN finance.fn_with_handoff('finance.fn_create_savings_plan(jsonb)'::regprocedure, p);
     END IF;
     -- relative Datumsangabe ("next monday") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['first_payment_date']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['first_payment_date']), ARRAY['amount']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_first := (p->>'first_payment_date')::date;

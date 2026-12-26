@@ -41,14 +41,16 @@ function Build-SettleLoan {
     # Restschuld/Abloesesumme/Zins-Anteil in EUR-Konvention (Kredit-Werte in EUR).
     $S = "`$('Start').item.json"
     $L = "`$('Read Loan').item.json"
-    $withInt = "($S.settlement_amount && Number($S.settlement_amount) > Number($L.remaining_debt))"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
+    $int = "`$('Dry run').item.json.r.interest"   # Zins-Anteil rechnet die fn
+    $withInt = "($S.settlement_amount && $int > 0)"
     $summary = New-HitlSummary -Kind book -Pos @(1540, 0) -Title 'finance.hitl.settle_loan' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.loan'                   "$S.loan_name")
         (New-HitlLine 'finance.label.lender'                 "$L.lender")
         (New-HitlLine 'finance.label.remaining_debt_current' "$L.remaining_debt" -Kind money -EurByModel)
         (New-HitlLine 'finance.label.settlement_sum'         "($withInt ? 'finance.tpl.settle_with_interest' : 'finance.tpl.plain')" -Kind tpl -Params @{
-            value    = (New-HitlValue -Kind money -Value "($S.settlement_amount || $L.remaining_debt)" -EurByModel)
-            interest = (New-HitlValue -Kind money -Value "(Number($S.settlement_amount) - Number($L.remaining_debt))" -EurByModel) } -If "!($refi)")
+            value    = (New-HitlValue -Kind money -Value "($W.settlement_amount || $L.remaining_debt)" -EurByModel)
+            interest = (New-HitlValue -Kind money -Value $int -EurByModel) } -If "!($refi)")
         (New-HitlLine 'finance.label.debit_account'          "`$('Resolve Debit Account').item.json.label" -If "!($refi)")
         (New-HitlLine 'core.label.date'                      (Get-DryEffectiveExpr 'settlement_date') -Kind date)
         (New-HitlNote -Key 'finance.note.settle_loan_action' -If "!($refi)")

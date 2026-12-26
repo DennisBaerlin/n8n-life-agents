@@ -30,6 +30,7 @@ function Build-BookSavingsPlanExecution {
 
     # Alles in der Waehrung des Verrechnungskontos (= Depot-Waehrung, fn_create_account erzwingt die Gleichheit); Read Plan liest sie mit.
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $P = "`$('Read Plan').item.json"
     $D = "`$('Dry run').item.json.r"   # Kosten und Abweichung rechnet die fn (Eingaben kommen auch als Text an)
 
@@ -50,9 +51,9 @@ function Build-BookSavingsPlanExecution {
         (New-HitlLine 'finance.label.security'      "($P.security_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')" -Kind tpl -Params @{ symbol = "$P.symbol"; name = "$P.security_name"; value = "$P.symbol" })
         (New-HitlLine 'finance.label.due_on'        "$P.due_date" -Kind date)
         (New-HitlLine 'finance.label.target_sum'    "$P.plan_amount" -Kind money -Currency "$P.currency")
-        (New-HitlLine 'finance.label.shares_pieces' "$S.shares" -Kind number -Digits -1)
-        (New-HitlLine 'finance.label.price'         "$S.price_per_share" -Kind money -Currency "$P.currency")
-        (New-HitlLine 'finance.label.order_fee'     "($S.order_fee || 0)" -Kind money -Currency "$P.currency")
+        (New-HitlLine 'finance.label.shares_pieces' "$W.shares" -Kind number -Digits -1)
+        (New-HitlLine 'finance.label.price'         "$W.price_per_share" -Kind money -Currency "$P.currency")
+        (New-HitlLine 'finance.label.order_fee'     "($W.order_fee || 0)" -Kind money -Currency "$P.currency")
         (New-HitlLine 'finance.label.actual_cost'   "$D.total_cost" -Kind money -Currency "$P.currency")
         (New-HitlNote -Key 'finance.note.deviation_target' -If "($D.variance > 5)")
     )

@@ -53,6 +53,7 @@ function Build-SetSavingsPlan {
     # Nur gelieferte Felder (-If je Zeile). Sparrate in der Konto-Waehrung (Read Current);
     # valid_from als Datum unter Erhalt des "heute"-Fallbacks bei leerem Feld.
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $R = "`$('Read Current').item.json"
     $P = "`$('Resolve Person').item.json"
     $Y = "`$('Dry run').item.json.r"   # Probelauf: abgeleitete Tage (Depot-Kalender) + Betrag je Monat der neuen Zeile
@@ -62,12 +63,12 @@ function Build-SetSavingsPlan {
         (New-HitlLine 'finance.label.beneficiary_person' "($P.full_name || $S.beneficiary_person)" -If "$S.beneficiary_person")
         (New-HitlLine 'core.label.amount'                "'finance.tpl.amount_change_split'" -Kind tpl -If "($S.new_amount && !$Y.planned_from)" -Params @{
             from = (New-HitlValue -Kind money -Value "$R.current_amount" -Currency "$R.currency")
-            to   = (New-HitlValue -Kind money -Value "$S.new_amount" -Currency "$R.currency")
+            to   = (New-HitlValue -Kind money -Value "$W.new_amount" -Currency "$R.currency")
             date = $validFrom })
         # der Betrag meint eine schon geplante Aenderung (fn_change_planned_savings_plan): ihr Betrag und ihr Tag, nicht "ab heute"
         (New-HitlLine 'core.label.amount'                "'finance.tpl.change_planned'" -Kind tpl -If "($S.new_amount && $Y.planned_from)" -Params @{
             from = (New-HitlValue -Kind money -Value "$Y.previous_amount" -Currency "$R.currency")
-            to   = (New-HitlValue -Kind money -Value "$S.new_amount" -Currency "$R.currency") })
+            to   = (New-HitlValue -Kind money -Value "$W.new_amount" -Currency "$R.currency") })
         (New-HitlLine 'finance.label.effective_from'     "$Y.planned_from" -Kind date -If "$S.new_amount" -OmitEmpty)
         (New-HitlLine 'finance.label.rhythm'             "($Y.schedule_days ? 'finance.tpl.cycle_days_split' : 'finance.tpl.cycle_split')" -Kind tpl -If "($S.schedule_unit || $S.schedule_interval)" -Params @{
             days     = "$Y.schedule_days"

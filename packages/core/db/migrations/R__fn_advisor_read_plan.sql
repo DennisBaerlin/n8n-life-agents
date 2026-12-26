@@ -83,10 +83,10 @@ BEGIN
            CASE WHEN jsonb_typeof(ap.interview_state) = 'object' THEN
                COALESCE((SELECT jsonb_object_agg(s.key, CASE
                            WHEN jsonb_typeof(s.value->'topics') = 'array' AND jsonb_array_length(s.value->'topics') > 0
-                           THEN (s.value - 'gone') || jsonb_build_object('content',
+                           THEN (s.value - 'gone' - 'gone_at') || jsonb_build_object('content',
                                   (SELECT string_agg((t->>'topic') || ': ' || (t->>'content'), E'\n\n' ORDER BY i)
                                      FROM jsonb_array_elements(s.value->'topics') WITH ORDINALITY AS x(t, i)))
-                           WHEN jsonb_typeof(s.value) = 'object' THEN s.value - 'gone'
+                           WHEN jsonb_typeof(s.value) = 'object' THEN s.value - 'gone' - 'gone_at'
                            ELSE s.value END)
                          FROM jsonb_each(ap.interview_state) AS s), '{}'::jsonb)
            ELSE ap.interview_state END,

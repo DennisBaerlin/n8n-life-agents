@@ -43,6 +43,12 @@ BEGIN
   UPDATE finance.loans SET status = 'paid_off' WHERE name = '__rl_paused__';
   SELECT r.hit_count INTO v_hits FROM finance.fn_resolve_open_loan('__rl_paused__') r;
   IF v_hits IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL resolve_open_loan [getilgt]: hits=%', v_hits; END IF;
+  -- getilgter mit genau diesem Namen, pausierter in anderer Schreibweise
+  PERFORM finance.fn_create_loan(jsonb_build_object(
+    'name','__RL_Paused__','lender','TestBank','original_amount','5000','disbursement_date','2024-01-01','interest_rate','3','debit_account_id', v_debit));
+  SELECT r.loan_id, r.hit_count INTO v_loan_id, v_hits FROM finance.fn_resolve_open_loan('__rl_paused__') r;
+  IF v_hits IS DISTINCT FROM 1 OR (SELECT l.name FROM finance.loans l WHERE l.id = v_loan_id) IS DISTINCT FROM '__RL_Paused__' THEN
+    RAISE EXCEPTION 'FAIL resolve_open_loan [getilgt genau, pausiert andere Schreibweise]: hits=%', v_hits; END IF;
   SELECT r.loan_id, r.hit_count INTO v_loan_id, v_hits FROM finance.fn_resolve_open_loan('__rl_loan__') r;
   IF v_hits IS DISTINCT FROM 1 OR v_loan_id IS NULL THEN RAISE EXCEPTION 'FAIL resolve_open_loan [aktiv]: hits=%', v_hits; END IF;
 

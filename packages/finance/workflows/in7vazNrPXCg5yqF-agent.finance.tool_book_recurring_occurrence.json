@@ -13,6 +13,9 @@
               "name": "actual_amount"
             },
             {
+              "name": "due_date"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -114,9 +117,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency, (SELECT max(k.due_date)::text FROM finance.recurring_payment_skips k WHERE k.paused AND k.due_date BETWEEN CURRENT_DATE - 90 AND CURRENT_DATE AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage((($1::jsonb)->>'id')::int))) AS paused_due FROM (VALUES (1)) one LEFT JOIN finance.fn_recurring_open_occurrence((($1::jsonb)->>'id')::int, CURRENT_DATE) o ON true LEFT JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id LEFT JOIN finance.accounts a ON a.id = rp.account_id;",
+        "query": "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, o.candidates, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency, (SELECT max(k.due_date)::text FROM finance.recurring_payment_skips k WHERE k.paused AND k.due_date BETWEEN CURRENT_DATE - 90 AND CURRENT_DATE AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage((($1::jsonb)->>'id')::int))) AS paused_due FROM (VALUES (1)) one LEFT JOIN finance.fn_recurring_open_occurrence((($1::jsonb)->>'id')::int, CURRENT_DATE, ($1::jsonb)->>'due_date') o ON true LEFT JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id LEFT JOIN finance.accounts a ON a.id = rp.account_id;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ id: $('Resolve Payment').item.json.id }) }}"
+          "queryReplacement": "={{ JSON.stringify({ id: $('Resolve Payment').item.json.id, due_date: $('Start').item.json.due_date }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -169,6 +172,67 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4f64bb84-20c2-5387-89c8-1d40ccda6a1d",
+              "leftValue": "={{ !!$json.candidates }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        220
+      ],
+      "id": "8ecb8ad9-7988-52b3-8475-1768d4f67b64",
+      "name": "Due dates to choose?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d77b49bc-6751-5d41-9213-c036006b7a14",
+              "name": "ok",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "142752bb-0d40-5fc6-9b87-3568713cc36d",
+              "name": "error",
+              "value": "=Nothing was booked: it is not clear which due date of '{{ $('Start').item.json.recurring_payment_name }}' is meant. Open due dates with their planned amounts (candidates): {{ JSON.stringify($json.candidates) }}. If the user already named one of these dates or its month, call again with that due_date; otherwise name them all and ask which one is meant.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        220
+      ],
+      "id": "31958f22-b874-5030-a8e4-3bd584b6e1ce",
+      "name": "Due date unclear"
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
             {
@@ -190,8 +254,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1100,
-        220
+        1320,
+        420
       ],
       "id": "a2072f68-be1d-52d5-9c2b-ea5648e9b8c8",
       "name": "No open occurrence"
@@ -328,7 +392,7 @@
             {
               "id": "bb8c1df3-9b95-5a52-9278-037031789fef",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.book_recurring_occurrence', card_kind: 'book', lines: [ { label: 'finance.label.item', kind: 'text', value: ($('Find occurrence').item.json.name) }, { label: 'finance.label.account', kind: 'text', value: ($('Find occurrence').item.json.account_label) }, { label: 'finance.label.due_on', kind: 'date', value: ($('Find occurrence').item.json.due_date) }, { label: 'finance.label.planned', kind: 'money', value: (Math.abs($('Find occurrence').item.json.plan_amount)), currency: ($('Find occurrence').item.json.currency) }, { label: 'finance.label.actual_book', kind: 'money', value: (Math.abs($('Start').item.json.actual_amount)), currency: ($('Find occurrence').item.json.currency) }, (((Math.abs(Math.abs($('Start').item.json.actual_amount) - Math.abs($('Find occurrence').item.json.plan_amount)) / Math.abs($('Find occurrence').item.json.plan_amount)) > 0.05) ? { kind: 'note', value: 'finance.note.deviation_planned' } : null) ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.book_recurring_occurrence', card_kind: 'book', lines: [ { label: 'finance.label.item', kind: 'text', value: ($('Find occurrence').item.json.name) }, { label: 'finance.label.account', kind: 'text', value: ($('Find occurrence').item.json.account_label) }, { label: 'finance.label.due_on', kind: 'date', value: ($('Find occurrence').item.json.due_date) }, { label: 'finance.label.planned', kind: 'money', value: (Math.abs($('Find occurrence').item.json.plan_amount)), currency: ($('Find occurrence').item.json.currency) }, { label: 'finance.label.actual_book', kind: 'money', value: (Math.abs((($('Dry run').item.json.r.effective || {}).amount || $('Start').item.json.amount))), currency: ($('Find occurrence').item.json.currency) }, (((Math.abs(Math.abs((($('Dry run').item.json.r.effective || {}).amount || $('Start').item.json.amount)) - Math.abs($('Find occurrence').item.json.plan_amount)) / Math.abs($('Find occurrence').item.json.plan_amount)) > 0.05) ? { kind: 'note', value: 'finance.note.deviation_planned' } : null) ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -665,6 +729,24 @@
           {
             "index": 0,
             "node": "Dry run",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Due dates to choose?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Due dates to choose?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Due date unclear",
             "type": "main"
           }
         ],

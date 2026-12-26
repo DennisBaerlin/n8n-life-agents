@@ -130,13 +130,13 @@ END;
 $$;
 
 -- agent.fn_advisor_carry(p_obj, p_blocks, p_shift): Thema oder Abschnitt in Uebernahme-Form: carried, ohne die genannten Bloecke,
--- offene Punkte um p_shift verschoben; Marken eines frueheren Entwurfs (was, gone) fallen weg.
+-- offene Punkte um p_shift verschoben; Marken eines frueheren Entwurfs (was, gone, gone_at) fallen weg.
 CREATE OR REPLACE FUNCTION agent.fn_advisor_carry(p_obj jsonb, p_blocks text[], p_shift int)
 RETURNS jsonb
 LANGUAGE sql IMMUTABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT (p_obj - 'was' - 'gone' - 'data' - 'open_points') || '{"carried": true}'::jsonb
+    SELECT (p_obj - 'was' - 'gone' - 'gone_at' - 'data' - 'open_points') || '{"carried": true}'::jsonb
         || CASE WHEN jsonb_typeof(p_obj->'data') = 'object' AND (p_obj->'data') - p_blocks <> '{}'::jsonb
                 THEN jsonb_build_object('data', (p_obj->'data') - p_blocks) ELSE '{}'::jsonb END
         || CASE WHEN jsonb_typeof(p_obj->'open_points') = 'array'

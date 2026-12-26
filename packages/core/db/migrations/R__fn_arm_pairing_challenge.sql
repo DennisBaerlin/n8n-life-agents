@@ -6,15 +6,16 @@
 --   p: { chat_id?, telegram_user_id?, person_id?, role, challenge }
 --      chat_id           Member-Knock: der knockende Chat; Owner-Bootstrap (CLI): weglassen (NULL)
 --      telegram_user_id  Member: bekannte from.id (bindet den Code an die Identitaet); Owner: NULL
---      person_id         Member-Einladungs-Ziel; beim Owner-Bootstrap NULL
+--      person_id         Member-Einladungs-Ziel bzw. die eine Hauptperson, fuer die der Code gilt (`household pair-owner
+--                        <person_id>`: bei zwei Hauptpersonen die noch unverbundene); beim Owner-Bootstrap NULL
 --      role              owner|partner|child — wird bei Erfolg in die Person gemergt
 --      challenge         >=8 alphanum Code (Entropie-Boden auch als CHECK; OWASP: <64 bit ⟹ Lockout)
 --   Gesetze:
 --      - owner-no-rearm: existiert in den family-Facts bereits ein gepairter Owner (role=owner mit
 --        gesetzter telegram_user_id), wird ein erneutes Owner-Arm abgelehnt ({ok:false}) — der
---        etablierte Owner ist Einmal-Bootstrap; ein Re-Arm braucht CLI-Zugriff (Owner aus family
---        entfernen). Das noch unverknuepfte Owner-Skelett (role=owner, telegram_user_id NULL) blockt
---        nicht: der Zwei-Stufen-Bootstrap seedet das Skelett, bevor der Owner seinen Code
+--        etablierte Owner ist Einmal-Bootstrap. Mit person_id zaehlt nur diese Person: sie muss Hauptperson und
+--        unverbunden sein (entknuepfen: `lifeagents household unlink`). Das noch unverknuepfte Owner-Skelett
+--        (role=owner, telegram_user_id NULL) blockt nicht: der Zwei-Stufen-Bootstrap seedet das Skelett, bevor der Owner seinen Code
 --        eintippt — fn_consume hat sonst keine Person zum Mergen. Struktureller Race-Backstop:
 --        Partial-UNIQUE pairing_state_one_open_owner (packages/core/db/agent.pairing_init.sql).
 --      - Supersede: offene Challenges desselben Ziels (gleicher chat_id oder gleiche
@@ -22,8 +23,8 @@
 --        INSERT konsumiert -> hoechstens eine offene Challenge je Ziel (haelt die Partial-UNIQUE
 --        -Indizes konfliktfrei).
 --   Rueckgabe: {ok:true, id, role, expires_at} | {ok:false, reason}; reason = role/challenge/telegram_user_id
---      ungueltig, "a paired owner already exists ...", "a pairing challenge for this target is already open
---      (concurrent arm); retry".
+--      ungueltig, "a paired owner already exists ...", "person ... is not an unconnected owner of the household",
+--      "a pairing challenge for this target is already open (concurrent arm); retry".
 --   Seiteneffekt: konsumiert offene Challenges des Ziels, INSERT in agent.pairing_state.
 --   Invarianten-Tests: tests/db/core/test_fn_pairing_challenge.sql
 -- ============================================================
@@ -34,7 +35,7 @@ DECLARE
     v_tg    BIGINT;
     v_role  TEXT   := p->>'role';
     v_chal  TEXT   := COALESCE(p->>'challenge', '');
-    v_pid   TEXT   := NULLIF(p->>'person_id', '');   -- Member-Einladungs-Ziel (NULL beim Owner-Bootstrap)
+    v_pid   TEXT   := NULLIF(p->>'person_id', '');   -- Einladungs-Ziel bzw. genau diese Hauptperson (NULL beim Owner-Bootstrap)
     v_id    INT;
     v_exp   TIMESTAMPTZ;
 BEGIN
@@ -58,7 +59,7 @@ BEGIN
     -- das noch unverknuepfte Bootstrap-Skelett (telegram_user_id NULL) blockt bewusst nicht, damit
     -- der Owner seinen Code gegen das vorab geseedete Skelett einloesen kann (Zwei-Stufen-Bootstrap).
     -- Cross-Table-Lesepruefung -> fn-Ebene (Projekt-Regel).
-    IF v_role = 'owner' AND EXISTS (
+    IF v_role = 'owner' AND v_pid IS NULL AND EXISTS (
         SELECT 1 FROM agent.core_contexts c,
                       jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons', '[]'::jsonb)) pp
         WHERE c.name = 'family' AND pp->>'role' = 'owner'
@@ -66,6 +67,16 @@ BEGIN
     ) THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'a paired owner already exists; re-arming the owner pairing requires CLI access');
+    END IF;
+    -- Code fuer eine bestimmte Hauptperson: nur sie zaehlt, die andere darf verbunden sein.
+    IF v_role = 'owner' AND v_pid IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM agent.core_contexts c,
+                      jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons', '[]'::jsonb)) pp
+        WHERE c.name = 'family' AND pp->>'person_id' = v_pid AND pp->>'role' = 'owner'
+          AND NOT (pp ? 'telegram_user_id' AND jsonb_typeof(pp->'telegram_user_id') <> 'null')
+    ) THEN
+        RETURN jsonb_build_object('ok', false,
+            'reason', format('person "%s" is not an unconnected owner of the household', v_pid));
     END IF;
 
     -- Supersede: offene Challenges desselben Ziels still konsumieren (hoechstens eine offen). Ziel =

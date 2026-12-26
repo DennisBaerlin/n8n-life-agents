@@ -175,7 +175,8 @@ BEGIN
   v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_ohne', 'lender', 'Beispielmarkt',
     'original_amount', 1200, 'interest_rate', 0, 'monthly_annuity', 100,
     'first_payment_date', (v_base + 14)::text, 'debit_account_id', v_giro));
-  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->'effective' ?| ARRAY['installment_count', 'monthly_annuity', 'term_end_date']
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->'effective' ?| ARRAY['installment_count', 'term_end_date']
+     OR (v_res->'effective'->>'monthly_annuity')::numeric IS DISTINCT FROM 100
      OR (SELECT term_end_date FROM finance.loans WHERE id = (v_res->>'loan_id')::int) IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [11] %', v_res; END IF;
   RAISE NOTICE 'PASS [11] ohne Anzahl unveraendert';

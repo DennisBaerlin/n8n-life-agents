@@ -59,13 +59,13 @@ DECLARE
     v_loan_acc INT;
     v_loan_id  INT;
     v_rp_id    INT;
-    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'original_amount', false);
-    v_current  NUMERIC  := COALESCE(finance.fn_parse_numeric_or_null(p->>'current_balance', false), v_amount);
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p, 'original_amount', true);
+    v_current  NUMERIC  := COALESCE(finance.fn_parse_numeric_or_null(p, 'current_balance', true), v_amount);
     v_disb     DATE;
-    v_irate    NUMERIC  := finance.fn_parse_numeric_or_null(p->>'interest_rate', false);
+    v_irate    NUMERIC  := finance.fn_parse_numeric_or_null(p, 'interest_rate', false);
     v_fixed    DATE;
     v_term_end DATE;
-    v_annuity  NUMERIC  := finance.fn_parse_numeric_or_null(p->>'monthly_annuity', false);
+    v_annuity  NUMERIC  := finance.fn_parse_numeric_or_null(p, 'monthly_annuity', true);
     v_dom      SMALLINT := NULLIF(p->>'schedule_day_of_month', '')::smallint;
     v_first    DATE;
     v_debit    INT      := (p->>'debit_account_id')::int;
@@ -93,8 +93,8 @@ DECLARE
     v_card      JSONB := '[]'::jsonb;
 BEGIN
     v_nums := finance.fn_resolve_numeric_inputs(p,
-                  ARRAY['original_amount', 'current_balance', 'interest_rate', 'monthly_annuity']);
-    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+                  ARRAY['original_amount', 'current_balance', 'monthly_annuity'], ARRAY['interest_rate']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;   -- clone-lint: ok Aufruf des gemeinsamen Lesers, die Ablehnung gibt jede fn selbst zurueck
     p := v_nums->'p';
     -- relative Datumsangaben ("in 2 weeks", "+10 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p,
@@ -344,7 +344,7 @@ BEGIN
         'initial_principal_rate', v_ov.initial_principal_rate,
         'balance_at_fixed_until', v_ov.balance_at_fixed_until_projected,
         'balance_at_term_end', v_ov.balance_at_term_end_projected,
-        'effective', COALESCE(v_dates->'resolved', '{}'::jsonb)
+        'effective', (v_nums->'resolved') || COALESCE(v_dates->'resolved', '{}'::jsonb)
                      || CASE WHEN v_first IS NOT NULL
                              THEN jsonb_build_object('first_payment_date', to_char(v_first, 'YYYY-MM-DD'))
                              ELSE '{}'::jsonb END

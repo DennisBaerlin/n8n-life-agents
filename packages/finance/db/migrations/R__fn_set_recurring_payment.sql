@@ -61,7 +61,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_recurring_payment(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id       INT      := (p->>'recurring_payment_id')::int;
-    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'amount', false);   -- positiver Magnitude-Betrag
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p, 'amount', true);   -- positiver Magnitude-Betrag
     v_from     DATE;                                         -- Stichtag fuer den Split
     v_status   finance.payment_status := NULLIF(p->>'status', '')::finance.payment_status;
     v_to       DATE;                                         -- inklusive Eingabe -> exklusiv gespeichert
@@ -138,8 +138,8 @@ BEGIN
 
     IF v_status = 'paused' AND (v_from > core.fn_today() OR v_to IS NOT NULL) THEN   -- pausierte sonst sofort und beendete die Zahlung zu valid_to
         RETURN jsonb_build_object('ok', false, 'code', 'pause_period',
-            'reason', 'A pause always starts today and has no end date; nothing was changed. Make single steps, each with its own card. Start later: only valid_to = the '
-                   || 'last day it still runs. Start today: only status paused. Once that is confirmed: status active with valid_from = the day it runs again.');
+            'reason', 'A pause always starts today and has no end date; nothing was changed. Make single steps, each with its own card. Start later: only valid_to = the last day it still runs. Start today: only status paused. Once that is confirmed: status active with valid_from = the day it runs again'
+                   || COALESCE(' and valid_to = ' || finance.fn_recurring_last_valid_day(v_id) || ' (its current end, lost otherwise)', '') || '.');
     END IF;
     IF v_amount <= 0 THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'Amount must be a positive number, got ' || v_amount || '.');
@@ -393,7 +393,7 @@ BEGIN
              OR v_woke
             THEN finance.fn_bank_note_recorded((v_core->>'recurring_payment_id')::int, 'bank_change')
         ELSE '[]'::jsonb END);
-    RETURN v_core || jsonb_build_object('effective', COALESCE(v_dates->'resolved', '{}'::jsonb) || v_end)
+    RETURN v_core || jsonb_build_object('effective', (v_nums->'resolved') || COALESCE(v_dates->'resolved', '{}'::jsonb) || v_end)
                   || finance.fn_cashflow_coverage_fold(p->>'chat_id');
 END;
 $$;

@@ -38,7 +38,7 @@ DECLARE
     v_loan_id      INT     := (p->>'loan_id')::int;
     v_loan_acc     INT     := (p->>'loan_account_id')::int;
     v_debit_acc    INT     := (p->>'debit_account_id')::int;
-    v_payment      NUMERIC := finance.fn_parse_numeric_or_null(p->>'payment_amount', false);   -- leer = die faellige Rate (fn_get_loan_payment_split)
+    v_payment      NUMERIC := finance.fn_parse_numeric_or_null(p, 'payment_amount', true);   -- leer = die faellige Rate (fn_get_loan_payment_split)
     v_split        JSONB;
     v_interest     NUMERIC;
     v_principal    NUMERIC;
@@ -176,7 +176,7 @@ BEGIN
         'card_lines',         (v_resplit->'card_lines')
                               || CASE WHEN v_interest > 0 THEN finance.fn_loan_rate_differs(v_loan_id, (v_split->>'matched_due_date')::date, v_date, (v_split->>'interest_rate')::numeric)
                                       ELSE '[]'::jsonb END,
-        'effective',          (v_dates->'resolved') || jsonb_build_object('payment_date', p->>'payment_date')
+        'effective',          (v_nums->'resolved') || (v_dates->'resolved') || jsonb_build_object('payment_date', p->>'payment_date')
     );
 END;
 $$;

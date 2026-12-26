@@ -18,7 +18,8 @@ mkdir -p "$RWT/img/provisioning"; printf '%s\n' '. "$RWT/provisioning/provision.
 cat > "$W/rwbin/docker" <<'STUB'
 #!/usr/bin/env bash
 # Zustand in $RW: imgs ("<ref> <id> <nummer|->"), master (laufende ref), n8n + pg (an|aus). RW_BLIND = die Frage nach der
-# Nummer scheitert, RW_N8N_IMG = Abbild des angelegten n8n-Containers.
+# Nummer scheitert, RW_N8N_IMG und RW_PG_IMG = Abbild des angelegten n8n- bzw. Postgres-Containers, RW_PG_KOMMT = ein angehaltenes Postgres
+# laesst sich starten.
 row() { awk -v r="$1" -v c="$2" '$1 == r {print $c; exit}' "$RW/imgs"; }
 rel() { local t; t="$(row "$1" 3)"; [ "$t" = - ] && t=''; printf 'PATH=/usr/bin\n%s' "${t:+RELEASE_TAG=$t
 }"; }
@@ -33,6 +34,7 @@ case "$1 ${2:-}" in
     case "$3|$last" in
       *Config.Env*'|'*-master) rel "$(cat "$RW/master")"; echo ;;
       *Config.Image*'|'*-n8n) [ -n "${RW_N8N_IMG:-}" ] || exit 1; echo "$RW_N8N_IMG" ;;
+      *Config.Image*'|'*-postgres) [ -n "${RW_PG_IMG:-}" ] || exit 1; echo "$RW_PG_IMG" ;;
       *State.Running*'|'*-n8n) [ "$(cat "$RW/n8n")" = an ] && echo true || echo false ;;
       *State.Running*'|'*-postgres) [ "$(cat "$RW/pg")" = an ] && echo true || echo false ;;
       *) exit 1 ;;
@@ -43,8 +45,10 @@ case "$1 ${2:-}" in
     case " $* " in
       *' stop '*n8n*) echo aus > "$RW/n8n" ;;
       *' start '*n8n*) [ -n "${RW_N8N_DEAD:-}" ] || echo an > "$RW/n8n" ;;
+      *' start '*postgres*|*' up '*postgres*) [ -z "${RW_PG_KOMMT:-}" ] || { echo an > "$RW/pg"; case " $* " in *' up '*) echo neu ;; *) echo alt ;; esac >> "$RW/pg.start"; } ;;
     esac; exit 0 ;;
-  "run -d")   # der Helfer des master-Wechsels: am Ende laeuft das Ziel, oder (RW_HELFER=zurueck) wieder der Ausgang
+  "run -d")   # der Helfer des master-Wechsels: am Ende laeuft das Ziel, oder (RW_HELFER=zurueck) wieder der Ausgang; tot = er startet nicht
+    [ "${RW_HELFER:-}" != tot ] || exit 1
     s="$RW/swap/state"; to="$(sed -n 's/^TO=//p' "$s")"
     if [ "${RW_HELFER:-}" = zurueck ]; then p=rolled_back; else p=swapped; printf '%s' "$to" > "$RW/master"; cp "$RW/swap/compose.new.yml" "$RW/compose.yml"; fi
     sed -i "s/^PHASE=.*/PHASE=$p/" "$s"; exit 0 ;;
@@ -70,7 +74,9 @@ wait_n8n_health() { [ "$(cat "$RW/n8n")" = an ]; }
 notify_owner_telegram() { printf "%s\n" "${1//$'\n'/ }" >> "$RW/tg"; }
 backup_kit_lang() { printf de; }
 ui_interactive() { return 1; }
-bootstrap_owner() { N8N_API_KEY=test-fake-key; }
+bootstrap_owner() { [ "$RW_FAIL" = schluessel ] || N8N_API_KEY=test-fake-key; }
+_packages_to_process() { [ "$RW_FAIL" != paket ] || echo finance; }
+pkg_install_one() { [ "$RW_FAIL" != paket ]; }
 collect_release_inputs() { if [ "$RW_FAIL" = held ]; then LIFEAGENTS_UPDATE_REQUESTED="${LIFEAGENTS_UPDATE_REQUESTED:-1}" _hold_update_for_missing_keys ANTHROPIC_API_KEY Angabe; fi; }
 preflight() { [ "$RW_FAIL" != vorpruefung ] || die vorpruefung; }
 rt_stack_pull() { [ "$RW_FAIL" != laden ]; }
@@ -148,7 +154,7 @@ _upg_new_backup_path() { local n; n="$(cat "$RW/zaehler")"; echo $((n + 1)) > "$
 backup_key_read() { echo k; }
 gpg_sym_encrypt() { [ "$RW_FAIL" != sicherung ] || return 1; cat > "$2"; }
 gpg_sym_decrypt_any() { _BK_HIT_KEY=k; }
-gpg_sym_decrypt() { cat "$2"; }
+gpg_sym_decrypt() { cat "$2"; [ "$RW_FAIL" != gpg ]; }   # gpg prueft die Unversehrtheit erst am Ende: alles ausgegeben und trotzdem rc 1
 # RW_WECHSEL=echt: master_swap_begin selbst, den Helfer spielt die docker-Attrappe. Sonst laeuft das Ziel sofort; der Ausgang steht wie dort
 # in der eigenen Merkliste (RW.wechsel-merkt-ausgang).
 MASTER_IMAGE_TREE="$RWT/img"; LA_STACK_VARS=LA_MASTER_IMAGE
@@ -348,6 +354,9 @@ rw_lauf $R2 vorpruefung; eq RW.mit-merkzettel-changed-true true "$(rw_erg change
 rw_db() { eq "$1" "db false $R2|$R1|Daten $R1|0 nein" "$(rw_erg reason_code) $(rw_erg changed) $(rw_stand) $(rw_merkzettel)"; }
 rw_neu pg_aus; echo aus > "$RW/pg"; rw_update $R2 r2; rw_db RW.postgres-aus
 rw_sagt RW.postgres-aus-befehle 'Prüfen: „docker exec -it lifeagents-master lifeagents doctor“. Danach erneut starten: „docker exec -it lifeagents-master lifeagents update“.'
+# Ein angehaltenes Postgres geht fuer die Pruefung so an, wie es ist: Den Container des neuen Stands gibt es erst nach der Sicherung.
+rw_neu pg_steht; echo aus > "$RW/pg"; export RW_PG_KOMMT=1 RW_PG_IMG=pg:alt; rw_update $R2 r2; eq RW.postgres-steht-startet-unveraendert "alt $R2|$R2|Daten $R2|1" "$(head -n1 "$RW/pg.start") $(rw_stand)"
+rw_neu pg_weg; echo aus > "$RW/pg"; unset RW_PG_IMG; rw_update $R2 r2; unset RW_PG_KOMMT; eq RW.postgres-container-fehlt-wird-angelegt "neu $R2|$R2|Daten $R2|1" "$(head -n1 "$RW/pg.start") $(rw_stand)"
 rw_neu pg_err; export RW_PG=fehler; rw_update $R2 r2; rw_db RW.abfrage-scheitert
 rw_neu pg_leer; export RW_PG=leer; rw_update $R2 r2; unset RW_PG
 eq RW.keine-datenbank "ok $R2|$R2|Daten $R2|0" "$(rw_erg status) $(rw_stand)"
@@ -392,6 +401,26 @@ rw_merken() (
   cat "$UPGRADE_STATE_DIR/$LA_OWN_IMAGES_FILE" 2>/dev/null
 )
 eq RW.wechsel-merkt-ausgang "$(rw_ref r1)" "$(rw_merken)"
+# Scheitert die Uebergabe, ist bei einem Update nichts geschehen; beim Rueckweg sind die Daten schon getauscht.
+rw_wechsel_text() (   # rw_wechsel_text <fall> <update|rollback> -> die Meldung
+  UPGRADE_STATE_DIR="$W/rwt"; SWAP_DIR="$W/rwt/swap"; SWAP_STATE="$SWAP_DIR/state"; mkdir -p "$UPGRADE_STATE_DIR"; printf 'services: {}\n' > "$W/rwt/c.yml"; rm -f "$W/rwt/n"
+  LA_COMPOSE_FILE="$W/rwt/c.yml"; LA_MASTER_IMAGE="$(rw_ref r1)"; LA_STACK_VARS=LA_MASTER_IMAGE; LANG=C.UTF-8
+  update_lock_acquire() { :; }; rt_core_changing() { return 1; }; rt_app_db_mb() { echo 0; }; rt_image_ensure() { :; }; rt_target_precheck() { :; }; rt_swap_helper_start() { :; }
+  case "$1" in
+    abbild) LA_MASTER_IMAGE='' ;;
+    kern) rt_core_changing() { return 0; } ;;
+    sperre) update_lock_acquire() { return 1; } ;;
+    laden) rt_image_ensure() { return 1; } ;;
+    umbruch) LA_STACK_VARS=RW_ZEILEN; RW_ZEILEN=$'a\nb' ;;
+    kern-spaet) rt_core_changing() { [ -e "$W/rwt/n" ] || { : > "$W/rwt/n"; return 1; }; } ;;
+    helfer) rt_swap_helper_start() { return 1; } ;;
+  esac
+  master_swap_begin v9.1.0 "$W/rwt/c.yml" "$(rw_ref r2)" "$2" 2>&1
+)
+for f in abbild kern sperre laden umbruch kern-spaet helfer; do
+  case "$(rw_wechsel_text "$f" update)" in *'ichts geändert'*) pass "RW.wechsel-$f-update" ;; *) fail "RW.wechsel-$f-update" "$(rw_wechsel_text "$f" update)" ;; esac
+  case "$(rw_wechsel_text "$f" rollback)" in *'ichts geändert'*|*'Update abgebrochen'*|'') fail "RW.wechsel-$f-rueckweg" "$(rw_wechsel_text "$f" rollback)" ;; *) pass "RW.wechsel-$f-rueckweg" ;; esac
+done
 
 # Der Runner bricht vor dem Update ab (kaputtes Tag, dev-Stand, Netz, Platz) oder der Wechsel rollt zurueck: "nichts geaendert"
 # gilt nur ohne offenes frueheres Update, sonst true mit dessen Sicherung.
@@ -498,8 +527,18 @@ fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.ohneprog")"
 eq RW.doctor-offen-ohne-sicherung "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“.
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.ohne")"
 printf 'KEEP_DB=n8n_before_rollback\nFROM_RELEASE=v9.1.0\n' > "$W/rwl.rueckweg"; echo v9.1.0 > "$W/rwl.version"
-eq RW.doctor-offener-rueckweg "  [FAIL] Der Rückweg auf v9.1.0 ist noch nicht fertig: Deine Daten sind schon zurück, das Programm ist noch nicht umgestellt. Weiter: „$RWDC rollback“.
+eq RW.doctor-offener-rueckweg "  [FAIL] Der Rückweg auf v9.1.0 ist noch nicht fertig: Deine Daten sind schon zurück, das Programm ist noch nicht vollständig umgestellt. Weiter: „$RWDC rollback“.
 fail=1" "$(RB_NOTE="$W/rwl.rueckweg" rw_doctor _doctor_open_update "$W/rwl.fehlt")"
+# Der Merkzettel ohne Sicherung haelt den offenen Rueckweg nicht auf: `update` ginge vorwaerts, `rollback` bringt ihn zu Ende.
+case "$(RB_NOTE="$W/rwl.rueckweg" rw_doctor _doctor_open_update "$W/rwl.ohne")" in *'Der Rückweg auf v9.1.0'*"$RWDC rollback"*) pass RW.doctor-offener-rueckweg-sicherung-fehlt ;; *) fail RW.doctor-offener-rueckweg-sicherung-fehlt "$(RB_NOTE="$W/rwl.rueckweg" rw_doctor _doctor_open_update "$W/rwl.ohne")" ;; esac
+# Ein neueres Update hat den offenen Rueckweg ueberholt: nur, wenn es ganz fertig ist und beide Versionen eine Nummer haben. Sonst bleibt er offen.
+rw_ueberholt() (   # rw_ueberholt <installiert> <rueckweg auf> <nachgeholt 0|1|fertig> <merkzettel> -> ueberholt | offen
+  RB_NOTE="$W/rwl.ueber"; UPGRADE_MARKER="$4"; printf 'KEEP_DB=n8n_before_rollback\nFROM_RELEASE=%s\n%s' "$2" "$(case "$3" in 1) echo APPLIED=1 ;; fertig) echo DONE=1 ;; esac)" > "$RB_NOTE"
+  lifeagents_version_marker() { printf '%s' "$W/rwl.uv"; }; printf '%s' "$1" > "$W/rwl.uv"; if _rb_stale; then printf 'ueberholt '; else printf 'offen '; fi
+)
+eq RW.rueckweg-ueberholt 'ueberholt ueberholt ueberholt ' "$(rw_ueberholt v9.1.0 v9.1.0 fertig "$W/rwl.fehlt"; rw_ueberholt v9.3.0 v9.1.0 1 "$W/rwl.fehlt"; rw_ueberholt v9.3.0-rc.1 v9.1.0 1 "$W/rwl.fehlt")"
+eq RW.rueckweg-noch-offen-nummer 'offen offen offen offen ' "$(rw_ueberholt v9.1.0 v9.1.0 1 "$W/rwl.fehlt"; rw_ueberholt '' v9.1.0 1 "$W/rwl.fehlt"; rw_ueberholt dev-0123abc v9.1.0 1 "$W/rwl.fehlt"; rw_ueberholt v9.3.0 dev 1 "$W/rwl.fehlt")"
+eq RW.rueckweg-noch-offen-stand 'offen offen ' "$(rw_ueberholt v9.3.0 v9.1.0 0 "$W/rwl.fehlt"; rw_ueberholt v9.3.0 v9.1.0 1 "$W/rwl.ohne")"
 # Fertig ist inzwischen eine aeltere Version als die, auf die die Daten umgebaut sind: `update` allein hilft dann nicht.
 echo v9.2.0 > "$W/rwl.version"
 eq RW.doctor-aeltere-version "  [FAIL] Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt v9.2.0, deine Daten sind aber schon zum Teil auf v9.3.0 umgebaut. Gibt es v9.3.0 oder eine neuere Version schon, gib gleich ein: „$RWDC update“. Sonst warte, bis eine erscheint. Oder geh zurück auf v9.1.0, die Version vor dem früheren Update: „$RWDC rollback“.$RWV

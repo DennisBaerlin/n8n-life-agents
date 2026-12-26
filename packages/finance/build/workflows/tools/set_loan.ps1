@@ -55,6 +55,7 @@ function Build-SetLoan {
 
     # Nur gelieferte Felder (-If je Zeile). Monatsrate in EUR-Konvention.
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $R = "`$('Read Current').item.json"
     $P = "`$('Resolve Person').item.json"
     $D = "`$('Dry run').item.json.r"
@@ -64,15 +65,15 @@ function Build-SetLoan {
         (New-HitlLine 'finance.label.new_name'        "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'finance.label.borrower_person' "($P.full_name || $S.borrower_person)" -If "$S.borrower_person")
         (New-HitlLine 'finance.label.lender'          "$S.lender" -If "$S.lender")
-        (New-HitlLine 'finance.label.interest_rate'   "'finance.tpl.percent_change'" -Kind tpl -Params @{ from = "$R.interest_rate"; to = "$S.interest_rate" } -If "$S.interest_rate")
+        (New-HitlLine 'finance.label.interest_rate'   "'finance.tpl.percent_change'" -Kind tpl -Params @{ from = "$R.interest_rate"; to = "$W.interest_rate" } -If "$S.interest_rate")
         (New-HitlLine 'finance.label.monthly_instalment'    "($D.previous_planned ? 'finance.tpl.change_planned' : 'finance.tpl.change')" -Kind tpl -If "$S.monthly_annuity" -Params @{
             from = (New-HitlValue -Kind money -Value "($D.previous_amount || $R.monthly_annuity)" -EurByModel)   # kann eine geplante Rate sein
-            to   = (New-HitlValue -Kind money -Value "$S.monthly_annuity" -EurByModel) })
+            to   = (New-HitlValue -Kind money -Value "$W.monthly_annuity" -EurByModel) })
         (New-HitlLine 'finance.label.debit_day'       $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" } -If "$S.schedule_day_of_month")
         # Stichtag der neuen Rate/des neuen Tags aus dem Probelauf (genannt oder naechster offener Termin)
         (New-HitlLine 'finance.label.effective_from'  "$D.effective_from" -Kind date -If "($S.monthly_annuity || $S.schedule_day_of_month)" -OmitEmpty)
         (Get-FinanceNextDueLine 'finance.label.next_payment' "$D.next_due" "$D.next_due_amount" -NotOn "$D.effective_from")   # nur wenn die Rate wieder laeuft
-        (New-HitlLine 'finance.label.loan_amount_original' "$S.original_amount" -Kind money -EurByModel -If "$S.original_amount")
+        (New-HitlLine 'finance.label.loan_amount_original' "$W.original_amount" -Kind money -EurByModel -If "$S.original_amount")
         (New-HitlLine 'finance.label.disbursement_date' (Get-DryEffectiveExpr 'disbursement_date') -Kind date -If "$S.disbursement_date")
         (New-HitlLine 'finance.label.fixed_until'     (Get-DryEffectiveExpr 'interest_rate_fixed_until') -Kind date -If "$S.interest_rate_fixed_until")
         (New-HitlLine 'finance.label.term_end'        (Get-DryEffectiveExpr 'term_end_date') -Kind date -If "$S.term_end_date")

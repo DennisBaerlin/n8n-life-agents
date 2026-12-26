@@ -32,7 +32,7 @@
 --   RUECKGABE: {ok:true, kind statement|chat, voided_tx_count, confirmed_at (zurueckgenommener Stichtag),
 --   restored_last_reconciled_at, confirmed_until_after (fn_account_confirmed_until danach; Datum der Karte),
 --   period_start/period_end (nur statement), card_lines (Wirkung der ganzen Ruecknahme je Konto, wieder zaehlende Kaeufe/
---   Verkaeufe; beim Chat dazu Saldo am Stichtag und Hinweise),
+--   Verkaeufe, neu aufgeteilte Kredit-Zahlungen (fn_loan_resplit); beim Chat dazu Saldo am Stichtag und Hinweise),
 --   effective {reconciliation_id | bank_statement_id}}
 --   | {ok:false, code?, account?, account_label?, reason}: nichts zurueckzunehmen; Saldo danach erneut bestaetigt
 --   (last_reconciled_at <> Stichtag); code partner_reconciled; code stale_card (reconciliation_id nicht mehr die
@@ -63,6 +63,8 @@ DECLARE
     v_before JSONB;             -- Salden der betroffenen Konten vor dem ersten Loeschen
     v_trades JSONB;
     v_text  TEXT;
+    v_loans INT[];              -- Kredite mit Zahlungen aus dem Auszug
+    v_split JSONB;
 BEGIN
     -- Ruecknahmen nacheinander, Grund im Kopf
     PERFORM pg_advisory_xact_lock(hashtext('finance.reconciliation_takeback'));
@@ -164,6 +166,8 @@ BEGIN
           UNION SELECT t.account_id FROM finance.transactions t
           WHERE t.bank_statement_id = v_s.id
              OR t.group_id IN (SELECT g.group_id FROM finance.transactions g WHERE g.bank_statement_id = v_s.id)) x;
+    v_loans := ARRAY(SELECT DISTINCT loan_id FROM finance.transactions WHERE bank_statement_id = v_s.id AND loan_id IS NOT NULL);
+    v_split := finance.fn_loan_split_state(v_loans);
     BEGIN
         -- erst die Zeilen (sie schuetzen die Korrekturbuchungen per FK RESTRICT), dann die Buchungen; ihre Skips enthalten
         -- auch die vom anderen Konto uebergebenen
@@ -204,7 +208,7 @@ BEGIN
         'period_start', v_s.period_start, 'period_end', v_s.period_end, 'confirmed_at', v_s.period_end,
         'restored_last_reconciled_at', v_s.prev_last_reconciled_at,
         'confirmed_until_after', finance.fn_account_confirmed_until(v_acct),
-        'card_lines', finance.fn_takeback_effect_lines(v_before, v_acct) || v_trades,
+        'card_lines', finance.fn_takeback_effect_lines(v_before, v_acct) || v_trades || (finance.fn_loan_resplit(v_split, v_loans)->'card_lines'),
         'effective', CASE WHEN v_rec.id IS NOT NULL THEN jsonb_build_object('reconciliation_id', v_rec.id)
                           ELSE jsonb_build_object('bank_statement_id', v_s.id) END);
 END;

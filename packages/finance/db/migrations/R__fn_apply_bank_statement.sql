@@ -44,7 +44,7 @@
 --   Kontos, die Gruppe haengt daran (auch die Gebuehr). export_gap = Luecke App-Stand/Export (nur Datei mit App-Stand, sonst NULL).
 --   Rueckgabe: {ok:true, statement_id, booked_count, transfers[], rest_outflow, rest_inflow, unmatched_in, unmatched_out, rest_other, rest_unexplained, rest_kind, export_gap, difference_candidates[], lump_offsets[], transfers_unclear[], pending_settled, trades_blocked[], export_unknown[], booked_tx_ids[], drift_amount, lump_amount, skipped_occurrences, redated_count,
 --   learned_keys, learned_accounts[{account_id, account_name, account_label, account_number}] (IBAN-Lernen der Prepare, per fn_set_account
---   gespeichert; gesperrt wie die Transfer-Gegenkonten), plan_adjusted[], savings_plan_estimated[], unknown_mandates[], balance_after,
+--   gespeichert; gesperrt wie die Transfer-Gegenkonten), plan_adjusted[], loan_payments_resplit[] (fn_loan_resplit), savings_plan_estimated[], unknown_mandates[], balance_after,
 --   nur Datei-Import (source file, sonst NULL): balance_at_period_end (Stand am period_end), after_period (Summe der
 --   Datei-Zeilen danach, 0 ohne solche; die App-Zahl des Nutzers enthaelt sie schon),
 --   outlook (= finance.fn_account_outlook, Deckungs-Vorschau bis zum naechsten Geldeingang),
@@ -73,7 +73,7 @@ DECLARE
     v_keys     INT[] := '{}';   v_linked INT[];   -- als Sparplan-Ausfuehrung verknuepfte Handeintraege
     v_key_id   INT;
     v_k        JSONB;
-    v_adjusted JSONB := '[]'::jsonb;
+    v_adjusted JSONB := '[]'::jsonb;  v_resplit JSONB := '[]';
     v_spe      JSONB := '[]'::jsonb;
     v_stmt     INT;
     v_redated  INT := 0;
@@ -226,6 +226,7 @@ BEGIN
                 RAISE EXCEPTION USING ERRCODE = 'FN001',
                     MESSAGE = COALESCE(v_m->>'label', v_m->>'name', 'payment') || ': ' || COALESCE(v_r->>'reason', 'booking refused');
             END IF;
+            IF (v_r->'loan_resplit'->>'count')::int > 0 THEN v_resplit := v_resplit || ((v_r->'loan_resplit') || jsonb_build_object('name', v_m->>'name')); END IF;
             v_ids := v_ids || ARRAY_REMOVE(ARRAY[NULLIF(v_r->>'transaction_id', '')::int, NULLIF(v_r->>'debit_tx_id', '')::int,
                                                  NULLIF(v_r->>'credit_tx_id', '')::int, NULLIF(v_r->>'buy_tx_id', '')::int], NULL);
             -- Transfer-Buchung (Ad-hoc fn_book_transfer bzw. Dauerauftrag ueber fn_book_recurring_transfer): Gruppe merken
@@ -495,7 +496,7 @@ BEGIN
         'redated_count', v_redated,
         'learned_keys', cardinality(v_keys),
         'learned_accounts', COALESCE(v_prep->'learned_accounts', '[]'::jsonb),
-        'plan_adjusted', v_adjusted,
+        'plan_adjusted', v_adjusted, 'loan_payments_resplit', v_resplit,
         'savings_plan_estimated', v_spe,
         'unknown_mandates', v_prep->'unknown_mandates',
         'balance_after', (SELECT balance FROM finance.account_balances WHERE account_id = v_acct),

@@ -22,7 +22,7 @@
 #                     idempotenten Reuse.
 #   2. Telegram-Basis: setMyCommands rollen-skopiert (aus dem core-`commands`-Block: Owner-Befehle via
 #                      {type:chat}, Default-Befehle via {type:default}; je Scope sofort per getMyCommands
-#                      verifiziert) + deleteWebhook (drop_pending_updates) — clean slate; Projekt-Profilbild,
+#                      verifiziert) + deleteWebhook (drop_pending_updates nur bei einem neuen Bot); Projekt-Profilbild,
 #                      wenn der Bot sicher noch keins hat. Den eigentlichen setWebhook mit secret_token
 #                      managt n8n selbst beim Aktivieren des Telegram-Trigger-Workflows; ein manueller
 #                      setWebhook hier wuerde von n8ns Aktivierung ueberschrieben.
@@ -303,10 +303,36 @@ _bot_profile_photo_remember() {
     warn "Bot-Profilbild: Merkzeile nicht geschrieben — ein später selbst gelöschtes Bild käme beim nächsten Update zurück."
 }
 
-# Telegram-Basis: rollen-skopiertes BotFather-Menue (aus dem core-`commands`-Block) + clean slate.
+# _ensure_app_secret <bot-token> — Pruef-Schluessel der Mini-App = HMAC_SHA256(key="WebAppData", msg=Bot-Token)
+#   (core.telegram.org/bots/webapps) nach core.app_secret (ACL wie core.backup_key). Bei jedem Install/Update neu
+#   abgeleitet (_wire_telegram, eigener Schritt, nicht am Menue haengend) -> ein Token-Wechsel greift
+#   sofort; geschrieben nur bei Aenderung. Token nur per stdin an openssl (printf = Builtin), der Schluessel nur per stdin
+#   an psql — nie im argv. Best-effort: Fehler -> warn (die App lehnt dann mit no_secret/bad_signature ab).
+#   Ergebnis APP_SECRET_CHANGED: 1 = angelegt oder geaendert, der Bot (oder sein Token) ist neu an dieser Installation; 0 = derselbe oder
+#   unklar. _wire_telegram verwirft nur bei 1 wartende Nachrichten.
+_ensure_app_secret() {
+  local token="$1" key out
+  APP_SECRET_CHANGED=0
+  need_cmd openssl || { warn "openssl fehlt -> Schlüssel der Übersicht nicht gesetzt."; return 0; }
+  key="$(printf '%s' "$token" | openssl dgst -sha256 -hmac 'WebAppData' -r 2>/dev/null | cut -c1-64)" || key=''
+  printf '%s' "$key" | grep -qE '^[0-9a-f]{64}$' || { warn "Schlüssel der Übersicht nicht ableitbar (openssl) — die Übersicht lehnt bis zum nächsten Update ab."; return 0; }
+  if out="$(printf "INSERT INTO core.app_secret (id, webapp_key) VALUES (TRUE, decode('%s', 'hex'))
+ON CONFLICT (id) DO UPDATE SET webapp_key = EXCLUDED.webapp_key, updated_at = now()
+WHERE core.app_secret.webapp_key IS DISTINCT FROM EXCLUDED.webapp_key
+RETURNING 'changed';\n" "$key" |
+     pg_su_psql -X -q -tA -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" 2>/dev/null)"; then
+    [ "$out" != changed ] || APP_SECRET_CHANGED=1
+    ok "Schlüssel der Übersicht (Mini-App) gesetzt."
+  else
+    warn "Schlüssel der Übersicht nicht gespeichert (DB) — die Übersicht lehnt bis zum nächsten Update ab."
+  fi
+  key=''
+}
+
+# Telegram-Basis: rollen-skopiertes BotFather-Menue (aus dem core-`commands`-Block) + alten Webhook loesen.
 # Den produktiven setWebhook (URL + secret_token) setzt n8n selbst, sobald der Telegram-Trigger-Workflow
 # aktiviert wird (deploy_workflows). Ein manueller setWebhook hier liefe ihm voraus und wuerde ueberschrieben
-# -> nur das Menue + drop_pending_updates. Den secret_token macht _ensure_ingress_id_key je Instanz geheim
+# -> nur das Menue + deleteWebhook. Den secret_token macht _ensure_ingress_id_key je Instanz geheim
 # (deploy_workflows leitet die ids ab).
 _wire_telegram() {
   [ -n "${TELEGRAM_BOT_TOKEN:-}" ] || { log "Kein TELEGRAM_BOT_TOKEN -> Telegram-Schritt uebersprungen."; return 0; }
@@ -323,14 +349,17 @@ _wire_telegram() {
   # Default /help via {type:default}); je Scope sofort per getMyCommands verifiziert.
   _set_bot_command_menus "$TELEGRAM_BOT_TOKEN"
 
-  # Clean slate: haengende Updates verwerfen. Loescht einen ggf. veralteten Webhook; n8n
-  # registriert ihn beim Trigger-Activate frisch (Webhook-Profil) bzw. Long-Polling kann
-  # dann getUpdates nutzen (Dev). drop_pending_updates verhindert eine Flut alter Nachrichten.
-  if tg_api_curl "$TELEGRAM_BOT_TOKEN" deleteWebhook -fsS --max-time 10 -X POST -H 'content-type: application/json' \
-       --data '{"drop_pending_updates":true}' >/dev/null 2>&1; then
-    ok "Telegram-Webhook-State bereinigt (drop_pending_updates)."
+  # Einen ggf. veralteten Webhook loesen; n8n registriert ihn beim Trigger-Activate frisch (Webhook-Profil) bzw. Long-Polling
+  # kann dann getUpdates nutzen (Dev). Wartende Nachrichten verwirft nur ein Bot, der neu an dieser Installation ist
+  # (APP_SECRET_CHANGED: Erstinstallation, Bot-Wechsel), sonst ginge verloren, was man waehrend eines Updates schreibt. Dazu gehoert
+  # typeVersion 1.2 des Telegram-Triggers (agent.orchestrator.ps1). Bricht ein Lauf vor diesem Aufruf ab oder scheitert er dreimal, bleiben sie auch beim neuen Bot.
+  local body='{}' done_note='was du dem Bot inzwischen schreibst, kommt an, sobald er wieder läuft'
+  if [ "${APP_SECRET_CHANGED:-0}" = 1 ]; then body='{"drop_pending_updates":true}'; done_note='Bot neu verbunden oder Schlüssel geändert: ältere, noch wartende Nachrichten wurden gelöscht'; fi
+  if tg_api_curl "$TELEGRAM_BOT_TOKEN" deleteWebhook -fsS --max-time 10 --retry 2 --retry-connrefused -X POST -H 'content-type: application/json' \
+       --data "$body" >/dev/null 2>&1; then
+    ok "Verbindung zu Telegram vorbereitet (${done_note})."
   else
-    warn "Telegram deleteWebhook fehlgeschlagen — unkritisch."
+    warn "Verbindung zu Telegram noch nicht vorbereitet. Der Bot wird in einem späteren Schritt neu angemeldet; klappt das nicht, steht es dort."
   fi
 }
 

@@ -3,7 +3,7 @@
 #
 # Prueft `lifeagents telegram relink` (Bot wieder mit dieser Installation verbinden) ueber die echte CLI-Vorlage gegen den
 # Mock tests/mock_telegram/server.js und die n8n-Attrappe fake_n8n_api.js: fremde Adresse -> Re-Publish -> Adresse stimmt;
-# schon verbunden -> nichts anfassen (ein Re-Publish verwirft wartende Nachrichten); Fehlerwege mit Klartext, nie der
+# schon verbunden -> nichts anfassen (ein Re-Publish naehme den Bot kurz vom Netz); Fehlerwege mit Klartext, nie der
 # Schluessel; doctor nennt den Befehl.
 #
 # Usage: bash relink_cases.sh <root> <port>     (<port> = Mock-Telegram, <port>+1 = n8n-Attrappe)
@@ -52,7 +52,7 @@ has 'fremde Adresse: Klartext nennt die Domain' 'home.example.test' "$OUT"
 hasnt 'fremde Adresse: kein Bot-Schluessel in der Ausgabe' 'MARKERTOKEN' "$OUT"
 hasnt 'fremde Adresse: kein n8n-Schluessel in der Ausgabe' 'apikey-marker' "$OUT"
 
-# 2) Schon verbunden: nichts anfassen (ein Re-Publish verwirft wartende Nachrichten).
+# 2) Schon verbunden: nichts anfassen (ein Re-Publish naehme den Bot kurz vom Netz).
 before="$(n8n_calls)"
 run "$PORT" env
 eq 'schon verbunden: Exit 0' 0 "$RC"

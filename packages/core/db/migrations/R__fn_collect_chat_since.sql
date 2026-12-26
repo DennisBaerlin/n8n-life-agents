@@ -20,7 +20,12 @@
 --     * Owner-Text endet vor dem Wechsel-Block des Orchestrators (Kennung v_switch, Gegenstueck in
 --       packages/core/build/workflows/agent.orchestrator.ps1 New-AgentCall): die angehaengte Antwort des
 --       vorigen Agenten ist kein Owner-Text; content = nur der Satz davor, ohne Satz faellt die Zeile weg
---     * nicht-leerer message->'data'->>'content'
+--     * nicht-leerer message->>'content' (n8n legt type und content nebeneinander oben ab)
+--     * der Satz steht wortgleich als human-Zeile derselben Session beim Verteiler ('Agent input' geht an beide). Nur so ist er
+--       belegt vom Owner: Fach-Agenten speichern auch feste Auftraege (Knoepfe, Handoff, Abgabe-Netz) als human-Zeile.
+--       '[Proactive message]' (agent.fn_note_proactive_turn) steht in beiden und faellt darum eigens weg. Keine
+--       Verteiler-Tabelle -> nichts
+--     * Anhang-Marker und der Ersatz-Satz fuer eine Datei ohne Bildunterschrift werden entfernt; bleibt nichts, faellt die Zeile weg
 --     * session_id = Owner-Chat (schliesst auch Harness-/Test-Sessions 'test%' aus)
 --   Tests: tests/db/core/test_fn_collect_chat_since.sql
 -- ============================================================
@@ -38,9 +43,11 @@ DECLARE
     -- Gegenstueck: Block-Anfang in agent.orchestrator.ps1 (New-AgentCall). Beide Seiten pruefen denselben Text:
     -- real_ingress ri110 (expect_task_contains) und test_fn_collect_chat_since.
     v_switch  text := E'\n\n[System context, not written by the user';
+    -- Gegenstueck: 'Chat message normalization photo/document' und Get-NoCaptionJs in agent.orchestrator.ps1.
+    v_file    text := '^Der Nutzer hat (ein Foto|ein Dokument|mehrere Dateien) ohne Bildunterschrift gesendet\.| ?\[attachment file_id=[^]]*\]';
 BEGIN
-    IF v_owner IS NULL THEN
-        RETURN;   -- Owner nicht gepairt -> keine Owner-Nachrichten identifizierbar (fail-closed)
+    IF v_owner IS NULL OR to_regclass('agent.orchestrator_chat_memory') IS NULL THEN
+        RETURN;   -- Owner nicht gepairt bzw. kein Verteiler-Gedaechtnis -> keine Owner-Nachrichten identifizierbar (fail-closed)
     END IF;
 
     FOR v_tbl IN
@@ -53,16 +60,16 @@ BEGIN
         SELECT w.last_seen_id INTO v_wm FROM agent.guide_learn_watermark w WHERE w.agent_name = v_a;
 
         RETURN QUERY EXECUTE format($q$
-            SELECT %L::text AS agent_name,
-                   m.id::bigint AS source_id,
-                   split_part(m.message->'data'->>'content', %L, 1) AS content
-            FROM agent.%I m
-            WHERE m.id > %s
-              AND m.session_id = %L
-              AND m.message->>'type' = 'human'
-              AND split_part(COALESCE(m.message->'data'->>'content', ''), %L, 1) <> ''
-            ORDER BY m.id
-        $q$, v_a, v_switch, v_tbl, COALESCE(v_wm, 0), v_owner, v_switch);
+            SELECT %L::text AS agent_name, x.id AS source_id, y.words AS content
+            FROM (SELECT m.id::bigint AS id, split_part(m.message->>'content', %L, 1) AS said
+                    FROM agent.%I m
+                   WHERE m.id > %s AND m.session_id = %L AND m.message->>'type' = 'human') x
+            CROSS JOIN LATERAL (SELECT btrim(regexp_replace(x.said, %L, '', 'g')) AS words) y
+            WHERE y.words NOT IN ('', '[Proactive message]')
+              AND EXISTS (SELECT 1 FROM agent.orchestrator_chat_memory o
+                           WHERE o.session_id = %L AND o.message->>'type' = 'human' AND o.message->>'content' = x.said)
+            ORDER BY x.id
+        $q$, v_a, v_switch, v_tbl, COALESCE(v_wm, 0), v_owner, v_file, v_owner);
     END LOOP;
 END;
 $$;

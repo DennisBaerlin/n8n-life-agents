@@ -889,27 +889,6 @@ _sync_bot_username() {
   return 0
 }
 
-# _ensure_app_secret <bot-token> — Pruef-Schluessel der Mini-App = HMAC_SHA256(key="WebAppData", msg=Bot-Token)
-#   (core.telegram.org/bots/webapps) nach core.app_secret (ACL wie core.backup_key). Bei jedem Install/Update neu
-#   abgeleitet (bootstrap_owner._wire_telegram, eigener Schritt, nicht am Menue haengend) -> ein Token-Wechsel greift
-#   sofort; geschrieben nur bei Aenderung. Token nur per stdin an openssl (printf = Builtin), der Schluessel nur per stdin
-#   an psql — nie im argv. Best-effort: Fehler -> warn (die App lehnt dann mit no_secret/bad_signature ab).
-_ensure_app_secret() {
-  local token="$1" key
-  need_cmd openssl || { warn "openssl fehlt -> Schlüssel der Übersicht nicht gesetzt."; return 0; }
-  key="$(printf '%s' "$token" | openssl dgst -sha256 -hmac 'WebAppData' -r 2>/dev/null | cut -c1-64)" || key=''
-  printf '%s' "$key" | grep -qE '^[0-9a-f]{64}$' || { warn "Schlüssel der Übersicht nicht ableitbar (openssl) — die Übersicht lehnt bis zum nächsten Update ab."; return 0; }
-  if printf "INSERT INTO core.app_secret (id, webapp_key) VALUES (TRUE, decode('%s', 'hex'))
-ON CONFLICT (id) DO UPDATE SET webapp_key = EXCLUDED.webapp_key, updated_at = now()
-WHERE core.app_secret.webapp_key IS DISTINCT FROM EXCLUDED.webapp_key;\n" "$key" |
-     pg_su_psql -X -q -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" >/dev/null 2>&1; then
-    ok "Schlüssel der Übersicht (Mini-App) gesetzt."
-  else
-    warn "Schlüssel der Übersicht nicht gespeichert (DB) — die Übersicht lehnt bis zum nächsten Update ab."
-  fi
-  key=''
-}
-
 # _tg_set_menu_button <bot-token> <body-json> — ein setChatMenuButton. Der Body traegt die je Instanz geheime App-Adresse
 #   -> URL und Body nur ueber die curl-Config auf stdin (curl_cfg/curl_secret), nie im argv (/proc/<pid>/cmdline).
 _tg_set_menu_button() {

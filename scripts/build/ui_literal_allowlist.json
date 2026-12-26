@@ -14,6 +14,12 @@
                       "reason":  "data:code (Sticker-Ausdruck hallo = Datei-/Code-Name <set>_hallo, kein Nutzertext)"
                   },
                   {
+                      "where":  "packages/core/db/migrations/R__fn_collect_chat_since.sql",
+                      "literal":  "^Der Nutzer hat (ein Foto|ein Dokument|mehrere Dateien) ohne Bildunterschrift gesendet\\.| ?\\[attachment file_id=[^]]*\\]",
+                      "count":  1,
+                      "reason":  "model:suchmuster (entfernt genau die Ersatz-Saetze der Router-Eingabe, bevor der Text ans Lern-Modell geht; nie gesendet)"
+                  },
+                  {
                       "where":  "packages/core/db/migrations/R__fn_smalltalk_kind.sql",
                       "literal":  "danke",
                       "count":  1,

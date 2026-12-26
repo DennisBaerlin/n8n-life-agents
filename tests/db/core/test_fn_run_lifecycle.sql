@@ -2,6 +2,7 @@
 -- Läufe des Dienstes provisioning/kern: agent.fn_run_start / fn_run_step / fn_run_finish und die Gesetze der Tabellen agent.runs, agent.run_steps.
 -- Invarianten:
 --   * Absender aus agent.fn_resolve_sender; Fremder und Test-Sentinel ohne Person, in der Sprache des Owners; Zeitplan ohne Absender
+--   * eigene Kennung: derselbe Auftrag legt keine zweite Zeile an, ein anderer wird abgelehnt (zwei Starts zugleich: test_fn_run_collect.sql)
 --   * Tiefe höchstens 1; Eltern-Lauf muss laufen und denselben Chat haben; ein offener Unter-Lauf zur Zeit
 --   * Schritte zählen lückenlos; write_finished geht hier nie; auf einem beendeten Lauf kein Schritt
 --   * Beenden leert den Zwischenstand; failed schließt offene Karten und löst die Sperre, done nicht; offener Unter-Lauf hält auf
@@ -16,7 +17,8 @@ ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = exclude
 
 DO $$
 DECLARE
-  r jsonb; v_root uuid; v_child uuid; v_id uuid; v_token text; v_row agent.runs%ROWTYPE;
+  r jsonb; v_root uuid; v_child uuid; v_id uuid; v_token text; v_row agent.runs%ROWTYPE; v_other jsonb;
+  v_own CONSTANT jsonb := '{"kind":"agent","name":"demo_agent","chat_id":"900501","task":"Eigene Kennung"}';
   v_card jsonb := jsonb_build_object('stage', 'owner', 'approver_uid', '900501', 'origin_chat_id', '900501', 'card_chat_id', '900501',
     'choices', '["a","e","d"]'::jsonb, 'ttl_minutes', 10, 'resume_url', 'http://127.0.0.1:1/hitl/wake?run=x');
 BEGIN
@@ -39,6 +41,25 @@ BEGIN
   r := agent.fn_run_start('{"kind":"cron","name":"career.refresh_market_signals"}');
   IF r->'sender' IS DISTINCT FROM 'null'::jsonb OR (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL start [Zeitplan: %]', r; END IF;
   RAISE NOTICE 'PASS start [Owner, Mitglied, Fremder, Sentinel, Zeitplan]';
+
+  -- ---------- start: eigene Kennung ----------
+  IF r->>'existing' IS DISTINCT FROM 'false' OR r->>'fresh' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'FAIL Kennung [ohne eigene: %]', r; END IF;
+  v_id := gen_random_uuid();
+  r := agent.fn_run_start(v_own || jsonb_build_object('run_id', v_id));
+  IF r IS DISTINCT FROM jsonb_build_object('ok', true, 'existing', false, 'fresh', true, 'run_id', v_id, 'depth', 0, 'sender', agent.fn_run_sender('900501')) THEN RAISE EXCEPTION 'FAIL Kennung [neu: %]', r; END IF;
+  r := agent.fn_run_start(v_own || jsonb_build_object('run_id', v_id, 'deliver', 'poll'));
+  IF r IS DISTINCT FROM jsonb_build_object('ok', true, 'existing', true, 'fresh', true, 'run_id', v_id, 'depth', 0, 'sender', agent.fn_run_sender('900501')) THEN RAISE EXCEPTION 'FAIL Kennung [wiederholt: %]', r; END IF;
+  FOR v_other IN SELECT * FROM jsonb_array_elements(jsonb_build_array('{"task":"anders"}'::jsonb, '{"chat_id":"900502"}'::jsonb, '{"name":"demo_router"}'::jsonb, '{"deliver":"telegram"}'::jsonb,
+      jsonb_build_object('chat_id', '900502', 'parent_run_id', v_root))) LOOP
+    r := agent.fn_run_start(v_own || jsonb_build_object('run_id', v_id) || v_other);
+    IF r IS DISTINCT FROM '{"ok":false,"reason":"run_id_conflict"}'::jsonb THEN RAISE EXCEPTION 'FAIL Kennung [%: %]', v_other, r; END IF;
+  END LOOP;
+  PERFORM agent.fn_run_step(jsonb_build_object('run_id', v_id, 'kind', 'model'));
+  IF agent.fn_run_start(v_own || jsonb_build_object('run_id', v_id))->>'fresh' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'FAIL Kennung [frisch trotz Schritt]'; END IF;
+  UPDATE agent.runs SET last_seq = 0, state = 'done', finished_at = now() WHERE run_id = v_id;
+  r := agent.fn_run_start(v_own || jsonb_build_object('run_id', v_id));
+  IF r->>'fresh' IS DISTINCT FROM 'false' OR r->>'existing' IS DISTINCT FROM 'true' OR (SELECT count(*) FROM agent.runs WHERE task = v_own->>'task') <> 1 THEN RAISE EXCEPTION 'FAIL Kennung [beendet: %]', r; END IF;
+  RAISE NOTICE 'PASS Kennung [neu, wiederholt, frisch nur ohne Schritt und laufend, anderer Auftrag abgelehnt]';
 
   -- ---------- start: Unter-Lauf und Tiefe ----------
   r := agent.fn_run_start(jsonb_build_object('kind', 'agent', 'name', 'demo_agent', 'chat_id', '900502', 'parent_run_id', v_root));

@@ -1893,6 +1893,16 @@
 - jsonb-Keys: --
 - Dekodiert die Tage-Listen aus fn_resolve_plan_schedule (schedule_days_of_month, calendar) fuer die Writes; die eine Umwandlung, nicht je Write ein eigener ARRAY(SELECT jsonb_array_elements_text(...)::smallint)-Ausdruck. Eingabe: p (jsonb-Array von Zahlen). Rueckgabe: smallint[]; JSON null oder kein Array -> NULL.
 
+## core.fn_kern_alarm_note
+- `core.fn_kern_alarm_note(p jsonb) -> jsonb`
+- jsonb-Keys: chat_id, code, lang
+- core.fn_kern_alarm_note(p) — Meldung an den Owner, wenn n8n den Dienst provisioning/kern nicht erreicht Eingabe p: {code (z. B. kern_unreachable, unknown_agent), chat_id (Chat der Anfrage; test_*: keine Meldung)}. Rückgabe {ok:true, messages:[{chat_id, text, buttons:[]}]} für core.sub_send_messages; leer, wenn derselbe Code in den letzten runtime.alarm_repeat_s Sekunden schon gemeldet wurde (core.fn_should_notify) oder der Owner keinen Chat hat. Ein code, der kein Code ist, heißt unknown. Aufbau wie src/error_notify.ts des Dienstes, in Owner-Sprache; Uhrzeit in der Sitzungs-Zeitzone. Seiteneffekt: core.notification_state (source kern). Tests: tests/db/core/test_fn_kern_alarm_note.sql
+
+## core.fn_kern_status
+- `core.fn_kern_status(p jsonb) -> jsonb`
+- jsonb-Keys: keys
+- core.fn_kern_status(p) (READ-ONLY) — Stand der Zeitpläne und Läufe des Dienstes provisioning/kern für `doctor` Eingabe p: {keys: [{key: <pkg>.<cron>, enable_key}, …]}, so wie /health des Dienstes sie unter cron_keys nennt: Der Schalter heißt nicht immer wie der Zeitplan. enable_key null = kein Schalter, der Zeitplan läuft immer. Rückgabe {ok:true, crons:[{key, last_due_at, finished_at, ok, error_code, enabled, package_active}] (in der Reihenfolge von keys), failed_recent (gescheitert in den letzten runtime.failed_window_s Sekunden), running_over_1h, waiting (Zahlen)}. enabled liest cron_enable.<enable_key> so, wie der Dienst es vor jedem Lauf tut (src/scheduler.ts, gateOpen): null = kein Schalter, eine fehlende Einstellung zählt als aus. Nie beansprucht: Zeitpunkte und ok sind null. Die Zahlen zählen Wurzeln: Eine Anfrage mit Unter-Lauf zählt einmal. Tests: tests/db/core/test_fn_kern_status.sql
+
 ## finance.fn_liability_register (READ, STABLE — Provider-Lesefenster fuers Nachlass-Register)
 - `finance.fn_liability_register() -> jsonb`
 - jsonb-Keys: --
@@ -3105,6 +3115,13 @@
 - jsonb-Keys: abort, choice, claim_id, kind, messages, outcome, run_id, stage
 - agent.fn_run_claim_resume(p) — eine wartende Kette genau einmal zum Weitermachen übernehmen Eingabe p: {run_id (unterste Ebene), abort? (Karte konnte nicht gesendet werden: nicht auf sie warten), claim_id? (eigene uuid des Aufrufers, für agent.fn_run_recover, falls die Bestätigung verloren geht)}. Rückgabe {ok:true, frames (oberste Ebene zuerst: run_id, agent, depth, task, snapshot, history, notes, pending), card:{outcome, choice, messages, stage}, sender (agent.fn_run_sender), deliver (der Wurzel)} | {ok:false, reason:'not_waiting' (jemand anders war schneller) | 'card_open'}. Setzt die ganze Kette auf running und schließt die Karte (agent.fn_close_hitl_card) in derselben Transaktion: Genau ein Aufruf bekommt die Wahl. abort gibt nie frei, es zählt allein die vermerkte Wahl. Karte nicht mehr vorhanden: outcome expired. RAISE, wenn run_id auf einen Unter-Agenten wartet statt auf eine Karte. Seiteneffekt: UPDATE agent.runs (pending geleert) und agent.hitl_cards; Sperren Eltern vor Kind, dann Karte. Tests: tests/db/core/test_fn_run_park.sql
 
+## agent.fn_run_collect
+- `agent.fn_run_answer(p_run agent.runs) -> text`
+- `agent.fn_run_collect(p jsonb) -> jsonb`
+- `agent.fn_run_take_uncollected(p jsonb) -> jsonb`
+- jsonb-Keys: area_all_skipped, area_completed_now, lang, lost, person_id, run_id, saved
+- agent.fn_run_collect(p) — die Antwort eines Laufs abholen, den n8n an den Dienst provisioning/kern gegeben hat (deliver poll) Eingabe p: {run_id, lost? (n8n gibt auf, weil der Dienst nicht antwortet)}. Rückgabe {ok:true, final:false, state (running|waiting)} | {ok:true, final:true, state, output, error (Code oder null), events:[{package, area_all_skipped}]} | {ok:false, reason:'not_found'} (keine Wurzel mit deliver poll, auch bei einer Kennung, die keine UUID ist). Beim Ende vermerkt sie collected_by caller: Dann spricht n8n, nicht der Dienst. Hat der Dienst schon gesendet, ist output NO_REPLY. lost bei einem offenen Lauf liefert den Text nach dem Stand der Datenbank mit error kern_unreachable; ein rechnender Lauf wird als lost vermerkt (der Dienst darf später noch eine Neuigkeit senden), ein wartender nicht. Wiederholt: dieselbe Rückgabe. Seiteneffekt: UPDATE agent.runs. Tests: tests/db/core/test_fn_run_collect.sql agent.fn_run_take_uncollected(p) — Antworten, die niemand abgeholt hat, für das Senden durch den Dienst vergeben Eingabe p: {}. Rückgabe {ok:true, runs:[{run_id, chat_id, lang, output, failed}]}, älteste zuerst. Ende vor runtime.uncollected_after_s bis runtime.uncollected_until_s Sekunden, echter Chat, der noch derselben Person gehört. Nach lost nur eine Neuigkeit: Antwort fertig oder danach noch etwas gespeichert. Vermerkt collected_by kern vor dem Senden, jede Antwort geht also höchstens einmal hinaus. Seiteneffekt: UPDATE agent.runs. agent.fn_run_answer(p_run) — Text eines Laufs für den Nutzer: output bei done, sonst ein fester Satz nach agent.fn_run_saved
+
 ## agent.fn_run_finish
 - `agent.fn_run_finish(p jsonb) -> jsonb`
 - jsonb-Keys: error_code, output, run_id, state
@@ -3138,7 +3155,7 @@
 ## agent.fn_run_recover
 - `agent.fn_run_recover(p jsonb) -> jsonb`
 - jsonb-Keys: claim_id, lang, run_id, saved
-- agent.fn_run_recover(p) — abgebrochene Läufe abschließen und sagen, was gespeichert wurde Eingabe p: {run_id?, claim_id?}. Ohne run_id beim Start des Dienstes: jeder Lauf in running (es gibt nur einen Dienst, also arbeitet keiner mehr daran). Mit run_id: nur die Kette dieses Laufs, wenn die Datenbank beim Beenden weg war. Mit claim_id dazu: nur wenn genau diese Übernahme (agent.fn_run_claim_resume) die Kette hält, sonst failed 0. Eine andere Übernahme arbeitet noch daran. Rückgabe {ok:true, failed (Zahl), messages:[{chat_id, text}]}. Jeder Lauf wird failed mit error_code interrupted (Kinder zuerst, Karten und Sperren räumt agent.fn_run_finish). Wartende Läufe bleiben: Sie machen nach dem Tipp weiter. Eine Meldung je Wurzel mit numerischem Chat, in der Sprache des Empfängers, nach agent.fn_run_saved: core.run.interrupted (nichts gespeichert), core.run.interrupted_saved, core.run.interrupted_partly. Senden muss sie der Aufrufer. Seiteneffekt: UPDATE agent.runs, agent.hitl_cards, agent.hitl_pending. Wiederholt: keine zweite Meldung. Tests: tests/db/core/test_fn_run_recover.sql
+- agent.fn_run_recover(p) — abgebrochene Läufe abschließen und sagen, was gespeichert wurde Eingabe p: {run_id?, claim_id?}. Ohne run_id beim Start des Dienstes: jeder Lauf in running (es gibt nur einen Dienst, also arbeitet keiner mehr daran). Mit run_id: nur die Kette dieses Laufs, wenn die Datenbank beim Beenden weg war. Mit claim_id dazu: nur wenn genau diese Übernahme (agent.fn_run_claim_resume) die Kette hält, sonst failed 0. Eine andere Übernahme arbeitet noch daran. Rückgabe {ok:true, failed (Zahl), messages:[{chat_id, text}]}. Jeder Lauf wird failed mit error_code interrupted (Kinder zuerst, Karten und Sperren räumt agent.fn_run_finish). Wartende Läufe bleiben: Sie machen nach dem Tipp weiter. Eine Meldung je Wurzel mit deliver telegram und numerischem Chat, in der Sprache des Empfängers, nach agent.fn_run_saved: core.run.interrupted (nichts gespeichert), core.run.interrupted_saved, core.run.interrupted_partly. Senden muss sie der Aufrufer. Bei deliver poll keine: Dort sagt es agent.fn_run_collect bzw. agent.fn_run_take_uncollected. Seiteneffekt: UPDATE agent.runs, agent.hitl_cards, agent.hitl_pending. Wiederholt: keine zweite Meldung. Tests: tests/db/core/test_fn_run_recover.sql
 
 ## agent.fn_run_saved
 - `agent.fn_run_chain(p_run uuid) -> TABLE (run_id uuid, depth smallint)`
@@ -3154,8 +3171,8 @@
 ## agent.fn_run_start
 - `agent.fn_run_sender(p_chat text) -> jsonb`
 - `agent.fn_run_start(p jsonb) -> jsonb`
-- jsonb-Keys: chat_id, deliver, kind, lang, name, parent_run_id, person_id, role, task
-- agent.fn_run_start(p) — Lauf des Dienstes provisioning/kern anlegen Eingabe p: {kind (agent|cron), name, chat_id (Pflicht bei agent), task?, parent_run_id?, deliver? (telegram|poll, Standard poll)}. Rückgabe {ok:true, run_id, depth, sender:{chat_id, person_id, role, is_owner, lang}} | {ok:false, reason:'max_call_depth'}. depth = Eltern-Lauf + 1; ab 2 abgelehnt (ein Fach-Agent ruft keinen weiteren Agenten). Der Eltern-Lauf muss running sein und denselben chat_id haben, sonst RAISE (Bau-Fehler). Ein zweiter offener Unter-Lauf scheitert am Index runs_one_open_child. sender kommt aus agent.fn_run_sender, nie aus der Anfrage; bei einem Zeitplan null. Seiteneffekt: INSERT agent.runs, sperrt die Zeile des Eltern-Laufs. Tests: tests/db/core/test_fn_run_lifecycle.sql agent.fn_run_sender(p_chat) — Absender eines Laufs: Person, Rolle, Owner ja/nein, Sprache fester Texte Unbekannter Chat und Test-Sentinel (test_*): person_id und role null, is_owner false, Sprache des Owners. NULL -> NULL.
+- jsonb-Keys: chat_id, deliver, kind, lang, name, parent_run_id, person_id, role, run_id, task
+- agent.fn_run_start(p) — Lauf des Dienstes provisioning/kern anlegen Eingabe p: {kind (agent|cron), name, chat_id (Pflicht bei agent), task?, parent_run_id?, deliver? (telegram|poll, Standard poll), run_id? (Kennung vom Aufrufer, macht den Start wiederholbar)}. Rückgabe {ok:true, run_id, depth, sender:{chat_id, person_id, role, is_owner, lang}, existing, fresh} | {ok:false, reason:'max_call_depth'|'run_id_conflict'}. Gibt es die eigene Kennung schon mit demselben Auftrag (kind, name, chat_id, task, deliver, ohne Eltern-Lauf), entsteht keine zweite Zeile: existing true, fresh = läuft und hat noch keinen Schritt. Jeder andere Auftrag unter dieser Kennung: run_id_conflict. depth = Eltern-Lauf + 1; ab 2 abgelehnt (ein Fach-Agent ruft keinen weiteren Agenten). Der Eltern-Lauf muss running sein und denselben chat_id haben, sonst RAISE (Bau-Fehler). Ein zweiter offener Unter-Lauf scheitert am Index runs_one_open_child. sender kommt aus agent.fn_run_sender, nie aus der Anfrage; bei einem Zeitplan null. Seiteneffekt: INSERT agent.runs, sperrt die Zeile des Eltern-Laufs. Tests: tests/db/core/test_fn_run_lifecycle.sql agent.fn_run_sender(p_chat) — Absender eines Laufs: Person, Rolle, Owner ja/nein, Sprache fester Texte Unbekannter Chat und Test-Sentinel (test_*): person_id und role null, is_owner false, Sprache des Owners. NULL -> NULL.
 
 ## agent.fn_run_step
 - `agent.fn_run_step(p jsonb) -> jsonb`
@@ -3244,8 +3261,8 @@
 
 ## core.fn_schedule_sync
 - `core.fn_schedule_sync(p jsonb) -> jsonb`
-- jsonb-Keys: keys
-- core.fn_schedule_sync(p) — neue Zeitpläne des Dienstes provisioning/kern anmelden Eingabe p: {keys: [<pkg>.<cron>, …]}. Rückgabe {ok:true, added (Zahl der neuen)}. Ein neuer Zeitplan bekommt last_due_at = now(): Er beginnt jetzt und holt nichts nach. Bekannte bleiben unverändert, keiner wird gelöscht (ein abgeschalteter behält seinen Stand). Seiteneffekt: INSERT core.schedule_state. Tests: tests/db/core/test_fn_schedule_state.sql
+- jsonb-Keys: keys, takeover
+- core.fn_schedule_sync(p) — neue Zeitpläne des Dienstes provisioning/kern anmelden Eingabe p: {keys: [<pkg>.<cron>, …], takeover? (Standard false)}. Rückgabe {ok:true, added (Zahl der neuen)}, mit takeover {ok:true, taken (Zahl aller)}. Ein neuer Zeitplan bekommt last_due_at = now(): Er beginnt jetzt und holt nichts nach. Bekannte bleiben unverändert, keiner wird gelöscht (ein abgeschalteter behält seinen Stand). takeover = der Dienst übernimmt die Zeitpläne aus n8n: Auch ein bekannter rückt auf jetzt vor, sonst wiederholte er, was n8n eben ausgeführt hat; eine spätere Zeit bleibt, das letzte Ergebnis auch. Seiteneffekt: INSERT/UPDATE core.schedule_state. Tests: tests/db/core/test_fn_schedule_state.sql
 
 ## finance.fn_sell_real_estate (ATOMIC WRITE) -- Verkauf einer Immobilie buchen
 - `finance.fn_sell_real_estate(p jsonb) -> jsonb`

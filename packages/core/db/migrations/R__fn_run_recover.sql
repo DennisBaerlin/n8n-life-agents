@@ -6,8 +6,9 @@
 --     Übernahme arbeitet noch daran.
 --   Rückgabe {ok:true, failed (Zahl), messages:[{chat_id, text}]}. Jeder Lauf wird failed mit error_code interrupted (Kinder zuerst,
 --   Karten und Sperren räumt agent.fn_run_finish). Wartende Läufe bleiben: Sie machen nach dem Tipp weiter.
---   Eine Meldung je Wurzel mit numerischem Chat, in der Sprache des Empfängers, nach agent.fn_run_saved: core.run.interrupted (nichts
---   gespeichert), core.run.interrupted_saved, core.run.interrupted_partly. Senden muss sie der Aufrufer.
+--   Eine Meldung je Wurzel mit deliver telegram und numerischem Chat, in der Sprache des Empfängers, nach agent.fn_run_saved:
+--   core.run.interrupted (nichts gespeichert), core.run.interrupted_saved, core.run.interrupted_partly. Senden muss sie der Aufrufer.
+--   Bei deliver poll keine: Dort sagt es agent.fn_run_collect bzw. agent.fn_run_take_uncollected.
 --   Seiteneffekt: UPDATE agent.runs, agent.hitl_cards, agent.hitl_pending. Wiederholt: keine zweite Meldung.
 --   Tests: tests/db/core/test_fn_run_recover.sql
 -- ============================================================
@@ -47,7 +48,7 @@ BEGIN
                agent.fn_run_sender(r.chat_id)->>'lang')) ORDER BY r.started_at, r.run_id), '[]'::jsonb)
       INTO v_msgs
       FROM agent.runs r
-     WHERE r.run_id = ANY (v_ids) AND r.parent_run_id IS NULL AND r.chat_id ~ '^[0-9]+$';
+     WHERE r.run_id = ANY (v_ids) AND r.parent_run_id IS NULL AND r.deliver = 'telegram' AND r.chat_id ~ '^[0-9]+$';
     RETURN jsonb_build_object('ok', true, 'failed', COALESCE(cardinality(v_ids), 0), 'messages', v_msgs);
 END;
 $$;

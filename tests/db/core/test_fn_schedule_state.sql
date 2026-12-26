@@ -2,6 +2,7 @@
 -- Termine der Zeitpläne: core.fn_schedule_sync / fn_schedule_claim / fn_schedule_finish und das Gesetz „last_due_at geht nie zurück“.
 -- Invarianten:
 --   * ein neuer Zeitplan beginnt jetzt; bekannte behalten ihren Stand
+--   * eine Übernahme aus n8n (takeover) beginnt jetzt, auch bei bekanntem Stand, und holt nichts nach
 --   * ein Termin wird höchstens einmal vergeben; zu früh, zu spät und unbekannt haben je einen eigenen Grund; Frist aus der Einstellung
 --   * das Ergebnis gehört zum beanspruchten Termin; ein überholter Lauf überschreibt nichts
 -- BEGIN...ROLLBACK -> kein Residual-State.
@@ -28,6 +29,16 @@ BEGIN
   BEGIN PERFORM core.fn_schedule_sync('{}'); RAISE EXCEPTION 'FAIL sync [ohne keys]'; EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
   BEGIN PERFORM core.fn_schedule_sync('{"keys":["ohne_paket"]}'); RAISE EXCEPTION 'FAIL sync [Schlüssel ohne Paket]'; EXCEPTION WHEN check_violation THEN NULL; END;
   RAISE NOTICE 'PASS sync [neu beginnt jetzt, bekannt bleibt]';
+
+  -- ---------- takeover ----------
+  INSERT INTO core.schedule_state (key, last_due_at, claimed_at, finished_at, ok) VALUES
+    ('zz.old', now() - interval '1 day', now() - interval '1 day', now() - interval '1 day', true), ('zz.later', now() + interval '1 hour', NULL, NULL, NULL);
+  r := core.fn_schedule_sync('{"keys":["zz.new","zz.old","zz.later","zz.new"],"takeover":true}');
+  IF r IS DISTINCT FROM '{"ok":true,"taken":3}'::jsonb OR (SELECT jsonb_object_agg(key, last_due_at) FROM core.schedule_state WHERE key IN ('zz.new', 'zz.old', 'zz.later'))
+     IS DISTINCT FROM jsonb_build_object('zz.new', now(), 'zz.old', now(), 'zz.later', now() + interval '1 hour') THEN RAISE EXCEPTION 'FAIL takeover [%]', r; END IF;
+  IF NOT EXISTS (SELECT 1 FROM core.schedule_state WHERE key = 'zz.old' AND ok AND finished_at = now() - interval '1 day') THEN RAISE EXCEPTION 'FAIL takeover [letztes Ergebnis verloren]'; END IF;
+  IF core.fn_schedule_claim(jsonb_build_object('key', 'zz.old', 'due_at', v_due))->>'reason' IS DISTINCT FROM 'already' THEN RAISE EXCEPTION 'FAIL takeover [Termin davor läuft noch einmal]'; END IF;
+  RAISE NOTICE 'PASS takeover [neu und bekannt beginnen jetzt, spätere Zeit bleibt, nichts wird nachgeholt]';
 
   -- ---------- claim: Gründe ----------
   IF core.fn_schedule_claim(jsonb_build_object('key', 'zz.fremd', 'due_at', v_due)) IS DISTINCT FROM '{"ok":true,"claimed":false,"reason":"unknown_key"}'::jsonb THEN RAISE EXCEPTION 'FAIL claim [unknown_key]'; END IF;

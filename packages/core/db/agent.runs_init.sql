@@ -9,6 +9,7 @@
 --   write_finished in derselben Transaktion wie die Änderung (core.fn_run_write_finished). Damit weiß die Datenbank immer, ob
 --   gespeichert wurde. run_steps_one_write ist das Gesetz „ein Ja, ein Schreibvorgang“.
 -- Lebenslauf: running -> waiting (agent.fn_run_park) -> running (agent.fn_run_claim_resume) -> done | failed | expired (agent.fn_run_finish).
+-- Abholen (deliver poll): Genau einer spricht. agent.fn_run_collect vermerkt caller, agent.fn_run_take_uncollected kern.
 -- Inhalte (task, output, notes, run_steps.content) leert agent.fn_run_prune nach runtime.run_content_days; Kennungen, Zahlen und
 --   Zeitpunkte bleiben dauerhaft.
 -- card_token ohne CHECK „wartender Schreib-Lauf hat eine Karte“: agent.fn_open_hitl_card löscht alte Karten; ein solcher CHECK hielte
@@ -56,11 +57,17 @@ CREATE TABLE IF NOT EXISTS agent.runs (
     CONSTRAINT runs_finished_clean CHECK (finished_at IS NULL OR (snapshot IS NULL AND history IS NULL))
 );
 ALTER TABLE agent.runs ADD COLUMN IF NOT EXISTS claim_id uuid;
+ALTER TABLE agent.runs ADD COLUMN IF NOT EXISTS collected_at timestamptz;   -- Ende ist beim Nutzer oder unterwegs dorthin
+ALTER TABLE agent.runs ADD COLUMN IF NOT EXISTS collected_by text;          -- caller (hat abgeholt), kern (hat selbst gesendet), lost (n8n gab auf, der Lauf rechnete noch)
+ALTER TABLE agent.runs DROP CONSTRAINT IF EXISTS runs_collected_pair;
+ALTER TABLE agent.runs ADD CONSTRAINT runs_collected_pair CHECK ((collected_at IS NULL) = (collected_by IS NULL) AND (collected_by IS NULL OR collected_by IN ('caller', 'kern', 'lost')));
 CREATE UNIQUE INDEX IF NOT EXISTS runs_one_run_per_card ON agent.runs (card_token) WHERE card_token IS NOT NULL;
 -- Ein offener Unter-Lauf zur Zeit (passt zu disable_parallel_tool_use).
 CREATE UNIQUE INDEX IF NOT EXISTS runs_one_open_child ON agent.runs (parent_run_id) WHERE state IN ('running', 'waiting');
 CREATE INDEX IF NOT EXISTS runs_open_idx ON agent.runs (state) WHERE state IN ('running', 'waiting');
 CREATE INDEX IF NOT EXISTS runs_started_idx ON agent.runs (started_at);
+CREATE INDEX IF NOT EXISTS runs_uncollected_idx ON agent.runs (finished_at)
+    WHERE deliver = 'poll' AND kind = 'agent' AND parent_run_id IS NULL AND collected_by IS DISTINCT FROM 'caller' AND collected_by IS DISTINCT FROM 'kern';
 
 CREATE TABLE IF NOT EXISTS agent.run_steps (
     run_id        uuid NOT NULL REFERENCES agent.runs (run_id) ON DELETE CASCADE,

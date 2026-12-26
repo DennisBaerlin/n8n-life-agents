@@ -2,7 +2,8 @@
 -- Nach einem Abbruch und beim Aufräumen: agent.fn_run_recover / fn_run_prune.
 -- Invarianten:
 --   * jeder laufende Lauf wird failed (interrupted), wartende bleiben; Karten und Sperren fallen
---   * je Wurzel eine Meldung mit dem wahren Stand (nichts, alles, ein Teil gespeichert) in der Sprache des Empfängers; Test-Chat, Zeitplan: keine
+--   * je Wurzel, die selbst sendet, eine Meldung mit dem wahren Stand (nichts, alles, ein Teil gespeichert) in der Sprache des Empfängers;
+--     Test-Chat, Zeitplan und poll-Wurzel (dort spricht, wer abholt): keine
 --   * mit run_id nur diese Kette; wiederholt keine zweite Meldung; mit claim_id nur, wenn genau diese Übernahme die Kette hält
 --   * prune leert Inhalte erst nach der eingestellten Frist, nie bei offenen Läufen, und löscht keine Zeile
 -- BEGIN...ROLLBACK -> kein Residual-State.
@@ -22,7 +23,8 @@ INSERT INTO core.config (package, category, key, value, description) VALUES ('co
 ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;
 
 CREATE FUNCTION pg_temp.run(p_chat text, p_parent uuid DEFAULT NULL) RETURNS uuid LANGUAGE sql AS $$
-  SELECT (agent.fn_run_start(jsonb_strip_nulls(jsonb_build_object('kind', 'agent', 'name', 'demo_agent', 'chat_id', p_chat, 'task', 'Auftrag', 'parent_run_id', p_parent)))->>'run_id')::uuid $$;
+  SELECT (agent.fn_run_start(jsonb_strip_nulls(jsonb_build_object('kind', 'agent', 'name', 'demo_agent', 'chat_id', p_chat, 'task', 'Auftrag', 'parent_run_id', p_parent,
+    'deliver', CASE WHEN p_parent IS NULL THEN 'telegram' END)))->>'run_id')::uuid $$;
 -- Schreibvorgang mit Karte vor p_min Minuten; p_done = festgehalten.
 CREATE FUNCTION pg_temp.write(p_run uuid, p_ref text, p_min int, p_done boolean) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
@@ -46,7 +48,10 @@ BEGIN
     RAISE EXCEPTION 'FAIL recover [eine Kette: %]', r; END IF;
   IF agent.fn_run_recover(jsonb_build_object('run_id', v_only)) IS DISTINCT FROM '{"ok":true,"failed":0,"messages":[]}'::jsonb
      OR agent.fn_run_recover(jsonb_build_object('run_id', gen_random_uuid()))->>'failed' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'FAIL recover [wiederholt oder unbekannt]'; END IF;
-  RAISE NOTICE 'PASS recover [nur die genannte Kette, wiederholt ohne Meldung]';
+  v_only := (agent.fn_run_start('{"kind":"agent","name":"demo_agent","chat_id":"900501","deliver":"poll"}')->>'run_id')::uuid;
+  r := agent.fn_run_recover(jsonb_build_object('run_id', v_only));
+  IF r IS DISTINCT FROM '{"ok":true,"failed":1,"messages":[]}'::jsonb THEN RAISE EXCEPTION 'FAIL recover [poll-Wurzel meldet selbst: %]', r; END IF;
+  RAISE NOTICE 'PASS recover [nur die genannte Kette, wiederholt und bei poll ohne Meldung]';
 
   -- ---------- verlorene Übernahme: nur die eigene ----------
   v_root := pg_temp.run('900502');

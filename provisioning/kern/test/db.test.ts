@@ -14,8 +14,8 @@ before(async () => { ({ db, admin, drop } = await freshDb()); });
 after(async () => { await drop(); });
 
 const code = (kind: string, value: string) => (err: unknown): boolean => err instanceof KernError && err.kind === kind && err.code === value;
-const run = async (name = 'demo_agent', chat = 'test_db'): Promise<string> =>
-  (await db.as('host').fn<{ run_id: string }>('agent.fn_run_start', { kind: 'agent', name, chat_id: chat, task: 'Auftrag' })).run_id;
+const run = async (name = 'demo_agent', chat = 'test_db', deliver = 'poll'): Promise<string> =>
+  (await db.as('host').fn<{ run_id: string }>('agent.fn_run_start', { kind: 'agent', name, chat_id: chat, task: 'Auftrag', deliver })).run_id;
 const step = (run_id: string, kind: string, ref: string) =>
   db.as('host').fn<{ seq: number }>('agent.fn_run_step', { run_id, kind, name: 'career:record_job_match', ref });
 // Wartet, bis eine andere Sitzung an einer Sperre hängt: Erst dann ist der Wettlauf wirklich gestellt.
@@ -146,7 +146,7 @@ test('nach settle scheitert die liegen gebliebene Schreib-Transaktion samt ihrer
 });
 
 test('recover zählt ein COMMIT mit, das beim Absturz noch lief', async () => {
-  const id = await run('demo_agent', '900501');
+  const id = await run('demo_agent', '900501', 'telegram');
   await step(id, 'card', 'toolu_1');
   await step(id, 'write_started', 'toolu_1');
   const write = await openWrite(id);

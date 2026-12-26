@@ -28,18 +28,19 @@ export function makeRenderer(bundle: TextBundle, languages: Record<string, strin
     });
   }
 
-  function money(v: CardValue, currency?: string, sign?: boolean, digits?: number): string {
+  function money(v: CardValue, currency?: string, sign?: boolean, digits?: number, unit?: boolean): string {
     if (isEmpty(v)) return empty;
     const n = Number(v);
     if (!Number.isFinite(n)) return String(v);
     const plus = sign === true && n > 0 ? '+' : '';
     const whole = digits === 0;
+    const places = unit === true && n !== 0 && Math.abs(n) < 1 ? Math.min(8, 2 - Math.floor(Math.log10(Math.abs(n)))) : 2;
     // Ohne gültigen Währungscode kein stilles EUR: Zahl und Rohcode.
-    if (!(typeof currency === 'string' && /^[A-Za-z]{3}$/.test(currency))) return plus + num(v, whole ? 0 : 2) + (isEmpty(currency) ? '' : ` ${String(currency)}`);
+    if (!(typeof currency === 'string' && /^[A-Za-z]{3}$/.test(currency))) return plus + num(v, whole ? 0 : places) + (isEmpty(currency) ? '' : ` ${String(currency)}`);
     const code = currency.toUpperCase();
     try {
       return plus + n.toLocaleString(locale, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol',
-        ...(whole ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}) });
+        ...(whole ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : places > 2 ? { minimumFractionDigits: 2, maximumFractionDigits: places } : {}) });
     } catch { return `${plus}${String(v)} ${code}`; }
   }
 
@@ -95,7 +96,7 @@ export function makeRenderer(bundle: TextBundle, languages: Record<string, strin
     const o = x as Typed;
     const v = o.value;
     switch (o.kind) {
-      case 'money': return money(v, o.currency as string | undefined, o.sign as boolean | undefined, o.digits as number | undefined);
+      case 'money': return money(v, o.currency as string | undefined, o.sign as boolean | undefined, o.digits as number | undefined, o.unit as boolean | undefined);
       case 'date': return date(v);
       case 'month': return month(v, o.style as string | undefined);
       case 'number': return num(v, o.digits as number | undefined, o.sign as boolean | undefined);

@@ -105,6 +105,19 @@ test('gleiche Karte nach „Anpassen“: der Hinweis steht bei dem, der gefragt 
   }
 });
 
+test('Preis je Stück: unter 1 drei zählende Stellen, sonst wie jeder Betrag; ohne die Angabe zwei', () => {
+  const lines: [value: CardValue, currency: string, unit: boolean, want: string][] = [
+    [0.00412, 'EUR', true, '0,00412 €'], ['0.0040000', 'EUR', true, '0,004 €'], [-0.0299, 'EUR', true, '-0,0299 €'], [1e-10, 'EUR', true, '0,00 €'], [0.5, 'EUR', true, '0,50 €'],
+    [0, 'EUR', true, '0,00 €'], [12.4, 'EUR', true, '12,40 €'], [0.00412, 'EUR', false, '0,00 €'], [0.00412, 'Taler', true, '0,00412 Taler'],
+  ];
+  const card = same(summary({ lines: [
+    ...lines.map(([value, currency, unit]): CardLine => ({ label: 'zz.label.a', kind: 'money', value, currency, ...(unit ? { unit } : {}) })),
+    { kind: 'note', value: 'zz.note.warn', params: { amount: { kind: 'money', value: 0.00412, currency: 'EUR', unit: true } } },
+  ] }), texts('de', 'en'), 'Preis je Stück').owner.parts.join('\n').replaceAll('\u00a0', ' ');
+  assert.deepEqual([...card.matchAll(/^• Betrag: (.*)$/gm)].map(([, shown]) => shown), lines.map(([, , , want]) => want));
+  assert.match(card, /Achtung: 0,00412 € am/);
+});
+
 test('eigene Knopf-Texte, Frage als Titel, Fließtext', () => {
   const t = texts('de', 'de');
   same(summary({ approve_key: 'finance.hitl.accept_depot_risk' }), t, 'eigenes Ja');

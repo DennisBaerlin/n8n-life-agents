@@ -115,6 +115,8 @@ export interface CardLine {
   enum?: string;
   digits?: number;
   sign?: boolean;
+  // money: Preis je Stück, unter 1 mit drei zählenden Stellen (core.fn_ui_money, p_unit).
+  unit?: boolean;
   style?: 'long';
   params?: { [name: string]: CardValue };
   // Alter Wert, typisiert: im Text in Klammern hinter dem neuen, im Bild als graue Zeile.
@@ -172,7 +174,7 @@ export interface Renderer {
   val(line: CardLine | CardValue): string;
   // Katalog-Text mit Platzhaltern; ein fehlender Parameter wird leer.
   fill(key: string, params?: Record<string, CardValue>): string;
-  money(v: CardValue, currency?: string, sign?: boolean, digits?: number): string;
+  money(v: CardValue, currency?: string, sign?: boolean, digits?: number, unit?: boolean): string;
   date(v: CardValue): string;
   num(v: CardValue, digits?: number, sign?: boolean): string;
   month(v: CardValue, style?: string): string;

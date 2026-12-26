@@ -194,7 +194,7 @@ const COIN = { depot_name: 'Kern Krypto', position: 'KERNC' };
 test('set_holding: Karte, Abrufe und Schreib-Werte wie im gebauten Ablauf', async () => {
   await b.admin.many("INSERT INTO finance.market_prices (symbol, price, currency, as_of) VALUES ('KERNA', 50, 'EUR', current_date - 1)");
   quotes = ['NEU', 'NEU.DE'];
-  listings = { NEU: at(62, 'USD'), 'NEU.DE': at(52), 'ALT.L': at(5000, 'GBp'), FERN: at(7000, 'USD') };
+  listings = { NEU: at(62, 'USD'), 'NEU.DE': at(52), 'ALT.L': at(5000, 'GBp'), FERN: at(7000, 'USD'), KLEIN: at(0.00412) };
   const cases: [name: string, input: JsonObject, feed: string | undefined, foreignOnly?: true][] = [
     ['nur Pflichtfelder', A, undefined],
     ['nichts am Kurs', { ...A, new_name: 'Fonds A neu', currency: 'usd', asset_class: 'sp500', quote_currency: 'USD' }, undefined],
@@ -205,6 +205,7 @@ test('set_holding: Karte, Abrufe und Schreib-Werte wie im gebauten Ablauf', asyn
     ['genanntes Kurs-Symbol, passt nicht', { ...A, provider_symbol: 'FERN' }, 'FERN'],
     ['genanntes Kurs-Symbol, unbekannt', { ...A, symbol: 'NEU', provider_symbol: 'WEG' }, 'WEG'],
     ['Kryptowert mit genanntem Kurs-Symbol', { ...COIN, symbol: 'KC', provider_symbol: 'KC-USD' }, 'KC-USD'],
+    ['Kurse unter 1: gefunden und von Hand', { ...A, provider_symbol: 'KLEIN', price: '0,00413' }, 'KLEIN'],
     ['Kurs weit über dem letzten: Warnung', { ...A, price: '500' }, undefined],
     ['Kurs und Wechselkurs von Hand', { ...A, quote_currency: 'USD', price: '61,50', price_date: 'yesterday', fx_rate: '1,2', fx_rate_unit: 'units_per_eur', fx_rate_date: 'today' }, undefined],
   ];
@@ -220,6 +221,7 @@ test('set_holding: Karte, Abrufe und Schreib-Werte wie im gebauten Ablauf', asyn
     assert.equal((rows['Dry run']!.r as JsonObject).ok, true, name);
     calls = [];
     const { request } = await b.sameCard('set_holding', input, OWNER, rows);
+    if (feed === 'KLEIN') assert.deepEqual(renderCard(request.summary, 'finance').parts.join('\n').match(/0,0041\d/g), ['0,00412', '0,00413']);
     // Ohne Angabe zum Kurs überspringt der gebaute Ablauf die Suche.
     assert.deepEqual(calls, feed === undefined ? [] : built, name);
     const { _effective, ...values } = JSON.parse(String(evaluate(nodeOf(builtNodes('finance', 'tool_set_holding'), 'Set holding (atomic)').parameters.options!.queryReplacement!, rows))) as JsonObject;

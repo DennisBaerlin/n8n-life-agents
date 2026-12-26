@@ -8,9 +8,9 @@
 --   Idempotent: zweites ✅ (Telegram-Retry / Doppel-Tap) findet consumed_at gesetzt ->
 --   {ok:false, resolved:true}, kein zweiter Merge, kein Owner-Alert. Schon-gepairt/Merge-Fehler reicht der
 --   Kern als freundliches {ok:false} bzw. RAISE (Rollback) durch.
---   Rolle = heutiger Stand in family, nicht der aus der Einladung (family gesperrt gelesen). Endgueltige Ablehnung (Person
---   fehlt, ist inzwischen Hauptperson, Konto gehoert schon einer anderen Person): {ok:false, reason} UND consumed_at = NOW(),
---   sonst antwortete fn_claim dem Eingeladenen fuer immer "wartet".
+--   Rolle = heutiger Stand in family, nicht der aus der Einladung (family gesperrt gelesen). Endgueltige Ablehnung (Konto
+--   inzwischen gesperrt, Person fehlt, ist inzwischen Hauptperson oder schon mit einem anderen Konto verbunden, Konto gehoert
+--   schon einer anderen Person): {ok:false, reason} UND consumed_at = NOW(), sonst antwortete fn_claim dem Eingeladenen fuer immer "wartet".
 --   Eingabe p: { id }   (pairing_state.id aus dem callback_data confirm:<id>, Pflicht)
 --   Rueckgabe: {ok:true, person_id, role, full_name, telegram_user_id, member_chat_id, language_hint, has_language, members_have_areas}
 --            (language_hint = Telegram-App-Sprache vom claim, nur Vorschlag; has_language = Person hat schon eine
@@ -65,6 +65,7 @@ BEGIN
     WHERE c.name = 'family' AND pp->>'person_id' = v_pid
     LIMIT 1;
     v_reason := CASE
+        WHEN agent.fn_is_blocked(v_uid) THEN 'this Telegram account is blocked'
         WHEN v_role IS NULL    THEN 'the invited person is no longer in the household'
         WHEN v_role = 'owner'  THEN 'the invited person is now an owner; an owner connects with an owner code'
         WHEN agent.fn_resolve_sender(v_uid)->>'person_id' IS DISTINCT FROM v_pid
@@ -76,9 +77,10 @@ BEGIN
     END IF;
 
     -- Bindung committen (as_of-Bewahrung + Doppel-Bind-Backstop im Kern). RAISE im Kern -> Rollback,
-    -- Stage bleibt offen. {ok:false} (z. B. zwischenzeitlich schon gepairt) -> kein consume, freundlich.
+    -- Stage bleibt offen. {ok:false} (Person inzwischen mit einem anderen Konto verbunden) ist endgueltig -> consume.
     v_merge := agent.fn_merge_member_identity(v_pid, v_uid, v_role);
     IF (v_merge->>'ok')::boolean IS DISTINCT FROM true THEN
+        UPDATE agent.pairing_state SET consumed_at = NOW() WHERE id = v_id;
         RETURN v_merge || jsonb_build_object('member_chat_id', v_chat);
     END IF;
 

@@ -10,9 +10,10 @@
 --      telegram_user_id = live from.id des einloesenden Senders (Identitaet wird an den lebenden
 --        Sender gebunden, nicht an einen arm-Zeit-Wert — OpenClaw-CVE: numerische Identitaet); Pflicht.
 --      person_id        = bestehende family-Person, an die telegram_user_id+role gemergt werden;
---        Pflicht bei Treffer (fehlt -> RAISE, Rollback der Consume).
+--        Pflicht bei Treffer (fehlt -> RAISE, Rollback der Consume). Traegt der Code selbst eine Person
+--        (pairing_state.person_id), gilt immer diese: der Code der einen Hauptperson bindet nie die andere.
 --   Ablauf:
---     Nur Codes der Hauptperson (pairing_state.person_id IS NULL, Spiegel zu fn_claim_pairing_challenge): eine Mitglieder-
+--     Nur Codes der Hauptperson (person_id IS NULL oder role = 'owner', Spiegel zu fn_claim_pairing_challenge): eine Mitglieder-
 --     Einladung bindet erst fn_confirm_pairing, und falsche Codes eines Fremden sperren sie nicht (Code 128 bit, 10 Minuten,
 --     einmalig, dazu die Bestaetigung der Hauptperson).
 --     1) Exakt-Match-Consume (race-fest): Code exakt (getrimmt), Chat passt (chat_id IS NULL =
@@ -29,7 +30,7 @@
 --   Rueckgabe: {ok:true, role, telegram_user_id, person_id}
 --            | {ok:false, reason, fail_count, locked}   (Fehlversuch an offener Challenge)
 --            | {ok:false, blocked:true}                  (uid gesperrt)
---            | {ok:false, reason}                        (telegram_user_id fehlt)
+--            | {ok:false, reason}                        (telegram_user_id fehlt; Person des Codes ist keine Hauptperson mehr -> Code verbraucht)
 --            | {ok:false, reason}                        (kein Match / nichts offen: 'no open pairing challenge')
 --   Invarianten-Tests: tests/db/core/test_fn_pairing_challenge.sql
 -- ============================================================
@@ -40,6 +41,7 @@ DECLARE
     v_tg     BIGINT;
     v_role   TEXT;
     v_pid    TEXT   := p->>'person_id';
+    v_code_pid TEXT;   -- Person, fuer die der Code armiert wurde (NULL = Owner-Bootstrap)
     v_merge  JSONB;
     v_fail   INT;
 BEGIN
@@ -57,16 +59,25 @@ BEGIN
     UPDATE agent.pairing_state
     SET consumed_at = NOW()
     WHERE id = (SELECT id FROM agent.pairing_state
-                WHERE challenge = trim(COALESCE(p->>'challenge', '')) AND person_id IS NULL
+                WHERE challenge = trim(COALESCE(p->>'challenge', '')) AND (person_id IS NULL OR role = 'owner')
                   AND (chat_id IS NULL OR chat_id = v_chat)
                   AND (telegram_user_id IS NULL OR telegram_user_id = v_tg)
                   AND consumed_at IS NULL AND expires_at > NOW() AND fail_count < 3
                 ORDER BY id DESC LIMIT 1
                 FOR UPDATE SKIP LOCKED)
-      AND person_id IS NULL AND consumed_at IS NULL AND expires_at > NOW() AND fail_count < 3
-    RETURNING role INTO v_role;
+      AND consumed_at IS NULL AND expires_at > NOW() AND fail_count < 3
+    RETURNING role, person_id INTO v_role, v_code_pid;
 
     IF v_role IS NOT NULL THEN
+        IF v_code_pid IS NOT NULL THEN
+            v_pid := v_code_pid;
+            -- family sperren, dann die heutige Rolle lesen (wie fn_confirm_pairing): der Code macht niemanden zur Hauptperson.
+            PERFORM 1 FROM agent.core_contexts WHERE name = 'family' FOR UPDATE;
+            IF NOT EXISTS (SELECT 1 FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') pp
+                            WHERE c.name = 'family' AND pp->>'person_id' = v_pid AND pp->>'role' = 'owner') THEN
+                RETURN jsonb_build_object('ok', false, 'reason', 'the person of this code is no longer an owner');
+            END IF;
+        END IF;
         IF COALESCE(v_pid, '') = '' THEN
             RAISE EXCEPTION 'pairing consume: person_id is required to attach the identity';
         END IF;
@@ -90,11 +101,11 @@ BEGIN
     SET fail_count  = fail_count + 1,
         consumed_at = CASE WHEN fail_count + 1 >= 3 THEN NOW() ELSE consumed_at END
     WHERE id = (SELECT id FROM agent.pairing_state
-                WHERE (chat_id IS NULL OR chat_id = v_chat) AND person_id IS NULL
+                WHERE (chat_id IS NULL OR chat_id = v_chat) AND (person_id IS NULL OR role = 'owner')
                   AND consumed_at IS NULL AND expires_at > NOW()
                 ORDER BY id DESC LIMIT 1
                 FOR UPDATE SKIP LOCKED)
-      AND person_id IS NULL AND consumed_at IS NULL AND expires_at > NOW()
+      AND consumed_at IS NULL AND expires_at > NOW()
     RETURNING fail_count INTO v_fail;
 
     IF v_fail IS NOT NULL THEN

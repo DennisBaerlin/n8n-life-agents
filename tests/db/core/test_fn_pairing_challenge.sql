@@ -395,7 +395,101 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM false OR (agent.fn_resolve_sender(555)->>'found')::boolean
      OR (SELECT consumed_at FROM agent.pairing_state WHERE id = v_id) IS NULL THEN
     RAISE EXCEPTION 'FAIL confirm [Einladung bindet an eine Hauptperson: %]', r; END IF;
+
+  -- nach dem Vormerken gesperrt: Bestaetigen bindet nicht
+  PERFORM agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[{"person_id":"psperr","first_name":"Sperr","last_name":"Person","role":"partner","birth_date":"1991-01-01"}]}}');
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"partner","challenge":"INVSPERR01","person_id":"psperr"}');
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVSPERR01","telegram_user_id":666,"chat_id":"666"}');
+  IF (r->>'staged')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL claim [Setup Sperre: %]', r; END IF;
+  v_id := (r->>'id')::int;
+  PERFORM agent.fn_block_knocker('{"telegram_user_id":666}');
+  r := agent.fn_confirm_pairing(jsonb_build_object('id', v_id));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' NOT LIKE '%blocked%' OR (agent.fn_resolve_sender(666)->>'found')::boolean
+     OR (SELECT consumed_at FROM agent.pairing_state WHERE id = v_id) IS NULL THEN
+    RAISE EXCEPTION 'FAIL confirm [gesperrtes Konto gebunden oder Anfrage offen: %]', r; END IF;
+
+  -- Person inzwischen mit einem anderen Konto verbunden: endgueltig abgelehnt, danach kein "wartet" mehr
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"partner","challenge":"INVSPERR02","person_id":"psperr"}');
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVSPERR02","telegram_user_id":667,"chat_id":"667"}');
+  v_id := (r->>'id')::int;
+  PERFORM agent.fn_merge_member_identity('psperr', 668, 'partner');
+  r := agent.fn_confirm_pairing(jsonb_build_object('id', v_id));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'member_chat_id' IS DISTINCT FROM '667'
+     OR agent.fn_resolve_sender(668)->>'person_id' IS DISTINCT FROM 'psperr' THEN
+    RAISE EXCEPTION 'FAIL confirm [Person schon verbunden: %]', r; END IF;
+  r := agent.fn_claim_pairing_challenge('{"challenge":"INVSPERR02","telegram_user_id":667,"chat_id":"667"}');
+  IF (r->>'pending')::boolean THEN RAISE EXCEPTION 'FAIL confirm [Person schon verbunden: Anfrage bleibt offen: %]', r; END IF;
   RAISE NOTICE 'PASS Einladung [fremde Codes, zweiter Tipp, heutige Rolle, endgueltige Ablehnungen]';
+END $$;
+
+
+-- ============================================================
+-- Zwei Hauptpersonen: der Code gilt genau der Person, fuer die er armiert wurde (eigene Fixture)
+-- ============================================================
+DO $$
+DECLARE
+  r     JSONB;
+  v_bad TEXT;
+BEGIN
+  DELETE FROM agent.pairing_state;
+  DELETE FROM agent.access_blocks;
+  UPDATE agent.core_contexts SET metadata = jsonb_build_object('managed_by','agent','protected', true,
+    'facts', jsonb_build_object('persons', jsonb_build_array(
+      jsonb_build_object('person_id','erika','first_name','Erika','last_name','Muster','role','owner',
+                         'birth_date','1980-01-01','telegram_user_id',111,'as_of','2026-06-11'),
+      jsonb_build_object('person_id','otto','first_name','Otto','last_name','Muster','role','owner',
+                         'birth_date','1981-01-01','telegram_user_id',222,'as_of','2026-06-11'),
+      jsonb_build_object('person_id','lena','first_name','Lena','last_name','Muster','role','partner',
+                         'birth_date','1986-02-02','as_of','2026-06-11'))))
+   WHERE name = 'family';
+
+  -- unlink -> arm -> consume bis zum Ende, waehrend Erika verbunden bleibt
+  r := agent.fn_unlink_member_identity('{"person_id":"otto"}');
+  IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL zwei Hauptpersonen [unlink: %]', r; END IF;
+  r := agent.fn_arm_pairing_challenge('{"role":"owner","challenge":"NOPERSON01"}');
+  IF (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL zwei Hauptpersonen [ohne Person trotz verbundener Hauptperson armiert]'; END IF;
+  FOREACH v_bad IN ARRAY ARRAY['erika','lena','niemand'] LOOP
+    r := agent.fn_arm_pairing_challenge(jsonb_build_object('role','owner','challenge','BADPERSON1','person_id',v_bad));
+    IF (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL zwei Hauptpersonen [Code fuer % armiert]', v_bad; END IF;
+  END LOOP;
+  r := agent.fn_arm_pairing_challenge('{"role":"owner","challenge":"OTTOCODE01","person_id":"otto"}');
+  IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL zwei Hauptpersonen [arm otto: %]', r; END IF;
+  r := agent.fn_claim_pairing_challenge('{"challenge":"OTTOCODE01","telegram_user_id":333,"chat_id":"333"}');
+  IF (r->>'staged')::boolean THEN RAISE EXCEPTION 'FAIL zwei Hauptpersonen [Owner-Code als Einladung vorgemerkt: %]', r; END IF;
+  -- ein schon vergebenes Konto (Erika) bekommt Ottos Eintrag nie
+  BEGIN
+    r := agent.fn_consume_pairing_challenge('{"chat_id":"111","telegram_user_id":111,"challenge":"OTTOCODE01","person_id":"otto"}');
+  EXCEPTION WHEN OTHERS THEN r := '{"ok":false}'; END;
+  IF (r->>'ok')::boolean OR agent.fn_resolve_sender(111)->>'person_id' IS DISTINCT FROM 'erika' THEN
+    RAISE EXCEPTION 'FAIL zwei Hauptpersonen [Erikas Konto an Otto gebunden: %]', r; END IF;
+  -- der Aufrufer nennt die falsche Person: es gilt die des Codes
+  r := agent.fn_consume_pairing_challenge('{"chat_id":"333","telegram_user_id":333,"challenge":"OTTOCODE01","person_id":"erika"}');
+  IF NOT (r->>'ok')::boolean OR r->>'person_id' IS DISTINCT FROM 'otto' OR agent.fn_resolve_sender(333)->>'person_id' IS DISTINCT FROM 'otto'
+     OR agent.fn_resolve_sender(333)->>'role' IS DISTINCT FROM 'owner' OR agent.fn_resolve_sender(111)->>'person_id' IS DISTINCT FROM 'erika' THEN
+    RAISE EXCEPTION 'FAIL zwei Hauptpersonen [consume otto: %]', r; END IF;
+
+  -- beide getrennt: Erikas Code bindet nie Otto (auch nicht, wenn der Aufrufer Otto nennt)
+  PERFORM agent.fn_unlink_member_identity('{"person_id":"otto"}');
+  PERFORM agent.fn_unlink_member_identity('{"person_id":"erika"}');
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"owner","challenge":"ERIKACODE1","person_id":"erika"}');
+  r := agent.fn_consume_pairing_challenge('{"chat_id":"444","telegram_user_id":444,"challenge":"ERIKACODE1","person_id":"otto"}');
+  IF agent.fn_resolve_sender(444)->>'person_id' IS DISTINCT FROM 'erika' THEN RAISE EXCEPTION 'FAIL zwei Hauptpersonen [consume erika: %]', r; END IF;
+
+  -- ein neuer Code fuer Otto ersetzt den alten, drei falsche Codes sperren ihn
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"owner","challenge":"OTTOCODE02","person_id":"otto"}');
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"owner","challenge":"OTTOCODE03","person_id":"otto"}');
+  FOR i IN 1..3 LOOP
+    r := agent.fn_consume_pairing_challenge('{"chat_id":"999","telegram_user_id":999,"challenge":"OTTOCODE02","person_id":"otto"}');
+  END LOOP;
+  IF (r->>'locked')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL zwei Hauptpersonen [keine Sperre nach drei falschen Codes: %]', r; END IF;
+
+  -- nach dem Armieren keine Hauptperson mehr: der Code macht sie nicht wieder dazu
+  PERFORM agent.fn_arm_pairing_challenge('{"role":"owner","challenge":"OTTOCODE04","person_id":"otto"}');
+  PERFORM agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[{"person_id":"otto","role":"partner"}]}}');
+  r := agent.fn_consume_pairing_challenge('{"chat_id":"555","telegram_user_id":555,"challenge":"OTTOCODE04","person_id":"otto"}');
+  IF (r->>'ok')::boolean OR (agent.fn_resolve_sender(555)->>'found')::boolean THEN
+    RAISE EXCEPTION 'FAIL zwei Hauptpersonen [Code hebt die Rolle an: %]', r; END IF;
+  RAISE NOTICE 'PASS zwei Hauptpersonen [unlink -> arm -> consume, Code gilt nur seiner Person]';
 END $$;
 
 ROLLBACK;

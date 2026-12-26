@@ -46,8 +46,7 @@ $$;
 --   letzten Rate der Abloesebetrag (Restschuld + Zins), wenn die volle Rate ueberzahlen wuerde. Ohne Raten-Kette oder
 --   ohne offenes Vorkommen -> {ok:false} (Betrag nennen).
 --   Eingabe jsonb: loan_id (Pflicht), payment_amount (opt), payment_date (ISO oder relativ, leer = heute),
---   principal_amount (opt), due_date (opt), recurring_payment_id (opt, Scheduler-Stempel), transaction_date (opt, ISO, Tag der Buchung;
---   nur von fn_book_loan_payment, dort schon aufgeloest).
+--   principal_amount (opt), due_date (opt), recurring_payment_id (opt, Scheduler-Stempel).
 --   Rueckgabe: {ok:true, payment_amount (gegeben oder abgeleitet), remaining_debt (vor der Rate), interest_portion,
 --   principal_amount, matched_due_date, booking_date, interest_rate (NULL = Aufteilung genannt), recurring_payment_id (nur bei Zuordnung)} | korrigierbar
 --   {ok:false, reason, ...betraege: payment/interest/principal = payment_amount/interest_portion/principal_amount,
@@ -169,7 +168,7 @@ BEGIN
     END IF;
 
     v_add := jsonb_build_object('amount', ROUND(v_payment, 2), 'principal', ROUND(v_principal, 2), 'due_date', v_match, 'recurring_payment_id', v_stamp_rp,
-                                'date', COALESCE(NULLIF(p->>'transaction_date', '')::date, v_due, v_date));
+                                'date', COALESCE(v_due, v_date));
     v_try := finance.fn_loan_try(v_loan_id, v_add);
     v_interest := CASE WHEN v_principal IS NULL THEN (v_try->>'interest_due')::numeric ELSE ROUND(v_payment - v_principal, 2) END;
 

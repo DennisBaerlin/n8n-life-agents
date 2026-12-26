@@ -1375,7 +1375,7 @@
 ## finance.fn_get_loan_payment_split
 - `finance.fn_loan_installments_open(p_loan_id int, p_from date, p_until date) -> TABLE(recurring_payment_id int, due_date date, amount numeric)`
 - `finance.fn_get_loan_payment_split(p jsonb) -> jsonb`
-- jsonb-Keys: amount, category, debt, due_date, interest, interest_due, loan_id, ok, p, payment_amount, payment_date, principal_amount, rate_pct, recurring_due_date, recurring_payment_id, transaction_date
+- jsonb-Keys: amount, category, debt, due_date, interest, interest_due, loan_id, ok, p, payment_amount, payment_date, principal_amount, rate_pct, recurring_due_date, recurring_payment_id
 - fn_loan_installments_open (READ HELPER, STABLE) -- offene Raten eines Kredits, auch die eines pausierten von vor der Pause fn_recurring_due_open nennt nur laufende Glieder. Eine Rate, die vor dem Pausieren faellig war, ist weiter geschuldet; ohne sie wuerde eine Zahlung darauf ohne Termin gebucht und die Rate nach dem Fortsetzen ein zweites Mal angeboten. Termine ab paused_since entfallen (fn_resume_recurring_chain). Eingabe: p_loan_id, p_from, p_until. Rueckgabe: (recurring_payment_id, due_date, amount = geplante Rate, positiv).
 
 ## core.fn_get_next_step_example

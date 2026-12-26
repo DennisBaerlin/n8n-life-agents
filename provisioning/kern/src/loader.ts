@@ -35,7 +35,9 @@ const optionalFn = (v: unknown): boolean => v === undefined || typeof v === 'fun
 
 // installed: Agenten und Zeitpläne kommen nur aus diesen Paketen, ohne Angabe aus allen (Tests). Manifeste und Werkzeuge lädt er immer von
 // allen: Ein Agent, der den Dienst eines fehlenden Pakets nutzt, fiele sonst ganz weg.
-export async function loadRegistry(opts: { packagesDir: string; packages?: readonly string[]; installed?: ReadonlySet<PackageName>; log: Log }): Promise<Registry> {
+// built: im Speicher gebaute Agenten (der Verteiler entsteht aus den Manifesten); geprüft wie eine Datei, nur die Zielgruppe nennt der Aufrufer.
+export async function loadRegistry(opts: { packagesDir: string; packages?: readonly string[]; installed?: ReadonlySet<PackageName>; log: Log;
+  built?: readonly { package: PackageName; audience: LoadedAgent['audience']; def: AgentDef }[] }): Promise<Registry> {
   const problems: DefinitionProblem[] = [];
   const report = (where: string, problem: string): void => {
     problems.push({ where, problem });
@@ -89,11 +91,12 @@ export async function loadRegistry(opts: { packagesDir: string; packages?: reado
   const agents = new Map<string, LoadedAgent>();
   const agentFiles = new Map<string, string>();
   for (const [pkg, manifest] of installed) {
-    for (const { name, where, value } of await find(pkg, 'agents')) {
+    const built = (opts.built ?? []).filter((b) => b.package === pkg).map(({ def, audience }) => ({ name: def.name, where: `${pkg}/agents/${def.name}.ts`, value: def, more: { audience, built: true as const } }));
+    for (const { name, where, value, more } of [...(await find(pkg, 'agents')).map((f) => ({ ...f, more: {} })), ...built]) {
       if (agents.has(name)) { report(where, 'agent_name_taken'); continue; }
       const loaded = loadAgent(value, name, pkg, manifest, manifests, tools);
       if (typeof loaded === 'string') { report(where, loaded); continue; }
-      agents.set(name, loaded);
+      agents.set(name, { ...loaded, ...more });
       agentFiles.set(name, where);
     }
   }
@@ -101,10 +104,10 @@ export async function loadRegistry(opts: { packagesDir: string; packages?: reado
   for (let again = true; again;) {
     again = false;
     for (const [name, agent] of agents) {
-      const problem = subAgentProblem(agent, agents);
-      if (!problem) continue;
-      agents.delete(name);
-      report(agentFiles.get(name)!, problem);
+      const bad = subAgentProblem(agent, agents);
+      if (!bad) continue;
+      dropSubAgent(agents, name, bad.agent);
+      report(agentFiles.get(name)!, bad.problem);
       again = true;
     }
   }
@@ -139,7 +142,7 @@ export function withoutTools(registry: Registry, broken: ReadonlyMap<ToolKey, st
     for (const [name, agent] of agents) {
       const missing = agent.tools.find((t) => ('tool' in t ? broken.has(t.tool.key) : !agents.has(t.agent)));
       if (!missing) continue;
-      agents.delete(name);
+      if ('tool' in missing) agents.delete(name); else dropSubAgent(agents, name, missing.agent);
       report(`${agent.package}/agents/${name}.ts`, `tool_missing: ${'tool' in missing ? missing.tool.key : missing.agent}`);
       again = true;
     }
@@ -215,6 +218,7 @@ function loadAgent(value: unknown, name: string, pkg: PackageName, manifest: Man
   if (def.memory !== null && !(isObject(def.memory) && /^[a-z][a-z0-9_]{1,40}$/.test(def.memory.name) && Number.isInteger(def.memory.turns) && def.memory.turns > 0)) return 'memory_invalid';
   if (!isObject(def.gates) || !isObject(def.context) || !isText(def.context.agentName)) return 'gates_or_context_missing';
   if (!optionalFn(def.refuse) || !optionalFn(def.promptTail)) return 'refuse_or_prompt_tail_invalid';
+  if (![def.childTask, def.afterLoop, def.memoryText].every(optionalFn) || ![undefined, 'fail', 'finish'].includes(def.onLoopFailure)) return 'loop_hook_invalid';
   const provided = manifest.provides?.agents?.find((a) => a.name === name);
   if (!provided) return 'agent_not_in_manifest';
   const audience = provided.audience ?? 'adults';
@@ -253,12 +257,19 @@ function loadAgent(value: unknown, name: string, pkg: PackageName, manifest: Man
   return { package: pkg, def, routerDescription: provided.router_description ?? '', audience, tools: bound };
 }
 
-function subAgentProblem(agent: LoadedAgent, agents: ReadonlyMap<string, LoadedAgent>): string | null {
+// Eine Datei zählt nur vollständig; ein gebauter Verteiler verliert nur den einen Unter-Agenten.
+function dropSubAgent(agents: Map<string, LoadedAgent>, name: string, missing: string): void {
+  const agent = agents.get(name)!;
+  if (agent.built) agents.set(name, { ...agent, tools: agent.tools.filter((t) => 'tool' in t || t.agent !== missing) });
+  else agents.delete(name);
+}
+
+function subAgentProblem(agent: LoadedAgent, agents: ReadonlyMap<string, LoadedAgent>): { agent: string; problem: string } | null {
   for (const t of agent.tools) {
     if ('tool' in t) continue;
     const target = agents.get(t.agent);
-    if (!target) return `tool_missing: ${t.agent}`;
-    if (!isText(t.description ?? target.routerDescription)) return `router_description_missing: ${t.agent}`;
+    if (!target) return { agent: t.agent, problem: `tool_missing: ${t.agent}` };
+    if (!isText(t.description ?? target.routerDescription)) return { agent: t.agent, problem: `router_description_missing: ${t.agent}` };
   }
   return null;
 }

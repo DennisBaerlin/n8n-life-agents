@@ -1,6 +1,7 @@
 // Gemeinsame Typen des Kerns und die Definitions-Helfer für Pakete. Einzige Datei, die ein Paket (packages/<pkg>/kern/**)
 // aus provisioning/kern einbinden darf; sie hängt deshalb von keinem Paket aus npm ab.
 // Node 24 streicht nur die Typen: kein enum, kein namespace, keine Konstruktor-Felder (tsconfig erasableSyntaxOnly).
+import type { Turn } from './ingress/turn.ts';
 
 // ---- Werte --------------------------------------------------------------------------------------------------------
 // undefined fällt beim Serialisieren weg: fehlender Schlüssel = Angabe fehlt.
@@ -45,7 +46,7 @@ export type LogEvent =
   | 'model_call' | 'model_error' | 'tool_call' | 'tool_error' | 'tool_miss'
   | 'card_opened' | 'card_sent' | 'card_text_fallback' | 'card_closed' | 'write_started' | 'write_finished' | 'write_failed'
   | 'telegram_retry' | 'telegram_error' | 'schedule_run' | 'schedule_skipped' | 'schedule_error' | 'error_notified' | 'error_notify_failed'
-  | 'http_request' | 'db_error';
+  | 'http_request' | 'db_error' | 'ingress_poll' | 'ingress_step' | 'ingress_error';
 // Nur Kennungen, Zahlen und feste Codes; nie Texte von Nutzer, Modell oder Datenbank-Fehlern.
 export type LogFields = { [key: string]: string | number | boolean | null | undefined };
 export interface Log { (event: LogEvent, fields?: LogFields): void }
@@ -188,7 +189,7 @@ export interface Renderer {
 // Braucht jeder Renderer; texts lädt sie immer mit.
 export const FORMAT_KEYS = ['core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no', 'core.fmt.removed'] as const;
 
-interface TextAccess {
+export interface TextAccess {
   // Liest den Katalog in der Sprache von chatId, ohne chatId in der des Owners. doc = Struktur einer fn, deren Schlüssel mitkommen.
   texts(q: { chatId?: string; keys: readonly string[]; doc?: Json }): Promise<Renderer>;
   // Ohne Datenbank, für Texte, die in derselben Anweisung wie ein Merker kommen müssen.
@@ -226,6 +227,8 @@ export interface ReadContext extends TextAccess, SecretAccess {
   // wie user_message, an denen eine fn prüft, ob ein Wert wirklich vom Nutzer kam.
   readonly task: string;
   readonly depth: number;
+  // Nur an der Wurzel eines Laufs aus dem Eingang.
+  readonly turn?: Turn;
   // Der Absender darf den Haushalt sehen. Nur bei einem Agenten mit noHousehold kann hier false stehen.
   readonly household: boolean;
   readonly db: { as(role: DbRole): Queryable; freeSql: Db['freeSql'] };
@@ -388,7 +391,19 @@ export interface AgentDef {
   emptyOk?: boolean;
   // strict nur, solange alle Werkzeuge zusammen die Grenzen des Anbieters einhalten (20 Werkzeuge, 24 Kann-Felder).
   strictTools?: boolean;
+  // Auftrag für einen Unter-Agenten; ohne Angabe die Nachricht wörtlich.
+  childTask?(ctx: ReadContext, agent: string): string;
+  // finish: Runden-Grenze und Modell-Fehler beenden den Lauf als done mit end.kind, der Alarm geht trotzdem hinaus. Eine KI-Pause, das Anhalten
+  // und die Zeitgrenze bleiben Fehler.
+  onLoopFailure?: 'fail' | 'finish';
+  // Nach dem Ende der Schleife genau ein weiterer Unter-Lauf, danach kein Modell-Aufruf mehr. Nach einem anderen Ende als answer nur mit
+  // onLoopFailure 'finish'.
+  afterLoop?(ctx: ReadContext, end: LoopEnd): { agent: string; task: string } | null;
+  // Text fürs eigene Gedächtnis, ohne Angabe die Antwort. Nach einem anderen Ende als answer steht dort nichts.
+  memoryText?(end: LoopEnd): string | undefined;
 }
+// text = letzte Antwort des Modells, sonst leer; steps immer vollständig.
+export interface LoopEnd { kind: 'answer' | 'exhausted' | 'failed'; text: string; steps: StepNote[] }
 export function defineAgent(def: AgentDef): AgentDef { return def; }
 
 // ---- Zeitplan -----------------------------------------------------------------------------------------------------
@@ -470,18 +485,20 @@ export interface ModelClient {
 // ---- Telegram -----------------------------------------------------------------------------------------------------
 export interface InlineButton { text: string; data?: string; url?: string }
 // once = genau ein Versuch: für Meldungen, die lieber ausfallen als doppelt kommen.
-export interface SendOptions { buttons?: InlineButton[][]; html?: boolean; silent?: boolean; once?: true }
+// forceReply öffnet das Eingabefeld als Antwort auf diese Nachricht; Knöpfe gehen vor, Telegram nimmt nur eins von beiden.
+export interface SendOptions { buttons?: InlineButton[][]; html?: boolean; silent?: boolean; once?: true; forceReply?: true }
 export interface TelegramOut {
   // Teilt über 3500 Zeichen an Absätzen; Knöpfe am letzten Teil. Rückgabe: Kennungen aller Teile.
   sendText(chatId: string, text: string, opts?: SendOptions): Promise<number[]>;
   sendPhoto(chatId: string, png: Buffer, opts?: SendOptions & { caption?: string }): Promise<number>;
   sendDocument(chatId: string, file: { name: string; mime: string; bytes: Buffer }, opts?: SendOptions & { caption?: string }): Promise<number>;
   sendSticker(chatId: string, webp: Buffer): Promise<number>;
-  react(chatId: string, messageId: number, emoji: string): Promise<void>;
-  editText(chatId: string, messageId: number, html: string): Promise<void>;
-  editCaption(chatId: string, messageId: number, html: string): Promise<void>;
-  answerCallback(callbackId: string, text?: string): Promise<void>;
-  showThinking(chatId: string): Promise<void>;
+  // Anzeige-Aufrufe werfen nie; false = Telegram hat abgelehnt oder war nicht erreichbar.
+  react(chatId: string, messageId: number, emoji: string): Promise<boolean>;
+  editText(chatId: string, messageId: number, html: string): Promise<boolean>;
+  editCaption(chatId: string, messageId: number, html: string): Promise<boolean>;
+  answerCallback(callbackId: string, text?: string): Promise<boolean>;
+  showThinking(chatId: string): Promise<boolean>;
 }
 
 // ---- Lauf ---------------------------------------------------------------------------------------------------------
@@ -492,12 +509,14 @@ export type StepKind = 'model' | 'tool' | 'card' | 'resume' | 'write_started' | 
 export type Deliver = 'telegram' | 'poll';
 
 // run_id vergibt der Aufrufer: Derselbe Auftrag mit derselben Kennung rechnet nur einmal. Fehlt sie, vergibt sie die Datenbank.
-export interface RunRequest { run_id?: string; agent: string; task: string; chat_id: string; deliver: Deliver }
+// turn und update_id kommen nur vom Eingang: turn verlangt deliver 'telegram', update_id bekommt nur der erste Lauf einer Nachricht.
+export interface RunRequest { run_id?: string; agent: string; task: string; chat_id: string; deliver: Deliver; turn?: Turn; update_id?: number }
 // Eine Werkzeug-Runde; id = tool_use_id, tool = Name beim Modell. Geht so auch ins Gedächtnis (agent.fn_memory_append).
 export interface StepNote { id: string; tool: string; input: Json; result: Json; ok: boolean }
 
+// end fehlt: Das Modell hat geantwortet.
 export type RunOutcome =
-  | { status: 'done'; run_id: string; output: string; steps: StepNote[] }
+  | { status: 'done'; run_id: string; output: string; steps: StepNote[]; end?: LoopEnd['kind'] }
   | { status: 'refused'; error: string; output?: string }
   | { status: 'parked'; run_id: string; token: string }
   | { status: 'failed'; run_id: string; code: string };
@@ -534,8 +553,10 @@ export interface RunFrame {
   // Kommt beim Weitermachen aus agent.runs.task; agent.fn_run_park schreibt das Feld nicht.
   task: string;
   // iterations = verbrauchte Runden, maxIterations = beim Start berechnete Grenze. household = Prüfung beim Start; fehlt es und hat der Agent
-  // noHousehold, gilt die enge Fassung.
-  snapshot: { system: string; model: string; iterations: number; maxIterations: number; household?: boolean };
+  // noHousehold, gilt die enge Fassung. final: Die Schleife war schon zu Ende, gewartet wird auf den Unter-Lauf aus afterLoop.
+  snapshot: { system: string; model: string; iterations: number; maxIterations: number; household?: boolean; final?: Pick<LoopEnd, 'kind' | 'text'> };
+  // Nur an der Wurzel, aus agent.runs.turn; agent.fn_run_park schreibt das Feld nicht.
+  turn?: Turn;
   history: Message[];
   notes: StepNote[];
   pending: Pending;
@@ -558,6 +579,8 @@ export interface LoadedAgent {
   audience: 'all' | 'adults';
   // Reihenfolge wie def.tools; eine AgentBinding bleibt, wie sie ist.
   tools: readonly (LoadedBinding | AgentBinding)[];
+  // Im Speicher gebaut statt aus einer Datei: Ein fehlender Unter-Agent kostet nur seine Bindung.
+  built?: true;
 }
 export interface LoadedCron { key: string; package: PackageName; name: string; def: CronDef }
 export interface DefinitionProblem { where: string; problem: string }

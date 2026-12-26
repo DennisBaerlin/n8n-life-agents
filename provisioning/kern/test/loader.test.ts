@@ -23,7 +23,7 @@ const manifest = (more: JsonObject = {}): JsonObject => ({
   approval_matrix: { _comment: 'x', 'agent.demo.tool_w': { tier: 'owner_info' } }, ...more,
 });
 
-async function load(packages: Record<string, { manifest: JsonObject; files?: Record<string, string> }>, installed?: ReadonlySet<string>): Promise<{ registry: Registry; logs: LogFields[]; problems: Record<string, string> }> {
+async function load(packages: Record<string, { manifest: JsonObject; files?: Record<string, string> }>, installed?: ReadonlySet<string>, built?: Parameters<typeof loadRegistry>[0]['built']): Promise<{ registry: Registry; logs: LogFields[]; problems: Record<string, string> }> {
   const dir = mkdtempSync(join(tmpdir(), 'kern-pkg-'));
   for (const [pkg, { manifest: m, files = {} }] of Object.entries(packages)) {
     for (const [file, content] of Object.entries({ 'manifest.json': JSON.stringify(m), 'kern/package.json': '{"private":true,"type":"module"}', ...files })) {
@@ -32,7 +32,7 @@ async function load(packages: Record<string, { manifest: JsonObject; files?: Rec
     }
   }
   const logs: LogFields[] = [];
-  const registry = await loadRegistry({ packagesDir: dir, installed, log: (event, f = {}) => { assert.equal(event, 'definition_problem'); logs.push(f); } });
+  const registry = await loadRegistry({ packagesDir: dir, installed, built, log: (event, f = {}) => { assert.equal(event, 'definition_problem'); logs.push(f); } });
   return { registry, logs, problems: Object.fromEntries(registry.problems.map((p) => [p.where, p.problem])) };
 }
 const demo = (files: Record<string, string>, m = manifest()) => load({ demo: { manifest: m, files } });
@@ -238,6 +238,23 @@ test('Nachträglich gesperrte Werkzeuge nehmen ihre Agenten mit', async () => {
   assert.deepEqual(cut.problems.map((p) => p.problem), ['role_login_missing', 'tool_missing: demo:w', 'tool_missing: a1']);
   assert.equal(withoutTools(registry, new Map(), () => {}), registry);
   assert.equal(cut.secrets, registry.secrets);
+});
+
+test('Im Speicher gebauter Verteiler: geprüft wie eine Datei; ein fehlender Unter-Agent kostet nur seine Bindung', async () => {
+  const m = manifest({ provides: { agents: ['top', 'a1', 'a2', 'weg'].map((name) => ({ name, router_description: 'r' })) } });
+  const files = { 'kern/tools/w.ts': write(), 'kern/agents/a1.ts': agent('a1', '[]'), 'kern/agents/a2.ts': agent('a2', "[{ use: 'demo:w' }]") };
+  const def = { name: 'top', usageName: 'u', model: { configKey: 'm', effort: 'low', maxTokens: 10 }, maxIterations: 3, memory: null, gates: { packageActive: false, coreOnboarding: false },
+    context: { agentName: 'x', manifest: false }, tools: [{ agent: 'a1' }, { agent: 'a2' }, { agent: 'weg' }] } satisfies AgentDef;
+  const build = (change: object = {}) => load({ demo: { manifest: m, files } }, undefined, [{ package: 'demo', audience: 'all', def: { ...def, ...change } as AgentDef }]);
+  const { registry, problems } = await build();
+  const bound = (r: Registry): string[] => r.agents.get('top')!.tools.map((x) => ('agent' in x ? x.agent : ''));
+  assert.deepEqual([bound(registry), registry.agents.get('top')!.audience, problems], [['a1', 'a2'], 'all', { 'demo/agents/top.ts': 'tool_missing: weg' }]);
+  const cut = withoutTools(registry, new Map([['demo:w', 'role_login_missing']]), () => {});
+  assert.deepEqual([[...cut.agents.keys()].sort(), bound(cut)], [['a1', 'top'], ['a1']]);
+  for (const [change, problem] of [[{ name: 'fremd' }, 'agent_not_in_manifest'], [{ name: 'a1' }, 'agent_name_taken'], [{ usageName: '' }, 'usage_name_missing'], [{ afterLoop: 'x' }, 'loop_hook_invalid'], [{ onLoopFailure: 'weiter' }, 'loop_hook_invalid']] as const) {
+    const bad = await build(change);
+    assert.deepEqual([bad.registry.agents.has('top'), Object.values(bad.problems)], [false, [problem]], problem);
+  }
 });
 
 test('Echte Pakete: laden ohne Problem, die career-Muster sind da', async () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { codeOf } from '../src/log.ts';
-import { answerUses, RunLeftOpen, runLoop, type LoopTool } from '../src/loop.ts';
+import { answerUses, ModelFailed, RunLeftOpen, runLoop, type LoopTool } from '../src/loop.ts';
 import { makeModel } from '../src/model.ts';
 import type { RunLog, RunStep } from '../src/runlog.ts';
 import { KernError, type ContentBlock, type Db, type JsonObject, type Message, type ModelClient, type ModelReply, type ModelRequest, type PendingWrite, type ToolOutcome, type ToolUseBlock } from '../src/types.ts';
@@ -184,6 +184,15 @@ test('unklarer Schreibvorgang und offener Unter-Lauf gehen durch, ohne dass das 
     await assert.rejects(r.outcome, (e) => e === err);
     assert.equal(s.asked.length, 1);
     assert.deepEqual(r.steps.map((x) => x.kind), ['model']);
+  }
+});
+
+test('Fehler des Modells nach einem Werkzeug: Code und Angaben wie bisher, dazu die Notizen davor', async () => {
+  for (const [last, want] of [[new KernError('model', 'rate_limited', { status: 429, retryAfterS: 7 }), ['rate_limited', 429, 7]], [answer('refusal'), ['model_refusal', null, null]], [answer('max_tokens'), ['model_truncated', null, null]]] as const) {
+    const r = await loop({ model: script(answer('tool_use', use('a')), last).model, tools: [{ schema: schema('a'), run: result({ kind: 'result', value: 1 }) }] });
+    const e = await r.outcome.then(() => null, (err: unknown) => err);
+    assert.ok(e instanceof ModelFailed && e.kind === 'model', want[0]);
+    assert.deepEqual([[e.code, e.status, e.retryAfterS], e.notes.map((n) => [n.tool, n.result])], [want, [['a', 1]]]);
   }
 });
 

@@ -1,5 +1,6 @@
 // Lauf-Protokoll: dünne Hülle um agent.fn_run_start, fn_run_step und fn_run_finish. Jede Methode ist eine Anweisung; Regeln und
 // Reihenfolge prüft die Datenbank.
+import type { Turn } from './ingress/turn.ts';
 import type { Db, Deliver, Json, JsonObject, RunKind, Sender, StepKind, ToolRefusal, Usage } from './types.ts';
 
 // write_finished fehlt mit Absicht: Den Schritt schreibt nur core.fn_run_write_finished in der Transaktion des Schreibvorgangs.
@@ -7,8 +8,8 @@ export interface RunStep { kind: Exclude<StepKind, 'write_finished'>; name?: str
 export interface RunLog { readonly runId: string; step(s: RunStep): Promise<number>; finish(state: 'done' | 'failed' | 'expired', o: { output?: string; code?: string }): Promise<void> }
 
 // existing: Die Zeile zu dieser run_id gab es schon. fresh: An ihr ist noch kein Schritt vermerkt.
-export async function startRun(db: Db, p: { kind: RunKind; name: string; chat_id?: string; task?: string; parent_run_id?: string; deliver?: Deliver; run_id?: string }): Promise<{ log: RunLog; depth: number; sender: Sender | null; existing: boolean; fresh: boolean } | ToolRefusal> {
-  const r = await db.as('host').fn<{ ok: boolean; reason?: string; run_id: string; depth: number; sender: Sender | null; existing: boolean; fresh: boolean }>('agent.fn_run_start', { ...p });
+export async function startRun(db: Db, p: { kind: RunKind; name: string; chat_id?: string; task?: string; parent_run_id?: string; deliver?: Deliver; run_id?: string; turn?: Turn; update_id?: number }): Promise<{ log: RunLog; depth: number; sender: Sender | null; existing: boolean; fresh: boolean } | ToolRefusal> {
+  const r = await db.as('host').fn<{ ok: boolean; reason?: string; run_id: string; depth: number; sender: Sender | null; existing: boolean; fresh: boolean }>('agent.fn_run_start', { ...p, turn: p.turn && { ...p.turn } });
   if (!r.ok) return { ok: false, error: r.reason ?? 'run_refused' };
   return { log: openRun(db, r.run_id), depth: r.depth, sender: r.sender, existing: r.existing, fresh: r.fresh };
 }

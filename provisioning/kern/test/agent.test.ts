@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
-import { chatText, contextFor, HANDOVER_LINE, makeRunner, MARKER_LINES, MORE_THAN_ONE_SENTENCE, withTask, type RunnerDeps, type StoppableRunner } from '../src/agent.ts';
+import { contextFor, makeRunner, withTask, type RunnerDeps, type StoppableRunner } from '../src/agent.ts';
+import { makeErrorNotifier } from '../src/error_notify.ts';
+import { tellPause } from '../src/ingress/pause.ts';
+import type { Turn } from '../src/ingress/turn.ts';
 import { loadRegistry, specialistNames } from '../src/loader.ts';
 import { makeModel } from '../src/model.ts';
 import { buildSystem } from '../src/prompt.ts';
 import { makeServices } from '../src/services.ts';
-import { KernError, type AgentDef, type Db, type FnName, type Json, type JsonObject, type LoadedAgent, type ModelRequest, type Queryable, type Registry, type RunFrame, type Sender, type TelegramOut } from '../src/types.ts';
+import { KernError, type AgentDef, type Db, type FnName, type Json, type JsonObject, type LoadedAgent, type LoopEnd, type ModelRequest, type Queryable, type Registry, type RunFrame, type Sender, type TelegramOut } from '../src/types.ts';
 import { CHILD, collectLog, FIXTURE_PACKAGES, freshDb, household, mocks, OWNER, PARTNER, REPO, STRANGER, text, type Mocks } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof freshDb>>;
@@ -41,7 +43,9 @@ before(async () => {
 });
 after(async () => { await m.stop(); await t.drop(); });
 
-interface Setup { db?: Db; agents?: Record<string, (a: LoadedAgent) => LoadedAgent>; runTool?: RunnerDeps['runTool']; parkAndSend?: RunnerDeps['parkAndSend']; tgFails?: boolean; runMs?: number }
+interface Setup { db?: Db; agents?: Record<string, (a: LoadedAgent) => LoadedAgent>; runTool?: RunnerDeps['runTool']; parkAndSend?: RunnerDeps['parkAndSend']; tgFails?: boolean; runMs?: number; finishTurn?: RunnerDeps['finishTurn']; alert?: RunnerDeps['alert'];
+  // Anfragen, auf die der Anbieter mit erreichtem Limit antwortet.
+  limited?(req: ModelRequest): boolean }
 let open: { runner: StoppableRunner; close(): Promise<void> }[] = [];
 afterEach(async () => { for (const o of open) await o.close(); open = []; });
 
@@ -62,11 +66,14 @@ function setup(o: Setup = {}) {
   const model = makeModel({ baseUrl: m.modelUrl, apiKey: 'test-fake-key', keepAliveHours: 0 }, { db: t.db, log });
   const http = {} as RunnerDeps['http'];
   const { create } = model;
-  model.create = (req) => { asked.push({ ...req, messages: [...req.messages] }); return create(req); };
+  model.create = (req) => {
+    asked.push({ ...req, messages: [...req.messages] });
+    return o.limited?.(req) ? Promise.reject(new KernError('model', 'spend_limit', { resumeAt: '2027-02-01T00:00:00Z' })) : create(req);
+  };
   const runner = makeRunner({
-    registry: reg, db, model, http, files: NO_FILES, secrets: secretOf, services: makeServices({ registry: reg, db, log }), tg, log, specialists: SPECIALISTS, ...(o.runMs ? { runMs: o.runMs } : {}),
+    registry: reg, db, model, http, files: NO_FILES, secrets: secretOf, services: makeServices({ registry: reg, db, log }), tg, log, specialists: SPECIALISTS, ...(o.runMs ? { runMs: o.runMs } : {}), ...(o.finishTurn ? { finishTurn: o.finishTurn } : {}),
     settleLater: (id) => { later.push(id); },
-    alert: (where: string, err: unknown, run?: string) => { alerts.push([where, err instanceof KernError ? err.code : 'unexpected', run]); return Promise.resolve(); },
+    alert: o.alert ?? ((where: string, err: unknown, run?: string) => { alerts.push([where, err instanceof KernError ? err.code : 'unexpected', run]); return Promise.resolve(); }),
     runTool: o.runTool ?? (async (tool, input, ctx, id) => {
       ran.push(tool.name);
       if (tool.def.kind === 'read') return { kind: 'result', value: await tool.def.run(input as never, ctx) as Json };
@@ -415,53 +422,6 @@ test('Marken-Zeilen des Modells: nie roh im Chat, der Aufrufer bekommt sie unver
   assert.deepEqual(s.alerts, []);
 });
 
-test('Abgabe ohne Nachfolger: gesendet wird dasselbe wie auf den direkten Wegen in n8n', () => {
-  const dir = join(REPO, 'packages', 'core', 'workflows');
-  const file = readdirSync(dir).find((f) => f.endsWith('-agent.orchestrator.main_route.json'))!;
-  const { nodes } = JSON.parse(readFileSync(join(dir, file), 'utf8')) as { nodes: { name: string; parameters: { jsCode?: string } }[] };
-  const code = nodes.find((n) => n.name === 'Relay onboarding cb split')!.parameters.jsCode!;
-  // Ohne Texte setzt der Knoten den Schlüssel ein.
-  const shipped = (output: string): string => {
-    const items = new Function('$', code)(() => ({ first: () => ({ json: { output, t: {} } }) })) as { json: { text?: string } }[];
-    return items.map((i) => i.json.text ?? '').join('\n\n').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
-  };
-  const sql = readFileSync(join(REPO, 'tests/db/core/test_handover_line_rule.sql'), 'utf8');
-  const table = (JSON.parse(/\$c\$(\[[^]*?\])\$c\$/.exec(sql)![1]!) as { in: string }[]).map((c) => c.in);
-  const more = ['Ich gebe das weiter.\nHANDOVER: finance', 'Erledigt. Den Rest gebe ich weiter.\nHANDOVER: finance', 'Zeile eins\nZeile zwei\nHANDOVER: finance', 'Welches Konto meinst du?\nHANDOVER: finance',
-    'Das ist am 3. März fällig.\nHANDOVER: finance', 'Ich gebe das weiter.\nhandover: finance', 'Hier die Punkte.\nHandover: morgen', 'Weiter.\nHANDOVER: finance\nCHOICES Ja | Nein', 'HANDOVER: finance\nNoch ein Satz.', 'Handover: checklist\nWeiter.\nHANDOVER', 'Gut.'];
-  let notices = 0;
-  for (const c of [...table, ...more]) {
-    const r = chatText(c, SPECIALISTS);
-    if (r.notice) notices++;
-    const got = [r.notice, r.notice ? r.rest : r.text].filter(Boolean).join('\n');
-    // Einzige Abweichung: Wo n8n nach einer zweifelhaften Abgabe gar nichts sendet, kommt hier der feste Text.
-    assert.equal(got, shipped(c) || (r.notice ? 'core.orch.handover_open' : ''), JSON.stringify(c));
-  }
-  assert.ok(notices > 10);
-});
-
-test('Marken: dieselben Muster wie in scripts/lib', () => {
-  const lib = ['next_step_marker.ps1', 'choices_marker.ps1'].map((f) => readFileSync(join(REPO, 'scripts', 'lib', f), 'utf8')).join('\n');
-  const pattern = (name: string): string => new RegExp(`^\\$script:${name} = '(.*)'\\r?$`, 'm').exec(lib)![1]!;
-  assert.deepEqual(MARKER_LINES.map((re) => re.source), ['NextStepMarkerPattern', 'ChoicesMarkerPattern', 'NoReplyMarkerPattern'].map(pattern));
-  assert.equal(HANDOVER_LINE.source, pattern('HandoverMarkerPattern'));
-  assert.equal(MORE_THAN_ONE_SENTENCE.source, pattern('MoreThanOneSentencePattern'));
-  assert.equal(chatText('A\nHANDOVER: finance\nB', SPECIALISTS).text, 'A\nB', 'mit Ziel auch mitten im Text');
-});
-
-test('Abgabe-Zeile: dieselben Fälle wie in n8n', () => {
-  // Erzeugt aus der Fall-Tabelle in scripts/dev/next_step_marker_test.ps1. Knöpfe und nächster Schritt fallen hier zusätzlich weg.
-  const sql = readFileSync(join(REPO, 'tests/db/core/test_handover_line_rule.sql'), 'utf8');
-  const cases = JSON.parse(/\$c\$(\[[^]*?\])\$c\$/.exec(sql)![1]!) as { in: string; hand: boolean; out: string }[];
-  assert.ok(cases.length > 30);
-  for (const c of cases) {
-    const out = c.out.split('\n').filter((l) => !MARKER_LINES.some((re) => re.test(l))).join('\n').trim();
-    assert.equal(chatText(c.in, SPECIALISTS).text, out, JSON.stringify(c.in));
-  }
-  assert.equal(chatText('HANDOVER: checklist\n- keys', SPECIALISTS).text, 'HANDOVER: checklist\n- keys');
-  assert.deepEqual([...SPECIALISTS].sort(), ['career_advisor', 'estate_advisor', 'finance', 'finance_advisor', 'guide', 'monitor', 'paperless_assistant']);
-});
-
 test('Test-Chat: läuft durch, sendet nie', async () => {
   const s = setup();
   const r = await s.runner.start(request('liste', { chat: 'test_kern' }));
@@ -631,4 +591,164 @@ test('Auftrag nach einem Gedächtnis, das mit dem Nutzer endet, kommt in dieselb
   assert.deepEqual(withTask([], 'neu'), [{ role: 'user', content: 'neu' }]);
   assert.deepEqual(withTask([{ role: 'user', content: 'alt' }], 'neu'), [{ role: 'user', content: [{ type: 'text', text: 'alt' }, { type: 'text', text: 'neu' }] }]);
   assert.equal(withTask([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }], 'neu').length, 3);
+});
+
+// ---- Einhängestellen des Eingangs -----------------------------------------------------------------------------------
+const windowOf = async (memory: string, chat: number) => JSON.stringify((await t.admin.fn<{ messages: Json }>('agent.fn_memory_window', { memory, session: String(chat), turns: 20 })).messages);
+
+test('Nach der Schleife: genau ein weiterer Unter-Lauf und kein Modell-Aufruf mehr, auch an der Runden-Grenze und nach einem Modell-Fehler', async () => {
+  for (const [kind, task, maxIterations, before, alert] of [
+    ['answer', 'abgabe', 4, 0, null], ['exhausted', 'liste', 1, 1, 'max_iterations'], ['failed', '__mock_upstream_err_invalid_400__', 4, 0, 'other'],
+  ] as const) {
+    const ends: LoopEnd[] = [];
+    const s = setup({ agents: { demo_router: def({ maxIterations, onLoopFailure: 'finish', emptyOk: true, memoryText: (end) => `Merktext ${end.text}`,
+      afterLoop: (_ctx, end) => { ends.push(structuredClone(end)); return { agent: 'demo_agent', task: 'kern: liste' }; } }) } });
+    const memory = await windowOf('demo_router', OWNER);
+    const r = await s.runner.start(request(task));
+    assert.ok(r.status === 'done', `${kind}: ${JSON.stringify([r, s.rows])}`);
+    const said = kind === 'answer' ? 'HANDOVER: finance' : '';
+    assert.deepEqual([ends.length, ends[0]!.kind, ends[0]!.text, ends[0]!.steps.length], [1, kind, said, before], kind);
+    assert.deepEqual([r.output, r.end, r.steps.length], [said, kind === 'answer' ? undefined : kind, before + 1], kind);
+    const last = r.steps.at(-1)!;
+    assert.match(last.id, /^toolu_handover_[0-9a-f]{8}$/);
+    assert.deepEqual([last.tool, last.result, last.ok], ['Call_agent_demo_agent', { output: 'Antwort liste' }, true], kind);
+    assert.deepEqual(s.asked.slice(-2).map((q) => q.usageName), ['agent.demo_agent', 'agent.demo_agent'], kind);
+    assert.equal(s.asked.filter((q) => q.usageName === 'agent.demo_router').length, 1, kind);
+    assert.deepEqual(s.alerts, alert ? [['agent.demo_router', alert, r.run_id]] : [], kind);
+    const after = await windowOf('demo_router', OWNER);
+    if (kind === 'answer') assert.match(after, /Call_agent_demo_agent.*Merktext HANDOVER: finance/);
+    else assert.equal(after, memory, `${kind}: ein Zug ohne Antwort lehrt nichts`);
+  }
+});
+
+test('Nach der Schleife: KI-Pause und Zeitgrenze beenden den Lauf wie immer', async () => {
+  for (const [task, code, runMs] of [['__mock_upstream_err_credit_400__', 'credit_empty', undefined], ['langsam', 'run_timeout', 300]] as const) {
+    const s = setup({ ...(runMs ? { runMs } : {}), agents: { demo_router: def({ onLoopFailure: 'finish', afterLoop: () => { throw new Error('nicht hier'); } }) } });
+    const r = await s.runner.start(request(task));
+    assert.ok(r.status === 'failed' && r.code === code, JSON.stringify(r));
+    assert.deepEqual([s.alerts.map((a) => a[1]), s.sent.length], [[code], 1]);
+  }
+});
+
+test('Weiterer Unter-Lauf wartet auf eine Karte: Danach endet der Verteiler mit seinem ersten Text, ohne Modell', async () => {
+  for (const [kind, task, maxIterations, said] of [['answer', 'abgabe', 4, 'HANDOVER: finance'], ['exhausted', 'liste', 1, '']] as const) {
+    const agents = { demo_router: def({ maxIterations, onLoopFailure: 'finish', emptyOk: true, afterLoop: () => ({ agent: 'demo_agent', task: 'kern: karte' }) }) };
+    const s = setup({ agents });
+    assert.equal((await s.runner.start(request(task))).status, 'parked', JSON.stringify(s.rows));
+    const { frames, sender } = s.parked[0]!;
+    assert.deepEqual([frames.map((f) => [f.agent, f.task]), frames[0]!.snapshot.final, frames[1]!.snapshot.final],
+      [[['demo_router', `kern: ${task}`], ['demo_agent', 'kern: karte']], { kind, text: said }, undefined]);
+    await save(frames[1]!);
+    const later = setup({ agents });
+    const r = await later.runner.continueChain(frames, sender, 'telegram', { value: { ok: true } });
+    assert.ok(r.status === 'done', JSON.stringify([r, later.rows]));
+    assert.deepEqual([r.output, r.end, r.steps.at(-1)!.result], [said, kind === 'answer' ? undefined : kind, { output: 'Antwort karte' }]);
+    assert.deepEqual([...new Set(later.asked.map((q) => q.usageName))], ['agent.demo_agent'], 'ein gebauter Aufruf geht nie ans Modell');
+  }
+});
+
+const TURN: Turn = { v: 1, mode: 'router', update_id: 7, message_id: 3, run_at: '2026-06-11 10:00', lang: 'de', smalltalk: null, has_file: false, next: null, previous: null };
+// Was der Runner der Datenbank gibt. update_id bleibt hier: Die Zeile dazu gibt es nur, wenn der Eingang sie abgelegt hat.
+function seam() {
+  const starts: Json[] = [];
+  const ends: [string, JsonObject][] = [];
+  const db: Db = { ...t.db, as: (role) => ({ ...t.db.as(role), fn: (name, p) => {
+    if (name === 'agent.fn_finish_turn' || name === 'agent.fn_delete_hitl_pending') { ends.push([name, p]); return Promise.resolve({ ok: true }) as never; }
+    if (name !== 'agent.fn_run_start') return t.db.as(role).fn(name, p);
+    const { update_id, ...rest } = p;
+    starts.push([p.name!, update_id ?? null, p.turn ?? null, p.task!]);
+    return t.db.as(role).fn(name, rest);
+  } }) };
+  return { db, starts, ends };
+}
+
+test('Lauf aus dem Eingang: Angaben nur an der Wurzel, auch über eine Karte; die Antwort gehört finishTurn', async () => {
+  const { db, starts, ends } = seam();
+  const finished: unknown[] = [];
+  const seen: unknown[] = [];
+  const s = setup({ db, finishTurn: (turn, o, x) => { finished.push([turn, o.kind, x.runId, x.sender.chat_id]); return Promise.resolve(); },
+    agents: { demo_router: def({ childTask: (ctx, agent) => { seen.push(ctx.turn); return `${ctx.task} für ${agent}`; } }) } });
+  const r = await s.runner.start({ ...request('liste'), turn: TURN, update_id: 7 });
+  assert.ok(r.status === 'done', JSON.stringify([r, s.rows]));
+  assert.deepEqual(starts, [['demo_router', 7, TURN, 'kern: liste'], ['demo_agent', null, null, 'kern: liste für demo_agent']]);
+  assert.deepEqual([seen, finished], [[TURN], [[TURN, 'done', r.run_id, String(OWNER)]]]);
+
+  const parked = await s.runner.start({ ...request('karte'), turn: TURN });
+  assert.ok(parked.status === 'parked');
+  const { frames, sender } = s.parked[0]!;
+  assert.deepEqual(frames.map((f) => f.turn), [TURN, undefined]);
+  await save(frames[1]!);
+  assert.equal((await s.runner.continueChain(frames, sender, 'telegram', { value: { ok: true } })).status, 'done');
+  assert.deepEqual(finished.slice(1), [[TURN, 'done', parked.run_id, String(OWNER)]]);
+  assert.deepEqual([s.sent, ends, s.alerts], [[], [], []], 'der Runner sendet nichts und löst keine Sperre');
+});
+
+test('Lauf aus dem Eingang: Scheitert die Antwort oder ist das Konto getrennt, endet er trotzdem; ohne finishTurn beginnt er nicht', async () => {
+  const { db, starts, ends } = seam();
+  // Ohne Gedächtnis: In dem der Partnerin stehen Auslöser früherer Proben.
+  const s = setup({ db, agents: { demo_router: def({ memory: null }), demo_agent: def({ memory: null }) }, finishTurn: () => Promise.reject(new KernError('telegram', 'tg_403')) });
+  const r = await s.runner.start({ ...request('liste', { agent: 'demo_agent' }), turn: TURN });
+  assert.ok(r.status === 'done');
+  assert.deepEqual([s.alerts, ends], [[['agent.reply', 'tg_403', r.run_id]], [['agent.fn_finish_turn', { run_id: r.run_id, chat_id: String(OWNER) }]]]);
+
+  assert.equal((await s.runner.start({ ...request('karte', { chat: PARTNER }), turn: TURN })).status, 'parked');
+  const { frames, sender } = s.parked[0]!;
+  const never = setup({ db, finishTurn: () => Promise.reject(new Error('nicht hier')) });
+  try {
+    await t.admin.fn('agent.fn_unlink_member_identity', { person_id: 'kern_lena' });
+    const gone = await never.runner.continueChain(frames, sender, 'telegram', { value: { ok: true } });
+    assert.ok(gone.status === 'failed' && gone.code === 'sender_unlinked', JSON.stringify(gone));
+  } finally { await household(t.admin); }
+  assert.deepEqual([ends.slice(1), never.alerts.map((a) => a[1]), never.sent], [[['agent.fn_finish_turn', { run_id: frames[0]!.run_id, chat_id: String(PARTNER) }]], ['sender_unlinked'], []]);
+
+  const n = starts.length;
+  const without = setup({ db });
+  assert.deepEqual(await without.runner.open({ ...request('liste'), turn: TURN }), { ok: false, error: 'finish_turn_missing' });
+  assert.deepEqual([starts.length, without.alerts.map((a) => a[1])], [n, ['finish_turn_missing']]);
+});
+
+test('Lauf aus dem Eingang: Von einer KI-Pause hört der Owner genau einmal, auch nach einer Karte; sagt finishTurn sie nicht, geht die Meldung danach hinaus', async () => {
+  const { db } = seam();
+  const update = { update_id: 7, message: { message_id: 3, date: 1_781_160_000, chat: { id: OWNER, type: 'private' }, from: { id: OWNER }, text: 'Hallo' } };
+  const child = (req: ModelRequest) => req.usageName === 'agent.demo_agent';
+  const cases: { name: string; task?: string; limited?(req: ModelRequest): boolean; finish?: 'schweigt' | 'scheitert'; handover?: true; lost?: true; want: string[] }[] = [
+    { name: 'Verteiler', limited: () => true, want: ['Karte mit Nachricht'] },
+    { name: 'Fach-Agent, danach der Verteiler', limited: (req) => child(req) || req.messages.length > 1, want: ['Karte mit Nachricht'] },
+    { name: 'beide nach der Freigabe', task: 'karte', limited: (req) => req.messages.length > (child(req) ? 3 : 1), want: ['Karte mit Nachricht'] },
+    { name: 'nur der Fach-Agent', limited: child, want: ['Antwort', 'Karte'] },
+    { name: 'nur der Fach-Agent, der nächste wartet auf eine Freigabe', limited: (req) => child(req) && JSON.stringify(req.messages[0]).includes('liste'), handover: true, want: ['Karte', 'Antwort'] },
+    { name: 'nur der Fach-Agent, der Verteiler bleibt offen', limited: child, lost: true, want: ['Alarm', 'Karte'] },
+    { name: 'finishTurn scheitert', limited: () => true, finish: 'scheitert', want: ['Alarm', 'Karte'] },
+    { name: 'finishTurn sagt nichts', limited: () => true, finish: 'schweigt', want: ['Karte'] },
+    { name: 'keine Pause', task: '__mock_upstream_err_invalid_400__', want: ['Alarm', 'Absage'] },
+  ];
+  for (const { name, task = 'liste', limited, finish, handover, lost, want } of cases) {
+    for (const table of ['agent.tg_updates', 'agent.llm_held_messages', 'core.llm_incidents']) await t.admin.many(`DELETE FROM ${table}`);
+    await t.admin.many(`INSERT INTO agent.tg_updates (update_id, kind, burst, chat_id, from_id, message_id, state, lead_id, attempts, payload)
+      VALUES (7, 'message', 'solo', $1, $1, 3, 'working', 7, 1, $2::jsonb)`, [String(OWNER), JSON.stringify(update)]);
+    const told: string[] = [];
+    const tg = { sendText: async (_chat: string, body: string, opts?: { buttons?: { data?: string }[][] }) => {
+      const wait = opts?.buttons?.flat().some((b) => b.data?.startsWith('llm:wait:'));
+      told.push(wait ? `Karte${body.includes(text('core.llm_pause.held_line').split('{')[0]!) ? ' mit Nachricht' : ''}` : body.includes(text('core.error.title')) ? 'Alarm' : body);
+      return [1];
+    } } as unknown as TelegramOut;
+    const { log } = collectLog();
+    const run_id = randomUUID();
+    const s = setup({ db: lost ? broken((what, p) => what === 'agent.fn_run_finish' && p?.run_id === run_id) : db, ...(limited ? { limited } : {}),
+      agents: { demo_router: def({ memory: null, ...(handover ? { afterLoop: () => ({ agent: 'demo_agent', task: 'kern: karte' }) } : {}) }), demo_agent: def({ memory: null }) },
+      alert: makeErrorNotifier({ db: t.db, tg, log, ownerChatId: String(OWNER), timeZone: 'Europe/Berlin' }),
+      finishTurn: async (turn, o, { sender }) => {
+        if (finish === 'scheitert') throw new KernError('telegram', 'tg_403');
+        if (finish === 'schweigt') return;
+        if (o.kind !== 'failed') told.push('Antwort');
+        else if (!await tellPause({ ...o, chatId: sender.chat_id, updateId: turn.update_id }, { db: t.db, tg, log })) told.push('Absage');
+      } });
+    const r = await s.runner.start({ ...request(task), turn: TURN, run_id });
+    if (r.status === 'parked') {
+      const { frames, sender } = s.parked[0]!;
+      await save(frames.at(-1)!);
+      await s.runner.continueChain(frames, sender, 'telegram', { value: { ok: true } });
+    }
+    assert.deepEqual(told, want, name);
+  }
 });

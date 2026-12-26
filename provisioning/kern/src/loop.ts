@@ -16,6 +16,15 @@ export type LoopOutcome =
 // Ein Werkzeug, das einen Unter-Lauf in diesem Zustand hatte, reicht das so nach oben.
 export class RunLeftOpen extends KernError {}
 
+// Fehler des Modells samt den Runden davor: Ein Agent mit onLoopFailure 'finish' rechnet mit ihnen weiter.
+export class ModelFailed extends KernError {
+  readonly notes: StepNote[];
+  constructor(code: string, notes: StepNote[], cause?: KernError) {
+    super('model', code, { status: cause?.status ?? undefined, retryAfterS: cause?.retryAfterS ?? undefined, resumeAt: cause?.resumeAt, cause });
+    this.notes = notes;
+  }
+}
+
 const API_TOOL_NAME = /^[A-Za-z0-9_-]{1,128}$/;
 
 // Schlüssel in der Ordnung von jsonb (Länge, dann Bytes). Der Verlauf einer wartenden Karte geht durch jsonb; ohne diese Ordnung
@@ -120,7 +129,7 @@ export async function runLoop(o: { model: ModelClient; request: Omit<ModelReques
           request = { ...request, noThinking: true };
           continue;
         }
-        throw err;
+        throw err instanceof KernError && err.kind === 'model' ? new ModelFailed(err.code, notes, err) : err;
       }
     }
   }
@@ -131,8 +140,8 @@ export async function runLoop(o: { model: ModelClient; request: Omit<ModelReques
     // Aufrufe zählen nur mit stop 'tool_use': Bei jedem anderen Ende kann die Eingabe abgeschnitten sein.
     const uses = reply.stop === 'tool_use' ? toolUses(replayable(reply.content)) : [];
     const cut = reply.stop !== 'tool_use' && toolUses(reply.content).length > 0;
-    if (reply.stop === 'refusal') throw new KernError('model', 'model_refusal');
-    if ((reply.stop === 'max_tokens' || reply.stop === 'model_context_window_exceeded') && (!raw.trim() || cut)) throw new KernError('model', 'model_truncated');
+    if (reply.stop === 'refusal') throw new ModelFailed('model_refusal', notes);
+    if ((reply.stop === 'max_tokens' || reply.stop === 'model_context_window_exceeded') && (!raw.trim() || cut)) throw new ModelFailed('model_truncated', notes);
     if (cut) raw = '';
     const text = `${pausedText}${raw}`.trim();
 

@@ -10,6 +10,8 @@ import { handleTap } from '../src/tap.ts';
 import { makeTelegram } from '../src/telegram.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
 import { defineSendTool, defineWriteTool, KernError, withCard } from '../src/types.ts';
+import { escapeHtml } from '../src/telegram.ts';
+import type { Turn } from '../src/ingress/turn.ts';
 import type { ApprovalTier, CallContext, Db, HttpClient, HttpReply, Json, JsonObject, LoadedTool, Queryable, RunFrame, Sender, TelegramOut, ToolDef } from '../src/types.ts';
 import { collectLog, freshDb, household, lastCard, mocks, OWNER, PARTNER, REPO, STRANGER, text, until } from './helpers.ts';
 import type { LogRow, Mocks } from './helpers.ts';
@@ -460,8 +462,8 @@ test('markierte Nachricht wie core.sub_mark_tapped, auch an den Längen-Grenzen'
   const dir = path.join(REPO, 'packages', 'core', 'workflows');
   const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-core.sub_mark_tapped.json'))!), 'utf8'));
   const code = wf.nodes.find((n: { name: string }) => n.name === 'Build mark').parameters.jsCode as string;
-  const shipped = (kind: 'photo' | 'text', body: string, append: string): string => {
-    const msg = { message_id: 5, chat: { id: 1 }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] }, ...(kind === 'photo' ? { caption: body, caption_entities: [] } : { text: body, entities: [] }) };
+  const shipped = (kind: 'photo' | 'text', body: string, append: string, marks: Json[] = []): string => {
+    const msg = { message_id: 5, chat: { id: 1 }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] }, ...(kind === 'photo' ? { caption: body, caption_entities: marks } : { text: body, entities: marks }) };
     const nodes: Record<string, unknown> = { Start: { message_json: JSON.stringify(msg), data: 'card', append, mode: '' }, 'Tap line': { r: { line: null } } };
     const $ = (name: string) => ({ first: () => ({ json: nodes[name] }), item: { json: nodes[name] } });
     return (new Function('$', '$json', code)($, {}) as { json: { html: string } }).json.html;
@@ -471,6 +473,8 @@ test('markierte Nachricht wie core.sub_mark_tapped, auch an den Längen-Grenzen'
     for (const body of [words.slice(0, len), 'y'.repeat(len)]) {
       const got = markedHtml(kind, body, outcome);
       assert.equal(got, shipped(kind, body, outcome), `${kind} ${len}`);
+      const bold = `<b>${escapeHtml(body.slice(0, 4))}</b>${escapeHtml(body.slice(4))}`;
+      assert.equal(markedHtml(kind, body, outcome, bold), shipped(kind, body, outcome, [{ type: 'bold', offset: 0, length: 4 }]), `${kind} ${len} fett`);
     }
   }
 });
@@ -487,6 +491,17 @@ function claimLost(when: 'before' | 'after'): { db: Db; arm(): void } {
     return r as never;
   } }) } };
 }
+
+test('Lauf aus dem Eingang: Die Übernahme gibt der Wurzel ihre Angaben für die Antwort zurück', async () => {
+  const turn: Turn = { v: 1, mode: 'router', update_id: 7, message_id: 3, run_at: '2026-06-11 10:00', lang: 'de', smalltalk: null, has_file: false, next: null, previous: null };
+  const s = setup({ db: { ...db, as: (role) => ({ ...db.as(role), async fn(name, params) {
+    const r = await db.as(role).fn<JsonObject>(name, params);
+    return (name === 'agent.fn_run_claim_resume' && r.ok ? { ...r, turn } : r) as never;
+  } }) } });
+  const { token } = await park(s, OWNER, 'owner_info');
+  await s.tap(OWNER, `hitl:${token}:d`);
+  assert.deepEqual(s.continued.map((c) => c.frames.map((f) => f.turn)), [[turn, undefined]]);
+});
 
 test('Bestätigung der Übernahme geht verloren: der nächste Durchgang beendet die Kette und sagt es einmal', async () => {
   const n = await count();

@@ -14,6 +14,7 @@ import { cardButtons, rememberMessage, sendCardText } from './tap.ts';
 import { escapeHtml } from './telegram.ts';
 import { KernError } from './types.ts';
 import type { Runner } from './agent.ts';
+import type { Turn } from './ingress/turn.ts';
 import type { ToolRunner, ToolRunnerDeps } from './write_tool.ts';
 import type { CallContext, CardChoice, CardOutcome, CardStage, Db, Deliver, HttpClient, Json, JsonObject, Log, PendingWrite, RenderedCard, RunFrame, RunOutcome, Sender, TelegramOut } from './types.ts';
 
@@ -42,20 +43,20 @@ const CARD_OF_STAGE: Record<Exclude<CardStage, 'info'>, CardName> = { owner: 'ow
 
 interface CardMessage { id: number; kind: 'photo' | 'text'; text: string }
 interface ClosedCard { outcome: CardOutcome; choice: CardChoice | null; messages: CardMessage[]; stage: CardStage }
-type Claim = { ok: true; frames: RunFrame[]; card: ClosedCard; sender: Sender; deliver: Deliver } | { ok: false; reason: 'not_waiting' | 'card_open' };
+type Claim = { ok: true; frames: RunFrame[]; card: ClosedCard; sender: Sender; deliver: Deliver; turn?: Turn | null } | { ok: false; reason: 'not_waiting' | 'card_open' };
 interface CardSettings { theme: 'light' | 'dark'; pictures: boolean; budgetMs: number; maxImages: number }
 // result = weiter mit diesem Ergebnis; parked = eine Karte ist offen, oder ein anderer Aufruf führt die Kette schon weiter.
 // unlinkAlerted = der Owner weiß schon, dass ein Konto getrennt ist.
 type Outcome = { parked: true; token: string } | { parked: false; result: Json; isError?: boolean; unlinkAlerted?: true };
 
 // Getippte Nachricht: ihr Text, darunter der Ausgang. Grenzen von Telegram (Text 4096, Unterschrift 1024 sichtbare Zeichen) wie in
-// core.sub_mark_tapped; gekürzt wird der Text der Karte, nie der Ausgang.
-export function markedHtml(kind: 'photo' | 'text', text: string, outcome: string): string {
+// core.sub_mark_tapped; gekürzt wird der Text der Karte, nie der Ausgang. html = derselbe Text mit Formatierung; ist er so zu lang, fällt sie weg.
+export function markedHtml(kind: 'photo' | 'text', text: string, outcome: string, html = escapeHtml(text)): string {
   const line = outcome.trim().slice(0, 1000);
   const tail = line ? `\n\n${escapeHtml(line)}` : '';
   const visible = (s: string): number => s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length;
   const [limit, step, size] = kind === 'photo' ? [1024, 50, visible] as const : [4096, 200, (s: string): number => s.length] as const;
-  if (size(escapeHtml(text) + tail) <= limit) return escapeHtml(text) + tail;
+  for (const body of [html, escapeHtml(text)]) if (size(body + tail) <= limit) return body + tail;
   let rest = text;
   while (rest.length > 0 && size(`${escapeHtml(rest)} …${tail}`) > limit) rest = rest.slice(0, Math.max(0, rest.length - step)).replace(/\s+\S*$/, '');
   return `${escapeHtml(rest)} …${tail}`;
@@ -283,6 +284,7 @@ export function makeParking(deps: ParkingDeps): Parking {
     }
     if (!c.ok) return null;
     const root = c.frames[0]!.run_id;
+    if (c.turn) c.frames[0]!.turn = c.turn;
     log('run_resumed', { run_id: root, stage: c.card.stage, outcome: c.card.outcome });
     try {
       const o = await decide(c.frames, c.sender, c.card);

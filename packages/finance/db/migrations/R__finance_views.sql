@@ -496,7 +496,7 @@ SELECT
     -- monatlicher Rate geteilt durch die Raten, die bis dahin noch abgehen, sonst durch die Kalendermonate (aufgerundet)
     CASE WHEN b.target_date > current_date AND b.target_amount - b.saved > 0 AND b.measurable
          THEN round((b.target_amount - b.saved)
-                    / COALESCE((SELECT NULLIF(finance.fn_savings_goal_open_rates(rp.id, b.target_date), 0) FROM finance.recurring_payments rp
+                    / COALESCE((SELECT NULLIF(finance.fn_savings_goal_open_rates(rp.id, b.target_date, current_date - 9), 0) FROM finance.recurring_payments rp
                                  WHERE rp.id = b.recurring_payment_id AND rp.schedule_unit = 'month' AND rp.schedule_interval = 1 AND rp.schedule_days_of_month IS NULL),
                                GREATEST(1, ceil((b.target_date - current_date)::numeric / finance.fn_days_per_month()))), 2)
          ELSE NULL END                                  AS required_catchup_rate,

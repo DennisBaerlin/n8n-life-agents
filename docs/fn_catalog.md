@@ -1220,6 +1220,11 @@
 - jsonb-Keys: --
 - Die eine Adresse fuer "unbekannter ENUM-Wert": liefert NULL, wenn p_value leer ist oder ein gueltiges Label von p_enum, sonst den korrigierbaren Grund (EN, fuers {ok:false}) mit Feldname p_field und erlaubten Werten. Ein Cast wie 'owned'::finance.property_status wirft dagegen RAISE -> Owner-Alert (Einzel-Tool) bzw. Rohfehler nach der Freigabe (Import). Aufrufer pruefen den rohen Text und casten erst danach (nie im DECLARE, der laeuft vor jedem Guard). Kein Trim: der Cast trimmt auch nicht.
 
+## agent.fn_expire_n8n_cards
+- `agent.fn_expire_n8n_cards(p jsonb) -> jsonb`
+- jsonb-Keys: closed, lang
+- agent.fn_expire_n8n_cards(p) — beim Umzug zum Dienst provisioning/kern die offenen n8n-Karten ablaufen lassen; nur, solange n8n steht Eingabe p: {}. Betroffen sind alle Karten in open oder decided außer Info-Karten, deren execution_id nicht mit kern- beginnt: Die Tabelle nennt kein Paket, darum trifft es auch Karten anderer Pakete. Rückgabe {ok:true, expired (geschlossene Karten), released (gelöschte Sperren), messages:[{chat_id, text}]}: je Chat mit einer Karte ohne Wahl eine Meldung (core.hitl.tap_expired) in der Sprache des Chats, Test-Chats keine. Senden muss sie der Aufrufer. Danach gibt keine dieser Karten mehr etwas frei, auch keine mit vermerktem Ja. Wiederholt: überall 0. Seiteneffekt: UPDATE agent.hitl_cards (über agent.fn_close_hitl_card), DELETE agent.hitl_pending. Tests: tests/db/core/test_fn_expire_n8n_cards.sql
+
 ## core.fn_facts_context_allowed
 - `core.fn_facts_context_allowed(p_name text) -> boolean`
 - jsonb-Keys: --
@@ -3114,6 +3119,11 @@
 - `agent.fn_run_list_due(p jsonb) -> jsonb`
 - jsonb-Keys: kind, limit, run_id, token
 - agent.fn_run_list_due(p) (READ-ONLY) — wartende Läufe, die weitermachen können Eingabe p: {token? (nur der Lauf dieser Karte), run_id? (nur dieser Lauf), limit?}. Rückgabe {ok:true, runs:[{run_id (unterste Ebene), reason}]}, älteste zuerst. reason decided = Wahl vermerkt; expired = Karte abgelaufen, geschlossen oder nicht mehr vorhanden. Die Wahl selbst liest nur agent.fn_run_claim_resume. Tests: tests/db/core/test_fn_run_park.sql
+
+## agent.fn_run_overview
+- `agent.fn_run_overview(p jsonb) -> jsonb`
+- jsonb-Keys: content, errors, limit, run_id
+- agent.fn_run_overview(p) (READ-ONLY) — Läufe des Dienstes provisioning/kern für `lifeagents runs` Eingabe p: {limit? (1..200, Standard 20), errors? (nur gescheiterte), run_id? (ein Lauf mit Schritten), content? (Texte dazu)}. Rückgabe Liste, neueste zuerst: {ok:true, runs:[{run_id, kind, name, state, error_code, started_at, finished_at, ms, steps (Zahl), parent_run_id}]}. Mit run_id: {ok:true, run:{…, task?, output?}, steps:[{seq, kind, name, ok, code, ms, input_tokens, output_tokens, content?}]} | {ok:false, error:'unknown_run'} (auch bei einer Kennung, die keine UUID ist). task, output und content nur mit content = true; nach runtime.run_content_days sind sie leer. Tests: tests/db/core/test_fn_run_overview.sql
 
 ## agent.fn_run_park
 - `agent.fn_run_park(p jsonb) -> jsonb`

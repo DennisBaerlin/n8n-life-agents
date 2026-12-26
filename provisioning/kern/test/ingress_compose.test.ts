@@ -54,6 +54,7 @@ const RULES: [name: string, c: Case, want: Partial<Composed>][] = [
   ['zweifelhafte Abgabe ohne Übernahme: der erste Satz bleibt', { steps: [[ADVISOR, 'Dazu später.\nHandover: morgen'], [OTHER, 'Auch später.\nHandover: morgen']] }, { body: 'Dazu später.', open: false, replyOk: true, answerAgent: ADVISOR }],
   ['der Verteiler gibt selbst ab, das Ziel gibt es nicht', { router: `${HAND}\nHANDOVER: gibtesnicht` }, { body: OPEN, open: true, memory: OPEN }],
   ['der Verteiler gibt selbst ab, das Ziel antwortet', { router: `${HAND}\nHANDOVER: ${entry}`, net: [entry, 'Ab wann?\nCHOICES Heute | Morgen'] }, { body: 'Ab wann?', open: false, choices: ['Heute', 'Morgen'], choiceAgent: entry, memory: 'NOFRAME' }],
+  ['der Verteiler gibt selbst ab, das Ziel scheitert: Sein Satz steht nicht im Gedächtnis', { router: `${HAND}\nHANDOVER: ${entry}`, net: [entry, { ok: false, error: 'overloaded' }] }, { body: 'core.orch.agent_unavailable', memory: 'NOFRAME' }],
   ['Netz-Ziel antwortet: zählt wie ein weiterer Schritt', { router: 'FRAME', steps: [[ADVISOR, `${HAND}\nHANDOVER`]], net: [entry, 'Eingetragen.'] }, { body: 'Eingetragen.', answerAgent: entry, memory: 'FRAME' }],
   ['Netz scheitert ohne Text', { steps: [[ADVISOR, `${HAND}\nHANDOVER`]], net: [entry, { ok: false, error: 'overloaded' }] }, { body: 'core.orch.agent_unavailable', open: false }],
   ['leere Antwort eines Beraters: Die Karte sagt es', { steps: [[ADVISOR, '']] }, { body: '', awaitPrompt: true, replyOk: true, silent: false, hasParts: false, answerAgent: null }],

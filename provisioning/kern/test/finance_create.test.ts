@@ -69,11 +69,11 @@ const CASES: Case[] = [
     input: { name: 'Muster-Leben', insurance_company: 'Musterversicherung', policy_number: 'P-1', policyholder_person: 'ich', premium_amount: '600,25', schedule_interval: 6, schedule_unit: 'month', valid_from: '2026-12-01',
       first_payment_date: '2027-01-15', debit_account_name: 'Haushaltskonto', notes: 'Tarif Muster', insurance_type: 'life', beneficiary: 'Kim', coverage_amount: '100000', claim_deadline_hours: '48' },
     result: { insurance_id: 'id', recurring_payment_id: 'id', monthly_equivalent: 100.04, annual_premium: 1200.5, premium_missing: false },
-    stored: { insurance_company: 'Musterversicherung', policy_number: 'P-1', policyholder_person_id: 'kern_lena', valid_from: '2026-12-01', insurance_type: 'life', beneficiary: 'Kim', coverage_amount: 100000,
+    stored: { insurance_company: 'Musterversicherung', policy_number: 'P-1', policyholder_person_id: 'kern_lena', valid_from: '2026-12-01', valid_from_defaulted: false, insurance_type: 'life', beneficiary: 'Kim', coverage_amount: 100000,
       claim_deadline_hours: 48, notes: 'Tarif Muster', debit: 'Haushaltskonto', amount: -600.25, schedule_interval: 6, schedule_unit: 'month', first_payment_date: '2027-01-15' } },
   { title: 'Versicherung mit Jahresbeitrag: ohne Rhythmus jährlich', what: 'insurance', similar: 'Muster-Leben', input: { name: 'Muster-Haftpflicht', insurance_company: 'Musterversicherung', annual_premium: '1.200,50', first_payment_date: '2027-02-01', debit_account_name: 'Haushaltskonto' },
     result: { insurance_id: 'id', recurring_payment_id: 'id', monthly_equivalent: 100.04, annual_premium: 1200.5, premium_missing: false },
-    stored: { amount: -1200.5, schedule_unit: 'year', schedule_interval: 1, valid_from: '2027-02-01' } },
+    stored: { amount: -1200.5, schedule_unit: 'year', schedule_interval: 1, valid_from: '2027-02-01', valid_from_defaulted: true } },
   { title: 'Versicherung ohne Beitrag, nur Pflichtfelder', what: 'insurance', input: { name: 'Muster-Rechtsschutz' },
     result: { insurance_id: 'id', recurring_payment_id: null, monthly_equivalent: null, annual_premium: null, premium_missing: true }, stored: { recurring_payment_id: null, coverage_amount: null, policyholder_person_id: null } },
 

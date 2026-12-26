@@ -30,7 +30,7 @@
 # kein Haenger; Wiederverwendung (Unit 8104, LLM_GATEWAY_UPSTREAM_IDLE_MS=4000): Limit greift, lange Antwort bleibt, Abbruch ohne Wiederholung.
 # (p) Anbieter-Fehler (aufgezeichnete Antworten tests/mock_llm/anthropic_errors.json): fester Code + Datum im angereicherten Fehler,
 # x-should-retry:false bei dauerhaften Codes, err in der usage-Zeile, Zustand unter /__llm_status, Stream-Fehler, Netz weg, kein Text im Journal.
-# (q) leere Router-Antwort (end_turn ohne Text/Werkzeug, auch Leerraum, nur Denk-Block, SSE): genau ein Neuversuch, beide Aufrufe gemessen; kein
+# (q) leere Router-Antwort (end_turn ohne Text/Werkzeug, auch Leerraum, nur Denk-Block, nur Signal-Zeile, SSE): genau ein Neuversuch, beide Aufrufe gemessen; kein
 # Neuversuch fuer andere Workflows, nach einem Werkzeug-Ergebnis, bei max_tokens oder Antwort mit Text.
 # (r) unbekanntes Werkzeug (Messgeraet): Name aus System-Prompt oder Verlauf -> tool_miss + Name, sonst unlisted, fremde Form
 # invalid; angeboten oder Text -> kein Feld; JSON und SSE, Antwort unveraendert, kein Nachrichtentext in usage.jsonl.
@@ -496,11 +496,11 @@ try {
     function Get-QInfo($q) { "Status=$($q.Status) upstream=$($q.Upstream) usage=$($q.Usage) retry=$($q.Retries) body=$($q.Body)" }
 
     $okAll = $true
-    foreach ($kind in @('', '_blank', '_thinking')) {
+    foreach ($kind in @('', '_blank', '_thinking', '_signal', '_signalmood')) {
         $q = Send-Q "q1$kind __mock_empty_once${kind}__"
         if ($q.Status -ne '200' -or $q.Upstream -ne 2 -or $q.Usage -ne 2 -or $q.Retries -ne 1 -or $q.Json.content[0].text -ne 'done') { $okAll = $false; Write-Host "  einmal$kind : $(Get-QInfo $q)" }
     }
-    if ($okAll) { Pass 'einmal leer (nichts / Leerraum / nur Denk-Block) -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' } else { Fail 'einmal leer: siehe oben' }
+    if ($okAll) { Pass 'einmal leer (nichts / Leerraum / nur Denk-Block / nur FRAME bzw. NOFRAME) -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' } else { Fail 'einmal leer: siehe oben' }
     # Klasse C2: stop_reason tool_use, aber kein tool_use-Block und kein Text; n8n beendet den Agenten dann ohne Ausgabe.
     $q = Send-Q 'q1c __mock_empty_once_tooluse__'
     if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Usage -eq 2 -and $q.Retries -eq 1 -and $q.Json.content[0].text -eq 'done') { Pass 'einmal tool_use ohne Werkzeug-Block -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' }
@@ -513,18 +513,27 @@ try {
     $q = Send-Q 'q4 __mock_empty_once__' -Stream
     if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and $q.Body -match 'text_delta' -and [regex]::Matches($q.Body, 'event: message_start').Count -eq 1) { Pass 'Streaming: nur die zweite Antwort kommt an' }
     else { Fail "Streaming: $(Get-QInfo $q)" }
+    $q = Send-Q 'q4b __mock_empty_once_signal__' -Stream
+    $q2 = Send-Q 'q4c __mock_empty_always_signal__'
+    if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and $q.Body -notmatch 'FRA' -and
+        $q2.Status -eq '200' -and $q2.Upstream -eq 2 -and $q2.Retries -eq 1 -and (@($q2.Json.content | Where-Object { $_.type -eq 'text' }).text -join '') -eq 'FRAME') { Pass 'nur Signal-Zeile: im Stream kommt nur die zweite Antwort an; bleibt sie, geht sie nach einem Neuversuch unveraendert weiter' }
+    else { Fail "nur Signal-Zeile: $(Get-QInfo $q) / $(Get-QInfo $q2)" }
     $toolTurn = @(
         @{ role = 'user'; content = 'q5' }
         @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'toolu_q5'; name = 'tool_a'; input = @{} }) }
         @{ role = 'user'; content = @(@{ type = 'tool_result'; tool_use_id = 'toolu_q5'; content = 'ok __mock_empty_always__' }) })
+    # Nach einem Werkzeug ist die Signal-Zeile die richtige Antwort (Router-Regel 6): nie neu fragen.
+    $signalTurn = @($toolTurn[0], $toolTurn[1], @{ role = 'user'; content = @(@{ type = 'tool_result'; tool_use_id = 'toolu_q5'; content = 'ok __mock_empty_always_signal__' }) })
     $no = [ordered]@{
         'anderer Workflow'          = (Send-Q 'q6 __mock_empty_always__' -System "<<la-wf:agent.guide>>`nSYS")
         'ohne Kennung'              = (Send-Q 'q7 __mock_empty_always__' -System 'SYS')
         'nach Werkzeug-Ergebnis'    = (Send-Q '' -Messages $toolTurn)
+        'Signal nach Werkzeug'      = (Send-Q '' -Messages $signalTurn)
+        'Signal mit Satz'           = (Send-Q 'q8b __mock_empty_always_signaltext__')
         'stop_reason max_tokens'    = (Send-Q 'q8 __mock_empty_always_maxtokens__')
         'Antwort mit Text'          = (Send-Q 'q9') }
     $bad = @($no.Keys | Where-Object { $no[$_].Status -ne '200' -or $no[$_].Upstream -ne 1 -or $no[$_].Retries -ne 0 })
-    if ($bad.Count -eq 0) { Pass 'kein Neuversuch: anderer Workflow, ohne Kennung, nach Werkzeug-Ergebnis, max_tokens, Antwort mit Text' }
+    if ($bad.Count -eq 0) { Pass 'kein Neuversuch: anderer Workflow, ohne Kennung, nach Werkzeug-Ergebnis (auch Signal-Zeile), Signal mit Satz, max_tokens, Antwort mit Text' }
     else { Fail "Neuversuch zu viel: $(($bad | ForEach-Object { "$_ : $(Get-QInfo $no[$_])" }) -join ' | ')" }
 
     # (r) Messgeraet unbekanntes Werkzeug: die Attrappe ruft den Namen aus __mock_unknown_tool[<name>]__ (tests/mock_llm/server.js).

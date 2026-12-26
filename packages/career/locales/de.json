@@ -85,7 +85,7 @@
   "career.offer.btn_scan_done": "Job-Suche eingeschaltet",
   "career.advisor.plan_stale": "Dein Karriereplan wurde seit {days} Tagen nicht bestätigt (Schwelle {threshold} Tage). Wollen wir kurz draufschauen, ob Zielrolle und Timeline noch stimmen?",
   "career.advisor.skill_gaps": "Du hast {count} Skill-Lücke(n) für deine Ziel-Rolle(n).",
-  "career.advisor.skill_gaps_blockers": "Für deine Ziel-Stelle(n) fehlen dir noch {count} Fähigkeit(en), {blockers} davon sind unbedingt nötig.",
+  "career.advisor.skill_gaps_blockers": "Für deine Wunschstellen fehlen dir noch Fähigkeiten: {count}, unbedingt nötig davon: {blockers}. Frag mich einfach, welche.",
   "career.advisor.skill_blocker": "{name} [Pflicht]",
   "career.advisor.skill_gaps_primary": "Ziel „{role}“: {skills}.",
   "career.advisor.skill_gaps_primary_more": "Ziel „{role}“: {skills} (+{more} weitere).",

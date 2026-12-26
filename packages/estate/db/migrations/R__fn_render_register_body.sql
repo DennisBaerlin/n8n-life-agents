@@ -376,7 +376,7 @@ BEGIN
             WHEN 'funeral_missing'       THEN t->>'estate.gap.funeral_missing' END, v_e->>'gap'));
     END LOOP;
     FOR v_e IN SELECT * FROM jsonb_array_elements(v_j->'finance'->'gaps') LOOP
-        v_lines := v_lines || ((v_e->>'item') || ' (finance-' ||
+        v_lines := v_lines || ((v_e->>'item') || ' (' ||
             CASE v_e->>'area' WHEN 'insurance' THEN t->>'estate.register.fin_gap_insurance' ELSE t->>'estate.register.fin_gap_account' END
             || '): ' || (t->>'estate.register.fin_gap_fields') || ' — '
             || (SELECT string_agg(COALESCE(CASE mf.x

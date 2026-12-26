@@ -85,7 +85,7 @@
   "career.offer.btn_scan_done": "Job search turned on",
   "career.advisor.plan_stale": "Your career plan has not been confirmed for {days} days (threshold {threshold} days). Shall we take a quick look whether the target role and timeline still fit?",
   "career.advisor.skill_gaps": "You have {count} skill gap(s) for your target role(s).",
-  "career.advisor.skill_gaps_blockers": "You are still missing {count} skill(s) for your target role(s); {blockers} of them are essential.",
+  "career.advisor.skill_gaps_blockers": "Skills still missing for the jobs you want: {count}, essential ones: {blockers}. Just ask me which.",
   "career.advisor.skill_blocker": "{name} [required]",
   "career.advisor.skill_gaps_primary": "Target “{role}”: {skills}.",
   "career.advisor.skill_gaps_primary_more": "Target “{role}”: {skills} (+{more} more).",

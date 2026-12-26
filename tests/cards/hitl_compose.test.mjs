@@ -240,7 +240,7 @@ test('Dauerauftrag loeschen: nur die geplante Aenderung, mit Betrag, Pause und E
 });
 
 test('Dauerauftrag loeschen: Tag, der ohne die Aenderung wieder gilt, aus dem Probelauf', () => {
-  assert.match(delCard(Object.assign({}, planned, { remaining_day: 5 })), /Ohne diese Änderung bleibt der Zahltag: 5\.(?!\.)/);
+  assert.match(delCard(Object.assign({}, planned, { remaining_day: 5 })), /Ohne diese Änderung bleibt der Zahltag der 5\. des Monats\./);
   assert.match(delCard(Object.assign({}, planned, { remaining_day: -1 })), /Ohne diese Änderung bleibt der Zahltag: letzter Tag des Monats\./);
   assert.ok(!/Tag im Monat/.test(delCard(Object.assign({}, planned, { remaining_day: null }))));
 });
@@ -617,6 +617,24 @@ test('Ueberwachung anlegen und aendern: Bedingung in Worten', () => {
     assert.match(s, new RegExp(word));
     for (const t of [c, s]) assert.ok(!/[<>]=/.test(t), t);
   }
+});
+
+test('Ueberwachung aendern: eine neue Grenze ist ein ganzer Satz mit Einheit', () => {
+  const s = monitorCard('agent.tool_set_monitor_trigger', watchNodes({ comparator: 'lte', threshold_value: '0.9', expected_unit: '' }));
+  const own = monitorCard('agent.tool_set_monitor_trigger', Object.assign(watchNodes({ comparator: '', expected_unit: '' }), { 'Resolve trigger': { cur_status: 'armed', cur_unit: 'EUR', cur_comparator: 'lte', cur_threshold: '75' } }));
+  const turned = monitorCard('agent.tool_set_monitor_trigger', Object.assign(watchNodes({ comparator: 'gte', threshold_value: '', expected_unit: '' }), { 'Resolve trigger': { cur_status: 'armed', cur_unit: 'EUR', cur_comparator: 'lte', cur_threshold: '75' } }));
+  assert.match(s, /höchstens 0\.9/);
+  assert.match(own, /Bedingung: Wert höchstens 60 EUR/);
+  assert.match(turned, /Bedingung: Wert mindestens 75 EUR/);
+});
+
+test('Kontostand abgleichen: die Karte nennt die Zahlungen, die sie abhakt, beim Namen', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith('-agent.finance.tool_reconcile_accounts_batch.json'))), 'utf8'));
+  const a = wf.nodes.flatMap((n) => n.parameters.assignments?.assignments || []).find((x) => x.name === 'summary');
+  const rows = [{ name: 'Girokonto', currency: 'EUR', db_balance: 100, confirmed: 90, diff: -10, confirmed_value: '90', skip_count: 2, skip_until: '2026-11-23', skip_names: ['Streaming', { kind: 'key', value: 'finance.label.interest' }] }];
+  const nodes = { 'Preview reconcile': { rows }, 'Dry run': { r: { card_lines: [] } } };
+  const summary = new Function('$', 'return ' + a.value.replace(/^=\{\{/, '').replace(/\}\}\s*$/, ''))((name) => ({ item: { json: nodes[name] || {} }, first: () => ({ json: nodes[name] || {} }) }));
+  assert.match(JSON.stringify(compose(summary).owner), /Girokonto: Diese geplanten Zahlungen bis [^:]*2026 hake ich als bezahlt ab: Streaming, Zinsen\./);
 });
 
 test('Alarm-Meldung: Grenze in Worten', () => {

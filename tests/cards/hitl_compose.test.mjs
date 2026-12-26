@@ -240,8 +240,8 @@ test('Dauerauftrag loeschen: nur die geplante Aenderung, mit Betrag, Pause und E
 });
 
 test('Dauerauftrag loeschen: Tag, der ohne die Aenderung wieder gilt, aus dem Probelauf', () => {
-  assert.match(delCard(Object.assign({}, planned, { remaining_day: 5 })), /Tag im Monat ohne diese Änderung: 5\.(?!\.)/);
-  assert.match(delCard(Object.assign({}, planned, { remaining_day: -1 })), /Tag im Monat ohne diese Änderung: letzter Tag des Monats\./);
+  assert.match(delCard(Object.assign({}, planned, { remaining_day: 5 })), /Ohne diese Änderung bleibt der Zahltag: 5\.(?!\.)/);
+  assert.match(delCard(Object.assign({}, planned, { remaining_day: -1 })), /Ohne diese Änderung bleibt der Zahltag: letzter Tag des Monats\./);
   assert.ok(!/Tag im Monat/.test(delCard(Object.assign({}, planned, { remaining_day: null }))));
 });
 

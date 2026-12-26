@@ -45,7 +45,7 @@ Bot: (Bild) Import
      • Kurs: 98,10 €
      • Order-Gebühr: 0,00 €
      • Anlageklasse: —
-     • Buchung: Bestandsübernahme (keine Abbuchung, Verrechnungskonto unverändert)
+     • Buchung: Schon vorhanden, nur eintragen (es wird nichts abgebucht)
      • Datum: 22.10.2026
 
      Depot-Position: …
@@ -99,9 +99,9 @@ Danach kommt die Karte. Das Depot ordnet der Bot über die gedruckte Depotnummer
 ```
 Bot: (Bild) Kontoabgleich buchen
      • Konto: Cashkonto Mia
-     • Saldo laut System: 2.921,43 €
+     • Bisher hier gespeichert: 2.921,43 €
      • Bestätigter Saldo: 2.871,43 €
-     • Differenz: −50,00 € (Korrekturbuchung wird angelegt)
+     • Unterschied: −50,00 € (ich passe meinen Stand an)
      • Datum: 23.10.2026
      [✅ Buchen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]

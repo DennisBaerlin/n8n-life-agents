@@ -6,7 +6,7 @@ Deine Sicherungen enthalten auch die Zugänge, die du für Module eingegeben has
 
 Notfallschlüssel
   labk1_04hmasw9nf6yy0938nkrkaydxw0j6hb7h6nwvvr14d2pf2dbsqqz3kfy
-Eine Zeile: Ein Doppelklick markiert sie ganz, dann kopieren. Beim Wiederherstellen fügst du sie ein. Eine eingebaute Prüfsumme meldet Tipp- und Kopierfehler sofort.
+Der Schlüssel ist eine einzige Zeile: Ein Doppelklick markiert sie ganz, dann kopieren. Beim Wiederherstellen fügst du sie ein. Tipp- und Kopierfehler erkenne ich sofort.
 
 Für ältere Sicherungen (Schlüssel k7b9d07f2):
   labk1_zvebn63pags11zpwqac7cn1j23zdsemresa3447yvjx9gxjm6885c9zk

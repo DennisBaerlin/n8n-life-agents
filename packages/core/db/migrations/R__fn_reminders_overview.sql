@@ -10,8 +10,8 @@
 --   schaltet und bekommt der Owner). Unaufgeloester Betrachter -> leere Liste.
 --   Rueckgabe: {ok:true, viewer_role, pause_until (Datum, solange die eigene Pause laeuft, sonst null), reminders:[...]} (sortiert nach package, key; die Anzeige-Reihenfolge legt der
 --   Menue-Build fest).
---   SECURITY DEFINER (das Menue liest unter core_ro), search_path gepinnt, alles voll-qualifiziert, kein
---   dynamisches SQL. EXECUTE nur an core_ro (util_create_core_ro.sql).
+--   SECURITY DEFINER, search_path gepinnt, alles voll-qualifiziert, kein
+--   dynamisches SQL. Das Menue liest mit der Haupt-Credential, core_ro ist gesperrt (util_create_core_ro.sql).
 --   Tests: tests/db/core/test_fn_reminders_overview.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_reminders_overview(p_chat_id text)

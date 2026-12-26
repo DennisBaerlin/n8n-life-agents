@@ -569,7 +569,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**estate.fn_create_special_asset (atomar, 1 INSERT) — kein other**\n\nPflicht-Dubletten-Node (Beschreibung+Typ) blockt VOR dem Gate. estate.fn_create_special_asset schreibt atomar; adults_only-DB-Backstop. Geschlossene asset_type-Liste OHNE other (jeder Typ mappt auf eine WS-3-Checklisten-Condition; ein offener Typ löste still nichts aus). updated_at pflegt der Touch-Trigger.",
+        "content": "## DB-Automatik\n**estate.fn_create_special_asset (atomar, 1 INSERT) — kein other**\n\nPflicht-Dubletten-Node (Beschreibung+Typ derselben Person, leer = Haushalt) blockt VOR dem Gate. estate.fn_create_special_asset schreibt atomar; adults_only-DB-Backstop. Geschlossene asset_type-Liste OHNE other (jeder Typ mappt auf eine WS-3-Checklisten-Condition; ein offener Typ löste still nichts aus). updated_at pflegt der Touch-Trigger.",
         "height": 250,
         "width": 540,
         "color": 4

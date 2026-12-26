@@ -581,7 +581,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**estate.fn_create_provider_contract (atomar, 1 INSERT)**\n\nPflicht-Dubletten-Node (Check duplicate -> Contract exists?) BLOCKT gleicher Anbieter+Kategorie VOR dem Gate (create_-Vertrag). estate.fn_create_provider_contract schreibt atomar; adults_only-DB-Backstop (Kind -> {ok:false}). death_action NULL = bewusst OFFENER Gap (Gap-Analyse nudgt). Lose finance-Referenz OHNE FK (stale = Gap-Anzeige, nie Crash). updated_at pflegt der Touch-Trigger.",
+        "content": "## DB-Automatik\n**estate.fn_create_provider_contract (atomar, 1 INSERT)**\n\nPflicht-Dubletten-Node (Check duplicate -> Contract exists?) BLOCKT gleicher Anbieter+Kategorie derselben Person (leer = Haushalt) VOR dem Gate (create_-Vertrag). estate.fn_create_provider_contract schreibt atomar; adults_only-DB-Backstop (Kind -> {ok:false}). death_action NULL = bewusst OFFENER Gap (Gap-Analyse nudgt). Lose finance-Referenz OHNE FK (stale = Gap-Anzeige, nie Crash). updated_at pflegt der Touch-Trigger.",
         "height": 240,
         "width": 520,
         "color": 4

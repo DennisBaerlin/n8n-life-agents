@@ -9,7 +9,7 @@
 #
 # Eingang: chat_id. Aufrufer: Orchestrator /reminders|/erinnerungen und der Callback-Zweig nach einem Menue-Tipp
 # (rem:on|off:<key>:m -> core.fn_handle_reminder_cb -> route 'reminders' -> dieses Menue neu, mit neuem Stand).
-# Ablauf: Start -> Read texts (Texte + Fenster, bricht laut ab) -> Read reminders (core.fn_reminders_overview(chat_id), fail-open); beide core_ro
+# Ablauf: Start -> Read texts (Texte + Fenster, bricht laut ab) -> Read reminders (core.fn_reminders_overview(chat_id), Haupt-Credential, fail-open)
 #   -> Build menu (Code) -> Which view? (Owner | Mitglied) -> Send owner menu | Send member menu.
 # Sichtbarkeit: der Owner sieht alle Erinnerungen der Registry (Haushalt + Person + Pflicht), ein Mitglied nur die
 # Person-Erinnerungen (Haushalt schaltet und bekommt der Owner). Pflicht-Erinnerungen (mandatory) und nicht
@@ -67,11 +67,11 @@ function Build-CoreSubSendRemindersMenu {
         ([ordered]@{ chat_id = "`$('Start').item.json.chat_id" })
     $readTexts.credentials = @{ postgres = $CRED_PG_RO }
 
-    # Stand (DEFINER-Fenster, Sicht des Betrachters); fail-open.
+    # Stand (DEFINER-Fenster, Sicht des Betrachters); fail-open. Haupt-Credential: core_ro darf die fn nicht rufen (im Frei-SQL-Pfad
+    # waehlt das Modell die chat_id selbst).
     $read = Build-Pg 'Read reminders' @(-400, 0) `
         "=SELECT core.fn_reminders_overview((`$1::jsonb)->>'chat_id') AS ov;" `
         ([ordered]@{ chat_id = "`$('Start').item.json.chat_id" })
-    $read.credentials = @{ postgres = $CRED_PG_RO }
     $read['onError'] = 'continueRegularOutput'
 
     # Text + Knopf-Beschriftungen + Callback je Erinnerung. Emoji per fromCodePoint (kein Emoji-Literal im .ps1):
@@ -160,7 +160,7 @@ return { json: { text: lines.join(NL), btn, cb, owner, pause_btn, pause_cb, chat
 
     $sticky = Build-Sticky 'Überblick' @(-860, -380) -Header 'Ablauf' `
         'core.sub_send_reminders_menu — /reminders: alle Erinnerungen mit Zeitplan und Schalter (deterministisch, kein LLM)' `
-        'Start (chat_id) -> Read texts (Texte in der Sprache des Betrachters über core.fn_ui_texts + Sprach-Kette wie das Onboarding-Menü, dazu Pause-Dauer und Erinnerungs-Fenster general.reminders_from..until über core.fn_config_require; fehlt eine Einstellung, bricht der Lauf laut ab und der Fehler-Workflow meldet es dem Owner, statt ein Menü mit erfundenen Werten zu zeigen; eigener Schritt, damit der Lesefehler-Hinweis des Stands lesbar bleibt) -> Read reminders (core.fn_reminders_overview = Sicht des Betrachters: Owner alle Erinnerungen, Mitglied nur die eigenen Person-Erinnerungen; enabled = Notschalter cron_enable bzw. für Person-Erinnerungen core.fn_reminder_allowed; schedule = core.config schedule.<key>); beide core_ro, nur Read reminders fail-open -> Build menu (Zeile je Erinnerung: Glocke an/aus bzw. Schloss = Pflicht, Name aus <pkg>.cron.<key>.label, Zeitplan in Klartext aus dem Cron-Ausdruck (täglich/werktags/monatlich/vierteljährlich, sonst der Ausdruck selbst), Stand; Knopf-Callback rem:off|on:<key>:m je nach Stand) -> Load failed? (Lesefehler -> Send load failed: nur Hinweis core.reminders.load_failed) -> Owner view? -> Send owner menu (Knopf je Registry-Eintrag, build-time aus den Manifest-cron_labels list/person/mandatory) bzw. Send member menu (nur Person-Erinnerungen). Ein Tipp läuft über den Registry-Handler core.fn_handle_reminder_cb (Haushalt nur Owner -> core.fn_set_cron_enable, Person -> eigene agent.reminder_prefs, Pflicht -> Toast) und liefert route reminders -> der Orchestrator sendet dieses Menü mit dem neuen Stand erneut (bei uns anders: neu senden statt editMessageText, Muster Onboarding-Menü). Knopf-Anzahl build-time (n8n #19955): nicht installierte Pakete zeigen nicht installiert, ihr Tipp gibt einen Toast. Die oberste Knopfzeile setzt oder beendet die Pause der tippenden Person (rem:pause:on|off:m -> core.fn_set_proactive_pause); pause_until zeigt die Zeile im Text.' 400 820
+        'Start (chat_id) -> Read texts (Texte in der Sprache des Betrachters über core.fn_ui_texts + Sprach-Kette wie das Onboarding-Menü, dazu Pause-Dauer und Erinnerungs-Fenster general.reminders_from..until über core.fn_config_require; fehlt eine Einstellung, bricht der Lauf laut ab und der Fehler-Workflow meldet es dem Owner, statt ein Menü mit erfundenen Werten zu zeigen; eigener Schritt, damit der Lesefehler-Hinweis des Stands lesbar bleibt) -> Read reminders (core.fn_reminders_overview = Sicht des Betrachters: Owner alle Erinnerungen, Mitglied nur die eigenen Person-Erinnerungen; enabled = Notschalter cron_enable bzw. für Person-Erinnerungen core.fn_reminder_allowed; schedule = core.config schedule.<key>); Read texts unter core_ro, Read reminders mit der Haupt-Credential und als einziger fail-open -> Build menu (Zeile je Erinnerung: Glocke an/aus bzw. Schloss = Pflicht, Name aus <pkg>.cron.<key>.label, Zeitplan in Klartext aus dem Cron-Ausdruck (täglich/werktags/monatlich/vierteljährlich, sonst der Ausdruck selbst), Stand; Knopf-Callback rem:off|on:<key>:m je nach Stand) -> Load failed? (Lesefehler -> Send load failed: nur Hinweis core.reminders.load_failed) -> Owner view? -> Send owner menu (Knopf je Registry-Eintrag, build-time aus den Manifest-cron_labels list/person/mandatory) bzw. Send member menu (nur Person-Erinnerungen). Ein Tipp läuft über den Registry-Handler core.fn_handle_reminder_cb (Haushalt nur Owner -> core.fn_set_cron_enable, Person -> eigene agent.reminder_prefs, Pflicht -> Toast) und liefert route reminders -> der Orchestrator sendet dieses Menü mit dem neuen Stand erneut (bei uns anders: neu senden statt editMessageText, Muster Onboarding-Menü). Knopf-Anzahl build-time (n8n #19955): nicht installierte Pakete zeigen nicht installiert, ihr Tipp gibt einen Toast. Die oberste Knopfzeile setzt oder beendet die Pause der tippenden Person (rem:pause:on|off:m -> core.fn_set_proactive_pause); pause_until zeigt die Zeile im Text.' 400 820
 
     $nodes = @($start, $readTexts, $read, $build, $ifFailed, $sendFailed, $ifOwner, $sendOwner, $sendMember, $sticky)
     $conns = [ordered]@{

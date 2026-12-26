@@ -5,8 +5,8 @@
 --   Tagesreihe = finance.fn_account_projection ab d0 (Tag nach dem bestaetigten Stand, sonst heute), ausgewertet ab heute.
 --   Schwelle = Ziel-Geld des Kontos je Tag (Ziel-Geld ist nicht frei): Start =
 --   Ziel-Geld heute (Saldo - finance.fn_account_free_balance), auf den Saldo gedeckelt (eine bestehende Ueber-Zuordnung
---   ist keine Luecke der Zukunft, die App zeigt sie am Stand). Danach je Ziel Tag fuer Tag: eingehende Raten legen
---   Ziel-Geld dazu, Ausfuehrungen seiner Sparplaene von diesem Konto verbrauchen es, nie unter 0. Ein Kauf nimmt also auch
+--   ist keine Luecke der Zukunft, die App zeigt sie am Stand; sie verdeckt aber nie Geld aus spaeteren Raten). Danach je
+--   Ziel Tag fuer Tag: eingehende Raten legen Ziel-Geld dazu, Ausfuehrungen seiner Sparplaene von diesem Konto verbrauchen es, nie unter 0. Ein Kauf nimmt also auch
 --   Geld aus frueheren Raten; was ein Kauf vor der Rate zu viel nimmt, zahlt freies Geld, die Rate danach gleicht es nicht
 --   aus. Ohne Ziel-Geld = 0 (darunter platzt die Ausfuehrung).
 --   Alltagsausgaben (everyday): ein reines Spar-/Verrechnungskonto hat keine ('none'). Hat das Konto Abgaenge, die weder
@@ -70,6 +70,7 @@ DECLARE
     v_fgap     BOOLEAN;
     v_state    TEXT;
     v_res      NUMERIC;   -- Ziel-Geld heute (Schwelle am Start, auf den Saldo gedeckelt)
+    v_plan     NUMERIC;   -- dasselbe ungedeckelt = Summe der Anteile
     v_now      NUMERIC;
     v_min_free NUMERIC;
     v_free_date DATE;
@@ -112,9 +113,9 @@ BEGIN
     -- Schwelle = Ziel-Geld auf dem Konto (fn_account_free_balance: Saldo - frei), Start auf den Saldo gedeckelt (eine
     -- schon bestehende Ueber-Zuordnung zeigt die App als Pille am Stand, sie ist keine Luecke der Zukunft)
     SELECT COALESCE(GREATEST(b.balance - finance.fn_account_free_balance(p_account_id), 0), 0), COALESCE(b.balance, 0)
-      INTO v_res, v_now
+      INTO v_plan, v_now
       FROM finance.accounts a LEFT JOIN finance.account_balances b ON b.account_id = a.id WHERE a.id = p_account_id;
-    v_res := LEAST(COALESCE(v_res, 0), GREATEST(COALESCE(v_now, 0), 0));
+    v_res := LEAST(v_plan, GREATEST(COALESCE(v_now, 0), 0));
 
     WITH s AS (
         SELECT * FROM finance.fn_account_projection(p_account_id, v_d0, v_until, v_per_day)
@@ -135,22 +136,25 @@ BEGIN
           FROM finance.savings_goal_account_share gs
          WHERE gs.account_id = p_account_id AND gs.goal_status = 'active'
     ), run AS (
-        -- laufende Summe je Ziel an seinen Terminen
+        -- laufende Summe je Ziel an seinen Terminen (share = Anteil heute)
         SELECT n.goal_id, n.due_date, COALESCE(sh.share, 0) AS share,
                COALESCE(sh.share, 0) + sum(n.net) OVER (PARTITION BY n.goal_id ORDER BY n.due_date) AS cum
           FROM n LEFT JOIN sh ON sh.goal_id = n.goal_id
     ), lvl AS (
         -- Ziel-Geld nach dem Termin: der bisher tiefste Stand unter 0 kam aus freiem Geld (gedeckelt bei 0)
         SELECT run.goal_id, run.due_date, run.share,
-               run.cum - LEAST(min(run.cum) OVER (PARTITION BY run.goal_id ORDER BY run.due_date), 0) AS amt
-          FROM run
+               run.cum - LEAST(min(run.cum) OVER w, 0) AS amt,
+               GREATEST(LEAST(run.share, min(run.cum) OVER w), 0) AS kept   -- davon noch vom Anteil heute
+          FROM run WINDOW w AS (PARTITION BY run.goal_id ORDER BY run.due_date)
     ), chg AS MATERIALIZED (   -- je Tag die Aenderung ueber alle Ziele; ohne MATERIALIZED rechnet der Planer sie je Tag neu
-        SELECT x.due_date, sum(x.step) AS delta
-          FROM (SELECT lvl.due_date, lvl.amt - lag(lvl.amt, 1, lvl.share) OVER (PARTITION BY lvl.goal_id ORDER BY lvl.due_date) AS step FROM lvl) x
+        SELECT x.due_date, sum(x.step) AS delta, sum(x.used) AS used
+          FROM (SELECT lvl.due_date, lvl.amt - lag(lvl.amt, 1, lvl.share) OVER w AS step, lag(lvl.kept, 1, lvl.share) OVER w - lvl.kept AS used
+                  FROM lvl WINDOW w AS (PARTITION BY lvl.goal_id ORDER BY lvl.due_date)) x
          GROUP BY x.due_date
-    ), st AS (
-        SELECT s.day, s.bal, s.fx_gap, GREATEST(v_res + COALESCE(sum(chg.delta) OVER (ORDER BY s.day), 0), 0) AS thr
-          FROM s LEFT JOIN chg ON chg.due_date = s.day
+    ), st AS (   -- was heute zu viel verplant ist (v_plan - v_res), fehlt nur, solange noch so viel vom Anteil heute uebrig ist
+        SELECT s.day, s.bal, s.fx_gap, v_plan + COALESCE(sum(chg.delta) OVER w, 0)
+                                       - LEAST(v_plan - v_res, v_plan - COALESCE(sum(chg.used) OVER w, 0)) AS thr
+          FROM s LEFT JOIN chg ON chg.due_date = s.day WINDOW w AS (ORDER BY s.day)
     )
     SELECT (SELECT st.bal FROM st WHERE st.day = GREATEST(v_today, v_d0)),
            (SELECT st.bal FROM st WHERE st.day >= v_today ORDER BY st.bal, st.day LIMIT 1),

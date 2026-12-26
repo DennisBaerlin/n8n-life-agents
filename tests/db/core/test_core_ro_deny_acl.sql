@@ -33,6 +33,16 @@ BEGIN
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL acl [% darf core.fn_get_llm_cost_report ausfuehren — util_create_core_ro.sql pruefen]', v_bad;
   END IF;
+  -- Menue-Fenster je Person: Plan-Stand (auch des persoenlichen Karriereplans), naechster Schritt, Einrichtung und eingeschaltete
+  -- Erinnerungen haengen an der uebergebenen chat_id -> gleiches Gesetz. Menue, Vermittler und Hilfe lesen mit der Haupt-Credential.
+  SELECT string_agg(f, ', ') INTO v_bad
+    FROM unnest(ARRAY['core.fn_advisor_plan_status(text)', 'core.fn_get_next_step(jsonb)', 'core.fn_onboarding_overview(text)',
+                      'core.fn_reminders_overview(text)']) f
+   WHERE to_regprocedure(f) IS NULL
+      OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('core_ro', 'core_ro_eval', 'context_ro') AND has_function_privilege(rolname, to_regprocedure(f), 'EXECUTE'));
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL acl [Frei-SQL-Rolle darf % ausfuehren (oder fn fehlt) — util_create_core_ro.sql pruefen]', v_bad;
+  END IF;
   IF has_table_privilege('context_ro', 'agent.core_contexts', 'SELECT') THEN
     RAISE EXCEPTION 'FAIL acl [context_ro liest agent.core_contexts direkt — util_create_context_ro.sql pruefen]';
   END IF;

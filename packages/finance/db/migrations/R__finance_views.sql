@@ -409,10 +409,16 @@ WITH share AS (
     -- Tag-Term + Journal-Term je Ziel aus der einen Quelle savings_goal_account_share (EUR je Zeile, Live-Semantik).
     -- Der Marktwert eines Depots ist nur Deckel/Deckung (depot_reserve_status), nie der Fortschritt -> eine
     -- Kurs-Explosion blaeht current_amount nicht auf.
-    -- manual = Hand-Zuordnungen (Startbestand), aus dem Spartempo herausgerechnet.
-    SELECT goal_id, sum(share_eur) AS saved, sum(manual_eur) AS manual, bool_or(has_fx_gap) AS fx_gap
-    FROM finance.savings_goal_account_share
-    GROUP BY goal_id
+    -- manual = Hand-Zuordnungen (Startbestand), aus dem Spartempo herausgerechnet. Eine manual-Zeile mit source_tx_id ist eine
+    -- echte Buchung, die fn_close_savings_goal beim Abbrechen festhielt: nach dem Wieder-Oeffnen bleibt sie Spartempo. In
+    -- manual_eur steht sie weiter, fn_savings_goal_expected braucht sie dort.
+    SELECT s.goal_id, sum(s.share_eur) AS saved,
+           sum(s.manual_eur) - COALESCE((SELECT sum(finance.fn_to_eur(e.delta_native, e.currency, e.value_date))
+                                           FROM finance.savings_goal_reserve_entries e
+                                          WHERE e.savings_goal_id = s.goal_id AND e.kind = 'manual' AND e.source_tx_id IS NOT NULL), 0) AS manual,
+           bool_or(s.has_fx_gap) AS fx_gap
+    FROM finance.savings_goal_account_share s
+    GROUP BY s.goal_id
 ),
 -- saved = aktueller Reserve-Stand (Tags + Journal). Eine Quelle fuer alle Erkenntnis-Fakten unten (sonst driften
 -- current_amount und progress/pace auseinander).
@@ -717,7 +723,10 @@ LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(
 LEFT JOIN finance.recurring_payments hd ON hd.id = i.recurring_payment_id
 LEFT JOIN finance.accounts a ON a.id = rc.account_id
 LEFT JOIN core.fn_household_persons() ip ON ip.person_id = i.policyholder_person_id
-WHERE COALESCE(finance.fn_recurring_last_valid_day(i.recurring_payment_id), CASE WHEN i.status = 'active' THEN current_date END) >= current_date;
+WHERE COALESCE(finance.fn_recurring_last_valid_day(i.recurring_payment_id), CASE WHEN i.status = 'active' THEN current_date END) >= current_date
+  -- vor der ersten Abbuchung gekuendigt: nur leere Glieder [x,x), ihr letzter Tag x-1 liegt in der Zukunft, Schutz gab es nie
+  AND (i.status = 'active' OR EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(i.recurring_payment_id))
+                                         AND r.valid_to > GREATEST(r.valid_from, current_date)));
 
 -- ============================================================
 -- VIEW: Depot holdings with account name, book value and live market value

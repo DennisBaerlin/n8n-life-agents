@@ -27,7 +27,7 @@ function Build-EstateDeleteSpecialAsset {
             chat_id     = '$(''Start'').item.json.chat_id'
             description = '$(''Start'').item.json.description'
             asset_type  = '$(''Start'').item.json.asset_type'
-            owner_person_id = $owner.OwnerId
+            owner_person_id = $owner.WriteOwnerId
         })
     $summary = New-HitlSummary -Kind delete -Pos @(1320, 0) -Title 'estate.hitl.delete_special_asset' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'core.label.description' "$S.description")
@@ -51,7 +51,7 @@ function Build-EstateDeleteSpecialAsset {
         'Dry run = estate.fn_delete_special_asset mit denselben Werten, immer zurückgerollt (das Löschen bleibt NICHT stehen). ok:false (z. B. Person nicht erwachsen/berechtigt) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 300 400
     $stickyFn = Build-Sticky 'delete_ Hard-DELETE + adults_only' @(1980, -240) `
         'estate.fn_delete_special_asset (Hard-DELETE)' `
-        'Resolve (Beschreibung + optional Typ + Person) -> Asset unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_special_asset löscht hart (Stubs haben keinen Lifecycle-Status -> ein verkauftes/abgegebenes Objekt MUSS raus, sonst falsche WS-3-Checklisten-Tasks); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE.' 250 540
+        'Resolve (Beschreibung + optional Typ + Person) -> Asset unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_special_asset löscht hart (Stubs haben keinen Lifecycle-Status -> ein verkauftes/abgegebenes Objekt MUSS raus, sonst falsche WS-3-Checklisten-Tasks); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = {ok:false}.' 250 540
     $nodes = @($trig) + $owner.Nodes + @($resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
                $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
     # clone-lint: ok nur die Verdrahtung hinter dem gemeinsamen New-EstateOwnerFilter, keine Logik

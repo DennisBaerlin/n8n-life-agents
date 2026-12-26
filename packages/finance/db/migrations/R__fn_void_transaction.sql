@@ -148,20 +148,9 @@ BEGIN
 
     -- 1e. Umgeschuldeter Kredit: Seine Schuld traegt der neue. Nur die Umschuldung selbst (einziges Bein, am Kreditkonto) laesst sich
     --     stornieren; jede andere Buchung liesse einen Teil der Schuld doppelt aufleben.
-    SELECT l.name AS old_name, n.name AS new_name, s.id AS refi_id, finance.fn_loan_closed_by(n.id) AS closed_by INTO v_bad
-      FROM finance.loans l
-      JOIN finance.loans n ON n.id = l.replaced_by_loan_id
-      LEFT JOIN LATERAL (SELECT t.id FROM finance.transactions t WHERE t.loan_id = l.id AND t.account_id = l.loan_account_id AND t.category = 'settlement'
-                            AND NOT EXISTS (SELECT 1 FROM finance.transactions x WHERE x.group_id = t.group_id AND x.id <> t.id)
-                          ORDER BY t.id DESC LIMIT 1) s ON true
-     WHERE l.id IN (SELECT loan_id FROM finance.transactions WHERE id = ANY(v_ids)) AND s.id <> ALL (v_ids)
-     LIMIT 1;
-    IF FOUND THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'loan_replaced',
-            'reason', 'The loan "' || v_bad.old_name || '" was refinanced, "' || v_bad.new_name || '" '
-                   || COALESCE('took over its debt and was itself ' || v_bad.closed_by || '. Void that booking first, then the refinancing of "' || v_bad.old_name || '" ',
-                               'carries its debt now. Void the refinancing first ')
-                   || '(transaction id ' || v_bad.refi_id || '), then this booking. Tell the user all steps before you start.');
+    v_res := finance.fn_loan_replaced_refusal(ARRAY(SELECT loan_id FROM finance.transactions WHERE id = ANY(v_ids) AND loan_id IS NOT NULL), v_ids, 'this booking');
+    IF v_res IS NOT NULL THEN
+        RETURN v_res;
     END IF;
 
     -- Kreditkonto sperren (Reihenfolge wie fn_book_loan_payment), bevor seine Zahlungen gelesen werden.
@@ -221,7 +210,7 @@ BEGIN
 
     -- 3b. Status-Ruecknahme Altbestand (Abloesung ohne loans.settled_from): Kredit active (ohne Rate
     --     paused), die von der Abloesung beendete Rate (paused + valid_to = Abloesedatum) wieder aktiv. Kredite MIT
-    --     settled_from stellt Schritt 4b nach dem Loeschen generisch her (Abloesung und letzte Rate).
+    --     settled_from stellt Schritt 4a nach dem Loeschen generisch her (Abloesung und letzte Rate).
     WITH s AS (
         SELECT DISTINCT loan_id, transaction_date
         FROM finance.transactions
@@ -270,46 +259,8 @@ BEGIN
     DELETE FROM finance.transactions WHERE id = ANY(v_ids);
     GET DIAGNOSTICS v_count = ROW_COUNT;
 
-    -- 4a. Uebrige Kredit-Zahlungen neu aufteilen, vor 4b: Erst danach steht die Restschuld fest.
-    FOREACH v_loan IN ARRAY v_loan_ids LOOP PERFORM finance.fn_loan_reallocate(v_loan); END LOOP;
-
-    -- 4b. Status-Ruecknahme "abbezahlt"/"umgeschuldet": jeder betroffene Kredit, der paid_off oder refinanced ist, einen
-    --     gespeicherten Vorzustand (settled_from, von fn_mark_loan_paid_off) hat und nach dem Loeschen wieder
-    --     Restschuld traegt, geht exakt auf diesen Zustand zurueck: Kredit-Status, Raten-Kette mit Status + Ende je
-    --     Glied (settled_from.chain; Altformat settled_from.rp_id = nur der Kopf bleibt lesbar). Deckt
-    --     Abloesung, letzte Rate und den Void einer frueheren Rate nach der Abzahlung ab.
-    WITH pre AS (
-        SELECT lo.id, lo.settled_from
-        FROM finance.loans lo
-        JOIN finance.account_balances b ON b.account_id = lo.loan_account_id
-        WHERE lo.id = ANY(v_loan_ids) AND lo.status IN ('paid_off', 'refinanced') AND lo.settled_from IS NOT NULL
-          AND b.balance < 0
-    ), l AS (
-        UPDATE finance.loans lo
-        SET status = (pre.settled_from->>'status')::finance.loan_status,
-            settled_from = NULL, replaced_by_loan_id = NULL
-        FROM pre
-        WHERE lo.id = pre.id
-        RETURNING lo.id, lo.status
-    ), r AS (
-        UPDATE finance.recurring_payments rp
-        SET status   = (pre.settled_from->>'rp_status')::finance.payment_status,
-            valid_to = (pre.settled_from->>'rp_valid_to')::date
-        FROM pre
-        WHERE rp.id = COALESCE((pre.settled_from->>'rp_id')::int,
-                               (SELECT recurring_payment_id FROM finance.loans WHERE id = pre.id))
-          AND pre.settled_from->>'rp_status' IS NOT NULL
-        RETURNING rp.id
-    ), rc AS (
-        UPDATE finance.recurring_payments rp
-        SET status   = (c->>'status')::finance.payment_status,
-            valid_to = (c->>'valid_to')::date
-        FROM pre, jsonb_array_elements(COALESCE(pre.settled_from->'chain', '[]'::jsonb)) c
-        WHERE rp.id = (c->>'id')::int
-        RETURNING rp.id
-    )
-    SELECT v_loans || COALESCE(jsonb_agg(jsonb_build_object('loan_id', l.id, 'status', l.status) ORDER BY l.id), '[]'::jsonb)
-    INTO v_loans FROM l;
+    -- 4a. Uebrige Kredit-Zahlungen neu aufteilen; traegt ein erledigter Kredit danach wieder Restschuld, laeuft er wieder.
+    v_loans := v_loans || finance.fn_loan_recompute(v_loan_ids);
 
     -- 5. Post-State nach den Triggern (gleiche Transaktion): Saldo + Netto-Aenderung je Konto, Bestand je Position.
     SELECT COALESCE(jsonb_agg(jsonb_build_object('account_id', x.account_id, 'name', x.name, 'label', x.label, 'balance', x.balance, 'change', x.change)

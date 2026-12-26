@@ -7,7 +7,8 @@
 --   Eingabe: p_account_id.
 --   Blocker-Arten (kind): balance (Saldo <> 0) · settlement_for_depot (Verrechnungskonto aktiver Depots bzw. P2P-Konten) ·
 --   depot_holdings (Depot mit Bestand; ein Depot-Saldo ist immer 0) · savings_plans (aktive/pausierte Sparplaene
---   auf dem Depot) · loans (aktiver/pausierter Kredit mit diesem Konto als Kredit- oder Belastungskonto) ·
+--   auf dem Depot) · savings_goals (Geld aktiver Ziele, das hier vorgemerkt ist, savings_goal_account_share > 0, auch ohne
+--   Saldo: am geschlossenen Konto zaehlte es sonst weiter als gespart) · loans (aktiver/pausierter Kredit mit diesem Konto als Kredit- oder Belastungskonto) ·
 --   recurring_payments (Dauerauftraege mit diesem Konto als Quelle/Ziel, die noch laufen koennen -- status
 --   active/paused und valid_to offen oder in der Zukunft, auch kuenftige und pausierte -- oder schon beendet
 --   sind, aber noch eine offene Rate im Erinnerungsfenster haben; sonst greift spaeter der Closed-Konto-Trigger).
@@ -61,6 +62,13 @@ BEGIN
         v_blockers := v_blockers || jsonb_build_object('kind', 'savings_plans', 'names', v_names);
     END IF;
 
+    SELECT jsonb_agg(g.name ORDER BY g.name) INTO v_names
+    FROM finance.savings_goal_account_share s JOIN finance.savings_goals g ON g.id = s.goal_id
+    WHERE s.account_id = p_account_id AND s.goal_status = 'active' AND round(COALESCE(s.share_native, s.share_eur), 2) > 0;
+    IF v_names IS NOT NULL THEN
+        v_blockers := v_blockers || jsonb_build_object('kind', 'savings_goals', 'names', v_names);
+    END IF;
+
     SELECT jsonb_agg(name ORDER BY name) INTO v_names FROM finance.loans
     WHERE (loan_account_id = p_account_id OR debit_account_id = p_account_id)
       AND status IN ('active', 'paused');
@@ -91,6 +99,8 @@ BEGIN
                                                      || ' active depot(s) or P2P account(s) (close or re-link them first)'
                     WHEN 'depot_holdings'       THEN 'the depot still holds ' || (e->>'holding_count') || ' position(s) (sell or move them first)'
                     WHEN 'savings_plans'        THEN 'savings plan(s) still run on it (active or paused; close them first): ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(e->'names') x)
+                    WHEN 'savings_goals'        THEN 'money on it is earmarked for savings goal(s): ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(e->'names') x)
+                                                     || ' (move it to another savings account first - direction relocate together with the money, reassign for the earmark alone - or end the goal)'
                     WHEN 'loans'                THEN 'it is used by loan(s): ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(e->'names') x)
                     WHEN 'recurring_payments'   THEN 'recurring payment(s) still use it: ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(e->'names') x)
                                                      || ' (end or move them first)'

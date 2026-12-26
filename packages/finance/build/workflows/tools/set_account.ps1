@@ -94,7 +94,7 @@ function Build-SetAccount {
         (New-HitlLine 'finance.label.ownership'          "$S.ownership" -Kind enum -Enum 'finance.enum.ownership' -If "$S.ownership")
         (New-HitlLine 'finance.label.transmortal_poa'    "(['true','t','yes','y','on','1'].indexOf(String($S.has_transmortal_poa).toLowerCase().trim()) >= 0)" -Kind bool -If "$S.has_transmortal_poa")
         (New-HitlLine 'core.label.note'                  "$S.notes" -If "$S.notes")
-        (New-HitlLine 'finance.label.min_balance'        "Number($S.min_balance)" -Kind money -Currency "$A.currency" -If "$S.min_balance")
+        (New-HitlLine 'finance.label.min_balance'        "`$('Dry run').item.json.r.min_balance" -Kind money -Currency "$A.currency" -If "String($S.min_balance ?? '').trim()")
         (New-HitlNote -Key 'finance.note.min_balance_default' -If "(['true','t','yes','y','on','1'].indexOf(String($S.min_balance_default || '').toLowerCase().trim()) >= 0)")
         (New-HitlLine 'finance.label.everyday_monthly'   "`$('Dry run').item.json.r.everyday_monthly" -Kind money -Currency "$A.currency" -If "String($S.everyday_amount ?? '').trim()")
         (New-HitlNote -Key 'finance.note.everyday_default' -If "(['true','t','yes','y','on','1'].indexOf(String($S.everyday_default || '').toLowerCase().trim()) >= 0)")

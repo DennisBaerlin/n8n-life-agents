@@ -133,4 +133,35 @@ BEGIN
     RAISE NOTICE 'PASS [C1-C8 statement/export]';
 
 END $$;
+-- Zahlung ohne IBAN, Name und Betrag weichen vom Plan ab: die Buchung aus dem ersten Auszug zeigt, dass es der Dauerauftrag ist.
+-- K1 kein Vorschlag, K2 anderer Monat oder Betrag bleibt ein Vorschlag,
+-- K3 zwei gleiche Zeilen am selben Tag, nur eine gebucht: beide bleiben sichtbar, K4 beendeter Dauerauftrag zaehlt nicht.
+DO $$
+DECLARE
+    T0     DATE := (date_trunc('month', core.fn_today()) - interval '1 month')::date + 14;
+    v_acct INT; v_rp INT; v JSONB; v_line JSONB; v_p JSONB;
+BEGIN
+    v_acct := (finance.fn_create_account(jsonb_build_object('name', '__t_rk_giro__', 'account_type', 'cash', 'currency', 'EUR',
+                 'opening_balance', 1000, 'opening_balance_date', (T0 - 200)::text))->>'account_id')::int;
+    v_rp := (finance.fn_create_recurring_payment(jsonb_build_object('name', 'Energiekonto', 'account_id', v_acct, 'direction', 'expense',
+                 'amount', 80, 'schedule_unit', 'month', 'schedule_day_of_month', 15, 'first_payment_date', T0::text))->>'recurring_payment_id')::int;
+    v := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', T0, 'amount', 88));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Buchung: %', v; END IF;
+    v_line := pg_temp.sl(T0, -88, 'Nordlicht Versorgung', '', 'utility', 'Abschlag Nordlicht');
+    v_p := jsonb_build_object('account_id', v_acct, 'mode', 'statement', 'period_last', T0 + 15);
+
+    v := finance.fn_get_recurring_candidates(v_p || jsonb_build_object('lines', jsonb_build_array(v_line)));
+    IF v->'suggestions' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [K1 schon als Dauerauftrag gebucht]: %', v; END IF;
+
+    v := finance.fn_get_recurring_candidates(v_p || jsonb_build_object('lines', jsonb_build_array(v_line || jsonb_build_object('date', T0 - 7))));
+    IF jsonb_array_length(v->'suggestions') <> 1 THEN RAISE EXCEPTION 'FAIL [K2 anderer Tag]: %', v; END IF;
+    v := finance.fn_get_recurring_candidates(v_p || jsonb_build_object('lines', jsonb_build_array(v_line || '{"amount":-91}')));
+    IF jsonb_array_length(v->'suggestions') <> 1 THEN RAISE EXCEPTION 'FAIL [K2 anderer Betrag]: %', v; END IF;
+    v := finance.fn_get_recurring_candidates(v_p || jsonb_build_object('lines', jsonb_build_array(v_line, pg_temp.sl(T0, -88, 'Garage Sued', '', 'rent', 'Garagenmiete'))));
+    IF jsonb_array_length(v->'suggestions') <> 2 THEN RAISE EXCEPTION 'FAIL [K3 eine Buchung, zwei Zeilen]: %', v; END IF;
+    UPDATE finance.recurring_payments SET valid_to = T0 + 1 WHERE id = v_rp;
+    IF jsonb_array_length(finance.fn_get_recurring_candidates(v_p || jsonb_build_object('lines', jsonb_build_array(v_line)))->'suggestions') <> 1 THEN
+        RAISE EXCEPTION 'FAIL [K4 beendeter Dauerauftrag]'; END IF;
+    RAISE NOTICE 'PASS [K1-K4 gebuchte Zahlung ist bekannt]';
+END $$;
 ROLLBACK;

@@ -22,9 +22,9 @@
 --     Reserve-Konto), Von = Abbuchungskonto der Rate; withdrawal/relocate Von = Topf bzw. groesster Anteil.
 --     Geld zwischen zwei Reserve-Konten ist immer ein relocate (use_relocate). Ein relocate, der den Anteil am Topf
 --     leert, verlegt den Topf (fn_apply_goal_reserve).
---   Rueckgabe: ok:true -> {ok:true, debit_tx_id, credit_tx_id, savings_goal_id, direction, current_amount
---     (neuer Ziel-Stand), from_balance, to_balance, effective (Konten id/Name/Waehrung + Datum fuer die
---     Karte), card_lines (Hinweise aus fn_book_transfer, z. B. moegliche Doppelbuchung; zieht der Topf um, der Bank-Hinweis
+--   Rueckgabe: ok:true -> {ok:true, debit_tx_id, credit_tx_id, savings_goal_id, direction, amount (gebucht), current_amount
+--     (neuer Ziel-Stand), from_balance, to_balance, effective (Konten id/Name/Waehrung, Datum, to_amount bei
+--     Cross-Currency fuer die Karte), card_lines (Hinweise aus fn_book_transfer, z. B. moegliche Doppelbuchung; zieht der Topf um, der Bank-Hinweis
 --     fn_bank_note_recorded 'bank_change' fuer die Sparrate, legt/aendert den offenen Punkt in finance.bank_todos),
 --     savings_goal_reached?}.
 --   ok:false ohne Write und ohne RAISE: {code?, reason, candidates?} bei amount <= 0 oder unlesbar
@@ -42,7 +42,7 @@ DECLARE
     v_goal    INT  := NULLIF(p->>'savings_goal_id', '')::int;
     v_from    INT  := NULLIF(p->>'from_account_id', '')::int;
     v_to      INT  := NULLIF(p->>'to_account_id', '')::int;
-    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_dir     TEXT := p->>'direction';
     v_gname   TEXT;
     v_fname   TEXT;
@@ -164,6 +164,13 @@ BEGIN
             END IF;
         END IF;
     END IF;
+    -- Notreserve: nur auf Geld-Konten (fn_emergency_reserve_account_ok wie beim Anlegen und Zuordnen); sonst faellt sie still
+    -- aus der Deckung. Entnehmen und Zurueckholen auf ein Geld-Konto bleiben erlaubt.
+    IF v_dir <> 'withdrawal' AND NOT finance.fn_emergency_reserve_account_ok(v_to)
+       AND EXISTS (SELECT 1 FROM finance.savings_goals WHERE id = v_goal AND kind = 'emergency_reserve') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'invalid_reserve',
+            'reason', 'Emergency reserve money lies on an active cash/Tagesgeld account of the parents (available at once, deposit-insured) - not on a fixed deposit, P2P, depot or a child''s account.');
+    END IF;
     IF v_from = v_to THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'A savings-goal movement needs two different accounts (from/to).');
@@ -177,7 +184,7 @@ BEGIN
         'from_account_id',  v_from,
         'to_account_id',    v_to,
         'from_amount',      v_amount,
-        'to_amount',        NULLIF(p->>'to_amount', ''),
+        'to_amount',        p->'to_amount',
         'transaction_date', p->>'transaction_date',
         'from_account_name', v_fname,
         'to_account_name',   v_tname,
@@ -229,13 +236,13 @@ BEGIN
     END IF;
     RETURN jsonb_build_object('ok', true,
         'debit_tx_id', v_debit, 'credit_tx_id', v_credit,
-        'savings_goal_id', v_goal, 'direction', v_dir,
+        'savings_goal_id', v_goal, 'direction', v_dir, 'amount', v_amount,
         'current_amount', v_cur,
         'from_balance', (v_r->>'from_balance')::numeric,
         'to_balance',   (v_r->>'to_balance')::numeric,
         'card_lines',   COALESCE(v_r->'card_lines', '[]'::jsonb)    -- z. B. moegliche Doppelbuchung (fn_book_transfer)
                         || COALESCE(v_bank, '[]'::jsonb),
-        'effective',    COALESCE(v_r->'effective', '{}'::jsonb) || jsonb_build_object(
+        'effective',    COALESCE(v_r->'effective', '{}'::jsonb) || (v_nums->'resolved') || jsonb_build_object(
                             'from_account_id', v_from, 'from_account_name', v_fname, 'from_currency', v_fccy,
                             'from_account_label', finance.fn_account_label_of(v_from),
                             'to_account_id', v_to, 'to_account_name', v_tname, 'to_currency', v_tccy,

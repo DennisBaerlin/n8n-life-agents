@@ -6,7 +6,7 @@
 # Dokument, damit der ueberlebende Partner alles hat — selbst wenn das System aus ist / beide Partner
 # betroffen sind. Erstes gegatetes Read-Tool (bewusste Ausnahme von "HITL nur vor
 # Writes" — der Egress wird bestaetigt). Break-Glass: HITL owner_info (Floor 0; owner_approval wuerde bei
-# totem Owner deadlocken) + adults_only. Maskierungs-Option (mask_sensitive -> Steuer-ID/RV-Nr. redigiert).
+# totem Owner deadlocken) + adults_only. Maskierungs-Option (mask_sensitive -> Fassung fuer Dritte, Umfang im Kopf von fn_render_register_body).
 # adults_only doppelt: n8n-IF 'Adult?' als UX-Pre-Gate (spart den HITL-Tap) + fn-interner RAISE-Backstop.
 # Egress-Pfad: fn_render_emergency_binder -> Convert to File (.md-Binary) -> sendDocument.
 # Cred = estate_rw (hat EXECUTE auf core.fn_check_write_permission + Blanket-Grant auf die DEFINER-Binder-fn).
@@ -63,7 +63,7 @@ function Build-EstateExportEmergencyBinder {
 
     $stickyGate = Build-Sticky 'Gegateter Read-Egress + Break-Glass + Maskierung' @(220, -300) `
         'export_emergency_binder (erster gegateter READ-Egress, owner_info Break-Glass)' `
-        'GRÖSSTER PII-Egress: das GANZE Register als weiterleitbares Telegram-Dokument (Owner-Entscheid 8). adults_only DOPPELT: n8n-IF Adult? (UX-Pre-Gate vor dem HITL) + fn-interner RAISE (DB-Backstop, entkoppelt vom Tool). HITL owner_info = Break-Glass (Floor 0; owner_approval deadlockte bei totem Owner). Maskierung mask_sensitive -> Steuer-ID/RV-Nr. redigiert (Default voll). Egress: estate.fn_render_emergency_binder (DEFINER -> sieht finance) -> Convert to File (.md-Binary Feld data) -> Telegram sendDocument (caption plain). Kein Write -> Audit = HITL-Tap + Chat-History (Projekt-Stance). estate_rw hat EXECUTE (Fenster + Blanket-Grant).' 300 620
+        'GRÖSSTER PII-Egress: das GANZE Register als weiterleitbares Telegram-Dokument (Owner-Entscheid 8). adults_only DOPPELT: n8n-IF Adult? (UX-Pre-Gate vor dem HITL) + fn-interner RAISE (DB-Backstop, entkoppelt vom Tool). HITL owner_info = Break-Glass (Floor 0; owner_approval deadlockte bei totem Owner). Maskierung mask_sensitive -> Steuer-ID, RV-, Konto- und Kassennummer verdeckt, ohne Notizen und Anschriften (Default voll). Egress: estate.fn_render_emergency_binder (DEFINER -> sieht finance) -> Convert to File (.md-Binary Feld data) -> Telegram sendDocument (caption plain). Kein Write -> Audit = HITL-Tap + Chat-History (Projekt-Stance). estate_rw hat EXECUTE (Fenster + Blanket-Grant).' 300 620
     $nodes = @($trig, $checkAdult, $ifAdult, $errChild, $summary, $reqApproval, $ifApproved,
                $retCancelled, $render, $toFile, $send, $ret, $stickyGate)
     $conns = [ordered]@{

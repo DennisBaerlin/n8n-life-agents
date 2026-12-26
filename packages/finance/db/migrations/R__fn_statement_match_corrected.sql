@@ -11,6 +11,7 @@
 --   Anteile: nicht genannte Teile der Zeile behalten ihren Betrag, den Rest traegt der einzige bzw. die Hauptzahlung; ein Betrag ueber
 --   die ganze Zeile gilt allein; ist die Hauptzahlung geloest, sind es auch ihre nicht genannten Teile. Uebertrag, Sparplan und
 --   Kredit werden nie geteilt oder neu gesetzt, nur geloest. Korrigierte Treffer tragen combined (keine Plan-Anpassung).
+--   Passt keine Zahlung des Auszugs (payment_dates leer), sagt reason genau das: nach einem Datum zu fragen liefe ins Leere.
 --   RUECKGABE: wie fn_statement_match oder {ok:false, code, reason, candidates[Namen], payment_dates[]}: correction_unknown (Name, Betrag
 --   oder Datum unlesbar, nicht erkannt, oder Datum noetig), correction_not_possible (Anteile ergeben die Zahlung nicht, keine passende
 --   Zahlung an dem Tag, der Termin haengt noch an einer anderen, oder die Angabe aendert nichts).
@@ -58,7 +59,7 @@ BEGIN
 
     FOR v_entry IN SELECT e FROM regexp_split_to_table(v_text, ';') e WHERE btrim(e) <> '' LOOP
         v_left   := btrim(left(v_entry, length(v_entry) - position('=' IN reverse(v_entry))));
-        v_amount := round(finance.fn_parse_numeric_or_null(regexp_replace(right(v_entry, position('=' IN reverse(v_entry)) - 1), '€|eur', '', 'gi'), true), 2);
+        v_amount := round(finance.fn_parse_numeric_or_null(right(v_entry, position('=' IN reverse(v_entry)) - 1), true), 2);
         v_name   := btrim(split_part(v_left, '|', 1));
         v_date   := core.fn_resolve_date(split_part(v_left, '|', 2));
         v_heads  := ARRAY(SELECT DISTINCT (x->>'head')::int FROM jsonb_array_elements(v_occ) x WHERE finance.fn_name_matches(x->>'name', v_name, true));
@@ -115,7 +116,9 @@ BEGIN
         END IF;
         IF jsonb_array_length(v_hits) > 1 OR jsonb_array_length(v_dates) > 1 OR (v_name IS NOT NULL AND v_hits = '[]'::jsonb) THEN
             v_code := CASE WHEN jsonb_array_length(v_dates) = 1 AND v_hits <> '[]'::jsonb THEN 'correction_not_possible' ELSE 'correction_unknown' END;
-            v_why  := CASE WHEN v_code = 'correction_unknown' THEN '"' || (v_t->>'name') || '" ' || v_name || ': name the date of the payment (possible: payment_dates) as "'
+            v_why  := CASE WHEN v_code = 'correction_unknown' AND v_dates = '[]'::jsonb THEN '"' || (v_t->>'name') || '" is not on this statement: no open payment near its due date is exactly '
+                                || (v_t->>'amount') || ' - tell the user that instead of asking for a date; only if the user says it is part of another payment there: "' || (v_t->>'name') || ' | YYYY-MM-DD = amount" with the date of that payment'
+                           WHEN v_code = 'correction_unknown' THEN '"' || (v_t->>'name') || '" ' || v_name || ': name the date of the payment (possible: payment_dates) as "'
                                 || (v_t->>'name') || ' | YYYY-MM-DD = amount"'
                            ELSE 'several payments of the same day are named "' || (v_t->>'name') || '" and cannot be told apart' END;
             EXIT;
@@ -253,5 +256,20 @@ BEGIN
                || CASE WHEN p->>'source' = 'file' AND NULLIF(btrim(p->>'closing_balance'), '') IS NOT NULL
                        THEN ' and, in the same question, for the current balance exactly as the bank app shows it, because each new message must state it again' ELSE '' END
                || ', then call again with all corrections.');
+END;
+$$;
+
+-- fn_statement_match_result (READ, STABLE): Rueckgabe von fn_statement_match und fn_statement_match_corrected aus den Treffern: matched,
+--   dazu die Zeilen nach p_cut ohne Treffer (unmatched[]) und ihre Summen je Richtung (unmatched_out, unmatched_in). Zeilen mit kind
+--   returned heben sich auf (fn_statement_returned) und zaehlen nicht dazu.
+CREATE OR REPLACE FUNCTION finance.fn_statement_match_result(p_cut date, p_lines jsonb, p_matched jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN (SELECT jsonb_build_object('matched', p_matched, 'unmatched', COALESCE(jsonb_agg(o.idx ORDER BY o.idx), '[]'::jsonb),
+                       'unmatched_out', COALESCE(sum(o.amt) FILTER (WHERE o.amt < 0), 0),
+                       'unmatched_in', COALESCE(sum(o.amt) FILTER (WHERE o.amt > 0), 0))
+            FROM finance.fn_statement_lines(p_cut, p_lines) o
+            WHERE o.kind IS DISTINCT FROM 'returned'
+              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.idx));
 END;
 $$;

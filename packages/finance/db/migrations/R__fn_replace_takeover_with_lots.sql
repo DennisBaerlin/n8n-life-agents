@@ -30,7 +30,7 @@
 --   currency_mismatch (ihr Kurswert waere ein falscher Einstand).
 --   Rundungs-Staub (Zeilen-Summe weicht um <= 1e-8 je Lot ab) geht auf das letzte cash-neutrale Lot (fn_takeover_dust_lot).
 --   Rueckgabe: {ok:true, account_id, account_name, account_label (Anzeigename, auch in der Karten-Notiz), replaced:[{holding_id, name, lots_count, shares, avg_purchase_price, avg_before,
---   cash_lots_count, same_day_shares (0 = keiner), take_date}], mismatched:[{holding_id, name, code:'lots_mismatch'|'lots_not_bookable'|'currency_mismatch', takeover_shares, export_shares, difference, reason?}],
+--   cash_lots_count, same_day_shares (0 = keiner), take_date}], mismatched:[{holding_id, name, code:'lots_mismatch'|'lots_not_bookable'|'currency_mismatch'|'corporate_action_after', takeover_shares, export_shares, difference, reason?}],
 --   settlement_balance, settlement_change (Saldo nachher - vorher, DB-Delta), card_lines, fingerprint}
 --   | {ok:false, code (export_profile_unknown|export_invalid|account_unknown|account_ambiguous|not_bookable|
 --   export_account_mismatch|multiple_sub_accounts|stale_preview), reason}.
@@ -85,7 +85,7 @@ BEGIN
     v_before := finance.fn_get_balance(v_acct.id);
 
     FOR v_h IN
-        SELECT h.id, h.name, h.symbol, upper(h.isin) AS isin, h.average_purchase_price AS avg_before,
+        SELECT h.id, h.account_id AS depot_id, h.name, h.symbol, upper(h.isin) AS isin, h.average_purchase_price AS avg_before,
                t.id AS buy_id, t.shares AS take_shares, t.transaction_date AS take_date, t.group_id
         FROM finance.depot_holdings h
         JOIN finance.accounts d ON d.id = h.account_id AND d.settlement_account_id = v_acct.id
@@ -106,14 +106,14 @@ BEGIN
         INTO v_rows
         FROM jsonb_array_elements(v_norm->'rows') r
         WHERE r->>'kind' IN ('buy', 'sell', 'reward') AND (r->>'date')::date <= v_h.take_date
-          AND (upper(r->>'isin') = v_h.isin OR (r->>'isin' IS NULL AND v_h.isin IS NULL AND upper(r->>'symbol') = upper(v_h.symbol)))
+          AND (upper(finance.fn_current_isin(v_h.depot_id, r->>'isin')) = v_h.isin OR (r->>'isin' IS NULL AND v_h.isin IS NULL AND upper(r->>'symbol') = upper(v_h.symbol)))
           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_pairs) b WHERE (b->>'row_no')::int = (r->>'row_no')::int);
         CONTINUE WHEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_rows) r WHERE r->>'kind' = 'buy');
         -- Eine Zeile in anderer Waehrung als das Verrechnungskonto: ihr Kurswert waere still ein falscher Einstand
         -- (der Konto-Waechter nimmt gemischte Dateien an) -> nie ersetzen.
         IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_norm->'rows') r
                    WHERE r->>'kind' IN ('buy', 'sell') AND (r->>'date')::date <= v_h.take_date
-                     AND (upper(r->>'isin') = v_h.isin OR (r->>'isin' IS NULL AND v_h.isin IS NULL AND upper(r->>'symbol') = upper(v_h.symbol)))
+                     AND (upper(finance.fn_current_isin(v_h.depot_id, r->>'isin')) = v_h.isin OR (r->>'isin' IS NULL AND v_h.isin IS NULL AND upper(r->>'symbol') = upper(v_h.symbol)))
                      AND upper(COALESCE(r->>'currency', v_acct.currency)) <> v_acct.currency) THEN
             v_mism := v_mism || jsonb_build_object('holding_id', v_h.id, 'name', v_h.name, 'code', 'currency_mismatch',
                 'takeover_shares', v_h.take_shares, 'export_shares', NULL, 'difference', 0);
@@ -180,6 +180,12 @@ BEGIN
             v_reason := NULL;
             CONTINUE;
         END IF;
+        -- ein Split danach rechnet mit dem Bestand von davor
+        IF finance.fn_corporate_action_guard(v_h.id, LEAST(v_h.take_date, (SELECT min((l->>'date')::date) FROM jsonb_array_elements(v_lots) l))) IS NOT NULL THEN
+            v_mism := v_mism || jsonb_build_object('holding_id', v_h.id, 'name', v_h.name, 'code', 'corporate_action_after',
+                'takeover_shares', v_h.take_shares, 'export_shares', v_sum, 'difference', 0);
+            CONTINUE;
+        END IF;
         v_plan := v_plan || jsonb_build_object('holding_id', v_h.id, 'name', v_h.name, 'symbol', v_h.symbol,
             'buy_id', v_h.buy_id, 'avg_before', v_h.avg_before, 'take_date', v_h.take_date, 'same_day_shares', v_same, 'lots', v_lots);
     END LOOP;
@@ -233,6 +239,9 @@ BEGIN
     IF jsonb_array_length(v_mism) > 0 THEN
         v_card := v_card || (SELECT jsonb_agg(CASE WHEN m->>'code' = 'lots_not_bookable'
                       THEN jsonb_build_object('kind', 'note', 'value', 'finance.note.lots_not_bookable',
+                               'params', jsonb_build_object('name', m->>'name'))
+                      WHEN m->>'code' = 'corporate_action_after'
+                      THEN jsonb_build_object('kind', 'note', 'value', 'finance.note.lots_corporate_action',
                                'params', jsonb_build_object('name', m->>'name'))
                       WHEN m->>'code' = 'currency_mismatch'
                       THEN jsonb_build_object('kind', 'note', 'value', 'finance.note.lots_currency_mismatch',

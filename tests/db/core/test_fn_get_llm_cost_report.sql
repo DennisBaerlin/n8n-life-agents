@@ -3,8 +3,8 @@
 --   agent.ai_models.pricing_usd_per_mtok. Prueft die Preis-Mathematik (Input, Cache schreiben 5m/1h, Cache lesen,
 --   Output, Websuche, Langkontext-Stufe), den Warmhalte-Topf, unbepreiste Modelle, Top-N + Sonstige je Workflow,
 --   je Modell, Vorwoche + Hochrechnung, Kaltstarts (Schwelle Default 20000), teuersten Tag in der Sitzungs-Zeitzone
---   (= Haushalts-Zeitzone), Cache-Trefferquote, das DB-Owner-Gate (Mitglied/unbekannt -> owner_only) und den
---   Aufruf unter core_ro (der /kosten-Sub liest unter core_ro). Alle Werte erfunden.
+--   (= Haushalts-Zeitzone), Cache-Trefferquote, das DB-Owner-Gate (Mitglied/unbekannt -> owner_only).
+--   core_ro darf die fn nicht rufen (test_core_ro_deny_acl.sql). Alle Werte erfunden.
 BEGIN;
 
 SET LOCAL TimeZone = 'Europe/Berlin';
@@ -50,9 +50,7 @@ BEGIN
     -- r7 heute 00:30 Berlin (= gestern in UTC): 1 Mio Output x 10 = 10,00 -> teuerster Tag ist HEUTE nur in Haushalts-TZ
     ('1000000000007-aaaaaa-000007', (current_date + time '00:30')::timestamptz, 'agent.orchestrator', 'zz-model-a', false, 0, 0, 0, 0, 1000000, 0, 200);
 
-  SET LOCAL ROLE core_ro;
   r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7601', 'top_n', 2));
-  RESET ROLE;
   IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [Owner ok]: %', r; END IF;
 
   -- Summen 7 Tage: 4,60 + 0,50 + 0,12 + 0,006 + 10,00 = 15,226; 30 Tage + 1,00 = 16,226
@@ -120,14 +118,12 @@ BEGIN
   IF jsonb_array_length(r->'by_workflow') <> 4 THEN RAISE EXCEPTION 'FAIL [Default top_n]: %', r->'by_workflow'; END IF;
 
   -- Owner-Gate in der DB
-  SET LOCAL ROLE core_ro;
   r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7602'));
-  IF (r->>'ok')::boolean IS NOT FALSE OR r->>'reason' <> 'owner_only' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [Mitglied]: %', r; END IF;
+  IF (r->>'ok')::boolean IS NOT FALSE OR r->>'reason' <> 'owner_only' THEN RAISE EXCEPTION 'FAIL [Mitglied]: %', r; END IF;
   r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '999999'));
-  IF r->>'reason' <> 'owner_only' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [unbekannt]: %', r; END IF;
+  IF r->>'reason' <> 'owner_only' THEN RAISE EXCEPTION 'FAIL [unbekannt]: %', r; END IF;
   r := core.fn_get_llm_cost_report('{}'::jsonb);
-  IF r->>'reason' <> 'owner_only' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [ohne chat_id]: %', r; END IF;
-  RESET ROLE;
+  IF r->>'reason' <> 'owner_only' THEN RAISE EXCEPTION 'FAIL [ohne chat_id]: %', r; END IF;
 
   -- Leere Daten: ok, Summen 0, keine Abdeckung, keine Zeilen
   DELETE FROM core.llm_usage;
@@ -137,7 +133,7 @@ BEGIN
      OR jsonb_array_length(r->'by_workflow') <> 0 OR r->'insights'->'top_day' <> 'null'::jsonb THEN
     RAISE EXCEPTION 'FAIL [leer]: %', r; END IF;
 
-  RAISE NOTICE 'PASS test_fn_get_llm_cost_report (Preis-Mathematik, Toepfe, Top-N, Vorwoche, Kaltstarts, TZ, Owner-Gate, core_ro)';
+  RAISE NOTICE 'PASS test_fn_get_llm_cost_report (Preis-Mathematik, Toepfe, Top-N, Vorwoche, Kaltstarts, TZ, Owner-Gate)';
 END $$;
 
 -- Grenzen: Abdeckung bei Daten erst seit 3 Tagen = 4 Tage; Langkontext zaehlt Input + Cache-Tokens und greift erst
@@ -199,11 +195,9 @@ BEGIN
   IF r ? 'converted' OR (r->'periods'->'d7'->>'total_usd')::numeric IS DISTINCT FROM 10 THEN
     RAISE EXCEPTION 'FAIL [ohne Anbieter kein converted]: %', r; END IF;
 
-  -- mit Anbieter und Kurs (29): Summen in EUR von der DB gerechnet, unter core_ro (DEFINER-Kette)
+  -- mit Anbieter und Kurs (29): Summen in EUR von der DB gerechnet
   INSERT INTO core.rate_providers (package, rate_fn) VALUES ('zz_cost_rate', 'zz_cost_rate.fn_rate');
-  SET LOCAL ROLE core_ro;
   r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7601'));
-  RESET ROLE;
   IF r->'converted'->>'currency' IS DISTINCT FROM 'EUR' OR (r->'converted'->>'rate')::numeric IS DISTINCT FROM 29
      OR r->'converted'->>'as_of' IS DISTINCT FROM '2026-04-22'
      OR abs((r->'converted'->>'d7_total')::numeric - 290) > 0.0001
@@ -219,7 +213,7 @@ BEGIN
   UPDATE core.config SET value = 'USD' WHERE category = 'cost' AND key = 'display_currency';
   r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7601'));
   IF r ? 'converted' THEN RAISE EXCEPTION 'FAIL [USD braucht kein converted]: %', r->'converted'; END IF;
-  RAISE NOTICE 'PASS [converted: leerer Wert/ohne Anbieter/Kurs fehlt der Block, mit Kurs gerechnet, core_ro]';
+  RAISE NOTICE 'PASS [converted: leerer Wert/ohne Anbieter/Kurs fehlt der Block, mit Kurs gerechnet]';
 END $$;
 
 ROLLBACK;

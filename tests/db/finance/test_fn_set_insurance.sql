@@ -374,4 +374,91 @@ BEGIN
     RAISE EXCEPTION 'FAIL reactivate [R14 nichts mehr geplant]: % | % | %', r, pg_temp.due(i), pg_temp.notes(r); END IF;
   RAISE NOTICE 'PASS set_insurance [wieder aktiv: Beitrag laeuft, geplante Aenderung, neues Ende, neuer Beitrag, Rollback, Stichtag verstrichen, heute gebucht]';
 END $$;
+
+-- Wieder aktiv mit neuem Abbuchungstag: je Monat hoechstens ein Beitrag, nichts aus der Zwischenzeit, keine erfundene Planung
+DO $$
+DECLARE a int; i int; r jsonb; d int; T date := core.fn_today(); v_first date; v_n int;
+BEGIN
+  a := (finance.fn_create_account('{"name":"__test_set_ins_nd__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH d IN ARRAY ARRAY[28, 5] LOOP
+    -- N1 der Beitrag dieses Monats ist bezahlt: der erste mit dem neuen Tag kommt im naechsten Monat
+    i := (finance.fn_create_insurance(jsonb_build_object('name', '__test_set_ins_n1_' || d, 'premium_amount', 20, 'schedule_unit', 'month', 'valid_from', pg_temp.m(-3),
+           'first_payment_date', pg_temp.m(0), 'debit_account_id', a))->>'insurance_id')::int;
+    r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', pg_temp.rp(i), 'due_date', pg_temp.m(0)));
+    IF (r->>'ok')::boolean IS FALSE THEN RAISE EXCEPTION 'SETUP FAIL [N1]: %', r; END IF;
+    r := pg_temp.setins(i, '{"status":"cancelled"}');
+    r := pg_temp.setins(i, jsonb_build_object('status', 'active', 'schedule_day_of_month', d));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'first_due')::date IS DISTINCT FROM pg_temp.m(1) + d - 1 OR pg_temp.due(i) <> '20 20 20 20 20 20 20'
+       OR EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(pg_temp.m(-3), pg_temp.m(1) - 1) o WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp(i))))
+       OR r ? 'later_planned' OR r ? 'previous_planned' OR NOT pg_temp.listed(i) THEN
+      RAISE EXCEPTION 'FAIL reactivate [N1 Tag %]: % | %', d, r, pg_temp.due(i); END IF;
+    -- N2 seit dem Vormonat beendet: ab dem ersten neuen Tag ab heute, nichts davor; neuer Beitrag im selben Aufruf
+    i := (finance.fn_create_insurance(jsonb_build_object('name', '__test_set_ins_n2_' || d, 'premium_amount', 20, 'schedule_unit', 'month', 'valid_from', pg_temp.m(-3),
+           'first_payment_date', pg_temp.m(-2), 'debit_account_id', a))->>'insurance_id')::int;
+    FOR v_n IN -2 .. -1 LOOP r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', pg_temp.rp(i), 'due_date', pg_temp.m(v_n))); END LOOP;
+    r := pg_temp.setins(i, jsonb_build_object('status', 'cancelled', 'valid_to', pg_temp.m(0) - 1));
+    r := pg_temp.setins(i, jsonb_build_object('status', 'active', 'schedule_day_of_month', d, 'premium_amount', 30));
+    v_first := CASE WHEN pg_temp.m(0) + d - 1 >= T THEN pg_temp.m(0) + d - 1 ELSE pg_temp.m(1) + d - 1 END;
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'first_due')::date IS DISTINCT FROM v_first OR (r->>'first_due_amount')::numeric IS DISTINCT FROM 30
+       OR (r->>'previous_premium_amount')::numeric IS DISTINCT FROM 20 OR r ? 'previous_planned' OR pg_temp.due(i) <> '30 30 30 30 30 30 30'
+       OR EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(pg_temp.m(-3), v_first - 1) o WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp(i)))) THEN
+      RAISE EXCEPTION 'FAIL reactivate [N2 Tag %]: erwartet %, % | %', d, v_first, r, pg_temp.due(i); END IF;
+  END LOOP;
+  -- N3 zusammen mit einem spaeteren Stichtag: Rueckfrage, nichts geschrieben
+  r := pg_temp.setins(i, '{"status":"cancelled"}');
+  SELECT count(*) INTO v_n FROM finance.recurring_payments;
+  r := pg_temp.setins(i, jsonb_build_object('status', 'active', 'schedule_day_of_month', 12, 'effective_from', pg_temp.m(3)));
+  IF r->>'code' IS DISTINCT FROM 'resumes_today' OR pg_temp.listed(i) OR (SELECT count(*) FROM finance.recurring_payments) <> v_n THEN RAISE EXCEPTION 'FAIL reactivate [N3 spaeterer Stichtag]: %', r; END IF;
+  -- N4 zu einem kuenftigen Ende gekuendigt (laeuft noch): das Ende entfaellt, der neue Tag gilt ab der naechsten Abbuchung
+  i := pg_temp.mkins('__test_set_ins_n4__', a, false);
+  r := pg_temp.setins(i, jsonb_build_object('status', 'cancelled', 'valid_to', pg_temp.m(3) - 1));
+  r := pg_temp.setins(i, '{"status":"active","schedule_day_of_month":15}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 20 20 20 20 20' OR (SELECT last_valid_day FROM finance.active_insurances WHERE id = i) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL reactivate [N4 kuenftiges Ende]: % | %', r, pg_temp.due(i); END IF;
+  RAISE NOTICE 'PASS set_insurance [N1-N4 wieder aktiv mit neuem Tag]';
+END $$;
+
+-- Korrektur einer geplanten Aenderung mit anderem Rhythmus: Beitrag und Jahresbeitrag werden an ihrem Rhythmus gemessen (Quartal: x 4)
+DO $$
+DECLARE a int; i int; r jsonb; v_from date := pg_temp.m(2);
+BEGIN
+  a := (finance.fn_create_account('{"name":"__test_set_ins_q__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  i := (finance.fn_create_insurance(jsonb_build_object('name', '__test_set_ins_q__', 'premium_amount', 20, 'schedule_unit', 'month', 'valid_from', pg_temp.m(-3),
+         'first_payment_date', pg_temp.m(-2), 'debit_account_id', a))->>'insurance_id')::int;
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 66, 'schedule_unit', 'month', 'schedule_interval', 3, 'effective_from', v_from));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [Quartal]: %', r; END IF;
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 70, 'annual_premium', 300, 'effective_from', v_from));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR (r->>'annual_premium')::numeric IS DISTINCT FROM 300 THEN RAISE EXCEPTION 'FAIL set_insurance [70 und 300 im Quartal]: %', r; END IF;
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 70, 'annual_premium', 280, 'effective_from', v_from));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR NOT EXISTS (SELECT 1 FROM finance.recurring_payments x WHERE x.id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp(i)))
+       AND x.amount = -70 AND x.schedule_interval = 3 AND x.valid_from = v_from) THEN RAISE EXCEPTION 'FAIL set_insurance [70 und 280 im Quartal]: %', r; END IF;
+  RAISE NOTICE 'PASS set_insurance [Beitrag am Rhythmus der geplanten Aenderung]';
+END $$;
+
+-- Beendete Police: jede Beitragsaenderung nennt das Ende und den Weg (wieder aktiv); eine erst spaeter endende nimmt sie bis dahin an
+DO $$
+DECLARE a int; i int; r jsonb; v_day date := core.fn_today() - 10; v_more jsonb; v_st text; v_n int;
+BEGIN
+  a := (finance.fn_create_account('{"name":"__test_set_ins_e__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH v_st IN ARRAY ARRAY['cancelled', 'expired', 'later'] LOOP
+    i := (finance.fn_create_insurance(jsonb_build_object('name', '__test_set_ins_e_' || v_st, 'premium_amount', 20, 'schedule_unit', 'month',
+           'valid_from', pg_temp.m(-6), 'first_payment_date', pg_temp.m(-6) + 2, 'debit_account_id', a))->>'insurance_id')::int;
+    IF v_st = 'later' THEN v_day := core.fn_today() + 100; END IF;
+    r := pg_temp.setins(i, jsonb_build_object('status', CASE v_st WHEN 'later' THEN 'cancelled' ELSE v_st END, 'valid_to', v_day));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [% beenden]: %', v_st, r; END IF;
+    SELECT count(*) INTO v_n FROM finance.recurring_payments;
+    FOR v_more IN SELECT x.j FROM (VALUES (1, jsonb_build_object('premium_amount', 25, 'effective_from', core.fn_today() + CASE v_st WHEN 'later' THEN 140 ELSE 40 END)),
+                                          (2, '{"premium_amount":25}'::jsonb), (2, '{"annual_premium":300}'::jsonb), (2, '{"schedule_day_of_month":3}'::jsonb),
+                                          (2, '{"schedule_day_of_month":9}'::jsonb)) x(k, j) WHERE v_st <> 'later' OR x.k = 1 LOOP
+      r := pg_temp.setins(i, v_more);
+      IF r->>'code' IS DISTINCT FROM 'policy_ended' OR position(v_day::text IN r->>'reason') = 0 OR r->>'reason' NOT LIKE '%status active%'
+         OR (SELECT count(*) FROM finance.recurring_payments) <> v_n THEN
+        RAISE EXCEPTION 'FAIL set_insurance [beendet %, %]: %', v_st, v_more, r; END IF;
+    END LOOP;
+  END LOOP;
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 25, 'effective_from', core.fn_today() + 40));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL set_insurance [endet erst spaeter]: %', r; END IF;
+  RAISE NOTICE 'PASS set_insurance [beendete Police: Grund nennt Ende und Weg]';
+END $$;
+
 ROLLBACK;

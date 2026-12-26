@@ -52,7 +52,7 @@
 --   oder an einem Nicht-Uebertrag, until_free_money zusammen mit amount/valid_to, Ablehnung von fn_transfer_free_end,
 --   ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
 --   planned_change (oben) und ein Ende vor dem Stichtag der Korrektur, Split-Guards des Helfers inkl. last_booked und day_before_start, neuer Tag an einem Glied mit Nachfolger: code has_successor, neuer Tag ohne Monats-Rhythmus: day_not_monthly,
---   already_active, no_payment_left, Ende vor dem allerersten Termin: end_before_first_payment mit first_payment)
+--   already_active, pause_period (paused mit kuenftigem valid_from oder mit valid_to), no_payment_left, Ende vor dem allerersten Termin: end_before_first_payment mit first_payment)
 --   -> {ok:false}.
 --   handoff_task_id (optional): Eintrag einer vereinbarten Plan-Aufgabe -> finance.fn_with_handoff (Pruefung, Abschluss
 --   im selben Write, Kartenzeile core.hitl.handoff_note).
@@ -61,7 +61,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_recurring_payment(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id       INT      := (p->>'recurring_payment_id')::int;
-    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'amount', false);   -- positiver Magnitude-Betrag
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p, 'amount', true);   -- positiver Magnitude-Betrag
     v_from     DATE;                                         -- Stichtag fuer den Split
     v_status   finance.payment_status := NULLIF(p->>'status', '')::finance.payment_status;
     v_to       DATE;                                         -- inklusive Eingabe -> exklusiv gespeichert
@@ -136,6 +136,11 @@ BEGIN
             'reason', '"Until the free money is used up" sets the end itself - change the amount or name an end date in a separate step.');
     END IF;
 
+    IF v_status = 'paused' AND (v_from > core.fn_today() OR v_to IS NOT NULL) THEN   -- pausierte sonst sofort und beendete die Zahlung zu valid_to
+        RETURN jsonb_build_object('ok', false, 'code', 'pause_period',
+            'reason', 'A pause always starts today and has no end date; nothing was changed. Make single steps, each with its own card. Start later: only valid_to = the last day it still runs. Start today: only status paused. Once that is confirmed: status active with valid_from = the day it runs again'
+                   || COALESCE(' and valid_to = ' || finance.fn_recurring_last_valid_day(v_id) || ' (its current end, lost otherwise)', '') || '.');
+    END IF;
     IF v_amount <= 0 THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'Amount must be a positive number, got ' || v_amount || '.');
     END IF;
@@ -388,7 +393,7 @@ BEGIN
              OR v_woke
             THEN finance.fn_bank_note_recorded((v_core->>'recurring_payment_id')::int, 'bank_change')
         ELSE '[]'::jsonb END);
-    RETURN v_core || jsonb_build_object('effective', COALESCE(v_dates->'resolved', '{}'::jsonb) || v_end)
+    RETURN v_core || jsonb_build_object('effective', (v_nums->'resolved') || COALESCE(v_dates->'resolved', '{}'::jsonb) || v_end)
                   || finance.fn_cashflow_coverage_fold(p->>'chat_id');
 END;
 $$;

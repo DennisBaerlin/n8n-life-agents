@@ -341,7 +341,7 @@ DECLARE
   r   JSONB;
   v_n INT;
 BEGIN
-  IF finance.fn_import_value_fields('stock_buy') IS DISTINCT FROM ARRAY['shares','price_per_share','order_fee','transaction_date']
+  IF finance.fn_import_value_fields('stock_buy') IS DISTINCT FROM ARRAY['shares','price_per_share','cost_basis_total','order_fee','transaction_date']
      OR finance.fn_import_value_fields('account') IS DISTINCT FROM ARRAY['opening_balance','opening_balance_date']
      OR finance.fn_import_value_fields('recurring_payment') IS DISTINCT FROM ARRAY['amount']
      OR finance.fn_import_value_fields('loan') IS DISTINCT FROM ARRAY['original_amount','current_balance','monthly_annuity']
@@ -673,6 +673,94 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR NOT r ? 'offer_id' OR r->>'value_origin' IS DISTINCT FROM 'file' THEN
     RAISE EXCEPTION 'FAIL import offer [B1 Angebot am Konto nach abgelehnter Karte]: %', r; END IF;
   RAISE NOTICE 'PASS import offer [B1 Angebot am Verrechnungskonto ueberlebt abgelehnte Import-Karte und Aufraeumen]';
+END $$;
+
+-- Gesamt-Einstand bleibt an der Zeile stehen, solange der Stueckpreis daraus gerechnet ist: Herkunft prueft den genannten
+-- Gesamtbetrag, jede spaetere Korrektur rechnet den Preis neu. Ein neuer Preis (nie null) loest ihn ab.
+DO $$
+DECLARE
+  r JSONB; v_b UUID; v_p JSONB;
+  c_msg CONSTANT TEXT := '40 Stueck, insgesamt 1.200 Euro bezahlt.';
+BEGIN
+  PERFORM finance.fn_create_account(jsonb_build_object('name','__test_imp_tot Depot','account_type','stocks_depot','settlement_id',
+    (finance.fn_create_account('{"name":"__test_imp_tot Giro","account_type":"cash"}'::jsonb)->>'account_id')::int));
+  -- [T1] Stueck und Gesamtbetrag genannt, der gerechnete Preis nicht -> eingestellt; Gesamtbetrag nicht genannt -> abgelehnt
+  r := finance.fn_import_stage(jsonb_build_object('source','chat','user_message',c_msg,'rows', jsonb_build_array(jsonb_build_object(
+    'entity_type','stock_buy','depot','__test_imp_tot Depot','isin','US0378331005','name','__test_imp_tot A','shares','40','cost_basis_total','1.200'))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'valid')::int IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'FAIL total [T1 genannt]: %', r; END IF;
+  v_b := (r->>'batch_id')::uuid;
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1;
+  IF (v_p->>'price_per_share')::numeric IS DISTINCT FROM 30 OR (v_p->>'cost_basis_total')::numeric IS DISTINCT FROM 1200 THEN
+    RAISE EXCEPTION 'FAIL total [T1 Zeile]: %', v_p; END IF;
+  r := finance.fn_import_stage(jsonb_build_object('source','chat','user_message','40 Stueck.','rows', jsonb_build_array(jsonb_build_object(
+    'entity_type','stock_buy','depot','__test_imp_tot Depot','isin','US0378331005','shares','40','cost_basis_total','1.200'))));
+  IF r->>'code' IS DISTINCT FROM 'value_not_stated' OR r->>'field' IS DISTINCT FROM 'cost_basis_total' THEN
+    RAISE EXCEPTION 'FAIL total [T1 nicht genannt]: %', r; END IF;
+
+  -- [T2] erst die Kurs-Kennung (tool_commit_import, ohne Nachricht), dann "30 Stueck" -> Preis neu aus dem Gesamtbetrag
+  PERFORM finance.fn_import_update_row(jsonb_build_object('batch_id',v_b,'row_no',1,'payload_merge','{"provider_symbol":"aapl","provider_currency":null}'::jsonb));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1;
+  IF (v_p->>'price_per_share')::numeric IS DISTINCT FROM 30 OR NOT v_p ? 'cost_basis_total' THEN RAISE EXCEPTION 'FAIL total [T2 Kennung]: %', v_p; END IF;
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id',v_b,'row_no',1,'user_message','Es sind 30 Stueck.','payload_merge','{"shares":"30"}'::jsonb));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (v_p->>'price_per_share')::numeric IS DISTINCT FROM 40 THEN RAISE EXCEPTION 'FAIL total [T2 30 Stueck]: % / %', r, v_p; END IF;
+  -- null ist kein neuer Preis: der Gesamtbetrag gilt weiter
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id',v_b,'row_no',1,'user_message','Es sind 24 Stueck.','payload_merge','{"shares":24,"price_per_share":null}'::jsonb));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (v_p->>'price_per_share')::numeric IS DISTINCT FROM 50 THEN RAISE EXCEPTION 'FAIL total [T2 null]: % / %', r, v_p; END IF;
+
+  -- [T3] neuer Stueckpreis loest Gesamtbetrag ab; danach aendert die Stueckzahl den Preis nicht mehr
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id',v_b,'row_no',1,'user_message','25 Euro je Stueck.','payload_merge','{"price_per_share":25}'::jsonb));
+  PERFORM finance.fn_import_update_row(jsonb_build_object('batch_id',v_b,'row_no',1,'payload_merge','{"shares":48}'::jsonb));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (v_p->>'price_per_share')::numeric IS DISTINCT FROM 25 OR v_p ? 'cost_basis_total' THEN
+    RAISE EXCEPTION 'FAIL total [T3]: % / %', r, v_p; END IF;
+
+  -- [T4] Gesamtbetrag allein ersetzt den Stueckpreis (1.200 / 48 = 25 waere Zufall: 1.440 -> 30)
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id',v_b,'row_no',1,'user_message','Insgesamt 1.440 Euro.','payload_merge','{"cost_basis_total":"1.440"}'::jsonb));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (v_p->>'price_per_share')::numeric IS DISTINCT FROM 30 THEN RAISE EXCEPTION 'FAIL total [T4]: % / %', r, v_p; END IF;
+
+  -- [T5] neuer Durchschnittspreis ersetzt alten Preis und Gesamtbetrag; seine Herkunft wird geprueft
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id',v_b,'row_no',1,'user_message','Der Durchschnitt ist falsch.','payload_merge','{"average_purchase_price":"27,50"}'::jsonb));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1;
+  IF r->>'code' IS DISTINCT FROM 'value_not_stated' OR (v_p->>'price_per_share')::numeric IS DISTINCT FROM 30 THEN RAISE EXCEPTION 'FAIL total [T5 nicht genannt]: % / %', r, v_p; END IF;
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id',v_b,'row_no',1,'user_message','Im Schnitt 27,50 Euro.','payload_merge','{"average_purchase_price":"27,50"}'::jsonb));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (v_p->>'price_per_share')::numeric IS DISTINCT FROM 27.5 OR v_p ? 'cost_basis_total' THEN
+    RAISE EXCEPTION 'FAIL total [T5 genannt]: % / %', r, v_p; END IF;
+
+  -- [T6] die Zeile mit Gesamtbetrag laesst sich eintragen
+  PERFORM finance.fn_import_update_row(jsonb_build_object('batch_id',v_b,'row_no',1,'payload_merge','{"cost_basis_total":1440}'::jsonb));
+  r := finance.fn_import_bundle(jsonb_build_object('batch_id', v_b));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT average_purchase_price FROM finance.depot_holdings WHERE isin = 'US0378331005'
+       AND account_id = (SELECT id FROM finance.accounts WHERE name = '__test_imp_tot Depot')) IS DISTINCT FROM 30 THEN
+    RAISE EXCEPTION 'FAIL total [T6 eintragen]: %', r; END IF;
+  RAISE NOTICE 'PASS import total [T1-T6 Gesamt-Einstand bleibt Grundlage, neuer Preis loest ihn ab]';
+END $$;
+
+-- Schon gehaltene Position: die Kennung vergleicht ohne Gross-/Kleinschreibung (wie die Dubletten-Regel im Stapel).
+DO $$
+DECLARE r JSONB; v_settle INT; v_sym TEXT;
+BEGIN
+  v_settle := (finance.fn_create_account('{"name":"__test_imp_uc Giro","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_create_account(jsonb_build_object('name','__test_imp_uc Krypto','account_type','crypto_depot','settlement_id',v_settle));
+  PERFORM finance.fn_create_account(jsonb_build_object('name','__test_imp_uc Depot','account_type','stocks_depot','settlement_id',v_settle));
+  r := finance.fn_import_stage(jsonb_build_object('source','vision','rows', jsonb_build_array(
+    jsonb_build_object('entity_type','stock_buy','depot','__test_imp_uc Krypto','symbol','BTC','shares',1,'price_per_share',100),
+    jsonb_build_object('entity_type','stock_buy','depot','__test_imp_uc Depot','isin','US0378331005','shares',1,'price_per_share',100))));
+  r := finance.fn_import_bundle(jsonb_build_object('batch_id', r->>'batch_id'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [Kennung]: %', r; END IF;
+  FOREACH v_sym IN ARRAY ARRAY['BTC', 'btc'] LOOP
+    r := finance.fn_import_stage(jsonb_build_object('source','vision','rows', jsonb_build_array(
+      jsonb_build_object('entity_type','stock_buy','depot','__test_imp_uc Krypto','symbol',v_sym,'shares',1,'price_per_share',100))));
+    IF (r->'errors'->0->>'error') IS NULL OR (r->'errors'->0->>'error') NOT LIKE '%already holds%' THEN
+      RAISE EXCEPTION 'FAIL import [Kennung "%"]: %', v_sym, r; END IF;
+  END LOOP;
+  r := finance.fn_import_stage(jsonb_build_object('source','vision','rows', jsonb_build_array(
+    jsonb_build_object('entity_type','stock_buy','depot','__test_imp_uc Depot','isin','us0378331005','shares',1,'price_per_share',100))));
+  IF (r->'errors'->0->>'error') IS NULL OR (r->'errors'->0->>'error') NOT LIKE '%already holds%' THEN RAISE EXCEPTION 'FAIL import [ISIN klein]: %', r; END IF;
+  RAISE NOTICE 'PASS import [gehaltene Position ohne Gross-/Kleinschreibung erkannt]';
 END $$;
 
 ROLLBACK;

@@ -92,7 +92,7 @@ BEGIN
         'other_account_id', CASE WHEN v_row.entity_type = 'recurring_transfer' THEN
                                  COALESCE(NULLIF(v_row.payload->>'to_account_id', v_row.payload->>'account_id'), v_row.payload->>'from_account_id') END,
         'unit', v_row.payload->>'schedule_unit', 'interval', v_row.payload->'schedule_interval',
-        'dom', v_row.payload->'schedule_day_of_month', 'name', v_row.payload->>'name',
+        'dom', v_row.payload->'schedule_day_of_month', 'name', v_row.payload->>'name', 'dates', v_row.payload->'occurrences',
         'mandate', CASE WHEN v_row.payload ? 'mandate_ref' THEN upper(v_row.payload->>'creditor_id') || '|' || upper(v_row.payload->>'mandate_ref') END));
     IF (v_known->>'known')::boolean THEN
         UPDATE finance.import_staging SET status = 'declined', validation_error = 'already_known' WHERE id = v_row.id;

@@ -27,7 +27,7 @@
 // AUSFALLSICHER: Body nicht lesbar → Original-Bytes weiter. Anthropic-400 mit "cache_control"/"tool_choice" →
 //   EINMAL ohne Einfuegen wiederholen (400er werden nicht berechnet), Zeile fallback:true. Jede Anfrage auf frischer
 //   Upstream-Verbindung, Schalter LLM_GATEWAY_UPSTREAM_IDLE_MS (Begruendung an UP_IDLE_MS).
-// LEERE ROUTER-ANTWORT: kommt der Router mit end_turn ohne Text und Werkzeug zurueck (nicht nach einem Werkzeug-
+// LEERE ROUTER-ANTWORT: kommt der Router mit end_turn ohne Text und Werkzeug oder nur mit seiner Signal-Zeile zurueck (nicht nach einem Werkzeug-
 //   Ergebnis), geht dieselbe Anfrage genau einmal neu raus (Abschnitt "Leere Router-Antwort"), Journal-Code empty_reply_retry.
 // UNBEKANNTES WERKZEUG: ruft das Modell ein nicht angebotenes Werkzeug, traegt die usage-Zeile tool_miss + Namen
 //   (nur ein Name in der Form eines eigenen Werkzeugs, der als ganzes Wort in System-Prompt oder Verlauf steht, sonst "unlisted"; fremde
@@ -73,6 +73,8 @@ const STATIC_TTL = process.env.LLM_GATEWAY_STATIC_TTL === '5m' ? '5m' : '1h';
 const KA_HOURS = (() => { const v = parseFloat(process.env.LLM_GATEWAY_KEEPALIVE_HOURS || '24'); return isFinite(v) && v >= 0 && v <= 48 ? v : 24; })();
 const KA_ON = STATIC_TTL === '1h' && KA_HOURS > 0;
 const KA_EVERY_MS = Math.max(1000, parseInt(process.env.LLM_GATEWAY_KEEPALIVE_EVERY_MS || String(55 * 60 * 1000), 10) || 55 * 60 * 1000);
+// Zeitlimit eines Anstupsers: ohne Antwort bliebe der Eintrag fuer immer "beschaeftigt" und der Anfang verfiele ungemerkt.
+const KA_TIMEOUT_MS = Math.max(1000, parseInt(process.env.LLM_GATEWAY_KEEPALIVE_TIMEOUT_MS || '60000', 10) || 60000);
 const KA_TICK_MS = Math.max(200, Math.min(60 * 1000, Math.floor(KA_EVERY_MS / 10)));
 // Ein Werkzeug je Antwort (Abschnitt "Ein Werkzeug je Antwort"): nur der Wert '0' schaltet es ab, alles andere bleibt an.
 const SERIAL_TOOLS = process.env.LLM_GATEWAY_SERIAL_TOOLS !== '0';
@@ -383,6 +385,7 @@ function keepAliveSend(key, e) {
     host: UPSTREAM.host, 'accept-encoding': 'identity' });
   const drop = (code) => { diag(code); keepAlive.delete(key); };
   const upReq = client.request(new URL(UPSTREAM.origin + '/v1/messages'), { method: 'POST', headers, agent });
+  upReq.setTimeout(KA_TIMEOUT_MS, () => upReq.destroy(Object.assign(new Error('timeout'), { code: 'timeout' })));   // -> 'error' unten
   upReq.on('response', (up) => {
     const parts = [];
     let len = 0;
@@ -642,9 +645,21 @@ function wantsEmptyRetry(wf, body) {
   const m = wf === ROUTER_WF && Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : null;
   return !!m && m.role === 'user' && !(Array.isArray(m.content) && m.content.some((b) => b && b.type === 'tool_result'));
 }
-// true nur bei vollstaendiger Antwort (JSON oder SSE) mit end_turn, die ausser Denk-Bloecken und Leerraum nichts traegt, oder mit
+// Nur die Signal-Zeile des Routers (FRAME/NOFRAME, evtl. Stimmung): ohne Spezialisten-Aufruf nie erlaubt (Regel 6 in
+// packages/core/contexts/orchestrator_agent_instructions.md), der Nutzer saehe nur den festen Hinweis. Gegenstueck: isSignal in
+// 'Relay compose' (agent.orchestrator.ps1), das die Marker-Zeilen ebenso vorher entfernt. Mit Text auf
+// einer weiteren Zeile zeigt Relay compose den Text, eine Abgabe mit Ziel (HANDOVER: finance) fuehrt handover_net.ps1 aus -> kein Neuversuch.
+const SIGNAL_ONLY = /^[^A-Za-z\n]*(?:NOFRAME|FRAME)(?:[^A-Za-z\n]+(?:LOVE|CHEER|RELIEF|FUN))?[^A-Za-z\n]*$/i;
+function isSignalOnly(text) {
+  return SIGNAL_ONLY.test(text.split('\n').filter((l) => !/^\s*NEXT_STEP\s*$/i.test(l) && !/^[\s*_]*(?:CHOICES\b|HANDOVER[\s*_:]*$)/.test(l)).join('\n').trim());
+}
+// Aufruf als Text statt als Werkzeug: der Name steht allein auf einer Zeile. n8n fuehrt nichts aus, der Nutzer saehe den Namen.
+// Ein Satz daneben geht dabei verloren; mit einer Abgabe an ein Ziel nie, die fuehrt handover_net.ps1 aus.
+const WRITTEN_CALL = /^[\s*`]*Call_agent_\w+[\s*`]*$/m;
+const HANDS_OVER = /^[\s*_]*HANDOVER[ \t*_:]+\w/m;
+// true nur bei vollstaendiger Antwort (JSON oder SSE) mit end_turn, die ausser Denk-Bloecken und Leerraum oder der Signal-Zeile nichts traegt oder einen Aufruf als Text, oder mit
 // tool_use ohne tool_use-Block und ohne Text, gleich welche Block-Arten sonst dabei sind: daraus macht n8n keinen Aufruf und
-// keine Ausgabe, ein Neuversuch verschluckt also nichts. Unlesbares gilt als nicht leer.
+// keine brauchbare Ausgabe. Unlesbares gilt als nicht leer.
 function isEmptyReply(buf, isSse) {
   try {
     let stop = null;
@@ -665,7 +680,9 @@ function isEmptyReply(buf, isSse) {
     }
     const blankText = (b) => b.type === 'text' && !String(b.text || '').trim();
     if (stop === 'tool_use') return blocks.every((b) => b.type !== 'tool_use' && (b.type !== 'text' || blankText(b)));
-    return stop === 'end_turn' && blocks.every((b) => b.type === 'thinking' || b.type === 'redacted_thinking' || blankText(b));
+    if (stop !== 'end_turn' || !blocks.every((b) => b.type === 'thinking' || b.type === 'redacted_thinking' || b.type === 'text')) return false;
+    const text = blocks.map((b) => (b.type === 'text' ? String(b.text || '') : '')).join('');
+    return !text.trim() || isSignalOnly(text) || (WRITTEN_CALL.test(text) && !HANDS_OVER.test(text));
   } catch (e) { return false; }
 }
 

@@ -21,7 +21,7 @@
 --   settlement_balance, settlement_change, effective:{lots:[{date, shares, price_per_share, order_fee}]}, card_lines}
 --   | {ok:false, code, reason, ...}: holding_not_found|holding_ambiguous|depot_not_found|depot_ambiguous (candidates),
 --   invalid_lots, invalid_date (lot_no), lot_invalid (lot_no), lot_in_future (lot_no), lot_after_takeover (lot_no),
---   no_takeover, not_takeover_only, oversell. Nie ein RAISE bei korrigierbaren Fehlern (ein RAISE = echter Defekt).
+--   no_takeover, not_takeover_only, oversell, corporate_action_after (fn_corporate_action_guard). Nie ein RAISE bei korrigierbaren Fehlern (ein RAISE = echter Defekt).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_replace_holding_lots(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -130,7 +130,11 @@ BEGIN
                        || 'that day is a new purchase: book it with tool_book_stock_buy. Here only the purchases that make up the '
                        || 'taken-over holding are replaced.');
         END IF;
-        v_shares := finance.fn_parse_numeric_or_null(v_lot->>'shares', false);
+        v_dates := finance.fn_ambiguous_number(v_lot, 'shares', 'price_per_share');
+        IF v_dates IS NOT NULL THEN
+            RETURN v_dates || jsonb_build_object('lot_no', v_i, 'reason', 'Lot ' || v_i || ': ' || (v_dates->>'reason'));
+        END IF;
+        v_shares := finance.fn_parse_numeric_or_null(v_lot, 'shares', false);
         IF v_shares IS NULL OR v_shares <= 0 THEN
             RETURN jsonb_build_object('ok', false, 'code', 'lot_invalid', 'lot_no', v_i,
                 'reason', 'Lot ' || v_i || ': share count must be a positive number, got ' || COALESCE(v_lot->>'shares', 'nothing') || '.');
@@ -140,10 +144,10 @@ BEGIN
                 'reason', 'Lot ' || v_i || ': give either price_per_share or cost_basis_total, not both.');
         END IF;
         IF NULLIF(btrim(v_lot->>'cost_basis_total'), '') IS NOT NULL THEN
-            v_total := finance.fn_parse_numeric_or_null(v_lot->>'cost_basis_total', true);
+            v_total := finance.fn_parse_numeric_or_null(v_lot, 'cost_basis_total', true);
             v_price := CASE WHEN v_total > 0 THEN finance.fn_unit_price_from_total(v_total, v_shares) END;
         ELSE
-            v_price := round(finance.fn_parse_numeric_or_null(v_lot->>'price_per_share', false), 8);
+            v_price := round(finance.fn_parse_numeric_or_null(v_lot, 'price_per_share', false), 8);
         END IF;
         IF v_price IS NULL OR v_price <= 0 THEN
             RETURN jsonb_build_object('ok', false, 'code', 'lot_invalid', 'lot_no', v_i,
@@ -152,7 +156,7 @@ BEGIN
         IF NULLIF(btrim(v_lot->>'order_fee'), '') IS NULL THEN
             v_fee := 0;
         ELSE
-            v_fee := round(finance.fn_parse_numeric_or_null(v_lot->>'order_fee', true), 2);
+            v_fee := round(finance.fn_parse_numeric_or_null(v_lot, 'order_fee', true), 2);
             IF v_fee IS NULL OR v_fee < 0 THEN
                 RETURN jsonb_build_object('ok', false, 'code', 'lot_invalid', 'lot_no', v_i,
                     'reason', 'Lot ' || v_i || ': the order fee must be zero or a positive number, got ' || (v_lot->>'order_fee') || '.');
@@ -166,6 +170,11 @@ BEGIN
         v_eff  := v_eff  || jsonb_build_object('date', v_d, 'shares', v_shares, 'price_per_share', v_price, 'order_fee', v_fee);
         v_plan := v_plan || jsonb_build_object('date', v_d, 'shares', v_shares, 'price', v_price, 'fee', v_fee, 'cash', false);
     END LOOP;
+
+    v_find := finance.fn_corporate_action_guard(v_h.id, LEAST(
+                  (SELECT min(t.transaction_date) FROM finance.transactions t WHERE t.group_id = ANY(v_old) AND t.category::text = 'buy'),
+                  (SELECT min((e->>'date')::date) FROM jsonb_array_elements(v_eff) e)));
+    IF v_find IS NOT NULL THEN RETURN v_find; END IF;
 
     -- die spaeteren Verkaeufe haengen an den Stuecken: der Bestand danach darf nicht negativ werden
     IF v_new_sum + v_later < 0 THEN

@@ -13,7 +13,7 @@ Ergebnis: Die Änderung tut, was „Fertig ist es, wenn …“ sagt, und nichts 
    **Doku:** Ein `Explore` meldet, was in `docs/reference/` falsch ist oder schon im Code steht; die Session berichtigt. Gründe bleiben.
 2. **Ausprobieren:** Was offen oder geändert ist, probiert der Agent `tester` vor dem Einspielen in der Testinstallation. Der Owner bekommt keine Testschritte; er erfährt, was ungeprüft bleibt.
 3. **Geänderte Nutzer-Texte:** Agent `reviewer`, Auftrag „Aussehen“, falls nicht schon zur Vorschau. Danach der Laien-Stempel (Pflicht): `.\scripts\ui_text_review_stamp.ps1 -Dir .local\ui_review\<name>\nachher` (Form: Skript-Kopf).
-4. **Funde:** Richtige beheben, falsche kurz begründen, Unwichtiges lassen. Danach liest derselbe Prüfer nur die korrigierte Stelle; wieder ein echter Fehler: mit dem Owner sprechen.
+4. **Funde:** Beheben oder Backlog nach `CLAUDE.md`, falsche begründen. Danach liest derselbe Prüfer nur die korrigierte Stelle; wieder ein echter Fehler: mit dem Owner sprechen.
 
 Prüfer bekommen Änderung, Plan und Maßstab, nicht das Gespräch. Es zählt nur, was falsch oder doppelt gebaut ist, grundlos vom Vorbild abweicht, unvollständig abgewogen ist oder „Fertig ist es, wenn …“ verfehlt.
 

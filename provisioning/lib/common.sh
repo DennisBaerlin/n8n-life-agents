@@ -58,7 +58,7 @@ result_set() {
 result_untouched() {
   local b
   if ! b="$(upgrade_open_backup)"; then result_set changed false; return 0; fi
-  result_set changed true; [ -z "$b" ] || result_set backup "$b"
+  result_set changed true; result_set backup "$b"
 }
 # upgrade_open_backup — 0, solange ein frueheres Update offen ist (Merkzettel); stdout = seine Sicherung (leer = keine da).
 upgrade_open_backup() {
@@ -1181,11 +1181,14 @@ n8n_api_curl() {
 # _owner_chat_id_db — Owner-chat_id nur aus der DB (family-Facts role=owner.telegram_user_id; leer =
 #   noch nicht gepairt). Das Pairing-Warten (owner_connect.sh) braucht genau dieses Praedikat ohne den
 #   OWNER_CHAT_ID-Env-Fallback — ein gesetzter Env-Wert (Substrat/Dev) taeuschte sonst sofort Erfolg vor.
+#   Mit [person_id] nur diese Hauptperson (Haushalt mit zwei Hauptpersonen), sonst die erste verbundene.
 _owner_chat_id_db() {
-  local v=''
+  local v='' pid="${1:-}" only=''
+  [[ "$pid" =~ ^[a-z0-9_]*$ ]] || return 0
+  [ -z "$pid" ] || only="AND pp->>'person_id' = '${pid}'"
   if need_su_tools && [ -n "${N8N_DB_NAME:-}" ]; then
     v="$(pg_su_psql -tA -X -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" -c \
-      "SELECT pp->>'telegram_user_id' FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons','[]'::jsonb)) pp WHERE c.name='family' AND pp->>'role'='owner' AND jsonb_typeof(pp->'telegram_user_id') <> 'null' LIMIT 1;" \
+      "SELECT pp->>'telegram_user_id' FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons','[]'::jsonb)) pp WHERE c.name='family' AND pp->>'role'='owner' AND jsonb_typeof(pp->'telegram_user_id') <> 'null' ${only} LIMIT 1;" \
       2>/dev/null | head -n1 || true)"
   fi
   # Nur reine Ziffern (Telegram-uid): der Wert landet in einem root-sed-Ausdruck (deploy_workflows) — ein anderer
@@ -1209,14 +1212,15 @@ _wf_live_pages() {
   done
 }
 
-# owner_chat_placeholder_count -> Anzahl der Telegram-Knoten, die noch die Platzhalter-chat_id 0 tragen (Entwurf und
-#   veroeffentlichte Fassung: ein gescheiterter Publish laesst die aktive stehen); rc1 = n8n-API nicht lesbar. Die eine
-#   Pruefung fuer Pairing-Abschluss und doctor. Braucht N8N_API_KEY + N8N_URL.
+# owner_chat_placeholder_count -> Anzahl der Telegram-Knoten mit Platzhalter-chat_id 0 oder, in unseren Workflows (agent.*, core.*), einer festen
+#   Nummer, die nicht die des verbundenen Owners ist (Kontowechsel); Entwurf und veroeffentlichte Fassung (gescheiterter Publish).
+#   rc1 = n8n-API oder Owner nicht lesbar. Die eine Pruefung fuer Pairing-Abschluss und doctor. Braucht N8N_API_KEY + N8N_URL.
 owner_chat_placeholder_count() {
-  local rows
-  # shellcheck disable=SC2016  # $w ist eine jq-Variable
-  rows="$(_wf_live_pages 'excludePinnedData=true' '.data[] | .id as $w | ((.nodes // []) + (.activeVersion.nodes // []))[]
-    | select(.type == "n8n-nodes-base.telegram" and ((.parameters.chatId // "") | tostring) == "0") | "\($w)\t\(.name)"')" || return 1
+  local rows chat; chat="$(_owner_chat_id_db)"; [ -n "$chat" ] || return 1
+  # shellcheck disable=SC2016  # $w/$own/$c sind jq-Variablen
+  rows="$(_wf_live_pages 'excludePinnedData=true' '.data[] | .id as $w | ((.name // "") | test("^(agent|core)[.]")) as $own | ((.nodes // []) + (.activeVersion.nodes // []))[]
+    | select(.type == "n8n-nodes-base.telegram") | ((.parameters.chatId // "") | tostring) as $c
+    | select($c == "0" or ($own and $c != "'"$chat"'" and ($c | test("^[0-9]+$")))) | "\($w)\t\(.name)"')" || return 1
   if [ -z "$rows" ]; then echo 0; else printf '%s\n' "$rows" | sort -u | wc -l; fi
 }
 

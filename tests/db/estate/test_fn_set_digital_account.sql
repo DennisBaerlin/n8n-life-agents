@@ -55,6 +55,20 @@ BEGIN
    WHERE id = v_id AND category = 'crypto' AND seed_backup_location = 'Metallplatte im Schliessfach';
   IF NOT FOUND THEN RAISE EXCEPTION 'FAIL [Kategorie-Wechsel]: nicht gespeichert'; END IF;
   RAISE NOTICE 'PASS [crypto-Kopplung: effektive Kategorie (bestehend + Wechsel im selben Call)]';
+
+  -- Weg von crypto mit gespeichertem Seed-Fundort: verstaendliche Absage statt CHECK-Abbruch, nichts geaendert
+  v_r := estate.fn_set_digital_account(jsonb_build_object('chat_id','111', 'digital_account_id',v_id, 'new_category','email', 'new_provider','Anders'));
+  IF (v_r->>'ok')::boolean OR v_r->>'code' IS DISTINCT FROM 'seed_location_stored' OR v_r->>'reason' NOT LIKE '%delete the entry and create it again%' THEN
+    RAISE EXCEPTION 'FAIL [weg von crypto mit Seed]: %', v_r; END IF;
+  IF NOT EXISTS (SELECT 1 FROM estate.digital_accounts WHERE id = v_id AND category = 'crypto' AND provider = 'Google') THEN
+    RAISE EXCEPTION 'FAIL [weg von crypto: Zeile geaendert]'; END IF;
+  -- ohne Seed-Fundort geht der Wechsel; andere Felder eines crypto-Kontos bleiben aenderbar
+  v_r := estate.fn_set_digital_account(jsonb_build_object('chat_id','111', 'digital_account_id',v_id, 'notes','Notiz'));
+  IF NOT (v_r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL [crypto mit Seed, andere Felder]: %', v_r; END IF;
+  UPDATE estate.digital_accounts SET seed_backup_location = NULL WHERE id = v_id;
+  v_r := estate.fn_set_digital_account(jsonb_build_object('chat_id','111', 'digital_account_id',v_id, 'new_category','email'));
+  IF NOT (v_r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL [weg von crypto ohne Seed]: %', v_r; END IF;
+  RAISE NOTICE 'PASS [weg von crypto: mit Seed-Fundort abgelehnt, ohne erlaubt]';
 END $$;
 
 ROLLBACK;

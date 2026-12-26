@@ -87,4 +87,24 @@ BEGIN
   RAISE NOTICE 'PASS [Immobilie: deutsche Betraege, Verkauf nur ueber das Verkaufs-Tool]';
 END $$;
 
+-- Die Karte liest den Wert aus dem Probelauf: effective.current_value = der gespeicherte Betrag, nur wenn einer kam.
+DO $$
+DECLARE r jsonb; v_re int;
+BEGIN
+  r := finance.fn_create_real_estate('{"name":"__t_re_eff__","current_value":"350.000"}'::jsonb);
+  v_re := (r->>'real_estate_id')::int;
+  IF (r->'effective'->>'current_value')::numeric IS DISTINCT FROM 350000 THEN
+    RAISE EXCEPTION 'FAIL [create effective.current_value]: %', r; END IF;
+  r := finance.fn_set_real_estate(jsonb_build_object('real_estate_id', v_re, 'current_value', '360.000'));
+  IF (r->'effective'->>'current_value')::numeric IS DISTINCT FROM 360000 THEN
+    RAISE EXCEPTION 'FAIL [set effective.current_value]: %', r; END IF;
+  -- derselbe Wert geht mit in den echten Write und liest sich dort gleich
+  r := finance.fn_set_real_estate(jsonb_build_object('real_estate_id', v_re) || (r->'effective'));
+  IF (SELECT current_value FROM finance.real_estate WHERE id = v_re) IS DISTINCT FROM 360000 THEN
+    RAISE EXCEPTION 'FAIL [effective noch einmal gelesen]: %', r; END IF;
+  r := finance.fn_set_real_estate(jsonb_build_object('real_estate_id', v_re, 'notes', 'Dach neu'));
+  IF r->'effective' ? 'current_value' THEN RAISE EXCEPTION 'FAIL [ohne Wert kein effective.current_value]: %', r; END IF;
+  RAISE NOTICE 'PASS [Immobilie: effective.current_value = gespeicherter Betrag]';
+END $$;
+
 ROLLBACK;

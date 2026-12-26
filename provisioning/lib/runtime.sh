@@ -496,6 +496,20 @@ _rt_host_run() {
   docker run --rm "${i[@]}" --label "${LA_LABEL}=${LA_PROJECT}" --network none --mount "$1" \
     "${LA_PROBE_IMAGE:?LA_PROBE_IMAGE nicht gesetzt}" "${@:2}"
 }
+# _bkp_hd <pfad> -> Docker-Form eines Rechner-Pfads: Windows "C:\Daten\x" -> "/run/desktop/mnt/host/c/Daten/x" (so muss ein
+#   Container, der ueber den Docker-Socket einen weiteren startet, Laufwerke unter Docker Desktop/WSL2 angeben; "/C/Users/…"
+#   scheitert mit "bind source path does not exist" — nur Erfahrungsberichte, Abnahme auf echtem Windows). Sonst unveraendert;
+#   ein abschliessender Trenner faellt weg.
+_bkp_hd() {
+  local p="$1" d
+  if [[ "$p" =~ ^([A-Za-z]):[\\/](.*)$ ]]; then
+    d="${BASH_REMATCH[1],,}"
+    p="${BASH_REMATCH[2]//\\//}"
+    p="/run/desktop/mnt/host/${d}/${p}"
+  fi
+  [ "$p" = / ] || p="${p%/}"
+  printf '%s' "$p"
+}
 # rt_host_put <rechner-ordner> <dateiname> <lokale-datei> — die Datei dorthin schreiben: erst .part, umbenannt nur bei
 #   gleicher SHA-256. Endet der docker-Client mitten im Hochladen (Zeitgrenze, Neuanlage des master), schliesst Docker die
 #   Eingabe des Helfers und `cat` endet ohne Fehler -> ohne Pruefung bekaeme die halbe Datei den gueltigen Namen und zaehlte

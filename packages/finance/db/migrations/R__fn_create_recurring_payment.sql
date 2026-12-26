@@ -33,8 +33,8 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account  INT      := (p->>'account_id')::int;
     v_dir      TEXT     := p->>'direction';
-    -- Schalter false wie in fn_resolve_numeric_inputs; unlesbar -> {ok:false}
-    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    -- Geld wie in fn_resolve_numeric_inputs ("1.200" = 1200); unlesbar -> {ok:false}
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_interval SMALLINT := COALESCE(NULLIF(p->>'schedule_interval','')::smallint, 1);
     v_unit     finance.schedule_unit;   -- Cast erst nach dem Enum-Guard
     v_reason   TEXT     := COALESCE(finance.fn_enum_reason('finance.schedule_unit'::regtype, p->>'schedule_unit', 'schedule_unit'),
@@ -63,8 +63,8 @@ BEGIN
         RETURN finance.fn_with_handoff('finance.fn_create_recurring_payment(jsonb)'::regprocedure, p);
     END IF;
     -- relative Datumsangaben ("in 2 weeks") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['first_payment_date', 'valid_from', 'valid_to']);
-    IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['first_payment_date', 'valid_from', 'valid_to']), ARRAY['amount']);
+    IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;   -- clone-lint: ok Aufruf des gemeinsamen Lesers, die Ablehnung gibt jede fn selbst zurueck
     p := v_dates->'p';
     v_first := (p->>'first_payment_date')::date;
     v_from  := COALESCE(NULLIF(p->>'valid_from','')::date, (p->>'first_payment_date')::date);

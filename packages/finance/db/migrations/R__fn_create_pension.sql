@@ -24,8 +24,8 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_type       finance.pension_type;   -- Cast erst nach dem Enum-Guard
     v_reason     TEXT;
-    v_current    NUMERIC  := finance.fn_parse_numeric_or_null(p->>'current_value', false);
-    v_contrib    NUMERIC  := finance.fn_parse_numeric_or_null(p->>'contribution_amount', false);
+    v_current    NUMERIC  := finance.fn_parse_numeric_or_null(p, 'current_value', true);
+    v_contrib    NUMERIC  := finance.fn_parse_numeric_or_null(p, 'contribution_amount', true);
     v_debit      INT      := NULLIF(p->>'debit_account_id','')::int;
     v_dom        SMALLINT := NULLIF(p->>'schedule_day_of_month','')::smallint;
     v_first      DATE;
@@ -136,7 +136,7 @@ BEGIN
         NULLIF(p->>'owner_person_id',''),   -- typisierter Eigentuemer (Slug, im Tool aufgeloest); NULL=Haushalt.
         v_current,
         COALESCE(NULLIF(p->>'value_updated_at','')::date, CASE WHEN v_current IS NOT NULL THEN core.fn_today() END),
-        finance.fn_parse_numeric_or_null(p->>'guaranteed_monthly_pension', false),
+        finance.fn_parse_numeric_or_null(p, 'guaranteed_monthly_pension', true),
         NULLIF(p->>'retirement_start_date','')::date,
         v_rp_id,
         'active',
@@ -147,7 +147,7 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'pension_id', v_pension_id, 'recurring_payment_id', v_rp_id,
         'existing_names', v_names->'existing_names', 'similar_names', v_names->'similar',
         'card_lines', finance.fn_similar_note(v_names->'similar'->>0),
-        'effective', COALESCE(v_dates->'resolved', '{}'::jsonb)
+        'effective', (v_nums->'resolved') || COALESCE(v_dates->'resolved', '{}'::jsonb)
                      || CASE WHEN v_rp_id IS NOT NULL
                              THEN jsonb_build_object('first_payment_date', to_char(v_first, 'YYYY-MM-DD'))
                              ELSE '{}'::jsonb END

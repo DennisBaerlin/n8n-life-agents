@@ -2,7 +2,7 @@
 -- estate.fn_create_provider_contract (ATOMIC WRITE)
 --   Legt einen neuen Nicht-finance-Vertrag im Register an (Energie/Telekom/Abo/Verein/Wohnen;
 --   Versicherungs-/Konto-Stammdaten leben bei finance — Grenzregel). Den deterministischen
---   Dubletten-Backstop (gleicher Anbieter + Kategorie, fn_resolve_provider_contract) in der fn ({ok:false,
+--   Dubletten-Backstop (gleicher Anbieter + Kategorie + Person, leer = Haushalt; fn_resolve_provider_contract) in der fn ({ok:false,
 --   code:'duplicate', candidates}) und als create_*-Pflicht-Node im Tool vor dem Gate; Aenderungen -> set_provider_contract.
 --   DB-Backstop: core.fn_check_write_permission('adults_only', chat_id) — Kind -> {ok:false}.
 --   death_action NULL = bewusst offener Gap (die Gap-Analyse nudgt darauf).
@@ -51,10 +51,12 @@ BEGIN
     END IF;
 
     -- Dubletten-Backstop in der fn (dieselbe Regel wie der Resolver des Werkzeugs; der Probelauf meldet ihn vor der Karte)
-    SELECT r.hit_count, r.candidates INTO v_dup_hits, v_dup_cand FROM estate.fn_resolve_provider_contract(v_provider, v_category) r;
+    -- clone-lint: ok je Register-Tabelle eigene Texte, die Regel selbst liegt im Resolver
+    SELECT r.hit_count, r.candidates INTO v_dup_hits, v_dup_cand
+      FROM estate.fn_resolve_provider_contract(v_provider, v_category, COALESCE(NULLIF(trim(COALESCE(p->>'owner_person_id', '')), ''), 'household')) r;
     IF v_dup_hits > 0 THEN
         RETURN jsonb_build_object('ok', false, 'code', 'duplicate', 'candidates', v_dup_cand,
-            'reason', 'A provider contract with "' || v_provider || '" in this category already exists - change it with the update tool, or use a different category.');
+            'reason', 'A provider contract with "' || v_provider || '" in this category already exists for the same person (or the household) - change it with the update tool, name the other household member it belongs to, or use a different category.');
     END IF;
 
     INSERT INTO estate.provider_contracts (owner_person_id, category, provider, customer_no,

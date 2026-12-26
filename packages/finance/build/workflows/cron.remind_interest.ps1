@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # Definition agent.finance.cron_remind_interest -> Build-CronRemindInterest. Dot-gesourct von build.ps1.
-# Deterministisch, kein LLM: Schedule -> fn_interest_due_open -> Loop -> auto-buchen ODER HITL "Zinsgutschrift buchen?".
+# Deterministisch, kein LLM: Schedule -> fn_interest_to_ask -> Loop -> auto-buchen ODER HITL "Zinsgutschrift buchen?".
 # Eigener Cron: Zins ist eine zweite Due-Quelle (account_interest_rates), eigene
 # Cadence/Toggle. Der Betrag wird von der DB berechnet (fn_interest_amount_due, nie das LLM); auto_post-Konten
 # (taeglich/woechentlich) werden ohne Gate gebucht, sonst HITL. Idempotenz je (Konto, period_end) macht
@@ -21,25 +21,13 @@ function Build-CronRemindInterest {
         'Paket aktiv UND cron_enable.remind_interest' `
         'Erster Schritt: core.fn_package_active(''finance'') AND core.fn_config_get(''finance'',''cron_enable'',''remind_interest'')=''true'' (DB entscheidet, fail-closed). Aus -> No-op. Läuft unter finance_rw (bucht via fn_book_interest_occurrence). Toggle: lifeagents config set cron_enable remind_interest false.' 280 400
 
-    # Offene Zins-Faelligkeiten + DB-berechneter Betrag + auto_post-Flag; nur Vorschlaege > 0 (Nullsaldo/ohne Satz
-    # raus). ORDER BY period_end ASC -> die Zinseszins-Kette wird in der richtigen Reihenfolge gebucht.
-    # Konten mit eingespieltem Kontoauszug fragt die Erinnerung nicht — dort hakt der Auszug die
-    # Zinsgutschrift ab (fn_statement_match), oder der Abgleich schliesst sie.
-    # auto_post-Konten (taeglich/woechentlich) bucht der Cron weiter still: dort fragt niemand, und ohne sie fehlte der
-    # Zins zwischen zwei Auszuegen im Saldo. Kein Doppel: der Auszug-Rest ist die DB-Differenz zum Endsaldo, die schon
-    # gebuchten Gutschriften stecken im Systemstand.
+    # Was heute zu buchen oder zu fragen ist, entscheidet finance.fn_interest_to_ask: Betrag > 0, nicht schon abgeglichen, je Konto
+    # nur die aelteste Frage, keine Frage an Konten mit Kontoauszug (dort hakt der Auszug die Gutschrift ab, fn_statement_match).
+    # auto_post-Konten (taeglich/woechentlich) bucht der Cron auch dort still: sonst fehlte der Zins zwischen zwei Auszuegen im
+    # Saldo. Kein Doppel: der Auszug-Rest ist die DB-Differenz zum Endsaldo, gebuchte Gutschriften stecken im Systemstand.
     $getOpen = Build-Pg 'Get open interest' @(-240, 0) @"
-=SELECT q.account_id, q.value_date, q.period_end, q.account_name, q.account_label, q.amount, q.auto_post, q.currency
-FROM (
-  SELECT o.account_id, o.value_date::text AS value_date, o.period_end::text AS period_end,
-         a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency,   -- WP-5: Konto-Waehrung fuer die Betrag-Formatierung
-         finance.fn_interest_amount_due(o.account_id, o.period_end) AS amount,
-         o.auto_post
-  FROM finance.fn_interest_due_open(CURRENT_DATE) o
-  JOIN finance.accounts a ON a.id = o.account_id
-  WHERE o.auto_post OR NOT EXISTS (SELECT 1 FROM finance.bank_statements b WHERE b.account_id = o.account_id)
-) q
-WHERE q.amount > 0
+=SELECT q.account_id, q.value_date::text AS value_date, q.period_end::text AS period_end, q.account_name, q.account_label, q.amount, q.auto_post, q.currency
+FROM finance.fn_interest_to_ask(CURRENT_DATE) q
 ORDER BY q.period_end, q.account_name;
 "@ $null
 
@@ -117,7 +105,7 @@ ORDER BY q.period_end, q.account_name;
 
     $stickyOverview = Build-Sticky 'Überblick' @(-460, -320) `
         'Zins-Fälligkeits-Scheduler (kein LLM, DB rechnet den Betrag)' `
-        'Schedule (Cron aus core.config schedule.remind_interest, beim Einspielen eingesetzt) -> fn_interest_due_open(CURRENT_DATE) liefert offene Zins-Vorkommen (account_id, value_date, period_end, auto_post) je zins-fähigem Einlagen-Konto (cash/fixed_deposit/p2p, fn_interest_eligible_account_type); fn_interest_amount_due rechnet je Vorkommen den Betrag (basis zum period_end x Satz JE SEGMENT (taggenaue Mischung bei unterjährigem Satzwechsel) x day-count-Anteil, EINMAL gerundet). Nur Vorschläge > 0. "gebucht" wird aus finance.transactions (category=interest, interest_period_end=period_end) abgeleitet; nur Skips materialisiert (interest_skips.period_end). ORDER BY period_end ASC = korrekte Zinseszins-Reihenfolge.' 240 600
+        'Schedule (Cron aus core.config schedule.remind_interest, beim Einspielen eingesetzt) -> fn_interest_to_ask(CURRENT_DATE) liefert, was heute zu buchen oder zu fragen ist (account_id, value_date, period_end, auto_post) je zins-fähigem Einlagen-Konto (cash/fixed_deposit/p2p, fn_interest_eligible_account_type): je Konto höchstens EINE Frage, die älteste; die nächste kommt am Tag nach der Antwort; fn_interest_amount_due rechnet je Vorkommen den Betrag (basis zum period_end x Satz JE SEGMENT (taggenaue Mischung bei unterjährigem Satzwechsel) x day-count-Anteil, EINMAL gerundet). Nur Vorschläge > 0. "gebucht" wird aus finance.transactions (category=interest, interest_period_end=period_end) abgeleitet; nur Skips materialisiert (interest_skips.period_end). ORDER BY period_end ASC = korrekte Zinseszins-Reihenfolge.' 240 600
     $stickyAuto = Build-Sticky 'Auto vs HITL' @(220, 220) `
         'Auto-post? -> auto buchen ODER HITL' `
         'Auto-post? (auto_post=true, Default täglich/wöchentlich) -> direkt Book interest ohne Gate (deterministisch, cron-vs-trigger-konform; der Owner verifiziert später gegen den Auszug, Idempotenz je period_end schützt vor Doppel). Sonst (monatlich/jährlich, false) -> HITL "Ask interest booked": Bestätigen -> Book interest (berechnet, KEIN Override). Ablehnen -> Ask defer (morgen erneut = kein Write, taucht morgen wieder auf / überspringen = fn_skip_interest_occurrence -> interest_skips). Anderer Betrag: der Nutzer nennt dem Agenten den Ist-Betrag -> tool_book_interest bucht den Override. TEXTKATALOG: Texte + Aktions-Knöpfe in Owner-Sprache aus Load texts (core.fn_ui_texts_for, read-only VOR jedem Write), Beträge/Daten per Intl. Nach jedem Tipp eine Ergebnis-Zeile (Notify booked / skipped / tomorrow, onError continue; Fehlgrund als code aus der fn, nie der englische reason). Beide Wege buchen über denselben Knoten Book interest; Auto-posted? lässt den Auto-Branch still zurück in die Schleife, nur der bestätigte Pfad bekommt Notify booked.' 340 720

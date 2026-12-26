@@ -107,6 +107,23 @@ test('Monats-Check: erkannte Zahlungen und Kontostand auch beim zweiten Versuch'
   }
 });
 
+test('Bank-Export: nur der Monats-Check abgelehnt, die Einzelkaeufe von Karte 1 bleiben und werden genannt', () => {
+  const dir = path.join(ROOT, 'packages', 'finance', 'workflows');
+  const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-agent.finance.tool_import_bank_export.json'))), 'utf8'));
+  for (const node of ['Statement not ready', 'Return cancelled', 'Not booked']) {
+    const fields = Object.fromEntries(wf.nodes.find((n) => n.name === node).parameters.assignments.assignments.map((a) => [a.name, String(a.value)]));
+    const ev = (field, r) => {
+      const $ = () => ({ isExecuted: !!r, first: () => ({ json: { r } }), item: { json: { r } } });
+      return new Function('$', '$json', 'return (' + fields[field].replace(/^=\{\{/, '').replace(/\}\}\s*$/, '') + ');')($, { outcome: 'declined' });
+    };
+    const done = { replaced: [{ name: 'Ulmen ETF' }], settlement_change: -100 };
+    assert.equal(ev('positions_replaced_by_purchases', done).length, 1, node);
+    assert.equal(ev('purchases_cash_effect', done), -100, node);
+    assert.match(ev('already_saved', done), /purchases .* stay/, node);
+    assert.equal(ev('already_saved', null), '', node);
+  }
+});
+
 test('Monats-Check: adjust_key haengt nur an der Lage, nicht am neu gelesenen Text', () => {
   const dir = path.join(ROOT, 'packages', 'finance', 'workflows');
   for (const name of ['agent.finance.tool_reconcile_bank_statement', 'agent.finance.tool_import_bank_export']) {

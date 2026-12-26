@@ -291,4 +291,66 @@ BEGIN
   RAISE NOTICE 'PASS book_transfer [unlesbarer to_amount im Grund genannt]';
 END $$;
 
+-- Gleiche Waehrung mit zwei verschiedenen Betraegen (Gebuehr einbehalten): nichts buchen, statt den Zielbetrag still zu verwerfen.
+-- Verschiedene Waehrungen: effective.to_amount = gutgeschriebener Betrag fuer die Karte.
+DO $$
+DECLARE r jsonb; v_a int; v_b int; v_usd int; v_n bigint; v_to text;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__t_bt_diff_a__","account_type":"cash","opening_balance":500}'::jsonb)->>'account_id')::int;
+  v_b := (finance.fn_create_account('{"name":"__t_bt_diff_b__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_usd := (finance.fn_create_account('{"name":"__t_bt_diff_usd__","account_type":"cash","currency":"USD"}'::jsonb)->>'account_id')::int;
+  SELECT count(*) INTO v_n FROM finance.transactions;
+  r := finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','100','to_amount','98'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'amounts_differ'
+     OR (SELECT count(*) FROM finance.transactions) <> v_n THEN
+    RAISE EXCEPTION 'FAIL book_transfer [100/98 gleiche Waehrung]: %', r; END IF;
+  -- der genannte Weg geht auf: beide Salden wie auf den Auszuegen, einmal weniger (Gebuehr), einmal mehr (Bonus) angekommen
+  IF r->>'reason' NOT LIKE '%transfer with the 98 that arrives%missing 2 %expense on the source account%' THEN RAISE EXCEPTION 'FAIL book_transfer [Weg 100/98]: %', r; END IF;
+  PERFORM finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','98'));
+  r := finance.fn_book_transaction(jsonb_build_object('account_id',v_a,'amount',2,'direction','outflow'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_a) <> 400 OR finance.fn_get_balance(v_b) <> 98 THEN
+    RAISE EXCEPTION 'FAIL book_transfer [Salden 100/98]: % / %, %', finance.fn_get_balance(v_a), finance.fn_get_balance(v_b), r; END IF;
+  r := finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','100','to_amount','102'));
+  IF r->>'code' IS DISTINCT FROM 'amounts_differ' OR r->>'reason' NOT LIKE '%transfer with the 100 that leaves%extra 2 %income on the destination account%' THEN
+    RAISE EXCEPTION 'FAIL book_transfer [Weg 100/102]: %', r; END IF;
+  PERFORM finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','100'));
+  r := finance.fn_book_transaction(jsonb_build_object('account_id',v_b,'amount',2,'direction','inflow'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_a) <> 300 OR finance.fn_get_balance(v_b) <> 200 THEN
+    RAISE EXCEPTION 'FAIL book_transfer [Salden 100/102]: % / %, %', finance.fn_get_balance(v_a), finance.fn_get_balance(v_b), r; END IF;
+  FOREACH v_to IN ARRAY ARRAY['100', '100,00', '', '0'] LOOP
+    r := finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','100','to_amount',v_to));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->'effective' ? 'to_amount' THEN
+      RAISE EXCEPTION 'FAIL book_transfer [gleicher/leerer Zielbetrag "%"]: %', v_to, r; END IF;
+  END LOOP;
+  r := finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_usd,'amount','50','to_amount','1.055'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->'effective'->>'to_amount')::numeric IS DISTINCT FROM 1055
+     OR finance.fn_get_balance(v_usd) IS DISTINCT FROM 1055 THEN
+    RAISE EXCEPTION 'FAIL book_transfer [effective.to_amount]: %', r; END IF;
+  RAISE NOTICE 'PASS book_transfer [verschiedene Betraege gleicher Waehrung abgelehnt, effective.to_amount]';
+END $$;
+
+-- ============================================================
+-- Tag in der Zukunft: {ok:false, code:'future_date'}, nichts gebucht, der Kontostand bleibt; heute und gestern gehen.
+--   Ausweg aus der Meldung: derselbe Aufruf mit dem Tag ein Jahr frueher bucht.
+-- ============================================================
+DO $$
+DECLARE
+  T DATE := core.fn_today(); a INT; b INT; r JSONB; n INT; bal NUMERIC;
+BEGIN
+  a := (finance.fn_create_account(jsonb_build_object('name', '__fut_a__', 'account_type', 'cash', 'opening_balance', '100', 'opening_balance_date', (T - 800)::text))->>'account_id')::int;
+  b := (finance.fn_create_account(jsonb_build_object('name', '__fut_b__', 'account_type', 'cash', 'opening_balance', '0', 'opening_balance_date', (T - 800)::text))->>'account_id')::int;
+  SELECT count(*) INTO n FROM finance.transactions;
+  r := finance.fn_book_transfer(jsonb_build_object('from_account_id', a, 'to_account_id', b, 'amount', 10, 'transaction_date', (T + 1)::text, 'from_account_name', '__fut_a__', 'to_account_name', '__fut_b__'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'future_date' THEN RAISE EXCEPTION 'FAIL future_date [morgen]: %', r; END IF;
+  bal := finance.fn_get_balance(a);
+  IF (SELECT count(*) FROM finance.transactions) <> n OR bal <> 100 THEN RAISE EXCEPTION 'FAIL future_date [Stand unveraendert]: % / %', n, bal; END IF;
+  r := finance.fn_book_transfer(jsonb_build_object('from_account_id', a, 'to_account_id', b, 'amount', 10, 'from_account_name', '__fut_a__', 'to_account_name', '__fut_b__', 'transaction_date', T::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL future_date [heute]: %', r; END IF;
+  r := finance.fn_book_transfer(jsonb_build_object('from_account_id', a, 'to_account_id', b, 'amount', 10, 'from_account_name', '__fut_a__', 'to_account_name', '__fut_b__', 'transaction_date', ((T + 1) - interval '1 year')::date::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL future_date [Vorjahr]: %', r; END IF;
+  bal := finance.fn_get_balance(a);
+  IF bal <> 80 THEN RAISE EXCEPTION 'FAIL future_date [heute und Vorjahr: 100 - 10 - 10 = 80]: %', bal; END IF;
+  RAISE NOTICE 'PASS future_date';
+END $$;
+
 ROLLBACK;

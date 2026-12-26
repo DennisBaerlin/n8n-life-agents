@@ -485,7 +485,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**estate.fn_delete_digital_account (Hard-DELETE)**\n\nResolve (Anbieter + optional Nutzername) -> Account unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_digital_account löscht hart; re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE.",
+        "content": "## DB-Automatik\n**estate.fn_delete_digital_account (Hard-DELETE)**\n\nResolve (Anbieter + optional Nutzername) -> Account unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_digital_account löscht hart; re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = {ok:false}.",
         "height": 240,
         "width": 500,
         "color": 4

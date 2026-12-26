@@ -63,7 +63,10 @@ BEGIN
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN
         RAISE EXCEPTION 'FAIL [A6 Vorschau ok]: %', v_prep;
     END IF;
-    IF jsonb_array_length(v_prep->'export_unknown') <> 5 OR jsonb_array_length(COALESCE(v_prep->'trades', '[]'::jsonb)) <> 0
+    -- zwei unbekannt, die drei Kapitalmassnahmen mit Grund im eigenen Abschnitt
+    IF jsonb_array_length(v_prep->'export_unknown') <> 2
+       OR (SELECT count(*) FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->'value'->>'value' = 'finance.tpl.statement_corporate_named') <> 3
+       OR jsonb_array_length(COALESCE(v_prep->'trades', '[]'::jsonb)) <> 0
        OR jsonb_array_length(COALESCE(v_prep->'trades_blocked', '[]'::jsonb)) <> 0 THEN
         RAISE EXCEPTION 'FAIL [A7 fuenf Zeilen gemeldet, kein Handel]: %', v_prep;
     END IF;

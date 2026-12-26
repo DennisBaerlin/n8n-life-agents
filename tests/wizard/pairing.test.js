@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { REPO } = require('./helpers');
 
 const LIBS = ['common', 'release_inputs', 'apply_schema', 'seed_data', 'inject_credentials', 'deploy_workflows', 'pkg_teardown',
@@ -123,4 +123,81 @@ test('finalize: Filter lässt Fehlermeldungen lesbar, schwärzt aber Schlüssel=
   const { log } = logged(`_oc_finalize() { echo 'line 9: TELEGRAM_BOT_TOKEN: unbound variable'; echo 'N8N_API_KEY=geheimXYZ'; }; ${GOOD}`);
   assert.match(log, /TELEGRAM_BOT_TOKEN: unbound variable/);
   assert.doesNotMatch(log, /geheimXYZ/);
+});
+
+// Nach einem Kontowechsel tragen Workflows die alte Nummer. Eigene Workflows des Nutzers in n8n (anderer Name) zählen nie.
+test('finalize: eine alte feste Nummer in unseren Workflows zählt, fremde Workflows nicht', () => {
+  const ours = api(wfPage([tg('4711'), Object.assign(tg('990'), { name: 'Alt' }), Object.assign(tg("={{ '990' }}"), { name: 'Ausdruck' })], { name: 'agent.finance.cron_beispiel' }));
+  assert.deepEqual(logged(`_oc_finalize() { :; }; ${ours}`).r, { ok: false, reason: 'placeholders_left', placeholders: 1 });
+  assert.equal(logged(`_oc_finalize() { :; }; ${api(wfPage([tg('-100990'), tg('990')], { name: 'Meine Gruppe' }))}`).r.ok, true);
+});
+
+test('_oc_finalize: auch ausgeschaltete Pakete bekommen die neue Nummer', () => {
+  const { log } = logged(`deploy_workflows() { echo "deploy $1"; }; _set_bot_command_menus() { :; }
+    _owner_psql() { case "$*" in *inactive*) printf 'estate\nfinance\n';; *) echo finance;; esac; }; ${GOOD}`);
+  assert.match(log, /deploy estate/); assert.match(log, /deploy finance/);
+});
+
+// Zwei Hauptpersonen: Erika (erika) ist verbunden, Otto (otto) nach dem Entknüpfen nicht. `pair-owner otto` gilt nur ihm.
+const TWO = `_pkg_resolve_env() { :; }; load_install_env() { :; }; ensure_gum() { :; }; ui_interactive() { return 0; }
+  owner_chat_placeholder_count() { echo 0; }
+  pg_su_psql() { case "$*" in *"= 'otto'"*) [ ! -e "$OTTO" ] || echo 222;; *"= 'erika'"*) echo 111;; *"= 'lena'"*) : ;;
+    *"LIMIT 1"*) echo 111;; *) [ -e "$OTTO" ] || printf 'Otto Muster (otto)\\totto\\n';; esac; }
+  need_su_tools() { return 0; }; N8N_DB_NAME=test`;
+function household(call, stubs) {
+  const P = path.join(REPO, 'provisioning', 'lib');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'own-'));
+  const src = LIBS.map((l) => `. '${P}/${l}.sh'`).join('; ');
+  const r = spawnSync('bash', ['-c', `set -euo pipefail; export REPO_ROOT='${REPO}'; UNATTENDED=1; ${src}; OTTO='${dir.replace(/\\/g, '/')}/otto'; ${TWO}; ${stubs || ''}\n${call}`],
+    { env: Object.assign({}, process.env, { TELEGRAM_BOT_TOKEN: '1:beispiel', DOMAIN: 'beispiel.example', N8N_API_KEY: 'beispiel' }), encoding: 'utf8' });
+  return { rc: r.status, out: r.stdout + r.stderr };
+}
+
+test('pair-owner <person_id>: nur eine unverbundene Hauptperson, die andere darf verbunden sein', () => {
+  const guided = 'owner_connect_guided() { echo "guided:$1"; OWNER_CONNECT_RESULT=connected; }';
+  assert.match(household('household_cmd_pair_owner otto', guided).out, /guided:otto/);
+  const paired = household('household_cmd_pair_owner erika', guided);
+  assert.notEqual(paired.rc, 0); assert.doesNotMatch(paired.out, /guided/); assert.match(paired.out, /unlink erika/);
+  const member = household('household_cmd_pair_owner lena', guided);
+  assert.notEqual(member.rc, 0); assert.doesNotMatch(member.out, /guided/); assert.match(member.out, /keine Hauptperson/);
+  assert.notEqual(household(`household_cmd_pair_owner "o'tto"`, guided).rc, 0);
+  // Ohne Angabe wie bisher abgelehnt, aber mit dem Befehl für die noch unverbundene Hauptperson.
+  const bare = household('household_cmd_pair_owner', guided);
+  assert.notEqual(bare.rc, 0); assert.doesNotMatch(bare.out, /guided/); assert.match(bare.out, /pair-owner otto/);
+});
+
+test('pair-owner: verbunden, aber noch die alte Nummer = einstellen, mit und ohne person_id', () => {
+  const repair = 'owner_chat_placeholder_count() { echo 3; }; _oc_finalize_verified() { echo EINGESTELLT; }';
+  for (const call of ['household_cmd_pair_owner', 'household_cmd_pair_owner erika']) {
+    const r = household(call, repair);
+    assert.equal(r.rc, 0, r.out); assert.match(r.out, /EINGESTELLT/); assert.doesNotMatch(r.out, /unlink/);
+    // n8n antwortet nicht: das Trennen wäre der falsche Rat.
+    const down = household(call, 'owner_chat_placeholder_count() { return 1; }; _oc_finalize_verified() { echo EINGESTELLT; }');
+    assert.notEqual(down.rc, 0); assert.doesNotMatch(down.out, /unlink|EINGESTELLT/); assert.match(down.out, /n8n antwortet/);
+  }
+});
+
+test('pair-owner ohne Angabe bei zwei offenen Hauptpersonen: Befehl je Person statt die erste zu verbinden', () => {
+  const open = (rows) => `pg_su_psql() { case "$*" in *"LIMIT 1"*) : ;; *) printf '${rows}';; esac; }
+    _oc_wait_reachable() { return 0; }; _oc_device_check() { :; }; _oc_pair() { echo "PAIR:$1"; return 1; }`;
+  const two = open('Erika Muster (erika)\\terika\\nOtto Muster (otto)\\totto\\n');
+  const bare = household('household_cmd_pair_owner', two);
+  assert.notEqual(bare.rc, 0); assert.doesNotMatch(bare.out, /PAIR/);
+  assert.match(bare.out, /pair-owner erika/); assert.match(bare.out, /pair-owner otto/);
+  assert.match(household('household_cmd_pair_owner otto', two).out, /PAIR:otto/);
+  assert.match(household('household_cmd_pair_owner', open('Erika Muster (erika)\\terika\\n')).out, /PAIR:/);
+});
+
+test('Verbinden für eine Person: Code für sie, warten auf sie, Begrüßung nicht an die andere', () => {
+  const stubs = `tg_api_curl() { echo '{"result":{"username":"beispiel_bot"}}'; }
+    _oc_wait_reachable() { return 0; }; _oc_device_check() { :; }; _oc_owner_person_exists() { return 0; }
+    ui_section() { :; }; ui_step() { :; }; ui_step_done() { :; }; ui_step_bad() { :; }; ui_box() { cat >/dev/null; }; ui_fd() { echo 2; }
+    psql_superuser_driver() { cat >"$OTTO.sql"; echo '{"ok":true,"expires_at":"x"}'; }
+    ui_wait_key() { echo gewartet; : >"$OTTO"; UI_KEY=''; return 1; }
+    _oc_finalize_verified() { echo finalize; }; _oc_send_welcome() { echo WELCOME; }`;
+  const { out } = household('owner_connect_guided otto; cat "$OTTO.sql"; echo "RESULT=$OWNER_CONNECT_RESULT"', stubs);
+  assert.match(out, /gewartet/, 'die verbundene Erika zählt nicht als Erfolg: ' + out);
+  assert.match(out, /'person_id'/); assert.match(out, /otto/);
+  assert.match(out, /finalize/); assert.doesNotMatch(out, /WELCOME/);
+  assert.match(out, /RESULT=connected/);
 });

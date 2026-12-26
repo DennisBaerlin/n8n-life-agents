@@ -19,7 +19,7 @@
 # -> einmal ohne Einfuegen wiederholt (fallback) · (i) ungueltiges Anfrage-Ziel -> 400 ohne Absturz · (j) Agenten-Anfrage ->
 # tool_choice auto + disable_parallel_tool_use, eigener Wert unveraendert; (j2) Schalter LLM_GATEWAY_SERIAL_TOOLS=0 = nichts
 # eingefuegt · (k) Keep-Alive (eigene Unit, Takt 1,5 s):
-# Agenten-Anfang mit max_tokens 0 angestupst, Einmal-Aufruf nicht gemerkt, KEEPALIVE_HOURS=0 = aus · (l) Workflow-Kennung
+# Agenten-Anfang mit max_tokens 0 angestupst, Einmal-Aufruf nicht gemerkt, KEEPALIVE_HOURS=0 = aus; (k2) Anstupser ohne Antwort -> Zeitlimit · (l) Workflow-Kennung
 # (Kosten-Report): Kennzeile `<<la-wf:NAME>>` (String-/Block-System, Kette nur mit Kennzeile, 400-Wiederholung) und Header
 # x-lifeagents-workflow erreichen upstream nie, wf steht in der usage-Zeile + usage.jsonl, GET /__usage blaettert,
 # Keep-Alive-Schluessel mit/ohne Kennzeile gleich · (h) echter Upstream: POST /v1/messages/count_tokens (kostenlos)
@@ -30,7 +30,7 @@
 # kein Haenger; Wiederverwendung (Unit 8104, LLM_GATEWAY_UPSTREAM_IDLE_MS=4000): Limit greift, lange Antwort bleibt, Abbruch ohne Wiederholung.
 # (p) Anbieter-Fehler (aufgezeichnete Antworten tests/mock_llm/anthropic_errors.json): fester Code + Datum im angereicherten Fehler,
 # x-should-retry:false bei dauerhaften Codes, err in der usage-Zeile, Zustand unter /__llm_status, Stream-Fehler, Netz weg, kein Text im Journal.
-# (q) leere Router-Antwort (end_turn ohne Text/Werkzeug, auch Leerraum, nur Denk-Block, SSE): genau ein Neuversuch, beide Aufrufe gemessen; kein
+# (q) leere Router-Antwort (end_turn ohne Text/Werkzeug, auch Leerraum, nur Denk-Block, nur Signal-Zeile, SSE): genau ein Neuversuch, beide Aufrufe gemessen; kein
 # Neuversuch fuer andere Workflows, nach einem Werkzeug-Ergebnis, bei max_tokens oder Antwort mit Text.
 # (r) unbekanntes Werkzeug (Messgeraet): Name aus System-Prompt oder Verlauf -> tool_miss + Name, sonst unlisted, fremde Form
 # invalid; angeboten oder Text -> kein Feld; JSON und SSE, Antwort unveraendert, kein Nachrichtentext in usage.jsonl.
@@ -190,7 +190,7 @@ Start-TestUnit $Units.par @('LLM_GATEWAY_PORT=8094', 'LLM_GATEWAY_UPSTREAM=http:
 # (o) Schalter LLM_GATEWAY_UPSTREAM_IDLE_MS=4000 (Upstream-Verbindungen wiederverwenden, Leerlauf-Limit 4 s), sonst identisch.
 Start-TestUnit $Units.reuse @('LLM_GATEWAY_PORT=8104', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8096', 'LLM_GATEWAY_KEEPALIVE_HOURS=0', 'LLM_GATEWAY_UPSTREAM_IDLE_MS=4000') $GwJs 8104
 # (k) Keep-Alive mit verkuerztem Takt (1,5 s statt 55 Min), sonst identisch.
-Start-TestUnit $Units.ka @('LLM_GATEWAY_PORT=8099', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8096', 'LLM_GATEWAY_KEEPALIVE_HOURS=1', 'LLM_GATEWAY_KEEPALIVE_EVERY_MS=1500') $GwJs 8099
+Start-TestUnit $Units.ka @('LLM_GATEWAY_PORT=8099', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8096', 'LLM_GATEWAY_KEEPALIVE_HOURS=1', 'LLM_GATEWAY_KEEPALIVE_EVERY_MS=1500', 'LLM_GATEWAY_KEEPALIVE_TIMEOUT_MS=1500') $GwJs 8099
 
 try {
     # (a) Agenten-Anfrage
@@ -304,6 +304,14 @@ try {
         Pass "angestupst ($($kaReq.Count)x in 4 s), Haltepunkte gleich, oben keiner, 1 Eintrag, usage keepalive:true; Port 8095 (0 h) aus"
     }
     else { Fail "keepalive-Anfragen=$($kaReq.Count) erste=$($k0 | ConvertTo-Json -Compress -Depth 5) health=$($hKa | ConvertTo-Json -Compress -Depth 4) aus=$($hOff.keepalive | ConvertTo-Json -Compress) usage=$($kaUse.Count)" }
+
+    # (k2) Ein Anstupser ohne Antwort endet am Zeitlimit; sonst bliebe der Eintrag fuer immer beschaeftigt und ohne Auffrischung.
+    $null = Send-Gw 8099 '/v1/messages' (ConvertTo-Body ([ordered]@{ model = 'claude-sonnet-5-5'; max_tokens = 10; system = 'HAENGT __mock_keepalive_hang__'; tools = @($tool1); messages = $msgs }))
+    Start-Sleep -Seconds 5
+    $hKaT = ((Invoke-InC @('curl', '-s', 'http://127.0.0.1:8099/__health')).Output -join '') | ConvertFrom-Json
+    $kaT = @(Get-UnitJournal $Units.ka | Where-Object { $_ -match 'keepalive_timeout' })
+    if ($kaT.Count -ge 1 -and $hKaT.keepalive.entries -eq 1) { Pass '(k2) Anstupser ohne Antwort: Zeitlimit greift, Eintrag weg' }
+    else { Fail "(k2) keepalive_timeout=$($kaT.Count) entries=$($hKaT.keepalive.entries) (erwartet 1)" }
 
     # (l) Workflow-Kennung (Kosten-Report): Kennzeile + Header erreichen upstream nie, wf wird gemessen
     Write-Host '  (l) Workflow-Kennung: Kennzeile/Header nie upstream, wf in usage + usage.jsonl, /__usage, Keep-Alive-Schluessel stabil'
@@ -496,11 +504,11 @@ try {
     function Get-QInfo($q) { "Status=$($q.Status) upstream=$($q.Upstream) usage=$($q.Usage) retry=$($q.Retries) body=$($q.Body)" }
 
     $okAll = $true
-    foreach ($kind in @('', '_blank', '_thinking')) {
+    foreach ($kind in @('', '_blank', '_thinking', '_signal', '_signalmood', '_toolname')) {
         $q = Send-Q "q1$kind __mock_empty_once${kind}__"
         if ($q.Status -ne '200' -or $q.Upstream -ne 2 -or $q.Usage -ne 2 -or $q.Retries -ne 1 -or $q.Json.content[0].text -ne 'done') { $okAll = $false; Write-Host "  einmal$kind : $(Get-QInfo $q)" }
     }
-    if ($okAll) { Pass 'einmal leer (nichts / Leerraum / nur Denk-Block) -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' } else { Fail 'einmal leer: siehe oben' }
+    if ($okAll) { Pass 'einmal leer (nichts / Leerraum / nur Denk-Block / nur FRAME bzw. NOFRAME / Aufruf als Text) -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' } else { Fail 'einmal leer: siehe oben' }
     # Klasse C2: stop_reason tool_use, aber kein tool_use-Block und kein Text; n8n beendet den Agenten dann ohne Ausgabe.
     $q = Send-Q 'q1c __mock_empty_once_tooluse__'
     if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Usage -eq 2 -and $q.Retries -eq 1 -and $q.Json.content[0].text -eq 'done') { Pass 'einmal tool_use ohne Werkzeug-Block -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' }
@@ -513,18 +521,28 @@ try {
     $q = Send-Q 'q4 __mock_empty_once__' -Stream
     if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and $q.Body -match 'text_delta' -and [regex]::Matches($q.Body, 'event: message_start').Count -eq 1) { Pass 'Streaming: nur die zweite Antwort kommt an' }
     else { Fail "Streaming: $(Get-QInfo $q)" }
+    $q = Send-Q 'q4b __mock_empty_once_signal__' -Stream
+    $q2 = Send-Q 'q4c __mock_empty_always_signal__'
+    if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and $q.Body -notmatch 'FRA' -and
+        $q2.Status -eq '200' -and $q2.Upstream -eq 2 -and $q2.Retries -eq 1 -and (@($q2.Json.content | Where-Object { $_.type -eq 'text' }).text -join '') -eq 'FRAME') { Pass 'nur Signal-Zeile: im Stream kommt nur die zweite Antwort an; bleibt sie, geht sie nach einem Neuversuch unveraendert weiter' }
+    else { Fail "nur Signal-Zeile: $(Get-QInfo $q) / $(Get-QInfo $q2)" }
     $toolTurn = @(
         @{ role = 'user'; content = 'q5' }
         @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'toolu_q5'; name = 'tool_a'; input = @{} }) }
         @{ role = 'user'; content = @(@{ type = 'tool_result'; tool_use_id = 'toolu_q5'; content = 'ok __mock_empty_always__' }) })
+    # Nach einem Werkzeug ist die Signal-Zeile die richtige Antwort (Router-Regel 6): nie neu fragen.
+    $signalTurn = @($toolTurn[0], $toolTurn[1], @{ role = 'user'; content = @(@{ type = 'tool_result'; tool_use_id = 'toolu_q5'; content = 'ok __mock_empty_always_signal__' }) })
     $no = [ordered]@{
         'anderer Workflow'          = (Send-Q 'q6 __mock_empty_always__' -System "<<la-wf:agent.guide>>`nSYS")
         'ohne Kennung'              = (Send-Q 'q7 __mock_empty_always__' -System 'SYS')
         'nach Werkzeug-Ergebnis'    = (Send-Q '' -Messages $toolTurn)
+        'Signal nach Werkzeug'      = (Send-Q '' -Messages $signalTurn)
+        'Signal mit Satz'           = (Send-Q 'q8b __mock_empty_always_signaltext__')
+        'Signal mit Abgabe'         = (Send-Q 'q8c __mock_empty_always_signalhand__')
         'stop_reason max_tokens'    = (Send-Q 'q8 __mock_empty_always_maxtokens__')
         'Antwort mit Text'          = (Send-Q 'q9') }
     $bad = @($no.Keys | Where-Object { $no[$_].Status -ne '200' -or $no[$_].Upstream -ne 1 -or $no[$_].Retries -ne 0 })
-    if ($bad.Count -eq 0) { Pass 'kein Neuversuch: anderer Workflow, ohne Kennung, nach Werkzeug-Ergebnis, max_tokens, Antwort mit Text' }
+    if ($bad.Count -eq 0) { Pass 'kein Neuversuch: anderer Workflow, ohne Kennung, nach Werkzeug-Ergebnis (auch Signal-Zeile), Signal mit Satz oder Abgabe an ein Ziel, max_tokens, Antwort mit Text' }
     else { Fail "Neuversuch zu viel: $(($bad | ForEach-Object { "$_ : $(Get-QInfo $no[$_])" }) -join ' | ')" }
 
     # (r) Messgeraet unbekanntes Werkzeug: die Attrappe ruft den Namen aus __mock_unknown_tool[<name>]__ (tests/mock_llm/server.js).

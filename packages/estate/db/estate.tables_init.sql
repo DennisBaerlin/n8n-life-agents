@@ -442,6 +442,11 @@ CREATE TABLE IF NOT EXISTS estate.cases (
     CONSTRAINT cases_closed_at_consistency CHECK ((status = 'open') = (closed_at IS NULL))
 );
 
+-- Ansprechpartner des Falls: der Erwachsene, der ihn gemeldet oder zuletzt danach gefragt hat (fn_create_case,
+-- fn_note_case_contact). Nur ein Hinweis, wer die Fristen bekommt, wenn der Inhaber ausfaellt (fn_case_recipient): verlaesst er
+-- den Haushalt, wird die Spalte leer.
+ALTER TABLE estate.cases ADD COLUMN IF NOT EXISTS contact_person_id text REFERENCES agent.persons(person_id) ON DELETE SET NULL;
+
 -- Hoechstens ein offener Fall je Person (Multi-Row-Invariante = partial UNIQUE, nicht Gate-Trigger).
 CREATE UNIQUE INDEX IF NOT EXISTS cases_one_open_per_subject
     ON estate.cases (subject_person_id) WHERE status = 'open';

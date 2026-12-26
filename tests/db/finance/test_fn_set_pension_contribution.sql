@@ -424,6 +424,14 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true
      OR pg_temp.due(i) IS DISTINCT FROM (CASE WHEN core.fn_today() = pg_temp.m(0) THEN '- - 60 - - 60 -' ELSE '60 - - 60 - - 60' END) THEN
     RAISE EXCEPTION 'FAIL pension reactivate [R12e neuer Rhythmus]: % | %', r, pg_temp.due(i); END IF;
+  -- R12f nur der Beitrag steht still, die Vorsorge selbst ist aktiv: der Grund nennt den Beitrag, nicht "provision is active"
+  i := (finance.fn_create_pension(jsonb_build_object('name', '__spc_r12f__', 'pension_type', 'private', 'contribution_amount', 20,
+         'schedule_unit', 'month', 'first_payment_date', core.fn_today() - 60, 'debit_account_id', a))->>'pension_id')::int;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE id = pg_temp.rp(i);
+  UPDATE finance.recurring_payments SET paused_since = core.fn_today() - 45 WHERE id = pg_temp.rp(i);
+  r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 30, 'effective_from', core.fn_today() - 40));
+  IF r->>'code' IS DISTINCT FROM 'during_pause' OR r->>'reason' NOT LIKE 'The contribution is paused and nothing is debited%' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R12f nur der Beitrag pausiert]: %', r; END IF;
 
   -- R13 wieder aktiv mit neuem Beitrag erst ab einem spaeteren Tag: beide Termine mit Betrag
   i := pg_temp.mkpen('__spc_r13__', a, false, true);

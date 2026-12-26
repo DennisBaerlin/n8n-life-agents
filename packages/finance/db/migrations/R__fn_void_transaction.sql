@@ -13,7 +13,7 @@
 --   3. Die Holding-Zeile wird nie geloescht: der shares-Trigger setzt nur shares (ggf. 0); die Zeile
 --      (inkl. ISIN) bleibt fuer Historie/spaetere Dividenden bestehen.
 --   4. Sparziel-Reserve: haengt an einer geloeschten Kauf-Tx eine Reserve-Journal-Zeile
---      (source_tx_id), wird eine Gegenzeile kind='void' angehaengt (delta=-original, gleiche currency/
+--      (source_tx_id), wird eine Gegenzeile angehaengt (fn_void_goal_reserve; delta=-original, gleiche currency/
 --      value_date) -> current_amount bleibt konserviert, das Journal bleibt append-only. Wuerde die Reserve
 --      (Ziel, Depot) dadurch negativ (Reserve schon freigegeben) -> {ok:false}, nichts geloescht.
 --   5. Status-Ruecknahme: traegt ein abbezahlter Kredit (paid_off, Vorzustand in
@@ -23,9 +23,14 @@
 --      active_needs_annuity -- und die von der Abloesung beendete Rate wieder aktiv, nur paused + valid_to =
 --      Abloesedatum. Ein geloeschter Verkaufserloes
 --      (real_estate.sale_tx_id) setzt die Immobilie auf active (current_value bleibt der Verkaufspreis).
+--   6. Kredit-Zahlungen: Danach teilt fn_loan_reallocate die uebrigen neu auf, als waere die geloeschte nie gebucht worden; die Karte sagt,
+--      wie viele es sind (fn_loan_resplit).
+--   7. Kapitalmassnahme: Eine spaetere rechnet mit dem Bestand von davor -> {ok:false, code:'corporate_action_after', transaction_ids} mit dem
+--      ganzen Rueckweg (fn_corporate_action_guard). Wird sie selbst storniert, kommen ISIN, Name, Kurs-Symbol und Sparplaene zurueck.
 --   Eingabe jsonb: transaction_id.
 --   RUECKGABE: {ok:true, deleted_count, transaction_ids, reverted_loans, reverted_real_estate,
---   accounts:[{account_id, name, balance, change}], holdings:[{holding_id, symbol, shares, avg_purchase_price}], card_lines}
+--   accounts:[{account_id, name, balance, change}], holdings:[{holding_id, symbol, shares, avg_purchase_price}],
+--   loan_resplit {count, from, interest_change, kept} (nur Kredit), card_lines}
 --   (Name/Symbol als Handle fuer die Antwort: der Agent nennt nie interne ids).
 --   avg_purchase_price = depot_holdings.average_purchase_price.
 --   Post-State (ohne Zahl erfaende das Modell nach dem Void einer Bestandsuebernahme eine
@@ -40,6 +45,9 @@
 --   {ok:false, code:'reconciliation_booking', reconciled_at, latest, undoable, reason}: nie einzeln geloescht; der Grund
 --   nennt den Rueckweg (juengster Abgleich: zuruecknehmen mit tool_void_bank_statement; aelterer: erst die spaeteren;
 --   undoable false = Zeile ohne gemerkten Stand davor: ein neuer Abgleich mit dem echten Kontostand korrigiert).
+--   Andere Buchung eines umgeschuldeten Kredits (replaced_by_loan_id) -> {ok:false, code:'loan_replaced'}: erst die Umschuldung stornieren;
+--   ist der neue Kredit selbst schon zu Ende (fn_loan_closed_by), davor dessen Buchung.
+--   Eroeffnung eines Kredits (disbursement) -> {ok:false, code:'loan_opening'}, Weg tool_delete_loan.
 --   Der Probelauf reicht nur error/code an den Agenten weiter, darum steht alles im reason.
 --   RAISE nur bei not-found (der Agent uebergibt eine gelesene id).
 -- ============================================================
@@ -63,6 +71,9 @@ DECLARE
     v_last  finance.reconciliations%ROWTYPE;
     v_latest BOOLEAN;
     v_what  TEXT;
+    v_split JSONB;   -- Aufteilung der Kredit-Zahlungen davor
+    v_loan  INT;
+    v_pot   TEXT;    -- Topf, auf den die Rate eines umgezogenen Ziels weiter fliesst
 BEGIN
     SELECT * INTO v_tx FROM finance.transactions WHERE id = v_id;
     IF NOT FOUND THEN
@@ -76,7 +87,8 @@ BEGIN
     ELSIF v_tx.loan_id IS NOT NULL THEN
         SELECT array_agg(id) INTO v_ids
         FROM finance.transactions
-        WHERE loan_id = v_tx.loan_id AND transaction_date = v_tx.transaction_date;
+        WHERE loan_id = v_tx.loan_id AND transaction_date = v_tx.transaction_date
+          AND (category = 'disbursement') = (v_tx.category = 'disbursement');   -- eine Rate am Tag der Eroeffnung bleibt eine eigene Gruppe
     ELSE
         v_ids := ARRAY[v_id];
     END IF;
@@ -125,6 +137,36 @@ BEGIN
     END IF;
     v_partner := NULL;
 
+    -- 1d. Kredit-Eroeffnung: Sie traegt die Restschuld; ohne sie bliebe ein Kredit ohne Schuld bzw. mit Guthaben stehen.
+    IF EXISTS (SELECT 1 FROM finance.transactions WHERE id = ANY(v_ids) AND category = 'disbursement') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'loan_opening',
+            'reason', 'This booking opened the loan "' || (SELECT name FROM finance.loans WHERE id = v_tx.loan_id) || '" and carries its debt, '
+                   || 'so it is never deleted on its own. If the loan was recorded by mistake, '
+                   || CASE WHEN EXISTS (SELECT 1 FROM finance.transactions
+                                         WHERE loan_id = v_tx.loan_id AND category IN ('loan_payment', 'principal', 'settlement'))
+                           THEN 'void its booked payments first, then delete the whole loan with tool_delete_loan.'
+                           ELSE 'delete the whole loan with tool_delete_loan.' END);
+    END IF;
+
+    -- 1e. Umgeschuldeter Kredit: Seine Schuld traegt der neue. Nur die Umschuldung selbst (einziges Bein, am Kreditkonto) laesst sich
+    --     stornieren; jede andere Buchung liesse einen Teil der Schuld doppelt aufleben.
+    v_res := finance.fn_loan_replaced_refusal(ARRAY(SELECT loan_id FROM finance.transactions WHERE id = ANY(v_ids) AND loan_id IS NOT NULL), v_ids, 'this booking', NULL);
+    IF v_res IS NOT NULL THEN
+        RETURN v_res;
+    END IF;
+
+    -- Kreditkonto sperren (Reihenfolge wie fn_book_loan_payment), bevor seine Zahlungen gelesen werden.
+    PERFORM 1 FROM finance.account_balances b JOIN finance.loans l ON l.loan_account_id = b.account_id WHERE l.id = v_tx.loan_id FOR UPDATE OF b;
+
+    -- 1g. Kapitalmassnahmen: nichts aendern, worauf eine spaetere aufbaut; alte Kennung noch frei?
+    FOR v_bad IN SELECT t.holding_id, min(t.transaction_date) AS day FROM finance.transactions t
+                 WHERE t.id = ANY(v_ids) AND t.holding_id IS NOT NULL AND t.shares IS NOT NULL GROUP BY t.holding_id LOOP
+        v_res := finance.fn_corporate_action_guard(v_bad.holding_id, v_bad.day, v_ids);
+        IF v_res IS NOT NULL THEN RETURN v_res; END IF;
+    END LOOP;
+    v_res := finance.fn_undo_corporate_actions(v_ids, true);
+    IF v_res IS NOT NULL THEN RETURN v_res; END IF;
+
     -- 2. Oversell-Guard: kein betroffenes Depot darf nach dem Void negativ werden.
     FOR v_bad IN
         SELECT h.id AS holding_id, h.symbol,
@@ -146,20 +188,42 @@ BEGIN
         END IF;
     END LOOP;
 
+    -- 2a. Umzug eines Sparziels (beide Beine gehoeren zum Ziel): das Geld geht zurueck, die Rate zeigt weiter auf den neuen Topf.
+    --     Nach Abbrechen und Oeffnen kennt nur noch die Journal-Zeile das Ziel; Schritt 2b loest sie von der Buchung.
+    WITH leg AS (
+        SELECT t.account_id, t.amount, COALESCE(t.savings_goal_id, e.savings_goal_id) AS goal
+        FROM finance.transactions t
+        LEFT JOIN finance.savings_goal_reserve_entries e ON e.source_tx_id = t.id AND e.kind = 'manual'
+        WHERE t.id = ANY(v_ids)
+    )
+    SELECT finance.fn_account_label_of(c.account_id) INTO v_pot
+    FROM leg c
+    JOIN leg d ON d.goal = c.goal AND d.amount < 0
+    JOIN finance.savings_goals g ON g.id = c.goal
+    JOIN finance.recurring_payments r ON r.id = g.recurring_payment_id AND r.target_account_id = c.account_id
+         AND r.status = 'active' AND (r.valid_to IS NULL OR r.valid_to > GREATEST(CURRENT_DATE, r.valid_from))
+    WHERE c.amount > 0 LIMIT 1;
+
     -- 2b. Sparziel-Reserve: Gegenzeilen, abgelehnt, wenn ein Anteil dadurch negativ wuerde (danach lehnt nichts mehr ab)
     v_res := finance.fn_void_goal_reserve(v_ids);
     IF v_res IS NOT NULL THEN
         RETURN v_res;
     END IF;
 
+    -- 2c. Kredit: Aufteilung davor merken und Altbestand seinen Zinssatz geben, solange die Zahlung noch zaehlt.
+    v_loan_ids := ARRAY(SELECT DISTINCT loan_id FROM finance.transactions WHERE id = ANY(v_ids) AND loan_id IS NOT NULL);
+    v_split := finance.fn_loan_split_state(v_loan_ids);
+    FOREACH v_loan IN ARRAY v_loan_ids LOOP PERFORM finance.fn_loan_reallocate(v_loan, true); END LOOP;
+
     -- 3. Void-Audit: geloeschtes Payload als JSONB festhalten (gleiche Transaktion -> bei Rollback weg).
     INSERT INTO finance.transaction_audit (transaction_id, payload)
-    SELECT id, to_jsonb(t.*) FROM finance.transactions t WHERE id = ANY(v_ids);
+    SELECT t.id, to_jsonb(t.*) || CASE WHEN c.transaction_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('corporate_action', to_jsonb(c.*)) END
+    FROM finance.transactions t LEFT JOIN finance.corporate_actions c ON c.transaction_id = t.id WHERE t.id = ANY(v_ids);
+    PERFORM finance.fn_undo_corporate_actions(v_ids, false);
 
     -- 3b. Status-Ruecknahme Altbestand (Abloesung ohne loans.settled_from): Kredit active (ohne Rate
     --     paused), die von der Abloesung beendete Rate (paused + valid_to = Abloesedatum) wieder aktiv. Kredite MIT
-    --     settled_from stellt Schritt 4b nach dem Loeschen generisch her (Abloesung und letzte Rate).
-    v_loan_ids := ARRAY(SELECT DISTINCT loan_id FROM finance.transactions WHERE id = ANY(v_ids) AND loan_id IS NOT NULL);
+    --     settled_from stellt Schritt 4a nach dem Loeschen generisch her (Abloesung und letzte Rate).
     WITH s AS (
         SELECT DISTINCT loan_id, transaction_date
         FROM finance.transactions
@@ -198,7 +262,8 @@ BEGIN
 
     -- Post-State-Basis: Salden der beruehrten Konten VOR dem Loeschen (change = nachher - vorher, Schritt 5).
     SELECT jsonb_object_agg(a.account_id::text, COALESCE(b.balance, 0)) INTO v_before
-    FROM (SELECT DISTINCT account_id FROM finance.transactions WHERE id = ANY(v_ids)) a
+    FROM (SELECT account_id FROM finance.transactions WHERE id = ANY(v_ids)
+          UNION SELECT loan_account_id FROM finance.loans WHERE id = ANY(v_loan_ids)) a   -- die Neuaufteilung aendert es auch ohne eigenes Bein
     LEFT JOIN finance.account_balances b ON b.account_id = a.account_id;
     v_holds := to_jsonb(ARRAY(SELECT DISTINCT holding_id FROM finance.transactions
                               WHERE id = ANY(v_ids) AND holding_id IS NOT NULL ORDER BY 1));
@@ -207,43 +272,8 @@ BEGIN
     DELETE FROM finance.transactions WHERE id = ANY(v_ids);
     GET DIAGNOSTICS v_count = ROW_COUNT;
 
-    -- 4b. Status-Ruecknahme "abbezahlt": jeder betroffene Kredit, der paid_off ist, einen
-    --     gespeicherten Vorzustand (settled_from, von fn_mark_loan_paid_off) hat und nach dem Loeschen wieder
-    --     Restschuld traegt, geht exakt auf diesen Zustand zurueck: Kredit-Status, Raten-Kette mit Status + Ende je
-    --     Glied (settled_from.chain; Altformat settled_from.rp_id = nur der Kopf bleibt lesbar). Deckt
-    --     Abloesung, letzte Rate und den Void einer frueheren Rate nach der Abzahlung ab.
-    WITH pre AS (
-        SELECT lo.id, lo.settled_from
-        FROM finance.loans lo
-        JOIN finance.account_balances b ON b.account_id = lo.loan_account_id
-        WHERE lo.id = ANY(v_loan_ids) AND lo.status = 'paid_off' AND lo.settled_from IS NOT NULL
-          AND b.balance < 0
-    ), l AS (
-        UPDATE finance.loans lo
-        SET status = (pre.settled_from->>'status')::finance.loan_status,
-            settled_from = NULL
-        FROM pre
-        WHERE lo.id = pre.id
-        RETURNING lo.id, lo.status
-    ), r AS (
-        UPDATE finance.recurring_payments rp
-        SET status   = (pre.settled_from->>'rp_status')::finance.payment_status,
-            valid_to = (pre.settled_from->>'rp_valid_to')::date
-        FROM pre
-        WHERE rp.id = COALESCE((pre.settled_from->>'rp_id')::int,
-                               (SELECT recurring_payment_id FROM finance.loans WHERE id = pre.id))
-          AND pre.settled_from->>'rp_status' IS NOT NULL
-        RETURNING rp.id
-    ), rc AS (
-        UPDATE finance.recurring_payments rp
-        SET status   = (c->>'status')::finance.payment_status,
-            valid_to = (c->>'valid_to')::date
-        FROM pre, jsonb_array_elements(COALESCE(pre.settled_from->'chain', '[]'::jsonb)) c
-        WHERE rp.id = (c->>'id')::int
-        RETURNING rp.id
-    )
-    SELECT v_loans || COALESCE(jsonb_agg(jsonb_build_object('loan_id', l.id, 'status', l.status) ORDER BY l.id), '[]'::jsonb)
-    INTO v_loans FROM l;
+    -- 4a. Uebrige Kredit-Zahlungen neu aufteilen; traegt ein erledigter Kredit danach wieder Restschuld, laeuft er wieder.
+    v_loans := v_loans || finance.fn_loan_recompute(v_loan_ids, NULL);
 
     -- 5. Post-State nach den Triggern (gleiche Transaktion): Saldo + Netto-Aenderung je Konto, Bestand je Position.
     SELECT COALESCE(jsonb_agg(jsonb_build_object('account_id', x.account_id, 'name', x.name, 'label', x.label, 'balance', x.balance, 'change', x.change)
@@ -274,9 +304,17 @@ BEGIN
     INTO v_card
     FROM finance.depot_holdings d
     WHERE d.id IN (SELECT (h->>'holding_id')::int FROM jsonb_array_elements(v_holds) h);
+    IF cardinality(v_loan_ids) > 0 THEN
+        v_split := finance.fn_loan_resplit(v_split, v_loan_ids);
+        v_card := v_card || (v_split->'card_lines');
+    END IF;
+    IF v_pot IS NOT NULL THEN
+        v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.rate_continues', 'params', jsonb_build_object('pot', v_pot));
+    END IF;
 
     RETURN jsonb_build_object('ok', true, 'deleted_count', v_count, 'transaction_ids', to_jsonb(v_ids),
         'reverted_loans', v_loans, 'reverted_real_estate', v_res,
-        'accounts', v_accts, 'holdings', v_holds, 'card_lines', v_card);
+        'accounts', v_accts, 'holdings', v_holds, 'card_lines', v_card)
+        || CASE WHEN cardinality(v_loan_ids) > 0 THEN jsonb_build_object('loan_resplit', v_split - 'card_lines') ELSE '{}'::jsonb END;
 END;
 $$;

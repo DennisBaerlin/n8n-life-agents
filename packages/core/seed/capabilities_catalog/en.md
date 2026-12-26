@@ -15,7 +15,7 @@ Book expenses/income, transfer between your own accounts, reverse wrong bookings
 - "Reverse my last booking on the Lindenbank Giro."
 
 ## Portfolio & securities
-Stock/ETF/crypto purchases and sales, dividends, savings plans.
+Stock/ETF/crypto purchases and sales, dividends, stock splits, savings plans.
 - "Book a dividend of 12.50 euros for my Vanguard FTSE All-World position (VWCE) in the Testbroker portfolio to the Testbroker Cash current account, date today."
 - "The broker executed my VWCE savings plan today: 0.44 shares at 113.50 euros per share, order fee 0 euros."
 - "Buy 10 shares of Vanguard FTSE All-World (ISIN IE00BK5BQT80, symbol VWCE) in the Testbroker portfolio at 110 euros per share, order fee 1 euro, purchase date today."

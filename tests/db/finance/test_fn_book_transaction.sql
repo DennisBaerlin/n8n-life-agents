@@ -171,7 +171,7 @@ BEGIN
   -- TEST 8: Betrag wird vor dem Buchen auf die Waehrungseinheit gerundet -> Rueckgabe =
   -- gespeicherter Wert (nicht 10.005 zurueck bei 10.01 gespeichert); 0.004 rundet auf 0 -> ok:false.
   SELECT finance.fn_book_transaction(jsonb_build_object(
-    'account_id', v_acct_id, 'amount', '10.005', 'direction', 'outflow', 'transaction_date', CURRENT_DATE::text)) INTO v_result;
+    'account_id', v_acct_id, 'amount', 10.005, 'direction', 'outflow', 'transaction_date', CURRENT_DATE::text)) INTO v_result;
   IF (v_result->>'amount')::numeric IS DISTINCT FROM -10.01
      OR (SELECT amount FROM finance.transactions WHERE id = (v_result->>'tx_id')::int) IS DISTINCT FROM -10.01 THEN
     RAISE EXCEPTION 'FAIL fn_book_transaction [Rundung]: Rueckgabe/gespeichert erwartet -10.01, got %', v_result; END IF;
@@ -319,6 +319,30 @@ BEGIN
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'account_balance')::numeric IS DISTINCT FROM 875 THEN
     RAISE EXCEPTION 'FAIL book_transaction [Anlagetag]: %', v_res; END IF;
   RAISE NOTICE 'PASS book_transaction [Startbetrag: bis Startdatum code=before_opening, danach und am Anlagetag frei]';
+END $$;
+
+-- ============================================================
+-- Tag in der Zukunft: {ok:false, code:'future_date'}, nichts gebucht, der Kontostand bleibt; heute und gestern gehen.
+--   Ausweg aus der Meldung: derselbe Aufruf mit dem Tag ein Jahr frueher bucht.
+-- ============================================================
+DO $$
+DECLARE
+  T DATE := core.fn_today(); a INT; b INT; r JSONB; n INT; bal NUMERIC;
+BEGIN
+  a := (finance.fn_create_account(jsonb_build_object('name', '__fut_a__', 'account_type', 'cash', 'opening_balance', '100', 'opening_balance_date', (T - 800)::text))->>'account_id')::int;
+  b := (finance.fn_create_account(jsonb_build_object('name', '__fut_b__', 'account_type', 'cash', 'opening_balance', '0', 'opening_balance_date', (T - 800)::text))->>'account_id')::int;
+  SELECT count(*) INTO n FROM finance.transactions;
+  r := finance.fn_book_transaction(jsonb_build_object('account_id', a, 'amount', '10', 'direction', 'outflow', 'transaction_date', (T + 1)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'future_date' THEN RAISE EXCEPTION 'FAIL future_date [morgen]: %', r; END IF;
+  bal := finance.fn_get_balance(a);
+  IF (SELECT count(*) FROM finance.transactions) <> n OR bal <> 100 THEN RAISE EXCEPTION 'FAIL future_date [Stand unveraendert]: % / %', n, bal; END IF;
+  r := finance.fn_book_transaction(jsonb_build_object('account_id', a, 'amount', '10', 'direction', 'outflow', 'transaction_date', T::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL future_date [heute]: %', r; END IF;
+  r := finance.fn_book_transaction(jsonb_build_object('account_id', a, 'amount', '10', 'direction', 'outflow', 'transaction_date', ((T + 1) - interval '1 year')::date::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL future_date [Vorjahr]: %', r; END IF;
+  bal := finance.fn_get_balance(a);
+  IF bal <> 80 THEN RAISE EXCEPTION 'FAIL future_date [heute und Vorjahr: 100 - 10 - 10 = 80]: %', bal; END IF;
+  RAISE NOTICE 'PASS future_date';
 END $$;
 
 ROLLBACK;

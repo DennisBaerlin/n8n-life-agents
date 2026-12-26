@@ -16,14 +16,15 @@
 --     offenen Punkt core.prompt.topic_open_point, Hinweis
 --     core.prompt.topic_hint; Knoepfe accept/note. Eine Karte ueber 3500 Zeichen Inhalt -> code too_long (Telegram 4096).
 --   Ersetzt: die offene Frage desselben Agenten (Art topic oder choice) samt wartendem Rest ihres Stapels, dazu alle
---     wartenden Themen-Karten des Agenten im Chat (superseded).
+--     wartenden Themen-Karten des Agenten im Chat (superseded). Ein offener Pruefpunkt (Art finding) des Agenten wartet dahinter.
 --   Rueckgabe {ok:true, plan_id (bestehender Entwurf oder null), prompt_ids, cards, deferred_entries [{text, reason}] (zurueckgestellte
 --     Eintraege des Probelaufs, reason = Katalog <paket>.handoff.blocked.<code> in der Sprache der Person)} | {ok:false, code, reason, topic_index?,
 --     …Felder der Ablehnung}; codes: invalid_input, invalid_topics, unknown_domain, unknown_chat, too_long + alle von
 --     fn_advisor_save_section. Echte Fehler (RAISE) gehen durch.
 --   Familie: agent.fn_prompt_answer_topic(p) = answer_fn der Art topic (Tipp accept): speichert alle Themen der Zeile in
 --     einer Transaktion (eines abgelehnt -> keines, Zeile superseded, {ok:false, then:'continue', continue:{agent, as:'task',
---     text}} mit dem Grund); ok -> append core.prompt.button.accept_done, then 'next' solange im Chat noch Fragen warten, sonst
+--     text}} mit dem Grund); ok -> append core.prompt.button.accept_done, then 'next' solange im Chat noch Fragen warten (ein Hinweis
+--     zaehlt nicht: er kann beim Auffrischen wegfallen, dann stuende das Gespraech still; er kommt, sobald keine Themen-Karte mehr wartet), sonst
 --     'continue' mit festem Auftrag an den Berater.
 --   VOLATILE, INVOKER (Host-Cred des Werkzeugs bzw. des Dispatchers), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_advisor_propose_topics.sql
@@ -147,6 +148,10 @@ BEGIN
     END IF;
     UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp()
      WHERE chat_id = v_chat AND agent = v_agent AND kind = 'topic' AND status = 'queued';
+    -- Ein offener Pruefpunkt tritt zurueck und kommt nach den Themen wieder (wie in agent.fn_create_choice_prompt): sonst ginge er
+    -- statt der neuen Karte noch einmal hinaus.
+    UPDATE agent.chat_prompts SET status = 'queued'
+     WHERE chat_id = v_chat AND agent = v_agent AND kind = 'finding' AND status = 'open';
 
     gi := 0;
     FOR v_g IN SELECT e FROM jsonb_array_elements(v_groups) e LOOP
@@ -243,7 +248,7 @@ BEGIN
                 'text', format('Saving the topic card for part %s failed (topic %s, %s): %s Propose the topics again, corrected.',
                                v_pay->>'section_key', v_err->>'topic_index', COALESCE(v_err->>'code', 'rejected'), v_err->>'reason')));
     END;
-    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued') THEN
+    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.kind <> 'hint') THEN
         RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.accept_done', v_lang), 'then', 'next');
     END IF;
     RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.accept_done', v_lang), 'then', 'continue',

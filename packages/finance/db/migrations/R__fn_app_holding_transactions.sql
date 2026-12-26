@@ -36,7 +36,7 @@ BEGIN
                                     'date', core.fn_ui_date(tx.transaction_date),
                                     'shares', core.fn_ui_num(abs(tx.shares), scale(trim_scale(abs(tx.shares)))),
                                     'price', core.fn_ui_money(COALESCE(tx.unit_price, abs(tx.amount) / abs(tx.shares)),
-                                                              tx.currency))) END,
+                                                              tx.currency, p_unit => true))) END,
                    'value', core.fn_ui_money(abs(tx.amount), tx.currency)) AS d
           FROM tx
          WHERE tx.rn <= CASE WHEN tx.cnt <= 5 THEN 5 ELSE 4 END

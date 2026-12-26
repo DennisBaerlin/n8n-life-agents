@@ -27,7 +27,7 @@ Alle Sprachmodelle sind Claude (Register `packages/core/seed/ai_models.json`); D
 
 ## Agenten & Prompt-Design
 
-- Write nur über `agent.<pkg>.tool_*`, kein rohes `postgres_execute`; Read über `postgres_select` (`<pkg>_ro`) + `load_context`; kein Tool → „kein Tool für X“ (Katalog `docs/reference/packages.md` *Write-Tools-Katalog*).
+- Write nur über `agent.<pkg>.tool_*`, kein rohes `postgres_execute`; Read über `postgres_select` (`<pkg>_ro`) + `load_context`; kein Tool → „kein Tool für X“ (Liste: `provides.tools` im Manifest).
 - Orchestrator-Routing kennt kein Paket: WANN welcher Agent steht allein in `provides.agents[].router_description` (`docs/package-contract.md` §2).
 - System-Prompt schlank: Tool-Spezifisches in die Tool-Description, Übergreifendes in den System-Prompt, nicht doppelt.
 - Agenten schlagen vor, der Nutzer bestätigt: Sie weisen von sich aus hin, nehmen Denkarbeit ab und machen einen konkreten Vorschlag; ungefragte Nachrichten nur, wenn der Nutzer wirklich handeln muss, gebündelt und mit fertigem Vorschlag. Die DB rechnet, die Karte entscheidet.

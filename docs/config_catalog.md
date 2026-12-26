@@ -133,7 +133,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `monitor_triggers` | `true` | boolean | Hauptschalter für alle Wert-Beobachtungen, z. B. Kurs-Alarme (true/false). | agent.monitor.cron_check_triggers / Read feature flag |
-| `update_check` | `true` | boolean | Regelmäßig nach neuen Versionen schauen und dir eine Update-Karte schicken (true/false). | packages/core/db/migrations/R__fn_release_card.sql |
+| `update_check` | `true` | boolean | Regelmäßig nach neuen Versionen schauen und dir eine Update-Karte schicken (true/false). | packages/core/db/migrations/R__fn_release_card.sql<br>provisioning/lib/update_runner.sh |
 
 ### core / general
 
@@ -143,8 +143,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `proactive_age_days` | `3` | integer 1..7 | Nach so vielen Tagen Warten kommt eine zurückgestellte Nachricht auf jeden Fall. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
 | `proactive_daily_max` | `2` | integer 0..20 | So viele normale Nachrichten schickt der Bot höchstens von sich aus am Tag. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
 | `proactive_pause_days` | `14` | integer 1..90 | So viele Tage dauert eine Pause der Erinnerungen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_set_proactive_pause.sql |
-| `reminders_from` | `10` | integer 0..23 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot Erinnerungen, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
-| `reminders_until` | `20` | integer 1..24 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot keine Erinnerungen mehr, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
+| `reminders_from` | `10` | integer 0..23 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot Erinnerungen, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_create_monitor_trigger.sql<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
+| `reminders_until` | `20` | integer 1..24 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot keine Erinnerungen mehr, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_create_monitor_trigger.sql<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
 
 ### core / learn_context
 
@@ -310,6 +310,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `app_history_min_days` | `14` | integer 1..365 | Ab so vielen Tagen mit festgehaltenem Vermögen zeigt die Startseite der Übersicht den Verlauf. | packages/finance/db/migrations/R__fn_app_networth_history.sql |
 | `bank_todo_nudge_days` | `7,21` | string | Nach so vielen Tagen fragt der Bot beim Bank-Zettel nach. | packages/finance/db/migrations/R__fn_advisor_review.sql<br>packages/finance/db/migrations/R__fn_bank_todos.sql |
 | `cash_tracking_declined` | `false` | boolean | Bar-Einkäufe nicht eintragen; der Bot fragt beim nächsten Bar-Einkauf kurz nach. | packages/finance/db/migrations/R__fn_cash_route.sql |
+| `corporate_action_repeat_days` | `14` | integer >= 0 | Innerhalb so vieler Tage bucht der Bot denselben Aktiensplit kein zweites Mal. | packages/finance/db/finance.tables_init.sql<br>packages/finance/db/migrations/R__fn_corporate_action_guard.sql<br>packages/finance/db/migrations/R__fn_statement_corporate.sql |
+| `corporate_action_same_ratio_days` | `180` | integer >= 0 | Steht derselbe Aktiensplit in zwei Depots, gelten so viele Tage Abstand noch als ein und derselbe. | packages/finance/db/finance.tables_init.sql |
 | `coverage_buffer_eur` | `250` | number >= 0 | Puffer in Euro, unter den der vorausgesagte Kontostand nicht fallen soll. | packages/finance/db/migrations/R__fn_account_outlook.sql |
 | `depot_cover_warn_pct` | `10` | number 0..100 | Ab wie viel Prozent Kursminus unter dem Ziel-Geld ein Depot gelb wird (darunter grau). | packages/finance/db/migrations/R__fn_depot_cover_state.sql |
 | `everyday_list_eur` | `100` | number >= 1 | Ab welchem Betrag eine Ausgabe aus dem Kontoauszug einzeln gespeichert und gezeigt wird | packages/finance/db/migrations/R__fn_statement_expenses.sql |
@@ -330,12 +332,16 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `manual_rate_far_pct` | `20` | number >= 1 | Ab so viel Prozent Abstand zum letzten Kurs bittet die Karte, einen Hand-Kurs zu prüfen. | packages/finance/db/migrations/R__fn_set_manual_fx_rate.sql |
 | `manual_rate_stale_days` | `30` | integer >= 1 | Ab so vielen Tagen gilt ein von Hand eingetragener Kurs als veraltet. | packages/finance/db/finance.tables_init.sql<br>packages/finance/db/migrations/R__fn_advisor_fx_alerts.sql<br>packages/finance/db/migrations/R__fn_fx_rate_status.sql |
 | `recurring_amount_tolerance_pct` | `7.5` | number 0.1..50 | Bis zu so viel Prozent Abweichung gilt ein Betrag als derselbe Dauerauftrag. | packages/finance/db/migrations/R__fn_amount_within_tolerance.sql |
+| `returned_payment_days` | `14` | integer 1..60 | Wie viele Tage nach der Abbuchung eine Rückgabe (Rücklastschrift) noch erkannt wird. | packages/finance/db/migrations/R__fn_statement_returned.sql |
+| `returned_payment_open_days` | `60` | integer 14..180 | Wie viele Tage eine zurückgegebene Zahlung offen bleibt. | packages/finance/db/migrations/R__fn_statement_link_savings.sql<br>packages/finance/db/migrations/R__fn_statement_returned.sql |
 | `setup_session_days` | `7` | integer 1..90 | So viele Tage merkt sich die Einrichtung aus einer Export-Datei ihren Stand. | packages/finance/db/migrations/R__fn_setup_session_cutoff.sql |
 | `spending_price_abs` | `1` | number >= 0.01 | Mindest-Aufschlag in Euro, ab dem der Bot eine Preiserhöhung meldet. | packages/finance/db/migrations/R__fn_price_increases.sql<br>packages/finance/db/migrations/R__fn_statement_plan_change.sql |
 | `spending_price_max_age_days` | `60` | integer >= 1 | Ältere Preiserhöhungen meldet der Bot nicht mehr nachträglich. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `spending_price_max_asks` | `2` | integer >= 1 | So oft fragt der Bot höchstens zur selben Preiserhöhung. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `spending_price_pct` | `5` | integer >= 1 | Ab so viel Prozent Aufschlag meldet der Bot, dass eine regelmäßige Zahlung teurer geworden ist. | packages/finance/db/migrations/R__fn_price_increases.sql<br>packages/finance/db/migrations/R__fn_statement_plan_change.sql |
 | `spending_price_reask_days` | `7` | integer >= 1 | Nach so vielen Tagen fragt der Bot eine unbeantwortete Preis-Meldung noch einmal. | packages/finance/db/migrations/R__fn_price_increases.sql |
+| `split_price_clear_pct` | `40` | number >= 1 | Ab so viel Prozent Abstand erkennt der Bot am Kurs selbst, ob er schon nach einem Aktiensplit gilt. | packages/finance/db/finance.tables_init.sql |
+| `split_price_wait_days` | `7` | integer >= 0 | So viele Tage nach einem Aktiensplit wartet der Bot auf den neuen Kurs, bevor er ihn vermisst. | packages/finance/db/finance.tables_init.sql |
 | `statement_stale_days` | `45` | integer >= 1 | Ab so vielen Tagen ohne neuen Kontoauszug bittet der Berater um einen frischen Auszug. | packages/finance/db/migrations/R__fn_account_low_state.sql<br>packages/finance/db/migrations/R__fn_advisor_hints.sql<br>packages/finance/db/migrations/R__fn_advisor_review.sql |
 | `tax_objection_notice_days` | `7` | integer 1..25 | Wie viele Tage vor dem Ende der Einspruchsfrist der Bot an einen Steuerbescheid erinnert. | packages/finance/db/migrations/R__fn_tax_objection_claim.sql |
 | `tax_refund_wait_days` | `60` | integer 11..180 | Wie viele Tage der Bot auf eine angekündigte Steuererstattung wartet. | packages/finance/db/migrations/R__fn_import_tax_assessment.sql<br>packages/finance/db/migrations/R__fn_reconcile_open_due.sql<br>packages/finance/db/migrations/R__fn_statement_combined.sql<br>packages/finance/db/migrations/R__fn_statement_match_corrected.sql<br>packages/finance/db/migrations/R__fn_statement_tax_refund.sql |

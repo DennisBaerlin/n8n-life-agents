@@ -14,7 +14,9 @@
 --   sub_kind deposit|withdrawal (Geld-Zeilen ohne Gegen-IBAN): Stufe T paart sie mit dem Verrechnungskonto des Kontos;
 --   transfer_fee = Gebuehr einer Auszahlung (Uebertrag ohne sie). Eine Einzahlung mit Gebuehr
 --   bleibt ein Uebertrag ueber den Netto-Betrag und passt dann nicht zur Bank-Zeile: Rest, nie doppelt.
---   Rueckgabe: {ok:true, rows:[{row_no, date, kind, type, sub_kind, transfer_fee, cash_amount, isin, symbol, name, shares, price, gross, fee,
+--   shares_signed = Stueck-Bewegung mit Vorzeichen, auch bei crypto_transfer (abzueglich einer Gebuehr in der Muenze): die
+--   Ersteinrichtung fragt dann nach der Position, statt den Bestand ohne den Uebertrag zu uebernehmen.
+--   Rueckgabe: {ok:true, rows:[{row_no, date, kind, type, sub_kind, transfer_fee, cash_amount, isin, symbol, name, shares, shares_signed, price, gross, fee,
 --   tax, currency, counterparty, counterparty_iban, purpose, ext_ref (md5 der Transaction ID), reason}],
 --   unknown_rows:[{row_no, date, type, cash_amount, name, reason}], account_types[], currencies[]}
 --   | {ok:false, code:'export_invalid', reason, row_no?}. row_no = Zeile in der Datei (Kopfzeile = header_row_no).
@@ -117,6 +119,9 @@ BEGIN
             'isin', NULL, 'symbol', CASE WHEN v_cur <> 'EUR' THEN v_cur END,
             'name', CASE WHEN v_cur <> 'EUR' THEN v_cur END,
             'shares', CASE WHEN v_kind IN ('buy', 'sell', 'reward') THEN abs(v_amt) END,
+            'shares_signed', CASE WHEN v_kind IN ('buy', 'sell', 'reward') THEN v_amt
+                                  WHEN v_reason = 'crypto_transfer' AND v_cur <> 'EUR'
+                                  THEN v_amt - CASE WHEN upper(v_r->>'fee currency') = v_cur THEN v_fee ELSE 0 END END,
             'price', CASE WHEN v_kind IN ('buy', 'sell') THEN (v_r->>'quote price')::numeric END,
             'gross', v_gross, 'fee', CASE WHEN v_kind IN ('buy', 'sell') THEN round(v_fee, 2) END, 'tax', 0,
             'currency', 'EUR', 'counterparty', NULL, 'counterparty_iban', NULL,

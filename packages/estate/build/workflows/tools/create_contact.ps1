@@ -9,18 +9,20 @@ function Build-EstateCreateContact {
     $CRED_POSTGRES = $CRED_ESTATE_RW
     $trig = Build-Trigger @('owner_person','role','name','organization','phone','email','address','notes')
 
-    $checkDup = Build-Pg 'Check duplicate' @(220, -200) `
-        "=SELECT hit_count FROM estate.fn_resolve_contact((`$1::jsonb)->>'name', (`$1::jsonb)->>'role');" `
-        ([ordered]@{ name = '$(''Start'').item.json.name'; role = '$(''Start'').item.json.role' })
-    $ifExists = Build-If 'Contact exists?' @(440, -200) `
+    $checkDup = Build-Pg 'Check duplicate' @(220, 180) `
+        "=SELECT hit_count FROM estate.fn_resolve_contact((`$1::jsonb)->>'name', (`$1::jsonb)->>'role',
+            COALESCE(NULLIF((`$1::jsonb)->>'owner_person_id', ''), 'household'));" `
+        ([ordered]@{ name = '$(''Start'').item.json.name'; role = '$(''Start'').item.json.role'
+            owner_person_id = '$(''Resolve Person'').item.json.person_id' })
+    $ifExists = Build-If 'Contact exists?' @(440, 180) `
         "={{ `$('Check duplicate').item.json.hit_count }}" '1' 'largerEqual' 'number'
-    $errExists = Build-ToolError 'Contact exists' @(660, -300) `
-        "=A contact named '{{ `$('Start').item.json.name }}' with this role already exists. I will NOT create a duplicate. Use the update tool to change it."
+    $errExists = Build-ToolError 'Contact exists' @(660, 320) `
+        "=A contact named '{{ `$('Start').item.json.name }}' with this role already exists for {{ `$('Resolve Person').item.json.full_name || 'the household' }}. I will NOT create a duplicate. Use the update tool to change it. If it belongs to another member, pass that person as owner_person."
 
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(220, 180) 'owner_person'
-    $ifPersonBad = Build-If 'Person invalid?' @(440, 180) `
+    $resPerson = Build-ResolvePerson 'Resolve Person' @(220, -200) 'owner_person'
+    $ifPersonBad = Build-If 'Person invalid?' @(440, -200) `
         "={{ !!`$('Start').item.json.owner_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-    $errPerson = Build-ToolError 'Person unresolved' @(660, 320) `
+    $errPerson = Build-ToolError 'Person unresolved' @(660, -300) `
         "=The person '{{ `$('Start').item.json.owner_person }}' could not be uniquely resolved. Ask which household member, or leave empty for a household contact."
 
     $S  = "`$('Start').item.json"
@@ -66,20 +68,22 @@ function Build-EstateCreateContact {
         'Dry run = estate.fn_create_contact mit denselben Werten, immer zurückgerollt. ok:false (z. B. Pflichtfeld fehlt, Person nicht erwachsen/berechtigt) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 300 400
     $stickyFn = Build-Sticky 'create_ + adults_only-Backstop' @(1980, -280) `
         'estate.fn_create_contact (atomar, 1 INSERT)' `
-        'Pflicht-Dubletten-Node blockt EXAKT gleichen Name+Rolle VOR dem Gate; mehrere Kontakte je Rolle sind legitim (kein UNIQUE auf role — zwei Vertrauenspersonen mit verschiedenen Namen sind ok). estate.fn_create_contact schreibt atomar; adults_only-DB-Backstop. updated_at pflegt der Touch-Trigger.' 240 520
+        'Pflicht-Dubletten-Node blockt gleichen Name+Rolle derselben Person (leer = Haushalt) VOR dem Gate; mehrere Kontakte je Rolle sind legitim (kein UNIQUE auf role — zwei Vertrauenspersonen mit verschiedenen Namen sind ok). estate.fn_create_contact schreibt atomar; adults_only-DB-Backstop. updated_at pflegt der Touch-Trigger.' 240 520
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @(
                $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    # clone-lint: ok nur Knotenliste und Verdrahtung der create_-Werkzeuge, keine Logik
     $conns = [ordered]@{
-        'Start'                   = @{ main = @( ,@( E 'Check duplicate' ) ) }
+        'Start'                   = @{ main = @( ,@( E 'Resolve Person' ) ) }
         'Check duplicate'         = @{ main = @( ,@( E 'Contact exists?' ) ) }
         'Contact exists?'         = @{ main = @(
             @( E 'Contact exists' ),
-            @( E 'Resolve Person' )
+            @( E 'Dry run' )
         ) }
+        # clone-lint: ok nur die Verdrahtung der create_-Werkzeuge, keine Logik
         'Resolve Person'          = @{ main = @( ,@( E 'Person invalid?' ) ) }
         'Person invalid?'         = @{ main = @(
             @( E 'Person unresolved' ),
-            @( E 'Dry run' )
+            @( E 'Check duplicate' )
         ) }
         'Dry run'                 = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'             = @{ main = @(

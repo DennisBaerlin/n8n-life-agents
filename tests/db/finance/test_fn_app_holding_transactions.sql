@@ -49,6 +49,11 @@ BEGIN
     RAISE EXCEPTION 'FAIL [1f] 5 Buchungen -> alle 5 ohne „aeltere", got %', v; END IF;
   RAISE NOTICE 'PASS [1] hoechstens 5 Zeilen: 4 neueste + „n aeltere" (14, 6), 5 Buchungen vollstaendig';
 
+  -- Stueckpreis unter einem Cent: nicht „0,00"
+  UPDATE finance.transactions SET shares = 8000 WHERE holding_id = v_h AND transaction_date = current_date - 6;
+  IF finance.fn_app_holding_transactions(v_h)->0->'label'->'params'->'price' IS DISTINCT FROM core.fn_ui_money(0.003125, 'EUR', p_unit => true) THEN
+    RAISE EXCEPTION 'FAIL [1g] Stueckpreis unter einem Cent, got %', finance.fn_app_holding_transactions(v_h)->0; END IF;
+
   -- ===== 2) Verkauf, Dividende, Bestandsuebernahme mit unit_price =====
   DELETE FROM finance.transactions WHERE holding_id = v_h;
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category, holding_id, shares, unit_price, group_id)

@@ -20,6 +20,7 @@ DECLARE
   v_codes text[] := ARRAY['end_date_future','pay_until_amount','goal_irregular_payments','target_missing','tool_missing'];
   v_n    int;
   v_sum  numeric;
+  v_txt  text;
 BEGIN
   INSERT INTO finance.accounts (name, account_type, currency) VALUES ('__t_hp_giro', 'cash', 'EUR') RETURNING id INTO v_giro;
   INSERT INTO finance.accounts (name, account_type, currency) VALUES ('__t_hp_cash Erika', 'cash', 'EUR') RETURNING id INTO v_c1;
@@ -135,6 +136,24 @@ BEGIN
          'schedule_unit','month','schedule_day_of_month',1,'first_payment_date','2027-04-01')));
   IF (r->>'ok')::boolean IS NOT FALSE OR r->>'code' <> 'handoff_not_enterable' OR r ? 'unsupported' THEN
     RAISE EXCEPTION 'FAIL [6 bis 0]: %', r; END IF;
+  -- Betraege als Text: dieselbe Lesart wie beim Buchen ("1.200" = 1200), im Aufruf stehen Zahlen
+  r := finance.fn_handoff_precheck(jsonb_build_object('mode','agree','kind','recurring_transfer','option','rest_once','payload', jsonb_build_object(
+         'name','Ruecklage','from_account_name','__t_hp_giro','to_account_name','__t_hp_tagesgeld','amount','1.200','until_amount','3.000,50',
+         'schedule_unit','month','schedule_day_of_month',1,'first_payment_date','2027-04-01')));
+  IF r->'calls'->0->'input'->'amount' IS DISTINCT FROM '1200'::jsonb OR (r->'calls'->1->'input'->>'amount')::numeric IS DISTINCT FROM 600.50
+     OR (r->'calls'->0->'input'->>'valid_to')::date IS DISTINCT FROM DATE '2027-05-01' THEN RAISE EXCEPTION 'FAIL [6 Text-Betraege]: %', r; END IF;
+  -- nicht lesbar: beim Vereinbaren nachfragen, nicht erst beim Eintragen
+  FOREACH v_txt IN ARRAY ARRAY['amount', 'until_amount'] LOOP
+    r := finance.fn_handoff_precheck(jsonb_build_object('mode','agree','kind','recurring_transfer','payload', jsonb_build_object(
+           'name','Ruecklage','from_account_name','__t_hp_giro','to_account_name','__t_hp_tagesgeld','amount',500,'until_amount',2000,
+           'schedule_unit','month','schedule_day_of_month',1,'first_payment_date','2027-04-01') || jsonb_build_object(v_txt, 'ca. 200')));
+    IF (r->>'ok')::boolean IS NOT FALSE OR r->>'code' IS DISTINCT FROM 'handoff_not_enterable' OR r->>'reason' NOT LIKE v_txt || ' must be a%number%' THEN
+      RAISE EXCEPTION 'FAIL [6 % nicht lesbar]: %', v_txt, r; END IF;
+  END LOOP;
+  -- ein aelteres Soll mit Text kommt beim Nachholen als Zahl zurueck
+  r := finance.fn_handoff_precheck(jsonb_build_object('mode','recheck','kind','recurring_transfer','wanted', jsonb_build_object('tool','set_recurring_payment',
+         'input', jsonb_build_object('payment_name','__t_hp_dauer','amount','1.200'))));
+  IF r->'call'->'input'->'amount' IS DISTINCT FROM '1200'::jsonb THEN RAISE EXCEPTION 'FAIL [6 recheck Text]: %', r; END IF;
   RAISE NOTICE 'PASS [6 bis Betrag]';
 
   -- 7) weitere "geht noch nicht": Sparziel mit unregelmaessiger Quelle, Sparplan mit Ende beim Anlegen, falsches Werkzeug
@@ -178,6 +197,11 @@ BEGIN
          'schedule_unit','month','first_payment_date','in 1 month','valid_to','2028-12-31')));
   IF (r->'call'->'input'->>'first_payment_date')::date IS DISTINCT FROM (core.fn_today() + interval '1 month')::date
      OR r->'call'->'input'->>'valid_to' <> '2028-12-31' THEN RAISE EXCEPTION 'FAIL [10 Datum fest]: %', r; END IF;
+  r := finance.fn_handoff_precheck(jsonb_build_object('mode','agree','kind','recurring_transfer','payload', jsonb_build_object(
+         'name','Sparen','from_account_name','__t_hp_giro','to_account_name','__t_hp_tagesgeld','amount',100,
+         'schedule_unit','month','first_payment_date','end of next june')));
+  IF (r->'call'->'input'->>'first_payment_date')::date IS DISTINCT FROM core.fn_resolve_future_date('end of next june') THEN
+    RAISE EXCEPTION 'FAIL [10 Monatsform fest]: %', r; END IF;
   -- 11) zurueckgestelltes Sparziel behaelt seinen Rhythmus im Soll; der recheck laesst es nicht als monatliches durch
   r := finance.fn_handoff_precheck(jsonb_build_object('mode','agree','kind','savings_goal','payload', jsonb_build_object(
          'goal_name','Ruecklage Q','target_amount',9000,'target_date','2030-12-31','reserve_account_name','__t_hp_tagesgeld',
@@ -248,6 +272,28 @@ BEGIN
                 '''blocked_code'', ''([a-z_]+)''', 'g') m WHERE NOT (m[1] = ANY (v_codes))) THEN
     RAISE EXCEPTION 'FAIL [9 Grund-Schluessel ausserhalb der Liste]'; END IF;
   RAISE NOTICE 'PASS [9 Schluessel-Liste]';
+END $$;
+
+-- 16) Aufteilung "bis Betrag X" wirklich eintragen: die Rest-Zahlung traegt einen eigenen Namen, sonst lehnt sie die Namenssperre ab
+DO $$
+DECLARE
+  r   jsonb;
+  c   jsonb;
+  v_d date := (date_trunc('month', core.fn_today()) + interval '2 months')::date;
+BEGIN
+  r := finance.fn_handoff_precheck(jsonb_build_object('mode','agree','kind','recurring_payment','option','rest_once','payload', jsonb_build_object(
+         'name','__t_hp_kueche','account_name','__t_hp_giro','direction','expense','amount',500,'until_amount',1200,
+         'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',v_d::text)));
+  IF jsonb_array_length(r->'calls') IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'FAIL [16 Aufrufe]: %', r; END IF;
+  FOR c IN SELECT x->'input' FROM jsonb_array_elements(r->'calls') x LOOP
+    r := finance.fn_create_recurring_payment((c - 'account_name')
+           || jsonb_build_object('account_id', (SELECT id FROM finance.accounts WHERE name = '__t_hp_giro')));
+    IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [16 eintragen]: % <- %', r, c; END IF;
+  END LOOP;
+  IF (SELECT string_agg(name || ' ' || abs(amount)::int, ', ' ORDER BY id) FROM finance.recurring_payments WHERE name LIKE '\_\_t\_hp\_kueche%')
+       IS DISTINCT FROM '__t_hp_kueche 500, __t_hp_kueche (Rest) 200' THEN
+    RAISE EXCEPTION 'FAIL [16 Namen]: %', (SELECT string_agg(name, ', ') FROM finance.recurring_payments WHERE name LIKE '\_\_t\_hp\_kueche%'); END IF;
+  RAISE NOTICE 'PASS [16 beide Teile eingetragen]';
 END $$;
 
 ROLLBACK;

@@ -12,10 +12,10 @@ DECLARE
 BEGIN
   FOR r IN
     SELECT * FROM (VALUES
-      ('savings_goal',      'already_saved',  '{"name":"__test_ivn_goal__","target_amount":"1000"}'::jsonb),
-      ('pension_statement', 'earning_points', '{"pension":"__test_ivn_pen__","projection":"100"}'::jsonb),
-      ('pension_statement', 'scenario_1pct',  '{"pension":"__test_ivn_pen__","projection":"100"}'::jsonb),
-      ('pension_statement', 'scenario_2pct',  '{"pension":"__test_ivn_pen__","projection":"100"}'::jsonb)
+      ('savings_goal',      'already_saved',  '{"name":"__test_ivn_goal__","target_amount":1000}'::jsonb),
+      ('pension_statement', 'earning_points', '{"pension":"__test_ivn_pen__","projection":100}'::jsonb),
+      ('pension_statement', 'scenario_1pct',  '{"pension":"__test_ivn_pen__","projection":100}'::jsonb),
+      ('pension_statement', 'scenario_2pct',  '{"pension":"__test_ivn_pen__","projection":100}'::jsonb)
     ) t(row_type, key, base)
   LOOP
     v_err := finance.fn_import_validate_row(gen_random_uuid(), 1, r.row_type, r.base || jsonb_build_object(r.key, 'abc'));

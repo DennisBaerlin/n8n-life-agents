@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS agent.pairing_state (
 -- Einladungs-Modell (owner-bestaetigt): additive Stage-Spalten.
 --   person_id      = Einladungs-Ziel (vorhandene family-Person). NULL beim Owner-Bootstrap (Chicken-Egg:
 --                    der Owner-Pfad loest sein unverknuepftes Skelett zur Laufzeit auf, s. fn_consume).
---                    Member-Invite setzt es beim arm -> fn_confirm bindet genau diese Person.
+--                    Member-Invite setzt es beim arm -> fn_confirm bindet genau diese Person. Ein Owner-Code fuer eine
+--                    bestimmte Hauptperson (zwei Hauptpersonen) setzt es auch -> fn_consume bindet genau diese.
 --   claimed_uid/_chat_id/_at = Stage-Zustand: das Mitglied hat den Code eingeloest (fn_claim), die
 --                    Owner-Bestaetigung (fn_confirm via callback_query) steht noch aus. claimed_uid bleibt
 --                    bewusst getrennt von telegram_user_id (sonst kollidiert das Stagen gegen den

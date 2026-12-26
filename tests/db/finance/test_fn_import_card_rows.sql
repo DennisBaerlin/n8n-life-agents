@@ -123,12 +123,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL [insurance]: %', v_r;
   END IF;
   -- Sparziel: Plan aus fn_savings_goal_funding (dieselbe Ableitung wie fn_create_savings_goal; ohne Sparplan und
-  -- Dauerauftrag = fn_savings_rate_schedule); keine Person genannt -> Inhaber des (batch-internen) Spartopfs,
+  -- Dauerauftrag = fn_savings_rate_schedule ab dem heute genannten Stand des neuen Topfs); keine Person genannt -> Inhaber des (batch-internen) Spartopfs,
   -- wie fn_create_savings_goal beim Write (fn_default_beneficiary)
   v_r := v_rows->5;
   IF (v_r->'x'->'schedule'->>'ok')::boolean IS DISTINCT FROM true
      OR v_r->'x'->'schedule'->'monthly_rate' IS DISTINCT FROM finance.fn_savings_rate_schedule(v_r->'p')->'monthly_rate'
-     OR v_r->'x'->'schedule'->'target_date' IS DISTINCT FROM finance.fn_savings_rate_schedule(v_r->'p')->'target_date'
+     OR v_r->'x'->'schedule'->'target_date' IS DISTINCT FROM finance.fn_savings_rate_schedule(v_r->'p' || jsonb_build_object('count_from', CURRENT_DATE))->'target_date'
      OR v_r->'x'->'schedule'->'first_payment_date' IS DISTINCT FROM finance.fn_savings_rate_schedule(v_r->'p')->'first_payment_date'
      OR v_r->'x'->>'person' IS DISTINCT FROM 'Icra Kartentest' THEN
     RAISE EXCEPTION 'FAIL [savings_goal]: %', v_r;
@@ -167,5 +167,53 @@ BEGIN
   RAISE NOTICE 'PASS fn_import_card_rows [leerer Batch -> []]';
 END;
 $$;
+
+-- ---------- Karte = Write mit neuen Konten im selben Import: Rate ab dem Kontostand, Fremdwaehrung schon als Zeilenfehler ----------
+DO $$
+DECLARE
+  T DATE := core.fn_today(); m DATE := date_trunc('month', core.fn_today())::date;
+  v_res JSONB; v_batch UUID; v_card JSONB; v_rate NUMERIC; v_date DATE; v_days INT; v_err TEXT;
+BEGIN
+  INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
+  INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of) VALUES ('EUR', 'CHF', 0.80, T - 40) ON CONFLICT DO NOTHING;
+  -- Kontostand von heute bzw. von vor 3 Tagen (dann zaehlt ab dem Folgetag); Ziel mit Datum bzw. mit Rate; Topf in CHF mit Startbestand
+  FOREACH v_days IN ARRAY ARRAY[0, 3] LOOP
+    v_res := finance.fn_import_stage(jsonb_build_object('rows', jsonb_build_array(
+      jsonb_build_object('entity_type','account','name','__icw Giro '||v_days,'account_type','cash','opening_balance',5000,'opening_balance_date',(T - v_days)::text),
+      jsonb_build_object('entity_type','account','name','__icw Topf '||v_days,'account_type','cash','opening_balance',800,'opening_balance_date',(T - v_days)::text),
+      jsonb_build_object('entity_type','account','name','__icw CHF '||v_days,'account_type','cash','currency','CHF','opening_balance',800,'opening_balance_date',(T - v_days)::text),
+      jsonb_build_object('entity_type','savings_goal','name','__icw A '||v_days,'target_amount',2000,'target_date',(m + interval '10 months')::date::text,
+                         'account','__icw Giro '||v_days,'reserve_account','__icw Topf '||v_days,'first_payment_date',(m - interval '5 months')::date::text),
+      jsonb_build_object('entity_type','savings_goal','name','__icw B '||v_days,'target_amount',2100,'monthly_savings_rate',200,
+                         'account','__icw Giro '||v_days,'reserve_account','__icw Topf '||v_days,'first_payment_date',(m - interval '5 months')::date::text),
+      jsonb_build_object('entity_type','savings_goal','name','__icw C '||v_days,'target_amount',2200,'target_date',(m + interval '10 months')::date::text,'already_saved',400,
+                         'account','__icw Giro '||v_days,'reserve_account','__icw CHF '||v_days,'first_payment_date',(m - interval '5 months')::date::text))));
+    IF (v_res->>'valid')::int IS DISTINCT FROM 6 THEN RAISE EXCEPTION 'SETUP FAIL [import %]: % %', v_days, v_res,
+      (SELECT string_agg(validation_error, ' | ') FROM finance.import_staging WHERE batch_id = (v_res->>'batch_id')::uuid); END IF;
+    v_batch := (v_res->>'batch_id')::uuid;
+    v_card := finance.fn_import_card_rows(v_batch);
+    v_res := finance.fn_import_bundle(jsonb_build_object('batch_id', v_batch));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [commit %]: %', v_days, v_res; END IF;
+    FOR v_err IN
+      SELECT format('%s: Karte %s bis %s, gespeichert %s bis %s', c->>'name', c->'x'->'schedule'->>'monthly_rate', c->'x'->'schedule'->>'target_date', abs(r.amount), g.target_date)
+        FROM jsonb_array_elements(v_card) c JOIN finance.savings_goals g ON g.name = c->>'name' JOIN finance.recurring_payments r ON r.id = g.recurring_payment_id
+       WHERE c->>'entity_type' = 'savings_goal'
+         AND ((c->'x'->'schedule'->>'monthly_rate')::numeric IS DISTINCT FROM abs(r.amount) OR (c->'x'->'schedule'->>'target_date')::date IS DISTINCT FROM g.target_date)
+    LOOP RAISE EXCEPTION 'FAIL [Karte = Write, Stand vor % Tagen] %', v_days, v_err; END LOOP;
+  END LOOP;
+  SELECT abs(r.amount) INTO v_rate FROM finance.savings_goals g JOIN finance.recurring_payments r ON r.id = g.recurring_payment_id WHERE g.name = '__icw A 0';
+  IF v_rate NOT IN (200, 181.82) THEN RAISE EXCEPTION 'FAIL [Rate aus kommenden Terminen]: %', v_rate; END IF;   -- 10 Termine, am Monatsersten 11
+
+  -- Abbuchung in CHF: Zeilenfehler vor der Karte, neues wie bestehendes Konto
+  v_res := finance.fn_import_stage(jsonb_build_object('rows', jsonb_build_array(
+    jsonb_build_object('entity_type','account','name','__icw Neu-CHF','account_type','cash','currency','CHF','opening_balance',800),
+    jsonb_build_object('entity_type','savings_goal','name','__icw D','target_amount',2000,'target_date',(m + interval '10 months')::date::text,'account','__icw Neu-CHF','reserve_account','__icw Topf 0'),
+    jsonb_build_object('entity_type','savings_goal','name','__icw E','target_amount',2000,'target_date',(m + interval '10 months')::date::text,'account','__icw CHF 0','reserve_account','__icw Topf 0'),
+    jsonb_build_object('entity_type','savings_goal','name','__icw F','target_amount',300,'already_saved',300,'target_date',(m + interval '10 months')::date::text,'account','__icw CHF 0','reserve_account','__icw Topf 0'))));
+  SELECT string_agg(row_no || CASE WHEN validation_error ILIKE '%EUR%' THEN '=EUR' ELSE '=' || validation_error END, ' ' ORDER BY row_no) INTO v_err
+    FROM finance.import_staging WHERE batch_id = (v_res->>'batch_id')::uuid AND status = 'invalid';
+  IF v_err IS DISTINCT FROM '2=EUR 3=EUR' THEN RAISE EXCEPTION 'FAIL [Fremdwaehrung vor der Karte]: %', v_err; END IF;
+  RAISE NOTICE 'PASS fn_import_card_rows [Sparziel: Karte = Write mit neuen Konten]';
+END $$;
 
 ROLLBACK;

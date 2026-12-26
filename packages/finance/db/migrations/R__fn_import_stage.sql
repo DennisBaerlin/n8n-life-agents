@@ -220,7 +220,7 @@ CREATE OR REPLACE FUNCTION finance.fn_import_value_fields(p_type text)
 RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
     SELECT CASE p_type
         WHEN 'account' THEN ARRAY['opening_balance','opening_balance_date']
-        WHEN 'stock_buy' THEN ARRAY['shares','price_per_share','order_fee','transaction_date']
+        WHEN 'stock_buy' THEN ARRAY['shares','price_per_share','cost_basis_total','order_fee','transaction_date']
         WHEN 'reward' THEN ARRAY['shares','transaction_date']
         WHEN 'insurance' THEN ARRAY['premium_amount','annual_premium','coverage_amount']
         WHEN 'pension' THEN ARRAY['current_value','guaranteed_monthly_pension','contribution_amount','value_updated_at']
@@ -243,6 +243,7 @@ $$;
 --   (Nachricht mit Tag, leer = heute; sonst Angebot an genau diesen Stapel und Chat, Bindung batch_id, Tag des Angebots;
 --   der gedruckte Cash-Stand eines neuen Depots, fn_offer_balance_targets; lehnt sie ab und fehlt der Tag, genuegt der
 --   genannte Betrag, heute), Betrag 0 oder leer nur den Tag (fn_stated_date).
+--   Depot-Position mit cost_basis_total: genannt sein muss der Gesamt-Einstand, nicht der daraus gerechnete price_per_share.
 --   Rueckgabe: {ok:true, offers:[Rueckgaben von fn_stated_or_offered mit offer_id], balance:{opening_balance_date,
 --   opening_balance_origin} (nur bei geprueftem Startstand; NULL-Werte = Schluessel entfaellt)} oder
 --   {ok:false, code:'value_not_stated'|'date_not_stated'|'balance_not_stated', field, name, reason}. Liest nur.
@@ -285,6 +286,7 @@ BEGIN
     END IF;
     FOREACH v_field IN ARRAY finance.fn_import_value_fields(p_type) LOOP
         CONTINUE WHEN p_type = 'account' AND v_field IN ('opening_balance', 'opening_balance_date');
+        CONTINUE WHEN v_field = 'price_per_share' AND p_values ? 'cost_basis_total';   -- gerechnet, genannt ist der Gesamt-Einstand
         v_raw := NULLIF(trim(COALESCE(p_values->>v_field, '')), '');
         CONTINUE WHEN v_raw IS NULL;
         IF v_field ~ '_(date|at)$' THEN

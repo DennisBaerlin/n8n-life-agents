@@ -13,7 +13,8 @@
 --   (Feiertag, Wochenende) und naeher daran als jeder offene, gebuchte und beim Abgleich uebersprungene. Genannt wird nur der naechste.
 --   Eingabe jsonb: savings_plan_name; execution_date (optional, ISO oder relativ: vom Nutzer genannter Kauftag). Mit ihm gilt der
 --   naechstliegende offene statt des fruehesten Termins; liegt er naeher an einem uebersprungenen oder gebuchten (Kauf ein
---   zweites Mal gemeldet), wird kein offener still genommen. Bei gleichem Abstand gewinnt der offene.
+--   zweites Mal gemeldet), wird kein offener still genommen. Bei gleichem Abstand gewinnt der offene. Ein Termin, dessen Kauf ein spaeterer
+--   Split sperrt (fn_savings_kept_open), kommt ohne execution_date erst nach allen anderen offenen: Buchen laesst er sich noch nicht.
 --   RUECKGABE: {ok:true, savings_plan_id, symbol, security_name, due_date, recurring_payment_id, plan_amount (>0),
 --   settlement_account_id, currency (des Verrechnungskontos)} | {ok:false, reason, code?} (nicht gefunden, mehrdeutig,
 --   nicht aktiv, kein offenes Vorkommen: reason nennt die naechste Faelligkeit, code 'invalid_date'). code 'occurrence_booked'
@@ -66,13 +67,14 @@ BEGIN
     v_chain := ARRAY(SELECT finance.fn_recurring_lineage(v_plan.recurring_payment_id));
 
     -- pausiert -> leere Zeile; first_due = der ohne execution_date genommene Termin
-    SELECT o.due_date, min(o.due_date) OVER () AS first_due, o.recurring_payment_id, abs(rp.amount) AS plan_amount, rp.account_id, a.currency
+    SELECT o.due_date, first_value(o.due_date) OVER (ORDER BY k.kept, o.due_date, o.recurring_payment_id) AS first_due, o.recurring_payment_id, abs(rp.amount) AS plan_amount, rp.account_id, a.currency
     INTO v_occ
     FROM finance.fn_recurring_due_open(CURRENT_DATE) o
     JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id
     JOIN finance.accounts a ON a.id = rp.account_id
+    CROSS JOIN LATERAL (SELECT finance.fn_savings_kept_open(o.recurring_payment_id, o.due_date, core.fn_today()) AS kept) k
     WHERE o.recurring_payment_id = ANY(v_chain) AND v_plan.status = 'active'
-    ORDER BY abs(o.due_date - v_day), o.due_date, o.recurring_payment_id
+    ORDER BY abs(o.due_date - v_day), k.kept, o.due_date, o.recurring_payment_id
     LIMIT 1;
 
     SELECT t.recurring_due_date INTO v_dup

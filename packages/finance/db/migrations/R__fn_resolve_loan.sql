@@ -9,6 +9,8 @@
 --   Rueckgabe: TABLE(loan_id, loan_account_id, debit_account_id, monthly_annuity, hit_count, candidates);
 --   die Ids nur bei genau einem Treffer. candidates: [{loan_id, name, lender, status, monthly_annuity}] (Schluessel
 --   loan_id = id der anderen fn_resolve_*).
+-- fn_resolve_open_loan (unten): fuer das Buchen einer Rate. Erst die aktiven, sonst die uebrigen offenen Kredite
+--   (fn_loan_is_outstanding, also pausierte); ein getilgter gleichen Namens zaehlt nie mit.
 -- ============================================================
 -- Alte 1-Arg-Signatur droppen: die neue (TEXT, BOOLEAN DEFAULT TRUE) ist sonst ein zweiter
 -- Overload und ein 1-Arg-Aufruf wird mehrdeutig ("function is not unique").
@@ -68,4 +70,30 @@ BEGIN
             COALESCE(v_cand, '[]'::jsonb);
     END IF;
 END;
+$$;
+
+CREATE OR REPLACE FUNCTION finance.fn_resolve_open_loan(p_name text)
+RETURNS TABLE (
+    loan_id           int,
+    loan_account_id   int,
+    debit_account_id  int,
+    hit_count         int,
+    candidates        jsonb
+) LANGUAGE sql STABLE AS $$
+    WITH named AS (   -- getilgte fallen vor der Namensstufe weg: sonst verdeckt ein genauer getilgter Name den offenen in anderer Schreibweise
+        SELECT l.*, (l.status = 'active') AS is_active, finance.fn_name_matches(l.name, p_name, TRUE) AS is_exact
+        FROM finance.loans l
+        WHERE finance.fn_loan_is_outstanding(l.status) AND finance.fn_name_matches(l.name, p_name, FALSE)
+    ), hits AS (      -- aktive vor den uebrigen, darin die genaue Schreibweise vor jeder anderen
+        SELECT n.* FROM named n
+        WHERE (n.is_active, n.is_exact) = (SELECT m.is_active, m.is_exact FROM named m ORDER BY m.is_active DESC, m.is_exact DESC LIMIT 1)
+    ), one AS (
+        SELECT h.* FROM hits h WHERE (SELECT count(*) FROM hits) = 1
+    )
+    SELECT (SELECT o.id FROM one o), (SELECT o.loan_account_id FROM one o), (SELECT o.debit_account_id FROM one o),
+           (SELECT count(*)::int FROM hits),
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('loan_id', h.id, 'name', h.name, 'lender', h.lender, 'status', h.status,
+                                'monthly_annuity', (SELECT abs(r.amount) FROM finance.recurring_payments r
+                                                    WHERE r.id = finance.fn_recurring_current(h.recurring_payment_id, current_date))) ORDER BY h.id)
+                     FROM hits h), '[]'::jsonb);
 $$;

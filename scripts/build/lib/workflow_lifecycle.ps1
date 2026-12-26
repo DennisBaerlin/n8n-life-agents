@@ -294,6 +294,14 @@ function Add-WfTagPrefix([string]$Value, [string]$Tag) {
     if ($Value.StartsWith($Tag)) { return $Value }
     return $Tag + $Value
 }
+# Sprachregel als letzter Abschnitt jedes Agenten-Prompts, hinter allem, was die Defs anhaengen (Beratungsstand, Runtime flags,
+# Uebergabe-Ziele): Sie steht auch in global_instructions, dort liegen aber viele deutsche Beispiele und Daten dahinter.
+# Fester Text ohne Datum, das Prompt-Caching bleibt. workflow_lint prueft das Ende.
+$script:ReplyLanguageRule = "`n`n## Language of your reply`n`nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies."
+function Add-ReplyLanguageRule([string]$Value) {
+    if ($Value.EndsWith($script:ReplyLanguageRule)) { return $Value }
+    return $Value + $script:ReplyLanguageRule
+}
 function Add-LlmWorkflowTag {
     param([Parameter(Mandatory)]$Workflow, [Parameter(Mandatory)][string]$Name)
     $nodes = @(Get-WfProp $Workflow 'nodes')
@@ -334,7 +342,7 @@ function Add-LlmWorkflowTag {
                 # Ohne eigene systemMessage nimmt n8n seinen Standardtext — die Kennzeile davor wuerde ihn ersetzen
                 # (Verhaltensaenderung) -> Bau-Fehler statt still geaenderter Prompt.
                 if ([string]::IsNullOrEmpty($sm)) { throw "Add-LlmWorkflowTag: '$Name' / Agent '$rn' hat keine options.systemMessage — explizit setzen (die Kennzeile braucht eine eigene System-Nachricht)." }
-                Set-WfProp $opt 'systemMessage' (Add-WfTagPrefix $sm $tag)
+                Set-WfProp $opt 'systemMessage' (Add-ReplyLanguageRule (Add-WfTagPrefix $sm $tag))
             }
             '@n8n/n8n-nodes-langchain.chainLlm' {
                 # Basic LLM Chain: System-Nachricht = messages.messageValues (Typ SystemMessagePromptTemplate). Gibt es

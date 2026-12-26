@@ -27,7 +27,7 @@ $$;
 DO $$
 DECLARE
   t date := core.fn_today();
-  v_giro int; a int; b int; c int; d int; e int; f int; g int; h int; v_r jsonb; v_ids int[];
+  v_giro int; a int; b int; c int; d int; e int; f int; g int; h int; v_r jsonb; v_ids int[]; v_open date;
 BEGIN
   INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
   VALUES ('family', 'loan_end fixture', NULL, 'lazy', E'## fam',
@@ -55,9 +55,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL [1a] Fenster: % / %', finance.fn_loan_end_due(a, t), finance.fn_loan_end_due(b, t); END IF;
   v_r := finance.fn_loan_runoff(a, t);
   IF finance.fn_loan_end_due(a, (v_r->>'last_due')::date) IS NULL THEN RAISE EXCEPTION 'FAIL [1b] letzte Rate heute (full)'; END IF;
-  IF finance.fn_loan_end_due(a, ((v_r->>'last_due')::date - interval '2 months')::date) IS NULL THEN
+  -- erster Tag, von dem aus zwei Monate bis zur letzten Rate reichen (31.01. minus 2 Monate waere der 30.11., plus 2 Monate nur der 30.01.)
+  v_open := (SELECT min(x)::date FROM generate_series((v_r->>'last_due')::date - 65, (v_r->>'last_due')::date, interval '1 day') x
+              WHERE (x + interval '2 months')::date >= (v_r->>'last_due')::date);
+  IF finance.fn_loan_end_due(a, v_open) IS NULL THEN
     RAISE EXCEPTION 'FAIL [1c] Grenze heute + 2 Monate'; END IF;
-  IF finance.fn_loan_end_due(a, ((v_r->>'last_due')::date - interval '2 months')::date - 1) IS NOT NULL THEN
+  IF finance.fn_loan_end_due(a, v_open - 1) IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [1d] einen Tag vor dem Fenster'; END IF;
   c := pg_temp.loan('__le_c__', v_giro, 10000, 100, t + 5, NULL, t + 20, NULL, 2);
   IF finance.fn_loan_end_due(c, t) IS NULL THEN RAISE EXCEPTION 'FAIL [1e] Schlussrate ohne Zinsbindung im Fenster'; END IF;

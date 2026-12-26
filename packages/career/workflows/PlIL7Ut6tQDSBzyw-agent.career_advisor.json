@@ -403,7 +403,7 @@
         "promptType": "define",
         "text": "={{ $json.task }}",
         "options": {
-          "systemMessage": "=<<la-wf:agent.career_advisor>>\n{{ $json.system_prompt }}",
+          "systemMessage": "=<<la-wf:agent.career_advisor>>\n{{ $json.system_prompt }}\n\n## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies.",
           "maxIterations": 12
         }
       },
@@ -517,7 +517,7 @@
     {
       "parameters": {
         "descriptionType": "manual",
-        "toolDescription": "Read your own job matches (the weekday scan + forwarded postings), automatically scoped to the asking person - the 20 most recently rated first (feedback_at DESC; the first row with feedback_at is the most-recently-rated match), then newest. Returns id, source, title, employer, location, url, score, is_serendipity, status, feedback_at, created_at. Takes NO arguments - it is scoped to the current user for you.",
+        "toolDescription": "Read your own job matches (the weekday scan + forwarded postings), automatically scoped to the asking person - up to 20, alternating rated (feedback_at set), forwarded and new unrated ones, newest first per group; the first row with feedback_at is the most-recently-rated match. Returns id, source, title, employer, location, url, score, is_serendipity, status, feedback_at, created_at. Takes NO arguments - it is scoped to the current user for you.",
         "operation": "executeQuery",
         "query": "=SELECT id, source, title, employer, location, url, score, is_serendipity, status, feedback_at, created_at FROM career.fn_read_job_matches(($1::jsonb)->>'chat_id', 20);",
         "options": {

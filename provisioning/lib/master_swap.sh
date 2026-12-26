@@ -24,12 +24,13 @@ _swap_set() { env_upsert "$SWAP_STATE" "$1" "$2"; }
 
 # _swap_write_stack_env <ziel-datei> <master-image> — die Interpolations-Werte dieses master (Umgebung) fuer den Helfer,
 #   LA_MASTER_IMAGE auf das Ziel. docker-Env-Datei = KEY=wert roh; ein Zeilenumbruch im Wert waere nicht darstellbar.
+#   same = Zusatz der Meldung, vom Aufrufer (master_swap_begin).
 _swap_write_stack_env() {
   local out="$1" img="$2" v val
   ( umask 077; : > "$out" )
   for v in $LA_STACK_VARS; do
     if [ "$v" = LA_MASTER_IMAGE ]; then val="$img"; else val="${!v:-}"; fi
-    case "$val" in *$'\n'*|*$'\r'*) die "Wert von ${v} enthält einen Zeilenumbruch — master-Wechsel abgebrochen, nichts geändert." ;; esac
+    case "$val" in *$'\n'*|*$'\r'*) die "Wert von ${v} enthält einen Zeilenumbruch — master-Wechsel abgebrochen${same}." ;; esac
     [ -n "$val" ] && printf '%s=%s\n' "$v" "$val" >> "$out"
   done
   chmod 0600 "$out"
@@ -37,16 +38,18 @@ _swap_write_stack_env() {
 
 # master_swap_begin <tag> <compose-datei> <ziel-image> [update|rollback] — <compose-datei> = die (gepruefte) compose.yml des
 #   Ziel-Stands (Update: aus dem Release; Rueckweg: die vorherige aus dem Merkzettel). Rolle 1 (siehe Kopf). Kehrt mit
-#   rc 0 zurueck, sobald der Helfer laeuft; der Aufrufer endet dann (der master wird gleich ersetzt). Jeder Fehler davor = die, nichts geaendert.
+#   rc 0 zurueck, sobald der Helfer laeuft; der Aufrufer endet dann (der master wird gleich ersetzt). Jeder Fehler davor = die, das
+#   laufende System bleibt. "Nichts geaendert" sagt nur das Update: Beim Rueckweg sind die Daten schon getauscht, den Stand nennt _rb_trap.
 master_swap_begin() {
-  local tag="$1" cf="$2" target="$3" mode="${4:-update}" from="${LA_MASTER_IMAGE:-}" phase
-  [ -n "$from" ] || die "LA_MASTER_IMAGE fehlt im master — Wechsel abgebrochen, nichts geändert."
+  local tag="$1" cf="$2" target="$3" mode="${4:-update}" from="${LA_MASTER_IMAGE:-}" phase same=', nichts geändert' same_end=' — Update abgebrochen, es wurde nichts geändert' again=' Nichts geändert.'
+  if [ "$mode" = rollback ]; then same=''; same_end=''; again=''; fi
+  [ -n "$from" ] || die "LA_MASTER_IMAGE fehlt im master — Wechsel abgebrochen${same}."
   # Gegensperre zum Kern (lib/stack_core.sh sc_lock): legt er gerade den Verbund an oder entfernt ihn, wartet das Update.
   if rt_core_changing; then
-    die_because locked "Gerade wird der Assistent eingerichtet oder entfernt — danach erneut versuchen. Nichts geändert."
+    die_because locked "Gerade wird der Assistent eingerichtet oder entfernt — danach erneut versuchen.${again}"
   fi
   # Dieselbe Sperre wie jedes Update (der Chat-Runner haelt sie schon): kein Tick schaut dazwischen.
-  update_lock_acquire 30 || die_because locked "Gerade läuft ein Update oder eine Einrichtung — danach erneut versuchen. Nichts geändert."
+  update_lock_acquire 30 || die_because locked "Gerade läuft ein Update oder eine Einrichtung — danach erneut versuchen.${again}"
   if [ -f "$SWAP_STATE" ]; then
     phase="$(_swap_get PHASE)"
     die_because locked "Ein früherer master-Wechsel ist noch offen (Phase ${phase:-?}) — er wird beim nächsten Tick abgeschlossen; danach erneut versuchen."
@@ -62,7 +65,7 @@ master_swap_begin() {
   result_set stage download   # Schritt-Code wie das Laden des Release (core.fn_update_report kennt ihn)
   log "Neues Programm-Paket für ${tag} bereitlegen (${target}) ..."
   rt_image_ensure "$cf" "$target" \
-    || die_because net "Das Programm-Paket ${target} ließ sich nicht laden — Update abgebrochen, es wurde nichts geändert."
+    || die_because net "Das Programm-Paket ${target} ließ sich nicht laden${same_end}."
   if [ "$mode" = update ]; then rt_target_precheck "$cf" "$target"; fi   # Rueckweg: der vorherige Stand lief schon hier
   # Den Ausgang als eigenes Abbild merken: scheitert das Update frueh, findet eine Wiederholung das Programm der installierten
   # Version nur noch ueber diese Liste (rt_master_image_by_tag).
@@ -92,8 +95,8 @@ master_swap_begin() {
   ) || rc=$?
   case "$rc" in
     0) ;;
-    3) die_because locked "Gerade wird der Assistent eingerichtet oder entfernt — danach erneut versuchen. Nichts geändert." ;;
-    *) die "Der Helfer für den master-Wechsel ließ sich nicht starten — Update abgebrochen, es wurde nichts geändert." ;;
+    3) die_because locked "Gerade wird der Assistent eingerichtet oder entfernt — danach erneut versuchen.${again}" ;;
+    *) die "Der Helfer für den master-Wechsel ließ sich nicht starten${same_end}." ;;
   esac
   result_set status handoff
   ok "Übergabe an den Helfer: der master wird auf ${tag} gewechselt; das Update läuft danach im neuen master weiter (docker logs $(rt_master_container))."

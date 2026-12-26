@@ -539,10 +539,12 @@ BEGIN
   v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'terminal', true))->>'text';
   IF position('HELD Schluessel OFFEN' IN v_txt) = 0 OR position('(V ' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18e wartet bei offenem Update]: %', v_txt; END IF;
 
-  -- 18f ohne Sicherung ein eigener Satz, nie ein Pfad
+  -- 18f Sagt der Lauf, dass es keine Sicherung gibt (backup leer): ein eigener Satz, nie ein Pfad. Ohne Angabe ist nichts bekannt: kein Satz.
   UPDATE core.update_requests SET outcome = 'interrupted', changed = NULL, report_params = NULL WHERE id = v_id;
-  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', ''))->>'text';
   IF position('INT OHNE' IN v_txt) = 0 OR position('unter' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18f ohne Sicherung]: %', v_txt; END IF;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  IF position(E'INT\n' IN v_txt) = 0 OR position('OHNE' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18f Sicherung unbekannt]: %', v_txt; END IF;
   -- Sicherung da, aber `rollback` kann nicht laufen (can_rb): kein Rueckweg-Schritt, und nie "keine Sicherung"
   v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '/b.gpg', 'can_rb', FALSE))->>'text';
   IF position('INT unter /b.gpg' IN v_txt) = 0 OR position('RB ' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18f Rueckweg geht nicht]: %', v_txt; END IF;

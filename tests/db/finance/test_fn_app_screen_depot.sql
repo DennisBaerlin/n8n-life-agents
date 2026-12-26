@@ -477,6 +477,51 @@ BEGIN
   RAISE NOTICE 'PASS [7] Depots der Kinder: eine Zeile je Depot, Vermoegen-Wert, Pillen zuerst, Rendite + Positionen im Aufklappen, Summe ab zwei ohne gap, keine Geschwister';
 
 
+  -- ===== 9) Nach einem Split: „Kurs folgt", alle Summen mit dem letzten bekannten Wert; Kurs unter einem Cent =====
+  DECLARE
+    v_d int; v_s int; v_c int; v_kd int;
+    T date := core.fn_today();
+  BEGIN
+    INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id)
+      VALUES ('__apdp_split__', 'stocks_depot', 'EUR', 'active', v_giro) RETURNING id INTO v_d;
+    INSERT INTO finance.depot_holdings (account_id, isin, symbol, name, shares, average_purchase_price, currency)
+      VALUES (v_d, NULL, 'APDPCO', '__apdp_cent__', 1000, 0.00312, 'EUR') RETURNING id INTO v_c;
+    v_s := (finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_d, 'settlement_id', v_giro, 'isin', 'DE000TESTAA1', 'symbol', 'APDPS', 'name', '__apdp_split_ag__',
+             'shares', '10', 'price_per_share', '90', 'price_currency_confirmed', true, 'transaction_date', (T - 100)::text))->>'holding_id')::int;
+    INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) VALUES ('APDPS', 100, 'EUR', T - 2, 'yahoo'), ('APDPCO', 0.00412, 'EUR', T, 'yahoo');
+    PERFORM finance.fn_book_corporate_action(jsonb_build_object('holding_id', v_s, 'kind', 'split', 'ratio_new', '10', 'ratio_old', '1', 'action_date', (T - 1)::text));
+    v := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner', 'params', '{}'::jsonb));
+    SELECT s INTO v_sec FROM jsonb_array_elements(v->'sections') s
+     WHERE s->'title'->>'value' = 'finance.app.depot.section' AND s->'title'->'params'->'name'->>'name' = '__apdp_split__';
+    v_it := v_sec->'items'->0;
+    IF v_it->>'label' <> '__apdp_split_ag__' OR v_it->'value' IS DISTINCT FROM core.fn_ui_money(1000, 'EUR') OR (v_it->>'gap')::boolean
+       OR v_it->'pill' IS DISTINCT FROM jsonb_build_object('state', 'neutral', 'icon', 'clock', 'text', core.fn_ui_tpl('finance.app.depot.price_follows'))
+       OR jsonb_typeof(v_it->'trend') <> 'null'
+       OR v_it->'details'->0 IS DISTINCT FROM jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.i_price_follows'), 'value', NULL, 'kind', 'info')
+       OR v_it->'details'->1->'value' <> core.fn_ui_tpl('finance.app.depot.d_holding_shares', jsonb_build_object('shares', core.fn_ui_num(100, 0))) THEN
+      RAISE EXCEPTION 'FAIL [9a] Split: letzter Wert, „Kurs folgt", kein Gewinn, 100 Stueck, got %', v_it; END IF;
+    IF v_sec->'value' IS DISTINCT FROM core.fn_ui_money(1004.12, 'EUR') THEN
+      RAISE EXCEPTION 'FAIL [9b] Depot-Summe mit dem letzten Wert, got %', v_sec->'value'; END IF;
+    v_it := v_sec->'items'->1;
+    IF v_it->'details'->0->'value'->'params'->'price' IS DISTINCT FROM core.fn_ui_money(0.00412, 'EUR', p_unit => true)
+       OR v_it->'details'->1->'value' IS DISTINCT FROM core.fn_ui_money(0.00312, 'EUR', p_unit => true) THEN
+      RAISE EXCEPTION 'FAIL [9c] Kurs und Kaufkurs unter einem Cent, got %', v_it->'details'; END IF;
+    -- alle Kurse da bis auf den nach dem Split: der Depotwert ist keine Luecke mehr
+    DELETE FROM finance.depot_holdings h WHERE h.id NOT IN (v_s, v_c) AND NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.holding_id = h.id);
+    UPDATE finance.accounts a SET owner_person_id = 'apdp_partner' WHERE a.id = v_d;
+    v := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner', 'params', '{}'::jsonb));
+    IF EXISTS (SELECT 1 FROM finance.depot_holdings_overview o WHERE o.shares > 0 AND o.sum_value_eur IS NULL) THEN RAISE EXCEPTION 'FAIL [9d Aufbau]'; END IF;
+    IF (v->'hero'->>'gap')::boolean THEN RAISE EXCEPTION 'FAIL [9d] Depotwert als Luecke, got %', v->'hero'; END IF;
+    -- dasselbe Depot bei einem Kind: eine Zeile mit Wert und Pille
+    UPDATE finance.accounts a SET owner_person_id = 'apdp_kid' WHERE a.id = v_d;
+    v := finance.fn_app_screen_depot(jsonb_build_object('person_id', 'apdp_owner', 'params', '{}'::jsonb));
+    SELECT i INTO v_it FROM jsonb_path_query(v, 'strict $.sections[*].items[*]') i WHERE i->'label'->>'name' = '__apdp_split__';
+    IF v_it->'value' IS DISTINCT FROM core.fn_ui_money(1004.12, 'EUR') OR (v_it->>'gap')::boolean
+       OR v_it->'pill'->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.app.depot.price_follows') THEN
+      RAISE EXCEPTION 'FAIL [9e] Kinder-Depot nach dem Split, got %', v_it; END IF;
+    RAISE NOTICE 'PASS [9] nach einem Split „Kurs folgt" mit letztem Wert in Position, Depot und Depotwert; Kurse unter einem Cent';
+  END;
+
   -- ===== 5) Muell =====
   IF finance.fn_app_screen_depot('{}') <> '{"ok":false,"code":"bad_request"}'::jsonb
      OR finance.fn_app_screen_depot('[1]') <> '{"ok":false,"code":"bad_request"}'::jsonb

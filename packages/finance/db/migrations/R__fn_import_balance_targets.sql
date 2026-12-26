@@ -41,10 +41,7 @@ BEGIN
         v_err := NULL; v_code := NULL; v_acct := NULL; v_bal := NULL; v_date := NULL; v_depot_id := NULL;
 
         -- Betrag (Zahl oder deutsche Schreibweise "1.234,56") und Druckdatum
-        BEGIN
-            v_bal := CASE WHEN jsonb_typeof(v_row->'balance') = 'number' THEN (v_row->>'balance')::numeric
-                          ELSE NULLIF(finance.fn_parse_de_numeric(v_row->>'balance', true), '')::numeric END;
-        EXCEPTION WHEN OTHERS THEN v_bal := NULL; END;
+        v_bal := finance.fn_parse_numeric_or_null(v_row, 'balance', true);
         BEGIN
             v_date := NULLIF(v_row->>'balance_date', '')::date;
         EXCEPTION WHEN OTHERS THEN v_date := NULL; END;

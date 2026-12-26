@@ -553,3 +553,33 @@ BEGIN
     RAISE NOTICE 'PASS [V1-V2] Ausbuchung ohne Stueckzahl';
 END $$;
 ROLLBACK;
+
+-- Alle Papiere der Datei fallen ohne Frage weg: das Depot kommt trotzdem, sonst liessen sie sich nirgends nachtragen.
+-- Eine Stueck-Zeile ohne Stueckzahl und ohne Papier: genannt statt gefragt, eine Frage dazu koennte niemand beantworten.
+BEGIN;
+DO $$
+DECLARE
+    v_chat TEXT := '990000121';
+    v_hdr  JSONB := '["datetime","date","account_type","category","type","asset_class","name","symbol","shares","price","amount","fee","tax","currency","original_amount","original_currency","fx_rate","description","transaction_id","counterparty_name","counterparty_iban","payment_reference","mcc_code"]';
+    v_tbl  JSONB;
+    v_r    JSONB;
+    v_d    TEXT := (core.fn_today() - 100)::text;
+BEGIN
+    v_tbl := jsonb_build_object('rows', jsonb_build_array(v_hdr,
+        jsonb_build_array(v_d || 'T10:00:00Z', v_d, 'DEFAULT', 'TRADING', 'BUY', 'STOCK', 'Ausgebucht AG', 'DE00TESTWOF1', '4', '', '-40.00', '', '', 'EUR', '', '', '', '', 'w-1', '', '', '', ''),
+        jsonb_build_array(v_d || 'T11:00:00Z', v_d, 'DEFAULT', 'CORPORATE_ACTION', 'WRITE_OFF', 'STOCK', 'Ausgebucht AG', 'DE00TESTWOF1', '', '', '', '', '', 'EUR', '', '', '', '', 'w-2', '', '', '', '')));
+    PERFORM finance.fn_setup_begin(jsonb_build_object('chat_id', v_chat, 'file_id', 'fcw', 'table', v_tbl));
+    v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl, 'question_key', 'current_balance', 'answer', '500'));
+    PERFORM finance.fn_create_account(v_r->'card'->'params');
+    v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl));
+    IF v_r->>'phase' IS DISTINCT FROM 'depot' THEN RAISE EXCEPTION 'FAIL [W1 Depot auch ohne sichere Position]: %', v_r; END IF;
+
+    v_r := finance.fn_setup_effective_rows(jsonb_build_array(
+        jsonb_build_object('row_no', 2, 'date', v_d, 'kind', 'unknown', 'category', 'TRADING', 'type', 'BUY'),
+        jsonb_build_object('row_no', 3, 'date', v_d, 'kind', 'unknown', 'category', 'DELIVERY', 'type', 'FREE_RECEIPT', 'name', 'Gratis AG')), '{}', core.fn_today());
+    IF (SELECT string_agg(o->>'name', ' ') FROM jsonb_array_elements(v_r->'open_items') o) IS DISTINCT FROM 'Gratis AG'
+       OR (SELECT string_agg(n->>'row_type', ' ') FROM jsonb_array_elements(v_r->'notes') n WHERE n->>'type' = 'left_out' AND n->>'name' IS NULL) IS DISTINCT FROM 'BUY' THEN
+        RAISE EXCEPTION 'FAIL [W2 Zeile ohne Papier]: %', v_r; END IF;
+    RAISE NOTICE 'PASS [W1-W2] nur Weggelassenes';
+END $$;
+ROLLBACK;

@@ -10,7 +10,7 @@
 --   Rueckgabe: Zeilen (template_key, subject_ref, phase, title, detail, due_date, hardness, legal_source,
 --   status 'open'|'not_applicable').
 --   Condition-Auswertung: NULL=immer; derived (adult_subject = Subjekt keine role='child';
---   finance_absent = finance-Paket nicht aktiv; minor_children = Haushalt hat eine role='child'); sonst
+--   finance_absent = finance-Paket nicht aktiv; minor_children = Haushalt hat eine role='child', die nicht selbst betroffen ist); sonst
 --   ein Intake-Merkmal (tenant/employed/pension_relevant/has_will/no_poa/abroad_or_work_accident): wirksam =
 --   estate.fn_case_register_flags (Register-Ableitung) || p_flags (explizite Fall-Angabe schlaegt das Register).
 --   Condition FALSE + kein fan_out -> Task als 'not_applicable' sichtbar (nicht still weg). fan_out
@@ -44,7 +44,7 @@ DECLARE
     v_flags        JSONB;
 BEGIN
     SELECT role INTO v_subject_role FROM core.fn_household_persons() WHERE person_id = p_subject;
-    SELECT EXISTS (SELECT 1 FROM core.fn_household_persons() WHERE role = 'child') INTO v_has_minor;
+    SELECT EXISTS (SELECT 1 FROM core.fn_household_persons() WHERE role = 'child' AND person_id IS DISTINCT FROM p_subject) INTO v_has_minor;   -- die betroffene Person zaehlt nicht mit
     -- Wirksame Merkmale = Register-Ableitung (estate.fn_case_register_flags), ueberstimmt von der expliziten
     -- Fall-Angabe (cases.flags = nur Nutzer-Aussagen). null im Register = unbekannt -> faellt weg (Bedingung false).
     v_flags := jsonb_strip_nulls(estate.fn_case_register_flags(p_subject)) || COALESCE(p_flags, '{}'::jsonb);

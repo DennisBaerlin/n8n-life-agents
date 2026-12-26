@@ -3,7 +3,7 @@
 --   Legt in einer Transaktion an: (1) Loan-Konto, (2) optional die Raten-Kette (recurring_payment, nur wenn
 --   monthly_annuity gesetzt), (3) Loan-Stammdaten mit FK-Link, (4) Restschuld-Eroeffnung auf dem Loan-Konto
 --   (-Restschuld), (5) optionale Auszahlungsbuchung (+original_amount) auf disbursement_account_id nur wenn dieses gesetzt
---   ist (Kreditsumme floss auf ein eigenes Konto). Eingabe als jsonb:
+--   ist (Kreditsumme floss auf ein eigenes Konto); steckt sie schon im bestaetigten Stand, bleibt er (fn_offset_confirmed_trade). Eingabe als jsonb:
 --     name, lender, borrower_person_id (Slug, NULL=Haushalt), original_amount, current_balance (aktuelle Restschuld),
 --     disbursement_date, interest_rate, interest_rate_fixed_until, term_end_date (Laufzeitende = Termin der letzten Rate;
 --     bei Schlussrate deren Termin, Betrag in notes), monthly_annuity, schedule_day_of_month (1-28 | -1 | -2),
@@ -41,7 +41,7 @@
 --   anfaengliche Tilgung; voraussichtliche Restschuld zum Zinsbindungs-/Laufzeitende bei gleichem Zins, ohne
 --   Sondertilgung), card_lines, effective {aufgeloeste Datumsfelder + first_payment_date (Anker); mit installment_count
 --   zusaetzlich installment_count, monthly_annuity, term_end_date}} | {ok:false, reason}
---   ohne Write (code invalid_date bei unaufloesbarem Datum): unlesbare Zahl (fn_resolve_numeric_inputs), Buchungstag, Zinssatz fehlt/negativ/> 4 Nachkommastellen,
+--   ohne Write (code invalid_date bei unaufloesbarem Datum; not_found bei unbekannter real_estate_id): unlesbare Zahl (fn_resolve_numeric_inputs), Buchungstag, Zinssatz fehlt/negativ/> 4 Nachkommastellen,
 --   Restschuld fehlt/<= 0/> original_amount, Betrag <= 0,
 --   Auszahlungsdatum in der Zukunft, Auszahlungskonto ohne Betrag/Datum oder bei laufendem Kredit, Laufzeitende vor
 --   Auszahlung oder vor dem Zinsbindungsende, Rate <= 0, Rate ohne first_payment_date, Rate unter dem Monatszins der
@@ -49,7 +49,8 @@
 --   Abbuchungs-/Auszahlungskonto nicht buchbar (Depot/Kredit); installment_count ungueltig, bei laufendem Kredit oder ohne
 --   original_amount, abweichendes term_end_date, genannte Rate passt ohne Zins nicht zur Anzahl; fehlen zur Anzahl erstes Ratendatum, Abbuchungskonto oder (nicht ableitbar)
 --   die Rate -> eine gemeinsame Ablehnung {code: rate_needed | installment_inputs_missing, missing: [first_payment_date, debit_account,
---   monthly_annuity]}. Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name.
+--   disbursement_date (erste Rate vor heute), monthly_annuity]}. Frischer Kredit mit erster Rate vor heute: ohne Auszahlungsdatum -> code
+--   payout_date_missing; Raten seitdem nicht mehr buchbar (aelter als das Scheduler-Fenster, bestaetigter Stand, Startbetrag) -> already_running. Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name.
 --   ok:true traegt existing_names, similar_names.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_create_loan(p jsonb)
@@ -58,13 +59,13 @@ DECLARE
     v_loan_acc INT;
     v_loan_id  INT;
     v_rp_id    INT;
-    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'original_amount', false);
-    v_current  NUMERIC  := COALESCE(finance.fn_parse_numeric_or_null(p->>'current_balance', false), v_amount);
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p, 'original_amount', true);
+    v_current  NUMERIC  := COALESCE(finance.fn_parse_numeric_or_null(p, 'current_balance', true), v_amount);
     v_disb     DATE;
-    v_irate    NUMERIC  := finance.fn_parse_numeric_or_null(p->>'interest_rate', false);
+    v_irate    NUMERIC  := finance.fn_parse_numeric_or_null(p, 'interest_rate', false);
     v_fixed    DATE;
     v_term_end DATE;
-    v_annuity  NUMERIC  := finance.fn_parse_numeric_or_null(p->>'monthly_annuity', false);
+    v_annuity  NUMERIC  := finance.fn_parse_numeric_or_null(p, 'monthly_annuity', true);
     v_dom      SMALLINT := NULLIF(p->>'schedule_day_of_month', '')::smallint;
     v_first    DATE;
     v_debit    INT      := (p->>'debit_account_id')::int;
@@ -86,10 +87,14 @@ DECLARE
     v_labels    TEXT[];
     v_inst_end  DATE;
     v_nums      JSONB;
+    v_re_raw    TEXT    := NULLIF(btrim(p->>'real_estate_id', ' ''"'), '');   -- Anfuehrungszeichen weg wie bei der Karte (create_loan.ps1)
+    v_re_id     INT;
+    v_pay_tx    INT;
+    v_card      JSONB := '[]'::jsonb;
 BEGIN
     v_nums := finance.fn_resolve_numeric_inputs(p,
-                  ARRAY['original_amount', 'current_balance', 'interest_rate', 'monthly_annuity']);
-    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+                  ARRAY['original_amount', 'current_balance', 'monthly_annuity'], ARRAY['interest_rate']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;   -- clone-lint: ok Aufruf des gemeinsamen Lesers, die Ablehnung gibt jede fn selbst zurueck
     p := v_nums->'p';
     -- relative Datumsangaben ("in 2 weeks", "+10 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p,
@@ -108,6 +113,14 @@ BEGIN
     -- je Rastertermin mit fn_period_months, der Anker ist nur die Untergrenze des Rasters (test_fn_create_loan_anchor).
     v_first := finance.fn_schedule_first_occurrence(v_first, 1, 'month'::finance.schedule_unit, v_dom, NULL);
     -- Korrigierbare Input-Pruefungen -> {ok:false} (kein RAISE).
+    IF v_re_raw IS NOT NULL THEN   -- als Text verglichen: eine unlesbare Nummer ist dieselbe Ablehnung, kein Cast-Fehler
+        SELECT r.id INTO v_re_id FROM finance.real_estate r WHERE r.id::text = v_re_raw;
+        IF v_re_id IS NULL THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'not_found',
+                'reason', 'No property with real_estate_id "' || v_re_raw || '" exists. Nothing was saved. Look up the id of the financed '
+                       || 'property (finance.real_estate) and call again, or leave real_estate_id empty if it is not recorded.');
+        END IF;
+    END IF;
     IF v_irate IS NULL OR v_irate < 0 THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'The annual interest rate (interest_rate, in percent) is required and must not be negative'
@@ -152,6 +165,9 @@ BEGIN
         IF v_debit IS NULL THEN
             v_missing := v_missing || 'debit_account'::text; v_labels := v_labels || 'the account the rates are taken from (debit account)'::text;
         END IF;
+        IF v_first < v_today AND v_disb IS NULL THEN
+            v_missing := v_missing || 'disbursement_date'::text; v_labels := v_labels || 'the date of the purchase (disbursement_date)'::text;
+        END IF;
         IF v_annuity IS NULL THEN
             IF v_irate = 0 AND v_amount * 100 = trunc(v_amount * 100) AND mod((v_amount * 100)::bigint, v_count) = 0 THEN
                 v_annuity := round(v_amount / v_count, 2);
@@ -188,6 +204,22 @@ BEGIN
         v_term_end := v_inst_end;
     END IF;
     v_running := NULLIF(p->>'current_balance', '') IS NOT NULL AND (v_amount IS NULL OR v_current < v_amount);
+    -- Frisch, erste Rate aber vor heute: Die Raten seitdem muessen noch buchbar sein, sonst bliebe die Restschuld um sie zu hoch.
+    IF NOT v_running AND v_annuity IS NOT NULL AND v_first < v_today THEN
+        IF v_disb IS NULL THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'payout_date_missing', 'reason',
+                'The first rate date ' || v_first || ' lies in the past. Ask the user when the loan was paid out (disbursement_date). '
+                || 'If rates have been paid already, today''s remaining debt (current_balance) with the next rate date works too.');
+        END IF;
+        -- eine genannte heutige Restschuld (auch in Hoehe der Kreditsumme) stimmt schon
+        IF NULLIF(p->>'current_balance', '') IS NULL AND (v_first < v_today - 90 OR finance.fn_recurring_valid_from(v_debit, v_first) > v_first
+           OR finance.fn_reconciled_reason(v_debit, v_first) IS NOT NULL) THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'already_running', 'reason',
+                'The first rate date ' || v_first || ' lies in the past, and the rates since then are already part of the account balance, '
+                || 'so they cannot be booked any more. Record it as a loan that is already being repaid: ask the user for today''s remaining '
+                || 'debt (current_balance) and give the monthly rate and the next rate date (first_payment_date); leave installment_count empty.');
+        END IF;
+    END IF;
     IF v_disbursement_id IS NOT NULL AND v_running THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'For a loan that is already being repaid, the payout happened in the past and is part of today''s account balance - leave the disbursement account empty.');
@@ -270,7 +302,7 @@ BEGIN
             v_irate, v_fixed, v_term_end,
             CASE WHEN v_annuity IS NOT NULL THEN 'active' ELSE 'paused' END::finance.loan_status,
             NULLIF(p->>'notes', ''),
-            v_loan_acc, v_debit, v_disbursement_id, NULLIF(p->>'real_estate_id', '')::int, v_rp_id)
+            v_loan_acc, v_debit, v_disbursement_id, v_re_id, v_rp_id)
     RETURNING id INTO v_loan_id;
 
     -- 4. Restschuld-Eroeffnung auf dem Loan-Konto: frisch = -original_amount zum Auszahlungsdatum, sonst
@@ -285,9 +317,12 @@ BEGIN
     --    (Kreditsumme floss tatsaechlich auf ein eigenes Konto). NULL = an Dritte/Verkaeufer
     --    oder laufender Kredit -> keine Buchung.
     IF v_disbursement_id IS NOT NULL THEN
+        PERFORM 1 FROM finance.account_balances WHERE account_id = v_disbursement_id FOR UPDATE;
         INSERT INTO finance.transactions
             (account_id, amount, transaction_date, category, loan_id, description, group_id)
-        VALUES (v_disbursement_id, v_amount, v_disb, 'disbursement', v_loan_id, 'Kreditauszahlung ' || (p->>'name'), v_group);
+        VALUES (v_disbursement_id, v_amount, v_disb, 'disbursement', v_loan_id, 'Kreditauszahlung ' || (p->>'name'), v_group)
+        RETURNING id INTO v_pay_tx;
+        v_card := COALESCE(finance.fn_offset_confirmed_trade(v_pay_tx), v_card);   -- schon im bestaetigten Kontostand
     END IF;
 
     SELECT initial_principal_rate, balance_at_fixed_until_projected, balance_at_term_end_projected
@@ -296,7 +331,7 @@ BEGIN
     RETURN jsonb_build_object(
         'ok', true,
         'loan_id', v_loan_id,
-        'card_lines', finance.fn_similar_note(COALESCE(v_sim, v_names->'similar'->>0)),
+        'card_lines', finance.fn_similar_note(COALESCE(v_sim, v_names->'similar'->>0)) || v_card,
         'existing_names', v_names->'existing_names', 'similar_names', v_names->'similar',
         'loan_account_id', v_loan_acc,
         'debit_account_id', v_debit,
@@ -309,7 +344,7 @@ BEGIN
         'initial_principal_rate', v_ov.initial_principal_rate,
         'balance_at_fixed_until', v_ov.balance_at_fixed_until_projected,
         'balance_at_term_end', v_ov.balance_at_term_end_projected,
-        'effective', COALESCE(v_dates->'resolved', '{}'::jsonb)
+        'effective', (v_nums->'resolved') || COALESCE(v_dates->'resolved', '{}'::jsonb)
                      || CASE WHEN v_first IS NOT NULL
                              THEN jsonb_build_object('first_payment_date', to_char(v_first, 'YYYY-MM-DD'))
                              ELSE '{}'::jsonb END

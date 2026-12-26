@@ -27,7 +27,7 @@
 --   oder erstem Beitrag zusaetzlich split, previous_id (nur Split), first_due (erster Termin mit dem neuen Beitrag),
 --   contribution_amount (je Abbuchung), monthly_contribution (Monatswert), schedule_interval + schedule_unit (wirksamer Rhythmus),
 --   previous_contribution_amount (Beitrag davor am Stichtag; fehlt beim ersten Beitrag), previous_planned (true: er war selbst erst
---   geplant), later_planned und card_lines (fn_change_owned_terms). Laeuft der Beitrag wieder: first_due (naechste Abbuchung),
+--   geplant), earlier_planned, later_planned und card_lines (fn_change_owned_terms). Laeuft der Beitrag wieder: first_due (naechste Abbuchung),
 --   later_planned und card_lines auch ohne Beitragsaenderung (fn_resumed_chain_fold), dazu next_due + next_due_amount (naechste Abbuchung
 --   und ihr Betrag), ausser ein neuer Beitrag gilt schon ab dieser.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), current_value<0, unbekannter status/Rhythmus,
@@ -43,7 +43,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_pension(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id       INT     := (p->>'pension_id')::int;
-    v_cv       NUMERIC := finance.fn_parse_numeric_or_null(p->>'current_value', false);
+    v_cv       NUMERIC := finance.fn_parse_numeric_or_null(p, 'current_value', true);
     v_status   finance.pension_status;   -- Cast erst nach dem Enum-Guard
     v_reason   TEXT    := COALESCE(finance.fn_enum_reason('finance.pension_status'::regtype, p->>'status', 'status'),
                                    finance.fn_enum_reason('finance.schedule_unit'::regtype, p->>'schedule_unit', 'schedule_unit'));
@@ -52,7 +52,7 @@ DECLARE
     v_dates    JSONB;
     v_resume   JSONB;
     v_today    DATE    := core.fn_today();
-    v_contrib  NUMERIC := finance.fn_parse_numeric_or_null(p->>'contribution_amount', false);
+    v_contrib  NUMERIC := finance.fn_parse_numeric_or_null(p, 'contribution_amount', true);
     v_eff      DATE;
     v_first    DATE;
     v_interval SMALLINT;
@@ -170,7 +170,7 @@ BEGIN
                                              THEN COALESCE(NULLIF(p->>'value_updated_at', '')::date, v_today)
                                              ELSE COALESCE(NULLIF(p->>'value_updated_at', '')::date, value_updated_at)
                                          END,
-            guaranteed_monthly_pension = COALESCE(finance.fn_parse_numeric_or_null(p->>'guaranteed_monthly_pension', false), guaranteed_monthly_pension),
+            guaranteed_monthly_pension = COALESCE(finance.fn_parse_numeric_or_null(p, 'guaranteed_monthly_pension', true), guaranteed_monthly_pension),
             retirement_start_date      = COALESCE(NULLIF(p->>'retirement_start_date', '')::date, retirement_start_date),
             status                     = COALESCE(v_status, status),
             notes                      = COALESCE(NULLIF(p->>'notes', ''), notes)
@@ -190,12 +190,12 @@ BEGIN
                 END IF;
                 v_rp := (v_resume->>'recurring_payment_id')::int;
                 -- Beendet (Neustart ab heute) oder ein Termin der Pause liegt ab dem Stichtag: er traefe eine Abbuchung, die es nicht gibt
-                IF v_contrib IS NOT NULL AND v_eff < v_today AND (v_resume ? 'from'
+                IF v_contrib IS NOT NULL AND v_eff < v_today AND (v_resume->>'resumed')::boolean AND (v_resume ? 'from'
                        OR EXISTS (SELECT 1 FROM finance.recurring_payment_skips s WHERE s.paused AND s.due_date >= v_eff
                                       AND s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp)))) THEN
                     v_first := GREATEST(v_today, finance.fn_recurring_last_done(v_rp) + 1);
                     v_chg := jsonb_build_object('ok', false, 'code', 'during_pause', 'earliest_from', v_first,
-                        'reason', 'This provision is ' || v_pen.status || ' and nothing is debited for the time until it runs again, so the new '
+                        'reason', CASE WHEN v_pen.status = 'active' THEN 'The contribution is paused' ELSE 'This provision is ' || v_pen.status END || ' and nothing is debited for the time until it runs again, so the new '
                                || 'contribution cannot apply from ' || v_eff || '. Nothing was changed. The earliest day is ' || v_first
                                || ' - tell the user, then call again with effective_from = that day or a later one they name.');
                     RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'effective date during the pause';
@@ -245,7 +245,7 @@ BEGIN
                    'first_due', COALESCE(v_chg->'first_due', to_jsonb(finance.fn_recurring_first_due(r.id))),
                    'contribution_amount', abs(r.amount), 'monthly_contribution', abs(r.monthly_equivalent),
                    'schedule_interval', r.schedule_interval, 'schedule_unit', r.schedule_unit, 'previous_planned', v_chg->'previous_planned',
-                   'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines',
+                   'earlier_planned', v_chg->'earlier_planned', 'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines',
                    'previous_contribution_amount', v_chg->'previous_contribution_amount'))
           INTO v_post FROM finance.recurring_payments r
          WHERE r.id = finance.fn_recurring_current(v_rp, COALESCE((v_chg->>'effective_from')::date, v_today));   -- der Kopf kann eine spaetere Aenderung sein
@@ -258,7 +258,7 @@ BEGIN
                      ELSE jsonb_strip_nulls(jsonb_build_object('next_due', v_resume->'first_due', 'next_due_amount', v_resume->'first_due_amount')) END;
 
     RETURN jsonb_build_object('ok', true, 'pension_id', v_id, 'recurring_payment_id', v_rp) || v_post
-        || jsonb_build_object('effective', COALESCE(v_dates->'resolved', '{}'::jsonb)
+        || jsonb_build_object('effective', (v_nums->'resolved') || COALESCE(v_dates->'resolved', '{}'::jsonb)
                || CASE WHEN v_cv IS NOT NULL
                        THEN jsonb_build_object('value_updated_at', (SELECT value_updated_at FROM finance.pension WHERE id = v_id))
                        ELSE '{}'::jsonb END);

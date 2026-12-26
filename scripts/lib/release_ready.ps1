@@ -72,7 +72,7 @@ function Get-ReleaseApprovalState($Item, [object[]]$Pulls, [scriptblock]$Reviews
 }
 
 # Push-bereit: lokaler Branch, dessen Kopf origin noch nicht kennt und dessen Datenschutz-Stempel fuer sein eigenes Ziel gilt.
-# Claude haelt nichts zurueck: ein Arbeits-Zweig startet nur ci (eigene Gruppe, keine Schlange). main/master und Tags nie (Owner-Wort).
+# Claude haelt nichts zurueck: von ci, free-gates und genericity belegt ein Zweig vor seiner Anfrage hoechstens ci (keine Schlange). main/master und Tags nie (Owner-Wort).
 # $Branches: @{ Name; Head }; $UnknownToOrigin: { param($head) bool }; $IsStamped: { param($name) bool } (privacy_outgoing -Check).
 function Get-PushReadyLines([object[]]$Branches, [scriptblock]$UnknownToOrigin, [scriptblock]$IsStamped) {
     $lines = @()

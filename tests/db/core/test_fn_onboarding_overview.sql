@@ -9,7 +9,7 @@
 --   Der Menue-Builder (core.sub_send_onboarding_menu) liest daraus nur den Status je <package>:<key>; die
 --   Anzeige-Reihenfolge legt der Build fest (Get-OnboardingPackageOrder), nicht diese fn.
 -- db_test hat KEIN seed_data -> finance/career-Sektionen + package_registry-Zeilen self-seeden. BEGIN..ROLLBACK.
--- Rollen-Perspektive (core_ro EXECUTE) zusaetzlich systematisch in tests/db/cross/test_role_permissions.sql.
+-- Rollen-Perspektive (core_ro gesperrt) in tests/db/core/test_core_ro_deny_acl.sql.
 BEGIN;
 
 DO $$
@@ -147,17 +147,7 @@ BEGIN
   r := core.fn_onboarding_overview('999');
   IF r ? 'viewer_role' AND r->'viewer_role' <> 'null'::jsonb THEN RAISE EXCEPTION 'FAIL [(7b) viewer_role unbekannt muss null sein]: %', r->'viewer_role'; END IF;
 
-  -- ---------- (8) EXECUTE unter core_ro (der Menue-Read-Pfad, mit chat_id wie im Menue-Sub) ----------
-  SET LOCAL ROLE core_ro;
-  r := core.fn_onboarding_overview();
-  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [(8) core_ro ok<>true]: %', r; END IF;
-  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'sections') e WHERE e->>'package'='core' AND e->>'key'='household') THEN
-    RAISE EXCEPTION 'FAIL [(8) core_ro sieht core/household nicht]: %', r; END IF;
-  r := core.fn_onboarding_overview('111');
-  IF r->>'viewer_role' IS DISTINCT FROM 'owner' THEN RAISE EXCEPTION 'FAIL [(8) core_ro viewer_role]: %', r; END IF;
-  RESET ROLE;
-
-  RAISE NOTICE 'PASS core.fn_onboarding_overview [shape/core-first/multi-pkg/order/status/inactive/empty/core_ro]';
+  RAISE NOTICE 'PASS core.fn_onboarding_overview [shape/core-first/multi-pkg/order/status/inactive/empty]';
 END $$;
 
 ROLLBACK;

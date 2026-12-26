@@ -4,6 +4,8 @@
 --   Zeilen) -> fn_bank_export_resolve_account (Konto nach Datei-Profil, Waehrungen der Datei) -> mehrere Sub-Konten in
 --   einer Datei (N26-Spaces, account_types) -> multiple_sub_accounts. Konsumenten: fn_get_recurring_suggestions,
 --   fn_replace_takeover_with_lots, fn_statement_prepare (Datei-Zweig).
+--   Stueckzahlen sind auf 8 Nachkommastellen gerundet (mehr kennt die Datenbank nicht); ein Ertrag darunter wird kind unknown. Die
+--   Ersteinrichtung nimmt die ungerundeten Zeilen des Lesers: sie rechnet erst Splits und Fusionen und rundet danach.
 --   plpgsql (late-bound): fn_bank_export_normalize/_resolve_account liegen alphabetisch spaeter.
 --   Eingabe jsonb: {account_name (optional), table:{rows}}.
 --   Rueckgabe: Leser-Rueckgabe (rows, unknown_rows, account_types, currencies, profile, printed_balance, statement?)
@@ -40,6 +42,11 @@ BEGIN
                    || ') - ask the user to export each account on its own.');
     END IF;
     RETURN v_norm || jsonb_build_object('account_id', (v_m->>'account_id')::int, 'account_name', v_m->>'account_name',
-                                        'account_label', v_m->>'account_label');
+        'account_label', v_m->>'account_label',
+        'rows', (SELECT COALESCE(jsonb_agg(CASE WHEN r->>'shares' IS NULL THEN r
+                            ELSE r || jsonb_build_object('shares', NULLIF(round((r->>'shares')::numeric, 8), 0))
+                                 || CASE WHEN r->>'kind' = 'reward' AND round((r->>'shares')::numeric, 8) = 0
+                                         THEN '{"kind":"unknown","reason":"unsupported_type"}'::jsonb ELSE '{}'::jsonb END END ORDER BY o), '[]'::jsonb)
+                 FROM jsonb_array_elements(v_norm->'rows') WITH ORDINALITY AS x(r, o)));
 END;
 $$;

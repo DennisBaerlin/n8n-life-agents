@@ -42,6 +42,9 @@ Run-Case 'Test-Datenbank-Abbild' 1 @{ 'scripts/db.ps1' = "`$i = 'pgvector/pgvect
 Run-Case 'CI-Workflow mit altem Abbild' 1 @{ '.github/workflows/x.yml' = "      image: n8nio/n8n:2.44.4`n" } -Says "n8n-Version '2.44.4'"
 Run-Case 'Dockerfile unter tests' 1 @{ 'tests/w/Dockerfile' = "FROM node:22-bookworm-slim`n" } -Says "Node.js-Version '22'"   # lint-ignore: Fixture-Pfad
 Run-Case 'Kommentar im Code und Modul-Name zaehlen nicht' 0 @{ 'scripts/c.ps1' = "# frueher postgres:16 und node:20-alpine`nrequire('node:vm') # n8n 2.44.4`n" }   # lint-ignore: Fixture-Pfad
+Run-Case 'grosses V vor der Version' 1 @{ 'docs/reference/x.md' = "laeuft auf V2.44.4`n" } -Says "n8n-Version '2.44.4'"   # lint-ignore: Fixture-Pfad
+Run-Case 'Treffer am Zeilenanfang, letzte Zeile ohne Umbruch, CRLF' 1 @{ 'docs/reference/x.md' = "a`r`nb`r`n2.44.4" } -Says 'docs/reference/x.md:3:'   # lint-ignore: Fixture-Pfad
+Run-Case 'ueber den Umbruch getrennt zaehlt nicht' 0 @{ 'docs/reference/x.md' = "PostgreSQL`n16 Tage`n" }   # lint-ignore: Fixture-Pfad
 $entry = '{ "file": "docs/reference/x.md", "kind": "N8n", "version": "2.44.4", "count": 1, "reason": "Pruefstand" }'   # lint-ignore: Fixture-Pfad
 Run-Case 'begruendeter frueherer Stand' 0 @{ 'docs/reference/x.md' = "geprueft auf 2.44.4`n" } -Allow $entry   # lint-ignore: Fixture-Pfad
 Run-Case 'Ausnahme ohne Grund' 1 @{ 'docs/reference/x.md' = "geprueft auf 2.44.4`n" } -Allow ($entry -replace 'Pruefstand', '') -Says 'ohne Grund'   # lint-ignore: Fixture-Pfad

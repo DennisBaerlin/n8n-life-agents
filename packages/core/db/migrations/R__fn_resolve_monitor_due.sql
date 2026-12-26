@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_resolve_monitor_due (READ-ONLY) — die eine Faelligkeits-Regel der date-Trigger
---   Loest due_date ueber core.fn_resolve_date auf (YYYY-MM-DD oder relativ "+6 months" — das LLM rechnet nie) und
+--   Loest due_date ueber core.fn_resolve_future_date auf (YYYY-MM-DD oder relativ "+6 months" — das LLM rechnet nie) und
 --   prueft "nicht in der Vergangenheit". Eine Quelle fuer die Write-fns (fn_create_/fn_set_monitor_trigger) und die
 --   Karten-Vorstufe der Tools (Probe bzw. Resolve trigger), damit Karte und Write dieselbe Regel und dasselbe Datum
 --   haben (kein Tipp auf eine Karte, die der Write danach ablehnt).
@@ -12,7 +12,7 @@
 CREATE OR REPLACE FUNCTION agent.fn_resolve_monitor_due(p_text text)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    v_due date := core.fn_resolve_date(p_text);
+    v_due date := core.fn_resolve_future_date(p_text);
 BEGIN
     IF v_due IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason',

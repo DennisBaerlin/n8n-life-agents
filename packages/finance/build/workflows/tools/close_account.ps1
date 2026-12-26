@@ -85,7 +85,7 @@ function Build-CloseAccount {
 
     $stickyOk = Build-Sticky 'Write ok? (korrigierbare Ablehnung)' @(3080, -220) `
         'fn-Rückgabe {ok:false, reason}' `
-        'Backstop zur Vorprüfung: findet fn_close_account zwischen Karte und Freigabe doch einen Blocker (fn_get_account_close_blockers: Saldo, Verrechnungskonto aktiver Depots, Depotbestand, Sparplan, Kredit, laufende Daueraufträge), liefert sie {ok:false, reason} -> Close rejected reicht reason an den Agenten (weiche Rückfrage). Nur ok=true schliesst wirklich.' 200 400
+        'Backstop zur Vorprüfung: findet fn_close_account zwischen Karte und Freigabe doch einen Blocker (fn_get_account_close_blockers: Saldo, vorgemerktes Sparziel-Geld, Verrechnungskonto aktiver Depots, Depotbestand, Sparplan, Kredit, laufende Daueraufträge), liefert sie {ok:false, reason} -> Close rejected reicht reason an den Agenten (weiche Rückfrage). Nur ok=true schliesst wirklich.' 200 400
 
     $stickyBlk = Build-Sticky 'Vorprüfung vor der Karte' @(660, -260) `
         'fn_get_account_close_blockers' `
@@ -93,7 +93,7 @@ function Build-CloseAccount {
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(1320, -220) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_close_account mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Blocker: Saldo ungleich 0, Verrechnungskonto aktiver Depots, Depot mit Bestand, Sparplan, Kredit, laufende Daueraufträge) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Endet dabei die eigene Gebühr (fee_ended), zeigt die Karte das als Hinweis-Zeile (finance.hitl.line.close_fee_ends). Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
+        'Dry run = fn_close_account mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Blocker: Saldo ungleich 0, vorgemerktes Sparziel-Geld, Verrechnungskonto aktiver Depots, Depot mit Bestand, Sparplan, Kredit, laufende Daueraufträge) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Endet dabei die eigene Gebühr (fee_ended), zeigt die Karte das als Hinweis-Zeile (finance.hitl.line.close_fee_ends). Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
     $nodes = @($trig, $resAcct, $ifAcct, $errAcct, $checkBlk, $ifFree, $errBlk, $readBal) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret,

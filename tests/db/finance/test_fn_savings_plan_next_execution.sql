@@ -422,4 +422,28 @@ BEGIN
   RAISE NOTICE 'PASS next_exec [J: Kauf einige Tage neben dem Pausen-Termin (% Faelle)]', v_n;
 END $$;
 
+
+-- K) ein Kauf, den ein spaeterer Split sperrt, laesst seinen Termin offen (bank_statements.kept_open): er steht hinten, solange der Auszug
+--    ihn traegt, und bleibt mit seinem Tag erreichbar. Termine T-9 und T-2
+DO $$
+DECLARE
+  T DATE := CURRENT_DATE;
+  v_settle INT; v_rp INT; v_ist TEXT;
+BEGIN
+  v_settle := (finance.fn_create_account(jsonb_build_object('name','__test_spn_h_k__','account_type','cash','currency','EUR','opening_balance',5000,
+    'opening_balance_date',(T - 200)::text))->>'account_id')::int;
+  PERFORM finance.fn_create_account(jsonb_build_object('name','__test_spn_h_d__','account_type','stocks_depot','currency','EUR','settlement_id', v_settle));
+  v_rp := (finance.fn_create_savings_plan(jsonb_build_object('name','__test_spn_h__','depot_name','__test_spn_h_d__','isin','DE00SPNHST01','symbol','SPNH',
+    'security_name','Papier H','amount',90,'schedule_interval',1,'schedule_unit','week','depot_execution_days','none','first_payment_date',(T - 9)::text))->>'recurring_payment_id')::int;
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in, kept_open)
+  VALUES (v_settle, T - 30, T - 3, 5000, 5000, 'EUR', 1, 0, 0, 0, jsonb_build_array(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', T - 9)));
+  SELECT string_agg(COALESCE((T - (finance.fn_savings_plan_next_execution(jsonb_strip_nulls(jsonb_build_object('savings_plan_name','__test_spn_h__','execution_date',x.tag)))->>'due_date')::date)::text, '-'), ' ' ORDER BY x.o)
+  INTO v_ist FROM (VALUES (1, NULL), (2, '-9 days'), (3, 'today')) x(o, tag);
+  IF v_ist IS DISTINCT FROM '2 9 2' THEN RAISE EXCEPTION 'FAIL next_exec [K gesperrter Termin]: soll 2 9 2, ist %', v_ist; END IF;
+  -- der Kauf am gebuchten Termin noch einmal gemeldet: der Rat nennt denselben Termin, den die fn ohne Tag naehme
+  PERFORM finance.fn_book_savings_plan_execution(jsonb_build_object('recurring_payment_id',v_rp,'due_date',(T - 2)::text,'shares',1,'price_per_share',90));
+  v_ist := finance.fn_savings_plan_next_execution('{"savings_plan_name":"__test_spn_h__"}')->>'due_date';
+  IF v_ist IS DISTINCT FROM (T - 9)::text THEN RAISE EXCEPTION 'FAIL next_exec [K nur der gesperrte offen]: %', v_ist; END IF;
+  RAISE NOTICE 'PASS next_exec [K: gesperrter Termin steht hinten]';
+END $$;
 ROLLBACK;

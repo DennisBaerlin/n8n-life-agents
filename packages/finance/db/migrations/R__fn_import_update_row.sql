@@ -9,6 +9,8 @@
 --   Startstand einer Konto-Zeile: aendert die Korrektur opening_balance oder opening_balance_date, prueft die fn beide aus
 --   der fertigen Zeile und schreibt Tag und Herkunft der Pruefung (opening_balance_origin) neu; ein neuer Betrag ohne Tag
 --   loescht den alten Tag. opening_balance_origin in payload_merge entfaellt.
+--   Depot-Position: steht der Gesamt-Einstand (cost_basis_total) an der Zeile, rechnet jede Korrektur den Stueckpreis daraus neu;
+--   ein neuer price_per_share/average_purchase_price (null zaehlt nicht) loest ihn ab.
 --   Rueckgabe: {ok:true, row_no, status, validation_error, valid, invalid} |
 --              {ok:true, deleted_row, valid, invalid} bei delete_row |
 --              {ok:false, reason} (Row fehlt, Row bereits committed, nichts zu tun, batch_id/row_no/
@@ -28,6 +30,7 @@ DECLARE
     v_origin  JSONB;
     v_redeem  JSONB;
     v_pair    BOOLEAN;
+    v_new     JSONB;     -- Depot-Position: genannte Werte der Korrektur (ohne null)
 BEGIN
     IF COALESCE(p->>'batch_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
         RETURN jsonb_build_object('ok', false,
@@ -80,6 +83,18 @@ BEGIN
         END IF;
     END LOOP;
 
+    IF v_row.entity_type = 'stock_buy' THEN
+        -- genau eine Grundlage fuer den Stueckpreis: genannter Preis, genannter Durchschnitt oder Gesamt-Einstand (dann vor jedem
+        -- Normalisieren ohne alten Preis, auch wenn nur die Kurs-Kennung dazukommt)
+        v_new := jsonb_strip_nulls(p->'payload_merge');
+        IF NULLIF(v_new->>'price_per_share', '') IS NOT NULL OR NULLIF(v_new->>'average_purchase_price', '') IS NOT NULL THEN
+            IF NULLIF(v_new->>'price_per_share', '') IS NULL THEN v_payload := v_payload - 'price_per_share'; END IF;
+            v_payload := v_payload - 'cost_basis_total';
+        ELSIF v_row.payload ? 'cost_basis_total' OR NULLIF(v_new->>'cost_basis_total', '') IS NOT NULL THEN
+            v_payload := v_payload - 'price_per_share';
+        END IF;
+    END IF;
+
     -- Zahl-Felder wieder kanonisieren (dieselbe Stelle wie beim Stage-Insert; eine Korrektur
     -- "Zeile 7: Saldo 5.230,50" wird genauso normalisiert wie der Erst-Import).
     v_payload := finance.fn_import_normalize_payload(v_row.entity_type, v_payload);
@@ -88,7 +103,10 @@ BEGIN
         -- Startstand: Betrag und Tag der fertigen Zeile zusammen (nicht nur die geaenderten Felder)
         v_origin := finance.fn_import_row_origin(p, v_row.entity_type,
             (SELECT COALESCE(jsonb_object_agg(k, v_payload->k), '{}'::jsonb) FROM jsonb_object_keys(p->'payload_merge') k
-             WHERE v_payload ? k) || jsonb_build_object('currency', v_payload->'currency')
+             WHERE v_payload ? k AND NOT (k = 'price_per_share' AND v_payload ? 'cost_basis_total')) || jsonb_build_object('currency', v_payload->'currency')
+            -- der Durchschnitt steht nach dem Normalisieren als Stueckpreis in der Zeile
+            || CASE WHEN NULLIF(v_new->>'average_purchase_price', '') IS NOT NULL
+                    THEN jsonb_build_object('price_per_share', v_payload->'price_per_share') ELSE '{}'::jsonb END
             || CASE WHEN v_pair THEN jsonb_build_object('opening_balance', v_payload->'opening_balance',
                                                        'opening_balance_date', v_payload->'opening_balance_date') ELSE '{}'::jsonb END,
             v_batch, v_payload->>'name');

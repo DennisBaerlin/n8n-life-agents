@@ -14,6 +14,12 @@
                       "reason":  "data:code (Sticker-Ausdruck hallo = Datei-/Code-Name <set>_hallo, kein Nutzertext)"
                   },
                   {
+                      "where":  "packages/core/db/migrations/R__fn_collect_chat_since.sql",
+                      "literal":  "^Der Nutzer hat (ein Foto|ein Dokument|mehrere Dateien) ohne Bildunterschrift gesendet\\.| ?\\[attachment file_id=[^]]*\\]",
+                      "count":  1,
+                      "reason":  "model:suchmuster (entfernt genau die Ersatz-Saetze der Router-Eingabe, bevor der Text ans Lern-Modell geht; nie gesendet)"
+                  },
+                  {
                       "where":  "packages/core/db/migrations/R__fn_smalltalk_kind.sql",
                       "literal":  "danke",
                       "count":  1,
@@ -120,6 +126,18 @@
                       "literal":  "fn_clear_e2e_data GUARD: ungültige run-id % (nur [a-z0-9])",
                       "count":  1,
                       "reason":  "admin:raise-meldung (Test-Cleanup/Config-Seed, nur Betreiber)"
+                  },
+                  {
+                      "where":  "packages/career/db/migrations/R__fn_render_career_planning.sql",
+                      "literal":  "Ausgaben fehlen noch, daher keine Aussage",
+                      "count":  1,
+                      "reason":  "model:kontext-render (Header der Kontexte fuer die Agenten)"
+                  },
+                  {
+                      "where":  "packages/finance/db/migrations/R__fn_parse_de_numeric.sql",
+                      "literal":  "|uni|xlm|trx|usdt|usdc|near|algo|etc|xtz|shib|ton|prozent|percent|st(?:ü|ue)cke?|stk\\.?|anteile?|shares?|pieces?|units?|punkte?|points?|monate?n?|months?",
+                      "count":  1,
+                      "reason":  "data:erkennungsmuster (Einheiten hinter einer Zahl in der Eingabe des Nutzers; nie ein Bot-Text)"
                   },
                   {
                       "where":  "packages/career/db/migrations/R__fn_render_career_planning.sql",
@@ -438,12 +456,6 @@
                       "literal":  "^(kein(e|en|er|es|em)?|nein|nichts|nix|ohne|none|no|n/a|na)([[:space:]]|[.!,;]|$)",
                       "count":  1,
                       "reason":  "data:vergleichswort (Erkennungsmuster fuer eine Verneinung in einer Modell-Eingabe, nie ein Nutzertext)"
-                  },
-                  {
-                      "where":  "provisioning/lib/upgrade_guard.sh",
-                      "literal":  "Rückweg fertig: dein System läuft wieder auf {}, mit den Daten vom {}.",
-                      "count":  1,
-                      "reason":  "debt:Meldung nach Rueckweg, fest deutsch statt pkg_text in der Owner-Sprache"
                   },
                   {
                       "where":  "packages/core/db/agent.guide_init.sql",

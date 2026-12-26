@@ -50,6 +50,7 @@ function Build-CreateSavingsPlan {
     # Turnus, Begünstigte(r), Betrag je Monat und ein neu gemerkter Bank-Kalender kommen aus dem Probelauf ($Y = r der
     # fn): die DB leitet sie ab (Depot-Kalender, Depot-Inhaber) -> Karte = Write.
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $D = "`$('Read Settlement').item.json"
     $Y = "`$('Dry run').item.json.r"
     $summary = New-HitlSummary -Kind create -Pos @(1100, 0) -Title 'finance.hitl.create_savings_plan' -LinesExpr $wg.CardLinesExpr -Lines @(
@@ -58,7 +59,7 @@ function Build-CreateSavingsPlan {
         (New-HitlLine 'finance.label.settlement_account' "$D.settlement_label")
         (New-HitlLine 'finance.label.isin'               "($S.isin ? 'finance.tpl.plain' : 'finance.value.crypto_no_isin')" -Kind tpl -Params @{ value = "$S.isin" })
         (New-HitlLine 'finance.label.symbol_security'    "($S.security_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')" -Kind tpl -Params @{ symbol = "($S.symbol || $S.isin)"; name = "$S.security_name"; value = "($S.symbol || $S.isin)" })   # Kennung wie fn_holding_symbol (ohne Ticker = ISIN)
-        (New-HitlLine 'core.label.amount'                "$S.amount" -Kind money -Currency "$D.currency")
+        (New-HitlLine 'core.label.amount'                "$W.amount" -Kind money -Currency "$D.currency")
         (New-HitlLine 'finance.label.cycle'              "($Y.schedule_days ? 'finance.tpl.plan_days_of_month' : (Number($Y.schedule_day_of_month) < 0 ? 'finance.tpl.plan_interval_month_end' : ($Y.schedule_day_of_month ? 'finance.tpl.plan_interval_day' : 'finance.tpl.plan_interval_same_day')))" -Kind tpl -Params @{
             days     = "$Y.schedule_days"
             interval = "$Y.schedule_interval"

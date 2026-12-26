@@ -2,6 +2,7 @@
 -- career.fn_read_job_matches(chat_id, limit) — gebundenes Lesefenster der eigenen Job-Treffer
 -- (strikt privat) + die Host-abgeleitete Sperre person-privater Tabellen in core.fn_provision_package_roles.
 --   1) chat_id 111 (erika) -> nur erikas Treffer, neueste Bewertung zuerst; 222 (lena) -> nur lenas.
+--   1e) viele Bewertungen verdraengen weder die weitergeleitete Stelle noch neue Treffer ohne Bewertung.
 --   2) NULL / nicht-numerisch / unaufgeloest -> leere Menge (fail-closed, kein RAISE).
 --   3) EXECUTE nur fuer career_rw; eine Frei-SQL-Sitzung (Login-Rolle *_ro) bekaeme selbst mit EXECUTE nichts.
 --   4) career per_user + fn_provision_package_roles('career') -> career_ro/core_ro ohne SELECT auf job_matches,
@@ -35,6 +36,16 @@ BEGIN
   IF v_cnt <> 0 THEN RAISE EXCEPTION 'FAIL [1c] lena sieht erikas Treffer (Leck)'; END IF;
   SELECT count(*) INTO v_cnt FROM career.fn_read_job_matches('111', 1);
   IF v_cnt <> 1 THEN RAISE EXCEPTION 'FAIL [1d] p_limit=1 erwartet 1 Zeile, got %', v_cnt; END IF;
+  INSERT INTO career.job_matches (person_id, source, external_id, title, score, feedback_at)
+  SELECT 'erika','bundesagentur','RJB'||g,'Bewertet '||g, 3, now() - make_interval(days => 3 + g) FROM generate_series(1, 30) g;
+  INSERT INTO career.job_matches (person_id, source, external_id, title, score, created_at)
+  VALUES ('erika','forwarded','RJF1','Weitergeleitet', NULL, now() - interval '40 days'),
+         ('erika','bundesagentur','RJN1','Neu ohne Bewertung', 4, now());
+  SELECT count(*) INTO v_cnt FROM career.fn_read_job_matches('111') WHERE title IN ('Weitergeleitet', 'Neu ohne Bewertung');
+  IF v_cnt <> 2 THEN RAISE EXCEPTION 'FAIL [1e] weitergeleitet + neu erwartet, got %', v_cnt; END IF;
+  SELECT r.title INTO v_title FROM career.fn_read_job_matches('111') WITH ORDINALITY AS r(id,source,board,external_id,title,employer,location,url,score,is_serendipity,status,feedback_at,created_at,n)
+   WHERE r.feedback_at IS NOT NULL ORDER BY r.n LIMIT 1;
+  IF v_title IS DISTINCT FROM 'Erika Neu' THEN RAISE EXCEPTION 'FAIL [1f] erste bewertete Zeile = zuletzt bewertet, got %', v_title; END IF;
   RAISE NOTICE 'PASS [1] eigene Treffer, neueste Bewertung zuerst, keine fremden, Limit greift';
 
   -- 2) fail-closed

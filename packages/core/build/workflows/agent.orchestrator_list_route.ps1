@@ -18,7 +18,6 @@ function New-OrchListRoute {
     $nListRoute = Build-If 'List route?' @(260, 1400) `
         "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('list:') && ($RL.route) === 'list' }}" 'true' 'equals' 'boolean'
     $nListAns = New-TelegramAnswerCallbackNode 'Answer list cb' @(480, 1320) "={{ `$('Trigger normalize').item.json.callback_query.id }}" -MaxTries 1
-    $nListAns['onError'] = 'continueRegularOutput'
     $nListRun = Build-CallWorkflow 'Run list as text' @(700, 1320) $showListId 'agent.tool_show_list' ([ordered]@{
         list    = "={{ String($RL.list || '') }}"
         package = "={{ String($RL.package || '') }}"

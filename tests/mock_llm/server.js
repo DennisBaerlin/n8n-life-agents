@@ -348,13 +348,14 @@ function anthropicText(text) {
 }
 
 // Test-Ausloeser leere Antwort (llm_gateway_test (q), real_ingress ri190/ri191):
-// __mock_empty_<once|always>[_blank|_thinking|_maxtokens|_tooluse|_tooluse_other|_tooluse_text]__, nur in der letzten Nachricht
+// __mock_empty_<once|always>[_blank|_thinking|_signal|_signalmood|_signaltext|_signalhand|_toolname|_maxtokens|_tooluse|_tooluse_other|_tooluse_text]__, nur in der letzten Nachricht
 // gelesen (im Verlauf spaeterer Anfragen steht der Marker noch). once = leer, ausser dieselbe Anfrage bekam eben erst (EMPTY_PAIR_MS)
 // die leere Antwort: das ist der Neuversuch. Ohne Frist ginge ein wiederholter Testlauf auch ohne Neuversuch gruen durch.
 // _tooluse: nur ein Denk-Block, stop_reason tool_use ohne tool_use-Block (Form C2 der Weiterleit-Zaehlung,
 // Get-RouterFailClass in scripts/dev/lib/run_outcome_checks.ps1); _tooluse_other: dazu ein Block erfundener Art (Feld blocks
-// zaehlt ihn als other); _tooluse_text: Text-Block mit Inhalt statt Denken (nicht leer, kein Neuversuch).
-const EMPTY_RE = /__mock_empty_(once|always)(?:_(blank|thinking|maxtokens|tooluse_other|tooluse_text|tooluse))?__/;
+// zaehlt ihn als other); _tooluse_text: Text-Block mit Inhalt statt Denken (nicht leer, kein Neuversuch). _signal/_signalmood: nur die
+// Signal-Zeile des Routers ohne Werkzeug-Aufruf, auf zwei Text-Bloecke verteilt bzw. klein, mit Stimmung und Marker-Zeilen; _signaltext: Signal + Satz, _signalhand: Signal + Abgabe mit Ziel (kein Neuversuch); _toolname: Aufruf als Text statt als Werkzeug.
+const EMPTY_RE = /__mock_empty_(once|always)(?:_(blank|thinking|signalmood|signaltext|signalhand|signal|toolname|maxtokens|tooluse_other|tooluse_text|tooluse))?__/;
 const MOCK_OTHER_BLOCK = { type: 'mock_future_block', data: 'mock' };
 const EMPTY_PAIR_MS = 5000;
 const emptyAt = new Map();
@@ -368,8 +369,10 @@ function emptyReply(payload, messages, raw) {
     emptyAt.set(key, Date.now());
   }
   const think = { type: 'thinking', thinking: '', signature: 'mock-signature-empty' };
-  const content = { blank: [{ type: 'text', text: ' \n' }], thinking: [think], tooluse: [think],
-    tooluse_other: [think, MOCK_OTHER_BLOCK], tooluse_text: [{ type: 'text', text: 'Ich schaue nach.' }] }[m[2]] || [];
+  const text = (...parts) => parts.map((t) => ({ type: 'text', text: t }));
+  const content = { blank: text(' \n'), thinking: [think], tooluse: [think],
+    signal: [think, ...text('FRA', 'ME')], signalmood: text('**noframe love**\nNEXT_STEP\nHANDOVER\nCHOICES a | b\n'), signaltext: text('FRAME\nIch schaue nach.'), signalhand: text('FRAME\nHANDOVER: finance'), toolname: text('Call_agent_finance_\n\nWas steht an?'),
+    tooluse_other: [think, MOCK_OTHER_BLOCK], tooluse_text: text('Ich schaue nach.') }[m[2]] || [];
   const stop = m[2] === 'maxtokens' ? 'max_tokens' : (/^tooluse/.test(m[2] || '') ? 'tool_use' : 'end_turn');
   return Object.assign({}, payload, { content, stop_reason: stop });
 }
@@ -622,13 +625,13 @@ const server = http.createServer((req, res) => {
     if (poison && poison.raw) { out.raw = poison.raw; out.why = 'shape-unreadable'; }
     else if (poison) { out.payload = poison; out.why = 'shape-poison'; }
     // Aufzeichnung (eine JSON-Zeile je Call; der Harness liest sie via `docker exec cat`).
-    // system_tail: die letzten Zeichen des System-Prompts (dort stehen die wechselnden Runtime-Flags, z. B.
+    // system_tail: die letzten Zeichen des System-Prompts (dort stehen die wechselnden Runtime-Flags vor der Sprachregel, z. B.
     // "persona: butler") -> real_ingress_test prueft gratis, dass ein Flag das Modell erreicht.
     const sysText = systemTextOf(body);
     logLine({ url: req.url, dialect: 'anthropic', conn, model: body ? body.model : null, offered: out.offered, task: out.task, decision: out.why, markers,
       replay_lost: out.replay_lost || [],                   // mock_route_test: zurueckgespielte Aufrufe ohne Angaben
       file_blocks: fileBlocks(body && body.messages),       // infra_test: wie viele verschiedene Dateien im Request stehen
-      system_tail: sysText.slice(-300),
+      system_tail: sysText.slice(-900),
       // Workflow-Kennung des Gateways (Kosten-Report): darf upstream NIE ankommen, weder als Kennzeile im Body noch
       // als Header -> llm_gateway_test + die Mock-Tiers pruefen beide Felder.
       wf_tag_seen: raw.indexOf('<<la-wf:') !== -1,
@@ -654,6 +657,7 @@ const server = http.createServer((req, res) => {
         res.end(JSON.stringify(out.payload));
       }
     };
+    if (body && body.max_tokens === 0 && raw.indexOf('__mock_keepalive_hang__') !== -1) return;   // llm_gateway_test (k2): nie eine Antwort
     // Keep-Alive des Gateways (max_tokens 0) nie verzoegern.
     if (out.delay > 0 && !(body && body.max_tokens === 0)) setTimeout(send, out.delay); else send();
   });

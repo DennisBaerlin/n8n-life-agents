@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # backlog.ps1 -- das private Backlog (.local/BACKLOG.md im Haupt-Checkout) als Liste aus Ein-Zeilen-Eintraegen: Pfad,
-# Zeilenformat, Anhaengen, Lesen, Windows-Hinweis. Dot-sourcen; Nutzer: scripts/dev/backlog_add.ps1 und backlog_show.ps1.
+# Zeilenformat, Anhaengen, Streichen, Lesen, Windows-Hinweis. Dot-sourcen; Nutzer: scripts/dev/backlog_add.ps1 und backlog_show.ps1.
 # Test: scripts/dev/backlog_test.ps1.
 #
 # Format (erkannt am Zeilenanfang, die Stelle in der Datei ist egal; alles andere dort bleibt unbeachtet):
@@ -26,6 +26,7 @@ function ConvertFrom-BacklogLine([string]$Line) {
     return [pscustomobject]@{
         Art = $m.art; Urgent = [bool]$m.urgent; Date = $m.date; Source = $m.source.Trim()
         Text = [regex]::Match($m.rest, $script:BacklogRestRx).Groups['text'].Value
+        Rest = $m.rest
         Line = $Line.TrimEnd()
     }
 }
@@ -45,17 +46,28 @@ function Read-BacklogEntries([string]$File) {
 }
 
 # Ein Leser ohne Schreib-Freigabe (Editor, Virenscanner) sperrt kurz: ein paar Versuche, danach laut scheitern.
-function Add-BacklogBytes([string]$File, [byte[]]$Bytes) {
+function Open-BacklogStream([string]$File, [System.IO.FileMode]$Mode, [System.IO.FileAccess]$Access) {
     for ($try = 1; ; $try++) {
-        try {
-            $stream = [System.IO.FileStream]::new($File, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
-            break
-        } catch [System.IO.IOException] {
+        try { return [System.IO.FileStream]::new($File, $Mode, $Access, [System.IO.FileShare]::Read) }
+        catch [System.IO.IOException] {
             if ($try -ge 10) { throw }
             Start-Sleep -Milliseconds 200
         }
     }
-    try { $stream.Write($Bytes, 0, $Bytes.Length) } finally { $stream.Dispose() }
+}
+
+# Eine Sperre fuer alle Schreiber: Lesen, Entscheiden und Schreiben gehoeren zusammen.
+function Invoke-BacklogExclusive([scriptblock]$Action) {
+    $mutex = [System.Threading.Mutex]::new($false, 'Global\lifeagents-backlog')
+    $owned = $false
+    try {
+        try { $owned = $mutex.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+        if (-not $owned) { throw 'Backlog seit 30 s von einer anderen Session belegt' }
+        return (& $Action)
+    } finally {
+        if ($owned) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
 }
 
 # Haengt genau eine Zeile an und schreibt nie den Bestand neu. $false: dieselbe Sache (Art, Quelle, Text) steht schon offen,
@@ -63,22 +75,46 @@ function Add-BacklogBytes([string]$File, [byte[]]$Bytes) {
 function Add-BacklogLine([string]$File, [string]$Line) {
     $new = ConvertFrom-BacklogLine $Line
     if (-not $new) { throw "keine gueltige Backlog-Zeile: $Line" }
-    $mutex = [System.Threading.Mutex]::new($false, 'Global\lifeagents-backlog')
-    $owned = $false
-    try {
-        try { $owned = $mutex.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
-        if (-not $owned) { throw 'Backlog seit 30 s von einer anderen Session belegt' }
+    return Invoke-BacklogExclusive {
         $text = Read-BacklogText $File
         foreach ($old in ($text -split "\r?\n" | ForEach-Object { ConvertFrom-BacklogLine $_ })) {
             if ($old -and $old.Art -eq $new.Art -and $old.Source -eq $new.Source -and $old.Text -eq $new.Text -and ($old.Urgent -or -not $new.Urgent)) { return $false }
         }
         $eol = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
         $lead = if ($text.Length -and -not $text.EndsWith("`n", [System.StringComparison]::Ordinal)) { $eol } else { '' }
-        Add-BacklogBytes $File $script:BacklogUtf8.GetBytes($lead + $Line + $eol)
+        $bytes = $script:BacklogUtf8.GetBytes($lead + $Line + $eol)
+        $stream = Open-BacklogStream $File Append Write
+        try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
         return $true
-    } finally {
-        if ($owned) { $mutex.ReleaseMutex() }
-        $mutex.Dispose()
+    }
+}
+
+# Streicht den einen Eintrag der Quelle, der $Part hinter dem Zeilenkopf woertlich enthaelt oder als ganze Zeile $Part ist, und
+# gibt seine Zeile zurueck; bei keinem oder mehreren Treffern bleibt die Datei, wie sie ist. Der Kopf zaehlt nicht: Ein Wort aus
+# Art, Datum oder Quelle traefe sonst einen anderen, noch offenen Eintrag. Lesen und Schreiben laufen ueber dieselbe offene Datei, damit auch ein Schreiber
+# ohne den Mutex (Editor) dazwischen nichts verliert. Ungueltiges UTF-8 bricht ab, sonst stimmten die Byte-Stellen nicht.
+function Remove-BacklogLine([string]$File, [string]$Source, [string]$Part) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { throw "Backlog nicht gefunden: $File" }
+    return Invoke-BacklogExclusive {
+        $stream = Open-BacklogStream $File Open ReadWrite
+        try {
+            $bytes = [byte[]]::new($stream.Length)
+            $stream.ReadExactly($bytes, 0, $bytes.Length)
+            $text = [System.Text.UTF8Encoding]::new($false, $true).GetString($bytes)
+            $hits = @(foreach ($m in [regex]::Matches($text, '[^\n]*\n|[^\n]+\z')) {
+                    $entry = ConvertFrom-BacklogLine $m.Value.TrimEnd("`r", "`n").TrimStart([char]0xFEFF)
+                    if ($entry -and $entry.Source -ceq $Source -and ($entry.Line -ceq $Part -or $entry.Rest.Contains($Part, [System.StringComparison]::Ordinal))) {
+                        [pscustomobject]@{ Line = $entry.Line; Raw = $m.Value.TrimStart([char]0xFEFF); End = $m.Index + $m.Length }
+                    }
+                })
+            if (-not $hits.Count) { throw "kein Eintrag der Quelle '$Source' enthält diesen Text" }
+            if ($hits.Count -gt 1) { throw "mehrere Einträge passen, nimm ein längeres Stück:`n$($hits.Line -join "`n")" }
+            $end = $script:BacklogUtf8.GetByteCount($text.Substring(0, $hits[0].End))
+            $stream.Position = $end - $script:BacklogUtf8.GetByteCount($hits[0].Raw)
+            $stream.Write($bytes, $end, $bytes.Length - $end)
+            $stream.SetLength($stream.Position)
+            return $hits[0].Line
+        } finally { $stream.Dispose() }
     }
 }
 

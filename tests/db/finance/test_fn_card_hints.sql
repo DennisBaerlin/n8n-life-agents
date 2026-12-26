@@ -8,6 +8,8 @@
 --   (2) fn_book_transaction: gleiches Konto + gleicher Betrag (mit Vorzeichen) + Datum +-3 Tage
 --       -> finance.note.possible_duplicate {date, amount}; anderer Betrag -> kein Hinweis.
 --   (3) fn_book_transfer: dieselbe Regel auf dem Abgangskonto.
+--   (3b) fn_book_stock_buy: gleiches Papier und gleicher Betrag oder gleiche Stueckzahl, +-3 Tage
+--       -> finance.note.possible_duplicate_buy {date, name, shares, amount}; nie eine Sperre.
 BEGIN;
 
 DO $$
@@ -53,6 +55,34 @@ BEGIN
     RAISE EXCEPTION 'FAIL card_hints [3 Umbuchung doppelt]: %', v_r; END IF;
 
   RAISE NOTICE 'PASS card_hints [aehnliches Konto, moegliche Doppelbuchung bei Buchung + Umbuchung, hohe Schwelle]';
+END $$;
+
+DO $$
+DECLARE
+  v_k jsonb; v_r jsonb; v_fall record;
+BEGIN
+  v_k := jsonb_build_object('settlement_id', (finance.fn_create_account('{"name":"__ch_ver__","account_type":"cash","opening_balance":5000,"opening_balance_date":"2026-09-01"}'::jsonb)->>'account_id')::int);
+  v_k := v_k || jsonb_build_object('depot_id', (finance.fn_create_account(jsonb_build_object('name', '__ch_depot__', 'account_type', 'stocks_depot',
+             'currency', 'EUR', 'settlement_id', v_k->'settlement_id'))->>'account_id')::int,
+         'name', 'Ulmen ETF', 'price_currency_confirmed', true);
+  v_r := finance.fn_book_stock_buy(v_k || '{"isin":"IE00TESTULM1","shares":"2","price_per_share":"50","transaction_date":"2026-11-02"}');
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r ? 'card_lines' THEN RAISE EXCEPTION 'FAIL card_hints [3b erster Kauf ohne Hinweis]: %', v_r; END IF;
+  FOR v_fall IN SELECT * FROM (VALUES
+      ('gleiche Stueck, gleicher Betrag', '{"isin":"IE00TESTULM1","shares":"2","price_per_share":"50","transaction_date":"2026-11-04"}'::jsonb, 1),
+      ('gleiche Stueck, mit Gebuehr',     '{"isin":"IE00TESTULM1","shares":"2","price_per_share":"50","order_fee":"1","transaction_date":"2026-10-30"}', 1),
+      ('gleicher Betrag, gerundet',       '{"isin":"IE00TESTULM1","shares":"1.99","cost_basis_total":"100","transaction_date":"2026-11-02"}', 1),
+      ('vier Tage auseinander',           '{"isin":"IE00TESTULM1","shares":"2","price_per_share":"50","transaction_date":"2026-11-06"}', 0),
+      ('anderer Kauf',                    '{"isin":"IE00TESTULM1","shares":"3","price_per_share":"50","transaction_date":"2026-11-02"}', 0),
+      ('anderes Papier',                  '{"isin":"IE00TESTLIN1","shares":"2","price_per_share":"50","transaction_date":"2026-11-02"}', 0)) AS f(was, p, soll) LOOP
+    v_r := core.fn_dry_run('finance.fn_book_stock_buy(jsonb)'::regprocedure, v_k || v_fall.p);
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true
+       OR (SELECT count(*) FROM jsonb_array_elements(COALESCE(v_r->'card_lines', '[]'::jsonb)) l
+           WHERE l->>'value' = 'finance.note.possible_duplicate_buy' AND l->'params'->'date'->>'value' = '2026-11-02'
+             AND l->'params'->>'name' = 'Ulmen ETF' AND (l->'params'->'shares'->>'value')::numeric = 2
+             AND (l->'params'->'amount'->>'value')::numeric = 100) <> v_fall.soll THEN
+      RAISE EXCEPTION 'FAIL card_hints [3b %]: %', v_fall.was, v_r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS card_hints [3b derselbe Kauf ein zweites Mal]';
 END $$;
 
 -- (4) aehnliche Versicherung/Kredit/Immobilie/Sparziel/Sparplan als Karten-Hinweis

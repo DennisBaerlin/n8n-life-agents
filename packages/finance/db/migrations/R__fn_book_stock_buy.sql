@@ -9,7 +9,7 @@
 --   order_fee, transaction_date (ISO oder relativ, leer = heute), asset_class (optional -- Allokations-Block-key, lowercase snake; Auto-Tag,
 --   nur beim Anlegen der Holding gesetzt, Format-Verstoss -> {ok:false}),
 --   provider_symbol (optional -- Markt-Daten-Feed-Symbol-Override, z. B. VWCE.DE; nur beim Anlegen),
---   quote_currency (optional -- native Quote-Waehrung; via fn_ensure_currency validiert -> {ok:false}; nur beim Anlegen),
+--   quote_currency (optional -- Waehrung des genannten Preises; via fn_ensure_currency validiert -> {ok:false}; nur beim Anlegen),
 --   listing_currency (optional -- Notierung des Papiers aus der Kurs-Pruefung, wenn es keine in Depot-Waehrung gibt; beim Anlegen die Markt-Waehrung),
 --   price_currency_confirmed (optional bool -- Kurs belegt in Kontowaehrung: Kontoauszug/Broker-Datei),
 --   recurring_payment_id (optional -- verknuepft den Kauf mit einem Sparplan), due_date (optional, nur mit
@@ -29,7 +29,8 @@
 --   Betrag inkl. Gebuehr (= Buchungsbetrag) -> Stueckpreis rechnet fn_unit_price_from_total (das LLM teilt nie selbst).
 --   Kurswaehrung (genannt, sonst gespeicherte Notierung der Position, sonst listing_currency) != Verrechnungskonto bei echtem Kauf
 --   ohne Betrag -> {ok:false, code:'price_currency_mismatch', price_currency, settlement_currency}; keine davon bekannt ->
---   {ok:false, code:'price_currency_missing'}. effective.total_debited = abgebuchter Betrag (Karte).
+--   {ok:false, code:'price_currency_missing'}. Uebernahme ohne Betrag: derselbe code, aber nur bei ausdruecklich genannter
+--   quote_currency, die weder Verrechnungskonto noch Depot fuehrt (die Notierung kommt als listing_currency). effective.total_debited = abgebuchter Betrag (Karte).
 --   Auto-Journal: ist dieser Kauf die Ausfuehrung eines goal-verknuepften Sparplans
 --   (recurring_payment_id -> savings_plans.savings_goal_id IS NOT NULL), dann atomar in derselben Tx append-only
 --   savings_goal_reserve_entries-Zeilen kind='sparplan_buy', value_date = transaction_date, source_tx_id = Kauf-Tx:
@@ -45,9 +46,10 @@
 --   Rueckgabe: ok:true -> {ok:true, holding_id, buy_tx_id, settlement_balance, settlement_change,
 --   total_shares, avg_purchase_price, group_id, effective, card_lines?} (Post-State nach den Triggern; group_id = Handle der
 --   Uebernahme-Gruppe, sonst NULL; settlement_change = DB-Delta: Bestandsuebernahme 0, normaler Kauf -Kaufbetrag, Kauf im
---   bestaetigten Stand oder Startbetrag 0 mit Hinweis in card_lines, auch Sparplan: fn_offset_confirmed_trade).
+--   bestaetigten Stand oder Startbetrag 0 mit Hinweis in card_lines, auch Sparplan: fn_offset_confirmed_trade; card_lines nennt
+--   auch einen gleichen Kauf, der schon eingetragen ist: fn_possible_duplicate_note, nicht bei Sparplan und Uebernahme).
 --   ok:false ohne Write und ohne RAISE ({reason}; das Tool reicht reason an den Agenten): ohne Ticker/ISIN, Depot-Typ-
---   Mismatch (mit depot_type), nicht-positive oder unlesbare shares/Kurs (unlesbarer Kurs auch neben cost_basis_total),
+--   Mismatch (mit depot_type), nicht-positive, unlesbare oder mehrdeutige (fn_ambiguous_number) shares/Kurs (auch neben cost_basis_total),
 --   unlesbare oder negative order_fee, cost_basis_total unlesbar/<= 0/<= order_fee
 --   (echter Kauf) oder abweichend vom price_per_share, Stueckzahl/Betrag-Regel fn_trade_amount_reason, Kurswaehrung (s. o.),
 --   {code:'already_booked'} (Sparplan-Ausfuehrung schon gebucht), {code:'invalid_date'}.
@@ -57,32 +59,6 @@
 --   ihren eigenen Return, reichen die Note nicht durch); ein getaggter (manuell oder per Sparplan vererbter)
 --   Kauf -> keine Note.
 -- ============================================================
-
--- Hilfs-fn: Position eines Depots suchen (ISIN; Krypto ohne ISIN per Symbol) und mit p_create (nicht NULL) anlegen,
--- wenn sie fehlt. Die eine Adresse fuer Kauf (fn_book_stock_buy) und Staking-Ertrag (fn_book_reward).
--- p_create: {name, currency (Default EUR), asset_class?, provider_symbol?, quote_currency?}; nur beim Anlegen gesetzt,
--- eine bestehende Position behaelt ihre Werte. Rueckgabe: holding_id | NULL (nicht gefunden, p_create NULL).
-CREATE OR REPLACE FUNCTION finance.fn_depot_holding_id(p_depot int, p_isin text, p_symbol text, p_create jsonb DEFAULT NULL)
-RETURNS int LANGUAGE plpgsql AS $$
-DECLARE
-    v_id INT;
-BEGIN
-    SELECT id INTO v_id FROM finance.depot_holdings
-    WHERE account_id = p_depot
-      AND ((p_isin IS NOT NULL AND isin = p_isin) OR (p_isin IS NULL AND isin IS NULL AND symbol = p_symbol))
-    ORDER BY id LIMIT 1;
-    IF v_id IS NULL AND p_create IS NOT NULL THEN
-        INSERT INTO finance.depot_holdings
-            (account_id, isin, symbol, name, shares, average_purchase_price, currency, asset_class, provider_symbol, quote_currency)
-        VALUES (p_depot, p_isin, p_symbol, COALESCE(NULLIF(p_create->>'name', ''), p_symbol), 0, NULL,
-                COALESCE(NULLIF(p_create->>'currency', ''), 'EUR'), NULLIF(p_create->>'asset_class', ''),
-                NULLIF(p_create->>'provider_symbol', ''), NULLIF(p_create->>'quote_currency', ''))
-        RETURNING id INTO v_id;
-    END IF;
-    RETURN v_id;
-END;
-$$;
-
 CREATE OR REPLACE FUNCTION finance.fn_book_stock_buy(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
@@ -91,11 +67,11 @@ DECLARE
     v_isin       TEXT              := NULLIF(p->>'isin', '');  -- NULL for crypto (no ISIN)
     v_symbol     TEXT              := finance.fn_holding_symbol(p->>'symbol', p->>'isin');  -- ohne Ticker = ISIN (Depotauszug druckt oft nur die ISIN)
     v_name       TEXT              := COALESCE(NULLIF(btrim(p->>'name'), ''), v_symbol);  -- ohne Bezeichnung (Krypto-Import) = Kennung; name ist NOT NULL
-    v_shares     NUMERIC           := finance.fn_parse_numeric_or_null(p->>'shares', false);  -- unlesbar -> NULL -> {ok:false}
+    v_shares     NUMERIC           := finance.fn_parse_numeric_or_null(p, 'shares', false);  -- unlesbar -> NULL -> {ok:false}
     -- freie Tool-Eingabe ("540,20"); unlesbar -> NULL -> {ok:false}. 0 = nicht genannt (Tool-Default bei cost_basis_total;
     -- ein Kurs 0 ist ohnehin ungueltig und wird unten als "nicht positiv" abgelehnt).
-    v_price      NUMERIC           := NULLIF(finance.fn_parse_numeric_or_null(p->>'price_per_share', false), 0);
-    v_fee        NUMERIC           := COALESCE(finance.fn_parse_numeric_or_null(p->>'order_fee', false), 0);
+    v_price      NUMERIC           := NULLIF(finance.fn_parse_numeric_or_null(p, 'price_per_share', false), 0);
+    v_fee        NUMERIC           := COALESCE(finance.fn_parse_numeric_or_null(p, 'order_fee', true), 0);
     v_date       DATE;
     v_due        DATE;
     v_reason     TEXT;
@@ -125,9 +101,12 @@ DECLARE
     v_pair       JSONB;
     v_total      NUMERIC;          -- cost_basis_total (Gesamt-Einstand einer Uebernahme), geparst
     v_card       JSONB;       -- Hinweis, wenn der Kauf schon im Kontostand steckt
+    v_offset JSONB;
     v_group      UUID;             -- Handle der Uebernahme-Gruppe (Import haengt weitere Tranchen an)
 BEGIN
-    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'due_date']), ARRAY['order_fee', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
+    v_dates := finance.fn_ambiguous_number(p, 'shares', 'price_per_share');   -- "1.500" als Text: 1,5 oder 1500?
+    IF v_dates IS NOT NULL THEN RETURN v_dates; END IF;
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'due_date']), ARRAY['order_fee', 'cost_basis_total'], ARRAY['shares', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)
@@ -141,12 +120,12 @@ BEGIN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Share count must be a positive number, got ' || COALESCE(p->>'shares', 'null') || '.');
     END IF;
-    -- Mit Gesamtbetrag ("10 Stueck fuer insgesamt 1.000 EUR"): Stueckpreis rechnet die DB.
+    -- Mit Gesamtbetrag ("10 Stueck fuer insgesamt 1.000 EUR"): Stueckpreis rechnet die DB. clone-lint: ok nur Eingangs-Pruefungen mit eigenem Grund, gelesen in fn_resolve_inputs
     -- Der Probelauf gibt den Stueckpreis als effective.price_per_share an Karte und echten Write weiter; der Write
     -- traegt dann beide Felder -> gleich = ok (Karte = Buchung), abweichend = {ok:false}.
     IF NULLIF(p->>'cost_basis_total', '') IS NOT NULL THEN
         -- freie Tool-Eingabe: "1.000,50" / "1000 EUR" -> fn_parse_numeric_or_null; nicht lesbar = {ok:false}, kein Cast-RAISE
-        v_total := finance.fn_parse_numeric_or_null(p->>'cost_basis_total', true);
+        v_total := finance.fn_parse_numeric_or_null(p, 'cost_basis_total', true);
         IF v_total IS NULL OR v_total <= 0 THEN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'cost_basis_total (total amount paid) must be a positive number, got ' || (p->>'cost_basis_total') || '.');
@@ -228,14 +207,23 @@ BEGIN
     END IF;
 
     -- Kurs in anderer Waehrung als das belastete Konto: nie still 1:1 abbuchen, nie mit einem geschaetzten Kurs umrechnen.
-    -- Uebernahme bewegt kein Geld (quote_currency ist dort die Markt-Notierung, fn_import_bundle), Sparplan-Ausfuehrung
-    -- bucht den Planbetrag, cost_basis_total ist schon in Kontowaehrung.
+    -- Sparplan-Ausfuehrung bucht den Planbetrag, cost_basis_total ist schon in Kontowaehrung. Eine Uebernahme bewegt kein Geld,
+    -- ihr Einstand stuende aber 1:1 in Kontowaehrung da: dort zaehlt nur die genannte Waehrung, nie die Notierung des Papiers
+    -- (ein US-Papier mit Euro-Einstand ist der Normalfall).
+    IF v_existing AND v_total IS NULL AND NOT v_confirmed AND v_quote_ccy IS NOT NULL AND v_quote_ccy IS DISTINCT FROM v_depot_ccy THEN
+        SELECT currency INTO v_settle_ccy FROM finance.accounts WHERE id = v_settle;
+        IF v_quote_ccy IS DISTINCT FROM v_settle_ccy THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'price_currency_mismatch',
+                'reason', 'The purchase price of ' || v_symbol || ' is in ' || v_quote_ccy || ' but its cost is kept in ' || v_settle_ccy
+                       || '. Nothing was saved. Do not convert or estimate. Ask the user how much ' || v_settle_ccy || ' they paid in total for these units back then, '
+                       || 'and call again with existing_position true, that amount as cost_basis_total, price_per_share empty and quote_currency empty.',
+                'price_currency', v_quote_ccy, 'settlement_currency', v_settle_ccy);
+        END IF;
+    END IF;
     IF NOT v_existing AND v_rp_id IS NULL AND v_total IS NULL AND NOT v_confirmed THEN
         SELECT currency INTO v_settle_ccy FROM finance.accounts WHERE id = v_settle;
         v_price_ccy := COALESCE(v_quote_ccy,
-            (SELECT h.quote_currency FROM finance.depot_holdings h
-              WHERE h.account_id = v_depot AND ((v_isin IS NOT NULL AND h.isin = v_isin) OR (v_isin IS NULL AND h.isin IS NULL AND h.symbol = v_symbol))
-              LIMIT 1),
+            (SELECT h.quote_currency FROM finance.depot_holdings h WHERE h.id = finance.fn_depot_holding_id(v_depot, v_isin, v_symbol)),
             v_listing_ccy);
         -- Die Kurs-Pruefung kennt die Waehrung des genannten Preises nicht sicher (Euro-Notierung vorhanden, Yahoo-Ausfall): nie raten.
         IF v_price_ccy IS NULL THEN
@@ -294,6 +282,8 @@ BEGIN
 
     -- ISIN-Lookup fuer Aktien/ETFs; Symbol-Lookup fuer Krypto (v_isin IS NULL).
     v_holding := finance.fn_depot_holding_id(v_depot, v_isin, v_symbol);
+    v_pair := finance.fn_corporate_action_guard(v_holding, v_date);
+    IF v_pair IS NOT NULL THEN RETURN v_pair; END IF;
 
     -- Bestandsuebernahme auf eine schon gehaltene Position verdoppelt sie (erneuter Depotauszug) -> {ok:false}.
     IF v_existing AND v_holding IS NOT NULL THEN
@@ -319,6 +309,9 @@ BEGIN
     END IF;
 
     SELECT balance INTO v_bal_before FROM finance.account_balances WHERE account_id = v_settle;
+    IF NOT v_existing AND v_rp_id IS NULL THEN   -- vor dem Kauf, sonst faende der Hinweis ihn selbst
+        v_card := NULLIF(finance.fn_possible_duplicate_note(v_settle, -round(COALESCE(v_total, v_shares * v_price + v_fee), 2), v_date, v_holding, v_shares), '[]'::jsonb);
+    END IF;
 
     -- Bestandsuebernahme: Kauf + Gegenbuchung (Verrechnungskonto-Saldo unveraendert) ueber den einen Paar-Baustein.
     IF v_existing THEN
@@ -361,7 +354,8 @@ BEGIN
     END IF;
 
     IF NOT v_existing THEN
-        v_card := finance.fn_offset_confirmed_trade(v_buy);
+        v_offset := finance.fn_offset_confirmed_trade(v_buy);
+        v_card := CASE WHEN v_offset IS NULL THEN v_card ELSE COALESCE(v_card, '[]'::jsonb) || v_offset END;
     END IF;
     -- Post-State nach den Triggern: Verrechnungskonto-Saldo + Holding shares/avg + Anlageklasse.
     SELECT balance INTO v_bal

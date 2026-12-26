@@ -69,4 +69,66 @@ BEGIN
   IF v_bad <> '' THEN RAISE EXCEPTION 'FAIL Ampel am Ratenplan:%', v_bad; END IF;
   RAISE NOTICE 'PASS Ampel am Ratenplan';
 END $$;
+
+-- P5 Rate pausiert und fortgesetzt: was in die Pause fiel, war nicht erwartet -> kein Rueckstand; danach zaehlt wieder jede
+DO $$
+DECLARE t DATE := core.fn_today(); v_giro INT; v_pot INT; v_g INT; v_rp INT; r JSONB; d DATE; v_exp NUMERIC;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__pp5_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__pp5_pot__', 'cash', 'EUR', 'active') RETURNING id INTO v_pot;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_giro, 5000, t - 400, 'other');
+  r := finance.fn_create_savings_goal(jsonb_build_object('name', '__pp5__', 'target_amount', 1200, 'monthly_savings_rate', 100, 'account_id', v_giro, 'reserve_account_id', v_pot,
+         'first_payment_date', (t - interval '5 months')::date));
+  v_g := (r->>'goal_id')::int; v_rp := (r->>'recurring_payment_id')::int;
+  UPDATE finance.savings_goals SET created_at = t - interval '6 months' WHERE id = v_g;
+  -- 2 Raten gebucht, seit dem Tag vor der dritten pausiert, heute fortgesetzt
+  FOR d IN SELECT due_date FROM finance.fn_recurring_due_open(t - 200, t) WHERE recurring_payment_id = v_rp ORDER BY due_date LIMIT 2 LOOP
+    r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', d));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [P5 buchen]: %', r; END IF;
+  END LOOP;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_rp;
+  UPDATE finance.recurring_payments SET paused_since = d + 1 WHERE id = v_rp;
+  r := finance.fn_resume_recurring_chain(v_rp, t);
+  IF (SELECT count(*) FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_rp AND paused) < 2 THEN RAISE EXCEPTION 'SETUP FAIL [P5 Pause]: %', r; END IF;
+  v_exp := finance.fn_savings_goal_expected(v_g);
+  IF v_exp IS DISTINCT FROM 200 OR finance.fn_savings_goal_pace(v_g) = 'behind' THEN
+    RAISE EXCEPTION 'FAIL [P5 Pause zaehlt nicht als faellig]: erwartet %, Ampel %', v_exp, finance.fn_savings_goal_pace(v_g); END IF;
+  -- eine einzeln uebersprungene Rate fehlt weiter
+  UPDATE finance.recurring_payment_skips SET paused = false WHERE recurring_payment_id = v_rp AND due_date = (SELECT min(due_date) FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_rp);
+  IF finance.fn_savings_goal_expected(v_g) IS DISTINCT FROM 300 THEN RAISE EXCEPTION 'FAIL [P5b einzeln uebersprungen]: %', finance.fn_savings_goal_expected(v_g); END IF;
+  RAISE NOTICE 'PASS [P5 Pause zaehlt nicht als Rueckstand]';
+END $$;
+
+-- P6: die Nachhol-Rate teilt den Rest auf die Raten, die bis zum Zieldatum wirklich noch abgehen (nicht auf angefangene Kalendermonate)
+DO $$
+DECLARE t DATE := CURRENT_DATE; v_giro INT; v_pot INT; r JSONB; v_g INT; v_n INT; v_first DATE; v_end DATE; v_got NUMERIC;
+BEGIN
+  v_giro := (finance.fn_create_account('{"name":"__pp6_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_pot := (finance.fn_create_account('{"name":"__pp6_topf__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOR v_n IN 1..6 LOOP
+    -- n Raten, das Zieldatum liegt 25 Tage nach der letzten
+    v_first := t + 9; v_end := (v_first + make_interval(months => v_n - 1))::date + 25;
+    r := finance.fn_create_savings_goal(jsonb_build_object('name', '__pp6_' || v_n || '__', 'target_amount', 1800, 'target_date', v_end,
+           'account_id', v_giro, 'reserve_account_id', v_pot, 'first_payment_date', v_first));
+    v_g := (r->>'goal_id')::int;
+    IF v_g IS NULL THEN RAISE EXCEPTION 'SETUP FAIL [P6 n=%]: %', v_n, r; END IF;
+    SELECT required_catchup_rate INTO v_got FROM finance.savings_goal_progress WHERE id = v_g;
+    IF v_got IS DISTINCT FROM round(1800.0 / v_n, 2) THEN RAISE EXCEPTION 'FAIL [P6 Nachhol-Rate, % Raten]: %', v_n, v_got; END IF;
+  END LOOP;
+  -- P7: drei Raten, die erste gebucht, die zweite seit drei Tagen faellig und noch nicht gebucht: sie geht noch ab. Uebersprungen nicht mehr.
+  v_first := (t - 3 - interval '1 month')::date;
+  r := finance.fn_create_savings_goal(jsonb_build_object('name', '__pp7__', 'target_amount', 600, 'target_date', (v_first + interval '2 months')::date + 5,
+         'account_id', v_giro, 'reserve_account_id', v_pot, 'first_payment_date', v_first));
+  v_g := (r->>'goal_id')::int; v_n := (r->>'recurring_payment_id')::int;
+  r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_n, 'due_date', v_first));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [P7]: %', r; END IF;
+  SELECT required_catchup_rate - round(remaining_amount / 2, 2) INTO v_got FROM finance.savings_goal_progress WHERE id = v_g;
+  IF v_got IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL [P7 eben faellige Rate zaehlt mit]: Abweichung %', v_got; END IF;
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)
+  SELECT v_n, min(due_date) FROM finance.fn_recurring_due_open(t) WHERE recurring_payment_id = v_n;
+  SELECT required_catchup_rate - remaining_amount INTO v_got FROM finance.savings_goal_progress WHERE id = v_g;
+  IF v_got IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL [P7 uebersprungene Rate zaehlt nicht]: Abweichung %', v_got; END IF;
+  RAISE NOTICE 'PASS [P6/P7 Nachhol-Rate nach Terminen]';
+END $$;
+
 ROLLBACK;

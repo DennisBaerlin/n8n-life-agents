@@ -10,7 +10,11 @@
 --   2. Bestehender Dauerauftrag in den Topf (nur Raten-Pfad: kein Plan, Topf bekannt und saldo-basiert, Rest > 0):
 --      fn_goal_transfer_choice(Topf, Abbuchungskonto, p.replace_transfer). Fortfuehren -> sein Konto, Tag und
 --      naechster Termin, die Rate = sein Monatsbetrag (die Bank ueberweist ihn weiter); bei genanntem Datum needed_rate.
---   3. fn_savings_rate_schedule auf dem Rest (Ziel - p_saved_eur).
+--   3. fn_savings_rate_schedule auf dem Rest (Ziel - p_saved_eur). Ohne Sparplan zaehlen nur Termine, die nach den
+--      genannten Kontostaenden noch kommen: ab fn_recurring_valid_from von Abbuchungskonto und Topf (dieselbe Regel, ab
+--      wann fn_create_savings_goal die Rate gelten laesst), im Import fuer neue Konten ab p_count_from.
+--   Eigene Rate nur in EUR: Ziele und Raten rechnen in EUR, eine Rate von einem Konto in anderer Waehrung stuende dort
+--   mit demselben Betrag in der falschen Waehrung -> {ok:false, code:'rate_currency'} (fn_goal_rate_currency_reject).
 --   Instandhaltungsruecklage (p.real_estate_id gesetzt): kein Ziel, kein Datum. Rate = genannte
 --   monthly_savings_rate, sonst die Empfehlung (fn_maintenance_reserve_rate der Immobilie; ohne Flaeche/Baujahr deren
 --   {ok:false, code:'maintenance_data_missing'}). Waere die Rate > 0, laeuft dieselbe Dauerauftrags-Entscheidung wie
@@ -20,18 +24,22 @@
 --   Notreserve (p.kind = emergency_reserve): derselbe Ruecklagen-Zweig ohne Empfehlung — Rate = genannte
 --   monthly_savings_rate, sonst 0 (keine Rate; das Geld liegt per Zuordnung schon da oder kommt spaeter).
 --   Eingabe: p (Payload wie fn_create_savings_goal; Datumsfelder schon ISO), p_reserve (Topf-id oder NULL = im Import
---   noch nicht angelegt), p_reserve_is_depot, p_acct (Abbuchungskonto-id oder NULL), p_saved_eur (Startbestand in EUR).
+--   noch nicht angelegt), p_reserve_is_depot, p_acct (Abbuchungskonto-id oder NULL), p_saved_eur (Startbestand in EUR),
+--   p_count_from (opt, nur Import-Karte: ab wann Termine zaehlen, weil im selben Import angelegte Konten noch keine id
+--   haben; fn_import_ref_count_from).
 --   RUECKGABE: {ok:true, monthly_rate (wirksame eigene Rate bzw. der Plan-/Dauerauftrags-Betrag), needed_rate,
 --   target_date, months, first_payment_date, first_defaulted (erste Rate weder genannt noch vom Dauerauftrag),
 --   plan_ids, plan_names, plan_monthly, transfer (fortgefuehrter Dauerauftrag oder null), account_id (wirksames
 --   Abbuchungskonto), schedule_day_of_month, recommendation (nur Instandhaltung)} | {ok:false, reason, code?}: eigene
 --   reasons bei mehrdeutigem oder nicht gefundenem Sparplan, einem Plan, der schon ein anderes Ziel finanziert,
---   fehlendem Kurs einer Plan-Waehrung und negativer Rate; durchgereicht werden die Ablehnungen von
+--   fehlendem Kurs einer Plan-Waehrung, negativer Rate und einer Rate von einem Fremdwaehrungskonto (code
+--   rate_currency); durchgereicht werden die Ablehnungen von
 --   fn_maintenance_reserve_rate (code maintenance_data_missing), fn_goal_transfer_choice, core.fn_resolve_input_dates
 --   und fn_savings_rate_schedule. STABLE, schreibt nie.
 -- ============================================================
+DROP FUNCTION IF EXISTS finance.fn_savings_goal_funding(jsonb, int, boolean, int, numeric);
 CREATE OR REPLACE FUNCTION finance.fn_savings_goal_funding(p jsonb, p_reserve int, p_reserve_is_depot boolean,
-                                                           p_acct int, p_saved_eur numeric)
+                                                           p_acct int, p_saved_eur numeric, p_count_from date DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_plan_name    TEXT    := NULLIF(btrim(p->>'savings_plan'), '');
@@ -56,6 +64,8 @@ DECLARE
     v_re_id        INT      := NULLIF(p->>'real_estate_id', '')::int;
     v_rec          JSONB;
     v_first        DATE;
+    v_from         DATE;
+    v_ccy          JSONB;
     v_emerg        BOOLEAN  := p->>'kind' = 'emergency_reserve';
 BEGIN
     -- Ruecklagen (Instandhaltung, Notreserve): eigener Zweig (kein Datum, keine Sparplaene - die prueft fn_create_savings_goal)
@@ -90,6 +100,10 @@ BEGIN
                 v_need  := v_rate;
                 v_rate  := (v_old->>'monthly_amount')::numeric;
             END IF;
+        END IF;
+        IF v_rate > 0 THEN
+            v_ccy := finance.fn_goal_rate_currency_reject(v_acct);
+            IF v_ccy IS NOT NULL THEN RETURN v_ccy; END IF;
         END IF;
         IF v_first IS NULL THEN
             SELECT min(d) INTO v_first
@@ -175,6 +189,13 @@ BEGIN
     END IF;
 
     -- 3. Rate oder Zieldatum auf dem Rest (kein LLM-Rechnen)
+    IF v_plan_ids IS NULL THEN
+        v_from := GREATEST(finance.fn_recurring_valid_from(v_acct, '-infinity'),
+                           finance.fn_recurring_valid_from(p_reserve, '-infinity'), p_count_from);
+        IF v_from > '-infinity' THEN
+            v_q := v_q || jsonb_build_object('count_from', to_char(v_from, 'YYYY-MM-DD'));
+        END IF;
+    END IF;
     v_sched := finance.fn_savings_rate_schedule(v_q || jsonb_build_object('already_saved', COALESCE(p_saved_eur, 0)));
     IF (v_sched->>'ok')::boolean IS DISTINCT FROM true THEN
         RETURN v_sched;
@@ -183,6 +204,10 @@ BEGIN
     IF v_old IS NOT NULL THEN
         v_need := v_rate;
         v_rate := (v_old->>'monthly_amount')::numeric;
+    END IF;
+    IF v_rate > 0 AND v_plan_ids IS NULL THEN
+        v_ccy := finance.fn_goal_rate_currency_reject(v_acct);
+        IF v_ccy IS NOT NULL THEN RETURN v_ccy; END IF;
     END IF;
 
     RETURN jsonb_build_object('ok', true,

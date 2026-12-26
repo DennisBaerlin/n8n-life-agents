@@ -20,19 +20,20 @@
 --   (finance.fn_bookable_account_reason; Backstop trg_finance_reject_account_type_txn); {code:'before_opening', reason}
 --   bei Buchungsdatum im Startbetrag des Kontos (fn_opening_balance_reason) und {code:'reconciled', reason} bei
 --   Buchungsdatum <= letzter Saldo-Abgleich (fn_reconciled_reason), beide gegen Doppelzaehlung, reason nennt den
---   naechsten Schritt; {code:'invalid_date'}.
+--   naechsten Schritt; {code:'future_date', reason} bei einem Tag nach heute, ausser
+--   in_transit = 'true' (INTERN, nie $fromAI: der Kontoauszug legt ein Bein unterwegs auf den Tag nach dem Abgleich); {code:'invalid_date'}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_book_transaction(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account INT     := (p->>'account_id')::int;
-    -- Schalter false: ohne Tausenderpunkt-Heuristik liest der Parser jede cast-gueltige Eingabe wie der Cast
-    -- ("10.005" bleibt 10.005 und rundet auf 10.01); unlesbar -> NULL -> {ok:false} unten.
-    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    -- Geld: Text mit Punkt vor drei Ziffern ist ein Tausenderpunkt ("10.005" = 10005), eine JSON-Zahl behaelt ihren Wert; unlesbar -> {ok:false}
+    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_dir     TEXT    := p->>'direction';
     v_cat_raw TEXT    := COALESCE(NULLIF(p->>'category',''), 'other');
     v_cat     finance.transaction_category;
     v_reason  TEXT;
+    v_refusal  JSONB;
     v_date    DATE;
     v_desc    TEXT    := NULLIF(p->>'description','');
     v_signed  NUMERIC;
@@ -42,7 +43,7 @@ DECLARE
     v_card    JSONB;
     v_dates   JSONB;
 BEGIN
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date']), ARRAY['amount']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)
@@ -88,6 +89,8 @@ BEGIN
             'reason', 'Interest can only be booked as an inflow. Negative interest or a custody charge is a fee: book it with category fee.');
     END IF;
 
+    v_refusal := finance.fn_future_date_refusal(p, v_date);
+    IF v_refusal IS NOT NULL THEN RETURN v_refusal; END IF;
     -- Reihenfolge wie fn_book_transfer: greifen beide, gewinnt der Startbetrag. Der naechste Schritt steht bei beiden
     -- dabei, sonst bucht das Modell mit anderem Datum erneut.
     v_reason := finance.fn_opening_balance_reason(v_account, v_date);

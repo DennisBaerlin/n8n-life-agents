@@ -35,7 +35,7 @@ BEGIN
     END IF;
 
     IF v_key = 'current_balance' THEN
-        v_amount := round(finance.fn_parse_numeric_or_null(p->>'answer', true), 2);
+        v_amount := round(finance.fn_parse_numeric_or_null(p, 'answer', true), 2);
         IF v_amount IS NULL THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'The balance "' || COALESCE(p->>'answer', '') || '" is not a number - ask again.');
         END IF;
@@ -78,7 +78,7 @@ BEGIN
         ELSIF v_answer = 'accept' AND (v_item->>'suggested_amount')::numeric > 0 THEN
             v_val := jsonb_build_object('amount', (v_item->>'suggested_amount')::numeric);
         ELSE
-            v_amount := finance.fn_parse_numeric_or_null(p->>'amount', true);
+            v_amount := finance.fn_parse_numeric_or_null(p, 'amount', true);
             -- Antwort auf die Rueckfrage pro Stueck/gesamt: der Betrag ist der schon gepruefte aus der Sitzung, ein anderer
             -- des Modells zaehlt nicht ("insgesamt" traegt keine Zahl)
             IF p ? 'user_message' AND v_answer IN ('per_share', 'total') AND v_s.decisions->'cost_pending'->>'key' = v_key THEN

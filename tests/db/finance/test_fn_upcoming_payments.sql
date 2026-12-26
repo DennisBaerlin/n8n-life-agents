@@ -4,6 +4,7 @@
 --   1) offen ja, gebucht (Faelligkeit) / uebersprungen nein; Fenstergrenzen inklusiv; p_from in der Vergangenheit bleibt
 --   2) Uebertrag: account_id = Quelle, target_account_id = Ziel, amount signiert wie die Zeile, planned_amount roh
 --   3) Kreditrate: letzte, kleinere Rate = Abloesebetrag (fn_recurring_occurrence_amount), planned_amount = geplante Rate
+--   5) Kredit ueber mehrere Raten: jede Rate zehrt vom Rest der vorigen, die letzte ist kleiner, danach kommt nichts mehr
 --   4) pausiert / ausserhalb der Gueltigkeit -> keine Zeile
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;
@@ -62,5 +63,78 @@ BEGIN
   IF EXISTS (SELECT 1 FROM finance.fn_upcoming_payments(t + 1, t + 30) u WHERE u.recurring_payment_id = v_rp_abo) THEN
     RAISE EXCEPTION 'FAIL [4b] Vorkommen nach valid_to geliefert'; END IF;
   RAISE NOTICE 'PASS [4] pausiert / beendet -> keine Zeile';
+END $$;
+
+-- ===== 5) Kredit: die Restschuld laeuft ueber die offenen Raten mit =====
+CREATE FUNCTION pg_temp.k(p_name text, p_rest numeric, p_zins numeric, p_rate numeric, p_erste date) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_g int; r jsonb;
+BEGIN
+  v_g := (finance.fn_create_account(jsonb_build_object('name', p_name || '_giro', 'account_type', 'cash', 'currency', 'EUR'))->>'account_id')::int;
+  r := finance.fn_create_loan(jsonb_build_object('name', p_name, 'lender', 'B', 'original_amount', p_rest, 'interest_rate', p_zins,
+         'disbursement_date', (LEAST(p_erste, current_date) - 28)::text, 'monthly_annuity', p_rate, 'first_payment_date', p_erste::text, 'debit_account_id', v_g));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP [5] %: %', p_name, r; END IF;
+  RETURN r || jsonb_build_object('giro', v_g);
+END $$;
+CREATE FUNCTION pg_temp.raten(p_k jsonb, p_from date, p_until date) RETURNS text LANGUAGE sql AS $$
+  SELECT COALESCE(string_agg(trim_scale(-u.amount)::text, ' ' ORDER BY u.due_date), '-') FROM finance.fn_upcoming_payments(p_from, p_until) u
+   WHERE u.account_id = (p_k->>'giro')::int
+$$;
+DO $$
+DECLARE
+  t date := current_date; k jsonb; r jsonb; v text; v_sum numeric; v_soll text; o record; v_f date; v_i int := 0;
+BEGIN
+  -- 5a) 700 zu 0 %, Rate 300: 300, 300, 100 und dann nichts mehr; planned_amount bleibt die Rate
+  k := pg_temp.k('__t_up_5a__', 700, 0, 300, t + 3);
+  v := pg_temp.raten(k, t, (t + interval '6 months')::date);
+  IF v <> '300 300 100' THEN RAISE EXCEPTION 'FAIL [5a] ohne Zins: %', v; END IF;
+  IF (SELECT count(DISTINCT u.planned_amount) FROM finance.fn_upcoming_payments(t, t + 200) u WHERE u.account_id = (k->>'giro')::int) <> 1 THEN
+    RAISE EXCEPTION 'FAIL [5a] planned_amount'; END IF;
+  -- Fenster beginnt nach der ersten offenen Rate: sie zaehlt trotzdem mit
+  v := pg_temp.raten(k, t + 10, (t + interval '6 months')::date);
+  IF v <> '300 100' THEN RAISE EXCEPTION 'FAIL [5a] spaeteres Fenster: %', v; END IF;
+  v := pg_temp.raten(k, t, t + 3);
+  IF v <> '300' THEN RAISE EXCEPTION 'FAIL [5a] kurzes Fenster: %', v; END IF;
+
+  -- 5b) aeltere Rate offen, spaetere schon gebucht: 1.000 zu 0 %, zweite Rate gebucht -> Rest 700 -> 300, 300, 100
+  v_f := (t - interval '1 month')::date - 5;
+  k := pg_temp.k('__t_up_5b__', 1000, 0, 300, v_f);
+  r := finance.fn_book_loan_payment(jsonb_build_object('loan_id', k->'loan_id', 'loan_account_id', k->'loan_account_id', 'debit_account_id', k->'giro',
+         'payment_date', t::text, 'due_date', (SELECT max(d.due_date)::text FROM finance.fn_recurring_due_open(t) d
+                                                WHERE d.recurring_payment_id = (k->>'recurring_payment_id')::int)));
+  IF (r->>'remaining_debt')::numeric IS DISTINCT FROM 700 THEN RAISE EXCEPTION 'SETUP [5b]: %', r; END IF;
+  v := pg_temp.raten(k, v_f, (t + interval '6 months')::date);
+  IF v <> '300 300 100' THEN RAISE EXCEPTION 'FAIL [5b] aeltere Rate offen: %', v; END IF;
+  v := pg_temp.raten(k, t, (t + interval '6 months')::date);
+  IF v <> '300 100' THEN RAISE EXCEPTION 'FAIL [5b] aeltere Rate vor dem Fenster: %', v; END IF;
+
+  -- 5c) mit Zins, geplanter neuer Rate und ueberfaelliger Rate mit Sondertilgung danach: Vorschau = Buchung, Rate fuer Rate
+  k := pg_temp.k('__t_up_5c__', 4000, 6, 700, t - 10);
+  r := finance.fn_set_loan(jsonb_build_object('loan_id', k->'loan_id', 'monthly_annuity', 900, 'effective_from',
+         (SELECT min(d.due_date)::text FROM finance.fn_recurring_due_open(t + 40, t + 80) d WHERE d.recurring_payment_id = (k->>'recurring_payment_id')::int)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP [5c] neue Rate: %', r; END IF;
+  r := finance.fn_book_loan_payment(jsonb_build_object('loan_id', k->'loan_id', 'loan_account_id', k->'loan_account_id', 'debit_account_id', k->'giro',
+         'payment_amount', 500, 'payment_date', (t - 5)::text));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP [5c] Sondertilgung: %', r; END IF;
+  v := pg_temp.raten(k, t - 20, (t + interval '8 months')::date);
+  LOOP
+    SELECT d.* INTO o FROM finance.fn_recurring_due_open(t - 20, (t + interval '8 months')::date) d JOIN finance.recurring_payments rp ON rp.id = d.recurring_payment_id
+     WHERE rp.account_id = (k->>'giro')::int ORDER BY d.due_date LIMIT 1;
+    EXIT WHEN o.due_date IS NULL OR v_i > 12;
+    v_i := v_i + 1;
+    r := finance.fn_book_loan_payment(jsonb_build_object('loan_id', k->'loan_id', 'loan_account_id', k->'loan_account_id', 'debit_account_id', k->'giro',
+           'payment_date', o.due_date::text, 'due_date', o.due_date::text, 'recurring_payment_id', o.recurring_payment_id));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP [5c] Rate %: %', o, r; END IF;
+    v_soll := concat_ws(' ', v_soll, trim_scale((r->>'payment_amount')::numeric)::text);
+  END LOOP;
+  IF v IS DISTINCT FROM v_soll OR r->>'loan_status' IS DISTINCT FROM 'paid_off' OR v_i < 4 THEN
+    RAISE EXCEPTION 'FAIL [5c] Vorschau % / gebucht % (%)', v, v_soll, r->>'loan_status'; END IF;
+
+  -- 5d) pausiert -> keine Rate; Rate deckt den Zins gerade so -> jede Rate gleich, der Rest bleibt
+  k := pg_temp.k('__t_up_5d__', 10000, 12, 100, t + 3);
+  v := pg_temp.raten(k, t, t + 70);
+  IF v NOT IN ('100 100 100', '100 100') THEN RAISE EXCEPTION 'FAIL [5d] Rate = Zins: %', v; END IF;
+  r := finance.fn_set_loan(jsonb_build_object('loan_id', k->'loan_id', 'status', 'paused'));
+  IF pg_temp.raten(k, t, t + 70) <> '-' THEN RAISE EXCEPTION 'FAIL [5d] pausiert: % %', r, pg_temp.raten(k, t, t + 70); END IF;
+  RAISE NOTICE 'PASS [5] Kreditraten zehren den Rest auf, die letzte ist kleiner, Vorschau = Buchung';
 END $$;
 ROLLBACK;

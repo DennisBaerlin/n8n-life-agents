@@ -9,7 +9,8 @@
 --   Personen-Regel wie core.fn_advisor_plan_status (household -> Haushalts-Plan, per_user -> der Absender; aus einer Frei-SQL-
 --   Sitzung (core.fn_is_free_sql_session) kein per_user-Plan, Muster core.fn_advisor_read_plan).
 --   phase: none (kein Plan) | talk (Entwurf, Teile offen) | check (alle Teile da, Schlusspruefung nicht abgeschlossen) |
---     publish (letzter Durchgang ohne offene Zeile: kein Punkt hat Themen geaendert oder advisor.check_max_passes erreicht) |
+--     publish (letzter Durchgang ohne offene Zeile: weder ein Punkt noch spaeteres Speichern hat Themen geaendert,
+--     agent.fn_advisor_changed_after_check, oder advisor.check_max_passes erreicht) |
 --     enter (veroeffentlicht, vereinbarte Eintraege offen) | done.
 --   mode: existing = es gibt einen aktiven Plan oder der Entwurf traegt einen Alt-Text (legacy_content), sonst fresh.
 --   check {pass, total, done}: Prüfpunkte (Art finding ohne Uebersicht) des letzten Durchgangs am Entwurf.
@@ -126,6 +127,7 @@ BEGIN
            AND (c.payload->>'pass')::int = v_pass AND c.payload->>'role' IS DISTINCT FROM 'overview';
         v_openchk := COALESCE(v_openchk, false) OR EXISTS (SELECT 1 FROM agent.chat_prompts c
                       WHERE c.plan_id = v_draft.id AND c.kind = 'finding' AND c.status IN ('queued', 'open'));
+        v_changed := COALESCE(v_changed, false) OR agent.fn_advisor_changed_after_check(v_draft.id) <> '[]';
     END IF;
     v_max := core.fn_advisor_check_max_passes();
 

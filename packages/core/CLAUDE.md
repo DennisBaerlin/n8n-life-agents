@@ -1,6 +1,6 @@
 # Core-Paket — Domänen-Regeln (lädt beim Arbeiten in `packages/core/`)
 
-Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, Monitor, die geteilten Registries und die Kern-Tabellen aller Agenten. Paket-übergreifende Gesetze → `packages/CLAUDE.md` + `.claude/rules/sql.md`; Mechanik der Registries, Tabellen und Flows → `docs/reference/core.md`.
+Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, Monitor, die geteilten Registries und die Kern-Tabellen aller Agenten. Paket-übergreifende Gesetze → `packages/CLAUDE.md` + `.claude/rules/sql.md`; Gründe, Fallen, Zusammenspiel → `docs/reference/core.md`.
 
 ## Advisor-Plaene (`agent.advisor_plans`)
 
@@ -36,7 +36,7 @@ Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, 
 ## Eingangs-Bündelung (`agent.ingress_buffer`)
 
 - Telegram liefert „Weiterleiten mit Kommentar“ als zwei unverknüpfte Updates in offener Reihenfolge. Der Orchestrator-Eingang legt deshalb jede message ab (`fn_record_ingress_message`), wartet 1,5 s und beansprucht dann (`fn_claim_ingress_burst`): Ein Lauf verarbeitet alle Texte und alle Dateien desselben (chat, from), die anderen enden still. Jeder Befehl und jede Sprachnachricht läuft für sich.
-- Mehrere Dateien, Grenzen, Claim-Reihenfolge, *Bei uns anders* → `docs/reference/core.md` *Eingangs-Bündelung*.
+- Mehrere Dateien, Grenzen, *Bei uns anders* → `docs/reference/core.md` *Eingangs-Bündelung*.
 - **Bei uns anders:** kein Wiederaufnahme-Cron für Zeilen, deren Lauf in den 1,5–5 s stirbt (ein n8n-Neustart verliert ohnehin jeden laufenden Lauf).
 
 ## Mini-App (`core.app_*`)
@@ -53,7 +53,7 @@ Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Uni
 
 ## Multi-User-Pairing (`agent.pairing_state`)
 
-- Nur die numerische `telegram_user_id` zählt, nie der Username (Identity-Rebinding-CVE). Challenge ≥ 8 alphanum (CHECK) + `fail_count`-Lockout.
+- Nur die numerische `telegram_user_id` zählt, nie der Username (Identity-Rebinding-CVE). Challenge ≥ 8 alphanum (CHECK) + `fail_count`-Lockout, nur beim Code der Hauptperson.
 - `owner-no-rearm` blockt nur einen gepairten Owner, nicht das Bootstrap-Skelett. Re-Arm eines etablierten Owners nur per CLI.
 - Jeder Bind läuft über `fn_merge_member_identity` (Doppel-Bind/Replay → `{ok:false}`); der Validator fängt nur Intra-Payload-Kollisionen.
 
@@ -67,7 +67,7 @@ Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Uni
 - Tri-State `unknown|completed|skipped` als **`text + CHECK`**, kein Cross-Schema-ENUM (ein `::agent.<enum>`-Cast scheitert still unter `<pkg>_rw`). `completed` und `skipped` zählen beide als aufgelöst.
 - `p_package` build-konstant, nie `$fromAI` (`contract_lint` 47); per_user (career) onboardet je Person, person_id aus `fn_resolve_sender`, fail-closed.
 - **Haushalts-Sektionen (core + household-Pakete) setzt nur der Owner:** `fn_set_onboarding_section` lehnt ein Mitglied per `core.fn_check_write_permission('owner_only')` ab. Jedes `tool_set_onboarding_section` reicht dafür die build-fixe `chat_id` durch.
-- EXECUTE auf `fn_onboarding_overview`/`fn_onboarding_pending_packages` nur in `util_create_core_ro.sql`, nicht in `fn_provision_package_roles`; `<pkg>_rw` braucht `SELECT ON core.context_scopes`.
+- EXECUTE auf `fn_onboarding_pending_packages` nur in `util_create_core_ro.sql`, nicht in `fn_provision_package_roles`; `<pkg>_rw` braucht `SELECT ON core.context_scopes`.
 - Keine Guide→Paket-Delegation: jeder Paket-Agent onboardet seine Sektionen selbst (`tool_set_onboarding_section` mit festem `package`).
 - **Plan-Schritt ≠ Abschnitt** (`plan_step`): nie in Fortschritt/Latch/Onboarding-Nudge (§3.2).
 - **Knopf-Folge-Bindung** (`agent.dispatch_followup`): einmalig je Chat, danach trägt das Router-Gedächtnis (`agent.fn_set_router_button_turn`); nur Privatchats → contract §3.2.

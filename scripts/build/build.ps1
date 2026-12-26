@@ -11,7 +11,7 @@
 # __OWNER_CHAT_ID__), die der Deploy (inject_credentials/deploy_workflows) gegen die frisch geminteten
 # ids tauscht.
 #
-# Voraussetzungen: PowerShell 7.6; git im PATH; .env im Repo-Root mit OWNER_CHAT_ID (sonst throw; -VerifyWorkflows liest keine .env).
+# Voraussetzungen: PowerShell 7.6; git im PATH; .env im Repo-Root mit OWNER_CHAT_ID (eine Zahl, sonst throw; 0 = erfundener Wert; -VerifyWorkflows liest keine .env).
 # Exit-Code: 0 = OK; 1 = -VerifyCatalog/-VerifyWorkflows findet Drift bzw. ein Katalog-Text fehlt; jeder throw
 # (Vertragsbruch in Manifest/Build-Def) bricht den Lauf mit ungleich 0 ab.
 #
@@ -37,14 +37,20 @@ $Utf8NoBom    = New-Object System.Text.UTF8Encoding($false)
 # $WorkflowsDir wird erst nach dem Dot-Sourcen gesetzt (Get-WorkflowDirs lebt in workflow_lifecycle.ps1).
 
 . "$PSScriptRoot\..\lib\dotenv.ps1"
+$InventedOwnerId = '909000000000001'
 if ($VerifyWorkflows) {
     # Kunstwert statt .env: die Redaktion in Save-WorkflowFile macht daraus __OWNER_CHAT_ID__, der Vergleich haengt so an keiner
     # lokalen Datei (ein Wert wie 0 aus einem CI-Stummel wuerde jedes Literal "0" mit-redigieren).
-    $OWNER_CHAT_ID = '909000000000001'
+    $OWNER_CHAT_ID = $InventedOwnerId
 } else {
     Import-DotEnvVariables "$RepoRoot\.env"
 }
-if ([string]::IsNullOrEmpty($OWNER_CHAT_ID))      { throw "OWNER_CHAT_ID nicht in .env" }
+if ($OWNER_CHAT_ID -notmatch '^\d+$') { throw 'OWNER_CHAT_ID fehlt in der .env oder ist keine Zahl.' }
+if ($OWNER_CHAT_ID -eq '0') {
+    # .env-Stummel: Die Redaktion ersetzt jedes Feld mit genau diesem Wert, aus jedem "0" in den JSON wuerde der Platzhalter.
+    $OWNER_CHAT_ID = $InventedOwnerId
+    Write-Host 'Hinweis: OWNER_CHAT_ID ist 0. Gebaut wird mit einem erfundenen Wert, in den Dateien steht wie immer nur der Platzhalter.' -ForegroundColor Yellow
+}
 $NoWrite = $VerifyCatalog -or $CatalogOnly -or $VerifyWorkflows
 
 # --- Credentials: lesbare Platzhalter-Tokens (__CRED_*__), keine echten ids/Secrets.

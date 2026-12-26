@@ -22,7 +22,7 @@ DECLARE
 BEGIN
   PERFORM finance.fn_create_account('{"name":"Propschluss Ruecklage","account_type":"cash","opening_balance":905.14}'::jsonb);
 
-  FOREACH v_scene IN ARRAY ARRAY['leer', 'saldo_null', 'ausgebucht', 'guthaben', 'ueberzogen', 'abbuchung', 'ziel', 'verrechnung'] LOOP
+  FOREACH v_scene IN ARRAY ARRAY['leer', 'saldo_null', 'ausgebucht', 'guthaben', 'ueberzogen', 'abbuchung', 'ziel', 'verrechnung', 'sparziel'] LOOP
     BEGIN
       v_id := (finance.fn_create_account(jsonb_build_object('name', 'Propschluss ' || v_scene, 'account_type', 'cash')
                 || CASE v_scene WHEN 'saldo_null' THEN '{"opening_balance":0}'::jsonb
@@ -40,6 +40,11 @@ BEGIN
         PERFORM finance.fn_add_recurring_payment((SELECT id FROM finance.accounts WHERE name = 'Propschluss Ruecklage'), -33.80,
           'Propschluss Zufluss', 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, current_date + 6, NULL, NULL, NULL, NULL);
         UPDATE finance.recurring_payments SET target_account_id = v_id WHERE name = 'Propschluss Zufluss';
+      ELSIF v_scene = 'sparziel' THEN   -- vorgemerkt, das Geld selbst ist schon weg: Saldo 0
+        INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_id, 240, current_date, 'other');
+        PERFORM finance.fn_create_savings_goal(jsonb_build_object('name', 'Propschluss Reise', 'target_amount', 240, 'already_saved', 240,
+          'target_date', current_date + 200, 'reserve_account_id', v_id));
+        INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_id, -240, current_date, 'other');
       ELSIF v_scene = 'verrechnung' THEN
         PERFORM finance.fn_create_account(jsonb_build_object('name','Propschluss Depot','account_type','stocks_depot','settlement_id', v_id));
       END IF;
@@ -80,7 +85,7 @@ BEGIN
   END LOOP;
 
   -- beide Seiten der Eigenschaft muessen vorgekommen sein
-  IF v_closed <> 3 OR v_kept <> 5 THEN RAISE EXCEPTION 'FAIL C1 [Verteilung]: geschlossen % abgelehnt %', v_closed, v_kept; END IF;
+  IF v_closed <> 3 OR v_kept <> 6 THEN RAISE EXCEPTION 'FAIL C1 [Verteilung]: geschlossen % abgelehnt %', v_closed, v_kept; END IF;
   RAISE NOTICE 'PASS prop account close vs blockers [% geschlossen, % abgelehnt]', v_closed, v_kept;
 END $$;
 

@@ -79,7 +79,8 @@ return [{ json: { det_text: U.t('estate.advisor.review_intro') + '\n\n' + parts.
     # Abmelden an der Nachricht selbst; cron_off:review_register -> core.fn_set_cron_enable, wieder an in /reminders).
     # Text escapt der Helper.
     $send = New-TelegramInlineKeyboardSendNode 'Send review' @(620, 0) "={{ `$json.message }}" `
-        @( @{ Text = "={{ `$('Build message').first().json.btn_off }}"; Data = 'cron_off:review_register' } )
+        @( @{ Text = "={{ `$('Build message').first().json.btn_off }}"; Data = 'cron_off:review_register' } ) -OnError 'continueRegularOutput'
+    $check = New-AdvisorSendCheck -SendNodeName 'Send review' -LatchedJs "(JSON.parse(`$('Evaluate review').first().json.cap || '{}').latched || [])"
 
     $stickyOverview = Build-Sticky 'Überblick' @(-1140, -360) `
         'agent.estate.cron_review_register — monatlicher Jahres-Review (always-on, Latch-selbst-still)' `
@@ -90,7 +91,7 @@ return [{ json: { det_text: U.t('estate.advisor.review_intro') + '\n\n' + parts.
         'estate.fn_advisor_review meldet: (A) Register-Staleness je Erwachsenem (person_records.last_reviewed_at älter als advisor.estate_review_days; fn_confirm_review re-armt), (B) fehlende Vorsorge-Dokumente je Erwachsenem (v_directive_gaps, essential+recommended), (C) finance-Nachlass-Feld-Gaps [Singleton, GUARDED via estate.fn_gap_report doppel-guard -> finance absent = kein Alert, kein Crash). Jeder Alert trägt msg (Text-Struktur mit Katalog-Schlüsseln) -> der Cron kennt keine estate-Felder, rendert sie in der Sprache des Owners und fügt sie zusammen; das LLM formuliert um. household -> estate_overview hat KEINE context_scopes-Zeile -> agent.fn_context_persons leer -> person_id NULL (byte-gleich advisor:estate). RAISE-FREI (eine Exception kippt sonst auch den finance-/career-Lauf des geteilten Drift-Crons).' 360 780
 
     $nodes = @($trig, $gate, $ifEnabled, $off, $tail.LoadNode, $evaluate, $build, $ifReport, $quiet) +
-             @($tail.Nodes) + @($send, $stickyOverview, $stickyEngine)
+             @($tail.Nodes) + @($send) + $check.Nodes + @($stickyOverview, $stickyEngine)
     $conns = [ordered]@{
         'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
         'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
@@ -108,5 +109,6 @@ return [{ json: { det_text: U.t('estate.advisor.review_intro') + '\n\n' + parts.
         'Choose text'                 = @{ main = @( ,@( E 'Send review' ) ) }
     }
     foreach ($k in $tail.Connections.Keys) { $conns[$k] = $tail.Connections[$k] }
+    foreach ($k in $check.Conns.Keys) { $conns[$k] = $check.Conns[$k] }
     return Build-Workflow 'agent.estate.cron_review_register' $nodes $conns
 }

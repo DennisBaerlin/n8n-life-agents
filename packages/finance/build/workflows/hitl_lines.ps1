@@ -168,7 +168,7 @@ function Get-FinanceHitlLines {
                 (New-HitlLine 'finance.label.depot'              (& $need 'DepotLabel'))
                 (& $settle (& $need 'SettlementLabel') $null)
                 (New-HitlLine 'finance.label.pieces'             "$S.shares" -Kind number -Digits -1)
-                (New-HitlLine 'finance.label.price'              "$S.price_per_share" -Kind money -Currency $ccy)
+                (New-HitlLine 'finance.label.price'              "$S.price_per_share" -Kind money -Unit -Currency $ccy)
                 (New-HitlLine 'finance.label.order_fee'          "($S.order_fee || 0)" -Kind money -Currency $ccy)
             )
             if (-not $Import) {
@@ -204,7 +204,7 @@ function Get-FinanceHitlLines {
                 $symKey = "($quoteOk ? ($Y.exchange ? 'finance.tpl.quote_symbol_price_exchange' : 'finance.tpl.quote_symbol_price') : 'finance.tpl.quote_symbol_plain')"
                 $lines += (New-HitlLine 'finance.label.quote_symbol' $symKey -Kind tpl -Params @{
                     symbol   = "($S.provider_symbol || $sym)"
-                    price    = (New-HitlValue -Kind money -Value "$Y.market_price" -Currency "($Y.currency || $ccy)")
+                    price    = (New-HitlValue -Kind money -Unit -Value "$Y.market_price" -Currency "($Y.currency || $ccy)")
                     exchange = "$Y.exchange" })
             }
             $lines += (New-HitlLine 'core.label.date'            (& $need 'Date') -Kind date)
@@ -431,8 +431,8 @@ $script:FIN_IMPORT_CARD = [ordered]@{
                            D = @{ Ccy = 'X.ccy'; SettlementLabel = 'X.settlement_label'; DepotLabel = '(X.depot_label || S.depot_name)'; SettlementRef = 'X.settlement_ref'; Date = 'X.transaction_date'; Symbol = 'X.symbol'; DepotNumberToStore = 'X.depot_number_to_store' }
                            # symbol: die Karte zeigt die Kennung X.symbol (fn_holding_symbol: genannter Ticker, sonst ISIN);
                            # depot_holder: nur Hinweis fuer die Depot-Zuordnung (fn_import_resolve_depot), wird nicht
-                           # gespeichert -- die Karte zeigt das gewaehlte Depot
-                           Covered = @('quote_currency', 'transaction_date', 'symbol', 'depot_holder') }
+                           # gespeichert -- die Karte zeigt das gewaehlte Depot; cost_basis_total: sie zeigt den daraus gerechneten Preis
+                           Covered = @('quote_currency', 'transaction_date', 'symbol', 'depot_holder', 'cost_basis_total') }
     # Staking-Ertraege der Ersteinrichtung: Kennung und Zeitraum aus den Summen von fn_import_card_rows (X.*)
     reward            = @{ Heading = 'finance.label.staking_rewards'; Alias = @{ depot = 'depot_name' }
                            D = @{ Symbol = 'X.symbol'; DepotLabel = '(X.depot_label || S.depot_name)'; Count = 'X.rewards_count'; Date = 'X.date_from'; DateTo = 'X.date_to' }

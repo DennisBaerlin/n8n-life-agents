@@ -7,10 +7,14 @@
 --   Anker: die juengste Zeile des Chats ist die Signal-Zeile mit genau raw, direkt davor steht das Ergebnis von from_agent mit genau
 --   from_output. raw allein reicht nicht (fast immer FRAME/NOFRAME): antwortete der Router inzwischen eine zweite Nachricht, traefe
 --   es deren Zug. Rief der Router nach der Abgabe noch jemanden, der scheiterte, passt der Anker bewusst nicht (dann traegt nur die
---   Folge-Bindung). Passt etwas nicht, fehlt eine Pflicht-Angabe, ist die Tabelle noch nicht da, kein Privatchat oder ein Agent
+--   Folge-Bindung).
+--   Gab der Router selbst ab (router_handover, kein Abgebender): davor steht direkt die Nutzer-Zeile (kein Werkzeug lief). Sie wird das
+--   Argument des Aufrufs, und statt seines Satzes, den der Nutzer nie sah, steht am Ende NOFRAME; fn_set_router_memory_signal findet
+--   raw danach nicht mehr und aendert nichts.
+--   Passt etwas nicht, fehlt eine Pflicht-Angabe, ist die Tabelle noch nicht da, kein Privatchat oder ein Agent
 --   ungueltig = no-op. Nie RAISE.
---   p: Pflicht chat_id, agent ('agent.<name>', Ziel), from_agent, from_output (letzte Abgabe: unveraenderter Antworttext samt
---      Abgabe-Zeile), raw (Router-Text dieses Laufs); optional output (Antwort des Ziels, darf leer sein)
+--   p: Pflicht chat_id, agent ('agent.<name>', Ziel), raw (Router-Text dieses Laufs) und entweder from_agent + from_output (letzte
+--      Abgabe: unveraenderter Antworttext samt Abgabe-Zeile) oder router_handover true; optional output (Antwort des Ziels, darf leer sein)
 --   Rueckgabe: {ok:true, recorded}
 --   Tests: tests/db/core/test_fn_set_router_handover_turn.sql
 -- ============================================================
@@ -20,6 +24,7 @@ DECLARE
     v_chat    text := COALESCE(p->>'chat_id', '');
     v_agent   text := COALESCE(p->>'agent', '');
     v_from    text := COALESCE(p->>'from_agent', '');
+    v_own     boolean := COALESCE(p->>'from_agent', '') = '' AND COALESCE(p->>'router_handover', '') = 'true';
     v_ws      CONSTANT text := E' \t\r\n';
     v_meta    CONSTANT jsonb := '{"additional_kwargs":{},"response_metadata":{}}';
     v_no      CONSTANT jsonb := '{"ok":true,"recorded":false}';
@@ -33,8 +38,8 @@ DECLARE
 BEGIN
     IF to_regclass('agent.orchestrator_chat_memory') IS NULL
        OR NOT core.fn_chat_id_numeric(v_chat)
-       OR v_agent !~ '^agent\.[a-z][a-z0-9_]*$' OR v_from !~ '^agent\.[a-z][a-z0-9_]*$'
-       OR COALESCE(p->>'raw', '') = '' OR btrim(COALESCE(p->>'from_output', ''), v_ws) = '' THEN
+       OR v_agent !~ '^agent\.[a-z][a-z0-9_]*$' OR COALESCE(p->>'raw', '') = ''
+       OR (NOT v_own AND (v_from !~ '^agent\.[a-z][a-z0-9_]*$' OR btrim(COALESCE(p->>'from_output', ''), v_ws) = '')) THEN
         RETURN v_no;
     END IF;
 
@@ -44,24 +49,34 @@ BEGIN
        INTO v_sig_id, v_sig USING v_chat;
     EXECUTE 'SELECT message FROM agent.orchestrator_chat_memory WHERE session_id = $1 AND id < $2 ORDER BY id DESC LIMIT 1'
        INTO v_res USING v_chat, v_sig_id;
-    IF v_sig->>'type' IS DISTINCT FROM 'ai' OR jsonb_typeof(v_sig->'content') IS DISTINCT FROM 'string' OR v_sig->>'content' <> p->>'raw'
-       OR v_res->>'type' IS DISTINCT FROM 'tool' OR v_res->>'name' IS DISTINCT FROM 'Call_' || replace(v_from, '.', '_') || '_'
-       OR NOT pg_input_is_valid(v_res->>'content', 'jsonb') OR jsonb_typeof((v_res->>'content')::jsonb) <> 'array' THEN
+    IF v_sig->>'type' IS DISTINCT FROM 'ai' OR jsonb_typeof(v_sig->'content') IS DISTINCT FROM 'string' OR v_sig->>'content' <> p->>'raw' THEN
         RETURN v_no;
     END IF;
-    -- dieselbe Verdichtung wie der Antworttext im Orchestrator (textOf): je Item getrimmt, leere weg, mit Leerzeile verbunden
-    SELECT string_agg(btrim(e->>'output', v_ws), E'\n\n' ORDER BY ord) INTO v_text
-      FROM jsonb_array_elements((v_res->>'content')::jsonb) WITH ORDINALITY x(e, ord)
-     WHERE jsonb_typeof(e) = 'object' AND btrim(COALESCE(e->>'output', ''), v_ws) <> '';
-    IF v_text IS DISTINCT FROM btrim(p->>'from_output', v_ws) THEN
-        RETURN v_no;
-    END IF;
+    IF v_own THEN
+        IF v_res->>'type' IS DISTINCT FROM 'human' OR jsonb_typeof(v_res->'content') IS DISTINCT FROM 'string' THEN
+            RETURN v_no;
+        END IF;
+        v_args := jsonb_build_object('input', v_res->>'content');
+        v_sig  := v_sig || '{"content":"NOFRAME"}'::jsonb;
+    ELSE
+        IF v_res->>'type' IS DISTINCT FROM 'tool' OR v_res->>'name' IS DISTINCT FROM 'Call_' || replace(v_from, '.', '_') || '_'
+           OR NOT pg_input_is_valid(v_res->>'content', 'jsonb') OR jsonb_typeof((v_res->>'content')::jsonb) <> 'array' THEN
+            RETURN v_no;
+        END IF;
+        -- dieselbe Verdichtung wie der Antworttext im Orchestrator (textOf): je Item getrimmt, leere weg, mit Leerzeile verbunden
+        SELECT string_agg(btrim(e->>'output', v_ws), E'\n\n' ORDER BY ord) INTO v_text
+          FROM jsonb_array_elements((v_res->>'content')::jsonb) WITH ORDINALITY x(e, ord)
+         WHERE jsonb_typeof(e) = 'object' AND btrim(COALESCE(e->>'output', ''), v_ws) <> '';
+        IF v_text IS DISTINCT FROM btrim(p->>'from_output', v_ws) THEN
+            RETURN v_no;
+        END IF;
 
-    EXECUTE $q$
-        SELECT c->'args' FROM agent.orchestrator_chat_memory m, jsonb_array_elements(m.message->'tool_calls') c
-         WHERE m.session_id = $1 AND m.id < $2 AND jsonb_typeof(m.message->'tool_calls') = 'array' AND c->>'id' = $3
-         ORDER BY m.id DESC LIMIT 1
-    $q$ INTO v_args USING v_chat, v_sig_id, v_res->>'tool_call_id';
+        EXECUTE $q$
+            SELECT c->'args' FROM agent.orchestrator_chat_memory m, jsonb_array_elements(m.message->'tool_calls') c
+             WHERE m.session_id = $1 AND m.id < $2 AND jsonb_typeof(m.message->'tool_calls') = 'array' AND c->>'id' = $3
+             ORDER BY m.id DESC LIMIT 1
+        $q$ INTO v_args USING v_chat, v_sig_id, v_res->>'tool_call_id';
+    END IF;
 
     v_tool    := 'Call_' || replace(v_agent, '.', '_') || '_';
     v_call_id := 'toolu_handover_' || replace(gen_random_uuid()::text, '-', '');

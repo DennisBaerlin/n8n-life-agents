@@ -11,7 +11,7 @@
         "additionalFields": {}
       },
       "type": "n8n-nodes-base.telegramTrigger",
-      "typeVersion": 1.3,
+      "typeVersion": 1.2,
       "position": [
         -2960,
         48
@@ -108,6 +108,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -370,7 +371,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT x.s AS sender, y.l->>'lang' AS lang, core.fn_ui_texts(y.l->>'lang', ARRAY['core.orch.pairing_ok','core.orch.pairing_invalid','core.orch.voice_unavailable','core.orch.voice_empty','core.orch.agent_unavailable','core.orch.card_open','core.orch.card_waiting','core.orch.card_note_saved','core.orch.card_note_entry','core.orch.relay_empty','core.orch.step_limit','core.orch.handover_open','core.orch.handover_part','core.welcome.member','core.welcome.btn_household','core.welcome.btn_help','core.next_step.example_neutral','core.orch.react_fallback']::text[]) AS t, core.fn_ui_texts(agent.fn_person_lang(agent.fn_owner_person_id())->>'lang', ARRAY['core.orch.invite_request','core.orch.invite_request_unnamed','core.orch.btn_confirm','core.orch.btn_reject','core.orch.unknown_user','core.orch.btn_block','core.orch.voice_owner_note','core.orch.reason_unknown','core.orch.reason_provider_missing','core.enum.role.owner','core.enum.role.partner','core.enum.role.child']::text[]) AS t_owner, core.fn_smalltalk_kind(($1::jsonb)->>'text') AS smalltalk, clock_timestamp() AS run_at, agent.fn_chat_style((($1::jsonb)->>'uid')::bigint) AS user_style, core.fn_daypart() AS daypart FROM (SELECT agent.fn_resolve_sender((($1::jsonb)->>'uid')::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s->>'person_id') AS l) y;",
+        "query": "SELECT x.s AS sender, y.l->>'lang' AS lang, core.fn_ui_texts(y.l->>'lang', ARRAY['core.orch.pairing_ok','core.orch.pairing_invalid','core.orch.voice_unavailable','core.orch.voice_empty','core.orch.unsupported_type','core.orch.agent_unavailable','core.orch.card_open','core.orch.card_waiting','core.orch.card_note_saved','core.orch.card_note_entry','core.orch.relay_empty','core.orch.step_limit','core.orch.handover_open','core.orch.handover_part','core.welcome.member','core.welcome.btn_household','core.welcome.btn_help','core.next_step.example_neutral','core.orch.react_fallback']::text[]) AS t, core.fn_ui_texts(agent.fn_person_lang(agent.fn_owner_person_id())->>'lang', ARRAY['core.orch.invite_request','core.orch.invite_request_unnamed','core.orch.btn_confirm','core.orch.btn_reject','core.orch.unknown_user','core.orch.btn_block','core.orch.voice_owner_note','core.orch.reason_unknown','core.orch.reason_provider_missing','core.enum.role.owner','core.enum.role.partner','core.enum.role.child']::text[]) AS t_owner, core.fn_smalltalk_kind(($1::jsonb)->>'text') AS smalltalk, clock_timestamp() AS run_at, agent.fn_chat_style((($1::jsonb)->>'uid')::bigint) AS user_style, core.fn_daypart() AS daypart FROM (SELECT agent.fn_resolve_sender((($1::jsonb)->>'uid')::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s->>'person_id') AS l) y;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ uid: (($('Trigger normalize').item.json.message.from || {}).id), text: String($('Trigger normalize').item.json.message.text || '') }) }}"
         }
@@ -714,6 +715,38 @@
       ],
       "id": "76adc476-c503-5e80-9e38-db287e147152",
       "name": "Claim staged?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e95ee5d8-6137-5528-8752-4284d92c7da9",
+              "leftValue": "={{ $('Run claim pairing').item.json.result.pending === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -540,
+        220
+      ],
+      "id": "e86d56b1-4708-5b74-a073-d8b8394a69de",
+      "name": "Claim pending?"
     },
     {
       "parameters": {
@@ -1067,6 +1100,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1390,6 +1424,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1640,6 +1675,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1747,6 +1783,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1839,6 +1876,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1933,6 +1971,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -2042,6 +2081,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -2183,13 +2223,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -2974,6 +3014,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3100,6 +3141,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3151,6 +3193,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3178,6 +3221,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3203,6 +3247,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3468,13 +3513,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -3600,8 +3645,8 @@
       "onError": "continueRegularOutput",
       "credentials": {
         "postgres": {
-          "id": "__CRED_POSTGRES_CORE_RO__",
-          "name": "Postgres core_ro (read-only)"
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
         }
       }
     },
@@ -3992,6 +4037,64 @@
       ],
       "id": "9e74f540-16c6-580b-9c2a-076150975439",
       "name": "Notify owner voice",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c28f2fde-d93f-579e-9e42-c0a8d705d020",
+              "leftValue": "={{ ['video','video_note','location','contact'].some(k => !!(($('Trigger normalize').item.json.message || {})[k])) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -272,
+        -40
+      ],
+      "id": "a733f478-03e1-538d-a0c3-f5cc12b8acf2",
+      "name": "Unsupported type?"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "chatId": "={{ String($('Trigger normalize').item.json.message.chat.id) }}",
+        "text": "={{ (String((($('Resolve sender').item.json.t) || {})['core.orch.unsupported_type'] || 'core.orch.unsupported_type')).replace(/[_*`[]/g, '\\\\$&') }}"
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -60,
+        -40
+      ],
+      "id": "1febe133-509f-5a88-ac03-199ab5766782",
+      "name": "Reply unsupported type",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -4846,7 +4949,7 @@
         "options": {
           "returnIntermediateSteps": true,
           "maxIterations": 6,
-          "systemMessage": "=<<la-wf:agent.orchestrator.main_route>>\n{{ $('Load Agent Context').item.json.system_prompt + '\\n\\n## Runtime flags\\nopen_prompt_agent: ' + (($('Interview pin').item.json.open_prompt_agent) || 'none') + '\\nfollowup_agent: ' + (($('Followup pin').item.json.followup_agent) || 'none') + '\\ninterview_advisor: ' + (($('Interview pin').item.json.interview_advisor) || 'none') + '\\npaused_advisor: ' + (($('Interview pin').item.json.paused_advisor) || 'none') + '\\nonboarding_in_progress: ' + ($('Onboarding pin').item.json.onboarding_in_progress === true ? 'true' : 'false') + '\\nCurrent user: ' + (($('Resolve sender').item.json.sender || {}).full_name || 'unknown') + ' (' + (($('Resolve sender').item.json.sender || {}).role || 'unknown') + ')' + '\\npersona: ' + (($('Resolve sender').item.json.sender || {}).persona || 'neutral') + '\\nuser_style: ' + ($('Resolve sender').item.json.user_style || 'neutral') + '\\ndaypart: ' + ($('Resolve sender').item.json.daypart || 'day') + '\\nnext_step: ' + ((($('Next step').item.json.step || {}).kind === 'section' || ($('Next step').item.json.step || {}).kind === 'plan') ? ('\"' + String(($('Next step').item.json.step || {}).label || '').replace(/[\\r\\n\"]+/g, ' ') + '\"' + (($('Next step').item.json.step || {}).state === 'first' ? ' (needed first, before the plan)' : (($('Next step').item.json.step || {}).kind === 'plan' ? ' (the plan)' : ' (setup area)'))) : (($('Next step').item.json.step || {}).kind || 'none')) + '\\noffer: ' + (($('Next step').item.json.step || {}).offer === true ? 'yes' : 'no') + '\\nnext_example: ' + (($('Next step').item.json.step || {}).example ? ('\"' + String(($('Next step').item.json.step || {}).example).replace(/[\\r\\n\"]+/g, ' ') + '\"') : 'none') }}"
+          "systemMessage": "=<<la-wf:agent.orchestrator.main_route>>\n{{ $('Load Agent Context').item.json.system_prompt + '\\n\\n## Runtime flags\\nopen_prompt_agent: ' + (($('Interview pin').item.json.open_prompt_agent) || 'none') + '\\nfollowup_agent: ' + (($('Followup pin').item.json.followup_agent) || 'none') + '\\ninterview_advisor: ' + (($('Interview pin').item.json.interview_advisor) || 'none') + '\\npaused_advisor: ' + (($('Interview pin').item.json.paused_advisor) || 'none') + '\\nonboarding_in_progress: ' + ($('Onboarding pin').item.json.onboarding_in_progress === true ? 'true' : 'false') + '\\nCurrent user: ' + (($('Resolve sender').item.json.sender || {}).full_name || 'unknown') + ' (' + (($('Resolve sender').item.json.sender || {}).role || 'unknown') + ')' + '\\npersona: ' + (($('Resolve sender').item.json.sender || {}).persona || 'neutral') + '\\nuser_style: ' + ($('Resolve sender').item.json.user_style || 'neutral') + '\\ndaypart: ' + ($('Resolve sender').item.json.daypart || 'day') + '\\nnext_step: ' + ((($('Next step').item.json.step || {}).kind === 'section' || ($('Next step').item.json.step || {}).kind === 'plan') ? ('\"' + String(($('Next step').item.json.step || {}).label || '').replace(/[\\r\\n\"]+/g, ' ') + '\"' + (($('Next step').item.json.step || {}).state === 'first' ? ' (needed first, before the plan)' : (($('Next step').item.json.step || {}).kind === 'plan' ? ' (the plan)' : ' (setup area)'))) : (($('Next step').item.json.step || {}).kind || 'none')) + '\\noffer: ' + (($('Next step').item.json.step || {}).offer === true ? 'yes' : 'no') + '\\nnext_example: ' + (($('Next step').item.json.step || {}).example ? ('\"' + String(($('Next step').item.json.step || {}).example).replace(/[\\r\\n\"]+/g, ' ') + '\"') : 'none') }}\n\n## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -5103,7 +5206,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Agent-Fehler: der Fehler-Ausgang setzt 'Agent error reply' (step_limit = Meldung 'Max iterations'); die Agent-Daten sind dann unbrauchbar.\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst rs = $('Resolve sender').first().json || {};\nconst T = rs.t || {};\n// Vorschlags-Marker (core.fn_get_next_step): eine Zeile NEXT_STEP wird VOR jedem Parsen entfernt; ein Knopf darf nur\n// kommen, wenn sie die letzte Zeile einer Quelle mit Marker-Recht war (Router ohne Werkzeug, Agenten aus MARK_AGENTS).\nconst MARK_RE = /^\\s*NEXT_STEP\\s*$/i;\nconst MARK_AGENTS = ['guide'];\nconst stripMarker = (s) => {\n  const ls = String(s || '').split('\\n');\n  let last = ls.length - 1;\n  while (last >= 0 && !ls[last].trim()) last--;\n  return { text: ls.filter((l) => !MARK_RE.test(l)).join('\\n').trim(), marked: last >= 0 && MARK_RE.test(ls[last]) };\n};\nconst markRight = (tool) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return MARK_AGENTS.some((m) => t.endsWith('agent' + m)); };\n// Antwort-Knoepfe (offene Frage, Art choice): die letzte Zeile 'CHOICES a | b | c' eines Spezialisten wird hier entfernt (jede\n// CHOICES-Zeile, auch an anderer Stelle); Knoepfe nur, wenn sie die letzte Zeile der letzten Quelle war und die Quelle in\n// CHOICE_AGENTS steht. Pruefen (2-3 Optionen, Laenge, Links) und anlegen macht core.fn_create_choice_prompt.\nconst CHOICE_AGENTS = ['careeradvisor', 'estateadvisor', 'financeadvisor', 'finance'];\nconst ADVISOR_AGENTS = ['careeradvisor', 'estateadvisor', 'financeadvisor'];\nconst inList = (tool, list) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return list.some((m) => t.endsWith('agent' + m)); };\nconst stripChoices = ((s) => { const RE = /^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/; const ls = String(s || '').split('\\n').map((l) => l.replace(/\\r$/, '')); let last = ls.length - 1; while (last >= 0 && !ls[last].trim()) last--; const m = last >= 0 ? RE.exec(ls[last]) : null; const o = m ? m[1].split('|').map((x) => x.trim()).filter(Boolean) : []; const ok = o.length >= 2 && o.length <= 3 && o.every((x) => x.length <= 24 && !/https?:|:\\/\\/|t\\.me\\//i.test(x)); return { text: ls.filter((l) => !RE.test(l)).join('\\n').trim(), options: ok ? o : [] }; });\nconst agentOf = (tool) => 'agent.' + String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst splitHand = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst rawFull = String(a.output || '').trim();\nconst rawM = stripMarker(splitHand(rawFull).text);   // HANDOVER gilt nur Spezialisten: als letzte Zeile oder eindeutige Marke weg\nconst raw = stripChoices(rawM.text).text;\nconst nl = raw.indexOf('\\n');\nconst firstLine = (nl < 0 ? raw : raw.slice(0, nl)).trim();\nconst afterFirst = (nl < 0 ? '' : raw.slice(nl + 1)).trim();\n// Signal = fuehrendes Wort (auch \"FRAME - und dann Prosa\" zaehlt; Review 2026-10-26).\nconst sm = raw.match(/^\\W*(NOFRAME|FRAME)\\b/i);\nconst signal = sm ? sm[1].toUpperCase() : '';\n// Reine Signal-Zeile: das Signal, hoechstens gefolgt von einer Stimmung, sonst nur Satzzeichen/Markdown.\nconst MOOD_RE = /^(LOVE|CHEER|RELIEF|FUN)$/i;\nconst words = firstLine.replace(/[^A-Za-z]+/g, ' ').trim().split(' ').filter(Boolean);\nconst signalLine = signal !== '' && words.length >= 1 && words[0].toUpperCase() === signal &&\n  (words.length === 1 || (words.length === 2 && MOOD_RE.test(words[1])));\nconst isSignal = signalLine && afterFirst === '';\nconst isReact = !steps.length && /^\\W*REACT\\b/i.test(firstLine);\n// Stimmung nur aus der ersten Zeile und nur aus einer Signal-/REACT-Zeile; NOFRAME verwirft sie.\nconst mm = firstLine.match(/\\b(LOVE|CHEER|RELIEF|FUN)\\b/i);\nconst mood = (mm && (isReact || (signalLine && signal === 'FRAME'))) ? mm[1].toUpperCase() : '';\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst byTool = new Map();\nconst markedBy = new Map();\nconst choicesBy = new Map();\n// Abgabe: schreibt ein Spezialist die Zeile HANDOVER (gehoert zu einem anderen; was zaehlt: splitHand), faellt sein Teil weg, sobald ein\n// anderer Spezialist in diesem Lauf geantwortet hat (auch gueltig leer oder NO_REPLY); sonst kommt der feste Text (open).\nconst handBy = new Map();\n// Abgabe-Netz (orchestrator/handover_net.ps1): die Antwort des Ziels zaehlt wie ein weiterer Router-Aufruf; gab es selbst ab, zaehlt sie\n// nicht; scheiterte der Vermittler, ersetzt der feste Hinweis den Abgabe-Satz. Sie kommt als Eingabe-Item (Handover result/failed), nicht\n// ueber $('Run handover'): Grund in handover_net.ps1.\nlet ni = {};\ntry { ni = $input.first().json || {}; } catch (e) { ni = {}; }\nconst netSteps = [];\nlet netHand = null;\nconst openHs = [];   // Abgaben dieses Laufs, fuer den festen Text, wenn niemand uebernimmt\nif (ni.net_run === true) {\n  let hc = {};\n  try { hc = $('Handover check').first(0).json || {}; } catch (e) { hc = {}; }\n  const given = String(ni.net_output || '');\n  const out = (ni.net_error === true && !given) ? (T['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable') : given;\n  const no = splitHand(out);\n  if (!no.cut && (out.trim() || hc.empty_ok === 'true')) netSteps.push({ action: { tool: String(hc.net_tool || '') }, observation: JSON.stringify([{ output: no.hand ? no.text : out }]) });\n  if (no.cut) netHand = no;\n}\n// Ein Berater, der eine Karte vorgeschlagen hat (tool_propose_plan_topics), schreibt nichts: leere Ausgabe als gueltiges JSON.\n// Dann kein Ersatztext hier; die Karte sendet core.sub_send_chat_prompt am Laufende (fehlt sie dort, kommt der Hinweis).\nlet quietAdvisor = false;\n// NO_REPLY: der Spezialist hat bewusst nichts zu sagen (agent.tool_show_list sendete die Liste schon) -> kein Teil, kein Leer-Hinweis.\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nlet noReply = false;\nfor (const st of steps.concat(netSteps)) {\n  const tool = String((st && st.action && st.action.tool) || '');\n  const rawLines = textOf(st && st.observation).split('\\n');\n  const rawText = rawLines.filter((l) => !NOREPLY_RE.test(l)).join('\\n');\n  const sp = splitHand(rawText);\n  const hand = sp.hand;\n  if (hand) openHs.push(sp);\n  if (sp.cut && byTool.has(tool) && !handBy.get(tool)) continue;   // eine Abgabe ueberschreibt keine Antwort desselben Spezialisten\n  if (!hand && rawLines.some((l) => NOREPLY_RE.test(l))) noReply = true;   // neben einer Abgabe ist NO_REPLY keine Antwort\n  const sm = stripMarker(hand ? sp.sentence : sp.text);\n  const ch = stripChoices(sm.text);\n  if (!ch.text) {\n    // Nur eine leere Antwort ohne Fehler gilt als vorgeschlagene Karte; ein Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein\n    // Sticker, keine Reaktion).\n    if (!hand && inList(tool, ADVISOR_AGENTS) && emptyOk(st && st.observation)) quietAdvisor = true;\n    continue;\n  }\n  if (byTool.has(tool)) byTool.delete(tool);\n  byTool.set(tool, ch.text);\n  markedBy.set(tool, sm.marked && markRight(tool));\n  choicesBy.set(tool, inList(tool, CHOICE_AGENTS) ? ch.options : []);\n  handBy.set(tool, hand);\n}\nconst answered = quietAdvisor || noReply || Array.from(byTool.keys()).some((t) => !handBy.get(t));\n// Niemand uebernahm: statt des Uebergabe-Satzes der feste Text. Eine letzte Zeile, die nur so aussieht (cut false), behaelt ihren Text.\nconst open = !answered && openHs.some((h) => h.cut);\nif (netHand) openHs.push(netHand);\nif (open) byTool.clear();\nlet kept = answered;\nfor (const t of Array.from(byTool.keys())) { if (handBy.get(t)) { if (kept) { byTool.delete(t); markedBy.delete(t); choicesBy.delete(t); } kept = true; } }\nconst parts = Array.from(byTool.values());\nconst lastTool = Array.from(byTool.keys()).pop();\nlet body;\nlet reply_ok;\nlet await_prompt = false;\nif (open) {\n  body = (((hs, T) => { const r = hs.map((h) => h.rest).filter(Boolean); const k = r.length ? 'core.orch.handover_part' : 'core.orch.handover_open'; return [((T || {})[k] || k)].concat(r.length ? [r.join('\\n\\n')] : []).join('\\n'); }))(openHs.map((h) => h.cut ? h : { rest: h.sentence }), T);\n  reply_ok = false;\n} else if (parts.length) {\n  body = parts.join('\\n\\n');\n  reply_ok = true;\n} else if (quietAdvisor) {\n  body = '';\n  reply_ok = true;\n  await_prompt = true;\n} else if (noReply) {\n  body = '';\n  reply_ok = true;\n} else if (isReact) {\n  // 'REACT <MOOD>' allein -> leerer Body (die Reaktion ist die Antwort); mit Text -> nur der Text.\n  body = afterFirst;\n  reply_ok = body !== '' || mood !== '';\n} else if (!steps.length && raw && !isSignal) {\n  body = raw;\n  reply_ok = true;\n} else {\n  // Werkzeug lief, lieferte aber nichts Brauchbares (Fehler/leer) -> nie Router-Text (der koennte Daten erfinden);\n  // ohne Werkzeug nur ein Signal -> ebenfalls der feste Hinweis.\n  body = limitHit ? (T['core.orch.step_limit'] || 'core.orch.step_limit') : (T['core.orch.relay_empty'] || 'core.orch.relay_empty');\n  reply_ok = false;\n}\n// Router memory signal: lief ein Werkzeug, gehoert ins Router-Gedaechtnis nur das Signal (nie eine eigene Fassung, die\n// der Nutzer nicht sah -- auch nicht beim festen Leer-Hinweis); ohne Werkzeug bleibt die Router-Antwort stehen (auch\n// 'REACT ...': so lernt der Router, dass reine Wertschaetzung eine Reaktion bekommt).\nconst memory_signal = steps.length ? (signal === 'FRAME' ? 'FRAME' : 'NOFRAME') : '';\n// Ohne Werkzeug mit entferntem Marker: ins Gedaechtnis die bereinigte Fassung (sonst haengte der Router ihn kuenftig ueberall an).\nconst memory_content = (!steps.length && rawFull !== raw) ? raw : '';\n// Knopf nur am letzten Teil einer Quelle mit Marker-Recht bzw. am eigenen Router-Satz; nie am festen Hinweis.\n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).\nconst choices = (reply_ok && body !== '' && body.length <= 3800 && parts.length && lastTool !== undefined) ? (choicesBy.get(lastTool) || []) : [];\nconst choice_agent = choices.length ? agentOf(lastTool) : '';\nconst next_marker = !choices.length && reply_ok && body !== '' && (parts.length ? markedBy.get(lastTool) === true : (!steps.length && rawM.marked));\n// Eingaben fuer Claim expression: reply_ok=false = fester Leer-/Fehler-Hinweis -> nie Sticker/Reaktion davor.\nconst silent = noReply && !parts.length && !quietAdvisor;\nreturn [{ json: { body, memory_signal, memory_content, next_marker, raw_output: String(a.output ?? ''), signal: silent ? 'NOFRAME' : signal, mood, tool_called: steps.length > 0, silent,\n  reply_ok, react_only: isReact && body === '' && mood !== '', open, has_text: body !== '', has_parts: parts.length > 0, await_prompt, choices, choice_agent, net_parts: netSteps.length, answer_agent: lastTool !== undefined ? agentOf(lastTool) : '' } }];"
+        "jsCode": "// Agent-Fehler: der Fehler-Ausgang setzt 'Agent error reply' (step_limit = Meldung 'Max iterations'); die Agent-Daten sind dann unbrauchbar.\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst rs = $('Resolve sender').first().json || {};\nconst T = rs.t || {};\n// Vorschlags-Marker (core.fn_get_next_step): eine Zeile NEXT_STEP wird VOR jedem Parsen entfernt; ein Knopf darf nur\n// kommen, wenn sie die letzte Zeile einer Quelle mit Marker-Recht war (Router ohne Werkzeug, Agenten aus MARK_AGENTS).\nconst MARK_RE = /^\\s*NEXT_STEP\\s*$/i;\nconst MARK_AGENTS = ['guide'];\nconst stripMarker = (s) => {\n  const ls = String(s || '').split('\\n');\n  let last = ls.length - 1;\n  while (last >= 0 && !ls[last].trim()) last--;\n  return { text: ls.filter((l) => !MARK_RE.test(l)).join('\\n').trim(), marked: last >= 0 && MARK_RE.test(ls[last]) };\n};\nconst markRight = (tool) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return MARK_AGENTS.some((m) => t.endsWith('agent' + m)); };\n// Antwort-Knoepfe (offene Frage, Art choice): die letzte Zeile 'CHOICES a | b | c' eines Spezialisten wird hier entfernt (jede\n// CHOICES-Zeile, auch an anderer Stelle); Knoepfe nur, wenn sie die letzte Zeile der letzten Quelle war und die Quelle in\n// CHOICE_AGENTS steht. Pruefen (2-3 Optionen, Laenge, Links) und anlegen macht core.fn_create_choice_prompt.\nconst CHOICE_AGENTS = ['careeradvisor', 'estateadvisor', 'financeadvisor', 'finance'];\nconst ADVISOR_AGENTS = ['careeradvisor', 'estateadvisor', 'financeadvisor'];\nconst inList = (tool, list) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return list.some((m) => t.endsWith('agent' + m)); };\nconst stripChoices = ((s) => { const RE = /^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/; const ls = String(s || '').split('\\n').map((l) => l.replace(/\\r$/, '')); let last = ls.length - 1; while (last >= 0 && !ls[last].trim()) last--; const m = last >= 0 ? RE.exec(ls[last]) : null; const o = m ? m[1].split('|').map((x) => x.trim()).filter(Boolean) : []; const ok = o.length >= 2 && o.length <= 3 && o.every((x) => x.length <= 24 && !/https?:|:\\/\\/|t\\.me\\//i.test(x)); return { text: ls.filter((l) => !RE.test(l)).join('\\n').trim(), options: ok ? o : [] }; });\nconst agentOf = (tool) => 'agent.' + String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst splitHand = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst rawFull = String(a.output || '').trim();\nconst rawM = stripMarker(splitHand(rawFull).text);   // HANDOVER gilt nur Spezialisten: als letzte Zeile oder eindeutige Marke weg\nconst raw = stripChoices(rawM.text).text;\nconst nl = raw.indexOf('\\n');\nconst firstLine = (nl < 0 ? raw : raw.slice(0, nl)).trim();\nconst afterFirst = (nl < 0 ? '' : raw.slice(nl + 1)).trim();\n// Signal = fuehrendes Wort (auch \"FRAME - und dann Prosa\" zaehlt; Review 2026-10-26).\nconst sm = raw.match(/^\\W*(NOFRAME|FRAME)\\b/i);\nconst signal = sm ? sm[1].toUpperCase() : '';\n// Reine Signal-Zeile: das Signal, hoechstens gefolgt von einer Stimmung, sonst nur Satzzeichen/Markdown.\nconst MOOD_RE = /^(LOVE|CHEER|RELIEF|FUN)$/i;\nconst words = firstLine.replace(/[^A-Za-z]+/g, ' ').trim().split(' ').filter(Boolean);\nconst signalLine = signal !== '' && words.length >= 1 && words[0].toUpperCase() === signal &&\n  (words.length === 1 || (words.length === 2 && MOOD_RE.test(words[1])));\nconst isSignal = signalLine && afterFirst === '';\nconst isReact = !steps.length && /^\\W*REACT\\b/i.test(firstLine);\n// Stimmung nur aus der ersten Zeile und nur aus einer Signal-/REACT-Zeile; NOFRAME verwirft sie.\nconst mm = firstLine.match(/\\b(LOVE|CHEER|RELIEF|FUN)\\b/i);\nconst mood = (mm && (isReact || (signalLine && signal === 'FRAME'))) ? mm[1].toUpperCase() : '';\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst byTool = new Map();\nconst markedBy = new Map();\nconst choicesBy = new Map();\n// Abgabe: schreibt ein Spezialist die Zeile HANDOVER (gehoert zu einem anderen; was zaehlt: splitHand), faellt sein Teil weg, sobald ein\n// anderer Spezialist in diesem Lauf geantwortet hat (auch gueltig leer oder NO_REPLY); sonst kommt der feste Text (open).\nconst handBy = new Map();\n// Abgabe-Netz (orchestrator/handover_net.ps1): die Antwort des Ziels zaehlt wie ein weiterer Router-Aufruf; gab es selbst ab, zaehlt sie\n// nicht; scheiterte der Vermittler, ersetzt der feste Hinweis den Abgabe-Satz. Sie kommt als Eingabe-Item (Handover result/failed), nicht\n// ueber $('Run handover'): Grund in handover_net.ps1.\nlet ni = {};\ntry { ni = $input.first().json || {}; } catch (e) { ni = {}; }\nconst netSteps = [];\nlet netHand = null;\nconst openHs = [];   // Abgaben dieses Laufs, fuer den festen Text, wenn niemand uebernimmt\nif (ni.net_run === true) {\n  let hc = {};\n  try { hc = $('Handover check').first(0).json || {}; } catch (e) { hc = {}; }\n  const given = String(ni.net_output || '');\n  const out = (ni.net_error === true && !given) ? (T['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable') : given;\n  const no = splitHand(out);\n  if (!no.cut && (out.trim() || hc.empty_ok === 'true')) netSteps.push({ action: { tool: String(hc.net_tool || '') }, observation: JSON.stringify([{ output: no.hand ? no.text : out }]) });\n  if (no.cut) netHand = no;\n}\n// Ein Berater, der eine Karte vorgeschlagen hat (tool_propose_plan_topics), schreibt nichts: leere Ausgabe als gueltiges JSON.\n// Dann kein Ersatztext hier; die Karte sendet core.sub_send_chat_prompt am Laufende (fehlt sie dort, kommt der Hinweis).\nlet quietAdvisor = false;\n// NO_REPLY: der Spezialist hat bewusst nichts zu sagen (agent.tool_show_list sendete die Liste schon) -> kein Teil, kein Leer-Hinweis.\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nlet noReply = false;\nfor (const st of steps.concat(netSteps)) {\n  const tool = String((st && st.action && st.action.tool) || '');\n  const rawLines = textOf(st && st.observation).split('\\n');\n  const rawText = rawLines.filter((l) => !NOREPLY_RE.test(l)).join('\\n');\n  const sp = splitHand(rawText);\n  const hand = sp.hand;\n  if (hand) openHs.push(sp);\n  if (sp.cut && byTool.has(tool) && !handBy.get(tool)) continue;   // eine Abgabe ueberschreibt keine Antwort desselben Spezialisten\n  if (!hand && rawLines.some((l) => NOREPLY_RE.test(l))) noReply = true;   // neben einer Abgabe ist NO_REPLY keine Antwort\n  const sm = stripMarker(hand ? sp.sentence : sp.text);\n  const ch = stripChoices(sm.text);\n  if (!ch.text) {\n    // Nur eine leere Antwort ohne Fehler gilt als vorgeschlagene Karte; ein Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein\n    // Sticker, keine Reaktion).\n    if (!hand && inList(tool, ADVISOR_AGENTS) && emptyOk(st && st.observation)) quietAdvisor = true;\n    continue;\n  }\n  if (byTool.has(tool)) byTool.delete(tool);\n  byTool.set(tool, ch.text);\n  markedBy.set(tool, sm.marked && markRight(tool));\n  choicesBy.set(tool, inList(tool, CHOICE_AGENTS) ? ch.options : []);\n  handBy.set(tool, hand);\n}\nif (!steps.length && splitHand(rawFull).cut) openHs.push(splitHand(rawFull));   // Abgabe des Routers selbst\nconst answered = quietAdvisor || noReply || Array.from(byTool.keys()).some((t) => !handBy.get(t));\n// Niemand uebernahm: statt des Uebergabe-Satzes der feste Text. Eine letzte Zeile, die nur so aussieht (cut false), behaelt ihren Text.\nconst open = !answered && openHs.some((h) => h.cut);\nif (netHand) openHs.push(netHand);\nif (open) byTool.clear();\nlet kept = answered;\nfor (const t of Array.from(byTool.keys())) { if (handBy.get(t)) { if (kept) { byTool.delete(t); markedBy.delete(t); choicesBy.delete(t); } kept = true; } }\nconst parts = Array.from(byTool.values());\nconst lastTool = Array.from(byTool.keys()).pop();\nlet body;\nlet reply_ok;\nlet await_prompt = false;\nif (open) {\n  body = (((hs, T) => { const r = hs.map((h) => h.rest).filter(Boolean); const k = r.length ? 'core.orch.handover_part' : 'core.orch.handover_open'; return [((T || {})[k] || k)].concat(r.length ? [r.join('\\n\\n')] : []).join('\\n'); }))(openHs.map((h) => h.cut ? h : { rest: h.sentence }), T);\n  reply_ok = false;\n} else if (parts.length) {\n  body = parts.join('\\n\\n');\n  reply_ok = true;\n} else if (quietAdvisor) {\n  body = '';\n  reply_ok = true;\n  await_prompt = true;\n} else if (noReply) {\n  body = '';\n  reply_ok = true;\n} else if (isReact) {\n  // 'REACT <MOOD>' allein -> leerer Body (die Reaktion ist die Antwort); mit Text -> nur der Text.\n  body = afterFirst;\n  reply_ok = body !== '' || mood !== '';\n} else if (!steps.length && raw && !isSignal) {\n  body = raw;\n  reply_ok = true;\n} else {\n  // Werkzeug lief, lieferte aber nichts Brauchbares (Fehler/leer) -> nie Router-Text (der koennte Daten erfinden);\n  // ohne Werkzeug nur ein Signal -> ebenfalls der feste Hinweis.\n  body = limitHit ? (T['core.orch.step_limit'] || 'core.orch.step_limit') : (T['core.orch.relay_empty'] || 'core.orch.relay_empty');\n  reply_ok = false;\n}\n// Router memory signal: lief ein Werkzeug, gehoert ins Router-Gedaechtnis nur das Signal (nie eine eigene Fassung, die\n// der Nutzer nicht sah -- auch nicht beim festen Leer-Hinweis); ohne Werkzeug bleibt die Router-Antwort stehen (auch\n// 'REACT ...': so lernt der Router, dass reine Wertschaetzung eine Reaktion bekommt).\nconst memory_signal = steps.length ? (signal === 'FRAME' ? 'FRAME' : 'NOFRAME') : '';\n// Ohne Werkzeug mit entferntem Marker: ins Gedaechtnis die bereinigte Fassung (sonst haengte der Router ihn kuenftig ueberall an).\n// Gab der Router selbst ab, stimmt sein Satz nur, wenn jemand uebernahm: sonst (niemand, oder das Ziel scheiterte) der gesendete Text.\nconst memory_content = (!steps.length && rawFull !== raw) ? (((open || ni.net_run === true) && body) || raw) : '';\n// Knopf nur am letzten Teil einer Quelle mit Marker-Recht bzw. am eigenen Router-Satz; nie am festen Hinweis.\n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).\nconst choices = (reply_ok && body !== '' && body.length <= 3800 && parts.length && lastTool !== undefined) ? (choicesBy.get(lastTool) || []) : [];\nconst choice_agent = choices.length ? agentOf(lastTool) : '';\nconst next_marker = !choices.length && reply_ok && body !== '' && (parts.length ? markedBy.get(lastTool) === true : (!steps.length && rawM.marked));\n// Eingaben fuer Claim expression: reply_ok=false = fester Leer-/Fehler-Hinweis -> nie Sticker/Reaktion davor.\nconst silent = noReply && !parts.length && !quietAdvisor;\nreturn [{ json: { body, memory_signal, memory_content, next_marker, raw_output: String(a.output ?? ''), signal: silent ? 'NOFRAME' : signal, mood, tool_called: steps.length > 0, silent,\n  reply_ok, react_only: isReact && body === '' && mood !== '', open, has_text: body !== '', has_parts: parts.length > 0, await_prompt, choices, choice_agent, net_parts: netSteps.length, answer_agent: lastTool !== undefined ? agentOf(lastTool) : '' } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -5489,7 +5592,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Vorschlag mit Knopf (DB bestimmt den Schritt, das Modell formuliert nur)**\n\nNext step (nach Onboarding pin, core_ro) liest core.fn_get_next_step: Schritt (offener Einrichtungs-Abschnitt laut Menü-Reihenfolge, für Mitglieder nur per_user-Abschnitte ihrer Rolle (for_roles), dann für den Owner der erste offene Plan, sonst none/wait), Beispielfrage und offer (darf jetzt ein Vorschlag mit Knopf kommen). Die Flags next_step/offer/next_example stehen am Ende des Router-Prompts (Regel 8). Bei Gruß, Lebenszeichen und und-jetzt antwortet der Router mit einem Satz und der letzten Zeile NEXT_STEP. Relay compose entfernt die Zeile vor jedem Parsen (auch aus Spezialisten-Teilen) und setzt next_marker nur für die letzte Zeile einer Quelle mit Marker-Recht (Router ohne Werkzeug, Hilfe-Agent). Jede andere Sende-Kette entfernt die Zeile in New-TelegramRelayChain. Next step marker? -> Next step at send liest den Schritt neu (hat der Lauf selbst einen Abschnitt geschlossen, kam schon die Fortschritts-Karte mit Weiter-Knopf -> anderer callback = kein zweiter Knopf) und zählt den Vorschlag über core.fn_claim_next_step_offer (1x je Tag bei Gruß/Lebenszeichen, 3x je Schritt und Lage, Werte in core.config next_step.*). Show next step? -> Send with next step (ein Knopf, HTML-Plain); jedes Nein und der Fehler-Ausgang -> normale Relay-Kette ohne Knopf. Bewusst hingenommen: meldet der Knopf-Send einen Fehler, obwohl Telegram die Nachricht zugestellt hat, kommt der Text doppelt; zwei fast gleichzeitige Grüße -> der zweite Satz ohne Knopf. Ein Tipp auf einen Vorschlags-Knopf (Suffix :next) läuft über Next step tap (core.fn_check_next_step_tap): veraltet -> Toast + Übersicht statt einen erledigten Abschnitt neu zu starten.",
+        "content": "## Ablauf\n**Vorschlag mit Knopf (DB bestimmt den Schritt, das Modell formuliert nur)**\n\nNext step (nach Onboarding pin, Haupt-Credential) liest core.fn_get_next_step: Schritt (offener Einrichtungs-Abschnitt laut Menü-Reihenfolge, für Mitglieder nur per_user-Abschnitte ihrer Rolle (for_roles), dann für den Owner der erste offene Plan, sonst none/wait), Beispielfrage und offer (darf jetzt ein Vorschlag mit Knopf kommen). Die Flags next_step/offer/next_example stehen am Ende des Router-Prompts (Regel 8). Bei Gruß, Lebenszeichen und und-jetzt antwortet der Router mit einem Satz und der letzten Zeile NEXT_STEP. Relay compose entfernt die Zeile vor jedem Parsen (auch aus Spezialisten-Teilen) und setzt next_marker nur für die letzte Zeile einer Quelle mit Marker-Recht (Router ohne Werkzeug, Hilfe-Agent). Jede andere Sende-Kette entfernt die Zeile in New-TelegramRelayChain. Next step marker? -> Next step at send liest den Schritt neu (hat der Lauf selbst einen Abschnitt geschlossen, kam schon die Fortschritts-Karte mit Weiter-Knopf -> anderer callback = kein zweiter Knopf) und zählt den Vorschlag über core.fn_claim_next_step_offer (1x je Tag bei Gruß/Lebenszeichen, 3x je Schritt und Lage, Werte in core.config next_step.*). Show next step? -> Send with next step (ein Knopf, HTML-Plain); jedes Nein und der Fehler-Ausgang -> normale Relay-Kette ohne Knopf. Bewusst hingenommen: meldet der Knopf-Send einen Fehler, obwohl Telegram die Nachricht zugestellt hat, kommt der Text doppelt; zwei fast gleichzeitige Grüße -> der zweite Satz ohne Knopf. Ein Tipp auf einen Vorschlags-Knopf (Suffix :next) läuft über Next step tap (core.fn_check_next_step_tap): veraltet -> Toast + Übersicht statt einen erledigten Abschnitt neu zu starten.",
         "height": 380,
         "width": 640,
         "color": 4
@@ -5579,13 +5682,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -5810,7 +5913,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Multi-User-Sender-Gate (deterministisch, KEIN LLM)**\n\nUpdate type trennt zuerst message vs callback_query (Tastendruck -> callback-Handler unten). Auf dem message-Pfad löst Resolve sender message.from.id über agent.fn_resolve_sender gegen die family-Facts auf (DB = Allowlist; Trigger auf * -> kein userIds-Filter). Sender known? found=true -> Thanks only? (HERZ-KURZSCHLUSS, Bot mit Gesicht: Resolve sender liefert zusätzlich core.fn_smalltalk_kind(message.text); ist die Nachricht NUR ein Dank — exakter Abgleich, nie eine Caption, nie eine Antwort (reply_to) auf eine Bot-Nachricht — setzt React heart über den Telegram-Relay des LLM-Gateways ein ❤ an die Nachricht und der Lauf endet: kein Agent, keine Thinking-Lease, kein Text, kein Gedächtnis-Eintrag; gilt auch bei offener Karte) -> sonst Card open check (Karte-offen-Sperre: hat der Chat eine offene Bestätigungskarte des HITL-Gates, parkt n8n die Kette dahinter und ein neuer Agent-Lauf sähe die Kartenrunde nicht -> Reply card open = fester Katalogtext core.orch.card_open bzw. core.orch.card_waiting [Freigabe durch jemand anderen], kein Agent, keine Transkription; Zeilen legt das Gate an und gibt sie nach dem Tipp frei, Finish card lock löscht sie nach der Antwort, Ablauf expires_at ist die Wahrheit; fail-open) -> normale Pipeline; sonst -> Pairing router. /start <code> -> Run claim pairing (fn_claim_pairing_challenge: versucht es als MEMBER-Einladung, STAGT nur). Claim staged? true -> Notify owner invite (Inline-Buttons Bestätigen/Ablehnen, callback_data confirm:<id>/reject:<id>) + Reply member waiting (Text in der Sprache der eingeladenen Person: t_person aus dem Pairing-Node; die Telegram-App-Sprache language_code geht roh an fn_claim und wird nur als Vorschlag gemerkt). false (Owner-Bootstrap-Code/pending/ungültig) -> Resolve pairing target (unverknüpftes Owner-Skelett) -> Run consume pairing (sofort-bindend) -> Send pairing result (nur kurz „Verbunden! Einen Moment …\" — die eigentliche Begrüßung mit Knöpfen schickt der Installer NACH dem Neu-Einstellen [owner_connect._oc_send_welcome, Text aus core.fn_render_welcome], sonst liefe ein früher Knopf-Tipp gegen die alten Workflows mit Owner-chat_id 0). Fremder ohne Code: STUMM (kein Ack-Send) -> Knock throttle (fn_register_knock, 1h-Cooldown) -> Notify owner? -> Notify owner unknown. Diese Owner-Notiz trägt einen „Sperren\"-Button (callback_data block:<uid>) -> tappt ihn der Owner, geht es in den callback-Handler (fn_block_knocker). Eine in agent.access_blocks gesperrte uid bekommt KEINE Knock-Notiz mehr (fn_register_knock Guard) UND pairt nicht (fn_claim/fn_consume Guard). DB-Fehler: onError continue.",
+        "content": "## Ablauf\n**Multi-User-Sender-Gate (deterministisch, KEIN LLM)**\n\nUpdate type trennt zuerst message vs callback_query (Tastendruck -> callback-Handler unten). Auf dem message-Pfad löst Resolve sender message.from.id über agent.fn_resolve_sender gegen die family-Facts auf (DB = Allowlist; Trigger auf * -> kein userIds-Filter). Sender known? found=true -> Thanks only? (HERZ-KURZSCHLUSS, Bot mit Gesicht: Resolve sender liefert zusätzlich core.fn_smalltalk_kind(message.text); ist die Nachricht NUR ein Dank — exakter Abgleich, nie eine Caption, nie eine Antwort (reply_to) auf eine Bot-Nachricht — setzt React heart über den Telegram-Relay des LLM-Gateways ein ❤ an die Nachricht und der Lauf endet: kein Agent, keine Thinking-Lease, kein Text, kein Gedächtnis-Eintrag; gilt auch bei offener Karte) -> sonst Card open check (Karte-offen-Sperre: hat der Chat eine offene Bestätigungskarte des HITL-Gates, parkt n8n die Kette dahinter und ein neuer Agent-Lauf sähe die Kartenrunde nicht -> Reply card open = fester Katalogtext core.orch.card_open bzw. core.orch.card_waiting [Freigabe durch jemand anderen], kein Agent, keine Transkription; Zeilen legt das Gate an und gibt sie nach dem Tipp frei, Finish card lock löscht sie nach der Antwort, Ablauf expires_at ist die Wahrheit; fail-open) -> normale Pipeline; sonst -> Pairing router. /start <code> -> Run claim pairing (fn_claim_pairing_challenge: versucht es als MEMBER-Einladung, STAGT nur). Claim staged? true -> Notify owner invite (Inline-Buttons Bestätigen/Ablehnen, callback_data confirm:<id>/reject:<id>) + Reply member waiting (Text in der Sprache der eingeladenen Person: t_person aus dem Pairing-Node; die Telegram-App-Sprache language_code geht roh an fn_claim und wird nur als Vorschlag gemerkt). false -> Claim pending? (zweiter Tipp, der Owner entscheidet noch) -> nur Reply member waiting; sonst (Owner-Bootstrap-Code/ungültig) -> Resolve pairing target (unverknüpftes Owner-Skelett) -> Run consume pairing (sofort-bindend) -> Send pairing result (nur kurz „Verbunden! Einen Moment …\" — die eigentliche Begrüßung mit Knöpfen schickt der Installer NACH dem Neu-Einstellen [owner_connect._oc_send_welcome, Text aus core.fn_render_welcome], sonst liefe ein früher Knopf-Tipp gegen die alten Workflows mit Owner-chat_id 0). Fremder ohne Code: STUMM (kein Ack-Send) -> Knock throttle (fn_register_knock, 1h-Cooldown) -> Notify owner? -> Notify owner unknown. Diese Owner-Notiz trägt einen „Sperren\"-Button (callback_data block:<uid>) -> tappt ihn der Owner, geht es in den callback-Handler (fn_block_knocker). Eine in agent.access_blocks gesperrte uid bekommt KEINE Knock-Notiz mehr (fn_register_knock Guard) UND pairt nicht (fn_claim/fn_consume Guard). DB-Fehler: onError continue.",
         "height": 360,
         "width": 640,
         "color": 4
@@ -5858,7 +5961,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Voice/Audio -> Tool; Foto/Dokument -> Marker**\n\nWhich type of message verzweigt auf die VERSCHACHTELTEN Telegram-Felder:audio=message.audio.file_id, voice=message.voice.file_id, text=message.text, photo=message.photo, document=message.document.file_id. Voice UND Audio rufen INLINE agent.tool_transcribe_telegram_voice (Download + Transkription via core.config transcription.provider) -> Transcription ok? -> true: Chat message normalization branch 2 (chat_message = text) -> Agent input -> Agent (alle vier Normalisierungen münden in Agent input; dessen chat_message ist der wörtliche task der Agent-Call-Tools); false -> Close thinking lease (voice) (Schalter der \"Bot denkt nach\"-Schleife weg, Draft-Fenster abwarten) -> Reply voice unavailable (feste Antwort an den Absender, kein Agent-Lauf; Text je Fehlercode) -> Voice outage? -> nur bei voice_unavailable (kein Google-Schlüssel, Download-/API-Fehler, unbekannter Anbieter), NICHT bei voice_empty (leeres Transkript = stille Aufnahme -> nur Bitte um Wiederholung) -> Voice notify gate (core.fn_should_notify voice/transcription, 24 h) -> Notify owner voice (Grund + Abhilfe, höchstens 1x/Tag). Kein errorWorkflow-Alarm. Foto/Dokument: LEBENSZEICHEN zuerst (liegt am höchsten -> läuft in der v1-Reihenfolge vor \"Denkt nach\" und Normalisierung): Claim seen reaction (agent.fn_claim_reaction event seen, Write-Cred, onError continue) -> Seen due? -> React seen = 👀 an die Nachricht (Gateway-Relay, 4-s-Limit; Sprachnachrichten bekommen keins; 👌 bzw. eine Stimmung nach der Antwort ersetzt es). Dann: Set baut chat_message = (Caption || neutraler Hinweis „… ohne Bildunterschrift gesendet.\" — bewusst OHNE Vermutung zur Dokumentart) + [attachment file_id=... type=... (Dokument: + ext=<Endung des Dateinamens>, nie der Name selbst)], bei mehreren Dateien des Bündels (message.extra_files) je Datei ein Marker + neutraler Hinweis „mehrere Dateien … gesendet\" (ohne Ziffer: die Anzahl tragen die Marker, eine Zahl im Satz läse sich als Wert des Nutzers); der Marker reicht unverändert durch an den Agenten, den der Router nach Dokumentart wählt (angenommene Arten stehen in den router_descriptions der Pakete; Art unklar -> der Agent mit fallback_for attachment, dessen Tool-Beschreibung den Satz dazu trägt). Dessen eigenes Extraktions-Tool lädt via Core-Baustein fetch_telegram_file (paid Key). Kein Download und keine Inhalts-Vorklassifikation im Orchestrator (Privacy-Hard-Rule).",
+        "content": "## Ablauf\n**Voice/Audio -> Tool; Foto/Dokument -> Marker**\n\nWhich type of message verzweigt auf die VERSCHACHTELTEN Telegram-Felder:audio=message.audio.file_id, voice=message.voice.file_id, text=message.text, photo=message.photo, document=message.document.file_id. Alles andere -> Unsupported type? (Video, Video-Notiz, Standort, Kontakt -> Reply unsupported type, fester Text; Sticker, Umfrage, Würfel, Story -> still). Voice UND Audio rufen INLINE agent.tool_transcribe_telegram_voice (Download + Transkription via core.config transcription.provider) -> Transcription ok? -> true: Chat message normalization branch 2 (chat_message = text) -> Agent input -> Agent (alle vier Normalisierungen münden in Agent input; dessen chat_message ist der wörtliche task der Agent-Call-Tools); false -> Close thinking lease (voice) (Schalter der \"Bot denkt nach\"-Schleife weg, Draft-Fenster abwarten) -> Reply voice unavailable (feste Antwort an den Absender, kein Agent-Lauf; Text je Fehlercode) -> Voice outage? -> nur bei voice_unavailable (kein Google-Schlüssel, Download-/API-Fehler, unbekannter Anbieter), NICHT bei voice_empty (leeres Transkript = stille Aufnahme -> nur Bitte um Wiederholung) -> Voice notify gate (core.fn_should_notify voice/transcription, 24 h) -> Notify owner voice (Grund + Abhilfe, höchstens 1x/Tag). Kein errorWorkflow-Alarm. Foto/Dokument: LEBENSZEICHEN zuerst (liegt am höchsten -> läuft in der v1-Reihenfolge vor \"Denkt nach\" und Normalisierung): Claim seen reaction (agent.fn_claim_reaction event seen, Write-Cred, onError continue) -> Seen due? -> React seen = 👀 an die Nachricht (Gateway-Relay, 4-s-Limit; Sprachnachrichten bekommen keins; 👌 bzw. eine Stimmung nach der Antwort ersetzt es). Dann: Set baut chat_message = (Caption || neutraler Hinweis „… ohne Bildunterschrift gesendet.\" — bewusst OHNE Vermutung zur Dokumentart) + [attachment file_id=... type=... (Dokument: + ext=<Endung des Dateinamens>, nie der Name selbst)], bei mehreren Dateien des Bündels (message.extra_files) je Datei ein Marker + neutraler Hinweis „mehrere Dateien … gesendet\" (ohne Ziffer: die Anzahl tragen die Marker, eine Zahl im Satz läse sich als Wert des Nutzers); der Marker reicht unverändert durch an den Agenten, den der Router nach Dokumentart wählt (angenommene Arten stehen in den router_descriptions der Pakete; Art unklar -> der Agent mit fallback_for attachment, dessen Tool-Beschreibung den Satz dazu trägt). Dessen eigenes Extraktions-Tool lädt via Core-Baustein fetch_telegram_file (paid Key). Kein Download und keine Inhalts-Vorklassifikation im Orchestrator (Privacy-Hard-Rule).",
         "height": 300,
         "width": 560,
         "color": 4
@@ -6205,7 +6308,7 @@
     },
     {
       "parameters": {
-        "description": "Onboarding and help: set up the household (who belongs to it), explain what the system can do, which functions are installed and how to add more. Route here for \"richte mich ein\", \"ich bin neu\", \"wie fange ich an\", \"wie geht es jetzt los\", \"was kann ich noch installieren\", follow-ups of the household setup and \"which area next\", and meta/how-do-I questions. NOT for concrete work inside an installed domain (bookings, advice, plans, register entries) and NOT for finishing or skipping a domain's onboarding area (\"dieser Bereich ist fertig\", \"da fehlt nichts mehr\") - that goes to that domain's agent. NOT for continuing an advice or plan conversation that was already started (\"lass uns mit der Beratung weitermachen\", \"weiter mit dem Plan\") - that goes to that advisor.",
+        "description": "Onboarding and help: set up the household (who belongs to it), explain what the system can do, which functions are installed and how to add more. Route here for \"richte mich ein\", \"ich bin neu\", \"wie fange ich an\", follow-ups of the household setup and \"which area next\", and how-do-I questions. NOT for privacy or \"forget everything\" (you answer). NOT for concrete work inside an installed domain (bookings, advice, plans, register entries) and NOT for finishing or skipping a domain's onboarding area (\"dieser Bereich ist fertig\", \"da fehlt nichts mehr\") - that goes to that domain's agent. NOT for continuing an advice or plan conversation that was already started (\"lass uns mit der Beratung weitermachen\", \"weiter mit dem Plan\") - that goes to that advisor.",
         "workflowId": {
           "__rl": true,
           "value": "XoSQPFWjY70o6llv",
@@ -6675,13 +6778,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -6823,13 +6926,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -6971,13 +7074,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -7082,6 +7185,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -7140,6 +7244,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -7475,13 +7580,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -7849,13 +7954,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -8223,13 +8328,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -8449,13 +8554,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -10086,7 +10191,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Offene Frage: Tipp auf q:<id>:<key>**\n\nKarten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf, bei then text dieselbe Frage ohne Bild (Als Text zeigen). Bei then continue danach Prompt agent? -> Run prompt <domain> bzw. <domain> entry (Berater oder sein Eintrags-Agent aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt (nach einer Rückfrage des Eintrags-Agenten ohne neue Karte: die getippte Antwort gehört ihm). Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht.",
+        "content": "## DB-Automatik\n**Offene Frage: Tipp auf q:<id>:<key>**\n\nKarten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf, bei then text dieselbe Frage ohne Bild (Als Text zeigen). Bei then continue danach Prompt agent? -> Run prompt <domain> bzw. <domain> entry (Berater oder sein Eintrags-Agent aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt (nach einer Rückfrage des Eintrags-Agenten ohne neue Karte: die getippte Antwort gehört ihm). Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht; ein Hinweis nur mit heutigen Werten und nur, solange er gilt und das Plan-Gespräch läuft (core.fn_advisor_hint_refresh).",
         "height": 360,
         "width": 500,
         "color": 4
@@ -10195,13 +10300,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -10502,13 +10607,13 @@
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -10622,7 +10727,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Abgabe-Netz: nur wenn jede Spezialisten-Antwort dieses Laufs abgibt. Eine gueltige leere Antwort (Karte) oder NO_REPLY ohne Abgabe ist eine\n// Antwort ohne Abgabe. ran = jeder gerufene Spezialist, auch mit leerer Antwort (kein zweiter Lauf im selben Zug).\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst split = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst pick = ((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":true},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\",\"choices\":false},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); });\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nconst bare = (tool) => String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst ran = [];\nlet answered = false;\nlet last = null;\nfor (const st of steps) {\n  const from = bare(st && st.action && st.action.tool);\n  ran.push(from);\n  const t = textOf(st && st.observation);\n  const s = split(t.split('\\n').filter((l) => !NOREPLY_RE.test(l)).join('\\n'));\n  if (s.hand) s.text = s.sentence;   // nur der erste Satz geht weiter\n  if (!s.hand && t.split('\\n').some((l) => NOREPLY_RE.test(l))) { answered = true; continue; }\n  if (!t.trim()) { if (emptyOk(st && st.observation)) answered = true; continue; }\n  if (s.hand) last = { from, target: s.target, text: s.text, raw: t }; else answered = true;\n}\nconst handGo = (last && !answered) ? pick(last.from, last.target, ran) : null;\n// Datei-Netz: der Workflow selbst hat eine Datei markiert (Foto-/Dokument-Zweig lief) und kein Route-Werkzeug lief, auch nicht vor\n// einer Schrittgrenze (isExecuted statt intermediateSteps: die fehlen an der Grenze). Kein Inhalt wird geprueft.\nconst executed = (n) => { try { return $(n).isExecuted === true; } catch (e) { return false; } };\nconst fileGo = (!handGo && \"finance\" && [\"Chat message normalization photo\",\"Chat message normalization document\"].some(executed) && ![\"Call \\u0027agent.finance\\u0027\",\"Call \\u0027agent.finance_advisor\\u0027\",\"Call \\u0027agent.monitor\\u0027\",\"Call \\u0027agent.guide\\u0027\",\"Call \\u0027agent.career_advisor\\u0027\",\"Call \\u0027agent.estate_advisor\\u0027\",\"Call \\u0027agent.paperless_assistant\\u0027\"].some(executed)) ? pick('', \"finance\", []) : null;\nconst go = handGo || fileGo;\nreturn [{ json: Object.assign({ net: !!go, file_net: !!fileGo, from_agent: handGo ? 'agent.' + last.from : '', sentence: handGo ? last.text : '', from_output: handGo ? last.raw : '', self_key: go ? ('callagent' + go.name).replace(/[^a-z0-9]/g, '') : '', net_tool: go ? 'Call_agent_' + go.name + '_' : '', agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
+        "jsCode": "// Abgabe-Netz: nur wenn jede Spezialisten-Antwort dieses Laufs abgibt. Eine gueltige leere Antwort (Karte) oder NO_REPLY ohne Abgabe ist eine\n// Antwort ohne Abgabe. ran = jeder gerufene Spezialist, auch mit leerer Antwort (kein zweiter Lauf im selben Zug).\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst split = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst pick = ((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":true},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\",\"choices\":false},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); });\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nconst bare = (tool) => String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst ran = [];\nlet answered = false;\nlet last = null;\nfor (const st of steps) {\n  const from = bare(st && st.action && st.action.tool);\n  ran.push(from);\n  const t = textOf(st && st.observation);\n  const s = split(t.split('\\n').filter((l) => !NOREPLY_RE.test(l)).join('\\n'));\n  if (s.hand) s.text = s.sentence;   // nur der erste Satz geht weiter\n  if (!s.hand && t.split('\\n').some((l) => NOREPLY_RE.test(l))) { answered = true; continue; }\n  if (!t.trim()) { if (emptyOk(st && st.observation)) answered = true; continue; }\n  if (s.hand) last = { from, target: s.target, text: s.text, raw: t }; else answered = true;\n}\n// Der Router selbst schrieb Satz und Abgabe-Zeile, statt das Ziel zu rufen (kein Schritt): dasselbe Netz, ohne Abgebenden.\nconst own = steps.length ? null : split(String(a.output || ''));\nif (own && own.cut) last = { from: '', target: own.target, text: own.sentence, raw: '' };\nconst handGo = (last && !answered) ? pick(last.from, last.target, ran) : null;\n// Datei-Netz: der Workflow selbst hat eine Datei markiert (Foto-/Dokument-Zweig lief) und kein Route-Werkzeug lief, auch nicht vor\n// einer Schrittgrenze (isExecuted statt intermediateSteps: die fehlen an der Grenze). Kein Inhalt wird geprueft.\nconst executed = (n) => { try { return $(n).isExecuted === true; } catch (e) { return false; } };\nconst fileGo = (!handGo && \"finance\" && [\"Chat message normalization photo\",\"Chat message normalization document\"].some(executed) && ![\"Call \\u0027agent.finance\\u0027\",\"Call \\u0027agent.finance_advisor\\u0027\",\"Call \\u0027agent.monitor\\u0027\",\"Call \\u0027agent.guide\\u0027\",\"Call \\u0027agent.career_advisor\\u0027\",\"Call \\u0027agent.estate_advisor\\u0027\",\"Call \\u0027agent.paperless_assistant\\u0027\"].some(executed)) ? pick('', \"finance\", []) : null;\nconst go = handGo || fileGo;\nreturn [{ json: Object.assign({ net: !!go, file_net: !!fileGo, from_agent: (handGo && last.from) ? 'agent.' + last.from : '', sentence: handGo ? last.text : '', from_output: handGo ? last.raw : '', router_handover: !!(handGo && own && own.cut), self_key: go ? ('callagent' + go.name).replace(/[^a-z0-9]/g, '') : '', net_tool: go ? 'Call_agent_' + go.name + '_' : '', agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -10775,7 +10880,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Abgabe-Netz: ein Spezialist gibt ab, niemand übernimmt**\n\nGibt ein Spezialist mit der Zeile HANDOVER: <ziel> ab (als letzte Zeile, mit bekanntem Ziel und HANDOVER in Großbuchstaben auch mitten im Text; Regel in global_instructions und scripts/lib/next_step_marker.ps1), soll der Router im selben Zug das Ziel rufen (Router-Regel 2d). Tut er das nicht und geben alle Antworten des Laufs ab, ruft dieses Netz das Ziel der letzten Abgabe. Ziele sind die Spezialisten des Routers. Nennt die Zeile keines, gilt der Eintrags-Agent des Beraters (Manifest advisors.<domain>.handoff_agent). Kein, ein unbekanntes Ziel, der Abgebende selbst oder ein Agent, der in diesem Zug schon lief: kein Lauf, der Nutzer bekommt den festen Text (Sticky Doc: Uebergabe-Satz). Text-Weg: Handover check -> Handover net? -> Run handover (agent.sub_dispatch_agent, call_depth 1, höchstens einer je Zug; Kinder-Sicht und Paket-Status prüft der Vermittler) -> Folge-Bindung und Eintrag im Router-Gedächtnis (agent.fn_set_router_handover_turn: Aufruf und Ergebnis des Ziels im selben Zug, als hätte der Router es gerufen) -> Handover result (Fehler-Ausgang: Handover failed) -> Relay compose zählt die Antwort wie einen Router-Aufruf: Text, gültige leere Antwort (Karte) und NO_REPLY verdrängen den Abgabe-Satz. Gibt das Ziel selbst ab, kommt der feste Text. Datei-Netz (derselbe Weg): Lief der Foto- oder Dokument-Zweig und in diesem Lauf kein Route-Werkzeug (leere Antwort, eigener Router-Text, Schrittgrenze; geprüft per isExecuted, weil an der Grenze die intermediateSteps fehlen), ruft Handover check den Agenten mit fallback_for attachment (Manifest), mit eigenem Auftrag ohne Abgabe-Satz. Das gilt für jede Datei, auch eine, die woanders hingehört: eine Antwort ist besser als eine Fehlermeldung. Grenze und Fehler-Alarm an den Owner bleiben; ins Router-Gedächtnis kommt der Lauf nicht (kein Abgabe-Anker), nur die Folge-Bindung. Knopf-Wege der Berater (Auswahl q:, Plan-Knöpfe): <Name> handover item -> gemeinsamer Zweig Button handover -> dieselbe Antwort-Kette. Ohne Netz: Onboarding-Knöpfe, Plan-Arm general, Befehle (fester Text) und [Jetzt eintragen] (Text ohne die Zeile). Tests real_ingress ri126, ri137 bis ri171, Datei-Netz ri192 bis ri195.",
+        "content": "## DB-Automatik\n**Abgabe-Netz: ein Spezialist gibt ab, niemand übernimmt**\n\nGibt ein Spezialist mit der Zeile HANDOVER: <ziel> ab (als letzte Zeile, mit bekanntem Ziel und HANDOVER in Großbuchstaben auch mitten im Text; Regel in global_instructions und scripts/lib/next_step_marker.ps1), soll der Router im selben Zug das Ziel rufen (Router-Regel 2d). Tut er das nicht und geben alle Antworten des Laufs ab, ruft dieses Netz das Ziel der letzten Abgabe. Ziele sind die Spezialisten des Routers. Nennt die Zeile keines, gilt der Eintrags-Agent des Beraters (Manifest advisors.<domain>.handoff_agent). Kein, ein unbekanntes Ziel, der Abgebende selbst oder ein Agent, der in diesem Zug schon lief: kein Lauf, der Nutzer bekommt den festen Text (Sticky Doc: Uebergabe-Satz). Text-Weg: Handover check -> Handover net? -> Run handover (agent.sub_dispatch_agent, call_depth 1, höchstens einer je Zug; Kinder-Sicht und Paket-Status prüft der Vermittler) -> Folge-Bindung und Eintrag im Router-Gedächtnis (agent.fn_set_router_handover_turn: Aufruf und Ergebnis des Ziels im selben Zug, als hätte der Router es gerufen) -> Handover result (Fehler-Ausgang: Handover failed) -> Relay compose zählt die Antwort wie einen Router-Aufruf: Text, gültige leere Antwort (Karte) und NO_REPLY verdrängen den Abgabe-Satz. Gibt das Ziel selbst ab, kommt der feste Text. Datei-Netz (derselbe Weg): Lief der Foto- oder Dokument-Zweig und in diesem Lauf kein Route-Werkzeug (leere Antwort, eigener Router-Text, Schrittgrenze; geprüft per isExecuted, weil an der Grenze die intermediateSteps fehlen), ruft Handover check den Agenten mit fallback_for attachment (Manifest), mit eigenem Auftrag ohne Abgabe-Satz. Das gilt für jede Datei, auch eine, die woanders hingehört: eine Antwort ist besser als eine Fehlermeldung. Grenze und Fehler-Alarm an den Owner bleiben; ins Router-Gedächtnis kommt der Lauf nicht (kein Abgabe-Anker), nur die Folge-Bindung. Schreibt der Router selbst Satz und Abgabe-Zeile, ohne ein Werkzeug zu rufen, gilt dasselbe; im Gedächtnis stehen dann Aufruf und Ergebnis des Ziels statt seines Satzes. Knopf-Wege der Berater (Auswahl q:, Plan-Knöpfe): <Name> handover item -> gemeinsamer Zweig Button handover -> dieselbe Antwort-Kette. Ohne Netz: Onboarding-Knöpfe, Plan-Arm general, Befehle (fester Text) und [Jetzt eintragen] (Text ohne die Zeile). Tests real_ingress ri126, ri137 bis ri171, Datei-Netz ri192 bis ri195, Abgabe des Routers ri199 und ri200.",
         "height": 440,
         "width": 400,
         "color": 4
@@ -11261,13 +11366,13 @@
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -11467,7 +11572,7 @@
         "operation": "executeQuery",
         "query": "SELECT agent.fn_set_dispatch_followup($1::jsonb) AS r, agent.fn_set_router_handover_turn($1::jsonb) AS m;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Trigger normalize').first().json.message.chat.id), agent: ((() => { const j = $('Run handover').first(0).json || {}; return (j.error || (((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; }))(j.output).cut || (!String(j.output || '').trim() && $('Handover check').first(0).json.empty_ok !== 'true')) ? '' : $('Handover check').first(0).json.agent; })()), output: String($('Run handover').first(0).json.output || ''), from_agent: String($('Handover check').first(0).json.from_agent || ''), from_output: String($('Handover check').first(0).json.from_output || ''), raw: ((() => { try { return String($('Orchestrator agent').first(0).json.output || ''); } catch (e) { return ''; } })()) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Trigger normalize').first().json.message.chat.id), agent: ((() => { const j = $('Run handover').first(0).json || {}; return (j.error || (((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; }))(j.output).cut || (!String(j.output || '').trim() && $('Handover check').first(0).json.empty_ok !== 'true')) ? '' : $('Handover check').first(0).json.agent; })()), output: String($('Run handover').first(0).json.output || ''), from_agent: String($('Handover check').first(0).json.from_agent || ''), from_output: String($('Handover check').first(0).json.from_output || ''), router_handover: $('Handover check').first(0).json.router_handover === true, raw: ((() => { try { return String($('Orchestrator agent').first(0).json.output || ''); } catch (e) { return ''; } })()) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -12462,6 +12567,24 @@
         [
           {
             "index": 0,
+            "node": "Claim pending?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Claim pending?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Reply member waiting",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
             "node": "Resolve pairing target",
             "type": "main"
           }
@@ -13411,7 +13534,26 @@
             "node": "Chat message normalization document",
             "type": "main"
           }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Unsupported type?",
+            "type": "main"
+          }
         ]
+      ]
+    },
+    "Unsupported type?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Reply unsupported type",
+            "type": "main"
+          }
+        ],
+        []
       ]
     },
     "Claim seen reaction": {

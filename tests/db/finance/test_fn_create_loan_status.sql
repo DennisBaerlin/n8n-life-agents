@@ -24,11 +24,11 @@ BEGIN
       'name',             '__test_loan_active__',
       'lender',           'TestBank',
       'original_amount',  100000,
-      'disbursement_date','2024-01-15',
+      'disbursement_date',(CURRENT_DATE - 30)::text,
       'interest_rate',    '3.0',
       'monthly_annuity',  500,
       'schedule_day_of_month', 15,
-      'first_payment_date', '2024-02-15',
+      'first_payment_date', finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 15::smallint, NULL)::text,
       'debit_account_id', v_debit_id
     )
   ) INTO v_result;

@@ -93,7 +93,7 @@ BEGIN
         RETURN v_prep;
     END IF;
     v_acct := (v_prep->>'account_id')::int;
-
+    PERFORM finance.fn_loan_lock_account(v_acct);   -- Kreditkonten vor dem Geldkonto, wie jede Kredit-Buchung und die Ruecknahme
     -- Salden aller beteiligten Konten sperren (dieses Konto + Transfer-Gegenkonten aus Dauerauftraegen, Ad-hoc-Transfers
     -- und gebuchten Transfer-Gruppen), dann unter Lock neu rechnen: zwei gleichzeitig bestaetigte Karten zweier Konten
     -- laufen nacheinander, die zweite sieht die erste (stale_preview statt Doppelbuchung).

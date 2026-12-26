@@ -10,7 +10,7 @@ Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.orchestrator` �
 4. **Einspielen** (`/merge`): Datenschutz-Prüfung, hochladen, Tests bei GitHub. → Ja des Owners bei GitHub
 5. **Ausliefern** (`/release`): Version, Live-Update, `doctor`. → Ja des Owners zur Version
 
-Ein Tippfehler braucht weder Plan noch Schritt 1. Nach dem zweiten Fehlversuch an derselben Stelle: anhalten und mit dem Owner sprechen. `/weekly` ist der Wochen-Bericht.
+Ein Tippfehler braucht weder Plan noch Schritt 1. Nach dem zweiten Fehlversuch an derselben Stelle: anhalten, Ursache suchen statt Sonderregel, mit dem Owner sprechen.
 
 ## Mit dem Owner
 

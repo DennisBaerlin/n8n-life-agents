@@ -622,6 +622,13 @@ test('Nach der Schleife: genau ein weiterer Unter-Lauf und kein Modell-Aufruf me
   }
 });
 
+test('Verteiler ohne Antwort: Die Ausgabe bleibt leer, nachgefragt wird trotzdem; der Gedächtnis-Text darf aus dem Katalog kommen', async () => {
+  const s = setup({ agents: { demo_router: def({ onLoopFailure: 'finish', memoryText: async (end, ctx) => (await ctx.texts({ chatId: ctx.chatId, keys: ['core.fmt.yes'] })).text('core.fmt.yes') + end.text }) } });
+  const r = await s.runner.start({ agent: 'demo_router', task: '__mock_empty_always__ kern', chat_id: String(PARTNER), deliver: 'poll' });
+  assert.deepEqual([r.status, r.status === 'done' && r.output, s.asked.length], ['done', '', 2]);
+  assert.ok((await windowOf('demo_router', PARTNER)).includes(`"${text('core.fmt.yes')}"`));
+});
+
 test('Nach der Schleife: KI-Pause und Zeitgrenze beenden den Lauf wie immer', async () => {
   for (const [task, code, runMs] of [['__mock_upstream_err_credit_400__', 'credit_empty', undefined], ['langsam', 'run_timeout', 300]] as const) {
     const s = setup({ ...(runMs ? { runMs } : {}), agents: { demo_router: def({ onLoopFailure: 'finish', afterLoop: () => { throw new Error('nicht hier'); } }) } });

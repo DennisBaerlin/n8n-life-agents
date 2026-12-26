@@ -270,10 +270,10 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   }
 
   async function conclude({ agent: { def }, run, ctx }: Level, final: Pick<LoopEnd, 'kind' | 'text'>, steps: StepNote[]): Promise<LevelResult> {
-    const output = final.text || (def.emptyOk ? '' : await text('core.dispatch.no_answer', ctx.sender.lang));
+    const output = final.text || (def.emptyOk || def.onLoopFailure === 'finish' ? '' : await text('core.dispatch.no_answer', ctx.sender.lang));
     // Ins Gedächtnis nur, was das Modell gesagt hat: Den Ersatztext ahmte es sonst nach, und aus einem Zug ohne Antwort lernte es das Falsche.
     if (def.memory && final.kind === 'answer') {
-      const said = def.memoryText ? def.memoryText({ ...final, steps }) : final.text;
+      const said = def.memoryText ? await def.memoryText({ ...final, steps }, ctx) : final.text;
       await memory.append(def.memory.name, ctx.chatId, ctx.task, said || undefined, steps);
     }
     await run.finish('done', { output });

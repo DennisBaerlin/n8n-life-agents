@@ -394,13 +394,13 @@ export interface AgentDef {
   // Auftrag für einen Unter-Agenten; ohne Angabe die Nachricht wörtlich.
   childTask?(ctx: ReadContext, agent: string): string;
   // finish: Runden-Grenze und Modell-Fehler beenden den Lauf als done mit end.kind, der Alarm geht trotzdem hinaus. Eine KI-Pause, das Anhalten
-  // und die Zeitgrenze bleiben Fehler.
+  // und die Zeitgrenze bleiben Fehler. Eine leere Ausgabe bleibt leer, ohne Ersatztext: Was dann hinausgeht, entscheidet der Aufrufer.
   onLoopFailure?: 'fail' | 'finish';
   // Nach dem Ende der Schleife genau ein weiterer Unter-Lauf, danach kein Modell-Aufruf mehr. Nach einem anderen Ende als answer nur mit
   // onLoopFailure 'finish'.
   afterLoop?(ctx: ReadContext, end: LoopEnd): { agent: string; task: string } | null;
   // Text fürs eigene Gedächtnis, ohne Angabe die Antwort. Nach einem anderen Ende als answer steht dort nichts.
-  memoryText?(end: LoopEnd): string | undefined;
+  memoryText?(end: LoopEnd, ctx: ReadContext): string | undefined | Promise<string | undefined>;
 }
 // text = letzte Antwort des Modells, sonst leer; steps immer vollständig.
 export interface LoopEnd { kind: 'answer' | 'exhausted' | 'failed'; text: string; steps: StepNote[] }

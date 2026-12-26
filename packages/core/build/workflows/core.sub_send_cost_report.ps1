@@ -9,7 +9,7 @@
 # Ablauf: Start -> Read texts (core_ro) -> Read role (Rolle des Absenders) -> Owner?
 #   (Mitglied -> direkt Read report) -> Import LLM usage (Sub core.sub_import_llm_usage: Abruf am Gateway + Import, derselbe Weg wie der
 #   Nacht-Cron; onError=continue -> bei Gateway-Ausfall zaehlt der DB-Stand) -> Read report
-#   (core.fn_get_llm_cost_report, core_ro, einmal) -> Build message (nur Formatierung) -> Send cost report (HTML, Tabellen <pre>).
+#   (core.fn_get_llm_cost_report, Haupt-Credential, einmal) -> Build message (nur Formatierung) -> Send cost report (HTML, Tabellen <pre>).
 # Rechnen tut nur die DB (Preise aus agent.ai_models); das Owner-Gate sitzt in der fn, ein Mitglied bekommt core.toast.owner_only.
 # Versand: ein einzelner HTML-Send statt New-TelegramRelayChain — die Nachricht hat eine feste, kurze Form (hoechstens Top 5 +
 # Sonstige, wenige Modelle, ~1.500 Zeichen << 3.500) und wird nie geteilt; die Relay-Kette escapt fuer LLM-Text und kann
@@ -62,10 +62,10 @@ function Build-CoreSubSendCostReport {
     $idImport = Get-RequiredWorkflowId 'core.sub_import_llm_usage' -Caller 'Build-CoreSubSendCostReport'
     $import = Build-CallWorkflow 'Import LLM usage' @(-180, 0) $idImport 'core.sub_import_llm_usage' ([ordered]@{ chat_id = "={{ `$('Start').item.json.chat_id }}" })
     $import['onError'] = 'continueRegularOutput'
-    # Bericht einmal (Import liefert ein Item je Seite); DEFINER-Fenster mit Owner-Gate.
+    # Bericht einmal (Import liefert ein Item je Seite). Haupt-Credential wie 'Read role': core_ro darf die fn nicht rufen
+    # (im Frei-SQL-Pfad waehlt das Modell die chat_id selbst).
     $report = Build-Pg 'Read report' @(260, 0) "=SELECT core.fn_get_llm_cost_report(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id')) AS rep;" `
         ([ordered]@{ chat_id = "`$('Start').first().json.chat_id" })
-    $report.credentials = @{ postgres = $CRED_PG_RO }
     $report['onError'] = 'continueRegularOutput'
     $report['executeOnce'] = $true
 
@@ -156,7 +156,7 @@ return [{ json: { text: lines.join(NL), chat_id: chat } }];
 
     $sticky = Build-Sticky 'Überblick' @(-860, -420) -Header 'Ablauf' `
         'core.sub_send_cost_report — /costs + /kosten: KI-Kosten der letzten 7 und 30 Tage (deterministisch, kein LLM)' `
-        'Start (chat_id) -> Read texts (Texte + Locale in der Sprache des Betrachters über core.fn_ui_texts + Sprach-Kette, dazu alle Anzeige-Namen <pkg>.wf.<kurzname>; core_ro, fail-open) -> Read role (Rolle des Absenders) -> Owner? (nur der Owner löst Abruf + Import aus; ein Mitglied geht direkt zu Read report und bekommt dort den Owner-only-Hinweis) -> Import LLM usage (Sub core.sub_import_llm_usage: holt die Mitschrift am lokalen LLM-Gateway und spielt sie idempotent in core.llm_usage ein, derselbe Weg wie der Nacht-Cron core.cron_import_llm_usage; Gateway nicht erreichbar -> onError=continue, weiter mit dem DB-Stand) -> Read report (core.fn_get_llm_cost_report, einmal, core_ro: Owner-Gate in der DB, alle Beträge aus agent.ai_models.pricing_usd_per_mtok, Tage in Haushalts-Zeitzone, Kaltstarts, teuerster Tag, Cache-Trefferquote; mit Kurs zusätzlich der Block converted: die Summen in der Anzeige-Währung core.config cost.display_currency, gerechnet von core.fn_currency_rate, ohne Anbieter oder Kurs fehlt er) -> Build message (nur Formatierung: Intl-Zahlen/-Daten im Locale, eine Zeile mit der Anzeige-Währung samt Kurs-Datum, nur wenn converted da ist, Tabellen je Assistent und Modell als <pre>, Kostenarten in Prozent, Auffälligkeiten; jeder DB-Wert HTML-escapt; Mitglied -> core.toast.owner_only, Lesefehler -> core.cost.load_failed, noch keine Daten -> core.cost.empty) -> Send cost report (ein HTML-Send; feste, kurze Form, daher keine Relay-Kette). Die Gateway-Mitschrift kennt den Workflow über eine konstante Kennzeile in der System-Nachricht (Add-LlmWorkflowTag) bzw. den Header x-lifeagents-workflow; der Gateway entfernt beides vor dem Weiterleiten.' 420 820
+        'Start (chat_id) -> Read texts (Texte + Locale in der Sprache des Betrachters über core.fn_ui_texts + Sprach-Kette, dazu alle Anzeige-Namen <pkg>.wf.<kurzname>; core_ro, fail-open) -> Read role (Rolle des Absenders) -> Owner? (nur der Owner löst Abruf + Import aus; ein Mitglied geht direkt zu Read report und bekommt dort den Owner-only-Hinweis) -> Import LLM usage (Sub core.sub_import_llm_usage: holt die Mitschrift am lokalen LLM-Gateway und spielt sie idempotent in core.llm_usage ein, derselbe Weg wie der Nacht-Cron core.cron_import_llm_usage; Gateway nicht erreichbar -> onError=continue, weiter mit dem DB-Stand) -> Read report (core.fn_get_llm_cost_report, einmal, Haupt-Credential, weil core_ro die fn nicht rufen darf: Owner-Gate in der DB, alle Beträge aus agent.ai_models.pricing_usd_per_mtok, Tage in Haushalts-Zeitzone, Kaltstarts, teuerster Tag, Cache-Trefferquote; mit Kurs zusätzlich der Block converted: die Summen in der Anzeige-Währung core.config cost.display_currency, gerechnet von core.fn_currency_rate, ohne Anbieter oder Kurs fehlt er) -> Build message (nur Formatierung: Intl-Zahlen/-Daten im Locale, eine Zeile mit der Anzeige-Währung samt Kurs-Datum, nur wenn converted da ist, Tabellen je Assistent und Modell als <pre>, Kostenarten in Prozent, Auffälligkeiten; jeder DB-Wert HTML-escapt; Mitglied -> core.toast.owner_only, Lesefehler -> core.cost.load_failed, noch keine Daten -> core.cost.empty) -> Send cost report (ein HTML-Send; feste, kurze Form, daher keine Relay-Kette). Die Gateway-Mitschrift kennt den Workflow über eine konstante Kennzeile in der System-Nachricht (Add-LlmWorkflowTag) bzw. den Header x-lifeagents-workflow; der Gateway entfernt beides vor dem Weiterleiten.' 420 820
 
     $nodes = @($start, $readTexts, $readRole, $ifOwner, $import, $report, $build, $send, $sticky)
     $conns = [ordered]@{

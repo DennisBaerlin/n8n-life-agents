@@ -34,6 +34,7 @@
 --   zuruecknehmen kann: irgendeine Versionsangabe als Ausgang, eine Sicherung davon und kein can_rb:false (upgrade_can_rollback).
 --   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, can_rb?, log?,
 --       missing?, failed?, latest?, to?, cli?, cli_tty?, terminal?} — backup, log, missing, failed, latest, to sonst aus report_params
+--       backup leer = es gibt keine Sicherung; ohne den Key sagt die Meldung nichts dazu.
 --   Rueckgabe: {text, keyboard:[[...]], class} — unbekannter Auftrag -> {text:'', keyboard:[]}. Nie RAISE.
 --     progress_plan: {start:{pct,text,stopped}, stages:{<code>:{pct,text,stopped}}, done:{pct,text}}
 --   INVOKER (root ueber pg_su_psql, Postgres-Container). Tests: tests/db/core/test_fn_update_requests.sql
@@ -139,12 +140,13 @@ BEGIN
         CASE WHEN core.fn_version_base(v_r.from_version) IS NOT NULL
              THEN core.fn_ui_text('core.update.from_note', v_lang, v_params) ELSE '' END);
     -- running (held, security): "laeuft weiter wie bisher" nur, wenn kein frueheres Update offen ist (changed=true)
-    -- backup_note (midway, interrupted, bot_down): wo die Sicherung liegt, oder dass es keine gibt
+    -- backup_note (midway, interrupted, bot_down): wo die Sicherung liegt. Dass es keine gibt, nur, wenn der Lauf es ausdruecklich sagt (backup leer);
+    -- fehlt die Angabe, ist darueber nichts bekannt.
     v_params := v_params || jsonb_build_object(
         'running', core.fn_ui_text(
             CASE WHEN v_r.changed IS TRUE THEN 'core.update.held.open' ELSE 'core.update.held.running' END, v_lang, v_params),
-        'backup_note', core.fn_ui_text(
-            CASE WHEN COALESCE(p->>'backup', '') <> '' THEN 'core.update.backup_note' ELSE 'core.update.no_backup' END, v_lang, v_params));
+        'backup_note', CASE WHEN COALESCE(p->>'backup', '') <> '' THEN core.fn_ui_text('core.update.backup_note', v_lang, v_params)
+                            WHEN p ? 'backup' THEN core.fn_ui_text('core.update.no_backup', v_lang, v_params) ELSE '' END);
 
     IF p->>'phase' = 'progress_plan' THEN
         v_filled := core.fn_ui_text('core.update.bar.filled', v_lang);
@@ -256,6 +258,7 @@ BEGIN
     END IF;
 
     v_text := core.fn_ui_text(v_head, v_lang, v_params);
+    IF v_params->>'backup_note' = '' AND v_class IN ('midway', 'interrupted', 'bot_down') THEN v_text := rtrim(v_text); END IF;
     IF v_class = 'done_open' AND NOT v_bot_up THEN
         v_text := v_text || ' ' || core.fn_ui_text('core.update.not_ready_note', v_lang);
     END IF;

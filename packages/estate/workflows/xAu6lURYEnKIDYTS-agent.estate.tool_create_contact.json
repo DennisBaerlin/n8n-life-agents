@@ -48,16 +48,16 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT hit_count FROM estate.fn_resolve_contact(($1::jsonb)->>'name', ($1::jsonb)->>'role');",
+        "query": "=SELECT hit_count FROM estate.fn_resolve_contact(($1::jsonb)->>'name', ($1::jsonb)->>'role',\n            COALESCE(NULLIF(($1::jsonb)->>'owner_person_id', ''), 'household'));",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, role: $('Start').item.json.role }) }}"
+          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, role: $('Start').item.json.role, owner_person_id: $('Resolve Person').item.json.person_id }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
         220,
-        -200
+        180
       ],
       "id": "d460f13c-7dee-5c59-a0f0-ff1174657b17",
       "name": "Check duplicate",
@@ -95,7 +95,7 @@
       "typeVersion": 2.2,
       "position": [
         440,
-        -200
+        180
       ],
       "id": "cd1c5d76-552a-59e7-bc9b-e96f7cb59f5b",
       "name": "Contact exists?"
@@ -113,7 +113,7 @@
             {
               "id": "88f56d6c-9cff-5db0-b366-6c12aed3bf31",
               "name": "error",
-              "value": "=A contact named '{{ $('Start').item.json.name }}' with this role already exists. I will NOT create a duplicate. Use the update tool to change it.",
+              "value": "=A contact named '{{ $('Start').item.json.name }}' with this role already exists for {{ $('Resolve Person').item.json.full_name || 'the household' }}. I will NOT create a duplicate. Use the update tool to change it. If it belongs to another member, pass that person as owner_person.",
               "type": "string"
             }
           ]
@@ -124,7 +124,7 @@
       "typeVersion": 3.4,
       "position": [
         660,
-        -300
+        320
       ],
       "id": "be010a40-3efc-5994-aa07-4573ef8acabc",
       "name": "Contact exists"
@@ -141,7 +141,7 @@
       "typeVersion": 2.6,
       "position": [
         220,
-        180
+        -200
       ],
       "id": "d06dff15-0fcb-51dc-a146-7970fb38389d",
       "name": "Resolve Person",
@@ -179,7 +179,7 @@
       "typeVersion": 2.2,
       "position": [
         440,
-        180
+        -200
       ],
       "id": "30c0f4c9-a50e-5f89-b7df-9d247922d7ad",
       "name": "Person invalid?"
@@ -208,7 +208,7 @@
       "typeVersion": 3.4,
       "position": [
         660,
-        320
+        -300
       ],
       "id": "8e5653b6-5603-59d1-8dd9-48292957c0fc",
       "name": "Person unresolved"
@@ -581,7 +581,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**estate.fn_create_contact (atomar, 1 INSERT)**\n\nPflicht-Dubletten-Node blockt EXAKT gleichen Name+Rolle VOR dem Gate; mehrere Kontakte je Rolle sind legitim (kein UNIQUE auf role — zwei Vertrauenspersonen mit verschiedenen Namen sind ok). estate.fn_create_contact schreibt atomar; adults_only-DB-Backstop. updated_at pflegt der Touch-Trigger.",
+        "content": "## DB-Automatik\n**estate.fn_create_contact (atomar, 1 INSERT)**\n\nPflicht-Dubletten-Node blockt gleichen Name+Rolle derselben Person (leer = Haushalt) VOR dem Gate; mehrere Kontakte je Rolle sind legitim (kein UNIQUE auf role — zwei Vertrauenspersonen mit verschiedenen Namen sind ok). estate.fn_create_contact schreibt atomar; adults_only-DB-Backstop. updated_at pflegt der Touch-Trigger.",
         "height": 240,
         "width": 520,
         "color": 4
@@ -602,7 +602,7 @@
         [
           {
             "index": 0,
-            "node": "Check duplicate",
+            "node": "Resolve Person",
             "type": "main"
           }
         ]
@@ -631,7 +631,7 @@
         [
           {
             "index": 0,
-            "node": "Resolve Person",
+            "node": "Dry run",
             "type": "main"
           }
         ]
@@ -660,7 +660,7 @@
         [
           {
             "index": 0,
-            "node": "Dry run",
+            "node": "Check duplicate",
             "type": "main"
           }
         ]

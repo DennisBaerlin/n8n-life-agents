@@ -75,13 +75,15 @@ if ($missing -and -not ($ListSuites -or $ListJobs -or $ListScripts)) { throw "Ei
 # --- Die Substrat-Suiten (Reihenfolge = Laufreihenfolge je Gruppe) ------------------------------------------------
 $Gates = [ordered]@{
     # Min = Richtwert der reinen Pruefzeit in Minuten: die Zeile "| <suite> | <Minuten> | ..." der Job-Zusammenfassung eines Kind-Laufs
-    # (Invoke-Gate misst von Suite-Start bis -Ende), Mittel der vollen gruenen free-gates-Laeufe 46899540838 und 46879029414, runtime nur aus
-    # dem ersten (der Tempo-Fix 9c635534 kam dazwischen). Nicht enthalten ist die Ruestzeit des Jobs (Checkout, Abbilder laden, Verbund
-    # einspielen, Attrappen: 1,3 bis 2,2 Min, Median 1,7): die Jobdauer liegt darum darueber (real_ingress_3: 6,9 Min Suite, 8,9 Min Job).
+    # (Invoke-Gate misst von Suite-Start bis -Ende), Mittel der vollen gruenen free-gates-Laeufe 46899540838 und 46879029414.
+    # Nicht enthalten ist die Ruestzeit des Jobs (Checkout, Abbilder laden, Verbund einspielen, Attrappen: 1,3 bis 2,2 Min, Median 1,7): die Jobdauer liegt darum darueber (real_ingress_3: 6,9 Min Suite, 8,9 Min Job).
     # Nur fuer den Schnitt der CI-Stuecke unten; die echte Dauer misst der Schluss-Job job-budget (scripts/ci_job_budget.ps1).
     release_fetch = @{ Min = 0.1; Script = 'scripts\dev\release_fetch_test.ps1' }   # Release-Download gegen Mock-GitHub (nur Container)
     reachability  = @{ Min = 0.4; Script = 'scripts\dev\reachability_test.ps1' }   # Geraete-Erreichbarkeit IPv4/IPv6 gegen Mock (nur Container)
-    runtime       = @{ Min = 2.4; Script = 'scripts\dev\runtime_test.ps1' }   # Docker-Naht des Installers, Antwort-Datei, Telegram-Pruefung (nur Container)
+    # runtime: Docker-Naht des Installers, Antwort-Datei, Telegram-Pruefung (nur Container); Teil 2 = Rueckweg-Faelle. Min aus dem Lauf 51962458767
+    # (ungeteilt rund 9 Min) nach der lokal gemessenen Zeit verteilt, nach dem ersten geteilten Lauf messen.
+    runtime_1     = @{ Min = 4.0; Script = 'scripts\dev\runtime_test.ps1'; Params = @{ Part = '1' } }
+    runtime_2     = @{ Min = 5.0; Script = 'scripts\dev\runtime_test.ps1'; Params = @{ Part = '2' } }
     # Suiten mit Endung _<n> sind Teile einer Suite (je ein CI-Job auf eigenem Substrat, lokal nacheinander); zusammen jeder Fall
     # eines Laufs ohne Teil (Faelle, die die Ausgaben pruefen, je Teil). -Suites <name> faehrt alle Teile.
     # backup: Abschnitte von tests/backup/cases.sh (1 E, 2 R, 3 P, 4 + 9 V, 5 S B, 6 N, 7 K U, 8 F, 10 M; Abhaengigkeiten dort).
@@ -139,7 +141,7 @@ $Gates = [ordered]@{
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
 $GroupA = @('infra', 'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
             'mr_guide', 'mr_monitor', 'mr_career', 'mr_paperless')
-$GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime', '|',
+$GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime_1', '|', 'runtime_2', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'hitl_card', '|', 'mr_estate',
             'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', 'real_ingress_2', 'real_ingress_3', '|', 'real_ingress_4', '|', 'real_ingress_5', '|',
             'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2')

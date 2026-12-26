@@ -105,6 +105,6 @@ Der Knopf **Fehlerbericht** im Symbol erstellt einen Bericht aus festen Angaben 
 
 ## Entfernen
 
-Nimm im Symbol **Deinstallieren**. Die App entfernt nur, was sie selbst eingerichtet hat, stellt die Energie-Einstellungen zurück und fragt, ob deine Daten gelöscht werden sollen. Docker bleibt, wenn es schon vorher da war.
+Nimm im Symbol **Deinstallieren**. Die App hält den Assistenten an und entfernt seine Teile in Docker. Per Haken wählst du, was außerdem weg soll: deine Daten, der Dauerbetrieb (dann gelten die alten Energie-Einstellungen wieder), der Start bei der Anmeldung und Docker, falls die App es installiert hat. Ohne Haken bleibt das, wie es ist.
 
 Zieh die App **nicht einfach in den Papierkorb**: Dann läuft der Bot im Hintergrund weiter, und nichts wird zurückgestellt.

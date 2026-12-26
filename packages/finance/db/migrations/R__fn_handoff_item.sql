@@ -5,7 +5,8 @@
 --   Aufgabe eine Zeile in der Zeilenform der Listen-Karte v1 (core.fn_list_card): {symbol, name, detail:[...], value, note}.
 --   Name, Betrag, Rhythmus, Datum und Konto kommen allein aus dem geprueften Aufruf wanted.input (Werkzeug-Eingaben), nie aus
 --   dem Freitext der Aufgabe (der Berater formuliert ihn, das Bild rechnet nichts nach); nur eine Aufgabe ohne Aufruf nimmt
---   ihren Text (auf 60 Zeichen gekuerzt) als Namen. Fehlt der Betrag oder ist er keine Zahl: value fehlt, note =
+--   ihren Text (auf 60 Zeichen gekuerzt) als Namen. Ein Betrag als Text zaehlt wie beim Buchen (fn_parse_numeric_or_null: "1.200" =
+--   1200). Fehlt der Betrag oder ist er keine Zahl: value fehlt, note =
 --   finance.handoff.amount_open ("Betrag fehlt noch"), nie eine erfundene Zahl. Waehrung = die des Kontos aus wanted.input
 --   (exakter Name), sonst EUR; keine Umrechnung. Rhythmus als Baustein finance.price_up.per_* (Eintraege mit schedule_unit,
 --   ein Sparziel mit monthly_savings_rate gilt als monatlich).
@@ -23,7 +24,7 @@ AS $$
 DECLARE
     v_in     jsonb := CASE WHEN jsonb_typeof(p->'wanted'->'input') = 'object' THEN p->'wanted'->'input' ELSE '{}'::jsonb END;
     v_name   text;
-    v_amt_t  text;
+    v_amt_k  text;
     v_amt    numeric;
     v_acc    finance.accounts%ROWTYPE;
     v_acc_nm text;
@@ -36,9 +37,10 @@ BEGIN
                               v_in->>'savings_plan_name', v_in->>'pension_name', '')), ''),
         NULLIF(btrim(COALESCE(p->>'text', '')), ''), '?'), 60);
 
-    v_amt_t := COALESCE(v_in->>'amount', v_in->>'new_amount', v_in->>'target_amount', v_in->>'monthly_savings_rate',
-                        v_in->>'contribution_amount');
-    IF v_amt_t ~ '^[0-9]{1,12}(\.[0-9]{1,4})?$' THEN v_amt := v_amt_t::numeric; END IF;
+    v_amt_k := (SELECT k FROM unnest(ARRAY['amount', 'new_amount', 'target_amount', 'monthly_savings_rate', 'contribution_amount'])
+                              WITH ORDINALITY AS u(k, n) WHERE v_in->>k IS NOT NULL ORDER BY n LIMIT 1);
+    v_amt := finance.fn_parse_numeric_or_null(v_in, v_amt_k, true);
+    IF v_amt < 0 THEN v_amt := NULL; END IF;
 
     v_acc_nm := COALESCE(v_in->>'account_name', v_in->>'from_account_name', v_in->>'debit_account_name',
                          v_in->>'reserve_account_name', v_in->>'depot_name');

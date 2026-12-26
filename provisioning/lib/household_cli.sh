@@ -14,6 +14,7 @@
 #   unlink <person_id>                     Telegram-ID von einer Person trennen (Mitglied hat neues Konto)
 #   block <telegram_user_id> [grund]       Unbekannten Anklopfer sperren (keine Notiz + keine Pairing-Moeglichkeit)
 #   unblock <telegram_user_id>             Sperre aufheben
+#   pair-owner [person_id]                 Hauptperson mit Telegram verbinden (gefuehrt)
 #   blocked                                Gesperrte Identitaeten anzeigen (read-only)
 # Die eigentliche Logik + Validierung leben in den agent.fn_*-Functions (DB ist Gesetz); die CLI
 # uebersetzt nur Args -> fn-Aufruf -> freundliche Meldung ({ok:false} -> die).
@@ -154,7 +155,9 @@ household_cmd_unlink() {
   _hh_slug_ok "$pid" || die "Ungueltige person_id (erwarte ^[a-z0-9_]+\$): $pid"
   _hh_call_fn fn_unlink_member_identity "jsonb_build_object('person_id','$(_hh_sql_lit "$pid")')"
   [ "$HH_OK" = "true" ] || die "Entknuepfen abgelehnt: ${HH_REASON:-unbekannter Grund}."
-  ok "Telegram-ID ${HH_DETAIL} von '${pid}' getrennt. Die Person kann per neuer Einladung re-verbunden werden."
+  local again='Die Person kann per neuer Einladung wieder verbunden werden.'
+  if _oc_open_owner_rows | cut -f2 | grep -qxF "$pid"; then again="Neu verbinden: lifeagents household pair-owner ${pid}"; fi
+  ok "Telegram-ID von '${pid}' getrennt. ${again}"
 }
 
 # --- block: unbekannten Anklopfer sperren --------------------------------------------------------
@@ -266,9 +269,10 @@ owner_connect_machine() {
 # ein Code-Pfad, zwei Aufrufer): Erreichbarkeit pruefen (ggf. Caddyfile + "Erneut pruefen/Spaeter"),
 # Deep-Link t.me/<bot>?start=<code> zeigen, auf /start warten, danach den Bot auf die chat_id einstellen.
 # Ein bereits verbundener Owner wird abgelehnt (fn_arm_pairing_challenge lehnt ihn ab) — Re-Link erst nach
-# `unlink`. Der Code laeuft ueber den 600-Treiber (bootstrap_owner._arm_owner_challenge), nie im argv.
+# `unlink`. Mit [person_id] nur diese Hauptperson; bei zwei Hauptpersonen darf die andere verbunden sein.
+# Der Code laeuft ueber den 600-Treiber (bootstrap_owner._arm_owner_challenge), nie im argv.
 household_cmd_pair_owner() {
-  local chat
+  local chat person=''
   # Wizard im Docker-Betrieb: maschinenlesbarer Einstieg ohne Terminal (owner_connect_machine oben, eine JSON-Zeile je Aufruf).
   if [ "${1:-}" = "--machine" ]; then
     _pkg_resolve_env
@@ -278,21 +282,35 @@ household_cmd_pair_owner() {
   fi
   _pkg_resolve_env
   load_install_env
-  chat="$(_owner_chat_id_db)"
+  person="${1:-}"
+  if [ -n "$person" ]; then
+    _hh_slug_ok "$person" || die "Ungueltige person_id (erwarte ^[a-z0-9_]+\$): $person"
+    chat="$(_owner_chat_id_db "$person")"
+    _oc_is_chat_id "$chat" || _oc_open_owner_rows | cut -f2 | grep -qxF "$person" \
+      || die "'${person}' ist keine Hauptperson (owner) im Haushalt. Wer es ist, zeigt: lifeagents household list"
+  else
+    chat="$(_owner_chat_id_db)"
+  fi
   if _oc_is_chat_id "$chat"; then
-    # Reparatur (Hinweis von doctor): verbunden, aber Workflows tragen noch chat_id 0. Braucht kein Terminal.
+    # Reparatur (Hinweis von doctor): verbunden, aber Workflows tragen noch chat_id 0 oder eine alte Nummer. Braucht kein Terminal.
     local _left
-    if _left="$(owner_chat_placeholder_count)" && [ "$_left" -gt 0 ]; then
+    _left="$(owner_chat_placeholder_count)" \
+      || die "Die Verbindung steht, aber n8n antwortet gerade nicht. Deshalb ist offen, ob der Bot schon auf dich eingestellt ist. Was fehlt, zeigt: lifeagents doctor"
+    if [ "$_left" -gt 0 ]; then
       log "Verbunden, aber ${_left} Telegram-Schritt(e) kennen dich noch nicht — stelle den Bot jetzt auf dich ein."
       _oc_finalize_verified || die "Das hat nicht geklappt (${OC_FINALIZE_REASON}). Details stehen oben; danach noch einmal: lifeagents household pair-owner"
       ok "Fertig — Bestätigungen im Chat funktionieren jetzt."
       return 0
     fi
-    die "Der Owner ist bereits mit Telegram verbunden. Für ein anderes Telegram-Konto erst 'lifeagents household unlink <owner-person-id>'."
+    [ -z "$person" ] || die "'${person}' ist bereits mit Telegram verbunden. Für ein anderes Telegram-Konto erst 'lifeagents household unlink ${person}'."
+    local _open
+    _open="$(_oc_open_owner_rows | head -n1 | cut -f2)"
+    [ -z "$_open" ] || _open="Die andere Hauptperson verbinden: 'lifeagents household pair-owner ${_open}'. "
+    die "Der Owner ist bereits mit Telegram verbunden. ${_open}Für ein anderes Telegram-Konto erst 'lifeagents household unlink <owner-person-id>'."
   fi
   ui_interactive || die "pair-owner braucht ein Terminal (der Ablauf zeigt einen Link und wartet auf deine Telegram-Nachricht)."
   ensure_gum
-  owner_connect_guided
+  owner_connect_guided "$person"
   case "$OWNER_CONNECT_RESULT" in
     connected)
       # owner_connect_guided hat ggf. schon die Begruessung geschickt (OWNER_WELCOME_SENT).
@@ -302,7 +320,7 @@ household_cmd_pair_owner() {
         ok "Fertig — schreib deinem Bot in Telegram /start; er zeigt dir den nächsten Schritt."
       fi ;;
     unavailable|unfinished) die "Verbinden nicht abgeschlossen: ${OWNER_CONNECT_REASON:-Voraussetzung fehlt}${OWNER_CONNECT_FIX:+ — ${OWNER_CONNECT_FIX}}." ;;
-    *)           log "Nicht verbunden${OWNER_CONNECT_REASON:+ (${OWNER_CONNECT_REASON})} — später erneut: lifeagents household pair-owner" ;;
+    *)           log "Nicht verbunden${OWNER_CONNECT_REASON:+ (${OWNER_CONNECT_REASON})} — später erneut: lifeagents household pair-owner${person:+ ${person}}" ;;
   esac
 }
 
@@ -349,8 +367,9 @@ lifeagents household <verb> — Owner-Lifecycle am Haushalt (Personen + Knocker-
                                          (Konten/Kredite/…) sie referenzieren; Owner nicht loeschbar.
   unlink <person_id>                     Telegram-ID von einer Person trennen (neues Konto) -> danach
                                          per Einladung (Mitglied) bzw. pair-owner (Owner) re-verbindbar.
-  pair-owner                             Owner mit Telegram verbinden (geführt: Erreichbarkeit prüfen, Link
+  pair-owner [person_id]                 Owner mit Telegram verbinden (geführt: Erreichbarkeit prüfen, Link
                                          zeigen, auf /start warten; auch Re-Link nach unlink). Braucht ein Terminal.
+                                         Bei zwei Hauptpersonen mit person_id: gilt nur dieser.
   block <telegram_user_id> [grund]       Unbekannten Anklopfer sperren (keine Notiz mehr + kein Pairing).
   unblock <telegram_user_id>             Sperre aufheben.
   blocked                                Gesperrte Identitaeten anzeigen (read-only).

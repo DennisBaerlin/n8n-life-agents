@@ -379,6 +379,7 @@ const UI_TEXT = {
     "core.desktop.uninstalled.title": "Der Assistent ist entfernt",
     "core.desktop.uninstalled.title_partial": "Fast alles ist entfernt",
     "core.desktop.uninstalled.trash_app": "Die App selbst kannst du jetzt in den Papierkorb ziehen.",
+    "core.desktop.uninstalled.trash_app_win": "Die App selbst entfernst du in den Windows-Einstellungen unter „Apps“ → „Installierte Apps“ → „lifeagents“.",
     "core.desktop.wait.text": "Warten, bis Docker antwortet. Das dauert beim ersten Mal ein bis zwei Minuten. Gleich öffnet sich ein Fenster von Docker. Du kannst es einfach schließen, Docker läuft trotzdem weiter. Anmelden musst du dich dort nicht.",
     "core.desktop.wait.title": "Docker startet",
     "core.desktop.wait.title_fresh": "Docker wird gestartet",
@@ -749,6 +750,7 @@ const UI_TEXT = {
     "core.desktop.uninstalled.title": "The assistant has been removed",
     "core.desktop.uninstalled.title_partial": "Almost everything has been removed",
     "core.desktop.uninstalled.trash_app": "You can now drag the app itself to the trash.",
+    "core.desktop.uninstalled.trash_app_win": "Remove the app itself in the Windows settings under “Apps” → “Installed apps” → “lifeagents”.",
     "core.desktop.wait.text": "Waiting until Docker responds. The first time this takes one or two minutes. A Docker window will open in a moment. You can simply close it, Docker keeps running. You do not need to sign in there.",
     "core.desktop.wait.title": "Docker is starting",
     "core.desktop.wait.title_fresh": "Starting Docker",
@@ -1119,6 +1121,7 @@ const UI_TEXT = {
     "core.desktop.uninstalled.title": "어시스턴트를 제거했어요",
     "core.desktop.uninstalled.title_partial": "거의 다 제거했어요",
     "core.desktop.uninstalled.trash_app": "이제 앱 자체를 휴지통으로 옮겨도 돼요.",
+    "core.desktop.uninstalled.trash_app_win": "앱 자체는 Windows 설정의 „앱“ → „설치된 앱“ → „lifeagents“에서 제거하세요.",
     "core.desktop.wait.text": "Docker가 응답할 때까지 기다리는 중이에요. 처음에는 1~2분 걸려요. 곧 Docker 창이 열려요. 그냥 닫아도 Docker는 계속 실행돼요. 거기서 로그인할 필요는 없어요.",
     "core.desktop.wait.title": "Docker가 시작되는 중",
     "core.desktop.wait.title_fresh": "Docker를 켜는 중",
@@ -1751,7 +1754,7 @@ const SCREENS = {
     const hand = mac() ? (p.filevault === 'on' ? note('warn', tb('core.desktop.result.filevault')) : null) : note('warn', tb('core.desktop.result.windows_login'));
     show('power-result', {
       title: t('core.desktop.result.title'),
-      body: [steps(items), hand, h('p', { class: 'lead' }, t('core.desktop.result.restore_hint'))],
+      body: [steps(items), hand, r ? h('p', { class: 'lead' }, t('core.desktop.result.restore_hint')) : null],
       next: { label: t('core.desktop.result.next'), run: () => SCREENS.finish() },
     });
   },
@@ -2056,7 +2059,7 @@ const SCREENS = {
               steps(done),
               o.deviations.length ? note('bad', t('core.desktop.uninstalled.deviations', { n: o.deviations.length })) : null,
               o.failed.length ? note('warn', u('failed')) : null,
-              h('p', { class: 'lead' }, u('trash_app')),
+              h('p', { class: 'lead' }, u(mac() ? 'trash_app' : 'trash_app_win')),
             ],
             next: partial ? report() : null,
           });
@@ -2245,11 +2248,10 @@ function checkLine(c) {
 
 // ---------------------------------------------------------------------------------------------- Start
 
+// Seiten aus dem Menü des Symbols (main.rs, show).
+const TRAY_SCREENS = { report: SCREENS.report, uninstall: SCREENS.uninstall, 'power-restore': SCREENS.powerRestore, 'backup-kit': SCREENS.backupKit, 'backup-copy': SCREENS.backupCopy, 'backup-dir': SCREENS.backupDir, 'backup-restore': SCREENS.restoreList };
+
 async function boot() {
-  listen('show-screen', (id) => {
-    const go = { report: SCREENS.report, uninstall: SCREENS.uninstall, 'power-restore': SCREENS.powerRestore, 'backup-kit': SCREENS.backupKit, 'backup-copy': SCREENS.backupCopy, 'backup-dir': SCREENS.backupDir, 'backup-restore': SCREENS.restoreList }[id];
-    if (go) go();
-  });
   const s = await invoke('startup');
   state.startup = s;
   state.os = s.os;
@@ -2260,8 +2262,12 @@ async function boot() {
   // Zurück aus dem Fragebogen (main.rs lädt die App mit `#power`): weiter mit dem Dauerbetrieb.
   if (location.hash === '#power') return SCREENS.power();
   // Aus dem Menü des Symbols, während der Fragebogen im Fenster stand (main.rs lädt dann mit `#…` neu).
-  const fromTray = { '#report': SCREENS.report, '#uninstall': SCREENS.uninstall, '#power-restore': SCREENS.powerRestore, '#backup-kit': SCREENS.backupKit, '#backup-copy': SCREENS.backupCopy, '#backup-dir': SCREENS.backupDir, '#backup-restore': SCREENS.restoreList }[location.hash];
-  if (fromTray) return fromTray();
+  const fromTray = TRAY_SCREENS[location.hash.slice(1)];
+  if (fromTray) {
+    // Der Anhang gilt nur einmal: boot() ist auch das Ziel von „Zurück“ und landete sonst wieder auf derselben Seite.
+    history.replaceState(null, '', location.pathname + location.search);
+    return fromTray();
+  }
   if (!s.journal) return failed('journal-unreadable');
   const k = s.journal.kind;
   if (k === 'complete') return SCREENS.home();
@@ -2270,4 +2276,6 @@ async function boot() {
 }
 
 window.__lifeagents = { SCREENS, state };
+// Einmal beim Laden, nicht in boot(): jedes „Zurück“ meldete sonst einen weiteren Empfänger an, und ein Menü-Klick wirkte mehrfach.
+listen('show-screen', (id) => { if (TRAY_SCREENS[id]) TRAY_SCREENS[id](); });
 boot();

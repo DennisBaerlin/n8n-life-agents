@@ -16,7 +16,7 @@
 --     offenen Punkt core.prompt.topic_open_point, Hinweis
 --     core.prompt.topic_hint; Knoepfe accept/note. Eine Karte ueber 3500 Zeichen Inhalt -> code too_long (Telegram 4096).
 --   Ersetzt: die offene Frage desselben Agenten (Art topic oder choice) samt wartendem Rest ihres Stapels, dazu alle
---     wartenden Themen-Karten des Agenten im Chat (superseded).
+--     wartenden Themen-Karten des Agenten im Chat (superseded). Ein offener Pruefpunkt (Art finding) des Agenten wartet dahinter.
 --   Rueckgabe {ok:true, plan_id (bestehender Entwurf oder null), prompt_ids, cards, deferred_entries [{text, reason}] (zurueckgestellte
 --     Eintraege des Probelaufs, reason = Katalog <paket>.handoff.blocked.<code> in der Sprache der Person)} | {ok:false, code, reason, topic_index?,
 --     …Felder der Ablehnung}; codes: invalid_input, invalid_topics, unknown_domain, unknown_chat, too_long + alle von
@@ -147,6 +147,10 @@ BEGIN
     END IF;
     UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp()
      WHERE chat_id = v_chat AND agent = v_agent AND kind = 'topic' AND status = 'queued';
+    -- Ein offener Pruefpunkt tritt zurueck und kommt nach den Themen wieder (wie in agent.fn_create_choice_prompt): sonst ginge er
+    -- statt der neuen Karte noch einmal hinaus.
+    UPDATE agent.chat_prompts SET status = 'queued'
+     WHERE chat_id = v_chat AND agent = v_agent AND kind = 'finding' AND status = 'open';
 
     gi := 0;
     FOR v_g IN SELECT e FROM jsonb_array_elements(v_groups) e LOOP

@@ -37,7 +37,7 @@ foreach ($p in $toolPkgs) {
     if (-not $agentsByPkg.ContainsKey($p)) { continue }   # Paket ohne Agenten: kein Agent-Routing zu pruefen
     $recs += "n8n_test.ps1 (+ judge_eval.ps1) je Agent von '$p' ($($agentsByPkg[$p] -join ', '); -TargetWorkflow/-WebhookPath/-CasesFile): Tool-Descriptions/Bindings geaendert -> Routing-/Verhaltens-Regress moeglich."
     $recs += "e2e_test.ps1: Tool-Payload-Pfad in '$p' geaendert -> Schema-Fidelity gegen die DB pruefen."
-    $docTouchpoints += "Tool in '$p' beruehrt -> Write-Tools-Katalog (docs/reference/packages.md), Golden-Case (tests/agent/$p/*_cases.json), 'Not yet available'-Liste im Prompt pruefen."
+    $docTouchpoints += "Tool in '$p' beruehrt -> provides.tools im Manifest, Golden-Case (tests/agent/$p/*_cases.json), 'Not yet available'-Liste im Prompt pruefen."
 }
 if ($changed | Where-Object { $_ -match '^packages/[^/]+/manifest\.json$' -or $_ -match '^packages/core/seed/ai_models\.json$' }) {
     $recs += "n8n_test.ps1 + orch_test.ps1: Manifest-/Modell-/Config-Wechsel -> Routing kann still kippen (Config lebt in den Manifesten)."
@@ -45,7 +45,7 @@ if ($changed | Where-Object { $_ -match '^packages/[^/]+/manifest\.json$' -or $_
 if ($changed | Where-Object { $_ -match 'orchestrator' }) {
     $recs += "orch_test.ps1: Orchestrator-Workflow geaendert -> Routing-Entscheidung pruefen."
 }
-# Case-Dateien -> die Suite, die sie faehrt (Zuordnung nach Dateiname; docs/reference/scripts.md fuehrt die Tabelle).
+# Case-Dateien -> die Suite, die sie faehrt (Zuordnung nach Dateiname; Aufrufe mit Parametern: docs/reference/scripts.md *Aufrufe je Fall-Datei*).
 # Eine Teil-Datei x_cases_<teil>.json zaehlt zur Suite ihrer Haupt-Datei; die Treiber laden die Teile ueber die Haupt-Datei mit.
 . (Join-Path $PSScriptRoot 'build\lib\agent_cases.ps1')
 foreach ($cf in @($changed | Where-Object { $_ -match '^tests/agent/[^/]+/[^/]+_cases(_[^/]+)?\.json$' })) {

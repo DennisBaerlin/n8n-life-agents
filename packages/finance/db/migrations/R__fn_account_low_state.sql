@@ -67,7 +67,7 @@ BEGIN
         v_low    := (v_o->>'min_date')::date;
         v_on     := v_low;
         v_buffer := (v_o->>'buffer')::numeric;
-        v_out    := COALESCE((v_o->>'planned_out')::numeric, 0) < 0 OR COALESCE((v_o->>'everyday_spends')::boolean, false);
+        v_out    := COALESCE((v_o->>'planned_out')::numeric + (v_o->>'booked_out')::numeric, 0) < 0 OR COALESCE((v_o->>'everyday_spends')::boolean, false);
         v_state  := CASE WHEN v_gap THEN 'neutral'
                          WHEN (v_o->>'shortfall')::numeric > 0 THEN 'alert'
                          ELSE 'ok' END;

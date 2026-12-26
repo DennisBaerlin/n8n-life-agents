@@ -9,7 +9,9 @@
 --       "currencies": { "VWCE": "EUR", "AAPL": "USD" },    (optional: { symbol -> Yahoo-meta.currency }; gewinnt
 --                                                           ueber quote_currency/Holding-Waehrung, wird registriert;
 --                                                           unbrauchbar (kein ^[A-Z]{3}$, Edelmetall) -> Symbol
---                                                           uebersprungen; Pence 'GBp' normalisiert der Cron)
+--                                                           uebersprungen; Pence, Cent, Agorot normalisiert der Cron)
+--       "traded_on": { "VWCE": "2026-06-19" },           (optional: { symbol -> Handelstag des Kurses }; as_of bleibt der
+--                                                           Abruf-Tag, am Wochenende liegt der Handelstag davor)
 --       "as_of":  "2026-06-20",                            (optional, default CURRENT_DATE)
 --       "source": "yahoo" }                                (optional, default 'yahoo' = aktueller Provider-Fallback)
 --
@@ -38,7 +40,7 @@ BEGIN
 
   -- Yahoo-Robustheit: der Cron liefert je Symbol die echte Quote-Waehrung mit (p->'currencies'). Vor dem INSERT
   -- jede distinkte valide (^[A-Z]{3}$) gefetchte Waehrung registrieren -> FK-Schutz fuer market_prices.currency
-  -- (idempotent, ON CONFLICT DO NOTHING in fn_ensure_currency). Pence ('GBp') normalisiert bereits der Cron.
+  -- (idempotent, ON CONFLICT DO NOTHING in fn_ensure_currency). Untereinheiten (Pence, Cent, Agorot) normalisiert bereits der Cron.
   PERFORM finance.fn_ensure_currency(c)
   FROM (SELECT DISTINCT btrim(value) AS c
         FROM jsonb_each_text(COALESCE(p->'currencies', '{}'::jsonb))
@@ -51,14 +53,15 @@ BEGIN
     GROUP BY symbol
   ),
   upserted AS (
-    INSERT INTO finance.market_prices (symbol, isin, price, currency, as_of, source)
+    INSERT INTO finance.market_prices (symbol, isin, price, currency, as_of, source, traded_on)
     -- currency-Praezedenz: gefetchte Yahoo-Waehrung gewinnt (der Preis IST in dieser Waehrung). Ohne gefetchte Waehrung
     -- gilt h.currency = COALESCE(quote_currency,currency). Eine gefetchte Waehrung, die keine Kurs-Waehrung ist (kein
     -- ^[A-Z]{3}$ oder Edelmetall-Code, finance.currencies.kind), ueberspringt das Symbol: der Kurs gilt in einer
     -- unbekannten Einheit, umetikettiert waere er still falsch (0,01 XAU als 0,01 EUR); die Luecke meldet der Kurs-Hinweis.
     SELECT h.symbol, h.isin, ((p->'prices')->>h.symbol)::numeric,
            COALESCE(NULLIF(btrim((p->'currencies')->>h.symbol), ''), h.currency, 'EUR'),
-           v_as_of, v_source
+           v_as_of, v_source,
+           CASE WHEN (p->'traded_on')->>h.symbol ~ '^\d{4}-\d{2}-\d{2}$' THEN LEAST(((p->'traded_on')->>h.symbol)::date, v_as_of) END
     FROM held h
     WHERE (p->'prices') ? h.symbol
       AND (NULLIF(btrim((p->'currencies')->>h.symbol), '') IS NULL
@@ -72,7 +75,7 @@ BEGIN
                ELSE FALSE END
     ON CONFLICT (symbol, as_of)
     DO UPDATE SET price = EXCLUDED.price, currency = EXCLUDED.currency,
-                  isin = EXCLUDED.isin, source = EXCLUDED.source, updated_at = NOW()
+                  isin = EXCLUDED.isin, source = EXCLUDED.source, traded_on = EXCLUDED.traded_on, updated_at = NOW()
     RETURNING 1
   )
   SELECT count(*) INTO v_count FROM upserted;

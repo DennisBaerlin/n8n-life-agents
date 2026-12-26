@@ -2,7 +2,7 @@
 -- fn_book_transfer (ATOMIC WRITE)
 --   Bucht einen Transfer als zwei Transaktionen (Soll -/Haben +) in einer Transaktion.
 --   Multi-Waehrung: jedes Bein wird in der Native-Waehrung seines Kontos gebucht.
---     - Gleiche Waehrung  -> beide Beine = from_amount (ein Betrag genuegt).
+--     - Gleiche Waehrung  -> beide Beine = from_amount (ein Betrag genuegt); ein anderer to_amount -> code amounts_differ.
 --     - Verschiedene Wgr. -> to_amount (Zielbetrag) ist Pflicht (der Nutzer bestaetigt beide Betraege
 --       ueber das HITL-Gate; er ist die Kurs-Autoritaet). Soll = -from_amount (Quell-Wgr.),
 --       Haben = +to_amount (Ziel-Wgr.); realisierter Kurs fx_rate = to_amount/from_amount auf beiden Beinen.
@@ -17,7 +17,8 @@
 --     Tag nach dem Schnitt), Reserve-Waechter nur mit gebuchtem Soll-Bein. Gemeinsame group_id auch fuer das eine
 --     Bein (CHECK finance_transactions_transfer_grouped erlaubt es).
 --   Rueckgabe: ok:true -> {ok:true, debit_tx_id, credit_tx_id, fx_rate, from_balance, to_balance (neue Native-Salden
---   beider Konten, nach dem Trigger gelesen), effective, card_lines (moegliche Doppel-Umbuchung)}; zusaetzlich
+--   beider Konten, nach dem Trigger gelesen), effective (transaction_date; Cross-Currency auch to_amount wie gutgeschrieben),
+--   card_lines (moegliche Doppel-Umbuchung)}; zusaetzlich
 --   reserve_breach, wenn das Soll-Bein den Saldo unter die fuer Sparziele reservierte Summe drueckt.
 --   ok:false ohne Write und ohne RAISE: {reason} bei unlesbarem Betrag, from_amount <= 0, Konto == Konto,
 --   Cross-Currency ohne gueltiges to_amount (mit from_currency, to_currency, from_amount), Depot-/Kreditkonto
@@ -33,8 +34,8 @@ DECLARE
     v_from     INT     := (p->>'from_account_id')::int;
     v_to       INT     := (p->>'to_account_id')::int;
     v_from_raw TEXT    := COALESCE(NULLIF(btrim(p->>'from_amount'), ''), NULLIF(btrim(p->>'amount'), ''));
-    v_from_amt NUMERIC := finance.fn_parse_numeric_or_null(v_from_raw, true);
-    v_to_amt   NUMERIC := finance.fn_parse_numeric_or_null(p->>'to_amount', true);
+    v_from_amt NUMERIC := finance.fn_parse_numeric_or_null(p, CASE WHEN NULLIF(btrim(p->>'from_amount'), '') IS NOT NULL THEN 'from_amount' ELSE 'amount' END, true);
+    v_to_amt   NUMERIC := finance.fn_parse_numeric_or_null(p, 'to_amount', true);
     v_date     DATE;
     v_purpose  TEXT    := NULLIF(p->>'purpose', '');   -- optionaler Verwendungszweck (sonst Auto)
     v_from_ccy CHAR(3);
@@ -114,7 +115,15 @@ BEGIN
         v_credit := v_to_amt;
         v_fx     := ROUND(v_to_amt / v_from_amt, 10);   -- realisierter Kurs: Ziel-Einheiten je 1 Quell-Einheit
     ELSE
-        -- Gleiche Waehrung: ein Betrag genuegt (to_amount ignoriert/= from_amount).
+        -- Gleiche Waehrung: ein Betrag genuegt. Kommt weniger oder mehr an, waere die Differenz sonst still verloren.
+        IF v_to_amt > 0 AND v_to_amt <> v_from_amt THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'amounts_differ',
+                'reason', 'Both accounts use ' || v_from_ccy || ', but ' || v_from_amt || ' leaves and ' || v_to_amt || ' arrives. '
+                       || 'Nothing was booked. A transfer moves one amount: book the transfer with the '
+                       || CASE WHEN v_to_amt < v_from_amt
+                               THEN v_to_amt || ' that arrives, then the missing ' || (v_from_amt - v_to_amt) || ' (e.g. a fee) as an expense on the source account.'
+                               ELSE v_from_amt || ' that leaves, then the extra ' || (v_to_amt - v_from_amt) || ' (e.g. a bonus) as income on the destination account.' END);
+        END IF;
         v_credit := v_from_amt;
         v_fx     := NULL;
     END IF;
@@ -157,7 +166,8 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'debit_tx_id', v_debit, 'credit_tx_id', v_credit_id,
         'fx_rate', v_fx, 'from_balance', v_bal_from, 'to_balance', v_bal_to,
-        'effective', (v_dates->'resolved') || jsonb_build_object('transaction_date', v_date),
+        'effective', (v_dates->'resolved') || jsonb_build_object('transaction_date', v_date, 'amount', v_from_amt)
+            || CASE WHEN v_fx IS NOT NULL THEN jsonb_build_object('to_amount', round(v_credit, 2)) ELSE '{}'::jsonb END,
         'card_lines', v_card)
         || CASE WHEN v_breach IS NOT NULL THEN jsonb_build_object('reserve_breach', v_breach) ELSE '{}'::jsonb END;
 END;

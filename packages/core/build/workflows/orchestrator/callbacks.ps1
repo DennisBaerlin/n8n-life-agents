@@ -190,8 +190,6 @@ $nOnbRoute = Build-If 'Onboarding route?' @(-400, 1400) `
 $nAnswerDispatch = New-TelegramAnswerCallbackNode 'Answer dispatched cb' @(-400, 1520) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
     ("={{ ((`$('Dispatch callback').item.json.result || {}).toast) || (((`$('Dispatch callback').item.json.result || {}).ok === true) ? '' : " + (Get-UiTextJs $tCb 'core.orch.toast_action_unavailable') + ') }}')
-# Eine zu alte Quittung lehnt Telegram ab (400): der Lauf geht weiter, sonst bliebe ein vermerkter Tipp auf einer Karte bis zur Wartegrenze liegen.
-$nAnswerDispatch['onError'] = 'continueRegularOutput'
 # Persona gewaehlt: agent.fn_set_person_persona meldet sticker_event nur bei EIGENER Wahl ->
 # dieselbe Sticker-Entscheidung (Event persona_chosen = Hallo im neuen Set, umgeht die Bremse) + Relay-Versand in
 # den Chat des Tippenden (nur Privatchats). Zweiter Ast nach 'Dispatch callback' (laeuft nach dem Toast-Ast).

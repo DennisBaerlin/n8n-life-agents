@@ -71,7 +71,8 @@ BEGIN
         -- A5 eine weitere Aenderung danach
         r := pg_temp.setx(k, i, 35, pg_temp.m(5));
         IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>v_prev)::numeric IS DISTINCT FROM 28 OR (r->>'previous_planned')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 28 28 28 35 35 35'
-           OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(2) || '=28' OR r ? 'later_planned' THEN   -- die fruehere bleibt und steht auf der Karte
+           OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(2) || '=28' OR r ? 'later_planned'   -- die fruehere bleibt und steht auf der Karte
+           OR (r->>'earlier_planned' IS DISTINCT FROM '28.00 from ' || pg_temp.m(2)) THEN
             RAISE EXCEPTION 'FAIL % A5 zweite Aenderung: % | % | %', k, r, pg_temp.due(pg_temp.rp(k, i)), pg_temp.notes(r); END IF;
         -- A6 zwei geplant, kein Datum: fragen, beide genannt
         r := pg_temp.setx(k, i, 20);
@@ -85,7 +86,7 @@ BEGIN
         r := pg_temp.setx(k, i, 24, pg_temp.m(2));
         IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 24 24 24 35 35 35' OR (r->>v_prev)::numeric IS DISTINCT FROM 28
            OR (r->>v_from)::date IS DISTINCT FROM pg_temp.m(2)
-           OR r->>'later_planned' IS DISTINCT FROM '35.00 from ' || pg_temp.m(5) OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(5) || '=35'
+           OR r->>'later_planned' IS DISTINCT FROM '35.00 from ' || pg_temp.m(5) OR r ? 'earlier_planned' OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(5) || '=35'
            OR (r->>'recurring_payment_id')::int IS DISTINCT FROM pg_temp.rp(k, i) THEN
             RAISE EXCEPTION 'FAIL % A8 fruehere von zweien: % | % | %', k, r, pg_temp.due(pg_temp.rp(k, i)), pg_temp.notes(r); END IF;
         -- A9 beide zurueck auf 20, erst die fruehere: am Ende steht ein Glied
@@ -124,6 +125,17 @@ BEGIN
     r := pg_temp.setx('loan', l, NULL, NULL, '{"schedule_day_of_month":1}');
     IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp('loan', l)) <> '20 20 20 20 20 20 20' OR pg_temp.links(pg_temp.rp('loan', l)) <> 1 THEN
         RAISE EXCEPTION 'FAIL B1 Tag zurueck: % | % | %', r, pg_temp.due(pg_temp.rp('loan', l)), pg_temp.links(pg_temp.rp('loan', l)); END IF;
+    -- B1b ein geplanter reiner Tageswechsel vor einer spaeteren Aenderung: genannt, aber nicht als neuer Betrag
+    r := pg_temp.setx('loan', l, NULL, pg_temp.m(3), '{"schedule_day_of_month":15}');
+    r := pg_temp.setx('loan', l, 30, pg_temp.m(5) + 14);
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'earlier_planned' !~ '^20\.00 \(unchanged\) from [0-9-]+ \(monthly, on day 15\)$'
+       OR pg_temp.notes(r) !~ '^recurring_planned_dates@[0-9-]+=20$' THEN
+        RAISE EXCEPTION 'FAIL B1b Tageswechsel davor: % | %', r, pg_temp.notes(r); END IF;
+    r := pg_temp.setx('loan', l, 22);
+    IF r->>'reason' !~ '20\.00 \(unchanged\) from [0-9-]+ \(monthly, on day 15\), 30\.00 from ' THEN RAISE EXCEPTION 'FAIL B1b Grund: %', r; END IF;
+    PERFORM pg_temp.setx('loan', l, 20, pg_temp.m(5) + 14);
+    r := pg_temp.setx('loan', l, NULL, NULL, '{"schedule_day_of_month":1}');
+    IF pg_temp.links(pg_temp.rp('loan', l)) <> 1 THEN RAISE EXCEPTION 'FAIL B1b zurueck: %', r; END IF;
     -- B2 neuer Tag an der frueheren von zwei Aenderungen: der Tag gehoert der ganzen Zahlung
     PERFORM pg_temp.setx('loan', l, 25, pg_temp.m(3));
     PERFORM pg_temp.setx('loan', l, 30, pg_temp.m(5));
@@ -164,6 +176,24 @@ BEGIN
     IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp('insurance', i)) <> '20 22 22 - - - -'
        OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_change_dropped@' || pg_temp.m(5) || '=22' THEN
         RAISE EXCEPTION 'FAIL B7 Ende vor der Aenderung: % | % | %', r, pg_temp.due(pg_temp.rp('insurance', i)), pg_temp.notes(r); END IF;
+    -- B8 der Rat fuer einen frueheren Stichtag fuehrt auch bei geaendertem Tag oder Rhythmus ans Ziel: die spaeteste zuerst (sonst has_successor),
+    -- je Betrag, Rhythmus und Tag wie davor
+    l := pg_temp.mk('loan', '__t_cot_l8__', a, 20);
+    PERFORM pg_temp.setx('loan', l, NULL, pg_temp.m(3), '{"schedule_day_of_month":15}');
+    PERFORM pg_temp.setx('loan', l, 30, pg_temp.m(5) + 14);
+    r := pg_temp.setx('loan', l, 25, pg_temp.m(2));
+    IF r->>'code' IS DISTINCT FROM 'planned_change' OR r->>'reason' NOT LIKE '%the latest first%amount, rhythm and debit day before it.' THEN RAISE EXCEPTION 'FAIL B8 Rat: %', r; END IF;
+    PERFORM pg_temp.setx('loan', l, 20, pg_temp.m(5) + 14, '{"schedule_day_of_month":15}');
+    PERFORM pg_temp.setx('loan', l, 20, (SELECT valid_from FROM finance.recurring_payments WHERE id = pg_temp.rp('loan', l)), '{"schedule_day_of_month":1}');
+    r := pg_temp.setx('loan', l, 25, pg_temp.m(2));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp('loan', l)) <> '20 25 25 25 25 25 25' THEN
+        RAISE EXCEPTION 'FAIL B8 Kredit: % | %', r, pg_temp.due(pg_temp.rp('loan', l)); END IF;
+    i := pg_temp.mk('insurance', '__t_cot_i8__', a, 20);
+    PERFORM pg_temp.setx('insurance', i, 60, pg_temp.m(3), '{"schedule_interval":3}');
+    PERFORM pg_temp.setx('insurance', i, 20, pg_temp.m(3), '{"schedule_interval":1,"schedule_unit":"month"}');
+    r := pg_temp.setx('insurance', i, 25, pg_temp.m(2));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp('insurance', i)) <> '20 25 25 25 25 25 25' THEN
+        RAISE EXCEPTION 'FAIL B8 Versicherung: % | %', r, pg_temp.due(pg_temp.rp('insurance', i)); END IF;
     RAISE NOTICE 'PASS Tag, Rhythmus, Jahresbeitrag, pausiert, Ende vor der geplanten Aenderung';
 END $$;
 

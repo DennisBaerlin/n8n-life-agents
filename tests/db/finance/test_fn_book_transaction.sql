@@ -171,7 +171,7 @@ BEGIN
   -- TEST 8: Betrag wird vor dem Buchen auf die Waehrungseinheit gerundet -> Rueckgabe =
   -- gespeicherter Wert (nicht 10.005 zurueck bei 10.01 gespeichert); 0.004 rundet auf 0 -> ok:false.
   SELECT finance.fn_book_transaction(jsonb_build_object(
-    'account_id', v_acct_id, 'amount', '10.005', 'direction', 'outflow', 'transaction_date', CURRENT_DATE::text)) INTO v_result;
+    'account_id', v_acct_id, 'amount', 10.005, 'direction', 'outflow', 'transaction_date', CURRENT_DATE::text)) INTO v_result;
   IF (v_result->>'amount')::numeric IS DISTINCT FROM -10.01
      OR (SELECT amount FROM finance.transactions WHERE id = (v_result->>'tx_id')::int) IS DISTINCT FROM -10.01 THEN
     RAISE EXCEPTION 'FAIL fn_book_transaction [Rundung]: Rueckgabe/gespeichert erwartet -10.01, got %', v_result; END IF;

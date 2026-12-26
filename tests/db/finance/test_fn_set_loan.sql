@@ -17,8 +17,8 @@ BEGIN
 
   SELECT finance.fn_create_loan(jsonb_build_object(
     'name','__test_sl_loan__','lender','Buchenbank','original_amount',100000,
-    'disbursement_date','2026-01-01','interest_rate',3.0,
-    'monthly_annuity',1200,'schedule_day_of_month',1,'first_payment_date','2026-02-01','debit_account_id',v_debit
+    'disbursement_date',(date_trunc('month', core.fn_today()) - interval '2 months')::date::text,'interest_rate',3.0,
+    'monthly_annuity',1200,'schedule_day_of_month',1,'first_payment_date',(date_trunc('month', core.fn_today()) - interval '1 month')::date::text,'debit_account_id',v_debit
   )) INTO v_res;
   v_loan := (v_res->>'loan_id')::int;
   v_rp   := (v_res->>'recurring_payment_id')::int;

@@ -40,4 +40,37 @@ BEGIN
   RAISE NOTICE 'PASS IBAN-Pruefziffer [fn, create/set_account, CHECK, Monats-Check unreadable]';
 END $$;
 
+-- (5) verlesene Kopf-Nummer: das aehnliche Konto steht oben in der Auswahl, der genannte Kontoname gilt trotzdem, gelernt wird die Nummer nie.
+DO $$
+DECLARE v jsonb; v_a int; v_b int; v_n int; s jsonb; k text;
+BEGIN
+  UPDATE finance.accounts SET status = 'closed' WHERE account_number IS NOT NULL OR account_type = 'cash';
+  v_n := (finance.fn_create_account('{"name":"__iban_n__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_a := (finance.fn_create_account('{"name":"__iban_a__","account_type":"cash","account_number":"DE02100100100006820101"}'::jsonb)->>'account_id')::int;
+  v_b := (finance.fn_create_account('{"name":"__iban_b__","account_type":"cash","account_number":"DE89370400440532013000"}'::jsonb)->>'account_id')::int;
+  -- zwei Ziffern fehlen, eine zu viel, eine falsch
+  FOREACH k IN ARRAY ARRAY['DE893704004405320130', 'DE893704004405320130009', 'DE89370400440532013001'] LOOP
+    SELECT r.candidates INTO v FROM finance.fn_resolve_account_by_number(k) r;
+    IF (v->0->>'id')::int IS DISTINCT FROM v_b OR (v->0->>'similar')::boolean IS DISTINCT FROM true
+       OR (v->1->>'id')::int IS DISTINCT FROM v_n OR v->1 ? 'similar' OR jsonb_array_length(v) <> 2 THEN
+      RAISE EXCEPTION 'FAIL [5a aehnliche Nummer zuerst, %]: %', k, v; END IF;
+  END LOOP;
+  -- lesbare fremde IBAN, maskierte Karte, kurze oder andere Nummer: kein aehnliches Konto
+  FOREACH k IN ARRAY ARRAY['DE09000000000000000001', 'XXXX XXXX 9999', 'DE8937', 'DE11222233334444555566'] LOOP
+    SELECT r.candidates INTO v FROM finance.fn_resolve_account_by_number(k) r;
+    IF jsonb_array_length(v) <> 1 OR (v->0->>'id')::int IS DISTINCT FROM v_n THEN RAISE EXCEPTION 'FAIL [5b keine Aehnlichkeit, %]: %', k, v; END IF;
+  END LOOP;
+
+  s := jsonb_build_object('account_number', 'DE893704004405320130', 'currency', 'EUR', 'period_start', CURRENT_DATE - 40, 'period_end', CURRENT_DATE - 10,
+         'opening_balance', 0, 'closing_balance', 0, 'lines', '[]'::jsonb);
+  v := finance.fn_statement_prepare(s);
+  IF v->>'code' IS DISTINCT FROM 'unreadable' OR (v->'candidates'->0->>'id')::int IS DISTINCT FROM v_b OR v->>'reason' NOT LIKE '%account_name%' THEN
+    RAISE EXCEPTION 'FAIL [5c Auswahl statt Sackgasse]: %', v; END IF;
+  v := finance.fn_statement_prepare(s || '{"account_name":"__iban_n__"}');
+  IF (v->>'ok')::boolean IS DISTINCT FROM true OR (v->>'account_id')::int IS DISTINCT FROM v_n OR v->>'learned_account_number' IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [5d Kontoname gilt, verlesene Nummer nicht gelernt]: %', v; END IF;
+  v := finance.fn_statement_prepare(s || '{"account_name":"__iban_n__","account_number":"DE09000000000000000001"}');
+  IF v->>'learned_account_number' IS DISTINCT FROM 'DE09000000000000000001' THEN RAISE EXCEPTION 'FAIL [5e lesbare Nummer wird gelernt]: %', v; END IF;
+  RAISE NOTICE 'PASS [5 verlesene Kopf-Nummer]';
+END $$;
 ROLLBACK;

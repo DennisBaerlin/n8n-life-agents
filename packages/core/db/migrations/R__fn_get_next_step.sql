@@ -29,7 +29,7 @@
 --     kommen (Knopf vorhanden und Grenzen frei, nur lesend; gesetzt wird erst am Sendepunkt ueber core.fn_claim_next_step_offer).
 --     sees_household = core.fn_app_sees_household (die eine Rollenfrage, Kinder sehen keine Haushaltsfinanzen).
 --   Texte ueber core.fn_ui_text in agent.fn_person_lang. STABLE, SECURITY DEFINER (liest agent.*, Paket-Fortschritt, Plaene),
---   search_path gepinnt, Body schema-qualifiziert; EXECUTE an core_ro in util_create_core_ro.sql.
+--   search_path gepinnt, Body schema-qualifiziert; kein EXECUTE fuer core_ro (util_create_core_ro.sql).
 --   LANGUAGE plpgsql: ruft alphabetisch spaetere R__-fns.
 --   Tests: tests/db/core/test_fn_get_next_step.sql, tests/db/cross/test_role_permissions.sql
 -- ============================================================
@@ -56,6 +56,7 @@ DECLARE
     v_sec    jsonb;
     v_plan   jsonb;
     v_miss   text;
+    v_btn    text;
     v_out    jsonb;
     v_keys   jsonb;
     v_ready  boolean;
@@ -162,8 +163,18 @@ BEGIN
                     v_out := v_out || jsonb_build_object('callback', 'onboarding:_area:' || (v_plan->>'package'),
                         'label', core.fn_ui_text((v_plan->>'package') || '.package.name', v_lang));
                 END IF;
+                -- Der Knopf nennt das Fehlende, nicht den Abschnitt, in dem es liegt, und zwar kurz (plan_ready.<key>_short; fehlt der Text, der
+                -- Abschnitt); label bleibt der volle Text fuer den Satz darueber. Zwilling: planTarget in core.sub_send_onboarding_menu
+                v_btn  := v_out->>'label';
+                v_miss := (v_plan->>'package') || '.plan_ready.' || COALESCE(v_plan->'missing'->0->>'key', '');
+                IF core.fn_ui_text(v_miss, v_lang) <> v_miss THEN
+                    v_out := v_out || jsonb_build_object('label', regexp_replace(core.fn_ui_text(v_miss, v_lang), '\s*\([^()]*\)$', ''));
+                    IF core.fn_ui_text(v_miss || '_short', v_lang) <> v_miss || '_short' THEN
+                        v_btn := core.fn_ui_text(v_miss || '_short', v_lang);
+                    END IF;
+                END IF;
                 v_out := v_out || jsonb_build_object('data', (v_out->>'callback') || ':next',
-                    'button', c_point || core.fn_ui_text('core.onboarding.menu.btn_first', v_lang, jsonb_build_object('label', v_out->>'label')));
+                    'button', c_point || core.fn_ui_text('core.onboarding.menu.btn_first', v_lang, jsonb_build_object('label', v_btn)));
             END IF;
         END IF;
     END IF;
@@ -200,4 +211,4 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION core.fn_get_next_step(jsonb) FROM public;
--- EXECUTE fuer core_ro (Orchestrator, Guide, Menue lesen unter core_ro) erteilt packages/core/db/util/util_create_core_ro.sql.
+-- Orchestrator, Guide und Menue lesen mit der Haupt-Credential; core_ro bleibt gesperrt (packages/core/db/util/util_create_core_ro.sql).

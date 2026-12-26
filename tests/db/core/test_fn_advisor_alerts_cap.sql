@@ -27,6 +27,15 @@ BEGIN
   IF (SELECT count(*) FROM core.notification_state WHERE source = 'advisor:__cap__' AND key IN ('b','c','d') AND state = 'fired') <> 3 THEN
     RAISE EXCEPTION 'FAIL [gesendete bleiben fired]'; END IF;
   IF c->'alerts'->0 ? '_latched' THEN RAISE EXCEPTION 'FAIL [_latched bleibt intern]'; END IF;
+  -- latched: Merker der behaltenen Punkte und der Erst-Merker, nicht der gekuerzte
+  IF (SELECT array_agg(x->>'source' || '/' || (x->>'key') ORDER BY x->>'key' COLLATE "C") FROM jsonb_array_elements(c->'latched') x)
+     IS DISTINCT FROM ARRAY['advisor:__cap__/__first_run__','advisor:__cap__/b','advisor:__cap__/c','advisor:__cap__/d'] THEN
+    RAISE EXCEPTION 'FAIL [latched]: %', c->'latched'; END IF;
+  -- Sendefehler: freigegeben kommt derselbe Lauf noch einmal, wieder als erster
+  PERFORM core.fn_notify_resolve(x->>'source', x->>'key') FROM jsonb_array_elements(c->'latched') x;
+  r := core.fn_advisor_review_evaluate('__cap__');
+  IF jsonb_array_length(r->'alerts') <> 4 OR NOT (r->>'first_run')::boolean THEN RAISE EXCEPTION 'FAIL [nach Sendefehler]: %', r; END IF;
+  PERFORM core.fn_advisor_alerts_cap(r->'alerts', true);
 
   -- naechster Lauf liefert nur den gekuerzten neu
   r := core.fn_advisor_review_evaluate('__cap__');
@@ -50,6 +59,10 @@ BEGIN
   IF (SELECT state FROM core.notification_state WHERE source = 'advisor:__cap__' AND key = 's#new') <> 'ok'
      OR (SELECT state FROM core.notification_state WHERE source = 'advisor:__cap__' AND key = 's#old') <> 'fired' THEN
     RAISE EXCEPTION 'FAIL [nur frische Elemente zurueck]'; END IF;
+  -- ein laenger bekannter Erst-Merker gehoert nicht zu diesem Lauf
+  UPDATE core.notification_state SET last_fired_at = now() - interval '1 day' WHERE source = 'advisor:__cap__' AND key = '__first_run__';
+  c := core.fn_advisor_alerts_cap('[{"metric_key":"t1","_latched":[{"source":"advisor:__cap__","key":"t1"}]}]'::jsonb, false);
+  IF c->'latched' IS DISTINCT FROM '[{"source":"advisor:__cap__","key":"t1"}]'::jsonb THEN RAISE EXCEPTION 'FAIL [alter Erst-Merker]: %', c; END IF;
 
   -- zwei Domains gemeinsam sortiert, ohne priority zaehlt 50
   c := core.fn_advisor_alerts_cap('[{"metric_key":"x1","domain":"a","priority":40},{"metric_key":"x2","domain":"b"},{"metric_key":"x3","domain":"a","priority":60}]'::jsonb, false);
@@ -58,7 +71,7 @@ BEGIN
 
   -- leer
   c := core.fn_advisor_alerts_cap('[]'::jsonb, true);
-  IF jsonb_array_length(c->'alerts') <> 0 OR (c->>'more_count')::int <> 0 THEN RAISE EXCEPTION 'FAIL [leer]: %', c; END IF;
+  IF jsonb_array_length(c->'alerts') <> 0 OR (c->>'more_count')::int <> 0 OR c->'latched' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [leer]: %', c; END IF;
 
   RAISE NOTICE 'PASS fn_advisor_alerts_cap';
 END $$;

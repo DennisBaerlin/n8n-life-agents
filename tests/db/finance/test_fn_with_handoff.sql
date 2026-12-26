@@ -360,4 +360,105 @@ BEGIN
   RAISE NOTICE 'PASS [15 zurueckstellen]';
 END $$;
 
+-- 18) Abhaken mit einer Dauerzahlung: eine beendete Zahlung hakt keine Vereinbarung ab, die weiterlaufen soll; ein vereinbartes Ende
+--     und eine einmalige Zahlung bleiben abhakbar. Die Karte nennt den Betrag, den das System kennt.
+DO $$
+DECLARE
+  r     jsonb;
+  w     jsonb;
+  v_acc int; v_t int; v_t2 int; v_x int; v_run int; v_nm text;
+  v_d   date := core.fn_today();
+BEGIN
+  INSERT INTO finance.accounts (name, account_type, currency) VALUES ('__t_h18_giro', 'cash', 'EUR') RETURNING id INTO v_acc;
+  INSERT INTO finance.recurring_payments (account_id, name, amount, schedule_unit, schedule_interval, first_payment_date, valid_from, valid_to) VALUES
+    (v_acc, '__t_h18_alt', -40, 'month', 1, v_d - 400, v_d - 400, v_d - 29), (v_acc, '__t_h18_laeuft', -200, 'month', 1, v_d - 400, v_d - 400, NULL),
+    (v_acc, '__t_h18_einmal', -300, 'month', 1, v_d - 30, v_d - 30, v_d - 29);
+  w := jsonb_build_object('tool', 'create_recurring_payment', 'input', jsonb_build_object('name', 'Sparen', 'account_name', '__t_h18_giro',
+         'direction', 'expense', 'amount', 200, 'schedule_unit', 'month', 'first_payment_date', (v_d - 400)::text));
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
+  VALUES ('finance','finance','erika','s','recurring_payment','Sparen 200 € monatlich','working',now(), w) RETURNING id INTO v_t;
+
+  -- vereinbart ohne Ende, im System beendet -> nicht abhakbar, der Grund nennt den letzten Tag
+  r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111',
+         'reason', 'done_elsewhere', 'ref_type', 'recurring_payment', 'ref_name', '__t_h18_alt'));
+  IF r->>'code' IS DISTINCT FROM 'nothing_to_tick' OR r->>'reason' NOT LIKE '%' || (v_d - 30) || '%' THEN RAISE EXCEPTION 'FAIL [18 beendet]: %', r; END IF;
+  -- vereinbartes Ende liegt spaeter als das im System -> nicht abhakbar
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
+  VALUES ('finance','finance','erika','s','recurring_payment','Sparen 200 € monatlich','working',now(), jsonb_set(w, '{input,valid_to}', to_jsonb((v_d + 60)::text))) RETURNING id INTO v_t;
+  r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111',
+         'reason', 'done_elsewhere', 'ref_type', 'recurring_payment', 'ref_name', '__t_h18_alt'));
+  IF r->>'code' IS DISTINCT FROM 'nothing_to_tick' THEN RAISE EXCEPTION 'FAIL [18 spaeteres Ende]: %', r; END IF;
+  -- genau dieses Ende war vereinbart -> abhakbar
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
+  VALUES ('finance','finance','erika','s','recurring_payment','Sparen 200 € monatlich','working',now(), jsonb_set(w, '{input,valid_to}', to_jsonb((v_d - 30)::text))) RETURNING id INTO v_t;
+  r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111',
+         'reason', 'done_elsewhere', 'ref_type', 'recurring_payment', 'ref_name', '__t_h18_alt'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [18 vereinbartes Ende]: %', r; END IF;
+  -- einmalige Zahlung ohne gespeicherten Aufruf (Altbestand) -> abhakbar; eine beendete Dauerzahlung bleibt es auch dann nicht
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
+  VALUES ('finance','finance','erika','s','recurring_payment','Sparen 200 € monatlich','working',now(), NULL) RETURNING id INTO v_t;
+  r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111',
+         'reason', 'done_elsewhere', 'ref_type', 'recurring_payment', 'ref_name', '__t_h18_einmal'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [18 einmalig]: %', r; END IF;
+  r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111',
+         'reason', 'done_elsewhere', 'ref_type', 'recurring_payment', 'ref_name', '__t_h18_alt'));
+  IF r->>'code' IS DISTINCT FROM 'nothing_to_tick' OR r->>'reason' NOT LIKE '%has ended%' || (v_d - 30) || '%reason dropped%' OR r->>'reason' LIKE '%should run%' THEN
+    RAISE EXCEPTION 'FAIL [18 Altbestand beendet]: %', r; END IF;
+  -- beide genannten Wege gehen auf: neu eintragen unter dieser Aufgabe, oder ohne Eintrag schliessen
+  r := core.fn_dry_run('finance.fn_create_recurring_payment(jsonb)'::regprocedure, (w->'input') || jsonb_build_object('name', '__t_h18_alt', 'account_id', v_acc, 'handoff_task_id', v_t, 'chat_id', '111'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [18 Altbestand neu eintragen]: %', r; END IF;
+  r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111', 'reason', 'dropped'));
+  IF r->>'status' IS DISTINCT FROM 'cancelled' THEN RAISE EXCEPTION 'FAIL [18 Altbestand schliessen]: %', r; END IF;
+  -- vereinbart war eine Pause, die Zahlung ist inzwischen beendet: erfuellt
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
+  VALUES ('finance','finance','erika','s','recurring_payment','Sparen pausieren','working',now(),
+          jsonb_build_object('tool', 'set_recurring_payment', 'input', jsonb_build_object('payment_name', '__t_h18_alt', 'status', 'paused'))) RETURNING id INTO v_x;
+  r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_x, 'chat_id', '111',
+         'reason', 'done_elsewhere', 'ref_type', 'recurring_payment', 'ref_name', '__t_h18_alt'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [18 vereinbarte Pause, beendet]: %', r; END IF;
+  -- pausiert -> nicht abhakbar; der genannte Weg (fortsetzen, dann abhaken) geht auf
+  INSERT INTO finance.recurring_payments (account_id, name, amount, schedule_unit, schedule_interval, first_payment_date, valid_from, status)
+  VALUES (v_acc, '__t_h18_pause', -200, 'month', 1, v_d - 400, v_d - 400, 'active') RETURNING id INTO v_run;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_run, 'status', 'paused'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'SETUP FAIL [18 pausieren]: %', r; END IF;
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
+  VALUES ('finance','finance','erika','s','recurring_payment','Sparen 200 € monatlich','working',now(), w) RETURNING id INTO v_t2;
+  FOREACH v_x IN ARRAY ARRAY[v_t, v_t2] LOOP   -- ohne und mit gespeichertem Aufruf
+    r := finance.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_x, 'chat_id', '111', 'reason', 'done_elsewhere',
+           'ref_type', 'recurring_payment', 'ref_name', '__t_h18_pause'));
+    IF r->>'code' IS DISTINCT FROM 'nothing_to_tick' OR r->>'reason' NOT LIKE '%is paused%tool_set_recurring_payment%status active%'
+       OR (SELECT status FROM agent.handoff_tasks WHERE id = v_x) <> 'working'
+       -- ohne Aufruf weiss die DB nicht, ob die Zahlung laufen soll: nur der Stand und beide Wege
+       OR (r->>'reason' LIKE '%should run%') IS DISTINCT FROM (v_x = v_t2) OR (r->>'reason' LIKE '%reason dropped%') IS DISTINCT FROM (v_x = v_t) THEN
+      RAISE EXCEPTION 'FAIL [18 pausiert]: %', r; END IF;
+  END LOOP;
+  -- vereinbart war genau die Pause -> abhakbar; eine offene Vereinbarung ohne Aufruf (Art other) auch, die Karte nennt den Status
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
+  VALUES ('finance','finance','erika','s','recurring_payment','Sparen pausieren','working',now(),
+          jsonb_build_object('tool', 'set_recurring_payment', 'input', jsonb_build_object('payment_name', '__t_h18_pause', 'status', 'paused'))) RETURNING id INTO v_x;
+  r := finance.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_x, 'chat_id', '111', 'reason', 'done_elsewhere',
+         'ref_type', 'recurring_payment', 'ref_name', '__t_h18_pause'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [18 vereinbarte Pause]: %', r; END IF;
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at)
+  VALUES ('finance','finance','erika','s','other','Sparen klären','working',now()) RETURNING id INTO v_x;
+  FOREACH v_nm IN ARRAY ARRAY['__t_h18_pause=paused', '__t_h18_alt=ended', '__t_h18_laeuft='] LOOP
+    r := core.fn_dry_run('finance.fn_cancel_handoff_task(jsonb)'::regprocedure, jsonb_build_object('handoff_task_id', v_x, 'chat_id', '111',
+           'reason', 'done_elsewhere', 'ref_type', 'recurring_payment', 'ref_name', split_part(v_nm, '=', 1)));
+    IF (r->>'ok')::boolean IS NOT TRUE OR COALESCE((SELECT x->>'value' FROM jsonb_array_elements(r->'card_lines') x WHERE x->>'label' = 'core.label.status'
+         AND x->>'kind' = 'enum' AND x->>'enum' = 'finance.enum.status'), '') <> split_part(v_nm, '=', 2) THEN RAISE EXCEPTION 'FAIL [18 Status auf der Karte %]: %', v_nm, r; END IF;
+  END LOOP;
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_run, 'status', 'active'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [18 fortsetzen]: %', r; END IF;
+  r := finance.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_t2, 'chat_id', '111', 'reason', 'done_elsewhere',
+         'ref_type', 'recurring_payment', 'ref_name', '__t_h18_pause'));
+  IF (r->>'ok')::boolean IS NOT TRUE OR (SELECT status FROM agent.handoff_tasks WHERE id = v_t2) <> 'done' THEN RAISE EXCEPTION 'FAIL [18 fortgesetzt, dann abgehakt]: %', r; END IF;
+  -- laufende Zahlung: abhakbar, die Karte nennt den Betrag
+  r := finance.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111', 'reason', 'done_elsewhere',
+         'ref_type', 'recurring_payment', 'ref_name', '__t_h18_laeuft'));
+  IF (r->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'card_lines') x
+       WHERE x->>'label' = 'core.label.amount' AND x->>'kind' = 'money' AND (x->>'value')::numeric = 200 AND x->>'currency' = 'EUR') THEN
+    RAISE EXCEPTION 'FAIL [18 Betrag auf der Karte]: %', r; END IF;
+  RAISE NOTICE 'PASS [18 beendete Zahlung hakt nichts ab]';
+END $$;
+
 ROLLBACK;

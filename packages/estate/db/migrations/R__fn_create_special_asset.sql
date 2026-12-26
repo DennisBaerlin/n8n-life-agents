@@ -3,7 +3,7 @@
 --   Legt einen neuen Sonderfall-Stub an (erkennen + ehrlich verweisen).
 --   Geschlossene asset_type-Liste ohne 'other' (jeder Typ mappt auf eine Ereignisfall-Checklisten-
 --   Condition — ein offener Typ loeste still nichts aus; Tabellen-CHECK ist das Gesetz).
---   Dubletten-Backstop (Beschreibung + Art, fn_resolve_special_asset) in der fn und als Komfort im Tool vor dem
+--   Dubletten-Backstop (Beschreibung + Art + Person, leer = Haushalt; fn_resolve_special_asset) in der fn und als Komfort im Tool vor dem
 --   Gate -> {ok:false, code:'duplicate', candidates}.
 --   DB-Backstop: core.fn_check_write_permission('adults_only', chat_id) — Kind -> {ok:false}.
 --   Eingabe jsonb: chat_id, owner_person_id (Slug, ''=Haushalt),
@@ -36,16 +36,19 @@ BEGIN
     END IF;
 
     -- Dubletten-Backstop in der fn (dieselbe Regel wie der Resolver des Werkzeugs; der Probelauf meldet ihn vor der Karte)
-    SELECT r.hit_count, r.candidates INTO v_dup_hits, v_dup_cand FROM estate.fn_resolve_special_asset(v_desc, v_type) r;
+    -- clone-lint: ok je Register-Tabelle eigene Texte, die Regel selbst liegt im Resolver
+    SELECT r.hit_count, r.candidates INTO v_dup_hits, v_dup_cand
+      FROM estate.fn_resolve_special_asset(v_desc, v_type, COALESCE(NULLIF(trim(COALESCE(p->>'owner_person_id', '')), ''), 'household')) r;
     IF v_dup_hits > 0 THEN
         RETURN jsonb_build_object('ok', false, 'code', 'duplicate', 'candidates', v_dup_cand,
-            'reason', 'A special asset with exactly this description already exists - remove it with the delete tool if it no longer applies, or use a distinct description.');
+            'reason', 'A special asset with this description already exists for the same person (or the household) - remove it with the delete tool if it no longer applies, or use a distinct description.');
     END IF;
 
     INSERT INTO estate.special_assets (owner_person_id, asset_type, description, notes)
     VALUES (NULLIF(trim(COALESCE(p->>'owner_person_id', '')), ''), v_type, v_desc,
             NULLIF(trim(COALESCE(p->>'notes', '')), ''))
     RETURNING id INTO v_id;
+    PERFORM estate.fn_sync_open_cases(p->>'owner_person_id');   -- offene Faelle ziehen nach
 
     RETURN jsonb_build_object('ok', true, 'special_asset_id', v_id);
 END;

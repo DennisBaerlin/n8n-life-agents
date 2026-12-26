@@ -347,7 +347,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**export_emergency_binder (erster gegateter READ-Egress, owner_info Break-Glass)**\n\nGRÖSSTER PII-Egress: das GANZE Register als weiterleitbares Telegram-Dokument (Owner-Entscheid 8). adults_only DOPPELT: n8n-IF Adult? (UX-Pre-Gate vor dem HITL) + fn-interner RAISE (DB-Backstop, entkoppelt vom Tool). HITL owner_info = Break-Glass (Floor 0; owner_approval deadlockte bei totem Owner). Maskierung mask_sensitive -> Steuer-ID/RV-Nr. redigiert (Default voll). Egress: estate.fn_render_emergency_binder (DEFINER -> sieht finance) -> Convert to File (.md-Binary Feld data) -> Telegram sendDocument (caption plain). Kein Write -> Audit = HITL-Tap + Chat-History (Projekt-Stance). estate_rw hat EXECUTE (Fenster + Blanket-Grant).",
+        "content": "## DB-Automatik\n**export_emergency_binder (erster gegateter READ-Egress, owner_info Break-Glass)**\n\nGRÖSSTER PII-Egress: das GANZE Register als weiterleitbares Telegram-Dokument (Owner-Entscheid 8). adults_only DOPPELT: n8n-IF Adult? (UX-Pre-Gate vor dem HITL) + fn-interner RAISE (DB-Backstop, entkoppelt vom Tool). HITL owner_info = Break-Glass (Floor 0; owner_approval deadlockte bei totem Owner). Maskierung mask_sensitive -> Steuer-ID, RV-, Konto- und Kassennummer verdeckt, ohne Notizen und Anschriften (Default voll). Egress: estate.fn_render_emergency_binder (DEFINER -> sieht finance) -> Convert to File (.md-Binary Feld data) -> Telegram sendDocument (caption plain). Kein Write -> Audit = HITL-Tap + Chat-History (Projekt-Stance). estate_rw hat EXECUTE (Fenster + Blanket-Grant).",
         "height": 300,
         "width": 620,
         "color": 4

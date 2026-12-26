@@ -4,7 +4,7 @@
 --   Abschnitt finance.app.depot.section_perf: Frage: Wie viel hat jedes Depot im Jahr gebracht?
 --   Abschnitt finance.app.depot.section: Frage: Was sind die Wertpapiere in diesem Depot heute wert, und wie stehen sie seit dem Kauf?
 --   Abschnitt finance.app.depot.section_kids: Frage: Was liegt in den Depots der Kinder, und wie stehen sie?
---   Quellen: depot_holdings_overview (Marktwert, Kurs, Kurs-Datum, price_status ok|stale|missing, Kaufwert, Gewinn),
+--   Quellen: depot_holdings_overview (Marktwert, Kurs, Kurs-Datum, price_status ok|stale|missing, pending = letzter Wert wie im Gesamtvermoegen),
 --   networth_items (Hero, je Anlageart einmal gerundet), finance.fn_depot_performance (Rendite), transactions (Buchungen je Position,
 --   finance.fn_app_holding_transactions). Die Seite rechnet nichts. Was im Depot fuer Ziele reserviert ist, zeigt der
 --   Bildschirm Ziele.
@@ -69,10 +69,10 @@ DECLARE
     v_depots   jsonb;
     v_kids     jsonb;
     v_perf_j   jsonb;
-    v_stale    jsonb;
-    v_stale_hh date;
-    v_perf     jsonb;
-    v_banners  jsonb;
+    v_stale    jsonb; v_stale_hh date;
+    v_perf     jsonb; v_banners jsonb;
+    v_follows  jsonb := jsonb_build_object('state', 'neutral', 'icon', 'clock', 'text', core.fn_ui_tpl('finance.app.depot.price_follows'));
+    v_follows_i jsonb := jsonb_build_array(jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.i_price_follows'), 'value', NULL, 'kind', 'info'));
     v_curs     text[];    -- Kurs-Waehrungen der sichtbaren Positionen (Quellen-Hinweis, finance.fn_app_fx_footer)
 BEGIN
     IF core.fn_is_free_sql_session() THEN
@@ -111,7 +111,7 @@ BEGIN
                                                 AND o.unrealized_gain_eur IS NOT NULL),
            sum(o.book_value_eur) FILTER (WHERE NOT d.kid AND o.price_status = 'ok' AND o.book_value_eur > 0
                                            AND o.unrealized_gain_eur IS NOT NULL),
-           COALESCE(bool_or(o.market_value_eur IS NULL) FILTER (WHERE NOT d.kid), false),
+           COALESCE(bool_or(o.market_value_eur IS NULL AND NOT (o.price_status = 'pending' AND o.sum_value_eur IS NOT NULL)) FILTER (WHERE NOT d.kid), false),
            count(DISTINCT d.id) FILTER (WHERE NOT d.kid)
       INTO v_date, v_gain, v_book, v_pos_gap, v_parents
       FROM finance.fn_visible_depots(v_hh, v_pid) d
@@ -137,14 +137,14 @@ BEGIN
     ), h AS (
         SELECT d.id AS depot_id, d.name AS depot_name, d.acc_value, d.bank_row, d.kid, d.owner_person_id,
                o.holding_id, o.name, o.shares, o.currency, o.average_purchase_price, o.book_value, o.book_value_eur,
-               o.market_value, o.market_value_eur, o.unrealized_gain_eur, o.price_currency, o.latest_price,
+               o.market_value, x.value_eur AS market_value_eur, o.unrealized_gain_eur, o.price_currency, o.latest_price,
                o.price_as_of, o.price_status,
                (o.price_status = 'ok' AND o.book_value_eur > 0 AND o.unrealized_gain_eur IS NOT NULL) AS has_gain,
                CASE WHEN o.book_value_eur > 0 THEN round(100 * o.unrealized_gain_eur / o.book_value_eur, 1) END AS gain_pct,
-               row_number() OVER (PARTITION BY d.id ORDER BY o.market_value_eur DESC NULLS LAST, o.name) AS rn,
+               row_number() OVER (PARTITION BY d.id ORDER BY x.value_eur DESC NULLS LAST, o.name) AS rn,
                count(*) OVER (PARTITION BY d.id) AS cnt
           FROM d
-          JOIN finance.depot_holdings_overview o ON o.account_id = d.id
+          JOIN finance.depot_holdings_overview o ON o.account_id = d.id CROSS JOIN LATERAL (SELECT CASE WHEN o.price_status = 'pending' THEN o.sum_value_eur ELSE o.market_value_eur END AS value_eur) x
     ), per AS (
         -- Eltern-Depots (in der Kind-Sicht: die eigenen) als je ein Abschnitt
         SELECT h.depot_name AS name, h.acc_value,
@@ -162,7 +162,7 @@ BEGIN
                                                  'text', core.fn_ui_tpl('finance.app.depot.price_missing'))
                        WHEN h.price_status = 'stale' THEN jsonb_build_object('state', 'warn', 'icon', 'clock',
                                                  'text', core.fn_ui_tpl('finance.app.depot.price_outdated'))
-                   END,
+                       WHEN h.price_status = 'pending' THEN v_follows END,
                    'trend', CASE WHEN h.has_gain AND h.unrealized_gain_eur <> 0 THEN jsonb_build_object(
                                 'direction', CASE WHEN h.unrealized_gain_eur > 0 THEN 'up' ELSE 'down' END,
                                 'text', core.fn_ui_tpl('finance.app.depot.gain', jsonb_build_object(
@@ -178,7 +178,7 @@ BEGIN
                                       WHEN h.price_status = 'missing' THEN jsonb_build_array(
                                       jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.i_price_missing'), 'value', NULL, 'kind', 'info'),
                                       jsonb_build_object('label', core.fn_ui_tpl('finance.app.depot.todo_price_missing'), 'value', NULL, 'kind', 'todo', 'ask', core.fn_ui_tpl('finance.app.depot.ask_price_missing', jsonb_build_object('name', h.name))))
-                                      ELSE '[]'::jsonb END
+                                      WHEN h.price_status = 'pending' THEN v_follows_i ELSE '[]'::jsonb END
                               || (SELECT COALESCE(jsonb_agg(e ORDER BY n) FILTER (WHERE e IS NOT NULL), '[]'::jsonb)
                                  FROM unnest(ARRAY[
                                   jsonb_build_object(
@@ -190,14 +190,14 @@ BEGIN
                                           WHEN h.price_status <> 'stale' AND h.price_as_of IS DISTINCT FROM v_date
                                           THEN core.fn_ui_tpl('finance.app.depot.d_holding_value_date', jsonb_build_object(
                                                    'shares', core.fn_ui_num(h.shares, scale(trim_scale(h.shares))),
-                                                   'price', core.fn_ui_money(h.latest_price, h.price_currency),
+                                                   'price', core.fn_ui_money(h.latest_price, h.price_currency, p_unit => true),
                                                    'date', core.fn_ui_date(h.price_as_of)))
                                           ELSE core.fn_ui_tpl('finance.app.depot.d_holding_value', jsonb_build_object(
                                                    'shares', core.fn_ui_num(h.shares, scale(trim_scale(h.shares))),
-                                                   'price', core.fn_ui_money(h.latest_price, h.price_currency))) END),
+                                                   'price', core.fn_ui_money(h.latest_price, h.price_currency, p_unit => true))) END),
                                   CASE WHEN h.average_purchase_price IS NOT NULL THEN jsonb_build_object(
                                       'label', core.fn_ui_tpl('finance.app.depot.d_avg_price'),
-                                      'value', core.fn_ui_money(h.average_purchase_price, h.currency)) END,
+                                      'value', core.fn_ui_money(h.average_purchase_price, h.currency, p_unit => true)) END,
                                   CASE WHEN h.book_value IS NOT NULL THEN jsonb_build_object(
                                       'label', core.fn_ui_tpl('finance.app.depot.d_book_value'),
                                       'value', core.fn_ui_money(h.book_value, h.currency)) END]) WITH ORDINALITY AS k(e, n))
@@ -214,7 +214,7 @@ BEGIN
                bool_or(h.market_value_eur IS NULL) AS val_gap,
                sum(h.unrealized_gain_eur) FILTER (WHERE h.has_gain) AS gain,
                sum(h.book_value_eur) FILTER (WHERE h.has_gain) AS book,
-               bool_or(h.price_status = 'missing') AS missing,
+               bool_or(h.price_status = 'missing') AS missing, bool_or(h.price_status = 'pending') AS follows,
                min(h.price_as_of) FILTER (WHERE h.price_status = 'stale') AS stale_date,
                max(h.cnt) AS cnt,
                jsonb_agg(jsonb_build_object(
@@ -228,7 +228,7 @@ BEGIN
                                             'pct', core.fn_ui_num(h.gain_pct, 1, true)))))
                        WHEN h.market_value_eur IS NOT NULL THEN core.fn_ui_money(h.market_value_eur, 'EUR')
                        WHEN h.market_value IS NOT NULL THEN core.fn_ui_money(h.market_value, h.price_currency)
-                       ELSE core.fn_ui_tpl('finance.app.depot.price_missing') END) ORDER BY h.rn) AS positions
+                       ELSE CASE WHEN h.price_status = 'pending' THEN v_follows->'text' ELSE core.fn_ui_tpl('finance.app.depot.price_missing') END END) ORDER BY h.rn) AS positions
           FROM h
           LEFT JOIN core.fn_household_persons() hp ON hp.person_id = h.owner_person_id
          WHERE h.kid
@@ -244,7 +244,7 @@ BEGIN
                CASE WHEN kd.missing THEN jsonb_build_object('state', 'warn', 'icon', 'alert',
                                              'text', core.fn_ui_tpl('finance.app.depot.price_missing'))
                     WHEN kd.stale_date IS NOT NULL THEN jsonb_build_object('state', 'warn', 'icon', 'clock',
-                                             'text', core.fn_ui_tpl('finance.app.depot.price_outdated')) END AS pill,
+                                             'text', core.fn_ui_tpl('finance.app.depot.price_outdated')) WHEN kd.follows THEN v_follows END AS pill,
                -- hoechstens 8 Detail-Zeilen: Rendite, Hinweis bei veraltetem Kurs und Bank gehen von den Positionen ab
                8 - (kp.pa_pct IS NOT NULL)::int - (kp.pa_pct IS NOT NULL AND kp.pa_stale)::int - (kd.bank_row IS NOT NULL)::int AS room
           FROM kd

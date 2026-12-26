@@ -138,7 +138,34 @@ BEGIN
   -- die Kaskade rollt mit zurueck: pchilds Profil-Eintrag bleibt
   IF jsonb_array_length((SELECT metadata->'facts'->'persons' FROM agent.core_contexts WHERE name='finance_profile')) <> 3 THEN
     RAISE EXCEPTION 'FAIL remove [Kaskade nicht mit zurueckgerollt]'; END IF;
+  -- der Grund nennt den Bereich, in dem noch etwas steht, nicht pauschal Finanzdaten
+  IF r->>'reason' NOT LIKE '%"pchild"%' OR r->>'reason' NOT LIKE '%finance%' OR r->>'reason' ILIKE '%loans%' THEN
+    RAISE EXCEPTION 'FAIL remove [Grund]: %', r; END IF;
   RAISE NOTICE 'PASS remove [FK-referenzierte Person nicht loeschbar, Rollback intakt]';
+
+  -- (a2) Paket mit Einrichtungs-Stand je Person (Konvention <pkg>.onboarding_state.person_id): blockiert nicht, geht mit;
+  -- ein echter Eintrag im selben Paket blockiert, der Grund nennt dieses Paket, und der Einrichtungs-Stand bleibt dann stehen.
+  CREATE SCHEMA zz_pkg;
+  INSERT INTO core.package_registry (package, status) VALUES ('zz_pkg', 'active');
+  CREATE TABLE zz_pkg.onboarding_state (person_id text NOT NULL REFERENCES agent.persons(person_id) ON DELETE RESTRICT, section_key text NOT NULL,
+    PRIMARY KEY (person_id, section_key));
+  CREATE TABLE zz_pkg.notes (person_id text REFERENCES agent.persons(person_id) ON DELETE RESTRICT);
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', (metadata->'facts'->'persons')
+      || jsonb_build_object('person_id','pzz','first_name','Zoe','last_name','Mustermann','role','child','birth_date','2016-01-01'))
+   WHERE name = 'family';
+  INSERT INTO zz_pkg.onboarding_state VALUES ('pzz', 'a'), ('pzz', 'b'), ('powner', 'a');
+  INSERT INTO zz_pkg.notes VALUES ('pzz');
+  r := agent.fn_remove_household_person('{"person_id":"pzz"}'::jsonb);
+  IF (r->>'ok')::boolean OR r->>'reason' NOT LIKE '%zz_pkg%' OR r->>'reason' ILIKE '%financ%'
+     OR (SELECT count(*) FROM zz_pkg.onboarding_state) <> 3 THEN RAISE EXCEPTION 'FAIL remove [anderes Paket blockiert]: %', r; END IF;
+  DELETE FROM zz_pkg.notes;
+  r := agent.fn_remove_household_person('{"person_id":"pzz"}'::jsonb);
+  IF NOT (r->>'ok')::boolean OR (SELECT array_agg(person_id) FROM zz_pkg.onboarding_state) IS DISTINCT FROM ARRAY['powner']
+     OR EXISTS (SELECT 1 FROM agent.persons WHERE person_id = 'pzz') THEN
+    RAISE EXCEPTION 'FAIL remove [Einrichtungs-Stand blockiert]: %', r; END IF;
+  DELETE FROM core.package_registry WHERE package = 'zz_pkg';
+  DROP SCHEMA zz_pkg CASCADE;
+  RAISE NOTICE 'PASS remove [Einrichtungs-Stand geht mit, Grund nennt das Paket]';
 
   -- (b) Owner -> {ok:false}
   r := agent.fn_remove_household_person('{"person_id":"powner"}'::jsonb);

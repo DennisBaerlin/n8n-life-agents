@@ -33,12 +33,12 @@ BEGIN
       'name',                      '__test_kredit__',
       'lender',                    'TestBank',
       'original_amount',           v_amount,
-      'disbursement_date',         '2024-01-15',
+      'disbursement_date',         (CURRENT_DATE - 30)::text,
       'interest_rate',             '3.0',
       'interest_rate_fixed_until', '2034-01-15',
       'monthly_annuity',           v_annuity,
       'schedule_day_of_month',     '15',
-      'first_payment_date',        '2024-02-15',
+      'first_payment_date',        finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 15::smallint, NULL)::text,
       'disbursement_account_id',   v_disbursement_id,
       'debit_account_id',          v_debit_id
     )
@@ -111,8 +111,8 @@ BEGIN
   VALUES ('__test_loan_borrower', 'Test Kreditnehmer', 'partner') ON CONFLICT (person_id) DO NOTHING;
   SELECT finance.fn_create_loan(jsonb_build_object(
     'name','__test_kredit_b__','lender','TestBank','borrower_person_id','__test_loan_borrower',
-    'original_amount',50000,'disbursement_date','2024-01-15','interest_rate','3.0',
-    'monthly_annuity',300,'schedule_day_of_month','15','first_payment_date','2024-02-15','debit_account_id',v_debit_id
+    'original_amount',50000,'disbursement_date',(CURRENT_DATE - 30)::text,'interest_rate','3.0',
+    'monthly_annuity',300,'schedule_day_of_month','15','first_payment_date',finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 15::smallint, NULL)::text,'debit_account_id',v_debit_id
   )) INTO v_result;
   v_loan_id := (v_result->>'loan_id')::int;
   IF NOT EXISTS (SELECT 1 FROM finance.loans WHERE id = v_loan_id AND borrower_person_id = '__test_loan_borrower') THEN
@@ -370,6 +370,33 @@ BEGIN
   IF v_from IS DISTINCT FROM core.fn_today() THEN
     RAISE EXCEPTION 'FAIL [valid_from]: erwartet heute (Saldo-Stichtag Abbuchungskonto), got % / %', v_from, v_res; END IF;
   RAISE NOTICE 'PASS [Raten-Kette ab dem spaeteren Konto-Stichtag]';
+END $$;
+
+-- Finanzierte Immobilie: unbekannte oder unlesbare Nummer -> korrigierbar ohne Write (nicht FK-/Cast-Fehler mit Alarm); Anfuehrungszeichen
+-- um eine gueltige Nummer liest die Karte mit, also auch die fn
+DO $$
+DECLARE
+  v_res  JSONB;
+  v_giro INT;
+  v_re   INT;
+  v_n    INT;
+  v_raw  TEXT;
+BEGIN
+  v_giro := (finance.fn_create_account('{"name":"__test_clr_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_re   := (finance.fn_create_real_estate('{"name":"__test_clr_haus__","current_value":300000}'::jsonb)->>'real_estate_id')::int;
+  SELECT count(*) INTO v_n FROM finance.accounts;
+  FOREACH v_raw IN ARRAY ARRAY['999999999', '99999999999999999999', 'Haus am See', '1.5', '-1'] LOOP
+    v_res := finance.fn_create_loan(jsonb_build_object('name','__test_clr_kredit__','lender','B','current_balance',1000,'interest_rate',3,
+      'debit_account_id',v_giro,'real_estate_id',v_raw));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'not_found' OR position(v_raw IN v_res->>'reason') = 0 THEN
+      RAISE EXCEPTION 'FAIL [Immobilie %]: erwartet not_found mit der Eingabe im Grund, got %', v_raw, v_res; END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM finance.accounts) <> v_n THEN RAISE EXCEPTION 'FAIL [Immobilie]: Kreditkonto trotz Ablehnung angelegt'; END IF;
+  v_res := finance.fn_create_loan(jsonb_build_object('name','__test_clr_kredit__','lender','B','current_balance',1000,'interest_rate',3,
+    'debit_account_id',v_giro,'real_estate_id',' "' || v_re || '" '));
+  IF (SELECT real_estate_id FROM finance.loans WHERE id = (v_res->>'loan_id')::int) IS DISTINCT FROM v_re THEN
+    RAISE EXCEPTION 'FAIL [Immobilie in Anfuehrungszeichen]: erwartet %, got %', v_re, v_res; END IF;
+  RAISE NOTICE 'PASS [finanzierte Immobilie: unbekannt -> not_found, Anfuehrungszeichen egal]';
 END $$;
 
 ROLLBACK;

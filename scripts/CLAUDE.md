@@ -1,6 +1,6 @@
 # Scripts — Konventionen (lädt beim Arbeiten in `scripts/`)
 
-Pro Skript gilt sein Kopf-Kommentar (keine Skript-Referenz in Doku); Gate-Stufen und Härte → `CONTRIBUTING.md` *The enforcement gates*, Hooks → `.pre-commit-config.yaml`. Substrat-, Mock-LLM-, Deploy- und `.env`-Mechanik → `docs/reference/scripts.md` (on-demand).
+Pro Skript gilt sein Kopf-Kommentar (keine Skript-Referenz in Doku); Gate-Stufen und Härte → `CONTRIBUTING.md` *The enforcement gates*, Hooks → `.pre-commit-config.yaml`. Gründe, Fallen, Entwickler-Instanz → `docs/reference/scripts.md` (on-demand).
 
 ## Skripte aus Claude Code ausführen
 

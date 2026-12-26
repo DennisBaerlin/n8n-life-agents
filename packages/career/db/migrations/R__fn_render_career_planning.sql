@@ -137,7 +137,8 @@ BEGIN
     v_rw := career.fn_runway(v_facts);
     IF v_rw IS NOT NULL THEN
         v_lines := v_lines || ('Runway: '
-            || CASE WHEN v_rw->>'runway_months' IS NOT NULL
+            || CASE WHEN (v_rw->>'expenses_missing')::boolean THEN 'Ausgaben fehlen noch, daher keine Aussage'
+                    WHEN v_rw->>'runway_months' IS NOT NULL
                     THEN (v_rw->>'runway_months') || ' Monate (Probezeit ' || (v_rw->>'probation_months') || ' Mon. '
                          || CASE WHEN (v_rw->>'covers')::boolean
                                  THEN 'gedeckt)'
@@ -150,7 +151,7 @@ BEGIN
                     THEN E'\n  ⚠ Hinweis: ein Fremdwährungs-Konto ohne aktuellen Wechselkurs ist noch NICHT '
                          || 'eingerechnet - die tatsächliche Liquidität (und damit die Runway) liegt höher.'
                     ELSE '' END
-            || CASE WHEN (v_rw->>'everyday_missing')::boolean AND v_rw->>'runway_months' IS NOT NULL
+            || CASE WHEN (v_rw->>'everyday_missing')::boolean AND NOT (v_rw->>'expenses_missing')::boolean
                     -- englisch: Plan-Text liest das Modell
                     THEN E'\n  Note: everyday spending (groceries, card payments) is not known yet for every account and is missing here - '
                          || 'in reality the money lasts shorter; say so.'

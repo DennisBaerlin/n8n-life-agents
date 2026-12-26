@@ -47,9 +47,12 @@ BEGIN
     IF r.hit_count <> 0 OR r.id IS NOT NULL THEN RAISE EXCEPTION 'FAIL [falsche Rolle]: hit_count=%', r.hit_count; END IF;
     RAISE NOTICE 'PASS [Rolle]: filtert, leer = ohne Filter, falsche Rolle = 0';
 
-    -- exakt: Gross-/Kleinschreibung zaehlt
+    -- Schreibweise: ohne exakten Treffer zaehlt Gross-/Kleinschreibung nicht, ein exakter Treffer gewinnt allein
     SELECT * INTO r FROM estate.fn_resolve_contact('notarin muster');
-    IF r.hit_count <> 0 THEN RAISE EXCEPTION 'FAIL [exakt]: abweichende Schreibweise trifft (%)', r.hit_count; END IF;
-    RAISE NOTICE 'PASS [exakt]: Name wird exakt verglichen';
+    IF r.hit_count <> 1 THEN RAISE EXCEPTION 'FAIL [Schreibweise]: hit_count=%', r.hit_count; END IF;
+    INSERT INTO estate.contacts (role, name) VALUES ('trusted_person', 'notarin muster');
+    SELECT * INTO r FROM estate.fn_resolve_contact('notarin muster');
+    IF r.hit_count <> 1 OR r.candidates->0->>'role' <> 'trusted_person' THEN RAISE EXCEPTION 'FAIL [exakt gewinnt]: %', r.candidates; END IF;
+    RAISE NOTICE 'PASS [Schreibweise]: erst exakt, dann ohne Gross-/Kleinschreibung';
 END $$;
 ROLLBACK;

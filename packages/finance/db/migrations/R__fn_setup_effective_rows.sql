@@ -175,10 +175,7 @@ BEGIN
                                WHERE COALESCE(e->>'isin', 'sym:' || upper(e->>'symbol')) = v_m.pos AND (e->>'date')::date = v_m.d
                                  AND e->>'category' IS DISTINCT FROM 'CASH' AND e->>'type' IS DISTINCT FROM 'SPLIT'
                                  AND (e->>'shares')::numeric <> 0) THEN
-                SELECT CASE WHEN count(*) = 1 THEN min(k::numeric / m) END, min(k || ':' || m) INTO v_ratio, v_name
-                FROM (VALUES (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1), (8, 1), (10, 1), (15, 1), (20, 1), (25, 1), (30, 1), (50, 1),
-                             (3, 2), (4, 3), (5, 4), (5, 2)) AS q(k, m)
-                WHERE abs(v_held + v_add - v_held * k / m) <= 0.000001;
+                SELECT r[1] / r[2], r[1] || ':' || r[2] INTO v_ratio, v_name FROM finance.fn_split_ratio(v_held, v_held + v_add) r;
             END IF;
             IF v_ratio IS NULL THEN
                 v_unk := v_unk || (SELECT jsonb_agg(e || jsonb_build_object('shares_signed', NULLIF((e->>'shares_signed')::numeric, 0)) ORDER BY o)
@@ -325,7 +322,9 @@ BEGIN
             v_notes := v_notes || jsonb_build_object('type', 'zero_sum', 'row_type', v_r->>'type', 'isin', v_r->>'isin', 'date', v_r->>'date');
             CONTINUE;
         END IF;
-        IF NOT v_m.quiet AND (v_dec->v_key->>'skip')::boolean IS DISTINCT FROM true THEN
+        -- ohne Papier (weder Kennung noch Name) koennte niemand antworten: nur nennen
+        IF NOT v_m.quiet AND COALESCE(v_r->>'isin', v_r->>'symbol', v_r->>'name') IS NOT NULL
+           AND (v_dec->v_key->>'skip')::boolean IS DISTINCT FROM true THEN
             v_open := v_open || (jsonb_build_object('key', v_key, 'type', 'shares_unclear', 'isin', v_r->>'isin', 'symbol', v_r->>'symbol',
                 'name', v_r->>'name', 'row_type', v_r->>'type', 'row_date', v_r->>'date', 'row_shares', (v_r->>'shares_signed')::numeric)
                 || CASE WHEN v_r ? 'moved_to' THEN jsonb_build_object('moved_to', v_r->'moved_to') ELSE '{}'::jsonb END);

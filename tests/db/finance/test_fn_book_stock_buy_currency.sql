@@ -91,11 +91,26 @@ BEGIN
     RAISE EXCEPTION 'FAIL [7b quote bei Abbuchungsbetrag]: %', r; END IF;
   RAISE NOTICE 'PASS [7b]';
 
-  -- (8) Bestandsuebernahme: quote_currency ist die Markt-Notierung einer Euro-Position, kein Guard
+  -- (8) Bestandsuebernahme: der Einstand steht in Kontowaehrung. Genannter Preis in USD -> nach dem bezahlten Betrag fragen, nichts gebucht
   r := finance.fn_book_stock_buy(jsonb_build_object('depot_id',v_depot,'settlement_id',v_settle,'isin','US5949181045',
          'symbol','MSFT','shares','2','price_per_share','300','quote_currency','USD','existing_position',true));
-  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [8 Uebernahme]: %', r; END IF;
-  RAISE NOTICE 'PASS [8 Uebernahme ohne Guard]';
+  IF (r->>'ok')::boolean IS NOT FALSE OR r->>'code' IS DISTINCT FROM 'price_currency_mismatch' OR r->>'price_currency' IS DISTINCT FROM 'USD'
+     OR r->>'settlement_currency' IS DISTINCT FROM 'EUR' OR r->>'reason' NOT LIKE '%existing_position%'
+     OR EXISTS (SELECT 1 FROM finance.depot_holdings WHERE account_id = v_depot AND symbol = 'MSFT') THEN
+    RAISE EXCEPTION 'FAIL [8a Uebernahme mit Dollar-Preis]: %', r; END IF;
+  -- nur die genannte Waehrung zaehlt: ohne Angabe (auch neben einer USD-Notierung) und bei genannten Euro geht es
+  r := core.fn_dry_run('finance.fn_book_stock_buy(jsonb)'::regprocedure, jsonb_build_object('depot_id',v_depot,'settlement_id',v_settle,
+         'isin','US5949181045','symbol','MSFT','shares','2','price_per_share','280','listing_currency','USD','existing_position',true));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [8b ohne Angabe, Notierung USD]: %', r; END IF;
+  r := core.fn_dry_run('finance.fn_book_stock_buy(jsonb)'::regprocedure, jsonb_build_object('depot_id',v_depot,'settlement_id',v_settle,
+         'isin','US5949181045','symbol','MSFT','shares','2','price_per_share','280','quote_currency','eur','listing_currency','USD','existing_position',true));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [8c genannte Euro]: %', r; END IF;
+  r := finance.fn_book_stock_buy(jsonb_build_object('depot_id',v_depot,'settlement_id',v_settle,'isin','US5949181045',
+         'symbol','MSFT','shares','2','cost_basis_total','560','listing_currency','USD','existing_position',true));
+  IF (r->>'ok')::boolean IS NOT TRUE OR (r->>'avg_purchase_price')::numeric IS DISTINCT FROM 280
+     OR (SELECT quote_currency FROM finance.depot_holdings WHERE id = (r->>'holding_id')::int) IS DISTINCT FROM 'USD' THEN
+    RAISE EXCEPTION 'FAIL [8d Euro-Gesamtbetrag]: %', r; END IF;
+  RAISE NOTICE 'PASS [8 Uebernahme: Dollar-Preis abgelehnt, Euro-Betrag gebucht]';
 
   -- (9) Kontoauszug/Broker-Datei: Kurs ist belegt in Kontowaehrung, auch bei USD-Position
   r := finance.fn_book_stock_buy(jsonb_build_object('depot_id',v_depot,'settlement_id',v_settle,'isin','US0378331005',

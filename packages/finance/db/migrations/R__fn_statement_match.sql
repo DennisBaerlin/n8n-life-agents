@@ -49,7 +49,7 @@
 --     S = Sammelzahlung: nach der Zuordnung teilt fn_statement_combined eine Zeile auf mehrere erwartete Zahlungen
 --         desselben Absenders auf (Gehalt plus Sonderzahlung, Miete plus Stellplatz); eine Zeile hat dann mehrere Treffer.
 --   Korrekturen des Nutzers ("Anpassen") laufen danach: fn_statement_match_corrected.
---   Zuordnung gierig in fester Ordnung (Stufe -> |Betragsabweichung| -> |Tage| -> Zeile -> Kandidat): jede Zeile und
+--   Zuordnung gierig in fester Ordnung (Stufe -> |Betragsabweichung| -> Name im Zeilentext, in Stufe A fn_statement_key_rank -> |Tage| -> Zeile -> Kandidat): jede Zeile und
 --   jeder Kandidat hoechstens einmal, erst danach V, Stufe F (Name und Termin, fn_statement_named) und Stufe S (Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt).
 --   Bank-Export-Datei: Zeilen mit kind (fn_bank_export_normalize) treffen nur passende Kandidaten: buy nur einen
 --   Sparplan bzw. gebuchten Kauf derselben Position (ISIN, Krypto per Symbol), cash/fee nie einen Sparplan oder Kauf,
@@ -67,7 +67,8 @@
 --         Verrechnungskonto (settlement_account_id) dieses Kontos. kind interest_line | legacy_return (Datei mit
 --         gedrucktem Endstand) trifft nie etwas: die Prepare bucht sie als je eine Summe.
 --   Lernen: ein Treffer eines Nicht-Transfer-Dauerauftrags schlaegt die Schluessel der Zeile vor, die die Kette noch
---   nicht hat (learn_mandate / learn_iban; gespeichert erst beim Buchen). Eine einmalige Steuerzahlung lernt kein Mandat: es ist
+--   nicht hat (learn_mandate / learn_iban; gespeichert erst beim Buchen). Nichts bei Stufe B ohne Namen, wenn ein anderer
+--   Dauerauftrag genauso gut passt: Der Absender haette sonst fuer immer die falsche Kette. Eine einmalige Steuerzahlung lernt kein Mandat: es ist
 --   global eindeutig und gehoerte sonst nie der Vorauszahlung.
 --   RUECKGABE: {matched:[{line_idx, stage, kind (recurring|interest|interest_income|booked|transfer), recurring_payment_id, due_date,
 --   interest_period_end, transaction_id, group_id ('g:'-Treffer), other_account_id (Stufe T), tx_date, line_date, amount,
@@ -88,11 +89,12 @@ BEGIN
     SELECT currency INTO v_ccy FROM finance.accounts WHERE id = p_account_id;
 
     WITH lines AS (
-        SELECT o.idx, o.d, o.real_d, o.amt, o.iban, o.mkey, o.kind,
+        SELECT o.idx, o.d, o.real_d, o.amt, o.iban, o.kind,
                lower(COALESCE(o.line->>'counterparty', '') || ' ' || COALESCE(o.line->>'purpose', '')) AS txt,
                upper(o.line->>'isin') AS isin, upper(o.line->>'symbol') AS symbol,
                NULLIF(o.line->>'sub_kind', '') AS sub_kind, NULLIF(o.line->>'transfer_fee', '')::numeric AS tfee,
-               (o.line->>'booked_tx')::int AS btx
+               (o.line->>'booked_tx')::int AS btx, o.mkey, count(*) OVER (PARTITION BY o.mkey, o.amt < 0) AS mkey_n,
+               CASE WHEN o.iban IS NULL THEN ARRAY[lower(o.line->>'counterparty')] ELSE array_agg(lower(o.line->>'counterparty')) OVER (PARTITION BY o.iban) END AS cps
         FROM finance.fn_statement_lines(p_cut, p_lines) o
     ),
     occ AS (
@@ -113,6 +115,10 @@ BEGIN
            OR (r.target_account_id = p_account_id
                AND (SELECT a.currency FROM finance.accounts a WHERE a.id = r.account_id) = v_ccy)
     ),
+    named AS (
+        -- ein Wort aus dem Namen des Dauerauftrags steht im Zeilentext
+        SELECT l.idx, o.ckey FROM lines l JOIN occ o ON (l.d - o.due) BETWEEN -5 AND 14 AND finance.fn_statement_names(o.name, l.txt)
+    ),
     iwin AS (
         -- Zins-Termine im Fenster einer Zinszeile (5 Tage vor bis 10 Tage nach dem Termin): offene Vorkommen (value_date)
         -- und schon gebuchte Scheduler-Zinsen (Buchungsdatum). Ein gebuchter Termin sperrt Stufe I: sonst zaehlte ein
@@ -129,15 +135,16 @@ BEGIN
         WHERE l.amt > 0 AND (l.kind = 'interest' OR (l.kind IS NULL AND l.txt LIKE '%zins%'))
     ),
     found AS (
-        -- Stufe 0: schon gebuchte Dauerauftrags-/Zinsbuchung dieses Kontos
+        -- Stufe 0: schon gebuchte Dauerauftrags-/Zinsbuchung dieses Kontos oder Kreditzahlung ohne Rate (Sondertilgung, Abloesung)
         SELECT l.idx, '0'::text AS stage, 'booked' AS kind, 't:' || t.id AS ckey, t.recurring_payment_id AS rp_id,
                t.recurring_due_date AS due, t.interest_period_end AS ipe, t.id AS tx_id, l.d, l.amt, t.amount AS expected,
-               COALESCE(r.name, t.description) AS name, NULL::text AS side, abs(l.d - t.transaction_date) AS ddiff,
+               COALESCE(r.name, (SELECT ln.name FROM finance.loans ln WHERE ln.id = t.loan_id), t.description) AS name, NULL::text AS side, abs(l.d - t.transaction_date) AS ddiff,
                NULL::text AS learn_mandate, NULL::text AS learn_iban, t.transaction_date AS tx_date,
-               NULL::uuid AS group_id, NULL::int AS other_id
+               -- Uebertrag: apply verschiebt nur das Bein dieses Kontos, das andere gehoert dem Auszug des anderen Kontos
+               CASE WHEN t.category::text = 'transfer' THEN t.group_id END AS group_id, NULL::int AS other_id
         FROM lines l
         JOIN finance.transactions t ON t.account_id = p_account_id
-             AND (t.recurring_payment_id IS NOT NULL OR t.interest_period_end IS NOT NULL)
+             AND (t.recurring_payment_id IS NOT NULL OR t.interest_period_end IS NOT NULL OR t.category::text IN ('loan_payment', 'settlement'))
              AND t.transaction_date > p_cut AND t.transaction_date <= p_period_end + 5
              AND abs(l.d - t.transaction_date) <= 5
              -- Auszahlung mit Gebuehr (Profil), deren Dauerauftrags-Transfer der Auszug des Partnerkontos ohne Gebuehr
@@ -154,7 +161,7 @@ BEGIN
                             AND (upper(h.isin) = l.isin OR (l.isin IS NULL AND upper(h.symbol) = l.symbol)))))
              -- steht die Buchung einer Zeile schon fest (fn_statement_trades_booked), bekommt sie genau diese und keine andere sie
              AND (l.btx = t.id OR (l.btx IS NULL AND NOT EXISTS (SELECT 1 FROM lines z WHERE z.btx = t.id)))
-             AND (t.transaction_date <= p_period_end OR NOT EXISTS (
+             AND (t.transaction_date <= p_period_end OR t.category::text = 'transfer' OR NOT EXISTS (
                      SELECT 1 FROM finance.transactions g
                      WHERE (g.id = t.id OR (t.group_id IS NOT NULL AND g.group_id = t.group_id))
                        AND finance.fn_reconciled_reason(g.account_id, l.d) IS NOT NULL))
@@ -174,9 +181,7 @@ BEGIN
                NULL::date, NULL::uuid, NULL::int
         FROM lines l
         CROSS JOIN occ o
-        CROSS JOIN LATERAL (SELECT (l.d - o.due) BETWEEN -5 AND 14 AND EXISTS (
-                                SELECT 1 FROM regexp_split_to_table(lower(o.name), '[\s,.;:/()_+&-]+') tok
-                                WHERE length(tok) >= 4 AND position(tok IN l.txt) > 0) AS hit) nm
+        CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM named n WHERE n.idx = l.idx AND n.ckey = o.ckey) AS hit) nm
         CROSS JOIN LATERAL (SELECT (l.mkey IS NOT NULL AND EXISTS (
                                        SELECT 1 FROM finance.recurring_payment_keys k
                                        WHERE k.key_type = 'sepa_mandate' AND k.key_value = l.mkey
@@ -317,7 +322,11 @@ BEGIN
                NULL::uuid AS group_id, NULL::int AS other_id
         FROM (SELECT x.*, count(*) OVER (PARTITION BY x.idx) AS per_line, count(*) OVER (PARTITION BY x.tx_id) AS per_tx
               FROM hand x
-              WHERE NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage IN ('0', 'A', 'T'))) h
+              WHERE NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage IN ('0', 'A'))
+                -- Uebertrag an ein eigenes Konto: die Handbuchung ist dieselbe Zahlung, ausser eine andere Zeile passt zu ihr
+                AND NOT (EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage = 'T')
+                         AND EXISTS (SELECT 1 FROM hand y WHERE y.tx_id = x.tx_id AND y.idx <> x.idx
+                                     AND NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = y.idx AND p.stage IN ('0', 'A', 'T'))))) h
         WHERE h.per_line = 1 AND h.per_tx = 1
     )
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -325,19 +334,29 @@ BEGIN
                'recurring_payment_id', p.rp_id, 'due_date', p.due, 'interest_period_end', p.ipe,
                'transaction_id', p.tx_id, 'group_id', p.group_id, 'other_account_id', p.other_id,
                'tx_date', p.tx_date, 'line_date', p.d, 'amount', p.amt, 'expected', round(p.expected, 2),
-               'name', p.name, 'side', p.side, 'learn_mandate', p.learn_mandate, 'learn_iban', p.learn_iban)
+               'name', p.name, 'side', p.side, 'learn_mandate', CASE WHEN g.sure AND (k.rang IS NOT NULL OR v.andere = '{}') THEN p.learn_mandate END,
+               'learn_iban', CASE WHEN g.sure THEN p.learn_iban END)
                || CASE WHEN p.kind = 'interest' THEN jsonb_build_object('interest_deviation', p.amt - round(p.expected, 2)) ELSE '{}'::jsonb END
                || CASE WHEN p.stage = 'T'
                        THEN jsonb_build_object('label', (SELECT finance.fn_account_label(a.emoji, a.account_type, a.name)
                                                          FROM finance.accounts a WHERE a.id = p.other_id))
                        ELSE '{}'::jsonb END
-             ORDER BY p.stage::text, abs(p.amt - p.expected), p.ddiff, p.idx, p.ckey), '[]'::jsonb)
+             ORDER BY p.stage::text, abs(p.amt - p.expected), CASE WHEN p.stage = 'A' THEN k.rang ELSE (NOT n.hit)::int END, p.ddiff, p.idx, p.ckey), '[]'::jsonb)
     INTO v_pairs
     FROM (SELECT idx, stage::text AS stage, kind, ckey, rp_id, due, ipe, tx_id, d, amt, expected, name, side, ddiff,
                  learn_mandate, learn_iban, tx_date, group_id, other_id FROM pairs
           UNION ALL
           SELECT idx, stage, kind, ckey, rp_id, due, ipe, tx_id, d, amt, expected, name, side, ddiff,
-                 learn_mandate, learn_iban, tx_date, group_id, other_id FROM manual) p;
+                 learn_mandate, learn_iban, tx_date, group_id, other_id FROM manual) p
+    CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM named x WHERE x.idx = p.idx AND x.ckey = p.ckey) AS hit) n
+    CROSS JOIN LATERAL (SELECT ARRAY(SELECT o.rp_id FROM pairs o WHERE o.idx = p.idx AND o.stage = p.stage AND o.rp_id <> p.rp_id
+                                       AND abs(o.amt - o.expected) = abs(p.amt - p.expected)) AS andere) v
+    CROSS JOIN LATERAL (SELECT CASE WHEN p.stage IN ('A', 'B') THEN (   -- in B nur fuers Lernen: dort ist der Empfaenger noch unbekannt
+                            SELECT finance.fn_statement_key_rank(p.rp_id, n.hit, l.mkey, l.mkey_n > 1, l.cps, l.txt, v.andere)
+                            FROM lines l WHERE l.idx = p.idx) END AS rang) k
+    CROSS JOIN LATERAL (SELECT p.stage <> 'B' OR n.hit OR NOT EXISTS (
+                            SELECT 1 FROM pairs o WHERE o.idx = p.idx AND o.stage::text = 'B' AND o.rp_id <> p.rp_id
+                               AND abs(o.amt - o.expected) = abs(p.amt - p.expected)) AS sure) g;
 
     FOR v_pair IN SELECT e FROM jsonb_array_elements(v_pairs) e LOOP
         CONTINUE WHEN (v_pair->>'line_idx')::int = ANY(v_used_lines) OR (v_pair->>'ckey') = ANY(v_used_cands);
@@ -347,6 +366,7 @@ BEGIN
     END LOOP;
     v_matched := finance.fn_statement_tax_refund(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_named(p_account_id, p_cut, p_period_end, p_lines, v_matched);
+    v_matched := finance.fn_statement_retried(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_combined(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     RETURN finance.fn_statement_match_result(p_cut, p_lines, v_matched);
 END;
@@ -370,15 +390,9 @@ BEGIN
 END;
 $$;
 
--- fn_statement_match_result (READ, STABLE): Rueckgabe von fn_statement_match und fn_statement_match_corrected aus den Treffern: matched,
---   dazu die Zeilen nach p_cut ohne Treffer (unmatched[]) und ihre Summen je Richtung (unmatched_out, unmatched_in).
-CREATE OR REPLACE FUNCTION finance.fn_statement_match_result(p_cut date, p_lines jsonb, p_matched jsonb)
-RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
-BEGIN
-    RETURN (SELECT jsonb_build_object('matched', p_matched, 'unmatched', COALESCE(jsonb_agg(o.idx ORDER BY o.idx), '[]'::jsonb),
-                       'unmatched_out', COALESCE(sum(o.amt) FILTER (WHERE o.amt < 0), 0),
-                       'unmatched_in', COALESCE(sum(o.amt) FILTER (WHERE o.amt > 0), 0))
-            FROM finance.fn_statement_lines(p_cut, p_lines) o
-            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.idx));
-END;
+-- fn_statement_names (READ, IMMUTABLE): steht ein Wort aus dem Namen (ab vier Buchstaben) im Zeilentext p_text (klein geschrieben)?
+CREATE OR REPLACE FUNCTION finance.fn_statement_names(p_name text, p_text text)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM regexp_split_to_table(lower(p_name), '[\s,.;:/()_+&-]+') tok
+                   WHERE length(tok) >= 4 AND position(tok IN p_text) > 0);
 $$;

@@ -136,6 +136,19 @@ $keepCode = "const C = $(ConvertTo-Json -Compress -InputObject $keepCases); cons
 $keep = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $keepCode | & node - } else { $keepCode | & docker run --rm -i --network none $image node - }
 $want = '["OFFEN","OFFEN","OFFEN","Eintrag ist drin. Welches Konto?","","Eintrag ist drin. Alles gut."]'
 Assert-That ("$keep" -ceq "[$want,$want]") "[Jetzt eintragen] und core.sub_handoff_next: nie Stille nach einer blossen Abgabe-Zeile (got $keep)"
+# Abgabe des Routers selbst (Satz und HANDOVER ohne Werkzeug): bekanntes Ziel ruft das Netz, sonst kommt der feste Text, nie der Satz.
+$ownCode = "const HC = $(ConvertTo-Json -Compress -InputObject (& $jsOf 'Handover check')); const RC = $(ConvertTo-Json -Compress -InputObject (& $jsOf 'Relay compose'));`n" + @'
+const play = (o) => {
+  const d = { 'Orchestrator agent': { output: o }, 'Resolve sender': { t: { 'core.orch.handover_open': 'OFFEN' } } };
+  const $ = (n) => ({ isExecuted: n in d, first: () => { if (!(n in d)) throw new Error(n); return { json: d[n] }; } });
+  const run = (code, i) => new Function('$', '$input', code)($, { first: () => ({ json: i }) })[0].json;
+  const h = d['Handover check'] = run(HC, {});
+  return [h.agent, run(RC, h.net ? { net_run: true, net_output: 'Antwort.' } : {}).body];
+};
+console.log(JSON.stringify(['Das gebe ich weiter.\nHANDOVER: finance', 'Das gebe ich weiter.\nHANDOVER: buchhalter', 'Hallo!'].map(play)));
+'@
+$own = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $ownCode | & node - } else { $ownCode | & docker run --rm -i --network none $image node - }
+Assert-That ("$own" -ceq '[["agent.finance","Antwort."],["","OFFEN"],["","Hallo!"]]') "Abgabe des Routers ohne Aufruf (got $own)"
 Assert-That ($node.Count -eq $table.Count) "JavaScript: alle $($table.Count) Faelle gelaufen (got $($node.Count))"
 foreach ($l in $node) { Assert-That ($l.StartsWith('ok ')) "JavaScript: $($l -replace '^(ok|FAIL) ')" }
 # Die SQL-Fassung (Previous specialist) laesst NO_REPLY-Zeilen weg wie Relay compose.

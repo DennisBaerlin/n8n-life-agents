@@ -41,8 +41,8 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_from     INT      := (p->>'from_account_id')::int;
     v_to       INT      := (p->>'to_account_id')::int;
-    -- Schalter false wie in fn_resolve_numeric_inputs; unlesbar -> {ok:false}
-    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    -- Geld wie in fn_resolve_numeric_inputs ("1.200" = 1200); unlesbar -> {ok:false}
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_interval SMALLINT := COALESCE(NULLIF(p->>'schedule_interval','')::smallint, 1);
     v_unit     finance.schedule_unit := (p->>'schedule_unit')::finance.schedule_unit;
     v_dom      SMALLINT := NULLIF(p->>'schedule_day_of_month','')::smallint;
@@ -64,7 +64,7 @@ BEGIN
         RETURN finance.fn_with_handoff('finance.fn_create_recurring_transfer(jsonb)'::regprocedure, p);
     END IF;
     -- relative Datumsangaben ("in 2 weeks") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['first_payment_date', 'valid_from', 'valid_to']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['first_payment_date', 'valid_from', 'valid_to']), ARRAY['amount']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_first   := (p->>'first_payment_date')::date;

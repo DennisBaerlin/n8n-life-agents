@@ -21,7 +21,8 @@
 --   (Pflicht); intern suppress_depot_risk (nie Tool-Input), depot_risk_shown (Probelauf-Stempel).
 --   chat_id (optional): Empfaenger des Merkers savings_goal_reached (core.fn_mark_told, nur bei Erhoehung, die das Ziel deckt).
 --   Rueckgabe ok:true: {ok:true, goal_id (= savings_goal_id), account_id, entry_id, delta (angehaengte Bewegung),
---     reserved (neuer Anteil dieses Ziels auf dem Konto = amount), current_amount (neuer Ziel-Stand EUR, Post-State)}
+--     reserved (neuer Anteil dieses Ziels auf dem Konto = amount), current_amount (neuer Ziel-Stand EUR, Post-State),
+--     effective {amount} (gelesener Betrag, Karte = Write)}
 --     + saldo-basiert: free_balance (Saldo - aktive Anteile auf dem Konto, nach dem Append)
 --     + Depot: market_value (Depot-Marktwert EUR, NULL ohne Kurs), shortfall (Depot-Deckungsluecke, depot_reserve_status)
 --     + savings_goal_reached {current_amount, target_amount, note}, wenn eine Erhoehung das Ziel deckt (Event-Fold).
@@ -38,7 +39,7 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_goal   INT     := NULLIF(p->>'savings_goal_id', '')::int;
     v_acct   INT     := NULLIF(p->>'account_id', '')::int;
-    v_amount NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    v_amount NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_gname  TEXT;
     v_target NUMERIC;
     v_gstatus TEXT;
@@ -166,6 +167,6 @@ BEGIN
     IF v_depot AND v_delta > 0 AND NOT COALESCE((p->>'suppress_depot_risk')::boolean, false) THEN
         v_out := v_out || finance.fn_goal_depot_risk_fold(v_goal, p->'depot_risk_shown');
     END IF;
-    RETURN v_out;
+    RETURN v_out || jsonb_build_object('effective', (v_nums->'resolved') || COALESCE(v_out->'effective', '{}'::jsonb));
 END;
 $$;

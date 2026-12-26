@@ -60,16 +60,17 @@ FROM held
     # Holding-symbol (s). q->s ist direkt bekannt (Per-Symbol-Call, kollisionsfrei, kein Rate-Roulette wie bei einem
     # Symbol-Batch). Yahoo liefert in meta.currency die echte Quote-Waehrung (EUR bei
     # BTC-EUR, USD bei UNI7083-USD) -> je Symbol durchgereicht (currencies{}), fn_upsert setzt sie autoritativ
-    # (GBp/Pence hier normalisiert: GBp = GBP/100). Stooq und ein CoinGecko-Batch sind verworfen, nicht erneut einbauen.
-    $fetchJs = @'
+    # (Untereinheiten hier normalisiert: Get-YahooUnitJs in sub.resolve_yahoo_symbol.ps1). Stooq und ein CoinGecko-Batch sind verworfen, nicht erneut einbauen.
+    $fetchJs = (Get-YahooUnitJs) + @'
 const symbols = ($('Get held symbols').first().json.symbols || []);
 const prices = {};
 const currencies = {};   // symbol -> Yahoo-meta.currency (autoritativ; fn_upsert nimmt sie, ^[A-Z]{3}$-Backstop)
+const traded_on = {};    // symbol -> Handelstag in der Zeit der Boerse: am Wochenende der Freitag (fn_split_price_side)
 
 // Yahoo Finance v8/finance/chart je Symbol (Aktien/ETF wie Portfolio Performance UND Krypto als TICKER-FIAT).
 // q = Yahoo-Feed-Symbol: Aktie/ETF mit Boersen-Suffix (VWCE.DE Xetra, VWRL.L London); Krypto als BTC-EUR /
 // UNI7083-USD. PER-Symbol-Call -> q->s direkt bekannt, keine Rueckwaerts-Map, keine Symbol-Kollision. Kurs =
-// chart.result[0].meta.regularMarketPrice (in meta.currency). PENCE: Londoner Pence currency='GBp' (= GBP/100).
+// chart.result[0].meta.regularMarketPrice (in meta.currency; Pence, Cent, Agorot = 1/100).
 for (const h of symbols) {
   try {
     const url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(h.q)
@@ -77,17 +78,18 @@ for (const h of symbols) {
     const res = await this.helpers.httpRequest({ url, json: true, timeout: 15000 });
     const r = res && res.chart && res.chart.result && res.chart.result[0];
     const m = r && r.meta ? r.meta : null;
-    let px = m ? Number(m.regularMarketPrice) : NaN;
-    let ccy = m && m.currency ? String(m.currency) : '';
-    if (ccy === 'GBp') { px = px / 100; ccy = 'GBP'; }   // Pence -> GBP
-    if (px > 0 && !Number.isNaN(px)) {
+    const unit = yahooUnit(String((m && m.currency) || ''));
+    const px = unit ? Number(m.regularMarketPrice) / unit.div : NaN;
+    if (px > 0) {   // unbekannte Einheit -> kein Kurs: ohne Waehrung naehme fn_upsert die des Bestands
       prices[h.s] = px;
-      if (/^[A-Z]{3}$/.test(ccy)) currencies[h.s] = ccy;
+      currencies[h.s] = unit.ccy;
+      const t = Number(m.regularMarketTime);
+      if (t > 0) traded_on[h.s] = new Date((t + (Number(m.gmtoffset) || 0)) * 1000).toISOString().slice(0, 10);
     }
   } catch (e) { /* Symbol-Ausfall -> ohne Kurs; cron_remind_missing_prices meldet die Luecke */ }
 }
 
-return [{ json: { prices, currencies, source: 'yahoo' } }];
+return [{ json: { prices, currencies, traded_on, source: 'yahoo' } }];
 '@
     $fetch = [ordered]@{
         parameters = [ordered]@{ jsCode = $fetchJs }
@@ -101,7 +103,7 @@ return [{ json: { prices, currencies, source: 'yahoo' } }];
     # Symbole + numerisch>0 werden geschrieben; ON CONFLICT (symbol,as_of) idempotenter Tages-Upsert.
     $upsert = Build-Pg 'Upsert market_prices' @(420, 0) `
         "=SELECT (r->>'ok')::boolean AS ok, (r->>'upserted')::int AS upserted FROM finance.fn_upsert_market_prices(`$1::jsonb) AS r;" `
-        ([ordered]@{ prices = '$json.prices'; currencies = '$json.currencies'; source = '$json.source' })
+        ([ordered]@{ prices = '$json.prices'; currencies = '$json.currencies'; traded_on = '$json.traded_on'; source = '$json.source' })
 
     $stickyOverview = Build-Sticky 'Überblick' @(-540, -300) `
         'Markt-Preis-Refresh (Dual-Trigger, kein LLM)' `
@@ -113,7 +115,7 @@ return [{ json: { prices, currencies, source: 'yahoo' } }];
 
     $stickyFetch = Build-Sticky 'Kurs-Fetch (kein LLM)' @(200, 200) `
         'Yahoo Finance PER Symbol — Aktien/ETF UND Krypto (WP-4)' `
-        'EIN Code-Node, deterministisch: ALLE Symbole -> Yahoo Finance v8/finance/chart PER Symbol (key-/auth-frei; meta.regularMarketPrice). try/catch je Symbol (ein Ausfall killt die anderen nicht). Fehlt ein Kurs -> Symbol fällt hier raus, agent.finance.cron_remind_missing_prices meldet die Lücke (Karte mit geprüftem Vorschlag, auch ohne Finanzplan). Angefragt wird q = finance.fn_feed_symbol: Aktie/ETF (ISIN vorhanden) = COALESCE(provider_symbol, symbol) = Yahoo-Ticker mit Börsen-Suffix (VWCE.DE Xetra, VWRL.L London); Krypto (ISIN NULL) = COALESCE(provider_symbol, symbol||''-EUR'') = Yahoos Krypto-Konvention TICKER-FIAT (BTC-EUR liefert direkt EUR; mehrdeutiges Ticker wie UNI -> Owner setzt provider_symbol=UNI7083-USD). PER-Symbol = kollisionsfrei (KEIN Rate-Roulette wie beim früheren CoinGecko-Symbol-Batch). q->s direkt bekannt, keine Rückwärts-Map. Die Kurs-WÄHRUNG kommt je Symbol aus Yahoos meta.currency (currencies{} im Payload; GBp/Pence -> GBP/100 HIER normalisiert), fn_upsert setzt sie autoritativ (Backstop ^[A-Z]{3}$ -> sonst Fallback COALESCE(quote_currency,currency)) -> EUR-Roll-up via fn_to_eur. (Stooq + CoinGecko retired — nicht erneut einbauen.)' 340 640
+        'EIN Code-Node, deterministisch: ALLE Symbole -> Yahoo Finance v8/finance/chart PER Symbol (key-/auth-frei; meta.regularMarketPrice). try/catch je Symbol (ein Ausfall killt die anderen nicht). Fehlt ein Kurs -> Symbol fällt hier raus, agent.finance.cron_remind_missing_prices meldet die Lücke (Karte mit geprüftem Vorschlag, auch ohne Finanzplan). Angefragt wird q = finance.fn_feed_symbol: Aktie/ETF (ISIN vorhanden) = COALESCE(provider_symbol, symbol) = Yahoo-Ticker mit Börsen-Suffix (VWCE.DE Xetra, VWRL.L London); Krypto (ISIN NULL) = COALESCE(provider_symbol, symbol||''-EUR'') = Yahoos Krypto-Konvention TICKER-FIAT (BTC-EUR liefert direkt EUR; mehrdeutiges Ticker wie UNI -> Owner setzt provider_symbol=UNI7083-USD). PER-Symbol = kollisionsfrei (KEIN Rate-Roulette wie beim früheren CoinGecko-Symbol-Batch). q->s direkt bekannt, keine Rückwärts-Map. Die Kurs-WÄHRUNG kommt je Symbol aus Yahoos meta.currency (currencies{} im Payload; Pence, südafrikanische Cent und Agorot HIER auf GBP/ZAR/ILS normalisiert; unbekannte Einheit -> kein Kurs), fn_upsert setzt sie autoritativ -> EUR-Roll-up via fn_to_eur. (Stooq + CoinGecko retired — nicht erneut einbauen.)' 340 640
 
     $stickyGate = Build-Sticky 'F9 Cron-Gate' @(-680, -280) `
         'Paket-aktiv (beide) + cron_enable und fällig (Tagesplan/Nachholen)' `

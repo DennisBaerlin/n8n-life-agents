@@ -75,6 +75,7 @@ BEGIN
         employer              = COALESCE(EXCLUDED.employer, estate.person_records.employer),
         certificates_location = COALESCE(EXCLUDED.certificates_location, estate.person_records.certificates_location),
         notes                 = COALESCE(EXCLUDED.notes, estate.person_records.notes);
+    PERFORM estate.fn_sync_open_cases(v_person);   -- offene Faelle ziehen nach
 
     RETURN jsonb_build_object('ok', true, 'person_id', v_person, 'created', v_created);
 END;

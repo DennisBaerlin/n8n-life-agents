@@ -11,7 +11,7 @@
 --   Backstop -> explizite Key-Entfernung ist sauberer (Auth0/RFC-7009-Muster).
 --   Guards: Person fehlt -> {ok:false}; keine uid gesetzt -> {ok:false}. Der Owner darf entknuepft werden:
 --     er hat Root/CLI-Zugang und kann sich nie echt aussperren -> nach dem Unlink armt
---     `lifeagents household pair-owner` einen frischen Owner-Code (fn_arm_pairing_challenge, das einen gepairten
+--     `lifeagents household pair-owner <person_id>` einen frischen Owner-Code (fn_arm_pairing_challenge, das einen gepairten
 --     Owner ohnehin ablehnt) -> /start <code> vom neuen Konto re-bindet. Nur das Loeschen des Owners bleibt
 --     blockiert (fn_remove_household_person) — das ist die einzige unantastbare Invariante (Owner-Person muss existieren).
 --   p: { person_id (Pflicht) }

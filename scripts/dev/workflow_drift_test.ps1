@@ -4,7 +4,7 @@
 # JSON, JSON ohne Bau-Quelle. Dazu build.ps1 -VerifyCatalog und gen_fn_catalog.ps1 -Verify (Katalog rot auch bei Gross-/Klein-
 # schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben. Das Rechte-Gate in gen_fn_catalog.ps1: jede
 # SECURITY-DEFINER-Funktion einzeln, in jeder SQL-Datei der Pakete. Und Save-WorkflowFile: Owner-Kennung allein im Feld, mitten
-# im Text, Platzhalter-Wert 0.
+# im Text, Platzhalter-Wert 0. Ein Bau mit OWNER_CHAT_ID=0, leer oder ohne Zahl.
 # Aufruf: .\scripts\dev\workflow_drift_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz; die echte .env bleibt
 # ungelesen (das Wegwerf-Repo bekommt eine mit erfundenem OWNER_CHAT_ID).
 $ErrorActionPreference = 'Stop'
@@ -52,6 +52,20 @@ try {
         Assert-Case ($heading -and $r.code -ne 0 -and $r.out -match 'DRIFT: Fragment packages/finance') "Katalog: $($case.n) im Fragment ist Drift" "(Exit $($r.code))"
     }
     [System.IO.File]::WriteAllText($frag, $fragText, $u8)
+    # OWNER_CHAT_ID=0 (.env-Stummel): Ein Bau darf aus einem "0" im JSON keinen Platzhalter machen. Leer oder kein Zahlenwert bricht ab.
+    $zeroWf = 'agent.tool_show_list'; $zeroJson = (Get-ChildItem (Join-Path $sandbox 'packages\core\workflows') -Filter "*-$zeroWf.json").FullName
+    $zeroText = [System.IO.File]::ReadAllText($zeroJson, $u8)
+    [System.IO.File]::WriteAllText((Join-Path $sandbox '.env'), "OWNER_CHAT_ID=0`n", $u8)
+    $r = Invoke-Script $build @('-Only', $zeroWf)
+    Assert-Case ($r.code -eq 0 -and $zeroText.Contains('"0"') -and [System.IO.File]::ReadAllText($zeroJson, $u8) -ceq $zeroText) 'Bau mit OWNER_CHAT_ID=0 laesst das JSON, wie es ist' "(Exit $($r.code)): $($r.out)"
+    Assert-Case ($r.out -match 'OWNER_CHAT_ID ist 0') 'Bau mit OWNER_CHAT_ID=0 sagt es'
+    [System.IO.File]::WriteAllText($zeroJson, $zeroText, $u8)
+    foreach ($bad in @('', 'abc')) {
+        [System.IO.File]::WriteAllText((Join-Path $sandbox '.env'), "OWNER_CHAT_ID=$bad`n", $u8)
+        $r = Invoke-Script $build @('-Only', $zeroWf)
+        Assert-Case ($r.code -ne 0 -and $r.out -match 'keine Zahl' -and [System.IO.File]::ReadAllText($zeroJson, $u8) -ceq $zeroText) "Bau mit OWNER_CHAT_ID='$bad' bricht ab" "(Exit $($r.code))"
+    }
+    [System.IO.File]::WriteAllText((Join-Path $sandbox '.env'), "OWNER_CHAT_ID=909000000000001`n", $u8)
     $fnGen = Join-Path $sandbox 'scripts\gen_fn_catalog.ps1'; $fnMd = Join-Path $sandbox 'docs\fn_catalog.md'
     $r = Invoke-Script $fnGen @('-Verify')
     Assert-Case ($r.code -eq 0 -and $r.out -match 'fn-Katalog OK') 'fn-Katalog: unveraenderter Stand ist gruen' "(Exit $($r.code)): $($r.out)"

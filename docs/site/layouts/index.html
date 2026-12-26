@@ -77,8 +77,9 @@
           <span class="time">9:41</span>
         </div>
         <div class="tg-buttons">
-          <span class="tg-btn">✅ Bestätigen</span>
-          <span class="tg-btn">❌ Ablehnen</span>
+          <span class="tg-btn">✅ Buchen</span>
+          <span class="tg-btn">✏️ Anpassen</span>
+          <span class="tg-btn">❌ Abbrechen</span>
         </div>
         <div class="msg msg-in">Gebucht. Neuer Saldo Girokonto: <b>1.234,56&nbsp;€</b><span class="time">9:42</span></div>
       {{ partial "phone-frame-close.html" . }}
@@ -108,8 +109,9 @@
         </div>
         <div class="msg msg-in">Ich habe <b>12 Buchungen</b> erkannt (Summe −843,20&nbsp;€, Girokonto). Stapel prüfen und buchen?<span class="time">11:07</span></div>
         <div class="tg-buttons">
-          <span class="tg-btn">✅ Alle buchen</span>
-          <span class="tg-btn">✏️ Einzeln prüfen</span>
+          <span class="tg-btn">✅ Buchen</span>
+          <span class="tg-btn">✏️ Anpassen</span>
+          <span class="tg-btn">❌ Abbrechen</span>
         </div>
         <div class="msg msg-in">Gebucht: 12 Positionen. Neuer Saldo: <b>2.108,44&nbsp;€</b><span class="time">11:08</span></div>
       {{ partial "phone-frame-close.html" . }}
@@ -216,7 +218,7 @@
     <div class="card">
       <span class="icon">✅</span>
       <h3>Bestätigen vor Buchen</h3>
-      <p>Jede Änderung zeigt vorher alle Werte. Erst dein Tap schreibt; Ablehnen bricht sauber ab. Im Haushalt gibt es Stufen — heikle Aktionen brauchen zusätzlich das Okay der Hauptperson (Vier-Augen-Prinzip).</p>
+      <p>Jede Änderung zeigt vorher alle Werte. Erst dein Tap schreibt; mit „Abbrechen“ bleibt alles, wie es ist. Im Haushalt gibt es Stufen — heikle Aktionen brauchen zusätzlich das Okay der Hauptperson (Vier-Augen-Prinzip).</p>
     </div>
     <div class="card">
       <span class="icon">⚛️</span>
@@ -266,11 +268,11 @@
     </details>
     <details>
       <summary>Ich will das selbst betreiben — was brauche ich?</summary>
-      <p>Einen kleinen eigenen Server mit Debian 12 (als Container oder virtuelle Maschine), eine Internet-Adresse (Domain), die auf ihn zeigt, einen Reverse Proxy für den verschlüsselten Zugang (HTTPS), einen Telegram-Bot und einen Anthropic-Schlüssel für die KI. Ein einziger Befehl installiert alles und fragt dich Schritt für Schritt ab. Das Projekt ist kostenlos und quelloffen (MIT-Lizenz); laufende Kosten entstehen nur für deinen Rechner und die KI-Nutzung nach Verbrauch. Einige Funktionen sind auf Deutschland zugeschnitten (Steuer- und Vorsorge-Begriffe, Feiertage je Bundesland, Stellen-Scan der Bundesagentur für Arbeit). Alles Weitere: <a href="{{ "docs/installation.html" | relURL }}">Installation &amp; Betrieb</a>. Kein eigener Server? Dann reicht ein Mac oder Windows-PC, der durchlaufen kann: Die <a href="{{ "docs/start-app.html" | relURL }}">Start-App</a> führt dich ohne Terminal durch alles.</p>
+      <p>Einen eigenen Linux-Server (Debian 12 oder 13, Ubuntu 22.04 oder 24.04), der durchlaufen darf, einen Weg ins Internet (ein kostenloses Tailscale-Konto oder eine FritzBox mit eigener IPv4-Adresse), einen Telegram-Bot und einen Anthropic-Schlüssel für die KI. Eine eigene Domain brauchst du nicht. Ein einziger Befehl startet die Einrichtung, die Fragen beantwortest du im Browser. Das Projekt ist kostenlos und quelloffen (MIT-Lizenz); laufende Kosten entstehen nur für deinen Rechner und die KI-Nutzung nach Verbrauch. Einige Funktionen sind auf Deutschland zugeschnitten (Steuer- und Vorsorge-Begriffe, Feiertage je Bundesland, Stellen-Scan der Bundesagentur für Arbeit). Alles Weitere: <a href="{{ "docs/installation.html" | relURL }}">Installation &amp; Betrieb</a>. Kein eigener Server? Dann reicht ein Mac oder Windows-PC, der durchlaufen kann: Die <a href="{{ "docs/start-app.html" | relURL }}">Start-App</a> führt dich ohne Terminal durch alles.</p>
     </details>
     <details>
       <summary>Kann der Bot ungefragt Geld buchen oder Daten ändern?</summary>
-      <p>Nein. Jede Änderung zeigt dir vorher eine Bestätigungs-Karte mit allen Werten — erst dein Tap auf ✅ schreibt. Wichtig: Eine <i>Text</i>-Antwort erreicht eine wartende Bestätigung nicht; zum Korrigieren erst ❌ tippen, dann neu formulieren.</p>
+      <p>Nein. Jede Änderung zeigt dir vorher eine Bestätigungs-Karte mit allen Werten — erst dein Tap auf ✅ schreibt. Willst du etwas ändern, tippe auf „Anpassen“ und schreib dann, was anders sein soll.</p>
     </details>
     <details>
       <summary>Was, wenn ich mich vertippe — kann ich Buchungen korrigieren?</summary>

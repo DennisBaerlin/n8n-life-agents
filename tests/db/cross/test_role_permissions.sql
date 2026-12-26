@@ -459,6 +459,10 @@ BEGIN
   IF core.fn_resolve_date('yesterday', DATE '2026-10-25') IS DISTINCT FROM DATE '2026-10-24' THEN
     RESET ROLE; RAISE EXCEPTION 'FAIL [finance_ro -> core.fn_resolve_date]'; END IF;
   RESET ROLE;
+  SET LOCAL ROLE finance_ro;
+  IF core.fn_resolve_future_date('end of the month', DATE '2026-10-25') IS DISTINCT FROM DATE '2026-10-31' THEN
+    RESET ROLE; RAISE EXCEPTION 'FAIL [finance_ro -> core.fn_resolve_future_date]'; END IF;
+  RESET ROLE;
   RAISE NOTICE 'PASS [estate_rw/finance_ro -> core.fn_resolve_date]';
   -- Payload-Einstieg der Write-fns (core.fn_resolve_input_dates) unter finance_rw und estate_rw
   SET LOCAL ROLE finance_rw;
@@ -678,21 +682,24 @@ BEGIN
     RAISE EXCEPTION 'FAIL [core_ro -> core.fn_onboarding_status]: erwartet ok=true, got %', COALESCE(v_out,'<null>'); END IF;
   RAISE NOTICE 'PASS [core_ro -> core.fn_onboarding_status (Onboarding-Checkliste lesbar)]';
 
-  -- (3c-b) das /reminders-Menue liest sein Datenmodell unter core_ro ueber das DEFINER-Fenster
-  -- core.fn_reminders_overview (Grant in util_create_core_ro.sql). Unbekannter Betrachter -> ok, leere Liste.
-  BEGIN
-    SET LOCAL ROLE core_ro;
-    SELECT (core.fn_reminders_overview('999999999')->>'ok') INTO v_out;
-    RESET ROLE;
-  EXCEPTION WHEN OTHERS THEN
-    RESET ROLE;
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_reminders_overview]: Fenster bricht unter core_ro -- %', SQLERRM;
-  END;
-  IF v_out IS DISTINCT FROM 'true' THEN
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_reminders_overview]: erwartet ok=true, got %', COALESCE(v_out,'<null>'); END IF;
-  RAISE NOTICE 'PASS [core_ro -> core.fn_reminders_overview (Erinnerungs-Menue lesbar)]';
+  -- (3c-b) Menue-Fenster je Person sind fuer core_ro gesperrt (REVOKE in util_create_core_ro.sql): dort waehlt das Modell die
+  -- chat_id selbst. Menues, Vermittler und Hilfe lesen mit der Haupt-Credential.
+  FOREACH v_out2 IN ARRAY ARRAY['core.fn_reminders_overview(''777'')', 'core.fn_onboarding_overview(''777'')',
+                                'core.fn_advisor_plan_status(''777'')', 'core.fn_get_next_step(''{"chat_id":"777"}''::jsonb)'] LOOP
+    v_out := NULL;
+    BEGIN
+      SET LOCAL ROLE core_ro;
+      EXECUTE format('SELECT ''aufgerufen: '' || %s::text', v_out2) INTO v_out;
+      RESET ROLE;
+    EXCEPTION WHEN insufficient_privilege THEN
+      RESET ROLE;
+    END;
+    IF v_out IS NOT NULL THEN
+      RAISE EXCEPTION 'FAIL [core_ro -> %]: muss gesperrt sein, %', v_out2, v_out; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [core_ro -> Menue-Fenster je Person gesperrt]';
 
-  -- (3c-c) Derselbe Workflow holt seine Texte + das Erinnerungs-Fenster im Schritt 'Read texts' unter core_ro. Genau
+  -- (3c-c) core.sub_send_reminders_menu holt seine Texte + das Erinnerungs-Fenster im Schritt 'Read texts' unter core_ro. Genau
   -- diese Abfrage: core.fn_ui_texts_for ist fuer core_ro nicht freigegeben -> permission denied,
   -- das Menue zeigte nur rohe Keys (db_test als Superuser sieht es nicht).
   BEGIN
@@ -710,19 +717,19 @@ BEGIN
     RAISE EXCEPTION 'FAIL [core_ro -> /reminders-Texte]: Titel=% Fenster=%', COALESCE(v_out,'<null>'), COALESCE(v_out2,'<null>'); END IF;
   RAISE NOTICE 'PASS [core_ro -> /reminders-Texte (fn_ui_texts + Sprach-Kette + general.reminders_from)]';
 
-  -- (3c-k) /kosten: core.sub_send_cost_report liest den Kosten-Report unter core_ro ueber das DEFINER-Fenster
-  -- core.fn_get_llm_cost_report (Grant in util_create_core_ro.sql). Unbekannter Absender -> owner_only (kein Fehler).
+  -- (3c-k) /kosten: core.fn_get_llm_cost_report ist fuer core_ro gesperrt (REVOKE in util_create_core_ro.sql): dort waehlt
+  -- das Modell die chat_id selbst. core.sub_send_cost_report liest mit der Haupt-Credential.
+  v_out := NULL;
   BEGIN
     SET LOCAL ROLE core_ro;
-    SELECT (core.fn_get_llm_cost_report('{"chat_id":"999999999"}'::jsonb)->>'reason') INTO v_out;
+    SELECT 'aufgerufen: ' || core.fn_get_llm_cost_report('{"chat_id":"999999999"}'::jsonb)::text INTO v_out;
     RESET ROLE;
-  EXCEPTION WHEN OTHERS THEN
+  EXCEPTION WHEN insufficient_privilege THEN
     RESET ROLE;
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_llm_cost_report]: Fenster bricht unter core_ro -- %', SQLERRM;
   END;
-  IF v_out IS DISTINCT FROM 'owner_only' THEN
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_llm_cost_report]: erwartet owner_only, got %', COALESCE(v_out,'<null>'); END IF;
-  RAISE NOTICE 'PASS [core_ro -> core.fn_get_llm_cost_report (Kosten-Report lesbar)]';
+  IF v_out IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_llm_cost_report]: muss gesperrt sein, %', v_out; END IF;
+  RAISE NOTICE 'PASS [core_ro -> core.fn_get_llm_cost_report gesperrt]';
 
   -- ===== (3d) core_ro -> core.fn_onboarding_pending_packages =====
   -- Der Guide bietet nach Haushalts-Abschluss generisch die offenen Paket-Onboardings an -> liest die
@@ -756,9 +763,7 @@ BEGIN
       RAISE EXCEPTION 'FAIL [finance_ro NEGATIV]: unerwarteter Fehler statt insufficient_privilege: %', SQLERRM;
   END;
 
-  -- ===== (3e-PLAN) Onboarding-Plan-Schritt: core_ro -> core.fn_advisor_plan_status(chat_id) (Menue-Read, DEFINER-Fenster)
-  -- ruft die Paket-fns gaps_fn/readiness_fn dynamisch (liest agent.advisor_plans mit RLS + finance.*).
-  -- Absender = der Datei-Fixture-Owner (telegram_user_id 777, oben).
+  -- (3e-PLAN) Fixture fuer den Plan-Stand: Haushaltsplan, Absender = der Datei-Fixture-Owner (telegram_user_id 777, oben).
   INSERT INTO core.package_registry (package, version, status) VALUES ('finance','0.1.0','active')
   ON CONFLICT (package) DO UPDATE SET status = 'active';
   INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, package, plan_step, gaps_fn, readiness_fn)
@@ -768,19 +773,6 @@ BEGIN
   INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state, plan_md)
   VALUES ('finance', NULL, '__t_role_plan', 'active', 99, '{"risk_profile":{"content":"x"}}', 'p')
   ON CONFLICT DO NOTHING;
-  BEGIN
-    SET LOCAL ROLE core_ro;
-    SELECT e->>'state' INTO v_out
-    FROM jsonb_array_elements(core.fn_advisor_plan_status('777')) e WHERE e->>'domain' = 'finance';
-    RESET ROLE;
-  EXCEPTION WHEN OTHERS THEN
-    RESET ROLE;
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_advisor_plan_status]: %', SQLERRM;
-  END;
-  IF v_out IS NULL OR v_out NOT IN ('gaps', 'complete', 'draft') THEN
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_advisor_plan_status]: erwartet Plan-Zustand, got %', COALESCE(v_out, '<null>'); END IF;
-  RAISE NOTICE 'PASS [core_ro -> core.fn_advisor_plan_status (gaps_fn/readiness_fn ueber das DEFINER-Fenster)]';
-
   -- ===== (3e-PLAN-UX) Plan-Gespraech: core_ro -> Stand (Menue/Erinnerungen, DEFINER-Fenster)
   BEGIN
     SET LOCAL ROLE core_ro;
@@ -796,21 +788,17 @@ BEGIN
   IF has_function_privilege('core_ro', 'core.fn_advisor_open_points(text, text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL [core_ro darf core.fn_advisor_open_points nicht ausfuehren]'; END IF;
 
-  -- ===== (3e-NEXT) Naechster Schritt: core_ro -> core.fn_get_next_step + core.fn_get_next_step_example (Orchestrator,
-  -- Guide, Menue). fn_get_next_step faengt intern jeden Fehler ab -> geprueft wird, dass der Absender aufgeloest wurde
-  -- (role owner kommt nur aus dem Body, ein abgewiesener Aufruf wirft schon vor dem Body).
+  -- ===== (3e-NEXT) Beispielfrage: core_ro -> core.fn_get_next_step_example (DEFINER-Fenster, fester Katalog-Text)
   BEGIN
     SET LOCAL ROLE core_ro;
-    v_out := core.fn_get_next_step(jsonb_build_object('chat_id', '777', 'order', '["core:household"]'::jsonb))->>'role';
-    IF core.fn_get_next_step_example('owner', '[]'::jsonb) IS NULL THEN v_out := 'example-null'; END IF;
+    v_out := core.fn_get_next_step_example('owner', '[]'::jsonb);
     RESET ROLE;
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_next_step/_example]: %', SQLERRM;
+    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_next_step_example]: %', SQLERRM;
   END;
-  IF v_out IS DISTINCT FROM 'owner' THEN
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_next_step]: erwartet role owner, got %', COALESCE(v_out, '<null>'); END IF;
-  RAISE NOTICE 'PASS [core_ro -> core.fn_get_next_step + core.fn_get_next_step_example (DEFINER-Fenster)]';
+  IF v_out IS NULL THEN RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_next_step_example]: kein Text'; END IF;
+  RAISE NOTICE 'PASS [core_ro -> core.fn_get_next_step_example (DEFINER-Fenster)]';
 
   -- ===== (3e-PINS) Router-Flags offener Entwurf: core.fn_advisor_pins laeuft nur unter der Host-Cred (Knoten Interview pin).
   -- person_id/role kommen vom Aufrufer -> core_ro (freie Abfragen von guide/monitor) und Paket-Rollen werden abgewiesen.
@@ -853,24 +841,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [core_ro -> core.fn_sender_sees_household]: erwartet true fuer den Owner, got %', COALESCE(v_out, '<null>'); END IF;
   RAISE NOTICE 'PASS [core_ro -> core.fn_sender_sees_household (DEFINER-Fenster)]';
 
-  -- ===== (3e) core_ro -> core.fn_onboarding_overview =====
-  -- core.sub_send_onboarding_menu (laeuft unter core_ro) liest das DB-getriebene Menue-Modell ueber dieses
-  -- DEFINER-Fenster (Arity (text DEFAULT NULL); no-arg-Call resolved via Default = alle per_user-Sektionen
-  -- 'unknown'). REVOKE PUBLIC in der R__, EXECUTE-Grant nur core_ro (util_create_core_ro) ->
-  -- sonst stiller permission denied zur Laufzeit.
-  BEGIN
-    SET LOCAL ROLE core_ro;
-    SELECT (core.fn_onboarding_overview()->>'ok') INTO v_out;
-    RESET ROLE;
-  EXCEPTION WHEN OTHERS THEN
-    RESET ROLE;
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_onboarding_overview]: Fenster bricht unter core_ro -- %', SQLERRM;
-  END;
-  IF v_out IS DISTINCT FROM 'true' THEN
-    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_onboarding_overview]: erwartet ok=true, got %', COALESCE(v_out,'<null>'); END IF;
-  RAISE NOTICE 'PASS [core_ro -> core.fn_onboarding_overview (Menue-Modell lesbar)]';
-
-  -- (3e-NEG) finance_ro hat keinen EXECUTE-Grant (REVOKE PUBLIC, nur core_ro) -> denied.
+  -- (3e-NEG) finance_ro hat keinen EXECUTE-Grant auf core.fn_onboarding_overview (REVOKE PUBLIC) -> denied.
   BEGIN
     SET LOCAL ROLE finance_ro;
     PERFORM core.fn_onboarding_overview();
@@ -1103,6 +1074,8 @@ BEGIN
     INSERT INTO finance.transactions (account_id, amount, transaction_date, category)
     VALUES (v_cnt, 1000, DATE '2026-01-01', 'other');
     PERFORM finance.fn_interest_due_open(DATE '2027-06-30');
+    PERFORM finance.fn_interest_to_ask(DATE '2027-06-30');
+    PERFORM finance.fn_reconciled_reason(v_cnt, DATE '2027-01-01');
     PERFORM finance.fn_interest_amount_due(v_cnt, DATE '2027-01-01');
     PERFORM finance.fn_book_interest_occurrence(jsonb_build_object('account_id', v_cnt, 'value_date', '2027-01-01', 'period_end', '2027-01-01'));
     RESET ROLE;
@@ -1110,7 +1083,7 @@ BEGIN
     RESET ROLE;
     RAISE EXCEPTION 'FAIL [finance_rw -> Zins-Scheduler-fns]: %', SQLERRM;
   END;
-  RAISE NOTICE 'PASS [finance_rw -> fn_interest_due_open/_amount_due/_book_interest_occurrence aufrufbar]';
+  RAISE NOTICE 'PASS [finance_rw -> fn_interest_due_open/_to_ask/_amount_due/_book_interest_occurrence, fn_reconciled_reason aufrufbar]';
 
   -- (4c3) tool_create_savings_plan laeuft unter finance_rw: Begünstigter = Depot-Inhaber, der Name fuer die Karte
   --       kommt ueber das Core-Fenster core.fn_household_persons() (kein Direkt-Read auf agent.persons);
@@ -1514,6 +1487,32 @@ BEGIN
   END;
   RAISE NOTICE 'PASS [finance_rw: Anlageklassen-Zuordnung (fn_set_asset_classes, Probelauf + Write)]';
 
+  -- ===== (4g6) Kapitalmassnahme unter finance_rw: fn_book_corporate_action (Probelauf + Write, neue Tabelle corporate_actions) und
+  -- ihr Storno; die Kurs-Regel danach unter finance_ro (depot_holdings_overview -> fn_holding_prices).
+  DECLARE v_ca JSONB; v_st TEXT; v_in JSONB; BEGIN
+    v_in := (SELECT jsonb_build_object('holding_id', h.id, 'kind', 'split', 'ratio_new', '2', 'ratio_old', '1', 'action_date', core.fn_today()::text)
+             FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__rp_isin_depot' AND h.symbol = 'IE00B5BMR087');
+    UPDATE finance.transactions SET transaction_date = core.fn_today() - 5 WHERE holding_id = (v_in->>'holding_id')::int;
+    SET LOCAL ROLE finance_rw;
+    v_ca := core.fn_dry_run('finance.fn_book_corporate_action(jsonb)'::regprocedure, v_in);
+    IF (v_ca->>'ok')::boolean THEN v_ca := finance.fn_book_corporate_action(v_in); END IF;
+    RESET ROLE;
+    IF (v_ca->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [finance_rw fn_book_corporate_action]: %', v_ca; END IF;
+    SET LOCAL ROLE finance_ro;
+    SELECT o.price_status INTO v_st FROM finance.depot_holdings_overview o WHERE o.id = (v_in->>'holding_id')::int;
+    RESET ROLE;
+    IF v_st IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'FAIL [finance_ro price_status]: %', v_st; END IF;
+    SET LOCAL ROLE finance_rw;
+    v_ca := finance.fn_void_transaction(jsonb_build_object('transaction_id', (v_ca->>'transaction_id')::int));
+    RESET ROLE;
+    IF (v_ca->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [finance_rw Storno Kapitalmassnahme]: %', v_ca; END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    IF SQLERRM LIKE 'FAIL %' THEN RAISE; END IF;
+    RAISE EXCEPTION 'FAIL [finance_rw fn_book_corporate_action]: %', SQLERRM;
+  END;
+  RAISE NOTICE 'PASS [finance_rw: Kapitalmassnahme (fn_book_corporate_action, Storno, Kurs folgt)]';
+
   -- ===== (4h) geteilte Notify-Schicht-Schreibfenster + Cross-Schema-Saldo-Trigger =====
   -- finance_rw erreicht core.notification_state nur ueber die DEFINER-Fenster fn_should_notify/fn_notify_resolve
   -- (kein direktes Tabellenrecht). Positiv: beide Fenster unter finance_rw aufrufbar.
@@ -1903,7 +1902,7 @@ DECLARE
   v_published text[] := ARRAY['fn_core_api_version', 'fn_advisor_read_plan', 'fn_onboarding_status', 'fn_package_active',
                               'fn_config_get', 'fn_config_require', 'fn_monitor_trigger_summary', 'fn_list_monitor_triggers',
                               'fn_household_persons', 'fn_resolve_person', 'fn_ui_texts_for', 'fn_today',
-                              'fn_resolve_date', 'fn_resolve_input_dates', 'fn_handoff_tasks_read', 'fn_advisor_open_handoffs',
+                              'fn_resolve_date', 'fn_resolve_future_date', 'fn_resolve_input_dates', 'fn_handoff_tasks_read', 'fn_advisor_open_handoffs',
                               'fn_advisor_open_points', 'fn_advisor_topic_index', 'fn_advisor_hint_state', 'fn_advisor_handoff_mentions',
                               'fn_advisor_handoff_states',
                               'fn_handoff_register'];

@@ -33,7 +33,7 @@ function Build-CronRemindMissingPrices {
         'finance.dialog.price_gap_none', 'finance.dialog.price_gap_maybe', 'finance.dialog.price_gap_btn_apply',
         'finance.dialog.price_gap_btn_later', 'finance.dialog.price_gap_applied', 'finance.dialog.price_gap_applied_noprice',
         'finance.dialog.price_gap_already', 'finance.dialog.price_gap_failed', 'finance.dialog.price_gap_later',
-        'finance.dialog.price_gap_stale_manual',
+        'finance.dialog.price_gap_stale_manual', 'finance.dialog.price_gap_split_missing', 'finance.dialog.price_gap_split_isin_missing', 'finance.dialog.price_gap_exchange_missing',
         'finance.dialog.price_feed_down', 'finance.dialog.fx_feed_down', 'finance.dialog.fx_feed_down_never', 'core.reminders.card_footer', 'core.hitl.unauthorized') + $script:UiRenderKeys)
     $find = Build-Pg 'Find gaps' @(-560, 0) @"
 =SELECT x.r AS doc, x.fx AS fx, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb($keys))) AS ui
@@ -88,17 +88,24 @@ return [{ json: { text: head + '\n\n' + U.t('core.reminders.card_footer') } }];
         ([ordered]@{ key = "String($it.holding_id)" })
     $ifDue = Build-If 'Gap due?' @(460, 160) "={{ `$json.due }}" 'true' 'equals' 'boolean'
 
-    # Alter Hand-Kurs (fn_price_gaps.manual): keine Notierung suchen, nur fragen, ob er noch stimmt.
-    $ifManual = Build-If 'Manual price?' @(560, 420) "={{ !!$it.manual }}" 'true' 'equals' 'boolean'
+    # Alter Hand-Kurs (fn_price_gaps.manual) oder ein Split, der hier fehlt (split_missing): keine Notierung suchen, nur schreiben.
+    $ifManual = Build-If 'Text only?' @(560, 420) "={{ !!($it.manual || $it.split_missing) }}" 'true' 'equals' 'boolean'
     $composeManual = [ordered]@{ parameters = [ordered]@{ jsCode = ($lib + @'
 const m = $('Find gaps').first().json;
 const U = uiRender(m.ui || {});
 const g = $('Loop Over Items').first().json;
+const s = g.split_missing;
+if (s) {
+  const key = !s.isin_new ? 'split' : s.kind === 'split' ? 'split_isin' : 'exchange';
+  return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_' + key + '_missing'), { name: g.name, account: g.account_label, depot: s.depot, isin: s.isin_new,
+      date: { kind: 'date', value: s.date }, new: { kind: 'number', value: s.ratio_new, digits: -1 }, old: { kind: 'number', value: s.ratio_old, digits: -1 } })
+                          + '\n\n' + U.t('core.reminders.card_footer') } }];
+}
 return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_stale_manual'), { name: g.name, date: { kind: 'date', value: g.price_as_of },
                                                                               days: { kind: 'number', value: g.age_days } })
                         + '\n\n' + U.t('core.reminders.card_footer') } }];
-'@) }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(760, 480); id = (New-Id); name = 'Compose manual price' }
-    $nManual = New-TelegramSendNode 'Notify manual price' @(960, 480) "={{ `$json.text }}" -OnError 'continueRegularOutput'
+'@) }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(760, 480); id = (New-Id); name = 'Compose text only' }
+    $nManual = New-TelegramSendNode 'Notify text only' @(960, 480) "={{ `$json.text }}" -OnError 'continueRegularOutput'
 
     # Yahoo-Suche: immer ISIN-Suche (provider_symbol leer, auch ein kaputtes Override wird neu gesucht); gewuenschte
     # Waehrung = die der Position; Plausi-Referenzen = letzter Kurs (enges Band) und Einstand (grobes Band), je in ihrer
@@ -113,7 +120,7 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_stale_manual'), { n
             provider_symbol = "={{ '' }}"
             ref_price       = "={{ $it.price != null ? String($it.price) : '' }}"
             ref_currency    = "={{ $it.price_currency || '' }}"
-            cost_price      = "={{ $it.avg_price != null ? String($it.avg_price) : '' }}"
+            cost_price      = "={{ Number($it.avg_price) > 0 ? String($it.avg_price) : '' }}"
             cost_currency   = "={{ $it.currency || '' }}"
             fx_rates        = "={{ $it.fx_json || '{}' }}"
             try_symbols     = $Try
@@ -140,7 +147,7 @@ const accept = hasQuote && y.adoptable === true;
 const head = g.status === 'stale'
   ? U.fill(U.t('finance.dialog.price_gap_stale'), { name: g.name, account: g.account_label, feed: g.feed_symbol, date: { kind: 'date', value: g.price_as_of } })
   : U.fill(U.t('finance.dialog.price_gap_missing'), { name: g.name, account: g.account_label, feed: g.feed_symbol });
-const price = { kind: 'money', value: y.market_price, currency: y.currency };
+const price = { kind: 'money', value: y.market_price, currency: y.currency, unit: true };
 const footer = U.t('core.reminders.card_footer');
 const card = head + '\n\n' + U.fill(U.t('finance.dialog.price_gap_found'), { symbol: sym, listing: y.name || sym, exchange: y.exchange || '', price: price })
            + '\n\n' + footer;
@@ -233,7 +240,7 @@ const a = $('Accept?').first(0).json;
 const st = ($input.first().json || {}).st || {};
 const text = (st.price !== null && st.price !== undefined && st.status === 'ok')
   ? U.fill(U.t('finance.dialog.price_gap_applied'), { name: g.name, symbol: a.cand_symbol,
-      price: { kind: 'money', value: st.price, currency: st.price_currency }, date: { kind: 'date', value: st.price_as_of } })
+      price: { kind: 'money', value: st.price, currency: st.price_currency, unit: true }, date: { kind: 'date', value: st.price_as_of } })
   : U.fill(U.t('finance.dialog.price_gap_applied_noprice'), { name: g.name, symbol: a.cand_symbol });
 return [{ json: { text: text } }];
 '@) }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(3220, -380); id = (New-Id); name = 'Compose applied' }
@@ -255,7 +262,7 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_later'), { name: g.
 
     $stickyOverview = Build-Sticky 'Überblick' @(-920, -460) `
         'Kurs-Erinnerungen: Wertpapiere + Wechselkurse (nie unentdeckt)' `
-        'Schedule (core.config schedule.remind_missing_prices, Standard 25 10 * * * = im Erinnerungsfenster). Find gaps = finance.fn_price_gaps(): gehaltene Positionen ohne gültigen Kurs (missing = nie einer, stale = älter als advisor.price_stale_days; EINE Regel fn_price_status wie Depot-Übersicht und Berater), Referenzkurs für die Plausi-Prüfung, FX-Sätze; Seiteneffekt: behobene Lücken re-armen (core.fn_notify_resolve, source finance:prices). Daneben finance.fn_fx_feed_gap() (Wechselkurs-Dienst, Sticky Wechselkurs-Ausfall). Plan items: Feed-Ausfall (keine Position ok, >= 2 stale ohne Hand-Kurse) -> EINE Meldung (fn_feed_down_claim(prices), 7 Tage), sonst ein Item je Lücke. Ohne Lücke: Ende. Meldet unabhängig vom Finanzplan (der Berater-Drift-Check ist opt-in und war der Grund, dass eine Lücke unbemerkt blieb). Manual price? (nach Gap due?) = der jüngste Kurs stammt vom Nutzer (fn_price_gaps.manual, veraltet erst nach finance.manual_rate_stale_days): nur die Nachfrage, ob er noch stimmt, ohne Suche.' 340 620
+        'Schedule (core.config schedule.remind_missing_prices, Standard 25 10 * * * = im Erinnerungsfenster). Find gaps = finance.fn_price_gaps(): gehaltene Positionen ohne gültigen Kurs (missing = nie einer, stale = älter als advisor.price_stale_days; EINE Regel fn_price_status wie Depot-Übersicht und Berater), Referenzkurs für die Plausi-Prüfung, FX-Sätze; Seiteneffekt: behobene Lücken re-armen (core.fn_notify_resolve, source finance:prices). Daneben finance.fn_fx_feed_gap() (Wechselkurs-Dienst, Sticky Wechselkurs-Ausfall). Plan items: Feed-Ausfall (keine Position ok, >= 2 stale ohne Hand-Kurse) -> EINE Meldung (fn_feed_down_claim(prices), 7 Tage), sonst ein Item je Lücke. Ohne Lücke: Ende. Meldet unabhängig vom Finanzplan (der Berater-Drift-Check ist opt-in und war der Grund, dass eine Lücke unbemerkt blieb). Text only? (nach Gap due?) = der jüngste Kurs stammt vom Nutzer (fn_price_gaps.manual, veraltet erst nach finance.manual_rate_stale_days): nur die Nachfrage, ob er noch stimmt, ohne Suche. Denselben Ausgang nimmt split_missing (finance.fn_split_missing): Der Split steht nur in einem anderen Depot, bis dahin zählt hier kein Kurs; die Nachricht nennt ihn statt einer Kursquelle.' 340 620
     $stickyLatch = Build-Sticky 'Latch je Karte' @(260, 340) `
         'fn_price_gap_claim direkt vor dem Versand' `
         'Claim gap = core.fn_should_notify(finance:prices, holding_id, 7 Tage): erste Meldung sofort, dann höchstens alle 7 Tage, solange die Lücke besteht. Gesetzt wird er je Position erst in ihrer Schleifen-Runde: eine nicht angetippte Karte verschluckt so keine spätere (die Karte wartet höchstens 8 h, dann still weiter mit der nächsten Lücke). Bewusst kein fn_notify_reconcile (advisor-only, kein Paket-Grant).' 300 400
@@ -316,15 +323,15 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_later'), { name: g.
         ) }
         'Claim gap'                   = @{ main = @( ,@( E 'Gap due?' ) ) }
         'Gap due?'                    = @{ main = @(
-            @( E 'Manual price?' ),          # true: jetzt melden
+            @( E 'Text only?' ),          # true: jetzt melden
             @( E 'Loop Over Items' )         # false: im Latch-Fenster still
         ) }
-        'Manual price?'               = @{ main = @(
-            @( E 'Compose manual price' ),   # true: alter Hand-Kurs -> nur Nachfrage
+        'Text only?'               = @{ main = @(
+            @( E 'Compose text only' ),   # true: Hand-Kurs oder fehlender Split -> nur Text
             @( E 'Resolve Yahoo symbol' )    # false: Notierung suchen
         ) }
-        'Compose manual price'        = @{ main = @( ,@( E 'Notify manual price' ) ) }
-        'Notify manual price'         = @{ main = @( ,@( E 'Loop Over Items' ) ) }
+        'Compose text only'        = @{ main = @( ,@( E 'Notify text only' ) ) }
+        'Notify text only'         = @{ main = @( ,@( E 'Loop Over Items' ) ) }
         'Resolve Yahoo symbol'        = @{ main = @( ,@( E 'Pick candidate' ) ) }
         'Pick candidate'              = @{ main = @( ,@( E 'Accept?' ) ) }
         'Accept?'                     = @{ main = @(

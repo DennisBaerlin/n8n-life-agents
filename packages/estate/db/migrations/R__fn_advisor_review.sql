@@ -18,7 +18,7 @@
 --
 --   Metriken (alle latch-faehig ueber metric_key):
 --     (A) Staleness je Erwachsenem: person_records.last_reviewed_at aelter als advisor.estate_review_days
---         -> ein Alert je ueberfaelligem Erwachsenen (metric_key review_staleness:<pid>).
+--         -> ein Alert je ueberfaelligem Erwachsenen (metric_key review_staleness:<pid>), nie fuer Verstorbene (wie die Views).
 --         fn_confirm_review re-armt (stempelt last_reviewed_at -> Alert faellt aus dem Set ->
 --         Reconcile-GC loescht den Latch). Grenze: NULL last_reviewed_at (nie bestaetigt) feuert nicht —
 --         es gibt keine gerissene Frist-Basis; die Register-Luecke (missing person_record) deckt
@@ -68,6 +68,7 @@ BEGIN
         FROM core.fn_household_persons() hp
         JOIN estate.person_records pr ON pr.person_id = hp.person_id
         WHERE hp.role IN ('owner', 'partner')
+          AND NOT EXISTS (SELECT 1 FROM estate.cases dc WHERE dc.subject_person_id = hp.person_id AND dc.case_type = 'death' AND dc.status IN ('open', 'completed'))
           AND pr.last_reviewed_at IS NOT NULL
           AND (current_date - pr.last_reviewed_at::date) > v_stale_days
     LOOP

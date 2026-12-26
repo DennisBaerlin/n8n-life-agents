@@ -71,7 +71,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [2 Haushalts-Dokument (owner_person_id NULL)]: %', v_hdr; END IF;
   IF v_hdr NOT LIKE '%Tresor Büro%' THEN
     RAISE EXCEPTION 'FAIL [2 Fundort-Auflösung]: %', v_hdr; END IF;
-  IF v_hdr NOT LIKE '%Schliessfach Arbeit (bank_deposit_box, Max Beispiel)%' THEN
+  IF v_hdr NOT LIKE '%Schliessfach Arbeit (estate.enum.storage_kind.bank_deposit_box, Max Beispiel)%' THEN
     RAISE EXCEPTION 'FAIL [2 person-skopierte Fundstelle mit Eigentümer]: %', v_hdr; END IF;
   IF v_hdr NOT LIKE '%Telekom%' OR v_hdr NOT LIKE '%KD-123456%' OR v_hdr NOT LIKE '%estate.register.death_action: estate.register.open%' THEN
     RAISE EXCEPTION 'FAIL [2 Vertrags-Sektion + OFFEN-Gap]: %', v_hdr; END IF;
@@ -82,7 +82,7 @@ BEGIN
   IF v_hdr NOT LIKE '%Dr. Muster%' THEN RAISE EXCEPTION 'FAIL [2 Kontakte-Sektion]: %', v_hdr; END IF;
   IF v_hdr NOT LIKE '%12345678901%' OR v_hdr NOT LIKE '%Buchen BKK%' THEN
     RAISE EXCEPTION 'FAIL [2 Stammdaten-Sektion]: %', v_hdr; END IF;
-  IF v_hdr NOT LIKE '%Feuerbestattung%' THEN RAISE EXCEPTION 'FAIL [2 Bestattungs-Sektion]: %', v_hdr; END IF;
+  IF v_hdr NOT LIKE '%estate.enum.burial_type.feuerbestattung%' THEN RAISE EXCEPTION 'FAIL [2 Bestattungs-Sektion]: %', v_hdr; END IF;
   IF v_hdr NOT LIKE '%estate.register.asset_vehicle%BMW 3er%' THEN RAISE EXCEPTION 'FAIL [2 Sonderfall-Sektion]: %', v_hdr; END IF;
   RAISE NOTICE 'PASS [2] Register-Sektionen + Personen-Auflösung + Gap-/Schlüssel-Marker';
 
@@ -99,7 +99,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [3 Absenz-Zeile trotz aktivem finance]: %', v_hdr; END IF;
   IF v_hdr NOT LIKE '%Risiko-LV Erika%' OR v_hdr NOT LIKE '%Max Beispiel%' OR v_hdr NOT LIKE '%72%' THEN
     RAISE EXCEPTION 'FAIL [3 Versicherungs-Register]: %', v_hdr; END IF;
-  IF v_hdr NOT LIKE '%Gemeinschaftskonto%' OR v_hdr NOT LIKE '%joint_or%' OR v_hdr NOT LIKE '%estate.register.transmortal_poa: estate.register.yes%' THEN
+  IF v_hdr NOT LIKE '%Gemeinschaftskonto%' OR v_hdr NOT LIKE '%finance.enum.ownership.joint_or%' OR v_hdr NOT LIKE '%estate.register.transmortal_poa: estate.register.yes%' THEN
     RAISE EXCEPTION 'FAIL [3 Konten-Register]: %', v_hdr; END IF;
   RAISE NOTICE 'PASS [3] finance aktiv -> Versicherungs-/Konten-Register-Zeilen';
 

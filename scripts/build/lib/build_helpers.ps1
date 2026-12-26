@@ -225,12 +225,13 @@ function New-RequiredRowGate {
 }
 
 # Datums-Hinweis fuer $fromAI-Parameter (Modell-Schicht -> englisch): das LLM gibt eine relative Angabe roh weiter,
-#   die Write-fn rechnet sie (core.fn_resolve_input_dates -> core.fn_resolve_date). Nennt die gemeinsamen Formen (Ziffern,
-#   kein "a week"/"next month"); "next 28th" ergaenzt nur das Tool, das es braucht. Was nicht passt, fragt der Agent nach. Die
-#   Ablehnung der fn ({ok:false, code:'invalid_date'}) verweist nur hierher, wiederholt die Grammatik nicht.
-#   Die eine Adresse fuer den Text: Aufrufer setzen ihn per ('<Feld> (' + (Get-DateParamHint) + '), …') zusammen.
-function Get-DateParamHint {
-    'YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself'
+#   die Write-fn rechnet sie (core.fn_resolve_input_dates). "next 28th" ergaenzt nur das Tool, das es braucht; die Ablehnung der
+#   fn verweist nur hierher. -Forward nur an Feldern, die core.fn_resolve_future_date aufloest (Monatsende, benannter Monat);
+#   -Payday = -Forward am ersten Termin eines Rhythmus ("today" nur monatlich: bei Quartal und Jahr entschiede es ueber die Monate). Aufrufer: ('<Feld> (' + (Get-DateParamHint) + '), …').
+function Get-DateParamHint([switch]$Forward, [switch]$Payday) {
+    $(if ($Payday) { 'today when the user names only the payday of a MONTHLY payment (never ask from when); any other rhythm (quarterly, yearly, every N months): ask when the next one is due if the user has not said it; otherwise the date the user names; a payday always goes into schedule_day_of_month too, a month end as -1; ' }) +
+    'YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday' +
+    $(if ($Forward -or $Payday) { ', end of the month, start of next february, end of next february' }) + ' (counts as digits: in 1 week, not in a week) - never compute a date yourself'
 }
 
 # Ausdruck fuer eine Karten-Zeile mit einem Datum, das die Write-fn aufgeloest hat: r.effective.<Key> aus dem Probelauf
@@ -733,10 +734,10 @@ function Resolve-TgTextExpr([string]$TextExpr, [bool]$NoEscape) {
 #     Aufruf ohne Locale bricht den Build ab (sonst formatierte ein Send still deutsch fuer jeden Empfaenger).
 #     Fmt-DateJs rendert per Intl (de 31.12.2026, en-GB 31/12/2026, ko 2026. 12. 31.), ein Nicht-ISO-Wert kommt roh
 #     zurueck (nie werfen: ein LLM-Tippfehler darf das Gate nicht lahmlegen).
-function Fmt-MoneyJs([string]$AmountExpr, [string]$CurrencyExpr, [string]$LocaleExpr, [switch]$WholeUnits) {
+function Fmt-MoneyJs([string]$AmountExpr, [string]$CurrencyExpr, [string]$LocaleExpr, [switch]$WholeUnits, [string]$MaxDigitsExpr) {
     if ([string]::IsNullOrWhiteSpace($LocaleExpr)) { throw "Fmt-MoneyJs: -LocaleExpr fehlt (Locale des Empfaengers, z. B. aus core.fn_ui_texts_for)" }
-    # -WholeUnits (core.fn_ui_money p_whole -> digits:0): ganze Einheiten
-    $whole = if ($WholeUnits) { ",minimumFractionDigits:0,maximumFractionDigits:0" } else { '' }
+    # -WholeUnits (core.fn_ui_money p_whole -> digits:0): ganze Einheiten; -MaxDigitsExpr (p_unit -> unit:true): 2 bis so viele Stellen
+    $whole = if ($WholeUnits) { ",minimumFractionDigits:0,maximumFractionDigits:0" } elseif ($MaxDigitsExpr) { ",minimumFractionDigits:2,maximumFractionDigits:$MaxDigitsExpr" } else { '' }
     'Number(' + $AmountExpr + ").toLocaleString(" + $LocaleExpr + ",{style:'currency',currency:(/^[A-Za-z]{3}$/.test(" +
         $CurrencyExpr + ')?' + $CurrencyExpr + ":'EUR'),currencyDisplay:'narrowSymbol'" + $whole + "})"
 }
@@ -789,7 +790,7 @@ function Get-UiTextExpr([string]$MapJs, [string]$Key, [hashtable]$Params = @{}) 
 $script:UiRenderKeys = @('core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no', 'core.fmt.removed')
 function Get-UiRenderLibJs {
     $money = Fmt-MoneyJs 'n' 'cur' -LocaleExpr 'loc'
-    $money0 = Fmt-MoneyJs 'n' 'cur' -LocaleExpr 'loc' -WholeUnits
+    $money0 = Fmt-MoneyJs 'n' 'cur' -LocaleExpr 'loc' -WholeUnits; $moneyUnit = Fmt-MoneyJs 'n' 'cur' -LocaleExpr 'loc' -MaxDigitsExpr 'unitDigits'
     $date  = Fmt-DateJs 'v' -LocaleExpr 'loc'
     $js = @'
 function uiRender(B, LANGS) {
@@ -816,17 +817,17 @@ function uiRender(B, LANGS) {
     });
   }
   // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.
-  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).
-  function money(v, c, sign, digits) {
+  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier). unit = true (p_unit): Preis je Stueck, unter 1 drei zaehlende Stellen.
+  function money(v, c, sign, digits, unit) {
     if (isEmpty(v)) return empty;
     const n = Number(v);
     if (!isFinite(n)) return String(v);
     const plus = (sign === true && n > 0) ? '+' : '';
     // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.
-    const whole = (digits === 0);
-    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));
+    const whole = (digits === 0), unitDigits = (unit === true && n !== 0 && Math.abs(n) < 1) ? Math.min(8, 2 - Math.floor(Math.log10(Math.abs(n)))) : 2;
+    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : unitDigits) + (isEmpty(c) ? '' : ' ' + String(c));
     const cur = c.toUpperCase();
-    try { return plus + (whole ? __MONEY0__ : __MONEY__); } catch (e) { return plus + String(v) + ' ' + cur; }
+    try { return plus + (whole ? __MONEY0__ : unitDigits > 2 ? __MONEYU__ : __MONEY__); } catch (e) { return plus + String(v) + ' ' + cur; }
   }
   // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr
   // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.
@@ -886,7 +887,7 @@ function uiRender(B, LANGS) {
     if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;
     const v = x.value;
     switch (x.kind) {
-      case 'money': return money(v, x.currency, x.sign, x.digits);
+      case 'money': return money(v, x.currency, x.sign, x.digits, x.unit);
       case 'date': return date(v);
       case 'month': return month(v, x.style);
       case 'number': return num(v, x.digits, x.sign);
@@ -915,7 +916,7 @@ function uiRender(B, LANGS) {
   return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };
 }
 '@
-    $js.Replace('__MONEY0__', $money0).Replace('__MONEY__', $money).Replace('__DATE__', $date)
+    $js.Replace('__MONEY0__', $money0).Replace('__MONEYU__', $moneyUnit).Replace('__MONEY__', $money).Replace('__DATE__', $date)
 }
 
 # JS-Ausdruck (Funktion s -> {text, options}) mit den Regeln aus scripts/lib/choices_marker.ps1 (eine Quelle mit dem Direkt-Test):
@@ -1639,7 +1640,7 @@ function New-TelegramAnswerCallbackNode {
         }
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
         id = (New-Id); name = $Name
-        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
+        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries; onError = 'continueRegularOutput'   # zu alte Quittung (Telegram 400): die Wahl ist schon gespeichert, der Lauf geht weiter
         credentials = @{ telegramApi = $CRED_TELEGRAM }
     }
 }

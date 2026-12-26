@@ -305,10 +305,11 @@ test('Dauerauftrag fortsetzen mit neuem Tag: ein Datum, nicht zwei', () => {
 
 // Karten der Aenderungs-Werkzeuge: Ausdruck des Knotens 'Build Approval Summary' im gebauten Workflow, Werte wie aus dem Probelauf
 // (Beweis der Felder: tests/db/finance/test_fn_change_owned_terms.sql)
-const toolCard = (tool, start, dry, current = {}) => {
-  const wf = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith(`-agent.finance.${tool}.json`))), 'utf8'));
+const toolCard = (tool, start, dry, current = {}, more = {}, pkg = 'finance') => {
+  const dir = path.join(ROOT, 'packages', pkg, 'workflows');
+  const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith(`-agent.${pkg}.${tool}.json`))), 'utf8'));
   const expr = wf.nodes.find((n) => n.name === 'Build Approval Summary').parameters.assignments.assignments[0].value.replace(/^=\{\{/, '').replace(/\}\}$/, '');
-  const nodes = { Start: start, 'Dry run': { r: Object.assign({ ok: true, effective: {} }, dry) }, 'Read Current': current, 'Resolve Person': {}, 'Preview Rate': {}, 'Resolve Debit Account': {} };
+  const nodes = Object.assign({ Start: start, 'Dry run': { r: Object.assign({ ok: true, effective: {} }, dry) }, 'Read Current': current, 'Resolve Person': {}, 'Preview Rate': {}, 'Resolve Debit Account': {} }, more);
   return compose(new Function('$', `return (${expr});`)((name) => ({ item: { json: nodes[name] } }))).owner.parts.join('\n');
 };
 const note = (key, date, value) => ({ kind: 'note', value: 'finance.note.' + key, params: { date: { kind: 'date', value: date }, amount: { kind: 'money', value, currency: 'EUR' } } });
@@ -388,6 +389,18 @@ test('Vorsorge wieder aktiv mit neuem Beitrag ab einem spaeteren Tag: naechste Z
   assert.match(text, /Nächste Zahlung: 20,00\s€ am 01\.02\.2027/);
 });
 
+test('Pausierter Kredit wieder aktiv: ausgefallene Raten und naechste Rate, auch bei neuer Rate ab einem spaeteren Tag', () => {
+  const lines = [{ kind: 'note', value: 'finance.note.recurring_skipped', params: { n: -1, dates: { kind: 'list', value: [day('2026-11-01'), day('2026-12-01')] } } }];
+  const text = toolCard('tool_set_loan', { loan_name: 'Probe', status: 'active' }, { next_due: '2027-01-01', next_due_amount: 500, card_lines: lines }, { status: 'paused' });
+  assert.match(text, /Pausiert → Aktiv/);
+  assert.match(text, /Nächste Zahlung: 500,00\s€ am 01\.01\.2027/);
+  assert.match(text, /Diese Zahlungen fallen wegen der Pause aus: 01\.11\.2026/);
+  const later = (effective_from, next_due_amount) => toolCard('tool_set_loan', { loan_name: 'Probe', status: 'active', monthly_annuity: '600' },
+    { previous_amount: 500, effective_from, next_due: '2027-01-01', next_due_amount, card_lines: lines }, { status: 'paused', monthly_annuity: 500 });
+  assert.match(later('2027-04-01', 500), /Nächste Zahlung: 500,00\s€ am 01\.01\.2027/);
+  assert.ok(!/Nächste Zahlung/.test(later('2027-01-01', 600)));
+});
+
 test('Rhythmus auf der Karte kommt aus dem Probelauf, nicht aus der Eingabe', () => {
   const running = { status: 'active', schedule_interval: 1, schedule_unit: 'month' };
   const cards = (start, dry, current) => [
@@ -417,6 +430,102 @@ test('Kredit: ein neuer Kreditgeber steht auf der Karte', () => {
   assert.doesNotMatch(card(''), /Kreditgeber/);
 });
 
+// Freie Betrags-Eingaben ("350.000") liest nur die fn; die Karte zeigt den Betrag aus dem Probelauf, nie die Schreibweise der Eingabe
+// (Beweis der Felder: tests/db/finance/test_fn_set_real_estate.sql, test_fn_create_insurance.sql, test_fn_book_transfer.sql).
+test('Betraege als Text: die Karte zeigt, was gespeichert wird', () => {
+  assert.match(toolCard('tool_set_real_estate', { real_estate_name: 'Haus', current_value: '350.000' }, { effective: { current_value: 350000 } }, { current_value: 300000 }),
+    /300\.000(,00)?\s€ → 350\.000(,00)?\s€/);
+  assert.match(toolCard('tool_create_real_estate', { name: 'Haus', current_value: '350.000' }, { effective: { current_value: 350000 } }), /350\.000(,00)?\s€/);
+  assert.match(toolCard('tool_create_insurance', { name: 'Probe', coverage_amount: '250.000' }, { effective: { coverage_amount: 250000 } }), /250\.000(,00)?\s€/);
+  const legs = { 'Resolve From': { label: 'Giro', currency: 'EUR' }, 'Resolve To': { label: 'Reisekonto', currency: 'USD' } };
+  assert.match(toolCard('tool_book_transfer', { amount: 950, to_amount: '1.055' }, { effective: { transaction_date: '2027-01-04', to_amount: 1055 } }, {}, legs), /1\.055,00\s\$/);
+  assert.doesNotMatch(toolCard('tool_book_transfer', { amount: 950, to_amount: '950' }, { effective: { transaction_date: '2027-01-04' } }, {}, { ...legs, 'Resolve To': legs['Resolve From'] }), /\$/);
+  const goal = toolCard('tool_book_savings_goal_transfer', { savings_goal_name: 'Rad', direction: 'deposit', amount: '1.500', to_amount: '1.655' },
+    { amount: 1500, effective: { from_currency: 'EUR', to_currency: 'USD', from_account_label: 'Giro', to_account_label: 'Reisekonto', transaction_date: '2027-01-04', to_amount: 1655 } });
+  assert.match(goal, /1\.500,00\s€/); assert.match(goal, /1\.655,00\s\$/);
+});
+
+// Jede Karte mit einem frei getippten Betrag: Eingabe "200.000", der Probelauf nennt 200000 (Beweis: test_money_input_contract.sql)
+test('Karte je Werkzeug: „200.000“ steht als 200.000,00 da, nie als 200,00', () => {
+  const eur = { label: 'Giro', currency: 'EUR', settlement_currency: 'EUR' };
+  const other = Object.fromEntries(['Resolve Account', 'Resolve From', 'Resolve To', 'Resolve Depot', 'Resolve Proceeds Account', 'Resolve Reserve', 'Resolve Funding',
+    'Resolve Goal', 'Resolve Holding', 'Read Property'].map((n) => [n, eur]));
+  const cases = [
+    ['tool_book_dividend', 'amount', {}, { 'Get Settlement Account': eur }],
+    ['tool_book_interest', 'actual_amount', { amount: 200000 }, { 'Find occurrence': { computed: 5, currency: 'EUR' } }],
+    ['tool_book_recurring_occurrence', 'actual_amount', { effective: { amount: 200000 } }, { 'Find occurrence': { plan_amount: -200000, currency: 'EUR' } }],
+    ['tool_book_savings_goal_transfer', 'amount', { effective: { amount: 200000, from_currency: 'EUR' } }],
+    ['tool_book_savings_plan_execution', 'order_fee', {}, { 'Read Plan': { symbol: 'IUSQ', due_date: '2027-01-04', plan_amount: 5, currency: 'EUR' } }],
+    ['tool_book_savings_plan_execution', 'price_per_share', {}, { 'Read Plan': { symbol: 'IUSQ', due_date: '2027-01-04', plan_amount: 5, currency: 'EUR' } }],
+    ['tool_book_savings_reservation', 'amount', {}, { 'Resolve Account': eur }],
+    ['tool_book_transaction', 'amount', {}, { 'Resolve Account': eur }],
+    ['tool_book_transfer', 'amount', {}, { 'Resolve From': eur, 'Resolve To': eur }],
+    ['tool_create_recurring_transfer', 'amount', {}, { 'Resolve From': eur, 'Resolve To': eur }],
+    ['tool_create_savings_plan', 'amount', {}, { 'Read Settlement': eur }],
+    ['tool_create_real_estate', 'current_value'],
+    ['tool_sell_real_estate', 'sale_price'],
+    ['tool_set_loan', 'monthly_annuity'], ['tool_set_loan', 'original_amount'],
+    ['tool_set_pension', 'current_value'], ['tool_set_pension', 'guaranteed_monthly_pension'],
+    ['tool_set_real_estate', 'current_value'],
+    ['tool_set_recurring_payment', 'amount', {}, { 'Read Current': { amount: -5, currency: 'EUR' } }],
+    ['tool_set_savings_goal', 'target_amount'],
+    ['tool_set_savings_plan', 'new_amount', {}, { 'Read Current': { amount: 5, currency: 'EUR' } }],
+    ['tool_settle_loan', 'settlement_amount', { interest: 500 }, { 'Read Loan': { remaining_debt: 199500 } }],
+  ];
+  for (const [tool, key, dry = {}, more = {}] of cases) {
+    const text = toolCard(tool, { [key]: '200.000' }, Object.assign({ effective: { [key]: 200000 } }, dry), {}, Object.assign({}, other, more));
+    assert.match(text, /200\.000,00\s€/, `${tool} ${key}: ${text}`);
+    assert.doesNotMatch(text, /(^|[^.\d])200,00\s€/m, `${tool} ${key}: ${text}`);
+  }
+  assert.match(toolCard('tool_settle_loan', { settlement_amount: '200.000' }, { interest: 500, effective: { settlement_amount: 200000 } }, {}, { 'Read Loan': { remaining_debt: 199500 } }), /500,00\s€/);
+});
+
+test('Sparplan-Ausfuehrung: Kosten und Abweichung aus dem Probelauf, auch bei Zahlen als Text', () => {
+  const card = (variance) => toolCard('tool_book_savings_plan_execution', { savings_plan_name: 'Probe', shares: '2', price_per_share: '100', order_fee: '1' },
+    { total_cost: 201, variance }, {}, { 'Read Plan': { symbol: 'IUSQ', due_date: '2027-01-04', plan_amount: 200, currency: 'EUR' } });
+  assert.match(card(0.5), /201,00\s€/);
+  assert.doesNotMatch(card(0.5), /2\.001,00/);
+  assert.doesNotMatch(card(5), /Mehr als 5 %/);
+  assert.match(card(5.01), /Mehr als 5 %/);
+});
+
+// Anlegen und Aendern der Vorsorge: die Karte zeigt die gelesene Zahl (Beweis der Lesart: test_money_input_contract.sql)
+test('Vorsorge: „350.000“ steht als 350.000,00 auf beiden Karten', () => {
+  for (const tool of ['tool_create_pension', 'tool_set_pension']) {
+    const text = toolCard(tool, { pension_type: 'private', current_value: '350.000', guaranteed_monthly_pension: '1.200' },
+      { effective: { current_value: 350000, guaranteed_monthly_pension: 1200 } }, { current_value: 1000 }, { 'Resolve Owner': {} });
+    assert.match(text, /350\.000,00\s€/, `${tool}: ${text}`);
+    assert.match(text, /1\.200,00\s€/, `${tool}: ${text}`);
+    assert.doesNotMatch(text, /(^|[^.\d])(350|1),(00|20)\s€/m, `${tool}: ${text}`);
+  }
+});
+
+// Abhaken: Betrag und Status kommen als fertige Zeilen aus dem Probelauf (Beweis: test_fn_with_handoff.sql, Block 18)
+test('Plan-Eintrag abhaken: Status einer pausierten Sache steht uebersetzt auf der Karte', () => {
+  const text = toolCard('tool_cancel_handoff_task', {}, { card_lines: [{ label: 'core.label.status', kind: 'enum', enum: 'finance.enum.status', value: 'paused' }] });
+  assert.match(text, /Pausiert/);
+});
+
+test('Sparziel: „Einzahlungen stoppen“ steht nur auf der Karte, wenn die Datenbank es auch tut', () => {
+  const card = (stop_funders) => toolCard('tool_set_savings_goal', { goal_name: 'Rad', stop_funders, notes: 'x' }, {}, {}, { 'Resolve Goal': {}, 'Resolve Reserve': {}, 'Resolve Funding': {} });
+  const stop = texts('de')['finance.label.stop_funding'];
+  for (const v of ['true', true, 'Yes', '1']) assert.ok(card(v).includes(stop), String(v));
+  for (const v of ['false', false, 'no', '0', '']) assert.ok(!card(v).includes(stop), String(v));
+});
+
+test('Sparziel schliessen: Buchungen aus dem Probelauf, „behalten“ und „löschen“ je nach dem, was die fn tut', () => {
+  const card = (r) => toolCard('tool_close_savings_goal', { savings_goal_name: 'Rad' }, r, {}, { 'Read Goal': { tx_count: 0, target_amount: 500, current_amount: 0, goal_status: 'active' } });
+  assert.notEqual(card({ action: 'closed', tx_count: 3 }), card({ action: 'deleted', tx_count: 0 }));
+  assert.match(card({ action: 'closed', tx_count: 3 }), /: 3/);
+});
+
+test('Dokument im Nachlass-Ordner: Aufbewahrungsort und Hinweis zum Fundort stehen beide auf der Karte', () => {
+  const card = (start) => toolCard('tool_record_directive', Object.assign({ doc_type: 'will', doc_status: 'present' }, start), {}, {}, {}, 'estate');
+  assert.match(card({ storage_place_name: 'Tresor', location_note: 'rote Mappe' }), /Tresor · rote Mappe/);
+  assert.match(card({ storage_place_name: 'Tresor' }), /Tresor(?! ·)/);
+  assert.match(card({ location_note: 'rote Mappe' }), /(?<!· )rote Mappe/);
+});
+
 test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene Aenderung', () => {
   const start = { savings_plan_name: 'Probe', status: 'active' };
   const current = { symbol: 'IUSQ', currency: 'EUR', current_amount: 200, plan_status: 'paused' };
@@ -427,6 +536,18 @@ test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene A
   assert.match(text, /Die geplante Änderung ab 01\.05\.2027 entfällt\. Es gilt 150,00\s€\./);
   assert.ok(!/200,00/.test(text), text);
   assert.ok(!/Nächste Ausführung/.test(toolCard('tool_set_savings_plan', { savings_plan_name: 'Probe', notes: 'x' }, {}, current)));
+});
+
+test('Sparplan: eine korrigierte geplante Aenderung zeigt ihren Betrag und ihren Tag, nicht „heute“', () => {
+  const start = { savings_plan_name: 'Probe', new_amount: '180' };
+  const current = { symbol: 'IUSQ', currency: 'EUR', current_amount: 250, plan_status: 'active' };
+  const text = toolCard('tool_set_savings_plan', start, { split: false, planned_from: '2027-05-01', previous_amount: 200, effective: { valid_from: '2027-05-01' } }, current);
+  assert.match(text, /200,00\s€ \(geplant\) → 180,00\s€/);
+  assert.match(text, /01\.05\.2027/);
+  assert.ok(!/heute|250,00|alte Zahlung/.test(text), text);
+  const usual = toolCard('tool_set_savings_plan', start, { split: true, effective: { valid_from: '2026-12-02' } }, current);
+  assert.match(usual, /250,00\s€ → 180,00\s€ \(ab heute/);
+  assert.match(usual, /alte Zahlung endet/);
 });
 
 test('Gleiche Karte nach Anpassen: Hinweis unter dem Bild und im Text, nur fuer den Fragenden', () => {
@@ -443,4 +564,29 @@ test('Gleiche Karte nach Anpassen: Hinweis unter dem Bild und im Text, nur fuer 
     assert.deepEqual(compose(sum('book'), null, u).owner, compose(sum('book'), null, { r: {} }).owner);
     assert.ok(!compose(sum('book'), null, u).owner.caption.includes('Unverändert'));
   }
+});
+
+// Bank-Zettel: gesendet ist nur, was Telegram mit einer message_id angenommen hat; der Knoten rechnet, das Modell bekommt die Zahlen
+test('Bank-Zettel: nicht zugestellte Nachrichten gelten nicht als gesendet', () => {
+  const dir = path.join(ROOT, 'packages', 'finance', 'workflows');
+  const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-agent.finance.tool_send_bank_todos.json'))), 'utf8'));
+  const js = wf.nodes.find((n) => n.name === 'Return sent').parameters.jsCode;
+  const run = (items) => new Function('$input', js)({ all: () => items.map((json) => ({ json })) });
+  const ok = { ok: true, result: { message_id: 7 } }, bad = { error: 'Bad Request' };
+  const all = run([ok, ok]), some = run([ok, bad, ok]), none = run([bad, bad]);
+  assert.deepEqual([all, some, none].map((r) => r.length), [1, 1, 1]);
+  assert.deepEqual([all, some, none].map((r) => r[0].json.sent), [true, true, false]);
+  assert.match(all[0].json.note, /already sent/);
+  assert.match(some[0].json.note, /2 of 3/);
+  assert.match(none[0].json.note, /could not be delivered/);
+});
+
+test('Preis je Stueck unter 1: bis drei zaehlende Stellen, sonst wie jeder Betrag', () => {
+  const line = (value, unit) => compose(sum('book', { lines: [Object.assign({ label: 'zz.label.a', kind: 'money', value, currency: 'EUR' }, unit ? { unit: true } : {})] })).owner.parts.join('\n').replace(/\u00a0/g, ' ');
+  assert.match(line(0.00412, true), /0,00412 €/);
+  assert.match(line(0.0040000, true), /0,004 €/);
+  assert.match(line(0.5, true), /0,50 €/);
+  assert.match(line(12.4, true), /12,40 €/);
+  assert.match(line(0, true), /0,00 €/);
+  assert.match(line(0.00412, false), /0,00 €/);
 });

@@ -21,10 +21,9 @@
 --     status = 'unknown'|'completed'|'skipped' (Tri-State der <pkg>.onboarding_state-Zeile, 1:1).
 --
 --   D10 / Auth: SECURITY DEFINER (owned by postgres, der SELECT auf agent + jedes Paket-Schema hat) =
---   das publizierte Menue-Lesefenster. EXECUTE bekommt nur core_ro (der Core-Host-Lesepfad des Menue-Subs,
---   der unter __CRED_POSTGRES_CORE_RO__ laeuft), gegrantet am Rollen-Ort packages/core/db/util/util_create_core_ro.sql,
---   nicht in fn_provision_package_roles (das ist der <pkg>_rw/_ro-Pfad fuer fn_onboarding_status). Diese R__
---   re-REVOKEt PUBLIC bei jedem Apply und wuerde einen hier gesetzten Grant sonst loeschen.
+--   das publizierte Menue-Lesefenster. Gerufen nur mit der Haupt-Credential (Menue-Sub, core.fn_get_next_step,
+--   Crons); core_ro ist gesperrt (packages/core/db/util/util_create_core_ro.sql), weil die Person an der uebergebenen
+--   chat_id haengt. Die Paket-Rollen lesen core.fn_onboarding_status.
 --   search_path auf pg_catalog gepinnt, alle Refs voll-qualifiziert (CVE-2018-1058). Das Suffix
 --   '.onboarding_state' ist ein Literal (nie 2. %I), der Paketname kommt ausschliesslich aus
 --   core.package_registry (kein Caller-Input) + Regex-Guard + to_regclass-Guard -> die Leseoberflaeche ist
@@ -44,7 +43,7 @@
 --   kein neuer Grant; nie LLM). v_pid NULL (unaufgeloest / no chat_id) -> alle per_user-Sektionen 'unknown'
 --   (sicher: jeder taps sein eigenes Onboarding, nie das eines anderen). household-Pakete (finance) unveraendert.
 --   STABLE (kein Write).
---   Tests: tests/db/core/test_fn_onboarding_overview.sql + test_role_permissions.sql (core_ro EXECUTE).
+--   Tests: tests/db/core/test_fn_onboarding_overview.sql + test_core_ro_deny_acl.sql.
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_onboarding_overview(p_chat_id text DEFAULT NULL)
 RETURNS jsonb
@@ -126,6 +125,5 @@ BEGIN
 END;
 $$;
 
--- Kein PUBLIC-EXECUTE auf dem Menue-Lesefenster; der Grant an core_ro lebt am Rollen-Ort
--- (packages/core/db/util/util_create_core_ro.sql, laeuft nach dieser R__), nicht hier.
+-- Kein PUBLIC-EXECUTE auf dem Menue-Lesefenster, auch nicht fuer core_ro (REVOKE in packages/core/db/util/util_create_core_ro.sql).
 REVOKE ALL ON FUNCTION core.fn_onboarding_overview(text) FROM public;

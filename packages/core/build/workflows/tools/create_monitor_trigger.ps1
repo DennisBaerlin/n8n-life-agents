@@ -99,13 +99,15 @@ function Build-CreateMonitorTrigger {
     params: { op: (s.comparator === 'lte' ? '<=' : '>='), value: s.threshold_value, unit: unit(s.expected_unit) } });
   if (s.trigger_type === 'drawdown') L.push({ label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_drawdown',
     params: { pct: s.drawdown_pct } });
-  for (const l of ($('Dry run').item.json.r.card_lines || [])) L.push(l);
+  const own = $('Dry run').item.json.r.card_lines || [];   // drawdown: Hoechststand; date und recurring_info: Uhrzeit-Fenster
+  if (s.trigger_type === 'drawdown') L.push(...own);
   if (s.trigger_type === 'date') L.push(Number(s.warn_days_before) > 0
     ? { label: 'core.label.due', kind: 'tpl', value: 'core.tpl.monitor_due_warn',
         params: { date: { kind: 'date', value: p.due_resolved }, days: s.warn_days_before } }
     : { label: 'core.label.due', kind: 'date', value: p.due_resolved });
-  L.push(Object.assign({ label: 'core.label.check_interval' }, every(s.check_interval)));
+  if (s.trigger_type !== 'date') L.push(Object.assign({ label: 'core.label.check_interval' }, every(s.check_interval)));   // ein Termin hat keinen Rhythmus
   if (p.first_resolved) L.push({ label: 'core.label.first_check', kind: 'date', value: p.first_resolved });
+  if (s.trigger_type !== 'drawdown') L.push(...own);
   if (prop) L.push({ label: 'core.label.reason', kind: 'text', value: cut(s.proposal_reason) });
   if (!(prop && m === 'none')) L.push({ label: 'core.label.source', kind: 'key', value: methodKey, fallback: m });
   if (m === 'web_search') L.push({ label: 'core.label.prompt_start', kind: 'text', value: '"' + cut(s.acquisition_prompt) + '"' });
@@ -124,7 +126,8 @@ function Build-CreateMonitorTrigger {
   }
   const same = String(s.action_note || '').trim().toLowerCase() === String(s.label || '').trim().toLowerCase();
   if (!(prop && same)) L.push({ label: 'core.label.action_on_fire', kind: 'text', value: s.action_note });
-  L.push({ kind: 'note', value: (prop ? 'core.note.monitor_proposal' : 'core.note.monitor_full_text') });
+  if (prop) L.push({ kind: 'note', value: 'core.note.monitor_proposal' });
+  else if (String(s.acquisition_prompt || '').length > 200 || String(s.acquisition_sql || '').length > 200) L.push({ kind: 'note', value: 'core.note.monitor_full_text' });
   return L;
 })()
 '@

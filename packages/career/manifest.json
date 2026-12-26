@@ -84,7 +84,10 @@
       "review_fn": "career.fn_advisor_review",
       "advisor_agent": "agent.career_advisor",
       "plan_step": true,
-      "plan_validate_fn": "career.fn_validate_career_planning"
+      "plan_validate_fn": "career.fn_validate_career_planning",
+      "stages": [
+        { "key": "plan", "sections": ["situation", "targets", "path"] }
+      ]
     }
   },
   "protected_contexts": [

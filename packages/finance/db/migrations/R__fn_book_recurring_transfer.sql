@@ -29,7 +29,7 @@ DECLARE
     v_rp_id    INT  := (p->>'recurring_payment_id')::int;
     v_due      DATE := (p->>'due_date')::date;
     v_date     DATE;
-    v_override NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    v_override NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_from     INT;
     v_to       INT;
     v_amount   NUMERIC;
@@ -158,6 +158,6 @@ BEGIN
     RETURNING id INTO v_credit_id;
 
     RETURN jsonb_build_object('ok', true, 'debit_tx_id', v_debit_id, 'credit_tx_id', v_credit_id, 'fx_rate', v_fx,
-        'amount', sign(v_amount) * v_mag, 'plan_amount', v_amount, 'effective', v_dates->'resolved');
+        'amount', sign(v_amount) * v_mag, 'plan_amount', v_amount, 'effective', (v_nums->'resolved') || (v_dates->'resolved'));
 END;
 $$;

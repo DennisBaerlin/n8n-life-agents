@@ -113,6 +113,9 @@ BEGIN
         INTO v_stock, v_coin FROM jsonb_array_elements(v_pos->'positions') x;
         v_stock := v_stock OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_pos->'open_items') o WHERE o->>'isin' IS NOT NULL);
         v_coin  := v_coin OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_pos->'open_items') o WHERE o->>'isin' IS NULL AND o->>'symbol' IS NOT NULL);
+        -- ohne Frage Weggelassenes traegt der Nutzer von Hand nach, dafuer braucht es das Depot
+        v_stock := v_stock OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_pos->'notes') n WHERE n->>'type' = 'left_out' AND n->>'isin' IS NOT NULL);
+        v_coin  := v_coin OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_pos->'notes') n WHERE n->>'type' = 'left_out' AND n->>'isin' IS NULL AND n->>'symbol' IS NOT NULL);
         IF v_stock AND NOT EXISTS (SELECT 1 FROM finance.accounts d WHERE d.settlement_account_id = v_acct.id AND d.status = 'active' AND d.account_type::text = 'stocks_depot') THEN
             RETURN v_base || jsonb_build_object('phase', 'depot',
                 'say', 'Create the depot with tool_create_account using card.params verbatim. Afterwards call tool_import_setup.',

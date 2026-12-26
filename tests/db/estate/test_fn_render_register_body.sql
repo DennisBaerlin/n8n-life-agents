@@ -67,4 +67,70 @@ BEGIN
   RAISE NOTICE 'PASS [Konten: Zeichen + Kontoart je Sprache]';
 END $$;
 
+-- ---------- Vollstaendig und geschwaerzt: jede neue Angabe in beiden Fassungen (p_mask false/true) ----------
+DO $$
+DECLARE
+  v_full TEXT; v_mask TEXT; v_fail TEXT[] := '{}'; v_sp BIGINT; c RECORD;
+BEGIN
+  INSERT INTO agent.persons (person_id, full_name, role) VALUES ('hans', 'Hans Beispiel', 'partner') ON CONFLICT (person_id) DO NOTHING;
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('estate.enum.contact_role.notary', 'de', 'ROLLE-NOTAR', 'estate'), ('estate.enum.contract_category.telecom', 'de', 'ART-TELEFON', 'estate'),
+    ('estate.enum.contract_action.cancel', 'de', 'AKTION-KUENDIGEN', 'estate'), ('estate.enum.digital_category.email', 'de', 'ART-MAIL', 'estate'),
+    ('estate.enum.digital_action.delete', 'de', 'AKTION-LOESCHEN', 'estate'), ('estate.enum.legacy_status.not_configured', 'de', 'NACHLASS-AUS', 'estate'),
+    ('estate.enum.storage_kind.bank_deposit_box', 'de', 'ART-SCHLIESSFACH', 'estate'), ('estate.enum.burial_type.seebestattung', 'de', 'ART-SEE', 'estate'),
+    ('estate.enum.doc_form.privat', 'de', 'FORM-PRIVAT', 'estate'), ('estate.enum.health_insurance_type.gkv', 'de', 'KV-GESETZLICH', 'estate'),
+    ('finance.enum.ownership.joint_or', 'de', 'KONTO-ODER', 'finance'), ('finance.enum.insurance_type.life', 'de', 'POLICE-LEBEN', 'finance')
+  ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
+
+  INSERT INTO estate.storage_places (name, kind, location, notes) VALUES ('Fach Nord', 'bank_deposit_box', 'Filiale Nord', 'NOTIZ-FUNDSTELLE') RETURNING id INTO v_sp;
+  INSERT INTO estate.directives (owner_person_id, doc_type, doc_status, form, storage_place_id, location_note, notes)
+  VALUES ('hans', 'erbvertrag', 'exists', 'privat', v_sp, 'zweites Regal', 'NOTIZ-DOKUMENT');
+  INSERT INTO estate.directives (owner_person_id, doc_type, doc_status, form, registry, location_note, authorized_person)
+  VALUES ('hans', 'testament', 'does_not_exist', 'notariell', 'ztr', 'ALTER-ORT', 'ALTER-BEVOLLMAECHTIGTER');
+  INSERT INTO estate.provider_contracts (owner_person_id, category, provider, customer_no, contract_no, death_action, notes)
+  VALUES ('hans', 'telecom', 'Funkhaus', 'KD-4711', 'VT-0815', 'cancel', 'NOTIZ-VERTRAG');
+  INSERT INTO estate.digital_accounts (owner_person_id, category, provider, username, desired_action, legacy_contact_status, notes)
+  VALUES ('hans', 'email', 'Mailhaus', 'hans@example.org', 'delete', 'not_configured', 'NOTIZ-DIGITAL');
+  INSERT INTO estate.contacts (role, name, address, notes) VALUES ('notary', 'Notariat Linde', 'Lindenweg 1', 'NOTIZ-KONTAKT');
+  INSERT INTO estate.special_assets (owner_person_id, asset_type, description, notes) VALUES ('hans', 'pet', 'Katze Mimi', 'NOTIZ-SONDERFALL');
+  INSERT INTO estate.funeral_preferences (person_id, burial_type) VALUES ('hans', 'seebestattung');
+  -- Kasse ohne Art (gkv/pkv nicht bekannt)
+  INSERT INTO estate.person_records (person_id, health_insurance_name, health_insurance_no, notes) VALUES ('hans', 'Kasse Nord', 'K123456789', 'NOTIZ-PERSON');
+  UPDATE estate.person_records SET health_insurance_type = 'gkv' WHERE person_id = 'erika';
+  UPDATE estate.system_profile SET notes = 'NOTIZ-SYSTEM';
+  INSERT INTO finance.accounts (name, account_type, currency, status, account_number, ownership, owner_person_id)
+  VALUES ('Konto Hans', 'cash', 'EUR', 'active', 'DE00999', 'joint_or', 'hans');
+  INSERT INTO finance.insurances (name, insurance_company, valid_from, insurance_type, policy_number, policyholder_person_id)
+  VALUES ('Police Hans', 'Eichenversicherung', CURRENT_DATE, 'life', 'PN-5566', 'hans');
+
+  v_full := estate.fn_render_register_body(false, 'de');
+  v_mask := estate.fn_render_register_body(true, 'de');
+  FOR c IN SELECT * FROM (VALUES
+      -- Text, in der vollen Mappe, in der geschwaerzten
+      ('NOTIZ-FUNDSTELLE', true, false), ('NOTIZ-DOKUMENT', true, false), ('NOTIZ-VERTRAG', true, false), ('NOTIZ-DIGITAL', true, false),
+      ('NOTIZ-KONTAKT', true, false), ('NOTIZ-SONDERFALL', true, false), ('NOTIZ-PERSON', true, false), ('NOTIZ-SYSTEM', true, false),
+      ('Lindenweg 1', true, false), ('zweites Regal', true, false), ('estate.register.location: Fach Nord', true, true),
+      ('Police Hans (POLICE-LEBEN, Eichenversicherung, Hans Beispiel)', true, false), ('Police Hans (POLICE-LEBEN, Eichenversicherung)', false, true),
+      ('DE00999', true, false), ('K123456789', true, false), ('Kasse Nord', true, true),
+      ('KD-4711', true, true), ('VT-0815', true, true), ('PN-5566', true, true), ('hans@example.org', true, true),
+      ('ROLLE-NOTAR', true, true), ('ART-TELEFON', true, true), ('AKTION-KUENDIGEN', true, true), ('ART-MAIL', true, true),
+      ('AKTION-LOESCHEN', true, true), ('NACHLASS-AUS', true, true), ('ART-SCHLIESSFACH', true, true), ('ART-SEE', true, true),
+      ('FORM-PRIVAT', true, true), ('KV-GESETZLICH', true, true), ('KONTO-ODER', true, true),
+      -- "gibt es nicht" ohne alten Ort, Form, Register, Bevollmaechtigten
+      ('ALTER-ORT', false, false), ('ALTER-BEVOLLMAECHTIGTER', false, false), ('ZTR', false, false), ('notariell', false, false),
+      -- keine Rohwerte
+      ('joint_or', false, false), ('not_configured', false, false), ('bank_deposit_box', false, false)
+    ) AS x(txt, in_full, in_mask) LOOP
+    IF (position(c.txt IN v_full) > 0) IS DISTINCT FROM c.in_full THEN v_fail := v_fail || ('voll ' || c.txt); END IF;
+    IF (position(c.txt IN v_mask) > 0) IS DISTINCT FROM c.in_mask THEN v_fail := v_fail || ('geschwaerzt ' || c.txt); END IF;
+  END LOOP;
+  IF v_full !~ 'Konto Hans[^\n]*Hans Beispiel' THEN v_fail := v_fail || 'voll: Person am Konto'::text; END IF;
+  IF v_mask ~ 'Konto Hans[^\n]*Hans Beispiel' THEN v_fail := v_fail || 'geschwaerzt: Person am Konto'::text; END IF;
+  -- Fehlende Felder einer Police mit Bezeichnung statt Spaltennamen
+  IF v_full ~ '(claim_deadline_hours|has_transmortal_poa|policy_number|insurance_type)[,) ]' THEN v_fail := v_fail || 'Luecken: Spaltenname'::text; END IF;
+  IF cardinality(v_fail) > 0 THEN
+    RAISE EXCEPTION 'FAIL [voll/geschwaerzt] (% Faelle): %', cardinality(v_fail), array_to_string(v_fail, ' | '); END IF;
+  RAISE NOTICE 'PASS [Angaben und Notizen voll, geschwaerzt ohne Notizen, Anschrift, Konto- und Kassennummer]';
+END $$;
+
 ROLLBACK;

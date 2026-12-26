@@ -13,7 +13,7 @@
 CREATE OR REPLACE FUNCTION finance.fn_book_dividend(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
-    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_account INT;
     v_holding INT;
     v_date    DATE;
@@ -22,8 +22,8 @@ DECLARE
     v_bal     NUMERIC;
     v_dates   JSONB;
 BEGIN
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
-    IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date']), ARRAY['amount']);
+    IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;   -- clone-lint: ok Aufruf des gemeinsamen Lesers, die Ablehnung gibt jede fn selbst zurueck
     p := v_dates->'p';
     IF v_amount IS NULL OR v_amount <= 0 THEN
         RETURN jsonb_build_object('ok', false,

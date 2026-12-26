@@ -6,7 +6,7 @@
 # Waehrung waere ohne alten Wechselkurs keine belastbare Schaetzung, dann fragt der Agent nach. Best-Effort: jeder Fehler -> {ok:false}.
 function Build-FetchHistoricPrice {
     $trig = Build-Trigger @('isin', 'date', 'currency')
-    $js = @'
+    $js = (Get-YahooUnitJs) + @'
 const isin = String($('Start').item.json.isin || '').trim().toUpperCase();
 const day  = String($('Start').item.json.date || '').slice(0, 10);
 const want = String($('Start').item.json.currency || 'EUR').trim().toUpperCase();
@@ -22,14 +22,12 @@ try {
       const c = await this.helpers.httpRequest({ url: 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?period1=' + (end - 7 * 86400) + '&period2=' + end + '&interval=1d', json: true, timeout: 3000 });
       r = c && c.chart && c.chart.result && c.chart.result[0];
     } catch (e) { continue; }
-    let ccy = r && r.meta ? String(r.meta.currency || '') : '';
-    const pence = ccy === 'GBp';
-    if (pence) ccy = 'GBP';
-    if (ccy !== want || !r.timestamp || !r.indicators || !r.indicators.quote || !r.indicators.quote[0]) continue;
+    const unit = yahooUnit(r && r.meta ? String(r.meta.currency || '') : '');
+    if (!unit || unit.ccy !== want || !r.timestamp || !r.indicators || !r.indicators.quote || !r.indicators.quote[0]) continue;
     const close = r.indicators.quote[0].close || [];
     for (let i = close.length - 1; i >= 0; i--) {
       if (r.timestamp[i] < end && Number(close[i]) > 0) {
-        return [{ json: { ok: true, price: pence ? Number(close[i]) / 100 : Number(close[i]), symbol: sym, currency: ccy } }];
+        return [{ json: { ok: true, price: Number(close[i]) / unit.div, symbol: sym, currency: unit.ccy } }];
       }
     }
   }

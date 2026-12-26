@@ -44,6 +44,21 @@ BEGIN
   IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [3 Zukunft]: %', v_r; END IF;
   v_r := finance.fn_set_manual_price(jsonb_build_object('holding_id', v_h));
   IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'missing_required' THEN RAISE EXCEPTION 'FAIL [3 ohne Kurs]: %', v_r; END IF;
+  -- "50.000" heisst 50 oder 50000 -> nachfragen, nichts schreiben; als Zahl oder mit anderer Stellenzahl eindeutig
+  v_r := finance.fn_set_manual_price(jsonb_build_object('holding_id', v_h, 'price', '50.000', 'price_date', (current_date - 9)::text));
+  IF v_r->>'code' IS DISTINCT FROM 'price_ambiguous' OR EXISTS (SELECT 1 FROM finance.market_prices WHERE symbol = 'MPRFOND' AND as_of = current_date - 9) THEN
+    RAISE EXCEPTION 'FAIL [3 Kurs mehrdeutig]: %', v_r; END IF;
+  -- "1.234": der genannte Weg fuer 1,234 wird danach angenommen und gespeichert; ein Zusatz ist unlesbar, der Grund bleibt
+  v_r := finance.fn_set_manual_price(jsonb_build_object('holding_id', v_h, 'price', '1.234', 'price_date', (current_date - 9)::text));
+  IF v_r->>'code' IS DISTINCT FROM 'price_ambiguous' OR v_r->>'reason' NOT LIKE '%1234 or 1.2340%' THEN RAISE EXCEPTION 'FAIL [3 Weg fuer 1,234]: %', v_r; END IF;
+  v_r := finance.fn_set_manual_price(jsonb_build_object('holding_id', v_h, 'price', '1.2340', 'price_date', (current_date - 9)::text));
+  IF (v_r->>'price')::numeric IS DISTINCT FROM 1.234 THEN RAISE EXCEPTION 'FAIL [3 1.2340 angenommen]: %', v_r; END IF;
+  DELETE FROM finance.market_prices WHERE symbol = 'MPRFOND' AND as_of = current_date - 9;
+  v_r := finance.fn_set_manual_price(jsonb_build_object('holding_id', v_h, 'price', 'etwa 1.500'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'reason' IS NULL THEN RAISE EXCEPTION 'FAIL [3 Kurs mit Zusatz ohne Grund]: %', v_r; END IF;
+  IF finance.fn_price_text_ambiguous('{"a":50.000}'::jsonb, 'a') OR finance.fn_price_text_ambiguous('{"a":"0.125"}'::jsonb, 'a')
+     OR finance.fn_price_text_ambiguous('{"a":"50000.00"}'::jsonb, 'a') OR finance.fn_price_text_ambiguous('{"a":"12,400"}'::jsonb, 'a') THEN
+    RAISE EXCEPTION 'FAIL [3 eindeutiger Kurs als mehrdeutig]'; END IF;
 
   -- 4 Alter-Regel: Hand-Kurs nach price_stale_days noch ok, nach manual_rate_stale_days stale; Feed-Kurs wie bisher
   DELETE FROM finance.market_prices WHERE symbol = 'MPRFOND';

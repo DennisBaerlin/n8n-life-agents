@@ -1,6 +1,36 @@
 ﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 
+# Verdrahtung von der Suche der Position bis zum Ausgang der Buchung, gleich fuer Verkauf und Kapitalmassnahme:
+# Find Holding -> Probelauf -> Karte -> Write -> Write ok?. $DoneName = Knoten nach der Buchung, $RejectName = nach ihrer Ablehnung.
+function New-HoldingWriteConnections {
+    param([Parameter(Mandatory)][string]$WriteName, [Parameter(Mandatory)][string]$DoneName, [Parameter(Mandatory)][string]$RejectName)
+    [ordered]@{
+        'Start'                  = @{ main = @( ,@( E 'Find Holding' ) ) }
+        'Find Holding'           = @{ main = @( ,@( E 'Holding found?' ) ) }
+        'Holding found?'         = @{ main = @(
+            @( E 'Dry run' ),
+            @( E 'Holding not found' )
+        ) }
+        'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }
+        'Dry run ok?'            = @{ main = @(
+            @( E 'Build Approval Summary' ),
+            @( E 'Dry run rejected' )
+        ) }
+        'Build Approval Summary' = @{ main = @( ,@( E 'Request Approval' ) ) }
+        'Request Approval'       = @{ main = @( ,@( E 'Approved?' ) ) }
+        'Approved?'              = @{ main = @(
+            @( E $WriteName ),
+            @( E 'Return cancelled' )
+        ) }
+        $WriteName               = @{ main = @( ,@( E 'Write ok?' ) ) }
+        'Write ok?'              = @{ main = @(
+            @( E $DoneName ),
+            @( E $RejectName )
+        ) }
+    }
+}
+
 # --- tool_book_stock_sell ---
 function Build-BookStockSell {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
@@ -43,14 +73,15 @@ function Build-BookStockSell {
     # --- HITL approval gate ---
     # Betraege in der Depot-/Verrechnungs-Waehrung (Find Holding); Datum/Gebuehr/Erloes aus dem Probelauf (effective = von der fn gesetzte Werte, proceeds = fn).
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $G = "`$('Find Holding').item.json.r"
     $E = "`$('Dry run').item.json.r"
     $summary = New-HitlSummary -Kind book -Pos @(1320, 0) -Title 'finance.hitl.book_stock_sell' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.symbol'        "$G.symbol")
         (New-HitlLine 'finance.label.depot'         "$G.depot_label")
         (New-HitlLine 'finance.label.available'     "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$G.available_shares" -Digits -1) })
-        (New-HitlLine 'finance.label.sell'          "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$S.shares" -Digits -1) })
-        (New-HitlLine 'finance.label.price'         "($E.effective.price_per_share || $S.price_per_share)" -Kind money -Currency "$G.currency")
+        (New-HitlLine 'finance.label.sell'          "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$W.shares" -Digits -1) })
+        (New-HitlLine 'finance.label.price'         "($E.effective.price_per_share || $W.price_per_share)" -Kind money -Unit -Currency "$G.currency")
         (New-HitlLine 'finance.label.order_fee'     "$E.effective.order_fee" -Kind money -Currency "$G.currency")
         (New-HitlLine 'finance.label.proceeds_net'  "$E.proceeds" -Kind money -Currency "$G.currency")
         (New-HitlLine 'core.label.date'             "$E.effective.transaction_date" -Kind date)
@@ -101,30 +132,7 @@ function Build-BookStockSell {
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret,
                $stickyDry, $stickyTriggers, $stickyOk)
 
-    $conns = [ordered]@{
-        'Start'                  = @{ main = @( ,@( E 'Find Holding' ) ) }
-        'Find Holding'           = @{ main = @( ,@( E 'Holding found?' ) ) }
-        'Holding found?'         = @{ main = @(
-            @( E 'Dry run' ),
-            @( E 'Holding not found' )
-        ) }
-        'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }
-        'Dry run ok?'            = @{ main = @(
-            @( E 'Build Approval Summary' ),
-            @( E 'Dry run rejected' )
-        ) }
-        'Build Approval Summary' = @{ main = @( ,@( E 'Request Approval' ) ) }
-        'Request Approval'       = @{ main = @( ,@( E 'Approved?' ) ) }
-        'Approved?'              = @{ main = @(
-            @( E 'Create sell (atomic)' ),
-            @( E 'Return cancelled' )
-        ) }
-        'Create sell (atomic)'   = @{ main = @( ,@( E 'Write ok?' ) ) }
-        'Write ok?'              = @{ main = @(
-            @( E 'Return' ),
-            @( E 'Sell rejected' )
-        ) }
-    }
+    $conns = New-HoldingWriteConnections -WriteName 'Create sell (atomic)' -DoneName 'Return' -RejectName 'Sell rejected'
 
     return Build-Workflow 'agent.finance.tool_book_stock_sell' $nodes $conns `
         @{ Category = 'securities' }

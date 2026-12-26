@@ -15,7 +15,7 @@
 --     Pass 2: je Konto an finance.fn_reconcile_account delegieren -> eine Quelle der Reconcile-Logik.
 --             Ein RAISE dort (echte Ausnahme) rollt die ganze TX zurueck.
 --   Eingaben kommen vom Modell -> Form-Guards in Pass 1 als {ok:false} statt Cast-RAISE (Absturz +
---     Owner-Alert): accounts muss ein nicht leeres Array sein, confirmed_balance eine schlichte Zahl,
+--     Owner-Alert): accounts muss ein nicht leeres Array sein, confirmed_balance eine Zahl (Geld-Regel von fn_parse_numeric_or_null),
 --     reconciliation_date ISO oder relativ ("yesterday"; core.fn_resolve_input_dates je Zeile, leer = heute).
 --     effective.accounts = die Liste mit aufgeloestem Stichtag (der Gate-Write mischt sie ueber die Roh-Liste ->
 --     Karte und Abgleich zeigen denselben Tag).
@@ -33,6 +33,7 @@ CREATE OR REPLACE FUNCTION finance.fn_reconcile_accounts(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_acct    JSONB;
+    v_num     NUMERIC;
     v_id      INT;
     v_hit     INT;
     v_one     JSONB;
@@ -51,18 +52,12 @@ BEGIN
 
     -- Pass 1: alles aufloesen + Form pruefen, nichts schreiben.
     FOR v_acct IN SELECT * FROM jsonb_array_elements(p->'accounts') LOOP
-        IF COALESCE(v_acct->>'confirmed_balance', '') !~ '^\s*[+-]?[0-9]+(\.[0-9]+)?\s*$' THEN
-            RETURN jsonb_build_object('ok', false, 'reason', format(
-                'confirmed_balance for %L must be a plain number like 1234.56, got %L',
-                v_acct->>'account_name', v_acct->>'confirmed_balance'));
-        END IF;
-        -- Stichtag je Zeile: ISO oder relativ ("yesterday") -> ISO; leer = heute (Haushalts-Zeitzone).
-        -- Der aufgeloeste Tag geht ueber effective.accounts fest in den Write nach der Karte.
-        v_dates := core.fn_resolve_input_dates(v_acct, ARRAY['reconciliation_date']);
-        IF NOT (v_dates->>'ok')::boolean THEN
-            RETURN v_dates || jsonb_build_object('reason', format('Account %L: %s',
-                v_acct->>'account_name', v_dates->>'reason'));
-        END IF;
+        -- clone-lint: ok nur der Durchlauf wie in der Vorschau, das Lesen der Zeile liegt in fn_reconcile_row
+        -- Saldo und Stichtag der Zeile gelesen (fn_reconcile_row); leerer Stichtag = heute (Haushalts-Zeitzone).
+        -- Beides geht ueber effective.accounts fest in den Write nach der Karte.
+        v_dates := finance.fn_reconcile_row(v_acct);
+        IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
+        v_num := (v_dates->'p'->'confirmed_balance')::numeric;
         SELECT id, hit_count INTO v_id, v_hit
         FROM finance.fn_resolve_account(v_acct->>'account_name');
 
@@ -78,7 +73,7 @@ BEGIN
                 'Account %L is listed more than once; reconcile each account once per batch.', v_acct->>'account_name'));
         END IF;
         -- Herkunft wie Vorschau und Einzel-Abgleich (eine Adresse), vor dem Blocker: ein Angebot traegt den Stichtag
-        v_origin := finance.fn_stated_or_offered(p, (v_acct->>'confirmed_balance')::numeric,
+        v_origin := finance.fn_stated_or_offered(p, v_num,
                         NULLIF(v_dates->'p'->>'reconciliation_date', '')::date,
                         jsonb_build_object('account_id', v_id, 'currency', (SELECT a.currency FROM finance.accounts a WHERE a.id = v_id)),
                         v_acct->>'account_name');
@@ -94,7 +89,7 @@ BEGIN
         v_resolved := v_resolved || jsonb_build_array(jsonb_build_object(
             'account_id',          v_id,
             'account_name',        v_acct->>'account_name',
-            'confirmed_balance',   (v_acct->>'confirmed_balance')::numeric,
+            'confirmed_balance',   v_num,
             'reconciliation_date', v_acct->>'reconciliation_date',
             'notes',               v_acct->>'notes'));
     END LOOP;
@@ -109,7 +104,7 @@ BEGIN
             -- chat_id + user_message weiter: fn_reconcile_account prueft erneut, loest das Angebot ein, setzt value_origin
             SELECT finance.fn_reconcile_account(jsonb_build_object(
                 'account_id',          (v_acct->>'account_id')::int,
-                'confirmed_balance',   (v_acct->>'confirmed_balance')::numeric,
+                'confirmed_balance',   v_acct->'confirmed_balance',
                 'reconciliation_date', v_acct->>'reconciliation_date',
                 'notes',               v_acct->>'notes'
             ) || CASE WHEN p ? 'user_message' THEN jsonb_build_object('user_message', p->>'user_message', 'chat_id', p->>'chat_id')
@@ -131,5 +126,30 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'count', jsonb_array_length(v_results), 'results', v_results,
         'effective', jsonb_build_object('accounts', v_eff));
+END;
+$$;
+
+-- ============================================================
+-- fn_reconcile_row (READ HELPER, Hilfs-fn von fn_reconcile_accounts und fn_reconcile_accounts_preview) -- eine Zeile der Saldo-Liste lesen
+--   Saldo nach der Geld-Regel ("200.000" = 200000, fn_parse_numeric_or_null), Stichtag ISO oder relativ ("yesterday") -> ISO.
+--   Eingabe: p {account_name, confirmed_balance, reconciliation_date?, ...}.
+--   Rueckgabe: {ok:true, p:<Zeile mit JSON-Zahl und ISO-Tag>, resolved} | {ok:false, reason, code?} mit dem Kontonamen.
+--   Tests: tests/db/finance/test_fn_reconcile_accounts.sql, test_money_input_contract.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_reconcile_row(p jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_num   NUMERIC := finance.fn_parse_numeric_or_null(p, 'confirmed_balance', true);
+    v_dates JSONB;
+BEGIN
+    IF v_num IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', format(
+            'confirmed_balance for %L must be a plain number like 1234.56, got %L', p->>'account_name', p->>'confirmed_balance'));
+    END IF;
+    v_dates := core.fn_resolve_input_dates(p || jsonb_build_object('confirmed_balance', v_num), ARRAY['reconciliation_date']);
+    IF NOT (v_dates->>'ok')::boolean THEN
+        RETURN v_dates || jsonb_build_object('reason', format('Account %L: %s', p->>'account_name', v_dates->>'reason'));
+    END IF;
+    RETURN v_dates;
 END;
 $$;

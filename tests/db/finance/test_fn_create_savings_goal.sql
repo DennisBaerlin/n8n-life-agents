@@ -353,16 +353,18 @@ BEGIN
     RAISE EXCEPTION 'FAIL create [C1 Zustand]'; END IF;
   RAISE NOTICE 'PASS create [C1: Startbestand = Ziel auf P2P -> keine Rate, 100 %%, Hinweis gedeckt]';
 
-  -- (C2) 2000 Ziel, 500 schon auf p2p2, Rest 1500 ueber eine Rate vom Giro
+  -- (C2) 2000 Ziel, 500 schon auf p2p2, Rest 1500 ueber eine Rate vom Giro; erste Rate am naechsten Monatsersten (Termine
+  -- vor dem heute genannten Kontostand zaehlten nicht)
   v_r := finance.fn_create_savings_goal(jsonb_build_object('name','__sgc Rad__','target_amount',2000,
-           'target_date','2027-11-30','first_payment_date','2026-12-01','account_id',v_giro,
+           'target_date',(date_trunc('month', core.fn_today()) + interval '13 months' - interval '1 day')::date::text,
+           'first_payment_date',(date_trunc('month', core.fn_today()) + interval '1 month')::date::text,'account_id',v_giro,
            'reserve_account_id',v_p2p2,'already_saved',500));
   IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'monthly_rate')::numeric IS DISTINCT FROM 125
      OR (SELECT target_account_id FROM finance.recurring_payments WHERE id = (v_r->>'recurring_payment_id')::int) IS DISTINCT FROM v_p2p2
      OR (v_r->>'current_amount')::numeric IS DISTINCT FROM 500 OR (v_r->>'months')::int IS DISTINCT FROM 12
      OR v_r->'effective'->>'reserve_currency' IS DISTINCT FROM 'EUR' THEN
-    RAISE EXCEPTION 'FAIL create [C2 teilweise]: % (12 Termine Dez 2026 .. Nov 2027: 1500/12 = 125)', v_r; END IF;
-  RAISE NOTICE 'PASS create [C2: Rate auf dem Rest 1500/11, rp in den Topf]';
+    RAISE EXCEPTION 'FAIL create [C2 teilweise]: % (12 Termine ab dem naechsten Monatsersten: 1500/12 = 125)', v_r; END IF;
+  RAISE NOTICE 'PASS create [C2: Rate auf dem Rest 1500/12, rp in den Topf]';
 
   SELECT count(*) INTO v_cnt0 FROM finance.savings_goals;
   -- (C3)
@@ -609,6 +611,53 @@ BEGIN
   SELECT valid_from INTO v_vf FROM finance.recurring_payments WHERE id = (v_r->>'recurring_payment_id')::int;
   IF v_vf IS DISTINCT FROM T - 4 THEN RAISE EXCEPTION 'FAIL create [Rate ab Topf-Stichtag+1]: valid_from %', v_vf; END IF;
   RAISE NOTICE 'PASS create [Rate zaehlt erst nach dem Startbetrag des Topfs]';
+END $$;
+
+-- ---------- Rate in EUR: Abbuchungskonto in Fremdwaehrung wird abgelehnt; Termine vor dem genannten Kontostand zaehlen nicht ----------
+DO $$
+DECLARE
+  T DATE := core.fn_today();
+  m DATE := date_trunc('month', core.fn_today())::date;
+  v_chf INT; v_giro INT; v_pot INT; v_r JSONB; v_n INT; v_rate NUMERIC; v_g INT; v_goals INT; v_rps INT;
+BEGIN
+  INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
+  INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of) VALUES ('EUR', 'CHF', 0.80, T) ON CONFLICT DO NOTHING;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__srq_chf__', 'cash', 'CHF', 'active') RETURNING id INTO v_chf;
+  v_giro := (finance.fn_create_account(jsonb_build_object('name','__srq_giro__','account_type','cash','opening_balance',9000,'opening_balance_date',T))->>'account_id')::int;
+  v_pot  := (finance.fn_create_account(jsonb_build_object('name','__srq_pot__','account_type','cash','opening_balance',3000,'opening_balance_date',T))->>'account_id')::int;
+  SELECT count(*) INTO v_goals FROM finance.savings_goals;
+  SELECT count(*) INTO v_rps FROM finance.recurring_payments;
+
+  -- W1 Rate von einem CHF-Konto: 200 EUR stuenden dort als 200 CHF
+  v_r := finance.fn_create_savings_goal(jsonb_build_object('name','__srq_w1__','target_amount',2400,'target_date',(m + interval '12 months')::date,
+           'account_id',v_chf,'reserve_account_id',v_pot));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'rate_currency' THEN RAISE EXCEPTION 'FAIL create [W1 CHF-Konto]: %', v_r; END IF;
+  v_r := finance.fn_create_savings_goal(jsonb_build_object('name','__srq_w1b__','kind','emergency_reserve','target_amount',2400,'monthly_savings_rate',100,
+           'account_id',v_chf,'reserve_account_id',v_pot));
+  IF v_r->>'code' IS DISTINCT FROM 'rate_currency' THEN RAISE EXCEPTION 'FAIL create [W1 Notreserve]: %', v_r; END IF;
+  IF (SELECT count(*) FROM finance.savings_goals) <> v_goals OR (SELECT count(*) FROM finance.recurring_payments) <> v_rps THEN
+    RAISE EXCEPTION 'FAIL create [W1 schreibt nichts]'; END IF;
+  -- W2 ohne eigene Rate (gedeckt) stoert die Waehrung des Abbuchungskontos nicht
+  v_r := finance.fn_create_savings_goal(jsonb_build_object('name','__srq_w2__','target_amount',100,'already_saved',100,'target_date',(m + interval '12 months')::date,
+           'account_id',v_chf,'reserve_account_id',v_pot));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL create [W2 gedeckt]: %', v_r; END IF;
+
+  -- W3 erste Rate vor 5 Monaten, Kontostand von heute: geteilt wird durch die Termine, die noch kommen (nicht durch alle seit damals)
+  v_r := finance.fn_create_savings_goal(jsonb_build_object('name','__srq_w3__','target_amount',2000,'target_date',(m + interval '10 months')::date,
+           'account_id',v_giro,'reserve_account_id',v_pot,'first_payment_date',(m - interval '5 months')::date));
+  v_g := (v_r->>'goal_id')::int; v_rate := (v_r->>'monthly_rate')::numeric;
+  SELECT count(*) INTO v_n FROM finance.fn_upcoming_payments(T, (m + interval '10 months')::date) u WHERE u.recurring_payment_id = (v_r->>'recurring_payment_id')::int;
+  IF v_n NOT IN (10, 11) OR v_rate IS DISTINCT FROM CEIL(2000.0 / v_n * 100) / 100 OR (v_r->>'months')::int IS DISTINCT FROM v_n THEN
+    RAISE EXCEPTION 'FAIL create [W3 kommende Termine]: % Termine, %', v_n, v_r - 'card_lines'; END IF;
+  -- 1 EUR mehr Ziel aendert die Rate um 1 EUR / Termine, sie springt nicht
+  v_r := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_g, 'target_amount', 2001));
+  IF abs((v_r->>'new_monthly_rate')::numeric - v_rate) > 0.11 THEN RAISE EXCEPTION 'FAIL create [W3 1 EUR mehr]: % statt etwa %', v_r->>'new_monthly_rate', v_rate; END IF;
+  -- W4 andere Richtung: 200 im Monat genannt -> das Datum liegt am 10. kommenden Termin
+  v_r := finance.fn_create_savings_goal(jsonb_build_object('name','__srq_w4__','target_amount',2000,'monthly_savings_rate',200,
+           'account_id',v_giro,'reserve_account_id',v_pot,'first_payment_date',(m - interval '5 months')::date));
+  SELECT count(*) INTO v_n FROM finance.fn_upcoming_payments(T, (v_r->>'target_date')::date) u WHERE u.recurring_payment_id = (v_r->>'recurring_payment_id')::int;
+  IF v_n <> 10 OR (v_r->>'months')::int IS DISTINCT FROM 10 THEN RAISE EXCEPTION 'FAIL create [W4 Datum aus Rate]: % Termine, %', v_n, v_r - 'card_lines'; END IF;
+  RAISE NOTICE 'PASS create [Rate in EUR, nur kommende Termine]';
 END $$;
 
 ROLLBACK;

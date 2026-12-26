@@ -8,12 +8,13 @@
 --   zurueck, damit das LLM dem Nutzer einen konkreten Hinweis geben kann (separat via settle_loan abloesen).
 --   Korrigierbar (kein RAISE): nicht gefunden / mehrdeutig (code not_found | ambiguous, candidates), bereits
 --   verkauft, sale_price <= 0 oder unlesbar (fn_resolve_numeric_inputs), Erloes-Konto ist Depot- oder Kreditkonto (fn_bookable_account_reason),
---   nicht aufloesbares Datum (code invalid_date) -> {ok:false, reason}.
+--   Verkaufsdatum in der Zukunft (code sale_in_future), nicht aufloesbares Datum (code invalid_date) -> {ok:false, reason}.
 --   Eingabe jsonb: real_estate_name, proceeds_account_id (n8n-resolved), sale_date (optional, leer = heute; auch relativ),
 --   sale_price.
 --   Resolve findet auch sold (p_active_only=FALSE) -> freundliches {ok:false} statt RAISE.
 --   RUECKGABE: {ok:true, real_estate_id, proceeds_tx_id, sale_price, linked_loan_count, linked_loans, note,
---   linked_reserve ({goal_id, name, current_amount} der weiterlaufenden Instandhaltungsruecklage oder null), effective}.
+--   linked_reserve ({goal_id, name, current_amount} der weiterlaufenden Instandhaltungsruecklage oder null),
+--   card_lines (Erloes liegt im bestaetigten Kontostand -> der Stand bleibt, fn_offset_confirmed_trade), effective}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_sell_real_estate(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -21,10 +22,11 @@ DECLARE
     v_name      TEXT := p->>'real_estate_name';
     v_acct      INT  := (p->>'proceeds_account_id')::int;
     v_date      DATE;
-    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p->>'sale_price', false);
+    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p, 'sale_price', true);
     v_resolve   RECORD;
     v_re        finance.real_estate%ROWTYPE;
     v_tx        INT;
+    v_card      JSONB;
     v_loans     JSONB;
     v_cnt       INT;
     v_note      TEXT;
@@ -58,6 +60,11 @@ BEGIN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Property "' || v_re.name || '" is already marked as sold.');
     END IF;
+    IF v_date > core.fn_today() THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'sale_in_future',
+            'reason', 'The sale date ' || v_date || ' lies in the future. Nothing was booked, the property stays as it is until then. '
+                   || 'Tell the user the sale is recorded on the day the money arrives, and offer a reminder for ' || v_date || '.');
+    END IF;
     IF v_price IS NULL OR v_price <= 0 THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Sale price must be a positive number, got ' || COALESCE(v_price::text, 'null') || '.');
@@ -68,11 +75,13 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', v_note);
     END IF;
 
-    -- 1. Verkaufserloes gutschreiben (einbeinig; Saldo via Trigger)
+    -- 1. Verkaufserloes gutschreiben (einbeinig; Saldo via Trigger); schon im bestaetigten Kontostand -> der Stand bleibt
+    PERFORM 1 FROM finance.account_balances WHERE account_id = v_acct FOR UPDATE;
     INSERT INTO finance.transactions
         (account_id, amount, transaction_date, category, description)
     VALUES (v_acct, v_price, v_date, 'other', 'Verkaufserlös ' || v_re.name)
     RETURNING id INTO v_tx;
+    v_card := finance.fn_offset_confirmed_trade(v_tx);
 
     -- 2. Immobilie als verkauft markieren; sale_tx_id = Erloes-Tx (Void dieser Tx setzt zurueck)
     UPDATE finance.real_estate
@@ -108,6 +117,7 @@ BEGIN
     RETURN jsonb_build_object('ok', true,
         'real_estate_id', v_re.id, 'proceeds_tx_id', v_tx, 'sale_price', v_price,
         'linked_loan_count', v_cnt, 'linked_loans', v_loans, 'note', v_note, 'linked_reserve', v_reserve,
-        'effective', (v_dates->'resolved') || jsonb_build_object('sale_date', v_date));
+        'card_lines', COALESCE(v_card, '[]'::jsonb),
+        'effective', (v_nums->'resolved') || (v_dates->'resolved') || jsonb_build_object('sale_date', v_date));
 END;
 $$;

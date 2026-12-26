@@ -15,7 +15,7 @@
 - "Lindenbank Giro의 마지막 거래를 취소해 주세요."
 
 ## 증권 및 투자
-주식/ETF/암호화폐 매수와 매도, 배당금, 적립식 투자.
+주식/ETF/암호화폐 매수와 매도, 배당금, 주식 분할, 적립식 투자.
 - "Testbroker 증권 계좌의 Vanguard FTSE All-World (VWCE) 배당금 12.50유로를 Testbroker Cash 입출금 계좌로 오늘 날짜로 기록해 주세요."
 - "브로커가 오늘 VWCE 적립식 투자를 실행했어요: 주당 113.50유로에 0.44주, 주문 수수료 0유로."
 - "Testbroker 증권 계좌에서 Vanguard FTSE All-World (ISIN IE00BK5BQT80, 종목 VWCE) 10주를 주당 110유로에 매수, 주문 수수료 1유로, 매수일은 오늘이에요."

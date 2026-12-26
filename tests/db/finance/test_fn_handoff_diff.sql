@@ -106,6 +106,12 @@ BEGIN
   w := jsonb_build_object('tool','set_recurring_payment','input', jsonb_build_object('payment_name','__t_hd_uebertrag','amount',600));
   r := finance.fn_handoff_diff_of(w, jsonb_build_array(jsonb_build_object('type','recurring_payment','id',v_rp)));
   IF r IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 Split]: %', r; END IF;
+  -- ein aelteres Soll traegt den Betrag noch als Text: gelesen wie beim Buchen
+  UPDATE finance.recurring_payments SET amount = sign(amount) * 1200 WHERE id IN (SELECT finance.fn_recurring_lineage(v_rp));
+  r := finance.fn_handoff_diff_of(jsonb_set(w, '{input,amount}', '"1.200"'), jsonb_build_array(jsonb_build_object('type','recurring_payment','id',v_rp)));
+  IF r IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 Betrag als Text]: %', r; END IF;
+  r := finance.fn_handoff_diff_of(jsonb_set(w, '{input,amount}', '"1.300,50"'), jsonb_build_array(jsonb_build_object('type','recurring_payment','id',v_rp)));
+  IF (r->0->>'wanted')::numeric IS DISTINCT FROM 1300.50 THEN RAISE EXCEPTION 'FAIL [7 anderer Betrag als Text]: %', r; END IF;
   RAISE NOTICE 'PASS [7 Kette]';
 END $$;
 

@@ -7,10 +7,10 @@ function Build-CloseSavingsGoal {
     $CRED_POSTGRES = $CRED_FINANCE_RW
     $trig = Build-Trigger @('savings_goal_name','outcome','force')
 
-    # tx_count zaehlt wie die fn (Rate-rp ODER savings_goal_id-Tag) -> Soft/Hard-Vorschau korrekt;
+    # Ob das Ziel geloescht oder nur beendet wird und wie viele Buchungen daran haengen, sagt der Probelauf (action, tx_count);
     # current_amount = Reservebestand (savings_goal_progress) fuer den completed-Gate-Hinweis.
     $readGoal = Build-Pg 'Read Goal' @(220, 0) `
-        "=SELECT g.target_amount, g.target_date::text AS target_date, g.status::text AS goal_status, COALESCE((SELECT current_amount FROM finance.savings_goal_progress p WHERE p.id = g.id), 0) AS current_amount, (SELECT COUNT(*)::int FROM finance.transactions t WHERE (g.recurring_payment_id IS NOT NULL AND t.recurring_payment_id = g.recurring_payment_id) OR t.savings_goal_id = g.id) AS tx_count FROM finance.savings_goals g WHERE g.name ILIKE ((`$1::jsonb)->>'savings_goal_name') LIMIT 1;" `
+        "=SELECT g.target_amount, g.target_date::text AS target_date, g.status::text AS goal_status, COALESCE((SELECT current_amount FROM finance.savings_goal_progress p WHERE p.id = g.id), 0) AS current_amount FROM finance.savings_goals g WHERE g.name ILIKE ((`$1::jsonb)->>'savings_goal_name') LIMIT 1;" `
         ([ordered]@{ savings_goal_name = '$(''Start'').item.json.savings_goal_name' })
     # Unbekannter Name -> Tool-Fehler statt stillem Ende (New-RequiredRowGate).
     $found = New-RequiredRowGate -Read $readGoal -KeyField 'goal_status' -IfName 'Savings Goal found?' -ErrName 'Savings Goal not found' `
@@ -31,16 +31,18 @@ function Build-CloseSavingsGoal {
     # Zielbetrag/Reservebestand (EUR-Konvention), Zieldatum ISO aus dem SELECT.
     $S = "`$('Start').item.json"
     $G = "`$('Read Goal').item.json"
+    $Y = "`$('Dry run').item.json.r"
+    $kept = "($Y.action === 'closed')"
     $done = "(($S.outcome || 'cancelled') === 'completed')"
-    $titleVal = New-HitlValue -Kind key -Value "($done ? 'finance.hitl.close_savings_goal_completed' : ($G.tx_count > 0 ? 'finance.hitl.close_savings_goal_cancelled' : 'finance.hitl.close_savings_goal_deleted'))"
-    $noteKey = "($done ? ($G.current_amount > 0.01 ? 'finance.note.close_goal_reserve_left' : 'finance.note.close_goal_done') : ($G.tx_count > 0 ? 'finance.note.close_goal_cancel' : 'finance.note.close_goal_delete'))"
-    $summary = New-HitlSummary -KindExpr "(($done || $G.tx_count > 0) ? 'end' : 'delete')" -Pos @(1100, 0) -Title 'finance.hitl.close_savings_goal' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
+    $titleVal = New-HitlValue -Kind key -Value "($done ? 'finance.hitl.close_savings_goal_completed' : ($kept ? 'finance.hitl.close_savings_goal_cancelled' : 'finance.hitl.close_savings_goal_deleted'))"
+    $noteKey = "($done ? ($G.current_amount > 0.01 ? 'finance.note.close_goal_reserve_left' : 'finance.note.close_goal_done') : ($kept ? 'finance.note.close_goal_cancel' : 'finance.note.close_goal_delete'))"
+    $summary = New-HitlSummary -KindExpr "(($done || $kept) ? 'end' : 'delete')" -Pos @(1100, 0) -Title 'finance.hitl.close_savings_goal' -LinesExpr $wg.CardLinesExpr -TitleParams @{ title = $titleVal } -Lines @(
         (New-HitlLine 'finance.label.savings_goal'    "$S.savings_goal_name")
         (New-HitlLine 'finance.label.target_amount'   "$G.target_amount" -Kind money -EurByModel)
         (New-HitlLine 'finance.label.target_date'     "$G.target_date" -Kind date)
         (New-HitlLine 'core.label.status'             "$G.goal_status" -Kind enum -Enum 'finance.enum.status')
         (New-HitlLine 'finance.label.reserve_balance' "$G.current_amount" -Kind money -EurByModel)
-        (New-HitlLine 'finance.label.booked_movements' "$G.tx_count")
+        (New-HitlLine 'finance.label.booked_movements' "$Y.tx_count")
         (New-HitlNote -KeyExpr $noteKey)
     )
 
@@ -66,7 +68,7 @@ function Build-CloseSavingsGoal {
 
     $stickyFn = Build-Sticky 'fn_close_savings_goal: outcome + Hard-DELETE vs. Soft-Close' @(1760, -300) `
         'WS-B Stufe 3: erreicht != ausgegeben' `
-        'outcome=completed (ERFÜLLT): nur wenn Reserve ~0 (savings_goal_progress.current_amount) ODER force=true -> sonst {ok:false} (kein Auto-Freigeben). outcome=cancelled (Default, ABGEBROCHEN): Zuordnungen frei. Smart-Close-Guard: tx_count (Rate-rp ODER savings_goal_id-Tag) entscheidet Hard vs. Soft. tx_count=0: Hard-DELETE finance.savings_goals (Reserve-Journal CASCADE; tags/plans SET NULL) dann ggf. recurring_payments; action=deleted. tx_count>0: Soft-Close — goal.status=outcome; RP paused + valid_to=heute; bei cancelled zusätzlich transactions.savings_goal_id + savings_plans.savings_goal_id SET NULL (reassignbar, Historie bleibt; Journal append-only, vom status-Filter entkoppelt); action=closed. Bestand (depot_holdings) bleibt IMMER (RESTRICT). RAISE bei nicht gefunden/mehrdeutig (nicht gefunden fängt vorher das Found?-Gate des Tools).' 260 520
+        'outcome=completed (ERFÜLLT): nur wenn Reserve ~0 (savings_goal_progress.current_amount) ODER force=true -> sonst {ok:false} (kein Auto-Freigeben). outcome=cancelled (Default, ABGEBROCHEN): Zuordnungen frei. Smart-Close-Guard: tx_count (Rate-rp ODER savings_goal_id-Tag) entscheidet Hard vs. Soft. Die Rate endet in beiden Fällen heute; lief sie noch, meldet card_lines den Dauerauftrag bei der Bank. tx_count=0: Hard-DELETE finance.savings_goals (Reserve-Journal CASCADE; tags/plans SET NULL) dann ggf. recurring_payments; action=deleted. tx_count>0: Soft-Close — goal.status=outcome; bei cancelled zusätzlich transactions.savings_goal_id + savings_plans.savings_goal_id SET NULL (reassignbar, Historie bleibt; Journal append-only, vom status-Filter entkoppelt); action=closed. Bestand (depot_holdings) bleibt IMMER (RESTRICT). RAISE bei nicht gefunden/mehrdeutig (nicht gefunden fängt vorher das Found?-Gate des Tools).' 260 520
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(440, -220) `
         'core.fn_dry_run (DB ist das Gesetz)' `

@@ -59,7 +59,8 @@ DROP VIEW IF EXISTS finance.balance_drift_check CASCADE;
 CREATE VIEW finance.active_recurring_payments AS
 SELECT *,
        finance.fn_recurring_last_valid_day(id) AS last_valid_day,  -- inklusives Ende der Kette; valid_to ist exklusiv und je Glied
-       finance.fn_schedule_label(schedule_unit, schedule_interval, schedule_day_of_month, schedule_days_of_month) AS rhythm
+       finance.fn_schedule_label(schedule_unit, schedule_interval, schedule_day_of_month, schedule_days_of_month) AS rhythm,
+       finance.fn_recurring_planned_text(id, current_date) AS planned_changes   -- schon gespeicherte spaetere Betraege
 FROM finance.recurring_payments
 WHERE status = 'active'
   AND valid_from <= current_date
@@ -142,7 +143,8 @@ SELECT
     (finance.fn_loan_projected_payoff(l.id, current_date)).interest_total AS interest_remaining_projected,
     finance.fn_account_label(la.emoji, la.account_type, la.name) AS loan_account_label,
     -- Anzeige des Kredits: Zeichen seines Kreditkontos + Kreditname (wie die Mini-App, fn_app_account_value)
-    finance.fn_account_label(la.emoji, la.account_type, l.name) AS label
+    finance.fn_account_label(la.emoji, la.account_type, l.name) AS label,
+    finance.fn_recurring_planned_text(l.recurring_payment_id, current_date) AS planned_changes   -- schon gespeicherte spaetere Raten
 FROM finance.loans l
 LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(l.recurring_payment_id, current_date)
 LEFT JOIN LATERAL (
@@ -295,7 +297,10 @@ FROM classed c;
 CREATE VIEW finance.monthly_cashflow_overview AS
 SELECT id, name, amount, schedule_interval, schedule_unit, schedule_days_of_month, monthly_equivalent, account_id, account_name,
        status, valid_from, valid_to, currency, monthly_equivalent_eur, last_valid_day,
-       target_account_id, cashflow_class, income_eur, consumption_eur, principal_eur, saving_eur, fx_gap, starts_on, account_label
+       target_account_id, cashflow_class, income_eur, consumption_eur, principal_eur, saving_eur, fx_gap, starts_on, account_label,
+       -- Jahresbetrag aus dem Betrag je Ausfuehrung, nie Monatswert mal 12 (Rundung)
+       finance.fn_to_eur(finance.fn_annual_equivalent(amount, schedule_interval, schedule_unit,
+                                                      COALESCE(cardinality(schedule_days_of_month), 1)), currency) AS annual_equivalent_eur
 FROM finance.recurring_cashflow_classified
 WHERE cashflow_class <> 'transfer';
 
@@ -404,10 +409,16 @@ WITH share AS (
     -- Tag-Term + Journal-Term je Ziel aus der einen Quelle savings_goal_account_share (EUR je Zeile, Live-Semantik).
     -- Der Marktwert eines Depots ist nur Deckel/Deckung (depot_reserve_status), nie der Fortschritt -> eine
     -- Kurs-Explosion blaeht current_amount nicht auf.
-    -- manual = Hand-Zuordnungen (Startbestand), aus dem Spartempo herausgerechnet.
-    SELECT goal_id, sum(share_eur) AS saved, sum(manual_eur) AS manual, bool_or(has_fx_gap) AS fx_gap
-    FROM finance.savings_goal_account_share
-    GROUP BY goal_id
+    -- manual = Hand-Zuordnungen (Startbestand), aus dem Spartempo herausgerechnet. Eine manual-Zeile mit source_tx_id ist eine
+    -- echte Buchung, die fn_close_savings_goal beim Abbrechen festhielt: nach dem Wieder-Oeffnen bleibt sie Spartempo. In
+    -- manual_eur steht sie weiter, fn_savings_goal_expected braucht sie dort.
+    SELECT s.goal_id, sum(s.share_eur) AS saved,
+           sum(s.manual_eur) - COALESCE((SELECT sum(finance.fn_to_eur(e.delta_native, e.currency, e.value_date))
+                                           FROM finance.savings_goal_reserve_entries e
+                                          WHERE e.savings_goal_id = s.goal_id AND e.kind = 'manual' AND e.source_tx_id IS NOT NULL), 0) AS manual,
+           bool_or(s.has_fx_gap) AS fx_gap
+    FROM finance.savings_goal_account_share s
+    GROUP BY s.goal_id
 ),
 -- saved = aktueller Reserve-Stand (Tags + Journal). Eine Quelle fuer alle Erkenntnis-Fakten unten (sonst driften
 -- current_amount und progress/pace auseinander).
@@ -481,10 +492,13 @@ SELECT
                     / GREATEST(1, (current_date - b.created_at::date)::numeric / finance.fn_days_per_month()))
                  * finance.fn_days_per_month())::int) * interval '1 day')::date
          ELSE NULL END                                  AS projected_completion_date,
-    -- noetige Nachhol-Rate, um das Zieldatum zu halten; NULL wenn Zieldatum nicht in der Zukunft oder gedeckt
+    -- noetige Nachhol-Rate pro Monat, um das Zieldatum zu halten; NULL wenn Zieldatum nicht in der Zukunft oder gedeckt. Bei
+    -- monatlicher Rate geteilt durch die Raten, die bis dahin noch abgehen, sonst durch die Kalendermonate (aufgerundet)
     CASE WHEN b.target_date > current_date AND b.target_amount - b.saved > 0 AND b.measurable
          THEN round((b.target_amount - b.saved)
-                    / GREATEST(1, ceil((b.target_date - current_date)::numeric / finance.fn_days_per_month())), 2)
+                    / COALESCE((SELECT NULLIF(finance.fn_savings_goal_open_rates(rp.id, b.target_date, current_date - 9), 0) FROM finance.recurring_payments rp
+                                 WHERE rp.id = b.recurring_payment_id AND rp.schedule_unit = 'month' AND rp.schedule_interval = 1 AND rp.schedule_days_of_month IS NULL),
+                               GREATEST(1, ceil((b.target_date - current_date)::numeric / finance.fn_days_per_month()))), 2)
          ELSE NULL END                                  AS required_catchup_rate,
     b.recurring_payment_id,
     b.beneficiary_person_id,
@@ -672,13 +686,14 @@ LEFT JOIN core.fn_household_persons() pp ON pp.person_id = p.owner_person_id;
 
 -- ============================================================
 -- VIEW: Currently active insurances
--- Filters to active, not yet ended insurances and joins the debit account name.
+-- Filters to insurances whose cover still runs and joins the debit account name: aktiv und nicht beendet, oder gekuendigt
+-- mit einem Ende, das noch nicht erreicht ist (bis dahin gilt der Schutz und der Beitrag laeuft).
 -- Eine Quelle: Beitrag je Abbuchung, Rhythmus, Tag und Konto aus dem heute gueltigen Glied der
 -- Beitrags-Kette, das Vertragsende (valid_to, exklusiv) vom Kopf der Kette. annual_premium/monthly_equivalent sind
 -- abgeleitet (fn_annual_equivalent bzw. rp.monthly_equivalent; Spaltennamen consumer-stabil, positiv). Ohne
 -- Beitrags-Kette (beitragsfreie Police) sind die Beitrags-Spalten NULL.
 -- Bewusst kein Filter auf valid_from: ohne genannten Vertragsbeginn steht dort die erste Abbuchung,
--- beim Erfassen meist die naechste. Aktiv = Status aktiv und nicht beendet. Bei uns anders als active_recurring_payments:
+-- beim Erfassen meist die naechste. Bei uns anders als active_recurring_payments:
 -- dort entscheidet der Start, ob gerade gezahlt wird, hier nur, ob der Vertrag existiert (Cashflow liest die Beitrags-rp).
 -- ============================================================
 CREATE VIEW finance.active_insurances AS
@@ -711,8 +726,10 @@ LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(
 LEFT JOIN finance.recurring_payments hd ON hd.id = i.recurring_payment_id
 LEFT JOIN finance.accounts a ON a.id = rc.account_id
 LEFT JOIN core.fn_household_persons() ip ON ip.person_id = i.policyholder_person_id
-WHERE i.status = 'active'
-  AND (hd.valid_to IS NULL OR hd.valid_to > current_date);
+WHERE COALESCE(finance.fn_recurring_last_valid_day(i.recurring_payment_id), CASE WHEN i.status = 'active' THEN current_date END) >= current_date
+  -- vor der ersten Abbuchung gekuendigt: nur leere Glieder [x,x), ihr letzter Tag x-1 liegt in der Zukunft, Schutz gab es nie
+  AND (i.status = 'active' OR EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(i.recurring_payment_id))
+                                         AND r.valid_to > GREATEST(r.valid_from, current_date)));
 
 -- ============================================================
 -- VIEW: Depot holdings with account name, book value and live market value
@@ -721,15 +738,11 @@ WHERE i.status = 'active'
 --                   "noch kein Kurs" statt Buchwert-Fallback; der COALESCE-Fallback gilt nur im Summen-
 --                   Roll-up networth_by_asset_class, nie in dieser Anzeige-View, sonst suggeriert
 --                   unrealized_gain_eur=0 faelschlich "kein Gewinn"). price_as_of=NULL = derselbe Zustand.
+--                   Nach einem Split zaehlt erst ein Kurs vom Tag danach (fn_holding_prices).
 -- Die Kurs-Waehrung ist die im market_prices gespeicherte (= COALESCE(quote_currency, currency)) ->
 -- die EUR-Konvertierung nimmt lp.price_currency, der Buchwert h.currency.
 -- ============================================================
 CREATE VIEW finance.depot_holdings_overview AS
-WITH latest_price AS (
-    SELECT DISTINCT ON (mp.symbol) mp.symbol, mp.price, mp.currency AS price_currency, mp.as_of, mp.source
-    FROM finance.market_prices mp
-    ORDER BY mp.symbol, mp.as_of DESC
-)
 SELECT
     h.id,
     h.account_id,
@@ -761,15 +774,18 @@ SELECT
     -- asset_class fuer den Anlageklassen-Schritt des Beraters (ungetaggte/unmapped Positionen benennen).
     lp.price_currency,
     h.asset_class,
-    -- ok | stale | missing aus finance.fn_price_status (Init-Helfer, Hand-Kurs mit eigener Frist;
-    -- dieselbe Regel wie fn_holding_price_status/fn_advisor_review) -> der Agent sagt "Kurs fehlt/veraltet".
-    finance.fn_price_status(lp.as_of, lp.source)        AS price_status,
+    -- ok | stale | missing | pending aus finance.fn_holding_prices (Init-Helfer; dieselbe Regel wie
+    -- fn_holding_price_status/fn_advisor_review) -> der Agent sagt "Kurs fehlt/veraltet", nach einem Split "Kurs folgt".
+    lp.status                                           AS price_status,
     -- Der juengste Kurs selbst (in price_currency) fuer die Anzeige
     -- "Kurs 148,60 $" bei Fremdwaehrung, statt ihn aus market_value / shares zurueckzurechnen.
-    lp.price                                            AS latest_price
+    lp.price                                            AS latest_price,
+    -- nur fuer Summen (depot_reserve_status, fn_depot_cover_state): wie market_value_eur, nach einem Split bis zum neuen Kurs
+    -- der letzte bekannte Wert
+    finance.fn_to_eur(round(h.shares * lp.sum_price, 2), lp.sum_currency)        AS sum_value_eur
 FROM finance.depot_holdings h
 JOIN finance.accounts a ON a.id = h.account_id
-LEFT JOIN latest_price lp ON lp.symbol = h.symbol
+LEFT JOIN finance.fn_holding_prices() lp ON lp.holding_id = h.id
 WHERE h.shares > 0;   -- hide fully sold-off positions (shares=0)
 
 -- ============================================================
@@ -944,12 +960,7 @@ WHERE finance.fn_loan_is_outstanding(status);
 --   aggregiert daraus (Ausgabe unveraendert).
 -- ============================================================
 CREATE VIEW finance.networth_items AS
-WITH latest_price AS (
-    SELECT DISTINCT ON (mp.symbol) mp.symbol, mp.price, mp.currency, mp.as_of
-    FROM finance.market_prices mp
-    ORDER BY mp.symbol, mp.as_of DESC
-),
-parts AS (
+WITH parts AS (
     -- Depot-Positionen: Marktwert (Fallback Buchwert), Klasse = asset_class-Tag (NULL = ungetaggt);
     -- Owner erbt ueber das Depot-Konto (JOIN accounts) — z. B. Kinder-Custodial-Depot.
     SELECT 'depot'::text AS bucket,
@@ -958,18 +969,18 @@ parts AS (
            -- Den Live-Kurs in seiner gespeicherten Waehrung (lp.currency = COALESCE(quote_currency,
            -- currency)) nach EUR konvertieren, nicht in h.currency -- sonst Fehl-Umrechnung, wenn die
            -- Quote-Waehrung von der Aufnahme-Waehrung abweicht (US-Listing in USD, Position EUR gefuehrt).
-           -- Fallback = Buchwert in h.currency, bis ein Kurs vorliegt.
-           CASE WHEN lp.price IS NOT NULL
-                THEN finance.fn_to_eur(h.shares * lp.price, lp.currency)
+           -- Fallback = Buchwert in h.currency, bis ein Kurs vorliegt. sum_price: ein Split aendert den Wert nicht (fn_holding_prices).
+           CASE WHEN lp.sum_price IS NOT NULL
+                THEN finance.fn_to_eur(h.shares * lp.sum_price, lp.sum_currency)
                 ELSE finance.fn_to_eur(h.shares * h.average_purchase_price, h.currency)
            END AS value_eur,
            -- Nativwert (fuer has_fx_gap): Kurs-Wert, sonst Buchwert; ohne beides keine FX-Luecke (fehlende Daten).
-           COALESCE(h.shares * lp.price, h.shares * h.average_purchase_price) AS value_native,
+           COALESCE(h.shares * lp.sum_price, h.shares * h.average_purchase_price) AS value_native,
            'account'::text AS item_kind, da.id AS item_id, da.name::text AS item_name,
            finance.fn_account_label(da.emoji, da.account_type, da.name) AS item_label
     FROM finance.depot_holdings h
     JOIN finance.accounts da ON da.id = h.account_id
-    LEFT JOIN latest_price lp ON lp.symbol = h.symbol
+    LEFT JOIN finance.fn_holding_prices() lp ON lp.holding_id = h.id
     WHERE h.shares > 0
       AND da.status = 'active'   -- wie Cash unten: ein geschlossenes Depot zaehlt nicht
 
@@ -983,7 +994,7 @@ parts AS (
            COALESCE(a.owner_person_id, ln.borrower_person_id) AS owner_person_id,
            finance.fn_to_eur(b.balance, a.currency) AS value_eur,  -- cash/fixed_deposit brutto, p2p (Nennwert), loan (negativ)
            b.balance AS value_native,
-           'account'::text, a.id, a.name::text, finance.fn_account_label(a.emoji, a.account_type, a.name)
+           'account'::text, a.id, a.name::text AS item_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS item_label
     FROM finance.accounts a
     JOIN finance.account_balances b ON b.account_id = a.id
     LEFT JOIN LATERAL (
@@ -1028,7 +1039,7 @@ GROUP BY bucket, asset_class, owner_person_id;
 -- Je aktivem Depot-Konto: der Live-Marktwert vs. der darauf fuer aktive Sparziele reservierte Betrag (Σ der
 -- Ziel-Anteile aus savings_goal_account_share, EUR). Spiegelt account_reserve_status (Cash, Saldo-basiert),
 -- aber marktwert-basiert (ein Depot traegt keine Buchungen -> kein Saldo; der Wert steckt in den shares).
---   market_value = SUM(depot_holdings_overview.market_value_eur) je Depot (EUR; NULL wenn keine gehaltene
+--   market_value = SUM(depot_holdings_overview.sum_value_eur) je Depot (EUR; NULL wenn keine gehaltene
 --     Position einen Live-Kurs hat -> Deckung nicht ermittelbar).
 --   reserved = Σ savings_goal_account_share.share_eur ueber aktive Ziele (goal_status='active' -> ein
 --     completed/cancelled-Ziel gibt seine Depot-Reserve frei; ein hart-geloeschtes cascadet ohnehin weg).
@@ -1052,7 +1063,7 @@ SELECT a.id                                             AS account_id,
        (mv.market_value IS NULL AND COALESCE(res.reserved, 0) > 0)          AS fx_missing   -- Deckung nicht ermittelbar
 FROM finance.accounts a
 LEFT JOIN (
-    SELECT account_id, sum(market_value_eur) AS market_value   -- NULL wenn keine Position einen Kurs hat
+    SELECT account_id, sum(sum_value_eur) AS market_value   -- NULL wenn keine Position einen Kurs hat
     FROM finance.depot_holdings_overview                        -- bereits shares>0-gefiltert
     GROUP BY account_id
 ) mv ON mv.account_id = a.id

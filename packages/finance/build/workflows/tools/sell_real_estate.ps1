@@ -38,12 +38,13 @@ function Build-SellRealEstate {
     # Betraege in EUR-Konvention (entity-Werte in EUR erfasst); Haushalts-
     # Eigentuemer-Fallback kommt aus dem Katalog (SQL liefert NULL).
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $R = "`$('Read Property').item.json"
     $summary = New-HitlSummary -Kind book -Pos @(1540, 0) -Title 'finance.hitl.sell_real_estate' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.real_estate'   "$S.real_estate_name")
         (New-HitlLine 'finance.label.owner'         "($R.owner ? 'finance.tpl.plain' : 'finance.value.household')" -Kind tpl -Params @{ value = "$R.owner" })
         (New-HitlLine 'finance.label.previous_value' "($R.current_value || null)" -Kind money -EurByModel)
-        (New-HitlLine 'finance.label.sale_price'    "$S.sale_price" -Kind money -EurByModel)
+        (New-HitlLine 'finance.label.sale_price'    "$W.sale_price" -Kind money -EurByModel)
         (New-HitlLine 'finance.label.credited_to'   "`$('Resolve Proceeds Account').item.json.label")
         (New-HitlLine 'core.label.date'             "`$('Dry run').item.json.r.effective.sale_date" -Kind date)   # DB-Default heute (Probelauf)
         (New-HitlNote -Key 'finance.note.sell_re_action')

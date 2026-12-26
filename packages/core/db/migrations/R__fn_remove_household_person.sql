@@ -5,14 +5,15 @@
 --   eigener JSONB-Write. Das ist der in agent.persons_init.sql vorgesehene Remove-Pfad:
 --     family-UPDATE -> BEFORE-Validator + AFTER-Reconcile-Trigger (trg_project_persons) feuern ->
 --     der GC-DELETE auf agent.persons trifft FK ON DELETE RESTRICT, falls die Person noch von
---     finance-Daten referenziert wird -> foreign_key_violation -> hier in {ok:false} gefangen
+--     Paket-Daten referenziert wird -> foreign_key_violation -> hier in {ok:false} gefangen, der Grund nennt Paket und Tabelle
 --     (die Sub-Transaktion rollt zurueck, `family` bleibt unveraendert).
 --   Guards: role='owner' -> {ok:false} (Owner-Identitaet nie loeschen); letzte verbleibende Person ->
 --     {ok:false}; sonstiger Validator-RAISE -> {ok:false} mit dem Validator-Grund.
 --   Kaskade (Konvention „Config/Children = CASCADE"): die persons[]-Eintraege der Person in allen
 --     anderen Kontexten (z. B. ein Paket-Finanzprofil) werden in derselben Sub-Transaktion vor dem family-
 --     UPDATE entfernt — sonst waere eine referenzierte Person nie loeschbar (die Waisen-Pruefung blockte, und
---     kein anderer Weg entfernt einen Profil-Eintrag). Echte Finanzdaten (Konten/Kredite/…) blockieren weiter
+--     kein anderer Weg entfernt einen Profil-Eintrag). Ebenso der Einrichtungs-Stand der Person (<pkg>.onboarding_state mit
+--     Spalte person_id, wie core.fn_reset_user_data). Echte Daten (Konten, Verfuegungen, …) blockieren weiter
 --     ueber FK RESTRICT -> dann rollt auch die Kaskade zurueck.
 --   Danach raeumt die fn die per_user-Kontexte der Person, ihre Latches (advisor, persona_sticker, persona_greet) und ihre
 --   bewusst so entschiedenen Plan-Hinweise (agent.advisor_accepted_alerts) mit.
@@ -27,6 +28,9 @@ DECLARE
     v_person JSONB;
     v_new    JSONB;
     v_ctx    INT  := 0;
+    v_pkg    TEXT;
+    v_schema TEXT;
+    v_table  TEXT;
 BEGIN
     IF v_pid IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'person_id is required');
@@ -68,14 +72,23 @@ BEGIN
                       WHERE e->>'person_id' = v_pid);
         GET DIAGNOSTICS v_ctx = ROW_COUNT;
 
+        FOR v_pkg IN SELECT x FROM core.fn_package_schemas() AS x LOOP
+            IF EXISTS (SELECT 1 FROM pg_attribute a
+                        WHERE a.attrelid = to_regclass(format('%I.onboarding_state', v_pkg))
+                          AND a.attname = 'person_id' AND NOT a.attisdropped) THEN
+                EXECUTE format('DELETE FROM %I.onboarding_state WHERE person_id = $1', v_pkg) USING v_pid;
+            END IF;
+        END LOOP;
+
         UPDATE agent.core_contexts
         SET metadata = jsonb_set(metadata, '{facts,persons}', v_new)
         WHERE name = 'family';
     EXCEPTION
         WHEN foreign_key_violation THEN
-            -- FK ON DELETE RESTRICT aus dem AFTER-Reconcile-GC: Person noch von finance-Daten referenziert.
+            -- FK ON DELETE RESTRICT aus dem AFTER-Reconcile-GC: die Diagnose nennt die Tabelle, die noch auf die Person zeigt.
+            GET STACKED DIAGNOSTICS v_schema = SCHEMA_NAME, v_table = TABLE_NAME;
             RETURN jsonb_build_object('ok', false, 'reason', format(
-                'person "%s" is still referenced by financial records (accounts/loans/insurances/…) — reassign or remove those first', v_pid));
+                'person "%s" still has entries in the area "%s" (%s) — reassign or remove those first', v_pid, v_schema, v_table));
         WHEN raise_exception THEN
             -- BEFORE-Validator-RAISE freundlich durchreichen (Kaskade rollt mit zurueck).
             RETURN jsonb_build_object('ok', false, 'reason', SQLERRM);

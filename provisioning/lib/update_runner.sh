@@ -4,7 +4,7 @@
 # `update --run-requested` und alle 2 h `update --check`) — zusammen mit common.sh, deploy_workflows.sh (Owner-chat_id aus
 # der DB) und fetch_release.sh (_gh_http). Laeuft als root; n8n bleibt ohne Rechte.
 #
-# Ablauf (Mechanik + Begruendung -> docs/reference/provisioning.md *Update im Chat*):
+# Ablauf (Begruendung -> docs/reference/provisioning.md *Update im Chat*):
 #   Check:  GET /releases (anonym, 1 Abfrage) -> jq-Auszug -> core.fn_release_card (faellig? Text/Knoepfe in Owner-
 #           Sprache) -> Karte per Bot-API -> erst nach 2xx core.fn_release_card_sent (Latch). Fehler = nur Log.
 #   Runner: Update-Sperre (flock -n, sonst auslassen) -> core.fn_update_request_claim (haengende schliessen + offenen
@@ -160,17 +160,17 @@ _ur_bot_up() {
 
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
 #   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest, to) als key=value, leere zaehlen nicht;
-#   ohne backup/to gelten Sicherung und Ziel eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag),
+#   ohne backup/to gelten Sicherung (leer = keine da) und Ziel eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag),
 #   can_rb=false: `lifeagents rollback` kann nicht laufen. Texte/Knoepfe kommen aus der DB, die Befehle darin (cli, cli_tty) aus
 #   rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den Runner beenden.
 _ur_report() {
   local id="$1" phase="$2"; shift 2
-  local p kv out
+  local p kv out open
   p="$(jq -nc --argjson id "$id" --arg ph "$phase" --arg h "$(lifeagents_help_url)" --arg s "$PROVISION_REPO_SLUG" \
          --arg c "$(rt_master_cli_hint)" --arg ct "$(rt_master_cli_hint tty)" \
-         --arg b "$(upgrade_open_backup || true)" --arg to "$(upgrade_open_to "$(_ur_installed)" || true)" \
+         --argjson b "$(if open="$(upgrade_open_backup)"; then jq -nc --arg b "$open" '{backup:$b}'; else echo '{}'; fi)" --arg to "$(upgrade_open_to "$(_ur_installed)" || true)" \
          --argjson rb "$(if upgrade_can_rollback; then echo true; else echo false; fi)" \
-         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct} + (if $b == "" then {} else {backup:$b} end)
+         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct} + $b
           + (if $to == "" then {} else {to:$to} end) + (if $rb then {} else {can_rb:false} end)')"
   for kv in "$@"; do
     [ -n "${kv#*=}" ] || continue
@@ -232,7 +232,7 @@ _ur_finish() {
   fi
   if [[ "$o" = failed || "$o" = held ]] && open="$(upgrade_open_backup)"; then
     [ "$ch" != false ] || ch=true
-    report="$(jq -c --arg b "$open" 'if (.backup // "") == "" and $b != "" then . + {backup:$b} else . end' <<<"$report")"
+    report="$(jq -c --arg b "$open" 'if (.backup // "") == "" then . + {backup:$b} else . end' <<<"$report")"
   fi
   p="$(jq -nc --argjson id "$id" --arg o "$o" --arg st "$st" --arg rc "$rc" --arg ch "$ch" --arg d "$d" --argjson rep "$report" \
          '{id:$id, outcome:$o, stage:$st, reason_code:$rc, detail:$d, report:$rep,
@@ -290,7 +290,15 @@ update_check() {
 
 # _ur_check_in <workdir> <installed> <scheduled:true|false> — Rumpf von update_check (Aufraeumen des workdir macht der Aufrufer).
 _ur_check_in() {
-  local work="$1" installed="$2" scheduled="${3:-false}" code json card tag
+  local work="$1" installed="$2" scheduled="${3:-false}" code json card tag on
+  # Schalter aus = keine Anfrage an GitHub; core.fn_release_card liest ihn erst danach.
+  on="$(_ur_sql '{}' "SELECT COALESCE(core.fn_config_get('core', 'feature', 'update_check') = 'true', false);")" \
+    || { _ur_alert "Release-Check: DB nicht erreichbar."; _ur_outcome undecided; return 0; }
+  if [ "$on" != t ]; then
+    log "Release-Check: ausgeschaltet (Einstellung feature update_check) — GitHub wird nicht gefragt."
+    heartbeat_record check skipped; _ur_outcome decided
+    return 0
+  fi
   code="$(_gh_http 'application/vnd.github+json' "${PROVISION_GH_API}/repos/${PROVISION_REPO_SLUG}/releases?per_page=20" "$work/rel.json" 30)"
   case "$code" in
     2??) ;;
@@ -419,10 +427,11 @@ _ur_run_one() {
 # _ur_conclude <id> <exit-code> <ergebnis-datei> <log> — Ergebnis eines Update-Laufs lesen, Auftrag abschliessen, melden
 #   (Chat-Runner und Fortsetzung nach einem master-Wechsel). Loescht die Ergebnis-Datei.
 _ur_conclude() {
-  local id="$1" rc="$2" rf="$3" log="$4" status stage changed reason missing failed backup detail open_to
+  local id="$1" rc="$2" rf="$3" log="$4" status stage changed reason missing failed detail open_to
+  local -a backup=()   # nur, wenn der Lauf etwas zur Sicherung sagt; leer heisst dann: es gibt keine
   status="$(_ur_result "$rf" status)"; stage="$(_ur_result "$rf" stage)"; changed="$(_ur_result "$rf" changed)"
   reason="$(_ur_result "$rf" reason_code)"; missing="$(_ur_result "$rf" missing_keys)"
-  failed="$(_ur_result "$rf" failed_packages)"; backup="$(_ur_result "$rf" backup)"
+  failed="$(_ur_result "$rf" failed_packages)"; ! grep -q '^backup=' "$rf" 2>/dev/null || backup=("backup=$(_ur_result "$rf" backup)")
   detail="$(_ur_last_error "$log")"; open_to="$(_ur_result "$rf" open_to)"
 
   # Das Ergebnis steht zuerst in der DB, bevor auf Helfer, n8n oder Telegram gewartet wird.
@@ -431,10 +440,10 @@ _ur_conclude() {
   elif [ "$rc" -eq 0 ] && [ "$status" = ok ]; then
     _ur_finish "$id" succeeded "${stage:-final}" '' null '' "to=${open_to}"
   elif [ "$rc" -eq 0 ] && [ "$status" = partial ]; then
-    _ur_finish "$id" partial "${stage:-final}" "${reason:-package}" true "$detail" "failed=${failed}" "log=${log}" "backup=${backup}" "to=${open_to}"
+    _ur_finish "$id" partial "${stage:-final}" "${reason:-package}" true "$detail" "failed=${failed}" "log=${log}" "${backup[@]}" "to=${open_to}"
   else
     # Kein/unvollstaendiges Ergebnis = abgebrochen. changed unbekannt -> null (die Hilfe behandelt das vorsichtig).
-    _ur_finish "$id" failed "${stage:-unknown}" "${reason:-unknown}" "${changed:-null}" "$detail" "log=${log}" "backup=${backup}"
+    _ur_finish "$id" failed "${stage:-unknown}" "${reason:-unknown}" "${changed:-null}" "$detail" "log=${log}" "${backup[@]}"
   fi
   # Der Helfer liest die Ergebnis-Datei, also erst nach ihm loeschen.
   _up_stop
@@ -462,6 +471,7 @@ update_run_requested() {
   # Ein offener master-Wechsel geht vor jeden neuen Auftrag — und vor dem Schliessen haengender Auftraege,
   # denn sein Auftrag steht bis zum Abschluss offen (lib/master_swap.sh).
   if master_swap_pending; then _ur_swap_continue; return 0; fi
+  rollback_minute   # vor dem naechsten Auftrag: ein abgebrochener Rueckweg liesse n8n aus (lib/rollback.sh)
   installed="$(_ur_installed)"
   claim="$(_ur_sql "$(jq -nc --arg i "$installed" '{installed:$i, report:true}')" "SELECT core.fn_update_request_claim(:'p'::jsonb);")" \
     || { _ur_alert "Update-Runner: DB nicht erreichbar."; return 0; }
@@ -526,13 +536,24 @@ _ur_menu_refresh() {
   return 0
 }
 
+# _ur_swap_tell <mode> <tag> — ein Wechsel ohne Chat-Auftrag (im Terminal gestartet) wurde nicht fertig: eine Nachricht mit dem Befehl, der
+#   weiterhilft. Beim Rueckweg entscheidet der Vermerk: ohne ihn ging es nur um das Programm.
+_ur_swap_tell() {
+  if [ "$1" != rollback ]; then _rb_tell update.unfinished "$2"
+  elif [ -n "$(_rb_get KEEP_DB)" ]; then _rb_tell update.rollback.half "$2"; _rb_set TOLD 1 || true
+  elif _upg_is_release "$2" rt_master_release_tag; then _rb_tell update.rollback.program_half "$2"   # `update` braechte die neueste Version
+  else _rb_tell update.rollback.undone "$2"; fi
+}
+
 # _ur_swap_continue — Rolle 3 des master-Wechsels (lib/master_swap.sh): im neuen master provision.sh aus dem Image-Baum
 #   fahren und den Auftrag abschliessen; nach einem Rueckweg des Helfers den Auftrag als gescheitert melden (nichts
 #   geaendert). Laeuft unter der Update-Sperre (update_run_requested).
 _ur_swap_continue() {
-  local what id tag mode allow log rf rc=0 drop note
+  local what id tag mode allow log rf rc=0 drop note asked=1 whole
   what="$(master_swap_resolve)"
   id="$(_swap_get REQUEST_ID)"; tag="$(_swap_get TAG)"; mode="$(_swap_get MODE)"; allow="$(_swap_get ALLOW_DOWNGRADE)"
+  # Vom Terminal gestartet hoert niemand auf die eine Antwort im Chat: Fehlt eine Angabe, sagt es provision.sh dann selbst.
+  [ -n "$id" ] || [ "$mode" = rollback ] || asked=0
   case "$what" in
     none|wait) return 0 ;;
     apply)
@@ -544,17 +565,22 @@ _ur_swap_continue() {
       _ur_notice "master-Wechsel auf ${tag} steht — Einrichtung läuft weiter (${mode:-update}), Protokoll ${log}"
       if [ -n "$id" ]; then _up_start "$id" "$rf" || true; fi
       {
-        RELEASE_TAG="$tag" LIFEAGENTS_RESULT_FILE="$rf" LIFEAGENTS_UPDATE_REQUESTED=1 LIFEAGENTS_ALLOW_DOWNGRADE="${allow:-0}" \
+        RELEASE_TAG="$tag" LIFEAGENTS_RESULT_FILE="$rf" LIFEAGENTS_UPDATE_REQUESTED="$asked" LIFEAGENTS_ALLOW_DOWNGRADE="${allow:-0}" \
           bash "${MASTER_IMAGE_TREE}/provisioning/provision.sh" </dev/null 2>&1 | tee -a "$log" >/dev/null
         rc="${PIPESTATUS[0]}"
       } || true
       chmod 0640 "$log" 2>/dev/null || true
-      # Rueckweg (lifeagents rollback): erst nach erfolgreichem Einspielen die beiseitegelegte DB loeschen + Owner melden.
-      drop="$(_swap_get DROP_DB_AFTER)"; note="$(_swap_get NOTIFY)"
-      if [ "$rc" -eq 0 ] && [ -n "$drop" ]; then pg_su_exec dropdb --if-exists --force "$drop" >/dev/null 2>&1 || true; fi
-      if [ "$rc" -eq 0 ] && [ -n "$note" ]; then notify_owner_telegram "$note" || true; fi
+      # Rueckweg (lifeagents rollback): erst nach vollstaendigem Einspielen (Exit 0 gibt es auch bei partial und held) die beiseitegelegte DB
+      # loeschen + Owner melden. Den Vermerk raeumt hier nur ab, was ein altes Release uebrig liess; das neue tat es selbst (upgrade_finish).
+      drop="$(_swap_get DROP_DB_AFTER)"; note="$(_swap_get NOTIFY)"; whole=0
+      if [ "$rc" -eq 0 ] && [ "$(_ur_result "$rf" status)" = ok ]; then whole=1; fi
+      if [ "$whole" = 1 ] && [ -f "$RB_NOTE" ]; then RELEASE_TAG="$tag" rollback_finish
+      elif [ "$whole" = 1 ] && [ -n "$drop" ]; then pg_su_exec dropdb --if-exists --force "$drop" >/dev/null 2>&1 || true; fi
+      if [ "$whole" = 1 ] && [ -n "$note" ] && [ ! -f "$RB_NOTE" ]; then notify_owner_telegram "$note" || true; fi
+      if [ "$rc" -ne 0 ] || { [ "$mode" = rollback ] && { [ "$whole" = 0 ] || [ -f "$RB_NOTE" ]; }; }; then rc="${rc/#0/1}"; svc_start n8n 2>/dev/null || true; fi   # der Lauf hielt es an
       master_swap_close
       if [ -n "$id" ]; then _ur_conclude "$id" "$rc" "$rf" "$log"; else rm -f -- "$rf"; fi
+      if [ "$rc" -ne 0 ] && [ -z "$id" ]; then _ur_swap_tell "$mode" "$tag"; fi
       if [ "$rc" -eq 0 ]; then _ur_notice "Update auf ${tag} abgeschlossen."; else _ur_alert "Update auf ${tag} gescheitert (Exit ${rc}) — Protokoll ${log}"; fi
       heartbeat_record loop ok
       ;;
@@ -565,9 +591,7 @@ _ur_swap_continue() {
       # Versionswechsel (upgrade_prepare), und ein Abbruch durch die Zeitgrenze trifft mitten hinein -> wieder an, sonst
       # bliebe der Bot aus (start auf einen laufenden Container aendert nichts). Die beiseitegelegte DB bleibt liegen.
       svc_start n8n 2>/dev/null || true
-      if [ "$mode" = rollback ]; then
-        _ur_alert "Rückweg: die Daten sind zurückgesetzt, der vorherige Stand ${tag:-?} startete aber nicht — n8n wurde wieder gestartet. Diagnose: lifeagents doctor"
-      fi
+      if [ -z "$id" ]; then _ur_swap_tell "$mode" "$tag"; fi
       if [ -n "$id" ]; then
         # Schritt "base": die Basis-Programme stecken im master-Image (core.fn_update_report kennt den Code).
         if [ "$what" = rolled_back ]; then

@@ -19,10 +19,11 @@
 --   Manifest-consumes.reads-Deklaration + Render-unter-Pin-Test test_fn_render_career_planning).
 --
 --   RAISE-frei: kein Cast auf Junk (jsonb_typeof-Guards), Division durch 0 geguarded (effective_burn<=0 ->
---   runway_months NULL = Notfall-Einkommen deckt die Ausgaben, unbegrenzt + covers=true).
+--   runway_months NULL = Notfall-Einkommen deckt die Ausgaben, unbegrenzt + covers=true). Sind gar keine Ausgaben
+--   bekannt, gibt es keine Aussage: expenses_missing=true, runway_months und covers NULL. Ein Minus-Saldo ergibt 0 Monate.
 --   Rueckgabe jsonb|NULL:
 --     { cash_eur, monthly_expenses_eur, gap_income, effective_burn, runway_months, probation_months, covers,
---       has_fx_gap, everyday_missing }
+--       has_fx_gap, everyday_missing, expenses_missing }
 --   has_fx_gap = ein Fremdwaehrungs-Cash-Konto ohne FX-Kurs fehlt in cash_eur (Runway dann zu optimistisch).
 --   everyday_missing = Alltagsausgaben fehlen ganz oder bei einem Teil der Konten (Runway dann zu optimistisch).
 --   gap_income = transition.expected_gap_income_eur (Default 0); effective_burn = monthly_expenses_eur - gap_income.
@@ -67,8 +68,11 @@ BEGIN
                    THEN (v_tr->>'expected_gap_income_eur')::numeric ELSE 0 END;
 
     v_effburn := v_exp - v_gap;
-    IF v_effburn > 0 THEN
-        v_runway := floor(v_cash / v_effburn)::int;
+    IF v_exp <= 0 THEN
+        v_runway := NULL;        -- Ausgaben unbekannt: weder "unbegrenzt" noch "gedeckt" behaupten
+        v_covers := NULL;
+    ELSIF v_effburn > 0 THEN
+        v_runway := GREATEST(floor(v_cash / v_effburn), 0)::int;
         v_covers := v_runway >= v_prob;
     ELSE
         v_runway := NULL;        -- Notfall-Einkommen deckt die Ausgaben -> unbegrenzt
@@ -84,5 +88,6 @@ BEGIN
         'probation_months',     v_prob,
         'covers',               v_covers,
         'has_fx_gap',           v_fxgap,
-        'everyday_missing',     COALESCE((v_snap->>'everyday_missing')::boolean, false));
+        'everyday_missing',     COALESCE((v_snap->>'everyday_missing')::boolean, false),
+        'expenses_missing',     v_exp <= 0);
 END $$;

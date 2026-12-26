@@ -5,7 +5,7 @@
 --   owner_person_id (Slug, NULL=Haushalt),
 --   status, notes, living_area_m2, year_built (beide optional, fuer die Instandhaltungsruecklage).
 --   Rueckgabe: {ok:true, real_estate_id, card_lines (aehnlicher Eintrag + fn_maintenance_card_lines: Empfehlung nach
---   II. BV / "noch keine Ruecklage"), effective (gespeichertes value_updated_at, wenn current_value kam)}; unaufloesbares Datum -> code invalid_date.
+--   II. BV / "noch keine Ruecklage"), effective (gespeicherter Betrag current_value und value_updated_at, wenn ein Wert kam)}; unaufloesbares Datum -> code invalid_date.
 --   Korrigierbar (Wert unlesbar, unbekannter status, Flaeche <= 0, Baujahr in der Zukunft oder
 --   ausserhalb 1800-2200) -> {ok:false, reason}. Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name. ok:true traegt existing_names, similar_names.
 --   Ungueltiger owner_person_id-Slug -> FK-Backstop (RAISE); der Normalfall ist im Tool-Resolve
@@ -27,7 +27,7 @@ BEGIN
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     -- freie Tool-Eingabe: "350.000" ist ein deutscher Tausender (der rohe Cast las 350); unlesbar -> korrigierbar
-    v_cv := finance.fn_parse_numeric_or_null(p->>'current_value', true);
+    v_cv := finance.fn_parse_numeric_or_null(p, 'current_value', true);
     IF v_cv IS NULL AND NULLIF(btrim(p->>'current_value'), '') IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Current value "' || (p->>'current_value') || '" is not a readable amount - give it as a plain number.');
@@ -62,7 +62,7 @@ BEGIN
         'card_lines', finance.fn_similar_note(COALESCE(v_sim, v_names->'similar'->>0)) || finance.fn_maintenance_card_lines(v_id),
         'effective', COALESCE(v_dates->'resolved', '{}'::jsonb)
                || CASE WHEN v_cv IS NOT NULL
-                       THEN jsonb_build_object('value_updated_at', (SELECT value_updated_at FROM finance.real_estate WHERE id = v_id))
+                       THEN (SELECT jsonb_build_object('current_value', current_value, 'value_updated_at', value_updated_at) FROM finance.real_estate WHERE id = v_id)
                        ELSE '{}'::jsonb END);
 END;
 $$;

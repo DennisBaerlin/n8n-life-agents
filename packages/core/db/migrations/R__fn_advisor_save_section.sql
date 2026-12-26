@@ -450,8 +450,8 @@ BEGIN
                      'data', agent.fn_advisor_merge_blocks(v_topics->v_idx->'data', v_data, v_was IS NOT NULL),
                      'was', v_was, 'saved_at', now(), 'open_points', CASE WHEN v_ops <> '[]'::jsonb THEN v_ops END));
         IF v_remove THEN
-            v_sec := jsonb_set(v_sec, '{gone}', COALESCE(v_sec->'gone', '{}'::jsonb) || jsonb_build_object(lower(btrim(v_topics->v_idx->>'topic')), v_was));
-            v_topics := v_topics - v_idx; v_ops := '[]'::jsonb;
+            v_sec := v_sec || jsonb_build_object('gone', COALESCE(v_sec->'gone', '{}'::jsonb) || jsonb_build_object(lower(btrim(v_topics->v_idx->>'topic')), v_was), 'gone_at', COALESCE(v_sec->'gone_at', '{}'::jsonb)
+                  || jsonb_build_object(lower(btrim(v_topics->v_idx->>'topic')), jsonb_build_object('topic', v_topics->v_idx->'topic', 'at', now()))); v_topics := v_topics - v_idx; v_ops := '[]'::jsonb;
         ELSIF v_idx IS NULL THEN
             v_topics := v_topics || jsonb_build_array(v_old);
         ELSE

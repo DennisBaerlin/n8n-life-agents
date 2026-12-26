@@ -21,12 +21,7 @@ BEGIN
                 NULLIF(btrim(p->>'fee_day_of_month'), ''), NULLIF(btrim(p->>'fee_first_date'), '')) IS NULL THEN
         RETURN jsonb_build_object('ok', true, 'fee', false);
     END IF;
-    BEGIN
-        v_fee := CASE WHEN jsonb_typeof(p->'fee_amount') = 'number' THEN (p->>'fee_amount')::numeric
-                      ELSE NULLIF(finance.fn_parse_de_numeric(p->>'fee_amount', true), '')::numeric END;
-    EXCEPTION WHEN invalid_text_representation THEN
-        v_fee := -1;
-    END;
+    v_fee := CASE WHEN finance.fn_numeric_unreadable(p, 'fee_amount', true) THEN -1 ELSE finance.fn_parse_numeric_or_null(p, 'fee_amount', true) END;
     IF v_fee IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'missing_required',
             'reason', 'Fee details were given without the fee amount (fee_amount) - ask the user how much the fee is per debit.');

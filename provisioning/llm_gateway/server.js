@@ -73,6 +73,8 @@ const STATIC_TTL = process.env.LLM_GATEWAY_STATIC_TTL === '5m' ? '5m' : '1h';
 const KA_HOURS = (() => { const v = parseFloat(process.env.LLM_GATEWAY_KEEPALIVE_HOURS || '24'); return isFinite(v) && v >= 0 && v <= 48 ? v : 24; })();
 const KA_ON = STATIC_TTL === '1h' && KA_HOURS > 0;
 const KA_EVERY_MS = Math.max(1000, parseInt(process.env.LLM_GATEWAY_KEEPALIVE_EVERY_MS || String(55 * 60 * 1000), 10) || 55 * 60 * 1000);
+// Zeitlimit eines Anstupsers: ohne Antwort bliebe der Eintrag fuer immer "beschaeftigt" und der Anfang verfiele ungemerkt.
+const KA_TIMEOUT_MS = Math.max(1000, parseInt(process.env.LLM_GATEWAY_KEEPALIVE_TIMEOUT_MS || '60000', 10) || 60000);
 const KA_TICK_MS = Math.max(200, Math.min(60 * 1000, Math.floor(KA_EVERY_MS / 10)));
 // Ein Werkzeug je Antwort (Abschnitt "Ein Werkzeug je Antwort"): nur der Wert '0' schaltet es ab, alles andere bleibt an.
 const SERIAL_TOOLS = process.env.LLM_GATEWAY_SERIAL_TOOLS !== '0';
@@ -383,6 +385,7 @@ function keepAliveSend(key, e) {
     host: UPSTREAM.host, 'accept-encoding': 'identity' });
   const drop = (code) => { diag(code); keepAlive.delete(key); };
   const upReq = client.request(new URL(UPSTREAM.origin + '/v1/messages'), { method: 'POST', headers, agent });
+  upReq.setTimeout(KA_TIMEOUT_MS, () => upReq.destroy(Object.assign(new Error('timeout'), { code: 'timeout' })));   // -> 'error' unten
   upReq.on('response', (up) => {
     const parts = [];
     let len = 0;

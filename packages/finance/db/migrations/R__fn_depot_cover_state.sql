@@ -6,7 +6,7 @@
 --   Eingabe: p_account_id (Depot-Konto).
 --   Rueckgabe {state, gap, reserved, market_value}:
 --     unknown = Marktwert nicht ermittelbar: depot_reserve_status.fx_missing, eine Position ohne Marktwert
---               (depot_holdings_overview.market_value_eur NULL; nur wenn Ziel-Geld im Depot liegt, reserved > 0) oder ein
+--               (depot_holdings_overview.sum_value_eur NULL; nur wenn Ziel-Geld im Depot liegt, reserved > 0) oder ein
 --               aktiver Ziel-Anteil ohne Wechselkurs
 --               (savings_goal_account_share.has_fx_gap) -> nie gruen, gap NULL
 --     dip     = Marktwert < Reserve, Fehlbetrag < finance.depot_cover_warn_pct % der Reserve (Kursdelle)
@@ -34,7 +34,7 @@ BEGIN
     -- ohne Ziel-Geld im Depot gibt es nichts zu decken: eine Position ohne Kurs macht es dann nicht „unbekannt"
     v_unk := COALESCE(r.fx_missing, false)
              OR (COALESCE(r.reserved, 0) > 0 AND EXISTS (SELECT 1 FROM finance.depot_holdings_overview o
-                         WHERE o.account_id = p_account_id AND o.market_value_eur IS NULL))
+                         WHERE o.account_id = p_account_id AND o.sum_value_eur IS NULL))
              OR EXISTS (SELECT 1 FROM finance.savings_goal_account_share sh
                          WHERE sh.account_id = p_account_id AND sh.goal_status = 'active' AND sh.has_fx_gap);
     IF v_unk THEN

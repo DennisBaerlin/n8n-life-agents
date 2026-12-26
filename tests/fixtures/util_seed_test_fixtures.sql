@@ -167,14 +167,14 @@ BEGIN
     END IF;
 
     -- ---------- Standalone Dauerauftrag (tc42 book_recurring_occurrence: Betrags-Anpassung am Stichtag) ----------
-    -- Monatliche Ausgabe (80) auf Lindenbank Giro; erste Zahlung 30 Tage zurueck -> ein OFFENES Vorkommen
-    -- im 90-Tage-Fenster (der Agent kann den Ist-Betrag anpassen). Eigener Name (kein tc24-Netflix-Dub).
+    -- Monatliche Ausgabe (80) auf Lindenbank Giro; erste Zahlung 20 Tage zurueck -> genau EIN OFFENES Vorkommen
+    -- im 90-Tage-Fenster (nach 30 Tagen waeren es im Folgemonat eines kurzen Monats zwei, dann fragt das Tool nach dem Termin). Eigener Name (kein tc24-Netflix-Dub).
     IF NOT EXISTS (SELECT 1 FROM finance.recurring_payments WHERE lower(name) = lower('Stromabschlag Stadtwerke')) THEN
         v_r := finance.fn_create_recurring_payment(jsonb_build_object(
             'name','Stromabschlag Stadtwerke', 'account_id', v_lindenbank,
             'direction','expense', 'amount', 80,
             'schedule_interval', 1, 'schedule_unit','month',
-            'first_payment_date', (CURRENT_DATE - 30)::text));
+            'first_payment_date', (CURRENT_DATE - 20)::text));
         PERFORM pg_temp.assert_ok('Stromabschlag Stadtwerke', v_r);
         v_created := array_append(v_created, 'Stromabschlag Stadtwerke');
     END IF;

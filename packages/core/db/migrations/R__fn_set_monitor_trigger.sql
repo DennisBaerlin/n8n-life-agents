@@ -18,6 +18,8 @@
 --   ohne acquisition_params bleibt die Spec unberuehrt -> Disable/Re-Arm/Label gehen immer, auch wenn das Paket
 --   der Methode gerade fehlt ("always silenceable").
 --   Cadence-Aenderung re-anker next_check_at = now und setzt den Anker-Tag (anchor_day: heutiger Tag bei reinen Monaten, sonst leer); Web-Rate-Limit (>= 12h) gespiegelt.
+--   Neue Frist oder Vorwarnzeit eines Termins: next_check_at rueckt hoechstens nach vorn, auf den Beginn der Vorwarnung (laeuft sie
+--     schon: jetzt), sonst auf die Frist. Ein langer Rhythmus meldete sonst erst danach.
 --   due_date: YYYY-MM-DD oder relativ ("+6 months") -> core.fn_resolve_date; ein neu gesendetes Datum in der
 --     Vergangenheit -> {ok:false}.
 --   max_jump_pct an einem drawdown-Trigger -> {ok:false} (CHECK monitor_triggers_drawdown_no_jump).
@@ -49,6 +51,8 @@ DECLARE
     v_rearm   BOOLEAN := false;
     v_due     DATE;
     v_dchk    JSONB;
+    v_warn    INT;
+    v_mile    TIMESTAMPTZ;
     v_avail   JSONB;
     v_key     TEXT;
 BEGIN
@@ -178,6 +182,13 @@ BEGIN
                    || 'would fire again right away. Ask for the new date (e.g. the same day next year) and send it as due_date.');
     END IF;
 
+    -- Naechster Meilenstein nach einer geaenderten Frist oder Vorwarnzeit (Kopf); ::timestamptz = Tagesbeginn wie in fn_monitor_evaluate
+    v_warn := COALESCE(NULLIF(trim(p->>'warn_days_before'), '')::int, v_t.warn_days_before, 0);
+    IF v_t.trigger_type = 'date' AND (COALESCE(v_due, v_t.due_date), v_warn) IS DISTINCT FROM (v_t.due_date, COALESCE(v_t.warn_days_before, 0)) THEN
+        v_mile := CASE WHEN v_warn = 0 THEN COALESCE(v_due, v_t.due_date)::timestamptz
+                       ELSE GREATEST(NOW(), (COALESCE(v_due, v_t.due_date) - v_warn)::timestamptz) END;
+    END IF;
+
     BEGIN
         UPDATE agent.monitor_triggers SET
             label            = COALESCE(v_new_label, label),
@@ -194,7 +205,8 @@ BEGIN
             max_jump_pct     = COALESCE(agent.fn_parse_decimal_or_null(p->>'max_jump_pct'), max_jump_pct),
             action_note      = COALESCE(NULLIF(trim(COALESCE(p->>'action_note','')), ''), action_note),
             check_interval   = v_interval,
-            next_check_at    = CASE WHEN v_rearm OR v_interval_given THEN NOW() ELSE next_check_at END,
+            next_check_at    = CASE WHEN v_rearm OR v_interval_given THEN NOW()
+                                    WHEN v_mile IS NOT NULL THEN LEAST(next_check_at, v_mile) ELSE next_check_at END,
             anchor_day       = CASE WHEN v_interval_given THEN v_anchor ELSE anchor_day END,
             status           = COALESCE(v_status, status),
             retired_by_plan_at = CASE WHEN v_status IS NOT NULL AND v_status IS DISTINCT FROM status THEN NULL ELSE retired_by_plan_at END,

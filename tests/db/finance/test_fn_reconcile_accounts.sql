@@ -156,9 +156,9 @@ BEGIN
     IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' NOT ILIKE '%No accounts provided%' THEN
       RAISE EXCEPTION 'FAIL guards [kein Array / fehlender Key -> ok:false]: %', r; END IF;
   END LOOP;
-  r := finance.fn_reconcile_accounts('{"accounts": [{"account_name": "x", "confirmed_balance": "1.234,56"}]}');
+  r := finance.fn_reconcile_accounts('{"accounts": [{"account_name": "x", "confirmed_balance": "ca. 1.234,56"}]}');
   IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' NOT ILIKE '%plain number%' THEN
-    RAISE EXCEPTION 'FAIL guards [Saldo deutsch formatiert]: %', r; END IF;
+    RAISE EXCEPTION 'FAIL guards [Saldo nicht eindeutig]: %', r; END IF;
   r := finance.fn_reconcile_accounts_preview('{"accounts": [{"account_name": "x", "confirmed_balance": "abc"}]}');
   IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' NOT ILIKE '%plain number%' THEN
     RAISE EXCEPTION 'FAIL guards [preview Saldo nicht numerisch]: %', r; END IF;

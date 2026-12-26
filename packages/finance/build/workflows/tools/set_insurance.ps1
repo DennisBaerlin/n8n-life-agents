@@ -27,11 +27,11 @@ function Build-SetInsurance {
         ([ordered]@{ id = '$(''Resolve Insurance'').item.json.id' })
 
     # Read-only Vorschau fuer die Karte: Rohwerte aus derselben fn wie der Write (fn_insurance_fields: "1.200" -> 1200,
-    # Meldefrist, Typ, Beitrag; Status per fn_enum_reason). Ohne genannten Rhythmus gilt der bisherige (wie fn_set_insurance).
-    # Den wirksamen Beitrag je Abbuchung + Jahreswert + Stichtag zeigt die Karte aus dem Probelauf (r.*).
+    # Meldefrist, Typ; Status per fn_enum_reason). Den Beitrag prueft und zeigt allein der Probelauf (r.*): Nur
+    # fn_set_insurance weiss, ob der heutige oder der Rhythmus einer geplanten Aenderung gilt.
     $preview = Build-Pg 'Preview Rate' @(880, 0) `
         "=SELECT r IS NULL AND (f->>'ok')::boolean AS ok, COALESCE(r, f->>'reason') AS reason, (f->>'coverage_amount')::numeric AS coverage_amount FROM finance.fn_insurance_fields(`$1::jsonb) AS f, finance.fn_enum_reason('finance.insurance_status'::regtype, (`$1::jsonb)->>'status', 'status') AS r;" `
-        ([ordered]@{ premium_amount = '$(''Start'').item.json.premium_amount'; annual_premium = '$(''Start'').item.json.annual_premium'; coverage_amount = '$(''Start'').item.json.coverage_amount'; claim_deadline_hours = '$(''Start'').item.json.claim_deadline_hours'; insurance_type = '$(''Start'').item.json.insurance_type'; status = '$(''Start'').item.json.status'; schedule_interval = '($(''Start'').item.json.schedule_interval || ($(''Start'').item.json.schedule_unit ? 1 : $(''Read Current'').item.json.schedule_interval))'; schedule_unit = '($(''Start'').item.json.schedule_unit || $(''Read Current'').item.json.schedule_unit)' })
+        ([ordered]@{ coverage_amount = '$(''Start'').item.json.coverage_amount'; claim_deadline_hours = '$(''Start'').item.json.claim_deadline_hours'; insurance_type = '$(''Start'').item.json.insurance_type'; status = '$(''Start'').item.json.status' })
     $ifFields = Build-If 'Fields ok?' @(1100, -120) "={{ `$('Preview Rate').item.json.ok }}" 'true' 'equals' 'boolean'
     $errFields = Build-ToolError 'Invalid values' @(1320, -240) "={{ `$('Preview Rate').item.json.reason }}"
 
@@ -56,7 +56,7 @@ function Build-SetInsurance {
     # Der Probelauf laeuft nach Preview Rate / Fields ok?.
     $wg = New-FnWriteGate -Fn 'finance.fn_set_insurance' -DryPos @(1100, 0) -WritePos @(2420, 0) `
         -WriteName 'Set insurance (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'later_planned' AS later_planned" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'earlier_planned' AS earlier_planned, r->>'later_planned' AS later_planned" `
         -Params ([ordered]@{
             insurance_id          = '$(''Resolve Insurance'').item.json.id'
             name                  = '$(''Start'').item.json.new_name'
@@ -138,6 +138,7 @@ function Build-SetInsurance {
         ,@('effective_from', "={{ `$('Set insurance (atomic)').item.json.effective_from }}", 'string')
         ,@('first_due', "={{ `$('Set insurance (atomic)').item.json.first_due }}", 'string')
         ,@('first_due_amount', "={{ `$('Set insurance (atomic)').item.json.first_due_amount }}", 'number')
+        ,@('earlier_planned', "={{ `$('Set insurance (atomic)').item.json.earlier_planned }}", 'string')
         ,@('later_planned', "={{ `$('Set insurance (atomic)').item.json.later_planned }}", 'string')
     )
 

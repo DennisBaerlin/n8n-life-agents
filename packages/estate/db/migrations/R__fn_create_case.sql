@@ -7,6 +7,7 @@
 --   Auto-Supersede: ein offener incapacity-Fall derselben Person wird beim Anlegen eines death-Falls in
 --   derselben Tx auf 'superseded' gesetzt, bevor der death-Fall einfuegt (sonst blockte der
 --   partial-UNIQUE(subject) WHERE open) — die Todesnachricht scheitert nie am Doppelfall.
+--   Der Meldende wird Ansprechpartner des Falls (cases.contact_person_id -> estate.fn_case_recipient).
 --   adults_only-DB-Backstop (im Preview). Eingabe jsonb: chat_id, subject_person_id (Slug, vom Tool
 --   aufgeloest), case_type, event_date, knowledge_date (optional), bundesland (optional), flags (jsonb).
 --   flags = nur Nutzer-Aussagen (true/false, null faellt weg); der Rest kommt live aus dem Register.
@@ -40,11 +41,13 @@ BEGIN
          WHERE id = v_super AND status = 'open';
     END IF;
 
-    INSERT INTO estate.cases (case_type, subject_person_id, event_date, knowledge_date, bundesland, flags)
+    INSERT INTO estate.cases (case_type, subject_person_id, event_date, knowledge_date, bundesland, flags, contact_person_id)
     VALUES (v_prev->>'case_type', v_prev->>'subject_person_id',
             (v_prev->>'event_date')::date, (v_prev->>'knowledge_date')::date, v_prev->>'bundesland',
             -- nur Nutzer-Aussagen (true/false); Unbeantwortetes leitet fn_case_template_rows aus dem Register ab
-            CASE WHEN jsonb_typeof(p->'flags') = 'object' THEN jsonb_strip_nulls(p->'flags') ELSE '{}'::jsonb END)
+            CASE WHEN jsonb_typeof(p->'flags') = 'object' THEN jsonb_strip_nulls(p->'flags') ELSE '{}'::jsonb END,
+            (SELECT hp.person_id FROM core.fn_household_persons() hp
+              WHERE hp.role IN ('owner', 'partner') AND core.fn_person_chat_id(hp.person_id)::text = p->>'chat_id'))
     RETURNING id INTO v_id;
 
     -- Genannte Sonderfaelle: exakt die Stubs, die die Preview als neu gemeldet hat (Dubletten sind dort schon raus),

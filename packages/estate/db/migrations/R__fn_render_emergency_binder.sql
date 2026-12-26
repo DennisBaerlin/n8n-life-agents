@@ -4,8 +4,8 @@
 --   Telegram-Dokument) — damit der ueberlebende Partner alles hat, selbst wenn das System aus ist /
 --   beide Partner betroffen sind. Baut auf dem geteilten Register-Body auf
 --   (estate.fn_render_register_body, kein Sektions-Duplikat) + Druck-Header.
---   Maskierung: p.mask_sensitive=true maskiert Steuer-ID + RV-Nr. ('••••••') — fuer eine weitergabe-
---     taugliche Mappe an Dritte. Default false (die Mappe soll fuer den Partner vollstaendig sein).
+--   Maskierung: p.mask_sensitive=true = Fassung fuer Dritte (was verdeckt wird und was offen bleibt: Kopf von
+--     estate.fn_render_register_body, dem Lesenden sagt es estate.binder.masked). Default false (die Mappe soll fuer den Partner vollstaendig sein).
 --   SECURITY DEFINER (owned by der applizierenden DDL-Rolle): der Binder laeuft standalone (das Tool
 --     ruft ihn unter estate_rw) und muss finance sehen -> als DEFINER (Owner=Superuser) sieht der Body
 --     finance; ein INVOKER-Aufruf unter estate_rw saehe es nicht. DEFINER-Haertung:

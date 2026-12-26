@@ -7,6 +7,7 @@
 --   4) kein Eintrag: andere Antwort, anderer Abgebender, juengerer Zug mit gleichem FRAME, fremde juengere Zeile, anderes Signal,
 --      zweiter Aufruf, leerer und ungueltiger Agent, Gruppenchat; andere Chats bleiben unberuehrt
 --   5) danach ersetzt fn_set_router_memory_signal eine eigene Router-Fassung in der neuen letzten Zeile
+--   6) der Router gab selbst ab: Aufruf und Ergebnis nach der Nutzer-Zeile, sein Satz wird NOFRAME; Datei-Netz ohne Eintrag
 BEGIN;
 DO $$
 DECLARE
@@ -101,5 +102,27 @@ BEGIN
      OR (SELECT string_agg(CASE WHEN message->>'type' = 'ai' AND message->'tool_calls' = '[]'::jsonb THEN message->>'content' ELSE message->>'type' END, ',' ORDER BY id)
            FROM agent.orchestrator_chat_memory WHERE session_id = '778006') <> 'human,ai,tool,ai,tool,NOFRAME' THEN RAISE EXCEPTION 'FAIL [5] Signal nach dem Eintrag'; END IF;
   RAISE NOTICE 'PASS [5] fn_set_router_memory_signal trifft die neue letzte Zeile';
+
+  -- (6) der Router gab selbst ab (kein Abgebender): Aufruf und Ergebnis, sein Satz wird zum Signal
+  PERFORM pg_temp.turn('778007', '[]'::jsonb, E'Ich gebe das weiter.\nHANDOVER: monitor');
+  v_res := agent.fn_set_router_handover_turn(v_p || jsonb_build_object('chat_id', '778007', 'from_agent', '', 'from_output', '', 'router_handover', true, 'raw', E'Ich gebe das weiter.\nHANDOVER: monitor'));
+  PERFORM agent.fn_set_router_memory_signal(jsonb_build_object('chat_id', '778007', 'raw', E'Ich gebe das weiter.\nHANDOVER: monitor', 'signal', '', 'content', 'Ich gebe das weiter.'));
+  IF (v_res->>'recorded')::boolean IS DISTINCT FROM true
+     OR (SELECT string_agg(CASE WHEN message->>'type' = 'ai' AND message->'tool_calls' = '[]'::jsonb THEN message->>'content' ELSE message->>'type' END, ',' ORDER BY id)
+           FROM agent.orchestrator_chat_memory WHERE session_id = '778007') <> 'human,ai,tool,NOFRAME'
+     OR NOT EXISTS (SELECT 1 FROM agent.orchestrator_chat_memory WHERE session_id = '778007' AND message->>'name' = 'Call_agent_monitor_' AND ((message->>'content')::jsonb)->0->>'output' = 'Wann genau?')
+     OR NOT EXISTS (SELECT 1 FROM agent.orchestrator_chat_memory WHERE session_id = '778007' AND message->'tool_calls'->0->'args' = '{"input":"Frage"}'::jsonb) THEN
+    RAISE EXCEPTION 'FAIL [6] Abgabe des Routers: % | %', v_res, (SELECT jsonb_agg(message ORDER BY id) FROM agent.orchestrator_chat_memory WHERE session_id = '778007'); END IF;
+  -- kein Eintrag: ohne die Angabe (Datei-Netz), nach einem Werkzeug-Lauf, juengere Nutzer-Zeile
+  FOR k IN 1..3 LOOP
+    DELETE FROM agent.orchestrator_chat_memory WHERE session_id = '778008';
+    PERFORM pg_temp.turn('778008', CASE WHEN k = 2 THEN jsonb_build_array(jsonb_build_array('agent.finance', 'Antwort')) ELSE '[]'::jsonb END, 'Mein Satz.');
+    IF k = 3 THEN INSERT INTO agent.orchestrator_chat_memory (session_id, message) VALUES ('778008', '{"type":"human","content":"noch was"}'); END IF;
+    SELECT count(*) INTO v_n FROM agent.orchestrator_chat_memory WHERE session_id = '778008';
+    v_res := agent.fn_set_router_handover_turn(v_p || jsonb_build_object('chat_id', '778008', 'from_agent', '', 'from_output', '', 'router_handover', k > 1, 'raw', 'Mein Satz.'));
+    IF (v_res->>'recorded')::boolean IS DISTINCT FROM false OR (SELECT count(*) FROM agent.orchestrator_chat_memory WHERE session_id = '778008') <> v_n THEN
+      RAISE EXCEPTION 'FAIL [6.%] schrieb trotz falschem Anker: %', k, v_res; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [6] Abgabe des Routers selbst';
 END $$;
 ROLLBACK;

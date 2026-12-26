@@ -329,7 +329,7 @@ BEGIN
                         CONTINUE;
                     END IF;
                 END IF;
-                -- quote_currency ist hier die Markt-Notierung (Einstand bleibt in Depot-Waehrung, nichts wird umgerechnet).
+                -- quote_currency ist hier die Markt-Notierung (Einstand in Depot-Waehrung, nichts umgerechnet) -> unten listing_currency.
                 -- Die gepruefte Notierung (provider_currency, tool_commit_import) gewinnt; die Zeilen-Quelle kennt oft nur
                 -- die Abrechnung, und deren Waehrung sagt nichts ueber die Notierung -> dann NULL = "nicht abweichend".
                 IF NULLIF(v_payload->>'provider_currency', '') IS NOT NULL THEN
@@ -376,8 +376,8 @@ BEGIN
                     CONTINUE;
                 END IF;
                 v_r := finance.fn_book_stock_buy(
-                    (v_payload - 'depot' - 'depot_number' - 'depot_holder' - 'provider_currency' - 'setup_hints')
-                    || jsonb_build_object('depot_id', v_ref_id, 'settlement_id', v_settle,
+                    (v_payload - 'depot' - 'depot_number' - 'depot_holder' - 'provider_currency' - 'setup_hints' - 'quote_currency' - 'cost_basis_total')
+                    || jsonb_build_object('depot_id', v_ref_id, 'settlement_id', v_settle, 'listing_currency', v_payload->'quote_currency',
                         'existing_position', true,   -- Import = heutiger Bestand: Saldo bleibt der genannte Stand
                         'transaction_date', COALESCE(NULLIF(v_payload->>'transaction_date',''),
                                                      to_char(CURRENT_DATE,'YYYY-MM-DD'))));
@@ -420,8 +420,8 @@ BEGIN
                 v_r := finance.fn_book_reward(v_ref_id, v_settle, NULLIF(v_payload->>'isin', ''),
                            finance.fn_holding_symbol(v_payload->>'symbol', v_payload->>'isin'), v_payload->>'name',
                            (v_payload->>'shares')::numeric, (v_payload->>'transaction_date')::date);
-                v_id := (v_r->>'holding_id')::int;
-                v_tx := (v_r->>'transaction_id')::int;
+                IF NOT (v_r->>'ok')::boolean THEN v_errors := v_errors || jsonb_build_object('row_no', v_cur_row, 'error', v_r->>'reason'); CONTINUE; END IF;
+                v_id := (v_r->>'holding_id')::int; v_tx := (v_r->>'transaction_id')::int;
                 v_created := v_created || jsonb_build_object('row_no', v_cur_row, 'entity_type', 'reward', 'id', v_tx);
                 IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_positions) x WHERE (x->>'holding_id')::int = v_id) THEN
                     v_positions := v_positions || (

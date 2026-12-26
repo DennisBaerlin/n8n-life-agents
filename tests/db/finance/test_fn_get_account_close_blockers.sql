@@ -87,4 +87,33 @@ BEGIN
   END;
 END $$;
 
+-- TEST 7: fuer ein Ziel vorgemerktes Geld -> blockiert mit Namen, auch bei Saldo 0; nach Umzug oder Ende frei; Depot in EUR
+DO $$
+DECLARE v_a INT; v_b INT; v_g INT; v_g2 INT; v_dep INT; v_x JSONB;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_cb_topf__","account_type":"cash","opening_balance":800}'::jsonb)->>'account_id')::int;
+  v_b := (finance.fn_create_account('{"name":"__test_cb_topf2__","account_type":"cash","opening_balance":900}'::jsonb)->>'account_id')::int;
+  v_g := (finance.fn_create_savings_goal(jsonb_build_object('name','__test_cb_auto__','target_amount',800,'already_saved',800,'target_date',CURRENT_DATE + 300,'reserve_account_id',v_a))->>'goal_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, -800, CURRENT_DATE, 'other');
+  v_x := finance.fn_get_account_close_blockers(v_a);
+  IF (v_x->>'blocked')::boolean IS DISTINCT FROM true OR v_x->'blockers' IS DISTINCT FROM '[{"kind":"savings_goals","names":["__test_cb_auto__"]}]'::jsonb
+     OR v_x->>'reason' NOT LIKE '%\_\_test\_cb\_auto\_\_%' OR v_x->>'reason' NOT LIKE '%reassign%' THEN RAISE EXCEPTION 'FAIL blockers [Sparziel]: %', v_x; END IF;
+  IF (finance.fn_close_account(jsonb_build_object('account_id', v_a))->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL blockers [Sparziel, Schliessen]'; END IF;
+  -- der genannte Weg geht: Zuordnung umziehen, danach frei
+  v_x := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','reassign','from_account_id',v_a,'to_account_id',v_b));
+  IF (v_x->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [reassign]: %', v_x; END IF;
+  IF (finance.fn_get_account_close_blockers(v_a)->>'blocked')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL blockers [nach dem Umzug]: %', finance.fn_get_account_close_blockers(v_a); END IF;
+  -- ein beendetes Ziel haelt nichts mehr
+  IF NOT finance.fn_get_account_close_blockers(v_b)->'blockers' @> '[{"kind":"savings_goals"}]' THEN RAISE EXCEPTION 'FAIL blockers [neuer Topf]'; END IF;
+  UPDATE finance.savings_goals SET status = 'cancelled' WHERE id = v_g;
+  IF finance.fn_get_account_close_blockers(v_b)->'blockers' @> '[{"kind":"savings_goals"}]' THEN RAISE EXCEPTION 'FAIL blockers [Ziel beendet]'; END IF;
+  -- Depot: Anteil nur in EUR gefuehrt
+  v_dep := (finance.fn_create_account(jsonb_build_object('name','__test_cb_zieldepot__','account_type','stocks_depot','settlement_id',v_b))->>'account_id')::int;
+  INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('__test_cb_haus__', 9000, CURRENT_DATE + 900) RETURNING id INTO v_g2;
+  INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_g2, v_dep, 400, 'manual');
+  v_x := finance.fn_get_account_close_blockers(v_dep);
+  IF NOT v_x->'blockers' @> '[{"kind":"savings_goals","names":["__test_cb_haus__"]}]' THEN RAISE EXCEPTION 'FAIL blockers [Depot-Anteil]: %', v_x; END IF;
+  RAISE NOTICE 'PASS blockers [vorgemerktes Geld eines Sparziels]';
+END $$;
+
 ROLLBACK;

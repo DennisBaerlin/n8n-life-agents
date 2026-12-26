@@ -65,6 +65,11 @@ BEGIN
    WHERE o.recurring_payment_id = v_rp1 AND o.due_date = v_due;
   RESET ROLE;
   IF v_cnt IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'FAIL [recurring_due_open 2-arg finance_rw]: % Treffer, erwartet 1', v_cnt; END IF;
+  SET LOCAL ROLE finance_rw;
+  SELECT count(*) INTO v_cnt FROM finance.fn_recurring_open_occurrence(v_rp1, CURRENT_DATE) o
+   WHERE o.recurring_payment_id = v_rp1 AND o.due_date = v_due;
+  RESET ROLE;
+  IF v_cnt IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'FAIL [recurring_open_occurrence finance_rw]: % Treffer, erwartet 1', v_cnt; END IF;
   RAISE NOTICE 'PASS recurring_due_open (finance_rw)';
 
   -- fn_book_recurring_occurrence: bucht -900 mit Faelligkeits-Stempel, das Vorkommen ist danach nicht mehr offen

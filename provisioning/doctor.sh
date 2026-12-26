@@ -348,6 +348,11 @@ _doctor_have() { head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:
 #   Updates. Ist inzwischen eine andere, zu alte Version fertig, spielte 'update' nur sie noch einmal ein -> upgrade_open_text.
 _doctor_open_update() {
   local _backup _cli _have _txt _to
+  if rollback_open; then
+    # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+    _red "Der Rückweg auf $(_rb_get FROM_RELEASE) ist noch nicht fertig: Deine Daten sind schon zurück, das Programm ist noch nicht vollständig umgestellt. Weiter: „$(rt_master_cli_hint tty) rollback“ (alles, was seit dem Rückweg gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach)."
+    return 0
+  fi
   _backup="$(upgrade_open_backup)" || return 0
   upgrade_can_rollback || _backup=''
   _have="$(_doctor_have)"
@@ -367,6 +372,7 @@ _doctor_open_update() {
 #   inzwischen gelungen ist, z. B. im Terminal: dann keine Hilfe, ihr Rueckweg kostete die Daten seit der Sicherung.
 _doctor_last_update() {
   local _help _have _stand=''
+  ! rollback_open || return 0   # dann gilt der Rat von _doctor_open_update, nicht mehr das zurueckgenommene Update
   _have="$(_doctor_have)"; upgrade_open_backup >/dev/null || _stand="$_have"
   _help="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" -v "cli=$(rt_master_cli_hint)" -v "cli_tty=$(rt_master_cli_hint tty)" \
              -v "backup=$(upgrade_open_backup || true)" -v "can_rb=$(upgrade_can_rollback || printf false)" \
@@ -588,14 +594,14 @@ main() {
   # Telegram), ein inaktiver Orchestrator ist dort der Normalfall -> SKIP statt Fehl-ROT.
   # Tunnel: steht der Tailscale-Weg selbst? Auch ohne Domain (die kommt erst mit der Anmeldung).
   _doctor_compose_tunnel
-  # Gleiche Pruefung wie der Pairing-Abschluss: ein verbundener Owner, dessen Workflows noch chat_id 0 tragen, bekommt keine Karten.
+  # Gleiche Pruefung wie der Pairing-Abschluss: ein verbundener Owner, dessen Workflows noch chat_id 0 oder eine alte Nummer tragen, bekommt keine Karten.
   if [ -n "$_apikey" ] && need_cmd jq; then
     local _owner_chat _ph_left
     _owner_chat="$(_owner_chat_id_db)"
     if [ -z "$_owner_chat" ]; then _skip "Owner-chat_id in den Workflows (Owner noch nicht verbunden)"
     elif ! _ph_left="$(N8N_API_KEY="$_apikey" N8N_URL="http://127.0.0.1:${N8N_PORT}" owner_chat_placeholder_count)"; then _skip "Owner-chat_id in den Workflows (n8n-API nicht erreichbar)"
     elif [ "$_ph_left" -eq 0 ]; then _pass "Owner-chat_id in allen Workflows eingetragen"
-    else _red "${_ph_left} Telegram-Schritt(e) tragen noch die Platzhalter-chat_id 0 — Bestätigungen scheitern mit 'chat not found'. Abhilfe: lifeagents household pair-owner"; fi
+    else _red "${_ph_left} Telegram-Schritt(e) sind nicht auf das verbundene Telegram-Konto eingestellt — Bestätigungen kommen dort nicht an. Abhilfe: lifeagents household pair-owner"; fi
   else
     _skip "Owner-chat_id in den Workflows (kein N8N_API_KEY in core.env / kein jq)"
   fi

@@ -20,7 +20,8 @@
 --   counterparty, counterparty_iban, purpose, ext_ref (md5 der transaction_id), reason}], unknown_rows:[{row_no, date,
 --   category, type, cash_amount, name, reason}], account_types[], currencies[]}
 --   | {ok:false, code:'export_invalid', reason, row_no?}.
---   row_no = Zeile in der Datei (Kopfzeile = header_row_no).
+--   row_no = Zeile in der Datei (Kopfzeile = header_row_no). reported = Tag, an dem die Bank die Zeile schrieb (datetime): ein Storno
+--   oder Split traegt oft einen frueheren Buchungstag.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_bank_export_normalize_trade_republic(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
@@ -112,7 +113,7 @@ BEGIN
         IF NOT (v_r ? 'amount') THEN v_kind := 'unknown'; v_reason := 'no_cash_amount'; END IF;
 
         v_arr := v_arr || jsonb_build_object(
-            'row_no', v_n + v_hrow, 'date', v_d, 'kind', v_kind, 'category', v_cat, 'type', v_typ,
+            'row_no', v_n + v_hrow, 'date', v_d, 'reported', CASE WHEN pg_input_is_valid(left(v_r->>'datetime', 10), 'date') THEN left(v_r->>'datetime', 10) END, 'kind', v_kind, 'category', v_cat, 'type', v_typ,
             'cash_amount', round(v_amt + v_fee + v_tax, 2),
             'isin', CASE WHEN v_cls = 'CRYPTO' THEN NULL ELSE upper(v_sym) END,
             'symbol', v_sym, 'name', v_r->>'name', 'asset_class', v_cls,

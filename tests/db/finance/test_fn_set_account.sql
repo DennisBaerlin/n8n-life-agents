@@ -265,4 +265,25 @@ BEGIN
 
 END $$;
 
+-- Betraege wie gesprochen: Puffer und Alltagsausgaben in deutscher Schreibweise; unlesbar -> ok:false ohne Write
+DO $$
+DECLARE v_c INT; v_r JSONB; k RECORD;
+BEGIN
+  v_c := (finance.fn_create_account('{"name":"__sa_num__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOR k IN SELECT * FROM (VALUES ('"1.200"'::jsonb, 1200::numeric), ('"400,50"', 400.5), ('"1.200,50 €"', 1200.5), ('"400"', 400), ('"0"', 0), ('1.2', 1.2), ('1.200', 1.2), ('"400.5"', 400.5)) x(raw, want) LOOP
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'min_balance', k.raw, 'everyday_amount', k.raw));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'min_balance')::numeric IS DISTINCT FROM k.want OR (v_r->>'everyday_monthly')::numeric IS DISTINCT FROM k.want
+       OR (SELECT (min_balance, everyday_monthly) FROM finance.accounts WHERE id = v_c) IS DISTINCT FROM (k.want, k.want) THEN
+      RAISE EXCEPTION 'FAIL fn_set_account [Betrag %]: %', k.raw, v_r; END IF;
+  END LOOP;
+  v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '12,50', 'everyday_unit', 'day'));
+  IF (v_r->>'everyday_monthly')::numeric IS DISTINCT FROM round(finance.fn_monthly_equivalent(12.5, 1, 'day'), 2) THEN RAISE EXCEPTION 'FAIL fn_set_account [12,50 am Tag]: %', v_r; END IF;
+  FOR k IN SELECT * FROM (VALUES ('min_balance', 'viel'), ('everyday_amount', 'viel'), ('min_balance', '1,234'), ('everyday_amount', '1,234')) x(fld, raw) LOOP
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'notes', 'darf nicht stehen') || jsonb_build_object(k.fld, k.raw));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'reason' NOT LIKE '%' || k.fld || '%' || k.raw || '%' OR (SELECT notes FROM finance.accounts WHERE id = v_c) IS NOT NULL THEN
+      RAISE EXCEPTION 'FAIL fn_set_account [unlesbar % %]: %', k.fld, k.raw, v_r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS fn_set_account [Betraege wie gesprochen]';
+END $$;
+
 ROLLBACK;

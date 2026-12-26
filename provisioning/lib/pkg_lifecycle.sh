@@ -925,6 +925,9 @@ pkg_install_one() {
     _pkg_set_status "$pkg" active
     ok "Paket '$pkg' installiert + aktiv (installing->active)."
   fi
+  # shellcheck source=upgrade_guard.sh
+  declare -F rollback_package_done >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
+  rollback_package_done "$(pkg_display_name "$pkg")"
   # (Keine Einzel-Box: die Uebersicht liefern pkg_cmd_install bzw. der provision.sh-End-Recap.)
 }
 

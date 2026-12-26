@@ -156,7 +156,7 @@ BEGIN
     END IF;
     RETURN jsonb_build_object('ok', false, 'code', 'planned_change', 'planned_from', v_start, 'planned_amount', v_first,
         'reason', 'Already planned: ' || finance.fn_recurring_planned_text(p_rp_id, GREATEST(v_today, v_done)) || '. Nothing was changed. Ask the user which of these to correct, then call again with '
-               || 'effective_from = its date. For a change on another, earlier day, first set each planned one after it back to the amount before it.');
+               || 'effective_from = its date. For a change on another, earlier day, first set each planned one after it, the latest first, back to the amount, rhythm and debit day before it.');
 END;
 $$;
 

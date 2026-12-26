@@ -1326,7 +1326,8 @@ if (open) {
 // 'REACT ...': so lernt der Router, dass reine Wertschaetzung eine Reaktion bekommt).
 const memory_signal = steps.length ? (signal === 'FRAME' ? 'FRAME' : 'NOFRAME') : '';
 // Ohne Werkzeug mit entferntem Marker: ins Gedaechtnis die bereinigte Fassung (sonst haengte der Router ihn kuenftig ueberall an).
-const memory_content = (!steps.length && rawFull !== raw) ? (open ? body : raw) : '';
+// Gab der Router selbst ab, stimmt sein Satz nur, wenn jemand uebernahm: sonst (niemand, oder das Ziel scheiterte) der gesendete Text.
+const memory_content = (!steps.length && rawFull !== raw) ? (((open || ni.net_run === true) && body) || raw) : '';
 // Knopf nur am letzten Teil einer Quelle mit Marker-Recht bzw. am eigenen Router-Satz; nie am festen Hinweis.
 // Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).
 const choices = (reply_ok && body !== '' && body.length <= 3800 && parts.length && lastTool !== undefined) ? (choicesBy.get(lastTool) || []) : [];

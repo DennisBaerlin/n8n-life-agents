@@ -34,7 +34,7 @@ Sperren nie umgehen. Wirkt eine falsch, dem Owner sagen.
 - Vor jedem n8n-Node die n8n-Doku lesen: Ungültige Parameter scheitern still zur Laufzeit.
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` (`build.ps1`), `docs/site/public/` (`build_site.ps1`), `docs/fn_catalog.md` (`gen_fn_catalog.ps1`).
 - n8n und Datenbank nur über `scripts/`; `.ps1` nur über das PowerShell-Tool. Volle Prüfläufe bei GitHub, lokal nur eigene Tests im eigenen Container (`DBTEST_*`, `N8NTEST_*`); fremde Container und Arbeitsordner nicht anfassen.
-- Was nicht zum Wunsch gehört, kommt ins private Backlog (`scripts/dev/backlog_add.ps1`), nicht in die Änderung.
+- Beheben, was im Alltag vorkommt. Seltenes und Harmloses und was nicht zum Wunsch gehört, kommt ins private Backlog (`scripts/dev/backlog_add.ps1`). Selten, aber schwer (Geld, Daten, Sicherheit): den Owner fragen.
 
 ## Öffentlich und privat
 
@@ -49,4 +49,4 @@ Englisch: Prompts und Tool-Descriptions, Namen im Code, Commits, Release-Notes, 
 
 Immer nötig → hier. Bei einem Schritt → sein Skill. In einem Ordner → dessen `CLAUDE.md`, je Dateityp `.claude/rules/`. Nur zum Nachschlagen → `docs/reference/<ordner>.md`.
 
-Keine neue Datei, solange der Text in eine vorhandene passt. Die Zahl der Werkzeug- und Regel-Dateien sinkt nur (`scripts/size_lint.ps1`). Breite Code-Suche: Agent `Explore`. Der Plan eines Wunsches wird nach dem Einspielen gelöscht; das Warum steht in der Anfrage bei GitHub.
+Keine neue Datei, solange der Text in eine vorhandene passt. Die Zahl der Werkzeug- und Regel-Dateien sinkt nur (`scripts/size_lint.ps1`). Breite Code-Suche: Agent `Explore`.

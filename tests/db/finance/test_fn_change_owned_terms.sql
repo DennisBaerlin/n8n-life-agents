@@ -176,6 +176,24 @@ BEGIN
     IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp('insurance', i)) <> '20 22 22 - - - -'
        OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_change_dropped@' || pg_temp.m(5) || '=22' THEN
         RAISE EXCEPTION 'FAIL B7 Ende vor der Aenderung: % | % | %', r, pg_temp.due(pg_temp.rp('insurance', i)), pg_temp.notes(r); END IF;
+    -- B8 der Rat fuer einen frueheren Stichtag fuehrt auch bei geaendertem Tag oder Rhythmus ans Ziel: die spaeteste zuerst (sonst has_successor),
+    -- je Betrag, Rhythmus und Tag wie davor
+    l := pg_temp.mk('loan', '__t_cot_l8__', a, 20);
+    PERFORM pg_temp.setx('loan', l, NULL, pg_temp.m(3), '{"schedule_day_of_month":15}');
+    PERFORM pg_temp.setx('loan', l, 30, pg_temp.m(5) + 14);
+    r := pg_temp.setx('loan', l, 25, pg_temp.m(2));
+    IF r->>'code' IS DISTINCT FROM 'planned_change' OR r->>'reason' NOT LIKE '%the latest first%amount, rhythm and debit day before it.' THEN RAISE EXCEPTION 'FAIL B8 Rat: %', r; END IF;
+    PERFORM pg_temp.setx('loan', l, 20, pg_temp.m(5) + 14, '{"schedule_day_of_month":15}');
+    PERFORM pg_temp.setx('loan', l, 20, (SELECT valid_from FROM finance.recurring_payments WHERE id = pg_temp.rp('loan', l)), '{"schedule_day_of_month":1}');
+    r := pg_temp.setx('loan', l, 25, pg_temp.m(2));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp('loan', l)) <> '20 25 25 25 25 25 25' THEN
+        RAISE EXCEPTION 'FAIL B8 Kredit: % | %', r, pg_temp.due(pg_temp.rp('loan', l)); END IF;
+    i := pg_temp.mk('insurance', '__t_cot_i8__', a, 20);
+    PERFORM pg_temp.setx('insurance', i, 60, pg_temp.m(3), '{"schedule_interval":3}');
+    PERFORM pg_temp.setx('insurance', i, 20, pg_temp.m(3), '{"schedule_interval":1,"schedule_unit":"month"}');
+    r := pg_temp.setx('insurance', i, 25, pg_temp.m(2));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp('insurance', i)) <> '20 25 25 25 25 25 25' THEN
+        RAISE EXCEPTION 'FAIL B8 Versicherung: % | %', r, pg_temp.due(pg_temp.rp('insurance', i)); END IF;
     RAISE NOTICE 'PASS Tag, Rhythmus, Jahresbeitrag, pausiert, Ende vor der geplanten Aenderung';
 END $$;
 

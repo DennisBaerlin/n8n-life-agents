@@ -215,7 +215,7 @@
             {
               "id": "142752bb-0d40-5fc6-9b87-3568713cc36d",
               "name": "error",
-              "value": "=Nothing was booked: it is not clear which due date of '{{ $('Start').item.json.recurring_payment_name }}' is meant. Open due dates with their planned amounts (candidates): {{ JSON.stringify($json.candidates) }}. If the user already named one of these dates or its month, call again with that due_date; otherwise name them all and ask which one is meant.",
+              "value": "=Nothing was booked: it is not clear which due date of '{{ $('Start').item.json.recurring_payment_name }}' is meant. Open due dates with their planned amounts (candidates): {{ JSON.stringify($json.candidates) }}. If the user already named one of these dates or a month in which only one of them lies, call again with that due_date; otherwise name them all and ask which one is meant.",
               "type": "string"
             }
           ]
@@ -593,18 +593,24 @@
             },
             {
               "id": "184df4be-76ac-5214-9492-e751dc7de49e",
+              "name": "due_date",
+              "value": "={{ $('Find occurrence').item.json.due_date }}",
+              "type": "string"
+            },
+            {
+              "id": "4c775942-8900-5eb1-b7c3-40967c24321c",
               "name": "transaction_id",
               "value": "={{ $('Book occurrence (atomic)').item.json.transaction_id }}",
               "type": "number"
             },
             {
-              "id": "4c775942-8900-5eb1-b7c3-40967c24321c",
+              "id": "a16b9909-0a9a-5592-905e-2378cefefcff",
               "name": "amount",
               "value": "={{ $('Book occurrence (atomic)').item.json.amount }}",
               "type": "number"
             },
             {
-              "id": "a16b9909-0a9a-5592-905e-2378cefefcff",
+              "id": "c9127e73-fe79-571c-8b95-77b7e4e7b1d2",
               "name": "plan_amount",
               "value": "={{ $('Book occurrence (atomic)').item.json.plan_amount }}",
               "type": "number"
@@ -624,7 +630,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_book_recurring_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, Transfer-Anpassung, Vorkommen bereits gebucht) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
+        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_book_recurring_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, Vorkommen bereits gebucht) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
         "height": 260,
         "width": 460,
         "color": 4
@@ -640,7 +646,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**fn_book_recurring_occurrence: amount-Override + Auto-Verschwinden**\n\nBucht das offene Vorkommen mit dem ANGEPASSTEN Ist-Betrag (sign(rp.amount)*abs(amount) -> Richtung Einnahme/Ausgabe bleibt, Abweichung in der description). Saldo via Trigger. Die Tx trägt recurring_payment_id+due_date -> das Vorkommen verschwindet beim nächsten Cron-Lauf automatisch aus fn_recurring_due_open. Transfers (target_account_id) lehnt die fn beim Override ab ({ok:false}); amount<=0 -> {ok:false}.",
+        "content": "## DB-Automatik\n**fn_book_recurring_occurrence: amount-Override + Auto-Verschwinden**\n\nBucht das offene Vorkommen mit dem ANGEPASSTEN Ist-Betrag (sign(rp.amount)*abs(amount) -> Richtung Einnahme/Ausgabe bleibt, Abweichung in der description). Saldo via Trigger. Die Tx trägt recurring_payment_id+due_date -> das Vorkommen verschwindet beim nächsten Cron-Lauf automatisch aus fn_recurring_due_open. Interne Überträge (target_account_id) gehen mit demselben Betrag über beide Konten (fn_book_recurring_transfer); amount<=0 -> {ok:false}.",
         "height": 260,
         "width": 520,
         "color": 4
@@ -656,7 +662,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**fn-Rückgabe {ok:false, reason}**\n\namount<=0, Transfer-Anpassung oder bereits gebucht -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.",
+        "content": "## DB-Automatik\n**fn-Rückgabe {ok:false, reason}**\n\namount<=0 oder bereits gebucht -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.",
         "height": 220,
         "width": 420,
         "color": 4

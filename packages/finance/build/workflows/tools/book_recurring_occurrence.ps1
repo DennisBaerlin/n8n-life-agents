@@ -34,7 +34,7 @@ function Build-BookRecurringOccurrence {
     $ifCand = Build-If 'Due dates to choose?' @(1100, 220) "={{ !!`$json.candidates }}" 'true' 'equals' 'boolean'
 
     $errCand = Build-ToolError 'Due date unclear' @(1320, 220) `
-        "=Nothing was booked: it is not clear which due date of '{{ `$('Start').item.json.recurring_payment_name }}' is meant. Open due dates with their planned amounts (candidates): {{ JSON.stringify(`$json.candidates) }}. If the user already named one of these dates or its month, call again with that due_date; otherwise name them all and ask which one is meant."
+        "=Nothing was booked: it is not clear which due date of '{{ `$('Start').item.json.recurring_payment_name }}' is meant. Open due dates with their planned amounts (candidates): {{ JSON.stringify(`$json.candidates) }}. If the user already named one of these dates or a month in which only one of them lies, call again with that due_date; otherwise name them all and ask which one is meant."
 
     $errOcc = Build-ToolError 'No open occurrence' @(1320, 420) `
         "=No open due occurrence for '{{ `$('Start').item.json.recurring_payment_name }}'. Either already booked for this period or not yet due (90-day window).{{ `$json.paused_due ? ' The due date ' + `$json.paused_due + ' fell into a pause and was skipped: tell the user so.' : '' }}"
@@ -76,6 +76,7 @@ function Build-BookRecurringOccurrence {
 
     $ret = Build-Return @(2860, 0) @(
         ,@('ok', 'true', 'boolean')
+        ,@('due_date', "={{ `$('Find occurrence').item.json.due_date }}", 'string')
         ,@('transaction_id', "={{ `$('Book occurrence (atomic)').item.json.transaction_id }}", 'number')
         ,@('amount', "={{ `$('Book occurrence (atomic)').item.json.amount }}", 'number')
         ,@('plan_amount', "={{ `$('Book occurrence (atomic)').item.json.plan_amount }}", 'number')
@@ -83,15 +84,15 @@ function Build-BookRecurringOccurrence {
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(1100, -260) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_book_recurring_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, Transfer-Anpassung, Vorkommen bereits gebucht) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 260 460
+        'Dry run = fn_book_recurring_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, Vorkommen bereits gebucht) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 260 460
 
     $stickyOv = Build-Sticky 'Doc book_recurring_occurrence' @(2420, -260) `
         'fn_book_recurring_occurrence: amount-Override + Auto-Verschwinden' `
-        'Bucht das offene Vorkommen mit dem ANGEPASSTEN Ist-Betrag (sign(rp.amount)*abs(amount) -> Richtung Einnahme/Ausgabe bleibt, Abweichung in der description). Saldo via Trigger. Die Tx trägt recurring_payment_id+due_date -> das Vorkommen verschwindet beim nächsten Cron-Lauf automatisch aus fn_recurring_due_open. Transfers (target_account_id) lehnt die fn beim Override ab ({ok:false}); amount<=0 -> {ok:false}.' 260 520
+        'Bucht das offene Vorkommen mit dem ANGEPASSTEN Ist-Betrag (sign(rp.amount)*abs(amount) -> Richtung Einnahme/Ausgabe bleibt, Abweichung in der description). Saldo via Trigger. Die Tx trägt recurring_payment_id+due_date -> das Vorkommen verschwindet beim nächsten Cron-Lauf automatisch aus fn_recurring_due_open. Interne Überträge (target_account_id) gehen mit demselben Betrag über beide Konten (fn_book_recurring_transfer); amount<=0 -> {ok:false}.' 260 520
 
     $stickyOk = Build-Sticky 'Doc Write ok? (korrigierbare Ablehnung)' @(2860, -260) `
         'fn-Rückgabe {ok:false, reason}' `
-        'amount<=0, Transfer-Anpassung oder bereits gebucht -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 220 420
+        'amount<=0 oder bereits gebucht -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 220 420
 
     $nodes = @($trig, $resRp, $ifRp, $errRp, $findOcc, $ifOcc, $ifCand, $errCand, $errOcc) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv, $stickyOk)

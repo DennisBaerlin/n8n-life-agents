@@ -178,6 +178,8 @@ ROLLBACK;
 $sqlFile = Join-Path $repo 'tests/db/core/test_handover_line_rule.sql'
 if ($Write) { [System.IO.File]::WriteAllText($sqlFile, $sql, [System.Text.UTF8Encoding]::new($false)) }
 Assert-That ((Test-Path -LiteralPath $sqlFile) -and ([System.IO.File]::ReadAllText($sqlFile) -replace "`r`n", "`n") -ceq $sql) 'DB-Test test_handover_line_rule.sql ist aktuell (sonst -Write)'
+$prevSql = [System.IO.File]::ReadAllText((Join-Path $repo 'packages/core/db/migrations/R__fn_previous_specialist.sql'))
+Assert-That ($prevSql.Contains((Get-HandoverSplitSql 'r.txt'))) 'agent.fn_previous_specialist enthaelt die gemeinsame SQL-Fassung Zeichen fuer Zeichen'
 Assert-That ($js.Contains($script:HandoverSplitJs)) 'Relay-Kette trennt die Abgabe mit dem gemeinsamen Baustein'
 $own = @(Get-ChildItem (Join-Path $repo 'packages/*/build') -Recurse -Filter *.ps1 | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'Handover(Marker|Inline)Pattern' -Quiet } | ForEach-Object Name)
 Assert-That ($own.Count -eq 0) "kein Workflow nutzt die Muster an HandoverSplitJs/Get-HandoverSplitSql vorbei ($($own -join ', '))"

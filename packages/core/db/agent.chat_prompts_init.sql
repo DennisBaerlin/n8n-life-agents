@@ -6,14 +6,16 @@
 --   Hinweise): stellen -> Tipp oder Text -> erledigt oder ersetzt. Allgemeine Form von "Knopf statt Karte"
 --   (docs/reference/packages.md): kein geparkter n8n-Lauf, keine Chat-Sperre, kein Ablauf; Text erreicht den Agenten der
 --   Frage (Router-Flag open_prompt_agent, core.fn_advisor_pins). Was ein Tipp speichert, steht in payload derselben Zeile,
---   die die Karte zeigt (gespeichert wird genau das Gezeigte).
+--   die die Karte zeigt (gespeichert wird genau das Gezeigte). Ein Hinweis speichert nichts und
+--   altert: core.fn_advisor_hint_refresh holt vor jedem Zeigen und Tipp die heutigen Werte oder zieht ihn zurueck.
 -- Bei uns anders: kein Anhalten des Laufs wie bei LangGraph-HITL (das n8n-Gate parkt die
 --   Kette und sperrt den Chat); Antwort-Knoepfe kommen aus dem Text-Marker CHOICES statt aus einem Werkzeug (keine Extra-
 --   Iteration, ein choice-Tipp schreibt nichts); alles Speichernde laeuft ueber Werkzeuge mit Probelauf; kein Spaeter-Knopf
 --   ausser bei Hinweisen.
 --
 -- Lebenslauf: queued (Stapel batch_id/ord) -> open (gesendet; je Chat hoechstens eine, Partial-UNIQUE) -> answered (Tipp,
---   answer_key) | superseded (neuer Vorschlag, Textantwort auf eine choice). Senden macht immer der Orchestrator
+--   answer_key) | superseded (neuer Vorschlag, Textantwort auf eine choice, zurueckgezogener
+--   Hinweis). Senden macht immer der Orchestrator
 --   (core.fn_next_chat_prompt am Lauf-Ende und im Knopf-Arm), den Tipp core.fn_answer_chat_prompt (Prefix q).
 -- card = Karten-SPEZIFIKATION (Zeilen mit Katalog-Key oder Text, Fakten-Platzhalter), gerendert erst beim Senden in der
 --   Sprache des Chats (core.fn_render_prompt): "Stand heute" ist so bei jeder Anzeige frisch.
@@ -25,7 +27,7 @@
 --   core.callback_handlers; CHECK auf den Bezeichner, Aufruf mit to_regprocedure-Guard). Die Arten des Core seedet dieses
 --   Init, Paket-Arten der Manifest-Block prompt_kinds (provisioning/lib/seed_chat_registries.sh, Purge ueber package).
 --   on_reply = was core.fn_next_chat_prompt mit einer offenen Frage tut, wenn ein Lauf geantwortet hat: resend (die Frage
---   steht immer unten, Berater-Karten) oder supersede (Knoepfe weg, erledigt; Antwort-Knoepfe und ungefragte Paket-Meldungen,
+--   steht immer unten, Berater-Karten; ein Hinweis nur, solange er gilt) oder supersede (Knoepfe weg, erledigt; Antwort-Knoepfe und ungefragte Paket-Meldungen,
 --   die sonst nach jeder Antwort neu erschienen).
 -- ============================================================
 

@@ -17,7 +17,7 @@
 --     {ok:false, staged:false, reason}         -> telegram_user_id bzw. chat_id fehlt
 --   role = heutige Rolle aus family (die Karte zeigt, was gebunden wird); fehlt die Person dort oder ist sie inzwischen
 --   Hauptperson, wird nicht gestaged.
---   Owner-Codes (person_id NULL) matchen hier nie -> bleiben dem fn_consume-Pfad vorbehalten.
+--   Owner-Codes (role = 'owner', mit oder ohne person_id) matchen hier nie -> bleiben dem fn_consume-Pfad vorbehalten.
 --   p.language_code (Telegram from.language_code, roh) -> language_hint (normalisiert per
 --   agent.fn_normalize_language, sonst NULL) = nur ein Vorschlag fuer den Sprach-Picker nach dem Confirm, nie in family.
 --   Seiteneffekt: UPDATE agent.pairing_state (claimed_uid, claimed_chat_id, claimed_at, language_hint).

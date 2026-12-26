@@ -300,7 +300,7 @@ BEGIN
                         THEN 'you cannot give up your own owner role in the chat'
                         ELSE format('the Telegram connection of "%1$s" cannot be changed in the chat — a member connects with an invitation; to '
                              || 'remove a connection run "lifeagents household unlink %1$s" on the server (an owner then reconnects with '
-                             || '"lifeagents household pair-owner")', n.p->>'person_id') END
+                             || '"lifeagents household pair-owner %1$s")', n.p->>'person_id') END
               INTO v_err FROM jsonb_array_elements(v_persons) n(p)
               LEFT JOIN jsonb_array_elements(COALESCE(v_old->'persons', '[]'::jsonb)) o(p) ON o.p->>'person_id' = n.p->>'person_id'
              WHERE (n.p->>'role' = 'owner' AND o.p->>'role' IS DISTINCT FROM 'owner')

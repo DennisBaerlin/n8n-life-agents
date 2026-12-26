@@ -49,7 +49,7 @@
 --     S = Sammelzahlung: nach der Zuordnung teilt fn_statement_combined eine Zeile auf mehrere erwartete Zahlungen
 --         desselben Absenders auf (Gehalt plus Sonderzahlung, Miete plus Stellplatz); eine Zeile hat dann mehrere Treffer.
 --   Korrekturen des Nutzers ("Anpassen") laufen danach: fn_statement_match_corrected.
---   Zuordnung gierig in fester Ordnung (Stufe -> |Betragsabweichung| -> Name im Zeilentext -> |Tage| -> Zeile -> Kandidat): jede Zeile und
+--   Zuordnung gierig in fester Ordnung (Stufe -> |Betragsabweichung| -> Name im Zeilentext, in Stufe A fn_statement_key_rank -> |Tage| -> Zeile -> Kandidat): jede Zeile und
 --   jeder Kandidat hoechstens einmal, erst danach V, Stufe F (Name und Termin, fn_statement_named) und Stufe S (Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt).
 --   Bank-Export-Datei: Zeilen mit kind (fn_bank_export_normalize) treffen nur passende Kandidaten: buy nur einen
 --   Sparplan bzw. gebuchten Kauf derselben Position (ISIN, Krypto per Symbol), cash/fee nie einen Sparplan oder Kauf,
@@ -89,11 +89,12 @@ BEGIN
     SELECT currency INTO v_ccy FROM finance.accounts WHERE id = p_account_id;
 
     WITH lines AS (
-        SELECT o.idx, o.d, o.real_d, o.amt, o.iban, o.mkey, o.kind,
+        SELECT o.idx, o.d, o.real_d, o.amt, o.iban, o.kind,
                lower(COALESCE(o.line->>'counterparty', '') || ' ' || COALESCE(o.line->>'purpose', '')) AS txt,
                upper(o.line->>'isin') AS isin, upper(o.line->>'symbol') AS symbol,
                NULLIF(o.line->>'sub_kind', '') AS sub_kind, NULLIF(o.line->>'transfer_fee', '')::numeric AS tfee,
-               (o.line->>'booked_tx')::int AS btx
+               (o.line->>'booked_tx')::int AS btx, o.mkey, lower(o.line->>'counterparty') AS cp,
+               count(*) OVER (PARTITION BY o.mkey, o.amt < 0) AS mkey_n
         FROM finance.fn_statement_lines(p_cut, p_lines) o
     ),
     occ AS (
@@ -340,7 +341,7 @@ BEGIN
                        THEN jsonb_build_object('label', (SELECT finance.fn_account_label(a.emoji, a.account_type, a.name)
                                                          FROM finance.accounts a WHERE a.id = p.other_id))
                        ELSE '{}'::jsonb END
-             ORDER BY p.stage::text, abs(p.amt - p.expected), NOT n.hit, p.ddiff, p.idx, p.ckey), '[]'::jsonb)
+             ORDER BY p.stage::text, abs(p.amt - p.expected), k.rang, p.ddiff, p.idx, p.ckey), '[]'::jsonb)
     INTO v_pairs
     FROM (SELECT idx, stage::text AS stage, kind, ckey, rp_id, due, ipe, tx_id, d, amt, expected, name, side, ddiff,
                  learn_mandate, learn_iban, tx_date, group_id, other_id FROM pairs
@@ -348,6 +349,11 @@ BEGIN
           SELECT idx, stage, kind, ckey, rp_id, due, ipe, tx_id, d, amt, expected, name, side, ddiff,
                  learn_mandate, learn_iban, tx_date, group_id, other_id FROM manual) p
     CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM named x WHERE x.idx = p.idx AND x.ckey = p.ckey) AS hit) n
+    CROSS JOIN LATERAL (SELECT CASE WHEN p.stage = 'A' THEN (
+                            SELECT finance.fn_statement_key_rank(p.rp_id, n.hit, l.mkey, l.mkey_n > 1, l.cp, l.txt,
+                                ARRAY(SELECT o.rp_id FROM pairs o WHERE o.idx = p.idx AND o.stage = 'A' AND o.rp_id <> p.rp_id
+                                        AND abs(o.amt - o.expected) = abs(p.amt - p.expected)))
+                            FROM lines l WHERE l.idx = p.idx) ELSE (NOT n.hit)::int END AS rang) k
     CROSS JOIN LATERAL (SELECT p.stage <> 'B' OR n.hit OR NOT EXISTS (
                             SELECT 1 FROM pairs o WHERE o.idx = p.idx AND o.stage::text = 'B' AND o.rp_id <> p.rp_id
                                AND abs(o.amt - o.expected) = abs(p.amt - p.expected)) AS sure) g;

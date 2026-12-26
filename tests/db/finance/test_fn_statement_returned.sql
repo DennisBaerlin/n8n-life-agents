@@ -307,4 +307,275 @@ BEGIN
     EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
     RAISE NOTICE 'PASS [R9]';
 END $$;
+-- R10: ein Wort entscheidet nur, wenn es ganz dasteht und keine andere der moeglichen Zahlungen es auch traegt
+CREATE FUNCTION pg_temp.gebucht() RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(rp.name, ', ' ORDER BY rp.name) FROM finance.transactions t JOIN finance.recurring_payments rp ON rp.id = t.recurring_payment_id $$;
+DO $$
+DECLARE p jsonb; x record; v_vorher boolean; v_ab jsonb[];
+BEGIN
+    FOREACH v_vorher IN ARRAY ARRAY[false, true] LOOP
+        FOR x IN SELECT * FROM (VALUES
+            ('Name des Empfaengers', 'Stadtwerke Strom', 'Wasser', 'Abschlag', 'Rueckgabe Lastschrift', NULL),
+            ('Teil eines Wortes', 'Auto', 'Wasser', 'Abschlag', 'Automatische Rueckgabe', NULL),
+            ('eigenes Wort neben dem Empfaenger', 'Stadtwerke Strom', 'Wasser', 'Abschlag', 'Rueckgabe Wasser', 'Wasser')) AS t(name, a, b, ab, zurueck, soll) LOOP
+            BEGIN
+                PERFORM pg_temp.aufbau();
+                PERFORM pg_temp.abschlag('2026-10-05', x.a); PERFORM pg_temp.abschlag('2026-10-08', x.b);
+                v_ab := ARRAY[pg_temp.sw('2026-10-05', -80, x.ab, left(x.a, 5)), pg_temp.sw('2026-10-08', -80, x.ab, left(x.b, 5))];
+                IF v_vorher THEN
+                    PERFORM pg_temp.heute('2026-10-10');
+                    PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-09', 3000, VARIADIC v_ab));
+                    PERFORM pg_temp.heute('2026-10-15');
+                    p := pg_temp.buchen(pg_temp.auszug('2026-10-10', '2026-10-14', 2840, pg_temp.sw('2026-10-12', 80, x.zurueck)));
+                ELSE
+                    PERFORM pg_temp.heute('2026-10-15');
+                    p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-14', 3000, VARIADIC v_ab || pg_temp.sw('2026-10-12', 80, x.zurueck)));
+                END IF;
+                PERFORM pg_temp.soll('R10 ' || x.name || ' vorher ' || v_vorher, pg_temp.hinweise(p),
+                    CASE WHEN x.soll IS NULL THEN 'unclear ' || x.a || ', ' || x.b ELSE CASE WHEN v_vorher THEN 'earlier ' ELSE 'open ' END || x.soll END);
+                RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+            EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+        END LOOP;
+    END LOOP;
+    -- das Wort steht auch in der Abbuchung der anderen Zahlung
+    BEGIN
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.heute('2026-10-15');
+        PERFORM pg_temp.abschlag('2026-10-05', 'Strom'); PERFORM pg_temp.abschlag('2026-10-08', 'Wasser');
+        p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-14', 3000, pg_temp.sw('2026-10-05', -80, 'Abschlag', 'Strom'),
+                 pg_temp.sw('2026-10-08', -80, 'Wasser zum Vertrag Strom', 'Wasse'), pg_temp.sw('2026-10-12', 80, 'Rueckgabe Strom')));
+        PERFORM pg_temp.soll('R10 Wort in beiden', pg_temp.hinweise(p), 'unclear Strom, Wasser');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    RAISE NOTICE 'PASS [R10]';
+END $$;
+
+-- R11: so viele Rueckgaben wie moegliche Zahlungen: alle kamen zurueck. Klaert eine spaetere Rueckgabe die eine Zahlung, bleibt fuer
+-- die unklare davor die andere. Standen beide schon im vorigen Auszug, fuehrt der Rat der Karte (stornieren, neu einlesen) ans Ziel.
+DO $$
+DECLARE p jsonb; x record; v_vorher boolean; st jsonb; t int; v_ab jsonb[] := ARRAY[pg_temp.sw('2026-10-05', -80, 'Abschlag', 'Strom'), pg_temp.sw('2026-10-08', -80, 'Abschlag', 'Wasse')];
+BEGIN
+    FOREACH v_vorher IN ARRAY ARRAY[false, true] LOOP
+        FOR x IN SELECT * FROM (VALUES
+            ('beide ohne Angabe', ARRAY[pg_temp.sw('2026-10-12', 80, 'Rueckgabe'), pg_temp.sw('2026-10-13', 80, 'Rueckgabe')]),
+            ('die zweite mit Mandat', ARRAY[pg_temp.sw('2026-10-12', 80, 'Rueckgabe'), pg_temp.sw('2026-10-13', 80, 'Rueckgabe', 'Strom')])) AS t(name, zeilen) LOOP
+            BEGIN
+                PERFORM pg_temp.aufbau();
+                PERFORM pg_temp.abschlag('2026-10-05', 'Strom Musterstadt'); PERFORM pg_temp.abschlag('2026-10-08', 'Wasser Musterstadt');
+                IF v_vorher THEN
+                    PERFORM pg_temp.heute('2026-10-10');
+                    PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-09', 3000, VARIADIC v_ab));
+                    PERFORM pg_temp.heute('2026-10-15');
+                    st := pg_temp.auszug('2026-10-10', '2026-10-14', 2840, VARIADIC x.zeilen);
+                    p := finance.fn_statement_prepare(st);
+                    PERFORM pg_temp.soll('R11 vorher, ' || x.name, (SELECT string_agg(e->>'name', ', ' ORDER BY e->>'name') FROM jsonb_array_elements(p->'returned_earlier') e),
+                        'Strom Musterstadt, Wasser Musterstadt');
+                    PERFORM pg_temp.soll('R11 vorher keine unklar, ' || x.name, (pg_temp.hinweise(p) LIKE '%unclear%')::text, 'false');
+                    FOR t IN SELECT id FROM finance.transactions WHERE recurring_payment_id IS NOT NULL LOOP
+                        p := finance.fn_void_transaction(jsonb_build_object('transaction_id', t));
+                        PERFORM pg_temp.soll('R11 Storno', p->>'ok', 'true');
+                    END LOOP;
+                    p := pg_temp.buchen(st);
+                    PERFORM pg_temp.soll('R11 neu eingelesen, ' || x.name, (SELECT count(*)::text FROM jsonb_array_elements(p->'returned') e WHERE (e->>'open')::boolean), '2');
+                    PERFORM pg_temp.soll('R11 neu eingelesen, kein Rest, ' || x.name, concat_ws('/', p->>'unmatched_in', p->>'unmatched_out', p->>'rest_unexplained'), '0/0/0.00');
+                ELSE
+                    PERFORM pg_temp.heute('2026-10-15');
+                    p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-14', 3000, VARIADIC v_ab || x.zeilen));
+                    PERFORM pg_temp.soll('R11 ' || x.name, (SELECT string_agg(e->>'name', ', ' ORDER BY e->>'name') FROM jsonb_array_elements(p->'returned') e
+                                                           WHERE (e->>'open')::boolean), 'Strom Musterstadt, Wasser Musterstadt');
+                END IF;
+                PERFORM pg_temp.soll('R11 nichts gebucht, ' || x.name || ' vorher ' || v_vorher, pg_temp.gebucht(), NULL);
+                PERFORM pg_temp.soll('R11 Kontostand, ' || x.name || ' vorher ' || v_vorher, finance.fn_get_balance(pg_temp.konto())::numeric(12,2)::text, '3000.00');
+                RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+            EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+        END LOOP;
+    END LOOP;
+    -- zwei Rueckgaben, drei moegliche Zahlungen: bleibt offen
+    BEGIN
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.heute('2026-10-15');
+        PERFORM pg_temp.abschlag('2026-10-05', 'Strom'); PERFORM pg_temp.abschlag('2026-10-08', 'Wasser'); PERFORM pg_temp.abschlag('2026-10-09', 'Abwasser');
+        p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-14', 3000, VARIADIC v_ab || pg_temp.sw('2026-10-09', -80, 'Abschlag', 'Abwas')
+                 || pg_temp.sw('2026-10-12', 80, 'Rueckgabe') || pg_temp.sw('2026-10-13', 80, 'Rueckgabe')));
+        PERFORM pg_temp.soll('R11 zwei von drei', pg_temp.hinweise(p), 'unclear Abwasser, Strom, Wasser, unclear Abwasser, Strom, Wasser');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    RAISE NOTICE 'PASS [R11]';
+END $$;
+
+-- R12: ohne Abbuchung auf dem Auszug zaehlt nur eine stornierte Buchung, mit ihrem Betrag und Tag
+DO $$
+DECLARE p jsonb; x record; v_guthaben jsonb := pg_temp.sw('2026-10-20', 80, 'Guthaben Strom');
+BEGIN
+    FOR x IN SELECT * FROM (VALUES
+        ('anderer Betrag als geplant', '2026-10-05', 85), ('vor dem Termin abgebucht', '2026-10-04', 80)) AS t(name, ab, betrag) LOOP
+        BEGIN
+            PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-05', 'Strom');
+            PERFORM pg_temp.heute(x.ab);
+            PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', x.ab, 3000, pg_temp.sw(x.ab, -x.betrag, 'Abschlag', 'Strom')));
+            PERFORM pg_temp.soll('R12 gebucht, ' || x.name, pg_temp.gebucht(), 'Strom');
+            PERFORM pg_temp.storno_rate(); PERFORM pg_temp.heute('2026-10-15');
+            p := pg_temp.buchen(pg_temp.auszug((x.ab::date + 1)::text, '2026-10-09', 3000 - x.betrag, pg_temp.sw('2026-10-08', x.betrag, 'Rueckgabe', 'Strom')));
+            PERFORM pg_temp.soll('R12 ' || x.name, pg_temp.hinweise(p), 'reopened Strom');
+            PERFORM pg_temp.soll('R12 Stand, ' || x.name, pg_temp.stand(), '3000.00 / 0 / 2026-10-05,2026-10-10 / -');
+            RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+        EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    END LOOP;
+    -- der Termin ist offen, weil die Zahlung schon zurueckkam: ein Guthaben desselben Empfaengers ist keine zweite Rueckgabe
+    BEGIN
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-08', 'Strom'); PERFORM pg_temp.heute('2026-10-15');
+        p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-14', 3000, pg_temp.sw('2026-10-08', -80, 'Abschlag', 'Strom'), pg_temp.sw('2026-10-12', 80, 'Rueckgabe', 'Strom')));
+        PERFORM pg_temp.soll('R12 erste Rueckgabe', pg_temp.hinweise(p), 'open Strom');
+        PERFORM pg_temp.heute('2026-10-22');
+        p := finance.fn_statement_prepare(pg_temp.auszug('2026-10-15', '2026-10-21', 3000, v_guthaben));
+        PERFORM pg_temp.soll('R12 Guthaben, nie storniert', concat_ws('/', COALESCE(pg_temp.hinweise(p), '-'), p->>'unmatched_in'), '-/80.00');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    -- dasselbe nach dem Storno: die eine stornierte Buchung ist mit der ersten Rueckgabe erledigt
+    BEGIN
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-08', 'Strom'); PERFORM pg_temp.heute('2026-10-09');
+        PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-08', 3000, pg_temp.sw('2026-10-08', -80, 'Abschlag', 'Strom')));
+        PERFORM pg_temp.storno_rate(); PERFORM pg_temp.heute('2026-10-15');
+        p := pg_temp.buchen(pg_temp.auszug('2026-10-09', '2026-10-14', 2920, pg_temp.sw('2026-10-12', 80, 'Rueckgabe', 'Strom')));
+        PERFORM pg_temp.soll('R12 Rueckgabe nach Storno', pg_temp.hinweise(p), 'reopened Strom');
+        PERFORM pg_temp.heute('2026-10-22');
+        p := finance.fn_statement_prepare(pg_temp.auszug('2026-10-15', '2026-10-21', 3000, v_guthaben));
+        PERFORM pg_temp.soll('R12 Guthaben nach Storno', concat_ws('/', COALESCE(pg_temp.hinweise(p), '-'), p->>'unmatched_in'), '-/80.00');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    -- ein Guthaben in anderer Hoehe als die stornierte Buchung
+    BEGIN
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-08', 'Strom'); PERFORM pg_temp.heute('2026-10-09');
+        PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-08', 3000, pg_temp.sw('2026-10-08', -80, 'Abschlag', 'Strom')));
+        PERFORM pg_temp.storno_rate(); PERFORM pg_temp.heute('2026-10-15');
+        p := finance.fn_statement_prepare(pg_temp.auszug('2026-10-09', '2026-10-14', 2920, pg_temp.sw('2026-10-12', 50, 'Guthaben Strom')));
+        PERFORM pg_temp.soll('R12 anderer Betrag', concat_ws('/', COALESCE(pg_temp.hinweise(p), '-'), p->>'unmatched_in'), '-/50.00');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    -- im Zeitraum dieses Auszugs per Knopf gebucht und storniert: der Auszug zeigt keine Abbuchung, also gab es keine
+    BEGIN
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-08', 'Strom'); PERFORM pg_temp.heute('2026-10-08');
+        p := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', (SELECT id FROM finance.recurring_payments WHERE name = 'Strom'),
+                 'due_date', '2026-10-08', 'transaction_date', '2026-10-08'));
+        PERFORM pg_temp.soll('R12 Knopf', p->>'ok', 'true');
+        PERFORM pg_temp.storno_rate(); PERFORM pg_temp.heute('2026-10-15');
+        p := finance.fn_statement_prepare(pg_temp.auszug('2026-10-01', '2026-10-14', 3000, pg_temp.sw('2026-10-12', 80, 'Guthaben Strom')));
+        PERFORM pg_temp.soll('R12 nie abgebucht', concat_ws('/', COALESCE(pg_temp.hinweise(p), '-'), p->>'unmatched_in'), '-/80.00');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    RAISE NOTICE 'PASS [R12]';
+END $$;
+
+-- R13: zwei Termine desselben Dauerauftrags: der letzte vor der Rueckgabe, nicht unklar
+DO $$
+DECLARE p jsonb; r jsonb;
+BEGIN
+    BEGIN
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.heute('2026-10-15');
+        r := finance.fn_create_recurring_payment(jsonb_build_object('name', 'Kursgebuehr', 'account_id', pg_temp.konto(), 'direction', 'expense', 'amount', '80',
+                 'schedule_unit', 'week', 'first_payment_date', '2026-10-01', 'counterparty_iban', 'DE52000000000000000003'));
+        PERFORM pg_temp.soll('R13 SETUP', r->>'ok', 'true');
+        p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-14', 3000, pg_temp.sw('2026-10-01', -80, 'Kurs'), pg_temp.sw('2026-10-08', -80, 'Kurs'),
+                 pg_temp.sw('2026-10-12', 80, 'Rueckgabe')));
+        PERFORM pg_temp.soll('R13 Hinweis', pg_temp.hinweise(p), 'open Kursgebuehr');
+        PERFORM pg_temp.soll('R13 offen', p->'returned'->0->>'due_date', '2026-10-08');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    RAISE NOTICE 'PASS [R13]';
+END $$;
+-- R14: der Rat der Karte, wenn eine zweite gleich hohe Zahlung gebucht bleibt: nach dem Storno gilt die stornierte, nie die andere. Auch
+-- ohne Angabe der Bank: das Storno ist dann die Antwort des Nutzers.
+DO $$
+DECLARE p jsonb; st jsonb; x record;
+BEGIN
+    FOR x IN SELECT * FROM (VALUES
+        ('Mandat', 'Rueckgabe', 'Strom', 'earlier Strom'), ('Name', 'Rueckgabe Strom', NULL, 'earlier Strom'), ('nichts', 'Rueckgabe', NULL, 'unclear Strom, Wasser')) AS t(name, purp, mandat, erst) LOOP
+        BEGIN
+            PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-05', 'Strom'); PERFORM pg_temp.abschlag('2026-10-08', 'Wasser');
+            PERFORM pg_temp.heute('2026-10-10');
+            PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-09', 3000, pg_temp.sw('2026-10-05', -80, 'Abschlag', 'Strom'), pg_temp.sw('2026-10-08', -80, 'Abschlag', 'Wasse')));
+            PERFORM pg_temp.heute('2026-10-15');
+            st := pg_temp.auszug('2026-10-10', '2026-10-14', 2840, pg_temp.sw('2026-10-12', 80, x.purp, x.mandat));
+            PERFORM pg_temp.soll('R14 vor dem Storno, ' || x.name, pg_temp.hinweise(finance.fn_statement_prepare(st)), x.erst);
+            p := finance.fn_void_transaction(jsonb_build_object('transaction_id', (SELECT t.id FROM finance.transactions t
+                     JOIN finance.recurring_payments rp ON rp.id = t.recurring_payment_id WHERE rp.name = 'Strom')));
+            PERFORM pg_temp.soll('R14 Storno', p->>'ok', 'true');
+            p := pg_temp.buchen(st);
+            PERFORM pg_temp.soll('R14 nach dem Storno, ' || x.name, pg_temp.hinweise(p), 'reopened Strom');
+            PERFORM pg_temp.soll('R14 Stand, ' || x.name, concat_ws(' / ', pg_temp.gebucht(), finance.fn_get_balance(pg_temp.konto())::numeric(12,2)), 'Wasser / 2920.00');
+            RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+        EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    END LOOP;
+    RAISE NOTICE 'PASS [R14]';
+END $$;
+-- R15: zwei gleich hohe Zahlungen an denselben Empfaenger, eine kam zurueck: die andere Abbuchung bleibt bei ihrer Zahlung, auch wenn der
+-- Name der zurueckgegebenen den Empfaenger nennt. x.mandat: welche Zahlung ein gespeichertes Mandat hat; geteilt = beide buchen damit ab.
+CREATE FUNCTION pg_temp.nur_mandat(namen text[]) RETURNS void LANGUAGE sql AS $$
+    DELETE FROM finance.recurring_payment_keys k USING finance.recurring_payments rp
+    WHERE rp.id = k.recurring_payment_id AND k.key_type = 'sepa_mandate' AND rp.name <> ALL (namen) $$;
+DO $$
+DECLARE p jsonb; x record; v_dreh boolean; a jsonb; b jsonb; c jsonb := pg_temp.sw('2026-10-12', 80, 'Rueckgabe Strom');
+BEGIN
+    FOREACH v_dreh IN ARRAY ARRAY[false, true] LOOP
+        FOR x IN SELECT * FROM (VALUES
+            ('beide Mandate', ARRAY['Stadtwerke Strom', 'Wasser'], 'Stadt', 'Wasse'), ('kein Mandat', '{}'::text[], NULL, NULL),
+            ('nur Strom', ARRAY['Stadtwerke Strom'], 'Stadt', 'Wasse'), ('nur Wasser', ARRAY['Wasser'], 'Stadt', 'Wasse'),
+            ('altes Mandat', ARRAY['Stadtwerke Strom'], 'Neu', NULL), ('geteilt', ARRAY['Stadtwerke Strom'], 'Stadt', 'Stadt')) AS t(name, mandat, ma, mb) LOOP
+            BEGIN
+                PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-05', 'Stadtwerke Strom'); PERFORM pg_temp.abschlag('2026-10-08', 'Wasser');
+                PERFORM pg_temp.nur_mandat(x.mandat); PERFORM pg_temp.heute('2026-10-21');
+                a := pg_temp.sw('2026-10-05', -80, 'Abschlag', x.ma); b := pg_temp.sw('2026-10-08', -80, 'Abschlag', x.mb);
+                p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-20', 3000, VARIADIC CASE WHEN v_dreh THEN ARRAY[c, b, a] ELSE ARRAY[a, b, c] END));
+                PERFORM pg_temp.soll('R15 ' || x.name || ' gedreht ' || v_dreh, concat_ws(' / ', pg_temp.hinweise(p), pg_temp.gebucht()), 'open Stadtwerke Strom / Wasser');
+                PERFORM pg_temp.soll('R15 fehlend, ' || x.name || ' gedreht ' || v_dreh, (SELECT string_agg(e->>'name', ', ') FROM jsonb_array_elements(p->'missing') e), 'Kreditrate Kuechenkredit');
+                RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+            EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+        END LOOP;
+    END LOOP;
+    RAISE NOTICE 'PASS [R15]';
+END $$;
+
+-- R16: eine einzelne Abbuchung, zwei gleich hohe offene Zahlungen (05. und 08.) an denselben Empfaenger. Ein Mandat entscheidet, auch gegen
+-- Tag und Name, solange es nur auf eine Zahlung zeigt: nennt die Zeile die andere und kennt diese kein eigenes, ist es wohl geteilt.
+DO $$
+DECLARE p jsonb; x record;
+BEGIN
+    FOR x IN SELECT * FROM (VALUES
+        ('Mandat gegen Tag', 'Strom', 'Wasser', '{Strom,Wasser}'::text[], '2026-10-08', 'Abschlag', 'Strom', 'Strom'),
+        ('Mandat gegen Tag, nur eines gespeichert', 'Strom', 'Wasser', '{Strom}', '2026-10-08', 'Abschlag', 'Strom', 'Strom'),
+        ('Mandat gegen Name', 'Strom', 'Abschlag Wasser', '{Strom,Abschlag Wasser}', '2026-10-08', 'Abschlag', 'Strom', 'Strom'),
+        ('geteiltes Mandat, Zeile nennt die andere', 'Strom', 'Wasser', '{Strom}', '2026-10-08', 'Abschlag Wasser', 'Strom', 'Wasser'),
+        ('geteiltes Mandat, Zeile nennt beide', 'Strom', 'Wasser', '{Strom}', '2026-10-08', 'Strom und Wasser', 'Strom', 'Strom'),
+        ('Steuer teilt das Mandat', 'Steuervorauszahlung', 'Steuernachzahlung', '{Steuervorauszahlung}', '2026-10-08', 'Abschlag', 'Steue', 'Steuernachzahlung'),
+        ('unbekanntes Mandat', 'Strom', 'Wasser', '{Strom}', '2026-10-05', 'Abschlag', 'Neu', 'Strom'),
+        ('Name gegen Tag', 'Strom', 'Wasser', '{}', '2026-10-08', 'Abschlag Strom', NULL, 'Strom'),
+        ('Name des Empfaengers', 'Stadtwerke Strom', 'Wasser', '{}', '2026-10-08', 'Abschlag', NULL, 'Wasser')) AS t(name, a, b, mandat, tag, purp, m, soll) LOOP
+        BEGIN
+            PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-05', x.a); PERFORM pg_temp.abschlag('2026-10-08', x.b);
+            PERFORM pg_temp.nur_mandat(x.mandat); PERFORM pg_temp.heute('2026-10-13');
+            p := pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-12', 3000, pg_temp.sw(x.tag, -80, x.purp, x.m)));
+            PERFORM pg_temp.soll('R16 ' || x.name, pg_temp.gebucht(), x.soll);
+            RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+        EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    END LOOP;
+    RAISE NOTICE 'PASS [R16]';
+END $$;
+
+-- R17: beide storniert, aber nur eine kam zurueck: keine ist mehr gebucht, der Hinweis darf sie nicht bezahlt nennen
+DO $$
+DECLARE p jsonb; t int;
+BEGIN
+    BEGIN
+        PERFORM pg_temp.aufbau(); PERFORM pg_temp.abschlag('2026-10-05', 'Strom'); PERFORM pg_temp.abschlag('2026-10-08', 'Wasser'); PERFORM pg_temp.heute('2026-10-10');
+        PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-09', 3000, pg_temp.sw('2026-10-05', -80, 'Abschlag', 'Strom'), pg_temp.sw('2026-10-08', -80, 'Abschlag', 'Wasse')));
+        FOR t IN SELECT id FROM finance.transactions WHERE recurring_payment_id IS NOT NULL LOOP
+            p := finance.fn_void_transaction(jsonb_build_object('transaction_id', t));
+            PERFORM pg_temp.soll('R17 Storno', p->>'ok', 'true');
+        END LOOP;
+        PERFORM pg_temp.heute('2026-10-25');
+        p := pg_temp.buchen(pg_temp.auszug('2026-10-10', '2026-10-24', 2840, pg_temp.sw('2026-10-12', 80, 'Rueckgabe')));
+        PERFORM pg_temp.soll('R17 Hinweis', pg_temp.hinweise(p), 'unclear_voided Strom, Wasser');
+        PERFORM pg_temp.soll('R17 Stand', concat_ws(' / ', pg_temp.gebucht(), finance.fn_get_balance(pg_temp.konto())::numeric(12,2)), '2920.00');
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    RAISE NOTICE 'PASS [R17]';
+END $$;
 ROLLBACK;

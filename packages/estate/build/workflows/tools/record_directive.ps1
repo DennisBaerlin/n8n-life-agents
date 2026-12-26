@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 
 # --- agent.estate.tool_record_directive (Verb record_ = idempotenter UPSERT) ----------
@@ -74,6 +74,7 @@ function Build-EstateRecordDirective {
 
     $nodes = @($trig, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
                $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    # clone-lint: ok nur Knotenliste und Verdrahtung hinter dem gemeinsamen Schreib-Gate, keine Logik
     $conns = [ordered]@{
         'Start'                     = @{ main = @( ,@( E 'Resolve Person' ) ) }
         'Resolve Person'            = @{ main = @( ,@( E 'Person invalid?' ) ) }

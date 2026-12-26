@@ -36,7 +36,7 @@ Warten im Hintergrund: `.\scripts\check_ci_status.ps1 -Wait <workflow>,<workflow
 
 Sagt der Owner Nein: seinen Grund einarbeiten oder die Anfrage schließen. Auf den Server: `/release`.
 
-**Anfrage von außen:** nur ansehen, nie auschecken (`gh pr diff`), denn fremde Skripte liefen sonst auf diesem Rechner und sähen die Zugangsdaten. Commit-Texte mitprüfen. Einspielen tut der Owner selbst bei GitHub.
+**Anfrage von außen:** nur ansehen, nie auschecken (`gh pr diff`), denn fremde Skripte liefen sonst auf diesem Rechner und sähen die Zugangsdaten. Commit-Texte mitprüfen. Einspielen tut der Owner bei GitHub.
 
 ## Notfall: Etwas Persönliches ist öffentlich
 

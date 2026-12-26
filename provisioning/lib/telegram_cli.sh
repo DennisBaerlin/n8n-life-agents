@@ -71,7 +71,7 @@ telegram_cmd_relink() {
   if tg_webhook_foreign "$info" "$DOMAIN"; then
     log "Telegram stellt den Bot gerade an $(url_host "$url") zu — ein anderes System nutzt denselben Bot. Es wird jetzt auf diese Installation zurueckgestellt; das andere System bekommt dann keine Nachrichten mehr."
   else
-    log "Telegram stellt an ${DOMAIN} nicht zu ($(printf '%s' "$info" | jq -r '.result.pending_update_count // 0') Nachricht(en) warten, Fehler: $(printf '%s' "$info" | jq -r '.result.last_error_message // "unbekannt"')) — die Adresse wird neu angemeldet; wartende Nachrichten kommen danach an."
+    log "Telegram stellt an ${DOMAIN} nicht zu ($(printf '%s' "$info" | jq -r '.result.pending_update_count // 0') Nachricht(en) warten, Fehler: $(printf '%s' "$info" | jq -r '.result.last_error_message // "unbekannt"')) — die Adresse wird neu angemeldet; dabei gehen keine wartenden Nachrichten verloren."
   fi
   st="$(n8n_orchestrator_state "$N8N_API_KEY" "$N8N_URL")"
   if [ -z "$st" ]; then warn "n8n antwortet nicht oder der Bot-Workflow fehlt (lifeagents doctor zeigt Details)."; return 1; fi

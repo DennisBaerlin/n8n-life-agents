@@ -44,7 +44,7 @@ DECLARE
 BEGIN
     -- relative Datumsangaben ("in 2 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}. Die Karte
     -- (tool_create_savings_goal) liest die Termine aus dieser fn, fn_create_savings_goal ebenfalls -> Karte = Write.
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['target_date', 'first_payment_date']);
+    v_dates := core.fn_resolve_input_dates(p, ARRAY['target_date', 'first_payment_date', 'count_from']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date  := NULLIF(p->>'target_date', '')::date;

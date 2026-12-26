@@ -4,7 +4,8 @@
 --   Split-Tag zaehlt nicht, einer vom Tag danach schon; nach finance.split_price_wait_days fehlt der Kurs.
 --   Um den Split-Tag entscheidet die Hoehe des Kurses, nicht der Tag allein (CP7); ein zweites Depot mit derselben Aktie, in dem der
 --   Split fehlt, zeigt keinen Kurs der neuen Stuecke (CP8); ein Depot, das er nicht trifft, bleibt unberuehrt, und aus "Kurs folgt" fuehrt
---   in jedem Depot ein Weg heraus (CP9). Werte erfunden.
+--   in jedem Depot ein Weg heraus (CP9). Was als derselbe Split gilt (CP10, CP12), mehrere fehlende (CP11), Stuecke, die schon neue
+--   sind (CP13), und Umtausch und neue ISIN beim Namen (CP14). Werte erfunden.
 -- ============================================================
 BEGIN;
 DO $$
@@ -145,9 +146,9 @@ BEGIN
     v_set := (finance.fn_create_account('{"name":"__t_zd_set__","account_type":"cash","currency":"EUR","bank":"Musterbank"}'::jsonb)->>'account_id')::int;
     v_a := (finance.fn_create_account(jsonb_build_object('name', '__t_zd_a__', 'account_type', 'stocks_depot', 'currency', 'EUR', 'settlement_id', v_set))->>'account_id')::int;
     v_b := (finance.fn_create_account(jsonb_build_object('name', '__t_zd_b__', 'account_type', 'stocks_depot', 'currency', 'EUR', 'settlement_id', v_set))->>'account_id')::int;
-    v_ha := (finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_a, 'settlement_id', v_set, 'isin', 'DE000TESTAA1', 'symbol', 'TZDA', 'name', 'Muster AG', 'shares', '10',
+    v_ha := (finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_a, 'settlement_id', v_set, 'isin', 'DE000TESTNN1', 'symbol', 'TZDA', 'name', 'Muster AG', 'shares', '10',
                 'price_per_share', '100', 'price_currency_confirmed', true, 'transaction_date', (T - 100)::text))->>'holding_id')::int;
-    v_hb := (finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_b, 'settlement_id', v_set, 'isin', 'DE000TESTAA1', 'symbol', 'TZDA', 'name', 'Muster AG', 'shares', '10',
+    v_hb := (finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_b, 'settlement_id', v_set, 'isin', 'DE000TESTNN1', 'symbol', 'TZDA', 'name', 'Muster AG', 'shares', '10',
                 'price_per_share', '100', 'price_currency_confirmed', true, 'transaction_date', (T - 100)::text))->>'holding_id')::int;
     UPDATE finance.transactions SET created_at = now() - interval '90 days' WHERE holding_id IN (v_ha, v_hb);
     INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) VALUES ('TZDA', 121, 'EUR', T - 20, 'yahoo'), ('TZDA', 12.1, 'EUR', T, 'yahoo');
@@ -238,5 +239,112 @@ BEGIN
     PERFORM pg_temp.kurs(b, 'Umtausch, neues Papier schon da', 'ok 60 240');
     IF v->'other_depots' @> jsonb_build_array(jsonb_build_object('holding_id', b)) THEN RAISE EXCEPTION 'FAIL [CP9 Umtausch-Karte]: %', v->'other_depots'; END IF;
     RAISE NOTICE 'PASS [CP9 Umtausch]';
+END $$;
+
+-- ---------- CP10 bis CP14 zwei Depots: was hier fehlt, was nicht, und wohin der genannte Weg fuehrt ----------
+-- die Luecke der Position: Tage vor heute, Verhaeltnis, Art, neue ISIN
+CREATE FUNCTION pg_temp.fehlt(p_h int) RETURNS text LANGUAGE sql AS $$
+    SELECT concat_ws(' ', core.fn_today() - (g->'split_missing'->>'date')::date, (g->'split_missing'->>'ratio_new') || ':' || (g->'split_missing'->>'ratio_old'),
+                     g->'split_missing'->>'kind', g->'split_missing'->>'isin_new')
+    FROM jsonb_array_elements(finance.fn_price_gaps()->'gaps') g WHERE (g->>'holding_id')::int = p_h $$;
+-- traegt genau das ein, was die Luecke nennt
+CREATE FUNCTION pg_temp.weg(p_h int) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE m jsonb := finance.fn_split_missing(p_h);
+BEGIN
+    PERFORM pg_temp.massnahme(p_h, core.fn_today() - (m->>'date')::date, jsonb_strip_nulls(jsonb_build_object('kind', COALESCE(m->>'kind', 'split'), 'ratio_new', m->>'ratio_new', 'ratio_old', m->>'ratio_old', 'new_isin', m->>'isin_new')));
+END $$;
+CREATE FUNCTION pg_temp.gleich(p_was text, p_ist text, p_soll text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN IF p_ist IS DISTINCT FROM p_soll THEN RAISE EXCEPTION 'FAIL [%]: soll %, ist %', p_was, p_soll, p_ist; END IF; END $$;
+CREATE FUNCTION pg_temp.kurse(p_symbol text, p jsonb) RETURNS void LANGUAGE sql AS $$
+    INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) SELECT p_symbol, (k->>1)::numeric, 'EUR', core.fn_today() - (k->>0)::int, 'yahoo' FROM jsonb_array_elements(p) k $$;
+
+DO $$
+DECLARE a int; b int; v_10 jsonb := '{"kind":"split","ratio_new":"10","ratio_old":"1"}';
+BEGIN
+    PERFORM pg_temp.kurse('TY1', '[[70,121],[0,12]]'), pg_temp.kurse('TY2', '[[70,121],[0,12]]');
+    a := pg_temp.handel(pg_temp.depot('10a'), 200, 10, 100, 'DE000TESTEE1', 'TY1'); b := pg_temp.handel(pg_temp.depot('10b'), 200, 10, 100, 'DE000TESTEE1', 'TY1');
+    PERFORM pg_temp.massnahme(a, 20, v_10); PERFORM pg_temp.massnahme(b, 15, '{"kind":"isin_change","new_isin":"DE000TESTEE2"}');
+    PERFORM pg_temp.kurs(b, 'CP10 der eigene Kennungswechsel ist kein Split', 'missing - 1210');
+    PERFORM pg_temp.weg(b); PERFORM pg_temp.kurs(b, 'CP10 am Ziel', 'ok 12 1200');
+    -- beide wechseln die Kennung, an verschiedenen Tagen; der Split steht nur in a und nennt schon die neue
+    a := pg_temp.handel(pg_temp.depot('10c'), 200, 10, 100, 'DE000TESTFF1', 'TY2'); b := pg_temp.handel(pg_temp.depot('10d'), 200, 10, 100, 'DE000TESTFF1', 'TY2');
+    PERFORM pg_temp.massnahme(a, 20, '{"kind":"isin_change","new_isin":"DE000TESTFF2"}'); PERFORM pg_temp.massnahme(a, 20, v_10);
+    PERFORM pg_temp.massnahme(b, 19, '{"kind":"isin_change","new_isin":"DE000TESTFF2"}');
+    PERFORM pg_temp.kurs(b, 'CP10 Kennung an anderem Tag', 'missing - 1210');
+    PERFORM pg_temp.weg(b); PERFORM pg_temp.kurs(b, 'CP10 Kennung an anderem Tag, am Ziel', 'ok 12 1200');
+    RAISE NOTICE 'PASS [CP10]';
+END $$;
+
+DO $$
+DECLARE a int; b int; c int; v_10 jsonb := '{"kind":"split","ratio_new":"10","ratio_old":"1"}'; v_2 jsonb := '{"kind":"split","ratio_new":"2","ratio_old":"1"}';
+BEGIN
+    PERFORM pg_temp.kurse('TY3', '[[70,1200],[40,120],[0,60]]');
+    a := pg_temp.handel(pg_temp.depot('11a'), 200, 10, 1000, 'DE000TESTGG1', 'TY3'); b := pg_temp.handel(pg_temp.depot('11b'), 200, 10, 1000, 'DE000TESTGG1', 'TY3');
+    c := pg_temp.handel(pg_temp.depot('11c'), 200, 10, 1000, 'DE000TESTGG1', 'TY3');
+    PERFORM pg_temp.massnahme(a, 60, v_10); PERFORM pg_temp.massnahme(a, 20, v_2);
+    PERFORM pg_temp.kurs(b, 'CP11 beide fehlen', 'missing - 12000'); PERFORM pg_temp.gleich('CP11 der aeltere zuerst', pg_temp.fehlt(b), '60 10:1 split');
+    PERFORM pg_temp.weg(b);
+    PERFORM pg_temp.kurs(b, 'CP11 einer fehlt noch', 'missing - 12000'); PERFORM pg_temp.gleich('CP11 dann der juengere', pg_temp.fehlt(b), '20 2:1 split');
+    PERFORM pg_temp.weg(b);
+    PERFORM pg_temp.kurs(b, 'CP11 am Ziel', 'ok 60 12000'); PERFORM pg_temp.gleich('CP11 nichts mehr', pg_temp.fehlt(b), NULL);
+    PERFORM pg_temp.massnahme(c, 20, v_2);
+    PERFORM pg_temp.kurs(c, 'CP11 nur der juengere steht da', 'missing - 12000'); PERFORM pg_temp.gleich('CP11 der aeltere fehlt weiter', pg_temp.fehlt(c), '60 10:1 split');
+    RAISE NOTICE 'PASS [CP11]';
+END $$;
+
+DO $$
+DECLARE a int; b int; v_10 jsonb := '{"kind":"split","ratio_new":"10","ratio_old":"1"}'; v_2 jsonb := '{"kind":"split","ratio_new":"2","ratio_old":"1"}';
+BEGIN
+    PERFORM pg_temp.kurse('TY4', '[[70,121],[0,12]]'), pg_temp.kurse('TY5', '[[510,200],[40,100],[0,50]]');
+    a := pg_temp.handel(pg_temp.depot('12a'), 200, 10, 100, 'DE000TESTHH1', 'TY4'); b := pg_temp.handel(pg_temp.depot('12b'), 200, 10, 100, 'DE000TESTHH1', 'TY4');
+    PERFORM pg_temp.massnahme(a, 60, v_10); PERFORM pg_temp.massnahme(b, 30, v_10);
+    PERFORM pg_temp.kurs(a, 'CP12 derselbe Split, 30 Tage auseinander', 'ok 12 1200'); PERFORM pg_temp.kurs(b, 'CP12 derselbe Split, 30 Tage auseinander', 'ok 12 1200');
+    -- zweimal 2:1 im Abstand von Jahren sind zwei
+    a := pg_temp.handel(pg_temp.depot('12c'), 600, 10, 200, 'DE000TESTJJ1', 'TY5'); b := pg_temp.handel(pg_temp.depot('12d'), 600, 10, 200, 'DE000TESTJJ1', 'TY5');
+    PERFORM pg_temp.massnahme(a, 500, v_2); PERFORM pg_temp.massnahme(a, 20, v_2); PERFORM pg_temp.massnahme(b, 480, v_2);
+    PERFORM pg_temp.kurs(b, 'CP12 zwei gleiche Splits', 'missing - 2000'); PERFORM pg_temp.gleich('CP12 der zweite fehlt', pg_temp.fehlt(b), '20 2:1 split');
+    PERFORM pg_temp.weg(b); PERFORM pg_temp.kurs(b, 'CP12 am Ziel', 'ok 50 2000');
+    RAISE NOTICE 'PASS [CP12]';
+END $$;
+
+DO $$
+DECLARE T date := core.fn_today(); a int; b int; c int; v jsonb; v_1 jsonb := '{"kind":"split","ratio_new":"1","ratio_old":"1"}';
+BEGIN
+    PERFORM pg_temp.kurse('TY6', '[[20,121],[0,12]]');
+    -- erster Handelstag in neuen Stuecken T-4, die Bank bucht an T-2; b kauft dazwischen, c hat alte
+    a := pg_temp.handel(pg_temp.depot('13a'), 200, 10, 100, 'DE000TESTKK1', 'TY6'); b := pg_temp.handel(pg_temp.depot('13b'), 3, 20, 12, 'DE000TESTKK1', 'TY6');
+    c := pg_temp.handel(pg_temp.depot('13c'), 200, 10, 100, 'DE000TESTKK1', 'TY6');
+    PERFORM pg_temp.massnahme(a, 2, '{"kind":"split","ratio_new":"10","ratio_old":"1"}');
+    PERFORM pg_temp.kurs(b, 'CP13 davor', 'pending - 2420');
+    v := finance.fn_set_holding(jsonb_build_object('holding_id', b, 'price', '12.2'));
+    IF v->>'code' IS DISTINCT FROM 'split_missing' OR v->>'reason' NOT LIKE '%ratio_new 1 and ratio_old 1%' THEN RAISE EXCEPTION 'FAIL [CP13 Ausweg genannt]: %', v; END IF;
+    -- nur, wo ein Split fehlt, und fuer seinen Tag
+    PERFORM pg_temp.gleich('CP13 kein Split fehlt', finance.fn_book_corporate_action(v_1 || jsonb_build_object('holding_id', a, 'action_date', (T - 2)::text))->>'code', 'ratio_unchanged');
+    PERFORM pg_temp.gleich('CP13 anderer Tag', finance.fn_book_corporate_action(v_1 || jsonb_build_object('holding_id', b, 'action_date', (T - 1)::text))->>'code', 'ratio_unchanged');
+    v := pg_temp.massnahme(b, 2, v_1);
+    IF (v->>'shares_after')::numeric <> 20 OR (v->>'avg_after')::numeric <> 12 OR v->'other_depots' <> '[]' OR NOT v->'card_lines' @> '[{"value":"finance.note.corporate_units_new"}]'
+       OR v->'card_lines' @> '[{"value":"finance.note.corporate_price_follows"}]' THEN RAISE EXCEPTION 'FAIL [CP13 bestaetigt]: %', v; END IF;
+    PERFORM pg_temp.kurs(b, 'CP13 bestaetigt', 'ok 12 240'); PERFORM pg_temp.kurs(c, 'CP13 das dritte Depot', 'pending - 1210');
+    PERFORM pg_temp.gleich('CP13 Kurs von Hand', finance.fn_set_holding(jsonb_build_object('holding_id', b, 'price', '12.2'))->>'ok', 'true');
+    PERFORM pg_temp.kurs(b, 'CP13 Kurs von Hand', 'ok 12.2 244'); PERFORM pg_temp.kurs(c, 'CP13 das dritte Depot danach', 'pending - 1210');
+    PERFORM finance.fn_void_transaction(jsonb_build_object('transaction_id', v->'transaction_id'));
+    PERFORM pg_temp.kurs(b, 'CP13 Bestaetigung zurueckgenommen', 'pending - 2420');
+    RAISE NOTICE 'PASS [CP13]';
+END $$;
+
+DO $$
+DECLARE a int; b int; v jsonb; r record;
+BEGIN
+    PERFORM pg_temp.kurse('TY7', '[[70,121],[0,12]]'), pg_temp.kurse('TY8', '[[70,121],[0,12]]');
+    FOR r IN SELECT * FROM (VALUES ('isin_change', 'DE000TESTLL', 'TY7', 'exchange'), ('split', 'DE000TESTMM', 'TY8', 'split')) x(kind, isin, sym, wort) LOOP
+        a := pg_temp.handel(pg_temp.depot('14a' || r.kind), 200, 10, 100, r.isin || '1', r.sym); b := pg_temp.handel(pg_temp.depot('14b' || r.kind), 200, 10, 100, r.isin || '1', r.sym);
+        PERFORM pg_temp.massnahme(a, 20, jsonb_build_object('kind', r.kind, 'ratio_new', '10', 'ratio_old', '1', 'new_isin', r.isin || '2'));
+        PERFORM pg_temp.gleich('CP14 Erinnerung', pg_temp.fehlt(b), '20 10:1 ' || r.kind || ' ' || r.isin || '2');
+        v := finance.fn_set_holding(jsonb_build_object('holding_id', b, 'price', '12.2'));
+        IF v->>'reason' NOT LIKE '%10:1 ' || r.wort || '%' || r.isin || '2%kind ' || r.kind || '%' THEN RAISE EXCEPTION 'FAIL [CP14 Ablehnung]: %', v; END IF;
+        PERFORM pg_temp.weg(b);
+        PERFORM pg_temp.gleich('CP14 am Ziel', (SELECT isin FROM finance.depot_holdings WHERE id = b) || ' ' || trim_scale((SELECT shares FROM finance.depot_holdings WHERE id = b)), r.isin || '2 100');
+    END LOOP;
+    RAISE NOTICE 'PASS [CP14]';
 END $$;
 ROLLBACK;

@@ -37,8 +37,11 @@ BEGIN
     v_split := finance.fn_split_missing(v_h.id);
     IF v_split IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'split_missing',
-            'reason', format('No price can be used for this position yet: the %s:%s split of %s is entered in %s but not here, so the units here are still the old ones. Offer to enter the same split for this position too (tool_book_corporate_action); then the market price counts again.',
-                             v_split->>'ratio_new', v_split->>'ratio_old', v_split->>'date', v_split->>'depot'));
+            'reason', format('No price can be used for this position yet: the %s:%s %s of %s%s is entered in %s but not here, so the units here are probably still the old ones. '
+                             || 'Offer to enter the same for this position too (tool_book_corporate_action, kind %s); then the market price counts again. '
+                             || 'If the user says the units here already are the new ones: kind split, the same day, ratio_new 1 and ratio_old 1; the units stay as they are.',
+                             v_split->>'ratio_new', v_split->>'ratio_old', CASE v_split->>'kind' WHEN 'split' THEN 'split' ELSE 'exchange' END, v_split->>'date',
+                             ' into the new ISIN ' || (v_split->>'isin_new'), v_split->>'depot', v_split->>'kind'));
     END IF;
     IF NULLIF(btrim(COALESCE(p->>'price', '')), '') IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'missing_required',

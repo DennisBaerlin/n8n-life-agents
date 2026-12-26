@@ -11,6 +11,8 @@
 --     E5 Die Karte raet nie, etwas zurueckzunehmen, wenn das Depot schon fuehrt, was die Bank fuehrt.
 --     E6 Ein aus der Datei gebuchtes Verhaeltnis ist das wahre.
 --     E7 Kein Termin eines Sparplans, den die Bank ausgefuehrt hat, gilt als uebersprungen.
+--     E8 Der gesperrte Termin draengt sich beim naechsten Kauf ohne Tag nicht vor.
+--   Storno 'teil': Die zweite Datei beginnt nach der Massnahme und enthaelt eine Fehlbuchung samt Storno.
 --   core.fn_today liest einen Wert der Transaktion (der ROLLBACK nimmt das zurueck). Alle Werte erfunden.
 -- ============================================================
 BEGIN;
@@ -71,13 +73,13 @@ CREATE FUNCTION pg_temp.anders_als_bank(k text, p_start numeric) RETURNS text LA
                WHERE account_id IN (pg_temp.konto(k, 'Depot'), pg_temp.konto(k, 'Krypto')) GROUP BY 1) h USING (isin)
     WHERE round(b.stk - COALESCE(h.stk, 0), 5) <> 0 $$;
 -- eine Datei mit den bis p_d gemeldeten Zeilen; p_glatt: die Dateien davor gingen ohne Vorbehalt. Rueckgabe: ging es ohne Vorbehalt?
-CREATE FUNCTION pg_temp.datei(k text, p_d text, p_start numeric, p_glatt boolean) RETURNS boolean LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.datei(k text, p_d text, p_start numeric, p_glatt boolean, p_ab date DEFAULT '-infinity') RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE v_p jsonb; v jsonb; v_a jsonb; v_vor numeric := pg_temp.stuecke(k); v_soll numeric; v_was text;
 BEGIN
     PERFORM pg_temp.uhr(p_d);
-    SELECT jsonb_build_object('source', 'file', 'account_name', '__pc_' || datei.k || '_Cash__', 'closing_balance', round(1000 + sum(z.betrag), 2)::text, 'table', jsonb_build_object('rows',
+    SELECT jsonb_build_object('source', 'file', 'account_name', '__pc_' || datei.k || '_Cash__', 'closing_balance', (SELECT round(1000 + sum(x.betrag), 2)::text FROM t_z x WHERE x.k = datei.k AND x.d <= p_d::date), 'table', jsonb_build_object('rows',
         jsonb_build_array('["datetime","date","account_type","category","type","asset_class","name","symbol","shares","price","amount","fee","tax","currency","original_amount","original_currency","fx_rate","description","transaction_id","counterparty_name","counterparty_iban","payment_reference","mcc_code"]'::jsonb)
-        || jsonb_agg(z.r ORDER BY z.n))) INTO v_p FROM t_z z WHERE z.k = datei.k AND z.d <= p_d::date;
+        || jsonb_agg(z.r ORDER BY z.n))) INTO v_p FROM t_z z WHERE z.k = datei.k AND z.d <= p_d::date AND z.d > p_ab;
     v := finance.fn_statement_prepare(v_p);
     IF (v->>'ok')::boolean IS DISTINCT FROM true THEN
         INSERT INTO t_fail VALUES (k, 'E1 Vorschau ' || left(COALESCE(v->>'reason', v::text), 160)); RETURN NULL; END IF;
@@ -154,7 +156,9 @@ BEGIN
         PERFORM pg_temp.z(k, v_d, 'ISIN_CHANGE', -u, NULL, a), pg_temp.z(k, v_d, 'ISIN_CHANGE', u, NULL, b), pg_temp.z(k, v_d2, 'SPLIT', u * 9, NULL, b);
     ELSIF m = 'spin_off' THEN PERFORM pg_temp.z(k, v_d, 'SPIN_OFF', 2.5, NULL, 'XS00TESTCCC3');
     ELSE v_new := 0; END IF;
-    IF s <> '-' THEN
+    IF s = 'teil' THEN
+        PERFORM pg_temp.z(k, '2026-11-03', 'SPLIT', v_new, NULL, v_isin), pg_temp.z(k, '2026-11-03', 'SPLIT_CANCELLED', -v_new, NULL, v_isin, '2026-11-04');
+    ELSIF s <> '-' THEN
         PERFORM pg_temp.z(k, v_d, 'SPLIT_CANCELLED', u - v_new, NULL, a, v_t2);
         v_new := CASE WHEN s = 'storno' THEN u WHEN s <> 'neu' THEN v_new WHEN m = 'split' THEN u * 5 ELSE u / 5 END;
         IF s <> 'storno' THEN PERFORM pg_temp.z(k, CASE s WHEN 'anderer_tag' THEN (v_da + 3)::text ELSE v_d END, 'SPLIT', v_new - u, NULL, a, v_t2); END IF;
@@ -170,7 +174,7 @@ BEGIN
     IF v_ok IS NULL THEN RETURN 0; END IF;
     IF EXISTS (SELECT 1 FROM t_z WHERE d >= '2026-11-02') THEN
         v_s1 := pg_temp.bestand(k);
-        v_ok := pg_temp.datei(k, '2026-12-02', v_start, v_ok);
+        v_ok := pg_temp.datei(k, '2026-12-02', v_start, v_ok, CASE s WHEN 'teil' THEN '2026-11-02'::date ELSE '-infinity' END);
         IF v_ok IS NULL THEN RETURN 0; END IF;
     END IF;
     SELECT count(*) INTO v_n FROM finance.corporate_actions c JOIN finance.transactions t ON t.id = c.transaction_id WHERE t.bank_statement_id IS NOT NULL;
@@ -180,6 +184,8 @@ BEGIN
                                                                                                  WHEN s = 'neu' AND f = 1 THEN 5 ELSE 10 END;
     IF p = 'sparplan' AND EXISTS (SELECT 1 FROM finance.recurring_payment_skips x JOIN finance.savings_plans y ON y.recurring_payment_id = x.recurring_payment_id WHERE y.name = '__pc_Plan__') THEN
         INSERT INTO t_fail VALUES (k, 'E7 Termin uebersprungen'); END IF;
+    IF p = 'sparplan' AND finance.fn_savings_plan_next_execution('{"savings_plan_name":"__pc_Plan__"}')->>'due_date' = '2026-10-05' THEN
+        INSERT INTO t_fail VALUES (k, 'E8 der gesperrte Termin zuerst'); END IF;
     IF v_s1 IS NOT NULL THEN
         v := finance.fn_void_bank_statement(jsonb_build_object('account_id', pg_temp.konto(k, 'Cash')));
         IF pg_temp.bestand(k) <> v_s1 THEN INSERT INTO t_fail VALUES (k, 'E4 Datei 2: ' || v_s1 || ' -> ' || pg_temp.bestand(k) || ' ' || COALESCE(v->>'reason', '')); RETURN v_n; END IF;
@@ -208,6 +214,7 @@ BEGIN
         -- zwei Massnahmen kurz nacheinander, in einer Datei oder in zweien
         UNION ALL SELECT m, p, '-', h, f, p <> 'buy', '-' FROM unnest(ARRAY['split_dann_isin', 'isin_dann_split']) m, unnest(ARRAY['-', 'buy', 'sell', 'ohne_isin']) p,
                                                         unnest(ARRAY['-', 'gleich']) h, generate_series(1, 2) f WHERE h = '-' OR m = 'split_dann_isin'
+        UNION ALL SELECT m, p, 'teil', '-', 2, p = 'buy', '-' FROM unnest(ARRAY['split', 'isin_split']) m, unnest(ARRAY['-', 'buy', 'sell']) p
         UNION ALL SELECT 'merge_bar', p, '-', '-', f, p = '-', '-' FROM unnest(ARRAY['-', 'unbekannt']) p, generate_series(1, 2) f
         UNION ALL SELECT m, 'buy', '-', h, 1, h = '-', leer FROM unnest(ARRAY['split', 'merge', 'isin', 'isin_split', 'spin_off']) m,
                                                         unnest(ARRAY['-', 'gleich']) h, unnest(ARRAY['davor', 'danach']) leer

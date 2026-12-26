@@ -1,6 +1,7 @@
 -- ============================================================
 -- fn_book_corporate_action (ATOMIC WRITE) -- Kapitalmassnahme an einer Depot-Position buchen
---   split       Aktiensplit oder Zusammenlegung, auf Wunsch mit neuer ISIN.
+--   split       Aktiensplit oder Zusammenlegung, auf Wunsch mit neuer ISIN. 1:1 nur, wo ein Split fehlt, der in einem anderen Depot steht
+--               (fn_split_missing, dessen Tag): Der Nutzer bestaetigt, dass die Stuecke hier schon neue sind. Nichts aendert sich, der Kurs zaehlt wieder.
 --   isin_change neue Kennung oder Umtausch in ein anderes Papier, mit oder ohne Verhaeltnis.
 --   spin_off    Abspaltung: neue Position mit Einstand 0; die alte behaelt ihren ganzen Einstand (die Karte sagt es).
 --   write_off   wertlos ausgebucht: alle Stuecke weg, kein Geld.
@@ -104,7 +105,7 @@ BEGIN
             'reason', 'Give the ratio as two positive numbers: ratio_new units for ratio_old old ones (10 and 1 when 1 share becomes 10). Ask the user, never guess it.');
     END IF;
     IF v_kind = 'write_off' THEN v_new := NULL; v_old := NULL; END IF;
-    IF v_kind = 'split' AND v_new = v_old THEN
+    IF v_kind = 'split' AND v_new = v_old AND finance.fn_split_missing(v_h.id)->>'date' IS DISTINCT FROM v_day::text THEN
         RETURN jsonb_build_object('ok', false, 'code', 'ratio_unchanged',
             'reason', 'With this ratio the number of units stays the same. Ask the user for the ratio; if only the ISIN changed, use kind isin_change.');
     END IF;
@@ -320,6 +321,9 @@ BEGIN
                               'params', jsonb_build_object('shares', core.fn_ui_num(v_late, 8), 'date', core.fn_ui_date(v_day)));
             END IF;
         END IF;
+        IF v_kind = 'split' AND v_new = v_old THEN
+            v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_units_new');
+        END IF;
         IF v_kind = 'write_off' THEN
             v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_write_off');
         END IF;
@@ -327,7 +331,7 @@ BEGIN
 
     SELECT COALESCE(jsonb_agg(jsonb_build_object('holding_id', o.id, 'depot_label', finance.fn_account_label(d.emoji, d.account_type, d.name)) ORDER BY o.id), '[]'::jsonb) INTO v_other
     FROM finance.depot_holdings o JOIN finance.accounts d ON d.id = o.account_id AND d.status = 'active'
-    CROSS JOIN LATERAL finance.fn_split_unrecorded(o.id) u WHERE u.transaction_id = v_tx;
+    CROSS JOIN LATERAL finance.fn_split_unrecorded(o.id, v_tx) u;
     IF jsonb_array_length(v_other) > 0 THEN
         v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_other_depots', 'params',
                       jsonb_build_object('names', (SELECT string_agg(e->>'depot_label', ', ' ORDER BY o) FROM jsonb_array_elements(v_other) WITH ORDINALITY AS x(e, o))));

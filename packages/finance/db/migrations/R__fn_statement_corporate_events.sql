@@ -8,6 +8,8 @@
 --     undo     der Eintrag gehoert zum Stornierten und zu keiner gueltigen Buchung: erst zuruecknehmen. Gilt dann auch fuer die anderen
 --              Vorgaenge der Position, denn sie rechnen mit dem falschen Bestand
 --     unclear  sonst, wenn das Original in einer frueheren Datei stand oder ein Eintrag nicht passt
+--   Stehen Fehlbuchung und Storno beide in dieser Datei, zaehlt ein Eintrag aus einem frueheren Auszug nur als already: Er gehoert zu einer Zeile,
+--   die diese Datei nicht mehr zeigt.
 --   Eingabe: p_account (Verrechnungskonto), p_rows (alle Zeilen, auch aus frueheren Dateien), p_lines (Zeilen des Monats-Checks), p_days
 --   (finance.corporate_action_repeat_days).
 --   Rueckgabe: {events [{d, base, isin, name, net (nur neue Zeilen), rows, bad, known, pair {isin, net, name, rows} | null}] in Datums-Folge,
@@ -43,7 +45,7 @@ BEGIN
                g.base IN ('SPIN_OFF', 'UNBUNDLING') AS spin
         FROM g WHERE g.hid IS NOT NULL GROUP BY g.d, g.base, g.hid
     ), c AS (
-        SELECT c.holding_id AS hid, c.action_date AS d, t.shares AS n, c.kind = 'spin_off' AS spin,
+        SELECT c.holding_id AS hid, c.action_date AS d, t.shares AS n, c.kind = 'spin_off' AS spin, t.bank_statement_id IS NOT NULL AS stmt,
                EXISTS (SELECT 1 FROM k WHERE k.hid = c.holding_id AND k.alive AND k.spin = (c.kind = 'spin_off') AND round(k.total - t.shares, 5) = 0
                                          AND abs(k.d - c.action_date) <= p_days) AS fits
         FROM finance.corporate_actions c JOIN finance.transactions t ON t.id = c.transaction_id
@@ -60,7 +62,8 @@ BEGIN
                    bool_or(NOT c.fits AND (round(c.n - k.gone, 5) = 0
                                            OR NOT EXISTS (SELECT 1 FROM k o WHERE o.hid = k.hid AND o.alive AND o.spin = k.spin AND abs(o.d - c.d) <= p_days))) AS wrong
             FROM c WHERE c.hid = k.hid AND c.spin = k.spin AND abs(c.d - k.d) <= p_days
-              AND (c.n <> 0) = (CASE WHEN k.alive THEN k.total ELSE k.gone END <> 0)) e ON true
+              AND (c.n <> 0) = (CASE WHEN k.alive THEN k.total ELSE k.gone END <> 0)
+              AND (k.undo OR NOT c.stmt OR round(c.n - k.total, 5) = 0)) e ON true
     ), v AS (
         SELECT g.*, CASE WHEN w.known IS DISTINCT FROM 'already' AND w.known IS DISTINCT FROM 'done' AND EXISTS (
                                   SELECT 1 FROM w u WHERE u.hid = g.hid AND u.known = 'undo' AND (g.d >= u.d OR g.d >= u.d - p_days
@@ -100,12 +103,13 @@ BEGIN
                        'params', jsonb_build_object('name', y.name, 'names', y.names)) ORDER BY y.name, y.names), '[]'::jsonb)
             FROM (SELECT x.name, string_agg(DISTINCT finance.fn_account_label(d.emoji, d.account_type, d.name), ', ') AS names
                   FROM (SELECT a->>'name' AS name, (a->>'holding_id')::int AS holding_id, (a->>'date')::date AS d,
+                               a->>'action' AS kind, (a->>'ratio_new')::numeric AS rn, (a->>'ratio_old')::numeric AS ro,
                                -- eine fruehere Zeile derselben Datei kann die Kennung schon geaendert haben
                                COALESCE((SELECT p->>'new_isin' FROM jsonb_array_elements(p_actions) p
                                          WHERE p->'holding_id' = a->'holding_id' AND p->>'new_isin' IS NOT NULL AND p->>'date' < a->>'date'
                                          ORDER BY p->>'date' DESC LIMIT 1), a->>'isin') AS isin
                         FROM jsonb_array_elements(p_actions) a WHERE a->>'action' <> 'spin_off') x
-                  JOIN finance.depot_holdings o ON o.id IS DISTINCT FROM x.holding_id AND finance.fn_split_hits(o.id, x.isin, NULL, x.d) IS NOT NULL
+                  JOIN finance.depot_holdings o ON o.id IS DISTINCT FROM x.holding_id AND finance.fn_split_hits(o.id, x.isin, NULL, x.d, x.kind, x.rn, x.ro) IS NOT NULL
                   JOIN finance.accounts d ON d.id = o.account_id AND d.status = 'active'
                   GROUP BY x.holding_id, x.name) y);
 END;

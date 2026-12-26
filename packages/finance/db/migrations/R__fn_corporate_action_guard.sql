@@ -176,7 +176,8 @@ $$;
 -- ============================================================
 -- fn_corporate_action_repeat (READ) -- steht dieselbe Massnahme schon da? Die eine Regel fuer Chat und Bank-Datei
 --   Gleiche Art an der Position binnen finance.corporate_action_repeat_days, auch bei anderem Verhaeltnis; zwei Arten sind dieselbe,
---   wenn beide die Stueckzahl aendern (Split mit neuer ISIN = Umtausch mit Verhaeltnis). Abspaltung: dieselbe neue Position, oder von
+--   wenn beide die Stueckzahl aendern (Split mit neuer ISIN = Umtausch mit Verhaeltnis; ein Split 1:1 steht fuer einen).
+--   Abspaltung: dieselbe neue Position, oder von
 --   derselben alten, wenn einer Seite die ISIN fehlt. Zwei Toechter mit eigener ISIN sind zwei Massnahmen.
 --   Eingabe: p_holding (bei spin_off die alte Position, NULL = unbekannt), p_kind, p_day, p_new, p_old (Verhaeltnis, NULL = keines),
 --   p_isin und p_target (nur spin_off: ISIN und, wenn es sie gibt, Position der Tochter). Rueckgabe: transaction_id | NULL.
@@ -184,12 +185,14 @@ $$;
 CREATE OR REPLACE FUNCTION finance.fn_corporate_action_repeat(p_holding int, p_kind text, p_day date, p_new numeric, p_old numeric,
     p_isin text DEFAULT NULL, p_target int DEFAULT NULL)
 RETURNS int LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_days int := core.fn_config_require('finance', 'finance', 'corporate_action_repeat_days')::int;   -- einmal, nicht je Zeile
 BEGIN
     RETURN (SELECT c.transaction_id
             FROM finance.corporate_actions c JOIN finance.depot_holdings h ON h.id = c.holding_id
             WHERE CASE WHEN p_kind = 'spin_off' THEN c.kind = 'spin_off' AND (c.holding_id = p_target OR (c.source_holding_id = p_holding AND (h.isin IS NULL OR p_isin IS NULL)))
-                       ELSE c.holding_id = p_holding AND c.kind <> 'spin_off' AND (c.kind = p_kind OR (c.ratio_new <> c.ratio_old AND p_new <> p_old)) END
-              AND abs(c.action_date - p_day) <= core.fn_config_require('finance', 'finance', 'corporate_action_repeat_days')::int
+                       ELSE c.holding_id = p_holding AND c.kind <> 'spin_off' AND (c.kind = p_kind OR ((c.kind = 'split' OR c.ratio_new <> c.ratio_old) AND p_new <> p_old)) END
+              AND abs(c.action_date - p_day) <= v_days
             ORDER BY abs(c.action_date - p_day), c.transaction_id LIMIT 1);
 END;
 $$;

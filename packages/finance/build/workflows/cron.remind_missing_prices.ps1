@@ -33,7 +33,7 @@ function Build-CronRemindMissingPrices {
         'finance.dialog.price_gap_none', 'finance.dialog.price_gap_maybe', 'finance.dialog.price_gap_btn_apply',
         'finance.dialog.price_gap_btn_later', 'finance.dialog.price_gap_applied', 'finance.dialog.price_gap_applied_noprice',
         'finance.dialog.price_gap_already', 'finance.dialog.price_gap_failed', 'finance.dialog.price_gap_later',
-        'finance.dialog.price_gap_stale_manual', 'finance.dialog.price_gap_split_missing',
+        'finance.dialog.price_gap_stale_manual', 'finance.dialog.price_gap_split_missing', 'finance.dialog.price_gap_split_isin_missing', 'finance.dialog.price_gap_exchange_missing',
         'finance.dialog.price_feed_down', 'finance.dialog.fx_feed_down', 'finance.dialog.fx_feed_down_never', 'core.reminders.card_footer', 'core.hitl.unauthorized') + $script:UiRenderKeys)
     $find = Build-Pg 'Find gaps' @(-560, 0) @"
 =SELECT x.r AS doc, x.fx AS fx, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb($keys))) AS ui
@@ -96,7 +96,8 @@ const U = uiRender(m.ui || {});
 const g = $('Loop Over Items').first().json;
 const s = g.split_missing;
 if (s) {
-  return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_split_missing'), { name: g.name, account: g.account_label, depot: s.depot,
+  const key = !s.isin_new ? 'split' : s.kind === 'split' ? 'split_isin' : 'exchange';
+  return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_' + key + '_missing'), { name: g.name, account: g.account_label, depot: s.depot, isin: s.isin_new,
       date: { kind: 'date', value: s.date }, new: { kind: 'number', value: s.ratio_new, digits: -1 }, old: { kind: 'number', value: s.ratio_old, digits: -1 } })
                           + '\n\n' + U.t('core.reminders.card_footer') } }];
 }

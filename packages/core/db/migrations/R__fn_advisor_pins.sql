@@ -14,7 +14,7 @@
 --     open_prompt_agent = der Agent der offenen Frage dieses Chats (agent.chat_prompts, Art egal), wenn sie frisch ist
 --                         (wie interview_advisor): Text bei offener Frage ist ihre Antwort oder ein Aenderungswunsch und geht an
 --                         ihren Agenten (Gewichtung der Flags: Router-Regel im Orchestrator-Prompt); eine liegengebliebene
---                         Frage kapert das Routing nicht.
+--                         Frage kapert das Routing nicht, eine geparkte (payload.parked_at: danach ging es um etwas anderes) auch nicht.
 --   Eingabe p: { person_id, role } aus agent.fn_resolve_sender (nie LLM), optional chat_id (ohne -> open_prompt_agent null).
 --   Rueckgabe jsonb genau { interview_advisor, paused_advisor, open_prompt_agent } (text|null); wirft nie (Fehler -> alle null).
 --   STABLE, INVOKER, nur Host-Cred: person_id und role kommen vom Aufrufer, ein core_ro-Grant
@@ -45,7 +45,7 @@ BEGIN
      ORDER BY ap.updated_at DESC
      LIMIT 1;
     SELECT c.agent INTO v_open FROM agent.chat_prompts c
-     WHERE c.chat_id = NULLIF(p->>'chat_id', '') AND c.status = 'open'
+     WHERE c.chat_id = NULLIF(p->>'chat_id', '') AND c.status = 'open' AND NOT c.payload ? 'parked_at'
        AND COALESCE(c.sent_at, c.created_at) > core.fn_advisor_hot_since();
     RETURN jsonb_build_object(
         'interview_advisor', CASE WHEN v_at > core.fn_advisor_hot_since() THEN v_agent END,

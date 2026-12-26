@@ -7270,7 +7270,8 @@
             "send_next": "={{ String(!(($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice) && !(($('Relay prompt finance entry choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance entry choices').first().json.text || ''))))) }}",
             "note_text": "",
             "choice_json": "={{ ($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice ? JSON.stringify(($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice) : '' }}",
-            "agent": "={{ (() => { if ($('Button handover reply').isExecuted) return String($('Button handover reply').first().json.agent || ''); const R = $('Dispatch callback').isExecuted ? ($('Dispatch callback').first().json.result || {}) : {}; if ($('Relay compose').isExecuted) return String($('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain || '')] || '') : ''; })() }}"
+            "agent": "={{ (() => { if ($('Button handover reply').isExecuted) return String($('Button handover reply').first().json.agent || ''); const R = $('Dispatch callback').isExecuted ? ($('Dispatch callback').first().json.result || {}) : {}; if ($('Relay compose').isExecuted) return String($('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain || '')] || '') : ''; })() }}",
+            "asked": "={{ String($('Relay compose').isExecuted && ($('Relay compose').first().json.open === true || /[?？]\\s*$/.test(String($('Relay compose').first().json.body || '')))) }}"
           },
           "matchingColumns": [],
           "schema": [],
@@ -7423,7 +7424,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Laufende: eine Nachricht zur Zeit**\n\nNach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine wartende Karte, sonst nach einer Antwort die schon offene Karte erneut (die offene Frage steht immer unten). Lieferte der Berater leer, weil er eine Karte vorschlug, und kam keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach.",
+        "content": "## DB-Automatik\n**Laufende: eine Nachricht zur Zeit**\n\nNach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine wartende Karte, sonst die schon offene Karte erneut, aber nur, wenn ihr eigener Agent geantwortet hat und seine Antwort keine Rückfrage ist (sonst bleibt sie oben stehen, ihr Knopf gilt weiter). Lieferte der Berater leer, weil er eine Karte vorschlug, und kam keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach.",
         "height": 300,
         "width": 200,
         "color": 4
@@ -8639,7 +8640,8 @@
             "send_next": "={{ (($('Dispatch callback').item.json.result || {})).then === 'text' ? 'text' : String((($('Dispatch callback').item.json.result || {})).then === 'next') }}",
             "note_text": "={{ String(((($('Dispatch callback').item.json.result || {})).force_reply || {}).text || '') }}",
             "choice_json": "",
-            "agent": ""
+            "agent": "",
+            "asked": ""
           },
           "matchingColumns": [],
           "schema": [],

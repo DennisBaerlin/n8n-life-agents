@@ -217,7 +217,8 @@
             "send_next": "true",
             "note_text": "",
             "choice_json": "",
-            "agent": ""
+            "agent": "",
+            "asked": ""
           },
           "matchingColumns": [],
           "schema": [],

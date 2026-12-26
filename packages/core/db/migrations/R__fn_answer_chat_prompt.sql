@@ -4,7 +4,8 @@
 --   Eingabe p: {data (callback_data q:<id>:<key>), chat_id, chat_type}.
 --   Regeln (vor jedem Write, Toast in der Sprache des Tippenden):
 --     * nur Privatchat (not_private_chat); bei offener Bestaetigungs-Karte im Chat gilt deren Sperre (card_open);
---     * Zeile fehlt -> unknown_prompt; Chat der Zeile <> Chat des Tippenden -> not_yours; Zeile nicht open -> outdated;
+--     * Zeile fehlt -> unknown_prompt; Chat der Zeile <> Chat des Tippenden -> not_yours; Zeile weder open noch geparkt (queued mit
+--       payload.parked_at: ihre Nachricht steht noch im Chat) -> outdated;
 --       Schluessel nicht unter den Optionen -> unknown_option (veraltet/unbekannt: edit {keep_text} nimmt die Knoepfe weg);
 --     * Hinweis (Art hint) -> core.fn_advisor_hint_refresh: der Tipp gilt den heutigen Werten; inzwischen geloest -> outdated mit
 --       then:'next' (die naechste wartende Frage ist dran). Geprueft wird der Schluessel gegen die Knoepfe vor dem Auffrischen;
@@ -65,7 +66,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'not_yours',
             'toast', core.fn_ui_text('core.toast.prompt_not_yours', v_lang));
     END IF;
-    IF v_row.status <> 'open' THEN
+    IF v_row.status <> 'open' AND NOT (v_row.status = 'queued' AND v_row.payload ? 'parked_at') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'edit', jsonb_build_object('keep_text', true),
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
@@ -74,6 +75,12 @@ BEGIN
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
     SELECT c.payload INTO v_row.payload FROM agent.chat_prompts c WHERE c.id = v_row.id;
+    -- Text und Anmerkung brauchen die Zeile als die eine offene Frage: eine zurueckgestellte tauscht mit der offenen, die tippbar bleibt.
+    IF v_key IN ('text', 'note') AND v_row.payload ? 'parked_at' THEN
+        UPDATE agent.chat_prompts SET status = 'queued', payload = payload || jsonb_build_object('parked_at', clock_timestamp())
+         WHERE chat_id = v_chat AND status = 'open' AND id <> v_row.id;
+        UPDATE agent.chat_prompts SET status = 'open', sent_at = clock_timestamp(), payload = payload - 'parked_at' WHERE id = v_row.id;
+    END IF;
     -- Reservierter Knopf text („Als Text zeigen“ am Foto einer Frage mit Bild): einmal je Zeile; die Frage bleibt offen und kommt als
     -- Text neu (Orchestrator then:'text' -> core.sub_send_chat_prompt text_only). Die Zeile core.prompt.show_text_done ersetzt die
     -- Bildunterschrift samt Frage (mode replace), damit die Frage nur dort steht, wo man sie beantworten kann.

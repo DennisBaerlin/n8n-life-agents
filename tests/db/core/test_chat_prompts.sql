@@ -122,13 +122,13 @@ BEGIN
   PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_t1, 'message_id', 5002));
   UPDATE agent.chat_prompts SET sent_at = v_t0 - interval '1 minute' WHERE id = v_t1;
   -- Zwischenantwort des Bots in einem spaeteren Lauf -> dieselbe Frage neu unten senden
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true,'agent','agent.finance_advisor'));
   IF (r->>'send')::boolean IS NOT TRUE OR (r->>'prompt_id')::bigint <> v_t1 OR (r->>'resend')::boolean IS NOT TRUE
      OR r->'stale_message_ids' <> '[5002]'::jsonb OR r->'stale'->0->>'message_id' <> '5002'
      OR r->'stale'->0->'card'->'lines'->1->>'text' <> 'Erste' THEN
     RAISE EXCEPTION 'FAIL [4 resend]: %', r; END IF;
   PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_t1, 'message_id', 5003));
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true,'agent','agent.finance_advisor'));
   IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [4 in diesem Lauf gesendet -> nichts]: %', r; END IF;
   RAISE NOTICE 'PASS [4 Stapel + resend]';
 
@@ -196,11 +196,11 @@ BEGIN
           '[{"key":"now","label":"A"}]', '{"label":"wartet"}')
   RETURNING id INTO v_t2;
   -- im Lauf, der sie angelegt hat (Laufbeginn vor dem Anlegen): sie haengt an der Antwort, die gerade gesendet wird
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','222','run_started_at', now() - interval '1 minute','replied', true));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','222','run_started_at', now() - interval '1 minute','replied', true,'agent','agent.finance_advisor'));
   IF (r->>'send')::boolean IS NOT FALSE OR (SELECT status FROM agent.chat_prompts WHERE id = v_c2) <> 'open' THEN
     RAISE EXCEPTION 'FAIL [8 selber Lauf]: %', r; END IF;
   -- ein Lauf kurz danach (der Send des ersten kann noch haengen): bleibt stehen
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','222','run_started_at', now() + interval '9 minutes','replied', true));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','222','run_started_at', now() + interval '9 minutes','replied', true,'agent','agent.finance_advisor'));
   IF (r->>'send')::boolean IS NOT FALSE OR (SELECT status FROM agent.chat_prompts WHERE id = v_c2) <> 'open' THEN
     RAISE EXCEPTION 'FAIL [8 kurz danach]: %', r; END IF;
   -- ein spaeterer Lauf: die Knoepfe hat niemand gesehen -> ersetzt, die wartende Frage kommt
@@ -253,7 +253,7 @@ BEGIN
   VALUES ('111', 'erika', 'agent.finance_advisor', 'finding', v_b2, 0, 'queued', '{"lines":[{"kind":"text","text":"Neue Uebersicht"}]}',
           '[{"key":"go","label":"Los"}]', '{"role":"overview","points":0,"label":"check 2"}')
   RETURNING id INTO v_ov2;
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', true));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', true,'agent','agent.finance_advisor'));
   IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_ov2 THEN RAISE EXCEPTION 'FAIL [9 neuer Durchgang]: %', r; END IF;
   RAISE NOTICE 'PASS [9 Pause haelt bis zum naechsten Lauf des Beraters]';
 END $$;
@@ -285,7 +285,7 @@ BEGIN
   IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id THEN RAISE EXCEPTION 'FAIL [10 senden]: %', r; END IF;
   PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 4711));
   UPDATE agent.chat_prompts SET sent_at = now() - interval '1 minute' WHERE id = v_id;
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222', 'replied', true, 'run_started_at', now()::text));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222', 'replied', true,'agent','agent.finance_advisor', 'run_started_at', now()::text));
   IF (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'superseded' OR (r->>'send')::boolean
      OR NOT (r->'stale_message_ids') @> '[4711]'::jsonb THEN
     RAISE EXCEPTION 'FAIL [10 supersede]: % / %', r, (SELECT status FROM agent.chat_prompts WHERE id = v_id); END IF;
@@ -339,7 +339,7 @@ BEGIN
   -- Foto, das der Bot mit einer anderen Antwort ueberholt (supersede): stale nennt photo + gerenderte Bildunterschrift
   PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 802, 'photo', true));
   UPDATE agent.chat_prompts SET sent_at = now() - interval '1 minute' WHERE id = v_id;
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222', 'replied', true, 'run_started_at', now()::text));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222', 'replied', true,'agent','agent.finance_advisor', 'run_started_at', now()::text));
   IF (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'superseded' OR (r->'stale'->0->>'photo')::boolean IS NOT TRUE
      OR r->'stale'->0->>'caption' <> 'EN:core.prompt.button.note' OR (r->'stale'->0->>'message_id')::bigint <> 802 THEN
     RAISE EXCEPTION 'FAIL [11 veraltetes Foto]: %', r; END IF;
@@ -431,16 +431,114 @@ BEGIN
   INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, ord, status, card, options, payload, created_at)
   VALUES ('111', 'erika', 'agent.finance', 't_pkgnotice', 1, 'open', '{"lines":[{"kind":"text","text":"Meldung"}]}', '[]', '{}', now() - interval '20 minutes')
   RETURNING id INTO v_id;
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'replied', true, 'run_started_at', now()::text));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'replied', true,'agent','agent.finance_advisor', 'run_started_at', now()::text));
   IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id OR (r->>'send')::boolean IS NOT TRUE
      OR (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'open' THEN
     RAISE EXCEPTION 'FAIL [14 Paket-Meldung nachgesendet]: %', r; END IF;
   -- Core-Art (t_pkgkind, package core) ohne Senden -> superseded wie bisher
   UPDATE agent.chat_prompts SET kind = 't_pkgkind' WHERE id = v_id;
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'replied', true, 'run_started_at', now()::text));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'replied', true,'agent','agent.finance_advisor', 'run_started_at', now()::text));
   IF (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'superseded' THEN
     RAISE EXCEPTION 'FAIL [14 Core-Art verworfen]: %', r; END IF;
   RAISE NOTICE 'PASS [14 nie gesendete Paket-Meldung wird nachgesendet, Core-Art verworfen]';
+END $$;
+
+-- Szene: Eine Plan-Karte wartet, die Person schickt etwas ganz anderes. Nur die Antwort darauf kommt; die Karte bleibt oben
+-- stehen, zieht keine Antwort an sich, haelt keine andere Meldung auf und gilt beim Tipp auch spaeter noch.
+DO $$
+DECLARE
+  r      jsonb;
+  v_card bigint;
+  v_wait bigint;
+  v_pkg  bigint;
+  v_t0   timestamptz := clock_timestamp();
+BEGIN
+  DELETE FROM agent.chat_prompts;
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply)
+  VALUES ('t_scene_plan', 'core.fn_prompt_answer_choice', 'core', 'resend'), ('t_scene_pkg', 'core.fn_prompt_answer_choice', 'finance', 'supersede');
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at)
+  VALUES ('111','erika','agent.finance_advisor','t_scene_plan','open','{"lines":[{"kind":"text","text":"Plan-Karte"}]}',
+          '[{"key":"o1","label":"Gilt so"}]', 7001, v_t0 - interval '20 minutes') RETURNING id INTO v_card;
+
+  -- ein "Danke" beantwortet der Router selbst: die Karte kommt nicht neu, bleibt aber die Frage, auf die ein kurzer Text antwortet
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true));
+  IF (r->>'send')::boolean IS NOT FALSE OR (SELECT payload ? 'parked_at' FROM agent.chat_prompts WHERE id = v_card) THEN
+    RAISE EXCEPTION 'FAIL [S1 Router antwortet selbst]: %', r; END IF;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true,'agent','agent.finance'));
+  IF (r->>'send')::boolean IS NOT FALSE OR r->'stale_message_ids' <> '[]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [S1 Plan-Karte platzt in ein anderes Thema]: %', r; END IF;
+  IF core.fn_open_chat_prompt('111') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [S1 gilt weiter als offene Frage]'; END IF;
+  RAISE NOTICE 'PASS [S1 nur die Antwort]';
+
+  r := core.fn_advisor_pins(jsonb_build_object('person_id','erika','role','owner','chat_id','111'));
+  IF r->>'open_prompt_agent' IS NOT NULL THEN RAISE EXCEPTION 'FAIL [S2 wartende Karte zieht Antworten an sich]: %', r; END IF;
+  RAISE NOTICE 'PASS [S2 kurze Antwort bleibt beim anderen Thema]';
+
+  -- eine wartende Karte desselben Beraters kommt ebenso wenig in ein fremdes Thema
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options)
+  VALUES ('222','lena','agent.finance_advisor','t_scene_plan','queued','{"lines":[{"kind":"text","text":"Wartet"}]}',
+          '[{"key":"o1","label":"Gilt so"}]') RETURNING id INTO v_wait;
+  UPDATE agent.chat_prompts SET created_at = v_t0 - interval '1 hour' WHERE id = v_wait;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','222','run_started_at', v_t0,'replied', true,'agent','agent.finance'));
+  IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [S3 Schlange platzt in ein anderes Thema]: %', r; END IF;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','222','run_started_at', v_t0,'replied', true,'agent','agent.finance_advisor'));
+  IF (r->>'send')::boolean IS NOT TRUE OR (r->>'prompt_id')::bigint <> v_wait THEN RAISE EXCEPTION 'FAIL [S3 beim Berater kommt sie]: %', r; END IF;
+  RAISE NOTICE 'PASS [S3 Schlange wartet auf ihr Thema]';
+
+  -- eine Meldung des Haushaltsbuchs wird von der liegenden Plan-Karte nicht aufgehalten
+  r := core.fn_queue_package_prompt(jsonb_build_object('kind','t_scene_pkg','chat_id','111','agent','agent.finance',
+         'card', '{"lines":[{"kind":"text","text":"Preis gestiegen"}]}'::jsonb, 'options', '[{"key":"o1","label":"Passt"}]'::jsonb));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [S4 busy]: %', r; END IF;
+  v_pkg := (r->>'prompt_id')::bigint;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', false,'agent','agent.finance'));
+  IF (r->>'send')::boolean IS NOT TRUE OR (r->>'prompt_id')::bigint <> v_pkg THEN RAISE EXCEPTION 'FAIL [S4 Meldung haengt hinter der Plan-Karte]: %', r; END IF;
+  IF (SELECT count(*) FROM agent.chat_prompts WHERE chat_id = '111' AND status = 'open') <> 1 THEN RAISE EXCEPTION 'FAIL [S4 eine offene Zeile]'; END IF;
+  RAISE NOTICE 'PASS [S4 Meldung kommt durch]';
+
+  -- der spaete Tipp auf die Plan-Karte gilt, die offene Meldung bleibt offen
+  r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:o1', v_card), 'chat_id','111','chat_type','private'));
+  IF (r->>'ok')::boolean IS NOT TRUE OR (SELECT status FROM agent.chat_prompts WHERE id = v_card) <> 'answered' THEN
+    RAISE EXCEPTION 'FAIL [S5 spaeter Tipp]: %', r; END IF;
+  IF (SELECT status FROM agent.chat_prompts WHERE id = v_pkg) <> 'open' THEN RAISE EXCEPTION 'FAIL [S5 andere Karte veraendert]'; END IF;
+  RAISE NOTICE 'PASS [S5 spaeter Tipp gilt]';
+
+  -- im Plan-Gespraech selbst steht die offene Karte wieder unten, aber nie unter einer Rueckfrage
+  UPDATE agent.chat_prompts SET sent_at = v_t0 - interval '5 minutes', message_id = 7100 WHERE id = v_wait;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','222','run_started_at', v_t0,'replied', true,'agent','agent.finance_advisor','asked', true));
+  IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [S6 zwei Fragen auf einmal]: %', r; END IF;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','222','run_started_at', v_t0,'replied', true,'agent','agent.finance_advisor'));
+  IF (r->>'send')::boolean IS NOT TRUE OR (r->>'resend')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [S6 im eigenen Thema]: %', r; END IF;
+  RAISE NOTICE 'PASS [S6 eigenes Thema]';
+
+  -- zurueckgestellte Karte mit Bild: "Als Text zeigen" und die Anmerkung machen sie wieder zur offenen Frage, die andere bleibt tippbar
+  DELETE FROM agent.chat_prompts;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at, payload)
+  VALUES ('111','erika','agent.finance_advisor','t_scene_plan','queued','{"lines":[{"kind":"text","text":"Plan-Karte"}]}',
+          '[{"key":"o1","label":"Gilt so"},{"key":"note","label":"Anders"}]', 7201, v_t0 - interval '20 minutes',
+          jsonb_build_object('parked_at', v_t0, 'photo', true)) RETURNING id INTO v_card;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at)
+  VALUES ('111','erika','agent.finance','t_scene_pkg','open','{"lines":[{"kind":"text","text":"Preis gestiegen"}]}',
+          '[{"key":"o1","label":"Passt"}]', 7202, v_t0) RETURNING id INTO v_pkg;
+  r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:text', v_card), 'chat_id','111','chat_type','private'));
+  IF r->>'then' IS DISTINCT FROM 'text' THEN RAISE EXCEPTION 'FAIL [S7 Als Text zeigen]: %', r; END IF;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','text_only', true));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_card THEN RAISE EXCEPTION 'FAIL [S7 falsche Karte als Text]: %', r; END IF;
+  r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:o1', v_pkg), 'chat_id','111','chat_type','private'));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [S7 andere Karte tot]: %', r; END IF;
+  UPDATE agent.chat_prompts SET payload = payload || jsonb_build_object('parked_at', v_t0), sent_at = now() WHERE id = v_card;
+  r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:note', v_card), 'chat_id','111','chat_type','private'));
+  IF NOT r ? 'force_reply' OR core.fn_advisor_pins(jsonb_build_object('person_id','erika','role','owner','chat_id','111'))->>'open_prompt_agent'
+       IS DISTINCT FROM 'agent.finance_advisor' THEN RAISE EXCEPTION 'FAIL [S7 Anmerkung geht an den Falschen]: %', r; END IF;
+  RAISE NOTICE 'PASS [S7 Bild und Anmerkung an der alten Karte]';
+
+  -- eine eben in diesem Lauf angelegte Karte kommt immer, auch wenn ein anderer Agent den Text schrieb
+  DELETE FROM agent.chat_prompts;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options)
+  VALUES ('111','erika','agent.finance_advisor','t_scene_plan','queued','{"lines":[{"kind":"text","text":"Eben vorgeschlagen"}]}',
+          '[{"key":"o1","label":"Gilt so"}]') RETURNING id INTO v_card;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', now() - interval '1 minute','replied', true,'agent','agent.finance'));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_card THEN RAISE EXCEPTION 'FAIL [S8 neue Karte bleibt liegen]: %', r; END IF;
+  RAISE NOTICE 'PASS [S8 neue Karte kommt]';
 END $$;
 
 ROLLBACK;

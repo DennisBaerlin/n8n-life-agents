@@ -32,7 +32,7 @@ BEGIN
         RETURN jsonb_build_object('alerts', v_all, 'prompts', '[]'::jsonb);
     END IF;
     v_chat := core.fn_person_chat_id(agent.fn_owner_person_id());
-    IF v_chat IS NULL OR EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status IN ('open', 'queued')) THEN
+    IF v_chat IS NULL OR EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status IN ('open', 'queued') AND NOT c.payload ? 'parked_at') THEN
         RETURN jsonb_build_object('alerts', v_all, 'prompts', '[]'::jsonb);
     END IF;
     FOR r IN

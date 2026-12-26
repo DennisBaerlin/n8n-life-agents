@@ -248,7 +248,8 @@ BEGIN
                 'text', format('Saving the topic card for part %s failed (topic %s, %s): %s Propose the topics again, corrected.',
                                v_pay->>'section_key', v_err->>'topic_index', COALESCE(v_err->>'code', 'rejected'), v_err->>'reason')));
     END;
-    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.kind <> 'hint') THEN
+    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.kind <> 'hint'
+                  AND c.agent = v_row->>'agent' AND NOT c.payload ? 'parked_at') THEN
         RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.accept_done', v_lang), 'then', 'next');
     END IF;
     RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.accept_done', v_lang), 'then', 'continue',

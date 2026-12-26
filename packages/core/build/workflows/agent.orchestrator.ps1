@@ -555,7 +555,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     $nRollout['executeOnce'] = $true
     $nRollout['onError'] = 'continueRegularOutput'
     # Offene Frage (agent.chat_prompts): vor der Geführten Abfolge, damit je Lauf hoechstens eine Karte kommt. replied = dieser Lauf
-    # hat Text oder still eine Liste geschickt (dann kommt eine schon offene Karte erneut, die offene Frage steht unten); Knopf-Arme und Befehle zaehlen
+    # hat Text oder still eine Liste geschickt (dann kommt eine schon offene Karte ihres Agenten erneut); Knopf-Arme und Befehle zaehlen
     # als geantwortet. Fehlt die Karte nach einer leeren Berater-Antwort (await_prompt), kommt der feste Hinweis: nie Stille.
     $chatAnyJs = "String(((`$('Trigger normalize').first().json.message || (`$('Trigger normalize').first().json.callback_query || {}).message || {}).chat || {}).id || '')"
     # Antwort-Knoepfe (Relay final choice): der Text des Beraters geht hier mit den Knoepfen raus, keine weitere Karte in diesem Lauf.
@@ -571,6 +571,8 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         choice_json     = "={{ $RF.choice ? JSON.stringify($RF.choice) : '' }}"
         # Agent, der diesen Lauf beantwortet hat (core.fn_next_chat_prompt gibt einen pausierten Stapel nur nach einem Lauf desselben Beraters frei).
         agent           = "={{ (() => { const R = `$('Dispatch callback').isExecuted ? (`$('Dispatch callback').first().json.result || {}) : {}; if (`$('Relay compose').isExecuted) return String(`$('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String($planAgentJs[String(R.domain || '')] || '') : ''; })() }}"
+        # Endet die Antwort mit einer Rueckfrage, kommt keine zweite Frage darunter.
+        asked           = "={{ String(`$('Relay compose').isExecuted && (`$('Relay compose').first().json.open === true || /[?？]\s*`$/.test(String(`$('Relay compose').first().json.body || '')))) }}"
     })
     $nSendDue['executeOnce'] = $true
     $nSendDue['onError'] = 'continueRegularOutput'
@@ -597,7 +599,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         position = @(1480, -720); id = (New-Id); name = 'Relay final'
     }
     $planNodes += @($nSendDue, $nPromptMissing, $nPromptMissingReply, $nChoicePrompt, $nRelayFinal)
-    $nRolloutSticky = Build-Sticky 'Doc Laufende' @(1980, -240) 'Laufende: eine Nachricht zur Zeit' 'Nach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine wartende Karte, sonst nach einer Antwort die schon offene Karte erneut (die offene Frage steht immer unten). Lieferte der Berater leer, weil er eine Karte vorschlug, und kam keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach.' 300 200
+    $nRolloutSticky = Build-Sticky 'Doc Laufende' @(1980, -240) 'Laufende: eine Nachricht zur Zeit' 'Nach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine wartende Karte, sonst die schon offene Karte erneut, aber nur, wenn ihr eigener Agent geantwortet hat und seine Antwort keine Rückfrage ist (sonst bleibt sie oben stehen, ihr Knopf gilt weiter). Lieferte der Berater leer, weil er eine Karte vorschlug, und kam keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach.' 300 200
     $planNodes += @($nRollout, $nRolloutSticky)
     $planY = $onbY + 400
     # general: ein Waechter-Treffer ohne Plan fuehrt zum Monitor-Agenten (plan:alert:general).
@@ -690,6 +692,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         note_text       = "={{ String(($RQ.force_reply || {}).text || '') }}"
         choice_json     = ''
         agent           = ''
+        asked           = ''
     })
     $nPromptCard['onError'] = 'continueRegularOutput'
     $nPromptAgent = Build-If 'Prompt continues?' @(260, 1960) "={{ ($RQ.then) === 'continue' && !!(($RQ.continue || {}).agent) }}" 'true' 'equals' 'boolean'

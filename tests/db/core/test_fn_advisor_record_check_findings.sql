@@ -226,7 +226,7 @@ BEGIN
   IF (SELECT status || kind FROM agent.chat_prompts WHERE id = v_find) IS DISTINCT FROM 'openfinding' THEN RAISE EXCEPTION 'SETUP FAIL [Q]'; END IF;
   r := agent.fn_advisor_propose_topics('{"domain":"__fc__","chat_id":"111","section_key":"goals_triggers","topics":[{"topic":"Z","content":"Ziel bis 2031."}]}');
   v_topic := (r->'prompt_ids'->>0)::bigint;
-  r := core.fn_next_chat_prompt('{"chat_id":"111","replied":true}');
+  r := core.fn_next_chat_prompt('{"chat_id":"111","replied":true,"agent":"agent.finance_advisor"}');
   IF v_topic IS NULL OR (r->>'prompt_id')::bigint IS DISTINCT FROM v_topic OR (r->>'send')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [Q Themen-Karte zuerst]: % (Thema %)', r, v_topic; END IF;
   r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:accept', v_topic), 'chat_id','111','chat_type','private'));
   IF r->>'then' IS DISTINCT FROM 'next' OR (core.fn_next_chat_prompt('{"chat_id":"111","replied":false}')->>'prompt_id')::bigint IS DISTINCT FROM v_find THEN

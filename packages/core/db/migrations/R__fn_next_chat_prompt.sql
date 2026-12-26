@@ -6,19 +6,25 @@
 --     2. Offene Zeile, die vor run_started_at gesendet wurde, und replied=true (der Lauf hat geantwortet):
 --          Art mit on_reply supersede (core.prompt_kinds, z. B. choice) -> superseded (der Text war die Antwort; die Knoepfe
 --          der alten Nachricht sind veraltet); Art mit on_reply resend -> neu senden (resend:true), die alte Nachricht
---          verliert ihre Knoepfe.
+--          verliert ihre Knoepfe, aber nur im eigenen Gespraech (Eingang agent = Agent der Zeile) und nie unter einer Rueckfrage (asked).
+--          Ohne agent (Router antwortet selbst, Befehl) bleibt sie offen stehen, nichts wird gesendet.
+--          Hat ein anderer Agent geantwortet, ist die Zeile geparkt (payload.parked_at): sie bleibt im Chat stehen, ihr Tipp gilt
+--          weiter (core.fn_answer_chat_prompt), sie zieht keine Antworten an sich (core.fn_advisor_pins) und kommt erst wieder
+--          nach unten, wenn ihr Agent antwortet. Wartet eine Paket-Frage, tritt eine geparkte Zeile dafuer in die Schlange zurueck.
 --        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert;
 --        eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor run_started_at angelegt wurde -> bei einer
 --        Paket-Art (core.prompt_kinds.package <> core) erneut geliefert (die Meldung ging sonst verloren), bei einer Core-Art
 --        (choice) superseded (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter). Sonst bleibt sie stehen: nichts zu senden.
 --     3. Keine offene Zeile -> die erste wartende Zeile des juengsten Stapels (nach ord) wird open und gesendet: ein neuer
 --        Vorschlag mitten in einem Stapel (Anmerkung zu einem Prüfpunkt) kommt zuerst, danach geht der alte Stapel weiter.
+--        Core-Arten kommen nach einer Antwort nur, wenn ihr eigener Agent geantwortet hat oder dieser Lauf sie angelegt hat; Paket-Arten immer.
 --        Ein Stapel, dessen Uebersicht mit pause beantwortet wurde, wartet, bis ein spaeterer Lauf desselben Beraters (Eingang
 --        agent = chat_prompts.agent) endet: dieser Lauf stempelt payload.resumed_at an der Uebersicht und gibt ihn frei. Ohne
 --        agent bleibt er liegen, bis ein neuer Pruef-Durchgang ihn ersetzt.
 --     Eine Hinweis-Zeile (offen oder aus der Schlange) wird vor dem Senden aufgefrischt (core.fn_advisor_hint_refresh): heutige Werte,
 --     oder zurueckgezogen und die naechste Zeile ist dran.
---     4. Nichts wartet -> core.fn_advisor_hint_prompt legt hoechstens einen faelligen Hinweis (Art hint) an.
+--     4. Nichts wartet -> core.fn_advisor_hint_prompt legt hoechstens einen faelligen Hinweis (Art hint) an, nach einer Antwort
+--        nur, wenn sie von einem Berater kam und keine Rueckfrage war.
 --     text_only (Knopf „Als Text zeigen“ einer Frage mit Bild, core.fn_answer_chat_prompt then:'text'): nur die offene Zeile wird
 --     ohne Bild erneut geliefert; ihr Foto meldet sie nicht als veraltet (das markiert der Knopf-Ausgang), keine wartende Zeile.
 --   stale_message_ids = Nachrichten, deren Knoepfe der Orchestrator entfernen soll: die fruehere Nachricht der eben gesendeten Zeile und alle
@@ -26,7 +32,8 @@
 --   [{message_id, card, photo, caption}] (Karte ohne Knoepfe, Form wie core.fn_render_prompt; bei einem Foto (payload.photo) die
 --   gerenderte Bildunterschrift) zum Neuzeichnen bzw. Unterschrift-Ersetzen.
 --   Eingabe p: {chat_id (Pflicht), run_started_at (timestamptz; fehlt -> jetzt), replied (bool), agent (optional: der Agent,
---   der den Lauf beantwortet hat), text_only (bool)}.
+--   der den Lauf beantwortet hat), asked (bool: die Antwort endet
+--   mit einer Rueckfrage), text_only (bool)}.
 --   Rueckgabe {ok:true, send:false, stale_message_ids, stale} | {ok:true, send:true, prompt_id, kind, resend, card, buttons,
 --   picture?, stale_message_ids, stale} (card/buttons/picture aus core.fn_render_prompt; picture nie bei text_only) |
 --   {ok:false, reason} bei ungueltiger chat_id. Nie RAISE.
@@ -55,6 +62,7 @@ DECLARE
     v_agent  text := NULLIF(btrim(COALESCE(p->>'agent', '')), '');
     v_supersede boolean;
     v_text   boolean := COALESCE(p->>'text_only', '') = 'true';
+    v_asked  boolean := COALESCE(p->>'asked', '') = 'true';
     v_old    jsonb;     -- fruehere Nachricht der Zeile, wie sie im Chat steht (vor dem Auffrischen)
 BEGIN
     IF NOT core.fn_chat_id_ok(v_chat) THEN
@@ -87,10 +95,17 @@ BEGIN
         IF v_reply AND v_open.sent_at IS NOT NULL AND v_open.sent_at < v_since THEN
             IF v_supersede THEN
                 UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
-            ELSE
+            ELSIF v_agent IS NULL THEN
+                NULL;
+            ELSIF v_open.agent <> v_agent THEN
+                UPDATE agent.chat_prompts SET payload = payload || jsonb_build_object('parked_at', clock_timestamp())
+                 WHERE id = v_open.id AND NOT payload ? 'parked_at';
+            ELSIF NOT v_asked THEN
                 v_id := v_open.id;
                 v_resend := true;
             END IF;
+        ELSIF v_open.sent_at IS NULL AND NOT v_supersede AND v_reply AND v_open.agent IS DISTINCT FROM v_agent THEN
+            NULL;   -- nie angekommen, aber gerade geht es um etwas anderes: der naechste Lauf ihres Agenten liefert sie
         ELSIF v_open.sent_at IS NULL AND NOT v_supersede THEN
             v_id := v_open.id;   -- geoeffnet, aber das Senden ist nie bestaetigt worden
         ELSIF v_open.sent_at IS NULL AND v_open.created_at < v_since - interval '10 minutes' THEN
@@ -117,11 +132,23 @@ BEGIN
         END IF;
     END IF;
 
+    IF v_id IS NULL AND NOT v_text THEN
+        UPDATE agent.chat_prompts c SET status = 'queued', payload = c.payload || jsonb_build_object('parked_at', clock_timestamp())
+         WHERE c.chat_id = v_chat AND c.status = 'open' AND c.message_id IS NOT NULL
+           AND (c.payload ? 'parked_at' OR c.sent_at <= core.fn_advisor_hot_since())
+           AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package = 'core' AND k.on_reply = 'resend')
+           AND EXISTS (SELECT 1 FROM agent.chat_prompts q JOIN core.prompt_kinds k ON k.kind = q.kind
+                        WHERE q.chat_id = v_chat AND q.status = 'queued' AND k.package <> 'core');
+    END IF;
+
     IF v_id IS NULL AND NOT v_text AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open') THEN
         LOOP
             SELECT q.* INTO v_open
               FROM agent.chat_prompts q
              WHERE q.chat_id = v_chat AND q.status = 'queued'
+               AND (q.agent = v_agent OR (NOT v_reply AND NOT q.payload ? 'parked_at')
+                    OR (q.message_id IS NULL AND q.created_at >= v_since)
+                    OR EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = q.kind AND k.package <> 'core'))
                AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts o
                                 WHERE o.batch_id = q.batch_id AND o.status = 'answered' AND o.answer_key = 'pause'
                                   AND o.payload->>'role' = 'overview' AND NOT o.payload ? 'resumed_at')
@@ -135,7 +162,8 @@ BEGIN
             v_id := NULL;
             v_old := NULL;
         END LOOP;
-        IF v_id IS NULL THEN
+        IF v_id IS NULL AND NOT v_asked
+           AND (NOT v_reply OR EXISTS (SELECT 1 FROM core.advisors a WHERE a.advisor_agent = v_agent)) THEN
             BEGIN
                 v_id := core.fn_advisor_hint_prompt(v_chat);
             EXCEPTION WHEN OTHERS THEN
@@ -146,6 +174,7 @@ BEGIN
             UPDATE agent.chat_prompts SET status = 'open' WHERE id = v_id;
         END IF;
     END IF;
+    UPDATE agent.chat_prompts SET payload = payload - 'parked_at' WHERE id = v_id AND payload ? 'parked_at';
 
     -- Knoepfe entfernt der Telegram-Knoten nur mit Text (editMessageText): darum je Nachricht auch die Karte ohne Knoepfe; ein
     -- Foto verliert sie ueber seine Bildunterschrift (Relay editMessageCaption).
@@ -204,6 +233,6 @@ SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT jsonb_build_object('id', c.id, 'kind', c.kind, 'agent', c.agent, 'label', c.payload->>'label')
       FROM agent.chat_prompts c
-     WHERE c.chat_id = p_chat_id AND c.status = 'open';
+     WHERE c.chat_id = p_chat_id AND c.status = 'open' AND NOT c.payload ? 'parked_at';
 $$;
 REVOKE ALL ON FUNCTION core.fn_open_chat_prompt(text) FROM public;

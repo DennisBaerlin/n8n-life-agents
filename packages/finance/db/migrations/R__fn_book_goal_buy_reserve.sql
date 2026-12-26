@@ -45,11 +45,13 @@ $$;
 --   Eingabe: p_tx_ids. Rueckgabe: NULL = erledigt (auch ohne Zeilen) | {ok:false, reason, savings_goal_id, resulting_reserve,
 --   later_transaction_id?} ohne Write, wenn die Ruecknahme einen Anteil (Ziel, Konto) senkt und er dadurch negativ wuerde: eine
 --   Einzahlung (getaggte Buchung) oder ein Kauf, dessen Geld schon weiter ist. Senkte zuletzt eine Buchung den Anteil, nennt der
---   Grund sie (erst sie zurueck); ebenso eine fruehere, wenn auf dem Konto zu wenig frei ist und kein anderes Ziel es haelt.
+--   Grund sie (erst sie zurueck); ebenso eine fruehere, wenn auf dem Konto zu wenig frei ist und die anderen Ziele es nicht ganz halten.
 --   War es eine reine Zuordnung ohne Buchung, nennt er die Reserve mit
---   fertigen Betraegen: Haelt inzwischen ein anderes Ziel das Geld, ist erst dessen Zuordnung auf dem Konto zu senken (die
---   groesste; reicht sie nicht, nennt der naechste Versuch die naechste). Ein erfuelltes Ziel ist dafuer erst wieder zu oeffnen
---   (nur ein aktives nimmt Reserve an). Ein abgebrochenes Ziel
+--   fertigen Betraegen (Depot: in EUR, wie fn_book_savings_reservation dort rechnet): Halten inzwischen andere aktive Ziele das Geld,
+--   sind erst deren Zuordnungen auf dem Konto zu senken (die groesste zuerst, so viele wie noetig). Ein erfuelltes Ziel ist dafuer erst
+--   wieder zu oeffnen (nur ein aktives nimmt Reserve an). Reichen die anderen Ziele und die eigenen spaeteren Buchungen zusammen nicht,
+--   ist das Geld ausgegeben und die Reserve nicht herzustellen: dann nennt er abbrechen, stornieren, wieder oeffnen samt den
+--   Folgen, und keinen Schritt, der umsonst waere. Ein abgebrochenes Ziel
 --   haelt nichts mehr: dort lehnt nichts ab, fn_goal_reopen_cut hebt einen negativen Rest beim Wieder-Oeffnen auf 0.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_void_goal_reserve(p_tx_ids int[])
@@ -57,7 +59,8 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_bad   RECORD;
     v_out   RECORD;   -- juengste Bewegung, die den Anteil senkte
-    v_other RECORD;   -- das andere Ziel mit dem groessten Anteil auf dem Konto
+    v_other RECORD;   -- andere aktive Ziele auf dem Konto: total = was sie zusammen halten, steps = so viele senken, bis es reicht
+    v_own   NUMERIC;  -- was die eigenen spaeteren Buchungen dem Konto entnahmen
 BEGIN
     -- Basis ist der volle Anteil aus savings_goal_account_share (getaggte Transfers + Journal, EUR), nicht nur die
     -- Journal-Summe: sonst wuerde ein zweiter Kauf mit negativer Verrechnungskonto-Zeile faelschlich abgelehnt.
@@ -75,9 +78,11 @@ BEGIN
         SELECT g.name AS goal_name, g.status, r.savings_goal_id, r.account_id,
                COALESCE(s.share_eur, 0) - COALESCE(r.removed, 0) AS resulting, r.removed_native, a.currency,
                finance.fn_account_label_of(r.account_id) AS account,
-               -- fehlt nach dem Freien noch etwas, haelt es ein anderes Ziel (Depot: kein freier Saldo, NULL)
-               -- (ein erfuelltes Ziel zaehlt im freien Saldo nicht mit, sein Rest steckt also schon darin)
-               r.removed_native - CASE WHEN g.status = 'active' THEN COALESCE(s.share_native, 0) ELSE 0 END - GREATEST(finance.fn_account_free_balance(r.account_id), 0) AS short
+               -- fehlt nach dem Freien noch etwas, haelt es ein anderes Ziel, oder es ist ausgegeben (Depot: kein freier Saldo, NULL)
+               -- (ein erfuelltes Ziel zaehlt im freien Saldo nicht mit, sein Rest steckt also schon darin; ein ueberplantes Konto
+               -- hat einen negativen freien Saldo, auch der muss gedeckt sein)
+               r.removed_native - CASE WHEN g.status = 'active' THEN COALESCE(s.share_native, 0) ELSE 0 END - finance.fn_account_free_balance(r.account_id) AS short,
+               r.removed
         FROM rev r
         JOIN finance.savings_goals g ON g.id = r.savings_goal_id
         JOIN finance.accounts a ON a.id = r.account_id
@@ -85,13 +90,32 @@ BEGIN
         WHERE g.status <> 'cancelled' AND r.removed > 0
     LOOP
         IF v_bad.resulting < -0.005 THEN
-            SELECT g.name, s.share_native AS share INTO v_other
-            FROM finance.savings_goal_account_share s JOIN finance.savings_goals g ON g.id = s.goal_id
-            WHERE v_bad.short > 0 AND s.account_id = v_bad.account_id AND s.goal_id <> v_bad.savings_goal_id
-              AND s.goal_status = 'active' AND s.share_native > 0
-            ORDER BY s.share_native DESC, s.goal_id LIMIT 1;
+            SELECT COALESCE(sum(o.share), 0) AS total,
+                   string_agg('"' || o.name || '" there to ' || round(GREATEST(o.upto - v_bad.short, 0), 2) || ' ' || v_bad.currency, ' and of ' ORDER BY o.upto)
+                       FILTER (WHERE o.upto - o.share < v_bad.short) AS steps
+              INTO v_other
+            FROM (SELECT g.name, s.share_native AS share, sum(s.share_native) OVER (ORDER BY s.share_native DESC, s.goal_id) AS upto
+                    FROM finance.savings_goal_account_share s JOIN finance.savings_goals g ON g.id = s.goal_id
+                   WHERE v_bad.short > 0 AND s.account_id = v_bad.account_id AND s.goal_id <> v_bad.savings_goal_id
+                     AND s.goal_status = 'active' AND s.share_native > 0) o;
+            SELECT COALESCE(-sum(t.amount), 0) INTO v_own
+            FROM finance.transactions t
+            WHERE t.account_id = v_bad.account_id AND t.amount < 0 AND t.id <> ALL(p_tx_ids)
+              AND (t.savings_goal_id = v_bad.savings_goal_id
+                   OR EXISTS (SELECT 1 FROM finance.savings_goal_reserve_entries e WHERE e.source_tx_id = t.id AND e.delta_native < 0
+                                 AND e.savings_goal_id = v_bad.savings_goal_id AND e.account_id = v_bad.account_id));
+            IF v_bad.short > v_other.total + v_own THEN
+                RETURN jsonb_build_object('ok', false,
+                    'reason', 'Part of this money already left savings goal "' || v_bad.goal_name || '" and was spent from "' || v_bad.account
+                           || '", so its reserve there cannot be restored. Nothing was changed. The way out, only if the user agrees: cancel savings goal "'
+                           || v_bad.goal_name || '" (tool_close_savings_goal, outcome cancelled), void this booking, then re-open the goal (tool_set_savings_goal, status active)'
+                           || CASE WHEN v_bad.status = 'completed' THEN ' and complete it again (tool_close_savings_goal, outcome completed)' ELSE '' END
+                           || '. Tell the user all steps and the side effects before you start: cancelling ends its monthly rate and unlinks its savings plans; when it is '
+                           || 're-opened, the rate starts again from that day, and the savings plans have to be linked again (link_savings_plan_name).',
+                    'savings_goal_id', v_bad.savings_goal_id, 'resulting_reserve', round(v_bad.resulting, 2));
+            END IF;
             -- war es eine Buchung, die das Geld weiterbewegt hat, muss sie zuerst zurueck; nach einer reinen Zuordnung reicht die Reserve,
-            -- ausser es fehlt Geld auf dem Konto, das kein anderes Ziel haelt: dann zaehlen nur Buchungen
+            -- ausser es fehlt Geld auf dem Konto, das die anderen Ziele nicht halten: dann zaehlen nur Buchungen
             SELECT * INTO v_out FROM (
                 SELECT t.id AS tx_id, t.amount, t.transaction_date AS d, t.created_at
                 FROM finance.transactions t
@@ -101,7 +125,7 @@ BEGIN
                 FROM finance.savings_goal_reserve_entries e
                 WHERE e.savings_goal_id = v_bad.savings_goal_id AND e.account_id = v_bad.account_id AND e.delta_native < 0
                   AND (e.kind = 'manual' OR e.source_tx_id <> ALL(p_tx_ids))) x
-            ORDER BY (x.tx_id IS NULL AND COALESCE(v_bad.short, 0) > 0 AND v_other.name IS NULL), x.d DESC, x.created_at DESC, x.tx_id DESC NULLS LAST LIMIT 1;
+            ORDER BY (x.tx_id IS NULL AND COALESCE(v_bad.short, 0) > v_other.total), x.d DESC, x.created_at DESC, x.tx_id DESC NULLS LAST LIMIT 1;
             IF v_out.tx_id IS NOT NULL THEN
                 RETURN jsonb_build_object('ok', false,
                     'reason', 'This money already left savings goal "' || v_bad.goal_name || '" on "' || v_bad.account || '" again: '
@@ -115,12 +139,12 @@ BEGIN
                        || 'released. '
                        || CASE WHEN v_bad.status <> 'active' THEN 'That goal is ' || v_bad.status || ': re-open "' || v_bad.goal_name
                               || '" first (tool_set_savings_goal, status active). ' ELSE '' END
-                       || CASE WHEN v_other.name IS NOT NULL THEN
-                              'The money on "' || v_bad.account || '" is now earmarked for another goal, so ask the user first; if they agree, lower the earmark of "'
-                              || v_other.name || '" there to ' || round(GREATEST(v_other.share - v_bad.short, 0), 2) || ' ' || v_bad.currency || ', then restore'
+                       || CASE WHEN v_other.steps IS NOT NULL THEN
+                              'The money on "' || v_bad.account || '" is now earmarked for another goal, so ask the user first; if they agree, lower the earmark of '
+                              || v_other.steps || ', then restore'
                           ELSE 'Restore' END
                        || ' the reserve of "' || v_bad.goal_name || '" on "' || v_bad.account || '"'
-                       || CASE WHEN v_bad.short IS NOT NULL THEN ' to ' || round(v_bad.removed_native, 2) || ' ' || v_bad.currency ELSE '' END
+                       || ' to ' || CASE WHEN v_bad.short IS NOT NULL THEN round(v_bad.removed_native, 2) || ' ' || v_bad.currency ELSE round(v_bad.removed, 2) || ' EUR' END
                        || ' (tool_book_savings_reservation), then void.',
                 'savings_goal_id', v_bad.savings_goal_id, 'resulting_reserve', round(v_bad.resulting, 2));
         END IF;

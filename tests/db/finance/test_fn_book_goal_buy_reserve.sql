@@ -68,5 +68,25 @@ BEGIN
     IF (v->>'ok')::boolean IS DISTINCT FROM false OR (v->>'savings_goal_id')::int IS DISTINCT FROM v_goal OR v_n <> 2 THEN
         RAISE EXCEPTION 'FAIL [G4 freigegebene Reserve]: % % Zeilen', v, v_n; END IF;
     RAISE NOTICE 'PASS [G3-G4 zuruecknehmen]';
+
+    -- Depot in Fremdwaehrung: die Zuordnung dort zaehlt in EUR, also nennt der Grund den EUR-Betrag; damit gelingt die Ruecknahme
+    INSERT INTO finance.currencies (code, minor_unit) VALUES ('USD', 2) ON CONFLICT (code) DO NOTHING;
+    DELETE FROM finance.fx_rates WHERE quote_currency = 'USD';
+    INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of) VALUES ('EUR', 'USD', 1.25, T);
+    v_depot := (finance.fn_create_account(jsonb_build_object('name', '__gr_usd__', 'account_type', 'stocks_depot', 'currency', 'USD',
+                   'settlement_id', finance.fn_create_account('{"name":"__gr_usd_cash__","account_type":"cash","currency":"USD"}'::jsonb)->'account_id'))->>'account_id')::int;
+    INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, currency, value_date, source_tx_id, kind)
+    VALUES (v_goal, v_depot, 100, 'USD', T, v_tx, 'sparplan_buy');
+    v := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_depot, 'amount', 5));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP [G5]: %', v; END IF;
+    UPDATE finance.savings_goal_reserve_entries SET source_tx_id = NULL WHERE source_tx_id = v_tx AND account_id <> v_depot;
+    v := finance.fn_void_goal_reserve(ARRAY[v_tx]);
+    IF v->>'reason' IS NULL OR v->>'reason' NOT LIKE '%Restore the reserve of "__gr_goal__" on "%__gr_usd__" to 80.00 EUR%' THEN RAISE EXCEPTION 'FAIL [G5 Depot in USD]: %', v; END IF;
+    v := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_depot, 'amount', 80));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [G5 genannter Betrag]: %', v; END IF;
+    v := finance.fn_void_goal_reserve(ARRAY[v_tx]);
+    IF v IS NOT NULL OR (SELECT share_eur FROM finance.savings_goal_account_share WHERE goal_id = v_goal AND account_id = v_depot) IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'FAIL [G5 mit dem genannten Betrag]: %', v; END IF;
+    RAISE NOTICE 'PASS [G5 Depot in Fremdwaehrung]';
 END $$;
 ROLLBACK;

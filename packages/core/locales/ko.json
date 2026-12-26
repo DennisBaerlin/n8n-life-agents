@@ -1158,6 +1158,7 @@
   "core.update.rollback.undone": "↩️ {tag} 버전으로 되돌리는 작업이 중단됐어요. 데이터는 그대로이고 어시스턴트도 전처럼 계속 실행돼요. 다시 시도하려면 {where}에서 입력하세요:\n{cli_tty} rollback",
   "core.update.rollback.half": "⚠️ {tag} 버전으로 되돌리는 작업이 아직 끝나지 않았어요. 데이터는 괜찮고, 프로그램만 아직 완전히 {tag} 버전이 아니에요. 그때까지 어시스턴트가 완전히 작동하지 않을 수 있어요. {where}에서 입력하세요:\n{cli_tty} rollback\n그 전에 저장한 내용은 사라져요.",
   "core.update.rollback.healed": "↩️ 이전에 되돌리던 작업이 도중에 멈춰 있었어요. 그 전의 데이터를 다시 넣었고, 어시스턴트가 다시 실행되고 있어요. 다시 시도하려면 {where}에서 입력하세요:\n{cli_tty} rollback",
+  "core.update.rollback.data_done": "↩️ 되돌리기가 끝났어요. 시스템이 다시 {tag} 버전으로 실행되고, 데이터는 {when} 상태예요.",
   "core.update.rollback.program_done": "↩️ 되돌리기가 끝났어요. 시스템이 다시 {tag} 버전으로 실행돼요. 데이터는 그대로예요.",
   "core.update.unfinished": "⚠️ {tag} 업데이트가 끝나지 않았어요. {where}에서 입력하세요:\n{cli_tty} update\n멈춘 곳부터 이어서 진행돼요. 또 안 되면 이 페이지가 도움이 돼요: {help_url}",
   "core.update.partial": "⚠️ {tag} 업데이트는 설치됐지만 일부가 실패했어요: {failed}. 시스템은 {tag} 에서 실행되지만, 이 부분은 동작하지 않을 수 있어요.",

@@ -123,6 +123,18 @@
                   },
                   {
                       "where":  "packages/career/db/migrations/R__fn_render_career_planning.sql",
+                      "literal":  "Ausgaben fehlen noch, daher keine Aussage",
+                      "count":  1,
+                      "reason":  "model:kontext-render (Header der Kontexte fuer die Agenten)"
+                  },
+                  {
+                      "where":  "packages/finance/db/migrations/R__fn_parse_de_numeric.sql",
+                      "literal":  "|uni|xlm|trx|usdt|usdc|near|algo|etc|xtz|shib|ton|prozent|percent|st(?:ü|ue)cke?|stk\\.?|anteile?|shares?|pieces?|units?|punkte?|points?|monate?n?|months?",
+                      "count":  1,
+                      "reason":  "data:erkennungsmuster (Einheiten hinter einer Zahl in der Eingabe des Nutzers; nie ein Bot-Text)"
+                  },
+                  {
+                      "where":  "packages/career/db/migrations/R__fn_render_career_planning.sql",
                       "literal":  " für ",
                       "count":  1,
                       "reason":  "model:kontext-render (Header der Kontexte fuer die Agenten)"
@@ -438,12 +450,6 @@
                       "literal":  "^(kein(e|en|er|es|em)?|nein|nichts|nix|ohne|none|no|n/a|na)([[:space:]]|[.!,;]|$)",
                       "count":  1,
                       "reason":  "data:vergleichswort (Erkennungsmuster fuer eine Verneinung in einer Modell-Eingabe, nie ein Nutzertext)"
-                  },
-                  {
-                      "where":  "provisioning/lib/upgrade_guard.sh",
-                      "literal":  "Rückweg fertig: dein System läuft wieder auf {}, mit den Daten vom {}.",
-                      "count":  1,
-                      "reason":  "debt:Meldung nach Rueckweg, fest deutsch statt pkg_text in der Owner-Sprache"
                   },
                   {
                       "where":  "packages/core/db/agent.guide_init.sql",

@@ -1158,6 +1158,7 @@
   "core.update.rollback.undone": "↩️ Der Rückweg auf {tag} wurde unterbrochen. Deine Daten sind unverändert, dein Assistent läuft weiter wie bisher. Möchtest du es noch einmal versuchen, gib {where} ein:\n{cli_tty} rollback",
   "core.update.rollback.half": "⚠️ Der Rückweg auf {tag} ist noch nicht fertig: Deine Daten sind in Ordnung, nur das Programm ist noch nicht vollständig auf {tag}. Bis dahin läuft dein Assistent vielleicht nicht vollständig. Gib {where} ein:\n{cli_tty} rollback\nWas du bis dahin speicherst, geht dabei verloren.",
   "core.update.rollback.healed": "↩️ Ein früherer Rückweg war mittendrin abgebrochen. Ich habe deine Daten von davor wieder eingesetzt, dein Assistent läuft wieder. Möchtest du es noch einmal versuchen, gib {where} ein:\n{cli_tty} rollback",
+  "core.update.rollback.data_done": "↩️ Der Rückweg ist fertig: Dein System läuft wieder auf {tag}, mit deinen Daten vom {when}.",
   "core.update.rollback.program_done": "↩️ Der Rückweg ist fertig: Dein System läuft wieder auf {tag}. Deine Daten sind geblieben, wie sie waren.",
   "core.update.unfinished": "⚠️ Das Update auf {tag} ist nicht fertig geworden. Gib {where} ein:\n{cli_tty} update\nDas setzt es dort fort, wo es stehen geblieben ist. Klappt es wieder nicht, hilft dir diese Seite: {help_url}",
   "core.update.partial": "⚠️ Das Update auf {tag} ist eingespielt, aber nicht alles hat geklappt: {failed}. Dein System läuft auf {tag}, dieser Teil funktioniert eventuell nicht.",

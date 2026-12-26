@@ -169,6 +169,11 @@ BEGIN
         -- auch die vom anderen Konto uebergebenen
         WITH d AS (DELETE FROM finance.reconciliations WHERE bank_statement_id = v_s.id RETURNING skipped)
         SELECT COALESCE(jsonb_agg(e), '[]'::jsonb) INTO v_rows_skipped FROM d, jsonb_array_elements(d.skipped) e;
+        -- Verknuepfungen vor den Buchungen: ein verknuepfter Kauf haelt Geld des Sparziels, das eine Einzahlung dieses Auszugs brachte
+        v_r := finance.fn_release_savings_links(v_s.linked_tx_ids);
+        IF v_r IS NOT NULL THEN
+            RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_r->>'reason';
+        END IF;
         LOOP
             SELECT id INTO v_tx FROM finance.transactions WHERE bank_statement_id = v_s.id ORDER BY id DESC LIMIT 1;
             EXIT WHEN v_tx IS NULL;
@@ -183,10 +188,6 @@ BEGIN
         -- nach dem Storno: erst dann zaehlen die Verkaeufe dieses Auszugs nicht mehr
         v_text := finance.fn_statement_write_shares(v_s.replaced_shares, true);
         IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
-        v_r := finance.fn_release_savings_links(v_s.linked_tx_ids);
-        IF v_r IS NOT NULL THEN
-            RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_r->>'reason';
-        END IF;
         PERFORM finance.fn_reconciliation_release_skips(v_acct, v_s.skipped || v_rows_skipped);
         DELETE FROM finance.recurring_payment_keys WHERE id = ANY(v_s.learned_key_ids);
 

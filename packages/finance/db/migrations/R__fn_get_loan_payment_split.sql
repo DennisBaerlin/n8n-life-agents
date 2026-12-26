@@ -93,9 +93,9 @@ CREATE OR REPLACE FUNCTION finance.fn_get_loan_payment_split(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_loan_id    INT     := (p->>'loan_id')::int;
-    v_payment    NUMERIC := finance.fn_parse_numeric_or_null(p->>'payment_amount', false);
+    v_payment    NUMERIC := finance.fn_parse_numeric_or_null(p, 'payment_amount', true);
     v_date       DATE;
-    v_principal  NUMERIC := finance.fn_parse_numeric_or_null(p->>'principal_amount', false);
+    v_principal  NUMERIC := finance.fn_parse_numeric_or_null(p, 'principal_amount', true);
     v_due        DATE;
     v_stamp_rp   INT     := NULLIF(p->>'recurring_payment_id', '')::int;
     v_loan       finance.loans%ROWTYPE;

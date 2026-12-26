@@ -19,7 +19,7 @@
 --   {ok:false, reason, code}: invalid_kind, invalid_date, date_missing, ratio_missing, ratio_unchanged, invalid_isin, isin_missing,
 --   isin_unchanged, isin_taken, no_shares, already_booked (gleiche Art binnen
 --   finance.corporate_action_repeat_days, auch bei anderem Verhaeltnis), corporate_action_after, later_sales, invalid_cash,
---   shares_missing, name_missing. RAISE nur bei unbekannter holding_id.
+--   shares_missing, name_missing, price_ambiguous (fn_ambiguous_number); ohne code: eine Zahl ist unlesbar. RAISE nur bei unbekannter holding_id.
 --   Tests: tests/db/finance/test_fn_book_corporate_action.sql, test_corporate_action_isin.sql,
 --   test_prop_corporate_action_vs_replay.sql
 -- ============================================================
@@ -33,13 +33,13 @@ DECLARE
     v_ccy    TEXT;
     v_dates  JSONB;
     v_day    DATE;
-    v_new    NUMERIC := finance.fn_parse_numeric_or_null(p->>'ratio_new', false);
-    v_old    NUMERIC := finance.fn_parse_numeric_or_null(p->>'ratio_old', false);
+    v_new    NUMERIC := finance.fn_parse_numeric_or_null(p, 'ratio_new', false);
+    v_old    NUMERIC := finance.fn_parse_numeric_or_null(p, 'ratio_old', false);
     v_isin   TEXT := upper(NULLIF(btrim(p->>'new_isin'), ''));
     v_name   TEXT := NULLIF(btrim(p->>'new_name'), '');
     v_symbol TEXT := NULLIF(btrim(p->>'new_symbol'), '');
-    v_units  NUMERIC := finance.fn_parse_numeric_or_null(p->>'new_shares', false);
-    v_cash   NUMERIC := finance.fn_parse_numeric_or_null(p->>'cash_amount', true);
+    v_units  NUMERIC := finance.fn_parse_numeric_or_null(p, 'new_shares', false);
+    v_cash   NUMERIC := finance.fn_parse_numeric_or_null(p, 'cash_amount', true);
     v_before NUMERIC;
     v_after  NUMERIC;
     v_frac   NUMERIC := 0;
@@ -65,7 +65,9 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'date_missing',
             'reason', 'The day it took effect is missing. Ask the user (it is in the message of the bank).');
     END IF;
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['action_date']);
+    v_dates := finance.fn_ambiguous_number(p, 'ratio_new', 'ratio_old', 'new_shares');   -- "1.000" als Text: 1 oder 1000?
+    IF v_dates IS NOT NULL THEN RETURN v_dates; END IF;
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['action_date']), ARRAY['cash_amount'], ARRAY['ratio_new', 'ratio_old', 'new_shares']);
     IF (v_dates->>'ok')::boolean IS DISTINCT FROM true THEN RETURN v_dates; END IF;
     v_day := (v_dates->'p'->>'action_date')::date;
     IF v_day > core.fn_today() THEN
@@ -228,7 +230,7 @@ BEGIN
 
     IF v_frac > 0 THEN
         v_sell := finance.fn_book_stock_sell(jsonb_build_object('settlement_id', v_settle, 'holding_id', v_h.id, 'symbol', v_h.symbol,
-                      'shares', trim_scale(v_frac)::text, 'total_credited', v_cash::text, 'transaction_date', v_day::text, 'price_currency_confirmed', true));
+                      'shares', v_frac, 'total_credited', v_cash, 'transaction_date', v_day::text, 'price_currency_confirmed', true));
         IF (v_sell->>'ok')::boolean IS DISTINCT FROM true THEN   -- vorab geprueft: echte Ausnahme
             RAISE EXCEPTION 'fn_book_corporate_action: fraction of holding % refused: %', v_h.id, v_sell->>'reason';
         END IF;
@@ -305,6 +307,6 @@ BEGIN
         'avg_before', CASE WHEN v_kind <> 'spin_off' THEN v_avg END, 'avg_after', v_n.average_purchase_price,
         'fraction_shares', v_frac, 'cash_tx_id', v_sell_id,
         'settlement_balance', finance.fn_get_balance(v_settle), 'settlement_change', finance.fn_get_balance(v_settle) - v_bal,
-        'effective', jsonb_build_object('action_date', v_day), 'card_lines', v_card);
+        'effective', (v_dates->'resolved') || jsonb_build_object('action_date', v_day), 'card_lines', v_card);
 END;
 $$;

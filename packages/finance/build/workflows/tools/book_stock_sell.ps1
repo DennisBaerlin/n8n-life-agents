@@ -73,14 +73,15 @@ function Build-BookStockSell {
     # --- HITL approval gate ---
     # Betraege in der Depot-/Verrechnungs-Waehrung (Find Holding); Datum/Gebuehr/Erloes aus dem Probelauf (effective = von der fn gesetzte Werte, proceeds = fn).
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $G = "`$('Find Holding').item.json.r"
     $E = "`$('Dry run').item.json.r"
     $summary = New-HitlSummary -Kind book -Pos @(1320, 0) -Title 'finance.hitl.book_stock_sell' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.symbol'        "$G.symbol")
         (New-HitlLine 'finance.label.depot'         "$G.depot_label")
         (New-HitlLine 'finance.label.available'     "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$G.available_shares" -Digits -1) })
-        (New-HitlLine 'finance.label.sell'          "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$S.shares" -Digits -1) })
-        (New-HitlLine 'finance.label.price'         "($E.effective.price_per_share || $S.price_per_share)" -Kind money -Currency "$G.currency")
+        (New-HitlLine 'finance.label.sell'          "'finance.tpl.pieces'" -Kind tpl -Params @{ count = (New-HitlValue -Kind number -Value "$W.shares" -Digits -1) })
+        (New-HitlLine 'finance.label.price'         "($E.effective.price_per_share || $W.price_per_share)" -Kind money -Currency "$G.currency")
         (New-HitlLine 'finance.label.order_fee'     "$E.effective.order_fee" -Kind money -Currency "$G.currency")
         (New-HitlLine 'finance.label.proceeds_net'  "$E.proceeds" -Kind money -Currency "$G.currency")
         (New-HitlLine 'core.label.date'             "$E.effective.transaction_date" -Kind date)

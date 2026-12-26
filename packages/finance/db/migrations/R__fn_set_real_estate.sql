@@ -17,7 +17,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_real_estate(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id     INT     := (p->>'real_estate_id')::int;
-    v_cv     NUMERIC := finance.fn_parse_numeric_or_null(p->>'current_value', true);
+    v_cv     NUMERIC := finance.fn_parse_numeric_or_null(p, 'current_value', true);
     v_reason TEXT    := finance.fn_enum_reason('finance.property_status'::regtype, p->>'status', 'status');
     v_dates  JSONB;
 BEGIN

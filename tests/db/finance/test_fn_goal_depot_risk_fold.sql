@@ -73,7 +73,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL [F3 Status]: %', row_to_json(s); END IF;
   PERFORM finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_g, 'account_id', v_depot, 'amount', 5000));
   v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_g, 'account_id', v_depot, 'amount', 6000));
-  IF v_r->'card_lines' IS DISTINCT FROM '[]'::jsonb OR v_r ? 'effective' THEN
+  -- effective traegt den gelesenen Betrag; eine Risiko-Lage zum Festhalten darf nicht dabei sein
+  IF v_r->'card_lines' IS DISTINCT FROM '[]'::jsonb OR v_r->'effective' IS DISTINCT FROM '{"amount":6000}'::jsonb OR v_r ? 'card_approve_key' THEN
     RAISE EXCEPTION 'FAIL [F3 zweiter Write im Rahmen ohne Warnung]: %', v_r; END IF;
   RAISE NOTICE 'PASS [F3 Stempel mit gezeigten Werten, letzter Check in 12 Monaten, zweiter Write im Rahmen still]';
 
@@ -111,7 +112,7 @@ BEGIN
     VALUES ('__drf Auto__', 10000, (date_trunc('month', current_date) + interval '48 months' + interval '10 days')::date, 'active')
     RETURNING id INTO v_g2;
   v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_g2, 'account_id', v_depot, 'amount', 7000));
-  IF v_r->'card_lines'->0->>'value' IS DISTINCT FROM 'finance.note.goal_derisk_window' OR v_r ? 'effective' OR v_r ? 'card_approve_key'
+  IF v_r->'card_lines'->0->>'value' IS DISTINCT FROM 'finance.note.goal_derisk_window' OR v_r->'effective' IS DISTINCT FROM '{"amount":7000}'::jsonb OR v_r ? 'card_approve_key'
      OR v_r->'card_lines'->0->'params'->'month'->>'value' IS DISTINCT FROM to_char((date_trunc('month', current_date) + interval '48 months')::date, 'YYYY-MM') THEN
     RAISE EXCEPTION 'FAIL [F8 weicher Hinweis]: %', v_r; END IF;
   -- (F9) ausserhalb des Fensters

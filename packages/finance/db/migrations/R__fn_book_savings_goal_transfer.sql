@@ -42,7 +42,7 @@ DECLARE
     v_goal    INT  := NULLIF(p->>'savings_goal_id', '')::int;
     v_from    INT  := NULLIF(p->>'from_account_id', '')::int;
     v_to      INT  := NULLIF(p->>'to_account_id', '')::int;
-    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_dir     TEXT := p->>'direction';
     v_gname   TEXT;
     v_fname   TEXT;
@@ -184,7 +184,7 @@ BEGIN
         'from_account_id',  v_from,
         'to_account_id',    v_to,
         'from_amount',      v_amount,
-        'to_amount',        NULLIF(p->>'to_amount', ''),
+        'to_amount',        p->'to_amount',
         'transaction_date', p->>'transaction_date',
         'from_account_name', v_fname,
         'to_account_name',   v_tname,
@@ -242,7 +242,7 @@ BEGIN
         'to_balance',   (v_r->>'to_balance')::numeric,
         'card_lines',   COALESCE(v_r->'card_lines', '[]'::jsonb)    -- z. B. moegliche Doppelbuchung (fn_book_transfer)
                         || COALESCE(v_bank, '[]'::jsonb),
-        'effective',    COALESCE(v_r->'effective', '{}'::jsonb) || jsonb_build_object(
+        'effective',    COALESCE(v_r->'effective', '{}'::jsonb) || (v_nums->'resolved') || jsonb_build_object(
                             'from_account_id', v_from, 'from_account_name', v_fname, 'from_currency', v_fccy,
                             'from_account_label', finance.fn_account_label_of(v_from),
                             'to_account_id', v_to, 'to_account_name', v_tname, 'to_currency', v_tccy,

@@ -67,6 +67,11 @@ BEGIN
        OR EXISTS (SELECT 1 FROM finance.corporate_actions WHERE holding_id = v_n) THEN
         RAISE EXCEPTION 'FAIL [CA5 Storno]: % %', v_r, v_x; END IF;
 
+    -- CA5b ein Betrag als echte Zahl behaelt seinen Wert, auch mit drei Nachkommastellen
+    v_r := finance.fn_book_corporate_action(jsonb_build_object('holding_id', v_n, 'kind', 'split', 'ratio_new', '1', 'ratio_old', '4', 'cash_amount', 1.250, 'action_date', (T - 3)::text));
+    IF (v_r->>'settlement_change')::numeric IS DISTINCT FROM 1.25 OR (v_r->'effective'->>'ratio_old')::numeric IS DISTINCT FROM 4 THEN RAISE EXCEPTION 'FAIL [CA5b Betrag als Zahl]: %', v_r; END IF;
+    PERFORM finance.fn_void_transaction(jsonb_build_object('transaction_id', (v_r->>'cash_tx_id')::int));
+
     -- CA6 ohne Betrag bleibt das Bruchstueck, die Karte sagt es
     v_r := finance.fn_book_corporate_action(jsonb_build_object('holding_id', v_n, 'kind', 'split', 'ratio_new', '1', 'ratio_old', '4', 'action_date', (T - 3)::text));
     IF (v_r->>'shares_after')::numeric <> 2.5 OR (v_r->>'fraction_shares')::numeric <> 0.5
@@ -124,7 +129,9 @@ BEGIN
         ('invalid_date',    jsonb_build_object('action_date', (T + 1)::text)),
         ('ratio_missing',   '{"ratio_old":""}'),
         ('ratio_missing',   '{"ratio_new":"0"}'),
-        ('ratio_missing',   '{"ratio_new":"viele"}'),
+        (NULL,              '{"ratio_new":"viele"}'),
+        ('price_ambiguous', '{"ratio_new":"1.000"}'),
+        ('price_ambiguous', '{"kind":"spin_off","ratio_new":"","ratio_old":"","new_shares":"1.500","new_name":"Muster Tochter AG","new_isin":"DE000TESTCC7"}'),
         ('ratio_unchanged', '{"ratio_new":"1"}'),
         ('invalid_isin',    '{"new_isin":"DE12"}'),
         ('isin_missing',    '{"kind":"isin_change","ratio_new":"","ratio_old":""}'),

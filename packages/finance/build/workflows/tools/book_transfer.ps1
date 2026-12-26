@@ -46,10 +46,11 @@ function Build-BookTransfer {
     # Jedes Bein in der Waehrung seines Kontos (die Resolve-Nodes lesen
     # accounts.currency mit); to_amount nur bei Fremdwaehrung.
     $S = "`$('Start').item.json"
+    $W = Get-WritePayloadExpr   # Zahlen wie gelesen und gespeichert, nie der Rohtext ("200.000")
     $summary = New-HitlSummary -Kind book -Pos @(1760, 0) -Title 'finance.hitl.book_transfer' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.from'                "`$('Resolve From').item.json.label")
         (New-HitlLine 'finance.label.to'                  "`$('Resolve To').item.json.label")
-        (New-HitlLine 'finance.label.amount_from'         "$S.amount" -Kind money -Currency "`$('Resolve From').item.json.currency")
+        (New-HitlLine 'finance.label.amount_from'         "$W.amount" -Kind money -Currency "`$('Resolve From').item.json.currency")
         (New-HitlLine 'finance.label.target_amount_after' "`$('Dry run').item.json.r.effective.to_amount" -Kind money -Currency "`$('Resolve To').item.json.currency" -If "`$('Dry run').item.json.r.effective.to_amount")
         (New-HitlLine 'finance.label.purpose'             "$S.purpose")
         (New-HitlLine 'core.label.date'                   "`$('Dry run').item.json.r.effective.transaction_date" -Kind date)   # DB-Default heute (Probelauf)

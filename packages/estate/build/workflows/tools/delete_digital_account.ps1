@@ -46,7 +46,7 @@ function Build-EstateDeleteDigitalAccount {
         'Dry run = estate.fn_delete_digital_account mit denselben Werten, immer zurückgerollt (das Löschen bleibt NICHT stehen). ok:false (z. B. Person nicht erwachsen/berechtigt) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 300 400
     $stickyFn = Build-Sticky 'delete_ Hard-DELETE + adults_only' @(1980, -240) `
         'estate.fn_delete_digital_account (Hard-DELETE)' `
-        'Resolve (Anbieter + optional Nutzername) -> Account unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_digital_account löscht hart; re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE.' 240 500
+        'Resolve (Anbieter + optional Nutzername) -> Account unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_digital_account löscht hart; re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = {ok:false}.' 240 500
     $nodes = @($trig, $resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
                $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{

@@ -71,7 +71,7 @@ BEGIN
                 v_n := round((random() * 20 + 0.1)::numeric, 3); v_p := round((random() * 90 + 5)::numeric, 2);
                 v_want := NOT EXISTS (SELECT 1 FROM ev WHERE kind = 'split' AND day > v_day);
                 v_r := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_dep, 'settlement_id', v_set, 'isin', v_isins[1 + floor(random() * cardinality(v_isins))::int],
-                           'symbol', 'PCA' || v_round, 'name', 'Muster ' || v_round, 'shares', v_n::text, 'price_per_share', v_p::text,
+                           'symbol', 'PCA' || v_round, 'name', 'Muster ' || v_round, 'shares', v_n, 'price_per_share', v_p,
                            'price_currency_confirmed', true, 'transaction_date', v_day::text));
                 IF (v_r->>'ok')::boolean THEN
                     v_h := COALESCE(v_h, (v_r->>'holding_id')::int);
@@ -87,7 +87,7 @@ BEGIN
                 DELETE FROM ev WHERE tx = 2000000000;
                 CONTINUE WHEN v_m.low < 0;
                 v_want := NOT EXISTS (SELECT 1 FROM ev WHERE kind = 'split' AND day > v_day);
-                v_r := finance.fn_book_stock_sell(jsonb_build_object('settlement_id', v_set, 'holding_id', v_h, 'shares', v_n::text, 'price_per_share', '1000',
+                v_r := finance.fn_book_stock_sell(jsonb_build_object('settlement_id', v_set, 'holding_id', v_h, 'shares', v_n, 'price_per_share', '1000',
                            'price_currency_confirmed', true, 'transaction_date', v_day::text));
                 IF (v_r->>'ok')::boolean THEN INSERT INTO ev VALUES ((v_r->>'sell_tx_id')::int, v_day, 'sell', v_n); END IF;
             ELSIF v_op < 0.8 THEN                                                   -- Split oder Kennungswechsel

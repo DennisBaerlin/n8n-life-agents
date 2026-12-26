@@ -266,17 +266,32 @@ BEGIN
   r := pg_temp.tap('keep');
   IF r->'continue'->>'text' NOT LIKE '%second and last check pass%' THEN RAISE EXCEPTION 'FAIL [N3]: %', r; END IF;
 
-  -- [N4] letzter Durchgang, danach ein Thema gestrichen (nur die Speicherzeit des Abschnitts zeugt davon): kein dritter Durchgang, die Karte nennt es
+  -- [N4] letzter Durchgang, danach ein Thema gestrichen: kein dritter Durchgang, die Karte nennt es
   PERFORM pg_temp.back(); PERFORM pg_temp.chk('[]'); PERFORM pg_temp.back(); PERFORM pg_temp.tap('go');
   r := pg_temp.sv('goals_triggers','Y','Hat sich erledigt.','{"remove":"true"}');
   IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'SETUP FAIL [N4 streichen]: %', r; END IF;
-  IF agent.fn_advisor_changed_after_check(v_plan) <> '[{"section_key":"goals_triggers"}]'
+  IF agent.fn_advisor_changed_after_check(v_plan) <> '[{"section_key":"goals_triggers","topic":"Y"}]'
      OR core.fn_advisor_progress('{"domain":"__fc__","chat_id":"111"}')->>'phase' <> 'publish' THEN
     RAISE EXCEPTION 'FAIL [N4]: %', agent.fn_advisor_changed_after_check(v_plan); END IF;
   r := pg_temp.pub();
   IF (r->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'card_lines') l WHERE l->>'label' = 'core.label.changed_after_check' AND l->>'value' <> '') THEN
     RAISE EXCEPTION 'FAIL [N4 Karte]: %', r; END IF;
-  RAISE NOTICE 'PASS [N1-N4 Aenderung nach der Schlusspruefung]';
+
+  -- [N5] danach im selben Abschnitt etwas anderes gespeichert: das gestrichene Thema bleibt genannt; wieder angelegt zaehlt es einmal
+  UPDATE agent.advisor_plans SET status = 'superseded' WHERE domain = '__fc__' AND status = 'active'; DELETE FROM agent.chat_prompts;
+  PERFORM pg_temp.sv('goals_triggers','Z','Ziel.'); PERFORM pg_temp.sv('goals_triggers','Y','Weiteres.'); PERFORM pg_temp.back();
+  SELECT id INTO v_plan FROM agent.advisor_plans WHERE domain = '__fc__' AND status = 'draft';
+  PERFORM pg_temp.chk('[]'); PERFORM pg_temp.back(); PERFORM pg_temp.back();
+  PERFORM pg_temp.sv('goals_triggers','Y','Hat sich erledigt.','{"remove":"true"}');
+  UPDATE agent.advisor_plans SET interview_state = replace(interview_state::text, to_jsonb(now())::text, to_jsonb(now() - interval '1 minute')::text)::jsonb WHERE id = v_plan;
+  PERFORM pg_temp.sv('goals_triggers','Z','Ziel, neu gefasst.');
+  IF agent.fn_advisor_changed_after_check(v_plan) <> '[{"section_key":"goals_triggers","topic":"Y"},{"section_key":"goals_triggers","topic":"Z"}]' THEN
+    RAISE EXCEPTION 'FAIL [N5 gestrichen, dann anderes gespeichert]: %', agent.fn_advisor_changed_after_check(v_plan); END IF;
+  PERFORM pg_temp.sv('goals_triggers','Y','Doch wieder.');
+  IF agent.fn_advisor_changed_after_check(v_plan) <> '[{"section_key":"goals_triggers","topic":"Z"},{"section_key":"goals_triggers","topic":"Y"}]' THEN
+    RAISE EXCEPTION 'FAIL [N5 wieder angelegt]: %', agent.fn_advisor_changed_after_check(v_plan); END IF;
+  IF EXISTS (SELECT 1 FROM core.fn_advisor_read_plan('__fc__', '111') x WHERE to_jsonb(x)::text LIKE '%gone_at%') THEN RAISE EXCEPTION 'FAIL [N5 Merkliste sichtbar]'; END IF;
+  RAISE NOTICE 'PASS [N1-N5 Aenderung nach der Schlusspruefung]';
 END $$;
 
 ROLLBACK;

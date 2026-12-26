@@ -125,6 +125,17 @@ BEGIN
     r := pg_temp.setx('loan', l, NULL, NULL, '{"schedule_day_of_month":1}');
     IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp('loan', l)) <> '20 20 20 20 20 20 20' OR pg_temp.links(pg_temp.rp('loan', l)) <> 1 THEN
         RAISE EXCEPTION 'FAIL B1 Tag zurueck: % | % | %', r, pg_temp.due(pg_temp.rp('loan', l)), pg_temp.links(pg_temp.rp('loan', l)); END IF;
+    -- B1b ein geplanter reiner Tageswechsel vor einer spaeteren Aenderung: genannt, aber nicht als neuer Betrag
+    r := pg_temp.setx('loan', l, NULL, pg_temp.m(3), '{"schedule_day_of_month":15}');
+    r := pg_temp.setx('loan', l, 30, pg_temp.m(5) + 14);
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'earlier_planned' !~ '^20\.00 \(unchanged\) from [0-9-]+ \(monthly, on day 15\)$'
+       OR pg_temp.notes(r) !~ '^recurring_planned_dates@[0-9-]+=20$' THEN
+        RAISE EXCEPTION 'FAIL B1b Tageswechsel davor: % | %', r, pg_temp.notes(r); END IF;
+    r := pg_temp.setx('loan', l, 22);
+    IF r->>'reason' !~ '20\.00 \(unchanged\) from [0-9-]+ \(monthly, on day 15\), 30\.00 from ' THEN RAISE EXCEPTION 'FAIL B1b Grund: %', r; END IF;
+    PERFORM pg_temp.setx('loan', l, 20, pg_temp.m(5) + 14);
+    r := pg_temp.setx('loan', l, NULL, NULL, '{"schedule_day_of_month":1}');
+    IF pg_temp.links(pg_temp.rp('loan', l)) <> 1 THEN RAISE EXCEPTION 'FAIL B1b zurueck: %', r; END IF;
     -- B2 neuer Tag an der frueheren von zwei Aenderungen: der Tag gehoert der ganzen Zahlung
     PERFORM pg_temp.setx('loan', l, 25, pg_temp.m(3));
     PERFORM pg_temp.setx('loan', l, 30, pg_temp.m(5));

@@ -80,21 +80,20 @@ RETURNS TABLE (
     hit_count         int,
     candidates        jsonb
 ) LANGUAGE sql STABLE AS $$
-    WITH found AS (
-        SELECT e.c, (e.c->>'status') = 'active' AS is_active
-        FROM (SELECT r.candidates FROM finance.fn_resolve_loan(p_name) r
-              UNION
-              SELECT r.candidates FROM finance.fn_resolve_loan(p_name, FALSE) r) s
-        CROSS JOIN LATERAL jsonb_array_elements(s.candidates) AS e(c)
-        WHERE finance.fn_loan_is_outstanding((e.c->>'status')::finance.loan_status)
-    ), hits AS (
-        SELECT DISTINCT f.c FROM found f
-        WHERE f.is_active OR NOT EXISTS (SELECT 1 FROM found a WHERE a.is_active)
+    WITH named AS (   -- getilgte fallen vor der Namensstufe weg: sonst verdeckt ein genauer getilgter Name den offenen in anderer Schreibweise
+        SELECT l.*, (l.status = 'active') AS is_active, finance.fn_name_matches(l.name, p_name, TRUE) AS is_exact
+        FROM finance.loans l
+        WHERE finance.fn_loan_is_outstanding(l.status) AND finance.fn_name_matches(l.name, p_name, FALSE)
+    ), hits AS (      -- aktive vor den uebrigen, darin die genaue Schreibweise vor jeder anderen
+        SELECT n.* FROM named n
+        WHERE (n.is_active, n.is_exact) = (SELECT m.is_active, m.is_exact FROM named m ORDER BY m.is_active DESC, m.is_exact DESC LIMIT 1)
     ), one AS (
-        SELECT l.* FROM finance.loans l
-        WHERE (SELECT count(*) FROM hits) = 1 AND l.id = (SELECT (h.c->>'loan_id')::int FROM hits h LIMIT 1)
+        SELECT h.* FROM hits h WHERE (SELECT count(*) FROM hits) = 1
     )
     SELECT (SELECT o.id FROM one o), (SELECT o.loan_account_id FROM one o), (SELECT o.debit_account_id FROM one o),
            (SELECT count(*)::int FROM hits),
-           COALESCE((SELECT jsonb_agg(h.c ORDER BY (h.c->>'loan_id')::int) FROM hits h), '[]'::jsonb);
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('loan_id', h.id, 'name', h.name, 'lender', h.lender, 'status', h.status,
+                                'monthly_annuity', (SELECT abs(r.amount) FROM finance.recurring_payments r
+                                                    WHERE r.id = finance.fn_recurring_current(h.recurring_payment_id, current_date))) ORDER BY h.id)
+                     FROM hits h), '[]'::jsonb);
 $$;

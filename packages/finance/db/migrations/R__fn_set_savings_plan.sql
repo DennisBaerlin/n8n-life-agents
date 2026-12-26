@@ -75,7 +75,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_savings_plan(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_name      TEXT              := p->>'savings_plan_name';
-    v_amount    NUMERIC           := finance.fn_parse_numeric_or_null(p->>'new_amount', false);
+    v_amount    NUMERIC           := finance.fn_parse_numeric_or_null(p, 'new_amount', true);
     v_unit_new  finance.schedule_unit := NULLIF(p->>'schedule_unit', '')::finance.schedule_unit;
     v_interval_new SMALLINT       := NULLIF(p->>'schedule_interval', '')::smallint;
     v_status    finance.payment_status;   -- Cast erst nach der Pruefung (unbekannter Status -> ok:false)

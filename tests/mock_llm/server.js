@@ -172,6 +172,10 @@ function geminiRoute(req, raw) {
     return { status: 200, body: { file: { name, uri: base + '/v1beta/' + name, mimeType: 'audio/ogg', state: 'ACTIVE' } }, why: 'gemini-upload-finalize:' + key };
   }
   if (req.method === 'POST' && /:generateContent$/.test(path)) {
+    // Der Kern schickt den Ton in der Anfrage selbst (inlineData), ohne vorheriges Hochladen.
+    const inline = /"inlineData":\{[^}]*"data":"([A-Za-z0-9+/=]+)"/.exec(raw);
+    const sound = inline && Object.keys(GEMINI_FILES).find((k) => Buffer.from(inline[1], 'base64').includes('mock-audio:' + k));
+    if (sound) raw = GEMINI_FILES[sound];
     const content = raw.indexOf('files/mock-speech') !== -1 ? { parts: [{ text: MOCK_TRANSCRIPT }], role: 'model' }
       : raw.indexOf('files/mock-silent') !== -1 ? { role: 'model' } : null;
     if (!content && raw.indexOf('files/mock-nocontent') === -1) return null;

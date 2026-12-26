@@ -384,6 +384,7 @@ export interface KernOptions { db: Db; packagesDir?: string; agents?: string[]; 
   ingress?: true | IngressParts;
   // KERN_INGRESS=off, auch wenn Teile da sind.
   ingressOff?: true;
+  googleApiKey?: string;
   // Zugangsdaten der Pakete (manifest.credentials.*.env); ohne Angabe ist keins eingerichtet.
   secrets?: Record<string, string> }
 
@@ -394,7 +395,7 @@ export function kernConfig(o: KernOptions): KernConfig {
   return {
     ...packageSecrets, db: dbConfig(o.db), apiKey: 'test-fake-key', modelUrl: m.modelUrl, keepAliveHours: 0, tgToken: 'test-fake-bot', tgUrl: m.tgUrl, ownerChatId: String(o.ownerChatId ?? OWNER),
     cardUrl: o.cardUrl ?? 'http://127.0.0.1:1', timeZone: TIME_ZONE, secret: SECRET, host: '127.0.0.1', port: 0,
-    packagesDir: o.packagesDir ?? FIXTURE_PACKAGES, agents: o.agents ?? '*', crons: o.crons ?? [], ingress: o.ingress !== undefined && !o.ingressOff, googleApiKey: undefined,
+    packagesDir: o.packagesDir ?? FIXTURE_PACKAGES, agents: o.agents ?? '*', crons: o.crons ?? [], ingress: o.ingress !== undefined && !o.ingressOff, googleApiKey: o.googleApiKey,
   };
 }
 

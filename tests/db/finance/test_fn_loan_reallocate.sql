@@ -336,8 +336,13 @@ CREATE FUNCTION pg_temp.kontozeile(p_name text, p jsonb) RETURNS numeric LANGUAG
   SELECT (e->'params'->'change'->>'value')::numeric FROM jsonb_array_elements(p->'card_lines') e, kr
    WHERE kr.name = p_name AND e->>'value' = 'finance.tpl.void_balance_effect' AND e->'params'->>'account' LIKE '%\_\_lra\_k\_' || p_name $$;
 
+-- Kredit Nr. p_n einer Kette in den naechsten umschulden, den vierten aus seinem Girokonto abloesen
+CREATE FUNCTION pg_temp.weiter(p_name text, p_n int) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT pg_temp.gut(p_name || p_n, finance.fn_settle_loan(jsonb_build_object('loan_name', '__lra_' || p_name || p_n)
+         || CASE WHEN p_n < 4 THEN jsonb_build_object('new_loan_name', '__lra_' || p_name || (p_n + 1)) ELSE jsonb_build_object('debit_account_id', (SELECT giro FROM kr WHERE name = p_name || p_n)) END)) $$;
+
 DO $$
-DECLARE e date := (current_date - interval '3 months')::date; x jsonb; r1 jsonb; v jsonb; k kr%ROWTYPE;
+DECLARE e date := (current_date - interval '3 months')::date; x jsonb; r1 jsonb; v jsonb; k kr%ROWTYPE; ids int[];
 BEGIN
   -- [E1] Chat: Abgleich erledigt Termin 1, die Sondertilgung danach ist reine Tilgung -> 75.000. Zurueckgenommen traegt sie 270, Rest 75.270; gebucht und auf der Karte
   PERFORM pg_temp.kredit('e1', 90000, 3.6, 800, e); PERFORM pg_temp.abgleich('e1', 0, e + 14);
@@ -390,6 +395,29 @@ BEGIN
   PERFORM pg_temp.gut('E4b', pg_temp.zurueck('e4b')); PERFORM pg_temp.soll('E4b danach', pg_temp.rest('e4b'), 90000);
   PERFORM pg_temp.gut('E4b', finance.fn_settle_loan(jsonb_build_object('loan_name', '__lra_e4b', 'new_loan_name', '__lra_e4n', 'settlement_date', core.fn_today() - 3)));
   PERFORM pg_temp.wahr('E4b wieder umgeschuldet', pg_temp.rest('e4b') = 0 AND pg_temp.stand('e4b') = 'refinanced', pg_temp.stand('e4b'));
+
+  -- [E4c] Kette aus vier Krediten, der letzte ist abgeloest: Der Grund nennt jede Buchung, und der genannte Weg geht ohne weitere Ablehnung bis zum Ende
+  FOR m IN 1..4 LOOP PERFORM pg_temp.kredit('e4c' || m, 10000 - 1000 * m, 0, 100, current_date + 20); END LOOP;
+  x := pg_temp.gut('E4c', pg_temp.zahl('e4c1', 500, core.fn_today() - 3)); ids := '{}';
+  FOR m IN 1..4 LOOP ids := ids || (pg_temp.weiter('e4c', m)->>'principal_tx_id')::int; END LOOP;
+  v := pg_temp.weg(x);
+  PERFORM pg_temp.wahr('E4c Weg', v->>'reason' LIKE format('%%"\_\_lra\_e4c2" was itself refinanced into "\_\_lra\_e4c3" (transaction id %s), "\_\_lra\_e4c3" was itself refinanced into "\_\_lra\_e4c4" (transaction id %s), '
+          '"\_\_lra\_e4c4" was itself paid off (transaction id %s)%%from last to first%%"\_\_lra\_e4c1" (transaction id %s), then this booking%%', ids[2], ids[3], ids[4], ids[1]), v::text);
+  FOR m IN REVERSE 4..1 LOOP PERFORM pg_temp.gut('E4c zurueck', finance.fn_void_transaction(jsonb_build_object('transaction_id', ids[m]))); END LOOP;
+  PERFORM pg_temp.gut('E4c', pg_temp.weg(x));
+  FOR m IN 1..4 LOOP PERFORM pg_temp.weiter('e4c', m); END LOOP;
+  PERFORM pg_temp.wahr('E4c wieder vor', pg_temp.stand('e4c1') = 'refinanced' AND pg_temp.stand('e4c3') = 'refinanced' AND pg_temp.stand('e4c4') = 'paid_off' AND pg_temp.rest('e4c1') = 0, pg_temp.stand('e4c4'));
+
+  -- [E4d] Die letzte Zahlung des neuen Kredits steckt in einem bestaetigten Kontostand: Neu gebucht wuerde sie dort abgelehnt, deshalb zuerst dieser Abgleich
+  PERFORM pg_temp.kredit('e4d1', 9000, 0, 100, current_date + 20); PERFORM pg_temp.kredit('e4d2', 5000, 0, 100, current_date + 20);
+  x := pg_temp.gut('E4d', pg_temp.zahl('e4d1', 500, core.fn_today() - 9)); ids := ARRAY[(pg_temp.weiter('e4d', 1)->>'principal_tx_id')::int];
+  r1 := pg_temp.gut('E4d', pg_temp.zahl('e4d2', 5000, core.fn_today() - 5)); PERFORM pg_temp.abgleich('e4d2', -5000, core.fn_today() - 2);
+  v := pg_temp.weg(x);
+  PERFORM pg_temp.wahr('E4d Weg', v->>'reason' LIKE '%confirmed balance of "%\_\_lra\_g\_e4d2"%before you void it%tool\_void\_bank\_statement%', v::text);
+  PERFORM pg_temp.gut('E4d', pg_temp.zurueck('e4d2')); PERFORM pg_temp.gut('E4d', pg_temp.weg(r1));
+  PERFORM pg_temp.gut('E4d', finance.fn_void_transaction(jsonb_build_object('transaction_id', ids[1]))); PERFORM pg_temp.gut('E4d', pg_temp.weg(x));
+  PERFORM pg_temp.weiter('e4d', 1); PERFORM pg_temp.gut('E4d wieder gebucht', pg_temp.zahl('e4d2', 5000, core.fn_today() - 5)); PERFORM pg_temp.abgleich('e4d2', -5000, core.fn_today() - 2);
+  PERFORM pg_temp.wahr('E4d danach', pg_temp.stand('e4d1') = 'refinanced' AND pg_temp.stand('e4d2') = 'paid_off' AND finance.fn_get_balance((SELECT giro FROM kr WHERE name = 'e4d2')) = -5000, pg_temp.stand('e4d2'));
 
   -- [E5] Gegenrichtung: 1.000 statt 800 gezahlt, der Auszug kennt nur diese Zahlung und erledigt den Termin. Ihr Zins bleibt 270, sonst traege ihn niemand
   PERFORM pg_temp.kredit('e5', 90000, 3.6, 800, e); x := pg_temp.gut('E5', pg_temp.zahl('e5', 1000, e + 2)); PERFORM pg_temp.vorher('e5');

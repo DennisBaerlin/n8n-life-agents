@@ -319,20 +319,21 @@ test('Stopp: wartet auf laufende, bricht nach der Frist ab und meldet nichts; de
 });
 
 test('Leeren alter Inhalte: einmal je Tag, der Tag beginnt um 03:00 Haushalts-Zeit; ein Fehler dort alarmiert', async () => {
-  let prunes = 0;
+  const prunes: Record<string, number> = {};
+  const both = (n: number) => ({ 'agent.fn_run_prune': n, 'agent.fn_prune_updates': n });
   let down = false;
-  const counting: Db = { ...db, as: () => ({ fn: async (name: string) => { assert.equal(name, 'agent.fn_run_prune'); if (down) throw new KernError('db', 'db_unreachable'); prunes++; return { ok: true } as JsonObject; } }) as unknown as Queryable };
+  const counting: Db = { ...db, as: () => ({ fn: async (name: string) => { assert.match(name, /^agent\.fn_(run_prune|prune_updates)$/); if (down) throw new KernError('db', 'db_unreachable'); prunes[name] = (prunes[name] ?? 0) + 1; return { ok: true } as JsonObject; } }) as unknown as Queryable };
   const { s, alerts } = scheduler([], { db: counting });
   for (const [at, expected] of [['2026-06-01T00:59:00Z', 1], ['2026-06-01T00:59:30Z', 1], ['2026-06-01T01:00:00Z', 2], ['2026-06-01T22:30:00Z', 2], ['2026-06-02T00:59:00Z', 2], ['2026-06-02T01:00:00Z', 3]] as const) {
     await s.tick(new Date(at));
-    assert.equal(prunes, expected, at);
+    assert.deepEqual(prunes, both(expected), at);
   }
   down = true;
   await s.tick(new Date('2026-06-03T10:00:00Z'));
   assert.deepEqual(alerts.map((a) => a.slice(0, 2)), [['kern prune', 'db_unreachable']]);
   down = false;
   await s.tick(new Date('2026-06-03T10:01:00Z'));
-  assert.equal(prunes, 4);
+  assert.deepEqual(prunes, both(4));
 });
 
 test('Fehler im Durchgang über die wartenden Läufe alarmiert und hält nichts auf', async () => {

@@ -55,12 +55,18 @@ test('KERN_CRONS_READY grenzt nur ein: ohne Angabe gilt KERN_CRONS, leer gibt ni
   assert.throws(() => loadConfig({ ...env, KERN_CRONS: 'x.y', KERN_CRONS_READY: 'x.y,*' }), (e: KernError) => e.kind === 'config' && e.code === 'invalid_kern_crons_ready');
 });
 
+test('Eingang: nur mit KERN_INGRESS=on, der Google-Schlüssel ist wahlfrei', () => {
+  const got = (more: Record<string, string>) => { const c = loadConfig({ ...env, ...more }); return [c.ingress, c.googleApiKey]; };
+  assert.deepEqual([got({}), got({ KERN_INGRESS: ' ' }), got({ KERN_INGRESS: 'off' }), got({ KERN_INGRESS: 'on', GOOGLE_API_KEY: 'test-fake-g' })],
+    [[false, undefined], [false, undefined], [false, undefined], [true, 'test-fake-g']]);
+});
+
 test('Einstellungen: ein Fehler nennt nur den Namen', () => {
   for (const name of Object.keys(env)) {
     assert.throws(() => loadConfig({ ...env, [name]: '  ' }), (e: KernError) => e.kind === 'config' && e.code === `missing_${name.toLowerCase()}`);
   }
   for (const [name, value] of Object.entries({
-    KERN_SECRET: 'zu-kurz', OWNER_CHAT_ID: 'erika', KERN_PORT: '99999', DB_POSTGRESDB_PORT: '54x', HOUSEHOLD_TIMEZONE: 'Mond/Krater', TELEGRAM_API_URL: 'ftp://x', LLM_GATEWAY_KEEPALIVE_HOURS: '-1',
+    KERN_SECRET: 'zu-kurz', OWNER_CHAT_ID: 'erika', KERN_PORT: '99999', DB_POSTGRESDB_PORT: '54x', HOUSEHOLD_TIMEZONE: 'Mond/Krater', TELEGRAM_API_URL: 'ftp://x', LLM_GATEWAY_KEEPALIVE_HOURS: '-1', KERN_INGRESS: 'ja',
   })) {
     assert.throws(() => loadConfig({ ...env, [name]: value }), (e: KernError) => e.code === `invalid_${name.toLowerCase()}` && !e.message.includes(value));
   }

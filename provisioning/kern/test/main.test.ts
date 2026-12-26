@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { Db, FnName, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
-import { breakWrite, call, collectLog, faultyDb, freshDb, household, kern as assembled, launchKern, mocks, OWNER, PARTNER, REPO, SECRET, sleep, text, until } from './helpers.ts';
+import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, SECRET, sleep, STRANGER, tapUpdate, text, until } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import type { KernUnderTest } from '../src/main.ts';
 
@@ -248,6 +248,48 @@ test('Falsche Namen und fehlende Rechte: Teil abgeschaltet, eine Meldung an den 
     await bad.stop();
     assert.equal(sentTo(OWNER).slice(before).filter((t) => t.includes('definition_problem')).length, 1);
   } finally { await admin.many('GRANT EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) TO career_rw'); }
+});
+
+test('Eingang aus oder noch ohne Verteiler: Der Dienst läuft und holt nichts ab; nur bei KERN_INGRESS=on sagt er es, einmal', async () => {
+  // Liegt nichts bereit, schreibt die Attrappe einen Abruf nicht mit.
+  await m.tgPush(messageUpdate(9001, PARTNER, '/help'));
+  const missing = { where: 'KERN_INGRESS', problem: 'ingress_not_available' };
+  for (const [name, o, problems] of [['an, ohne Teile', { ingress: true }, [missing]], ['aus', {}, []], ['aus, mit Teilen', { ingress: commandIngress({}), ingressOff: true }, []]] as const) {
+    const before = sentTo(OWNER).length;
+    const k = await kern({ db, ...o });
+    const { body } = await call(k, 'GET', '/health');
+    await k.stop();
+    assert.deepEqual([body.ok, body.ingress], [true, { on: false, last_ok_at: null, failures: 0, blocked: null }], name);
+    assert.deepEqual(k.registry.problems, problems, name);
+    assert.equal(sentTo(OWNER).slice(before).filter((t) => t.includes('definition_problem')).length, problems.length, name);
+    assert.deepEqual([m.tgCalls('getUpdates'), await admin.many('SELECT 1 FROM agent.tg_updates')], [[], []], name);
+  }
+  const fetched = async (offset?: number) => (await (await fetch(`${m.tgUrl}/bottest-fake-bot/getUpdates`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ offset }) })).json() as { result: unknown[] }).result.length;
+  assert.deepEqual([await fetched(), await fetched(9002)], [1, 0], 'die Nachricht lag noch bereit; der nächste Test beginnt leer');
+});
+
+test('Scheitert der Weg einer Nachricht oder eines Tipps, erfährt es der Owner, und wer schrieb, bekommt eine Antwort, auch wenn die Datenbank gerade weg ist; ein Fremder nicht', async () => {
+  let away = 1;
+  const broken = faultyDb(db, (real) => ({ as: (role) => {
+    const q = real.as(role);
+    const bad = (code: string) => Promise.reject(new KernError('db', code));
+    return { ...q,
+      one: (sql, p) => (sql.includes("'transcription'") ? bad('db_57014') : sql.includes('fn_run_sender') && away-- > 0 ? bad('db_unreachable') : q.one(sql, p)),
+      fn: (name, p) => (name === 'agent.fn_ingress_context' && Number(p.telegram_user_id) !== CHILD ? bad('db_57014') : q.fn(name, p)) };
+  } }));
+  const k = await kern({ db: broken, ingress: commandIngress({}) });
+  const voice = messageUpdate(9104, CHILD, '');
+  delete voice.message!.text;
+  voice.message!.voice = { file_id: 'kern_ton' };
+  const updates = [messageUpdate(9101, PARTNER, '/help'), tapUpdate(9102, PARTNER, 'help:overview'), messageUpdate(9103, STRANGER, '/help'), voice];
+  for (const u of updates) await m.tgPush(u);
+  const codes = () => admin.many<{ code: string }>("SELECT code FROM agent.tg_updates WHERE state = 'done' AND update_id BETWEEN 9101 AND 9104");
+  await until(async () => (await codes()).length === 4, 'alle vier erledigt');
+  await k.stop();
+  assert.deepEqual(await codes(), updates.map(() => ({ code: 'db_57014' })));
+  assert.deepEqual([sentTo(PARTNER), sentTo(CHILD), sentTo(STRANGER)], [Array(2).fill(text('core.dispatch.no_answer')), [text('core.dispatch.no_answer')], []]);
+  assert.deepEqual(await admin.many('SELECT execution_id FROM agent.thinking_lease'), [], 'keine Anzeige unter der Absage');
+  assert.ok(sentTo(OWNER).some((t) => t.includes('db_57014')), 'Meldung an den Owner');
 });
 
 test('Werkzeug, das sendet: nach der Karte braucht es nur die Anmeldung für die Karten-Texte, ohne Karte gar keine', async () => {

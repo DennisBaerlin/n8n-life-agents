@@ -171,6 +171,7 @@ export function makeScheduler(deps: SchedulerDeps) {
     const day = new Date(wallClock(now, timeZone) - PRUNE_HOUR * HOUR).toISOString().slice(0, 10);
     if (day === prunedOn) return;
     await db.as('host').fn('agent.fn_run_prune', {});
+    await db.as('host').fn('agent.fn_prune_updates', {});
     prunedOn = day;
   }
 

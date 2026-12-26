@@ -10,6 +10,8 @@ import type { DbConfig } from './db.ts';
 import { makeErrorNotifier } from './error_notify.ts';
 import type { Alert } from './error_notify.ts';
 import { makeHttp } from './http.ts';
+import { makeIngress } from './ingress/ingress.ts';
+import type { Ingress, IngressParts } from './ingress/ingress.ts';
 import { loadRegistry, specialistNames, withoutTools } from './loader.ts';
 import { codeOf, makeLog } from './log.ts';
 import { makeModel } from './model.ts';
@@ -19,7 +21,7 @@ import { secretsFor } from './secrets.ts';
 import { makeServer } from './server.ts';
 import { makeServices } from './services.ts';
 import { handleTap } from './tap.ts';
-import { makeTelegram } from './telegram.ts';
+import { makeTelegram, makeUpdateSource } from './telegram.ts';
 import { makeTelegramFiles } from './telegram_file.ts';
 import { KernError } from './types.ts';
 import type { CronContext, Db, DefinitionProblem, HttpClient, LoadedCron, Log, PackageName, Queryable, Registry, ToolKey } from './types.ts';
@@ -140,7 +142,8 @@ function unknownNames(config: KernConfig, registry: Registry): DefinitionProblem
   return [...check('KERN_AGENTS', config.agents, registry.agents), ...check('KERN_CRONS', config.crons, registry.crons)];
 }
 
-export async function assemble(config: KernConfig, overrides: { db?: Db; http?: HttpClient; log?: Log } = {}): Promise<KernUnderTest> {
+// overrides.ingress: Bis der Verteiler gebaut ist, bringen nur Tests diese Teile mit.
+export async function assemble(config: KernConfig, overrides: { db?: Db; http?: HttpClient; log?: Log; ingress?: IngressParts } = {}): Promise<KernUnderTest> {
   const log = overrides.log ?? makeLog();
   let dead = false;
   let stopping = false;
@@ -177,7 +180,10 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const installed: Installed = new Set(rows.map((r) => r.package));
     let registry = await loadRegistry({ packagesDir: config.packagesDir, installed, log });
     registry = withoutTools(registry, await brokenTools(registry, db, installed), log);
-    const hints = [...readsWithoutLogin(registry, db, installed), ...unknownNames(config, registry)];
+    const parts = config.ingress ? overrides.ingress : undefined;
+    // Ohne Verteiler holt der Kern auch eingeschaltet nichts ab, sonst wären die Nachrichten weg, ohne dass jemand antwortet.
+    const early = config.ingress && !parts ? [{ where: 'KERN_INGRESS', problem: 'ingress_not_available' }] : [];
+    const hints = [...readsWithoutLogin(registry, db, installed), ...unknownNames(config, registry), ...early];
     for (const { where, problem } of hints) log('definition_problem', { where, problem });
     registry = { ...registry, problems: [...registry.problems, ...hints] };
 
@@ -193,7 +199,9 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       context: (frame, sender) => contextFor(reach, frame, sender, new AbortController().signal),
     });
     const specialists = await specialistNames(config.packagesDir);
-    const runner = makeRunner({ ...reach, services, alert, specialists, runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater });
+    let ingress: Ingress | null = null;
+    const runner = makeRunner({ ...reach, services, alert, specialists, runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater,
+      ...(parts ? { finishTurn: (turn, o, x) => ingress!.finishTurn(turn, o, x) } : {}) });
 
     function cronContext(cron: LoadedCron, runId: string, dueAt: Date, signal: AbortSignal): CronContext {
       let writes = 0;
@@ -230,14 +238,25 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const keys = [...registry.crons.keys()].filter((key) => isEnabled(config.crons, key));
     // Beim Stopp wird ein Tipp noch vermerkt, aber nicht mehr fortgesetzt: Den Lauf findet der nächste Start.
     const wake = async (ref: { token?: string; run_id?: string }): Promise<void> => { if (!stopping) await track(parking.wake(ref)); };
+    if (parts) {
+      ingress = makeIngress({
+        db, tg, log, alert, services, texts: textAccess(db.as('host')).texts, runner, registry, ownerChatId: config.ownerChatId, wake, http, files,
+        googleApiKey: config.googleApiKey, source: cut.all(makeUpdateSource(bot)),
+      }, parts);
+    }
     const server = makeServer({
       registry, db, log, secret: config.secret, agents: config.agents, alert,
-      open: (req) => runner.open(req), cronKeys: keys.map((key) => ({ key, enable_key: registry.crons.get(key)!.def.enableKey })), lastTickAt: scheduler.lastTickAt, wake, tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
+      open: (req) => runner.open(req), cronKeys: keys.map((key) => ({ key, enable_key: registry.crons.get(key)!.def.enableKey })), lastTickAt: scheduler.lastTickAt,
+      ingress: () => ingress?.status() ?? { on: false, last_ok_at: null, failures: 0, blocked: null }, wake, tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
     });
 
-    const recovered = await db.as('host').fn<{ failed: number; messages: { chat_id: string; text: string }[] }>('agent.fn_run_recover', {});
-    if (recovered.failed) log('run_recovered', { failed: recovered.failed, messages: recovered.messages.length });
-    for (const m of recovered.messages) {
+    type Lost = { messages: { chat_id: string; text: string }[] };
+    const recovered = await db.as('host').fn<Lost & { failed: number }>('agent.fn_run_recover', {});
+    // Danach: Sie entscheidet nach dem Ende der Läufe, was noch einmal bearbeitet wird.
+    const unanswered = await db.as('host').fn<Lost & { chats: string[]; taps: number[] }>('agent.fn_recover_updates', {});
+    const lost = [...recovered.messages, ...unanswered.messages];
+    if (recovered.failed || lost.length) log('run_recovered', { failed: recovered.failed, messages: lost.length });
+    for (const m of lost) {
       try { await tg.sendText(m.chat_id, m.text); } catch (err) {
         log('telegram_error', { where: 'recover', code: codeOf(err) });
         void alert('kern recover', err);
@@ -255,6 +274,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       db, tg, log, alert, specialists, notBefore: Date.now() + wait!.s * 1000,
       text: async (key, lang) => (await db.as('host').one<{ t: string }>('SELECT core.fn_ui_text($1, $2) AS t', [key, lang]))?.t ?? '',
     });
+    await ingress?.start(unanswered);
 
     let ending: Promise<void> | null = null;
     async function shutDown(waitMs: number): Promise<void> {
@@ -262,7 +282,9 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       log('kern_stop', { background: background.size });
       const until = Date.now() + waitMs;
       const crons = scheduler.stop({ waitMs });
-      await runner.stop(waitMs);
+      // Zuerst der Eingang: Was er begonnen hat, startet vielleicht gleich noch einen Lauf.
+      await ingress?.stop(waitMs);
+      await runner.stop(Math.max(0, until - Date.now()));
       await crons;
       // Ein Tipp oder Durchgang kann danach noch einen Lauf beginnen. Nach der Frist wird auch der abgebrochen.
       while (background.size && Date.now() < until + ABORT_WAIT_MS) {
@@ -281,6 +303,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       kill: () => (ending ??= (async () => {
         dead = stopping = true;
         void scheduler.stop({ waitMs: 0 });
+        void ingress?.stop(0);
         void runner.stop(0);
         await server.close(0);
         void rawModel.close().catch(() => {});

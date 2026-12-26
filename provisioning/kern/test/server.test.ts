@@ -5,6 +5,7 @@ import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { makeServer } from '../src/server.ts';
+import type { PollStatus } from '../src/ingress/types.ts';
 import type { KernServer } from '../src/server.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, JsonObject, LogFields, Opened, Registry, RunRequest } from '../src/types.ts';
@@ -21,6 +22,7 @@ let collected: JsonObject[] = [];
 let lastTick: Date | null = null;
 let stopping = false;
 let dbDown = false;
+const INGRESS: PollStatus = { on: true, last_ok_at: '2026-06-11T08:00:00.000Z', failures: 3, blocked: 'conflict' };
 const runs: RunRequest[] = [];
 const collects: JsonObject[] = [];
 const wakes: string[] = [];
@@ -40,7 +42,7 @@ before(async () => {
   const registry = { agents: new Map([['demo', {}], ['aus', {}]]), tools: new Map([['a:b', {}]]), crons: new Map(), problems: [{ where: 'geheimer Ort', problem: 'x' }] } as unknown as Registry;
   server = makeServer({
     registry, db, secret: SECRET, agents: ['demo'], log: (_e, f = {}) => { logs.push(f); }, stopping: () => stopping,
-    open: async (r) => { runs.push(r); if (opened instanceof KernError) throw opened; return opened; }, cronKeys: [{ key: 'demo.daily', enable_key: 'morning' }], lastTickAt: () => lastTick,
+    open: async (r) => { runs.push(r); if (opened instanceof KernError) throw opened; return opened; }, cronKeys: [{ key: 'demo.daily', enable_key: 'morning' }], lastTickAt: () => lastTick, ingress: () => INGRESS,
     wake: async ({ run_id }) => { wakes.push(run_id); throw new KernError('db', 'db_unreachable'); },
     tap: async (p) => { taps.push(p); return { handled: true }; },
     alert: async (where) => { alerts.push(where); },
@@ -232,10 +234,11 @@ test('Lauf nachsehen und Zustand', async () => {
   assert.equal((await ask('GET', `/runs/${RUN.replace('1', '2')}`)).status, 404);
   assert.equal((await ask('GET', '/runs/abc')).status, 404);
   const healthy = await ask('GET', '/health', { headers: { 'x-kern-secret': '' } });
-  assert.deepEqual([healthy.status, healthy.json], [200, { ok: true, agents: 2, tools: 1, crons: 0, problems: 1, waiting: 2, cron_keys: [{ key: 'demo.daily', enable_key: 'morning' }], last_tick_at: null }]);
+  assert.deepEqual([healthy.status, healthy.json], [200, { ok: true, agents: 2, tools: 1, crons: 0, problems: 1, waiting: 2, cron_keys: [{ key: 'demo.daily', enable_key: 'morning' }], last_tick_at: null, ingress: { ...INGRESS } }]);
   dbDown = true;
   const down = await ask('GET', '/health');
   assert.deepEqual([down.status, down.json.ok, down.json.error], [503, false, 'db_unreachable']);
+  assert.deepEqual(down.json.ingress, { ...INGRESS }, 'auch ohne Datenbank sichtbar');
   for (const [method, path] of [['POST', '/agent/run'], ['GET', '/runs'], ['GET', `/runs/${RUN}/collect`], ['POST', `/runs/${RUN}`], ['POST', '/health'], ['GET', '/'], ['DELETE', `/runs/${RUN}`]] as const) assert.equal((await ask(method, path)).status, 404, `${method} ${path}`);
 });
 

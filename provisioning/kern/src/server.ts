@@ -5,6 +5,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { PollStatus } from './ingress/types.ts';
 import { isEnabled } from './scheduler.ts';
 import { codeOf } from './log.ts';
 import type { Db, Json, Log, Opened, Registry, RunRequest } from './types.ts';
@@ -18,6 +19,8 @@ export interface ServerDeps {
   // Eingeschaltete Zeitpläne und der Beginn des letzten Durchgangs, für /health. enable_key = Name des Schalters in cron_enable, null = keiner;
   // core.fn_kern_status nimmt die Liste unverändert.
   cronKeys: readonly { key: string; enable_key: string | null }[]; lastTickAt(): Date | null;
+  // Stand des Abholens bei Telegram, für /health.
+  ingress(): PollStatus;
   alert(where: string, err: unknown): Promise<void>;
 }
 export interface KernServer {
@@ -81,7 +84,7 @@ export function makeServer(deps: ServerDeps): KernServer {
     const tick = deps.lastTickAt();
     const counts = {
       agents: registry.agents.size, tools: registry.tools.size, crons: registry.crons.size, problems: registry.problems.length,
-      cron_keys: [...deps.cronKeys], last_tick_at: tick?.toISOString() ?? null,
+      cron_keys: [...deps.cronKeys], last_tick_at: tick?.toISOString() ?? null, ingress: { ...deps.ingress() },
     };
     try {
       const row = await db.as('host').one<{ n: number }>(`SELECT count(*)::int AS n FROM agent.runs WHERE state = 'waiting'`);

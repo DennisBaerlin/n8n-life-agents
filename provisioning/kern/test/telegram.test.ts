@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { makeTelegram, splitText } from '../src/telegram.ts';
+import { makeTelegram, makeUpdateSource, splitText } from '../src/telegram.ts';
+import { KernError } from '../src/types.ts';
 import type { TelegramOut } from '../src/types.ts';
 
 const TOKEN = 'test-fake-bot';
@@ -170,8 +171,34 @@ test('Dokument bleibt weiterleitbar; Sticker', async () => {
   assert.equal(calls[1]!.method, 'sendSticker');
 });
 
+test('Eingabefeld: force_reply am letzten Teil', async () => {
+  reset();
+  await tg.sendText('1', `${'x'.repeat(3500)}\n\nWas soll anders sein?`, { forceReply: true });
+  assert.deepEqual(calls.map((c) => c.fields.reply_markup), [undefined, { force_reply: true, selective: true }]);
+});
+
+test('Abholen: genau die vereinbarte Anfrage, Fehler mit Code, Abbruch von außen sofort', async () => {
+  const update = { update_id: 7, message: { message_id: 1 } };
+  reset({ body: { ok: true, result: [update] } }, { body: { ok: true, result: [] } }, { body: { ok: true, result: { url: 'https://example.org/hook' } } }, { body: { ok: true, result: { url: '' } } },
+    { status: 409, body: { ok: false } }, { status: 429, body: { ok: false, parameters: { retry_after: 9 } } }, { body: { ok: true, result: 'x' } });
+  const source = makeUpdateSource({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: TOKEN });
+  const signal = new AbortController().signal;
+  assert.deepEqual([await source.next(undefined, signal), await source.next(8, signal), await source.webhookUrl(), await source.webhookUrl()], [[update], [], 'https://example.org/hook', '']);
+  const want = { timeout: 50, limit: 100, allowed_updates: ['message', 'callback_query'] };
+  assert.deepEqual(calls.map((c) => [c.method, c.fields]), [['getUpdates', want], ['getUpdates', { offset: 8, ...want }], ['getWebhookInfo', {}], ['getWebhookInfo', {}]]);
+  for (const [code, after] of [['tg_409', null], ['tg_429', 9], ['tg_bad_answer', null]] as const) await assert.rejects(source.next(8, signal), (e: KernError) => e.code === code && e.retryAfterS === after, code);
+  const silent = http.createServer(() => {});
+  await new Promise<void>((r) => { silent.listen(0, '127.0.0.1', r); });
+  try {
+    const stop = new AbortController();
+    const waiting = makeUpdateSource({ baseUrl: `http://127.0.0.1:${(silent.address() as AddressInfo).port}`, token: TOKEN }).next(8, stop.signal);
+    silent.once('request', () => { stop.abort(new KernError('run', 'stopped')); });
+    await assert.rejects(waiting, (e: KernError) => e.code === 'stopped');
+  } finally { silent.closeAllConnections(); silent.close(); }
+});
+
 test('Anzeige-Aufrufe werfen nie und wiederholen nicht', async () => {
-  const each: [string, () => Promise<void>, Record<string, unknown>][] = [
+  const each: [string, () => Promise<unknown>, Record<string, unknown>][] = [
     ['setMessageReaction', () => tg.react('1', 5, '❤'), { chat_id: '1', message_id: 5, reaction: [{ type: 'emoji', emoji: '❤' }] }],
     ['editMessageText', () => tg.editText('1', 5, '<b>x</b>'), { chat_id: '1', message_id: 5, text: '<b>x</b>', parse_mode: 'HTML' }],
     ['editMessageCaption', () => tg.editCaption('1', 5, 'x'), { chat_id: '1', message_id: 5, caption: 'x', parse_mode: 'HTML' }],
@@ -188,5 +215,9 @@ test('Anzeige-Aufrufe werfen nie und wiederholen nicht', async () => {
       assert.equal(logs[0]!.event, 'telegram_error');
       assert.equal(waits.length, 0);
     }
+  }
+  for (const call of [() => tg.react('1', 5, '❤'), () => tg.showThinking('1')]) {
+    reset({ status: 400 });
+    assert.deepEqual([await call(), await call()], [false, true], 'der Aufrufer erfährt, ob es angezeigt wird');
   }
 });

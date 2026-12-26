@@ -4,10 +4,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import type { KernUnderTest } from '../src/main.ts';
-import type { Db, JsonObject, Queryable } from '../src/types.ts';
-import { OWNER, breakWrite, call, dbConfig, freshDb, household, kern, lastCard, launchKern, mocks, tap, text, until } from './helpers.ts';
+import type { Db, FnName, JsonObject, Queryable } from '../src/types.ts';
+import { OWNER, PARTNER, breakWrite, call, commandIngress, dbConfig, faultyDb, freshDb, household, kern, lastCard, launchKern, messageUpdate, mocks, stopKerns, tap, tapUpdate, text, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 
 const say = (title: string): string => `Notiz ${title}`;
@@ -21,6 +21,7 @@ const SCENARIOS: JsonObject[] = [
   scenario('Neuerprozess', { calls: [{ tool: 'Call_agent_demo_agent', args: {} }, note('Neuerprozess')], final_router: 'Antwort nach dem neuen Prozess.' }),
   scenario('Harterabbruch', { delay_ms: 2_500 }),
   scenario('Ohneweckruf'),
+  ...['Abgelegt', 'Beansprucht', 'Begonnen'].map((title) => scenario(title, { calls: [] })), scenario('Erste', { calls: [], delay_ms: 1_500 }), scenario('Zweite', { calls: [] }),
 ];
 const MESSAGES = ['core.run.interrupted', 'core.run.interrupted_saved', 'core.run.interrupted_partly'] as const;
 
@@ -33,11 +34,12 @@ before(async () => {
   ({ db, admin, drop } = await freshDb());
   await household(admin);
 });
+afterEach(stopKerns);
 after(async () => { await m?.stop(); await drop?.(); });
 
 const rows = async (title: string): Promise<number> => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM career.job_matches WHERE title LIKE $1', [`${title}%`]))!.n;
 const run = async (runId: string) => (await admin.one<{ state: string; error_code: string | null }>('SELECT state, error_code FROM agent.runs WHERE run_id = $1', [runId]))!;
-const sent = (needle: string): number => m.tgCalls('sendMessage').filter((c) => String(c.body.chat_id) === String(OWNER) && String(c.body.text).includes(needle)).length;
+const sent = (needle: string, chat = OWNER): number => m.tgCalls('sendMessage').filter((c) => String(c.body.chat_id) === String(chat) && String(c.body.text).includes(needle)).length;
 const cardFor = (title: string) => until(() => { const c = lastCard(m.tgCalls(), OWNER); return c?.text.includes(title) ? c : null; }, `Karte zu ${title}`);
 const pendingState = async () => (await admin.one<{ s: string | null }>('SELECT agent.fn_get_hitl_pending_state($1) AS s', [OWNER]))!.s;
 const counts = () => MESSAGES.map((key) => sent(text(key)));
@@ -204,4 +206,81 @@ test('Eigener Prozess verliert die Sperre an einen anderen: er endet mit 1', asy
   const code = await Promise.race([first.code, new Promise((r) => { setTimeout(r, 25_000, 'läuft noch').unref(); })]);
   assert.equal(code, 1);
   assert.ok(first.out().includes('"already_running"'));
+});
+
+// ---- Eingang ------------------------------------------------------------------------------------------------------
+const ingress = commandIngress(Object.fromEntries(['Abgelegt', 'Beansprucht', 'Begonnen', 'Erste', 'Zweite'].map((title) => [`/${title.toLowerCase()}`, say(title)])));
+const update = (id: number) => admin.one<{ state: string; code: string | null }>('SELECT state, code FROM agent.tg_updates WHERE update_id = $1', [id]);
+const handled = (id: number) => until(async () => (await update(id))?.state === 'done', `Update ${id} erledigt`);
+const runsOf = async (title: string) => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM agent.runs WHERE task = $1', [say(title)]))!.n;
+const HELP = text('core.help.unavailable');
+
+for (const [title, fn, done, runs, id] of [
+  ['Abgelegt', 'agent.fn_claim_update', false, 1, 8101], ['Beansprucht', 'agent.fn_claim_update', true, 1, 8111], ['Begonnen', 'agent.fn_run_start', true, 1, 8121],
+] as const) {
+  test(`Absturz im Eingang, Stelle „${title}“: Nachricht und Tipp gehen nicht verloren, nichts geschieht zweimal`, async () => {
+    const seen = counts();
+    const helped = sent(HELP);
+    // Nach dem Lauf-Start gibt es keinen Tipp zu prüfen: Dieser Knopf startet keinen.
+    for (const u of [messageUpdate(id, OWNER, `/${title.toLowerCase()}`), ...(title === 'Begonnen' ? [] : [tapUpdate(id + 1, OWNER, 'help:overview')])]) {
+      let k: KernUnderTest | undefined;
+      let crashed = false;
+      const dying = faultyDb(db, (real) => ({ as: (role) => {
+        const q = real.as(role);
+        return { ...q, async fn<T>(name: FnName, p: JsonObject): Promise<T> {
+          if (name !== fn) return q.fn<T>(name, p);
+          if (done) await q.fn(name, p);
+          await k!.kill();
+          crashed = true;
+          throw new Error('Absturz');
+        } };
+      } }));
+      k = await kern({ db: dying, mocks: m, ingress });
+      await m.tgPush(u);
+      await until(() => crashed, 'Absturz');
+      assert.equal((await update(u.update_id))!.state, done ? 'working' : 'new');
+      // Telegram hat die Nachricht noch und schickt sie wieder.
+      const next = await kern({ db, mocks: m, ingress });
+      try { await handled(u.update_id); } finally { await next.stop(); }
+    }
+    const lost = title === 'Begonnen';
+    assert.deepEqual([await runsOf(title), sent(`Antwort zu ${title}.`), (await update(id))!.code], [runs, lost ? 0 : 1, lost ? 'interrupted' : null]);
+    assert.deepEqual(counts().map((n, i) => n - seen[i]!), [lost ? 1 : 0, 0, 0]);
+    if (!lost) assert.deepEqual([sent(HELP) - helped, (await update(id + 1))!.code], [1, null]);
+  });
+}
+
+test('Stopp des Eingangs: Die begonnene Nachricht wird fertig, die nächste bleibt liegen und kommt nach dem Start dran', async () => {
+  let stopped: Promise<void> | undefined;
+  // Der Stopp beginnt, wenn die Nachricht schon in Arbeit ist, ihr Lauf aber noch nicht.
+  const slow = faultyDb(db, (real) => ({ as: (role) => {
+    const q = real.as(role);
+    return { ...q, fn: (name, p) => { if (name === 'agent.fn_ingress_context') stopped ??= k.stop(); return q.fn(name, p); } };
+  } }));
+  const k: KernUnderTest = await kern({ db: slow, mocks: m, ingress });
+  const health = await until(async () => {
+    const { ingress: now } = (await call(k, 'GET', '/health')).body as { ingress: JsonObject };
+    return now.last_ok_at ? now : null;
+  }, 'erster Abruf');
+  assert.deepEqual([health.on, health.failures, health.blocked], [true, 0, null]);
+  await m.tgPush(messageUpdate(8201, OWNER, '/erste'));
+  await m.tgPush(messageUpdate(8202, OWNER, '/zweite'));
+  await until(() => stopped !== undefined, 'Stopp begonnen');
+  await stopped;
+  assert.deepEqual([await update(8201), await update(8202), sent('Antwort zu Erste.'), await runsOf('Zweite')], [{ state: 'done', code: null }, { state: 'new', code: null }, 1, 0]);
+
+  // Ohne Frist: Der abgebrochene Lauf gibt seine Nachricht nicht als erledigt aus, das entscheidet der nächste Start.
+  const second = await kern({ db, mocks: m, ingress });
+  await handled(8202);
+  await m.tgPush(messageUpdate(8203, OWNER, '/erste'));
+  await until(async () => (await runsOf('Erste')) === 2, 'noch einmal begonnen');
+  await second.stop({ waitMs: 0 });
+  assert.equal((await update(8203))!.state, 'working');
+  // Drei Anläufe ohne Lauf: Der nächste Start gibt auf und sagt es.
+  await admin.fn('agent.fn_record_update', { update: messageUpdate(8204, PARTNER, '/zweite') as unknown as JsonObject });
+  await admin.many("UPDATE agent.tg_updates SET state = 'working', lead_id = update_id, claimed_at = now(), attempts = 3 WHERE update_id = 8204");
+  const before = [...counts(), sent(text('core.dispatch.no_answer'), PARTNER)];
+  await (await kern({ db, mocks: m, ingress })).stop();
+  assert.deepEqual([await update(8203), await update(8204), await runsOf('Erste'), sent('Antwort zu Zweite.')], [{ state: 'done', code: 'interrupted' }, { state: 'done', code: 'gave_up' }, 2, 1]);
+  assert.deepEqual([...counts(), sent(text('core.dispatch.no_answer'), PARTNER)].map((n, i) => n - before[i]!), [1, 0, 0, 1]);
 });

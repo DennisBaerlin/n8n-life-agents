@@ -3,6 +3,7 @@
 // jeder Adresse: Weder Adresse noch Fehlertext verlassen diese Datei.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { KernError } from './types.ts';
+import type { TgUpdate, UpdateSource } from './ingress/types.ts';
 import type { InlineButton, JsonObject, Log, SendOptions, TelegramOut } from './types.ts';
 
 const LIMIT = 3500;
@@ -13,6 +14,9 @@ const EDIT_TIMEOUT_MS = 5_000;
 const PACE_MS = 1_000;
 // Längere Sperren wartet niemand ab: Eine Karte liefe darüber ab.
 const MAX_RETRY_AFTER_S = 60;
+// So lange hält Telegram einen Abruf ohne Neues offen; die Zeitgrenze der Anfrage liegt darüber.
+const POLL_S = 50;
+const POLL_TIMEOUT_MS = 60_000;
 
 export const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const plainOf = (html: string): string => html.replace(/<[^>]+>/g, '').replace(/&(lt|gt|quot|amp);/g, (_m, e: string) => ({ lt: '<', gt: '>', quot: '"', amp: '&' })[e]!);
@@ -60,18 +64,33 @@ const keyboard = (rows: InlineButton[][] | undefined): JsonObject | undefined =>
 
 interface Answer { ok?: boolean; result?: unknown; error_code?: number; parameters?: { retry_after?: number } }
 
-export async function callBot(cfg: { baseUrl: string; token: string }, method: string, payload: Payload, timeoutMs: number): Promise<unknown> {
+export async function callBot(cfg: { baseUrl: string; token: string }, method: string, payload: Payload, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
   let status: number;
   let answer: Answer;
   try {
-    const r = await fetch(`${cfg.baseUrl.replace(/\/+$/, '')}/bot${cfg.token}/${method}`, { method: 'POST', ...payload(), signal: AbortSignal.timeout(timeoutMs) });
+    const r = await fetch(`${cfg.baseUrl.replace(/\/+$/, '')}/bot${cfg.token}/${method}`, { method: 'POST', ...payload(), signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]) });
     status = r.status;
     answer = await r.json().catch(() => ({})) as Answer;
-  } catch { throw new KernError('telegram', 'tg_unreachable'); }
+  } catch {
+    signal?.throwIfAborted();
+    throw new KernError('telegram', 'tg_unreachable');
+  }
   if (status === 200 && answer?.ok === true) return answer.result;
   const code = status === 200 ? Number(answer?.error_code) || 500 : status;
   const after = Number(answer?.parameters?.retry_after);
   throw new KernError('telegram', `tg_${code}`, { status: code, ...(code === 429 && after > 0 ? { retryAfterS: after } : {}) });
+}
+
+// Wann abgeholt und wann gewartet wird, entscheidet src/ingress/poll.ts.
+export function makeUpdateSource(cfg: { baseUrl: string; token: string }): UpdateSource {
+  return {
+    async next(offset, signal) {
+      const updates = await callBot(cfg, 'getUpdates', json({ offset, timeout: POLL_S, limit: 100, allowed_updates: ['message', 'callback_query'] }), POLL_TIMEOUT_MS, signal);
+      if (!Array.isArray(updates)) throw new KernError('telegram', 'tg_bad_answer');
+      return updates as TgUpdate[];
+    },
+    webhookUrl: async () => (await callBot(cfg, 'getWebhookInfo', json({}), TIMEOUT_MS) as { url?: string } | null)?.url ?? '',
+  };
 }
 
 // wait: nur Tests.
@@ -112,9 +131,9 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
   const PHOTO = (o: SendOptions) => ({ attempts: o.once ? 1 : 2, pauseMs: 1_500 });
 
   // Nur Anzeige: ein Versuch, ein Fehler steht im Protokoll und hält nichts auf.
-  async function show(method: string, fields: JsonObject): Promise<void> {
-    try { await callBot(cfg, method, json(fields), EDIT_TIMEOUT_MS); }
-    catch (err) { deps.log('telegram_error', { method, code: (err as KernError).code, attempts: 1 }); }
+  async function show(method: string, fields: JsonObject): Promise<boolean> {
+    try { await callBot(cfg, method, json(fields), EDIT_TIMEOUT_MS); return true; }
+    catch (err) { deps.log('telegram_error', { method, code: (err as KernError).code, attempts: 1 }); return false; }
   }
 
   const common = (o: SendOptions): JsonObject => ({ parse_mode: o.html ? 'HTML' : undefined, disable_notification: o.silent ? true : undefined });
@@ -127,10 +146,11 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
       const whole = opts.html === true && plainOf(text).length <= HARD_LIMIT;
       const chunks = whole ? [text] : splitText(opts.html ? plainOf(text) : text);
       if (!chunks.length || !chunks[0]!.trim()) throw new KernError('telegram', 'tg_empty_text');
+      const markup = keyboard(opts.buttons) ?? (opts.forceReply ? { force_reply: true, selective: true } : undefined);
       const ids: number[] = [];
       for (const [i, chunk] of chunks.entries()) {
         const last = i === chunks.length - 1;
-        ids.push(await send('sendMessage', chatId, json({ chat_id: chatId, text: chunk, ...common({ ...opts, html: whole }), reply_markup: last ? keyboard(opts.buttons) : undefined }), TEXT(opts)));
+        ids.push(await send('sendMessage', chatId, json({ chat_id: chatId, text: chunk, ...common({ ...opts, html: whole }), reply_markup: last ? markup : undefined }), TEXT(opts)));
       }
       return ids;
     },

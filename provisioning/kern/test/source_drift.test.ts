@@ -68,7 +68,7 @@ test('jede Kern-Datei nennt ihre n8n-Quelle', () => {
   assert.deepEqual(kernFiles('lib').filter((f) => !STATE[f] && !reached.has(f)), [], 'Hilfsdatei, die keine Zeile erreicht');
 
   const workflows = loadWorkflows();
-  const unlisted = list('provisioning/kern/src').filter((f) => f.endsWith('.ts')).flatMap((f) => {
+  const unlisted = readdirSync(join(REPO, 'provisioning/kern/src'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => posix.join('provisioning/kern/src', f)).flatMap((f) => {
     const copied = new Set([...readFileSync(join(REPO, f), 'utf8').matchAll(/\b(?:agent|core)\.sub_\w+|\bagent\.tool_\w+/g)].map(([name]) => name).filter((name) => workflows.has(name)));
     const listed = new Set(Object.keys(STATE[f] ?? {}).map((s) => s.split('#')[0]!));
     return [...copied].filter((name) => !listed.has(name)).map((name) => `${f}: ${name}`);

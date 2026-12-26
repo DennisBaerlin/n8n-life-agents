@@ -12,6 +12,9 @@ import pg from 'pg';
 import type { KernConfig } from '../src/config.ts';
 import { makeDb } from '../src/db.ts';
 import type { DbConfig } from '../src/db.ts';
+import type { IngressParts } from '../src/ingress/ingress.ts';
+import { thinkingKey } from '../src/ingress/launch.ts';
+import type { TgUpdate } from '../src/ingress/types.ts';
 import type { KernUnderTest } from '../src/main.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, HttpClient, JsonObject, Log, LogFields, ModelReply, ModelRequest, Queryable } from '../src/types.ts';
@@ -70,9 +73,10 @@ async function runFile(client: pg.Client, file: string): Promise<void> {
 
 // Die Datenbank-Dateien des Kerns: Die Vorlage stammt vom letzten Aufbau und kennt sie oft noch nicht. Alle sind wiederholbar.
 function kernSqlFiles(): string[] {
-  const inits = ['agent.runs_init.sql', 'core.schedule_state_init.sql'].map((f) => join(CORE_DB, f)).filter((f) => existsSync(f));
+  const inits = ['agent.runs_init.sql', 'agent.tg_updates_init.sql', 'core.schedule_state_init.sql'].map((f) => join(CORE_DB, f)).filter((f) => existsSync(f));
   const migrations = join(CORE_DB, 'migrations');
-  const fns = readdirSync(migrations).filter((f) => /^R__fn_(run|memory|schedule)_[a-z_]+\.sql$/.test(f)).sort();
+  const ingress = 'record_update|claim_update|save_update_result|requeue_update|finish_update|recover_updates|prune_updates|finish_turn|ingress_context|previous_specialist';
+  const fns = readdirSync(migrations).filter((f) => new RegExp(`^R__fn_((run|memory|schedule)_[a-z_]+|${ingress})\\.sql$`).test(f)).sort();
   return [...inits, ...fns.map((f) => join(migrations, f))];
 }
 
@@ -276,6 +280,8 @@ export interface Mocks {
   scenarios(list: JsonObject[]): Promise<void>;
   // Schalter der Telegram-Attrappe: /__fail bzw. /__hang mit den Angaben aus tests/mock_telegram/server.js.
   tgSwitch(kind: 'fail' | 'hang', query: Record<string, string | number>): Promise<void>;
+  // Update, das der nächste Abruf bekommt.
+  tgPush(update: TgUpdate): Promise<void>;
   stop(): Promise<void>;
 }
 let current: Mocks | null = null;
@@ -333,6 +339,10 @@ export async function mocks(scenarios?: JsonObject[]): Promise<Mocks> {
       if (r.status !== 200) throw new Error(`Szenarien abgelehnt (${r.status})`);
     },
     tgSwitch: (kind, query) => get(`${tg.url}/__${kind}?${new URLSearchParams(Object.entries(query).map(([k, v]): [string, string] => [k, String(v)]))}`),
+    async tgPush(update) {
+      const r = await fetch(`${tg.url}/__push`, { method: 'POST', body: JSON.stringify(update) });
+      if (r.status !== 200) throw new Error(`Update abgelehnt (${r.status})`);
+    },
     async stop() {
       if (current === m) current = null;
       await Promise.all([endProcess(llm.child), endProcess(tg.child)]);
@@ -370,6 +380,10 @@ export async function call(k: Pick<KernUnderTest, 'url'>, method: 'GET' | 'POST'
 
 // ---- Dienst -------------------------------------------------------------------------------------------------------
 export interface KernOptions { db: Db; packagesDir?: string; agents?: string[]; crons?: string[]; http?: HttpClient; log?: Log; mocks?: Mocks; ownerChatId?: number; cardUrl?: string;
+  // true: KERN_INGRESS=on; mit Teilen läuft der Eingang wirklich.
+  ingress?: true | IngressParts;
+  // KERN_INGRESS=off, auch wenn Teile da sind.
+  ingressOff?: true;
   // Zugangsdaten der Pakete (manifest.credentials.*.env); ohne Angabe ist keins eingerichtet.
   secrets?: Record<string, string> }
 
@@ -380,16 +394,38 @@ export function kernConfig(o: KernOptions): KernConfig {
   return {
     ...packageSecrets, db: dbConfig(o.db), apiKey: 'test-fake-key', modelUrl: m.modelUrl, keepAliveHours: 0, tgToken: 'test-fake-bot', tgUrl: m.tgUrl, ownerChatId: String(o.ownerChatId ?? OWNER),
     cardUrl: o.cardUrl ?? 'http://127.0.0.1:1', timeZone: TIME_ZONE, secret: SECRET, host: '127.0.0.1', port: 0,
-    packagesDir: o.packagesDir ?? FIXTURE_PACKAGES, agents: o.agents ?? '*', crons: o.crons ?? [],
+    packagesDir: o.packagesDir ?? FIXTURE_PACKAGES, agents: o.agents ?? '*', crons: o.crons ?? [], ingress: o.ingress !== undefined && !o.ingressOff, googleApiKey: undefined,
   };
 }
 
 // Jeder Aufruf baut einen eigenen Datenbank-Zugang auf (außer bei faultyDb): So lässt sich derselbe Klon anhalten und neu starten.
+const started = new Set<KernUnderTest>();
+// Für afterEach: Ein gescheiterter Test ließe seinen Kern sonst weiter abholen, und die Datei endete nie.
+export async function stopKerns(): Promise<void> { for (const k of started) await k.stop({ waitMs: 0 }); started.clear(); }
 export async function kern(o: KernOptions): Promise<KernUnderTest> {
   // Erst hier geladen: Tests einzelner Module brauchen den Zusammenbau nicht.
   const { assemble } = await import('../src/main.ts');
-  return assemble(kernConfig(o), { log: o.log ?? quiet, ...(o.http ? { http: o.http } : {}), ...(wrapped.has(o.db) ? { db: o.db } : {}) });
+  const k = await assemble(kernConfig(o), { log: o.log ?? quiet, ...(o.http ? { http: o.http } : {}), ...(typeof o.ingress === 'object' ? { ingress: o.ingress } : {}), ...(wrapped.has(o.db) ? { db: o.db } : {}) });
+  started.add(k);
+  return k;
 }
+
+// Eingang ohne Verteiler: Jeder Befehl geht mit seinem Auftrag an demo_agent, dessen Text ist die Antwort.
+export const commandIngress = (tasks: Record<string, string>): IngressParts => ({
+  manifests: { routed: [], attachmentFallback: null, handoffAgent: new Map(), advisors: new Map(), onboardingAgent: new Map(), nextStepOrder: [], planOrder: [], languages: [],
+    commands: new Map(Object.entries(tasks).map(([name, task]) => [name, { agent: 'demo_agent', package: 'demo', task }])) },
+  routes: [], sticker: async () => {},
+  async finishTurn(turn, o, { runId, sender }, d) {
+    await d.thinking.close(thinkingKey(turn.update_id));
+    await d.tg.sendText(sender.chat_id, o.kind === 'done' ? o.output : 'ohne Antwort');
+    await d.db.as('host').fn('agent.fn_finish_turn', { run_id: runId, chat_id: sender.chat_id });
+  },
+});
+// Wie Telegram sie schickt: geschriebene Nachricht oder Tipp auf einen Knopf.
+export const messageUpdate = (id: number, chatId: number, body: string): TgUpdate =>
+  ({ update_id: id, message: { message_id: id, date: 1_781_160_000, chat: { id: chatId, type: 'private' }, from: { id: chatId, first_name: 'Nora' }, text: body } });
+export const tapUpdate = (id: number, chatId: number, data: string): TgUpdate =>
+  ({ update_id: id, callback_query: { id: `cb${id}`, data, from: { id: chatId }, message: messageUpdate(id, chatId, 'Frage').message! } });
 
 // Der Dienst als eigener Prozess, wie ihn ein Container startet: Einstellungen nur aus der Umgebung, Ende nur über ein Signal.
 export interface KernProcess { url: string; child: ChildProcess; out(): string; code: Promise<number | null>; ready(): Promise<void> }

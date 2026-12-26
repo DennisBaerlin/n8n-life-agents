@@ -150,7 +150,7 @@ BEGIN
 
     -- 1e. Umgeschuldeter Kredit: Seine Schuld traegt der neue. Nur die Umschuldung selbst (einziges Bein, am Kreditkonto) laesst sich
     --     stornieren; jede andere Buchung liesse einen Teil der Schuld doppelt aufleben.
-    v_res := finance.fn_loan_replaced_refusal(ARRAY(SELECT loan_id FROM finance.transactions WHERE id = ANY(v_ids) AND loan_id IS NOT NULL), v_ids, 'this booking');
+    v_res := finance.fn_loan_replaced_refusal(ARRAY(SELECT loan_id FROM finance.transactions WHERE id = ANY(v_ids) AND loan_id IS NOT NULL), v_ids, 'this booking', NULL);
     IF v_res IS NOT NULL THEN
         RETURN v_res;
     END IF;
@@ -273,7 +273,7 @@ BEGIN
     GET DIAGNOSTICS v_count = ROW_COUNT;
 
     -- 4a. Uebrige Kredit-Zahlungen neu aufteilen; traegt ein erledigter Kredit danach wieder Restschuld, laeuft er wieder.
-    v_loans := v_loans || finance.fn_loan_recompute(v_loan_ids);
+    v_loans := v_loans || finance.fn_loan_recompute(v_loan_ids, NULL);
 
     -- 5. Post-State nach den Triggern (gleiche Transaktion): Saldo + Netto-Aenderung je Konto, Bestand je Position.
     SELECT COALESCE(jsonb_agg(jsonb_build_object('account_id', x.account_id, 'name', x.name, 'label', x.label, 'balance', x.balance, 'change', x.change)

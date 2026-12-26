@@ -35,16 +35,16 @@ $$;
 -- fn_loan_recompute (ATOMIC WRITE) -- nach einer Ruecknahme: Kredite neu aufteilen, erst dann ihr Status
 --   Erst nach dem Neurechnen steht die Restschuld fest: Ein abbezahlter Kredit, der wieder welche traegt, laeuft wieder (fn_loan_reopen). Truege ein
 --   umgeschuldeter Kredit wieder Schuld, die der neue schon uebernommen hat: RAISE FN001 mit dem Weg; der Aufrufer rollt zurueck.
---   Eingabe: p_loans. Rueckgabe: [{loan_id, status}] der wieder geoeffneten. Gerufen von fn_void_transaction und fn_void_bank_statement.
+--   Eingabe: p_loans, p_account (Konto des zurueckgenommenen Abgleichs, sonst NULL). Rueckgabe: [{loan_id, status}] der wieder geoeffneten. Gerufen von fn_void_transaction und fn_void_bank_statement.
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_loan_recompute(p_loans int[])
+CREATE OR REPLACE FUNCTION finance.fn_loan_recompute(p_loans int[], p_account int)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_bad JSONB;
 BEGIN
     PERFORM finance.fn_loan_reallocate(l) FROM unnest(p_loans) l;
     v_bad := finance.fn_loan_replaced_refusal(ARRAY(SELECT l.id FROM finance.loans l JOIN finance.account_balances b ON b.account_id = l.loan_account_id
-                                                     WHERE l.id = ANY (p_loans) AND b.balance < 0), '{}', 'take this reconciliation back');
+                                                     WHERE l.id = ANY (p_loans) AND b.balance < 0), '{}', 'take this reconciliation back', p_account);
     IF v_bad IS NOT NULL THEN
         RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_bad->>'reason';
     END IF;

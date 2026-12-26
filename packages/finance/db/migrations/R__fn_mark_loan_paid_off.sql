@@ -92,29 +92,57 @@ $$;
 -- ============================================================
 -- fn_loan_replaced_refusal (READ HELPER, STABLE) -- an einem umgeschuldeten Kredit laesst sich nur die Umschuldung selbst zuruecknehmen
 --   Der neue Kredit hat die Schuld uebernommen, jede andere Aenderung liesse einen Teil doppelt aufleben.
---   Eingabe: p_loans, p_ids (Buchungen, die gerade geloescht werden; ist die Umschuldung dabei, ist es erlaubt), p_then (was danach geht, fuer den Text).
---   Rueckgabe: NULL oder {ok:false, code:'loan_replaced', reason mit den Buchungen davor}.
+--   Eingabe: p_loans, p_ids (Buchungen, die gerade geloescht werden; ist die Umschuldung dabei, ist es erlaubt), p_then (was danach geht, fuer den Text),
+--   p_account (Konto, dessen Abgleich gerade zurueckgenommen wird, sonst NULL).
+--   Rueckgabe: NULL oder {ok:false, code:'loan_replaced', reason mit dem ganzen Weg: jede Buchung, die davor zurueckzunehmen ist (auch die der Kredite danach),
+--   und was danach wieder einzutragen ist, sonst staende die Schuld am Ende doppelt}. Steckt die letzte Zahlung in einem bestaetigten Kontostand, muss dieser
+--   Abgleich zuerst weg: Geloescht waere sie dort sonst nicht wieder zu buchen.
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_loan_replaced_refusal(p_loans int[], p_ids int[], p_then text)
+CREATE OR REPLACE FUNCTION finance.fn_loan_replaced_refusal(p_loans int[], p_ids int[], p_then text, p_account int)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    v_bad RECORD;
+    v_bad  RECORD;
+    v_next RECORD;
 BEGIN
-    SELECT l.name AS old_name, n.name AS new_name, s.id AS refi_id, finance.fn_loan_closed_by(n.id) AS closed_by INTO v_bad
+    SELECT l.name AS old_name, n.id AS new_id, n.name AS new_name, s.id AS refi_id, s.transaction_date AS refi_day INTO v_bad
       FROM finance.loans l
       JOIN finance.loans n ON n.id = l.replaced_by_loan_id
-      LEFT JOIN LATERAL (SELECT t.id FROM finance.transactions t WHERE t.loan_id = l.id AND t.account_id = l.loan_account_id AND t.category = 'settlement'
+      LEFT JOIN LATERAL (SELECT t.id, t.transaction_date FROM finance.transactions t WHERE t.loan_id = l.id AND t.account_id = l.loan_account_id AND t.category = 'settlement'
                             AND NOT EXISTS (SELECT 1 FROM finance.transactions x WHERE x.group_id = t.group_id AND x.id <> t.id)
                           ORDER BY t.id DESC LIMIT 1) s ON true
      WHERE l.id = ANY (p_loans) AND s.id IS NOT NULL AND s.id <> ALL (p_ids)   -- NULL <> ALL (leer) waere wahr
      LIMIT 1;
-    IF FOUND THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'loan_replaced',
-            'reason', 'The loan "' || v_bad.old_name || '" was refinanced, "' || v_bad.new_name || '" '
-                   || COALESCE('took over its debt and was itself ' || v_bad.closed_by || '. Void that booking first, then the refinancing of "' || v_bad.old_name || '" ',
-                               'carries its debt now. Void the refinancing first ')
-                   || '(transaction id ' || v_bad.refi_id || '), then ' || p_then || '. Tell the user all steps before you start.');
+    IF NOT FOUND THEN
+        RETURN NULL;
     END IF;
-    RETURN NULL;
+    -- die Kredite danach, soweit auch sie zu Ende sind
+    WITH RECURSIVE k AS (
+        SELECT n.id, n.name, n.loan_account_id, n.replaced_by_loan_id, 1 AS d FROM finance.loans n WHERE n.id = v_bad.new_id
+        UNION ALL
+        SELECT n.id, n.name, n.loan_account_id, n.replaced_by_loan_id, k.d + 1 FROM k JOIN finance.loans n ON n.id = k.replaced_by_loan_id
+    ), c AS (
+        SELECT k.*, finance.fn_loan_closed_by(k.id) AS closed_by FROM k
+    )
+    SELECT string_agg('"' || c.name || '" was itself ' || c.closed_by, ', ' ORDER BY c.d) AS steps, max(m.label) AS confirmed INTO v_next
+      FROM c
+      LEFT JOIN LATERAL (
+          SELECT finance.fn_account_label_of(m.account_id) AS label
+            FROM (SELECT x.group_id FROM finance.transactions x WHERE x.account_id = c.loan_account_id AND x.amount > 0 AND x.category IN ('principal', 'settlement')
+                   ORDER BY x.id DESC LIMIT 1) t
+            JOIN finance.transactions m ON m.group_id = t.group_id AND m.account_id <> c.loan_account_id
+           WHERE m.account_id IS DISTINCT FROM p_account AND finance.fn_reconciled_reason(m.account_id, m.transaction_date) IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM finance.transactions o WHERE o.group_id = t.group_id AND o.category = 'balance_offset')
+           LIMIT 1) m ON true
+     WHERE c.closed_by IS NOT NULL;
+    RETURN jsonb_build_object('ok', false, 'code', 'loan_replaced',
+        'reason', 'The loan "' || v_bad.old_name || '" was refinanced, "' || v_bad.new_name || '" '
+               || COALESCE('took over its debt. ' || v_next.steps || '. Void these bookings one by one, from last to first, then the refinancing of "' || v_bad.old_name || '" ',
+                           'carries its debt now. Void the refinancing first ')
+               || '(transaction id ' || v_bad.refi_id || '), then ' || p_then || ', correct the old loan if needed, then record '
+               || CASE WHEN v_next.steps IS NULL THEN 'the refinancing again' ELSE 'the voided bookings again, first the refinancing of "' || v_bad.old_name || '"' END
+               || ' (tool_settle_loan with new_loan_name "' || v_bad.new_name || '", settlement_date ' || v_bad.refi_day || ').'
+               || COALESCE(' The last payment is part of the confirmed balance of "' || v_next.confirmed || '": before you void it, take back that account''s reconciliations '
+                           || 'from its day on, newest first (tool_void_bank_statement), and confirm the balance again at the end.', '')
+               || ' Tell the user all steps before you start.');
 END;
 $$;

@@ -270,7 +270,7 @@ BEGIN
   v_refi := (finance.fn_settle_loan('{"loan_name":"__t_ref_kette_a__","new_loan_name":"__t_ref_kette_b__"}')->>'principal_tx_id')::int;
   v_refi2 := (finance.fn_settle_loan('{"loan_name":"__t_ref_kette_b__","new_loan_name":"__t_ref_kette_c__"}')->>'principal_tx_id')::int;
   v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_rate));
-  IF v_res->>'code' IS DISTINCT FROM 'loan_replaced' OR v_res->>'reason' NOT LIKE '%transaction id ' || v_refi2 || ')%transaction id ' || v_refi || ')%' THEN
+  IF v_res->>'code' IS DISTINCT FROM 'loan_replaced' OR v_res->>'reason' NOT LIKE '%transaction id ' || v_refi2 || ')%transaction id ' || v_refi || ')%then record the voided bookings again, first the refinancing of "__t_ref_kette_a__" (tool_settle_loan with new_loan_name "__t_ref_kette_b__"%' THEN
     RAISE EXCEPTION 'FAIL U8 [Storno an A nennt beide Buchungen, B zuerst]: %', v_res; END IF;
   -- nur die Umschuldung von A zurueckgenommen, dann neu: B hat keine Schuld, der Grund nennt dessen Buchung statt „neu anlegen“
   v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_refi));

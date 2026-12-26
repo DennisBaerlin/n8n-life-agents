@@ -38,7 +38,7 @@
 --   Verkaeufe, neu aufgeteilte Kredit-Zahlungen (fn_loan_resplit); beim Chat dazu Saldo am Stichtag und Hinweise),
 --   reverted_loans [{loan_id, status}] (wieder laufende Kredite), effective {reconciliation_id | bank_statement_id}}
 --   | {ok:false, code?, account?, account_label?, reason}: nichts zurueckzunehmen; Saldo danach erneut bestaetigt
---   (last_reconciled_at <> Stichtag); code partner_reconciled; code stale_card (reconciliation_id nicht mehr die
+--   (last_reconciled_at <> Stichtag); code partner_reconciled; code loan_replaced (der Auszug buchte an einem umgeschuldeten Kredit); code stale_card (reconciliation_id nicht mehr die
 --   juengste, bzw. der Auszug des Rueckfalls nicht mehr der juengste oder inzwischen eine Zeile da); code not_undoable (nachgetragene Zeile ohne gemerkten Stand davor); Ablehnung von fn_void_transaction.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_void_bank_statement(p jsonb)
@@ -111,7 +111,7 @@ BEGIN
                 END IF;
                 v_n := COALESCE((v_r->>'deleted_count')::int, 1);
             END IF;
-            v_again := finance.fn_loan_recompute(v_loans);
+            v_again := finance.fn_loan_recompute(v_loans, v_acct);
             v_trades := finance.fn_release_trade_offsets(v_acct);
         EXCEPTION WHEN SQLSTATE 'FN001' THEN
             RETURN jsonb_build_object('ok', false, 'reason', SQLERRM);
@@ -169,6 +169,12 @@ BEGIN
                    || 'take back the latest statement of "' || v_partner_label || '" first.');
     END IF;
 
+    -- vor dem Loeschen: Der Storno einer einzelnen Buchung nennte sonst den Weg fuer sie allein
+    v_r := finance.fn_loan_replaced_refusal(ARRAY(SELECT loan_id FROM finance.transactions WHERE bank_statement_id = v_s.id AND loan_id IS NOT NULL), '{}', 'take this reconciliation back', v_acct);
+    IF v_r IS NOT NULL THEN
+        RETURN v_r;
+    END IF;
+
     -- eigenes Konto, die Kreditkonten und jedes, auf dem eine Gruppe des Auszugs ein Bein hat (Umbuchung, Kreditrate)
     SELECT jsonb_object_agg(x.id, COALESCE(finance.fn_get_balance(x.id), 0)) INTO v_before
     FROM (SELECT v_acct AS id UNION SELECT loan_account_id FROM finance.loans WHERE id = ANY (v_loans)
@@ -205,7 +211,7 @@ BEGIN
         v_text := finance.fn_statement_write_shares(v_s.replaced_shares, true);
         IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
         PERFORM finance.fn_reconciliation_release_skips(v_acct, v_s.skipped || v_rows_skipped);
-        v_again := v_again || finance.fn_loan_recompute(v_loans);
+        v_again := v_again || finance.fn_loan_recompute(v_loans, v_acct);
         DELETE FROM finance.recurring_payment_keys WHERE id = ANY(v_s.learned_key_ids);
 
         UPDATE finance.accounts

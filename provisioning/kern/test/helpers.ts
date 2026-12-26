@@ -57,8 +57,9 @@ const wrapped = new WeakSet<Db>();
 // Zugänge, die drop() zusätzlich schließt.
 const derived = new WeakMap<Db, Db[]>();
 
+// Zeitzone wie der Dienst: Sonst legt die Vorbereitung eines Falls nach Mitternacht Zeilen von gestern an.
 async function withClient<T>(database: string, work: (c: pg.Client) => Promise<T>): Promise<T> {
-  const client = new pg.Client({ ...SERVER, database });
+  const client = new pg.Client({ ...SERVER, database, options: `-c TimeZone=${TIME_ZONE}` });
   await client.connect();
   try { return await work(client); } finally { await client.end(); }
 }

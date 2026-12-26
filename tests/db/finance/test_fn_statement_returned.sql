@@ -701,6 +701,37 @@ BEGIN
     RAISE NOTICE 'PASS [R21]';
 END $$;
 
+-- R22: die Nachholung kommt spaeter und mit Gebuehr. Von selbst bleibt der Termin offen; ordnet der Nutzer sie ueber "Anpassen" zu, ist er
+-- bezahlt, auch wenn alles auf demselben Auszug steht.
+DO $$
+DECLARE r jsonb; f record; st jsonb;
+BEGIN
+    FOR f IN SELECT * FROM (VALUES (NULL, '891.50 / -258.50 / 2026-10-10'), ('Hausgeld | 2026-11-08 = 258.50', '891.50 / 0.00 / -'),
+                                    ('Hausgeld | 2026-10-27 = 258.50', '1141.50 / 0.00 / -')) AS t(korr, soll) LOOP
+        BEGIN
+            PERFORM pg_temp.heute('2026-10-01');
+            r := finance.fn_create_account('{"name":"Haushalt","account_type":"cash","currency":"EUR","opening_balance":"1400","opening_balance_date":"2026-09-30"}');
+            r := finance.fn_create_recurring_payment(jsonb_build_object('name', 'Hausgeld', 'account_id', pg_temp.konto(), 'direction', 'expense', 'amount', '250',
+                     'schedule_unit', 'month', 'first_payment_date', '2026-10-10', 'counterparty_iban', 'DE79000000000000000002'));
+            IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP: %', r; END IF;
+            PERFORM pg_temp.heute('2026-11-03');
+            IF f.korr LIKE '%2026-10-27%' THEN
+                st := pg_temp.auszug('2026-10-01', '2026-10-31', 1400, pg_temp.z('2026-10-10', -250, 'Hausgeld'), pg_temp.z('2026-10-13', 250, 'RUECKLASTSCHRIFT Hausgeld'),
+                          pg_temp.z('2026-10-27', -258.5, 'Hausgeld zzgl. Gebuehr'));
+            ELSE
+                PERFORM pg_temp.buchen(pg_temp.auszug('2026-10-01', '2026-10-31', 1400, pg_temp.z('2026-10-10', -250, 'Hausgeld'), pg_temp.z('2026-10-13', 250, 'RUECKLASTSCHRIFT Hausgeld')));
+                PERFORM pg_temp.heute('2026-12-02');
+                st := pg_temp.auszug('2026-11-01', '2026-11-30', 1400, pg_temp.z('2026-11-08', -258.5, 'Hausgeld zzgl. Gebuehr'), pg_temp.z('2026-11-10', -250, 'Hausgeld'));
+            END IF;
+            r := pg_temp.buchen(jsonb_strip_nulls(st || jsonb_build_object('payment_corrections', f.korr)));
+            PERFORM pg_temp.soll('R22 ' || COALESCE(f.korr, 'von selbst'), finance.fn_get_balance(pg_temp.konto())::numeric(12,2) || ' / ' || (r->>'lump') || ' / '
+                || COALESCE((SELECT string_agg(due_date::text, ',') FROM finance.fn_recurring_due_open('2026-10-01', core.fn_today())), '-'), f.soll);
+            RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+        EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL; END;
+    END LOOP;
+    RAISE NOTICE 'PASS [R22]';
+END $$;
+
 -- R-Vorschau: die offene, zurueckgekommene Rate liegt vor dem bestaetigten Stand; die Reihe zieht sie heute ab, einmal, solange sie offen ist
 CREATE FUNCTION pg_temp.reihe(bis text) RETURNS text LANGUAGE sql AS $$
     SELECT string_agg(p.day || ' ' || p.planned_out::numeric(12,2), ', ' ORDER BY p.day) FILTER (WHERE p.planned_out <> 0) || ' = '

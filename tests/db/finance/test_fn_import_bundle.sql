@@ -598,6 +598,18 @@ BEGIN
   IF (v_result->>'ok')::boolean IS DISTINCT FROM false OR (v_result->'errors'->0->>'row_no')::int IS DISTINCT FROM 2 THEN
     RAISE EXCEPTION 'FAIL [LOT2 identische Zeile]: %', v_result; END IF;
   RAISE NOTICE 'PASS fn_import_bundle [LOT2 identische datierte Zeile -> Dublette an Zeile 2]';
+
+  -- [LOT3] ein Kauftag, der noch kommt, faellt an jeder Tranche auf, nicht nur an der ersten
+  SELECT finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type','stock_buy','depot','__lot Depot 2','isin','IE00B3ZW0K18','symbol','SPPW',
+                       'shares',7,'price_per_share',12,'transaction_date','2026-07-01'),
+    jsonb_build_object('entity_type','stock_buy','depot','__lot Depot 2','isin','IE00B3ZW0K18','symbol','SPPW',
+                       'shares',5,'price_per_share',12,'transaction_date',(core.fn_today() + 1)::text)))) INTO v_result;
+  v_result := finance.fn_import_bundle(jsonb_build_object('batch_id', (v_result->>'batch_id')::uuid, 'dry_run', true));
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false OR (v_result->'errors'->0->>'row_no')::int IS DISTINCT FROM 2
+     OR v_result->'errors'->0->>'error' NOT LIKE '%is in the future%' THEN
+    RAISE EXCEPTION 'FAIL [LOT3 zweite Tranche morgen]: %', v_result; END IF;
+  RAISE NOTICE 'PASS fn_import_bundle [LOT3 zweite Tranche mit kuenftigem Kauftag -> Fehler an Zeile 2]';
 END $$;
 
 -- ============================================================

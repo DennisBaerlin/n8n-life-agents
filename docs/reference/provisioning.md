@@ -80,15 +80,15 @@ Muster GitLab Omnibus (Sicherung vor jedem Paket-Upgrade, <https://docs.gitlab.c
 
 Einzelschritte, falls der Befehl hängen bleibt:
 
-1. Quelle bestimmen: Merkzettel eines offenen Updates, sonst die Begleitdatei `<sicherung>.meta` der jüngsten `pre-upgrade-*`-Sicherung.
+1. Quelle bestimmen: Merkzettel eines offenen Updates, sonst `rollback.pending`, sonst die Begleitdatei `<sicherung>.meta` der jüngsten `pre-upgrade-*`-Sicherung. Hat das Update die Daten noch nicht angefasst, geht nur das Programm zurück (weiter bei 9).
 2. Zusammenfassung und Rückfrage.
 3. Schlüssel an der Sicherung prüfen (voll entschlüsseln).
-4. Vorheriges master-Image, seine `compose.yml` und die Dienst-Images daraus bereitlegen; fehlt etwas, Abbruch vor jeder Änderung.
-5. n8n stoppen.
-6. Aktuelle Datenbank nur umbenennen (`<db>_before_rollback`).
-7. `gpg -d | pg_restore --create`; scheitert das, kommt die umbenannte Datenbank zurück.
-8. Schlüssel-Zeilen der beiseitegelegten Datenbank übernehmen, sonst wäre ein inzwischen geändertes Notfallblatt falsch.
-9. master auf das vorherige Image wechseln (`_rb_compose_switch`).
+4. Vorheriges master-Image, seine `compose.yml` und die Dienst-Images daraus bereitlegen, dann den freien Platz prüfen; fehlt etwas, Abbruch vor jeder Änderung.
+5. Sicherung mit `pg_restore` in eine neue Datenbank neben der laufenden einspielen; n8n läuft weiter.
+6. n8n stoppen.
+7. Schlüssel-Zeilen der laufenden Datenbank übernehmen, sonst wäre ein inzwischen geändertes Notfallblatt falsch.
+8. Beide Datenbanken in einer Transaktion umbenennen. Ein Abbruch davor lässt die Daten, wie sie waren.
+9. master auf das vorherige Image wechseln.
 10. Der vorherige master spielt seinen Stand ein, löscht erst danach die beiseitegelegte Datenbank und meldet sich in Telegram.
 
 ## Update im Chat

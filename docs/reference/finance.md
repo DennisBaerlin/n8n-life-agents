@@ -49,6 +49,7 @@ Ein Sofort-Hinweis steht dort, wo beim Schreiben ein Mensch dabei ist; der Berat
 
 ## Erinnerungen zur Bank
 
+- **Storno in einem bestätigten Zeitraum:** `fn_void_transaction` sperrt das bestätigte Konto nicht, der Kontostand ändert sich sofort. Deshalb storniert der Monats-Check bei einer Rücklastschrift nie selbst.
 - **Zwei Meldungen zum Ende eines Auftrags:** Der Berater-Alarm `standing_order_ending` warnt vor dem Ende und nur bei Zubringern (Sparplan-Verrechnungskonto, Konto mit Ziel-Geld). `cron_remind_bank_end` kommt danach und gilt jedem Bank-Auftrag.
 
 ## Sparziel-Reserve

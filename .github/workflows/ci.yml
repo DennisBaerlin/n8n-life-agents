@@ -18,8 +18,8 @@ permissions:
   packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
-  # Eigene Gruppe je Ref, keine gemeinsame Schlange: ci ist kurz und der einzige volle Lauf eines Arbeits-Zweigs vor der Anfrage
-  # nach main (free-gates und genericity pruefen auf dem Zweig nur gezielt, den grossen Lauf macht die Anfrage); fertige Zweige
+  # Eigene Gruppe je Ref, keine gemeinsame Schlange: ci ist kurz und startet mit der Anfrage nach main; ohne Anfrage von Hand
+  # (free-gates und genericity pruefen auf dem Zweig nur gezielt, den grossen Lauf macht die Anfrage); fertige Zweige
   # pruefen gleichzeitig, fehlen Plaetze, vergibt GitHub sie je Job. Ein zweiter Push desselben Zweigs wartet (queue: max), nie abbrechen. Waechter: scripts/ci_tempo_lint.ps1.
   group: ${{ format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: false

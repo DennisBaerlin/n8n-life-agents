@@ -16,21 +16,21 @@ Alles Hochgeladene ist öffentlich und nicht zurückzuholen, auch Commit-Texte, 
 3. Text der Anfrage nach `.github/pull_request_template.md` schreiben: was sich ändert und warum, je Prüfung aus dem Plan eine Zeile in *What each check found* (ohne Datenschutz und GitHub), was ausprobiert wurde, bei einem Fehler auch, welcher Schritt ihn hätte finden müssen. Ändern sich Regeln oder Grenzen (`.\scripts\ratchet_guard.ps1 -Report -Base origin/main -Head <zweig>` nennt sie): je eine Zeile „heute → künftig“, auch „Höchstzahl der Dateien: alt → neu“. Dann `.\scripts\privacy_review_stamp.ps1 -Title '<titel>' -BodyFile <datei> -OutFile <Scratchpad>\pr-text.txt`
 4. Agent `privacy-reader` (Modus Push und Modus Anfrage) mit beiden Dateien und dem Steckbrief `.local/privacy_profile.md` aus dem Haupt-Checkout; ab etwa 300 KB auf mehrere Läufe teilen.
 5. Echter Fund: allgemein oder erfunden ersetzen und den Commit neu schreiben, in dem er steckt; einer obendrauf hilft nicht. Dann neu prüfen. Unklar: den Owner fragen.
-6. Ohne offenen Fund zwei Stempel, je als eigener Aufruf: `.\scripts\privacy_review_stamp.ps1 -Ref <zweig> -Remote origin -DestRef <zweig>` und dasselbe Skript mit `-Title` und `-BodyFile`. Jeder neue Commit und jede Textänderung braucht eine neue Prüfung.
+6. Ohne offenen Fund zwei Stempel, je als eigener Aufruf: `.\scripts\privacy_review_stamp.ps1 -Ref <zweig> -Remote origin -DestRef <zweig>` und dasselbe Skript mit `-Title` und `-BodyFile`. Nach jedem neuen Commit und jeder Textänderung neu prüfen.
 
 ## 2. Hochladen und Anfrage
 
-`.\scripts\dev\push_branch.ps1 -Branch <zweig>`, dann in einem Aufruf (als Entwurf, sonst bittet GitHub den Owner vor den Tests um sein Ja):
+`.\scripts\dev\push_branch.ps1 -Branch <zweig> -NoRuns`, dann die Anfrage, sie startet die Tests (Entwurf, sonst fragt GitHub den Owner schon vorher):
 
 ```powershell
 . .\scripts\lib\github_app.ps1; try { $env:GH_TOKEN = Get-GitHubAppToken -Slug (Get-GitHubRepoSlug (Get-Location).Path); gh pr create --draft --base main --head <zweig> --title '<titel>' --body-file <datei> } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }
 ```
 
-Warten im Hintergrund: `.\scripts\check_ci_status.ps1 -Wait <workflow>,<workflow> -Sha <hash>`. Rot: einmal `.\scripts\dev\workflow_run.ps1 -RerunFailed <id>`, danach die Ursache beheben. Hat sich main bewegt: einmischen, neu prüfen, neu hochladen.
+Warten im Hintergrund: `.\scripts\check_ci_status.ps1 -Wait <workflow>,<workflow> -Sha <hash>`. Rot: einmal `.\scripts\dev\workflow_run.ps1 -RerunFailed <id>`, dann die Ursache beheben. Main bewegt oder kein Lauf (Konflikt): einmischen, neu prüfen, neu hochladen.
 
 ## 3. Ja und Einspielen
 
-1. Alles grün: im selben Rahmen `gh pr ready <n>`, dann `.\scripts\dev\approval_request.ps1 -Pr <n> -Head <voller hash>`. Dem Owner den Link geben und kurz sagen, was sich für ihn ändert.
+1. Alles grün: im selben Rahmen `gh pr ready <n>`, dann `.\scripts\dev\approval_request.ps1 -Pr <n> -Head <voller hash>`. Dem Owner den Link und kurz, was sich für ihn ändert.
 2. Nach seinem Ja: `.\scripts\dev\pr_merge.ps1 -Pr <n> -Head <voller hash>`.
 3. Aufräumen: eigene Test-Container (`.\scripts\dev\stop_test_containers.ps1`), die erledigte Zeile des Backlogs (`.local/BACKLOG.md` im Haupt-Checkout), den eigenen Arbeitsordner mit `git worktree remove` ohne `--force` („Permission denied“: Eine Session steht noch darin, die nächste räumt auf). Ordner und Zweige mit Arbeit, die nirgends eingespielt ist, bleiben.
 

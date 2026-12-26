@@ -1685,6 +1685,7 @@
   "core.list.all_sum": "alle {n} zusammen",
   "core.list.stamp": "Stand {date}",
   "core.list.show_text": "Als Text zeigen",
+  "core.hitl.show_details": "Details zeigen",
   "core.list.all_text": "Alles als Text-Liste",
   "core.list.show_text_done": "Als Text gezeigt, unten im Chat",
   "core.list.all_text_done": "Als Text-Liste gezeigt, unten im Chat",

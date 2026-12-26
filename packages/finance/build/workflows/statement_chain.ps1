@@ -91,32 +91,16 @@ function New-StatementGateChain {
         ,@('period_start', "={{ $P.period_start }}", 'string')
         ,@('period_end', "={{ $P.period_end }}", 'string')
         ,@('currency', "={{ $P.currency }}", 'string')
-        ,@('booked_count', "={{ $A.booked_count }}", 'number')
-        # Uebertraege einzeln, Rest nach Richtung (alle Zahlen aus fn_apply_bank_statement)
+        # Die fertige Antwort (finance.fn_statement_report). Die Einzelwerte des Rests fehlen hier bewusst: das Modell baut daraus
+        # eine zweite Karte aus Text. Die uebrigen Felder tragen Rueckfragen und spaetere Fragen des Nutzers.
+        ,@('tell_user', "={{ $A.tell_user }}", 'string')
+        ,@('open_difference', "={{ $P.open_difference || 0 }}", 'number')
+        ,@('on_the_way', "={{ $P.on_the_way || 0 }}", 'number')
         ,@('transfers', "={{ $A.transfers || [] }}", 'array')
-        ,@('rest_outflow', "={{ $A.rest_outflow }}", 'number')
-        ,@('rest_inflow', "={{ $A.rest_inflow }}", 'number')
-        # Der Rest ist ein Saldo -> offene Ein-/Ausgaenge getrennt, dazu alles andere im Rest
-        ,@('unmatched_in', "={{ $A.unmatched_in }}", 'number')
-        ,@('unmatched_out', "={{ $A.unmatched_out }}", 'number')
-        ,@('rest_other', "={{ $A.rest_other }}", 'number')
-        ,@('rest_unexplained', "={{ $A.rest_unexplained }}", 'number')
-        # Name des Rests auf der Karte (eine Adresse: fn_statement_prepare); Luecke App-Stand/Export
-        ,@('rest_kind', "={{ $A.rest_kind }}", 'string')
-        ,@('export_gap', "={{ $A.export_gap || 0 }}", 'number')
         # Buchungen mit gleichem Betrag wie eine Abweichung: erst nachsehen, dann vorschlagen
         ,@('difference_candidates', "={{ $A.difference_candidates || [] }}", 'array')
-        # Transfer steckte im Rest des Gegenkontos: verrechnet bzw. unklar (nichts gebucht)
-        ,@('lump_offsets', "={{ $A.lump_offsets || [] }}", 'array')
         ,@('transfers_unclear', "={{ $A.transfers_unclear || [] }}", 'array')
-        # Vormerkungen des letzten Exports, die dessen Rest jetzt ausgleichen (nie Einnahme/Ausgabe)
-        ,@('pending_settled', "={{ $A.pending_settled || 0 }}", 'number')
-        # IBANs eigener Konten, die dieser Abgleich gespeichert hat bzw. die mehrdeutig blieben
-        ,@('iban_learned', "={{ $A.learned_accounts || [] }}", 'array')
         ,@('iban_ambiguous', "={{ $P.iban_ambiguous || [] }}", 'array')
-        ,@('difference_before_period', "={{ $A.drift_amount }}", 'number')
-        ,@('skipped_payments', "={{ $A.skipped_occurrences }}", 'number')
-        ,@('plan_adjusted', "={{ $A.plan_adjusted || [] }}", 'array')
         # aeltere Kredit-Zahlungen, die ein Nachtrag aus dem Auszug neu in Zins und Tilgung aufteilt
         ,@('loan_payments_resplit', "={{ $A.loan_payments_resplit || [] }}", 'array')
         # Einnahme zum ersten Mal anders als geplant: Angebot fuer den neuen Planbetrag (fn_statement_plan_change)
@@ -124,9 +108,6 @@ function New-StatementGateChain {
         ,@('savings_plan_estimated', "={{ $A.savings_plan_estimated || [] }}", 'array')
         ,@('unknown_direct_debits', "={{ $A.unknown_mandates || [] }}", 'array')
         ,@('balance_after', "={{ $A.balance_after }}", 'number')
-        # Stand am period_end und Datei-Zeilen danach (z. B. von heute): beide aus fn_apply_bank_statement, nie die App-Zahl
-        ,@('balance_at_period_end', "={{ $A.balance_at_period_end }}", 'number')
-        ,@('after_period', "={{ $A.after_period || 0 }}", 'number')
         ,@('outlook', "={{ $A.outlook || {} }}", 'object')
         # faellige Auszuege nach diesem Abgleich (fn_statements_due): ersetzt eine aeltere Liste aus dem Chat-Gedaechtnis
         ,@('statements_due', "={{ $A.statements_due || [] }}", 'array')

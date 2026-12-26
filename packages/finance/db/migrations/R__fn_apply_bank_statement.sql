@@ -47,7 +47,7 @@
 --   gespeichert; gesperrt wie die Transfer-Gegenkonten), plan_adjusted[], loan_payments_resplit[] (fn_loan_resplit), savings_plan_estimated[], unknown_mandates[], balance_after,
 --   nur Datei-Import (source file, sonst NULL): balance_at_period_end (Stand am period_end), after_period (Summe der
 --   Datei-Zeilen danach, 0 ohne solche; die App-Zahl des Nutzers enthaelt sie schon),
---   outlook (= finance.fn_account_outlook, Deckungs-Vorschau bis zum naechsten Geldeingang),
+--   outlook (= finance.fn_account_outlook, Deckungs-Vorschau bis zum naechsten Geldeingang), tell_user (fertige Antwort, fn_statement_report),
 --   trades_by_kind (gebuchte Trades je Art) {buy|sell|dividend: {count, amount (laut Export inkl. Gebuehr, signiert, ohne
 --   einbehaltene Steuer)}, reward: {count, names[] (Muenzen, ohne Geld)}},
 --   statements_due [{name, label, covered_until|null}] (= finance.fn_statements_due danach)} | {ok:false, code?, reason}
@@ -74,7 +74,7 @@ DECLARE
     v_key_id   INT;
     v_k        JSONB;
     v_adjusted JSONB := '[]'::jsonb;  v_resplit JSONB := '[]';
-    v_spe      JSONB := '[]'::jsonb;
+    v_spe      JSONB := '[]'::jsonb;  v_outlook JSONB;
     v_stmt     INT;
     v_redated  JSONB;
     v_hold     INT;
@@ -446,6 +446,7 @@ BEGIN
     WHERE g->>'g' IS NOT NULL AND s.amt IS NOT NULL;
     v_lump := COALESCE((v_final->>'difference')::numeric, 0);
     v_settled := COALESCE((v_prep->>'pending_settled')::numeric, 0);
+    v_outlook := finance.fn_account_outlook(v_acct);
 
     RETURN jsonb_build_object('ok', true,
         'statement_id', v_stmt,
@@ -486,7 +487,9 @@ BEGIN
         'balance_after', (SELECT balance FROM finance.account_balances WHERE account_id = v_acct),
         'balance_at_period_end', CASE WHEN p->>'source' = 'file' THEN (v_prep->>'closing_balance')::numeric END,
         'after_period', CASE WHEN p->>'source' = 'file' THEN COALESCE((v_prep->>'after_period')::numeric, 0) END,
-        'outlook', finance.fn_account_outlook(v_acct),
+        'outlook', v_outlook,
+        'tell_user', finance.fn_statement_report(v_prep->>'account_label', v_prep->>'currency', (v_prep->>'period_end')::date,
+                                                 (v_prep->>'open_difference')::numeric, v_outlook, core.fn_today()),
         -- jede Zeile in v_prep->'trades' ist oben gebucht (sonst RAISE)
         'trades_by_kind', (SELECT jsonb_build_object(
                 'buy', jsonb_build_object('count', count(*) FILTER (WHERE k = 'buy'),

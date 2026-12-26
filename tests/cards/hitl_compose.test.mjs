@@ -36,6 +36,14 @@ test('Anlegen, Aendern, Buchen: Verb, Anpassen, Abbrechen, Als Text zeigen', () 
   }
 });
 
+test('Karte mit Einzelheiten: der Knopf sagt es, die Text-Fassung zeigt alles', () => {
+  const extra = { label: 'core.label.description', kind: 'text', value: 'nur im Text', detail: true };
+  const c = compose(sum('book', { lines: [...sum('book').lines, extra] })).owner;
+  assert.deepEqual(labels(c), ['✅ Buchen', '✏️ Anpassen', '❌ Abbrechen', 'Details zeigen']);
+  assert.match(c.parts.join('\n'), /nur im Text/);
+  assert.doesNotMatch(JSON.stringify(c.picture), /nur im Text/);
+});
+
 test('Loeschen und Beenden ohne Anpassen, Behalten statt Abbrechen', () => {
   for (const [kind, verb] of [['delete', '🗑️ Löschen'], ['end', '⏹️ Beenden']]) {
     const c = compose(sum(kind)).owner;

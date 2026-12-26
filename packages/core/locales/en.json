@@ -1685,6 +1685,7 @@
   "core.list.all_sum": "all {n} in total",
   "core.list.stamp": "as of {date}",
   "core.list.show_text": "Show as text",
+  "core.hitl.show_details": "Show details",
   "core.list.all_text": "Whole list as text",
   "core.list.show_text_done": "Shown as text, at the bottom of the chat",
   "core.list.all_text_done": "Shown as a text list, at the bottom of the chat",

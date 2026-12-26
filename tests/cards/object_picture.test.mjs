@@ -16,6 +16,9 @@ const T = Object.assign({}, ...['core', 'finance'].map((p) => JSON.parse(fs.read
   { 'zz.hitl.title': 'Zahlung {what} ändern', 'zz.label.a': 'Betrag', 'zz.label.b': 'Konto', 'zz.label.group': 'Bleibt', 'zz.note.gone': '⚠️ Wird endgültig gelöscht.', 'zz.note.self': '👉 Das machst du selbst.', 'zz.note.tip': 'Anderes Zeichen? Sag es mir.' });
 const U = uiRender({ lang: 'de', locale: 'de-DE', t: T });
 const OPT = { maxImages: 4, stamp: '02.12.2026' };
+// Der Maler laesst sich je Prozess nur einmal starten (initWasm)
+let painterOnce;
+const sharedPainter = () => (painterOnce ??= createPainter({ templatesDir: CARDS }));
 const line = (label, value, extra) => Object.assign({ label, kind: 'text', value }, extra || {});
 const sum = (lines, extra) => Object.assign({ title: 'zz.hitl.title', title_params: { what: 'X' }, lines }, extra || {});
 const first = (s, o) => objectPicture(s, U, Object.assign({}, OPT, o || {})).candidates[0][0].data;
@@ -131,7 +134,7 @@ test('Teilung mitten in einem Abschnitt: das Band steht auf beiden Bildern', () 
 });
 
 test('echter Maler: kurze Karte normal, 16 kurze Felder kompakt, 24 mehrere Bilder, jedes hoechstens 1280 hoch', async () => {
-  const painter = await createPainter({ templatesDir: CARDS });
+  const painter = await sharedPainter();
   const heights = [];
   const paint = async (spec) => {
     try { const o = await painter.render({ template: spec.template, theme: 'light', lang: 'de', data: spec.data }); heights.push(o.height); return { ok: true, png: 'x' }; } catch (e) { return { ok: false, reason: e.reason }; }
@@ -143,4 +146,39 @@ test('echter Maler: kurze Karte normal, 16 kurze Felder kompakt, 24 mehrere Bild
   const pick = await pickPictures(many(24), paint);
   assert.ok(pick.images && pick.images.length >= 2, JSON.stringify(pick));
   assert.ok(Math.max(...heights) <= 1280);
+});
+
+// Kontostand-Karte wie aus finance.fn_statement_card_focus: vorn das Wesentliche, dahinter die volle Karte mit detail:true
+const eurL = (label, v, extra) => Object.assign({ label, kind: 'money', value: v, currency: 'EUR' }, extra || {});
+const row = (name, detail) => ({ kind: 'raw', value: { kind: 'tpl', value: 'finance.tpl.statement_matched_row', params: { name, amount: eurL('', 500), date: { kind: 'date', value: '2026-12-05' } } }, ...(detail ? { detail: true } : {}) });
+const statementCard = () => sum([
+  eurL('finance.label.statement_new_balance', 1240), eurL('Kindergeld', 500, { label_fallback: 'Kindergeld' }), eurL('finance.label.statement_everything_else', 600, { sign: true }),
+  eurL('finance.label.statement_open_part', 38.5, { sign: true }), { kind: 'note', value: 'finance.note.statement_open_in', params: { amount: eurL('', 38.5) } },
+  { kind: 'heading', label: 'finance.label.statement_details', detail: true },
+  { kind: 'heading', label: 'finance.label.statement_matched' }, row('Kindergeld', true),
+  { kind: 'heading', label: 'finance.label.statement_other_heading' },
+  ...Array.from({ length: 20 }, () => eurL('finance.label.statement_rest_out', -550, { detail: true })),
+  { kind: 'note', value: 'finance.note.statement_lump', detail: true },
+], { title: 'finance.hitl.import_bank_export', title_params: { account: 'Girokonto' }, card_kind: 'book' });
+
+test('Einzelheiten (detail) stehen nicht auf dem Bild, ihre leeren Ueberschriften auch nicht', () => {
+  const d = first(statementCard());
+  assert.equal(d.name, 'Girokonto auf den neuesten Stand bringen?');
+  assert.deepEqual(d.sections.map((s) => [s.label, s.fields.map((f) => f.label)]), [['', ['Neuer Kontostand', 'Kindergeld', 'Alles andere', 'davon ungeklärt']]]);
+  assert.equal(d.notes.length, 1);
+  assert.match(d.notes[0].text, /38,50\s€ mehr/);
+});
+
+test('echter Maler: die Kontostand-Karte ist ein Bild, egal wie viele Einzelheiten es gibt', async () => {
+  const painter = await sharedPainter();
+  const paint = async (spec) => {
+    try {
+      const o = await painter.render({ template: spec.template, theme: 'light', lang: 'de', data: spec.data });
+      if (process.env.CARDS_OUT) fs.writeFileSync(path.join(process.env.CARDS_OUT, 'statement_card.png'), o.png);
+      return { ok: true, png: 'x' };
+    } catch (e) { return { ok: false, reason: e.reason }; }
+  };
+  const pick = await pickPictures(objectPicture(statementCard(), U, OPT).candidates, paint);
+  assert.equal(pick.images.length, 1);
+  assert.equal(pick.candidate, 0);
 });

@@ -239,19 +239,25 @@
 <p><strong>Auszug schicken.</strong> Im Online-Banking das Postfach bzw. die Dokumente öffnen, den Kontoauszug des letzten Monats als PDF herunterladen und an den Bot schicken. Bietet deine Bank keinen PDF-Auszug an, schickst du stattdessen die Umsatz-Datei aus der Banking-App (siehe <a href="#csv-export-statt-kontoauszug-trade-republic-n26-bitvavo">CSV-Export statt Kontoauszug</a>). Eine Datei je Konto; die nächste erst, wenn du die Karte bestätigt hast.</p>
 </li>
 <li>
-<p><strong>Eine Karte prüfen.</strong> Der Bot zeigt dir alles auf einer Karte:</p>
+<p><strong>Eine kurze Karte prüfen.</strong> Der Bot fragt zum Beispiel: „Girokonto auf den neuesten Stand bringen?“ Auf dem Bild steht nur das Wichtigste:</p>
 <ul>
-<li>welche geplanten Zahlungen gekommen sind (Miete, Gehalt, Kreditrate, Sparrate …), mit dem tatsächlichen Betrag;</li>
+<li>der neue Kontostand;</li>
+<li>welche geplanten Zahlungen gekommen sind (Miete, Gehalt, Kreditrate, Sparrate …). Bis zu drei stehen einzeln da, bei mehr nennt die Karte Anzahl und Summe;</li>
+<li>„Alles andere“: Supermarkt, Tanken und was sonst keine geplante Zahlung ist, als eine Summe;</li>
+<li>„davon noch unterwegs“: Kartenzahlungen, die im Kontostand schon abgezogen sind, aber noch nicht in der Datei stehen;</li>
+<li>„davon ungeklärt“: nur der Teil, für den der Bot wirklich keinen Grund findet. Ist nichts offen, steht davon auch nichts da.</li>
+</ul>
+<p>Dazu kommt, was von der Regel abweicht:</p>
+<ul>
 <li>was sich geändert hat (z. B. Strom 92 € statt 85 €; beim zweiten gleichen Betrag passt er den Plan an);</li>
 <li>ob eine Zahlung mehrere geplante enthält: Kommen Gehalt und Weihnachtsgeld in einer Überweisung, hakt er beide ab (siehe <a href="#mehrere-zahlungen-auf-einmal">unten</a>);</li>
 <li>was <strong>nicht</strong> im Auszug stand (das wird für diesen Monat übersprungen; was schon vor dem Auszug fällig war, steht getrennt); fehlt ein neuer Dauerauftrag oder Sparplan, der noch nie gelaufen ist, fragt die Karte einmal, ob er schon bei deiner Bank eingerichtet ist;</li>
-<li>Lastschriften, die er noch nicht kennt;</li>
-<li>den Rest als <strong>eine</strong> Summe „Alltagsausgaben&quot; (Supermarkt, Tanken, Kleinkram). Gibt es nur nicht zugeordnete Eingänge, heißt er „Ungeklärter Eingang&quot;. Gibt es beides, nennt die Karte beide Summen: Der Rest ist dann ihr Saldo, keine einzelne Zahlung. Erklärt der Auszug den Betrag gar nicht, heißt er „Ungeklärter Abgang&quot;; steckt darin auch eine nicht gebuchte Zahlung, heißt er „Rest&quot; und die Karte nennt die Teile.</li>
+<li>Lastschriften, die er noch nicht kennt.</li>
 </ul>
-<p>Ein Tipp auf „Buchen“, fertig.</p>
+<p>Der Knopf <strong>Details zeigen</strong> bringt jede einzelne Zeile als Text. Ein Tipp auf „Buchen“, fertig.</p>
 </li>
 <li>
-<p><strong>Vorschau.</strong> Danach sagt dir der Bot, ob das Geld auf dem Konto bis zum nächsten Geldeingang reicht. Wird es knapp, schlägt er eine Umbuchung vor: wie viel, bis wann und von welchem Konto.</p>
+<p><strong>Eine kurze Antwort.</strong> Danach sagt dir der Bot in höchstens zwei Sätzen, dass das Konto stimmt und ob das Geld voraussichtlich bis zum nächsten Geldeingang reicht. Wird es knapp, schlägt er eine Umbuchung vor: wie viel, bis wann und von welchem Konto. Ist noch etwas zu klären, stellt er dazu eine Frage.</p>
 </li>
 </ol>
 <h2 id="woran-der-bot-das-konto-erkennt">Woran der Bot das Konto erkennt</h2>
@@ -274,7 +280,7 @@
 <h2 id="neue-regelmäßige-zahlungen-übernehmen">Neue regelmäßige Zahlungen übernehmen</h2>
 <p>Fehlen dir noch Daueraufträge, frag „welche Daueraufträge fehlen noch?“ und schick dazu den Auszug, gern auch zwei oder drei Monate. Schickst du den Auszug eines Monats, der schon geprüft ist, sucht der Buchhalter von selbst. Gebucht wird dabei nichts. Die erkannten regelmäßigen Zahlungen, die noch nicht erfasst sind (Gehalt, Miete, Abo, Lastschrift), kommen ab zwei als Liste in einem Bild, ein einzelner Vorschlag als eigene Nachricht. Die Knöpfe und wie das genau läuft, stehen beim <a href="buchhalter.html">Buchhalter</a>.</p>
 <h2 id="überträge-zwischen-deinen-konten">Überträge zwischen deinen Konten</h2>
-<p>Steht als Gegenkonto die IBAN eines deiner eigenen Konten, bucht der Bot einen <strong>Übertrag</strong>: Das Geld verschwindet nicht als Ausgabe, sondern kommt beim anderen Konto an. Es ist egal, welchen Auszug du zuerst schickst. Der zweite erkennt den Übertrag wieder und bucht ihn nicht noch einmal. Nach der Buchung nennt dir der Bot jeden erkannten Übertrag mit Gegenkonto, Betrag und Gebühr.</p>
+<p>Steht als Gegenkonto die IBAN eines deiner eigenen Konten, bucht der Bot einen <strong>Übertrag</strong>: Das Geld verschwindet nicht als Ausgabe, sondern kommt beim anderen Konto an. Es ist egal, welchen Auszug du zuerst schickst. Der zweite erkennt den Übertrag wieder und bucht ihn nicht noch einmal. Jeden erkannten Übertrag mit Gegenkonto, Betrag und Gebühr findest du auf der Karte, bei mehreren unter „Details zeigen“.</p>
 <ul>
 <li><strong>Geld unterwegs:</strong> Geht eine Überweisung am Monatsende ab und kommt erst im nächsten Monat an, zählt sie beim anderen Konto im neuen Monat. Die Karte zeigt das im Abschnitt „Unterwegs“.</li>
 <li><strong>Vor dem Eröffnungstag:</strong> Liegt eine Überweisung vor dem Tag, ab dem das andere Konto im Bot geführt wird, steckt das Geld dort schon im Startbetrag. Der Bot bucht sie dann nur auf dem Konto dieses Auszugs, und die Karte sagt warum. Im Chat lehnt er so eine Umbuchung ab und erklärt den nächsten Schritt.</li>
@@ -290,7 +296,7 @@
 <li><strong>Rücklastschrift:</strong> Geht eine regelmäßige Zahlung ab und kommt höchstens 14 Tage später zurück, bucht der Bot nichts, und die Zahlung bleibt offen. So lange zieht die Vorschau sie weiter ab. Bucht die Bank sie danach noch einmal ab, erkennt er sie, auch im nächsten Auszug. Kommt sie erst später und mit einem anderen Betrag, zum Beispiel samt Gebühr, rät er nicht: Tippe auf „Anpassen“ und schreib zum Beispiel „Die 808,50 vom 8. ist die geplatzte Miete“. Nach 60 Tagen ohne neue Abbuchung gilt der Termin als erledigt. Ist die Zahlung schon gebucht, sagt dir die Karte, dass du zuerst die Buchung stornieren und den Auszug dann neu einlesen sollst. Danach steht sie wieder als offen da. Kommen mehrere gleich hohe Zahlungen infrage, entscheidet das Mandat, das die Bank nennt. Ein Name im Text entscheidet nur, wenn die Abbuchungen auf demselben Auszug stehen, denn den Text früherer Abbuchungen merkt sich der Bot nicht. Bleibt es offen, nennt die Karte alle, und sie gelten weiter als bezahlt. Weißt du, welche es war, und ist sie schon gebucht, dann lass sie stornieren und lies den Auszug neu ein, bevor du bestätigst. Nur wenn genauso viele Beträge zurückkamen, wie Zahlungen infrage kommen, gelten alle als zurückgegeben.</li>
 <li><strong>Abweichungen:</strong> Bleibt eine Abweichung übrig und gibt es eine Buchung mit genau diesem Betrag, nennt der Bot sie und schlägt den nächsten Schritt vor. Gebucht wird dabei nichts ohne deine Karte.</li>
 <li><strong>Zurücknehmen:</strong> Falsches Konto erwischt? „Nimm den letzten Kontoauszug von Giro zurück&quot; macht den letzten Monats-Check dieses Kontos rückgängig. Buchungen, deren Datum er dabei an den Auszug angepasst hatte, bekommen ihr altes Datum zurück. Nur eine dabei gespeicherte IBAN des Kontos und ein angepasster Planbetrag bleiben stehen. Den Planbetrag ändert der Bot auf Zuruf wieder.</li>
-<li><strong>Größere Ausgaben zeigt die Karte einzeln.</strong> Ab 100 € steht jede Ausgabe, die keine regelmäßige Zahlung ist, mit einem Vorschlag da: ab 250 € „Sonderausgabe“, darunter „Alltag“. Bei mehr als acht nennt die Karte die acht größten und die Anzahl der übrigen. Passt etwas nicht, schreibst du nach dem Buchen z. B. „Die Werkstatt war eine Sonderausgabe.“ Das geht auch Monate später. Gebucht wird weiter nur eine Summe.</li>
+<li><strong>Größere Ausgaben stehen einzeln unter „Details zeigen“.</strong> Ab 100 € steht dort jede Ausgabe, die keine regelmäßige Zahlung ist, mit einem Vorschlag da: ab 250 € „Sonderausgabe“, darunter „Alltag“. Bei mehr als acht nennt die Karte die acht größten und die Anzahl der übrigen. Passt etwas nicht, schreibst du nach dem Buchen z. B. „Die Werkstatt war eine Sonderausgabe.“ Das geht auch Monate später. Gebucht wird weiter nur eine Summe.</li>
 <li><strong>Nur größere Ausgaben werden einzeln gespeichert.</strong> Zu Ausgaben ab 100 €, die keine regelmäßige Zahlung sind, merkt sich der Bot Empfänger, Datum, Betrag und ob sie Alltag oder Sonderausgabe sind. Kleinere stecken nur in der Summe. Fragst du später danach oder änderst du etwas, liest das Sprachmodell diese Einträge mit. Nimmst du den Auszug zurück, löscht der Bot sie.</li>
 </ul>
 <h2 id="was-der-finanzberater-daraus-macht">Was der Finanzberater daraus macht</h2>
@@ -304,11 +310,11 @@
 <p>Manche Banken bieten statt eines Monats-PDFs einen Umsatz-Export als CSV-Datei an, heute Trade Republic, N26 und die Krypto-Börse Bitvavo. Für so ein Konto lautet die Erinnerung anders:</p>
 <ol>
 <li>In der App den Transaktions-Export für dieses Jahr erstellen und die CSV-Datei an den Bot schicken.</li>
-<li>Dazu den Kontostand nennen, den die App <strong>gerade</strong> zeigt, z. B. „laut App 1.234,56 €&quot;. Der Export enthält keinen Kontostand. Ohne deine Zahl macht der Bot keine Karte; er rechnet sich nie selbst einen Stand aus. Schickst du die Datei ohne Text, fragt er danach.</li>
+<li>Dazu den Kontostand nennen, den deine Banking-App <strong>gerade</strong> zeigt, z. B. „Kontostand 1.234,56 €“. Der Export enthält keinen Kontostand. Ohne deine Zahl macht der Bot keine Karte; er rechnet sich nie selbst einen Stand aus. Schickst du die Datei ohne Text, fragt er danach.</li>
 </ol>
 <p><strong>Welches Konto?</strong> Nennst du keins, nimmt der Bot das Konto der Bank, von der die Datei stammt. Gibt es davon mehrere, fragt er. Nennst du ein Konto einer anderen Bank, bucht er nichts und fragt nach. Ist bei einem Konto die Bank falsch eingetragen, sag es ihm, dann korrigiert er sie.</p>
 <p>Die Datei liest ein fester Leser im Bot, kein Sprachmodell. Sie geht also nicht an einen KI-Anbieter. Der Monats-Check umfasst die Tage nach dem zuletzt bestätigten Stand bis gestern. Umsätze von heute zählen erst beim nächsten Mal.</p>
-<p><strong>Vorgemerkte Kartenzahlungen</strong> zieht die App schon vom angezeigten Stand ab, der Export enthält sie aber erst nach der Buchung. Der Unterschied zählt diesmal zum Rest, die Karte nennt ihn eigens. Ein schon bestätigter Stand bleibt dabei unverändert. Beim nächsten Export taucht die Zahlung auf; die Karte sagt dann, dass sie schon im letzten Rest steckt. Passt sie zu einem Dauerauftrag oder Abo, bucht der Bot sie dort, und die Karte zeigt den Gegenbetrag als „Ausgleich vorgemerkter Zahlungen“, nicht als Eingang. Nichts zählt doppelt. Beginnt der Export erst nach dem zuletzt bestätigten Tag (z. B. „dieses Jahr&quot; im Januar), warnt die Karte stattdessen, dass Umsätze fehlen könnten. Dann lieber abbrechen und einen längeren Zeitraum exportieren.</p>
+<p><strong>Vorgemerkte Kartenzahlungen</strong> zieht die Banking-App schon vom angezeigten Stand ab, der Export enthält sie aber erst nach der Buchung. Die Karte nennt sie als „davon noch unterwegs“. Ein schon bestätigter Stand bleibt dabei unverändert. Beim nächsten Export taucht die Zahlung auf, und der Bot weiß, dass er sie schon mitgezählt hat: Als ungeklärt gilt nur, was darüber hinausgeht. Passt sie zu einem Dauerauftrag oder Abo, bucht er sie dort. Nichts zählt doppelt; die Rechnung dazu steht unter „Details zeigen“. Beginnt der Export erst nach dem zuletzt bestätigten Tag (z. B. „dieses Jahr&quot; im Januar), warnt die Karte stattdessen, dass Umsätze fehlen könnten. Dann lieber abbrechen und einen längeren Zeitraum exportieren.</p>
 <p>Bei Trade Republic zusätzlich zum normalen Ablauf:</p>
 <ul>
 <li><strong>Sparpläne mit echter Stückzahl:</strong> Der Export nennt die genaue Stückzahl jeder Ausführung. Der Bot muss sie nicht aus dem Kurs schätzen.</li>

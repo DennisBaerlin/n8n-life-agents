@@ -175,10 +175,7 @@ BEGIN
                                WHERE COALESCE(e->>'isin', 'sym:' || upper(e->>'symbol')) = v_m.pos AND (e->>'date')::date = v_m.d
                                  AND e->>'category' IS DISTINCT FROM 'CASH' AND e->>'type' IS DISTINCT FROM 'SPLIT'
                                  AND (e->>'shares')::numeric <> 0) THEN
-                SELECT CASE WHEN count(*) = 1 THEN min(k::numeric / m) END, min(k || ':' || m) INTO v_ratio, v_name
-                FROM (VALUES (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1), (8, 1), (10, 1), (15, 1), (20, 1), (25, 1), (30, 1), (50, 1),
-                             (3, 2), (4, 3), (5, 4), (5, 2)) AS q(k, m)
-                WHERE abs(v_held + v_add - v_held * k / m) <= 0.000001;
+                SELECT r[1] / r[2], r[1] || ':' || r[2] INTO v_ratio, v_name FROM finance.fn_split_ratio(v_held, v_held + v_add) r;
             END IF;
             IF v_ratio IS NULL THEN
                 v_unk := v_unk || (SELECT jsonb_agg(e || jsonb_build_object('shares_signed', NULLIF((e->>'shares_signed')::numeric, 0)) ORDER BY o)

@@ -12,6 +12,7 @@
 --   Ruecknahme: fn_void_transaction (die ganze Gruppe, stellt Kennungen wieder her).
 --   Eingabe jsonb: holding_id, kind, action_date (Pflicht, ISO oder relativ), ratio_new, ratio_old (Stuecke danach : davor; bei
 --   spin_off neue Stuecke je alte), new_isin, new_name, new_symbol, new_shares (spin_off, statt Verhaeltnis), cash_amount.
+--   depot_id statt holding_id nur bei spin_off mit new_shares (Bank-Datei: die alte Position steht nicht in der Zeile).
 --   Rueckgabe: {ok:true, transaction_id, group_id, holding_id (bei spin_off die neue Position), kind, shares_before, shares_after,
 --   avg_before, avg_after, fraction_shares (Bruchstueck danach; mit Barausgleich das verkaufte), cash_tx_id, settlement_balance,
 --   settlement_change, effective, card_lines}.
@@ -73,13 +74,15 @@ BEGIN
     END IF;
 
     SELECT * INTO v_h FROM finance.depot_holdings WHERE id = (p->>'holding_id')::int;
-    IF NOT FOUND THEN
+    IF v_kind = 'spin_off' AND NOT p ? 'holding_id' AND p ? 'depot_id' THEN   -- Bank-Datei: sie nennt die alte Position nicht
+        SELECT d.id, d.currency INTO v_h.account_id, v_h.currency FROM finance.accounts d WHERE d.id = (p->>'depot_id')::int;
+    ELSIF v_h.id IS NULL THEN
         RAISE EXCEPTION 'Holding % not found.', COALESCE(p->>'holding_id', 'null');
     END IF;
     SELECT d.settlement_account_id INTO v_settle FROM finance.accounts d WHERE d.id = v_h.account_id;
     -- Konto vor Position sperren (Grund: fn_book_stock_buy)
     PERFORM 1 FROM finance.account_balances WHERE account_id = v_settle FOR UPDATE;
-    SELECT * INTO v_h FROM finance.depot_holdings WHERE id = v_h.id FOR UPDATE;
+    IF v_h.id IS NOT NULL THEN SELECT * INTO v_h FROM finance.depot_holdings WHERE id = v_h.id FOR UPDATE; END IF;
     SELECT currency INTO v_ccy FROM finance.accounts WHERE id = v_settle;
     v_bal := finance.fn_get_balance(v_settle);
 
@@ -117,7 +120,7 @@ BEGIN
     -- Nie doppelt: gleiche Art an der Position binnen der Frist, auch bei anderem Verhaeltnis. Spaltung: an der alten Position.
     SELECT c.transaction_id, c.action_date, c.kind INTO v_prev
     FROM finance.corporate_actions c
-    WHERE CASE WHEN v_kind = 'spin_off' THEN c.kind = 'spin_off' AND c.source_holding_id = v_h.id
+    WHERE CASE WHEN v_kind = 'spin_off' THEN c.kind = 'spin_off' AND (c.source_holding_id = v_h.id OR c.holding_id = finance.fn_depot_holding_id(v_h.account_id, v_isin, NULL))
                ELSE c.holding_id = v_h.id AND c.kind <> 'spin_off'
                     AND (c.kind = v_kind OR (c.ratio_new <> c.ratio_old AND v_new <> v_old)) END
       AND abs(c.action_date - v_day) <= core.fn_config_require('finance', 'finance', 'corporate_action_repeat_days')::int
@@ -130,7 +133,7 @@ BEGIN
 
     SELECT COALESCE(sum(t.shares), 0) INTO v_before
     FROM finance.transactions t WHERE t.holding_id = v_h.id AND t.transaction_date < v_day;
-    IF v_before <= 0 THEN
+    IF v_before <= 0 AND v_h.id IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'no_shares',
             'reason', 'No units of this position are booked before ' || v_day || '. Units booked on or after that day count as already in new units, so there may be '
                    || 'nothing to change. Ask the user for the day and for the number of units the bank shows now.');
@@ -252,8 +255,10 @@ BEGIN
     IF v_kind = 'spin_off' THEN
         v_card := v_card || jsonb_build_array(
             jsonb_build_object('label', 'finance.label.corporate_new_position', 'kind', 'text', 'value', v_n.name),
-            core.fn_ui_num(v_after, 8) || jsonb_build_object('label', 'finance.label.shares_pieces'),
-            jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_spin_off_cost', 'params', jsonb_build_object('name', v_h.name)));
+            core.fn_ui_num(v_after, 8) || jsonb_build_object('label', 'finance.label.shares_pieces'));
+        IF v_h.id IS NOT NULL THEN
+            v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.corporate_spin_off_cost', 'params', jsonb_build_object('name', v_h.name));
+        END IF;
     ELSE
         IF v_isin IS NOT NULL THEN
             v_card := v_card || jsonb_build_object('label', 'finance.label.isin', 'kind', 'tpl', 'value', 'finance.tpl.change',

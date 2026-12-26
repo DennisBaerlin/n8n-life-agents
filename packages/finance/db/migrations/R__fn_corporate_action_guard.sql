@@ -120,3 +120,29 @@ BEGIN
         p_isin);
 END;
 $$;
+
+-- ============================================================
+-- fn_split_ratio (READ, IMMUTABLE) -- das uebliche Verhaeltnis hinter einer Stueck-Aenderung
+--   Eingabe: p_before, p_after (Stuecke davor und danach). Rueckgabe: ARRAY[neu, alt], NULL = keines oder mehrere passen.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_split_ratio(p_before numeric, p_after numeric)
+RETURNS numeric[] LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN count(*) = 1 AND p_before > 0 AND p_after > 0 THEN min(ARRAY[r.k, r.m]) END
+    FROM (VALUES (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1), (8, 1), (10, 1), (15, 1), (20, 1), (25, 1), (30, 1), (50, 1),
+                 (3, 2), (4, 3), (5, 4), (5, 2)) AS q(hi, lo)
+    CROSS JOIN LATERAL (VALUES (q.hi::numeric, q.lo::numeric), (q.lo::numeric, q.hi::numeric)) AS r(k, m)
+    WHERE round(p_after - p_before * r.k / r.m, 5) = 0;   -- Dateien mit 6 Nachkommastellen
+$$;
+
+-- ============================================================
+-- fn_split_since (READ) -- gab es ab diesem Tag eine Massnahme, die die Stueckzahl einer Position aendert?
+--   Fuer die geschaetzte Stueckzahl eines Sparplan-Kaufs: Tag der Zahlung und Tag des Kurses muessen beide danach liegen. Liegt die
+--   Massnahme nach der Zahlung, lehnt die Buchung ohnehin ab.
+--   Eingabe: p_depot, p_isin, p_symbol (des Sparplans), p_since (der fruehere der beiden Tage).
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_split_since(p_depot int, p_isin text, p_symbol text, p_since date)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM finance.corporate_actions c JOIN finance.depot_holdings h ON h.id = c.holding_id
+                   WHERE h.account_id = p_depot AND (upper(h.isin) = upper(p_isin) OR upper(h.symbol) = upper(p_symbol))
+                     AND c.action_date >= p_since AND (c.kind = 'write_off' OR c.ratio_new <> c.ratio_old));
+$$;

@@ -310,7 +310,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `app_history_min_days` | `14` | integer 1..365 | Ab so vielen Tagen mit festgehaltenem Vermögen zeigt die Startseite der Übersicht den Verlauf. | packages/finance/db/migrations/R__fn_app_networth_history.sql |
 | `bank_todo_nudge_days` | `7,21` | string | Nach so vielen Tagen fragt der Bot beim Bank-Zettel nach. | packages/finance/db/migrations/R__fn_advisor_review.sql<br>packages/finance/db/migrations/R__fn_bank_todos.sql |
 | `cash_tracking_declined` | `false` | boolean | Bar-Einkäufe nicht eintragen; der Bot fragt beim nächsten Bar-Einkauf kurz nach. | packages/finance/db/migrations/R__fn_cash_route.sql |
-| `corporate_action_repeat_days` | `14` | integer >= 0 | Innerhalb so vieler Tage bucht der Bot denselben Aktiensplit kein zweites Mal. | packages/finance/db/migrations/R__fn_book_corporate_action.sql |
+| `corporate_action_repeat_days` | `14` | integer >= 0 | Innerhalb so vieler Tage bucht der Bot denselben Aktiensplit kein zweites Mal. | packages/finance/db/migrations/R__fn_book_corporate_action.sql<br>packages/finance/db/migrations/R__fn_statement_corporate.sql |
 | `coverage_buffer_eur` | `250` | number >= 0 | Puffer in Euro, unter den der vorausgesagte Kontostand nicht fallen soll. | packages/finance/db/migrations/R__fn_account_outlook.sql |
 | `depot_cover_warn_pct` | `10` | number 0..100 | Ab wie viel Prozent Kursminus unter dem Ziel-Geld ein Depot gelb wird (darunter grau). | packages/finance/db/migrations/R__fn_depot_cover_state.sql |
 | `everyday_list_eur` | `100` | number >= 1 | Ab welchem Betrag eine Ausgabe aus dem Kontoauszug einzeln gespeichert und gezeigt wird | packages/finance/db/migrations/R__fn_statement_expenses.sql |

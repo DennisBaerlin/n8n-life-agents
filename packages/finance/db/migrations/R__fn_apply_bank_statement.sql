@@ -304,15 +304,15 @@ BEGIN
         SELECT COALESCE(jsonb_agg(e - 'ok'), '[]'::jsonb) INTO v_shares FROM jsonb_array_elements(v_prep->'share_changes') e WHERE (e->>'ok')::boolean;
         v_text := finance.fn_statement_write_shares(v_shares);
         IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
-        FOR v_m IN SELECT e FROM jsonb_array_elements(COALESCE(v_prep->'trades', '[]'::jsonb)) e LOOP
+        FOR v_m IN SELECT e FROM jsonb_array_elements(COALESCE(v_prep->'corporate', '[]'::jsonb) || COALESCE(v_prep->'trades', '[]'::jsonb)) WITH ORDINALITY AS x(e, o)
+                   ORDER BY (e->>'date')::date, (e->>'kind' = 'corporate_action') DESC, o LOOP   -- eine Massnahme zaehlt vor den Kaeufen ihres Tages
             v_hold := NULLIF(v_m->>'holding_id', '')::int;
             IF v_hold IS NULL AND v_m->>'kind' <> 'buy' THEN
-                SELECT h.id INTO v_hold FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id
-                WHERE d.settlement_account_id = v_acct AND d.status = 'active'
-                  AND (upper(h.isin) = v_m->>'isin' OR (v_m->>'isin' IS NULL AND h.isin IS NULL AND upper(h.symbol) = upper(v_m->>'symbol')))
-                ORDER BY h.id LIMIT 1;
+                v_hold := finance.fn_statement_holding(v_acct, v_m->>'isin', v_m->>'symbol');
             END IF;
-            IF v_m->>'kind' = 'buy' THEN
+            IF v_m->>'kind' = 'corporate_action' THEN
+                v_r := finance.fn_statement_book_corporate(v_acct, v_m);
+            ELSIF v_m->>'kind' = 'buy' THEN
                 v_r := finance.fn_book_stock_buy(jsonb_build_object('depot_id', (v_m->>'depot_id')::int,
                            'settlement_id', v_acct, 'isin', v_m->>'isin', 'symbol', v_m->>'symbol', 'name', v_m->>'name',
                            'shares', (v_m->>'shares')::numeric, 'cost_basis_total', -(v_m->>'amount')::numeric,

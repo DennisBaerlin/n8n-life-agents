@@ -4,6 +4,7 @@
 --   Paar (doubt_rows) und nie eine Bestandsuebernahme oder ein Kauf aus einem Import.
 --   ok = der Bestand reicht mit den neuen Zahlen fuer alles, was verkauft ist und was die Datei noch verkauft, und kein von Hand
 --   gerundeter Verkauf haengt an der Position (sonst bliebe ein Rest stehen). Sonst bleibt jede Stueckzahl der Position.
+--   split = ein Split nach dem Kauf hat mit der alten Zahl gerechnet: sie bleibt.
 --   Eingabe: p_account (Verrechnungskonto), p_pairs (fn_statement_trades_booked), p_lines (Zeilen, die der Monats-Check bucht).
 --   Rueckgabe: jsonb-Array {transaction_id, holding_id, name, date, old, new, estimated, ok}, Zugaenge zuerst.
 --   Tests: tests/db/finance/test_fn_statement_trades_booked.sql
@@ -35,17 +36,19 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         FROM c JOIN finance.depot_holdings h ON h.id = c.holding_id GROUP BY c.holding_id, h.name, h.shares
     )
     SELECT COALESCE(jsonb_agg(jsonb_build_object('transaction_id', c.id, 'holding_id', c.holding_id, 'name', n.name, 'date', c.d, 'old', c.old,
-               'new', c.new, 'estimated', c.est,
-               'ok', n.bestand + LEAST(COALESCE(f.net, 0), 0) >= 0
+               'new', c.new, 'estimated', c.est, 'split', x.split,
+               'ok', NOT x.split AND n.bestand + LEAST(COALESCE(f.net, 0), 0) >= 0
                      AND NOT EXISTS (SELECT 1 FROM paar s WHERE s.holding_id = c.holding_id AND s.kind = 'sell' AND abs(s.shares) <> s.bank))
                ORDER BY c.new < c.old, c.id), '[]'::jsonb)
-    FROM c JOIN n ON n.holding_id = c.holding_id LEFT JOIN f ON f.id = c.holding_id;
+    FROM c JOIN n ON n.holding_id = c.holding_id LEFT JOIN f ON f.id = c.holding_id
+    CROSS JOIN LATERAL (SELECT finance.fn_corporate_action_guard(c.holding_id, c.d) IS NOT NULL AS split) x;
 $$;
 
 -- ============================================================
 -- fn_statement_write_shares (ATOMIC WRITE) -- Stueckzahlen ersetzen bzw. beim Zuruecknehmen des Auszugs wiederherstellen
 --   Eingabe: p_changes (Eintraege aus fn_statement_replace_shares mit ok, wie in bank_statements.replaced_shares), p_undo (alt statt neu).
---   Rueckgabe: NULL = geschrieben, sonst der Grund: der Bestand fiele unter null, weil seither verkauft wurde.
+--   Rueckgabe: NULL = geschrieben, sonst der Grund: der Bestand fiele unter null, weil seither verkauft wurde, oder ein Split danach
+--   rechnet mit der Zahl.
 --   Seiteneffekte: transactions.shares und shares_estimated; Bestand und Durchschnittspreis ziehen die Trigger nach.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_write_shares(p_changes jsonb, p_undo boolean DEFAULT FALSE)
@@ -62,6 +65,10 @@ BEGIN
     IF v_name IS NOT NULL THEN
         RETURN 'The share count of "' || v_name || '" cannot be changed: shares of this position were sold since. Take back that sale first.';
     END IF;
+    SELECT finance.fn_corporate_action_guard(t.holding_id, t.transaction_date)->>'reason' INTO v_name
+    FROM jsonb_array_elements(p_changes) c JOIN finance.transactions t ON t.id = (c->>'transaction_id')::int
+    ORDER BY 1 NULLS LAST LIMIT 1;
+    IF v_name IS NOT NULL THEN RETURN v_name; END IF;
     UPDATE finance.transactions t
     SET shares = (c.e->>CASE WHEN p_undo THEN 'old' ELSE 'new' END)::numeric, shares_estimated = p_undo AND (c.e->>'estimated')::boolean
     FROM jsonb_array_elements(p_changes) c(e) WHERE t.id = (c.e->>'transaction_id')::int;

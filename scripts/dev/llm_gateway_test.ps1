@@ -538,10 +538,11 @@ try {
         'nach Werkzeug-Ergebnis'    = (Send-Q '' -Messages $toolTurn)
         'Signal nach Werkzeug'      = (Send-Q '' -Messages $signalTurn)
         'Signal mit Satz'           = (Send-Q 'q8b __mock_empty_always_signaltext__')
+        'Signal mit Abgabe'         = (Send-Q 'q8c __mock_empty_always_signalhand__')
         'stop_reason max_tokens'    = (Send-Q 'q8 __mock_empty_always_maxtokens__')
         'Antwort mit Text'          = (Send-Q 'q9') }
     $bad = @($no.Keys | Where-Object { $no[$_].Status -ne '200' -or $no[$_].Upstream -ne 1 -or $no[$_].Retries -ne 0 })
-    if ($bad.Count -eq 0) { Pass 'kein Neuversuch: anderer Workflow, ohne Kennung, nach Werkzeug-Ergebnis (auch Signal-Zeile), Signal mit Satz, max_tokens, Antwort mit Text' }
+    if ($bad.Count -eq 0) { Pass 'kein Neuversuch: anderer Workflow, ohne Kennung, nach Werkzeug-Ergebnis (auch Signal-Zeile), Signal mit Satz oder Abgabe an ein Ziel, max_tokens, Antwort mit Text' }
     else { Fail "Neuversuch zu viel: $(($bad | ForEach-Object { "$_ : $(Get-QInfo $no[$_])" }) -join ' | ')" }
 
     # (r) Messgeraet unbekanntes Werkzeug: die Attrappe ruft den Namen aus __mock_unknown_tool[<name>]__ (tests/mock_llm/server.js).

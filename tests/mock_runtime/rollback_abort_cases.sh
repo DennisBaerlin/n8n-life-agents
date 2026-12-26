@@ -76,6 +76,18 @@ ra_pinreihe() { ra_neu "n$1"; ra_zurueck; ra_pin ra_pinlauf "$1"; }
 ra_reihe einspielen-anderes-n8n "$RA_A" ra_pinreihe
 ra_neu nr; ra_zurueck; RW_ABBRUCH="$(grep -nm1 '^mv .*pre-upgrade-2.dump.gpg$' "$W/ra_erg/einspielen-anderes-n8n.punkte" | cut -d: -f1)" ra_pin ra_minute; ra_minute
 eq RA.sicherung-fehlt-doctor-raet-rueckweg "ja lifeagents rollback " "$(rw_merkzettel) $(ra_rat)"
+# Stirbt es erst nach dieser Sicherung, gilt dasselbe: `update` spielte die neueste Version ein. Chat, doctor und reconfigure nennen einen Weg.
+ra_tg() { printf '%s %s' "$(wc -l < "$RW/tg" | tr -d ' ')" "$(grep -oE 'lifeagents (update|rollback|reconfigure core)' "$RW/tg" | sort -u | tr '\n' ' ')"; }
+ra_wege() { printf '%s| %s| %s %s' "$(ra_tg)" "$(ra_rat)" "$(rw_reconf reconfigure)" "$(rw_reconf anwenden)"; }
+RA_RUECK='1 lifeagents rollback | lifeagents rollback | lifeagents rollback“ lifeagents rollback“'
+ra_neu ns; ra_zurueck; ra_pin ra_minute spaet; ra_minute
+eq RA.eigene-sicherung-dann-tot-rat "ja 2 $RA_RUECK" "$(rw_merkzettel) $(find "$RW/bk" -name '*.dump.gpg' | wc -l | tr -d ' ') $(ra_wege)"
+ra_pin ra_ankommen > "$W/ra_erg/ns"; eq RA.eigene-sicherung-dann-tot-ziel '' "$(cat "$W/ra_erg/ns")"
+# Der Merkzettel des alten Release nennt kein Programm (zwei Abbilder mit seiner Nummer): Der Vermerk kennt es noch.
+ra_doppelt() { printf '%s\n' "alias/master:x id-x $R1" >> "$RW/imgs"; echo alias/master:x > "$RW/state/core-foreign-images"; }
+ra_neu nd; ra_zurueck; ra_doppelt; ra_pin ra_minute spaet
+eq RA.merkzettel-ohne-programm-rat "ja  $RA_RUECK" "$(rw_merkzettel) $(read_env_value "$RW/state/upgrade.pending" FROM_MASTER_IMAGE) $(ra_wege)"
+ra_pin ra_ankommen > "$W/ra_erg/nd"; eq RA.merkzettel-ohne-programm-ziel '' "$(cat "$W/ra_erg/nd")"
 
 # Abbruch auch in der Erholung: je Lage, die ein Abbruch hinterlaesst, stirbt der Minuten-Lauf an jeder seiner Aktionen.
 ra_erholung() {   # ra_erholung <n> — Abbruch des Rueckwegs an Punkt n, dann der Minuten-Lauf an jedem Punkt
@@ -126,7 +138,10 @@ ra_neu direkt; ra_zurueck; ra_minute spaet; eq RA.einspielen-scheitert-daten-ble
 ra_neu altr1; ra_zurueck; RW_ALTES_R1=1 ra_minute; eq RA.altes-release-ohne-vermerk "$RA_FERTIG" "$(ra_lage)"
 # Ein neueres Update, das wirklich laeuft, schliesst den offenen Rueckweg mit ab; eins, das scheitert, nicht.
 ra_neu neuer halbweg; echo "Daten $R1" > "$RW/db"; rw_update "$R3" r3 spaet; eq RA.neueres-update-scheitert "ja Daten $R2" "$(ra_vermerk) $(cat "$RW/dbs/n8n_before_rollback/inhalt")"
+eq RA.neueres-update-scheitert-rat 'lifeagents rollback lifeagents update | lifeagents update“' "$(ra_rat)| $(rw_reconf reconfigure)"
 rw_lauf "$R3"; eq RA.neueres-update-raeumt "$R3|$R3|Daten $R3|2 | n8n=Daten $R3 | n8n an | Vermerk nein" "$(ra_lage)"
+# Fehlt dem Merkzettel das Programm, nennt doctor nur das Update: `rollback` ginge auf die Sicherung davor, also weiter zurueck als gesagt.
+ra_neu neuer_d halbweg; echo "Daten $R1" > "$RW/db"; ra_doppelt; rw_update "$R3" r3 spaet; eq RA.neueres-update-ohne-programm-rat 'lifeagents update | lifeagents update“' "$(ra_rat)| $(rw_reconf reconfigure)"
 # Dabei faellt der Strom aus: Ist die neue Version fertig, raet nichts mehr zum Rueckweg (er kostete alles seither), und der Minuten-Lauf raeumt.
 RA_NEU="$R3|$R3|Daten $R3|2 | n8n=Daten $R3 | n8n an | Vermerk nein"
 ra_neu uz halbweg; echo "Daten $R1" > "$RW/db"; RW_ABBRUCH=0 rw_update "$R3" r3; cp "$RW/punkte" "$W/ra_erg/neueres-update-raeumt.punkte"; RA_U="$(ra_punkte)"
@@ -142,7 +157,6 @@ ra_reihe neueres-update-raeumt "$RA_U" ra_neueres
 
 # Das alte Release laeuft durch, aber ein Paket oder die Workflows fehlen: nicht fertig, die Daten von davor bleiben, eine Meldung nennt den Befehl.
 RA_TEIL="$R1|$R1|Daten $R1|1 | n8n=Daten $R1 n8n_before_rollback=Daten $R2 | n8n an | Vermerk ja"
-ra_tg() { printf '%s %s' "$(wc -l < "$RW/tg" | tr -d ' ')" "$(grep -oE 'lifeagents (update|rollback)' "$RW/tg" | sort -u | tr '\n' ' ')"; }
 for f in paket schluessel; do
   ra_neu "t_$f"; ra_zurueck; ra_minute $f; ra_minute; eq "RA.unvollstaendig-$f" "$RA_TEIL 1 lifeagents rollback " "$(ra_lage) $(ra_tg)"
   : > "$RW/tg"; ra_zurueck $f; eq "RA.unvollstaendig-$f-direkt" "$RA_TEIL 0 " "$(ra_lage) $(ra_tg)"
@@ -150,6 +164,16 @@ for f in paket schluessel; do
 done
 ra_neu t_alt; ra_zurueck; RW_ALTES_R1=1 ra_minute paket; eq RA.unvollstaendig-altes-release "$RA_TEIL 1 lifeagents rollback " "$(ra_lage) $(ra_tg)"
 : > "$RW/tg"; RW_ALTES_R1=1 ra_zurueck paket; eq RA.unvollstaendig-altes-release-direkt "$RA_TEIL 0 " "$(ra_lage) $(ra_tg)"
+# `package install` holt nach, was fehlte: Dann ist der Rueckweg fertig, und nichts raet mehr zu `rollback`. Echtes pkg_install_one, seine Stufen sind Attrappen.
+ra_paket() {   # ra_paket <paket> — wie im Terminal
+  rw_bash "$(cat "$RW/VERSION")" - ". \"\$LIB_DIR/pkg_lifecycle.sh\"; for f in _pkg_gate_install _pkg_resolve_env _pkg_psql_scalar _pkg_set_status register_package apply_schema _pkg_provision_roles lifeagents_env_file \\
+      provision_role_password _pkg_secrets_wizard _pkg_settings_from_env inject_package_credentials _pkg_apply_settings; do eval \"\$f() { :; }\"; done; N8N_API_KEY=x; pkg_cmd_install $1"
+}
+ra_neu t_nach; ra_zurueck; ra_minute paket; ra_paket career; eq RA.anderes-paket-nachgeholt-bleibt-offen "$RA_TEIL lifeagents rollback " "$(ra_lage) $(ra_rat)"
+echo aus > "$RW/n8n"; ra_paket finance; echo an > "$RW/n8n"; eq RA.paket-nachgeholt-n8n-aus-bleibt-offen "$RA_TEIL" "$(ra_lage)"
+LIFEAGENTS_UPDATE_LOCK_HELD=1 ra_paket finance; eq RA.paket-im-laufenden-update-bleibt-offen "$RA_TEIL" "$(ra_lage)"
+ra_paket finance; eq RA.paket-nachgeholt-fertig "$RA_FERTIG " "$(ra_lage) $(ra_rat)"
+ra_neu t_nach2; ra_zurueck; ra_minute schluessel; ra_paket finance; eq RA.workflows-fehlen-paket-hilft-nicht "$RA_TEIL" "$(ra_lage)"
 # Der Helfer des Wechsels startet nicht: Die Daten sind schon getauscht, also darf nichts "nichts geaendert" sagen.
 ra_neu t_helfer; RW_HELFER=tot ra_zurueck; eq RA.helfer-startet-nicht "$R2|$R1|Daten $R1|1 | n8n=Daten $R1 n8n_before_rollback=Daten $R2 | n8n an | Vermerk ja" "$(ra_lage)"
 rw_sagt RA.helfer-startet-nicht-satz 'Der Helfer für den master-Wechsel ließ sich nicht starten'
@@ -194,7 +218,12 @@ ra_neu e_helfer; RW_HELFER=zurueck ra_zurueck; ra_minute; ra_minute; eq RA.rueck
 rw_neu p_held; rw_update "$R2" r2 held; : > "$RW/tg"; ra_zurueck; ra_minute
 eq RA.nur-programm "$R1|$R1|Daten $R1|0 | n8n=Daten $R1 | n8n an | Vermerk nein" "$(ra_lage)"
 eq RA.nur-programm-meldung '1 1' "$(wc -l < "$RW/tg" | tr -d ' ') $(grep -c 'Deine Daten sind geblieben, wie sie waren' "$RW/tg")"
-rw_neu p_teil; rw_update "$R2" r2 held; : > "$RW/tg"; ra_zurueck; ra_minute paket; eq RA.nur-programm-unvollstaendig "$R1|$R1|Daten $R1|0 an 1 lifeagents update " "$(rw_stand) $(cat "$RW/n8n") $(ra_tg)"
+rw_neu p_teil; rw_update "$R2" r2 held; : > "$RW/tg"; ra_zurueck; ra_minute paket; eq RA.nur-programm-unvollstaendig "$R1|$R1|Daten $R1|0 an 1 lifeagents reconfigure core " "$(rw_stand) $(cat "$RW/n8n") $(ra_tg)"
+# Der Befehl laeuft hier wirklich und bringt es zu Ende: ohne ein neueres Release, mit den Daten, wie sie sind.
+for f in paket spaet n8n held; do
+  rw_neu "pr_$f"; rw_update "$R2" r2 held; : > "$RW/tg"; ra_zurueck; ra_minute $f; v="$(ra_tg)$(rw_reconf reconfigure) $(rw_reconf anwenden)"; rw_lauf "$(cat "$RW/VERSION")"
+  eq "RA.nur-programm-$f-dann-reconfigure" "1 lifeagents reconfigure core gefragt angewendet $R1|$R1|Daten $R1|0 ok an nein" "$v $(rw_stand) $(rw_erg status) $(cat "$RW/n8n") $(rw_merkzettel)"
+done
 rw_neu p_helfer; rw_update "$R2" r2 held; : > "$RW/tg"; RW_HELFER=zurueck ra_zurueck; ra_minute; eq RA.nur-programm-startet-nicht "$R2|$R1|Daten $R1|0 an 1 lifeagents rollback  nein" "$(rw_stand) $(cat "$RW/n8n") $(ra_tg) $(ra_vermerk)"
 rw_neu p_glatt; rw_update "$R2" r2 held; rm -rf "$W/ra_pbasis"; mv "$RW" "$W/ra_pbasis"; RW="$W/ra_pbasis"; find "$RW" -type f -exec sed -i "s|/rw_p_glatt/|/ra_pbasis/|g" {} +
 ra_neu pz pbasis; RW_ABBRUCH=0 ra_zurueck; cp "$RW/punkte" "$W/ra_erg/nur-programm.punkte"; RA_P="$(ra_punkte)"

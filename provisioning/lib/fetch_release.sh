@@ -248,7 +248,7 @@ installed_release_guard() {
   # shellcheck source=upgrade_guard.sh
   declare -F upgrade_open_to >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
   have="$(_upg_installed_release)"
-  if [ "$(_upg_rollback_src)" = "$RB_NOTE" ]; then cmd=rollback
+  if rollback_open; then cmd=rollback
   elif [ -f "$UPGRADE_MARKER" ]; then cmd=update
   elif [ -f "$RB_NOTE" ] && ! _rb_stale; then cmd=rollback
   elif [ -n "$have" ] && run="$(rt_master_release_tag)"; then

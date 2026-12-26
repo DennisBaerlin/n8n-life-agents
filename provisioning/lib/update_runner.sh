@@ -533,7 +533,7 @@ _ur_menu_refresh() {
 _ur_swap_tell() {
   if [ "$1" != rollback ]; then _rb_tell update.unfinished "$2"
   elif [ -n "$(_rb_get KEEP_DB)" ]; then _rb_tell update.rollback.half "$2"; _rb_set TOLD 1 || true
-  elif _upg_is_release "$2" rt_master_release_tag; then _rb_tell update.unfinished "$2"
+  elif _upg_is_release "$2" rt_master_release_tag; then _rb_tell update.rollback.program_half "$2"   # `update` braechte die neueste Version
   else _rb_tell update.rollback.undone "$2"; fi
 }
 

@@ -137,7 +137,7 @@ Sagst du Ja, baut er deine Daten zuerst neben den jetzigen auf. Dein Assistent l
 
 Ist das Programm der vorherigen Version nicht mehr da, hält der Befehl an und ändert nichts. Setze das Update dann mit `lifeagents update` fort.
 
-**Wird der Rückweg unterbrochen**, zum Beispiel durch einen Stromausfall, geht nichts verloren. Dein Assistent räumt in den nächsten Minuten selbst auf, startet wieder und schreibt dir, wie weit er kam. Meist genügt es, `lifeagents rollback` noch einmal einzugeben.
+**Wird der Rückweg unterbrochen**, zum Beispiel durch einen Stromausfall, geht nichts verloren. Dein Assistent räumt in den nächsten Minuten selbst auf, startet wieder und schreibt dir, wie weit er kam. Meist genügt es, `lifeagents rollback` noch einmal einzugeben. Nennt die Nachricht stattdessen `lifeagents reconfigure core`, gib das ein und wähle „Unverändert neu anwenden“: Deine Daten bleiben dabei, wie sie sind.
 
 Bis der Rückweg geklappt hat, bleiben deine Daten von vorher aufgehoben. Hat alles geklappt, werden sie gelöscht: Was nach der Sicherung dazukam, ist dann endgültig weg.
 

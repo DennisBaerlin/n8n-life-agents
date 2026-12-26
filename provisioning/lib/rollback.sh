@@ -108,6 +108,12 @@ _rb_stale() {
   return 1
 }
 
+# rollback_open — 0, wenn die Daten zurueck sind und `rollback` der naechste Schritt ist: eine Frage fuer doctor und `reconfigure core`. Ein
+#   Merkzettel aendert das nur, wenn schon eine neuere Version an den Daten arbeitet; das alte Release schreibt beim Einspielen selbst einen.
+rollback_open() {
+  [ -n "$(_rb_get KEEP_DB)" ] && ! _rb_stale && ! upgrade_open_to "$(_rb_get FROM_RELEASE)" >/dev/null
+}
+
 # _rb_recover [quiet] — nach einem Abbruch (Strom, Strg-C) aus Vermerk und Kennungen den Stand bestimmen und aufraeumen. RB_STATE:
 #   none    nichts offen
 #   undone  Versuch vor dem Tausch abgebrochen: die Daten sind, wie sie waren, n8n laeuft wieder
@@ -226,13 +232,25 @@ _rb_tell() { notify_owner_telegram "$(rollback_text "$1" "$2")" || note "Owner k
 
 # rollback_finish — nach einem fertigen Lauf (upgrade_finish, auch ein neueres Update): Laeuft n8n mit dem Release des laufenden master, geht
 #   die beiseitegelegte Datenbank samt Vermerk. DONE zuerst: Stirbt es beim Loeschen, raeumt die naechste Erholung weiter. Fehlt ein Paket
-#   oder fehlen die Workflows (provision.sh, status=partial), ist der Rueckweg nicht fertig.
+#   oder fehlen die Workflows (provision.sh, status=partial), ist der Rueckweg nicht fertig; MISSING merkt sich die Pakete.
 rollback_finish() {
-  [ -n "$(_rb_get KEEP_DB)" ] && [ -z "${FAILED_PACKAGES:-}" ] && [ "${_DEPLOY_SKIPPED:-0}" != 1 ] || return 0
-  _upg_is_release "${RELEASE_TAG:-}" rt_master_release_tag || return 0
+  [ -n "$(_rb_get KEEP_DB)" ] && _upg_is_release "${RELEASE_TAG:-}" rt_master_release_tag || return 0
+  if [ -n "${FAILED_PACKAGES:-}" ] || [ "${_DEPLOY_SKIPPED:-0}" = 1 ]; then _rb_set MISSING "${FAILED_PACKAGES:-}" || true; return 0; fi
   wait_n8n_health 60 || { warn "n8n meldet sich noch nicht bereit — die Daten von vor dem Rückweg bleiben deshalb aufgehoben."; return 0; }
   if _rb_set DONE 1 && _rb_drop "$(_rb_get KEEP_DB)" "$(_rb_get KEEP_OID)"; then rm -f "$RB_NOTE"; fi
   return 0
+}
+
+# rollback_package_done <anzeigename> — pkg_install_one: `package install` hat ein Paket nachgeholt. War es das letzte, das dem Rueckweg fehlte,
+#   ist er fertig; ein weiteres `rollback` naehme nur noch alles seither mit. Ein ganzer Lauf (haelt die Sperre) entscheidet an seinem Ende selbst.
+rollback_package_done() {
+  local left
+  [ -n "$(_rb_get MISSING)" ] && [ "${LIFEAGENTS_UPDATE_LOCK_HELD:-0}" != 1 ] && update_lock_acquire 30 || return 0
+  if [ -e "$UPGRADE_MARKER" ] || [ -n "$(_rb_get TRY_DB)" ]; then return 0; fi
+  left=", $(_rb_get MISSING), "; left="${left/", $1, "/, }"; left="${left#, }"; left="${left%, }"
+  if [ -n "$left" ]; then _rb_set MISSING "$left" || true; return 0; fi
+  RELEASE_TAG="$(_upg_installed_release)" rollback_finish
+  [ -f "$RB_NOTE" ] || ok "Damit ist auch der Rückweg auf die vorige Version fertig."
 }
 
 # _upg_carry_backup_keys <bisherige-db> — die hergestellte Datenbank (N8N_DB_NAME des Aufrufs) traegt die Schluessel-Zeilen von VOR dem

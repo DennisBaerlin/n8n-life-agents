@@ -1585,7 +1585,7 @@ CREATE TABLE IF NOT EXISTS finance.recurring_payment_skips (
 -- Nicht ableitbar: nachgetragene Abgleiche (V047) kennen ihre Skips nicht, reconciliations.skipped ist also kein Beleg fuer das Gegenteil.
 ALTER TABLE finance.recurring_payment_skips ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT FALSE;
 COMMENT ON COLUMN finance.recurring_payment_skips.paused IS
-    'true = der Termin fiel wegen einer Pause aus (fn_resume_recurring_chain), die Zahlung fand nicht statt; false = beim Abgleich als im bestaetigten Stand enthalten uebersprungen.';
+    'true = der Termin fiel wegen einer Pause aus (fn_resume_recurring_chain), die Zahlung fand nicht statt; false = beim Abgleich als im bestaetigten Stand enthalten uebersprungen, oder schon unter dem Glied davor bezahlt (fn_set_insurance).';
 
 -- ============================================================
 -- RECURRING PAYMENT KEYS (Monats-Check)
@@ -2018,6 +2018,10 @@ ALTER TABLE finance.insurances ADD COLUMN IF NOT EXISTS insurance_type text;
 ALTER TABLE finance.insurances ADD COLUMN IF NOT EXISTS beneficiary text;
 ALTER TABLE finance.insurances ADD COLUMN IF NOT EXISTS coverage_amount numeric(14,2);
 ALTER TABLE finance.insurances ADD COLUMN IF NOT EXISTS claim_deadline_hours int;
+-- Nicht ableitbar: ein genannter Beginn kann derselbe Tag sein wie die erste Abbuchung. Bestand FALSE = gilt als genannt (nicht gespeichert).
+ALTER TABLE finance.insurances ADD COLUMN IF NOT EXISTS valid_from_defaulted boolean NOT NULL DEFAULT FALSE;
+COMMENT ON COLUMN finance.insurances.valid_from_defaulted IS
+    'true = kein Vertragsbeginn genannt, valid_from ist die erste Abbuchung (ohne Beitrag: der Anlagetag); eine Kuendigung davor zieht ihn auf heute (fn_set_insurance).';
 DO $$ BEGIN
     ALTER TABLE finance.insurances DROP CONSTRAINT IF EXISTS finance_insurances_type_chk;
     ALTER TABLE finance.insurances ADD CONSTRAINT finance_insurances_type_chk

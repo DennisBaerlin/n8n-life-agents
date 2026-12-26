@@ -18,7 +18,8 @@
 --       (fn_set_recurring_chain_end ueber alle Glieder).
 --     - status in ('cancelled','expired') -> Kette endet zum Kuendigungsdatum (Fallback bisheriges Ende / heute); 'paused'
 --       nur, wenn dieses Datum erreicht ist -- eine Kuendigung zum kuenftigen Vertragsende laesst die Beitraege bis dahin
---       laufen; liegt es vor dem Beginn des naechsten Glieds, beginnt dieses heute (der Schutz gilt bis dahin).
+--       laufen; liegt es vor dem Beginn des naechsten Glieds, beginnt dieses heute (der Schutz gilt bis dahin). Ebenso der Vertrag, wenn
+--       sein kuenftiger Beginn nie genannt war (valid_from_defaulted: nur die erste Abbuchung); vor einem genannten -> {ok:false}.
 --       status='active' -> der Beitrag laeuft wieder (fn_resume_owned_chain), dann gilt der Rest des Aufrufs. Mit einem
 --       neuen Tag im Monats-Rhythmus entsteht das Glied gleich mit ihm (fn_resume_recurring_terms, wie fn_set_loan): sonst
 --       bekaeme ein Monat zwei Beitraege. effective_from an einem anderen Tag als heute -> code resumes_today.
@@ -63,6 +64,7 @@ DECLARE
     v_added    BOOLEAN := false;
     v_tgt      JSONB;
     v_resume   JSONB;
+    v_next     RECORD;     -- Glied, das nach dem genannten Ende begaenne, mit seinem ersten Termin (next_due)
     v_new_dom  SMALLINT;   -- neuer Abbuchungstag beim Fortsetzen
 BEGIN
     -- relative Datumsangaben ("in 1 month") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
@@ -209,6 +211,10 @@ BEGIN
     END IF;
 
     -- Korrigierbar: Kuendigungs-/Enddatum darf nicht vor dem Vertragsbeginn liegen.
+    -- War keiner genannt, steht dort die kuenftige erste Abbuchung: die Police laeuft schon, ihr Beginn wird heute.
+    IF v_ins.valid_from_defaulted AND v_valid_to >= v_today AND v_valid_to < v_ins.valid_from THEN
+        v_ins.valid_from := v_today;
+    END IF;
     IF v_valid_to IS NOT NULL AND v_valid_to < v_ins.valid_from THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'valid_to (' || v_valid_to || ') must not be before the policy start valid_from (' || v_ins.valid_from || ').',
@@ -249,6 +255,7 @@ BEGIN
         insurance_company     = COALESCE(NULLIF(p->>'insurance_company', ''), insurance_company),
         policy_number         = COALESCE(NULLIF(p->>'policy_number', ''), policy_number),
         policyholder_person_id = COALESCE(NULLIF(p->>'policyholder_person_id', ''), policyholder_person_id),  -- Slug; leer=unveraendert
+        valid_from            = v_ins.valid_from,
         status                = COALESCE(v_status, status),
         notes                 = COALESCE(NULLIF(p->>'notes', ''), notes),
         -- Nachlass-Felder (leer=unveraendert; type-CHECK = Backstop)
@@ -270,14 +277,25 @@ BEGIN
         IF v_end IS NOT NULL THEN
             -- Ende vor dem naechsten Glied, und heute gilt keines (nach dem Fortsetzen beginnt es erst im neuen Monat): der Schutz laeuft bis
             -- dahin. Das Glied beginnt dann heute, sonst waere es leer und das genannte Ende verloren. Faellig wird vorher nichts: der Anker
-            -- rueckt auf seinen ersten Termin (ohne Blick auf ein frueher genanntes Ende, anders als fn_recurring_starts_on).
+            -- rueckt auf seinen ersten Termin (ohne Blick auf ein frueher genanntes Ende, anders als fn_recurring_starts_on). Steht der
+            -- Abbuchungstag nur im Anker und ist jener Monat zu kurz fuer ihn (31. -> 28.), bleibt der Anker, und die Termine davor, schon
+            -- unter dem Glied davor bezahlt, sind uebersprungen.
             IF v_end > v_today AND v_ins.valid_from <= v_today AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r
                    WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_head)) AND r.valid_from <= v_today AND (r.valid_to IS NULL OR r.valid_to > v_today)) THEN
-                UPDATE finance.recurring_payments r SET valid_from = v_today, first_payment_date = COALESCE((
-                           SELECT min(o.d) FROM finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month,
-                               r.schedule_days_of_month, r.valid_from, (GREATEST(r.valid_from, r.first_payment_date) + 2 * r.schedule_interval * ('1 ' || r.schedule_unit)::interval)::date + 31) o(d)),
-                           r.first_payment_date)
+                SELECT r.*, COALESCE(o.d, r.first_payment_date) AS next_due INTO v_next
+                  FROM finance.recurring_payments r CROSS JOIN LATERAL (
+                       SELECT min(x.d) AS d FROM finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month,
+                           r.schedule_days_of_month, r.valid_from, (GREATEST(r.valid_from, r.first_payment_date) + 2 * r.schedule_interval * ('1 ' || r.schedule_unit)::interval)::date + 31) x(d)) o
                  WHERE r.id = finance.fn_recurring_current(v_head, v_today) AND r.valid_from >= v_end AND (r.valid_to IS NULL OR r.valid_to > r.valid_from);
+                IF (v_next.schedule_unit = 'year' OR (v_next.schedule_unit = 'month' AND v_next.schedule_day_of_month IS NULL AND v_next.schedule_days_of_month IS NULL))
+                   AND extract(day FROM v_next.next_due) <> extract(day FROM v_next.first_payment_date) THEN
+                    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)
+                    SELECT v_next.id, o.d FROM finance.fn_schedule_occurrences(v_next.first_payment_date, v_next.schedule_interval, v_next.schedule_unit,
+                               v_next.schedule_day_of_month, v_next.schedule_days_of_month, v_today, v_next.valid_from - 1) o(d)
+                    ON CONFLICT DO NOTHING;
+                    v_next.next_due := v_next.first_payment_date;
+                END IF;
+                UPDATE finance.recurring_payments SET valid_from = v_today, first_payment_date = v_next.next_due WHERE id = v_next.id;
             END IF;
             IF v_status IN ('cancelled', 'expired') AND v_end <= v_today THEN
                 UPDATE finance.recurring_payments SET status = 'paused'

@@ -154,4 +154,70 @@ BEGIN
   RAISE NOTICE 'PASS active_insurances [Ende vor der naechsten Abbuchung]';
 END $$;
 
+-- Ende vor der ersten Abbuchung. Beginn nicht genannt (dann steht dort die erste Abbuchung): der Schutz laeuft ab heute bis zum genannten Tag.
+-- Ein genannter Beginn bleibt, ein Ende davor ist abgelehnt; so auch auf dem Weg ueber die Karte (Probelauf, dann derselbe Aufruf mit
+-- effective). Nichts wird vorher faellig, und wieder aktiv kommt die erste Abbuchung am alten Tag.
+DO $$
+DECLARE v_a INT; i INT; k TEXT; T DATE := core.fn_today(); r JSONB; p JSONB; v_ok BOOLEAN;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__vaib_acct__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH k IN ARRAY ARRAY['gekuendigt', 'nur Ende', 'ueber die Karte', 'ohne Datum', 'gestern', 'genannt', 'genannt ueber die Karte'] LOOP
+    p := jsonb_build_object('name', '__vaib_' || k, 'premium_amount', '20', 'schedule_unit', 'month', 'first_payment_date', T + 40, 'debit_account_id', v_a,
+           'valid_from', CASE WHEN k LIKE 'genannt%' THEN (T + 40)::text ELSE '' END);
+    IF k LIKE '%Karte' THEN p := p || (core.fn_dry_run('finance.fn_create_insurance(jsonb)'::regprocedure, p)->'effective'); END IF;
+    i := (finance.fn_create_insurance(p)->>'insurance_id')::int;
+    v_ok := k NOT LIKE 'genannt%' AND k <> 'gestern';
+    r := finance.fn_set_insurance(jsonb_build_object('insurance_id', i) || CASE k WHEN 'nur Ende' THEN '{}'::jsonb ELSE '{"status":"cancelled"}'::jsonb END
+           || CASE k WHEN 'ohne Datum' THEN '{}'::jsonb WHEN 'gestern' THEN jsonb_build_object('valid_to', T - 1) ELSE jsonb_build_object('valid_to', T + 20) END);
+    IF (r->>'ok')::boolean IS DISTINCT FROM v_ok OR (NOT v_ok AND r->>'reason' NOT LIKE '%must not be before the policy start%') THEN
+      RAISE EXCEPTION 'FAIL active_insurances [Ende vor der ersten Abbuchung, %]: %', k, r; END IF;
+    IF NOT v_ok THEN
+      IF NOT EXISTS (SELECT 1 FROM finance.active_insurances WHERE id = i AND valid_from = T + 40 AND valid_to IS NULL) THEN
+        RAISE EXCEPTION 'FAIL active_insurances [%: abgelehnt, aber geaendert]', k; END IF;
+      CONTINUE;
+    END IF;
+    IF EXISTS (SELECT 1 FROM finance.active_insurances WHERE id = i AND valid_from = T AND last_valid_day = T + 20 AND premium_amount = 20) IS DISTINCT FROM (k <> 'ohne Datum')
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_insurance_register()) e WHERE (e->>'id')::int = i) IS DISTINCT FROM (k <> 'ohne Datum') THEN
+      RAISE EXCEPTION 'FAIL active_insurances [% sichtbar bis zum Ende]: %', k, (SELECT row_to_json(v) FROM finance.active_insurances v WHERE v.id = i); END IF;
+    IF EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(T - 40, T + 90) o WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage((r->>'recurring_payment_id')::int))) THEN
+      RAISE EXCEPTION 'FAIL active_insurances [%: gekuendigt, aber noch faellig]', k; END IF;
+    r := finance.fn_set_insurance(jsonb_build_object('insurance_id', i, 'status', 'active', 'valid_to', CASE k WHEN 'nur Ende' THEN (T + 90)::text END));
+    IF (SELECT min(o.due_date) FROM finance.fn_recurring_due_open(T - 40, T + 90) o WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage((r->>'recurring_payment_id')::int))) IS DISTINCT FROM T + 40 THEN
+      RAISE EXCEPTION 'FAIL active_insurances [%: wieder aktiv]: %', k, r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS active_insurances [Ende vor der ersten Abbuchung]';
+END $$;
+
+-- Abbuchung am 29., 30. oder 31. ohne festen Tag (er steckt im Datum der ersten): im Voraus bezahlt, gekuendigt, wieder aktiv, zu einem Tag
+-- vor der naechsten gekuendigt und wieder aktiv. Auch wenn die naechste in einen kurzen Monat faellt, kommt danach wieder der alte Tag, und
+-- die bezahlte wird nicht noch einmal faellig. Eine Beitragsaenderung ohne Datum gilt ab der naechsten offenen.
+DO $$
+DECLARE v_a INT; i INT; v_rp INT; x RECORD; T DATE := core.fn_today(); r JSONB; v_paid DATE; v_want DATE[]; v_got DATE[]; n INT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__vaid_acct__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOR x IN SELECT * FROM (VALUES (1, 'month', '01-31'), (1, 'month', '01-30'), (1, 'month', '01-29'), (1, 'month', '03-31'), (3, 'month', '11-30'), (3, 'month', '11-29'), (3, 'month', '01-31'), (1, 'year', '02-29')) c(every, unit, day), (VALUES (2), (3)) m(rounds) LOOP
+    v_paid := (SELECT min(d) FROM (SELECT d::date FROM generate_series(T::timestamp, T + interval '9 years', interval '1 day') d) s(d) WHERE to_char(d, 'MM-DD') = x.day);
+    v_want := ARRAY(SELECT (v_paid + g * x.every * ('1 ' || x.unit)::interval)::date FROM generate_series(1, 5) g);
+    i := (finance.fn_create_insurance(jsonb_build_object('name', format('__vaid_%s_%s_%s_%s', x.every, x.unit, x.day, x.rounds), 'premium_amount', '20', 'schedule_unit', x.unit, 'schedule_interval', x.every,
+            'valid_from', T - 200, 'first_payment_date', v_paid, 'debit_account_id', v_a))->>'insurance_id')::int;
+    SELECT recurring_payment_id INTO v_rp FROM finance.insurances WHERE id = i;
+    r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', v_paid, 'transaction_date', T));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [im Voraus bezahlt]: %', r; END IF;
+    FOR n IN 1 .. x.rounds LOOP
+      r := finance.fn_set_insurance(jsonb_build_object('insurance_id', i, 'status', 'cancelled') || CASE n WHEN 2 THEN jsonb_build_object('valid_to', v_paid) ELSE '{}'::jsonb END);
+      IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [% kuendigen %]: %', x, n, r; END IF;
+      r := finance.fn_set_insurance(jsonb_build_object('insurance_id', i, 'status', 'active'));
+      v_rp := (r->>'recurring_payment_id')::int;
+      v_got := ARRAY(SELECT o.due_date FROM finance.fn_recurring_due_open(T - 40, v_want[5]) o WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp)) ORDER BY 1);
+      IF v_got IS DISTINCT FROM v_want OR (r->>'first_due')::date IS DISTINCT FROM v_want[1] THEN
+        RAISE EXCEPTION 'FAIL active_insurances [Abbuchungstag nach % Mal kuendigen, %]: % statt %, %', n, x, v_got, v_want, r; END IF;
+    END LOOP;
+    r := finance.fn_set_insurance(jsonb_build_object('insurance_id', i, 'premium_amount', 25));
+    v_got := ARRAY(SELECT o.due_date FROM finance.fn_recurring_due_open(T - 40, v_want[5]) o JOIN finance.recurring_payments q ON q.id = o.recurring_payment_id AND q.amount = -25
+                    WHERE q.id IN (SELECT finance.fn_recurring_lineage((r->>'recurring_payment_id')::int)) ORDER BY 1);
+    IF v_got IS DISTINCT FROM v_want THEN RAISE EXCEPTION 'FAIL active_insurances [Beitrag danach, %]: % statt %, %', x, v_got, v_want, r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS active_insurances [Abbuchungstag bleibt]';
+END $$;
+
 ROLLBACK;

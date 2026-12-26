@@ -9,7 +9,7 @@
 --   Rueckgabe: {ok:true, holding_id, symbol, price, currency, as_of, price_status (Status des juengsten Kurses danach),
 --     card_lines, previous_price/previous_as_of (juengster frueherer Kurs), far_pct/far_direction (nur ueber
 --     manual_rate_far_pct)}.
---   {ok:false, reason, code?} ohne Write: code missing_required (kein Kurs), Kurs nicht positiv/unlesbar, Datum in der
+--   {ok:false, reason, code?} ohne Write: code missing_required (kein Kurs), price_ambiguous (fn_ambiguous_number), Kurs nicht positiv/unlesbar, Datum in der
 --     Zukunft, code invalid_date (fn_resolve_input_dates). RAISE: Position nicht gefunden.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_set_manual_price(p jsonb)
@@ -36,11 +36,9 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'missing_required',
             'reason', 'A manual price needs the price per share (price) - ask the user.');
     END IF;
+    v_dates := finance.fn_ambiguous_number(p, 'price');   -- "50.000" als Text: 50 oder 50000?
+    IF v_dates IS NOT NULL THEN RETURN v_dates; END IF;
     v_price := finance.fn_parse_numeric_or_null(p, 'price', false);
-    IF finance.fn_price_text_ambiguous(p, 'price') THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'price_ambiguous',
-            'reason', 'The price "' || (p->>'price') || '" can mean a decimal or a thousands separator. Ask the user which price is meant, then pass it without a thousands separator, e.g. 50000.00.');
-    END IF;
     IF v_price IS NULL OR v_price <= 0 OR v_price >= 1e12 OR round(v_price, 8) <> v_price THEN   -- Spalte numeric(20,8)
         RETURN jsonb_build_object('ok', false,
             'reason', 'The price "' || (p->>'price') || '" is not a positive number per share - give it as e.g. 12.40.');

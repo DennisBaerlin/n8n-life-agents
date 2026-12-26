@@ -16,6 +16,7 @@ $u8 = [System.Text.UTF8Encoding]::new($false)
 $fg = [System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/free-gates.yml'), $u8)
 $gen = [System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/genericity.yml'), $u8)
 
+. (Join-Path $Root 'scripts/lib/ci_wait.ps1')
 # --- Schritt gate --------------------------------------------------------------------------------------------------------
 $doc = @('docs/reference/x.md', 'README.md', '.claude/skills/a/SKILL.md', 'packages/core/CLAUDE.md')  # lint-ignore: erfundene Pfade
 $g = Get-CiRunGate 'pull_request' $doc $true $fg
@@ -129,11 +130,15 @@ foreach ($wf in @(@{ Name = 'free-gates'; Text = $fg }, @{ Name = 'genericity'; 
         $seen -match 'skip: \$\{\{ steps\.gate\.outputs\.skip \}\}' -and $seen -match "Get-CiRunGate" -and $seen -match "workflows/$n\.yml" -and
         $seen -match "Get-GitChangedFiles @\('HEAD\^1', 'HEAD'\)" -and $seen -notmatch 'diff --name-only') $seen
     Check "${n}_checkout_auch_fuer_anfragen" ($seen -match "if: github.event_name == 'pull_request' \|\| \(github.event_name == 'push'" -and $seen -match 'fetch-depth: 2') $null
-    # Marken-Job von $script:CiGateMarkerJob (scripts/lib/ci_wait.ps1): faellt er genau mit dem Schritt gate aus, erkennt das Urteil den
-    # uebersprungenen Lauf; jede weitere Bedingung oder ein anderer Job-Name braeche das.
-    $marker = @{ 'free-gates' = 'stack-seed'; 'genericity' = 'linux-setup' }[$n]
-    $mbody = if ($jobs.Contains($marker)) { $jobs[$marker] -join "`n" } else { '' }
-    Check "${n}_marken_job_haengt_nur_am_gate" ($mbody -match "(?m)^    if: needs\.seen\.outputs\.skip != 'true'\s*$" -and $mbody -notmatch '(?m)^    name:') $mbody
+    # Marken-Job (scripts/lib/ci_wait.ps1): faellt aus, sobald der Pruef-Teil ausfaellt, durch gate oder weil main den Stand schon sah.
+    # free-gates: derselbe Job plan heisst nur dann plan-all, wenn er alle Suiten faehrt; dieselbe Regel wie Test-TestStackReleaseRef.
+    $marker = $script:CiGateMarkerJob[$n]
+    $mkey = if ($n -eq 'free-gates') { 'plan' } else { $marker }
+    $mbody = if ($jobs.Contains($mkey)) { $jobs[$mkey] -join "`n" } else { '' }
+    Check "${n}_marken_job_faellt_mit_dem_pruef_teil_aus" ($mbody -match "(?m)^    if: (always\(\) && )?needs\.seen\.outputs\.green != 'true' && needs\.seen\.outputs\.skip != 'true'\s*$") $mbody
+    $nameLine = [regex]::Match($mbody, '(?m)^    name:\s*(.+?)\s*$').Groups[1].Value
+    $wantName = if ($n -eq 'free-gates') { "`${{ !inputs.suites && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.base_ref == 'main') && '$marker' || '$script:CiPartialPlanJob' }}" } else { '' }
+    Check "${n}_name_des_marken_jobs" ($nameLine -ceq $wantName) $nameLine
     $result = "$n-result"
     Check "${n}_sammel_job_da" ($jobs.Contains($result)) @($jobs.Keys)
     if (-not $jobs.Contains($result)) { continue }

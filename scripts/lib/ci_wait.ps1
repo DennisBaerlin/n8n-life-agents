@@ -9,7 +9,8 @@
 # PR-Titel oder eine Commit-Message mit demselben Wort bleibt ein voller Lauf.
 # Ebenso jeder free-gates-Lauf ausserhalb der Release-Zweige: auf feat-Branches faehrt er nur die betroffenen Suiten auf einem
 # fortgeschriebenen Seed (free-gates.yml plan/stack-seed), welche das waren, steht nicht am Lauf. Release = Zweig main oder
-# ein Tag v*, oder ein PR nach main (Regel wie Test-TestStackReleaseRef, hier aus den Feldern des API-Laufs).
+# ein Tag v*, oder ein PR nach main (Regel wie Test-TestStackReleaseRef, hier aus den Feldern des API-Laufs). Nur eine Naeherung fuer
+# Aufrufer ohne Abruf der Jobs; mit Abruf entscheidet Select-CiFullRun.
 function Test-CiReleaseRun($Run) {
     $hb = "$($Run.head_branch)"
     return ($hb -eq 'main' -or $hb -match '^v[0-9][\w.+-]*$' -or
@@ -24,20 +25,25 @@ function Test-CiPartialRun($Run) {
     return ($isFree -and -not (Test-CiReleaseRun $Run))
 }
 
-# Je Workflow, dessen Pflicht-Check auf der Anfrage ohne Pruef-Teil gruen werden kann, ein Job, der genau dann ausfaellt, wenn der
-# Schritt gate den Pruef-Teil ueberspringt (beim Urteil seen auf main laeuft er weiter). Verdrahtung: ci_required_run_test.
-$script:CiGateMarkerJob = @{ 'free-gates' = 'stack-seed'; 'genericity' = 'linux-setup' }
+# Je Workflow, dessen Pruef-Teil ausfallen kann (Schritt gate einer Anfrage, Urteil seen auf main), ein Job, der nur dann mit success endet,
+# wenn der Lauf den ganzen Stand pruefte. free-gates: plan heisst plan-all, wenn er alle Suiten faehrt, sonst wie $CiPartialPlanJob. Aus den
+# Feldern des Laufs geht das nicht hervor: GitHub leert pull_requests, sobald die Anfrage zu ist. Verdrahtung: ci_required_run_test.
+$script:CiGateMarkerJob = @{ 'free-gates' = 'plan-all'; 'genericity' = 'job-budget' }
+$script:CiPartialPlanJob = 'plan'
 
-# Der juengste Lauf, der den Stand beurteilt. Ein gruener Lauf mit uebersprungenem Pruef-Teil ist kein voller Lauf und faellt weg;
-# rote und laufende bleiben immer, damit der Wegfall nie ein Rot verdeckt. Jobs nicht lesbar oder kein Abruf = nicht voll.
+# Der juengste Lauf, der den Stand beurteilt. Gruen zaehlt nur mit erfolgreichem Marken-Job (Jobs nicht lesbar oder kein Abruf = nicht
+# voll). Rot und laufend faellt nur weg, wenn die Jobs ausdruecklich einen Teil-Lauf nennen; Unbekanntes bleibt, damit kein Rot verdeckt wird.
 # $Runs: juengste zuerst; $FetchJobs: { param($runId) Jobs des Laufs }. Rueckgabe: Run (voll, sonst $null), Skipped (juengster weggefallener).
 function Select-CiFullRun([object[]]$Runs, [string]$Workflow, [scriptblock]$FetchJobs) {
     $marker = $script:CiGateMarkerJob[$Workflow]
     $skipped = $null
     foreach ($r in $Runs) {
-        if ($marker -and "$($r.status)" -eq 'completed' -and "$($r.conclusion)" -eq 'success') {
-            $job = try { @(& $FetchJobs ([long]$r.id) | Where-Object { "$($_.name)" -eq $marker })[0] } catch { $null }
-            if ("$($job.conclusion)" -ne 'success') { if (-not $skipped) { $skipped = $r }; continue }
+        if ($marker) {
+            $jobs = try { @(& $FetchJobs ([long]$r.id)) } catch { @() }
+            $green = "$($r.status)" -eq 'completed' -and "$($r.conclusion)" -eq 'success'
+            $drop = if ($green) { @($jobs | Where-Object { "$($_.name)" -eq $marker -and "$($_.conclusion)" -eq 'success' }).Count -eq 0 }
+            else { $Workflow -eq 'free-gates' -and @($jobs | Where-Object { "$($_.name)" -eq $script:CiPartialPlanJob }).Count -gt 0 }
+            if ($drop) { if (-not $skipped) { $skipped = $r }; continue }
         }
         return [pscustomobject]@{ Run = $r; Skipped = $skipped }
     }
@@ -45,8 +51,8 @@ function Select-CiFullRun([object[]]$Runs, [string]$Workflow, [scriptblock]$Fetc
 }
 
 # Juengster Lauf des Workflows auf dem Stand entscheidet: ein neuer Anlauf nach Rot gilt, der alte rote Lauf nicht.
-# verdict: green | red | pending | none (kein Lauf dieses Workflows auf diesem Stand) | skipped (nur mit -FetchJobs: nur Laeufe
-# mit uebersprungenem Pruef-Teil). Ohne -FetchJobs zaehlt ein solcher Lauf gruen, wie bei GitHub als Pflicht-Check.
+# verdict: green | red | pending | none (kein Lauf dieses Workflows auf diesem Stand) | skipped (nur mit -FetchJobs: nur Laeufe,
+# die nicht den ganzen Stand prueften). Ohne -FetchJobs zaehlt ein solcher Lauf gruen, wie bei GitHub als Pflicht-Check.
 # -Tree: auch Laeufe eines Commits mit demselben Git-Baum.
 # -IncludeBranchRuns: auch der free-gates-Lauf eines Arbeits-Branch (nur die betroffenen Suiten) zaehlt, nur der Handstart mit
 # Auswahl nicht; fuer die Frage "ist dieser Branch-Stand gruen" (Sperre R13 in rule_guards.ps1, check_ci_status.ps1 -Wait).
@@ -57,7 +63,7 @@ function Get-CiWaitVerdict {
             $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and
             ("$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -or ($Tree -and "$($_.head_commit.tree_id)" -eq $Tree)) -and
             (-not $Branch -or "$($_.head_branch)" -eq $Branch) -and
-            -not $(if ($IncludeBranchRuns) { Test-CiSelectionRun $_ } else { Test-CiPartialRun $_ })
+            -not $(if ($IncludeBranchRuns -or $FetchJobs) { Test-CiSelectionRun $_ } else { Test-CiPartialRun $_ })
         } | Sort-Object { [datetime]$_.created_at } -Descending)
     if ($mine.Count -eq 0) { return [pscustomobject]@{ verdict = 'none'; run = $null; branches = @() } }
     # Derselbe Stand auf zwei Branches (z. B. Arbeits-Branch und main nach dem Merge): ohne -Branch zaehlt der juengste Lauf, die Namen stehen im Urteil.
@@ -76,12 +82,10 @@ function Get-CiWaitVerdict {
 
 # Urteil eines Workflows fuer einen Versions-Stand (scripts/lib/release_ready.ps1, scripts/lib/release_overview.ps1): nur volle Laeufe
 # (Select-CiFullRun). Wo ein Pruef-Teil uebersprungen werden kann, zaehlt auch ein Commit mit demselben Baum (der Merge-Commit der Anfrage
-# hat eine andere ID als der gepruefte Zweig der Anfrage); ein gruener Push-Lauf auf main zaehlt dort nicht, er ueberspringt Pruef-Teile schon
-# gesehener Staende bei gruenem Marken-Job.
+# hat eine andere ID als der gepruefte Zweig der Anfrage).
 function Get-CiReleaseVerdict([object[]]$Runs, [string]$Workflow, [string]$Sha, [string]$Tree, [scriptblock]$FetchJobs) {
     if (-not $script:CiGateMarkerJob.ContainsKey($Workflow)) { return Get-CiWaitVerdict -Runs $Runs -Workflow $Workflow -Sha $Sha }
-    $gated = @($Runs | Where-Object { -not ("$($_.event)" -eq 'push' -and "$($_.head_branch)" -eq 'main' -and "$($_.conclusion)" -eq 'success') })
-    return Get-CiWaitVerdict -Runs $gated -Workflow $Workflow -Sha $Sha -Tree $Tree -FetchJobs $FetchJobs
+    return Get-CiWaitVerdict -Runs $Runs -Workflow $Workflow -Sha $Sha -Tree $Tree -FetchJobs $FetchJobs
 }
 
 # Fuer eine Version immer alle drei, auch auf einem reinen Text-Stand: der Verweis-Commit von version.yml laege in keinem Diff seit
@@ -100,15 +104,14 @@ function Get-ReleaseVerdicts([object[]]$Runs, [string]$Tip, [string]$Tree, [scri
 # genericity.yml (scripts/ci_seen_green.ps1, nur beim Push auf main). Derselbe Stand ist derselbe Commit oder, mit -Tree, ein Commit mit
 # demselben Git-Baum (head_commit.tree_id des Laufs): Der Merge-Commit der Anfrage nach main hat den Inhalt des
 # geprueften Zweigs der Anfrage, aber eine neue ID. Zaehlt nur abgeschlossene Laeufe, nie den eigenen ($OwnRunId),
-# nie Laeufe auf main (ein uebersprungener main-Lauf endet auch mit success und zaehlte sonst spaeter als geprueft), nie Teil-Laeufe
-# (Test-CiPartialRun: Auswahl, free-gates eines Arbeits-Zweigs), nie Laeufe mit uebersprungenem Pruef-Teil (Select-CiFullRun). Der
+# nie Laeufe auf main, nie Handstarts mit Auswahl, nie Laeufe, die nicht den ganzen Stand prueften (Select-CiFullRun). Der
 # juengste der uebrigen entscheidet: ein spaeterer roter schlaegt einen frueheren gruenen.
 function Test-CiSeenGreen {
     param([object[]]$Runs, [Parameter(Mandatory)][string]$Workflow, [Parameter(Mandatory)][string]$Sha, [string]$Tree, [long]$OwnRunId, [scriptblock]$FetchJobs)
     $done = @($Runs | Where-Object {
             $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and
             ("$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -or ($Tree -and "$($_.head_commit.tree_id)" -eq $Tree)) -and
-            [long]$_.id -ne $OwnRunId -and "$($_.head_branch)" -ne 'main' -and "$($_.status)" -eq 'completed' -and -not (Test-CiPartialRun $_)
+            [long]$_.id -ne $OwnRunId -and "$($_.head_branch)" -ne 'main' -and "$($_.status)" -eq 'completed' -and -not (Test-CiSelectionRun $_)
         } | Sort-Object { [datetime]$_.created_at } -Descending)
     return ("$((Select-CiFullRun $done $Workflow $FetchJobs).Run.conclusion)" -eq 'success')
 }

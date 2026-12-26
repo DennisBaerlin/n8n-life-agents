@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # release_overview_test.ps1 -- Job overview von version.yml (scripts/lib/release_overview.ps1): Eingabe-Pruefung, Stand, Pflicht-Laeufe
-# (gruen, rot, fehlend auch auf reinem Text-Stand, gleicher Baum, Pruef-Teil uebersprungen, gruener Push-Lauf auf main zaehlt nicht),
+# (gruen, rot, fehlend auch auf reinem Text-Stand, gleicher Baum, Pruef-Teil uebersprungen, Push-Lauf auf main nur, wenn er alles fuhr),
 # die Zusammenfassung und die Angabe zu den bezahlten Tests (auch das echte Skript in einem Wegwerf-Repo). Dazu die Verdrahtung von
 # version.yml (jeder Job nur auf main, Eingabe nur ueber env, Umgebung release). Erfundene Laeufe, kein Netz, kein Docker.
 # Usage: .\scripts\dev\release_overview_test.ps1    Exit-Code = Anzahl Fehlschlaege.
@@ -42,8 +42,8 @@ function Run2([string]$Wf, [long]$Id, [string]$Sha, [string]$Branch, [string]$Ev
         pull_requests = @($(if ($Event -eq 'pull_request') { [pscustomobject]@{ base = [pscustomobject]@{ ref = 'main' } } })) }
 }
 $prSha = 'c' * 40
-$full = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'success' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'success' }) }
-$skip = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'skipped' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'skipped' }) }
+$full = { param($id) @([pscustomobject]@{ name = 'plan-all'; conclusion = 'success' }, [pscustomobject]@{ name = 'job-budget'; conclusion = 'success' }) }
+$skip = { param($id) @([pscustomobject]@{ name = 'plan-all'; conclusion = 'skipped' }, [pscustomobject]@{ name = 'job-budget'; conclusion = 'skipped' }) }
 # ci auf dem Merge-Commit (Push auf main), free-gates und genericity an der Anfrage nach main mit demselben Baum.
 $green = @((Run2 'ci' 1 $sha 'main' 'push'), (Run2 'free-gates' 2 $prSha 'feat/s1' 'pull_request'), (Run2 'genericity' 3 $prSha 'feat/s1' 'pull_request'))
 $r = Get-ReleaseRunRows $green $sha 'baum1' $full
@@ -60,7 +60,9 @@ $r = Get-ReleaseRunRows $green $sha 'baum1' $skip
 Assert 'Pruef-Teil uebersprungen: kein voller Lauf' ((($r.Problems -join ';') -match 'Prüfung free-gates: nur Teil-Lauf, zählt nicht') -and (($r.Problems -join ';') -match 'Prüfung genericity: nur Teil-Lauf, zählt nicht'))
 $mainPush = @((Run2 'ci' 1 $sha 'main' 'push'), (Run2 'free-gates' 2 $sha 'main' 'push'), (Run2 'genericity' 3 $sha 'main' 'push'))
 $r = Get-ReleaseRunRows $mainPush $sha 'baum1' $full
-Assert 'gruener Push-Lauf auf main zaehlt fuer free-gates/genericity nicht' ((($r.Problems -join ';') -match 'Prüfung free-gates: noch nicht gestartet \(startet Claude\)(;|$)') -and (($r.Problems -join ';') -match 'Prüfung genericity: noch nicht gestartet \(startet Claude\)(;|$)'))
+Assert 'voller gruener Push-Lauf auf main zaehlt' ($r.Problems.Count -eq 0) ($r.Problems -join ';')
+$r = Get-ReleaseRunRows $mainPush $sha 'baum1' $skip
+Assert 'Push-Lauf auf main, der schon Gesehenes uebersprang, zaehlt nicht' ($r.Problems.Count -eq 2 -and ($r.Problems -join ';') -match 'free-gates: nur Teil-Lauf') ($r.Problems -join ';')
 $pend = @($green[0], (Run2 'free-gates' 4 $prSha 'feat/s1' 'pull_request' '' 'baum1' 'in_progress'), $green[2])
 $r = Get-ReleaseRunRows $pend $sha 'baum1' $full
 Assert 'free-gates laeuft noch: nicht frei' (($r.Problems -join ';') -eq 'Prüfung free-gates: läuft noch')

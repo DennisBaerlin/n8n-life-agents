@@ -176,7 +176,7 @@ Check '-RunId mit zwei Workflows: nicht entschieden (Exit 2)' ($LASTEXITCODE -eq
 $src = [System.IO.File]::ReadAllText($ci)
 Check 'check_ci_status.ps1 laeuft -Wait als beaufsichtigtes Kind (Invoke-BoundedProcess, harte Frist = -MaxMinutes + 25 s)' ($src.Contains('Invoke-BoundedProcess') -and $src.Contains('$MaxMinutes * 60 + 25')) ''
 Write-Host 'Test-CiSeenGreen (main-Lauf ueberspringt, wenn der Stand schon gruen war):'
-function GateJobs([string]$Marker) { return { param($id) @([pscustomobject]@{ name = 'seen'; conclusion = 'success' }, [pscustomobject]@{ name = 'stack-seed'; conclusion = $Marker }, [pscustomobject]@{ name = 'linux-setup'; conclusion = $Marker }) }.GetNewClosure() }
+function GateJobs([string]$Marker) { return { param($id) @([pscustomobject]@{ name = 'seen'; conclusion = 'success' }, [pscustomobject]@{ name = 'plan-all'; conclusion = $Marker }, [pscustomobject]@{ name = 'job-budget'; conclusion = $Marker }) }.GetNewClosure() }
 $full = GateJobs 'success'
 $gateSkipped = GateJobs 'skipped'
 function SeenRun([string]$Wf, [string]$Branch, [string]$Status, [string]$Conclusion, [string]$Created, [long]$Id, [string]$Event = 'push', [string]$Title = 'x') {
@@ -195,7 +195,7 @@ Check 'laufender Wiederholungs-Lauf zaehlt nicht, der abgeschlossene gruene ents
 $pick = SeenRun 'free-gates' 'feat/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 13 'workflow_dispatch' 'free-gates [Auswahl] backup'
 Check 'Handstart mit Auswahl: nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $pick) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $feat = SeenRun 'free-gates' 'feat/x' 'completed' 'success' '2026-01-01T10:00:00Z' 14 'workflow_dispatch' 'free-gates'
-Check 'Auswahl-Lauf eines Arbeits-Zweigs (free-gates): nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $feat) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Check 'Auswahl-Lauf eines Arbeits-Zweigs (free-gates): nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs { param($id) @([pscustomobject]@{ name = 'plan'; conclusion = 'success' }) } -Runs @($own, $feat) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $genFeat = SeenRun 'genericity' 'feat/x' 'completed' 'success' '2026-01-01T10:00:00Z' 15 'workflow_dispatch' 'genericity'
 Check 'voller genericity-Lauf eines Arbeits-Zweigs: gesehen' (Test-CiSeenGreen -FetchJobs $full -Runs @($genFeat) -Workflow 'genericity' -Sha $sha -OwnRunId 99) ''
 $oldMain = SeenRun 'free-gates' 'main' 'completed' 'success' '2026-01-01T11:00:00Z' 16
@@ -235,7 +235,7 @@ Check 'Jobs nicht lesbar: nicht voll' (-not (Test-CiSeenGreen -FetchJobs { param
 Check 'Marken-Job fehlt in der Liste: nicht voll' (-not (Test-CiSeenGreen -FetchJobs { param($id) @([pscustomobject]@{ name = 'seen'; conclusion = 'success' }) } -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
 Check 'ohne Abruf der Jobs: nicht voll' (-not (Test-CiSeenGreen -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
 $prLate = TreeRun $sha $tree 'feat/s1' 'success' '2026-01-01T11:00:00Z' 36
-$only36 = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = $(if ($id -eq 36) { 'skipped' } else { 'success' }) }) }
+$only36 = { param($id) @([pscustomobject]@{ name = 'plan-all'; conclusion = $(if ($id -eq 36) { 'skipped' } else { 'success' }) }) }
 Check 'juengerer uebersprungener Lauf verdeckt den vollen nicht' (Test-CiSeenGreen -FetchJobs $only36 -Runs @($ownMerge, $prOk, $prLate) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31) ''
 Check 'juengerer uebersprungener Lauf macht aelteres Rot nicht gruen' (-not (Test-CiSeenGreen -FetchJobs $only36 -Runs @($ownMerge, (TreeRun $sha $tree 'feat/s1' 'failure' '2026-01-01T10:00:00Z' 37), $prLate) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
 $v = Get-CiWaitVerdict -Runs @($prOk) -Workflow 'free-gates' -Sha $sha -FetchJobs $gateSkipped
@@ -243,10 +243,39 @@ Check 'Urteil mit -FetchJobs: skipped' ($v.verdict -eq 'skipped' -and $v.run.id 
 $v = Get-CiWaitVerdict -Runs @($prOk) -Workflow 'free-gates' -Sha $sha
 Check 'Urteil ohne -FetchJobs bleibt gruen (Pflicht-Check, Warte-Modus)' ($v.verdict -eq 'green') $v.verdict
 $handMain = TreeRun $merge $tree 'main' 'success' '2026-01-01T13:00:00Z' 38 'workflow_dispatch'
-$only30 = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = $(if ($id -eq 30) { 'skipped' } else { 'success' }) }) }
+$only30 = { param($id) @([pscustomobject]@{ name = 'plan-all'; conclusion = $(if ($id -eq 30) { 'skipped' } else { 'success' }) }) }
 $v = Get-CiWaitVerdict -Runs @($prOk, $handMain) -Workflow 'free-gates' -Sha $sha -Tree $tree -FetchJobs $only30
 Check 'Handstart auf main mit gleichem Baum zaehlt fuer den Stand' ($v.verdict -eq 'green' -and $v.run.id -eq 38) $v.verdict
-Check 'Marken-Jobs je Workflow (Verdrahtung: ci_required_run_test)' ($script:CiGateMarkerJob.Count -eq 2 -and $script:CiGateMarkerJob['free-gates'] -eq 'stack-seed' -and $script:CiGateMarkerJob['genericity'] -eq 'linux-setup') ''
+Check 'Marken-Jobs je Workflow (Verdrahtung: ci_required_run_test)' ($script:CiGateMarkerJob.Count -eq 2 -and $script:CiGateMarkerJob['free-gates'] -eq 'plan-all' -and $script:CiGateMarkerJob['genericity'] -eq 'job-budget') ''
+Write-Host 'Der Job plan entscheidet, ob ein free-gates-Lauf voll war (GitHub leert pull_requests nach dem Einspielen):'
+function PlanJobs([hashtable]$Names) { return { param($id) @([pscustomobject]@{ name = 'seen'; conclusion = 'success' }) + @($(if ($Names[[int]$id]) { [pscustomobject]@{ name = $Names[[int]$id]; conclusion = 'success' } })) }.GetNewClosure() }
+$merged = TreeRun $sha $tree 'feat/done' 'success' '2026-01-01T10:00:00Z' 40; $merged.pull_requests = @()
+$mergedRed = TreeRun $sha $tree 'feat/done' 'failure' '2026-01-01T11:00:00Z' 41; $mergedRed.pull_requests = @()
+$mergedLive = TreeRun $sha $tree 'feat/done' '' '2026-01-01T11:00:00Z' 42; $mergedLive.pull_requests = @(); $mergedLive.status = 'in_progress'
+function Seen([object[]]$Runs, [scriptblock]$Jobs) { return (Test-CiSeenGreen -FetchJobs $Jobs -Runs (@($ownMerge) + $Runs) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31) }
+function Rel([object[]]$Runs, [scriptblock]$Jobs) { return (Get-CiReleaseVerdict $Runs 'free-gates' $merge $tree $Jobs).verdict }
+$allFull = PlanJobs @{ 40 = 'plan-all'; 41 = 'plan-all'; 42 = 'plan-all' }
+Check 'eingespielte Anfrage, alle Suiten: gesehen' (Seen @($merged) $allFull) ''
+Check 'eingespielte Anfrage, alle Suiten: zaehlt fuers Release' ((Rel @($merged) $allFull) -eq 'green') (Rel @($merged) $allFull)
+$someOnly = PlanJobs @{ 40 = 'plan' }
+Check 'eingespielte Anfrage auf einen Arbeits-Zweig: nicht gesehen' (-not (Seen @($merged) $someOnly)) ''
+Check 'eingespielte Anfrage auf einen Arbeits-Zweig: zaehlt nicht fuers Release' ((Rel @($merged) $someOnly) -eq 'skipped') (Rel @($merged) $someOnly)
+Check 'neuerer roter voller Lauf schlaegt den gruenen' (-not (Seen @($merged, $mergedRed) $allFull) -and (Rel @($merged, $mergedRed) $allFull) -eq 'red') ''
+$redPart = PlanJobs @{ 40 = 'plan-all'; 41 = 'plan' }
+Check 'neuerer roter Teil-Lauf verdeckt den vollen gruenen nicht' ((Seen @($merged, $mergedRed) $redPart) -and (Rel @($merged, $mergedRed) $redPart) -eq 'green') ''
+$redUnknown = { param($id) if ($id -eq 41) { throw 'API weg' }; @([pscustomobject]@{ name = 'plan-all'; conclusion = 'success' }) }
+Check 'neuerer roter Lauf mit unlesbaren Jobs bleibt rot' (-not (Seen @($merged, $mergedRed) $redUnknown) -and (Rel @($merged, $mergedRed) $redUnknown) -eq 'red') ''
+Check 'laufender Lauf, plan noch nicht angelegt: laeuft noch' ((Rel @($merged, $mergedLive) (PlanJobs @{ 40 = 'plan-all' })) -eq 'pending') ''
+$fromMain = TreeRun $merge $tree 'main' 'success' '2026-01-01T10:00:00Z' 40; $fromMain.pull_requests = @()
+Check 'Anfrage von main auf einen Arbeits-Zweig: zaehlt nicht' ((Rel @($fromMain) $someOnly) -eq 'skipped') (Rel @($fromMain) $someOnly)
+$handFeat = TreeRun $sha $tree 'feat/s1' 'success' '2026-01-01T10:00:00Z' 40 'workflow_dispatch'
+Check 'Handstart auf einem Arbeits-Zweig mit offener Anfrage: zaehlt nicht' (-not (Seen @($handFeat) $someOnly) -and (Rel @($handFeat) $someOnly) -eq 'skipped') ''
+$vBranch = TreeRun $sha $tree 'v1-umbau' 'success' '2026-01-01T10:00:00Z' 40 'push'
+Check 'Arbeits-Zweig mit Namen wie ein Tag: zaehlt nicht' (-not (Seen @($vBranch) $someOnly) -and (Rel @($vBranch) $someOnly) -eq 'skipped') ''
+$mainFull = TreeRun $merge $tree 'main' 'success' '2026-01-01T12:30:00Z' 40 'push'
+Check 'voller gruener Push-Lauf auf main: zaehlt fuers Release, nie fuer seen' ((Rel @($mainFull) $allFull) -eq 'green' -and -not (Seen @($mainFull) $allFull)) (Rel @($mainFull) $allFull)
+$fillers = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'success' }, [pscustomobject]@{ name = 'plan'; conclusion = 'skipped' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'success' }, [pscustomobject]@{ name = 'job-budget'; conclusion = 'skipped' }) }
+Check 'uebersprungener Push-Lauf auf main (nur Speicher-Fueller liefen): zaehlt nicht' ((Rel @($mainFull) $fillers) -eq 'skipped') (Rel @($mainFull) $fillers)
 $seenScript = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\ci_seen_green.ps1'))
 Check 'ci_seen_green.ps1 fragt auch nach dem Baum (-Tree, Laeufe des Workflows)' ($seenScript.Contains('-Tree') -and $seenScript.Contains('-Workflow "$Workflow.yml"')) ''
 Check 'ci_seen_green.ps1 reicht die Jobs der Laeufe herein' ($seenScript.Contains('-FetchJobs') -and $seenScript.Contains('Get-WorkflowRunJobs')) ''

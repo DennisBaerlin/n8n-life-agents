@@ -83,8 +83,8 @@ foreach ($end in 'cancelled', 'skipped', 'timed_out') {
 }
 
 Write-Host 'Nur ein voller Lauf zaehlt (mit Jobs: Marken-Job des Pruef-Teils, Select-CiFullRun):'
-$fullJobs = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'success' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'success' }) }
-$skipJobs = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'skipped' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'skipped' }) }
+$fullJobs = { param($id) @([pscustomobject]@{ name = 'plan-all'; conclusion = 'success' }, [pscustomobject]@{ name = 'job-budget'; conclusion = 'success' }) }
+$skipJobs = { param($id) @([pscustomobject]@{ name = 'plan-all'; conclusion = 'skipped' }, [pscustomobject]@{ name = 'job-budget'; conclusion = 'skipped' }) }
 $mainRuns = @($all | ForEach-Object { $r = New-Run $_ $shaA; $r.head_branch = 'main'; $r })
 Assert-True 'volle Laeufe: frei' (@(Get-MainPushProblems $all $mainRuns $shaA $fullJobs).Count -eq 0)
 $p = @(Get-MainPushProblems $all $mainRuns $shaA $skipJobs)

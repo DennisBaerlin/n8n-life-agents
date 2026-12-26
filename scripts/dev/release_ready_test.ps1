@@ -128,17 +128,19 @@ function Run2([string]$Wf, [long]$Id, [string]$Sha, [string]$Branch, [string]$Ev
         pull_requests = @($(if ($Event -eq 'pull_request') { [pscustomobject]@{ base = [pscustomobject]@{ ref = 'main' } } })) }
 }
 $pr = @((Run2 'ci' 1 $runTip 'feat/s9a' 'pull_request' '2026-01-01T10:00:00Z'), (Run2 'free-gates' 2 $runTip 'feat/s9a' 'pull_request' '2026-01-01T10:00:00Z'), (Run2 'genericity' 3 $runTip 'feat/s9a' 'pull_request' '2026-01-01T10:00:00Z'))
-$jobs = { param($id) $c = if ($id -in 2, 3) { 'skipped' } else { 'success' }; @([pscustomobject]@{ name = 'stack-seed'; conclusion = $c }, [pscustomobject]@{ name = 'linux-setup'; conclusion = $c }) }
+$jobs = { param($id) $c = if ($id -in 2, 3) { 'skipped' } else { 'success' }; @([pscustomobject]@{ name = 'plan-all'; conclusion = $c }, [pscustomobject]@{ name = 'job-budget'; conclusion = $c }) }
 $v = Get-ReleaseVerdicts $pr $runTip 'baum1' $jobs
 Assert 'Uebersprungener Anfrage-Lauf zaehlt fuers Release nicht als gruen' ($v['ci'].verdict -eq 'green' -and $v['free-gates'].verdict -eq 'skipped' -and $v['genericity'].verdict -eq 'skipped') ($v | Out-String)
-$v = Get-ReleaseVerdicts $pr $runTip 'baum1' { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'success' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'success' }) }
+$v = Get-ReleaseVerdicts $pr $runTip 'baum1' { param($id) @([pscustomobject]@{ name = 'plan-all'; conclusion = 'success' }, [pscustomobject]@{ name = 'job-budget'; conclusion = 'success' }) }
 Assert 'Voller Anfrage-Lauf zaehlt' ($v['free-gates'].verdict -eq 'green' -and $v['genericity'].verdict -eq 'green') ($v | Out-String)
 $hand = @($pr) + @((Run2 'free-gates' 4 'aaaa000000' 'main' 'workflow_dispatch' '2026-01-01T12:00:00Z'), (Run2 'genericity' 5 'aaaa000000' 'main' 'workflow_dispatch' '2026-01-01T12:00:00Z'))
 $v = Get-ReleaseVerdicts $hand $runTip 'baum1' $jobs
 Assert 'Handstart auf main mit gleichem Inhalt zaehlt' ($v['free-gates'].verdict -eq 'green' -and $v['genericity'].verdict -eq 'green') ($v | Out-String)
 $seenMain = @($pr) + @((Run2 'free-gates' 6 'aaaa000000' 'main' 'push' '2026-01-01T12:00:00Z'))
 $v = Get-ReleaseVerdicts $seenMain $runTip 'baum1' $jobs
-Assert 'Gruener Push-Lauf auf main zaehlt nie (er ueberspringt schon Gesehenes)' ($v['free-gates'].verdict -eq 'skipped') ($v | Out-String)
+Assert 'Voller gruener Push-Lauf auf main zaehlt' ($v['free-gates'].verdict -eq 'green') ($v | Out-String)
+$v = Get-ReleaseVerdicts $seenMain $runTip 'baum1' { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'success' }, [pscustomobject]@{ name = 'plan'; conclusion = 'skipped' }) }
+Assert 'Push-Lauf auf main, der schon Gesehenes uebersprang, zaehlt nicht' ($v['free-gates'].verdict -eq 'skipped') ($v | Out-String)
 $seenMain[-1].conclusion = 'failure'
 $v = Get-ReleaseVerdicts $seenMain $runTip 'baum1' $jobs
 Assert 'Roter Push-Lauf auf main zaehlt' ($v['free-gates'].verdict -eq 'red') ($v | Out-String)

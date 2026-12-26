@@ -49,7 +49,7 @@ Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen P
 
 Welche Angabe fehlt, steht in der Nachricht im Chat.
 
-Bis das Update fertig ist, kannst du mit `lifeagents reconfigure core` keine Angaben ändern; der Befehl sagt dir das, bevor er etwas fragt. Willst du das Update doch nicht, bringt dich `lifeagents rollback` auf die vorherige Version. Deine Daten bleiben dabei, wie sie sind.
+Bis das Update fertig ist, kannst du mit `lifeagents reconfigure core` keine Angaben ändern; der Befehl sagt dir das, bevor er etwas fragt. Willst du das Update doch nicht, bringt dich `lifeagents rollback` auf die vorherige Version. Deine Daten bleiben dabei, wie sie sind, außer ein früheres Update ist noch offen (siehe [Zurück zur vorherigen Version](#rollback)).
 
 ## Teilweise eingespielt {#partial}
 
@@ -137,7 +137,7 @@ Sagst du Ja, baut er deine Daten zuerst neben den jetzigen auf. Dein Assistent l
 
 Ist das Programm der vorherigen Version nicht mehr da, hält der Befehl an und ändert nichts. Setze das Update dann mit `lifeagents update` fort.
 
-**Wird der Rückweg unterbrochen**, zum Beispiel durch einen Stromausfall, geht nichts verloren. Dein Assistent räumt in den nächsten Minuten selbst auf, startet wieder und schreibt dir, wie weit er kam. Meist genügt es, `lifeagents rollback` noch einmal einzugeben. Nennt die Nachricht stattdessen `lifeagents reconfigure core`, gib das ein und wähle „Unverändert neu anwenden“: Deine Daten bleiben dabei, wie sie sind.
+**Wird der Rückweg unterbrochen**, zum Beispiel durch einen Stromausfall, geht nichts verloren. Dein Assistent räumt in den nächsten Minuten selbst auf, startet wieder und schreibt dir, wie weit er kam. Meist genügt es, `lifeagents rollback` noch einmal einzugeben. Trag bis dahin nichts Neues ein, es ginge dabei verloren. Nennt die Nachricht stattdessen `lifeagents reconfigure core`, gib das ein und wähle „Unverändert neu anwenden“: Deine Daten bleiben dabei, wie sie sind.
 
 Bis der Rückweg geklappt hat, bleiben deine Daten von vorher aufgehoben. Hat alles geklappt, werden sie gelöscht: Was nach der Sicherung dazukam, ist dann endgültig weg.
 

@@ -1,9 +1,11 @@
 -- ============================================================
 -- fn_statement_exception_notes (READ, STABLE, RAISE-frei) -- Karten-Hinweise des Monats-Checks zu Zeilen, die er bewusst nicht bucht
---   Eingabe p: {blocked (aus fn_statement_prepare), returned, earlier (aus fn_statement_returned),
+--   Eingabe p: {blocked (aus fn_statement_prepare), returned, earlier, unclear (aus fn_statement_returned),
 --   share_changes (aus fn_statement_replace_shares)}, p_currency.
---   hand_booked: der Uebertrag steht schon als einfache Buchung da; ein zweiter Eintrag waere doppelt.
---   returned: die Zahlung kam zurueck; offen (statement_returned_open) oder von einer anderen Zeile getragen (statement_returned_paid).
+--   blocked: Uebertraege, die schon erfasst sein koennen (hand_booked, pending_pair) oder drueben in einem bestaetigten Zeitraum laegen
+--   (partner_reconciled). Die uebrigen Gruende nennt fn_statement_prepare selbst.
+--   returned: die Zahlung kam zurueck; offen (statement_returned_open, ohne Abbuchung auf diesem Auszug statement_returned_reopened) oder
+--   von einer anderen Zeile getragen (statement_returned_paid). unclear: mehrere Zahlungen kommen gleich gut infrage.
 --   earlier: sie ist schon gebucht. Nach dem Ja waere der Stand falsch, denn ein spaeteres Storno aendert den bestaetigten Saldo ohne
 --   Rueckfrage (fn_void_transaction) -> der Text nennt die Reihenfolge: erst stornieren, dann den Auszug neu einlesen.
 --   share_changes: die Bank nennt eine genauere Stueckzahl; uebernommen (statement_shares_replaced) oder nicht (statement_shares_kept, statement_shares_kept_split).
@@ -12,17 +14,26 @@
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_exception_notes(p jsonb, p_currency text)
 RETURNS jsonb LANGUAGE sql STABLE AS $$
-    SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_hand_booked',
+    SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', CASE b->>'reason'
+                   WHEN 'hand_booked' THEN 'finance.note.statement_hand_booked'
+                   WHEN 'pending_pair' THEN 'finance.note.statement_pending_pair'
+                   ELSE 'finance.note.statement_partner_reconciled' END,
                'params', jsonb_build_object('name', COALESCE(b->>'other_account_label', b->>'label', b->>'name'),
                                             'amount', core.fn_ui_money(abs((b->>'amount')::numeric), p_currency),
                                             'date', core.fn_ui_date((b->>'line_date')::date))) ORDER BY (b->>'line_idx')::int)
-           FROM jsonb_array_elements(p->'blocked') b WHERE b->>'reason' = 'hand_booked'), '[]'::jsonb)
-        || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', x.note,
+           FROM jsonb_array_elements(p->'blocked') b WHERE b->>'reason' IN ('hand_booked', 'pending_pair', 'partner_reconciled')), '[]'::jsonb)
+        || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', x.art,
                'params', jsonb_build_object('name', x.e->>'name', 'amount', core.fn_ui_money(abs((x.e->>'amount')::numeric), p_currency),
                                             'paid', core.fn_ui_date((x.e->>'paid_on')::date), 'back', core.fn_ui_date((x.e->>'returned_on')::date)))
                                ORDER BY x.e->>'returned_on', x.e->>'name')
-           FROM (SELECT e, CASE WHEN (e->>'open')::boolean THEN 'finance.note.statement_returned_open' ELSE 'finance.note.statement_returned_paid' END AS note FROM jsonb_array_elements(p->'returned') e
+           FROM (SELECT e, CASE WHEN NOT (e->>'open')::boolean THEN 'finance.note.statement_returned_paid'
+                                WHEN e->>'paid_on' IS NULL THEN 'finance.note.statement_returned_reopened'
+                                ELSE 'finance.note.statement_returned_open' END AS art FROM jsonb_array_elements(p->'returned') e
                  UNION ALL SELECT e, 'finance.note.statement_returned_earlier' FROM jsonb_array_elements(p->'earlier') e) x), '[]'::jsonb)
+        || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_returned_unclear',
+               'params', jsonb_build_object('names', e->>'names', 'amount', core.fn_ui_money((e->>'amount')::numeric, p_currency),
+                                            'back', core.fn_ui_date((e->>'returned_on')::date))) ORDER BY e->>'returned_on', e->>'names')
+           FROM jsonb_array_elements(p->'unclear') e), '[]'::jsonb)
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note',
                'value', CASE WHEN (c->>'ok')::boolean THEN 'finance.note.statement_shares_replaced' WHEN (c->>'split')::boolean THEN 'finance.note.statement_shares_kept_split'
                              ELSE 'finance.note.statement_shares_kept' END,

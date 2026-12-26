@@ -60,6 +60,7 @@ BEGIN
     SELECT string_agg(replace(c->'value'->'params'->'what'->>'value', 'finance.value.corporate_', '')
                       || COALESCE(':' || replace(c->'value'->'params'->'why'->>'value', 'finance.value.corporate_why_', ''), ''), ' ')
     INTO v_corp FROM jsonb_array_elements(v->'card_lines') c WHERE c->'value'->>'value' LIKE 'finance.tpl.statement_corporate%';
+    IF v->'card_lines' @> '[{"value":"finance.note.statement_booked_over_split"}]' THEN v_corp := concat_ws(' ', v_corp, 'booked_over_split'); END IF;
     v_a := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v->>'fingerprint'));
     IF (v_a->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [% buchen]: %', k, v_a; END IF;
     RETURN pg_temp.bestand(k) || ' | Rest ' || trim_scale((v->>'lump')::numeric)
@@ -272,6 +273,19 @@ BEGIN
             pg_temp.z('v7', '2026-10-15', 'SELL', '-4.98753', '60', 'XS00TESTCCC3', 'Ulmen AG');
     PERFORM pg_temp.gleich('5c mit Verkauf', pg_temp.monat('v7', '2026-11-02'), 'AAA1 10 zu 100, CCC3 0 | Rest 0 | sell | split | - | 0');
 
+    -- nur ein Teil verkauft: am Tag nach dem Split reicht der Bestand nur mit den neuen Stuecken
+    PERFORM pg_temp.start('v8'); PERFORM pg_temp.kauf('v8', '2026-10-05', '0.5', 100, 'XS00TESTCCC3', 'Ulmen AG');
+    PERFORM pg_temp.z('v8', '2026-10-05', 'BUY', '0.498753', '-50', 'XS00TESTCCC3', 'Ulmen AG'), pg_temp.z('v8', '2026-10-10', 'SPLIT', '4.488777', '', 'XS00TESTCCC3', 'Ulmen AG'),
+            pg_temp.z('v8', '2026-10-15', 'SELL', '-4.5', '54', 'XS00TESTCCC3', 'Ulmen AG');
+    PERFORM pg_temp.gleich('5c Teilverkauf', pg_temp.monat('v8', '2026-11-02'), 'AAA1 10 zu 100, CCC3 0.48753 zu 10.025 | Rest 0 | sell | split | - | 0');
+    PERFORM pg_temp.zurueck('5c Teilverkauf', 'v8', 'AAA1 10 zu 100, CCC3 0.5 zu 100');
+
+    -- die Zusammenlegung steht schon im Depot UND in der Datei: sie zaehlt an ihrem Tag nur einmal
+    PERFORM pg_temp.start('v9'); PERFORM pg_temp.massnahme('v9', '{"kind":"split","ratio_new":"1","ratio_old":"10","action_date":"2026-10-10"}');
+    PERFORM pg_temp.kauf('v9', '2026-10-20', '0.5', 100);
+    PERFORM pg_temp.z('v9', '2026-10-10', 'SPLIT', '-9', ''), pg_temp.z('v9', '2026-10-20', 'BUY', '0.498', '-50'), pg_temp.z('v9', '2026-10-25', 'SELL', '-1.2', '130');
+    PERFORM pg_temp.gleich('5c schon eingetragen', pg_temp.monat('v9', '2026-11-02'), 'AAA1 0.298 zu 700.9346 | Rest 0 | sell | split:already | - | 0');
+
     -- 5d: der Split steht schon danach: die Zahl bleibt
     PERFORM pg_temp.start('v4', '0.5');
     PERFORM pg_temp.kauf('v4', '2026-10-05', '0.5', 100, 'XS00TESTCCC3', 'Ulmen AG');
@@ -301,5 +315,29 @@ BEGIN
     PERFORM pg_temp.gleich('5f Kurs von davor', (SELECT concat_ws(' ', x->>'ok', jsonb_array_length(x->'matched'), jsonb_array_length(x->'savings_plan_pending')) FROM finance.fn_statement_prepare(v) x), 'true 0 1');
     INSERT INTO finance.market_prices (symbol, as_of, price, currency) SELECT h.symbol, '2026-10-12', 12, 'EUR' FROM finance.depot_holdings h WHERE h.account_id = pg_temp.konto('v6', 'Depot');
     PERFORM pg_temp.gleich('5f neuer Kurs', (SELECT concat_ws(' ', x->>'ok', trim_scale((x->'matched'->0->>'shares')::numeric), jsonb_array_length(x->'savings_plan_pending')) FROM finance.fn_statement_prepare(v) x), 'true 10 0');
+END $$;
+
+-- ---------- 6. Der Auszug verschiebt eine Buchung (von Hand mit dem heutigen Tag eingetragen) ueber den Split-Tag ----------
+DO $$
+DECLARE v jsonb; v_h int;
+BEGIN
+    -- Split steht schon da: das Datum wandert, die Stueckzahl bleibt, die Karte sagt es
+    PERFORM pg_temp.start('d1'); PERFORM pg_temp.massnahme('d1', '{"kind":"split","ratio_new":"10","ratio_old":"1","action_date":"2026-10-31"}');
+    PERFORM pg_temp.uhr('2026-11-02'); PERFORM pg_temp.kauf('d1', '2026-11-02', '1', 120);
+    PERFORM pg_temp.z('d1', '2026-10-30', 'BUY', '1', '-120');
+    PERFORM pg_temp.gleich('6a Split steht schon da', pg_temp.monat('d1', '2026-11-02'), 'AAA1 101 zu 11.0891 | Rest 0 | - | booked_over_split | - | 0');
+    PERFORM pg_temp.zurueck('6a', 'd1', 'AAA1 101 zu 11.0891');
+
+    -- Split in derselben Datei: der Eintrag liegt fuer die Rechnung noch danach, also nur nennen
+    PERFORM pg_temp.start('d2'); PERFORM pg_temp.uhr('2026-11-02'); PERFORM pg_temp.kauf('d2', '2026-11-02', '1', 120);
+    PERFORM pg_temp.z('d2', '2026-10-30', 'BUY', '1', '-120'), pg_temp.z('d2', '2026-10-31', 'SPLIT', '99', '');
+    PERFORM pg_temp.gleich('6b Split in der Datei', pg_temp.monat('d2', '2026-11-02'), 'AAA1 11 zu 101.8182 | Rest 0 | - | split:unclear | - | 0');
+    -- danach im Chat gemeldet: der Eintrag liegt jetzt davor
+    PERFORM pg_temp.massnahme('d2', '{"kind":"split","ratio_new":"10","ratio_old":"1","action_date":"2026-10-31"}');
+    PERFORM pg_temp.gleich('6b danach im Chat', pg_temp.bestand('d2'), 'AAA1 110 zu 10.1818');
+    UPDATE finance.corporate_actions SET created_at = now() + interval '1 hour';   -- der Test laeuft in einer Transaktion
+    -- die Ruecknahme schoebe den Kauf hinter den Split, der ihn schon umgerechnet hat
+    v := finance.fn_void_bank_statement(jsonb_build_object('account_id', pg_temp.konto('d2')));
+    PERFORM pg_temp.gleich('6c Ruecknahme nennt den Split', (v->>'ok') || ' ' || (v->>'reason' LIKE '%stock split of 2026-10-31%') || ' ' || pg_temp.bestand('d2'), 'false true AAA1 110 zu 10.1818');
 END $$;
 ROLLBACK;

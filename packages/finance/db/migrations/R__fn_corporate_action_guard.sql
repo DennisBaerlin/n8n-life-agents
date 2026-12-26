@@ -146,3 +146,14 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
                    WHERE h.account_id = p_depot AND (upper(h.isin) = upper(p_isin) OR upper(h.symbol) = upper(p_symbol))
                      AND c.action_date >= p_since AND (c.kind = 'write_off' OR c.ratio_new <> c.ratio_old));
 $$;
+
+-- ============================================================
+-- fn_split_between (READ) -- Tag des ersten Splits einer Position nach p_from und bis p_to, NULL = keiner
+--   Wandert eine Buchung ueber diesen Tag, wechselt sie zwischen alten und neuen Stuecken; ihre Stueckzahl rechnet niemand um.
+--   Eingabe: p_holding, p_from (ausschliesslich), p_to (einschliesslich: am Tag selbst zaehlen schon neue Stuecke).
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_split_between(p_holding int, p_from date, p_to date)
+RETURNS date LANGUAGE sql STABLE AS $$
+    SELECT min(c.action_date) FROM finance.corporate_actions c
+    WHERE c.holding_id = p_holding AND c.action_date > p_from AND c.action_date <= p_to AND (c.kind = 'write_off' OR c.ratio_new <> c.ratio_old);
+$$;

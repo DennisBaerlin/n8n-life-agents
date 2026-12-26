@@ -14,6 +14,8 @@
 --   Umleitung: Zeilen unter einer frueheren oder kuenftigen ISIN bekommen die ISIN, die die Position heute hat; eine Massnahme, die nur
 --   genannt wird, leitet nichts um.
 --   Gesperrt (blocked corporate_action_after): Kauf, Verkauf oder Ertrag aus der Zeit vor einer Massnahme. Seine Stueckzahl gilt nicht mehr.
+--   Eintrag nach, Bankzeile vor einem Split: Steht der Split schon da, wandert beim Buchen nur das Datum (fn_statement_redate), die
+--   Stueckzahl bleibt, und die Karte bittet, sie zu pruefen. Steht er in dieser Datei, wird er nur genannt.
 --   Eingabe: p_account (Verrechnungskonto), p_rows (alle Zeilen), p_lines (Zeilen, die der Monats-Check bucht), p_cut.
 --   Rueckgabe: {lines, pairs, share_changes, actions[] (Eingabe fuer fn_statement_book_corporate), covered (pairs + gesperrte Zeilen,
 --   fuer fn_statement_lines_covered), handled[] (row_no, nicht mehr unter den unbekannten Zeilen), card[]}.
@@ -140,11 +142,13 @@ BEGIN
         v_r     := finance.fn_statement_map_isin(v_rows, v_map);
         v_l     := finance.fn_statement_map_isin(v_lines, v_map);
         v_pairs := finance.fn_statement_trades_booked(p_account, v_r, v_l, p_cut);
-        -- ein Verkauf nach einer Massnahme der Datei zaehlt neue Stuecke: er sagt nichts ueber die Zahlen davor
-        SELECT finance.fn_statement_replace_shares(p_account, v_pairs, COALESCE(jsonb_agg(l), '[]'::jsonb)) INTO v_shch
-        FROM jsonb_array_elements(v_l) l
-        WHERE l->>'kind' <> 'sell' OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_ev) e
-                                                  WHERE (e->>'d')::date <= (l->>'date')::date AND COALESCE(v_map->>(e->>'isin'), e->>'isin') = l->>'isin');
+        -- die Aenderung der Bank zaehlt an ihrem Tag mit: ein Verkauf danach nennt neue Stuecke
+        SELECT finance.fn_statement_replace_shares(p_account, v_pairs, v_l || COALESCE(jsonb_agg(jsonb_build_object('kind', 'corporate_action', 'date', e->'d',
+                   'isin', COALESCE(v_map->>(e->>'isin'), e->>'isin'), 'shares', (e->>'net')::numeric + COALESCE((e->'pair'->>'net')::numeric, 0))), '[]'::jsonb))
+        INTO v_shch FROM jsonb_array_elements(v_ev) e
+        WHERE NOT EXISTS (SELECT 1 FROM finance.corporate_actions c   -- schon eingetragen: steht in den Buchungen
+                          WHERE c.holding_id = finance.fn_statement_holding(p_account, COALESCE(v_map->>(e->>'isin'), e->>'isin'), NULL)
+                            AND abs(c.action_date - (e->>'d')::date) <= v_days);
         SELECT COALESCE(jsonb_agg(l->'row_no'), '[]'::jsonb) INTO v_block
         FROM jsonb_array_elements(v_l) l
         WHERE l->>'kind' IN ('buy', 'sell', 'reward') AND l->>'isin' IS NOT NULL
@@ -179,7 +183,10 @@ BEGIN
                 WHEN (v_e->>'bad')::boolean THEN 'unclear'
                 WHEN v_h.id IS NOT NULL AND finance.fn_holding_takeover_reason(v_h.id, 'buy', v_day) IS NOT NULL THEN 'takeover'
                 WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_acts) a WHERE a->>'isin' = v_isin AND v_day - (a->>'date')::date <= v_days) THEN 'unclear'
-                WHEN finance.fn_corporate_action_guard(v_h.id, v_day, '{}', true) IS NOT NULL THEN 'unclear' END;
+                WHEN finance.fn_corporate_action_guard(v_h.id, v_day, '{}', true) IS NOT NULL THEN 'unclear'
+                -- ein Kauf, den die Bank vor und der Eintrag nach diesem Tag fuehrt (oder umgekehrt): in alten oder neuen Stuecken?
+                WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_pairs) b JOIN jsonb_array_elements(v_r) l ON l->'row_no' = b->'row_no'
+                             WHERE l->>'isin' = v_isin AND l->>'kind' <> 'dividend' AND ((l->>'date')::date < v_day) <> ((b->>'tx_date')::date < v_day)) THEN 'unclear' END;
             IF v_why IS NULL AND v_e->>'base' IN ('SPIN_OFF', 'UNBUNDLING') THEN
                 SELECT CASE WHEN count(*) = 1 THEN min(d.id) END INTO v_depot FROM finance.accounts d
                 WHERE d.settlement_account_id = p_account AND d.status = 'active' AND d.account_type::text = 'stocks_depot';
@@ -243,7 +250,15 @@ BEGIN
         'covered', v_pairs || (SELECT COALESCE(jsonb_agg(jsonb_build_object('row_no', n)), '[]'::jsonb) FROM jsonb_array_elements(v_block) n),
         'handled', v_hand || (SELECT COALESCE(jsonb_agg(n), '[]'::jsonb) FROM jsonb_array_elements(v_acts || v_named) a,
                                      jsonb_array_elements(COALESCE(a->'rows', '[]'::jsonb) || COALESCE(NULLIF(a->'pair_rows', 'null'::jsonb), '[]'::jsonb)) n),
-        'card', CASE WHEN jsonb_array_length(v_acts || v_named) = 0 THEN '[]'::jsonb ELSE
+        'card', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_booked_over_split', 'params', jsonb_build_object(
+                       'name', h.name, 'date', core.fn_ui_date(t.transaction_date), 'line', core.fn_ui_date((l->>'date')::date), 'split', core.fn_ui_date(c.day))) ORDER BY t.id)
+                   FROM jsonb_array_elements(v_pairs) b
+                   JOIN jsonb_array_elements(v_l) l ON l->'row_no' = b->'row_no' AND l->>'kind' <> 'dividend'
+                   JOIN finance.transactions t ON t.id = (b->>'transaction_id')::int
+                   JOIN finance.depot_holdings h ON h.id = t.holding_id
+                   CROSS JOIN LATERAL (SELECT finance.fn_split_between(t.holding_id, (l->>'date')::date, t.transaction_date) AS day) c
+                   WHERE c.day IS NOT NULL), '[]'::jsonb)
+            || CASE WHEN jsonb_array_length(v_acts || v_named) = 0 THEN '[]'::jsonb ELSE
             jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_corporate'))
             || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value', core.fn_ui_tpl(
                        CASE WHEN a->>'action' = 'spin_off' THEN 'finance.tpl.statement_corporate_new' ELSE 'finance.tpl.statement_corporate_row' END,

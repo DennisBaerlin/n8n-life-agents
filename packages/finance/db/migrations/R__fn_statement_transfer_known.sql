@@ -3,7 +3,8 @@
 --   Der Monats-Check fragt das vor jeder neuen Uebertrags-Buchung (frei oder Dauerauftrag, fn_statement_prepare): Beide Konten
 --   zeigen dasselbe Geld auf eigenen Auszuegen, in beliebiger Reihenfolge. Im Zweifel nicht buchen: der Betrag bleibt dann im Rest.
 --   Eingabe: p_account (Konto des Auszugs), p_other (Gegenkonto), p_cut (bestaetigt bis), p_line_date, p_leg (Bein auf dem Gegenkonto,
---   signiert), p_matched (Treffer dieses Auszugs, fn_statement_match), p_days (Abstand in Tagen, in dem es dieselbe Zahlung sein kann).
+--   signiert), p_matched (Treffer dieses Auszugs, fn_statement_match), p_days (Abstand in Tagen, in dem es dieselbe Zahlung sein kann),
+--   p_scheduled (die Zeile traegt einen Dauerauftrag: ein offener Uebertrag mit anderem Betrag ist dann eine andere Zahlung).
 --   Rueckgabe:
 --     pending_pair  Uebertrag zwischen beiden Konten ohne Zeile in diesem Auszug; bis zum Schnitt nur mit gleichem Betrag und nur,
 --                   wenn kein Auszug dieses Kontos ihn gebucht oder abgehakt hat (sonst hatte er seine Zeile schon). Oder ein
@@ -12,8 +13,9 @@
 --     NULL          nichts bekannt.
 --   Tests: tests/db/finance/test_bank_statement_transfer_orders.sql
 -- ============================================================
+DROP FUNCTION IF EXISTS finance.fn_statement_transfer_known(int, int, date, date, numeric, jsonb, int);
 CREATE OR REPLACE FUNCTION finance.fn_statement_transfer_known(p_account int, p_other int, p_cut date, p_line_date date, p_leg numeric,
-                                                               p_matched jsonb, p_days int)
+                                                               p_matched jsonb, p_days int, p_scheduled boolean DEFAULT FALSE)
 RETURNS text LANGUAGE plpgsql STABLE AS $$
 BEGIN
     IF EXISTS (
@@ -23,7 +25,7 @@ BEGIN
           AND EXISTS (SELECT 1 FROM finance.transactions o WHERE o.group_id = t.group_id AND o.account_id = p_other)
           AND CASE WHEN t.transaction_date > p_cut
                    -- ein Dauerauftrag mit anderem Betrag ist eine andere Zahlung
-                   THEN (t.recurring_payment_id IS NULL OR t.amount = -p_leg)
+                   THEN ((t.recurring_payment_id IS NULL AND NOT p_scheduled) OR t.amount = -p_leg)
                         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) b
                                         WHERE (b->>'group_id')::uuid = t.group_id OR (b->>'transaction_id')::int = t.id)
                    ELSE t.amount = -p_leg

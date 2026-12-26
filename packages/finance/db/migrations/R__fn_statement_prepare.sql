@@ -804,7 +804,7 @@ BEGIN
                     SELECT last_reconciled_at INTO v_partner_at FROM finance.accounts WHERE id = v_other;
                     v_leg   := -(v_m->>'amount')::numeric;
                     v_same  := (SELECT currency FROM finance.accounts WHERE id = v_other) = v_acct.currency;
-                    v_known := finance.fn_statement_transfer_known(v_acct.id, v_other, v_cut, (v_m->>'line_date')::date, v_leg, v_match->'matched', 5);
+                    v_known := finance.fn_statement_transfer_known(v_acct.id, v_other, v_cut, (v_m->>'line_date')::date, v_leg, v_match->'matched', 5, true);
                     v_plump := CASE WHEN v_same THEN finance.fn_statement_partner_lump(v_other, (v_m->>'line_date')::date, v_leg, v_lump_used, true) END;
                     v_reason := CASE WHEN v_known IS NOT NULL THEN v_known
                         WHEN v_plump->>'match' = 'possible' THEN 'partner_lump_possible'
@@ -1081,12 +1081,14 @@ BEGIN
     END IF;
     v_rest := v_lump - v_settled;
     v_rest_other := v_rest - v_in - v_out;
-    -- Was davon weder eine Zeile noch die Karte erklaert (Vormerkung, nicht gebuchte Zeilen, Steuer-/Kapitalmassnahmen-Zeilen):
+    -- Was davon weder eine Zeile noch die Karte erklaert (Vormerkung, nicht gebuchte Zeilen, Steuer-/Kapitalmassnahmen-Zeilen,
+    -- Rueckgabe einer Abbuchung von vor dem Schnitt):
     -- nur das ist eine Abweichung, nach der der Agent suchen soll (etwa eine Buchung, die der Auszug nicht kennt).
     SELECT COALESCE((SELECT sum((b->>'amount')::numeric) FROM jsonb_array_elements(v_blocked || v_pending || v_tblocked) b), 0)
            + COALESCE((SELECT sum(round((l->>'amount')::numeric, 2)) FROM jsonb_array_elements(v_lines) WITH ORDINALITY AS x(l, o)
                        WHERE (o)::int IN (SELECT (u)::int FROM jsonb_array_elements_text(v_match->'unmatched') u)
                          AND (l->>'date')::date > v_cut AND COALESCE(l->>'kind', '') IN ('tax', 'corporate')), 0)
+           - COALESCE((SELECT sum((b->>'amount')::numeric) FROM jsonb_array_elements(v_returned->'returned') b WHERE b->>'line_idx' IS NULL), 0)
     INTO v_explained;
     v_unexplained := v_rest_other - (v_export_gap - v_settled) - v_explained;
     -- Alltagsausgaben nur, wenn offene Abgaenge (mit Export-Luecke) den Rest erklaeren; Toleranz wegen ungerundeter Summen.
@@ -1437,7 +1439,7 @@ BEGIN
     v_fp := md5(regexp_replace(jsonb_build_object('a', v_acct.id, 'c', v_cut, 'd', v_drift, 's', v_s_end, 'l', v_lump,   -- *label faellt vor dem Hash weg: neues Zeichen = gleiche Lage
                   'b', (SELECT jsonb_agg(jsonb_build_array(m->>'kind', m->>'recurring_payment_id', m->>'due_date',
                                m->>'interest_period_end', m->>'line_idx', m->>'amount', m->>'other_account_id', m->>'partner_date',
-                               m->'partner_lump', m->'other_in_opening'))
+                               m->'partner_lump', m->'other_in_opening', m->'shares', m->'price_per_share'))
                         FROM jsonb_array_elements(v_to_book) m),
                   'u', (SELECT jsonb_agg(m->'partner_lump') FROM jsonb_array_elements(v_blocked) m WHERE m ? 'partner_lump'),
                   'o', v_moved, 'z', jsonb_build_array(v_int_corr, v_legacy, v_int_skips),

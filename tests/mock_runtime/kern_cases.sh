@@ -76,7 +76,7 @@ neu() {
   echo '{"lock":1}' | tee "$K/mod/package-lock.json" > "$T/provisioning/kern/package-lock.json"; echo pg > "$K/mod/node_modules/pg/index.js"
   for f in provisioning/kern/{package.json,README.md,src/main.ts,src/lib/x.ts,test/x.test.ts} packages/core/kern/a.ts \
            packages/core/build/cards/{emoji.txt,karte.html} packages/core/build/stickers/{hallo.webp,film.html} \
-           packages/alpha/{kern/tools/lesen.ts,onboarding/sections.json,db/x.sql}; do echo "$f" > "$T/$f"; done
+           packages/alpha/{kern/tools/lesen.ts,onboarding/sections.json} packages/alpha/db/x.sql; do echo "$f" > "$T/$f"; done
   echo '{"name":"core"}' > "$T/packages/core/manifest.json"; paket ''
   printf '%s\n' DB_POSTGRESDB_DATABASE=n8n DB_POSTGRESDB_USER=n8n DB_POSTGRESDB_PASSWORD=test-db N8N_ENCRYPTION_KEY=test-geheim > "$K/etc/n8n.env"
   printf '%s\n' ANTHROPIC_API_KEY=test-modell TELEGRAM_BOT_TOKEN=test-bot KERN_SECRET=test-kern CORE_RO_PASSWORD=test-ro \

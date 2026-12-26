@@ -2,7 +2,7 @@
 # ci_tempo_lint.ps1 -- Waechter fuer die Tempo-Regeln der schweren CI-Workflows (ci.yml, free-gates.yml, genericity.yml):
 #   (Q) Warteschlange: free-gates.yml und genericity.yml haben auf Workflow-Ebene die gemeinsame Gruppe heavy-feat-<workflow> fuer
 #       feat-Branches und PRs, eigene Gruppe je Ref fuer main, Tags und PRs nach main; ein grosser Satz belegt die meisten der 40 Plaetze.
-#       ci.yml (kurz, auf jedem Arbeits-Zweig vor der Anfrage nach main) hat eine eigene Gruppe je Ref, keine gemeinsame Schlange.
+#       ci.yml (kurz, startet mit der Anfrage nach main) hat eine eigene Gruppe je Ref, keine gemeinsame Schlange.
 #       Alle drei: cancel-in-progress: false und queue: max (ohne queue ersetzt ein neuer Wartender den alten; eine Reihenfolge
 #       garantiert GitHub nicht).
 #   (R) Kein Doppel-Lauf auf main: free-gates.yml und genericity.yml haben den Job seen, dessen Schritt nur bei

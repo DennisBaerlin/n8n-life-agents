@@ -45,7 +45,7 @@ function Get-GateMedian([double[]]$Values) {
 
 # Get-GateRunTiming -Run <Lauf aus actions/runs> -Jobs <jobs des Laufs> -> Wanduhr, laengster Job, Wartezeit, Setup-Zeit je Job.
 # Workflow aus path: mit run-name traegt name den Titel des Laufs. Wartezeit = laengstes Warten eines Jobs zwischen Anlage und
-# Start; bei vollem Kontingent (20 Jobs gleichzeitig) waechst sie, auch wenn kein Job selbst langsamer wird.
+# Start; bei vollem Kontingent (40 Jobs gleichzeitig) waechst sie, auch wenn kein Job selbst langsamer wird.
 function Get-GateRunTiming {
     param([Parameter(Mandatory)]$Run, [object[]]$Jobs)
     $done = @($Jobs | Where-Object { $_ -and "$($_.status)" -eq 'completed' -and $_.started_at -and $_.completed_at } | ForEach-Object {

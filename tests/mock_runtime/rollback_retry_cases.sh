@@ -527,7 +527,7 @@ fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.ohneprog")"
 eq RW.doctor-offen-ohne-sicherung "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“.
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.ohne")"
 printf 'KEEP_DB=n8n_before_rollback\nFROM_RELEASE=v9.1.0\n' > "$W/rwl.rueckweg"; echo v9.1.0 > "$W/rwl.version"
-eq RW.doctor-offener-rueckweg "  [FAIL] Der Rückweg auf v9.1.0 ist noch nicht fertig: Deine Daten sind schon zurück, das Programm ist noch nicht vollständig umgestellt. Weiter: „$RWDC rollback“.
+eq RW.doctor-offener-rueckweg "  [FAIL] Der Rückweg auf v9.1.0 ist noch nicht fertig: Deine Daten sind schon zurück, das Programm ist noch nicht vollständig umgestellt. Weiter: „$RWDC rollback“ (alles, was seit dem Rückweg gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).
 fail=1" "$(RB_NOTE="$W/rwl.rueckweg" rw_doctor _doctor_open_update "$W/rwl.fehlt")"
 # Der Merkzettel ohne Sicherung haelt den offenen Rueckweg nicht auf: `update` ginge vorwaerts, `rollback` bringt ihn zu Ende.
 case "$(RB_NOTE="$W/rwl.rueckweg" rw_doctor _doctor_open_update "$W/rwl.ohne")" in *'Der Rückweg auf v9.1.0'*"$RWDC rollback"*) pass RW.doctor-offener-rueckweg-sicherung-fehlt ;; *) fail RW.doctor-offener-rueckweg-sicherung-fehlt "$(RB_NOTE="$W/rwl.rueckweg" rw_doctor _doctor_open_update "$W/rwl.ohne")" ;; esac
@@ -565,6 +565,7 @@ fail=0" "$(rw_doctor _doctor_last_update "$W/rwl.offen")"
 # Das Ziel des offenen Updates; die installierte Version nur ohne offenes Update (sie sagt dann, ob es laengst gelungen ist).
 eq RW.doctor-letztes-update-ziel 'to=v9.3.0 stand= | to= stand=v9.1.0 ' "$(for m in aelter fehlt; do rw_doctor _doctor_last_update "$W/rwl.$m" | grep -o 'to=.*\|stand=.*' | tr '\n' ' '; [ "$m" = fehlt ] || printf '| '; done)"
 case "$(rw_doctor _doctor_last_update "$W/rwl.ohneprog")" in *'can_rb=false'*) pass RW.doctor-letztes-update-ohne-programm ;; *) fail RW.doctor-letztes-update-ohne-programm "$(rw_doctor _doctor_last_update "$W/rwl.ohneprog")" ;; esac
+eq RW.doctor-letztes-update-offener-rueckweg 'fail=0' "$(RB_NOTE="$W/rwl.rueckweg" rw_doctor _doctor_last_update "$W/rwl.offen")"
 rw_dpsql() { :; }; eq RW.doctor-letztes-update-gut 'fail=0' "$(rw_doctor _doctor_last_update "$W/rwl.fehlt")"
 
 # Meldungen: "dieser Versuch" statt "nichts geaendert" (ein frueheres Update kann offen sein), Befehle samt docker-Aufruf.

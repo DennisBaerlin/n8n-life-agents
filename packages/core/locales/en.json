@@ -1159,6 +1159,7 @@
   "core.update.rollback.half": "⚠️ Going back to {tag} is not finished yet: your data is fine, only the program is not fully on {tag} yet. Until then your assistant may not work completely. Enter this {where}:\n{cli_tty} rollback\nAnything you save before that is lost.",
   "core.update.rollback.healed": "↩️ An earlier attempt to go back stopped halfway. I have put your data from before it back in place, and your assistant is running again. If you want to try again, enter this {where}:\n{cli_tty} rollback",
   "core.update.rollback.data_done": "↩️ Done: your system is running {tag} again, with your data from {when}.",
+  "core.update.rollback.program_half": "⚠️ Going back to {tag} is not finished yet: your system already runs {tag} and your data stayed as it was, but not everything is set up yet. Enter this {where}:\n{cli_tty} reconfigure core\nThere, choose “Unverändert neu anwenden” (apply again, unchanged). If it fails again, this page helps you: {help_url}",
   "core.update.rollback.program_done": "↩️ Done: your system is running {tag} again. Your data stayed as it was.",
   "core.update.unfinished": "⚠️ The update to {tag} did not finish. Enter this {where}:\n{cli_tty} update\nIt continues where it stopped. If it fails again, this page helps you: {help_url}",
   "core.update.partial": "⚠️ The update to {tag} is installed, but not everything worked: {failed}. Your system runs on {tag}, this part may not work.",

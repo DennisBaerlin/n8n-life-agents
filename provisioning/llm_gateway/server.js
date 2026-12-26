@@ -653,9 +653,13 @@ const SIGNAL_ONLY = /^[^A-Za-z\n]*(?:NOFRAME|FRAME)(?:[^A-Za-z\n]+(?:LOVE|CHEER|
 function isSignalOnly(text) {
   return SIGNAL_ONLY.test(text.split('\n').filter((l) => !/^\s*NEXT_STEP\s*$/i.test(l) && !/^[\s*_]*(?:CHOICES\b|HANDOVER[\s*_:]*$)/.test(l)).join('\n').trim());
 }
-// true nur bei vollstaendiger Antwort (JSON oder SSE) mit end_turn, die ausser Denk-Bloecken und Leerraum oder der Signal-Zeile nichts traegt, oder mit
+// Aufruf als Text statt als Werkzeug: der Name steht allein auf einer Zeile. n8n fuehrt nichts aus, der Nutzer saehe den Namen.
+// Ein Satz daneben geht dabei verloren; mit einer Abgabe an ein Ziel nie, die fuehrt handover_net.ps1 aus.
+const WRITTEN_CALL = /^[\s*`]*Call_agent_\w+[\s*`]*$/m;
+const HANDS_OVER = /^[\s*_]*HANDOVER[ \t*_:]+\w/m;
+// true nur bei vollstaendiger Antwort (JSON oder SSE) mit end_turn, die ausser Denk-Bloecken und Leerraum oder der Signal-Zeile nichts traegt oder einen Aufruf als Text, oder mit
 // tool_use ohne tool_use-Block und ohne Text, gleich welche Block-Arten sonst dabei sind: daraus macht n8n keinen Aufruf und
-// keine Ausgabe, ein Neuversuch verschluckt also nichts. Unlesbares gilt als nicht leer.
+// keine brauchbare Ausgabe. Unlesbares gilt als nicht leer.
 function isEmptyReply(buf, isSse) {
   try {
     let stop = null;
@@ -678,7 +682,7 @@ function isEmptyReply(buf, isSse) {
     if (stop === 'tool_use') return blocks.every((b) => b.type !== 'tool_use' && (b.type !== 'text' || blankText(b)));
     if (stop !== 'end_turn' || !blocks.every((b) => b.type === 'thinking' || b.type === 'redacted_thinking' || b.type === 'text')) return false;
     const text = blocks.map((b) => (b.type === 'text' ? String(b.text || '') : '')).join('');
-    return !text.trim() || isSignalOnly(text);
+    return !text.trim() || isSignalOnly(text) || (WRITTEN_CALL.test(text) && !HANDS_OVER.test(text));
   } catch (e) { return false; }
 }
 

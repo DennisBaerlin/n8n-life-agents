@@ -504,11 +504,11 @@ try {
     function Get-QInfo($q) { "Status=$($q.Status) upstream=$($q.Upstream) usage=$($q.Usage) retry=$($q.Retries) body=$($q.Body)" }
 
     $okAll = $true
-    foreach ($kind in @('', '_blank', '_thinking', '_signal', '_signalmood')) {
+    foreach ($kind in @('', '_blank', '_thinking', '_signal', '_signalmood', '_toolname')) {
         $q = Send-Q "q1$kind __mock_empty_once${kind}__"
         if ($q.Status -ne '200' -or $q.Upstream -ne 2 -or $q.Usage -ne 2 -or $q.Retries -ne 1 -or $q.Json.content[0].text -ne 'done') { $okAll = $false; Write-Host "  einmal$kind : $(Get-QInfo $q)" }
     }
-    if ($okAll) { Pass 'einmal leer (nichts / Leerraum / nur Denk-Block / nur FRAME bzw. NOFRAME) -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' } else { Fail 'einmal leer: siehe oben' }
+    if ($okAll) { Pass 'einmal leer (nichts / Leerraum / nur Denk-Block / nur FRAME bzw. NOFRAME / Aufruf als Text) -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' } else { Fail 'einmal leer: siehe oben' }
     # Klasse C2: stop_reason tool_use, aber kein tool_use-Block und kein Text; n8n beendet den Agenten dann ohne Ausgabe.
     $q = Send-Q 'q1c __mock_empty_once_tooluse__'
     if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Usage -eq 2 -and $q.Retries -eq 1 -and $q.Json.content[0].text -eq 'done') { Pass 'einmal tool_use ohne Werkzeug-Block -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' }

@@ -137,7 +137,7 @@ foreach ($wf in @(@{ Name = 'free-gates'; Text = $fg }, @{ Name = 'genericity'; 
     $mbody = if ($jobs.Contains($mkey)) { $jobs[$mkey] -join "`n" } else { '' }
     Check "${n}_marken_job_faellt_mit_dem_pruef_teil_aus" ($mbody -match "(?m)^    if: (always\(\) && )?needs\.seen\.outputs\.green != 'true' && needs\.seen\.outputs\.skip != 'true'\s*$") $mbody
     $nameLine = [regex]::Match($mbody, '(?m)^    name:\s*(.+?)\s*$').Groups[1].Value
-    $wantName = if ($n -eq 'free-gates') { "`${{ !inputs.suites && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.base_ref == 'main') && '$marker' || '$script:CiPartialPlanJob' }}" } else { '' }
+    $wantName = if ($n -eq 'free-gates') { "`${{ !inputs.suites && (github.ref_name == 'main' || github.ref_type == 'tag' || github.base_ref == 'main') && '$marker' || '$script:CiPartialPlanJob' }}" } else { '' }
     Check "${n}_name_des_marken_jobs" ($nameLine -ceq $wantName) $nameLine
     $result = "$n-result"
     Check "${n}_sammel_job_da" ($jobs.Contains($result)) @($jobs.Keys)

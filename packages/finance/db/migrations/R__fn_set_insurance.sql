@@ -18,7 +18,8 @@
 --       (fn_set_recurring_chain_end ueber alle Glieder).
 --     - status in ('cancelled','expired') -> Kette endet zum Kuendigungsdatum (Fallback bisheriges Ende / heute); 'paused'
 --       nur, wenn dieses Datum erreicht ist -- eine Kuendigung zum kuenftigen Vertragsende laesst die Beitraege bis dahin
---       laufen. status='active' -> der Beitrag laeuft wieder (fn_resume_owned_chain), dann gilt der Rest des Aufrufs. Mit einem
+--       laufen; liegt es vor dem Beginn des naechsten Glieds, beginnt dieses heute (der Schutz gilt bis dahin).
+--       status='active' -> der Beitrag laeuft wieder (fn_resume_owned_chain), dann gilt der Rest des Aufrufs. Mit einem
 --       neuen Tag im Monats-Rhythmus entsteht das Glied gleich mit ihm (fn_resume_recurring_terms, wie fn_set_loan): sonst
 --       bekaeme ein Monat zwei Beitraege. effective_from an einem anderen Tag als heute -> code resumes_today.
 --     - Umbenennung fuehrt 'Versicherung <Name>' an allen Gliedern mit (fn_rename_owned_recurring).
@@ -267,6 +268,17 @@ BEGIN
         -- Deaktivierungs-Kaskade: Kuendigung/Ablauf -> Beitrag verlaesst den Cashflow ab dem Enddatum (paused erst, wenn
         -- es erreicht ist).
         IF v_end IS NOT NULL THEN
+            -- Ende vor dem naechsten Glied, und heute gilt keines (nach dem Fortsetzen beginnt es erst im neuen Monat): der Schutz laeuft bis
+            -- dahin. Das Glied beginnt dann heute, sonst waere es leer und das genannte Ende verloren. Faellig wird vorher nichts: der Anker
+            -- rueckt auf seinen ersten Termin (ohne Blick auf ein frueher genanntes Ende, anders als fn_recurring_starts_on).
+            IF v_end > v_today AND v_ins.valid_from <= v_today AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r
+                   WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_head)) AND r.valid_from <= v_today AND (r.valid_to IS NULL OR r.valid_to > v_today)) THEN
+                UPDATE finance.recurring_payments r SET valid_from = v_today, first_payment_date = COALESCE((
+                           SELECT min(o.d) FROM finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month,
+                               r.schedule_days_of_month, r.valid_from, (GREATEST(r.valid_from, r.first_payment_date) + 2 * r.schedule_interval * ('1 ' || r.schedule_unit)::interval)::date + 31) o(d)),
+                           r.first_payment_date)
+                 WHERE r.id = finance.fn_recurring_current(v_head, v_today) AND r.valid_from >= v_end AND (r.valid_to IS NULL OR r.valid_to > r.valid_from);
+            END IF;
             IF v_status IN ('cancelled', 'expired') AND v_end <= v_today THEN
                 UPDATE finance.recurring_payments SET status = 'paused'
                  WHERE id IN (SELECT finance.fn_recurring_lineage(v_head)) AND (id = v_head OR valid_to IS NULL OR valid_to > v_end);

@@ -1,16 +1,18 @@
 -- tests/db/finance/test_prop_savings_goal_lifecycle.sql
 -- Beliebige Reihenfolge aus einzahlen, entnehmen, umbuchen, zuordnen, einem anderen Ziel geben, Rate buchen, Sparplan-Kauf,
--- abbrechen, wieder oeffnen und stornieren an zwei Zielen mit zwei gemeinsamen Toepfen und einem Depot.
+-- abbrechen, wieder oeffnen, Geld ohne Ziel ausgeben und stornieren an zwei Zielen mit zwei gemeinsamen Toepfen und einem Depot.
 -- Der Test fuehrt ein eigenes Buch (Anteil je Ziel und Konto, Saldo je Topf) allein aus den Betraegen der Schritte, nie aus
 -- savings_goal_account_share oder fn_account_free_balance. Nach jedem Schritt gilt: jedes aktive Ziel haelt auf jedem Konto genau
--- den Betrag aus dem Buch (nichts doppelt, nichts verschwunden), der Saldo stimmt, und kein Topf ist ueberplant. Nach dem
+-- den Betrag aus dem Buch (nichts doppelt, nichts verschwunden), der Saldo stimmt, und kein Topf ist ueberplant, ausser das Geld der
+-- Ziele wurde ausgegeben (bal.over). Jedes abgelehnte Storno fuehrt auf dem genannten Weg zum Ziel, ohne ein anderes Ziel umsonst zu senken. Nach dem
 -- Oeffnen hat das Ziel denselben Stand wie vor dem Abbrechen, oder genau den gemeldeten gekuerzten.
 -- Die Folge ist fest (setseed), die Fehlermeldung nennt Lauf und Schritte.
 BEGIN;
 CREATE TEMP TABLE led (goal int, acct int, amt numeric NOT NULL, PRIMARY KEY (goal, acct)) ON COMMIT DROP;   -- Buch: Anteil je Ziel und Konto
-CREATE TEMP TABLE bal (acct int PRIMARY KEY, amt numeric NOT NULL) ON COMMIT DROP;                            -- Buch: Saldo je Topf
+CREATE TEMP TABLE bal (acct int PRIMARY KEY, amt numeric NOT NULL, over boolean NOT NULL DEFAULT FALSE) ON COMMIT DROP;   -- Buch: Saldo je Topf; over = zu Recht ueberplant
 CREATE TEMP TABLE live (goal int PRIMARY KEY, active boolean NOT NULL, before numeric, voided boolean) ON COMMIT DROP;   -- before = Stand beim Abbrechen
 CREATE TEMP TABLE booked (tx int PRIMARY KEY, goal int, journal boolean) ON COMMIT DROP;                       -- noch stehende Buchungen; journal = haengt am Journal
+CREATE TEMP TABLE weg (tx int) ON COMMIT DROP;                                                                 -- Stornos, die ueber Abbrechen und Oeffnen gingen
 CREATE TEMP TABLE leg (tx int, acct int, share numeric, money numeric) ON COMMIT DROP;                         -- was eine Buchung am Anteil und am Saldo aenderte
 CREATE FUNCTION pg_temp.has(p_goal int, p_acct int) RETURNS numeric LANGUAGE sql AS $$ SELECT COALESCE((SELECT amt FROM led WHERE goal = p_goal AND acct = p_acct), 0) $$;
 CREATE FUNCTION pg_temp.free(p_acct int) RETURNS numeric LANGUAGE sql AS $$
@@ -23,17 +25,24 @@ CREATE FUNCTION pg_temp.book(p_tx int, p_goal int, p_acct int, p_share numeric, 
   INSERT INTO leg VALUES (p_tx, p_acct, p_share, p_money);
   SELECT pg_temp.put(p_goal, p_acct, p_share, p_money) $$;
 -- Buchung stornieren und bei einer Ablehnung den Weg gehen, den der Grund nennt (spaetere Buchung zuerst, anderes Ziel senken, Reserve
--- wiederherstellen), jeden Schritt im Buch mitgefuehrt. Rueckgabe NULL = gelungen, sonst woran der Weg endete ('ausgegeben' = bekannter Rest).
+-- wiederherstellen; ist das Geld ausgegeben: abbrechen, stornieren, oeffnen), jeden Schritt im Buch mitgefuehrt. Rueckgabe NULL = gelungen,
+-- sonst woran der Weg endete.
+CREATE FUNCTION pg_temp.ohne(p_tx int) RETURNS void LANGUAGE sql AS $$   -- storniert: Buchung aus dem Buch nehmen
+  SELECT pg_temp.put(b.goal, e.acct, -e.share, -e.money) FROM leg e JOIN booked b ON b.tx = e.tx WHERE e.tx = p_tx;
+  UPDATE live SET voided = true WHERE goal = (SELECT goal FROM booked WHERE tx = p_tx);
+  DELETE FROM leg WHERE tx = p_tx; DELETE FROM booked WHERE tx = p_tx;
+  UPDATE bal SET over = true WHERE pg_temp.free(acct) < 0 $$;
+CREATE FUNCTION pg_temp.offen(p_goal int, p_depot int) RETURNS void LANGUAGE sql AS $$   -- geoeffnet: je Topf hoechstens das Freie, nie unter 0
+  UPDATE led l SET amt = GREATEST(CASE WHEN l.acct = p_depot THEN l.amt ELSE LEAST(l.amt, pg_temp.free(l.acct)) END, 0) WHERE l.goal = p_goal;
+  UPDATE live SET active = true WHERE goal = p_goal $$;
 CREATE FUNCTION pg_temp.storno_weg(p_tx int, p_depth int DEFAULT 0) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE r jsonb; v_tx int; v_goal int; v_amt numeric; v_acct int; m text[]; n text[]; v_end text; v_moved boolean;
+DECLARE r jsonb; v_tx int; v_goal int; v_amt numeric; v_acct int; m text[]; n text[]; v_end text; v_moved boolean; v_before boolean := false;
 BEGIN
   IF p_depth > 15 THEN RETURN 'zu tief'; END IF;
   FOR i IN 1 .. 15 LOOP
     r := finance.fn_void_transaction(jsonb_build_object('transaction_id', p_tx));
     IF (r->>'ok')::boolean THEN
-      PERFORM pg_temp.put(b.goal, e.acct, -e.share, -e.money) FROM leg e JOIN booked b ON b.tx = e.tx WHERE e.tx = p_tx;
-      UPDATE live SET voided = true WHERE goal = (SELECT goal FROM booked WHERE tx = p_tx);
-      DELETE FROM leg WHERE tx = p_tx; DELETE FROM booked WHERE tx = p_tx;
+      PERFORM pg_temp.ohne(p_tx);
       RETURN NULL;
     END IF;
     IF r ? 'later_transaction_id' THEN
@@ -42,13 +51,31 @@ BEGIN
       IF v_tx IS NULL OR v_tx = p_tx THEN RETURN 'nennt keine stehende andere Buchung: ' || r::text; END IF;
       v_end := pg_temp.storno_weg(v_tx, p_depth + 1);
       IF v_end IS NOT NULL THEN RETURN v_end; END IF;
+      v_before := true;
       CONTINUE;
+    END IF;
+    m := regexp_match(r->>'reason', 'cancel savings goal "([^"]+)"');
+    IF m IS NOT NULL THEN
+      IF v_before THEN RETURN 'erst ein anderer Schritt, dann doch abbrechen: ' || (r->>'reason'); END IF;
+      SELECT id INTO v_goal FROM finance.savings_goals WHERE name = m[1];
+      SELECT id INTO v_acct FROM finance.accounts WHERE account_type = 'stocks_depot' AND id IN (SELECT acct FROM led);
+      r := finance.fn_close_savings_goal(jsonb_build_object('savings_goal_name', m[1]));
+      IF r->>'action' IS DISTINCT FROM 'closed' THEN RETURN 'abbrechen: ' || r::text; END IF;
+      UPDATE live SET active = false WHERE goal = v_goal; UPDATE booked SET journal = true WHERE goal = v_goal;
+      r := finance.fn_void_transaction(jsonb_build_object('transaction_id', p_tx));
+      IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RETURN 'nach dem Abbrechen stornieren: ' || r::text; END IF;
+      PERFORM pg_temp.ohne(p_tx);
+      r := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_goal, 'status', 'active'));
+      IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RETURN 'wieder oeffnen: ' || r::text; END IF;
+      PERFORM pg_temp.offen(v_goal, v_acct);
+      INSERT INTO weg VALUES (p_tx);
+      RETURN NULL;
     END IF;
     n := regexp_match(r->>'reason', 'estore the reserve of "([^"]+)" on "([^"]+)" to ([0-9.]+)');
     IF n IS NULL THEN RETURN 'ohne Betrag: ' || (r->>'reason'); END IF;
     SELECT id INTO v_acct FROM finance.accounts WHERE finance.fn_account_label_of(id) = n[2];
     m := regexp_match(r->>'reason', 'lower the earmark of "([^"]+)" there to ([0-9.]+)');
-    v_moved := false;
+    v_moved := false; v_before := true;
     IF m IS NOT NULL THEN
       SELECT id INTO v_goal FROM finance.savings_goals WHERE name = m[1];
       v_amt := m[2]::numeric - pg_temp.has(v_goal, v_acct);
@@ -60,11 +87,7 @@ BEGIN
     v_amt := n[3]::numeric - pg_temp.has(v_goal, v_acct);
     r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_acct, 'amount', n[3]::numeric));
     IF (r->>'ok')::boolean THEN PERFORM pg_temp.put(v_goal, v_acct, v_amt, 0);
-    ELSIF NOT v_moved THEN   -- sonst nennt der naechste Versuch das naechste Ziel
-      -- bekannter Rest: ein anderes Ziel hat das Geld ausgegeben. Nur dann darf der Weg enden: niemand haelt es, keine eigene Buchung hat es bewegt
-      IF r->>'code' = 'insufficient_free_balance' AND NOT EXISTS (SELECT 1 FROM led JOIN live USING (goal) WHERE led.acct = v_acct AND led.goal <> v_goal AND live.active AND led.amt > 0)
-         AND NOT EXISTS (SELECT 1 FROM leg e JOIN booked b USING (tx) WHERE b.goal = v_goal AND e.acct = v_acct AND e.share < 0) THEN RETURN 'ausgegeben'; END IF;
-      RETURN 'Reserve wiederherstellen: ' || r::text;
+    ELSE RETURN 'Reserve wiederherstellen' || CASE WHEN v_moved THEN ' nach dem Senken' ELSE '' END || ': ' || r::text;
     END IF;
   END LOOP;
   RETURN 'kein Ende';
@@ -97,7 +120,7 @@ BEGIN
       PERFORM pg_temp.book((r->>'credit_tx_id')::int, v_goal[g], v_pot[g], 100, 100);   -- damit Abbrechen das Ziel behaelt
     END LOOP;
     FOR v_step IN 1 .. 40 LOOP
-      op := (ARRAY['einzahlen', 'entnehmen', 'umbuchen', 'zuordnen', 'zuordnen', 'zuordnen', 'umhaengen', 'rate', 'kaufen', 'abbrechen', 'abbrechen', 'oeffnen', 'oeffnen', 'stornieren', 'stornieren'])[1 + floor(random() * 15)::int];
+      op := (ARRAY['einzahlen', 'entnehmen', 'umbuchen', 'zuordnen', 'zuordnen', 'zuordnen', 'umhaengen', 'rate', 'kaufen', 'abbrechen', 'abbrechen', 'oeffnen', 'oeffnen', 'stornieren', 'stornieren', 'ausgeben', 'ausgeben'])[1 + floor(random() * 17)::int];
       IF random() < 0.4 AND EXISTS (SELECT 1 FROM booked b JOIN live l USING (goal) WHERE l.active AND NOT b.journal AND pg_temp.weiter(b.tx, b.goal)) THEN
         op := 'stornieren'; END IF;   -- selten genug: oefter gerade dann stornieren, wenn Geld einer Einzahlung schon weiter ist
       g := 1 + floor(random() * 2)::int; a := 1 + floor(random() * 2)::int; v_amt := 10 * (1 + floor(random() * 30)::int);
@@ -127,24 +150,21 @@ BEGIN
           IF v_now IS DISTINCT FROM (SELECT before FROM live WHERE goal = v_g) THEN
             RAISE EXCEPTION 'FAIL lifecycle [nach dem Oeffnen %, vor dem Abbrechen %] Lauf %:%', v_now, (SELECT before FROM live WHERE goal = v_g), v_run, v_log; END IF;
         END IF;
-        UPDATE led l SET amt = GREATEST(CASE WHEN l.acct = v_depot THEN l.amt ELSE LEAST(l.amt, pg_temp.free(l.acct)) END, 0) WHERE l.goal = v_g;
-        UPDATE live SET active = true WHERE goal = v_g;
+        PERFORM pg_temp.offen(v_g, v_depot);
       ELSIF op = 'stornieren' THEN
-        SELECT b.tx, b.goal, b.journal, l.active, bool_or(pg_temp.has(b.goal, e.acct) < e.share) AS below, bool_or(e.acct <> v_depot AND pg_temp.free(e.acct) < e.money) AS short INTO x
+        SELECT b.tx, b.goal, b.journal, l.active, bool_or(pg_temp.has(b.goal, e.acct) < e.share) AS below INTO x
           FROM (SELECT * FROM booked k ORDER BY random() * CASE WHEN pg_temp.weiter(k.tx, k.goal) THEN 0.1 ELSE 1 END LIMIT 1) b JOIN live l ON l.goal = b.goal JOIN leg e ON e.tx = b.tx GROUP BY 1, 2, 3, 4;
-        -- Uebersprungen: das Geld eines abgebrochenen Ziels ist nicht mehr frei. Das Storno berichtigt dann nur den Stand, das Konto ist zu Recht ueberplant
-        CONTINUE WHEN x.tx IS NULL OR (NOT x.active AND x.short);
+        CONTINUE WHEN x.tx IS NULL;
         r := finance.fn_void_transaction(jsonb_build_object('transaction_id', x.tx));
         v_want := NOT (x.active AND x.below);   -- das Geld ist beim Ziel nicht mehr da (Einzahlung oder Kauf): abgelehnt
         IF (r->>'ok')::boolean AND v_want THEN
-          PERFORM pg_temp.put(x.goal, e.acct, -e.share, -e.money) FROM leg e WHERE e.tx = x.tx;
-          DELETE FROM leg WHERE tx = x.tx; DELETE FROM booked WHERE tx = x.tx;
-          UPDATE live SET voided = true WHERE goal = x.goal;
+          PERFORM pg_temp.ohne(x.tx);   -- ist das Geld eines abgebrochenen Ziels nicht mehr frei, ist das Konto danach zu Recht ueberplant
         ELSIF NOT (r->>'ok')::boolean AND NOT v_want THEN
           v_weg := pg_temp.storno_weg(x.tx);
-          k := CASE WHEN v_weg IS NOT NULL THEN 'weg ausgegeben' WHEN x.journal THEN 'weg Kauf' ELSE 'weg Einzahlung' END;
+          k := CASE WHEN EXISTS (SELECT 1 FROM weg) THEN 'weg abbrechen' WHEN x.journal THEN 'weg Kauf' ELSE 'weg Einzahlung' END;
           v_cnt := v_cnt || jsonb_build_object(k, COALESCE((v_cnt->>k)::int, 0) + 1);
-          IF v_weg <> 'ausgegeben' THEN RAISE EXCEPTION 'FAIL lifecycle [genannter Weg endet: %] Lauf %:%', v_weg, v_run, v_log; END IF;
+          DELETE FROM weg;
+          IF v_weg IS NOT NULL THEN RAISE EXCEPTION 'FAIL lifecycle [genannter Weg endet: %] Lauf %:%', v_weg, v_run, v_log; END IF;
         END IF;
       ELSE
         CONTINUE WHEN NOT (SELECT active FROM live WHERE goal = v_g);
@@ -168,13 +188,21 @@ BEGIN
           r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_g, 'account_id', v_a, 'amount', pg_temp.has(v_g, v_a) + v_amt));
           IF (r->>'ok')::boolean THEN PERFORM pg_temp.put(v_g, v_a, v_amt, 0); END IF;
         ELSIF op = 'umhaengen' THEN   -- dem anderen Ziel geben: hier senken, dort um denselben Betrag anheben
-          v_amt := LEAST(v_amt, pg_temp.has(v_g, v_a)); v_want := true;
+          v_amt := LEAST(v_amt, pg_temp.has(v_g, v_a)); v_want := pg_temp.free(v_a) >= 0;   -- ueberplant: Senken geht, Anheben nicht
           CONTINUE WHEN v_amt <= 0 OR NOT (SELECT active FROM live WHERE goal = v_o);
           r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_g, 'account_id', v_a, 'amount', pg_temp.has(v_g, v_a) - v_amt));
           IF (r->>'ok')::boolean THEN
+            PERFORM pg_temp.put(v_g, v_a, -v_amt, 0);
             r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_o, 'account_id', v_a, 'amount', pg_temp.has(v_o, v_a) + v_amt));
+            IF (r->>'ok')::boolean THEN PERFORM pg_temp.put(v_o, v_a, v_amt, 0); END IF;
           END IF;
-          PERFORM pg_temp.put(v_g, v_a, -v_amt, 0); PERFORM pg_temp.put(v_o, v_a, v_amt, 0);
+        ELSIF op = 'ausgeben' THEN   -- eine gewoehnliche Ausgabe ohne Ziel: sie nimmt auch Geld, das ein Ziel haelt
+          v_amt := LEAST(v_amt, (SELECT amt FROM bal WHERE acct = v_a));
+          CONTINUE WHEN v_amt <= 0;
+          INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, -v_amt, core.fn_today(), 'other');
+          UPDATE bal SET amt = amt - v_amt WHERE acct = v_a;
+          UPDATE bal SET over = true WHERE pg_temp.free(acct) < 0;
+          r := '{"ok":true}';
         ELSIF op = 'rate' THEN   -- fliesst in den Topf der Rate, den ein Umzug verlegt
           SELECT rp.id, rp.target_account_id AS pot INTO x FROM finance.savings_goals sg JOIN finance.recurring_payments rp ON rp.id = sg.recurring_payment_id WHERE sg.id = v_g;
           v_due := v_due + 1; v_want := true;
@@ -210,15 +238,16 @@ BEGIN
         IF x.got <> x.want OR x.got < 0 THEN
           RAISE EXCEPTION 'FAIL lifecycle [Ziel % haelt % auf %, laut Buch %] Lauf %:%', array_position(v_goal, x.goal), x.got, (SELECT name FROM finance.accounts WHERE id = x.acct), x.want, v_run, v_log; END IF;
       END LOOP;
-      FOR x IN SELECT b.acct, b.amt, ab.balance, pg_temp.free(b.acct) AS free FROM bal b JOIN finance.account_balances ab ON ab.account_id = b.acct LOOP
-        IF x.balance <> x.amt OR x.free < 0 THEN RAISE EXCEPTION 'FAIL lifecycle [Topf %: Saldo %, laut Buch %, frei %] Lauf %:%', x.acct, x.balance, x.amt, x.free, v_run, v_log; END IF;
+      FOR x IN SELECT b.acct, b.amt, b.over, ab.balance, pg_temp.free(b.acct) AS free FROM bal b JOIN finance.account_balances ab ON ab.account_id = b.acct LOOP
+        IF x.balance <> x.amt OR finance.fn_account_free_balance(x.acct) <> x.free OR (x.free < 0 AND NOT x.over) THEN RAISE EXCEPTION 'FAIL lifecycle [Topf %: Saldo %, laut Buch %, frei %] Lauf %:%', x.acct, x.balance, x.amt, x.free, v_run, v_log; END IF;
       END LOOP;
+      UPDATE bal SET over = false WHERE pg_temp.free(acct) >= 0;
     END LOOP;
     RAISE EXCEPTION USING ERRCODE = 'ZZ001', MESSAGE = 'Lauf fertig';
    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
    END;
   END LOOP;
-  FOREACH k IN ARRAY ARRAY['einzahlen', 'entnehmen', 'entnehmen abgelehnt', 'umbuchen', 'zuordnen', 'zuordnen abgelehnt', 'umhaengen', 'rate', 'kaufen', 'abbrechen', 'voll', 'gekuerzt', 'stornieren', 'stornieren abgelehnt', 'weg Einzahlung'] LOOP
+  FOREACH k IN ARRAY ARRAY['einzahlen', 'entnehmen', 'entnehmen abgelehnt', 'umbuchen', 'zuordnen', 'zuordnen abgelehnt', 'umhaengen', 'rate', 'kaufen', 'abbrechen', 'voll', 'gekuerzt', 'stornieren', 'stornieren abgelehnt', 'weg Einzahlung', 'ausgeben', 'weg abbrechen'] LOOP
     IF COALESCE((v_cnt->>k)::int, 0) < 3 THEN RAISE EXCEPTION 'FAIL lifecycle [zu wenig geprueft: %]: %', k, v_cnt; END IF;
   END LOOP;
   RAISE NOTICE 'PASS lifecycle %', v_cnt;

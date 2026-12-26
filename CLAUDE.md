@@ -17,7 +17,7 @@ Ein Tippfehler braucht weder Plan noch Schritt 1. Nach dem zweiten Fehlversuch a
 - Alltagssprache, das Ergebnis zuerst, Fachwort nur in Klammern. Fehler und Unsicherheit klar nennen, Belegtes von Vermutetem trennen.
 - Fragen als Karte (`AskUserQuestion`) und im Text, mit Empfehlung und Beispiel. Wartet Claude auf die Antwort: vorher `PushNotification`.
 - Rein Technisches entscheidet Claude selbst; Entschiedenes nicht neu fragen; Aufträge nicht verkleinern.
-- Befehle für ihn stehen je fertig im eigenen `powershell`-Block.
+- Befehle für ihn: je fertig im `powershell`-Block.
 
 ## Nur mit dem Ja des Owners
 
@@ -29,12 +29,12 @@ Sperren nie umgehen. Wirkt eine falsch, dem Owner sagen.
 
 ## Beim Bauen immer
 
-- Vorhandenes übernehmen (Vorbild meist `finance`); ein Sonderweg braucht einen belegten Grund.
+- Vorhandenes übernehmen (Vorbild meist `finance`); Sonderweg nur mit Beleg.
 - Das Sprachmodell rechnet nicht: Jede abgeleitete Größe rechnet eine `fn_*`. Bei Widerspruch gilt der DB-Constraint vor `fn_*` vor Tool und Prompt.
 - Vor jedem n8n-Node die n8n-Doku lesen: Ungültige Parameter scheitern still zur Laufzeit.
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` (`build.ps1`), `docs/site/public/` (`build_site.ps1`), `docs/fn_catalog.md` (`gen_fn_catalog.ps1`).
 - n8n und Datenbank nur über `scripts/`; `.ps1` nur über das PowerShell-Tool. Volle Prüfläufe bei GitHub, lokal nur eigene Tests im eigenen Container (`DBTEST_*`, `N8NTEST_*`); fremde Container und Arbeitsordner nicht anfassen.
-- Beheben, was im Alltag vorkommt. Seltenes und Harmloses und was nicht zum Wunsch gehört, kommt ins private Backlog (`scripts/dev/backlog_add.ps1`). Selten, aber schwer (Geld, Daten, Sicherheit): den Owner fragen.
+- Beheben, was im Alltag vorkommt. Seltenes, Harmloses und Wunschfremdes ins private Backlog (`scripts/dev/backlog_add.ps1`). Bei Seltenem zuerst prüfen: Reicht Ablehnen mit anderem Weg? Selten, aber schwer (Geld, Daten, Sicherheit): den Owner fragen.
 
 ## Öffentlich und privat
 
@@ -43,7 +43,7 @@ Sperren nie umgehen. Wirkt eine falsch, dem Owner sagen.
 
 ## Sprache
 
-Englisch: Prompts und Tool-Descriptions, Namen im Code, Commits, Release-Notes, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`. Deutsch: CLAUDE.md, Skills, Kommentare, Stickies. Der Bot antwortet in der Sprache der Nachricht. Gespeicherte Inhalte bleiben in der Originalsprache.
+Englisch: Prompts und Tool-Descriptions, Namen im Code, Commits, Release-Notes, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`. Deutsch: CLAUDE.md, Skills, Kommentare, Stickies. Der Bot antwortet in der Sprache der Nachricht. Gespeichertes bleibt in der Originalsprache.
 
 ## Wo ein Text hingehört
 

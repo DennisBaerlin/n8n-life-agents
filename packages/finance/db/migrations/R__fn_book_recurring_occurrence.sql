@@ -14,7 +14,7 @@
 --   Kredit-Delegation: gehoert die rp-Kette einem Kredit (loans.recurring_payment_id), bucht die fn ueber
 --   fn_book_loan_payment (Giro-Abbuchung + Tilgung, rp-Stempel auf dem Giro-Bein).
 --   Rueckgabe: ok:true -> {ok:true, transaction_id, amount, plan_amount, effective}; Kredit zusaetzlich
---   interest_portion, principal_amount, remaining_debt, loan_status (transaction_id = Giro-Bein); Transfer: Return
+--   interest_portion, principal_amount, remaining_debt, loan_status, loan_resplit, card_lines (transaction_id = Giro-Bein); Transfer: Return
 --   von fn_book_recurring_transfer.
 --   ok:false ohne RAISE: {code:'already_booked'} (schon ein Tx fuer (rp_id, Faelligkeit)); {code:'reconciled'}
 --   (Buchungsdatum <= letzter Saldo-Abgleich des Kontos, fn_reconciled_reason; der Abgleich enthaelt die Bewegung
@@ -106,6 +106,8 @@ BEGIN
             'principal_amount', (v_loan_res->>'principal_amount')::numeric,
             'remaining_debt',   (v_loan_res->>'remaining_debt')::numeric,
             'loan_status',      v_loan_res->>'loan_status',
+            'loan_resplit',     v_loan_res->'loan_resplit',
+            'card_lines',       v_loan_res->'card_lines',
             'effective',        (v_nums->'resolved') || (v_dates->'resolved'));
     END IF;
 

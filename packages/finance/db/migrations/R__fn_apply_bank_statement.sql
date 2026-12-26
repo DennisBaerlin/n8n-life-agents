@@ -141,7 +141,7 @@ BEGIN
         IF v_drift <> 0 THEN
             v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_acct,
                        'confirmed_balance', (v_prep->>'stmt_at_cut')::numeric,
-                       'reconciliation_date', v_prep->>'cut', 'notes', 'Monats-Check: Abweichung vor dem Zeitraum', 'keep_open', v_prep->'returned'));
+                       'reconciliation_date', v_prep->>'cut', 'notes', 'Monats-Check: Abweichung vor dem Zeitraum', 'keep_open', v_prep->'keep_open'));
             IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_r->>'reason';
             END IF;
@@ -379,7 +379,7 @@ BEGIN
         v_linked := finance.fn_apply_savings_links(v_prep->'already_booked');   -- vor dem Abgleich: er ueberspringt offene Termine
 
         v_final := finance.fn_reconcile_account(jsonb_build_object('account_id', v_acct,
-                       'confirmed_balance', (v_prep->>'closing_balance')::numeric, 'reconciliation_date', v_prep->>'period_end', 'keep_open', v_prep->'returned',
+                       'confirmed_balance', (v_prep->>'closing_balance')::numeric, 'reconciliation_date', v_prep->>'period_end', 'keep_open', v_prep->'keep_open',
                        'notes', 'Monats-Check ' || (v_prep->>'period_start') || ' bis ' || (v_prep->>'period_end')));
         IF (v_final->>'ok')::boolean IS DISTINCT FROM true THEN
             RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_final->>'reason';

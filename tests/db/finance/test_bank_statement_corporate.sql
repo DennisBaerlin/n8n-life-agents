@@ -340,4 +340,64 @@ BEGIN
     v := finance.fn_void_bank_statement(jsonb_build_object('account_id', pg_temp.konto('d2')));
     PERFORM pg_temp.gleich('6c Ruecknahme nennt den Split', (v->>'ok') || ' ' || (v->>'reason' LIKE '%stock split of 2026-10-31%') || ' ' || pg_temp.bestand('d2'), 'false true AAA1 110 zu 10.1818');
 END $$;
+
+-- ---------- 7. Zweifelsfaelle: genannt mit dem wahren Grund, und der genannte Weg fuehrt ans Ziel ----------
+DO $$
+DECLARE v jsonb; v_n int;
+BEGIN
+    -- die Bank storniert einen schon eingetragenen Split und bucht ihn neu
+    PERFORM pg_temp.start('u1'); PERFORM pg_temp.z('u1', '2026-10-28', 'SPLIT', '90', '');
+    PERFORM pg_temp.gleich('7a Monat 1', pg_temp.monat('u1', '2026-11-02'), 'AAA1 100 zu 10 | Rest 0 | - | split | - | 0');
+    PERFORM pg_temp.z('u1', '2026-10-28', 'SPLIT_CANCELLED', '-90', '', p_gemeldet => '2026-11-05'), pg_temp.z('u1', '2026-11-05', 'SPLIT', '40', '');
+    PERFORM pg_temp.gleich('7a storniert und neu', pg_temp.monat('u1', '2026-12-02'), 'AAA1 100 zu 10 | Rest 0 | - | split:undo split:undo | - | 0');
+    v := finance.fn_void_transaction(jsonb_build_object('transaction_id', (SELECT c.transaction_id FROM finance.corporate_actions c JOIN finance.depot_holdings h ON h.id = c.holding_id
+                                                                            WHERE h.account_id = pg_temp.konto('u1', 'Depot'))));
+    PERFORM pg_temp.gleich('7a zurueckgenommen', (v->>'ok') || ' ' || pg_temp.bestand('u1') || COALESCE(v->>'reason', ''), 'true AAA1 10 zu 100');
+    PERFORM pg_temp.massnahme('u1', '{"kind":"split","ratio_new":"5","ratio_old":"1","action_date":"2026-11-05"}');
+    PERFORM pg_temp.gleich('7a am Ziel', pg_temp.bestand('u1'), 'AAA1 50 zu 20');
+
+    -- eine andere Massnahme kurz darauf ist nicht dieselbe
+    PERFORM pg_temp.start('u2'); PERFORM pg_temp.z('u2', '2026-10-28', 'SPLIT', '90', '');
+    PERFORM pg_temp.monat('u2', '2026-11-02');
+    PERFORM pg_temp.z('u2', '2026-11-05', 'ISIN_CHANGE', '-100', ''), pg_temp.z('u2', '2026-11-05', 'ISIN_CHANGE', '100', '', 'XS00TESTBBB2', 'Muster SE');
+    PERFORM pg_temp.gleich('7b Split, dann neue Kennung', pg_temp.monat('u2', '2026-12-02'), 'BBB2 100 zu 10 | Rest 0 | - | isin_change | - | 0');
+
+    -- 15 zu 1,5: das halbe Stueck kam als Geld. Aus den Stuecken allein waere es 15:1
+    PERFORM pg_temp.start('u3', '15');
+    PERFORM pg_temp.z('u3', '2026-10-10', 'SPLIT', '-15', ''), pg_temp.z('u3', '2026-10-10', 'SPLIT', '1', '', 'XS00TESTBBB2', 'Muster AG neu'),
+            pg_temp.z('u3', '2026-10-14', 'CASH_COMPENSATION', '', '30', 'XS00TESTBBB2', 'Muster AG neu');
+    PERFORM pg_temp.gleich('7c Barausgleich', pg_temp.monat('u3', '2026-11-02'), 'AAA1 15 zu 66.6667 | Rest 30 | - | split:unclear | - | 1');
+    PERFORM pg_temp.start('u4', '15');
+    PERFORM pg_temp.z('u4', '2026-10-10', 'SPLIT', '-15', ''), pg_temp.z('u4', '2026-10-10', 'SPLIT', '4', '', 'XS00TESTBBB2', 'Muster AG neu');
+    PERFORM pg_temp.gleich('7c krummes Verhaeltnis', pg_temp.monat('u4', '2026-11-02'), 'AAA1 15 zu 66.6667 | Rest 0 | - | split:unclear | - | 0');
+
+    -- Kauf und Split spaet gemeldet, der Split passt nicht: der Kauf darf nicht auf einen "eingetragenen" Split verweisen
+    PERFORM pg_temp.start('u5'); PERFORM pg_temp.z('u5', '2026-10-05', 'CARD_TRANSACTION', '', '-5'); PERFORM pg_temp.monat('u5', '2026-11-02');
+    PERFORM pg_temp.z('u5', '2026-10-20', 'BUY', '1', '-120', p_gemeldet => '2026-11-05'), pg_temp.z('u5', '2026-10-25', 'SPLIT', '37', '', p_gemeldet => '2026-11-05');
+    PERFORM pg_temp.gleich('7d Grund stimmt', pg_temp.monat('u5', '2026-12-02'), 'AAA1 10 zu 100 | Rest -120 | - | split:unclear | corporate_action_named | 0');
+    -- 10 Stueck im Depot, 10 davor gekauft und gesperrt: +20 ist 2:1 auf 20, nicht 3:1 auf 10
+    PERFORM pg_temp.start('u6'); PERFORM pg_temp.z('u6', '2026-10-05', 'CARD_TRANSACTION', '', '-5'); PERFORM pg_temp.monat('u6', '2026-11-02');
+    PERFORM pg_temp.z('u6', '2026-10-20', 'BUY', '10', '-1000', p_gemeldet => '2026-11-05'), pg_temp.z('u6', '2026-10-25', 'SPLIT', '20', '', p_gemeldet => '2026-11-05');
+    PERFORM pg_temp.gleich('7d gesperrter Kauf zaehlt fuer die Bank', pg_temp.monat('u6', '2026-12-02'), 'AAA1 10 zu 100 | Rest -1000 | - | split:unclear | corporate_action_named | 0');
+
+    -- eine gesperrte Sparplan-Ausfuehrung ist nicht ausgeblieben: der Termin bleibt offen
+    PERFORM pg_temp.start('u7');
+    PERFORM pg_temp.ok('Sparplan', finance.fn_create_savings_plan(jsonb_build_object('name', '__bc_u7_Plan__', 'depot_name', '__bc_u7_Depot__', 'isin', 'XS00TESTAAA1', 'security_name', 'Muster AG',
+        'amount', 120, 'schedule_interval', 1, 'schedule_unit', 'month', 'schedule_day_of_month', 10, 'first_payment_date', '2026-10-10')));
+    PERFORM pg_temp.massnahme('u7', '{"kind":"split","ratio_new":"10","ratio_old":"1","action_date":"2026-10-20"}');
+    PERFORM pg_temp.z('u7', '2026-10-10', 'BUY', '1', '-120');
+    PERFORM pg_temp.gleich('7e Sparplan gesperrt', pg_temp.monat('u7', '2026-11-02'), 'AAA1 100 zu 10 | Rest -120 | - | - | corporate_action_after | 0');
+    SELECT count(*) INTO v_n FROM finance.recurring_payment_skips k JOIN finance.savings_plans p ON p.recurring_payment_id = k.recurring_payment_id WHERE p.name = '__bc_u7_Plan__';
+    PERFORM pg_temp.gleich('7e Termin bleibt offen', v_n::text, '0');
+
+    -- Datum und Stueckzahl geaendert: der Eintrag lag nach dem Split, die Ruecknahme muss ihn dort wiederfinden
+    PERFORM pg_temp.start('u8'); PERFORM pg_temp.massnahme('u8', '{"kind":"split","ratio_new":"10","ratio_old":"1","action_date":"2026-10-31"}');
+    PERFORM pg_temp.ok('Sparplan', finance.fn_create_savings_plan(jsonb_build_object('name', '__bc_u8_Plan__', 'depot_name', '__bc_u8_Depot__', 'isin', 'XS00TESTAAA1', 'security_name', 'Muster AG',
+        'amount', 50, 'schedule_interval', 1, 'schedule_unit', 'month', 'schedule_day_of_month', 2, 'first_payment_date', '2026-11-02')));
+    PERFORM pg_temp.uhr('2026-11-02');
+    PERFORM pg_temp.ok('Ausfuehrung', finance.fn_book_savings_plan_execution(jsonb_build_object('savings_plan_name', '__bc_u8_Plan__', 'shares', 0.5, 'price_per_share', 100)));
+    PERFORM pg_temp.z('u8', '2026-10-30', 'BUY', '0.498753', '-50');
+    PERFORM pg_temp.gleich('7f Datum und Stueckzahl', pg_temp.monat('u8', '2026-11-02'), 'AAA1 100.498753 zu 10.4479 | Rest 0 | - | booked_over_split | - | 0');
+    PERFORM pg_temp.zurueck('7f', 'u8', 'AAA1 100.5 zu 10.4478');
+END $$;
 ROLLBACK;

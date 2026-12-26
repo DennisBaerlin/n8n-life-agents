@@ -119,14 +119,11 @@ BEGIN
                    || 'if that position was booked by mistake, void its bookings and delete it first.');
     END IF;
 
-    -- Nie doppelt: gleiche Art an der Position binnen der Frist, auch bei anderem Verhaeltnis. Spaltung: an der alten Position.
+    -- Nie doppelt (fn_corporate_action_repeat)
     SELECT c.transaction_id, c.action_date, c.kind INTO v_prev
     FROM finance.corporate_actions c
-    WHERE CASE WHEN v_kind = 'spin_off' THEN c.kind = 'spin_off' AND (c.source_holding_id = v_h.id OR c.holding_id = finance.fn_depot_holding_id(v_h.account_id, v_isin, NULL))
-               ELSE c.holding_id = v_h.id AND c.kind <> 'spin_off'
-                    AND (c.kind = v_kind OR (c.ratio_new <> c.ratio_old AND v_new <> v_old)) END
-      AND abs(c.action_date - v_day) <= core.fn_config_require('finance', 'finance', 'corporate_action_repeat_days')::int
-    ORDER BY abs(c.action_date - v_day), c.transaction_id LIMIT 1;
+    WHERE c.transaction_id = finance.fn_corporate_action_repeat(v_h.id, v_kind, v_day, v_new, v_old, v_isin,
+                                 CASE WHEN v_kind = 'spin_off' THEN finance.fn_depot_holding_id(v_h.account_id, v_isin, finance.fn_holding_symbol(v_symbol, v_isin)) END);
     IF FOUND THEN
         RETURN jsonb_build_object('ok', false, 'code', 'already_booked', 'transaction_id', v_prev.transaction_id,
             'reason', 'This position already has a booking of this kind (' || v_prev.kind || ' of ' || v_prev.action_date || ', transaction id '

@@ -3,23 +3,27 @@
 --   Laeuft vor der Zuordnung der Zeilen und ruft dafuer fn_statement_trades_booked und fn_statement_replace_shares selbst auf.
 --   Storno: hebt sich mit seinem Original auf, beide Zeilen werden kind corporate. Steht das Original schon als Buchung da (und keine
 --   andere Zeile der Datei deckt sie), bleibt es erfasst und die Karte bittet, es zurueckzunehmen.
---   Kapitalmassnahme: Summe je Tag, Art und ISIN; Storno und Neubuchung der Bank heben sich so auf. Gebucht wird nur mit Beweis:
+--   Kapitalmassnahme: Summe je Tag, Art und ISIN; ein Storno zaehlt am Tag seines Originals und hebt es so auf. Gebucht wird nur mit
+--   Beweis, ein Zweifel haelt nie den ganzen Auszug auf:
 --     * SPLIT unter derselben ISIN: Bestand davor und Aenderung ergeben genau ein uebliches Verhaeltnis (fn_split_ratio). Ergibt auch
 --       der Bestand ohne die Aenderung eines, koennte der Split schon eingerechnet sein: nur nennen.
 --     * SPLIT, ISIN_CHANGE, MERGER mit alter und neuer ISIN: die Bank nimmt genau den ganzen Bestand weg, die neue ISIN fehlt im Depot.
 --     * SPIN_OFF, UNBUNDLING: neue Stuecke einer ISIN, die noch nicht im Depot ist, bei genau einem Wertpapier-Depot.
---   Bestand davor = Buchungen vor dem Tag, mit den Stueckzahlen der Bank (share_changes), und die Zeilen dieser Datei vor dem Tag.
---   Sonst nur nennen, Grund auf der Karte: already (gleiche Art binnen finance.corporate_action_repeat_days, oder die neue ISIN ist
---   schon da), takeover (bis zur Bestandsuebernahme), unclear.
+--   Bestand davor = Buchungen vor dem Tag, mit den Stueckzahlen der Bank (share_changes), und die Zeilen dieser Datei vor dem Tag, die
+--   wirklich gebucht werden. Passt mit den uebrigen ein anderes Verhaeltnis: nur nennen.
+--   Sonst nur nennen, Grund auf der Karte: already (fn_corporate_action_repeat, oder die neue ISIN ist schon da, und die Stuecke der Bank
+--   stimmen mit der Buchung ueberein), undo (die Bank storniert eine eingetragene Massnahme: erst zuruecknehmen), takeover (bis zur
+--   Bestandsuebernahme), unclear (alles andere, auch eine Geldzeile dazu: Barausgleich).
 --   Umleitung: Zeilen unter einer frueheren oder kuenftigen ISIN bekommen die ISIN, die die Position heute hat; eine Massnahme, die nur
 --   genannt wird, leitet nichts um.
 --   Gesperrt (blocked corporate_action_after): Kauf, Verkauf oder Ertrag aus der Zeit vor einer Massnahme. Seine Stueckzahl gilt nicht mehr.
+--   corporate_action_named: die Massnahme steht nur in der Datei und wird nicht gebucht.
 --   Eintrag nach, Bankzeile vor einem Split: Steht der Split schon da, wandert beim Buchen nur das Datum (fn_statement_redate), die
 --   Stueckzahl bleibt, und die Karte bittet, sie zu pruefen. Steht er in dieser Datei, wird er nur genannt.
 --   Eingabe: p_account (Verrechnungskonto), p_rows (alle Zeilen), p_lines (Zeilen, die der Monats-Check bucht), p_cut.
 --   Rueckgabe: {lines, pairs, share_changes, actions[] (Eingabe fuer fn_statement_book_corporate), covered (pairs + gesperrte Zeilen,
 --   fuer fn_statement_lines_covered), handled[] (row_no, nicht mehr unter den unbekannten Zeilen), card[]}.
---   Tests: tests/db/finance/test_bank_statement_corporate.sql, test_bank_statement_cancelled_trades.sql
+--   Tests: tests/db/finance/test_bank_statement_corporate.sql, test_prop_statement_corporate_vs_bank.sql, test_bank_statement_cancelled_trades.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_corporate(p_account int, p_rows jsonb, p_lines jsonb, p_cut date)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
@@ -39,19 +43,25 @@ DECLARE
     v_h      finance.depot_holdings%ROWTYPE;
     v_isin   TEXT;
     v_day    DATE;
-    v_no     TEXT[] := '{}';      -- Vorgaenge, die nur genannt werden: keine Umleitung
+    v_no     JSONB := '{}'::jsonb;   -- Vorgaenge, die feststehen {Tag+ISIN: Grund}: nur nennen, keine Umleitung
     v_again  BOOLEAN;
     v_held   NUMERIC;
     v_after  NUMERIC;
     v_ratio  NUMERIC[];
     v_why    TEXT;
-    v_depot  INT;
+    v_depot  INT;                 -- das eine Wertpapier-Depot des Kontos, NULL = keines oder mehrere
+    v_rep    INT;                 -- gleiche Massnahme, die schon dasteht
+    v_left   NUMERIC;             -- Stuecke vor dem Tag, die diese Datei nicht bucht
+    v_net    NUMERIC;
+    v_min    NUMERIC;
     v_acts   JSONB;
     v_named  JSONB;
     v_block  JSONB;
     v_hand   JSONB := '[]'::jsonb;
     v_done   JSONB := '[]'::jsonb;
 BEGIN
+    SELECT CASE WHEN count(*) = 1 THEN min(d.id) END INTO v_depot FROM finance.accounts d
+    WHERE d.settlement_account_id = p_account AND d.status = 'active' AND d.account_type::text = 'stocks_depot';
     SELECT COALESCE(jsonb_object_agg(i.isin, m.cur), '{}'::jsonb) INTO v_base
     FROM (SELECT DISTINCT upper(e->>'isin') AS isin FROM jsonb_array_elements(p_rows) e
           WHERE e->>'kind' IN ('buy', 'sell', 'dividend', 'reward') AND e->>'isin' IS NOT NULL) i
@@ -96,28 +106,34 @@ BEGIN
     END IF;
 
     -- ---------- Vorgaenge: je Tag, Art und ISIN die Summe der Stuecke ----------
-    WITH z AS (
-        SELECT (e->>'date')::date AS d, regexp_replace(e->>'type', '_CANCELLED$', '') AS base, upper(e->>'isin') AS isin, e->>'name' AS name,
-               (e->>'shares_signed')::numeric AS n, e->'row_no' AS no, (e->>'cash_amount')::numeric AS cash,
+    WITH roh AS (
+        SELECT (e->>'date')::date AS d, regexp_replace(e->>'type', '_CANCELLED$', '') AS base, e->>'type' LIKE '%_CANCELLED' AS st, upper(e->>'isin') AS isin,
+               e->>'name' AS name, (e->>'shares_signed')::numeric AS n, e->'row_no' AS no, (e->>'cash_amount')::numeric AS cash,
                EXISTS (SELECT 1 FROM jsonb_array_elements(p_lines) l WHERE l->'row_no' = e->'row_no') AS here
         FROM jsonb_array_elements(p_rows) e
         WHERE e->>'category' = 'CORPORATE_ACTION' AND e->>'kind' = 'unknown' AND e->>'isin' IS NOT NULL AND e->>'type' IS NOT NULL
+    ), z AS (   -- ein Storno zaehlt am Tag seines Originals
+        SELECT COALESCE(o.d, r.d) AS d, r.base, r.isin, r.name, r.n, r.no, r.cash, r.here, r.st, r.st AND r.here AND o.here IS NOT TRUE AS undo
+        FROM roh r LEFT JOIN LATERAL (SELECT x.d, x.here FROM roh x WHERE r.st AND NOT x.st AND x.base = r.base AND x.isin = r.isin AND x.n = -r.n
+                                      ORDER BY x.here DESC, abs(x.d - r.d), x.no LIMIT 1) o ON true
     ), g AS (
         SELECT d, base, isin, max(name) AS name, round(sum(n) FILTER (WHERE here), 8) AS net,
                COALESCE(jsonb_agg(no) FILTER (WHERE here AND cash = 0), '[]'::jsonb) AS nos,
-               bool_or(n IS NULL OR NOT here) AS bad   -- ohne Stueckzahl, oder ein Teil stand schon in einer frueheren Datei
+               bool_or(n IS NULL OR NOT here) AS bad,   -- ohne Stueckzahl, oder ein Teil stand schon in einer frueheren Datei
+               bool_or(undo) AS undo,                   -- storniert, was nicht in dieser Datei steht
+               bool_or(st) AS st
         FROM z GROUP BY d, base, isin HAVING bool_or(here)
     ), t AS (
-        SELECT d, base, count(*) FILTER (WHERE net < 0) AS n_old, count(*) FILTER (WHERE net > 0) AS n_new, bool_or(bad) AS bad FROM g GROUP BY d, base
+        SELECT d, base, count(*) FILTER (WHERE net < 0) AS n_old, count(*) FILTER (WHERE net > 0) AS n_new, bool_or(bad) AS bad, bool_or(undo) AS undo FROM g GROUP BY d, base
     )
     SELECT COALESCE((SELECT jsonb_agg(v ORDER BY v->>'d', v->>'base', v->>'isin') FROM (
-               SELECT jsonb_build_object('d', g.d, 'base', g.base, 'isin', g.isin, 'name', g.name, 'net', g.net, 'rows', g.nos, 'bad', g.bad,
+               SELECT jsonb_build_object('d', g.d, 'base', g.base, 'isin', g.isin, 'name', g.name, 'net', g.net, 'rows', g.nos, 'bad', g.bad, 'undo', t.undo,
                           'pair', CASE WHEN t.n_old = 1 AND t.n_new = 1 AND g.base IN ('SPLIT', 'ISIN_CHANGE', 'MERGER') AND NOT t.bad
                                        THEN (SELECT jsonb_build_object('isin', x.isin, 'net', x.net, 'name', x.name, 'rows', x.nos)
                                              FROM g x WHERE x.d = g.d AND x.base = g.base AND sign(x.net) = -sign(g.net)) END) AS v
                FROM g JOIN t USING (d, base)
-               WHERE g.net <> 0 AND g.base IN ('SPLIT', 'ISIN_CHANGE', 'MERGER', 'SPIN_OFF', 'UNBUNDLING')) q), '[]'::jsonb),
-           v_hand || COALESCE((SELECT jsonb_agg(n) FROM g, jsonb_array_elements(g.nos) n WHERE g.net = 0 AND NOT g.bad), '[]'::jsonb)
+               WHERE (g.net <> 0 OR g.undo OR g.st) AND g.base IN ('SPLIT', 'ISIN_CHANGE', 'MERGER', 'SPIN_OFF', 'UNBUNDLING')) q), '[]'::jsonb),
+           v_hand || COALESCE((SELECT jsonb_agg(n) FROM g, jsonb_array_elements(g.nos) n WHERE g.net = 0 AND NOT g.bad AND NOT g.undo), '[]'::jsonb)
     INTO v_ev, v_hand;
     -- Paar: beide Seiten einmal, die alte fuehrt; stehen beide ISIN im Depot, sind es zwei getrennte Vorgaenge am selben Tag
     SELECT COALESCE(jsonb_agg(CASE WHEN p.two THEN e - 'pair' ELSE e END ORDER BY o), '[]'::jsonb) INTO v_ev
@@ -126,12 +142,14 @@ BEGIN
                                <> finance.fn_statement_holding(p_account, e->'pair'->>'isin', NULL) IS TRUE AS two) p
     WHERE p.two OR jsonb_typeof(e->'pair') IS DISTINCT FROM 'object' OR (e->>'net')::numeric < 0;
 
+    SELECT COALESCE(jsonb_object_agg((e->>'d') || (e->>'isin'), 'undo'), '{}'::jsonb) INTO v_no FROM jsonb_array_elements(v_ev) e WHERE (e->>'undo')::boolean;
+
     LOOP
         v_again := false;
         v_acts  := '[]'::jsonb;
         v_named := v_done;
         v_map   := v_base;
-        FOR v_e IN SELECT e FROM jsonb_array_elements(v_ev) e WHERE jsonb_typeof(e->'pair') = 'object' AND (e->>'d') || (e->>'isin') <> ALL (v_no) LOOP
+        FOR v_e IN SELECT e FROM jsonb_array_elements(v_ev) e WHERE jsonb_typeof(e->'pair') = 'object' AND NOT v_no ? ((e->>'d') || (e->>'isin')) LOOP
             v_isin := upper((SELECT h.isin FROM finance.depot_holdings h WHERE h.id = finance.fn_statement_holding(p_account, v_e->'pair'->>'isin', NULL)));
             IF v_isin IS NOT NULL THEN   -- von Hand geaendert oder schon gebucht: die alte ISIN meint die neue Position
                 v_map := v_map || jsonb_build_object(v_e->>'isin', v_isin);
@@ -151,9 +169,9 @@ BEGIN
                             AND abs(c.action_date - (e->>'d')::date) <= v_days);
         SELECT COALESCE(jsonb_agg(l->'row_no'), '[]'::jsonb) INTO v_block
         FROM jsonb_array_elements(v_l) l
-        WHERE l->>'kind' IN ('buy', 'sell', 'reward') AND l->>'isin' IS NOT NULL
+        WHERE l->>'kind' IN ('buy', 'sell', 'reward')
           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_pairs) b WHERE b->'row_no' = l->'row_no')
-          AND (finance.fn_corporate_action_guard(finance.fn_statement_holding(p_account, l->>'isin', NULL), (l->>'booking_date')::date) IS NOT NULL
+          AND (finance.fn_corporate_action_guard(finance.fn_statement_holding(p_account, l->>'isin', l->>'symbol'), (l->>'booking_date')::date) IS NOT NULL
                OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_ev) e
                           WHERE (e->>'d')::date > (l->>'booking_date')::date AND (e->>'d')::date <= (l->>'date')::date
                             AND l->>'isin' IN (COALESCE(v_map->>(e->>'isin'), e->>'isin'), COALESCE(v_map->>(e->'pair'->>'isin'), e->'pair'->>'isin'))));
@@ -163,23 +181,51 @@ BEGIN
             v_isin := COALESCE(v_map->>(v_e->>'isin'), v_e->>'isin');
             v_h    := NULL;
             SELECT * INTO v_h FROM finance.depot_holdings WHERE id = finance.fn_statement_holding(p_account, v_isin, NULL);
-            SELECT COALESCE((SELECT sum(t.shares) FROM finance.transactions t WHERE t.holding_id = v_h.id AND t.transaction_date < v_day), 0)
-                 + COALESCE((SELECT sum((c->>'new')::numeric - (c->>'old')::numeric) FROM jsonb_array_elements(v_shch) c
-                             WHERE (c->>'ok')::boolean AND (c->>'holding_id')::int = v_h.id AND (c->>'date')::date < v_day), 0)
-                 + COALESCE((SELECT sum(CASE WHEN l->>'kind' = 'sell' THEN -1 ELSE 1 END * (l->>'shares')::numeric) FROM jsonb_array_elements(v_l) l
-                             WHERE l->>'kind' IN ('buy', 'sell', 'reward') AND l->>'isin' = v_isin AND (l->>'date')::date < v_day
-                               AND NOT v_block @> jsonb_build_array(l->'row_no')
-                               AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_pairs) b WHERE b->'row_no' = l->'row_no')
-                               AND (v_h.id IS NULL OR finance.fn_holding_takeover_reason(v_h.id, l->>'kind', (l->>'booking_date')::date) IS NULL)), 0)
-                 + COALESCE((SELECT sum((a->>'shares')::numeric) FROM jsonb_array_elements(v_acts) a WHERE a->>'isin' = v_isin), 0)
-            INTO v_held;
+            -- Bestand davor: nur was wirklich gebucht ist oder wird; v_min = tiefster Stand unterwegs
+            WITH l AS (
+                SELECT (e->>'date')::date AS d, CASE WHEN e->>'kind' = 'sell' THEN -1 ELSE 1 END * (e->>'shares')::numeric AS n,
+                       NOT v_block @> jsonb_build_array(e->'row_no') AND NOT finance.fn_statement_trade_unbookable(e) AND COALESCE(v_h.id, v_depot) IS NOT NULL AS ok
+                FROM jsonb_array_elements(v_l) e
+                WHERE e->>'kind' IN ('buy', 'sell', 'reward') AND e->>'isin' = v_isin AND LEAST((e->>'date')::date, (e->>'booking_date')::date) < v_day
+                  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_pairs) b WHERE b->'row_no' = e->'row_no')
+                  AND (v_h.id IS NULL OR finance.fn_holding_takeover_reason(v_h.id, e->>'kind', (e->>'booking_date')::date) IS NULL)
+            ), b AS (
+                SELECT t.transaction_date AS d, t.shares AS n FROM finance.transactions t WHERE t.holding_id = v_h.id AND t.transaction_date < v_day AND t.shares IS NOT NULL
+                UNION ALL SELECT (c->>'date')::date, (c->>'new')::numeric - (c->>'old')::numeric FROM jsonb_array_elements(v_shch) c
+                          WHERE (c->>'ok')::boolean AND (c->>'holding_id')::int = v_h.id AND (c->>'date')::date < v_day
+                UNION ALL SELECT l.d, l.n FROM l WHERE l.ok AND l.d < v_day
+                UNION ALL SELECT (a->>'date')::date, (a->>'shares')::numeric FROM jsonb_array_elements(v_acts) a WHERE a->>'isin' = v_isin
+            )
+            SELECT COALESCE((SELECT sum(b.n) FROM b), 0), (SELECT min(x.run) FROM (SELECT sum(sum(b.n)) OVER (ORDER BY b.d) AS run FROM b GROUP BY b.d) x),
+                   COALESCE((SELECT sum(l.n) FROM l WHERE NOT l.ok OR l.d >= v_day), 0)
+            INTO v_held, v_min, v_left;
+            v_net   := (v_e->>'net')::numeric;
+            v_rep   := finance.fn_corporate_action_repeat(v_h.id, CASE WHEN v_e->>'base' = 'SPLIT' THEN 'split' WHEN v_e->>'base' IN ('SPIN_OFF', 'UNBUNDLING') THEN 'spin_off' ELSE 'isin_change' END,
+                           v_day, CASE WHEN v_e->>'base' = 'SPLIT' THEN 2 ELSE (v_e->'pair'->>'net')::numeric END, CASE WHEN v_e->>'base' = 'SPLIT' THEN 1 ELSE -v_net END, v_isin, v_h.id);
             v_after := NULL;
             v_ratio := NULL;
+            -- Buchung und Storno in dieser Datei: es bleibt nichts, ausser hier steht die Massnahme schon
+            CONTINUE WHEN v_net = 0 AND NOT (v_e->>'undo')::boolean AND (v_rep IS NULL OR v_h.id IS NULL);
             v_why := CASE
-                WHEN v_h.id IS NOT NULL AND (EXISTS (SELECT 1 FROM finance.corporate_actions c WHERE c.holding_id = v_h.id AND abs(c.action_date - v_day) <= v_days
-                                                       AND (c.kind = 'spin_off') = (v_e->>'base' IN ('SPIN_OFF', 'UNBUNDLING')))
-                                             OR (jsonb_typeof(v_e->'pair') = 'object' AND v_h.id = finance.fn_statement_holding(p_account, v_e->'pair'->>'isin', NULL)))
-                    THEN 'already'
+                WHEN v_net = 0 AND NOT (v_e->>'undo')::boolean THEN 'undo'
+                WHEN v_no->>((v_e->>'d') || (v_e->>'isin')) <> 'undo' THEN v_no->>((v_e->>'d') || (v_e->>'isin'))
+                -- die Bank hat storniert, was hier schon steht (oder danach neu gebucht): erst zuruecknehmen
+                WHEN (v_no ? ((v_e->>'d') || (v_e->>'isin')) OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_named) a WHERE a->>'isin' = v_isin AND a->>'why' = 'undo'))
+                     AND EXISTS (SELECT 1 FROM finance.corporate_actions c WHERE c.holding_id = v_h.id AND c.action_date <= v_day + v_days) THEN 'undo'
+                WHEN v_no ? ((v_e->>'d') || (v_e->>'isin')) THEN 'unclear'
+                -- schon da nur, wenn auch die Stuecke passen: mit einer gebuchten Massnahme, oder die Kennung ist von Hand gewechselt
+                WHEN v_rep IS NOT NULL THEN CASE WHEN round((SELECT sum(t.shares) FROM finance.transactions t WHERE t.holding_id = v_h.id
+                              AND t.group_id = (SELECT x.group_id FROM finance.transactions x WHERE x.id = v_rep)) - v_net - COALESCE((v_e->'pair'->>'net')::numeric, 0), 5) = 0
+                         THEN 'already' ELSE 'unclear' END
+                WHEN jsonb_typeof(v_e->'pair') = 'object' AND v_h.id = finance.fn_statement_holding(p_account, v_e->'pair'->>'isin', NULL)
+                    THEN CASE WHEN v_net + (v_e->'pair'->>'net')::numeric = 0 THEN 'already' ELSE 'unclear' END
+                -- eine Geldzeile dazu (Barausgleich, Abfindung): die Stuecke allein sagen dann nicht, was passiert ist
+                WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(p_rows) r WHERE (r->>'cash_amount')::numeric <> 0 AND r->>'kind' NOT IN ('buy', 'sell', 'dividend', 'reward', 'tax')
+                               AND upper(r->>'isin') IN (v_e->>'isin', v_e->'pair'->>'isin') AND abs((r->>'date')::date - v_day) <= v_days) THEN 'unclear'
+                -- dieselbe ISIN in zwei Depots: welche Stuecke meint die Bank?
+                WHEN (SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id
+                      WHERE d.settlement_account_id = p_account AND d.status = 'active' AND upper(h.isin) = v_isin AND h.shares <> 0) > 1 THEN 'unclear'
+                WHEN v_min < 0 THEN 'unclear'
                 WHEN (v_e->>'bad')::boolean THEN 'unclear'
                 WHEN v_h.id IS NOT NULL AND finance.fn_holding_takeover_reason(v_h.id, 'buy', v_day) IS NOT NULL THEN 'takeover'
                 WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_acts) a WHERE a->>'isin' = v_isin AND v_day - (a->>'date')::date <= v_days) THEN 'unclear'
@@ -188,10 +234,11 @@ BEGIN
                 WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_pairs) b JOIN jsonb_array_elements(v_r) l ON l->'row_no' = b->'row_no'
                              WHERE l->>'isin' = v_isin AND l->>'kind' <> 'dividend' AND ((l->>'date')::date < v_day) <> ((b->>'tx_date')::date < v_day)) THEN 'unclear' END;
             IF v_why IS NULL AND v_e->>'base' IN ('SPIN_OFF', 'UNBUNDLING') THEN
-                SELECT CASE WHEN count(*) = 1 THEN min(d.id) END INTO v_depot FROM finance.accounts d
-                WHERE d.settlement_account_id = p_account AND d.status = 'active' AND d.account_type::text = 'stocks_depot';
                 v_after := (v_e->>'net')::numeric;
                 IF v_h.id IS NOT NULL OR v_held <> 0 OR v_depot IS NULL OR v_after < 0 OR v_e->>'name' IS NULL
+                   -- im Chat ohne ISIN eingetragen: womoeglich dieselbe Tochter
+                   OR EXISTS (SELECT 1 FROM finance.corporate_actions c JOIN finance.depot_holdings h ON h.id = c.holding_id
+                              WHERE h.account_id = v_depot AND h.isin IS NULL AND c.kind = 'spin_off' AND abs(c.action_date - v_day) <= v_days)
                    -- eine neue Aktie kann davor nicht bewegt worden sein
                    OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_ev) x WHERE x->>'d' < v_e->>'d' AND v_isin IN (x->>'isin', x->'pair'->>'isin'))
                    OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_ev) x WHERE x->'d' = v_e->'d' AND x->'base' = v_e->'base' AND (x->>'net')::numeric < 0) THEN
@@ -203,11 +250,13 @@ BEGIN
                 ELSIF jsonb_typeof(v_e->'pair') = 'object' THEN
                     v_after := (v_e->'pair'->>'net')::numeric;
                     v_ratio := ARRAY[v_after, -(v_e->>'net')::numeric];
-                    IF round(v_held + (v_e->>'net')::numeric, 6) <> 0 THEN v_why := 'unclear'; END IF;
+                    IF round(v_held + v_net, 6) <> 0 OR (v_ratio[1] <> v_ratio[2] AND finance.fn_split_ratio(v_ratio[2], v_ratio[1]) IS NULL) THEN v_why := 'unclear'; END IF;
                 ELSE
-                    v_ratio := CASE WHEN v_e->>'base' = 'SPLIT' THEN finance.fn_split_ratio(v_held, v_held + (v_e->>'net')::numeric) END;
+                    v_ratio := CASE WHEN v_e->>'base' = 'SPLIT' THEN finance.fn_split_ratio(v_held, v_held + v_net) END;
                     v_after := round(v_held * v_ratio[1] / v_ratio[2], 8);
-                    IF v_ratio IS NULL OR finance.fn_split_ratio(v_held - (v_e->>'net')::numeric, v_held) IS NOT NULL
+                    IF v_ratio IS NULL OR finance.fn_split_ratio(v_held - v_net, v_held) IS NOT NULL
+                       -- mit den Stuecken davor, die diese Datei nicht bucht, ergibt sich ein anderes Verhaeltnis
+                       OR (v_left <> 0 AND finance.fn_split_ratio(v_held + v_left, v_held + v_left + v_net) IS NOT NULL)
                        -- am selben Tag gehandelt: ob davor oder danach, zeigt die Datei nicht
                        OR EXISTS (SELECT 1 FROM finance.transactions t WHERE t.holding_id = v_h.id AND t.transaction_date = v_day AND t.shares IS NOT NULL)
                        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_l) l WHERE l->>'kind' IN ('buy', 'sell', 'reward') AND l->>'isin' = v_isin AND (l->>'booking_date')::date = v_day) THEN
@@ -222,11 +271,11 @@ BEGIN
             END IF;
 
             IF v_why IS NOT NULL THEN
-                v_named := v_named || jsonb_build_object('d', v_day, 'name', COALESCE(v_h.name, v_e->>'name', v_e->>'isin'), 'why', v_why, 'rows', v_e->'rows',
+                v_named := v_named || jsonb_build_object('d', v_day, 'name', COALESCE(v_h.name, v_e->>'name', v_e->>'isin'), 'isin', v_isin, 'why', v_why, 'rows', v_e->'rows',
                     'pair_rows', v_e->'pair'->'rows', 'what', CASE WHEN v_e->>'base' = 'SPLIT' THEN 'finance.value.corporate_split'
                         WHEN v_e->>'base' IN ('SPIN_OFF', 'UNBUNDLING') THEN 'finance.value.corporate_spin_off' ELSE 'finance.value.corporate_isin_change' END);
-                IF jsonb_typeof(v_e->'pair') = 'object' AND v_why <> 'already' AND (v_e->>'d') || (v_e->>'isin') <> ALL (v_no) THEN
-                    v_no := v_no || ((v_e->>'d') || (v_e->>'isin'));   -- ohne diese Umleitung noch einmal von vorn
+                IF jsonb_typeof(v_e->'pair') = 'object' AND v_why <> 'already' AND NOT v_no ? ((v_e->>'d') || (v_e->>'isin')) THEN
+                    v_no := v_no || jsonb_build_object((v_e->>'d') || (v_e->>'isin'), v_why);   -- ohne diese Umleitung noch einmal von vorn
                     v_again := true;
                     EXIT;
                 END IF;
@@ -244,7 +293,11 @@ BEGIN
     END LOOP;
 
     RETURN jsonb_build_object(
-        'lines', (SELECT COALESCE(jsonb_agg(CASE WHEN v_block @> jsonb_build_array(l->'row_no') THEN l || '{"blocked":"corporate_action_after"}'::jsonb ELSE l END ORDER BY o), '[]'::jsonb)
+        'lines', (SELECT COALESCE(jsonb_agg(CASE WHEN v_block @> jsonb_build_array(l->'row_no') THEN l || jsonb_build_object('blocked',
+                             -- steht die Massnahme schon da oder wird sie gleich eingetragen? Sonst nennt die Datei sie nur
+                             CASE WHEN finance.fn_corporate_action_guard(finance.fn_statement_holding(p_account, l->>'isin', l->>'symbol'), (l->>'booking_date')::date) IS NOT NULL
+                                    OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_acts) a WHERE a->>'isin' = l->>'isin' AND (a->>'date')::date > (l->>'booking_date')::date)
+                                  THEN 'corporate_action_after' ELSE 'corporate_action_named' END) ELSE l END ORDER BY o), '[]'::jsonb)
                   FROM jsonb_array_elements(v_l) WITH ORDINALITY AS x(l, o)),
         'pairs', v_pairs, 'share_changes', v_shch, 'actions', v_acts,
         'covered', v_pairs || (SELECT COALESCE(jsonb_agg(jsonb_build_object('row_no', n)), '[]'::jsonb) FROM jsonb_array_elements(v_block) n),
@@ -274,6 +327,7 @@ BEGIN
                        jsonb_build_object('name', a->>'name', 'date', core.fn_ui_date((a->>'d')::date), 'what', jsonb_build_object('kind', 'key', 'value', a->>'what'),
                            'why', jsonb_build_object('kind', 'key', 'value', CASE a->>'why' WHEN 'already' THEN 'finance.value.corporate_why_already'
                                       WHEN 'takeover' THEN 'finance.value.corporate_why_takeover' WHEN 'cancelled' THEN 'finance.value.corporate_why_cancelled'
+                                      WHEN 'undo' THEN 'finance.value.corporate_why_undo'
                                       ELSE 'finance.value.corporate_why_unclear' END)))) ORDER BY o)
                    FROM jsonb_array_elements(v_named) WITH ORDINALITY AS x(a, o)), '[]'::jsonb) END);
 END;
@@ -331,26 +385,5 @@ BEGIN
             WHERE d.settlement_account_id = p_account AND d.status = 'active'
               AND (upper(h.isin) = upper(finance.fn_current_isin(d.id, p_isin))
                    OR (p_isin IS NULL AND h.isin IS NULL AND upper(h.symbol) = upper(p_symbol))));
-END;
-$$;
-
--- ============================================================
--- fn_statement_book_corporate (ATOMIC WRITE, Hilfs-fn von fn_apply_bank_statement) -- eine Massnahme aus fn_statement_corporate buchen
---   Eingabe: p_account, p_e (Eintrag aus actions). Rueckgabe: wie fn_book_corporate_action; weicht die gebuchte Stueck-Aenderung von der
---   Karte ab, {ok:false, reason} (der Aufrufer rollt zurueck).
--- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_statement_book_corporate(p_account int, p_e jsonb)
-RETURNS jsonb LANGUAGE plpgsql AS $$
-DECLARE
-    v_r JSONB;
-BEGIN
-    v_r := finance.fn_book_corporate_action(jsonb_strip_nulls(jsonb_build_object('kind', p_e->'action', 'action_date', p_e->'date',
-        'holding_id', CASE WHEN p_e->>'action' <> 'spin_off' THEN COALESCE((p_e->>'holding_id')::int, finance.fn_statement_holding(p_account, p_e->>'isin', NULL)) END,
-        'depot_id', p_e->'depot_id', 'ratio_new', p_e->'ratio_new', 'ratio_old', p_e->'ratio_old', 'new_isin', p_e->'new_isin', 'new_name', p_e->'new_name',
-        'new_shares', CASE WHEN p_e->>'action' = 'spin_off' THEN p_e->'after' END)));
-    IF (v_r->>'ok')::boolean AND round((SELECT t.shares FROM finance.transactions t WHERE t.id = (v_r->>'transaction_id')::int) - (p_e->>'shares')::numeric, 6) <> 0 THEN
-        RETURN jsonb_build_object('ok', false, 'reason', 'the number of units before ' || (p_e->>'date') || ' is not the one on the card');
-    END IF;
-    RETURN v_r;
 END;
 $$;

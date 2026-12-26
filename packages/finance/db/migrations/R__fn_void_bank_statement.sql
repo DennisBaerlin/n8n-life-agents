@@ -190,10 +190,11 @@ BEGIN
             v_tx := NULL;
         END LOOP;
 
-        -- nach dem Storno: erst dann zaehlen die Verkaeufe dieses Auszugs nicht mehr
-        v_text := finance.fn_statement_write_shares(v_s.replaced_shares, true);
-        IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
+        -- nach dem Storno: erst dann zaehlen die Verkaeufe dieses Auszugs nicht mehr. Erst das Datum, dann die Stueck: am
+        -- verschobenen Tag kann der Kauf vor einem Split liegen, dort gilt seine alte Stueckzahl nicht
         v_text := finance.fn_statement_redate_undo(v_acct, v_s.redated, v_s.created_at);
+        IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
+        v_text := finance.fn_statement_write_shares(v_s.replaced_shares, true);
         IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
         PERFORM finance.fn_reconciliation_release_skips(v_acct, v_s.skipped || v_rows_skipped);
         DELETE FROM finance.recurring_payment_keys WHERE id = ANY(v_s.learned_key_ids);

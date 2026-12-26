@@ -275,8 +275,25 @@ BEGIN
         WHEN 'before_takeover'      THEN 'finance.tpl.statement_trade_before_takeover'
         WHEN 'takeover_day_unclear' THEN 'finance.tpl.statement_trade_takeover_day_unclear'
         WHEN 'corporate_action_after' THEN 'finance.tpl.statement_trade_corporate_after'
+        WHEN 'corporate_action_named' THEN 'finance.tpl.statement_trade_corporate_named'
         WHEN 'oversell'             THEN 'finance.tpl.statement_trade_oversell'
         WHEN 'not_bookable'         THEN 'finance.tpl.statement_trade_not_bookable'
         ELSE 'finance.tpl.statement_trade_security_unknown' END, '{}'::jsonb);
+END;
+$$;
+
+-- ============================================================
+-- fn_statement_trade_unbookable (READ, Hilfs-fn von fn_statement_prepare und fn_statement_corporate) -- laesst sich Kauf oder Verkauf aus
+--   den Werten der Datei gar nicht buchen? Stueckpreis unter 5e-9, Betrag unter 1 Cent oder mehr als 8 Nachkommastellen.
+--   Eingabe: p_line. Rueckgabe: boolean (andere Zeilen: false).
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_statement_trade_unbookable(p_line jsonb)
+RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN p_line->>'kind' IN ('buy', 'sell')
+       AND (COALESCE(finance.fn_unit_price_from_total((p_line->>'gross')::numeric, (p_line->>'shares')::numeric), 0) <= 0
+            -- Betrag aus Sicht des Kontos: Kauf wird abgebucht, Verkauf gutgeschrieben; beide muessen > 0 sein
+            OR finance.fn_trade_amount_reason((p_line->>'shares')::numeric, (p_line->>'gross')::numeric
+                   + CASE WHEN p_line->>'kind' = 'buy' THEN 1 ELSE -1 END * COALESCE((p_line->>'fee')::numeric, 0)) IS NOT NULL);
 END;
 $$;

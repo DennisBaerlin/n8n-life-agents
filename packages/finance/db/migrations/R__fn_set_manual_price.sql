@@ -9,8 +9,9 @@
 --   Rueckgabe: {ok:true, holding_id, symbol, price, currency, as_of, price_status (Status des juengsten Kurses danach),
 --     card_lines, previous_price/previous_as_of (juengster frueherer Kurs), far_pct/far_direction (nur ueber
 --     manual_rate_far_pct)}.
---   {ok:false, reason, code?} ohne Write: code missing_required (kein Kurs), price_ambiguous (fn_ambiguous_number), Kurs nicht positiv/unlesbar, Datum in der
---     Zukunft, code invalid_date (fn_resolve_input_dates). RAISE: Position nicht gefunden.
+--   {ok:false, reason, code?} ohne Write: code missing_required (kein Kurs), price_ambiguous (fn_ambiguous_number),
+--     split_missing (der Kurs zaehlte nicht, fn_split_missing), invalid_date (fn_resolve_input_dates); ohne code: Kurs nicht
+--     positiv/unlesbar, Datum in der Zukunft. RAISE: Position nicht gefunden.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_set_manual_price(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -23,6 +24,7 @@ DECLARE
     v_last   RECORD;
     v_far    JSONB;
     v_dates  JSONB;
+    v_split  JSONB;
 BEGIN
     v_dates := core.fn_resolve_input_dates(p, ARRAY['price_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
@@ -31,6 +33,12 @@ BEGIN
       FROM finance.depot_holdings h WHERE h.id = NULLIF(p->>'holding_id', '')::int;
     IF v_h.id IS NULL THEN
         RAISE EXCEPTION 'fn_set_manual_price: holding % not found', p->>'holding_id';
+    END IF;
+    v_split := finance.fn_split_missing(v_h.id);
+    IF v_split IS NOT NULL THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'split_missing',
+            'reason', format('No price can be used for this position yet: the %s:%s split of %s is entered in %s but not here, so the units here are still the old ones. Offer to enter the same split for this position too (tool_book_corporate_action); then the market price counts again.',
+                             v_split->>'ratio_new', v_split->>'ratio_old', v_split->>'date', v_split->>'depot'));
     END IF;
     IF NULLIF(btrim(COALESCE(p->>'price', '')), '') IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'missing_required',

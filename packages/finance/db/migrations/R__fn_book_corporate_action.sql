@@ -124,7 +124,8 @@ BEGIN
     IF v_kind IN ('split', 'isin_change') AND v_isin IS NOT NULL THEN
         SELECT x.id INTO v_target FROM finance.depot_holdings x WHERE x.account_id = v_h.account_id AND x.id <> v_h.id AND upper(x.isin) = v_isin LIMIT 1;
         IF FOUND THEN
-            v_ids := ARRAY(SELECT t.id FROM finance.transactions t WHERE t.holding_id = v_target ORDER BY t.transaction_date DESC, t.id DESC);
+            v_ids := ARRAY(SELECT max(t.id) FROM finance.transactions t WHERE t.holding_id = v_target GROUP BY COALESCE(t.group_id::text, t.id::text)
+                           ORDER BY min(t.transaction_date) DESC, max(t.id) DESC);   -- ein Storno nimmt die ganze Gruppe
             RETURN jsonb_build_object('ok', false, 'code', 'isin_taken', 'transaction_ids', to_jsonb(v_ids),
                 'reason', 'This depot already has another position with the ISIN ' || v_isin || ', and two positions cannot be merged. The way: '
                        || CASE WHEN cardinality(v_ids) > 0 THEN 'void its bookings in this order with tool_void_transaction (transaction id ' || array_to_string(v_ids, ', ') || '), then ' ELSE '' END
@@ -234,7 +235,7 @@ BEGIN
     SELECT v_tx, v_target, CASE WHEN v_kind = 'spin_off' THEN v_h.id END, v_kind, v_day, v_new, v_old,
            CASE WHEN x.ids AND v_isin IS NOT NULL THEN v_h.isin END, CASE WHEN x.ids THEN v_isin END,
            CASE WHEN x.ids AND v_name IS NOT NULL THEN v_h.name END, CASE WHEN x.ids THEN v_name END,
-           CASE WHEN x.ids AND v_feed IS NOT NULL THEN v_h.provider_symbol END, CASE WHEN x.ids THEN v_feed END, v_plans
+           CASE WHEN x.ids AND COALESCE(v_feed, v_isin) IS NOT NULL THEN v_h.provider_symbol END, CASE WHEN x.ids THEN v_feed END, v_plans
     FROM (SELECT v_kind IN ('split', 'isin_change') AS ids) x;
     IF v_kind IN ('split', 'isin_change') THEN
         UPDATE finance.depot_holdings SET isin = COALESCE(v_isin, isin), name = COALESCE(v_name, name),

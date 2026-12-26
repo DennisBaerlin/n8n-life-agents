@@ -239,6 +239,7 @@ DECLARE
     v_sh_chg   JSONB := '[]'::jsonb;    -- fn_statement_replace_shares
     v_corp     JSONB := '{"actions":[],"card":[],"handled":[]}'::jsonb;   -- fn_statement_corporate
     v_returned JSONB;                   -- fn_statement_returned
+    v_kept     JSONB;                   -- davon die gesperrten Sparplan-Kaeufe (bank_statements.kept_open)
     v_keep     JSONB;                   -- Termine, die offen bleiben: Ruecklastschriften und gesperrte Sparplan-Kaeufe
     v_in_opening BOOLEAN;               -- Zeile liegt im Startbetrag des Gegenkontos (Stufe T/P/L)
     v_explained NUMERIC;                -- Teil des Rests, den gesperrte Posten und Steuer-/Kapitalmassnahmen-Zeilen erklaeren
@@ -1033,7 +1034,8 @@ BEGIN
     v_exp := finance.fn_statement_expenses(v_exp, CASE WHEN v_acct.account_type::text = 'cash' THEN v_acct.currency END, v_pe);
 
     -- ---------- 4. fehlende Zahlungen, unbekannte Mandate ----------
-    v_keep := (v_returned->'returned') || finance.fn_statement_blocked_dues(v_acct.id, v_lines, v_pe);
+    v_kept := finance.fn_statement_blocked_dues(v_acct.id, v_lines, v_pe);
+    v_keep := (v_returned->'returned') || v_kept;
     SELECT COALESCE(jsonb_agg(jsonb_build_object('recurring_payment_id', o.recurring_payment_id, 'name', r.name,
                'due_date', o.due_date,
                'amount', CASE WHEN r.account_id = v_acct.id
@@ -1470,7 +1472,7 @@ BEGIN
         'balance_source', CASE WHEN v_file AND NOT v_printed_file THEN 'owner' ELSE 'printed' END,
         'interest_correction', v_int_corr, 'interest_lines', v_int_lines, 'interest_booked', v_int_booked,
         'interest_skips', v_int_skips, 'legacy_returns', v_legacy, 'legacy_return_label', v_legacy_label,
-        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('share_changes', v_sh_chg, 'returned', v_returned->'returned', 'keep_open', v_keep, 'returned_earlier', v_returned->'earlier', 'expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
+        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('share_changes', v_sh_chg, 'returned', v_returned->'returned', 'keep_open', v_keep, 'kept_open', v_kept, 'returned_earlier', v_returned->'earlier', 'expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
         || CASE WHEN v_file THEN jsonb_build_object(
                'owner_balance', v_owner, 'after_period', v_after, 'file_from', v_export_from,
                'trades', v_trades, 'corporate', v_corp->'actions', 'trades_blocked', v_tblocked, 'export_unknown', v_file_unk,

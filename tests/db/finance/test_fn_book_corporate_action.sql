@@ -208,6 +208,14 @@ BEGIN
     PERFORM pg_temp.gleich('CB3 Kennung', pg_temp.tu(h, 6, '{"kind":"isin_change","new_isin":"DE000TESTBB9"}')->>'ok', 'true');
     PERFORM pg_temp.gleich('CB3 Kauf neu: dieselbe Position', (pg_temp.kauf(d, 5, '2', 110, 'DE000TESTBB9') = h) || ' ' || pg_temp.stand(h), 'true DE000TESTBB9 12 zu 101.6667');
 
+    -- dort wurde schon zusammengelegt, mit Geld fuer das Bruchstueck: ein Vorgang, eine Nummer, und der Weg geht ohne Fehlschritt auf
+    d := pg_temp.depot('3b'); h := pg_temp.kauf(d, 40, '10', 100); h2 := pg_temp.kauf(d, 20, '15', 10, 'DE000TESTBB9');
+    PERFORM pg_temp.tu(h2, 15, '{"kind":"split","ratio_new":"1","ratio_old":"10","cash_amount":"50"}');
+    v := pg_temp.tu(h, 6, '{"kind":"isin_change","new_isin":"DE000TESTBB9"}');
+    PERFORM pg_temp.gleich('CB3 je Vorgang eine Nummer', (v->>'code') || ' ' || jsonb_array_length(v->'transaction_ids'), 'isin_taken 2');
+    PERFORM pg_temp.gleich('CB3 alle Schritte', (SELECT string_agg(pg_temp.weg(i::int), ' ' ORDER BY o) FROM jsonb_array_elements_text(v->'transaction_ids') WITH ORDINALITY AS q(i, o)), 'weg weg');
+    PERFORM pg_temp.gleich('CB3 leere Position weg', finance.fn_delete_holding(jsonb_build_object('holding_id', h2))->>'ok', 'true');
+
     -- CB4 wertlos am Tag eines Splits und eines Kaufs: nichts bleibt uebrig, wie die Karte sagt
     h := pg_temp.kauf(pg_temp.depot('4'), 40, '10', 100);
     PERFORM pg_temp.tu(h, 6, '{"kind":"split","ratio_new":"10","ratio_old":"1"}'), pg_temp.kauf((SELECT account_id FROM finance.depot_holdings WHERE id = h), 6, '5', 12);

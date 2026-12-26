@@ -3,7 +3,8 @@
 --   Der Kurs von davor zaehlt nicht mehr fuer die Position ("Kurs folgt"), die Summen tragen den letzten Wert weiter; ein Kurs vom
 --   Split-Tag zaehlt nicht, einer vom Tag danach schon; nach finance.split_price_wait_days fehlt der Kurs.
 --   Um den Split-Tag entscheidet die Hoehe des Kurses, nicht der Tag allein (CP7); ein zweites Depot mit derselben Aktie, in dem der
---   Split fehlt, zeigt keinen Kurs der neuen Stuecke (CP8). Werte erfunden.
+--   Split fehlt, zeigt keinen Kurs der neuen Stuecke (CP8); ein Depot, das er nicht trifft, bleibt unberuehrt, und aus "Kurs folgt" fuehrt
+--   in jedem Depot ein Weg heraus (CP9). Werte erfunden.
 -- ============================================================
 BEGIN;
 DO $$
@@ -127,6 +128,8 @@ BEGIN
         ('d kein Vorkurs, alter Kurs', pg_temp.lage(T - 2, '[[0,121,0]]'), 'pending - 12.1'),
         ('d nach der Frist', pg_temp.lage(T - 8, '[[0,12.1,0]]'), 'ok 12.1 12.1'),
         ('e eingefrorener Kurs: taeglich geholt, vor dem Split gehandelt', pg_temp.lage(T - 20, '[[25,100,25],[0,100,22]]'), 'missing - 10'),
+        ('e2 3:2, der alte Kurs faellt kurz davor um 30 %: offen', pg_temp.lage(T - 1, '[[20,100,20],[2,70,2]]', '3', '2'), 'pending - 70'),
+        ('e2 3:2, ein eindeutig neuer Kurs', pg_temp.lage(T - 1, '[[20,100,20],[0,66.5,0]]', '3', '2'), 'ok 66.5 66.5'),
         ('f Zusammenlegung', pg_temp.lage(T - 1, '[[20,2,20],[0,2,2]]', '1', '10'), 'pending - 20'),
         ('g Stichtag vor dem Split: alte Stuecke, alter Kurs', pg_temp.lage(T - 1, '[[20,100,20],[2,100,2],[0,10,0]]', '10', '1', T - 2), 'ok 100 100')) AS x(was, ist, soll)
     LOOP
@@ -159,5 +162,81 @@ BEGIN
     SELECT string_agg(x.status || ' ' || trim_scale(x.price), ', ' ORDER BY x.holding_id) INTO v_r FROM finance.fn_holding_prices() x WHERE x.holding_id IN (v_ha, v_hb);
     IF v_r IS DISTINCT FROM 'ok 12.1, ok 12.1' THEN RAISE EXCEPTION 'FAIL [CP8 beide gebucht]: %', v_r; END IF;
     RAISE NOTICE 'PASS [CP8]';
+END $$;
+
+-- ---------- CP9 wen der Split eines anderen Depots trifft, und der Weg heraus ----------
+CREATE FUNCTION pg_temp.depot(p_name text) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE v_set int := (SELECT id FROM finance.accounts WHERE name = '__t_z9_set__');
+BEGIN
+    IF v_set IS NULL THEN v_set := (finance.fn_create_account('{"name":"__t_z9_set__","account_type":"cash","currency":"EUR","bank":"Musterbank"}'::jsonb)->>'account_id')::int; END IF;
+    RETURN (finance.fn_create_account(jsonb_build_object('name', '__t_z9_' || p_name || '__', 'account_type', 'stocks_depot', 'currency', 'EUR', 'settlement_id', v_set))->>'account_id')::int;
+END $$;
+-- Kauf (Stueck > 0) oder Verkauf vor p_vor Tagen, am selben Tag eingetragen
+CREATE FUNCTION pg_temp.handel(p_dep int, p_vor int, p_stk numeric, p_kurs numeric, p_isin text, p_symbol text) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE v jsonb; v_h int := (SELECT id FROM finance.depot_holdings WHERE account_id = p_dep AND isin = p_isin);
+BEGIN
+    v := jsonb_build_object('settlement_id', (SELECT settlement_account_id FROM finance.accounts WHERE id = p_dep), 'symbol', p_symbol, 'shares', abs(p_stk)::text, 'price_per_share', p_kurs::text,
+             'price_currency_confirmed', true, 'transaction_date', (core.fn_today() - p_vor)::text);
+    v := CASE WHEN p_stk > 0 THEN finance.fn_book_stock_buy(v || jsonb_build_object('depot_id', p_dep, 'isin', p_isin, 'name', 'Muster AG')) ELSE finance.fn_book_stock_sell(v || jsonb_build_object('holding_id', v_h)) END;
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP [CP9]: %', v; END IF;
+    v_h := (SELECT id FROM finance.depot_holdings WHERE account_id = p_dep AND isin = p_isin);
+    UPDATE finance.transactions SET created_at = transaction_date + time '12:00' WHERE holding_id = v_h AND category::text <> 'corporate_action';
+    RETURN v_h;
+END $$;
+CREATE FUNCTION pg_temp.massnahme(p_h int, p_vor int, p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v jsonb := finance.fn_book_corporate_action(p || jsonb_build_object('holding_id', p_h, 'action_date', (core.fn_today() - p_vor)::text));
+BEGIN
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP [CP9]: %', v; END IF;
+    RETURN v;
+END $$;
+CREATE FUNCTION pg_temp.kurs(p_h int, p_was text, p_soll text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v text := (SELECT x.status || ' ' || COALESCE(trim_scale(x.price)::text, '-') || ' ' || COALESCE(trim_scale(x.sum_price * h.shares)::text, '-')
+                   FROM finance.fn_holding_prices() x JOIN finance.depot_holdings h ON h.id = x.holding_id WHERE h.id = p_h);
+BEGIN
+    IF v IS DISTINCT FROM p_soll THEN RAISE EXCEPTION 'FAIL [CP9 %]: soll %, ist %', p_was, p_soll, v; END IF;
+END $$;
+DO $$
+DECLARE T date := core.fn_today(); a int; b int; c int; d int; e int; v jsonb; g jsonb; v_10 jsonb := '{"kind":"split","ratio_new":"10","ratio_old":"1"}';
+BEGIN
+    INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) VALUES ('TZ9O', 121, 'EUR', T - 70, 'yahoo'), ('TZ9O', 12, 'EUR', T, 'yahoo'), ('TZ9N', 12, 'EUR', T, 'yahoo');
+    a := pg_temp.handel(pg_temp.depot('a'), 200, 10, 100, 'DE000TESTCC1', 'TZ9O');
+    -- b: vor dem Split leer, danach neu gekauft; c: danach alles verkauft und neu gekauft; d: mit Stuecken von davor; e: haelt schon das neue Papier
+    b := pg_temp.handel(pg_temp.depot('b'), 200, 10, 100, 'DE000TESTCC1', 'TZ9O'); PERFORM pg_temp.handel((SELECT account_id FROM finance.depot_holdings WHERE id = b), 150, -10, 100, 'DE000TESTCC1', 'TZ9O');
+    PERFORM pg_temp.handel((SELECT account_id FROM finance.depot_holdings WHERE id = b), 30, 20, 12, 'DE000TESTCC1', 'TZ9O');
+    c := pg_temp.handel(pg_temp.depot('c'), 200, 10, 100, 'DE000TESTCC1', 'TZ9O'); PERFORM pg_temp.handel((SELECT account_id FROM finance.depot_holdings WHERE id = c), 40, -10, 100, 'DE000TESTCC1', 'TZ9O');
+    PERFORM pg_temp.handel((SELECT account_id FROM finance.depot_holdings WHERE id = c), 30, 20, 12, 'DE000TESTCC1', 'TZ9O');
+    d := pg_temp.handel(pg_temp.depot('d'), 200, 10, 100, 'DE000TESTCC1', 'TZ9O');
+    e := pg_temp.handel(pg_temp.depot('e'), 200, 20, 12, 'DE000TESTCC2', 'TZ9N');
+    v := pg_temp.massnahme(a, 60, v_10);
+    IF (SELECT string_agg(x->>'holding_id', ' ') FROM jsonb_array_elements(v->'other_depots') x) IS DISTINCT FROM d::text THEN RAISE EXCEPTION 'FAIL [CP9 Karte]: soll %, ist %', d, v->'other_depots'; END IF;
+    PERFORM pg_temp.kurs(a, 'a gebucht', 'ok 12 1200'); PERFORM pg_temp.kurs(b, 'b davor leer', 'ok 12 240'); PERFORM pg_temp.kurs(c, 'c danach neu gekauft', 'ok 12 240');
+    PERFORM pg_temp.kurs(d, 'd nach der Frist', 'missing - 1210');
+
+    -- d: gemeldet mit dem wahren Grund; ein Kurs von Hand hilft nicht und wird abgelehnt; der genannte Weg fuehrt heraus
+    g := (SELECT x FROM jsonb_array_elements(finance.fn_price_gaps()->'gaps') x WHERE (x->>'holding_id')::int = d);
+    IF (g->'split_missing'->>'date')::date IS DISTINCT FROM T - 60 OR g->'split_missing'->>'depot' NOT LIKE '%__t_z9_a__' THEN RAISE EXCEPTION 'FAIL [CP9 Luecke]: %', g; END IF;
+    v := finance.fn_set_holding(jsonb_build_object('holding_id', d, 'price', '12.2'));
+    IF v->>'code' IS DISTINCT FROM 'split_missing' OR v->>'reason' NOT LIKE '%__t_z9_a__%' THEN RAISE EXCEPTION 'FAIL [CP9 Hand-Kurs]: %', v; END IF;
+
+    -- danach bekommt a eine neue ISIN: e haelt das Papier schon und ist nicht betroffen, d findet den Split weiter
+    v := pg_temp.massnahme(a, 5, '{"kind":"isin_change","new_isin":"DE000TESTCC2","new_symbol":"TZ9N"}');
+    IF (SELECT string_agg(x->>'holding_id', ' ') FROM jsonb_array_elements(v->'other_depots') x) IS DISTINCT FROM concat_ws(' ', b, c, d) THEN RAISE EXCEPTION 'FAIL [CP9 Kennung]: %', v->'other_depots'; END IF;
+    PERFORM pg_temp.kurs(e, 'e neues Papier schon da', 'ok 12 240'); PERFORM pg_temp.kurs(d, 'd nach dem Kennungswechsel', 'missing - 1210');
+    PERFORM pg_temp.massnahme(d, 60, v_10);
+    PERFORM pg_temp.kurs(d, 'd am Ziel', 'ok 12 1200');
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_price_gaps()->'gaps') x WHERE (x->>'holding_id')::int IN (a, b, c, d, e)) THEN RAISE EXCEPTION 'FAIL [CP9 Luecke zu]'; END IF;
+    RAISE NOTICE 'PASS [CP9]';
+END $$;
+
+-- Umtausch 2 : 1 in ein Papier, das ein zweites Depot schon haelt
+DO $$
+DECLARE T date := core.fn_today(); a int; b int; v jsonb;
+BEGIN
+    INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) VALUES ('TZ8N', 60, 'EUR', T, 'yahoo');
+    a := pg_temp.handel(pg_temp.depot('f'), 100, 10, 100, 'DE000TESTDD1', 'TZ8O'); b := pg_temp.handel(pg_temp.depot('g'), 100, 4, 55, 'DE000TESTDD2', 'TZ8N');
+    v := pg_temp.massnahme(a, 3, '{"kind":"isin_change","ratio_new":"2","ratio_old":"1","new_isin":"DE000TESTDD2"}');
+    PERFORM pg_temp.kurs(b, 'Umtausch, neues Papier schon da', 'ok 60 240');
+    IF v->'other_depots' @> jsonb_build_array(jsonb_build_object('holding_id', b)) THEN RAISE EXCEPTION 'FAIL [CP9 Umtausch-Karte]: %', v->'other_depots'; END IF;
+    RAISE NOTICE 'PASS [CP9 Umtausch]';
 END $$;
 ROLLBACK;

@@ -416,15 +416,20 @@ END $$;
 --  (V9) zwei andere Ziele halten es zusammen: beide mit fertigem Betrag in einem Satz
 --  (V10) das Konto ist schon ueberplant: der Betrag des anderen Ziels deckt auch das Fehlende
 --  (V11) die eigene Entnahme erklaert nur einen Teil, der Rest ist ausgegeben: sie bleibt stehen
+--  (V12, V13) eine aeltere, richtige Entnahme (V13: vom selben Tag, vorher eingetragen) hat mit der Fehlbuchung nichts zu tun: wie V7
 DO $$
 DECLARE v_pot int; v_goal int; v_z2 int; v_z3 int; v_in int; v_r jsonb; k text; v_want text; v_done boolean;
 BEGIN
-  FOREACH k IN ARRAY ARRAY['V7', 'V8', 'V9', 'V10', 'V11'] LOOP
+  FOREACH k IN ARRAY ARRAY['V7', 'V8', 'V9', 'V10', 'V11', 'V12', 'V13'] LOOP
     v_done := k = 'V8';
     v_pot := (finance.fn_create_account(jsonb_build_object('name', '__' || k || '_pot__', 'account_type', 'cash'))->>'account_id')::int;
     INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__' || k || ' Ziel__', 9000, core.fn_today() + 900, 'active') RETURNING id INTO v_goal;
     INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__' || k || ' Zwei__', 9000, core.fn_today() + 900, 'active') RETURNING id INTO v_z2;
     INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__' || k || ' Drei__', 9000, core.fn_today() + 900, 'active') RETURNING id INTO v_z3;
+    IF k IN ('V12', 'V13') THEN
+      INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id)
+      VALUES (v_pot, 800, core.fn_today() - 20, 'other', v_goal), (v_pot, -600, core.fn_today() - CASE k WHEN 'V13' THEN 9 ELSE 15 END, 'other', v_goal);
+    END IF;
     INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id) VALUES (v_pot, 500, core.fn_today() - 9, 'other', v_goal) RETURNING id INTO v_in;
     IF k = 'V11' THEN INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id) VALUES (v_pot, -50, core.fn_today() - 8, 'other', v_goal); END IF;
     v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_goal, 'account_id', v_pot, 'amount', 0));
@@ -437,7 +442,7 @@ BEGIN
       v_r := finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id', v_z2, 'account_id', v_pot, 'amount', 480));
       INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id) VALUES (v_pot, 100, core.fn_today(), 'other', v_goal);
     ELSIF k <> 'V9' THEN
-      INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_pot, CASE k WHEN 'V11' THEN -250 ELSE -300 END, core.fn_today() - 1, 'other');
+      INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_pot, CASE WHEN k = 'V11' THEN -250 WHEN k IN ('V12', 'V13') THEN -500 ELSE -300 END, core.fn_today() - 1, 'other');
     END IF;
 
     v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_in));
@@ -445,7 +450,7 @@ BEGIN
                      WHEN 'V10' THEN '%lower the earmark of "__V10 Zwei__" there to 40.00 EUR, then restore the reserve of "__V10 Ziel__"% to 500.00 EUR%'
                      ELSE '%cancel savings goal "__' || k || ' Ziel__"%void this booking%re-open%rate starts again%savings plans%' END;
     IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'reason' NOT LIKE v_want OR v_r ? 'later_transaction_id'
-       OR (k IN ('V7', 'V8', 'V11') AND v_r->>'reason' LIKE '%lower the earmark%') OR (v_r->>'reason' LIKE '%complete it again%') IS DISTINCT FROM v_done THEN
+       OR (k NOT IN ('V9', 'V10') AND v_r->>'reason' LIKE '%lower the earmark%') OR (v_r->>'reason' LIKE '%complete it again%') IS DISTINCT FROM v_done THEN
       RAISE EXCEPTION 'FAIL void [% nennt den Weg]: %', k, v_r; END IF;
 
     IF k IN ('V9', 'V10') THEN
@@ -464,10 +469,10 @@ BEGIN
     IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR EXISTS (SELECT 1 FROM finance.transactions WHERE id = v_in)
        OR (SELECT status::text FROM finance.savings_goals WHERE id = v_goal) IS DISTINCT FROM (CASE WHEN v_done THEN 'completed' ELSE 'active' END)
        OR (SELECT current_amount FROM finance.savings_goal_progress WHERE id = v_goal) <> 0
-       OR (k IN ('V7', 'V8', 'V11') AND (SELECT current_amount FROM finance.savings_goal_progress WHERE id = v_z2) IS DISTINCT FROM 200) THEN
+       OR (k NOT IN ('V9', 'V10') AND (SELECT current_amount FROM finance.savings_goal_progress WHERE id = v_z2) IS DISTINCT FROM 200) THEN
       RAISE EXCEPTION 'FAIL void [% der Weg fuehrt zum Storno]: %', k, v_r; END IF;
   END LOOP;
-  RAISE NOTICE 'PASS void [V7-V11: ausgegebenes, verteiltes und ueberplantes Geld]';
+  RAISE NOTICE 'PASS void [V7-V13: ausgegebenes, verteiltes und ueberplantes Geld]';
 END $$;
 
 -- TEST 10 (Post-State-Vertrag): der Void meldet je beruehrtem Konto den neuen Saldo und die

@@ -44,8 +44,10 @@ $$;
 --   mit void bliebe der Betrag in manual_eur stehen, der Soll-Stand waere zu hoch und das Spartempo zu niedrig.
 --   Eingabe: p_tx_ids. Rueckgabe: NULL = erledigt (auch ohne Zeilen) | {ok:false, reason, savings_goal_id, resulting_reserve,
 --   later_transaction_id?} ohne Write, wenn die Ruecknahme einen Anteil (Ziel, Konto) senkt und er dadurch negativ wuerde: eine
---   Einzahlung (getaggte Buchung) oder ein Kauf, dessen Geld schon weiter ist. Senkte zuletzt eine Buchung den Anteil, nennt der
---   Grund sie (erst sie zurueck); ebenso eine fruehere, wenn auf dem Konto zu wenig frei ist und die anderen Ziele es nicht ganz halten.
+--   Einzahlung (getaggte Buchung) oder ein Kauf, dessen Geld schon weiter ist. Geprueft und genannt (resulting_reserve) wird in der
+--   Kontowaehrung, im Depot in EUR. Senkte zuletzt eine Buchung den Anteil, nennt der Grund sie (erst sie zurueck); ebenso eine vor der
+--   letzten Zuordnung, wenn auf dem Konto zu wenig frei ist und die anderen Ziele es nicht ganz halten. Es zaehlen nur Buchungen nach der
+--   zurueckzunehmenden (Tag, dann Anlage): eine aeltere ist richtig und bleibt.
 --   War es eine reine Zuordnung ohne Buchung, nennt er die Reserve mit
 --   fertigen Betraegen (Depot: in EUR, wie fn_book_savings_reservation dort rechnet): Halten inzwischen andere aktive Ziele das Geld,
 --   sind erst deren Zuordnungen auf dem Konto zu senken (die groesste zuerst, so viele wie noetig). Ein erfuelltes Ziel ist dafuer erst
@@ -60,6 +62,7 @@ DECLARE
     v_bad   RECORD;
     v_out   RECORD;   -- juengste Bewegung, die den Anteil senkte
     v_other RECORD;   -- andere aktive Ziele auf dem Konto: total = was sie zusammen halten, steps = so viele senken, bis es reicht
+    v_ref   finance.transactions%ROWTYPE;   -- die zurueckzunehmende Buchung (ihr Bein auf dem Konto)
     v_own   NUMERIC;  -- was die eigenen spaeteren Buchungen dem Konto entnahmen
 BEGIN
     -- Basis ist der volle Anteil aus savings_goal_account_share (getaggte Transfers + Journal, EUR), nicht nur die
@@ -76,18 +79,21 @@ BEGIN
             GROUP BY x.savings_goal_id, x.account_id
         )
         SELECT g.name AS goal_name, g.status, r.savings_goal_id, r.account_id,
-               COALESCE(s.share_eur, 0) - COALESCE(r.removed, 0) AS resulting, r.removed_native, a.currency,
+               u.resulting, u.removed, u.unit, a.currency,
                finance.fn_account_label_of(r.account_id) AS account,
                -- fehlt nach dem Freien noch etwas, haelt es ein anderes Ziel, oder es ist ausgegeben (Depot: kein freier Saldo, NULL)
                -- (ein erfuelltes Ziel zaehlt im freien Saldo nicht mit, sein Rest steckt also schon darin; ein ueberplantes Konto
                -- hat einen negativen freien Saldo, auch der muss gedeckt sein)
-               r.removed_native - CASE WHEN g.status = 'active' THEN COALESCE(s.share_native, 0) ELSE 0 END - finance.fn_account_free_balance(r.account_id) AS short,
-               r.removed
+               r.removed_native - CASE WHEN g.status = 'active' THEN COALESCE(s.share_native, 0) ELSE 0 END - f.free AS short
         FROM rev r
         JOIN finance.savings_goals g ON g.id = r.savings_goal_id
         JOIN finance.accounts a ON a.id = r.account_id
         LEFT JOIN finance.savings_goal_account_share s ON s.goal_id = r.savings_goal_id AND s.account_id = r.account_id
-        WHERE g.status <> 'cancelled' AND r.removed > 0
+        CROSS JOIN LATERAL (SELECT finance.fn_account_free_balance(r.account_id) AS free) f
+        -- eine Waehrung fuer Pruefung und Rat: die des Kontos (in EUR ginge es nach einer Kursaenderung nicht auf), im Depot EUR
+        CROSS JOIN LATERAL (SELECT COALESCE(s.share_native, 0) - r.removed_native AS resulting, r.removed_native AS removed, a.currency AS unit WHERE f.free IS NOT NULL
+                            UNION ALL SELECT COALESCE(s.share_eur, 0) - r.removed, r.removed, 'EUR' WHERE f.free IS NULL) u
+        WHERE g.status <> 'cancelled' AND u.removed > 0
     LOOP
         IF v_bad.resulting < -0.005 THEN
             SELECT COALESCE(sum(o.share), 0) AS total,
@@ -98,9 +104,12 @@ BEGIN
                     FROM finance.savings_goal_account_share s JOIN finance.savings_goals g ON g.id = s.goal_id
                    WHERE v_bad.short > 0 AND s.account_id = v_bad.account_id AND s.goal_id <> v_bad.savings_goal_id
                      AND s.goal_status = 'active' AND s.share_native > 0) o;
+            SELECT * INTO v_ref FROM finance.transactions t WHERE t.id = ANY(p_tx_ids)
+            ORDER BY (t.account_id = v_bad.account_id) DESC, t.transaction_date DESC, t.created_at DESC, t.id DESC LIMIT 1;
             SELECT COALESCE(-sum(t.amount), 0) INTO v_own
             FROM finance.transactions t
             WHERE t.account_id = v_bad.account_id AND t.amount < 0 AND t.id <> ALL(p_tx_ids)
+              AND (t.transaction_date, t.created_at, t.id) > (v_ref.transaction_date, v_ref.created_at, v_ref.id)
               AND (t.savings_goal_id = v_bad.savings_goal_id
                    OR EXISTS (SELECT 1 FROM finance.savings_goal_reserve_entries e WHERE e.source_tx_id = t.id AND e.delta_native < 0
                                  AND e.savings_goal_id = v_bad.savings_goal_id AND e.account_id = v_bad.account_id));
@@ -120,11 +129,13 @@ BEGIN
                 SELECT t.id AS tx_id, t.amount, t.transaction_date AS d, t.created_at
                 FROM finance.transactions t
                 WHERE t.savings_goal_id = v_bad.savings_goal_id AND t.account_id = v_bad.account_id AND t.amount < 0 AND t.id <> ALL(p_tx_ids)
+                  AND (t.transaction_date, t.created_at, t.id) > (v_ref.transaction_date, v_ref.created_at, v_ref.id)
                 UNION ALL
                 SELECT e.source_tx_id, e.delta_native, e.value_date, e.created_at
-                FROM finance.savings_goal_reserve_entries e
+                FROM finance.savings_goal_reserve_entries e LEFT JOIN finance.transactions t ON t.id = e.source_tx_id
                 WHERE e.savings_goal_id = v_bad.savings_goal_id AND e.account_id = v_bad.account_id AND e.delta_native < 0
-                  AND (e.kind = 'manual' OR e.source_tx_id <> ALL(p_tx_ids))) x
+                  AND (e.kind = 'manual' OR e.source_tx_id <> ALL(p_tx_ids))
+                  AND (t.id IS NULL OR (t.transaction_date, t.created_at, t.id) > (v_ref.transaction_date, v_ref.created_at, v_ref.id))) x
             ORDER BY (x.tx_id IS NULL AND COALESCE(v_bad.short, 0) > v_other.total), x.d DESC, x.created_at DESC, x.tx_id DESC NULLS LAST LIMIT 1;
             IF v_out.tx_id IS NOT NULL THEN
                 RETURN jsonb_build_object('ok', false,
@@ -135,7 +146,7 @@ BEGIN
             END IF;
             RETURN jsonb_build_object('ok', false,
                 'reason', 'Voiding this booking would make the reserve of savings goal "' || v_bad.goal_name
-                       || '" negative (' || round(v_bad.resulting, 2) || ' EUR) because that reserve was already '
+                       || '" negative (' || round(v_bad.resulting, 2) || ' ' || v_bad.unit || ') because that reserve was already '
                        || 'released. '
                        || CASE WHEN v_bad.status <> 'active' THEN 'That goal is ' || v_bad.status || ': re-open "' || v_bad.goal_name
                               || '" first (tool_set_savings_goal, status active). ' ELSE '' END
@@ -144,7 +155,7 @@ BEGIN
                               || v_other.steps || ', then restore'
                           ELSE 'Restore' END
                        || ' the reserve of "' || v_bad.goal_name || '" on "' || v_bad.account || '"'
-                       || ' to ' || CASE WHEN v_bad.short IS NOT NULL THEN round(v_bad.removed_native, 2) || ' ' || v_bad.currency ELSE round(v_bad.removed, 2) || ' EUR' END
+                       || ' to ' || round(v_bad.removed, 2) || ' ' || v_bad.unit
                        || ' (tool_book_savings_reservation), then void.',
                 'savings_goal_id', v_bad.savings_goal_id, 'resulting_reserve', round(v_bad.resulting, 2));
         END IF;

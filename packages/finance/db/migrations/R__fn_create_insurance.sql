@@ -17,7 +17,8 @@
 --   Karten-Vorschau); den Jahres-/Monatswert leitet active_insurances ab -- das LLM rechnet nie um.
 --   first_payment_date = echtes erstes Abbuchungsdatum (Anker fuer den Faelligkeits-Scheduler; traegt bei
 --   jaehrlich/quartalsweise den Monat+Tag). Pflicht mit Beitrag (wie Import und Kredit);
---   valid_from faellt auf first_payment_date zurueck, nicht umgekehrt.
+--   valid_from faellt auf first_payment_date zurueck, nicht umgekehrt. Dass kein Beginn genannt war, merkt sich valid_from_defaulted
+--   (fn_set_insurance: Kuendigung vor der ersten Abbuchung); effective traegt es, denn der Write bekommt valid_from vom Probelauf.
 --   Beitrag/Versicherungssumme sind EUR nach Modell -> ein Abbuchungskonto in Fremdwaehrung wird abgelehnt (sonst liefe
 --   eine EUR-Rate still als Fremdwaehrungs-Betrag).
 --   Rueckgabe: {ok:true, insurance_id, recurring_payment_id, premium_amount, annual_premium, monthly_equivalent (positiv,
@@ -35,6 +36,7 @@ DECLARE
     v_dom      SMALLINT := NULLIF(p->>'schedule_day_of_month', '')::smallint;
     v_first    DATE;   -- Pflicht mit Beitrag (kein Rueckfall auf valid_from)
     v_from     DATE;
+    v_open     BOOLEAN;   -- kein Vertragsbeginn genannt
     v_acct     INT := NULLIF(p->>'debit_account_id', '')::int;
     v_per      NUMERIC;
     v_annual   NUMERIC;
@@ -68,6 +70,7 @@ BEGIN
     -- Anker auf den ersten echten Termin (Datum passt nicht zum festen Monatstag -> naechster solche Tag); ohne
     -- Vertragsbeginn folgt valid_from ihm. effective meldet beide wie gespeichert (Karte = Write).
     v_first := finance.fn_schedule_first_occurrence(v_first, v_interval, v_unit, v_dom, NULL);
+    v_open := NULLIF(p->>'valid_from', '') IS NULL OR COALESCE((p->>'valid_from_defaulted')::boolean, false);
     v_from := COALESCE(NULLIF(p->>'valid_from', '')::date, v_first, core.fn_today());
 
     IF v_per IS NOT NULL AND v_acct IS NULL THEN
@@ -114,11 +117,11 @@ BEGIN
      ORDER BY i.id LIMIT 1;
 
     INSERT INTO finance.insurances
-        (name, insurance_company, policy_number, policyholder_person_id, valid_from, recurring_payment_id, status,
+        (name, insurance_company, policy_number, policyholder_person_id, valid_from, valid_from_defaulted, recurring_payment_id, status,
          insurance_type, beneficiary, coverage_amount, claim_deadline_hours, notes)  -- estate-Nachlass-Felder
     VALUES (p->>'name', NULLIF(p->>'insurance_company', ''), NULLIF(p->>'policy_number', ''),
             NULLIF(p->>'policyholder_person_id', ''),   -- typisierter Versicherungsnehmer (Slug); NULL=Haushalt.
-            v_from, v_rp_id, 'active',
+            v_from, v_open, v_rp_id, 'active',
             NULLIF(p->>'insurance_type', ''), NULLIF(p->>'beneficiary', ''),
             (v_fields->>'coverage_amount')::numeric, (v_fields->>'claim_deadline_hours')::int, NULLIF(btrim(p->>'notes'), ''))
     RETURNING id INTO v_ins_id;
@@ -136,7 +139,7 @@ BEGIN
         'premium_missing', v_rp_id IS NULL,
         'effective', COALESCE(v_dates->'resolved', '{}'::jsonb)
                      || jsonb_build_object('first_payment_date', to_char(v_first, 'YYYY-MM-DD'),
-                                           'valid_from', to_char(v_from, 'YYYY-MM-DD'))
+                                           'valid_from', to_char(v_from, 'YYYY-MM-DD'), 'valid_from_defaulted', v_open)
                      -- wie gespeichert: die Karte zeigt die Summe aus dem Probelauf, nicht die Schreibweise der Eingabe
                      || (SELECT jsonb_strip_nulls(jsonb_build_object('coverage_amount', coverage_amount)) FROM finance.insurances WHERE id = v_ins_id)
     );

@@ -416,11 +416,11 @@
   {
     "kind": "cron_text",
     "id": "ctf_tax_objection_fail",
-    "name": "Einspruchsfrist, Telegram lehnt das Senden ab: der Merker ist wieder frei, die Nachricht kommt am naechsten Tag noch einmal",
+    "name": "Einspruchsfrist, Telegram lehnt das Senden ab: der Merker ist wieder frei, die Nachricht kommt am naechsten Tag noch einmal, und der Lauf endet als Fehler (Owner-Alarm)",
     "workflow": "agent.finance.cron_remind_tax_objection",
     "schedule_key": "remind_tax_objection",
     "recipient": "owner",
-    "tg_fail": "sendMessage",
+    "tg_fail": "sendMessage", "expect_error": true,
     "reset_sql": [
       "DELETE FROM core.notification_state WHERE source = 'finance:tax_objection';",
       "DELETE FROM core.proactive_budget WHERE slot = 'tax_objection';",

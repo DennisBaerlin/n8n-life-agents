@@ -69,15 +69,17 @@ return $input.all().map(({ json: row }, i) => {
         ([ordered]@{ chat_id = "`$('Build message').item.json.chat_id"; msg = "`$('Build message').item.json.msg" }) `
         -Cred $credMain -ContinueOnError
 
+    $failed = Build-Err 'Send failed' @(1000, 120) 'The tax objection deadline reminder could not be sent. It is released and comes again on the next run.'
+
     $stickyOverview = Build-Sticky 'Überblick' @(-920, -420) -Header 'Ablauf' `
         'Erinnerung: Einspruchsfrist endet (täglich, kein LLM)' `
         'Täglich 10:18 (schedule.remind_tax_objection, im Erinnerungs-Fenster). Einmal je Steuer- oder Vorauszahlungsbescheid, finance.tax_objection_notice_days vor dem Ende der Einspruchsfrist, nur an den Owner. finance.fn_tax_objection_claim entscheidet: nur der jüngste Bescheid, nie am Tag des Einlesens, ein ausgefallener Lauf wird bis zum letzten Tag der Frist nachgeholt. Bescheide mit derselben Frist stehen in einer Nachricht. Keine Steuerberatung: Die Nachricht nennt nur den Tag und den Bescheid. Split messages -> Load texts (Owner-Sprache) -> Build message -> Send owner -> Sent?' 340 560
 
     $stickyLatch = Build-Sticky 'Merker nach dem Senden' @(380, -480) `
         'Erst gesendet, dann erledigt' `
-        'Der Claim merkt den Bescheid nur für 30 Minuten. Commit latch schreibt den Merker nach dem Senden fest; scheitert das Senden, setzt Reset latch ihn zurück; stirbt der Lauf dazwischen, läuft er aus. In beiden Fällen kommt die Nachricht am nächsten Tag. Anders als bei der Kredit-Erinnerung (Merker vor dem Senden), weil eine verpasste gesetzliche Frist nicht nachzuholen ist; im seltensten Fall kommt die Nachricht doppelt. Note turn trägt sie danach in das Gedächtnis von Buchhalter und Router ein (nur Katalog-Struktur).' 340 520
+        'Der Claim merkt den Bescheid nur für 30 Minuten. Commit latch schreibt den Merker nach dem Senden fest; scheitert das Senden, setzt Reset latch ihn zurück und Send failed beendet den Lauf als Fehler (Alarm an den Owner); stirbt der Lauf dazwischen, läuft er aus. In beiden Fällen kommt die Nachricht am nächsten Tag. Anders als bei der Kredit-Erinnerung (Merker vor dem Senden), weil eine verpasste gesetzliche Frist nicht nachzuholen ist; im seltensten Fall kommt die Nachricht doppelt. Note turn trägt sie danach in das Gedächtnis von Buchhalter und Router ein (nur Katalog-Struktur).' 340 520
 
-    $nodes = @($trig, $gate, $gateIf, $gateOff, $claim, $split, $texts, $build, $send, $sent, $commit, $reset, $note, $stickyOverview, $stickyLatch)
+    $nodes = @($trig, $gate, $gateIf, $gateOff, $claim, $split, $texts, $build, $send, $sent, $commit, $reset, $note, $failed, $stickyOverview, $stickyLatch)
     # clone-lint: ok nur die Verdrahtung nach dem Vorbild der anderen Erinnerungs-Crons, keine Logik
     $conns = [ordered]@{
         'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
@@ -89,7 +91,9 @@ return $input.all().map(({ json: row }, i) => {
         'Build message'               = @{ main = @( ,@( E 'Send owner' ) ) }
         'Send owner'                  = @{ main = @( ,@( E 'Sent?' ) ) }
         'Sent?'                       = @{ main = @( @( E 'Commit latch' ), @( E 'Reset latch' ) ) }
+        # clone-lint: ok Alarm nach gescheitertem Senden, Verdrahtung wie im Nachlass-Cron, keine Logik
         'Commit latch'                = @{ main = @( ,@( E 'Note turn' ) ) }
+        'Reset latch'                 = @{ main = @( ,@( E 'Send failed' ) ) }
     }
     return (Build-Workflow 'agent.finance.cron_remind_tax_objection' $nodes $conns)
 }

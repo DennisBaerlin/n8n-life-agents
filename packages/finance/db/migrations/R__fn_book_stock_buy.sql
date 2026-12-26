@@ -52,7 +52,7 @@
 --   Mismatch (mit depot_type), nicht-positive, unlesbare oder mehrdeutige (fn_ambiguous_number) shares/Kurs (auch neben cost_basis_total),
 --   unlesbare oder negative order_fee, cost_basis_total unlesbar/<= 0/<= order_fee
 --   (echter Kauf) oder abweichend vom price_per_share, Stueckzahl/Betrag-Regel fn_trade_amount_reason, Kurswaehrung (s. o.),
---   {code:'already_booked'} (Sparplan-Ausfuehrung schon gebucht), {code:'invalid_date'}.
+--   {code:'already_booked'} (Sparplan-Ausfuehrung schon gebucht), {code:'invalid_date'}, {code:'future_date'} (fn_future_date_refusal).
 --   Ist die resultierende Holding ungetaggt (asset_class IS NULL -- neu ohne Tag oder bestehend
 --   untagged), faltet die fn eine null_tag-Fallback-Note in den {ok:true}-Envelope (kein Extra-SQL, der Post-State-
 --   SELECT liest asset_class mit). Nur der interaktive Agent surfaced sie (Sparplan-Ausfuehrung/Import bauen
@@ -111,6 +111,7 @@ BEGIN
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)
     v_due  := COALESCE(NULLIF(p->>'due_date', '')::date, v_date);
+    IF finance.fn_future_date_refusal(p, v_date) IS NOT NULL THEN RETURN finance.fn_future_date_refusal(p, v_date); END IF;
     -- Kennung: Ticker oder ISIN (fn_holding_symbol); ohne beides -> {ok:false} statt NOT-NULL-RAISE (Backstop bleibt).
     IF v_symbol IS NULL THEN
         RETURN jsonb_build_object('ok', false,

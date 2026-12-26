@@ -81,6 +81,9 @@ BEGIN
     WHERE (l->>'cash')::boolean AND NOT (x->>'solo')::boolean
       AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_todo) t WHERE t->'heads' @> (x->'head'))
       AND (abs((l->>'real')::date - (x->>'due')::date) <= 10
+           -- geplatzt und noch offen: die Nachholung kommt, wann die Bank will
+           OR ((l->>'real')::date >= (x->>'due')::date AND (finance.fn_recurring_kept_open((x->>'rp')::int, (x->>'due')::date, p_period_end)
+                OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_lines) z WHERE z->'returned'->'recurring_payment_id' = x->'rp' AND z->'returned'->'due_date' = x->'due')))
            OR ((l->>'real')::date BETWEEN (x->>'due')::date AND (x->>'due')::date + v_wait AND finance.fn_tax_refund_expected((x->>'rp')::int))
            OR ((x->>'rare')::boolean AND date_trunc('month', (x->>'due')::date) IN (
                   SELECT date_trunc('month', (l->>'real')::date)

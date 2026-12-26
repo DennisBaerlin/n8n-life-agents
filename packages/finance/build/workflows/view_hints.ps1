@@ -13,7 +13,7 @@ function Get-FinanceViewHints {
         'account_overview'               = @('id', 'name = account name', 'account_holder = owner as a name, Haushalt for a joint account', 'account_type', 'balance = always 0 for a depot, use depot_holdings_overview', 'currency', 'status', 'settlement_account_id', 'balance_eur', 'label')
         'depot_holdings_overview'        = @('id = holding_id', 'account_id = depot id', 'account_name = DEPOT name', 'name = position (security) name', 'isin', 'symbol', 'shares', 'book_value', 'market_value', 'market_value_eur', 'price_as_of', 'price_status = pending: Kurs folgt')
         'savings_goal_progress'          = @('id', 'name = goal name', 'target_amount', 'current_amount', 'progress_percent', 'status')
-        'active_recurring_payments'      = @('id', 'name', 'account_id', 'target_account_id', 'amount', 'rhythm', 'monthly_equivalent', 'last_valid_day', 'planned_changes = later amounts or debit days already saved, name them too')
+        'active_recurring_payments'      = @('id', 'name', 'account_id', 'target_account_id', 'amount', 'rhythm', 'monthly_equivalent', 'last_valid_day', 'planned_changes = saved later amounts, debit days or pauses, name them too')
         'upcoming_recurring_payments'    = @('id', 'name', 'account_id', 'amount', 'rhythm', 'starts_on', 'last_valid_day', 'counted_in_cashflow')
         'monthly_cashflow_overview'      = @('id', 'name', 'account_id', 'account_name', 'monthly_equivalent_eur', 'annual_equivalent_eur = per year', 'cashflow_class', 'starts_on = first date still ahead, name it', 'last_valid_day')
         'pension_overview'               = @('id', 'name', 'provider', 'owner = owner as a name, Haushalt for a joint provision', 'current_value', 'monthly_contribution', 'status')

@@ -121,7 +121,7 @@ BEGIN
      WHERE rp.account_id = (k->>'giro')::int ORDER BY d.due_date LIMIT 1;
     EXIT WHEN o.due_date IS NULL OR v_i > 12;
     v_i := v_i + 1;
-    r := finance.fn_book_loan_payment(jsonb_build_object('loan_id', k->'loan_id', 'loan_account_id', k->'loan_account_id', 'debit_account_id', k->'giro',
+    r := finance.fn_book_loan_payment(jsonb_build_object('in_transit', 'true', 'loan_id', k->'loan_id', 'loan_account_id', k->'loan_account_id', 'debit_account_id', k->'giro',
            'payment_date', o.due_date::text, 'due_date', o.due_date::text, 'recurring_payment_id', o.recurring_payment_id));
     IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP [5c] Rate %: %', o, r; END IF;
     v_soll := concat_ws(' ', v_soll, trim_scale((r->>'payment_amount')::numeric)::text);

@@ -1568,6 +1568,25 @@ RETURNS text LANGUAGE sql STABLE AS $$
     FROM finance.fn_recurring_planned_changes(p_rp_id, p_after) c;
 $$;
 
+-- fn_recurring_planned_overview (READ, STABLE): fuer die Ansicht active_recurring_payments: geplante Aenderungen und Pausen nach Datum,
+--   'paused from 2027-03-01 to 2027-05-31, 35.00 from 2027-08-01'; NULL = nichts geplant. Pause = Luecke vor einem Neustart, gemessen am
+--   letzten nicht leeren Glied davor (eine gekuendigte Aenderung bleibt als leeres Glied in der Kette). Nicht in
+--   fn_recurring_planned_changes: Ablehnungen verlangen, deren Zeilen einzeln zurueckzusetzen, eine Pause laesst sich so nicht aufheben.
+--   Tests: tests/db/finance/test_view_planned_changes.sql
+CREATE OR REPLACE FUNCTION finance.fn_recurring_planned_overview(p_rp_id int, p_after date)
+RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT string_agg(z.label, ', ' ORDER BY z.d)
+    FROM (SELECT c.valid_from AS d, c.label FROM finance.fn_recurring_planned_changes(p_rp_id, p_after) c
+          UNION ALL
+          SELECT g.valid_from, 'paused from ' || g.prev_to || ' to ' || g.valid_from - 1
+                 || CASE WHEN abs(g.amount) <> abs(g.prev_amount) THEN ', then ' || abs(g.amount) ELSE '' END
+          FROM (SELECT r.valid_from, r.amount, lag(r.valid_to) OVER w AS prev_to, lag(r.amount) OVER w AS prev_amount
+                FROM finance.recurring_payments r
+                WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.status = 'active' AND (r.valid_to IS NULL OR r.valid_to > r.valid_from)
+                WINDOW w AS (ORDER BY r.valid_from, r.id)) g
+          WHERE g.valid_from > g.prev_to AND g.prev_to > p_after) z;
+$$;
+
 -- fn_recurring_starts_within_cycle (READ, IMMUTABLE): die eine Regel „zaehlt schon regulaer".
 --   Wer eine laufende Zahlung erfasst, nennt ihren naechsten Termin; der wird valid_from. Liegt er innerhalb eines eigenen
 --   Rhythmus, wartet die Zahlung nur auf diesen Termin und zaehlt in der Monatsrechnung; liegt er spaeter, ist sie wirklich

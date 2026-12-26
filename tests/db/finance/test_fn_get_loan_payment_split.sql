@@ -291,18 +291,18 @@ DECLARE
   t date := current_date; k jsonb; r jsonb; a jsonb; b jsonb; v jsonb; v_due date; v_rp int; v_amt numeric;
 BEGIN
   -- [Z8] Die Zahlung mit dem Zins der Rate wird storniert, nachdem die Rate gebucht ist: Der Zins geht auf die Rate ueber, neu gebucht
-  -- ist die Zahlung reine Tilgung. 90.000 - 530 = 89.470, danach wieder 74.470.
+  -- ist die Zahlung reine Tilgung. 90.000 - 530 = 89.470, danach wieder 74.470. Alle Faelle dazu: test_fn_loan_reallocate.sql
   k := pg_temp.kredit('__lpz8__', 90000, 3.6, 800, t - 10);
   a := pg_temp.zahl(k, 15000, t - 5); r := pg_temp.zahl(k, 800, t - 10);
   v := pg_temp.storno(a->'loan_payment_tx_id');
   IF (v->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.rest(k) <> 89470 THEN RAISE EXCEPTION 'FAIL split [Z8 Storno]: % / %', pg_temp.rest(k), v; END IF;
-  IF NOT jsonb_path_exists(v, '$.card_lines[*] ? (@.value == "finance.note.loan_interest_moved")')
+  IF NOT jsonb_path_exists(v, '$.card_lines[*] ? (@.value == "finance.note.loan_resplit_more")')
      OR (SELECT description FROM finance.transactions WHERE id = (r->>'loan_payment_tx_id')::int) NOT LIKE '%Tilgung 530.00 + Zins 270.00%' THEN
     RAISE EXCEPTION 'FAIL split [Z8 Karte, Text der Rate]: %', v; END IF;
   a := pg_temp.zahl(k, 15000, t - 5);
   IF (a->>'interest_portion')::numeric <> 0 OR pg_temp.rest(k) <> 74470 THEN RAISE EXCEPTION 'FAIL split [Z8 neu gebucht]: % / %', a, pg_temp.rest(k); END IF;
   v := pg_temp.storno(a->'loan_payment_tx_id');
-  IF pg_temp.rest(k) <> 89470 OR jsonb_path_exists(v, '$.card_lines[*] ? (@.value == "finance.note.loan_interest_moved")') THEN
+  IF pg_temp.rest(k) <> 89470 OR jsonb_path_exists(v, '$.card_lines[*] ? (@.value starts with "finance.note.loan_resplit")') THEN
     RAISE EXCEPTION 'FAIL split [Z8 ohne eigenen Zins]: % / %', pg_temp.rest(k), v; END IF;
   v := pg_temp.storno(r->'loan_payment_tx_id');
   IF pg_temp.rest(k) <> 90000 THEN RAISE EXCEPTION 'FAIL split [Z8 alles zurueck]: %', pg_temp.rest(k); END IF;
@@ -318,14 +318,14 @@ BEGIN
   IF r->>'loan_status' IS DISTINCT FROM 'paid_off' OR pg_temp.rest(k) <> 5000
      OR (SELECT status::text FROM finance.loans WHERE id = (k->>'loan_id')::int) <> 'active' THEN
     RAISE EXCEPTION 'FAIL split [Z8 letzte Rate]: % / % / %', r, pg_temp.rest(k), v; END IF;
-  -- [Z9] letzte Rate kleiner als der Zins: abgelehnt mit dem Weg, der dann auch geht
+  -- [Z9] Rate kleiner als der Zins, den sie danach traegt: Das Storno geht, sie tilgt nichts, die Karte nennt die fehlenden 170
   k := pg_temp.kredit('__lpz9__', 90000, 3.6, 800, t - 10);
   a := pg_temp.zahl(k, 90170, t - 5); r := pg_temp.zahl(k, 100, t, jsonb_build_object('due_date', (t - 10)::text));
+  IF pg_temp.rest(k) <> 0 THEN RAISE EXCEPTION 'SETUP split [Z9]: % / %', r, pg_temp.rest(k); END IF;
   v := pg_temp.storno(a->'loan_payment_tx_id');
-  IF v->>'code' IS DISTINCT FROM 'installment_too_small' OR v->>'reason' NOT LIKE '%transaction id ' || (r->>'loan_payment_tx_id') || ')%' OR pg_temp.rest(k) <> 0 THEN
+  IF (v->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.rest(k) <> 90000
+     OR NOT jsonb_path_exists(v, '$.card_lines[*] ? (@.value == "finance.note.loan_rate_short" && @.params.amount.value == 170)') THEN
     RAISE EXCEPTION 'FAIL split [Z9]: % / %', v, pg_temp.rest(k); END IF;
-  PERFORM pg_temp.storno(r->'loan_payment_tx_id'); v := pg_temp.storno(a->'loan_payment_tx_id');
-  IF (v->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.rest(k) <> 90000 THEN RAISE EXCEPTION 'FAIL split [Z9 Weg]: %', v; END IF;
   RAISE NOTICE 'PASS split [Z8-Z9 Storno einer Zahlung mit Zins]';
 
   -- [Z10] Zahlung, dann Kontoabgleich (der Termin gilt als erledigt), dann die naechste Rate: Sie traegt ihren eigenen Zins.

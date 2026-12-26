@@ -98,7 +98,7 @@ function Build-BookLoanPayment {
 
     $stickyTriggers = Build-Sticky 'DB-Automatik balance (2 Konten)' @(2640, -220) `
         'trg_finance_balance_update' `
-        'fn_book_loan_payment bucht atomar 2 Transaktionen: (1) Girokonto -payment (loan_payment), (2) Kreditkonto +principal (principal). Zins/Tilgung aus fn_get_loan_payment_split (dieselbe fn wie die Vorschau). Eine reguläre Rate (Betrag = geplante Rate) schließt das nächstgelegene offene Vorkommen der Kredit-Rate (rp-Stempel, Buchung auf dessen Fälligkeitsdatum) -> die Erinnerung fragt sie nicht erneut ab. DB-Trigger pflegen Salden beider Konten. Restschuld = negativer Saldo des Kreditkontos. Die fn liest die neue Restschuld nach der Tilgung (remaining_debt) und gibt sie zurück -> Agent nennt sie in der Bestätigung.' 200 520
+        'fn_book_loan_payment bucht atomar 2 Transaktionen: (1) Girokonto -payment (loan_payment), (2) Kreditkonto +principal (principal). Zins/Tilgung aus fn_get_loan_payment_split (dieselbe fn wie die Vorschau). Ein Nachtrag teilt spätere Zahlungen neu auf (fn_loan_reallocate), die Karte sagt es (card_lines). Eine reguläre Rate (Betrag = geplante Rate) schließt das nächstgelegene offene Vorkommen der Kredit-Rate (rp-Stempel, Buchung auf dessen Fälligkeitsdatum) -> die Erinnerung fragt sie nicht erneut ab. DB-Trigger pflegen Salden beider Konten. Restschuld = negativer Saldo des Kreditkontos. Die fn liest die neue Restschuld nach der Tilgung (remaining_debt) und gibt sie zurück -> Agent nennt sie in der Bestätigung.' 200 520
 
     $stickyPreview = Build-Sticky 'Vorschau = Buchung' @(880, -260) `
         'fn_get_loan_payment_split (eine Formel)' `
@@ -106,7 +106,7 @@ function Build-BookLoanPayment {
 
     $stickyOk = Build-Sticky 'Write ok? (korrigierbare Ablehnung)' @(3080, -220) `
         'fn-Rückgabe {ok:false, reason}' `
-        'Überzahlung (Rate > Restschuld; reason nennt payoff_amount = Restschuld+Zins), Unterzahlung (Rate < Zins) und payment<=0 liefert die fn als {ok:false, reason} -> Payment rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Normalerweise fängt schon der Probelauf das vor der Karte ab.' 200 400
+        'Überzahlung (Rate > Restschuld; reason nennt payoff_amount = höchster möglicher Betrag, meist Restschuld+Zins), Unterzahlung (Rate < Zins) und payment<=0 liefert die fn als {ok:false, reason} -> Payment rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Normalerweise fängt schon der Probelauf das vor der Karte ab.' 200 400
 
     $nodes = @($trig, $resLoan, $ifLoan, $errLoan, $readOverview, $preview, $ifPreviewOk, $errPreview) + $wg.Nodes + @(
                $summary, $reqApproval, $ifApproved, $retCancelled,

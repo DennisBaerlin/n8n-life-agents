@@ -83,13 +83,14 @@ BEGIN
   -- 5. erneut abzahlen, dann eine fruehere Rate stornieren -> wieder Restschuld -> active
   SELECT finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', v_d1::text)) INTO v_res;
   IF v_res->>'loan_status' IS DISTINCT FROM 'paid_off' THEN RAISE EXCEPTION 'SETUP FAIL re-payoff: %', v_res; END IF;
+  -- die letzte Zahlung traegt danach den Zins auf die volle Schuld: 800 - (302,76 - 2,00) = 499,24
   SELECT finance.fn_void_transaction(jsonb_build_object('transaction_id', v_tx0)) INTO v_res;
   IF (SELECT status::text FROM finance.loans WHERE id = v_loan) IS DISTINCT FROM 'active'
      OR NOT EXISTS (SELECT 1 FROM finance.recurring_payments WHERE id = v_rp AND status = 'active' AND valid_to IS NULL)
-     OR finance.fn_get_balance(v_lacc) IS DISTINCT FROM -498.00 THEN
+     OR finance.fn_get_balance(v_lacc) IS DISTINCT FROM -499.24 THEN
     RAISE EXCEPTION 'FAIL storno fruehere Rate: loan=% rp=% Rest=%', (SELECT status FROM finance.loans WHERE id = v_loan),
       (SELECT to_jsonb(r) FROM finance.recurring_payments r WHERE id = v_rp), finance.fn_get_balance(v_lacc); END IF;
-  RAISE NOTICE 'PASS storno [fruehere Rate nach Abzahlung -> Kredit active, Rest 498]';
+  RAISE NOTICE 'PASS storno [fruehere Rate nach Abzahlung -> Kredit active, Rest 499,24]';
 END $$;
 
 -- Die letzte, kleinere Rate manuell im Chat bezahlt (tool_book_loan_payment, ohne due_date) wird ihrem

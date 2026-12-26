@@ -23,15 +23,14 @@
 --      active_needs_annuity -- und die von der Abloesung beendete Rate wieder aktiv, nur paused + valid_to =
 --      Abloesedatum. Ein geloeschter Verkaufserloes
 --      (real_estate.sale_tx_id) setzt die Immobilie auf active (current_value bleibt der Verkaufspreis).
---   6. Kredit-Zins: Trug eine Zahlung ohne Termin den Zins einer Rate, die danach ohne ihn gebucht wurde, traegt ihn nach dem Storno die
---      Rate (ihre Tilgung sinkt, der gezahlte Betrag bleibt; card_lines-Hinweis finance.note.loan_interest_moved). So faellt er in jeder
---      Reihenfolge einmal an, ohne die Rate stornieren zu muessen: In einem bestaetigten Zeitraum liesse sie sich nicht neu buchen.
---      Ist die Rate zu klein dafuer (nur die letzte) -> {ok:false, code:'installment_too_small'}: erst die Rate stornieren.
+--   6. Kredit-Zahlungen: Danach teilt fn_loan_reallocate die uebrigen neu auf, als waere die geloeschte nie gebucht worden; die Karte sagt,
+--      wie viele es sind (fn_loan_resplit).
 --   7. Kapitalmassnahme: Eine spaetere rechnet mit dem Bestand von davor -> {ok:false, code:'corporate_action_after', transaction_ids} mit dem
 --      ganzen Rueckweg (fn_corporate_action_guard). Wird sie selbst storniert, kommen ISIN, Name, Kurs-Symbol und Sparplaene zurueck.
 --   Eingabe jsonb: transaction_id.
 --   RUECKGABE: {ok:true, deleted_count, transaction_ids, reverted_loans, reverted_real_estate,
---   accounts:[{account_id, name, balance, change}], holdings:[{holding_id, symbol, shares, avg_purchase_price}], card_lines}
+--   accounts:[{account_id, name, balance, change}], holdings:[{holding_id, symbol, shares, avg_purchase_price}],
+--   loan_resplit {count, from, interest_change, kept} (nur Kredit), card_lines}
 --   (Name/Symbol als Handle fuer die Antwort: der Agent nennt nie interne ids).
 --   avg_purchase_price = depot_holdings.average_purchase_price.
 --   Post-State (ohne Zahl erfaende das Modell nach dem Void einer Bestandsuebernahme eine
@@ -72,8 +71,8 @@ DECLARE
     v_last  finance.reconciliations%ROWTYPE;
     v_latest BOOLEAN;
     v_what  TEXT;
-    v_rate  RECORD;  -- die Rate, deren Zins die stornierte Zahlung trug
-    v_moved NUMERIC;
+    v_split JSONB;   -- Aufteilung der Kredit-Zahlungen davor
+    v_loan  INT;
     v_pot   TEXT;    -- Topf, auf den die Rate eines umgezogenen Ziels weiter fliesst
 BEGIN
     SELECT * INTO v_tx FROM finance.transactions WHERE id = v_id;
@@ -167,27 +166,8 @@ BEGIN
                    || '(transaction id ' || v_bad.refi_id || '), then this booking. Tell the user all steps before you start.');
     END IF;
 
-    -- 1f. Traegt die Zahlung den Zins einer spaeter gebuchten Rate (Kopf Punkt 6)? Erst sperren (Reihenfolge wie fn_book_loan_payment), dann lesen.
+    -- Kreditkonto sperren (Reihenfolge wie fn_book_loan_payment), bevor seine Zahlungen gelesen werden.
     PERFORM 1 FROM finance.account_balances b JOIN finance.loans l ON l.loan_account_id = b.account_id WHERE l.id = v_tx.loan_id FOR UPDATE OF b;
-    SELECT r.id, r.loan_id, r.recurring_due_date AS due, -r.amount AS amount, rl.id AS leg_id, a.currency,
-           finance.fn_loan_period_months(r.recurring_payment_id) AS months,
-           -r.amount - COALESCE(rl.amount, 0) AS interest, -x.amount - COALESCE(xl.amount, 0) AS paid INTO v_rate
-      FROM finance.transactions x
-      JOIN finance.loans l ON l.id = x.loan_id
-      JOIN finance.accounts a ON a.id = l.loan_account_id
-      LEFT JOIN finance.transactions xl ON xl.group_id = x.group_id AND xl.account_id = l.loan_account_id
-      JOIN finance.transactions r ON r.loan_id = l.id AND r.category = 'loan_payment' AND r.id > x.id
-       AND r.recurring_due_date = finance.fn_loan_interest_due_date(l.id, x.transaction_date, finance.fn_loan_period_months(r.recurring_payment_id))
-      LEFT JOIN finance.transactions rl ON rl.group_id = r.group_id AND rl.account_id = l.loan_account_id
-     WHERE x.id = ANY(v_ids) AND x.category = 'loan_payment' AND x.recurring_due_date IS NULL AND x.group_id IS NOT NULL
-       AND -x.amount > COALESCE(xl.amount, 0)
-     LIMIT 1;
-    IF v_rate.interest + v_rate.paid >= v_rate.amount THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'installment_too_small',
-            'reason', 'This payment also paid the interest of the installment due ' || v_rate.due || ', and that installment is too small to carry it. '
-                   || 'Void the installment first (transaction id ' || v_rate.id || '), then this booking, then record what was really paid. '
-                   || 'Tell the user all steps before you start.');
-    END IF;
 
     -- 1g. Kapitalmassnahmen: nichts aendern, worauf eine spaetere aufbaut; alte Kennung noch frei?
     FOR v_bad IN SELECT t.holding_id, min(t.transaction_date) AS day FROM finance.transactions t
@@ -241,6 +221,11 @@ BEGIN
         RETURN v_res;
     END IF;
 
+    -- 2c. Kredit: Aufteilung davor merken und Altbestand seinen Zinssatz geben, solange die Zahlung noch zaehlt.
+    v_loan_ids := ARRAY(SELECT DISTINCT loan_id FROM finance.transactions WHERE id = ANY(v_ids) AND loan_id IS NOT NULL);
+    v_split := finance.fn_loan_split_state(v_loan_ids);
+    FOREACH v_loan IN ARRAY v_loan_ids LOOP PERFORM finance.fn_loan_reallocate(v_loan, true); END LOOP;
+
     -- 3. Void-Audit: geloeschtes Payload als JSONB festhalten (gleiche Transaktion -> bei Rollback weg).
     INSERT INTO finance.transaction_audit (transaction_id, payload)
     SELECT t.id, to_jsonb(t.*) || CASE WHEN c.transaction_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('corporate_action', to_jsonb(c.*)) END
@@ -250,7 +235,6 @@ BEGIN
     -- 3b. Status-Ruecknahme Altbestand (Abloesung ohne loans.settled_from): Kredit active (ohne Rate
     --     paused), die von der Abloesung beendete Rate (paused + valid_to = Abloesedatum) wieder aktiv. Kredite MIT
     --     settled_from stellt Schritt 4b nach dem Loeschen generisch her (Abloesung und letzte Rate).
-    v_loan_ids := ARRAY(SELECT DISTINCT loan_id FROM finance.transactions WHERE id = ANY(v_ids) AND loan_id IS NOT NULL);
     WITH s AS (
         SELECT DISTINCT loan_id, transaction_date
         FROM finance.transactions
@@ -289,7 +273,8 @@ BEGIN
 
     -- Post-State-Basis: Salden der beruehrten Konten VOR dem Loeschen (change = nachher - vorher, Schritt 5).
     SELECT jsonb_object_agg(a.account_id::text, COALESCE(b.balance, 0)) INTO v_before
-    FROM (SELECT DISTINCT account_id FROM finance.transactions WHERE id = ANY(v_ids)) a
+    FROM (SELECT account_id FROM finance.transactions WHERE id = ANY(v_ids)
+          UNION SELECT loan_account_id FROM finance.loans WHERE id = ANY(v_loan_ids)) a   -- die Neuaufteilung aendert es auch ohne eigenes Bein
     LEFT JOIN finance.account_balances b ON b.account_id = a.account_id;
     v_holds := to_jsonb(ARRAY(SELECT DISTINCT holding_id FROM finance.transactions
                               WHERE id = ANY(v_ids) AND holding_id IS NOT NULL ORDER BY 1));
@@ -298,14 +283,8 @@ BEGIN
     DELETE FROM finance.transactions WHERE id = ANY(v_ids);
     GET DIAGNOSTICS v_count = ROW_COUNT;
 
-    -- 4a. Zins auf die Rate umlegen: hoechstens das, was die geloeschte Zahlung trug
-    v_moved := LEAST(finance.fn_loan_interest_due(v_rate.loan_id, v_rate.due, v_rate.months) - v_rate.interest, v_rate.paid);
-    IF v_moved > 0 THEN
-        UPDATE finance.transactions SET amount = amount - v_moved WHERE id = v_rate.leg_id;
-        UPDATE finance.transactions SET description = 'Kreditrate ' || v_rate.amount || ' EUR (Tilgung ' || (v_rate.amount - v_rate.interest - v_moved)
-                                                      || ' + Zins ' || (v_rate.interest + v_moved) || ')'
-         WHERE id = v_rate.id AND description LIKE 'Kreditrate %(Tilgung %';
-    END IF;
+    -- 4a. Uebrige Kredit-Zahlungen neu aufteilen, vor 4b: Erst danach steht die Restschuld fest.
+    FOREACH v_loan IN ARRAY v_loan_ids LOOP PERFORM finance.fn_loan_reallocate(v_loan); END LOOP;
 
     -- 4b. Status-Ruecknahme "abbezahlt"/"umgeschuldet": jeder betroffene Kredit, der paid_off oder refinanced ist, einen
     --     gespeicherten Vorzustand (settled_from, von fn_mark_loan_paid_off) hat und nach dem Loeschen wieder
@@ -374,9 +353,9 @@ BEGIN
     INTO v_card
     FROM finance.depot_holdings d
     WHERE d.id IN (SELECT (h->>'holding_id')::int FROM jsonb_array_elements(v_holds) h);
-    IF v_moved > 0 THEN
-        v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.loan_interest_moved',
-                      'params', jsonb_build_object('date', core.fn_ui_date(v_rate.due), 'amount', core.fn_ui_money(v_moved, v_rate.currency)));
+    IF cardinality(v_loan_ids) > 0 THEN
+        v_split := finance.fn_loan_resplit(v_split, v_loan_ids);
+        v_card := v_card || (v_split->'card_lines');
     END IF;
     IF v_pot IS NOT NULL THEN
         v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.rate_continues', 'params', jsonb_build_object('pot', v_pot));
@@ -384,6 +363,7 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'deleted_count', v_count, 'transaction_ids', to_jsonb(v_ids),
         'reverted_loans', v_loans, 'reverted_real_estate', v_res,
-        'accounts', v_accts, 'holdings', v_holds, 'card_lines', v_card);
+        'accounts', v_accts, 'holdings', v_holds, 'card_lines', v_card)
+        || CASE WHEN cardinality(v_loan_ids) > 0 THEN jsonb_build_object('loan_resplit', v_split - 'card_lines') ELSE '{}'::jsonb END;
 END;
 $$;

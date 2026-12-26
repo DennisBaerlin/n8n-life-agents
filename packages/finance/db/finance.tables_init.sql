@@ -2456,6 +2456,9 @@ CREATE TRIGGER trg_finance_default_recurring_due_date
 -- Herkunft aus einem Kontoauszug (Ruecknahme des letzten Auszugs loescht genau diese Buchungen) und
 -- Stueckzahl nur geschaetzt (Sparplan-Ausfuehrung aus dem Kontoauszug: Betrag / Kurs vom Ausfuehrungstag; der
 -- Depot-Check korrigiert sie spaeter).
+ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS loan_interest_rate numeric(6,4);
+COMMENT ON COLUMN finance.transactions.loan_interest_rate IS
+    'Nur am Geld-Bein einer Kredit-Zahlung: der Jahreszins, mit dem das System sie in Zins und Tilgung geteilt hat (Provenienz, Ausnahme c der Regel "keine ableitbaren Spalten"): loans.interest_rate kennt nur den heutigen Satz, nach einer Zinsaenderung waere eine alte Rate sonst nicht neu zu rechnen. NULL = Aufteilung genannt oder Buchung von vor diesem Feld.';
 ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS bank_statement_id int
     REFERENCES finance.bank_statements(id) ON DELETE SET NULL;
 ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS shares_estimated boolean NOT NULL DEFAULT FALSE;

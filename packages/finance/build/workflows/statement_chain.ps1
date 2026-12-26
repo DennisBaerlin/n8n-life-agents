@@ -117,6 +117,8 @@ function New-StatementGateChain {
         ,@('difference_before_period', "={{ $A.drift_amount }}", 'number')
         ,@('skipped_payments', "={{ $A.skipped_occurrences }}", 'number')
         ,@('plan_adjusted', "={{ $A.plan_adjusted || [] }}", 'array')
+        # aeltere Kredit-Zahlungen, die ein Nachtrag aus dem Auszug neu in Zins und Tilgung aufteilt
+        ,@('loan_payments_resplit', "={{ $A.loan_payments_resplit || [] }}", 'array')
         # Einnahme zum ersten Mal anders als geplant: Angebot fuer den neuen Planbetrag (fn_statement_plan_change)
         ,@('plan_suggestions', "={{ $P.plan_suggestions || [] }}", 'array')
         ,@('savings_plan_estimated', "={{ $A.savings_plan_estimated || [] }}", 'array')

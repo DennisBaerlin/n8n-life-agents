@@ -24,7 +24,7 @@
 --   Familie: agent.fn_prompt_answer_topic(p) = answer_fn der Art topic (Tipp accept): speichert alle Themen der Zeile in
 --     einer Transaktion (eines abgelehnt -> keines, Zeile superseded, {ok:false, then:'continue', continue:{agent, as:'task',
 --     text}} mit dem Grund); ok -> append core.prompt.button.accept_done, then 'next' solange im Chat noch Fragen warten (ein Hinweis
---     zaehlt nicht: er kann beim Auffrischen wegfallen, dann stuende das Gespraech still; er kommt am Laufende), sonst
+--     zaehlt nicht: er kann beim Auffrischen wegfallen, dann stuende das Gespraech still; er kommt, sobald keine Themen-Karte mehr wartet), sonst
 --     'continue' mit festem Auftrag an den Berater.
 --   VOLATILE, INVOKER (Host-Cred des Werkzeugs bzw. des Dispatchers), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_advisor_propose_topics.sql

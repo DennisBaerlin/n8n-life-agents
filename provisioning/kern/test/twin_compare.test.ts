@@ -14,12 +14,14 @@ import type { Comparison, Trace } from './twin_compare.ts';
 const note = (title: string, tool = 'tool_note_self'): JsonObject => ({ match: `Notiz ${title}`, per_run: true, calls: [{ tool, args: { title, employer: 'Beispiel GmbH' } }], final: `Antwort zu ${title}.` });
 // Sortiert nach der ersten Zeit einer Zeile und bei Gleichstand nach ihrem Inhalt: Die Stelle in der Tabelle ändert sich mit jedem UPDATE.
 const born = (row: JsonObject): number => Math.min(...Object.values(row).flatMap((v) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? [Date.parse(v)] : [])), Infinity);
+// Dienste melden sich beim Start gleichzeitig an, ihre Folge bedeutet nichts: Sie stehen nach Namen.
+const ordered = (table: string, rows: JsonObject[]): JsonObject[] => rows.sort((x, y) => { if (table === 'core.services') return String(x.name) < String(y.name) ? -1 : 1; const [i, j] = [born(x), born(y)]; return i === j ? (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1) : i - j; });
 async function readTables(admin: Queryable): Promise<Trace['tables']> {
   const names = await admin.many<{ name: string }>(`SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1`);
   const rowsOf: Trace['tables'] = {};
   for (const { name } of names) {
     const rows = (await admin.many<{ row: JsonObject }>(`SELECT to_jsonb(t) AS row FROM ${name} t`)).map((r) => r.row);
-    rowsOf[name] = rows.sort((x, y) => { const [i, j] = [born(x), born(y)]; return i === j ? (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1) : i - j; });
+    rowsOf[name] = ordered(name, rows);
   }
   return rowsOf;
 }
@@ -129,6 +131,16 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['anderer Code fehlt', (r, l) => { edit(l, 'returned/0/error', () => undefined); edit(r, 'returned/0/error', () => 'model_failed'); }, ['returned/0/error']],
   ['Code des Tors statt eines anderen', (r, l) => { edit(l, 'returned/0/error', () => 'model_failed'); edit(r, 'returned/0/error', () => GATE); }, ['returned/0/error']],
 ];
+
+test('Dienste, die sich gleichzeitig anmelden, sind in jeder Reihenfolge gleich', () => {
+  const swapped = structuredClone(left);
+  const services = swapped.tables['core.services']!;
+  assert.ok(services.length > 1);
+  const start = Date.parse(swapped.startedAt);
+  services.reverse().forEach((s, i) => { s.updated_at = new Date(start + 100 + i).toISOString(); });
+  swapped.tables['core.services'] = ordered('core.services', services);
+  assert.deepEqual(first(compareTraces(left, swapped)), []);
+});
 
 test('Jeder eingebaute Fehler ist genau an seinem Ort rot; ein erlaubter Unterschied ist grün, derselbe an anderer Stelle rot', () => {
   const never = new Set(compareTraces(left, right).unused);

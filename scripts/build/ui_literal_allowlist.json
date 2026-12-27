@@ -134,6 +134,12 @@
                       "reason":  "model:kontext-render (Header der Kontexte fuer die Agenten)"
                   },
                   {
+                      "where":  "packages/core/db/migrations/R__fn_previous_specialist.sql",
+                      "literal":  "^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))",
+                      "count":  1,
+                      "reason":  "data:erkennungsmuster (Satzende samt Abkürzungen in der Antwort eines Spezialisten; nie ein Bot-Text)"
+                  },
+                  {
                       "where":  "packages/finance/db/migrations/R__fn_parse_de_numeric.sql",
                       "literal":  "|uni|xlm|trx|usdt|usdc|near|algo|etc|xtz|shib|ton|prozent|percent|st(?:ü|ue)cke?|stk\\.?|anteile?|shares?|pieces?|units?|punkte?|points?|monate?n?|months?",
                       "count":  1,
@@ -228,12 +234,6 @@
                       "literal":  "(noch keine Daten erfasst - Onboarding ausstehend)",
                       "count":  1,
                       "reason":  "model:family-prosa (Platzhalter im Kontext-Text fuer die Agenten)"
-                  },
-                  {
-                      "where":  "packages/core/db/migrations/R__fn_reset_user_data.sql",
-                      "literal":  "fn_reset_user_data: Person % nicht entfernbar: %",
-                      "count":  1,
-                      "reason":  "admin:raise-meldung (Werkszustand-Reset, nur Betreiber)"
                   },
                   {
                       "where":  "packages/estate/db/migrations/R__fn_clear_e2e_data.sql",

@@ -261,9 +261,10 @@ END $$;
 -- ============================================================
 -- fn_bank_todo_morning (WRITE, Merker) -- Bank-Auftraege, die heute in die Morgen-Nachricht einer Person gehoeren
 --   Eine Sache je sichtbarer Gruppe (fn_bank_todo_groups), sobald ein Punkt darin dran ist (fn_bank_todo_round); die uebrigen noch nie
---   gemeldeten Punkte stehen mit in der Nachricht und gelten damit als gemeldet, ebenso jede Nachfass-Runde eines mitgezeigten Punkts in den
---   naechsten 7 Tagen: dieselbe Liste kommt sonst zweimal in einer Woche. Nur ein neuer Auftrag zeigt sie frueher noch einmal. Schalter remind_bank_todo (Owner) bzw.
---   remind_bank_todo_person (partner); wer heute nicht darf, verliert nichts.
+--   gemeldeten Punkte stehen mit in der Nachricht und gelten damit als gemeldet. Ein neuer Auftrag zeigt die Gruppe sofort; nachgefasst wird
+--   fruehestens nach dem ersten Abstand aus finance.bank_todo_nudge_days seit der letzten Nachricht dazu: bis dahin zurueckgehalten, nicht
+--   gestrichen. Wird nachgefasst, zaehlt das auch fuer die mitgezeigten Punkte, deren Runde vor Ablauf dieses Abstands kaeme.
+--   Schalter remind_bank_todo (Owner) bzw. remind_bank_todo_person (partner); wer heute nicht darf, verliert nichts.
 --   Merker 'finance:bank_todo', Key <id>:r<runde>:owner|<person_id>, reserviert mit core.fn_morning_reserve. Setzt first_sent_at.
 --   p: {person_id, chat_id, role}; p_on. Rueckgabe: [{key 'bank_todo:<first_id>', latches}].
 --   Tests: tests/db/finance/test_fn_bank_todos.sql, tests/db/finance/test_fn_morning_due.sql
@@ -276,6 +277,11 @@ DECLARE
     v_out   jsonb := '[]'::jsonb;
     v_latch jsonb;
     v_ids   int[];
+    v_due   int[];
+    v_who   text := CASE WHEN COALESCE(p->>'role' = 'owner', false) THEN 'owner' ELSE p->>'person_id' END;
+    v_gap   int := split_part(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ',', 1)::int;
+    v_hold  boolean;
+    v_nudge boolean;
     v_key   text;
     g       jsonb;
     r       record;
@@ -288,17 +294,22 @@ BEGIN
     END IF;
     FOR g IN SELECT e FROM jsonb_array_elements(finance.fn_bank_todo_groups(p->>'chat_id')) e LOOP
         v_ids := ARRAY(SELECT (i->>'id')::int FROM jsonb_array_elements(g->'items') i);
-        v_latch := '[]'::jsonb;
-        FOR r IN SELECT b.id, finance.fn_bank_todo_round(b.id, p_on) AS round FROM finance.bank_todos b WHERE b.id = ANY (v_ids) ORDER BY b.id LOOP
-            v_key := r.id || ':r' || r.round || ':' || CASE WHEN v_owner THEN 'owner' ELSE p->>'person_id' END;
-            IF r.round IS NOT NULL AND core.fn_morning_reserve(c_src, v_key) THEN
+        v_latch := '[]'::jsonb; v_due := '{}'; v_nudge := false;
+        -- nur wirklich Gesendetes zaehlt (ohne Frist festgeschrieben), kein gescheiterter oder gestorbener Lauf
+        v_hold := EXISTS (SELECT 1 FROM core.notification_state s JOIN unnest(v_ids) i ON s.key LIKE i || ':r%:' || v_who
+                           WHERE s.source = c_src AND s.state = 'fired' AND s.expires_at IS NULL AND core.fn_today(s.last_fired_at) > p_on - v_gap);
+        FOR r IN SELECT x.id, x.round FROM (SELECT b.id, finance.fn_bank_todo_round(b.id, p_on) AS round FROM finance.bank_todos b WHERE b.id = ANY (v_ids)) x
+                  WHERE x.round IS NOT NULL ORDER BY x.round, x.id LOOP
+            v_key := r.id || ':r' || r.round || ':' || v_who;
+            IF (r.round = 0 OR NOT v_hold OR v_latch <> '[]'::jsonb) AND core.fn_morning_reserve(c_src, v_key) THEN
                 v_latch := v_latch || jsonb_build_object('source', c_src, 'key', v_key);
+                v_due := v_due || r.id; v_nudge := v_nudge OR r.round > 0;
             END IF;
         END LOOP;
         CONTINUE WHEN v_latch = '[]'::jsonb;
-        FOR r IN SELECT x.id, x.round FROM (SELECT b.id, CASE WHEN b.first_sent_at IS NULL THEN 0 ELSE finance.fn_bank_todo_round(b.id, p_on + 6) END AS round
-                                              FROM finance.bank_todos b WHERE b.id = ANY (v_ids)) x WHERE x.round IS NOT NULL ORDER BY x.id LOOP
-            v_key := r.id || ':r' || r.round || ':' || CASE WHEN v_owner THEN 'owner' ELSE p->>'person_id' END;
+        FOR r IN SELECT x.id, x.round FROM (SELECT b.id, CASE WHEN b.first_sent_at IS NULL THEN 0 WHEN v_nudge THEN finance.fn_bank_todo_round(b.id, p_on + v_gap - 1) END AS round
+                                              FROM finance.bank_todos b WHERE b.id = ANY (v_ids) AND b.id <> ALL (v_due)) x WHERE x.round IS NOT NULL ORDER BY x.id LOOP
+            v_key := r.id || ':r' || r.round || ':' || v_who;
             IF core.fn_morning_reserve(c_src, v_key) THEN
                 v_latch := v_latch || jsonb_build_object('source', c_src, 'key', v_key);
             END IF;

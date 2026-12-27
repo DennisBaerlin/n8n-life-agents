@@ -220,8 +220,9 @@ BEGIN
         v_own := b->>'holder_name' IS NULL OR b->>'holder_person_id' = p->>'person_id';
         v_it := jsonb_build_object('key', v_key, 'state', 'warn', 'icon', 'info', 'emoji', '🏦', 'name', b->>'name',
             'text', core.fn_ui_tpl(CASE WHEN b->>'kind' = 'savings_plan' THEN CASE WHEN v_own THEN 'finance.open.bank_end_plan' ELSE 'finance.open.bank_end_plan_other' END
+                                        WHEN b->>'execution' = 'unknown' THEN 'finance.open.bank_end_unsure'
                                         WHEN v_own THEN 'finance.open.bank_end' ELSE 'finance.open.bank_end_other' END,
-                                   CASE WHEN v_own THEN '{}'::jsonb ELSE jsonb_build_object('holder', b->>'holder_name') END),
+                                   CASE WHEN v_own OR (b->>'kind' <> 'savings_plan' AND b->>'execution' = 'unknown') THEN '{}'::jsonb ELSE jsonb_build_object('holder', b->>'holder_name') END),
             'button', core.fn_ui_tpl(CASE WHEN b->>'kind' = 'savings_plan' THEN 'finance.open.btn_bank_end_plan' ELSE 'finance.open.btn_bank_end' END));
         IF p->>'reply_for' = v_key THEN
             v_it := v_it || jsonb_build_object('reply', finance.fn_bank_end_message(b, v_owner, v_own, p_lang));
@@ -234,8 +235,13 @@ BEGIN
                   WHERE l.status = 'active' AND p->'news' ? ('loan_end:' || l.id) ORDER BY l.id LOOP
             CONTINUE WHEN r.run IS NULL;
             v_it := jsonb_build_object('key', 'loan_end:' || r.id, 'state', 'warn', 'icon', 'info', 'emoji', '💳', 'name', r.run->>'name',
-                'text', core.fn_ui_tpl(CASE WHEN r.run->>'end_kind' = 'final' THEN 'finance.open.loan_end_final' ELSE 'finance.open.loan_end' END,
-                                       jsonb_build_object('date', core.fn_ui_date((r.run->>'last_due')::date))),
+                'text', core.fn_ui_tpl(CASE WHEN r.run->>'end_kind' <> 'final' THEN 'finance.open.loan_end'
+                                            WHEN r.run->>'free_eur' IS NULL THEN 'finance.open.loan_end_final'   -- Wechselkurs fehlt
+                                            WHEN (r.run->>'final_missing_eur')::numeric > 0 THEN 'finance.open.loan_end_final_missing'
+                                            ELSE 'finance.open.loan_end_final_covered' END,
+                                       jsonb_build_object('date', core.fn_ui_date((r.run->>'last_due')::date))
+                                       || CASE WHEN r.run->>'end_kind' = 'final' AND (r.run->>'final_missing_eur')::numeric > 0
+                                               THEN jsonb_build_object('missing', core.fn_ui_money((r.run->>'final_missing_eur')::numeric, 'EUR')) ELSE '{}'::jsonb END),
                 'button', core.fn_ui_tpl('finance.open.btn_loan_end'));
             IF p->>'reply_for' = 'loan_end:' || r.id THEN
                 b := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', r.id, 'lang', p_lang));

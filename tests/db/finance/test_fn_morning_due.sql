@@ -97,9 +97,10 @@ BEGIN
   UPDATE finance.bank_todos SET created_at = now() - interval '21 hours' WHERE id = v_2;
   PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 1), '', '[2] mitgezeigt ist gemeldet');
   IF (SELECT first_sent_at FROM finance.bank_todos WHERE id = v_2) IS NULL THEN RAISE EXCEPTION 'FAIL [2] first_sent_at'; END IF;
-  -- wird der zweite spaeter faellig als der erste, nennt der Schluessel trotzdem die sichtbare Gruppe
+  -- wird der zweite spaeter faellig als der erste, nennt der Schluessel trotzdem die sichtbare Gruppe; aber nie frueher als 7 Tage nach der letzten Nachricht
   UPDATE finance.bank_todos SET first_sent_at = first_sent_at - interval '7 days' WHERE id = v_2;
-  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 1), 'bank_todo:' || v_1, '[2] zweiter faellig');
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 1), '', '[2] zweiter faellig, Liste gerade gekommen');
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 7), 'bank_todo:' || v_1, '[2] zweiter faellig');
   PERFORM pg_temp.done();
   PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 21), 'bank_todo:' || v_1, '[2] Runde 2');
   PERFORM pg_temp.done();
@@ -119,6 +120,25 @@ BEGIN
   PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 19), 'bank_todo:' || v_1, '[2b] Tag 21');
   PERFORM pg_temp.done();
   PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 21), '', '[2b] Tag 23');
+  -- [2d] zurueckgehalten heisst verschoben, nicht gestrichen: erstes Senden scheitert an Tag 0 und gelingt an Tag 1 -> nachgefasst an Tag 8 (t = Tag 1)
+  DELETE FROM core.notification_state WHERE source = 'finance:bank_todo' AND key NOT LIKE '\_%';
+  UPDATE finance.bank_todos SET first_sent_at = now() - interval '1 day', created_at = now() - interval '2 days';
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t), 'bank_todo:' || v_1, '[2d] Tag 1');
+  PERFORM pg_temp.done();
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 6), '', '[2d] Tag 7');
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 7), 'bank_todo:' || v_1, '[2d] Tag 8');
+  PERFORM pg_temp.done();
+  -- [2e] an Tag 2 kommt ein Auftrag zum Beenden dazu (fasst selbst nie nach): der erste meldet sich an Tag 9 wieder (t = Tag 2)
+  DELETE FROM core.notification_state WHERE source = 'finance:bank_todo' AND key NOT LIKE '\_%';
+  UPDATE finance.bank_todos SET first_sent_at = now() - interval '2 days', created_at = now() - interval '3 days' WHERE id = v_1;
+  UPDATE finance.bank_todos SET event = 'stop', first_sent_at = NULL, created_at = now() - interval '21 hours' WHERE id = v_2;
+  INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES ('finance:bank_todo', v_1 || ':r0:owner', 'fired', now() - interval '2 days');
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t), 'bank_todo:' || v_1, '[2e] Tag 2');
+  PERFORM pg_temp.done();
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 5), '', '[2e] Tag 7');
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 7), 'bank_todo:' || v_1, '[2e] Tag 9');
+  PERFORM pg_temp.done();
+  UPDATE finance.bank_todos SET event = 'setup' WHERE id = v_2;
   -- [2c] der alte Knopf bleibt im Chat: ist der erste Auftrag erledigt, oeffnet er die uebrigen derselben Bank; ist alles erledigt, nichts
   UPDATE finance.bank_todos SET status = 'done', closed_at = now() WHERE id = v_1;
   r := core.fn_open_items('__md_o__', 'bank_todo:' || v_1, ARRAY['bank_todo:' || v_1])->'items'->0;
@@ -147,6 +167,9 @@ BEGIN
   PERFORM pg_temp.is(pg_temp.due('__md_o__'), 'bank_end:' || v_rp, '[4] endet');
   IF core.fn_open_items('__md_o__')::text LIKE '%bank_end%' THEN RAISE EXCEPTION 'FAIL [4] ungefragt in der Liste'; END IF;
   r := core.fn_open_items('__md_o__', 'bank_end:' || v_rp, ARRAY['bank_end:' || v_rp])->'items'->0;
+  -- wer den Auftrag ausfuehrt, steht nicht fest: die Zeile behauptet keinen Dauerauftrag
+  IF (finance.fn_open_items_news(jsonb_build_object('role', 'owner', 'person_id', '__md_o__', 'news', jsonb_build_array('bank_end:' || v_rp)), 'de')->0->'text'->>'value')
+     IS DISTINCT FROM (CASE WHEN finance.fn_transfer_executed_by(v_rp) = 'unknown' THEN 'finance.open.bank_end_unsure' ELSE 'finance.open.bank_end' END) THEN RAISE EXCEPTION 'FAIL [4] Text zu unklarem Auftrag'; END IF;
   IF r->>'name' IS DISTINCT FROM 'Verein' OR COALESCE(r->'reply'->>'text', '') = '' OR r->'reply'->'buttons'->0->0->>'data' IS DISTINCT FROM 'cron_off:remind_bank_end' THEN
     RAISE EXCEPTION 'FAIL [4] Eintrag: %', r; END IF;
   IF core.fn_open_items('__md_p__', NULL, ARRAY['bank_end:' || v_rp])::text LIKE '%bank_end%' OR core.fn_open_items('__md_k__', NULL, ARRAY['bank_end:' || v_rp])::text LIKE '%bank_end%' THEN
@@ -173,6 +196,22 @@ BEGIN
   r := core.fn_open_items('__md_o__', 'loan_end:' || v_l, ARRAY['loan_end:' || v_l])->'items'->0;
   IF r->'reply'->'buttons'->0->0->>'data' IS DISTINCT FROM 'plan:ask:finance:loan_end:' || v_l OR jsonb_typeof(r->'reply'->'note'->'msg') IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'FAIL [5] Eintrag: %', r; END IF;
+  UPDATE finance.loans SET status = 'paid_off' WHERE id = v_l;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE status = 'active';
+  -- [5b] groessere letzte Rate: die Zeile sagt, ob das Geld reicht, mit dem Betrag der Karte; ohne Aussage darueber fordert sie zum Nachsehen auf
+  v_l := (finance.fn_create_loan(jsonb_build_object('name', 'Kuechenkredit', 'current_balance', 8300, 'interest_rate', 0, 'monthly_annuity', 100,
+            'first_payment_date', (t + 5)::text, 'term_end_date', (t + 5)::text, 'debit_account_id', v_a))->>'loan_id')::int;
+  r := finance.fn_loan_runoff(v_l, t);
+  IF r->>'end_kind' IS DISTINCT FROM 'final' OR COALESCE((r->>'final_missing_eur')::numeric, 0) <= 0 THEN RAISE EXCEPTION 'FAIL [5b] Fixture: %', r; END IF;
+  -- von Hand: 8.300 Restschuld - 100 regulaere Rate = 8.200 letzte Rate, frei ist nichts -> 8.200 fehlen
+  IF (r->>'final_missing_eur')::numeric IS DISTINCT FROM 8200 THEN RAISE EXCEPTION 'FAIL [5b] Fehlbetrag von Hand: %', r; END IF;
+  IF finance.fn_open_items_news(jsonb_build_object('role', 'owner', 'person_id', '__md_o__', 'news', jsonb_build_array('loan_end:' || v_l)), 'de')->0->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.open.loan_end_final_missing', jsonb_build_object('date', core.fn_ui_date((r->>'last_due')::date), 'missing', core.fn_ui_money((r->>'final_missing_eur')::numeric, 'EUR'))) THEN
+    RAISE EXCEPTION 'FAIL [5b] Fehlbetrag: %', finance.fn_open_items_news(jsonb_build_object('role', 'owner', 'person_id', '__md_o__', 'news', jsonb_build_array('loan_end:' || v_l)), 'de')->0->'text'; END IF;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, description, type, source)
+    VALUES (v_a, 900000, t, 'Einzahlung', 'transfer_in', 'manual');
+  IF finance.fn_open_items_news(jsonb_build_object('role', 'owner', 'person_id', '__md_o__', 'news', jsonb_build_array('loan_end:' || v_l)), 'de')->0->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.open.loan_end_final_covered', jsonb_build_object('date', core.fn_ui_date((r->>'last_due')::date))) THEN
+    RAISE EXCEPTION 'FAIL [5b] reicht: %', finance.fn_open_items_news(jsonb_build_object('role', 'owner', 'person_id', '__md_o__', 'news', jsonb_build_array('loan_end:' || v_l)), 'de')->0->'text'; END IF;
+  DELETE FROM finance.transactions WHERE description = 'Einzahlung' AND amount = 900000;
   UPDATE finance.loans SET status = 'paid_off' WHERE id = v_l;
   UPDATE finance.recurring_payments SET status = 'paused' WHERE status = 'active';
   RAISE NOTICE 'PASS [5] Kredit';

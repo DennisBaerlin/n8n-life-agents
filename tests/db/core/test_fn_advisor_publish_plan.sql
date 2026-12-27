@@ -50,6 +50,8 @@ BEGIN
   RAISE NOTICE 'PASS fn_advisor_publish_plan [gepairter Nicht-Owner -> owner_only, kein Publish]';
 
   -- TEST 2: Publish v1 -> active, plan_md persistiert, Context-Doc angelegt
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, plan_id, status, card, options, message_id, sent_at)
+  VALUES ('111','erika','agent.finance_advisor','topic', v_plan_v1, 'open', '{"lines":[]}', '[{"key":"o1","label":"Gilt so"}]', 9001, clock_timestamp());
   SELECT agent.fn_advisor_publish_plan(jsonb_build_object(
     'domain', '__test_pubdom__',
     'plan_md', '# Plan v1' || E'\n' || 'Content of plan version one.',
@@ -69,6 +71,10 @@ BEGIN
       AND plan_md NOT LIKE '%Content of plan version one.%'
   ) THEN
     RAISE EXCEPTION 'FAIL fn_advisor_publish_plan [v1]: Plan-Zeile nicht active/plan_md fehlt';
+  END IF;
+  -- eine nicht getippte Themen-Karte gehoert zum Entwurf: danach gilt sie nicht mehr und kommt nicht mit "weiter" wieder
+  IF EXISTS (SELECT 1 FROM agent.chat_prompts WHERE plan_id = v_plan_v1 AND kind = 'topic' AND status IN ('open', 'queued')) THEN
+    RAISE EXCEPTION 'FAIL fn_advisor_publish_plan [Themen-Karte bleibt offen]';
   END IF;
   RAISE NOTICE 'PASS fn_advisor_publish_plan [v1 -> active]';
   -- Plan teilen: die Aenderungs-Zusammenfassung bildet die DB aus dem Themen-Unterschied (agent.fn_advisor_plan_changes) in

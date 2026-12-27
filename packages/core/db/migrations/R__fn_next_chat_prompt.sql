@@ -21,8 +21,8 @@
 --     3. Keine offene Zeile -> die erste faellige Zeile (core.fn_chat_prompt_due) des juengsten Stapels wird open und gesendet: ein
 --        neuer Vorschlag mitten in einem Stapel (Anmerkung zu einem Prüfpunkt) kommt zuerst, danach geht der alte Stapel weiter.
 --        Innerhalb eines Stapels ueberholt keine Karte eine fruehere. Ein Stapel, dessen Uebersicht mit pause beantwortet wurde, wartet,
---        bis ein spaeterer Lauf desselben Beraters (Eingang agent = chat_prompts.agent) endet: dieser Lauf stempelt
---        payload.resumed_at an der Uebersicht und gibt ihn frei. Ohne agent bleibt er liegen, bis ein neuer Pruef-Durchgang ihn ersetzt.
+--        bis die Person weitermacht (core.fn_chat_prompt_recall, Tipp auf eine seiner Karten) oder ein neuer Pruef-Durchgang ihn ersetzt.
+--        Ein spaeterer Lauf desselben Beraters stempelt nur payload.resumed_at; unter seine Antwort kommt der Stapel nicht.
 --     Eine Hinweis-Zeile (offen oder aus der Schlange) wird vor dem Senden aufgefrischt (core.fn_advisor_hint_refresh): heutige Werte,
 --     oder zurueckgezogen und die naechste Zeile ist dran.
 --     4. Nichts wartet -> core.fn_advisor_hint_prompt legt hoechstens einen faelligen Hinweis (Art hint) des Beraters an, der gerade
@@ -49,7 +49,7 @@
 --       (core.fn_advisor_pins) oder haelt Meldungen auf (core.fn_queue_package_prompt).
 --     core.fn_chat_prompt_resume(id): das ganze Gespraech ist wieder dran (gesendet oder angetippt).
 --     core.fn_chat_prompt_waiting(chat_id, agent) -> id | NULL: die unbeantwortete Frage dieses Beraters, die als naechste dran ist (ohne
---       Hinweise); auch fuer den Kontext-Kopf des Beraters (paused_prompt).
+--       Hinweise); auch fuer den Kontext-Kopf des Beraters (waiting_card).
 --     core.fn_chat_prompt_recall(chat_id, agent) -> boolean: macht sie zur offenen, noch zu sendenden Frage und beendet eine Pause der
 --       Schlussprüfung; false = keine da.
 --     core.fn_chat_prompt_due(row, replied, since) -> boolean: darf diese wartende Zeile jetzt hinaus?
@@ -91,7 +91,9 @@ LANGUAGE sql VOLATILE
 SET search_path = pg_catalog, pg_temp
 AS $$
     UPDATE agent.chat_prompts c SET payload = c.payload - 'parked_at'
-     WHERE c.id IN (SELECT core.fn_chat_prompt_talk(p_id)) AND c.payload ? 'parked_at';
+     WHERE c.payload ? 'parked_at' AND (c.id = p_id OR (c.id IN (SELECT core.fn_chat_prompt_talk(p_id))
+           -- ein Hinweis steht fuer sich: er weckt kein pausiertes Plan-Gespraech
+           AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts h WHERE h.id = p_id AND h.kind = 'hint')));
 $$;
 REVOKE ALL ON FUNCTION core.fn_chat_prompt_resume(bigint) FROM public;
 
@@ -344,7 +346,7 @@ BEGIN
        SET message_id = (p->>'message_id')::bigint, sent_at = clock_timestamp(),
            payload = payload || jsonb_build_object('photo', COALESCE(p->>'photo', '') = 'true')
      WHERE id = NULLIF(p->>'prompt_id', '')::bigint AND NULLIF(p->>'message_id', '') IS NOT NULL
-       AND (status = 'open' OR (status = 'queued' AND payload ? 'parked_at' AND message_id IS NULL))
+       AND (status = 'open' OR (status = 'queued' AND payload ? 'parked_at' AND sent_at IS NULL))
     RETURNING id INTO v_id;
     RETURN jsonb_build_object('ok', v_id IS NOT NULL, 'prompt_id', v_id);
 EXCEPTION WHEN OTHERS THEN

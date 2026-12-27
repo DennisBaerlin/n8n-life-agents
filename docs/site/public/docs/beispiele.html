@@ -250,7 +250,7 @@ Bot: Gebucht: -45,00 € auf Girokonto.
 <p>Statt jedes Konto einzeln zu diktieren, kann Erika ein Foto oder PDF schicken, etwa einen Depotauszug, eine Police oder eine Renteninformation (einen Kontoauszug gleicht der <a href="monats-check.html">Monats-Check</a> ab, siehe unten). Der Buchhalter liest die Werte per Bilderkennung heraus (Vision) und schickt sofort <strong>eine</strong> Bestätigungs-Karte für das ganze Paket. Darauf steht jeder Eintrag mit allen Feldern, genau wie beim einzelnen Anlegen.</p>
 <pre tabindex="0"><code>Erika: [sendet Foto &#34;Depotauszug_Oktober.pdf&#34;]
 
-Bot: (Bild) Import
+Bot: (Bild) Diese Einträge übernehmen
 
      • Einträge: 2
 
@@ -274,7 +274,7 @@ Bot: (Bild) Import
 
 Erika: [tippt ✏️ Anpassen] Bei VWCE sind es 44 Stück, nicht 42
 
-Bot: Neue Karte: (Bild) Import … mit 44 Stück
+Bot: Neue Karte: (Bild) Diese Einträge übernehmen … mit 44 Stück
 
 Erika: [tippt ✅ Buchen]
 
@@ -299,7 +299,7 @@ Erika: Beispiel Technik 150 € gesamt, S&amp;P 48,20 je Stück
 </code></pre><p>Danach kommt die Karte. Das Depot ordnet der Bot über die gedruckte Depotnummer bzw. den Depot-Inhaber zu, nicht über den Namen. Kennt ein Depot seine Nummer noch nicht, speichert der Import sie mit, und die Karte sagt das ausdrücklich. Steht dort ein falsches Depot, tippe „Anpassen“.</p>
 <p><strong>Kurs nur in Fremdwährung.</strong> Findet die Kurssuche für eine ISIN keine Euro-Notierung (etwa eine Aktie, die nur an der Nasdaq in US-Dollar gehandelt wird), nimmt sie die Fremdwährungs-Notierung, sofern der Kurs zu deinem Einstand passt. Die Karte sagt es dazu („der Kurs kommt in USD und wird für die Übersicht in € umgerechnet“). Deine Position bleibt in Euro, der Wechselkurs wird sofort mit abgeholt.</p>
 <p><strong>Cash-Stand der Übersicht.</strong> Druckt die Übersicht auch das Guthaben des Verrechnungskontos („Cash … zum 23.10.“), wird es nicht als neues Konto angelegt. Nach der Import-Karte kommt eine zweite Karte, die den Saldo dieses Kontos zum gedruckten Datum abgleicht:</p>
-<pre tabindex="0"><code>Bot: (Bild) Kontoabgleich buchen
+<pre tabindex="0"><code>Bot: (Bild) Kontostand bestätigen
      • Konto: Cashkonto Mia
      • Bisher hier gespeichert: 2.921,43 €
      • Bestätigter Saldo: 2.871,43 €
@@ -458,7 +458,7 @@ Erika: Stimmt. Trag schon mal ein: Mein Testament liegt notariell
        vor, im Zentralen Testamentsregister eingetragen, im Ordner
        „Vorsorge&#34; im Arbeitszimmer.
 
-Bot: (Bild) Vorsorge-Dokument anlegen
+Bot: (Bild) Vorsorge-Dokument eintragen
      • Typ: Testament
      • Form: notariell
      • Register: Zentrales Testamentsregister (ZTR)

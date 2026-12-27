@@ -629,7 +629,7 @@ function New-AdvisorConversationRead {
           [string]$Name = 'Advisor conversation read', [switch]$ReviewBlock)
     $n = Build-Pg $Name $Pos `
         ("=SELECT core.fn_advisor_progress(jsonb_build_object('domain', (`$1::jsonb)->>'domain', 'chat_id', (`$1::jsonb)->>'chat_id')) AS progress, " +
-         "core.fn_open_chat_prompt((`$1::jsonb)->>'chat_id') AS open_prompt, (SELECT jsonb_build_object('id', c.id, 'kind', c.kind, 'label', c.payload->>'label') FROM core.advisors a JOIN agent.chat_prompts c ON c.id = core.fn_chat_prompt_waiting((`$1::jsonb)->>'chat_id', a.advisor_agent) WHERE a.domain = (`$1::jsonb)->>'domain' AND c.status = 'queued') AS paused_prompt, " +
+         "core.fn_open_chat_prompt((`$1::jsonb)->>'chat_id') AS open_prompt, (SELECT jsonb_build_object('id', c.id, 'kind', c.kind, 'label', c.payload->>'label') FROM core.advisors a JOIN agent.chat_prompts c ON c.id = core.fn_chat_prompt_waiting((`$1::jsonb)->>'chat_id', a.advisor_agent) WHERE a.domain = (`$1::jsonb)->>'domain') AS waiting_card, " +
          "core.fn_advisor_open_points((`$1::jsonb)->>'domain', (`$1::jsonb)->>'chat_id') AS open_points, " + $(if ($ReviewBlock) { "core.fn_advisor_review_block((`$1::jsonb)->>'domain', (`$1::jsonb)->>'chat_id') AS review_block, " } else { "" }) +
          "(SELECT string_agg(DISTINCT p.domain || CASE WHEN p.status = 'draft' THEN ' (draft)' ELSE '' END, ', ' ORDER BY p.domain || CASE WHEN p.status = 'draft' THEN ' (draft)' ELSE '' END) " +
          "FROM agent.advisor_plans p JOIN core.advisors a ON a.domain = p.domain WHERE p.status IN ('active', 'draft') AND p.domain <> (`$1::jsonb)->>'domain' AND core.fn_package_active(a.package) " +
@@ -638,14 +638,14 @@ function New-AdvisorConversationRead {
     $n
 }
 
-# JS-Ausdruck (ohne ={{ }}) fuer das Ende des System-Prompts: '' oder die Zeilen progress / open_prompt / paused_prompt / open_points / other_plans / review_block
+# JS-Ausdruck (ohne ={{ }}) fuer das Ende des System-Prompts: '' oder die Zeilen progress / open_prompt / waiting_card / open_points / other_plans / review_block
 # (nur mit -ReviewBlock, wenn der Prompt daily_check erklaert). Die offene Frage nur, wenn sie diesem Agenten gehoert ($AgentName).
 function Get-AdvisorConversationHeadJs([string]$AgentName, [string]$ReadNode = 'Advisor conversation read') {
     return "(() => { const r = `$('$ReadNode').item.json || {}; " +
         "const j = (v) => { if (typeof v !== 'string') { return v; } try { return JSON.parse(v); } catch (e) { return null; } }; " +
         "const pr = j(r.progress) || {}; const op = j(r.open_prompt); const pts = j(r.open_points); const out = []; " +
         "if (pr.ok === true) { const cur = pr.current || null; const ch = pr.changes || {}; const chg = [].concat(ch.new || [], ch.changed || [], ch.removed || []); out.push('progress: ' + (pr.phase === 'change' ? 'small change to the published plan' + (chg.length ? ' (' + chg.map(t => JSON.stringify(String(t))).join(', ') + ')' : '') : cur && cur.n ? 'part ' + cur.n + ' of ' + (pr.parts_total || 0) + ' (' + cur.section_key + ')' : 'all ' + (pr.parts_total || 0) + ' parts present') + (pr.phase === 'change' ? '' : ' | ' + (pr.parts_done || 0) + ' done') + ' | mode ' + pr.mode + ' | phase ' + pr.phase + (pr.rollout_next ? ' | next ' + pr.rollout_next : '')); } " +
-        "if (op && op.id && String(op.agent || '') === '$AgentName') { out.push('open_prompt: ' + op.kind + ' ' + JSON.stringify(String(op.label || '')) + ' (' + op.id + ')'); } const pp = j(r.paused_prompt); if (pp && pp.id) { out.push('paused_prompt: ' + pp.kind + ' ' + JSON.stringify(String(pp.label || '')) + ' (' + pp.id + ')'); } " +
+        "if (op && op.id && String(op.agent || '') === '$AgentName') { out.push('open_prompt: ' + op.kind + ' ' + JSON.stringify(String(op.label || '')) + ' (' + op.id + ')'); } const pp = j(r.waiting_card); if (pp && pp.id) { out.push('waiting_card: ' + pp.kind + ' ' + JSON.stringify(String(pp.label || '')) + ' (' + pp.id + ')'); } " +
         "if (Array.isArray(pts) && pts.length) { out.push('open_points: ' + pts.map(o => '[' + o.id + '] ' + o.text).join('; ')); } " +
         "if (r.other_plans) { out.push('other_plans: ' + String(r.other_plans)); } if (r.review_block) { out.push(String(r.review_block)); } " +
         "return out.length ? '\n' + out.join('\n') : ''; })()"

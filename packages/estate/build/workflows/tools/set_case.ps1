@@ -37,9 +37,7 @@ function Build-EstateSetCase {
     $summary = New-HitlSummary -Kind change -Pos @(880, 0) -Title 'estate.hitl.set_case' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.case_no'            "$S.case_id")
         (New-HitlLine 'estate.label.new_knowledge_date' "$D.effective && $D.effective.knowledge_date" -Kind date -If "$S.knowledge_date")
-        (New-HitlLine 'estate.label.new_knowledge_date' "'estate.value.unchanged'" -Kind key -If "!$S.knowledge_date")
         (New-HitlLine 'estate.label.new_state'          "$S.bundesland" -Kind enum -Enum 'estate.enum.state' -If "$S.bundesland")
-        (New-HitlLine 'estate.label.new_state'          "'estate.value.unchanged'" -Kind key -If "!$S.bundesland")
         (New-HitlLine 'estate.label.flags_apply'         ($flagList -f 'true', 'estate.enum.case_flag') -Kind list -OmitEmpty)
         (New-HitlLine 'estate.label.flags_not_apply'     ($flagList -f 'false', 'estate.enum.case_flag') -Kind list -OmitEmpty)
         (New-HitlLine 'estate.label.flags_from_register' ($flagList -f 'register', 'estate.enum.case_flag_open') -Kind list -OmitEmpty)

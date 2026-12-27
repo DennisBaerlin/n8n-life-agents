@@ -800,6 +800,36 @@ BEGIN
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', false,'agent','agent.finance_advisor'));
   IF r->'stale'->0->>'own' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'FAIL [S19 eigene alte Nachricht nicht erkennbar]: %', r; END IF;
   RAISE NOTICE 'PASS [S19 Rueckfrage und abgelehntes Wiederholen]';
+
+  -- nur was der Bot neu zeigen kann, gilt fuer den Berater als wartende Karte; eine Rueckfrage mit Antwort-Knoepfen und ein Hinweis nicht
+  DELETE FROM agent.chat_prompts;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at)
+  VALUES ('111','erika','agent.finance_advisor','choice','open','{"lines":[]}','[{"key":"o1","label":"Ja"}]', 8301, v_t0) RETURNING id INTO v_card;
+  IF core.fn_chat_prompt_waiting('111','agent.finance_advisor') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [S20 Rueckfrage gilt als wartende Karte]'; END IF;
+  UPDATE agent.chat_prompts SET kind = 'hint' WHERE id = v_card;
+  IF core.fn_chat_prompt_waiting('111','agent.finance_advisor') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [S20 Hinweis gilt als wartende Karte]'; END IF;
+  UPDATE agent.chat_prompts SET kind = 't_scene_plan' WHERE id = v_card;
+  IF core.fn_chat_prompt_waiting('111','agent.finance_advisor') IS DISTINCT FROM v_card THEN RAISE EXCEPTION 'FAIL [S20 offene Karte fehlt]'; END IF;
+  RAISE NOTICE 'PASS [S20 wartende Karte]';
+
+  -- ein Hinweis weckt nicht das pausierte Plan-Gespraech: es hielte sonst Meldungen auf und platzte ins andere Thema
+  UPDATE agent.chat_prompts SET status = 'queued', payload = '{"parked_at":"x"}' WHERE id = v_card;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at, payload)
+  VALUES ('111','erika','agent.finance_advisor','hint','queued','{"lines":[]}','[{"key":"o1","label":"Klar"}]', 8302, v_t0, '{"parked_at":"x"}') RETURNING id INTO v_wait;
+  PERFORM core.fn_chat_prompt_resume(v_wait);
+  IF (SELECT payload ? 'parked_at' FROM agent.chat_prompts WHERE id = v_wait)
+     OR NOT (SELECT payload ? 'parked_at' FROM agent.chat_prompts WHERE id = v_card) THEN RAISE EXCEPTION 'FAIL [S21 Hinweis weckt den Plan]'; END IF;
+  PERFORM core.fn_chat_prompt_resume(v_card);
+  IF (SELECT payload ? 'parked_at' FROM agent.chat_prompts WHERE id = v_card) THEN RAISE EXCEPTION 'FAIL [S21 Plan bleibt in Pause]'; END IF;
+  RAISE NOTICE 'PASS [S21 Hinweis bleibt fuer sich]';
+
+  -- geholt, dann kommt eine andere Antwort dazwischen, bevor Telegram bestaetigt: die neue Nachricht wird trotzdem gemerkt
+  DELETE FROM agent.chat_prompts WHERE id = v_wait;
+  IF NOT core.fn_chat_prompt_recall('111','agent.finance_advisor') THEN RAISE EXCEPTION 'SETUP FAIL [S22]'; END IF;
+  PERFORM core.fn_chat_prompt_pause(v_card);
+  r := core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_card, 'message_id', 8303));
+  IF (SELECT message_id FROM agent.chat_prompts WHERE id = v_card) IS DISTINCT FROM 8303 THEN RAISE EXCEPTION 'FAIL [S22 neue Nachricht nicht gemerkt]: %', r; END IF;
+  RAISE NOTICE 'PASS [S22 spaet bestaetigt]';
 END $$;
 
 ROLLBACK;

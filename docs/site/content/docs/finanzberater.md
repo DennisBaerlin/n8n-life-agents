@@ -92,7 +92,7 @@ Finanzberater: Drei Positionen haben noch keinen Baustein:
 
 Erika: Ja, Mias Depot gehört nicht zum Plan.
 
-Bot: (Bild) Anlageklassen zuordnen
+Bot: (Bild) Art der Geldanlage festlegen
      • S&P 500 (Acc) (Testbroker Depot) → sp500
      • Bitcoin (Depot Mia) → bewusst außerhalb des Plans
      • Beispiel Technik AG (Depot Mia) → bewusst außerhalb des Plans

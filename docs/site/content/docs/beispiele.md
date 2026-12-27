@@ -32,7 +32,7 @@ Statt jedes Konto einzeln zu diktieren, kann Erika ein Foto oder PDF schicken, e
 ```
 Erika: [sendet Foto "Depotauszug_Oktober.pdf"]
 
-Bot: (Bild) Import
+Bot: (Bild) Diese Einträge übernehmen
 
      • Einträge: 2
 
@@ -56,7 +56,7 @@ Bot: (Bild) Import
 
 Erika: [tippt ✏️ Anpassen] Bei VWCE sind es 44 Stück, nicht 42
 
-Bot: Neue Karte: (Bild) Import … mit 44 Stück
+Bot: Neue Karte: (Bild) Diese Einträge übernehmen … mit 44 Stück
 
 Erika: [tippt ✅ Buchen]
 
@@ -97,7 +97,7 @@ Danach kommt die Karte. Das Depot ordnet der Bot über die gedruckte Depotnummer
 **Cash-Stand der Übersicht.** Druckt die Übersicht auch das Guthaben des Verrechnungskontos („Cash … zum 23.10.“), wird es nicht als neues Konto angelegt. Nach der Import-Karte kommt eine zweite Karte, die den Saldo dieses Kontos zum gedruckten Datum abgleicht:
 
 ```
-Bot: (Bild) Kontoabgleich buchen
+Bot: (Bild) Kontostand bestätigen
      • Konto: Cashkonto Mia
      • Bisher hier gespeichert: 2.921,43 €
      • Bestätigter Saldo: 2.871,43 €
@@ -297,7 +297,7 @@ Erika: Stimmt. Trag schon mal ein: Mein Testament liegt notariell
        vor, im Zentralen Testamentsregister eingetragen, im Ordner
        „Vorsorge" im Arbeitszimmer.
 
-Bot: (Bild) Vorsorge-Dokument anlegen
+Bot: (Bild) Vorsorge-Dokument eintragen
      • Typ: Testament
      • Form: notariell
      • Register: Zentrales Testamentsregister (ZTR)

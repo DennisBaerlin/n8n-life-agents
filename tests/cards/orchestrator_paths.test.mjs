@@ -97,3 +97,55 @@ test('Plan-Aenderung uebernommen, aber die naechste Frage steht schon da: nichts
   assert.deepEqual(afterTap({ then: 'next', rollout: true }, true), []);
 });
 test('Anderer Tipp ohne Folge: der Lauf endet still', () => assert.deepEqual(afterTap({ then: 'next' }, false), []));
+
+// "weiter" bei einer wartenden Karte: der Berater schweigt, die Karte antwortet. Gerechnet wird mit dem ausgelieferten Code beider Wege.
+const code = (name, data) => new Function('$', '$input', node(name).parameters.jsCode)((n) => {
+  const get = () => { if (!Object.hasOwn(data, n)) throw new Error(`Node '${n}' hasn't been executed`); return { json: data[n] }; };
+  return { isExecuted: Object.hasOwn(data, n), first: get, get item() { return get(); } };
+}, { first: () => ({ json: {} }) })[0].json;
+const byText = (observation) => {
+  const data = {
+    'Resolve sender': { t: {}, run_at: 'x' },
+    'Orchestrator agent': { output: 'NOFRAME', intermediateSteps: [{ action: { tool: 'Call_agent_finance_advisor' }, observation }] },
+    'Trigger normalize': { message: { chat: { id: 111 } } },
+  };
+  data['Relay compose'] = code('Relay compose', data);
+  data['Relay final'] = code('Relay final', data);
+  return data;
+};
+const byTap = (output, chain = 'Relay prompt finance') => {
+  const data = {
+    'Trigger normalize': { callback_query: { message: { chat: { id: 111 } } } },
+    'Resolve callback sender': { t: { 'core.orch.relay_empty': 'Bitte noch einmal.' }, run_at: 'x' },
+    'Dispatch callback': { result: { then: 'continue', continue: { agent: 'agent.finance_advisor', text: 'weiter' } } },
+  };
+  data[/\$\('(Run [^']+)'\)/.exec(node(`${chain} choices`).parameters.jsCode)[1]] = { output };
+  data[`${chain} choices`] = code(`${chain} choices`, data);
+  return data;
+};
+const cond = (name, data) => runExpr(node(name).parameters.conditions.conditions[0].leftValue, data) === true;
+const silentRuns = { Nachricht: () => byText('[{"output":""}]'), Knopf: () => byTap(''), 'Plan-Knopf': () => byTap('', 'Relay plan finance') };
+for (const [way, run] of Object.entries(silentRuns)) {
+  test(`Berater schweigt (${way}): seine wartende Karte wird geholt, ohne Karte kommt der feste Hinweis`, () => {
+    const data = run();
+    assert.equal(runExpr(input('Send due prompt', 'agent'), data), 'agent.finance_advisor');
+    assert.equal(runExpr(input('Send due prompt', 'replied'), data), 'false');
+    assert.equal(cond('Prompt missing?', { ...data, 'Send due prompt': { sent: true } }), false);
+    assert.equal(cond('Prompt missing?', { ...data, 'Send due prompt': { sent: false } }), true);
+    assert.equal(runExpr(node('Reply prompt missing').parameters.chatId, data), '111');
+    // Der feste Hinweis steht allein: darunter keine Karte der Abfolge.
+    assert.equal(runExpr(input('Run plan rollout', 'skip'), { ...data, 'Send due prompt': { sent: false }, 'Reply prompt missing': {} }), 'true');
+  });
+}
+for (const [name, run] of Object.entries({
+  'Berater antwortet mit Text (Knopf)': () => byTap('Dein Notgroschen reicht.'), 'Liste ist schon da (Knopf)': () => byTap('NO_REPLY'),
+  'Berater antwortet mit Text (Nachricht)': () => byText('[{"output":"Dein Notgroschen reicht."}]'),
+})) test(`${name}: nichts wird geholt, kein fester Hinweis`, () => {
+  const data = run();
+  assert.equal(runExpr(input('Send due prompt', 'replied'), data), 'true');
+  assert.equal(cond('Prompt missing?', { ...data, 'Send due prompt': { sent: false } }), false);
+  assert.equal(runExpr(input('Run plan rollout', 'skip'), { ...data, 'Send due prompt': { sent: false } }), 'false');
+});
+test('Fester Hinweis nach einem Tipp: in der Sprache der tippenden Person', () => {
+  assert.equal(runExpr(node('Reply prompt missing').parameters.text, byTap('')), 'Bitte noch einmal.');
+});

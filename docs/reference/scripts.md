@@ -68,7 +68,7 @@ Welche Suite eine Fall-Datei fährt, sagt `scripts/llm_suite_advice.ps1`. Hier n
 
 - Der Gesamtablauf der Ersteinrichtung ist Fall `s6` in `conversation_cases.json`, gratis vollständig im Mock.
 - In `infra_cases.json` darf `check_field` Array-Indizes tragen, z. B. `opinions.1.model`.
-- `twin_cases.json`: Das erste Element ohne `id` sind Einstellungen (`agents`, `approve`, `calibrate`, `skip`), Fälle mit `red` sind eingebaute Fehler zu ihrem Vorbild; alle Felder stehen im Kopf von `infra_test.ps1`. Kommen Fälle dazu, meldet `run_free_gates_filter_test.ps1`, wenn ein Teil länger wird als sein Richtwert.
+- `twin_cases.json`: Das erste Element ohne `id` sind Einstellungen (`agents`, `approve`, `calibrate`, `skip`), Fälle mit `red` sind eingebaute Fehler zu ihrem Vorbild; alle Felder stehen im Kopf von `infra_test.ps1`. Mit dem echten Modell (bezahlt, Owner-Fenster, Verbund mit `-RealLlm`): `infra_test.ps1 -Twin <Paket> -RealLlm`, danach `judge_eval.ps1`. Kommen Fälle dazu, meldet `run_free_gates_filter_test.ps1`, wenn ein Teil länger wird als sein Richtwert.
 - `real_ingress_cases.json`, Fall-Arten: `burst` = mehrere Updates kurz nacheinander (Eingangs-Bündelung), `pairing_lang` = Einladung bis Sprach-Vorschlag, `sequence` = Schritte aus Dokument oder Knopf-Tipp.
 
 ## Flakiness-Mechanik

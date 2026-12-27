@@ -47,9 +47,12 @@
 #   red = id des Vorbilds: ein weiterer n8n-Durchgang mit eingebautem Fehler (scenarios oder extra_message), der Vergleich muss ihn an den
 #   Orten expect_red finden. Er laeuft mit seinem Vorbild; -Case muss beide nennen.
 #   Die Spuren twin_<Fall>_<Durchgang>.out liegen danach im Log-Ordner des Verbunds.
+#   -RealLlm (bezahlt, nur bei offenem Owner-Fenster, Verbund mit bootstrap_test_stack.ps1 -Reset -RealLlm): dieselben Faelle auf beiden Seiten mit
+#   dem echten Modell, ohne twin_cases.json und ohne Vergleich der Anfragen. Prueft Werkzeug, Angaben und Datenbank je Seite und schreibt die
+#   Antworten als ein Buendel fuer judge_eval.ps1 (Kennung '<Fall> n8n' und '<Fall> kern'). -MaxCostUsd haelt vor dem naechsten Fall an.
 #
 # Usage:  .\scripts\infra_test.ps1 [-Id ic01] [-Timeout 30] [-Verbose]
-#         .\scripts\infra_test.ps1 -Twin <Paket> [-Case cc06,ce01 | -Shard 1/6]
+#         .\scripts\infra_test.ps1 -Twin <Paket> [-Case cc06,ce01 | -Shard 1/6] [-RealLlm [-MaxCostUsd 5]]
 # Exit-Code = Anzahl Fehler; 1 ohne Lauf, wenn ein Mock fehlt, den ein gewaehlter Fall verlangt (`requires`).
 # Voraussetzungen: Harnesses aktiv (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset);
 #   .env mit TEST_HARNESS_SECRET; die Mocks, die die gewaehlten Faelle verlangen (Feld requires; scripts\dev\enable_mock_*.ps1),
@@ -64,7 +67,9 @@ param(
     [switch]$Verbose,
     [string]$Twin,
     [string[]]$Case,
-    [string]$Shard
+    [string]$Shard,
+    [switch]$RealLlm,
+    [double]$MaxCostUsd = 5.0   # nur mit -RealLlm (lib/paid_guard.ps1), 0 = aus
 )
 
 $ErrorActionPreference = 'Stop'
@@ -155,15 +160,22 @@ function Initialize-KernService {
     $mocks = $script:TestStackMockSwitches
     # hand-injected: Das Profil dev speichert diese zwei nie in core.env (collect_release_inputs), und ohne sie schreibt install_kern.sh
     # kern.env nicht. Den Weg mit gespeicherten Werten geht genericity.yml.
+    if ($RealLlm) {
+        # Der Schluessel geht ueber die Umgebung hinein, nie als Argument: Argumente stehen in der Prozessliste.
+        $env:ANTHROPIC_API_KEY = [string](Read-DotEnvValues (Join-Path $RepoRoot '.env'))['TEST_ANTHROPIC_API_KEY']
+        try { Invoke-KernDocker 'ANTHROPIC_API_KEY in core.env' @('exec', '-e', 'ANTHROPIC_API_KEY', $conn.Container, 'sh', '-c', 'grep -q "^ANTHROPIC_API_KEY=." /etc/lifeagents/core.env || printf "ANTHROPIC_API_KEY=%s\n" "$ANTHROPIC_API_KEY" >> /etc/lifeagents/core.env') | Out-Null }
+        finally { Remove-Item Env:ANTHROPIC_API_KEY }
+    }
     foreach ($k in 'TELEGRAM_BOT_TOKEN', 'ANTHROPIC_API_KEY') {
         Invoke-KernDocker "$k in core.env" @('exec', $conn.Container, 'sh', '-c', 'grep -q "^$1=." /etc/lifeagents/core.env || printf "%s=%s\n" "$1" "$2" >> /etc/lifeagents/core.env', 'sh', $k, $script:TestStackMockAnswers[$k]) | Out-Null
     }
     $said = foreach ($pkg in Get-KernCaseValue 'package') {
         Invoke-KernDocker "lifeagents package activate $pkg" @('exec', '-e', "LIFEAGENTS_TELEGRAM_API=$($mocks.LIFEAGENTS_TELEGRAM_API)", $conn.Container, 'lifeagents', 'package', 'activate', $pkg)
     }
-    foreach ($w in @(@('KERN_MODEL_URL', $mocks.LIFEAGENTS_LLM_UPSTREAM), @('TELEGRAM_API_URL', $mocks.LIFEAGENTS_TELEGRAM_API))) {
+    foreach ($w in @(@('KERN_MODEL_URL', $(if (-not $RealLlm) { $mocks.LIFEAGENTS_LLM_UPSTREAM })), @('TELEGRAM_API_URL', $mocks.LIFEAGENTS_TELEGRAM_API))) {
         $line = (Invoke-Native docker @('exec', $conn.Container, 'grep', "^$($w[0])=", '/kern/kern.env')).Output -join '|'
-        if ($line -cne "$($w[0])=$($w[1])") { throw "kern.env zeigt mit $($w[0]) nicht auf die Attrappe (erwartet $($w[1])) - der Dienst riefe die echte Adresse. Ausgabe des Abgleichs: $(@("$said" -split "`n" | Select-Object -Last 6) -join ' | ')" }
+        # Ohne Ziel steht die Zeile nicht da, dann ruft der Dienst wie beim Nutzer api.anthropic.com.
+        if ($line -cne $(if ($w[1]) { "$($w[0])=$($w[1])" } else { '' })) { throw "kern.env zeigt mit $($w[0]) nicht auf die Attrappe (erwartet $($w[1])) - der Dienst riefe die echte Adresse. Ausgabe des Abgleichs: $(@("$said" -split "`n" | Select-Object -Last 6) -join ' | ')" }
     }
     Stop-ShippedKern
     $script:kernShipped = (Invoke-KernDocker 'docker inspect kern' @('inspect', "$KernProject-kern") | ConvertFrom-Json)[0]
@@ -322,9 +334,9 @@ foreach ($tc in @($allCases | Where-Object { $_.PSObject.Properties['kern'] })) 
     if ($tc.kern.card -and $tc.kern.card -cnotin @('open', 'restart')) { throw "$($tc.id): kern.card '$($tc.kern.card)' unbekannt" }
     if ($tc.kern.card -and $tc.kern.rows -notmatch ' WHERE .') { throw "$($tc.id): kern.rows ohne WHERE - der Fall leerte die ganze Tabelle" }
 }
-if (($Case -or $Shard) -and -not $Twin) { throw "-Case und -Shard gelten nur mit -Twin (sonst -Id)." }
+if (($Case -or $Shard -or $RealLlm) -and -not $Twin) { throw "-Case, -Shard und -RealLlm gelten nur mit -Twin (sonst -Id)." }
 if ($Twin) {
-    if ($Id -or $ForceAbortId) { throw "-Twin geht nicht zusammen mit -Id oder -ForceAbortId." }
+    if ($Id) { throw "-Twin geht nicht zusammen mit -Id." }
     $routes = Get-TestRouteAgent
     . "$PSScriptRoot\lib\date_placeholder.ps1"
     . "$PSScriptRoot\lib\twin_run.ps1"
@@ -333,7 +345,7 @@ if ($Twin) {
     if ($odd.Count) { throw "-Twin ${Twin}: kein Agent dieses Pakets: $($odd -join ', ')" }
     $twinPlan = @(Get-TwinPlan $Twin @($Case | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $Shard)
 }
-if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
+if ($ForceAbortId -and $ForceAbortId -notin @(if ($Twin) { $twinPlan.Test.Id } else { $cases.id })) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
 # Haengende Harness-Executions (Gate wartet) stoppen, nach dem Lauf und nach einem abgebrochenen Fall.
 $infraHarnesses = @('agent.tool_load_context.test_harness','core.sub_load_config.test_harness','agent.tool_human_approval.test_harness')
@@ -362,7 +374,36 @@ function Format-RequirementHint([string[]]$Missing) {
     }) -join ' + '
 }
 
-if ($Twin) { exit [int]@(Invoke-TwinRun $twinPlan)[-1] }
+if ($Twin -and $RealLlm) {
+    . (Join-Path $RepoRoot '.claude/hooks/lib/grant_window.ps1')
+    if (-not (Test-GrantWindow 'owner_grant.txt')) { throw '-RealLlm nur bei offenem Owner-Fenster (oeffnet nur der Owner im Terminal).' }
+    . "$PSScriptRoot\lib\paid_guard.ps1"
+    . "$PSScriptRoot\lib\next_step_marker.ps1"
+    Assert-LlmGatewayUpstream -Container $conn.Container -Expect real
+    $llmPrices = Get-LlmPriceTable -RepoRoot $RepoRoot
+    $llmCursor = Get-LlmUsageCursor -Container $conn.Container
+    $TwinRealSince = Invoke-TwinSql 'SELECT clock_timestamp();'; $TwinKernUsage = @(); $TwinJudge = @()
+    # n8n zaehlt der Gateway, den Dienst seine eigene Mitschrift. Ohne Start-Marke gibt es keine Messung, dann laeuft hier nichts los.
+    if (-not $llmCursor) { throw 'Keine Start-Marke im Log des LLM-Gateways: Kosten nicht messbar.' }
+    function Test-TwinBudget {
+        $cost = Get-UsageCostUsd -Usage (@(Get-LlmUsage -Container $conn.Container -AfterCursor $llmCursor) + @($script:TwinKernUsage)) -Prices $llmPrices
+        if (-not (Test-CostLimitExceeded -CostUsd $cost -MaxCostUsd $MaxCostUsd)) { return $false }
+        Write-Host "    [FAIL] Kostengrenze $MaxCostUsd USD ueberschritten ($([Math]::Round($cost, 3)) USD) - Lauf angehalten." -ForegroundColor Red
+        return $true
+    }
+    Clear-JudgeBundle $RepoRoot
+    $failed = 1
+    try { $failed = [int]@(Invoke-TwinRun $twinPlan)[-1] }
+    finally {
+        Invoke-PaidRunCleanup -Container $conn.Container -WorkflowId @($wfMap['agent.sub_dispatch_agent']; $twinAgents | ForEach-Object { $wfMap["agent.$_"] })
+        # Auch nach einem Abbruch: Was bezahlt ist, soll bewertbar bleiben.
+        Write-JudgeBundle -Entries $TwinJudge -RepoRoot $RepoRoot -Suite "twin_real-$Twin"
+        Write-LlmCostReport -Usage @(Get-LlmUsage -Container $conn.Container -AfterCursor $llmCursor) -Label "Zwilling $Twin, n8n" -RepoRoot $RepoRoot
+        Write-LlmCostReport -Usage $TwinKernUsage -Label "Zwilling $Twin, Dienst kern" -RepoRoot $RepoRoot
+    }
+    exit ($failed + (Assert-ForceAbortFired $ForceAbortId))
+}
+if ($Twin) { exit ([int]@(Invoke-TwinRun $twinPlan)[-1] + (Assert-ForceAbortFired $ForceAbortId)) }
 
 # Vorabpruefung ueber alle gewaehlten Faelle: fehlt ein Mock, nennt eine Meldung alle fehlenden auf einmal und der Lauf endet
 # vor dem ersten Fall. Ohne sie scheiterte jeder betroffene Fall einzeln, und die Hinweise verteilten sich ueber die Ausgabe.

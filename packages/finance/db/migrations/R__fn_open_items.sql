@@ -4,7 +4,8 @@
 --     price_up:<meldung>     Frage „Preis gestiegen“: Meldung noch asked, Zahlung laeuft, Betrag noch nicht angepasst (Schalter
 --                            remind_price_up);
 --     recurring_group:<frage> neue regelmaessige Buchungen aus dem Auszug, solange mindestens eine Zeile staged ist;
---     recurring_single       dieselben Vorschlaege, einzeln geschickt und unbeantwortet (hoechstens 7 Tage alt); der Tipp bringt sie neu;
+--     recurring_single       dieselben Vorschlaege, einzeln geschickt und unbeantwortet (hoechstens 7 Tage alt); der Tipp bringt
+--                            sie neu, je Tipp hoechstens 10 wie fn_get_recurring_suggestion_queue;
 --     plan_gaps:<frage>      Luecken am Finanzplan, solange finance.fn_advisor_plan_gap_alerts sie meldet (Schalter drift_check);
 --     statements             faellige Kontoauszuege (finance.fn_docs_due_message, nur Owner, Schalter reconcile_accounts), ein Eintrag
 --                            fuer alle Konten; subjects statement:<konto> ersetzt den Hinweis der Konten-Seite;

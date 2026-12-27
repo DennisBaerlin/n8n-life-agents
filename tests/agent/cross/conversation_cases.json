@@ -433,6 +433,8 @@
       },
       {
         "text": "Okay, weiter",
+        "lay": "off",
+        "notes": "ohne Laien-Messung: Die Person will weitermachen, darum kommt dieselbe Frage absichtlich noch einmal nach unten (L9), die alte verliert ihre Knoepfe.",
         "expect_agent": "finance_advisor",
         "timeout_s": 240,
         "expect_cards": 0,
@@ -461,12 +463,14 @@
         "expect_sql": [
           {
             "sql": "SELECT status FROM agent.chat_prompts WHERE id = 990311;",
-            "equals": "open"
+            "equals": "queued"
           }
         ]
       },
       {
         "text": "Mach bitte mit dem Finanzplan weiter.",
+        "lay": "off",
+        "notes": "ohne Laien-Messung: Die Person will weitermachen, darum kommt dieselbe Frage absichtlich noch einmal nach unten (L9), die alte verliert ihre Knoepfe.",
         "expect_agent": "finance_advisor",
         "timeout_s": 240,
         "expect_cards": 0,

@@ -159,6 +159,15 @@ BEGIN
                         AND (c->>'value')::numeric = -25) THEN
         RAISE EXCEPTION 'FAIL [B11 Karte: Rest-Zeile "noch vorgemerkt" -25 statt drift]: %', v_prep->'card_lines';
     END IF;
+    -- Offen ist nur, was niemand erklaert. Von Hand: Kartenzahlung unterwegs -25 -> 0 offen
+    IF (v_prep->>'open_difference')::numeric IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'FAIL [O1 unterwegs ist nicht offen]: %', v_prep->>'open_difference';
+    END IF;
+    -- 1460 - 1400 = 60 fehlen, die Datei nennt aber nur 40 Abgaenge: das ist kein "unterwegs" (z. B. Tippfehler im Stand) -> 60 offen
+    v_prep := finance.fn_statement_prepare(v_p || '{"closing_balance":"1400"}'::jsonb);
+    IF (v_prep->>'open_difference')::numeric IS DISTINCT FROM -60 OR (v_prep->>'on_the_way')::numeric IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'FAIL [O1b mehr als alle Abgaenge ist offen]: % / %', v_prep->>'open_difference', v_prep->>'on_the_way';
+    END IF;
     -- Export beginnt erst nach dem Schnitt (z. B. "dieses Jahr" im Januar) -> Warnung statt Vormerkungs-Vermutung
     v_prep := finance.fn_statement_prepare(v_p || jsonb_build_object('table', jsonb_build_object('rows',
                   jsonb_build_array(v_hdr) || (v_rows - 0))));
@@ -168,16 +177,34 @@ BEGIN
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'label' = 'finance.label.statement_rest_pending') THEN
         RAISE EXCEPTION 'FAIL [B11b Export beginnt nach dem Schnitt -> Warnung]: %', v_prep->'card_lines';
     END IF;
+    -- Datei beginnt zu spaet und eine selbst eingetragene Ausgabe von 30 fehlt in ihr. Von Hand: Luecke 1500 - 1460 = 40 (Warnung),
+    -- dazu 30 mehr auf dem Konto als eingetragen -> diese 30 stehen eigens auf der Karte
+    BEGIN
+        IF (finance.fn_book_transaction(jsonb_build_object('account_id', v_acct, 'amount', 30, 'direction', 'outflow', 'category', 'other',
+                'transaction_date', (T - 3)::text, 'description', 'Von Hand eingetragen'))->>'ok')::boolean IS DISTINCT FROM true THEN
+            RAISE EXCEPTION 'SETUP Ausgabe von Hand'; END IF;
+        v_prep := finance.fn_statement_prepare(v_p || jsonb_build_object('closing_balance', '1500', 'table', jsonb_build_object('rows',
+                      jsonb_build_array(v_hdr) || (v_rows - 0))));
+        IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'label' LIKE 'finance.label.statement_open%' AND (c->>'value')::numeric = 30) THEN
+            RAISE EXCEPTION 'FAIL [O6 Ungeklaertes neben der Warnung verschwiegen]: %', v_prep->'card_lines'; END IF;
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
     -- App-Stand hoeher als erklaert, ohne vorigen Export-Abgleich -> kein "steckt im letzten Rest" (es gibt keinen)
     v_prep := finance.fn_statement_prepare(v_p || '{"closing_balance":"1500"}'::jsonb);
     IF (v_prep->>'lump')::numeric <> 500
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'value' LIKE 'finance.note.statement_export_%') THEN
         RAISE EXCEPTION 'FAIL [B11c positive Luecke ohne Vor-Export: kein Hinweis]: %', v_prep;
     END IF;
+    -- 1500 - 1460 = 40, nichts davon bekannt -> 40 offen
+    IF (v_prep->>'open_difference')::numeric IS DISTINCT FROM 40 THEN
+        RAISE EXCEPTION 'FAIL [O2 ganze Luecke offen]: %', v_prep->>'open_difference';
+    END IF;
     v_prep := finance.fn_statement_prepare(v_p);
     v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
     IF (v_app->>'ok')::boolean IS DISTINCT FROM true OR (v_app->>'drift_amount')::numeric <> 0
        OR (v_app->>'balance_after')::numeric <> 1435
+       OR v_app->>'tell_user' IS DISTINCT FROM (v_prep->>'account_label') || ' is up to date.'
        OR finance.fn_get_balance_as_of(v_acct, T - 20) <> 1000
        OR (SELECT export_gap FROM finance.bank_statements WHERE id = (v_app->>'statement_id')::int) IS DISTINCT FROM -25.00 THEN
         RAISE EXCEPTION 'FAIL [B12 apply: bestaetigter Stand am Schnitt bleibt 1000, export_gap -25 gespeichert]: %', v_app;
@@ -213,6 +240,22 @@ BEGIN
                      OR CASE WHEN c->>'label' = 'finance.label.statement_everyday' THEN (c->>'value')::numeric <> 0 END) THEN
         RAISE EXCEPTION 'FAIL [B13c ohne Treffer: kein Ausgleich, Rest 0]: %', v_prep;
     END IF;
+    -- Luecke 25, davon 25 vom letzten Mal bekannt -> 0; Stand 1448,50: Luecke 38,50, davon 25 bekannt -> 13,50 offen, nie 38,50
+    IF (v_prep->>'open_difference')::numeric IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'FAIL [O3 alles bekannt]: %', v_prep->>'open_difference';
+    END IF;
+    v_prep := finance.fn_statement_prepare(v_p || jsonb_build_object('closing_balance', '1448.50', 'table', jsonb_build_object('rows',
+                  jsonb_build_array(v_hdr) || v_rows
+                  || jsonb_build_array(pg_temp.n26_row(T - 4, 'Kiosk Test', '', 'Presentment', '', '-25.00')))));
+    IF (v_prep->>'open_difference')::numeric IS DISTINCT FROM 13.50 THEN
+        RAISE EXCEPTION 'FAIL [O4 nur der unbekannte Teil ist offen]: %', v_prep->>'open_difference';
+    END IF;
+    -- Karte: Rest 13,50 = offen 13,50, also einmal genannt; die bekannten 25 stehen nur in den Einzelheiten
+    IF (SELECT string_agg(replace(c->>'label', 'finance.label.statement_', '') || '=' || (c->>'value'), ' ' ORDER BY o)
+        FROM jsonb_array_elements(v_prep->'card_lines') WITH ORDINALITY x(c, o)
+        WHERE (c->>'detail')::boolean IS NOT TRUE AND c->>'kind' = 'money') IS DISTINCT FROM 'new_balance=1448.50 open=13.50 drift=30.00' THEN
+        RAISE EXCEPTION 'FAIL [O4b sichtbar nur der offene Teil]: %', v_prep->'card_lines';
+    END IF;
     RAISE NOTICE 'PASS [B13 Vormerkung gleicht sich aus]';
 
     -- die spaete Zeile trifft das Abo (Stufe B) -> gebucht; der Rest +25 ist der Ausgleich der Vormerkung, kein Eingang
@@ -235,6 +278,10 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c
                       WHERE c->>'label' = 'finance.label.statement_unexplained_in' AND (c->>'value')::numeric = 100) THEN
         RAISE EXCEPTION 'FAIL [B15b Ausgleich gedeckelt, 100 bleiben ungeklaerter Eingang]: %', v_prep;
+    END IF;
+    -- Luecke 125, davon 25 bekannt und jetzt als Abo gebucht -> 100 offen
+    IF (v_prep->>'open_difference')::numeric IS DISTINCT FROM 100 THEN
+        RAISE EXCEPTION 'FAIL [O5 offen trotz Abo-Treffer]: %', v_prep->>'open_difference';
     END IF;
     -- bei einem Rest nur aus offenen Eingaengen bleibt die Bezeichnung, kein Saldo-Label
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'label' = 'finance.label.statement_rest_net') THEN

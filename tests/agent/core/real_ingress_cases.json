@@ -57,7 +57,7 @@
   },
   {
     "id": "ri06",
-    "expect_texts": ["Plan-Wächter aus: Ich melde mich nicht mehr", "Wieder einschalten: Tippe auf /reminders."],
+    "expect_texts": ["Plan-Hinweise aus: Ich melde mich nicht mehr", "Wieder einschalten: Tippe auf /reminders."],
     "name": "Owner tippt Abschalten-Button (callback cron_off:drift_check) -> echter Webhook -> core.fn_set_cron_enable, cron_enable=false",
     "kind": "callback",
     "action": "cron_off",
@@ -68,7 +68,7 @@
   },
   {
     "id": "ri07",
-    "expect_texts": ["Überwachung aktiv", "Plan-Überwachung aktiviert"],
+    "expect_texts": ["Plan-Hinweise an: Ich melde mich"],
     "name": "Owner tippt Aktivieren-Button (callback cron_on:drift_check) -> echter Webhook -> core.fn_set_cron_enable, cron_enable=true",
     "kind": "callback",
     "action": "cron_on",
@@ -743,7 +743,7 @@
     "hitl_pending": { "expired": false },
     "expected_node": "Reply card open",
     "expected_not_node": "Orchestrator agent",
-    "expect_texts": ["Hab ich mir gemerkt"],
+    "expect_texts": ["ich habe es mir aber gemerkt"],
     "notes": "Eigenschaft: Text zur eigenen offenen Karte startet keinen zweiten Lauf ohne die Kartenrunde. Card open check (agent.fn_get_hitl_pending_state) -> Card open? -> Stash card note merkt den Text (agent.fn_stash_hitl_note, stored = Anzahl Zeilen) -> Reply card open sagt in Absender-Sprache zu, dass er gemerkt ist (core.orch.card_note_saved); ohne gemerkten Text (Befehl, fremde Karte) kaeme core.orch.card_open."
   },
   {

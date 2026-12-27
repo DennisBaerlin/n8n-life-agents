@@ -73,11 +73,30 @@ try {
         if (-not $KeepDir -and (Test-Path (Split-Path $review))) { Remove-Item (Split-Path $review) -Recurse -Force }
         Invoke-Script (Join-Path $sandbox 'scripts\dev\build_text_review.ps1') @('-Name', 'demo') (Get-Process -Id $PID).Path
     }
-    function Complete-Review([string]$Report) {
+    function Complete-Review([string]$Report, [switch]$NoReader) {
         $p = Join-Path $review 'texte.md'
         $t = [System.IO.File]::ReadAllText($p, $u8) -replace '<ausfuellen: Ausloeser[^>]*>', 'einen Monat vor der Preiserhoehung, ungefragt' -replace '<ausfuellen: Rolle>', 'Owner'
         [System.IO.File]::WriteAllText($p, $t, $u8)
+        # Fertige Nachricht: alle geaenderten Schluessel in einer, dazu die Zeile des Lesers ohne Projektwissen.
+        $m = Join-Path $review 'nachrichten.md'
+        if ((Test-Path $m) -and -not $NoReader) {
+            $keys = @([regex]::Matches($t, '(?m)^## (core\.\S+)') | ForEach-Object { $_.Groups[1].Value }) -join ', '
+            Write-Messages "## Nachricht 1`n<!-- texte: $keys -->`nVorher: Du hast nichts geschrieben.`n`n    Dein Fitnessstudio wird teurer.`n    [Passt]`n"
+            $Report += "Nachricht 1: Mein Studio wird teurer, ich muss nichts tun.`n"
+        }
         [System.IO.File]::WriteAllText((Join-Path $review 'bericht.md'), $Report, $u8)
+    }
+    # Ersetzt alles nach der Kopfzeile, die den Fingerabdruck traegt.
+    function Write-Messages([string]$Body) {
+        $m = Join-Path $review 'nachrichten.md'
+        $headLine = ([System.IO.File]::ReadAllText($m, $u8) -split "`n")[0]
+        [System.IO.File]::WriteAllText($m, "$headLine`n$Body", $u8)
+    }
+    function Assert-MessageStamp([string]$Name, [string]$Body, [string]$Reader, [bool]$Ok, [string]$Why = '') {
+        if ($Body) { Write-Messages $Body }
+        [System.IO.File]::WriteAllText((Join-Path $review 'bericht.md'), "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n$Reader", $u8)
+        $r = Invoke-Stamp
+        Assert-True $Name (($r.code -eq 0) -eq $Ok -and ($Ok -or $r.out -match $Why)) "(Exit $($r.code): $($r.out))"
     }
     $finding = 'Regel Erster Satz, Chat, Zeile 1: Nur der Name des Studios. Vorschlag: Kernbotschaft vorn. Sicherheit: hoch'
 
@@ -254,6 +273,29 @@ try {
     Complete-Review "Keine Meldung.`nGeprüft: 0 Bilder, 1 Texte`n"
     $r = Invoke-Stamp
     Assert-True 'Schluessel mit Bindestrich, Unterstrich und Emoji: Vorschau und Stempel haben denselben Fingerabdruck' ($r.code -eq 0) "(Exit $($r.code): $($r.out))"
+
+    Write-Host 'Fertige Nachrichten und Leser ohne Projektwissen:'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/m', 'main')
+    Write-SandboxFile $locale "{`n  `"core.demo.price_up`": `"Dein Studio wird ab {month} teurer.`",`n  `"core.demo.log`": `"Nur im Protokoll.`"`n}`n"
+    Invoke-SandboxGit @('commit', '-q', '-am', 'zwei-texte')
+    Build-Review | Out-Null
+    $msg = [System.IO.File]::ReadAllText((Join-Path $review 'nachrichten.md'), $u8)
+    Assert-True 'Vorschau legt nachrichten.md mit beiden Schluesseln an' ($msg.Contains('core.demo.price_up') -and $msg.Contains('core.demo.log') -and $msg.Contains('<ausfuellen'))
+    Assert-True 'Vorschau ordnet keinen Schluessel vorab einer Nachricht zu' (-not [regex]::Match($msg, '(?m)^<!-- texte: .*core\.demo').Success)
+    Complete-Review "Keine Meldung.`n" -NoReader
+    $one = "## Nachricht 1`n<!-- texte: core.demo.price_up -->`nVorher: Du hast nichts geschrieben.`n`n    Dein Studio wird ab März teurer.`n"
+    $none = "`n## Ohne Nachricht`n- core.demo.log: steht nur im Protokoll`n"
+    $read = "Nachricht 1: Mein Studio wird teurer.`n"
+    Assert-MessageStamp 'Vorlage nicht ausgefuellt: kein Stempel' '' $read $false 'ausfuellen|offen'
+    Assert-MessageStamp 'Geaenderter Text in keiner Nachricht und ohne Grund: kein Stempel' $one $read $false 'core\.demo\.log'
+    Assert-MessageStamp 'Text ohne Nachricht, Grund leer: kein Stempel' ($one + "`n## Ohne Nachricht`n- core.demo.log:`n") $read $false 'core\.demo\.log'
+    Assert-MessageStamp 'Platzhalter statt Beispielwert: kein Stempel' ($one.Replace('März', '{month}') + $none) $read $false 'Platzhalter'
+    Assert-MessageStamp 'Nachricht ohne Zeile, was davor geschah: kein Stempel' ($one.Replace("Vorher: Du hast nichts geschrieben.`n", '') + $none) $read $false 'Vorher'
+    Assert-MessageStamp 'Leser hat die Nachricht nicht nacherzaehlt: kein Stempel' ($one + $none) '' $false 'Nachricht 1'
+    Assert-MessageStamp 'Nachricht ohne Text: kein Stempel' ($one.Replace("    Dein Studio wird ab März teurer.`n", '') + $none) $read $false 'ohne Text'
+    Assert-MessageStamp 'Alles da: Stempel' ($one + $none) $read $true
+    Remove-Item (Join-Path $review 'nachrichten.md')
+    Assert-MessageStamp 'nachrichten.md fehlt: kein Stempel' '' $read $false 'nachrichten\.md fehlt'
 
     Write-Host 'git nicht lesbar: Fehler statt "nichts offen":'
     . (Join-Path $repo 'scripts\lib\ui_text_review.ps1')

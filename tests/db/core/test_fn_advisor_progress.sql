@@ -154,13 +154,19 @@ BEGIN
   r := agent.fn_advisor_save_section(jsonb_build_object('domain','__pg__','chat_id','111','section_key','household_basics',
          'topic','Haushalt','section_content','Unverändert.'));
   r := core.fn_advisor_progress(jsonb_build_object('domain','__pg__','chat_id','111'));
-  IF r->>'mode' <> 'existing' OR r->>'phase' <> 'talk' OR (r->>'parts_done')::int <> 1 OR (r->'handoffs'->>'total')::int <> 0 THEN
+  -- kleine Aenderung am gueltigen Plan: uebernommene Teile gelten, kein "Teil k von m"
+  IF (r->>'mode' = 'existing' AND r->>'phase' = 'change' AND (r->>'parts_done')::int = 3 AND r->>'current_key' IS NULL
+      AND (r->'handoffs'->>'total')::int = 0) IS NOT TRUE THEN
     RAISE EXCEPTION 'FAIL [5 existing]: %', r; END IF;
   -- offener Entwurf: die Abfolge wartet (core.fn_plan_rollout_next), also kein naechster Schritt, auch mit ungepruefem Altbestand
   IF r->>'rollout_next' IS NOT NULL THEN RAISE EXCEPTION 'FAIL [5 Entwurf ohne rollout_next]: %', r->>'rollout_next'; END IF;
+  r := core.fn_advisor_plan_status('111');
+  SELECT e INTO r FROM jsonb_array_elements(r) e WHERE e->>'domain' = '__pg__';
+  IF r->>'state' <> 'draft' OR r->>'part' IS NOT NULL THEN RAISE EXCEPTION 'FAIL [5 Menue ohne Teil-Nummer]: %', r; END IF;
   RAISE NOTICE 'PASS [5 mode existing]';
 
-  -- ---------- 5b) Teile nicht der Reihe nach fertig: part ist der naechste offene Teil ----------
+  -- ---------- 5b) ganzer Durchgang auf Wunsch, Teile nicht der Reihe nach fertig: part ist der naechste offene Teil ----------
+  UPDATE agent.advisor_plans SET full_review = true WHERE domain = '__pg__' AND status = 'draft';
   r := agent.fn_advisor_save_section(jsonb_build_object('domain','__pg__','chat_id','111','section_key','goals_triggers',
          'topic','Ziele','section_content','Ein Ziel: Rente.'));
   r := core.fn_advisor_progress(jsonb_build_object('domain','__pg__','chat_id','111'));
@@ -215,6 +221,10 @@ BEGIN
   UPDATE agent.handoff_tasks SET created_at = now() - interval '8 days' WHERE domain = '__pg__';
   PERFORM pg_temp.sv('goals_triggers','Z','z2','{"handoff_tasks":[{"kind":"other","text":"neu"}]}');
   r := core.fn_advisor_progress('{"domain":"__pg__","chat_id":"111"}');
+  IF (r->>'phase' = 'change' AND r->>'current_key' IS NULL AND (r->'handoffs'->>'total')::int = 1 AND r->'changes'->'changed' = '["Z"]'::jsonb) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [P1 kleine Aenderung]: %', r; END IF;
+  UPDATE agent.advisor_plans SET full_review = true WHERE domain = '__pg__' AND status = 'draft';
+  r := core.fn_advisor_progress('{"domain":"__pg__","chat_id":"111"}');
   IF (r->>'phase' <> 'talk' OR (r->>'parts_done')::int <> 1 OR r->>'current_key' <> 'household_basics' OR (r->'handoffs'->>'total')::int <> 1) IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [P1 Entwurf]: %', r; END IF;
   PERFORM pg_temp.pub();
@@ -222,6 +232,26 @@ BEGIN
   IF (r->>'phase' <> 'enter' OR (r->'handoffs'->>'total')::int <> 2 OR (r->'handoffs'->>'done')::int <> 0 OR (r->>'parts_done')::int <> 3) IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [P2 alter Eintrag fehlt]: %', r; END IF;
   RAISE NOTICE 'PASS [P uebernommen und alte Eintraege]';
+END $$;
+
+-- Gueltiger Plan mit fehlendem Teil: eine Aenderung an einem vorhandenen Teil bleibt klein; wer fehlende Teile ergaenzt, bekommt den
+-- naechsten fehlenden, nie einen schon besprochenen.
+DO $$
+DECLARE r jsonb;
+BEGIN
+  DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks WHERE domain = '__pg__'; DELETE FROM agent.advisor_plans WHERE domain = '__pg__';
+  PERFORM pg_temp.sv('emergency_reserve','N','n');
+  r := pg_temp.pub(); IF ((r->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [L0]: %', r; END IF;
+  PERFORM pg_temp.sv('emergency_reserve','N','n2');
+  r := core.fn_advisor_progress('{"domain":"__pg__","chat_id":"111"}');
+  IF (r->>'phase' = 'change' AND r->>'current_key' IS NULL) IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [L1 Aenderung trotz Luecke]: %', r; END IF;
+  PERFORM pg_temp.sv('household_basics','H','h');
+  r := core.fn_advisor_progress('{"domain":"__pg__","chat_id":"111"}');
+  IF (r->>'phase' = 'talk' AND r->>'current_key' = 'goals_triggers' AND (r->>'parts_done')::int = 2) IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [L2 naechster fehlender Teil]: %', r; END IF;
+  PERFORM pg_temp.sv('goals_triggers','Z','z');
+  r := core.fn_advisor_progress('{"domain":"__pg__","chat_id":"111"}');
+  IF r->>'phase' IS DISTINCT FROM 'change' THEN RAISE EXCEPTION 'FAIL [L3 alles da]: %', r; END IF;
+  RAISE NOTICE 'PASS [L Plan mit Luecke]';
 END $$;
 
 ROLLBACK;

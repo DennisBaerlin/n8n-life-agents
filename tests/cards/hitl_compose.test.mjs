@@ -36,6 +36,14 @@ test('Anlegen, Aendern, Buchen: Verb, Anpassen, Abbrechen, Als Text zeigen', () 
   }
 });
 
+test('Karte mit Einzelheiten: der Knopf sagt es, die Text-Fassung zeigt alles', () => {
+  const extra = { label: 'core.label.description', kind: 'text', value: 'nur im Text', detail: true };
+  const c = compose(sum('book', { lines: [...sum('book').lines, extra] })).owner;
+  assert.deepEqual(labels(c), ['✅ Buchen', '✏️ Anpassen', '❌ Abbrechen', 'Details zeigen']);
+  assert.match(c.parts.join('\n'), /nur im Text/);
+  assert.doesNotMatch(JSON.stringify(c.picture), /nur im Text/);
+});
+
 test('Loeschen und Beenden ohne Anpassen, Behalten statt Abbrechen', () => {
   for (const [kind, verb] of [['delete', '🗑️ Löschen'], ['end', '⏹️ Beenden']]) {
     const c = compose(sum(kind)).owner;
@@ -116,7 +124,7 @@ test('Ausgangs-Zeilen je Art', () => {
   assert.equal(o('delete').d, '↩️ Behalten – nichts gelöscht.');
 });
 
-const EIGENE = [['core', 'agent.tool_publish_plan', 'core.hitl.btn_publish', '✅ Veröffentlichen', '✅ Veröffentlicht', 'change'], ['core', 'agent.tool_sync_plan', 'core.hitl.btn_sync', '✅ Abgleichen', '✅ Abgeglichen', 'change'],
+const EIGENE = [['core', 'agent.tool_publish_plan', 'core.hitl.btn_publish', '✅ Plan übernehmen', '✅ Plan übernommen', 'change'], ['core', 'agent.tool_sync_plan', 'core.hitl.btn_sync', '✅ Abgleichen', '✅ Abgeglichen', 'change'],
   ['finance', 'agent.finance.tool_defer_handoff_task', 'finance.hitl.btn_defer', '✅ Zurückstellen', '✅ Zurückgestellt', 'change'], ['core', 'agent.tool_record_plan_wish', 'core.hitl.btn_send_wish', '✅ Senden', '✅ Gesendet', 'create'],
   ['core', 'agent.tool_record_handoff_correction', 'core.hitl.btn_catch_up', '✅ Nachholen', '✅ Nachgeholt', 'create'], ['estate', 'agent.estate.tool_export_emergency_binder', 'estate.hitl.btn_create_binder', '✅ Erstellen', '✅ Erstellt', 'create']];
 
@@ -232,8 +240,8 @@ test('Dauerauftrag loeschen: nur die geplante Aenderung, mit Betrag, Pause und E
 });
 
 test('Dauerauftrag loeschen: Tag, der ohne die Aenderung wieder gilt, aus dem Probelauf', () => {
-  assert.match(delCard(Object.assign({}, planned, { remaining_day: 5 })), /Tag im Monat ohne diese Änderung: 5\.(?!\.)/);
-  assert.match(delCard(Object.assign({}, planned, { remaining_day: -1 })), /Tag im Monat ohne diese Änderung: letzter Tag des Monats\./);
+  assert.match(delCard(Object.assign({}, planned, { remaining_day: 5 })), /Ohne diese Änderung bleibt der Zahltag der 5\. des Monats\./);
+  assert.match(delCard(Object.assign({}, planned, { remaining_day: -1 })), /Ohne diese Änderung bleibt der Zahltag: letzter Tag des Monats\./);
   assert.ok(!/Tag im Monat/.test(delCard(Object.assign({}, planned, { remaining_day: null }))));
 });
 
@@ -589,4 +597,51 @@ test('Preis je Stueck unter 1: bis drei zaehlende Stellen, sonst wie jeder Betra
   assert.match(line(12.4, true), /12,40 €/);
   assert.match(line(0, true), /0,00 €/);
   assert.match(line(0.00412, false), /0,00 €/);
+});
+
+// Ueberwachungen: Karten und Alarm-Meldung sagen die Bedingung in Worten. Ein Rechenzeichen (<=) liest ein Laie nicht.
+const coreWf = (name) => JSON.parse(fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith('-' + name + '.json'))), 'utf8'));
+const monitorCard = (tool, nodes) => {
+  const a = coreWf(tool).nodes.flatMap((n) => n.parameters.assignments?.assignments || []).find((x) => x.name === 'summary');
+  const summary = new Function('$', 'return ' + a.value.replace(/^=\{\{/, '').replace(/\}\}\s*$/, ''))((name) => ({ item: { json: nodes[name] || {} }, first: () => ({ json: nodes[name] || {} }) }));
+  return JSON.stringify(compose(summary).owner);
+};
+const watch = { label: 'Ölpreis', trigger_type: 'threshold', threshold_value: '60', expected_unit: 'EUR', check_interval: '1 day' };
+const watchNodes = (start) => ({ Start: Object.assign({}, watch, start), 'Resolve domain': { domain: 'general' }, 'Dry run': { r: { card_lines: [] } }, 'Resolve trigger': { cur_status: 'armed' } });
+
+test('Ueberwachung anlegen und aendern: Bedingung in Worten', () => {
+  for (const [comparator, word] of [['lte', 'höchstens'], ['gte', 'mindestens']]) {
+    const c = monitorCard('agent.tool_create_monitor_trigger', watchNodes({ comparator }));
+    assert.match(c, new RegExp(word + ' 60'));
+    const s = monitorCard('agent.tool_set_monitor_trigger', watchNodes({ comparator }));
+    assert.match(s, new RegExp(word));
+    for (const t of [c, s]) assert.ok(!/[<>]=/.test(t), t);
+  }
+});
+
+test('Ueberwachung aendern: eine neue Grenze ist ein ganzer Satz mit Einheit', () => {
+  const s = monitorCard('agent.tool_set_monitor_trigger', watchNodes({ comparator: 'lte', threshold_value: '0.9', expected_unit: '' }));
+  const own = monitorCard('agent.tool_set_monitor_trigger', Object.assign(watchNodes({ comparator: '', expected_unit: '' }), { 'Resolve trigger': { cur_status: 'armed', cur_unit: 'EUR', cur_comparator: 'lte', cur_threshold: '75' } }));
+  const turned = monitorCard('agent.tool_set_monitor_trigger', Object.assign(watchNodes({ comparator: 'gte', threshold_value: '', expected_unit: '' }), { 'Resolve trigger': { cur_status: 'armed', cur_unit: 'EUR', cur_comparator: 'lte', cur_threshold: '75' } }));
+  assert.match(s, /höchstens 0\.9/);
+  assert.match(own, /Bedingung: Wert höchstens 60 EUR/);
+  assert.match(turned, /Bedingung: Wert mindestens 75 EUR/);
+});
+
+test('Kontostand abgleichen: die Karte nennt die Zahlungen, die sie abhakt, beim Namen', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith('-agent.finance.tool_reconcile_accounts_batch.json'))), 'utf8'));
+  const a = wf.nodes.flatMap((n) => n.parameters.assignments?.assignments || []).find((x) => x.name === 'summary');
+  const rows = [{ name: 'Girokonto', currency: 'EUR', db_balance: 100, confirmed: 90, diff: -10, confirmed_value: '90', skip_count: 2, skip_until: '2026-11-23', skip_names: ['Streaming', { kind: 'key', value: 'finance.label.interest' }] }];
+  const nodes = { 'Preview reconcile': { rows }, 'Dry run': { r: { card_lines: [] } } };
+  const summary = new Function('$', 'return ' + a.value.replace(/^=\{\{/, '').replace(/\}\}\s*$/, ''))((name) => ({ item: { json: nodes[name] || {} }, first: () => ({ json: nodes[name] || {} }) }));
+  assert.match(JSON.stringify(compose(summary).owner), /Girokonto: Diese geplanten Zahlungen bis [^:]*2026 hake ich als bezahlt ab: Streaming, Zinsen\./);
+});
+
+test('Alarm-Meldung: Grenze in Worten', () => {
+  const code = coreWf('agent.monitor.cron_check_triggers').nodes.map((n) => n.parameters.jsCode || '').find((x) => x.includes('core.monitor.fired_note'));
+  const used = [...JSON.stringify(coreWf('agent.monitor.cron_check_triggers')).matchAll(/core\.enum\.comparator\.\w+/g)].map((m) => m[0]);
+  assert.ok(used.includes('core.enum.comparator.lte') && used.includes('core.enum.comparator.gte'), 'Woerter fehlen in der Textliste des Laufs');
+  const fired = [{ trigger_type: 'threshold', label: 'Ölpreis', value: 58.7, unit: 'EUR', comparator: 'lte', threshold_value: 60 }];
+  const out = JSON.stringify(new Function('$input', '$', code)({ first: () => ({ json: { fired: JSON.stringify(fired), info: '[]', problems: '[]', ui: JSON.stringify(bundle('de', 'de-DE')) } }) }, () => ({ first: () => ({ json: {} }), item: { json: {} } })));
+  assert.match(out, /58,7 EUR\. Du wolltest Bescheid bei höchstens 60\./);
 });

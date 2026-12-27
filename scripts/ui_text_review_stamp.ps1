@@ -8,6 +8,8 @@
 #   - bericht.md enthaelt die Ausgabe des Pruef-Agenten mit der Zeile "Geprueft:" (Umlaut erlaubt), und jede Meldungszeile
 #     (erkannt am festen Ende "Sicherheit: ...", Get-UiTextReportFindings) endet mit "-> behoben" oder "-> begruendet: <Grund>" (Pfeil auch als Unicode), oder es steht "Keine Meldung.";
 #     bericht.md ist nicht aelter als texte.md.
+#   - nachrichten.md zeigt jeden geaenderten Katalog-Text in einer fertigen Nachricht oder nennt den Grund, warum in keiner, und
+#     bericht.md hat je Nachricht die Zeile des Lesers ohne Projektwissen (Get-UiTextMessagesProblem).
 # Beruehren Commits Text-Dateien, ohne dass sich unterm Strich ein Text aendert, gibt es den Stempel ohne Bericht.
 # Ob der Agent wirklich lief, sieht das Skript nicht; das schreibt der Skill vor. Der Stempel speichert nur Hashes und Zahlen, der
 # Bericht liegt daneben als <commit>.report.md (beides nur in .local/, nie im Repo); die Sperre rechnet beides nach.
@@ -79,6 +81,15 @@ if ((Get-Item -LiteralPath $bericht).LastWriteTimeUtc -lt (Get-Item -LiteralPath
 $lines = @([System.IO.File]::ReadAllLines($bericht, $u8))
 $problem = Get-UiTextReportProblem $lines
 if ($problem) { Stop-Stamp "bericht.md $problem." }
+if (@($changes.keys | Where-Object { $null -ne $_.after }).Count -gt 0) {
+    $messages = Join-Path $Dir 'nachrichten.md'
+    if (-not (Test-Path -LiteralPath $messages)) { Stop-Stamp "nachrichten.md fehlt in $Dir (scripts/dev/build_text_review.ps1)." }
+    $msgText = [System.IO.File]::ReadAllText($messages, $u8)
+    if (-not $msgText.StartsWith($want, [System.StringComparison]::Ordinal)) { Stop-Stamp 'nachrichten.md gehoert zu einem anderen Stand (neu bauen, neu lesen lassen).' }
+    if ((Get-Item -LiteralPath $bericht).LastWriteTimeUtc -lt (Get-Item -LiteralPath $messages).LastWriteTimeUtc) { Stop-Stamp 'bericht.md ist aelter als nachrichten.md: Leser erneut laufen lassen.' }
+    $problem = Get-UiTextMessagesProblem $msgText $changes $lines
+    if ($problem) { Stop-Stamp "$problem." }
+}
 $findings = @(Get-UiTextReportFindings $lines)
 
 # Der Bericht liegt als <commit>.report.md neben dem Stempel: Die Sperre prueft ihn nach (Test-UiTextStampValid), auch wenn der

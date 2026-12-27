@@ -143,6 +143,30 @@ function Get-UiTextReportProblem([string[]]$Lines) {
     return ''
 }
 
+# Grund, warum die fertigen Nachrichten (nachrichten.md, Vorlage: scripts/dev/build_text_review.ps1) noch keinen Stempel tragen; '' = gut.
+# Einzelne Saetze koennen verstaendlich sein und die ganze Karte trotzdem nicht: Deshalb steht jeder geaenderte Text in mindestens einer
+# Nachricht, so wie sie im Chat ankommt, oder unter "Ohne Nachricht" mit Grund, und der Leser ohne Projektwissen erzaehlt jede Nachricht nach.
+function Get-UiTextMessagesProblem([string]$Messages, $Changes, [string[]]$ReportLines) {
+    if ($Messages -match '<ausfuellen') { return 'nachrichten.md hat offene Felder (<ausfuellen>)' }
+    $parts = [regex]::Split($Messages, '(?m)^## Ohne Nachricht\s*$')
+    $shown = @()
+    foreach ($b in [regex]::Matches($parts[0], '(?ms)^## (Nachricht \d+)\b.*?(?=^## |\z)')) {
+        $name = $b.Groups[1].Value
+        $m = [regex]::Match($b.Value, '<!-- texte: (.*?) -->')
+        if ($m.Success) { $shown += @($m.Groups[1].Value -split '[,\s]+' | Where-Object { $_ }) }
+        if ($b.Value -notmatch '(?m)^Vorher: \S') { return "$name ohne Zeile 'Vorher: <was davor geschah>'" }
+        $body = ($b.Value -replace '(?m)^## .*$', '' -replace '<!--.*?-->', '' -replace '(?m)^Vorher: .*$', '').Trim()
+        if (-not $body) { return "$name ohne Text der Nachricht" }
+        if ($b.Value -match '\{[a-z_]+\}') { return "$name zeigt den Platzhalter $($Matches[0]) statt eines Beispielwerts" }
+        if (@($ReportLines | Where-Object { $_ -match "^\W*$name\W*:\s*\S" }).Count -eq 0) { return "bericht.md ohne Zeile '${name}: <was der Leser ohne Projektwissen verstanden hat>'" }
+    }
+    $excused = @()
+    if ($parts.Count -gt 1) { $excused = @([regex]::Matches($parts[1], '(?m)^- (\S+):[ \t]*\S') | ForEach-Object { $_.Groups[1].Value }) }
+    $open = @($Changes.keys | Where-Object { $null -ne $_.after -and $shown -cnotcontains $_.key -and $excused -cnotcontains $_.key } | ForEach-Object { $_.key })
+    if ($open.Count -gt 0) { return "$($open.Count) geaenderte Texte in keiner fertigen Nachricht und ohne Grund: $(@($open | Select-Object -First 5) -join ', ')" }
+    return ''
+}
+
 function Get-UiTextFileHash([string]$Path) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     -join ($sha.ComputeHash([System.IO.File]::ReadAllBytes($Path)) | ForEach-Object { $_.ToString('x2') })

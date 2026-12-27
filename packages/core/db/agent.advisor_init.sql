@@ -131,6 +131,10 @@ ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS change_summary_lang tex
 -- aufgefuellt (Entwurf von vor dieser Spalte). Gesetzt nur von agent.fn_advisor_save_section und agent.fn_advisor_fill_draft.
 ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS base_plan_id int REFERENCES agent.advisor_plans(id) ON DELETE SET NULL;
 
+-- Ganzer Durchgang eines neuen Entwurfs zu einem gueltigen Plan, nur auf ausdruecklichen Wunsch des Nutzers; sonst gilt der Entwurf als
+-- kleine Aenderung (core.fn_advisor_progress, Phase change). Gesetzt nur von agent.fn_prompt_answer_topic.
+ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS full_review boolean NOT NULL DEFAULT FALSE;
+
 -- Gesamtcheck vor dem Veroeffentlichen (Provenienz der Version, Ausnahme (c)): die Funde, die der Berater mit dem Nutzer
 -- geklaert hat, je {text, outcome resolved|deferred|accepted}, und die Zahl der Durchgaenge. Beide gesetzt oder beide NULL
 -- (NULL = Version ohne Gesamtcheck). Gesetzt nur von agent.fn_advisor_publish_plan, die auch die

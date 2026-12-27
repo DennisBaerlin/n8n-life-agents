@@ -26,7 +26,7 @@ LANGUAGE sql VOLATILE
 SET search_path = pg_catalog, pg_temp
 AS $$
     UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp()
-     WHERE id = (p->'prompt'->>'id')::bigint AND status = 'open';
+     WHERE id = (p->'prompt'->>'id')::bigint AND status IN ('open', 'queued');
 $$;
 REVOKE ALL ON FUNCTION finance.fn_price_up_close_prompt(jsonb) FROM public;
 CREATE OR REPLACE FUNCTION finance.fn_prompt_answer_price_up(p jsonb)

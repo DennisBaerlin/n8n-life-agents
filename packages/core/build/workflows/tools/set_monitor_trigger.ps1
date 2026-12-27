@@ -26,7 +26,7 @@ function Build-SetMonitorTrigger {
 
     # Resolve + aktuelle Trigger-Config (fuer Probe-Entscheidung + Validierungs-Defaults)
     $resolve = Build-Pg 'Resolve trigger' @(360, 0) `
-        "=SELECT r.id, r.hit_count, r.candidates::text AS candidates, t.trigger_type, t.acquisition_method, t.acquisition_spec::text AS spec, t.expected_unit AS cur_unit, t.min_plausible AS cur_min, t.max_plausible AS cur_max, t.max_jump_pct AS cur_jump, t.last_value AS cur_last, t.status AS cur_status, CASE WHEN NULLIF((`$1::jsonb)->>'due_date', '') IS NOT NULL THEN agent.fn_resolve_monitor_due((`$1::jsonb)->>'due_date') END AS due_chk, agent.fn_resolve_monitor_due(NULLIF((`$1::jsonb)->>'due_date', ''))->>'due_date' AS due_resolved FROM agent.fn_resolve_monitor_trigger((`$1::jsonb)->>'label', (`$1::jsonb)->>'domain', false) AS r LEFT JOIN agent.monitor_triggers t ON t.id = r.id;" `
+        "=SELECT r.id, r.hit_count, r.candidates::text AS candidates, t.trigger_type, t.acquisition_method, t.acquisition_spec::text AS spec, t.expected_unit AS cur_unit, t.comparator AS cur_comparator, trim_scale(t.threshold_value)::text AS cur_threshold, t.min_plausible AS cur_min, t.max_plausible AS cur_max, t.max_jump_pct AS cur_jump, t.last_value AS cur_last, t.status AS cur_status, CASE WHEN NULLIF((`$1::jsonb)->>'due_date', '') IS NOT NULL THEN agent.fn_resolve_monitor_due((`$1::jsonb)->>'due_date') END AS due_chk, agent.fn_resolve_monitor_due(NULLIF((`$1::jsonb)->>'due_date', ''))->>'due_date' AS due_resolved FROM agent.fn_resolve_monitor_trigger((`$1::jsonb)->>'label', (`$1::jsonb)->>'domain', false) AS r LEFT JOIN agent.monitor_triggers t ON t.id = r.id;" `
         ([ordered]@{
             label    = '$(''Start'').item.json.label'
             domain   = '$(''Resolve domain'').item.json.domain'
@@ -102,8 +102,10 @@ function Build-SetMonitorTrigger {
               status: { kind: 'enum', enum: 'core.enum.trigger_status', value: r.cur_status } } });
   const add = (cond, line) => { if (cond) L.push(line); };
   add(s.new_label, { label: 'core.label.new_label', kind: 'text', value: s.new_label });
-  add(s.comparator, { label: 'core.label.comparison', kind: 'text', value: (s.comparator === 'lte' ? '<=' : '>=') });
-  add(s.threshold_value, { label: 'core.label.new_threshold', kind: 'text', value: s.threshold_value });
+  // Die ganze Bedingung, auch wenn sich nur Richtung oder Zahl aendert: eine halbe („hoechstens“ ohne Betrag) versteht niemand
+  add(s.comparator || s.threshold_value, { label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_threshold',
+    params: { op: { kind: 'enum', enum: 'core.enum.comparator', value: ((s.comparator || r.cur_comparator) === 'lte' ? 'lte' : 'gte') },
+              value: s.threshold_value || r.cur_threshold, unit: unit(s.expected_unit || r.cur_unit) } });
   add(s.drawdown_pct, { label: 'core.label.new_drawdown', kind: 'tpl', value: 'core.tpl.percent', params: { pct: s.drawdown_pct } });
   add(s.due_date, { label: 'core.label.new_due', kind: 'date', value: $('Resolve trigger').item.json.due_resolved || s.due_date });
   add(s.warn_days_before, { label: 'core.label.warn_before', kind: 'tpl', value: 'core.tpl.days', params: { days: s.warn_days_before } });

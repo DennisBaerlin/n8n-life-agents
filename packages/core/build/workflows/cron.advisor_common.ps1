@@ -50,9 +50,11 @@ pids AS (
 # Geteilter Rahmen der Berater-Crons (Fusszeile, Abschalten-Knopf, Prompt-Label der Sprache), eine Adresse fuer
 # drift_check + review. Keys fuer die Eval-Query ($AdvisorChromeKeys); das JS setzt im Build-Code U (uiRender) und
 # ui (Text-Buendel aus core.fn_ui_texts_for) voraus und definiert `chrome`.
+# Der Quartals-Bericht schaltet nur sich selbst ab: eigene Texte (-Suffix '_report'), sonst nennt sein Knopf den anderen Schalter.
 $script:AdvisorChromeKeys = @('core.advisor.footer_off', 'core.advisor.btn_off')
-function Get-AdvisorChromeJs {
-    "const chrome = { footer: U.t('core.advisor.footer_off'), btn_off: U.t('core.advisor.btn_off'),`n" +
+$script:AdvisorReportChromeKeys = @('core.advisor.footer_off_report', 'core.advisor.btn_off_report')
+function Get-AdvisorChromeJs([string]$Suffix = '') {
+    "const chrome = { footer: U.t('core.advisor.footer_off$Suffix'), btn_off: U.t('core.advisor.btn_off$Suffix'),`n" +
     "  language_label: ui.language_label || 'en' };`n"
 }
 
@@ -125,7 +127,7 @@ function New-AdvisorCron {
 
     # Escape an (Helper-Default): der Phrase-Prompt erzwingt Plain Text, aber Modell-Output ist keine
     # Garantie — ein ungepaartes _/*/[ haette den Send gecrasht ("can't parse entities").
-    # Abschalten-Knopf core.advisor.btn_off (callback_data cron_off:<ScheduleKey>) -> der Owner schaltet
+    # Abschalten-Knopf core.advisor.btn_off bzw. btn_off_report (callback_data cron_off:<ScheduleKey>) -> der Owner schaltet
     # diesen Waechter-Cron mit einem Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable). Fusszeile
     # nennt das. Re-Aktivieren per /reminders. Reitet nur auf echten
     # Nudges mit (Send feuert nur bei report=true). ScheduleKey = drift_check|plan_review (whitelisted).
@@ -167,7 +169,7 @@ return (Array.isArray(list) ? list : []).filter((p) => p && p.chat_id && p.promp
         $split = [ordered]@{ parameters = [ordered]@{ jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                              position = @(-220, -260); id = (New-Id); name = 'Split alert prompts' }
         $sendQ = Build-CallWorkflow 'Send alert prompt' @(0, -260) (Get-RequiredWorkflowId 'core.sub_send_chat_prompt' 'New-AdvisorCron') 'core.sub_send_chat_prompt' ([ordered]@{
-            chat_id = '={{ $json.chat_id }}'; replied = 'false'; run_started_at = ''; send_next = 'true'; note_text = ''; choice_json = ''; agent = '' }) -Mode each
+            chat_id = '={{ $json.chat_id }}'; replied = 'false'; run_started_at = ''; send_next = 'true'; note_text = ''; choice_json = ''; agent = ''; asked = '' }) -Mode each
         $sendQ['onError'] = 'continueRegularOutput'
         $ifSent = Build-If 'Alert prompt sent?' @(220, -260) "={{ `$json.sent === true && String(`$json.prompt_id || '') === String(`$('Split alert prompts').item.json.prompt_id) }}" 'true' 'equals' 'boolean'
         $noteQ = Build-Pg 'Note alert prompt' @(440, -260) `

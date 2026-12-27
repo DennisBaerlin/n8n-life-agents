@@ -34,7 +34,7 @@ function Build-ReconcileAccountsBatch {
         # Wie die Einzel-Karte (tool_reconcile_account): je Konto ein Hinweis, wenn der Abgleich offene regelmaessige
         # Vorkommen <= Stichtag-10 als erledigt markiert (skip_count aus fn_reconcile_open_due, dieselbe Menge wie der Write).
         ".concat(`$('Preview reconcile').item.json.rows.filter(r => Number(r.skip_count) > 0).map(r => ({ kind: 'note', " +
-        "value: 'finance.note.reconcile_closes_due_account', params: { name: r.label || r.name, n: r.skip_count, date: { kind: 'date', value: r.skip_until } } })))"
+        "value: 'finance.note.reconcile_closes_due_account', params: { name: r.label || r.name, names: r.skip_names, date: { kind: 'date', value: r.skip_until } } })))"
     # Der Probelauf laeuft nach der Read-only-Vorschau. Batch-Write ($wg.Write): re-resolved jeden Namen,
     # loopt fn_reconcile_account in einer Transaktion.
     $wg = New-FnWriteGate -Fn 'finance.fn_reconcile_accounts' -DryPos @(660, 0) -WritePos @(1980, 0) `

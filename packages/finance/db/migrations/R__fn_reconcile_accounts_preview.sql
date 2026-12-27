@@ -12,7 +12,7 @@
 --   Rueckgabe:
 --     - bei 0/>1 Treffer oder leerer Liste: { ok:false, reason, candidates? }  (Tool -> Build-ToolError)
 --     - sonst: { ok:true, n, rows:[{account_id, name, label (mit Konto-Zeichen), currency, db_balance, confirmed, diff, reconciliation_date
---       (aufgeloester Stichtag; relativ wie "yesterday" erlaubt, core.fn_resolve_input_dates), skip_count, skip_until}] }
+--       (aufgeloester Stichtag; relativ wie "yesterday" erlaubt, core.fn_resolve_input_dates), skip_count, skip_until, skip_names[]}] }
 --       skip_until = spaeteste Faelligkeit der Termine, die der Abgleich als erledigt markiert (null ohne)
 --       Feldnamen vs. fn_reconcile_accounts: name = account_name, db_balance = db_balance_before, confirmed =
 --       confirmed_balance, diff = difference.
@@ -95,7 +95,8 @@ BEGIN
                                    v_origin->>'value_origin', v_date),
             'skip_count', v_skip_n,
             -- spaetester Termin dieser Menge -> die Karte nennt ein Datum statt "10 Tage vor"
-            'skip_until', v_skip_until));
+            'skip_until', v_skip_until,
+            'skip_names', finance.fn_reconcile_open_due_names(v_id, v_date)));
     END LOOP;
     IF jsonb_array_length(v_missing) > 0 THEN RETURN finance.fn_unstated_values(v_missing); END IF;
 

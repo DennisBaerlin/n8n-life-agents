@@ -25,8 +25,9 @@ function Build-EstateSetCase {
     # Nicht genannte Felder zeigen "unveraendert"; die Merkmale erscheinen als Liste lesbarer Enum-Werte.
     $S = "`$('Start').item.json"
     $flagKeys = "['tenant','employed','pension_relevant','has_will','no_poa','abroad_or_work_accident']"
-    # Merkmal-Liste je Aussage (true/false/register) als lesbare Enums; leer -> Zeile entfaellt (-OmitEmpty).
-    $flagList = "$flagKeys.filter(k => String($S[k] || '').toLowerCase() === '{0}').map(k => ({{ kind: 'enum', value: k, enum: 'estate.enum.case_flag' }}))"
+    # Merkmal-Liste je Aussage (true/false/register) als lesbare Enums; leer -> Zeile entfaellt (-OmitEmpty). register nennt die Frage
+    # (case_flag_open, "ob es ein Testament gibt"): die Aussage "Testament vorhanden" laese sich dort wie das Ergebnis.
+    $flagList = "$flagKeys.filter(k => String($S[k] || '').toLowerCase() === '{0}').map(k => ({{ kind: 'enum', value: k, enum: '{1}' }}))"
     $D = "`$('Dry run').item.json.r"   # Probelauf-Ergebnis: effective.knowledge_date = das von der DB aufgeloeste Datum
     # estate.fn_set_case laeuft als Probelauf vor der Karte; derselbe Param-Satz geht nach dem Gate in den echten Write.
     $wg = New-FnWriteGate -Fn 'estate.fn_set_case' -DryPos @(220, 0) -WritePos @(1540, 0) `
@@ -36,12 +37,10 @@ function Build-EstateSetCase {
     $summary = New-HitlSummary -Kind change -Pos @(880, 0) -Title 'estate.hitl.set_case' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.case_no'            "$S.case_id")
         (New-HitlLine 'estate.label.new_knowledge_date' "$D.effective && $D.effective.knowledge_date" -Kind date -If "$S.knowledge_date")
-        (New-HitlLine 'estate.label.new_knowledge_date' "'estate.value.unchanged'" -Kind key -If "!$S.knowledge_date")
         (New-HitlLine 'estate.label.new_state'          "$S.bundesland" -Kind enum -Enum 'estate.enum.state' -If "$S.bundesland")
-        (New-HitlLine 'estate.label.new_state'          "'estate.value.unchanged'" -Kind key -If "!$S.bundesland")
-        (New-HitlLine 'estate.label.flags_apply'         ($flagList -f 'true') -Kind list -OmitEmpty)
-        (New-HitlLine 'estate.label.flags_not_apply'     ($flagList -f 'false') -Kind list -OmitEmpty)
-        (New-HitlLine 'estate.label.flags_from_register' ($flagList -f 'register') -Kind list -OmitEmpty)
+        (New-HitlLine 'estate.label.flags_apply'         ($flagList -f 'true', 'estate.enum.case_flag') -Kind list -OmitEmpty)
+        (New-HitlLine 'estate.label.flags_not_apply'     ($flagList -f 'false', 'estate.enum.case_flag') -Kind list -OmitEmpty)
+        (New-HitlLine 'estate.label.flags_from_register' ($flagList -f 'register', 'estate.enum.case_flag_open') -Kind list -OmitEmpty)
     )
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1100, 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })

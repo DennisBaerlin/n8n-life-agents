@@ -6,7 +6,7 @@
 //   Kopf: kleine Zeile = Aktion (Titel), gross = Wert der Zeile mit object:true, sonst der ersten Namens-Zeile; ohne Namen die Aktion.
 //   Unter einer Ueberschrift zaehlt kein Name: Sammel-Karten haben je Block einen, keiner davon steht fuer die ganze Karte.
 //   headline:true macht eine Zeile zur grossen Zahl, before (typisierter Wert) zur grauen Zeile darunter. Jede andere Zeile wird Feld.
-//   label_params fuellt Platzhalter im Etikett einer Zeile oder Ueberschrift.
+//   label_params fuellt Platzhalter im Etikett einer Zeile oder Ueberschrift. detail:true = Einzelheit, steht nur in der Text-Fassung.
 //   Stufen fuer zu hohe Karten: ein Bild, kompakt, 2 bis maxImages Bilder; passt keine, sendet das Gate die Text-Fassung.
 //   Nie kuerzen: was der Maler nicht annimmt (Fliesstext, Wert ueber 200 Zeichen = LIMITS.fieldChars in server.mjs) oder als
 //   leere Stelle malt (Emoji ausserhalb der Auswahl), wird Text.
@@ -17,7 +17,7 @@ var OBJECT_NO_FIELD = ['note', 'heading', 'raw', 'body'];
 function objectPicture(S, U, opts) {
   var o = opts || {};
   if (!S || typeof S !== 'object') return { text: 'no_summary' };
-  var lines = (Array.isArray(S.lines) ? S.lines : []).filter(Boolean);
+  var lines = (Array.isArray(S.lines) ? S.lines : []).filter(function (l) { return l && l.detail !== true; });
   if (lines.some(function (l) { return l.kind === 'body' && !U.isEmpty(l.value); })) return { text: 'body' };
   var up = function (s) { try { return String(s).toLocaleUpperCase(U.loc); } catch (e) { return String(s).toUpperCase(); } };
   var label = function (l) {

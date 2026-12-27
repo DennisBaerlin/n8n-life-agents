@@ -337,8 +337,10 @@ function Get-AgentRouting($Manifests) {
 # Schleife (return direct) kennt der n8n-Agent nicht, darum entscheidet ein Knoten dahinter. Im Zweifel bleibt der Modell-Text:
 # lieber zu viel als eine verlorene Antwort. Test: scripts/dev/choices_marker_test.ps1.
 
-# Bitten, die ohne Fragezeichen eine Antwort verlangen (de/en/ko). Ein Treffer zu viel laesst nur den Modell-Text stehen.
-$script:AskWordPattern = '[?？]|erkl[aä]r|sag\S*\s+(?:mir|uns|bitte)|zeig|nenn|verrat|wie\s*viel|warum|wieso|weshalb|wof[uü]r|welche|wann\s|reicht|\b(?:explain|tell|show|how|why|what|when|which|let me know)\b|알려|얼마|설명|보여|말해|궁금|왜|뭐|무엇|언제|어떻게|어때|까요?\s*$'
+# Fragen und Bitten ohne Fragezeichen (de/en/ko), absichtlich breit: Ein Treffer zu viel laesst nur den Modell-Text stehen.
+$script:AskWordPattern = '[?？]|erkl[aä]r|warum|wie[sv]|wof[uü]r|woher|wohin|interess|gr[uü]nd|verrat|(?<![a-zäöüß])(?:was|wie(?! (?:besprochen|vereinbart|gesagt|bisher|immer))|ob|wer|wem|wen|wo|wann|welche[mnrs]?|sag\S*|schreib\S*|zeig\S*|nenn\S*|gib|kannst|k[oö]nntest|(?:darf|soll|muss|kann) (?:ich|man|das)|wei(?:ß|ss)t|frag\S*|reicht|stimmt (?:das|es|die|der|mein\S*)|explain|tell|show|give|how|why|what|when|where|which|who|whose|(?:can|could|should|would|do|does|did) (?:i|you|we|it|that|this|my)|is (?:my|it|the|there|that)|are (?:my|the|there)|let me know)(?![a-zäöüß])|알려|얼마|설명|보여|말해|궁금|왜|뭐|뭘|무엇|무슨|언제|어디|어떻게|어때|누구|몇|인지|까요?\s*$|나요\s*$|니\s*$'
+# Aufforderung des Modells an den Nutzer ohne Fragezeichen: der letzte Absatz bleibt dann stehen wie eine Rueckfrage.
+$script:RequestPattern = '[?？]|(?<![a-zäöüß])(?:schreib|sag|nenn|gib|schick|melde?|tell|write|send|let me know|give)(?![a-zäöüß])|알려|말해|보내'
 
 # JavaScript des Knotens 'Final reply'. -AllowEmpty: der Aufrufer nimmt eine leere Antwort an (empty_ok, nur Berater).
 function Get-FinalReplyJs([string]$StartNode, [switch]$AllowEmpty) {
@@ -348,7 +350,8 @@ const raw = String(a.output ?? '');
 const steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];
 const rest = Object.assign({}, a);
 delete rest.intermediateSteps;
-const done = (output) => [{ json: Object.assign(rest, { output, raw, changed: output !== raw }) }];
+// changed: diese Fassung kommt ins Gedaechtnis. Eine leere nie, die KI-Schnittstelle lehnt leere Nachrichten im Verlauf ab.
+const done = (output) => [{ json: Object.assign(rest, { output, raw, changed: !!output && output !== raw }) }];
 // Nur was der Nutzer schrieb: hinter seiner Nachricht haengt der Verteiler Systemtext an, das Abgabe-Netz stellt ihn davor.
 const said = String($('__START__').first().json.task || '').split('\n\n[System context, not written by the user')[0].split('User message (verbatim):').pop();
 if (/__ASK__/i.test(said) || __SPLIT__(raw).hand) return done(raw);
@@ -358,26 +361,36 @@ const read = (st) => {
   if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
   const j = (Array.isArray(v) ? v[0] : v) || {};
   const text = (!(st && st.errored) && j.ok !== false && !j.error && typeof j.final_reply === 'string' && j.final_reply !== 'null') ? j.final_reply.trim() : null;
-  return { tool, text };
+  // Stiller Fehlversuch, den der Berater selbst behebt; bei handoff_* muss er den Nutzer fragen (advisor_conversation.md).
+  return { tool, text, retry: j.ok === false && !/handoff_/.test(String(j.code || '') + String(j.error || '')) };
 };
 const all = steps.map(read);
 const first = all.findIndex((s) => s.text !== null);
 if (first < 0 || all.slice(first).some((s) => s.text === null)) return done(raw);
 const texts = all.slice(first).map((s) => s.text).filter(Boolean);
 // Davor zaehlt jedes Schreib-Werkzeug ohne fertigen Text: sein Ergebnis (abgelehnt, abgebrochen, unlesbar) kennt nur der Modell-Text.
-// Ausnahme: ein abgelehnter Versuch desselben Karten-Werkzeugs, den der Berater verschweigen soll.
-const before = all.slice(0, first).filter((s) => /^tool_/.test(s.tool) && (texts.length || s.tool !== all[first].tool));
+const before = all.slice(0, first).filter((s) => /^tool_(?!list_|get_)/.test(s.tool) && !(s.retry && !texts.length && s.tool === all[first].tool));
 if (before.length) return done(raw);
 if (!texts.length) return done(__EMPTY__ ? '' : raw);
-// Fertiger Satz nur statt einer zu langen Antwort (mehr als zwei Aussagesaetze, wie L2 in scripts/lib/lay_metrics.ps1).
+// Mehr Dateien geschickt als gebucht: was noch offen ist, sagt nur das Modell.
+if ((said.match(/\[attachment /g) || []).length > texts.length) return done(raw);
+if (!raw.trim()) return done(texts.join('\n'));
+// Der fertige Satz steht in der Sprache des Profils; antwortet das Modell in einer anderen, bleibt sein Text.
+const count = (s, re) => (s.match(re) || []).length;
+const lang = (s) => {
+  if (/[가-힣]/.test(s)) return 'ko';
+  const de = count(s, /\b(?:der|die|das|ist|und|auf|dem|den|ein|nicht|bis|sind)\b/gi), en = count(s, /\b(?:the|is|and|of|to|your|for|with|up|are|not)\b/gi);
+  return de > en ? 'de' : en > de ? 'en' : '';
+};
+if (lang(raw) !== lang(texts.join(' '))) return done(raw);
+const flat = (s) => s.replace(/\s+/g, ' ').trim();
 const paras = raw.trim().split(/\n\s*\n/);
-const tail = /[?？]/.test(paras[paras.length - 1]) ? paras.pop() : '';
+const last = paras.length > 1 ? paras[paras.length - 1] : '';
+const tail = /__REQUEST__/i.test(last) && !flat(texts.join(' ')).includes(flat(last)) ? paras.pop() : '';
 if (/[?？]/.test(paras.join('\n'))) return done(raw);
-const sentences = paras.join('\n').split(/(?<=[^\d\s][.!。]|\d{4}[.!])\s+(?=[^a-zäöüß\s])|\n+/).filter((s) => s.trim()).length;
-if (sentences <= 2) return done(raw);
 return done([texts.join('\n')].concat(tail ? [tail] : []).join('\n\n'));
 '@
-    return $js.Replace('__START__', $StartNode).Replace('__ASK__', $script:AskWordPattern).Replace('__SPLIT__', $script:HandoverSplitJs).Replace('__EMPTY__', $(if ($AllowEmpty) { 'true' } else { 'false' }))
+    return $js.Replace('__START__', $StartNode).Replace('__ASK__', $script:AskWordPattern).Replace('__REQUEST__', $script:RequestPattern).Replace('__SPLIT__', $script:HandoverSplitJs).Replace('__EMPTY__', $(if ($AllowEmpty) { 'true' } else { 'false' }))
 }
 
 # Knoten hinter dem Agenten: Final reply -> (geaendert) Reply memory -> Agent reply. Reply memory setzt die gesendete Fassung ins

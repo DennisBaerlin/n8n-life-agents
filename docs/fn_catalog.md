@@ -3054,7 +3054,7 @@
 ## agent.fn_replace_memory_reply (ATOMIC WRITE — die gesendete statt der verworfenen Fassung ins Agenten-Gedaechtnis)
 - `agent.fn_replace_memory_reply(p jsonb) -> jsonb`
 - jsonb-Keys: chat_id, content, raw, table, type
-- memoryPostgresChat speichert den Modell-Text; sendet das System etwas anderes, ahmen Folge-Turns die verworfene Fassung nach oder deuten ein "ja" als Antwort auf eine Frage, die nie ankam. Nur die juengste ai-Zeile des Chats, deren Text exakt raw ist (keine fremde Zeile bei parallelen Laeufen). p: { table (Pflicht, agent.<name>_chat_memory), chat_id, raw (Modell-Text), content (gesendet, darf leer sein) } Rueckgabe: {ok:true, updated}; Tabelle fehlt oder heisst anders, raw/chat_id leer, content fehlt = no-op. Idempotent. Tests: tests/db/core/test_fn_replace_memory_reply.sql
+- memoryPostgresChat speichert den Modell-Text; sendet das System etwas anderes, ahmen Folge-Turns die verworfene Fassung nach oder deuten ein "ja" als Antwort auf eine Frage, die nie ankam. Nur die juengste ai-Zeile des Chats, deren Text exakt raw ist (keine fremde Zeile bei parallelen Laeufen). p: { table (Pflicht, agent.<name>_chat_memory), chat_id, raw (Modell-Text), content (gesendet) } Rueckgabe: {ok:true, updated}; Tabelle fehlt oder heisst anders, raw/chat_id leer, content fehlt oder leer = no-op (eine leere Nachricht im Verlauf lehnt die KI-Schnittstelle ab). Idempotent. Tests: tests/db/core/test_fn_replace_memory_reply.sql
 
 ## finance.fn_replace_takeover_apply (INTERNER WRITE-BAUSTEIN, kein Tool) -- Uebernahme-Gruppen durch datierte Lots ersetzen
 - `finance.fn_replace_takeover_apply(p_holding int, p_settle int, p_lots jsonb, p_old_group_ids uuid[], p_label text) -> jsonb`

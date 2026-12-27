@@ -326,7 +326,7 @@
         "expect_agent": "finance",
         "expect_cards": 1,
         "expect_texts": [
-          "Bis auf die Buchungen von heute",
+          "nur die Buchungen von heute",
           "auf dem neuesten Stand"
         ],
         "forbid_texts": [
@@ -338,7 +338,7 @@
             "equals": "970.00"
           },
           {
-            "sql": "SELECT (message->>'content' LIKE 'Bis auf die Buchungen von heute%')::text FROM agent.finance_chat_memory WHERE session_id = '880055071' AND message->>'type' = 'ai' ORDER BY id DESC LIMIT 1;",
+            "sql": "SELECT (message->>'content' LIKE '%nur die Buchungen von heute%')::text FROM agent.finance_chat_memory WHERE session_id = '880055071' AND message->>'type' = 'ai' ORDER BY id DESC LIMIT 1;",
             "equals": "true"
           }
         ]

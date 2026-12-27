@@ -74,6 +74,8 @@ function Step([string]$Tool, $Json, [switch]$Errored) {
 $card   = Step 'tool_propose_plan_topics' @{ ok = $true; cards = 1; final_reply = '' }
 $noCard = Step 'tool_propose_plan_topics' @{ ok = $true; cards = 0; next = 'say it'; final_reply = $null }
 $reject = Step 'tool_propose_plan_topics' @{ ok = $false; error = 'Not proposed (content_too_long)' }
+$later  = Step 'tool_propose_plan_topics' @{ ok = $true; cards = 1; deferred_entries = @('x'); final_reply = $null }
+$choice = Step 'tool_propose_plan_topics' @{ ok = $false; error = 'Not proposed (handoff_choice_needed, topic 1): Options: a | b' }
 $read   = Step 'postgres_select' @{ balance = 970 }
 $sayA   = 'Girokonto ist auf dem neuesten Stand.'
 $sayB   = 'Sparkonto ist auf dem neuesten Stand.'
@@ -95,6 +97,13 @@ $cases = @(
     ,@('Karte + Ankuendigung: nur die Karte', $wish, 'Ich habe die Regel vorbereitet. Sie gilt erst nach deinem Ja.', @($read, $card), '', $true)
     ,@('Karte + leere Antwort bleibt leer', $wish, '', @($card), '', $true)
     ,@('abgelehnter Versuch desselben Werkzeugs davor zaehlt nicht', $wish, 'Ist vorbereitet.', @($reject, $card), '', $true)
+    ,@('davor ein Vorschlag mit zurueckgestelltem Eintrag: Text bleibt', $wish, 'Ein Eintrag geht noch nicht.', @($later, $card), 'Ein Eintrag geht noch nicht.', $true)
+    ,@('davor eine Ablehnung, zu der der Berater fragen muss: Text bleibt', $wish, 'Ab wann soll es gelten?', @($choice, $card), 'Ab wann soll es gelten?', $true)
+    ,@('davor nur eine Liste gelesen: nur die Karte', $wish, 'Ist vorbereitet.', @((Step 'tool_list_monitor_triggers' @{ items = @() }), $card), '', $true)
+    ,@('Frage ohne Fragezeichen: wie hoch', 'Nimm die Regel auf und wie hoch ist gerade mein Notgroschen', 'Er liegt bei 3.000 €.', @($card), 'Er liegt bei 3.000 €.', $true)
+    ,@('Bitte ohne Fragezeichen: sag kurz was', 'Nimm die Regel auf und sag kurz was das bringt', 'Es schützt dein Geld.', @($card), 'Es schützt dein Geld.', $true)
+    ,@('englische Frage ohne Fragezeichen', 'Add the rule and is my reserve enough', 'It is.', @($card), 'It is.', $true)
+    ,@('Aussage mit soll und wie besprochen ist keine Frage: nur die Karte', 'Ja, stimmt. Nimm die Regel auf, wie besprochen: Es soll immer etwas auf dem Tagesgeld bleiben', 'Ist vorbereitet.', @($card), '', $true)
     ,@('Vorschlag ohne Karte: Text bleibt', $wish, 'Die Regel steht schon im Plan.', @($noCard), 'Die Regel steht schon im Plan.', $true)
     ,@('letzter Versuch abgelehnt: Text bleibt', $wish, 'Das ging nicht.', @($card, $reject), 'Das ging nicht.', $true)
     ,@('Nutzer fragt mit: Text bleibt', "$wish Was bringt mir das?", 'Es schützt dein Geld.', @($card), 'Es schützt dein Geld.', $true)
@@ -106,7 +115,13 @@ $cases = @(
     ,@('Abgabe-Netz: nur die Nutzernachricht zaehlt', "What did the other agent ask? User message (verbatim): $wish", 'Ist vorbereitet.', @($card), '', $true)
     ,@('leerer fertiger Text ist nur bei Beratern erlaubt', $wish, 'Text.', @($card), 'Text.', $false)
     ,@('Auszug: zu lang wird der fertige Satz', $file, $long, @($bookA), $sayA, $false)
-    ,@('Auszug: kurz genug bleibt', $file, $short, @($bookA), $short, $false)
+    ,@('Auszug: auch zwei kurze Saetze weichen, sonst fehlt eine Warnung', $file, $short, @($bookA), $sayA, $false)
+    ,@('Auszug: Modell schweigt, der fertige Satz kommt trotzdem', $file, '', @($bookA), $sayA, $false)
+    ,@('Auszug: der fertige Satz mit Bitte im letzten Absatz kommt nicht doppelt', $file, "Verbucht.`n`n$sayA", @($bookA), $sayA, $false)
+    ,@('Auszug: Bitte ohne Fragezeichen im eigenen Absatz bleibt', $file, "$long`n`nSchreib mir kurz, ob die Abbuchung ein neuer Vertrag ist.", @($bookA), "$sayA`n`nSchreib mir kurz, ob die Abbuchung ein neuer Vertrag ist.", $false)
+    ,@('Auszug: Antwort in anderer Sprache als das Profil bleibt', 'Here is my bank export, the app says 960 euros. [attachment file_id=abc type=document]', 'The account is up to date. The file is booked. Only the bookings of today are missing.', @($bookA), 'The account is up to date. The file is booked. Only the bookings of today are missing.', $false)
+    ,@('zwei Dateien, eine gebucht: Text bleibt', "$file [attachment file_id=def type=document]", $long, @($bookA), $long, $false)
+    ,@('nach dem Lesen mit tool_get_: fertiger Satz', $file, $long, @((Step 'tool_get_bank_export_facts' @{ ok = $true }), $bookA), $sayA, $false)
     ,@('Auszug: zu lang mit Rueckfrage im eigenen Absatz', $file, "$long`n`n$ask", @($read, $bookA), "$sayA`n`n$ask", $false)
     ,@('Auszug: Rueckfrage mit Knoepfen bleibt samt Knoepfen', $file, "$long`n`n$ask`nCHOICES Ja | Nein", @($bookA), "$sayA`n`n$ask`nCHOICES Ja | Nein", $false)
     ,@('Auszug: Rueckfrage im selben Absatz geht nicht verloren', $file, "$long $ask", @($bookA), "$long $ask", $false)
@@ -126,7 +141,7 @@ for (const c of T) {
   const js = c.empty ? $(ConvertTo-Json (Get-FinalReplyJs -StartNode 'S' -AllowEmpty)) : $(ConvertTo-Json (Get-FinalReplyJs -StartNode 'S'));
   const run = new Function('`$input', '`$', js);
   const got = run({ first: () => ({ json: { output: c.raw, intermediateSteps: c.steps } }) }, () => ({ first: () => ({ json: { task: c.task } }) }))[0].json;
-  const ok = got.output === c.want && got.raw === c.raw && got.changed === (c.want !== c.raw) && got.intermediateSteps === undefined;
+  const ok = got.output === c.want && got.raw === c.raw && got.changed === (c.want !== '' && c.want !== c.raw) && got.intermediateSteps === undefined;
   console.log((ok ? 'ok ' : 'FAIL ') + c.name + (ok ? '' : ' | ist ' + JSON.stringify(got) + ' soll ' + JSON.stringify(c.want)));
 }
 // unlesbare Beobachtung und fehlendes Feld output

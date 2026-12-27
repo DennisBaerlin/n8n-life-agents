@@ -11,16 +11,18 @@ INSERT INTO agent.t_reply_chat_memory (session_id, message) VALUES
 DO $$
 DECLARE
   v jsonb;
-  v_base jsonb := '{"table":"agent.t_reply_chat_memory","chat_id":"__t_rmr_1","raw":"Vorbereitet.","content":""}';
+  v_base jsonb := '{"table":"agent.t_reply_chat_memory","chat_id":"__t_rmr_1","raw":"Vorbereitet.","content":"Gesendet."}';
 BEGIN
   v := agent.fn_replace_memory_reply(v_base);
   IF (v->>'updated')::boolean IS DISTINCT FROM true
      OR (SELECT string_agg((message->>'type') || ':' || (message->>'content'), ',' ORDER BY id) FROM agent.t_reply_chat_memory WHERE session_id = '__t_rmr_1')
-        <> 'ai:Vorbereitet.,human:Vorbereitet.,ai:'
+        <> 'ai:Vorbereitet.,human:Vorbereitet.,ai:Gesendet.'
      OR (SELECT message->>'content' FROM agent.t_reply_chat_memory WHERE session_id = '__t_rmr_2') <> 'Vorbereitet.' THEN
-    RAISE EXCEPTION 'FAIL [juengste ai-Zeile, leer]: %', v; END IF;
+    RAISE EXCEPTION 'FAIL [juengste ai-Zeile]: %', v; END IF;
   v := agent.fn_replace_memory_reply(v_base || '{"raw":"anderer Text"}');
   IF (v->>'updated')::boolean THEN RAISE EXCEPTION 'FAIL [fremder Text]: %', v; END IF;
+  v := agent.fn_replace_memory_reply(v_base || '{"content":""}');
+  IF (v->>'updated')::boolean THEN RAISE EXCEPTION 'FAIL [leere Nachricht]: %', v; END IF;
   v := agent.fn_replace_memory_reply(v_base - 'content');
   IF (v->>'updated')::boolean THEN RAISE EXCEPTION 'FAIL [content fehlt]: %', v; END IF;
   v := agent.fn_replace_memory_reply(v_base || '{"table":"agent.gibt_es_nicht_chat_memory"}');

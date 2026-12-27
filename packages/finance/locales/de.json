@@ -1215,7 +1215,7 @@
   "finance.label.statement_rest_pending": "darin noch unterwegs (gleicht sich mit der nächsten Datei aus)",
   "finance.label.statement_rest_out": "darin Einkäufe und andere Ausgaben",
   "finance.label.statement_rest_in": "darin Eingänge, die ich nicht zuordnen kann",
-  "finance.label.statement_after_period": "davon nach dem Zeitraum gebucht (zählt im nächsten Monats-Check)",
+  "finance.label.statement_after_period": "Buchungen von heute (kommen mit der nächsten Datei)",
   "finance.label.statement_unexplained_out": "Ungeklärter Abgang (als eine Summe)",
   "finance.note.statement_export_gap_unexplained": "{amount} kann ich mit der Datei nicht erklären, Alltagsausgaben sind es nicht. Oft steckt es schon im Startbetrag oder ist bei der Bank noch nicht gebucht.",
   "finance.note.statement_transfer_in_opening": "Die Überweisung von {amount} mit „{account}“ steckt dort schon im Startbetrag. Gebucht wird sie nur hier, „{account}“ bleibt, wie es ist.",

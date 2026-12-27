@@ -137,7 +137,7 @@
             {
               "id": "d2085caa-8933-56a5-99df-4f1dec496c1e",
               "name": "next",
-              "value": "={{ $json.r.next || '' }}",
+              "value": "={{ $json.r.next || ($json.r.cards > 0 && !($json.r.deferred_entries || []).length ? 'The card is in the chat and says everything. End now with an empty reply: no announcement, no summary.' : '') }}",
               "type": "string"
             }
           ]

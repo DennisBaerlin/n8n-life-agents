@@ -1215,7 +1215,7 @@
   "finance.label.statement_rest_pending": "of which still on its way (evens out with the next file)",
   "finance.label.statement_rest_out": "of which shopping and other spending",
   "finance.label.statement_rest_in": "of which incoming money I cannot assign",
-  "finance.label.statement_after_period": "of which booked after the period (counts in the next monthly check)",
+  "finance.label.statement_after_period": "Today’s bookings (come with the next file)",
   "finance.label.statement_unexplained_out": "Unexplained outflow (as one total)",
   "finance.note.statement_export_gap_unexplained": "I cannot explain {amount} from the file; it is not everyday spending. Often it is already in the starting balance or not yet booked at the bank.",
   "finance.note.statement_transfer_in_opening": "The transfer of {amount} with “{account}” is already in its starting balance. It is booked here only; “{account}” stays as it is.",

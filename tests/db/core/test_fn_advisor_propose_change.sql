@@ -83,7 +83,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [2 Karte nennt Eintrag und offenen Punkt]: %', pg_temp.keys((r->'prompt_ids'->>0)::bigint); END IF;
   v_id := (pg_temp.nxt()->>'prompt_id')::bigint;
   IF v_id IS DISTINCT FROM (r->'prompt_ids'->>0)::bigint THEN RAISE EXCEPTION 'FAIL [2 Frage kommt]: %', v_id; END IF;
-  IF (SELECT card::text FROM agent.chat_prompts WHERE id = v_id) NOT LIKE '%Sonst kostet es Zinsen.%' THEN RAISE EXCEPTION 'FAIL [2 Warum fehlt]'; END IF;
+  IF (SELECT card::text FROM agent.chat_prompts WHERE id = v_id) LIKE '%Sonst kostet es Zinsen.%' THEN RAISE EXCEPTION 'FAIL [2 Hintergrund gehoert ins Plan-Dokument, nicht auf die Frage]'; END IF;
   -- abgelehnte Angaben (Tag vorbei): nichts gespeichert, die alte Frage bleibt mit ihrem Entwurf stehen
   r := pg_temp.prop('goals_triggers', '[{"topic":"Haus","content":"Eigenkapital bald."}]', jsonb_build_object('reminders',
          jsonb_build_array(jsonb_build_object('label','Haus','remind_on',(current_date - 3)::text))::text));

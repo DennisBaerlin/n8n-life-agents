@@ -10,8 +10,9 @@
 --     (agent.fn_advisor_change_params); sie liegen im payload (params) und gelten beim Tipp. Vorher laeuft
 --     die Veroeffentlichung als Probelauf: ihre Ablehnung kommt unveraendert zurueck, es entsteht keine Frage.
 --   Karte: Kopf, ein Satz (ein Thema fertig | faellt weg | n Aenderungen mit Liste; keiner, wenn nur ein Eintrag neu ist), Erinnerungen
---     und bewusst offene Funde des Probelaufs, die im Entwurf vereinbarten und die wegfallenden Eintraege, offene Punkte der geaenderten Themen, Wortlaut und
---     Warum neuer und geaenderter Themen zum Aufklappen (nur solange die Karte in eine Nachricht passt), die Frage.
+--     und bewusst offene Funde des Probelaufs, die im Entwurf vereinbarten und die wegfallenden Eintraege, offene Punkte der geaenderten Themen, Wortlaut
+--     neuer und geaenderter Themen zum Aufklappen (nur solange die Karte in eine Nachricht passt; der Hintergrund why steht nur im
+--     Plan-Dokument, der Grund gehoert schon in den Wortlaut), die Frage.
 --     Knoepfe apply / note / discard. Eine fruehere Frage zum selben Entwurf und offene Antwort-Knoepfe des Beraters werden ersetzt.
 --   Rueckgabe {ok:true, handled:false} | {ok:true, handled:true, prompt_id, complete (false = nicht jeder geaenderte Wortlaut steht auf der Karte)} | {ok:false, code, reason, …}; codes: topic_card_open (eine
 --     Themen-Karte wartet noch) und alle von agent.fn_advisor_publish_plan.
@@ -136,8 +137,7 @@ BEGIN
                    UNION ALL
                    SELECT sec.key, 0, sec.sec, sec.lbl, sec.lbl FROM sec WHERE sec.topics = '[]'::jsonb AND v_names ? sec.lbl)
     SELECT (SELECT jsonb_agg(jsonb_build_object('kind', 'expand', 'title_key', 'core.prompt.change_details', 'params', jsonb_build_object('topic', s.title),
-                                 'text', concat_ws(E'\n', s.t->>'content',
-                                     core.fn_ui_text('core.prompt.topic_why', v_lang) || ' ' || NULLIF(btrim(COALESCE(s.t->>'why', '')), ''))) ORDER BY s.key, s.i)
+                                 'text', s.t->>'content') ORDER BY s.key, s.i)
               FROM shown s WHERE btrim(COALESCE(s.t->>'content', '')) <> ''),
            (SELECT jsonb_agg(jsonb_build_object('kind', 'text', 'key', 'core.prompt.topic_open_point', 'params', jsonb_build_object('text', o->>'text')) ORDER BY s.key, s.i, n)
               FROM shown s, jsonb_array_elements(CASE WHEN jsonb_typeof(s.t->'open_points') = 'array' THEN s.t->'open_points' ELSE '[]'::jsonb END) WITH ORDINALITY AS y(o, n)

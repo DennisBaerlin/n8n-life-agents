@@ -204,7 +204,7 @@ BEGIN
     v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
     IF (v_app->>'ok')::boolean IS DISTINCT FROM true OR (v_app->>'drift_amount')::numeric <> 0
        OR (v_app->>'balance_after')::numeric <> 1435
-       OR v_app->>'tell_user' IS DISTINCT FROM 'Done, ' || (v_prep->>'account_label') || ' is up to date.'
+       OR v_app->>'tell_user' IS DISTINCT FROM (v_prep->>'account_label') || ' is up to date.'
        OR finance.fn_get_balance_as_of(v_acct, T - 20) <> 1000
        OR (SELECT export_gap FROM finance.bank_statements WHERE id = (v_app->>'statement_id')::int) IS DISTINCT FROM -25.00 THEN
         RAISE EXCEPTION 'FAIL [B12 apply: bestaetigter Stand am Schnitt bleibt 1000, export_gap -25 gespeichert]: %', v_app;

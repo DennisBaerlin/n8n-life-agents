@@ -3,7 +3,9 @@
 --   Setzt neuen Stand, erkannte Zahlungen, Kaeufe/Verkaeufe, den Rest als eine Summe und den ungeklaerten Teil voran und markiert
 --   in der vollen Karte dahinter Routine mit detail:true. Das Bild laesst detail-Zeilen weg (object_picture.js), die Text-Fassung
 --   (Knopf "Details zeigen") zeigt alles. Eine unbekannte Zeile bleibt sichtbar: Ausnahmen duerfen nie still verschwinden.
---   Eingabe: p_card = volle Kartenzeilen; p = {currency, balance (typisierter Wert), matched[], trades[], rest, on_the_way, open}.
+--   Eingabe: p_card = volle Kartenzeilen; p = {currency, balance (typisierter Wert: der Stand, der danach gespeichert ist), after (Buchungen von heute,
+--   die erst die naechste Datei bringt; 0, wenn im System von heute schon etwas steht: dann fehlt nichts oder nicht genau das),
+--   owner (Stand der App dazu), matched[], trades[], rest, on_the_way, open}.
 --   Rueckgabe: jsonb-Array der Kartenzeilen. Tests: tests/db/finance/test_fn_statement_card_focus.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_card_focus(p_card jsonb, p jsonb)
@@ -73,6 +75,10 @@ BEGIN
                     || '{"label":"finance.label.statement_everything_else"}'::jsonb) ELSE '[]'::jsonb END
         || CASE WHEN (p->>'on_the_way')::numeric <> 0 THEN jsonb_build_array(core.fn_ui_money((p->>'on_the_way')::numeric, v_cur, true)
                     || '{"label":"finance.label.statement_on_the_way"}'::jsonb) ELSE '[]'::jsonb END
+        -- sonst wundert sich, wer in der App schon den Stand von heute sieht; zuletzt, sonst wirken die Betraege darueber, als gingen sie davon noch ab
+        || CASE WHEN (p->>'after')::numeric <> 0 THEN jsonb_build_array(core.fn_ui_money((p->>'after')::numeric, v_cur, true)
+                    || '{"label":"finance.label.statement_after_period"}'::jsonb,
+                    core.fn_ui_money((p->>'owner')::numeric, v_cur) || '{"label":"finance.label.statement_owner_balance"}'::jsonb) ELSE '[]'::jsonb END
         || CASE WHEN v_open <> 0 THEN jsonb_build_array(
                     core.fn_ui_money(v_open, v_cur, true) || jsonb_build_object('label', CASE WHEN v_rest <> 0 AND v_rest <> v_open THEN 'finance.label.statement_open_part' ELSE 'finance.label.statement_open' END),
                     jsonb_build_object('kind', 'note', 'value', CASE WHEN v_open > 0 THEN 'finance.note.statement_open_in' ELSE 'finance.note.statement_open_out' END,

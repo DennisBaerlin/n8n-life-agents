@@ -1215,7 +1215,7 @@
   "finance.label.statement_rest_pending": "그중 아직 처리 중 (다음 파일에서 맞춰짐)",
   "finance.label.statement_rest_out": "그중 장보기와 기타 지출",
   "finance.label.statement_rest_in": "그중 분류할 수 없는 입금",
-  "finance.label.statement_after_period": "그중 기간 이후 기록분 (다음 월간 점검에 포함)",
+  "finance.label.statement_after_period": "오늘 거래 (다음 파일로 반영돼요)",
   "finance.label.statement_unexplained_out": "설명되지 않은 출금 (합계 하나로)",
   "finance.note.statement_export_gap_unexplained": "파일로는 {amount}를 설명할 수 없고 일상 지출도 아니에요. 대개 이미 시작 잔액에 포함되었거나 은행에 아직 기록되지 않은 경우예요.",
   "finance.note.statement_transfer_in_opening": "“{account}”와의 이체 {amount}는 그 계좌의 시작 잔액에 이미 포함돼 있어요. 여기에만 기록되고 “{account}”는 그대로예요.",

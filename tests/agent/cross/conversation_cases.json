@@ -413,7 +413,7 @@
         "stop_on_fail": true,
         "expect_cards": 0,
         "expect_texts": [
-          "Soll das ab jetzt in deinem Finanzplan gelten?",
+          "Soll ich deinen Finanzplan so ändern?",
           "sonst ändert sich nichts"
         ],
         "forbid_texts": [
@@ -439,7 +439,7 @@
         "timeout_s": 240,
         "expect_cards": 0,
         "expect_texts": [
-          "Soll das ab jetzt in deinem Finanzplan gelten?"
+          "Soll ich deinen Finanzplan so ändern?"
         ],
         "forbid_texts": [
           "Teil 1 von"
@@ -475,7 +475,7 @@
         "timeout_s": 240,
         "expect_cards": 0,
         "expect_texts": [
-          "Soll das ab jetzt in deinem Finanzplan gelten?"
+          "Soll ich deinen Finanzplan so ändern?"
         ],
         "forbid_texts": [
           "Teil 1 von"

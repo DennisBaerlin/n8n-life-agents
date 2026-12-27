@@ -304,7 +304,7 @@ BEGIN
         IF v_owner IS NULL OR (p ? 'user_message' AND NOT finance.fn_stated_amount(v_owner, p->>'user_message')) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'closing_balance_required', 'account_name', v_acct.name, 'account_label', v_label,
                 'reason', CASE WHEN v_owner IS NULL THEN 'The export has no balance' ELSE 'The balance is not in the current message (one from an earlier message or in words does not count)' END
-                       || ' - ask the user for the current balance of "' || v_label || '" exactly as the bank app shows it right now, in digits, then call again.');
+                       || ' - ask the user for the current balance of "' || v_label || '" exactly as the bank app shows it right now, in digits, then call again. Ask only that, never explain why an earlier amount does not count.');
         END IF;
         v_ps  := LEAST(v_cut + 1, v_pe);
         SELECT * INTO v_prev FROM finance.bank_statements
@@ -1443,7 +1443,7 @@ BEGIN
     -- Beginnt die Datei zu spaet, nennt schon die Warnung die Luecke; was darueber hinaus offen ist, steht eigens da
     v_card := finance.fn_statement_card_focus(v_card, jsonb_build_object('currency', v_acct.currency, 'matched', v_to_book, 'trades', v_trades,
         'rest', round(v_lump, 2), 'on_the_way', round(v_on_way, 2), 'open', round(v_open_diff - CASE WHEN v_starts_late THEN v_export_gap ELSE 0 END, 2),
-        'balance', CASE WHEN v_file AND NOT v_printed_file THEN core.fn_ui_money(v_owner, v_acct.currency) ELSE core.fn_ui_tpl('finance.tpl.statement_balance_on', jsonb_build_object('amount', core.fn_ui_money(v_close, v_acct.currency), 'date', core.fn_ui_date(v_pe))) END));
+        'after', CASE WHEN v_moved = '[]'::jsonb AND (SELECT balance FROM finance.account_balances WHERE account_id = v_acct.id) - v_s_end = v_redate_sum THEN v_after ELSE 0 END, 'owner', v_owner, 'balance', CASE WHEN v_file AND NOT v_printed_file AND v_after = 0 THEN core.fn_ui_money(v_owner, v_acct.currency) ELSE core.fn_ui_tpl('finance.tpl.statement_balance_on', jsonb_build_object('amount', core.fn_ui_money(v_close, v_acct.currency), 'date', core.fn_ui_date(v_pe))) END));
 
     v_fp := md5(regexp_replace(jsonb_build_object('a', v_acct.id, 'c', v_cut, 'd', v_drift, 's', v_s_end, 'l', v_lump,   -- *label faellt vor dem Hash weg: neues Zeichen = gleiche Lage
                   'b', (SELECT jsonb_agg(jsonb_build_array(m->>'kind', m->>'recurring_payment_id', m->>'due_date',

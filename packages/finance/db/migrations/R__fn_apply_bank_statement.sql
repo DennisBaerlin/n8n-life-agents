@@ -489,7 +489,11 @@ BEGIN
         'after_period', CASE WHEN p->>'source' = 'file' THEN COALESCE((v_prep->>'after_period')::numeric, 0) END,
         'outlook', v_outlook,
         'tell_user', finance.fn_statement_report(v_prep->>'account_label', v_prep->>'currency', (v_prep->>'period_end')::date,
-                                                 (v_prep->>'open_difference')::numeric, v_outlook, core.fn_today()),
+                                                 (v_prep->>'open_difference')::numeric, v_outlook, core.fn_today(),
+                                                 (v_prep->>'closing_balance')::numeric,
+                                                 -- nur solange der gebuchte Stand der von gestern ist: sonst steht von heute schon etwas im System
+                                                 CASE WHEN (SELECT balance FROM finance.account_balances WHERE account_id = v_acct) = (v_prep->>'closing_balance')::numeric
+                                                      THEN (v_prep->>'after_period')::numeric END),
         -- jede Zeile in v_prep->'trades' ist oben gebucht (sonst RAISE)
         'trades_by_kind', (SELECT jsonb_build_object(
                 'buy', jsonb_build_object('count', count(*) FILTER (WHERE k = 'buy'),

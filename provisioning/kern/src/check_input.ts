@@ -2,13 +2,17 @@
 // Geprüft wird auch bei strict: Attrappe, Anbieter-Rückfall ohne strict und feste Werte laufen sonst ungeprüft durch.
 import { KernError, type Field, type Fields, type Json, type JsonObject, type LoadedTool, type ToolBinding, type ToolSchema } from './types.ts';
 
+// Felder eines Werkzeugs, wie dieser Agent sie ausfüllen muss (binding.must).
+export const boundFields = (tool: LoadedTool, { must }: ToolBinding): Fields => Object.fromEntries(
+  Object.entries(tool.def.fields as Fields).map(([name, f]) => [name, must?.includes(name) ? { ...f, required: true } as Field : f]));
+
 // binding.fixed muss aufgelöst sein (kein Funktionswert): Nur so steht fest, welche Felder das Modell nicht sehen darf.
 export function toolSchema(name: string, tool: LoadedTool, binding: ToolBinding, strict: boolean): ToolSchema {
   if (typeof binding.fixed === 'function') throw new KernError('definition', 'fixed_unresolved');
   const fixed = binding.fixed ?? {};
   const properties: ToolSchema['input_schema']['properties'] = {};
   const required: string[] = [];
-  for (const [field, f] of Object.entries(tool.def.fields as Fields)) {
+  for (const [field, f] of Object.entries(boundFields(tool, binding))) {
     if (Object.hasOwn(fixed, field)) continue;
     const options = f.type === 'string' ? f.enum : undefined;
     properties[field] = { type: f.type, description: binding.fieldHints?.[field] ?? f.description, ...(options ? { enum: options } : {}), ...(f.default === undefined ? {} : { default: f.default }) };

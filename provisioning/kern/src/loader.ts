@@ -241,9 +241,9 @@ function loadAgent(value: unknown, name: string, pkg: PackageName, manifest: Man
       const tool = resolve(binding, pkg, manifest, manifests, tools);
       if (typeof tool === 'string') return tool;
       const fixed = isObject(binding.fixed) ? Object.keys(binding.fixed) : [];
-      const unknown = [...Object.keys(binding.fieldHints ?? {}), ...fixed].find((f) => !Object.hasOwn(tool.def.fields, f));
+      const unknown = [...Object.keys(binding.fieldHints ?? {}), ...fixed, ...(binding.must ?? [])].find((f) => !Object.hasOwn(tool.def.fields, f));
       if (unknown) return `unknown_field: ${binding.use}.${unknown}`;
-      optional += Object.entries(tool.def.fields as Fields).filter(([f, d]) => !d.required && !fixed.includes(f)).length;
+      optional += Object.entries(tool.def.fields as Fields).filter(([f, d]) => !d.required && !fixed.includes(f) && !binding.must?.includes(f)).length;
       modelName = binding.as ?? `tool_${tool.name}`;
       bound.push({ binding, tool });
     }

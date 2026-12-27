@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkInput, toolSchema } from '../src/check_input.ts';
+import { boundFields, checkInput, toolSchema } from '../src/check_input.ts';
 import { defineReadTool, KernError, type Fields, type LoadedTool } from '../src/types.ts';
 
 const fields = {
@@ -53,6 +53,14 @@ test('Vorgabe: steht im Schema, ist nicht Pflicht und gilt für jedes ausgelasse
   const all = { limit: 5, price: 0, open: false, area: 'b' };
   for (const input of [{}, { limit: null, area: '' }]) assert.deepEqual(checkInput(given, input, {}), { ok: true, input: all });
   assert.deepEqual(checkInput(given, { limit: '7', price: 2, open: true }, { area: 'a' }), { ok: true, input: { limit: 7, price: 2, open: true, area: 'a' } });
+});
+
+test('must: ein Kann-Feld ist für diesen Agenten Pflicht, im Schema und in der Prüfung', () => {
+  const binding = { use: 'demo:x', must: ['b'] } as const;
+  const def = defineReadTool({ description: 'Tool text', fields: { a: { type: 'string', description: 'A' }, b: { type: 'string', description: 'B' } }, run: () => Promise.resolve([]) });
+  assert.deepEqual(toolSchema('tool_x', { ...tool, def }, binding, false).input_schema.required, ['b']);
+  assert.deepEqual(checkInput(boundFields({ ...tool, def }, binding), { a: 'x' }, {}), { ok: false, reason: 'missing required field b' });
+  assert.deepEqual(checkInput(boundFields({ ...tool, def }, { use: 'demo:x' }), { a: 'x' }, {}), { ok: true, input: { a: 'x' } });
 });
 
 test('Schema: Bindung überschreibt Beschreibung und Feld-Hinweise, feste Felder sieht das Modell nicht', () => {

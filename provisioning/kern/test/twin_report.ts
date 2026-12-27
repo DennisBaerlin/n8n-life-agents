@@ -74,7 +74,7 @@ function report(argv: string[]): { code: 0 | 1 | 2; lines: string[] } {
   let traces: [Trace, Trace];
   try { traces = [load(dir, name, left), load(dir, name, right)]; } catch (err) { return { code: 2, lines: [verdict(false, (err as Error).message)] }; }
 
-  const { differences, unused } = compareTraces(...traces, args.values.calibration ? ALLOWED.filter((r) => /\/(execution_id|resume_url)$/.test(r.at)) : ALLOWED);
+  const { differences } = compareTraces(...traces, args.values.calibration ? ALLOWED.filter((r) => /\/(execution_id|resume_url)$/.test(r.at)) : ALLOWED);
   const found = places(differences);
   const silent = args.values['needs-model'] ? [left, right].filter((_, i) => !traces[i]!.model.length) : [];
   const missed = (wanted ?? []).filter((w) => {
@@ -89,8 +89,7 @@ function report(argv: string[]): { code: 0 | 1 | 2; lines: string[] } {
   const more = found.slice(MAX_PLACES);
   return { code: ok ? 0 : 1, lines: [verdict(ok, text),
     ...found.slice(0, MAX_PLACES).map((p) => `  ${p.count}× ${p.at}${p.count > 1 ? `, zuerst ${p.first.at}` : ''}: ${values(p.first)}`),
-    ...(more.length ? [`  und ${many(more.length, 'weiterer Ort', 'weitere Orte')}: ${more.map((p) => p.at).join(', ')}`] : []),
-    ...(unused.length ? [`  nie genutzte Erlaubnis: ${unused.map((r) => r.at).join(', ')}`] : [])] };
+    ...(more.length ? [`  und ${many(more.length, 'weiterer Ort', 'weitere Orte')}: ${more.map((p) => p.at).join(', ')}`] : [])] };
 }
 
 if (import.meta.main) {

@@ -65,10 +65,6 @@ export const asCases = (cases: readonly LoadedE2eCase[], scenarios: readonly Sce
   return { ...c, spec: { ...c.spec, expected_tool: scenario ? scenario.calls?.map((call) => call.tool).find((tool) => tool.startsWith('tool_')) ?? null : 'ein Werkzeug' } };
 });
 
-// {{result:feld}} in einem Szenario: der jüngste Wert dieses Feldes aus den Werkzeug-Ergebnissen des Laufs. Nummern vergibt erst die Datenbank.
-export const fillResults = (reply: string, request: string): string => reply.replaceAll(/\{\{result:(\w+)\}\}/g, (all, field: string) =>
-  [...request.matchAll(new RegExp(`\\\\"${field}\\\\":\\s*(?:\\\\")?([\\w-]+)`, 'g'))].at(-1)?.[1] ?? all);
-
 const isRefusal = (c: CaseRun['calls'][number]): boolean => typeof c.result === 'object' && c.result !== null && (c.result as { ok?: unknown }).ok === false;
 
 // Fingerabdruck jeder Tabelle, ohne Zeitstempel der letzten Änderung. Nicht dabei: was der Fall-Läufer vor jedem Fall leert (Gedächtnis,

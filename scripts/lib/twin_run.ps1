@@ -71,7 +71,7 @@ function Get-TwinPlan([string]$Package, [string[]]$Want, [string]$Shard) {
     $odd = @($set.Calibrate + $set.Skip | Where-Object { $_ -cnotin @($all | Where-Object { -not $_.Case.red }).Id })
     if ($odd.Count) { throw "twin_cases.json (${Package}): calibrate oder skip nennt unbekannte Faelle: $($odd -join ', ')" }
     $picked = @(Select-TwinCases $all $(if ($Want) { $Want } else { @($all | Where-Object { $_.Id -cnotin $set.Skip -and -not ($RealLlm -and $_.Suite -eq 'twin_cases') }).Id }))
-    if ($RealLlm -and @($picked | Where-Object { $_.Case.red }).Count) { throw '-RealLlm: eingebaute Fehler brauchen die Attrappe.' }
+    if ($RealLlm -and @($picked | Where-Object { $_.Suite -eq 'twin_cases' }).Count) { throw '-RealLlm: Die Faelle aus twin_cases.json sind fuer die Attrappe geschrieben.' }
     $items = @($picked | Where-Object { -not $_.Case.red })
     if ($Shard) {
         if ($Shard -notmatch '^[1-9][0-9]*/([1-9][0-9]*)$') { throw "-Shard '$Shard' ungueltig (k/n)." }
@@ -94,7 +94,7 @@ function Get-TwinPlan([string]$Package, [string[]]$Want, [string]$Shard) {
 function Invoke-TwinSql([string]$Sql) { Invoke-SqlViaTempFile -Container $conn.Container -Sql $Sql }
 
 # -a ohne public: nur Daten, samt Staenden der Zaehler. Zurueck geht es in einer Transaktion wie bei der Ruecksicherung (backup_cli.sh);
-# n8n und der Dienst bleiben verbunden, haelt einer eine Sperre, scheitert der Fall statt zu haengen. Kein CASCADE: Hinge je eine
+# n8n und der Dienst bleiben verbunden und lesen zwischendurch: Haelt einer eine Sperre, beginnt es neu, beim dritten Mal scheitert der Fall. Kein CASCADE: Hinge je eine
 # Tabelle von n8n an einer unseren, bricht es ab. Der Abzug setzt lock_timeout am Anfang auf 0, da sind alle Sperren schon genommen.
 # replica: Der Schutz vor dem Leeren von agent.core_contexts gilt sonst auch hier; die Zeilen kommen in derselben Transaktion zurueck.
 function Save-TwinBase {
@@ -102,8 +102,14 @@ function Save-TwinBase {
     Invoke-KernDocker 'Abzug des Datenbestands' @('exec', '-u', 'postgres', $pg, 'pg_dump', '-a', '--disable-triggers', '-N', 'public', '-f', $TwinBase, $script:TestN8nDbName) | Out-Null
 }
 function Reset-TwinBase {
+    # Vor dem Leeren, auch nach einem abgebrochenen Durchgang: Was bezahlt ist, zaehlt fuer die Grenze.
+    if ($RealLlm) { Add-TwinUsage }
     $empty = "DO `$`$ BEGIN EXECUTE (SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') $TwinTables); END `$`$;"
-    $r = Invoke-TestN8nPsql -Container $conn.Container -PsqlArgs @('-q', '-o', '/dev/null', '-c', 'BEGIN', '-c', "SET LOCAL lock_timeout = '20s'; SET LOCAL session_replication_role = replica", '-c', $empty, '-f', $TwinBase, '-c', 'COMMIT')
+    foreach ($try in 1..3) {
+        $r = Invoke-TestN8nPsql -Container $conn.Container -PsqlArgs @('-q', '-o', '/dev/null', '-c', 'BEGIN', '-c', "SET LOCAL lock_timeout = '10s'; SET LOCAL session_replication_role = replica", '-c', $empty, '-f', $TwinBase, '-c', 'COMMIT')
+        if ($r.Code -eq 0 -or "$($r.Output)" -notmatch 'lock timeout|deadlock detected') { break }
+        Start-Sleep -Seconds 1
+    }
     if ($r.Code -ne 0) { throw "Datenbestand nicht zurueckgesetzt: $(@($r.Output | Select-Object -Last 4) -join ' | ')" }
 }
 
@@ -170,6 +176,10 @@ function Invoke-TwinOrder([string]$Agent, [string]$Task, [string]$Chat, [string]
     if ($status -ne 'success') { $res.Errors += "Lauf $id des Vermittlers: $status, erwartet success"; return $res }
     $result = [System.Text.Json.JsonDocument]::Parse((Invoke-WebRequest -Uri "$N8N_URL/api/v1/executions/$id`?includeData=true" -Headers $Headers -TimeoutSec 30).Content).RootElement.GetProperty('data').GetProperty('resultData')
     $res.Returned = @(Get-TwinReturned $result)
+    # Der Vermittler endet auch nach einem gescheiterten Lauf mit success. Mit der Attrappe zeigt es der Vergleich, hier nur die Rueckgabe.
+    if ($RealLlm) {
+        foreach ($r in $res.Returned | ConvertFrom-Json) { if ($r.error -or $r.ok -eq $false) { $res.Errors += "Lauf gescheitert: $($r.error) $($r.output)".Trim() } }
+    }
     $res.Nodes = @($result.GetProperty('runData').EnumerateObject() | ForEach-Object { $_.Name } | Where-Object { $_ -in 'Run agent', 'Start kern run' })
     return $res
 }
@@ -292,7 +302,7 @@ function ConvertTo-TwinJudgeEntry($Item, [string]$Pass, [object[]]$Messages, [st
     $calls = @($blocks | Where-Object { $_.type -eq 'tool_use' } | ForEach-Object {
         $use = $_
         $out = @($blocks | Where-Object { $_.type -eq 'tool_result' -and $_.tool_use_id -ceq $use.id })[0].content
-        [pscustomobject]@{ Tool = [string]$use.name; Input = $use.input; Write = Test-IsWriteTool $use.name
+        [pscustomobject]@{ Tool = [string]$use.name; Input = $use.input; Write = (Test-IsWriteTool $use.name) -and $use.name -cne 'tool_list_monitor_triggers'   # heisst wie ein Schreib-Werkzeug, liest nur
             Output = $(if ($out -is [string]) { $out } else { (@($out) | ForEach-Object { $_.text }) -join '' }) }
     })
     $last = @($Messages)[-1]
@@ -383,7 +393,7 @@ function Invoke-TwinRun([object[]]$Plan) {
         Resume-TestTimers -Container $db
         Stop-KernCases
         # Sonst naehme ein zweiter Lauf im selben Verbund den Stand des letzten Falls (etwa Paket aus) als Grundstand.
-        if ($saved) { Reset-TwinBase }
+        if ($saved) { Reset-TwinBase } elseif ($RealLlm) { Add-TwinUsage }
         if (-not $RealLlm) { Start-TestStackMocks -Names $names -RepoRoot $RepoRoot -LogDir $TwinDir -Which llm -Env @{ MOCK_LLM_TODAY = $today } }
         Invoke-Native docker @('exec', '-u', 'postgres', $names.Postgres, 'rm', '-f', $TwinBase) | Out-Null
     }

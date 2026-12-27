@@ -44,13 +44,21 @@ export const ALLOWED: readonly Allowed[] = [
   { at: 'tables/core.llm_usage/*', added: true, reason: 'Der Kern schreibt den Verbrauch sofort, n8n holt ihn nachts beim Gateway ab' },
   { at: 'model/*/stream', reason: 'Der Kern liest die Antwort als Datenstrom, der Inhalt ist derselbe' },
   { at: 'model/*/tools/*/cache_control', reason: 'Cache-Marke am letzten Werkzeug; die Folge der Werkzeuge ist auf beiden Seiten anders' },
+  { at: 'model/*/tools/*/input_schema/properties/input', pair: [{ type: 'string' }, undefined], reason: 'Werkzeug ohne Angaben: n8n schreibt ein Feld input dazu, das niemand liest' },
+  { at: 'tables/agent.hitl_cards/*/summary_keys/*', reason: 'Prüfsumme über die innere Form der Karte, verglichen nur mit Karten derselben Seite; was auf der Karte steht, zeigt telegram' },
+  { at: 'tables/agent.hitl_cards/*/summary_subject', reason: 'wie summary_keys: n8n schreibt eine leere Notiz als leeren Text, der Kern gar nicht' },
+  { at: 'telegram/*/body/text', cut: /(?<=• Kurs-Symbol: )[^\n]+/, reason: 'Kauf-Karte: n8n zeigt nur das genannte Kürzel, der Kern das gespeicherte samt geprüftem Kurs' },
+  { at: 'tables/estate.case_tasks/*/subject_ref', cut: /(?<=^asset:)\d+/, reason: 'Fortlaufende Nummer in einem Text' },
   { at: 'model/*/tools/expert_panel/description', cut: /(?<=complementary viewpoints) \(e\.g\. [^()]*\)/, reason: 'Beispiel-Rollen, im Kern neutral' },
   { at: 'model/*/tools/tool_set_onboarding_section', added: true, reason: 'In n8n gebaut, aber nicht mit dem Berater verbunden' },
   ...TOLD.flatMap((at): Allowed[] => [
     { at, pair: ['""', []], reason: 'Lesendes Werkzeug ohne Zeile: n8n schickt einen leeren Text, der Kern die leere Liste' },
     { at, pair: ['""', { ok: false, error: 'No context document with this name is available for this user. Use a name from the manifest.' }], reason: 'load_context mit unbekanntem Namen: n8n schweigt, der Kern sagt, woran es liegt' },
-    { at: `${at}/persons_count`, pair: [null, undefined], reason: 'Zählt nur die Personen im Dokument family; bei anderen Dokumenten nennt n8n null' },
+    { at: `${at}/*`, pair: [null, undefined], reason: 'Ein Wert, den die Datenbank-Funktion nicht nennt: n8n schreibt null, der Kern lässt das Feld weg' },
+    { at: `${at}/target_date`, cut: /^"|T00:00:00\.000Z"$/g, reason: 'Zieldatum: n8n schreibt es als Zeitpunkt mit Anführungszeichen, der Kern als Tag' },
+    { at: `${at}/created/*/id`, reason: 'Fortlaufende Nummer; welche Tabelle gemeint ist, sagt nur die Art daneben' },
   ]),
+  { at: 'telegram/*/body/disable_notification', pair: ['false', undefined], reason: 'Mit Ton senden: n8n schreibt es dazu, der Kern lässt die Vorgabe weg' },
   { at: 'telegram/*/body/doc_name', pair: ['liste.png', 'card.png'], reason: 'Dateiname der Bild-Karte, bei einem Foto nicht zu sehen' },
   { at: 'telegram/*', added: /\\n\\n[^\\]+: agent\.\w+\\n[^\\]+: other \(<Kennung/, reason: 'Alarm an den Owner, wenn der Anbieter eine Anfrage ablehnt: n8n schickt ihn auch, nur nicht bei Läufen über den Test-Eingang' },
   { at: 'returned/*/error', pair: ['Bad request - please check your parameters', 'other'], reason: 'Derselbe Fehler des Anbieters: n8n nennt seine Überschrift, der Kern den Code; der Nutzer liest output' },
@@ -154,6 +162,8 @@ const ID_FIELD = /\/(?:token|messageId|message_id|callback_query_id)$|^tables\/(
 // Fortlaufende Nummern der Datenbank: Der Probelauf vor der Karte verbraucht im Kern eine. An ihre Stelle tritt der Platz der Zeile in ihrer
 // Tabelle, auch in jedem Verweis: job_match_id zeigt auf die eine Tabelle, die job_matches heißt. Gibt es sie nicht genau einmal oder die Zeile
 // nicht, bleibt die Zahl. Nummern in Texten und Knöpfen bleiben immer.
+const NAMED = /(?:^|_)(tx|holding|statement)$/;
+const TABLE: Record<string, string> = { tx: 'finance.transactions', holding: 'finance.depot_holdings', statement: 'finance.bank_statements' };
 function rowNumbers(tables: Trace['tables']): (at: string, value: number) => Json {
   const rows = new Map(Object.entries(tables).map(([table, list]) => [table, new Map(list.map((row, i) => [row.id, `<${table} ${i + 1}>`]))]));
   const targets = new Map<string, string | undefined>();
@@ -161,12 +171,12 @@ function rowNumbers(tables: Trace['tables']): (at: string, value: number) => Jso
     if (!targets.has(field)) {
       const names = [field, `${field}s`, `${field}es`, field.replace(/y$/, 'ies')];
       const found = [...rows.keys()].filter((table) => names.includes(table.slice(table.indexOf('.') + 1)));
-      targets.set(field, found.length === 1 ? found[0] : undefined);
+      targets.set(field, TABLE[NAMED.exec(field)?.[1] ?? ''] ?? (found.length === 1 ? found[0] : undefined));
     }
     return targets.get(field);
   };
   return (at, value) => {
-    const table = /^tables\/([^/]+)\/\d+\/id$/.exec(at)?.[1] ?? target(/([^/]+)_id$/.exec(at)?.[1] ?? '');
+    const table = /^tables\/([^/]+)\/\d+\/id$/.exec(at)?.[1] ?? target(/([^/]+)_ids?(?:\/\d+)?$/.exec(at)?.[1] ?? '');
     return (table && rows.get(table)?.get(value)) || value;
   };
 }
@@ -190,6 +200,8 @@ function numbered(trace: Trace, rules: readonly Rule[]): JsonObject {
     if (typeof value === 'object' && value) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, walk(value[k], `${at}/${k}`)]));
     if ((typeof value === 'string' || typeof value === 'number') && ID_FIELD.test(at)) return id(String(value));
     if (typeof value === 'number') return numberOf(at, value);
+    // n8n schreibt manche Nummer als Text.
+    if (typeof value === 'string' && /^\d+$/.test(value) && /_ids?(?:\/\d+)?$/.test(at)) { const row = numberOf(at, Number(value)); return typeof row === 'string' ? row : value; }
     return typeof value === 'string' ? value.replace(ID, (key) => id(key)) : value;
   };
   const all = (): JsonObject => Object.fromEntries(PARTS.map((part) => [part, walk(parts[part], part)]));

@@ -16,7 +16,7 @@ const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 
 // Schreibt jede Anfrage ganz mit (die Attrappe des Modells nur einen Teil) und reicht sie an forwardTo weiter; ohne Adresse kommt ein festes PNG.
 // rewrite ändert die Antwort auf dem Rückweg.
-export async function startRecorder(forwardTo?: string, rewrite?: (reply: string, request: string) => string): Promise<Recorder> {
+export async function startRecorder(forwardTo?: string): Promise<Recorder> {
   const calls: Recorded[] = [];
   const server = createServer(async (req, res) => {
     try {
@@ -24,8 +24,7 @@ export async function startRecorder(forwardTo?: string, rewrite?: (reply: string
       calls.push({ method, path, body: body ? JSON.parse(body) as JsonObject : {} });
       if (!forwardTo) { res.writeHead(200, { 'content-type': 'image/png' }).end(PNG); return; }
       const reply = await fetch(`${forwardTo}${path}`, { method, ...(body ? { body } : {}) });
-      const content = rewrite ? rewrite(await reply.text(), body) : Buffer.from(await reply.arrayBuffer());
-      res.writeHead(reply.status, { 'content-type': reply.headers.get('content-type') ?? 'application/octet-stream' }).end(content);
+      res.writeHead(reply.status, { 'content-type': reply.headers.get('content-type') ?? 'application/octet-stream' }).end(Buffer.from(await reply.arrayBuffer()));
     } catch (err) { res.writeHead(502, { 'content-type': 'text/plain' }).end(String(err)); }
   });
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });

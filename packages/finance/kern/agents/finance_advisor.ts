@@ -77,6 +77,7 @@ export default defineAgent({
     {
       use: 'core:publish_plan',
       description: 'Publish the draft plan: the database composes the plan document from the saved topics in catalog order plus the reminder list (never send a plan text), the previous active version is superseded, the draft becomes active, and the context document financial_planning (your single living finance plan) is updated for all agents - one atomic transaction behind one confirmation card (versions, sections, changed topics). Call it exactly ONCE per publish, only when the final check has nothing open (progress phase publish); a small change is asked by tool_propose_plan_topics itself. When the final check ran with check cards, the database takes the findings and passes from them: send check_findings [] and check_passes 1. Without check cards check_findings lists every finding with its outcome (resolved = changed or answered, deferred = left open on purpose, accepted = the user keeps it as it is); check_passes = the number of review passes. The DB rejects a publish without them (final_check_missing) or with an open finding (final_check_open) before any card. Requires an existing draft - topics are saved when the user taps their cards.',
+      must: ['check_findings', 'check_passes', 'reminders'],
       fixed: (ctx) => ({ domain: domain(ctx) }),
     },
     { use: 'core:sync_plan', fixed: (ctx) => ({ domain: domain(ctx) }) },

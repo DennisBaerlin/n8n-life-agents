@@ -3,7 +3,10 @@
     "_comment": "Einstellungen des Zwillings-Laufs, kein Fall (Felder: scripts/infra_test.ps1, Kopf).",
     "agents": {"finance_cases": "finance", "advisor_cases": "finance_advisor", "e2e_cases": "finance", "advisor_e2e_cases": "finance_advisor"},
     "approve": true,
-    "calibrate": ["e2e01", "tc01", "ac05"]
+    "calibrate": ["e2e01", "tc01", "ac05"],
+    "skip": {
+      "tc122": "Zwei Aufrufe in einer Antwort: n8n verliert den zweiten und gibt dem Modell dessen Angaben als Ergebnis zurück; der Kern lehnt ihn mit one_tool_per_turn ab. Gewollt, Test: loop.test.ts."
+    }
   },
   {
     "id": "ft01",

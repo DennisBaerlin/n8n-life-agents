@@ -72,17 +72,16 @@ test('Gleich ist grün, jeder Unterschied rot; Unbrauchbares ist nie „gleich�
   assert.deepEqual(wrong, []);
 });
 
-test('Höchstens 20 Orte mit beiden Werten, lange Texte ab der Abweichung; der Rest nur mit Namen, dazu nie genutzte Erlaubnisse', () => {
+test('Höchstens 20 Orte mit beiden Werten, lange Texte ab der Abweichung; der Rest nur mit Namen', () => {
   const { lines } = report('k', (r, l) => {
     for (const t of [r, l]) t.model[0].messages[0].content = `${'Wort '.repeat(200)}${t === r ? 'neu' : 'alt'}${' Ende'.repeat(200)}`;
     for (const t of r.model[0].tools) t.input_schema.title = 'x';
     for (let i = 0; i < 20; i++) r.tables[`agent.t${10 + i}`] = [{ id: i }];
   });
   const shown = lines.filter((line) => line.startsWith('  '));
-  assert.equal(shown.length, 22, lines.join('\n'));
+  assert.equal(shown.length, 21, lines.join('\n'));
   assert.match(shown[0]!, /^ {2}1× model\/\*\/messages\/\*\/content\/\*\/text: links "?….{0,40}alt Ende.*…, rechts "?….{0,40}neu Ende.*…$/);
   assert.equal(shown[1], '  2× model/*/tools/*/input_schema/title, zuerst model/0/tools/tool_a/input_schema/title: links fehlt, rechts "x"');
   assert.match(shown[20]!, /^ {2}und 2 weitere Orte: tables\/agent\.t28, tables\/agent\.t29$/);
-  assert.match(shown[21]!, /^ {2}nie genutzte Erlaubnis: .*returned\/\*\/error/);
   assert.ok(lines.every((line) => line.length < 700), 'jede Zeile bleibt lesbar');
 });

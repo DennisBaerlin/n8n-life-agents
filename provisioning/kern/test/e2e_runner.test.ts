@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { CASE_OWNER, caseHousehold, formatReport, kernDeps, runCases } from './case_runner.ts';
-import { asCases, e2eDeps, fillResults, loadE2eCases, loadE2eScenarios } from './e2e_runner.ts';
+import { asCases, e2eDeps, loadE2eCases, loadE2eScenarios } from './e2e_runner.ts';
 import type { E2eCase } from './e2e_runner.ts';
 import { REPO, freshDb, kern, mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
@@ -25,7 +25,7 @@ before(async () => {
   await admin.many("UPDATE core.config SET value = 'muster_test_bot' WHERE category = 'telegram' AND key = 'bot_username'");
   await admin.many("INSERT INTO core.monitor_acquisition_methods (method, acquire_fn, validate_fn, package) VALUES ('fx_rate', 'finance.fn_monitor_acquire_fx_rate', 'finance.fn_monitor_validate_fx_rate', 'finance') ON CONFLICT DO NOTHING");
   await admin.many("INSERT INTO core.protected_contexts (context_name, package) VALUES ('career_profile', 'career'), ('career_preferences', 'career') ON CONFLICT DO NOTHING");
-  const model = await startRecorder(m.modelUrl, fillResults);
+  const model = await startRecorder(m.modelUrl);
   stop.push(() => model.stop());
   const k = await kern({ db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, mocks: { ...m, modelUrl: model.url } });
   stop.unshift(() => k.stop({ waitMs: 0 }));

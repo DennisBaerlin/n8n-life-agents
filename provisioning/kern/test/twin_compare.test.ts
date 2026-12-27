@@ -9,7 +9,7 @@ import { call, freshDb, household, kern, lastCard, mocks, OWNER, PARTNER, tap, u
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import type { Recorder } from './recorder.ts';
-import { compareTraces, ordered, places } from './twin_compare.ts';
+import { ALLOWED, compareTraces, ordered, places } from './twin_compare.ts';
 import type { Comparison, Trace } from './twin_compare.ts';
 
 const note = (title: string, tool = 'tool_note_self'): JsonObject => ({ match: `Notiz ${title}`, per_run: true, calls: [{ tool, args: { title, employer: 'Beispiel GmbH' } }], final: `Antwort zu ${title}.` });
@@ -84,8 +84,9 @@ test('Zwei echte Läufe sind gleich, obwohl jede Kennung und jede Zeit anders is
   assert.ok(cards(left).every((c, i) => c.token !== cards(right)[i]!.token && c.created_at !== cards(right)[i]!.created_at));
   const result = compareTraces(left, right);
   assert.deepEqual(first(result), []);
-  assert.deepEqual(result.unused.map((r) => r.at), ['tables/core.llm_usage/*', 'model/*/stream', 'model/*/tools/*/cache_control', 'model/*/tools/expert_panel/description', 'model/*/tools/tool_set_onboarding_section',
-    ...['model/*/messages/*/content/*/content', 'tables/agent.*_chat_memory/*/message/content'].flatMap((at) => [at, at, `${at}/persons_count`]), 'telegram/*/body/doc_name', 'telegram/*', 'returned/*/error', 'returned/*/ok', 'returned/*/error']);
+  // Genutzt sind nur die Kennungen, die jeder Lauf mit einer Karte verschieden vergibt.
+  assert.deepEqual(ALLOWED.filter((r) => !result.unused.includes(r)).map((r) => r.at), [
+    'tables/agent.hitl_cards/*/execution_id', 'tables/agent.hitl_pending/*/execution_id', 'tables/agent.hitl_cards/*/resume_url', 'tables/agent.runs', 'tables/agent.run_steps']);
   assert.ok(compareTraces(left, right, []).differences.some((d) => d.at === 'tables/agent.hitl_cards/0/resume_url'), 'ohne die Liste ist derselbe Unterschied rot');
 });
 
@@ -189,9 +190,15 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['unbekanntes Dokument: n8n schweigt', (r, l) => { answers(l, '""'); answers(r, JSON.stringify({ ok: false, error: UNKNOWN })); }, []],
   ['anderer Fehler, n8n schweigt', (r, l) => { answers(l, '""'); answers(r, '{"ok":false,"error":"tool_failed"}'); }, [RESULT, MEMORY]],
   ['Zahl der Personen null statt weggelassen', (r, l) => { answers(l, '{"ok":true,"persons_count":null}'); answers(r, '{"ok":true}'); }, []],
+  ['Zieldatum als Zeitpunkt und als Tag', (r, l) => { answers(l, '{"ok":true,"target_date":"\\"2031-03-15T00:00:00.000Z\\""}'); answers(r, '{"ok":true,"target_date":"2031-03-15"}'); }, []],
+  ['anderes Zieldatum', (r, l) => { answers(l, '{"ok":true,"target_date":"\\"2031-03-15T00:00:00.000Z\\""}'); answers(r, '{"ok":true,"target_date":"2031-03-14"}'); }, [`${RESULT}/target_date`, `${MEMORY}/target_date`]],
+  ['Nummer einer angelegten Zeile', (r, l) => { answers(l, '{"ok":true,"created":[{"type":"holding","id":4}]}'); answers(r, '{"ok":true,"created":[{"type":"holding","id":6}]}'); }, []],
+  ['andere Art einer angelegten Zeile', (r, l) => { answers(l, '{"ok":true,"created":[{"type":"holding","id":4}]}'); answers(r, '{"ok":true,"created":[{"type":"account","id":4}]}'); }, [`${RESULT}/created/0/type`, `${MEMORY}/created/0/type`]],
   ['Zahl der Personen fehlt', (r, l) => { answers(l, '{"ok":true,"persons_count":2}'); answers(r, '{"ok":true}'); }, [`${RESULT}/persons_count`, `${MEMORY}/persons_count`]],
 
   ['Bild-Karte mit anderem Dateinamen', (r, l) => { for (const [t, doc_name] of [[l, 'liste.png'], [r, 'card.png']] as const) edit(t, 'telegram/0/body', (v) => ({ ...v, doc_name })); }, []],
+  ['mit Ton gesendet, einmal ausdrücklich', (_r, l) => { edit(l, 'telegram/0/body', (v) => ({ ...v, disable_notification: 'false' })); }, []],
+  ['ohne Ton nur links', (_r, l) => { edit(l, 'telegram/0/body', (v) => ({ ...v, disable_notification: 'true' })); }, ['telegram/0/body/disable_notification']],
   ['anderer Dateiname', (r, l) => { for (const [t, doc_name] of [[l, 'plan.pdf'], [r, 'card.png']] as const) edit(t, 'telegram/0/body', (v) => ({ ...v, doc_name })); }, ['telegram/0/body/doc_name']],
   ['Anbieter lehnt ab: Überschrift, Code und Alarm', (r, l) => { refused(l, { error: 'Bad request - please check your parameters' }); refused(r, { ok: false, error: 'other' }); alarm(r, 'other'); }, []],
   ['Alarm mit anderem Code', (r) => { alarm(r, 'db_23514'); }, ['telegram/10']],
@@ -224,6 +231,16 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['Nummern verschoben, Verweise passen', (r, l) => { numbers(l, [9, 10], 10); numbers(r, [10, 11], 11); }, []],
   ['Verweis auf die falsche Zeile', (r, l) => { numbers(l, [9, 10], 10); numbers(r, [10, 11], 10); }, ['tables/demo.zz_marks/0/zz_note_id', 'returned/3/zz_note_id']],
   ['Verweis auf keine Zeile', (r, l) => { numbers(l, [1, 2], 2); numbers(r, [2, 3], 1); }, ['tables/demo.zz_marks/0/zz_note_id', 'returned/3/zz_note_id']],
+
+  ['Buchung mit verschobener Nummer, als Text und als Zahl', (r, l) => { for (const [t, id, ref] of [[l, 8, '8'], [r, 10, 10]] as const) { t.tables['finance.transactions'] = [{ id }]; t.returned.push({ reconciliation_tx_id: ref, tx_ids: [ref] }); } }, []],
+  ['Verweis auf keine Buchung', (r, l) => { for (const [t, id, ref] of [[l, 8, 8], [r, 10, 9]] as const) { t.tables['finance.transactions'] = [{ id }]; t.returned.push({ reconciliation_tx_id: ref }); } }, ['returned/3/reconciliation_tx_id']],
+  ['Aufgabe zu einem Gegenstand', (r, l) => { l.tables['estate.case_tasks'] = [{ subject_ref: 'asset:1' }]; r.tables['estate.case_tasks'] = [{ subject_ref: 'asset:2' }]; }, []],
+  ['Aufgabe zu einem anderen Ding', (r, l) => { l.tables['estate.case_tasks'] = [{ subject_ref: 'asset:1' }]; r.tables['estate.case_tasks'] = [{ subject_ref: 'contact:1' }]; }, ['tables/estate.case_tasks/0/subject_ref']],
+  ['Prüfsummen der Karte', (r) => { edit(r, 'tables/agent.hitl_cards/0', (v) => ({ ...v, summary_keys: ['x'], summary_subject: 'x' })); }, []],
+  ['Kauf-Karte mit Kurs', (r, l) => { said(l, '• Kurs-Symbol: AAPL\n• Datum: 1'); said(r, '• Kurs-Symbol: AAPL – Yahoo-Kurs 3 $ (NMS)\n• Datum: 1'); }, []],
+  ['Kauf-Karte mit anderem Datum', (r, l) => { said(l, '• Kurs-Symbol: AAPL\n• Datum: 1'); said(r, '• Kurs-Symbol: AAPL\n• Datum: 2'); }, ['telegram/10/body/text']],
+  ['Werkzeug ohne Angaben mit Feld input', (_r, l) => { schema(l, (s) => { s.properties.input = { type: 'string' }; }); }, []],
+  ['Feld input mit eigener Bedeutung', (_r, l) => { schema(l, (s) => { s.properties.input = { type: 'string', description: 'x' }; }); }, [`${SCHEMA}/properties/input`]],
 
   ['Antwort als Datenstrom', (_r, l) => { edit(l, 'model/0', (v) => ({ ...v, stream: false })); }, []],
   ['Verbrauch, den nur der Kern schon kennt', (r) => { edit(r, 'tables/core.llm_usage', (v) => [...v, { ...v[0], id: 'neu' }]); }, []],

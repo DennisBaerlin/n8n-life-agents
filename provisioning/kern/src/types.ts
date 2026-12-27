@@ -402,6 +402,8 @@ export interface ToolBinding {
   description?: string;
   // Überschreibt die Beschreibung einzelner Felder für diesen Agenten.
   fieldHints?: { [field: string]: string };
+  // Kann-Felder des Werkzeugs, die dieser Agent immer schicken muss.
+  must?: readonly string[];
   // Feste Werte: das Modell sieht diese Felder nicht.
   fixed?: { [field: string]: Json } | ((ctx: ReadContext) => { [field: string]: Json });
 }

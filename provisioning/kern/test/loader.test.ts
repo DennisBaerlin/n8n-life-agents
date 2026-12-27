@@ -150,6 +150,7 @@ test('Agent: jede falsche Bindung verhindert das Laden', async () => {
     ["[{ use: 'demo:r', as: 'mit leer' }]", 'tool_name_invalid: mit leer'],
     ["[{ use: 'demo:r', fixed: { x: 1 } }]", 'unknown_field: demo:r.x'],
     ["[{ use: 'demo:r', fieldHints: { y: 'h' } }]", 'unknown_field: demo:r.y'],
+    ["[{ use: 'demo:r', must: ['z'] }]", 'unknown_field: demo:r.z'],
     ["[{ use: 'core:web' }]", 'service_not_in_consumes: core:web'],
     ["[{ agent: 'weg' }]", 'tool_missing: weg'],
     [`[${Array.from({ length: 21 }, (_, i) => `{ use: 'demo:t${i}' }`)}]`, 'strict_tools_over_limit', 'strictTools: true'],

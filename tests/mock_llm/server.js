@@ -308,6 +308,17 @@ function anthropicToolUse(calls, k, signature) {
   return { id: 'msg_' + k, type: 'message', role: 'assistant', model: 'claude-mock',
     content: blocks, stop_reason: 'tool_use', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
 }
+// {{result:feld}} in den Angaben eines Aufrufs: der juengste Wert dieses Feldes aus den Werkzeug-Ergebnissen der Anfrage. Nummern vergibt
+// erst die Datenbank. Ohne Treffer bleibt der Platzhalter stehen.
+function fillResults(calls, body) {
+  const text = JSON.stringify(calls);
+  if (text.indexOf('{{result:') === -1) return calls;
+  const request = JSON.stringify(body);
+  return JSON.parse(text.replace(/\{\{result:(\w+)\}\}/g, (all, field) => {
+    const hits = [...request.matchAll(new RegExp('\\\\"' + field + '\\\\":\\s*(?:\\\\")?([\\w-]+)', 'g'))];
+    return hits.length ? hits[hits.length - 1][1] : all;
+  }));
+}
 // Zurueckgespielte Aufrufe ohne ihre Angaben: das j-te assistant-tool_use der Historie gegen die Angaben, die der Mock
 // selbst emittiert hat (eligible[j].args). Treffer = n8n hat sie verloren (Befund: das Modell
 // wiederholte den "leeren" Aufruf mit neuer Karte) -> mock_route_test schlaegt fehl.
@@ -491,7 +502,7 @@ function decide(body) {
   const replay_lost = replayLostInputs(run, eligible, parallel).concat(replayPairing(run, eligible, parallel));
   const turns = parallel ? Math.min(eligible.length, 1) : eligible.length;
   if (k < turns) {
-    const calls = parallel ? eligible : [eligible[k]];
+    const calls = fillResults(parallel ? eligible : [eligible[k]], body);
     return { payload: anthropicToolUse(calls, k, bound ? promptPrefixHash(messages) : null),
       why: 'tool-call:' + calls.map((c) => c.tool).join('+') + ' turn=' + k, offered, task, delay, replay_lost };
   }

@@ -2,7 +2,7 @@
 // Dazu das Weitermachen einer Kette nach der Karte. Vorbild der Tore: agent.sub_dispatch_agent und New-AdvisorGateChain.
 import { randomBytes } from 'node:crypto';
 import { textAccess } from './card_text.ts';
-import { checkInput, toolSchema } from './check_input.ts';
+import { boundFields, checkInput, toolSchema } from './check_input.ts';
 import { chatText } from './ingress/markers.ts';
 import type { Turn } from './ingress/turn.ts';
 import { codeOf } from './log.ts';
@@ -144,7 +144,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   // ---- Werkzeuge --------------------------------------------------------------------------------------------------
   function ownTool(level: Level, { binding, tool }: LoadedBinding, strict: boolean): LoopTool {
     const fixed = typeof binding.fixed === 'function' ? binding.fixed(level.ctx) : binding.fixed ?? {};
-    const fields = tool.def.fields as Fields;
+    const fields = boundFields(tool, binding);
     // Als Objekt prüft es der Lader.
     if (Object.keys(fixed).some((f) => !Object.hasOwn(fields, f))) throw new KernError('definition', 'unknown_field');
     return {

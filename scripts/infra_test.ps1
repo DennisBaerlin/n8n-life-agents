@@ -161,9 +161,10 @@ function Initialize-KernService {
     # hand-injected: Das Profil dev speichert diese zwei nie in core.env (collect_release_inputs), und ohne sie schreibt install_kern.sh
     # kern.env nicht. Den Weg mit gespeicherten Werten geht genericity.yml.
     if ($RealLlm) {
-        # Der Schluessel geht ueber die Umgebung hinein, nie als Argument: Argumente stehen in der Prozessliste.
+        # Der Schluessel geht ueber die Umgebung hinein, nie als Argument: Argumente stehen in der Prozessliste. Ersetzen, denn ein Lauf ohne
+        # -RealLlm traegt den erfundenen ein.
         $env:ANTHROPIC_API_KEY = [string](Read-DotEnvValues (Join-Path $RepoRoot '.env'))['TEST_ANTHROPIC_API_KEY']
-        try { Invoke-KernDocker 'ANTHROPIC_API_KEY in core.env' @('exec', '-e', 'ANTHROPIC_API_KEY', $conn.Container, 'sh', '-c', 'grep -q "^ANTHROPIC_API_KEY=." /etc/lifeagents/core.env || printf "ANTHROPIC_API_KEY=%s\n" "$ANTHROPIC_API_KEY" >> /etc/lifeagents/core.env') | Out-Null }
+        try { Invoke-KernDocker 'ANTHROPIC_API_KEY in core.env' @('exec', '-e', 'ANTHROPIC_API_KEY', $conn.Container, 'sh', '-c', 'sed -i "/^ANTHROPIC_API_KEY=/d" /etc/lifeagents/core.env && printf "ANTHROPIC_API_KEY=%s\n" "$ANTHROPIC_API_KEY" >> /etc/lifeagents/core.env') | Out-Null }
         finally { Remove-Item Env:ANTHROPIC_API_KEY }
     }
     foreach ($k in 'TELEGRAM_BOT_TOKEN', 'ANTHROPIC_API_KEY') {

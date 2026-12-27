@@ -15,11 +15,11 @@ export function parseJson(text: string | undefined): Json {
 }
 
 // ---- Konto --------------------------------------------------------------------------------------------------------
-// label = Name mit Zeichen; nur so steht ein Konto auf einer Karte.
-export interface Account extends Hit { label: string | null }
+// label = Name mit Zeichen; nur so steht ein Konto auf einer Karte. currency für Beträge auf der Karte. Beides nur bei genau einem Treffer.
+export interface Account extends Hit { label: string | null; currency: string | null }
 // Nur aktive Konten; ohne types jede Art. Ohne Namen: kein Treffer.
 export async function findAccount(ctx: ReadContext, name: string | undefined, types?: readonly string[]): Promise<Account> {
-  const r = await db(ctx).one<Account>(`SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account($1${types ? ', $2::text[]' : ''})`, types ? [name ?? null, types] : [name ?? null]);
+  const r = await db(ctx).one<Account>(`SELECT id, hit_count, candidates, label, currency FROM finance.fn_resolve_account($1${types ? ', $2::text[]' : ''})`, types ? [name ?? null, types] : [name ?? null]);
   return r!;
 }
 export async function oneAccount(ctx: ReadContext, name: string, text: { what: string; ask: string }, types?: readonly string[]): Promise<Account | ToolRefusal> {

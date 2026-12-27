@@ -134,6 +134,8 @@ export interface ToolBench {
   card(name: string, input: JsonObject, who?: Who): Promise<Parked>;
   // Das Ja.
   commit(parked: Parked): Promise<JsonObject>;
+  // Jeder andere Ausgang der Karte, samt Aufräumen des Werkzeugs.
+  cancelled(parked: Parked, outcome: string): Promise<JsonObject>;
   // Feld eines Knotens im gebauten Ablauf, mit derselben Eingabe gerechnet. Fehlende Felder sind dort ''; user_message gibt nur mit, wer sie nennt. given: siehe shippedFlow.
   shipped(name: string, input: JsonObject, chat?: number, given?: Given): (node: string, field: string) => Promise<unknown>;
   // Karte wie card, dazu verglichen mit der des gebauten Ablaufs: Text und Knöpfe in de, en und ko, Stufe und der Satz der Aktion.
@@ -243,6 +245,7 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       return tail;
     },
     commit: async ({ request, ctx }) => await runner.commit(request, ctx) as JsonObject,
+    cancelled: ({ request, ctx }, outcome) => runner.cancelled(request, outcome, undefined, ctx),
     async sameCard(name, input, who, given) {
       const parked = await card(name, input, who);
       const want = await shipped(name, { ...input, user_message: parked.ctx.task }, Number(parked.ctx.chatId), given)('Build Approval Summary', 'summary') as CardSummary;

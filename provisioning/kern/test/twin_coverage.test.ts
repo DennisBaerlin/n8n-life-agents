@@ -24,7 +24,7 @@ interface Manifest {
 }
 interface FileCase { pkg: string; spec: JsonObject }
 // Ein Fall des Vergleichs-Laufs. outcome: was mit jeder Karte geschieht, null ohne Karte. red: mit eingebautem Fehler.
-type TwinCase = AgentCase & { outcome?: CardOutcome | null; scenarios?: Scenario[]; red?: unknown };
+type TwinCase = AgentCase & { agent?: string; outcome?: CardOutcome | null; scenarios?: Scenario[]; red?: unknown };
 interface CronTest { cron: string; file: string; title: string }
 interface Sources {
   cases: Pick<LoadedCase, 'agent' | 'spec'>[]; scenarios: Scenario[];
@@ -101,11 +101,11 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
   const played = (spec: E2eCase): Scenario | undefined => pickScenario({ ...spec, task: spec.adjust?.text ?? spec.task }, src.e2eScenarios);
   for (const { agent, spec } of src.cases) if (spec.expected_tool && pickScenario(spec, src.scenarios)) count(agent, spec, spec.expected_tool, 'declined');
   for (const { agent, spec } of src.e2e) for (const call of played(spec)?.calls ?? []) count(agent, spec, call.tool, spec.is_negative ? null : 'approved');
-  // Hier trägt jeder Fall seine Szenarien selbst; es spricht der erste Agent des Pakets.
+  // Hier trägt jeder Fall seine Szenarien selbst; ohne Angabe spricht der erste Agent des Pakets.
   for (const { pkg, spec } of src.twins) {
     const outcome = spec.outcome ?? null;
     assert.ok(outcome === null || OUTCOMES.includes(outcome), `${spec.id}: outcome ${outcome}`);
-    const agent = manifests.find((m) => m.name === pkg)?.provides?.agents?.[0];
+    const agent = spec.agent ?? manifests.find((m) => m.name === pkg)?.provides?.agents?.[0];
     if (!agent || spec.red) continue;
     for (const call of (spec.scenarios ?? []).flatMap((s) => s.calls ?? [])) count(typeof agent === 'string' ? agent : agent.name, spec, call.tool, outcome);
   }

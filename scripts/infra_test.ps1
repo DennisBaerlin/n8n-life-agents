@@ -342,6 +342,7 @@ if ($Twin) {
     . "$PSScriptRoot\lib\date_placeholder.ps1"
     . "$PSScriptRoot\lib\twin_run.ps1"
     $twinAgents = @((Get-TwinSettings $Twin).Agents.Values | Sort-Object -Unique)
+    $twinAudience = @{}; foreach ($r in $routes) { $twinAudience[$r.Name] = $r.Audience }
     $odd = @($twinAgents | Where-Object { $_ -cnotin @($routes | Where-Object { $_.Package -eq $Twin }).Name })
     if ($odd.Count) { throw "-Twin ${Twin}: kein Agent dieses Pakets: $($odd -join ', ')" }
     $twinPlan = @(Get-TwinPlan $Twin @($Case | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $Shard)

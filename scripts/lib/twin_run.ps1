@@ -141,7 +141,7 @@ UPDATE public.execution_entity SET "waitTill" = now() WHERE id = (SELECT executi
 function Invoke-TwinOrder([string]$Agent, [string]$Task, [string]$Chat, [string]$Answer, [string]$Since, [hashtable]$Seen) {
     $res = [pscustomobject]@{ Errors = @(); Returned = @(); Cards = 0; Nodes = @() }
     $before = [long](Invoke-TwinSql 'SELECT COALESCE(max(id), 0) FROM public.execution_entity;')
-    $json = [ordered]@{ workflow_id = $wfMap["agent.$Agent"]; package = $Twin; agent = $Agent; task = $Task; chat_id = $Chat; call_depth = 1 } | ConvertTo-Json -Compress
+    $json = [ordered]@{ workflow_id = $wfMap["agent.$Agent"]; package = $Twin; agent = $Agent; task = $Task; chat_id = $Chat; call_depth = 1; audience = $twinAudience[$Agent] } | ConvertTo-Json -Compress
     # Mit einer Karte antwortet der Harness erst nach dem Tipp, den setzt die Schleife unten.
     try { Send-InfraRequest "$N8N_URL/webhook/dispatch-test" $json 4 } catch { if (-not (Test-RestTimeout $_)) { throw } }
     $limit = if ($RealLlm) { 300 } elseif ($Answer -eq 'x') { 180 } else { 90 }

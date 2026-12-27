@@ -111,6 +111,9 @@ $Gates = [ordered]@{
     twin_career_6 = @{ Min = 2.6; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '6/6' } }
     # Uebrige Bereiche: Min geschaetzt, nach dem ersten Lauf messen.
     twin_paperless_1 = @{ Min = 1.6; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'paperless'; Shard = '1/1' } }
+    twin_core_1 = @{ Min = 4.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '1/3' } }
+    twin_core_2 = @{ Min = 4.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '2/3' } }
+    twin_core_3 = @{ Min = 4.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '3/3' } }
     twin_estate_1 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '1/4' } }
     twin_estate_2 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '2/4' } }
     twin_estate_3 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '3/4' } }
@@ -180,7 +183,7 @@ $Gates = [ordered]@{
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
 $GroupA = @('infra', '|', 'twin_career_1', '|', 'twin_career_2', '|', 'twin_career_3', '|', 'twin_career_4', '|', 'twin_career_5', '|', 'twin_career_6', '|',
-    'twin_paperless_1', '|', 'twin_estate_1', '|', 'twin_estate_2', '|', 'twin_estate_3', '|', 'twin_estate_4', '|', 'twin_finance_1', '|',
+    'twin_paperless_1', '|', 'twin_core_1', '|', 'twin_core_2', '|', 'twin_core_3', '|', 'twin_estate_1', '|', 'twin_estate_2', '|', 'twin_estate_3', '|', 'twin_estate_4', '|', 'twin_finance_1', '|',
     'twin_finance_2', '|', 'twin_finance_3', '|', 'twin_finance_4', '|', 'twin_finance_5', '|', 'twin_finance_6', '|', 'twin_finance_7', '|',
     'twin_finance_8', '|', 'twin_finance_9', '|', 'twin_finance_10', '|', 'twin_finance_11', '|', 'twin_finance_12', '|', 'twin_finance_13', '|',
     'twin_finance_14', '|', 'twin_finance_15', '|', 'twin_finance_16', '|', 'twin_finance_17', '|', 'twin_finance_18', '|', 'twin_finance_19', '|',

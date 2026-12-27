@@ -48,16 +48,16 @@ Terminiert, nicht vertagt: ein `BEFORE UPDATE OF content`-Trigger, eine engere C
 Vertrag → `docs/package-contract.md` §3.12; Owner-Doku `docs/site/content/docs/uebersicht-app.md`; Prüfkette, Sandkasten und CSP → Kopf `R__fn_app_screen.sql` und Stickies in `core.main_app_serve.ps1`.
 
 - **Weg:** Menü-Knopf je Chat → `GET /webhook/<_app_path>` liefert die Seite → `POST` mit initData an denselben Pfad → `core.fn_app_screen` → Bildschirm-fn des Pakets. Der Pfad ist je Instanz geheim, der Zugriff hängt aber allein an der initData-Prüfung.
-- **Kosten der Startseite:** Jeder Abruf fragt alle Bildschirme kurz ab (`probe`), bei einem Haushalt einige Millisekunden je Bildschirm.
+- **Kosten der Startseite:** Jeder Abruf fragt alle Bildschirme kurz ab (`probe`) und dazu, was auf die Person wartet (`core.fn_open_items`: Pakete und Berater), bei einem Haushalt einige Millisekunden je Bildschirm.
 - **Menü-Auftrag (`core.menu_refresh`):** Datenbank-Trigger zählen eine Generation hoch, der minütliche root-Runner (`_ur_menu_refresh`, `provisioning/lib/update_runner.sh`) setzt danach die Knöpfe. Bei uns anders als ein zweiter Zeitgeber: eine Brücke „Daten-Zeile → root-Runner“, zwei Auftragsarten.
 - **Falle, die Seite öffnet zufällig die FritzBox:** Die MyFRITZ!-Adresse zeigt per IPv6 auf die Box selbst. Telegram stellt Webhooks nur über IPv4 zu, der Bot läuft also, während Handy und Laptop die Seite auch über IPv6 öffnen. `doctor.sh` prüft deshalb je Adressfamilie getrennt (nur WARN).
-- **Ein-Tipp-Aktion, bei uns anders:** kein `application/json`-Zwang (die Seite muss im Sandkasten `text/plain` senden; gegen CSRF schützt die initData im Body), kein Rate-Limit und kein Idempotenz-Schlüssel (HMAC vor jedem Write, ein Haushalt, „setze X“ ist idempotent).
+- **Ein-Tipp-Aktion, bei uns anders:** kein `application/json`-Zwang (die Seite muss im Sandkasten `text/plain` senden; gegen CSRF schützt die initData im Body), kein Rate-Limit und kein Idempotenz-Schlüssel (HMAC vor jedem Write, ein Haushalt, „setze X“ ist idempotent; `open` schickt dieselbe Frage 30 Sekunden lang nicht noch einmal).
 
 ## Bot mit Gesicht (Herz, Persona-Sticker, Reaktionen, Rahmensatz)
 
 Owner-Wunsch: persönlicher, ohne Mehrkosten und ohne Genauigkeitsverlust. Darum ist jede Entscheidung eine DB-Regel (`fn_smalltalk_kind`, `fn_claim_persona_sticker`, `fn_claim_reaction`, `fn_claim_persona_frame`; Regeln in deren Köpfen), nie das LLM, und die Fach-Agenten bleiben unverändert.
 
-- **Router-Zeile (Grammatik):** nach einem Spezialisten genau eine Zeile `FRAME`, `NOFRAME` oder `FRAME <MOOD>`; ohne Spezialist normaler Text, genau `REACT <MOOD>` (nur Reaktion) oder erste Zeile `REACT <MOOD>` + Text. `MOOD` ∈ `LOVE` ❤ · `CHEER` 🎉 · `RELIEF` 🙏 · `FUN` 😁. Wann welche → `packages/core/contexts/orchestrator_agent_instructions.md` Regel 6/7; gelesen wird sie in `Relay compose`.
+- **Router-Zeile (Grammatik):** nach einem Spezialisten genau eine Zeile `FRAME`, `NOFRAME` oder `FRAME <MOOD>`; ohne Spezialist normaler Text, genau `REACT <MOOD>` (nur Reaktion) oder erste Zeile `REACT <MOOD>` + Text. Genau `OPEN_ITEMS` ohne Werkzeug-Lauf = die feste Liste „Was ist offen?“ (Regel 1a, `Open list asked?`), die Zeile selbst wird nie gesendet. `MOOD` ∈ `LOVE` ❤ · `CHEER` 🎉 · `RELIEF` 🙏 · `FUN` 😁. Wann welche → `packages/core/contexts/orchestrator_agent_instructions.md` Regel 6/7; gelesen wird sie in `Relay compose`.
 - **Restrisiko Daumen hoch:** Lehnt die DB den Write nach dem Tipp ab, verhindert nur das Router-Signal `NOFRAME` den Sticker.
 - **Anrede (Owner-Entscheid: die Persona bestimmt sie):** Standard ist „du“; nur `butler` siezt, und nur in den eigenen Sätzen des Orchestrators. **Bei uns anders:** Fach-Agenten bleiben auch beim Butler-Nutzer beim „du“, denn ein Anrede-Flag an alle Agenten wäre eine eigene Prompt-Cache-Variante.
 - **Nicht neu vorschlagen (Owner abgelehnt):** Sie-Anrede an Spezialisten, „volle Persona“.
@@ -135,6 +135,6 @@ Owner-Wunsch: persönlicher, ohne Mehrkosten und ohne Genauigkeitsverlust. Darum
 ## Nach dem Veröffentlichen: Plan-Durchlauf, Abfolge, Nachfassen
 
 - **Geführte Abfolge:** Es kommt immer nur die Nachricht, die gerade dran ist, abgeleitet aus dem Bestand, ohne gespeicherten Status. Gesendet wird an genau einer Stelle, `core.sub_plan_rollout_next`: am Laufende des Orchestrators (`Run plan rollout`), aber nur, wenn `core.fn_plan_rollout_claim` zustimmt, und sonst täglich vom Nachzügler; `tool_publish_plan` sendet selbst nichts. Reihenfolge und Sperren → Kopf `fn_plan_rollout_next`, Termin-Abgleich → Kopf `fn_plan_sync`.
-- **Die Übergabe-Liste hat zwei Sender** (Abfolge, im Gespräch nur der Berater über `tool_send_handoff_overview`); beide bauen den Text aus `core.fn_handoff_overview`.
+- **Die Übergabe-Liste hat drei Sender** (Abfolge, im Gespräch nur der Berater über `tool_send_handoff_overview`, Tipp auf den Eintrag unter „Was ist offen?“ über `core.fn_open_items`, immer als Text); alle bauen den Text aus `core.fn_handoff_overview`.
 - **Nachfassen (`core.fn_nudge_stage`), bei uns anders:** Auswahl, Budget und Merker im selben Lauf statt Warteschlange. Kein Snooze-Knopf: Ablauf ist die letzte Stufe, „später“ sind Stufe 2 und die Pause in `/reminders`. „Eine Nachricht je Person und Tag“ gilt nur zwischen Nachfass-Quellen; bestellte Erinnerungen und Wächter laufen nur übers Tagesbudget.
 - **Weiterführen einer Beratung:** Der Vorschlag ist schon die Frage (Gruß-Knopf, [Weiter]), darum keine Zusatz-Bestätigung.

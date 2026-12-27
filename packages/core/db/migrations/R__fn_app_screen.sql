@@ -56,7 +56,7 @@ DECLARE
                           'to', to_char(core.fn_today() + interval '9 months', 'YYYY-MM-DD')));
     v_shell  jsonb := to_jsonb(ARRAY['core.app.title', 'core.app.reload', 'core.app.ask_chat', 'core.app.gap', 'core.app.nothing', 'core.app.sum',
                                      'core.app.symbol_for', 'core.app.symbol_change', 'core.app.close',
-                                     'core.app.in_chat', 'core.app.more_one', 'core.app.more',
+                                     'core.app.in_chat', 'core.app.more_one', 'core.app.more', 'core.open.toast_failed',
                                      'core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes',
                                      'core.fmt.no', 'core.fmt.removed']);
 BEGIN

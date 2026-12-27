@@ -34,9 +34,10 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('core.open.head_one','de','Eine Sache','core'), ('core.open.head_two','de','Zwei Sachen','core'), ('core.open.head_three','de','Drei Sachen','core'),
   ('core.open.head_many','de','{n} Sachen','core'), ('core.open.head_more','de','Ausserdem','core'), ('core.open.ask','de','Womit anfangen?','core'),
   ('core.open.nothing','de','Nichts offen.','core'), ('core.open.nothing','en','Nothing open.','core'),
-  ('core.open.incomplete','de','Nicht alles gelesen.','core'), ('core.open.see_app','de','Zahlen in der Uebersicht.','core'),
+  ('core.open.incomplete','de','Nicht alles gelesen.','core'), ('core.open.see_app','de','Zahlen: {button}.','core'),
+  ('core.open.rest','de','Alles: /open','core'), ('zz_open.b_done','de','Fertig {n}','zz_open'), ('core.app.menu_button','de','Uebersicht','core'),
   ('core.open.btn_more_one','de','1 weitere','core'), ('core.open.btn_more','de','{n} weitere','core'),
-  ('core.open.line','de','{name}: {text}','core'), ('core.open.question','de','Eine Frage.','core'),
+  ('core.open.more_done','de','Weitere gezeigt','core'), ('core.open.line','de','{name}: {text}','core'), ('core.open.question','de','Eine Frage.','core'),
   ('core.open.question_about','de','Eine Frage zu {section}.','core'), ('core.open.btn_continue','de','Weiter mit dem {name}','core'),
   ('core.open.tasks_one','de','Ein Eintrag fehlt.','core'), ('core.open.tasks','de','{n} Eintraege fehlen.','core'),
   ('core.open.btn_tasks','de','Eintraege ansehen','core'), ('core.open.toast_coming','de','T:coming','core'),
@@ -111,25 +112,39 @@ BEGIN
 
   -- [4] Chat = App: gleiche Sachen, gleiche Reihenfolge; Zahlen ohne Knopf mit Satz; Knopf je Eintrag
   m := core.fn_open_items_message('111');
-  IF m->>'text' IS DISTINCT FROM E'Drei Sachen\n\n🧪 N-b:1: Text b:1\n\n⚠️ Text low\n\n🧪 N-a: Text a\n\nZahlen in der Uebersicht.\n\nWomit anfangen?' THEN
+  IF m->>'text' IS DISTINCT FROM E'Drei Sachen\n\n🧪 N-b:1: Text b:1\n\n⚠️ Text low\n\n🧪 N-a: Text a\n\nZahlen: Uebersicht.\n\nWomit anfangen?' THEN
     RAISE EXCEPTION 'FAIL [4 Text]: %', m->>'text'; END IF;
   IF m->'buttons' IS DISTINCT FROM '[[{"text":"Knopf b:1","data":"open:b:1"}],[{"text":"Knopf a","data":"open:a"}]]'::jsonb THEN RAISE EXCEPTION 'FAIL [4 Knoepfe]: %', m->'buttons'; END IF;
   IF NOT m->'parts' @> '[{"b": true, "t": "N-a:"}]'::jsonb THEN RAISE EXCEPTION 'FAIL [4 fett]: %', m->'parts'; END IF;
+  -- gleich beschriftete Knoepfe tragen den Namen ihrer Sache
+  UPDATE zz_open.src SET items = items || jsonb_build_object('button', core.fn_ui_tpl('zz_open.b', '{"n":"x"}')) WHERE person_id = 'owner';
+  IF core.fn_open_items_message('111')->'buttons' IS DISTINCT FROM '[[{"text":"Knopf x: N-b:1","data":"open:b:1"}],[{"text":"Knopf x: N-a","data":"open:a"}]]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [4 gleiche Knoepfe]: %', core.fn_open_items_message('111')->'buttons'; END IF;
+  UPDATE zz_open.src SET items = items || jsonb_build_object('button', core.fn_ui_tpl('zz_open.b', jsonb_build_object('n', items->>'key'))) WHERE person_id = 'owner';
   RAISE NOTICE 'PASS [4] Chat zeigt dasselbe';
 
   -- [5] mehr als drei: erst drei, dann der Rest per Knopf
   INSERT INTO zz_open.src (person_id, items) VALUES ('owner', pg_temp.it('c', 'warn')), ('owner', pg_temp.it('d', 'warn'));
   m := core.fn_open_items_message('111');
-  IF m->>'text' NOT LIKE '5 Sachen%' OR m->'buttons'->-1 IS DISTINCT FROM '[{"text":"2 weitere","data":"open:more:3"}]'::jsonb THEN RAISE EXCEPTION 'FAIL [5]: %', m; END IF;
-  r := pg_temp.tap('open:more:3', '111');
-  IF r->>'ok' IS DISTINCT FROM 'true' OR r->'reply'->>'text' IS DISTINCT FROM E'Ausserdem\n\n🧪 N-c: Text c\n\n🧪 N-d: Text d\n\nWomit anfangen?' OR r->'reply' ? 'chat_id' THEN
+  IF m->>'text' NOT LIKE '5 Sachen%' OR m->'buttons'->-1->0->>'text' IS DISTINCT FROM '2 weitere' OR m->'buttons'->-1->0->>'data' !~ '^open:more:3:[0-9a-f]{8}$' THEN RAISE EXCEPTION 'FAIL [5]: %', m; END IF;
+  r := pg_temp.tap(m->'buttons'->-1->0->>'data', '111');
+  IF r->>'ok' IS DISTINCT FROM 'true' OR r->'reply'->>'text' IS DISTINCT FROM E'Ausserdem\n\n🧪 N-c: Text c\n\n🧪 N-d: Text d\n\nWomit anfangen?' OR r->'reply' ? 'chat_id'
+     OR r->'edit'->>'append' IS DISTINCT FROM E'Weitere gezeigt\nAlles: /open' THEN
     RAISE EXCEPTION 'FAIL [5 weitere]: %', r; END IF;
-  DELETE FROM zz_open.src WHERE items->>'key' IN ('c', 'd');
+  -- seit der Liste ist eine der ersten Sachen erledigt: die ganze Liste kommt neu, nichts wird uebersprungen
+  INSERT INTO zz_open.src (person_id, items) VALUES ('owner', pg_temp.it('e', 'warn'));
+  m := core.fn_open_items_message('111');
+  DELETE FROM zz_open.src WHERE items->>'key' = 'a';
+  r := pg_temp.tap(m->'buttons'->-1->0->>'data', '111');
+  IF r->'reply'->>'text' NOT LIKE '%N-b:1%' OR r->'reply'->>'text' NOT LIKE '%N-c%' THEN RAISE EXCEPTION 'FAIL [5 aufgerueckt]: %', r; END IF;
+  INSERT INTO zz_open.src (person_id, items) VALUES ('owner', pg_temp.it('a', 'warn'));
+  DELETE FROM zz_open.src WHERE items->>'key' IN ('c', 'd', 'e');
   RAISE NOTICE 'PASS [5] weitere';
 
   -- [6] Tipp auf einen Eintrag mit Nachricht; danach erledigt; fremder Eintrag; Gruppenchat
   r := pg_temp.tap('open:a', '111');
-  IF r->>'ok' IS DISTINCT FROM 'true' OR r->'reply'->>'text' IS DISTINCT FROM 'Antwort a' OR r ? 'then' THEN RAISE EXCEPTION 'FAIL [6]: %', r; END IF;
+  IF r->>'ok' IS DISTINCT FROM 'true' OR r->'reply'->>'text' IS DISTINCT FROM 'Antwort a' OR r ? 'then' OR r ? 'toast'
+     OR r->'edit'->>'append' IS DISTINCT FROM E'Fertig a\nAlles: /open' THEN RAISE EXCEPTION 'FAIL [6]: %', r; END IF;
   r := pg_temp.tap('open:a', '222');
   IF r->>'reason' IS DISTINCT FROM 'gone' OR r->>'toast' IS DISTINCT FROM 'T:gone-en' THEN RAISE EXCEPTION 'FAIL [6 fremd]: %', r; END IF;
   r := pg_temp.tap('open:a', '111', 'group');
@@ -137,6 +152,8 @@ BEGIN
   DELETE FROM zz_open.src WHERE items->>'key' = 'a';
   r := pg_temp.tap('open:a', '111');
   IF r->>'reason' IS DISTINCT FROM 'gone' OR r ? 'reply' THEN RAISE EXCEPTION 'FAIL [6 erledigt]: %', r; END IF;
+  -- die letzte wartende Sache: kein Verweis auf eine Liste, in der nur sie steht
+  IF pg_temp.tap('open:b:1', '111')->'edit'->>'append' IS DISTINCT FROM 'Fertig b:1' THEN RAISE EXCEPTION 'FAIL [6 letzte]: %', pg_temp.tap('open:b:1', '111'); END IF;
   RAISE NOTICE 'PASS [6] Tipp mit Nachricht';
 
   -- [7] werfende Quelle und kaputter Eintrag: nie „nichts offen“, nie ok-Banner, der Tipp sagt nicht „erledigt“
@@ -200,6 +217,8 @@ BEGIN
   PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_q1, 'message_id', 42));
   s := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'replied', false));
   IF s->>'send' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'FAIL [10 einmal]: %', s; END IF;
+  -- eben zugestellt: ein weiterer Tipp sendet nicht noch einmal
+  IF core.fn_chat_prompt_recall_id(v_q1) IS DISTINCT FROM 'soon' THEN RAISE EXCEPTION 'FAIL [10 zugestellt]'; END IF;
   RAISE NOTICE 'PASS [10] Frage zurueckholen';
 
   -- zwischen Liste und Tipp erledigt: die Frage wird nicht wieder offen
@@ -213,6 +232,8 @@ BEGIN
   IF pg_temp.keys('owner') IS DISTINCT FROM 'tasks:zz_dom' OR pg_temp.keys('partner') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [11]: %', pg_temp.keys('owner'); END IF;
   r := pg_temp.tap('open:tasks:zz_dom', '111');
   IF r->'reply'->>'text' IS DISTINCT FROM 'Vereinbart: 1. Topf anlegen' OR r->'reply'->'buttons'->0->0->>'data' IS DISTINCT FROM 'handoff:zz_dom:' || v_t THEN RAISE EXCEPTION 'FAIL [11 Nachricht]: %', r; END IF;
+  -- gezeigt gemerkt: die Abfolge nach dem Plan schickt dieselbe Liste nicht noch einmal
+  IF core.fn_should_notify('plan_rollout', core.fn_handoff_latch_key('zz_dom', '111', v_t), NULL) THEN RAISE EXCEPTION 'FAIL [11 gemerkt]'; END IF;
   UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'plan_rollout';
   IF pg_temp.keys('owner') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [11 abgeschaltet]: %', pg_temp.keys('owner'); END IF;
   UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'plan_rollout';
@@ -229,6 +250,11 @@ BEGIN
   IF (SELECT core.fn_chat_prompt_lost(c, now()) FROM agent.chat_prompts c WHERE id = v_p) THEN RAISE EXCEPTION 'FAIL [12 verloren]'; END IF;
   s := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'replied', false));
   IF (s->>'prompt_id')::bigint IS DISTINCT FROM v_p THEN RAISE EXCEPTION 'FAIL [12 senden]: %', s; END IF;
+  -- Senden gescheitert (keine message_id): der sofortige zweite Tipp sendet erneut
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_p, 'message_id', ''));
+  IF core.fn_app_action('111', 'owner', 'open:ask:' || v_p)->'send'->>'kind' IS DISTINCT FROM 'prompt' THEN RAISE EXCEPTION 'FAIL [12 nochmal nach Fehler]'; END IF;
+  s := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '111', 'replied', false));
+  IF (s->>'prompt_id')::bigint IS DISTINCT FROM v_p THEN RAISE EXCEPTION 'FAIL [12 zweites Senden]: %', s; END IF;
   -- nichts bestaetigt (Senden gescheitert): eine neue Meldung kommt trotzdem durch
   r := core.fn_queue_package_prompt(jsonb_build_object('kind', 'zz_note', 'chat_id', '111', 'agent', 'agent.zz_advisor', 'options', '[]'::jsonb, 'payload', '{"subject":"s2"}'::jsonb));
   IF r->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'FAIL [12 blockiert]: %', r; END IF;
@@ -249,10 +275,15 @@ BEGIN
   IF r->'send'->>'kind' IS DISTINCT FROM 'prompt' OR r->'send'->>'chat_id' IS DISTINCT FROM '111' THEN RAISE EXCEPTION 'FAIL [13 Frage]: %', r; END IF;
   r := core.fn_app_action('111', 'owner', 'open:ask:' || v_p);
   IF r->>'ok' IS DISTINCT FROM 'true' OR r ? 'send' OR r->>'close' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'FAIL [13 Doppeltipp]: %', r; END IF;
+  -- dazwischen eine andere Frage geholt: die pausierte kommt wieder, auch nach wenigen Sekunden
+  UPDATE agent.chat_prompts SET status = 'queued' WHERE id = v_p;
+  IF core.fn_app_action('111', 'owner', 'open:ask:' || v_p)->'send'->>'kind' IS DISTINCT FROM 'prompt' THEN RAISE EXCEPTION 'FAIL [13 A-B-A]'; END IF;
   r := core.fn_app_action('111', 'owner', 'open:k');
   IF r->>'ok' IS DISTINCT FROM 'false' OR r->>'toast' IS DISTINCT FROM 'T:gone' OR r ? 'send' OR r ? 'close' THEN RAISE EXCEPTION 'FAIL [13 erledigt]: %', r; END IF;
   RAISE NOTICE 'PASS [13] App-Tipp';
 
+  IF has_function_privilege('public', 'core.fn_open_items_message(text,int,text)', 'EXECUTE') OR has_function_privilege('public', 'core.fn_chat_prompt_recall_id(bigint)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'FAIL [14] oeffentlich'; END IF;
   IF has_function_privilege('public', 'core.fn_open_items(text,text)', 'EXECUTE') OR has_function_privilege('public', 'core.fn_handle_open_cb(jsonb)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL [14] oeffentlich'; END IF;
 END $$;

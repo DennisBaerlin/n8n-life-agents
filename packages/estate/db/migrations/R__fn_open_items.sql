@@ -38,7 +38,8 @@ BEGIN
     END IF;
     v_it := jsonb_build_object('key', 'case_tasks', 'state', CASE WHEN v_red THEN 'alert' ELSE 'warn' END, 'icon', 'calendar', 'emoji', '📋',
         'name', core.fn_ui_tpl('estate.open.name'),
-        'text', CASE WHEN v_n = 1 THEN core.fn_ui_tpl('estate.open.case_task') ELSE core.fn_ui_tpl('estate.open.case_tasks', jsonb_build_object('n', v_n)) END,
+        'text', CASE WHEN v_n = 1 THEN core.fn_ui_tpl(CASE WHEN v_red THEN 'estate.open.case_task_urgent' ELSE 'estate.open.case_task' END)
+                     ELSE core.fn_ui_tpl(CASE WHEN v_red THEN 'estate.open.case_tasks_urgent' ELSE 'estate.open.case_tasks' END, jsonb_build_object('n', v_n)) END,
         'button', core.fn_ui_tpl('estate.open.btn'));
     IF p->>'reply_for' = 'case_tasks' THEN
         v_it := v_it || jsonb_build_object('reply', jsonb_build_object(

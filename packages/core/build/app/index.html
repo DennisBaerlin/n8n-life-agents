@@ -451,8 +451,8 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
       if (typeof resp.toast === 'string') toast(resp.toast);
       else if (resp.text && resp.ui) toast(uiRender(resp.ui, {}).val(resp.text));
       // auch nach „schon erledigt“ neu laden: dann verschwindet der Hinweis
-      if ((resp.ok === true || action.indexOf('open:') === 0) && current) load(true);
-    }).catch(() => { acting = false; if (my === seq) busy(false); toast('⚠'); });
+      if (resp.ok === true || action.indexOf('open:') === 0) { if (current) load(true); else start(); }
+    }).catch(() => { acting = false; if (my === seq) busy(false); toast(navR.has('core.open.toast_failed') ? navR.t('core.open.toast_failed') : '⚠'); });
   }
   function toast(text) {
     if (!text) return;

@@ -58,7 +58,7 @@
 --     core.fn_chat_prompt_due(row, replied, since, notice) -> boolean: darf diese wartende Zeile jetzt hinaus?
 --     core.fn_chat_prompt_sent(p) -> {ok}: message_id, sent_at und payload.photo (als Foto gesendet, steuert spaeter den Weg
 --       Bildunterschrift statt Text) der offenen oder waehrend des Sendens zurueckgetretenen Zeile. Ohne message_id hat Telegram
---       abgelehnt: ok false, nichts geschrieben.
+--       abgelehnt: ok false, nur payload.recalled_at faellt weg (ein neuer Tipp auf die wartende Sache darf gleich wieder senden).
 --     core.fn_open_chat_prompt(chat_id) -> {id, kind, agent, label} | NULL (Kontext-Kopf des Agenten: open_prompt).
 --   VOLATILE, INVOKER (Host-Cred), search_path gepinnt.
 --   Tests: tests/db/core/test_chat_prompts.sql
@@ -359,10 +359,14 @@ AS $$
 DECLARE
     v_id bigint;
 BEGIN
+    IF NULLIF(p->>'message_id', '') IS NULL THEN   -- nicht angekommen: ein neuer Tipp auf die wartende Sache darf sofort senden
+        UPDATE agent.chat_prompts SET payload = payload - 'recalled_at' WHERE id = NULLIF(p->>'prompt_id', '')::bigint AND payload ? 'recalled_at';
+        RETURN jsonb_build_object('ok', false, 'prompt_id', NULL);
+    END IF;
     UPDATE agent.chat_prompts
        SET message_id = (p->>'message_id')::bigint, sent_at = clock_timestamp(),
            payload = payload || jsonb_build_object('photo', COALESCE(p->>'photo', '') = 'true')
-     WHERE id = NULLIF(p->>'prompt_id', '')::bigint AND NULLIF(p->>'message_id', '') IS NOT NULL
+     WHERE id = NULLIF(p->>'prompt_id', '')::bigint
        AND (status = 'open' OR (status = 'queued' AND payload ? 'parked_at' AND sent_at IS NULL))
     RETURNING id INTO v_id;
     RETURN jsonb_build_object('ok', v_id IS NOT NULL, 'prompt_id', v_id);

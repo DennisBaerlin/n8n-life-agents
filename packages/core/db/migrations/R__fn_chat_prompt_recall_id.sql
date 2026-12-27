@@ -5,7 +5,8 @@
 --   naechsten Aufruf und nimmt die Marke weg (nach 5 Minuten verfaellt sie). sent_at bleibt stehen: ohne sent_at gaelte eine alte
 --   Paket-Meldung als verloren (core.fn_chat_prompt_lost).
 --   Der Aufrufer hat geprueft, dass die Frage der tippenden Person gehoert (core.fn_open_items).
---   RUECKGABE: 'due' (kommt gleich) | 'soon' (vor weniger als 30 Sekunden schon zurueckgeholt, nicht erneut senden) | NULL (nicht mehr offen).
+--   RUECKGABE: 'due' (kommt gleich) | 'soon' (sie ist die offene Karte und wurde vor weniger als 30 Sekunden zurueckgeholt, nicht erneut
+--     senden; scheitert das Senden, nimmt core.fn_chat_prompt_sent recalled_at weg, dann geht es sofort wieder) | NULL (nicht mehr offen).
 --   Tests: tests/db/core/test_fn_open_items.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_chat_prompt_recall_id(p_id bigint)
@@ -21,7 +22,7 @@ BEGIN
     IF NOT FOUND THEN
         RETURN NULL;
     END IF;
-    IF (v_row.payload->>'recalled_at')::timestamptz > clock_timestamp() - interval '30 seconds' THEN
+    IF v_row.status = 'open' AND (v_row.payload->>'recalled_at')::timestamptz > clock_timestamp() - interval '30 seconds' THEN
         RETURN 'soon';
     END IF;
     UPDATE agent.chat_prompts o SET payload = o.payload || jsonb_build_object('resumed_at', clock_timestamp())

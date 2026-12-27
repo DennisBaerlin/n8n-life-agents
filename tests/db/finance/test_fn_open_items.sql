@@ -89,6 +89,30 @@ BEGIN
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'recurring_group:' || v_q THEN RAISE EXCEPTION 'FAIL [2]: %', pg_temp.keys('__oi_o__'); END IF;
   UPDATE finance.import_staging SET status = 'declined' WHERE id = v_s;
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [2 erledigt]'; END IF;
+  -- nach „Einzeln“ (die Frage ist beantwortet, die Einzel-Nachrichten nicht): weiter offen, der Tipp bringt sie neu; abgelehnt -> weg
+  INSERT INTO finance.import_staging (batch_id, row_no, entity_type, payload, status, source, origin, chat_id, version, sent_version, merged_at)
+    SELECT gen_random_uuid(), 1, 'recurring_payment', jsonb_build_object('name', 'Abo Eins', 'series', 'Abo Eins', 'account_id', v_acc, 'account', 'Giro',
+             'direction', 'expense', 'amount', 7, 'schedule_unit', 'month', 'schedule_interval', 1, 'schedule_day_of_month', 5,
+             'first_payment_date', (date_trunc('month', t) + interval '1 month 4 days')::date, 'recurring_kind', 'subscription', 'rhythm_hint', 'monthly',
+             'origin_kind', 'statement', 'occurrences', (SELECT jsonb_agg(jsonb_build_object('date', (date_trunc('month', t) - make_interval(months => g) + interval '4 days')::date,
+                 'amount', -7, 'account_id', v_acc) ORDER BY g) FROM generate_series(0, 2) g)), 'staged', 'vision', 'recurring_suggestion', '7941', 1, 1, now()
+    RETURNING id INTO v_s;
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'recurring_single' OR pg_temp.keys('__oi_p__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [2 einzeln]: %', pg_temp.keys('__oi_o__'); END IF;
+  r := core.fn_dispatch_callback('{"data": "open:recurring_single", "chat_id": "7941", "chat_type": "private"}');
+  IF jsonb_array_length(r->'reply') IS DISTINCT FROM 1 OR r->'reply'->0->'buttons'->0->0->>'data' IS DISTINCT FROM format('rsug:ok:%s:1', v_s) THEN RAISE EXCEPTION 'FAIL [2 einzeln Tipp]: %', r; END IF;
+  r := core.fn_app_action('7941', '__oi_o__', 'open:recurring_single');
+  IF r->'send'->'messages'->0->>'chat_id' IS DISTINCT FROM '7941' OR r->'send'->'messages'->0->'buttons'->0->1->>'data' IS DISTINCT FROM format('rsug:no:%s:1', v_s) THEN RAISE EXCEPTION 'FAIL [2 einzeln App]: %', r; END IF;
+  -- noch nie geschickt: wartet nicht auf die Person
+  UPDATE finance.import_staging SET sent_version = NULL WHERE id = v_s;
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [2 einzeln ungesendet]'; END IF;
+  UPDATE finance.import_staging SET sent_version = 1 WHERE id = v_s;
+  -- steht sie in einer wartenden Listen-Frage, zaehlt nur diese
+  v_q := pg_temp.ask('recurring_group', jsonb_build_object('items', jsonb_build_array(jsonb_build_object('id', v_s, 'version', 1))));
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'recurring_group:' || v_q THEN RAISE EXCEPTION 'FAIL [2 einzeln doppelt]: %', pg_temp.keys('__oi_o__'); END IF;
+  UPDATE agent.chat_prompts SET status = 'superseded', decided_at = now() WHERE id = v_q;
+  UPDATE finance.import_staging SET merged_at = now() - interval '8 days', created_at = now() - interval '8 days' WHERE id = v_s;
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [2 einzeln abgelaufen]'; END IF;
+  DELETE FROM finance.import_staging WHERE id = v_s;
   RAISE NOTICE 'PASS [2] Buchungen';
 
   -- [3] Plan-Luecken: da, solange der Plan Luecken hat; die Spar-Deckung kommt nie von hier
@@ -130,6 +154,13 @@ BEGIN
   r := core.fn_dispatch_callback(jsonb_build_object('data', 'open:bank_todo:' || v_n, 'chat_id', '7942', 'chat_type', 'private'));
   IF r->'reply'->>'text' NOT LIKE E'Bei Suedbank:\n\n1. Einrichten Topf %100%\n\nTippe danach.' OR r->'reply'->'buttons'->0->0->>'data' IS DISTINCT FROM format('btodo:%s:%s', v_n, v_n)
      OR r->'reply'->'buttons'->1->0->>'data' IS DISTINCT FROM 'rem:off:remind_bank_todo_person' THEN RAISE EXCEPTION 'FAIL [5 Tipp]: %', r; END IF;
+  -- der Satz nennt auch den Rhythmus; der Owner sieht am fremden Auftrag den Namen, am eigenen nicht
+  r := pg_temp.item('__oi_p__', 'bank_todo:' || v_n);
+  IF r->'text'->>'value' IS DISTINCT FROM 'finance.open.bank_todo_rhythm' OR r->'text'->'params'->'rhythm'->>'value' IS DISTINCT FROM 'finance.bank_todo.rhythm_month' THEN RAISE EXCEPTION 'FAIL [5 Rhythmus]: %', r; END IF;
+  IF pg_temp.item('__oi_o__', 'bank_todo:' || v_n)->>'name' NOT LIKE 'Suedbank (%)' THEN RAISE EXCEPTION 'FAIL [5 fremd]: %', pg_temp.item('__oi_o__', 'bank_todo:' || v_n); END IF;
+  UPDATE finance.accounts SET owner_person_id = '__oi_o__' WHERE id = v_acc2;
+  IF pg_temp.item('__oi_o__', 'bank_todo:' || v_n)->>'name' IS DISTINCT FROM 'Suedbank' THEN RAISE EXCEPTION 'FAIL [5 eigen]: %', pg_temp.item('__oi_o__', 'bank_todo:' || v_n); END IF;
+  UPDATE finance.accounts SET owner_person_id = '__oi_p__' WHERE id = v_acc2;
   PERFORM pg_temp.sw('remind_bank_todo_person', false);
   IF pg_temp.keys('__oi_p__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [5 aus]'; END IF;
   PERFORM pg_temp.sw('remind_bank_todo_person', true);

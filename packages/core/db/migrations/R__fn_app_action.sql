@@ -32,10 +32,11 @@ BEGIN
     END IF;
     v_res := core.fn_dispatch_callback(jsonb_build_object('data', p_action, 'chat_id', p_chat, 'chat_type', 'private'));
     IF v_prefix = 'open' AND (v_res->>'ok') = 'true' THEN
-        RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'toast', v_res->>'toast', 'close', true, 'send',
+        RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'toast', core.fn_ui_text('core.open.toast_coming', agent.fn_person_lang(p_person_id)->>'lang'), 'close', true, 'send',
             CASE WHEN v_res->>'then' = 'next' THEN jsonb_build_object('kind', 'prompt', 'chat_id', p_chat)
-                 WHEN jsonb_typeof(v_res->'reply') = 'object' THEN jsonb_build_object('kind', 'message',
-                      'messages', jsonb_build_array(v_res->'reply' || jsonb_build_object('chat_id', p_chat))) END
+                 WHEN v_res ? 'reply' THEN jsonb_build_object('kind', 'message',
+                      'messages', (SELECT jsonb_agg(m.e || jsonb_build_object('chat_id', p_chat) ORDER BY m.o)
+                                     FROM jsonb_array_elements(CASE jsonb_typeof(v_res->'reply') WHEN 'array' THEN v_res->'reply' ELSE jsonb_build_array(v_res->'reply') END) WITH ORDINALITY m(e, o))) END
             || jsonb_build_object('failed_toast', core.fn_ui_text('core.open.toast_failed', agent.fn_person_lang(p_person_id)->>'lang'))));
     END IF;
     IF jsonb_typeof(v_res->'toast') = 'string' THEN

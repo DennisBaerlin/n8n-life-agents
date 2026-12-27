@@ -92,9 +92,9 @@ Ein Beispiel: Ziel „Urlaub“ über 3.000 € bis Juni, gespart sind 1.200 €
 
 ### Hinweise auf der Startseite
 
-Was auf dich wartet, steht als Hinweis oben auf der Startseite, Rotes vor Gelbem. Rot heißt: bald entsteht ein Schaden. Gelb heißt: Es gibt etwas zu tun. Höchstens drei Hinweise sind auf einmal zu sehen, der Rest steht hinter „weitere Hinweise anzeigen“. Ein Hinweis verschwindet, sobald die Sache erledigt ist oder du die Erinnerung dazu abschaltest. Jeder sieht nur, was auf ihn selbst wartet.
+Was auf dich wartet, steht als Hinweis oben auf der Startseite, Rotes vor Gelbem. Rot heißt: bald entsteht ein Schaden. Gelb heißt: Es gibt etwas zu tun. Höchstens drei Hinweise sind auf einmal zu sehen, der Rest steht hinter „weitere Hinweise anzeigen“. Ein Hinweis verschwindet, sobald die Sache erledigt ist, ein Hinweis mit Sprechblase auch, wenn du die Erinnerung dazu abschaltest. Jeder sieht nur, was auf ihn selbst wartet.
 
-- **Hinweis mit Sprechblase „Im Chat“:** Hier braucht dein Assistent eine Antwort oder eine Datei von dir. Ein Beispiel: „Beispielfit kostet jetzt 34,90 € statt 29,90 € im Monat. Betrag ändern?“ Ein Tipp schließt die Übersicht, und im Chat steht die Frage mit Knöpfen zum Antworten. Gebucht oder geändert wird durch den Tipp nichts.
+- **Hinweis mit Sprechblase „Im Chat“:** Hier braucht dein Assistent etwas von dir, zum Beispiel eine Antwort, eine Datei oder einen Auftrag bei deiner Bank. Ein Beispiel: „Beispielfit kostet jetzt 34,90 € statt 29,90 € im Monat. Betrag ändern?“ Ein Tipp schließt die Übersicht, und im Chat steht die Frage mit Knöpfen zum Antworten oder eine kurze Anleitung. Gebucht oder geändert wird durch den Tipp nichts.
 - **Hinweis mit Pfeil:** Hier geht es um Zahlen. Ein Tipp öffnet den passenden Bildschirm.
 
 Dieselbe Liste bekommst du im Chat mit der Frage „Was ist offen?“ oder mit [`/open`](../befehle/).
@@ -107,7 +107,7 @@ Die Übersicht spricht die Sprache, die du mit `/language` eingestellt hast.
 
 ## Nur anschauen, gebucht wird im Chat
 
-Die Übersicht zeigt nur an. Buchen, Ändern und Löschen läuft wie gewohnt im Chat, mit der Bestätigungs-Karte davor (siehe [Chatten & Bestätigen](chatten-bestaetigen.html)). Alle Zahlen rechnet die Datenbank aus denselben Daten, die auch der Chat nutzt; die App selbst rechnet nichts.
+Die Übersicht zeigt an und bringt dich mit einem Tipp in den Chat. Buchen, Ändern und Löschen läuft wie gewohnt im Chat, mit der Bestätigungs-Karte davor (siehe [Chatten & Bestätigen](chatten-bestaetigen.html)). Alle Zahlen rechnet die Datenbank aus denselben Daten, die auch der Chat nutzt; die App selbst rechnet nichts.
 
 ## Aus der Übersicht im Chat nachfragen
 

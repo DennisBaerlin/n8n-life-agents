@@ -13,7 +13,7 @@
 --     subjects? [Text] (dieselbe Sache als Banner eines Bildschirms, core.fn_app_nav zeigt sie dann nur einmal),
 --     prompt_id (die Frage kommt per Tipp neu) oder keine (dann liefert der Tipp eine Nachricht)}.
 --     Texte sind immer Verweise (core.fn_ui_tpl), nie fertig gerendert.
---   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons}, fertig in der Sprache der Person (core.fn_handle_open_cb);
+--   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons} (oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
 --     ohne p_key baut keine Quelle ihn (die Liste laeuft bei jedem Oeffnen der App).
 --   RUECKGABE: {items:[…] (alert vor warn, dann in Reihenfolge der Quellen), failed} ; failed = eine Quelle warf oder lieferte
 --     einen kaputten Eintrag: dann darf niemand „Alles in Ordnung“ sagen. Ohne Chat der Person oder in einer Frei-SQL-Sitzung leer.
@@ -107,7 +107,7 @@ BEGIN
                     'button', core.fn_ui_tpl('core.open.btn_tasks'));
                 IF p_key = v_res->>'key' THEN
                     v_ov := core.fn_handoff_overview(jsonb_build_object('domain', v_adv.domain, 'chat_id', v_chat, 'via', 'advisor'));
-                    v_res := v_res || jsonb_build_object('reply', jsonb_build_object(
+                    v_res := v_res || jsonb_build_object('overview', jsonb_build_object('domain', v_adv.domain, 'max_task_id', v_max), 'reply', jsonb_build_object(
                         'text', core.fn_ui_render_values(v_ov->'msg', v_lang) #>> '{}',
                         'buttons', jsonb_build_array(jsonb_build_array(jsonb_build_object(
                             'text', core.fn_ui_text('core.handoff.btn_go', v_lang),

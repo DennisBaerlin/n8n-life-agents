@@ -2,11 +2,12 @@
 -- core.fn_handle_open_cb(p) (CALLBACK HANDLER) — Registry-Handler des Prefix 'open': eine wartende Sache in den Chat holen
 --   open:<key> aus der Chat-Liste (core.fn_open_items_message) und aus der App (core.fn_app_action, app_allowed): Die Liste wird neu
 --   gelesen; ein Eintrag mit prompt_id kommt als genau diese Frage samt Antwort-Knoepfen neu (core.fn_chat_prompt_recall_id, then
---   'next'), jeder andere als Nachricht (reply). open:more:<n> zeigt die naechsten Eintraege.
+--   'next'), jeder andere als Nachricht (reply). open:more:<n>:<kurzzeichen> zeigt die naechsten Eintraege, hat sich die Liste davor
+--   geaendert, die ganze (core.fn_open_items_seen). edit.append verweist auf /open, solange noch anderes wartet.
 --   Bucht nie etwas und nennt nur, was auf die tippende Person selbst wartet; darum fuer Mitglieder und aus der App erlaubt.
 --   p: {data, chat_id (from.id), chat_type (Pflicht private)}.
---   RUECKGABE: {ok:true, toast, then:'next'} | {ok:true, toast, reply:{text, buttons, parts?}} |
---     {ok:true, reason:'soon', toast} (eben erst getippt, die Frage ist unterwegs) |
+--   RUECKGABE: {ok:true, edit, then:'next'} | {ok:true, edit, reply:{text, buttons, parts?} oder ein Array davon} |
+--     {ok:true, reason:'soon', toast, edit} (eben erst getippt, die Frage ist unterwegs) |
 --     {ok:false, reason: not_private_chat | gone (erledigt oder abgeschaltet) | failed (eine Quelle war nicht lesbar), toast}.
 --   Nie RAISE (Dispatcher-Vertrag). INVOKER (Host-Cred des Dispatchers), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_open_items.sql
@@ -24,13 +25,14 @@ DECLARE
     v_all  jsonb;
     v_item jsonb;
     v_how  text;
+    v_done jsonb;
 BEGIN
     IF COALESCE(p->>'chat_type', '') <> 'private' OR v_pid IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'not_private_chat', 'toast', core.fn_ui_text('core.list.unavailable', v_lang));
     END IF;
-    IF v_key ~ '^more:[0-9]{1,3}$' THEN
-        RETURN jsonb_build_object('ok', true, 'toast', core.fn_ui_text('core.open.toast_coming', v_lang),
-            'reply', core.fn_open_items_message(v_chat, split_part(v_key, ':', 2)::int) - 'chat_id');
+    IF v_key ~ '^more:[0-9]{1,3}(:[0-9a-f]{8})?$' THEN
+        RETURN jsonb_build_object('ok', true, 'edit', jsonb_build_object('append', core.fn_ui_text('core.open.more_done', v_lang) || E'\n' || core.fn_ui_text('core.open.rest', v_lang)),
+            'reply', core.fn_open_items_message(v_chat, split_part(v_key, ':', 2)::int, NULLIF(split_part(v_key, ':', 3), '')) - 'chat_id');
     END IF;
     v_all := core.fn_open_items(v_pid, v_key);
     SELECT e INTO v_item FROM jsonb_array_elements(v_all->'items') e WHERE e->>'key' = v_key;
@@ -39,19 +41,27 @@ BEGIN
             THEN jsonb_build_object('ok', false, 'reason', 'failed', 'toast', core.fn_ui_text('core.open.toast_failed', v_lang))
             ELSE jsonb_build_object('ok', false, 'reason', 'gone', 'toast', core.fn_ui_text('core.open.toast_gone', v_lang)) END;
     END IF;
+    -- die Zeile unter der Liste: Vergangenheitsform des Knopfs; warten noch andere, der Weg zurueck (ihre Knoepfe sind jetzt weg)
+    v_done := jsonb_build_object('append', (core.fn_ui_render_values(jsonb_set(v_item->'button', '{value}', to_jsonb((v_item->'button'->>'value') || '_done')), v_lang) #>> '{}')
+        || CASE WHEN jsonb_array_length(v_all->'items') > 1 THEN E'\n' || core.fn_ui_text('core.open.rest', v_lang) ELSE '' END);
     IF v_item ? 'prompt_id' THEN
         v_how := core.fn_chat_prompt_recall_id((v_item->>'prompt_id')::bigint);
         IF v_how = 'due' THEN
-            RETURN jsonb_build_object('ok', true, 'then', 'next', 'toast', core.fn_ui_text('core.open.toast_coming', v_lang));
+            RETURN jsonb_build_object('ok', true, 'then', 'next', 'edit', v_done);
         ELSIF v_how = 'soon' THEN
-            RETURN jsonb_build_object('ok', true, 'reason', 'soon', 'toast', core.fn_ui_text('core.open.toast_coming', v_lang));
+            RETURN jsonb_build_object('ok', true, 'reason', 'soon', 'toast', core.fn_ui_text('core.open.toast_coming', v_lang), 'edit', v_done);
         END IF;
         RETURN jsonb_build_object('ok', false, 'reason', 'gone', 'toast', core.fn_ui_text('core.open.toast_gone', v_lang));
     END IF;
-    IF COALESCE(v_item->'reply'->>'text', '') = '' THEN
+    IF COALESCE(v_item->'reply'->>'text', v_item->'reply'->0->>'text', '') = '' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'failed', 'toast', core.fn_ui_text('core.open.toast_failed', v_lang));
     END IF;
-    RETURN jsonb_build_object('ok', true, 'toast', core.fn_ui_text('core.open.toast_coming', v_lang), 'reply', v_item->'reply');
+    -- eine gezeigte Uebergabe-Liste schickt die Abfolge nach dem Plan nicht noch einmal; vor dem Senden gemerkt, denn scheitert es,
+    -- steht sie weiter unter „Was ist offen?“
+    IF v_item ? 'overview' THEN
+        PERFORM core.fn_handoff_overview_mark((v_item->'overview') || jsonb_build_object('chat_id', v_chat));
+    END IF;
+    RETURN jsonb_build_object('ok', true, 'edit', v_done, 'reply', v_item->'reply');
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'failed', 'toast', core.fn_ui_text('core.open.toast_failed', v_lang));
 END;

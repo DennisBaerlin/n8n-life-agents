@@ -12,6 +12,7 @@
 #   (6) die Repo-Adresse (Platzhalter) ist live nicht registriert (Pfad je Instanz geheim);
 #   (7) Ein-Tipp-Aktion {init_data, action} (Konto-Zeichen, core.fn_app_action): Owner speichert; Partnerin, initData
 #       aelter als app.action_max_age_s, Prefix ohne app_allowed und ein fremdes Formular ohne gueltige initData aendern nichts.
+#   (8) Tipp auf einen Hinweis (action open:<Schluessel>): die Frage steht im Chat, dann erst kommt close; Erledigtes laesst die Seite offen.
 # Die Adresse kommt aus dem Installer-Code (provisioning/lib/common.sh _app_path) im Container.
 # Voraussetzung: laufendes Substrat (bootstrap_test_stack.ps1); Mock-Telegram optional (sonst entfaellt der Alert-Check).
 # Seiteneffekt: paart den Test-Owner in der Substrat-DB (agent.core_contexts 'family'; nach (7) nur ihn) und leert die
@@ -167,6 +168,30 @@ else {
     } finally {
         if ($accId) { $null = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "DELETE FROM finance.accounts WHERE id = $accId;") }
         Set-TestSenderPairing -Container $Container -ChatId $owner
+    }
+}
+
+# (8) Tipp auf einen Hinweis mit Sprechblase ({action: "open:<Schluessel>"}): die Frage steht im Chat, bevor die Seite ihre Antwort
+# (close) bekommt; Erledigtes laesst die Seite offen; Sende-Daten kommen nie zur Seite. Vorbereitung = Faelle ri_open_list/ri_open_tap.
+if ($keyHex -and $hasMockTg) {
+    $cases = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\tests\agent\core\real_ingress_cases_router.json'), $Utf8NoBom) | ConvertFrom-Json
+    $seedSql = "$(@($cases | Where-Object { $_.id -eq 'ri_open_list' })[0].pre_sql)"; $cleanSql = "$(@($cases | Where-Object { $_.id -eq 'ri_open_tap' })[0].post_sql)"
+    $tapOpen = { param($key) Get-Json (Invoke-App POST (@{ init_data = (New-InitData $owner); action = "open:$key" } | ConvertTo-Json -Compress)) }
+    try {
+        $sd = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-v', 'ON_ERROR_STOP=1', '-c', $seedSql)
+        if ($sd.Code -ne 0) { Fail "Hinweis-Tipp: Vorbereitung gescheitert: $($sd.Output)" }
+        Clear-MockTelegramRequests -Container $Container
+        $j = & $tapOpen 'price_up:990174'
+        $n = @(Get-MockTelegramRequests -Container $Container | Where-Object { "$($_.method)" -match '^send(Message|Photo)$' -and ($_ | ConvertTo-Json -Compress -Depth 20) -match 'q:\d+:take' }).Count
+        $leak = @($j.PSObject.Properties.Name | Where-Object { $_ -notin @('ok', 'toast', 'close') })
+        if ($j.ok -ne $true -or $j.close -ne $true -or $n -ne 1 -or $leak.Count) { Fail "Hinweis-Tipp: $n Karte(n) im Chat, Antwort $($j | ConvertTo-Json -Compress -Depth 5)" }
+        else { Pass 'Hinweis-Tipp: die Frage steht im Chat, dann schliesst die Seite' }
+
+        $j = & $tapOpen 'price_up:1'
+        if ($j.ok -ne $false -or $j.close -eq $true -or -not $j.toast) { Fail "Hinweis-Tipp auf Erledigtes: $($j | ConvertTo-Json -Compress -Depth 5)" }
+        else { Pass 'Hinweis-Tipp auf Erledigtes: Meldung, die Seite bleibt offen' }
+    } finally {
+        $null = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', $cleanSql)
     }
 }
 

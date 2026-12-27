@@ -152,6 +152,14 @@ BEGIN
   IF core.fn_open_items('owner') IS DISTINCT FROM '{"items": [], "failed": true}'::jsonb THEN RAISE EXCEPTION 'FAIL [7 ohne Knopf]: %', core.fn_open_items('owner'); END IF;
   UPDATE zz_open.src SET items = pg_temp.it('a', 'blau');
   IF NOT (core.fn_open_items('owner')->>'failed')::boolean THEN RAISE EXCEPTION 'FAIL [7 ohne Farbe]'; END IF;
+  UPDATE zz_open.src SET items = pg_temp.it('a', 'warn') - 'icon';
+  IF core.fn_open_items('owner') IS DISTINCT FROM '{"items": [], "failed": true}'::jsonb THEN RAISE EXCEPTION 'FAIL [7 ohne Symbol]: %', core.fn_open_items('owner'); END IF;
+  -- eine gleichnamige Funktion, die nicht dem Eigentuemer von core gehoert, wird nie ausgefuehrt
+  UPDATE zz_open.src SET items = pg_temp.it('a', 'warn');
+  ALTER FUNCTION zz_open.fn_open_items(jsonb) OWNER TO core_ro;
+  IF pg_temp.keys('owner') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [7 fremde Funktion]: %', pg_temp.keys('owner'); END IF;
+  EXECUTE format('ALTER FUNCTION zz_open.fn_open_items(jsonb) OWNER TO %I', (SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'core'));
+  IF pg_temp.keys('owner') IS DISTINCT FROM 'a' THEN RAISE EXCEPTION 'FAIL [7 eigene Funktion]: %', pg_temp.keys('owner'); END IF;
   DELETE FROM zz_open.src;
   RAISE NOTICE 'PASS [7] kaputte Quelle';
 
@@ -194,6 +202,10 @@ BEGIN
   IF s->>'send' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'FAIL [10 einmal]: %', s; END IF;
   RAISE NOTICE 'PASS [10] Frage zurueckholen';
 
+  -- zwischen Liste und Tipp erledigt: die Frage wird nicht wieder offen
+  UPDATE agent.chat_prompts SET status = 'superseded', decided_at = now() WHERE id = v_q2;
+  IF core.fn_chat_prompt_recall_id(v_q2) IS NOT NULL OR (SELECT status FROM agent.chat_prompts WHERE id = v_q2) IS DISTINCT FROM 'superseded' THEN RAISE EXCEPTION 'FAIL [10 erledigt]'; END IF;
+
   -- [11] vereinbarte Eintraege: Anzahl, Nachricht mit Eintragen-Knopf; erledigt -> weg
   UPDATE agent.chat_prompts SET status = 'superseded', decided_at = now() WHERE id IN (v_q1, v_q2);
   INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text) VALUES
@@ -201,6 +213,9 @@ BEGIN
   IF pg_temp.keys('owner') IS DISTINCT FROM 'tasks:zz_dom' OR pg_temp.keys('partner') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [11]: %', pg_temp.keys('owner'); END IF;
   r := pg_temp.tap('open:tasks:zz_dom', '111');
   IF r->'reply'->>'text' IS DISTINCT FROM 'Vereinbart: 1. Topf anlegen' OR r->'reply'->'buttons'->0->0->>'data' IS DISTINCT FROM 'handoff:zz_dom:' || v_t THEN RAISE EXCEPTION 'FAIL [11 Nachricht]: %', r; END IF;
+  UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'plan_rollout';
+  IF pg_temp.keys('owner') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [11 abgeschaltet]: %', pg_temp.keys('owner'); END IF;
+  UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'plan_rollout';
   UPDATE agent.handoff_tasks SET status = 'done', closed_at = now() WHERE id = v_t;
   IF pg_temp.keys('owner') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [11 erledigt]'; END IF;
   RAISE NOTICE 'PASS [11] vereinbarte Eintraege';

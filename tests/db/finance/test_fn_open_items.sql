@@ -97,6 +97,9 @@ BEGIN
   v_q := pg_temp.ask('plan_point', '{"metric_key": "plan_gaps"}');
   PERFORM pg_temp.ask('plan_point', '{"metric_key": "savings_funding:3"}');
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'plan_gaps:' || v_q THEN RAISE EXCEPTION 'FAIL [3]: %', pg_temp.keys('__oi_o__'); END IF;
+  PERFORM pg_temp.sw('drift_check', false);
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [3 aus]'; END IF;
+  PERFORM pg_temp.sw('drift_check', true);
   DELETE FROM agent.advisor_plans WHERE domain = 'finance';
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [3 kein Plan]'; END IF;
   RAISE NOTICE 'PASS [3] Plan-Luecken';
@@ -127,6 +130,9 @@ BEGIN
   r := core.fn_dispatch_callback(jsonb_build_object('data', 'open:bank_todo:' || v_n, 'chat_id', '7942', 'chat_type', 'private'));
   IF r->'reply'->>'text' NOT LIKE E'Bei Suedbank:\n\n1. Einrichten Topf %100%\n\nTippe danach.' OR r->'reply'->'buttons'->0->0->>'data' IS DISTINCT FROM format('btodo:%s:%s', v_n, v_n)
      OR r->'reply'->'buttons'->1->0->>'data' IS DISTINCT FROM 'rem:off:remind_bank_todo_person' THEN RAISE EXCEPTION 'FAIL [5 Tipp]: %', r; END IF;
+  PERFORM pg_temp.sw('remind_bank_todo_person', false);
+  IF pg_temp.keys('__oi_p__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [5 aus]'; END IF;
+  PERFORM pg_temp.sw('remind_bank_todo_person', true);
   UPDATE finance.bank_todos SET status = 'done', closed_at = now() WHERE id = v_n;
   IF pg_temp.keys('__oi_p__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [5 erledigt]'; END IF;
   RAISE NOTICE 'PASS [5] Bank-Auftrag';
@@ -134,6 +140,10 @@ BEGIN
   -- [6] Renteninformation
   INSERT INTO finance.pension (name, pension_type) VALUES ('__oi Rente', 'statutory') RETURNING id INTO v_p1;
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'pensions' THEN RAISE EXCEPTION 'FAIL [6]: %', pg_temp.keys('__oi_o__'); END IF;
+  IF pg_temp.keys('__oi_p__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [6 Partner]: %', pg_temp.keys('__oi_p__'); END IF;
+  PERFORM pg_temp.sw('remind_pension_statement', false);
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [6 aus]'; END IF;
+  PERFORM pg_temp.sw('remind_pension_statement', true);
   INSERT INTO finance.pension_statements (pension_id, statement_date) VALUES (v_p1, core.fn_today());
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [6 erledigt]: %', pg_temp.keys('__oi_o__'); END IF;
   RAISE NOTICE 'PASS [6] Rente';

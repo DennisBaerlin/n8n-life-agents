@@ -1389,7 +1389,7 @@ BEGIN
            SELECT 1 FROM jsonb_array_elements(v_lines) WITH ORDINALITY AS o(l, ord)
            WHERE (o.ord)::int IN (SELECT (x)::int FROM jsonb_array_elements_text(v_match->'unmatched') x)
              AND o.l->>'sub_kind' IN ('deposit', 'withdrawal')) THEN
-        v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_no_settlement'));
+        v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_no_settlement', 'params', jsonb_build_object('account', v_label)));
     END IF;
     -- Teile des Rests: offene Eingaenge, offene Ausgaenge, noch vorgemerkt (Export-Luecke < 0 bei offenen Abgaengen),
     -- Uebriges = Rest minus diese (nicht gebucht oder nicht erklaerbar). Nur Teile <> 0 und

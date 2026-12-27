@@ -90,8 +90,9 @@ BEGIN
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
     v_chg  := agent.fn_advisor_plan_changes(v_plan.id, v_lang);
     v_n    := jsonb_array_length(v_chg->'new') + jsonb_array_length(v_chg->'changed') + jsonb_array_length(v_chg->'removed');
-    -- Eintraege: planned = in diesem Entwurf vereinbart, replaced_by_plan_id = faellt mit ihm weg. Wortgleich ersetzt = nichts anders.
-    WITH h AS (SELECT t.*, t.status = 'planned' AS neu, concat_ws('|', t.section_key, lower(t.topic), t.kind, lower(btrim(t.text)), t.payload) AS same
+    -- Eintraege: planned = in diesem Entwurf vereinbart, replaced_by_plan_id = faellt mit ihm weg. Wortgleich ersetzt = nichts anders,
+    -- auch unter einem umbenannten Thema.
+    WITH h AS (SELECT t.*, t.status = 'planned' AS neu, concat_ws('|', t.section_key, t.kind, lower(btrim(t.text)), t.payload) AS same
                  FROM agent.handoff_tasks t
                 WHERE t.domain = v_domain AND (v_plan.person_id IS NULL OR t.person_id = v_plan.person_id)
                   AND (t.status = 'planned' OR (t.replaced_by_plan_id = v_plan.id AND t.status IN ('open', 'working', 'deferred'))))
@@ -99,7 +100,7 @@ BEGIN
                                   'key', CASE WHEN NOT h.neu THEN 'core.prompt.change_drop' WHEN h.blocked_code IS NULL THEN 'core.prompt.change_enter'
                                               ELSE 'core.prompt.topic_enter_deferred' END) ORDER BY h.neu DESC, h.id), '[]'::jsonb)
       INTO v_tasks FROM h WHERE NOT EXISTS (SELECT 1 FROM h o WHERE o.neu <> h.neu AND o.same = h.same);
-    IF (v_chg->>'first')::boolean OR (v_n = 0 AND v_tasks = '[]'::jsonb) THEN
+    IF (v_chg->>'first')::boolean OR (v_n = 0 AND v_tasks = '[]'::jsonb AND COALESCE((v_dry->'sync'->>'changes')::int, 0) = 0) THEN
         RETURN jsonb_build_object('ok', true, 'handled', false);
     END IF;
 
@@ -124,14 +125,15 @@ BEGIN
                       WHERE COALESCE(l->>'label', '') NOT IN ('core.label.changes', 'core.label.final_check')), '[]'::jsonb)
         || v_tasks;
     -- Wortlaut und offene Punkte. Der Vergleich nennt ein Thema beim Namen; einen Abschnitt, der auf einer Seite keine Themen hat
-    -- (Altbestand), mit seinem Anzeigenamen: dann stehen alle nicht uebernommenen Themen dieses Abschnitts da.
+    -- (Altbestand), mit seinem Anzeigenamen: dann stehen alle nicht uebernommenen Themen dieses Abschnitts da. Beim Namen genannt zaehlt auch ein
+    -- uebernommenes: ein anderes Thema hat seinen offenen Punkt geklaert oder seine Zahlen uebernommen.
     v_names := (v_chg->'new') || (v_chg->'changed');
     WITH sec AS (SELECT s.key, s.value AS sec, core.fn_ui_text(v_pkg || '.plan_section.' || s.key, v_lang) AS lbl,
                         CASE WHEN jsonb_typeof(s.value->'topics') = 'array' THEN s.value->'topics' ELSE '[]'::jsonb END AS topics
                    FROM jsonb_each(v_plan.interview_state) s WHERE jsonb_typeof(s.value) = 'object'),
          shown AS (SELECT sec.key, x.i, x.t, x.t->>'topic' AS title, CASE WHEN v_names ? (x.t->>'topic') THEN x.t->>'topic' ELSE sec.lbl END AS name
                      FROM sec, jsonb_array_elements(sec.topics) WITH ORDINALITY AS x(t, i)
-                    WHERE x.t->'carried' IS DISTINCT FROM 'true'::jsonb AND (v_names ? (x.t->>'topic') OR v_names ? sec.lbl)
+                    WHERE v_names ? (x.t->>'topic') OR (v_names ? sec.lbl AND x.t->'carried' IS DISTINCT FROM 'true'::jsonb)
                    UNION ALL
                    SELECT sec.key, 0, sec.sec, sec.lbl, sec.lbl FROM sec WHERE sec.topics = '[]'::jsonb AND v_names ? sec.lbl)
     SELECT (SELECT jsonb_agg(jsonb_build_object('kind', 'expand', 'title_key', 'core.prompt.change_details', 'params', jsonb_build_object('topic', s.title),
@@ -155,8 +157,10 @@ BEGIN
     INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, plan_id, status, card, options, payload)
     VALUES (v_chat, v_pid, v_agent, 'plan_change', v_plan.id, 'queued', jsonb_build_object('lines', v_lines),
             '[{"key":"apply","label_key":"core.prompt.button.apply"},{"key":"note","label_key":"core.prompt.button.change_more"},{"key":"discard","label_key":"core.prompt.button.discard"}]'::jsonb,
-            jsonb_build_object('domain', v_domain, 'params', v_args - 'chat_id', 'draft_key', md5(v_plan.interview_state::text),
-                               'label', 'does the plan change apply: ' || CASE WHEN v_n = 0 THEN v_tasks->0->'params'->>'text' ELSE v_chg->>'text' END))
+            -- Pruefstichtag: liegt die Frage ueber den Tag einer neuen Erinnerung hinaus, gilt das Ja trotzdem (erinnert wird dann sofort)
+            jsonb_build_object('domain', v_domain, 'params', (v_args - 'chat_id') || jsonb_build_object('reminders_checked_on', v_dry->'effective'->>'reminders_checked_on'),
+                               'draft_key', md5(v_plan.interview_state::text),
+                               'label', 'does the plan change apply: ' || CASE WHEN v_n > 0 THEN v_chg->>'text' ELSE COALESCE(v_tasks->0->'params'->>'text', v_lines->1->>'text') END))
     RETURNING id INTO v_id;
     RETURN jsonb_build_object('ok', true, 'handled', true, 'prompt_id', v_id, 'complete', v_full);
 END;

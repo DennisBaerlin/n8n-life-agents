@@ -279,7 +279,7 @@ BEGIN
         RETURN CASE WHEN (v_q->>'complete')::boolean
                     THEN jsonb_build_object('ok', true, 'saved', true, 'plan_id', p_plan, 'cards', 1, 'prompt_ids', jsonb_build_array(v_q->'prompt_id')) END;
     END IF;
-    -- handled:false heisst hier: weder Text noch Eintraege unterscheiden sich (Rolle und Phase sind oben geprueft)
+    -- handled:false heisst hier: weder Text noch Eintraege noch Erinnerungen unterscheiden sich (Rolle und Phase sind oben geprueft)
     PERFORM agent.fn_advisor_discard_draft(v_args);
     RETURN jsonb_build_object('ok', true, 'saved', false, 'plan_id', NULL, 'cards', 0, 'prompt_ids', '[]'::jsonb,
         'next', 'Nothing differs from the published plan any more, so there is no card: say in one sentence that the plan already says this.');

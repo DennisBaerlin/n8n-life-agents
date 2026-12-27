@@ -46,7 +46,9 @@ BEGIN
              -- bis zum Zeilenende: "Steuer" ist nicht "Steuererklaerung"
              WHERE d.id = p_plan_id AND position(' · ' || lower(btrim(t.label)) || E'\n' IN lower(COALESCE(a.plan_md, '')) || E'\n') > 0
         ), pick AS (
-            SELECT s.list, s.e FROM src s
+            -- Ein mitgeschickter Termin, der schon genau so besteht, ist nicht neu vorgeschlagen: auch er folgt dem Stand beim Tipp.
+            SELECT s.list, COALESCE((SELECT n.e FROM src n WHERE s.list = 'reminders' AND n.prio = 3 AND n.id = s.id
+                                        AND n.e->>'remind_on' = s.e->>'remind_on' LIMIT 1), s.e) AS e FROM src s
              WHERE NOT EXISTS (SELECT 1 FROM src n WHERE n.prio < s.prio AND n.id = s.id)
                -- Absagen heisst weglassen, wo es nichts mehr abzuschalten gibt: nur auf der vorigen Frage vereinbart, oder seit ihr
                -- geloescht. Sonst scheiterte jeder weitere Vorschlag an retire_unknown.

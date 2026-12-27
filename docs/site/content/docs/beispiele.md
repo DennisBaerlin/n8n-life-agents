@@ -219,7 +219,7 @@ Bot: Ich passe jetzt auf den Ölpreis auf und schaue morgen das erste Mal nach.
 
 — einige Wochen später —
 
-Bot: • Ölpreis-Alarm: 58,7 € (deine Grenze: höchstens 60)
+Bot: • Ölpreis-Alarm: 58,7 €. Du wolltest Bescheid bei höchstens 60.
 
 Max: Lohnt sich jetzt ein Kauf?
 

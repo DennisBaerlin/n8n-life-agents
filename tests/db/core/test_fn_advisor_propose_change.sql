@@ -313,6 +313,80 @@ BEGIN
      OR (SELECT string_agg(id::text, ',') FROM agent.chat_prompts WHERE status IN ('open', 'queued')) IS DISTINCT FROM v_id::text THEN
     RAISE EXCEPTION 'FAIL [13 Ablehnung ohne Code]: %', r; END IF;
   RAISE NOTICE 'PASS [13 Ablehnung ohne Code]';
+
+  -- ---------- 14) die Frage lag ueber den Tag der neuen Erinnerung hinaus: das Ja gilt trotzdem, erinnert wird heute ----------
+  DELETE FROM agent.chat_prompts;
+  DELETE FROM agent.handoff_tasks WHERE domain = '__pc__';
+  DELETE FROM agent.advisor_plans WHERE domain = '__pc__';
+  DELETE FROM agent.monitor_triggers WHERE domain = '__pc__';
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain','__pc__','chat_id','111','section_key','household_basics','topic','Haushalt','section_content','Zwei Erwachsene.'));
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain','__pc__','chat_id','111','section_key','emergency_reserve','topic','Notgroschen','section_content','Drei Monatsausgaben.','open_points','["Welche Bank?"]'));
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain','__pc__','chat_id','111','section_key','goals_triggers','topic','Haus','section_content','Eigenkapital ansparen.',
+    'handoff_tasks', '[{"kind":"other","text":"Sparplan Haus"}]'));
+  r := agent.fn_advisor_publish_plan(jsonb_build_object('domain','__pc__','chat_id','111','check_findings','[]','check_passes',1,'reminders',
+         jsonb_build_array(jsonb_build_object('label','Steuererklärung','remind_on',v_day))::text));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [14 Vorbedingung]: %', r; END IF;
+  r := pg_temp.prop('emergency_reserve', '[{"topic":"Notgroschen","content":"Vier Monatsausgaben."}]',
+         jsonb_build_object('reminders', jsonb_build_array(jsonb_build_object('label','Zins prüfen','remind_on',core.fn_today() + 2))::text));
+  v_id := (r->'prompt_ids'->>0)::bigint;
+  PERFORM pg_temp.nxt();
+  -- drei Tage spaeter: beide Tage der Karte ruecken in die Vergangenheit
+  UPDATE agent.chat_prompts SET payload = replace(replace(payload::text, (core.fn_today())::text, (core.fn_today() - 3)::text), (core.fn_today() + 2)::text, (core.fn_today() - 1)::text)::jsonb WHERE id = v_id;
+  r := pg_temp.tap(v_id, 'apply');
+  IF (r->>'rollout')::boolean IS NOT TRUE
+     OR (SELECT due_date FROM agent.monitor_triggers WHERE domain = '__pc__' AND label = 'Zins prüfen') IS DISTINCT FROM core.fn_today() THEN
+    RAISE EXCEPTION 'FAIL [14 spaetes Ja]: % %', r, (SELECT due_date FROM agent.monitor_triggers WHERE domain = '__pc__' AND label = 'Zins prüfen'); END IF;
+  RAISE NOTICE 'PASS [14 spaetes Ja]';
+
+  -- ---------- 15) ein Thema klaert den offenen Punkt eines anderen: weiter eine Frage, mit beiden Wortlauten ----------
+  r := pg_temp.prop('goals_triggers', format('[{"topic":"Haus","content":"Eigenkapital bei der Musterbank.","resolves":[%s]}]',
+         (SELECT interview_state->'emergency_reserve'->'topics'->0->'open_points'->0->>'id' FROM agent.advisor_plans WHERE domain = '__pc__' AND status = 'active')), '{"reminders":"[]"}');
+  IF ((r->>'saved')::boolean AND (r->>'cards')::int = 1
+      AND (SELECT card::text FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint) LIKE ALL (ARRAY['%Eigenkapital bei der Musterbank.%', '%Vier Monatsausgaben.%'])) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [15 offener Punkt geklaert]: % %', r, (SELECT card FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint); END IF;
+  PERFORM pg_temp.nxt();
+  PERFORM pg_temp.tap((r->'prompt_ids'->>0)::bigint, 'apply');
+  RAISE NOTICE 'PASS [15 offener Punkt geklaert]';
+
+  -- ---------- 16) Text wie im gueltigen Plan, aber eine neue Erinnerung: sie geht nicht verloren ----------
+  r := pg_temp.prop('goals_triggers', '[{"topic":"Haus","content":"Eigenkapital bei der Musterbank."}]',
+         jsonb_build_object('reminders', jsonb_build_array(jsonb_build_object('label','Bank anrufen','remind_on',v_day))::text));
+  v_id := (r->'prompt_ids'->>0)::bigint;
+  IF ((r->>'cards')::int = 1 AND (SELECT card::text || (payload->>'label') FROM agent.chat_prompts WHERE id = v_id) LIKE '%Bank anrufen%') IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [16 nur Erinnerung]: %', r; END IF;
+  PERFORM pg_temp.nxt();
+  PERFORM pg_temp.tap(v_id, 'apply');
+  IF NOT EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE domain = '__pc__' AND label = 'Bank anrufen' AND due_date::text = v_day) THEN RAISE EXCEPTION 'FAIL [16 Erinnerung fehlt]'; END IF;
+  RAISE NOTICE 'PASS [16 nur Erinnerung]';
+
+  -- ---------- 17) der Berater schickt einen bestehenden Termin unveraendert mit: verschoben bleibt verschoben ----------
+  r := pg_temp.prop('emergency_reserve', '[{"topic":"Notgroschen","content":"Fünf Monatsausgaben."}]',
+         jsonb_build_object('reminders', jsonb_build_array(jsonb_build_object('label','Steuererklärung','remind_on',v_day))::text));
+  v_id := (r->'prompt_ids'->>0)::bigint;
+  PERFORM pg_temp.nxt();
+  UPDATE agent.monitor_triggers SET due_date = current_date + 90 WHERE domain = '__pc__' AND label = 'Steuererklärung';
+  PERFORM pg_temp.tap(v_id, 'apply');
+  IF (SELECT due_date - current_date FROM agent.monitor_triggers WHERE domain = '__pc__' AND label = 'Steuererklärung') IS DISTINCT FROM 90
+     OR pg_temp.vers() LIKE '%draft%' THEN
+    RAISE EXCEPTION 'FAIL [17 mitgeschickter Termin]: % %', (SELECT due_date FROM agent.monitor_triggers WHERE domain = '__pc__' AND label = 'Steuererklärung'), pg_temp.vers(); END IF;
+  -- zurueck auf den bestehenden Tag, nachdem die vorige Frage ihn verschieben wollte: das Neueste gilt
+  r := pg_temp.prop('emergency_reserve', '[{"topic":"Notgroschen","content":"Sechs Monatsausgaben."}]',
+         jsonb_build_object('reminders', jsonb_build_array(jsonb_build_object('label','Steuererklärung','remind_on',v_day))::text));
+  r := pg_temp.prop('emergency_reserve', '[{"topic":"Notgroschen","content":"Sechs Monatsausgaben, sofort."}]',
+         jsonb_build_object('reminders', jsonb_build_array(jsonb_build_object('label','Steuererklärung','remind_on',current_date + 90))::text));
+  IF (SELECT e->>'remind_on' FROM agent.chat_prompts c, jsonb_array_elements(c.payload->'params'->'reminders') e
+       WHERE c.id = (r->'prompt_ids'->>0)::bigint AND e->>'label' = 'Steuererklärung') IS DISTINCT FROM (current_date + 90)::text THEN
+    RAISE EXCEPTION 'FAIL [17 das Neueste gilt]: %', (SELECT payload FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint); END IF;
+  PERFORM pg_temp.nxt();
+  PERFORM pg_temp.tap((r->'prompt_ids'->>0)::bigint, 'apply');
+  RAISE NOTICE 'PASS [17 mitgeschickter Termin]';
+
+  -- ---------- 18) Thema umbenannt, Eintrag gleich: er zaehlt weder als neu noch als weggefallen ----------
+  r := pg_temp.prop('goals_triggers', '[{"topic":"Hauskauf","replaces_topic":"Haus","content":"Eigenkapital bei der Musterbank.","handoff_tasks":[{"kind":"other","text":"Sparplan Haus"}]}]', '{"reminders":"[]"}');
+  v_id := (r->'prompt_ids'->>0)::bigint;
+  IF ((r->>'cards')::int = 1 AND pg_temp.keys(v_id) !~ 'change_drop|change_enter') IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [18 umbenannt]: % %', r, pg_temp.keys(v_id); END IF;
+  RAISE NOTICE 'PASS [18 umbenannt]';
 END $$;
 
 ROLLBACK;

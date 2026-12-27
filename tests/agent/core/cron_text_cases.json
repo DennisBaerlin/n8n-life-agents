@@ -117,8 +117,8 @@
     "cron_enable": "plan_review",
     "recipient": "owner",
     "expect_silent": true,
-    "expect_keys": ["core.advisor.footer_off"],
-    "expect_buttons": ["core.advisor.btn_off"],
+    "expect_keys": ["core.advisor.footer_off_report"],
+    "expect_buttons": ["core.advisor.btn_off_report"],
     "llm_expect": { "keys": ["finance.advisor.digest_cashflow", "finance.advisor.digest_goals"], "language": true }
   },
   {

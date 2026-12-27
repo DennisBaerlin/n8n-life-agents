@@ -47,25 +47,39 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
     $errNoDraft = Build-ToolError 'No draft' @(660, -200) `
         "=No draft plan exists for domain '{{ `$('Start').item.json.domain }}'. Propose the topics of at least one part with tool_propose_plan_topics; the user saves them by tapping the topic card. Publish only after that."
 
+    $params = [ordered]@{
+        domain              = '$(''Start'').item.json.domain'
+        plan_name           = '$(''Start'').item.json.plan_name'
+        context_description = '$(''Start'').item.json.context_description'
+        check_findings      = '$(''Start'').item.json.check_findings'   # Gesamtcheck (JSON-String, leer = nicht angegeben); Pflicht und Kartenzahlen entscheidet die fn
+        check_passes        = '$(''Start'').item.json.check_passes'
+        reminders           = '$(''Start'').item.json.reminders'          # Plan-Durchlauf (JSON-Strings, leer = nicht angegeben): core.fn_plan_sync in derselben Transaktion
+        declined            = '$(''Start'').item.json.declined'
+        retire              = '$(''Start'').item.json.retire'
+        watch_candidates    = '$(''Start'').item.json.watch_candidates'
+        accepted            = '$(''Start'').item.json.accepted'
+        unaccept            = '$(''Start'').item.json.unaccept'
+        chat_id             = '$(''Start'').item.json.chat_id'   # owner_only-Backstop (fn_sender_is_member)
+    }
+
+    # Kleine Aenderung am gueltigen Plan: statt dieser Karte die offene Frage plan_change; ihr Tipp veroeffentlicht. handled false -> weiter.
+    $change = Build-Pg 'Propose change' @(560, -100) '=SELECT agent.fn_advisor_propose_change($1::jsonb) AS r;' $params
+    $ifAsked = Build-If 'Change asked?' @(660, -400) '={{ ($json.r || {}).handled === true }}' 'true' 'equals' 'boolean'
+    $retAsked = Build-Return @(880, -500) @(
+        ,@('ok', 'true', 'boolean')
+        ,@('published', 'false', 'boolean')
+        ,@('note', 'Not published yet: a card now asks the user whether the change applies. Your reply is empty.', 'string')
+    ) -Name 'Return asked'
+    $ifChangeOk = Build-If 'Change ok?' @(880, -300) '={{ ($json.r || {}).ok === true }}' 'true' 'equals' 'boolean'
+    $errChange = Build-ToolError 'Change rejected' @(1100, -300) `
+        "={{ 'Not shown (' + String((`$json.r || {}).code || 'error') + '): ' + String((`$json.r || {}).reason || '') }}"
+
     # "DB ist das Gesetz": agent.fn_advisor_publish_plan laeuft als Probelauf vor der Karte; derselbe Param-Satz geht nach dem
     # Gate in den echten Write. Sonst lehnt die fn erst nach dem Tipp ab.
     $wg = New-FnWriteGate -Fn 'agent.fn_advisor_publish_plan' -DryPos @(660, 0) -WritePos @(1760, 0) `
         -WriteName 'Publish plan (atomic)' `
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'plan_id')::int AS plan_id, (r->>'version')::int AS version, (r->>'superseded_plan_id')::int AS superseded_plan_id, r->>'context_name' AS context_name, (r->>'section_count')::int AS section_count, r->'sync' AS sync" `
-        -Params ([ordered]@{
-            domain              = '$(''Start'').item.json.domain'
-            plan_name           = '$(''Start'').item.json.plan_name'
-            context_description = '$(''Start'').item.json.context_description'
-            check_findings      = '$(''Start'').item.json.check_findings'   # Gesamtcheck (JSON-String, leer = nicht angegeben); Pflicht und Kartenzahlen entscheidet die fn
-            check_passes        = '$(''Start'').item.json.check_passes'
-            reminders           = '$(''Start'').item.json.reminders'          # Plan-Durchlauf (JSON-Strings, leer = nicht angegeben): core.fn_plan_sync in derselben Transaktion
-            declined            = '$(''Start'').item.json.declined'
-            retire              = '$(''Start'').item.json.retire'
-            watch_candidates    = '$(''Start'').item.json.watch_candidates'
-            accepted            = '$(''Start'').item.json.accepted'
-            unaccept            = '$(''Start'').item.json.unaccept'
-            chat_id             = '$(''Start'').item.json.chat_id'   # owner_only-Backstop (fn_sender_is_member)
-        })
+        -Params $params
 
     # Strukturiertes Summary (Textkatalog): Versionen aus der DB (nie vom LLM gerechnet), Satz-Vorlagen je Fall.
     $R = "`$('Read plan state').item.json"
@@ -103,16 +117,19 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
 
     $sticky = Build-Sticky 'Doc Publish Plan' @(120, -340) `
         'HITL + agent.fn_advisor_publish_plan (atomar, 3 Schritte)' `
-        'Cross-agent (domain = fixer Binding-Input). Dry run = dieselbe fn VOR der Karte, immer zurückgerollt (core.fn_dry_run): ok:false -> Dry run rejected, KEINE Karte, reason an den Berater; der echte Write prüft erneut. fn_advisor_publish_plan in EINER Transaktion: (1) bisheriger active-Plan -> superseded (Versions-Audit, nie gelöscht), (2) Draft -> active + plan_md persistiert (den Text setzt die DB aus den Themen zusammen, agent.fn_advisor_compose_plan_md; das Modell schickt keinen Plan-Text, ein langer Plan sprengte sonst die Antwortgrenze des Modells), (3) Domänen-Plan-Doc upserted (Context-Name aus core.advisors.plan_context der Domäne; content = zusammengesetztes plan_md + der UNVERÄNDERTE gespeicherte "## Gelernt"-Block [system-verwaltet, core.fn_split_learned_block]; lazy, agent_name=NULL, Spalte managed_by=agent -> der Seeder fasst es nie an; löschgeschützt via core.protected_contexts). P0c PERSON-SCOPE: Plan-Schlüssel (domain, person_id); household (finance) -> person_id NULL, Doc am Basis-Namen; per_user (career) -> person_id = Sender (own_user_only) aus chat_id, Doc suffigiert <base>__<pid>. Read plan state (read-only) ist domänenneutral + person-skopiert (Vorschau = der Write). Ein aktiver Plan pro (Domain, Person) = Partial-UNIQUE NULLS NOT DISTINCT (DB-Gesetz). Multi-Person-Fächerung = P2. KARTE: zeigt den Plannamen aus dem Textkatalog (<domain>.plan.name) statt des Kontextnamens. GESAMTCHECK: check_findings ({text, outcome resolved|deferred|accepted} je Fund, [] = keine Funde) + check_passes gehen in die fn; ist core.config <paket>.advisor.final_check_required = true (finance), lehnt schon der Probelauf ohne Gesamtcheck oder mit einem Fund ohne outcome ab. Die fn speichert beides an der Version und liefert die Kartenzeilen (card_lines): zuerst Änderungen (Themen neu/geändert/entfällt gegen den aktiven Plan, agent.fn_advisor_plan_changes; dieselbe Zeile wird als Änderungs-Zusammenfassung gespeichert), dann Gesamtcheck mit den von der DB gezählten Punkten, Durchgängen, geklärt und bewusst offen, darunter jeder nicht geklärte Fund einzeln. SENDET NICHTS MEHR: Wächter-Angebot, Erwachsene informieren und Übergabe-Liste kommen aus der geführten Abfolge (core.sub_plan_rollout_next), immer nur eine Nachricht zur Zeit. PLAN-DURCHLAUF: reminders, declined, retire, watch_candidates, accepted, unaccept (Empfehlungen der täglichen Prüfung bewusst so lassen bzw. wieder melden) gehen in dieselbe fn (core.fn_plan_sync vor Schritt 1, eine Transaktion); ihre Zeilen stehen in den card_lines, eine Karte für alles; reminders ist Pflicht, wenn das Paket advisor.plan_sync_required setzt. WIEDERHOL-SPERRE: repeat_key = Domain, nach Abbrechen kommt im selben Lauf keine zweite Karte.' 320 540
+        'KLEINE ÄNDERUNG zuerst: Propose change (agent.fn_advisor_propose_change) legt bei einer kleinen Änderung am gültigen Plan statt dieser Karte die offene Frage „Soll ich deinen Plan so ändern?“ an (Return asked, der Tipp veröffentlicht); eine Ablehnung geht als Change rejected an den Berater, sonst weiter wie folgt. Cross-agent (domain = fixer Binding-Input). Dry run = dieselbe fn VOR der Karte, immer zurückgerollt (core.fn_dry_run): ok:false -> Dry run rejected, KEINE Karte, reason an den Berater; der echte Write prüft erneut. fn_advisor_publish_plan in EINER Transaktion: (1) bisheriger active-Plan -> superseded (Versions-Audit, nie gelöscht), (2) Draft -> active + plan_md persistiert (den Text setzt die DB aus den Themen zusammen, agent.fn_advisor_compose_plan_md; das Modell schickt keinen Plan-Text, ein langer Plan sprengte sonst die Antwortgrenze des Modells), (3) Domänen-Plan-Doc upserted (Context-Name aus core.advisors.plan_context der Domäne; content = zusammengesetztes plan_md + der UNVERÄNDERTE gespeicherte "## Gelernt"-Block [system-verwaltet, core.fn_split_learned_block]; lazy, agent_name=NULL, Spalte managed_by=agent -> der Seeder fasst es nie an; löschgeschützt via core.protected_contexts). P0c PERSON-SCOPE: Plan-Schlüssel (domain, person_id); household (finance) -> person_id NULL, Doc am Basis-Namen; per_user (career) -> person_id = Sender (own_user_only) aus chat_id, Doc suffigiert <base>__<pid>. Read plan state (read-only) ist domänenneutral + person-skopiert (Vorschau = der Write). Ein aktiver Plan pro (Domain, Person) = Partial-UNIQUE NULLS NOT DISTINCT (DB-Gesetz). Multi-Person-Fächerung = P2. KARTE: zeigt den Plannamen aus dem Textkatalog (<domain>.plan.name) statt des Kontextnamens. GESAMTCHECK: check_findings ({text, outcome resolved|deferred|accepted} je Fund, [] = keine Funde) + check_passes gehen in die fn; ist core.config <paket>.advisor.final_check_required = true (finance), lehnt schon der Probelauf ohne Gesamtcheck oder mit einem Fund ohne outcome ab. Die fn speichert beides an der Version und liefert die Kartenzeilen (card_lines): zuerst Änderungen (Themen neu/geändert/entfällt gegen den aktiven Plan, agent.fn_advisor_plan_changes; dieselbe Zeile wird als Änderungs-Zusammenfassung gespeichert), dann Gesamtcheck mit den von der DB gezählten Punkten, Durchgängen, geklärt und bewusst offen, darunter jeder nicht geklärte Fund einzeln. SENDET NICHTS MEHR: Wächter-Angebot, Erwachsene informieren und Übergabe-Liste kommen aus der geführten Abfolge (core.sub_plan_rollout_next), immer nur eine Nachricht zur Zeit. PLAN-DURCHLAUF: reminders, declined, retire, watch_candidates, accepted, unaccept (Empfehlungen der täglichen Prüfung bewusst so lassen bzw. wieder melden) gehen in dieselbe fn (core.fn_plan_sync vor Schritt 1, eine Transaktion); ihre Zeilen stehen in den card_lines, eine Karte für alles; reminders ist Pflicht, wenn das Paket advisor.plan_sync_required setzt. WIEDERHOL-SPERRE: repeat_key = Domain, nach Abbrechen kommt im selben Lauf keine zweite Karte.' 320 540
 
-    $nodes = @($trig, $readState, $ifDraft, $errNoDraft) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifOk, $errWrite, $ret, $sticky)
+    $nodes = @($trig, $readState, $ifDraft, $errNoDraft, $change, $ifAsked, $retAsked, $ifChangeOk, $errChange) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifOk, $errWrite, $ret, $sticky)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Read plan state' ) ) }
         'Read plan state'        = @{ main = @( ,@( E 'Draft exists?' ) ) }
         'Draft exists?'          = @{ main = @(
-            @( E 'Dry run' ),
+            @( E 'Propose change' ),
             @( E 'No draft' )
         ) }
+        'Propose change'         = @{ main = @( ,@( E 'Change asked?' ) ) }
+        'Change asked?'          = @{ main = @( @( E 'Return asked' ), @( E 'Change ok?' ) ) }
+        'Change ok?'             = @{ main = @( @( E 'Dry run' ), @( E 'Change rejected' ) ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'            = @{ main = @(
             @( E 'Build Approval Summary' ),

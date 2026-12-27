@@ -31,7 +31,7 @@
 --     5. lump = Endsaldo - (Systemstand am period_end + drift + Summe der neuen Buchungen auf diesem Konto + schon
 --        gebuchte Stufe-0-Treffer mit Buchungsdatum nach period_end, die apply aufs Zeilendatum verschiebt) = die eine
 --        Abgleichsbuchung (DB-Differenz, nicht Summe der Restzeilen: deckt auch Fremdbuchungen ab; Name s. Rest-Label).
---     6. card_lines = die Kartenzeilen als Struktur (core.fn_ui_tpl/money/date; das Gate rendert je Empfaenger).
+--     6. card_lines = die Kartenzeilen als Struktur (core.fn_ui_tpl/money/date; das Gate rendert je Empfaenger), geordnet von fn_statement_card_focus.
 --   unmatched_out/_in = Summe der nicht erkannten Geldzeilen (Alltags-Schaetzung); erkannte, nur nicht buchbare Zeilen
 --   (blocked[], savings_plan_pending[]) zaehlen dort nie, stecken aber im Rest. oneoff_out = Teil von unmatched_out aus
 --   Einzelzeilen ab oneoff_threshold (finance.everyday_oneoff_eur in Kontowaehrung; ohne Kurs NULL und oneoff_out 0).
@@ -40,7 +40,7 @@
 --   cut, stmt_at_cut, drift, gap, matched[], already_booked[], blocked[], savings_plan_pending[], missing[],
 --   unknown_mandates[], plan_adjustments[], plan_suggestions[] (nicht auf der Karte), learn[], learned_account_number, line_count, matched_count, unmatched_out,
 --   unmatched_in, oneoff_out, oneoff_threshold, expenses[], expense_threshold, lump, pending_settled, export_gap, card_lines[], fingerprint}
---   plus moved_legs, learned_accounts, iban_ambiguous, rest_other, rest_unexplained, rest_kind, difference_candidates,
+--   plus moved_legs, learned_accounts, iban_ambiguous, rest_other, rest_unexplained, open_difference (weder erklaert noch vom letzten Export bekannt), on_the_way, rest_kind, difference_candidates,
 --   interest_correction, interest_lines, interest_booked, interest_skips, legacy_returns, legacy_return_label,
 --   pool_unassigned (je s. u.), source (file|printed), balance_source (owner|printed)
 --   | {ok:false, code, reason, ...}
@@ -234,6 +234,8 @@ DECLARE
     v_rest_pend  NUMERIC := 0;          -- Rest-Teil "noch vorgemerkt" (Export-Luecke mit offenen Abgaengen, nur Karte)
     v_rest_parts JSONB := '[]'::jsonb;  -- "darin …"-Zeilen: Teile, die zusammen genau v_rest ergeben
     v_unexplained NUMERIC;              -- Teil davon, den weder eine Zeile noch die Karte erklaert (Rueckgabe + Kandidaten)
+    v_open_diff NUMERIC := 0;
+    v_on_way NUMERIC := 0;
     v_candidates JSONB;                 -- Buchungen mit gleichem Betrag wie eine Abweichung
     v_known    TEXT;                    -- fn_statement_transfer_known
     v_sh_chg   JSONB := '[]'::jsonb;    -- fn_statement_replace_shares
@@ -302,7 +304,7 @@ BEGIN
         IF v_owner IS NULL OR (p ? 'user_message' AND NOT finance.fn_stated_amount(v_owner, p->>'user_message')) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'closing_balance_required', 'account_name', v_acct.name, 'account_label', v_label,
                 'reason', CASE WHEN v_owner IS NULL THEN 'The export has no balance' ELSE 'The balance is not in the current message (one from an earlier message or in words does not count)' END
-                       || ' - ask the user for the current balance of "' || v_label || '" exactly as the bank app shows it right now, in digits, then call again.');
+                       || ' - ask the user for the current balance of "' || v_label || '" exactly as the bank app shows it right now, in digits, then call again. Ask only that, never explain why an earlier amount does not count.');
         END IF;
         v_ps  := LEAST(v_cut + 1, v_pe);
         SELECT * INTO v_prev FROM finance.bank_statements
@@ -1091,6 +1093,13 @@ BEGIN
            - COALESCE((SELECT sum((b->>'amount')::numeric) FROM jsonb_array_elements(v_returned->'returned') b WHERE b->>'line_idx' IS NULL), 0)
     INTO v_explained;
     v_unexplained := v_rest_other - (v_export_gap - v_settled) - v_explained;
+    -- Fuer den Nutzer offen: Rest ohne Erklaerung samt Export-Luecke, ohne den Teil, den der vorige Export schon abgezogen hat (beides verrechnet
+    -- sich: von Hand gebucht und in der Datei noch nicht da = erklaert). Fehlt hoechstens so viel, wie abging, ist es unterwegs (v_on_way).
+    v_open_diff := v_unexplained + COALESCE(v_export_gap, 0) - CASE WHEN v_gap_settles THEN LEAST(v_export_gap, -v_prev.export_gap) ELSE 0 END;
+    IF v_open_diff < 0 AND v_export_gap < 0 AND v_export_gap >= v_out AND NOT v_starts_late THEN
+        v_on_way := GREATEST(v_open_diff, v_export_gap);
+        v_open_diff := v_open_diff - v_on_way;
+    END IF;
     -- Alltagsausgaben nur, wenn offene Abgaenge (mit Export-Luecke) den Rest erklaeren; Toleranz wegen ungerundeter Summen.
     v_rest_label := CASE
         WHEN v_acct.account_type::text <> 'cash' THEN 'finance.label.statement_other_diff'
@@ -1119,10 +1128,8 @@ BEGIN
                || CASE WHEN v_after <> 0 THEN jsonb_build_array(
                       core.fn_ui_money(v_after, v_acct.currency, true) || jsonb_build_object('label', 'finance.label.statement_after_period'))
                   ELSE '[]'::jsonb END
-               -- Luecke App-Stand/Export: beginnt der Export nach Schnitt+1 -> evtl. fehlende Zeilen (Warnung, keine
-               -- Vermutung); < 0 mit offenen Abgaengen -> noch nicht im Export (Vormerkung) = eigene "darin"-Zeile am Rest
-               -- (kein Hinweis); > 0 nach einem vorigen Export-Abgleich -> steckt schon im letzten Rest; > 0 ohne Vor-Export
-               -- -> nur das Rest-Label "Ungeklaerter Eingang". < 0 ohne offene Abgaenge: keine Kartenzahlung in Sicht -> eigener Hinweis
+               -- Luecke App-Stand/Export: Export beginnt nach Schnitt+1 -> evtl. fehlende Zeilen (Warnung); < 0 mit offenen Abgaengen -> Vormerkung,
+               -- eigene "darin"-Zeile am Rest; > 0 nach einem Export-Abgleich -> steckt im letzten Rest; < 0 ohne offene Abgaenge -> eigener Hinweis
                || CASE WHEN v_starts_late
                        THEN jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_export_starts_late',
                             'params', jsonb_build_object('amount', core.fn_ui_money(abs(v_export_gap), v_acct.currency),
@@ -1352,10 +1359,8 @@ BEGIN
                         'date', core.fn_ui_date((u->>'date')::date))) END) ORDER BY (u->>'row_no')::int)
                 FROM jsonb_array_elements(v_file_unk) u);
     END IF;
-    -- Schlussteil (Zinskorrektur, Kleinbetraege, Hinweise zum Rest, Rest, Abgleich-Satz): steht davor ein Block mit
-    -- Ueberschrift (z. B. "Schon erfasst"), bekommt er eine eigene, sonst liest ein Laie ihn als Teil des Blocks darueber.
-    -- Ohne Block davor bleibt die Karte flach. Bewusst neutral ("Alles andere"): der Rest wird mitgebucht,
-    -- "offen" waere nach dem Bestaetigen falsch.
+    -- Schlussteil: steht davor ein Block mit Ueberschrift, bekommt er eine eigene, sonst liest ein Laie ihn als Teil davon.
+    -- Bewusst neutral ("Alles andere"): der Rest wird mitgebucht, "offen" waere nach dem Bestaetigen falsch.
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_card) c WHERE c->>'kind' = 'heading') THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_other_heading'));
     END IF;
@@ -1384,7 +1389,7 @@ BEGIN
            SELECT 1 FROM jsonb_array_elements(v_lines) WITH ORDINALITY AS o(l, ord)
            WHERE (o.ord)::int IN (SELECT (x)::int FROM jsonb_array_elements_text(v_match->'unmatched') x)
              AND o.l->>'sub_kind' IN ('deposit', 'withdrawal')) THEN
-        v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_no_settlement'));
+        v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_no_settlement', 'params', jsonb_build_object('account', v_label)));
     END IF;
     -- Teile des Rests: offene Eingaenge, offene Ausgaenge, noch vorgemerkt (Export-Luecke < 0 bei offenen Abgaengen),
     -- Uebriges = Rest minus diese (nicht gebucht oder nicht erklaerbar). Nur Teile <> 0 und
@@ -1435,6 +1440,10 @@ BEGIN
                          'params', jsonb_build_object('names', string_agg(i.name, ', ' ORDER BY i.name))))
                      FROM finance.active_insurances i WHERE i.recurring_payment_id IS NULL
                      HAVING count(*) > 0), '[]'::jsonb);
+    -- Beginnt die Datei zu spaet, nennt schon die Warnung die Luecke; was darueber hinaus offen ist, steht eigens da
+    v_card := finance.fn_statement_card_focus(v_card, jsonb_build_object('currency', v_acct.currency, 'matched', v_to_book, 'trades', v_trades,
+        'rest', round(v_lump, 2), 'on_the_way', round(v_on_way, 2), 'open', round(v_open_diff - CASE WHEN v_starts_late THEN v_export_gap ELSE 0 END, 2),
+        'after', CASE WHEN v_moved = '[]'::jsonb AND (SELECT balance FROM finance.account_balances WHERE account_id = v_acct.id) - v_s_end = v_redate_sum THEN v_after ELSE 0 END, 'owner', v_owner, 'balance', CASE WHEN v_file AND NOT v_printed_file AND v_after = 0 THEN core.fn_ui_money(v_owner, v_acct.currency) ELSE core.fn_ui_tpl('finance.tpl.statement_balance_on', jsonb_build_object('amount', core.fn_ui_money(v_close, v_acct.currency), 'date', core.fn_ui_date(v_pe))) END));
 
     v_fp := md5(regexp_replace(jsonb_build_object('a', v_acct.id, 'c', v_cut, 'd', v_drift, 's', v_s_end, 'l', v_lump,   -- *label faellt vor dem Hash weg: neues Zeichen = gleiche Lage
                   'b', (SELECT jsonb_agg(jsonb_build_array(m->>'kind', m->>'recurring_payment_id', m->>'due_date',
@@ -1472,7 +1481,7 @@ BEGIN
         'balance_source', CASE WHEN v_file AND NOT v_printed_file THEN 'owner' ELSE 'printed' END,
         'interest_correction', v_int_corr, 'interest_lines', v_int_lines, 'interest_booked', v_int_booked,
         'interest_skips', v_int_skips, 'legacy_returns', v_legacy, 'legacy_return_label', v_legacy_label,
-        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('share_changes', v_sh_chg, 'returned', v_returned->'returned', 'keep_open', v_keep, 'kept_open', v_kept, 'returned_earlier', v_returned->'earlier', 'expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
+        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('open_difference', round(v_open_diff, 2), 'on_the_way', round(v_on_way, 2), 'share_changes', v_sh_chg, 'returned', v_returned->'returned', 'keep_open', v_keep, 'kept_open', v_kept, 'returned_earlier', v_returned->'earlier', 'expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
         || CASE WHEN v_file THEN jsonb_build_object(
                'owner_balance', v_owner, 'after_period', v_after, 'file_from', v_export_from,
                'trades', v_trades, 'corporate', v_corp->'actions', 'trades_blocked', v_tblocked, 'export_unknown', v_file_unk,

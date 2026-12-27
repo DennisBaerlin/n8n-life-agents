@@ -20,6 +20,8 @@
 --     plan:share:<domain>:<version> -> nur Owner, Version = aktive Version des Haushalts-Plans (sonst 'nicht aktuell')
 --     plan:explain:<domain> | plan:wish:<domain> -> nur Rolle partner (Owner: Hinweis, Kind: nur Erwachsene), aktiver
 --       Haushalts-Plan (core.fn_household_plan_active); persoenliche Plaene (career) -> nicht verfuegbar.
+--     Start und resume, solange eine Frage dieses Beraters unbeantwortet wartet (core.fn_chat_prompt_recall): {ok:true, then:'next'} ohne
+--       route, der Orchestrator sendet sie wie nach einem Tipp auf eine Frage.
 --     Rueckgabe {ok:true, route:'plan', verb: start|share|explain|wish|<Berater-Verb>, domain, version?, summary? (explain/wish), data? (Berater-Verben)}.
 --   Berater-Verben: plan:scan|event|alert|watch|drift|check:<domain>[:<version>] -> nur can_write (alert auf general: Owner); offene Karte, Doppeltipp
 --     (Sperre 10 Minuten), Tageslimit advisor.button_starts_per_day (je Haushalt) und leere Daten -> Toast. Eine alte Version bekommt den Stale-Toast, ohne das Limit zu verbrauchen.
@@ -286,6 +288,10 @@ BEGIN
     END IF;
     IF v_resume AND v_row->>'state' <> 'draft' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'stale', 'toast', core.fn_ui_text('core.toast.plan_not_current', v_lang));
+    END IF;
+    -- wartet noch eine Frage dieses Beraters, ist sie die Antwort auf [Weiter] und den Plan-Knopf: sofort und ohne Berater-Lauf
+    IF core.fn_chat_prompt_recall(v_chat, (SELECT a.advisor_agent FROM core.advisors a WHERE a.domain = v_row->>'domain')) THEN
+        RETURN jsonb_build_object('ok', true, 'then', 'next');
     END IF;
     RETURN jsonb_build_object('ok', true, 'route', 'plan', 'verb', 'start', 'domain', v_row->>'domain');
 END;

@@ -21,7 +21,7 @@ Jede Sicherung ist eine Datei mit einem Namen wie `lifeagents-backup-20261112033
 
 Jede Sicherung ist mit einem Schlüssel verschlossen, der in deiner Datenbank liegt. Geht der Rechner kaputt, ist auch dieser Schlüssel weg. **Ohne den Schlüssel lässt sich keine Sicherung öffnen, auch nicht von uns.** Darum gibt es das Notfallblatt: Darauf steht der Schlüssel als eine einzige Zeile, der **Notfallschlüssel**. Er beginnt mit `labk1_`, danach folgen 56 Buchstaben und Ziffern.
 
-- **Kopieren statt abtippen.** Ein Doppelklick markiert die ganze Zeile. Kopiere sie in deinen Passwort-Manager und füge sie beim Wiederherstellen ein. Eine eingebaute Prüfsumme meldet Tipp- und Kopierfehler sofort. Vom Papier abtippen geht auch: Groß und klein ist egal, 0 und o sowie 1, i und l zählen gleich.
+- **Kopieren statt abtippen.** Ein Doppelklick markiert die ganze Zeile. Kopiere sie in deinen Passwort-Manager und füge sie beim Wiederherstellen ein. Tipp- und Kopierfehler erkennt der Bot sofort. Vom Papier abtippen geht auch: Groß und klein ist egal, 0 und o sowie 1, i und l zählen gleich.
 - **Ältere Blätter gelten weiter.** Ein Blatt, auf dem der Schlüssel noch in vier Zeilen steht, funktioniert genauso.
 - **Ausdrucken oder im Passwort-Manager speichern.** Lege das Blatt nicht in den Sicherungsordner, sonst liegen Schloss und Schlüssel zusammen.
 - **Wieder holen:** in der Start-App über das Symbol in der Menüleiste bzw. neben der Uhr, Menüpunkt **Notfallblatt speichern …** oder **Notfallschlüssel kopieren**. Kopiert legt die App ihn so in die Zwischenablage, dass er nicht im Zwischenablage-Verlauf und nicht auf anderen Geräten landet, und leert sie nach 60 Sekunden wieder. Auf einem Server im Terminal: `lifeagents backup key`.

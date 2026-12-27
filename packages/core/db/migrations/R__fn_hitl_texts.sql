@@ -25,7 +25,7 @@ DECLARE
     v_chrome  text[] := ARRAY[
         'core.hitl.btn_create', 'core.hitl.btn_change', 'core.hitl.btn_book', 'core.hitl.btn_delete', 'core.hitl.btn_end',
         'core.hitl.btn_create_done', 'core.hitl.btn_change_done', 'core.hitl.btn_book_done', 'core.hitl.btn_delete_done', 'core.hitl.btn_end_done',
-        'core.hitl.btn_adjust', 'core.hitl.btn_keep', 'core.hitl.btn_reject', 'core.hitl.btn_reject_done', 'core.hitl.cancel', 'core.list.show_text',
+        'core.hitl.btn_adjust', 'core.hitl.btn_keep', 'core.hitl.btn_reject', 'core.hitl.btn_reject_done', 'core.hitl.cancel', 'core.list.show_text', 'core.hitl.show_details',
         'core.hitl.out_adjust_create', 'core.hitl.out_adjust_change', 'core.hitl.out_adjust_book',
         'core.hitl.out_decline_create', 'core.hitl.out_decline_change', 'core.hitl.out_decline_book', 'core.hitl.out_decline_delete', 'core.hitl.out_decline_end',
         'core.hitl.caption_create', 'core.hitl.caption_change', 'core.hitl.caption_book', 'core.hitl.caption_delete', 'core.hitl.caption_end',

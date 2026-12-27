@@ -108,6 +108,8 @@ BEGIN
   -- die uebrigen drei Punkte so lassen; nach dem letzten -> zweiter Durchgang (ein Punkt hat Themen geaendert)
   FOR v_n IN 1..3 LOOP
     r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',false));
+    -- vor dem letzten Tipp ging es kurz um etwas anderes: der Punkt steht oben, sein Tipp fuehrt trotzdem weiter
+    IF v_n = 3 THEN PERFORM core.fn_chat_prompt_pause((r->>'prompt_id')::bigint); END IF;
     r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:keep', r->>'prompt_id'), 'chat_id','111','chat_type','private'));
   END LOOP;
   IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'continue' OR r->'continue'->>'as' <> 'task'
@@ -165,6 +167,8 @@ BEGIN
     ('__fc__','p','active',1,'{"household_basics":{"topics":[{"topic":"H","content":"Haushalt bleibt."}]},"goals_triggers":{"topics":[{"topic":"Z","content":"alt"}]}}', now() - interval '9 days'),
     ('__fc__','p','draft',2,'{"goals_triggers":{"topics":[{"topic":"Z","content":"neu"}]}}', now() - interval '1 day');
   INSERT INTO agent.handoff_tasks (domain,package,person_id,section_key,topic,kind,text) VALUES ('__fc__','finance','erika','goals_triggers','Z','other','t');
+  -- die Schlusspruefung mit Punkten gibt es zu einem gueltigen Plan nur beim ausdruecklich gewuenschten ganzen Durchgang
+  UPDATE agent.advisor_plans SET full_review = true WHERE domain = '__fc__' AND status = 'draft';
   r := agent.fn_advisor_record_check_findings('{"domain":"__fc__","chat_id":"111","findings":[{"category":"missing","ref_a":{"section_key":"household_basics","topic":"H"},"quote_a":"Haushalt bleibt.","question":"Stimmt das?"}]}');
   IF ((r->>'ok')::boolean IS NOT TRUE OR (r->'counts'->>'missing_part')::int <> 0) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [aufgefuellt]: %', r; END IF;
   IF (NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE payload->>'role' = 'overview' AND card::text LIKE '%check_step_enter", "kind": "row", "params": {"n": 1}%')) IS NOT FALSE THEN
@@ -226,7 +230,7 @@ BEGIN
   IF (SELECT status || kind FROM agent.chat_prompts WHERE id = v_find) IS DISTINCT FROM 'openfinding' THEN RAISE EXCEPTION 'SETUP FAIL [Q]'; END IF;
   r := agent.fn_advisor_propose_topics('{"domain":"__fc__","chat_id":"111","section_key":"goals_triggers","topics":[{"topic":"Z","content":"Ziel bis 2031."}]}');
   v_topic := (r->'prompt_ids'->>0)::bigint;
-  r := core.fn_next_chat_prompt('{"chat_id":"111","replied":true}');
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor','run_started_at',now()));
   IF v_topic IS NULL OR (r->>'prompt_id')::bigint IS DISTINCT FROM v_topic OR (r->>'send')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [Q Themen-Karte zuerst]: % (Thema %)', r, v_topic; END IF;
   r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:accept', v_topic), 'chat_id','111','chat_type','private'));
   IF r->>'then' IS DISTINCT FROM 'next' OR (core.fn_next_chat_prompt('{"chat_id":"111","replied":false}')->>'prompt_id')::bigint IS DISTINCT FROM v_find THEN

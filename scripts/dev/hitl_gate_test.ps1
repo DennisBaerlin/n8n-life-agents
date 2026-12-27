@@ -144,7 +144,7 @@ $cases = @(
     # und Datum in ihrer Sprache/Formatierung; ein kaputter Betrag (LLM-Tippfehler) legt das Gate nicht lahm (Rohwert).
     [pscustomobject]@{ id='hitl10'; name='Textkatalog: strukturiertes Summary je Empfaenger-Sprache'; chat_id=$MemberChatId; tier='owner_approval'
         sends=@(@{t='member'; ok=$true}, @{t='owner'; ok=$true}); expected=$true; structured=$true
-        expectMember=@('Publish plan', '€1,234.50', '31/12/2026', 'xyz'); expectOwner=@('Antrag von Lena', 'Plan veröffentlichen', '1.234,50', '31.12.2026', 'xyz') }
+        expectMember=@('Apply plan', '€1,234.50', '31/12/2026', 'xyz'); expectOwner=@('Antrag von Lena', 'Plan übernehmen', '1.234,50', '31.12.2026', 'xyz') }
     # Nicht-numerische Sentinel-chat_id -> Owner-Pfad, aber keine Karte-offen-Sperr-Zeile (Test-Pfade sperren nie).
     [pscustomobject]@{ id='hitl11'; name='Sentinel-chat_id: Owner-Pfad ohne Sperr-Zeile';   chat_id='test_hitl11'; tier='';               sends=@(@{t='owner'; ok=$false});                   expected=$false }
     # Lange Karten (Telegram-Limit 4096): das Gate sendet die vorderen Teile ("Teil n/N") vor der Karte an denselben

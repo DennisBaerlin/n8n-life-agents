@@ -138,7 +138,7 @@ BEGIN
         RAISE EXCEPTION 'FAIL [MH3 Handbuchung ohne Zeile bleibt sichtbar]: %', v_prep;
     END IF;
     -- ohne Block davor bleibt die Karte wie bisher: keine Rest-Ueberschrift
-    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') e WHERE e->>'kind' = 'heading') THEN
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') e WHERE e->>'kind' = 'heading' AND (e->>'detail')::boolean IS NOT TRUE) THEN
         RAISE EXCEPTION 'FAIL [MH3b ohne Block keine Ueberschrift]: %', v_prep->'card_lines';
     END IF;
     RAISE NOTICE 'PASS [MH3 Handbuchung ohne Zeile]';

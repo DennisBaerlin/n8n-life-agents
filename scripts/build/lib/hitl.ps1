@@ -364,7 +364,8 @@ function card(X, stage) {
   const capKey = OWN.replace('.btn_', '.caption_');
   const ownLine = capKey !== OWN && X.U.has(capKey) && X.t(capKey) !== capKey ? capKey : '';
   const b = (choice, text) => ({ choice, text });
-  const t = b('t', X.t('core.list.show_text'));
+  const more = S && Array.isArray(S.lines) && S.lines.some((l) => l && l.detail === true);
+  const t = b('t', X.t(more ? 'core.hitl.show_details' : 'core.list.show_text'));
   const adjust = (stage === 'own' || stage === 'ask') && !GONE;
   const buttons = stage === 'info' ? [[t]] : adjust ? [[b('a', yes), b('e', X.t('core.hitl.btn_adjust'))], [b('d', no), t]] : [[b('a', yes), b('d', no)], [t]];
   const hint = SAME && (stage === 'own' || stage === 'ask') ? X.t('core.hitl.note_unchanged') : '';

@@ -2,11 +2,13 @@
 # build_text_review.ps1 -- Text-Vorschau fuer die Laien-Pruefung von Nutzer-Texten (Skill /clarify, preview.md): schreibt jede
 # Aenderung an Nutzer-Texten seit dem Ausgangsstand nach .local/ui_review/<Name>/nachher/texte.md. Die Session fuellt je Nachricht
 # "Wann kommt das" und "Wer sieht es" aus, dann liest der Pruef-Agent (.claude/agents/reviewer.md) den Ordner und seine Meldungen
-# kommen mit Erledigt-Vermerk nach bericht.md; erst dann setzt scripts/ui_text_review_stamp.ps1 den Stempel.
+# kommen mit Erledigt-Vermerk nach bericht.md. In nachrichten.md daneben setzt die Session die fertigen Nachrichten zusammen, wie sie im
+# Chat stehen; derselbe Agent liest sie im Auftrag "Laie" ohne Projektwissen, seine Zeilen kommen auch nach bericht.md.
+# Erst dann setzt scripts/ui_text_review_stamp.ps1 den Stempel.
 # Ausgangsstand: der juengste gestempelte Vorfahre, sonst der Abzweig von main (Get-UiTextReviewBase in scripts/lib/ui_text_review.ps1).
 # Die Kopfzeile traegt Ausgang, Stand und Fingerabdruck der Aenderungen; das Stempel-Skript vergleicht sie mit dem Commit.
 # Usage:  .\scripts\dev\build_text_review.ps1 -Name kredit-laeuft-aus [-Ref HEAD] [-Base <ref>]
-# Ein vorhandener bericht.md wandert nach .local/ui_review/<Name>/frueher/ (Meldung in Gelb), die Vorschau braucht einen neuen.
+# Vorhandene bericht.md und nachrichten.md wandern nach .local/ui_review/<Name>/frueher/ (Meldung in Gelb), die Vorschau braucht einen neuen.
 # Exit 0 = Vorschau geschrieben oder keine Text-Aenderung; 1 = Stand oder -Base nicht aufloesbar, kein Ausgangsstand (weder Stempel noch main).
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9-]+$')][string]$Name,
@@ -66,13 +68,24 @@ $out = Join-Path $dir 'texte.md'
 # Ein alter Bericht gehoert zu einer alten Vorschau; in nachher\ stehen gelassen koennte er den Stempel fuer ungelesenen Text tragen.
 # Er wandert sichtbar nach <Name>\frueher\ (ausserhalb des Ordners, den Pruef-Agent und Stempel lesen), weil seine Vermerke fuer
 # den naechsten Bericht noch gebraucht werden; still loeschen verlor sie.
-$bericht = Join-Path $dir 'bericht.md'
-if (Test-Path -LiteralPath $bericht) {
+foreach ($part in 'bericht', 'nachrichten') {
+    $file = Join-Path $dir "$part.md"
+    if (-not (Test-Path -LiteralPath $file)) { continue }
     $old = Join-Path $RepoRoot ".local\ui_review\$Name\frueher"
     New-Item -ItemType Directory -Force $old | Out-Null
-    $moved = Join-Path $old "bericht-$((Get-Item -LiteralPath $bericht).LastWriteTime.ToString('yyyyMMdd-HHmmss-fff')).md"
-    Move-Item -LiteralPath $bericht $moved
-    Write-Host "Alter Bericht gehoert zur alten Vorschau, verschoben nach $moved. Pruef-Agent erneut laufen lassen; Vermerke von dort uebernehmen, wo sie noch passen." -ForegroundColor Yellow
+    $moved = Join-Path $old "$part-$((Get-Item -LiteralPath $file).LastWriteTime.ToString('yyyyMMdd-HHmmss-fff')).md"
+    Move-Item -LiteralPath $file $moved
+    if ($part -eq 'bericht') { Write-Host "Alter Bericht gehoert zur alten Vorschau, verschoben nach $moved. Pruef-Agent erneut laufen lassen; Vermerke von dort uebernehmen, wo sie noch passen." -ForegroundColor Yellow }
+}
+$live = @($changes.keys | Where-Object { $null -ne $_.after } | ForEach-Object { $_.key })
+if ($live.Count -gt 0) {
+    $m = @($l[0], '# Fertige Nachrichten', '', 'So kommen sie im Chat an. Knöpfe stehen in eckigen Klammern, ein Bild als Zeile Bild: <Datei>.', '',
+        'Noch zuzuordnen (Zeile loeschen, wenn verteilt):', "<!-- offen: $($live -join ', ') -->", '',
+        '## Nachricht 1', '<!-- texte: <ausfuellen: Schluessel dieser Nachricht, mit Komma> -->', 'Vorher: <ausfuellen: was die Person davor getan hat, oder dass die Nachricht ungefragt kommt>', '',
+        '    <ausfuellen: die ganze Nachricht mit Beispielwerten; je Nachricht ein Abschnitt mit genau den Texten, die sie enthaelt>', '',
+        '## Ohne Nachricht', '')
+    [System.IO.File]::WriteAllText((Join-Path $dir 'nachrichten.md'), ($m -join "`n") + "`n", $u8)
+    Write-Host "Fertige Nachrichten: nachrichten.md daneben ausfuellen; Texte ohne eigene Nachricht unten als '- <schluessel>: <grund>'." -ForegroundColor Green
 }
 [System.IO.File]::WriteAllText($out, ($l -join "`n") + "`n", $u8)
 Write-Host "Text-Vorschau: $out ($($changes.keys.Count) Schluessel, $($changes.files.Count) weitere Dateien). Jetzt 'Wann kommt das' und 'Wer sieht es' ausfuellen." -ForegroundColor Green

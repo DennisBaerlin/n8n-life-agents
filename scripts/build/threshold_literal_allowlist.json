@@ -13,6 +13,7 @@
     { "file": "packages/core/db/core.config_init.sql", "literal": "cmp 59", "count": 1, "reason": "fact:n8n-Cron-Sekundenfeld nur 0-59" },
     { "file": "packages/core/db/migrations/R__fn_advisor_hint_state.sql", "literal": "interval 30 days", "count": 1, "reason": "debt:wie lange spaeter einen Berater-Hinweis zurueckstellt; kein Key (pruefen: advisor.hint_defer_days)" },
     { "file": "packages/core/db/migrations/R__fn_advisor_plan_changes.sql", "literal": "cmp 6", "count": 2, "reason": "tech:Aenderungs-Zeile nennt je Art hoechstens 6 Labels (Kartenlaenge), Rest als +n weitere" },
+    { "file": "packages/core/db/migrations/R__fn_advisor_propose_change.sql", "literal": "cmp 3500", "count": 1, "reason": "tech:Karte ueber 3500 Zeichen passt nicht in eine Telegram-Nachricht (Limit 4096), dann ohne Wortlaut" },
     { "file": "packages/core/db/migrations/R__fn_advisor_propose_topics.sql", "literal": "cmp 3500", "count": 1, "reason": "tech:Karte ueber 3500 Zeichen passt nicht in eine Telegram-Nachricht (Limit 4096)" },
     { "file": "packages/core/db/migrations/R__fn_advisor_propose_topics.sql", "literal": "cmp 500", "count": 1, "reason": "tech:Platzreserve fuer Kopf, Stand heute und Hinweis in der Telegram-Laengenschaetzung" },
     { "file": "packages/core/db/migrations/R__fn_advisor_propose_topics.sql", "literal": "cmp 8", "count": 1, "reason": "law:Eingabe-Gesetz: 1 bis 8 Themen je Vorschlag, im Fehlertext genannt" },

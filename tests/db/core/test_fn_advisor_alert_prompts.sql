@@ -65,6 +65,10 @@ BEGIN
   r := core.fn_advisor_alert_prompts(v_alerts, false);
   IF (r->'prompts'->0->>'prompt_id')::bigint IS DISTINCT FROM (SELECT id FROM agent.chat_prompts) OR jsonb_array_length(r->'alerts') <> 3 THEN
     RAISE EXCEPTION 'FAIL [3b nachholen]: %', r; END IF;
+  -- eine Meldung mit eigenem Zeitplan (ohne metric_key) holt der Waechter nicht nach, auch wenn sie demselben Berater gehoert
+  UPDATE agent.chat_prompts SET payload = payload - 'metric_key';
+  r := core.fn_advisor_alert_prompts('[]'::jsonb, false);
+  IF jsonb_array_length(r->'prompts') <> 0 THEN RAISE EXCEPTION 'FAIL [3c fremder Zeitplan]: %', r; END IF;
   UPDATE core.prompt_kinds SET package = 'core' WHERE kind = 't_alertkind';
   DELETE FROM agent.chat_prompts;
 

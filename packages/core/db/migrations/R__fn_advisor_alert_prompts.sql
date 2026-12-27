@@ -8,6 +8,7 @@
 --   oder wartende Frage (sie kaeme erst nach der naechsten Bot-Antwort), Ablehnung des Anlegens (busy), Fehler oder NULL der
 --   Paket-fn. Merker bleiben unberuehrt; der Tages-Platz ist der eine, den die Evaluate-fn schon belegt hat.
 --   Eine fruehere Frage, deren Senden Telegram nie bestaetigt hat, geht zuerst hinaus (core.fn_queue_package_prompt resume; note_msg leer).
+--   Nur eigene: payload.metric_key, das jede alert_prompt_fn mitgibt; Meldungen mit eigenem Zeitplan holt dieser selbst nach.
 --   Eingaben: p_alerts (jsonb-Array mit _latched), p_first_run. Rueckgabe {alerts (Rest, unveraendert), prompts:[{chat_id,
 --   prompt_id, note_msg (msg des Punkts fuers Gespraechs-Gedaechtnis)}]}.
 --   VOLATILE, INVOKER wie der Evaluate-Aufrufer (Haupt-RW-Cron), search_path gepinnt; Paket-fn nur ueber Registry +
@@ -37,7 +38,7 @@ BEGIN
         SELECT DISTINCT c.kind, c.agent FROM agent.chat_prompts c
           JOIN core.advisors ad ON ad.advisor_agent = c.agent AND ad.alert_prompt_fn IS NOT NULL
           JOIN core.prompt_kinds k ON k.kind = c.kind AND k.package <> 'core'
-         WHERE c.chat_id = v_chat AND c.status IN ('open', 'queued') AND c.message_id IS NULL
+         WHERE c.chat_id = v_chat AND c.status IN ('open', 'queued') AND c.message_id IS NULL AND c.payload ? 'metric_key'
     LOOP
         v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', r.kind, 'chat_id', v_chat, 'agent', r.agent,
                      'options', '[]'::jsonb, 'resume', true));

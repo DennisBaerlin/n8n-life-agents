@@ -76,6 +76,7 @@ function New-StatementGateChain {
     $applyParams = [ordered]@{}
     foreach ($k in $StmtParams.Keys) { $applyParams[$k] = $StmtParams[$k] }
     $applyParams['fingerprint'] = "$P.fingerprint"
+    $applyParams['chat_id'] = "String(`$('Start').first().json.chat_id || '')"
     $apply = Build-Pg 'Apply statement' @(($X + 1100), 0) "=SELECT finance.fn_apply_bank_statement(`$1::jsonb) AS r;" $applyParams
     $ifApplied = Build-If 'Booked?' @(($X + 1320), 0) "={{ `$json.r.ok }}" 'true' 'equals' 'boolean'
     $A = "`$('Apply statement').item.json.r"

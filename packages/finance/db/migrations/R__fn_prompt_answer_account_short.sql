@@ -1,5 +1,5 @@
 -- ============================================================
--- finance.fn_prompt_answer_account_short(p) — answer_fn der Art account_short (READ)
+-- finance.fn_prompt_answer_account_short(p) — answer_fn der Arten account_short und plan_point (ohne Optionen) (READ)
 --   Eingabe p (Vertrag core.prompt_kinds.answer_fn): key (Option), prompt (die Frage samt payload.account_id), lang.
 --   key everyday (Knopf Alltagsausgaben aendern) -> continue beim Buchhalter mit demselben Satz wie der Verweis der Uebersicht
 --   (finance.app.accounts.ask_everyday): er nennt, was heute gilt, und fragt, wie es weitergeht. Lösungen zeigen (plan:ask) und Abschalten

@@ -1039,7 +1039,7 @@
         "operation": "executeQuery",
         "query": "=SELECT finance.fn_apply_bank_statement($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ source: 'file', account_name: $('Start').first().json.account_name || null, closing_balance: $('Start').first().json.closing_balance === undefined || $('Start').first().json.closing_balance === null ? null : String($('Start').first().json.closing_balance), table: ({ rows: $('Read table').first().json.rows }), transfer_account: $('Start').first().json.transfer_account || null, payment_corrections: $('Start').first().json.payment_corrections || null, user_message: String($('Start').first().json.user_message ?? ''), fingerprint: $('Prepare statement').item.json.r.fingerprint }) }}"
+          "queryReplacement": "={{ JSON.stringify({ source: 'file', account_name: $('Start').first().json.account_name || null, closing_balance: $('Start').first().json.closing_balance === undefined || $('Start').first().json.closing_balance === null ? null : String($('Start').first().json.closing_balance), table: ({ rows: $('Read table').first().json.rows }), transfer_account: $('Start').first().json.transfer_account || null, payment_corrections: $('Start').first().json.payment_corrections || null, user_message: String($('Start').first().json.user_message ?? ''), fingerprint: $('Prepare statement').item.json.r.fingerprint, chat_id: String($('Start').first().json.chat_id || '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",

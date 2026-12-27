@@ -12,11 +12,14 @@
 --       laufendes Berater-Gespraech (Entwurf frisch laut core.fn_advisor_hot_since: die offene Frage zoege ihre kurzen Antworten
 --       an sich, open_prompt_agent in core.fn_advisor_pins), oder eine offene Frage ist noch frisch (core.fn_advisor_hot_since):
 --       die Meldung kommt dann an einem spaeteren Tag, nie unter eine Antwort. Eine aeltere offene Frage und eine geparkte
---       (payload.parked_at, core.fn_next_chat_prompt) machen der neuen Platz und bleiben tippbar;
+--       (payload.parked_at, core.fn_next_chat_prompt) machen der neuen Platz und bleiben tippbar. Eine wartende Paket-Frage, deren
+--       Lauf ohne Senden endete, tritt vorher zurueck: sie hielte den Chat sonst fuer immer beschaeftigt;
 --     * eine neue Meldung loest zurueckgetretene derselben Art und Sache (payload.subject) ab, mit in_run alle derselben Art.
 --   Eingabe p: {kind, chat_id, agent, card (Karten-Spezifikation wie core.fn_render_prompt), options [{key, label_key}],
 --   payload (Objekt), in_run? (true = Tool im laufenden Lauf dieses Chats: der Denk-Schalter ist kein busy, jede offene Frage schon), resume? (true = nichts anlegen:
---   die prompt_id einer Meldung dieser Art, deren Senden Telegram nie bestaetigt hat (core.fn_chat_prompt_lost); sonst reason none)}.
+--   die prompt_id einer Meldung dieser Art, deren Senden Telegram nie bestaetigt hat (core.fn_chat_prompt_lost); sonst reason none),
+--   drop_lost? (true = nichts anlegen: solche nie bestaetigten Meldungen dieser Art abloesen; fuer Meldungen, deren Inhalt altert.
+--   Rueckgabe reason none samt dropped = ihre payloads)}.
 --   Rueckgabe {ok:true, prompt_id} | {ok:false, reason}. Hinaus geht die Zeile mit core.fn_next_chat_prompt {notice:true}.
 --   VOLATILE, SECURITY DEFINER, search_path gepinnt; Grant an jede <pkg>_rw in core.fn_provision_package_roles.
 --   Familie: core.fn_chat_prompt_items(p_chat, p_kind) (READ, DEFINER) — die payload.items aller wartenden oder offenen Fragen
@@ -40,6 +43,7 @@ DECLARE
     v_id    bigint;
     v_in_run boolean := COALESCE((p->>'in_run')::boolean, false);
     v_resume boolean := COALESCE((p->>'resume')::boolean, false);
+    v_dropped jsonb;
 BEGIN
     SELECT k.package INTO v_pkg FROM core.prompt_kinds k WHERE k.kind = v_kind;
     IF NOT FOUND THEN
@@ -66,6 +70,14 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid_chat');
     END IF;
     PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
+    IF COALESCE((p->>'drop_lost')::boolean, false) THEN
+        WITH d AS (
+            UPDATE agent.chat_prompts c SET status = 'superseded', decided_at = clock_timestamp()
+             WHERE c.chat_id = v_chat AND c.kind = v_kind AND core.fn_chat_prompt_lost(c, now())
+            RETURNING c.payload)
+        SELECT COALESCE(jsonb_agg(d.payload), '[]'::jsonb) INTO v_dropped FROM d;
+        RETURN jsonb_build_object('ok', false, 'reason', 'none', 'dropped', v_dropped);
+    END IF;
     IF v_resume THEN
         SELECT c.id INTO v_id FROM agent.chat_prompts c
          WHERE c.chat_id = v_chat AND c.kind = v_kind AND core.fn_chat_prompt_lost(c, now())
@@ -73,6 +85,13 @@ BEGIN
         IF v_id IS NULL THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'none');
         END IF;
+    END IF;
+    -- laeuft noch ein Lauf in diesem Chat, kann er seine Frage noch senden
+    IF NOT EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now()) THEN
+        UPDATE agent.chat_prompts c SET payload = c.payload || jsonb_build_object('parked_at', clock_timestamp())
+         WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.id IS DISTINCT FROM v_id AND NOT c.payload ? 'parked_at'
+           AND core.fn_chat_prompt_lost(c, now())
+           AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package <> 'core');
     END IF;
     -- in_run: ein Tool im laufenden Lauf dieses Chats (der Orchestrator sendet die Frage am Laufende per send_next); der eigene
     -- Denk-Schalter zaehlt dann nicht, dafuer jede offene Frage (die neue Zeile kaeme sonst erst nach deren Antwort).

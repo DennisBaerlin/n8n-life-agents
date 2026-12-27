@@ -177,7 +177,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Offene Frage der Art account_short, als Bild-Karte**\n\nSend prompt ruft core.sub_send_chat_prompt (core:send_chat_prompt), je Chat ein Lauf. [Lösungen zeigen] startet den Berater (plan:ask), [Alltagsausgaben ändern] den Buchhalter (finance.fn_prompt_answer_account_short), der dritte Knopf schaltet cron_enable.remind_account_short ab. Der Text nennt immer, welche Alltagsausgaben eingerechnet sind. Bestätigt Telegram das Senden nicht, holt der nächste Lauf sie nach.",
+        "content": "## DB-Automatik\n**Offene Frage der Art account_short, als Bild-Karte**\n\nSend prompt ruft core.sub_send_chat_prompt (core:send_chat_prompt), je Chat ein Lauf. [Lösungen zeigen] startet den Berater (plan:ask), [Alltagsausgaben ändern] den Buchhalter (finance.fn_prompt_answer_account_short), der dritte Knopf schaltet cron_enable.remind_account_short ab. Der Text nennt immer, welche Alltagsausgaben eingerechnet sind. Bestätigt Telegram das Senden nicht, baut der nächste Lauf sie mit den dann gültigen Zahlen neu.",
         "height": 300,
         "width": 420,
         "color": 4

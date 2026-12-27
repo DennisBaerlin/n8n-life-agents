@@ -1,6 +1,6 @@
 -- tests/db/finance/test_fn_advisor_alert_prompt.sql
 -- finance.fn_advisor_alert_prompt + finance.fn_account_short_picture + finance.fn_prompt_answer_account_short:
---   * nur savings_funding mit picture_values -> Frage account_short, account_coverage (eigene Meldung) und andere -> NULL;
+--   * nur savings_funding mit picture_values -> Frage plan_point, account_coverage (eigene Meldung) und andere -> NULL;
 --   * Karte der eigenen Meldung finance.fn_account_short_card: Warnung und Alltagsausgaben;
 --   * Text-Fassung = die Saetze des Punkts; Zusatz-Knoepfe Lösungen zeigen (plan:ask) + Abschalten (cron_off:drift_check);
 --   * Bild: Marke ins Minus (alert) bzw. unter dem Puffer (warn), Umbuchen-Zeile nur mit Vorschlag, Caption-Key je Fall;
@@ -78,7 +78,7 @@ BEGIN
          'picture_values', jsonb_build_object('account_id', 9, 'account_label', '🐷 Sparkonto Urlaub', 'currency', 'EUR',
              'min', -40, 'min_date', '2027-04-01', 'runs_out_on', '2027-03-15'),
          'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.savings_funding', '{}'::jsonb))), '111');
-  IF r->>'kind' <> 'account_short' OR r->'card'->'picture'->'data'->'title'->>'value' <> 'finance.account_short.pic_title_funding'
+  IF r->>'kind' <> 'plan_point' OR r->'card'->'picture'->'data'->'title'->>'value' <> 'finance.account_short.pic_title_funding'
      OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.savings_funding'
      OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:ask:finance:savings_funding:9'
      OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' OR (r->'payload'->>'account_id')::int <> 9 THEN
@@ -87,7 +87,7 @@ BEGIN
   -- 4e Plan-Luecken: Karte ohne Bild mit Plan-Knopf; nur Notreserve (plan_button false) -> NULL
   r := finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'plan_gaps', 'metric_key', 'plan_gaps', 'plan_button', true,
          'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.plan_gaps_open', '{}'::jsonb))), '111');
-  IF r->>'kind' <> 'account_short' OR r->'card' ? 'picture' OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.plan_gaps_open'
+  IF r->>'kind' <> 'plan_point' OR r->'card' ? 'picture' OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.plan_gaps_open'
      OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:finance'
      OR r->'card'->'extra_buttons'->0->>'label_key' <> 'finance.advisor.btn_plan_resume'
      OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' THEN

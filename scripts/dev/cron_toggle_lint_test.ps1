@@ -15,8 +15,9 @@ try {
     # Fehlfall (d) fuer Host-Knoepfe: ein Bash-Knopf auf einen nicht deklarierten Key muss als Dangling rot werden.
     $hostDir = Join-Path $dir 'host'
     New-Item -ItemType Directory -Path $hostDir | Out-Null
-    [System.IO.File]::WriteAllText((Join-Path $hostDir 'x.sh'), "kb=`"cron_off:zz_host_dangling`"`n", (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText((Join-Path $hostDir 'x.sh'), "kb=`"cron_off:zz_host_dangling`"`ntg_api_curl `"`$t`" sendMessage --data-urlencode `"text=zz_host_loud`"`n", (New-Object System.Text.UTF8Encoding($false)))
     $out = & (Get-Process -Id $PID).Path -NoProfile -File $lint -ExtraHostDir $hostDir
+    if (($out -join ' ') -notmatch 'zz_host_loud') { Write-Host "FAIL: Lint meldet die Host-Nachricht nicht, die nachts klingelt: $out" -ForegroundColor Red; exit 1 }
     if ($LASTEXITCODE -eq 0 -or -not (($out -join ' ') -match 'zz_host_dangling')) { Write-Host "FAIL: Lint hat den Host-Knopf auf einen unbekannten Key nicht gemeldet: $out" -ForegroundColor Red; exit 1 }
     # Fehlfaelle (l): Einteilung jeder Nachricht. Je Fall eigener Ordner mit Wegwerf-Workflows; der Lint muss genau diesen Knoten melden.
     $tg = { param($name, $note, $chat = '__OWNER_CHAT_ID__', $silent = $true)
@@ -42,9 +43,9 @@ try {
     }
     # „dringend“ nur aus der geschuetzten Liste: ein Paket erklaert eine Nachricht fuer dringend, die dort fehlt.
     $mfDir = Join-Path $dir 'mf'; New-Item -ItemType Directory -Path $mfDir | Out-Null
-    [System.IO.File]::WriteAllText((Join-Path $mfDir 'manifest.json'), '{"name":"zz","messages":{"zz_urgent":"now","zz_badclass":"loud"}}', (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText((Join-Path $mfDir 'manifest.json'), '{"name":"zz","messages":{"zz_urgent":"now","zz_badclass":"loud","zz_quietkind":"silent"},"prompt_kinds":{"zz_quietkind":{}}}', (New-Object System.Text.UTF8Encoding($false)))
     $out = (& (Get-Process -Id $PID).Path -NoProfile -File $lint -ExtraManifestDir $mfDir) -join ' '
-    if ($LASTEXITCODE -eq 0 -or $out -notmatch 'zz_urgent' -or $out -notmatch 'zz_badclass') { Write-Host "FAIL: Lint meldet dringend ohne Eintrag oder unbekannte Klasse nicht: $out" -ForegroundColor Red; exit 1 }
+    if ($LASTEXITCODE -eq 0 -or $out -notmatch 'zz_urgent' -or $out -notmatch 'zz_badclass' -or $out -notmatch 'zz_quietkind.*silent') { Write-Host "FAIL: Lint meldet dringend ohne Eintrag oder unbekannte Klasse nicht: $out" -ForegroundColor Red; exit 1 }
     Write-Host 'PASS cron_toggle_lint_test' -ForegroundColor Green
     exit 0
 } finally { Remove-Item -Recurse -Force $dir }

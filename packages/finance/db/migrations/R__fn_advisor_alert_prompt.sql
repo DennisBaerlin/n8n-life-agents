@@ -4,7 +4,7 @@
 --   core.fn_advisor_alert_prompts. Nur savings_funding (fn_advisor_funding_alerts) mit picture_values und plan_gaps mit plan_button
 --   (fn_advisor_plan_gap_alerts, Karte ohne Bild, Knopf plan:finance); sonst NULL (der Punkt bleibt Zeile der Sammel-Meldung).
 --   „Konto wird knapp“ hat eine eigene Meldung mit eigenem Schalter: finance.fn_account_short_due.
---   Rueckgabe {kind:'account_short', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture, extra_buttons [Lösungen zeigen
+--   Rueckgabe {kind:'plan_point', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture, extra_buttons [Lösungen zeigen
 --   plan:ask:finance:savings_funding:<konto>, Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key,
 --   subject, account_id, label}}; bei plan_gaps entfallen picture und account_id.
 --   Familie: finance.fn_account_short_values(p_o) — Bild-Werte aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_hints).
@@ -164,7 +164,7 @@ BEGIN
         IF COALESCE((p_alert->>'plan_button')::boolean, false) IS FALSE THEN
             RETURN NULL;
         END IF;
-        RETURN jsonb_build_object('kind', 'account_short',
+        RETURN jsonb_build_object('kind', 'plan_point',
             'card', jsonb_build_object('lines', v_lines,
                 'extra_buttons', jsonb_build_array(
                     jsonb_build_object('label_key', 'finance.advisor.btn_plan_resume', 'data', 'plan:finance'),
@@ -176,7 +176,7 @@ BEGIN
        OR COALESCE(v_pv->>'account_id', '') !~ '^[0-9]{1,9}$' THEN
         RETURN NULL;
     END IF;
-    RETURN jsonb_build_object('kind', 'account_short',
+    RETURN jsonb_build_object('kind', 'plan_point',
         'card', jsonb_build_object(
             'lines', v_lines,
             'picture', finance.fn_account_short_picture('savings_funding', v_pv),

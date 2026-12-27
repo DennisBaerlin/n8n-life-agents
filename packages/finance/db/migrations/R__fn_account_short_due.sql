@@ -2,16 +2,19 @@
 -- finance.fn_account_short_due(p) (WRITE, VOLATILE) -- „Konto wird knapp“ als eigene Meldung an den Owner (Cron remind_account_short)
 --   Quelle sind die Kontohinweise des Beraters (finance.fn_advisor_hints): ein Konto mit Auszug, das unter den Puffer faellt, oder jeder
 --   Hinweis der Klasse urgent. Ein veralteter Auszug zaehlt nicht. Je Lauf hoechstens eine Meldung, das frueheste Datum zuerst.
---   Merker core.notification_state Quelle 'finance:account_short', Key = Hinweis-Key: einmal je Lage, nach der Entwarnung wieder. Dieselbe
---   Lage schon gesagt (Antwort nach dem Kontoauszug, finance.fn_apply_bank_statement; Plan-Waechter 'advisor:finance') oder mit
---   „spaeter“ zurueckgestellt ('advisor_hint') -> still.
+--   Merker core.notification_state Quelle 'finance:account_short', je Konto beide Keys (account_coverage:<id>, savings_funding:<id>): einmal
+--   je Lage und Konto, nach der Entwarnung wieder. Jeder Lauf verlaengert ihn um finance.account_short_quiet_days; ist die Erinnerung laenger abgeschaltet,
+--   verfaellt er, sonst schwiege er zu einer neuen Lage und mit ihm der Plan-Waechter (told_keys). Dieselbe Lage schon gesagt (Antwort
+--   an den Owner nach dem Kontoauszug, finance.fn_apply_bank_statement; Plan-Waechter 'advisor:finance') oder mit „spaeter“
+--   zurueckgestellt ('advisor_hint') -> still.
 --   Abgeschaltet (core.fn_reminder_allowed remind_account_short) oder Owner ohne Chat -> nichts. Chat beschaeftigt -> kein Merker, der
---   naechste Lauf versucht es wieder; eine nie bestaetigte Meldung geht zuerst hinaus. Budget Slot account_short deadline: weder
---   Tagesgrenze noch Pause halten sie auf.
+--   naechste Lauf versucht es wieder; eine nie bestaetigte Meldung wird mit den heutigen Zahlen neu gebaut oder entfaellt. Budget Slot
+--   account_short deadline: weder Tagesgrenze noch Pause halten sie auf.
 --   Eingabe p: footer_key (optional; Katalog-Key der Fusszeile der Text-Fassung, aus dem Cron-Workflow).
 --   Rueckgabe {ok:true, items:[{chat_id, prompt_id}]}.
 --   Familie: finance.fn_account_short_card(p_hint, p_footer) = {card, options, payload}: Bild, Text-Fassung aus denselben Saetzen (Warnung,
 --   Alltagsausgaben), Knoepfe Lösungen zeigen, Alltagsausgaben aendern (nicht beim Sparkonto), Abschalten.
+--   Familie: finance.fn_account_short_told(p_account) setzt den Merker (WRITE).
 --   Tests: tests/db/finance/test_fn_account_short_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_account_short_card(p_hint jsonb, p_footer text DEFAULT NULL)
@@ -47,45 +50,61 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     c_src   CONSTANT text := 'finance:account_short';
-    c_agent CONSTANT text := 'agent.finance_advisor';
     v_chat  text := finance.fn_owner_reminder_chat('remind_account_short')::text;
-    v_hits  jsonb;
+    v_base  jsonb;
     v_all   jsonb;
-    h       jsonb;
+    v_hits  jsonb;
+    v_told  int[];
+    v_lost  int[];
+    h       record;
     v_card  jsonb;
     v_q     jsonb;
 BEGIN
     IF v_chat IS NULL THEN
         RETURN jsonb_build_object('ok', true, 'items', '[]'::jsonb);
     END IF;
+    v_base := jsonb_build_object('kind', 'account_short', 'chat_id', v_chat, 'agent', 'agent.finance_advisor', 'options', '[]'::jsonb);
     v_all := finance.fn_advisor_hints('finance');
-    SELECT COALESCE(jsonb_agg(e ORDER BY (e->>'runs_out_on')::date NULLS LAST, e->>'key'), '[]'::jsonb) INTO v_hits
+    SELECT COALESCE(jsonb_agg(e || jsonb_build_object('acc', split_part(e->>'key', ':', 2)::int)), '[]'::jsonb) INTO v_hits
       FROM jsonb_array_elements(v_all) e
      WHERE e->>'class' = 'urgent' OR (e->>'kind' = 'account_coverage' AND (e->>'has_history')::boolean);
 
-    -- Entwarnung: der Merker faellt, sobald die Lage aus den Daten verschwunden ist
-    PERFORM core.fn_notify_resolve(c_src, k.key)
-       FROM (SELECT x.kind || ':' || a.id AS key FROM finance.accounts a CROSS JOIN (VALUES ('account_coverage'), ('savings_funding')) AS x(kind)) k
-      WHERE NOT v_hits @> jsonb_build_array(jsonb_build_object('key', k.key)) AND core.fn_notify_told(c_src, k.key);
+    -- Entwarnung: der Merker faellt, sobald die Lage aus den Daten verschwunden ist; sonst laeuft er neu an
+    SELECT array_agg(DISTINCT a.id) INTO v_told FROM finance.accounts a
+     WHERE core.fn_notify_told(c_src, 'account_coverage:' || a.id) OR core.fn_notify_told(c_src, 'savings_funding:' || a.id);
+    PERFORM core.fn_notify_resolve(c_src, x.kind || ':' || a.acc)
+       FROM unnest(v_told) AS a(acc) CROSS JOIN (VALUES ('account_coverage'), ('savings_funding')) AS x(kind);
+    PERFORM finance.fn_account_short_told(a.acc) FROM unnest(v_told) AS a(acc)
+      WHERE v_hits @> jsonb_build_array(jsonb_build_object('acc', a.acc));
+    -- den alten Merker des Plan-Waechters loeste sonst nur dieser, und der kann abgeschaltet sein
+    PERFORM core.fn_notify_resolve('advisor:finance', 'account_coverage:' || a.id) FROM finance.accounts a
+      WHERE NOT v_hits @> jsonb_build_array(jsonb_build_object('acc', a.id)) AND core.fn_notify_told('advisor:finance', 'account_coverage:' || a.id);
     PERFORM core.fn_notify_resolve('advisor_hint', 'finance:' || k.key)
        FROM (SELECT x.kind || ':' || a.id AS key FROM finance.accounts a CROSS JOIN (VALUES ('account_coverage'), ('savings_funding')) AS x(kind)) k
       WHERE NOT v_all @> jsonb_build_array(jsonb_build_object('key', k.key)) AND core.fn_notify_told('advisor_hint', 'finance:' || k.key);
 
-    v_q := core.fn_queue_package_prompt(jsonb_build_object('kind', 'account_short', 'chat_id', v_chat, 'agent', c_agent,
-               'options', '[]'::jsonb, 'resume', true));
-    IF (v_q->>'ok')::boolean THEN
-        RETURN jsonb_build_object('ok', true, 'items', jsonb_build_array(jsonb_build_object('chat_id', v_chat, 'prompt_id', v_q->'prompt_id')));
-    END IF;
+    -- eine nie bestaetigte Warnung nie mit alten Zahlen nachholen: abloesen und, falls es noch knapp ist, unten frisch bauen
+    v_q := core.fn_queue_package_prompt(v_base || '{"drop_lost":true}'::jsonb);
+    SELECT array_agg((d->>'account_id')::int) INTO v_lost FROM jsonb_array_elements(v_q->'dropped') d WHERE d ? 'account_id';
+    PERFORM core.fn_notify_resolve(c_src, x.kind || ':' || a.acc)
+       FROM unnest(v_lost) AS a(acc) CROSS JOIN (VALUES ('account_coverage'), ('savings_funding')) AS x(kind);
 
-    FOR h IN SELECT e FROM jsonb_array_elements(v_hits) WITH ORDINALITY AS x(e, i) ORDER BY i LOOP
-        CONTINUE WHEN core.fn_notify_told(c_src, h->>'key') OR core.fn_notify_told('advisor:finance', h->>'key')
-                   OR core.fn_notify_told('advisor:finance', (h->>'key') || '#' || (h->>'runs_out_on'))
-                   OR core.fn_notify_told('advisor_hint', 'finance:' || (h->>'key'));
-        v_card := finance.fn_account_short_card(h, NULLIF(p->>'footer_key', ''));
-        v_q := core.fn_queue_package_prompt(jsonb_build_object('kind', 'account_short', 'chat_id', v_chat, 'agent', c_agent,
-                   'card', v_card->'card', 'options', v_card->'options', 'payload', v_card->'payload'));
+    -- ein Konto, eine Meldung: account_coverage geht vor, nur sie nennt die Alltagsausgaben. Gescheiterte zuletzt, damit eine, die
+    -- Telegram immer ablehnt, die anderen nicht aufhaelt
+    FOR h IN SELECT d.e, d.acc
+               FROM (SELECT DISTINCT ON ((e->>'acc')::int) e, (e->>'acc')::int AS acc FROM jsonb_array_elements(v_hits) e
+                      ORDER BY (e->>'acc')::int, e->>'kind' <> 'account_coverage') d
+              ORDER BY d.acc = ANY (COALESCE(v_lost, '{}'::int[])), (d.e->>'runs_out_on')::date NULLS LAST, d.e->>'key' LOOP
+        CONTINUE WHEN core.fn_notify_told(c_src, 'account_coverage:' || h.acc) OR core.fn_notify_told(c_src, 'savings_funding:' || h.acc)
+                   OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_hits) o
+                               WHERE (o->>'acc')::int = h.acc
+                                 AND (core.fn_notify_told('advisor:finance', o->>'key')
+                                      OR core.fn_notify_told('advisor:finance', (o->>'key') || '#' || (o->>'runs_out_on'))
+                                      OR core.fn_notify_told('advisor_hint', 'finance:' || (o->>'key'))));
+        v_card := finance.fn_account_short_card(h.e, NULLIF(p->>'footer_key', ''));
+        v_q := core.fn_queue_package_prompt(v_base || v_card);
         EXIT WHEN (v_q->>'ok')::boolean IS NOT TRUE;
-        PERFORM core.fn_should_notify(c_src, h->>'key');
+        PERFORM finance.fn_account_short_told(h.acc);
         PERFORM core.fn_proactive_claim(NULL, 'account_short', 'deadline');
         RETURN jsonb_build_object('ok', true, 'items', jsonb_build_array(jsonb_build_object('chat_id', v_chat, 'prompt_id', v_q->'prompt_id')));
     END LOOP;
@@ -93,3 +112,14 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_account_short_due(jsonb) FROM public;
+
+CREATE OR REPLACE FUNCTION finance.fn_account_short_told(p_account int)
+RETURNS void
+LANGUAGE sql VOLATILE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT core.fn_should_notify('finance:account_short', x.kind || ':' || p_account,
+               make_interval(days => core.fn_config_require('finance', 'finance', 'account_short_quiet_days')::int))
+      FROM (VALUES ('account_coverage'), ('savings_funding')) AS x(kind);
+$$;
+REVOKE ALL ON FUNCTION finance.fn_account_short_told(int) FROM public;

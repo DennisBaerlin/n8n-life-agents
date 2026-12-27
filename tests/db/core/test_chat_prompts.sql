@@ -889,7 +889,18 @@ BEGIN
   DELETE FROM agent.chat_prompts WHERE payload->>'subject' = 'b';
   PERFORM core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","options":[],"payload":{"subject":"a"}}');
   IF (SELECT status FROM agent.chat_prompts WHERE id = v_pkg) <> 'superseded' THEN RAISE EXCEPTION 'FAIL [S24 selbe Sache doppelt tippbar]'; END IF;
-  RAISE NOTICE 'PASS [S24 Meldung nur ueber ihren Zeitplan]';
+
+  -- Szene Lauf endet vor dem Senden: die wartende Liste kommt unter keine spaetere Antwort und sperrt andere Meldungen nicht
+  DELETE FROM agent.chat_prompts;
+  r := core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","options":[],"in_run":true}');
+  v_card := (r->>'prompt_id')::bigint;
+  r := core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","options":[]}');
+  IF r->>'reason' IS DISTINCT FROM 'busy' THEN RAISE EXCEPTION 'FAIL [S25 frisch: der Lauf kann sie noch senden]: %', r; END IF;
+  UPDATE agent.chat_prompts SET created_at = now() - interval '1 day' WHERE id = v_card;
+  r := core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","options":[],"payload":{"subject":"c"}}');
+  IF (r->>'ok')::boolean IS NOT TRUE OR NOT (SELECT payload ? 'parked_at' FROM agent.chat_prompts WHERE id = v_card) THEN
+    RAISE EXCEPTION 'FAIL [S25 Chat bleibt fuer immer gesperrt]: %', r; END IF;
+  RAISE NOTICE 'PASS [S24-S25 Meldung nur ueber ihren Zeitplan]';
 END $$;
 
 ROLLBACK;

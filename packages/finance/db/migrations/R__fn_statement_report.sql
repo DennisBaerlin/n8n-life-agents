@@ -2,7 +2,7 @@
 -- fn_statement_report (rein, IMMUTABLE) -- was der Agent nach dem Buchen eines Kontoauszugs sagt: hoechstens zwei Saetze
 --   Englisch, der Agent uebertraegt sie nur in die Sprache des Nutzers. Aus den Einzelwerten baute das Modell sonst eine zweite Karte
 --   aus Text. Satz 2 ist das Dringendste: Geld wird knapp, sonst Ungeklaertes, sonst reicht es bis zum naechsten Geldeingang. Sind die
---   Alltagsausgaben unbekannt, gibt es keine Zusage, dass das Geld reicht. Die Warnung nennt immer, welche Alltagsausgaben eingerechnet sind.
+--   Alltagsausgaben unbekannt, gibt es keine Zusage, dass das Geld reicht. Die Warnung nennt immer, welche Alltagsausgaben eingerechnet sind und dass man sie aendern kann.
 --   Eingabe: p_label (Konto), p_currency, p_until (letzter bestaetigter Tag), p_open (open_difference der Prepare), p_outlook
 --   (fn_account_outlook), p_as_of; p_after (Summe der Datei-Zeilen von heute, die erst die naechste Datei
 --   bringt): ohne sie im Satz erklaert sich das Modell den Unterschied zur App selbst. Rueckgabe: text. Tests: tests/db/finance/test_fn_statement_report.sql
@@ -30,8 +30,8 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
     FROM (SELECT to_char((p_outlook->'suggestion'->>'amount')::numeric, 'FM999999990.00') || ' ' || p_currency AS move,
                  to_char((p_outlook->>'min_projected')::numeric, 'FM999999990.00') || ' ' || p_currency AS low,
                  to_char(abs(p_open), 'FM999999990.00') || ' ' || p_currency AS open,
-                 CASE p_outlook->>'everyday_source' WHEN 'estimate' THEN format(' (counting an estimated %s of everyday spending a month)', e.amount)
-                      WHEN 'account' THEN format(' (counting the %s of everyday spending a month the user set)', e.amount)
+                 CASE p_outlook->>'everyday_source' WHEN 'estimate' THEN format(' (counting an estimated %s of everyday spending a month; the user can change it by just writing the amount)', e.amount)
+                      WHEN 'account' THEN format(' (counting the %s of everyday spending a month the user set; just writing a new amount changes it)', e.amount)
                       WHEN 'collecting' THEN ' (everyday spending is not counted yet)' WHEN 'none' THEN ' (everyday spending is not counted yet)'
                       ELSE '' END AS everyday
             FROM (SELECT to_char(abs((p_outlook->>'everyday_per_month')::numeric), 'FM999999990.00') || ' ' || p_currency AS amount) e) s;

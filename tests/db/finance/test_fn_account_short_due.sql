@@ -99,11 +99,53 @@ BEGIN
   r := finance.fn_account_short_due();
   IF jsonb_array_length(r->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [5 wieder knapp]: %', r; END IF;
 
-  -- (6) nie bestaetigtes Senden: genau diese Frage geht noch einmal hinaus
+  -- (6) nie bestaetigtes Senden: die alte Frage wird abgeloest, die neue traegt die heutigen Zahlen; ist die Lage vorbei, kommt nichts
   v_id := (r->'items'->0->>'prompt_id')::bigint;
   UPDATE agent.chat_prompts SET status = 'open', created_at = now() - interval '1 day' WHERE id = v_id;
+  PERFORM pg_temp.balance(v_b, 60);
   r := finance.fn_account_short_due();
-  IF jsonb_array_length(r->'items') <> 1 OR (r->'items'->0->>'prompt_id')::bigint <> v_id THEN RAISE EXCEPTION 'FAIL [6 nachholen]: %', r; END IF;
+  IF jsonb_array_length(r->'items') <> 1 OR (r->'items'->0->>'prompt_id')::bigint = v_id
+     OR (SELECT status FROM agent.chat_prompts WHERE id = v_id) <> 'superseded'
+     OR (SELECT card->'picture'->'data'->'headline' FROM agent.chat_prompts WHERE id = (r->'items'->0->>'prompt_id')::bigint) IS DISTINCT FROM core.fn_ui_money(-440, 'EUR') THEN
+    RAISE EXCEPTION 'FAIL [6 nachholen mit heutigen Zahlen]: %', r; END IF;
+  UPDATE agent.chat_prompts SET created_at = now() - interval '1 day' WHERE chat_id = '7611' AND status = 'queued';
+  PERFORM pg_temp.balance(v_b, 9000);
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 0 OR EXISTS (SELECT 1 FROM agent.chat_prompts WHERE chat_id = '7611' AND status IN ('open', 'queued')) THEN
+    RAISE EXCEPTION 'FAIL [6 Lage vorbei, alte Warnung kommt trotzdem]: %', r; END IF;
+
+  -- (6b) eine Meldung, die Telegram immer ablehnt, haelt das andere Konto nicht auf
+  PERFORM pg_temp.fresh();
+  PERFORM pg_temp.balance(v_b, 100);
+  r := finance.fn_account_short_due();
+  UPDATE agent.chat_prompts SET status = 'open', created_at = now() - interval '1 day' WHERE id = (r->'items'->0->>'prompt_id')::bigint;
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 1
+     OR (SELECT (payload->>'account_id')::int FROM agent.chat_prompts WHERE id = (r->'items'->0->>'prompt_id')::bigint) <> v_a THEN
+    RAISE EXCEPTION 'FAIL [6b anderes Konto zuerst]: %', r; END IF;
+
+  -- (6c) der Merker verfaellt, wenn ihn 2 Tage kein Lauf verlaengert (Erinnerung abgeschaltet); jeder Lauf verlaengert ihn
+  PERFORM pg_temp.fresh();
+  PERFORM finance.fn_account_short_told(v_b);
+  PERFORM finance.fn_account_short_told(v_a);
+  UPDATE core.notification_state SET expires_at = now() + interval '1 hour' WHERE source = 'finance:account_short';
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 0
+     OR (SELECT count(*) FROM core.notification_state WHERE source = 'finance:account_short' AND expires_at = now() + interval '2 days') <> 4 THEN
+    RAISE EXCEPTION 'FAIL [6c verlaengern]: %', r; END IF;
+  UPDATE core.notification_state SET expires_at = now() - interval '1 hour' WHERE source = 'finance:account_short';
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [6c verfallen]: %', r; END IF;
+
+  -- (6d) Merker des Plan-Waechters von frueher: still, solange die Lage besteht; nach der Entwarnung meldet sich die naechste
+  UPDATE finance.accounts SET status = 'closed' WHERE id = v_a;
+  PERFORM pg_temp.fresh();
+  PERFORM core.fn_should_notify('advisor:finance', 'account_coverage:' || v_b);
+  IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [6d alter Merker]'; END IF;
+  PERFORM pg_temp.balance(v_b, 9000);
+  PERFORM finance.fn_account_short_due();
+  PERFORM pg_temp.balance(v_b, 100);
+  IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [6d bleibt fuer immer still]'; END IF;
 
   -- (7) „spaeter“ gesagt -> nichts
   PERFORM pg_temp.fresh();
@@ -158,5 +200,59 @@ BEGIN
   IF v_ev->>'value' IS DISTINCT FROM 'finance.account_short.everyday_estimate' OR v_ev->'params'->'per_month' IS DISTINCT FROM core.fn_ui_money(v_soll, 'EUR', false, true) THEN
     RAISE EXCEPTION 'FAIL [10 geschaetzt, Soll %]: % / %', v_soll, v_ev, r; END IF;
   RAISE NOTICE 'PASS [10 geschaetzt]';
+END $$;
+
+-- (11) dasselbe Konto traegt Miete und Sparplan: zwei Hinweise, eine Meldung, auch im naechsten Lauf und beim Plan-Waechter
+DO $$
+DECLARE t date := core.fn_today(); v_d int; r jsonb; v_all jsonb;
+BEGIN
+  UPDATE finance.accounts SET status = 'closed';
+  PERFORM pg_temp.fresh();
+  v_d := (finance.fn_create_account('{"name":"__as_d__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_add_recurring_payment(v_d, -500, '__as_d_miete__', 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 3, t + 3, NULL, NULL, NULL);
+  -- ohne bekannte Alltagsausgaben bleibt die Spar-Deckung neutral und es gaebe nur einen Hinweis
+  UPDATE finance.accounts SET everyday_monthly = 300 WHERE id = v_d;
+  INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id, plan_execution_days)
+    VALUES ('__as_d_depot__', 'stocks_depot', 'EUR', 'active', v_d, '{}');
+  r := finance.fn_create_savings_plan(jsonb_build_object('name', '__as_d_plan__', 'depot_name', '__as_d_depot__', 'isin', 'SHORT0000001',
+            'symbol', 'SHORTETF', 'security_name', 'Short ETF', 'amount', 100, 'schedule_interval', 1, 'schedule_unit', 'week', 'first_payment_date', (t + 2)::text));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [11 Aufbau Sparplan]: %', r; END IF;
+  v_all := finance.fn_advisor_hints('finance');
+  IF NOT v_all @> jsonb_build_array(jsonb_build_object('key', 'account_coverage:' || v_d, 'class', 'urgent'), jsonb_build_object('key', 'savings_funding:' || v_d, 'class', 'urgent')) THEN
+    RAISE EXCEPTION 'FAIL [11 Aufbau: beide Hinweise am selben Konto]: %', v_all; END IF;
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 1
+     OR (SELECT payload->>'subject' FROM agent.chat_prompts WHERE id = (r->'items'->0->>'prompt_id')::bigint) <> 'account_coverage:' || v_d THEN
+    RAISE EXCEPTION 'FAIL [11 eine Meldung]: %', r; END IF;
+  UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'x', decided_at = now() WHERE chat_id = '7611';
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [11 zweite Meldung zum selben Konto]: %', r; END IF;
+  r := core.fn_advisor_review_evaluate('finance');
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'metric_key' = 'savings_funding:' || v_d) THEN
+    RAISE EXCEPTION 'FAIL [11 Plan-Waechter meldet es noch einmal]: %', r->'alerts'; END IF;
+  RAISE NOTICE 'PASS [11 ein Konto, eine Meldung]';
+END $$;
+
+-- (12) Kontoauszug: hat der Owner die Warnung schon als Antwort gelesen, kommt sie nicht noch einmal; las sie ein Mitglied, kommt sie
+DO $$
+DECLARE
+  t date := core.fn_today(); v_acc int; v_p jsonb; v_prep jsonb; r jsonb; v_who text;
+  v_hdr jsonb := '["Booking Date","Value Date","Partner Name","Partner Iban","Type","Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"]';
+BEGIN
+  FOREACH v_who IN ARRAY ARRAY['7611', '7612'] LOOP
+    UPDATE finance.accounts SET status = 'closed';
+    PERFORM pg_temp.fresh();
+    v_acc := (finance.fn_create_account(jsonb_build_object('name', '__as_n26_' || v_who, 'account_type', 'cash', 'currency', 'EUR', 'bank', 'N26',
+                 'opening_balance', 1000, 'opening_balance_date', (t - 20)::text))->>'account_id')::int;
+    PERFORM finance.fn_add_recurring_payment(v_acc, -5000, '__as_n26_miete_' || v_who, 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 3, t + 3, NULL, NULL, NULL);
+    v_p := jsonb_build_object('source', 'file', 'account_name', '__as_n26_' || v_who, 'closing_balance', '970,00', 'table', jsonb_build_object('rows',
+             jsonb_build_array(v_hdr, jsonb_build_array((t - 10)::text, (t - 10)::text, 'Baeckerei Test', '', 'Presentment', '', 'Hauptkonto', '-30.00', '', '', ''))));
+    v_prep := finance.fn_statement_prepare(v_p);
+    r := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint', 'chat_id', v_who));
+    IF (r->>'ok')::boolean IS NOT TRUE OR r->>'tell_user' NOT LIKE '%drop below zero%' THEN RAISE EXCEPTION 'FAIL [12 Aufbau]: % / %', r, v_prep; END IF;
+    r := finance.fn_account_short_due();
+    IF jsonb_array_length(r->'items') <> (CASE v_who WHEN '7611' THEN 0 ELSE 1 END) THEN RAISE EXCEPTION 'FAIL [12 Auszug von %]: %', v_who, r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [12 Kontoauszug]';
 END $$;
 ROLLBACK;

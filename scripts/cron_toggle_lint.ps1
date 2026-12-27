@@ -331,6 +331,8 @@ foreach ($k in @($msgClass.Keys | Where-Object { $msgClass[$_] -in 'now', 'today
     if (-not $urgentOk.ContainsKey($k)) { Fail "Nachricht '$k' ist als dringend eingeteilt, steht aber nicht mit Grund in urgentMessages (scripts/build/cron_toggle_lint_allowlist.json; ein neuer Eintrag braucht das Ja des Owners)" }
 }
 foreach ($k in $urgentOk.Keys) { if ($msgClass[$k] -notin 'now', 'today') { Fail "urgentMessages: '$k' ist in keinem Manifest dringend eingeteilt -> Eintrag entfernen" } }
+# Fragen klingeln im Fenster immer (prompt_kind steht erst zur Laufzeit fest) -> silent wirkte still nicht
+foreach ($k in $kindsOf.Keys) { if ($msgClass[$k] -eq 'silent') { Fail "Frage-Art '$k': Klasse silent gibt es fuer offene Fragen nicht" } }
 foreach ($k in $kindsOf.Keys) { if (-not $msgClass.ContainsKey($k)) { Fail "Frage-Art '$k' ($($kindsOf[$k]).prompt_kinds) ist nicht eingeteilt (Manifest-Block messages)" } }
 
 # Von allein laufende Workflows und alles, was sie aufrufen.
@@ -368,6 +370,17 @@ foreach ($id in $wfs.Keys) {
         }
         $canMute = if ($isPhoto) { ([string]$n.parameters.jsonBody).Contains('disable_notification') } else { $null -ne $n.parameters.additionalFields.disable_notification }
         if (-not $canMute) { Fail "${where}: Nachricht '$key' klingelt auch nachts (disable_notification fehlt)" }
+    }
+}
+# Host-Nachrichten senden an n8n vorbei: jede braucht disable_notification in ihrem Aufruf (Fortsetzungszeilen zaehlen mit).
+$hostReply = @{ 'owner_connect.sh' = 'Begruessung = Antwort auf die eben gemachte Kopplung' }
+$hostFiles = @(Get-ChildItem (Join-Path $RepoRoot 'provisioning') -Recurse -Filter '*.sh'); if ($ExtraHostDir) { $hostFiles += @(Get-ChildItem $ExtraHostDir -Filter '*.sh') }
+foreach ($file in $hostFiles) {
+    if ($hostReply.ContainsKey($file.Name)) { continue }
+    $code = [System.IO.File]::ReadAllText($file.FullName, $u8) -replace '\\\r?\n', ' '
+    foreach ($line in ($code -split '\r?\n')) {
+        if ($line -match '^\s*#' -or $line -notmatch '\b(sendMessage|sendPhoto|sendDocument)\b') { continue }
+        if ($line -notmatch 'disable_notification') { Fail "$($file.Name): Host-Nachricht klingelt auch nachts (disable_notification fehlt; owner_tg_silent in common.sh): $($line.Trim().Substring(0, [Math]::Min(80, $line.Trim().Length)))" }
     }
 }
 foreach ($k in $msgClass.Keys) { if (-not $seen.ContainsKey($k) -and -not $kindsOf.ContainsKey($k) -and -not $ExtraManifestDir) { Fail "Nachricht '$k' ist eingeteilt, aber kein Knoten sendet sie -> Eintrag entfernen" } }

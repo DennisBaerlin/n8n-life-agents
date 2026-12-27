@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_apply_bank_statement (ATOMIC WRITE) -- Kontoauszug buchen (Monats-Check)
---   Eingabe: dieselben Rohwerte wie fn_statement_prepare + fingerprint (aus der bestaetigten Vorschau).
+--   Eingabe: dieselben Rohwerte wie fn_statement_prepare + fingerprint (aus der bestaetigten Vorschau), chat_id? (wer die Antwort liest).
 --   Ablauf in einer Transaktion: Salden der beteiligten Konten sperren -> fn_statement_prepare erneut (unter Lock;
 --   anderer fingerprint -> {ok:false, code:'stale_preview'} ohne Write: zwischen Karte und Tipp hat sich etwas
 --   geaendert) -> gelernte Kontonummer -> Abweichung vor dem Zeitraum als Abgleich am Schnitt-Tag -> je Treffer die Buch-fn
@@ -447,9 +447,10 @@ BEGIN
     v_lump := COALESCE((v_final->>'difference')::numeric, 0);
     v_settled := COALESCE((v_prep->>'pending_settled')::numeric, 0);
     v_outlook := finance.fn_account_outlook(v_acct);
-    -- die Antwort sagt es gleich (tell_user): dieselbe Lage kommt nicht noch einmal als eigene Meldung (finance.fn_account_short_due)
-    IF (v_outlook->>'shortfall')::numeric > 0 THEN
-        PERFORM core.fn_should_notify('finance:account_short', 'account_coverage:' || v_acct);
+    -- die Antwort sagt es gleich (tell_user): dieselbe Lage kommt nicht noch einmal als eigene Meldung (finance.fn_account_short_due).
+    -- Nur wenn der Owner sie liest: schickt ein Mitglied den Auszug, bekommt der Owner seine Warnung trotzdem.
+    IF (v_outlook->>'shortfall')::numeric > 0 AND p->>'chat_id' = finance.fn_owner_reminder_chat('remind_account_short')::text THEN
+        PERFORM finance.fn_account_short_told(v_acct);
     END IF;
 
     RETURN jsonb_build_object('ok', true,

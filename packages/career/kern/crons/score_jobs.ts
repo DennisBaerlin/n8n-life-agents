@@ -97,11 +97,16 @@ export default defineCron({
     const keys = { adzunaId: ctx.secret('ADZUNA_APP_ID'), adzunaKey: ctx.secret('ADZUNA_APP_KEY'), jsearchKey: ctx.secret('JSEARCH_API_KEY') };
     let failure: unknown = null;
     // Eine umgebaute Börse meldet erst, wenn sonst nichts scheiterte: Gemeldet wird nur ein Code je Lauf.
-    const rebuilt = new Set<string>();
+    const seen = new Set<string>();
+    const rebuilt = (source: string): void => {
+      const code = `job_answer_${source}`;
+      if (!seen.has(code)) ctx.log('tool_error', { run_id: ctx.runId, tool: 'career:score_jobs', code });
+      seen.add(code);
+    };
     for (const p of persons) {
       try {
         if (!Array.isArray(p.planning?.target_roles) || !p.planning.target_roles.length) continue;
-        const postings = await fetchPostings({ http: ctx.http, signal: ctx.signal, rebuilt: (source) => { rebuilt.add(`job_answer_${source}`); } }, p, keys);
+        const postings = await fetchPostings({ http: ctx.http, signal: ctx.signal, rebuilt }, p, keys);
         if (!postings.length) continue;
         const scored = await rate(ctx, model, p, postings);
         const { shown, stretch } = choose(scored, Number(p.threshold), Number(p.max_per_run));
@@ -129,9 +134,8 @@ export default defineCron({
         failure ??= err;
       }
     }
-    for (const code of rebuilt) ctx.log('tool_error', { run_id: ctx.runId, tool: 'career:score_jobs', code });
     if (failure) throw failure;
-    for (const code of rebuilt) throw new KernError('run', code);
+    for (const code of seen) throw new KernError('run', code);
     return n;
   },
 });

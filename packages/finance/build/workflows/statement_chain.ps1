@@ -87,7 +87,7 @@ function New-StatementGateChain {
         ,@('error', "={{ $A.reason }}", 'string')
     ) + $NotReadyExtra)
     # Eigener Knoten nach dem Commit: scheitert der Satz, bleibt die Buchung, und das Modell antwortet aus den Feldern.
-    $sayNode = Build-Pg 'Say result' @(($X + 1430), -100) "=SELECT core.fn_person_ui_text((`$1::jsonb)->>'chat_id', (`$1::jsonb)->'report', (`$1::jsonb)->>'lang') AS say;" `
+    $sayNode = Build-Pg 'Say result' @(($X + 1430), -100) "=SELECT core.fn_person_ui_text((`$1::jsonb)->>'chat_id', (`$1::jsonb)->'report', (`$1::jsonb)->>'lang') AS say, core.fn_person_ui_text((`$1::jsonb)->>'chat_id', (`$1::jsonb)->'report', 'en') AS say_en;" `
         ([ordered]@{ chat_id = "String(`$('Start').first().json.chat_id || '')"; report = "$A.report || []"; lang = "String(`$('Start').first().json.user_language || '')" }) -ContinueOnError
     $say = "`$('Say result').first().json.say"
     $retList = @(
@@ -99,7 +99,8 @@ function New-StatementGateChain {
         ,@('currency', "={{ $P.currency }}", 'string')
         # Die fertige Antwort (finance.fn_statement_report, core.fn_person_ui_text). Die Einzelwerte des Rests fehlen hier bewusst: das Modell baut daraus
         # eine zweite Karte aus Text. Die uebrigen Felder tragen Rueckfragen und spaetere Fragen des Nutzers.
-        ,@('tell_user', "={{ $say || '' }}", 'string')
+        # Sprache ohne Katalog-Text: der englische Satz, damit das Modell nur uebersetzt und nichts weglaesst.
+        ,@('tell_user', "={{ $say || `$('Say result').first().json.say_en || '' }}", 'string')
         ,@('final_reply', (Get-FinalReplyExpr -TextJs "$say || null" -OnlyIfJs "!($MoreToSayExpr)"), 'string')   # Add-AgentReplyNodes
         # Anlaesse der einen Rueckfrage ($statementResultRules in agent.finance.ps1, gleiche Reihenfolge)
         ,@('provider_payments_unassigned', "={{ $P.pool_unassigned || 0 }}", 'number')

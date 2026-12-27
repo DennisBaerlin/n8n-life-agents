@@ -37,7 +37,7 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
     FROM (SELECT p_outlook AS o,
                  CASE WHEN p_outlook->>'everyday_source' IN ('estimate', 'account')
                       THEN core.fn_ui_tpl(CASE p_outlook->>'everyday_source' WHEN 'estimate' THEN 'finance.note.statement_everyday_estimate' ELSE 'finance.note.statement_everyday_account' END,
-                               jsonb_build_object('amount', core.fn_ui_money(abs((p_outlook->>'everyday_per_month')::numeric), p_currency)))
+                               jsonb_build_object('amount', core.fn_ui_money(abs((p_outlook->>'everyday_per_month')::numeric), p_currency, false, p_outlook->>'everyday_source' = 'estimate')))
                       WHEN p_outlook->>'everyday_source' IN ('collecting', 'none') AND NOT (p_outlook->>'everyday_known')::boolean
                       THEN core.fn_ui_tpl('finance.note.statement_everyday_missing')
                       ELSE to_jsonb(''::text) END AS everyday) x;

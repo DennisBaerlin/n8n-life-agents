@@ -799,7 +799,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT core.fn_person_ui_text(($1::jsonb)->>'chat_id', ($1::jsonb)->'report', ($1::jsonb)->>'lang') AS say;",
+        "query": "=SELECT core.fn_person_ui_text(($1::jsonb)->>'chat_id', ($1::jsonb)->'report', ($1::jsonb)->>'lang') AS say, core.fn_person_ui_text(($1::jsonb)->>'chat_id', ($1::jsonb)->'report', 'en') AS say_en;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), report: $('Apply statement').item.json.r.report || [], lang: String($('Start').first().json.user_language || '') }) }}"
         }
@@ -863,7 +863,7 @@
             {
               "id": "222ad9ca-9506-5880-abd1-8e9d1a36740d",
               "name": "tell_user",
-              "value": "={{ $('Say result').first().json.say || '' }}",
+              "value": "={{ $('Say result').first().json.say || $('Say result').first().json.say_en || '' }}",
               "type": "string"
             },
             {
@@ -1285,7 +1285,7 @@
             {
               "id": "310a3fa8-2fe5-57aa-90aa-2e165db4a580",
               "name": "tell_user",
-              "value": "={{ $('Say result').first().json.say || '' }}",
+              "value": "={{ $('Say result').first().json.say || $('Say result').first().json.say_en || '' }}",
               "type": "string"
             },
             {

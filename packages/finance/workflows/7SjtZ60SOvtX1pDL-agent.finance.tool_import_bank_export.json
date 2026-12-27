@@ -1151,7 +1151,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT core.fn_person_ui_text(($1::jsonb)->>'chat_id', ($1::jsonb)->'report', ($1::jsonb)->>'lang') AS say;",
+        "query": "=SELECT core.fn_person_ui_text(($1::jsonb)->>'chat_id', ($1::jsonb)->'report', ($1::jsonb)->>'lang') AS say, core.fn_person_ui_text(($1::jsonb)->>'chat_id', ($1::jsonb)->'report', 'en') AS say_en;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), report: $('Apply statement').item.json.r.report || [], lang: String($('Start').first().json.user_language || '') }) }}"
         }
@@ -1215,7 +1215,7 @@
             {
               "id": "b7d34e57-e195-5dd0-a560-9c59017dd3f5",
               "name": "tell_user",
-              "value": "={{ $('Say result').first().json.say || '' }}",
+              "value": "={{ $('Say result').first().json.say || $('Say result').first().json.say_en || '' }}",
               "type": "string"
             },
             {

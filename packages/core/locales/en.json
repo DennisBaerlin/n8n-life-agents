@@ -1633,6 +1633,7 @@
   "core.prompt.change_removed": "“{topic}” is dropped, nothing else changes.",
   "core.prompt.change_many": "{n} changes are ready, nothing else changes.",
   "core.prompt.change_enter": "I will enter this with you afterwards: {text}",
+  "core.prompt.change_drop": "I will no longer enter this: {text}",
   "core.prompt.change_details": "{topic}: how the plan will read",
   "core.prompt.change_question": "Should this apply in your {plan} from now on?",
   "core.prompt.change_applied": "✓ Now applies in your {plan}.",

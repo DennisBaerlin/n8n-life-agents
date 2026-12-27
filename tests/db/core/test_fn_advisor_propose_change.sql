@@ -157,7 +157,7 @@ BEGIN
   -- der Termin aus dem gueltigen Plan steht weiter in der Liste, aus der sein Dokument entsteht
   r := pg_temp.prop('emergency_reserve', '[{"topic":"Festgeld-Regel","remove":true,"content":"Gilt nicht mehr."}]', '{"reminders":"[]"}');
   v_id := (r->'prompt_ids'->>0)::bigint;
-  IF (SELECT payload->'params'->'reminders' FROM agent.chat_prompts WHERE id = v_id) IS DISTINCT FROM jsonb_build_array(jsonb_build_object('label','Festgeld prüfen','remind_on',v_day)) THEN
+  IF (SELECT payload->'params'->'reminders' FROM agent.chat_prompts WHERE id = v_id) IS DISTINCT FROM jsonb_build_array(jsonb_build_object('label','Festgeld prüfen','remind_on',v_day,'from_plan',true)) THEN
     RAISE EXCEPTION 'FAIL [3 Termin im Plan-Dokument]: %', (SELECT payload->'params' FROM agent.chat_prompts WHERE id = v_id); END IF;
   IF pg_temp.keys(v_id) IS DISTINCT FROM 'core.prompt.change_head,core.prompt.change_removed,core.prompt.change_question' THEN
     RAISE EXCEPTION 'FAIL [3 Karte]: % %', r, pg_temp.keys(v_id); END IF;
@@ -174,7 +174,7 @@ BEGIN
   -- ---------- 5) mehrere Aenderungen; ein zweiter Vorschlag ersetzt die Karte und zaehlt alles auf ----------
   r := pg_temp.prop('goals_triggers', '[{"topic":"Haus","content":"Eigenkapital in fünf Jahren."}]');
   v_id := (r->'prompt_ids'->>0)::bigint;
-  IF pg_temp.keys(v_id) IS DISTINCT FROM 'core.prompt.change_head,core.prompt.change_many,-,core.prompt.change_enter,core.prompt.change_details,core.prompt.change_question' THEN
+  IF pg_temp.keys(v_id) IS DISTINCT FROM 'core.prompt.change_head,core.prompt.change_many,-,core.prompt.change_enter,core.prompt.change_drop,core.prompt.change_details,core.prompt.change_question' THEN
     RAISE EXCEPTION 'FAIL [5 Karte]: % %', r, pg_temp.keys(v_id); END IF;
   PERFORM pg_temp.nxt();
   v_id2 := (pg_temp.ask()->>'prompt_id')::bigint;
@@ -252,6 +252,67 @@ BEGIN
      OR (SELECT string_agg(kind || ':' || status, ',') FROM agent.chat_prompts) IS DISTINCT FROM 'topic:queued' THEN
     RAISE EXCEPTION 'FAIL [9 Plan mit Luecken]: % %', r, pg_temp.vers(); END IF;
   RAISE NOTICE 'PASS [9 Plan mit Luecken]';
+
+  -- ---------- 10) Erinnerung geaendert, waehrend die Frage wartet: der Tipp macht das nie rueckgaengig ----------
+  DELETE FROM agent.chat_prompts;
+  DELETE FROM agent.handoff_tasks WHERE domain = '__pc__';
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain','__pc__','chat_id','111','section_key','emergency_reserve','topic','Notgroschen','section_content','Drei Monatsausgaben.'));
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain','__pc__','chat_id','111','section_key','goals_triggers','topic','Haus','section_content','Eigenkapital ansparen.',
+    'handoff_tasks', '[{"kind":"other","text":"Sparplan Haus"},{"kind":"other","text":"Bausparer"}]'));
+  DELETE FROM agent.monitor_triggers WHERE domain = '__pc__';
+  r := agent.fn_advisor_publish_plan(jsonb_build_object('domain','__pc__','chat_id','111','check_findings','[]','check_passes',1,'reminders', jsonb_build_array(
+         jsonb_build_object('label','Steuererklärung','remind_on',v_day), jsonb_build_object('label','Bank fragen','remind_on',v_day), jsonb_build_object('label','Zins prüfen','remind_on',v_day))::text));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10 Vorbedingung]: %', r; END IF;
+  INSERT INTO agent.monitor_triggers (domain, package, label, trigger_type, acquisition_method, due_date, check_interval)
+  VALUES ('__pc__', 'core', 'Steuer', 'date', 'none', v_day::date, '1 day');
+  r := pg_temp.prop('emergency_reserve', '[{"topic":"Notgroschen","content":"Vier Monatsausgaben."}]', '{"reminders":"[]","retire":"[{\"label\":\"Zins prüfen\"}]"}');
+  v_id := (r->'prompt_ids'->>0)::bigint;
+  -- ein eigener Termin, dessen Name nur der Anfang einer Zeile im Dokument ist, gehoert nicht dazu
+  IF (SELECT string_agg(e->>'label', ',' ORDER BY e->>'label') FROM agent.chat_prompts c, jsonb_array_elements(c.payload->'params'->'reminders') e WHERE c.id = v_id)
+     IS DISTINCT FROM 'Bank fragen,Steuererklärung' THEN RAISE EXCEPTION 'FAIL [10 Termine des Plans]: %', (SELECT payload FROM agent.chat_prompts WHERE id = v_id); END IF;
+  PERFORM pg_temp.nxt();
+  UPDATE agent.monitor_triggers SET due_date = current_date + 90 WHERE domain = '__pc__' AND label = 'Steuererklärung';
+  DELETE FROM agent.monitor_triggers WHERE domain = '__pc__' AND label IN ('Bank fragen', 'Zins prüfen');
+  r := pg_temp.tap(v_id, 'apply');
+  IF (r->>'rollout')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [10 Tipp]: %', r; END IF;
+  IF (SELECT string_agg(label || ':' || (due_date - current_date), ',' ORDER BY label) FROM agent.monitor_triggers WHERE domain = '__pc__')
+     IS DISTINCT FROM 'Steuer:40,Steuererklärung:90' THEN
+    RAISE EXCEPTION 'FAIL [10 Tipp dreht Erinnerungen zurueck]: %', (SELECT string_agg(label || ':' || (due_date - current_date), ',' ORDER BY label) FROM agent.monitor_triggers WHERE domain = '__pc__'); END IF;
+  IF (SELECT plan_md FROM agent.advisor_plans WHERE domain = '__pc__' AND status = 'active') NOT LIKE '%' || (current_date + 90)::text || ' · Steuererklärung%' THEN
+    RAISE EXCEPTION 'FAIL [10 Dokument]: %', (SELECT replace(plan_md, E'\n', ' | ') FROM agent.advisor_plans WHERE domain = '__pc__' AND status = 'active'); END IF;
+  RAISE NOTICE 'PASS [10 Erinnerungen bleiben, wie sie sind]';
+
+  -- ---------- 11) nur ein vereinbarter Eintrag faellt weg: eine Frage, die ihn nennt; unveraendert erneut geschickt: keine ----------
+  r := pg_temp.prop('goals_triggers', '[{"topic":"Haus","content":"Eigenkapital ansparen.","handoff_tasks":[{"kind":"other","text":"Sparplan Haus"},{"kind":"other","text":"Bausparer"}]}]', '{"reminders":"[]"}');
+  IF ((r->>'cards')::int = 0 AND pg_temp.vers() NOT LIKE '%draft%') IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [11 dieselben Eintraege]: % %', r, pg_temp.vers(); END IF;
+  r := pg_temp.prop('goals_triggers', '[{"topic":"Haus","content":"Eigenkapital ansparen.","handoff_tasks":[{"kind":"other","text":"Sparplan Haus"}]}]', '{"reminders":"[]"}');
+  v_id := (r->'prompt_ids'->>0)::bigint;
+  IF pg_temp.keys(v_id) IS DISTINCT FROM 'core.prompt.change_head,core.prompt.change_drop,core.prompt.change_question'
+     OR (SELECT card::text FROM agent.chat_prompts WHERE id = v_id) NOT LIKE '%Bausparer%' THEN
+    RAISE EXCEPTION 'FAIL [11 Eintrag faellt weg]: % %', r, pg_temp.keys(v_id); END IF;
+  PERFORM pg_temp.nxt();
+  PERFORM pg_temp.tap(v_id, 'apply');
+  IF (SELECT string_agg(text || ':' || status, ',') FROM agent.handoff_tasks WHERE domain = '__pc__') IS DISTINCT FROM 'Sparplan Haus:open' THEN
+    RAISE EXCEPTION 'FAIL [11 Vormerkungen]: %', (SELECT string_agg(text || ':' || status, ',') FROM agent.handoff_tasks WHERE domain = '__pc__'); END IF;
+  RAISE NOTICE 'PASS [11 Eintrag faellt weg]';
+
+  -- ---------- 12) Abschnitt des gueltigen Plans ohne Themen (Altbestand): der neue Wortlaut steht auf der Karte ----------
+  UPDATE agent.advisor_plans SET interview_state = jsonb_set(interview_state, '{emergency_reserve}', '{"content":"Alter Text zur Reserve."}')
+   WHERE domain = '__pc__' AND status = 'active';
+  r := pg_temp.prop('emergency_reserve', '[{"topic":"Tagesgeld","content":"Die Reserve liegt auf dem Tagesgeldkonto.","open_points":["Welche Bank?"]}]', '{"reminders":"[]"}');
+  IF ((r->>'saved')::boolean AND (r->>'cards')::int = 1
+      AND (SELECT card::text FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint) LIKE ALL (ARRAY['%Die Reserve liegt auf dem Tagesgeldkonto.%', '%Welche Bank?%'])) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [12 Wortlaut fehlt]: % %', r, (SELECT card FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint); END IF;
+  RAISE NOTICE 'PASS [12 Abschnitt ohne Themen]';
+
+  -- ---------- 13) Ablehnung ohne Code: zurueck an den Berater, die offene Frage bleibt ----------
+  SELECT id INTO v_id FROM agent.chat_prompts WHERE status = 'queued';
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain','__pc__','chat_id','111','section_key','household_basics','topic','Haushalt','section_content','Zwei Erwachsene.','section_data','{"goal":{"amount":1}}'));
+  r := pg_temp.prop('goals_triggers', '[{"topic":"Haus","content":"Eigenkapital bald.","section_data":{"goal":{"amount":2}}}]', '{"reminders":"[]"}');
+  IF ((r->>'ok')::boolean = false AND r->>'code' = 'publish_rejected' AND r->>'reason' LIKE '%goal%') IS NOT TRUE
+     OR (SELECT string_agg(id::text, ',') FROM agent.chat_prompts WHERE status IN ('open', 'queued')) IS DISTINCT FROM v_id::text THEN
+    RAISE EXCEPTION 'FAIL [13 Ablehnung ohne Code]: %', r; END IF;
+  RAISE NOTICE 'PASS [13 Ablehnung ohne Code]';
 END $$;
 
 ROLLBACK;

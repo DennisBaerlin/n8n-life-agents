@@ -106,6 +106,18 @@ BEGIN
     RAISE EXCEPTION 'FAIL [3 pausierter Entwurf gilt im Snapshot als offen]: %', core.fn_advisor_hint_state('finance'); END IF;
   UPDATE agent.advisor_plans SET updated_at = now() WHERE domain = 'finance' AND status = 'draft';
   ALTER TABLE agent.advisor_plans ENABLE TRIGGER trg_advisor_plans_touch;
+  -- der Finanz-Entwurf ist frisch, aber gerade geht es um etwas anderes: keine Konto-Karte unter der Antwort eines anderen Beraters
+  INSERT INTO core.advisors (domain, plan_context, review_fn, package, advisor_agent)
+  VALUES ('__hint_other__', '__hint_other___planning', 'finance.fn_advisor_review', 'finance', 'agent.hint_other_advisor');
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.hint_other_advisor'));
+  IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [3 Hinweis platzt zu einem anderen Berater]: %', r; END IF;
+  -- ebenso nach einem Tipp auf dessen Karte (der Knopf-Arm kennt keinen Agenten)
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, answer_key, decided_at)
+  VALUES ('111','erika','agent.hint_other_advisor','topic','answered','{"lines":[]}','[{"key":"accept","label":"Gilt so"}]','accept', clock_timestamp()) RETURNING id INTO v_id;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',false));
+  IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [3 Hinweis nach fremdem Tipp]: %', r; END IF;
+  DELETE FROM agent.chat_prompts WHERE id = v_id;
+  DELETE FROM core.advisors WHERE domain = '__hint_other__';
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   IF (r->>'send')::boolean IS NOT TRUE OR r->>'kind' <> 'hint' OR r->'card'->'lines'->0->>'kind' <> 'warning' THEN
     RAISE EXCEPTION 'FAIL [3 Hinweis-Karte]: %', r; END IF;

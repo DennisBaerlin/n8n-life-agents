@@ -10,10 +10,10 @@
 --     (agent.fn_advisor_change_params); sie liegen im payload (params) und gelten beim Tipp. Vorher laeuft
 --     die Veroeffentlichung als Probelauf: ihre Ablehnung kommt unveraendert zurueck, es entsteht keine Frage.
 --   Karte: Kopf, ein Satz (ein Thema fertig | faellt weg | n Aenderungen mit Liste; keiner, wenn nur ein Eintrag neu ist), Erinnerungen
---     und bewusst offene Funde des Probelaufs, die im Entwurf vereinbarten Eintraege, offene Punkte der geaenderten Themen, Wortlaut und
+--     und bewusst offene Funde des Probelaufs, die im Entwurf vereinbarten und die wegfallenden Eintraege, offene Punkte der geaenderten Themen, Wortlaut und
 --     Warum neuer und geaenderter Themen zum Aufklappen (nur solange die Karte in eine Nachricht passt), die Frage.
 --     Knoepfe apply / note / discard. Eine fruehere Frage zum selben Entwurf und offene Antwort-Knoepfe des Beraters werden ersetzt.
---   Rueckgabe {ok:true, handled:false} | {ok:true, handled:true, prompt_id, complete (false = der Wortlaut passte nicht auf die Karte)} | {ok:false, code, reason, …}; codes: topic_card_open (eine
+--   Rueckgabe {ok:true, handled:false} | {ok:true, handled:true, prompt_id, complete (false = nicht jeder geaenderte Wortlaut steht auf der Karte)} | {ok:false, code, reason, …}; codes: topic_card_open (eine
 --     Themen-Karte wartet noch) und alle von agent.fn_advisor_publish_plan.
 --   Familie: agent.fn_prompt_answer_plan_change(p {prompt (die Zeile), key, lang, chat_id}) = answer_fn der Art plan_change.
 --     apply: Entwurf unveraendert (Pruefsumme) -> agent.fn_advisor_publish_plan mit der chat_id des Tippenden, dann next + rollout:true
@@ -51,6 +51,8 @@ DECLARE
     v_lines  jsonb;
     v_body   jsonb;
     v_tasks  jsonb;
+    v_open   jsonb;
+    v_names  jsonb;
     v_args   jsonb;
     v_full   boolean;
     v_id     bigint;
@@ -88,10 +90,15 @@ BEGIN
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
     v_chg  := agent.fn_advisor_plan_changes(v_plan.id, v_lang);
     v_n    := jsonb_array_length(v_chg->'new') + jsonb_array_length(v_chg->'changed') + jsonb_array_length(v_chg->'removed');
+    -- Eintraege: planned = in diesem Entwurf vereinbart, replaced_by_plan_id = faellt mit ihm weg. Wortgleich ersetzt = nichts anders.
+    WITH h AS (SELECT t.*, t.status = 'planned' AS neu, concat_ws('|', t.section_key, lower(t.topic), t.kind, lower(btrim(t.text)), t.payload) AS same
+                 FROM agent.handoff_tasks t
+                WHERE t.domain = v_domain AND (v_plan.person_id IS NULL OR t.person_id = v_plan.person_id)
+                  AND (t.status = 'planned' OR (t.replaced_by_plan_id = v_plan.id AND t.status IN ('open', 'working', 'deferred'))))
     SELECT COALESCE(jsonb_agg(jsonb_build_object('kind', 'text', 'params', jsonb_build_object('text', h.text),
-                                  'key', CASE WHEN h.blocked_code IS NULL THEN 'core.prompt.change_enter' ELSE 'core.prompt.topic_enter_deferred' END) ORDER BY h.id), '[]'::jsonb)
-      INTO v_tasks FROM agent.handoff_tasks h   -- planned = in diesem Entwurf vereinbart
-     WHERE h.domain = v_domain AND h.status = 'planned' AND (v_plan.person_id IS NULL OR h.person_id = v_plan.person_id);
+                                  'key', CASE WHEN NOT h.neu THEN 'core.prompt.change_drop' WHEN h.blocked_code IS NULL THEN 'core.prompt.change_enter'
+                                              ELSE 'core.prompt.topic_enter_deferred' END) ORDER BY h.neu DESC, h.id), '[]'::jsonb)
+      INTO v_tasks FROM h WHERE NOT EXISTS (SELECT 1 FROM h o WHERE o.neu <> h.neu AND o.same = h.same);
     IF (v_chg->>'first')::boolean OR (v_n = 0 AND v_tasks = '[]'::jsonb) THEN
         RETURN jsonb_build_object('ok', true, 'handled', false);
     END IF;
@@ -115,23 +122,29 @@ BEGIN
                                                             ELSE l->>'value' END) END ORDER BY i)
                        FROM jsonb_array_elements(COALESCE(v_dry->'card_lines', '[]'::jsonb)) WITH ORDINALITY AS x(l, i)
                       WHERE COALESCE(l->>'label', '') NOT IN ('core.label.changes', 'core.label.final_check')), '[]'::jsonb)
-        || v_tasks
-        || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'text', 'key', 'core.prompt.topic_open_point', 'params', jsonb_build_object('text', o->>'text')) ORDER BY s.key, i, n)
-                       FROM jsonb_each(v_plan.interview_state) s,
-                            jsonb_array_elements(CASE WHEN jsonb_typeof(s.value->'topics') = 'array' THEN s.value->'topics' ELSE '[]'::jsonb END) WITH ORDINALITY AS x(t, i),
-                            jsonb_array_elements(CASE WHEN jsonb_typeof(t->'open_points') = 'array' THEN t->'open_points' ELSE '[]'::jsonb END) WITH ORDINALITY AS y(o, n)
-                      WHERE t->'carried' IS DISTINCT FROM 'true'::jsonb AND NOT o ? 'resolved_at'
-                        AND (v_chg->'new') || (v_chg->'changed') @> jsonb_build_array(t->>'topic')), '[]'::jsonb);
-    -- Wortlaut: Themen, die neu oder geaendert sind. Alt-Abschnitte ohne Themen meldet der Vergleich mit ihrem Anzeigenamen.
-    SELECT jsonb_agg(jsonb_build_object('kind', 'expand', 'title_key', 'core.prompt.change_details',
-                                        'params', jsonb_build_object('topic', t->>'topic'), 'text', concat_ws(E'\n', t->>'content',
-                                            core.fn_ui_text('core.prompt.topic_why', v_lang) || ' ' || NULLIF(btrim(COALESCE(t->>'why', '')), ''))) ORDER BY s.key, i)
-      INTO v_body
-      FROM jsonb_each(v_plan.interview_state) s,
-           jsonb_array_elements(CASE WHEN jsonb_typeof(s.value->'topics') = 'array' THEN s.value->'topics' ELSE '[]'::jsonb END) WITH ORDINALITY AS x(t, i)
-     WHERE t->'carried' IS DISTINCT FROM 'true'::jsonb AND btrim(COALESCE(t->>'content', '')) <> ''
-       AND (v_chg->'new') || (v_chg->'changed') @> jsonb_build_array(t->>'topic');
-    v_full := COALESCE(length(v_body::text), 0) + length(v_lines::text) <= 3500;   -- Telegram-Grenze 4096, Rest fuer Frage und Formatierung
+        || v_tasks;
+    -- Wortlaut und offene Punkte. Der Vergleich nennt ein Thema beim Namen; einen Abschnitt, der auf einer Seite keine Themen hat
+    -- (Altbestand), mit seinem Anzeigenamen: dann stehen alle nicht uebernommenen Themen dieses Abschnitts da.
+    v_names := (v_chg->'new') || (v_chg->'changed');
+    WITH sec AS (SELECT s.key, s.value AS sec, core.fn_ui_text(v_pkg || '.plan_section.' || s.key, v_lang) AS lbl,
+                        CASE WHEN jsonb_typeof(s.value->'topics') = 'array' THEN s.value->'topics' ELSE '[]'::jsonb END AS topics
+                   FROM jsonb_each(v_plan.interview_state) s WHERE jsonb_typeof(s.value) = 'object'),
+         shown AS (SELECT sec.key, x.i, x.t, x.t->>'topic' AS title, CASE WHEN v_names ? (x.t->>'topic') THEN x.t->>'topic' ELSE sec.lbl END AS name
+                     FROM sec, jsonb_array_elements(sec.topics) WITH ORDINALITY AS x(t, i)
+                    WHERE x.t->'carried' IS DISTINCT FROM 'true'::jsonb AND (v_names ? (x.t->>'topic') OR v_names ? sec.lbl)
+                   UNION ALL
+                   SELECT sec.key, 0, sec.sec, sec.lbl, sec.lbl FROM sec WHERE sec.topics = '[]'::jsonb AND v_names ? sec.lbl)
+    SELECT (SELECT jsonb_agg(jsonb_build_object('kind', 'expand', 'title_key', 'core.prompt.change_details', 'params', jsonb_build_object('topic', s.title),
+                                 'text', concat_ws(E'\n', s.t->>'content',
+                                     core.fn_ui_text('core.prompt.topic_why', v_lang) || ' ' || NULLIF(btrim(COALESCE(s.t->>'why', '')), ''))) ORDER BY s.key, s.i)
+              FROM shown s WHERE btrim(COALESCE(s.t->>'content', '')) <> ''),
+           (SELECT jsonb_agg(jsonb_build_object('kind', 'text', 'key', 'core.prompt.topic_open_point', 'params', jsonb_build_object('text', o->>'text')) ORDER BY s.key, s.i, n)
+              FROM shown s, jsonb_array_elements(CASE WHEN jsonb_typeof(s.t->'open_points') = 'array' THEN s.t->'open_points' ELSE '[]'::jsonb END) WITH ORDINALITY AS y(o, n)
+             WHERE NOT o ? 'resolved_at'),
+           NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_names) n WHERE NOT EXISTS (SELECT 1 FROM shown s WHERE s.name = n AND btrim(COALESCE(s.t->>'content', '')) <> ''))
+      INTO v_body, v_open, v_full;
+    v_lines := v_lines || COALESCE(v_open, '[]'::jsonb);
+    v_full := v_full AND COALESCE(length(v_body::text), 0) + length(v_lines::text) <= 3500;   -- Telegram-Grenze 4096, Rest fuer Frage und Formatierung
     IF v_full AND v_body IS NOT NULL THEN
         v_lines := v_lines || v_body;
     END IF;
@@ -231,7 +244,7 @@ BEGIN
            IS DISTINCT FROM v_row.payload->>'draft_key' THEN
             v_why := 'the draft changed after the card was shown';
         ELSE
-            v_r := agent.fn_advisor_publish_plan((v_row.payload->'params') || jsonb_build_object('domain', v_row.payload->>'domain', 'chat_id', v_chat));
+            v_r := agent.fn_advisor_publish_plan(agent.fn_advisor_change_params(v_row.plan_id, v_row.payload->'params') || jsonb_build_object('domain', v_row.payload->>'domain', 'chat_id', v_chat));
             IF (v_r->>'ok')::boolean IS NOT TRUE THEN
                 v_why := v_r->>'reason';
             END IF;

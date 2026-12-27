@@ -23,8 +23,8 @@
 --        agent bleibt er liegen, bis ein neuer Pruef-Durchgang ihn ersetzt.
 --     Eine Hinweis-Zeile (offen oder aus der Schlange) wird vor dem Senden aufgefrischt (core.fn_advisor_hint_refresh): heutige Werte,
 --     oder zurueckgezogen und die naechste Zeile ist dran.
---     4. Nichts wartet -> core.fn_advisor_hint_prompt legt hoechstens einen faelligen Hinweis (Art hint) an, nach einer Antwort
---        nur, wenn sie von einem Berater kam und keine Rueckfrage war.
+--     4. Nichts wartet -> core.fn_advisor_hint_prompt legt hoechstens einen faelligen Hinweis (Art hint) des Beraters an, der gerade
+--        geantwortet hat (nach einem Tipp: dem die getippte Karte gehoert), nie unter einer Rueckfrage.
 --     text_only (Knopf „Als Text zeigen“ einer Frage mit Bild, core.fn_answer_chat_prompt then:'text'): nur die offene Zeile wird
 --     ohne Bild erneut geliefert; ihr Foto meldet sie nicht als veraltet (das markiert der Knopf-Ausgang), keine wartende Zeile.
 --   stale_message_ids = Nachrichten, deren Knoepfe der Orchestrator entfernen soll: die fruehere Nachricht der eben gesendeten Zeile und alle
@@ -162,10 +162,11 @@ BEGIN
             v_id := NULL;
             v_old := NULL;
         END LOOP;
-        IF v_id IS NULL AND NOT v_asked
-           AND (NOT v_reply OR EXISTS (SELECT 1 FROM core.advisors a WHERE a.advisor_agent = v_agent)) THEN
+        IF v_id IS NULL AND NOT v_asked THEN
             BEGIN
-                v_id := core.fn_advisor_hint_prompt(v_chat);
+                v_id := core.fn_advisor_hint_prompt(v_chat, CASE WHEN v_reply OR v_agent IS NOT NULL THEN v_agent
+                    ELSE (SELECT c.agent FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'answered'
+                           ORDER BY c.decided_at DESC, c.id DESC LIMIT 1) END);
             EXCEPTION WHEN OTHERS THEN
                 v_id := NULL;
             END;

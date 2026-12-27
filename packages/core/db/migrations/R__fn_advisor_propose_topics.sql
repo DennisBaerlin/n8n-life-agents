@@ -9,7 +9,7 @@
 --   Kleine Aenderung am gueltigen Plan (Owner, ohne full_review, nach dem Speichern Phase change): eine Themen-Karte vor der Schlussfrage
 --     waere eine zweite Frage zur selben Sache. Darum bleiben die Themen im Entwurf (er gilt noch nicht), und die Schlussfrage
 --     (agent.fn_advisor_propose_change) kommt sofort. Entweder steht danach eine vollstaendige Frage da, oder nichts ist gespeichert:
---     Ablehnung mit Code -> zurueck an den Berater, die alte Karte bleibt; kein Unterschied zum gueltigen Plan -> Entwurf geloescht,
+--     Ablehnung -> zurueck an den Berater, die alte Karte bleibt; kein Unterschied zum gueltigen Plan -> Entwurf geloescht,
 --     cards 0; jeder andere Grund (Luecken im Plan, Wortlaut zu lang fuer eine Karte) -> Themen-Karten wie sonst.
 --   Eingabe p: {domain, chat_id (Identitaet, nie LLM), section_key, topics (Array oder JSON-String, 1..8 Objekte je {topic,
 --     content|section_content, why?, open_points?, resolves?, replaces_topic?, remove?, handoff_tasks?, section_data?} — die Felder von
@@ -28,7 +28,7 @@
 --     Eintraege des Probelaufs, reason = Katalog <paket>.handoff.blocked.<code> in der Sprache der Person)},
 --     bei einer kleinen Aenderung dazu saved und next (cards 0: was der Berater sagen soll) | {ok:false, code, reason, topic_index?,
 --     …Felder der Ablehnung}; codes: invalid_input, invalid_topics, unknown_domain, unknown_chat, too_long + alle von
---     fn_advisor_save_section. Echte Fehler (RAISE) gehen durch.
+--     fn_advisor_save_section; bei einer kleinen Aenderung die von agent.fn_advisor_publish_plan (ohne eigenen Code: publish_rejected). Echte Fehler (RAISE) gehen durch.
 --   Familie: agent.fn_prompt_answer_topic(p) = answer_fn der Art topic (Tipp accept): speichert alle Themen der Zeile in
 --     einer Transaktion (eines abgelehnt -> keines, Zeile superseded, {ok:false, then:'continue', continue:{agent, as:'task',
 --     text}} mit dem Grund); ok -> append core.prompt.button.accept_done, then 'next' solange im Chat noch Fragen warten (ein Hinweis
@@ -265,7 +265,6 @@ DECLARE
     v_args jsonb := (SELECT COALESCE(jsonb_object_agg(k, v), '{}'::jsonb) FROM jsonb_each(p) e(k, v)
                       WHERE k IN ('domain', 'chat_id', 'check_findings', 'reminders', 'declined', 'retire'));
     v_q    jsonb;
-    v_chg  jsonb;
 BEGIN
     IF core.fn_chat_person(p->>'chat_id')->>'role' IS DISTINCT FROM 'owner'
        OR core.fn_advisor_progress(v_args)->>'phase' IS DISTINCT FROM 'change' THEN
@@ -275,16 +274,12 @@ BEGIN
     -- Der Berater vergleicht einmal, vor dem Vorschlag; ohne sein Ergebnis bleibt es bei der Ablehnung final_check_missing.
     v_q := agent.fn_advisor_propose_change(v_args || CASE WHEN btrim(COALESCE(p->>'check_findings', '')) <> '' THEN '{"check_passes": 1}'::jsonb ELSE '{}'::jsonb END);
     IF (v_q->>'ok')::boolean IS NOT TRUE THEN
-        RETURN CASE WHEN v_q->>'code' IS NOT NULL THEN v_q END;
+        RETURN jsonb_build_object('code', 'publish_rejected') || v_q || jsonb_build_object('ok', false);
     ELSIF (v_q->>'handled')::boolean THEN
         RETURN CASE WHEN (v_q->>'complete')::boolean
                     THEN jsonb_build_object('ok', true, 'saved', true, 'plan_id', p_plan, 'cards', 1, 'prompt_ids', jsonb_build_array(v_q->'prompt_id')) END;
     END IF;
-    v_chg := agent.fn_advisor_plan_changes(p_plan);
-    IF (v_chg->'new') || (v_chg->'changed') || (v_chg->'removed') <> '[]'::jsonb
-       OR EXISTS (SELECT 1 FROM agent.handoff_tasks h WHERE h.replaced_by_plan_id = p_plan) THEN
-        RETURN NULL;
-    END IF;
+    -- handled:false heisst hier: weder Text noch Eintraege unterscheiden sich (Rolle und Phase sind oben geprueft)
     PERFORM agent.fn_advisor_discard_draft(v_args);
     RETURN jsonb_build_object('ok', true, 'saved', false, 'plan_id', NULL, 'cards', 0, 'prompt_ids', '[]'::jsonb,
         'next', 'Nothing differs from the published plan any more, so there is no card: say in one sentence that the plan already says this.');

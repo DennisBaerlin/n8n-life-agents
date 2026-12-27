@@ -1,6 +1,7 @@
 -- ============================================================
--- core.fn_advisor_hint_prompt(p_chat_id) — ein brennender Kontohinweis als offene Frage der Art hint (WRITE)
---   Gerufen von core.fn_next_chat_prompt, wenn im Chat nichts offen ist und nichts wartet. Nur waehrend eines laufenden
+-- core.fn_advisor_hint_prompt(p_chat_id, p_agent) — ein brennender Kontohinweis als offene Frage der Art hint (WRITE)
+--   Gerufen von core.fn_next_chat_prompt, wenn im Chat nichts offen ist und nichts wartet. Nur fuer die Domaene des Beraters p_agent,
+--   mit dem die Person gerade spricht (ein frischer Entwurf allein heisst nicht, dass es gerade um ihn geht), und nur waehrend eines laufenden
 --   Plan-Gespraechs (Haushalts-Entwurf einer Domaene mit core.advisors.hints_fn, Paket aktiv, frisch bearbeitet
 --   laut core.fn_advisor_hot_since wie der Interview-Pin; ein pausierter Entwurf bringt in fremden Gespraechen keine Karte) und nur fuer den, der den Plan
 --   schreiben darf (agent.fn_check_write_permission der plan_context-Regel). Je Domaene: Hinweise aus der hints_fn
@@ -118,7 +119,8 @@ END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_advisor_hint_refresh(bigint, text) FROM public;
 
-CREATE OR REPLACE FUNCTION core.fn_advisor_hint_prompt(p_chat_id text)
+DROP FUNCTION IF EXISTS core.fn_advisor_hint_prompt(text);
+CREATE OR REPLACE FUNCTION core.fn_advisor_hint_prompt(p_chat_id text, p_agent text)
 RETURNS bigint
 LANGUAGE plpgsql VOLATILE
 SET search_path = pg_catalog, pg_temp
@@ -147,7 +149,7 @@ BEGIN
         SELECT a.domain, a.plan_context, a.hints_fn, a.advisor_agent
           FROM core.advisors a
           JOIN core.package_registry pr ON pr.package = a.package AND pr.status = 'active'
-         WHERE a.hints_fn IS NOT NULL AND a.advisor_agent IS NOT NULL
+         WHERE a.hints_fn IS NOT NULL AND a.advisor_agent = p_agent
          ORDER BY a.domain
     LOOP
         CONTINUE WHEN COALESCE((SELECT cs.scope FROM core.context_scopes cs WHERE cs.context_name = r.plan_context), 'household') <> 'household';
@@ -190,7 +192,7 @@ BEGIN
     RETURN NULL;
 END;
 $$;
-REVOKE ALL ON FUNCTION core.fn_advisor_hint_prompt(text) FROM public;
+REVOKE ALL ON FUNCTION core.fn_advisor_hint_prompt(text, text) FROM public;
 
 CREATE OR REPLACE FUNCTION core.fn_prompt_answer_hint(p jsonb)
 RETURNS jsonb

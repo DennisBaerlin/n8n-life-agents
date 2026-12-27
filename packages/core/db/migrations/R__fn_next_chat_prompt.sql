@@ -27,8 +27,7 @@
 --        Ein spaeterer Lauf desselben Beraters stempelt nur payload.resumed_at; unter seine Antwort kommt der Stapel nicht.
 --     Eine Hinweis-Zeile (offen oder aus der Schlange) wird vor dem Senden aufgefrischt (core.fn_advisor_hint_refresh): heutige Werte,
 --     oder zurueckgezogen und die naechste Zeile ist dran.
---     4. Nichts wartet -> core.fn_advisor_hint_prompt legt hoechstens einen faelligen Hinweis (Art hint) des Beraters an, der gerade
---        geantwortet hat (nach einem Tipp: dem die getippte Karte gehoert), nie unter einer Rueckfrage.
+--     Eine Kontowarnung kommt nie hier, sondern als eigene Meldung ihres Zeitplans (finance.fn_account_short_due).
 --     text_only (Knopf „Als Text zeigen“ einer Frage mit Bild, core.fn_answer_chat_prompt then:'text'): nur die offene Zeile wird
 --     ohne Bild erneut geliefert; ihr Foto meldet sie nicht als veraltet (das markiert der Knopf-Ausgang), keine wartende Zeile.
 --   stale_message_ids = Nachrichten, deren Knoepfe der Orchestrator entfernen soll: die fruehere Nachricht der eben gesendeten Zeile und alle
@@ -37,8 +36,7 @@
 --   angenommen hat; Karte ohne Knoepfe, Form wie core.fn_render_prompt; bei einem Foto (payload.photo) die
 --   gerenderte Bildunterschrift) zum Neuzeichnen bzw. Unterschrift-Ersetzen.
 --   Eingabe p: {chat_id (Pflicht), run_started_at (timestamptz; fehlt -> jetzt), replied (bool), agent (optional: der Agent,
---   der den Lauf beantwortet hat), asked (bool: die Antwort endet
---   mit einer Rueckfrage), text_only (bool), notice (bool)}.
+--   der den Lauf beantwortet hat), text_only (bool), notice (bool)}.
 --   Rueckgabe {ok:true, send:false, stale_message_ids, stale} | {ok:true, send:true, prompt_id, kind, resend, card, buttons,
 --   picture?, stale_message_ids, stale} (card/buttons/picture aus core.fn_render_prompt; picture nie bei text_only) |
 --   {ok:false, reason} bei ungueltiger chat_id. Nie RAISE.
@@ -187,7 +185,6 @@ DECLARE
     v_pkg    boolean;   -- die offene Zeile ist eine Paket-Meldung
     v_notice boolean := COALESCE(p->>'notice', '') = 'true';
     v_text   boolean := COALESCE(p->>'text_only', '') = 'true';
-    v_asked  boolean := COALESCE(p->>'asked', '') = 'true';
     v_old    jsonb;     -- fruehere Nachricht der Zeile, wie sie im Chat steht (vor dem Auffrischen)
 BEGIN
     IF NOT core.fn_chat_id_ok(v_chat) THEN
@@ -311,15 +308,6 @@ BEGIN
             v_old := NULL;
             v_resend := false;
         END LOOP;
-        IF v_id IS NULL AND NOT v_asked AND NOT v_notice THEN
-            BEGIN
-                v_id := core.fn_advisor_hint_prompt(v_chat, CASE WHEN v_reply OR v_agent IS NOT NULL THEN v_agent
-                    ELSE (SELECT c.agent FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'answered'
-                           ORDER BY c.decided_at DESC, c.id DESC LIMIT 1) END);
-            EXCEPTION WHEN OTHERS THEN
-                v_id := NULL;
-            END;
-        END IF;
         IF v_id IS NOT NULL THEN
             UPDATE agent.chat_prompts SET status = 'open' WHERE id = v_id;
         END IF;

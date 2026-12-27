@@ -447,6 +447,10 @@ BEGIN
     v_lump := COALESCE((v_final->>'difference')::numeric, 0);
     v_settled := COALESCE((v_prep->>'pending_settled')::numeric, 0);
     v_outlook := finance.fn_account_outlook(v_acct);
+    -- die Antwort sagt es gleich (tell_user): dieselbe Lage kommt nicht noch einmal als eigene Meldung (finance.fn_account_short_due)
+    IF (v_outlook->>'shortfall')::numeric > 0 THEN
+        PERFORM core.fn_should_notify('finance:account_short', 'account_coverage:' || v_acct);
+    END IF;
 
     RETURN jsonb_build_object('ok', true,
         'statement_id', v_stmt,

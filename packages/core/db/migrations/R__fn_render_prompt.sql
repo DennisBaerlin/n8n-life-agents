@@ -10,7 +10,8 @@
 --   hoechstens drei sind und ihre Beschriftungen zusammen hoechstens 36 Zeichen haben, sonst einer je Reihe.
 --   Zusatz-Knoepfe (optional, card.extra_buttons [{label_key, data}]) haengen hinter den Antwort-Knoepfen, im Text- und im
 --   Bild-Weg; erlaubt nur data plan:ask:<domain>:<topic>:<ref> und cron_off:<key> (nur fuer den Owner), andere fallen weg;
---   Antwort-Knoepfe stehen vorn: kappt der Versand auf seine festen Plaetze, fallen zuerst Zusatz-Knoepfe weg.
+--   Antwort-Knoepfe stehen vorn: kappt der Versand auf seine festen Plaetze, fallen zuerst Zusatz-Knoepfe weg. card.extra_first
+--   stellt plan:ask davor (die Loesung vor der Einstellung).
 --   Bild (optional, Karten-Spezifikation card.picture {template, data, caption:{key, params}}): data mit typisierten
 --   Werten (core.fn_ui_money/_date/_tpl …) wird in derselben Sprache und Darstellung gerendert wie die Textzeilen
 --   (core.fn_ui_render_values); caption = die eine Zeile unter dem Bild; dazu der Knopf „Als Text zeigen“ (q:<id>:text,
@@ -109,6 +110,9 @@ BEGIN
                  WHERE (e->>'data' ~ '^plan:ask:[a-z][a-z0-9_]{0,15}:[a-z][a-z0-9_]{0,23}:[0-9]{1,12}$'
                         OR (e->>'data' ~ '^cron_off:[a-z][a-z0-9_]{0,40}$' AND core.fn_chat_person(v_row.chat_id)->>'role' = 'owner'))
                    AND NULLIF(e->>'label_key', '') IS NOT NULL) y), '[]'::jsonb);
+    IF (v_row.card->>'extra_first')::boolean THEN
+        v_btns := (SELECT COALESCE(jsonb_agg(b ORDER BY b->>'data' NOT LIKE 'plan:ask:%', i), '[]'::jsonb) FROM jsonb_array_elements(v_btns) WITH ORDINALITY AS x(b, i));
+    END IF;
     IF jsonb_array_length(v_btns) <= 3
        AND (SELECT COALESCE(sum(length(b->>'text')), 0) FROM jsonb_array_elements(v_btns) b) <= 36 THEN
         v_btns := CASE WHEN jsonb_array_length(v_btns) = 0 THEN '[]'::jsonb ELSE jsonb_build_array(v_btns) END;

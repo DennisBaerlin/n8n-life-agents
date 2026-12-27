@@ -197,6 +197,7 @@ BEGIN
   ('finance_rw', 'core.fn_ui_texts_for'),
   ('finance_rw', 'finance.fn_account_interest_defaults'),
   ('finance_rw', 'finance.fn_account_label'),
+  ('finance_rw', 'finance.fn_account_short_due'),
   ('finance_rw', 'finance.fn_annual_equivalent'),
   ('finance_rw', 'finance.fn_apply_bank_statement'),
   ('finance_rw', 'finance.fn_apply_price_symbol'),

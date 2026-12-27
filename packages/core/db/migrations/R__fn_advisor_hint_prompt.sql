@@ -1,23 +1,13 @@
 -- ============================================================
--- core.fn_advisor_hint_prompt(p_chat_id, p_agent) — ein brennender Kontohinweis als offene Frage der Art hint (WRITE)
---   Gerufen von core.fn_next_chat_prompt, wenn im Chat nichts offen ist und nichts wartet. Nur fuer die Domaene des Beraters p_agent,
---   mit dem die Person gerade spricht (ein frischer Entwurf allein heisst nicht, dass es gerade um ihn geht), und nur waehrend eines laufenden
---   Plan-Gespraechs (Haushalts-Entwurf einer Domaene mit core.advisors.hints_fn, Paket aktiv, frisch bearbeitet
---   laut core.fn_advisor_hot_since wie der Interview-Pin; ein pausierter Entwurf bringt in fremden Gespraechen keine Karte) und nur fuer den, der den Plan
---   schreiben darf (agent.fn_check_write_permission der plan_context-Regel). Je Domaene: Hinweise aus der hints_fn
---   ({key, class, text_key, params {amount?, currency?, date?}, pending_entry?, planned_entry?, kind, account}; kind nur in
---   der payload-summary, account im payload), Merker "spaeter" (core.notification_state advisor_hint '<domain>:<key>') fuer Hinweise,
---   die es nicht mehr gibt, werden zurueckgesetzt (core.fn_notify_resolve: der Hinweis hat sich in den Daten erledigt).
---   Gewaehlt wird der erste Hinweis der Klasse urgent ohne Merker, zu dem es an diesem Entwurf noch keine Zeile gibt (ein
---   Hinweis kommt in einem Gespraech nur einmal; eine zurueckgezogene Zeile, payload.withdrawn, zaehlt nicht). Karte: Warnzeile text_key mit params (amount -> core.fn_fmt_money,
---   date -> core.fn_ui_date in der Sprache des Chats), Knoepfe now/later; nennt eine eintragbare Vormerkung das Konto (pending_entry)
---   enter/later (das Eintragen behebt die Luecke). Nennt es nur eine aus dem Entwurf (planned_entry), bleibt es bei now/later: [Jetzt eintragen]
---   faende nichts, der Auftrag hinter now nennt sie. Zwischen Karte und Tipp kann der Plan veroeffentlicht sein: der Tipp auf now
+-- core.fn_advisor_hint_row(p_domain, p_hint, p_lang) — Karte eines Kontohinweises der Art hint (READ)
+--   Neue Karten dieser Art legt niemand mehr an: Unter einer Antwort steht nur, was zu ihr gehoert; die Warnung kommt als eigene
+--   Meldung (finance.fn_account_short_due). Die Familie haelt nur die Karten, die schon in einem Chat stehen, tippbar und aktuell.
+--   Karte: Warnzeile text_key mit params (amount -> core.fn_fmt_money, date -> core.fn_ui_date), Knoepfe now/later; nennt eine eintragbare
+--   Vormerkung das Konto (pending_entry) enter/later. Zwischen Karte und Tipp kann der Plan veroeffentlicht sein: der Tipp auf now
 --   liest den Stand der Vormerkung neu (core.fn_advisor_handoff_states) und gibt dann den Auftrag von enter.
 --   Liefert der Hinweis ein Feld picture (Bild-Spezifikation des Pakets), traegt die Karte es; Unterschrift = die Warnzeile.
---   Rueckgabe die id der neuen Zeile (status queued; der Aufrufer oeffnet sie) oder NULL.
 --   Familie: core.fn_advisor_hint_row(domain, hint, lang) -> {card, options, payload}: Inhalt der Zeile aus einem Hinweis der
---     hints_fn; Anlegen und Auffrischen bauen damit dasselbe.
+--     hints_fn.
 --   Familie: core.fn_advisor_hint_refresh(prompt_id, mode) -> boolean: vor jedem Zeigen einer schon angelegten Hinweis-Zeile
 --     (core.fn_next_chat_prompt) und vor jedem Tipp (core.fn_answer_chat_prompt). mode show = Senden, nur im laufenden Plan-Gespraech;
 --     check = der Bot hat etwas anderes beantwortet, wie show, aber die Karte im Chat bleibt, wie sie ist;
@@ -26,7 +16,7 @@
 --     true = zeigen, die Zeile traegt die heutigen Werte (photo, text_shown_at bleiben);
 --     false = zurueckgezogen (superseded, payload.withdrawn): das Plan-Gespraech ruht, der Hinweis ist geloest, nicht mehr urgent
 --     oder stillgelegt, die Person darf den Plan nicht mehr schreiben, das Paket ist aus oder der Hinweis nicht lesbar (lieber
---     keine Karte als alte Zahlen). Mindestens so streng wie beim Anlegen, sonst kaeme sie sofort neu; nur ein eben veroeffentlichter
+--     keine Karte als alte Zahlen). Nur ein eben veroeffentlichter
 --     Plan (active, noch frisch) haelt eine unbeantwortete Karte. Zeilen anderer Arten und ohne payload.domain/key: true, unveraendert.
 --   Familie: core.fn_prompt_answer_hint(p {prompt, key, chat_id, lang}) = answer_fn der Art hint, Zeile nach dem Tipp =
 --     Vergangenheitsform des Knopfs (core.prompt.button.<…>_done in lang): now -> continue mit festem Auftrag an den Berater;
@@ -121,79 +111,7 @@ $$;
 REVOKE ALL ON FUNCTION core.fn_advisor_hint_refresh(bigint, text) FROM public;
 
 DROP FUNCTION IF EXISTS core.fn_advisor_hint_prompt(text);
-CREATE OR REPLACE FUNCTION core.fn_advisor_hint_prompt(p_chat_id text, p_agent text)
-RETURNS bigint
-LANGUAGE plpgsql VOLATILE
-SET search_path = pg_catalog, pg_temp
-AS $$
-DECLARE
-    r       record;
-    v_pid   text;
-    v_lang  text;
-    v_perm  text;
-    v_plan  int;
-    v_fn    regprocedure;
-    v_hints jsonb;
-    v_h     jsonb;
-    v_new   jsonb;
-    v_id    bigint;
-BEGIN
-    IF NOT core.fn_chat_id_ok(p_chat_id) THEN
-        RETURN NULL;
-    END IF;
-    v_pid := core.fn_chat_person(p_chat_id)->>'person_id';
-    IF v_pid IS NULL THEN
-        RETURN NULL;
-    END IF;
-    v_lang := agent.fn_person_lang(v_pid)->>'lang';
-    FOR r IN
-        SELECT a.domain, a.plan_context, a.hints_fn, a.advisor_agent
-          FROM core.advisors a
-          JOIN core.package_registry pr ON pr.package = a.package AND pr.status = 'active'
-         WHERE a.hints_fn IS NOT NULL AND a.advisor_agent = p_agent
-         ORDER BY a.domain
-    LOOP
-        CONTINUE WHEN COALESCE((SELECT cs.scope FROM core.context_scopes cs WHERE cs.context_name = r.plan_context), 'household') <> 'household';
-        SELECT ap.id INTO v_plan FROM agent.advisor_plans ap WHERE ap.domain = r.domain AND ap.person_id IS NULL AND ap.status = 'draft'
-           AND ap.updated_at > core.fn_advisor_hot_since();
-        CONTINUE WHEN v_plan IS NULL;
-        v_perm := COALESCE((SELECT cs.write_permission FROM core.context_scopes cs WHERE cs.context_name = r.plan_context), 'owner_only');
-        CONTINUE WHEN agent.fn_check_write_permission(v_perm, p_chat_id, NULL) IS NOT NULL;
-        v_fn := to_regprocedure(r.hints_fn || '(text)');
-        CONTINUE WHEN v_fn IS NULL;
-        BEGIN
-            EXECUTE format('SELECT %s($1)', v_fn::regproc) INTO v_hints USING r.domain;
-        EXCEPTION WHEN OTHERS THEN
-            CONTINUE;
-        END;
-        CONTINUE WHEN jsonb_typeof(v_hints) IS DISTINCT FROM 'array';
-
-        PERFORM core.fn_notify_resolve('advisor_hint', n.key)
-           FROM core.notification_state n
-          WHERE n.source = 'advisor_hint' AND left(n.key, length(r.domain) + 1) = r.domain || ':'
-            AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_hints) h WHERE r.domain || ':' || (h->>'key') = n.key);
-
-        SELECT h INTO v_h FROM jsonb_array_elements(v_hints) WITH ORDINALITY AS x(h, i)
-         WHERE h->>'class' = 'urgent'
-           AND NOT EXISTS (SELECT 1 FROM core.notification_state n
-                            WHERE n.source = 'advisor_hint' AND n.key = r.domain || ':' || (h->>'key') AND n.state = 'fired'
-                              AND (n.expires_at IS NULL OR n.expires_at > now()))
-           AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts c
-                            WHERE c.plan_id = v_plan AND c.kind = 'hint' AND c.payload->>'key' = h->>'key'
-                              AND NOT c.payload ? 'withdrawn')
-         ORDER BY i LIMIT 1;
-        CONTINUE WHEN v_h IS NULL;
-
-        v_new := core.fn_advisor_hint_row(r.domain, v_h, v_lang);
-        INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, plan_id, ord, status, card, options, payload)
-        VALUES (p_chat_id, v_pid, r.advisor_agent, 'hint', v_plan, 1, 'queued', v_new->'card', v_new->'options', v_new->'payload')
-        RETURNING id INTO v_id;
-        RETURN v_id;
-    END LOOP;
-    RETURN NULL;
-END;
-$$;
-REVOKE ALL ON FUNCTION core.fn_advisor_hint_prompt(text, text) FROM public;
+DROP FUNCTION IF EXISTS core.fn_advisor_hint_prompt(text, text);
 
 CREATE OR REPLACE FUNCTION core.fn_prompt_answer_hint(p jsonb)
 RETURNS jsonb

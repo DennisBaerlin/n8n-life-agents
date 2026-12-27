@@ -2,7 +2,7 @@
 -- fn_statement_report (rein, IMMUTABLE) -- was der Agent nach dem Buchen eines Kontoauszugs sagt: hoechstens zwei Saetze
 --   Englisch, der Agent uebertraegt sie nur in die Sprache des Nutzers. Aus den Einzelwerten baute das Modell sonst eine zweite Karte
 --   aus Text. Satz 2 ist das Dringendste: Geld wird knapp, sonst Ungeklaertes, sonst reicht es bis zum naechsten Geldeingang. Sind die
---   Alltagsausgaben unbekannt, gibt es keine Zusage, dass das Geld reicht.
+--   Alltagsausgaben unbekannt, gibt es keine Zusage, dass das Geld reicht. Die Warnung nennt immer, welche Alltagsausgaben eingerechnet sind.
 --   Eingabe: p_label (Konto), p_currency, p_until (letzter bestaetigter Tag), p_open (open_difference der Prepare), p_outlook
 --   (fn_account_outlook), p_as_of; p_after (Summe der Datei-Zeilen von heute, die erst die naechste Datei
 --   bringt): ohne sie im Satz erklaert sich das Modell den Unterschied zur App selbst. Rueckgabe: text. Tests: tests/db/finance/test_fn_statement_report.sql
@@ -17,11 +17,11 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
              WHEN p_until >= p_as_of - 1 THEN format('%s is up to date.', p_label)
              ELSE format('%s is correct up to %s.', p_label, p_until) END,
         CASE WHEN (p_outlook->>'shortfall')::numeric > 0 AND s.move IS NOT NULL
-             THEN format('It will probably get tight from %s: moving %s from %s by %s would be enough.', p_outlook->>'short_date',
+             THEN format('It will probably get tight from %s%s: moving %s from %s by %s would be enough.', p_outlook->>'short_date', s.everyday,
                          s.move, p_outlook->'suggestion'->>'from_account_label', p_outlook->'suggestion'->>'by_date')
              WHEN (p_outlook->>'shortfall')::numeric > 0
-             THEN format('It will probably %s from %s, down to %s.', CASE WHEN p_outlook->>'negative_date' IS NULL THEN 'get tight' ELSE 'drop below zero' END,
-                         COALESCE(p_outlook->>'negative_date', p_outlook->>'short_date'), s.low)
+             THEN format('It will probably %s from %s%s, down to %s.', CASE WHEN p_outlook->>'negative_date' IS NULL THEN 'get tight' ELSE 'drop below zero' END,
+                         COALESCE(p_outlook->>'negative_date', p_outlook->>'short_date'), s.everyday, s.low)
              WHEN p_open <> 0
              THEN format('There is %s %s on the account than the bookings explain; if the user knows %s, they can just write it.', s.open,
                          CASE WHEN p_open > 0 THEN 'more' ELSE 'less' END, CASE WHEN p_open > 0 THEN 'where it came from' ELSE 'what it was for' END)
@@ -29,5 +29,10 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
              THEN format('The money will probably last until %s arrives on %s.', p_outlook->>'next_income_name', p_outlook->>'next_income_date') END)
     FROM (SELECT to_char((p_outlook->'suggestion'->>'amount')::numeric, 'FM999999990.00') || ' ' || p_currency AS move,
                  to_char((p_outlook->>'min_projected')::numeric, 'FM999999990.00') || ' ' || p_currency AS low,
-                 to_char(abs(p_open), 'FM999999990.00') || ' ' || p_currency AS open) s;
+                 to_char(abs(p_open), 'FM999999990.00') || ' ' || p_currency AS open,
+                 CASE p_outlook->>'everyday_source' WHEN 'estimate' THEN format(' (counting an estimated %s of everyday spending a month)', e.amount)
+                      WHEN 'account' THEN format(' (counting the %s of everyday spending a month the user set)', e.amount)
+                      WHEN 'collecting' THEN ' (everyday spending is not counted yet)' WHEN 'none' THEN ' (everyday spending is not counted yet)'
+                      ELSE '' END AS everyday
+            FROM (SELECT to_char(abs((p_outlook->>'everyday_per_month')::numeric), 'FM999999990.00') || ' ' || p_currency AS amount) e) s;
 $$;

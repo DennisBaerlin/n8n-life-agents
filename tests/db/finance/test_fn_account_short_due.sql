@@ -1,0 +1,162 @@
+-- tests/db/finance/test_fn_account_short_due.sql
+-- finance.fn_account_short_due: „Konto wird knapp“ als eigene Meldung mit eigenem Schalter (remind_account_short).
+--   Je Lauf hoechstens eine, das frueheste Problem zuerst; einmal je Lage, nach der Entwarnung wieder; busy -> nichts gemerkt;
+--   abgeschaltet, „spaeter“ oder schon in der Antwort nach dem Kontoauszug gesagt -> nichts; der Plan-Waechter meldet sie nicht noch einmal.
+--   Text und Knopf zu den Alltagsausgaben: geschaetzt, festgelegt, unbekannt.
+-- Sollwerte von Hand. Erfundene Werte, BEGIN..ROLLBACK.
+BEGIN;
+INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+VALUES ('family', 'as', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'agent', 'facts', jsonb_build_object('persons', jsonb_build_array(
+    jsonb_build_object('person_id','erika','first_name','Erika','last_name','Muster','role','owner','birth_date','1980-01-01','telegram_user_id',7611,'language','de','as_of','2026-10-23')))))
+ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
+INSERT INTO core.package_registry (package, version, status) VALUES ('finance','0.1.0','active') ON CONFLICT (package) DO UPDATE SET status = 'active';
+INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('remind_account_short', 'finance', 'household', TRUE)
+ON CONFLICT (cron_key) DO UPDATE SET scope = excluded.scope;
+INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'cron_enable', 'remind_account_short', 'true')
+ON CONFLICT (category, key) DO UPDATE SET value = 'true';
+INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES ('account_short', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede')
+ON CONFLICT (kind) DO NOTHING;
+INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable) VALUES ('q', 'core.fn_answer_chat_prompt', 'core', TRUE)
+ON CONFLICT (prefix) DO UPDATE SET handler_fn = excluded.handler_fn, member_permeable = TRUE;
+DELETE FROM core.advisors WHERE domain = 'finance';
+INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, package, hints_fn)
+VALUES ('finance', 'financial_planning', 'finance.fn_advisor_review', 'agent.finance_advisor', 'finance', 'finance.fn_advisor_hints');
+
+CREATE FUNCTION pg_temp.fresh() RETURNS void LANGUAGE sql AS $$
+    DELETE FROM agent.chat_prompts WHERE chat_id = '7611';
+    DELETE FROM core.notification_state WHERE source IN ('finance:account_short', 'advisor_hint', 'advisor:finance');
+    DELETE FROM core.proactive_budget;
+$$;
+CREATE FUNCTION pg_temp.balance(p_acc int, p_to numeric) RETURNS void LANGUAGE sql AS $$
+    INSERT INTO finance.transactions (account_id, amount, transaction_date, category)
+    SELECT p_acc, p_to - sum(x.amount), core.fn_today(), 'other' FROM finance.transactions x WHERE x.account_id = p_acc;
+$$;
+
+DO $$
+DECLARE
+  t      date := core.fn_today();
+  v_a    int; v_b int; r jsonb; v_id bigint; v_row agent.chat_prompts%ROWTYPE; v_pic jsonb; v_ev jsonb;
+BEGIN
+  UPDATE finance.accounts SET status = 'closed';
+  DELETE FROM agent.advisor_plans WHERE domain = 'finance';
+  PERFORM pg_temp.fresh();
+  -- a: 100 da, in 5 Tagen gehen 500 ab; b: dasselbe in 2 Tagen -> b zuerst
+  v_a := (finance.fn_create_account('{"name":"__as_a__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_add_recurring_payment(v_a, -500, '__as_a_miete__', 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 5, t + 5, NULL, NULL, NULL);
+  v_b := (finance.fn_create_account('{"name":"__as_b__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_add_recurring_payment(v_b, -500, '__as_b_miete__', 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 2, t + 2, NULL, NULL, NULL);
+
+  -- (1) abgeschaltet -> nichts, nichts gemerkt
+  UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'remind_account_short';
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 0 OR core.fn_notify_told('finance:account_short', 'account_coverage:' || v_b) THEN
+    RAISE EXCEPTION 'FAIL [1 aus]: %', r; END IF;
+  UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'remind_account_short';
+
+  -- (2) Chat beschaeftigt -> nichts, nichts gemerkt
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, options) VALUES ('7611', 'erika', 'agent.finance', 'choice', 'queued', '[]');
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 0 OR core.fn_notify_told('finance:account_short', 'account_coverage:' || v_b) THEN
+    RAISE EXCEPTION 'FAIL [2 busy]: %', r; END IF;
+  PERFORM pg_temp.fresh();
+
+  -- (3) eine Meldung, mit Fusszeile der Text-Fassung, das fruehere Problem zuerst; die Pause der Erinnerungen haelt sie nicht auf
+  INSERT INTO agent.reminder_pause (person_id, until_date) VALUES ('erika', t + 10) ON CONFLICT (person_id) DO UPDATE SET until_date = excluded.until_date;
+  r := finance.fn_account_short_due('{"footer_key":"core.reminders.card_footer"}');
+  IF jsonb_array_length(r->'items') <> 1 OR r->'items'->0->>'chat_id' <> '7611' THEN RAISE EXCEPTION 'FAIL [3 eine]: %', r; END IF;
+  v_id := (r->'items'->0->>'prompt_id')::bigint;
+  SELECT * INTO v_row FROM agent.chat_prompts WHERE id = v_id;
+  IF v_row.kind <> 'account_short' OR (v_row.payload->>'account_id')::int <> v_b OR v_row.agent <> 'agent.finance_advisor'
+     OR NOT core.fn_notify_told('finance:account_short', 'account_coverage:' || v_b)
+     OR core.fn_notify_told('finance:account_short', 'account_coverage:' || v_a) THEN
+    RAISE EXCEPTION 'FAIL [3 Auswahl]: %', to_jsonb(v_row); END IF;
+  -- Knoepfe in der abgenommenen Reihenfolge, Abschalten zuletzt und mit dem eigenen Schalter
+  r := core.fn_render_prompt(v_id);
+  IF (SELECT array_agg(b->>'data' ORDER BY i, j) FROM jsonb_array_elements(r->'buttons') WITH ORDINALITY x(w, i), jsonb_array_elements(w) WITH ORDINALITY y(b, j))
+     IS DISTINCT FROM ARRAY['plan:ask:finance:account_short:' || v_b, 'q:' || v_id || ':everyday', 'cron_off:remind_account_short'] THEN
+    RAISE EXCEPTION 'FAIL [3 Knoepfe]: %', r->'buttons'; END IF;
+  -- ohne Kontoauszug: der Text sagt, dass die Alltagsausgaben fehlen, im Bild und in der Text-Fassung
+  IF v_row.card->'picture'->'caption'->'params'->'everyday'->>'value' IS DISTINCT FROM 'finance.account_short.everyday_missing'
+     OR v_row.card->'lines'->1->>'key' IS DISTINCT FROM 'finance.account_short.everyday_missing'
+     OR v_row.card->'lines'->2->>'key' IS DISTINCT FROM 'core.reminders.card_footer' THEN
+    RAISE EXCEPTION 'FAIL [3 Alltag fehlt]: %', v_row.card; END IF;
+
+  -- (4) dieselbe Lage nie zweimal; das zweite Konto kommt, sobald der Chat frei ist
+  UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'x', decided_at = now() WHERE id = v_id;
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 1
+     OR (SELECT (payload->>'account_id')::int FROM agent.chat_prompts WHERE id = (r->'items'->0->>'prompt_id')::bigint) <> v_a THEN
+    RAISE EXCEPTION 'FAIL [4 zweites Konto]: %', r; END IF;
+  UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'x', decided_at = now() WHERE chat_id = '7611';
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [4 doppelt]: %', r; END IF;
+
+  -- (5) Entwarnung, danach wieder knapp -> neue Meldung
+  PERFORM pg_temp.balance(v_b, 9000);
+  PERFORM finance.fn_account_short_due();
+  IF core.fn_notify_told('finance:account_short', 'account_coverage:' || v_b) THEN RAISE EXCEPTION 'FAIL [5 Entwarnung]'; END IF;
+  PERFORM pg_temp.balance(v_b, 100);
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [5 wieder knapp]: %', r; END IF;
+
+  -- (6) nie bestaetigtes Senden: genau diese Frage geht noch einmal hinaus
+  v_id := (r->'items'->0->>'prompt_id')::bigint;
+  UPDATE agent.chat_prompts SET status = 'open', created_at = now() - interval '1 day' WHERE id = v_id;
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 1 OR (r->'items'->0->>'prompt_id')::bigint <> v_id THEN RAISE EXCEPTION 'FAIL [6 nachholen]: %', r; END IF;
+
+  -- (7) „spaeter“ gesagt -> nichts
+  PERFORM pg_temp.fresh();
+  UPDATE finance.accounts SET status = 'closed' WHERE id = v_a;
+  PERFORM core.fn_advisor_defer_hint_key('finance', 'account_coverage:' || v_b);
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [7 spaeter]: %', r; END IF;
+  PERFORM pg_temp.fresh();
+
+  -- (8) festgelegte Alltagsausgaben: 900 im Monat stehen im Text; der Knopf startet die Aenderung beim Buchhalter
+  UPDATE finance.accounts SET everyday_monthly = 900 WHERE id = v_b;
+  r := finance.fn_account_short_due();
+  v_id := (r->'items'->0->>'prompt_id')::bigint;
+  SELECT card->'picture'->'caption'->'params'->'everyday' INTO v_ev FROM agent.chat_prompts WHERE id = v_id;
+  IF v_ev->>'value' IS DISTINCT FROM 'finance.account_short.everyday_account' OR v_ev->'params'->'per_month' IS DISTINCT FROM core.fn_ui_money(900, 'EUR') THEN
+    RAISE EXCEPTION 'FAIL [8 festgelegt]: %', v_ev; END IF;
+  UPDATE agent.chat_prompts SET status = 'open', message_id = 8101, sent_at = now() WHERE id = v_id;
+  r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:everyday', v_id), 'chat_id', '7611', 'chat_type', 'private'));
+  IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'continue' OR r->'continue'->>'agent' <> 'agent.finance' OR r->'continue'->>'as' <> 'message'
+     OR NULLIF(r->'continue'->>'text', '') IS NULL THEN
+    RAISE EXCEPTION 'FAIL [8 Knopf]: %', r; END IF;
+
+  -- (9) der Plan-Waechter meldet sie nicht (eigener Schalter), die Lage bleibt in seinem Ueberblick
+  PERFORM pg_temp.fresh();
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
+  VALUES (v_b, t - 34, t - 5, 100, 100, 'EUR', 1, 1, 0, 0, NULL);
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_advisor_review('finance')->'alerts') a WHERE a->>'metric_key' = 'account_coverage:' || v_b) THEN
+    RAISE EXCEPTION 'FAIL [9 Aufbau: Konto fehlt im Ueberblick]'; END IF;
+  r := core.fn_advisor_review_evaluate('finance');
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'metric_key' = 'account_coverage:' || v_b)
+     OR core.fn_notify_told('advisor:finance', 'account_coverage:' || v_b) THEN
+    RAISE EXCEPTION 'FAIL [9 doppelt ueber den Plan-Waechter]: %', r->'alerts'; END IF;
+  RAISE NOTICE 'PASS [fn_account_short_due 1-9]';
+END $$;
+
+-- (10) geschaetzt: 2 x 30 gezaehlte Tage mit zusammen 1800 Abgaengen = 30 je Tag; je Monat 30 x fn_days_per_month
+DO $$
+DECLARE t date := core.fn_today(); v_c int; r jsonb; v_ev jsonb; v_soll numeric := round(30 * finance.fn_days_per_month(), 2);
+BEGIN
+  UPDATE finance.accounts SET status = 'closed';
+  PERFORM pg_temp.fresh();
+  v_c := (finance.fn_create_account('{"name":"__as_c__","account_type":"cash","currency":"EUR","opening_balance":300}'::jsonb)->>'account_id')::int;
+  UPDATE finance.accounts SET opening_balance_date = t - 200, min_balance = 200, last_reconciled_at = t - 1 WHERE id = v_c;
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
+  VALUES (v_c, t - 90, t - 61, 300, 300, 'EUR', 1, 1, -900, 0, NULL),
+         (v_c, t - 60, t - 31, 300, 300, 'EUR', 1, 1, -900, 0, t - 61),
+         (v_c, t - 30, t - 1, 300, 300, 'EUR', 1, 1, -900, 0, t - 31);
+  r := finance.fn_account_short_due();
+  SELECT card->'picture'->'caption'->'params'->'everyday' INTO v_ev FROM agent.chat_prompts WHERE id = (r->'items'->0->>'prompt_id')::bigint;
+  IF v_ev->>'value' IS DISTINCT FROM 'finance.account_short.everyday_estimate' OR v_ev->'params'->'per_month' IS DISTINCT FROM core.fn_ui_money(v_soll, 'EUR', false, true) THEN
+    RAISE EXCEPTION 'FAIL [10 geschaetzt, Soll %]: % / %', v_soll, v_ev, r; END IF;
+  RAISE NOTICE 'PASS [10 geschaetzt]';
+END $$;
+ROLLBACK;

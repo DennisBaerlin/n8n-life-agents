@@ -1,7 +1,8 @@
 -- ============================================================
 -- test_fn_statement_report -- fertige Antwort nach dem Buchen: hoechstens zwei Saetze, das Dringendste zuerst
 --   R1 alles gut; R2 aelterer Auszug nennt seinen letzten Tag; R3 Alltag unbekannt: keine Zusage; R4 offen; R5 knapp mit Umbuchung geht vor;
---   R6 Minus ohne Umbuchung; R7 kein Ausblick (kein Geld-Konto); R8 Buchungen von heute fehlen noch: der Satz nennt Stand und Grund
+--   R6 Minus ohne Umbuchung; R7 kein Ausblick (kein Geld-Konto); R8 Buchungen von heute fehlen noch: der Satz nennt Stand und Grund;
+--   R9 die Warnung nennt die eingerechneten Alltagsausgaben
 -- ============================================================
 BEGIN;
 CREATE FUNCTION pg_temp.eq(p_t text, p_is text, p_soll text) RETURNS void LANGUAGE plpgsql AS $$
@@ -35,6 +36,13 @@ BEGIN
         'Girokonto is up to date except for the bookings of today (-10.00 EUR), which come with the next file.');
     PERFORM pg_temp.eq('R8b', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, v_ok, v_day, 0),
         'Girokonto is up to date. The money will probably last until Gehalt arrives on 2026-12-31.');
-    RAISE NOTICE 'PASS [R1-R8 Antwort nach dem Buchen]';
+    -- R9: die Warnung sagt, welche Alltagsausgaben eingerechnet sind (geschaetzt, festgelegt oder noch keine), weiter in zwei Saetzen
+    PERFORM pg_temp.eq('R9 geschaetzt', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, v_low || '{"everyday_source":"estimate","everyday_per_month":-900}', v_day),
+        'Girokonto is up to date. It will probably get tight from 2026-12-20 (counting an estimated 900.00 EUR of everyday spending a month): moving 100.00 EUR from Tagesgeld by 2026-12-18 would be enough.');
+    PERFORM pg_temp.eq('R9 festgelegt', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, (v_low - 'suggestion') || '{"everyday_source":"account","everyday_per_month":-900}', v_day),
+        'Girokonto is up to date. It will probably get tight from 2026-12-20 (counting the 900.00 EUR of everyday spending a month the user set), down to 170.00 EUR.');
+    PERFORM pg_temp.eq('R9 fehlt', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, (v_low - 'suggestion') || '{"everyday_known":false,"everyday_source":"collecting","everyday_per_month":0}', v_day),
+        'Girokonto is up to date. It will probably get tight from 2026-12-20 (everyday spending is not counted yet), down to 170.00 EUR.');
+    RAISE NOTICE 'PASS [R1-R9 Antwort nach dem Buchen]';
 END $$;
 ROLLBACK;

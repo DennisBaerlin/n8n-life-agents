@@ -545,12 +545,12 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         @{ Nodes = $nodes; Conns = $conns; Entry = "$Name choices" }
     }
     if ($AdvisorList.Count -gt 0) { $bh = New-ButtonHandoverBranch @(700, 2900); $netNodes += $bh.Nodes; foreach ($k in $bh.Conns.Keys) { $netConns[$k] = $bh.Conns[$k] } }
-    # Genau ein Knoten am Laufende: alles Weitere (Abfolge, spaetere Pakete) haengt am Sub. skip: fester Hinweis (Reply prompt missing), Nachrichten-Pfad mit reiner Reaktion oder Rueckfrage,
+    # Genau ein Knoten am Laufende: alles Weitere (Abfolge, spaetere Pakete) haengt am Sub. skip: fester Hinweis (Reply prompt missing), Liste „Was ist offen?“ (Relay final laeuft dort nicht), Nachrichten-Pfad mit reiner Reaktion oder Rueckfrage,
     # Knopf-Weg mit Antwort-Knoepfen oder Rueckfrage (ergaenzt bei den Knopf-Wegen unten).
     $nRollout = Build-CallWorkflow 'Run plan rollout' @(2020, -40) (Resolve-Id 'core.sub_plan_rollout_next') 'core.sub_plan_rollout_next' ([ordered]@{
         chat_id    = "={{ String(((`$('Trigger normalize').first().json.message || (`$('Trigger normalize').first().json.callback_query || {}).message || {}).chat || {}).id || '') }}"
         footer_key = ''
-        skip       = "={{ String(`$('Reply prompt missing').isExecuted || (`$('Relay compose').isExecuted && (`$('Relay compose').first().json.react_only === true || `$('Relay compose').first().json.silent === true || `$('Relay compose').first().json.open === true || /[?？]\s*`$/.test(String(`$('Relay final').first().json.body || '')))) || (`$('Send due prompt').isExecuted && (`$('Send due prompt').first().json || {}).sent === true)) }}"
+        skip       = "={{ String(`$('Reply prompt missing').isExecuted || `$('Send open list').isExecuted || (`$('Relay compose').isExecuted && (`$('Relay compose').first().json.react_only === true || `$('Relay compose').first().json.silent === true || `$('Relay compose').first().json.open === true || (`$('Relay final').isExecuted && /[?？]\s*`$/.test(String(`$('Relay final').first().json.body || ''))))) || (`$('Send due prompt').isExecuted && (`$('Send due prompt').first().json || {}).sent === true)) }}"
     })
     $nRollout['executeOnce'] = $true
     $nRollout['onError'] = 'continueRegularOutput'
@@ -601,7 +601,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         position = @(1480, -720); id = (New-Id); name = 'Relay final'
     }
     $planNodes += @($nSendDue, $nPromptMissing, $nPromptMissingReply, $nChoicePrompt, $nRelayFinal)
-    $nRolloutSticky = Build-Sticky 'Doc Laufende' @(1980, -240) 'Laufende: eine Nachricht zur Zeit' 'Nach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine Karte, die dieser Lauf angelegt hat. Eine ältere kommt nie unter eine Antwort: Sie bleibt oben stehen, ihr Knopf gilt weiter. Nur wenn ein Berater schweigt (auf eine Nachricht oder nach einem Tipp), holt core.fn_next_chat_prompt seine wartende Karte; gibt es keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach.' 300 200
+    $nRolloutSticky = Build-Sticky 'Doc Laufende' @(1980, -240) 'Laufende: eine Nachricht zur Zeit' 'Nach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine Karte, die dieser Lauf angelegt hat. Eine ältere kommt nie unter eine Antwort: Sie bleibt oben stehen, ihr Knopf gilt weiter. Nur wenn ein Berater schweigt (auf eine Nachricht oder nach einem Tipp), holt core.fn_next_chat_prompt seine wartende Karte; gibt es keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach. Auch unter der Liste „Was ist offen?“ (Send open list) kommt keine Karte.' 300 200
     $planNodes += @($nRollout, $nRolloutSticky)
     $planY = $onbY + 400
     # general: ein Waechter-Treffer ohne Plan fuehrt zum Monitor-Agenten (plan:alert:general).
@@ -685,7 +685,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $promptNodes = @()
     $promptConns = [ordered]@{}
     $nPromptRoute = Build-If 'Prompt route?' @(-180, 1960) `
-        "={{ String($CQ.data || '').startsWith('q:') || (String($CQ.data || '').startsWith('plan:') && $RQ.then === 'next') }}" 'true' 'equals' 'boolean'
+        "={{ String($CQ.data || '').startsWith('q:') || (/^(plan|open):/.test(String($CQ.data || '')) && $RQ.then === 'next') }}" 'true' 'equals' 'boolean'
     $nPromptCard = Build-CallWorkflow 'Prompt card' @(40, 1960) (Resolve-Id 'core.sub_send_chat_prompt') 'core.sub_send_chat_prompt' ([ordered]@{
         chat_id         = "={{ String(($CQ.message || {}).chat.id) }}"
         replied         = 'false'
@@ -871,6 +871,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         # den Owner-only-Hinweis aus der DB-fn (core.fn_get_llm_cost_report), der Router gatet nicht selbst.
         @{ Left = "={{ ['/costs','/kosten'].includes((`$('Trigger normalize').item.json.message.text || '').trim().split(/\s+/)[0].toLowerCase()) }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 'costs' }
     )
+    . (Join-Path $PSScriptRoot 'orchestrator\open_list.ps1')   # „Was ist offen?“
+    $cmdCases += $openCase
     foreach ($cd in $CommandDispatchList) {
         $cmdCases += @{ Left = "={{ (`$('Trigger normalize').item.json.message.text || '').trim().split(/\s+/)[0].toLowerCase() === '$($cd.Command)' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = "cmd_$($cd.Package)_$($cd.CommandSlug)" }
     }
@@ -1504,7 +1506,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         $nClaimSeen, $nSeenDue, $nReactSeen,
         $nOpenThinking, $nCloseThinking, $nCloseThinkingVoice,
         $stOverview, $stIngress, $stSender, $stCallback, $stCommand, $stVoice, $stAgent, $stNoReply
-    ) + $agentCallNodes + $onbPkgNodes + $planNodes + $promptNodes + $handoffNodes + $netNodes + ($lr = New-OrchListRoute $tCb).Nodes + @($followupNodes) + $cmdPkgNodes + $mb.Nodes + $relayChain.Nodes + $relayCbChain.Nodes   # Route-Tool-Call-Nodes + Paket-Onboarding-/Paket-Command-Dispatch-Arme (build-time) + Relay-Ketten
+    ) + $agentCallNodes + $onbPkgNodes + $planNodes + $promptNodes + $handoffNodes + $netNodes + ($lr = New-OrchListRoute $tCb).Nodes + @($followupNodes) + $openNodes + $cmdPkgNodes + $mb.Nodes + $relayChain.Nodes + $relayCbChain.Nodes   # Route-Tool-Call-Nodes + Paket-Onboarding-/Paket-Command-Dispatch-Arme (build-time) + Relay-Ketten
 
     $conns = [ordered]@{
         'New Telegram message' = @{ main = @( ,@( E 'Private chat?' ) ) }
@@ -1735,7 +1737,6 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         'Close thinking lease' = @{ main = @( ,@( E 'LLM pause reply?' ) ) }
         'LLM pause reply?'      = @{ main = @( @( E 'Send LLM pause' ), @( E 'Handover check' ) ) }
         'Send LLM pause'        = @{ main = @( ,@( E 'Clear locks after pause' ) ) }
-        'Relay compose'        = @{ main = @( ,@( E 'Choice prompt' ) ) }
         'Choice prompt'        = @{ main = @( ,@( E 'Relay final' ) ) }
         'Relay final'          = @{ main = @( ,@( E 'Claim expression' ) ) }
         'Claim expression'     = @{ main = @( ,@( E 'Sticker due?' ) ) }
@@ -1792,7 +1793,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     # Command-router-Ausgaenge dynamisch (wie $onbSwitchOuts) — Fallback zuletzt (Build-Switch
     # fallbackOutput='extra' ist der letzte Ausgang; ein statisches Array wuerde bei einem
     # neuen Paket-Command den Fallback verschieben -> jeder normale Chat-Text liefe ins Leere).
-    # [0..6] Core-bespoke Handler, [7..N] je Paket-Command sein Run-Node, [N+1] Fallback -> Agent-Pipeline.
+    # [0..7] Core-bespoke Handler, [8..N] je Paket-Command sein Run-Node, [N+1] Fallback -> Agent-Pipeline.
     $cmdSwitchOuts = @()
     $cmdSwitchOuts += ,@( E 'Load capabilities' )                    # [0] help
     $cmdSwitchOuts += ,@( E 'Send onboarding menu' )                 # [1] /onboarding
@@ -1801,10 +1802,12 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     $cmdSwitchOuts += ,@( E 'Send reminders menu' )                  # [4] /reminders | /erinnerungen
     $cmdSwitchOuts += ,@( E 'Send persona picker' )                  # [5] /persona
     $cmdSwitchOuts += ,@( E 'Send cost report' )                     # [6] /costs | /kosten (KI-Kosten)
+    $cmdSwitchOuts += ,@( E 'Open list' )                            # [7] /open | /offen
     foreach ($cd in $CommandDispatchList) { $cmdSwitchOuts += ,@( E "Run command $($cd.CommandSlug)" ) }
     $cmdSwitchOuts += ,@( E 'Chat message normalization branch 1' )  # [N+1] Fallback zuletzt -> Agent
     $conns['Command router'] = @{ main = $cmdSwitchOuts }
     foreach ($k in $cmdPkgConns.Keys) { $conns[$k] = $cmdPkgConns[$k] }
+    foreach ($k in $openConns.Keys) { $conns[$k] = $openConns[$k] }
     foreach ($rc in @($relayChain, $relayCbChain)) { foreach ($k in $rc.Conns.Keys) { $conns[$k] = $rc.Conns[$k] } }
 
     Add-MarkTappedFixedArmEdge $nodes $conns

@@ -2,7 +2,7 @@
 # render_app_screenshots.ps1 -- erzeugt die Beispielbilder der Mini-App fuer die Doku-Site
 # (docs/site/static/img/app-uebersicht-{hell,dunkel}.png) aus der echten Seite packages/core/build/app/index.html mit
 # dem echten Renderer (Get-UiRenderLibJs) und den Texten aus dem Katalog (packages/core und packages/finance, locales/de.json).
-# Nach jeder sichtbaren Aenderung am Bildschirm Vermoegen neu laufen lassen.
+# Nach jeder sichtbaren Aenderung am Bildschirm Uebersicht neu laufen lassen.
 #
 # Die Seite (fetch-Stub mit dem erfundenen Datenmodell lib/app_preview_data.json, ohne Telegram-Skript) baut
 # scripts/dev/lib/app_preview.ps1 (geteilt mit serve_app_preview.ps1); die Startseite zeigt im Bild den Sollzustand

@@ -2702,7 +2702,7 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "messages": "={{ JSON.stringify((Array.isArray((($('Dispatch callback').item.json.result || {})).reply) ? (($('Dispatch callback').item.json.result || {})).reply : [(($('Dispatch callback').item.json.result || {})).reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String(($('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, buttons: m.buttons || [] }))) }}",
+            "messages": "={{ JSON.stringify((Array.isArray((($('Dispatch callback').item.json.result || {})).reply) ? (($('Dispatch callback').item.json.result || {})).reply : [(($('Dispatch callback').item.json.result || {})).reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String(($('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, parts: m.parts, buttons: m.buttons || [] }))) }}",
             "chat_id": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}"
           },
           "matchingColumns": [],
@@ -4312,6 +4312,30 @@
                 "conditions": [
                   {
                     "id": "6f1fe38c-b3ed-515d-b4ef-6790c843c97c",
+                    "leftValue": "={{ ['/open','/offen'].includes(String($('Trigger normalize').item.json.message.text || '').trim().split(/\\s+/)[0].toLowerCase()) || [\"was ist offen\",\"was ist noch offen\",\"was ist gerade offen\",\"was ist alles offen\",\"was wartet auf mich\",\"was wartet noch auf mich\",\"offene sachen\",\"offene punkte\",\"what is open\",\"what\\u0027s open\",\"what is still open\",\"what\\u0027s still open\",\"what is waiting for me\",\"what\\u0027s waiting for me\",\"open items\",\"확인할 일\",\"남은 일\",\"남은 일이 뭐야\",\"확인할 일이 있어\"].includes(String($('Trigger normalize').item.json.message.text || '').toLowerCase().replace(/[\\u2018\\u2019]/g, \"'\").replace(/[?!.\\s]+$/, '').replace(/\\s+/g, ' ').trim()) }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "boolean"
+                    },
+                    "rightValue": true
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                }
+              },
+              "outputKey": "open",
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "4f4fdd55-4d53-5dd8-8366-017eb11cae96",
                     "leftValue": "={{ ($('Trigger normalize').item.json.message.text || '').trim().split(/\\s+/)[0].toLowerCase() === '/notfall' }}",
                     "operator": {
                       "operation": "equals",
@@ -7436,7 +7460,7 @@
           "value": {
             "chat_id": "={{ String((($('Trigger normalize').first().json.message || ($('Trigger normalize').first().json.callback_query || {}).message || {}).chat || {}).id || '') }}",
             "footer_key": "",
-            "skip": "={{ String(($('Relay command notfall split').isExecuted && $('Relay command notfall split').first().json.open === true) || ($('Relay plan general split').isExecuted && $('Relay plan general split').first().json.open === true) || ($('Relay onboarding career split').isExecuted && $('Relay onboarding career split').first().json.open === true) || ($('Relay onboarding estate split').isExecuted && $('Relay onboarding estate split').first().json.open === true) || ($('Relay onboarding finance split').isExecuted && $('Relay onboarding finance split').first().json.open === true) || ($('Relay onboarding cb split').isExecuted && $('Relay onboarding cb split').first().json.open === true) || ($('Button handover reply').isExecuted && $('Button handover reply').first().json.open === true) || (($('Relay prompt handover send choice').isExecuted && (($('Relay prompt handover send choice').first().json) || {}).sent === true) || ($('Relay plan finance send choice').isExecuted && (($('Relay plan finance send choice').first().json) || {}).sent === true) || ($('Relay plan career send choice').isExecuted && (($('Relay plan career send choice').first().json) || {}).sent === true) || ($('Relay prompt career send choice').isExecuted && (($('Relay prompt career send choice').first().json) || {}).sent === true) || ($('Relay prompt estate send choice').isExecuted && (($('Relay prompt estate send choice').first().json) || {}).sent === true) || ($('Relay prompt finance send choice').isExecuted && (($('Relay prompt finance send choice').first().json) || {}).sent === true) || ($('Relay prompt finance entry send choice').isExecuted && (($('Relay prompt finance entry send choice').first().json) || {}).sent === true) || ($('Relay prompt handover choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt handover choices').first().json.text || ''))) || ($('Relay plan finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan finance choices').first().json.text || ''))) || ($('Relay plan career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan career choices').first().json.text || ''))) || ($('Relay prompt career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt career choices').first().json.text || ''))) || ($('Relay prompt estate choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt estate choices').first().json.text || ''))) || ($('Relay prompt finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance choices').first().json.text || ''))) || ($('Relay prompt finance entry choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance entry choices').first().json.text || '')))) || $('Reply prompt missing').isExecuted || ($('Relay compose').isExecuted && ($('Relay compose').first().json.react_only === true || $('Relay compose').first().json.silent === true || $('Relay compose').first().json.open === true || /[?？]\\s*$/.test(String($('Relay final').first().json.body || '')))) || ($('Send due prompt').isExecuted && ($('Send due prompt').first().json || {}).sent === true)) }}",
+            "skip": "={{ String(($('Relay command notfall split').isExecuted && $('Relay command notfall split').first().json.open === true) || ($('Relay plan general split').isExecuted && $('Relay plan general split').first().json.open === true) || ($('Relay onboarding career split').isExecuted && $('Relay onboarding career split').first().json.open === true) || ($('Relay onboarding estate split').isExecuted && $('Relay onboarding estate split').first().json.open === true) || ($('Relay onboarding finance split').isExecuted && $('Relay onboarding finance split').first().json.open === true) || ($('Relay onboarding cb split').isExecuted && $('Relay onboarding cb split').first().json.open === true) || ($('Button handover reply').isExecuted && $('Button handover reply').first().json.open === true) || (($('Relay prompt handover send choice').isExecuted && (($('Relay prompt handover send choice').first().json) || {}).sent === true) || ($('Relay plan finance send choice').isExecuted && (($('Relay plan finance send choice').first().json) || {}).sent === true) || ($('Relay plan career send choice').isExecuted && (($('Relay plan career send choice').first().json) || {}).sent === true) || ($('Relay prompt career send choice').isExecuted && (($('Relay prompt career send choice').first().json) || {}).sent === true) || ($('Relay prompt estate send choice').isExecuted && (($('Relay prompt estate send choice').first().json) || {}).sent === true) || ($('Relay prompt finance send choice').isExecuted && (($('Relay prompt finance send choice').first().json) || {}).sent === true) || ($('Relay prompt finance entry send choice').isExecuted && (($('Relay prompt finance entry send choice').first().json) || {}).sent === true) || ($('Relay prompt handover choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt handover choices').first().json.text || ''))) || ($('Relay plan finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan finance choices').first().json.text || ''))) || ($('Relay plan career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan career choices').first().json.text || ''))) || ($('Relay prompt career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt career choices').first().json.text || ''))) || ($('Relay prompt estate choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt estate choices').first().json.text || ''))) || ($('Relay prompt finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance choices').first().json.text || ''))) || ($('Relay prompt finance entry choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance entry choices').first().json.text || '')))) || $('Reply prompt missing').isExecuted || $('Send open list').isExecuted || ($('Relay compose').isExecuted && ($('Relay compose').first().json.react_only === true || $('Relay compose').first().json.silent === true || $('Relay compose').first().json.open === true || ($('Relay final').isExecuted && /[?？]\\s*$/.test(String($('Relay final').first().json.body || ''))))) || ($('Send due prompt').isExecuted && ($('Send due prompt').first().json || {}).sent === true)) }}",
             "agent": "={{ (() => { const R = $('Dispatch callback').isExecuted ? ($('Dispatch callback').first().json.result || {}) : {}; if (R.domain) return String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain)] || ''); return $('Relay compose').isExecuted ? String($('Relay compose').first().json.answer_agent || '') : String((R.continue || {}).agent || ''); })() }}",
             "run_started_at": "={{ String(($('Resolve sender').isExecuted ? $('Resolve sender').first().json.run_at : ($('Resolve callback sender').isExecuted ? $('Resolve callback sender').first().json.run_at : '')) || '') }}"
           },
@@ -7460,7 +7484,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Laufende: eine Nachricht zur Zeit**\n\nNach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine Karte, die dieser Lauf angelegt hat. Eine ältere kommt nie unter eine Antwort: Sie bleibt oben stehen, ihr Knopf gilt weiter. Nur wenn ein Berater schweigt (auf eine Nachricht oder nach einem Tipp), holt core.fn_next_chat_prompt seine wartende Karte; gibt es keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach.",
+        "content": "## DB-Automatik\n**Laufende: eine Nachricht zur Zeit**\n\nNach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine Karte, die dieser Lauf angelegt hat. Eine ältere kommt nie unter eine Antwort: Sie bleibt oben stehen, ihr Knopf gilt weiter. Nur wenn ein Berater schweigt (auf eine Nachricht oder nach einem Tipp), holt core.fn_next_chat_prompt seine wartende Karte; gibt es keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach. Auch unter der Liste „Was ist offen?“ (Send open list) kommt keine Karte.",
         "height": 300,
         "width": 200,
         "color": 4
@@ -8641,7 +8665,7 @@
           "conditions": [
             {
               "id": "38b9bea3-454f-5682-a2c4-73053803facb",
-              "leftValue": "={{ String(($('Trigger normalize').item.json.callback_query || {}).data || '').startsWith('q:') || (String(($('Trigger normalize').item.json.callback_query || {}).data || '').startsWith('plan:') && (($('Dispatch callback').item.json.result || {})).then === 'next') }}",
+              "leftValue": "={{ String(($('Trigger normalize').item.json.callback_query || {}).data || '').startsWith('q:') || (/^(plan|open):/.test(String(($('Trigger normalize').item.json.callback_query || {}).data || '')) && (($('Dispatch callback').item.json.result || {})).then === 'next') }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -11901,6 +11925,141 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1508fd99-853f-5452-8a6c-33731f5ffc6b",
+              "leftValue": "={{ $('Relay compose').first().json.tool_called !== true && /^[\\W_]*OPEN_ITEMS[\\W_]*$/m.test(String($('Relay compose').first().json.raw_output || '')) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1480,
+        160
+      ],
+      "id": "2f70d8a8-f223-5cc1-a0b2-d85a1c4a8512",
+      "name": "Open list asked?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT core.fn_open_items_message(($1::jsonb)->>'chat_id') AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Trigger normalize').first().json.message.chat.id) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        224,
+        1500
+      ],
+      "id": "153d50f0-2686-51b2-95e8-587444f4a3bf",
+      "name": "Open list",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "OXCkBEPjtixssZXK",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OXCkBEPjtixssZXK",
+          "cachedResultName": "core.sub_send_messages"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "messages": "={{ JSON.stringify([$json.r]) }}",
+            "chat_id": "={{ String($('Trigger normalize').first().json.message.chat.id) }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1500
+      ],
+      "id": "57ca514d-4779-59fc-8a7e-7c9f3ddcfbf3",
+      "name": "Send open list",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cc252e0c-6ad7-5472-bf49-fa30fb30d178",
+              "leftValue": "={{ $('Relay compose').isExecuted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        1500
+      ],
+      "id": "5e144c84-d908-5c77-8be6-6892dbdb7c71",
+      "name": "Open list by model?"
+    },
+    {
+      "parameters": {
+        "content": "## Ablauf\n**„Was ist offen?“: dieselbe Liste wie oben in der Übersicht**\n\nOpen list liest core.fn_open_items_message: was gerade auf diese Person wartet, höchstens drei Sachen mit je einem Knopf (open:<Schlüssel>, core.fn_handle_open_cb), der Rest hinter open:more. Es sind dieselben Einträge wie die Hinweise oben in der Übersicht-App. /open, /offen und die festen Sätze (core.open.phrases) kommen direkt vom Command router, ohne Sprachmodell. Bei jeder anderen Formulierung antwortet der Router mit der Zeile OPEN_ITEMS; Open list asked? fängt sie direkt hinter Relay compose ab, danach schließt der Lauf wie jede Antwort über Router memory signal ab.",
+        "height": 460,
+        "width": 300,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        224,
+        1680
+      ],
+      "id": "52602364-cc87-58ad-ae32-9f5ca75b320e",
+      "name": "Doc: Was ist offen"
+    },
+    {
+      "parameters": {
         "workflowId": {
           "__rl": true,
           "value": "vouYE8U4Nd3ivmtQ",
@@ -14024,17 +14183,6 @@
           {
             "index": 0,
             "node": "Clear locks after pause",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Relay compose": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Choice prompt",
             "type": "main"
           }
         ]
@@ -16820,6 +16968,13 @@
         [
           {
             "index": 0,
+            "node": "Open list",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
             "node": "Run command notfall",
             "type": "main"
           }
@@ -16900,6 +17055,69 @@
             "type": "main"
           }
         ]
+      ]
+    },
+    "Relay compose": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Open list asked?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open list asked?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Open list",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Choice prompt",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open list": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send open list",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send open list": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Open list by model?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open list by model?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Router memory signal",
+            "type": "main"
+          }
+        ],
+        []
       ]
     },
     "Send a text message split": {

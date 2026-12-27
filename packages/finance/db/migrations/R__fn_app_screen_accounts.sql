@@ -128,7 +128,9 @@ BEGIN
             v_banner := finance.fn_app_low_state_banner(v_ls, v_acc.name, v_sugg);
             IF v_banner IS NOT NULL THEN
                 v_banners := v_banners || jsonb_build_array(
-                    v_banner || jsonb_build_object('target', jsonb_build_object('screen', 'accounts', 'params', '{}'::jsonb)));
+                    v_banner || jsonb_build_object('target', jsonb_build_object('screen', 'accounts', 'params', '{}'::jsonb))
+                             -- dieselbe Sache nennt finance.fn_open_items als fehlenden Kontoauszug
+                             || CASE WHEN v_ls->>'verdict' = 'stale' THEN jsonb_build_object('subject', 'statement:' || v_acc.id) ELSE '{}'::jsonb END);
             END IF;
             CONTINUE;
         END IF;

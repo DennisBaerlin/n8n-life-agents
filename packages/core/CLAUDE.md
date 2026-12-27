@@ -41,7 +41,7 @@ Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, 
 
 ## Mini-App (`core.app_*`)
 
-- Sichtbarkeit nur in der Bildschirm-fn, Rollenfrage nur über `core.fn_app_sees_household`; `core.fn_app_screen` wirft nie (`test_fn_app_screen`). → `docs/reference/core.md` *Mini-App*.
+- Sichtbarkeit nur in der Bildschirm-fn (+ `<pkg>.fn_open_items`), Rollenfrage nur über `core.fn_app_sees_household`; `core.fn_app_screen` wirft nie (`test_fn_app_screen`). → `docs/reference/core.md` *Mini-App*.
 
 ## Backup/Restore
 

@@ -25,8 +25,9 @@
 --   CHECK schema-qualifiziert, nie Caller-Input.
 --   p: Request-Body als Text
 --   bot: echter Benutzername des Bots (core.fn_app_bot_username, sonst null) fuer die Chat-Nachricht der Zeilen „Das kannst du tun“.
---   RUECKGABE: {ok:true, ui, screens:[{screen, title, icon}], bot, first?:{screen, view}} | {ok:true, ui, view} | {ok, toast} (Aktion) |
---              core.fn_app_refusal(...); jede unerwartete Ausnahme -> core.fn_app_refusal('error') (Notnetz).
+--   banners neben screens nur, wenn die Person keinen Bildschirm hat (ein Kind ohne Konto kann trotzdem eine offene Sache haben).
+--   RUECKGABE: {ok:true, ui, screens:[{screen, title, icon}], bot, first?:{screen, view}, banners?} | {ok:true, ui, view} | {ok, toast} (Aktion) |
+--              core.fn_app_refusal(...); send einer Aktion (core.fn_app_action) nimmt der Workflow vor der Antwort weg; jede unerwartete Ausnahme -> core.fn_app_refusal('error') (Notnetz).
 --   Tests: tests/db/core/test_fn_app_screen.sql, tests/db/finance/test_fn_app_action.sql (Aktion)
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_app_screen(p text)
@@ -46,6 +47,7 @@ DECLARE
     v_res    jsonb;
     v_nav    jsonb;
     v_first  jsonb;
+    v_ban    jsonb;
     v_prev   record;
     v_home   boolean;
     v_amax   int;
@@ -54,6 +56,7 @@ DECLARE
                           'to', to_char(core.fn_today() + interval '9 months', 'YYYY-MM-DD')));
     v_shell  jsonb := to_jsonb(ARRAY['core.app.title', 'core.app.reload', 'core.app.ask_chat', 'core.app.gap', 'core.app.nothing', 'core.app.sum',
                                      'core.app.symbol_for', 'core.app.symbol_change', 'core.app.close',
+                                     'core.app.in_chat', 'core.app.more_one', 'core.app.more', 'core.open.toast_failed',
                                      'core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes',
                                      'core.fmt.no', 'core.fmt.removed']);
 BEGIN
@@ -126,11 +129,13 @@ BEGIN
                 v_first := NULL;
             END;
         END IF;
+        v_ban := CASE WHEN jsonb_array_length(v_nav->'screens') = 0 AND jsonb_array_length(v_nav->'banners') > 0 THEN v_nav->'banners' END;
         v_nav := v_nav->'screens';
         RETURN jsonb_build_object('ok', true, 'screens', v_nav, 'bot', core.fn_app_bot_username())
             || CASE WHEN v_first IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('first', v_first) END
+            || CASE WHEN v_ban IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('banners', v_ban) END
             || jsonb_build_object('ui', agent.fn_ui_texts_for(jsonb_build_object('chat_id', v_chat, 'keys', v_shell,
-                                                                                  'doc', jsonb_build_array(v_nav, v_first))) || v_short);
+                                                                                  'doc', jsonb_build_array(v_nav, v_first, v_ban))) || v_short);
     END IF;
 
     SELECT s.screen, s.package, s.handler_fn INTO v_reg FROM core.app_screens s WHERE s.screen = v_screen;

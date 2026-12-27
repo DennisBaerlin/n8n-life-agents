@@ -5,7 +5,8 @@
 #   * expect_keys    — die festen Teilstuecke des Katalog-Texts in der Empfaenger-Sprache stehen im Send, die deutschen
 #                      (>= 4 Zeichen) nicht (Owner ko); Kontrollfall owner_lang de prueft die Gegenrichtung.
 #   * expect_buttons — ein Knopf traegt genau den Katalog-Text.
-#   * expect_silent  — der Send traegt disable_notification (true) bzw. nicht (false).
+#   * expect_silent  — der Send traegt disable_notification (true) bzw. nicht (false); 'quiet_hours' = genau ausserhalb von
+#                      reminders_from/_until (Klasse standard klingelt nur dazwischen), sonst haengt der Fall an der Uhrzeit des Laufs.
 #   * llm_expect     — Crons mit Umformulier-/Extraktions-Modell: der Mock-LLM-Request enthaelt die festen Stuecke der
 #                      Keys (Grundtext in Empfaenger-Sprache) und die Sprachangabe '<code> (' (Mock antwortet 'done').
 #   * taps           — Bestaetigungs-Fragen: Tipp simulieren (Invoke-HitlResume), Folge-Frage/Ergebnis-Zeile pruefen.
@@ -71,6 +72,12 @@ $Recipient = @{ 'owner' = $OwnerUid; 'person:lena' = $LenaUid }
 . "$PSScriptRoot\..\lib\test_common.ps1"
 . "$PSScriptRoot\lib\card_case_checks.ps1"   # Set-TestCardRenderer
 function Invoke-Sql([string]$Sql) { Invoke-SqlViaTempFile -Container $Container -Sql $Sql -AsLines }
+# Ruhezeit jetzt? Stunde aus der Datenbank: ihre Zeitzone und die von n8n setzt provision.sh aus demselben TIMEZONE.
+function Test-QuietHour {
+    $r = "$(Invoke-Sql "SELECT extract(hour FROM now())::int NOT BETWEEN max(value::int) FILTER (WHERE key = 'reminders_from') AND max(value::int) FILTER (WHERE key = 'reminders_until') - 1 FROM core.config WHERE category = 'general';")".Trim()
+    if ($r -notin @('t', 'f')) { throw "Ruhezeit nicht lesbar: '$r'" }
+    $r -eq 't'
+}
 function Invoke-LifeagentsConfig([string[]]$CmdArgs) {
     $a = @('exec', '-e', 'LIFEAGENTS_HITL_CHAT_APPROVAL=true', $Container, 'lifeagents', 'config') + $CmdArgs
     $out = & docker @a 2>&1
@@ -233,6 +240,7 @@ try {
                 throw "Bild-Maler laesst sich nicht auf '$($c.card_renderer)' stellen"
             }
             Clear-MockRequestLogs -Container $Container
+            $quietAt = @(if ('quiet_hours' -eq $c.expect_silent) { Test-QuietHour })
             $ex = $null; $subMax = if ($subSendId) { Get-MaxExecId -WfId $subSendId -BridgeUrl $N8nUrl -ApiKey $ApiKey } else { 0 }
 
             if ($c.harness) {
@@ -304,7 +312,9 @@ try {
             }
             if ($null -ne $c.expect_silent) {
                 $silent = @($sends | Where-Object { [string]$_.body.disable_notification -ieq 'true' }).Count -gt 0
-                if ($silent -ne [bool]$c.expect_silent) { $errs += "disable_notification: erwartet $($c.expect_silent), gesendet $silent" }
+                # quiet_hours: vor dem Start und jetzt gelesen, damit ein Stundenwechsel dazwischen nicht rot macht
+                $okSilent = if ('quiet_hours' -eq $c.expect_silent) { @($quietAt) + (Test-QuietHour) } else { [bool]$c.expect_silent }
+                if ($silent -notin @($okSilent)) { $errs += "disable_notification: erwartet $($okSilent -join '/') ($($c.expect_silent)), gesendet $silent" }
             }
             if ($c.llm_expect) {
                 $tasks = (@(Get-MockLlmRequests -Container $Container) | ForEach-Object { [string]$_.task }) -join "`n"

@@ -98,6 +98,10 @@
     "remind_case_tasks": "today",
     "review_register": "standard"
   },
+  "messages_open": {
+    "remind_case_tasks": "open:case_tasks",
+    "review_register": "none: Vorschläge zum Vorsorge-Register, ohne Frist."
+  },
   "cron_labels": {
     "_comment": "Erinnerungs-Registry (Roter Faden Paket B, docs/package-contract.md §8): list = Haushalts-Erinnerung, der Owner schaltet sie in /reminders oder per Knopf an der Karte; mandatory = Pflicht-Erinnerung (gesetzliche Fristen im Ereignisfall), in /reminders nur angezeigt, nie schaltbar.",
     "list": ["review_register"],

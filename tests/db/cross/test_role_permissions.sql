@@ -1969,7 +1969,9 @@ BEGIN
     FOREACH v_fn IN ARRAY ARRAY['core.fn_app_screen(text)', 'core.fn_app_verify_init_data(text, timestamptz)',
                                 'core.fn_app_refusal(text, text)', 'core.fn_app_nav(text)',
                                 'core.fn_app_sees_household(text)', 'core.fn_app_action(text, text, text)',
-                                'core.fn_app_can_act(text, text)'] LOOP
+                                'core.fn_app_can_act(text, text)', 'core.fn_open_items(text, text)',
+                                'core.fn_open_items_message(text, int, text)', 'core.fn_handle_open_cb(jsonb)',
+                                'core.fn_chat_prompt_recall_id(bigint)'] LOOP
       IF has_function_privilege(v_role, v_fn, 'EXECUTE') THEN
         RAISE EXCEPTION 'FAIL [Mini-App: % darf % ausfuehren]', v_role, v_fn;
       END IF;

@@ -8,7 +8,7 @@
 #     abschaltbar und per /reminders schaltbar (c); Plumbing, Pflicht (cron_labels.mandatory) und Person-Notschalter
 #     (cron_labels.person, je Person rem:on|off) tragen keinen cron_on/cron_off-Knopf (nur Konsole bzw. rem:).
 # Zusaetzlich (g) Person-Reminder, (h) Default-Zeitplan im Erinnerungs-Fenster, (i) jeder Telegram-sendende Cron ist
-# registriert, (j) jede registrierte Erinnerung hat ihre Menue-Bezeichnung, (k) Tagesbudget, (l) Einteilung jeder Nachricht (Details an den Bloecken);
+# registriert, (j) jede registrierte Erinnerung hat ihre Menue-Bezeichnung, (k) Tagesbudget, (l) Einteilung jeder Nachricht und wo sie als offen steht (Details an den Bloecken);
 # dazu: jeder cron_enable-Key einmal deklariert mit Default true|false, Pflicht-Erinnerungen (cron_labels.mandatory) haben
 # einen cron_enable-Key, stehen in keiner anderen Ebene und tragen keinen Knopf.
 # Geprueft wird die Toggle-Oberflaeche (die gebauten Inline-Keyboard-Buttons), nicht der Cron-Node. Quelle der Keys und
@@ -313,7 +313,8 @@ foreach ($key in @($budgetWays.Keys)) { if ($budgetExempt.ContainsKey($key)) { F
 # Sende-Helfer, Resolve-MessageMark). reply = Antwort: nur an den Chat des Ausloesers und nie in einem Workflow, den ein Zeitplan-
 # oder Fehler-Ausloeser erreicht, auch ueber mehrere Ebenen. Sonst ein Schluessel aus einem Manifest-Block messages, und der Knoten
 # kann stumm senden. Dringend (now, today) ist nur, was in der geschuetzten Liste urgentMessages steht. Freie Zusaetze des
-# Sprachmodells sieht diese Pruefung nicht.
+# Sprachmodells sieht diese Pruefung nicht. Dazu messages_open (Regel 24): jede Nachricht nennt, wo sie steht, solange sie auf den Nutzer
+# wartet: open:<art> (der Schluessel kommt in <pkg>.fn_open_items vor), app:<bildschirm> (app_screens) oder none: <Grund>.
 $msgClass = @{}; $kindsOf = @{}
 $mfFiles = @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json')); if ($ExtraManifestDir) { $mfFiles += @(Get-ChildItem $ExtraManifestDir -Filter 'manifest.json') }
 foreach ($mf in $mfFiles) {
@@ -324,6 +325,20 @@ foreach ($mf in $mfFiles) {
         if ([string]$p.Value -notin 'now', 'today', 'standard', 'silent') { Fail "Nachricht '$($p.Name)' ($($mj.name)): Klasse '$($p.Value)' gibt es nicht (now, today, standard, silent)" }
         $msgClass[$p.Name] = [string]$p.Value
     } }
+    $openOf = @{}; if ($mj.messages_open) { foreach ($p in $mj.messages_open.PSObject.Properties) { if ($p.Name -ne '_comment') { $openOf[$p.Name] = [string]$p.Value } } }
+    $openSql = Join-Path $mf.DirectoryName 'db\migrations\R__fn_open_items.sql'
+    $openSrc = if (Test-Path $openSql) { [System.IO.File]::ReadAllText($openSql, $u8) -replace '(?m)^\s*--.*$', '' } else { '' }
+    $screens = @(if ($mj.app_screens) { $mj.app_screens.PSObject.Properties.Name })
+    foreach ($k in @(if ($mj.messages) { $mj.messages.PSObject.Properties.Name | Where-Object { $_ -ne '_comment' } })) {
+        if (-not $openOf.ContainsKey($k)) { Fail "Nachricht '$k' ($($mj.name)) sagt nicht, wo sie als offen steht (Manifest-Block messages_open: open:<art>, app:<bildschirm> oder none: <Grund>)"; continue }
+        if ($openOf[$k] -match '^none:') { if ($openOf[$k] -notmatch '^none: \S.{9,}$') { Fail "messages_open '$k' ($($mj.name)): none braucht einen Grund" }; continue }
+        foreach ($w in ($openOf[$k] -split ', ')) {
+            if ($w -match '^open:([a-z_]+)$') { if ($openSrc -notmatch "'$($Matches[1])(:'|')") { Fail "messages_open '$k' ($($mj.name)): $($mj.name).fn_open_items liefert keine Eintraege '$($Matches[1])'" } }
+            elseif ($w -match '^app:([a-z_]+)$') { if ($Matches[1] -notin $screens) { Fail "messages_open '$k' ($($mj.name)): Bildschirm '$($Matches[1])' gibt es nicht (app_screens)" } }
+            else { Fail "messages_open '$k' ($($mj.name)): '$w' ist keine Angabe (open:<art>, app:<bildschirm> oder none: <Grund>)" }
+        }
+    }
+    foreach ($k in $openOf.Keys) { if (-not $mj.messages.$k) { Fail "messages_open '$k' ($($mj.name)) ist keine Nachricht aus messages -> Eintrag entfernen" } }
     if ($mj.prompt_kinds) { foreach ($p in $mj.prompt_kinds.PSObject.Properties) { if ($p.Name -ne '_comment') { $kindsOf[$p.Name] = [string]$mj.name } } }
 }
 $urgentOk = Get-LintAllowMap 'cron_toggle_lint' 'urgentMessages'

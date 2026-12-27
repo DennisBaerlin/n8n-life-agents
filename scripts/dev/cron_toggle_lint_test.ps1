@@ -46,6 +46,12 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $mfDir 'manifest.json'), '{"name":"zz","messages":{"zz_urgent":"now","zz_badclass":"loud","zz_quietkind":"silent"},"prompt_kinds":{"zz_quietkind":{}}}', (New-Object System.Text.UTF8Encoding($false)))
     $out = (& (Get-Process -Id $PID).Path -NoProfile -File $lint -ExtraManifestDir $mfDir) -join ' '
     if ($LASTEXITCODE -eq 0 -or $out -notmatch 'zz_urgent' -or $out -notmatch 'zz_badclass' -or $out -notmatch 'zz_quietkind.*silent') { Write-Host "FAIL: Lint meldet dringend ohne Eintrag oder unbekannte Klasse nicht: $out" -ForegroundColor Red; exit 1 }
+    # messages_open: fehlende Angabe, unbekannte Art, unbekannter Bildschirm, none ohne Grund, Unsinn; eine gueltige Angabe bleibt ohne Meldung.
+    [System.IO.File]::WriteAllText((Join-Path $mfDir 'manifest.json'), '{"name":"zz","messages":{"zz_missing":"standard","zz_nokind":"standard","zz_noscreen":"standard","zz_noreason":"standard","zz_odd":"standard","zz_fine":"standard"},"app_screens":{"home":{}},"messages_open":{"zz_nokind":"open:nothing","zz_noscreen":"app:home, app:attic","zz_noreason":"none:","zz_odd":"chat","zz_fine":"app:home","zz_stale":"app:home"}}', (New-Object System.Text.UTF8Encoding($false)))
+    $out = (& (Get-Process -Id $PID).Path -NoProfile -File $lint -ExtraManifestDir $mfDir) -join ' '
+    foreach ($w in "'zz_missing' .zz. sagt nicht", "'zz_nokind'.*Eintraege 'nothing'", "'zz_noscreen'.*'attic'", "'zz_noreason'.*Grund", "'zz_odd'.*'chat' ist keine", "'zz_stale'.*keine Nachricht") {
+        if ($out -notmatch $w) { Write-Host "FAIL: messages_open, nicht gemeldet ($w): $out" -ForegroundColor Red; exit 1 } }
+    if ($out -match 'zz_fine') { Write-Host "FAIL: messages_open meldet eine gueltige Angabe: $out" -ForegroundColor Red; exit 1 }
     Write-Host 'PASS cron_toggle_lint_test' -ForegroundColor Green
     exit 0
 } finally { Remove-Item -Recurse -Force $dir }

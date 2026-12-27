@@ -29,7 +29,8 @@ $script:AppPreviewUtf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $script:AppPreviewShellKeys = @('core.app.title', 'core.app.reload', 'core.app.ask_chat', 'core.app.gap', 'core.app.nothing', 'core.app.sum',
                                 'core.app.symbol_for', 'core.app.symbol_change', 'core.app.close',
                                 'core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no', 'core.fmt.removed',
-                                'core.app.all_good', 'core.app.error.denied')
+                                'core.app.all_good', 'core.app.error.denied', 'core.app.in_chat', 'core.app.more_one', 'core.app.more',
+                                'core.open.toast_coming', 'core.open.toast_failed')
 
 function Get-AppPreviewDataText {
     [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'app_preview_data.json'), $script:AppPreviewUtf8NoBom)
@@ -123,7 +124,8 @@ function Get-AppPreviewPage {
              "  try { body = JSON.parse((opts && opts.body) || '{}'); } catch (e) { body = {}; }" +
              "  var home = D.screens[0].screen;" +
              "  var withBanners = function (s) { return Object.assign({}, D.views[s], { banners: s === home ? D.banners : [] }); };" +
-             "  if (typeof body.action === 'string') { var m = body.action.match(/^(acem:[0-9]+):(.+)$/), nm = '';" +
+             "  if (typeof body.action === 'string') { if (body.action.indexOf('open:') === 0) return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ ok: true, close: true, toast: (D.ui.t || {})['core.open.toast_coming'] || '' }); } });" +
+             "    var m = body.action.match(/^(acem:[0-9]+):(.+)$/), nm = '';" +
              "    if (m) JSON.stringify(D.views, function (k, v) { if (v && v.kind === 'account' && v.tap === m[1]) { v.symbol = m[2]; nm = v.name; } return v; });" +
              "    resp = m ? { ok: true, toast: m[2] + ' ' + nm } : { ok: false, code: 'malformed' };" +
              "    return Promise.resolve({ ok: true, json: function () { return Promise.resolve(resp); } }); }" +

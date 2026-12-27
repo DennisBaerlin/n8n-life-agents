@@ -58,7 +58,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (CASE WHEN ($1::jsonb)->>'send_next' IN ('true', 'text') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'replied', ($1::jsonb)->>'replied' = 'true', 'run_started_at', NULLIF(($1::jsonb)->>'run_started_at', ''), 'agent', NULLIF(($1::jsonb)->>'agent', ''), 'asked', ($1::jsonb)->>'asked' = 'true', 'text_only', ($1::jsonb)->>'send_next' = 'text')) ELSE jsonb_build_object('send', false) END)::text AS r;",
+        "query": "=SELECT (CASE WHEN ($1::jsonb)->>'send_next' IN ('true', 'text', 'notice') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'replied', ($1::jsonb)->>'replied' = 'true', 'run_started_at', NULLIF(($1::jsonb)->>'run_started_at', ''), 'agent', NULLIF(($1::jsonb)->>'agent', ''), 'asked', ($1::jsonb)->>'asked' = 'true', 'text_only', ($1::jsonb)->>'send_next' = 'text', 'notice', ($1::jsonb)->>'send_next' = 'notice')) ELSE jsonb_build_object('send', false) END)::text AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), replied: String($('Start').first().json.replied || ''), run_started_at: String($('Start').first().json.run_started_at || ''), send_next: String($('Start').first().json.send_next || ''), agent: String($('Start').first().json.agent || ''), asked: String($('Start').first().json.asked || '') }) }}"
         }

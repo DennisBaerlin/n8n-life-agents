@@ -4,8 +4,8 @@
 --   steht die offene Frage unten im Chat; Senden haengt am Orchestrator). Unter Advisory-Lock je Chat:
 --     1. Sweep: erledigte Zeilen (answered/superseded) des Chats, die aelter als 30 Tage sind, werden geloescht.
 --     2. Offene Zeile, die vor run_started_at gesendet wurde, und replied=true (der Lauf hat geantwortet):
---          Art mit on_reply supersede (core.prompt_kinds, z. B. choice) -> superseded (der Text war die Antwort; die Knoepfe
---          der alten Nachricht sind veraltet); Art mit on_reply resend -> sie bleibt oben stehen und tippbar. Unter einer Antwort steht
+--          Core-Art mit on_reply supersede (core.prompt_kinds, z. B. choice) -> superseded (der Text war die Antwort; die Knoepfe
+--          der alten Nachricht sind veraltet); Paket-Meldung -> tritt zurueck (Pause), bleibt aber oben tippbar; Core-Art mit on_reply resend -> sie bleibt oben stehen und tippbar. Unter einer Antwort steht
 --          nur, was zu ihr gehoert: nie eine aeltere Frage, auch nicht beim selben Berater. Ein Hinweis, der nicht mehr gilt, wird
 --          dabei zurueckgezogen (core.fn_advisor_hint_refresh).
 --          Hat ein anderer Agent geantwortet, macht ihr ganzes Gespraech Pause (core.fn_chat_prompt_pause), ebenso jedes andere, dessen
@@ -14,10 +14,12 @@
 --          angelegt, kommt seine wartende Frage neu (core.fn_chat_prompt_recall); [Weiter] und der Plan-Knopf rufen das direkt.
 --        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert, nach einer Antwort, die sie
 --        nicht angelegt hat, macht sie Pause; eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor
---        run_started_at angelegt wurde -> bei einer Paket-Art (core.prompt_kinds.package <> core) erneut geliefert (die Meldung
---        ging sonst verloren), bei einer Core-Art (choice) superseded (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter).
+--        run_started_at angelegt wurde -> bei einer Paket-Art (core.prompt_kinds.package <> core) Pause, bis ihr Zeitplan sie
+--        nachholt (core.fn_queue_package_prompt resume), bei einer Core-Art (choice) superseded (ihre Knoepfe hat niemand gesehen).
 --        Eine offene Karte tritt auch zurueck fuer eine Karte, die dieser Lauf angelegt hat (auch vom selben Agenten), und
---        nach core.fn_advisor_hot_since fuer eine Paket-Meldung.
+--        nach core.fn_advisor_hot_since fuer eine Paket-Meldung ihres Zeitplans.
+--     notice (nur der Zeitplan eines Pakets): sendet genau die wartende Paket-Meldung, nie etwas anderes. Eine Paket-Meldung geht sonst
+--        nur hinaus, wenn dieser Lauf sie selbst angelegt hat; nie unter eine andere Antwort, nie nach einem Tipp.
 --     3. Keine offene Zeile -> die erste faellige Zeile (core.fn_chat_prompt_due) des juengsten Stapels wird open und gesendet: ein
 --        neuer Vorschlag mitten in einem Stapel (Anmerkung zu einem Prüfpunkt) kommt zuerst, danach geht der alte Stapel weiter.
 --        Innerhalb eines Stapels ueberholt keine Karte eine fruehere. Ein Stapel, dessen Uebersicht mit pause beantwortet wurde, wartet,
@@ -36,7 +38,7 @@
 --   gerenderte Bildunterschrift) zum Neuzeichnen bzw. Unterschrift-Ersetzen.
 --   Eingabe p: {chat_id (Pflicht), run_started_at (timestamptz; fehlt -> jetzt), replied (bool), agent (optional: der Agent,
 --   der den Lauf beantwortet hat), asked (bool: die Antwort endet
---   mit einer Rueckfrage), text_only (bool)}.
+--   mit einer Rueckfrage), text_only (bool), notice (bool)}.
 --   Rueckgabe {ok:true, send:false, stale_message_ids, stale} | {ok:true, send:true, prompt_id, kind, resend, card, buttons,
 --   picture?, stale_message_ids, stale} (card/buttons/picture aus core.fn_render_prompt; picture nie bei text_only) |
 --   {ok:false, reason} bei ungueltiger chat_id. Nie RAISE.
@@ -52,7 +54,8 @@
 --       Hinweise); auch fuer den Kontext-Kopf des Beraters (waiting_card).
 --     core.fn_chat_prompt_recall(chat_id, agent) -> boolean: macht sie zur offenen, noch zu sendenden Frage und beendet eine Pause der
 --       Schlussprüfung; false = keine da.
---     core.fn_chat_prompt_due(row, replied, since) -> boolean: darf diese wartende Zeile jetzt hinaus?
+--     core.fn_chat_prompt_lost(row, since) -> boolean: ihr Senden hat Telegram nie bestaetigt und es laeuft auch nicht mehr.
+--     core.fn_chat_prompt_due(row, replied, since, notice) -> boolean: darf diese wartende Zeile jetzt hinaus?
 --     core.fn_chat_prompt_sent(p) -> {ok}: message_id, sent_at und payload.photo (als Foto gesendet, steuert spaeter den Weg
 --       Bildunterschrift statt Text) der offenen oder waehrend des Sendens zurueckgetretenen Zeile. Ohne message_id hat Telegram
 --       abgelehnt: ok false, nichts geschrieben.
@@ -137,7 +140,18 @@ END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_chat_prompt_recall(text, text) FROM public;
 
-CREATE OR REPLACE FUNCTION core.fn_chat_prompt_due(q agent.chat_prompts, p_replied boolean, p_since timestamptz)
+CREATE OR REPLACE FUNCTION core.fn_chat_prompt_lost(q agent.chat_prompts, p_since timestamptz)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    -- Abstand: ein haengender Telegram-Send (bis ~5 Min) eines noch laufenden Laufs gilt nicht als verloren
+    SELECT q.status IN ('open', 'queued') AND q.sent_at IS NULL AND q.created_at < p_since - interval '10 minutes';
+$$;
+REVOKE ALL ON FUNCTION core.fn_chat_prompt_lost(agent.chat_prompts, timestamptz) FROM public;
+
+DROP FUNCTION IF EXISTS core.fn_chat_prompt_due(agent.chat_prompts, boolean, timestamptz);
+CREATE OR REPLACE FUNCTION core.fn_chat_prompt_due(q agent.chat_prompts, p_replied boolean, p_since timestamptz, p_notice boolean)
 RETURNS boolean
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, pg_temp
@@ -145,12 +159,13 @@ AS $$
     SELECT CASE
         -- Meldungen und Antwort-Knoepfe stehen nach dem ersten Zeigen im Chat; ein zweites Mal kaemen sie doppelt
         WHEN k.on_reply = 'supersede' AND q.message_id IS NOT NULL THEN false
-        WHEN k.package <> 'core' THEN true
+        WHEN p_notice THEN k.package <> 'core'
+        WHEN k.package <> 'core' THEN q.created_at >= p_since AND NOT q.payload ? 'parked_at'
         WHEN q.message_id IS NULL AND q.created_at >= p_since THEN true
         ELSE NOT p_replied AND NOT q.payload ? 'parked_at' END
       FROM core.prompt_kinds k WHERE k.kind = q.kind;
 $$;
-REVOKE ALL ON FUNCTION core.fn_chat_prompt_due(agent.chat_prompts, boolean, timestamptz) FROM public;
+REVOKE ALL ON FUNCTION core.fn_chat_prompt_due(agent.chat_prompts, boolean, timestamptz, boolean) FROM public;
 
 CREATE OR REPLACE FUNCTION core.fn_next_chat_prompt(p jsonb)
 RETURNS jsonb
@@ -169,6 +184,8 @@ DECLARE
     v_r      jsonb;
     v_agent  text := NULLIF(btrim(COALESCE(p->>'agent', '')), '');
     v_supersede boolean;
+    v_pkg    boolean;   -- die offene Zeile ist eine Paket-Meldung
+    v_notice boolean := COALESCE(p->>'notice', '') = 'true';
     v_text   boolean := COALESCE(p->>'text_only', '') = 'true';
     v_asked  boolean := COALESCE(p->>'asked', '') = 'true';
     v_old    jsonb;     -- fruehere Nachricht der Zeile, wie sie im Chat steht (vor dem Auffrischen)
@@ -186,7 +203,11 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
 
     DELETE FROM agent.chat_prompts
-     WHERE chat_id = v_chat AND status IN ('answered', 'superseded') AND decided_at < now() - interval '30 days';
+     WHERE chat_id = v_chat AND (CASE WHEN status IN ('answered', 'superseded') THEN decided_at
+           -- eine nie beantwortete Paket-Meldung bleibt so lange tippbar wie eine erledigte Zeile aufgehoben wird
+           WHEN status = 'queued' AND payload ? 'parked_at'
+                AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = chat_prompts.kind AND k.package <> 'core')
+           THEN COALESCE(sent_at, created_at) END) < now() - interval '30 days';
 
     -- Pause: ein Lauf desselben Beraters nach dem Tipp nimmt das Plan-Gespraech wieder auf und gibt den Stapel frei
     IF v_agent IS NOT NULL THEN
@@ -198,7 +219,7 @@ BEGIN
     IF v_reply THEN
         UPDATE agent.chat_prompts c SET status = 'superseded', decided_at = clock_timestamp()
          WHERE c.chat_id = v_chat AND c.status = 'queued' AND (c.kind = 'choice' OR c.sent_at < v_since)
-           AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.on_reply = 'supersede');
+           AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package = 'core' AND k.on_reply = 'supersede');
     END IF;
     -- Wer antwortet, bestimmt, wessen Karten dran sind: jedes andere Berater-Gespraech macht Pause, auch wenn keine seiner Karten offen ist.
     -- Was dieser Lauf angelegt hat, kommt trotzdem (core.fn_chat_prompt_due).
@@ -218,26 +239,28 @@ BEGIN
     IF FOUND AND v_text THEN
         v_id := v_open.id;
     ELSIF FOUND THEN
-        v_supersede := COALESCE((SELECT k.on_reply = 'supersede' FROM core.prompt_kinds k WHERE k.kind = v_open.kind), false);
+        SELECT k.package = 'core' AND k.on_reply = 'supersede', k.package <> 'core' INTO v_supersede, v_pkg
+          FROM core.prompt_kinds k WHERE k.kind = v_open.kind;
         IF v_reply AND v_open.sent_at IS NOT NULL AND v_open.sent_at < v_since THEN
             IF v_supersede THEN
                 UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
+            ELSIF v_pkg THEN
+                PERFORM core.fn_chat_prompt_pause(v_open.id);
             ELSIF v_agent IS NOT NULL THEN
                 PERFORM core.fn_advisor_hint_refresh(v_open.id, 'check');
             END IF;
-        ELSIF v_open.sent_at IS NULL AND NOT v_supersede THEN
-            IF v_reply AND v_open.created_at < v_since THEN
+        ELSIF v_open.sent_at IS NULL AND NOT v_supersede AND NOT v_pkg THEN
+            IF v_notice OR v_reply AND v_open.created_at < v_since THEN
                 PERFORM core.fn_chat_prompt_pause(v_open.id);
             ELSE
                 v_id := v_open.id;
             END IF;
-        ELSIF v_open.sent_at IS NULL AND v_open.created_at < v_since - interval '10 minutes' THEN
+        ELSIF core.fn_chat_prompt_lost(v_open, v_since) THEN
             -- supersede-Art, deren Senden nie ankam: ohne diesen Zweig bliebe sie fuer immer offen und hielte die Schlange an.
-            -- 10 Minuten Abstand: ein haengender Telegram-Send (bis ~5 Min) eines noch laufenden Laufs gilt nicht als verloren.
-            -- Eine Paket-Meldung (price_up, account_short, recurring_group) geht jetzt hinaus statt verloren (ihr Merker ist gesetzt);
-            -- die Core-Antwort-Knoepfe (choice) sind dann veraltet und werden verworfen.
-            IF COALESCE((SELECT k.package FROM core.prompt_kinds k WHERE k.kind = v_open.kind), 'core') <> 'core' THEN
+            IF v_pkg AND v_notice THEN
                 v_id := v_open.id;
+            ELSIF v_pkg THEN
+                PERFORM core.fn_chat_prompt_pause(v_open.id);
             ELSE
                 UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
             END IF;
@@ -259,10 +282,10 @@ BEGIN
     IF v_id IS NULL AND NOT v_text THEN
         PERFORM core.fn_chat_prompt_pause(c.id) FROM agent.chat_prompts c
          WHERE c.chat_id = v_chat AND c.status = 'open' AND c.message_id IS NOT NULL
-           AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package = 'core' AND k.on_reply = 'resend')
+           AND (v_notice OR EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package = 'core' AND k.on_reply = 'resend'))
            AND EXISTS (SELECT 1 FROM agent.chat_prompts q JOIN core.prompt_kinds k ON k.kind = q.kind
-                        WHERE q.chat_id = v_chat AND q.status = 'queued' AND core.fn_chat_prompt_due(q, v_reply, v_since)
-                          AND CASE WHEN k.package <> 'core' THEN c.sent_at <= core.fn_advisor_hot_since()
+                        WHERE q.chat_id = v_chat AND q.status = 'queued' AND core.fn_chat_prompt_due(q, v_reply, v_since, v_notice)
+                          AND CASE WHEN v_notice THEN c.sent_at <= core.fn_advisor_hot_since()
                                    ELSE q.batch_id <> c.batch_id AND q.message_id IS NULL AND q.created_at >= v_since END);
     END IF;
 
@@ -271,7 +294,7 @@ BEGIN
             SELECT q.* INTO v_open
               FROM agent.chat_prompts q
              WHERE q.chat_id = v_chat AND q.status = 'queued'
-               AND core.fn_chat_prompt_due(q, v_reply, v_since)
+               AND core.fn_chat_prompt_due(q, v_reply, v_since, v_notice)
                AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts e
                                 WHERE e.batch_id = q.batch_id AND e.status = 'queued' AND (e.ord, e.id) < (q.ord, q.id))
                AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts o
@@ -288,7 +311,7 @@ BEGIN
             v_old := NULL;
             v_resend := false;
         END LOOP;
-        IF v_id IS NULL AND NOT v_asked THEN
+        IF v_id IS NULL AND NOT v_asked AND NOT v_notice THEN
             BEGIN
                 v_id := core.fn_advisor_hint_prompt(v_chat, CASE WHEN v_reply OR v_agent IS NOT NULL THEN v_agent
                     ELSE (SELECT c.agent FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'answered'

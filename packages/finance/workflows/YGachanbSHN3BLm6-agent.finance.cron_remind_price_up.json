@@ -135,7 +135,7 @@
             "chat_id": "={{ $json.chat_id }}",
             "replied": "false",
             "run_started_at": "",
-            "send_next": "true",
+            "send_next": "notice",
             "note_text": "",
             "choice_json": "",
             "agent": "",
@@ -177,7 +177,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Offene Frage: dieselbe Mechanik wie im Gespräch**\n\nSend prompt ruft core.sub_send_chat_prompt (core:send_chat_prompt) mit send_next, je Chat ein Lauf (Mode each). Knöpfe q:<id>:<key>; der Tipp läuft über core.fn_answer_chat_prompt an finance.fn_prompt_answer_price_up: [Ja, Betrag ändern] schreibt den neuen Betrag wie die Plan-Anpassung des Monats-Checks, [Nein, Betrag lassen] schreibt nichts (kein KI-Lauf). Ist der Chat beschäftigt, legt die Auswahl nichts an; eine einzelne offene Frage lässt die Meldung dahinter warten. Antwortet der Bot auf etwas anderes, verliert die Meldung ihre Knöpfe (on_reply supersede). Als Bild-Karte (card.picture, core.sub_send_chat_prompt) mit Knopf Als Text zeigen; Abschalten: Knopf am Bild (nur Owner) bzw. Fußzeile der Text-Fassung, /reminders, Schalter cron_enable.remind_price_up (Haushalt).",
+        "content": "## DB-Automatik\n**Offene Frage: dieselbe Mechanik wie im Gespräch**\n\nSend prompt ruft core.sub_send_chat_prompt (core:send_chat_prompt) mit send_next, je Chat ein Lauf (Mode each). Knöpfe q:<id>:<key>; der Tipp läuft über core.fn_answer_chat_prompt an finance.fn_prompt_answer_price_up: [Ja, Betrag ändern] schreibt den neuen Betrag wie die Plan-Anpassung des Monats-Checks, [Nein, Betrag lassen] schreibt nichts (kein KI-Lauf). Ist der Chat beschäftigt, legt die Auswahl nichts an; eine frische offene Frage zählt dazu, eine ältere macht Platz. Antwortet der Bot auf etwas anderes, bleibt die Meldung oben tippbar. Bestätigt Telegram das Senden nicht, holt der nächste Lauf sie nach. Als Bild-Karte (card.picture, core.sub_send_chat_prompt) mit Knopf Als Text zeigen; Abschalten: Knopf am Bild (nur Owner) bzw. Fußzeile der Text-Fassung, /reminders, Schalter cron_enable.remind_price_up (Haushalt).",
         "height": 300,
         "width": 420,
         "color": 4

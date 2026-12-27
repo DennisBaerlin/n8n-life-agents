@@ -214,7 +214,7 @@
             "chat_id": "={{ $json.chat_id }}",
             "replied": "false",
             "run_started_at": "",
-            "send_next": "true",
+            "send_next": "notice",
             "note_text": "",
             "choice_json": "",
             "agent": "",

@@ -8,7 +8,7 @@
 --   Antwort-Optionen, Knoepfe ueber extra_buttons); Bild und Loesungen-Thema folgen der Art.
 --   Rueckgabe {kind:'account_short', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture
 --   (finance.fn_account_short_picture), extra_buttons [Lösungen zeigen plan:ask:finance:<account_short|savings_funding>:<konto>,
---   Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key, account_id, label}};
+--   Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key, subject, account_id, label}};
 --   bei plan_gaps entfallen picture und account_id.
 --   Familie: finance.fn_account_short_values(p_o) — picture_values aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_review).
 --   Familie: finance.fn_account_short_picture(p_kind, p_v) — Bild-Spezifikation {template progress, data, caption} mit
@@ -151,7 +151,7 @@ BEGIN
                     jsonb_build_object('label_key', 'finance.advisor.btn_plan_resume', 'data', 'plan:finance'),
                     jsonb_build_object('label_key', 'core.advisor.btn_off', 'data', 'cron_off:drift_check'))),
             'options', '[]'::jsonb,
-            'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'label', 'plan gaps'));
+            'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'subject', p_alert->>'metric_key', 'label', 'plan gaps'));
     END IF;
     IF p_alert->>'kind' NOT IN ('account_coverage', 'savings_funding') OR jsonb_typeof(v_pv) IS DISTINCT FROM 'object'
        OR COALESCE(v_pv->>'account_id', '') !~ '^[0-9]{1,9}$' THEN
@@ -167,7 +167,7 @@ BEGIN
                     || ':' || (v_pv->>'account_id')),
                 jsonb_build_object('label_key', 'core.advisor.btn_off', 'data', 'cron_off:drift_check'))),
         'options', '[]'::jsonb,
-        'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'account_id', (v_pv->>'account_id')::int,
+        'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'subject', p_alert->>'metric_key', 'account_id', (v_pv->>'account_id')::int,
                                       'label', 'account short ' || (v_pv->>'account_id')));
 END;
 $$;

@@ -7,7 +7,8 @@
 # Knopf-Arm q: (note_text = Rueckfrage mit Eingabefeld, send_next = naechste Zeile des
 # Stapels ohne Modell-Lauf; die getippte Karte markiert core.sub_mark_tapped). Ausgang: { sent } (eine Karte oder Antwort mit Knoepfen ist rausgegangen).
 function Build-CoreSubSendChatPrompt {
-    # send_next: 'true' = faellige Frage senden, 'text' = die offene Frage ohne Bild erneut (Knopf Als Text zeigen, then:'text').
+    # send_next: 'true' = faellige Frage senden, 'text' = die offene Frage ohne Bild erneut (Knopf Als Text zeigen, then:'text'),
+    # 'notice' = der Zeitplan eines Pakets sendet seine wartende Meldung (und nichts anderes).
     $trig = Build-Trigger @('replied', 'run_started_at', 'send_next', 'note_text', 'choice_json', 'agent', 'asked') @(-1100, 0)
 
     # Read prompt und Build prompt lesen $('Start').first(): mehrere Eintraege in einem Lauf schickten die Frage des ersten Chats mehrfach
@@ -25,9 +26,9 @@ return $input.all();
     # core.fn_next_chat_prompt aendert den Zustand (queued -> open, Sweep) -> Schreib-Cred. Die Karte kommt aus core.fn_render_prompt
     # schon in der Sprache des Chats. Fehlt die fn oder scheitert sie -> onError continue: nichts gesendet, die Antwort davor kam.
     $read = Build-Pg 'Read prompt' @(-880, 0) `
-        ("=SELECT (CASE WHEN (`$1::jsonb)->>'send_next' IN ('true', 'text') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', " +
+        ("=SELECT (CASE WHEN (`$1::jsonb)->>'send_next' IN ('true', 'text', 'notice') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', " +
          "'replied', (`$1::jsonb)->>'replied' = 'true', 'run_started_at', NULLIF((`$1::jsonb)->>'run_started_at', ''), 'agent', NULLIF((`$1::jsonb)->>'agent', ''), " +
-         "'asked', (`$1::jsonb)->>'asked' = 'true', 'text_only', (`$1::jsonb)->>'send_next' = 'text')) ELSE jsonb_build_object('send', false) END)::text AS r;") `
+         "'asked', (`$1::jsonb)->>'asked' = 'true', 'text_only', (`$1::jsonb)->>'send_next' = 'text', 'notice', (`$1::jsonb)->>'send_next' = 'notice')) ELSE jsonb_build_object('send', false) END)::text AS r;") `
         ([ordered]@{
             chat_id        = "String(`$('Start').first().json.chat_id || '')"
             replied        = "String(`$('Start').first().json.replied || '')"

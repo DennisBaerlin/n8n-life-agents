@@ -3,7 +3,7 @@
 --   Quelle sind die Kontohinweise des Beraters (finance.fn_advisor_hints): ein Konto mit Auszug, das unter den Puffer faellt, oder jeder
 --   Hinweis der Klasse urgent. Ein veralteter Auszug zaehlt nicht. Je Lauf hoechstens eine Meldung, das frueheste Datum zuerst.
 --   Merker core.notification_state Quelle 'finance:account_short', je Konto beide Keys (account_coverage:<id>, savings_funding:<id>): einmal
---   je Lage und Konto, nach der Entwarnung wieder. Jeder Lauf verlaengert ihn um finance.account_short_quiet_days; ist die Erinnerung laenger abgeschaltet,
+--   je Lage und Konto, nach der Entwarnung wieder. Solange die Lage dringend ist, verlaengert ihn jeder Lauf um finance.account_short_quiet_days; ist die Erinnerung laenger abgeschaltet,
 --   verfaellt er, sonst schwiege er zu einer neuen Lage und mit ihm der Plan-Waechter (told_keys). Still nur, wenn der eigene Merker
 --   steht (auch aus der Antwort an den Owner nach dem Kontoauszug, finance.fn_apply_bank_statement) oder „spaeter“ gesagt wurde
 --   ('advisor_hint'): zur Kontowarnung gilt es fuer das ganze Konto, zur Sparplan-Sicht nur fuer sie (Dringenderes deckt Milderes ab). Den Merker des Plan-Waechters liest sie bewusst nicht: seine fruehe, milde Meldung darf die
@@ -71,11 +71,14 @@ BEGIN
       FROM jsonb_array_elements(v_all) e
      WHERE e->>'class' = 'urgent' OR (e->>'kind' = 'account_coverage' AND (e->>'has_history')::boolean);
 
-    -- Entwarnung: der Merker faellt, sobald die Lage aus den Daten verschwunden ist; sonst laeuft er neu an
+    -- Der Merker faellt, sobald die Lage aus den Daten verschwunden ist, und laeuft neu an, solange sie dringend ist. Ist sie nur
+    -- milder, laeuft er aus: Pendeln um die Grenze warnt nicht doppelt, eine spaetere dringende Lage schon
     SELECT array_agg(DISTINCT a.id) INTO v_told FROM finance.accounts a
      WHERE core.fn_notify_told(c_src, 'account_coverage:' || a.id) OR core.fn_notify_told(c_src, 'savings_funding:' || a.id);
     PERFORM core.fn_notify_resolve(c_src, x.kind || ':' || a.acc)
-       FROM unnest(v_told) AS a(acc) CROSS JOIN (VALUES ('account_coverage'), ('savings_funding')) AS x(kind);
+       FROM unnest(v_told) AS a(acc) CROSS JOIN (VALUES ('account_coverage'), ('savings_funding')) AS x(kind)
+      WHERE v_hits @> jsonb_build_array(jsonb_build_object('acc', a.acc))
+         OR NOT (v_all @> jsonb_build_array(jsonb_build_object('key', 'account_coverage:' || a.acc)) OR v_all @> jsonb_build_array(jsonb_build_object('key', 'savings_funding:' || a.acc)));
     PERFORM finance.fn_account_short_told(a.acc) FROM unnest(v_told) AS a(acc)
       WHERE v_hits @> jsonb_build_array(jsonb_build_object('acc', a.acc));
     PERFORM core.fn_notify_resolve('advisor_hint', 'finance:' || k.key)

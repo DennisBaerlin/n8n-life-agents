@@ -9,7 +9,7 @@
 --   savings_funding_low. Immer dahinter der Weg savings_funding_ask.
 --   latch_keys = [runs_out_on]: dieselbe Lage meldet sich einmal, jede neue Lage (anderes Datum) wieder.
 --   own_message: bald leer meldet finance.fn_account_short_due mit eigenem Schalter; told_keys: hat sie gewarnt, schweigt der
---   Waechter auch, wenn die Lage danach milder wird.
+--   Waechter, bis ihr Merker auslaeuft (finance.account_short_quiet_days nach dem letzten dringenden Tag).
 --   picture_values {account_id, account_label, currency, min, min_date, runs_out_on} fuer das Bild
 --   (fn_advisor_alert_prompt -> fn_account_short_picture('savings_funding', ...)); min = tiefster freier Stand.
 --   Eingabe: keine. Rueckgabe: jsonb-Array der Punkte (metric_key, kind, label, value, latch_keys, own_message, told_keys, picture_values, msg).

@@ -662,7 +662,7 @@ BEGIN
   PERFORM core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:o1', v_pkg), 'chat_id','111','chat_type','private'));
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', false,'agent',''));
   IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [S13 zweite Karte platzt nach fremdem Tipp herein]: %', r; END IF;
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', true,'agent','agent.finance_advisor','asked', true));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', true,'agent','agent.finance_advisor'));
   IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [S13 zweite Karte unter der Rueckfrage]: %', r; END IF;
   -- Tipp auf die alte erste Karte: misslingt er, bleibt sie tippbar; gelingt er, kommt sofort die zweite, auch wenn eine Meldung offen ist
   INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at)
@@ -803,7 +803,7 @@ BEGIN
   DELETE FROM agent.chat_prompts;
   INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, created_at)
   VALUES ('111','erika','agent.finance_advisor','t_scene_plan','open','{"lines":[{"kind":"text","text":"Plan-Karte"}]}','[{"key":"o1","label":"Gilt so"}]', v_t0 - interval '1 hour') RETURNING id INTO v_card;
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true,'agent','agent.finance_advisor','asked', true));
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true,'agent','agent.finance_advisor'));
   IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [S19 unter der Rueckfrage]: %', r; END IF;
   UPDATE agent.chat_prompts SET message_id = 8201, sent_at = v_t0 - interval '1 minute' WHERE id = v_card;
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', false,'agent','agent.finance_advisor'));

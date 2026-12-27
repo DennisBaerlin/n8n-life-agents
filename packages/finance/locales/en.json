@@ -1718,7 +1718,7 @@
   "finance.account_short.everyday_estimate": "This forecast includes about {per_month} of everyday spending a month, estimated from your bank statements.",
   "finance.account_short.everyday_account": "This forecast includes {per_month} of everyday spending a month, as you set it.",
   "finance.account_short.everyday_missing": "Your everyday spending is not part of this forecast yet, so it may get tighter.",
-  "finance.account_short.everyday_none": "Your bank statements show no everyday spending on this account, so none is included.",
+  "finance.account_short.everyday_none": "Your bank statements show no everyday spending on this account, so none is included; if there is some, add it.",
   "finance.account_short.with_everyday": "{main} {everyday}",
   "finance.account_short.btn_everyday": "Change everyday spending",
   "finance.account_short.btn_everyday_done": "Change requested",

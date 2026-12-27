@@ -211,7 +211,7 @@ END $$;
 
 -- (11) dasselbe Konto traegt Miete und Sparplan: zwei Hinweise, eine Meldung, auch im naechsten Lauf und beim Plan-Waechter
 DO $$
-DECLARE t date := core.fn_today(); v_d int; r jsonb; v_all jsonb;
+DECLARE t date := core.fn_today(); v_d int; r jsonb; v_all jsonb; v_days text;
 BEGIN
   UPDATE finance.accounts SET status = 'closed';
   PERFORM pg_temp.fresh();
@@ -255,6 +255,26 @@ BEGIN
   r := core.fn_advisor_review_evaluate('finance');
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'metric_key' = 'savings_funding:' || v_d) THEN
     RAISE EXCEPTION 'FAIL [11d dringend auch ueber den Plan-Waechter]: %', r->'alerts'; END IF;
+  -- (11e) die Lage pendelt um die Dringend-Grenze: gewarnt, milder, wieder dringend -> keine zweite Warnung
+  PERFORM pg_temp.fresh();
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [11e Aufbau]: %', r; END IF;
+  UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'x', decided_at = now() WHERE chat_id = '7611';
+  SELECT value INTO v_days FROM core.config WHERE key = 'handoff_urgent_days';
+  UPDATE core.config SET value = '1' WHERE key = 'handoff_urgent_days';
+  IF finance.fn_advisor_hints('finance') @> '[{"class":"urgent"}]'::jsonb OR NOT finance.fn_advisor_hints('finance') @> jsonb_build_array(jsonb_build_object('key', 'savings_funding:' || v_d)) THEN
+    RAISE EXCEPTION 'FAIL [11e Aufbau milder]: %', finance.fn_advisor_hints('finance'); END IF;
+  r := finance.fn_account_short_due();
+  UPDATE core.config SET value = v_days WHERE key = 'handoff_urgent_days';
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [11e zweite Warnung nach dem Pendeln]: %', r; END IF;
+  -- blieb sie laenger milde, ist der Merker abgelaufen: die naechste dringende Lage meldet sich
+  UPDATE core.config SET value = '1' WHERE key = 'handoff_urgent_days';
+  UPDATE core.notification_state SET expires_at = now() + interval '1 hour' WHERE source = 'finance:account_short';
+  r := finance.fn_account_short_due();
+  IF EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'finance:account_short' AND expires_at > now() + interval '1 hour') THEN
+    RAISE EXCEPTION 'FAIL [11e milde Lage verlaengert den Merker]'; END IF;
+  UPDATE core.config SET value = v_days WHERE key = 'handoff_urgent_days';
   RAISE NOTICE 'PASS [11 ein Konto, eine Meldung]';
 END $$;
 

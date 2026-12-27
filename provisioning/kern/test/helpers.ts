@@ -325,6 +325,8 @@ async function endProcess(child: ChildProcess): Promise<void> {
 
 // scenarios ergänzen die des Repos; bei mehreren Treffern gilt der längste match.
 // Datums-Platzhalter {{date:…}} löst die Attrappe des Modells auf; dieselbe Funktion hier, sonst passte ein Fall nicht zu seinem Szenario.
+// Die Attrappe nähme den UTC-Tag; zwischen Mitternacht hier und dort wäre das für die Datenbank gestern.
+process.env.MOCK_LLM_TODAY ??= new Date().toLocaleDateString('sv-SE', { timeZone: TIME_ZONE });
 export const { resolveDatePlaceholders } = createRequire(import.meta.url)(join(REPO, 'tests/mock_llm/server.js')) as { resolveDatePlaceholders<T>(v: T): T };
 
 // Die Attrappe von Telegram liefert ihre Dateien, wie sie liegen: Bank-Exporte mit Platzhaltern brauchen vorher echte Daten.

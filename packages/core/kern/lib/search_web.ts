@@ -2,7 +2,7 @@
 // packages/core/build/workflows/tools/web_search.ps1.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { ContentBlock, ModelReply, ReadContext } from '../../../../provisioning/kern/src/types.ts';
-import { answerText } from './model_answer.ts';
+import { answerText, lostSearch } from './model_answer.ts';
 import { modelId } from './model_id.ts';
 
 const SYSTEM = 'You are a web research assistant. Answer the query concisely based on web search. Find the primary source first (central bank, agency, exchange, issuer itself, statute, official calendar) and read value and date from its page content, not from a snippet. ALWAYS include the date of each source (publication or last-update date); tax rules and interest rates are year-dependent, so check year and scope (tax year vs filing year, single vs joint, announced vs effective date). If sources conflict, the primary one wins and you say so. If no current value can be read from a source or the source shows no date, say so instead of guessing. Cite at least 2 sources when possible. Answer in English.';
@@ -44,6 +44,11 @@ export async function searchWeb(ctx: Pick<ReadContext, 'model' | 'signal' | 'log
     const why = err instanceof KernError ? err.code : 'timeout';
     ctx.log('tool_error', { run_id: ctx.runId, tool: 'core:web_search', code: why });
     return unavailable(why);
+  }
+  const lost = lostSearch(reply);
+  if (lost) {
+    ctx.log('tool_error', { run_id: ctx.runId, tool: 'core:web_search', code: 'web_search_failed' });
+    return unavailable(lost);
   }
   const answer = answerText(reply);
   const sources = topSources(reply.content);

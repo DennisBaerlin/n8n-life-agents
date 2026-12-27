@@ -2,7 +2,7 @@
 // Test prüft, was später läuft. Zwilling von scripts/build/lib/monitor_helpers.ps1.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { CardLine, CardValue, CronContext, Json, JsonObject, ModelReply, ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
-import { answerText, stripFences } from './model_answer.ts';
+import { answerText, lostSearch, stripFences } from './model_answer.ts';
 import { packageKnowledge } from './manifests.ts';
 
 const SYSTEM = 'You retrieve exactly ONE metric value via web search. Respond with ONLY a single JSON object, no prose, no markdown fences: {"ok": true|false, "value": number|null, "unit": "unit exactly as requested in the query", "as_of": "date the value refers to (YYYY-MM-DD)", "source_url": "best source url", "reason": "only when ok=false"}. Rules: (1) Find the primary source first (central bank, agency, exchange, issuer itself, statute, official calendar) and read value and date from its page content, not from a snippet. If sources conflict, the primary one wins. If the page shows no date, set ok=false and say so in reason instead of inventing one. (2) as_of contains ONLY a date in the form YYYY-MM-DD, nothing else: the date the value refers to in the source, not today; for a time series read the newest row; if the source gives only a month, use the best day-level date it states (publication or announcement date); put every caveat into reason. as_of is never after today. (3) The value must be the one in force or observed as of today. A decision that is announced but takes effect after today is not the current value: report the value still in force, as_of = the date it took effect. (4) Prices: use the newest dated value you can read (a quote that shows its own timestamp, or the latest dated close), never an older close when a newer dated value is available; market values must be at most about a week old. (5) Never guess or compute. If no current value can be read from a source, or the instrument or series is discontinued, or the date is not yet published, set ok=false with a concrete reason. Check year and scope (tax year vs filing year, single vs joint, announced vs effective date). value is a plain number with dot decimal, no thousands separators, no units inside value.';
@@ -13,6 +13,8 @@ const failed = (reason: string): Observation => ({ ok: false, reason: reason.sli
 
 // Die Antwort darf Text um das JSON tragen: Es gilt der erste ausgeglichene Block.
 function readValue(reply: ModelReply): Observation {
+  const lost = lostSearch(reply);
+  if (lost) return failed(lost);
   const answer = answerText(reply);
   if (!answer.ok) return failed(answer.error);
   const text = stripFences(answer.text);

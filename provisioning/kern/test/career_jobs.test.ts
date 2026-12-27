@@ -29,7 +29,8 @@ type Replies = Record<Source, JsonObject>;
 const REPLIES: Replies = { bundesagentur: BOARDS.bundesagentur.reply, adzuna: BOARDS.adzuna.reply, jsearch: BOARDS.jsearch.reply };
 let calls: HttpRequest[] = [];
 // Antwort oder Fehler eines Falls; undefined = die Attrappe antwortet mit ihren Stellen.
-let answer: (source: Source, nth: number) => JsonObject | number | undefined;
+// Text = eine Seite statt JSON.
+let answer: (source: Source, nth: number) => JsonObject | string | number | null | undefined;
 const sourceOf = (req: HttpRequest): Source => (Object.keys(BOARDS) as Source[]).find((s) => BOARDS[s].host === new URL(req.url).host) ?? assert.fail(`fremde Adresse ${req.url}`);
 const called = () => calls.map(sourceOf);
 const board: HttpClient = { async request(req) {
@@ -37,7 +38,10 @@ const board: HttpClient = { async request(req) {
   const reply = answer(sourceOf(req), called().filter((s) => s === sourceOf(req)).length);
   if (reply === undefined) return boards.http.request(req);
   if (reply === 0) throw new KernError('http', 'http_timeout');
-  return { status: typeof reply === 'number' ? reply : 200, contentType: 'application/json', body: Buffer.alloc(0), json: <T>() => (typeof reply === 'number' ? {} : reply) as T };
+  return { status: typeof reply === 'number' ? reply : 200, contentType: 'application/json', body: Buffer.alloc(0), json: <T>() => {
+    if (typeof reply === 'string') throw new KernError('http', 'http_invalid_json');
+    return (typeof reply === 'number' ? {} : reply) as T;
+  } };
 } };
 
 // ---- Gebauter Ablauf ----------------------------------------------------------------------------------------------
@@ -113,6 +117,7 @@ test('Quellen: Adressen, Kopfzeilen und Stellen wie im gebauten Ablauf; bekannt 
       employment_filter: { ba_arbeitszeit: 'vz;tz', adzuna_param: 'full_time', jsearch_employment_types: 'FULLTIME,PARTTIME' }, sources_enabled: ON, known: { bundesagentur: ['bekannt', '3'], jsearch: ['kern-1'] } },
     { planning: { target_roles: [{ title: 'Töpfer/in' }], search_radius_km: '12' }, employment_filter: {}, sources_enabled: ON, known: {} },
     { planning: { target_roles: [{}], target_locations: ['Musterstadt'], search_radius_km: 0 }, employment_filter: null, sources_enabled: ON, known: {} },
+    { planning: { target_roles: [{ title: 'Töpfer/in' }], target_locations: ['Musterstadt'], search_radius_km: 300 }, employment_filter: {}, sources_enabled: ON, known: {} },
   ];
   for (const search of searches) {
     calls = [];
@@ -127,8 +132,11 @@ test('Quellen: Adressen, Kopfzeilen und Stellen wie im gebauten Ablauf; bekannt 
     assert.deepEqual(calls.map((c) => [c.url, c.headers, c.timeoutMs]), [
       [query.ba_url, headers('bundesagentur'), 15_000],
       [`${String(query.adzuna_url)}&app_id=${LIB_KEYS.adzunaId}&app_key=${LIB_KEYS.adzunaKey}`, undefined, 15_000],
-      [query.jsearch_url, { ...headers('jsearch'), 'x-rapidapi-key': LIB_KEYS.jsearchKey }, 15_000]]);
+      [query.jsearch_url, { ...headers('jsearch'), 'x-rapidapi-key': LIB_KEYS.jsearchKey }, 60_000]]);
   }
+  // Über 200 km lehnt die Bundesagentur die Anfrage ab, und ohne Reihenfolge kämen jeden Tag dieselben Stellen.
+  const [agency, adzuna, jsearch] = calls.map((c) => new URL(c.url));
+  assert.deepEqual([agency!.searchParams.get('umkreis'), agency!.searchParams.get('sort'), adzuna!.searchParams.get('distance'), jsearch!.pathname], ['200', 'veroeffdatum', '300', '/search-v2']);
 });
 
 test('Quellen: Ausfall, fehlender Schlüssel und Schalter kosten nur die eine Quelle, ein unlesbarer oder doppelter Eintrag nur sich', async () => {
@@ -292,6 +300,33 @@ test('Lehnt Telegram die Karte der ersten Person ab, bekommt die zweite ihre; de
   assert.equal((await matches()).length, 4);
 });
 
+test('Hat eine Börse ihre Antwort umgebaut, erfährt es der Owner einmal; keine Treffer und ein Ausfall sind kein Alarm', async () => {
+  await seeker('kern_lena');
+  await rated(scores(1, 1));
+  for (const [reply, wanted] of [
+    [{ maxErgebnisse: 3, stellenangebote: [{ refnr: 'a' }] }, 'job_answer_bundesagentur'], [{ ergebnisliste: [{ nummer: 'a' }, null] }, 'job_answer_bundesagentur'],
+    [{ maxErgebnisse: 0, page: 1 }, null], [{ ergebnisliste: [] }, null], [500, null], [429, null], [400, 'job_answer_bundesagentur'], ['<html>', 'job_answer_bundesagentur'], [null, 'job_answer_bundesagentur']] as const) {
+    answer = () => reply as never;
+    const { sent, code } = await bare.run(CRON);
+    assert.deepEqual([code ?? null, sent.map((s) => s.chat)], [wanted, wanted ? [String(OWNER)] : []], JSON.stringify(reply));
+  }
+});
+
+test('Eine abgelehnte Börse kostet weder die übrigen Börsen noch eine Person etwas; ein echter Fehler geht in der Meldung vor', async () => {
+  for (const person of Object.keys(TWO)) await seeker(person);
+  answer = (source) => ({ adzuna: 401, jsearch: { data: [] }, bundesagentur: { ergebnisliste: [{ referenznummer: 'a', stellenangebotsTitel: 'Töpferin' }] } })[source];
+  await rated(scores(4));
+  const first = await full.run(CRON);
+  assert.equal(first.code, 'job_answer_adzuna');
+  assert.equal(new Set(first.sent.filter((s) => s.buttons.length).map((s) => s.chat)).size, 2, 'beide Personen bekommen ihre Karte');
+  assert.deepEqual([...new Set(first.rows.filter((r) => r.event === 'tool_error').map((r) => r.fields.code))].sort(), ['job_answer_adzuna', 'job_answer_jsearch']);
+
+  await admin.many('DELETE FROM career.job_matches');
+  await rated(scores(4));
+  await m.tgSwitch('fail', { method: 'sendMessage', times: 1 });
+  assert.equal((await full.run(CRON)).code, 'tg_400');
+});
+
 test('Ist unklar, ob ein Treffer gespeichert ist, oder endet der Lauf beim Bewerten: nichts wird mehr geschrieben oder geschickt, auch nicht für die zweite Person', async () => {
   for (const person of Object.keys(TWO)) await seeker(person);
   let writes = 0;
@@ -347,12 +382,14 @@ test('Die Schlüssel der Börsen stehen in keinem Protokoll und in keinem Lauf-S
 test('Markt-Zahlen: Such-Paare, Adressen und Zahlen wie im gebauten Ablauf; ein Ausfall kostet nur sein Paar', async () => {
   await context('career_planning__kern_erika', { target_roles: [{ title: ' Töpfer/in & Glas ' }, { title: 'zweite' }], target_locations: ['Bad Musterstadt', 'zweiter'] });
   await context('career_planning__kern_lena', { target_roles: [{ title: 'Glaserin' }] });
+  await context('career_planning__kern_max', { target_roles: [{ title: 'Glaserin' }], target_locations: ['Remote'] });
   await context('career_planning__kern_kim', { target_roles: [{ title: 'Weberin' }], target_locations: ['Musterstadt'] });
   const asked: Record<'built' | 'kern', HttpRequest[]> = { built: [], kern: [] };
   const reply = (side: keyof typeof asked, req: HttpRequest): JsonObject => {
     asked[side].push(req);
     if (new URL(req.url).searchParams.get('was') === 'Weberin') throw new KernError('http', 'http_timeout');
-    return { maxErgebnisse: 42 };
+    // Kennt die Bundesagentur den Ort nicht, ist die Null keine Zahl.
+    return new URL(req.url).searchParams.get('wo') === 'Remote' ? { maxErgebnisse: 0, woOutput: { suchmodus: 'UNGUELTIG' } } : { maxErgebnisse: 42, woOutput: { suchmodus: 'UMKREISSUCHE' } };
   };
 
   const nodes = builtNodes('career', 'agent.career.cron_refresh_market_signals');
@@ -370,7 +407,7 @@ test('Markt-Zahlen: Such-Paare, Adressen und Zahlen wie im gebauten Ablauf; ein 
   const read = (list: HttpRequest[]) => sorted(list.map(({ url, headers, timeoutMs }) => { const { origin, pathname, searchParams } = new URL(url); return [origin + pathname, [...searchParams].sort(), headers, timeoutMs]; }));
   assert.deepEqual(read(asked.kern), read(asked.built));
   assert.deepEqual(sorted(written.signals as JsonObject[]), sorted(built.signals));
-  assert.deepEqual([asked.built.length, built.signals.map((s) => [s.primary, s.secondary, s.postings_count]).sort(), ran], [3, [['Glaserin', '', 42], ['Töpfer/in & Glas', 'Bad Musterstadt', 42]], { pairs: 3, upserted: 2 }]);
+  assert.deepEqual([asked.built.length, built.signals.map((s) => [s.primary, s.secondary, s.postings_count]).sort(), ran], [4, [['Glaserin', '', 42], ['Töpfer/in & Glas', 'Bad Musterstadt', 42]], { pairs: 4, upserted: 2 }]);
   // Gleich gelesen, verschieden geschrieben: das Leerzeichen.
   assert.deepEqual([asked.built, asked.kern].map((list) => list.flatMap(({ url }) => /Bad.*Musterstadt/.exec(url) ?? [])), [['Bad%20Musterstadt'], ['Bad+Musterstadt']]);
 });

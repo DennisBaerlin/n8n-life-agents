@@ -108,9 +108,13 @@ try {
     Invoke-Docker 'Anhalten des ausgelieferten Dienstes' @('stop', '-t', '40', "$project-kern") | Out-Null
     Invoke-Native docker @('rm', '-fv', $unit) | Out-Null
 
-    # Der Abgleich legt den Stand vom Hochfahren hin. Darüber kommt der Code dieses Arbeitsordners, sonst probierte man eine Korrektur nur scheinbar.
-    foreach ($dir in @('provisioning/kern/src') + @($packages | ForEach-Object { "packages/$_/kern" })) {
-        Invoke-Docker "Kopieren von $dir" @('cp', (Join-Path $RepoRoot $dir), "${master}:/kern/$(Split-Path $dir -Parent)".Replace('\', '/')) | Out-Null
+    # Der Abgleich legt den Stand vom Hochfahren hin. An seine Stelle kommt der dieses Arbeitsordners, sonst probierte man eine Korrektur nur
+    # scheinbar. Vorher leeren, sonst lebte ein entferntes Werkzeug weiter.
+    Invoke-Docker 'Leeren des alten Codes' @('exec', $master, 'sh', '-c', 'cd /kern && rm -rf provisioning/kern/src packages/*/kern packages/core/build/cards packages/core/build/stickers && mkdir -p packages/core/build/cards packages/core/build/stickers') | Out-Null
+    foreach ($path in @('provisioning/kern/src', 'provisioning/kern/package.json', 'packages/core/build/cards/emoji.txt') +
+        @(Get-ChildItem (Join-Path $RepoRoot 'packages/core/build/stickers/*.webp') | ForEach-Object { "packages/core/build/stickers/$($_.Name)" }) + @($packages | ForEach-Object { "packages/$_/kern", "packages/$_/manifest.json", "packages/$_/onboarding/sections.json" })) {
+        if (-not (Test-Path (Join-Path $RepoRoot $path))) { continue }
+        Invoke-Docker "Kopieren von $path" @('cp', (Join-Path $RepoRoot $path), "${master}:/kern/$(Split-Path $path -Parent)/".Replace('\', '/')) | Out-Null
     }
     Invoke-Sql ("UPDATE core.config SET value = '$($packages -join ',')' WHERE category = 'runtime' AND key = 'kern_packages';") | Out-Null
 

@@ -257,6 +257,7 @@ const SEARCHES: { [name: string]: ContentBlock[] } = {
   'leere Antwort mit Quellen': [found(hit('https://example.org/a'))],
   'leere Antwort ohne Quellen': [],
   'gescheiterte Suche (Fehler statt Liste)': [{ type: 'web_search_tool_result', content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' } }, cited('A')],
+  'zweite Suche gescheitert, die erste nicht': [found(hit('https://example.org/a')), { type: 'web_search_tool_result', content: { type: 'web_search_tool_result_error', error_code: 'unavailable' } }, cited('A')],
 };
 test('web_search: Ergebnis Zeichen für Zeichen wie der gebaute Ablauf, auch nach jedem Halt-Grund', async () => {
   const shape = built('agent.tool_web_search', 'Shape results');
@@ -264,6 +265,9 @@ test('web_search: Ergebnis Zeichen für Zeichen wie der gebaute Ablauf, auch nac
     assert.deepEqual((await search(() => reply(content, stop))).value, await shape({ content: content as unknown as Json, stop_reason: stop }), `${name} (${stop})`);
   }
   const results = async (name: string) => String((await search(() => reply(SEARCHES[name]!))).value.results);
+  // Ohne eine gelungene Suche käme die Antwort aus dem Gedächtnis des Modells.
+  assert.deepEqual((await search(() => reply(SEARCHES['gescheiterte Suche (Fehler statt Liste)']!))).value, notAvailable('web search failed: max_uses_exceeded'));
+  assert.ok((await results('zweite Suche gescheitert, die erste nicht')).includes('=== SOURCES ==='));
   assert.ok(!(await results('Treffer vor dem Text: kein Ausschnitt')).includes('Zitat'));
   assert.ok((await results('Text vor dem Treffer: mit Ausschnitt')).includes('"Zitat https://example.org/a"'));
   assert.equal((await results('mehr als fünf Quellen, doppelte zählen einmal')).match(/^\d\. /gm)?.length, 5);

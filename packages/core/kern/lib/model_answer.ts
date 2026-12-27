@@ -14,6 +14,13 @@ export function answerText(reply: ModelReply): { ok: true; text: string } | { ok
   return error === null ? { ok: true, text } : { ok: false, error, text };
 }
 
+// Fehlercode, wenn keine einzige Web-Suche gelang: Dann stammt die Antwort aus dem Gedächtnis des Modells. Eine leere Trefferliste ist gelungen.
+export function lostSearch(reply: ModelReply): string | null {
+  const results = reply.content.flatMap((b) => (b.type === 'web_search_tool_result' ? [b.content] : []));
+  if (!results.length || results.some(Array.isArray)) return null;
+  return `web search failed: ${(results[0] as { error_code?: string } | null)?.error_code ?? 'unknown'}`;
+}
+
 export function stripFences(text: string): string {
   return text.replace(/^\s*```[a-z]*\s*/i, '').replace(/\s*```\s*$/, '');
 }

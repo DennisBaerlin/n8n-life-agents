@@ -19,7 +19,7 @@ export function messageKind(m: TgMessage): MessageKind {
   if (m.photo?.length) return 'photo';
   if (m.document?.file_id) return 'document';
   // location steht auch an einem venue.
-  return m.video || m.video_note || m.location || m.contact ? 'unsupported' : 'none';
+  return m.video || m.video_note || m.location || m.contact || m.rich_message || m.checklist ? 'unsupported' : 'none';
 }
 
 // Der Dateiname selbst geht nie ans Modell, nur seine Endung.

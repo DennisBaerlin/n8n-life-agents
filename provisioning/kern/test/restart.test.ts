@@ -254,10 +254,13 @@ for (const [title, fn, done, runs, id] of [
 
 test('Stopp des Eingangs: Die begonnene Nachricht wird fertig, die nächste bleibt liegen und kommt nach dem Start dran', async () => {
   let stopped: Promise<void> | undefined;
-  // Der Stopp beginnt, wenn die Nachricht schon in Arbeit ist, ihr Lauf aber noch nicht.
+  // Der Stopp beginnt, wenn die erste Nachricht in Arbeit ist, ihr Lauf aber noch nicht, und die zweite schon abgeholt.
   const slow = faultyDb(db, (real) => ({ as: (role) => {
     const q = real.as(role);
-    return { ...q, fn: (name, p) => { if (name === 'agent.fn_ingress_context') stopped ??= k.stop(); return q.fn(name, p); } };
+    return { ...q, async fn(name, p) {
+      if (name === 'agent.fn_ingress_context' && !stopped) { await until(() => update(8202), 'zweite Nachricht abgeholt'); stopped ??= k.stop(); }
+      return q.fn(name, p);
+    } };
   } }));
   const k: KernUnderTest = await kern({ db: slow, mocks: m, ingress });
   const health = await until(async () => {

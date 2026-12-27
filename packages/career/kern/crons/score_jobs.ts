@@ -87,7 +87,7 @@ export function choose(scored: readonly { i: number; score: number | null }[], t
 export default defineCron({
   scheduleKey: 'score_jobs',
   enableKey: 'score_jobs',
-  // Je Person höchstens etwa 33 s Holen, 120 s Bewerten, dazu Speichern und Senden.
+  // Je Person höchstens gut zwei Minuten Holen, 120 s Bewerten, dazu Speichern und Senden.
   timeoutS: 1800,
   async run(ctx) {
     const persons = await ctx.db.as('host').many<Person>(PERSONS);
@@ -96,10 +96,12 @@ export default defineCron({
     const model = await modelId(ctx.db.as('host'), 'career', 'job_scorer');
     const keys = { adzunaId: ctx.secret('ADZUNA_APP_ID'), adzunaKey: ctx.secret('ADZUNA_APP_KEY'), jsearchKey: ctx.secret('JSEARCH_API_KEY') };
     let failure: unknown = null;
+    // Eine umgebaute Börse meldet erst, wenn sonst nichts scheiterte: Gemeldet wird nur ein Code je Lauf.
+    const rebuilt = new Set<string>();
     for (const p of persons) {
       try {
         if (!Array.isArray(p.planning?.target_roles) || !p.planning.target_roles.length) continue;
-        const postings = await fetchPostings(ctx, p, keys);
+        const postings = await fetchPostings({ http: ctx.http, signal: ctx.signal, rebuilt: (source) => { rebuilt.add(`job_answer_${source}`); } }, p, keys);
         if (!postings.length) continue;
         const scored = await rate(ctx, model, p, postings);
         const { shown, stretch } = choose(scored, Number(p.threshold), Number(p.max_per_run));
@@ -127,7 +129,9 @@ export default defineCron({
         failure ??= err;
       }
     }
+    for (const code of rebuilt) ctx.log('tool_error', { run_id: ctx.runId, tool: 'career:score_jobs', code });
     if (failure) throw failure;
+    for (const code of rebuilt) throw new KernError('run', code);
     return n;
   },
 });

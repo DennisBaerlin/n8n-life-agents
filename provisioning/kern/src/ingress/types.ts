@@ -12,7 +12,7 @@ export interface TgMessage {
   message_id: number; date?: number; chat?: { id: number; type: string }; from?: TgFrom; text?: string; caption?: string;
   photo?: { file_id: string; file_size?: number; width?: number }[]; document?: { file_id: string; file_name?: string };
   voice?: { file_id: string; mime_type?: string }; audio?: { file_id: string; mime_type?: string };
-  video?: unknown; video_note?: unknown; location?: unknown; contact?: unknown;
+  video?: unknown; video_note?: unknown; location?: unknown; contact?: unknown; rich_message?: unknown; checklist?: unknown;
   // Weitere Dateien eines Bündels; setzt die Datenbank beim Zusammenlegen, nicht Telegram.
   extra_files?: { file_id: string; type: 'photo' | 'document'; file_name?: string }[];
   reply_to_message?: { from?: TgFrom }; forward_origin?: unknown; forward_date?: number;

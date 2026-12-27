@@ -59,6 +59,7 @@ export const ALLOWED: readonly Allowed[] = [
     { at: `${at}/created/*/id`, reason: 'Fortlaufende Nummer; welche Tabelle gemeint ist, sagt nur die Art daneben' },
   ]),
   ...['false', false].map((value): Allowed => ({ at: 'telegram/*/body/disable_notification', pair: [value, undefined], reason: 'Mit Ton senden: n8n schreibt es dazu, der Kern lässt die Vorgabe weg' })),
+  { at: 'telegram/*/body/disable_web_page_preview', pair: [undefined, true], reason: 'Karte nach dem Tipp: n8n klappt die Vorschau eines Links auf, der Kern nicht' },
   { at: 'telegram/*/body/doc_name', pair: ['liste.png', 'card.png'], reason: 'Dateiname der Bild-Karte, bei einem Foto nicht zu sehen' },
   { at: 'telegram/*', added: /\\n\\n[^\\]+: agent\.\w+\\n[^\\]+: other \(<Kennung/, reason: 'Alarm an den Owner, wenn der Anbieter eine Anfrage ablehnt: n8n schickt ihn auch, nur nicht bei Läufen über den Test-Eingang' },
   { at: 'returned/*/error', pair: ['Bad request - please check your parameters', 'other'], reason: 'Derselbe Fehler des Anbieters: n8n nennt seine Überschrift, der Kern den Code; der Nutzer liest output' },

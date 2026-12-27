@@ -42,6 +42,8 @@ test('Art der Nachricht, in fester Reihenfolge', () => {
     return kind;
   });
   assert.deepEqual(kinds, [...Array(4).fill('unsupported'), ...Array(4).fill('none')]);
+  // Neuere Arten mit Text darin, etwa die weitergeleitete Antwort eines anderen Bots. n8n schweigt dazu.
+  assert.deepEqual(['rich_message', 'checklist'].map((key) => messageKind(msg({ [key]: {} }))), ['unsupported', 'unsupported']);
 });
 
 test('Auftrag für Dateien: Unterschrift oder fester Satz, je Datei ein Marker, nie der Dateiname', () => {

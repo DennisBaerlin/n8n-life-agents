@@ -20,8 +20,10 @@ export default defineCron({
       const query = new URLSearchParams({ size: '1', page: '1', was: role, ...(loc ? { wo: loc } : {}) });
       try {
         const reply = await ctx.http.request({ url: `${URL_BASE}?${query}`, headers: { 'X-API-Key': 'jobboerse-jobsuche' }, timeoutMs: 15_000 });
-        const count = Number(reply.json<{ maxErgebnisse?: number }>().maxErgebnisse ?? NaN);
-        if (reply.status === 200 && Number.isInteger(count) && count >= 0) {
+        const { maxErgebnisse, woOutput } = reply.json<{ maxErgebnisse?: number; woOutput?: { suchmodus?: string } }>();
+        const count = Number(maxErgebnisse ?? NaN);
+        // Einen Ort, den die Bundesagentur nicht kennt („Remote“), beantwortet sie mit null Treffern.
+        if (reply.status === 200 && woOutput?.suchmodus !== 'UNGUELTIG' && Number.isInteger(count) && count >= 0) {
           signals.push({ kind: 'postings', primary: role, secondary: loc, postings_count: count, raw: { maxErgebnisse: count } });
         }
       } catch { /* ein Paar ohne Antwort fehlt diese Woche; die anderen zählen */ }

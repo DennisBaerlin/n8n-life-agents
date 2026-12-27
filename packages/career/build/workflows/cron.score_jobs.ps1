@@ -37,7 +37,7 @@ function Build-CronScoreJobs {
 
     # --- Person-Enumeration: eine Zeile je Person mit aktivem career_planning. Je Person die per-Quelle
     #     Enable-Flags (sources_enabled, Default true wenn Key fehlt) + der source-partitionierte
-    #     known-Set (known = {source: [external_id, …]}) -> jede Quelle dedupt gegen ihre eigenen known-ids (BA-refnr /
+    #     known-Set (known = {source: [external_id, …]}) -> jede Quelle dedupt gegen ihre eigenen known-ids (BA-referenznummer /
     #     Adzuna-id / JSearch-job_id sind verschiedene Schluesselraeume; ein source-blinder known-Set unterdrueckte
     #     sonst faelschlich einen echten Treffer einer anderen Quelle). threshold/max_per_run runtime aus core.config.
     $enumerate = Build-Pg 'Enumerate persons' @(-1120, 0) @'
@@ -104,9 +104,9 @@ const enc = encodeURIComponent;
 const ef = $json.employment_filter || {};
 
 // Bundesagentur (keyless; X-API-Key oeffentliche Konstante am Node)
-const baP = ['size=25', 'page=1'];
+const baP = ['size=50', 'page=1', 'sort=veroeffdatum'];
 if (was) baP.push('was=' + enc(was));
-if (wo) { baP.push('wo=' + enc(wo)); baP.push('umkreis=' + umkreis); }
+if (wo) { baP.push('wo=' + enc(wo)); baP.push('umkreis=' + Math.min(umkreis, 200)); } // ueber 200 km lehnt die BA die Anfrage ab
 if (ef.ba_arbeitszeit) baP.push('arbeitszeit=' + enc(ef.ba_arbeitszeit));
 const ba_url = 'https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs?' + baP.join('&');
 
@@ -119,9 +119,9 @@ const adzuna_url = 'https://api.adzuna.com/v1/api/jobs/de/search/1?' + adzP.join
 
 // JSearch (Google-for-Jobs; x-rapidapi-key aus der httpHeaderAuth-Cred, Host-Header am Node). Ort in die Query.
 const jsQuery = (was || 'Job') + (wo ? (' in ' + wo + ', Germany') : ', Germany');
-const jsP = ['query=' + enc(jsQuery), 'country=de', 'language=de', 'page=1', 'num_pages=1', 'date_posted=week'];
+const jsP = ['query=' + enc(jsQuery), 'country=de', 'language=de', 'num_pages=1', 'date_posted=week'];
 if (ef.jsearch_employment_types) jsP.push('employment_types=' + enc(ef.jsearch_employment_types));
-const jsearch_url = 'https://jsearch.p.rapidapi.com/search?' + jsP.join('&');
+const jsearch_url = 'https://jsearch.p.rapidapi.com/search-v2?' + jsP.join('&');
 
 return [{ json: { ba_url, adzuna_url, jsearch_url,
   profile: $json.profile || '', profile_skills: $json.profile_skills || [], preferences: $json.preferences || '', planning: plan,
@@ -176,7 +176,7 @@ return [{ json: { ba_url, adzuna_url, jsearch_url,
             genericAuthType = 'httpHeaderAuth'
             sendHeaders = $true
             headerParameters = [ordered]@{ parameters = @( [ordered]@{ name = 'x-rapidapi-host'; value = 'jsearch.p.rapidapi.com' } ) }
-            options = [ordered]@{ timeout = 15000; response = [ordered]@{ response = [ordered]@{ responseFormat = 'json' } } }
+            options = [ordered]@{ timeout = 60000; response = [ordered]@{ response = [ordered]@{ responseFormat = 'json' } } }
         }
         type = 'n8n-nodes-base.httpRequest'; typeVersion = 4.4; position = @(-240, 160)
         id = (New-Id); name = 'Fetch JSearch'
@@ -189,7 +189,7 @@ return [{ json: { ba_url, adzuna_url, jsearch_url,
     #     killt die anderen nicht) + defensive Shape-Pruefung -> normalisierte Posting-Form
     #     {source, board, external_id, title, employer, location, url, raw}. url verbatim aus dem Quell-Link
     #     (Adzuna redirect_url, JSearch job_apply_link — Aggregator-ToS + tote Self-URL vermeiden; BA konstruiert
-    #     jobdetail/<refnr>). board: jsearch=job_publisher (immer), sonst NULL by design. Dedup je Quelle gegen ihren
+    #     jobdetail/<referenznummer>, Schraegstrich doppelt verschluesselt: nur so nimmt ihn die Seite). board: jsearch=job_publisher (immer), sonst NULL by design. Dedup je Quelle gegen ihren
     #     eigenen known-Set. sources_enabled: eine disabled Quelle wird ignoriert. Danach ephemerer Per-Run-Index i.
     $normalizeJs = @'
 const bq = $('Build query').first().json;
@@ -242,7 +242,7 @@ if (enabled.adzuna !== false) {
 if (enabled.jsearch !== false) {
   try {
     const resp = fetchJson('Fetch JSearch');
-    const list = (resp && Array.isArray(resp.data)) ? resp.data : [];
+    const list = (resp && resp.data && Array.isArray(resp.data.jobs)) ? resp.data.jobs : [];
     const kn = knownSet('jsearch');
     for (const j of list) {
       const eid = (j && j.job_id != null) ? String(j.job_id) : null;
@@ -389,7 +389,7 @@ return scored.map(p => ({ json: {
 
     $stSources = Build-Sticky 'Multi-Source: 3 Quellen -> EIN Digest' @(-240, -320) `
         'Bundesagentur (keyless) + Adzuna (StepStone/DE) + JSearch (LinkedIn) -> Normalize postings führt zusammen und dedupt je Quelle' `
-        'Drei feste Quell-Nodes (linear, jeder onError=continue+retry). Adzuna = httpCustomAuth (app_id/app_key als qs aus der Cred); JSearch = httpHeaderAuth (x-rapidapi-key aus der Cred, x-rapidapi-host am Node). Fehlt ein Key -> Cred-Fehler -> onError -> Quelle still übersprungen (BA läuft immer). Normalize: je Quelle EIGENER try/catch (eine kaputte Quelle killt die anderen NICHT); Dedup gegen den SOURCE-PARTITIONIERTEN known-Set (BA-refnr / Adzuna-id / JSearch-job_id = verschiedene Schlüsselräume -> ein source-blinder Set unterdrückte fälschlich echte Treffer). url je Quelle VERBATIM aus dem gelieferten Link (Adzuna redirect_url, JSearch job_apply_link — Aggregator-ToS; BA konstruiert jobdetail/<refnr>). board: NUR jsearch (job_publisher, IMMER); adzuna legt KEIN Board offen (NULL by design), BA/forwarded NULL. Per-Quelle abschaltbar via core.config career.job_source_<src> (Konsole; die Fetch läuft weiter, das Ergebnis wird in Normalize ignoriert — Quota-Skip-der-Call ist vertagt).' 380 640
+        'Drei feste Quell-Nodes (linear, jeder onError=continue+retry). Adzuna = httpCustomAuth (app_id/app_key als qs aus der Cred); JSearch = httpHeaderAuth (x-rapidapi-key aus der Cred, x-rapidapi-host am Node). Fehlt ein Key -> Cred-Fehler -> onError -> Quelle still übersprungen (BA läuft immer). Normalize: je Quelle EIGENER try/catch (eine kaputte Quelle killt die anderen NICHT); Dedup gegen den SOURCE-PARTITIONIERTEN known-Set (BA-referenznummer / Adzuna-id / JSearch-job_id = verschiedene Schlüsselräume -> ein source-blinder Set unterdrückte fälschlich echte Treffer). url je Quelle VERBATIM aus dem gelieferten Link (Adzuna redirect_url, JSearch job_apply_link — Aggregator-ToS; BA konstruiert jobdetail/<referenznummer>). board: NUR jsearch (job_publisher, IMMER); adzuna legt KEIN Board offen (NULL by design), BA/forwarded NULL. Per-Quelle abschaltbar via core.config career.job_source_<src> (Konsole; die Fetch läuft weiter, das Ergebnis wird in Normalize ignoriert — Quota-Skip-der-Call ist vertagt).' 380 640
 
     $stCap = Build-Sticky 'Cap = Karten-Drossel GLOBAL (kein Datenverlust)' @(640, -300) `
         'Apply scores: ALLE gescort + recorded; surface drosselt nur die Sends (Top max_per_run + 1 Serendipity über ALLE Quellen)' `

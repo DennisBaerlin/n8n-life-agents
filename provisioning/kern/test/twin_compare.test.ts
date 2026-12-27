@@ -239,6 +239,7 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['Fett als Sternchen zu sehen', (r, l) => { said(l, '*Titel* da', 'Markdown'); said(r, '*Titel* da'); }, ['telegram/10/body/text']],
   ['anderes Ziel eines Links', (r, l) => { said(l, '[Seite](https://example.org/a)', 'Markdown'); said(r, '<a href="https://example.org/b">Seite</a>', 'HTML'); }, ['telegram/10/body/text']],
   ['Vorschau der Links nur auf einer Seite aus', (r, l) => { said(l, 'x'); said(r, 'x'); edit(l, 'telegram/10/body', (v) => ({ ...v, disable_web_page_preview: true })); }, ['telegram/10/body/disable_web_page_preview']],
+  ['Karte nach dem Tipp ohne Vorschau der Links nur im Kern', (r, l) => { said(N8N(l), 'x', 'HTML', 'editMessageText'); said(r, 'x', 'HTML', 'editMessageText'); edit(r, 'telegram/10/body', (v) => ({ ...v, disable_web_page_preview: true })); }, []],
   ['Karte nach dem Tipp: n8n zeigt Schutzzeichen', (r, l) => { said(N8N(l), 'Titel: a\\_b', 'HTML', 'editMessageText'); said(r, 'Titel: a_b', 'HTML', 'editMessageText'); }, []],
   ['Karte nach dem Tipp: der Kern zeigt Schutzzeichen', (r, l) => { said(N8N(l), 'Titel: a_b', 'HTML', 'editMessageText'); said(r, 'Titel: a\\_b', 'HTML', 'editMessageText'); }, ['telegram/10/body/text']],
   ['Schutzzeichen von n8n in einer neuen Nachricht', (r, l) => { said(N8N(l), 'a\\_b', 'HTML'); said(r, 'a_b', 'HTML'); }, ['telegram/10/body/text']],

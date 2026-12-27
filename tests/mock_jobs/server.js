@@ -25,9 +25,9 @@ const BOARDS = {
     { id: 'kern-1', title: 'Keramik *Studio* [Teilzeit]', company: { display_name: 'Muster & Co' }, location: { display_name: 'Musterstadt, Beispielland' }, redirect_url: 'https://example.org/a?x=1&y=2',
       created: '2026-12-02T08:00:00Z', salary_min: 0, salary_max: 41000.5, category: { label: 'Handwerk' } },
     { id: 'bekannt', title: 'In dieser Quelle neu' }, { id: 5, title: ' ' }, { id: 6 }] } },
-  jsearch: { host: 'jsearch.p.rapidapi.com', path: '/search', keys: ['x-rapidapi-key'], reply: { data: [
+  jsearch: { host: 'jsearch.p.rapidapi.com', path: '/search-v2', keys: ['x-rapidapi-key'], reply: { data: { cursor: null, jobs: [
     { job_id: 'kern_j1', job_publisher: 'Beispiel-Börse', job_title: 'Ton_Meisterin', employer_name: 'Muster AG', job_city: 'Musterstadt', job_country: 'DE', job_apply_link: 'https://example.org/j_1',
-      job_posted_at: '2026-12-03', job_is_remote: false, job_employment_type: 'FULLTIME' }, { job_id: 'kern_j2' }] } },
+      job_posted_at: '2026-12-03', job_is_remote: false, job_employment_type: 'FULLTIME' }, { job_id: 'kern_j2' }] } } },
 };
 const SECRET_PARAMS = BOARDS.adzuna.keys;
 const failing = {};

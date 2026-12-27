@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { webValue } from '../../../packages/core/kern/lib/monitor_value.ts';
 import { KernError } from '../src/types.ts';
-import type { JsonObject, ModelReply, ModelRequest } from '../src/types.ts';
+import type { ContentBlock, JsonObject, ModelReply, ModelRequest } from '../src/types.ts';
 import { cronBench, runCode } from './cron_bench.ts';
 import type { CronBench } from './cron_bench.ts';
 import { CHILD, hang, mocks, OWNER, ownModel, text } from './helpers.ts';
@@ -49,6 +49,7 @@ function web(reply: ModelReply | Error) {
   const asked: ModelRequest[] = [];
   return { asked, model: { close: async () => {}, async create(req: ModelRequest) { asked.push(req); if (reply instanceof Error) throw reply; return reply; } } };
 }
+const LOST: ContentBlock = { type: 'web_search_tool_result', content: { type: 'web_search_tool_result_error', error_code: 'unavailable' } };
 const OTHER_UNIT = { ...FOUND, unit: 'EUR/t' };
 const PROMPT = 'What is the current example price in USD per tonne?';
 
@@ -68,10 +69,12 @@ test('Web-Wert: Auftrag und Auswertung wie in n8n; ein Ausfall des Modells oder 
   };
   const found = JSON.stringify(FOUND);
   for (const reply of [said(found), said(`Text davor \`{\`} ${found}`), said(`Hier: ${found} und danach {`), said(`\`\`\`json\n${found}\n\`\`\``), said('kein JSON'), said('{"ok": true, "value": 1'), said('{ok: true}'),
-    said('{"ok": false, "reason": "no date"}'), said('{"ok": false}'), said('{"ok": true, "value": "4,5"}'), said('{"ok": true, "value": 0}'), said(' '), said(found, 'max_tokens'), said(found, 'refusal'), said(found, 'pause_turn')]) {
+    said('{"ok": false, "reason": "no date"}'), said('{"ok": false}'), said('{"ok": true, "value": "4,5"}'), said('{"ok": true, "value": 0}'), said(' '), said(found, 'max_tokens'), said(found, 'refusal'), said(found, 'pause_turn'),
+    { ...said(found), content: [LOST, ...said(found).content] }, { ...said(found), content: [LOST, { type: 'web_search_tool_result', content: [] } as ContentBlock, ...said(found).content] }]) {
     const [want] = runCode(nodes, 'Shape probe observation', [{ content: reply.content, stop_reason: reply.stop } as unknown as JsonObject]);
     assert.deepEqual(await value(reply), want!.probe, JSON.stringify(reply.content));
   }
+  assert.deepEqual(await value({ ...said(found), content: [LOST, ...said(found).content] }), { ok: false, reason: 'web search failed: unavailable' });
   assert.deepEqual(await value(new KernError('model', 'overloaded')), { ok: false, reason: 'overloaded' });
   const run = new AbortController();
   const stopping = { close: async () => {}, create: (req: ModelRequest) => { setTimeout(() => { run.abort(new KernError('run', 'stopped')); }, 20); return hang(req); } };

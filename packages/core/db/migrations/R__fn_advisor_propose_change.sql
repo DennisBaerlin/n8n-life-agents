@@ -79,8 +79,7 @@ BEGIN
             'reason', 'a topic card still waits for the user: write nothing, the next step follows after the tap');
     END IF;
 
-    v_args := agent.fn_advisor_change_params((SELECT ap.id FROM agent.advisor_plans ap WHERE ap.domain = v_domain AND ap.status = 'draft'
-                                                 AND (ap.person_id IS NULL OR ap.person_id = v_pid) ORDER BY ap.person_id NULLS LAST LIMIT 1), p);
+    v_args := agent.fn_advisor_change_params((agent.fn_advisor_own_draft(v_domain, v_chat)->>'plan_id')::int, p);
     v_dry := core.fn_dry_run('agent.fn_advisor_publish_plan(jsonb)'::regprocedure, v_args);
     IF (v_dry->>'ok')::boolean IS NOT TRUE THEN
         RETURN v_dry;
@@ -157,8 +156,9 @@ BEGIN
     INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, plan_id, status, card, options, payload)
     VALUES (v_chat, v_pid, v_agent, 'plan_change', v_plan.id, 'queued', jsonb_build_object('lines', v_lines),
             '[{"key":"apply","label_key":"core.prompt.button.apply"},{"key":"note","label_key":"core.prompt.button.change_more"},{"key":"discard","label_key":"core.prompt.button.discard"}]'::jsonb,
-            -- Pruefstichtag: liegt die Frage ueber den Tag einer neuen Erinnerung hinaus, gilt das Ja trotzdem (erinnert wird dann sofort)
-            jsonb_build_object('domain', v_domain, 'params', (v_args - 'chat_id') || jsonb_build_object('reminders_checked_on', v_dry->'effective'->>'reminders_checked_on'),
+            -- effective: liegt die Frage ueber den Tag einer neuen Erinnerung hinaus oder hat sich ein bewusst gelassener Punkt erledigt,
+            -- gilt das Ja trotzdem (erinnert wird dann sofort)
+            jsonb_build_object('domain', v_domain, 'params', (v_args - 'chat_id') || COALESCE(v_dry->'effective', '{}'::jsonb),
                                'draft_key', md5(v_plan.interview_state::text),
                                'label', 'does the plan change apply: ' || CASE WHEN v_n > 0 THEN v_chg->>'text' ELSE COALESCE(v_tasks->0->'params'->>'text', v_lines->1->>'text') END))
     RETURNING id INTO v_id;
@@ -267,7 +267,8 @@ BEGIN
         RETURN jsonb_build_object('ok', true, 'then', 'next');
     ELSIF v_key = 'back' THEN
         INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, plan_id, status, card, options, payload)
-        SELECT c.chat_id, c.person_id, c.agent, c.kind, c.plan_id, 'queued', c.card, c.options, c.payload
+        SELECT c.chat_id, c.person_id, c.agent, c.kind, c.plan_id, 'queued', c.card, c.options,
+               c.payload - 'parked_at' - 'photo' - 'text_shown_at' || jsonb_build_object('asked_from', v_id)
           FROM agent.chat_prompts c WHERE c.id = (v_row.payload->>'asked_from')::bigint;
         RETURN jsonb_build_object('ok', true, 'then', 'next');
     ELSIF v_key = 'discard_yes' THEN

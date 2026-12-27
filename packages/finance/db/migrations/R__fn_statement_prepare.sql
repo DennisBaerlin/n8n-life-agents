@@ -1440,9 +1440,9 @@ BEGIN
                          'params', jsonb_build_object('names', string_agg(i.name, ', ' ORDER BY i.name))))
                      FROM finance.active_insurances i WHERE i.recurring_payment_id IS NULL
                      HAVING count(*) > 0), '[]'::jsonb);
-    -- Beginnt die Datei zu spaet, nennt schon die Warnung den Betrag
+    -- Beginnt die Datei zu spaet, nennt schon die Warnung die Luecke; was darueber hinaus offen ist, steht eigens da
     v_card := finance.fn_statement_card_focus(v_card, jsonb_build_object('currency', v_acct.currency, 'matched', v_to_book, 'trades', v_trades,
-        'rest', round(v_lump, 2), 'on_the_way', round(v_on_way, 2), 'open', CASE WHEN v_starts_late THEN 0 ELSE round(v_open_diff, 2) END,
+        'rest', round(v_lump, 2), 'on_the_way', round(v_on_way, 2), 'open', round(v_open_diff - CASE WHEN v_starts_late THEN v_export_gap ELSE 0 END, 2),
         'balance', CASE WHEN v_file AND NOT v_printed_file THEN core.fn_ui_money(v_owner, v_acct.currency) ELSE core.fn_ui_tpl('finance.tpl.statement_balance_on', jsonb_build_object('amount', core.fn_ui_money(v_close, v_acct.currency), 'date', core.fn_ui_date(v_pe))) END));
 
     v_fp := md5(regexp_replace(jsonb_build_object('a', v_acct.id, 'c', v_cut, 'd', v_drift, 's', v_s_end, 'l', v_lump,   -- *label faellt vor dem Hash weg: neues Zeichen = gleiche Lage

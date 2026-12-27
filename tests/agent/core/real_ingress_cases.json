@@ -743,7 +743,7 @@
     "hitl_pending": { "expired": false },
     "expected_node": "Reply card open",
     "expected_not_node": "Orchestrator agent",
-    "expect_texts": ["Hab ich mir gemerkt"],
+    "expect_texts": ["ich habe es mir aber gemerkt"],
     "notes": "Eigenschaft: Text zur eigenen offenen Karte startet keinen zweiten Lauf ohne die Kartenrunde. Card open check (agent.fn_get_hitl_pending_state) -> Card open? -> Stash card note merkt den Text (agent.fn_stash_hitl_note, stored = Anzahl Zeilen) -> Reply card open sagt in Absender-Sprache zu, dass er gemerkt ist (core.orch.card_note_saved); ohne gemerkten Text (Befehl, fremde Karte) kaeme core.orch.card_open."
   },
   {

@@ -155,6 +155,8 @@ function Get-UiTextMessagesProblem([string]$Messages, $Changes, [string[]]$Repor
         $m = [regex]::Match($b.Value, '<!-- texte: (.*?) -->')
         if ($m.Success) { $shown += @($m.Groups[1].Value -split '[,\s]+' | Where-Object { $_ }) }
         if ($b.Value -notmatch '(?m)^Vorher: \S') { return "$name ohne Zeile 'Vorher: <was davor geschah>'" }
+        $body = ($b.Value -replace '(?m)^## .*$', '' -replace '<!--.*?-->', '' -replace '(?m)^Vorher: .*$', '').Trim()
+        if (-not $body) { return "$name ohne Text der Nachricht" }
         if ($b.Value -match '\{[a-z_]+\}') { return "$name zeigt den Platzhalter $($Matches[0]) statt eines Beispielwerts" }
         if (@($ReportLines | Where-Object { $_ -match "^\W*$name\W*:\s*\S" }).Count -eq 0) { return "bericht.md ohne Zeile '${name}: <was der Leser ohne Projektwissen verstanden hat>'" }
     }

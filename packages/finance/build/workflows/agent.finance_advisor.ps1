@@ -205,7 +205,7 @@ function Build-AgentFinanceAdvisor {
     $hasHandoff = [bool](@($AdvisorPlanStepList | Where-Object { $_.Domain -eq 'finance' -and $_.HandoffAgent }).Count)
     # Themen-Karte und Schlusspruefung: gemeinsamer Baustein der Plan-Berater (offene Frage, gespeichert erst beim Tipp).
     $syncFields = @(
-        ,@('check_findings', 'Only for a small change (progress phase change): what comparing it with the rest of the plan brought, same shape as in tool_publish_plan; [] when nothing contradicts', 'string', '')
+        ,@('check_findings', 'Only for a small change (progress phase change): what comparing it with the rest of the plan brought, same shape as in tool_publish_plan; [] when nothing contradicts. A deferred one stays until you send its text as resolved', 'string', '')
         ,@('reminders', 'Only for a small change: the dated reminders the changed topics bring, same shape as in tool_publish_plan; [] when none. Agreed ones stay', 'string', '')
         ,@('declined', 'Only for a small change: as in tool_publish_plan', 'string', '')
         ,@('retire', 'Only for a small change: as in tool_publish_plan', 'string', '')

@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_next_chat_prompt(p) — welche offene Frage der Orchestrator jetzt senden soll (WRITE: Status, Sweep)
---   Der Orchestrator ruft sie am Ende jedes Laufs eines Privatchats und im Knopf-Arm nach then:'next' (die offene Frage
---   steht immer unten im Chat; Senden haengt am Orchestrator). Unter Advisory-Lock je Chat:
+--   Der Orchestrator ruft sie am Ende jedes Laufs eines Privatchats und im Knopf-Arm nach then:'next' (im eigenen Gespraech
+--   steht die offene Frage unten im Chat; Senden haengt am Orchestrator). Unter Advisory-Lock je Chat:
 --     1. Sweep: erledigte Zeilen (answered/superseded) des Chats, die aelter als 30 Tage sind, werden geloescht.
 --     2. Offene Zeile, die vor run_started_at gesendet wurde, und replied=true (der Lauf hat geantwortet):
 --          Art mit on_reply supersede (core.prompt_kinds, z. B. choice) -> superseded (der Text war die Antwort; die Knoepfe
@@ -10,8 +10,10 @@
 --          Ohne agent (Router antwortet selbst, Befehl) bleibt sie offen stehen, nichts wird gesendet.
 --          Hat ein anderer Agent geantwortet, ist die Zeile geparkt (payload.parked_at): sie bleibt im Chat stehen, ihr Tipp gilt
 --          weiter (core.fn_answer_chat_prompt), sie zieht keine Antworten an sich (core.fn_advisor_pins) und kommt erst wieder
---          nach unten, wenn ihr Agent antwortet. Wartet eine Paket-Frage, tritt eine geparkte Zeile dafuer in die Schlange zurueck.
---        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert;
+--          nach unten, wenn ihr Agent antwortet. Wartet eine Paket-Frage oder eine Karte des Agenten, um den es gerade geht, tritt
+--          sie dafuer in die Schlange zurueck. Antwort-Knoepfe (choice), die einer anderen Karte wichen, erledigt die naechste Antwort.
+--        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert, nach der Antwort eines
+--        anderen Agenten erst mit dem naechsten Lauf des eigenen (bis dahin queued, sie haelt nichts auf);
 --        eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor run_started_at angelegt wurde -> bei einer
 --        Paket-Art (core.prompt_kinds.package <> core) erneut geliefert (die Meldung ging sonst verloren), bei einer Core-Art
 --        (choice) superseded (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter). Sonst bleibt sie stehen: nichts zu senden.
@@ -87,6 +89,10 @@ BEGIN
            AND NOT o.payload ? 'resumed_at' AND o.agent = v_agent AND o.decided_at < v_since;
     END IF;
 
+    IF v_reply THEN
+        UPDATE agent.chat_prompts c SET status = 'superseded', decided_at = clock_timestamp()
+         WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.kind = 'choice';
+    END IF;
     SELECT * INTO v_open FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open' FOR UPDATE;
     IF FOUND AND v_text THEN
         v_id := v_open.id;
@@ -105,7 +111,7 @@ BEGIN
                 v_resend := true;
             END IF;
         ELSIF v_open.sent_at IS NULL AND NOT v_supersede AND v_reply AND v_open.agent IS DISTINCT FROM v_agent THEN
-            NULL;   -- nie angekommen, aber gerade geht es um etwas anderes: der naechste Lauf ihres Agenten liefert sie
+            UPDATE agent.chat_prompts SET status = 'queued' WHERE id = v_open.id;
         ELSIF v_open.sent_at IS NULL AND NOT v_supersede THEN
             v_id := v_open.id;   -- geoeffnet, aber das Senden ist nie bestaetigt worden
         ELSIF v_open.sent_at IS NULL AND v_open.created_at < v_since - interval '10 minutes' THEN
@@ -135,10 +141,11 @@ BEGIN
     IF v_id IS NULL AND NOT v_text THEN
         UPDATE agent.chat_prompts c SET status = 'queued', payload = c.payload || jsonb_build_object('parked_at', clock_timestamp())
          WHERE c.chat_id = v_chat AND c.status = 'open' AND c.message_id IS NOT NULL
-           AND (c.payload ? 'parked_at' OR c.sent_at <= core.fn_advisor_hot_since())
            AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package = 'core' AND k.on_reply = 'resend')
            AND EXISTS (SELECT 1 FROM agent.chat_prompts q JOIN core.prompt_kinds k ON k.kind = q.kind
-                        WHERE q.chat_id = v_chat AND q.status = 'queued' AND k.package <> 'core');
+                        WHERE q.chat_id = v_chat AND q.status = 'queued'
+                          AND ((k.package <> 'core' AND (c.payload ? 'parked_at' OR c.sent_at <= core.fn_advisor_hot_since()))
+                               OR (q.agent <> c.agent AND (q.agent = v_agent OR (q.message_id IS NULL AND q.created_at >= v_since)))));
     END IF;
 
     IF v_id IS NULL AND NOT v_text AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open') THEN

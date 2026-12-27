@@ -124,7 +124,7 @@ test('Ausgangs-Zeilen je Art', () => {
   assert.equal(o('delete').d, '↩️ Behalten – nichts gelöscht.');
 });
 
-const EIGENE = [['core', 'agent.tool_publish_plan', 'core.hitl.btn_publish', '✅ Veröffentlichen', '✅ Veröffentlicht', 'change'], ['core', 'agent.tool_sync_plan', 'core.hitl.btn_sync', '✅ Abgleichen', '✅ Abgeglichen', 'change'],
+const EIGENE = [['core', 'agent.tool_publish_plan', 'core.hitl.btn_publish', '✅ Plan übernehmen', '✅ Plan übernommen', 'change'], ['core', 'agent.tool_sync_plan', 'core.hitl.btn_sync', '✅ Abgleichen', '✅ Abgeglichen', 'change'],
   ['finance', 'agent.finance.tool_defer_handoff_task', 'finance.hitl.btn_defer', '✅ Zurückstellen', '✅ Zurückgestellt', 'change'], ['core', 'agent.tool_record_plan_wish', 'core.hitl.btn_send_wish', '✅ Senden', '✅ Gesendet', 'create'],
   ['core', 'agent.tool_record_handoff_correction', 'core.hitl.btn_catch_up', '✅ Nachholen', '✅ Nachgeholt', 'create'], ['estate', 'agent.estate.tool_export_emergency_binder', 'estate.hitl.btn_create_binder', '✅ Erstellen', '✅ Erstellt', 'create']];
 
@@ -643,5 +643,5 @@ test('Alarm-Meldung: Grenze in Worten', () => {
   assert.ok(used.includes('core.enum.comparator.lte') && used.includes('core.enum.comparator.gte'), 'Woerter fehlen in der Textliste des Laufs');
   const fired = [{ trigger_type: 'threshold', label: 'Ölpreis', value: 58.7, unit: 'EUR', comparator: 'lte', threshold_value: 60 }];
   const out = JSON.stringify(new Function('$input', '$', code)({ first: () => ({ json: { fired: JSON.stringify(fired), info: '[]', problems: '[]', ui: JSON.stringify(bundle('de', 'de-DE')) } }) }, () => ({ first: () => ({ json: {} }), item: { json: {} } })));
-  assert.match(out, /58,7 EUR \(deine Grenze: höchstens 60\)/);
+  assert.match(out, /58,7 EUR\. Du wolltest Bescheid bei höchstens 60\./);
 });

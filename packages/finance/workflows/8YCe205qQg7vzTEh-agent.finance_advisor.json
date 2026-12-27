@@ -696,7 +696,7 @@
             "one_card": "={{ $fromAI('one_card', 'true = all topics on one card (going through an existing plan); false = one card per topic', 'boolean') }}",
             "more_in_part": "={{ $fromAI('more_in_part', 'true = this part gets further topics in a later proposal (it is not complete with these cards); false = these cards complete the part', 'boolean') }}",
             "full_review": "={{ $fromAI('full_review', 'true only when the user explicitly asked to go through the whole published plan part by part; false for every other change', 'boolean', 'false') }}",
-            "check_findings": "={{ $fromAI('check_findings', 'Only for a small change (progress phase change): what comparing it with the rest of the plan brought, same shape as in tool_publish_plan; [] when nothing contradicts', 'string', '') }}",
+            "check_findings": "={{ $fromAI('check_findings', 'Only for a small change (progress phase change): what comparing it with the rest of the plan brought, same shape as in tool_publish_plan; [] when nothing contradicts. A deferred one stays until you send its text as resolved', 'string', '') }}",
             "reminders": "={{ $fromAI('reminders', 'Only for a small change: the dated reminders the changed topics bring, same shape as in tool_publish_plan; [] when none. Agreed ones stay', 'string', '') }}",
             "declined": "={{ $fromAI('declined', 'Only for a small change: as in tool_publish_plan', 'string', '') }}",
             "retire": "={{ $fromAI('retire', 'Only for a small change: as in tool_publish_plan', 'string', '') }}",

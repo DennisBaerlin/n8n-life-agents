@@ -281,6 +281,7 @@ try {
     Build-Review | Out-Null
     $msg = [System.IO.File]::ReadAllText((Join-Path $review 'nachrichten.md'), $u8)
     Assert-True 'Vorschau legt nachrichten.md mit beiden Schluesseln an' ($msg.Contains('core.demo.price_up') -and $msg.Contains('core.demo.log') -and $msg.Contains('<ausfuellen'))
+    Assert-True 'Vorschau ordnet keinen Schluessel vorab einer Nachricht zu' (-not [regex]::Match($msg, '(?m)^<!-- texte: .*core\.demo').Success)
     Complete-Review "Keine Meldung.`n" -NoReader
     $one = "## Nachricht 1`n<!-- texte: core.demo.price_up -->`nVorher: Du hast nichts geschrieben.`n`n    Dein Studio wird ab März teurer.`n"
     $none = "`n## Ohne Nachricht`n- core.demo.log: steht nur im Protokoll`n"
@@ -291,6 +292,7 @@ try {
     Assert-MessageStamp 'Platzhalter statt Beispielwert: kein Stempel' ($one.Replace('März', '{month}') + $none) $read $false 'Platzhalter'
     Assert-MessageStamp 'Nachricht ohne Zeile, was davor geschah: kein Stempel' ($one.Replace("Vorher: Du hast nichts geschrieben.`n", '') + $none) $read $false 'Vorher'
     Assert-MessageStamp 'Leser hat die Nachricht nicht nacherzaehlt: kein Stempel' ($one + $none) '' $false 'Nachricht 1'
+    Assert-MessageStamp 'Nachricht ohne Text: kein Stempel' ($one.Replace("    Dein Studio wird ab März teurer.`n", '') + $none) $read $false 'ohne Text'
     Assert-MessageStamp 'Alles da: Stempel' ($one + $none) $read $true
     Remove-Item (Join-Path $review 'nachrichten.md')
     Assert-MessageStamp 'nachrichten.md fehlt: kein Stempel' '' $read $false 'nachrichten\.md fehlt'

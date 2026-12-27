@@ -539,6 +539,54 @@ BEGIN
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', now() - interval '1 minute','replied', true,'agent','agent.finance'));
   IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_card THEN RAISE EXCEPTION 'FAIL [S8 neue Karte bleibt liegen]: %', r; END IF;
   RAISE NOTICE 'PASS [S8 neue Karte kommt]';
+
+  -- Karte des einen Beraters offen, der andere schlaegt eben etwas vor: seine Karte kommt, mit und ohne eigenen Text; die alte bleibt tippbar
+  FOR i IN 1..2 LOOP
+    DELETE FROM agent.chat_prompts;
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at)
+    VALUES ('111','erika','agent.finance_advisor','t_scene_plan','open','{"lines":[{"kind":"text","text":"Finanzplan"}]}',
+            '[{"key":"o1","label":"Gilt so"}]', 7301, v_t0 - interval '1 minute') RETURNING id INTO v_card;
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options)
+    VALUES ('111','erika','agent.career_advisor','t_scene_plan','queued','{"lines":[{"kind":"text","text":"Karriere"}]}',
+            '[{"key":"o1","label":"Gilt so"}]') RETURNING id INTO v_wait;
+    r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', i = 1,'agent','agent.career_advisor'));
+    IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_wait THEN RAISE EXCEPTION 'FAIL [S9.% neue Karte haengt hinter fremder]: %', i, r; END IF;
+    r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:o1', v_card), 'chat_id','111','chat_type','private'));
+    IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [S9.% alte Karte tot]: %', i, r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [S9 zwei Berater]';
+
+  -- eine Karte, die Telegram nie annahm, haelt die Meldung eines anderen Themas nicht auf und kommt mit ihrem Berater nach
+  DELETE FROM agent.chat_prompts;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options)
+  VALUES ('111','erika','agent.finance_advisor','t_scene_plan','open','{"lines":[{"kind":"text","text":"Nie angekommen"}]}',
+          '[{"key":"o1","label":"Gilt so"}]') RETURNING id INTO v_card;
+  UPDATE agent.chat_prompts SET created_at = v_t0 - interval '1 hour' WHERE id = v_card;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options)
+  VALUES ('111','erika','agent.finance','t_scene_pkg','queued','{"lines":[{"kind":"text","text":"Preis gestiegen"}]}',
+          '[{"key":"o1","label":"Passt"}]') RETURNING id INTO v_pkg;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true,'agent','agent.finance'));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_pkg THEN RAISE EXCEPTION 'FAIL [S10 Meldung haengt hinter nie gesendeter Karte]: %', r; END IF;
+  UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'o1', decided_at = clock_timestamp() WHERE id = v_pkg;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', true,'agent','agent.finance_advisor'));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_card THEN RAISE EXCEPTION 'FAIL [S10 Karte geht verloren]: %', r; END IF;
+  RAISE NOTICE 'PASS [S10 nie gesendete Karte]';
+
+  -- Szene Bankdatei: die Buchhaltung fragt mit Antwort-Knoepfen zurueck; der spaetere Tipp auf die Plan-Karte gilt trotzdem
+  DELETE FROM agent.chat_prompts;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at)
+  VALUES ('111','erika','agent.finance_advisor','t_scene_plan','open','{"lines":[{"kind":"text","text":"Plan-Karte"}]}',
+          '[{"key":"o1","label":"Gilt so"},{"key":"note","label":"Anders"}]', 7401, v_t0 - interval '1 minute') RETURNING id INTO v_card;
+  r := core.fn_create_choice_prompt('{"chat_id":"111","agent":"agent.finance","options":["Girokonto","Tagesgeld"]}');
+  v_pkg := (r->>'prompt_id')::bigint;
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_pkg, 'message_id', 7402));
+  r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:note', v_card), 'chat_id','111','chat_type','private'));
+  IF NOT r ? 'force_reply' THEN RAISE EXCEPTION 'FAIL [S11 Plan-Karte nach Rueckfrage tot]: %', r; END IF;
+  -- die Antwort-Knoepfe traten dafuer zurueck: die naechste Antwort erledigt sie, sie kommen nie als eigene Karte wieder
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', true,'agent','agent.finance'));
+  IF (SELECT status FROM agent.chat_prompts WHERE id = v_pkg) <> 'superseded' OR NOT r->'stale_message_ids' @> '[7402]' THEN
+    RAISE EXCEPTION 'FAIL [S11 alte Antwort-Knoepfe]: %', r; END IF;
+  RAISE NOTICE 'PASS [S11 Rueckfrage mit Knoepfen]';
 END $$;
 
 ROLLBACK;

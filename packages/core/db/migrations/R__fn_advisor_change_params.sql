@@ -8,6 +8,8 @@
 --     Diese letzten tragen from_plan:true und werden bei jedem Aufruf frisch aus agent.monitor_triggers gelesen, auch beim Tipp
 --     (agent.fn_prompt_answer_plan_change): hat die Person eine Erinnerung verschoben oder geloescht, waehrend die Frage wartete, machte
 --     ihr Ja das sonst unbemerkt rueckgaengig.
+--     check_findings: bewusst offen gelassene Funde der letzten Schlussfrage bleiben (je Text, p gewinnt), sonst verschwaende mit der
+--     naechsten kleinen Aenderung ein Widerspruch, den niemand geklaert hat; der Berater schickt denselben Text als resolved, sobald er es ist.
 --   Rueckgabe: p mit reminders, declined, retire (ein Name steht danach nur in einer davon). Hat weder p noch die letzte Frage reminders,
 --     bleibt p unveraendert: die Pflicht, Termine zu sammeln (plan_sync_missing), prueft der Aufrufer. Unlesbare Listen bleiben ebenfalls
 --     stehen, die Veroeffentlichung lehnt sie ab.
@@ -58,6 +60,12 @@ BEGIN
         )
         SELECT jsonb_object_agg(k, (SELECT COALESCE(jsonb_agg(x.e ORDER BY x.e->>'remind_on', x.e->>'label'), '[]'::jsonb) FROM pick x WHERE x.list = k))
           INTO v_all FROM unnest(ARRAY['reminders', 'declined', 'retire']) k;
+        IF btrim(COALESCE(p->>'check_findings', '')) <> '' THEN
+            SELECT v_all || jsonb_build_object('check_findings', core.fn_jsonb_list(p->'check_findings') || COALESCE(jsonb_agg(f), '[]'::jsonb)) INTO v_all
+              FROM jsonb_array_elements(core.fn_jsonb_list(v_prev->'check_findings')) f
+             WHERE f->>'outcome' IS DISTINCT FROM 'resolved'
+               AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(core.fn_jsonb_list(p->'check_findings')) n WHERE lower(btrim(n->>'text')) = lower(btrim(f->>'text')));
+        END IF;
     EXCEPTION WHEN data_exception OR raise_exception THEN
         RETURN p;
     END;

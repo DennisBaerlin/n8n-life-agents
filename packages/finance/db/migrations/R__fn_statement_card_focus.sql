@@ -9,7 +9,7 @@
 CREATE OR REPLACE FUNCTION finance.fn_statement_card_focus(p_card jsonb, p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    c_rows    CONSTANT int := 3;   -- so viele Zeilen zeigt das Bild einzeln, mehr werden Anzahl und Summe
+    c_rows    CONSTANT int := 3;   -- so viele Zeilen zeigt das Bild einzeln, mehr werden Anzahl und Summe; feste Bildaufteilung (cards.list_max_rows gilt fuer Listen)
     c_fields  CONSTANT text[] := ARRAY['statement_period', 'statement_opening', 'statement_closing', 'statement_owner_balance', 'statement_after_period',
         'statement_pending_settled', 'statement_other_diff', 'statement_rest_net', 'statement_rest_in',
         'statement_rest_out', 'statement_rest_other', 'statement_rest_pending', 'statement_unexplained_in', 'statement_unexplained_out', 'statement_everyday', 'statement_everyday_oneoff'];

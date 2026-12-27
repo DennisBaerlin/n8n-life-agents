@@ -78,7 +78,7 @@ Listen im Chat als fertig gemaltes Bild (Bild-Maler `provisioning/card_renderer`
 
 ## Prüfen
 
-Was mechanisch geht, prüft der Commit (`ui_token_lint`, `locale_lint`, `contract_lint`). Was gelesen werden muss, prüft der frische Prüfer in `/check`. Sie meldet nur; die Entscheidung bleibt beim Owner. Ändert ein Push Nutzer-Texte (Textkatalog, Karten-Vorlagen), sperrt ihn die Prüfung vor dem Push ohne Laien-Prüfstempel (`scripts/ui_text_review_stamp.ps1`). Den Stempel gibt es nur, wenn ein Leser ohne Projektwissen die ganzen Nachrichten nacherzählt hat, wie sie im Chat stehen; einzelne Textschnipsel zeigen nicht, was auf einer Karte zusammenkommt. Länge und Bilderfolge einer Karte misst der Gesprächstest (`scripts/lib/lay_metrics.ps1`, L4 und L5).
+Was mechanisch geht, prüft der Commit (`ui_token_lint`, `locale_lint`, `contract_lint`). Was gelesen werden muss, prüft der frische Prüfer in `/check`. Sie meldet nur; die Entscheidung bleibt beim Owner. Ändert ein Push Nutzer-Texte (Textkatalog, Karten-Vorlagen), sperrt ihn die Prüfung vor dem Push ohne Laien-Prüfstempel (`scripts/ui_text_review_stamp.ps1`). Gelesen werden ganze Nachrichten: Einzelne Textschnipsel zeigen nicht, was auf einer Karte zusammenkommt.
 
 ## Bei uns anders
 

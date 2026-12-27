@@ -177,6 +177,19 @@ BEGIN
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'label' = 'finance.label.statement_rest_pending') THEN
         RAISE EXCEPTION 'FAIL [B11b Export beginnt nach dem Schnitt -> Warnung]: %', v_prep->'card_lines';
     END IF;
+    -- Datei beginnt zu spaet und eine selbst eingetragene Ausgabe von 30 fehlt in ihr. Von Hand: Luecke 1500 - 1460 = 40 (Warnung),
+    -- dazu 30 mehr auf dem Konto als eingetragen -> diese 30 stehen eigens auf der Karte
+    BEGIN
+        IF (finance.fn_book_transaction(jsonb_build_object('account_id', v_acct, 'amount', 30, 'direction', 'outflow', 'category', 'other',
+                'transaction_date', (T - 3)::text, 'description', 'Von Hand eingetragen'))->>'ok')::boolean IS DISTINCT FROM true THEN
+            RAISE EXCEPTION 'SETUP Ausgabe von Hand'; END IF;
+        v_prep := finance.fn_statement_prepare(v_p || jsonb_build_object('closing_balance', '1500', 'table', jsonb_build_object('rows',
+                      jsonb_build_array(v_hdr) || (v_rows - 0))));
+        IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c WHERE c->>'label' LIKE 'finance.label.statement_open%' AND (c->>'value')::numeric = 30) THEN
+            RAISE EXCEPTION 'FAIL [O6 Ungeklaertes neben der Warnung verschwiegen]: %', v_prep->'card_lines'; END IF;
+        RAISE EXCEPTION USING ERRCODE = 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
     -- App-Stand hoeher als erklaert, ohne vorigen Export-Abgleich -> kein "steckt im letzten Rest" (es gibt keinen)
     v_prep := finance.fn_statement_prepare(v_p || '{"closing_balance":"1500"}'::jsonb);
     IF (v_prep->>'lump')::numeric <> 500

@@ -97,6 +97,7 @@ function New-StatementGateChain {
         ,@('open_difference', "={{ $P.open_difference || 0 }}", 'number')
         ,@('on_the_way', "={{ $P.on_the_way || 0 }}", 'number')
         ,@('transfers', "={{ $A.transfers || [] }}", 'array')
+        ,@('difference_before_period', "={{ $A.drift_amount || 0 }}", 'number')
         # Buchungen mit gleichem Betrag wie eine Abweichung: erst nachsehen, dann vorschlagen
         ,@('difference_candidates', "={{ $A.difference_candidates || [] }}", 'array')
         ,@('transfers_unclear', "={{ $A.transfers_unclear || [] }}", 'array')

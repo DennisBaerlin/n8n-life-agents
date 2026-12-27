@@ -18,8 +18,9 @@
 --       answer_fn, gilt das als save_failed (nichts geschrieben, Zeile bleibt offen).
 --   Rueckgabe {ok, toast?, edit?:{keep_text:true, append?, mode? ('replace': append ersetzt die Bildunterschrift)}, force_reply?, then:'none'|'next'|'continue'|'text', continue?:{agent,
 --   text, as:'message'|'task'}, owner_notice? (Text der answer_fn an den Owner, Registry-Feld wie bei rsug), reply? ({text, buttons} oder ein Array davon: neue Nachrichten an den Tippenden)} | {ok:false, reason, toast[, edit][, then, continue]}; reasons not_private_chat, card_open,
---   rollout:true (aus der answer_fn) = danach laeuft die Gefuehrte Abfolge, wenn keine weitere Frage kam.
 --   unknown_prompt, not_yours, outdated, unknown_option, answer_fn_missing, save_failed, error. Nie RAISE (Dispatcher-Vertrag).
+--   rollout:true (aus der answer_fn) = danach laeuft die Gefuehrte Abfolge, wenn keine weitere Frage kam. Eine Folgefrage legt die
+--   answer_fn als queued-Zeile mit payload.asked_from = id der getippten an; sie geht vor jede andere offene Karte.
 --   Feine Autorisierung (Schreibrecht am Plan) machen die answer_fns ueber die Write-fns, die sie rufen.
 --   Familie: core.fn_prompt_answer_choice(p) = answer_fn der Art choice: der Optionstext laeuft weiter wie eine Nachricht
 --   ({then:'continue', continue:{agent, text, as:'message'}, append 'Gewählt: <Option>' (core.tap.chosen)}).
@@ -41,6 +42,7 @@ DECLARE
     v_row   agent.chat_prompts%ROWTYPE;
     v_fn    regprocedure;
     v_res   jsonb;
+    v_next  bigint;
 BEGIN
     v_pid  := core.fn_chat_person(v_chat)->>'person_id';
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
@@ -125,6 +127,19 @@ BEGIN
     IF (v_res->>'keep_open')::boolean IS NOT TRUE THEN
         UPDATE agent.chat_prompts SET status = 'answered', answer_key = v_key, decided_at = clock_timestamp()
          WHERE id = v_row.id;
+    END IF;
+    -- Folgefrage des Tipps (z. B. "Wirklich verwerfen?") oder die naechste Karte eines Stapels, der weiter oben im Chat liegt: sie ist jetzt
+    -- dran. Hinter einer fremden offenen Karte bliebe der Tipp ohne sichtbare Antwort.
+    IF COALESCE(v_res->>'then', 'next') = 'next' THEN
+        SELECT c.id INTO v_next FROM agent.chat_prompts c
+         WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.message_id IS NULL
+           AND (c.payload->>'asked_from' = v_row.id::text OR (c.batch_id = v_row.batch_id AND v_row.payload ? 'parked_at'))
+         ORDER BY c.ord, c.id LIMIT 1;
+        IF v_next IS NOT NULL THEN
+            UPDATE agent.chat_prompts SET status = 'queued', payload = payload || jsonb_build_object('parked_at', clock_timestamp())
+             WHERE chat_id = v_chat AND status = 'open';
+            UPDATE agent.chat_prompts SET status = 'open' WHERE id = v_next;
+        END IF;
     END IF;
     RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'toast', v_res->>'toast',
         'edit', jsonb_strip_nulls(jsonb_build_object('keep_text', true, 'append', v_res->>'append')),

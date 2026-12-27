@@ -26,7 +26,7 @@ Das bewirken die Knöpfe:
 - **✅ Anlegen, Ändern oder Buchen:** Der Knopf sagt, was passiert. Alles wird in einem einzigen, unteilbaren Schritt gespeichert (technisch: eine Datenbank-Transaktion): entweder alles oder nichts.
 - **✏️ Anpassen:** Es wird noch nichts gespeichert. Der Assistent fragt, was anders sein soll, und schickt dir eine neue Karte. Die übrigen Angaben bleiben, wie sie waren. Nur bei einem Eintrag aus dem Plan-Gespräch fragt er nicht, sondern lädt dich ein, die Änderung zu schreiben. Steht auf der neuen Karte dasselbe wie vorher, sagt sie das dazu („Unverändert: …“). Dann ist deine Änderung nicht angekommen: Tippe noch einmal auf „Anpassen“ und schreib sie anders.
 - **❌ Abbrechen:** Es wird nichts gespeichert.
-- **Als Text zeigen:** Du bekommst dieselbe Karte als Text mit denselben Knöpfen. Entschieden ist damit noch nichts.
+- **Als Text zeigen:** Du bekommst dieselbe Karte als Text mit denselben Knöpfen. Beim Monats-Check heißt der Knopf „Details zeigen“, und der Text enthält zusätzlich die Einzelheiten. Entschieden ist damit noch nichts.
 
 Beim Löschen und Beenden heißen die Knöpfe **🗑️ Löschen** oder **⏹️ Beenden** und **↩️ Behalten**; „Anpassen“ gibt es dort nicht. Einzelne Karten haben einen eigenen ersten Knopf, zum Beispiel „⚠️ Risiko eingehen“.
 
@@ -77,6 +77,10 @@ Geht deine Nachricht an den Assistenten — Text, Sprachnachricht, Foto oder Dok
 ## Die Schlüsselregel: erst tippen, dann schreiben
 
 **Eine Textantwort erreicht eine wartende Bestätigungs-Karte nicht.** Solange eine Karte offen ist, bearbeitet der Bot deshalb keine neue Nachricht. Willst du etwas an der vorgeschlagenen Buchung ändern, tippe auf **✏️ Anpassen** und schreib danach, was anders sein soll. Hast du es schon vorher geschrieben, etwa „nein, 60 Euro", merkt sich der Bot den Text: Tippst du dann auf „Anpassen“, kommt die geänderte Karte meist ohne Rückfrage. Warte nach dem Tipp kurz die Antwort ab, bevor du weiterschreibst. Ohne Tipp läuft eine Karte nach einigen Minuten von selbst ab (dann gilt sie als abgebrochen). Eine abgebrochene oder abgelaufene Karte kommt nicht von selbst noch einmal: Der Assistent antwortet dir, und dieselbe Karte gibt es erst wieder nach deiner nächsten Nachricht.
+
+## Eine Frage des Beraters darf warten
+
+Fragt dich ein Berater etwas auf einer Karte und du schreibst danach über etwas anderes, antwortet der Bot nur auf dein neues Thema. Die Karte bleibt weiter oben stehen, und ihre Knöpfe gelten auch später noch. Willst du sie lieber mit Text beantworten, tippe auf der Karte auf den Knopf zum Ändern oder schreib dazu, worum es geht. Sprichst du wieder mit dem Berater, kommt die Karte von selbst zurück nach unten.
 
 ## Weitere Button-Arten
 

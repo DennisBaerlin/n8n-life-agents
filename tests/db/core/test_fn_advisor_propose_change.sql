@@ -387,6 +387,33 @@ BEGIN
   IF ((r->>'cards')::int = 1 AND pg_temp.keys(v_id) !~ 'change_drop|change_enter') IS NOT TRUE THEN
     RAISE EXCEPTION 'FAIL [18 umbenannt]: % %', r, pg_temp.keys(v_id); END IF;
   RAISE NOTICE 'PASS [18 umbenannt]';
+
+  -- ---------- 19) Karte liegt weiter oben, darunter ist eine Preis-Meldung offen: Verwerfen und Zurueck antworten sofort ----------
+  UPDATE agent.chat_prompts SET status = 'queued', message_id = 8101, sent_at = now(), payload = payload || jsonb_build_object('parked_at', now()) WHERE id = v_id;
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES ('t_pc_price', 'core.fn_prompt_answer_choice', 'finance', 'supersede');
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at)
+  VALUES ('111','erika','agent.finance','t_pc_price','open','{"lines":[{"kind":"text","text":"Preis gestiegen"}]}','[{"key":"o1","label":"Passt"}]', 8102, now()) RETURNING id INTO v_id2;
+  PERFORM pg_temp.tap(v_id, 'discard');
+  v_id := (pg_temp.nxt()->>'prompt_id')::bigint;
+  IF pg_temp.keys(v_id) IS DISTINCT FROM 'core.prompt.change_discard_ask' THEN RAISE EXCEPTION 'FAIL [19 Nachfrage haengt]: %', pg_temp.keys(v_id); END IF;
+  PERFORM pg_temp.tap(v_id, 'back');
+  v_id := (pg_temp.nxt()->>'prompt_id')::bigint;
+  IF pg_temp.keys(v_id) NOT LIKE 'core.prompt.change_head,%' IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [19 Frage kommt nicht zurueck]: %', pg_temp.keys(v_id); END IF;
+  IF (pg_temp.tap(v_id2, 'o1')->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [19 Preis-Meldung tot]'; END IF;
+  RAISE NOTICE 'PASS [19 Verwerfen an der alten Karte]';
+
+  -- ---------- 20) bewusst offen gelassener Widerspruch bleibt auf der naechsten Frage, bis er geklaert ist ----------
+  r := pg_temp.prop('goals_triggers', '[{"topic":"Hauskauf","content":"Eigenkapital in vier Jahren."}]',
+         '{"reminders":"[]","check_findings":"[{\"text\":\"Notgroschen und Haus passen nicht\",\"outcome\":\"deferred\"}]"}');
+  r := pg_temp.prop('goals_triggers', '[{"topic":"Hauskauf","content":"Eigenkapital in drei Jahren."}]', '{"reminders":"[]","check_findings":"[]"}');
+  v_id := (r->'prompt_ids'->>0)::bigint;
+  IF (SELECT card::text LIKE '%Notgroschen und Haus passen nicht%' AND payload->'params' ? 'accepted_latch' FROM agent.chat_prompts WHERE id = v_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [20 offener Widerspruch verloren]: %', (SELECT payload FROM agent.chat_prompts WHERE id = v_id); END IF;
+  r := pg_temp.prop('goals_triggers', '[{"topic":"Hauskauf","content":"Eigenkapital in zwei Jahren."}]',
+         '{"reminders":"[]","check_findings":"[{\"text\":\"Notgroschen und Haus passen nicht\",\"outcome\":\"resolved\"}]"}');
+  IF (SELECT card::text LIKE '%Notgroschen und Haus passen nicht%' FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [20 geklaert, steht aber noch da]'; END IF;
+  RAISE NOTICE 'PASS [20 offener Widerspruch]';
 END $$;
 
 ROLLBACK;

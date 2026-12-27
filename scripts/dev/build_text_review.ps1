@@ -80,7 +80,8 @@ foreach ($part in 'bericht', 'nachrichten') {
 $live = @($changes.keys | Where-Object { $null -ne $_.after } | ForEach-Object { $_.key })
 if ($live.Count -gt 0) {
     $m = @($l[0], '# Fertige Nachrichten', '', 'So kommen sie im Chat an. Knöpfe stehen in eckigen Klammern, ein Bild als Zeile Bild: <Datei>.', '',
-        '## Nachricht 1', "<!-- texte: $($live -join ', ') -->", 'Vorher: <ausfuellen: was die Person davor getan hat, oder dass die Nachricht ungefragt kommt>', '',
+        'Noch zuzuordnen (Zeile loeschen, wenn verteilt):', "<!-- offen: $($live -join ', ') -->", '',
+        '## Nachricht 1', '<!-- texte: <ausfuellen: Schluessel dieser Nachricht, mit Komma> -->', 'Vorher: <ausfuellen: was die Person davor getan hat, oder dass die Nachricht ungefragt kommt>', '',
         '    <ausfuellen: die ganze Nachricht mit Beispielwerten; je Nachricht ein Abschnitt mit genau den Texten, die sie enthaelt>', '',
         '## Ohne Nachricht', '')
     [System.IO.File]::WriteAllText((Join-Path $dir 'nachrichten.md'), ($m -join "`n") + "`n", $u8)

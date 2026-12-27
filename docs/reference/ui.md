@@ -28,7 +28,14 @@ Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku
 22. **Der erste Satz trägt die Botschaft.** Jede Nachricht sagt im ersten Satz, was passiert und was es für den Nutzer heißt. Das gilt besonders für ungefragte Nachrichten (Erinnerungen, Hinweise, Wächter), denn dort weiß niemand, worum es geht. Namen, Zahlenreihen, Kästchen und Symbole kommen danach. Eine Liste, nach der jemand gefragt hat, beginnt mit ihrer Kopfzeile (Regel 21).
     - Schlecht: „🏋️ Beispielfit“, darunter „29,90 € → 34,90 €“. Wer das liest, weiß nicht, ob etwas passiert ist oder ob er etwas tun muss.
     - Gut: „Dein Fitnessstudio Beispielfit wird laut Anbieter ab März teurer: Du zahlst dann 5 € mehr im Monat. 🏋️ Ab März 34,90 € statt 29,90 €.“
-23. **Von selbst melden: im richtigen Moment, kurz, nichts doppelt.** Was der Nutzer nicht angestoßen hat, hängt nie an einer Antwort oder Rückfrage zu einem anderen Thema. Ausnahmen: die geführte Abfolge nach dem Veröffentlichen eines Plans, der Vorschlag zum nächsten Schritt in seinen Grenzen (`next_step`) und eine Paket-Meldung, die hinter einer offenen Frage gewartet hat. Eine offene Plan-Frage ist keine. Ein neuer Text dafür hat höchstens drei kurze Sätze und eine Haupt-Handlung („Als Text zeigen“ und Abschalten zählen nicht, Listen sind ausgenommen). Schon Bestätigtes wird nur erneut gefragt, wenn eine Frist zum Nachprüfen abgelaufen ist oder die Lage sich geändert hat. Menge: `docs/reference/core.md` *Tagesbudget ungefragter Nachrichten*; Uhrzeit: Erinnerungs-Fenster in `docs/package-contract.md`.
+23. **Unter einer Antwort steht nur, was zur Frage gehört. Alles andere wartet auf seinen festen Zeitpunkt.** Das gilt für jede Nachricht, die der Nutzer nicht angestoßen hat, auch für jede neue. Jede hat genau eine Klasse:
+    - **Dringend, sofort:** Jemand wartet gerade, der Bot steht still, oder der Nutzer hat den Alarm selbst bestellt. Eigene Nachricht, außerhalb des Erinnerungs-Fensters ohne Ton.
+    - **Dringend, heute:** Sonst verstreicht eine Frist, oder Geld oder Daten sind in Gefahr. Eigene Nachricht zu Beginn des Erinnerungs-Fensters, auch in der Pause.
+    - **Standard:** alles, was einen Tag warten kann. Eine Zeile in der gemeinsamen Morgen-Nachricht, nie eine eigene.
+    - **Leise:** Es schadet nicht, wenn sie niemand liest. Ohne Ton.
+    - **Im Gespräch:** der nächste Schritt eines Ablaufs, den der Nutzer gerade durchgeht, und der Vorschlag auf einen Gruß (`next_step`). Nur dort, sonst Standard.
+    - Eine offene Frage bleibt oben tippbar und steht am nächsten Morgen einmal in der Morgen-Nachricht, bei Plänen dazu das Nachfassen (`core.fn_nudge_stage`), dann ist Ruhe. Schon Bestätigtes wird nur erneut gefragt, wenn eine Frist zum Nachprüfen abgelaufen ist oder die Lage sich geändert hat.
+    - Ein neuer Text hat höchstens drei kurze Sätze und eine Haupt-Handlung („Als Text zeigen“ und Abschalten zählen nicht, Listen sind ausgenommen). Im Zweifel Standard; „dringend“ braucht das Ja des Owners.
 
 ## Sprache
 

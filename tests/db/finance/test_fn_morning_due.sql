@@ -207,8 +207,8 @@ BEGIN
   IF (r->>'final_missing_eur')::numeric IS DISTINCT FROM 8200 THEN RAISE EXCEPTION 'FAIL [5b] Fehlbetrag von Hand: %', r; END IF;
   IF finance.fn_open_items_news(jsonb_build_object('role', 'owner', 'person_id', '__md_o__', 'news', jsonb_build_array('loan_end:' || v_l)), 'de')->0->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.open.loan_end_final_missing', jsonb_build_object('date', core.fn_ui_date((r->>'last_due')::date), 'missing', core.fn_ui_money((r->>'final_missing_eur')::numeric, 'EUR'))) THEN
     RAISE EXCEPTION 'FAIL [5b] Fehlbetrag: %', finance.fn_open_items_news(jsonb_build_object('role', 'owner', 'person_id', '__md_o__', 'news', jsonb_build_array('loan_end:' || v_l)), 'de')->0->'text'; END IF;
-  INSERT INTO finance.transactions (account_id, amount, transaction_date, description, type, source)
-    VALUES (v_a, 900000, t, 'Einzahlung', 'transfer_in', 'manual');
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, description, group_id)
+    VALUES (v_a, 900000, t, 'transfer', 'Einzahlung', gen_random_uuid());
   IF finance.fn_open_items_news(jsonb_build_object('role', 'owner', 'person_id', '__md_o__', 'news', jsonb_build_array('loan_end:' || v_l)), 'de')->0->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.open.loan_end_final_covered', jsonb_build_object('date', core.fn_ui_date((r->>'last_due')::date))) THEN
     RAISE EXCEPTION 'FAIL [5b] reicht: %', finance.fn_open_items_news(jsonb_build_object('role', 'owner', 'person_id', '__md_o__', 'news', jsonb_build_array('loan_end:' || v_l)), 'de')->0->'text'; END IF;
   DELETE FROM finance.transactions WHERE description = 'Einzahlung' AND amount = 900000;

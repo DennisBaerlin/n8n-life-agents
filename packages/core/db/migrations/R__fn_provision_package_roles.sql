@@ -371,6 +371,10 @@ BEGIN
     IF to_regprocedure('core.fn_dry_run(regprocedure, jsonb)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_dry_run(regprocedure, jsonb) TO %I', v_rw);
     END IF;
+    -- Hält in der Transaktion des Schreibvorgangs fest, dass er ausgeführt wurde (provisioning/kern) -> nur an _rw.
+    IF to_regprocedure('core.fn_run_write_finished(jsonb)') IS NOT NULL THEN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) TO %I', v_rw);
+    END IF;
     IF to_regprocedure('core.fn_today(timestamptz)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_today(timestamptz) TO %I, %I', v_rw, v_ro);
     END IF;

@@ -6,7 +6,7 @@
 --   fehlt oder der Vorgang schon aufgegeben wurde (agent.fn_run_settle_write). Ein zweiter Aufruf scheitert am Index run_steps_one_write:
 --   ein Ja, ein Schreibvorgang. name übernimmt sie aus write_started.
 --   Seiteneffekt: INSERT agent.run_steps, UPDATE agent.runs.last_seq. SECURITY DEFINER in core: Paket-Rollen haben kein USAGE auf agent.
---   EXECUTE für die <pkg>_rw-Rollen vorhandener Pakete (Block am Ende); später installierte brauchen es aus core.fn_provision_package_roles.
+--   EXECUTE für <pkg>_rw: core.fn_provision_package_roles, bei jeder Installation und jedem Update.
 --   Tests: tests/db/core/test_fn_run_write.sql, tests/db/cross/test_role_permissions.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_run_write_finished(p jsonb)
@@ -44,14 +44,4 @@ DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN
         REVOKE ALL ON FUNCTION core.fn_run_write_finished(jsonb) FROM context_ro;
     END IF;
-END $$;
--- Paket-Rolle = <schema>_rw mit vorhandenem Schema.
-DO $$
-DECLARE v_role name;
-BEGIN
-    FOR v_role IN
-        SELECT r.rolname FROM pg_roles r JOIN pg_namespace n ON r.rolname = n.nspname || '_rw'
-    LOOP
-        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) TO %I', v_role);
-    END LOOP;
 END $$;

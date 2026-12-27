@@ -1911,7 +1911,7 @@ DECLARE
                                  'fn_handoff_task_check', 'fn_complete_handoff_task', 'fn_cancel_handoff_task',
                                  'fn_defer_handoff_task', 'fn_handoff_position', 'fn_reopen_handoff_task',
                                  'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items', 'fn_owner_ui_text',
-                                 'fn_run_write_finished'];   -- Grant in R__fn_run_write_finished.sql: läuft in der Transaktion des Schreibvorgangs
+                                 'fn_run_write_finished'];
   v_n int := 0;
 BEGIN
   FOR v_pkg IN

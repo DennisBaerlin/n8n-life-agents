@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { secretsFor } from '../src/secrets.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
-import { defineActionTool, defineReadTool, defineSendNowTool, defineSendTool, defineWriteTool, KernError, withCard } from '../src/types.ts';
+import { defineActionTool, defineReadTool, defineSendNowTool, defineSendTool, defineWriteTool, instead, KernError, withCard } from '../src/types.ts';
 import type { AfterContext, ApprovalTier, CallContext, CancelRules, CardSummary, Db, Json, JsonObject, LoadedTool, PendingWrite, Queryable, Registry, Sender, TelegramOut, ToolDef } from '../src/types.ts';
 import { collectLog, freshDb, household, OWNER, PARTNER, STRANGER } from './helpers.ts';
 
@@ -58,8 +58,8 @@ async function context(chat: number | string, tg: Partial<TelegramOut> = {}): Pr
 const count = async (): Promise<number> => Number((await admin.one<{ n: string }>('SELECT count(*) AS n FROM finance.transactions'))!.n);
 const steps = (runId: string) => admin.many<{ kind: string; ref: string; ok: boolean | null; code: string | null; name: string; content: Json }>(
   'SELECT kind, ref, ok, code, name, content FROM agent.run_steps WHERE run_id = $1 ORDER BY seq', [runId]);
-async function parked(r: ReturnType<typeof runner>, tool: LoadedTool, ctx: CallContext, id = 'toolu_1'): Promise<PendingWrite> {
-  const o = await r.runTool(tool, { amount: '12.50' }, ctx, id);
+async function parked(r: ReturnType<typeof runner>, tool: LoadedTool, ctx: CallContext, id = 'toolu_1', amount = '12.50'): Promise<PendingWrite> {
+  const o = await r.runTool(tool, { amount }, ctx, id);
   assert.equal(o.kind, 'park', JSON.stringify(o));
   return (o as { request: PendingWrite }).request;
 }
@@ -606,4 +606,23 @@ test('Senden ohne Karte: Das Ergebnis geht unverändert ans Modell, ein Vermerk 
   assert.deepEqual(await run(async () => { throw new KernError('telegram', 'tg_502'); }), { outcome: 'tg_502', alerts: [{ where: 'finance:show', code: 'tg_502' }], steps: [] });
   assert.deepEqual(await run((ctx) => mark(ctx, { account_id: 'kein Konto' })),
     { outcome: 'write_failed', alerts: [{ where: 'finance:show', code: 'write_failed' }], steps: [['write_started', 'toolu_1:a1'], ['error', 'toolu_1:a1']] });
+});
+
+test('Rückfrage statt Karte: gesendet, das Ergebnis geht unverändert ans Modell, nichts geprüft und nichts geschrieben; ein Wurf alarmiert', async () => {
+  const asked = { ok: true, booked: false, note: 'asked' };
+  const tool = load(defineWriteTool({ ...base, card: plainCard, result: () => ({}), params: (i) => (i.amount === '1' ? { ...values(i.amount), kind: 'instead' } : instead(async (ctx) => {
+    await ctx.tg.sendText(ctx.chatId, CONTENT);
+    if (i.amount === 'kaputt') throw new KernError('telegram', 'tg_502');
+    return asked;
+  })) }));
+  const out = chat();
+  const probes: string[] = [];
+  const r = runner(tool, { ...db, as: (role) => { probes.push(role); return db.as(role); } });
+  const ctx = await context(OWNER, out.tg);
+  assert.deepEqual(await r.runTool(tool, { amount: 'bar' }, ctx, 'toolu_1'), { kind: 'result', value: asked });
+  assert.deepEqual([out.sent, probes, await steps(ctx.runId), alerts], [[CONTENT], [], [], []]);
+  await assert.rejects(r.runTool(tool, { amount: 'kaputt' }, ctx, 'toolu_2'), { code: 'tg_502' });
+  assert.deepEqual([await steps(ctx.runId), alerts], [[], [{ where: 'finance:book', code: 'tg_502' }]]);
+  // Ein Schreib-Wert darf kind heißen.
+  assert.equal((await parked(r, tool, ctx, 'toolu_3', '1')).params.kind, 'instead');
 });

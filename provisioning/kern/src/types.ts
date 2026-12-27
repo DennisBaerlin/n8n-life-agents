@@ -257,6 +257,11 @@ export interface WithCard<P extends JsonObject, C> { readonly kind: 'with_card';
 export function withCard<P extends JsonObject, C>(params: P, card: C): WithCard<P, C> { return { kind: 'with_card', params, card }; }
 type ParamsOf<P extends JsonObject, C> = P | WithCard<P, C> | ToolRefusal;
 
+// Statt der Karte: run sendet eine Rückfrage, solange es nichts zu bestätigen gibt. Gespeichert wird dabei nichts; das Ergebnis geht
+// unverändert ans Modell.
+export interface Instead { readonly kind: 'instead'; run(ctx: CallContext): Promise<JsonObject> }
+export function instead(run: Instead['run']): Instead { return { kind: 'instead', run }; }
+
 interface ToolBase<F extends Fields> {
   // Modell-Text, Englisch.
   description: string;
@@ -291,7 +296,7 @@ export interface WriteToolDef<F extends Fields = Fields, P extends JsonObject = 
   action: string;
   write: WriteCall;
   // Nur lesend. Rückgabe mit ok:false = Ablehnung vor der Karte, die das Modell korrigieren kann.
-  params(input: InputOf<F>, ctx: ReadContext): ParamsOf<P, C> | Promise<ParamsOf<P, C>>;
+  params(input: InputOf<F>, ctx: ReadContext): ParamsOf<P, C> | Instead | Promise<ParamsOf<P, C> | Instead>;
   // params = mit preview.effective gemischt; preview = Rückgabe von core.fn_dry_run (auch card_lines, card_approve_key); extra = zweite Angabe
   // von withCard. Kein Zugriff auf die Modell-Eingabe. null = sofort schreiben, ohne Karte und ohne Stufen-Prüfung; nur, wo auch der
   // n8n-Ablauf am Tor vorbeigeht.

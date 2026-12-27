@@ -5,7 +5,7 @@ import { firstStep } from './gate.ts';
 import { codeOf } from './log.ts';
 import { cancelledResult, ownerOnlyResult, repeatBlockedResult, unchangedResult } from './tool_messages.ts';
 import { KernError } from './types.ts';
-import type { ActionToolDef, AfterContext, ApprovalTier, CallContext, CardLine, CardSummary, CardValue, Db, FnName, Json, JsonObject, LoadedTool, Log, PackageName, PendingWrite, Registry, SendToolDef, ToolKey, ToolOutcome, ToolRefusal, WithCard, WriteCall, WriteToolDef } from './types.ts';
+import type { ActionToolDef, AfterContext, ApprovalTier, CallContext, CardLine, CardSummary, CardValue, Db, FnName, Instead, Json, JsonObject, LoadedTool, Log, PackageName, PendingWrite, Registry, SendToolDef, ToolKey, ToolOutcome, ToolRefusal, WithCard, WriteCall, WriteToolDef } from './types.ts';
 
 export interface ToolRunnerDeps { registry: Registry; db: Db; log: Log; alert(where: string, err: unknown, runId?: string): Promise<void>;
   // Zugangsdaten je Paket (secretsFor in secrets.ts).
@@ -46,7 +46,9 @@ function withoutEmptyLines(s: CardSummary): CardSummary {
 }
 
 type Prepared = JsonObject | ToolRefusal | WithCard<JsonObject, unknown>;
-const isRefusal = (r: Prepared): r is ToolRefusal => (r as JsonObject)?.ok === false;
+const isRefusal = (r: Prepared | Instead): r is ToolRefusal => (r as JsonObject)?.ok === false;
+// Am run erkannt: kind darf auch ein Schreib-Wert heißen, und den liefert das Modell.
+const isInstead = (r: Prepared | Instead): r is Instead => typeof (r as Partial<Instead>).run === 'function';
 const splitCard = (r: JsonObject | WithCard<JsonObject, unknown>): { params: JsonObject; extra: unknown } =>
   (r.kind === 'with_card' ? { params: (r as WithCard<JsonObject, unknown>).params, extra: (r as WithCard<JsonObject, unknown>).card } : { params: r as JsonObject, extra: undefined });
 // Die Datenbank selbst hat abgelehnt; sie ist also erreichbar.
@@ -213,8 +215,9 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
   async function prepare(tool: LoadedTool, def: AnyWrite | AnySend, input: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome> {
     const { tier } = tool;
     if (!tier) throw new KernError('definition', 'approval_tier_missing');
-    const prepared: Prepared = await def.params(input, ctx);
+    const prepared: Prepared | Instead = await def.params(input, ctx);
     if (isRefusal(prepared)) return { kind: 'result', value: { ...prepared } };
+    if (isInstead(prepared)) return { kind: 'result', value: await prepared.run(ctx) };
     const { params: own, extra } = splitCard(prepared);
     if (def.kind === 'send') return ask({ tool, tier, def, input, params: own, card: def.card(own, extra), ctx, toolUseId });
 

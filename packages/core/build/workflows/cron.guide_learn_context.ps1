@@ -129,7 +129,7 @@ return [{ json: { candidates: candidates, watermarks: watermarks } }];
     # 9) Intro-Karte (einmal) mit karten-weitem "Lernen aus"-Knopf (cron_off:learn_context).
     # Texte aus 'Collect chat' (Owner-Sprache, Textkatalog).
     $UI = "JSON.parse(`$('Collect chat').first().json.ui || '{}').t"
-    $sendIntro = New-TelegramInlineKeyboardSendNode 'Send intro' @(1100, 0) `
+    $sendIntro = New-TelegramInlineKeyboardSendNode 'Send intro' -Message 'learn_context' @(1100, 0) `
         (Get-UiTextExpr $UI 'core.learn.intro' @{ count = "`$('Record candidates').item.json.new_pending" }) `
         @( @{ Text = (Get-UiTextExpr $UI 'core.learn.btn_off'); Data = 'cron_off:learn_context' } )
 
@@ -158,7 +158,7 @@ return out;
         type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1320, 0)
         id = (New-Id); name = 'Build cards'
     }
-    $sendCard = New-TelegramInlineKeyboardSendNode 'Send card' @(1540, 0) `
+    $sendCard = New-TelegramInlineKeyboardSendNode 'Send card' -Message 'learn_context' @(1540, 0) `
         "={{ `$json.line }}" `
         @(
             @{ Text = "={{ `$json.btn_save }}"; Data = "={{ 'learn:ok:' + `$json.id }}" }

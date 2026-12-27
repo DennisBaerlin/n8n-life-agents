@@ -196,6 +196,7 @@
       ],
       "id": "4c5da569-19ca-5ac7-9bf2-b71e8b76272f",
       "name": "Offer learning",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -322,7 +323,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Split members').item.json.chat_id) }}",
         "text": "={{ (String((($('Load member texts').item.json.t) || {})['core.onboarding.ready.member'] || 'core.onboarding.ready.member').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'example': (($('Load member texts').item.json.example || ($('Load member texts').item.json.t || {})['core.next_step.example_neutral'] || '')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) + '\\n\\n' + String((($('Load member texts').item.json.t) || {})['core.onboarding.ready.member_areas'] || 'core.onboarding.ready.member_areas')).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -352,6 +354,7 @@
       ],
       "id": "7dc78752-0c79-5ead-a2db-a2e61e457656",
       "name": "Send member ready (areas)",
+      "notes": "message:member_ready",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -366,7 +369,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Split members').item.json.chat_id) }}",
         "text": "={{ (String((($('Load member texts').item.json.t) || {})['core.onboarding.ready.member'] || 'core.onboarding.ready.member').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'example': (($('Load member texts').item.json.example || ($('Load member texts').item.json.t || {})['core.next_step.example_neutral'] || '')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -379,6 +383,7 @@
       ],
       "id": "b56461c8-a5ca-5cfb-96eb-bb5d4733aacb",
       "name": "Send member ready",
+      "notes": "message:member_ready",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

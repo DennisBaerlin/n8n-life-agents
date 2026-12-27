@@ -331,6 +331,7 @@
       ],
       "id": "a37fda20-003a-5b32-838f-3127c06eb84a",
       "name": "Send alerts",
+      "notes": "message:monitor_triggers",
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,

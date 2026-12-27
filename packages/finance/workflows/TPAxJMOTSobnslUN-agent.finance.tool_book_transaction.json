@@ -197,6 +197,7 @@
       ],
       "id": "a5b98ac7-374a-5c40-9e20-03dc1b14eba1",
       "name": "Send cash question",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

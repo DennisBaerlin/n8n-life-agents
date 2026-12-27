@@ -1,7 +1,7 @@
 -- ============================================================
 -- finance.fn_advisor_hints(p_domain) — Kontohinweise des Finanzberaters mit fester Klasse (READ, STABLE)
---   Die eine Adresse fuer Berater-Warnungen (finance.fn_advisor_snapshot liest sie hier, core.fn_advisor_hint_prompt als
---   core.advisors.hints_fn). Die Klasse entscheidet die DB, nicht das Modell:
+--   Die eine Adresse fuer Berater-Warnungen (finance.fn_advisor_snapshot liest sie hier, finance.fn_account_short_due als Meldung,
+--   core.fn_advisor_hint_refresh als core.advisors.hints_fn). Die Klasse entscheidet die DB, nicht das Modell:
 --     urgent        das Problem-Datum ist bald (finance.fn_warning_due_soon) -> im Plan-Gespraech als Frage der Art hint,
 --                   auch wenn eine Vormerkung das Konto nennt (Geld fehlt bald: das Eintragen wartet nicht bis nach dem Plan);
 --     entry         nicht bald, aber eine offene Vormerkung nennt das Konto (core.fn_advisor_handoff_states): der Hinweis

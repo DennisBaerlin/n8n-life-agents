@@ -26,7 +26,8 @@ END $$;
 -- agent.fn_get_hitl_card_message(p) — Sende-Daten einer offenen Karte (READ), fuer core.sub_hitl_send
 --   Empfaenger, Text-Fassung, Knoepfe und Bild stehen nur in der Zeile, die das Gate angelegt hat; der Sende-Workflow bekommt allein das
 --   Token und kann so weder Ziel noch Inhalt vorgeben. Die Weck-Adresse gehoert nicht dazu.
---   Eingabe p: {token}. Rueckgabe {token, stage, card_chat_id, lang, caption, picture, card_parts, buttons}.
+--   Eingabe p: {token}. Rueckgabe {token, stage, card_chat_id, for_asker, lang, caption, picture, card_parts, buttons};
+--   for_asker = der Empfaenger hat selbst gefragt (dann klingelt die Karte auch nachts, sie ist seine Antwort).
 --   Unbekannte oder geschlossene Karte -> RAISE (Bau-Fehler oder verspaeteter Aufruf: nichts senden).
 --   STABLE, SECURITY DEFINER.
 --   Tests: tests/db/core/test_fn_hitl_card.sql
@@ -45,7 +46,7 @@ BEGIN
         RAISE EXCEPTION 'fn_get_hitl_card_message: no open card for this token';
     END IF;
     RETURN jsonb_build_object('token', r.token, 'stage', r.stage, 'card_chat_id', r.card_chat_id::text, 'lang', r.lang, 'caption', r.caption,
-        'picture', r.picture, 'card_parts', to_jsonb(r.card_parts), 'buttons', r.buttons);
+        'for_asker', r.card_chat_id::text = r.origin_chat_id, 'picture', r.picture, 'card_parts', to_jsonb(r.card_parts), 'buttons', r.buttons);
 END;
 $$;
 

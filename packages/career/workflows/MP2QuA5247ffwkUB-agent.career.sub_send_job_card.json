@@ -74,7 +74,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ $('Start').item.json.chat_id }}",
         "text": "={{ ((String($('Start').item.json.is_serendipity) === 'true' ? String((($json.t) || {})['career.jobcard.stretch'] || 'career.jobcard.stretch') : String((($json.t) || {})['career.jobcard.match'] || 'career.jobcard.match').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'score': ($('Start').item.json.score) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })) + '\\n' + $('Start').item.json.title + ($('Start').item.json.employer ? ' – ' + $('Start').item.json.employer : '') + ($('Start').item.json.location ? '\\n📍 ' + $('Start').item.json.location : '') + ($('Start').item.json.board ? '\\n' + String((($json.t) || {})['career.jobcard.via'] || 'career.jobcard.via').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'board': ($('Start').item.json.board) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) : '') + ($('Start').item.json.url ? '\\n' + $('Start').item.json.url : '') + ($('Start').item.json.reasoning ? '\\n' + $('Start').item.json.reasoning : '') + '\\n\\n' + String((($json.t) || {})['career.jobcard.feedback_hint'] || 'career.jobcard.feedback_hint')).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -116,6 +117,7 @@
       ],
       "id": "242eb0d3-fe14-5069-9837-19b87e1711f3",
       "name": "Send card",
+      "notes": "message:score_jobs",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

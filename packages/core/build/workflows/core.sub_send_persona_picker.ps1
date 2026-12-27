@@ -47,7 +47,7 @@ function Build-CoreSubSendPersonaPicker {
     $rows = @()
     for ($i = 0; $i -lt $buttons.Count; $i += 2) { $rows += ,@($buttons[$i..([Math]::Min($i + 1, $buttons.Count - 1))]) }
     $rows += ,@( (New-PersonaButton 'neutral' 'core.persona.button.neutral') )   # Zurueck auf Standard: allein, zuletzt
-    $send = New-TelegramInlineKeyboardSendNode 'Send persona picker' @(440, 0) "={{ `$json.text }}" -Rows $rows `
+    $send = New-TelegramInlineKeyboardSendNode 'Send persona picker' -Message 'reply' @(440, 0) "={{ `$json.text }}" -Rows $rows `
         -ChatIdExpr "={{ `$('Start').item.json.chat_id }}"
 
     $sticky = Build-Sticky 'Doc: Überblick' @(-40, -300) -Header 'Ablauf' `

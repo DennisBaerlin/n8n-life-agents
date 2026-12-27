@@ -35,6 +35,9 @@
 --   Bewusst so: ein Alert mit Eintrag in agent.advisor_accepted_alerts (Regel core.fn_advisor_alert_accepted) faellt vor
 --   allem anderen aus dem Satz (kein Merker, kein Budget); core.fn_advisor_accepted_refresh pflegt die Liste.
 --
+--   own_message:true = der Punkt hat eine eigene Meldung mit eigenem Schalter: nie hier gemeldet, im Ueberblick
+--   (core.fn_advisor_review_read) bleibt er.
+--
 --   Budget: Ist etwas neu, belegt die fn vor dem ersten Merker den Slot des Owners (die Nachricht geht in den Owner-Chat):
 --   Waechter 'advisor_drift' normal (mehrere Domains = eine Nachricht), eigener Review-Cron 'advisor:<domain>' priority.
 --   Kein Platz -> { ok, send:false, deferred:true, alerts:[], first_run:false, digest }, keine Merker.
@@ -58,6 +61,7 @@ DECLARE
     v_digest     jsonb;
     v_new        jsonb := '[]'::jsonb;   -- nur die NEU gebreachten (Latch-Uebergang) -> Versand
     v_keys       text[] := '{}';         -- alle aktuell breachenden metric_keys (Reconcile-Anker)
+    v_own        text[];
     v_alert      jsonb;
     v_key        text;
     v_sub        text;
@@ -86,7 +90,9 @@ BEGIN
 
     -- Bewusst so entschiedene Empfehlungen fallen vor Budget-Blick und Merker aus dem Satz; ein alter Merker raeumt der Reconcile.
     PERFORM core.fn_advisor_accepted_refresh(p_domain, p_person_id, v_alerts);
-    SELECT COALESCE(jsonb_agg(a ORDER BY ord), '[]'::jsonb) INTO v_alerts
+    -- own_message: nur ein schon gesetzter Merker bleibt, solange die Lage besteht (nur Punkte ohne latch_keys, deren Merker heisst wie der Punkt).
+    SELECT COALESCE(jsonb_agg(a ORDER BY ord) FILTER (WHERE (a->>'own_message')::boolean IS NOT TRUE), '[]'::jsonb),
+           COALESCE(array_agg(a->>'metric_key') FILTER (WHERE (a->>'own_message')::boolean AND a ? 'metric_key'), '{}') INTO v_alerts, v_own
       FROM jsonb_array_elements(v_alerts) WITH ORDINALITY t(a, ord)
      WHERE core.fn_advisor_alert_accepted(p_domain, p_person_id, a) IS NULL;
 
@@ -96,7 +102,7 @@ BEGIN
                             AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(a->'told_keys', '[]'::jsonb)) t
                                              WHERE (e.sub IS NULL OR t->>'latch_key' IS NULL OR t->>'latch_key' = e.sub)
                                                AND core.fn_notify_told(t->>'source', t->>'key'))), false),
-           COALESCE(array_agg(e.k), '{}')
+           COALESCE(array_agg(e.k), '{}') || v_own
       INTO v_needs, v_keys
       FROM jsonb_array_elements(v_alerts) a
      CROSS JOIN LATERAL (

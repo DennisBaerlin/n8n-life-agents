@@ -40,7 +40,7 @@ return { json: { text: U.msg([ov.msg]), btn: U.t('core.handoff.btn_go') } };
 "@
     $render = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $renderJs }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(550, -100); id = (New-Id); name = 'Render overview' }
 
-    $send = New-TelegramInlineKeyboardSendNode 'Send overview' @(660, -100) `
+    $send = New-TelegramInlineKeyboardSendNode 'Send overview' -Message 'reply' @(660, -100) `
         "={{ `$('Render overview').item.json.text }}" `
         @( @{ Text = "={{ `$('Render overview').item.json.btn }}";
               Data = "={{ 'handoff:' + String(`$('Start').item.json.domain || '') + ':' + String($OV.max_task_id || '') }}" } ) `

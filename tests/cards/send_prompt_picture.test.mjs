@@ -33,3 +33,13 @@ test('Text-Fassung behaelt die Reihenfolge der Karte', () => {
   const j = build([[b('q:1:take'), b('q:1:wrong'), b('cron_off:remind_price_up')]]);
   assert.deepEqual(j.buttons.map((x) => x.data), ['q:1:take', 'q:1:wrong', 'cron_off:remind_price_up']);
 });
+
+test('wiederholte Frage: die eigene fruehere Nachricht behaelt ihre Knoepfe, wenn Telegram das Wiederholen ablehnt', () => {
+  const card = { lines: [{ kind: 'text', text: 'Frage' }] };
+  const r = { send: true, prompt_id: 1, card, buttons: [[b('q:1:o1')]], stale: [{ message_id: '11', card, own: true }, { message_id: '12', card }] };
+  const built = new Function('$', '$json', code)(() => ({ first: () => ({ json: { chat_id: '7601' } }) }), { r: JSON.stringify(r) }).json;
+  const split = wf.nodes.find((n) => n.name === 'Split stale').parameters.jsCode;
+  const cleared = (sent) => new Function('$', '$json', split)((name) => ({ isExecuted: true, first: () => ({ json: name === 'Record message' ? { message_id: sent } : built }) }), {}).map((x) => x.json.message_id);
+  assert.deepEqual(cleared(''), ['12']);
+  assert.deepEqual(cleared('13'), ['11', '12']);
+});

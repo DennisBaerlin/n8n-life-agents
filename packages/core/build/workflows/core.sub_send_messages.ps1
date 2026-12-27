@@ -38,10 +38,10 @@ return list.filter((m) => m && String(m.chat_id || '').match(/^-?[0-9]{1,18}$/) 
     $text = "={{ `$json.html }}"
     $btn = { param($i) @{ Text = "={{ `$json.buttons[$i].text }}"; Data = "={{ `$json.buttons[$i].data }}" } }
     $sends = @(
-        (New-TelegramInlineKeyboardSendNode 'Send 1' @(-220, -240) $text @( (& $btn 0) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send 2' @(-220, -80) $text @( (& $btn 0), (& $btn 1) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send 1+1' @(-220, 80) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramSendNode 'Send plain' @(-220, 240) $text -ChatIdExpr $chat -NoEscape -ParseMode 'HTML')
+        (New-TelegramInlineKeyboardSendNode 'Send 1' -Message 'llm_pause' -ReplyWhenJs "`$json.chat_id === String(`$('Start').first().json.chat_id || '')" @(-220, -240) $text @( (& $btn 0) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send 2' -Message 'llm_pause' -ReplyWhenJs "`$json.chat_id === String(`$('Start').first().json.chat_id || '')" @(-220, -80) $text @( (& $btn 0), (& $btn 1) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send 1+1' -Message 'llm_pause' -ReplyWhenJs "`$json.chat_id === String(`$('Start').first().json.chat_id || '')" @(-220, 80) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramSendNode 'Send plain' -Message 'llm_pause' -ReplyWhenJs "`$json.chat_id === String(`$('Start').first().json.chat_id || '')" @(-220, 240) $text -ChatIdExpr $chat -NoEscape -ParseMode 'HTML')
     )
     foreach ($n in $sends) { $n['onError'] = 'continueRegularOutput' }
 

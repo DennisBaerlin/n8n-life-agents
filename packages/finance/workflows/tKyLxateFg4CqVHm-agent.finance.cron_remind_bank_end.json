@@ -191,7 +191,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ ($json.message).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -221,6 +222,7 @@
       ],
       "id": "b5e05b71-43e7-5605-8a2c-554c7c42f45d",
       "name": "Send owner",
+      "notes": "message:remind_bank_end",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -235,7 +237,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($json.chat_id) }}",
         "text": "={{ ($json.message).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -265,6 +268,7 @@
       ],
       "id": "d010283f-c0d4-55f0-8cbc-3468d7b39b79",
       "name": "Send person",
+      "notes": "message:remind_bank_end",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

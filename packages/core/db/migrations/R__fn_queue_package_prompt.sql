@@ -10,15 +10,21 @@
 --     * busy: der Chat hat schon eine wartende Frage (sie gehoert zu einem Stapel, die neue Zeile kaeme nach der Stapel-Regel von
 --       core.fn_next_chat_prompt mitten hinein), einen laufenden Denk-Schalter (agent.thinking_lease) oder die Person ein
 --       laufendes Berater-Gespraech (Entwurf frisch laut core.fn_advisor_hot_since: die offene Frage zoege ihre kurzen Antworten
---       an sich, open_prompt_agent in core.fn_advisor_pins). Eine einzelne offene Frage ist kein busy: die neue Zeile wartet
---       dahinter und kommt nach deren Antwort (then 'next' bzw. am Ende des naechsten Laufs). Eine geparkte Frage
---       (payload.parked_at, core.fn_next_chat_prompt) zaehlt nie: sie macht der neuen Platz.
+--       an sich, open_prompt_agent in core.fn_advisor_pins), oder eine offene Frage ist noch frisch (core.fn_advisor_hot_since):
+--       die Meldung kommt dann an einem spaeteren Tag, nie unter eine Antwort. Eine aeltere offene Frage und eine geparkte
+--       (payload.parked_at, core.fn_next_chat_prompt) machen der neuen Platz und bleiben tippbar. Eine wartende Paket-Frage, deren
+--       Lauf ohne Senden endete, tritt vorher zurueck: sie hielte den Chat sonst fuer immer beschaeftigt;
+--     * eine neue Meldung loest zurueckgetretene derselben Art und Sache (payload.subject) ab, mit in_run alle derselben Art.
 --   Eingabe p: {kind, chat_id, agent, card (Karten-Spezifikation wie core.fn_render_prompt), options [{key, label_key}],
---   payload (Objekt), in_run? (true = Tool im laufenden Lauf dieses Chats: der Denk-Schalter ist kein busy, eine offene Frage schon)}. Rueckgabe {ok:true, prompt_id} | {ok:false, reason}.
+--   payload (Objekt), in_run? (true = Tool im laufenden Lauf dieses Chats: der Denk-Schalter ist kein busy, jede offene Frage schon), resume? (true = nichts anlegen:
+--   die prompt_id einer Meldung dieser Art, deren Senden Telegram nie bestaetigt hat (core.fn_chat_prompt_lost); sonst reason none),
+--   drop_lost? (true = nichts anlegen: solche nie bestaetigten Meldungen dieser Art abloesen; fuer Meldungen, deren Inhalt altert.
+--   Rueckgabe reason none samt dropped = ihre payloads)}.
+--   Rueckgabe {ok:true, prompt_id} | {ok:false, reason}. Hinaus geht die Zeile mit core.fn_next_chat_prompt {notice:true}.
 --   VOLATILE, SECURITY DEFINER, search_path gepinnt; Grant an jede <pkg>_rw in core.fn_provision_package_roles.
 --   Familie: core.fn_chat_prompt_items(p_chat, p_kind) (READ, DEFINER) — die payload.items aller wartenden oder offenen Fragen
 --     einer Paket-Art im Chat (jsonb-Array; leer bei fremder Art wie oben foreign_kind): ein Paket schickt so nichts doppelt,
---     was in einer noch beantwortbaren Frage steht, und bietet es wieder an, sobald sie beantwortet oder ueberholt ist.
+--     was gerade gefragt ist, und bietet es wieder an, sobald die Frage beantwortet, ueberholt oder zurueckgetreten (parked_at) ist.
 --   Tests: tests/db/core/test_chat_prompts.sql, tests/db/cross/test_role_permissions.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_queue_package_prompt(p jsonb)
@@ -35,6 +41,10 @@ DECLARE
     v_role  text := session_user;
     v_pid   text;
     v_id    bigint;
+    v_in_run boolean := COALESCE((p->>'in_run')::boolean, false);
+    v_resume boolean := COALESCE((p->>'resume')::boolean, false);
+    v_drop     boolean := COALESCE((p->>'drop_lost')::boolean, false);
+    v_dropped jsonb;
 BEGIN
     SELECT k.package INTO v_pkg FROM core.prompt_kinds k WHERE k.kind = v_kind;
     IF NOT FOUND THEN
@@ -61,12 +71,36 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid_chat');
     END IF;
     PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
+    -- vor jedem Ausstieg, damit auch ein Lauf ohne eigene Meldung aufraeumt; laeuft noch ein Lauf in diesem Chat, kann er noch senden
+    IF NOT EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now()) THEN
+        UPDATE agent.chat_prompts c SET status = 'queued', payload = c.payload || jsonb_build_object('parked_at', clock_timestamp())
+         WHERE c.chat_id = v_chat AND c.status IN ('open', 'queued') AND (c.kind <> v_kind OR NOT (v_resume OR v_drop)) AND NOT c.payload ? 'parked_at'
+           AND core.fn_chat_prompt_lost(c, now())
+           AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package <> 'core');
+    END IF;
+    IF v_drop THEN
+        WITH d AS (
+            UPDATE agent.chat_prompts c SET status = 'superseded', decided_at = clock_timestamp()
+             WHERE c.chat_id = v_chat AND c.kind = v_kind AND core.fn_chat_prompt_lost(c, now())
+            RETURNING c.payload)
+        SELECT COALESCE(jsonb_agg(d.payload), '[]'::jsonb) INTO v_dropped FROM d;
+        RETURN jsonb_build_object('ok', false, 'reason', 'none', 'dropped', v_dropped);
+    END IF;
+    IF v_resume THEN
+        SELECT c.id INTO v_id FROM agent.chat_prompts c
+         WHERE c.chat_id = v_chat AND c.kind = v_kind AND core.fn_chat_prompt_lost(c, now())
+         ORDER BY c.id DESC LIMIT 1;
+        IF v_id IS NULL THEN
+            RETURN jsonb_build_object('ok', false, 'reason', 'none');
+        END IF;
+    END IF;
     -- in_run: ein Tool im laufenden Lauf dieses Chats (der Orchestrator sendet die Frage am Laufende per send_next); der eigene
     -- Denk-Schalter zaehlt dann nicht, dafuer jede offene Frage (die neue Zeile kaeme sonst erst nach deren Antwort).
     IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat
-                AND c.status IN ('queued', CASE WHEN (p->>'in_run')::boolean THEN 'open' END)
-                AND NOT c.payload ? 'parked_at')
-       OR (NOT COALESCE((p->>'in_run')::boolean, false)
+                AND c.id IS DISTINCT FROM v_id AND NOT c.payload ? 'parked_at'
+                AND (c.status = 'queued' OR (c.status = 'open'
+                     AND (v_in_run OR COALESCE(c.sent_at, c.created_at) > core.fn_advisor_hot_since()))))
+       OR (NOT v_in_run
            AND EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now()))
        OR EXISTS (SELECT 1 FROM agent.advisor_plans ap
                    WHERE ap.status = 'draft' AND ap.updated_at > core.fn_advisor_hot_since()
@@ -74,6 +108,12 @@ BEGIN
                           OR (ap.person_id IS NULL AND core.fn_chat_person(v_chat)->>'role' = 'owner'))) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'busy');
     END IF;
+    IF v_resume THEN
+        RETURN jsonb_build_object('ok', true, 'prompt_id', v_id);
+    END IF;
+    UPDATE agent.chat_prompts c SET status = 'superseded', decided_at = clock_timestamp()
+     WHERE c.chat_id = v_chat AND c.kind = v_kind AND c.status = 'queued' AND c.payload ? 'parked_at'
+       AND (v_in_run OR c.payload->>'subject' = p->'payload'->>'subject');
     INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, card, options, payload)
     VALUES (v_chat, v_pid, v_agent, v_kind, COALESCE(p->'card', '{}'::jsonb), p->'options', COALESCE(p->'payload', '{}'::jsonb))
     RETURNING id INTO v_id;
@@ -102,7 +142,8 @@ BEGIN
     RETURN COALESCE((SELECT jsonb_agg(i) FROM agent.chat_prompts c
                        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.payload->'items') = 'array'
                                                                     THEN c.payload->'items' ELSE '[]'::jsonb END) AS x(i)
-                      WHERE c.chat_id = p_chat AND c.kind = p_kind AND c.status IN ('queued', 'open')), '[]'::jsonb);
+                      WHERE c.chat_id = p_chat AND c.kind = p_kind AND c.status IN ('queued', 'open')
+                        AND NOT c.payload ? 'parked_at'), '[]'::jsonb);
 END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_chat_prompt_items(text, text) FROM public;

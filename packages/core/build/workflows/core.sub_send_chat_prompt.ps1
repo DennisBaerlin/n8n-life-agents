@@ -7,8 +7,9 @@
 # Knopf-Arm q: (note_text = Rueckfrage mit Eingabefeld, send_next = naechste Zeile des
 # Stapels ohne Modell-Lauf; die getippte Karte markiert core.sub_mark_tapped). Ausgang: { sent } (eine Karte oder Antwort mit Knoepfen ist rausgegangen).
 function Build-CoreSubSendChatPrompt {
-    # send_next: 'true' = faellige Frage senden, 'text' = die offene Frage ohne Bild erneut (Knopf Als Text zeigen, then:'text').
-    $trig = Build-Trigger @('replied', 'run_started_at', 'send_next', 'note_text', 'choice_json', 'agent', 'asked') @(-1100, 0)
+    # send_next: 'true' = faellige Frage senden, 'text' = die offene Frage ohne Bild erneut (Knopf Als Text zeigen, then:'text'),
+    # 'notice' = der Zeitplan eines Pakets sendet seine wartende Meldung (und nichts anderes).
+    $trig = Build-Trigger @('replied', 'run_started_at', 'send_next', 'note_text', 'choice_json', 'agent') @(-1100, 0)
 
     # Read prompt und Build prompt lesen $('Start').first(): mehrere Eintraege in einem Lauf schickten die Frage des ersten Chats mehrfach
     # und die der anderen nie. Darum laut abbrechen (ohne onError, vor jedem Zustandswechsel); wer je Chat sendet, ruft mit Mode each.
@@ -25,16 +26,15 @@ return $input.all();
     # core.fn_next_chat_prompt aendert den Zustand (queued -> open, Sweep) -> Schreib-Cred. Die Karte kommt aus core.fn_render_prompt
     # schon in der Sprache des Chats. Fehlt die fn oder scheitert sie -> onError continue: nichts gesendet, die Antwort davor kam.
     $read = Build-Pg 'Read prompt' @(-880, 0) `
-        ("=SELECT (CASE WHEN (`$1::jsonb)->>'send_next' IN ('true', 'text') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', " +
+        ("=SELECT (CASE WHEN (`$1::jsonb)->>'send_next' IN ('true', 'text', 'notice') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', " +
          "'replied', (`$1::jsonb)->>'replied' = 'true', 'run_started_at', NULLIF((`$1::jsonb)->>'run_started_at', ''), 'agent', NULLIF((`$1::jsonb)->>'agent', ''), " +
-         "'asked', (`$1::jsonb)->>'asked' = 'true', 'text_only', (`$1::jsonb)->>'send_next' = 'text')) ELSE jsonb_build_object('send', false) END)::text AS r;") `
+         "'text_only', (`$1::jsonb)->>'send_next' = 'text', 'notice', (`$1::jsonb)->>'send_next' = 'notice')) ELSE jsonb_build_object('send', false) END)::text AS r;") `
         ([ordered]@{
             chat_id        = "String(`$('Start').first().json.chat_id || '')"
             replied        = "String(`$('Start').first().json.replied || '')"
             run_started_at = "String(`$('Start').first().json.run_started_at || '')"
             send_next      = "String(`$('Start').first().json.send_next || '')"
             agent          = "String(`$('Start').first().json.agent || '')"
-            asked          = "String(`$('Start').first().json.asked || '')"
         }) -ContinueOnError
 
     $buildJs = (Get-CardRenderJs) + @'
@@ -57,7 +57,7 @@ const buttons = rows.flat().map((b) => ({ text: String((b && b.text) || '?'), da
 const note = String(S.note_text || '').trim();
 // Veraltete Knoepfe: Text-Nachricht neu zeichnen, Foto ueber seine Bildunterschrift (photo, caption aus der DB).
 const stale = (Array.isArray(r.stale) ? r.stale : []).filter((x) => x && x.message_id && (x.photo ? x.caption : x.card))
-  .map((x) => ({ message_id: String(x.message_id), photo: !!x.photo, html: x.photo ? C.esc(String(x.caption)) : C.html(x.card) }));
+  .map((x) => ({ message_id: String(x.message_id), own: x.own === true, photo: !!x.photo, html: x.photo ? C.esc(String(x.caption)) : C.html(x.card) }));
 // Frage mit Bild (core.fn_render_prompt picture): Antwort-Knoepfe zu zweit je Reihe (Relay: hoechstens 4 Reihen zu 2), dazu
 // Als-Text-zeigen und zuletzt ggf. Abschalten (cron_off, docs/reference/ui.md *Frage mit Bild*); passt das nicht, bleibt es
 // bei der Text-Fassung. Tests: tests/cards/send_prompt_picture.test.mjs
@@ -84,7 +84,9 @@ return { json: {
     $B = "`$('Build prompt').first().json"
     $chat = "={{ String($B.chat_id) }}"
     $ifNote = Build-If 'Note?' @(0, 0) "={{ !!$B.note_html }}" 'true' 'equals' 'boolean'
-    $note = New-TelegramSendNode 'Send note' @(220, -120) "={{ $B.note_html }}" -ChatIdExpr $chat -NoEscape -ParseMode 'HTML' `
+    # Nur der Zeitplan-Lauf (notice) kommt ungefragt; sonst steht die Karte im laufenden Gespraech oder ist die Antwort selbst.
+    $inTalk = "String(`$('Start').first().json.send_next || '') !== 'notice'"
+    $note = New-TelegramSendNode 'Send note' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(220, -120) "={{ $B.note_html }}" -ChatIdExpr $chat -NoEscape -ParseMode 'HTML' `
         -ForceReply -OnError 'continueRegularOutput'
     $ifSend = Build-If 'Send?' @(440, 0) "={{ $B.send === true }}" 'true' 'equals' 'boolean'
     # Frage mit Bild: Einstellungen getrennt (fehlt ein Wert, scheitert nur dieser Knoten und die Frage kommt als Text), Malen mit
@@ -113,7 +115,7 @@ return [{ json: { png } }];
     $paint = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $paintJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(880, -820); id = (New-Id); name = 'Paint picture' }
     $ifPainted = Build-If 'Painted?' @(1060, -820) '={{ !!$json.png }}' 'true' 'equals' 'boolean'
-    $photo = New-TelegramPhotoSendChain @(1240, -900) -ItemJs "`$('Paint picture').first().json" -OnSent 'Record message' -OnFailed 'Buttons' -ChatIdJs "String($B.chat_id)" -PhotoJs '$json.png' `
+    $photo = New-TelegramPhotoSendChain -Message 'prompt_kind' -ReplyWhenJs $inTalk @(1240, -900) -ItemJs "`$('Paint picture').first().json" -OnSent 'Record message' -OnFailed 'Buttons' -ChatIdJs "String($B.chat_id)" -PhotoJs '$json.png' `
         -CaptionJs "$B.pic.caption" -ButtonsJs "$B.pic.rows"
     $shapes = @('1', '2', '3', '1+1', '1+1+1')
     $count = Build-Switch 'Buttons' @(660, -120) @($shapes | ForEach-Object {
@@ -122,12 +124,12 @@ return [{ json: { png } }];
     $text = "={{ $B.html }}"
     $btn = { param($i) @{ Text = "={{ $B.buttons[$i].text }}"; Data = "={{ $B.buttons[$i].data }}" } }
     $sends = @(
-        (New-TelegramInlineKeyboardSendNode 'Send card 1' @(880, -520) $text @( (& $btn 0) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send card 2' @(880, -380) $text @( (& $btn 0), (& $btn 1) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send card 3' @(880, -240) $text @( (& $btn 0), (& $btn 1), (& $btn 2) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send card 1+1' @(880, -100) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send card 1+1+1' @(880, 40) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ), @( (& $btn 2) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramSendNode 'Send card plain' @(880, 180) $text -ChatIdExpr $chat -NoEscape -ParseMode 'HTML')
+        (New-TelegramInlineKeyboardSendNode 'Send card 1' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, -520) $text @( (& $btn 0) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send card 2' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, -380) $text @( (& $btn 0), (& $btn 1) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send card 3' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, -240) $text @( (& $btn 0), (& $btn 1), (& $btn 2) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send card 1+1' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, -100) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send card 1+1+1' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, 40) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ), @( (& $btn 2) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramSendNode 'Send card plain' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, 180) $text -ChatIdExpr $chat -NoEscape -ParseMode 'HTML')
     )
     foreach ($n in $sends) { $n['onError'] = 'continueRegularOutput' }
     # message_id: Text-Sends liefern result.message_id, das Relay-Foto body.result.message_id (fullResponse); photo merkt den Weg

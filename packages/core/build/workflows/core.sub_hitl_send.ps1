@@ -62,7 +62,7 @@ return [{ json: { form: 'picture', ms: Date.now() - t0, photos: pick.images.map(
     $split = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = "return `$('Paint card').first().json.photos.map((p) => ({ json: p }));" }
                          type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, -240); id = (New-Id); name = 'Split photos' }
     $loop = Build-Loop 'Loop photos' @(220, -240)
-    $photo = New-TelegramPhotoSendChain @(440, -160) -ChatIdJs "String($C.card_chat_id || '')" -PhotoJs '$json.png' -CaptionJs '$json.text' -ButtonsJs '$json.buttons' `
+    $photo = New-TelegramPhotoSendChain -Message 'approval_request' -ReplyWhenJs "$C.for_asker === true" @(440, -160) -ChatIdJs "String($C.card_chat_id || '')" -PhotoJs '$json.png' -CaptionJs '$json.text' -ButtonsJs '$json.buttons' `
         -ItemJs "`$('Loop photos').first(1).json" -OnSent 'Remember photo' -OnFailed 'Split card text'
     $pace = Build-WaitSeconds 'Pace photos' @(1320, -320) 1.2
 
@@ -83,9 +83,9 @@ return parts.map((text, i) => ({ json: { text, buttons: btn, shape: i < parts.le
         @{ Left = '={{ $json.shape }}'; Type = 'string'; Op = 'equals'; Right = 'three'; OutputKey = 'three' }
     )
     $btn = { param($i) @{ Text = "={{ `$json.buttons[$i].text }}"; Data = "={{ `$json.buttons[$i].data }}" } }
-    $plain = New-TelegramSendNode 'Send text part' @(220, 80) '={{ $json.text }}' -ChatIdExpr $chat
-    $two = New-TelegramInlineKeyboardSendNode 'Send text (two buttons)' @(220, 240) '={{ $json.text }}' -Buttons @((& $btn 0), (& $btn 1)) -ChatIdExpr $chat
-    $three = New-TelegramInlineKeyboardSendNode 'Send text (three buttons)' @(220, 400) '={{ $json.text }}' -Rows @(@((& $btn 0), (& $btn 1)), @(, (& $btn 2))) -ChatIdExpr $chat
+    $plain = New-TelegramSendNode 'Send text part' -Message 'approval_request' -ReplyWhenJs "$C.for_asker === true" @(220, 80) '={{ $json.text }}' -ChatIdExpr $chat
+    $two = New-TelegramInlineKeyboardSendNode 'Send text (two buttons)' -Message 'approval_request' -ReplyWhenJs "$C.for_asker === true" @(220, 240) '={{ $json.text }}' -Buttons @((& $btn 0), (& $btn 1)) -ChatIdExpr $chat
+    $three = New-TelegramInlineKeyboardSendNode 'Send text (three buttons)' -Message 'approval_request' -ReplyWhenJs "$C.for_asker === true" @(220, 400) '={{ $json.text }}' -Rows @(@((& $btn 0), (& $btn 1)), @(, (& $btn 2))) -ChatIdExpr $chat
 
     # Nur Nachrichten mit Knoepfen kommen an die Karte (Zeile bzw. Text dazu), damit sie nach dem Tipp markiert werden koennen.
     $keepPhoto = Build-Pg 'Remember photo' @(1100, -320) '=SELECT agent.fn_set_hitl_card_message($1::jsonb) AS r;' ([ordered]@{ token = "String($C.token)"

@@ -214,11 +214,10 @@
             "chat_id": "={{ $json.chat_id }}",
             "replied": "false",
             "run_started_at": "",
-            "send_next": "true",
+            "send_next": "notice",
             "note_text": "",
             "choice_json": "",
-            "agent": "",
-            "asked": ""
+            "agent": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -512,7 +511,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ ($json.message + '\\n\\n' + $('Build message').first().json.footer).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -548,6 +548,7 @@
       ],
       "id": "2834529c-2ed2-5108-955a-68372d080f9e",
       "name": "Send drift",
+      "notes": "message:drift_check",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -630,7 +631,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)**\n\nTäglicher Drift-Wächter (schedule.drift_check 10:00, aus core.config, änderbar per lifeagents config set). Iteriert core.advisors, rechnet Soll-Ist-Drift + Staleness, LATCHT (geteilte core.notification_state, source=advisor:domain): nur eine NEU gebreachte Metrik schickt -> stiller Lauf = keine Message (kein Tages-Spam), Re-Arm wenn wieder im Band. F9-Gate (Cron on?): core.fn_package_active(core) AND core.fn_config_get(core,cron_enable,drift_check)=true (DB entscheidet, fail-closed; default false = opt-in bis ein Plan publiziert ist). Grenze je Nachricht über core.fn_advisor_alerts_cap: höchstens 5 Punkte, beim ersten Lauf 3 mit eigenem Titel; Gekürztes verliert seinen Merker und kommt an den Folgetagen, das Wichtigste zuerst. Was der Owner beim Eintragen schon gehört hat (told_keys), meldet der Wächter nicht. Build message rendert die paket-gelieferte alert.msg-Struktur in Owner-Sprache (geteilter Renderer, Zahlen per Intl; Texte aus derselben Anweisung wie der Latch); Phrase formuliert in dieser Sprache um (model.advisor_review, jede Zahl wörtlich), onError continue -> deterministischer Fallback. Der Knopf core.advisor.btn_what_now startet den Berater der Domäne des ersten Punkts (plan:drift); Note turn trägt die Meldung ins Gedächtnis ein. Eigene Frage: Evaluate trennt vor der Kappung höchstens einen Punkt ab (core.fn_advisor_alert_prompts, Paket-fn core.advisors.alert_prompt_fn, z. B. Konto knapp als Bild-Frage); Split alert prompts -> Send alert prompt (core.sub_send_chat_prompt) läuft vor der Sammel-Meldung und unabhängig von ihr; Note alert prompt nur, wenn genau diese Frage hinausging. Erstlauf, offene oder wartende Frage im Chat oder Ablehnung: der Punkt bleibt Zeile der Sammel-Meldung. WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:drift_check) -> der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Scheitert das Senden, gibt Release latches die Merker dieses Laufs frei, der Hinweis kommt beim nächsten Lauf; der Lauf endet als Fehler. Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.",
+        "content": "## DB-Automatik\n**Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)**\n\nTäglicher Drift-Wächter (schedule.drift_check 10:00, aus core.config, änderbar per lifeagents config set). Iteriert core.advisors, rechnet Soll-Ist-Drift + Staleness, LATCHT (geteilte core.notification_state, source=advisor:domain): nur eine NEU gebreachte Metrik schickt -> stiller Lauf = keine Message (kein Tages-Spam), Re-Arm wenn wieder im Band. F9-Gate (Cron on?): core.fn_package_active(core) AND core.fn_config_get(core,cron_enable,drift_check)=true (DB entscheidet, fail-closed; default false = opt-in bis ein Plan publiziert ist). Grenze je Nachricht über core.fn_advisor_alerts_cap: höchstens 5 Punkte, beim ersten Lauf 3 mit eigenem Titel; Gekürztes verliert seinen Merker und kommt an den Folgetagen, das Wichtigste zuerst. Was der Owner beim Eintragen schon gehört hat (told_keys), meldet der Wächter nicht. Build message rendert die paket-gelieferte alert.msg-Struktur in Owner-Sprache (geteilter Renderer, Zahlen per Intl; Texte aus derselben Anweisung wie der Latch); Phrase formuliert in dieser Sprache um (model.advisor_review, jede Zahl wörtlich), onError continue -> deterministischer Fallback. Der Knopf core.advisor.btn_what_now startet den Berater der Domäne des ersten Punkts (plan:drift); Note turn trägt die Meldung ins Gedächtnis ein. Eigene Frage: Evaluate trennt vor der Kappung höchstens einen Punkt ab (core.fn_advisor_alert_prompts, Paket-fn core.advisors.alert_prompt_fn, z. B. Lücken im Plan); Split alert prompts -> Send alert prompt (core.sub_send_chat_prompt) läuft vor der Sammel-Meldung und unabhängig von ihr; Note alert prompt nur, wenn genau diese Frage hinausging. Erstlauf, offene oder wartende Frage im Chat oder Ablehnung: der Punkt bleibt Zeile der Sammel-Meldung. WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:drift_check) -> der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Scheitert das Senden, gibt Release latches die Merker dieses Laufs frei, der Hinweis kommt beim nächsten Lauf; der Lauf endet als Fehler. Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.",
         "height": 340,
         "width": 760,
         "color": 4

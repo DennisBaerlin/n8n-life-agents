@@ -58,6 +58,18 @@ BEGIN
   UPDATE agent.chat_prompts SET status = 'open';
   r := core.fn_advisor_alert_prompts(v_alerts, false);
   IF jsonb_array_length(r->'prompts') <> 0 OR jsonb_array_length(r->'alerts') <> 3 THEN RAISE EXCEPTION 'FAIL [3 offene Frage]: %', r; END IF;
+
+  -- 3b) eine Paket-Frage, deren Senden nie bestaetigt wurde, geht zuerst hinaus; alle Punkte bleiben Zeilen
+  UPDATE core.prompt_kinds SET package = 'finance' WHERE kind = 't_alertkind';
+  UPDATE agent.chat_prompts SET created_at = now() - interval '1 day';
+  r := core.fn_advisor_alert_prompts(v_alerts, false);
+  IF (r->'prompts'->0->>'prompt_id')::bigint IS DISTINCT FROM (SELECT id FROM agent.chat_prompts) OR jsonb_array_length(r->'alerts') <> 3 THEN
+    RAISE EXCEPTION 'FAIL [3b nachholen]: %', r; END IF;
+  -- eine Meldung mit eigenem Zeitplan (ohne metric_key) holt der Waechter nicht nach, auch wenn sie demselben Berater gehoert
+  UPDATE agent.chat_prompts SET payload = payload - 'metric_key';
+  r := core.fn_advisor_alert_prompts('[]'::jsonb, false);
+  IF jsonb_array_length(r->'prompts') <> 0 THEN RAISE EXCEPTION 'FAIL [3c fremder Zeitplan]: %', r; END IF;
+  UPDATE core.prompt_kinds SET package = 'core' WHERE kind = 't_alertkind';
   DELETE FROM agent.chat_prompts;
 
   -- 4) Erstlauf -> nichts abgetrennt

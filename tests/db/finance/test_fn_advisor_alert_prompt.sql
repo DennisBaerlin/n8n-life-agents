@@ -1,10 +1,11 @@
 -- tests/db/finance/test_fn_advisor_alert_prompt.sql
 -- finance.fn_advisor_alert_prompt + finance.fn_account_short_picture + finance.fn_prompt_answer_account_short:
---   * nur account_coverage oder savings_funding mit picture_values -> Frage account_short, sonst NULL;
+--   * nur savings_funding mit picture_values -> Frage plan_point, account_coverage (eigene Meldung) und andere -> NULL;
+--   * Karte der eigenen Meldung finance.fn_account_short_card: Warnung und Alltagsausgaben;
 --   * Text-Fassung = die Saetze des Punkts; Zusatz-Knoepfe Lösungen zeigen (plan:ask) + Abschalten (cron_off:drift_check);
 --   * Bild: Marke ins Minus (alert) bzw. unter dem Puffer (warn), Umbuchen-Zeile nur mit Vorschlag, Caption-Key je Fall;
 --     ohne Kontoauszug ohne Puffer-Zeile; savings_funding mit eigenem Titel;
---   * answer_fn kennt keine Option.
+--   * answer_fn weist unbekannte Optionen ab.
 -- Werte erfunden. BEGIN..ROLLBACK -> kein Residual-State.
 BEGIN;
 
@@ -20,20 +21,31 @@ BEGIN
   v_alert := jsonb_build_object('kind', 'account_coverage', 'metric_key', 'account_coverage:7', 'picture_values', v_pv,
       'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.account_coverage', jsonb_build_object('account', '🏦 Haushaltskonto')),
                                core.fn_ui_tpl('finance.advisor.account_coverage_suggest', '{}'::jsonb)));
-  r := finance.fn_advisor_alert_prompt(v_alert, '111');
-  p := r->'card'->'picture';
-  IF r->>'kind' <> 'account_short' OR jsonb_array_length(r->'options') <> 0
-     OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.account_coverage' OR r->'card'->'lines'->0->>'kind' <> 'warning'
-     OR jsonb_array_length(r->'card'->'lines') <> 2
-     OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:ask:finance:account_short:7'
-     OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check'
-     OR (r->'payload'->>'account_id')::int <> 7 THEN
-    RAISE EXCEPTION 'FAIL [1 Frage]: %', r; END IF;
+  -- „Konto wird knapp“ hat eine eigene Meldung (fn_account_short_due), der Plan-Waechter stellt dafuer keine Frage
+  IF finance.fn_advisor_alert_prompt(v_alert, '111') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [1 eigene Meldung]'; END IF;
+  p := finance.fn_account_short_picture('account_coverage', v_pv);
   IF p->>'template' <> 'progress' OR p->'caption'->>'key' <> 'finance.account_short.caption_move'
      OR jsonb_array_length(p->'data'->'rows') <> 2 OR p->'data'->'rows'->0->'flag'->>'tone' <> 'alert'
      OR p->'data'->'headline' <> core.fn_ui_money(-100, 'EUR')
      OR p->'data'->'rows'->1->'value' <> core.fn_ui_money(200, 'EUR') OR p->'data'->'rows'->1->>'symbol' <> '🐷' THEN
     RAISE EXCEPTION 'FAIL [1 Bild]: %', p; END IF;
+
+  -- Karte der eigenen Meldung: Warnung, dann der Satz zu den Alltagsausgaben, beide auch in der Unterschrift
+  r := finance.fn_account_short_card(jsonb_build_object('kind', 'account_coverage', 'key', 'account_coverage:7',
+         'picture', finance.fn_account_short_picture('account_coverage', v_pv || '{"everyday_source":"estimate","everyday_per_month":913.12}')));
+  IF jsonb_array_length(r->'card'->'lines') <> 2 OR r->'card'->'lines'->0->>'key' <> 'finance.account_short.caption_move'
+     OR r->'card'->'lines'->1->>'key' <> 'finance.account_short.everyday_estimate'
+     OR r->'card'->'lines'->1->'params'->'per_month' <> core.fn_ui_money(913.12, 'EUR', false, true)
+     OR r->'card'->'picture'->'caption'->>'key' <> 'finance.account_short.with_everyday'
+     OR r->'options'->0->>'key' <> 'everyday' OR (r->'payload'->>'account_id')::int <> 7 THEN
+    RAISE EXCEPTION 'FAIL [1b Karte]: %', r; END IF;
+  -- Sparkonto: eine Zeile, keine Alltagsausgaben, kein Knopf dazu
+  r := finance.fn_account_short_card(jsonb_build_object('kind', 'savings_funding', 'key', 'savings_funding:9',
+         'picture', finance.fn_account_short_picture('savings_funding', jsonb_build_object('account_label', '🐷 Sparkonto Urlaub', 'currency', 'EUR',
+             'min', -40, 'min_date', '2027-04-01', 'runs_out_on', '2027-03-15'))));
+  IF jsonb_array_length(r->'card'->'lines') <> 1 OR r->'options' <> '[]'::jsonb
+     OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:ask:finance:savings_funding:9' THEN
+    RAISE EXCEPTION 'FAIL [1c Karte Sparkonto]: %', r; END IF;
 
   -- nur unter dem Puffer, ohne Vorschlag, erster Fehltag = tiefster Tag
   p := finance.fn_account_short_picture('account_coverage', v_pv || jsonb_build_object('min', 40, 'single', true, 'suggestion', NULL));
@@ -66,16 +78,21 @@ BEGIN
          'picture_values', jsonb_build_object('account_id', 9, 'account_label', '🐷 Sparkonto Urlaub', 'currency', 'EUR',
              'min', -40, 'min_date', '2027-04-01', 'runs_out_on', '2027-03-15'),
          'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.savings_funding', '{}'::jsonb))), '111');
-  IF r->>'kind' <> 'account_short' OR r->'card'->'picture'->'data'->'title'->>'value' <> 'finance.account_short.pic_title_funding'
+  IF r->>'kind' <> 'plan_point' OR r->'card'->'picture'->'data'->'title'->>'value' <> 'finance.account_short.pic_title_funding'
      OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.savings_funding'
      OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:ask:finance:savings_funding:9'
      OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' OR (r->'payload'->>'account_id')::int <> 9 THEN
     RAISE EXCEPTION 'FAIL [4d savings_funding]: %', r; END IF;
 
+  -- 4d2 die Auszuege zeigen keine Alltagsausgaben: nicht behaupten, dass sie fehlen (das Bild sagt es dann auch nicht)
+  IF finance.fn_account_short_everyday('{"everyday_source":"collecting","everyday_known":true,"currency":"EUR"}')->>'value' IS DISTINCT FROM 'finance.account_short.everyday_none'
+     OR finance.fn_account_short_everyday('{"everyday_source":"collecting","everyday_known":false,"currency":"EUR"}')->>'value' IS DISTINCT FROM 'finance.account_short.everyday_missing' THEN
+    RAISE EXCEPTION 'FAIL [4d2 keine Alltagsausgaben]'; END IF;
+
   -- 4e Plan-Luecken: Karte ohne Bild mit Plan-Knopf; nur Notreserve (plan_button false) -> NULL
   r := finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'plan_gaps', 'metric_key', 'plan_gaps', 'plan_button', true,
          'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.plan_gaps_open', '{}'::jsonb))), '111');
-  IF r->>'kind' <> 'account_short' OR r->'card' ? 'picture' OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.plan_gaps_open'
+  IF r->>'kind' <> 'plan_point' OR r->'card' ? 'picture' OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.plan_gaps_open'
      OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:finance'
      OR r->'card'->'extra_buttons'->0->>'label_key' <> 'finance.advisor.btn_plan_resume'
      OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' THEN
@@ -85,7 +102,7 @@ BEGIN
 
   -- andere Punkte und fehlende Bild-Werte -> NULL
   IF finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'savings_pace', 'picture_values', v_pv), '111') IS NOT NULL
-     OR finance.fn_advisor_alert_prompt(v_alert - 'picture_values', '111') IS NOT NULL THEN
+     OR finance.fn_advisor_alert_prompt((v_alert - 'picture_values') || '{"kind":"savings_funding"}', '111') IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [5 NULL]'; END IF;
   IF finance.fn_prompt_answer_account_short('{"key":"x"}'::jsonb)->>'reason' <> 'unknown_option' THEN RAISE EXCEPTION 'FAIL [6 answer_fn]'; END IF;
   RAISE NOTICE 'PASS [fn_advisor_alert_prompt: Frage, Bild je Fall, ohne Auszug, Sparkonto, NULL, answer_fn]';

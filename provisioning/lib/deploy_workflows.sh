@@ -87,6 +87,21 @@ _resolve_owner_chat_id() {
   printf '%s' "$v"
 }
 
+# owner_tg_silent -> true|false fuer disable_notification: ausserhalb des Erinnerungs-Fensters kommt jede ungefragte Meldung ohne Ton
+#   (docs/reference/ui.md Regel 23). Quelle core.fn_in_reminder_window; antwortet die DB nicht (Ausfall, mitten im Rueckweg), zaehlt
+#   die Uhr des Haushalts mit dem Standard-Fenster 10-20, damit ein Ausfall am Tag hoerbar bleibt. Immer rc 0.
+owner_tg_silent() {
+  local in='' tz h
+  if declare -F pg_su_psql >/dev/null; then
+    in="$(pg_su_psql -X -tA -d "${N8N_DB_NAME:-}" -c 'SELECT core.fn_in_reminder_window();' 2>/dev/null </dev/null || true)"
+  fi
+  case "$in" in t) printf false; return 0 ;; f) printf true; return 0 ;; esac
+  tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
+  h="$(TZ="${tz:-Europe/Berlin}" date +%H)"
+  if [ "$((10#$h))" -ge 10 ] && [ "$((10#$h))" -lt 20 ]; then printf false; else printf true; fi
+  return 0
+}
+
 # _ingress_id_map <workflow.json> <key> -> JSON-Objekt {Repo-id: Instanz-id} fuer id + webhookId jedes telegramTrigger.
 _ingress_id_map() {
   local f="$1" key="$2" v
@@ -108,7 +123,7 @@ _WF_OWN_TRIGGER_JQ='def own_trigger: [.nodes[]?.type | select((test("Trigger$") 
 _schedule_placeholder_map() {
   [ -n "${N8N_DB_NAME:-}" ] || return 0
   pg_su_psql -tA -X -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" -c \
-    "SELECT COALESCE(jsonb_object_agg('__CFG_SCHEDULE_' || upper(key) || '__', value), '{}'::jsonb) FROM core.config WHERE category = 'schedule';" \
+    "SELECT COALESCE(jsonb_object_agg('__CFG_' || upper(category || '_' || key) || '__', value), '{}'::jsonb) FROM core.config WHERE category = 'schedule' OR (category = 'general' AND key IN ('reminders_from', 'reminders_until'));" \
     2>/dev/null | head -n1 || true
 }
 
@@ -474,6 +489,8 @@ deploy_workflows() {
 
   local cfg_map; cfg_map="$(_schedule_placeholder_map)"
   printf '%s' "$cfg_map" | jq -e 'type == "object"' >/dev/null 2>&1 || cfg_map='{}'
+  # Fenster-Stunden stehen mitten im Ausdruck der Sende-Knoten (Resolve-MessageMark) -> sed; ohne Wert bricht der Rest-Check unten ab
+  local win_sed; win_sed="$(jq -r 'to_entries[] | select(.key | startswith("__CFG_GENERAL_")) | "s/\(.key)/\(.value | tonumber)/g;"' <<<"$cfg_map" 2>/dev/null | tr -d '\n' || true)"
   local quiet; quiet="$(_quiet_schedule_placeholders "$scope")" \
     || die "SCHEDULE_QUIET_DEFAULTS=1: die stillen Zeitpläne sind aus core.config nicht lesbar — nichts eingespielt."
   # Geheime Telegram-Eingangs-ids je Instanz: secret_token <workflowId>_<nodeId> und Route <webhookId>/webhook stehen im Repo ->
@@ -550,7 +567,7 @@ deploy_workflows() {
             if .type == "n8n-nodes-base.telegramTrigger"
             then .id = ($ing[.id] // .id) | (if has("webhookId") then .webhookId = ($ing[.webhookId] // .webhookId) else . end)
             else . end) else . end)
-    ' "${files[@]}" | sed "s/__OWNER_CHAT_ID__/${owner_chat}/g" \
+    ' "${files[@]}" | sed "${win_sed}s/__OWNER_CHAT_ID__/${owner_chat}/g" \
     | WF_CTX="$ctx" awk -v d="$staging" '
         index($0, "\036") == 1 { if (out != "") { close(out); close(fpf) }; b = substr($0, 2); out = d "/" b; fpf = d "/.fp/" b; print ENVIRON["WF_CTX"] > fpf; next }
         { print > out; print > fpf }'; then

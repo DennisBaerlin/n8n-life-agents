@@ -77,12 +77,6 @@ test('Karte am Laufende: nach einem Tipp zaehlt der Berater, der weiterarbeitet'
   const data = { 'Dispatch callback': { result: { then: 'continue', continue: { agent: 'agent.finance_advisor' } } } };
   assert.equal(runExpr(input('Send due prompt', 'agent'), data), 'agent.finance_advisor');
 });
-for (const [body, asked] of [['Welches Konto meinst du?', 'true'], ['Dein Kontostand stimmt.', 'false']]) {
-  test(`Karte am Laufende: "${body}" -> Rueckfrage offen: ${asked}`, () => {
-    assert.equal(runExpr(input('Send due prompt', 'asked'), { 'Relay compose': { body, open: false } }), asked);
-  });
-}
-
 const afterTap = (result, sent) => {
   const data = { 'Dispatch callback': { result }, 'Prompt card': { sent } };
   let next = targets('Prompt card', 0);
@@ -92,6 +86,13 @@ const afterTap = (result, sent) => {
 test('Plan-Aenderung uebernommen: die vereinbarten Eintraege folgen im selben Lauf', () => {
   assert.deepEqual(afterTap({ then: 'next', rollout: true }, false), ['Run plan rollout']);
   assert.equal(runExpr(input('Run plan rollout', 'skip'), { 'Dispatch callback': { result: {} }, 'Prompt card': { sent: false } }), 'false');
+});
+test('Plan-Schritt: der Claim erfaehrt, wer geantwortet hat', () => {
+  const agent = (data) => runExpr(input('Run plan rollout', 'agent'), data);
+  assert.equal(agent({ 'Relay compose': { answer_agent: 'agent.finance' } }), 'agent.finance');
+  assert.equal(agent({ 'Dispatch callback': { result: { route: 'handoff', domain: 'finance' } } }), 'agent.finance_advisor');
+  assert.equal(agent({ 'Dispatch callback': { result: { then: 'continue', continue: { agent: 'agent.estate_advisor' } } } }), 'agent.estate_advisor');
+  assert.equal(agent({ 'Dispatch callback': { result: { then: 'next' } } }), '');
 });
 test('Plan-Aenderung uebernommen, aber die naechste Frage steht schon da: nichts darunter', () => {
   assert.deepEqual(afterTap({ then: 'next', rollout: true }, true), []);

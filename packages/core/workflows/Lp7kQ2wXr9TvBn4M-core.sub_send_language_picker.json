@@ -56,7 +56,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ !(String($('Start').item.json.suggest || '') === '') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ $('Start').item.json.chat_id }}",
         "text": "={{ ($json.text).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -98,6 +99,7 @@
       ],
       "id": "d96b0445-e522-5341-b884-21e44d71c552",
       "name": "Send language picker",
+      "notes": "message:pairing_answer",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

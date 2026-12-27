@@ -177,7 +177,7 @@
           "appendAttribution": false,
           "parse_mode": "HTML"
         },
-        "chatId": "={{ String($json.chat_id) }}",
+        "chatId": "={{ String($('Start').first().json.chat_id) }}",
         "text": "={{ $json.text }}"
       },
       "type": "n8n-nodes-base.telegram",
@@ -188,6 +188,7 @@
       ],
       "id": "c63218e5-4b06-592b-83ca-2d281ccecad9",
       "name": "Send cost report",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

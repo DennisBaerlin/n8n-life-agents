@@ -42,7 +42,7 @@ if ($handoffList.Count -gt 0) {
             "SELECT core.fn_release_handoff_tasks(`$1::jsonb) AS r;" $CRED_POSTGRES ([ordered]@{ task_ids = "($RH.task_ids || [])" })
         $nHRelease['executeOnce'] = $true
         $nHRelease['onError'] = 'continueRegularOutput'
-        $nHFail = New-TelegramSendNode $hFail @(40, ($hY + 80)) (Get-UiTextExpr $tCb 'core.orch.agent_unavailable') `
+        $nHFail = New-TelegramSendNode $hFail -Message 'reply' @(40, ($hY + 80)) (Get-UiTextExpr $tCb 'core.orch.agent_unavailable') `
             -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}"
         $nHFail['onError'] = 'continueRegularOutput'
         # Leere Ausgabe = der Lauf ist still gescheitert (der Vermittler wirft nicht immer) -> ebenfalls freigeben.
@@ -90,7 +90,7 @@ if ($handoffList.Count -gt 0) {
     })
     $nHTRun['onError'] = 'continueErrorOutput'
     $nHTMissing = Build-If 'Handoff text missing?' @(700, 1540) '={{ $json.sent !== true }}' 'true' 'equals' 'boolean'
-    $nHTFail = New-TelegramSendNode 'Notify handoff text failed' @(920, 1620) (Get-UiTextExpr $tCb 'core.orch.agent_unavailable') `
+    $nHTFail = New-TelegramSendNode 'Notify handoff text failed' -Message 'reply' @(920, 1620) (Get-UiTextExpr $tCb 'core.orch.agent_unavailable') `
         -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.message.chat.id) }}" -MaxTries 1
     $nHTFail['onError'] = 'continueRegularOutput'
     $nHTSticky = Build-Sticky 'Doc Eintrags-Liste als Text' @(40, 1440) 'Eintrags-Liste als Text (Knopf unter dem Bild)' `

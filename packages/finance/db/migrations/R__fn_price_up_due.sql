@@ -9,8 +9,9 @@
 --       offene Frage ueber core.fn_queue_package_prompt (Art price_up, Agent agent.finance), dann das Budget. Lehnt das Fenster
 --       ab (busy: wartende Frage, laufender Lauf, Berater-Gespraech laeuft; oder ein anderer Grund), rollt der Block zurueck:
 --       kein Merker, kein Budget, morgen erneut. Die Uebrigen kommen an den Folgetagen (kein Stau).
+--     * eine fruehere Meldung, deren Senden Telegram nie bestaetigt hat, geht zuerst hinaus (resume), an dem Tag keine weitere.
 --   Eingabe p: {footer_key (Katalog-Key der Fusszeile, aus dem Cron-Workflow; nur fuer Mitglieder, der Owner hat den Abschalt-Knopf)}.
---   Rueckgabe {ok:true, items:[{chat_id, prompt_id, person_id, notice_id}]}.
+--   Rueckgabe {ok:true, items:[{chat_id, prompt_id, person_id, notice_id (fehlt beim Nachholen)}]}.
 --   Familie: fn_price_up_card(p_item jsonb, p_footer text) = Karten-Spezifikation + zwei Knoepfe [Ja, Betrag aendern]
 --   [Nein, Betrag lassen] (Satz finance.price_up.ask, beim Jahres-Takt ask_year ohne Jahreswert; Name immer mit
 --   Konto, Baustein finance.price_up.name_on_account); Werte typisiert (core.fn_ui_money), gerendert beim Senden in der Sprache des Empfaengers.
@@ -100,6 +101,16 @@ DECLARE
     v_q      jsonb;
     v_nid    int;
 BEGIN
+    FOR v_pid IN SELECT hp.person_id FROM core.fn_household_persons() hp LOOP
+        v_chat := core.fn_person_chat_id(v_pid);
+        CONTINUE WHEN v_chat IS NULL OR NOT core.fn_reminder_allowed('remind_price_up', v_pid);
+        v_q := core.fn_queue_package_prompt(jsonb_build_object('kind', 'price_up', 'chat_id', v_chat, 'agent', 'agent.finance',
+                   'options', '[]'::jsonb, 'resume', true));
+        IF (v_q->>'ok')::boolean THEN
+            v_done := v_done || v_pid;
+            v_out := v_out || jsonb_build_object('chat_id', v_chat, 'prompt_id', v_q->>'prompt_id', 'person_id', v_pid);
+        END IF;
+    END LOOP;
     FOR it IN SELECT e FROM jsonb_array_elements(finance.fn_price_increases('{}'::jsonb)->'items') e LOOP
         v_pid := it->>'recipient_person_id';
         CONTINUE WHEN v_pid IS NULL OR v_pid = ANY (v_done);
@@ -121,7 +132,7 @@ BEGIN
             v_card := finance.fn_price_up_card(it, CASE WHEN v_pid = v_owner THEN NULL ELSE v_footer END);
             v_q := core.fn_queue_package_prompt(jsonb_build_object('kind', 'price_up', 'chat_id', v_chat,
                        'agent', 'agent.finance', 'card', v_card->'card', 'options', v_card->'options',
-                       'payload', jsonb_build_object('notice_id', v_nid, 'item', it,
+                       'payload', jsonb_build_object('notice_id', v_nid, 'subject', v_nid::text, 'item', it,
                            'label', format('price increase notice: %s', it->>'name'))));
             IF (v_q->>'ok')::boolean IS NOT TRUE THEN
                 RAISE EXCEPTION USING ERRCODE = 'LA003', MESSAGE = 'queue: ' || COALESCE(v_q->>'reason', '?');

@@ -57,7 +57,7 @@ function Build-CoreSubOnboardingProgress {
 
     $ifLearn = Build-If 'Learn offer?' @(-220, 0) `
         "={{ JSON.parse(`$('Progress event').item.json.ev || '{}').send_learn_offer === true }}" 'true' 'equals' 'boolean'
-    $offer = New-TelegramInlineKeyboardSendNode 'Offer learning' @(0, -160) `
+    $offer = New-TelegramInlineKeyboardSendNode 'Offer learning' -Message 'reply' @(0, -160) `
         (Get-UiTextExpr "`$('Progress event').item.json.t" 'core.offer.learning') `
         @( @{ Text = (Get-UiTextExpr "`$('Progress event').item.json.t" 'core.offer.btn_learning'); Data = 'cron_on:learn_context' } ) `
         -ChatIdExpr "={{ String(`$('Start').item.json.chat_id) }}"
@@ -90,13 +90,13 @@ return chats.map(c => ({ json: { chat_id: String(c), have_areas: ev.members_have
     $memberTexts['onError'] = 'continueRegularOutput'
     $ifAreas = Build-If 'Has own areas?' @(660, 0) "={{ `$('Split members').item.json.have_areas === true }}" 'true' 'equals' 'boolean'
     $memberChat = "={{ String(`$('Split members').item.json.chat_id) }}"
-    $sendAreas = New-TelegramInlineKeyboardSendNode 'Send member ready (areas)' @(880, -120) `
+    $sendAreas = New-TelegramInlineKeyboardSendNode 'Send member ready (areas)' -Message 'member_ready' @(880, -120) `
         ("={{ " + (Get-UiTextJs "`$('Load member texts').item.json.t" 'core.onboarding.ready.member' @{ example = "(`$('Load member texts').item.json.example || (`$('Load member texts').item.json.t || {})['core.next_step.example_neutral'] || '')" }) + " + '\n\n' + " +
          (Get-UiTextJs "`$('Load member texts').item.json.t" 'core.onboarding.ready.member_areas') + " }}") `
         @( @{ Text = (Get-UiTextExpr "`$('Load member texts').item.json.t" 'core.onboarding.ready.btn_areas'); Data = 'onboarding:_area:' } ) `
         -ChatIdExpr $memberChat
     $sendAreas['onError'] = 'continueRegularOutput'
-    $sendPlain = New-TelegramSendNode 'Send member ready' @(880, 120) `
+    $sendPlain = New-TelegramSendNode 'Send member ready' -Message 'member_ready' @(880, 120) `
         (Get-UiTextExpr "`$('Load member texts').item.json.t" 'core.onboarding.ready.member' @{ example = "(`$('Load member texts').item.json.example || (`$('Load member texts').item.json.t || {})['core.next_step.example_neutral'] || '')" }) -ChatIdExpr $memberChat
     $sendPlain['onError'] = 'continueRegularOutput'
 

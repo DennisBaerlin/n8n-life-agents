@@ -185,7 +185,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Read card').first().json.c.card_chat_id || ''), photo: $json.png, caption: String($json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($json.buttons) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: !($('Read card').first().json.c.for_asker === true) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Read card').first().json.c.card_chat_id || ''), photo: $json.png, caption: String($json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($json.buttons) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -205,6 +205,7 @@
       ],
       "id": "b404e3dd-de94-5d45-982f-b0637f124dae",
       "name": "Send photo",
+      "notes": "message:approval_request",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -299,7 +300,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Read card').first().json.c.card_chat_id || ''), photo: $('Loop photos').first(1).json.png, caption: String($('Loop photos').first(1).json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Loop photos').first(1).json.buttons) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: !($('Read card').first().json.c.for_asker === true) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Read card').first().json.c.card_chat_id || ''), photo: $('Loop photos').first(1).json.png, caption: String($('Loop photos').first(1).json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Loop photos').first(1).json.buttons) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -319,6 +320,7 @@
       ],
       "id": "ec649bf6-e0d0-5cd6-aeea-cde55c7c0ad9",
       "name": "Send photo again",
+      "notes": "message:approval_request",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -506,7 +508,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ !($('Read card').first().json.c.for_asker === true) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Read card').first().json.c.card_chat_id || '') }}",
         "text": "={{ ($json.text).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -519,6 +522,7 @@
       ],
       "id": "319315ac-86b6-5cff-91e4-742426c23992",
       "name": "Send text part",
+      "notes": "message:approval_request",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -532,7 +536,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ !($('Read card').first().json.c.for_asker === true) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Read card').first().json.c.card_chat_id || '') }}",
         "text": "={{ ($json.text).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -568,6 +573,7 @@
       ],
       "id": "24311945-9f02-531b-a6c1-da7e6786280c",
       "name": "Send text (two buttons)",
+      "notes": "message:approval_request",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -581,7 +587,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ !($('Read card').first().json.c.for_asker === true) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Read card').first().json.c.card_chat_id || '') }}",
         "text": "={{ ($json.text).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -629,6 +636,7 @@
       ],
       "id": "f312a64a-5439-51a1-9816-a0426c415bf0",
       "name": "Send text (three buttons)",
+      "notes": "message:approval_request",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

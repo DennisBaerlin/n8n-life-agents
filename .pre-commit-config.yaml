@@ -288,8 +288,9 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/cron_toggle_lint.ps1
         pass_filenames: false
+        # read-ok: provisioning -- liest dort nur *.sh (im Filter).
         # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/cron_toggle_lint_allowlist.json (im Filter).
-        files: ^(packages/|provisioning/lib/|scripts/(cron_toggle_lint\.ps1|lib/lint_allowlist\.ps1|build/cron_toggle_lint_allowlist\.json)$)
+        files: ^(packages/|provisioning/lib/|provisioning/.*\.sh$|scripts/(cron_toggle_lint\.ps1|lib/lint_allowlist\.ps1|build/cron_toggle_lint_allowlist\.json)$)
 
       - id: core-literal-lint
         priority: 10

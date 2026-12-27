@@ -306,6 +306,7 @@
       ],
       "id": "09345fa9-cd86-5290-b317-4b326ad4fb6c",
       "name": "Send binder",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

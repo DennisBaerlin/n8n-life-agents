@@ -192,6 +192,7 @@
       ],
       "id": "97a0716c-db92-5b20-9f5e-4f5adecb3613",
       "name": "Send overview",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

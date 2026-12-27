@@ -29,8 +29,8 @@
 --   Init, Paket-Arten der Manifest-Block prompt_kinds (provisioning/lib/seed_chat_registries.sh, Purge ueber package).
 --   on_reply = was core.fn_next_chat_prompt mit einer offenen Frage tut, wenn ein Lauf geantwortet hat: resend (die Frage
 --   bleibt oben stehen und tippbar und kommt nur mit „weiter“, [Weiter] oder dem Plan-Knopf neu; Berater-Karten) oder supersede
---   (Knoepfe weg, erledigt; Antwort-Knoepfe und ungefragte Paket-Meldungen,
---   die sonst nach jeder Antwort neu erschienen).
+--   (Core-Antwort-Knoepfe: Knoepfe weg, erledigt; ungefragte Paket-Meldungen: sie treten zurueck, bleiben oben tippbar und
+--   werden nie erneut gesendet).
 -- ============================================================
 
 CREATE SCHEMA IF NOT EXISTS core;

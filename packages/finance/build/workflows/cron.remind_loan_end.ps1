@@ -140,11 +140,11 @@ return out;
     $ifPic = Build-If 'Picture?' @(900, 0) '={{ !!$json.png }}' 'true' 'equals' 'boolean'
     # Knoepfe wie die Text-Fassung, dazu „Als Text zeigen“ (loan:text:<loan_id> -> finance.fn_handle_loan_text_cb, derselbe Wortlaut frisch).
     $M = "`$('Build message').item.json"
-    $photo = New-TelegramPhotoSendChain @(1100, -100) -ItemJs "`$('Paint picture').item.json" -OnSent 'Note turn' -OnFailed 'Send owner' -ChatIdJs "String($M.chat_id)" -PhotoJs '$json.png' -CaptionJs '$json.caption' `
+    $photo = New-TelegramPhotoSendChain -Message 'remind_loan_end' @(1100, -100) -ItemJs "`$('Paint picture').item.json" -OnSent 'Note turn' -OnFailed 'Send owner' -ChatIdJs "String($M.chat_id)" -PhotoJs '$json.png' -CaptionJs '$json.caption' `
         -ButtonsJs "[[{ text: $M.btn_ask, data: $M.ask_data }], [{ text: `$json.btn_text, data: 'loan:text:' + String($M.loan_id) }], [{ text: $M.btn_off, data: 'cron_off:remind_loan_end' }]]"
 
     # Text-Weg (kein Bild oder Foto nicht gesendet): Werte aus Build message, das Fehler-Item des Fotos traegt sie nicht.
-    $send = New-TelegramInlineKeyboardSendNode 'Send owner' @(1300, 150) "={{ $M.message }}" -Rows @(
+    $send = New-TelegramInlineKeyboardSendNode 'Send owner' -Message 'remind_loan_end' @(1300, 150) "={{ $M.message }}" -Rows @(
         ,@( @{ Text = "={{ $M.btn_ask }}"; Data = "={{ $M.ask_data }}" } ),
         @( @{ Text = "={{ $M.btn_off }}"; Data = 'cron_off:remind_loan_end' } ))
     $send['onError'] = 'continueRegularOutput'

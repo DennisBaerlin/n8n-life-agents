@@ -80,7 +80,8 @@ _up_tick() {
   text="$(jq -r '.text' <<<"$want")"; pct="$(jq -r '.pct' <<<"$want")"; st="$(jq -r '.stage' <<<"$want")"
   mid="$(jq -r '.message_id // empty' <<<"$state")"
   if [ -z "$mid" ]; then
-    resp="$(_up_api "$token" sendMessage --data-urlencode "chat_id=${chat}" --data-urlencode "text=${text}")"
+    resp="$(_up_api "$token" sendMessage --data-urlencode "chat_id=${chat}" --data-urlencode "text=${text}" \
+      --data-urlencode "disable_notification=$(owner_tg_silent)")"
   else
     resp="$(_up_api "$token" editMessageText --data-urlencode "chat_id=${chat}" --data-urlencode "message_id=${mid}" --data-urlencode "text=${text}")"
   fi

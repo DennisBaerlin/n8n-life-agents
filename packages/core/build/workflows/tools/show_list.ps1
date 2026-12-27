@@ -124,11 +124,11 @@ return [{ json: { form: 'pictures', announce: m.announce, photos: m.photos.map((
                          position = @(1100, -100); id = (New-Id); name = 'Paint pictures' }
     $ifPics = Build-If 'Pictures?' @(1320, -100) "={{ `$json.form === 'pictures' }}" 'true' 'equals' 'boolean'
     $chat = "={{ String(`$('Start').first().json.chat_id || '') }}"
-    $chain = New-ListPhotoChain -PaintName 'Paint pictures' -ChatIdJs "String(`$('Start').first().json.chat_id || '')" -X 1540 -Y -300 `
+    $chain = New-ListPhotoChain -Message 'reply' -PaintName 'Paint pictures' -ChatIdJs "String(`$('Start').first().json.chat_id || '')" -X 1540 -Y -300 `
         -DoneTarget 'Return sent' -FailTarget 'Send list'
 
     $L = "`$('Render list').first().json"
-    $send = New-TelegramSendNode 'Send list' @(1540, 100) "={{ $L.html }}" `
+    $send = New-TelegramSendNode 'Send list' -Message 'reply' @(1540, 100) "={{ $L.html }}" `
         -ChatIdExpr $chat -NoEscape -ParseMode 'HTML' -OnError 'continueRegularOutput'
     $ifSent = Build-If 'Sent?' @(1760, 100) '={{ !$json.error }}' 'true' 'equals' 'boolean'
 

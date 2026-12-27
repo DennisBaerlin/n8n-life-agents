@@ -57,7 +57,7 @@ ORDER BY q.period_end, q.account_name;
     # die Fusszeile core.reminders.card_footer ("Erinnerungen abschalten oder wieder einschalten: Tippe auf /reminders."); cron_toggle_lint verlangt eins von beiden.
     $txtInterest = (Get-UiTextJs $T 'finance.dialog.interest_ask' @{ amount = $intAmt; account = "$it.account_label"; period_end = $intPe; value_date = $intVd }) +
         " + '\n\n' + " + (Get-UiTextJs $T 'core.reminders.card_footer')
-    $askInterest = New-TelegramSendAndWaitNode 'Ask interest booked' @(440, 60) ('={{ ' + $txtInterest + ' }}') `
+    $askInterest = New-TelegramSendAndWaitNode 'Ask interest booked' -Message 'remind_interest' @(440, 60) ('={{ ' + $txtInterest + ' }}') `
         -ApproveLabel (Get-UiTextExpr $T 'finance.dialog.btn_book') -DisapproveLabel (Get-UiTextExpr $T 'finance.dialog.btn_other') `
         -UnauthorizedReply $popup
     $ifBooked = Build-If 'Book interest?' @(660, 60) "={{ `$json.data.approved }}" 'true' 'equals' 'boolean'
@@ -75,7 +75,7 @@ ORDER BY q.period_end, q.account_name;
         })
     $ifAuto = Build-If 'Auto-posted?' @(1100, -120) "={{ $it.auto_post }}" 'true' 'equals' 'boolean'
 
-    $askDefer = New-TelegramSendAndWaitNode 'Ask defer' @(880, 120) `
+    $askDefer = New-TelegramSendAndWaitNode 'Ask defer' -Message 'remind_interest' @(880, 120) `
         (Get-UiTextExpr $T 'finance.dialog.interest_defer' @{ account = "$it.account_label" }) `
         -ApproveLabel (Get-UiTextExpr $T 'finance.dialog.btn_tomorrow') -DisapproveLabel (Get-UiTextExpr $T 'finance.dialog.btn_skip') `
         -UnauthorizedReply $popup
@@ -86,14 +86,14 @@ ORDER BY q.period_end, q.account_name;
 
     # Ergebnis-Zeilen nach jedem Tipp als neue Nachricht (die Frage selbst zeigt die Wahl); onError continue. Den Fehlgrund
     # liefert die fn als code (der englische reason ist Modell-Text und kommt nie in die Nachricht).
-    $nBooked = New-TelegramSendNode 'Notify booked' @(1320, -280) `
+    $nBooked = New-TelegramSendNode 'Notify booked' -Message 'remind_interest' @(1320, -280) `
         ("={{ `$('Book interest').item.json.ok ? " + (Get-UiTextJs $T 'finance.dialog.interest_booked' @{ account = "$it.account_label" }) +
          " : `$('Book interest').item.json.code === 'already_booked' ? " + (Get-UiTextJs $T 'finance.dialog.already_booked' @{ name = "$it.account_label" }) +
          ' : ' + (Get-UiTextJs $T 'finance.dialog.book_failed' @{ name = "$it.account_label" }) + ' }}') `
         -OnError 'continueRegularOutput'
-    $nSkipped = New-TelegramSendNode 'Notify skipped' @(1540, 260) `
+    $nSkipped = New-TelegramSendNode 'Notify skipped' -Message 'remind_interest' @(1540, 260) `
         (Get-UiTextExpr $T 'finance.dialog.skipped' @{ name = "$it.account_label" }) -OnError 'continueRegularOutput'
-    $nTomorrow = New-TelegramSendNode 'Notify tomorrow' @(1320, 60) `
+    $nTomorrow = New-TelegramSendNode 'Notify tomorrow' -Message 'remind_interest' @(1320, 60) `
         (Get-UiTextExpr $T 'finance.dialog.remind_tomorrow' @{ name = "$it.account_label" }) -OnError 'continueRegularOutput'
 
     $skip = Build-Pg 'Skip occurrence' @(1320, 260) `

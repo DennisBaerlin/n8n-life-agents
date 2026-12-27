@@ -79,7 +79,7 @@
 --
 --   acceptable:true (maintenance_reserve_missing/_low, savings_goal_unmeasurable): darf bewusst so bleiben (core.fn_plan_sync accepted);
 --   accept_via:'bookkeeper' (savings_goal_derisk): Ausnahme nur ueber finance.savings_goal_risk_decisions.
---   Rueckgabe jsonb: { alerts:[{metric_key,kind,value,target,drift,label,msg,priority,acceptable?,accept_via?,told_keys?,latch_keys?}],
+--   Rueckgabe jsonb: { alerts:[{metric_key,kind,value,target,drift,label,msg,priority,acceptable?,accept_via?,own_message?,told_keys?,latch_keys?}],
 --     digest:{…Rohwerte, lines}, net_worth_by_class:[…], rebalanceable_drift:[…], non_rebalanceable_targets:[…],
 --     advisories:{unmapped:[…], null_tag:[…], null_price:[…], null_rate:[…], price_as_of, price_stale} }
 --   Tests: tests/db/finance/test_fn_advisor_review.sql
@@ -477,7 +477,7 @@ BEGIN
             'label',      'account_coverage',
             'value',      (r.o->>'min_projected')::numeric,
             'target',     (r.o->>'buffer')::numeric,
-            'drift',      (r.o->>'shortfall')::numeric, 'picture_values', finance.fn_account_short_values(r.o),
+            'drift',      (r.o->>'shortfall')::numeric, 'own_message', true,   -- finance.fn_account_short_due
             'msg',        jsonb_build_array(
                               core.fn_ui_tpl(CASE WHEN COALESCE(r.o->>'short_date', r.o->>'min_date') IS DISTINCT FROM r.o->>'min_date' THEN 'finance.advisor.account_coverage' ELSE 'finance.advisor.account_coverage_single' END, jsonb_build_object(
                                   'account', COALESCE(r.o->>'account_label', finance.fn_account_label_of((r.o->>'account_id')::int, r.o->>'account_name')),

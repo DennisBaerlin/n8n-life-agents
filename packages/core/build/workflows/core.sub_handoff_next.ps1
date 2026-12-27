@@ -57,7 +57,7 @@ return [{ json: { more: tasks.length > 0 && out !== '' && !question, tasks, rele
     # Abgabe-Zeile wird zum festen Text.
     $text = [ordered]@{ parameters = [ordered]@{ jsCode = "const h = $($script:HandoverSplitJs)(`$('Run next').first(0).json.output);`nreturn [{ json: { text: (h.hand && !h.sentence) ? String($S.open_text || '') : h.text.split('\n').filter((l) => !/$($script:NextStepMarkerPattern)/.test(l) && !/$($script:NoReplyMarkerPattern)/.test(l) && !/$($script:ChoicesMarkerPattern)/.test(l)).join('\n').trim() } }];" }
                         type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, -160); id = (New-Id); name = 'Reply text' }
-    $send = New-TelegramSendNode 'Send reply' @(220, -160) "={{ `$json.text }}" -ChatIdExpr "={{ String($S.chat_id || '') }}" -OnError 'continueRegularOutput'
+    $send = New-TelegramSendNode 'Send reply' -Message 'reply' @(220, -160) "={{ `$json.text }}" -ChatIdExpr "={{ String($S.chat_id || '') }}" -OnError 'continueRegularOutput'
 
     # Ende: was noch working ist (abgebrochene Karte), wird wieder offen und steht auf der Liste; niemand arbeitet mehr daran.
     # Nach einer Frage bleibt nur der fragende Eintrag beansprucht (die Antwort geht ueber die Folge-Bindung an den Buchhalter).

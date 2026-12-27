@@ -2353,6 +2353,39 @@ EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION 'FAIL [finance_rw -> Preis gestiegen]: %', SQLERRM;
 END $$;
 
+-- Konto wird knapp laeuft unter finance_rw: Hinweise lesen, Merker setzen und loesen, Frage anlegen, Budget zaehlen.
+DO $$
+DECLARE v_res jsonb; v_acc int; v_ok int; v_chat text; t date := core.fn_today();
+BEGIN
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply)
+  VALUES ('account_short', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede') ON CONFLICT (kind) DO NOTHING;
+  INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('remind_account_short', 'finance', 'household', TRUE)
+  ON CONFLICT (cron_key) DO NOTHING;
+  INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'cron_enable', 'remind_account_short', 'true')
+  ON CONFLICT (category, key) DO UPDATE SET value = 'true';
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', (metadata->'facts'->'persons') || jsonb_build_array(
+      jsonb_build_object('person_id','__rp_as_o__','first_name','Olli','last_name','Muster','role','owner','birth_date','1980-01-01','telegram_user_id',7802,'as_of','2026-10-23')))
+   WHERE name = 'family';
+  UPDATE finance.accounts SET status = 'closed';
+  DELETE FROM agent.chat_prompts;
+  v_acc := (finance.fn_create_account('{"name":"__rp_as__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_add_recurring_payment(v_acc, -500, '__rp_as_miete__', 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 3, t + 3, NULL, NULL, NULL);
+  v_ok := (finance.fn_create_account('{"name":"__rp_as_ok__","account_type":"cash","currency":"EUR","opening_balance":9000}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_account_short_told(v_ok);
+  v_chat := finance.fn_owner_reminder_chat('remind_account_short')::text;
+  IF v_chat IS NULL THEN RAISE EXCEPTION 'Aufbau: kein Owner-Chat'; END IF;
+  SET LOCAL ROLE finance_rw;
+  v_res := finance.fn_account_short_due(jsonb_build_object('footer_key', 'core.reminders.card_footer'));
+  RESET ROLE;
+  IF jsonb_array_length(v_res->'items') <> 1 OR v_res->'items'->0->>'chat_id' <> v_chat OR NOT core.fn_notify_told('finance:account_short', 'account_coverage:' || v_acc)
+     OR core.fn_notify_told('finance:account_short', 'account_coverage:' || v_ok) THEN
+    RAISE EXCEPTION 'fn_account_short_due: %', v_res; END IF;
+  RAISE NOTICE 'PASS [finance_rw -> Konto wird knapp: Hinweise, Merker, Frage]';
+EXCEPTION WHEN OTHERS THEN
+  RESET ROLE;
+  RAISE EXCEPTION 'FAIL [finance_rw -> Konto wird knapp]: %', SQLERRM;
+END $$;
+
 -- Steuerbescheid: tool_extract_finance_document laeuft unter finance_rw (Probelauf + Write), der Agent liest die View unter
 -- finance_ro, der Monats-Check die erwartete Erstattung unter finance_rw; estate rechnet Feiertage ueber core.
 DO $$

@@ -258,7 +258,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Build message').item.json.chat_id), photo: $json.png, caption: String($json.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ([[{ text: $('Build message').item.json.btn_ask, data: $('Build message').item.json.ask_data }], [{ text: $json.btn_text, data: 'loan:text:' + String($('Build message').item.json.loan_id) }], [{ text: $('Build message').item.json.btn_off, data: 'cron_off:remind_loan_end' }]]) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Build message').item.json.chat_id), photo: $json.png, caption: String($json.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ([[{ text: $('Build message').item.json.btn_ask, data: $('Build message').item.json.ask_data }], [{ text: $json.btn_text, data: 'loan:text:' + String($('Build message').item.json.loan_id) }], [{ text: $('Build message').item.json.btn_off, data: 'cron_off:remind_loan_end' }]]) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -278,6 +278,7 @@
       ],
       "id": "327b49ef-9516-509f-9db5-ac1d3808f6fb",
       "name": "Send photo",
+      "notes": "message:remind_loan_end",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -372,7 +373,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Build message').item.json.chat_id), photo: $('Paint picture').item.json.png, caption: String($('Paint picture').item.json.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ([[{ text: $('Build message').item.json.btn_ask, data: $('Build message').item.json.ask_data }], [{ text: $('Paint picture').item.json.btn_text, data: 'loan:text:' + String($('Build message').item.json.loan_id) }], [{ text: $('Build message').item.json.btn_off, data: 'cron_off:remind_loan_end' }]]) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Build message').item.json.chat_id), photo: $('Paint picture').item.json.png, caption: String($('Paint picture').item.json.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ([[{ text: $('Build message').item.json.btn_ask, data: $('Build message').item.json.ask_data }], [{ text: $('Paint picture').item.json.btn_text, data: 'loan:text:' + String($('Build message').item.json.loan_id) }], [{ text: $('Build message').item.json.btn_off, data: 'cron_off:remind_loan_end' }]]) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -392,6 +393,7 @@
       ],
       "id": "e6a9a065-571f-5755-ae7e-8421087acf8c",
       "name": "Send photo again",
+      "notes": "message:remind_loan_end",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -435,7 +437,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ ($('Build message').item.json.message).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -477,6 +480,7 @@
       ],
       "id": "af8d8167-d290-509a-ae6d-7eb0b47db8ea",
       "name": "Send owner",
+      "notes": "message:remind_loan_end",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

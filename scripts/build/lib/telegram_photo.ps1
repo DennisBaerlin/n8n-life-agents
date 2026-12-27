@@ -10,8 +10,11 @@
 # Upload-Limit des Gateways, 15 s, damit dessen 504 vorher ankommt). Workflows bauen ihn nur ueber New-TelegramPhotoSendChain.
 function New-TelegramSendPhotoNode {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$ChatIdJs,
-          [Parameter(Mandatory)][string]$PhotoJs, [Parameter(Mandatory)][string]$CaptionJs, [string]$ButtonsJs = 'null')
-    $body = "({ chat_id: $ChatIdJs, photo: $PhotoJs, caption: String($CaptionJs || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($ButtonsJs) || null })"
+          [Parameter(Mandatory)][string]$PhotoJs, [Parameter(Mandatory)][string]$CaptionJs, [string]$ButtonsJs = 'null',
+          [Parameter(Mandatory)][string]$Message, [string]$ReplyWhenJs)
+    $mark = Resolve-MessageMark $Name $Message $ReplyWhenJs
+    $silentJs = if ($null -eq $mark.Silent) { '' } elseif ($mark.Silent -is [bool]) { 'disable_notification: true, ' } else { "disable_notification: $($mark.Silent -replace '^=\{\{ | \}\}$', ''), " }
+    $body = "({ ${silentJs}chat_id: $ChatIdJs, photo: $PhotoJs, caption: String($CaptionJs || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($ButtonsJs) || null })"
     [ordered]@{
         parameters = [ordered]@{
             method = 'POST'
@@ -21,7 +24,7 @@ function New-TelegramSendPhotoNode {
             options = [ordered]@{ timeout = 17000; response = [ordered]@{ response = [ordered]@{ fullResponse = $true; neverError = $true; responseFormat = 'json' } } }
         }
         type = 'n8n-nodes-base.httpRequest'; typeVersion = 4.2; position = $Pos
-        id = (New-Id); name = $Name; onError = 'continueErrorOutput'
+        id = (New-Id); name = $Name; notes = $mark.Note; onError = 'continueErrorOutput'
         credentials = @{ httpHeaderAuth = $CRED_TELEGRAM_RELAY }
     }
 }
@@ -63,17 +66,18 @@ function New-TelegramEditCaptionNode {
 function New-TelegramPhotoSendChain {
     param([Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$ChatIdJs, [Parameter(Mandatory)][string]$PhotoJs,
           [Parameter(Mandatory)][string]$CaptionJs, [string]$ButtonsJs = 'null', [Parameter(Mandatory)][string]$ItemJs,
-          [Parameter(Mandatory)][string]$OnSent, [Parameter(Mandatory)][string]$OnFailed)
+          [Parameter(Mandatory)][string]$OnSent, [Parameter(Mandatory)][string]$OnFailed,
+          [Parameter(Mandatory)][string]$Message, [string]$ReplyWhenJs)
     $again = { param($js) [regex]::Replace($js, '\$json\b', { $ItemJs }) }   # Evaluator: -replace laese $' in $ItemJs als Rueckverweis
     $x = $Pos[0]; $y = $Pos[1]
     $sentJs = '={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}'
-    $send = New-TelegramSendPhotoNode 'Send photo' @($x, $y) -ChatIdJs $ChatIdJs -PhotoJs $PhotoJs -CaptionJs $CaptionJs -ButtonsJs $ButtonsJs
+    $send = New-TelegramSendPhotoNode 'Send photo' -Message $Message -ReplyWhenJs $ReplyWhenJs @($x, $y) -ChatIdJs $ChatIdJs -PhotoJs $PhotoJs -CaptionJs $CaptionJs -ButtonsJs $ButtonsJs
     $sent = Build-If 'Photo sent?' @(($x + 200), $y) $sentJs 'true' 'equals' 'boolean'
     $retry = Build-If 'Retry photo?' @(($x + 400), ($y + 160)) '={{ !((Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\d\d$/.test(String(($json.body || {}).code || ""))) }}' 'true' 'equals' 'boolean'
     $pause = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'
             jsCode = "await new Promise((r) => setTimeout(r, 1500));`nreturn `$input.all().map((it, i) => ({ json: it.json, pairedItem: { item: i } }));" }
         type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(($x + 600), ($y + 160)); id = (New-Id); name = 'Pause before retry' }
-    $send2 = New-TelegramSendPhotoNode 'Send photo again' @(($x + 800), ($y + 160)) -ChatIdJs (& $again $ChatIdJs) -PhotoJs (& $again $PhotoJs) `
+    $send2 = New-TelegramSendPhotoNode 'Send photo again' -Message $Message -ReplyWhenJs (& $again $ReplyWhenJs) @(($x + 800), ($y + 160)) -ChatIdJs (& $again $ChatIdJs) -PhotoJs (& $again $PhotoJs) `
         -CaptionJs (& $again $CaptionJs) -ButtonsJs (& $again $ButtonsJs)
     $sent2 = Build-If 'Photo sent again?' @(($x + 1000), ($y + 160)) $sentJs 'true' 'equals' 'boolean'
     $conns = [ordered]@{
@@ -85,4 +89,47 @@ function New-TelegramPhotoSendChain {
         'Photo sent again?'  = @{ main = @( @( E $OnSent ), @( E $OnFailed ) ) }
     }
     @{ Nodes = @($send, $sent, $retry, $pause, $send2, $sent2); Connections = $conns }
+}
+
+# Einteilung jeder Nachricht (docs/reference/ui.md Regel 23, Pruefung cron_toggle_lint l): Pflicht an jedem Sende-Helfer.
+# 'reply' = Antwort auf eine Nachricht oder einen Tipp, im selben Chat; sonst ein Schluessel aus dem Manifest-Block messages.
+# Alles ausser reply klingelt nur im Erinnerungs-Fenster. Die Stunden setzt der Installer ein (deploy_workflows.sh), nicht die DB zur
+# Laufzeit: So gilt das Fenster auch fuer die Fehler-Meldung, wenn die Datenbank weg ist. $now rechnet in der Haushalts-Zeitzone.
+# -ReplyWhenJs = JS-Bedingung, unter der derselbe Knoten eine Antwort sendet (gemeinsame Sende-Workflows).
+$script:QuietHoursJs = '($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__)'
+$script:MessageClasses = $null
+function Get-MessageClasses {
+    if ($null -eq $script:MessageClasses) {
+        $map = @{}
+        foreach ($f in Get-ChildItem (Join-Path $RepoRoot 'packages/*/manifest.json')) {
+            $m = ([System.IO.File]::ReadAllText($f.FullName, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json).messages
+            if ($m) { foreach ($p in $m.PSObject.Properties) { if ($p.Name -ne '_comment') { $map[$p.Name] = [string]$p.Value } } }
+        }
+        $script:MessageClasses = $map
+    }
+    $script:MessageClasses
+}
+function Resolve-MessageMark {
+    param([string]$Node, [string]$Message, [string]$ReplyWhenJs, $Override = $null)
+    if ($Message -eq 'reply') { return @{ Note = 'message:reply'; Silent = $Override } }
+    # prompt_kind: die Art der gespeicherten Frage steht erst zur Laufzeit fest, eingeteilt ist jede Art im Manifest ihres Pakets
+    $class = if ($Message -eq 'prompt_kind') { 'standard' } else { (Get-MessageClasses)[$Message] }
+    if (-not $class) { throw "Knoten '$Node': Nachricht '$Message' ist nicht eingeteilt -> 'reply' oder ein Schluessel im Manifest-Block messages (docs/package-contract.md, messages)" }
+    $silent = if ($null -ne $Override) { $Override } elseif ($class -eq 'silent') { $true }
+              elseif ($ReplyWhenJs) { "={{ !($ReplyWhenJs) && $($script:QuietHoursJs) }}" } else { "={{ $($script:QuietHoursJs) }}" }
+    @{ Note = "message:$Message"; Silent = $silent }
+}
+
+# Gemeinsame Huelle der Telegram-Sende-Knoten (Text, Text mit Knoepfen): Zugang, Wiederholung, Einteilung.
+function New-TelegramSendShell {
+    param([string]$Name, [int[]]$Pos, [string]$Note, $Params, [int]$MaxTries, [int]$WaitBetweenTries, [string]$OnError)
+    $node = [ordered]@{
+        parameters = $Params
+        type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
+        id = (New-Id); name = $Name; notes = $Note
+        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
+        credentials = @{ telegramApi = $CRED_TELEGRAM }
+    }
+    if ($OnError) { $node['onError'] = $OnError }
+    $node
 }

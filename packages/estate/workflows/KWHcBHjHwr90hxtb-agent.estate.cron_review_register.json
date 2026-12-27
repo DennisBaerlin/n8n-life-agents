@@ -404,7 +404,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ ($json.message).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -434,6 +435,7 @@
       ],
       "id": "a35ff668-43a1-5a95-9b1a-0f33d70b00e5",
       "name": "Send review",
+      "notes": "message:review_register",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

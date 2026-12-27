@@ -336,6 +336,7 @@
       ],
       "id": "0337c7a7-95f3-57ba-a1bb-d7a8f28a7259",
       "name": "Send announce",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
@@ -402,6 +403,7 @@
       ],
       "id": "fac26d7f-d118-51dd-9453-95ecd53bb2ec",
       "name": "Send photo",
+      "notes": "message:reply",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -516,6 +518,7 @@
       ],
       "id": "8f501f83-5989-5618-80dd-8f8329871c29",
       "name": "Send photo again",
+      "notes": "message:reply",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -588,6 +591,7 @@
       ],
       "id": "af358f05-fc00-504b-8577-324151ffd38a",
       "name": "Send list",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

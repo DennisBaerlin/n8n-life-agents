@@ -1,16 +1,15 @@
 -- ============================================================
--- finance.fn_advisor_alert_prompt(p_alert, p_chat) — Berater-Punkt als offene Frage (Konto knapp, Spar-Deckung, Plan-Luecken) (READ)
+-- finance.fn_advisor_alert_prompt(p_alert, p_chat) — Berater-Punkt als offene Frage (Spar-Deckung, Plan-Luecken) (READ)
 --   Registry-fn core.advisors.alert_prompt_fn (Manifest advisors.finance.alert_prompt_fn), gerufen von
---   core.fn_advisor_alert_prompts. Nur Punkte kind = account_coverage (roh und typisiert aus demselben fn_account_outlook
---   wie der Satz) oder savings_funding (fn_advisor_funding_alerts) mit picture_values; sonst NULL (der Punkt bleibt Zeile
---   der Sammel-Meldung). Dazu plan_gaps mit plan_button (fn_advisor_plan_gap_alerts): Karte ohne Bild, Knoepfe [Plan weiter
---   ausfuellen plan:finance, Plan-Hinweise abschalten]. Alle teilen die Frage-Art account_short (Berater-Punkt ohne
---   Antwort-Optionen, Knoepfe ueber extra_buttons); Bild und Loesungen-Thema folgen der Art.
---   Rueckgabe {kind:'account_short', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture
---   (finance.fn_account_short_picture), extra_buttons [Lösungen zeigen plan:ask:finance:<account_short|savings_funding>:<konto>,
---   Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key, account_id, label}};
---   bei plan_gaps entfallen picture und account_id.
---   Familie: finance.fn_account_short_values(p_o) — picture_values aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_review).
+--   core.fn_advisor_alert_prompts. Nur savings_funding (fn_advisor_funding_alerts) mit picture_values und plan_gaps mit plan_button
+--   (fn_advisor_plan_gap_alerts, Karte ohne Bild, Knopf plan:finance); sonst NULL (der Punkt bleibt Zeile der Sammel-Meldung).
+--   „Konto wird knapp“ hat eine eigene Meldung mit eigenem Schalter: finance.fn_account_short_due.
+--   Rueckgabe {kind:'plan_point', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture, extra_buttons [Lösungen zeigen
+--   plan:ask:finance:savings_funding:<konto>, Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key,
+--   subject, account_id, label}}; bei plan_gaps entfallen picture und account_id.
+--   Familie: finance.fn_account_short_values(p_o) — Bild-Werte aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_hints).
+--   Familie: finance.fn_account_short_everyday(p_v) — der Satz zu den eingerechneten Alltagsausgaben: festgelegt, geschaetzt oder
+--     noch keine; steht immer hinter der Warnung (Unterschrift finance.account_short.with_everyday {main, everyday}).
 --   Familie: finance.fn_account_short_picture(p_kind, p_v) — Bild-Spezifikation {template progress, data, caption} mit
 --     typisierten Werten (gerendert beim Senden in core.fn_render_prompt): p_kind account_coverage (p_v = picture_values:
 --     account_label, currency, min, min_date, short_date, single, buffer, has_history?, everyday_known?, suggestion?) oder savings_funding
@@ -21,9 +20,9 @@
 --   Tests: tests/db/finance/test_fn_advisor_alert_prompt.sql
 -- ============================================================
 -- finance.fn_account_short_values(p_o) — die Bild-Werte eines Punkts account_coverage aus dem Ergebnis von
---   finance.fn_account_outlook (dasselbe p_o, aus dem finance.fn_advisor_review den Satz baut): roh und typisiert, ohne
+--   finance.fn_account_outlook: roh und typisiert, ohne
 --   Sprache {account_id, account_label, currency, min, min_date, short_date, single, buffer, shortfall, default_buffer,
---   provisional, suggestion {amount, by_date, from_account_label} | NULL}; Build message und Umformulierung lesen nur msg.
+--   provisional, everyday_source, everyday_per_month (positiv), suggestion {amount, by_date, from_account_label} | NULL}.
 CREATE OR REPLACE FUNCTION finance.fn_account_short_values(p_o jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
@@ -39,6 +38,7 @@ BEGIN
         'buffer', (p_o->>'buffer')::numeric, 'shortfall', (p_o->>'shortfall')::numeric,
         'has_history', COALESCE((p_o->>'has_history')::boolean, true),
         'everyday_known', COALESCE((p_o->>'everyday_known')::boolean, true),
+        'everyday_source', p_o->>'everyday_source', 'everyday_per_month', abs((p_o->>'everyday_per_month')::numeric),
         'default_buffer', p_o->>'buffer_source' = 'default', 'provisional', COALESCE((p_o->>'provisional')::boolean, false),
         'suggestion', CASE WHEN jsonb_typeof(p_o->'suggestion') = 'object' THEN jsonb_build_object(
             'amount', (p_o->'suggestion'->>'amount')::numeric, 'by_date', (p_o->'suggestion'->>'by_date')::date,
@@ -47,6 +47,23 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_account_short_values(jsonb) FROM public;
+
+CREATE OR REPLACE FUNCTION finance.fn_account_short_everyday(p_v jsonb)
+RETURNS jsonb
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT CASE p_v->>'everyday_source'
+        WHEN 'account' THEN core.fn_ui_tpl('finance.account_short.everyday_account',
+                 jsonb_build_object('per_month', core.fn_ui_money((p_v->>'everyday_per_month')::numeric, p_v->>'currency')))
+        -- eine Schaetzung auf den Cent taeuschte Genauigkeit vor
+        WHEN 'estimate' THEN core.fn_ui_tpl('finance.account_short.everyday_estimate',
+                 jsonb_build_object('per_month', core.fn_ui_money((p_v->>'everyday_per_month')::numeric, p_v->>'currency', false, true)))
+        -- bekannt ohne Betrag = die Auszuege zeigen keine (finance.fn_account_outlook everyday_known)
+        ELSE core.fn_ui_tpl(CASE WHEN COALESCE((p_v->>'everyday_known')::boolean, false) THEN 'finance.account_short.everyday_none'
+                                 ELSE 'finance.account_short.everyday_missing' END, '{}'::jsonb) END;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_account_short_everyday(jsonb) FROM public;
 
 CREATE OR REPLACE FUNCTION finance.fn_account_short_picture(p_kind text, p_v jsonb)
 RETURNS jsonb
@@ -115,6 +132,10 @@ BEGIN
                 'by', CASE WHEN v_s IS NOT NULL THEN core.fn_ui_date((v_s->>'by_date')::date) END,
                 'from', v_s->>'from_account_label'));
     END IF;
+    IF p_kind <> 'savings_funding' AND p_v ? 'everyday_source' THEN
+        v_cap := jsonb_build_object('key', 'finance.account_short.with_everyday', 'params', jsonb_build_object(
+                     'main', core.fn_ui_tpl(v_cap->>'key', v_cap->'params'), 'everyday', finance.fn_account_short_everyday(p_v)));
+    END IF;
     RETURN jsonb_build_object('template', 'progress',
         'data', jsonb_build_object('title', v_title,
             'headline', core.fn_ui_money(v_min, v_cur),
@@ -145,29 +166,27 @@ BEGIN
         IF COALESCE((p_alert->>'plan_button')::boolean, false) IS FALSE THEN
             RETURN NULL;
         END IF;
-        RETURN jsonb_build_object('kind', 'account_short',
+        RETURN jsonb_build_object('kind', 'plan_point',
             'card', jsonb_build_object('lines', v_lines,
                 'extra_buttons', jsonb_build_array(
                     jsonb_build_object('label_key', 'finance.advisor.btn_plan_resume', 'data', 'plan:finance'),
                     jsonb_build_object('label_key', 'core.advisor.btn_off', 'data', 'cron_off:drift_check'))),
             'options', '[]'::jsonb,
-            'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'label', 'plan gaps'));
+            'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'subject', p_alert->>'metric_key', 'label', 'plan gaps'));
     END IF;
-    IF p_alert->>'kind' NOT IN ('account_coverage', 'savings_funding') OR jsonb_typeof(v_pv) IS DISTINCT FROM 'object'
+    IF p_alert->>'kind' IS DISTINCT FROM 'savings_funding' OR jsonb_typeof(v_pv) IS DISTINCT FROM 'object'
        OR COALESCE(v_pv->>'account_id', '') !~ '^[0-9]{1,9}$' THEN
         RETURN NULL;
     END IF;
-    RETURN jsonb_build_object('kind', 'account_short',
+    RETURN jsonb_build_object('kind', 'plan_point',
         'card', jsonb_build_object(
             'lines', v_lines,
-            'picture', finance.fn_account_short_picture(p_alert->>'kind', v_pv),
+            'picture', finance.fn_account_short_picture('savings_funding', v_pv),
             'extra_buttons', jsonb_build_array(
-                jsonb_build_object('label_key', 'finance.account_short.btn_what', 'data', 'plan:ask:finance:'
-                    || CASE p_alert->>'kind' WHEN 'savings_funding' THEN 'savings_funding' ELSE 'account_short' END
-                    || ':' || (v_pv->>'account_id')),
+                jsonb_build_object('label_key', 'finance.account_short.btn_what', 'data', 'plan:ask:finance:savings_funding:' || (v_pv->>'account_id')),
                 jsonb_build_object('label_key', 'core.advisor.btn_off', 'data', 'cron_off:drift_check'))),
         'options', '[]'::jsonb,
-        'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'account_id', (v_pv->>'account_id')::int,
+        'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'subject', p_alert->>'metric_key', 'account_id', (v_pv->>'account_id')::int,
                                       'label', 'account short ' || (v_pv->>'account_id')));
 END;
 $$;

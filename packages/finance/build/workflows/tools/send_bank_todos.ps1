@@ -23,7 +23,7 @@ return groups.map((g) => ({ json: bankTodoMessage(U, g, true) }));
         id = (New-Id); name = 'Build messages'
     }
     $ifNothing = Build-If 'Nothing open?' @(660, 0) "={{ `$json.nothing === true }}" 'true' 'equals' 'boolean'
-    $send = New-TelegramInlineKeyboardSendNode 'Send todo' @(880, 120) '={{ $json.message }}' `
+    $send = New-TelegramInlineKeyboardSendNode 'Send todo' -Message 'reply' @(880, 120) '={{ $json.message }}' `
         @( @{ Text = '={{ $json.btn_done }}'; Data = '={{ $json.data }}' } ) `
         -ChatIdExpr "={{ String(`$('Start').item.json.chat_id || '') }}"
     $send['onError'] = 'continueRegularOutput'

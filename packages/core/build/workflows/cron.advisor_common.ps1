@@ -134,7 +134,7 @@ function New-AdvisorCron {
     $buttons = @( @{ Text = "={{ `$('Build message').first().json.btn_off }}"; Data = "cron_off:$ScheduleKey" } )
     if ($WhatNow) { $buttons = @( @{ Text = "={{ `$('Build message').first().json.btn_what_now }}"; Data = "={{ 'plan:drift:' + `$('Build message').first().json.what_now_domain }}" } ) + $buttons }
     $silentArg = if ($Silent) { $true } else { $null }
-    $send = New-TelegramInlineKeyboardSendNode $SendNodeName @(620, 0) `
+    $send = New-TelegramInlineKeyboardSendNode $SendNodeName -Message $ScheduleKey @(620, 0) `
         "={{ `$json.message + '\n\n' + `$('Build message').first().json.footer }}" `
         $buttons -DisableNotification $silentArg -OnError 'continueRegularOutput'
     $check = New-AdvisorSendCheck -SendNodeName $SendNodeName -Next $(if ($WhatNow) { 'Note turn' } else { '' }) `
@@ -156,8 +156,8 @@ function New-AdvisorCron {
 
     # Abgetrennte Punkte als eigene offene Frage: eigener Zweig direkt hinter Evaluate (oben = laeuft vor der Sammel-Meldung),
     # unabhaengig von report, Umformulierung und Send. Gedaechtnis nur, wenn genau die angelegte Frage hinausging (sonst haette
-    # send_next eine andere, aeltere Frage gesendet); scheitert der Versand, bleibt die Zeile offen ohne sent_at und geht nach 10 Minuten
-    # beim naechsten send_next des Chats hinaus (core.fn_next_chat_prompt, Paket-Art).
+    # send_next eine andere, aeltere Frage gesendet); scheitert der Versand, bleibt die Zeile ohne message_id und der
+    # naechste Lauf dieses Zeitplans holt sie nach (core.fn_advisor_alert_prompts), nie die naechste Antwort im Chat.
     $promptNodes = @()
     if ($AlertPrompts) {
         $splitJs = @'
@@ -169,7 +169,7 @@ return (Array.isArray(list) ? list : []).filter((p) => p && p.chat_id && p.promp
         $split = [ordered]@{ parameters = [ordered]@{ jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                              position = @(-220, -260); id = (New-Id); name = 'Split alert prompts' }
         $sendQ = Build-CallWorkflow 'Send alert prompt' @(0, -260) (Get-RequiredWorkflowId 'core.sub_send_chat_prompt' 'New-AdvisorCron') 'core.sub_send_chat_prompt' ([ordered]@{
-            chat_id = '={{ $json.chat_id }}'; replied = 'false'; run_started_at = ''; send_next = 'true'; note_text = ''; choice_json = ''; agent = ''; asked = '' }) -Mode each
+            chat_id = '={{ $json.chat_id }}'; replied = 'false'; run_started_at = ''; send_next = 'notice'; note_text = ''; choice_json = ''; agent = '' }) -Mode each
         $sendQ['onError'] = 'continueRegularOutput'
         $ifSent = Build-If 'Alert prompt sent?' @(220, -260) "={{ `$json.sent === true && String(`$json.prompt_id || '') === String(`$('Split alert prompts').item.json.prompt_id) }}" 'true' 'equals' 'boolean'
         $noteQ = Build-Pg 'Note alert prompt' @(440, -260) `

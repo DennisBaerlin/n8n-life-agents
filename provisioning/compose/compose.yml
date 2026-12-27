@@ -75,7 +75,9 @@ services:
       POSTGRES_PASSWORD: ${LA_PG_SUPERPW:?LA_PG_SUPERPW fehlt}
       # UTF-8 ist Gesetz (provisioning/CLAUDE.md): Cluster immer UTF8 + C.UTF-8, egal was der Rechner sagt.
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
-    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    # jit aus: Die Abfragen sind kurz, aber tief verschachtelt. Ohne Statistik (frische Installation, Wiederherstellung; kleine Tabellen bekommen nie
+    # eine) hielt PostgreSQL sie fuer teuer und uebersetzte bis zu 20 s lang.
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1", "-c", "jit=off"]
     volumes:
       - pgdata:/var/lib/postgresql/data
     # TCP statt Socket: der Init-Server eines frischen Volumes lauscht nur am Socket und startet danach neu.

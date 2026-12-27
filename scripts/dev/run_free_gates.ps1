@@ -33,7 +33,7 @@
 # (je Container benannt: den TEMP-Ordner teilen alle Sessions desselben Windows-Nutzers).
 # Sperre je Container (scripts/lib/container_lock.ps1): ein zweiter Lauf auf denselben Containern bricht ab, Kind-Laeufe nutzen sie mit.
 #   .\scripts\dev\run_free_gates.ps1 -Suites mr_estate,hitl_gate   # nur diese Substrat-Suiten, ohne db_test (mit -Reset frisches Substrat)
-#   .\scripts\dev\run_free_gates.ps1 -Suites backup              # ein Name ohne _<n> faehrt alle Teile backup_<n>
+#   .\scripts\dev\run_free_gates.ps1 -Suites backup              # ein Name ohne _<n> faehrt alle Teile backup_<n> (ausser OnRequest)
 # -Child / -ResultFile sind intern (Kind-Prozess eines -Parallel-Laufs, je Stueck ein Job in .github/workflows/free-gates.yml).
 #   Ein Kind schreibt Minuten und SKIP-Zeilen je Suite ins Log und, in GitHub Actions, in die Job-Zusammenfassung.
 # -ListPlan gibt die Suiten aus, die dieser Aufruf fahren wuerde (Selbsttest: scripts/dev/run_free_gates_filter_test.ps1).
@@ -101,6 +101,8 @@ $Gates = [ordered]@{
     infra        = @{ Min = 4.6; Script = 'scripts\infra_test.ps1' }   # gemessen 0,6 ohne die Faelle zum Dienst kern; mit ihnen geschaetzt, nach dem ersten Lauf messen
     # twin_<Paket>: derselbe Auftrag unter n8n und im Dienst kern. Die Teile bildet Get-TwinPlan (scripts/lib/twin_run.ps1) nach geschaetzter Dauer; Min = Summe der
     # gemessenen Durchgaenge plus 0,5 fuer Umschalten und Aufwaermen. So viele Teile, dass jeder samt Ruestzeit (rund 2 min) unter 5 min bleibt.
+    # OnRequest: laeuft nur, wenn -Suites es mit Nummer nennt. Alle Faelle der Finanzen braucht nur die Umstellung, sonst reichen die vier Teile: In sie faellt,
+    # weil die laengsten Faelle zuerst verteilt werden, auch der Fall mit den eingebauten Fehlern und der mit Ablauf.
     twin_career_1 = @{ Min = 2.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '1/6' } }
     twin_career_2 = @{ Min = 2.1; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '2/6' } }
     twin_career_3 = @{ Min = 2.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '3/6' } }
@@ -117,26 +119,26 @@ $Gates = [ordered]@{
     twin_finance_2 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '2/24' } }
     twin_finance_3 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '3/24' } }
     twin_finance_4 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '4/24' } }
-    twin_finance_5 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '5/24' } }
-    twin_finance_6 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '6/24' } }
-    twin_finance_7 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '7/24' } }
-    twin_finance_8 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '8/24' } }
-    twin_finance_9 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '9/24' } }
-    twin_finance_10 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '10/24' } }
-    twin_finance_11 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '11/24' } }
-    twin_finance_12 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '12/24' } }
-    twin_finance_13 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '13/24' } }
-    twin_finance_14 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '14/24' } }
-    twin_finance_15 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '15/24' } }
-    twin_finance_16 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '16/24' } }
-    twin_finance_17 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '17/24' } }
-    twin_finance_18 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '18/24' } }
-    twin_finance_19 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '19/24' } }
-    twin_finance_20 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '20/24' } }
-    twin_finance_21 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '21/24' } }
-    twin_finance_22 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '22/24' } }
-    twin_finance_23 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '23/24' } }
-    twin_finance_24 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '24/24' } }
+    twin_finance_5 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '5/24' } }
+    twin_finance_6 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '6/24' } }
+    twin_finance_7 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '7/24' } }
+    twin_finance_8 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '8/24' } }
+    twin_finance_9 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '9/24' } }
+    twin_finance_10 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '10/24' } }
+    twin_finance_11 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '11/24' } }
+    twin_finance_12 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '12/24' } }
+    twin_finance_13 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '13/24' } }
+    twin_finance_14 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '14/24' } }
+    twin_finance_15 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '15/24' } }
+    twin_finance_16 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '16/24' } }
+    twin_finance_17 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '17/24' } }
+    twin_finance_18 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '18/24' } }
+    twin_finance_19 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '19/24' } }
+    twin_finance_20 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '20/24' } }
+    twin_finance_21 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '21/24' } }
+    twin_finance_22 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '22/24' } }
+    twin_finance_23 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '23/24' } }
+    twin_finance_24 = @{ Min = 4.2; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '24/24' } }
     hitl_gate     = @{ Min = 5.0; Script = 'scripts\dev\hitl_gate_test.ps1' }
     hitl_card     = @{ Min = 5.0; Script = 'scripts\dev\hitl_card_test.ps1' }   # Karten als Bild und ihr Schutz; Min geschaetzt, nach dem ersten Lauf messen
     cron_text_1   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '1/2' } }   # Datums-Paritaet nur hier
@@ -247,9 +249,10 @@ function Get-ShardPartProblems([System.Collections.IDictionary]$Table) {
 $shardProblems = @(Get-ShardPartProblems $Gates)
 if ($shardProblems) { throw "run_free_gates: Fall-Teile unvollstaendig oder uneinheitlich (jeder Fall muss genau einmal laufen): $($shardProblems -join '; ')" }
 $GroupA = @($GroupA | Where-Object { $_ -ne '|' }); $GroupB = @($GroupB | Where-Object { $_ -ne '|' })
-# -Suites <name> ohne eigene Suite, aber mit Teilen <name>_<n>: alle Teile in Reihenfolge.
+$Always = @($Gates.Keys | Where-Object { -not $Gates[$_].OnRequest })
+# -Suites <name> ohne eigene Suite, aber mit Teilen <name>_<n>: alle Teile in Reihenfolge, die von selbst laufen.
 $Suites = @(foreach ($s in $Suites) {
-    $parts = @($Gates.Keys | Where-Object { $_ -match ('^' + [regex]::Escape($s) + '_[0-9]+$') })
+    $parts = @($Always | Where-Object { $_ -match ('^' + [regex]::Escape($s) + '_[0-9]+$') })
     if ($Gates.Contains($s) -or -not $parts) { $s } else { $parts }
 })
 $unknown = @($GroupA + $GroupB + $Suites | Where-Object { -not $Gates.Contains($_) })
@@ -257,12 +260,13 @@ if ($unknown) { throw "Unbekannte Suite(n): $($unknown -join ', ')" }
 $twice = @($GroupA + $GroupB | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
 $absent = @($Gates.Keys | Where-Object { $_ -notin ($GroupA + $GroupB) })
 if ($twice -or $absent) { throw "run_free_gates: jede Suite muss in genau einer Gruppe stehen (`$GroupA/`$GroupB). Doppelt: $($twice -join ', '); fehlt: $($absent -join ', ')" }
+$GroupA = @($GroupA | Where-Object { $_ -in $Always }); $GroupB = @($GroupB | Where-Object { $_ -in $Always })
 if ($ListSuites) { ConvertTo-Json -InputObject @($Gates.Keys) -Compress; exit 0 }
 # Je CI-Job ein Eintrag "suite,suite,..." (Reihenfolge = Laufreihenfolge); free-gates.yml reicht ihn an -Suites weiter. Mit -Suites
 # (Handstart mit Auswahl) nur die Jobs, die eine gewaehlte Suite tragen, gekuerzt auf diese; die Stuecke bleiben Ausschnitte.
 if ($ListJobs) {
     $out = foreach ($j in $Jobs) {
-        $keep = @(if ($Suites.Count) { $j | Where-Object { $_ -in $Suites } } else { $j })
+        $keep = @(if ($Suites.Count) { $j | Where-Object { $_ -in $Suites } } else { $j | Where-Object { $_ -in $Always } })
         if ($keep.Count) { $keep -join ',' }
     }
     ConvertTo-Json -InputObject @($out) -Compress; exit 0
@@ -271,7 +275,7 @@ if ($ListJobs) {
 # immer alle Suiten, ein Filter dazu waere still wirkungslos -> Fehler statt Ignorieren.
 if ($Parallel -and $Suites.Count -gt 0 -and -not $Child) { throw '-Suites und -Parallel schliessen sich aus (Parallel verteilt immer alle Suiten).' }
 $Filtered = ($Suites.Count -gt 0 -and -not $Child)
-$Planned = if ($Filtered) { @($Suites) } else { @($Gates.Keys) }
+$Planned = if ($Filtered) { @($Suites) } else { $Always }
 if ($ListPlan) { ConvertTo-Json -InputObject @($Planned) -Compress; exit 0 }
 if ($ListScripts) { ConvertTo-Json -InputObject @($Gates.Keys | ForEach-Object { [ordered]@{ Suite = $_; Script = $Gates[$_].Script } }) -Compress; exit 0 }
 # Vor der Sperre: ein Abbruch hier liesse sonst die Sperrdatei liegen.
@@ -420,7 +424,7 @@ Exit-TestContainerLock $lockNames
 
 # Vollstaendigkeit: jede Suite hat genau ein Ergebnis (ein fehlendes Kind-Ergebnis oder ein verschlucktes rotes darf nie
 # als "alles gruen" durchgehen).
-foreach ($n in $(if ($Filtered) { $Planned } else { @($Gates.Keys) + 'db' })) {
+foreach ($n in $(if ($Filtered) { $Planned } else { $Always + 'db' })) {
     if (-not ($results | Where-Object { $_.Suite -eq $n })) {
         $results.Add([pscustomobject]@{ Suite = $n; Substrat = '-'; Ok = $false; Exit = 98; Minuten = 0; Ergebnis = 'kein Ergebnis (nicht gelaufen?)' })
     }

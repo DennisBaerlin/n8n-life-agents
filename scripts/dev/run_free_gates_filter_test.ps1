@@ -15,8 +15,14 @@ function ConvertFrom-JsonList([string]$t) { $o = $t.Trim() | ConvertFrom-Json; @
 function Get-Plan([hashtable]$Splat) { ConvertFrom-JsonList (& $gates -ListPlan @Splat | Out-String) }
 
 $all = ConvertFrom-JsonList (& $gates -ListSuites | Out-String)
+$request = @([regex]::Matches([System.IO.File]::ReadAllText($gates), '(?m)^\s*(\w+)\s*= @\{[^}\r\n]*OnRequest = \$true') | ForEach-Object { $_.Groups[1].Value })
+$always = @($all | Where-Object { $_ -notin $request })
 $plan = @(Get-Plan @{})
-Assert-That ($plan.Count -eq $all.Count) 'ohne Filter: alle Suiten'
+Assert-That ($request.Count -and -not @($request | Where-Object { $_ -notin $all }).Count -and ($plan -join ',') -eq ($always -join ',')) "ohne Filter: alle Suiten ausser den $($request.Count) auf Zuruf"
+$plan = @(Get-Plan @{ Suites = 'twin_finance' })
+Assert-That (($plan -join ',') -eq (@($always | Where-Object { $_ -like 'twin_finance_*' }) -join ',')) "-Suites twin_finance: ohne die Teile auf Zuruf ($($plan -join ','))"
+$sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites $request[-1] | Out-String))
+Assert-That (($sel -join ',') -eq $request[-1]) "-ListJobs -Suites $($request[-1]): eine Suite auf Zuruf laeuft, wenn sie genannt ist"
 $plan = @(Get-Plan @{ Suites = 'mr_estate,hitl_gate' })
 Assert-That ($plan.Count -eq 2 -and $plan[0] -eq 'mr_estate' -and $plan[1] -eq 'hitl_gate') '-Suites mr_estate,hitl_gate: genau diese zwei'
 $plan = @(Get-Plan @{ Suites = 'infra' })
@@ -28,7 +34,7 @@ Assert-That ($parts.Count -ge 2 -and ($plan -join ',') -eq ($parts -join ',')) "
 $jobs = @(ConvertFrom-JsonList (& $gates -ListJobs | Out-String))
 $inJobs = @($jobs | ForEach-Object { $_ -split ',' })
 Assert-That ($jobs.Count -gt 1 -and -not @($jobs | Where-Object { -not $_ }).Count) "-ListJobs: $($jobs.Count) Jobs, keiner leer"
-Assert-That ((@($inJobs | Sort-Object) -join ',') -eq (@($all | Sort-Object) -join ',')) '-ListJobs: jede Suite genau einmal'
+Assert-That ((@($inJobs | Sort-Object) -join ',') -eq (@($always | Sort-Object) -join ',')) '-ListJobs: jede Suite genau einmal, keine auf Zuruf'
 # Handstart mit Auswahl (free-gates.yml, Eingabe suites): nur Jobs mit gewaehlten Suiten, gekuerzt; Teil-Name waehlt alle Teile.
 $sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites 'mr_estate,backup' | Out-String))
 $selSuites = @($sel | ForEach-Object { $_ -split ',' })

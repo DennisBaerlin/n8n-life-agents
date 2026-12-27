@@ -17,30 +17,14 @@
 CREATE OR REPLACE FUNCTION agent.fn_set_router_memory_signal(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
-    v_n   int;
     v_new text := CASE WHEN COALESCE(p->>'signal', '') IN ('FRAME', 'NOFRAME') THEN p->>'signal'
                        WHEN COALESCE(p->>'content', '') <> '' AND p->>'content' <> COALESCE(p->>'raw', '') THEN p->>'content' END;
 BEGIN
-    IF to_regclass('agent.orchestrator_chat_memory') IS NULL
-       OR v_new IS NULL
-       OR COALESCE(p->>'raw', '') = '' OR COALESCE(p->>'chat_id', '') = '' THEN
+    IF v_new IS NULL THEN
         RETURN jsonb_build_object('ok', true, 'updated', false);
     END IF;
-
-    -- Feste Tabelle, Werte nur als Parameter (kein Caller-Input im SQL-Text); EXECUTE, weil die Tabelle beim CREATE
-    -- der fn noch fehlen darf.
-    EXECUTE $q$
-        UPDATE agent.orchestrator_chat_memory m
-           SET message = jsonb_set(m.message, '{content}', to_jsonb($3::text))
-         WHERE m.id = (SELECT x.id FROM agent.orchestrator_chat_memory x
-                        WHERE x.session_id = $1 AND x.message->>'type' = 'ai'
-                          AND jsonb_typeof(x.message->'content') = 'string' AND x.message->>'content' = $2
-                        ORDER BY x.id DESC LIMIT 1)
-           AND m.message->>'content' <> $3   -- steht schon das Signal da (der Normalfall): kein Schreiben
-    $q$ USING p->>'chat_id', p->>'raw', v_new;
-    GET DIAGNOSTICS v_n = ROW_COUNT;
-
-    RETURN jsonb_build_object('ok', true, 'updated', v_n > 0);
+    RETURN agent.fn_replace_memory_reply(jsonb_build_object('table', 'agent.orchestrator_chat_memory', 'chat_id', p->>'chat_id',
+                                                           'raw', p->>'raw', 'content', v_new));
 END;
 $$;
 

@@ -61,8 +61,8 @@ BEGIN
     IF v_app ? 'owner_balance' THEN
         RAISE EXCEPTION 'FAIL [AP6 kein Echo der App-Zahl]: %', v_app->>'owner_balance';
     END IF;
-    IF v_app->>'tell_user' NOT LIKE '%up to date except for the bookings of today (-10.00 EUR), which come with the next file.%' THEN
-        RAISE EXCEPTION 'FAIL [AP7 Antwort erklaert den Unterschied zur App]: %', v_app->>'tell_user';
+    IF v_app#>>'{report,0,key}' IS DISTINCT FROM 'finance.note.statement_done_today' OR (v_app#>>'{report,0,params,amount,value}')::numeric IS DISTINCT FROM -10 THEN
+        RAISE EXCEPTION 'FAIL [AP7 Antwort erklaert den Unterschied zur App]: %', v_app->'report';
     END IF;
     -- Den Einkauf von heute hat die Person schon selbst eingetragen: nichts fehlt, also weder Zeile noch Zusatz
     v_acc := (finance.fn_create_account(jsonb_build_object('name', '__t_ap_hand__', 'account_type', 'cash', 'currency', 'EUR',
@@ -76,8 +76,8 @@ BEGIN
         RAISE EXCEPTION 'FAIL [AP8 Karte: von heute fehlt nichts]: %', v_prep;
     END IF;
     v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
-    IF (v_app->>'balance_after')::numeric IS DISTINCT FROM 960 OR v_app->>'tell_user' LIKE '%next file%' THEN
-        RAISE EXCEPTION 'FAIL [AP9 schon eingetragen, Stand 960]: % %', v_app->>'balance_after', v_app->>'tell_user';
+    IF (v_app->>'balance_after')::numeric IS DISTINCT FROM 960 OR v_app#>>'{report,0,key}' IS DISTINCT FROM 'finance.note.statement_done' THEN
+        RAISE EXCEPTION 'FAIL [AP9 schon eingetragen, Stand 960]: % %', v_app->>'balance_after', v_app->'report';
     END IF;
     -- Heute bestaetigte Miete, laut Bank von gestern: Start 1000 - 300 = 700 bis gestern, heute -10 -> die App zeigt 690; Karte und Antwort sagen dasselbe
     v_acc := (finance.fn_create_account(jsonb_build_object('name', '__t_ap_rent__', 'account_type', 'cash', 'currency', 'EUR',
@@ -97,8 +97,8 @@ BEGIN
         RAISE EXCEPTION 'FAIL [AP10 Karte nennt die -10 von heute]: %', v_prep;
     END IF;
     v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
-    IF (v_app->>'balance_after')::numeric IS DISTINCT FROM 700 OR v_app->>'tell_user' NOT LIKE '%up to date except for the bookings of today (-10.00 EUR)%' THEN
-        RAISE EXCEPTION 'FAIL [AP11 Antwort 700, -10, 690]: % %', v_app->>'balance_after', v_app->>'tell_user';
+    IF (v_app->>'balance_after')::numeric IS DISTINCT FROM 700 OR v_app#>>'{report,0,key}' IS DISTINCT FROM 'finance.note.statement_done_today' OR (v_app#>>'{report,0,params,amount,value}')::numeric IS DISTINCT FROM -10 THEN
+        RAISE EXCEPTION 'FAIL [AP11 Antwort 700, -10, 690]: % %', v_app->>'balance_after', v_app->'report';
     END IF;
     RAISE NOTICE 'PASS [AP1-AP11 Datei-Import trennt Stand gestern und Zeilen von heute]';
 END $$;

@@ -26,7 +26,7 @@ Eigener Zweig und Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>
 - Workflows: nur `packages/<pkg>/build/**` ändern, dann `build.ps1`; dann die Sticky-Notes gegen den Ablauf lesen.
 - Eine neue Sperre nennt und testet jeden Weg, den sie durchlassen muss.
 - Ändert sich etwas für Nutzer: auch Doku-Seite.
-- **Früh ausprobieren:** Ändert sich Verhalten, bedient der Agent `tester` die erste laufende Fassung. Doku-Seite und `fn_*` gehen gratis, der Bot nur im Owner-Fenster (`.\scripts\grant_owner_window.ps1`; bitten, Kosten nennen). Sonst offen für `/check`.
+- **Früh ausprobieren:** Ändert sich Verhalten, bedient `tester` die erste laufende Fassung. Doku-Seite und `fn_*` gratis, der Bot nur im Owner-Fenster (`.\scripts\grant_owner_window.ps1 -Minutes 240`; einmal bitten, Kosten nennen). Sonst offen für `/check`.
 - Commit: `.\scripts\dev\commit_checked.ps1 -MessageFile <datei>`: Warum, ohne echte Werte.
 
 Weiter mit `/check`.

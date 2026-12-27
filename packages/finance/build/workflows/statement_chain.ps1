@@ -9,6 +9,7 @@
 # New-StatementGateChain -X <Start-x> -StmtParams <[ordered] Rohwerte fuer Build-Pg> -Title <finance.hitl.*>
 #   -CancelAction <ASCII, Build-ToolCancelled> [-ReturnExtra <@(,@(name, expr, type))> ] [-NotReadyExtra <gleiche Form, Felder fuer jeden Ausgang ohne Buchung>]
 #   [-RecurringParams <[ordered] chat_id, period_start, period_end, lines fuer finance.fn_import_stage_recurring> -CollectExpr <JS: Einrichtung>]
+#   [-MoreToSayExpr <JS: das Ergebnis nennt etwas, das der fertige Satz nicht sagt; dann antwortet das Modell>]
 #   -> @{ Nodes; Conns; Entry = 'Prepare statement' }. Der Konsument verbindet seinen letzten Knoten mit Entry.
 #   Mit -RecurringParams erkennt die Kette Dauerauftraege (nichts gebucht, Vorschlags-Stapel): bei already_covered/already_imported
 #   statt der Sackgasse ('Stage recurring' -> 'Return covered', Konto und Saldo-Probe aus der Prepare) und nach der Buchung, wenn
@@ -16,7 +17,7 @@
 function New-StatementGateChain {
     param([int]$X, [Parameter(Mandatory)]$StmtParams, [Parameter(Mandatory)][string]$Title,
           [Parameter(Mandatory)][string]$CancelAction, [array]$ReturnExtra = @(), [array]$NotReadyExtra = @(),
-          $RecurringParams = $null, [string]$CollectExpr = 'false')
+          $RecurringParams = $null, [string]$CollectExpr = 'false', [string]$MoreToSayExpr = 'false')
     $prepare = Build-Pg 'Prepare statement' @($X, 0) "=SELECT finance.fn_statement_prepare(`$1::jsonb) AS r;" $StmtParams
     $ifPrep = Build-If 'Statement ok?' @(($X + 220), 0) "={{ `$json.r.ok }}" 'true' 'equals' 'boolean'
     $P = "`$('Prepare statement').item.json.r"
@@ -85,6 +86,10 @@ function New-StatementGateChain {
         ,@('code', "={{ $A.code || '' }}", 'string')
         ,@('error', "={{ $A.reason }}", 'string')
     ) + $NotReadyExtra)
+    # Eigener Knoten nach dem Commit: scheitert der Satz, bleibt die Buchung, und das Modell antwortet aus den Feldern.
+    $sayNode = Build-Pg 'Say result' @(($X + 1430), -100) "=SELECT core.fn_person_ui_text((`$1::jsonb)->>'chat_id', (`$1::jsonb)->'report', (`$1::jsonb)->>'lang') AS say;" `
+        ([ordered]@{ chat_id = "String(`$('Start').first().json.chat_id || '')"; report = "$A.report || []"; lang = "String(`$('Start').first().json.user_language || '')" }) -ContinueOnError
+    $say = "`$('Say result').first().json.say"
     $retList = @(
         ,@('ok', 'true', 'boolean')
         ,@('account_label', "={{ $P.account_label }}", 'string')
@@ -92,9 +97,13 @@ function New-StatementGateChain {
         ,@('period_start', "={{ $P.period_start }}", 'string')
         ,@('period_end', "={{ $P.period_end }}", 'string')
         ,@('currency', "={{ $P.currency }}", 'string')
-        # Die fertige Antwort (finance.fn_statement_report). Die Einzelwerte des Rests fehlen hier bewusst: das Modell baut daraus
+        # Die fertige Antwort (finance.fn_statement_report, core.fn_person_ui_text). Die Einzelwerte des Rests fehlen hier bewusst: das Modell baut daraus
         # eine zweite Karte aus Text. Die uebrigen Felder tragen Rueckfragen und spaetere Fragen des Nutzers.
-        ,@('tell_user', "={{ $A.tell_user }}", 'string')
+        ,@('tell_user', "={{ $say || '' }}", 'string')
+        ,@('final_reply', (Get-FinalReplyExpr -TextJs "$say || null" -OnlyIfJs "!($MoreToSayExpr)"), 'string')   # Add-AgentReplyNodes
+        # Anlaesse der einen Rueckfrage ($statementResultRules in agent.finance.ps1, gleiche Reihenfolge)
+        ,@('provider_payments_unassigned', "={{ $P.pool_unassigned || 0 }}", 'number')
+        ,@('question_open', "={{ [$A.unknown_mandates, $P.iban_ambiguous, ($A.drift_amount || $P.open_difference) ? $A.difference_candidates : [], $P.plan_suggestions].some(l => (l || []).length > 0) || Number($P.pool_unassigned || 0) > 0 }}", 'boolean')
         ,@('open_difference', "={{ $P.open_difference || 0 }}", 'number')
         ,@('on_the_way', "={{ $P.on_the_way || 0 }}", 'number')
         ,@('transfers', "={{ $A.transfers || [] }}", 'array')
@@ -131,12 +140,12 @@ function New-StatementGateChain {
         foreach ($k in $RecurringParams.Keys) { $stageAfter[$k] = $RecurringParams[$k] }
         $stage2 = Build-Pg 'Stage after check' @(($X + 1760), -240) "=SELECT finance.fn_import_stage_recurring(`$1::jsonb) AS r;" $stageAfter
         $stage2['onError'] = 'continueRegularOutput'   # nach der Buchung: ein Fehler hier meldet nie eine gescheiterte Buchung
-        $retRec = Build-Return @(($X + 1980), -240) ($retList + @(,@('recurring', "={{ `$('Stage after check').item.json.r || {} }}", 'object'))) -Name 'Return with suggestions'
+        $retRec = Build-Return @(($X + 1980), -240) (@($retList | Where-Object { $_[0] -ne 'final_reply' }) + @(,@('recurring', "={{ `$('Stage after check').item.json.r || {} }}", 'object'))) -Name 'Return with suggestions'
         $recNodes = @($ifCovered, $stage, $retCovered, $ifCollect, $stage2, $retRec)
     }
     $ret = Build-Return @(($X + 1540), 0) $retList
 
-    $nodes = @($prepare, $ifPrep, $offer, $errPrep, $summary, $reqApproval, $ifApproved, $retCancelled, $apply, $ifApplied, $errApply, $ret) + $recNodes
+    $nodes = @($prepare, $ifPrep, $offer, $errPrep, $summary, $reqApproval, $ifApproved, $retCancelled, $apply, $ifApplied, $errApply, $sayNode, $ret) + $recNodes
     $conns = [ordered]@{
         'Prepare statement'      = @{ main = @( ,@( E 'Statement ok?' ) ) }
         'Statement ok?'          = @{ main = @( @( E 'Build Approval Summary' ), @( E 'Offer opening balance' ) ) }
@@ -145,13 +154,14 @@ function New-StatementGateChain {
         'Request Approval'       = @{ main = @( ,@( E 'Approved?' ) ) }
         'Approved?'              = @{ main = @( @( E 'Apply statement' ), @( E 'Return cancelled' ) ) }
         'Apply statement'        = @{ main = @( ,@( E 'Booked?' ) ) }
-        'Booked?'                = @{ main = @( @( E 'Return' ), @( E 'Not booked' ) ) }
+        'Booked?'                = @{ main = @( @( E 'Say result' ), @( E 'Not booked' ) ) }
+        'Say result'             = @{ main = @( ,@( E 'Return' ) ) }
     }
     if ($RecurringParams) {
         $conns['Statement ok?']      = @{ main = @( @( E 'Build Approval Summary' ), @( E 'Covered month?' ) ) }
         $conns['Covered month?']     = @{ main = @( @( E 'Stage recurring' ), @( E 'Offer opening balance' ) ) }
         $conns['Stage recurring']    = @{ main = @( ,@( E 'Return covered' ) ) }
-        $conns['Booked?']            = @{ main = @( @( E 'Collect recurring?' ), @( E 'Not booked' ) ) }
+        $conns['Say result']         = @{ main = @( ,@( E 'Collect recurring?' ) ) }
         $conns['Collect recurring?'] = @{ main = @( @( E 'Stage after check' ), @( E 'Return' ) ) }
         $conns['Stage after check']  = @{ main = @( ,@( E 'Return with suggestions' ) ) }
     }

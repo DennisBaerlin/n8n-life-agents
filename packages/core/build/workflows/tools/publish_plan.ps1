@@ -10,7 +10,7 @@
 # Die Approval-Summary erklaert das WAS (Versionen aus der DB gelesen, nicht vom LLM
 # gerechnet; die Zeile Aenderungen bildet die fn aus dem Themen-Unterschied, card_lines) — nie nur "Plan speichern?".
 function Build-PublishPlan {
-    $trig = Build-Trigger @('domain', 'plan_name', 'context_description', 'check_findings', 'check_passes', 'reminders', 'declined', 'retire', 'watch_candidates', 'accepted', 'unaccept')
+    $trig = Build-Trigger @('domain', 'plan_name', 'context_description', 'check_findings', 'check_passes', 'reminders', 'declined', 'retire', 'watch_candidates', 'accepted', 'unaccept', 'user_also_asked')
 
     # Read-only Pre-State: Scope des Plan-Dokuments (domaenenneutral aus core.advisors.plan_context, nicht hardcoded
     # financial_planning) + Draft-/Active-Version + Sektionszahl aus der DB (LLM rechnet nicht). Person-
@@ -68,7 +68,8 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
     $retAsked = Build-Return @(880, -500) @(
         ,@('ok', 'true', 'boolean')
         ,@('published', 'false', 'boolean')
-        ,@('note', 'Not published yet: a card now asks the user whether the change applies. Your reply is empty.', 'string')
+        ,@('note', 'Not published yet: a card now asks the user whether the change applies. Answer only what else the user asked, otherwise your reply is empty.', 'string')
+        ,@('final_reply', (Get-FinalReplyExpr), 'string')   # Add-AgentReplyNodes
     ) -Name 'Return asked'
     $ifChangeOk = Build-If 'Change ok?' @(880, -300) '={{ ($json.r || {}).ok === true }}' 'true' 'equals' 'boolean'
     $errChange = Build-ToolError 'Change rejected' @(1100, -300) `

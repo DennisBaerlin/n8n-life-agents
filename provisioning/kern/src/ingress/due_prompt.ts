@@ -1,7 +1,8 @@
 // Die offene Frage unter der Antwort: eine wartende Karte, dieselbe noch einmal oder die eben angelegte Auswahl. Welche dran ist, entscheidet
 // core.fn_next_chat_prompt. Form und Grenzen wie core.sub_send_chat_prompt (Zwillings-Probe in test/ingress_deliver.test.ts).
+import { cardHtml, escapeHtml } from '../../../../packages/core/kern/lib/card_html.ts';
+import type { Card } from '../../../../packages/core/kern/lib/card_html.ts';
 import { checkPictureSequence, makePainter } from '../card_picture.ts';
-import { escapeHtml } from '../telegram.ts';
 import type { InlineButton, JsonObject, Lang } from '../types.ts';
 import { orLog } from './menus/menu.ts';
 import type { DeliverDeps } from './types.ts';
@@ -19,8 +20,6 @@ export interface DuePrompt {
   noteText?: string;
 }
 
-interface Line { kind?: string; text?: string; title?: string; items?: { state?: string; text?: string }[]; symbol?: string; name?: string; value?: string; note?: string; flag?: string }
-interface Card { lines?: Line[] }
 interface Picture { template: string; lang: string; data: JsonObject; caption: string; rows: InlineButton[][] }
 interface NextPrompt {
   send?: boolean; prompt_id?: string | number; card?: Card; buttons?: InlineButton[][];
@@ -31,55 +30,6 @@ export interface BuiltPrompt {
   card: { id: string; html: string; buttons: InlineButton[][]; picture: Picture | null } | null;
   // Nachrichten, deren Knöpfe nicht mehr gelten.
   stale: { message_id: string; photo: boolean; html: string }[];
-}
-
-const LIMIT = 4096;
-const WARN = '⚠️';
-const MARK: Record<string, string> = { done: '✅', current: '▶️', open: '◻️' };
-const filled = (value: unknown): string => (value === null || value === undefined ? '' : escapeHtml(String(value).trim()));
-
-function segment(l: Line): string {
-  const text = filled(l.text);
-  switch (l.kind) {
-    case 'list': return (l.items ?? []).flatMap((x) => (filled(x.text) ? [`${MARK[x.state ?? ''] ?? MARK.open} ${filled(x.text)}`] : [])).join('\n');
-    case 'item': return filled(l.name) && [`${filled(l.symbol)} <b>${filled(l.name)}</b>`.trim(), filled(l.value), filled(l.note), filled(l.flag) && `${WARN} ${filled(l.flag)}`].filter(Boolean).join(' · ');
-  }
-  if (!text) return '';
-  switch (l.kind) {
-    case 'head': case 'label': case 'total': return `<b>${text}</b>`;
-    case 'expand': return `<blockquote expandable>${filled(l.title) && `<b>${filled(l.title)}</b>\n`}${text}</blockquote>`;
-    case 'warning': return text.startsWith(WARN[0]!) ? text : `${WARN} ${text}`;
-    case 'hint': return `<i>${text}</i>`;
-    default: return text;
-  }
-}
-
-const isBlock = (kind: string): boolean => kind === 'quote' || kind === 'expand';
-function joined(lines: Line[]): string {
-  const parts: { kind: string; html: string }[] = [];
-  for (const l of lines) {
-    const html = segment(l);
-    if (!html) continue;
-    const kind = l.kind || 'text';
-    const prev = parts.at(-1);
-    if (prev && ((kind === prev.kind && ['quote', 'row', 'item'].includes(kind)) || (kind === 'item' && prev.kind === 'label'))) { prev.html += `\n${html}`; prev.kind = kind; } else parts.push({ kind, html });
-  }
-  // Einen Zitat-Block setzt Telegram selbst mit Abstand ab.
-  return parts.map((p, i) => `${i === 0 ? '' : isBlock(p.kind) || isBlock(parts[i - 1]!.kind) ? '\n' : '\n\n'}${p.kind === 'quote' ? `<blockquote>${p.html}</blockquote>` : p.html}`).join('');
-}
-
-function cardHtml(card: Card | undefined): string {
-  let lines = (card?.lines ?? []).map((l) => ({ ...l }));
-  let html = joined(lines);
-  // Zu lang: erst die längsten Fließtexte kürzen, dann Zeilen vom Ende weglassen.
-  for (let i = 0; i < 20 && html.length > LIMIT; i++) {
-    const longest = lines.filter((l) => l.kind === 'text' || l.kind === 'expand').reduce<Line | null>((best, l) => ((l.text?.length ?? 0) > (best?.text?.length ?? 0) ? l : best), null);
-    if (!longest?.text || longest.text.length < 40) break;
-    longest.text = `${longest.text.slice(0, Math.max(20, longest.text.length - (html.length - LIMIT) - 20)).replace(/\s+\S*$/, '')} …`;
-    html = joined(lines);
-  }
-  while (html.length > LIMIT && lines.length > 1) { lines = lines.slice(0, -1); html = joined(lines); }
-  return html.slice(0, LIMIT);
 }
 
 type Button = { text: string; data: string };

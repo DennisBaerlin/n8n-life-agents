@@ -6,6 +6,8 @@ import { KernError } from './types.ts';
 import type { TgUpdate, UpdateSource } from './ingress/types.ts';
 import type { InlineButton, JsonObject, Log, SendOptions, TelegramOut } from './types.ts';
 
+export { escapeHtml } from '../../../packages/core/kern/lib/card_html.ts';
+
 const LIMIT = 3500;
 const HARD_LIMIT = 4096;
 const TIMEOUT_MS = 15_000;
@@ -18,7 +20,6 @@ const MAX_RETRY_AFTER_S = 60;
 const POLL_S = 50;
 const POLL_TIMEOUT_MS = 60_000;
 
-export const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const plainOf = (html: string): string => html.replace(/<[^>]+>/g, '').replace(/&(lt|gt|quot|amp);/g, (_m, e: string) => ({ lt: '<', gt: '>', quot: '"', amp: '&' })[e]!);
 
 // Teilt an Absätzen, dann Zeilen, dann Wörtern, zuletzt hart, aber nie in einem Zeichenpaar (halbes Emoji).

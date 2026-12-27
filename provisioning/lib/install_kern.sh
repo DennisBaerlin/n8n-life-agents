@@ -320,7 +320,7 @@ kern_watch() {
   lang="$(backup_kit_lang)"
   chat="$(_kern_chat)" || { chat="$(_kern_env_old OWNER_CHAT_ID)"; lang="$(_kern_env_old OWNER_LANGUAGE)"; }
   text="$(pkg_text core heartbeat.alert.kern.compose "${lang:-de}")"
-  text="${text//"{help_url}"/"$(lifeagents_help_url)#hintergrund-steht"}"
+  text="${text//"{help_url}"/"$(lifeagents_help_url)#teil-ausgefallen"}"
   if OWNER_CHAT_ID="$chat" notify_owner_telegram "$text"; then env_upsert "$UPDATE_TICK_STATE" KERN_DOWN told || true; fi
   return 0
 }

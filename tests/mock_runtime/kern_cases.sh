@@ -359,7 +359,7 @@ for s in de en ko; do
   eq "KW.text-fertig ($s)" "$(jq -r '."core.heartbeat.alert.kern.compose" | split("{help_url}")[0]' "$ROOT/packages/core/locales/$s.json")" "$(sed -n 's/^tg 4711 \(.*\)https:.*/\1/p' "$K/log")"
   if grep -qiE '\{|kern|null' <<<"$(sed 's/https:.*//' "$K/log")"; then fail "KW.text-ohne-fachwort ($s)" "$(cat "$K/log")"; else pass "KW.text-ohne-fachwort ($s)"; fi
 done
-eq KW.link-fuehrt-zum-neustart 1 "$(grep -c '/update-hilfe.html#hintergrund-steht$' "$K/log")"
+eq KW.link-fuehrt-zum-neustart 1 "$(grep -c '/update-hilfe.html#teil-ausgefallen$' "$K/log")"
 
 # --- lifeagents runs ---
 ID=00000000-0000-4000-8000-000000000001

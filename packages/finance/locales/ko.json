@@ -730,7 +730,7 @@
   "finance.note.loan_resplit_less": "{loan}: {date}부터의 다른 납부 {n}건이 이자와 원금으로 다시 나뉘어요. 이자는 모두 합쳐 {amount} 줄고 원금 상환은 그만큼 늘어요.",
   "finance.note.loan_resplit_even": "{loan}: {date}부터의 다른 납부 {n}건이 이자와 원금으로 다시 나뉘어요. 합계는 그대로예요.",
   "finance.note.loan_resplit_kept": "{loan}: 이후 납부 {n}건은 그대로 유지돼요. 직접 알려 준 금액이거나 예전부터 저장된 금액이에요.",
-  "finance.note.loan_rate_short": "{loan}: 제 계산으로는 {date} 할부금이 이자의 일부만 내고 {amount}이(가) 모자라서 대출금이 줄지 않아요. 은행에서 확인해 주세요. 이 할부금으로 대출금이 줄었나요? 아니라면 아무것도 하지 않아도 돼요. 줄었다면 얼마나 줄었는지 저에게 써 주세요 (할부금 전체가 아니라). 그러면 할부금을 다시 기록할게요.",
+  "finance.note.loan_rate_short": "{loan}: {date} 할부금이 이자보다 {amount} 적었어요. 그래서 제 계산으로는 대출금이 줄지 않았어요. 은행 기록이 다르면 대출금에서 얼마가 줄었는지 저에게 써 주세요. 아니라면 아무것도 하지 않아도 돼요.",
   "finance.note.loan_rate_short_confirmed": "{loan}: {date} 할부금이 이자보다 {amount} 적었어요. 그래서 제 계산으로는 대출금이 줄지 않았어요. 은행 기록이 다르면 대출금에서 얼마가 줄었는지 저에게 써 주세요. 아니라면 아무것도 하지 않아도 돼요.",
   "finance.note.loan_rate_differs": "이 납부는 이자율 {now} %로 계산해요. 앞서 삭제한 납부는 {old} %였어요. 예전 금액을 그대로 쓰려면 “수정하기”를 누르고 이 납부의 원금 상환액을 알려 주세요.",
   "finance.note.void_holding_stays": "{symbol} 종목은 남고 수량만 바뀌어요.",

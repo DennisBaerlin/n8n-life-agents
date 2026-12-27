@@ -730,7 +730,7 @@
   "finance.note.loan_resplit_less": "{loan}: {n} other payment(s) from {date} on will be split again into interest and principal, {amount} less interest in total and that much more principal.",
   "finance.note.loan_resplit_even": "{loan}: {n} other payment(s) from {date} on will be split again into interest and principal. The totals stay the same.",
   "finance.note.loan_resplit_kept": "{loan}: {n} later payment(s) stay as they are. Their split was given or has been stored for a while.",
-  "finance.note.loan_rate_short": "{loan}: By my calculation the instalment of {date} covers only part of the interest, {amount} is missing, and the loan does not go down. Please check with your bank: did the loan go down with this instalment? If not, there is nothing to do. If it did, tell me by how much (not the whole instalment). Then I will enter the instalment again.",
+  "finance.note.loan_rate_short": "{loan}: The instalment of {date} was {amount} smaller than the interest. So by my calculation the loan did not go down. If your bank shows something else, tell me how much was taken off the loan. Otherwise there is nothing to do.",
   "finance.note.loan_rate_short_confirmed": "{loan}: The instalment of {date} was {amount} smaller than the interest. So by my calculation the loan did not go down. If your bank shows something else, tell me how much was taken off the loan. Otherwise there is nothing to do.",
   "finance.note.loan_rate_differs": "For this payment I use {now} % interest, for the deleted one before it was {old} %. If the old split should apply, tap “Adjust” and tell me the principal of this payment.",
   "finance.note.void_holding_stays": "The holding {symbol} stays, only its units change.",

@@ -99,7 +99,6 @@ function Build-ImportBankExport {
             ,@('unknown_export_rows', "={{ `$('Apply statement').item.json.r.export_unknown || [] }}", 'array')
             ,@('positions_replaced_by_purchases', "={{ (($R) || {}).replaced || [] }}", 'array')
             ,@('positions_not_matching_export', "={{ `$('Preview lots').isExecuted ? ($L.mismatched || []) : [] }}", 'array')
-            ,@('provider_payments_unassigned', "={{ `$('Prepare statement').item.json.r.pool_unassigned || 0 }}", 'number')
         )
 
     $sticky = Build-Sticky 'Überblick' @(220, -520) `

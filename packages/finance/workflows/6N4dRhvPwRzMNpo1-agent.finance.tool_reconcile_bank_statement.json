@@ -874,90 +874,96 @@
             },
             {
               "id": "ef11c482-675e-53df-8782-56c67c2a6532",
+              "name": "provider_payments_unassigned",
+              "value": "={{ $('Prepare statement').item.json.r.pool_unassigned || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "5ab15c1c-f666-5548-9035-5cbe3d945097",
               "name": "question_open",
               "value": "={{ [$('Apply statement').item.json.r.unknown_mandates, $('Prepare statement').item.json.r.iban_ambiguous, ($('Apply statement').item.json.r.drift_amount || $('Prepare statement').item.json.r.open_difference) ? $('Apply statement').item.json.r.difference_candidates : [], $('Prepare statement').item.json.r.plan_suggestions].some(l => (l || []).length > 0) || Number($('Prepare statement').item.json.r.pool_unassigned || 0) > 0 }}",
               "type": "boolean"
             },
             {
-              "id": "5ab15c1c-f666-5548-9035-5cbe3d945097",
+              "id": "56bfb20a-96aa-5960-9efe-791a82f930de",
               "name": "open_difference",
               "value": "={{ $('Prepare statement').item.json.r.open_difference || 0 }}",
               "type": "number"
             },
             {
-              "id": "56bfb20a-96aa-5960-9efe-791a82f930de",
+              "id": "89a290be-9ff7-534a-924f-299c80fd1802",
               "name": "on_the_way",
               "value": "={{ $('Prepare statement').item.json.r.on_the_way || 0 }}",
               "type": "number"
             },
             {
-              "id": "89a290be-9ff7-534a-924f-299c80fd1802",
+              "id": "f6c44134-96c1-5e70-abf1-b36493c375c8",
               "name": "transfers",
               "value": "={{ $('Apply statement').item.json.r.transfers || [] }}",
               "type": "array"
             },
             {
-              "id": "f6c44134-96c1-5e70-abf1-b36493c375c8",
+              "id": "d30a20a8-1960-5ab3-9b79-782b0724e9db",
               "name": "difference_before_period",
               "value": "={{ $('Apply statement').item.json.r.drift_amount || 0 }}",
               "type": "number"
             },
             {
-              "id": "d30a20a8-1960-5ab3-9b79-782b0724e9db",
+              "id": "84212c6f-e937-50c1-9461-31780cf890c0",
               "name": "difference_candidates",
               "value": "={{ $('Apply statement').item.json.r.difference_candidates || [] }}",
               "type": "array"
             },
             {
-              "id": "84212c6f-e937-50c1-9461-31780cf890c0",
+              "id": "ed3b4d75-d9b2-52d5-b279-312dc6e11062",
               "name": "transfers_unclear",
               "value": "={{ $('Apply statement').item.json.r.transfers_unclear || [] }}",
               "type": "array"
             },
             {
-              "id": "ed3b4d75-d9b2-52d5-b279-312dc6e11062",
+              "id": "e91034f9-d4a1-5e0f-9c85-ae925f8d6ee8",
               "name": "iban_ambiguous",
               "value": "={{ $('Prepare statement').item.json.r.iban_ambiguous || [] }}",
               "type": "array"
             },
             {
-              "id": "e91034f9-d4a1-5e0f-9c85-ae925f8d6ee8",
+              "id": "04ad26ff-93d9-5540-af8f-75288a247325",
               "name": "loan_payments_resplit",
               "value": "={{ $('Apply statement').item.json.r.loan_payments_resplit || [] }}",
               "type": "array"
             },
             {
-              "id": "04ad26ff-93d9-5540-af8f-75288a247325",
+              "id": "88310e8c-93e2-5bc2-8eb2-00359174ea14",
               "name": "plan_suggestions",
               "value": "={{ $('Prepare statement').item.json.r.plan_suggestions || [] }}",
               "type": "array"
             },
             {
-              "id": "88310e8c-93e2-5bc2-8eb2-00359174ea14",
+              "id": "b6325b4c-1380-5a5d-9ce7-d0b5ef8baca3",
               "name": "savings_plan_estimated",
               "value": "={{ $('Apply statement').item.json.r.savings_plan_estimated || [] }}",
               "type": "array"
             },
             {
-              "id": "b6325b4c-1380-5a5d-9ce7-d0b5ef8baca3",
+              "id": "2e8e66c8-1b82-5a73-93e1-816ed8a51818",
               "name": "unknown_direct_debits",
               "value": "={{ $('Apply statement').item.json.r.unknown_mandates || [] }}",
               "type": "array"
             },
             {
-              "id": "2e8e66c8-1b82-5a73-93e1-816ed8a51818",
+              "id": "60b98503-375c-5eb5-963a-c9ee38248024",
               "name": "balance_after",
               "value": "={{ $('Apply statement').item.json.r.balance_after }}",
               "type": "number"
             },
             {
-              "id": "60b98503-375c-5eb5-963a-c9ee38248024",
+              "id": "c64cc5c3-4ec3-5aa2-8706-78c6267b9a11",
               "name": "outlook",
               "value": "={{ $('Apply statement').item.json.r.outlook || {} }}",
               "type": "object"
             },
             {
-              "id": "c64cc5c3-4ec3-5aa2-8706-78c6267b9a11",
+              "id": "4ec43417-2f93-5ad7-be56-b942692b30ad",
               "name": "statements_due",
               "value": "={{ $('Apply statement').item.json.r.statements_due || [] }}",
               "type": "array"
@@ -1284,96 +1290,102 @@
             },
             {
               "id": "cb452132-56f2-5959-8402-4b4ba883c778",
+              "name": "provider_payments_unassigned",
+              "value": "={{ $('Prepare statement').item.json.r.pool_unassigned || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "48e53ce5-9c7b-55f8-a9fd-9439e8acf252",
               "name": "question_open",
               "value": "={{ [$('Apply statement').item.json.r.unknown_mandates, $('Prepare statement').item.json.r.iban_ambiguous, ($('Apply statement').item.json.r.drift_amount || $('Prepare statement').item.json.r.open_difference) ? $('Apply statement').item.json.r.difference_candidates : [], $('Prepare statement').item.json.r.plan_suggestions].some(l => (l || []).length > 0) || Number($('Prepare statement').item.json.r.pool_unassigned || 0) > 0 }}",
               "type": "boolean"
             },
             {
-              "id": "48e53ce5-9c7b-55f8-a9fd-9439e8acf252",
+              "id": "272d66fa-ccd5-56c3-91c3-46d79e1ad6e5",
               "name": "open_difference",
               "value": "={{ $('Prepare statement').item.json.r.open_difference || 0 }}",
               "type": "number"
             },
             {
-              "id": "272d66fa-ccd5-56c3-91c3-46d79e1ad6e5",
+              "id": "86588711-418e-5819-9736-e4c59125b721",
               "name": "on_the_way",
               "value": "={{ $('Prepare statement').item.json.r.on_the_way || 0 }}",
               "type": "number"
             },
             {
-              "id": "86588711-418e-5819-9736-e4c59125b721",
+              "id": "109a6030-793c-54de-b271-cc8f45ce3e62",
               "name": "transfers",
               "value": "={{ $('Apply statement').item.json.r.transfers || [] }}",
               "type": "array"
             },
             {
-              "id": "109a6030-793c-54de-b271-cc8f45ce3e62",
+              "id": "2b7a2118-5a6f-5cb1-a92e-02e70eb3c1f5",
               "name": "difference_before_period",
               "value": "={{ $('Apply statement').item.json.r.drift_amount || 0 }}",
               "type": "number"
             },
             {
-              "id": "2b7a2118-5a6f-5cb1-a92e-02e70eb3c1f5",
+              "id": "92e17405-b15b-5534-9c88-23a16d1ca58c",
               "name": "difference_candidates",
               "value": "={{ $('Apply statement').item.json.r.difference_candidates || [] }}",
               "type": "array"
             },
             {
-              "id": "92e17405-b15b-5534-9c88-23a16d1ca58c",
+              "id": "3ee723c7-fe01-591a-9154-8703fd14a69f",
               "name": "transfers_unclear",
               "value": "={{ $('Apply statement').item.json.r.transfers_unclear || [] }}",
               "type": "array"
             },
             {
-              "id": "3ee723c7-fe01-591a-9154-8703fd14a69f",
+              "id": "8e629ad7-64d3-53bb-a3d4-a05279376a30",
               "name": "iban_ambiguous",
               "value": "={{ $('Prepare statement').item.json.r.iban_ambiguous || [] }}",
               "type": "array"
             },
             {
-              "id": "8e629ad7-64d3-53bb-a3d4-a05279376a30",
+              "id": "1b1b6fe7-992a-560b-8ebe-b1f5e8b0343a",
               "name": "loan_payments_resplit",
               "value": "={{ $('Apply statement').item.json.r.loan_payments_resplit || [] }}",
               "type": "array"
             },
             {
-              "id": "1b1b6fe7-992a-560b-8ebe-b1f5e8b0343a",
+              "id": "7a5bf128-2708-5810-b52c-f7d34a604543",
               "name": "plan_suggestions",
               "value": "={{ $('Prepare statement').item.json.r.plan_suggestions || [] }}",
               "type": "array"
             },
             {
-              "id": "7a5bf128-2708-5810-b52c-f7d34a604543",
+              "id": "7c95bbb5-5b0f-5560-9a04-b7e84333c12e",
               "name": "savings_plan_estimated",
               "value": "={{ $('Apply statement').item.json.r.savings_plan_estimated || [] }}",
               "type": "array"
             },
             {
-              "id": "7c95bbb5-5b0f-5560-9a04-b7e84333c12e",
+              "id": "69ff43eb-6633-5152-9f6b-49023d6b5173",
               "name": "unknown_direct_debits",
               "value": "={{ $('Apply statement').item.json.r.unknown_mandates || [] }}",
               "type": "array"
             },
             {
-              "id": "69ff43eb-6633-5152-9f6b-49023d6b5173",
+              "id": "085536c8-8b8e-55bc-884e-a38c3ada6083",
               "name": "balance_after",
               "value": "={{ $('Apply statement').item.json.r.balance_after }}",
               "type": "number"
             },
             {
-              "id": "085536c8-8b8e-55bc-884e-a38c3ada6083",
+              "id": "134c6410-31bd-56ad-871a-20cc5c28c38f",
               "name": "outlook",
               "value": "={{ $('Apply statement').item.json.r.outlook || {} }}",
               "type": "object"
             },
             {
-              "id": "134c6410-31bd-56ad-871a-20cc5c28c38f",
+              "id": "339fbf80-739c-516f-be65-2ebdbcff476e",
               "name": "statements_due",
               "value": "={{ $('Apply statement').item.json.r.statements_due || [] }}",
               "type": "array"
             },
             {
-              "id": "339fbf80-739c-516f-be65-2ebdbcff476e",
+              "id": "e7543fe8-8116-5b98-baca-59d5261e88e6",
               "name": "recurring",
               "value": "={{ $('Stage after check').item.json.r || {} }}",
               "type": "object"

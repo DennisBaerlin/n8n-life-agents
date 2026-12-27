@@ -135,6 +135,14 @@ $cases = @(
     ,@('Werkzeug-Fehler: Text bleibt', $file, $long, @((Step 'tool_import_bank_export' @{ error = 'x'; final_reply = $sayA } -Errored)), $long, $false)
     ,@('keine Schritte: Text bleibt', $file, $long, @(), $long, $false)
 )
+# Anlass einer Rueckfrage: der gebaute Ausdruck beider Auszugs-Werkzeuge; jeden Anlass gibt das Werkzeug auch als Feld zurueck.
+$asks = @(Get-ChildItem (Join-Path $repo 'packages/*/workflows/*') -File | Where-Object { $_.Name -match '\.tool_(import_bank_export|reconcile_bank_statement)\.json$' } | ForEach-Object {
+        $fields = @((ConvertFrom-Json ([System.IO.File]::ReadAllText($_.FullName))).nodes.Where({ $_.name -eq 'Return' })[0].parameters.assignments.assignments)
+        $missing = @('unknown_direct_debits', 'iban_ambiguous', 'provider_payments_unassigned', 'difference_candidates', 'plan_suggestions').Where({ $_ -notin $fields.name })
+        Assert-That (-not $missing) "$($_.BaseName): jeder Anlass ist ein Feld ($missing)"
+        ($fields.Where({ $_.name -eq 'question_open' })[0].value) -replace '^=\{\{|\}\}$'
+    })
+Assert-That ($asks.Count -eq 2) 'beide Auszugs-Werkzeuge gefunden'
 $table = @($cases | ForEach-Object { [ordered]@{ name = $_[0]; task = $_[1]; raw = $_[2]; steps = @($_[3]); want = $_[4]; empty = $_[5] } })
 $json = ConvertTo-Json -InputObject $table -Depth 12 -Compress
 $code = @"
@@ -150,6 +158,11 @@ const E = new Function('`$json', '`$', 'return ' + $(ConvertTo-Json $expr));
 const say = (asked, cards) => E({ cards }, () => ({ first: () => ({ json: { user_also_asked: asked } }) }));
 const okE = say(false, 1) === 'Satz.' && say('false', 1) === 'Satz.' && [true, 'true', undefined, null, ''].every((v) => say(v, 1) === null) && say(false, 0) === null;
 console.log((okE ? 'ok ' : 'FAIL ') + 'Werkzeug: fertige Antwort nur bei user_also_asked false');
+const none = [{}, {}], open = [[{}, { unknown_mandates: [1] }], [{ iban_ambiguous: [1] }, {}], [{ pool_unassigned: 1 }, {}], [{ open_difference: 5 }, { difference_candidates: [1] }], [{}, { drift_amount: 5, difference_candidates: [1] }], [{ plan_suggestions: [1] }, {}]];
+const quiet = [none, [{ open_difference: 5 }, { difference_candidates: [] }], [{}, { difference_candidates: [1] }]];
+const okQ = $(ConvertTo-Json @($asks)).every((x) => { const Q = new Function('`$', 'return ' + x);
+  const at = ([p, a]) => Q((n) => ({ item: { json: { r: n === 'Prepare statement' ? p : a } } })); return open.every((c) => at(c) === true) && quiet.every((c) => at(c) === false); });
+console.log((okQ ? 'ok ' : 'FAIL ') + 'question_open: genau die Anlaesse der einen Rueckfrage');
 // unlesbare Beobachtung und fehlendes Feld output
 const js = $(ConvertTo-Json (Get-FinalReplyJs -StartNode 'S'));
 const bad = new Function('`$input', '`$', js)({ first: () => ({ json: { output: 'Text.', intermediateSteps: [{ action: { tool: 'tool_import_bank_export' }, observation: '' }] } }) }, () => ({ first: () => ({ json: { task: 'x' } }) }))[0].json;
@@ -160,7 +173,7 @@ $out = if (Get-Command node -CommandType Application -ErrorAction SilentlyContin
     $code | & docker run --rm -i --network none $image node -
 }
 $out = @($out)
-Assert-That ($out.Count -eq $table.Count + 2) "alle $($table.Count + 2) Faelle gelaufen (got $($out.Count))"
+Assert-That ($out.Count -eq $table.Count + 3) "alle $($table.Count + 3) Faelle gelaufen (got $($out.Count))"
 foreach ($l in $out) { Assert-That ($l.StartsWith('ok ')) ($l -replace '^(ok|FAIL) ') }
 
 if ($failed -eq 0) { Write-Host "choices_marker_test: alles gruen." -ForegroundColor Green } else { Write-Host "choices_marker_test: $failed Fehler." -ForegroundColor Red }

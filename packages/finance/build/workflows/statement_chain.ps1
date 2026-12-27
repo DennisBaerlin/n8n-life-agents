@@ -101,6 +101,7 @@ function New-StatementGateChain {
         ,@('tell_user', "={{ $say || '' }}", 'string')
         ,@('final_reply', (Get-FinalReplyExpr -TextJs "$say || null" -OnlyIfJs "!($MoreToSayExpr)"), 'string')   # Add-AgentReplyNodes
         # Anlaesse der einen Rueckfrage ($statementResultRules in agent.finance.ps1, gleiche Reihenfolge)
+        ,@('provider_payments_unassigned', "={{ $P.pool_unassigned || 0 }}", 'number')
         ,@('question_open', "={{ [$A.unknown_mandates, $P.iban_ambiguous, ($A.drift_amount || $P.open_difference) ? $A.difference_candidates : [], $P.plan_suggestions].some(l => (l || []).length > 0) || Number($P.pool_unassigned || 0) > 0 }}", 'boolean')
         ,@('open_difference', "={{ $P.open_difference || 0 }}", 'number')
         ,@('on_the_way', "={{ $P.on_the_way || 0 }}", 'number')

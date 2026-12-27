@@ -688,7 +688,7 @@
             "one_card": "={{ $fromAI('one_card', 'true = all topics on one card (going through an existing plan); false = one card per topic', 'boolean') }}",
             "more_in_part": "={{ $fromAI('more_in_part', 'true = this part gets further topics in a later proposal (it is not complete with these cards); false = these cards complete the part', 'boolean') }}",
             "full_review": "={{ $fromAI('full_review', 'true only when the user explicitly asked to go through the whole published plan part by part; false for every other change', 'boolean', 'false') }}",
-            "user_also_asked": "={{ $fromAI('user_also_asked', 'true when the current user message also asks something or wants anything else from you besides this step, also without a question mark (add the rule and is it worth it); false when it brings only this step. true = your own answer is sent; false = it is dropped', 'boolean') }}",
+            "user_also_asked": "={{ $fromAI('user_also_asked', 'true when the current user message also asks something or wants anything else from you besides this step, also without a question mark (add the rule and is it worth it), or an earlier message about this step did and you have not answered it yet; false when there is only this step. true = your own answer is sent; false = it is dropped', 'boolean') }}",
             "domain": "={{ String($('Start agent.career_advisor').item.json.chat_id || '').startsWith('test_e2e') ? '__e2e_career__' : 'career' }}",
             "chat_id": "={{ $('Start agent.career_advisor').item.json.chat_id }}"
           },
@@ -803,7 +803,7 @@
           "mappingMode": "defineBelow",
           "value": {
             "findings": "={{ $fromAI('findings', 'JSON array string of all findings of this pass, fields as in the tool description; [] when none', 'string') }}",
-            "user_also_asked": "={{ $fromAI('user_also_asked', 'true when the current user message also asks something or wants anything else from you besides this step, also without a question mark (add the rule and is it worth it); false when it brings only this step. true = your own answer is sent; false = it is dropped', 'boolean') }}",
+            "user_also_asked": "={{ $fromAI('user_also_asked', 'true when the current user message also asks something or wants anything else from you besides this step, also without a question mark (add the rule and is it worth it), or an earlier message about this step did and you have not answered it yet; false when there is only this step. true = your own answer is sent; false = it is dropped', 'boolean') }}",
             "domain": "={{ String($('Start agent.career_advisor').item.json.chat_id || '').startsWith('test_e2e') ? '__e2e_career__' : 'career' }}",
             "chat_id": "={{ $('Start agent.career_advisor').item.json.chat_id }}"
           },
@@ -879,7 +879,7 @@
           "value": {
             "plan_name": "={{ $fromAI('plan_name', 'Optional new plan display name', 'string', '') }}",
             "context_description": "={{ $fromAI('context_description', 'Optional description for the published context document; omit for the default', 'string', '') }}",
-            "user_also_asked": "={{ $fromAI('user_also_asked', 'true when the current user message also asks something or wants anything else from you besides this step, also without a question mark (add the rule and is it worth it); false when it brings only this step. true = your own answer is sent; false = it is dropped', 'boolean') }}",
+            "user_also_asked": "={{ $fromAI('user_also_asked', 'true when the current user message also asks something or wants anything else from you besides this step, also without a question mark (add the rule and is it worth it), or an earlier message about this step did and you have not answered it yet; false when there is only this step. true = your own answer is sent; false = it is dropped', 'boolean') }}",
             "domain": "={{ String($('Start agent.career_advisor').item.json.chat_id || '').startsWith('test_e2e') ? '__e2e_career__' : 'career' }}",
             "chat_id": "={{ $('Start agent.career_advisor').item.json.chat_id }}"
           },

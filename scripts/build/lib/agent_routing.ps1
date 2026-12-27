@@ -383,9 +383,9 @@ return done([texts.join('\n')].concat(tail ? [tail] : []).join('\n\n'));
 }
 
 # Pflichtfeld jedes Werkzeugs mit final_reply (Eintrag fuer -InputSpec). Ohne Default: das Modell muss sich festlegen.
-$script:AlsoAskedField = @('user_also_asked', 'true when the current user message also asks something or wants anything else from you besides this step, also without a question mark (add the rule and is it worth it); false when it brings only this step. true = your own answer is sent; false = it is dropped', 'boolean')
+$script:AlsoAskedField = @('user_also_asked', 'true when the current user message also asks something or wants anything else from you besides this step, also without a question mark (add the rule and is it worth it), or an earlier message about this step did and you have not answered it yet; false when there is only this step. true = your own answer is sent; false = it is dropped', 'boolean')
 # Dazu die Sprache fuer ein Werkzeug mit fertigem Satz (core.fn_person_ui_text p_lang).
-$script:SentenceReplyFields = @(,$script:AlsoAskedField) + @(,@('user_language', 'Language of the words in the current user message as a two-letter code, e.g. de, en, ko; none when it is only a file', 'string'))
+$script:SentenceReplyFields = @(,$script:AlsoAskedField) + @(,@('user_language', 'Language of the words in the current user message as a two-letter code, e.g. de, en, ko; none when it has no words, only a file or a number', 'string'))
 
 # n8n-Ausdruck fuer final_reply im Rueckgabe-Knoten eines Werkzeugs ('Start' = sein Eingang): $TextJs, wenn der Nutzer sonst nichts wollte und $OnlyIfJs gilt.
 # Fehlt das Feld (Test-Einstieg, alter Aufrufer), antwortet das Modell.

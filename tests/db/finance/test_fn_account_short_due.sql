@@ -40,11 +40,12 @@ BEGIN
   UPDATE finance.accounts SET status = 'closed';
   DELETE FROM agent.advisor_plans WHERE domain = 'finance';
   PERFORM pg_temp.fresh();
-  -- a: 100 da, in 5 Tagen gehen 500 ab; b: dasselbe in 2 Tagen -> b zuerst
+  -- a: 100 da, in 5 Tagen gehen 500 ab; b: dasselbe in 2 Tagen -> b zuerst (jaehrlich: monatlich laegen Ende Januar zwei
+  -- Termine in der Vorschau)
   v_a := (finance.fn_create_account('{"name":"__as_a__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
-  PERFORM finance.fn_add_recurring_payment(v_a, -500, '__as_a_miete__', 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 5, t + 5, NULL, NULL, NULL);
+  PERFORM finance.fn_add_recurring_payment(v_a, -500, '__as_a_miete__', 12::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 5, t + 5, NULL, NULL, NULL);
   v_b := (finance.fn_create_account('{"name":"__as_b__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
-  PERFORM finance.fn_add_recurring_payment(v_b, -500, '__as_b_miete__', 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 2, t + 2, NULL, NULL, NULL);
+  PERFORM finance.fn_add_recurring_payment(v_b, -500, '__as_b_miete__', 12::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 2, t + 2, NULL, NULL, NULL);
 
   -- (1) abgeschaltet -> nichts, nichts gemerkt
   UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'remind_account_short';

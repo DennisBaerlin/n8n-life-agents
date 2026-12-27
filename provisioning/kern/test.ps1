@@ -13,14 +13,31 @@
 #   .\provisioning\kern\test.ps1 -Only db,cases       # nur Test-Dateien, deren Name eines der Muster enthält (* erlaubt); Typfehler werden
 #                                                     # je Datei gezählt und halten den Lauf nicht auf
 #   .\provisioning\kern\test.ps1 -Only cases -Name 'falsches Werkzeug'   # davon nur Tests, deren Titel auf den regulären Ausdruck passt
+#   .\provisioning\kern\test.ps1 -Part 1/4            # Typprüfung und ein Teil aller Test-Dateien (GitHub, Job kern in free-gates.yml); ein
+#                                                     # Typfehler beendet jeden Teil
 # Umgebung: DBTEST_PG_DATABASE (Vorlage für die Klone, Standard lifeagents_dbtest).
 # Exit: 0 = alles grün; 2 = kein Test passt auf -Only; 97 = Kopieren oder npm ci (drei Versuche) gescheitert; sonst der Code von tsc bzw. node --test;
-#       throw = die Test-Datenbank läuft nicht oder das Abbild fehlt.
-param([string[]]$Only, [string]$Name, [switch]$Check)
+#       throw = die Test-Datenbank läuft nicht, das Abbild fehlt, -Part ist kein k/n oder steht neben -Only oder -Check.
+param([string[]]$Only, [string]$Name, [switch]$Check, [string]$Part)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+# Teil k von n: die größte Datei zuerst in den bisher kleinsten Teil. Jeder Teil rechnet die ganze Aufteilung, darum liegt jede Datei,
+# auch eine neue, in genau einem.
+function Get-TestPart([System.IO.FileInfo[]]$Files, [string]$Part) {
+    $m = [regex]::Match($Part, '^([1-9][0-9]?)/([1-9][0-9]?)$')
+    if (-not $m.Success -or [int]$m.Groups[1].Value -gt [int]$m.Groups[2].Value) { throw "-Part erwartet k/n mit k von 1 bis n, nicht '$Part'" }
+    $sizes = [long[]]::new([int]$m.Groups[2].Value)
+    foreach ($f in ($Files | Sort-Object @{ Expression = 'Length'; Descending = $true }, Name)) {
+        $at = [array]::IndexOf($sizes, [long]($sizes | Measure-Object -Minimum).Minimum)
+        $sizes[$at] += $f.Length
+        if ($at -eq [int]$m.Groups[1].Value - 1) { $f }
+    }
+}
+
+$parted = $PSBoundParameters.ContainsKey('Part')
+if ($parted -and ($Only -or $Check)) { throw '-Part geht nicht zusammen mit -Only oder -Check' }
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 $Container = if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { 'lifeagents-dbtest' }
 $Template = if ($env:DBTEST_PG_DATABASE) { $env:DBTEST_PG_DATABASE } else { 'lifeagents_dbtest' }
@@ -31,10 +48,12 @@ if (-not $Check -and -not (docker ps --filter "name=^$Container$" --format '{{.N
 # pwsh -File liefert "a,b" als ein Element.
 $patterns = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $testRoot = Join-Path $PSScriptRoot 'test'
-$files = @(Get-ChildItem -LiteralPath $testRoot -Filter '*.test.ts' -File | ForEach-Object { $_.Name } | Where-Object {
-        $file = $_
+$files = @(Get-ChildItem -LiteralPath $testRoot -Filter '*.test.ts' -File | Where-Object {
+        $file = $_.Name
         $patterns.Count -eq 0 -or @($patterns | Where-Object { $file -like "*$_*" }).Count -gt 0
-    } | Sort-Object)
+    })
+if ($parted) { $files = @(Get-TestPart $files $Part) }
+$files = @($files.Name | Sort-Object)
 if (-not $Check -and $files.Count -eq 0) {
     Write-Host "Kein Test in provisioning/kern/test passt auf: $($patterns -join ', ')" -ForegroundColor Red
     exit 2

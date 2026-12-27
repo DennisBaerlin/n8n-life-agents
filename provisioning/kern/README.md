@@ -47,6 +47,7 @@ $env:DBTEST_CONTAINER = '<name>'
 .\provisioning\kern\test.ps1                 # Typprüfung und alle Tests
 .\provisioning\kern\test.ps1 -Check          # nur Typprüfung
 .\provisioning\kern\test.ps1 -Only cases     # nur passende Test-Dateien
+.\provisioning\kern\test.ps1 -Part 1/4       # Typprüfung und ein Viertel der Test-Dateien
 ```
 
 - `test/helpers.ts`: `freshDb()` klont die Test-Datenbank, `household()` legt den erfundenen Haushalt an, `mocks()` startet die Attrappen für Claude und Telegram, `kern()` startet den Dienst.

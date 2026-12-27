@@ -34,7 +34,7 @@
       "reconcile_bank_statement", "void_bank_statement", "import_bank_export", "get_bank_export_facts", "import_setup", "send_bank_todos", "send_account_emoji_picker",
       "set_onboarding_section"
     ],
-    "crons": ["cron_refresh_fx_rates", "cron_refresh_market_prices", "cron_remind_interest", "cron_reconcile_accounts", "cron_remind_pension_statement", "cron_remind_missing_prices", "cron_remind_bank_end", "cron_remind_bank_todo", "cron_remind_loan_end", "cron_remind_tax_objection", "cron_remind_price_up", "cron_networth_snapshot"],
+    "crons": ["cron_refresh_fx_rates", "cron_refresh_market_prices", "cron_refresh_catchup", "cron_remind_interest", "cron_reconcile_accounts", "cron_remind_pension_statement", "cron_remind_missing_prices", "cron_remind_bank_end", "cron_remind_bank_todo", "cron_remind_loan_end", "cron_remind_tax_objection", "cron_remind_price_up", "cron_networth_snapshot"],
     "routes": ["finance", "finance_advisor"],
     "config": ["model", "schedule", "finance", "monitor", "feature", "cron_enable", "advisor"],
     "models": [],
@@ -188,7 +188,9 @@
     "acem": { "handler_fn": "finance.fn_handle_account_emoji_cb", "member_permeable": false, "app_allowed": true },
     "cash": { "handler_fn": "finance.fn_handle_cash_cb", "member_permeable": true },
     "loan": { "handler_fn": "finance.fn_handle_loan_text_cb", "member_permeable": false },
-    "docs": { "handler_fn": "finance.fn_handle_docs_text_cb", "member_permeable": false }
+    "docs": { "handler_fn": "finance.fn_handle_docs_text_cb", "member_permeable": false },
+    "int": { "handler_fn": "finance.fn_handle_interest_cb", "member_permeable": false },
+    "pgap": { "handler_fn": "finance.fn_handle_price_gap_cb", "member_permeable": false }
   },
   "prompt_kinds": {
     "_comment": "Arten der offenen Frage (agent.chat_prompts, Knopf q:<id>:<key>; docs/package-contract.md prompt_kinds). price_up = Meldung Preis gestiegen (cron_remind_price_up); account_short = Berater-Waechter-Punkt als Karte (Konto knapp und Spar-Deckung mit Bild, Plan-Luecken ohne Bild; ohne Antwort-Optionen, Knoepfe ueber card.extra_buttons); recurring_group = Dauerauftrags-Vorschlaege ab 2 als Listen-Bild (Alle / Einzeln / Keine); supersede: antwortet der Bot auf etwas anderes, verliert die Meldung ihre Knoepfe statt nach jeder Antwort neu zu erscheinen.",

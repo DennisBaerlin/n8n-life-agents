@@ -1,9 +1,7 @@
 -- ============================================================
 -- util_reset_user_data.sql — Werkszustand-Reset (Owner-Ops, destruktiv)
---   Duenner Wrapper um core.fn_reset_user_data (Logik + Vertrag dort): alle Nutzerdaten weg
---   (Paket-Tabellen deny-by-default, Berater-Plaene, gelernte Notizen, Chat-Memory, weitere Personen,
---   Onboarding-Fortschritt), es bleiben Config, Stammdaten/Caches, Instruktions-Kontexte, die Owner-Identitaet
---   im family-Skelett und der Backup-Key. Paperless bleibt ganz unberuehrt (reset-skip).
+--   Leert alles, was die Installation nicht selbst geschrieben hat, in allen Paketen; auch die Einstellungen gehen auf ihren Standard
+--   zurück. Was bleibt und was danach zu tun ist (geänderte Zeitpläne): Kopf von core.fn_reset_user_data.
 --   Vorher Pflicht: Backup ziehen — `lifeagents backup export` (Restore via `lifeagents backup restore`).
 --   Usage:   db_apply.ps1 -File packages\core\db\util\util_reset_user_data.sql
 -- ============================================================

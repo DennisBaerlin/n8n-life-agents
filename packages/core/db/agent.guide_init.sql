@@ -54,3 +54,6 @@ DO $$ BEGIN
         GRANT SELECT ON agent.guide_onboarding_state TO core_ro;
     END IF;
 END $$;
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE agent.guide_onboarding_state IS 'lifecycle:own-rule - die Abschnitte kommen aus diesem Init, nur ihr Stand geht zurück';

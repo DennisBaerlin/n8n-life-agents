@@ -65,3 +65,6 @@ END $$;
 -- Kein updated_at-Touch-Trigger (Muster core.context_validators/_renderers): core.touch_updated_at lebt in
 -- core.package_registry_init.sql, das alphabetisch nach dieser Datei applied wird. Der Seed setzt updated_at
 -- im ON CONFLICT DO UPDATE explizit -> kein Trigger noetig (selten beschriebene Registry).
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.cron_labels IS 'lifecycle:reference - Register aus den Manifesten';

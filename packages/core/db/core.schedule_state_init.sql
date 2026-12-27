@@ -42,3 +42,6 @@ DROP TRIGGER IF EXISTS trg_schedule_state_forward ON core.schedule_state;
 CREATE TRIGGER trg_schedule_state_forward
     BEFORE UPDATE ON core.schedule_state
     FOR EACH ROW EXECUTE FUNCTION core.fn_schedule_state_forward();
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.schedule_state IS 'lifecycle:own-rule - der Dienst meldet seine Zeitpläne nur beim Start an';

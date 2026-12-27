@@ -334,3 +334,6 @@ DROP TRIGGER IF EXISTS trg_config_check_value_type ON core.config;
 CREATE TRIGGER trg_config_check_value_type
     BEFORE INSERT OR UPDATE ON core.config
     FOR EACH ROW EXECUTE FUNCTION core.config_check_value_type();
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.config IS 'lifecycle:own-rule - Einstellungen gehen auf ihren Standard zurück';

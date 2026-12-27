@@ -345,3 +345,6 @@ DO $$ BEGIN
         GRANT SELECT ON agent.monitor_observations TO core_ro;
     END IF;
 END $$;
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE agent.monitor_triggers IS 'lifecycle:own-rule - der Trigger mit origin core kommt aus diesem Init';

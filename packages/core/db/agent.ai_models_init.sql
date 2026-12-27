@@ -103,3 +103,6 @@ DROP TRIGGER IF EXISTS trg_ai_models_touch ON agent.ai_models;
 CREATE TRIGGER trg_ai_models_touch
     BEFORE UPDATE ON agent.ai_models
     FOR EACH ROW EXECUTE FUNCTION agent.touch_ai_models_updated_at();
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE agent.ai_models IS 'lifecycle:reference - Modell-Register aus dem Seed';

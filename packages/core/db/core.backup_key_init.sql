@@ -44,3 +44,6 @@ DO $$ BEGIN
         REVOKE ALL ON core.backup_key FROM core_ro;
     END IF;
 END $$;
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.backup_key IS 'lifecycle:reference - Sicherungs-Schlüssel der Installation';

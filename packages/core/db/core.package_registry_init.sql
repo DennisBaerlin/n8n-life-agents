@@ -142,3 +142,7 @@ DROP TRIGGER IF EXISTS trg_services_touch ON core.services;
 CREATE TRIGGER trg_services_touch
     BEFORE UPDATE ON core.services
     FOR EACH ROW EXECUTE FUNCTION core.touch_updated_at();
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.package_registry IS 'lifecycle:reference - installierte Pakete';
+COMMENT ON TABLE core.services IS 'lifecycle:reference - Register aus den Manifesten';

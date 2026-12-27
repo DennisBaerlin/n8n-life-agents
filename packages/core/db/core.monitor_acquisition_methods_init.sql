@@ -58,3 +58,6 @@ DO $$ BEGIN
             FOREIGN KEY (acquisition_method) REFERENCES core.monitor_acquisition_methods (method);
     END IF;
 END $$;
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.monitor_acquisition_methods IS 'lifecycle:reference - Register aus den Manifesten';

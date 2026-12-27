@@ -23,8 +23,8 @@
 --   core.cron_labels/core.ui_texts: host-geseedet). Der Orchestrator liest bei /help die Zeile der Sender-Sprache
 --   (fehlt sie -> en). Abgeleiteter Install-Zustand, kein Owner-Edit.
 --
--- Werkszustand-Reset: Schema core ist kein Paket-Schema -> core.fn_reset_user_data fasst die Tabellen nicht an
---   (wie core.cron_labels). ui_texts bildet alle gebuendelten Pakete ab (auch nicht installierte: Menue/Vermittler nennen
+-- Werkszustand-Reset: Die Tabellen bleiben (Marker am Ende).
+--   ui_texts bildet alle gebuendelten Pakete ab (auch nicht installierte: Menue/Vermittler nennen
 --   sie beim Namen) -> die Purge fasst sie nicht an, der Core-Seed raeumt Pakete ausserhalb des Release; help_catalog komponiert der
 --   Host nach jedem Paket-Statuswechsel neu.
 -- ============================================================
@@ -78,3 +78,9 @@ CREATE TABLE IF NOT EXISTS core.help_catalog (
     content     text NOT NULL CHECK (content <> ''),
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.help_catalog IS 'lifecycle:reference - aus dem Textkatalog zusammengesetzt';
+COMMENT ON TABLE core.ui_languages IS 'lifecycle:reference - Sprachen aus dem Manifest';
+COMMENT ON TABLE core.ui_personas IS 'lifecycle:reference - Bot-Figuren aus dem Manifest';
+COMMENT ON TABLE core.ui_texts IS 'lifecycle:reference - Textkatalog';

@@ -1,157 +1,119 @@
 -- tests/db/core/test_fn_reset_user_data.sql
--- core.fn_reset_user_data (Werkszustand, deny-by-default ueber Tabellen-Marker) +
--- core.fn_reset_onboarding_state (generische <pkg>.onboarding_state-Konvention).
---   (i)   Marker-Menge == woertliche Soll-Menge (jede Marker-Aenderung ist ein reviewter Test-Diff)
---   (ii)  jede bei Teststart (= frischer Init-Stand) nicht-leere Paket-Tabelle ist markiert -> eine neue,
---         ungemarkte Stammdaten-Tabelle failt hier, statt beim Reset still geleert zu werden
---   (iii) Zwei-Personen-Haushalt -> Reset: unmarkierte Paket-Tabellen leer, markierte + reset-skip-Paket unveraendert,
---         Identitaeten laufen weiter, nur der Owner bleibt, Plan-/per-user-/Laufzeit-Kontexte weg, Skelette +
---         Instruktionen + Kontexte des reset-skip-Pakets bleiben, Loeschschutz unveraendert, Latches je Quelle.
---         Das reset-skip-Paket ist ein test-lokales Schema zzskip (kein echtes Paket nutzt den Marker;
---         der Core-Mechanismus bleibt Vertrag, docs/package-contract.md Abschnitt 6)
---   (iv)  jeder FK-Referenzierer von agent.persons ist vom Reset abgedeckt
---   (v)   falscher Bestaetigungs-Token -> {ok:false}, nichts geloescht
--- Persona fiktiv (Mustermann). BEGIN...ROLLBACK -> kein Residual-State.
+-- core.fn_reset_user_data (Werkszustand) + core.fn_reset_onboarding_state (<pkg>.onboarding_state-Konvention).
+--   (i)   Marker: die Soll-Menge wörtlich; keine Stammdaten-Tabelle zeigt auf eine Person oder einen Chat
+--   (ii)  der Vergleich, der die Regel beweist: Stand direkt nach der Installation merken, jede Tabelle mit einer Nutzer-Zeile füllen,
+--         zurücksetzen, Tabelle für Tabelle gegen den gemerkten Stand halten. Gefüllt wird aus dem Katalog heraus: Eine neue Tabelle
+--         ist ohne Zutun dabei (zz_neu_* spielt sie vor). Eine Tabelle mit eigener Zeilen-Regel ändert der Test von Hand; vergisst er
+--         eine, wird er rot. Register, die nur der Installer füllt, bekommen vorher je eine Zeile, die bleiben muss.
+--         Offene Lücke, hier nur ausgenommen, nicht gebilligt: career.market_signals (gesuchter Beruf und Ort), finance.market_prices
+--         (gehaltene Wertpapiere) und finance.fx_rates sind als reference markiert, füllen sich aber im Betrieb. Fällt der Marker in
+--         ihrem Init, hier aus v_expected und v_offen streichen.
+--         Der Hinweistext der eingebauten Erinnerung: eigener Fall am Ende, unverändert bleibt er, geändert wird er leer.
+--   (iii) falscher Bestätigungs-Token -> {ok:false}, nichts gelöscht; Nummern laufen nach dem Zurücksetzen weiter
+-- Alles erfunden. BEGIN...ROLLBACK -> kein Residual-State.
 BEGIN;
 
--- ===== (i) + (ii) Marker =====
+-- ===== (i) Marker =====
 DO $$
 DECLARE
   v_marked   text[];
-  v_expected text[] := ARRAY['career.market_signals', 'estate.directive_types', 'estate.task_templates',
-                             'finance.currencies', 'finance.fx_rates', 'finance.market_prices'];
-  v_tbl text;
-  v_n   bigint;
+  v_expected text[] := ARRAY[
+    'own-rule agent.core_contexts', 'own-rule agent.guide_onboarding_state', 'own-rule agent.monitor_triggers', 'own-rule agent.persons',
+    'own-rule core.config', 'own-rule core.menu_refresh', 'own-rule core.notification_state', 'own-rule core.schedule_state',
+    'own-rule core.update_requests',
+    'reference agent.ai_models', 'reference career.market_signals', 'reference core.advisors', 'reference core.app_screens',
+    'reference core.app_secret', 'reference core.backup_key', 'reference core.callback_handlers', 'reference core.chat_lists',
+    'reference core.context_renderers', 'reference core.context_scopes', 'reference core.context_validators', 'reference core.cron_labels',
+    'reference core.help_catalog', 'reference core.monitor_acquisition_methods', 'reference core.package_registry',
+    'reference core.prompt_kinds', 'reference core.protected_contexts', 'reference core.rate_providers', 'reference core.schema_version',
+    'reference core.services', 'reference core.ui_languages', 'reference core.ui_personas', 'reference core.ui_texts',
+    'reference estate.directive_types', 'reference estate.task_templates', 'reference finance.currencies', 'reference finance.fx_rates',
+    'reference finance.market_prices'];
+  v_bad text;
 BEGIN
-  SELECT array_agg(n.nspname || '.' || c.relname ORDER BY n.nspname || '.' || c.relname COLLATE "C")
-    INTO v_marked
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-   WHERE c.relkind IN ('r', 'p') AND obj_description(c.oid, 'pg_class') LIKE 'lifecycle:reference%';
+  SELECT array_agg(x.m ORDER BY x.m COLLATE "C") INTO v_marked
+    FROM (SELECT substring(obj_description(c.oid, 'pg_class') FROM '^lifecycle:(\S+)') || ' ' || n.nspname || '.' || c.relname AS m
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p')) x
+   WHERE x.m IS NOT NULL;
   IF v_marked IS DISTINCT FROM v_expected THEN
-    RAISE EXCEPTION 'FAIL (i) Marker-Menge %, erwartet %', v_marked, v_expected;
+    RAISE EXCEPTION 'FAIL (i) Marker-Menge: zu viel %, es fehlt %',
+      ARRAY(SELECT unnest(v_marked) EXCEPT SELECT unnest(v_expected)), ARRAY(SELECT unnest(v_expected) EXCEPT SELECT unnest(v_marked));
   END IF;
+  SELECT string_agg(DISTINCT a.attrelid::regclass::text, ', ') INTO v_bad
+    FROM pg_attribute a
+   WHERE a.attnum > 0 AND a.attname IN ('person_id', 'chat_id', 'telegram_user_id')
+     AND obj_description(a.attrelid, 'pg_class') LIKE 'lifecycle:reference%';
+  IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'FAIL (i) als Stammdaten markiert, trägt aber Personen oder Chats: %', v_bad; END IF;
+  RAISE NOTICE 'PASS (i) Marker';
+END $$;
 
-  FOR v_tbl IN
-    SELECT format('%I.%I', n.nspname, c.relname)
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname IN (SELECT package FROM core.schema_version WHERE package <> 'core')
-       AND c.relkind IN ('r', 'p') AND NOT c.relispartition
-       AND COALESCE(obj_description(c.oid, 'pg_class'), '') NOT LIKE 'lifecycle:reference%'
-       AND c.relname <> 'onboarding_state'
-       AND NOT EXISTS (SELECT 1 FROM pg_depend d
-                        WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
-  LOOP
-    EXECUTE format('SELECT count(*) FROM %s', v_tbl) INTO v_n;
-    IF v_n > 0 THEN
-      RAISE EXCEPTION 'FAIL (ii) % hat nach frischem Init % Zeilen, ist aber nicht lifecycle:reference-markiert (Reset wuerde sie leeren)', v_tbl, v_n;
-    END IF;
+-- ===== Helfer =====
+-- Jede Basistabelle, die der Reset kennt.
+CREATE FUNCTION pg_temp.tabellen() RETURNS TABLE (oid oid, schema text, name text, marker text) LANGUAGE sql AS $$
+  SELECT c.oid, n.nspname::text, c.relname::text, COALESCE(obj_description(c.oid, 'pg_class'), '')
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE (n.nspname IN ('agent', 'core') OR n.nspname IN (SELECT core.fn_package_schemas()))
+     AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+$$;
+-- Inhalt je Tabelle. Von einem Zeitstempel zählt nur leer, vergangen oder künftig.
+CREATE FUNCTION pg_temp.stand() RETURNS TABLE (tbl text, zeilen jsonb) LANGUAGE plpgsql AS $$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT * FROM pg_temp.tabellen() LOOP
+    tbl := t.schema || '.' || t.name;
+    EXECUTE format($q$
+      SELECT COALESCE(jsonb_agg(z.j ORDER BY z.j::text), '[]'::jsonb)
+        FROM (SELECT to_jsonb(x) || COALESCE((
+                       SELECT jsonb_object_agg(a.attname, CASE WHEN to_jsonb(x)->>a.attname IS NULL THEN 'leer'
+                                                               WHEN (to_jsonb(x)->>a.attname)::timestamptz > now() THEN 'künftig' ELSE 'vergangen' END)
+                         FROM pg_attribute a
+                        WHERE a.attrelid = %s AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'timestamptz'::regtype), '{}'::jsonb) AS j
+                FROM %I.%I x) z $q$, t.oid, t.schema, t.name) INTO zeilen;
+    RETURN NEXT;
   END LOOP;
-  RAISE NOTICE 'PASS (i)+(ii) Marker-Menge exakt + Vollstaendigkeit';
+END $$;
+-- Eine Zeile mit irgendeinem passenden Wert je Pflichtspalte.
+CREATE FUNCTION pg_temp.fuelle(p_oid oid) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_cols text; v_vals text; v_con text;
+BEGIN
+  FOR v_con IN SELECT conname FROM pg_constraint WHERE conrelid = p_oid AND contype = 'c' LOOP
+    EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', p_oid::regclass, v_con);
+  END LOOP;
+  SELECT string_agg(quote_ident(a.attname), ', '), string_agg(format('%L::%s', CASE
+           WHEN t.typcategory = 'N' THEN '1' WHEN t.typcategory = 'B' THEN 'true' WHEN t.typcategory = 'D' THEN 'now'
+           WHEN t.typcategory = 'T' THEN '1 day' WHEN t.typcategory = 'A' THEN '{}'
+           WHEN t.typcategory = 'E' THEN (SELECT e.enumlabel FROM pg_enum e WHERE e.enumtypid = t.oid ORDER BY e.enumsortorder LIMIT 1)
+           WHEN t.typname = 'jsonb' THEN '{}' WHEN t.typname = 'uuid' THEN gen_random_uuid()::text ELSE 'zz' END,
+           format_type(a.atttypid, a.atttypmod)), ', ')
+    INTO v_cols, v_vals
+    FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
+   WHERE a.attrelid = p_oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND NOT a.atthasdef AND a.attidentity = '';
+  EXECUTE format('INSERT INTO %s ', p_oid::regclass) || COALESCE('(' || v_cols || ') VALUES (' || v_vals || ')', 'DEFAULT VALUES');
 END $$;
 
--- ===== (v) Jede Tabelle in agent/core ist fuer den Reset eingeordnet =====
--- Paket-Tabellen leert der Reset deny-by-default; die Host-Tabellen stehen einzeln in der fn. Eine neue Tabelle mit
--- Nutzer-Inhalt fiele dort still durch. Darum: jede Basistabelle in agent/core wird entweder von core.fn_reset_user_data,
--- dem Personen-Abbau oder dem Onboarding-Reset geschrieben (DELETE/UPDATE/INSERT/TRUNCATE auf genau diesen Namen; nur
--- gelesen zaehlt nicht) bzw. heisst *_chat_memory, oder sie steht hier als bewusst behalten, mit Grund. Eine neue
--- Tabelle ohne Einordnung macht den Test rot.
+-- ===== (ii) + (iii) =====
 DO $$
 DECLARE
-  v_src  text := pg_get_functiondef('core.fn_reset_user_data(text)'::regprocedure)
-              || pg_get_functiondef('agent.fn_remove_household_person(jsonb)'::regprocedure)
-              || pg_get_functiondef('core.fn_reset_onboarding_state()'::regprocedure);
-  v_keep text[] := ARRAY[
-    -- Stammdaten und Einstellungen aus Manifest/Seed, kein Nutzer-Inhalt
-    'agent.ai_models', 'core.advisors', 'core.app_screens', 'core.callback_handlers', 'core.chat_lists', 'core.config', 'core.context_renderers',
-    'core.context_scopes', 'core.context_validators',
-    'core.cron_labels', 'core.help_catalog', 'core.monitor_acquisition_methods', 'core.package_registry', 'core.prompt_kinds', 'core.rate_providers',
-    'core.schema_version', 'core.services', 'core.ui_languages', 'core.ui_personas', 'core.ui_texts',
-    -- Schluessel der Installation
-    'core.app_secret', 'core.backup_key',
-    -- Systemzustand ohne Nutzer-Inhalt (Waechter, KI-Pause, Verbrauchszaehler, Menue-Auftrag)
-    'core.heartbeat_observer', 'core.heartbeats', 'core.llm_incidents', 'core.llm_usage', 'core.menu_refresh',
-    -- Systemzustand ohne Nutzer-Inhalt: letzter vergebener Termin je Zeitplan
-    'core.schedule_state',
-    -- fluechtig, Minuten-Frist, raeumt sich selbst (Kopf der jeweiligen Init-Datei)
-    'agent.hitl_pending', 'agent.ingress_buffer', 'agent.thinking_lease', 'agent.pairing_state',
-    -- Sperrliste: Sicherheits-Entscheidung des Owners, bleibt wie die Knock-Dedup
-    'agent.access_blocks',
-    -- faellt ueber die Eltern-Zeile (ON DELETE CASCADE der geloeschten user-Trigger)
-    'agent.monitor_observations',
-    -- faellt ueber die Eltern-Zeile (ON DELETE CASCADE von agent.runs)
-    'agent.run_steps',
-    -- Read-Model der family-Fakten, folgt dem Personen-Abbau per Trigger
-    'agent.persons'];
-  v_bad  text;
-  v_gone text;
+  r       jsonb;
+  t       record;
+  v_bad   text;
+  v_acc   int;
+  v_acc2  int;
+  v_due   timestamptz;
+  v_gen   bigint;
+  v_offen text[] := ARRAY['career.market_signals', 'finance.fx_rates', 'finance.market_prices'];
+  v_owner jsonb := jsonb_build_object('person_id', 'powner', 'first_name', 'Erika', 'last_name', 'Mustermann', 'role', 'owner',
+                                      'birth_date', '1980-01-01', 'language', 'ko', 'persona', 'butler', 'telegram_user_id', 900301,
+                                      'as_of', to_char(CURRENT_DATE, 'YYYY-MM-DD'));
+  v_meta  jsonb := jsonb_build_object('last_confirmed_at', to_char(CURRENT_DATE, 'YYYY-MM-DD'));
 BEGIN
-  SELECT string_agg(x.t, ', ' ORDER BY x.t) INTO v_bad
-    FROM (SELECT n.nspname || '.' || c.relname AS t, c.relname AS r
-            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-           WHERE n.nspname IN ('agent', 'core') AND c.relkind IN ('r', 'p') AND NOT c.relispartition) x
-   WHERE v_src !~ ('(DELETE FROM|UPDATE|INSERT INTO|TRUNCATE TABLE)\s+' || replace(x.t, '.', '\.') || '\M') AND x.r NOT LIKE '%\_chat\_memory' ESCAPE '\' AND NOT x.t = ANY (v_keep);
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'FAIL (v) Tabelle ohne Reset-Einordnung (in core.fn_reset_user_data leeren oder hier mit Grund behalten): %', v_bad;
-  END IF;
-  -- die Behalten-Liste schrumpft mit: ein Eintrag ohne Tabelle ist veraltet
-  SELECT string_agg(k, ', ') INTO v_gone FROM unnest(v_keep) k WHERE to_regclass(k) IS NULL;
-  IF v_gone IS NOT NULL THEN RAISE EXCEPTION 'FAIL (v) Behalten-Liste nennt Tabellen, die es nicht gibt: %', v_gone; END IF;
-  RAISE NOTICE 'PASS (v) jede agent/core-Tabelle ist fuer den Reset eingeordnet';
-END $$;
-
--- ===== (iv) FK-Referenzierer von agent.persons =====
-DO $$
-DECLARE v_bad text;
-BEGIN
-  -- Abgedeckt sind: Paket-Tabellen (TRUNCATE bzw. onboarding_state-Schritt 2) + agent.advisor_plans + agent.advisor_plan_wishes + agent.handoff_tasks + agent.reminder_prefs + agent.reaction_log
-  -- + core.update_requests (Schritt 3; ein offener Auftrag bleibt, FK ON DELETE SET NULL).
-  SELECT string_agg(con.conrelid::regclass::text, ', ') INTO v_bad
-    FROM pg_constraint con
-    JOIN pg_class c ON c.oid = con.conrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-   WHERE con.contype = 'f' AND con.confrelid = 'agent.persons'::regclass
-     AND NOT (n.nspname IN (SELECT package FROM core.schema_version WHERE package <> 'core')
-              AND COALESCE(obj_description(c.oid, 'pg_class'), '') NOT LIKE 'lifecycle:reference%')
-     AND con.conrelid NOT IN ('agent.advisor_plans'::regclass, 'agent.reminder_prefs'::regclass,
-                              'agent.advisor_plan_wishes'::regclass, 'agent.handoff_tasks'::regclass, 'agent.reaction_log'::regclass,
-                              'agent.reminder_pause'::regclass, 'core.proactive_budget'::regclass, 'core.proactive_deferred'::regclass,
-                              'core.update_requests'::regclass);
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'FAIL (iv) FK-Referenzierer von agent.persons nicht vom Reset abgedeckt: %', v_bad;
-  END IF;
-  RAISE NOTICE 'PASS (iv) alle agent.persons-Referenzierer abgedeckt';
-END $$;
-
--- ===== (iii) + (v) Verhalten =====
-DO $$
-DECLARE
-  r         jsonb;
-  v_acc     int;
-  v_acc2    int;
-  v_eur     bigint;
-  v_dt      bigint;
-  v_skip    bigint;
-  v_pc      bigint;
-  v_family  jsonb;
-BEGIN
-  -- Fixture: test-lokales reset-skip-Paket (Schema-Marker, Cache-Tabelle, Kontext, Latch)
-  CREATE SCHEMA zzskip;
-  COMMENT ON SCHEMA zzskip IS 'lifecycle:reset-skip - Test-Paket (abgeleiteter Cache)';
-  CREATE TABLE zzskip.cache (id int PRIMARY KEY);
-  INSERT INTO zzskip.cache (id) VALUES (1), (2);
-  INSERT INTO core.package_registry (package, status) VALUES ('zzskip', 'active');
-
-  -- Fixture: Haushalt (Owner + Partner) + Skelett + Registries (db_test seedet keine Registries)
+  -- Stand der Installation: Haushalt wie util_seed_owner_skeleton.sql, danach verbunden; Register (db_test seedet sie nicht).
   DELETE FROM agent.core_contexts WHERE name IN ('family', 'finance_profile');
-  INSERT INTO agent.core_contexts (name, description, load_strategy, content, metadata, managed_by, package)
-  VALUES ('finance_profile', 'test', 'lazy', 'Profil-Prosa',
-          jsonb_build_object('facts', jsonb_build_object('persons', jsonb_build_array())), 'agent', 'finance');
-  INSERT INTO agent.core_contexts (name, description, load_strategy, content, metadata, managed_by, package)
-  VALUES ('family', 'test', 'static', E'Familie\n\n## Gelernt\n\n- Notiz (gelernt am 2026-01-01 aus Chat)',
-          jsonb_build_object('facts', jsonb_build_object('persons', jsonb_build_array(
-            jsonb_build_object('person_id','powner','first_name','Erika','last_name','Mustermann','role','owner','birth_date','1980-01-01','employment','employed','language','ko','persona','butler'),
-            jsonb_build_object('person_id','ppartner','first_name','Tom','last_name','Mustermann','role','partner','birth_date','1982-01-01')))),
-          'agent', 'core');
+  INSERT INTO agent.core_contexts (name, description, load_strategy, content, managed_by, package, metadata) VALUES
+    ('family', 'x', 'lazy', core.fn_context_placeholder('family'), 'agent', 'core',
+      jsonb_build_object('facts', jsonb_build_object('_meta', v_meta, 'persons', jsonb_build_array(v_owner)))),
+    ('finance_profile', 'x', 'lazy', core.fn_context_placeholder('finance_profile'), 'agent', 'finance', '{"facts":{"persons":[]}}'),
+    ('zz_instr', 'x', 'static', 'instructions', 'seed', 'core', '{}');
   INSERT INTO core.context_validators (context_name, validate_fn, package)
   VALUES ('finance_profile', 'finance.fn_validate_finance_profile', 'finance') ON CONFLICT (context_name) DO NOTHING;
   INSERT INTO core.context_scopes (context_name, scope, write_permission, package)
@@ -159,135 +121,130 @@ BEGIN
   INSERT INTO core.protected_contexts (context_name, package) VALUES
     ('financial_planning', 'finance'), ('career_profile', 'career'), ('family', 'core'), ('zz_instr', 'core')
   ON CONFLICT (context_name) DO NOTHING;
+  INSERT INTO career.onboarding_state (section_key, ord, label, person_id) VALUES ('zz_sec', 1, 'Z', 'powner');
+  INSERT INTO estate.onboarding_state (section_key, ord, label) VALUES ('zz_sec', 1, 'Z');
+  INSERT INTO finance.onboarding_state (section_key, ord, label) VALUES ('zz_sec', 1, 'Z');
+  INSERT INTO core.notification_state (source, key) VALUES ('app_intro', 'legacy_checked');
+  INSERT INTO core.schedule_state (key, last_due_at) VALUES ('core.zz_reset', now() - interval '1 day') RETURNING last_due_at INTO v_due;
+  -- Antwort auf eine Frage des Installers: Die Einstellung hat keinen Standard
+  UPDATE core.config SET value = 'bayern' WHERE default_value = '';
+  UPDATE core.config SET value = 'zz_bot' WHERE category = 'telegram' AND key = 'bot_username';   -- schreibt der Installer
+  -- laufender Update-Auftrag: bleibt, sonst kann der Runner ihn nicht abschließen
+  INSERT INTO core.update_requests (tag, requested_by, claimed_at) VALUES ('v9.9.1', 'powner', now());
+  -- ein Paket, das nur fremde Daten spiegelt (Schema-Marker): bleibt ganz unberührt
+  CREATE SCHEMA zzskip;
+  COMMENT ON SCHEMA zzskip IS 'lifecycle:reset-skip - Test-Paket (abgeleiteter Cache)';
+  CREATE TABLE zzskip.cache (id int PRIMARY KEY);
+  INSERT INTO zzskip.cache (id) VALUES (1), (2);
+  INSERT INTO core.package_registry (package, status) VALUES ('zzskip', 'active');
+  INSERT INTO agent.core_contexts (name, description, load_strategy, content, managed_by, package)
+  VALUES ('zzskip_prompt', 'x', 'lazy', 'owner-edited prompt', 'agent', 'zzskip');
+  INSERT INTO core.notification_state (source, key) VALUES ('zzskip:pipeline', '5');
+  INSERT INTO core.config (category, key, value, default_value, package) VALUES ('zz_reset', 'skip', 'a', 'b', 'zzskip');
+  -- neue Tabellen, die niemand eingeordnet hat
+  CREATE TABLE agent.zz_neu_chat_memory (id serial PRIMARY KEY, session_id text NOT NULL, message jsonb NOT NULL);
+  CREATE TABLE core.zz_neu (id serial PRIMARY KEY, person_id text NOT NULL REFERENCES agent.persons (person_id));
+  CREATE TABLE finance.zz_neu (id serial PRIMARY KEY, notiz text NOT NULL);
+  SET LOCAL session_replication_role = replica;
+  FOR t IN SELECT p.* FROM pg_temp.tabellen() p JOIN pg_temp.stand() s ON s.tbl = p.schema || '.' || p.name
+            WHERE p.marker LIKE 'lifecycle:reference%' AND s.zeilen = '[]' AND s.tbl <> ALL (v_offen) LOOP
+    PERFORM pg_temp.fuelle(t.oid);
+  END LOOP;
+  SET LOCAL session_replication_role = origin;
+  -- Einzige Abweichung, offene Lücke: Unten ändert der Nutzer die Erinnerung. Dann wird ihr Hinweistext leer, sein Wortlaut steht nur in
+  -- agent.monitor_init.sql.
+  UPDATE agent.monitor_triggers SET action_note = NULL WHERE origin = 'core';
+  CREATE TEMP TABLE vorher ON COMMIT DROP AS SELECT * FROM pg_temp.stand();
 
-  -- Laufzeit-Kontexte (muessen weg) + Bestand (muss bleiben)
+  -- Nutzer-Daten: Tabellen mit eigener Zeilen-Regel von Hand, über die Trigger des Alltags
+  UPDATE agent.core_contexts SET content = E'Familie\n\n## Gelernt\n\n- Notiz', metadata = jsonb_build_object('facts', jsonb_build_object(
+      '_meta', v_meta, 'household', '{"shared_finances":true}'::jsonb, 'persons', jsonb_build_array(v_owner || '{"employment":"employed"}',
+        '{"person_id":"ppartner","first_name":"Tom","last_name":"Mustermann","role":"owner","birth_date":"1982-01-01"}'::jsonb,
+        '{"person_id":"pkind","first_name":"Lea","last_name":"Mustermann","role":"child","birth_date":"2015-01-01"}'::jsonb)))
+   WHERE name = 'family';
+  UPDATE agent.core_contexts SET content = 'Profil', metadata = '{"facts":{"persons":[{"person_id":"ppartner"}]}}' WHERE name = 'finance_profile';
   INSERT INTO agent.core_contexts (name, description, load_strategy, content, managed_by, package) VALUES
-    ('financial_planning',      'plan',   'lazy', E'# Plan\n\n## Gelernt\n\n- x', 'agent', 'finance'),
-    ('career_profile__powner',  'cp',     'lazy', 'owner career', 'agent', 'career'),
-    ('career_profile__ppartner','cp',     'lazy', 'partner career', 'agent', 'career'),
-    ('vehicles',                'cars',   'lazy', 'Golf', 'agent', 'core'),
-    ('zz_instr',                'instr',  'static', 'instructions', 'seed', 'core'),
-    ('zzskip_prompt',           'prompt', 'lazy', 'owner-edited prompt', 'agent', 'zzskip')
-  ON CONFLICT (name) DO UPDATE SET content = EXCLUDED.content, managed_by = EXCLUDED.managed_by, package = EXCLUDED.package;
-
-  -- Paket-Nutzerdaten
-  INSERT INTO finance.accounts (name, account_type, currency) VALUES ('Giro', 'cash', 'EUR') RETURNING id INTO v_acc;
-  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, description)
-  VALUES (v_acc, 100, CURRENT_DATE, 'other', 'tx');
-  INSERT INTO estate.contacts (name, role) VALUES ('Notar', 'notary');
-  INSERT INTO career.job_matches (person_id, source, external_id, title) VALUES ('ppartner', 'forwarded', NULL, 'Coach');
-  INSERT INTO career.onboarding_state (section_key, ord, label, status, person_id) VALUES
-    ('zz_sec', 1, 'Z', 'completed', 'powner'), ('zz_sec', 1, 'Z', 'completed', 'ppartner');
-  INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status) VALUES ('career', 'ppartner', 'P', 'draft');
-  INSERT INTO agent.advisor_plans (domain, plan_name, status) VALUES ('finance', 'F', 'draft');
+    ('financial_planning', 'x', 'lazy', '# Plan', 'agent', 'finance'), ('career_profile__powner', 'x', 'lazy', 'x', 'agent', 'career'),
+    ('career_profile__ppartner', 'x', 'lazy', 'x', 'agent', 'career'), ('vehicles', 'x', 'lazy', 'Golf', 'agent', 'core');
+  r := agent.fn_set_monitor_trigger('{"label":"household_facts_freshness","new_label":"Muster","check_interval":"1 month","acquisition_sql":"SELECT 7",
+    "warn_days_before":"3","expected_unit":"zz","min_plausible":"1","max_plausible":"9","max_jump_pct":"5","action_note":"private Notiz"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL (ii) eingebaute Erinnerung nicht änderbar: %', r; END IF;
+  UPDATE agent.monitor_triggers SET status = 'fired', fired_at = now(), last_checked_at = now(), last_value = 3, last_value_as_of = 'x',
+         reference_value = 3, fail_streak = 2, problem_pending_at = now(), retired_by_plan_at = now(), next_check_at = now() WHERE origin = 'core';
   INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, check_interval)
-  VALUES ('general', 'zz reset trigger', 'date', 'none', '2027-01-01', INTERVAL '1 day');
-  INSERT INTO core.notification_state (source, key) VALUES
-    ('finance', 'reserve_breach:1'), ('advisor:finance', 'm'), ('knock', '123'), ('zzskip:pipeline', '5'),
-    ('onboarding', 'household_ready'), ('onboarding_nudge', 'x:1'), ('plan_news', 'x:finance:p1'), ('persona_sticker', 'p1'), ('persona_greet', 'powner:2026-01-01');
-  INSERT INTO agent.reaction_log (person_id, chat_id, message_id, kind, emoji) VALUES ('powner', 900301, 1, 'seen', U&'\+01F440');
-  -- Roh-Nachricht aus einer KI-Pause und eine offene Frage des Chats ohne Plan-Bezug (Nutzer-Inhalt ausserhalb der Plaene)
-  WITH i AS (INSERT INTO core.llm_incidents (kind, next_probe_at, closed_at, close_reason)
-             VALUES ('outage', now(), now(), 'recovered') RETURNING id)
-  INSERT INTO agent.llm_held_messages (update_id, incident_id, chat_id, from_id, message_id, kind, payload, sent_at)
-  SELECT 900301001, i.id, 900301, 900301, 7, 'text', '{"message":{"text":"zz reset held"}}', now() FROM i;
-  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, options, payload)
-  VALUES ('900301', 'powner', 'agent.guide', 'choice', 'open', '[{"key":"o1","label":"zz a"},{"key":"o2","label":"zz b"}]', '{"label":"zz a | zz b"}');
-  PERFORM agent.fn_open_hitl_card('{"execution_id":"zz-reset","stage":"owner","approver_uid":"900301","origin_chat_id":"900301","card_chat_id":"900301","choices":["a","d"],"ttl_minutes":10,"resume_url":"https://example.com/w","card_parts":["zz reset card"]}'::jsonb);
-  CREATE TABLE agent.zz_reset_chat_memory (id serial PRIMARY KEY, session_id text, message jsonb);
-  INSERT INTO agent.zz_reset_chat_memory (session_id, message) VALUES ('1', '{"type":"human"}');
+  VALUES ('general', 'zz', 'date', 'none', '2027-01-01', interval '1 day');
+  INSERT INTO career.onboarding_state (section_key, ord, label, person_id) VALUES ('zz_sec', 1, 'Z', 'ppartner');
+  FOR t IN SELECT * FROM pg_temp.tabellen() WHERE name IN ('onboarding_state', 'guide_onboarding_state') LOOP
+    EXECUTE format('UPDATE %I.%I SET status = %L', t.schema, t.name, 'completed');
+  END LOOP;
+  UPDATE core.config SET value = CASE value_type WHEN 'boolean' THEN CASE value WHEN 'true' THEN 'false' ELSE 'true' END ELSE 'owner' END
+   WHERE category = 'app' AND key IN ('enabled', 'audience');
+  INSERT INTO core.notification_state (source, key) VALUES ('knock', '123'), ('finance', 'x'), ('advisor:finance', 'x'), ('release_update', 'v9.9.0'),
+    ('app_intro', 'powner'), ('app_button', 'ready'), ('zz_neue_quelle', 'x');
+  INSERT INTO core.update_requests (tag, requested_by, claimed_at, finished_at, outcome) VALUES ('v9.9.0', 'powner', now(), now(), 'succeeded');
+  UPDATE core.schedule_state SET claimed_at = now(), finished_at = now(), ok = false, error_code = 'zz_failed' WHERE key = 'core.zz_reset';
+  INSERT INTO finance.accounts (name, account_type, currency) VALUES ('Giro', 'cash', 'EUR') RETURNING id INTO v_acc;
 
-  SELECT count(*) INTO v_eur  FROM finance.currencies;
-  SELECT count(*) INTO v_dt   FROM estate.directive_types;
-  SELECT count(*) INTO v_skip FROM zzskip.cache;
-  SELECT count(*) INTO v_pc   FROM core.protected_contexts;
-
-  -- (v) falscher Token -> nichts passiert
+  -- (iii) falscher Token -> nichts passiert
   r := core.fn_reset_user_data('reset');
   IF (r->>'ok')::boolean IS DISTINCT FROM false OR NOT EXISTS (SELECT 1 FROM finance.accounts WHERE id = v_acc) THEN
-    RAISE EXCEPTION 'FAIL (v) falscher Token: % / Konto weg?', r;
+    RAISE EXCEPTION 'FAIL (iii) falscher Token: % / Konto weg?', r;
   END IF;
-  RAISE NOTICE 'PASS (v) falscher Token -> {ok:false}, nichts geloescht';
 
-  -- (iii)
+  -- alle übrigen: eine Zeile je Tabelle, ohne Trigger und FKs
+  SET LOCAL session_replication_role = replica;
+  FOR t IN SELECT p.* FROM pg_temp.tabellen() p JOIN vorher v ON v.tbl = p.schema || '.' || p.name JOIN pg_temp.stand() s ON s.tbl = v.tbl
+            WHERE p.marker NOT LIKE 'lifecycle:reference%' AND p.schema <> 'zzskip' AND s.zeilen = v.zeilen LOOP
+    PERFORM pg_temp.fuelle(t.oid);
+  END LOOP;
+  SET LOCAL session_replication_role = origin;
+  SELECT string_agg(v.tbl, ', ' ORDER BY v.tbl) INTO v_bad
+    FROM vorher v JOIN pg_temp.stand() s ON s.tbl = v.tbl JOIN pg_temp.tabellen() p ON p.schema || '.' || p.name = v.tbl
+   WHERE p.marker NOT LIKE 'lifecycle:reference%' AND p.schema <> 'zzskip' AND s.zeilen = v.zeilen;
+  IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'FAIL (ii) der Test hat keine Nutzer-Zeile in: %', v_bad; END IF;
+
+  SELECT requested_gen INTO v_gen FROM core.menu_refresh;
   r := core.fn_reset_user_data('RESET');
-  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL (iii) Reset: %', r; END IF;
-  IF NOT (r->'skipped') ? 'zzskip' THEN RAISE EXCEPTION 'FAIL (iii) reset-skip-Paket nicht als skipped gemeldet: %', r; END IF;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->'skipped' <> '["zzskip"]' THEN RAISE EXCEPTION 'FAIL (ii) Reset: %', r; END IF;
+  SELECT string_agg(v.tbl, ', ' ORDER BY v.tbl) || E'\n' || string_agg(format(E'%s\n  vorher  %s\n  nachher %s', v.tbl, left(v.zeilen::text, 900), left(s.zeilen::text, 900)), E'\n')
+    INTO v_bad
+    FROM vorher v FULL JOIN pg_temp.stand() s ON s.tbl = v.tbl
+   WHERE s.zeilen IS DISTINCT FROM v.zeilen AND v.tbl <> 'core.menu_refresh';
+  IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'FAIL (ii) nach dem Zurücksetzen nicht wie nach der Installation: %', v_bad; END IF;
+  IF EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE next_check_at <> now() + check_interval) THEN
+    RAISE EXCEPTION 'FAIL (ii) eingebaute Erinnerung: nächste Prüfung nicht einen Rhythmus nach dem Zurücksetzen'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM core.menu_refresh WHERE requested_gen > greatest(v_gen, done_gen)) THEN
+    RAISE EXCEPTION 'FAIL (ii) kein Auftrag für das Menü oder Nummer zurückgesprungen'; END IF;
+  IF (SELECT last_due_at FROM core.schedule_state WHERE key = 'core.zz_reset') <= v_due THEN
+    RAISE EXCEPTION 'FAIL (ii) der Zeitplan holt nach dem Zurücksetzen alte Termine nach'; END IF;
+  RAISE NOTICE 'PASS (ii) % Tabellen wie nach der Installation: %', (SELECT count(*) FROM vorher), r;
 
-  IF EXISTS (SELECT 1 FROM finance.accounts) OR EXISTS (SELECT 1 FROM finance.transactions)
-     OR EXISTS (SELECT 1 FROM estate.contacts) OR EXISTS (SELECT 1 FROM career.job_matches) THEN
-    RAISE EXCEPTION 'FAIL (iii) Paket-Nutzerdaten nicht geleert';
-  END IF;
-  IF (SELECT count(*) FROM finance.currencies) <> v_eur OR (SELECT count(*) FROM estate.directive_types) <> v_dt
-     OR (SELECT count(*) FROM zzskip.cache) <> v_skip THEN
-    RAISE EXCEPTION 'FAIL (iii) Referenzdaten/reset-skip-Paket veraendert';
-  END IF;
+  -- Umbenannt und durch ein Update noch einmal angelegt: Die frisch angelegte bleibt, samt Hinweistext.
+  UPDATE agent.monitor_triggers SET label = 'Muster', action_note = 'private Notiz', created_at = now() - interval '1 day';
+  INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, acquisition_spec, check_interval, action_note, origin)
+  VALUES ('general', 'household_facts_freshness', 'recurring_info', 'sql', '{"query":"SELECT 1"}', interval '1 year', 'aus dem Init', 'core');
+  PERFORM core.fn_reset_user_data('RESET');
+  SELECT string_agg(label || ': ' || COALESCE(action_note, 'leer'), ', ') INTO v_bad FROM agent.monitor_triggers;
+  IF v_bad IS DISTINCT FROM 'household_facts_freshness: aus dem Init' THEN RAISE EXCEPTION 'FAIL (ii) eingebaute Erinnerung doppelt: %', v_bad; END IF;
+
   INSERT INTO finance.accounts (name, account_type, currency) VALUES ('Neu', 'cash', 'EUR') RETURNING id INTO v_acc2;
-  IF v_acc2 <= v_acc THEN RAISE EXCEPTION 'FAIL (iii) Identitaet zurueckgesetzt (% <= %) — CONTINUE IDENTITY verletzt', v_acc2, v_acc; END IF;
-
-  IF (SELECT array_agg(person_id ORDER BY person_id) FROM agent.persons) IS DISTINCT FROM ARRAY['powner'] THEN
-    RAISE EXCEPTION 'FAIL (iii) agent.persons nicht auf den Owner geschrumpft: %', (SELECT array_agg(person_id) FROM agent.persons);
-  END IF;
-  SELECT metadata->'facts'->'persons' INTO v_family FROM agent.core_contexts WHERE name = 'family';
-  IF v_family->0->>'language' IS DISTINCT FROM 'ko' THEN
-    RAISE EXCEPTION 'FAIL (iii) Owner-Sprache beim Reset verloren: %', v_family->0;
-  END IF;
-  IF v_family->0->>'persona' IS DISTINCT FROM 'butler' THEN
-    RAISE EXCEPTION 'FAIL (iii) Owner-Persona beim Reset verloren: %', v_family->0;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM core.ui_languages WHERE code = 'ko') THEN
-    RAISE EXCEPTION 'FAIL (iii) core.ui_languages beim Reset geleert';
-  END IF;
-  IF jsonb_array_length(v_family) <> 1 OR v_family->0 ? 'employment'
-     OR position('Gelernt' IN (SELECT content FROM agent.core_contexts WHERE name = 'family')) > 0 THEN
-    RAISE EXCEPTION 'FAIL (iii) family nicht auf Owner-Skelett: %', v_family;
-  END IF;
-  IF EXISTS (SELECT 1 FROM career.onboarding_state WHERE person_id = 'ppartner')
-     OR (SELECT status FROM career.onboarding_state WHERE person_id = 'powner' AND section_key = 'zz_sec') <> 'unknown' THEN
-    RAISE EXCEPTION 'FAIL (iii) per-Person-Onboarding nicht korrekt zurueckgesetzt';
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM agent.core_contexts WHERE name IN
-             ('financial_planning', 'career_profile__powner', 'career_profile__ppartner', 'vehicles')) THEN
-    RAISE EXCEPTION 'FAIL (iii) Laufzeit-Kontexte nicht geloescht';
-  END IF;
-  IF (SELECT content FROM agent.core_contexts WHERE name = 'finance_profile') IS DISTINCT FROM '(noch keine Daten erfasst - Onboarding ausstehend)'
-     OR NOT EXISTS (SELECT 1 FROM agent.core_contexts WHERE name = 'zz_instr')
-     OR (SELECT content FROM agent.core_contexts WHERE name = 'zzskip_prompt') IS DISTINCT FROM 'owner-edited prompt' THEN
-    RAISE EXCEPTION 'FAIL (iii) Skelett/Instruktion/reset-skip-Kontext nicht korrekt erhalten';
-  END IF;
-  IF (SELECT count(*) FROM core.protected_contexts) <> v_pc THEN
-    RAISE EXCEPTION 'FAIL (iii) Loeschschutz nicht unveraendert wiederhergestellt';
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM agent.advisor_plans) OR EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE label = 'zz reset trigger')
-     OR EXISTS (SELECT 1 FROM agent.zz_reset_chat_memory) OR EXISTS (SELECT 1 FROM agent.reaction_log) THEN
-    RAISE EXCEPTION 'FAIL (iii) Plaene/user-Trigger/Chat-Memory/Reaktions-Protokoll nicht geleert';
-  END IF;
-  IF EXISTS (SELECT 1 FROM agent.llm_held_messages) OR EXISTS (SELECT 1 FROM agent.chat_prompts) THEN
-    RAISE EXCEPTION 'FAIL (iii) gemerkte Nachrichten der KI-Pause / offene Chat-Fragen nicht geleert';
-  END IF;
-  IF EXISTS (SELECT 1 FROM agent.hitl_cards) THEN
-    RAISE EXCEPTION 'FAIL (iii) Bestaetigungs-Karten (agent.hitl_cards) nicht geleert';
-  END IF;
-  IF EXISTS (SELECT 1 FROM core.notification_state WHERE source IN ('finance', 'advisor:finance', 'onboarding', 'onboarding_nudge', 'plan_news', 'persona_sticker', 'persona_greet'))
-     OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'knock')
-     OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'zzskip:pipeline') THEN
-    RAISE EXCEPTION 'FAIL (iii) notification_state nicht je Quelle behandelt';
-  END IF;
-  RAISE NOTICE 'PASS (iii) Werkszustand-Reset: %', r;
+  IF v_acc2 <= v_acc THEN RAISE EXCEPTION 'FAIL (iii) Nummern beginnen von vorn (% <= %): CONTINUE IDENTITY verletzt', v_acc2, v_acc; END IF;
+  RAISE NOTICE 'PASS (iii) falscher Token, laufende Nummern';
 END $$;
 
+ROLLBACK;
+
+-- ===== (ii) eingebaute Erinnerung, die niemand geändert hat: Ihr Hinweistext übersteht auch zwei Resets =====
+BEGIN;
 DO $$
-DECLARE r JSONB;
+DECLARE v_note text := (SELECT action_note FROM agent.monitor_triggers WHERE origin = 'core');
 BEGIN
-  INSERT INTO core.notification_state (source, key, state) VALUES ('plan_rollout', 'x', 'fired'), ('plan_verb_day', 'y', 'fired'), ('advisor_resume', 'p:finance:1:1', 'fired') ON CONFLICT DO NOTHING;
-  INSERT INTO agent.plan_reminder_declines (domain, package, label) VALUES ('d', 'core', 'x');
-  INSERT INTO agent.advisor_accepted_alerts (domain, package, metric_key, note) VALUES ('d', 'core', 'k', 'n');
-  r := core.fn_reset_user_data('RESET');
-  IF EXISTS (SELECT 1 FROM core.notification_state WHERE source IN ('plan_rollout', 'plan_verb_day', 'advisor_resume')) THEN RAISE EXCEPTION 'FAIL Quellen'; END IF;
-  IF EXISTS (SELECT 1 FROM agent.plan_reminder_declines) THEN RAISE EXCEPTION 'FAIL Ablehnungen'; END IF;
-  IF EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts) THEN RAISE EXCEPTION 'FAIL bewusst so'; END IF;
+  IF v_note IS NULL THEN RAISE EXCEPTION 'FAIL (ii) Voraussetzung: die Installation schreibt keinen Hinweistext'; END IF;
+  FOR i IN 1..2 LOOP
+    PERFORM core.fn_reset_user_data('RESET');
+    IF (SELECT action_note FROM agent.monitor_triggers) IS DISTINCT FROM v_note THEN
+      RAISE EXCEPTION 'FAIL (ii) Hinweistext der unveränderten Erinnerung nach Reset % weg', i; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS (ii) Hinweistext der unveränderten Erinnerung bleibt';
 END $$;
-
 ROLLBACK;

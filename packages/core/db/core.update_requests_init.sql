@@ -53,3 +53,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS update_requests_one_open
 
 CREATE INDEX IF NOT EXISTS update_requests_tag_idx
     ON core.update_requests (tag, requested_at DESC);
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.update_requests IS 'lifecycle:own-rule - einen laufenden Auftrag muss der Runner noch abschließen';

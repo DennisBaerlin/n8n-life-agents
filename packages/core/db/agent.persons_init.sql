@@ -160,3 +160,6 @@ DO $$ BEGIN
             FOREIGN KEY (person_id) REFERENCES agent.persons(person_id) ON DELETE CASCADE;
     END IF;
 END $$;
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE agent.persons IS 'lifecycle:own-rule - folgt dem Haushalt in agent.core_contexts per Trigger';

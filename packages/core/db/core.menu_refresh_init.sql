@@ -91,3 +91,6 @@ DROP TRIGGER IF EXISTS trg_menu_refresh_screens ON core.app_screens;
 CREATE TRIGGER trg_menu_refresh_screens
     AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON core.app_screens
     FOR EACH STATEMENT EXECUTE FUNCTION core.fn_menu_refresh_mark();
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.menu_refresh IS 'lifecycle:own-rule - der Runner vergleicht die Nummern, sie zählen nur weiter';

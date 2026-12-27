@@ -173,3 +173,6 @@ UPDATE core.schema_version
    SET version = package || ':' || version
  WHERE kind = 'versioned'
    AND position(':' IN version) = 0;
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.schema_version IS 'lifecycle:reference - Stand der Migrationen';

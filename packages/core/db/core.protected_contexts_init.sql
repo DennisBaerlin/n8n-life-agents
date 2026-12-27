@@ -33,3 +33,6 @@ CREATE TABLE IF NOT EXISTS core.protected_contexts (
 -- Kein updated_at-Touch-Trigger (analog core.context_validators): core.touch_updated_at lebt in
 -- core.package_registry_init.sql (alphabetisch nach dieser Datei) -> der Seed setzt updated_at im
 -- ON CONFLICT DO UPDATE explizit. Selten beschriebene Registry.
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.protected_contexts IS 'lifecycle:reference - Register aus den Manifesten';

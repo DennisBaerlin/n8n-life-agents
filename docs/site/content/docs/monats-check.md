@@ -18,7 +18,7 @@ Der Monats-Check hält deine Kontostände und regelmäßigen Zahlungen aktuell, 
    Dazu kommt, was von der Regel abweicht:
    - was sich geändert hat (z. B. Strom 92 € statt 85 €; beim zweiten gleichen Betrag passt er den Plan an);
    - ob eine Zahlung mehrere geplante enthält: Kommen Gehalt und Weihnachtsgeld in einer Überweisung, hakt er beide ab (siehe [unten](#mehrere-zahlungen-auf-einmal));
-   - was **nicht** im Auszug stand (das wird für diesen Monat übersprungen; was schon vor dem Auszug fällig war, steht getrennt); fehlt ein neuer Dauerauftrag oder Sparplan, der noch nie gelaufen ist, fragt die Karte einmal, ob er schon bei deiner Bank eingerichtet ist;
+   - was **nicht** im Auszug stand (das wird für diesen Monat übersprungen; was schon vor dem Auszug fällig war, steht getrennt); fehlt ein neuer Dauerauftrag oder Sparplan, der noch nie gelaufen ist, bittet dich die Karte einmal nachzusehen, ob er bei deiner Bank eingerichtet ist;
    - Lastschriften, die er noch nicht kennt.
 
    Der Knopf **Details zeigen** bringt jede einzelne Zeile als Text. Ein Tipp auf „Buchen“, fertig.

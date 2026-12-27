@@ -30,7 +30,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
                             || jsonb_agg(line ORDER BY due, name) FROM z WHERE NOT before HAVING count(*) > 0), '[]'::jsonb)
         || COALESCE((SELECT jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_missing_before'))
                             || jsonb_agg(line ORDER BY due, name) FROM z WHERE before HAVING count(*) > 0), '[]'::jsonb)
-        -- je nie gesehener Kette eine Frage (mehrere Termine derselben Kette: einmal)
+        -- je nie gesehener Kette ein Hinweis (mehrere Termine derselben Kette: einmal)
         || COALESCE((SELECT jsonb_agg(n ORDER BY h.first_due, h.head)
                      FROM (SELECT finance.fn_recurring_lineage_head((x->>'recurring_payment_id')::int) AS head,
                                   min((x->>'due_date')::date) AS first_due, min(x->>'name') AS name

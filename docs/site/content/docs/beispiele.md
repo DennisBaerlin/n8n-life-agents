@@ -152,7 +152,7 @@ Bot: (Bild) Monats-Check Girokonto
      • Zeitraum: 01.10.–31.10.2026
      • Anfang: 1.250,00 € · Ende: 1.410,00 €
      Abgehakt: Gehalt +2.800,00 € · Miete -950,00 € · Strom -92,00 € (Plan 85,00 €)
-     Nicht im Auszug: Fitnessstudio -29,00 € (wird übersprungen)
+     Nicht im Auszug: Fitnessstudio -29,00 € (trage ich nicht ein)
      Alltagsausgaben: -1.598,00 €
      [✅ Buchen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]

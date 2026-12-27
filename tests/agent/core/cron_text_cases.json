@@ -15,7 +15,7 @@
       "INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES ('advisor:finance', '__first_run__', 'fired', now());",
       "INSERT INTO finance.savings_goals (name, target_amount, target_date, status, created_at) VALUES ('CRONTEXT G1', 10000, CURRENT_DATE + 30, 'active', now() - interval '300 days');"
     ],
-    "expect_silent": false,
+    "expect_silent": "quiet_hours",
     "expect_keys": ["core.advisor.footer_off"],
     "expect_buttons": ["core.advisor.btn_off", "core.advisor.btn_what_now"],
     "llm_expect": { "keys": ["core.advisor.drift_title", "finance.advisor.savings_pace"], "language": true }

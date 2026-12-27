@@ -5,7 +5,7 @@
 --   dauerhafte Abmeldung als Praeferenz, Dedup ueber die geteilte Latch-Schicht (kein eigener Journey-Store).
 --   p: { order: ["core","finance",...] }  = Menue-Reihenfolge der Bereiche (build-time $OnboardingPackageOrder, vom
 --      Cron eingesetzt) -> die Karte zeigt denselben naechsten Schritt wie der 👉-Knopf des /onboarding-Menues.
---      Pakete ausserhalb von order stehen hinten, danach zaehlt nur ord.
+--      Pakete ausserhalb von order stehen hinten, danach zaehlt nur ord. person_id (optional): nur diese Person.
 --   Je Person mit Telegram-Verbindung (agent.persons + agent.fn_person_chat_id):
 --     * relevant = die Sicht von core.fn_onboarding_overview(chat_id): Owner alle Abschnitte, Mitglied nur per_user-
 --       Abschnitte, deren for_roles seine Rolle nennt (NULL = alle), und erst, wenn der Haushalt fertig ist (vorher
@@ -17,13 +17,12 @@
 --       Einladung (agent.pairing_state.claimed_at) -> nie eine Karte am Tag der Verbindung.
 --     * Owner: ist sein naechster Schritt eine angefangene Beratung (core.fn_get_next_step kind plan, state draft:
 --       "Angefangenes geht vor"), schweigt die Karte; dieselbe Tor-Logik wie die Beratungs-Erinnerung, gespiegelt.
---     * Stufen ueber core.fn_nudge_stage (source 'onboarding_nudge', Merker '<pid>:1'/'<pid>:2', Slot
---       'onboarding_nudge'): Stufe 1 nach >= 3 Tagen Stillstand, Stufe 2 nach >= 10 Tagen und >= 7 Tage nach Stufe 1;
+--     * Stufen ueber core.fn_nudge_stage (source 'onboarding_nudge', Merker '<pid>:1'/'<pid>:2'): Stufe 1 nach >= 3 Tagen Stillstand, Stufe 2 nach >= 10 Tagen und >= 7 Tage nach Stufe 1;
 --       Re-Arm sofort (Abstand 0), wenn ein offener relevanter Abschnitt juenger ist als die letzte Karte (neues Paket,
---       neu geoeffneter Abschnitt). Budget, Pause, Erinnerungs-Fenster und die Quellen-Grenze (advisor_resume hat der
+--       neu geoeffneter Abschnitt). Erinnerungs-Fenster und die Quellen-Grenze (advisor_resume hat der
 --       Person heute schon geschrieben -> heute nichts) lassen die Stufe unverbraucht.
 --     * hoechstens eine Karte je Person und Lauf: der erste offene Abschnitt in p.order-Reihenfolge, dann ord.
---   RUECKGABE: {ok:true, nudges:[{person_id, chat_id, stage, package, section_key}]} (section_key = key der Sektion in
+--   RUECKGABE: {ok:true, nudges:[{person_id, chat_id, stage, package, section_key, latch}]} (latch = reservierter Merker) (section_key = key der Sektion in
 --     core.fn_onboarding_overview; immer genau eine Zeile, der Cron faechert im Code-Node). VOLATILE (schreibt Latches)
 --     -> im Cron einmal in einer MATERIALIZED CTE aufrufen.
 --   INVOKER: laeuft unter der Core-Host-Cred des Crons (liest agent.* + ueber die DEFINER-Fenster alle Bereiche).
@@ -56,7 +55,7 @@ BEGIN
       INTO v_household, v_house_at
       FROM agent.guide_onboarding_state;
 
-    FOR r IN SELECT ap.person_id, ap.role FROM agent.persons ap ORDER BY ap.person_id LOOP
+    FOR r IN SELECT ap.person_id, ap.role FROM agent.persons ap WHERE p->>'person_id' IS NULL OR ap.person_id = p->>'person_id' ORDER BY ap.person_id LOOP
         v_chat := agent.fn_person_chat_id(r.person_id);
         CONTINUE WHEN v_chat IS NULL;
         v_owner := r.role IS NOT DISTINCT FROM 'owner';
@@ -99,12 +98,13 @@ BEGIN
 
         SELECT max((s->>'changed_at')::timestamptz) INTO v_rearm FROM jsonb_array_elements(v_secs) s WHERE s->>'status' = 'unknown';
         v_stage := core.fn_nudge_stage(jsonb_build_object(
-            'source', v_src, 'key_prefix', r.person_id, 'person_id', r.person_id, 'slot', 'onboarding_nudge',
+            'source', v_src, 'key_prefix', r.person_id, 'person_id', r.person_id,
             'idle_since', v_last, 'rearm_since', v_rearm, 'first_days', 3, 'last_days', 10, 'gap_days', 7, 'rearm_days', 0,
             'exclusive_sources', jsonb_build_array('advisor_resume')));
         IF v_stage IS NOT NULL THEN
             v_out := v_out || jsonb_build_object('person_id', r.person_id, 'chat_id', v_chat, 'stage', v_stage,
-                                                 'package', v_next->>'package', 'section_key', v_next->>'key');
+                                                 'package', v_next->>'package', 'section_key', v_next->>'key',
+                                                 'latch', jsonb_build_object('source', v_src, 'key', r.person_id || ':' || v_stage));
         END IF;
     END LOOP;
 

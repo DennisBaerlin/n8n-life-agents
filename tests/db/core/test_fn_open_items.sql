@@ -284,7 +284,7 @@ BEGIN
 
   IF has_function_privilege('public', 'core.fn_open_items_message(text,int,text)', 'EXECUTE') OR has_function_privilege('public', 'core.fn_chat_prompt_recall_id(bigint)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL [14] oeffentlich'; END IF;
-  IF has_function_privilege('public', 'core.fn_open_items(text,text)', 'EXECUTE') OR has_function_privilege('public', 'core.fn_handle_open_cb(jsonb)', 'EXECUTE') THEN
+  IF has_function_privilege('public', 'core.fn_open_items(text,text,text[])', 'EXECUTE') OR has_function_privilege('public', 'core.fn_handle_open_cb(jsonb)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL [14] oeffentlich'; END IF;
 END $$;
 ROLLBACK;

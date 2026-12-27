@@ -50,7 +50,7 @@ BEGIN
   INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('advisor_resume', 'core', 'person', true)
     ON CONFLICT (cron_key) DO UPDATE SET scope = 'person', default_enabled = true;
   INSERT INTO core.config (package, category, key, value) VALUES
-    ('core', 'cron_enable', 'advisor_resume', 'true'), ('core', 'general', 'reminders_from', '0'), ('core', 'general', 'reminders_until', '24')
+    ('core', 'cron_enable', 'advisor_resume', 'true'), ('core', 'general', 'reminders_from', '0'), ('core', 'general', 'reminders_until', '24'), ('core', 'general', 'morning_retry_minutes', '30')
     ON CONFLICT (category, key) DO UPDATE SET value = EXCLUDED.value;
   UPDATE core.config SET value = default_value WHERE category = 'advisor' AND key LIKE 'resume_%';
   DELETE FROM core.notification_state WHERE source IN ('advisor_resume', 'onboarding_nudge', 'plan_rollout', 'next_step_day');

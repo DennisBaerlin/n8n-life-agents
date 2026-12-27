@@ -16,9 +16,9 @@
 --   kind: text (Text ohne '/'), file (Foto/Dokument), solo (alles andere: Befehl, Sprache, Audio ... nie gebuendelt).
 --   solo speichert nie Inhalt; eine unbeanspruchte text/file-Zeile behaelt ihn immer (sonst ginge ihr Inhalt
 --   still verloren); beanspruchte Zeilen verlieren ihn (Privatsphaere). claimed_by = update_id des Laufs,
---   der die Zeile verarbeitet. Ephemer: nicht im Backup (core sichert nur full/filtered_tables). Zeilen
---   > 2 min raeumen record und claim beim naechsten Eingang weg (kein Cron); Inhalt traegt bis dahin nur
---   eine Zeile, deren Lauf vor dem Zugriff starb (n8n-Neustart) — jede normal verarbeitete ist schon leer.
+--   der die Zeile verarbeitet. Ephemer: nicht im Backup (core sichert nur full/filtered_tables). Aufraeumen
+--   beim naechsten Eingang (kein Cron): unbeanspruchte Zeilen nach 2 min; Inhalt traegt bis dahin nur eine Zeile, deren Lauf vor
+--   dem Zugriff starb (n8n-Neustart). Beanspruchte Zeilen (nur Zeit und Chat) bleiben 1 h: core.fn_chat_quiet liest daran die Ruhe.
 --
 -- Usage:   db_apply.ps1 -File packages\core\db\agent.ingress_buffer_init.sql
 -- Tests:   tests/db/core/test_fn_ingress_buffer.sql

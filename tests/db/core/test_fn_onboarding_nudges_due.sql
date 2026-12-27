@@ -31,7 +31,7 @@ BEGIN
     ON CONFLICT (category, key) DO UPDATE SET value = 'true';
   DELETE FROM core.notification_state WHERE source IN ('onboarding_nudge', 'advisor_resume');
   -- Erinnerungs-Fenster ganztags, damit der Test zu jeder Uhrzeit laeuft
-  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'general', 'reminders_from', '0'), ('core', 'general', 'reminders_until', '24')
+  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'general', 'reminders_from', '0'), ('core', 'general', 'reminders_until', '24'), ('core', 'general', 'morning_retry_minutes', '30')
     ON CONFLICT (category, key) DO UPDATE SET value = EXCLUDED.value;
   DELETE FROM agent.advisor_plans;
   DELETE FROM finance.onboarding_state;
@@ -125,19 +125,13 @@ BEGIN
     RAISE EXCEPTION 'FAIL [9b for_roles ohne partner -> keine career-Karte]: %', r; END IF;
   UPDATE career.onboarding_state SET for_roles = NULL;
 
-  -- ---------- 10) Tagesbudget: kein Platz -> Stufe unverbraucht; Stufe 2 schon gesendet -> kein Slot ----------
+  -- ---------- 10) nur eine Person gefragt; der reservierte Merker steht im Ergebnis ----------
+  UPDATE finance.onboarding_state SET status = 'unknown', status_changed_at = now() - interval '20 days' WHERE section_key = 'loans';
   DELETE FROM core.notification_state WHERE source = 'onboarding_nudge';
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
-  PERFORM core.fn_proactive_claim('__nd_owner__', 'x1', 'normal'); PERFORM core.fn_proactive_claim('__nd_owner__', 'x2', 'normal');
-  r := core.fn_onboarding_nudges_due('{"order":["core","finance","estate"]}');
-  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'nudges') x WHERE x->>'person_id' = '__nd_owner__') THEN RAISE EXCEPTION 'FAIL [10 kein Platz]: %', r; END IF;
-  IF core.fn_notify_told('onboarding_nudge', '__nd_owner__:1') THEN RAISE EXCEPTION 'FAIL [10 Stufe verbraucht]'; END IF;
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
-  INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES
-    ('onboarding_nudge', '__nd_owner__:1', 'fired', now() - interval '9 days'),
-    ('onboarding_nudge', '__nd_owner__:2', 'fired', now() - interval '1 day');
-  r := core.fn_onboarding_nudges_due('{"order":["core","finance","estate"]}');
-  IF EXISTS (SELECT 1 FROM core.proactive_budget WHERE person_id = '__nd_owner__') THEN RAISE EXCEPTION 'FAIL [10 Stufe 2 belegt Slot]'; END IF;
+  r := core.fn_onboarding_nudges_due('{"order":["core","finance","estate"],"person_id":"__nd_partner__"}');
+  IF core.fn_notify_told('onboarding_nudge', '__nd_owner__:1') THEN RAISE EXCEPTION 'FAIL [10 fremde Person reserviert]: %', r; END IF;
+  r := core.fn_onboarding_nudges_due('{"order":["core","finance","estate"],"person_id":"__nd_owner__"}');
+  IF r->'nudges'->0->'latch' IS DISTINCT FROM '{"source":"onboarding_nudge","key":"__nd_owner__:1"}'::jsonb THEN RAISE EXCEPTION 'FAIL [10 Merker]: %', r; END IF;
 
   -- ---------- 11) Owner mit frischer, reifer Beratung und offenem Abschnitt -> keine Einrichtungs-Karte, unverbraucht ----------
   DELETE FROM core.notification_state WHERE source = 'onboarding_nudge';

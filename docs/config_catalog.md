@@ -140,6 +140,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `docs_base_url` | `https://dennisbaerlin.github.io/n8n-life-agents/docs` | text (verwaltet: system) | Adresse der Doku-Seiten, die Chat-Texte verlinken – nicht ändern. | packages/core/db/migrations/R__fn_ui_texts.sql |
+| `morning_quiet_minutes` | `30` | integer 5..55 | So viele Minuten muss der Chat ruhig sein, bevor die Morgen-Nachricht kommt. | packages/core/db/migrations/R__fn_chat_quiet.sql |
+| `morning_retry_minutes` | `30` | integer 10..240 | Nach so vielen Minuten versucht der Bot eine Morgen-Nachricht erneut, deren Versand abgebrochen ist. | packages/core/db/migrations/R__fn_morning_reserve.sql |
 | `proactive_age_days` | `3` | integer 1..7 | Nach so vielen Tagen Warten kommt eine zurückgestellte Nachricht auf jeden Fall. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
 | `proactive_daily_max` | `2` | integer 0..20 | So viele normale Nachrichten schickt der Bot höchstens von sich aus am Tag. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
 | `proactive_pause_days` | `14` | integer 1..90 | So viele Tage dauert eine Pause der Erinnerungen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_set_proactive_pause.sql |

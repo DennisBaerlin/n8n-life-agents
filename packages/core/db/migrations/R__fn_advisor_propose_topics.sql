@@ -247,8 +247,8 @@ BEGIN
     END IF;
     UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp()
      WHERE chat_id = p_chat AND agent = p_agent AND kind IN ('topic', 'plan_change') AND status = 'queued';
-    -- Ein offener Pruefpunkt tritt zurueck und kommt nach den Themen wieder (wie in agent.fn_create_choice_prompt): sonst ginge er
-    -- statt der neuen Karte noch einmal hinaus.
+    -- Ein offener Pruefpunkt tritt zurueck und kommt nach den Themen von selbst wieder: sonst ginge er statt der neuen Karte noch
+    -- einmal hinaus. Ohne parked_at, denn geparkte Zeilen warten auf ein neues Gespraech.
     UPDATE agent.chat_prompts SET status = 'queued'
      WHERE chat_id = p_chat AND agent = p_agent AND kind = 'finding' AND status = 'open';
 END;

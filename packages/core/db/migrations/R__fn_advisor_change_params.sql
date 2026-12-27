@@ -10,7 +10,7 @@
 --     ihr Ja das sonst unbemerkt rueckgaengig.
 --     check_findings: bewusst offen gelassene Funde der letzten Schlussfrage bleiben (je Text, p gewinnt), sonst verschwaende mit der
 --     naechsten kleinen Aenderung ein Widerspruch, den niemand geklaert hat; der Berater schickt denselben Text als resolved, sobald er es ist.
---   Rueckgabe: p mit reminders, declined, retire (ein Name steht danach nur in einer davon). Hat weder p noch die letzte Frage reminders,
+--   Rueckgabe: p mit reminders, declined, retire (ein Name steht danach nur in einer davon) und ergaenzten check_findings. Hat weder p noch die letzte Frage reminders,
 --     bleibt p unveraendert: die Pflicht, Termine zu sammeln (plan_sync_missing), prueft der Aufrufer. Unlesbare Listen bleiben ebenfalls
 --     stehen, die Veroeffentlichung lehnt sie ab.
 --   Tests: tests/db/core/test_fn_advisor_propose_change.sql

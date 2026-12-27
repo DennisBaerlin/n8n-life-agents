@@ -11,9 +11,10 @@
 --          Hat ein anderer Agent geantwortet, ist die Zeile geparkt (payload.parked_at): sie bleibt im Chat stehen, ihr Tipp gilt
 --          weiter (core.fn_answer_chat_prompt), sie zieht keine Antworten an sich (core.fn_advisor_pins) und kommt erst wieder
 --          nach unten, wenn ihr Agent antwortet. Wartet eine Paket-Frage oder eine Karte des Agenten, um den es gerade geht, tritt
---          sie dafuer in die Schlange zurueck. Antwort-Knoepfe (choice), die einer anderen Karte wichen, erledigt die naechste Antwort.
+--          sie dafuer in die Schlange zurueck. Dort gelten fuer eine schon gezeigte Zeile dieselben Regeln wie fuer eine offene: supersede
+--          erledigt die naechste Antwort, resend kommt nur im eigenen Gespraech und nie unter einer Rueckfrage.
 --        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert, nach der Antwort eines
---        anderen Agenten erst mit dem naechsten Lauf des eigenen (bis dahin queued, sie haelt nichts auf);
+--        anderen Agenten erst mit dem naechsten Lauf des eigenen (bis dahin geparkt in der Schlange: sie haelt nichts auf, und kommt das Senden doch noch an, gilt ihr Tipp);
 --        eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor run_started_at angelegt wurde -> bei einer
 --        Paket-Art (core.prompt_kinds.package <> core) erneut geliefert (die Meldung ging sonst verloren), bei einer Core-Art
 --        (choice) superseded (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter). Sonst bleibt sie stehen: nichts zu senden.
@@ -40,7 +41,7 @@
 --   picture?, stale_message_ids, stale} (card/buttons/picture aus core.fn_render_prompt; picture nie bei text_only) |
 --   {ok:false, reason} bei ungueltiger chat_id. Nie RAISE.
 --   Nach dem Senden: core.fn_chat_prompt_sent({prompt_id, message_id, photo}) (Familie dieser Datei).
---   Familie: core.fn_chat_prompt_sent(p) -> {ok} (message_id + sent_at der offenen Zeile; payload.photo = als Foto gesendet,
+--   Familie: core.fn_chat_prompt_sent(p) -> {ok} (message_id + sent_at der offenen oder waehrend des Sendens geparkten Zeile; payload.photo = als Foto gesendet,
 --   steuert spaeter den Weg Bildunterschrift statt Text), core.fn_open_chat_prompt(chat_id)
 --   -> {id, kind, agent, label} | NULL (Kontext-Kopf des Agenten: open_prompt).
 --   VOLATILE, INVOKER (Host-Cred), search_path gepinnt.
@@ -91,7 +92,8 @@ BEGIN
 
     IF v_reply THEN
         UPDATE agent.chat_prompts c SET status = 'superseded', decided_at = clock_timestamp()
-         WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.kind = 'choice';
+         WHERE c.chat_id = v_chat AND c.status = 'queued' AND (c.kind = 'choice' OR c.sent_at < v_since)
+           AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.on_reply = 'supersede');
     END IF;
     SELECT * INTO v_open FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open' FOR UPDATE;
     IF FOUND AND v_text THEN
@@ -111,7 +113,8 @@ BEGIN
                 v_resend := true;
             END IF;
         ELSIF v_open.sent_at IS NULL AND NOT v_supersede AND v_reply AND v_open.agent IS DISTINCT FROM v_agent THEN
-            UPDATE agent.chat_prompts SET status = 'queued' WHERE id = v_open.id;
+            UPDATE agent.chat_prompts SET status = 'queued', payload = payload || jsonb_build_object('parked_at', clock_timestamp())
+             WHERE id = v_open.id;
         ELSIF v_open.sent_at IS NULL AND NOT v_supersede THEN
             v_id := v_open.id;   -- geoeffnet, aber das Senden ist nie bestaetigt worden
         ELSIF v_open.sent_at IS NULL AND v_open.created_at < v_since - interval '10 minutes' THEN
@@ -145,7 +148,7 @@ BEGIN
            AND EXISTS (SELECT 1 FROM agent.chat_prompts q JOIN core.prompt_kinds k ON k.kind = q.kind
                         WHERE q.chat_id = v_chat AND q.status = 'queued'
                           AND ((k.package <> 'core' AND (c.payload ? 'parked_at' OR c.sent_at <= core.fn_advisor_hot_since()))
-                               OR (q.agent <> c.agent AND (q.agent = v_agent OR (q.message_id IS NULL AND q.created_at >= v_since)))));
+                               OR (q.agent <> c.agent AND ((q.agent = v_agent AND NOT (v_asked AND q.message_id IS NOT NULL)) OR (q.message_id IS NULL AND q.created_at >= v_since)))));
     END IF;
 
     IF v_id IS NULL AND NOT v_text AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open') THEN
@@ -153,7 +156,7 @@ BEGIN
             SELECT q.* INTO v_open
               FROM agent.chat_prompts q
              WHERE q.chat_id = v_chat AND q.status = 'queued'
-               AND (q.agent = v_agent OR (NOT v_reply AND NOT q.payload ? 'parked_at')
+               AND ((q.agent = v_agent AND NOT (v_asked AND q.message_id IS NOT NULL)) OR (NOT v_reply AND NOT q.payload ? 'parked_at')
                     OR (q.message_id IS NULL AND q.created_at >= v_since)
                     OR EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = q.kind AND k.package <> 'core'))
                AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts o
@@ -225,7 +228,8 @@ BEGIN
     UPDATE agent.chat_prompts
        SET message_id = NULLIF(p->>'message_id', '')::bigint, sent_at = clock_timestamp(),
            payload = payload || jsonb_build_object('photo', COALESCE(p->>'photo', '') = 'true')
-     WHERE id = NULLIF(p->>'prompt_id', '')::bigint AND status = 'open'
+     WHERE id = NULLIF(p->>'prompt_id', '')::bigint
+       AND (status = 'open' OR (status = 'queued' AND payload ? 'parked_at' AND message_id IS NULL))
     RETURNING id INTO v_id;
     RETURN jsonb_build_object('ok', v_id IS NOT NULL, 'prompt_id', v_id);
 EXCEPTION WHEN OTHERS THEN

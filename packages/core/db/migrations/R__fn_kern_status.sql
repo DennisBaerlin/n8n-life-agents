@@ -3,7 +3,7 @@
 --   Eingabe p: {keys: [{key: <pkg>.<cron>, enable_key}, …]}, so wie /health des Dienstes sie unter cron_keys nennt: Der Schalter heißt
 --     nicht immer wie der Zeitplan. enable_key null = kein Schalter, der Zeitplan läuft immer.
 --   Rückgabe {ok:true, crons:[{key, last_due_at, finished_at, ok, error_code, enabled, package_active}] (in der Reihenfolge von keys),
---     failed_recent (gescheitert in den letzten runtime.failed_window_s Sekunden), running_over_1h, waiting (Zahlen)}.
+--     failed_recent (gescheitert in den letzten failed_window_h Stunden, aus runtime.failed_window_s), running_over_1h, waiting (Zahlen)}.
 --   enabled liest cron_enable.<enable_key> so, wie der Dienst es vor jedem Lauf tut (src/scheduler.ts, gateOpen): null = kein Schalter,
 --   eine fehlende Einstellung zählt als aus. Nie beansprucht: Zeitpunkte und ok sind null.
 --   Die Zahlen zählen Wurzeln: Eine Anfrage mit Unter-Lauf zählt einmal. Tests: tests/db/core/test_fn_kern_status.sql
@@ -11,13 +11,14 @@
 CREATE OR REPLACE FUNCTION core.fn_kern_status(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    v_failed_since timestamptz := now() - make_interval(secs => core.fn_config_require('core', 'runtime', 'failed_window_s')::int);
+    v_window       int := core.fn_config_require('core', 'runtime', 'failed_window_s')::int;
+    v_failed_since timestamptz := now() - make_interval(secs => v_window);
 BEGIN
     IF jsonb_typeof(p->'keys') IS DISTINCT FROM 'array' THEN
         RAISE EXCEPTION 'fn_kern_status: keys must be an array';
     END IF;
     RETURN (
-        SELECT jsonb_build_object('ok', true,
+        SELECT jsonb_build_object('ok', true, 'failed_window_h', round(v_window / 3600.0),
             'failed_recent', count(*) FILTER (WHERE r.state = 'failed' AND r.finished_at > v_failed_since),
             'running_over_1h', count(*) FILTER (WHERE r.state = 'running' AND r.started_at < now() - interval '1 hour'),
             'waiting', count(*) FILTER (WHERE r.state = 'waiting'))

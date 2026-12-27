@@ -16,6 +16,7 @@ _RUNS_JQ='def pad($n): . + (" " * ([$n - length, 0] | max));
   def dauer: if . == null then "-" else "\(. / 100 | round / 10) s" end;
   def zustand: {running: "läuft", waiting: "wartet", done: "fertig", failed: "gescheitert", expired: "abgelaufen"}[.] // .;
   def zeile: "\(.run_id)  \(.started_at[0:16] | sub("T"; " "))  \(.kind | pad(5))  \(.name | pad(28))  \(.state | zustand | pad(11))  \(.ms | dauer | pad(9))  \(.error_code // "")";
+  def kopf: "\("Kennung" | pad(36))  \("Beginn" | pad(16))  Art    \("Name" | pad(28))  Stand        Dauer      Fehler";
   def text: if type == "string" then . elif . == null then "" else tojson end;'
 
 runs_cli() {
@@ -48,5 +49,5 @@ runs_cli() {
           (select(.content != null) | "     \(.content | text)")),
         (.run | select(.output) | "Antwort: \(.output)")
     elif .runs == [] then "Keine Läufe."
-    else .runs[] | zeile end) | gsub("[\u0000-\u0008\u000b-\u001f\u007f-\u009f]"; "")' <<<"$res"
+    else kopf, (.runs[] | zeile) end) | gsub("[\u0000-\u0008\u000b-\u001f\u007f-\u009f]"; "")' <<<"$res"
 }

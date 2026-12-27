@@ -308,9 +308,9 @@ neu doctor1; lauf install_kern
 for s in '' 4712; do echo "$s" > "$K/chat"; doc "getrennt ($s)" 'warn Dienst kern kennt noch das getrennte Telegram-Konto,'; done
 neu doctor2; doc keine-env 'warn Dienst kern wartet, kern.env fehlt,'
 lauf install_kern; doc gesund "$OK"
-rm "$K/an/kern"; doc steht 'warn Dienst kern läuft nicht.,'; echo 4711 > "$K/an/kern"
-echo gesundheit > "$K/stoer"; doc stumm 'warn Dienst kern antwortet nicht.,'
-umzug daily; doc stumm-gebraucht 'red Dienst kern antwortet nicht.,'; : > "$K/stoer"
+rm "$K/an/kern"; doc steht 'warn Dienst kern läuft nicht,'; echo 4711 > "$K/an/kern"
+echo gesundheit > "$K/stoer"; doc stumm 'warn Dienst kern antwortet nicht,'; sagt KD.stumm-folge 'noch nutzt ihn kein Paket'
+umzug daily; doc stumm-gebraucht 'red Dienst kern antwortet nicht,'; sagt KD.stumm-gebraucht-folge 'Antworten und Erinnerungen können ausbleiben'; : > "$K/stoer"
 doc zeitplan-fehlt "${OK}red Zeitplan alpha.daily läuft nirgends,"
 echo 200 > "$K/n8n/wf-daily"; doc zeitplan-noch-in-n8n "${OK}red Zeitplan alpha.daily läuft nicht im Dienst kern,"
 echo '{"ok":true,"problems":2,"cron_keys":[{"key":"alpha.daily","enable_key":"daily"}]}' > "$K/health.json"
@@ -318,8 +318,8 @@ doc doppelt "${OK}warn Dienst kern meldet 2 Problem(e) beim Start.,red Zeitplan 
 echo 500 > "$K/n8n/wf-daily"; sed -i 's/"problems":2/"problems":0/' "$K/health.json"
 doc nicht-geprueft "${OK}warn Zeitplan alpha.daily: nicht geprüft, ob er auch in n8n läuft (keine klare Antwort von n8n),"
 rm "$K/n8n/wf-daily"
-echo '{"crons":[{"key":"alpha.daily","enabled":true,"ok":false,"error_code":"timeout"},{"key":"alpha.aus","enabled":false,"ok":false},{"key":"alpha.immer","enabled":null,"ok":true}],"failed_recent":3,"running_over_1h":1}' > "$K/status.json"
-doc letzter-lauf "${OK}warn Zeitplan alpha.daily: letzter Lauf gescheitert (timeout),warn Dienst kern: 3 Läufe zuletzt gescheitert,warn Dienst kern: 1 Läufe dauern schon über eine Stunde,"
+echo '{"crons":[{"key":"alpha.daily","enabled":true,"ok":false,"error_code":"timeout"},{"key":"alpha.aus","enabled":false,"ok":false},{"key":"alpha.immer","enabled":null,"ok":true}],"failed_recent":3,"failed_window_h":24,"running_over_1h":1}' > "$K/status.json"
+doc letzter-lauf "${OK}warn Zeitplan alpha.daily: letzter Lauf gescheitert (timeout),warn Dienst kern: 3 Läufe in 24 h gescheitert,warn Dienst kern: 1 Läufe dauern schon über eine Stunde,"
 eq KD.sagt-was-hilft 'lifeagents runs --errors,lifeagents runs --errors,lifeagents runs -n 200' "$(sed -n 's/.* — \(lifeagents runs.*\)/\1/p' "$K/out" | paste -sd,)"
 eq KD.schalter-gehen-mit "SELECT core.fn_kern_status('{\"keys\":[{\"key\":\"alpha.daily\",\"enable_key\":\"daily\"}]}'::jsonb)" "$(cat "$K/status.sql")"
 neu doctor3; lauf install_kern; sed -i 's/^KERN_SECRET=.*/KERN_SECRET=test-anders/' "$K/etc/core.env"
@@ -365,12 +365,13 @@ eq KW.link-fuehrt-zum-neustart 1 "$(grep -c '/update-hilfe.html#teil-ausgefallen
 ID=00000000-0000-4000-8000-000000000001
 LAUF="\"run_id\":\"$ID\",\"kind\":\"agent\",\"name\":\"alpha\",\"state\":\"failed\",\"error_code\":\"timeout\",\"started_at\":\"2026-01-02T03:04:05+01:00\",\"ms\":1540,\"parent_run_id\":null"
 neu runs; echo "{\"ok\":true,\"runs\":[{$LAUF}]}" > "$K/runs.json"; lauf 'runs_cli --errors -n 50'
-eq KR.liste "$ID  2026-01-02 03:04  agent  alpha                         gescheitert  1.5 s      timeout" "$(cat "$K/out")"
+eq KR.liste "$ID  2026-01-02 03:04  agent  alpha                         gescheitert  1.5 s      timeout" "$(sed 1d "$K/out")"
+eq KR.kopf "Kennung                               Beginn            Art    Name                          Stand        Dauer      Fehler" "$(head -n1 "$K/out")"
 eq KR.liste-frage '{"limit":50,"errors":true}' "$(cat "$K/runs.p")"
 # Jeder Zustand aus dem CHECK der Tabelle hat ein deutsches Wort.
 for s in running:läuft waiting:wartet done:fertig failed:gescheitert expired:abgelaufen; do
   echo "{\"ok\":true,\"runs\":[{$LAUF}]}" | sed "s/\"failed\"/\"${s%:*}\"/" > "$K/runs.json"; lauf 'runs_cli -n 200'
-  eq "KR.zustand (${s%:*})" "${s#*:}" "$(awk '{print $6}' "$K/out")"
+  eq "KR.zustand (${s%:*})" "${s#*:}" "$(awk 'NR == 2 {print $6}' "$K/out")"
 done
 eq KR.anzahl-ohne-errors '{"limit":200,"errors":false}' "$(cat "$K/runs.p")"
 lauf 'runs_cli --json'; eq KR.json "$(cat "$K/runs.json")" "$(cat "$K/out")"

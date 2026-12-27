@@ -327,11 +327,11 @@ kern_watch() {
 
 # kern_doctor -> Zeilen <pass|warn|red>\t<text> für doctor.sh; nur lesend, immer rc 0.
 kern_doctor() {
-  local bad=warn f="$LA_KERN_DIR/kern.env" secret chat health crons installed key state keys st
+  local bad=warn folge='noch nutzt ihn kein Paket' f="$LA_KERN_DIR/kern.env" secret chat health crons installed key state keys st
   _kern_line() { printf '%s\t%s\n' "$1" "$2"; }
   [ "$(id -u)" -eq 0 ] || { _kern_line warn "Dienst kern nicht geprüft (braucht root)"; return 0; }
   lifeagents_db_name >/dev/null
-  if kern_required; then bad=red; fi
+  if kern_required; then bad=red; folge='Antworten und Erinnerungen können ausbleiben'; fi
   secret="$(read_env_value "$(lifeagents_env_file core)" KERN_SECRET || true)"
   if [ -z "$secret" ]; then _kern_line red "KERN_SECRET fehlt in core.env — 'lifeagents update' erneut starten"
   elif [ -s "$f" ] && [ "$(_kern_env_old KERN_SECRET)" != "$secret" ]; then
@@ -344,9 +344,9 @@ kern_doctor() {
     [ -n "$chat" ] || { _kern_line "${bad/warn/pass}" "Dienst kern wartet auf das Koppeln"; return 0; }
   fi
   [ -s "$f" ] || { _kern_line "$bad" "Dienst kern wartet, kern.env fehlt — 'lifeagents update' erneut starten"; return 0; }
-  rt_container_up "$LA_KERN_CONTAINER" || { _kern_line "$bad" "Dienst kern läuft nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0; }
+  rt_container_up "$LA_KERN_CONTAINER" || { _kern_line "$bad" "Dienst kern läuft nicht — ${folge}. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0; }
   health="$(curl -fsS --max-time 5 "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null)" \
-    || { _kern_line "$bad" "Dienst kern antwortet nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0; }
+    || { _kern_line "$bad" "Dienst kern antwortet nicht — ${folge}. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0; }
   _kern_line pass "Dienst kern Health OK"
   st="$(jq -r '.problems // 0' <<<"$health")"
   [ "$st" = 0 ] || _kern_line warn "Dienst kern meldet ${st} Problem(e) beim Start. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"
@@ -370,7 +370,7 @@ kern_doctor() {
   st="$(jq -c '{keys: (.cron_keys // [])}' <<<"$health")"
   if st="$(_kern_sql "SELECT core.fn_kern_status('${st}'::jsonb)" 2>/dev/null)"; then
     jq -r '(.crons[] | select(.enabled != false and .ok == false) | "warn\tZeitplan \(.key): letzter Lauf gescheitert (\(.error_code // "ohne Code")) — lifeagents runs --errors"),
-      (select(.failed_recent > 0) | "warn\tDienst kern: \(.failed_recent) Läufe zuletzt gescheitert — lifeagents runs --errors"),
+      (select(.failed_recent > 0) | "warn\tDienst kern: \(.failed_recent) Läufe in \(.failed_window_h) h gescheitert — lifeagents runs --errors"),
       (select(.running_over_1h > 0) | "warn\tDienst kern: \(.running_over_1h) Läufe dauern schon über eine Stunde — lifeagents runs -n 200")' <<<"$st"
   else _kern_line warn "Dienst kern: Stand der Läufe nicht lesbar"; fi
   return 0

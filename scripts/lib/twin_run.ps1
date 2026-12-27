@@ -125,10 +125,10 @@ UPDATE public.execution_entity SET "waitTill" = now() WHERE id = (SELECT executi
 }
 
 # Ein Auftrag an den Vermittler, bis nichts mehr offen ist. $Answer: a, d, e = Knopf der Karte, x = ablaufen lassen.
-function Invoke-TwinOrder([string]$Task, [string]$Chat, [string]$Answer, [string]$Since, [hashtable]$Seen, [int]$Depth = 1) {
+function Invoke-TwinOrder([string]$Task, [string]$Chat, [string]$Answer, [string]$Since, [hashtable]$Seen) {
     $res = [pscustomobject]@{ Errors = @(); Returned = @(); Cards = 0; Nodes = @() }
     $before = [long](Invoke-TwinSql 'SELECT COALESCE(max(id), 0) FROM public.execution_entity;')
-    $json = [ordered]@{ workflow_id = $wfMap["agent.$TwinAgent"]; package = $Twin; agent = $TwinAgent; task = $Task; chat_id = $Chat; call_depth = $Depth } | ConvertTo-Json -Compress
+    $json = [ordered]@{ workflow_id = $wfMap["agent.$TwinAgent"]; package = $Twin; agent = $TwinAgent; task = $Task; chat_id = $Chat; call_depth = 1 } | ConvertTo-Json -Compress
     # Mit einer Karte antwortet der Harness erst nach dem Tipp, den setzt die Schleife unten.
     try { Send-InfraRequest "$N8N_URL/webhook/dispatch-test" $json 4 } catch { if (-not (Test-RestTimeout $_)) { throw } }
     $limit = if ($Answer -eq 'x') { 180 } else { 90 }
@@ -152,6 +152,7 @@ function Invoke-TwinOrder([string]$Task, [string]$Chat, [string]$Answer, [string
             $res.Errors += "Nach $limit s noch offen (Laeufe in n8n, im Dienst): $open"
             # Sonst schriebe ein haengender Lauf in den naechsten Durchgang.
             Invoke-SqlViaTempFile -Container $conn.Container -AsLines -Sql "SELECT id FROM public.execution_entity WHERE id > $before AND status IN ('new', 'running', 'waiting');" | Where-Object { $_ } | ForEach-Object { Stop-Exec $_ }
+            if (-not $open.EndsWith(' 0')) { Set-KernService 'off'; Set-KernService 'on' }
             break
         }
         Start-Sleep -Seconds 1
@@ -224,7 +225,7 @@ function Invoke-TwinPass($Item, [string]$Pass, $Red) {
     # Welcher Weg gelaufen ist, zeigen die Knoten des Vermittlers: auch ein Tor im Agenten liegt dahinter, eines im Vermittler davor.
     $way = if ($spec.gate -eq 'dispatcher') { '' } elseif ($Pass -eq 'k') { 'Start kern run' } else { 'Run agent' }
     foreach ($order in $orders) {
-        $o = Invoke-TwinOrder $order.Task $chat $order.Answer $since $seen 1
+        $o = Invoke-TwinOrder $order.Task $chat $order.Answer $since $seen
         if (-not $o.Errors.Count -and ($o.Nodes -join ',') -cne $way) { $o.Errors += "Weg im Vermittler: '$($o.Nodes -join ',')', erwartet '$way'" }
         $errors += $o.Errors; $returned += $o.Returned; $cards += $o.Cards
         if ($o.Errors.Count) { break }
@@ -241,6 +242,9 @@ function Invoke-TwinPass($Item, [string]$Pass, $Red) {
     if ($ran -cne $want) { $errors += "Neue Laeufe in agent.runs: '$ran', erwartet '$want'" }
     $model = @(Read-TwinLog 'mock_llm.jsonl')
     if ($spec.gate -and $model.Count) { $errors += "$($model.Count) Anfrage(n) ans Modell trotz Tor" }
+    # Der Vergleich laesst zusaetzliche Zeilen zu (n8n holt den Verbrauch erst nachts); ihre Zahl prueft nur diese Stelle.
+    $usage = [int](Invoke-TwinSql "SELECT count(*) FROM core.llm_usage WHERE imported_at >= '$since';"); $wantUsage = if ($Pass -eq 'k') { $model.Count } else { 0 }
+    if ($usage -ne $wantUsage) { $errors += "$usage neue Zeile(n) in core.llm_usage, erwartet $wantUsage" }
     if (-not $Red) {
         # Ein ausdruecklicher Ausgang verlangt eine Karte, outcome null keine; ohne die Angabe sagt es nur der Vergleich.
         if ($spec.PSObject.Properties['outcome'] -and [bool]$spec.outcome -ne [bool]$cards) { $errors += "$cards Karte(n) bei outcome '$($spec.outcome)'" }
@@ -309,9 +313,9 @@ function Invoke-TwinRun([object[]]$Plan) {
     } finally {
         Resume-TestTimers -Container $db
         Stop-KernCases
-        Start-TestStackMocks -Names $names -RepoRoot $RepoRoot -LogDir $TwinDir -Which llm -Env @{ MOCK_LLM_TODAY = $today }
         # Sonst naehme ein zweiter Lauf im selben Verbund den Stand des letzten Falls (etwa Paket aus) als Grundstand.
         if ($saved) { Reset-TwinBase }
+        Start-TestStackMocks -Names $names -RepoRoot $RepoRoot -LogDir $TwinDir -Which llm -Env @{ MOCK_LLM_TODAY = $today }
         Invoke-Native docker @('exec', '-u', 'postgres', $names.Postgres, 'rm', '-f', $TwinBase) | Out-Null
     }
     Write-Host ("`n" + '-' * 64)

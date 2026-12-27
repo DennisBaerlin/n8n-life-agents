@@ -51,6 +51,9 @@ test('Jedes geladene Finanz-Werkzeug zeigt dem Modell Text und Felder des gebaut
   const { tools } = await loadRegistry({ packagesDir: join(REPO, 'packages'), log: () => {} });
   const nodes = builtNodes('finance', 'agent.finance');
   const own = [...tools.values()].filter((x) => x.package === 'finance');
-  t.diagnostic(`${own.length} Werkzeuge`);
-  for (const tool of own) assert.deepEqual(toolSchema(`tool_${tool.name}`, tool, { use: tool.key }, false), shippedTool(nodeOf(nodes, `tool_${tool.name}`)), tool.key);
+  const bound = own.filter((x) => nodes.some((n) => n.name === `tool_${x.name}`));
+  // Diesen Leser ruft der Agent selbst, vor dem Modell.
+  assert.deepEqual(own.filter((x) => !bound.includes(x)).map((x) => x.name), ['get_bank_export_facts']);
+  t.diagnostic(`${bound.length} Werkzeuge`);
+  for (const tool of bound) assert.deepEqual(toolSchema(`tool_${tool.name}`, tool, { use: tool.key }, false), shippedTool(nodeOf(nodes, `tool_${tool.name}`)), tool.key);
 });

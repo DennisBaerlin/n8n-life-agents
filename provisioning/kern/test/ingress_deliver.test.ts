@@ -178,8 +178,9 @@ test('Verteiler: Antwort mit Knöpfen geht samt Knöpfen hinaus, die fällige Ka
   assert.match(String(framed[0]![1]), /^\S[^]*\n\nAb wann\?$/, 'Rahmensatz der Persona');
   assert.deepEqual(framed.slice(1), [['finish'], ['plan', true]]);
   assert.deepEqual((await router(ask('Ab wann?\nCHOICES Heute | Morgen'), { chat: PARTNER, refuse: (_body, buttons) => buttons })).seen, [['finish'], ['send', 'Ab wann?'], ['plan', true]]);
+  // Die nächste Nachricht kommt eine Sekunde später: In derselben Millisekunde gälte die Auswahl noch als eben gesendet.
   await queue(undefined, { chat: PARTNER });
-  assert.ok((await router(done('Gern.'), { chat: PARTNER })).seen.some(([what, body]) => what === 'send' && body === DUE), 'die abgelehnte Auswahl hält die nächste Frage nicht auf');
+  assert.ok((await router(done('Gern.'), { chat: PARTNER, turn: { run_at: new Date(Date.now() + 1000).toISOString() } })).seen.some(([what, body]) => what === 'send' && body === DUE), 'die abgelehnte Auswahl hält die nächste Frage nicht auf');
 });
 
 test('Verteiler: Knopf zum nächsten Schritt nur, wenn er noch derselbe ist, und nach einem Gruß nicht zweimal', async () => {

@@ -58,7 +58,7 @@ export const ALLOWED: readonly Allowed[] = [
     { at: `${at}/target_date`, cut: /^"|T00:00:00\.000Z"$/g, reason: 'Zieldatum: n8n schreibt es als Zeitpunkt mit Anführungszeichen, der Kern als Tag' },
     { at: `${at}/created/*/id`, reason: 'Fortlaufende Nummer; welche Tabelle gemeint ist, sagt nur die Art daneben' },
   ]),
-  { at: 'telegram/*/body/disable_notification', pair: ['false', undefined], reason: 'Mit Ton senden: n8n schreibt es dazu, der Kern lässt die Vorgabe weg' },
+  ...['false', false].map((value): Allowed => ({ at: 'telegram/*/body/disable_notification', pair: [value, undefined], reason: 'Mit Ton senden: n8n schreibt es dazu, der Kern lässt die Vorgabe weg' })),
   { at: 'telegram/*/body/doc_name', pair: ['liste.png', 'card.png'], reason: 'Dateiname der Bild-Karte, bei einem Foto nicht zu sehen' },
   { at: 'telegram/*', added: /\\n\\n[^\\]+: agent\.\w+\\n[^\\]+: other \(<Kennung/, reason: 'Alarm an den Owner, wenn der Anbieter eine Anfrage ablehnt: n8n schickt ihn auch, nur nicht bei Läufen über den Test-Eingang' },
   { at: 'returned/*/error', pair: ['Bad request - please check your parameters', 'other'], reason: 'Derselbe Fehler des Anbieters: n8n nennt seine Überschrift, der Kern den Code; der Nutzer liest output' },
@@ -147,6 +147,12 @@ function shown(line: JsonObject, side: Trace['side']): JsonObject {
   }
   return { ...line, body };
 }
+
+// Nach einer Antwort ohne Text legt n8n eine leere Zeile ins Gedächtnis, der Kern keine. agent.fn_memory_window lässt sie beim Lesen weg. Sie fällt
+// vor dem Zählen der Zeilen heraus, sonst hätten alle danach eine andere Nummer.
+const wordless = (m: Json | undefined): boolean => isObject(m) && m.type === 'ai' && m.content === '' && !(Array.isArray(m.tool_calls) && m.tool_calls.length);
+const spoken = (t: Trace): Trace => (t.side === 'kern' ? t : { ...t, tables: Object.fromEntries(Object.entries(t.tables).map(([table, rows]) =>
+  [table, table.endsWith('_chat_memory') ? rows.filter((row) => !wordless(row.message)) : rows])) });
 
 const aligned = (t: Trace): Record<(typeof PARTS)[number], Json> => ({
   model: t.model.map(request), telegram: t.telegram.map((line) => shown(line as unknown as JsonObject, t.side)), pictures: t.pictures, calls: t.calls, returned: t.returned,
@@ -266,7 +272,7 @@ export function compareTraces(left: Trace, right: Trace, allowed: readonly Allow
     return found;
   };
 
-  const [a, b] = [numbered(left, rules), numbered(right, rules)];
+  const [a, b] = [numbered(spoken(left), rules), numbered(spoken(right), rules)];
   const differences = PARTS.flatMap((part) => walk(a[part], b[part], part));
   return { differences, unused: allowed.filter((_, i) => !used.has(rules[i]!)) };
 }

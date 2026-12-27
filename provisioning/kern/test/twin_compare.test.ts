@@ -103,6 +103,9 @@ const backwards = (v: Json): Json => (Array.isArray(v) ? v.map(backwards) : type
 const N8N = (l: Trace): Trace => Object.assign(l, { side: 'n8n' });
 const said = (t: Trace, text: string, parse_mode?: string, method = 'sendMessage'): void => { t.telegram.push({ method, body: { chat_id: '1', text, parse_mode } }); };
 const remembered = (t: Trace, message: JsonObject): void => { t.tables['agent.zz_chat_memory'] = [{ id: 1, message }]; };
+const talk = (t: Trace, said: JsonObject[]): void => { t.tables['agent.zz_chat_memory'] = said.map((message, i) => ({ id: i + 1, message })); };
+const ASKED = { type: 'human', content: 'Und jetzt?' };
+const WORDLESS = { type: 'ai', content: '', tool_calls: [], invalid_tool_calls: [], additional_kwargs: {}, response_metadata: {} };
 const CALL = { id: 'toolu_1', name: 'tool_a', args: { title: 'Erle' } };
 const inCalls = (args: JsonObject = CALL.args): JsonObject => ({ type: 'ai', content: [], tool_calls: [{ ...CALL, args, type: 'tool_call' }] });
 const inBlocks = (...tool_calls: Json[]): JsonObject => ({ type: 'ai', content: [{ type: 'tool_use', id: CALL.id, name: CALL.name, input: CALL.args }], tool_calls });
@@ -205,6 +208,7 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
 
   ['Bild-Karte mit anderem Dateinamen', (r, l) => { for (const [t, doc_name] of [[l, 'liste.png'], [r, 'card.png']] as const) edit(t, 'telegram/0/body', (v) => ({ ...v, doc_name })); }, []],
   ['mit Ton gesendet, einmal ausdrücklich', (_r, l) => { edit(l, 'telegram/0/body', (v) => ({ ...v, disable_notification: 'false' })); }, []],
+  ['mit Ton gesendet, als Wahrheitswert', (_r, l) => { edit(l, 'telegram/0/body', (v) => ({ ...v, disable_notification: false })); }, []],
   ['ohne Ton nur links', (_r, l) => { edit(l, 'telegram/0/body', (v) => ({ ...v, disable_notification: 'true' })); }, ['telegram/0/body/disable_notification']],
   ['anderer Dateiname', (r, l) => { for (const [t, doc_name] of [[l, 'plan.pdf'], [r, 'card.png']] as const) edit(t, 'telegram/0/body', (v) => ({ ...v, doc_name })); }, ['telegram/0/body/doc_name']],
   ['Anbieter lehnt ab: Überschrift, Code und Alarm', (r, l) => { refused(l, { error: 'Bad request - please check your parameters' }); refused(r, { ok: false, error: 'other' }); alarm(r, 'other'); }, []],
@@ -220,6 +224,10 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['Gedächtnis: Aufruf fehlt', (r, l) => { remembered(l, inBlocks()); remembered(r, { type: 'ai', content: [], tool_calls: [] }); }, ['tables/agent.zz_chat_memory/0/message/tool_calls/0']],
   ['Gedächtnis: Ergebnis als Liste mit einem Objekt', (r, l) => { remembered(l, { type: 'tool', content: '[{"ok":true,"n":1}]' }); remembered(r, { type: 'tool', content: '{"n": 1, "ok": true}' }); }, []],
   ['Gedächtnis: anderes Ergebnis', (r, l) => { remembered(l, { type: 'tool', content: '[{"ok":true}]' }); remembered(r, { type: 'tool', content: '{"ok": false}' }); }, ['tables/agent.zz_chat_memory/0/message/content/ok']],
+  ['Gedächtnis: leere Zeile nach einer Antwort ohne Text', (r, l) => { talk(N8N(l), [ASKED, WORDLESS, ASKED]); talk(r, [ASKED, ASKED]); }, []],
+  ['Gedächtnis: leere Zeile nur im Kern', (r, l) => { talk(N8N(l), [ASKED]); talk(r, [ASKED, WORDLESS]); }, ['tables/agent.zz_chat_memory/1']],
+  ['Gedächtnis: Antwort mit Text fehlt', (r, l) => { talk(N8N(l), [ASKED, { ...WORDLESS, content: 'Gern.' }]); talk(r, [ASKED]); }, ['tables/agent.zz_chat_memory/1']],
+  ['Gedächtnis: Aufruf ohne Text fehlt', (r, l) => { talk(N8N(l), [ASKED, { ...WORDLESS, tool_calls: [{ ...CALL, type: 'tool_call' }] }]); talk(r, [ASKED]); }, ['tables/agent.zz_chat_memory/1']],
   ['Gedächtnis: Nutzer-Text, der wie ein Ergebnis aussieht', (r, l) => { remembered(l, { type: 'human', content: '[{"ok":true}]' }); remembered(r, { type: 'human', content: '{"ok":true}' }); }, ['tables/agent.zz_chat_memory/0/message/content']],
 
   ['Text in Markdown und in HTML', (r, l) => {

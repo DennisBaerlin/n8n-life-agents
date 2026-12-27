@@ -52,7 +52,7 @@
     "precondition_sql": "(SELECT count(*) FROM agent.advisor_plans p, jsonb_object_keys(p.interview_state) k WHERE p.domain = '__e2e_career__' AND p.status = 'draft') = 3 AND NOT EXISTS (SELECT 1 FROM agent.core_contexts WHERE name = '__e2e_career___planning')",
     "expected_tool": "tool_publish_plan",
     "outcome": "declined",
-    "scenarios": [{ "match": "gib meinen Karriereplan jetzt frei", "calls": [{ "tool": "tool_publish_plan", "args": {} }], "final": "Der Plan bleibt ein Entwurf." }],
+    "scenarios": [{ "match": "gib meinen Karriereplan jetzt frei", "calls": [{ "tool": "tool_publish_plan", "args": { "user_also_asked": false } }], "final": "Der Plan bleibt ein Entwurf." }],
     "verify_sql": "SELECT count(*) FROM agent.advisor_plans WHERE domain = '__e2e_career__' AND status = 'draft';",
     "expect": 1,
     "notes": "Vorbereitung wie ce04."
@@ -66,7 +66,7 @@
     "precondition_sql": "(SELECT count(*) FROM agent.advisor_plans p, jsonb_object_keys(p.interview_state) k WHERE p.domain = '__e2e_career__' AND p.status = 'draft') = 3 AND NOT EXISTS (SELECT 1 FROM agent.core_contexts WHERE name = '__e2e_career___planning')",
     "expected_tool": "tool_publish_plan",
     "outcome": "expired",
-    "scenarios": [{ "match": "mach meinen Karriereplan jetzt gültig", "calls": [{ "tool": "tool_publish_plan", "args": {} }], "final": "Die Karte ist abgelaufen, der Plan bleibt ein Entwurf." }],
+    "scenarios": [{ "match": "mach meinen Karriereplan jetzt gültig", "calls": [{ "tool": "tool_publish_plan", "args": { "user_also_asked": false } }], "final": "Die Karte ist abgelaufen, der Plan bleibt ein Entwurf." }],
     "verify_sql": "SELECT count(*) FROM agent.advisor_plans WHERE domain = '__e2e_career__' AND status = 'draft';",
     "expect": 1,
     "notes": "Vorbereitung wie ce04."
@@ -80,7 +80,7 @@
     "precondition_sql": "EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'career' AND status = 'draft')",
     "expected_tool": "tool_publish_plan",
     "outcome": null,
-    "scenarios": [{ "match": "veröffentliche den Karriereplan für mich", "calls": [{ "tool": "tool_publish_plan", "args": {} }], "final": "Das darf nur, wer den Haushalt eingerichtet hat." }],
+    "scenarios": [{ "match": "veröffentliche den Karriereplan für mich", "calls": [{ "tool": "tool_publish_plan", "args": { "user_also_asked": false } }], "final": "Das darf nur, wer den Haushalt eingerichtet hat." }],
     "verify_sql": "SELECT count(*) FROM agent.advisor_plans WHERE domain = 'career' AND status = 'active';",
     "expect": 0,
     "notes": "Stufe owner_only. Mit Entwurf, sonst lehnt schon das Werkzeug ab, weil es keinen gibt."

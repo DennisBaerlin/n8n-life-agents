@@ -221,6 +221,11 @@ foreach ($tc in $cases) {
         $detNotes += "erwartet $want, got $routeShown"
         Write-Host "    FEHLER: erwartet $want, got $routeShown" -ForegroundColor Red
     }
+    # Richtig weitergeleitet und danach abgebrochen ist fuer den Nutzer trotzdem ein Fehler (real_ingress_test prueft dasselbe).
+    if ([string]$ex.status -in @('error', 'crashed')) {
+        $pass = $false; $detNotes += "Lauf endete mit status=$($ex.status) nach '$($ex.data.resultData.lastNodeExecuted)'"
+        Write-Host "    FEHLER: $($detNotes[-1]): $($ex.data.resultData.error.message)" -ForegroundColor Red
+    }
     $specialistOut = Get-SpecialistOutput $runData
     if ($tc.verbatim_relay) {
         $vr = Test-VerbatimRelay $specialistOut (Get-SentOutput $runData)

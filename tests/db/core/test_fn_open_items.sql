@@ -1,7 +1,7 @@
 -- tests/db/core/test_fn_open_items.sql
 -- „Was ist offen?“: core.fn_open_items (eine Quelle), core.fn_app_nav (oben in der App), core.fn_open_items_message (Chat) und der
 -- Tipp core.fn_handle_open_cb samt core.fn_chat_prompt_recall_id und core.fn_app_action. Ein erfundenes Paket zz_open liefert Eintraege;
--- die Finanz-Arten testet tests/db/finance/test_fn_open_items.sql. Werte erfunden, BEGIN..ROLLBACK.
+-- die Finanz-Arten testet die gleichnamige Datei im Paket finance. Werte erfunden, BEGIN..ROLLBACK.
 BEGIN;
 
 DELETE FROM agent.chat_prompts;

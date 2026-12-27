@@ -12,7 +12,7 @@ $openPhrases = @(foreach ($f in (Get-ChildItem (Join-Path $RepoRoot 'packages\co
     $t -split '\|' | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ }
 }) | Select-Object -Unique
 $openMsgJs = "String(`$('Trigger normalize').item.json.message.text || '')"
-$openCase = @{ Left = "={{ ['/open','/offen'].includes($openMsgJs.trim().split(/\s+/)[0].toLowerCase()) || $(ConvertTo-Json @($openPhrases) -Compress).includes($openMsgJs.toLowerCase().replace(/[\u2018\u2019]/g, `"'`").replace(/[?!.\s]+`$/, '').replace(/\s+/g, ' ').trim()) }}"
+$openCase = @{ Left = "={{ ['/open','/offen'].includes($openMsgJs.trim().split(/\s+/)[0].toLowerCase()) || $(ConvertTo-JsArray $openPhrases).includes($openMsgJs.toLowerCase().replace(/[\u2018\u2019]/g, `"'`").replace(/[?!.\s]+`$/, '').replace(/\s+/g, ' ').trim()) }}"
     Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 'open' }
 
 $openChat = "String(`$('Trigger normalize').first().json.message.chat.id)"

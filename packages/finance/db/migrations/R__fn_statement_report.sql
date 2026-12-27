@@ -4,18 +4,16 @@
 --   aus Text. Satz 2 ist das Dringendste: Geld wird knapp, sonst Ungeklaertes, sonst reicht es bis zum naechsten Geldeingang. Sind die
 --   Alltagsausgaben unbekannt, gibt es keine Zusage, dass das Geld reicht.
 --   Eingabe: p_label (Konto), p_currency, p_until (letzter bestaetigter Tag), p_open (open_difference der Prepare), p_outlook
---   (fn_account_outlook), p_as_of; p_balance und p_after (gebuchter Stand, Summe der Datei-Zeilen von heute, die erst die naechste
---   Datei bringt): ohne sie im Satz erklaert sich das Modell den Unterschied zur App selbst. Rueckgabe: text. Tests: tests/db/finance/test_fn_statement_report.sql
+--   (fn_account_outlook), p_as_of; p_after (Summe der Datei-Zeilen von heute, die erst die naechste Datei
+--   bringt): ohne sie im Satz erklaert sich das Modell den Unterschied zur App selbst. Rueckgabe: text. Tests: tests/db/finance/test_fn_statement_report.sql
 -- ============================================================
 DROP FUNCTION IF EXISTS finance.fn_statement_report(text, text, date, numeric, jsonb, date);
 CREATE OR REPLACE FUNCTION finance.fn_statement_report(p_label text, p_currency text, p_until date, p_open numeric, p_outlook jsonb, p_as_of date,
-                                                       p_balance numeric DEFAULT NULL, p_after numeric DEFAULT 0)
+                                                       p_after numeric DEFAULT 0)
 RETURNS text LANGUAGE sql IMMUTABLE AS $$
     SELECT concat_ws(' ',
-        CASE WHEN p_after <> 0 AND p_balance IS NOT NULL
-             THEN format('%s is up to date; it shows %s %s for now, the bookings of today (%s %s) come with the next file and then it matches the %s %s in the bank app.', p_label,
-                         to_char(p_balance, 'FM999999990.00'), p_currency, to_char(p_after, 'FMSG999999990.00'), p_currency,
-                         to_char(p_balance + p_after, 'FM999999990.00'), p_currency)
+        CASE WHEN p_after <> 0
+             THEN format('%s is up to date except for the bookings of today (%s %s), which come with the next file.', p_label, to_char(p_after, 'FMSG999999990.00'), p_currency)
              WHEN p_until >= p_as_of - 1 THEN format('%s is up to date.', p_label)
              ELSE format('%s is correct up to %s.', p_label, p_until) END,
         CASE WHEN (p_outlook->>'shortfall')::numeric > 0 AND s.move IS NOT NULL

@@ -31,9 +31,9 @@ BEGIN
     PERFORM pg_temp.eq('R6b', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, v_low - 'suggestion', v_day),
         'Girokonto is up to date. It will probably get tight from 2026-12-20, down to 170.00 EUR.');
     PERFORM pg_temp.eq('R7', finance.fn_statement_report('Go&Grow', 'EUR', '2026-12-11', NULL, '{"ok":false}', v_day), 'Go&Grow is up to date.');
-    PERFORM pg_temp.eq('R8', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, v_ok || '{"everyday_known":false}', v_day, 970, -10),
-        'Girokonto is up to date; it shows 970.00 EUR for now, the bookings of today (-10.00 EUR) come with the next file and then it matches the 960.00 EUR in the bank app.');
-    PERFORM pg_temp.eq('R8b', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, v_ok, v_day, 970, 0),
+    PERFORM pg_temp.eq('R8', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, v_ok || '{"everyday_known":false}', v_day, -10),
+        'Girokonto is up to date except for the bookings of today (-10.00 EUR), which come with the next file.');
+    PERFORM pg_temp.eq('R8b', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, v_ok, v_day, 0),
         'Girokonto is up to date. The money will probably last until Gehalt arrives on 2026-12-31.');
     RAISE NOTICE 'PASS [R1-R8 Antwort nach dem Buchen]';
 END $$;

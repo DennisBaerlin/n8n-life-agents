@@ -272,11 +272,11 @@ CREATE FUNCTION pg_temp.hint_balance(p_acc int, p_to numeric) RETURNS void LANGU
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category)
   SELECT p_acc, p_to - sum(x.amount), core.fn_today(), 'other' FROM finance.transactions x WHERE x.account_id = p_acc;
 $$;
--- Dieselbe Frage kommt nur einmal von selbst wieder (test_chat_prompts S15). Hier zaehlt, was sie beim Wiederkommen zeigt.
-CREATE FUNCTION pg_temp.sent_fresh(p jsonb) RETURNS void LANGUAGE plpgsql AS $f$
+-- Unter einer Antwort kommt eine Frage nicht wieder (test_chat_prompts S15). Hier trat sie hinter eine andere Karte und ist nach deren Tipp dran.
+CREATE FUNCTION pg_temp.turn(p_id bigint, p_since timestamptz) RETURNS jsonb LANGUAGE plpgsql AS $f$
 BEGIN
-  PERFORM core.fn_chat_prompt_sent(p);
-  UPDATE agent.chat_prompts SET payload = payload - 'reshown' WHERE id = (p->>'prompt_id')::bigint;
+  UPDATE agent.chat_prompts SET status = 'queued', payload = payload - 'parked_at' WHERE id = p_id;
+  RETURN core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',false,'agent','','run_started_at',p_since));
 END $f$;
 
 DO $$
@@ -311,14 +311,14 @@ BEGIN
   v_old := r->'picture'->'data'->>'headline';
   v_cap := r->'picture'->>'caption';
   IF (SELECT payload->>'key' FROM agent.chat_prompts WHERE id = v_id) IS DISTINCT FROM v_key THEN RAISE EXCEPTION 'FAIL [7 Aufbau]: %', r; END IF;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7001, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7001, 'photo', true));
 
-  -- a) der Stand aendert sich, der Bot antwortet: dieselbe Frage kommt mit den heutigen Werten (Karte, Bild, Auftrag)
+  -- a) der Stand aendert sich, sie ist wieder dran: dieselbe Frage kommt mit den heutigen Werten (Karte, Bild, Auftrag)
   PERFORM pg_temp.hint_balance(v_acc, 40);
   SELECT x INTO v_h FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) x WHERE x->>'key' = v_key;
   v_amt := core.fn_fmt_money((v_h->'params'->>'amount')::numeric, 'EUR', 'de');
   v_t0 := clock_timestamp();
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor','run_started_at',v_t0));
+  r := pg_temp.turn(v_id, v_t0);
   IF (r->>'send')::boolean IS NOT TRUE OR (r->>'prompt_id')::bigint IS DISTINCT FROM v_id OR (r->>'resend')::boolean IS NOT TRUE
      OR r->'picture'->'data'->>'headline' IS NOT DISTINCT FROM v_old
      OR (SELECT card->'lines'->0->'params'->>'amount' FROM agent.chat_prompts WHERE id = v_id) IS DISTINCT FROM v_amt THEN
@@ -331,7 +331,7 @@ BEGIN
      OR (SELECT position(v_h->'params'->>'amount' IN payload->>'summary') FROM agent.chat_prompts WHERE id = v_id) = 0
      OR (SELECT payload->>'photo' FROM agent.chat_prompts WHERE id = v_id) IS DISTINCT FROM 'true' THEN
     RAISE EXCEPTION 'FAIL [7a Bild, Auftrag, Foto-Merker]: %', (SELECT to_jsonb(c) FROM agent.chat_prompts c WHERE id = v_id); END IF;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7002, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7002, 'photo', true));
 
   -- e) Als Text zeigen: heutige Werte, danach bleibt es Text
   PERFORM pg_temp.hint_balance(v_acc, 30);
@@ -343,10 +343,10 @@ BEGIN
      OR (SELECT card->'lines'->0->'params'->>'amount' FROM agent.chat_prompts WHERE id = v_id)
         IS DISTINCT FROM core.fn_fmt_money((v_h->'params'->>'amount')::numeric, 'EUR', 'de') THEN
     RAISE EXCEPTION 'FAIL [7e Text mit heutigen Werten]: %', r; END IF;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7003, 'photo', false));
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7003, 'photo', false));
+  r := pg_temp.turn(v_id, clock_timestamp());
   IF (r->>'send')::boolean IS NOT TRUE OR r ? 'picture' THEN RAISE EXCEPTION 'FAIL [7e bleibt Text]: %', r; END IF;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7004, 'photo', false));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7004, 'photo', false));
 
   -- b) geloest: die Karte kommt nicht wieder, die alte Nachricht verliert ihre Knoepfe; brennt es wieder, kommt sie neu
   PERFORM pg_temp.hint_balance(v_acc, 9000);
@@ -360,7 +360,7 @@ BEGIN
   IF (r->>'send')::boolean IS NOT TRUE OR (r->>'prompt_id')::bigint IS NOT DISTINCT FROM v_id THEN
     RAISE EXCEPTION 'FAIL [7b brennt wieder]: %', r; END IF;
   v_id := (r->>'prompt_id')::bigint;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7005, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7005, 'photo', true));
 
   -- c) das Plan-Gespraech ruht: keine Karte in anderen Gespraechen; geht es weiter, kommt sie mit heutigen Werten
   ALTER TABLE agent.advisor_plans DISABLE TRIGGER trg_advisor_plans_touch;
@@ -381,7 +381,7 @@ BEGIN
      OR (SELECT card->'lines'->0->'params'->>'amount' FROM agent.chat_prompts WHERE id = v_id)
         IS DISTINCT FROM core.fn_fmt_money((v_h->'params'->>'amount')::numeric, 'EUR', 'de') THEN
     RAISE EXCEPTION 'FAIL [7c geht weiter]: %', r; END IF;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7006, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7006, 'photo', true));
 
   -- d) Tipp auf eine alte Karte: der Auftrag nennt den heutigen Betrag; ist es geloest, ist die Frage veraltet
   PERFORM pg_temp.hint_balance(v_acc, 9000);
@@ -392,7 +392,7 @@ BEGIN
   PERFORM pg_temp.hint_balance(v_acc, 100);
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   v_id := (r->>'prompt_id')::bigint;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7007, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7007, 'photo', true));
   PERFORM pg_temp.hint_balance(v_acc, 20);
   SELECT x INTO v_h FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) x WHERE x->>'key' = v_key;
   r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:now', v_id), 'chat_id','111','chat_type','private'));
@@ -403,7 +403,7 @@ BEGIN
   DELETE FROM agent.chat_prompts;
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   v_id := (r->>'prompt_id')::bigint;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7008, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7008, 'photo', true));
   r := agent.fn_advisor_defer_hint(jsonb_build_object('domain','finance','chat_id','111','key', v_key));
   IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [7f stilllegen]: %', r; END IF;
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
@@ -416,30 +416,35 @@ BEGIN
   PERFORM pg_temp.hint_balance(v_acc, 100);
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   v_id := (r->>'prompt_id')::bigint;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7010, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7010, 'photo', true));
   v_cap := r->'picture'->>'caption';
   r := core.fn_create_choice_prompt(jsonb_build_object('chat_id','111','agent','agent.finance_advisor','options','["Ja","Nein"]'));
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', r->>'prompt_id', 'message_id', 7011));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', r->>'prompt_id', 'message_id', 7011));
   PERFORM pg_temp.hint_balance(v_acc, 50);
   SELECT x INTO v_h FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) x WHERE x->>'key' = v_key;
   v_t0 := clock_timestamp();
+  UPDATE agent.chat_prompts SET sent_at = v_t0 - interval '1 second' WHERE message_id = 7011;
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor','run_started_at',v_t0));
-  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id OR r->'stale_message_ids' IS DISTINCT FROM '[7010, 7011]'::jsonb
+  IF (r->>'send')::boolean IS NOT FALSE OR r->'stale_message_ids' IS DISTINCT FROM '[7011]'::jsonb THEN RAISE EXCEPTION 'FAIL [7g unter der Antwort]: %', r; END IF;
+  v_t0 := clock_timestamp();
+  r := pg_temp.turn(v_id, v_t0);
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id OR r->'stale_message_ids' IS DISTINCT FROM '[7010]'::jsonb
      OR r->'stale'->0->>'caption' IS DISTINCT FROM v_cap
      OR (SELECT card->'lines'->0->'params'->>'amount' FROM agent.chat_prompts WHERE id = v_id)
         IS DISTINCT FROM core.fn_fmt_money((v_h->'params'->>'amount')::numeric, 'EUR', 'de') THEN
     RAISE EXCEPTION 'FAIL [7g aus der Schlange]: %', r; END IF;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7012, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7012, 'photo', true));
   r := core.fn_create_choice_prompt(jsonb_build_object('chat_id','111','agent','agent.finance_advisor','options','["Ja","Nein"]'));
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', r->>'prompt_id', 'message_id', 7013));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', r->>'prompt_id', 'message_id', 7013));
   -- dahinter wartet eine andere Frage: sie ist dran, sobald die geloeste Karte zurueckgezogen ist
   INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, ord, card, options, payload)
   VALUES ('111','erika','agent.finance_advisor','hint','queued', 9, '{"lines":[{"kind":"text","text":"Wartet"}]}', '[{"key":"now","label":"A"}]', '{"label":"wartet"}');
   UPDATE agent.chat_prompts SET batch_id = (SELECT batch_id FROM agent.chat_prompts WHERE id = v_id) WHERE payload->>'label' = 'wartet';
   PERFORM pg_temp.hint_balance(v_acc, 9000);
   v_t0 := clock_timestamp();
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor','run_started_at',v_t0));
-  IF r->'card'->'lines'->0->>'text' IS DISTINCT FROM 'Wartet' OR r->'stale_message_ids' IS DISTINCT FROM '[7012, 7013]'::jsonb
+  UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'o1', decided_at = clock_timestamp() WHERE message_id = 7013;
+  r := pg_temp.turn(v_id, v_t0);
+  IF r->'card'->'lines'->0->>'text' IS DISTINCT FROM 'Wartet' OR r->'stale_message_ids' IS DISTINCT FROM '[7012]'::jsonb
      OR (SELECT status FROM agent.chat_prompts WHERE id = v_id) IS DISTINCT FROM 'superseded' THEN
     RAISE EXCEPTION 'FAIL [7g geloest in der Schlange]: %', r; END IF;
 
@@ -448,7 +453,7 @@ BEGIN
   PERFORM pg_temp.hint_balance(v_acc, 100);
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   v_id := (r->>'prompt_id')::bigint;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7020, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7020, 'photo', true));
   INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, payload, text)
   VALUES ('finance', 'finance', 'erika', 'goals_triggers', 'recurring_transfer', '{"account":"__hint_live__"}', 'Dauerauftrag einrichten');
   PERFORM core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:text', v_id), 'chat_id','111','chat_type','private'));
@@ -458,9 +463,9 @@ BEGIN
 
   -- i) Plan eben veroeffentlicht, Warnung unbeantwortet: die Karte bleibt; ruht das Gespraech danach, geht sie
   UPDATE agent.advisor_plans SET status = 'active' WHERE id = v_plan;
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
+  r := pg_temp.turn(v_id, clock_timestamp());
   IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id THEN RAISE EXCEPTION 'FAIL [7i eben veroeffentlicht]: %', r; END IF;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7021));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7021));
   ALTER TABLE agent.advisor_plans DISABLE TRIGGER trg_advisor_plans_touch;
   UPDATE agent.advisor_plans SET updated_at = now() - interval '3 hours' WHERE id = v_plan;
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
@@ -471,7 +476,7 @@ BEGIN
   -- j) ein unlesbarer Hinweis zieht nur die Karte zurueck und haelt die Schlange nicht an
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   v_id := (r->>'prompt_id')::bigint;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7022));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7022));
   EXECUTE format($f$CREATE FUNCTION finance.fn_test_bad_hints(p text) RETURNS jsonb LANGUAGE sql AS
     $b$ SELECT '[{"key":"%s","class":"urgent","params":{"amount":"kaputt"}}]'::jsonb $b$ $f$, v_key);
   UPDATE core.advisors SET hints_fn = 'finance.fn_test_bad_hints' WHERE domain = 'finance';
@@ -485,7 +490,7 @@ BEGIN
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   v_id := (r->>'prompt_id')::bigint;
   IF v_id IS NULL THEN RAISE EXCEPTION 'FAIL [7k Aufbau]: %', r; END IF;
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7023));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7023));
   UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0,role}', '"child"') WHERE name = 'family';
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [7k Recht entzogen]: %', r; END IF;
@@ -496,13 +501,13 @@ BEGIN
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   v_id := (r->>'prompt_id')::bigint;
   v_cap := r->'picture'->>'caption';
-  PERFORM pg_temp.sent_fresh(jsonb_build_object('prompt_id', v_id, 'message_id', 7030, 'photo', true));
+  PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7030, 'photo', true));
   PERFORM pg_temp.hint_balance(v_acc, 10);
   UPDATE core.prompt_kinds SET answer_fn = 'finance.fn_test_missing' WHERE kind = 'hint';
   r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:now', v_id), 'chat_id','111','chat_type','private'));
   UPDATE core.prompt_kinds SET answer_fn = 'core.fn_prompt_answer_hint' WHERE kind = 'hint';
   v_t0 := clock_timestamp();
-  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor','run_started_at',v_t0));
+  r := pg_temp.turn(v_id, v_t0);
   IF r->'stale'->0->>'caption' IS DISTINCT FROM v_cap OR r->'picture'->>'caption' IS NOT DISTINCT FROM v_cap THEN
     RAISE EXCEPTION 'FAIL [7l alte Nachricht nach fehlgeschlagenem Tipp]: %', r; END IF;
 

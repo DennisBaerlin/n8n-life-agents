@@ -28,7 +28,8 @@
 --   core.callback_handlers; CHECK auf den Bezeichner, Aufruf mit to_regprocedure-Guard). Die Arten des Core seedet dieses
 --   Init, Paket-Arten der Manifest-Block prompt_kinds (provisioning/lib/seed_chat_registries.sh, Purge ueber package).
 --   on_reply = was core.fn_next_chat_prompt mit einer offenen Frage tut, wenn ein Lauf geantwortet hat: resend (die Frage
---   kommt nach einer Antwort ihres eigenen Agenten einmal wieder nach unten, core.fn_chat_prompt_may_repeat, Berater-Karten; ein Hinweis nur, solange er gilt) oder supersede (Knoepfe weg, erledigt; Antwort-Knoepfe und ungefragte Paket-Meldungen,
+--   bleibt oben stehen und tippbar und kommt nur mit „weiter“, [Weiter] oder dem Plan-Knopf neu; Berater-Karten) oder supersede
+--   (Knoepfe weg, erledigt; Antwort-Knoepfe und ungefragte Paket-Meldungen,
 --   die sonst nach jeder Antwort neu erschienen).
 -- ============================================================
 

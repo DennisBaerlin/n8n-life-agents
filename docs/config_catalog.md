@@ -69,7 +69,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `plan_stale_days` | `365` | integer >= 1 | Nach so vielen Tagen erinnert der Finanzberater, deinen Finanzplan zu überprüfen. | packages/finance/db/migrations/R__fn_advisor_review.sql |
 | `price_stale_days` | `7` | integer >= 1 | Ab so vielen Tagen ohne neuen Kurs gilt ein Wertpapierpreis als veraltet. | packages/finance/db/finance.tables_init.sql |
 | `reminder_deadline_warn_days` | `7` | integer >= 0 | So viele Tage vor einer Frist kommt die erste Warnung. | packages/core/db/migrations/R__fn_plan_sync.sql |
-| `resume_first_days` | `4` | integer >= 1 | Nach so vielen Tagen Pause erinnert der Bot an eine Beratung und ihre offene Frage. | packages/core/db/migrations/R__fn_advisor_resume_due.sql<br>packages/core/db/migrations/R__fn_next_chat_prompt.sql |
+| `resume_first_days` | `4` | integer >= 1 | Nach so vielen Tagen Pause erinnert der Bot an eine angefangene Beratung. | packages/core/db/migrations/R__fn_advisor_resume_due.sql |
 | `resume_last_days` | `14` | integer >= 1 | Nach so vielen Tagen Pause kommt die letzte Erinnerung an eine Beratung. | packages/core/db/migrations/R__fn_advisor_resume_due.sql<br>packages/core/db/migrations/R__fn_get_next_step.sql |
 | `resume_rearm_days` | `14` | integer >= 1 | So viele Tage nach der letzten Erinnerung darf eine neue Pause wieder erinnert werden. | packages/core/db/migrations/R__fn_advisor_resume_due.sql |
 | `review_block_max_items` | `15` | integer 1..50 | So viele Punkte der täglichen Prüfung sieht der Berater höchstens auf einmal. | packages/core/db/migrations/R__fn_advisor_review_block.sql |

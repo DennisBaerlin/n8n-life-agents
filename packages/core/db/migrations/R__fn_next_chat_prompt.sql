@@ -5,18 +5,19 @@
 --     1. Sweep: erledigte Zeilen (answered/superseded) des Chats, die aelter als 30 Tage sind, werden geloescht.
 --     2. Offene Zeile, die vor run_started_at gesendet wurde, und replied=true (der Lauf hat geantwortet):
 --          Art mit on_reply supersede (core.prompt_kinds, z. B. choice) -> superseded (der Text war die Antwort; die Knoepfe
---          der alten Nachricht sind veraltet); Art mit on_reply resend -> erneut senden (resend:true), die alte Nachricht
---          verliert ihre Knoepfe, aber nur im eigenen Gespraech (Eingang agent = Agent der Zeile), nie unter einer Rueckfrage (asked)
---          und nur nach core.fn_chat_prompt_may_repeat; sonst bleibt sie oben stehen und tippbar.
---          Ohne agent (Router antwortet selbst, Befehl) bleibt sie offen stehen, nichts wird gesendet.
+--          der alten Nachricht sind veraltet); Art mit on_reply resend -> sie bleibt oben stehen und tippbar. Unter einer Antwort steht
+--          nur, was zu ihr gehoert: nie eine aeltere Frage, auch nicht beim selben Berater. Ein Hinweis, der nicht mehr gilt, wird
+--          dabei zurueckgezogen (core.fn_advisor_hint_refresh).
 --          Hat ein anderer Agent geantwortet, macht ihr ganzes Gespraech Pause (core.fn_chat_prompt_pause), ebenso jedes andere, dessen
 --          Karten nur noch warten.
---        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert, nach der Antwort eines
---        anderen Agenten macht auch sie Pause; eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor
+--        replied=false mit agent: der Berater hat geschwiegen („weiter“, oder eine Karte spricht fuer ihn). Hat der Lauf keine Zeile
+--          angelegt, kommt seine wartende Frage neu (core.fn_chat_prompt_recall); [Weiter] und der Plan-Knopf rufen das direkt.
+--        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert, nach einer Antwort, die sie
+--        nicht angelegt hat, macht sie Pause; eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor
 --        run_started_at angelegt wurde -> bei einer Paket-Art (core.prompt_kinds.package <> core) erneut geliefert (die Meldung
 --        ging sonst verloren), bei einer Core-Art (choice) superseded (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter).
---        Eine offene Karte tritt auch zurueck fuer eine Karte, die dieser Lauf angelegt hat (auch vom selben Agenten, statt der
---        Wiederholung), fuer eine des Agenten, um den es gerade geht, und nach core.fn_advisor_hot_since fuer eine Paket-Meldung.
+--        Eine offene Karte tritt auch zurueck fuer eine Karte, die dieser Lauf angelegt hat (auch vom selben Agenten), und
+--        nach core.fn_advisor_hot_since fuer eine Paket-Meldung.
 --     3. Keine offene Zeile -> die erste faellige Zeile (core.fn_chat_prompt_due) des juengsten Stapels wird open und gesendet: ein
 --        neuer Vorschlag mitten in einem Stapel (Anmerkung zu einem Prüfpunkt) kommt zuerst, danach geht der alte Stapel weiter.
 --        Innerhalb eines Stapels ueberholt keine Karte eine fruehere. Ein Stapel, dessen Uebersicht mit pause beantwortet wurde, wartet,
@@ -47,10 +48,11 @@
 --       Gezeigtes bleibt im Chat stehen und tippbar (core.fn_answer_chat_prompt), nichts davon zieht Antworten an sich
 --       (core.fn_advisor_pins) oder haelt Meldungen auf (core.fn_queue_package_prompt).
 --     core.fn_chat_prompt_resume(id): das ganze Gespraech ist wieder dran (gesendet oder angetippt).
---     core.fn_chat_prompt_may_repeat(row) -> boolean: eine schon gezeigte Frage kommt einmal noch einmal (payload.reshown, setzt
---       core.fn_chat_prompt_sent), danach erst wieder nach advisor.resume_first_days, dem Mass der Erinnerung an einen liegenden Plan.
---       [Weiter] dieser Erinnerung hebt das auf (core.fn_handle_plan_cb).
---     core.fn_chat_prompt_due(row, agent, replied, asked, since) -> boolean: darf diese wartende Zeile jetzt hinaus?
+--     core.fn_chat_prompt_waiting(chat_id, agent) -> id | NULL: die unbeantwortete Frage dieses Beraters, die als naechste dran ist (ohne
+--       Hinweise); auch fuer den Kontext-Kopf des Beraters (paused_prompt).
+--     core.fn_chat_prompt_recall(chat_id, agent) -> boolean: macht sie zur offenen, noch zu sendenden Frage und beendet eine Pause der
+--       Schlussprüfung; false = keine da.
+--     core.fn_chat_prompt_due(row, replied, since) -> boolean: darf diese wartende Zeile jetzt hinaus?
 --     core.fn_chat_prompt_sent(p) -> {ok}: message_id, sent_at und payload.photo (als Foto gesendet, steuert spaeter den Weg
 --       Bildunterschrift statt Text) der offenen oder waehrend des Sendens zurueckgetretenen Zeile. Ohne message_id hat Telegram
 --       abgelehnt: ok false, nichts geschrieben.
@@ -93,17 +95,47 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION core.fn_chat_prompt_resume(bigint) FROM public;
 
-CREATE OR REPLACE FUNCTION core.fn_chat_prompt_may_repeat(q agent.chat_prompts)
-RETURNS boolean
+CREATE OR REPLACE FUNCTION core.fn_chat_prompt_waiting(p_chat_id text, p_agent text)
+RETURNS bigint
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT q.message_id IS NULL OR NOT q.payload ? 'reshown'
-        OR q.sent_at <= now() - make_interval(days => core.fn_config_require('core', 'advisor', 'resume_first_days')::int);
+    SELECT q.id FROM agent.chat_prompts q
+      JOIN core.prompt_kinds k ON k.kind = q.kind AND k.package = 'core' AND k.on_reply = 'resend'
+     WHERE q.chat_id = p_chat_id AND q.agent = p_agent AND q.status IN ('open', 'queued') AND q.kind <> 'hint'
+       AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts e
+                        WHERE e.batch_id = q.batch_id AND e.status IN ('open', 'queued') AND (e.ord, e.id) < (q.ord, q.id))
+     ORDER BY (SELECT max(b.id) FROM agent.chat_prompts b WHERE b.batch_id = q.batch_id) DESC, q.ord, q.id
+     LIMIT 1;
 $$;
-REVOKE ALL ON FUNCTION core.fn_chat_prompt_may_repeat(agent.chat_prompts) FROM public;
+REVOKE ALL ON FUNCTION core.fn_chat_prompt_waiting(text, text) FROM public;
 
-CREATE OR REPLACE FUNCTION core.fn_chat_prompt_due(q agent.chat_prompts, p_agent text, p_replied boolean, p_asked boolean, p_since timestamptz)
+CREATE OR REPLACE FUNCTION core.fn_chat_prompt_recall(p_chat_id text, p_agent text)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_id bigint;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || p_chat_id));
+    v_id := core.fn_chat_prompt_waiting(p_chat_id, p_agent);
+    IF v_id IS NULL THEN
+        RETURN false;
+    END IF;
+    UPDATE agent.chat_prompts o SET payload = o.payload || jsonb_build_object('resumed_at', clock_timestamp())
+     WHERE o.chat_id = p_chat_id AND o.agent = p_agent AND o.status = 'answered' AND o.answer_key = 'pause'
+       AND o.payload->>'role' = 'overview' AND NOT o.payload ? 'resumed_at';
+    PERFORM core.fn_chat_prompt_pause(c.id) FROM agent.chat_prompts c WHERE c.chat_id = p_chat_id AND c.status = 'open';
+    PERFORM core.fn_chat_prompt_resume(v_id);
+    -- ohne sent_at gilt sie als noch zu senden; die message_id bleibt, damit die alte Nachricht danach ihre Knoepfe verliert
+    UPDATE agent.chat_prompts SET status = 'open', sent_at = NULL WHERE id = v_id;
+    RETURN true;
+END;
+$$;
+REVOKE ALL ON FUNCTION core.fn_chat_prompt_recall(text, text) FROM public;
+
+CREATE OR REPLACE FUNCTION core.fn_chat_prompt_due(q agent.chat_prompts, p_replied boolean, p_since timestamptz)
 RETURNS boolean
 LANGUAGE sql STABLE
 SET search_path = pg_catalog, pg_temp
@@ -113,11 +145,10 @@ AS $$
         WHEN k.on_reply = 'supersede' AND q.message_id IS NOT NULL THEN false
         WHEN k.package <> 'core' THEN true
         WHEN q.message_id IS NULL AND q.created_at >= p_since THEN true
-        WHEN p_replied THEN q.agent = p_agent AND NOT p_asked AND core.fn_chat_prompt_may_repeat(q)
-        ELSE q.agent = p_agent OR NOT q.payload ? 'parked_at' END
+        ELSE NOT p_replied AND NOT q.payload ? 'parked_at' END
       FROM core.prompt_kinds k WHERE k.kind = q.kind;
 $$;
-REVOKE ALL ON FUNCTION core.fn_chat_prompt_due(agent.chat_prompts, text, boolean, boolean, timestamptz) FROM public;
+REVOKE ALL ON FUNCTION core.fn_chat_prompt_due(agent.chat_prompts, boolean, timestamptz) FROM public;
 
 CREATE OR REPLACE FUNCTION core.fn_next_chat_prompt(p jsonb)
 RETURNS jsonb
@@ -177,6 +208,10 @@ BEGIN
                     OR (c.status = 'queued' AND NOT c.payload ? 'parked_at' AND c.created_at < v_since))
              GROUP BY c.agent) x;
     END IF;
+    IF NOT v_reply AND v_agent IS NOT NULL AND NOT v_text
+       AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts n WHERE n.chat_id = v_chat AND n.status IN ('open', 'queued') AND n.created_at >= v_since) THEN
+        PERFORM core.fn_chat_prompt_recall(v_chat, v_agent);
+    END IF;
     SELECT * INTO v_open FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open' FOR UPDATE;
     IF FOUND AND v_text THEN
         v_id := v_open.id;
@@ -185,17 +220,15 @@ BEGIN
         IF v_reply AND v_open.sent_at IS NOT NULL AND v_open.sent_at < v_since THEN
             IF v_supersede THEN
                 UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
-            ELSIF v_agent IS NOT NULL AND NOT v_asked AND core.fn_chat_prompt_may_repeat(v_open)
-                  AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts n JOIN core.prompt_kinds k ON k.kind = n.kind AND k.package = 'core'
-                                   WHERE n.chat_id = v_chat AND n.status = 'queued' AND n.message_id IS NULL AND n.created_at >= v_since) THEN
-                v_id := v_open.id;
-                v_resend := true;
+            ELSIF v_agent IS NOT NULL THEN
+                PERFORM core.fn_advisor_hint_refresh(v_open.id, 'check');
             END IF;
-        ELSIF v_open.sent_at IS NULL AND NOT v_supersede AND v_reply AND v_agent IS NULL THEN
-            PERFORM core.fn_chat_prompt_pause(v_open.id);
         ELSIF v_open.sent_at IS NULL AND NOT v_supersede THEN
-            -- geoeffnet, aber das Senden ist nie bestaetigt worden
-            v_id := CASE WHEN NOT v_asked OR v_open.created_at >= v_since THEN v_open.id END;
+            IF v_reply AND v_open.created_at < v_since THEN
+                PERFORM core.fn_chat_prompt_pause(v_open.id);
+            ELSE
+                v_id := v_open.id;
+            END IF;
         ELSIF v_open.sent_at IS NULL AND v_open.created_at < v_since - interval '10 minutes' THEN
             -- supersede-Art, deren Senden nie ankam: ohne diesen Zweig bliebe sie fuer immer offen und hielte die Schlange an.
             -- 10 Minuten Abstand: ein haengender Telegram-Send (bis ~5 Min) eines noch laufenden Laufs gilt nicht als verloren.
@@ -210,8 +243,9 @@ BEGIN
     END IF;
 
     IF v_id IS NOT NULL THEN
-        IF v_resend AND v_open.message_id IS NOT NULL THEN
+        IF NOT v_text AND v_open.message_id IS NOT NULL THEN
             v_old := core.fn_render_prompt(v_id);
+            v_resend := true;
         END IF;
         IF NOT core.fn_advisor_hint_refresh(v_id, CASE WHEN v_text THEN 'text' ELSE 'show' END) THEN
             v_id := NULL;
@@ -225,10 +259,9 @@ BEGIN
          WHERE c.chat_id = v_chat AND c.status = 'open' AND c.message_id IS NOT NULL
            AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package = 'core' AND k.on_reply = 'resend')
            AND EXISTS (SELECT 1 FROM agent.chat_prompts q JOIN core.prompt_kinds k ON k.kind = q.kind
-                        WHERE q.chat_id = v_chat AND q.status = 'queued' AND core.fn_chat_prompt_due(q, v_agent, v_reply, v_asked, v_since)
+                        WHERE q.chat_id = v_chat AND q.status = 'queued' AND core.fn_chat_prompt_due(q, v_reply, v_since)
                           AND CASE WHEN k.package <> 'core' THEN c.sent_at <= core.fn_advisor_hot_since()
-                                   ELSE q.batch_id <> c.batch_id AND ((q.agent <> c.agent AND q.agent = v_agent)
-                                                                      OR (q.message_id IS NULL AND q.created_at >= v_since)) END);
+                                   ELSE q.batch_id <> c.batch_id AND q.message_id IS NULL AND q.created_at >= v_since END);
     END IF;
 
     IF v_id IS NULL AND NOT v_text AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open') THEN
@@ -236,7 +269,7 @@ BEGIN
             SELECT q.* INTO v_open
               FROM agent.chat_prompts q
              WHERE q.chat_id = v_chat AND q.status = 'queued'
-               AND core.fn_chat_prompt_due(q, v_agent, v_reply, v_asked, v_since)
+               AND core.fn_chat_prompt_due(q, v_reply, v_since)
                AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts e
                                 WHERE e.batch_id = q.batch_id AND e.status = 'queued' AND (e.ord, e.id) < (q.ord, q.id))
                AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts o
@@ -247,9 +280,11 @@ BEGIN
             v_id := v_open.id;
             EXIT WHEN v_id IS NULL;
             v_old := CASE WHEN v_open.message_id IS NOT NULL THEN core.fn_render_prompt(v_id) END;
+            v_resend := v_old IS NOT NULL;
             EXIT WHEN core.fn_advisor_hint_refresh(v_id);
             v_id := NULL;
             v_old := NULL;
+            v_resend := false;
         END LOOP;
         IF v_id IS NULL AND NOT v_asked THEN
             BEGIN
@@ -308,8 +343,6 @@ BEGIN
     UPDATE agent.chat_prompts
        SET message_id = (p->>'message_id')::bigint, sent_at = clock_timestamp(),
            payload = payload || jsonb_build_object('photo', COALESCE(p->>'photo', '') = 'true')
-                  -- die Text-Fassung nach „Als Text zeigen“ hat die Person verlangt, sie ist keine Wiederholung
-                  || CASE WHEN message_id IS NOT NULL AND NOT (payload->>'photo' = 'true' AND payload ? 'text_shown_at') THEN '{"reshown": true}'::jsonb ELSE '{}'::jsonb END
      WHERE id = NULLIF(p->>'prompt_id', '')::bigint AND NULLIF(p->>'message_id', '') IS NOT NULL
        AND (status = 'open' OR (status = 'queued' AND payload ? 'parked_at' AND message_id IS NULL))
     RETURNING id INTO v_id;

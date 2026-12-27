@@ -80,7 +80,7 @@ Geht deine Nachricht an den Assistenten — Text, Sprachnachricht, Foto oder Dok
 
 ## Eine Frage des Beraters darf warten
 
-Fragt dich ein Berater etwas auf einer Karte und du schreibst danach über etwas anderes, antwortet der Bot nur auf dein neues Thema. Die Karte bleibt weiter oben stehen, und ihre Knöpfe gelten auch später noch. Willst du sie lieber mit Text beantworten, tippe auf der Karte auf den Knopf zum Ändern oder schreib dazu, worum es geht. Sprichst du wieder mit dem Berater, kommt die Karte einmal von selbst zurück nach unten. Danach drängt sie sich nicht mehr auf: Sie bleibt oben stehen, bis du sie beantwortest. Lässt du die Beratung länger liegen, erinnert dich der Bot noch höchstens zweimal daran.
+Fragt dich ein Berater etwas auf einer Karte und du schreibst danach über etwas anderes, antwortet der Bot nur auf dein neues Thema. Die Karte bleibt weiter oben stehen, und ihre Knöpfe gelten auch später noch. Willst du sie lieber mit Text beantworten, tippe auf der Karte auf den Knopf zum Ändern oder schreib dazu, worum es geht. Möchtest du beim Plan weitermachen, schreib einfach „weiter“: Dann schickt der Bot die Karte noch einmal nach unten. Von selbst hängt er sie nie an eine andere Antwort. Lässt du die Beratung länger liegen, erinnert er dich höchstens zweimal daran.
 
 ## Weitere Button-Arten
 

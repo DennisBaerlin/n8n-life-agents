@@ -268,7 +268,7 @@ BEGIN
     ELSIF v_key = 'back' THEN
         INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, plan_id, status, card, options, payload)
         SELECT c.chat_id, c.person_id, c.agent, c.kind, c.plan_id, 'queued', c.card, c.options,
-               c.payload - 'parked_at' - 'reshown' - 'photo' - 'text_shown_at' || jsonb_build_object('asked_from', v_id)
+               c.payload - 'parked_at' - 'photo' - 'text_shown_at' || jsonb_build_object('asked_from', v_id)
           FROM agent.chat_prompts c WHERE c.id = (v_row.payload->>'asked_from')::bigint;
         RETURN jsonb_build_object('ok', true, 'then', 'next');
     ELSIF v_key = 'discard_yes' THEN

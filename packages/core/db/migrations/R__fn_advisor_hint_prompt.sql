@@ -20,6 +20,7 @@
 --     hints_fn; Anlegen und Auffrischen bauen damit dasselbe.
 --   Familie: core.fn_advisor_hint_refresh(prompt_id, mode) -> boolean: vor jedem Zeigen einer schon angelegten Hinweis-Zeile
 --     (core.fn_next_chat_prompt) und vor jedem Tipp (core.fn_answer_chat_prompt). mode show = Senden, nur im laufenden Plan-Gespraech;
+--     check = der Bot hat etwas anderes beantwortet, wie show, aber die Karte im Chat bleibt, wie sie ist;
 --     text = „Als Text zeigen“, auch danach; tap = Tipp, auch danach, schreibt nur payload: Karte und Knoepfe der Zeile bleiben
 --     die der Nachricht im Chat (zweiter Tipp nach save_failed, Neuzeichnen der alten Nachricht).
 --     true = zeigen, die Zeile traegt die heutigen Werte (photo, text_shown_at bleiben);
@@ -89,7 +90,7 @@ BEGIN
      WHERE a.domain = v_domain AND COALESCE(cs.scope, 'household') = 'household'
        AND agent.fn_check_write_permission(COALESCE(cs.write_permission, 'owner_only'), v_row.chat_id, NULL) IS NULL;
     -- active: gerade veroeffentlicht, das Gespraech laeuft noch und die Warnung ist unbeantwortet
-    IF v_fn IS NOT NULL AND (p_mode <> 'show' OR EXISTS (
+    IF v_fn IS NOT NULL AND (p_mode NOT IN ('show', 'check') OR EXISTS (
            SELECT 1 FROM agent.advisor_plans ap WHERE ap.id = v_row.plan_id AND ap.status IN ('draft', 'active')
               AND ap.updated_at > core.fn_advisor_hot_since())) THEN
         BEGIN
@@ -110,8 +111,8 @@ BEGIN
          WHERE id = p_prompt_id;
         RETURN false;
     END IF;
-    UPDATE agent.chat_prompts SET card = CASE WHEN p_mode = 'tap' THEN card ELSE v_new->'card' END,
-           options = CASE WHEN p_mode = 'tap' THEN options ELSE v_new->'options' END,
+    UPDATE agent.chat_prompts SET card = CASE WHEN p_mode IN ('tap', 'check') THEN card ELSE v_new->'card' END,
+           options = CASE WHEN p_mode IN ('tap', 'check') THEN options ELSE v_new->'options' END,
            payload = payload || (v_new->'payload')
      WHERE id = p_prompt_id;
     RETURN true;

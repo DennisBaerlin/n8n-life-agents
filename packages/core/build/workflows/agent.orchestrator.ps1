@@ -555,7 +555,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     $nRollout['executeOnce'] = $true
     $nRollout['onError'] = 'continueRegularOutput'
     # Offene Frage (agent.chat_prompts): vor der Geführten Abfolge, damit je Lauf hoechstens eine Karte kommt. replied = dieser Lauf
-    # hat Text oder still eine Liste geschickt (dann kommt eine schon offene Karte ihres Agenten erneut); Knopf-Arme und Befehle zaehlen
+    # hat Text oder still eine Liste geschickt (dann kommt nur eine Karte, die er angelegt hat; schweigt der Berater, kommt seine wartende); Knopf-Arme und Befehle zaehlen
     # als geantwortet. Fehlt die Karte nach einer leeren Berater-Antwort (await_prompt), kommt der feste Hinweis: nie Stille.
     $chatAnyJs = "String(((`$('Trigger normalize').first().json.message || (`$('Trigger normalize').first().json.callback_query || {}).message || {}).chat || {}).id || '')"
     # Antwort-Knoepfe (Relay final choice): der Text des Beraters geht hier mit den Knoepfen raus, keine weitere Karte in diesem Lauf.
@@ -569,7 +569,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         send_next       = "={{ String(!($RF.choice)) }}"
         note_text       = ''
         choice_json     = "={{ $RF.choice ? JSON.stringify($RF.choice) : '' }}"
-        # Agent, der diesen Lauf beantwortet hat (core.fn_next_chat_prompt gibt einen pausierten Stapel nur nach einem Lauf desselben Beraters frei).
+        # Agent, der diesen Lauf beantwortet hat (core.fn_next_chat_prompt holt nur dessen wartende Frage).
         agent           = "={{ (() => { const R = `$('Dispatch callback').isExecuted ? (`$('Dispatch callback').first().json.result || {}) : {}; if (`$('Relay compose').isExecuted) return String(`$('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String($planAgentJs[String(R.domain || '')] || '') : ''; })() }}"
         # Endet die Antwort mit einer Rueckfrage, kommt keine zweite Frage darunter.
         asked           = "={{ String(`$('Relay compose').isExecuted && (`$('Relay compose').first().json.open === true || /[?？]\s*`$/.test(String(`$('Relay compose').first().json.body || '')))) }}"
@@ -683,7 +683,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $promptNodes = @()
     $promptConns = [ordered]@{}
     $nPromptRoute = Build-If 'Prompt route?' @(-180, 1960) `
-        "={{ String($CQ.data || '').startsWith('q:') }}" 'true' 'equals' 'boolean'
+        "={{ String($CQ.data || '').startsWith('q:') || (String($CQ.data || '').startsWith('plan:') && $RQ.then === 'next') }}" 'true' 'equals' 'boolean'
     $nPromptCard = Build-CallWorkflow 'Prompt card' @(40, 1960) (Resolve-Id 'core.sub_send_chat_prompt') 'core.sub_send_chat_prompt' ([ordered]@{
         chat_id         = "={{ String(($CQ.message || {}).chat.id) }}"
         replied         = 'false'
@@ -751,7 +751,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         ('Karten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). ' +
          'Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf, bei then text dieselbe Frage ohne Bild (Als Text zeigen). Prompt rollout?: hat der Tipp einen Plan in Kraft gesetzt (rollout) und kam keine weitere Frage, folgt gleich die Geführte Abfolge. ' +
          'Bei then continue danach Prompt agent? -> Run prompt <domain> bzw. <domain> entry (Berater oder sein Eintrags-Agent aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt (nach einer Rückfrage des Eintrags-Agenten ohne neue Karte: die getippte Antwort gehört ihm). ' +
-         'Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine offene Karte kommt nach einer Antwort ihres eigenen Agenten erneut nach unten, sonst bleibt sie geparkt stehen und ihr Tipp gilt weiter; ein Hinweis nur mit heutigen Werten und nur, solange er gilt und das Plan-Gespräch läuft (core.fn_advisor_hint_refresh).') 360 500
+         'Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine offene Karte kommt nie unter eine Antwort: sie bleibt oben stehen, ihr Tipp gilt weiter. Neu kommt sie mit [Weiter] oder dem Plan-Knopf (then next, ohne Modell-Lauf) und mit „weiter“ (der Berater schweigt); ein Hinweis nur mit heutigen Werten und nur, solange er gilt und das Plan-Gespräch läuft (core.fn_advisor_hint_refresh).') 360 500
 
     # === CONFIG-LOAD (nach dem Gate) ===========================================================
     $nLoadCfg = Build-CallWorkflow 'Load core.config' @(-1168, -160) $ID_LOAD_CFG 'core.sub_load_config' (@{})

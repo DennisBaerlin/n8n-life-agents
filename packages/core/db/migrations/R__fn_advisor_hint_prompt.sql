@@ -1,6 +1,7 @@
 -- ============================================================
--- core.fn_advisor_hint_prompt(p_chat_id) — ein brennender Kontohinweis als offene Frage der Art hint (WRITE)
---   Gerufen von core.fn_next_chat_prompt, wenn im Chat nichts offen ist und nichts wartet. Nur waehrend eines laufenden
+-- core.fn_advisor_hint_prompt(p_chat_id, p_agent) — ein brennender Kontohinweis als offene Frage der Art hint (WRITE)
+--   Gerufen von core.fn_next_chat_prompt, wenn im Chat nichts offen ist und nichts wartet. Nur fuer die Domaene des Beraters p_agent,
+--   mit dem die Person gerade spricht (ein frischer Entwurf allein heisst nicht, dass es gerade um ihn geht), und nur waehrend eines laufenden
 --   Plan-Gespraechs (Haushalts-Entwurf einer Domaene mit core.advisors.hints_fn, Paket aktiv, frisch bearbeitet
 --   laut core.fn_advisor_hot_since wie der Interview-Pin; ein pausierter Entwurf bringt in fremden Gespraechen keine Karte) und nur fuer den, der den Plan
 --   schreiben darf (agent.fn_check_write_permission der plan_context-Regel). Je Domaene: Hinweise aus der hints_fn
@@ -19,6 +20,7 @@
 --     hints_fn; Anlegen und Auffrischen bauen damit dasselbe.
 --   Familie: core.fn_advisor_hint_refresh(prompt_id, mode) -> boolean: vor jedem Zeigen einer schon angelegten Hinweis-Zeile
 --     (core.fn_next_chat_prompt) und vor jedem Tipp (core.fn_answer_chat_prompt). mode show = Senden, nur im laufenden Plan-Gespraech;
+--     check = der Bot hat etwas anderes beantwortet, wie show, aber die Karte im Chat bleibt, wie sie ist;
 --     text = „Als Text zeigen“, auch danach; tap = Tipp, auch danach, schreibt nur payload: Karte und Knoepfe der Zeile bleiben
 --     die der Nachricht im Chat (zweiter Tipp nach save_failed, Neuzeichnen der alten Nachricht).
 --     true = zeigen, die Zeile traegt die heutigen Werte (photo, text_shown_at bleiben);
@@ -88,7 +90,7 @@ BEGIN
      WHERE a.domain = v_domain AND COALESCE(cs.scope, 'household') = 'household'
        AND agent.fn_check_write_permission(COALESCE(cs.write_permission, 'owner_only'), v_row.chat_id, NULL) IS NULL;
     -- active: gerade veroeffentlicht, das Gespraech laeuft noch und die Warnung ist unbeantwortet
-    IF v_fn IS NOT NULL AND (p_mode <> 'show' OR EXISTS (
+    IF v_fn IS NOT NULL AND (p_mode NOT IN ('show', 'check') OR EXISTS (
            SELECT 1 FROM agent.advisor_plans ap WHERE ap.id = v_row.plan_id AND ap.status IN ('draft', 'active')
               AND ap.updated_at > core.fn_advisor_hot_since())) THEN
         BEGIN
@@ -109,8 +111,8 @@ BEGIN
          WHERE id = p_prompt_id;
         RETURN false;
     END IF;
-    UPDATE agent.chat_prompts SET card = CASE WHEN p_mode = 'tap' THEN card ELSE v_new->'card' END,
-           options = CASE WHEN p_mode = 'tap' THEN options ELSE v_new->'options' END,
+    UPDATE agent.chat_prompts SET card = CASE WHEN p_mode IN ('tap', 'check') THEN card ELSE v_new->'card' END,
+           options = CASE WHEN p_mode IN ('tap', 'check') THEN options ELSE v_new->'options' END,
            payload = payload || (v_new->'payload')
      WHERE id = p_prompt_id;
     RETURN true;
@@ -118,7 +120,8 @@ END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_advisor_hint_refresh(bigint, text) FROM public;
 
-CREATE OR REPLACE FUNCTION core.fn_advisor_hint_prompt(p_chat_id text)
+DROP FUNCTION IF EXISTS core.fn_advisor_hint_prompt(text);
+CREATE OR REPLACE FUNCTION core.fn_advisor_hint_prompt(p_chat_id text, p_agent text)
 RETURNS bigint
 LANGUAGE plpgsql VOLATILE
 SET search_path = pg_catalog, pg_temp
@@ -147,7 +150,7 @@ BEGIN
         SELECT a.domain, a.plan_context, a.hints_fn, a.advisor_agent
           FROM core.advisors a
           JOIN core.package_registry pr ON pr.package = a.package AND pr.status = 'active'
-         WHERE a.hints_fn IS NOT NULL AND a.advisor_agent IS NOT NULL
+         WHERE a.hints_fn IS NOT NULL AND a.advisor_agent = p_agent
          ORDER BY a.domain
     LOOP
         CONTINUE WHEN COALESCE((SELECT cs.scope FROM core.context_scopes cs WHERE cs.context_name = r.plan_context), 'household') <> 'household';
@@ -190,7 +193,7 @@ BEGIN
     RETURN NULL;
 END;
 $$;
-REVOKE ALL ON FUNCTION core.fn_advisor_hint_prompt(text) FROM public;
+REVOKE ALL ON FUNCTION core.fn_advisor_hint_prompt(text, text) FROM public;
 
 CREATE OR REPLACE FUNCTION core.fn_prompt_answer_hint(p jsonb)
 RETURNS jsonb

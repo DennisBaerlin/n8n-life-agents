@@ -45,7 +45,7 @@ $ok600 = ('x' * 599) + '.'
 Expect 'L2 zu lang' (Measure-BotOutput -Outputs @((Msg $long))) @('L2')
 Expect 'L2 genau 600 Zeichen' (Measure-BotOutput -Outputs @((Msg $ok600))) @()
 Expect 'L2 Datenzeilen zaehlen nicht mit' (Measure-BotOutput -Outputs @((Msg ("Deine Konten:`n" + (("• Konto Beispiel mit einem langen Namen: 100,00 EUR`n") * 20))))) @()
-Expect 'L2 lange Karte ist erlaubt' (Measure-BotOutput -Outputs @((Msg $long @('Ja', 'Nein') -Card))) @()
+Expect 'L2 gilt nicht fuer Karten (ihre Grenze ist L4)' (Measure-BotOutput -Outputs @((Msg $long @('Ja', 'Nein') -Card))) @()
 $card = Msg 'Dauerauftrag ändern – bitte prüfen:' @('Bestätigen', 'Abbrechen') -Card
 Expect 'L2 drei Aussagesaetze nach einer Karte' (Measure-BotOutput -Outputs @($card, (Msg 'Ist gebucht. Vom Konto gehen 50 EUR im Monat ab. Das Geld reicht bis März.'))) @('L2')
 Expect 'L2 Gespeichertes, ein Hinweis und eine Frage nach einer Karte' (Measure-BotOutput -Outputs @($card, (Msg 'Ist gebucht. Vom Konto gehen 50 EUR im Monat ab, das Geld reicht bis März. Woher kommt der Rest?'))) @()
@@ -95,6 +95,23 @@ $entry = Msg "Dauerauftrag ändern – bitte prüfen:`nName: Beispielmiete`nBetr
 Expect 'L9 angenommene Karte kommt wieder' (Measure-BotOutput -Outputs @($entry) -UserInput 'weiter' -History @((Prior 'los' @($entry) 'angenommen'))) @('L9')
 Expect 'L9 abgelehnte Karte darf wiederkommen' (Measure-BotOutput -Outputs @($entry) -UserInput 'doch' -History @((Prior 'los' @($entry) 'abgelehnt'))) @()
 Expect 'L9 dieselbe Karte zweimal in einer Runde' (Measure-BotOutput -Outputs @($entry, $entry)) @('L9')
+
+# --- L4: eine Karte passt auf einen Handy-Bildschirm (Datenzeilen zaehlen mit, Aufklappbares nicht) ---
+$rows = "• Abbuchung Beispielladen: 24,90 EUR`n" * 30
+Expect 'L4 Karte laenger als ein Bildschirm' (Measure-BotOutput -Outputs @((Msg "Kontostand eintragen?`n$rows" @('Ja', 'Nein') -Card))) @('L4')
+Expect 'L4 dieselben Zeilen aufgeklappt sind erlaubt' (Measure-BotOutput -Outputs @((Msg "Kontostand eintragen?`n<blockquote expandable><b>Einzelheiten</b>`n$rows</blockquote>" @('Ja', 'Nein') -Card))) @()
+$askPrompt = Msg "Teil eins deines Plans`n$rows" @('Passt so', 'Anders')
+$askPrompt.buttons | ForEach-Object { $_.target = 'cb:q:7:accept' }
+Expect 'L4 gilt auch fuer eine offene Frage' (Measure-BotOutput -Outputs @($askPrompt)) @('L4')
+Expect 'L4 eine erbetene Liste ist keine Karte' (Measure-BotOutput -Outputs @((Msg "Deine Buchungen:`n$rows" @('Mehr')))) @()
+
+# --- L5: eine Karte ist ein Bild ---
+$pic = Msg '' @() -Method 'sendPhoto'
+$picCard = Msg 'Kontostand eintragen?' @('Ja', 'Nein') -Card -Method 'sendPhoto'
+Expect 'L5 Karte aus drei Bildern' (Measure-BotOutput -Outputs @($pic, $pic, $picCard)) @('L5')
+Expect 'L5 Karte mit einem Bild' (Measure-BotOutput -Outputs @($picCard)) @()
+Expect 'L5 zwei Karten nacheinander, je ein Bild' (Measure-BotOutput -Outputs @($picCard, (Msg 'Dauerauftrag eintragen?' @('Ja', 'Nein') -Card -Method 'sendPhoto'))) @()
+Expect 'L5 Bilder einer Liste sind keine Karte' (Measure-BotOutput -Outputs @($pic, $pic, (Msg 'Deine Konten' @('Als Text zeigen') -Method 'sendPhoto'))) @()
 
 # --- L12: keine Merkarbeit ---
 $l12 = @(

@@ -12,7 +12,7 @@ function Build-CronAdvisorReview {
     # kollabieren). household-Domains -> person_id NULL (NULLS FIRST = stabile Reihenfolge). jsonb als ::text
     # (n8n-Pg-Node-Quirk, Muster Monitor-Cron). Textkatalog: Texte (Owner-Sprache, alle tpl-Keys der Digests).
     $cte = Get-AdvisorFanoutCte
-    $keys = Get-UiKeysSql ($script:AdvisorChromeKeys + $script:UiRenderKeys)
+    $keys = Get-UiKeysSql ($script:AdvisorReportChromeKeys + $script:UiRenderKeys)
     $evalSql = @"
 =WITH $cte,
 ev AS MATERIALIZED (
@@ -36,7 +36,7 @@ FROM agg;
 const digests = JSON.parse($input.first().json.digests || '[]');
 const ui = JSON.parse($input.first().json.ui || '{}');
 const U = uiRender(ui);
-'@ + (Get-AdvisorChromeJs) + @'
+'@ + (Get-AdvisorChromeJs -Suffix '_report') + @'
 // lines = Struktur der Paket-Review-fn (Textkatalog Phase C); text nur noch Rueckfall fuer aeltere Pakete
 const parts = (Array.isArray(digests) ? digests : [])
   .map(d => { const b = (d && Array.isArray(d.lines)) ? U.lines(d.lines).trim() : (d && d.text ? String(d.text).trim() : '');

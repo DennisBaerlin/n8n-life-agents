@@ -337,6 +337,7 @@ BEGIN
   ('finance_rw', 'finance.fn_reconcile_accounts_preview'),
   ('finance_rw', 'finance.fn_reconcile_blocker'),
   ('finance_rw', 'finance.fn_reconcile_open_due'),
+  ('finance_rw', 'finance.fn_reconcile_open_due_names'),
   ('finance_rw', 'finance.fn_record_networth_snapshot'),
   ('finance_rw', 'finance.fn_recurring_current'),
   ('finance_rw', 'finance.fn_recurring_lineage'),

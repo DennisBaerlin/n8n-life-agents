@@ -54,7 +54,7 @@ function Build-BookSavingsGoalTransfer {
         (New-HitlLine 'finance.label.to'                    "$E.to_account_label")
         (New-HitlLine 'core.label.date'                     "$E.transaction_date" -Kind date -If "!$re")   # DB-Default heute (Probelauf); reassign ohne Buchung
         (New-HitlLine 'finance.label.purpose'               "$S.purpose" -If "$S.purpose")
-        (New-HitlLine 'finance.label.depot_shortfall'       "$D.shortfall" -Kind money -EurByModel -If "($D.shortfall > 0)")   # Depot-Deckung = EUR-Marktwert
+        (New-HitlNote -Key 'finance.note.depot_shortfall' -If "($D.shortfall > 0)" -Params @{ amount = "{ kind: 'money', value: $D.shortfall, currency: 'EUR' }" })   # Depot-Deckung = EUR-Marktwert
         (New-HitlNote -Key 'finance.note.reassign_no_money' -If $re)
         (New-HitlNote -Key 'finance.note.rate_continues' -If "$E.rate_pot_name" -Params @{ pot = "$E.rate_pot_label" })
     )

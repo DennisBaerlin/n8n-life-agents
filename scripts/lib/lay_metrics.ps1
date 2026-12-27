@@ -8,6 +8,9 @@
 #   L2  Gespraechstext hoechstens 600 Zeichen; nach einer Karte hoechstens zwei Aussagesaetze (was gespeichert ist plus
 #       hoechstens ein Hinweis; die eine Frage zaehlt L1), Spiegel von global_instructions.md *Replying after a write*.
 #   L3  eine Wahl steht als Knoepfe da, nie als nummerierte Wege mit Frage.
+#   L4  eine Karte (Bestaetigung oder offene Frage mit Knoepfen q:) zeigt hoechstens 900 Zeichen, etwa ein Handy-Bildschirm; hier
+#       zaehlen auch Datenzeilen, nur Aufklappbares nicht.
+#   L5  eine Bestaetigungs-Karte ist ein Bild: Bilder ohne Knoepfe direkt davor machen daraus eine Folge zum Durchlesen.
 #   L9  nichts doppelt: keine Nachricht, keine Zeile an zwei Stellen, keine Liste und keine angenommene Karte zweimal.
 #   L12 keine Merkarbeit (Muster-Liste je Sprache).
 # Datenzeilen (Zeilenanfang "• ") zaehlen bei L2 nicht mit (wie im Karten-Test von locale_lint). Zitate in Anfuehrungszeichen
@@ -17,6 +20,7 @@
 . (Join-Path $PSScriptRoot 'choices_marker.ps1')
 
 $script:LayMaxChars    = 600
+$script:LayMaxCardChars = 900
 $script:LayMinSameText = 20    # kuerzere Wiederholungen ("Alles klar.") sind kein Fund
 $script:LayMinSameLine = 40
 $script:LayMinSameList = 80
@@ -142,6 +146,29 @@ function Get-LayMessageFindings([string]$Text, [int]$Buttons, [switch]$Conversat
     if ($hit) { New-LayFinding 'L12' "Merkarbeit fuer die Person: '$hit'" $Text }
 }
 
+# Karte im Sinn von L4: die Person soll entscheiden, nicht nur lesen (Listen mit „Mehr“ oder „Als Text zeigen“ sind keine).
+function Test-LayDecision($Output) {
+    return [bool]$Output.card -or [bool]@($Output.buttons | Where-Object { "$($_.target)" -match '^cb:q:' }).Count
+}
+
+# Was ohne Aufklappen zu sehen ist, ohne Formatierung.
+function Get-LayVisibleText([string]$Text) {
+    $t = [regex]::Replace("$Text", '(?s)<blockquote expandable>.*?</blockquote>', '')
+    return [regex]::Replace($t, '</?(?:b|i|u|s|code|blockquote|tg-spoiler)>', '').Trim()
+}
+
+function Get-LayCardFindings($Sent) {
+    $lead = 0
+    foreach ($o in $Sent) {
+        if (Test-LayDecision $o) {
+            $len = (Get-LayVisibleText $o.text).Length
+            if ($len -gt $script:LayMaxCardChars) { New-LayFinding 'L4' "$len Zeichen auf einer Karte (hoechstens $($script:LayMaxCardChars))" $o.text }
+        }
+        if ($o.card -and $lead -gt 0) { New-LayFinding 'L5' "Karte aus $($lead + 1) Bildern (eine Karte ist ein Bild)" $o.text }
+        $lead = if ("$($o.method)" -eq 'sendPhoto' -and @($o.buttons | Where-Object { $_ }).Count -eq 0) { $lead + 1 } else { 0 }
+    }
+}
+
 # Zeilen, die als Hinweis an zwei Stellen zaehlen (Datenzeilen duerfen sich wiederholen: gleiche Betraege, gleiche Namen).
 function Get-LayHintLines([string]$Text) {
     return @("$(Get-LayProse $Text)" -split "`n" | ForEach-Object { Get-LayNormalized $_ } | Where-Object { $_.Length -ge $script:LayMinSameLine } | Select-Object -Unique)
@@ -207,6 +234,8 @@ function Measure-BotOutput {
             if ($n -gt 2) { New-LayFinding 'L2' "$n Aussagesaetze nach einer Karte (hoechstens zwei: Gespeichertes plus ein Hinweis)" $text }
         }
     }
+    # Bilder tragen oft keine Unterschrift, zaehlen hier aber mit
+    Get-LayCardFindings @($all | Where-Object { $script:LaySendMethods -contains "$($_.method)" })
     Get-LayRoundDuplicates $sent
     Get-LayHistoryDuplicates $sent $UserInput $History
 }

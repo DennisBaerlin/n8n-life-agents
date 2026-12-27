@@ -28,6 +28,7 @@ Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku
 22. **Der erste Satz trägt die Botschaft.** Jede Nachricht sagt im ersten Satz, was passiert und was es für den Nutzer heißt. Das gilt besonders für ungefragte Nachrichten (Erinnerungen, Hinweise, Wächter), denn dort weiß niemand, worum es geht. Namen, Zahlenreihen, Kästchen und Symbole kommen danach. Eine Liste, nach der jemand gefragt hat, beginnt mit ihrer Kopfzeile (Regel 21).
     - Schlecht: „🏋️ Beispielfit“, darunter „29,90 € → 34,90 €“. Wer das liest, weiß nicht, ob etwas passiert ist oder ob er etwas tun muss.
     - Gut: „Dein Fitnessstudio Beispielfit wird laut Anbieter ab März teurer: Du zahlst dann 5 € mehr im Monat. 🏋️ Ab März 34,90 € statt 29,90 €.“
+23. **Von selbst melden: im richtigen Moment, kurz, nichts doppelt.** Was der Nutzer nicht angestoßen hat, hängt nie an einer Antwort oder Rückfrage zu einem anderen Thema. Ausnahmen: die geführte Abfolge nach dem Veröffentlichen eines Plans, der Vorschlag zum nächsten Schritt in seinen Grenzen (`next_step`) und eine Paket-Meldung, die hinter einer offenen Frage gewartet hat. Eine offene Plan-Frage ist keine. Ein neuer Text dafür hat höchstens drei kurze Sätze und eine Haupt-Handlung („Als Text zeigen“ und Abschalten zählen nicht, Listen sind ausgenommen). Schon Bestätigtes wird nur erneut gefragt, wenn eine Frist zum Nachprüfen abgelaufen ist oder die Lage sich geändert hat. Menge: `docs/reference/core.md` *Tagesbudget ungefragter Nachrichten*; Uhrzeit: Erinnerungs-Fenster in `docs/package-contract.md`.
 
 ## Sprache
 
@@ -78,7 +79,7 @@ Listen im Chat als fertig gemaltes Bild (Bild-Maler `provisioning/card_renderer`
 
 ## Prüfen
 
-Was mechanisch geht, prüft der Commit (`ui_token_lint`, `locale_lint`, `contract_lint`). Was gelesen werden muss, prüft der frische Prüfer in `/check`. Sie meldet nur; die Entscheidung bleibt beim Owner. Ändert ein Push Nutzer-Texte (Textkatalog, Karten-Vorlagen), sperrt ihn die Prüfung vor dem Push ohne Laien-Prüfstempel (`scripts/ui_text_review_stamp.ps1`).
+Was mechanisch geht, prüft der Commit (`ui_token_lint`, `locale_lint`, `contract_lint`). Was gelesen werden muss, prüft der frische Prüfer in `/check`. Sie meldet nur; die Entscheidung bleibt beim Owner. Ändert ein Push Nutzer-Texte (Textkatalog, Karten-Vorlagen), sperrt ihn die Prüfung vor dem Push ohne Laien-Prüfstempel (`scripts/ui_text_review_stamp.ps1`). Gelesen werden ganze Nachrichten: Einzelne Textschnipsel zeigen nicht, was auf einer Karte zusammenkommt.
 
 ## Bei uns anders
 

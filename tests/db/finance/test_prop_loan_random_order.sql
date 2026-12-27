@@ -142,7 +142,7 @@ DECLARE
     v_t date := core.fn_today(); v_first int; v_new int; v_cnt jsonb := '{}'; v_kind text;
     v_due date; v_rec date; v_again led%ROWTYPE; v_max numeric; v_tx int;
 BEGIN
-    PERFORM setseed(0.4711);
+    PERFORM setseed(0.22);
     FOR v_run IN 1..82 LOOP
         TRUNCATE led, lo, skp; v_rec := v_t - 6;
         v_giro := (finance.fn_create_account(jsonb_build_object('name', '__prop_lro_giro' || v_run || '__', 'account_type', 'cash'))->>'account_id')::int;
@@ -158,12 +158,13 @@ BEGIN
             -- ab Lauf 67 beginnt es mit Abgleich, Sondertilgung (abwechselnd ohne und mit genannter Tilgung), Umschuldung, Ruecknahme: mal zu Recht abgelehnt, mal nicht
             v_dice := CASE WHEN v_run > 66 AND v_step <= 4 THEN (ARRAY[0.9, 0.3 + 0.1 * (v_run % 2), 0.56, 0.82])[v_step] WHEN v_run <= 16 THEN random() ELSE (ARRAY[0.1, 0.3, 0.4, 0.45, 0.5, 0.52, 0.6, 0.75, 0.82, 0.9])[1 + floor(random() * 10)::int] END;
             v_again := NULL;
-            SELECT lo.*, l.recurring_payment_id AS rp, l.name, pg_temp.debt(lo.loan) AS debt INTO c FROM lo JOIN finance.loans l ON l.id = lo.loan
-             WHERE pg_temp.debt(lo.loan) > 0 ORDER BY random() LIMIT 1;
+            -- gezogen wird immer aus sortierten Zeilen: sonst haengt die feste Zufallsfolge an der Lesereihenfolge (Tabellen-Statistik)
+            SELECT * INTO c FROM (SELECT lo.*, l.recurring_payment_id AS rp, l.name, pg_temp.debt(lo.loan) AS debt FROM lo JOIN finance.loans l ON l.id = lo.loan
+             WHERE pg_temp.debt(lo.loan) > 0 ORDER BY lo.loan) s ORDER BY random() LIMIT 1;
             v_kind := CASE WHEN v_dice > 0.88 AND v_rec < v_t - 1 THEN 'check' WHEN v_dice > 0.79 AND v_rec > v_t - 6 THEN 'uncheck' WHEN c.loan IS NULL OR v_dice > 0.7 THEN 'void' WHEN v_dice < 0.25 THEN 'rate'
                            WHEN v_dice < 0.36 THEN 'extra' WHEN v_dice < 0.54 THEN 'auto' WHEN v_dice < 0.59 THEN 'refi' WHEN v_dice < 0.62 THEN 'payoff' ELSE 'again' END;
             IF v_kind = 'again' THEN   -- eine Zahlung stornieren und gleich noch einmal buchen
-                SELECT * INTO v_again FROM led WHERE kind IN ('rate', 'extra') AND pg_temp.debt(loan) > 0 AND named IS NULL ORDER BY random() LIMIT 1;
+                SELECT * INTO v_again FROM (SELECT * FROM led WHERE kind IN ('rate', 'extra') AND pg_temp.debt(loan) > 0 AND named IS NULL ORDER BY tx) s ORDER BY random() LIMIT 1;
                 CONTINUE WHEN NOT FOUND;
                 v_log := v_log || ' again ' || v_again.kind || ' K' || v_again.loan;
                 CONTINUE WHEN NOT pg_temp.undo(v_again.tx, v_log);
@@ -174,9 +175,9 @@ BEGIN
                 v_kind := CASE v_again.kind WHEN 'rate' THEN 'rate' ELSE 'auto' END;
             END IF;
             IF v_kind = 'rate' THEN
-                SELECT * INTO d FROM finance.fn_recurring_due_open(v_t - 89, v_t + 95) o
+                SELECT * INTO d FROM (SELECT * FROM finance.fn_recurring_due_open(v_t - 89, v_t + 95) o
                  WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(c.rp))
-                   AND (v_again.tx IS NULL OR o.due_date = v_again.due) ORDER BY random() LIMIT 1;
+                   AND (v_again.tx IS NULL OR o.due_date = v_again.due) ORDER BY o.due_date, o.recurring_payment_id) s ORDER BY random() LIMIT 1;
                 CONTINUE WHEN NOT FOUND;
                 r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', d.recurring_payment_id, 'due_date', d.due_date, 'transaction_date', v_t));
                 v_log := v_log || ' rate ' || d.due_date || ' K' || c.loan;
@@ -229,7 +230,7 @@ BEGIN
                 IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL Abloesung: % | %', r, v_log; END IF;
                 INSERT INTO led VALUES ((r->>'settlement_tx_id')::int, c.loan, 'payoff', c.debt, c.debt, NULL, NULL);
             ELSE
-                SELECT * INTO d FROM led ORDER BY random() LIMIT 1;
+                SELECT * INTO d FROM (SELECT * FROM led ORDER BY tx) s ORDER BY random() LIMIT 1;
                 CONTINUE WHEN NOT FOUND;
                 v_log := v_log || ' void ' || d.kind || ' K' || d.loan;
                 PERFORM pg_temp.undo(d.tx, v_log);
@@ -264,7 +265,7 @@ BEGIN
         v_log := v_log || ' | zurueck:';
         WHILE EXISTS (SELECT 1 FROM led) OR EXISTS (SELECT 1 FROM skp) LOOP
             v_step := (SELECT count(*) FROM led) + (SELECT count(*) FROM skp);
-            FOR d IN SELECT * FROM led ORDER BY random() LOOP
+            FOR d IN SELECT * FROM (SELECT * FROM led ORDER BY tx) s ORDER BY random() LOOP
                 v_log := v_log || ' ' || d.kind || ' K' || d.loan;
                 IF pg_temp.undo(d.tx, v_log) THEN PERFORM pg_temp.verify(v_giro, v_worth0, v_log, v_run <= 16); END IF;
             END LOOP;

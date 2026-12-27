@@ -144,6 +144,11 @@ BEGIN
   v_res := pg_temp.tap(v_pid, 'take', '7701');
   IF v_res->>'reason' <> 'gone' OR (SELECT status FROM agent.chat_prompts WHERE id = v_pid) <> 'superseded' THEN
     RAISE EXCEPTION 'FAIL [8 beendet]: % / %', v_res, (SELECT status FROM agent.chat_prompts WHERE id = v_pid); END IF;
+  -- ebenso, wenn sie fuer eine andere Karte zurueckgetreten war (queued, weiter tippbar): sonst kaeme sie noch einmal
+  UPDATE agent.chat_prompts SET status = 'queued', decided_at = NULL, payload = payload || jsonb_build_object('parked_at', now()) WHERE id = v_pid;
+  v_res := pg_temp.tap(v_pid, 'take', '7701');
+  IF v_res->>'reason' <> 'gone' OR (SELECT status FROM agent.chat_prompts WHERE id = v_pid) <> 'superseded' THEN
+    RAISE EXCEPTION 'FAIL [8 zurueckgetreten]: % / %', v_res, (SELECT status FROM agent.chat_prompts WHERE id = v_pid); END IF;
   RAISE NOTICE 'PASS fn_prompt_answer_price_up [wrong, zweiter Tipp, take, schon angepasst, Mitglied eigen/ohne Vornamen/fremd, Versicherung, beantwortet, beendet]';
 END $$;
 ROLLBACK;

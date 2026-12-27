@@ -32,7 +32,7 @@ Statt jedes Konto einzeln zu diktieren, kann Erika ein Foto oder PDF schicken, e
 ```
 Erika: [sendet Foto "Depotauszug_Oktober.pdf"]
 
-Bot: (Bild) Import
+Bot: (Bild) Diese Einträge übernehmen
 
      • Einträge: 2
 
@@ -45,7 +45,7 @@ Bot: (Bild) Import
      • Kurs: 98,10 €
      • Order-Gebühr: 0,00 €
      • Anlageklasse: —
-     • Buchung: Bestandsübernahme (keine Abbuchung, Verrechnungskonto unverändert)
+     • Buchung: Schon vorhanden, nur eintragen (es wird nichts abgebucht)
      • Datum: 22.10.2026
 
      Depot-Position: …
@@ -56,7 +56,7 @@ Bot: (Bild) Import
 
 Erika: [tippt ✏️ Anpassen] Bei VWCE sind es 44 Stück, nicht 42
 
-Bot: Neue Karte: (Bild) Import … mit 44 Stück
+Bot: Neue Karte: (Bild) Diese Einträge übernehmen … mit 44 Stück
 
 Erika: [tippt ✅ Buchen]
 
@@ -97,11 +97,11 @@ Danach kommt die Karte. Das Depot ordnet der Bot über die gedruckte Depotnummer
 **Cash-Stand der Übersicht.** Druckt die Übersicht auch das Guthaben des Verrechnungskontos („Cash … zum 23.10.“), wird es nicht als neues Konto angelegt. Nach der Import-Karte kommt eine zweite Karte, die den Saldo dieses Kontos zum gedruckten Datum abgleicht:
 
 ```
-Bot: (Bild) Kontoabgleich buchen
+Bot: (Bild) Kontostand bestätigen
      • Konto: Cashkonto Mia
-     • Saldo laut System: 2.921,43 €
+     • Bisher hier gespeichert: 2.921,43 €
      • Bestätigter Saldo: 2.871,43 €
-     • Differenz: −50,00 € (Korrekturbuchung wird angelegt)
+     • Unterschied: −50,00 € (ich passe meinen Stand an)
      • Datum: 23.10.2026
      [✅ Buchen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
@@ -152,7 +152,7 @@ Bot: (Bild) Monats-Check Girokonto
      • Zeitraum: 01.10.–31.10.2026
      • Anfang: 1.250,00 € · Ende: 1.410,00 €
      Abgehakt: Gehalt +2.800,00 € · Miete -950,00 € · Strom -92,00 € (Plan 85,00 €)
-     Nicht im Auszug: Fitnessstudio -29,00 € (wird übersprungen)
+     Nicht im Auszug: Fitnessstudio -29,00 € (trage ich nicht ein)
      Alltagsausgaben: -1.598,00 €
      [✅ Buchen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
@@ -207,20 +207,19 @@ Bot: Verstanden: Ölpreis in Euro pro Barrel, Alarm bei
      Unterschreiten von 60,00 €, Prüfung einmal täglich.
      Aktueller Testwert: 64,00 €.
      (Bild) Neue Überwachung anlegen
-     • Label: Ölpreis-Alarm
-     • Bedingung: unter 60,00 €
+     • Name: Ölpreis-Alarm
+     • Bedingung: Wert höchstens 60 €
      • Prüfrhythmus: täglich
      [✅ Anlegen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
 
 Max: [tippt ✅ Anlegen]
 
-Bot: Trigger "Ölpreis-Alarm" ist scharf. Nächste Prüfung: morgen.
+Bot: Ich passe jetzt auf den Ölpreis auf und schaue morgen das erste Mal nach.
 
 — einige Wochen später —
 
-Bot: 🔔 Ölpreis-Alarm ausgelöst: 58,70 € (Schwelle 60,00 €
-     unterschritten).
+Bot: • Ölpreis-Alarm: 58,7 €. Du wolltest Bescheid bei höchstens 60.
 
 Max: Lohnt sich jetzt ein Kauf?
 
@@ -298,7 +297,7 @@ Erika: Stimmt. Trag schon mal ein: Mein Testament liegt notariell
        vor, im Zentralen Testamentsregister eingetragen, im Ordner
        „Vorsorge" im Arbeitszimmer.
 
-Bot: (Bild) Vorsorge-Dokument anlegen
+Bot: (Bild) Vorsorge-Dokument eintragen
      • Typ: Testament
      • Form: notariell
      • Register: Zentrales Testamentsregister (ZTR)

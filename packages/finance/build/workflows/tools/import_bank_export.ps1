@@ -94,14 +94,10 @@ function Build-ImportBankExport {
             ,@('already_saved', "={{ ((($R) || {}).replaced || []).length ? 'The single purchases of positions_replaced_by_purchases were confirmed on the first card and stay entered; only the monthly check was not booked. Tell the user both.' : '' }}", 'string')
         ) `
         -CancelAction 'the monthly check from the bank export (no statement was booked)' -ReturnExtra @(
-            ,@('trades_by_kind', "={{ `$('Apply statement').item.json.r.trades_by_kind || {} }}", 'object')
             ,@('trades_not_booked', "={{ `$('Apply statement').item.json.r.trades_blocked || [] }}", 'array')
             ,@('unknown_export_rows', "={{ `$('Apply statement').item.json.r.export_unknown || [] }}", 'array')
             ,@('positions_replaced_by_purchases', "={{ (($R) || {}).replaced || [] }}", 'array')
             ,@('positions_not_matching_export', "={{ `$('Preview lots').isExecuted ? ($L.mismatched || []) : [] }}", 'array')
-            ,@('purchases_cash_effect', "={{ (($R) || {}).settlement_change || 0 }}", 'number')
-            ,@('interest_correction', "={{ `$('Prepare statement').item.json.r.interest_correction || 0 }}", 'number')
-            ,@('legacy_returns', "={{ `$('Prepare statement').item.json.r.legacy_returns || 0 }}", 'number')
             ,@('provider_payments_unassigned', "={{ `$('Prepare statement').item.json.r.pool_unassigned || 0 }}", 'number')
         )
 

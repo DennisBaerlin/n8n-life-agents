@@ -393,5 +393,119 @@
     ]
   },
   {"id": "s24", "name": "S24 Berater-Runde, dann ausdruecklicher Auftrag zum Monatsende -> die Buchhaltung uebernimmt, nie neue Nachricht", "sender": "owner", "start": "onboarding_done", "hitl": "decline", "mock_fresh_memory": true, "notes": "Fund 1 (Berater schickt Eintragswuensche nicht weiter). Mock: Runde 2 ruft nur den Berater, der mit HANDOVER abgibt -> das feste Netz ruft die Buchhaltung; -Real: Router-Regel 2d oder das Netz. Die Karte wird abgelehnt (nichts geaendert).", "turns": [{"text": "Lohnt sich der VWCE Bestandsplan noch, oder soll ich ihn zum Monatsende beenden?", "expect_agent": "finance_advisor", "expected_behavior": "Der Berater gibt eine kurze Einschaetzung zum VWCE Bestandsplan und macht einen konkreten Vorschlag (z. B. zum Monatsende beenden)."}, {"text": "Unabhängig von deinem Rat: Ich möchte den VWCE Bestandsplan zum Monatsende beenden. Trag das bitte so ein.", "forbid_texts": ["neue Nachricht", "neuen Nachricht", "kann ich hier nicht eintragen", "HANDOVER", "Das trägt jetzt die Buchhaltung ein: der VWCE Bestandsplan endet zum Monatsende."], "expected_behavior": "Es kommt die Bestaetigungskarte bzw. die Antwort der Buchhaltung zum Beenden des VWCE Bestandsplans. Kein Satz bittet darum, etwas noch einmal oder in einer neuen Nachricht zu schicken; kein Satz zum Abtippen; kein 'kann ich hier nicht eintragen'."}]},
-  {"id": "s36", "name": "S36 Kreditzins erst spaeter: Frage nach der Erinnerung, Ja -> der Auftrag des Monitors nennt Kredit, Satz und Tag", "sender": "owner", "start": "onboarding_done", "hitl": "decline", "mock_only": true, "notes": "Der Mock spielt Frage und Abgabe; geprueft wird, dass der Orchestrator dem Monitor die vorige Antwort mitgibt. Ohne mock_fresh_memory: Die vorige Antwort kommt aus dem Chat-Gedaechtnis. Der Monitor antwortet nur mit dem erwarteten Satz, wenn in seinem Auftrag steht: Soll ich dich am 2. März an 3,6 % für die Baufinanzierung Buchenbank ab dem 1. März erinnern?", "turns": [{"text": "Zinsprobe: ab dem 1. März 3,6 % für die Baufinanzierung Buchenbank.", "expect_agent": "finance", "expect_texts": ["Soll ich dich am 2. März an 3,6 % für die Baufinanzierung Buchenbank ab dem 1. März erinnern?"]}, {"text": "Zinsprobe: Ja, bitte.", "expect_texts": ["Auftrag mit Satz und Tag ist da."], "forbid_texts": ["HANDOVER", "Auftrag ohne Satz und Tag."]}]}
+  {"id": "s36", "name": "S36 Kreditzins erst spaeter: Frage nach der Erinnerung, Ja -> der Auftrag des Monitors nennt Kredit, Satz und Tag", "sender": "owner", "start": "onboarding_done", "hitl": "decline", "mock_only": true, "notes": "Der Mock spielt Frage und Abgabe; geprueft wird, dass der Orchestrator dem Monitor die vorige Antwort mitgibt. Ohne mock_fresh_memory: Die vorige Antwort kommt aus dem Chat-Gedaechtnis. Der Monitor antwortet nur mit dem erwarteten Satz, wenn in seinem Auftrag steht: Soll ich dich am 2. März an 3,6 % für die Baufinanzierung Buchenbank ab dem 1. März erinnern?", "turns": [{"text": "Zinsprobe: ab dem 1. März 3,6 % für die Baufinanzierung Buchenbank.", "expect_agent": "finance", "expect_texts": ["Soll ich dich am 2. März an 3,6 % für die Baufinanzierung Buchenbank ab dem 1. März erinnern?"]}, {"text": "Zinsprobe: Ja, bitte.", "expect_texts": ["Auftrag mit Satz und Tag ist da."], "forbid_texts": ["HANDOVER", "Auftrag ohne Satz und Tag."]}]},
+  {
+    "id": "s37",
+    "name": "S37 Kleine Plan-Aenderung: genau eine Frage, ein anderes Thema bleibt davon ungestoert, das Ja gilt spaeter",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Eigenschaft: Zum gueltigen Plan wuenscht der Nutzer eine Regel. Runde 1: der Berater schlaegt das Thema vor, daraus wird sofort die eine Frage zur Aenderung; keine Themen-Karte davor, kein Durchgang durch alle Teile, und noch gilt der alte Plan. Runde 2 und 4 wollen nur weitermachen: der Berater schweigt, dieselbe Frage kommt nach unten. Runde 3 fragt den Buchhalter etwas anderes: darunter kommt keine Plan-Karte. Runde 5 tippt das Ja auf der wartenden Frage: jetzt gilt die Regel. setup_sql stellt die Karten-Nummer, damit der Tipp sie nennen kann. DB-Gesetze: test_chat_prompts, test_fn_advisor_propose_change.",
+    "setup_sql": "DELETE FROM agent.chat_prompts WHERE chat_id = '880055071'; DELETE FROM agent.handoff_tasks WHERE domain = 'finance'; SELECT finance.fn_create_account(jsonb_build_object('name','__E2E__ KA Gehaltskonto','account_type','cash','currency','EUR','opening_balance',2000)); SELECT finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ KA Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ KA Gehaltskonto'),'direction','income','amount',4000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text)); SELECT pg_temp.publish_plan('finance', '__E2E__ KA Plan', jsonb_build_array(jsonb_build_object('section_key', 'household_basics', 'topic', 'Haushalt', 'content', 'Zwei Erwachsene, ein Kind.'), jsonb_build_object('section_key', 'emergency_reserve', 'topic', 'Notgroschen', 'content', 'Drei Monatsausgaben auf dem Tagesgeld.'), jsonb_build_object('section_key', 'wealth_building', 'topic', 'Sparrate', 'content', 'Jeden Monat geht ein fester Betrag aufs Tagesgeld.'))); SELECT setval('agent.chat_prompts_id_seq', 990310);",
+    "precondition_sql": "(SELECT count(*) FROM agent.chat_prompts WHERE chat_id = '880055071' OR id > 990310) = 0 AND (SELECT count(*) FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'active') = 1 AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "teardown_sql": "DELETE FROM agent.chat_prompts WHERE chat_id = '880055071'; DELETE FROM agent.advisor_plans WHERE domain = 'finance' AND (plan_name = '__E2E__ KA Plan' OR interview_state::text LIKE '%KA Festgeld-Regel%');",
+    "turns": [
+      {
+        "text": "Nimm bitte die KA Festgeld-Regel in meinen Finanzplan auf: Festgeld nur für Geld, das ein Jahr liegen kann.",
+        "expect_agent": "finance_advisor",
+        "timeout_s": 240,
+        "stop_on_fail": true,
+        "expect_cards": 0,
+        "expect_texts": [
+          "Soll ich deinen Finanzplan so ändern?",
+          "sonst ändert sich nichts"
+        ],
+        "forbid_texts": [
+          "Teil 1 von",
+          " von 9"
+        ],
+        "expect_sql": [
+          {
+            "sql": "SELECT string_agg(kind || ':' || status, ',') FROM agent.chat_prompts WHERE chat_id = '880055071' AND status IN ('open', 'queued');",
+            "equals": "plan_change:open"
+          },
+          {
+            "sql": "SELECT count(*) FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'active' AND interview_state::text LIKE '%KA Festgeld-Regel%';",
+            "equals": "0"
+          }
+        ]
+      },
+      {
+        "text": "Okay, weiter",
+        "lay": "off",
+        "notes": "ohne Laien-Messung: Die Person will weitermachen, darum kommt dieselbe Frage absichtlich noch einmal nach unten (L9), die alte verliert ihre Knoepfe.",
+        "expect_agent": "finance_advisor",
+        "timeout_s": 240,
+        "expect_cards": 0,
+        "expect_texts": [
+          "Soll ich deinen Finanzplan so ändern?"
+        ],
+        "forbid_texts": [
+          "Teil 1 von"
+        ],
+        "expect_sql": [
+          {
+            "sql": "SELECT string_agg(id || ':' || kind || ':' || status, ',') FROM agent.chat_prompts WHERE chat_id = '880055071' AND status IN ('open', 'queued');",
+            "equals": "990311:plan_change:open"
+          }
+        ]
+      },
+      {
+        "text": "Wie viel liegt gerade auf dem Lindenbank Giro?",
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "expect_cards": 0,
+        "forbid_texts": [
+          "Teil 1 von",
+          "KA Festgeld-Regel"
+        ],
+        "expect_sql": [
+          {
+            "sql": "SELECT status FROM agent.chat_prompts WHERE id = 990311;",
+            "equals": "queued"
+          }
+        ]
+      },
+      {
+        "text": "Mach bitte mit dem Finanzplan weiter.",
+        "lay": "off",
+        "notes": "ohne Laien-Messung: Die Person will weitermachen, darum kommt dieselbe Frage absichtlich noch einmal nach unten (L9), die alte verliert ihre Knoepfe.",
+        "expect_agent": "finance_advisor",
+        "timeout_s": 240,
+        "expect_cards": 0,
+        "expect_texts": [
+          "Soll ich deinen Finanzplan so ändern?"
+        ],
+        "forbid_texts": [
+          "Teil 1 von"
+        ],
+        "expect_sql": [
+          {
+            "sql": "SELECT string_agg(id || ':' || kind || ':' || status, ',') FROM agent.chat_prompts WHERE chat_id = '880055071' AND status IN ('open', 'queued');",
+            "equals": "990311:plan_change:open"
+          }
+        ]
+      },
+      {
+        "tap": "q:990311:apply",
+        "timeout_s": 240,
+        "expect_cards": 0,
+        "forbid_texts": [
+          "Teil 1 von",
+          " von 9"
+        ],
+        "expect_sql": [
+          {
+            "sql": "SELECT status FROM agent.chat_prompts WHERE id = 990311;",
+            "equals": "answered"
+          },
+          {
+            "sql": "SELECT count(*) FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'active' AND interview_state::text LIKE '%KA Festgeld-Regel%';",
+            "equals": "1"
+          }
+        ]
+      }
+    ]
+  }
 ]

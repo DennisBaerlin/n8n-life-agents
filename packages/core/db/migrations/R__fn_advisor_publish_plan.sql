@@ -327,10 +327,9 @@ BEGIN
     WHERE domain = v_domain AND person_id IS NOT DISTINCT FROM v_pid AND status = 'active'
     RETURNING id INTO v_old_id;
 
-    -- 2. Draft aktivieren + Voll-Plan persistieren
+    -- 2. Draft aktivieren + Voll-Plan persistieren; nicht getippte Themen-Karten gelten nicht mehr (sonst kaemen sie mit "weiter" wieder)
     UPDATE agent.advisor_plans
-    SET status    = 'active',
-        plan_md   = v_plan_md,
+    SET status = 'active', plan_md = v_plan_md,
         plan_name = COALESCE(NULLIF(trim(p->>'plan_name'), ''), plan_name),
         -- Provenienz der Version: Aenderungs-Zusammenfassung + ihre Sprache; die Mitglieder-Nachricht zeigt sie nur bei gleicher Sprache.
         change_summary      = v_changes->>'text',
@@ -338,6 +337,7 @@ BEGIN
         check_findings = v_findings,
         check_passes   = v_passes
     WHERE id = v_plan_id;
+    UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE plan_id = v_plan_id AND kind = 'topic' AND status IN ('open', 'queued');
 
     -- 2b. Vereinbarte Eintraege tauschen: ersetzte des bisherigen Plans gehen (beanspruchte schliessen, damit ein Abbruch oder
     --     abgelaufener Claim sie nicht wieder oeffnet), umbenannte ziehen in einer Anweisung um (A -> C und B -> A zugleich), geplante gelten.

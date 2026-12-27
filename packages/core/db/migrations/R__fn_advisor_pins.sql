@@ -14,7 +14,7 @@
 --     open_prompt_agent = der Agent der offenen Frage dieses Chats (agent.chat_prompts, Art egal), wenn sie frisch ist
 --                         (wie interview_advisor): Text bei offener Frage ist ihre Antwort oder ein Aenderungswunsch und geht an
 --                         ihren Agenten (Gewichtung der Flags: Router-Regel im Orchestrator-Prompt); eine liegengebliebene
---                         Frage kapert das Routing nicht.
+--                         Frage kapert das Routing nicht, eine in Pause (core.fn_chat_prompt_pause) auch nicht.
 --   Eingabe p: { person_id, role } aus agent.fn_resolve_sender (nie LLM), optional chat_id (ohne -> open_prompt_agent null).
 --   Rueckgabe jsonb genau { interview_advisor, paused_advisor, open_prompt_agent } (text|null); wirft nie (Fehler -> alle null).
 --   STABLE, INVOKER, nur Host-Cred: person_id und role kommen vom Aufrufer, ein core_ro-Grant

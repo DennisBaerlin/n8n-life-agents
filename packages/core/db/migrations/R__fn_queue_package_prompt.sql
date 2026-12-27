@@ -11,7 +11,8 @@
 --       core.fn_next_chat_prompt mitten hinein), einen laufenden Denk-Schalter (agent.thinking_lease) oder die Person ein
 --       laufendes Berater-Gespraech (Entwurf frisch laut core.fn_advisor_hot_since: die offene Frage zoege ihre kurzen Antworten
 --       an sich, open_prompt_agent in core.fn_advisor_pins). Eine einzelne offene Frage ist kein busy: die neue Zeile wartet
---       dahinter und kommt nach deren Antwort (then 'next' bzw. am Ende des naechsten Laufs).
+--       dahinter und kommt nach deren Antwort (then 'next' bzw. am Ende des naechsten Laufs). Eine geparkte Frage
+--       (payload.parked_at, core.fn_next_chat_prompt) zaehlt nie: sie macht der neuen Platz.
 --   Eingabe p: {kind, chat_id, agent, card (Karten-Spezifikation wie core.fn_render_prompt), options [{key, label_key}],
 --   payload (Objekt), in_run? (true = Tool im laufenden Lauf dieses Chats: der Denk-Schalter ist kein busy, eine offene Frage schon)}. Rueckgabe {ok:true, prompt_id} | {ok:false, reason}.
 --   VOLATILE, SECURITY DEFINER, search_path gepinnt; Grant an jede <pkg>_rw in core.fn_provision_package_roles.
@@ -63,7 +64,8 @@ BEGIN
     -- in_run: ein Tool im laufenden Lauf dieses Chats (der Orchestrator sendet die Frage am Laufende per send_next); der eigene
     -- Denk-Schalter zaehlt dann nicht, dafuer jede offene Frage (die neue Zeile kaeme sonst erst nach deren Antwort).
     IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat
-                AND c.status IN ('queued', CASE WHEN (p->>'in_run')::boolean THEN 'open' END))
+                AND c.status IN ('queued', CASE WHEN (p->>'in_run')::boolean THEN 'open' END)
+                AND NOT c.payload ? 'parked_at')
        OR (NOT COALESCE((p->>'in_run')::boolean, false)
            AND EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now()))
        OR EXISTS (SELECT 1 FROM agent.advisor_plans ap

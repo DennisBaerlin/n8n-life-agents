@@ -72,7 +72,7 @@
 
     { "path": "packages/finance/CLAUDE.md", "bytes": 14070 },
 
-    { "path": "packages/finance/build/workflows/agent.finance.ps1", "lines": 1087, "bytes": 218719, "line_chars": 6127, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28)" },
+    { "path": "packages/finance/build/workflows/agent.finance.ps1", "lines": 1087, "bytes": 218719, "line_chars": 5512, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28)" },
 
     { "path": "packages/finance/build/workflows/agent.finance_advisor.ps1", "line_chars": 7547 },
 
@@ -153,7 +153,7 @@
 
     { "agent": "agent.estate_advisor / Advisor Agent", "tools": 31, "description_chars": 10585, "longest_description": 1217 },
 
-    { "agent": "agent.finance / Finance Agent", "tools": 70, "description_chars": 125913, "longest_description": 10347, "_reason": "Listen-Werkzeug tool_show_list laut Plan r4-listen, Owner-Freigabe 2026-11-28; tools 70: Owner-Freigabe 2026-12-25, Aktiensplit" },
+    { "agent": "agent.finance / Finance Agent", "tools": 70, "description_chars": 125913, "longest_description": 7308, "_reason": "Listen-Werkzeug tool_show_list laut Plan r4-listen, Owner-Freigabe 2026-11-28; tools 70: Owner-Freigabe 2026-12-25, Aktiensplit" },
 
     { "agent": "agent.finance_advisor / Advisor Agent", "tools": 21, "description_chars": 25597, "longest_description": 10956 },
 

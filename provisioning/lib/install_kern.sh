@@ -370,8 +370,8 @@ kern_doctor() {
   st="$(jq -c '{keys: (.cron_keys // [])}' <<<"$health")"
   if st="$(_kern_sql "SELECT core.fn_kern_status('${st}'::jsonb)" 2>/dev/null)"; then
     jq -r '(.crons[] | select(.enabled != false and .ok == false) | "warn\tZeitplan \(.key): letzter Lauf gescheitert (\(.error_code // "ohne Code")) — lifeagents runs --errors"),
-      (select(.failed_recent > 0) | "warn\tDienst kern: \(.failed_recent) Läufe in \(.failed_window_h) h gescheitert — lifeagents runs --errors"),
-      (select(.running_over_1h > 0) | "warn\tDienst kern: \(.running_over_1h) Läufe dauern schon über eine Stunde — lifeagents runs -n 200")' <<<"$st"
+      (select(.failed_recent > 0) | "warn\tDienst kern: gescheiterte Läufe in \(.failed_window_h) h: \(.failed_recent) — lifeagents runs --errors"),
+      (select(.running_over_1h > 0) | "warn\tDienst kern: Läufe, die schon über eine Stunde dauern: \(.running_over_1h) — lifeagents runs -n 200")' <<<"$st"
   else _kern_line warn "Dienst kern: Stand der Läufe nicht lesbar"; fi
   return 0
 }

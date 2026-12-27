@@ -319,7 +319,7 @@ echo 500 > "$K/n8n/wf-daily"; sed -i 's/"problems":2/"problems":0/' "$K/health.j
 doc nicht-geprueft "${OK}warn Zeitplan alpha.daily: nicht geprüft, ob er auch in n8n läuft (keine klare Antwort von n8n),"
 rm "$K/n8n/wf-daily"
 echo '{"crons":[{"key":"alpha.daily","enabled":true,"ok":false,"error_code":"timeout"},{"key":"alpha.aus","enabled":false,"ok":false},{"key":"alpha.immer","enabled":null,"ok":true}],"failed_recent":3,"failed_window_h":24,"running_over_1h":1}' > "$K/status.json"
-doc letzter-lauf "${OK}warn Zeitplan alpha.daily: letzter Lauf gescheitert (timeout),warn Dienst kern: 3 Läufe in 24 h gescheitert,warn Dienst kern: 1 Läufe dauern schon über eine Stunde,"
+doc letzter-lauf "${OK}warn Zeitplan alpha.daily: letzter Lauf gescheitert (timeout),warn Dienst kern: gescheiterte Läufe in 24 h: 3,warn Dienst kern: Läufe, die schon über eine Stunde dauern: 1,"
 eq KD.sagt-was-hilft 'lifeagents runs --errors,lifeagents runs --errors,lifeagents runs -n 200' "$(sed -n 's/.* — \(lifeagents runs.*\)/\1/p' "$K/out" | paste -sd,)"
 eq KD.schalter-gehen-mit "SELECT core.fn_kern_status('{\"keys\":[{\"key\":\"alpha.daily\",\"enable_key\":\"daily\"}]}'::jsonb)" "$(cat "$K/status.sql")"
 neu doctor3; lauf install_kern; sed -i 's/^KERN_SECRET=.*/KERN_SECRET=test-anders/' "$K/etc/core.env"

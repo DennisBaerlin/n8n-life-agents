@@ -36,6 +36,7 @@ function Build-ProposePlanTopics {
         ,@('deferred_entries', '={{ $json.r.deferred_entries || [] }}', 'array')
         # cards 0: was der Berater statt einer Karte sagt; sonst sagt die Karte schon alles, ein Text davor wiederholt sie nur.
         ,@('next', "={{ `$json.r.next || (`$json.r.cards > 0 && !(`$json.r.deferred_entries || []).length ? 'The card is in the chat and says everything. End now with an empty reply: no announcement, no summary.' : '') }}", 'string')
+        ,@('final_reply', "={{ (!`$json.r.next && `$json.r.cards > 0 && !(`$json.r.deferred_entries || []).length) ? '' : null }}", 'string')   # Add-AgentReplyNodes
     )
     # Ablehnung als Daten (Code + Grund + Thema), der Berater korrigiert und ruft erneut; nichts wurde angelegt.
     $err = Build-ToolError 'Topics rejected' @(660, 100) `

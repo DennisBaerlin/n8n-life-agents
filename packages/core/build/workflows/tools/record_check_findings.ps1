@@ -22,6 +22,7 @@ function Build-RecordCheckFindings {
         ,@('pass', '={{ $json.r.pass }}', 'number')
         ,@('last_pass', '={{ $json.r.last_pass }}', 'boolean')
         ,@('counts', '={{ $json.r.counts }}', 'object')
+        ,@('final_reply', '', 'string')   # Add-AgentReplyNodes: die Uebersicht der Funde kommt immer als Karte
     )
     $err = Build-ToolError 'Findings rejected' @(660, 100) `
         "={{ 'Not recorded (' + String((`$json.r || {}).code || 'error') + ')' + (((`$json.r || {}).index !== undefined && (`$json.r || {}).index !== null) ? ', finding ' + `$json.r.index : '') + ': ' + String((`$json.r || {}).reason || '') }}"

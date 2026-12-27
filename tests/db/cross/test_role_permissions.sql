@@ -665,6 +665,20 @@ BEGIN
   END LOOP;
   RAISE NOTICE 'PASS [Paket-Rollen -> core.fn_owner_ui_text (nur _rw)]';
 
+  -- fertige Antwort nach dem Buchen in der Sprache des Empfaengers (Werkzeuge des Kontoauszugs, finance_rw)
+  BEGIN
+    SET LOCAL ROLE finance_rw;
+    IF core.fn_person_ui_text('1', finance.fn_statement_report('Giro', 'EUR', CURRENT_DATE - 1, 0, '{}', CURRENT_DATE)) IS NULL THEN
+      RAISE EXCEPTION 'kein Text geliefert'; END IF;
+    RESET ROLE;
+  EXCEPTION WHEN OTHERS THEN
+    RESET ROLE;
+    RAISE EXCEPTION 'FAIL [finance_rw -> core.fn_person_ui_text]: %', SQLERRM;
+  END;
+  IF has_function_privilege('finance_ro', 'core.fn_person_ui_text(text, jsonb)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'FAIL [finance_ro -> core.fn_person_ui_text]: Lese-Rolle darf das Schreib-Fenster nicht'; END IF;
+  RAISE NOTICE 'PASS [finance_rw -> core.fn_person_ui_text (nur _rw)]';
+
   -- ===== (3c) core_ro -> core.fn_onboarding_status =====
   -- Der Guide zeigt die frische Onboarding-Checkliste ueber die kombinierte Core-fn (statt eines rohen
   -- UNION ueber agent.guide_onboarding_state + finance.onboarding_state) -> „ein Fakt, eine Adresse".
@@ -1910,7 +1924,7 @@ DECLARE
                                  'fn_should_notify', 'fn_notify_resolve', 'fn_notify_told', 'fn_proactive_claim', 'fn_package_installed_at', 'fn_mark_told', 'fn_handoff_done_stamps', 'fn_handoff_done_ids', 'fn_dry_run', 'fn_reminder_allowed', 'fn_notify_forget_before',
                                  'fn_handoff_task_check', 'fn_complete_handoff_task', 'fn_cancel_handoff_task',
                                  'fn_defer_handoff_task', 'fn_handoff_position', 'fn_reopen_handoff_task',
-                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items', 'fn_owner_ui_text'];
+                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items', 'fn_owner_ui_text', 'fn_person_ui_text'];
   v_n int := 0;
 BEGIN
   FOR v_pkg IN

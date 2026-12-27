@@ -792,6 +792,30 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_person_ui_text(($1::jsonb)->>'chat_id', ($1::jsonb)->'report') AS say;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), report: $('Apply statement').item.json.r.report || [] }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3410,
+        -100
+      ],
+      "id": "df22da3a-9192-5a95-9b90-b8a3467cf29c",
+      "name": "Say result",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
             {
@@ -833,89 +857,95 @@
             {
               "id": "222ad9ca-9506-5880-abd1-8e9d1a36740d",
               "name": "tell_user",
-              "value": "={{ $('Apply statement').item.json.r.tell_user }}",
+              "value": "={{ $('Say result').first().json.say || '' }}",
               "type": "string"
             },
             {
               "id": "4320c1bc-c580-5e7c-893b-a92b9a6bfe93",
+              "name": "final_reply",
+              "value": "={{ (false) ? null : ($('Say result').first().json.say || null) }}",
+              "type": "string"
+            },
+            {
+              "id": "ef11c482-675e-53df-8782-56c67c2a6532",
               "name": "open_difference",
               "value": "={{ $('Prepare statement').item.json.r.open_difference || 0 }}",
               "type": "number"
             },
             {
-              "id": "ef11c482-675e-53df-8782-56c67c2a6532",
+              "id": "5ab15c1c-f666-5548-9035-5cbe3d945097",
               "name": "on_the_way",
               "value": "={{ $('Prepare statement').item.json.r.on_the_way || 0 }}",
               "type": "number"
             },
             {
-              "id": "5ab15c1c-f666-5548-9035-5cbe3d945097",
+              "id": "56bfb20a-96aa-5960-9efe-791a82f930de",
               "name": "transfers",
               "value": "={{ $('Apply statement').item.json.r.transfers || [] }}",
               "type": "array"
             },
             {
-              "id": "56bfb20a-96aa-5960-9efe-791a82f930de",
+              "id": "89a290be-9ff7-534a-924f-299c80fd1802",
               "name": "difference_before_period",
               "value": "={{ $('Apply statement').item.json.r.drift_amount || 0 }}",
               "type": "number"
             },
             {
-              "id": "89a290be-9ff7-534a-924f-299c80fd1802",
+              "id": "f6c44134-96c1-5e70-abf1-b36493c375c8",
               "name": "difference_candidates",
               "value": "={{ $('Apply statement').item.json.r.difference_candidates || [] }}",
               "type": "array"
             },
             {
-              "id": "f6c44134-96c1-5e70-abf1-b36493c375c8",
+              "id": "d30a20a8-1960-5ab3-9b79-782b0724e9db",
               "name": "transfers_unclear",
               "value": "={{ $('Apply statement').item.json.r.transfers_unclear || [] }}",
               "type": "array"
             },
             {
-              "id": "d30a20a8-1960-5ab3-9b79-782b0724e9db",
+              "id": "84212c6f-e937-50c1-9461-31780cf890c0",
               "name": "iban_ambiguous",
               "value": "={{ $('Prepare statement').item.json.r.iban_ambiguous || [] }}",
               "type": "array"
             },
             {
-              "id": "84212c6f-e937-50c1-9461-31780cf890c0",
+              "id": "ed3b4d75-d9b2-52d5-b279-312dc6e11062",
               "name": "loan_payments_resplit",
               "value": "={{ $('Apply statement').item.json.r.loan_payments_resplit || [] }}",
               "type": "array"
             },
             {
-              "id": "ed3b4d75-d9b2-52d5-b279-312dc6e11062",
+              "id": "e91034f9-d4a1-5e0f-9c85-ae925f8d6ee8",
               "name": "plan_suggestions",
               "value": "={{ $('Prepare statement').item.json.r.plan_suggestions || [] }}",
               "type": "array"
             },
             {
-              "id": "e91034f9-d4a1-5e0f-9c85-ae925f8d6ee8",
+              "id": "04ad26ff-93d9-5540-af8f-75288a247325",
               "name": "savings_plan_estimated",
               "value": "={{ $('Apply statement').item.json.r.savings_plan_estimated || [] }}",
               "type": "array"
             },
             {
-              "id": "04ad26ff-93d9-5540-af8f-75288a247325",
+              "id": "88310e8c-93e2-5bc2-8eb2-00359174ea14",
               "name": "unknown_direct_debits",
               "value": "={{ $('Apply statement').item.json.r.unknown_mandates || [] }}",
               "type": "array"
             },
             {
-              "id": "88310e8c-93e2-5bc2-8eb2-00359174ea14",
+              "id": "b6325b4c-1380-5a5d-9ce7-d0b5ef8baca3",
               "name": "balance_after",
               "value": "={{ $('Apply statement').item.json.r.balance_after }}",
               "type": "number"
             },
             {
-              "id": "b6325b4c-1380-5a5d-9ce7-d0b5ef8baca3",
+              "id": "2e8e66c8-1b82-5a73-93e1-816ed8a51818",
               "name": "outlook",
               "value": "={{ $('Apply statement').item.json.r.outlook || {} }}",
               "type": "object"
             },
             {
-              "id": "2e8e66c8-1b82-5a73-93e1-816ed8a51818",
+              "id": "60b98503-375c-5eb5-963a-c9ee38248024",
               "name": "statements_due",
               "value": "={{ $('Apply statement').item.json.r.statements_due || [] }}",
               "type": "array"
@@ -1237,7 +1267,7 @@
             {
               "id": "310a3fa8-2fe5-57aa-90aa-2e165db4a580",
               "name": "tell_user",
-              "value": "={{ $('Apply statement').item.json.r.tell_user }}",
+              "value": "={{ $('Say result').first().json.say || '' }}",
               "type": "string"
             },
             {
@@ -1562,7 +1592,7 @@
         [
           {
             "index": 0,
-            "node": "Collect recurring?",
+            "node": "Say result",
             "type": "main"
           }
         ],
@@ -1570,6 +1600,17 @@
           {
             "index": 0,
             "node": "Not booked",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Say result": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Collect recurring?",
             "type": "main"
           }
         ]

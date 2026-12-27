@@ -93,7 +93,8 @@ function Build-ImportBankExport {
             # Karte 1 bestaetigt, Karte 2 nicht: „Nothing was saved" gilt dann nur fuer den Monats-Check
             ,@('already_saved', "={{ ((($R) || {}).replaced || []).length ? 'The single purchases of positions_replaced_by_purchases were confirmed on the first card and stay entered; only the monthly check was not booked. Tell the user both.' : '' }}", 'string')
         ) `
-        -CancelAction 'the monthly check from the bank export (no statement was booked)' -ReturnExtra @(
+        -CancelAction 'the monthly check from the bank export (no statement was booked)' `
+        -MoreToSayExpr "(`$('Apply statement').first().json.r.trades_blocked || []).length > 0 || (`$('Apply statement').first().json.r.export_unknown || []).length > 0 || (`$('Preview lots').isExecuted && ($L.mismatched || []).length > 0)" -ReturnExtra @(
             ,@('trades_not_booked', "={{ `$('Apply statement').item.json.r.trades_blocked || [] }}", 'array')
             ,@('unknown_export_rows', "={{ `$('Apply statement').item.json.r.export_unknown || [] }}", 'array')
             ,@('positions_replaced_by_purchases', "={{ (($R) || {}).replaced || [] }}", 'array')

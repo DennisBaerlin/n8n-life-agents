@@ -69,6 +69,7 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
         ,@('ok', 'true', 'boolean')
         ,@('published', 'false', 'boolean')
         ,@('note', 'Not published yet: a card now asks the user whether the change applies. Your reply is empty.', 'string')
+        ,@('final_reply', '', 'string')   # Add-AgentReplyNodes
     ) -Name 'Return asked'
     $ifChangeOk = Build-If 'Change ok?' @(880, -300) '={{ ($json.r || {}).ok === true }}' 'true' 'equals' 'boolean'
     $errChange = Build-ToolError 'Change rejected' @(1100, -300) `

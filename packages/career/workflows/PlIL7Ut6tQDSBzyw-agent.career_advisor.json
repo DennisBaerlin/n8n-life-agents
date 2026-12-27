@@ -404,7 +404,8 @@
         "text": "={{ $json.task }}",
         "options": {
           "systemMessage": "=<<la-wf:agent.career_advisor>>\n{{ $json.system_prompt }}\n\n## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies.",
-          "maxIterations": 12
+          "maxIterations": 12,
+          "returnIntermediateSteps": true
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -1764,6 +1765,114 @@
       ],
       "id": "c95b4882-021c-54d9-81a8-3f05cdd8bd5d",
       "name": "Doc: Paket-Werkzeuge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const a = $input.first().json || {};\nconst raw = String(a.output ?? '');\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst rest = Object.assign({}, a);\ndelete rest.intermediateSteps;\nconst done = (output) => [{ json: Object.assign(rest, { output, raw, changed: output !== raw }) }];\n// Nur was der Nutzer schrieb: hinter seiner Nachricht haengt der Verteiler Systemtext an, das Abgabe-Netz stellt ihn davor.\nconst said = String($('Start agent.career_advisor').first().json.task || '').split('\\n\\n[System context, not written by the user')[0].split('User message (verbatim):').pop();\nif (/[?？]|erkl[aä]r|sag\\S*\\s+(?:mir|uns|bitte)|zeig|nenn|verrat|wie\\s*viel|warum|wieso|weshalb|wof[uü]r|welche|wann\\s|reicht|\\b(?:explain|tell|show|how|why|what|when|which|let me know)\\b|알려|얼마|설명|보여|말해|궁금|왜|뭐|무엇|언제|어떻게|어때|까요?\\s*$/i.test(said) || ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; })(raw).hand) return done(raw);\nconst read = (st) => {\n  const tool = String((st && st.action && st.action.tool) || '');\n  let v = st && st.observation;\n  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }\n  const j = (Array.isArray(v) ? v[0] : v) || {};\n  const text = (!(st && st.errored) && j.ok !== false && !j.error && typeof j.final_reply === 'string' && j.final_reply !== 'null') ? j.final_reply.trim() : null;\n  return { tool, text };\n};\nconst all = steps.map(read);\nconst first = all.findIndex((s) => s.text !== null);\nif (first < 0 || all.slice(first).some((s) => s.text === null)) return done(raw);\nconst texts = all.slice(first).map((s) => s.text).filter(Boolean);\n// Davor zaehlt jedes Schreib-Werkzeug ohne fertigen Text: sein Ergebnis (abgelehnt, abgebrochen, unlesbar) kennt nur der Modell-Text.\n// Ausnahme: ein abgelehnter Versuch desselben Karten-Werkzeugs, den der Berater verschweigen soll.\nconst before = all.slice(0, first).filter((s) => /^tool_/.test(s.tool) && (texts.length || s.tool !== all[first].tool));\nif (before.length) return done(raw);\nif (!texts.length) return done(true ? '' : raw);\n// Fertiger Satz nur statt einer zu langen Antwort (mehr als zwei Aussagesaetze, wie L2 in scripts/lib/lay_metrics.ps1).\nconst paras = raw.trim().split(/\\n\\s*\\n/);\nconst tail = /[?？]/.test(paras[paras.length - 1]) ? paras.pop() : '';\nif (/[?？]/.test(paras.join('\\n'))) return done(raw);\nconst sentences = paras.join('\\n').split(/(?<=[^\\d\\s][.!。]|\\d{4}[.!])\\s+(?=[^a-zäöüß\\s])|\\n+/).filter((s) => s.trim()).length;\nif (sentences <= 2) return done(raw);\nreturn done([texts.join('\\n')].concat(tail ? [tail] : []).join('\\n\\n'));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        0
+      ],
+      "id": "8c78f63b-fd11-5443-bf69-4b1b46fe12a9",
+      "name": "Final reply"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fdaace10-eb25-50f5-a03b-1d9fdf685274",
+              "leftValue": "={{ $json.changed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -20,
+        0
+      ],
+      "id": "68d12cdb-e336-5256-b63c-75c0703efba2",
+      "name": "Reply changed?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_replace_memory_reply($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ table: 'agent.career_advisor_chat_memory', chat_id: String($('Start agent.career_advisor').first().json.chat_id || ''), raw: $('Final reply').first().json.raw, content: $('Final reply').first().json.output }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        200,
+        -100
+      ],
+      "id": "132528d4-b819-5c91-b868-87f687a70f1a",
+      "name": "Reply memory",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c13f77e3-e733-5379-8673-f4856dd4bb04",
+              "name": "output",
+              "value": "={{ $('Final reply').first().json.output }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        420,
+        0
+      ],
+      "id": "5794c308-51c8-53fc-bc36-7b9abc3a456f",
+      "name": "Agent reply"
+    },
+    {
+      "parameters": {
+        "content": "## Ablauf\n**Fertige Antwort statt Modell-Text**\n\nHat ein Werkzeug final_reply geliefert, sendet der Bot dessen Satz (leer = die Karte im Chat genügt), sonst den Modell-Text. Fragte der Nutzer etwas, schlug ein Werkzeug fehl oder folgte ein anderer Schritt, bleibt der Modell-Text. Reply memory trägt die gesendete Fassung ins Gedächtnis des Agenten ein.",
+        "height": 220,
+        "width": 520,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -260,
+        -400
+      ],
+      "id": "9948aa79-f812-5682-b7b8-c1b04151c379",
+      "name": "Doc: Fertige Antwort"
     }
   ],
   "connections": {
@@ -2059,6 +2168,57 @@
             "index": 0,
             "node": "Advisor Agent",
             "type": "ai_tool"
+          }
+        ]
+      ]
+    },
+    "Advisor Agent": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Final reply",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Final reply": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Reply changed?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reply changed?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Reply memory",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Agent reply",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reply memory": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Agent reply",
+            "type": "main"
           }
         ]
       ]

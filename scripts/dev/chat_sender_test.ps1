@@ -41,6 +41,8 @@ $nodeChild = Resolve-AgentNodeName $rdChild $names
 Assert-That ($nodeChild -eq 'Guide Agent (personal)') 'Kind: der Knoten, der lief, wird gewaehlt'
 Assert-That ((Get-AgentOutput $rdChild $nodeChild) -eq 'Du kannst mich fragen: wie es funktioniert.') 'Kind: die Antwort des Knotens, der lief, kommt im Buendel an'
 Assert-That ((Get-AgentOutput $rdChild $names[0]) -eq '') 'Gegenprobe: der erste Knoten allein liefert fuer das Kind nichts'
+$rdSent = '{ "Guide Agent": [ { "data": { "main": [ [ { "json": { "output": "Vier Saetze" } } ] ] } } ], "Agent reply": [ { "data": { "main": [ [ { "json": { "output": "" } } ] ] } } ] }' | ConvertFrom-Json
+Assert-That ((Get-AgentOutput $rdSent $names[0]) -eq '') 'die gesendete Fassung zaehlt, auch wenn sie leer ist (die Karte antwortet)'
 Assert-That ((Resolve-AgentNodeName $rdOwner $names) -eq 'Guide Agent') 'Owner: erster Knoten'
 Assert-That ((Resolve-AgentNodeName ('{}' | ConvertFrom-Json) $names) -eq 'Guide Agent') 'kein Knoten gelaufen: erster Kandidat'
 $drv2 = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\n8n_test.ps1'), (New-Object System.Text.UTF8Encoding($false)))

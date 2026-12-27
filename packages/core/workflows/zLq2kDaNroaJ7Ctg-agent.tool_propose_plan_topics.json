@@ -139,6 +139,12 @@
               "name": "next",
               "value": "={{ $json.r.next || ($json.r.cards > 0 && !($json.r.deferred_entries || []).length ? 'The card is in the chat and says everything. End now with an empty reply: no announcement, no summary.' : '') }}",
               "type": "string"
+            },
+            {
+              "id": "5f619b8f-73e7-5279-95a9-daf7cc845783",
+              "name": "final_reply",
+              "value": "={{ (!$json.r.next && $json.r.cards > 0 && !($json.r.deferred_entries || []).length) ? '' : null }}",
+              "type": "string"
             }
           ]
         },

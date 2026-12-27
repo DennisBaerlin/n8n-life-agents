@@ -380,7 +380,8 @@
         "text": "={{ $json.task }}",
         "options": {
           "systemMessage": "=<<la-wf:agent.finance>>\n{{ $json.system_prompt }}\n\n## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies.",
-          "maxIterations": "={{ Math.min(26, 8 + 2 * Math.max(0, (String($json.task || \"\").match(/\\[attachment /g) || []).length - 1)) }}"
+          "maxIterations": "={{ Math.min(26, 8 + 2 * Math.max(0, (String($json.task || \"\").match(/\\[attachment /g) || []).length - 1)) }}",
+          "returnIntermediateSteps": true
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -7955,7 +7956,7 @@
     {
       "parameters": {
         "name": "tool_reconcile_bank_statement",
-        "description": "MONTHLY CHECK — import a bank account statement (Kontoauszug or credit card statement, PHOTO or PDF) of an EXISTING account (a CSV or Excel export FILE goes to tool_import_bank_export): the tool reads it, finds the account by its IBAN, checks that opening balance + all lines = closing balance, ticks off the expected recurring payments (rent, salary, loan rate, savings rate, transfers), books them with the real date and amount, skips expected payments that did not happen, and books everything else as ONE rest total so the balance matches the statement. Routine: reminder on the 3rd of each month, repeated on the 17th for accounts still missing; one statement per account, each with its own card, and the next one only after the card is answered (several statements sent together are worked through in the same turn); the IBAN is learned from the first statement, the IBAN of another own account also from a transfer to it (always shown on the card); an account without statements is confirmed by naming its balance (tool_reconcile_account); a wrong statement is undone with tool_void_bank_statement (latest one only). Call it when the task contains an [attachment file_id=... type=photo|document] marker that is a bank statement; pass file_id verbatim and a one-sentence doc_hint. Several photos or PDFs in one message: pass ALL of them in ONE call (file_id = the first, more_file_ids = the others), so that the pages of one statement are read together; ok:false code=several_documents -> nothing was booked: call this tool once per entry of groups, one after the other (a group that is no statement goes to tool_extract_finance_document). Results: ok:true -> AFTER BOOKING below; if the user cancels the card because a suggested IBAN does not belong to that account, offer to store that account's correct IBAN with tool_set_account (then it is no longer suggested); ok:false code=transfer_choice_required -> a payment to or from a provider's shared account (e.g. Bondora) fits two accounts: ask the user which of the candidates it belongs to (name payment_amount and payment_date, or none), then call again with the same file_id and more_file_ids plus transfer_account. ok:false code=account_unknown -> no account has this IBAN yet (account_number = the printed IBAN). If the conversation already says which account it is or that it is a new one (e.g. whose account it is), do not ask again; otherwise ask which of the candidates or a new account it belongs to. Existing account -> call again with account_name (the IBAN is then saved). New account -> tool_create_account (ask only for a name if none was given; account_type cash, owner as said - otherwise owner_person of this result (owner_joint = leave the owner empty = joint; a suggestion from the printed holder, the card shows it), account_number = that IBAN, currency = currency, opening_balance = closing_balance, opening_balance_date = balance_date) and do NOT call this tool again for that statement - the account starts with its printed closing balance. If balance_verified is false (the balance check failed or the period is not over), create it without a balance and ask the user for the current balance. code=balance_check_failed -> a line was misread (difference given): ask for a clearer PDF from online banking, or ask the user for the printed closing balance, then set it with tool_reconcile_account. code=already_covered or already_imported -> nothing was booked, the balance is confirmed up to covered_until; the statement was still read for regular payments (field recurring): if recurring.unsent_count > 0 call tool_send_recurring_suggestions right away, then say in plain words what was read (months_seen), how many suggestions came, and for safe suggestions which months are missing (months_missing, e.g. send August and September too); otherwise say the month is already confirmed and that only a statement reaching useful_from or later changes the balance (dates as DD.MM.YYYY). recurring.hint balance_check_failed -> a line was misread, nothing was suggested. Never say the PDF cannot be read when the code is already_covered. ok:true with recurring (collect_recurring) -> after tell_user call tool_send_recurring_suggestions when recurring.unsent_count > 0. recurring.household / recurring.hints as in tool_import_recurring_suggestions. code=not_a_statement -> use tool_extract_finance_document for depot statements and insurance letters. code=stale_preview -> call the tool again. code=unreadable/invalid_statement -> misread: ask which candidate it is, without candidates for the PDF. code=currency_mismatch -> the statement is kept in another currency than that account: ask which account it belongs to. code=period_in_future -> the statement is not final yet: ask for it once the period has ended. AFTER BOOKING (ok:true): relay tell_user in the language of the user and add nothing to it - no list, no heading, no further amount, no comparison with a balance the user named (tell_user already explains it); the card already showed the details. Several statements in one turn: one tell_user each. Then ask at most ONE short question, the first that applies: (1) unknown_direct_debits -> is it a new contract to add? (tool_create_recurring_payment); (2) iban_ambiguous -> which own account does that IBAN belong to? (store it with tool_set_account); (3) provider_payments_unassigned above 0 -> for deposits offer to store the reference as the account number of the provider account, for payouts to set its settlement account (tool_set_account); (4) open_difference or difference_before_period not 0 and difference_candidates not empty -> name the most likely booking (for = unexplained, drift, rest or export_gap) with date and amount and propose the next step (e.g. a wrong opening booking -> tool_void_transaction, which shows its own card); (5) plan_suggestions -> offer to plan the new amount from now on (tool_set_recurring_payment). The other fields only answer later questions: take figures from them or from the database, never compute them. Money the user explains later: first look for a booking with that amount, then propose. Never offer to void the rest itself: it keeps the balance equal to the bank balance. Never write without the card of the tool. balance_after is booked up to period_end; a balance the user named may already contain later payments, the next export brings them - never call that a difference. outlook = lowest balance until the next income; everyday_known=false -> everyday spending is missing in it, the balance can really be lower; buffer_source none = this account needs no buffer. transfers_unclear = a transfer that may already be in the total of the other account, nothing was booked for it, both balances are right. STATEMENTS DUE: when the user asks what is missing, statements_due is the only list - an account not in it is not missing, even if an earlier message said so. ok:false code=export_invalid (bank export file only) -> the bank was recognised but one row of the file cannot be read: tell the user in plain words which row (row_no = line number in the file, counted with the header row) and what is wrong with it (error), and ask for a corrected or fresh export; never say the file or bank was not recognised (that is export_profile_unknown).",
+        "description": "MONTHLY CHECK — import a bank account statement (Kontoauszug or credit card statement, PHOTO or PDF) of an EXISTING account (a CSV or Excel export FILE goes to tool_import_bank_export): the tool reads it, finds the account by its IBAN, checks that opening balance + all lines = closing balance, ticks off the expected recurring payments (rent, salary, loan rate, savings rate, transfers), books them with the real date and amount, skips expected payments that did not happen, and books everything else as ONE rest total so the balance matches the statement. Routine: reminder on the 3rd of each month, repeated on the 17th for accounts still missing; one statement per account, each with its own card, and the next one only after the card is answered (several statements sent together are worked through in the same turn); the IBAN is learned from the first statement, the IBAN of another own account also from a transfer to it (always shown on the card); an account without statements is confirmed by naming its balance (tool_reconcile_account); a wrong statement is undone with tool_void_bank_statement (latest one only). Call it when the task contains an [attachment file_id=... type=photo|document] marker that is a bank statement; pass file_id verbatim and a one-sentence doc_hint. Several photos or PDFs in one message: pass ALL of them in ONE call (file_id = the first, more_file_ids = the others), so that the pages of one statement are read together; ok:false code=several_documents -> nothing was booked: call this tool once per entry of groups, one after the other (a group that is no statement goes to tool_extract_finance_document). Results: ok:true -> AFTER BOOKING below; if the user cancels the card because a suggested IBAN does not belong to that account, offer to store that account's correct IBAN with tool_set_account (then it is no longer suggested); ok:false code=transfer_choice_required -> a payment to or from a provider's shared account (e.g. Bondora) fits two accounts: ask the user which of the candidates it belongs to (name payment_amount and payment_date, or none), then call again with the same file_id and more_file_ids plus transfer_account. ok:false code=account_unknown -> no account has this IBAN yet (account_number = the printed IBAN). If the conversation already says which account it is or that it is a new one (e.g. whose account it is), do not ask again; otherwise ask which of the candidates or a new account it belongs to. Existing account -> call again with account_name (the IBAN is then saved). New account -> tool_create_account (ask only for a name if none was given; account_type cash, owner as said - otherwise owner_person of this result (owner_joint = leave the owner empty = joint; a suggestion from the printed holder, the card shows it), account_number = that IBAN, currency = currency, opening_balance = closing_balance, opening_balance_date = balance_date) and do NOT call this tool again for that statement - the account starts with its printed closing balance. If balance_verified is false (the balance check failed or the period is not over), create it without a balance and ask the user for the current balance. code=balance_check_failed -> a line was misread (difference given): ask for a clearer PDF from online banking, or ask the user for the printed closing balance, then set it with tool_reconcile_account. code=already_covered or already_imported -> nothing was booked, the balance is confirmed up to covered_until; the statement was still read for regular payments (field recurring): if recurring.unsent_count > 0 call tool_send_recurring_suggestions right away, then say in plain words what was read (months_seen), how many suggestions came, and for safe suggestions which months are missing (months_missing, e.g. send August and September too); otherwise say the month is already confirmed and that only a statement reaching useful_from or later changes the balance (dates as DD.MM.YYYY). recurring.hint balance_check_failed -> a line was misread, nothing was suggested. Never say the PDF cannot be read when the code is already_covered. ok:true with recurring (collect_recurring) -> after tell_user call tool_send_recurring_suggestions when recurring.unsent_count > 0. recurring.household / recurring.hints as in tool_import_recurring_suggestions. code=not_a_statement -> use tool_extract_finance_document for depot statements and insurance letters. code=stale_preview -> call the tool again. code=unreadable/invalid_statement -> misread: ask which candidate it is, without candidates for the PDF. code=currency_mismatch -> the statement is kept in another currency than that account: ask which account it belongs to. code=period_in_future -> the statement is not final yet: ask for it once the period has ended. AFTER BOOKING (ok:true): repeat tell_user as it is (translate for another language) and add nothing - no list, heading, further amount or comparison with a balance the user named. Several statements in one turn: one tell_user each. tell_user empty -> say the account is up to date. Then ask at most ONE short question, in its own paragraph, clear by itself, the first that applies: (1) unknown_direct_debits -> is it a new contract to add? (tool_create_recurring_payment); (2) iban_ambiguous -> which own account does that IBAN belong to? (store it with tool_set_account); (3) provider_payments_unassigned above 0 -> for deposits offer to store the reference as the account number of the provider account, for payouts to set its settlement account (tool_set_account); (4) open_difference or difference_before_period not 0 and difference_candidates not empty -> name the most likely booking (for = unexplained, drift, rest or export_gap) with date and amount and propose the next step (e.g. a wrong opening booking -> tool_void_transaction, which shows its own card); (5) plan_suggestions -> offer to plan the new amount from now on (tool_set_recurring_payment). The other fields only answer later questions: take figures from them or from the database, never compute them. Money the user explains later: first look for a booking with that amount, then propose. Never offer to void the rest itself: it keeps the balance equal to the bank balance. Never write without the card of the tool. balance_after is booked up to period_end; a balance the user named may already contain later payments, the next export brings them - never call that a difference. outlook = lowest balance until the next income; everyday_known=false -> everyday spending is missing in it, the balance can really be lower; buffer_source none = this account needs no buffer. transfers_unclear = a transfer that may already be in the total of the other account, nothing was booked for it, both balances are right. STATEMENTS DUE: when the user asks what is missing, statements_due is the only list - an account not in it is not missing, even if an earlier message said so. ok:false code=export_invalid (bank export file only) -> the bank was recognised but one row of the file cannot be read: tell the user in plain words which row (row_no = line number in the file, counted with the header row) and what is wrong with it (error), and ask for a corrected or fresh export; never say the file or bank was not recognised (that is export_profile_unknown).",
         "workflowId": {
           "__rl": true,
           "value": "6N4dRhvPwRzMNpo1",
@@ -8127,7 +8128,7 @@
     {
       "parameters": {
         "name": "tool_import_bank_export",
-        "description": "MONTHLY CHECK FROM A BANK EXPORT FILE — import the transaction export (CSV or Excel FILE) of a bank that offers one (SELECT finance.fn_bank_export_profiles() lists them) for the EXISTING account it belongs to (cash account, or a P2P account like Bondora Go&Grow). When the account, the depot or the start point is still missing it starts a guided first-time setup instead (result setup=true: follow say, card and ask, then use tool_import_setup; never offer a monthly check meanwhile, never ask for the file again; a new file during an open setup comes here too, the database continues or replaces the setup). No language model reads the file: a fixed reader turns it into the monthly check of that account (period = the printed period for an export with its own balances, otherwise after the last confirmed day up to yesterday), books savings-plan executions with the exact units, books buys, sells, dividends and staking income (reward) that are not booked yet and books everything else as ONE rest total. If a position was recorded as ONE takeover (existing position) and the export proves its individual purchases, a first card offers to replace it by the real purchases (same units, real cost; purchases after the confirmed balance date become real purchases that reduce the cash); then the monthly-check card follows. Call it when the task contains an [attachment ...] marker with ext=csv, ext=xlsx or ext=xls (also without a caption - then call it right away; the section Bank export file in this message names its bank and account), when the user calls the file a CSV / Excel / export / Transaktionsexport, or when another tool answered that the file is a bank export; pass file_id verbatim. account_name: pass it whenever the user names the account in this conversation, also in passing (e.g. the balance on that account) - never infer it from the conversation topic or from another account; otherwise leave it empty and the database picks the account of the bank that made the file. closing_balance: an export that prints its own balances (Bondora Go&Grow account statement, Excel) needs none - leave it empty; for any other export (Trade Republic or N26 CSV) it is REQUIRED: the balance the bank app shows RIGHT NOW, exactly as the user says it - never compute, estimate or reuse it: only digits in the CURRENT message count (DB-checked); else call without it: the tool answers closing_balance_required with account_name -> ask for the current balance of that account (one short question) and call again with the same file_id. Results: ok:true -> AFTER BOOKING below; if the user cancels the card because a suggested IBAN does not belong to that account, offer to store that account's correct IBAN with tool_set_account (then it is no longer suggested); transfers to and from own accounts are booked as transfers (a P2P account pairs its deposits and withdrawals with its settlement account; without one they stay in the rest - offer to set it with tool_set_account); payments to or from a provider's shared account (Bondora) are paired with the right P2P account by its reference (account number in the payment purpose); ok:false code=transfer_choice_required -> one such payment fits two accounts: ask the user which of the candidates it belongs to (name payment_amount and payment_date, or none), then call again with the same inputs plus transfer_account; ok:false code=closing_balance_required -> ask for the balance; no_starting_point -> the account has no confirmed balance date yet: confirm today's balance with tool_reconcile_account, then send the export again; export_profile_unknown -> this bank's export is not supported yet (a printed statement goes to tool_reconcile_bank_statement); multiple_sub_accounts -> ask to export each account on its own; not_an_export -> it is a photo or PDF: tool_reconcile_bank_statement; already_covered -> nothing new since the last check: the balance is confirmed up to covered_until, a later export helps from useful_from on (dates as DD.MM.YYYY); export_account_mismatch -> the file comes from bank and does not fit account_name: tell the user and ask which of the candidates it belongs to (never pick another account yourself); account_unknown/account_ambiguous -> ask which existing account (candidates; bank = the bank of the file) or offer to create it, without asking for a balance when the export prints its own; not_bookable -> a depot or loan account was named: ask for the cash account (candidates). If the account is unclear, ask the user - never search documents or other archives to find it out. Undo the latest check with tool_void_bank_statement. AFTER BOOKING (ok:true): relay tell_user in the language of the user and add nothing to it - no list, no heading, no further amount, no comparison with a balance the user named (tell_user already explains it); the card already showed the details. Several statements in one turn: one tell_user each. Then ask at most ONE short question, the first that applies: (1) unknown_direct_debits -> is it a new contract to add? (tool_create_recurring_payment); (2) iban_ambiguous -> which own account does that IBAN belong to? (store it with tool_set_account); (3) provider_payments_unassigned above 0 -> for deposits offer to store the reference as the account number of the provider account, for payouts to set its settlement account (tool_set_account); (4) open_difference or difference_before_period not 0 and difference_candidates not empty -> name the most likely booking (for = unexplained, drift, rest or export_gap) with date and amount and propose the next step (e.g. a wrong opening booking -> tool_void_transaction, which shows its own card); (5) plan_suggestions -> offer to plan the new amount from now on (tool_set_recurring_payment). The other fields only answer later questions: take figures from them or from the database, never compute them. Money the user explains later: first look for a booking with that amount, then propose. Never offer to void the rest itself: it keeps the balance equal to the bank balance. Never write without the card of the tool. balance_after is booked up to period_end; a balance the user named may already contain later payments, the next export brings them - never call that a difference. outlook = lowest balance until the next income; everyday_known=false -> everyday spending is missing in it, the balance can really be lower; buffer_source none = this account needs no buffer. transfers_unclear = a transfer that may already be in the total of the other account, nothing was booked for it, both balances are right. STATEMENTS DUE: when the user asks what is missing, statements_due is the only list - an account not in it is not missing, even if an earlier message said so. ok:false code=export_invalid (bank export file only) -> the bank was recognised but one row of the file cannot be read: tell the user in plain words which row (row_no = line number in the file, counted with the header row) and what is wrong with it (error), and ask for a corrected or fresh export; never say the file or bank was not recognised (that is export_profile_unknown).",
+        "description": "MONTHLY CHECK FROM A BANK EXPORT FILE — import the transaction export (CSV or Excel FILE) of a bank that offers one (SELECT finance.fn_bank_export_profiles() lists them) for the EXISTING account it belongs to (cash account, or a P2P account like Bondora Go&Grow). When the account, the depot or the start point is still missing it starts a guided first-time setup instead (result setup=true: follow say, card and ask, then use tool_import_setup; never offer a monthly check meanwhile, never ask for the file again; a new file during an open setup comes here too, the database continues or replaces the setup). No language model reads the file: a fixed reader turns it into the monthly check of that account (period = the printed period for an export with its own balances, otherwise after the last confirmed day up to yesterday), books savings-plan executions with the exact units, books buys, sells, dividends and staking income (reward) that are not booked yet and books everything else as ONE rest total. If a position was recorded as ONE takeover (existing position) and the export proves its individual purchases, a first card offers to replace it by the real purchases (same units, real cost; purchases after the confirmed balance date become real purchases that reduce the cash); then the monthly-check card follows. Call it when the task contains an [attachment ...] marker with ext=csv, ext=xlsx or ext=xls (also without a caption - then call it right away; the section Bank export file in this message names its bank and account), when the user calls the file a CSV / Excel / export / Transaktionsexport, or when another tool answered that the file is a bank export; pass file_id verbatim. account_name: pass it whenever the user names the account in this conversation, also in passing (e.g. the balance on that account) - never infer it from the conversation topic or from another account; otherwise leave it empty and the database picks the account of the bank that made the file. closing_balance: an export that prints its own balances (Bondora Go&Grow account statement, Excel) needs none - leave it empty; for any other export (Trade Republic or N26 CSV) it is REQUIRED: the balance the bank app shows RIGHT NOW, exactly as the user says it - never compute, estimate or reuse it: only digits in the CURRENT message count (DB-checked); else call without it: the tool answers closing_balance_required with account_name -> ask for the current balance of that account (one short question) and call again with the same file_id. Results: ok:true -> AFTER BOOKING below; if the user cancels the card because a suggested IBAN does not belong to that account, offer to store that account's correct IBAN with tool_set_account (then it is no longer suggested); transfers to and from own accounts are booked as transfers (a P2P account pairs its deposits and withdrawals with its settlement account; without one they stay in the rest - offer to set it with tool_set_account); payments to or from a provider's shared account (Bondora) are paired with the right P2P account by its reference (account number in the payment purpose); ok:false code=transfer_choice_required -> one such payment fits two accounts: ask the user which of the candidates it belongs to (name payment_amount and payment_date, or none), then call again with the same inputs plus transfer_account; ok:false code=closing_balance_required -> ask for the balance; no_starting_point -> the account has no confirmed balance date yet: confirm today's balance with tool_reconcile_account, then send the export again; export_profile_unknown -> this bank's export is not supported yet (a printed statement goes to tool_reconcile_bank_statement); multiple_sub_accounts -> ask to export each account on its own; not_an_export -> it is a photo or PDF: tool_reconcile_bank_statement; already_covered -> nothing new since the last check: the balance is confirmed up to covered_until, a later export helps from useful_from on (dates as DD.MM.YYYY); export_account_mismatch -> the file comes from bank and does not fit account_name: tell the user and ask which of the candidates it belongs to (never pick another account yourself); account_unknown/account_ambiguous -> ask which existing account (candidates; bank = the bank of the file) or offer to create it, without asking for a balance when the export prints its own; not_bookable -> a depot or loan account was named: ask for the cash account (candidates). If the account is unclear, ask the user - never search documents or other archives to find it out. Undo the latest check with tool_void_bank_statement. AFTER BOOKING (ok:true): repeat tell_user as it is (translate for another language) and add nothing - no list, heading, further amount or comparison with a balance the user named. Several statements in one turn: one tell_user each. tell_user empty -> say the account is up to date. Then ask at most ONE short question, in its own paragraph, clear by itself, the first that applies: (1) unknown_direct_debits -> is it a new contract to add? (tool_create_recurring_payment); (2) iban_ambiguous -> which own account does that IBAN belong to? (store it with tool_set_account); (3) provider_payments_unassigned above 0 -> for deposits offer to store the reference as the account number of the provider account, for payouts to set its settlement account (tool_set_account); (4) open_difference or difference_before_period not 0 and difference_candidates not empty -> name the most likely booking (for = unexplained, drift, rest or export_gap) with date and amount and propose the next step (e.g. a wrong opening booking -> tool_void_transaction, which shows its own card); (5) plan_suggestions -> offer to plan the new amount from now on (tool_set_recurring_payment). The other fields only answer later questions: take figures from them or from the database, never compute them. Money the user explains later: first look for a booking with that amount, then propose. Never offer to void the rest itself: it keeps the balance equal to the bank balance. Never write without the card of the tool. balance_after is booked up to period_end; a balance the user named may already contain later payments, the next export brings them - never call that a difference. outlook = lowest balance until the next income; everyday_known=false -> everyday spending is missing in it, the balance can really be lower; buffer_source none = this account needs no buffer. transfers_unclear = a transfer that may already be in the total of the other account, nothing was booked for it, both balances are right. STATEMENTS DUE: when the user asks what is missing, statements_due is the only list - an account not in it is not missing, even if an earlier message said so. ok:false code=export_invalid (bank export file only) -> the bank was recognised but one row of the file cannot be read: tell the user in plain words which row (row_no = line number in the file, counted with the header row) and what is wrong with it (error), and ask for a corrected or fresh export; never say the file or bank was not recognised (that is export_profile_unknown).",
         "workflowId": {
           "__rl": true,
           "value": "7SjtZ60SOvtX1pDL",
@@ -8844,6 +8845,114 @@
       ],
       "id": "ba62f6cc-c507-5d3b-8e3e-52a3a66218e4",
       "name": "Doc: Paket-Werkzeuge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const a = $input.first().json || {};\nconst raw = String(a.output ?? '');\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst rest = Object.assign({}, a);\ndelete rest.intermediateSteps;\nconst done = (output) => [{ json: Object.assign(rest, { output, raw, changed: output !== raw }) }];\n// Nur was der Nutzer schrieb: hinter seiner Nachricht haengt der Verteiler Systemtext an, das Abgabe-Netz stellt ihn davor.\nconst said = String($('Start agent.finance').first().json.task || '').split('\\n\\n[System context, not written by the user')[0].split('User message (verbatim):').pop();\nif (/[?？]|erkl[aä]r|sag\\S*\\s+(?:mir|uns|bitte)|zeig|nenn|verrat|wie\\s*viel|warum|wieso|weshalb|wof[uü]r|welche|wann\\s|reicht|\\b(?:explain|tell|show|how|why|what|when|which|let me know)\\b|알려|얼마|설명|보여|말해|궁금|왜|뭐|무엇|언제|어떻게|어때|까요?\\s*$/i.test(said) || ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; })(raw).hand) return done(raw);\nconst read = (st) => {\n  const tool = String((st && st.action && st.action.tool) || '');\n  let v = st && st.observation;\n  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }\n  const j = (Array.isArray(v) ? v[0] : v) || {};\n  const text = (!(st && st.errored) && j.ok !== false && !j.error && typeof j.final_reply === 'string' && j.final_reply !== 'null') ? j.final_reply.trim() : null;\n  return { tool, text };\n};\nconst all = steps.map(read);\nconst first = all.findIndex((s) => s.text !== null);\nif (first < 0 || all.slice(first).some((s) => s.text === null)) return done(raw);\nconst texts = all.slice(first).map((s) => s.text).filter(Boolean);\n// Davor zaehlt jedes Schreib-Werkzeug ohne fertigen Text: sein Ergebnis (abgelehnt, abgebrochen, unlesbar) kennt nur der Modell-Text.\n// Ausnahme: ein abgelehnter Versuch desselben Karten-Werkzeugs, den der Berater verschweigen soll.\nconst before = all.slice(0, first).filter((s) => /^tool_/.test(s.tool) && (texts.length || s.tool !== all[first].tool));\nif (before.length) return done(raw);\nif (!texts.length) return done(false ? '' : raw);\n// Fertiger Satz nur statt einer zu langen Antwort (mehr als zwei Aussagesaetze, wie L2 in scripts/lib/lay_metrics.ps1).\nconst paras = raw.trim().split(/\\n\\s*\\n/);\nconst tail = /[?？]/.test(paras[paras.length - 1]) ? paras.pop() : '';\nif (/[?？]/.test(paras.join('\\n'))) return done(raw);\nconst sentences = paras.join('\\n').split(/(?<=[^\\d\\s][.!。]|\\d{4}[.!])\\s+(?=[^a-zäöüß\\s])|\\n+/).filter((s) => s.trim()).length;\nif (sentences <= 2) return done(raw);\nreturn done([texts.join('\\n')].concat(tail ? [tail] : []).join('\\n\\n'));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        0
+      ],
+      "id": "e6174ab8-1aac-5591-8aa1-cce3842f8063",
+      "name": "Final reply"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fe47b25f-15a2-5325-9bdb-eec8f1b9cc2d",
+              "leftValue": "={{ $json.changed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -20,
+        0
+      ],
+      "id": "d30a2684-02ab-5414-9a30-6285bf8580c3",
+      "name": "Reply changed?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_replace_memory_reply($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ table: 'agent.finance_chat_memory', chat_id: String($('Start agent.finance').first().json.chat_id || ''), raw: $('Final reply').first().json.raw, content: $('Final reply').first().json.output }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        200,
+        -100
+      ],
+      "id": "6b7fd78a-35d0-5069-99fb-171ac610e3ad",
+      "name": "Reply memory",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "13fd2acc-7f12-533d-a713-228c4037c33e",
+              "name": "output",
+              "value": "={{ $('Final reply').first().json.output }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        420,
+        0
+      ],
+      "id": "c372bd86-94f0-50b6-a185-a36a83b11df2",
+      "name": "Agent reply"
+    },
+    {
+      "parameters": {
+        "content": "## Ablauf\n**Fertige Antwort statt Modell-Text**\n\nHat ein Werkzeug final_reply geliefert, sendet der Bot dessen Satz (leer = die Karte im Chat genügt), sonst den Modell-Text. Fragte der Nutzer etwas, schlug ein Werkzeug fehl oder folgte ein anderer Schritt, bleibt der Modell-Text. Reply memory trägt die gesendete Fassung ins Gedächtnis des Agenten ein.",
+        "height": 220,
+        "width": 520,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -260,
+        -400
+      ],
+      "id": "9bd2e054-48bd-535e-849b-713141a5d306",
+      "name": "Doc: Fertige Antwort"
     }
   ],
   "connections": {
@@ -9783,6 +9892,57 @@
           {
             "index": 0,
             "node": "Build Agent Input",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Finance Agent": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Final reply",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Final reply": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Reply changed?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reply changed?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Reply memory",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Agent reply",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reply memory": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Agent reply",
             "type": "main"
           }
         ]

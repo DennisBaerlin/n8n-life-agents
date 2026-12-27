@@ -215,6 +215,12 @@
               "name": "note",
               "value": "Not published yet: a card now asks the user whether the change applies. Your reply is empty.",
               "type": "string"
+            },
+            {
+              "id": "cc750775-54ca-5c7f-86ae-7c1d3a5ef63e",
+              "name": "final_reply",
+              "value": "",
+              "type": "string"
             }
           ]
         },

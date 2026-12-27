@@ -109,6 +109,12 @@
               "name": "counts",
               "value": "={{ $json.r.counts }}",
               "type": "object"
+            },
+            {
+              "id": "493df94d-3214-540c-8ca4-7a869e6e52a3",
+              "name": "final_reply",
+              "value": "",
+              "type": "string"
             }
           ]
         },

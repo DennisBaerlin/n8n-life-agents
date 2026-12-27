@@ -18,7 +18,8 @@
 # Konsumenten: build.ps1 ($AgentRoutingList -> throw bei Verstoss), contract_lint.ps1 Check 19 (freundliche
 # Meldung + synthetische Negativ-Asserts) und die Test-Treiber ueber scripts/dev/test_n8n_state.ps1
 # Get-TestRouteAgent (kein Paket im Treiber).
-# Abhaengigkeitsfrei (nur Manifest-JSON rein, Objekte raus), damit der Lint sie dot-sourcen kann.
+# Laden ohne Abhaengigkeiten (Manifest-JSON rein, Objekte raus), damit der Lint sie dot-sourcen kann. Am Ende dazu Add-AgentReplyNodes
+# (feste Antwort nach einer Karte); nur dieser Aufruf braucht build_helpers.ps1.
 # =====================================================================================================
 
 # Erlaubte fallback_for-Arten (geschlossene Liste; eine neue Art = bewusster Diff hier + Satz in
@@ -328,4 +329,76 @@ function Get-AgentRouting($Manifests) {
         }
     }
     return @{ List = @($entries | Sort-Object Order, Name); Errors = @($errors); Warnings = @($warnings | Select-Object -Unique) }
+}
+
+# --- Feste Antwort eines Fach-Agenten nach einer Karte: Get-FinalReplyJs, Add-AgentReplyNodes ---
+# Ein Werkzeug, dessen Ergebnis schon alles sagt, liefert final_reply: '' = die Karte steht im Chat, sonst der fertige Satz in der
+# Sprache des Nutzers; null oder kein Feld = das Modell antwortet. Prompt-Regeln allein hielten nur meistens. Ein vorzeitiges Ende der
+# Schleife (return direct) kennt der n8n-Agent nicht, darum entscheidet ein Knoten dahinter. Im Zweifel bleibt der Modell-Text:
+# lieber zu viel als eine verlorene Antwort. Test: scripts/dev/choices_marker_test.ps1.
+
+# Bitten, die ohne Fragezeichen eine Antwort verlangen (de/en/ko). Ein Treffer zu viel laesst nur den Modell-Text stehen.
+$script:AskWordPattern = '[?？]|erkl[aä]r|sag\S*\s+(?:mir|uns|bitte)|zeig|nenn|verrat|wie\s*viel|warum|wieso|weshalb|wof[uü]r|welche|wann\s|reicht|\b(?:explain|tell|show|how|why|what|when|which|let me know)\b|알려|얼마|설명|보여|말해|궁금|왜|뭐|무엇|언제|어떻게|어때|까요?\s*$'
+
+# JavaScript des Knotens 'Final reply'. -AllowEmpty: der Aufrufer nimmt eine leere Antwort an (empty_ok, nur Berater).
+function Get-FinalReplyJs([string]$StartNode, [switch]$AllowEmpty) {
+    $js = @'
+const a = $input.first().json || {};
+const raw = String(a.output ?? '');
+const steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];
+const rest = Object.assign({}, a);
+delete rest.intermediateSteps;
+const done = (output) => [{ json: Object.assign(rest, { output, raw, changed: output !== raw }) }];
+// Nur was der Nutzer schrieb: hinter seiner Nachricht haengt der Verteiler Systemtext an, das Abgabe-Netz stellt ihn davor.
+const said = String($('__START__').first().json.task || '').split('\n\n[System context, not written by the user')[0].split('User message (verbatim):').pop();
+if (/__ASK__/i.test(said) || __SPLIT__(raw).hand) return done(raw);
+const read = (st) => {
+  const tool = String((st && st.action && st.action.tool) || '');
+  let v = st && st.observation;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  const j = (Array.isArray(v) ? v[0] : v) || {};
+  const text = (!(st && st.errored) && j.ok !== false && !j.error && typeof j.final_reply === 'string' && j.final_reply !== 'null') ? j.final_reply.trim() : null;
+  return { tool, text };
+};
+const all = steps.map(read);
+const first = all.findIndex((s) => s.text !== null);
+if (first < 0 || all.slice(first).some((s) => s.text === null)) return done(raw);
+const texts = all.slice(first).map((s) => s.text).filter(Boolean);
+// Davor zaehlt jedes Schreib-Werkzeug ohne fertigen Text: sein Ergebnis (abgelehnt, abgebrochen, unlesbar) kennt nur der Modell-Text.
+// Ausnahme: ein abgelehnter Versuch desselben Karten-Werkzeugs, den der Berater verschweigen soll.
+const before = all.slice(0, first).filter((s) => /^tool_/.test(s.tool) && (texts.length || s.tool !== all[first].tool));
+if (before.length) return done(raw);
+if (!texts.length) return done(__EMPTY__ ? '' : raw);
+// Fertiger Satz nur statt einer zu langen Antwort (mehr als zwei Aussagesaetze, wie L2 in scripts/lib/lay_metrics.ps1).
+const paras = raw.trim().split(/\n\s*\n/);
+const tail = /[?？]/.test(paras[paras.length - 1]) ? paras.pop() : '';
+if (/[?？]/.test(paras.join('\n'))) return done(raw);
+const sentences = paras.join('\n').split(/(?<=[^\d\s][.!。]|\d{4}[.!])\s+(?=[^a-zäöüß\s])|\n+/).filter((s) => s.trim()).length;
+if (sentences <= 2) return done(raw);
+return done([texts.join('\n')].concat(tail ? [tail] : []).join('\n\n'));
+'@
+    return $js.Replace('__START__', $StartNode).Replace('__ASK__', $script:AskWordPattern).Replace('__SPLIT__', $script:HandoverSplitJs).Replace('__EMPTY__', $(if ($AllowEmpty) { 'true' } else { 'false' }))
+}
+
+# Knoten hinter dem Agenten: Final reply -> (geaendert) Reply memory -> Agent reply. Reply memory setzt die gesendete Fassung ins
+# Gedaechtnis des Agenten: sonst ahmt er die verworfene nach oder deutet ein "ja" als Antwort auf eine Frage, die nie ankam.
+# Setzt am Agenten returnIntermediateSteps. 'Agent reply' ist der letzte Knoten, seine Ausgabe liest der Vermittler. Traegt die Verbindungen in -Connections ein und gibt die Knoten zurueck.
+function Add-AgentReplyNodes($Agent, [string]$StartNode, [string]$MemoryTable, $Connections, [switch]$AllowEmpty) {
+    $Agent.parameters.options['returnIntermediateSteps'] = $true
+    $final = [ordered]@{ parameters = [ordered]@{ jsCode = (Get-FinalReplyJs -StartNode $StartNode -AllowEmpty:$AllowEmpty) }; type = 'n8n-nodes-base.code'; typeVersion = 2
+        position = @(-240, 0); id = (New-Id); name = 'Final reply' }
+    $if = Build-If 'Reply changed?' @(-20, 0) '={{ $json.changed }}' 'true' 'equals' 'boolean'
+    $mem = Build-Pg 'Reply memory' @(200, -100) '=SELECT agent.fn_replace_memory_reply($1::jsonb) AS r;' ([ordered]@{
+            table = "'$MemoryTable'"; chat_id = "String(`$('$StartNode').first().json.chat_id || '')"
+            raw = "`$('Final reply').first().json.raw"; content = "`$('Final reply').first().json.output" }) -ContinueOnError
+    $out = Build-Set 'Agent reply' @(420, 0) @( ,@('output', "={{ `$('Final reply').first().json.output }}", 'string') )
+    $note = Build-Sticky 'Doc: Fertige Antwort' @(-260, -400) -Header 'Ablauf' `
+        'Fertige Antwort statt Modell-Text' `
+        "Hat ein Werkzeug final_reply geliefert, sendet der Bot dessen Satz (leer = die Karte im Chat genügt), sonst den Modell-Text. Fragte der Nutzer etwas, schlug ein Werkzeug fehl oder folgte ein anderer Schritt, bleibt der Modell-Text. Reply memory trägt die gesendete Fassung ins Gedächtnis des Agenten ein." `
+        -Height 220 -Width 520
+    $Connections[$Agent.name]      = @{ main = @( ,@( E 'Final reply' ) ) }
+    $Connections['Final reply']    = @{ main = @( ,@( E 'Reply changed?' ) ) }
+    $Connections['Reply changed?'] = @{ main = @( @( E 'Reply memory' ), @( E 'Agent reply' ) ) }
+    $Connections['Reply memory']   = @{ main = @( ,@( E 'Agent reply' ) ) }
+    return @($final, $if, $mem, $out, $note)
 }

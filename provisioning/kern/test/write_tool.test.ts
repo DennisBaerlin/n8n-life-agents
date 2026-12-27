@@ -21,7 +21,7 @@ before(async () => {
 after(async () => { await drop(); });
 
 type Rules = CancelRules<any, any>;
-const book = (over: { cancel?: Rules; result?(r: JsonObject): JsonObject; after?(p: JsonObject, r: JsonObject, ctx: AfterContext): Promise<void>; fn?: 'finance.fn_book_transaction' | 'finance.fn_gibt_es_nicht' } = {}): ToolDef => defineWriteTool({
+const book = (over: { cancel?: Rules; result?(r: JsonObject): JsonObject; after?(p: JsonObject, r: JsonObject, ctx: AfterContext): Promise<JsonObject | void>; fn?: 'finance.fn_book_transaction' | 'finance.fn_gibt_es_nicht' } = {}): ToolDef => defineWriteTool({
   description: 'Book', action: 'the booking', fields: { amount: { type: 'string', required: true, description: 'x' } },
   write: { fn: over.fn ?? 'finance.fn_book_transaction', role: 'finance_rw' },
   params: (i) => (i.amount === 'nein' ? { ok: false as const, error: 'not_a_number' } : { account_id: account, amount: i.amount, direction: 'inflow', description: 'Kern-Test' }),
@@ -52,7 +52,7 @@ function runner(tool: LoadedTool, useDb: Db = db) {
 async function context(chat: number | string, tg: Partial<TelegramOut> = {}): Promise<CallContext> {
   const r = await admin.fn<{ run_id: string; sender: Sender }>('agent.fn_run_start', { kind: 'agent', name: 'demo', chat_id: String(chat), task: 'Frage' });
   return { runId: r.run_id, agent: 'demo', package: 'finance', chatId: String(chat), sender: r.sender, task: 'Frage', depth: 0, db, signal: new AbortController().signal,
-    http: null as never, model: null as never, log: () => {}, tg: tg as TelegramOut, household: true, files: null as never, texts: null as never, renderer: null as never,
+    http: null as never, model: null as never, log: () => {}, tg: tg as TelegramOut, pictures: async () => null, household: true, files: null as never, texts: null as never, renderer: null as never,
     secret: () => { throw new Error('Zugang des Agenten-Pakets'); } };
 }
 const count = async (): Promise<number> => Number((await admin.one<{ n: string }>('SELECT count(*) AS n FROM finance.transactions'))!.n);
@@ -255,6 +255,19 @@ test('Abriss nach dem COMMIT: gespeichert, und das Werkzeug sagt es auch', async
   assert.ok(Number(o.tx_id) > 0);
   assert.equal(await count(), n + 1);
   assert.deepEqual(alerts, []);
+});
+
+test('Vertrauliches Werkzeug: Im Schritt stehen nur ok und code, auch bei Folge-Daten; das Modell bekommt alles, auch nach einem Abriss', async () => {
+  const more: JsonObject = { account_id: account, amount: '1', direction: 'inflow' };
+  const tool = load({ ...book({ after: async (_p, _r, ctx) => ({ later: (await ctx.write({ fn: 'finance.fn_book_transaction', role: 'finance_rw' }, more)).tx_id! }) }), confidential: true });
+  const ctx = await context(OWNER);
+  const o = await runner(tool, lateBreak(db)).commit(await parked(runner(tool), tool, ctx), ctx) as JsonObject;
+  assert.ok(Number(o.tx_id) > 0 && Number(o.later) > Number(o.tx_id), JSON.stringify(o));
+  const own = await context(OWNER);
+  const p = await parked(runner(tool), tool, own);
+  assert.match(String((await runner(tool).commit({ ...p, params: { ...p.params, amount: '-1' } }, own) as JsonObject).reason), /positive number/);
+  const contents = [...await steps(ctx.runId), ...await steps(own.runId)].filter((s) => s.kind === 'write_finished').map((s) => s.content);
+  assert.deepEqual(contents, [{ ok: true }, { ok: true }, { ok: false }]);
 });
 
 test('Datenbank bleibt weg: write_unknown, drei Versuche, keine Aussage', async () => {
@@ -625,4 +638,101 @@ test('Rückfrage statt Karte: gesendet, das Ergebnis geht unverändert ans Model
   assert.deepEqual([await steps(ctx.runId), alerts], [[], [{ where: 'finance:book', code: 'tg_502' }]]);
   // Ein Schreib-Wert darf kind heißen.
   assert.equal((await parked(r, tool, ctx, 'toolu_3', '1')).params.kind, 'instead');
+});
+
+test('Zusätze eines Werkzeugs stehen bei jedem Ausgang ohne Ja; ein Fehler darin lässt nur sie weg', async () => {
+  const more = ' Name the open payments.';
+  const seen: Json[] = [];
+  const extra: Rules['extra'] = (o) => { seen.push([o.outcome, o.input.amount ?? null, o.params.amount ?? null]); return { open: o.outcome }; };
+  const tool = load(book({ cancel: { adjustAskMore: more, extra } }), 'owner_only');
+  const [r, ctx] = [runner(tool), await context(OWNER)];
+  const p = await parked(r, tool, ctx);
+  const gate = async (name: string, answer: Json, chat = OWNER) =>
+    (await runner(tool, answering(name, () => answer)).runTool(tool, { amount: '12.50' }, await context(chat), 'toolu_1') as { value: JsonObject }).value;
+  const ways: [string, () => Promise<JsonObject>, boolean][] = [
+    ...(['declined', 'expired', 'owner_declined', 'card_failed'] as const).map((o): [string, () => Promise<JsonObject>, boolean] => [o, () => r.cancelled(p, o, undefined, ctx), false]),
+    ['adjust', () => r.cancelled(p, 'adjust', undefined, ctx), true],
+    ['repeat_blocked', () => gate('agent.fn_get_hitl_repeat_blocked', true), false],
+    ['unchanged', () => gate('agent.fn_claim_hitl_unchanged', { unchanged: true, hint: false }), true],
+    ['owner_only', () => gate('agent.fn_claim_hitl_unchanged', null, PARTNER), false],
+  ];
+  for (const [outcome, go, asks] of ways) {
+    seen.length = 0;
+    const value = await go();
+    assert.deepEqual([value.open, seen, String(value.message).endsWith(more)], [outcome, [[outcome, '12.50', 12.5]], asks], outcome);
+  }
+  const broken = load(book({ cancel: { extra: () => { throw new Error('kaputt'); } } }));
+  const b = runner(broken);
+  const value = await b.cancelled(await parked(b, broken, ctx, 'toolu_2'), 'declined', undefined, ctx);
+  assert.match(String(value.message), /tapped the cancel button/);
+  assert.equal(alerts.length, 1);
+});
+
+test('Zweite Schreib-Funktion: Probelauf, Schreiben und jeder Satz nehmen sie; eine nicht angemeldete gibt es nicht', async () => {
+  const both = (alsoWrites?: ['finance.fn_create_account']) => load(defineWriteTool({ ...base, card: plainCard, result: (x) => ({ account_id: x.account_id ?? null }), alsoWrites,
+    params: (i) => (i.amount === '1' ? values(i.amount) : withCard({ name: `Kern-Konto ${i.amount}`, account_type: 'cash', currency: 'EUR' }, undefined, { fn: 'finance.fn_create_account', action: 'the new account' })) }));
+  const tool = both(['finance.fn_create_account']);
+  const [r, ctx, n] = [runner(tool), await context(OWNER), await count()];
+  const p = await parked(r, tool, ctx, 'toolu_1', '7');
+  assert.deepEqual([p.fn, p.action], ['finance.fn_create_account', 'the new account']);
+  assert.match(String((await r.cancelled(p, 'declined', undefined, ctx)).message), /card for the new account\./);
+  const saved = await r.commit(p, ctx) as JsonObject;
+  assert.equal((await admin.one<{ name: string }>('SELECT name FROM finance.accounts WHERE id = $1', [saved.account_id]))!.name, 'Kern-Konto 7');
+  const usual = await parked(r, tool, ctx, 'toolu_2', '1');
+  assert.deepEqual([usual.fn, usual.action, await count()], [undefined, undefined, n]);
+  await assert.rejects(runner(both()).runTool(both(), { amount: '7' }, ctx, 'toolu_3'), { code: 'write_fn_not_declared' });
+  // Nach einem Update kennt das Werkzeug die Funktion der wartenden Karte vielleicht nicht mehr.
+  await assert.rejects(runner(both()).commit({ ...p, tool_use_id: 'toolu_4' }, ctx), { code: 'write_fn_not_declared' });
+});
+
+// Erste Karte = der genannte Betrag, zweite = 7 Euro.
+const twoCards = (over: { next?: () => JsonObject; second?: () => JsonObject } = {}) => defineWriteTool({ ...base, card: plainCard, result: (x) => ({ tx_id: x.tx_id ?? null }),
+  params: (i, _ctx, again) => (again ? over.second?.() ?? { ...values('7'), description: JSON.stringify(again) } : values(i.amount)),
+  next: over.next ?? ((o) => ({ outcome: o.outcome, saved: o.result.ok === true, amount: o.input.amount ?? null, params: o.params.amount ?? null })) });
+
+test('Zweite Karte: nach Ja und nach jedem Nein genau eine, mit eigener Schritt-Nummer; nie nach einer Absage der fn oder einer nicht zugestellten Karte', async () => {
+  const tool = load(twoCards());
+  const [r, ctx, n] = [runner(tool), await context(OWNER), await count()];
+  const p = await parked(r, tool, ctx);
+  const asked = (o: Awaited<ReturnType<typeof r.follow>>): PendingWrite => { assert.ok(o.kind === 'park', JSON.stringify(o)); return o.request; };
+  const saved = await r.commit(p, ctx);
+  const q = asked(await r.follow(p, 'approved', saved, ctx));
+  assert.deepEqual([q.tool_use_id, q.ref, q.params.amount, q.gate_id !== p.gate_id], ['toolu_1', 'toolu_1:r2', 7, true]);
+  assert.deepEqual(JSON.parse(String(q.params.description)), { outcome: 'approved', saved: true, amount: '12.50', params: 12.5 });
+  const second = await r.commit(q, ctx);
+  assert.deepEqual(await r.follow(q, 'approved', second, ctx), { kind: 'result', value: second }, 'höchstens eine Wiederholung');
+  assert.equal(await count(), n + 2);
+  assert.deepEqual((await steps(ctx.runId)).map((x) => [x.kind, x.ref]), ['toolu_1', 'toolu_1:r2'].flatMap((ref) => ['card', 'write_started', 'write_finished'].map((kind) => [kind, ref])));
+
+  for (const outcome of ['declined', 'adjust', 'expired', 'owner_expired']) {
+    const own = await context(OWNER);
+    const first = await parked(r, tool, own);
+    assert.equal(JSON.parse(String(asked(await r.follow(first, outcome, await r.cancelled(first, outcome, undefined, own), own)).params.description)).outcome, outcome);
+  }
+  // Ohne gestellte Karte: gesperrte Wiederholung, unveränderte Werte.
+  for (const [name, answer, outcome] of [['agent.fn_get_hitl_repeat_blocked', true, 'repeat_blocked'], ['agent.fn_claim_hitl_unchanged', { unchanged: true, hint: false }, 'unchanged']] as [string, Json, string][]) {
+    let first = true;
+    const once = answering(name, () => { const hit = first; first = false; return hit ? answer : null; });
+    const o = asked(await runner(tool, once).runTool(tool, { amount: '12.50' }, await context(OWNER), 'toolu_1'));
+    assert.deepEqual([o.ref, JSON.parse(String(o.params.description)).outcome], ['toolu_1:r2', outcome]);
+  }
+  const own = await context(OWNER);
+  const refused = await parked(r, tool, own);
+  const no = await r.commit({ ...refused, params: { ...refused.params, amount: '-5' } }, own);
+  assert.equal((no as JsonObject).ok, false);
+  assert.deepEqual(await r.follow(refused, 'approved', no, own), { kind: 'result', value: no });
+  const lost = await r.cancelled(refused, 'card_failed', undefined, own);
+  assert.deepEqual(await r.follow(refused, 'card_failed', lost, own), { kind: 'result', value: lost });
+  assert.deepEqual(alerts, []);
+});
+
+test('Zweite Karte scheitert vor dem Stellen: Der Ausgang der ersten bleibt, ein Alarm; eine Absage geht ans Modell', async () => {
+  const boom = (): never => { throw new Error('kaputt'); };
+  for (const [over, want] of [[{ next: boom }, { ok: true }], [{ second: boom }, { ok: true, error: 'tool_failed' }], [{ second: () => ({ ok: false, error: 'no_statement' }) }, { ok: false, error: 'no_statement' }]] as const) {
+    const tool = load(twoCards(over));
+    const [r, ctx] = [runner(tool), await context(OWNER)];
+    const p = await parked(r, tool, ctx);
+    const o = await r.follow(p, 'approved', { ok: true }, ctx);
+    assert.deepEqual([o, alerts.length], [{ kind: 'result', value: want }, want.ok ? 1 : 0]);
+  }
 });

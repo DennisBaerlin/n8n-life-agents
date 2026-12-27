@@ -139,7 +139,7 @@ function setup(script: Script) {
   const parked: { frames: RunFrame[]; sender: Sender }[] = [];
   const unused = {} as never;
   const deps: RunnerDeps = {
-    registry, db: t.db, http: unused, files: unused, secrets: () => () => undefined, services: makeServices({ registry, db: t.db, log }), tg: unused as TelegramOut, log, specialists: OWN.routed.map((a) => a.name),
+    registry, db: t.db, http: unused, files: unused, secrets: () => () => undefined, services: makeServices({ registry, db: t.db, log }), tg: unused as TelegramOut, pictures: unused, log, specialists: OWN.routed.map((a) => a.name),
     model: { close: async () => {}, async create(req: ModelRequest) {
       const task = req.messages.at(-1)!.content;
       asked.push([req.usageName, typeof task === 'string' ? task : '']);

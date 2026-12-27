@@ -1,11 +1,19 @@
 // Lauf-Protokoll: dünne Hülle um agent.fn_run_start, fn_run_step und fn_run_finish. Jede Methode ist eine Anweisung; Regeln und
 // Reihenfolge prüft die Datenbank.
+import { isPlainObject } from './check_input.ts';
 import type { Turn } from './ingress/turn.ts';
 import type { Db, Deliver, Json, JsonObject, RunKind, Sender, StepKind, ToolRefusal, Usage } from './types.ts';
 
 // write_finished fehlt mit Absicht: Den Schritt schreibt nur core.fn_run_write_finished in der Transaktion des Schreibvorgangs.
 export interface RunStep { kind: Exclude<StepKind, 'write_finished'>; name?: string; ref?: string; ok?: boolean; code?: string; ms?: number; usage?: Usage; content?: Json }
 export interface RunLog { readonly runId: string; step(s: RunStep): Promise<number>; finish(state: 'done' | 'failed' | 'expired', o: { output?: string; code?: string }): Promise<void> }
+
+// Was von einem Ergebnis im Schritt steht; confidential siehe ToolBase in types.ts.
+export function stepContent(r: Json, confidential: boolean | undefined): Json {
+  if (!confidential) return r;
+  const { ok, code } = isPlainObject(r) ? r : {};
+  return { ok: ok !== false, ...(typeof code === 'string' && code ? { code } : {}) };
+}
 
 // Was agent.fn_run_saved meldet, als Satz an den Nutzer; bei none sagt der Aufrufer selbst etwas. Gleiche Zuordnung: agent.fn_run_answer.
 export const SAVED_TEXT: Readonly<Record<string, string>> = { all: 'core.run.interrupted_saved', partly: 'core.run.interrupted_partly', unclear: 'core.run.interrupted_unclear' };

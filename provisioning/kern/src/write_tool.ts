@@ -3,9 +3,10 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { firstStep } from './gate.ts';
 import { codeOf } from './log.ts';
+import { stepContent } from './runlog.ts';
 import { cancelledResult, ownerOnlyResult, repeatBlockedResult, unchangedResult } from './tool_messages.ts';
 import { KernError } from './types.ts';
-import type { ActionToolDef, AfterContext, ApprovalTier, CallContext, CardLine, CardSummary, CardValue, Db, FnName, Instead, Json, JsonObject, LoadedTool, Log, PackageName, PendingWrite, Registry, SendToolDef, ToolKey, ToolOutcome, ToolRefusal, WithCard, WriteCall, WriteToolDef } from './types.ts';
+import type { ActionToolDef, AfterContext, ApprovalTier, CallContext, CardLine, CardSummary, CardValue, Db, FnName, Instead, Json, JsonObject, LoadedTool, Log, OwnWrite, PackageName, PendingWrite, Registry, SendToolDef, ToolKey, ToolOutcome, ToolRefusal, WithCard, WriteCall, WriteToolDef } from './types.ts';
 
 export interface ToolRunnerDeps { registry: Registry; db: Db; log: Log; alert(where: string, err: unknown, runId?: string): Promise<void>;
   // Zugangsdaten je Paket (secretsFor in secrets.ts).
@@ -17,10 +18,12 @@ export interface ToolRunner {
   runTool(tool: LoadedTool, input: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome>;
   commit(p: PendingWrite, ctx: CallContext): Promise<Json>;
   cancelled(p: PendingWrite, outcome: string, note: string | undefined, ctx: CallContext): Promise<JsonObject>;
+  // Nach commit (outcome approved) und cancelled: die zweite Karte desselben Aufrufs oder, ohne eine, result unverändert.
+  follow(p: PendingWrite, outcome: string, result: Json, ctx: CallContext): Promise<ToolOutcome>;
   // quiet: Ein technischer Fehler wirft write_failed und alarmiert nicht; den einen Alarm gibt dann der Aufrufer.
   write(w: WriteOrder): Promise<JsonObject>;
 }
-interface WriteOrder { runId: string; ref: string; name: string; call: WriteCall; params: JsonObject; quiet?: true }
+interface WriteOrder { runId: string; ref: string; name: string; call: WriteCall; params: JsonObject; quiet?: true; confidential?: boolean }
 
 const SETTLE_PAUSES_MS = [1_000, 5_000, 15_000];
 const SETTLE_LOCK_MS = 5_000;
@@ -49,8 +52,18 @@ type Prepared = JsonObject | ToolRefusal | WithCard<JsonObject, unknown>;
 const isRefusal = (r: Prepared | Instead): r is ToolRefusal => (r as JsonObject)?.ok === false;
 // Am run erkannt: kind darf auch ein Schreib-Wert heißen, und den liefert das Modell.
 const isInstead = (r: Prepared | Instead): r is Instead => typeof (r as Partial<Instead>).run === 'function';
-const splitCard = (r: JsonObject | WithCard<JsonObject, unknown>): { params: JsonObject; extra: unknown } =>
-  (r.kind === 'with_card' ? { params: (r as WithCard<JsonObject, unknown>).params, extra: (r as WithCard<JsonObject, unknown>).card } : { params: r as JsonObject, extra: undefined });
+function splitCard(r: JsonObject | WithCard<JsonObject, unknown>): { params: JsonObject; extra: unknown; own: OwnWrite } {
+  if (r.kind !== 'with_card') return { params: r as JsonObject, extra: undefined, own: {} };
+  const { params, card, fn, action } = r as WithCard<JsonObject, unknown>;
+  return { params, extra: card, own: { ...(fn ? { fn } : {}), ...(action ? { action } : {}) } };
+}
+// Die Karte nennt nur Funktionen, die der Lader kennt. Auch nach dem Ja geprüft: Seit der Karte kann ein Update gelaufen sein.
+function writeOf(def: AnyWrite, { fn }: OwnWrite): WriteCall {
+  if (!fn || fn === def.write.fn) return def.write;
+  if (!def.alsoWrites?.includes(fn)) throw new KernError('definition', 'write_fn_not_declared');
+  return { fn, role: def.write.role };
+}
+const secondRef = (toolUseId: string): string => `${toolUseId}:r2`;
 // Die Datenbank selbst hat abgelehnt; sie ist also erreichbar.
 const answered = (err: unknown): boolean => err instanceof KernError && err.kind === 'db' && /^db_(?!08|57)[0-9a-z]{5}$/.test(err.code);
 const textOf = (...values: (Json | undefined)[]): string => String(values.find((v) => typeof v === 'string' && v !== '') ?? '');
@@ -67,13 +80,13 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
 
   // Klärt nach einem Fehler, ob gespeichert ist. Erst fn_run_settle_write macht ein Nein endgültig: Eine liegen gebliebene Transaktion
   // scheitert danach. Hat die Datenbank selbst abgelehnt, entfällt die erste Pause.
-  async function settle(runId: string, ref: string, cause: unknown): Promise<{ finished: boolean; content: JsonObject | null }> {
+  async function settle(runId: string, ref: string, cause: unknown): Promise<boolean> {
     for (const [i, pause] of pauses.entries()) {
       if (i > 0 || !answered(cause)) await sleep(pause);
       try {
         return await db.tx('host', async (q) => {
           await q.many("SELECT set_config('lock_timeout', $1, true)", [`${SETTLE_LOCK_MS}ms`]);
-          return q.fn<{ finished: boolean; content: JsonObject | null }>('agent.fn_run_settle_write', { run_id: runId, ref });
+          return (await q.fn<{ finished: boolean }>('agent.fn_run_settle_write', { run_id: runId, ref })).finished;
         });
       } catch (err) { log('db_error', { where: 'settle_write', run_id: runId, code: codeOf(err), attempt: i + 1 }); }
     }
@@ -95,15 +108,16 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
       log('write_finished', { run_id: runId, tool: name, ok: r.ok !== false, ms: Math.round(performance.now() - started) });
       return r;
     };
+    let r: JsonObject = {};
     try {
-      return done(await db.tx(call.role, async (q) => {
-        const r = await q.fn(call.fn, w.params) ?? {};
-        await q.fn('core.fn_run_write_finished', { run_id: runId, ref, ok: r.ok !== false, ms: Math.round(performance.now() - started), content: r });
-        return r;
-      }));
+      await db.tx(call.role, async (q) => {
+        r = await q.fn(call.fn, w.params) ?? {};
+        await q.fn('core.fn_run_write_finished', { run_id: runId, ref, ok: r.ok !== false, ms: Math.round(performance.now() - started), content: stepContent(r, w.confidential) });
+      });
+      return done(r);
     } catch (err) {
-      const settled = await settle(runId, ref, err);
-      if (settled.finished) return done(settled.content ?? {});
+      // Gespeichert heißt: Die Rückgabe war schon da, nur die Bestätigung ging verloren.
+      if (await settle(runId, ref, err)) return done(r);
       log('write_failed', { run_id: runId, tool: name, code: codeOf(err) });
       if (w.quiet) throw quietly(err);
       await deps.alert(name, err, runId).catch(() => {});
@@ -114,27 +128,30 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
   // Zugangsdaten gehören zum Paket des Werkzeugs: Ein Agent darf Werkzeuge anderer Pakete rufen, ohne deren Schlüssel zu kennen.
   const owned = (ctx: CallContext, pkg: PackageName): CallContext => ({ ...ctx, secret: deps.secrets(pkg) });
 
-  function writable(ctx: CallContext, tool: { key: ToolKey; package: PackageName }, toolUseId: string): AfterContext {
+  function writable(ctx: CallContext, tool: LoadedTool, ref: string): AfterContext {
     let writes = 0;
     return { ...owned(ctx, tool.package), async write(call, params) {
       if (call.role !== 'host' && call.role !== `${tool.package}_rw`) throw new KernError('definition', 'write_role_of_other_package');
-      return write({ runId: ctx.runId, ref: `${toolUseId}:a${++writes}`, name: tool.key, call, params, quiet: true });
+      return write({ runId: ctx.runId, ref: `${ref}:a${++writes}`, name: tool.key, call, params, quiet: true, confidential: tool.def.confidential });
     } };
+  }
+
+  // Eigene Absage des Werkzeugs; ohne oder bei einem Fehler darin undefined.
+  async function rejected(def: AnyWrite | AnyAction, name: string, r: JsonObject, params: JsonObject, runId: string): Promise<JsonObject | undefined> {
+    try {
+      const { ok: _ok, ...own } = def.rejected?.(r, params) ?? {};
+      return def.rejected && own;
+    } catch (err) {
+      await report(name, err, runId);
+      return undefined;
+    }
   }
 
   // Ab hier ist gespeichert: Ein Fehler beim Aufbereiten oder danach darf nicht wie ein gescheiterter Eintrag aussehen.
   async function finish(def: AnyWrite | AnyAction, name: string, params: JsonObject, r: JsonObject, ctx: AfterContext): Promise<JsonObject> {
     if (r === WRITE_FAILED) return { ...r };
     if (r.ok === false) {
-      const plain = { ok: false, reason: textOf(r.reason, r.error) || REJECTED };
-      if (!def.rejected) return plain;
-      try {
-        const { ok: _ok, ...own } = def.rejected(r);
-        return { ok: false, ...own };
-      } catch (err) {
-        await report(name, err, ctx.runId);
-        return plain;
-      }
+      return { ok: false, ...(await rejected(def, name, r, params, ctx.runId) ?? { reason: textOf(r.reason, r.error) || REJECTED }) };
     }
     let value: JsonObject;
     // ok wie bei Build-Return: Das Modell unterscheidet daran Gespeichertes von einer Absage.
@@ -207,34 +224,47 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
     }
   }
 
-  async function writeNow(tool: LoadedTool, def: AnyWrite | AnyAction, params: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome> {
-    const r = await write({ runId: ctx.runId, ref: toolUseId, name: tool.key, call: def.write, params });
-    return { kind: 'result', value: await finish(def, tool.key, params, r, writable(ctx, tool, toolUseId)) };
+  async function extraOf(def: AnyWrite | AnySend, name: string, o: { input: JsonObject; params: JsonObject; outcome: string }, runId: string): Promise<JsonObject | undefined> {
+    try { return def.cancel?.extra?.(o); } catch (err) {
+      await report(name, err, runId);
+      return undefined;
+    }
   }
 
-  async function prepare(tool: LoadedTool, def: AnyWrite | AnySend, input: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome> {
+  async function writeNow(tool: LoadedTool, def: AnyWrite | AnyAction, call: WriteCall, params: JsonObject, ctx: CallContext, ref: string): Promise<ToolOutcome> {
+    const r = await write({ runId: ctx.runId, ref, name: tool.key, call, params, confidential: def.confidential });
+    return { kind: 'result', value: await finish(def, tool.key, params, r, writable(ctx, tool, ref)) };
+  }
+
+  // again: der zweite Durchgang desselben Aufrufs, siehe follow.
+  async function prepare(tool: LoadedTool, def: AnyWrite | AnySend, input: JsonObject, ctx: CallContext, toolUseId: string, again?: JsonObject): Promise<ToolOutcome> {
     const { tier } = tool;
     if (!tier) throw new KernError('definition', 'approval_tier_missing');
-    const prepared: Prepared | Instead = await def.params(input, ctx);
+    const prepared: Prepared | Instead = await (def.kind === 'write' ? def.params(input, ctx, again) : def.params(input, ctx));
     if (isRefusal(prepared)) return { kind: 'result', value: { ...prepared } };
     if (isInstead(prepared)) return { kind: 'result', value: await prepared.run(ctx) };
-    const { params: own, extra } = splitCard(prepared);
-    if (def.kind === 'send') return ask({ tool, tier, def, input, params: own, card: def.card(own, extra), ctx, toolUseId });
+    const { params: given, extra, own } = splitCard(prepared);
+    const common = { tool, tier, input, own, ctx, toolUseId, second: !!again };
+    if (def.kind === 'send') return ask({ ...common, def, params: given, card: def.card(given, extra) });
 
     // Der Probelauf rollt immer zurück. fn als Parameter: PostgreSQL löst den Namen auf, nie Text im SQL.
-    const row = await db.as(def.write.role).one<{ r: JsonObject }>('SELECT core.fn_dry_run($1::regprocedure, $2::jsonb) AS r', [`${def.write.fn}(jsonb)`, JSON.stringify(own)]);
+    const call = writeOf(def, own);
+    const row = await db.as(call.role).one<{ r: JsonObject }>('SELECT core.fn_dry_run($1::regprocedure, $2::jsonb) AS r', [`${call.fn}(jsonb)`, JSON.stringify(given)]);
     const preview = row?.r ?? {};
     if (preview.ok !== true) {
-      return { kind: 'result', value: { ok: false, card_sent: false, error: textOf(preview.reason, preview.error) || REJECTED, code: preview.code || '', candidates: preview.candidates || [] } };
+      // Die Antwort der zweiten Runde ersetzt die der ersten: Was dort schon gespeichert ist, nennt nur die eigene Absage des Werkzeugs.
+      const more = again ? await rejected(def, tool.key, preview, given, ctx.runId) : undefined;
+      return { kind: 'result', value: { ok: false, card_sent: false, error: textOf(preview.reason, preview.error) || REJECTED, code: preview.code || '', candidates: preview.candidates || [], ...more } };
     }
     // Werte, die die fn selbst gesetzt hat (Datum von heute), gehören zum Ja: Karte und Schreibvorgang lesen dieses eine Objekt.
-    const params: JsonObject = { ...own, ...(preview.effective as JsonObject | null | undefined) };
+    const params: JsonObject = { ...given, ...(preview.effective as JsonObject | null | undefined) };
     const card = def.card(params, preview, extra);
-    return card === null ? writeNow(tool, def, params, ctx, toolUseId) : ask({ tool, tier, def, input, params, card, ctx, toolUseId });
+    return card === null ? writeNow(tool, def, call, params, ctx, again ? secondRef(toolUseId) : toolUseId) : ask({ ...common, def, params, card });
   }
 
-  async function ask(o: { tool: LoadedTool; tier: ApprovalTier; def: AnyWrite | AnySend; input: JsonObject; params: JsonObject; card: CardSummary; ctx: CallContext; toolUseId: string }): Promise<ToolOutcome> {
-    const { tool, tier, def, input, params, ctx, toolUseId } = o;
+  async function ask(o: { tool: LoadedTool; tier: ApprovalTier; def: AnyWrite | AnySend; input: JsonObject; params: JsonObject; own: OwnWrite; card: CardSummary; ctx: CallContext; toolUseId: string; second: boolean }): Promise<ToolOutcome> {
+    const { tool, tier, def, input, params, own, ctx, toolUseId, second } = o;
+    const action = own.action ?? def.action;
     const summary = withoutEmptyLines(o.card);
     // Komfort: Scheitert eine der beiden Abfragen, kommt die Karte wie immer.
     const compare = async <T>(where: string, fn: FnName): Promise<T | null> => {
@@ -243,23 +273,36 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
         return null;
       }
     };
+    const without = async (outcome: string, message: (extra?: JsonObject) => JsonObject): Promise<ToolOutcome> => {
+      await release(def, tool.key, input, params, outcome, ctx);
+      const value = message(await extraOf(def, tool.key, { input, params, outcome }, ctx.runId));
+      return second ? { kind: 'result', value } : follow(tool, def, { input, params, outcome, result: value }, ctx, toolUseId);
+    };
     if (await compare<boolean>('repeat_blocked', 'agent.fn_get_hitl_repeat_blocked') === true) {
-      await release(def, tool.key, input, params, 'repeat_blocked', ctx);
-      return { kind: 'result', value: repeatBlockedResult({ action: def.action, handoff: await isHandoff(def, tool.key, input, ctx.runId), adjustAsks: def.cancel?.adjustAsks }) };
+      const handoff = await isHandoff(def, tool.key, input, ctx.runId);
+      return without('repeat_blocked', (extra) => repeatBlockedResult({ action, handoff, adjustAsks: def.cancel?.adjustAsks, extra }));
     }
     const same = await compare<{ unchanged: boolean; hint: boolean }>('claim_unchanged', 'agent.fn_claim_hitl_unchanged');
-    if (same?.unchanged === true) {
-      await release(def, tool.key, input, params, 'unchanged', ctx);
-      return { kind: 'result', value: unchangedResult({ action: def.action, input }) };
-    }
+    if (same?.unchanged === true) return without('unchanged', (extra) => unchangedResult({ action, input, adjustAskMore: def.cancel?.adjustAskMore, extra }));
     const step = firstStep(tier, ctx.sender);
-    if (step.do !== 'card') {
-      await release(def, tool.key, input, params, 'owner_only', ctx);
-      return { kind: 'result', value: ownerOnlyResult({ action: def.action }) };
-    }
-    const { seq } = await db.as('host').fn<{ seq: number }>('agent.fn_run_step', { run_id: ctx.runId, kind: 'card', ref: toolUseId, name: tool.key });
-    return { kind: 'park', frames: [], request: { kind: 'write', tool: tool.key, tool_use_id: toolUseId, input, params, summary, tier, stage: step.stage, gate_id: `kern-${ctx.runId}-${seq}`,
+    if (step.do !== 'card') return without('owner_only', (extra) => ownerOnlyResult({ action, extra }));
+    const ref = second ? secondRef(toolUseId) : toolUseId;
+    const { seq } = await db.as('host').fn<{ seq: number }>('agent.fn_run_step', { run_id: ctx.runId, kind: 'card', ref, name: tool.key });
+    return { kind: 'park', frames: [], request: { kind: 'write', tool: tool.key, tool_use_id: toolUseId, ...(second ? { ref } : {}), ...own, input, params, summary, tier, stage: step.stage, gate_id: `kern-${ctx.runId}-${seq}`,
       ...(same?.hint === true ? { unchanged_hint: true as const } : {}) } };
+  }
+
+  // Der Ausgang der ersten Karte steht fest: Ein Fehler vor der zweiten ändert ihn nicht, das Modell erfährt nur, dass es nicht weiterging.
+  async function follow(tool: LoadedTool, def: AnyWrite | AnySend, o: { input: JsonObject; params: JsonObject; outcome: string; result: JsonObject }, ctx: CallContext, toolUseId: string): Promise<ToolOutcome> {
+    const { result } = o;
+    let again: JsonObject | null | undefined;
+    try { again = def.kind === 'write' ? def.next?.(o) : null; } catch (err) { await report(tool.key, err, ctx.runId); }
+    if (!again) return { kind: 'result', value: result };
+    try { return await prepare(tool, def, o.input, ctx, toolUseId, again); } catch (err) {
+      if (ctx.signal.aborted || (err instanceof KernError && err.code === 'write_unknown')) throw err;
+      await report(tool.key, err, ctx.runId);
+      return { kind: 'result', value: { ...result, error: 'tool_failed' } };
+    }
   }
 
   function pendingTool(key: ToolKey): { tool: LoadedTool; def: AnyWrite | AnySend } | null {
@@ -278,7 +321,7 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
         if (def.kind === 'send_now') return { kind: 'result', value: await def.run(input, writable(ctx, tool, toolUseId)) };
         const params: JsonObject | ToolRefusal = await def.params(input, ctx);
         if (isRefusal(params)) return { kind: 'result', value: { ...params } };
-        return await writeNow(tool, def, params, ctx, toolUseId);
+        return await writeNow(tool, def, def.write, params, ctx, toolUseId);
       } catch (err) {
         // Eine fremde Seite, die nicht antwortet, ist kein Fall für den Owner; write_unknown meldet der Runner. write_failed kommt hier nur
         // aus ctx.write eines send_now an, und das hat selbst nicht alarmiert.
@@ -291,9 +334,10 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
       const found = pendingTool(p.tool);
       if (!found) throw new KernError('definition', 'tool_not_loaded');
       const { tool, def } = found;
-      const own = writable(ctx, tool, p.tool_use_id);
-      if (def.kind === 'send') return send(def, p.tool, ctx.runId, p.tool_use_id, p.params, own);
-      const r = await write({ runId: ctx.runId, ref: p.tool_use_id, name: p.tool, call: def.write, params: p.params });
+      const ref = p.ref ?? p.tool_use_id;
+      const own = writable(ctx, tool, ref);
+      if (def.kind === 'send') return send(def, p.tool, ctx.runId, ref, p.params, own);
+      const r = await write({ runId: ctx.runId, ref, name: p.tool, call: writeOf(def, p), params: p.params, confidential: def.confidential });
       return finish(def, p.tool, p.params, r, own);
     },
     async cancelled(p, outcome, note, ctx) {
@@ -302,7 +346,15 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
       // Das Werkzeug ist seit der Karte weggefallen (Update): Der Ausgang stimmt trotzdem.
       if (!def) return cancelledResult({ ...common, action: 'this action' });
       await release(def, p.tool, p.input, p.params, outcome, ctx);
-      return cancelledResult({ ...common, action: def.action, handoff: await isHandoff(def, p.tool, p.input, ctx.runId), handoffMore: def.cancel?.handoffMore, adjustAsks: def.cancel?.adjustAsks });
+      const { handoffMore, adjustAsks, adjustAskMore } = def.cancel ?? {};
+      return cancelledResult({ ...common, action: p.action ?? def.action, handoff: await isHandoff(def, p.tool, p.input, ctx.runId), handoffMore, adjustAsks, adjustAskMore,
+        extra: await extraOf(def, p.tool, { input: p.input, params: p.params, outcome }, ctx.runId) });
+    },
+    async follow(p, outcome, result, ctx) {
+      const found = pendingTool(p.tool);
+      const none = !found || !!p.ref || outcome === 'card_failed' || (outcome === 'approved' && (result as JsonObject).ok !== true);
+      return none ? { kind: 'result', value: result }
+        : follow(found.tool, found.def, { input: p.input, params: p.params, outcome, result: result as JsonObject }, owned(ctx, found.tool.package), p.tool_use_id);
     },
   };
 }

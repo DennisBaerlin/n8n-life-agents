@@ -106,6 +106,15 @@ test('rejected und die Rolle eines Lese-Werkzeugs werden geprüft', async () => 
   assert.deepEqual(problems, { 'demo/tools/w.ts': 'params_or_result_missing', 'demo/tools/rw.ts': 'read_role_invalid' });
 });
 
+test('Zusätze der Karte, zweite Schreib-Funktion und zweite Karte werden geprüft', async () => {
+  const cases: [string, string | undefined][] = [
+    ["cancel: { extra: () => ({}), adjustAskMore: ' Mehr.' }, alsoWrites: ['demo.fn_y'], next: () => null", undefined],
+    ['cancel: { extra: 1 }', 'cancel_invalid'], ["cancel: { adjustAskMore: ' ' }", 'cancel_invalid'],
+    ["alsoWrites: 'demo.fn_y'", 'also_writes_invalid'], ["alsoWrites: ['DELETE']", 'also_writes_invalid'], ['next: 1', 'next_invalid'],
+  ];
+  for (const [more, problem] of cases) assert.deepEqual((await demo({ 'kern/tools/w.ts': write(more) })).problems, problem ? { 'demo/tools/w.ts': problem } : {}, more);
+});
+
 test('Zugangsdaten: die Namen aus dem Manifest, je Paket getrennt', async () => {
   const env = { DEMO_KEY: { field: 'k', secret: true }, DEMO_ID: { field: 'i' } };
   const { registry, problems } = await load({

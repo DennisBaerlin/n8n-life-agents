@@ -30,7 +30,7 @@ export function isEnabled(enabled: '*' | readonly string[], key: string): boolea
 
 // Nach dem Abbruch geht nichts mehr hinaus: Der Lauf gilt als gescheitert, eine späte Nachricht widerspräche dem Alarm. Auch nicht an die
 // Datenbank: Ein Merker, den ein Zeitplan mit SELECT setzt, gälte sonst als erledigt, ohne dass die Nachricht dazu kam.
-function untilAborted<T extends object>(target: T, signal: AbortSignal): T {
+export function untilAborted<T extends object>(target: T, signal: AbortSignal): T {
   return new Proxy(target, {
     get(obj, key) {
       const value: unknown = Reflect.get(obj, key);

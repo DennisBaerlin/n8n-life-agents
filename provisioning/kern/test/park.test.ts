@@ -63,7 +63,7 @@ function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; ht
   const continued: Setup['continued'] = [];
   const context = (frame: { run_id: string; agent: string; depth: number; task: string }, sender: Sender): CallContext => ({ runId: frame.run_id, agent: frame.agent, package: 'finance', chatId: sender.chat_id, sender, task: frame.task,
     depth: frame.depth, db: useDb, http: null as never, model: null as never, log, signal: new AbortController().signal, tg,
-    household: true, files: null as never, texts: null as never, renderer: null as never, secret: () => undefined });
+    pictures: async () => null, household: true, files: null as never, texts: null as never, renderer: null as never, secret: () => undefined });
   const deps: ParkingDeps = { db: useDb, log, tg, http: over.http ?? { request: async () => { throw new KernError('http', 'http_unreachable'); } }, ownerChatId: String(OWNER), painterUrl: 'http://127.0.0.1:1',
     wakeUrl: (id) => `http://127.0.0.1:1/hitl/wake?run=${id}`, context, tools: runner, alert,
     runner: () => ({ open: async () => { throw new Error('nicht hier'); }, start: async () => { throw new Error('nicht hier'); }, async continueChain(frames, sender, deliver, result) {
@@ -801,4 +801,71 @@ test('Anpassen, dann dieselbe Karte: mit Hinweis, mit adjust_key vorher einmal z
       if (chat === PARTNER) assert.ok(cards.some((c) => c.stage === (tier === 'owner_info' ? 'info' : 'co')), 'auch die zweite Karte');
     }
   }
+});
+
+// ---- Zweite Karte im selben Aufruf ----------------------------------------------------------------------------------
+// Erste Karte = der genannte Betrag, zweite = 7 Euro.
+const twoCards = defineWriteTool({ ...bookTool,
+  params: (i, _ctx, again): JsonObject => ({ account_id: account, amount: again ? '7' : i.amount, direction: 'inflow', description: again ? String(again.outcome) : 'erste' }),
+  next: ({ outcome }) => ({ outcome }) });
+const booked = async (after: number): Promise<string[]> => (await admin.many<{ d: string }>('SELECT description AS d FROM finance.transactions WHERE id > $1 ORDER BY id', [after])).map((r) => r.d);
+const lastId = async (): Promise<number> => Number((await admin.one<{ n: string }>('SELECT coalesce(max(id), 0) AS n FROM finance.transactions'))!.n);
+
+test('Zwei Karten in einem Aufruf: Jede Wahl der ersten führt zur zweiten, das Modell bekommt nur deren Ergebnis; mit Vier-Augen je Karte', async () => {
+  for (const [chat, tier] of [[OWNER, 'owner_info'], [PARTNER, 'owner_approval']] as const) {
+    for (const [first, second, want] of [['a', 'a', ['erste', 'approved']], ['d', 'a', ['declined']], ['e', 'a', ['adjust']], ['a', 'd', ['erste']]] as const) {
+      await reset();
+      const [s, n] = [setup({ tool: twoCards }), await lastId()];
+      const answer = async (token: string, choice: string): Promise<void> => {
+        await s.tap(chat, `hitl:${token}:${choice}`);
+        if (choice === 'a' && tier === 'owner_approval') await s.tap(OWNER, `hitl:${card(OWNER).token}:a`);
+      };
+      const { token } = await park(s, chat, tier);
+      await answer(token, first);
+      assert.deepEqual([s.continued.length, card(chat).token === token], [0, false], 'die zweite Karte');
+      await answer(card(chat).token, second);
+      const what = `${tier} ${first} ${second}`;
+      assert.deepEqual([await booked(n), s.continued.length, s.alerts], [want, 1, []], what);
+      const value = s.continued[0]!.value as JsonObject;
+      assert.deepEqual([value.ok, s.continued[0]!.frames.at(-1)!.pending.tool_use_id], [second === 'a', 'toolu_leaf'], what);
+    }
+  }
+});
+
+test('Konto nach dem Ja zur ersten Karte getrennt: keine zweite', async () => {
+  const s = setup({ tool: twoCards });
+  const { token } = await park(s, PARTNER, 'self');
+  await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${token}:a`, chat_id: String(PARTNER), chat_type: 'private' });
+  const sent = calls('sendMessage').length;
+  await unlinked(async () => { await s.parking.wake({ token }); });
+  assert.deepEqual([s.continued.length, calls('sendMessage').length], [1, sent]);
+});
+
+test('Absturz nach dem Speichern der ersten, bevor die zweite steht: kein zweites Schreiben, eine Meldung', async () => {
+  let dead = false;
+  const live = <T>(work: () => Promise<T>): Promise<T> => (dead ? new Promise(() => {}) : work());
+  const dying: Db = { ...db,
+    as: (r) => { const q = db.as(r); return { many: (...a) => live(() => q.many(...a)), one: (...a) => live(() => q.one(...a)), fn: (...a) => live(() => q.fn(...a)) }; },
+    async tx(role, work) { const v = await live(() => db.tx(role, work)); if (role === 'finance_rw') dead = true; return v; } };
+  const [s, n] = [setup({ tool: twoCards, db: dying }), await lastId()];
+  const { token } = await park(s, OWNER, 'owner_info');
+  await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${token}:a`, chat_id: String(OWNER), chat_type: 'private' });
+  void s.parking.wake({ token });
+  await until(() => dead, 'erste gespeichert');
+  const next = setup({ tool: twoCards });
+  const { failed, messages } = await admin.fn<{ failed: number; messages: { text: string }[] }>('agent.fn_run_recover', {});
+  assert.deepEqual([failed, messages.map((x) => x.text)], [2, [text('core.run.interrupted_saved')]]);
+  await next.parking.sweep();
+  await next.tap(OWNER, `hitl:${token}:a`);
+  assert.deepEqual([await booked(n), await states(), next.continued.length], [['erste'], ['failed', 'failed'], 0]);
+});
+
+test('Neustart bei offener zweiter Karte: der nächste Dienst schreibt sie genau einmal', async () => {
+  const [s, n] = [setup({ tool: twoCards }), await lastId()];
+  const { token } = await park(s, OWNER, 'owner_info');
+  await s.tap(OWNER, `hitl:${token}:a`);
+  const next = setup({ tool: twoCards });
+  const second = card(OWNER).token;
+  for (const _ of [1, 2]) await next.tap(OWNER, `hitl:${second}:a`);
+  assert.deepEqual([await booked(n), next.continued.length], [['erste', 'approved'], 1]);
 });

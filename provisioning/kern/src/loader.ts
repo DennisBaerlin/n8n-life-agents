@@ -194,7 +194,8 @@ function toolProblem(def: Record<string, unknown>, pkg: PackageName, tier: strin
   }
   const cardProblem = (): string | null => {
     if (!isText(def.action) || !isFn(def.card)) return 'action_or_card_missing';
-    if (def.cancel !== undefined && (!isObject(def.cancel) || !optionalFn(def.cancel.handoff) || !optionalFn(def.cancel.release))) return 'cancel_invalid';
+    const { cancel } = def;
+    if (cancel !== undefined && (!isObject(cancel) || ![cancel.handoff, cancel.release, cancel.extra].every(optionalFn) || !(cancel.adjustAskMore === undefined || isText(cancel.adjustAskMore)))) return 'cancel_invalid';
     return tier === null ? `${def.kind}_without_approval_tier` : null;
   };
   if (def.kind === 'send') return isFn(def.params) && isFn(def.send) ? cardProblem() : 'params_or_send_missing';
@@ -203,6 +204,8 @@ function toolProblem(def: Record<string, unknown>, pkg: PackageName, tier: strin
   if (!isObject(write) || typeof write.fn !== 'string' || !FN_NAME.test(write.fn)) return 'write_fn_invalid';
   if (write.role !== 'host' && write.role !== `${pkg}_rw`) return 'write_role_of_other_package';
   if (!isFn(def.params) || !isFn(def.result) || !optionalFn(def.rejected) || !optionalFn(def.after)) return 'params_or_result_missing';
+  if (def.alsoWrites !== undefined && !(Array.isArray(def.alsoWrites) && def.alsoWrites.every((fn) => typeof fn === 'string' && FN_NAME.test(fn)))) return 'also_writes_invalid';
+  if (!optionalFn(def.next)) return 'next_invalid';
   if (def.kind === 'action') return !isText(def.noCard) ? 'no_card_reason_missing' : tier === null ? null : 'action_with_approval_tier';
   return cardProblem();
 }

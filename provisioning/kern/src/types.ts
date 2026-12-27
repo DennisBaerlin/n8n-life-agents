@@ -160,6 +160,24 @@ export interface RenderedCard {
 }
 export interface PictureSpec { template: string; data: JsonObject; caption: string }
 export type PictureCandidate = PictureSpec[];
+// Bilder an einen Chat. candidates: der erste, der passt; ein zu hohes Bild führt zum nächsten. Die Knöpfe stehen nur am letzten Bild.
+export interface PicturesOrder {
+  chatId: string;
+  lang: Lang;
+  candidates: PictureCandidate[];
+  // Unterschrift des letzten Bildes; ohne Angabe seine eigene aus PictureSpec.
+  caption?: string;
+  // Als Funktion, wenn die Beschriftung an der Zahl der Bilder hängt.
+  buttons: InlineButton[][] | ((images: number) => InlineButton[][]);
+  // Nachricht vor mehreren Bildern. Kommt sie nicht an, gehen die Bilder trotzdem hinaus.
+  announce?(images: number): { text: string; button: InlineButton };
+  // Höchste Fassung je Kandidat, wenn ein Bild später ausgetauscht wird: Ist sie zu hoch, gilt der nächste, sonst bleibt der letzte passende.
+  probe?: PictureCandidate[];
+  // Abstand zwischen zwei Bildern.
+  gapMs?: number;
+}
+// null = kein Bild oder nicht alle kamen an; dann schickt der Aufrufer seinen Text. Wirft nie.
+export type SendPictures = (order: PicturesOrder) => Promise<{ ids: number[] } | null>;
 
 // ---- Texte --------------------------------------------------------------------------------------------------------
 // Rückgabe von core.fn_ui_texts_for.
@@ -241,7 +259,7 @@ export interface ReadContext extends TextAccess, SecretAccess {
   readonly signal: AbortSignal;
 }
 // Das geben Runner und Karten-Weg an den Werkzeug-Lauf; write bindet erst er.
-export interface CallContext extends ReadContext { readonly tg: TelegramOut }
+export interface CallContext extends ReadContext { readonly tg: TelegramOut; readonly pictures: SendPictures }
 // Nach einem Schreibvorgang und beim Senden: Nachricht an den Absender, dazu Folge-Daten, die ein Zeitplan ohnehin erneuert (Kurse). Eine
 // Eingabe des Nutzers geht nie über write, sie stand nicht auf der Karte.
 export interface AfterContext extends CallContext {
@@ -253,8 +271,10 @@ export type ToolRefusal = { ok: false; error: string; hint?: string; reason?: st
 
 // Werte, die nur die Karte zeigt (Namen, alte Werte, Hinweise). Sie gehen nie in die fn, nie in PendingWrite.params, nie in einen Schritt und
 // nie ins Protokoll; sichtbar sind sie nur in der fertigen Karte. Was gespeichert wird, liest die Karte aus params.
-export interface WithCard<P extends JsonObject, C> { readonly kind: 'with_card'; readonly params: P; readonly card: C }
-export function withCard<P extends JsonObject, C>(params: P, card: C): WithCard<P, C> { return { kind: 'with_card', params, card }; }
+export interface WithCard<P extends JsonObject, C> extends OwnWrite { readonly kind: 'with_card'; readonly params: P; readonly card: C }
+// Nur für diese Karte: eine Funktion aus alsoWrites statt write.fn und ihr Name in den Modell-Meldungen.
+export interface OwnWrite { readonly fn?: FnName; readonly action?: string }
+export function withCard<P extends JsonObject, C>(params: P, card: C, own: OwnWrite = {}): WithCard<P, C> { return { kind: 'with_card', params, card, ...own }; }
 type ParamsOf<P extends JsonObject, C> = P | WithCard<P, C> | ToolRefusal;
 
 // Statt der Karte: run sendet eine Rückfrage, solange es nichts zu bestätigen gibt. Gespeichert wird dabei nichts; das Ergebnis geht
@@ -266,6 +286,8 @@ interface ToolBase<F extends Fields> {
   // Modell-Text, Englisch.
   description: string;
   fields: F;
+  // Liest Auszug, Export oder Dokument: agent.run_steps hält vom Ergebnis und von jeder Schreib-Rückgabe nur ok und code. Das Modell bekommt alles.
+  confidential?: true;
 }
 export interface ReadToolDef<F extends Fields = Fields> extends ToolBase<F> {
   kind: 'read';
@@ -283,6 +305,10 @@ export interface CancelRules<F extends Fields = Fields, P extends JsonObject = J
   handoffMore?: boolean;
   // Nach „Anpassen“ mit Notiz erst fragen, weil die Domain eine zweite Karte im selben Lauf aufhält.
   adjustAsks?: boolean;
+  // Satz hinter der Rückfrage nach „Anpassen“ und nach unveränderten Werten; beginnt mit einem Leerzeichen.
+  adjustAskMore?: string;
+  // Weitere Rückgabe-Felder bei jedem Ausgang ohne Ja; outcome wie bei release. Ein Fehler wird gemeldet und lässt sie weg.
+  extra?(o: { input: InputOf<F>; params: P; outcome: string }): JsonObject;
   // Aufräumen nach jeder nicht bestätigten Karte (z. B. Plan-Aufgabe freigeben). Kein Schritt im Protokoll, ein Fehler ändert das
   // Ergebnis nicht. outcome wie in cancelledResult, dazu repeat_blocked, unchanged und owner_only.
   release?(o: { input: InputOf<F>; params: P; chatId: string; outcome: string }): { call: WriteCall; params: JsonObject } | null;
@@ -295,18 +321,25 @@ export interface WriteToolDef<F extends Fields = Fields, P extends JsonObject = 
   // Name der Aktion in den Modell-Meldungen, z. B. 'the record_job_match action'.
   action: string;
   write: WriteCall;
-  // Nur lesend. Rückgabe mit ok:false = Ablehnung vor der Karte, die das Modell korrigieren kann.
-  params(input: InputOf<F>, ctx: ReadContext): ParamsOf<P, C> | Instead | Promise<ParamsOf<P, C> | Instead>;
+  // Weitere Funktionen unter derselben Rolle, die withCard statt write.fn nennen darf.
+  alsoWrites?: readonly FnName[];
+  // Schreibt keine Finanz- oder Personendaten, nur Arbeitsstände vor der Karte. Rückgabe mit ok:false = Ablehnung vor der Karte, die das
+  // Modell korrigieren kann. again = Rückgabe von next, nur bei der zweiten Karte.
+  params(input: InputOf<F>, ctx: ReadContext, again?: JsonObject): ParamsOf<P, C> | Instead | Promise<ParamsOf<P, C> | Instead>;
   // params = mit preview.effective gemischt; preview = Rückgabe von core.fn_dry_run (auch card_lines, card_approve_key); extra = zweite Angabe
   // von withCard. Kein Zugriff auf die Modell-Eingabe. null = sofort schreiben, ohne Karte und ohne Stufen-Prüfung; nur, wo auch der
   // n8n-Ablauf am Tor vorbeigeht.
   card(params: P, preview: JsonObject, extra: C): CardSummary | null;
   result(r: JsonObject, params: P): JsonObject;
   // Antwort ans Modell, wenn die fn nach dem Ja ablehnt; ohne Angabe {ok:false, reason}. Ein technischer Fehler geht nie hier durch.
-  rejected?(r: JsonObject): JsonObject;
+  rejected?(r: JsonObject, params: P): JsonObject;
   cancel?: CancelRules<F, P>;
   // Läuft nach dem Commit. Eine Rückgabe ergänzt das Ergebnis (ok überschreibt sie nie); ein Fehler wird gemeldet und ändert es nicht.
   after?(params: P, r: JsonObject, ctx: AfterContext): Promise<JsonObject | void>;
+  // Zweite Karte im selben Aufruf, höchstens eine. Gerufen nach „gespeichert“ (outcome approved) und nach jeder nicht bestätigten Karte
+  // (outcome wie bei release), nie nach einer Absage der fn und nie nach card_failed. Ein Objekt geht als again in params; dessen Ergebnis
+  // ersetzt das der ersten Karte, darum trägt again weiter, was das Modell davon noch wissen muss. result = Antwort zur ersten Karte.
+  next?(o: { input: InputOf<F>; params: P; outcome: string; result: JsonObject }): JsonObject | null;
 }
 // Schreiben ohne Karte (offene Frage anlegen, Hinweis vertagen). noCard nennt den Grund; steht das Werkzeug in der
 // approval_matrix, lehnt der Lader die Definition ab.
@@ -316,7 +349,7 @@ export interface ActionToolDef<F extends Fields = Fields, P extends JsonObject =
   write: WriteCall;
   params(input: InputOf<F>, ctx: ReadContext): P | ToolRefusal | Promise<P | ToolRefusal>;
   result(r: JsonObject, params: P): JsonObject;
-  rejected?(r: JsonObject): JsonObject;
+  rejected?(r: JsonObject, params: P): JsonObject;
   after?(params: P, r: JsonObject, ctx: AfterContext): Promise<JsonObject | void>;
 }
 // Karte wie beim Schreiben, nach dem Ja wird gesendet statt gespeichert. Braucht eine Stufe in der approval_matrix.
@@ -426,8 +459,11 @@ export interface CronContext extends TextAccess, SecretAccess {
   readonly http: HttpClient;
   readonly model: ModelClient;
   readonly tg: TelegramOut;
+  readonly pictures: SendPictures;
   readonly log: Log;
   readonly signal: AbortSignal;
+  // Schickt die offene Frage dieses Chats, die core.fn_next_chat_prompt gerade nennt. Wirft nie.
+  duePrompt(chatId: string): Promise<{ sent: boolean; prompt_id: string | null }>;
   // Schreiben ohne Karte, mit Schritt im Lauf-Protokoll. Ein ok:false der fn kommt als Wert zurück, ein technischer Fehler wirft write_failed;
   // den Alarm dazu gibt nur der Zeitplaner.
   write(call: WriteCall, params: JsonObject): Promise<JsonObject>;
@@ -540,6 +576,11 @@ export interface PendingWrite {
   kind: 'write';
   tool: ToolKey;
   tool_use_id: string;
+  // Schritt-Nummer der zweiten Karte desselben Aufrufs (<tool_use_id>:r2); fehlt sie, gilt tool_use_id.
+  ref?: string;
+  // Aus withCard, wenn nicht write.fn und action des Werkzeugs gelten.
+  fn?: FnName;
+  action?: string;
   input: JsonObject;
   // Endgültige Schreib-Werte: params() gemischt mit effective des Probelaufs.
   params: JsonObject;

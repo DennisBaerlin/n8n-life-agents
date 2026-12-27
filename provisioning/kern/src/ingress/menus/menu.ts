@@ -22,6 +22,6 @@ export async function sendMenu(d: MenuDeps, chatId: string, build: (r: Renderer)
 }
 
 // Für Lesewege, deren Ausfall das Menü nicht verhindern soll.
-export async function orLog<T>(d: MenuDeps, where: string, work: Promise<T>): Promise<T | null> {
+export async function orLog<T>(d: Pick<MenuDeps, 'log'>, where: string, work: Promise<T>): Promise<T | null> {
   try { return await work; } catch (err) { d.log('ingress_error', { where, code: codeOf(err) }); return null; }
 }

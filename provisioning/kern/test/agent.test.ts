@@ -71,7 +71,7 @@ function setup(o: Setup = {}) {
     return o.limited?.(req) ? Promise.reject(new KernError('model', 'spend_limit', { resumeAt: '2027-02-01T00:00:00Z' })) : create(req);
   };
   const runner = makeRunner({
-    registry: reg, db, model, http, files: NO_FILES, secrets: secretOf, services: makeServices({ registry: reg, db, log }), tg, log, specialists: SPECIALISTS, ...(o.runMs ? { runMs: o.runMs } : {}), ...(o.finishTurn ? { finishTurn: o.finishTurn } : {}),
+    registry: reg, db, model, http, files: NO_FILES, secrets: secretOf, services: makeServices({ registry: reg, db, log }), tg, pictures: async () => null, log, specialists: SPECIALISTS, ...(o.runMs ? { runMs: o.runMs } : {}), ...(o.finishTurn ? { finishTurn: o.finishTurn } : {}),
     settleLater: (id) => { later.push(id); },
     alert: o.alert ?? ((where: string, err: unknown, run?: string) => { alerts.push([where, err instanceof KernError ? err.code : 'unexpected', run]); return Promise.resolve(); }),
     runTool: o.runTool ?? (async (tool, input, ctx, id) => {
@@ -173,7 +173,7 @@ test('Anfrage ans Modell: Prompt, Grenzen und Modell des Agenten, Fenster des Ge
   assert.equal(r.status, 'parked');
   const agent = s.registry.agents.get('demo_agent')!;
   const { frames, sender } = s.parked[0]!;
-  const system = await buildSystem(agent.def, contextFor({ registry, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, log: () => {} }, frames[1]!, sender, new AbortController().signal));
+  const system = await buildSystem(agent.def, contextFor({ registry, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, pictures: async () => null, log: () => {} }, frames[1]!, sender, new AbortController().signal));
   assert.match(system, /Regeln des Musters/);
   assert.deepEqual(s.asked.map((q) => q.system.split(REPLY_LANGUAGE_RULE).slice(1)), s.asked.map(() => ['']), 'jeder Agent, ohne Zusatz: einmal, ganz am Ende');
   const id = (await t.admin.one<{ id: string }>("SELECT m.n8n_model_id AS id FROM core.config c JOIN agent.ai_models m ON m.model_key = c.value WHERE c.category = 'model' AND c.key = 'demo_agent'"))!.id;
@@ -206,6 +206,18 @@ test('Ergebnis des Schreibvorgangs mit Zeichen, die PostgreSQL nicht speichert: 
   assert.equal(done.status, 'done', JSON.stringify([done, s.rows]));
   const step = await t.admin.one<{ r: JsonObject }>("SELECT content->'result' AS r FROM agent.run_steps WHERE run_id = $1 AND kind = 'tool' ORDER BY seq DESC LIMIT 1", [frames[1]!.run_id]);
   assert.deepEqual(step!.r, { ok: true, titel: 'xy \ufffd' });
+});
+
+test('Vertrauliches Werkzeug: Im Schritt stehen nur ok und code, sofort und nach der Karte; das Modell bekommt das ganze Ergebnis', async () => {
+  const secret = (a: LoadedAgent): LoadedAgent => ({ ...a, tools: a.tools.map((b) => ('tool' in b ? { ...b, tool: { ...b.tool, def: { ...b.tool.def, confidential: true as const } } } : b)) });
+  const s = setup({ agents: { demo_agent: secret } });
+  await s.runner.start(request('karte'));
+  const { frames, sender } = s.parked[0]!;
+  await save(frames[1]!);
+  assert.equal((await s.runner.continueChain(frames, sender, 'poll', { value: { ok: true, code: 'teils', zeile: 'Kiosk Muster' } })).status, 'done');
+  const steps = await t.admin.many<{ r: JsonObject }>("SELECT content->'result' AS r FROM agent.run_steps WHERE run_id = $1 AND kind = 'tool' ORDER BY seq", [frames[1]!.run_id]);
+  assert.deepEqual(steps.map((x) => x.r), [{ ok: true }, { ok: true, code: 'teils' }]);
+  assert.ok(JSON.stringify(s.asked.findLast((q) => q.usageName === 'agent.demo_agent')!.messages).includes('Kiosk Muster'));
 });
 
 test('Bestätigung des Beendens geht verloren: die Antwort kommt trotzdem, auch die eines Tores', async () => {
@@ -500,7 +512,7 @@ test('Agent nach einem Update weg: der Lauf endet geordnet', async () => {
 });
 
 test('Kontext: Zugang ohne tx, fremder Agent wirft', () => {
-  const deps = { registry, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, log: () => {} };
+  const deps = { registry, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, pictures: async () => null, log: () => {} };
   const sender: Sender = { chat_id: String(OWNER), person_id: null, role: 'owner', is_owner: true, lang: 'de' };
   const ctx = contextFor(deps, { run_id: 'r', agent: 'demo_agent', depth: 1, task: 'x' }, sender, new AbortController().signal);
   assert.deepEqual([ctx.package, ctx.chatId, Object.keys(ctx.db).sort()], ['demo', String(OWNER), ['as', 'freeSql']]);
@@ -511,7 +523,7 @@ test('Kontext: Geheimnis des eigenen Pakets, Texte, Datei-Zugang; Haushalts-Sich
   const of = (change: (a: LoadedAgent) => LoadedAgent, snapshot?: { household?: boolean }) => {
     const agents = new Map(registry.agents).set('demo_agent', change(registry.agents.get('demo_agent')!));
     const sender: Sender = { chat_id: String(CHILD), person_id: null, role: 'child', is_owner: false, lang: 'de' };
-    return contextFor({ registry: { ...registry, agents }, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, log: () => {} },
+    return contextFor({ registry: { ...registry, agents }, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, pictures: async () => null, log: () => {} },
       { run_id: 'r', agent: 'demo_agent', depth: 0, task: 'x', ...(snapshot ? { snapshot } : {}) }, sender, new AbortController().signal);
   };
   const plain = of((a) => a);

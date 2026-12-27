@@ -12,6 +12,7 @@ import { sendOnboarding } from './menus/onboarding.ts';
 import { sendPersonaPicker } from './menus/persona.ts';
 import { sendReminders } from './menus/reminders.ts';
 import { rolloutNext } from './menus/rollout.ts';
+import type { RolloutDeps } from './menus/rollout.ts';
 import { sharePlan } from './menus/share_plan.ts';
 import { thinkingKey } from './launch.ts';
 import { handleMessage } from './message.ts';
@@ -35,7 +36,7 @@ export interface Ingress {
   stop(waitMs: number): Promise<void>;
 }
 
-export function makeIngress(base: Omit<DeliverDeps, 'manifests' | 'thinking' | 'voice' | 'menus' | 'signal' | 'sticker'> & Pick<TapDeps, 'wake'>
+export function makeIngress(base: Omit<DeliverDeps, 'manifests' | 'thinking' | 'voice' | 'menus' | 'signal' | 'sticker'> & Pick<TapDeps, 'wake'> & Required<Pick<RolloutDeps, 'handoffPicture'>>
   & { files: TelegramFiles; googleApiKey: string | undefined; source: UpdateSource }, parts: IngressParts): Ingress {
   const { db, tg, log, alert } = base;
   const halt = new AbortController();

@@ -9,10 +9,10 @@ import { codeOf } from './log.ts';
 import { answerUses, ModelFailed, noteOf, runLoop, RunLeftOpen, storable, toolUses, type LoopTool } from './loop.ts';
 import { makeMemory } from './memory.ts';
 import { buildSystem } from './prompt.ts';
-import { openRun, SAVED_TEXT, senderLeft, startRun, type RunLog } from './runlog.ts';
+import { openRun, SAVED_TEXT, senderLeft, startRun, stepContent, type RunLog } from './runlog.ts';
 import type { Services } from './services.ts';
 import type { ToolRunnerDeps } from './write_tool.ts';
-import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type LoopEnd, type Message, type ModelClient, type Opened, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal, type ToolUseBlock } from './types.ts';
+import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type LoopEnd, type Message, type ModelClient, type Opened, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type SendPictures, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal, type ToolUseBlock } from './types.ts';
 
 // Ein Lauf rechnet höchstens so lange am Stück; die Wartezeit auf eine Karte zählt nicht.
 const RUN_MS = 25 * 60_000;
@@ -32,7 +32,7 @@ export interface Runner {
 // Start); ein begonnener Schreibvorgang wird zu Ende gewartet. Neue Anfragen weist der Server ab, nicht der Runner.
 export interface StoppableRunner extends Runner { stop(waitMs: number): Promise<void> }
 
-export interface RunnerDeps { registry: Registry; db: Db; model: ModelClient; http: HttpClient; files: TelegramFiles; services: Services; tg: TelegramOut; log: Log;
+export interface RunnerDeps { registry: Registry; db: Db; model: ModelClient; http: HttpClient; files: TelegramFiles; services: Services; tg: TelegramOut; pictures: SendPictures; log: Log;
   secrets: ToolRunnerDeps['secrets'];
   runTool(tool: LoadedTool, input: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome>;
   parkAndSend(frames: RunFrame[], sender: Sender): Promise<{ parked: true; token: string } | { parked: false; result: Json; unlinkAlerted?: true }>;
@@ -46,7 +46,7 @@ export interface RunnerDeps { registry: Registry; db: Db; model: ModelClient; ht
 }
 
 // secret gilt hier für das Paket des Agenten; beim Werkzeug setzt es der Werkzeug-Lauf auf dessen Paket um.
-export function contextFor(deps: Pick<RunnerDeps, 'registry' | 'db' | 'model' | 'http' | 'files' | 'secrets' | 'tg' | 'log'>,
+export function contextFor(deps: Pick<RunnerDeps, 'registry' | 'db' | 'model' | 'http' | 'files' | 'secrets' | 'tg' | 'pictures' | 'log'>,
   frame: { run_id: string; agent: string; depth: number; task: string; snapshot?: { household?: boolean }; turn?: Turn }, sender: Sender, signal: AbortSignal): CallContext {
   const agent = deps.registry.agents.get(frame.agent);
   if (!agent) throw new KernError('definition', 'agent_missing');
@@ -54,7 +54,7 @@ export function contextFor(deps: Pick<RunnerDeps, 'registry' | 'db' | 'model' | 
     runId: frame.run_id, agent: frame.agent, package: agent.package, chatId: sender.chat_id, sender, task: frame.task, depth: frame.depth, turn: frame.turn,
     household: seesHousehold(agent.def, frame.snapshot),
     db: { as: (role) => deps.db.as(role), freeSql: (role, sql, opts) => deps.db.freeSql(role, sql, opts) },
-    http: deps.http, files: deps.files, model: deps.model, log: deps.log, signal, tg: deps.tg, secret: deps.secrets(agent.package), ...textAccess(deps.db.as('host')),
+    http: deps.http, files: deps.files, model: deps.model, log: deps.log, signal, tg: deps.tg, pictures: deps.pictures, secret: deps.secrets(agent.package), ...textAccess(deps.db.as('host')),
   };
 }
 
@@ -148,7 +148,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     // Als Objekt prüft es der Lader.
     if (Object.keys(fixed).some((f) => !Object.hasOwn(fields, f))) throw new KernError('definition', 'unknown_field');
     return {
-      schema: toolSchema(nameOf({ binding, tool }), tool, { ...binding, fixed }, strict),
+      schema: toolSchema(nameOf({ binding, tool }), tool, { ...binding, fixed }, strict), confidential: tool.def.confidential === true,
       async run(input, toolUseId) {
         const checked = checkInput(fields, input, fixed);
         if (!checked.ok) return { kind: 'result', value: { ok: false, reason: checked.reason }, isError: true };
@@ -254,7 +254,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
       const own: RunFrame = { ...frame, snapshot: { ...s.snapshot, maxIterations, final }, history: [...s.history, { role: 'assistant', content: [use] }], notes: r.notes, pending: { kind: 'agent', tool_use_id: use.id, agent: next.agent } };
       return { kind: 'park', frames: [own, ...child.outcome.frames] };
     }
-    return conclude(level, final, [...r.notes, await record(run, use, await childResult(child.outcome, child.runId, ctx.sender.lang))]);
+    return conclude(level, final, [...r.notes, await record(level, use, await childResult(child.outcome, child.runId, ctx.sender.lang))]);
   }
 
   // Der Anbieter sperrt oder ist gestört: Dafür gibt es eine eigene Meldung, und jeder weitere Aufruf scheiterte ebenso.
@@ -263,9 +263,10 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     return !!row?.kind && row.kind !== 'unknown';
   }
 
-  async function record(run: RunLog, use: ToolUseBlock, result: ToolResult): Promise<StepNote> {
+  async function record({ agent, run }: Pick<Level, 'agent' | 'run'>, use: ToolUseBlock, result: ToolResult): Promise<StepNote> {
     const note = noteOf(use, storable(result.value), result.isError === true);
-    await run.step({ kind: 'tool', name: use.name, ref: use.id, ok: note.ok, content: { input: note.input, result: note.result } });
+    const confidential = !result.isError && agent.tools.some((t) => 'tool' in t && nameOf(t) === use.name && t.tool.def.confidential);
+    await run.step({ kind: 'tool', name: use.name, ref: use.id, ok: note.ok, content: { input: note.input, result: stepContent(note.result, confidential) } });
     return note;
   }
 
@@ -376,7 +377,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
       const uses = toolUses(frame.history.at(-1)?.content ?? []);
       const use = uses.find((u) => u.id === frame.pending.tool_use_id);
       if (!use) throw new KernError('run', 'history_mismatch');
-      const note = await record(run, use, result);
+      const note = await record({ agent, run }, use, result);
       const level: Level = { agent, run, root, ctx, signal: limit.signal };
       const notes = [...frame.notes, note];
       if (frame.snapshot.final) return await conclude(level, frame.snapshot.final, notes);

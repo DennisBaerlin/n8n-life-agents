@@ -4,11 +4,13 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { codeOf } from './log.ts';
-import { checkPictureSequence, drawnEmoji, makePainter, pickPictures } from './card_picture.ts';
+import { drawnEmoji } from './card_picture.ts';
 import { composeCards } from './card_text.ts';
 import type { CardName, HitlTexts } from './card_text.ts';
 import { firstStep, nextStep } from './gate.ts';
 import type { GateStep } from './gate.ts';
+import { paintSettings, sendPictures } from './pictures.ts';
+import type { PaintSettings } from './pictures.ts';
 import { senderLeft } from './runlog.ts';
 import { cardButtons, rememberMessage, sendCardText } from './tap.ts';
 import { escapeHtml } from './telegram.ts';
@@ -19,7 +21,7 @@ import type { ToolRunner, ToolRunnerDeps } from './write_tool.ts';
 import type { CallContext, CardChoice, CardOutcome, CardStage, Db, Deliver, HttpClient, Json, JsonObject, Log, PendingWrite, RenderedCard, RunFrame, RunOutcome, Sender, TelegramOut } from './types.ts';
 
 export interface ParkingDeps { db: Db; log: Log; tg: TelegramOut; http: HttpClient; ownerChatId: string; wakeUrl(runId: string): string; painterUrl: string;
-  runner(): Runner; context(frame: RunFrame, sender: Sender): CallContext; tools: Pick<ToolRunner, 'commit' | 'cancelled'>; alert: ToolRunnerDeps['alert'];
+  runner(): Runner; context(frame: RunFrame, sender: Sender): CallContext; tools: Pick<ToolRunner, 'commit' | 'cancelled' | 'follow'>; alert: ToolRunnerDeps['alert'];
   // Nur für Tests, siehe SWEEP_WAIT_MS.
   sweepWaitMs?: number }
 
@@ -44,7 +46,6 @@ const CARD_OF_STAGE: Record<Exclude<CardStage, 'info'>, CardName> = { owner: 'ow
 interface CardMessage { id: number; kind: 'photo' | 'text'; text: string }
 interface ClosedCard { outcome: CardOutcome; choice: CardChoice | null; messages: CardMessage[]; stage: CardStage }
 type Claim = { ok: true; frames: RunFrame[]; card: ClosedCard; sender: Sender; deliver: Deliver; turn?: Turn | null } | { ok: false; reason: 'not_waiting' | 'card_open' };
-interface CardSettings { theme: 'light' | 'dark'; pictures: boolean; budgetMs: number; maxImages: number }
 // result = weiter mit diesem Ergebnis; parked = eine Karte ist offen, oder ein anderer Aufruf führt die Kette schon weiter.
 // unlinkAlerted = der Owner weiß schon, dass ein Konto getrennt ist.
 type Outcome = { parked: true; token: string } | { parked: false; result: Json; isError?: boolean; unlinkAlerted?: true };
@@ -65,7 +66,6 @@ export function markedHtml(kind: 'photo' | 'text', text: string, outcome: string
 export function makeParking(deps: ParkingDeps): Parking {
   const { db, log, tg } = deps;
   const host = db.as('host');
-  const paint = makePainter({ url: deps.painterUrl }, deps.http);
   // Was der nächste Durchgang klärt. claim_id = Übernahme, deren Bestätigung verloren ging: Nur wenn genau sie die Kette hält, führt
   // niemand sie weiter.
   const unsettled = new Map<string, { run_id: string; claim_id?: string }>();
@@ -88,20 +88,6 @@ export function makeParking(deps: ParkingDeps): Parking {
   const releaseLock = (p: PendingWrite, runId: string, minutes: number): Promise<unknown> =>
     comfort('release_lock', runId, () => host.fn('agent.fn_set_hitl_pending_released', { execution_id: p.gate_id, grace_minutes: minutes }));
 
-  async function cardSettings(): Promise<CardSettings> {
-    try {
-      const c = await host.one<{ theme: string; pictures: string; budget: string; images: string }>(
-        `SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, core.fn_config_require('core', 'cards', 'confirm_picture') AS pictures,
-                core.fn_config_require('core', 'cards', 'confirm_budget_ms') AS budget, core.fn_config_require('core', 'cards', 'max_images') AS images`);
-      const budgetMs = Number(c!.budget);
-      return { theme: c!.theme === 'dark' ? 'dark' : 'light', pictures: c!.pictures === 'true' && budgetMs > 0, budgetMs, maxImages: Number(c!.images) || 1 };
-    } catch (err) {
-      // Ohne Einstellungen bleibt die Text-Fassung.
-      log('db_error', { where: 'card_settings', code: codeOf(err) });
-      return { theme: 'light', pictures: false, budgetMs: 0, maxImages: 1 };
-    }
-  }
-
   async function compose(p: PendingWrite, chatId: string, name: CardName, maxImages: number): Promise<RenderedCard> {
     const texts = await db.as('core_ro').fn<HitlTexts>('core.fn_hitl_texts', { summary: p.summary as unknown as JsonObject, chat_id: chatId });
     emoji ??= drawnEmoji();
@@ -116,31 +102,16 @@ export function makeParking(deps: ParkingDeps): Parking {
     summary: p.summary as unknown as JsonObject,
     choices: card.choices, buttons: card.buttons as unknown as Json, card_parts: card.parts, caption: card.caption, lang: card.lang, picture: card.picture as unknown as Json });
 
-  // true = als Bild draußen. Erst sind alle Bilder gemalt, dann geht das erste raus.
-  async function sendPictures(token: string, chatId: string, card: RenderedCard, s: CardSettings): Promise<boolean> {
+  // true = als Bild draußen.
+  async function sendCardPictures(token: string, chatId: string, card: RenderedCard, s: PaintSettings): Promise<boolean> {
     if (!card.picture?.length) return false;
-    const fallback = (reason: string): false => { log('card_text_fallback', { reason }); return false; };
-    if (!s.pictures) return fallback('switched_off');
-    const until = Date.now() + s.budgetMs;
-    const candidates = card.picture.filter((c) => c.length <= s.maxImages);
-    const pick = await pickPictures(candidates, (spec) => paint(spec, { theme: s.theme, lang: card.lang, budgetMs: until - Date.now() }));
-    if ('text' in pick) return fallback(pick.text);
-    const specs = candidates[pick.candidate]!;
-    const last = specs.length - 1;
-    const captions = specs.map((spec, i) => (i === last ? card.caption : spec.caption));
-    const bad = checkPictureSequence(specs, captions);
-    if (bad) return fallback(bad);
-    try {
-      for (const [i, png] of pick.images.entries()) {
-        const id = await tg.sendPhoto(chatId, png, { caption: captions[i], ...(i === last ? { buttons: cardButtons(token, card.buttons) } : {}) });
-        if (i === last) await rememberMessage(deps, token, { id, kind: 'photo', text: card.caption });
-      }
-      return true;
-    } catch (err) { return fallback(codeOf(err)); }
+    const sent = await sendPictures(deps, { chatId, lang: card.lang, candidates: card.picture, caption: card.caption, buttons: cardButtons(token, card.buttons) }, s);
+    if (sent) await rememberMessage(deps, token, { id: sent.ids.at(-1)!, kind: 'photo', text: card.caption });
+    return sent !== null;
   }
 
-  async function sendCard(token: string, chatId: string, card: RenderedCard, s: CardSettings): Promise<void> {
-    const picture = await sendPictures(token, chatId, card, s);
+  async function sendCard(token: string, chatId: string, card: RenderedCard, s: PaintSettings): Promise<void> {
+    const picture = await sendCardPictures(token, chatId, card, s);
     if (!picture) await sendCardText(deps, { token, chatId, parts: card.parts, buttons: card.buttons });
     log('card_sent', { form: picture ? 'picture' : 'text' });
   }
@@ -162,9 +133,9 @@ export function makeParking(deps: ParkingDeps): Parking {
     const waiting: RunFrame[] = [...frames.slice(0, -1), { ...leaf, pending: p }];
     const chatId = step.to === 'owner' ? deps.ownerChatId : sender.chat_id;
     let card: RenderedCard;
-    let settings: CardSettings;
+    let settings: PaintSettings;
     try {
-      settings = await cardSettings();
+      settings = await paintSettings(deps, 'confirm');
       card = await compose(p, sender.chat_id, step.card, settings.maxImages);
     } catch (err) { return cardFailed(waiting, sender, err); }
 
@@ -201,7 +172,7 @@ export function makeParking(deps: ParkingDeps): Parking {
 
   // Einweg-Info an den Owner. Sie ist bei owner_info seine einzige Kontrolle: Kommt sie nicht an, wird nicht geschrieben.
   async function informOwner(p: PendingWrite, runId: string, sender: Sender): Promise<void> {
-    const settings = await cardSettings();
+    const settings = await paintSettings(deps, 'confirm');
     const card = await compose(p, sender.chat_id, 'info', settings.maxImages);
     const { token } = await host.fn<{ token: string }>('agent.fn_open_hitl_card', cardRow(p, 'info', card, deps.ownerChatId, sender.chat_id, null));
     try { await sendCard(token, deps.ownerChatId, card, settings); } catch (err) {
@@ -234,13 +205,23 @@ export function makeParking(deps: ParkingDeps): Parking {
     return row?.owner !== true;
   }
 
+  // Das Ergebnis der Karte, oder zuvor noch die zweite Karte desselben Aufrufs. Die Kette hält dann deren Angaben.
+  async function follow(frames: RunFrame[], sender: Sender, outcome: string, result: Json, ctx: CallContext): Promise<Outcome> {
+    const { leaf, pending } = leafOf(frames);
+    const o = await deps.tools.follow(pending, outcome, result, ctx);
+    if (o.kind === 'result') return { parked: false, result: o.value };
+    const step = firstStep(pending.tier, sender);
+    if (step.do !== 'card') throw new KernError('definition', 'park_without_card');
+    return present([...frames.slice(0, -1), { ...leaf, pending: o.request }], sender, step);
+  }
+
   // Eine geschlossene Karte auswerten: nächste Karte, schreiben oder absagen.
   async function decide(frames: RunFrame[], sender: Sender, card: ClosedCard): Promise<Outcome> {
     const { leaf, pending } = leafOf(frames);
     const runId = leaf.run_id;
     log('card_closed', { run_id: runId, stage: card.stage, outcome: card.outcome });
     const step = async (fields: JsonObject): Promise<void> => { await comfort('run_step', runId, () => host.fn('agent.fn_run_step', { run_id: runId, ...fields })); };
-    await step({ kind: 'resume', ref: pending.tool_use_id, name: pending.tool, ok: card.outcome === 'approved', code: card.outcome });
+    await step({ kind: 'resume', ref: pending.ref ?? pending.tool_use_id, name: pending.tool, ok: card.outcome === 'approved', code: card.outcome });
     const revoked = await accountGone(pending, runId, card);
     void markTapped(pending, sender.chat_id, card, revoked).catch((err) => { log('telegram_error', { where: 'mark_tapped', code: codeOf(err) }); });
     await releaseLock(pending, runId, GRACE_MINUTES);
@@ -258,19 +239,20 @@ export function makeParking(deps: ParkingDeps): Parking {
       const outcome = next.do === 'cancelled' ? next.outcome : 'expired';
       await comfort('mark_declined', runId, () => host.fn('agent.fn_set_hitl_pending_declined', { execution_id: pending.gate_id, summary: pending.summary as unknown as JsonObject }));
       const taken = await comfort('take_note', runId, () => host.fn<{ note: string | null }>('agent.fn_take_hitl_note', { execution_id: pending.gate_id, approved: false }));
-      return { parked: false, result: await deps.tools.cancelled(pending, outcome, taken?.note || undefined, ctx), ...(revoked ? { unlinkAlerted: true } : {}) };
+      const result = await deps.tools.cancelled(pending, outcome, taken?.note || undefined, ctx);
+      return revoked ? { parked: false, result, unlinkAlerted: true } : follow(frames, sender, outcome, result, ctx);
     }
     await comfort('mark_approved', runId, () => host.fn('agent.fn_set_hitl_pending_approved', { execution_id: pending.gate_id }));
-    try {
-      return { parked: false, result: await deps.tools.commit(pending, ctx) };
-    } catch (err) {
+    let result: Json;
+    try { result = await deps.tools.commit(pending, ctx); } catch (err) {
       if (err instanceof KernError && err.code === 'write_unknown') throw err;
       const code = codeOf(err);
       log('tool_error', { run_id: runId, tool: pending.tool, code });
-      await step({ kind: 'error', ref: pending.tool_use_id, name: pending.tool, ok: false, code });
+      await step({ kind: 'error', ref: pending.ref ?? pending.tool_use_id, name: pending.tool, ok: false, code });
       await alert(pending.tool, err, runId);
       return { parked: false, result: { ok: false, error: 'tool_failed' }, isError: true };
     }
+    return follow(frames, sender, 'approved', result, ctx);
   }
 
   async function resume(runId: string, opts: { abort?: boolean } = {}): Promise<RunOutcome | null> {

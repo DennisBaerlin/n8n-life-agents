@@ -2,10 +2,12 @@
 // core.fn_next_chat_prompt. Form und Grenzen wie core.sub_send_chat_prompt (Zwillings-Probe in test/ingress_deliver.test.ts).
 import { cardHtml, escapeHtml } from '../../../../packages/core/kern/lib/card_html.ts';
 import type { Card } from '../../../../packages/core/kern/lib/card_html.ts';
-import { checkPictureSequence, makePainter } from '../card_picture.ts';
-import type { InlineButton, JsonObject, Lang } from '../types.ts';
+import { sendPictures } from '../pictures.ts';
+import type { PictureDeps } from '../pictures.ts';
+import type { InlineButton, JsonObject, Lang, TelegramOut } from '../types.ts';
 import { orLog } from './menus/menu.ts';
-import type { DeliverDeps } from './types.ts';
+
+export interface PromptDeps extends PictureDeps { tg: Pick<TelegramOut, 'sendText' | 'sendPhoto' | 'editText' | 'editCaption'> }
 
 export interface DuePrompt {
   replied: boolean;
@@ -61,17 +63,8 @@ export function buildPrompt(r: JsonObject, choice?: DuePrompt['choice'] | JsonOb
   };
 }
 
-// null: kein Bild, dann geht die Text-Fassung hinaus.
-async function sendPicture(chatId: string, p: Picture, d: DeliverDeps): Promise<number | null> {
-  const c = await d.db.as('host').one<{ theme: string; budget: string }>("SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, core.fn_config_require('core', 'cards', 'paint_budget_ms') AS budget");
-  const spec = { template: p.template, data: p.data, caption: p.caption };
-  if (checkPictureSequence([spec], [p.caption])) return null;
-  const painted = await makePainter({ url: d.painterUrl }, d.http)(spec, { theme: c!.theme === 'dark' ? 'dark' : 'light', lang: p.lang as Lang, budgetMs: Number(c!.budget) });
-  return painted.ok ? d.tg.sendPhoto(chatId, painted.png, { caption: p.caption, buttons: p.rows }) : null;
-}
-
 // Wirft nie. sent nur, wenn Telegram etwas angenommen hat.
-export async function sendDuePrompt(chatId: string, p: DuePrompt, d: DeliverDeps): Promise<{ sent: boolean; prompt_id: string | null }> {
+export async function sendDuePrompt(chatId: string, p: DuePrompt, d: PromptDeps): Promise<{ sent: boolean; prompt_id: string | null }> {
   const host = d.db.as('host');
   const next = p.sendNext === 'false' ? null : await orLog(d, 'due_prompt_read', host.fn<JsonObject>('core.fn_next_chat_prompt',
     { chat_id: chatId, replied: p.replied, run_started_at: p.runStartedAt || null, agent: p.agent || null, text_only: p.sendNext === 'text' }));
@@ -80,7 +73,8 @@ export async function sendDuePrompt(chatId: string, p: DuePrompt, d: DeliverDeps
   if (note) await orLog(d, 'due_prompt_note', d.tg.sendText(chatId, note, { forceReply: true }));
   let id: number | null = null;
   if (card) {
-    const photo = card.picture && await orLog(d, 'due_prompt_picture', sendPicture(chatId, card.picture, d));
+    const { picture } = card;
+    const photo = picture && (await sendPictures(d, { chatId, lang: picture.lang as Lang, candidates: [[picture]], buttons: picture.rows }))?.ids[0];
     id = photo ?? (await orLog(d, 'due_prompt_send', d.tg.sendText(chatId, card.html, { html: true, buttons: card.buttons })))?.at(-1) ?? null;
     // Auch abgelehnt gilt sie als gesendet: Sonst hielte eine Auswahl, die Telegram nicht nahm, alle weiteren Fragen auf.
     await orLog(d, 'due_prompt_sent', host.fn('core.fn_chat_prompt_sent', { prompt_id: card.id, message_id: id ? String(id) : '', photo: typeof photo === 'number' ? 'true' : 'false' }));

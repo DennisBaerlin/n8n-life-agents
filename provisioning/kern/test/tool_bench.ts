@@ -8,10 +8,11 @@ import { composeCards, textAccess } from '../src/card_text.ts';
 import type { HitlTexts } from '../src/card_text.ts';
 import { toolSchema } from '../src/check_input.ts';
 import { loadRegistry } from '../src/loader.ts';
+import { sendPictures } from '../src/pictures.ts';
 import { REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { secretsFor } from '../src/secrets.ts';
 import { KernError } from '../src/types.ts';
-import type { CallContext, CardSummary, Db, HttpClient, JsonObject, LoadedTool, PackageName, PendingWrite, Queryable, ReadContext, Registry, Sender, TelegramOut, ToolSchema } from '../src/types.ts';
+import type { CallContext, CardSummary, Db, FnName, HttpClient, JsonObject, LoadedTool, PackageName, PendingWrite, Queryable, ReadContext, Registry, Sender, TelegramOut, ToolSchema } from '../src/types.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
 import { collectLog, freshDb, household, OWNER, REPO } from './helpers.ts';
 import type { LogRow } from './helpers.ts';
@@ -31,7 +32,7 @@ export const renderCard = (summary: CardSummary, pkg: PackageName, lang = 'de') 
 // ---- Gebauter Ablauf ----------------------------------------------------------------------------------------------
 export interface Node { name: string; type: string; position: [number, number]; parameters: {
   query?: string; jsCode?: string; mode?: string; assignments?: { assignments: { name: string; value: string }[] };
-  options?: { queryReplacement?: string; maxIterations?: number; maxTokensToSample?: number; effort?: string; systemMessage?: string };
+  options?: { queryReplacement?: string; maxIterations?: number | string; maxTokensToSample?: number; effort?: string; systemMessage?: string };
   toolDescription?: string; description?: string; workflowInputs?: { value?: Record<string, string> }; tableName?: string; contextWindowLength?: number } }
 // main[i] = Ziele am Ausgang i, in der Reihenfolge des Baus.
 export interface Workflow { nodes: Node[]; connections: Record<string, { main?: ({ node: string }[] | null)[] }> }
@@ -56,8 +57,8 @@ export function nodeView(items: Items, from: string, i = 0) {
   return { isExecuted: rows !== null, get item() { return all()[i]; }, first: () => all()[0], all };
 }
 // Rechnet einen Wert des gebauten Ablaufs. more: weitere Namen darin, etwa $json oder $runIndex.
-export function evaluate(value: string, items: Items = {}, more: Record<string, unknown> = {}): unknown {
-  if (!value.startsWith('={{')) return value;
+export function evaluate(value: string | number, items: Items = {}, more: Record<string, unknown> = {}): unknown {
+  if (typeof value === 'number' || !value.startsWith('={{')) return value;
   const $ = (from: string) => nodeView(items, from);
   return new Function('$', ...Object.keys(more), `return (${value.slice(3, -2)});`)($, ...Object.values(more));
 }
@@ -70,7 +71,7 @@ export function shippedTool({ name, parameters: p }: Node): ToolSchema {
     if (!fallback.length) input_schema.required.push(field);
     return '';
   };
-  const $ = () => ({ item: { json: {} } });
+  const $ = () => nodeView({ '': {} }, '');
   for (const value of [p.query, p.options?.queryReplacement, ...Object.values(p.workflowInputs?.value ?? {})]) {
     if (value?.includes('$fromAI(')) new Function('$fromAI', '$', `return (${value.replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)($fromAI, $);
   }
@@ -83,17 +84,16 @@ export function shippedTool({ name, parameters: p }: Node): ToolSchema {
 type Given = Record<string, JsonObject | null>;
 function shippedFlow(nodes: Node[], start: JsonObject, admin: Queryable, given: Given): (node: string, field: string) => Promise<unknown> {
   const rows: Given = { ...given, Start: start };
-  async function evaluate(code: string): Promise<unknown> {
+  const evaluate = (code: string): Promise<unknown> => run(`return (${code});`);
+  async function run(body: string): Promise<unknown> {
     for (;;) {
       let missing: string | undefined;
       const $ = (from: string) => {
-        const row = rows[from];
-        if (row === undefined) missing ??= from;
-        if (!row) throw new Error(`Knoten ${from} lief nicht`);
-        return { item: { json: row }, first: () => ({ json: row }) };
+        if (rows[from] === undefined) missing ??= from;
+        return nodeView(rows, from);
       };
       let value: unknown;
-      try { value = new Function('$', '$json', `return (${code});`)($, rows.$json ?? {}); } catch (err) { if (!missing) throw err; }
+      try { value = new Function('$', '$json', body)($, rows.$json ?? {}); } catch (err) { if (!missing) throw err; }
       // Auch nach einem Ergebnis: Ein Ausdruck, der den fehlenden Knoten selbst abfängt, rechnete sonst ohne ihn.
       if (!missing) return value;
       rows[missing] = await output(missing);
@@ -109,7 +109,8 @@ function shippedFlow(nodes: Node[], start: JsonObject, admin: Queryable, given: 
     return out + text.slice(at);
   }
   async function output(name: string): Promise<JsonObject> {
-    const { query: sql, options, assignments } = nodeOf(nodes, name).parameters;
+    const { query: sql, options, assignments, jsCode } = nodeOf(nodes, name).parameters;
+    if (jsCode) return (await run(jsCode) as { json: JsonObject }[])[0]!.json;
     if (assignments) return Object.fromEntries(await Promise.all(assignments.assignments.map(async (a) => [a.name, await expand(a.value)]))) as JsonObject;
     assert.ok(sql && !name.includes('(atomic)'), `${name} ist keine Abfrage vor der Karte`);
     return await admin.one(sql.replace(/^=/, ''), [await expand(options?.queryReplacement ?? '')]) ?? assert.fail(`${name}: keine Zeile`);
@@ -124,7 +125,7 @@ type Who = number | CallContext;
 export interface ToolBench {
   readonly db: Db; readonly admin: Queryable; readonly registry: Registry;
   // Werden nur gefüllt, nie geleert: Ein Test setzt .length = 0.
-  readonly alerts: string[]; readonly sent: Sent[]; readonly log: LogRow[];
+  readonly alerts: string[]; readonly sent: Sent[]; readonly painted: JsonObject[]; readonly log: LogRow[];
   tool(name: string): LoadedTool;
   // Ein neuer Lauf dieses Chats; change ersetzt einzelne Zugänge.
   context(chat?: number, change?: Partial<CallContext>): Promise<CallContext>;
@@ -136,6 +137,10 @@ export interface ToolBench {
   commit(parked: Parked): Promise<JsonObject>;
   // Jeder andere Ausgang der Karte, samt Aufräumen des Werkzeugs.
   cancelled(parked: Parked, outcome: string): Promise<JsonObject>;
+  // Ausgang (approved = Ja) samt der zweiten Karte desselben Aufrufs; kommt keine, das Ergebnis fürs Modell.
+  decide(parked: Parked, outcome: string): Promise<{ card: Parked } | { result: JsonObject }>;
+  // Volle Rückgaben der Schreib-Funktionen dieses Laufs der Reihe nach; bei confidential fehlen sie in den Schritten.
+  written(runId: string): JsonObject[];
   // Feld eines Knotens im gebauten Ablauf, mit derselben Eingabe gerechnet. Fehlende Felder sind dort ''; user_message gibt nur mit, wer sie nennt. given: siehe shippedFlow.
   shipped(name: string, input: JsonObject, chat?: number, given?: Given): (node: string, field: string) => Promise<unknown>;
   // Karte wie card, dazu verglichen mit der des gebauten Ablaufs: Text und Knöpfe in de, en und ko, Stufe und der Satz der Aktion.
@@ -144,7 +149,7 @@ export interface ToolBench {
   sameRefusal(name: string, input: JsonObject, node: string, who?: Who, given?: Given): Promise<void>;
   // Der Agent wie der gebaute: Werkzeuge in Reihenfolge samt Texten, Feldern und festen Angaben, Kontext, Tore, Kostenname, leere Antwort, Runden, Gedächtnis,
   // Modell-Einstellung, Denk-Tiefe.
-  // Seine Anweisung nennt nur Werkzeuge, die er hat.
+  // Seine Anweisung nennt nur Werkzeuge, die er hat, bei einem Berater auch die der anderen Agenten seines Pakets.
   sameAgent(differs?: RegExp): void;   // differs: gewollt anderer Teil einer Beschreibung, auf beiden Seiten ausgenommen
   // System-Prompt wie im Agenten-Knoten node des gebauten Ablaufs, samt Sprachregel; Rückgabe: nur der wechselnde Teil. given: siehe shippedFlow.
   sameTail(node: string, ctx: CallContext, given?: Given): Promise<string>;
@@ -153,14 +158,31 @@ export interface ToolBench {
   drop(): Promise<void>;
 }
 
-export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: Record<string, string>; http?: HttpClient } = {}): Promise<ToolBench> {
+// pictures: Der Bild-Maler antwortet; jeder Auftrag steht in painted, jedes Bild als sendPhoto in sent. Ohne die Angabe kommt immer der Text.
+export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: Record<string, string>; http?: HttpClient; pictures?: true } = {}): Promise<ToolBench> {
   const { db, admin, drop } = await freshDb();
   await household(admin);
   const registry = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
   const { log, rows } = collectLog();
   const alerts: string[] = [];
   const sent: Sent[] = [];
-  const runner = makeToolRunner({ registry, db, log, secrets: secretsFor(registry, (name) => o.secrets?.[name]), settlePausesMs: [0],
+  const painted: JsonObject[] = [];
+  const painter: HttpClient = { async request(req) {
+    if (!o.pictures) throw new KernError('http', 'http_unreachable');
+    painted.push(req.json as JsonObject);
+    return { status: 200, contentType: 'image/png', body: Buffer.from('png'), json: () => assert.fail('ein Bild') };
+  } };
+  const writes: { runId: unknown; r: JsonObject }[] = [];
+  const watched: Db = { ...db, tx: (role, work) => db.tx(role, (q) => {
+    let last: JsonObject = {};
+    return work({ ...q, fn: async <T>(fn: FnName, p: JsonObject): Promise<T> => {
+      const r = await q.fn<T>(fn, p);
+      if (fn === 'core.fn_run_write_finished') writes.push({ runId: p.run_id, r: last });
+      else last = r as JsonObject;
+      return r;
+    } });
+  }) };
+  const runner = makeToolRunner({ registry, db: watched, log, secrets: secretsFor(registry, (name) => o.secrets?.[name]), settlePausesMs: [0],
     alert: async (where, err) => { alerts.push(`${where}: ${err instanceof KernError ? err.code : String(err)}`); } });
   const tg = new Proxy({}, { get: (_target, method: string) => async (chat: string, ...args: unknown[]) => { sent.push({ method, chat, args }); return method === 'sendText' ? [1] : 1; } }) as TelegramOut;
   const unexpected = (what: string) => async (): Promise<never> => assert.fail(`unerwartet: ${what}`);
@@ -168,7 +190,7 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
   const tool = (name: string): LoadedTool => registry.tools.get(`${pkg}:${name}`) ?? assert.fail(`${pkg}:${name} nicht geladen: ${JSON.stringify(registry.problems)}`);
   async function context(chat = OWNER, change: Partial<CallContext> = {}): Promise<CallContext> {
     const r = await admin.fn<{ run_id: string; sender: Sender }>('agent.fn_run_start', { kind: 'agent', name: agent, chat_id: String(chat), task: 'x' });
-    return { runId: r.run_id, agent, package: pkg, chatId: String(chat), sender: r.sender, task: 'x', depth: 0, household: true, db, log, tg, signal: new AbortController().signal,
+    return { runId: r.run_id, agent, package: pkg, chatId: String(chat), sender: r.sender, task: 'x', depth: 0, household: true, db, log, tg, pictures: (order) => sendPictures({ db, tg, http: painter, log, painterUrl: 'http://painter.invalid' }, order), signal: new AbortController().signal,
       http: o.http ?? { request: unexpected('HTTP-Aufruf') }, model: { create: unexpected('Modell-Aufruf'), close: async () => {} }, files: { fetch: unexpected('Datei') },
       secret: () => undefined, ...textAccess(db.as('host')), ...change };
   }
@@ -193,7 +215,7 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
   const shippedTier = (name: string) => built(name).map((n) => n.parameters.workflowInputs?.value?.approval_tier).find(Boolean);
 
   return {
-    db, admin, registry, alerts, sent, log: rows, tool, context, result, card, shipped, shippedTier, drop,
+    db, admin, registry, alerts, sent, painted, log: rows, tool, context, result, card, shipped, shippedTier, drop,
     sameAgent(differs) {
       const { def, tools } = registry.agents.get(agent) ?? assert.fail(`${agent} nicht geladen: ${JSON.stringify(registry.problems)}`);
       const nodes = builtNodes(pkg, `agent.${agent}`);
@@ -206,11 +228,11 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       const theirs = nodes.filter((n) => /\.(postgresTool|toolWorkflow)$/.test(n.type));
       const common = (list: unknown[]) => list.map((s) => differs ? JSON.stringify(s).replace(differs, '') : s);
       assert.deepEqual(common(own), common(theirs.map(shippedTool)));
-      // Feste Angaben, auch in den Chats der Tests. chat_id, service und scope ersetzt im Kern der Lauf oder das Werkzeug selbst; '' versteckt
-      // ein Feld, das der gebaute Agent gar nicht nennt.
+      // Feste Angaben, auch in den Chats der Tests. chat_id, user_message, service und scope ersetzt im Kern der Lauf oder das Werkzeug selbst;
+      // '' versteckt nur ein Feld, und das zeigt schon der Vergleich darüber.
       for (const chatId of [String(OWNER), 'test_e2e_1', 'test_cc01']) {
         assert.deepEqual(bound(chatId).map((t) => Object.fromEntries(Object.entries(t.fixed).filter(([, v]) => v !== ''))),
-          theirs.map((n) => Object.fromEntries(Object.entries(n.parameters.workflowInputs?.value ?? {}).filter(([k, v]) => !['chat_id', 'service', 'scope'].includes(k) && !v.includes('$fromAI('))
+          theirs.map((n) => Object.fromEntries(Object.entries(n.parameters.workflowInputs?.value ?? {}).filter(([k, v]) => v !== '' && !['chat_id', 'user_message', 'service', 'scope'].includes(k) && !v.includes('$fromAI('))
             .map(([k, v]) => [k, evaluate(v, { [`Start agent.${agent}`]: { chat_id: chatId } })]))), `feste Angaben in ${chatId}`);
       }
       const context = nodeOf(nodes, 'Load Agent Context').parameters.workflowInputs!.value!;
@@ -225,13 +247,21 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       const keys = [...JSON.stringify(nodes.filter((n) => n.type.endsWith('.modelSelector'))).matchAll(/\.json\.model\.(\w+)/g)].map((x) => x[1]);
       assert.deepEqual([...new Set(keys)], [def.model.configKey], 'Modell-Einstellung');
       const memory = one('.memoryPostgresChat');
-      assert.deepEqual([def.maxIterations, def.model.maxTokens, def.model.effort, `agent.${def.memory?.name}_chat_memory`, def.memory?.turns],
-        [one('.agent').options!.maxIterations, model.maxTokensToSample, model.effort, memory.tableName, memory.contextWindowLength]);
+      const rounds = one('.agent').options!.maxIterations!;
+      for (const markers of [0, 1, 4, 30]) {
+        const task = '[attachment file_id=x type=photo] '.repeat(markers);
+        assert.equal(typeof def.maxIterations === 'function' ? def.maxIterations(task) : def.maxIterations, evaluate(rounds, {}, { $json: { task } }), `Runden bei ${markers} Anhängen`);
+      }
+      assert.deepEqual([def.model.maxTokens, def.model.effort, `agent.${def.memory?.name}_chat_memory`, def.memory?.turns],
+        [model.maxTokensToSample, model.effort, memory.tableName, memory.contextWindowLength]);
       const contexts = join(PACKAGES, pkg, 'contexts');
       const file = readdirSync(contexts).find((f) => [`${agent}_instructions.md`, `${agent}_agent_instructions.md`].includes(f)) ?? assert.fail('Anweisung fehlt');
       const named = [...readFileSync(join(contexts, file), 'utf8').matchAll(/`(tool_\w+|postgres_select|load_context|web_search|expert_panel|read_plan|read_job_matches)`/g)].map((m) => m[1]!);
       assert.ok(named.length > 0, file);
-      assert.deepEqual(named.filter((n) => !own.some((t) => t.name === n)), [], file);
+      // Ein Berater verweist auch auf Werkzeuge, die ein anderer Agent seines Pakets hat.
+      const others = def.context.audience === 'advisor' ? [...registry.agents.values()].filter((a) => a.package === pkg).flatMap((a) => a.tools) : [];
+      const known = [...own.map((t) => t.name), ...others.map((t) => ('tool' in t ? t.binding.as ?? `tool_${t.tool.name}` : t.agent))];
+      assert.deepEqual(named.filter((n) => !known.includes(n)), [], file);
     },
     async sameTail(node, ctx, given) {
       const nodes = builtNodes(pkg, `agent.${agent}`);
@@ -244,8 +274,14 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       assert.equal(`<<la-wf:${def.usageName}>>\nBASE${tail ? `\n\n${tail}` : ''}\n\n${REPLY_LANGUAGE_RULE}`, want);
       return tail;
     },
+    written: (runId) => writes.filter((w) => w.runId === runId).map((w) => w.r),
     commit: async ({ request, ctx }) => await runner.commit(request, ctx) as JsonObject,
     cancelled: ({ request, ctx }, outcome) => runner.cancelled(request, outcome, undefined, ctx),
+    async decide({ request, ctx }, outcome) {
+      const first = outcome === 'approved' ? await runner.commit(request, ctx) : await runner.cancelled(request, outcome, undefined, ctx);
+      const o = await runner.follow(request, outcome, first, ctx);
+      return o.kind === 'park' ? { card: { request: o.request, ctx } } : { result: o.value as JsonObject };
+    },
     async sameCard(name, input, who, given) {
       const parked = await card(name, input, who);
       const want = await shipped(name, { ...input, user_message: parked.ctx.task }, Number(parked.ctx.chatId), given)('Build Approval Summary', 'summary') as CardSummary;

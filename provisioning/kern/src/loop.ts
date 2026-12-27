@@ -3,10 +3,10 @@
 // Der Verlauf wird nur verlängert, nie geändert: Die Signatur eines Denkblocks gilt nur für den Gesprächsanfang davor.
 import { isPlainObject } from './check_input.ts';
 import { codeOf } from './log.ts';
-import type { RunLog } from './runlog.ts';
+import { stepContent, type RunLog } from './runlog.ts';
 import { KernError, type ContentBlock, type Json, type Log, type Message, type ModelClient, type ModelReply, type ModelRequest, type PendingWrite, type RunFrame, type StepNote, type ToolOutcome, type ToolResultBlock, type ToolSchema, type ToolUseBlock } from './types.ts';
 
-export type LoopTool = { schema: ToolSchema; run(input: unknown, toolUseId: string): Promise<ToolOutcome> };
+export type LoopTool = { schema: ToolSchema; confidential?: boolean; run(input: unknown, toolUseId: string): Promise<ToolOutcome> };
 export type LoopOutcome =
   | { kind: 'text'; text: string; notes: StepNote[] }
   | { kind: 'park'; request: PendingWrite; frames: RunFrame[]; history: Message[]; notes: StepNote[]; toolUseId: string; iterations: number }
@@ -194,7 +194,7 @@ export async function runLoop(o: { model: ModelClient; request: Omit<ModelReques
       }
       const note = noteOf(use, value, isError);
       notes.push(note);
-      await o.run.step({ kind: 'tool', name: use.name, ref: refOf(use.id), ok: note.ok, ...(code ? { code } : {}), ms: Math.round(performance.now() - started), content: { input: note.input, result: value } });
+      await o.run.step({ kind: 'tool', name: use.name, ref: refOf(use.id), ok: note.ok, ...(code ? { code } : {}), ms: Math.round(performance.now() - started), content: { input: note.input, result: stepContent(value, tool.confidential && !isError) } });
       o.log?.('tool_call', { run_id: o.run.runId, tool: use.name, ok: note.ok, ms: Math.round(performance.now() - started) });
     }
     history.push(answerUses(uses, use.id, value, isError));

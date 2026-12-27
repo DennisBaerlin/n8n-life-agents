@@ -149,7 +149,7 @@ describe('propose_plan_topics', () => {
     for (const r of [{ code: 'too_long', reason: 'x' }, { reason: 'y', topic_index: 3 }, { code: 'a', topic_index: 1 }, {}] as JsonObject[]) {
       const expression = node(w, 'Topics rejected').parameters.assignments!.assignments.find((a) => a.name === 'error')!.value;
       const want = new Function('$json', `return (${expression.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '')});`)({ r });
-      assert.equal(proposePlanTopics.rejected!(r).error, want);
+      assert.equal(proposePlanTopics.rejected!(r, {} as never).error, want);
     }
   });
 

@@ -1,6 +1,6 @@
 // Zusammenbau und Start des Kerns. assemble ist die einzige Stelle, die Module verbindet; die Tests benutzen dieselbe.
 import pg from 'pg';
-import { listSenders } from '../../../packages/core/kern/lib/send_lists.ts';
+import { listSenders, sendHandoffPicture } from '../../../packages/core/kern/lib/send_lists.ts';
 import { contextFor, makeRunner } from './agent.ts';
 import type { Runner } from './agent.ts';
 import { textAccess } from './card_text.ts';
@@ -13,6 +13,7 @@ import type { Alert } from './error_notify.ts';
 import { makeHttp } from './http.ts';
 import { makeRoutes } from './ingress/callbacks/routes.ts';
 import { finishTurn, stickerSender } from './ingress/deliver.ts';
+import { sendDuePrompt } from './ingress/due_prompt.ts';
 import { makeIngress } from './ingress/ingress.ts';
 import type { Ingress, IngressParts } from './ingress/ingress.ts';
 import { manifestView } from './ingress/manifest_view.ts';
@@ -21,7 +22,9 @@ import { loadRegistry, specialistNames, withoutTools } from './loader.ts';
 import { codeOf, makeLog } from './log.ts';
 import { makeModel } from './model.ts';
 import { makeParking } from './park.ts';
-import { isEnabled, makeScheduler } from './scheduler.ts';
+import { sendPictures } from './pictures.ts';
+import type { PictureDeps } from './pictures.ts';
+import { isEnabled, makeScheduler, untilAborted } from './scheduler.ts';
 import { secretsFor } from './secrets.ts';
 import { makeServer } from './server.ts';
 import { makeServices } from './services.ts';
@@ -29,7 +32,7 @@ import { handleTap } from './tap.ts';
 import { makeTelegram, makeUpdateSource } from './telegram.ts';
 import { makeTelegramFiles } from './telegram_file.ts';
 import { KernError } from './types.ts';
-import type { CronContext, Db, DefinitionProblem, HttpClient, LoadedCron, Log, PackageName, Queryable, Registry, ToolKey } from './types.ts';
+import type { CronContext, Db, DbRole, DefinitionProblem, HttpClient, LoadedCron, Log, PackageName, Queryable, Registry, SendPictures, ToolKey } from './types.ts';
 import { makeUncollected } from './uncollected.ts';
 import { makeToolRunner } from './write_tool.ts';
 
@@ -198,7 +201,8 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const services = makeServices({ registry, db, log });
     const secrets = secretsFor(registry, config.packageSecret);
     const tools = makeToolRunner({ registry, db, log, alert, secrets });
-    const reach = { registry, db, model, http, files, secrets, tg, log };
+    const picturesOver = (d: Pick<PictureDeps, 'db' | 'tg'>): SendPictures => (order) => sendPictures({ ...d, http, log, painterUrl: config.cardUrl }, order);
+    const reach = { registry, db, model, http, files, secrets, tg, pictures: picturesOver({ db, tg }), log };
     const parking = makeParking({
       db, log, tg, http, ownerChatId: config.ownerChatId, painterUrl: config.cardUrl, tools, alert,
       wakeUrl: (runId) => `http://127.0.0.1:${port}/hitl/wake?run=${runId}`,
@@ -206,16 +210,20 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       context: (frame, sender) => contextFor(reach, frame, sender, new AbortController().signal),
     });
     const specialists = await specialistNames(config.packagesDir);
-    const parts: IngressParts | undefined = !config.ingress || missing.length ? undefined : overrides.ingress ?? { manifests: view!, routes: makeRoutes(listSenders({ db, tg, log, ...textAccess(db.as('host')) })), sticker: stickerSender({ tg, log }), finishTurn };
+    const sending = { db, tg, log, ...textAccess(db.as('host')) };
+    const parts: IngressParts | undefined = !config.ingress || missing.length ? undefined : overrides.ingress ?? { manifests: view!, routes: makeRoutes(listSenders(sending)), sticker: stickerSender({ tg, log }), finishTurn };
     let ingress: Ingress | null = null;
     const runner = makeRunner({ ...reach, services, alert, specialists, runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater,
       ...(parts ? { finishTurn: (turn, o, x) => ingress!.finishTurn(turn, o, x) } : {}) });
 
     function cronContext(cron: LoadedCron, runId: string, dueAt: Date, signal: AbortSignal): CronContext {
       let writes = 0;
+      // Zwischen zwei Bildern kann die Zeitgrenze kommen: Auch hier geht danach nichts mehr hinaus.
+      const own = { db: { as: (role: DbRole) => untilAborted(db.as(role), signal) }, tg: untilAborted(tg, signal) };
       return {
         runId, key: cron.key, package: cron.package, dueAt, ownerChatId: config.ownerChatId, db: { as: (role) => db.as(role) }, http, model, tg, log, signal,
-        secret: secrets(cron.package), ...textAccess(db.as('host')),
+        secret: secrets(cron.package), ...textAccess(db.as('host')), pictures: picturesOver(own),
+        duePrompt: (chatId) => sendDuePrompt(chatId, { replied: false, runStartedAt: '', sendNext: 'true', agent: '' }, { ...own, http, log, painterUrl: config.cardUrl }),
         async write(call, params) {
           if (call.role !== 'host' && call.role !== `${cron.package}_rw`) throw new KernError('definition', 'write_role_of_other_package');
           try {
@@ -248,8 +256,9 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const wake = async (ref: { token?: string; run_id?: string }): Promise<void> => { if (!stopping) await track(parking.wake(ref)); };
     if (parts) {
       ingress = makeIngress({
-        db, tg, log, alert, services, texts: textAccess(db.as('host')).texts, runner, registry, ownerChatId: config.ownerChatId, wake, http, painterUrl: config.cardUrl, files,
+        db, tg, log, alert, services, texts: sending.texts, runner, registry, ownerChatId: config.ownerChatId, wake, http, painterUrl: config.cardUrl, files,
         googleApiKey: config.googleApiKey, source: cut.all(makeUpdateSource(bot)),
+        handoffPicture: (p) => sendHandoffPicture(p, { ...sending, pictures: reach.pictures }),
       }, parts);
     }
     const server = makeServer({

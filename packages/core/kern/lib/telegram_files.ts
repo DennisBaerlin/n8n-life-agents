@@ -2,6 +2,7 @@
 // (scripts/build/lib/build_helpers.ps1) und dem Knoten To base64 aus packages/core/build/workflows/tools/fetch_telegram_file.ps1.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { ContentBlock, FileReply, ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
+import { readXlsx } from './xlsx.ts';
 
 const MB = 1024 * 1024;
 const MAX_IMAGE_BASE64 = 5 * MB;
@@ -75,8 +76,8 @@ async function fetchAll(ctx: ReadContext, fileIds: readonly string[]): Promise<{
   return replies;
 }
 
-// Export-Datei einer Bank. Ein Foto oder PDF ist kein Fehler der Datei, nur ohne Text: Den Hinweis darauf gibt der Aufrufer.
-export async function readTableFile(ctx: ReadContext, fileId: string): Promise<{ ok: true; text: string } | ToolRefusal> {
+// Export-Datei einer Bank: eine CSV als Text, eine Excel-Mappe als Raster. Ein Foto oder PDF ist kein Fehler der Datei, nur ohne Text: Den Hinweis darauf gibt der Aufrufer.
+export async function readTableFile(ctx: ReadContext, fileId: string): Promise<{ ok: true; text: string } | { ok: true; rows: string[][] } | ToolRefusal> {
   const no = (error: string): ToolRefusal => ({ ok: false, error });
   const reply = (await fetchAll(ctx, [fileId]))[0]?.reply ?? no('no binary file received from Telegram');
   if (!reply.ok) return reply;
@@ -84,8 +85,11 @@ export async function readTableFile(ctx: ReadContext, fileId: string): Promise<{
   const kind = kindOf(bytes, reply.mime);
   if (kind === CSV) return bytes.includes(0) ? no('the CSV file is not a text file') : { ok: true, text: bytes.toString('utf8').replace(/^\uFEFF/, '') };
   if (kind === XLSX && !isZip(bytes)) return no('the Excel file is damaged (not an .xlsx workbook)');
-  // Der Kern hat noch keinen Leser für Excel-Mappen.
-  if (kind === XLSX || (kind === XLS && isWorkbook(bytes))) return no('the Excel file could not be read');
+  if (kind === XLSX || (kind === XLS && isWorkbook(bytes))) {
+    let rows: string[][];
+    try { rows = readXlsx(bytes); } catch { return no('the Excel file could not be read'); }
+    return rows.length ? { ok: true, rows } : no('the Excel file has no rows on its first sheet');
+  }
   if (kind === XLS) return no('old Excel format (.xls) - ask the user to export the file as .xlsx or CSV');
   const check = usable(bytes, kind, 'send the export file: CSV or Excel');
   return check.ok ? { ok: true, text: '' } : no(check.error);

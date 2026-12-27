@@ -1,4 +1,4 @@
-// Eine ganze Liste in den Chat stellen. Zwilling von agent.tool_show_list, bisher ohne Bilder (lib/send_lists.ts).
+// Eine ganze Liste in den Chat stellen. Zwilling von agent.tool_show_list.
 import { defineSendNowTool } from '../../../../provisioning/kern/src/types.ts';
 import { packageKnowledge } from '../lib/manifests.ts';
 import { sendList } from '../lib/send_lists.ts';
@@ -12,5 +12,5 @@ export default defineSendNowTool({
     package: { type: 'string', required: true, description: 'Package the list belongs to' },
     list: { type: 'string', required: true, description: `Key of the list: ${chatLists.map((l) => l.key).join(', ')}` },
   },
-  run: (input, ctx) => sendList({ package: input.package, list: input.list, chatId: ctx.chatId }, ctx),
+  run: (input, ctx) => sendList({ package: input.package, list: input.list, chatId: ctx.chatId }, ctx, ctx.pictures),
 });

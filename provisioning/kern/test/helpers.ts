@@ -3,11 +3,12 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import pg from 'pg';
 import type { KernConfig } from '../src/config.ts';
 import { makeDb } from '../src/db.ts';
@@ -301,7 +302,7 @@ export async function startMock(script: string, env: (port: number, logFile: str
     const port = await freePort();
     const logFile = join(mkdtempSync(join(tmpdir(), 'kern-mock-')), 'calls.jsonl');
     writeFileSync(logFile, '');
-    const child = spawn(process.execPath, [join(REPO, script)], { stdio: 'ignore', env: { ...process.env, ...env(port, logFile) } });
+    const child = spawn(process.execPath, [resolve(REPO, script)], { stdio: 'ignore', env: { ...process.env, ...env(port, logFile) } });
     const started = await until(() => {
       if (child.exitCode !== null) return 'ended';
       return readFileSync(logFile, 'utf8').includes(ready) ? 'up' : null;
@@ -323,10 +324,23 @@ async function endProcess(child: ChildProcess): Promise<void> {
 }
 
 // scenarios ergänzen die des Repos; bei mehreren Treffern gilt der längste match.
+// Datums-Platzhalter {{date:…}} löst die Attrappe des Modells auf; dieselbe Funktion hier, sonst passte ein Fall nicht zu seinem Szenario.
+export const { resolveDatePlaceholders } = createRequire(import.meta.url)(join(REPO, 'tests/mock_llm/server.js')) as { resolveDatePlaceholders<T>(v: T): T };
+
+// Die Attrappe von Telegram liefert ihre Dateien, wie sie liegen: Bank-Exporte mit Platzhaltern brauchen vorher echte Daten.
+function telegramMock(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'kern-tg-'));
+  cpSync(join(REPO, 'tests/mock_telegram'), dir, { recursive: true });
+  for (const f of readdirSync(join(dir, 'docs')).filter((name) => name.endsWith('.csv'))) {
+    writeFileSync(join(dir, 'docs', f), resolveDatePlaceholders(readFileSync(join(dir, 'docs', f), 'utf8')));
+  }
+  return join(dir, 'server.js');
+}
+
 export async function mocks(scenarios?: JsonObject[]): Promise<Mocks> {
   const llm = await startMock('tests/mock_llm/server.js', (port, logFile) => ({
     MOCK_LLM_PORT: String(port), MOCK_LLM_LOG: logFile, MOCK_LLM_SCENARIOS: join(REPO, 'tests/mock_llm/scenarios.json') }));
-  const tg = await startMock('tests/mock_telegram/server.js', (port, logFile) => ({ N8NTEST_MOCK_TG_PORT: String(port), N8NTEST_MOCK_TG_LOG: logFile }));
+  const tg = await startMock(telegramMock(), (port, logFile) => ({ N8NTEST_MOCK_TG_PORT: String(port), N8NTEST_MOCK_TG_LOG: logFile }));
   const get = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(`Attrappe antwortet ${r.status}`); await r.text(); };
   const m: Mocks = {
     modelUrl: llm.url, tgUrl: tg.url,

@@ -295,6 +295,12 @@ try {
     $editCmds = @($cfg.hooks.PreToolUse | Where-Object { 'Edit' -match "^(?:$($_.matcher))$" } | ForEach-Object { $_.hooks } | ForEach-Object { $_.command })
     Assert-True 'Shell-Werkzeuge: genau das Tor (shell)' ($shellCmds.Count -eq 1 -and $shellCmds[0] -match 'guard_gate\.sh"?\s+shell$') "($($shellCmds -join ' | '))"
     Assert-True 'Datei-Werkzeuge: genau das Tor (edit)' ($editCmds.Count -eq 1 -and $editCmds[0] -match 'guard_gate\.sh"?\s+edit$') "($($editCmds -join ' | '))"
+    # Neue geplante Aufgaben bestaetigt der Owner selbst: ask fragt auch im Auto-Modus und geht vor allow. Vorhandene zu aendern bleibt frei.
+    $ask = @($cfg.permissions.ask); $deny = @($cfg.permissions.deny)
+    foreach ($tool in 'mcp__scheduled-tasks__create_scheduled_task', 'mcp__claude-code-remote__create_trigger', 'mcp__claude-code-remote__send_later', 'RemoteTrigger') {
+        Assert-True "neue geplante Aufgabe fragt den Owner: $tool" ($ask -ccontains $tool -and -not @($deny | Where-Object { $_ -and ($tool -clike $_ -or $tool -clike "${_}__*") }).Count)
+    }
+    Assert-True 'vorhandene geplante Aufgabe aendern: frei' (-not @($ask + $deny | Where-Object { $_ -and ('mcp__scheduled-tasks__update_scheduled_task' -clike $_ -or 'mcp__scheduled-tasks__update_scheduled_task' -clike "${_}__*") }).Count)
     $names = Get-GateGuardNames $realHooks
     # Nur Eintraege fuer Shell- und Datei-Werkzeuge zaehlen.
     $direct = @($cfg.hooks.PreToolUse | Where-Object { $m = $_.matcher; @('Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit' | Where-Object { $_ -match "^(?:$m)$" }).Count } | ForEach-Object { $_.hooks } | ForEach-Object { $_.command } | Where-Object { $c = $_; @($names | Where-Object { $c -match "$_\.ps1" }).Count })

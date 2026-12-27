@@ -1,0 +1,26 @@
+[
+  {
+    "id": "r1",
+    "name": "Eingebauter Fehler: falsche Karten-Zeile",
+    "red": "ce01",
+    "scenarios": [{ "match": "diese Stelle vor: __E2E__ Lagerleitung", "calls": [{ "tool": "tool_record_job_match", "args": { "title": "__E2E__ Lagerleitung", "employer": "Muster Logistik GmbH", "location": "Leipzig" } }], "final": "Erledigt." }],
+    "expect_red": "telegram,tables/career.job_matches",
+    "notes": "Vorbild ce01 mit anderer Firma. Wird der Vergleich grün, sieht er Karte oder Zeile nicht."
+  },
+  {
+    "id": "r2",
+    "name": "Eingebauter Fehler: fehlender Parameter",
+    "red": "ce01",
+    "scenarios": [{ "match": "diese Stelle vor: __E2E__ Lagerleitung", "calls": [{ "tool": "tool_record_job_match", "args": { "title": "__E2E__ Lagerleitung", "employer": "Beispiel Spedition GmbH" } }], "final": "Erledigt." }],
+    "expect_red": "model",
+    "notes": "Vorbild ce01 ohne location: Der Aufruf steht in der zweiten Anfrage ans Modell."
+  },
+  {
+    "id": "r3",
+    "name": "Eingebauter Fehler: zweite Nachricht",
+    "red": "ce01",
+    "extra_message": "Eine Nachricht zu viel.",
+    "expect_red": "telegram=1",
+    "notes": "Der Treiber schickt sie selbst an die Telegram-Attrappe: genau eine Nachricht mehr, die übrigen gelten als gleich."
+  }
+]

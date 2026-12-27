@@ -45,6 +45,8 @@ const fs = require('fs');
 
 const PORT = parseInt(process.env.MOCK_LLM_PORT || '8088', 10);
 const LOG_FILE = process.env.MOCK_LLM_LOG || '/tmp/mock_llm.jsonl';
+// MOCK_LLM_FULL_LOG (gesetzt = an, infra_test.ps1 -Twin): je Anfrage zusaetzlich eine Zeile mit dem ganzen Body, ohne Kopfzeilen.
+const FULL_LOG = !!process.env.MOCK_LLM_FULL_LOG;
 const SCENARIOS_FILE = process.env.MOCK_LLM_SCENARIOS || '/opt/mock_llm/scenarios.json';
 // Aufgezeichnete Anthropic-Fehlerantworten (anthropic_errors.json neben dieser Datei): Marker __mock_upstream_err_<name>__ im
 // Body (nur diese Anfrage) oder Schalter GET /__upstream_error?name=<name> (alle /v1/messages bis ?off=1) = Anbieter gesperrt
@@ -564,6 +566,8 @@ const server = http.createServer((req, res) => {
     const raw = Buffer.concat(chunks).toString('utf8');
     let body = {};
     try { body = JSON.parse(raw); } catch (e) { /* leer lassen */ }
+    // Vor allen Sonderwegen, damit auch eine Anfrage mitsteht, die einen Fehler oder nie eine Antwort bekommt.
+    if (FULL_LOG) logLine({ method: '__request', url: req.url, body });
     const markers = cacheMarkers(body || {});
     // Aufgezeichneter Anbieter-Fehler (Marker oder Schalter, s. ERRORS_FILE): mit Zeile im Log, damit Tests die Versuche zaehlen.
     const errMark = /__mock_upstream_err_([a-z0-9_]{1,40})__/.exec(raw);

@@ -2,7 +2,8 @@
 // coverage.test.ts. Ein Bericht; rot nur für ein Paket mit "runtime": "kern" im Manifest.
 // Gezählt ist, was ein Fall verlangt, nicht was im Lauf geschah: Lehnt ein Werkzeug vor der Karte ab, zählt sein Fall trotzdem als Nein.
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { firstStep, nextStep } from '../src/gate.ts';
@@ -22,10 +23,14 @@ interface Manifest {
   callback_handlers?: Record<string, unknown>;
 }
 interface FileCase { pkg: string; spec: JsonObject }
+// Ein Fall des Vergleichs-Laufs. outcome: was mit jeder Karte geschieht, null ohne Karte. red: mit eingebautem Fehler.
+type TwinCase = AgentCase & { outcome?: CardOutcome | null; scenarios?: Scenario[]; red?: unknown };
+interface CronTest { cron: string; file: string; title: string }
 interface Sources {
   cases: Pick<LoadedCase, 'agent' | 'spec'>[]; scenarios: Scenario[];
   e2e: Pick<LoadedE2eCase, 'agent' | 'spec'>[]; e2eScenarios: Scenario[];
   crons: FileCase[]; ingress: FileCase[];
+  twins: { pkg: string; spec: TwinCase }[]; cronTests: CronTest[];
 }
 
 // ---- Karten-Ausgänge ----------------------------------------------------------------------------------------------
@@ -96,6 +101,18 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
   const played = (spec: E2eCase): Scenario | undefined => pickScenario({ ...spec, task: spec.adjust?.text ?? spec.task }, src.e2eScenarios);
   for (const { agent, spec } of src.cases) if (spec.expected_tool && pickScenario(spec, src.scenarios)) count(agent, spec, spec.expected_tool, 'declined');
   for (const { agent, spec } of src.e2e) for (const call of played(spec)?.calls ?? []) count(agent, spec, call.tool, spec.is_negative ? null : 'approved');
+  // Hier trägt jeder Fall seine Szenarien selbst; es spricht der erste Agent des Pakets.
+  for (const { pkg, spec } of src.twins) {
+    const outcome = spec.outcome ?? null;
+    assert.ok(outcome === null || OUTCOMES.includes(outcome), `${spec.id}: outcome ${outcome}`);
+    const agent = manifests.find((m) => m.name === pkg)?.provides?.agents?.[0];
+    if (!agent || spec.red) continue;
+    for (const call of (spec.scenarios ?? []).flatMap((s) => s.calls ?? [])) count(typeof agent === 'string' ? agent : agent.name, spec, call.tool, outcome);
+  }
+  for (const { cron, file, title } of src.cronTests) {
+    assert.ok(readFileSync(join(import.meta.dirname, file), 'utf8').includes(`\ntest('${title}', `), `${cron}: ${file} hat keinen Test „${title}“`);
+    seen.add(cron);
+  }
   // Fälle mit harness statt workflow prüfen einen Baustein, nicht den Zeitplan.
   for (const { pkg, spec } of src.crons) {
     const name = /\.cron_(\w+)$/.exec(String(spec.workflow ?? ''))?.[1];
@@ -127,6 +144,12 @@ function report(m: Manifest, seen: ReadonlySet<string>): string[] {
   return [`${m.name}: ${open.map((o) => `${KINDS[o.kind]} ${o.all - o.missing.length} von ${o.all}`).join(', ')}`, ...lines];
 }
 
+// Zeitpläne, die kein Fall startet, sondern ein Test gegen die Knoten des gebauten Ablaufs rechnet.
+const CRON_TESTS: CronTest[] = [
+  { cron: 'career.score_jobs', file: 'career_jobs.test.ts', title: 'Zwei Personen: Anfrage, gespeicherte Zeilen und Karten wie im gebauten Ablauf, jede in ihrer Sprache; der zweite Lauf schickt nichts' },
+  { cron: 'career.refresh_market_signals', file: 'career_jobs.test.ts', title: 'Markt-Zahlen: Such-Paare, Adressen und Zahlen wie im gebauten Ablauf; ein Ausfall kostet nur sein Paar' },
+];
+
 // ---- Repo ---------------------------------------------------------------------------------------------------------
 test('Repo: Bericht je Paket, ohne Lücke bei jedem Paket mit runtime kern', async (t) => {
   const packagesDir = join(REPO, 'packages');
@@ -136,6 +159,7 @@ test('Repo: Bericht je Paket, ohne Lücke bei jedem Paket mit runtime kern', asy
     .flatMap((f) => readList<JsonObject>(join(casesDir, f)).filter((spec) => spec.id).map((spec) => ({ pkg: dirname(f), spec })));
   const src: Sources = {
     cases: loadCases(), scenarios: loadScenarios(), e2e: loadE2eCases(), e2eScenarios: loadE2eScenarios(),
+    twins: files(/^twin_cases(_\w+)?\.json$/) as unknown as Sources['twins'], cronTests: CRON_TESTS,
     crons: files(/^cron_text_cases(_\w+)?\.json$/), ingress: files(/^real_ingress_cases(_\w+)?\.json$/),
   };
   for (const [name, list] of Object.entries(src)) assert.ok(list.length > 0, `${name}: nichts gelesen`);
@@ -161,7 +185,8 @@ const MEMBER = 880055200;
 const routed = (expected_tool: string, more: Partial<AgentCase> = {}, agent = 'a1') => ({ agent, spec: { id: 'c', task: 'Hallo', expected_tool, ...more } });
 const written = (task: string, more: Partial<E2eCase> = {}) => ({ agent: 'a1', spec: { id: 'e', task, chat_id: 'test_e2e_e', verify_sql: 'SELECT 1', expect: 1, ...more } });
 const calling = (match: string, ...tools: string[]): Scenario => ({ match, calls: tools.map((name) => ({ tool: name })) });
-const see = (src: Partial<Sources>, demo = DEMO): Set<string> => covered([CORE, demo], REGISTRY, { cases: [], scenarios: [{ match: 'hallo' }], e2e: [], e2eScenarios: [], crons: [], ingress: [], ...src });
+const twin = (more: Partial<TwinCase>): { pkg: string; spec: TwinCase } => ({ pkg: 'demo', spec: { id: 'tw', scenarios: [calling('los', 'tool_add')], ...more } });
+const see = (src: Partial<Sources>, demo = DEMO): Set<string> => covered([CORE, demo], REGISTRY, { cases: [], scenarios: [{ match: 'hallo' }], e2e: [], e2eScenarios: [], crons: [], ingress: [], twins: [], cronTests: [], ...src });
 
 test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
   const change = (stage: string, outcome: string): string => `demo:change ${stage} ${outcome}`;
@@ -183,12 +208,29 @@ test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
     // Beide Szenarien passen; die Attrappe nimmt das längere, auch wenn das kürzere vorn steht.
     ['zwei passende Szenarien', { e2e: [written('Bitte lege die Probe an')], e2eScenarios: [calling('lege', 'tool_look'), calling('Lege die Probe', 'tool_add')] }, ['demo:add', 'demo:add approved']],
     ['Zeitplan', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily' } }, { pkg: 'demo', spec: { harness: 'card-test' } }] }, ['demo.daily']],
+    ['Vergleichs-Fall, Karte läuft ab', { twins: [twin({ outcome: 'expired' })] }, ['demo:add', 'demo:add expired']],
+    ['Vergleichs-Fall eines Mitglieds, bestätigt', { twins: [twin({ outcome: 'approved', chat_id: MEMBER, scenarios: [calling('los', 'tool_look', 'tool_change')] })] },
+      ['demo:look', 'demo:change', change('co', 'approved'), change('member', 'approved')]],
+    ['Vergleichs-Fall ohne Karte', { twins: [twin({ outcome: null })] }, ['demo:add']],
+    ['Vergleichs-Fall mit eingebautem Fehler und in Quarantäne', { twins: [twin({ outcome: 'approved', red: {} }), twin({ outcome: 'approved', quarantined: true })] }, []],
+    ['Zeitplan mit eigenem Test', { cronTests: [{ cron: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke ist nur bei runtime kern rot' }] }, ['demo.daily']],
     ['Knöpfe', { ingress: [{ pkg: 'core', spec: { before: [{ callback_data: 'dm:1' }] } }, { pkg: 'core', spec: { gate_decision: 'approve' } }, { pkg: 'core', spec: { kind: 'llm_pause' } }] }, ['dm', 'hitl', 'llm']],
     ['Knopf eines Fremden', { ingress: [{ pkg: 'core', spec: { callback_data: 'dm:1', expect_node: 'Discard non-owner callback' } }] }, []],
   ];
   for (const [name, src, expected] of rows) assert.deepEqual([...see(src)].sort(), expected.toSorted(), name);
   // Noch nicht umgezogen: Der Fall zählt auch ohne geladenen Agenten, mit dem Namen aus dem Manifest.
   assert.deepEqual([...see({ cases: [routed('tool_look', {}, 'a2')] }, { ...DEMO, runtime: undefined })], ['demo:look']);
+});
+
+test('Gegenprobe: ein Zeitplan mit falschem Titel oder ein Vergleichs-Fall mit unbekanntem Ausgang ist rot', () => {
+  assert.throws(() => see({ cronTests: [{ cron: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke' }] }), /demo\.daily/);
+  assert.throws(() => see({ twins: [twin({ outcome: 'abgelaufen' as CardOutcome })] }), /tw: outcome/);
+});
+
+test('Vergleichs-Fälle nennen ein Werkzeug, der Fall-Läufer übergeht sie trotzdem', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'twin-'));
+  writeFileSync(join(dir, 'twin_cases.json'), JSON.stringify([{ id: 'tw01', expected_tool: 'tool_add' }]));
+  assert.deepEqual(loadCases(dir), []);
 });
 
 test('Gegenprobe: eine Lücke ist nur bei runtime kern rot', () => {

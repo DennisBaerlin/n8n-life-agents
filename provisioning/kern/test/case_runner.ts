@@ -26,7 +26,7 @@ export interface Scenario { match: string; calls?: { tool: string; args?: JsonOb
 // null: Diese Suite prüft etwas anderes als ein Werkzeug eines Agenten.
 export const SUITE_AGENT: Record<string, string | null> = {
   finance_cases: 'finance', advisor_cases: 'finance_advisor', security_cases: 'finance', guide_cases: 'guide', monitor_cases: 'monitor',
-  career_cases: 'career_advisor', estate_cases: 'estate_advisor', paperless_cases: 'paperless_assistant', multiturn_cases: null,
+  career_cases: 'career_advisor', estate_cases: 'estate_advisor', paperless_cases: 'paperless_assistant', multiturn_cases: null, twin_cases: null,
 };
 
 const TIMEOUT_S = 60;

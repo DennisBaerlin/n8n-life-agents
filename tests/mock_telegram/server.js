@@ -15,6 +15,7 @@
 //
 // Bewusst dependency-frei (nur Node-Core) und winzig: kein npm install, Node ist durch n8n garantiert.
 'use strict';
+const crypto = require('crypto');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -329,6 +330,7 @@ const server = http.createServer((req, res) => {
     const method = m ? m[1] : path;
 
     let body = raw;
+    let docSha;
     const ct = req.headers['content-type'] || '';
     if (raw && ct.indexOf('application/json') !== -1) { try { body = JSON.parse(raw); } catch (e) { /* roh lassen */ } }
     // multipart (Sticker-Upload des Gateway-Relays): nie die Bytes loggen, nur Felder + Dateiname.
@@ -345,12 +347,14 @@ const server = http.createServer((req, res) => {
     if (upload) body = upload;
     // sendDocument/editMessageMedia (Sicherungs-Kopie) und sendPhoto (Bild-Karte): Textfelder + Dateiname + Groesse, nie die Bytes;
     // bei sendPhoto zusaetzlich doc_png = die Datei beginnt mit der PNG-Kennung, reply_markup als Objekt.
+    // docSha steht als doc_sha neben body in der Protokoll-Zeile: Ein Vergleich zweier Laeufe erkennt daran dieselbe Datei.
     if ((method === 'sendDocument' || method === 'editMessageMedia' || method === 'sendPhoto') && ct.indexOf('multipart/form-data') !== -1) {
       const parts = parseMultipart(Buffer.concat(chunks), ct);
       body = { doc_name: null, doc_size: 0 };
       for (const p of parts) {
         if (p.filename !== null) {
           body.doc_name = p.filename; body.doc_size = p.data.length;
+          docSha = crypto.createHash('sha256').update(p.data).digest('hex');
           if (method === 'sendPhoto') body.doc_png = p.data.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
         } else body[p.name] = p.data.toString('utf8');
       }
@@ -367,7 +371,7 @@ const server = http.createServer((req, res) => {
     // Ein leerer Abruf steht nicht darin, sonst liefe die Datei im Leerlauf voll.
     const idle = method === 'getUpdates' && !result.length && !failMethods.has(method);
     try {
-      if (!idle) fs.appendFileSync(LOG_FILE, JSON.stringify({ t: new Date().toISOString(), method, query, body,
+      if (!idle) fs.appendFileSync(LOG_FILE, JSON.stringify({ t: new Date().toISOString(), method, query, body, doc_sha: docSha,
         result_message_id: (result && typeof result === 'object' && result.message_id) || undefined }) + '\n');
     } catch (e) { /* Logging-Fehler nie den Mock-Response kippen lassen */ }
 

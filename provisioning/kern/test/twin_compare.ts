@@ -26,6 +26,8 @@ export interface Allowed {
   cut?: RegExp;
   // Nur dieser Wert, und nur gegen „fehlt“.
   only?: Json;
+  // Nur, wenn der Ort links (n8n) fehlt.
+  added?: true;
 }
 // n8n gegen Kern, aus kern-spec-seam.md 8.4. Zeitpunkte stehen nicht hier: Für sie gilt TOLERANCE_MS.
 export const ALLOWED: readonly Allowed[] = [
@@ -39,10 +41,22 @@ export const ALLOWED: readonly Allowed[] = [
   { at: 'model/*/system/*/cache_control', reason: 'Cache-Marke, wie oben' },
   { at: 'model/*/tools/*/cache_control', reason: 'Cache-Marke, wie oben' },
   { at: 'returned/*/error', only: 'core_onboarding_required', reason: 'Das Tor in n8n liefert den Text ohne Code' },
+  { at: 'model/*/tools/tool_set_onboarding_section', added: true, reason: 'In n8n gebaut, aber nicht mit dem Berater verbunden' },
 ];
 
 export interface Difference { at: string; left: Json | undefined; right: Json | undefined }
 export interface Comparison { differences: Difference[]; unused: Allowed[] }
+
+// ---- Form ---------------------------------------------------------------------------------------------------------
+// Beim Anbieter gleich: Text als Zeichenkette oder als ein Block, Werkzeuge in jeder Folge. Nach Namen abgelegt, verschiebt ein fehlendes
+// Werkzeug die übrigen nicht. Ein doppelter Name ginge dabei verloren, dann bleibt die Liste.
+const blocks = (text: Json | undefined): Json | undefined => (typeof text === 'string' ? [{ type: 'text', text }] : text);
+const byName = (tools: JsonObject[]): Json => (new Set(tools.map((t) => t.name)).size === tools.length ? Object.fromEntries(tools.map((t) => [String(t.name), t])) : tools);
+const aligned = (request: JsonObject): JsonObject => ({
+  ...request, system: blocks(request.system),
+  messages: Array.isArray(request.messages) ? request.messages.map((m) => ({ ...(m as JsonObject), content: blocks((m as JsonObject).content) })) : request.messages,
+  tools: Array.isArray(request.tools) ? byName(request.tools as JsonObject[]) : request.tools,
+});
 
 // ---- Kennungen ----------------------------------------------------------------------------------------------------
 // Kennung eines Laufs und Karte in einem Knopf. Andere 32 Hex-Zeichen sind Prüfsummen über Inhalt und bleiben stehen, ebenso fortlaufende
@@ -55,19 +69,20 @@ const compiled = (rule: Allowed): Rule => ({ ...rule, place: new RegExp(`^${rule
 
 // Ersetzt jede Kennung durch ihre Reihenfolge in dieser Spur: Zeigt ein Knopf auf die falsche Karte, passt sie nicht mehr. Ohne Nummer bleibt
 // eine Kennung, die nur einmal vorkommt; ganz erlaubte Orte zählen nicht mit. Sonst verschöbe eine Nachricht zu viel alle Nummern danach.
+// Gezählt wird nach dem Alphabet der Schlüssel: Beide Seiten schreiben sie in eigener Folge.
 function numbered(trace: Trace, rules: readonly Rule[]): JsonObject {
-  const whole = rules.filter((r) => !r.cut && r.only === undefined);
+  const whole = rules.filter((r) => !r.cut && r.only === undefined && !r.added);
   const count = new Map<string, number>();
   const order = new Map<string, number>();
   let id = (key: string): string => { count.set(key, (count.get(key) ?? 0) + 1); return key; };
   const walk = (value: Json | undefined, at: string): Json | undefined => {
     if (whole.some((r) => r.place.test(at))) return value;
     if (Array.isArray(value)) return value.map((v, i) => walk(v, `${at}/${i}`) ?? null);
-    if (typeof value === 'object' && value) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v, `${at}/${k}`)]));
+    if (typeof value === 'object' && value) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, walk(value[k], `${at}/${k}`)]));
     if ((typeof value === 'string' || typeof value === 'number') && ID_FIELD.test(at)) return id(String(value));
     return typeof value === 'string' ? value.replace(ID, (key) => id(key)) : value;
   };
-  const all = (): JsonObject => Object.fromEntries(PARTS.map((part) => [part, walk(trace[part] as unknown as Json, part)]));
+  const all = (): JsonObject => Object.fromEntries(PARTS.map((part) => [part, walk((part === 'model' ? trace.model.map(aligned) : trace[part]) as unknown as Json, part)]));
   all();
   id = (key) => {
     if (count.get(key) === 1) return '<Kennung>';
@@ -96,6 +111,7 @@ export function compareTraces(left: Trace, right: Trace, allowed: readonly Allow
   };
   const excused = (rule: Allowed, a: Json | undefined, b: Json | undefined): boolean => {
     if (rule.cut) return typeof a === 'string' && typeof b === 'string' && same(a.replace(rule.cut, ''), b.replace(rule.cut, ''));
+    if (rule.added) return a === undefined;
     return rule.only === undefined || (a === undefined && b === rule.only) || (a === rule.only && b === undefined);
   };
 
@@ -132,3 +148,15 @@ export function compareTraces(left: Trace, right: Trace, allowed: readonly Allow
   const differences = PARTS.flatMap((part) => walk(a[part], b[part], part));
   return { differences, unused: allowed.filter((_, i) => !used.has(rules[i]!)) };
 }
+
+// ---- Für die Aufrufer ---------------------------------------------------------------------------------------------
+// Sortiert nach der ersten Zeit einer Zeile und bei Gleichstand nach ihrem Inhalt: Die Stelle in der Tabelle ändert sich mit jedem UPDATE.
+const born = (row: JsonObject): number => Math.min(...Object.values(row).flatMap((v) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? [Date.parse(v)] : [])), Infinity);
+// Dienste melden sich beim Start gleichzeitig an, ihre Folge bedeutet nichts: Sie stehen nach Namen.
+export const ordered = (table: string, rows: JsonObject[]): JsonObject[] => rows.sort((x, y) => { if (table === 'core.services') return String(x.name) < String(y.name) ? -1 : 1; const [i, j] = [born(x), born(y)]; return i === j ? (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1) : i - j; });
+
+// Fasst gleiche Orte zusammen: Stellen in Listen, Werkzeuge und Felder eines Schemas. Fehlt ein Werkzeug oder Feld ganz, bleibt sein Name stehen.
+export interface Place { at: string; count: number; first: Difference }
+export const places = (differences: readonly Difference[]): Place[] =>
+  Object.entries(Object.groupBy(differences, ({ at }) => at.replace(/\/(tools|properties)\/[^/]+(?=\/)/g, '/$1/*').replace(/\/\d+(?=\/|$)/g, '/*')))
+    .map(([at, all]) => ({ at, count: all!.length, first: all![0]! }));

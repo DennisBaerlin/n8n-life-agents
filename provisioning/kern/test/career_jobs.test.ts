@@ -2,6 +2,7 @@
 // Telegram sind Attrappen.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
+import refreshSignals from '../../../packages/career/kern/crons/refresh_market_signals.ts';
 import scoreJobs, { choose } from '../../../packages/career/kern/crons/score_jobs.ts';
 import { JOB_CARD_KEYS, jobCard } from '../../../packages/career/kern/lib/job_card.ts';
 import { fetchPostings } from '../../../packages/career/kern/lib/job_sources.ts';
@@ -16,7 +17,7 @@ import { collectLog, freshDb, household, mocks, OWNER, ownModel, PARTNER, sleep 
 import type { Mocks } from './helpers.ts';
 import { BOARDS, startJobBoards, startRecorder } from './recorder.ts';
 import type { JobBoards, Recorder } from './recorder.ts';
-import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
+import { builtNodes, evaluate, nodeOf, nodeView } from './tool_bench.ts';
 
 const CRON = 'career.score_jobs';
 const KEYS = { ADZUNA_APP_ID: 'test-fake-adzuna-id', ADZUNA_APP_KEY: 'test-fake-adzuna-key', JSEARCH_API_KEY: 'test-fake-jsearch-key' };
@@ -339,4 +340,36 @@ test('Die Schlüssel der Börsen stehen in keinem Protokoll und in keinem Lauf-S
   const kept = JSON.stringify([rows, run.rows, stored]);
   assert.ok(kept.includes('write_finished'), 'das Protokoll ist nicht leer');
   for (const key of Object.values(KEYS)) assert.ok(!kept.includes(key), key);
+});
+
+// ---- Markt-Zahlen -------------------------------------------------------------------------------------------------
+test('Markt-Zahlen: Such-Paare, Adressen und Zahlen wie im gebauten Ablauf; ein Ausfall kostet nur sein Paar', async () => {
+  await context('career_planning__kern_erika', { target_roles: [{ title: ' Töpfer/in & Glas ' }, { title: 'zweite' }], target_locations: ['Bad Musterstadt', 'zweiter'] });
+  await context('career_planning__kern_lena', { target_roles: [{ title: 'Glaserin' }] });
+  await context('career_planning__kern_kim', { target_roles: [{ title: 'Weberin' }], target_locations: ['Musterstadt'] });
+  const asked: Record<'built' | 'kern', HttpRequest[]> = { built: [], kern: [] };
+  const reply = (side: keyof typeof asked, req: HttpRequest): JsonObject => {
+    asked[side].push(req);
+    if (new URL(req.url).searchParams.get('was') === 'Weberin') throw new KernError('http', 'http_timeout');
+    return { maxErgebnisse: 42 };
+  };
+
+  const nodes = builtNodes('career', 'agent.career.cron_refresh_market_signals');
+  const pairs = await admin.one<JsonObject>(nodeOf(nodes, 'Load context').parameters.query!.replace(/^=/, ''));
+  const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<{ json: { signals: JsonObject[] } }[]>;
+  const helpers = { httpRequest: async (o: { url: string; headers: Record<string, string>; timeout: number }) => reply('built', { url: o.url, headers: o.headers, timeoutMs: o.timeout }) };
+  const built = (await new AsyncFunction('$', nodeOf(nodes, 'Fetch market data').parameters.jsCode!).call({ helpers }, (from: string) => nodeView({ 'Load context': pairs! }, from)))[0]!.json;
+
+  let written: JsonObject = {};
+  const http = { request: async (req: HttpRequest) => { const body = reply('kern', req); return { status: 200, json: () => body }; } };
+  const ran = await refreshSignals.run({ db, http, write: async (_to: unknown, p: JsonObject) => { written = p; return { ok: true, upserted: 2 }; } } as unknown as CronContext);
+
+  // Die Datenbank ordnet die Paare je Abfrage anders.
+  const sorted = (list: unknown[]) => list.map((v) => JSON.stringify(v)).sort();
+  const read = (list: HttpRequest[]) => sorted(list.map(({ url, headers, timeoutMs }) => { const { origin, pathname, searchParams } = new URL(url); return [origin + pathname, [...searchParams].sort(), headers, timeoutMs]; }));
+  assert.deepEqual(read(asked.kern), read(asked.built));
+  assert.deepEqual(sorted(written.signals as JsonObject[]), sorted(built.signals));
+  assert.deepEqual([asked.built.length, built.signals.map((s) => [s.primary, s.secondary, s.postings_count]).sort(), ran], [3, [['Glaserin', '', 42], ['Töpfer/in & Glas', 'Bad Musterstadt', 42]], { pairs: 3, upserted: 2 }]);
+  // Gleich gelesen, verschieden geschrieben: das Leerzeichen.
+  assert.deepEqual([asked.built, asked.kern].map((list) => list.flatMap(({ url }) => /Bad.*Musterstadt/.exec(url) ?? [])), [['Bad%20Musterstadt'], ['Bad+Musterstadt']]);
 });

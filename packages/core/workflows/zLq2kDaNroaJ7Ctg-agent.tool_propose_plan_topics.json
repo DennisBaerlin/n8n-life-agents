@@ -37,6 +37,9 @@
               "name": "retire"
             },
             {
+              "name": "user_also_asked"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -137,7 +140,13 @@
             {
               "id": "d2085caa-8933-56a5-99df-4f1dec496c1e",
               "name": "next",
-              "value": "={{ $json.r.next || ($json.r.cards > 0 && !($json.r.deferred_entries || []).length ? 'The card is in the chat and says everything. End now with an empty reply: no announcement, no summary.' : '') }}",
+              "value": "={{ $json.r.next || ($json.r.cards > 0 && !($json.r.deferred_entries || []).length ? 'The card is in the chat and says everything. No announcement, no summary: answer only what else the user asked, otherwise end with an empty reply.' : '') }}",
+              "type": "string"
+            },
+            {
+              "id": "5f619b8f-73e7-5279-95a9-daf7cc845783",
+              "name": "final_reply",
+              "value": "={{ (String($('Start').first().json.user_also_asked) === 'false' && (!$json.r.next && $json.r.cards > 0 && !($json.r.deferred_entries || []).length)) ? ('') : null }}",
               "type": "string"
             }
           ]

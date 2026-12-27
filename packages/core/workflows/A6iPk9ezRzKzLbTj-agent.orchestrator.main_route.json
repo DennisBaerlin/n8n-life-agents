@@ -582,6 +582,7 @@
       ],
       "id": "200641b8-b89f-55c8-9007-779ac3d1b104",
       "name": "Reply card open",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -751,7 +752,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ ((($('Run claim pairing').item.json.result||{}).full_name ? String((($('Resolve sender').item.json.t_owner) || {})['core.orch.invite_request'] || 'core.orch.invite_request').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'name': (($('Run claim pairing').item.json.result||{}).full_name), 'role': ((($('Resolve sender').item.json.t_owner || {})['core.enum.role.' + (($('Run claim pairing').item.json.result||{}).role || '')] || ($('Run claim pairing').item.json.result||{}).role || '?')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) : String((($('Resolve sender').item.json.t_owner) || {})['core.orch.invite_request_unnamed'] || 'core.orch.invite_request_unnamed').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'role': ((($('Resolve sender').item.json.t_owner || {})['core.enum.role.' + (($('Run claim pairing').item.json.result||{}).role || '')] || ($('Run claim pairing').item.json.result||{}).role || '?')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }))).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -787,6 +789,7 @@
       ],
       "id": "57489963-15b4-5abe-bc23-c217fe103ccf",
       "name": "Notify owner invite",
+      "notes": "message:pairing_request",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -813,6 +816,7 @@
       ],
       "id": "6fb526a0-7f6b-5463-831e-fd971b3975b9",
       "name": "Reply member waiting",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -885,6 +889,7 @@
       ],
       "id": "b69fdc98-4aca-5b08-886d-65de0cba3cbd",
       "name": "Send pairing result",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -954,7 +959,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ (String((($('Resolve sender').item.json.t_owner) || {})['core.orch.unknown_user'] || 'core.orch.unknown_user').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'name': (($('Trigger normalize').item.json.message.from.first_name || '?')), 'uid': ($('Trigger normalize').item.json.message.from.id) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -984,6 +990,7 @@
       ],
       "id": "37af3709-5f05-561b-ab2e-fc74b102c863",
       "name": "Notify owner unknown",
+      "notes": "message:unknown_sender",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -1499,7 +1506,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String(($('Run confirm pairing').item.json.result||{}).member_chat_id || '') }}",
         "text": "={{ ((($('Run confirm pairing').item.json.result||{}).full_name ? String((($('Run confirm pairing').item.json.t_person) || {})['core.orch.member_confirmed'] || 'core.orch.member_confirmed').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'example': (($('Run confirm pairing').item.json.example || ($('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')), 'name': (($('Run confirm pairing').item.json.result||{}).full_name) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) : String((($('Run confirm pairing').item.json.t_person) || {})['core.orch.member_confirmed_unnamed'] || 'core.orch.member_confirmed_unnamed').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'example': (($('Run confirm pairing').item.json.example || ($('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })) + '\\n\\n' + String((($('Run confirm pairing').item.json.t_person) || {})['core.onboarding.ready.member_areas'] || 'core.onboarding.ready.member_areas')).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -1529,6 +1537,7 @@
       ],
       "id": "4b36a6e8-43e3-570e-8352-4f1781d2aeac",
       "name": "Notify member confirmed (areas)",
+      "notes": "message:pairing_answer",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -1542,7 +1551,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String(($('Run confirm pairing').item.json.result||{}).member_chat_id || '') }}",
         "text": "={{ ((($('Run confirm pairing').item.json.result||{}).full_name ? String((($('Run confirm pairing').item.json.t_person) || {})['core.orch.member_confirmed'] || 'core.orch.member_confirmed').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'example': (($('Run confirm pairing').item.json.example || ($('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')), 'name': (($('Run confirm pairing').item.json.result||{}).full_name) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) : String((($('Run confirm pairing').item.json.t_person) || {})['core.orch.member_confirmed_unnamed'] || 'core.orch.member_confirmed_unnamed').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'example': (($('Run confirm pairing').item.json.example || ($('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }))).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -1555,6 +1565,7 @@
       ],
       "id": "9bf91689-06d9-5a06-8897-0285ef596f6e",
       "name": "Notify member confirmed",
+      "notes": "message:pairing_answer",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -1718,7 +1729,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String(($('Run reject pairing').item.json.result||{}).member_chat_id || '') }}",
         "text": "={{ (String((($('Run reject pairing').item.json.t_person) || {})['core.orch.member_rejected'] || 'core.orch.member_rejected')).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -1731,6 +1743,7 @@
       ],
       "id": "7a322efa-8f03-5cf1-af68-b7feacd16b20",
       "name": "Notify member rejected",
+      "notes": "message:pairing_answer",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -1796,7 +1809,7 @@
         "additionalFields": {
           "appendAttribution": false
         },
-        "chatId": "__OWNER_CHAT_ID__",
+        "chatId": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}",
         "text": "={{ (String((($('Resolve callback sender').item.json.t) || {})['core.orch.blocked'] || 'core.orch.blocked')).replace(/[_*`[]/g, '\\\\$&') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
@@ -1824,6 +1837,7 @@
       ],
       "id": "a2ea1bd0-34ac-5266-a51c-8048a785ee65",
       "name": "Notify block done",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -1889,7 +1903,7 @@
         "additionalFields": {
           "appendAttribution": false
         },
-        "chatId": "__OWNER_CHAT_ID__",
+        "chatId": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}",
         "text": "={{ (String((($('Resolve callback sender').item.json.t) || {})['core.orch.unblocked'] || 'core.orch.unblocked')).replace(/[_*`[]/g, '\\\\$&') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
@@ -1917,6 +1931,7 @@
       ],
       "id": "2442fa34-4b90-5076-bba1-7f6b61cc2f07",
       "name": "Notify unblock done",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -2016,7 +2031,7 @@
         "additionalFields": {
           "appendAttribution": false
         },
-        "chatId": "__OWNER_CHAT_ID__",
+        "chatId": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}",
         "text": "={{ (String((($('Resolve callback sender').item.json.t) || {})['core.reminders.card_footer'] || 'core.reminders.card_footer')).replace(/[_*`[]/g, '\\\\$&') }}"
       },
       "type": "n8n-nodes-base.telegram",
@@ -2027,6 +2042,7 @@
       ],
       "id": "bfa55209-cf6f-558d-b8cf-5f3ea63d2d7b",
       "name": "Notify cron on",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -2126,7 +2142,7 @@
         "additionalFields": {
           "appendAttribution": false
         },
-        "chatId": "__OWNER_CHAT_ID__",
+        "chatId": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}",
         "text": "={{ (String((($('Resolve callback sender').item.json.t) || {})['core.reminders.card_footer'] || 'core.reminders.card_footer')).replace(/[_*`[]/g, '\\\\$&') }}"
       },
       "type": "n8n-nodes-base.telegram",
@@ -2137,6 +2153,7 @@
       ],
       "id": "04995338-45f6-54df-9996-3b5585af272f",
       "name": "Notify cron off",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -2350,6 +2367,7 @@
       ],
       "id": "d0e49672-3703-5bb0-a0aa-6d7ee97b6b4a",
       "name": "Send choice card",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -2529,7 +2547,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ (String((($('Dispatch callback').item.json.result || {})).owner_notice || '')).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -2542,6 +2561,7 @@
       ],
       "id": "154067b1-88b5-533c-8fe1-b549ba220dab",
       "name": "Send owner notice",
+      "notes": "message:member_change",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -2683,7 +2703,7 @@
           "mappingMode": "defineBelow",
           "value": {
             "messages": "={{ JSON.stringify((Array.isArray((($('Dispatch callback').item.json.result || {})).reply) ? (($('Dispatch callback').item.json.result || {})).reply : [(($('Dispatch callback').item.json.result || {})).reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String(($('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, buttons: m.buttons || [] }))) }}",
-            "chat_id": ""
+            "chat_id": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}"
           },
           "matchingColumns": [],
           "schema": [],
@@ -3059,7 +3079,7 @@
         "additionalFields": {
           "appendAttribution": false
         },
-        "chatId": "__OWNER_CHAT_ID__",
+        "chatId": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}",
         "text": "={{ (String((($('Resolve callback sender').item.json.t) || {})['core.orch.learn_undo_offer'] || 'core.orch.learn_undo_offer')).replace(/[_*`[]/g, '\\\\$&') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
@@ -3087,6 +3107,7 @@
       ],
       "id": "4cb31efd-5648-514e-a40d-b10026e871b0",
       "name": "Offer undo",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -3309,6 +3330,7 @@
       ],
       "id": "f001c271-aaea-5e38-946a-d225d69ec20e",
       "name": "Send help cb",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -3927,6 +3949,7 @@
       ],
       "id": "e64f47ff-f844-5967-bd26-e3741f7c01fa",
       "name": "Reply voice unavailable",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -4026,7 +4049,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ (String((($('Resolve sender').item.json.t_owner) || {})['core.orch.voice_owner_note'] || 'core.orch.voice_owner_note').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'reason': (($('Transcription ok?').item.json.reason_code === 'provider_missing' ? String((($('Resolve sender').item.json.t_owner) || {})['core.orch.reason_provider_missing'] || 'core.orch.reason_provider_missing').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'provider': (($('Transcription ok?').item.json.provider || '-')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) : ($('Transcription ok?').item.json.reason || String((($('Resolve sender').item.json.t_owner) || {})['core.orch.reason_unknown'] || 'core.orch.reason_unknown')))) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -4039,6 +4063,7 @@
       ],
       "id": "9e74f540-16c6-580b-9c2a-076150975439",
       "name": "Notify owner voice",
+      "notes": "message:voice_outage",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -4097,6 +4122,7 @@
       ],
       "id": "1febe133-509f-5a88-ac03-199ab5766782",
       "name": "Reply unsupported type",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -4372,6 +4398,7 @@
       ],
       "id": "200f450f-d5ed-5886-be8b-6c8384da676f",
       "name": "Send help",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -4540,6 +4567,7 @@
       ],
       "id": "b34d293c-f7cc-5afe-907a-33f79d47e93f",
       "name": "Send welcome new",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -4566,6 +4594,7 @@
       ],
       "id": "c42f61b4-caba-5010-a52d-2140c239b72b",
       "name": "Send welcome back",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -4592,6 +4621,7 @@
       ],
       "id": "572e6be0-7c60-5a8f-9aa5-1c4e1449d387",
       "name": "Send welcome member",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -5125,7 +5155,7 @@
           "mappingMode": "defineBelow",
           "value": {
             "messages": "={{ JSON.stringify((($('Note LLM pause').first().json.r || {}).messages) || []) }}",
-            "chat_id": ""
+            "chat_id": "={{ String((($('Trigger normalize').first().json.message || {}).chat || {}).id || '') }}"
           },
           "matchingColumns": [],
           "schema": [],
@@ -5581,6 +5611,7 @@
       ],
       "id": "91676181-b84d-532e-acd2-85083f150de6",
       "name": "Send with next step",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
@@ -6975,6 +7006,7 @@
       ],
       "id": "b0244b5d-cf6c-50e8-9e77-9dcd908be92a",
       "name": "Relay onboarding finance",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -7125,6 +7157,7 @@
       ],
       "id": "ed006619-29dc-5e10-a4b5-ffbabbe17940",
       "name": "Relay onboarding estate",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -7275,6 +7308,7 @@
       ],
       "id": "9c321b16-aecb-5e6c-9f23-087ee653c9df",
       "name": "Relay onboarding career",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -7388,8 +7422,7 @@
             "send_next": "={{ String(!(($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice) && !(($('Relay prompt finance entry choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance entry choices').first().json.text || ''))))) }}",
             "note_text": "",
             "choice_json": "={{ ($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice ? JSON.stringify(($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice) : '' }}",
-            "agent": "={{ (() => { if ($('Button handover reply').isExecuted) return String($('Button handover reply').first().json.agent || ''); const R = $('Dispatch callback').isExecuted ? ($('Dispatch callback').first().json.result || {}) : {}; if ($('Relay compose').isExecuted) return String($('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain || '')] || '') : ''; })() }}",
-            "asked": "={{ String($('Relay compose').isExecuted && ($('Relay compose').first().json.open === true || /[?？]\\s*$/.test(String($('Relay compose').first().json.body || '')))) }}"
+            "agent": "={{ (() => { if ($('Button handover reply').isExecuted) return String($('Button handover reply').first().json.agent || ''); const R = $('Dispatch callback').isExecuted ? ($('Dispatch callback').first().json.result || {}) : {}; if ($('Relay compose').isExecuted) return String($('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain || '')] || '') : ''; })() }}"
           },
           "matchingColumns": [],
           "schema": [],
@@ -7457,6 +7490,7 @@
       ],
       "id": "9a026b88-ad37-5061-a7f0-a98240c2a2cd",
       "name": "Reply prompt missing",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -7520,7 +7554,9 @@
           "value": {
             "chat_id": "={{ String((($('Trigger normalize').first().json.message || ($('Trigger normalize').first().json.callback_query || {}).message || {}).chat || {}).id || '') }}",
             "footer_key": "",
-            "skip": "={{ String(($('Relay command notfall split').isExecuted && $('Relay command notfall split').first().json.open === true) || ($('Relay plan general split').isExecuted && $('Relay plan general split').first().json.open === true) || ($('Relay onboarding career split').isExecuted && $('Relay onboarding career split').first().json.open === true) || ($('Relay onboarding estate split').isExecuted && $('Relay onboarding estate split').first().json.open === true) || ($('Relay onboarding finance split').isExecuted && $('Relay onboarding finance split').first().json.open === true) || ($('Relay onboarding cb split').isExecuted && $('Relay onboarding cb split').first().json.open === true) || ($('Button handover reply').isExecuted && $('Button handover reply').first().json.open === true) || (($('Relay prompt handover send choice').isExecuted && (($('Relay prompt handover send choice').first().json) || {}).sent === true) || ($('Relay plan finance send choice').isExecuted && (($('Relay plan finance send choice').first().json) || {}).sent === true) || ($('Relay plan career send choice').isExecuted && (($('Relay plan career send choice').first().json) || {}).sent === true) || ($('Relay prompt career send choice').isExecuted && (($('Relay prompt career send choice').first().json) || {}).sent === true) || ($('Relay prompt estate send choice').isExecuted && (($('Relay prompt estate send choice').first().json) || {}).sent === true) || ($('Relay prompt finance send choice').isExecuted && (($('Relay prompt finance send choice').first().json) || {}).sent === true) || ($('Relay prompt finance entry send choice').isExecuted && (($('Relay prompt finance entry send choice').first().json) || {}).sent === true) || ($('Relay prompt handover choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt handover choices').first().json.text || ''))) || ($('Relay plan finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan finance choices').first().json.text || ''))) || ($('Relay plan career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan career choices').first().json.text || ''))) || ($('Relay prompt career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt career choices').first().json.text || ''))) || ($('Relay prompt estate choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt estate choices').first().json.text || ''))) || ($('Relay prompt finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance choices').first().json.text || ''))) || ($('Relay prompt finance entry choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance entry choices').first().json.text || '')))) || $('Reply prompt missing').isExecuted || ($('Relay compose').isExecuted && ($('Relay compose').first().json.react_only === true || $('Relay compose').first().json.silent === true || $('Relay compose').first().json.open === true || /[?？]\\s*$/.test(String($('Relay final').first().json.body || '')))) || ($('Send due prompt').isExecuted && ($('Send due prompt').first().json || {}).sent === true)) }}"
+            "skip": "={{ String(($('Relay command notfall split').isExecuted && $('Relay command notfall split').first().json.open === true) || ($('Relay plan general split').isExecuted && $('Relay plan general split').first().json.open === true) || ($('Relay onboarding career split').isExecuted && $('Relay onboarding career split').first().json.open === true) || ($('Relay onboarding estate split').isExecuted && $('Relay onboarding estate split').first().json.open === true) || ($('Relay onboarding finance split').isExecuted && $('Relay onboarding finance split').first().json.open === true) || ($('Relay onboarding cb split').isExecuted && $('Relay onboarding cb split').first().json.open === true) || ($('Button handover reply').isExecuted && $('Button handover reply').first().json.open === true) || (($('Relay prompt handover send choice').isExecuted && (($('Relay prompt handover send choice').first().json) || {}).sent === true) || ($('Relay plan finance send choice').isExecuted && (($('Relay plan finance send choice').first().json) || {}).sent === true) || ($('Relay plan career send choice').isExecuted && (($('Relay plan career send choice').first().json) || {}).sent === true) || ($('Relay prompt career send choice').isExecuted && (($('Relay prompt career send choice').first().json) || {}).sent === true) || ($('Relay prompt estate send choice').isExecuted && (($('Relay prompt estate send choice').first().json) || {}).sent === true) || ($('Relay prompt finance send choice').isExecuted && (($('Relay prompt finance send choice').first().json) || {}).sent === true) || ($('Relay prompt finance entry send choice').isExecuted && (($('Relay prompt finance entry send choice').first().json) || {}).sent === true) || ($('Relay prompt handover choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt handover choices').first().json.text || ''))) || ($('Relay plan finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan finance choices').first().json.text || ''))) || ($('Relay plan career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan career choices').first().json.text || ''))) || ($('Relay prompt career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt career choices').first().json.text || ''))) || ($('Relay prompt estate choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt estate choices').first().json.text || ''))) || ($('Relay prompt finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance choices').first().json.text || ''))) || ($('Relay prompt finance entry choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance entry choices').first().json.text || '')))) || $('Reply prompt missing').isExecuted || ($('Relay compose').isExecuted && ($('Relay compose').first().json.react_only === true || $('Relay compose').first().json.silent === true || $('Relay compose').first().json.open === true || /[?？]\\s*$/.test(String($('Relay final').first().json.body || '')))) || ($('Send due prompt').isExecuted && ($('Send due prompt').first().json || {}).sent === true)) }}",
+            "agent": "={{ (() => { const R = $('Dispatch callback').isExecuted ? ($('Dispatch callback').first().json.result || {}) : {}; if (R.domain) return String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain)] || ''); return $('Relay compose').isExecuted ? String($('Relay compose').first().json.answer_agent || '') : String((R.continue || {}).agent || ''); })() }}",
+            "run_started_at": "={{ String(($('Resolve sender').isExecuted ? $('Resolve sender').first().json.run_at : ($('Resolve callback sender').isExecuted ? $('Resolve callback sender').first().json.run_at : '')) || '') }}"
           },
           "matchingColumns": [],
           "schema": [],
@@ -7960,6 +7996,7 @@
       ],
       "id": "970461a6-6061-5f16-b165-baab0aebebe1",
       "name": "Relay plan finance",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -8336,6 +8373,7 @@
       ],
       "id": "70395aa0-5dd7-58d4-a267-6f61d93c90cf",
       "name": "Relay plan career",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -8573,6 +8611,7 @@
       ],
       "id": "f726c8dd-e802-5862-bad8-7deaf53bb66f",
       "name": "Relay plan general",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -8703,6 +8742,7 @@
       ],
       "id": "86a76e6a-b4a8-52eb-8803-b8bc7b3ad6e9",
       "name": "Notify share result",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -8764,8 +8804,7 @@
             "send_next": "={{ (($('Dispatch callback').item.json.result || {})).then === 'text' ? 'text' : String((($('Dispatch callback').item.json.result || {})).then === 'next') }}",
             "note_text": "={{ String(((($('Dispatch callback').item.json.result || {})).force_reply || {}).text || '') }}",
             "choice_json": "",
-            "agent": "",
-            "asked": ""
+            "agent": ""
           },
           "matchingColumns": [],
           "schema": [],
@@ -9216,6 +9255,7 @@
       ],
       "id": "e1474d31-651c-5f87-aea9-9eadf97c4fc5",
       "name": "Relay prompt career",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -9564,6 +9604,7 @@
       ],
       "id": "b4af41fb-51a4-57c6-9d97-9e04984e7208",
       "name": "Relay prompt estate",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -9912,6 +9953,7 @@
       ],
       "id": "89708c7e-2768-53f9-b96f-ba7b557f772f",
       "name": "Relay prompt finance",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -10260,6 +10302,7 @@
       ],
       "id": "a19a8766-3d19-5bf8-a9b9-c023c81a0207",
       "name": "Relay prompt finance entry",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -10587,6 +10630,7 @@
       ],
       "id": "201a62a6-587a-592c-a8e3-f527fa96b25a",
       "name": "Notify handoff failed finance",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -10717,6 +10761,7 @@
       ],
       "id": "d4322b1f-8e43-5812-875b-b66655b11e6d",
       "name": "Relay handoff finance",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -10868,6 +10913,7 @@
       ],
       "id": "ee3f7cc1-1e5d-51f3-92e6-c1719cc53d51",
       "name": "Notify handoff text failed",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
@@ -11464,6 +11510,7 @@
       ],
       "id": "b13f7601-35f0-50af-a999-681d1a0fd7ac",
       "name": "Relay prompt handover",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -11630,6 +11677,7 @@
       ],
       "id": "a524288c-2179-5a51-b1d5-fdbee1f48333",
       "name": "Notify list text failed",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
@@ -12105,6 +12153,7 @@
       ],
       "id": "d7620f90-8eb6-544d-8dab-b8808c54e97b",
       "name": "Relay command notfall",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -12366,6 +12415,7 @@
       ],
       "id": "9e7db129-b939-59f4-8d40-2d6e79b3fb37",
       "name": "Send a text message",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -12451,6 +12501,7 @@
       ],
       "id": "d488e212-0b5f-5b42-a188-0eed2fa1baf0",
       "name": "Relay onboarding cb",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

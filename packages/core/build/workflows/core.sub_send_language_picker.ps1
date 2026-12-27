@@ -52,7 +52,7 @@ function Build-CoreSubSendLanguagePicker {
         @{ Text = "={{ (String(`$('Start').item.json.suggest || '') === '$($_.code)' ? '👉 ' : '') + '$([string]$_.name)' }}"
            Data = "={{ 'lang:' + `$('Start').item.json.person_id + ':$($_.code)' }}" }
     })
-    $send = New-TelegramInlineKeyboardSendNode 'Send language picker' @(440, 0) "={{ `$json.text }}" $buttons `
+    $send = New-TelegramInlineKeyboardSendNode 'Send language picker' -Message 'pairing_answer' -ReplyWhenJs "String(`$('Start').item.json.suggest || '') === ''" @(440, 0) "={{ `$json.text }}" $buttons `
         -ChatIdExpr "={{ `$('Start').item.json.chat_id }}"
 
     $sticky = Build-Sticky 'Doc: Überblick' @(-40, -300) -Header 'Ablauf' `

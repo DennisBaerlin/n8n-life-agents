@@ -1475,9 +1475,9 @@ function Resolve-AgentNodeName([object]$RunData, [string[]]$Candidates) {
     foreach ($c in @($Candidates)) { if ($RunData -and $RunData.PSObject.Properties.Name -contains $c) { return $c } }
     return @($Candidates)[0]
 }
-function Get-AgentOutput([object]$RunData, [string]$AgentNodeName) {
-    $txt = ''
-    if ($null -eq $AgentNodeName -or -not $RunData.PSObject.Properties.Name.Contains($AgentNodeName)) { return $txt }
+function Get-AgentOutput([object]$RunData, [string]$AgentNodeName) {   # zuerst die gesendete Fassung (agent_routing.ps1); leer gueltig: die Karte ist die Antwort
+    if ($RunData.PSObject.Properties.Name -contains 'Agent reply') { return [string]$RunData.'Agent reply'[0].data.main[0][0].json.output }
+    $txt = ''; if ($null -eq $AgentNodeName -or -not $RunData.PSObject.Properties.Name.Contains($AgentNodeName)) { return $txt }
     foreach ($run in $RunData.$AgentNodeName) { try { if ($run.data.main[0][0].json.output) { $txt = $run.data.main[0][0].json.output } } catch { } }
     return $txt
 }

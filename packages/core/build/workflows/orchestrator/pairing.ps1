@@ -31,13 +31,13 @@ $nClaimPending = Build-If 'Claim pending?' @(-540, 220) `
 $claimRes = "(`$('Run claim pairing').item.json.result||{})"
 $roleJs = "(($tO || {})['core.enum.role.' + ($claimRes.role || '')] || $claimRes.role || '?')"
 $inviteJs = "($claimRes.full_name ? " + (Get-UiTextJs $tO 'core.orch.invite_request' @{ name = "$claimRes.full_name"; role = $roleJs }) + " : " + (Get-UiTextJs $tO 'core.orch.invite_request_unnamed' @{ role = $roleJs }) + ")"
-$nOwnerInvite = New-TelegramInlineKeyboardSendNode 'Notify owner invite' @(-320, 40) `
+$nOwnerInvite = New-TelegramInlineKeyboardSendNode 'Notify owner invite' -Message 'pairing_request' @(-320, 40) `
     "={{ $inviteJs }}" `
     @(
         @{ Text = (Get-UiTextExpr $tO 'core.orch.btn_confirm'); Data = "={{ 'confirm:' + `$('Run claim pairing').item.json.result.id }}" }
         @{ Text = (Get-UiTextExpr $tO 'core.orch.btn_reject');  Data = "={{ 'reject:'  + `$('Run claim pairing').item.json.result.id }}" }
     )
-$nMemberWaiting = New-TelegramSendNode 'Reply member waiting' @(-100, 40) `
+$nMemberWaiting = New-TelegramSendNode 'Reply member waiting' -Message 'reply' @(-100, 40) `
     (Get-UiTextExpr "`$('Run claim pairing').item.json.t_person" 'core.orch.member_waiting') `
     -ChatIdExpr "={{ String((`$('Run claim pairing').item.json.result||{}).member_chat_id || '') }}"
 # Owner-Bootstrap-Pfad: das unverknuepfte Owner-Skelett aufloesen -> fn_consume bindet sofort. Nennt der Code selbst eine
@@ -53,7 +53,7 @@ $nConsume = New-OrchPg 'Run consume pairing' @(-496, 280) `
         challenge        = "((`$('Trigger normalize').item.json.message.text||'').trim().split(/\s+/)[1] || '')"
         person_id        = "(`$('Resolve pairing target').item.json.person_id || '')"
     })
-$nSendPairing = New-TelegramSendNode 'Send pairing result' @(-272, 280) `
+$nSendPairing = New-TelegramSendNode 'Send pairing result' -Message 'reply' @(-272, 280) `
     ("={{ ((`$('Run consume pairing').item.json.result && `$('Run consume pairing').item.json.result.ok === true) ? " + (Get-UiTextJs $tS 'core.orch.pairing_ok') + ' : ' + (Get-UiTextJs $tS 'core.orch.pairing_invalid') + ') }}') `
     -ChatIdExpr "={{ String(`$('Trigger normalize').item.json.message.chat.id) }}"
 # Fremder ohne Code: stumm (nur gedrosselte Owner-Notiz). Pairing router[1] geht direkt auf Knock throttle.
@@ -64,6 +64,6 @@ $nNotifyIf = Build-If 'Notify owner?' @(-272, 420) `
     "={{ `$('Knock throttle').item.json.knock.notify === true }}" 'true' 'equals' 'boolean'
 # Knock-Notify traegt einen „Sperren"-Button (callback_data block:<uid>). Tappt der Owner ihn,
 # laeuft er in den callback-Handler unten -> fn_block_knocker (keine weitere Notiz + Pairing-Sperre).
-$nNotify = New-TelegramInlineKeyboardSendNode 'Notify owner unknown' @(-48, 420) `
+$nNotify = New-TelegramInlineKeyboardSendNode 'Notify owner unknown' -Message 'unknown_sender' @(-48, 420) `
     (Get-UiTextExpr $tO 'core.orch.unknown_user' @{ name = "(`$('Trigger normalize').item.json.message.from.first_name || '?')"; uid = "`$('Trigger normalize').item.json.message.from.id" }) `
     @( @{ Text = (Get-UiTextExpr $tO 'core.orch.btn_block'); Data = "={{ 'block:' + `$('Trigger normalize').item.json.message.from.id }}" } )

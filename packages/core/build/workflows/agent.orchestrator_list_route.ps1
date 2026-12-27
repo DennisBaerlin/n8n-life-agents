@@ -26,7 +26,7 @@ function New-OrchListRoute {
     })
     $nListRun['onError'] = 'continueErrorOutput'
     $nListSent = Build-If 'List text missing?' @(920, 1320) '={{ $json.sent !== true }}' 'true' 'equals' 'boolean'
-    $nListFail = New-TelegramSendNode 'Notify list text failed' @(1140, 1400) `
+    $nListFail = New-TelegramSendNode 'Notify list text failed' -Message 'reply' @(1140, 1400) `
         ("={{ (`$json.ok !== true) ? " + (Get-UiTextJs $TextMap 'core.list.text_refused') + " : (Number(`$json.count || 0) === 0 && `$json.reason !== 'send_failed') ? " +
          (Get-UiTextJs $TextMap 'core.list.text_empty') + ' : ' + (Get-UiTextJs $TextMap 'core.list.text_unavailable') + ' }}') `
         -ChatIdExpr "={{ String(`$('Trigger normalize').first().json.callback_query.from.id || '') }}" -MaxTries 1

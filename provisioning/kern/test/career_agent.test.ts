@@ -55,7 +55,7 @@ test('Lesefehler: Der Prompt bleibt ohne Zusatz, der Lauf geht weiter; im Protok
 
 test('Ganze Läufe: Ein fertiger Abschnitt fehlt im nächsten Prompt; keine Karte, wo ein Mitglied nicht darf oder die Datenbank ablehnt', async () => {
   const say = (tool: string, args: JsonObject): JsonObject => ({ match: `kern: ${tool}`, per_run: true, calls: [{ tool, args }], final: 'Fertig.' });
-  const m = await mocks([say('tool_set_onboarding_section', { section_key: 'profile_basics', status: 'completed' }), say('tool_publish_plan', {}),
+  const m = await mocks([say('tool_set_onboarding_section', { section_key: 'profile_basics', status: 'completed' }), say('tool_publish_plan', { user_also_asked: false }),
     say('tool_record_job_match', { title: '   ', employer: 'Beispiel GmbH' }), say('tool_set_career_preferences', { facts: '{"commute_max_km":5000}' })]);
   await b.admin.fn('agent.fn_advisor_save_section', { domain: 'career', chat_id: String(PARTNER), section_key: 'targets', topic: 'Rolle', section_content: 'Leitung.' });
   // Die Werkbank beendet ihre Läufe nicht; der Dienst meldete sie sonst beim Start als unterbrochen.

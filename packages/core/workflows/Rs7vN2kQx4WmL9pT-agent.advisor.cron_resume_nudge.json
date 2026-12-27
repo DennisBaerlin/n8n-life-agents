@@ -160,7 +160,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Build message').item.json.chat_id) }}",
         "text": "={{ ($('Build message').item.json.text).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -196,6 +197,7 @@
       ],
       "id": "1e1dedf2-517e-5401-82b2-dd0fdaa3c1fd",
       "name": "Send reminder",
+      "notes": "message:advisor_resume",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

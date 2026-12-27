@@ -95,7 +95,7 @@ test('Im Zeitplan: ctx.pictures und ctx.duePrompt gehen durch den echten Zugang;
   const queue = () => admin.many(`INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options) VALUES ($1, 'kern_erika', 'agent.rat', 'kern', 'queued', $2::jsonb, '[{"key": "yes", "label": "Ja"}]')`,
     [String(OWNER), JSON.stringify({ lines: [{ kind: 'text', text: 'Fällige Frage?' }] })]);
   await b.reset();
-  await admin.many("INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('kern', 'core.fn_handle_kern', 'core')");
+  await admin.many("INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('kern', 'core.fn_handle_kern', 'finance')");
   await queue();
   const r = await b.run('finance.refresh_fx_rates');
   const chat = String(OWNER);

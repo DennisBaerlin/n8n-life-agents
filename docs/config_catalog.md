@@ -302,6 +302,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `reconcile_accounts` | `true` | boolean | Schaltet die Monats-Check-Erinnerung (Kontoauszug schicken) ein oder aus (true/false). | agent.finance.cron_reconcile_accounts / Cron enabled? |
 | `refresh_fx_rates` | `true` | boolean | Schaltet den täglichen Wechselkurs-Abruf ein oder aus (true/false). | agent.finance.cron_refresh_fx_rates / Catch-up needed?<br>agent.finance.cron_refresh_fx_rates / Cron enabled?<br>packages/finance/db/migrations/R__fn_fx_feed_gap.sql |
 | `refresh_market_prices` | `true` | boolean | Schaltet den täglichen Wertpapierkurs-Abruf ein oder aus (true/false). | agent.finance.cron_refresh_market_prices / Catch-up needed? |
+| `remind_account_short` | `true` | boolean | Meldung, dass auf einem Konto das Geld voraussichtlich knapp wird. | agent.finance.cron_remind_account_short / Cron enabled? |
 | `remind_bank_end` | `true` | boolean | Schaltet die Bank-Erinnerung an den Owner (beendete Aufträge) ein oder aus (true/false). | agent.finance.cron_remind_bank_end / Cron enabled? |
 | `remind_bank_end_person` | `true` | boolean | Schaltet die Bank-Erinnerung an die Mitglieder für alle ein oder aus (true/false). | agent.finance.cron_remind_bank_end / Cron enabled? |
 | `remind_bank_todo` | `true` | boolean | Bank-Zettel an den Haushalts-Inhaber. | agent.finance.cron_remind_bank_todo / Cron enabled? |
@@ -323,6 +324,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
+| `account_short_quiet_days` | `5` | integer >= 1 | Lief „Konto wird knapp“ so viele Tage nicht, wird ein schon gemeldetes Konto erneut gemeldet. | packages/finance/db/migrations/R__fn_account_short_due.sql |
 | `app_calendar_months` | `2` | integer 1..12 | Wie viele Monate der Kalender je Konto in der Übersicht zeigt (der laufende Monat zählt mit). | packages/finance/db/migrations/R__fn_app_account_calendar.sql |
 | `app_history_days` | `365` | integer 14..3650 | Wie viele Tage zurück die Linie „Verlauf“ auf der Startseite der Übersicht höchstens reicht. | packages/finance/db/migrations/R__fn_app_networth_history.sql |
 | `app_history_min_days` | `14` | integer 1..365 | Ab so vielen Tagen mit festgehaltenem Vermögen zeigt die Startseite der Übersicht den Verlauf. | packages/finance/db/migrations/R__fn_app_networth_history.sql |
@@ -387,6 +389,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `refresh_catchup` | `15 3-23 * * *` | cron | Zeitplan der Nachhol-Prüfung der Kurs-Abrufe (Cron; „15 3-23 \* \* \*“ = stündlich ab 3:15 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `refresh_fx_rates` | `0 6 * * *` | cron | Zeitplan des Wechselkurs-Abrufs (Cron; „0 6 \* \* \*“ = täglich 6:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `refresh_market_prices` | `0 7 * * *` | cron | Zeitplan des Wertpapierkurs-Abrufs (Cron; „0 7 \* \* \*“ = täglich 7:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `remind_account_short` | `7 10-19 * * *` | cron | Wann der Bot prüft, ob auf einem Konto das Geld knapp wird. | Bau-Platzhalter im Cron-Workflow |
 | `remind_bank_end` | `12 10 * * *` | cron | Zeitplan der Bank-Erinnerung (Cron-Ausdruck). | Bau-Platzhalter im Cron-Workflow |
 | `remind_bank_todo` | `14 10 * * *` | cron | Uhrzeit des Bank-Zettels. | Bau-Platzhalter im Cron-Workflow |
 | `remind_interest` | `10 10 * * *` | cron | Zeitplan der Zinsgutschrift-Erinnerung (Cron; „10 10 \* \* \*“ = täglich 10:10 Uhr) | Bau-Platzhalter im Cron-Workflow |

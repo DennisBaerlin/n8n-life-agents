@@ -7,6 +7,7 @@ import { chatText } from './ingress/markers.ts';
 import type { Turn } from './ingress/turn.ts';
 import { codeOf } from './log.ts';
 import { answerUses, ModelFailed, noteOf, runLoop, RunLeftOpen, storable, toolUses, type LoopTool } from './loop.ts';
+import { finalReply } from './final_reply.ts';
 import { makeMemory } from './memory.ts';
 import { buildSystem } from './prompt.ts';
 import { openRun, SAVED_TEXT, senderLeft, startRun, stepContent, type RunLog } from './runlog.ts';
@@ -271,10 +272,11 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   }
 
   async function conclude({ agent: { def }, run, ctx }: Level, final: Pick<LoopEnd, 'kind' | 'text'>, steps: StepNote[]): Promise<LevelResult> {
-    const output = final.text || (def.emptyOk || def.onLoopFailure === 'finish' ? '' : await text('core.dispatch.no_answer', ctx.sender.lang));
-    // Ins Gedächtnis nur, was das Modell gesagt hat: Den Ersatztext ahmte es sonst nach, und aus einem Zug ohne Antwort lernte es das Falsche.
+    const ready = final.kind === 'answer' ? finalReply(final.text, ctx.task, steps, { emptyOk: def.emptyOk === true, specialists: deps.specialists }) : final.text;
+    const output = ready || (def.emptyOk || def.onLoopFailure === 'finish' ? '' : await text('core.dispatch.no_answer', ctx.sender.lang));
+    // Ins Gedächtnis kommt die gesendete Fassung, aber nie der Ersatztext: Den ahmte es sonst nach, und aus einem Zug ohne Antwort lernte es das Falsche.
     if (def.memory && final.kind === 'answer') {
-      const said = def.memoryText ? await def.memoryText({ ...final, steps }, ctx) : final.text;
+      const said = def.memoryText ? await def.memoryText({ ...final, steps }, ctx) : ready;
       await memory.append(def.memory.name, ctx.chatId, ctx.task, said || undefined, steps);
     }
     await run.finish('done', { output });

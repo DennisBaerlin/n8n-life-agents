@@ -6,7 +6,7 @@ VALUES ('family', 'x', NULL, 'lazy', 'f', jsonb_build_object('facts', jsonb_buil
   jsonb_build_object('person_id', 'erika', 'first_name', 'Erika', 'last_name', 'M', 'role', 'owner', 'birth_date', '1980-05-20', 'telegram_user_id', 111, 'language', 'de'),
   jsonb_build_object('person_id', 'lena', 'first_name', 'Lena', 'last_name', 'B', 'role', 'partner', 'birth_date', '1985-06-21', 'telegram_user_id', 222)))))
 ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
-INSERT INTO core.advisors (domain, package, plan_context, review_fn, plan_step) VALUES ('__rollc__', 'core', '__rollc___planning', 'core.fn_x', TRUE);
+INSERT INTO core.advisors (domain, package, plan_context, review_fn, plan_step, advisor_agent) VALUES ('__rollc__', 'core', '__rollc___planning', 'core.fn_x', TRUE, 'agent.rollc_advisor');
 INSERT INTO core.config (package, category, key, value) VALUES ('core', 'advisor', 'plan_sync_required', 'true'), ('core', 'cron_enable', 'plan_rollout', 'true')
 ON CONFLICT (category, key) DO UPDATE SET package = excluded.package, value = excluded.value;
 INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('plan_rollout', 'core', 'household', TRUE)
@@ -44,15 +44,34 @@ BEGIN
   IF jsonb_array_length(v->'messages') <> 0 THEN RAISE EXCEPTION 'FAIL Entwurf %', v; END IF;
   DELETE FROM agent.advisor_plans WHERE domain = '__andere__';
 
-  -- Nachzuegler ohne Platz: nichts, Merker frei (der Normalfall darunter meldet noch); ohne budget-Flag gilt kein Budget
+  -- Nachzuegler ohne Platz: nichts, Merker frei (der Normalfall darunter meldet noch); ohne budget-Flag gilt kein Budget, mit ihm keine Frage nach dem Agenten
   DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
   PERFORM core.fn_proactive_claim('erika', 'x1', 'normal'); PERFORM core.fn_proactive_claim('erika', 'x2', 'normal');
   v := core.fn_plan_rollout_claim('{"chat_id":"111","budget":"true"}');
   IF jsonb_array_length(v->'messages') <> 0 THEN RAISE EXCEPTION 'FAIL Budget voll %', v; END IF;
   IF NOT EXISTS (SELECT 1 FROM core.proactive_deferred WHERE person_id = 'erika' AND slot = 'plan_rollout') THEN RAISE EXCEPTION 'FAIL Budget Altern'; END IF;
 
+  -- Unter einer Antwort nur, wenn sie zum Plan gehoert: anderer Agent, keiner, oder ein Lauf, der am Plan nichts tat -> nichts
+  ALTER TABLE agent.advisor_plans DISABLE TRIGGER trg_advisor_plans_touch;
+  UPDATE agent.advisor_plans SET updated_at = now() - interval '3 days' WHERE domain = '__rollc__';
+  FOREACH v IN ARRAY ARRAY['{"chat_id":"111"}', '{"chat_id":"111","agent":"agent.other"}', '{"chat_id":"111","agent":"","run_started_at":""}', '{"chat_id":"111","run_started_at":"kein Datum"}']::jsonb[]
+                     || jsonb_build_object('chat_id', '111', 'agent', 'agent.other', 'run_started_at', now() - interval '1 minute') LOOP
+    IF jsonb_array_length(core.fn_plan_rollout_claim(v)->'messages') <> 0 THEN RAISE EXCEPTION 'FAIL fremde Antwort %', v; END IF;
+  END LOOP;
+  -- Der Buchhalter hat in diesem Lauf eine aeltere Aufgabe des Plans zurueckgestellt -> der naechste Schritt gehoert zu seiner Antwort
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, created_at, updated_at)
+  VALUES ('__rollc__', 'core', 'erika', 's', 'other', 'aelter', now() - interval '3 days', now() - interval '3 days');
+  IF jsonb_array_length(core.fn_plan_rollout_claim(jsonb_build_object('chat_id', '111', 'agent', 'agent.other', 'run_started_at', now() - interval '1 minute'))->'messages') <> 0 THEN
+    RAISE EXCEPTION 'FAIL unberuehrte Aufgabe zaehlt als Eintragen'; END IF;
+  UPDATE agent.handoff_tasks SET status = 'deferred', blocked_code = 'end_date_future' WHERE domain = '__rollc__';
+  v := core.fn_plan_rollout_claim(jsonb_build_object('chat_id', '111', 'agent', 'agent.other', 'run_started_at', now() - interval '1 minute'));
+  IF jsonb_array_length(v->'messages') <> 1 THEN RAISE EXCEPTION 'FAIL Eintragen im selben Lauf %', v; END IF;
+  DELETE FROM agent.handoff_tasks WHERE domain = '__rollc__';
+  DELETE FROM core.notification_state WHERE source = 'plan_rollout';
+  ALTER TABLE agent.advisor_plans ENABLE TRIGGER trg_advisor_plans_touch;
+
   v_t0 := clock_timestamp();
-  v := core.fn_plan_rollout_claim('{"chat_id":"111"}');
+  v := core.fn_plan_rollout_claim('{"chat_id":"111","agent":"agent.rollc_advisor"}');
   IF clock_timestamp() - v_t0 > interval '200 milliseconds' THEN RAISE EXCEPTION 'FAIL Zeitbudget'; END IF;
   IF jsonb_array_length(v->'messages') <> 1 OR v->'messages'->0->>'chat_id' <> '111' OR v->>'domain' <> '__rollc__' THEN RAISE EXCEPTION 'FAIL Normalfall %', v; END IF;
 

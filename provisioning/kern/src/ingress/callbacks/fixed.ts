@@ -20,9 +20,9 @@ async function confirm(t: Tap): Promise<undefined> {
   const hello = await (r.full_name ? t.text('core.orch.member_confirmed', { name: r.full_name, example }, lang) : t.text('core.orch.member_confirmed_unnamed', { example }, lang));
   if (r.members_have_areas) {
     await d.tg.sendText(to, `${hello}\n\n${await t.text('core.onboarding.ready.member_areas', {}, lang)}`,
-      { buttons: [[{ text: await t.text('core.onboarding.ready.btn_areas', {}, lang), data: 'onboarding:_area:' }]] });
-  } else await d.tg.sendText(to, hello);
-  if (r.has_language === false) await t.soft('language_picker', () => d.menus.language({ personId: r.person_id!, chatId: to, mode: 'self', ...(r.language_hint ? { suggest: r.language_hint } : {}) }));
+      { unasked: true, buttons: [[{ text: await t.text('core.onboarding.ready.btn_areas', {}, lang), data: 'onboarding:_area:' }]] });
+  } else await d.tg.sendText(to, hello, { unasked: true });
+  if (r.has_language === false) await t.soft('language_picker', () => d.menus.language({ personId: r.person_id!, chatId: to, mode: 'self', unasked: true, ...(r.language_hint ? { suggest: r.language_hint } : {}) }));
 }
 
 async function reject(t: Tap): Promise<undefined> {
@@ -33,7 +33,7 @@ async function reject(t: Tap): Promise<undefined> {
   await t.mark(ok ? 'choice' : 'plain');
   if (!ok || !r.member_chat_id) return;
   const row = await d.db.as('host').one<{ lang: string }>("SELECT agent.fn_person_lang($1)->>'lang' AS lang", [r.person_id]);
-  await d.tg.sendText(r.member_chat_id, await t.text('core.orch.member_rejected', {}, row!.lang));
+  await d.tg.sendText(r.member_chat_id, await t.text('core.orch.member_rejected', {}, row!.lang), { unasked: true });
 }
 
 // Die Zeile unter der Nachricht bestätigt; die neue Nachricht nennt nur die Folge und trägt den Gegen-Knopf.

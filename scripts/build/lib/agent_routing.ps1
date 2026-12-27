@@ -19,7 +19,8 @@
 # Konsumenten: build.ps1 ($AgentRoutingList -> throw bei Verstoss), contract_lint.ps1 Check 19 (freundliche
 # Meldung + synthetische Negativ-Asserts) und die Test-Treiber ueber scripts/dev/test_n8n_state.ps1
 # Get-TestRouteAgent (kein Paket im Treiber).
-# Abhaengigkeitsfrei (nur Manifest-JSON rein, Objekte raus), damit der Lint sie dot-sourcen kann.
+# Laden ohne Abhaengigkeiten (Manifest-JSON rein, Objekte raus), damit der Lint sie dot-sourcen kann. Am Ende dazu Add-AgentReplyNodes
+# (feste Antwort nach einer Karte); nur dieser Aufruf braucht build_helpers.ps1.
 # =====================================================================================================
 
 # Erlaubte fallback_for-Arten (geschlossene Liste; eine neue Art = bewusster Diff hier + Satz in
@@ -366,4 +367,90 @@ function Get-DispatchTargetIssue($Bind, [string[]]$WorkflowIds, [string[]]$KernA
     } elseif ($KernAgents -cnotcontains "$($Bind.package)/$($Bind.agent)") {
         "nennt runtime 'kern', aber packages/$($Bind.package)/kern/agents/$($Bind.agent).ts fehlt."
     }
+}
+
+# --- Feste Antwort eines Fach-Agenten nach einer Karte: Get-FinalReplyJs, Add-AgentReplyNodes ---
+# Ein Werkzeug, dessen Ergebnis schon alles sagt, liefert final_reply: '' = die Karte steht im Chat, sonst der fertige Satz in der
+# Sprache des Nutzers; null oder kein Feld = das Modell antwortet. Prompt-Regeln allein hielten nur meistens. Ein vorzeitiges Ende der
+# Schleife (return direct) kennt der n8n-Agent nicht, darum entscheidet ein Knoten dahinter. Ob der Nutzer nebenbei etwas wollte, sagt
+# das Modell im Pflichtfeld user_also_asked des Werkzeugs (Get-FinalReplyExpr); nie an Woertern im Text raten, jede Liste hat Luecken.
+# Im Zweifel bleibt der Modell-Text: lieber zu viel als eine verlorene Antwort. Test: scripts/dev/choices_marker_test.ps1.
+
+# JavaScript des Knotens 'Final reply'. -AllowEmpty: der Aufrufer nimmt eine leere Antwort an (empty_ok, nur Berater).
+function Get-FinalReplyJs([string]$StartNode, [switch]$AllowEmpty) {
+    $js = @'
+const a = $input.first().json || {};
+const raw = String(a.output ?? '');
+const steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];
+const rest = Object.assign({}, a);
+delete rest.intermediateSteps;
+const done = (output) => [{ json: Object.assign(rest, { output, raw, changed: output !== raw }) }];
+// Nur was der Nutzer schrieb: hinter seiner Nachricht haengt der Verteiler Systemtext an, das Abgabe-Netz stellt ihn davor.
+const said = String($('__START__').first().json.task || '').split('\n\n[System context, not written by the user')[0].split('User message (verbatim):').pop();
+if (/[?？]/.test(said) || __SPLIT__(raw).hand) return done(raw);
+const read = (st) => {
+  const act = (st && st.action) || {};
+  let v = st && st.observation;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  const j = (Array.isArray(v) ? v[0] : v) || {};
+  const text = (!(st && st.errored) && j.ok !== false && !j.error && typeof j.final_reply === 'string' && j.final_reply !== 'null') ? j.final_reply.trim() : null;
+  // Stiller Fehlversuch, den der Berater selbst behebt; bei handoff_* muss er den Nutzer fragen (advisor_conversation.md).
+  return { tool: String(act.tool || ''), input: JSON.stringify(act.toolInput || {}), text, open: j.question_open === true,
+    retry: j.ok === false && !/handoff_/.test(String(j.code || '') + String(j.error || '')) };
+};
+const all = steps.map(read);
+const first = all.findIndex((s) => s.text !== null);
+const ready = all.slice(Math.max(first, 0));
+if (first < 0 || ready.some((s) => s.text === null)) return done(raw);
+const texts = ready.map((s) => s.text).filter(Boolean);
+// Davor zaehlt jedes Schreib-Werkzeug ohne fertigen Text: sein Ergebnis (abgelehnt, abgebrochen, unlesbar) kennt nur der Modell-Text.
+const before = all.slice(0, first).filter((s) => /^tool_(?!list_|get_)/.test(s.tool) && !(s.retry && !texts.length && s.tool === all[first].tool));
+if (before.length) return done(raw);
+if (!texts.length) return done(__EMPTY__ ? '' : raw);
+// Eine geschickte Datei ohne Buchung: was mit ihr ist, sagt nur das Modell (mehrere Fotos eines Auszugs gehen in einen Aufruf).
+const files = (said.match(/\[attachment file_id=[^\s\]]+/g) || []).map((m) => m.split('=')[1]);
+if (files.some((f) => !ready.some((s) => s.input.includes(f)))) return done(raw);
+if (!raw.trim()) return done(texts.join('\n'));
+// Rueckfrage: nur der letzte eigene Absatz bleibt. Ist laut Werkzeug etwas zu fragen und fehlt das Fragezeichen, bleibt der ganze Text.
+const paras = raw.trim().split(/\n\s*\n/);
+const tail = paras.length > 1 && /[?？]/.test(paras[paras.length - 1]) ? paras.pop() : '';
+if (/[?？]/.test(paras.join('\n')) || (!tail && ready.some((s) => s.open))) return done(raw);
+return done([texts.join('\n')].concat(tail ? [tail] : []).join('\n\n'));
+'@
+    return $js.Replace('__START__', $StartNode).Replace('__SPLIT__', $script:HandoverSplitJs).Replace('__EMPTY__', $(if ($AllowEmpty) { 'true' } else { 'false' }))
+}
+
+# Pflichtfeld jedes Werkzeugs mit final_reply (Eintrag fuer -InputSpec). Ohne Default: das Modell muss sich festlegen.
+$script:AlsoAskedField = @('user_also_asked', 'true when the current user message also asks something or wants anything else from you besides this step, also without a question mark (add the rule and is it worth it), or an earlier message about this step did and you have not answered it yet; false when there is only this step. true = your own answer is sent; false = it is dropped', 'boolean')
+# Dazu die Sprache fuer ein Werkzeug mit fertigem Satz (core.fn_person_ui_text p_lang).
+$script:SentenceReplyFields = @(,$script:AlsoAskedField) + @(,@('user_language', 'Language of the words in the current user message as a two-letter code, e.g. de, en, ko; none when it has no words, only a file or a number', 'string'))
+
+# n8n-Ausdruck fuer final_reply im Rueckgabe-Knoten eines Werkzeugs ('Start' = sein Eingang): $TextJs, wenn der Nutzer sonst nichts wollte und $OnlyIfJs gilt.
+# Fehlt das Feld (Test-Einstieg, alter Aufrufer), antwortet das Modell.
+function Get-FinalReplyExpr([string]$TextJs = "''", [string]$OnlyIfJs = 'true') {
+    "={{ (String(`$('Start').first().json.user_also_asked) === 'false' && ($OnlyIfJs)) ? ($TextJs) : null }}"
+}
+
+# Knoten hinter dem Agenten: Final reply -> (geaendert) Reply memory -> Agent reply. Reply memory setzt die gesendete Fassung ins
+# Gedaechtnis des Agenten: sonst ahmt er die verworfene nach oder deutet ein "ja" als Antwort auf eine Frage, die nie ankam. Eine leere
+# Fassung ist erlaubt: n8n laesst eine Runde mit leerer Antwort beim Laden selbst weg (removeEmptyTurns).
+# Setzt am Agenten returnIntermediateSteps. 'Agent reply' ist der letzte Knoten, seine Ausgabe liest der Vermittler. Traegt die Verbindungen in -Connections ein und gibt die Knoten zurueck.
+function Add-AgentReplyNodes($Agent, [string]$StartNode, [string]$MemoryTable, $Connections, [switch]$AllowEmpty) {
+    $Agent.parameters.options['returnIntermediateSteps'] = $true
+    $final = [ordered]@{ parameters = [ordered]@{ jsCode = (Get-FinalReplyJs -StartNode $StartNode -AllowEmpty:$AllowEmpty) }; type = 'n8n-nodes-base.code'; typeVersion = 2
+        position = @(-240, 0); id = (New-Id); name = 'Final reply' }
+    $if = Build-If 'Reply changed?' @(-20, 0) '={{ $json.changed }}' 'true' 'equals' 'boolean'
+    $mem = Build-Pg 'Reply memory' @(200, -100) '=SELECT agent.fn_replace_memory_reply($1::jsonb) AS r;' ([ordered]@{
+            table = "'$MemoryTable'"; chat_id = "String(`$('$StartNode').first().json.chat_id || '')"
+            raw = "`$('Final reply').first().json.raw"; content = "`$('Final reply').first().json.output" }) -ContinueOnError
+    $out = Build-Set 'Agent reply' @(420, 0) @( ,@('output', "={{ `$('Final reply').first().json.output }}", 'string') )
+    $note = Build-Sticky 'Doc: Fertige Antwort' @(-260, -400) -Header 'Ablauf' `
+        'Fertige Antwort statt Modell-Text' `
+        "Hat ein Werkzeug final_reply geliefert, sendet der Bot dessen Satz (leer = die Karte im Chat genügt), sonst den Modell-Text. Wollte der Nutzer nebenbei etwas (user_also_asked), schlug ein Werkzeug fehl oder folgte ein anderer Schritt, bleibt der Modell-Text. Reply memory trägt die gesendete Fassung ins Gedächtnis des Agenten ein." `
+        -Height 220 -Width 520
+    $Connections[$Agent.name]      = @{ main = @( ,@( E 'Final reply' ) ) }
+    $Connections['Final reply']    = @{ main = @( ,@( E 'Reply changed?' ) ) }
+    $Connections['Reply changed?'] = @{ main = @( @( E 'Reply memory' ), @( E 'Agent reply' ) ) }
+    $Connections['Reply memory']   = @{ main = @( ,@( E 'Agent reply' ) ) }
+    return @($final, $if, $mem, $out, $note)
 }

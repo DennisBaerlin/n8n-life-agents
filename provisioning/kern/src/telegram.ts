@@ -94,8 +94,16 @@ export function makeUpdateSource(cfg: { baseUrl: string; token: string }): Updat
   };
 }
 
-// wait: nur Tests.
-export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { log: Log; wait?: (ms: number) => Promise<unknown> }): TelegramOut {
+// Für Sender, deren Nachrichten nie eine Antwort sind.
+export const unaskedOnly = (tg: TelegramOut): TelegramOut => ({
+  ...tg,
+  sendText: (chatId, text, o) => tg.sendText(chatId, text, { ...o, unasked: true }),
+  sendPhoto: (chatId, png, o) => tg.sendPhoto(chatId, png, { ...o, unasked: true }),
+  sendDocument: (chatId, doc, o) => tg.sendDocument(chatId, doc, { ...o, unasked: true }),
+});
+
+// quiet = gerade außerhalb des Erinnerungs-Fensters. wait: nur Tests.
+export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { log: Log; quiet: () => Promise<boolean>; wait?: (ms: number) => Promise<unknown> }): TelegramOut {
   const wait = deps.wait ?? ((ms: number) => sleep(ms));
   const nextFree = new Map<string, number>();
 
@@ -137,12 +145,14 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
     catch (err) { deps.log('telegram_error', { method, code: (err as KernError).code, attempts: 1 }); return false; }
   }
 
+  const toned = async <T extends SendOptions>(o: T): Promise<T> => (o.unasked && o.silent === undefined ? { ...o, silent: await deps.quiet() } : o);
   const common = (o: SendOptions): JsonObject => ({ parse_mode: o.html ? 'HTML' : undefined, disable_notification: o.silent ? true : undefined });
   const file = (chatId: string, o: SendOptions & { caption?: string }): JsonObject =>
     ({ chat_id: chatId, caption: o.caption || undefined, ...common(o), reply_markup: keyboard(o.buttons) });
 
   return {
-    async sendText(chatId, text, opts = {}) {
+    async sendText(chatId, text, options = {}) {
+      const opts = await toned(options);
       // Fertiges HTML bleibt ganz, sonst stünde ein Tag halb da. Ist es zu lang, geht der reine Text raus: lieber ohne Schmuck als gar nicht.
       const whole = opts.html === true && plainOf(text).length <= HARD_LIMIT;
       const chunks = whole ? [text] : splitText(opts.html ? plainOf(text) : text);
@@ -156,8 +166,8 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
       return ids;
     },
     // Bild-Karten lassen sich nicht weiterleiten (docs/reference/ui.md *Bild-Karten*); ein Dokument soll es können.
-    sendPhoto: (chatId, png, opts = {}) => send('sendPhoto', chatId, multipart({ ...file(chatId, opts), protect_content: true }, { field: 'photo', name: 'card.png', mime: 'image/png', bytes: png }), PHOTO(opts)),
-    sendDocument: (chatId, doc, opts = {}) => send('sendDocument', chatId, multipart(file(chatId, opts), { field: 'document', name: doc.name, mime: doc.mime, bytes: doc.bytes }), PHOTO(opts)),
+    sendPhoto: async (chatId, png, opts = {}) => send('sendPhoto', chatId, multipart({ ...file(chatId, await toned(opts)), protect_content: true }, { field: 'photo', name: 'card.png', mime: 'image/png', bytes: png }), PHOTO(opts)),
+    sendDocument: async (chatId, doc, opts = {}) => send('sendDocument', chatId, multipart(file(chatId, await toned(opts)), { field: 'document', name: doc.name, mime: doc.mime, bytes: doc.bytes }), PHOTO(opts)),
     sendSticker: (chatId, webp) => send('sendSticker', chatId, multipart({ chat_id: chatId }, { field: 'sticker', name: 'sticker.webp', mime: 'image/webp', bytes: webp }), { attempts: 1, pauseMs: 0 }),
     react: (chatId, messageId, emoji) => show('setMessageReaction', { chat_id: chatId, message_id: messageId, reaction: [{ type: 'emoji', emoji }] }),
     // Ohne reply_markup nimmt Telegram die Knöpfe weg.

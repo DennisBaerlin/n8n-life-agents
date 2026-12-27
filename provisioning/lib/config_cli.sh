@@ -58,11 +58,21 @@ _cfg_require_owner() {
 #   Installation). Laeuft in einer Subshell (deploy_workflows kann `die`n); Fehlschlag = Warnung, der Wert ist
 #   trotzdem gespeichert und wirkt beim naechsten `lifeagents update`.
 _cfg_apply_schedule() {
+  if _cfg_is_window "$1" "$2"; then _cfg_redeploy_all; return 0; fi
   [ "$1" = "schedule" ] || return 0
   local pkg
   pkg="$(_cfg_psql -tA -c "SELECT package FROM core.config WHERE category = 'schedule' AND key = '$2'" 2>/dev/null || true)"
   _cfg_ident_ok "$pkg" || { warn "Besitzendes Paket von schedule/$2 unbekannt — Zeitplan wirkt nach 'lifeagents update'."; return 0; }
   _cfg_redeploy_pkg "$pkg" "$2"
+}
+
+# Das Erinnerungs-Fenster steckt in den Sende-Knoten aller Pakete ("ohne Ton" ausserhalb, Resolve-MessageMark).
+_cfg_is_window() { [ "$1" = general ] && case "$2" in reminders_from|reminders_until) return 0 ;; *) return 1 ;; esac; }
+_cfg_redeploy_all() {
+  local pkg
+  while IFS= read -r pkg; do
+    if _cfg_ident_ok "$pkg"; then _cfg_redeploy_pkg "$pkg" </dev/null; fi
+  done < <(_cfg_psql -tA -c "SELECT package FROM core.package_registry ORDER BY package <> 'core', package" 2>/dev/null)
 }
 
 # _cfg_redeploy_pkg <pkg> [<key>] — Workflows eines installierten Pakets neu einspielen, damit ein geaenderter Zeitplan gilt.
@@ -270,9 +280,12 @@ config_import_report() {
   local tail=''; [ "$n_skip" = 0 ] || tail=", ${n_skip} nicht übernommen"
   ok "Einstellungen: ${n_app} übernommen, ${n_res} auf den Standard zurückgesetzt${tail}."
   if [ "${LIFEAGENTS_CONFIG_DEFER_APPLY:-0}" != 1 ]; then
-    while IFS= read -r pkg; do
+    if jq -e 'any((.applied + .reset)[]; .category == "general" and (.key == "reminders_from" or .key == "reminders_until"))' <<<"$res" >/dev/null 2>&1; then
+      _cfg_redeploy_all
+    else while IFS= read -r pkg; do
       [ -n "$pkg" ] && _cfg_redeploy_pkg "$pkg"
     done < <(jq -r '[(.applied + .reset)[] | select(.category == "schedule") | .package] | unique[]' <<<"$res" 2>/dev/null)
+    fi
   fi
   [ "$n_skip" = 0 ]
 }

@@ -2585,6 +2585,22 @@ ik_open() (
 )
 eq IK.offener-wechsel-und-merkzettel 'busybox:1.37@sha256:b1 m:new m:old m:older n8nio/n8n:2.45.7@sha256:n1 postgres:17@sha256:p3 postgres:17@sha256:p4 postgres:17@sha256:p5 ' "$(ik_open)"
 # ---------------------------------------------------------------------------- IP: alte eigene Abbilder aufraeumen
+# Ruhe (docs/reference/ui.md Regel 23): ungefragte Host-Meldungen kommen ausserhalb des Erinnerungs-Fensters ohne Ton; antwortet die DB
+# nicht, entscheidet die Uhr des Haushalts (10 bis 20 Uhr mit Ton): Ein Ausfall am Tag darf nicht stumm bleiben. Beide Sender, mit echtem Lib-Code bis zum Bot-API-Aufruf.
+quiet_case() (   # <Antwort der DB: t|f|down> <Sender> [Stunde] -> Wert von disable_notification je Aufruf
+  N8N_DB_NAME=x; owner_tg_token() { printf T; }; owner_tg_chat_id() { printf 7; }
+  pg_su_psql() { case "$*" in *core.fn_in_reminder_window*) [ "$QA" = down ] && return 1; printf '%s\n' "$QA" ;; *) return 1 ;; esac; }
+  tg_api_curl() { local x; for x in "$@"; do case "$x" in disable_notification=*) printf '%s' "${x#*=}" ;; text=*) printf 'text:' ;; esac; done > "$W/quiet.out"; }
+  QH="${3:-}"; date() { if [ -n "$QH" ] && [ "$*" = +%H ]; then printf '%s\n' "$QH"; else command date "$@"; fi; }
+  QA="$1"; : > "$W/quiet.out"; "$2" 'Hallo' || printf 'rc%s ' "$?"; cat "$W/quiet.out"
+)
+for q_fn in notify_owner_telegram _ur_send; do
+  eq "Q.im-fenster-mit-ton:$q_fn" 'text:false' "$(quiet_case t "$q_fn")"
+  eq "Q.nachts-ohne-ton:$q_fn" 'text:true' "$(quiet_case f "$q_fn")"
+  eq "Q.db-weg-am-tag-mit-ton:$q_fn" 'text:false' "$(quiet_case down "$q_fn" 10)"
+  eq "Q.db-weg-frueh-ohne-ton:$q_fn" 'text:true' "$(quiet_case down "$q_fn" 09)"
+  eq "Q.db-weg-abends-ohne-ton:$q_fn" 'text:true' "$(quiet_case down "$q_fn" 20)"
+done
 . "$(dirname "${BASH_SOURCE[0]}")/images_cases.sh"
 # ---------------------------------------------------------------------------- RW: Rueckweg nach einem wiederholten Update
 [ "$PART" = 1 ] || rollback_cases

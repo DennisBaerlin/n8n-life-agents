@@ -2,6 +2,7 @@
 import type { Menus } from '../types.ts';
 import { orLog, sendMenu } from './menu.ts';
 import type { MenuDeps } from './menu.ts';
+import { unaskedOnly } from '../../telegram.ts';
 
 interface Targets {
   ok: boolean; reason?: string; plan_id?: number; version?: number; package?: string; summary?: string; already?: number; none?: boolean;
@@ -15,7 +16,7 @@ export async function sharePlan(d: MenuDeps, p: { domain: string; version: numbe
   const delivered: string[] = [];
   for (const to of targets) {
     // Ein gescheiterter Versand, etwa weil jemand den Bot blockiert, hält die anderen nicht auf.
-    await orLog(d, 'menu_share_plan', sendMenu(d, String(to.chat_id), (r) => ({
+    await orLog(d, 'menu_share_plan', sendMenu({ ...d, tg: unaskedOnly(d.tg) }, String(to.chat_id), (r) => ({
       text: `${r.fill('core.plan_share.member_title', { area: r.text(`${plan.package}.package.name`), version: plan.version! })}\n\n${
         to.show_summary ? r.fill('core.plan_share.member_summary', { summary: plan.summary }) : r.text('core.plan_share.member_other_lang')}`,
       buttons: [['explain', `plan:explain:${p.domain}`], ['wish', `plan:wish:${p.domain}`], ['stop', 'rem:off:plan_news']].map(([key, data]) => [{ text: r.text(`core.plan_share.btn_${key}`), data: data! }]),

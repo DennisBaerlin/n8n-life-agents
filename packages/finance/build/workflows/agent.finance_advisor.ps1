@@ -233,6 +233,7 @@ function Build-AgentFinanceAdvisor {
             ,@('unaccept', 'Optional JSON array string of deliberately_accepted keys to report again: [{"metric_key":"..."}]', 'string', '')
             ,@('plan_name', 'Optional new plan display name', 'string', '')
             ,@('context_description', 'Optional description for the published context document; omit for the default', 'string', '')
+            ,$script:AlsoAskedField
         ) ([ordered]@{ domain = $DOMAIN_EXPR }) @(640, 208) -StartNode $START_NODE
 
     $nToolSyncPlan = New-AdvisorToolNode 'tool_sync_plan' (Resolve-CoreServiceAlias 'core:sync_plan' $CoreServiceMap) `
@@ -378,7 +379,7 @@ function Build-AgentFinanceAdvisor {
         'agent.finance_advisor — Finanzberater (Sub-Workflow)' `
         'Eingang: task, chat_id, call_depth (vom Orchestrator als Tool gerufen). Pipeline (geteilte Naht New-AdvisorGateChain): Depth gate (Anti-Loop) -> Package-Gate (nur wenn finance aktiv, sonst package_inactive) -> Core-first-Gate (Haushalts-Onboarding offen -> Hinweis) -> Load Config -> Haushalts-Sicht (nur owner/partner, sonst fester Hinweis) -> Onboarding gate (feature.onboarding_gate, nur an, wenn Core und die sperrenden Finanz-Sektionen fertig sind, sonst Redirect) -> System-Prompt+Manifest (agent.tool_load_context, agent_name=finance_advisor, audience=advisor: gemeinsame Gesprächsregeln aller Berater vor dem Paket-Teil) + Conversation context (viewer owner/member, plan none/draft/published; Advisor conversation read: Stand des Plan-Gesprächs, offene Frage, offene Punkte, Pläne anderer Bereiche (aktiv oder Entwurf, nur sichtbare), mit aktivem Plan oder vor dem Veröffentlichen auch was die tägliche Plan-Prüfung jetzt melden würde und was bewusst so ist (core.fn_advisor_review_block)) + Plan readiness -> Advisor Agent. BUCHT NIE: keine Buchungs-Tools; Stammdaten nur die fehlenden Plan-Pflichtdaten (tool_create_account fest cash, tool_create_recurring_payment, schmal gebunden, je Karte) — Reads via postgres_select (finance_ro) + load_context (das Gesamtbild in einer Abfrage: finance.fn_advisor_snapshot, weil jede Abfrage eine Iteration kostet); Plan-Themen und Funde der Schlussprüfung als offene Frage (tool_propose_plan_topics, tool_record_check_findings, ohne Gate: erst der Tipp speichert); Writes NUR tool_publish_plan (Plan-Persistenz) + tool_record_plan_wish (Wunsch eines erwachsenen Mitglieds an den Owner, owner_info, ändert den Plan nicht) + tool_create_monitor_trigger (Plan-Trigger in-flow anlegen, domain+package fix finance; Edits/Repair -> Monitor-Agent) + tool_set_asset_classes (einzige Daten-Ausnahme: nur die Anlageklassen der Depot-Positionen im Planungs-Flow, eine Karte), je HITL-Gate. tool_list_monitor_triggers = READ-ONLY Dedup-Fenster (bestehende Trigger lesen vor dem Vorschlagen). Beratung/Interview/Plan = hier; Buchen = agent.finance; Trigger-Mechanik = agent.monitor. ÜBERGABE an den Buchhalter (kein Agent->Agent): Vereinbartes gibt der Berater als handoff_tasks am Thema in tool_propose_plan_topics mit (auf der Themen-Karte sichtbar, beim Tipp vorgemerkt); tool_send_handoff_overview schickt die Übersicht mit Knopf Jetzt eintragen (nur auf Bitte; nach dem Publish die Abfolge), der Orchestrator startet danach agent.finance über einen festen Knopf-Arm. Eintrag prüfen (Knopf plan:check der Abfolge): erledigte Einträge ohne Soll; passt einer nicht, legt tool_record_handoff_correction eine neue Vormerkung mit Verweis an (Karte).' 300 700
 
-    $stickyDomain = Build-Sticky 'Doc: Domain-Switch' @(400, -200) `
+    $stickyDomain = Build-Sticky 'Doc: Domain-Switch' @(400, -340) `
         'domain = fixer Binding-Input (+ e2e-Sentinel)' `
         'Die Plan-Werkzeuge (tool_propose_plan_topics, tool_record_check_findings, tool_publish_plan, tool_sync_plan) bekommen domain NICHT vom LLM ($fromAI), sondern als fixe Expression: chat_id beginnt mit test_e2e -> Sentinel-Domain __e2e_finance__ (E2E-Tests berühren die echte finance-Plan-Kette nie; fn_clear_e2e_data räumt sie), sonst finance. Career-Advisor bindet später dieselben Tools mit domain=career.' 240 420
 
@@ -449,6 +450,7 @@ function Build-AgentFinanceAdvisor {
     $conns['tool_set_asset_classes']      = @{ ai_tool = @( ,@( E 'Advisor Agent' 'ai_tool' ) ) }
     $conns['tool_create_account']         = @{ ai_tool = @( ,@( E 'Advisor Agent' 'ai_tool' ) ) }
     $conns['tool_create_recurring_payment'] = @{ ai_tool = @( ,@( E 'Advisor Agent' 'ai_tool' ) ) }
+    $nodes += Add-AgentReplyNodes $nAgent $START_NODE $MEMORY_TABLE $conns -AllowEmpty
     foreach ($k in $svc.Connections.Keys) { $conns[$k] = $svc.Connections[$k] }
 
     foreach ($k in $mb.Connections.Keys) { $conns[$k] = $mb.Connections[$k] }

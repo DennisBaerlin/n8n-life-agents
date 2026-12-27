@@ -132,6 +132,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($json.chat_id) }}",
@@ -162,6 +163,7 @@
       ],
       "id": "2be00e77-4cb3-5ba4-995b-e5418fe1604e",
       "name": "Send 1",
+      "notes": "message:llm_pause",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -177,6 +179,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($json.chat_id) }}",
@@ -213,6 +216,7 @@
       ],
       "id": "d9358741-5c56-5170-a011-321cac1c45fc",
       "name": "Send 2",
+      "notes": "message:llm_pause",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -228,6 +232,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($json.chat_id) }}",
@@ -270,6 +275,7 @@
       ],
       "id": "5ae1dc44-1484-5849-8f80-0391d79ef5a8",
       "name": "Send 1+1",
+      "notes": "message:llm_pause",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -285,6 +291,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($json.chat_id) }}",
@@ -298,6 +305,7 @@
       ],
       "id": "0362a9cf-2579-503b-8d9c-883aae6ffb7f",
       "name": "Send plain",
+      "notes": "message:llm_pause",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

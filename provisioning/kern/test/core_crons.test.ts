@@ -35,7 +35,7 @@ const REGISTRY = `INSERT INTO core.advisors (domain, plan_context, review_fn, ad
     ('finance', 'financial_planning', 'finance.fn_advisor_review', 'agent.finance_advisor', 'finance', true, false, 'finance.fn_advisor_alert_prompt'),
     ('career', 'career_planning', 'career.fn_advisor_review', 'agent.career_advisor', 'career', true, false, NULL),
     ('estate', 'estate_overview', 'estate.fn_advisor_review', 'agent.estate_advisor', 'estate', false, true, NULL);
-  INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('account_short', 'finance.fn_prompt_answer_account_short', 'finance');
+  INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance');
   INSERT INTO core.context_scopes (context_name, scope, write_permission, package) VALUES ('career_planning', 'per_user', 'own_user_only', 'career');
   INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('onboarding_nudge', 'core', 'person', true), ('advisor_resume', 'core', 'person', true), ('plan_rollout', 'core', 'household', true);
   UPDATE agent.core_contexts SET managed_by = 'agent' WHERE name = 'family';`;
@@ -51,8 +51,6 @@ before(async () => {
   c = cronBench({ db, admin }, m);
   adviceModel = await ownModel(admin, 'advisor_review');
   await admin.many("UPDATE core.config SET value = 'true' WHERE category = 'cron_enable'");
-  await c.setConfig('general', 'reminders_from', '0');
-  await c.setConfig('general', 'reminders_until', '24');
 });
 after(async () => { await m?.stop(); await drop?.(); });
 beforeEach(async () => { await c.reset(); await m.tgSwitch('fail', { method: 'sendMessage', off: 1 }); });
@@ -160,30 +158,53 @@ test('drift_check: Scheitert das Senden, sind die Merker frei, genau ein Alarm; 
   });
 });
 
-test('drift_check: Konto knapp kommt als Frage mit Bild statt als Sammel-Nachricht (ctk22) und steht im Gedächtnis', async (t) => {
+// Der eine Punkt aus ctk01 als eigene Frage des Pakets.
+async function inQuestion(work: () => Promise<void>): Promise<void> {
+  await runSql(db, `CREATE OR REPLACE FUNCTION finance.fn_kern_test_prompt(p_alert jsonb, p_chat text) RETURNS jsonb LANGUAGE sql STABLE AS $$
+      SELECT jsonb_build_object('kind', 'plan_point', 'options', '[]'::jsonb, 'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'subject', p_alert->>'metric_key'),
+        'card', jsonb_build_object('lines', p_alert->'msg',
+          'picture', finance.fn_account_short_picture('savings_funding', '{"account_label":"🐷 Kern Sparkonto","currency":"EUR","min":-40,"min_date":"2027-04-01","runs_out_on":"2027-03-15"}'),
+          'extra_buttons', '[{"label_key":"finance.account_short.btn_what","data":"plan:ask:finance:savings_funding:9"},{"label_key":"core.advisor.btn_off","data":"cron_off:drift_check"}]'::jsonb)) $$;
+    UPDATE core.advisors SET alert_prompt_fn = 'finance.fn_kern_test_prompt' WHERE domain = 'finance'`);
+  try { await inDrift('ctk01', work); } finally {
+    await runSql(db, "DELETE FROM agent.chat_prompts; UPDATE core.advisors SET alert_prompt_fn = 'finance.fn_advisor_alert_prompt' WHERE domain = 'finance'");
+  }
+}
+
+test('drift_check: Ein Punkt mit eigener Frage kommt als Bild statt in der Sammel-Nachricht und steht im Gedächtnis', async (t) => {
   const painter = await startRecorder();
   t.after(() => painter.stop());
-  await inDrift('ctk22', async (x) => {
+  await inQuestion(async () => {
     const { sent, prompts, code } = await cronBench({ db, admin }, m, { painter }).run('core.drift_check');
     assert.deepEqual([sent.map((s) => s.method), prompts, code], [['sendPhoto'], [], undefined]);
     const data = sent[0]!.buttons.flat().map(([, one]) => one!);
-    for (const [i, start] of ['plan:ask:finance:account_short:', 'q:', 'cron_off:drift_check'].entries()) assert.ok(data[i]!.startsWith(start), data.join());
-    for (const { sql, expect } of x.expect_sql!) assert.equal(String(Object.values((await admin.one(sql))!)[0]), expect, sql);
-    assert.deepEqual([await memoryOf('finance_advisor', '__ctkac Giro'), await memoryOf('orchestrator', '__ctkac Giro')], [1, 1]);
+    for (const [i, start] of ['plan:ask:finance:savings_funding:9', 'q:', 'cron_off:drift_check'].entries()) assert.ok(data[i]!.startsWith(start), data.join());
+    assert.equal((await admin.many("SELECT 1 FROM agent.chat_prompts WHERE kind = 'plan_point' AND message_id IS NOT NULL")).length, 1);
+    assert.deepEqual([await memoryOf('finance_advisor', 'finance.advisor.'), await memoryOf('orchestrator', 'finance.advisor.')], [1, 1]);
   });
 });
 
 test('drift_check: Ging eine andere Frage hinaus oder gar keine, kommt keine Notiz ins Gedächtnis', async () => {
   for (const [name, answer, notes] of [['dieselbe', (id: string) => ({ sent: true, prompt_id: id }), 2], ['eine andere', () => ({ sent: true, prompt_id: '0' }), 0], ['keine', (id: string) => ({ sent: false, prompt_id: id }), 0]] as const) {
-    await inDrift('ctk22', async () => {
+    await inQuestion(async () => {
       const noted: JsonObject[] = [];
       const ctx = { ...textAccess(admin), renderer: (ui: Parameters<typeof makeRenderer>[0]) => makeRenderer(ui, {}), db, ownerChatId: String(OWNER), signal: new AbortController().signal,
         write: async (_call: unknown, params: JsonObject) => { noted.push(params); return {}; },
-        duePrompt: async () => answer((await admin.one<{ id: string }>("SELECT id::text FROM agent.chat_prompts WHERE kind = 'account_short'"))!.id) } as unknown as CronContext;
+        duePrompt: async () => answer((await admin.one<{ id: string }>("SELECT id::text FROM agent.chat_prompts WHERE kind = 'plan_point'"))!.id) } as unknown as CronContext;
       await driftCheck.run(ctx);
       assert.equal(noted.length, notes, name);
     });
   }
+});
+
+test('Außerhalb des Fensters kommt ein Zeitplan ohne Ton', async () => {
+  const [from, until] = new Date().getUTCHours() < 12 ? ['21', '22'] : ['3', '4'];
+  await m.scenarios([{ match: 'periodic advisor check-in', final: 'x', http_status: 400 }]);
+  await inDrift('ctk01', async () => {
+    await c.setConfig('general', 'reminders_from', from);
+    await c.setConfig('general', 'reminders_until', until);
+    assert.deepEqual((await c.run('core.drift_check')).sent.map((s) => s.silent), [true]);
+  });
 });
 
 // ---- Lernen -------------------------------------------------------------------------------------------------------
@@ -450,7 +471,7 @@ test('llm_probe: Antwortet das Modell nicht, bleibt der Zeitplan still und plant
   const said: unknown[] = [];
   const tg = { sendText: async (...message: unknown[]) => { said.push(message); return [1]; } } as unknown as CronContext['tg'];
   await probeModel({ db, tg, model: { create: async () => { throw new KernError('model', 'overloaded'); } } }, 'button');
-  assert.deepEqual(said, [[String(OWNER), text('core.llm_pause.still_blocked'), { buttons: [[{ text: text('core.llm_pause.btn_check_again'), data: `llm:check:${id}` }]] }]]);
+  assert.deepEqual(said, [[String(OWNER), text('core.llm_pause.still_blocked'), { buttons: [[{ text: text('core.llm_pause.btn_check_again'), data: `llm:check:${id}` }]], unasked: true }]]);
 });
 
 test('llm_probe: Endet der Lauf während der Anfrage, zählt das nicht als Antwort des Anbieters', async () => {
@@ -465,7 +486,10 @@ test('llm_probe: Endet der Lauf während der Anfrage, zählt das nicht als Antwo
 // ---- Gedächtnis ---------------------------------------------------------------------------------------------------
 test('noteProactiveTurn: steht beim Berater und beim Verteiler; ein Fehler beim einen hält den anderen nicht auf und wirft nie', async () => {
   const msg = [{ kind: 'tpl', value: 'core.advisor.drift_title' }];
-  for (const memory of ['finance_advisor', 'orchestrator']) await admin.fn('agent.fn_memory_append', { memory, session: '1', user: 'x' });
+  for (const memory of ['finance_advisor', 'orchestrator']) {
+    await admin.fn('agent.fn_memory_append', { memory, session: '1', user: 'x' });
+    await admin.many(`DELETE FROM agent.${memory}_chat_memory`);
+  }
   const noted = async () => Promise.all(['finance_advisor', 'orchestrator'].map(async (name) =>
     (await admin.many<{ message: string }>(`SELECT message::text FROM agent.${name}_chat_memory WHERE session_id = $1`, [String(OWNER)])).filter((r) => r.message.includes('core.advisor.drift_title')).length));
   for (const [fails, want] of [[false, [1, 1]], [true, [1, 2]]] as const) {

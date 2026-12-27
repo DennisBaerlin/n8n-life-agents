@@ -152,7 +152,7 @@ return [{ json: { text: lines.join(NL), chat_id: chat } }];
     }
 
     # Text ist upstream fertig gebautes HTML (jeder DB-Wert escapt) -> -NoEscape + parse_mode HTML (workflow_lint-Allowlist).
-    $send = New-TelegramSendNode 'Send cost report' @(700, 0) '={{ $json.text }}' -ChatIdExpr "={{ String(`$json.chat_id) }}" -NoEscape -ParseMode 'HTML'
+    $send = New-TelegramSendNode 'Send cost report' -Message 'reply' @(700, 0) '={{ $json.text }}' -ChatIdExpr "={{ String(`$('Start').first().json.chat_id) }}" -NoEscape -ParseMode 'HTML'
 
     $sticky = Build-Sticky 'Überblick' @(-860, -420) -Header 'Ablauf' `
         'core.sub_send_cost_report — /costs + /kosten: KI-Kosten der letzten 7 und 30 Tage (deterministisch, kein LLM)' `

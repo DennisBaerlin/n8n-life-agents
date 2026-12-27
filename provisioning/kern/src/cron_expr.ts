@@ -106,3 +106,9 @@ export function nextAfter(spec: CronSpec, timeZone: string, after: Date): Date {
   }
   throw new KernError('definition', 'cron_never');
 }
+
+// Ersatz für core.fn_in_reminder_window ohne Datenbank: das Standard-Fenster, damit ein Ausfall am Tag hörbar bleibt.
+export function quietByClock(now: number, timeZone: string): boolean {
+  const hour = new Date(wallClock(now, timeZone)).getUTCHours();
+  return hour < 10 || hour >= 20;
+}

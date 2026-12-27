@@ -54,7 +54,7 @@ $nMemberConfirmed = Build-If 'Member confirmed?' @(-180, 560) `
 # dem Owner). Verweist auf /help fuer den Ueberblick.
 $confRes = "(`$('Run confirm pairing').item.json.result||{})"
 $tConf   = "`$('Run confirm pairing').item.json.t_person"
-$nNotifyMemberOk = New-TelegramSendNode 'Notify member confirmed' @(40, 560) `
+$nNotifyMemberOk = New-TelegramSendNode 'Notify member confirmed' -Message 'pairing_answer' @(40, 560) `
     ("={{ ($confRes.full_name ? " + (Get-UiTextJs $tConf 'core.orch.member_confirmed' @{ name = "$confRes.full_name"; example = "(`$('Run confirm pairing').item.json.example || (`$('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')" }) + ' : ' + (Get-UiTextJs $tConf 'core.orch.member_confirmed_unnamed' @{ example = "(`$('Run confirm pairing').item.json.example || (`$('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')" }) + ') }}') `
     -ChatIdExpr "={{ String($confRes.member_chat_id || '') }}"
 # Ist der Haushalt schon eingerichtet und gibt es persoenliche Bereiche (fn_confirm_pairing
@@ -62,7 +62,7 @@ $nNotifyMemberOk = New-TelegramSendNode 'Notify member confirmed' @(40, 560) `
 # core.sub_onboarding_progress) — 'Es kann losgehen' kommt nur einmal beim ersten Haushalts-Abschluss.
 $nMemberHasAreas = Build-If 'Member has areas?' @(-180, 400) `
     "={{ $confRes.members_have_areas === true }}" 'true' 'equals' 'boolean'
-$nNotifyMemberAreas = New-TelegramInlineKeyboardSendNode 'Notify member confirmed (areas)' @(40, 400) `
+$nNotifyMemberAreas = New-TelegramInlineKeyboardSendNode 'Notify member confirmed (areas)' -Message 'pairing_answer' @(40, 400) `
     ("={{ ($confRes.full_name ? " + (Get-UiTextJs $tConf 'core.orch.member_confirmed' @{ name = "$confRes.full_name"; example = "(`$('Run confirm pairing').item.json.example || (`$('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')" }) + ' : ' + (Get-UiTextJs $tConf 'core.orch.member_confirmed_unnamed' @{ example = "(`$('Run confirm pairing').item.json.example || (`$('Run confirm pairing').item.json.t_person || {})['core.next_step.example_neutral'] || '')" }) + ") + '\n\n' + " + (Get-UiTextJs $tConf 'core.onboarding.ready.member_areas') + ' }}') `
     @( @{ Text = (Get-UiTextExpr $tConf 'core.onboarding.ready.btn_areas'); Data = 'onboarding:_area:' } ) `
     -ChatIdExpr "={{ String($confRes.member_chat_id || '') }}"
@@ -86,9 +86,11 @@ $nAnswerReject = New-TelegramAnswerCallbackNode 'Answer reject' @(-400, 740) `
     ("={{ ((`$('Run reject pairing').item.json.result||{}).ok === true) ? " + "''" + ' : ' + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + ' }}')
 $nMemberRejected = Build-If 'Member rejected?' @(-180, 740) `
     "={{ (`$('Run reject pairing').item.json.result||{}).ok === true && String((`$('Run reject pairing').item.json.result||{}).member_chat_id || '') !== '' }}" 'true' 'equals' 'boolean'
-$nNotifyMemberNo = New-TelegramSendNode 'Notify member rejected' @(40, 740) `
+$nNotifyMemberNo = New-TelegramSendNode 'Notify member rejected' -Message 'pairing_answer' @(40, 740) `
     (Get-UiTextExpr "`$('Run reject pairing').item.json.t_person" 'core.orch.member_rejected') `
     -ChatIdExpr "={{ String((`$('Run reject pairing').item.json.result||{}).member_chat_id || '') }}"
+
+$tapChat = "={{ String((`$('Trigger normalize').item.json.callback_query.from || {}).id || '') }}"   # Antwort an den, der getippt hat
 
 # === BLOCK/UNBLOCK (deterministisch): callback_data block:<uid>/unblock:<uid> -> agent.access_blocks.
 # Owner-gegated (wie confirm/reject) ueber 'Callback owner?'. Die Zeile unter der Anklopf-Nachricht bestaetigt; die neue
@@ -99,7 +101,7 @@ $nBlock = New-OrchPg 'Run block knocker' @(-620, 900) `
     $CRED_POSTGRES ([ordered]@{ telegram_user_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
 $nAnswerBlock = New-TelegramAnswerCallbackNode 'Answer block' @(-400, 900) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
-$nBlockDone = New-TelegramInlineKeyboardSendNode 'Notify block done' @(-180, 900) `
+$nBlockDone = New-TelegramInlineKeyboardSendNode 'Notify block done' -Message 'reply' -ChatIdExpr $tapChat @(-180, 900) `
     (Get-UiTextExpr $tCb 'core.orch.blocked') `
     @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_unblock'); Data = "={{ 'unblock:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '') }}" } )
 $nUnblock = New-OrchPg 'Run unblock knocker' @(-620, 1040) `
@@ -107,7 +109,7 @@ $nUnblock = New-OrchPg 'Run unblock knocker' @(-620, 1040) `
     $CRED_POSTGRES ([ordered]@{ telegram_user_id = "((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '')" })
 $nAnswerUnblock = New-TelegramAnswerCallbackNode 'Answer unblock' @(-400, 1040) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
-$nUnblockDone = New-TelegramInlineKeyboardSendNode 'Notify unblock done' @(-180, 1040) `
+$nUnblockDone = New-TelegramInlineKeyboardSendNode 'Notify unblock done' -Message 'reply' -ChatIdExpr $tapChat @(-180, 1040) `
     (Get-UiTextExpr $tCb 'core.orch.unblocked') `
     @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_block'); Data = "={{ 'block:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[1] || '') }}" } )
 
@@ -144,7 +146,7 @@ $nAnswerCronOn = New-TelegramAnswerCallbackNode 'Answer cron on' @(-400, 1200) `
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
     ("={{ $cronOkOn ? '' : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
 $nCronOnFailed = Build-If 'Cron on failed?' @(-180, 1200) "={{ !$cronOkOn }}" 'true' 'equals' 'boolean'
-$nCronOnDone = New-TelegramSendNode 'Notify cron on' @(40, 1200) ('={{ ' + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
+$nCronOnDone = New-TelegramSendNode 'Notify cron on' -Message 'reply' -ChatIdExpr $tapChat @(40, 1200) ('={{ ' + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
 $nCronOff = New-OrchPg 'Run cron off' @(-620, 1360) `
     $cronLabelsSql `
     $CRED_POSTGRES ([ordered]@{ key = $cronKeyJs; enabled = 'false'; lang = $cbLangJs })
@@ -152,7 +154,7 @@ $nAnswerCronOff = New-TelegramAnswerCallbackNode 'Answer cron off' @(-400, 1360)
     "={{ `$('Trigger normalize').item.json.callback_query.id }}" `
     ("={{ $cronOkOff ? '' : " + (Get-UiTextJs $tCb 'core.toast.reminder_unavailable') + ' }}')
 $nCronOffFailed = Build-If 'Cron off failed?' @(-180, 1360) "={{ !$cronOkOff }}" 'true' 'equals' 'boolean'
-$nCronOffDone = New-TelegramSendNode 'Notify cron off' @(40, 1360) ('={{ ' + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
+$nCronOffDone = New-TelegramSendNode 'Notify cron off' -Message 'reply' -ChatIdExpr $tapChat @(40, 1360) ('={{ ' + (Get-UiTextJs $tCb 'core.reminders.card_footer') + ' }}')
 
 # === GENERISCHER CALLBACK-DISPATCH (deterministisch): die 'extra'-Ausgabe des 'Callback action'-Switch
 # (jeder Prefix, den kein hartkodierter Arm faengt) geht durch
@@ -208,7 +210,7 @@ $nSendPersonaSticker = New-TelegramRelayNode 'Send persona sticker' @(260, 1700)
 # Toast-Ast (ein haengender Send schoebe die Quittung ueber Telegrams Frist); Markieren -> Sticky.
 $RD = "((`$('Dispatch callback').item.json.result || {}))"
 $nOwnerNoticeIf = Build-If 'Owner notice?' @(-400, 1880) "={{ !!($RD.owner_notice) }}" 'true' 'equals' 'boolean'
-$nOwnerNotice = New-TelegramSendNode 'Send owner notice' @(-180, 1880) "={{ String($RD.owner_notice || '') }}" -OnError 'continueRegularOutput'
+$nOwnerNotice = New-TelegramSendNode 'Send owner notice' -Message 'member_change' @(-180, 1880) "={{ String($RD.owner_notice || '') }}" -OnError 'continueRegularOutput'
 $nMarkCbIf = Build-If 'Mark dispatched?' @(-400, 2060) "={{ ($RD.ok === true && $RD.route !== 'onboarding' && $RD.route !== 'hitl') || !!($RD.edit) }}" 'true' 'equals' 'boolean'
 $nMarkCb = New-MarkTappedCallNode 'Mark tapped (dispatched)' @(-180, 2060) "`$('Trigger normalize').item.json.callback_query" `
     -AppendExpr "(($RD.edit || {}).append || '')" `
@@ -223,7 +225,7 @@ $nCbReplyIf = Build-If 'Registry reply?' @(-400, 2620) "={{ !!($RD.reply && ($RD
 $nCbReply = Build-CallWorkflow 'Send registry reply' @(-180, 2620) (Resolve-Id 'core.sub_send_messages') 'core.sub_send_messages' ([ordered]@{
     # reply = eine Nachricht {text, buttons} oder ein Array davon (Antwort einer Frage-Art, z. B. Einzel-Vorschlaege)
     messages = "={{ JSON.stringify((Array.isArray($RD.reply) ? $RD.reply : [$RD.reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String((`$('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, buttons: m.buttons || [] }))) }}"
-    chat_id  = '' })
+    chat_id  = "={{ String((`$('Trigger normalize').item.json.callback_query.from || {}).id || '') }}" })
 $nCbProbeIf = Build-If 'LLM probe route?' @(-400, 2780) `
     "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('llm:') && $RD.route === 'llm_probe' }}" 'true' 'equals' 'boolean'
 $nCbProbe = Build-CallWorkflow 'Run LLM probe' @(-180, 2780) (Resolve-Id 'core.sub_llm_probe') 'core.sub_llm_probe' ([ordered]@{ trigger = 'button'; chat_id = '' })
@@ -265,7 +267,7 @@ $nAnswerLearnOk = New-TelegramAnswerCallbackNode 'Answer learn ok' @(-400, 2000)
     ("={{ ((`$('Run approve learn').item.json.result||{}).ok === true) ? " + "''" + " : (/^candidate already/.test(String((`$('Run approve learn').item.json.result||{}).reason || '')) ? " + (Get-UiTextJs $tCb 'core.orch.toast_already_done') + " : (String((`$('Run approve learn').item.json.result||{}).reason || '') === 'owner_only') ? " + (Get-UiTextJs $tCb 'core.toast.owner_only') + ' : (' + (Get-UiTextJs $tCb 'core.toast.save_failed') + " + ' (' + String((`$('Run approve learn').item.json.result||{}).reason || '?') + ')').slice(0, 190)) }}")
 $nApprovedNote = Build-If 'Approved note?' @(-180, 2000) `
     "={{ (`$('Run approve learn').item.json.result||{}).ok === true && (`$('Run approve learn').item.json.result||{}).target_kind === 'note' }}" 'true' 'equals' 'boolean'
-$nOfferUndo = New-TelegramInlineKeyboardSendNode 'Offer undo' @(40, 2000) `
+$nOfferUndo = New-TelegramInlineKeyboardSendNode 'Offer undo' -Message 'reply' -ChatIdExpr $tapChat @(40, 2000) `
     (Get-UiTextExpr $tCb 'core.orch.learn_undo_offer') `
     @( @{ Text = (Get-UiTextExpr $tCb 'core.orch.btn_undo'); Data = "={{ 'learn:undo:' + ((`$('Trigger normalize').item.json.callback_query.data || '').split(':')[2] || '') }}" } )
 $nLearnNo = New-OrchPg 'Run reject learn' @(-620, 2160) `

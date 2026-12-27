@@ -13,10 +13,10 @@
 #   -> @{ Nodes; Conns; Entry = 'Announce?' }
 function New-ListPhotoChain {
     param([Parameter(Mandatory)][string]$PaintName, [Parameter(Mandatory)][string]$ChatIdJs, [int]$X = 0, [int]$Y = 0,
-          [Parameter(Mandatory)][string]$DoneTarget, [Parameter(Mandatory)][string]$FailTarget)
+          [Parameter(Mandatory)][string]$DoneTarget, [Parameter(Mandatory)][string]$FailTarget, [Parameter(Mandatory)][string]$Message)
     $P = "`$('$PaintName').first().json"
     $ifAnn = Build-If 'Announce?' @($X, $Y) "={{ !!$P.announce }}" 'true' 'equals' 'boolean'
-    $ann = New-TelegramInlineKeyboardSendNode 'Send announce' @(($X + 220), ($Y - 100)) `
+    $ann = New-TelegramInlineKeyboardSendNode 'Send announce' -Message $Message @(($X + 220), ($Y - 100)) `
         "={{ String($P.announce.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}" `
         -Buttons @(@{ Text = "={{ $P.announce.button.text }}"; Data = "={{ $P.announce.button.data }}" }) `
         -ChatIdExpr "={{ $ChatIdJs }}" -NoEscape -ParseMode 'HTML' -MaxTries 1 -OnError 'continueRegularOutput'
@@ -28,7 +28,7 @@ return photos.map((ph, k) => ({ json: { k, n: photos.length, png: ph.png, text: 
     $split = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(($X + 440), $Y); id = (New-Id); name = 'Split photos' }
     $loop = Build-Loop 'Loop photos' @(($X + 660), $Y)
-    $photo = New-TelegramPhotoSendChain @(($X + 880), ($Y + 100)) -ChatIdJs $ChatIdJs -PhotoJs '$json.png' -CaptionJs '$json.text' `
+    $photo = New-TelegramPhotoSendChain -Message $Message @(($X + 880), ($Y + 100)) -ChatIdJs $ChatIdJs -PhotoJs '$json.png' -CaptionJs '$json.text' `
         -ButtonsJs '$json.buttons' -ItemJs "`$('Loop photos').first(1).json" -OnSent 'Pace photos' -OnFailed $FailTarget
     $pace = Build-WaitSeconds 'Pace photos' @(($X + 1540), ($Y + 20)) 1.2
     $conns = [ordered]@{

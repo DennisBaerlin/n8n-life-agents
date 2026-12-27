@@ -123,7 +123,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($json.chat_id) }}",
         "text": "={{ ($json.text).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -136,6 +137,7 @@
       ],
       "id": "dc5f3ebb-e27e-5995-8bd1-3dcf0ce1bbe1",
       "name": "Send",
+      "notes": "message:heartbeat_watch",
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,

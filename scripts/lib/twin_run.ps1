@@ -263,6 +263,8 @@ function Invoke-TwinPass($Item, [string]$Pass, $Red) {
         [void](Invoke-TwinSql "DELETE FROM $turns WHERE id <= $old;")
         Invoke-TwinSql "SELECT agent.fn_memory_window(jsonb_build_object('memory', '$($Item.Agent)', 'session', '$chat', 'turns', 100));"
     })
+    # n8n merkt sich einen Lauf ohne Antwort-Text nicht (nur die Karte spricht), der Kern schon: Dann fehlt hier die Spur, nicht der Aufruf.
+    $untold = $RealLlm -and $Pass -ne 'k' -and -not @(($model[0] | ConvertFrom-Json).messages).Count
     if ($spec.gate -and $model.Count) { $errors += "$($model.Count) Anfrage(n) ans Modell trotz Tor" }
     # Der Vergleich laesst zusaetzliche Zeilen zu (n8n holt den Verbrauch erst nachts); ihre Zahl prueft nur diese Stelle.
     if ($RealLlm) { Add-TwinUsage } else {
@@ -272,7 +274,7 @@ function Invoke-TwinPass($Item, [string]$Pass, $Red) {
     if (-not $Red) {
         # Ein ausdruecklicher Ausgang verlangt eine Karte, outcome null keine; ohne die Angabe sagt es nur der Vergleich.
         if ($spec.PSObject.Properties['outcome'] -and [bool]$spec.outcome -ne [bool]$cards) { $errors += "$cards Karte(n) bei outcome '$($spec.outcome)'" }
-        if ($spec.expected_tool -and -not (Test-TwinToolCall $model $spec.expected_tool)) { $errors += "Kein Aufruf von $($spec.expected_tool)" }
+        if ($spec.expected_tool -and -not $untold -and -not (Test-TwinToolCall $model $spec.expected_tool)) { $errors += "Kein Aufruf von $($spec.expected_tool)" }
         if ($spec.verify_sql) {
             $got = Invoke-TwinSql $spec.verify_sql
             if ($got -cne [string]$spec.expect) { $errors += "verify_sql: erwartet $($spec.expect), gefunden $got" }
@@ -283,7 +285,8 @@ function Invoke-TwinPass($Item, [string]$Pass, $Red) {
         '],"tables":{' + (@(Get-TwinTables) -join ',') + '},"returned":[' + ($returned -join ',') + ']}'
     [System.IO.File]::WriteAllText((Join-Path $TwinDir "twin_$($Item.Id)_$Pass.out"), $trace, $Utf8NoBom)
     Write-Host "    Durchgang ${Pass}: $([int]((Get-Date) - $t0).TotalSeconds) s, $($model.Count) Anfrage(n) ans Modell, $cards Karte(n), $([int]($trace.Length / 1KB)) KB"
-    if ($RealLlm) {
+    if ($untold) { Write-Host "    Durchgang ${Pass}: Gedaechtnis leer, Werkzeug-Aufruf nicht geprueft und nicht bewertet" -ForegroundColor Yellow; $script:TwinUntold++ }
+    elseif ($RealLlm) {
         $entry = ConvertTo-TwinJudgeEntry $Item $Pass @(($model[0] | ConvertFrom-Json).messages) $errors
         $script:TwinJudge += $entry.Entry; $errors = $entry.Errors
     }
@@ -349,7 +352,7 @@ function Invoke-TwinRun([object[]]$Plan) {
     $missing = @(Get-MissingRequirements ([pscustomobject]@{ requires = $need }))
     if ($missing.Count) { throw "Attrappen fehlen im Substrat-State -- zuerst: $(Format-RequirementHint $missing)" }
     if (-not $RealLlm) { Assert-LlmGatewayUpstream -Container $conn.Container -Expect mock }
-    $db = $conn.Container; $passed = 0; $failed = 0; $saved = $false; $TwinDir = Get-TestStackLogDir $KernProject
+    $db = $conn.Container; $passed = 0; $failed = 0; $open = 0; $saved = $false; $TwinDir = Get-TestStackLogDir $KernProject
     $names = Get-TestStackNames $KernProject; $today = [string]$substrateState.mock_llm.today
     Write-Host "`nZwillings-Lauf $Twin -- $($Plan.Count) Testfall(e): $($Plan.Test.Id -join ', '); geschaetzt $(($Plan | Measure-Object Seconds -Sum).Sum) s"
     Get-ChildItem -Path (Join-Path $TwinDir 'twin_*.out') | Remove-Item
@@ -378,6 +381,7 @@ function Invoke-TwinRun([object[]]$Plan) {
             try {
                 Test-ForceAbort $item.Id $ForceAbortId
                 Write-Host "`n  [$($item.Id)] $($item.Case.name)"
+                $script:TwinUntold = 0
                 $errors = @(Invoke-TwinPass $item 'a')
                 if ($entry.Calibrate -and -not $RealLlm) { $errors += @(Invoke-TwinPass $item 'b') + @(Test-TwinReport $item 'b' @('--calibration')) }
                 $errors += @(Invoke-TwinPass $item 'k')
@@ -386,6 +390,7 @@ function Invoke-TwinRun([object[]]$Plan) {
                     $errors += @(Invoke-TwinPass $item $red.Id $red) + @(Test-TwinReport $item $red.Id @('--calibration', '--expect-red', $red.Case.expect_red))
                 }
                 if ($errors.Count) { $failed++; foreach ($e in $errors) { Write-Host "    [FAIL] $e" -ForegroundColor Red } }
+                elseif ($script:TwinUntold) { $open++; Write-Host '    [OFFEN] alte Seite nicht bewertet' -ForegroundColor Yellow }
                 else { $passed++; Write-Host '    [PASS]' -ForegroundColor Green }
             } catch { $failed++; Write-CaseAbort -ErrorRecord $_ -CaseId $item.Id -NoIdParam }
         }
@@ -399,6 +404,6 @@ function Invoke-TwinRun([object[]]$Plan) {
     }
     Write-Host ("`n" + '-' * 64)
     Write-AbortedCases
-    Write-Host "$passed/$($Plan.Count) Tests bestanden, $failed fehlgeschlagen. Spuren: $(Join-Path $TwinDir 'twin_*.out')" -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })
+    Write-Host "$passed/$($Plan.Count) Tests bestanden, $failed fehlgeschlagen$(if ($open) { ", $open offen (alte Seite nicht bewertet)" }). Spuren: $(Join-Path $TwinDir 'twin_*.out')" -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })
     return $failed
 }

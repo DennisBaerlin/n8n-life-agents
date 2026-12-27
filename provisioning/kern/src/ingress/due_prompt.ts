@@ -13,11 +13,10 @@ export interface DuePrompt {
   replied: boolean;
   // Leer nach einem Tipp auf eine Frage.
   runStartedAt: string;
-  sendNext: 'true' | 'text' | 'false';
+  // notice = der Zeitplan eines Pakets sendet seine wartende Meldung, nichts anderes. Nur das kommt ungefragt.
+  sendNext: 'true' | 'text' | 'notice' | 'false';
   // Wer geantwortet hat oder schwieg, sonst leer.
   agent: string;
-  // Die Antwort endet mit einer Rückfrage: Darunter kommt kein Hinweis.
-  asked?: boolean;
   // Schon angelegte Auswahl: Sie geht statt einer Karte hinaus.
   choice?: { prompt_id: string; text: string; buttons: InlineButton[][] };
   // Geht mit Eingabefeld vor der Karte hinaus.
@@ -69,7 +68,7 @@ export function buildPrompt(r: JsonObject, choice?: DuePrompt['choice'] | JsonOb
 export async function sendDuePrompt(chatId: string, p: DuePrompt, d: PromptDeps): Promise<{ sent: boolean; prompt_id: string | null }> {
   const host = d.db.as('host');
   const next = p.sendNext === 'false' ? null : await orLog(d, 'due_prompt_read', host.fn<JsonObject>('core.fn_next_chat_prompt',
-    { chat_id: chatId, replied: p.replied, run_started_at: p.runStartedAt || null, agent: p.agent || null, asked: p.asked === true, text_only: p.sendNext === 'text' }));
+    { chat_id: chatId, replied: p.replied, run_started_at: p.runStartedAt || null, agent: p.agent || null, text_only: p.sendNext === 'text', notice: p.sendNext === 'notice' }));
   const { card, stale } = buildPrompt(next ?? {}, p.choice);
   const note = p.noteText?.trim();
   if (note) await orLog(d, 'due_prompt_note', d.tg.sendText(chatId, note, { forceReply: true }));

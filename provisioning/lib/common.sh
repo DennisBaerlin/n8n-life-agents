@@ -1350,7 +1350,7 @@ notify_owner_telegram() {
   token="$(owner_tg_token)"; chat="$(owner_tg_chat_id)"
   [ -n "$token" ] && [ -n "$chat" ] || return 1
   tg_api_curl "$token" sendMessage -fsS --max-time 20 -o /dev/null \
-    --data-urlencode "chat_id=${chat}" --data-urlencode "text=$1" >/dev/null 2>&1
+    --data-urlencode "chat_id=${chat}" --data-urlencode "text=$1" --data-urlencode "disable_notification=$(owner_tg_silent)" >/dev/null 2>&1
 }
 
 # note <text> — erwartbarer Hinweis (bewusst uebersprungener Schluessel, noch nicht gepairter Owner):

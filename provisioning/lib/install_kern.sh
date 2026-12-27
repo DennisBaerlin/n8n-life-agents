@@ -155,8 +155,8 @@ _kern_tell() {
   local row token; token="$(owner_tg_token)"
   while IFS= read -r row; do
     [ -n "$row" ] || continue
-    tg_api_curl "$token" sendMessage -fsS --max-time 20 -o /dev/null --data-urlencode "chat_id=$(jq -r .chat_id <<<"$row")" \
-      --data-urlencode "text=$(jq -r .text <<<"$row")" >/dev/null 2>&1 || warn "Ein Hinweis auf eine abgelaufene Karte ließ sich nicht senden."
+    tg_api_curl "$token" sendMessage -fsS --max-time 20 -o /dev/null --data-urlencode "disable_notification=$(owner_tg_silent)" \
+      --data-urlencode "chat_id=$(jq -r .chat_id <<<"$row")" --data-urlencode "text=$(jq -r .text <<<"$row")" >/dev/null 2>&1 || warn "Ein Hinweis auf eine abgelaufene Karte ließ sich nicht senden."
   done <<<"$(jq -c '.messages[]' <<<"$1")"
 }
 

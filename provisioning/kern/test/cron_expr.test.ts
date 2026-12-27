@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { nextAfter, parseCron, wallClock } from '../src/cron_expr.ts';
+import { nextAfter, parseCron, quietByClock, wallClock } from '../src/cron_expr.ts';
 import type { KernError } from '../src/types.ts';
 
 const BERLIN = 'Europe/Berlin';
@@ -104,4 +104,10 @@ test('Jeder Zeitplan aller Manifeste ist lesbar und trifft die Uhrzeit', () => {
     }
   }
   assert.ok(seen >= 25, `nur ${seen} Zeitpläne gefunden`);
+});
+
+test('Ohne Datenbank gilt das Fenster 10 bis 20 Uhr in der Zeitzone des Haushalts', () => {
+  for (const [utc, zone, quiet] of [['08:59', 'Europe/Berlin', true], ['09:00', 'Europe/Berlin', false], ['18:59', 'Europe/Berlin', false], ['19:00', 'Europe/Berlin', true], ['09:00', 'Asia/Seoul', false], ['11:00', 'Asia/Seoul', true]] as const) {
+    assert.equal(quietByClock(Date.parse(`2026-01-15T${utc}:00Z`), zone), quiet, `${utc} ${zone}`);
+  }
 });

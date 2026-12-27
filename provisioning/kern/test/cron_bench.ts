@@ -17,16 +17,20 @@ export function runCode(nodes: Node[], name: string, input: JsonObject[], items:
   return (mode === 'runOnceForEachItem' ? input.flatMap((_, i) => run(i)) : run(0)).map((item) => item.json);
 }
 
-interface SendParameters { chatId: string; text: string; additionalFields: { disable_notification?: boolean }; inlineKeyboard: { rows: { row: { buttons: { text: string; additionalFields: { callback_data: string } }[] } }[] } }
+interface SendParameters { chatId: string; text: string; additionalFields: { disable_notification?: boolean | string }; inlineKeyboard: { rows: { row: { buttons: { text: string; additionalFields: { callback_data: string } }[] } }[] } }
 // Die Nachricht, die ein gebauter Sende-Knoten mit diesen Ausgaben der Knoten davor schickte, in der Form von run().sent.
 export function shippedSend(pkg: PackageName, workflow: string, node: string, items: Items, $json: JsonObject = {}) {
   const p = nodeOf(builtNodes(pkg, workflow), node).parameters as unknown as SendParameters;
   // Auch fester Text mit Ausdrücken darin, wie =est:done:{{ … }}.
   const value = (v: string): string => (/^=(?!\{\{)/.test(v) ? v.slice(1).replace(/\{\{[\s\S]*?\}\}/g, (code) => value(`=${code}`)) : String(evaluate(v, items, { $json })));
+  // Das Fenster aus reset() ist offen: Ohne Ton kommt nur, was es unabhängig von der Uhr tut.
+  const silent = p.additionalFields.disable_notification;
+  const mute = typeof silent === 'string'
+    ? evaluate(silent.replace('__CFG_GENERAL_REMINDERS_FROM__', '0').replace('__CFG_GENERAL_REMINDERS_UNTIL__', '24'), items, { $json, $now: { hour: 12 } }) : silent;
   return {
     // n8n sendet mit Formatierung und schützt deren Zeichen; der Kern sendet reinen Text.
     method: 'sendMessage', chat: value(p.chatId).replace('__OWNER_CHAT_ID__', String(OWNER)), text: value(p.text).replace(/\\([_*`[])/g, '$1'),
-    ...(p.additionalFields.disable_notification ? { silent: true } : {}),
+    ...(mute ? { silent: true } : {}),
     buttons: p.inlineKeyboard.rows.map(({ row }) => row.buttons.map((b) => [value(b.text), value(b.additionalFields.callback_data)])),
   };
 }
@@ -44,6 +48,8 @@ export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks,
     async reset() {
       await forget('agent.runs', 'core.notification_state', 'core.proactive_budget', 'agent.reminder_pause');
       await setLang(0, 'de');
+      await setConfig('general', 'reminders_from', '0');
+      await setConfig('general', 'reminders_until', '24');
       await m.scenarios([]);
     },
     // key = Paket und Dateiname. sent = jede Nachricht dieses Laufs, auch Alarme; bei einem Bild ist text seine Unterschrift. painted = Aufträge an den Maler.

@@ -110,6 +110,7 @@
       ],
       "id": "e945d250-4865-5423-ac9d-a7ae06d30674",
       "name": "Send persona picker",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

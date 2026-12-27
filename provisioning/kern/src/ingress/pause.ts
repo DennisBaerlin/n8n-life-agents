@@ -15,7 +15,7 @@ export async function tellPause(p: { code: string; resumeAt?: string | null; cha
   const r = await host.fn<Incident>('core.fn_llm_incident_note', { code: p.code, source: 'orchestrator', chat_id: p.chatId, ...(p.resumeAt ? { resume_at: p.resumeAt } : {}), ...(row?.update ? { update: row.update } : {}) });
   for (const m of r.messages ?? []) {
     // Die Karte an den Owner gibt es je Vorfall nur einmal: Sie geht auch hinaus, wenn die Antwort davor nicht ankam.
-    try { await d.tg.sendText(m.chat_id, m.text, m.buttons?.length ? { buttons: m.buttons } : {}); } catch (err) { d.log('ingress_error', { where: 'llm_pause', update_id: p.updateId, code: codeOf(err) }); }
+    try { await d.tg.sendText(m.chat_id, m.text, { ...(m.buttons?.length ? { buttons: m.buttons } : {}), ...(m.chat_id === p.chatId ? {} : { unasked: true }) }); } catch (err) { d.log('ingress_error', { where: 'llm_pause', update_id: p.updateId, code: codeOf(err) }); }
   }
   return r.suppress_alert === true;
 }

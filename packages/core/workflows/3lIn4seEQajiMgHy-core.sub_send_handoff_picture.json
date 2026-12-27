@@ -138,7 +138,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Start').first().json.chat_id || '') }}",
         "text": "={{ ($('Render text').first().json.text).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -168,6 +169,7 @@
       ],
       "id": "032c214a-fb22-59f8-96f8-7a0d7b05e619",
       "name": "Send text",
+      "notes": "message:plan_rollout",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -385,6 +387,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Start').first().json.chat_id || '') }}",
@@ -415,6 +418,7 @@
       ],
       "id": "a83fbe8d-afa1-5b5e-ae0e-b7036333bb3e",
       "name": "Send announce",
+      "notes": "message:plan_rollout",
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
@@ -461,7 +465,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Start').first().json.chat_id || ''), photo: $json.png, caption: String($json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($json.buttons) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Start').first().json.chat_id || ''), photo: $json.png, caption: String($json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($json.buttons) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -481,6 +485,7 @@
       ],
       "id": "ca5a8c09-b49a-50cf-a9e1-82ac0da60f99",
       "name": "Send photo",
+      "notes": "message:plan_rollout",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -575,7 +580,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Start').first().json.chat_id || ''), photo: $('Loop photos').first(1).json.png, caption: String($('Loop photos').first(1).json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Loop photos').first(1).json.buttons) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Start').first().json.chat_id || ''), photo: $('Loop photos').first(1).json.png, caption: String($('Loop photos').first(1).json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Loop photos').first(1).json.buttons) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -595,6 +600,7 @@
       ],
       "id": "a6b24260-6421-5d17-aeb0-826e0987d09b",
       "name": "Send photo again",
+      "notes": "message:plan_rollout",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -686,7 +692,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Start').first().json.chat_id || '') }}",
         "text": "={{ ($('Paint pictures').first().json.effect).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -699,6 +706,7 @@
       ],
       "id": "74386d2e-5f15-5f02-966b-bbd74df5eeb4",
       "name": "Send effect",
+      "notes": "message:plan_rollout",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

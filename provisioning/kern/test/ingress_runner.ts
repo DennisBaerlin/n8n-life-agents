@@ -238,7 +238,7 @@ export async function startIngress(): Promise<IngressBench> {
   let finishing = 0;
   // Für die Nachschau hinter dem Knopf „Erledigt“.
   const probe = makeModel({ baseUrl: model.url, apiKey: 'test-fake-key', keepAliveHours: 0 }, { db, log });
-  const tg = makeTelegram({ baseUrl: m.tgUrl, token: 'test-fake-bot' }, { log });
+  const tg = makeTelegram({ baseUrl: m.tgUrl, token: 'test-fake-bot' }, { log, quiet: async () => true });
   const sendSticker = stickerSender({ tg, log });
   // An Telegram geht nur das Bild; welches es war, sagt der angeforderte Name.
   const stickers: string[] = [];

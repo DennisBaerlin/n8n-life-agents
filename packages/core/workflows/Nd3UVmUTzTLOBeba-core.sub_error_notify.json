@@ -96,7 +96,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ $json.text }}"
@@ -109,6 +110,7 @@
       ],
       "id": "136f7d48-be5d-5e89-a56a-3a5f45c723fd",
       "name": "Send Telegram Alert",
+      "notes": "message:error_alert",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

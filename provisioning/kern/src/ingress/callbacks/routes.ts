@@ -15,7 +15,7 @@ export interface RouteSenders {
   list?(p: { package: string; list: string; chatId: string }): Promise<{ ok: boolean; sent: boolean; count?: number; reason?: string }>;
   // Liste der vereinbarten Einträge samt [Jetzt eintragen]
   handoffText?(p: { domain: string; chatId: string }): Promise<{ sent: boolean }>;
-  llmProbe?(): Promise<void>;
+  llmProbe?(chatId: string): Promise<void>;
 }
 
 async function answered(t: Tap, r: Result): Promise<string | undefined> {
@@ -26,7 +26,7 @@ async function answered(t: Tap, r: Result): Promise<string | undefined> {
   }, t.d)); });
   const agent = then === 'continue' ? next?.agent?.replace(/^agent\./, '') : undefined;
   // Der Tipp hat den Plan in Kraft gesetzt: Ohne weitere Frage kommen gleich die vereinbarten Einträge.
-  if (!agent && rollout === true && !sent) await t.soft('plan_rollout', () => t.d.menus.rolloutNext({ chatId: t.chatId, footerKey: '', skip: false }));
+  if (!agent && rollout === true && !sent) await t.soft('plan_rollout', () => t.d.menus.rolloutNext({ chatId: t.chatId, footerKey: '', skip: false, agent: next?.agent ?? '', runStartedAt: t.runAt }));
   if (!agent || !choiceAgents(t.d.manifests).has(agent)) return undefined;
   return t.run({ agent, mode: 'advisor', task: next?.text ?? '', tapTask: true, ...(next?.as === 'task' ? {} : { language: false }) });
 }
@@ -63,7 +63,7 @@ export const makeRoutes = (s: RouteSenders = {}): readonly Route[] => [
   {
     prefix: 'llm', accepts: (r) => r.route === 'llm_probe',
     async run(t) {
-      await t.soft('llm_probe', () => { if (!s.llmProbe) throw new KernError('definition', 'llm_probe_missing'); return s.llmProbe(); });
+      await t.soft('llm_probe', () => { if (!s.llmProbe) throw new KernError('definition', 'llm_probe_missing'); return s.llmProbe(t.uid); });
       return undefined;
     },
   },
@@ -71,4 +71,4 @@ export const makeRoutes = (s: RouteSenders = {}): readonly Route[] => [
 
 // Mit allen Sendern des Grundpakets, wie im Dienst.
 export const coreRoutes = (d: SendAccess & { model: ModelClient }): readonly Route[] =>
-  makeRoutes({ ...listSenders(d), llmProbe: async () => { await probeModel(d, 'button'); } });
+  makeRoutes({ ...listSenders(d), llmProbe: async (chatId) => { await probeModel(d, 'button', chatId); } });

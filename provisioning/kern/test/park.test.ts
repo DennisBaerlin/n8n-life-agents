@@ -55,7 +55,7 @@ function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; ht
   const alerts: string[] = [];
   const alert = async (where: string, err: unknown): Promise<void> => { alerts.push(`${where} ${err instanceof KernError ? err.code : 'fremd'}`); };
   const useDb = over.db ?? db;
-  const real = makeTelegram({ baseUrl: m.tgUrl, token: 'test-fake-bot' }, { log, wait: async () => {} });
+  const real = makeTelegram({ baseUrl: m.tgUrl, token: 'test-fake-bot' }, { log, quiet: async () => true, wait: async () => {} });
   const tg = { ...real, ...over.tg?.(real) };
   const tools: Record<string, LoadedTool> = Object.fromEntries((['owner_info', 'owner_approval', 'owner_only', 'self'] as const).map((tier) =>
     [tier, { key: `finance:${tier}`, package: 'finance', name: tier, workflow: 'x', def: over.tool ?? bookTool, tier } satisfies LoadedTool]));

@@ -8,9 +8,11 @@
 --   endenden Eingangs (Glied wie in fn_account_funding: fn_account_flows, ohne Besitzer-Entitaet); ohne Namen und sonst
 --   savings_funding_low. Immer dahinter der Weg savings_funding_ask.
 --   latch_keys = [runs_out_on]: dieselbe Lage meldet sich einmal, jede neue Lage (anderes Datum) wieder.
+--   own_message: bald leer meldet finance.fn_account_short_due mit eigenem Schalter; told_keys: hat sie gewarnt, schweigt der
+--   Waechter, bis ihr Merker auslaeuft (finance.account_short_quiet_days nach dem letzten dringenden Tag).
 --   picture_values {account_id, account_label, currency, min, min_date, runs_out_on} fuer das Bild
 --   (fn_advisor_alert_prompt -> fn_account_short_picture('savings_funding', ...)); min = tiefster freier Stand.
---   Eingabe: keine. Rueckgabe: jsonb-Array der Punkte (metric_key, kind, label, value, latch_keys, picture_values, msg).
+--   Eingabe: keine. Rueckgabe: jsonb-Array der Punkte (metric_key, kind, label, value, latch_keys, own_message, told_keys, picture_values, msg).
 --   Tests: tests/db/finance/test_fn_advisor_review.sql (Block SF)
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_advisor_funding_alerts()
@@ -60,8 +62,11 @@ BEGIN
             'metric_key', 'savings_funding:' || v_id,
             'kind',       'savings_funding',
             'label',      'savings_funding',
+            -- dieselbe Grenze wie in fn_advisor_hints: ab dann meldet die eigene Warnung
+            'own_message', finance.fn_warning_due_soon(LEAST(v_date, (v_f->>'min_date')::date)),
             'value',      v_gap,
             'latch_keys', jsonb_build_array(v_date::text),
+            'told_keys',  jsonb_build_array(jsonb_build_object('source', 'finance:account_short', 'key', 'savings_funding:' || v_id)),
             'picture_values', jsonb_build_object('account_id', v_id, 'account_label', v_label, 'currency', v_f->>'currency',
                 'min', COALESCE((v_f->>'min_free')::numeric, (v_f->>'min_projected')::numeric),
                 'min_date', COALESCE((v_f->>'min_free_date')::date, (v_f->>'min_date')::date), 'runs_out_on', v_date),

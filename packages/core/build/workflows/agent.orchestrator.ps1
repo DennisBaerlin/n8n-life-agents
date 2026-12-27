@@ -270,7 +270,7 @@ function Build-AgentOrchestrator {
             chat_id = "String(`$('Trigger normalize').item.json.message.chat.id || '')"
             text    = "(String(`$('Trigger normalize').item.json.message.text || '').trim().startsWith('/') ? '' : String(`$('Trigger normalize').item.json.message.text || '').slice(0, 1000))"
             own     = "String(`$('Card open check').item.json.card_state === 'own')" })
-    $nCardOpenReply = New-TelegramSendNode 'Reply card open' @(-944, -480) `
+    $nCardOpenReply = New-TelegramSendNode 'Reply card open' -Message 'reply' @(-944, -480) `
         ("={{ (Number(((`$('Stash card note').item.json.r) || {}).stored || 0) > 0) ? (((`$('Stash card note').item.json.r || {}).entry === true) ? " + (Get-UiTextJs $tS 'core.orch.card_note_entry') + " : " + (Get-UiTextJs $tS 'core.orch.card_note_saved') + ") : ((`$('Card open check').item.json.card_state === 'other') ? " + (Get-UiTextJs $tS 'core.orch.card_waiting') + ' : ' + (Get-UiTextJs $tS 'core.orch.card_open') + ') }}') `
         -ChatIdExpr "={{ String(`$('Trigger normalize').item.json.message.chat.id) }}"
     # Nach der Antwort an den Nutzer: freigegebene Sperr-Zeilen des Chats loeschen (die Kette hinter einer
@@ -337,7 +337,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         type        = 'n8n-nodes-base.code'; typeVersion = 2
         position    = @(-180, 1520); id = (New-Id); name = 'Split help cb'
     }
-    $nSendHelpCb = New-TelegramSendNode 'Send help cb' @(40, 1520) `
+    $nSendHelpCb = New-TelegramSendNode 'Send help cb' -Message 'reply' @(40, 1520) `
         '={{ $json.chunk }}' `
         -ChatIdExpr "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
     # === ONBOARDING-CALLBACK (generisch): onboarding:<package>:<section_key> aus dem Menue-Grid. =====
@@ -566,6 +566,10 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
     $RF = "(`$('Relay final').isExecuted ? `$('Relay final').first().json : {})"
     $planAgentMap = [ordered]@{}; foreach ($a in $AdvisorPlanStepList) { $planAgentMap[[string]$a.Domain] = [string]$a.Agent }
     $planAgentJs = '(' + (ConvertTo-JsJson -InputObject $planAgentMap) + ')'   # Plan-Knopf: Domain -> Berater
+    # Der naechste Plan-Schritt steht nur unter einer Antwort, die zu diesem Plan gehoert (core.fn_plan_rollout_claim): Berater, dessen Knopf
+    # getippt wurde oder der geantwortet hat; run_started_at zeigt dem Claim, ob dieser Lauf am Plan gearbeitet hat.
+    $nRollout.parameters.workflowInputs.value['agent'] = "={{ (() => { const R = `$('Dispatch callback').isExecuted ? (`$('Dispatch callback').first().json.result || {}) : {}; if (R.domain) return String($planAgentJs[String(R.domain)] || ''); return `$('Relay compose').isExecuted ? String(`$('Relay compose').first().json.answer_agent || '') : String((R.continue || {}).agent || ''); })() }}"
+    $nRollout.parameters.workflowInputs.value['run_started_at'] = "={{ String((`$('Resolve sender').isExecuted ? `$('Resolve sender').first().json.run_at : (`$('Resolve callback sender').isExecuted ? `$('Resolve callback sender').first().json.run_at : '')) || '') }}"
     $nSendDue = Build-CallWorkflow 'Send due prompt' @(1910, 120) (Resolve-Id 'core.sub_send_chat_prompt') 'core.sub_send_chat_prompt' ([ordered]@{
         chat_id         = "={{ $chatAnyJs }}"
         replied         = "={{ String(!`$('Relay final').isExecuted || `$('Relay final').first().json.has_text === true || `$('Relay final').first().json.silent === true) }}"
@@ -575,14 +579,12 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         choice_json     = "={{ $RF.choice ? JSON.stringify($RF.choice) : '' }}"
         # Agent, der diesen Lauf beantwortet hat (core.fn_next_chat_prompt holt nur dessen wartende Frage).
         agent           = "={{ (() => { const R = `$('Dispatch callback').isExecuted ? (`$('Dispatch callback').first().json.result || {}) : {}; if (`$('Relay compose').isExecuted) return String(`$('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String($planAgentJs[String(R.domain || '')] || '') : ''; })() }}"
-        # Endet die Antwort mit einer Rueckfrage, kommt keine zweite Frage darunter.
-        asked           = "={{ String(`$('Relay compose').isExecuted && (`$('Relay compose').first().json.open === true || /[?？]\s*`$/.test(String(`$('Relay compose').first().json.body || '')))) }}"
     })
     $nSendDue['executeOnce'] = $true
     $nSendDue['onError'] = 'continueRegularOutput'
     $nPromptMissing = Build-If 'Prompt missing?' @(1910, 280) `
         "={{ `$('Relay final').isExecuted && `$('Relay final').first().json.await_prompt === true && ((`$('Send due prompt').first().json || {}).sent !== true) }}" 'true' 'equals' 'boolean'
-    $nPromptMissingReply = New-TelegramSendNode 'Reply prompt missing' @(2020, 400) `
+    $nPromptMissingReply = New-TelegramSendNode 'Reply prompt missing' -Message 'reply' @(2020, 400) `
         ("={{ (($RF.choice || {}).text) || " + (Get-UiTextJs "(`$('Resolve sender').isExecuted ? `$('Resolve sender') : `$('Resolve callback sender')).first().json.t" 'core.orch.relay_empty') + ' }}') `
         -ChatIdExpr "={{ $chatAnyJs }}" -OnError 'continueRegularOutput'
     # Antwort-Knoepfe: lieferte der Berater CHOICES, legt core.fn_create_choice_prompt die Frage an (prueft Optionen, ist sofort offen);
@@ -661,7 +663,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         $RS = "`$('Run share plan').item.json"
         $nAnswerShare = New-TelegramAnswerCallbackNode 'Answer share plan' @(-620, 1080) `
             "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.plan_share.toast_working')
-        $nNotifyShare = New-TelegramSendNode 'Notify share result' @(-180, 1240) `
+        $nNotifyShare = New-TelegramSendNode 'Notify share result' -Message 'reply' @(-180, 1240) `
             ("={{ (Number($RS.sent || 0) > 0) ? " + (Get-UiTextJs $tCb 'core.plan_share.toast_sent' @{ n = "Number($RS.sent)" }) +
              " : ((Number($RS.failed || 0) > 0) ? " + (Get-UiTextJs $tCb 'core.plan_share.toast_failed') +
              " : ((Number($RS.already || 0) > 0) ? " + (Get-UiTextJs $tCb 'core.plan_share.toast_already') +
@@ -696,7 +698,6 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         note_text       = "={{ String(($RQ.force_reply || {}).text || '') }}"
         choice_json     = ''
         agent           = ''
-        asked           = ''
     })
     $nPromptCard['onError'] = 'continueRegularOutput'
     $nPromptAgent = Build-If 'Prompt continues?' @(260, 1960) "={{ ($RQ.then) === 'continue' && !!(($RQ.continue || {}).agent) }}" 'true' 'equals' 'boolean'
@@ -824,7 +825,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     # Video, Video-Notiz, Standort (auch venue) und Kontakt kann kein Agent lesen -> feste Antwort statt Stille.
     $nUnsupported = Build-If 'Unsupported type?' @(-272, -40) `
         "={{ ['video','video_note','location','contact'].some(k => !!((`$('Trigger normalize').item.json.message || {})[k])) }}" 'true' 'equals' 'boolean'
-    $nUnsupportedReply = New-TelegramSendNode 'Reply unsupported type' @(-60, -40) (Get-UiTextExpr $tS 'core.orch.unsupported_type') `
+    $nUnsupportedReply = New-TelegramSendNode 'Reply unsupported type' -Message 'reply' @(-60, -40) (Get-UiTextExpr $tS 'core.orch.unsupported_type') `
         -ChatIdExpr "={{ String(`$('Trigger normalize').item.json.message.chat.id) }}"
 
     # === VOICE/AUDIO: agent.tool_transcribe_telegram_voice INLINE rufen ==========================
@@ -841,7 +842,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     # Leeres Transkript ({ok:false, error:'voice_empty'}: stille Aufnahme) ist kein Ausfall -> Bitte um Wiederholung,
     # keine Owner-Info (sonst verbraucht sie die 1x/Tag-Meldung, und ein echter Ausfall spaeter am Tag bliebe stumm).
     $nVoiceOk = Build-If 'Transcription ok?' @(-140, -336) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $nVoiceReply = New-TelegramSendNode 'Reply voice unavailable' @(-272, -760) `
+    $nVoiceReply = New-TelegramSendNode 'Reply voice unavailable' -Message 'reply' @(-272, -760) `
         ("={{ (`$('Transcription ok?').item.json.error === 'voice_empty') ? " + (Get-UiTextJs $tS 'core.orch.voice_empty') + ' : ' + (Get-UiTextJs $tS 'core.orch.voice_unavailable') + ' }}') `
         -ChatIdExpr "={{ String(`$('Trigger normalize').item.json.message.chat.id) }}"
     $nVoiceOutage = Build-If 'Voice outage?' @(-160, -900) "={{ `$('Transcription ok?').item.json.error }}" 'voice_unavailable' 'equals' 'string'
@@ -849,7 +850,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         "SELECT core.fn_should_notify('voice', 'transcription', interval '24 hours') AS notify;" `
         $CRED_POSTGRES
     $nVoiceNotify = Build-If 'Notify owner voice?' @(180, -760) "={{ `$json.notify }}" 'true' 'equals' 'boolean'
-    $nVoiceOwner = New-TelegramSendNode 'Notify owner voice' @(400, -760) `
+    $nVoiceOwner = New-TelegramSendNode 'Notify owner voice' -Message 'voice_outage' @(400, -760) `
         (Get-UiTextExpr $tO 'core.orch.voice_owner_note' @{ reason = ("(`$('Transcription ok?').item.json.reason_code === 'provider_missing' ? " +
             (Get-UiTextJs $tO 'core.orch.reason_provider_missing' @{ provider = "(`$('Transcription ok?').item.json.provider || '-')" }) +
             " : (`$('Transcription ok?').item.json.reason || " + (Get-UiTextJs $tO 'core.orch.reason_unknown') + '))') })
@@ -918,7 +919,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         type        = 'n8n-nodes-base.code'; typeVersion = 2
         position    = @(448, -144); id = (New-Id); name = 'Split help'
     }
-    $nSendHelp = New-TelegramSendNode 'Send help' @(672, -144) `
+    $nSendHelp = New-TelegramSendNode 'Send help' -Message 'reply' @(672, -144) `
         '={{ $json.chunk }}' `
         -ChatIdExpr "={{ `$('Trigger normalize').item.json.message.chat.id }}"
 
@@ -948,16 +949,16 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     # Knopf-Anzahl/-Reihenfolge + callback_data statisch (die n8n-Tastatur ist build-time fest) — workflow_lint prueft
     # sie gegen den Knopf-Vertrag in R__fn_render_welcome.sql (Gleichlauf mit der Installer-Begruessung); nur die
     # Knopf-TEXTE sind Ausdruecke (aus der fn, Ersatz aus der Sender-t-Map).
-    $nWelcomeNew = New-TelegramInlineKeyboardSendNode 'Send welcome new' @(896, 240) `
+    $nWelcomeNew = New-TelegramInlineKeyboardSendNode 'Send welcome new' -Message 'reply' @(896, 240) `
         "={{ `$('Start onboarding read').item.json.welcome_text || '👋 /help' }}" `
         @(
             @{ Text = ("={{ `$('Start onboarding read').item.json.btn_household || " + (Get-UiTextJs $tS 'core.welcome.btn_household') + ' }}'); Data = 'onboarding:core:household' }
             @{ Text = ("={{ `$('Start onboarding read').item.json.btn_help || " + (Get-UiTextJs $tS 'core.welcome.btn_help') + ' }}');           Data = 'help:overview' }
         ) -ChatIdExpr "={{ `$('Trigger normalize').item.json.message.chat.id }}"
-    $nWelcomeBack = New-TelegramSendNode 'Send welcome back' @(896, 400) `
+    $nWelcomeBack = New-TelegramSendNode 'Send welcome back' -Message 'reply' @(896, 400) `
         "={{ `$('Start onboarding read').item.json.welcome_text || '👋 /help' }}" `
         -ChatIdExpr "={{ `$('Trigger normalize').item.json.message.chat.id }}"
-    $nWelcomeMember = New-TelegramSendNode 'Send welcome member' @(448, 520) `
+    $nWelcomeMember = New-TelegramSendNode 'Send welcome member' -Message 'reply' @(448, 520) `
         (Get-UiTextExpr $tS 'core.welcome.member' @{ example = "(((`$('Next step').item.json.step) || {}).example || ($tS || {})['core.next_step.example_neutral'] || '')" }) `
         -ChatIdExpr "={{ `$('Trigger normalize').item.json.message.chat.id }}"
 
@@ -1144,7 +1145,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $nLlmPauseIf = Build-If 'LLM pause reply?' @(1430, -40) "={{ $llmPauseJs }}" 'true' 'equals' 'boolean'
     $idSendMsgs = Resolve-Id 'core.sub_send_messages'
     $nLlmPauseSend = Build-CallWorkflow 'Send LLM pause' @(1600, -40) $idSendMsgs 'core.sub_send_messages' ([ordered]@{
-        messages = "={{ JSON.stringify(((`$('Note LLM pause').first().json.r || {}).messages) || []) }}"; chat_id = '' })
+        messages = "={{ JSON.stringify(((`$('Note LLM pause').first().json.r || {}).messages) || []) }}"
+        chat_id = "={{ String(((`$('Trigger normalize').first().json.message || {}).chat || {}).id || '') }}" })   # wer fragte: seine Antwort klingelt
     $nLlmPauseDone = New-OrchPg 'Clear locks after pause' @(1820, -40) `
         "SELECT agent.fn_delete_hitl_pending(`$1::jsonb) AS r, agent.fn_delete_thinking_lease(`$1::jsonb) AS t;" `
         $CRED_POSTGRES ([ordered]@{ chat_id = "String(((`$('Trigger normalize').first().json.message || {}).chat || {}).id || '')" })

@@ -32,7 +32,7 @@ return list.map(m => ({ json: { key: String(m.key), chat_id: String(m.chat_id), 
 
     # MaxTries 1 + continueErrorOutput: Retry x onError=Continue ist in n8n defekt (GH #10763); die Wiederholung macht der
     # naechste Lauf nach dem Sende-Abstand aus fn_heartbeat_finish.
-    $send = New-TelegramSendNode 'Send' @(0, 0) "={{ `$json.text }}" -ChatIdExpr "={{ String(`$json.chat_id) }}" `
+    $send = New-TelegramSendNode 'Send' -Message 'heartbeat_watch' @(0, 0) "={{ `$json.text }}" -ChatIdExpr "={{ String(`$json.chat_id) }}" `
         -OnError 'continueErrorOutput' -MaxTries 1
     $finishParam = { param($sent) [ordered]@{ key = "`$('Split messages').item.json.key"; sent = $sent } }
     $ok = Build-Pg 'Finish sent' @(220, -120) '=SELECT core.fn_heartbeat_finish($1::jsonb) AS r;' (& $finishParam 'true')

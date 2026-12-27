@@ -64,7 +64,8 @@ case "$cfg $*" in
   *:8095/health*) [ -s "$K/an/kern" ] && ! grep -qx gesundheit "$K/stoer" || exit 7; [ "$stumm" = 1 ] || cat "$K/health.json" ;;
   *:5678/healthz/readiness*) [ -e "$K/an/n8n" ] && ! grep -qx bereit "$K/stoer" ;;
   *:5678/api/v1/workflows/*) id="${cfg#*/workflows/}"; id="${id%%\"*}"; cat "$K/n8n/$id" 2>/dev/null || printf 404 ;;
-  */sendMessage*) ! grep -qx senden "$K/stoer" || exit 22; a="$*"; a="${a#*chat_id=}"; printf 'tg %s\n' "${a/ --data-urlencode text=/ }" >> "$K/log" ;;
+  */sendMessage*) ! grep -qx senden "$K/stoer" || exit 22; a="$*"; t=''; case "$a" in *disable_notification=true*) t=stumm- ;; esac
+    a="${a#*chat_id=}"; a="${a% --data-urlencode disable_notification=*}"; printf '%stg %s\n' "$t" "${a/ --data-urlencode text=/ }" >> "$K/log" ;;
   *) echo "curl-Attrappe: unerwartet" >&2; exit 9 ;;
 esac
 STUB
@@ -105,7 +106,7 @@ lauf() {
   # hand-injected: Pause 0 s statt 10 s je Wiederholung von `up`; Ordner statt der Volumes, im master nennt sie compose.yml
   RT_UP_RETRY_DELAY=0 PATH="$W/bin:$PATH" LIFEAGENTS_DIR="$K/etc" N8N_ENV_FILE="$K/etc/n8n.env" N8N_OWNER_ENV_FILE="$K/etc/core.env" LA_KERN_DIR="$K/kern" \
     LLM_GATEWAY_DIR="$K/gw" KERN_TREE="$T" KERN_MODULES_SRC="$K/mod" LIFEAGENTS_LIB="$T" LIFEAGENTS_UPDATE_LOCK="$K/sperre" LA_PROJECT=lifeagents \
-    bash -euo pipefail -c 'for f in common pkg_lifecycle install_kern runs_cli; do . "$ROOT/provisioning/lib/$f.sh"; done
+    bash -euo pipefail -c 'for f in common deploy_workflows pkg_lifecycle install_kern runs_cli; do . "$ROOT/provisioning/lib/$f.sh"; done
       sleep() { :; }; eval "${2:-:}"; eval "$1"' _ "$1" "${2:-}" > "$K/out" 2>&1 < /dev/null || rc=$?
 }
 env_wert() { sed -n "s/^$1=//p" "$K/kern/kern.env" 2>/dev/null; }
@@ -206,6 +207,7 @@ eq KN.umzug-reihenfolge "$SOLL,stop kern,up kern" "$(log)"; eq KN.umzug-ergebnis
 lauf install_kern; eq KN.umzug-nur-einmal '0|up kern' "$rc|$(log)"
 umzug daily,abend; lauf install_kern
 eq KN.nur-neuer-zeitplan 'stop n8n,start n8n,uebernehmen [{"keys":["alpha.abend"],"takeover":true}],stop kern,up kern' "$(log)"
+neu nachts; echo f > "$K/fenster"; umzug daily; lauf install_kern; eq KN.umzug-nachts-ohne-ton 'stumm-tg 101 Erste Karte,stumm-tg 102 Zweite Karte' "$(grep tg "$K/log" | paste -sd,)"
 for s in 'stop n8n' ablaufen bereit uebernehmen; do
   neu "umzug-${s// /-}"; umzug daily; echo "$s" > "$K/stoer"; lauf install_kern
   eq "KN.umzug-scheitert ($s)" '1|||n8n-an' "$(frei)"
@@ -348,8 +350,10 @@ weg wacht-sperre; ticks 8; : > "$K/sperre"; ticks 1 'flock() { return 1; }'; tw 
 weg wacht-nachts; echo f > "$K/fenster"; ticks 12; tw fenster-zu 0; echo t > "$K/fenster"; ticks 3; tw fenster-offen 1
 weg wacht-senden; echo senden >> "$K/stoer"; ticks 11; tw senden-scheitert 0; echo gesundheit > "$K/stoer"; ticks 3; tw senden-nachgeholt 1
 # Ohne Datenbank nennt nur kern.env Konto und Sprache; mit ihr gilt sie, ein getrenntes Konto bekommt nichts.
-neu wacht-datenbank; umzug daily; echo en > "$K/sprache"; lauf install_kern; printf '%s\n' gesundheit datenbank > "$K/stoer"; ticks 12; tw ohne-datenbank 1
+neu wacht-datenbank; umzug daily; echo en > "$K/sprache"; lauf install_kern; printf '%s\n' gesundheit datenbank > "$K/stoer"; ticks 12 'date() { if [ "$*" = +%H ]; then echo 12; else command date "$@"; fi; }'; tw ohne-datenbank 1
 eq KW.ohne-datenbank-sprache 1 "$(grep -c '^tg 4711 ⚠️ An important part' "$K/log")"
+neu wacht-datenbank-nachts; umzug daily; lauf install_kern; printf '%s\n' gesundheit datenbank > "$K/stoer"; ticks 12 'date() { if [ "$*" = +%H ]; then echo 20; else command date "$@"; fi; }'
+eq KW.ohne-datenbank-nachts-ohne-ton 1 "$(grep -c '^stumm-tg 4711 ⚠️ ' "$K/log")"
 weg wacht-getrennt; : > "$K/chat"; ticks 12; tw getrennt 0
 # Nicht speicherbar heißt nicht senden: Sonst käme die Nachricht jede Minute.
 weg wacht-platte; ticks 9; ticks 3 'env_upsert() { [ "$2" != KERN_DOWN ]; }'; tw nicht-gemerkt 0

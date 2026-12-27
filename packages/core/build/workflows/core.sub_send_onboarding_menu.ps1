@@ -379,11 +379,11 @@ return { json: { text: lines.join(NL), btn, abtn, next_text, next_cb, pbtn, pcb,
         }
         $rows += ,@( @{ Text = '={{ $json.back_text }}'; Data = 'onboarding:_area:' } )
         $n = "Send area $($op.Package)"
-        $sendNodes += New-TelegramInlineKeyboardSendNode $n @(40, $y) '={{ $json.text }}' -Rows $rows -ChatIdExpr $chatExpr
+        $sendNodes += New-TelegramInlineKeyboardSendNode $n -Message 'reply' @(40, $y) '={{ $json.text }}' -Rows $rows -ChatIdExpr $chatExpr
         $switchOuts += ,@( E $n )
         $y += 200
     }
-    $sendNodes += New-TelegramInlineKeyboardSendNode 'Send overview' @(40, 0) '={{ $json.text }}' -Rows $ovRows -ChatIdExpr $chatExpr
+    $sendNodes += New-TelegramInlineKeyboardSendNode 'Send overview' -Message 'reply' @(40, 0) '={{ $json.text }}' -Rows $ovRows -ChatIdExpr $chatExpr
     $switchOuts += ,@( E 'Send overview' )   # extra (Fallback zuletzt) = Uebersicht
 
     $sticky = Build-Sticky 'Doc: Überblick' @(-860, -360) -Header 'Ablauf' `

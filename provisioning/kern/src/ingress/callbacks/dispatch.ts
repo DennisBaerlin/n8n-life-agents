@@ -41,7 +41,7 @@ export interface CallbackDeps extends DeliverDeps {
 export interface Tap {
   c: Claimed; d: CallbackDeps;
   // uid = wer tippt, chatId = Chat der getippten Nachricht
-  uid: string; chatId: string; data: string; parts: string[]; lang: string;
+  uid: string; chatId: string; runAt: string; data: string; parts: string[]; lang: string;
   text(key: string, params?: JsonObject, lang?: string): Promise<string>;
   // key '' = Quittung ohne Text
   ack(key: string): Promise<void>;
@@ -85,7 +85,7 @@ function makeTap(c: Claimed, d: CallbackDeps, freeSlot: () => void, ctx: Ingress
   const message = c.update.callback_query?.message;
   const text: Tap['text'] = async (key, params = {}, to = lang) => (await d.db.as('host').one<{ t: string }>('SELECT core.fn_ui_text($1, $2, $3::jsonb) AS t', [key, to, JSON.stringify(params)]))!.t;
   return {
-    c, d, uid, chatId, data, lang, parts: data.split(':'), text,
+    c, d, uid, chatId, runAt: ctx.run_at, data, lang, parts: data.split(':'), text,
     ack: async (key) => { await d.tg.answerCallback(q.id, key ? await text(key) : undefined); },
     mark: (mode, append) => markTapped({ message, data, chatId: uid, mode, ...(append ? { append } : {}) }, d),
     once: (fn, params) => once(c, d.db, (tx) => tx.fn<JsonObject>(fn, params)),
@@ -130,7 +130,7 @@ async function registryTap(t: Tap, chatType: string): Promise<string | undefined
       if (sticker) await d.sticker(uid, sticker);
     });
   }
-  if (r.owner_notice) await t.soft('owner_notice', () => d.tg.sendText(d.ownerChatId, r.owner_notice!));
+  if (r.owner_notice) await t.soft('owner_notice', () => d.tg.sendText(d.ownerChatId, r.owner_notice!, { unasked: true }));
   for (const m of [r.reply ?? []].flat()) if (m.text) await t.soft('reply', () => d.tg.sendText(uid, m.text, m.buttons?.length ? { buttons: m.buttons } : {}));
   if (r.choice_card) {
     const { text, options, more } = r.choice_card;

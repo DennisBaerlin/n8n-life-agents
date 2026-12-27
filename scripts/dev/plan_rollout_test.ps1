@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # plan_rollout_test.ps1 — gratis: geführte Abfolge am Laufende echter Orchestrator-Läufe (Mock-LLM, Mock-Telegram).
-# Prüft: genau eine Rollout-Nachricht nach der Antwort, keine bei offener Karte oder Rückfrage, Antwort kommt auch bei Fehler im Sub,
+# Prüft: genau eine Rollout-Nachricht nach der Antwort des Beraters, keine unter einer Antwort zu etwas anderem, keine bei offener Karte oder Rückfrage, Antwort kommt auch bei Fehler im Sub,
 # Übergabe-Liste nicht doppelt, Bestandsplan bekommt Schritt 0, Wortlaut der Liste samt Folge-Zeile aus dem Textkatalog, stilles
 # Warten auf offene Einträge (zurückgestellte halten nicht auf). Laufzeit-Szenarien (Repo-scenarios bleibt unberührt).
 # Voraussetzung: Verbund (bootstrap_test_stack.ps1) + enable_mock_llm.ps1 + enable_mock_telegram.ps1; liest .env.
@@ -25,8 +25,11 @@ $Id = @($Id | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | 
 . "$PSScriptRoot\..\lib\test_common.ps1"
 function Invoke-Sql([string]$Sql) { Invoke-SqlViaTempFile -Container $Container -Sql $Sql }
 function Assert-Equal($Actual, $Expected, [string]$Msg) { if ("$Actual" -ne "$Expected") { throw "${Msg}: erwartet '$Expected', ist '$Actual'" } }
+# Werkzeug-Name des Beraters im Orchestrator, aus der Registry statt fest im Kern-Test
+$Domain = 'finance'
+$AdvisorTool = 'Call_' + (Invoke-Sql "SELECT replace(advisor_agent, '.', '_') FROM core.advisors WHERE domain = '$Domain';").Trim() + '_'
 $LlmPort = if ($state.mock_llm.port) { $state.mock_llm.port } else { 8088 }
-Set-TestMockLlmScenarios -Container $Container -Port $LlmPort -Scenarios @(@{ match = 'ROLLOUTPING'; final = 'Alles klar, erledigt.' }, @{ match = 'ROLLOUTFRAGE'; final = 'Meinst du wirklich?' })
+Set-TestMockLlmScenarios -Container $Container -Port $LlmPort -Scenarios @(@{ match = 'ROLLOUTPING'; calls = @(@{ tool = $AdvisorTool; args = @{ task = 'ROLLOUTPING' } }); final = 'Alles klar, erledigt.' }, @{ match = 'FREMDPING'; final = 'Alles klar, erledigt.' }, @{ match = 'ROLLOUTFRAGE'; final = 'Meinst du wirklich?' })
 
 Initialize-AgentTestState -Container $Container -RepoRoot $RepoRoot
 $Owner = [long]$script:TestOwnerTelegramUid
@@ -72,7 +75,7 @@ function Get-ButtonData($Send) { if ($Send.body.reply_markup) { return ($Send.bo
 function Get-HandoffList { @(Get-Sends | Where-Object { (Get-ButtonData $_) -match '"handoff:finance:' }) }
 function Get-ExpectedList([string]$Why) { return Get-Text 'core.handoff.overview' @{ why = (Get-Text $Why); list = '1. __E2E__ Aufgabe' } }
 # Folge-Zeile der Liste: die Paket-fn wird fuer den Fall durch eine mit fester Konten-Zahl ersetzt (Registry), danach zurueckgesetzt.
-$EffectsFn = Invoke-Sql "SELECT entry_effects_fn FROM core.advisors WHERE domain = 'finance';"
+$EffectsFn = Invoke-Sql "SELECT entry_effects_fn FROM core.advisors WHERE domain = '$Domain';"
 # Ein abgebrochener Lauf kann den Ersatz stehen gelassen haben: nie ihn als Original zuruecksetzen.
 if ("$EffectsFn" -match 'fn_e2e_effects_stub') { $EffectsFn = 'finance.fn_entry_effects' }
 function Set-EffectStub([int]$Accounts) {
@@ -89,6 +92,12 @@ $Cases = @(
     if (-not (Has-Answer 'Alles klar')) { throw 'Antwort fehlt' }
     Assert-Equal @(Get-Rollout).Count 1 'Rollout-Nachrichten'
     Assert-Equal (Invoke-Sql "SELECT core.fn_plan_rollout_latch('finance:household:1:0');") 'done' 'Merker festgeschrieben'
+ } }
+ @{ id = 'rr9'; name = 'Antwort zu etwas anderem: kein Plan-Schritt darunter, der Nachzuegler findet ihn'; run = {
+    New-ActivePlan; Send-Text 'FREMDPING eins'
+    if (-not (Has-Answer 'Alles klar')) { throw 'Antwort fehlt' }
+    Assert-Equal @(Get-Rollout).Count 0 'Rollout-Nachrichten'
+    Assert-Equal (Invoke-Sql "SELECT (core.fn_plan_rollout_lagging()->'chats') @> '[$Owner]'::jsonb;") 't' 'Nachzuegler kennt den Chat'
  } }
  @{ id = 'rr2'; name = 'Karte offen: keine Rollout-Nachricht'; run = {
     New-ActivePlan
@@ -148,6 +157,7 @@ $Cases = @(
     Assert-Equal $follow.Count 0 'Nachrichten der Abfolge, solange der Eintrag offen ist'
     Invoke-Sql "UPDATE agent.handoff_tasks SET status = 'deferred', blocked_code = 'pay_until_amount' WHERE id = $tid;" | Out-Null
     Clear-MockRequestLogs -Container $Container
+    Clear-ChatSessionMemory -Container $Container -SessionId "$Owner"   # sonst zaehlt die Attrappe den Berater-Aufruf aus 'acht' mit und der Assistent antwortet selbst
     Send-Text 'ROLLOUTPING neun'
     $finish = @(Get-Sends | Where-Object { (Get-PlainText $_) -eq (Get-Text 'core.rollout.finish') })
     Assert-Equal $finish.Count 1 'Schluss der Abfolge nach dem Zurueckstellen'

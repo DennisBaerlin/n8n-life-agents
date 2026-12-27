@@ -50,7 +50,7 @@ return { json: { chat_id: m.chat_id, text: U.msg(m.msg || []),
     $build = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $buildJs }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, 0); id = (New-Id); name = 'Build message' }
 
     $B = "`$('Build message').item.json"
-    $send = New-TelegramInlineKeyboardSendNode 'Send reminder' @(220, 0) "={{ $B.text }}" `
+    $send = New-TelegramInlineKeyboardSendNode 'Send reminder' -Message 'advisor_resume' @(220, 0) "={{ $B.text }}" `
         @( @{ Text = "={{ $B.buttons[0].text }}"; Data = "={{ $B.buttons[0].data }}" },
            @{ Text = "={{ $B.stop }}"; Data = 'rem:off:advisor_resume' } ) `
         -ChatIdExpr "={{ String($B.chat_id) }}"

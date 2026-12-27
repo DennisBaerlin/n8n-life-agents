@@ -45,6 +45,12 @@ export function manifestView(p: { packagesDir: string; installed: ReadonlySet<Pa
   };
 }
 
+// Berater einer Domain als Agenten-Schlüssel; leer, wenn sie keinen hat.
+export function advisorOf(m: Pick<ManifestView, 'advisors'>, domain: string): string {
+  const a = [...m.advisors.values()].find((x) => x.domain === domain);
+  return a ? `agent.${a.agent}` : '';
+}
+
 // Wer mit CHOICES Knöpfe anbieten darf: jeder Berater und jeder Fach-Agent, an den einer abgibt.
 export const choiceAgents = (m: Pick<ManifestView, 'advisors'>): ReadonlySet<string> =>
   new Set([...m.advisors.values()].flatMap((a) => (a.handoffAgent ? [a.agent, a.handoffAgent] : [a.agent])));

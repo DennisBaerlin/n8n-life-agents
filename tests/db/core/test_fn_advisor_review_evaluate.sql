@@ -43,6 +43,16 @@ BEGIN
     RAISE EXCEPTION 'FAIL [1b]: Latch-Zeile advisor:__test__/alloc:sp500 nicht fired'; END IF;
   RAISE NOTICE 'PASS [Erst-Breach -> send + state=fired]';
 
+  -- (1c) Punkt mit eigener Meldung: hier weder gesendet noch gemerkt, auch neben einem anderen Punkt; ein Merker von frueher bleibt,
+  --      solange die Lage besteht (sonst kaeme sie einmal doppelt)
+  PERFORM core.fn_should_notify('advisor:__test__', 'own:2');
+  PERFORM set_config('test.alerts', (alert_a::jsonb || '[{"metric_key":"own:1","kind":"own","own_message":true},{"metric_key":"own:2","kind":"own","own_message":true}]'::jsonb)::text, true);
+  r := core.fn_advisor_review_evaluate('__test__');
+  IF (r->>'send')::boolean OR EXISTS (SELECT 1 FROM core.notification_state WHERE source='advisor:__test__' AND key='own:1')
+     OR NOT core.fn_notify_told('advisor:__test__', 'own:2') THEN
+    RAISE EXCEPTION 'FAIL [1c]: eigene Meldung ueber den Waechter: %', r; END IF;
+  RAISE NOTICE 'PASS [own_message -> nie ueber den Waechter]';
+
   -- (2) gleicher Breach erneut -> still
   PERFORM set_config('test.alerts', alert_a, true);
   r := core.fn_advisor_review_evaluate('__test__');

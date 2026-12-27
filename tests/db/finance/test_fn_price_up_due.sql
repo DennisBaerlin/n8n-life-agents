@@ -76,6 +76,18 @@ BEGIN
   IF v_cnt <> 1 OR EXISTS (SELECT 1 FROM finance.price_up_notices WHERE root_id IN (r_b, r_c)) THEN
     RAISE EXCEPTION 'FAIL [3 Merker]'; END IF;
 
+  -- (3b) Telegram hat das Senden nie bestaetigt: der naechste Lauf holt genau diese Frage nach, ohne zweiten Merker und ohne neue Frage
+  UPDATE agent.chat_prompts SET status = 'open', created_at = now() - interval '1 day' WHERE id = v_q.id;
+  UPDATE finance.price_up_notices SET asked_at = now() - interval '1 day' WHERE root_id = r_a;
+  v_res := finance.fn_price_up_due(jsonb_build_object('footer_key', 'core.reminders.card_footer'));
+  IF jsonb_array_length(v_res->'items') <> 1 OR (v_res->'items'->0->>'prompt_id')::bigint IS DISTINCT FROM v_q.id
+     OR (SELECT count(*) FROM agent.chat_prompts WHERE chat_id = '7601') <> 1
+     OR (SELECT count(*) FROM finance.price_up_notices WHERE root_id IN (r_a, r_b)) <> 1 THEN
+    RAISE EXCEPTION 'FAIL [3b nachholen]: %', v_res; END IF;
+  IF (core.fn_next_chat_prompt('{"chat_id":"7601","notice":true}')->>'prompt_id')::bigint IS DISTINCT FROM v_q.id THEN
+    RAISE EXCEPTION 'FAIL [3b geht nicht hinaus]'; END IF;
+  UPDATE finance.price_up_notices SET asked_at = now() WHERE root_id = r_a;
+
   -- (4) zweiter Lauf am selben Tag (Frage inzwischen beantwortet) -> keine zweite Meldung
   UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'wrong', decided_at = now() WHERE chat_id = '7601';
   v_res := finance.fn_price_up_due(jsonb_build_object('footer_key', 'core.reminders.card_footer'));

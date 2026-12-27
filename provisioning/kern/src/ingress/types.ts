@@ -75,9 +75,9 @@ export interface Voice { transcribe(file: { fileId: string; mime?: string }, sig
 export interface Menus {
   onboarding(chatId: string, area?: string, done?: DoneArea): Promise<void>;
   reminders(chatId: string): Promise<void>;
-  language(p: { personId: string; chatId: string; mode: 'self' | 'other'; suggest?: string }): Promise<void>;
+  language(p: { personId: string; chatId: string; mode: 'self' | 'other'; suggest?: string; unasked?: true }): Promise<void>;
   persona(personId: string, chatId: string): Promise<void>;
   cost(chatId: string): Promise<void>;
   sharePlan(p: { domain: string; version: number; chatId: string }): Promise<{ ok: boolean; sent: number; failed: number; already: number; none: boolean; reason?: string }>;
-  rolloutNext(p: { chatId: string; footerKey: string; skip: boolean }): Promise<void>;
+  rolloutNext(p: { chatId: string; footerKey: string; skip: boolean; agent: string; runStartedAt: string }): Promise<void>;
 }

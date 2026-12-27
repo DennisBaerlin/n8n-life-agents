@@ -41,9 +41,9 @@ function bench(o: { heard?: Transcript; outcomes?: RunOutcome[]; over?: Db; fail
   const note = (...e: Event) => { events.push(e); };
   const menu = (name: string) => async (...args: unknown[]) => { note('menu', name, ...args); };
   const tg = {
-    async sendText(chat: string, body: string, opts: { buttons?: InlineButton[][] } = {}) {
+    async sendText(chat: string, body: string, opts: { buttons?: InlineButton[][]; unasked?: true } = {}) {
       if (o.failSend === true || o.failSend === Number(chat)) throw new KernError('telegram', 'telegram_unreachable');
-      note('text', Number(chat), body, ...(opts.buttons ? [opts.buttons.map((row) => row.map((b) => [b.text, b.data]))] : []));
+      note(opts.unasked ? 'still' : 'text', Number(chat), body, ...(opts.buttons ? [opts.buttons.map((row) => row.map((b) => [b.text, b.data]))] : []));
       return [1];
     },
     async react(chat: string, id: number, emoji: string) { note('react', Number(chat), id, emoji); return true; },
@@ -182,7 +182,7 @@ test('Sprache: das Transkript geht an den Verteiler, auch wenn es wie ein Befehl
 });
 
 test('Sprache nicht verstanden oder Ausfall: Anzeige aus, Text; der Owner hört von einem Ausfall einmal am Tag, von einer stillen Aufnahme nie', async () => {
-  const owner = (reason: string) => ['text', OWNER, text('core.orch.voice_owner_note').replace('{reason}', reason)];
+  const owner = (reason: string) => ['still', OWNER, text('core.orch.voice_owner_note').replace('{reason}', reason)];
   const cases: [string, Transcript, Event[]][] = [
     ['still', { ok: false, error: 'voice_empty' }, [said('core.orch.voice_empty', PARTNER)]],
     ['Anbieter fehlt', { ok: false, error: 'voice_unavailable', reason: 'provider_missing', provider: 'muster' }, [said('core.orch.voice_unavailable', PARTNER), owner('Anbieter muster nicht eingerichtet')]],
@@ -288,7 +288,7 @@ test('/help: Übersicht in der Sprache der Person, sonst englisch, sonst ein Sat
 test('Fremder: hört nie etwas, auch nicht auf ein Danke; der Owner hört davon einmal je Stunde', async () => {
   const b = bench();
   await b.send(STRANGER, { text: 'Danke' });
-  assert.deepEqual(b.events, [['text', OWNER, text('core.orch.unknown_user').replace('{name}', 'Nora').replace('{uid}', String(STRANGER)), [[[text('core.orch.btn_block'), `block:${STRANGER}`]]]]]);
+  assert.deepEqual(b.events, [['still', OWNER, text('core.orch.unknown_user').replace('{name}', 'Nora').replace('{uid}', String(STRANGER)), [[[text('core.orch.btn_block'), `block:${STRANGER}`]]]]]);
   await b.send(STRANGER, { photo: [{ file_id: 'p' }] });
   await b.send(STRANGER, { text: '/start' });
   assert.deepEqual([b.events.length, steps(b)], [1, ['knock', 'knock', 'knock']]);
@@ -311,7 +311,7 @@ test('Einladung: Der Owner entscheidet, das Mitglied wartet; nach einem Abbruch 
   assert.deepEqual(row, { uid: String(STRANGER), lang: 'en', consumed_at: null });
   const waiting = ['text', STRANGER, text('core.orch.member_waiting', 'en').replace('{owner}', 'Nora')];
   assert.deepEqual(b.events, [
-    ['text', OWNER, text('core.orch.invite_request').replace('{name}', 'Nora Muster').replace('{role}', text('core.enum.role.partner')),
+    ['still', OWNER, text('core.orch.invite_request').replace('{name}', 'Nora Muster').replace('{role}', text('core.enum.role.partner')),
       [[[text('core.orch.btn_confirm'), `confirm:${id}`], [text('core.orch.btn_reject'), `reject:${id}`]]]],
     waiting,
   ]);

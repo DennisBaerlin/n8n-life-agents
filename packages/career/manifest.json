@@ -100,6 +100,9 @@
     "_comment": "Generische Callback-Registry (Phase 0 WS-0c CB, docs/package-contract.md §8): bindet einen Callback-Prefix an die career-Handler-fn über das nested {handler_fn, member_permeable}-Schema. DEKLARATION (Paket) vs. AUSFÜHRUNG (Host seed_data._seed_callback_handlers): der Host upsertet die Zeile in core.callback_handlers; der Orchestrator dispatcht 👍/👎-Taps an einer Job-Treffer-Karte (callback_data job:up:<id> / job:down:<id>) über die generische core.fn_dispatch_callback hierher — KEIN Orchestrator-Edit, KEIN neuer Switch-Arm (additiv auf der toten extra-Ausgabe; die 9 Core-Prefixes bleiben direkt-verdrahtet). member_permeable=true: ein aufgelöstes Mitglied darf 👍/👎 an SEINER EIGENEN Karte tappen — die FEINE Autorisierung (Per-Item-Eigentum: UPDATE ... WHERE person_id=sender) macht die Handler-fn; der Dispatcher enforced member_permeable fail-closed. handler_fn MUSS ins eigene Schema (career.*) zeigen, Signatur fn(jsonb)->jsonb (toast?,message?), NIE RAISE. package='career' -> fn_pkg_purge_data räumt die Zeile beim Uninstall.",
     "job": { "handler_fn": "career.fn_handle_job_feedback", "member_permeable": true }
   },
+  "messages": {
+    "score_jobs": "standard"
+  },
   "cron_labels": {
     "_comment": "Chat-Toggle-Registry der opt-in Crons (Phase 0 WS-0c #2/#3, docs/package-contract.md §8): MITGLIEDSCHAFT = chat-togglability (core.fn_set_cron_enable akzeptiert nur hier gelistete Keys). Die Toast-/Meldungstexte je Richtung stehen im Textkatalog (career.cron.<key>.on_message|off_message, §3.11). DEKLARATION (Paket) vs. AUSFÜHRUNG (Host seed_data._seed_cron_labels). cron_toggle_lint erzwingt: jeder Opt-in-cron_enable-Key (value=false) steht genau hier + hat einen erreichbaren cron_on:<key>+cron_off:<key>-Knopf im gebauten Graph; cron_toggle_lint erzwingt die zwei Texte.",
     "list": [],

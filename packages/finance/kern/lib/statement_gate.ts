@@ -2,15 +2,17 @@
 // geteilt von reconcile_bank_statement (Foto, PDF) und import_bank_export (Datei). Rechnen und Karten-Zeilen kommen aus der Datenbank; hier
 // steht nur, was das Modell erfährt, und das sind nie Zeilen des Auszugs.
 import { instead, KernError, withCard } from '../../../../provisioning/kern/src/types.ts';
+import { replyFor } from '../../../core/kern/lib/final_reply.ts';
 import type { CardLine, CardSummary, Instead, Json, JsonObject, ReadContext, WithCard, WriteCall } from '../../../../provisioning/kern/src/types.ts';
 
 export const STAGE_RECURRING: WriteCall = { fn: 'finance.fn_import_stage_recurring', role: 'finance_rw' };
 const text = (v: Json | undefined): string => (v === undefined || v === null ? '' : String(v));
 
+type Reply = { user_also_asked: boolean; user_language: string };
 // Reist mit den Schreib-Werten bis zum Ergebnis; die Buchung übergeht den Schlüssel. unbooked und booked sind die eigenen Felder des Werkzeugs.
 type Report = {
   account_id: Json; account_label: Json; account_name: Json; period_start: Json; period_end: Json; currency: Json; open_difference: Json; on_the_way: Json; iban_ambiguous: Json; plan_suggestions: Json;
-  recognised: JsonObject[]; unbooked: JsonObject; booked: JsonObject;
+  pool_unassigned: Json; recognised: JsonObject[]; unbooked: JsonObject; booked: JsonObject; reply: Reply;
 };
 export type Booking = JsonObject & { report: Report };
 
@@ -25,6 +27,7 @@ const notReady = (p: JsonObject, more: JsonObject): JsonObject => ({
 
 export interface Gate {
   origin: 'statement' | 'file';
+  reply: Reply;
   // Schon gerufen, wo das Werkzeug die Vorschau vorher selbst braucht.
   prep?: JsonObject;
   unbooked?: JsonObject;
@@ -59,9 +62,9 @@ export async function statementGate(ctx: ReadContext, params: JsonObject, o: Gat
   const report: Report = {
     account_id: account_id!, account_label: account_label!, account_name: account_name!, period_start: period_start!, period_end: period_end!, currency: currency!,
     open_difference: open_difference || 0, on_the_way: on_the_way || 0, iban_ambiguous: iban_ambiguous || [], plan_suggestions: plan_suggestions || [],
-    recognised: recognised(prep), unbooked: o.unbooked ?? {}, booked: o.booked?.(prep) ?? {},
+    pool_unassigned: prep.pool_unassigned || 0, recognised: recognised(prep), unbooked: o.unbooked ?? {}, booked: o.booked?.(prep) ?? {}, reply: o.reply,
   };
-  return withCard({ ...params, fingerprint, report }, prep);
+  return withCard({ ...params, chat_id: ctx.chatId, fingerprint, report }, prep);
 }
 
 // Was gebucht würde, aus Kennungen, Tagen und Beträgen: Ein neu gelesenes Foto schreibt Namen und Zweck anders, die Lage bleibt dieselbe.
@@ -82,11 +85,25 @@ export const statementCancel = {
 };
 export const statementRejected = (r: JsonObject, params: Partial<Booking>): JsonObject => ({ code: r.code || '', error: r.reason, ...params.report?.unbooked });
 
-// tell_user ist die fertige Antwort, die übrigen Felder tragen Rückfragen. Die Einzelwerte des Rests fehlen bewusst: Das Modell baut daraus
-// sonst eine zweite Karte aus Text.
+// Die fertige Antwort, erst nach der Buchung: Scheitert der Satz, bleibt sie gültig, und das Modell antwortet aus den Feldern. In einer
+// Sprache ohne Katalog-Text bekommt es den englischen Satz zum Übersetzen. moreToSay = das Ergebnis nennt etwas, das im Satz fehlt.
+export async function sayBooked(p: Booking, r: JsonObject, ctx: ReadContext, moreToSay = false): Promise<JsonObject> {
+  const { reply, iban_ambiguous, plan_suggestions, open_difference, pool_unassigned } = p.report;
+  const said = await aside(ctx, 'core.fn_person_ui_text', () => ctx.db.as('finance_rw').one<{ say: string | null; say_en: string | null }>(
+    `SELECT core.fn_person_ui_text($1, $2::jsonb, $3) AS say, core.fn_person_ui_text($1, $2::jsonb, 'en') AS say_en`, [ctx.chatId, JSON.stringify(r.report ?? []), reply.user_language]));
+  // Die Anlässe der einen Rückfrage aus der Beschreibung des Werkzeugs (AFTER BOOKING), in derselben Reihenfolge.
+  const asks = [r.unknown_mandates, iban_ambiguous, r.drift_amount || open_difference ? r.difference_candidates : [], plan_suggestions];
+  return {
+    tell_user: said?.say || said?.say_en || '', final_reply: replyFor(reply, said?.say || null, !moreToSay),
+    question_open: asks.some((l) => ((l ?? []) as Json[]).length > 0) || Number(pool_unassigned) > 0,
+  };
+}
+
+// Dazu kommt die fertige Antwort aus sayBooked; die übrigen Felder tragen Rückfragen. Die Einzelwerte des Rests fehlen bewusst: Das Modell
+// baut daraus sonst eine zweite Karte aus Text.
 export const statementResult = (r: JsonObject, { report: p }: Booking): JsonObject => ({
-  account_label: p.account_label, account_name: p.account_name, period_start: p.period_start, period_end: p.period_end, currency: p.currency, tell_user: r.tell_user,
-  open_difference: p.open_difference, on_the_way: p.on_the_way, transfers: r.transfers || [], difference_before_period: r.drift_amount || 0, difference_candidates: r.difference_candidates || [],
+  account_label: p.account_label, account_name: p.account_name, period_start: p.period_start, period_end: p.period_end, currency: p.currency,
+  provider_payments_unassigned: p.pool_unassigned, open_difference: p.open_difference, on_the_way: p.on_the_way, transfers: r.transfers || [], difference_before_period: r.drift_amount || 0, difference_candidates: r.difference_candidates || [],
   transfers_unclear: r.transfers_unclear || [], iban_ambiguous: p.iban_ambiguous, loan_payments_resplit: r.loan_payments_resplit || [], plan_suggestions: p.plan_suggestions,
   savings_plan_estimated: r.savings_plan_estimated || [], unknown_direct_debits: r.unknown_mandates || [], balance_after: r.balance_after, outlook: r.outlook || {},
   statements_due: r.statements_due || [], ...p.booked,

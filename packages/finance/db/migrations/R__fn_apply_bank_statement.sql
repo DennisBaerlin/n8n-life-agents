@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_apply_bank_statement (ATOMIC WRITE) -- Kontoauszug buchen (Monats-Check)
---   Eingabe: dieselben Rohwerte wie fn_statement_prepare + fingerprint (aus der bestaetigten Vorschau).
+--   Eingabe: dieselben Rohwerte wie fn_statement_prepare + fingerprint (aus der bestaetigten Vorschau), chat_id? (wer die Antwort liest).
 --   Ablauf in einer Transaktion: Salden der beteiligten Konten sperren -> fn_statement_prepare erneut (unter Lock;
 --   anderer fingerprint -> {ok:false, code:'stale_preview'} ohne Write: zwischen Karte und Tipp hat sich etwas
 --   geaendert) -> gelernte Kontonummer -> Abweichung vor dem Zeitraum als Abgleich am Schnitt-Tag -> je Treffer die Buch-fn
@@ -47,7 +47,7 @@
 --   gespeichert; gesperrt wie die Transfer-Gegenkonten), plan_adjusted[], loan_payments_resplit[] (fn_loan_resplit), savings_plan_estimated[], unknown_mandates[], balance_after,
 --   nur Datei-Import (source file, sonst NULL): balance_at_period_end (Stand am period_end), after_period (Summe der
 --   Datei-Zeilen danach, 0 ohne solche; die App-Zahl des Nutzers enthaelt sie schon),
---   outlook (= finance.fn_account_outlook, Deckungs-Vorschau bis zum naechsten Geldeingang), tell_user (fertige Antwort, fn_statement_report),
+--   outlook (= finance.fn_account_outlook, Deckungs-Vorschau bis zum naechsten Geldeingang), report (fertige Antwort als Text-Schluessel, fn_statement_report),
 --   trades_by_kind (gebuchte Trades je Art) {buy|sell|dividend: {count, amount (laut Export inkl. Gebuehr, signiert, ohne
 --   einbehaltene Steuer)}, reward: {count, names[] (Muenzen, ohne Geld)}},
 --   statements_due [{name, label, covered_until|null}] (= finance.fn_statements_due danach)} | {ok:false, code?, reason}
@@ -447,6 +447,11 @@ BEGIN
     v_lump := COALESCE((v_final->>'difference')::numeric, 0);
     v_settled := COALESCE((v_prep->>'pending_settled')::numeric, 0);
     v_outlook := finance.fn_account_outlook(v_acct);
+    -- die Antwort sagt es gleich (report): dieselbe Lage kommt nicht noch einmal als eigene Meldung (finance.fn_account_short_due).
+    -- Nur wenn der Owner sie liest: schickt ein Mitglied den Auszug, bekommt der Owner seine Warnung trotzdem.
+    IF (v_outlook->>'shortfall')::numeric > 0 AND p->>'chat_id' = finance.fn_owner_reminder_chat('remind_account_short')::text THEN
+        PERFORM finance.fn_account_short_told(v_acct);
+    END IF;
 
     RETURN jsonb_build_object('ok', true,
         'statement_id', v_stmt,
@@ -488,7 +493,7 @@ BEGIN
         'balance_at_period_end', CASE WHEN p->>'source' = 'file' THEN (v_prep->>'closing_balance')::numeric END,
         'after_period', CASE WHEN p->>'source' = 'file' THEN COALESCE((v_prep->>'after_period')::numeric, 0) END,
         'outlook', v_outlook,
-        'tell_user', finance.fn_statement_report(v_prep->>'account_label', v_prep->>'currency', (v_prep->>'period_end')::date,
+        'report', finance.fn_statement_report(v_prep->>'account_label', v_prep->>'currency', (v_prep->>'period_end')::date,
                                                  (v_prep->>'open_difference')::numeric, v_outlook, core.fn_today(),
                                                  -- nur solange der gebuchte Stand der von gestern ist: sonst steht von heute schon etwas im System
                                                  CASE WHEN (SELECT balance FROM finance.account_balances WHERE account_id = v_acct) = (v_prep->>'closing_balance')::numeric

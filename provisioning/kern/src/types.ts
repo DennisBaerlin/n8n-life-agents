@@ -537,8 +537,9 @@ export interface ModelClient {
 // ---- Telegram -----------------------------------------------------------------------------------------------------
 export interface InlineButton { text: string; data?: string; url?: string }
 // once = genau ein Versuch: für Meldungen, die lieber ausfallen als doppelt kommen.
+// unasked = niemand wartet darauf: außerhalb des Erinnerungs-Fensters ohne Ton (docs/reference/ui.md Regel 23); silent geht vor.
 // forceReply öffnet das Eingabefeld als Antwort auf diese Nachricht; Knöpfe gehen vor, Telegram nimmt nur eins von beiden.
-export interface SendOptions { buttons?: InlineButton[][]; html?: boolean; silent?: boolean; once?: true; forceReply?: true }
+export interface SendOptions { buttons?: InlineButton[][]; html?: boolean; silent?: boolean; unasked?: true; once?: true; forceReply?: true }
 export interface TelegramOut {
   // Teilt über 3500 Zeichen an Absätzen; Knöpfe am letzten Teil. Rückgabe: Kennungen aller Teile.
   sendText(chatId: string, text: string, opts?: SendOptions): Promise<number[]>;

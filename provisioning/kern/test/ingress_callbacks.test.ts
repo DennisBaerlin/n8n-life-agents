@@ -79,7 +79,7 @@ function bench(o: Options = {}) {
       answerCallback: async (_id: string, toast?: string) => { note('ack', toast ?? ''); return true; },
       editText: async (_chat: string, _id: number, html: string) => { note('mark', html); return true; },
       editCaption: async (_chat: string, _id: number, html: string) => { note('caption', html); return true; },
-      sendText: async (chat: string, body: string, opts?: SendOptions) => { note('send', Number(chat), body, ...rowsOf(opts?.buttons)); return [1]; },
+      sendText: async (chat: string, body: string, opts?: SendOptions) => { note(opts?.unasked ? 'still' : 'send', Number(chat), body, ...rowsOf(opts?.buttons)); return [1]; },
     },
     runner: { start: async (req: RunRequest) => { note('run', req.agent); requests.push(req); return outcomes.shift() ?? { status: 'done', run_id: req.run_id!, output: 'x' }; } },
     thinking: { open: async (_chat: string, key: string) => { note('thinking', key); }, close: async (key: string) => { note('quiet', key); } },
@@ -116,8 +116,8 @@ test('Anfrage annehmen: Mitglied bekommt Begrüßung, Bereiche und Sprach-Auswah
   const lang = (await admin.one<{ l: string }>("SELECT agent.fn_person_lang('kern_lena')->>'lang' AS l"))!.l;
   const hello = fill(text('core.orch.member_confirmed', lang), { owner, name: 'Lena Beispiel', example: await example('kern_lena') });
   assert.deepEqual(r.seen, [['ack', ''], ['mark', CHOSEN],
-    ['send', PARTNER, `${hello}\n\n${text('core.onboarding.ready.member_areas', lang)}`, [[text('core.onboarding.ready.btn_areas', lang), 'onboarding:_area:']]],
-    ['language', { personId: 'kern_lena', chatId: String(PARTNER), mode: 'self', suggest: 'en' }]]);
+    ['still', PARTNER, `${hello}\n\n${text('core.onboarding.ready.member_areas', lang)}`, [[text('core.onboarding.ready.btn_areas', lang), 'onboarding:_area:']]],
+    ['language', { personId: 'kern_lena', chatId: String(PARTNER), mode: 'self', unasked: true, suggest: 'en' }]]);
   const again = await tap(OWNER, `confirm:${id}`);
   assert.deepEqual(again.seen, [['ack', text('core.orch.toast_confirm_failed')], ['mark', 'Frage']]);
   await admin.many("UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,1,language}', '\"de\"') WHERE name = 'family'");
@@ -125,7 +125,7 @@ test('Anfrage annehmen: Mitglied bekommt Begrüßung, Bereiche und Sprach-Auswah
 
 test('Anfrage ablehnen: Absage in der Sprache des Mitglieds; ohne Chat nur die Quittung', async () => {
   const id = await pairing('kern_kim', CHILD);
-  assert.deepEqual((await tap(OWNER, `reject:${id}`)).seen, [['ack', ''], ['mark', CHOSEN], ['send', CHILD, fill(text('core.orch.member_rejected', 'en'), { owner })]]);
+  assert.deepEqual((await tap(OWNER, `reject:${id}`)).seen, [['ack', ''], ['mark', CHOSEN], ['still', CHILD, fill(text('core.orch.member_rejected', 'en'), { owner })]]);
   assert.deepEqual((await tap(OWNER, `reject:${id}`)).seen, [['ack', text('core.orch.toast_already_done')], ['mark', 'Frage']]);
 });
 
@@ -208,7 +208,7 @@ test('Rückgabe eines Handlers: Quittung, dann Markieren, dann Nachrichten', asy
     ['mehrere, leere fallen weg', { ok: true, reply: [{ text: 'A' }, { text: '' }, { text: 'B' }] }, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'A'], ['send', PARTNER, 'B']]],
     ['Auswahl', { ok: true, choice_card: card }, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'Welches?', [['1', 'tst:1'], ['2', 'tst:2']], [['3', 'tst:3'], ['4', 'tst:4']], [['5', 'tst:5']], [['mehr', 'tst:more']]]]],
     ['Stil gewählt, Owner erfährt es', { ok: true, sticker_event: 'persona_chosen', owner_notice: 'Lena hat gewählt', reply: { text: 'C' } },
-      [['ack', ''], ['mark', CHOSEN], ['sticker', PARTNER, 'hallo'], ['send', OWNER, 'Lena hat gewählt'], ['send', PARTNER, 'C']]],
+      [['ack', ''], ['mark', CHOSEN], ['sticker', PARTNER, 'hallo'], ['still', OWNER, 'Lena hat gewählt'], ['send', PARTNER, 'C']]],
     ['Folge ohne passenden Vorsatz', { ok: true, route: 'plan', verb: 'plan', domain: 'finance' }, [['ack', ''], ['mark', CHOSEN]]],
   ] as [string, JsonObject, Seen[]][]) {
     await handler(ret);
@@ -221,7 +221,7 @@ test('Rückgabe eines Handlers: Quittung, dann Markieren, dann Nachrichten', asy
 
 test('Eine Nachricht, die nicht ankommt, hält die folgenden nicht auf', async () => {
   await handler({ ok: true, owner_notice: 'geht verloren', reply: [{ text: 'A' }] });
-  const r = await tap(PARTNER, 'tst:1', { breaks: 'send' });
+  const r = await tap(PARTNER, 'tst:1', { breaks: 'still' });
   assert.deepEqual(r.seen, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'A']]);
   assert.deepEqual(r.log.filter((l) => l.event === 'ingress_error').map((l) => l.fields.where), ['owner_notice']);
 });
@@ -350,7 +350,7 @@ test('Plan-Knopf, während eine Frage des Beraters wartet: Sie kommt gleich, ohn
 
 test('Der Tipp setzt den Plan in Kraft: Ohne weitere Frage folgen gleich die vereinbarten Einträge', async () => {
   const rollout = nodeOf(main, 'Prompt rollout?').parameters.conditions!.conditions[0]!.leftValue;
-  const steps: Seen = ['rolloutNext', { chatId: String(OWNER), footerKey: '', skip: false }];
+  const steps: Seen = ['rolloutNext', { chatId: String(OWNER), footerKey: '', skip: false, agent: '' }];
   for (const [ret, waiting] of [[{ then: 'none', rollout: true }, true], [{ then: 'next', rollout: true }, true], [{ then: 'next', rollout: true }, false], [{ then: 'next' }, false]] as const) {
     await admin.many('DELETE FROM agent.chat_prompts');
     const id = await question('open', 'Gilt der Plan so?');
@@ -359,6 +359,12 @@ test('Der Tipp setzt den Plan in Kraft: Ohne weitere Frage folgen gleich die ver
     await handler(result);
     const r = await tap(OWNER, `q:${id}:yes`);
     const sent = r.seen.some(([what]) => what === 'send');
+    const [name, args] = r.seen.at(-1)!;
+    if (name === 'rolloutNext') {
+      const { runStartedAt, ...rest } = args as JsonObject;
+      assert.match(String(runStartedAt), /^\d{4}-/);
+      r.seen.splice(-1, 1, [name, rest]);
+    }
     const want = evaluate(rollout, { 'Dispatch callback': { result }, 'Prompt card': { sent } });
     assert.deepEqual([sent, r.seen.at(-1)], [waiting && ret.then === 'next', want ? steps : r.seen[sent ? 2 : 1]], JSON.stringify([ret, waiting]));
   }

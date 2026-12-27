@@ -13,7 +13,7 @@ import { compose, COMPOSE_KEYS, composeInput, MAX_CHOICE_TEXT, openText } from '
 import { sendDuePrompt } from './due_prompt.ts';
 import type { DuePrompt } from './due_prompt.ts';
 import { thinkingKey } from './launch.ts';
-import { choiceAgents } from './manifest_view.ts';
+import { advisorOf, choiceAgents } from './manifest_view.ts';
 import { chatText, splitHandover, stripMarkers } from './markers.ts';
 import { orLog } from './menus/menu.ts';
 import { HANDED_OVER, netTarget } from './net.ts';
@@ -42,7 +42,9 @@ export function stickerSender(d: Pick<DeliverDeps, 'tg' | 'log'>): DeliverDeps['
 // started: Ein Folge-Lauf hat geantwortet, damit ist hier nichts mehr zu sagen. stopped: Der Dienst hält an; ohne fn_finish_turn meldet es der
 // nächste Start.
 type Ending = { kind: 'started' } | { kind: 'stopped' }
-  | { kind: 'said'; due: Omit<DuePrompt, 'runStartedAt'>; skip: boolean; missing?: string };
+  | { kind: 'said'; due: Omit<DuePrompt, 'runStartedAt'>; skip: boolean; missing?: string;
+    // Berater, dessen Plan der Knopf betraf; ohne Angabe zählt, wer geantwortet hat.
+    planAgent?: string };
 // agent leer = die nächste Nachricht verteilt wieder der Verteiler.
 interface Answer { text: string; agent: string; open: boolean }
 
@@ -94,7 +96,7 @@ class Exit {
     const missing = sent ? undefined : end.missing;
     if (sent) this.step('due_prompt');
     else if (missing) { this.step('due_prompt_missing'); await this.say(missing); }
-    await d.menus.rolloutNext({ chatId, footerKey: '', skip: end.skip || sent || !!missing });
+    await d.menus.rolloutNext({ chatId, footerKey: '', skip: end.skip || sent || !!missing, agent: end.planAgent ?? end.due.agent, runStartedAt: turn.run_at });
   }
 
   async answer(): Promise<Ending> {
@@ -143,7 +145,7 @@ class Exit {
     if (input.net) await this.bind(this.netOwner(input.net.tool, input.net.result, input.netFailed));
     return {
       kind: 'said', skip: c.reactOnly || c.silent || c.open || asksBack(choice ? body : text),
-      due: { replied: !choice && (text !== '' || c.silent), sendNext: choice ? 'false' : 'true', agent: c.answerAgent ? `agent.${c.answerAgent}` : '', asked: c.open || asksBack(c.body), ...(choice ? { choice } : {}) },
+      due: { replied: !choice && (text !== '' || c.silent), sendNext: choice ? 'false' : 'true', agent: c.answerAgent ? `agent.${c.answerAgent}` : '', ...(choice ? { choice } : {}) },
       ...(choice ? { missing: body } : c.awaitPrompt ? { missing: t.text('core.orch.relay_empty') } : {}),
     };
   }
@@ -177,7 +179,7 @@ class Exit {
     const text = this.o.kind === 'failed' || (command && !output.trim()) ? await this.failureText('core.orch.agent_unavailable') : c.notice ? openText([c.rest], t) : c.text;
     if (text) await this.say(text);
     if (!command) await this.bindTap(c.notice ? '' : this.owner(), output || text);
-    return { kind: 'said', due: { replied: true, sendNext: 'true', agent: '' }, skip: c.notice !== null };
+    return { kind: 'said', due: { replied: true, sendNext: 'true', agent: '' }, skip: c.notice !== null, ...(this.d.manifests.advisors.has(this.agent) ? { planAgent: `agent.${this.agent}` } : {}) };
   }
 
   // ---- Berater-Knopf --------------------------------------------------------------------------------------------------
@@ -230,7 +232,8 @@ class Exit {
     else if (text) await this.say(text);
     await this.bindTap(a.agent, a.text);
     const answered = x.ran ?? a.agent;
-    return { kind: 'said', due: { replied: !quiet, sendNext: x.sendNext ?? 'true', agent: answered && `agent.${answered}` }, skip: sent || a.open || asksBack(text),
+    const tapped = this.turn.net?.from ?? this.agent;
+    return { kind: 'said', due: { replied: !quiet, sendNext: x.sendNext ?? 'true', agent: answered && `agent.${answered}` }, skip: sent || a.open || asksBack(text), planAgent: `agent.${tapped}`,
       ...(quiet ? { missing: this.t.text('core.orch.relay_empty') } : {}) };
   }
 
@@ -238,7 +241,7 @@ class Exit {
   async handoff(): Promise<Ending> {
     const { t, turn, o, output, agent } = this;
     const { ids, tasks } = turn.handoff!;
-    const done: Ending = { kind: 'said', due: { replied: true, sendNext: 'true', agent: '' }, skip: false };
+    const done: Ending = { kind: 'said', due: { replied: true, sendNext: 'true', agent: '' }, skip: false, planAgent: advisorOf(this.d.manifests, turn.handoff!.domain) };
     const h = splitHandover(output, this.specialists);
     const text = stripMarkers(h.text).text;
     const owner = h.hand && !h.sentence ? '' : this.owner();

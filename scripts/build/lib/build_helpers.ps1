@@ -665,19 +665,19 @@ function New-AdvisorPlanToolNodes {
         $fields += ', handoff_tasks (optional entries the user AGREED to that need a booking or master data: [{"kind":"savings_goal|savings_plan|recurring_payment|recurring_transfer|other","payload":{raw figures the user named},"text":"one plain sentence, max 300 characters, conversation language"} ]; always the full list of this topic, [] clears it, omit to keep it; an idea the user did not accept is no entry)'
     }
     $propose = New-AdvisorToolNode 'tool_propose_plan_topics' (Resolve-CoreServiceAlias 'core:propose_plan_topics' $ServiceMap) `
-        ('Propose the topics of ONE plan part as cards the user taps (one or more short topics per part). Nothing applies before the tap, and the tap takes exactly what the card shows. Your reply after the call is empty; ok:true means the card is shown. Small change to a published plan (progress phase change): the card is the one question whether the change applies; cards 0 = no card needed, say what next says. One call per part: one card per topic, or one_card=true for one card with all. A new proposal replaces the waiting card. ok:false names the code and the topic number; nothing reached the user - fix exactly that and call again. Each topic: ' + $fields + '.') `
+        ('Propose the topics of ONE plan part as cards the user taps (one or more short topics per part). Nothing applies before the tap, and the tap takes exactly what the card shows. ok:true means the card is shown; then answer only what else the user asked, otherwise your reply is empty. Small change to a published plan (progress phase change): the card is the one question whether the change applies; cards 0 = no card needed, say what next says. One call per part: one card per topic, or one_card=true for one card with all. A new proposal replaces the waiting card. ok:false names the code and the topic number; nothing reached the user - fix exactly that and call again. Each topic: ' + $fields + '.') `
         (@(
             ,@('section_key', "Catalog section key of this part from your instructions, e.g. $SectionKeyHint", 'string')
             ,@('topics', 'JSON array string of 1-8 topic objects of this part, fields as in the tool description', 'string')
             ,@('one_card', 'true = all topics on one card (going through an existing plan); false = one card per topic', 'boolean')
             ,@('more_in_part', 'true = this part gets further topics in a later proposal (it is not complete with these cards); false = these cards complete the part', 'boolean')
             ,@('full_review', 'true only when the user explicitly asked to go through the whole published plan part by part; false for every other change', 'boolean', 'false')
-        ) + $SyncFields) ([ordered]@{ domain = $DomainExpr }) $ProposePos -StartNode $StartNode
+        ) + @(,$script:AlsoAskedField) + $SyncFields) ([ordered]@{ domain = $DomainExpr }) $ProposePos -StartNode $StartNode
     $record = New-AdvisorToolNode 'tool_record_check_findings' (Resolve-CoreServiceAlias 'core:record_check_findings' $ServiceMap) `
         'Record the findings of ONE final-check pass over the whole draft: every real contradiction between two topics (or against the data) and every topic covered only halfway. The database adds open points and missing parts itself, brings an overview and then one card per point, and asks you for a second (last) pass only when a point changed topics. Write nothing about the findings in the chat, never count or number them. Each finding: category contradiction|missing, ref_a {"section_key":"...","topic":"..."} and quote_a (max 300 characters); for a contradiction also ref_b and quote_b. quote_a/quote_b: copy a short passage character for character from that topic text (same case, punctuation and umlauts; never paraphrase or translate). ref.topic is required whenever the part has topics and must be that topic exact name; then proposal (the changed topic: section_key, topic, content and the other topic fields) or question (max 300 characters). [] when nothing was found. ok:false invalid_finding or quote_not_found with index: fix that finding and call again; check_passes_exhausted: no further pass, offer to publish; no_draft: there is nothing to check.' `
-        @(
+        (@(
             ,@('findings', 'JSON array string of all findings of this pass, fields as in the tool description; [] when none', 'string')
-        ) ([ordered]@{ domain = $DomainExpr }) $RecordPos -StartNode $StartNode
+        ) + @(,$script:AlsoAskedField)) ([ordered]@{ domain = $DomainExpr }) $RecordPos -StartNode $StartNode
     @{ Propose = $propose; Record = $record }
 }
 
@@ -1270,12 +1270,12 @@ function Add-ServiceTools {
 #     'Markdown' -> echtes Plain = 'HTML' + HTML-escapter Text.
 #   -OnError 'continueErrorOutput' schaltet den Fehler-Ausgang frei (fuer den Markdown->Plain-Fallback).
 function New-TelegramSendNode {
-    param([string]$Name, [int[]]$Pos, [string]$TextExpr,
+    param([string]$Name, [int[]]$Pos, [string]$TextExpr, [Parameter(Mandatory)][string]$Message, [string]$ReplyWhenJs,
           [string]$ChatIdExpr = '__OWNER_CHAT_ID__',
           [switch]$NoEscape, [int]$MaxTries = 3, [int]$WaitBetweenTries = 2000,
           [string]$ParseMode, [string]$OnError, $DisableNotification = $null, [switch]$ForceReply)
     $addl = [ordered]@{ appendAttribution = $false }
-    if ($null -ne $DisableNotification) { $addl['disable_notification'] = $DisableNotification }   # Bool oder ={{ }}-Ausdruck
+    $mark = Resolve-MessageMark $Name $Message $ReplyWhenJs $DisableNotification; if ($null -ne $mark.Silent) { $addl['disable_notification'] = $mark.Silent }
     if ($PSBoundParameters.ContainsKey('ParseMode')) { $addl['parse_mode'] = $ParseMode }
     $params = [ordered]@{
         additionalFields = $addl
@@ -1285,15 +1285,7 @@ function New-TelegramSendNode {
     # -ForceReply: Telegram oeffnet das Eingabefeld als Antwort auf diese Nachricht. n8n kennt nur force_reply + selective,
     # keinen input_field_placeholder (Quelltext 2.49.8) -> der Hinweis steht im Text selbst.
     if ($ForceReply) { $params['replyMarkup'] = 'forceReply'; $params['forceReply'] = [ordered]@{ force_reply = $true; selective = $true } }
-    $node = [ordered]@{
-        parameters = $params
-        type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
-        id = (New-Id); name = $Name
-        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
-        credentials = @{ telegramApi = $CRED_TELEGRAM }
-    }
-    if ($OnError) { $node['onError'] = $OnError }
-    $node
+    New-TelegramSendShell $Name $Pos $mark.Note $params $MaxTries $WaitBetweenTries $OnError
 }
 
 # New-TelegramRelayChain — ein Weg fuer jede Agent-Antwort an den Chat (Orchestrator-Relay, Paket-Befehle, Onboarding-
@@ -1340,7 +1332,7 @@ return chunks.map((c, i) => ({ json: { text: esc(c), part: i + 1, parts: chunks.
         position = $Pos; id = (New-Id); name = "$Name split" }
     $loop = Build-Loop "$Name loop" @(($Pos[0] + 200), $Pos[1])
     $any = Build-If "$Name any?" @(($Pos[0] + 100), ($Pos[1] - 120)) '={{ $json.empty !== true }}' 'true' 'equals' 'boolean'
-    $send = New-TelegramSendNode $Name @(($Pos[0] + 400), ($Pos[1] + 120)) "={{ `$json.text }}" -ChatIdExpr $ChatIdExpr -NoEscape -ParseMode 'HTML'
+    $send = New-TelegramSendNode $Name -Message 'reply' @(($Pos[0] + 400), ($Pos[1] + 120)) "={{ `$json.text }}" -ChatIdExpr $ChatIdExpr -NoEscape -ParseMode 'HTML'
     # main[0] = done, main[1] = loop — beide MUESSEN Arrays bleiben (ein Ein-Element-Array entpackt PowerShell sonst
     # zu einem Objekt -> n8n-Import "connections.<loop>.main[0] Expected array, received object").
     $doneArr = @(if ($DoneTo) { E $DoneTo })
@@ -1364,7 +1356,7 @@ return chunks.map((c, i) => ({ json: { text: esc(c), part: i + 1, parts: chunks.
 # tragen (.first(), nie .item) und darf nie leer werden. n8n bindet den Tipp an die Execution, nicht an die
 # Nachricht -> mehrere Warte-Nodes nacheinander in einer Execution brauchen den Stale-Tap-Schutz (Aufrufer).
 function New-TelegramSendAndWaitNode {
-    param([string]$Name, [int[]]$Pos, [string]$MessageExpr,
+    param([string]$Name, [int[]]$Pos, [string]$MessageExpr, [Parameter(Mandatory)][string]$Message,   # n8n kann diese Frage nicht stumm senden (cron_toggle_lint l)
           [string]$ChatIdExpr = '__OWNER_CHAT_ID__', [string]$ApprovalType = 'double',
           [string]$ApproverIdsExpr,
           # Textkatalog: keine Default-Texte — jeder Aufrufer gibt Knopf-Texte und Popup in der Sprache
@@ -1426,7 +1418,7 @@ function New-TelegramSendAndWaitNode {
     [ordered]@{
         parameters = $params
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
-        id = (New-Id); name = $Name
+        id = (New-Id); name = $Name; notes = (Resolve-MessageMark $Name $Message).Note
         retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
         credentials = @{ telegramApi = $CRED_TELEGRAM }; webhookId = (New-Id)
     }
@@ -1479,7 +1471,7 @@ return { json: Object.assign({}, $input.item.json, { stale_tap: stale }) };
 # (z. B. "={{ 'confirm:' + ... }}"). n8n baut daraus reply_markup.inline_keyboard (GenericFunctions
 # addAdditionalFields: rows[].row.buttons[].{text, additionalFields.callback_data}); hitl_gate_test prueft es.
 function New-TelegramInlineKeyboardSendNode {
-    param([string]$Name, [int[]]$Pos, [string]$TextExpr, [array]$Buttons, [array]$Rows,
+    param([string]$Name, [int[]]$Pos, [string]$TextExpr, [array]$Buttons, [array]$Rows, [Parameter(Mandatory)][string]$Message, [string]$ReplyWhenJs,
           [string]$ChatIdExpr = '__OWNER_CHAT_ID__',
           [switch]$NoEscape, [int]$MaxTries = 3, [int]$WaitBetweenTries = 2000, $DisableNotification = $null,
           [string]$ParseMode = '', [string]$OnError = '')
@@ -1487,23 +1479,16 @@ function New-TelegramInlineKeyboardSendNode {
     if (-not $Rows) { $Rows = @( ,@($Buttons) ) }
     $rowNodes = @($Rows | ForEach-Object { [ordered]@{ row = [ordered]@{ buttons = @($_ | ForEach-Object { & $toBtn $_ }) } } })
     $addl = [ordered]@{ appendAttribution = $false }
-    if ($null -ne $DisableNotification) { $addl['disable_notification'] = $DisableNotification }
+    $mark = Resolve-MessageMark $Name $Message $ReplyWhenJs $DisableNotification; if ($null -ne $mark.Silent) { $addl['disable_notification'] = $mark.Silent }
     if ($ParseMode) { $addl['parse_mode'] = $ParseMode }
-    $node = [ordered]@{
-        parameters = [ordered]@{
+    $params = [ordered]@{
             additionalFields = $addl
             chatId      = $ChatIdExpr
             text        = (Resolve-TgTextExpr $TextExpr $NoEscape.IsPresent)
             replyMarkup = 'inlineKeyboard'
             inlineKeyboard = [ordered]@{ rows = $rowNodes }
-        }
-        type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
-        id = (New-Id); name = $Name
-        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
-        credentials = @{ telegramApi = $CRED_TELEGRAM }
     }
-    if ($OnError) { $node['onError'] = $OnError }
-    $node
+    New-TelegramSendShell $Name $Pos $mark.Note $params $MaxTries $WaitBetweenTries $OnError
 }
 
 # Vorschlag mit einem Knopf (naechster Schritt, core.fn_get_next_step) — Gegenstueck zu New-TelegramRelayChain:
@@ -1516,7 +1501,7 @@ function New-TelegramKeyboardSendWithFallback {
           [Parameter(Mandatory)][string]$ButtonTextExpr, [Parameter(Mandatory)][string]$ButtonDataExpr,
           [Parameter(Mandatory)][string]$ChatIdExpr)
     $textExpr = "={{ String($TextJs || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}"
-    New-TelegramInlineKeyboardSendNode $Name $Pos $textExpr -ChatIdExpr $ChatIdExpr -NoEscape -MaxTries 1 `
+    New-TelegramInlineKeyboardSendNode $Name -Message 'reply' $Pos $textExpr -ChatIdExpr $ChatIdExpr -NoEscape -MaxTries 1 `
         -ParseMode 'HTML' -OnError 'continueErrorOutput' -Buttons @( @{ Text = $ButtonTextExpr; Data = $ButtonDataExpr } )
 }
 
@@ -1527,7 +1512,7 @@ function New-TelegramChoiceCardSendNode {
           [Parameter(Mandatory)][string]$ChatIdExpr)
     $opt = { param($i) @{ Text = "={{ ($CardExpr).options[$i].text }}"; Data = "={{ ($CardExpr).options[$i].data }}" } }
     $more = @{ Text = "={{ ($CardExpr).more.text }}"; Data = "={{ ($CardExpr).more.data }}" }
-    New-TelegramInlineKeyboardSendNode $Name $Pos "={{ ($CardExpr).text }}" -ChatIdExpr $ChatIdExpr -Rows @(
+    New-TelegramInlineKeyboardSendNode $Name -Message 'reply' $Pos "={{ ($CardExpr).text }}" -ChatIdExpr $ChatIdExpr -Rows @(
         @((& $opt 0), (& $opt 1)), @((& $opt 2), (& $opt 3)), @((& $opt 4), (& $opt 5)), @(,$more))
 }
 
@@ -1672,7 +1657,7 @@ function New-TelegramSendDocumentNode {
             additionalFields   = $addl
         }
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
-        id = (New-Id); name = $Name
+        id = (New-Id); name = $Name; notes = (Resolve-MessageMark $Name 'reply').Note
         retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
         credentials = @{ telegramApi = $CRED_TELEGRAM }
     }

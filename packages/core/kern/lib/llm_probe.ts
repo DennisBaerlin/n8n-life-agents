@@ -24,7 +24,7 @@ async function answers(d: Access): Promise<boolean> {
   }
 }
 
-export async function probeModel(d: Access, trigger: 'cron' | 'button'): Promise<{ due: boolean; ok: boolean; sent: number }> {
+export async function probeModel(d: Access, trigger: 'cron' | 'button', asker = ''): Promise<{ due: boolean; ok: boolean; sent: number }> {
   const host = d.db.as('host');
   const { due, incident_id } = await host.fn<{ due: boolean; incident_id: number | null }>('core.fn_llm_probe_due', { trigger });
   if (!due) return { due, ok: false, sent: 0 };
@@ -32,6 +32,6 @@ export async function probeModel(d: Access, trigger: 'cron' | 'button'): Promise
   const { messages } = await host.fn<{ messages: { chat_id: string; text: string; buttons: InlineButton[][] }[] }>('core.fn_llm_probe_result', { incident_id, ok, trigger });
   let sent = 0;
   // Ein blockierter Bot bei einer Person hält die anderen nicht auf; den Fehler protokolliert der Telegram-Zugang.
-  for (const m of messages) await d.tg.sendText(m.chat_id, m.text, { buttons: m.buttons }).then(() => { sent++; }, () => {});
+  for (const m of messages) await d.tg.sendText(m.chat_id, m.text, { buttons: m.buttons, ...(m.chat_id === asker ? {} : { unasked: true }) }).then(() => { sent++; }, () => {});
   return { due, ok, sent };
 }

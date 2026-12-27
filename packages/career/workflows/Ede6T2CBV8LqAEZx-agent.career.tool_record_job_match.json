@@ -343,6 +343,7 @@
       ],
       "id": "1b32a065-0997-5cd2-ac21-dca07543ddcc",
       "name": "Offer scan",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

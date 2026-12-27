@@ -75,7 +75,8 @@ function runner() {
 const tool = (name: string) => { const t = registry.tools.get(`core:${name}`); assert.ok(t, `core:${name} geladen`); return t; };
 async function call(name: string, input: JsonObject, chat = OWNER, ctx?: AfterContext): Promise<{ value: JsonObject } | { request: PendingWrite; ctx: AfterContext }> {
   const c = ctx ?? await context(chat);
-  const o = await runner().runTool(tool(name), input, c, 'toolu_1');
+  const asks = ['propose_plan_topics', 'record_check_findings', 'publish_plan'].includes(name) ? { user_also_asked: false, ...input } : input;
+  const o = await runner().runTool(tool(name), asks, c, 'toolu_1');
   assert.deepEqual(alerts, [], 'kein Alarm');
   return o.kind === 'park' ? { request: o.request, ctx: c } : { value: o.value as JsonObject };
 }
@@ -127,7 +128,8 @@ describe('propose_plan_topics', () => {
     const two = [{ topic: 'Rolle', content: 'Teamleitung im Gartenbau.' }, { topic: 'Ort', content: 'Nur in Leipzig.' }];
     const r = await propose('targets', two, { more_in_part: true });
     const rows = await prompts();
-    assert.deepEqual(r, { ok: true, cards: 2, prompt_ids: rows.map((p) => Number(p.id)), deferred_entries: [], next: r.next });
+    assert.deepEqual(r, { ok: true, cards: 2, prompt_ids: rows.map((p) => Number(p.id)), deferred_entries: [], next: r.next, final_reply: '' });
+    assert.equal((await propose('targets', two, { user_also_asked: true })).final_reply, null, 'der Nutzer wollte noch etwas');
     assert.deepEqual(rows.map((p) => [p.payload.more_in_part, (p.payload.topics as JsonObject[]).length]), [[true, 1], [true, 1]]);
     assert.deepEqual(await plans(), []);
     const one = await propose('targets', two, { one_card: true });
@@ -218,7 +220,7 @@ describe('record_check_findings', () => {
     await clearPlans();
     await save('targets', 'Rolle', 'Teamleitung im Gartenbau.', { open_points: ['Gehalt klären'] });
     const first = await record([]);
-    assert.deepEqual(Object.keys(first).sort(), ['counts', 'last_pass', 'ok', 'pass'], 'die Karten kündigt niemand an');
+    assert.deepEqual(Object.keys(first).sort(), ['counts', 'final_reply', 'last_pass', 'ok', 'pass'], 'die Karten kündigt niemand an');
     assert.deepEqual([first.ok, first.pass, first.last_pass, (first.counts as JsonObject).open_point], [true, 1, false, 1]);
     const second = await record([]);
     assert.deepEqual([second.pass, second.last_pass], [2, true]);
@@ -363,7 +365,7 @@ describe('publish_plan', () => {
 
   test('Kleine Änderung am gültigen Plan: Statt der Karte steht die eine Frage im Chat, eine Absage kommt vorher; beides wie im gebauten Ablauf', async () => {
     await replacing();
-    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: true, published: false, note: answerOf(N8N, 'Return asked', 'note', {}) });
+    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: true, published: false, note: answerOf(N8N, 'Return asked', 'note', {}), final_reply: '' });
     const [asked] = await admin.many('SELECT kind, status FROM agent.chat_prompts');
     assert.deepEqual([asked, (await plans()).map((p) => p.status)], [{ kind: 'plan_change', status: 'queued' }, ['active', 'draft']]);
     await enter();

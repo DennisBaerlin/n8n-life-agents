@@ -13,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $CRED_TELEGRAM = @{ id = 'x'; name = 'x' }
 . (Join-Path $repo 'scripts\build\lib\build_helpers.ps1')
+. (Join-Path $repo 'scripts\build\lib\telegram_photo.ps1')   # Resolve-MessageMark
 . (Join-Path $repo 'scripts\lib\judge_prompt.ps1')
 $failed = 0
 . (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That

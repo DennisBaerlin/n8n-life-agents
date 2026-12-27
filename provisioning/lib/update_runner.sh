@@ -119,7 +119,8 @@ _ur_send() {
     rm=(--data-urlencode "reply_markup=$(jq -c '{inline_keyboard: .}' <<<"$kb")")
   fi
   tg_api_curl "$token" sendMessage -fsS --max-time 20 -o /dev/null \
-    --data-urlencode "chat_id=${chat}" --data-urlencode "text=${text}" "${rm[@]}" >/dev/null 2>&1
+    --data-urlencode "chat_id=${chat}" --data-urlencode "text=${text}" \
+    --data-urlencode "disable_notification=$(owner_tg_silent)" "${rm[@]}" >/dev/null 2>&1
 }
 
 # _ur_busy_s <zeitgrenze_s> -> busy-Dauer fuer ein Lebenszeichen: Zeitgrenze des Schritts + KILL-Frist, hoechstens 4 h

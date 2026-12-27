@@ -57,7 +57,7 @@ async function askOwner(claim: Claim, d: IngressDeps): Promise<void> {
   const t = await d.texts({ keys: ['core.orch.invite_request', 'core.orch.invite_request_unnamed', 'core.orch.btn_confirm', 'core.orch.btn_reject', roleKey] });
   const role = t.has(roleKey) ? t.text(roleKey) : claim.role ?? '?';
   await d.tg.sendText(d.ownerChatId, claim.full_name ? t.fill('core.orch.invite_request', { name: claim.full_name, role }) : t.fill('core.orch.invite_request_unnamed', { role }),
-    { buttons: [[{ text: t.text('core.orch.btn_confirm'), data: `confirm:${claim.id}` }, { text: t.text('core.orch.btn_reject'), data: `reject:${claim.id}` }]] });
+    { unasked: true, buttons: [[{ text: t.text('core.orch.btn_confirm'), data: `confirm:${claim.id}` }, { text: t.text('core.orch.btn_reject'), data: `reject:${claim.id}` }]] });
 }
 
 async function knock({ c, from, step }: Incoming, d: IngressDeps): Promise<void> {
@@ -67,5 +67,5 @@ async function knock({ c, from, step }: Incoming, d: IngressDeps): Promise<void>
   if (r.knock?.notify !== true) return;
   const t = await d.texts({ keys: ['core.orch.unknown_user', 'core.orch.btn_block'] });
   await d.tg.sendText(d.ownerChatId, t.fill('core.orch.unknown_user', { name: from.first_name || '?', uid: String(from.id) }),
-    { buttons: [[{ text: t.text('core.orch.btn_block'), data: `block:${from.id}` }]] });
+    { unasked: true, buttons: [[{ text: t.text('core.orch.btn_block'), data: `block:${from.id}` }]] });
 }

@@ -319,6 +319,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ '__OWNER_CHAT_ID__' }}",
@@ -349,6 +350,7 @@
       ],
       "id": "8c83974e-4a0b-5a8e-9bec-8fec69e15868",
       "name": "Send announce",
+      "notes": "message:reconcile_accounts",
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
@@ -395,7 +397,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: '__OWNER_CHAT_ID__', photo: $json.png, caption: String($json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($json.buttons) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: '__OWNER_CHAT_ID__', photo: $json.png, caption: String($json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($json.buttons) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -415,6 +417,7 @@
       ],
       "id": "f5c4c283-66cb-5114-87d2-5afe42a1e9fa",
       "name": "Send photo",
+      "notes": "message:reconcile_accounts",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -509,7 +512,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: '__OWNER_CHAT_ID__', photo: $('Loop photos').first(1).json.png, caption: String($('Loop photos').first(1).json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Loop photos').first(1).json.buttons) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: '__OWNER_CHAT_ID__', photo: $('Loop photos').first(1).json.png, caption: String($('Loop photos').first(1).json.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Loop photos').first(1).json.buttons) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -529,6 +532,7 @@
       ],
       "id": "4d3d819e-5bd4-5547-9311-cf88524d524c",
       "name": "Send photo again",
+      "notes": "message:reconcile_accounts",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -598,7 +602,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ ($('Paint pictures').first().json.text).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -628,6 +633,7 @@
       ],
       "id": "b7db38f0-3f44-544a-b41a-b5fd78031b41",
       "name": "Send text",
+      "notes": "message:reconcile_accounts",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

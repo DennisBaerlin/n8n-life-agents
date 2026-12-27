@@ -161,6 +161,20 @@ test('Preis gestiegen: offene Frage als Bild, ohne Maler als Text, je Empfänger
   }
 });
 
+test('Konto wird knapp: offene Frage als Bild an den Owner, jede Lage einmal', async (t) => {
+  const painter = await startRecorder();
+  t.after(() => painter.stop());
+  const bench = cronBench(b, m, { painter });
+  await inCase('ctf_account_short', async () => {
+    const { sent, code } = await bench.run('finance.remind_account_short');
+    assert.deepEqual([code, sent.map((s) => [s.method, Number(s.chat)])], [undefined, [['sendPhoto', OWNER]]]);
+    const labels = sent[0]!.buttons.flat().map(([label]) => label);
+    for (const key of ['btn_what', 'btn_everyday_add']) assert.ok(labels.includes(text(`finance.account_short.${key}`)), key);
+    assert.deepEqual((await bench.run('finance.remind_account_short')).sent, [], 'dieselbe Lage nur einmal');
+  });
+  await many("DELETE FROM agent.chat_prompts WHERE kind = 'account_short'");
+});
+
 // ---- Zinsen -------------------------------------------------------------------------------------------------------
 const tapOn = (data: string) => b.admin.fn<JsonObject>('core.fn_dispatch_callback', { data, chat_id: String(OWNER), chat_type: 'private' });
 

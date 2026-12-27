@@ -294,7 +294,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ (String(((JSON.parse($('Collect chat').first().json.ui || '{}').t) || {})['core.learn.intro'] || 'core.learn.intro').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'count': ($('Record candidates').item.json.new_pending) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -324,6 +325,7 @@
       ],
       "id": "547d99d0-90f7-57f9-8c85-edec902c7d53",
       "name": "Send intro",
+      "notes": "message:learn_context",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -350,7 +352,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ ($json.line).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -386,6 +389,7 @@
       ],
       "id": "7b88e869-6891-54e4-a3f0-e731cfce7890",
       "name": "Send card",
+      "notes": "message:learn_context",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

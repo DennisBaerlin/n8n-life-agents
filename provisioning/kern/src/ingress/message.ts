@@ -117,7 +117,7 @@ async function listen({ c, chatId, step }: Incoming, d: IngressDeps, file: { fil
   if (due?.notify !== true) return null;
   const t = await d.texts({ keys: ['core.orch.voice_owner_note', 'core.orch.reason_provider_missing'] });
   const reason = heard.reason === 'provider_missing' ? t.fill('core.orch.reason_provider_missing', { provider: heard.provider || '-' }) : heard.reason;
-  await d.tg.sendText(d.ownerChatId, t.fill('core.orch.voice_owner_note', { reason }));
+  await d.tg.sendText(d.ownerChatId, t.fill('core.orch.voice_owner_note', { reason }), { unasked: true });
   return null;
 }
 

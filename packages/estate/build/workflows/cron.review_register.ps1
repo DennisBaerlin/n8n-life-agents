@@ -78,7 +78,7 @@ return [{ json: { det_text: U.t('estate.advisor.review_intro') + '\n\n' + parts.
     # Nudge an den Owner mit [Abschalt-Knopf core.reminders.btn_off] (Haushalts-Erinnerung in cron_labels.list,
     # Abmelden an der Nachricht selbst; cron_off:review_register -> core.fn_set_cron_enable, wieder an in /reminders).
     # Text escapt der Helper.
-    $send = New-TelegramInlineKeyboardSendNode 'Send review' @(620, 0) "={{ `$json.message }}" `
+    $send = New-TelegramInlineKeyboardSendNode 'Send review' -Message 'review_register' @(620, 0) "={{ `$json.message }}" `
         @( @{ Text = "={{ `$('Build message').first().json.btn_off }}"; Data = 'cron_off:review_register' } ) -OnError 'continueRegularOutput'
     $check = New-AdvisorSendCheck -SendNodeName 'Send review' -LatchedJs "(JSON.parse(`$('Evaluate review').first().json.cap || '{}').latched || [])"
 

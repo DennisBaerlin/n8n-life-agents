@@ -13,7 +13,7 @@ import { paintSettings, sendPictures } from './pictures.ts';
 import type { PaintSettings } from './pictures.ts';
 import { senderLeft } from './runlog.ts';
 import { cardButtons, rememberMessage, sendCardText } from './tap.ts';
-import { escapeHtml } from './telegram.ts';
+import { escapeHtml, unaskedOnly } from './telegram.ts';
 import { KernError } from './types.ts';
 import type { Runner } from './agent.ts';
 import type { Turn } from './ingress/turn.ts';
@@ -103,16 +103,18 @@ export function makeParking(deps: ParkingDeps): Parking {
     choices: card.choices, buttons: card.buttons as unknown as Json, card_parts: card.parts, caption: card.caption, lang: card.lang, picture: card.picture as unknown as Json });
 
   // true = als Bild draußen.
-  async function sendCardPictures(token: string, chatId: string, card: RenderedCard, s: PaintSettings): Promise<boolean> {
+  async function sendCardPictures(to: TelegramOut, token: string, chatId: string, card: RenderedCard, s: PaintSettings): Promise<boolean> {
     if (!card.picture?.length) return false;
-    const sent = await sendPictures(deps, { chatId, lang: card.lang, candidates: card.picture, caption: card.caption, buttons: cardButtons(token, card.buttons) }, s);
+    const sent = await sendPictures({ ...deps, tg: to }, { chatId, lang: card.lang, candidates: card.picture, caption: card.caption, buttons: cardButtons(token, card.buttons) }, s);
     if (sent) await rememberMessage(deps, token, { id: sent.ids.at(-1)!, kind: 'photo', text: card.caption });
     return sent !== null;
   }
 
-  async function sendCard(token: string, chatId: string, card: RenderedCard, s: PaintSettings): Promise<void> {
-    const picture = await sendCardPictures(token, chatId, card, s);
-    if (!picture) await sendCardText(deps, { token, chatId, parts: card.parts, buttons: card.buttons });
+  // Wer selbst gefragt hat, bekommt seine Antwort; für alle anderen kommt die Karte ungefragt.
+  async function sendCard(token: string, chatId: string, card: RenderedCard, s: PaintSettings, sender: Sender): Promise<void> {
+    const to = chatId === sender.chat_id ? tg : unaskedOnly(tg);
+    const picture = await sendCardPictures(to, token, chatId, card, s);
+    if (!picture) await sendCardText({ ...deps, tg: to }, { token, chatId, parts: card.parts, buttons: card.buttons });
     log('card_sent', { form: picture ? 'picture' : 'text' });
   }
 
@@ -148,7 +150,7 @@ export function makeParking(deps: ParkingDeps): Parking {
         return opened.token;
       });
       log('card_opened', { run_id: leaf.run_id, stage: step.stage, tool: p.tool });
-      await sendCard(token, chatId, card, settings);
+      await sendCard(token, chatId, card, settings, sender);
       return { parked: true, token };
     } catch (err) {
       // Auch nach einem Fehler kann der Lauf warten (verlorene Bestätigung des COMMIT) oder der Tipp schon da sein (Karte kam trotz
@@ -175,7 +177,7 @@ export function makeParking(deps: ParkingDeps): Parking {
     const settings = await paintSettings(deps, 'confirm');
     const card = await compose(p, sender.chat_id, 'info', settings.maxImages);
     const { token } = await host.fn<{ token: string }>('agent.fn_open_hitl_card', cardRow(p, 'info', card, deps.ownerChatId, sender.chat_id, null));
-    try { await sendCard(token, deps.ownerChatId, card, settings); } catch (err) {
+    try { await sendCard(token, deps.ownerChatId, card, settings, sender); } catch (err) {
       await comfort('close_card', runId, () => host.fn('agent.fn_close_hitl_card', { token }));
       throw err;
     }

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { makeTelegram, makeUpdateSource, splitText } from '../src/telegram.ts';
+import { makeTelegram, makeUpdateSource, splitText, unaskedOnly } from '../src/telegram.ts';
 import { KernError } from '../src/types.ts';
 import type { TelegramOut } from '../src/types.ts';
 
@@ -37,10 +37,11 @@ const server = http.createServer((req, res) => {
 before(async () => { await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); }); });
 after(() => { server.closeAllConnections(); server.close(); });
 
+let quiet = false;
 function reset(...next: Reply[]): void {
   calls = []; logs = []; waits = []; answers = next; nextId = 0;
   tg = makeTelegram({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, token: TOKEN },
-    { log: (event, fields) => { logs.push({ event, ...fields }); }, wait: async (ms) => { waits.push(ms); } });
+    { log: (event, fields) => { logs.push({ event, ...fields }); }, quiet: async () => quiet, wait: async (ms) => { waits.push(ms); } });
 }
 const texts = (): string[] => calls.map((c) => String(c.fields.text));
 
@@ -49,6 +50,23 @@ test('Text: reiner Text ohne parse_mode und ohne Vorschau der Links, Knöpfe als
   assert.deepEqual(await tg.sendText('900501', 'A < B & C', { buttons: [[{ text: 'Ja', data: 'hitl:x:a' }, { text: 'Seite', url: 'https://example.org' }]], silent: true }), [1]);
   assert.deepEqual(calls[0]!.fields, { chat_id: '900501', text: 'A < B & C', disable_web_page_preview: true, disable_notification: true,
     reply_markup: { inline_keyboard: [[{ text: 'Ja', callback_data: 'hitl:x:a' }, { text: 'Seite', url: 'https://example.org' }]] } });
+});
+
+test('Ungefragtes ist außerhalb des Fensters still, eine Antwort nie; silent geht vor', async () => {
+  reset();
+  const tone = async (send: () => Promise<unknown>): Promise<unknown> => { calls = []; await send(); return calls[0]!.fields.disable_notification; };
+  const own = unaskedOnly(tg);
+  for (quiet of [true, false]) {
+    const expected = quiet ? true : undefined;
+    assert.equal(await tone(() => tg.sendText('900501', 'x', { unasked: true })), expected);
+    assert.equal(await tone(() => own.sendText('900501', 'x')), expected);
+    assert.equal(await tone(() => own.sendText('900501', 'x', { silent: true })), true);
+    assert.equal(await tone(() => tg.sendText('900501', 'x')), undefined);
+    calls = [];
+    await own.sendPhoto('900501', Buffer.from('png'));
+    assert.equal(/disable_notification/.test(calls[0]!.body.toString('latin1')), quiet);
+  }
+  quiet = false;
 });
 
 test('Teilen wie New-TelegramRelayChain; Knöpfe nur am letzten Teil', async () => {

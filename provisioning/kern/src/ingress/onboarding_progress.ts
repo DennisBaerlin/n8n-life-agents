@@ -34,5 +34,5 @@ async function welcome(chatId: string, hasAreas: boolean, d: DeliverDeps): Promi
   const row = await orLog(d, 'onboarding_example', d.db.as('host').one<{ example: string | null }>(
     "SELECT core.fn_get_next_step_example(agent.fn_resolve_sender($1::bigint)->>'person_id', $2::jsonb) AS example", [chatId, JSON.stringify(d.manifests.nextStepOrder)]));
   const ready = t.fill(READY, { example: row?.example || t.text(NEUTRAL) });
-  await d.tg.sendText(chatId, hasAreas ? `${ready}\n\n${t.text(READY_AREAS)}` : ready, hasAreas ? { buttons: [[{ text: t.text(AREAS), data: 'onboarding:_area:' }]] } : {});
+  await d.tg.sendText(chatId, hasAreas ? `${ready}\n\n${t.text(READY_AREAS)}` : ready, { unasked: true, ...(hasAreas ? { buttons: [[{ text: t.text(AREAS), data: 'onboarding:_area:' }]] } : {}) });
 }

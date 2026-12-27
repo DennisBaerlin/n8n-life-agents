@@ -56,6 +56,8 @@ test('Jedes Problem schaltet nur sein Teil ab und steht im Protokoll', async () 
     'kern/tools/good.ts': read(),
     'kern/tools/Bad.ts': read(), 'kern/tools/leer.ts': 'export const x = 1;', 'kern/tools/kaputt.ts': 'export default {;', 'kern/tools/wirft.ts': "throw new TypeError('innen');",
     'kern/tools/falsch.ts': cron(), 'kern/tools/nocard.ts': write(), 'kern/tools/feld.ts': read("{ a: { type: 'date', description: 'd' } }"),
+    'kern/tools/vorgabe.ts': read("{ a: { type: 'number', default: '5', description: 'd' } }"), 'kern/tools/wahl.ts': read("{ a: { type: 'string', enum: ['x'], default: 'y', description: 'd' } }"),
+    'kern/tools/pflicht.ts': read("{ a: { type: 'string', required: true, default: 'y', description: 'd' } }"),
     'kern/tools/fremd.ts': write().replace("role: 'host'", "role: 'finance_rw'"), 'kern/tools/sql.ts': action.replace('demo.fn_x', 'DELETE'),
     'kern/crons/ohne.ts': cron("scheduleKey: 'gibtsnicht'"), 'kern/crons/schalter.ts': cron("enableKey: 'gibtsnicht'"), 'kern/crons/immer.ts': cron('enableKey: null'), 'kern/crons/tool.ts': read(),
     'kern/agents/a1.ts': agent('a1', "[{ use: 'demo:good' }]"), 'kern/agents/unbekannt.ts': agent('unbekannt', '[]'), 'kern/agents/name.ts': agent('anders', '[]'), 'kern/agents/tool.ts': read(),
@@ -63,6 +65,7 @@ test('Jedes Problem schaltet nur sein Teil ab und steht im Protokoll', async () 
   assert.deepEqual(problems, {
     'demo/tools/Bad.ts': 'file_name_invalid', 'demo/tools/leer.ts': 'default_export_missing', 'demo/tools/kaputt.ts': 'import_failed: SyntaxError', 'demo/tools/wirft.ts': 'import_failed: TypeError',
     'demo/tools/falsch.ts': 'kind_does_not_match_folder', 'demo/tools/nocard.ts': 'write_without_approval_tier', 'demo/tools/feld.ts': 'field_invalid: a',
+    'demo/tools/vorgabe.ts': 'field_default_invalid: a', 'demo/tools/wahl.ts': 'field_default_invalid: a', 'demo/tools/pflicht.ts': 'field_default_invalid: a',
     'demo/tools/fremd.ts': 'write_role_of_other_package', 'demo/tools/sql.ts': 'write_fn_invalid',
     'demo/crons/ohne.ts': 'schedule_not_in_config', 'demo/crons/schalter.ts': 'enable_key_not_in_config', 'demo/crons/tool.ts': 'kind_does_not_match_folder',
     'demo/agents/unbekannt.ts': 'agent_not_in_manifest', 'demo/agents/name.ts': 'agent_name_is_not_file_name', 'demo/agents/tool.ts': 'kind_does_not_match_folder',
@@ -204,6 +207,13 @@ test('Fremder Dienst: Texte und Felder aus dem Manifest des Anbieters, die Regis
 
   assert.equal((await go({ q, x: q })).problems['demo/agents/a1.ts'], 'service_input_invalid: docs:find.x');
   assert.equal((await go({ q: { ...q, type: 'boolean' } })).problems['demo/agents/a1.ts'], 'service_input_invalid: docs:find.q');
+  // Eine Vorgabe nennen Werkzeug und Vertrag gleich; ohne das Feld im Vertrag käme sie nie an.
+  const limited = { 'kern/tools/search.ts': read("{ n: { type: 'number', default: 5, description: 'own' } }") };
+  const n = { type: 'number', description: 'Count' };
+  for (const [inputs, problem] of [[{ n: { ...n, default: 5 } }, undefined], [{ n }, 'service_input_invalid: docs:find.n'], [{ n: { ...n, default: 6 } }, 'service_input_invalid: docs:find.n'], [{}, 'service_input_missing: docs:find.n']] as [JsonObject, string | undefined][]) {
+    const { problems: found } = await load({ docs: { manifest: service(inputs), files: limited }, demo: { manifest: m, files: { 'kern/agents/a1.ts': agent('a1', "[{ use: 'docs:find' }]") } } });
+    assert.equal(found['demo/agents/a1.ts'], problem);
+  }
   assert.equal((await go({ q: { ...q, required: false } })).problems['demo/agents/a1.ts'], 'service_input_missing: docs:find.q');
   // Der Dienst zeigt auf einen anderen Workflow als das gleichnamige Werkzeug.
   const other = service({ q }) as { provides: { services: { find: JsonObject } } };

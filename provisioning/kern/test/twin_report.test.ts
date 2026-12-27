@@ -34,6 +34,7 @@ test('Gleich ist grün, jeder Unterschied rot; Unbrauchbares ist nie „gleich�
   const rows: [title: string, right: string, change: Change | string, flags: string[], code: number, says: RegExp][] = [
     ['gleich', 'k', () => {}, ['--needs-model'], 0, /^GRÜN cc06 \(a gegen k\): gleich$/],
     ['andere Karte und Zeile', 'k', company, [], 1, /^ROT cc06 \(a gegen k\): 2 Unterschiede an 2 Orten$/],
+    ['Karte nach dem Tipp mit Schutzzeichen von n8n', 'k', (r, l) => { for (const [t, text] of [[l, 'a\\_b'], [r, 'a_b']]) t.telegram.push({ method: 'editMessageText', body: { text, parse_mode: 'HTML' } }); }, [], 0, /^GRÜN/],
     ['Prüfsumme des Bilds', 'k', (r, l) => { l.telegram[1].doc_sha = 'aa'; r.telegram[1].doc_sha = 'bb'; }, [], 1, /^ROT .* 1 Unterschied an 1 Ort$/],
     ['Eich-Lauf: Lauf-Kennung und Weck-Adresse', 'b', (r) => { r.tables['agent.hitl_cards'][0] = { execution_id: '4712', resume_url: 'http://anders' }; }, ['--calibration'], 0, /^GRÜN/],
     ['Eich-Lauf kennt keine anderen Ausnahmen', 'b', (r) => { r.tables['agent.runs'] = [{ state: 'done' }]; }, ['--calibration'], 1, /^ROT/],
@@ -74,14 +75,14 @@ test('Gleich ist grün, jeder Unterschied rot; Unbrauchbares ist nie „gleich�
 test('Höchstens 20 Orte mit beiden Werten, lange Texte ab der Abweichung; der Rest nur mit Namen, dazu nie genutzte Erlaubnisse', () => {
   const { lines } = report('k', (r, l) => {
     for (const t of [r, l]) t.model[0].messages[0].content = `${'Wort '.repeat(200)}${t === r ? 'neu' : 'alt'}${' Ende'.repeat(200)}`;
-    for (const t of r.model[0].tools) t.input_schema.$schema = 'x';
+    for (const t of r.model[0].tools) t.input_schema.title = 'x';
     for (let i = 0; i < 20; i++) r.tables[`agent.t${10 + i}`] = [{ id: i }];
   });
   const shown = lines.filter((line) => line.startsWith('  '));
   assert.equal(shown.length, 22, lines.join('\n'));
   assert.match(shown[0]!, /^ {2}1× model\/\*\/messages\/\*\/content\/\*\/text: links "?….{0,40}alt Ende.*…, rechts "?….{0,40}neu Ende.*…$/);
-  assert.equal(shown[1], '  2× model/*/tools/*/input_schema/$schema, zuerst model/0/tools/tool_a/input_schema/$schema: links fehlt, rechts "x"');
+  assert.equal(shown[1], '  2× model/*/tools/*/input_schema/title, zuerst model/0/tools/tool_a/input_schema/title: links fehlt, rechts "x"');
   assert.match(shown[20]!, /^ {2}und 2 weitere Orte: tables\/agent\.t28, tables\/agent\.t29$/);
-  assert.match(shown[21]!, /^ {2}nie genutzte Erlaubnis: .*model\/\*\/cache_control/);
+  assert.match(shown[21]!, /^ {2}nie genutzte Erlaubnis: .*returned\/\*\/error/);
   assert.ok(lines.every((line) => line.length < 700), 'jede Zeile bleibt lesbar');
 });

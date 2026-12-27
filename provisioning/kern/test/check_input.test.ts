@@ -40,6 +40,21 @@ test('Schema: Pflicht, Auswahl, keine Zusatzfelder, strict nur auf Wunsch', () =
   assert.equal(toolSchema('tool_x', tool, { use: 'demo:x' }, true).strict, true);
 });
 
+test('Vorgabe: steht im Schema, ist nicht Pflicht und gilt für jedes ausgelassene oder leere Feld, auch 0 und false', () => {
+  const given = {
+    limit: { type: 'number', default: 5, description: 'Limit' }, price: { type: 'number', default: 0, description: 'Price' },
+    open: { type: 'boolean', default: false, description: 'Open' }, area: { type: 'string', enum: ['a', 'b'], default: 'b', description: 'Area' },
+  } as const satisfies Fields;
+  const def = defineReadTool({ description: 'Tool text', fields: given, run: ({ limit, price, open, area }) => Promise.resolve([limit + price, open, area.length]) });
+  const s = toolSchema('tool_x', { ...tool, def }, { use: 'demo:x' }, false).input_schema;
+  assert.deepEqual(s.required, []);
+  assert.deepEqual(s.properties.price, { type: 'number', description: 'Price', default: 0 });
+  assert.deepEqual(s.properties.area, { type: 'string', description: 'Area', enum: ['a', 'b'], default: 'b' });
+  const all = { limit: 5, price: 0, open: false, area: 'b' };
+  for (const input of [{}, { limit: null, area: '' }]) assert.deepEqual(checkInput(given, input, {}), { ok: true, input: all });
+  assert.deepEqual(checkInput(given, { limit: '7', price: 2, open: true }, { area: 'a' }), { ok: true, input: { limit: 7, price: 2, open: true, area: 'a' } });
+});
+
 test('Schema: Bindung überschreibt Beschreibung und Feld-Hinweise, feste Felder sieht das Modell nicht', () => {
   const s = toolSchema('y', tool, { use: 'demo:x', description: 'Own', fieldHints: { count: 'How many' }, fixed: { title: 'T' } }, false);
   assert.equal(s.description, 'Own');

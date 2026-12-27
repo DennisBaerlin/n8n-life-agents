@@ -15,7 +15,7 @@ export default defineWriteTool({
   action: 'the set_monitor_trigger action',
   description: 'Change ONE existing monitoring trigger by label (partial update - only fields you send change). Also the LIFECYCLE tool: status=armed RE-ARMS a fired trigger (new epoch; add reset_peak=true to also reset the drawdown peak) - a date reminder whose date has passed re-arms only together with its new due_date (ask for it), status=disabled parks it without deleting. REPAIR a broken acquisition by sending a new acquisition_prompt / acquisition_sql / acquisition_params (package method: only the keys to change) - the tool test-fetches the NEW spec before the button confirmation (diagnose first: read agent.monitor_observations via postgres_select for the failure reasons, then load trigger_design and re-engineer the source). The trigger type cannot be changed - delete and create instead. Web cadence stays at least 12 hours.',
   fields: {
-    domain: { type: 'string', description: `Domain of the trigger (${DOMAINS})` },
+    domain: { type: 'string', default: 'general', description: `Domain of the trigger (${DOMAINS})` },
     label: { type: 'string', required: true, description: 'Label of the existing trigger to change' },
     new_label: { type: 'string', description: 'Optional new label (rename)' },
     acquisition_prompt: { type: 'string', description: 'web_search: NEW retrieval prompt (repair)' },

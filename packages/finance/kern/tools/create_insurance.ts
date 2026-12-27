@@ -13,7 +13,7 @@ export default defineWriteTool({
     policyholder_person: { type: 'string', description: 'OPTIONAL: the single household member the policy belongs to - the policyholder, or the insured member if the user names one (as the user names them - a first name is enough; never ask for a surname). Leave EMPTY for a joint/household policy.' },
     premium_amount: { type: 'string', description: 'Premium PER DEBIT in EUR exactly as the user states it (e.g. 30 for 30 EUR monthly). Needs schedule_unit. Leave empty if the user named the annual premium or the premium is unknown (never a placeholder).' },
     annual_premium: { type: 'string', description: 'Annual premium (Jahresbeitrag) in EUR - only if the user states a yearly amount; leave empty otherwise.' },
-    schedule_interval: { type: 'number', description: 'Schedule interval as integer (optional, default 1)' },
+    schedule_interval: { type: 'number', default: 1, description: 'Schedule interval as integer (optional, default 1)' },
     schedule_unit: { type: 'string', description: 'How often the premium is debited: day, week, month or year (required with premium_amount; default year with annual_premium)' },
     valid_from: { type: 'string', description: `Contract/policy start date (${DATE_HINT}) (when the cover begins; distinct from the first debit). Optional, defaults to first_payment_date.` },
     first_payment_date: { type: 'string', description: `Date of the FIRST actual debit (${DATE_HINT_FORWARD}) - the recurrence anchor. For yearly/quarterly this carries month+day (e.g. yearly, first debit 15 Nov -> 2026-11-15). Ask the user if only a contract start was given. Leave empty when the premium is unknown.` },
@@ -27,8 +27,7 @@ export default defineWriteTool({
   },
   action: 'the create_insurance action',
   write: { fn: 'finance.fn_create_insurance', role: 'finance_rw' },
-  async params({ debit_account_name, policyholder_person, ...rest }, ctx) {
-    const entry = { ...rest, schedule_interval: rest.schedule_interval ?? 1 };
+  async params({ debit_account_name, policyholder_person, ...entry }, ctx) {
     const db = ctx.db.as('finance_rw');
     if ((await db.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM finance.insurances WHERE name = $1 AND status = 'active'", [entry.name]))!.n >= 1) {
       return refuse(`An active insurance named '${entry.name}' already exists. I will NOT create a duplicate. To change it use the appropriate update tool; or choose a different name.`);

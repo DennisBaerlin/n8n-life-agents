@@ -12,7 +12,7 @@ import { sendPictures } from '../src/pictures.ts';
 import { REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { secretsFor } from '../src/secrets.ts';
 import { KernError } from '../src/types.ts';
-import type { CallContext, CardSummary, Db, FnName, HttpClient, JsonObject, LoadedTool, PackageName, PendingWrite, Queryable, ReadContext, Registry, Sender, TelegramOut, ToolSchema } from '../src/types.ts';
+import type { CallContext, CardSummary, Db, Fields, FnName, HttpClient, JsonObject, LoadedTool, PackageName, PendingWrite, Queryable, ReadContext, Registry, Sender, TelegramOut, ToolSchema } from '../src/types.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
 import { collectLog, freshDb, household, OWNER, REPO } from './helpers.ts';
 import type { LogRow } from './helpers.ts';
@@ -64,10 +64,11 @@ export function evaluate(value: string | number, items: Items = {}, more: Record
 }
 
 // Ein Werkzeug-Knoten, wie das Modell ihn sieht. Felder stehen nur in $fromAI(Name, Beschreibung, Typ, Vorgabe); ohne Vorgabe sind sie Pflicht.
+// Die leere Vorgabe heißt nur „freiwillig“, jede andere gehört ins Schema, im selben Typ.
 export function shippedTool({ name, parameters: p }: Node): ToolSchema {
   const input_schema: ToolSchema['input_schema'] = { type: 'object', properties: {}, required: [], additionalProperties: false };
   const $fromAI = (field: string, description: string, type: string, ...fallback: unknown[]): string => {
-    input_schema.properties[field] = { type, description } as ToolSchema['input_schema']['properties'][string];
+    input_schema.properties[field] = { type, description, ...(fallback.length && fallback[0] !== '' ? { default: fallback[0] } : {}) } as ToolSchema['input_schema']['properties'][string];
     if (!fallback.length) input_schema.required.push(field);
     return '';
   };
@@ -141,7 +142,7 @@ export interface ToolBench {
   decide(parked: Parked, outcome: string): Promise<{ card: Parked } | { result: JsonObject }>;
   // Volle Rückgaben der Schreib-Funktionen dieses Laufs der Reihe nach; bei confidential fehlen sie in den Schritten.
   written(runId: string): JsonObject[];
-  // Feld eines Knotens im gebauten Ablauf, mit derselben Eingabe gerechnet. Fehlende Felder sind dort ''; user_message gibt nur mit, wer sie nennt. given: siehe shippedFlow.
+  // Feld eines Knotens im gebauten Ablauf, mit derselben Eingabe gerechnet. Fehlende Felder haben dort ihre Vorgabe oder ''; user_message gibt nur mit, wer sie nennt. given: siehe shippedFlow.
   shipped(name: string, input: JsonObject, chat?: number, given?: Given): (node: string, field: string) => Promise<unknown>;
   // Karte wie card, dazu verglichen mit der des gebauten Ablaufs: Text und Knöpfe in de, en und ko, Stufe und der Satz der Aktion.
   sameCard(name: string, input: JsonObject, who?: Who, given?: Given): Promise<Parked>;
@@ -196,7 +197,9 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
   }
   async function call(name: string, input: JsonObject, who: Who = OWNER) {
     const ctx = typeof who === 'number' ? await context(who) : who;
-    return { ctx, outcome: await runner.runTool(tool(name), input, ctx, 'toolu_1') };
+    // Ohne checkInput, damit ein Test auch die Prüfungen des Werkzeugs selbst erreicht; nur die Vorgaben kommen dazu.
+    const defaults = Object.entries(tool(name).def.fields as Fields).flatMap(([f, d]) => (d.default === undefined ? [] : [[f, d.default]]));
+    return { ctx, outcome: await runner.runTool(tool(name), { ...Object.fromEntries(defaults), ...input }, ctx, 'toolu_1') };
   }
   async function result(name: string, input: JsonObject, who?: Who): Promise<JsonObject> {
     const { outcome } = await call(name, input, who);
@@ -210,7 +213,7 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
   }
   const built = (name: string): Node[] => builtNodes(pkg, tool(name).workflow);
   const shipped: ToolBench['shipped'] = (name, input, chat = OWNER, given = {}) =>
-    shippedFlow(built(name), { ...Object.fromEntries(Object.keys(tool(name).def.fields).map((f) => [f, ''])), ...input, chat_id: String(chat) }, admin, given);
+    shippedFlow(built(name), { ...Object.fromEntries(Object.entries(tool(name).def.fields as Fields).map(([f, d]) => [f, d.default ?? ''])), ...input, chat_id: String(chat) }, admin, given);
 
   const shippedTier = (name: string) => built(name).map((n) => n.parameters.workflowInputs?.value?.approval_tier).find(Boolean);
 

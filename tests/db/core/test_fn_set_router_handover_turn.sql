@@ -2,6 +2,7 @@
 -- agent.fn_set_router_handover_turn: antwortet das Ziel des Abgabe-Netzes, steht sein Lauf danach im Router-Gedaechtnis, als haette
 -- der Router ihn nach dem Abgebenden selbst gerufen (Aufruf + Ergebnis vor der Signal-Zeile). Passt der Anker nicht, bleibt alles stehen.
 --   1) Form: human, ai, tool, ai, tool, ai; jedes tool_use mit direkt folgendem Ergebnis; args wie beim vorigen Aufruf; ein Signal am Ende
+--      auch wenn der vorige Aufruf als tool_use-Block in content steht
 --   2) leere Antwort (Karte vorgeschlagen) wird eingetragen
 --   3) zwei Abgaben im selben Zug: Anker ist die letzte; Abgabe-Zeile mit Ziel steht roh in der Werkzeug-Zeile
 --   4) kein Eintrag: andere Antwort, anderer Abgebender, juengerer Zug mit gleichem FRAME, fremde juengere Zeile, anderes Signal,
@@ -56,6 +57,13 @@ BEGIN
   IF (SELECT count(*) FROM agent.orchestrator_chat_memory WHERE session_id = '778001' AND message->>'content' = 'FRAME') <> 1
      OR (SELECT message->>'content' FROM agent.orchestrator_chat_memory WHERE session_id = '778001' ORDER BY id DESC LIMIT 1) <> 'FRAME' THEN
     RAISE EXCEPTION 'FAIL [1] genau ein Signal am Ende'; END IF;
+  PERFORM pg_temp.turn('778009', jsonb_build_array(jsonb_build_array('agent.finance_advisor', v_a)), 'FRAME');
+  UPDATE agent.orchestrator_chat_memory SET message = message || jsonb_build_object('tool_calls', '[]'::jsonb, 'content', jsonb_build_array(jsonb_build_object(
+      'type', 'tool_use', 'id', message->'tool_calls'->0->'id', 'name', message->'tool_calls'->0->'name', 'input', message->'tool_calls'->0->'args')))
+   WHERE session_id = '778009' AND message->'tool_calls'->0 IS NOT NULL;
+  PERFORM agent.fn_set_router_handover_turn(v_p || '{"chat_id":"778009"}'::jsonb);
+  IF NOT EXISTS (SELECT 1 FROM agent.orchestrator_chat_memory WHERE session_id = '778009' AND message->'tool_calls'->0->>'name' = 'Call_agent_monitor_'
+                  AND message->'tool_calls'->0->'args' = '{"input":"Frage"}'::jsonb) THEN RAISE EXCEPTION 'FAIL [1] args aus einem tool_use-Block'; END IF;
   RAISE NOTICE 'PASS [1] Form wie ein Router-Zug mit zwei Aufrufen';
 
   -- (4) zweiter Aufruf: vor dem Signal steht jetzt die Antwort des Ziels

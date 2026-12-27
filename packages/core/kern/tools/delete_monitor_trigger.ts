@@ -7,7 +7,7 @@ export default defineWriteTool({
   action: 'the delete_monitor_trigger action',
   description: 'Hard-delete ONE monitoring trigger by label (mistaken creation or permanently obsolete; its observation history is deleted with it). For temporary deactivation use tool_set_monitor_trigger with status=disabled instead - mention that option to the user before deleting.',
   fields: {
-    domain: { type: 'string', description: `Domain of the trigger (${DOMAINS})` },
+    domain: { type: 'string', default: 'general', description: `Domain of the trigger (${DOMAINS})` },
     label: { type: 'string', required: true, description: 'Label of the trigger to delete' },
   },
   write: { fn: 'agent.fn_delete_monitor_trigger', role: 'host' },

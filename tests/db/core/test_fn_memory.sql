@@ -3,6 +3,7 @@
 -- Invarianten:
 --   * append legt die Tabelle samt Schutz-Trigger an und schreibt Frage, Werkzeug-Paare und Antwort in Reihenfolge und Zeilenform des Knotens
 --   * window liefert Nachrichten, die die Schnittstelle annimmt: Beginn mit user, Rollen im Wechsel, jeder tool_use mit Ergebnis direkt danach
+--   * ein Aufruf steht in tool_calls oder als tool_use-Block in content; beide Formen ergeben dieselbe Nachricht, in beiden genannt zählt er einmal
 --   * am Rand des Fensters abgeschnittene, doppelte oder ungültige Aufrufe fallen samt Ergebnis weg, Text bleibt
 --   * Fenster = letzte 2 * turns Zeilen dieser Sitzung; fehlende Tabelle = leer; Tabellenname nur nach strenger Prüfung
 -- BEGIN...ROLLBACK -> kein Residual-State.
@@ -75,6 +76,23 @@ BEGIN
     {"role":"user","content":[{"type":"tool_result","tool_use_id":"a1","content":"eins"},{"type":"tool_result","tool_use_id":"a2","content":"[{\"response\": \"zwei\"}]"}]},
     {"role":"assistant","content":[{"type":"text","text":"Nur Text."},{"type":"text","text":"Fertig."}]}]'::jsonb THEN RAISE EXCEPTION 'FAIL window [n8n-Zeilen: %]', pg_temp.win('s3', 9); END IF;
   RAISE NOTICE 'PASS window [Rand, mehrere Aufrufe, fehlende, ungültige und doppelte Kennungen]';
+
+  -- ---------- Aufrufe als Blöcke in content, wie n8n sie nach einem Denkblock schreibt ----------
+  PERFORM pg_temp.put('s4', '{"type":"human","content":"Merk dir die Stelle"}',
+    '{"type":"ai","content":[{"type":"tool_use","id":"d1","name":"t1","input":{"title":"Köchin"}}],"tool_calls":[]}', '{"type":"tool","tool_call_id":"d1","name":"t1","content":"eins"}',
+    '{"type":"ai","content":[{"type":"text","text":"Und weiter."},{"type":"tool_use","id":"d2","name":"t2","input":{}},{"type":"tool_use","id":"d3","name":"t3","input":"kaputt"},{"type":"tool_use","id":"d4","name":"t4","input":{}}],"tool_calls":[{"id":"d3","name":"t3","args":{"x":1}}]}',
+    '{"type":"tool","tool_call_id":"d2","name":"t2","content":"zwei"}', '{"type":"tool","tool_call_id":"d3","name":"t3","content":"drei"}',
+    '{"type":"ai","content":[{"type":"tool_use","id":"d5","name":"t5","input":{}}]}', '{"type":"tool","tool_call_id":"d5","name":"t5","content":"fünf"}', '{"type":"ai","content":"Fertig.","tool_calls":[]}');
+  IF pg_temp.win('s4', 9) IS DISTINCT FROM '[
+    {"role":"user","content":[{"type":"text","text":"Merk dir die Stelle"}]},
+    {"role":"assistant","content":[{"type":"tool_use","id":"d1","name":"t1","input":{"title":"Köchin"}}]},
+    {"role":"user","content":[{"type":"tool_result","tool_use_id":"d1","content":"eins"}]},
+    {"role":"assistant","content":[{"type":"text","text":"Und weiter."},{"type":"tool_use","id":"d3","name":"t3","input":{"x":1}},{"type":"tool_use","id":"d2","name":"t2","input":{}}]},
+    {"role":"user","content":[{"type":"tool_result","tool_use_id":"d3","content":"drei"},{"type":"tool_result","tool_use_id":"d2","content":"zwei"}]},
+    {"role":"assistant","content":[{"type":"tool_use","id":"d5","name":"t5","input":{}}]},
+    {"role":"user","content":[{"type":"tool_result","tool_use_id":"d5","content":"fünf"}]},
+    {"role":"assistant","content":[{"type":"text","text":"Fertig."}]}]'::jsonb THEN RAISE EXCEPTION 'FAIL window [Aufrufe in content: %]', pg_temp.win('s4', 9); END IF;
+  RAISE NOTICE 'PASS window [Aufrufe in content, in beiden Formen einmal]';
 
   -- ---------- Eingabe ----------
   FOREACH r IN ARRAY ARRAY['{"memory":"Zz","session":"s","turns":1}', '{"memory":"x; drop","session":"s","turns":1}', '{"memory":"zz_kern","session":"","turns":1}', '{"memory":"zz_kern","session":"s","turns":0}', '{"memory":"zz_kern","session":"s"}']::jsonb[] LOOP

@@ -1,11 +1,11 @@
-// Fall-Läufer: Beweis, dass er rot wird, und der Lauf der echten Fall-Dateien für jeden Agenten, der im Kern schon geladen ist.
+// Fall-Läufer: Beweis, dass er rot wird, und der Lauf der echten Fall-Dateien für jeden Agenten, der im Kern schon geladen ist (Finanzen in cases_finance.test.ts).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { caseHousehold, formatReport, hasScenario, judge, kernDeps, loadCases, loadScenarios, runCases, sameArg, CASE_OWNER } from './case_runner.ts';
 import type { AgentCase, CaseDeps, CaseRun, LoadedCase } from './case_runner.ts';
-import { loadE2eScenarios } from './e2e_runner.ts';
-import { FIXTURE_PACKAGES, REPO, freshDb, kern, mocks } from './helpers.ts';
+import { repoCases } from './e2e_runner.ts';
+import { FIXTURE_PACKAGES, freshDb, kern, mocks } from './helpers.ts';
 import type { JsonObject } from '../src/types.ts';
 
 const DEMO = join(import.meta.dirname, 'fixtures', 'cases');
@@ -108,19 +108,4 @@ test('Muster-Paket: grüne Fälle grün, rote Fälle rot aus dem richtigen Grund
   } finally { await k.stop({ waitMs: 0 }); }
 });
 
-test('Fall-Dateien des Repos gegen die geladenen Agenten', async (t) => {
-  const packagesDir = join(REPO, 'packages');
-  // Mit den eigenen Szenarien: Das der Ruerup-Rente (tc25) nennt im Repo die geprüften Werte nicht.
-  const scenarios = loadE2eScenarios();
-  const m = await mocks(scenarios as unknown as JsonObject[]);
-  t.after(() => m.stop());
-  const { db, admin, drop } = await freshDb();
-  t.after(drop);
-  await caseHousehold(db, admin, packagesDir);
-  const k = await kern({ db, packagesDir, ownerChatId: CASE_OWNER, mocks: m });
-  try {
-    const report = await runCases(loadCases(), kernDeps({ kern: k, db, admin, mocks: m, scenarios }));
-    t.diagnostic(`${k.registry.agents.size} Agenten geladen. ${formatReport(report)}`);
-    assert.ok(report.ok, formatReport(report));
-  } finally { await k.stop({ waitMs: 0 }); }
-});
+test('Fall-Dateien des Repos gegen die geladenen Agenten, ohne Finanzen', (t) => repoCases(t, (agent) => agent !== 'finance'));

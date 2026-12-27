@@ -151,7 +151,7 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
       const ids: number[] = [];
       for (const [i, chunk] of chunks.entries()) {
         const last = i === chunks.length - 1;
-        ids.push(await send('sendMessage', chatId, json({ chat_id: chatId, text: chunk, ...common({ ...opts, html: whole }), reply_markup: last ? markup : undefined }), TEXT(opts)));
+        ids.push(await send('sendMessage', chatId, json({ chat_id: chatId, text: chunk, disable_web_page_preview: true, ...common({ ...opts, html: whole }), reply_markup: last ? markup : undefined }), TEXT(opts)));
       }
       return ids;
     },

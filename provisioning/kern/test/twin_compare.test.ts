@@ -53,7 +53,7 @@ async function record(): Promise<Trace> {
         returned.push(body);
       }
     } finally { await k.stop({ waitMs: 5_000 }); }
-    return structuredClone({ startedAt, model: model.calls.map((c) => c.body), telegram: m.tgCalls().slice(sent), pictures: painter.calls.map((c) => c.body), calls: [], tables: await readTables(admin), returned });
+    return structuredClone({ startedAt, side: 'kern' as const, model: model.calls.map((c) => c.body), telegram: m.tgCalls().slice(sent), pictures: painter.calls.map((c) => c.body), calls: [], tables: await readTables(admin), returned });
   } finally { await drop(); }
 }
 
@@ -84,11 +84,10 @@ test('Zwei echte Läufe sind gleich, obwohl jede Kennung und jede Zeit anders is
   assert.ok(cards(left).every((c, i) => c.token !== cards(right)[i]!.token && c.created_at !== cards(right)[i]!.created_at));
   const result = compareTraces(left, right);
   assert.deepEqual(first(result), []);
-  assert.deepEqual(result.unused.map((r) => r.at), ['model/*/system/*/text', 'model/*/cache_control', 'model/*/system/*/cache_control', 'model/*/tools/*/cache_control', 'returned/*/error', 'model/*/tools/tool_set_onboarding_section']);
+  assert.deepEqual(result.unused.map((r) => r.at), ['tables/core.llm_usage/*', 'model/*/stream', 'model/*/tools/*/cache_control', 'model/*/tools/expert_panel/description', 'model/*/tools/tool_set_onboarding_section', 'returned/*/error']);
   assert.ok(compareTraces(left, right, []).differences.some((d) => d.at === 'tables/agent.hitl_cards/0/resume_url'), 'ohne die Liste ist derselbe Unterschied rot');
 });
 
-const TAG = '<<la-wf:agent.demo_agent>>\n';
 const GATE = 'core_onboarding_required';
 const system = (t: Trace, text: string, more: JsonObject = {}): void => { Object.assign(t.model[0]!, { system: [{ type: 'text', text, ...more }] }); };
 const swap = (t: Trace, one: string, other: string): void => { edit(t, one, (x) => { let y: Json = null; edit(t, other, (old) => { y = old; return x; }); return y; }); };
@@ -98,6 +97,24 @@ const batches = (t: Trace, of: number[]): void => { const ids = [randomUUID(), r
 const offer = (t: Trace, name: string, description = 'x'): void => { edit(t, 'model/0/tools', (v) => [...v, { name, description }]); };
 const NEW = 'tool_set_onboarding_section';
 const backwards = (v: Json): Json => (Array.isArray(v) ? v.map(backwards) : typeof v === 'object' && v ? Object.fromEntries(Object.entries(v).toReversed().map(([k, x]) => [k, backwards(x!)])) : v);
+// Je Seite dieselbe Stelle, in ihrer eigenen Schreibweise.
+const N8N = (l: Trace): Trace => Object.assign(l, { side: 'n8n' });
+const said = (t: Trace, text: string, parse_mode?: string, method = 'sendMessage'): void => { t.telegram.push({ method, body: { chat_id: '1', text, parse_mode } }); };
+const remembered = (t: Trace, message: JsonObject): void => { t.tables['agent.zz_chat_memory'] = [{ id: 1, message }]; };
+const CALL = { id: 'toolu_1', name: 'tool_a', args: { title: 'Erle' } };
+const inCalls = (args: JsonObject = CALL.args): JsonObject => ({ type: 'ai', content: [], tool_calls: [{ ...CALL, args, type: 'tool_call' }] });
+const inBlocks = (...tool_calls: Json[]): JsonObject => ({ type: 'ai', content: [{ type: 'tool_use', id: CALL.id, name: CALL.name, input: CALL.args }], tool_calls });
+// Zwei gleichzeitig entstandene Zeilen und zwei Verweise auf eine davon.
+function numbers(t: Trace, ids: [number, number], ref: number): void {
+  const created_at = new Date(Date.parse(t.startedAt) + 1_000).toISOString();
+  t.tables['demo.zz_notes'] = ordered('demo.zz_notes', ids.map((id, i) => ({ id, title: `Notiz ${i}`, created_at })));
+  t.tables['demo.zz_marks'] = [{ zz_note_id: ref }];
+  t.returned.push({ zz_note_id: ref });
+}
+const RESULT = 'model/1/messages/2/content/0/content';
+const SCHEMA = 'model/0/tools/tool_note_self/input_schema';
+const schema = (t: Trace, change: (s: any) => void): void => { edit(t, 'model/0/tools', (v) => { change(v.find((x: any) => x.name === 'tool_note_self').input_schema); return v; }); };
+const PANEL = (roles: string, rest = 'Pass personas as a JSON array string.'): string => `Pick personas with complementary viewpoints (e.g. ${roles}). ${rest}`;
 const later = (text: string, minutes: number): string => text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)/g, (time) => new Date(Date.parse(time) + minutes * 60_000).toISOString());
 // Eingebaut in die zweite Spur (r) oder in beide; want = Orte, die dann rot sind; leer = erlaubt.
 const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: string[]][] = [
@@ -115,7 +132,9 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['Zeilen mit eigener Kennung je Stapel', (r, l) => { batches(l, [0, 0, 1]); batches(r, [0, 0, 1]); }, []],
   ['Zeile im falschen Stapel', (r, l) => { batches(l, [0, 0, 1]); batches(r, [0, 0, 0]); }, ['tables/agent.chat_prompts/2/batch_id']],
   ['Aufruf nach außen zu viel', (r) => { edit(r, 'calls', () => [{ method: 'GET', path: '/stellen' }]); }, ['calls/0']],
-  ['Zeile nicht gespeichert', (r) => { edit(r, 'tables/career.job_matches', (v) => v.slice(0, 1)); }, ['tables/career.job_matches/1']],
+  ['Zeile nicht gespeichert', (r) => { edit(r, 'tables/career.job_matches', (v) => v.slice(0, 1)); },
+    // Auch jeder Verweis auf sie fällt auf.
+    ['model/3', 'model/4', 'model/5'].map((at) => `${at}/messages/2/content/0/content/job_match_id`).concat('tables/agent.demo_agent_chat_memory/6/message/content/job_match_id', 'tables/career.job_matches/1')],
   ['ganzer Durchgang zwei Stunden später', (r) => { Object.assign(r, JSON.parse(later(JSON.stringify(r), 120))); }, []],
   ['Karte gilt 16 statt 10 Minuten', (r) => { edit(r, 'tables/agent.hitl_cards/0/expires_at', (v) => later(v, 6)); }, ['tables/agent.hitl_cards/0/expires_at']],
   ['Zeitpunkt fehlt', (r) => { edit(r, 'tables/agent.hitl_cards/0/decided_at', () => null); }, ['tables/agent.hitl_cards/0/decided_at']],
@@ -123,10 +142,9 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['Kennung des Laufs', (r) => { for (const t of ['hitl_cards', 'hitl_pending']) edit(r, `tables/agent.${t}/0/execution_id`, () => '4711'); }, []],
   ['Kennung des Laufs an anderer Stelle', (r) => { edit(r, 'tables/agent.hitl_cards/0/caption', () => '4711'); }, ['tables/agent.hitl_cards/0/caption']],
   ['Zustand der Läufe', (r) => { edit(r, 'tables/agent.runs', () => []); edit(r, 'tables/agent.run_steps', () => []); }, []],
-  ['Kennzeile', (r, l) => { system(l, 'Regeln'); system(r, `${TAG}Regeln`); }, []],
-  ['Kennzeile vor anderem Text', (r, l) => { system(l, 'Regeln'); system(r, `${TAG}Regel`); }, ['model/0/system/0/text']],
-  ['Kennzeile an anderer Stelle', (r) => { edit(r, 'model/0/messages/0/content', (v) => TAG + v); }, ['model/0/messages/0/content/0/text']],
-  ['Cache-Marken', (r, l) => { system(l, 'Regeln', { cache_control: { type: 'ephemeral' } }); system(r, 'Regeln'); for (const at of ['cache_control', 'tools/4/cache_control']) edit(r, `model/0/${at}`, () => undefined); }, []],
+  ['Kennzeile', (r, l) => { system(l, 'Regeln'); system(r, '<<la-wf:agent.demo_agent>>\nRegeln'); }, ['model/0/system/0/text']],
+  ['Cache-Marke am letzten Werkzeug', (r) => { edit(r, 'model/0/tools/4/cache_control', () => undefined); }, []],
+  ['Cache-Marke der Anfrage', (r) => { edit(r, 'model/0/cache_control', () => undefined); }, ['model/0/cache_control']],
   ['Cache-Marke an anderer Stelle', (r) => { edit(r, 'model/0/tool_choice', (v) => ({ ...v, cache_control: { type: 'ephemeral' } })); }, ['model/0/tool_choice/cache_control']],
   ['Code des Tors fehlt', (r, l) => { edit(l, 'returned/0/error', () => undefined); edit(r, 'returned/0/error', () => GATE); }, []],
   ['anderer Code fehlt', (r, l) => { edit(l, 'returned/0/error', () => undefined); edit(r, 'returned/0/error', () => 'model_failed'); }, ['returned/0/error']],
@@ -146,6 +164,49 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['anderes Werkzeug nur rechts', (r) => { offer(r, 'tool_set_onboarding'); }, ['model/0/tools/tool_set_onboarding']],
   ['erlaubtes Werkzeug nur links', (_r, l) => { offer(l, NEW); }, [`model/0/tools/${NEW}`]],
   ['erlaubtes Werkzeug auf beiden Seiten verschieden', (r, l) => { offer(l, NEW); offer(r, NEW, 'y'); }, [`model/0/tools/${NEW}/description`]],
+
+  ['Schema mit $schema, ohne leeres required, mit leerer Vorgabe', (r, l) => { schema(l, (s) => { s.$schema = 'x'; s.properties.employer.default = ''; delete s.required; }); schema(r, (s) => { s.required = []; }); }, []],
+  ['Pflichtfeld fehlt links', (_r, l) => { schema(l, (s) => { delete s.required; }); }, [`${SCHEMA}/required/0`]],
+  ['andere Vorgabe', (_r, l) => { schema(l, (s) => { s.properties.employer.default = 'x'; }); }, [`${SCHEMA}/properties/employer/default`]],
+  ['leere Vorgabe an einem Pflichtfeld', (_r, l) => { schema(l, (s) => { s.properties.title.default = ''; }); }, [`${SCHEMA}/properties/title/default`]],
+
+  ['Ergebnis als Liste mit einem Objekt', (_r, l) => { edit(l, RESULT, (v) => JSON.stringify([JSON.parse(v)], null, 1)); }, []],
+  ['Ergebnis mit anderem Wert', (_r, l) => { edit(l, RESULT, (v) => JSON.stringify([{ ...JSON.parse(v), ok: 'x' }])); }, [`${RESULT}/ok`]],
+  ['Ergebnis als Liste mit zwei Objekten', (_r, l) => { edit(l, RESULT, (v) => JSON.stringify([JSON.parse(v), {}])); }, [RESULT]],
+  ['Ergebnis doppelt verpackt', (_r, l) => { edit(l, RESULT, (v) => JSON.stringify(v)); }, [RESULT]],
+
+  ['Gedächtnis: Aufruf als Block', (r, l) => { remembered(l, inBlocks()); remembered(r, inCalls()); }, []],
+  ['Gedächtnis: Aufruf in beiden Formen zugleich', (r, l) => { remembered(l, inBlocks({ ...CALL, type: 'tool_call' })); remembered(r, inCalls()); }, []],
+  ['Gedächtnis: anderer Aufruf', (r, l) => { remembered(l, inBlocks()); remembered(r, inCalls({ title: 'Linde' })); }, ['tables/agent.zz_chat_memory/0/message/tool_calls/0/args/title']],
+  ['Gedächtnis: beide Formen widersprechen sich', (r, l) => { remembered(l, inBlocks({ ...CALL, args: {}, type: 'tool_call' })); remembered(r, inCalls({})); }, ['tables/agent.zz_chat_memory/0/message/tool_calls/1']],
+  ['Gedächtnis: Aufruf fehlt', (r, l) => { remembered(l, inBlocks()); remembered(r, { type: 'ai', content: [], tool_calls: [] }); }, ['tables/agent.zz_chat_memory/0/message/tool_calls/0']],
+  ['Gedächtnis: Ergebnis als Liste mit einem Objekt', (r, l) => { remembered(l, { type: 'tool', content: '[{"ok":true,"n":1}]' }); remembered(r, { type: 'tool', content: '{"n": 1, "ok": true}' }); }, []],
+  ['Gedächtnis: anderes Ergebnis', (r, l) => { remembered(l, { type: 'tool', content: '[{"ok":true}]' }); remembered(r, { type: 'tool', content: '{"ok": false}' }); }, ['tables/agent.zz_chat_memory/0/message/content/ok']],
+  ['Gedächtnis: Nutzer-Text, der wie ein Ergebnis aussieht', (r, l) => { remembered(l, { type: 'human', content: '[{"ok":true}]' }); remembered(r, { type: 'human', content: '{"ok":true}' }); }, ['tables/agent.zz_chat_memory/0/message/content']],
+
+  ['Text in Markdown und in HTML', (r, l) => {
+    said(l, '*Titel* a\\_b\\*c \\[x] [Seite](https://example.org/?a=1&b=2) `x_y` _schräg_ 1 < 2 & "gut"', 'Markdown');
+    said(r, '<b>Titel</b> a_b*c [x] <a href="https://example.org/?a=1&amp;b=2">Seite</a> <code>x_y</code> <i>schräg</i> 1 &lt; 2 &amp; &quot;gut&quot;', 'HTML');
+  }, []],
+  ['Text in Markdown und ohne Auszeichnung', (r, l) => { said(l, 'Notiz\\_1 & mehr', 'Markdown'); said(r, 'Notiz_1 & mehr'); }, []],
+  ['Fett verloren', (r, l) => { said(l, '*Titel* da', 'Markdown'); said(r, 'Titel da', 'HTML'); }, ['telegram/10/body/text']],
+  ['Fett als Sternchen zu sehen', (r, l) => { said(l, '*Titel* da', 'Markdown'); said(r, '*Titel* da'); }, ['telegram/10/body/text']],
+  ['anderes Ziel eines Links', (r, l) => { said(l, '[Seite](https://example.org/a)', 'Markdown'); said(r, '<a href="https://example.org/b">Seite</a>', 'HTML'); }, ['telegram/10/body/text']],
+  ['Vorschau der Links nur auf einer Seite aus', (r, l) => { said(l, 'x'); said(r, 'x'); edit(l, 'telegram/10/body', (v) => ({ ...v, disable_web_page_preview: true })); }, ['telegram/10/body/disable_web_page_preview']],
+  ['Karte nach dem Tipp: n8n zeigt Schutzzeichen', (r, l) => { said(N8N(l), 'Titel: a\\_b', 'HTML', 'editMessageText'); said(r, 'Titel: a_b', 'HTML', 'editMessageText'); }, []],
+  ['Karte nach dem Tipp: der Kern zeigt Schutzzeichen', (r, l) => { said(N8N(l), 'Titel: a_b', 'HTML', 'editMessageText'); said(r, 'Titel: a\\_b', 'HTML', 'editMessageText'); }, ['telegram/10/body/text']],
+  ['Schutzzeichen von n8n in einer neuen Nachricht', (r, l) => { said(N8N(l), 'a\\_b', 'HTML'); said(r, 'a_b', 'HTML'); }, ['telegram/10/body/text']],
+
+  ['Nummern verschoben, Verweise passen', (r, l) => { numbers(l, [9, 10], 10); numbers(r, [10, 11], 11); }, []],
+  ['Verweis auf die falsche Zeile', (r, l) => { numbers(l, [9, 10], 10); numbers(r, [10, 11], 10); }, ['tables/demo.zz_marks/0/zz_note_id', 'returned/3/zz_note_id']],
+  ['Verweis auf keine Zeile', (r, l) => { numbers(l, [1, 2], 2); numbers(r, [2, 3], 1); }, ['tables/demo.zz_marks/0/zz_note_id', 'returned/3/zz_note_id']],
+
+  ['Antwort als Datenstrom', (_r, l) => { edit(l, 'model/0', (v) => ({ ...v, stream: false })); }, []],
+  ['Verbrauch, den nur der Kern schon kennt', (r) => { edit(r, 'tables/core.llm_usage', (v) => [...v, { ...v[0], id: 'neu' }]); }, []],
+  ['Verbrauch, den nur n8n kennt', (_r, l) => { edit(l, 'tables/core.llm_usage', (v) => [...v, { ...v.at(-1), id: 'neu' }]); }, ['tables/core.llm_usage/6']],
+  ['anderer Verbrauch', (r) => { edit(r, 'tables/core.llm_usage/0/input_tokens', (v) => v + 1); }, ['tables/core.llm_usage/0/input_tokens']],
+  ['Experten-Rat, andere Beispiel-Rollen', (r, l) => { offer(l, 'expert_panel', PANEL('gardener, potter')); offer(r, 'expert_panel', PANEL('baker')); }, []],
+  ['Experten-Rat, anderer Satz', (r, l) => { offer(l, 'expert_panel', PANEL('gardener')); offer(r, 'expert_panel', PANEL('gardener', 'Pass them as text.')); }, ['model/0/tools/expert_panel/description']],
 ];
 
 test('Gleiche Orte sind eine Zeile mit Anzahl und erstem Beispiel; ein fehlendes Werkzeug behält seinen Namen', () => {

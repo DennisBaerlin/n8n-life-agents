@@ -17,7 +17,7 @@ const TIERS: readonly string[] = ['owner_info', 'owner_approval', 'owner_only', 
 const STRICT_TOOLS = 20;
 const STRICT_OPTIONAL_FIELDS = 24;
 
-interface ServiceEntry { workflow: string; permission: string; description?: string; inputs: Record<string, { type: string; required?: boolean; description?: string; enum?: string[] }> }
+interface ServiceEntry { workflow: string; permission: string; description?: string; inputs: Record<string, { type: string; required?: boolean; default?: unknown; description?: string; enum?: string[] }> }
 interface Manifest {
   provides?: { agents?: { name: string; router_description?: string; audience?: string }[]; services?: Record<string, string | ServiceEntry> };
   consumes?: { services?: string[] };
@@ -182,6 +182,8 @@ function toolProblem(def: Record<string, unknown>, pkg: PackageName, tier: strin
   for (const [name, field] of Object.entries(def.fields)) {
     if (!isObject(field) || !isText(field.description) || !['string', 'number', 'integer', 'boolean'].includes(String(field.type))) return `field_invalid: ${name}`;
     if (field.enum !== undefined && (field.type !== 'string' || !Array.isArray(field.enum) || !field.enum.length || !field.enum.every(isText))) return `field_enum_invalid: ${name}`;
+    const { default: preset, enum: options } = field as { default?: unknown; enum?: unknown[] };
+    if (preset !== undefined && (field.required || typeof preset !== (field.type === 'integer' ? 'number' : field.type) || (options && !options.includes(preset)))) return `field_default_invalid: ${name}`;
   }
   if (tier !== null && !TIERS.includes(tier)) return 'approval_tier_unknown';
   if (def.kind === 'read') {
@@ -295,10 +297,10 @@ function resolve(binding: ToolBinding, pkg: PackageName, manifest: Manifest, man
   const fields: Record<string, Field> = {};
   for (const [field, input] of Object.entries((service as unknown as ServiceEntry).inputs)) {
     const known = own[field];
-    if (!known || !isText(input.description) || !(input.type === known.type || (input.type === 'number' && known.type === 'integer'))) return `service_input_invalid: ${binding.use}.${field}`;
+    if (!known || !isText(input.description) || input.default !== known.default || !(input.type === known.type || (input.type === 'number' && known.type === 'integer'))) return `service_input_invalid: ${binding.use}.${field}`;
     fields[field] = { ...known, description: input.description, required: input.required ? true : undefined } as Field;
   }
-  const lost = Object.entries(own).find(([field, d]) => d.required && !fields[field]?.required);
+  const lost = Object.entries(own).find(([field, d]) => (d.required && !fields[field]?.required) || (d.default !== undefined && !fields[field]));
   if (lost) return `service_input_missing: ${binding.use}.${lost[0]}`;
   return { ...tool, def: { ...tool.def, description: service.description, fields } };
 }

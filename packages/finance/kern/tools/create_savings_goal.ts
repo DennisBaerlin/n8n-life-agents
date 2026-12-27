@@ -15,7 +15,7 @@ export default defineWriteTool({
     handoff_task_id: { type: 'string', description: 'ONLY in handoff mode: the id of the agreed plan entry this booking fulfils (from the entry list of your task); the card then shows where it comes from and the entry is marked done with the booking. Empty otherwise.' },
     goal_name: { type: 'string', description: 'Savings goal display name (e.g. "Urlaub 2027"); may stay empty only for a maintenance reserve (the tool names it)' },
     goal_type: { type: 'string', description: 'Goal type in one word of the user language, e.g. Urlaub (optional)' },
-    target_amount: { type: 'number', description: 'Target savings amount in EUR (positive); leave 0 for a maintenance reserve' },
+    target_amount: { type: 'number', default: 0, description: 'Target savings amount in EUR (positive); leave 0 for a maintenance reserve' },
     target_date: { type: 'string', description: `Target date to reach the goal in (${DATE_HINT}). Give this OR monthly_savings_rate - the tool derives the other. Leave empty if the user stated a monthly amount instead.` },
     monthly_savings_rate: { type: 'string', description: 'Monthly savings amount in EUR (positive) exactly as the user states it. Give this OR target_date - the tool derives the other. Leave empty if the user stated a target date instead.' },
     account_name: { type: 'string', description: 'Exact name of the account the monthly savings rate is debited from - ONLY when a rate is needed (leave EMPTY when already_saved covers the goal or a savings plan funds it)' },

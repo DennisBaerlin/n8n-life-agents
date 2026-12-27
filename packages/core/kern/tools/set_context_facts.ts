@@ -21,7 +21,7 @@ export default defineWriteTool({
   fields: {
     persons: { type: 'string', description: 'JSON array string of person objects: new person {first_name, last_name, birth_date, role, ...} without person_id; existing person {person_id, ...new keys}' },
     household: { type: 'string', description: 'JSON object string of household-level facts (e.g. {"joint_finances": true})' },
-    context_name: { type: 'string', description: `family (default)${packageContexts}` },
+    context_name: { type: 'string', default: 'family', description: `family (default)${packageContexts}` },
     content: { type: 'string', description: 'Optional prose body to replace the context document text' },
   },
   write: { fn: 'agent.fn_set_context_facts', role: 'host' },
@@ -31,7 +31,7 @@ export default defineWriteTool({
     const row = await ctx.db.as('host').one<{ facts: Json | null }>('SELECT core.fn_resolve_fact_dates($1::jsonb) AS facts', [facts === undefined ? null : JSON.stringify(facts)]);
     // Nur Leerraum ersetzte den gespeicherten Text, ohne dass die Karte es sagt: Die fn behält ihn nur bei ''.
     const content = input.content?.trim() ? input.content : '';
-    return { context_name: input.context_name ?? 'family', facts: row?.facts ?? undefined, content, scope: 'household', chat_id: ctx.chatId };
+    return { context_name: input.context_name, facts: row?.facts ?? undefined, content, scope: 'household', chat_id: ctx.chatId };
   },
   card: (p) => factsCard({ contextName: p.context_name, package: contextPackage(p.context_name), facts: p.facts, content: p.content }),
   result: (r) => ({ context_name: r.context_name, created: r.created, persons_count: r.persons_count, last_confirmed_at: r.last_confirmed_at }),

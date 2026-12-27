@@ -1,11 +1,14 @@
 // Vergleicher des Zwillings-Laufs: zwei Spuren hinein, Unterschiede heraus. Eine Spur hält fest, was ein Durchgang nach außen getan hat, sei es
 // unter n8n oder im Kern; wie sie entsteht, ist Sache des Aufrufers. Kein Zugriff auf Netz, Datenbank oder Dateien.
 import type { Json, JsonObject } from '../src/types.ts';
+import { isDeepStrictEqual } from 'node:util';
 import type { TgCall } from './helpers.ts';
 
 export interface Trace {
   // Beginn des Durchgangs, vor dem Anlegen seiner Daten: Bezug aller Zeitpunkte, selbst nicht verglichen.
   startedAt: string;
+  // Nur für den einen Fehler von n8n, den der Vergleich ausgleicht (shown).
+  side: 'n8n' | 'kern';
   // Ganze Anfragen ans Modell, Aufträge an den Bild-Maler und übrige Aufrufe nach außen, je in der Reihenfolge, in der sie hinausgingen.
   model: JsonObject[];
   telegram: TgCall[];
@@ -36,33 +39,118 @@ export const ALLOWED: readonly Allowed[] = [
   { at: 'tables/agent.hitl_cards/*/resume_url', reason: 'Weck-Adresse: Wait-Knoten von n8n oder Dienst des Kerns' },
   { at: 'tables/agent.runs', reason: 'Zustand der Läufe, den nur der Kern führt' },
   { at: 'tables/agent.run_steps', reason: 'Protokoll der Läufe, das nur der Kern führt' },
-  { at: 'model/*/system/*/text', cut: /^<<la-wf:[^>\n]{0,120}>>(?:\n|$)/, reason: 'Kennzeile, an der der LLM-Gateway den n8n-Ablauf erkennt' },
-  { at: 'model/*/cache_control', reason: 'Cache-Marke: für n8n setzt sie der LLM-Gateway' },
-  { at: 'model/*/system/*/cache_control', reason: 'Cache-Marke, wie oben' },
-  { at: 'model/*/tools/*/cache_control', reason: 'Cache-Marke, wie oben' },
-  { at: 'returned/*/error', only: 'core_onboarding_required', reason: 'Das Tor in n8n liefert den Text ohne Code' },
+  { at: 'tables/core.llm_usage/*', added: true, reason: 'Der Kern schreibt den Verbrauch sofort, n8n holt ihn nachts beim Gateway ab' },
+  { at: 'model/*/stream', reason: 'Der Kern liest die Antwort als Datenstrom, der Inhalt ist derselbe' },
+  { at: 'model/*/tools/*/cache_control', reason: 'Cache-Marke am letzten Werkzeug; die Folge der Werkzeuge ist auf beiden Seiten anders' },
+  { at: 'model/*/tools/expert_panel/description', cut: /(?<=complementary viewpoints) \(e\.g\. [^()]*\)/, reason: 'Beispiel-Rollen, im Kern neutral' },
   { at: 'model/*/tools/tool_set_onboarding_section', added: true, reason: 'In n8n gebaut, aber nicht mit dem Berater verbunden' },
+  { at: 'returned/*/error', only: 'core_onboarding_required', reason: 'Das Tor in n8n liefert den Text ohne Code' },
 ];
 
 export interface Difference { at: string; left: Json | undefined; right: Json | undefined }
 export interface Comparison { differences: Difference[]; unused: Allowed[] }
 
 // ---- Form ---------------------------------------------------------------------------------------------------------
-// Beim Anbieter gleich: Text als Zeichenkette oder als ein Block, Werkzeuge in jeder Folge. Nach Namen abgelegt, verschiebt ein fehlendes
-// Werkzeug die übrigen nicht. Ein doppelter Name ginge dabei verloren, dann bleibt die Liste.
+// Gleichwertige Schreibweisen werden auf beiden Seiten eine. Was Modell oder Nutzer anders sähen, bleibt verschieden.
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const mapped = (v: Json | undefined, change: (x: JsonObject) => JsonObject): Json | undefined => (Array.isArray(v) ? v.map((x) => (isObject(x) ? change(x) : x)) : v);
 const blocks = (text: Json | undefined): Json | undefined => (typeof text === 'string' ? [{ type: 'text', text }] : text);
+
+// Ergebnis eines Werkzeugs: n8n packt ein Objekt in eine Liste. Nur Objekt und Liste werden gelesen, ein doppelt verpackter Text bleibt Text.
+function result(text: Json | undefined): Json | undefined {
+  if (typeof text !== 'string') return text;
+  try {
+    const value = JSON.parse(text) as Json;
+    const one = Array.isArray(value) && value.length === 1 && isObject(value[0]) ? value[0] : value;
+    return typeof one === 'object' && one ? one : text;
+  } catch { return text; }
+}
+
+// Ohne required ist nichts Pflicht. Die leere Vorgabe setzt n8n an jedes freiwillige Feld.
+function schema({ $schema: _, ...s }: JsonObject): JsonObject {
+  const required = s.required ?? [];
+  const plain = ([name, field]: [string, Json | undefined]): [string, Json | undefined] => {
+    if (!isObject(field) || field.default !== '' || (Array.isArray(required) && required.includes(name))) return [name, field];
+    const { default: _empty, ...rest } = field;
+    return [name, rest];
+  };
+  return { ...s, required, ...(isObject(s.properties) ? { properties: Object.fromEntries(Object.entries(s.properties).map(plain)) } : {}) };
+}
+
+// Werkzeuge gelten in jeder Folge. Nach Namen abgelegt, verschiebt ein fehlendes die übrigen nicht. Ein doppelter Name ginge dabei verloren,
+// dann bleibt die Liste.
 const byName = (tools: JsonObject[]): Json => (new Set(tools.map((t) => t.name)).size === tools.length ? Object.fromEntries(tools.map((t) => [String(t.name), t])) : tools);
-const aligned = (request: JsonObject): JsonObject => ({
-  ...request, system: blocks(request.system),
-  messages: Array.isArray(request.messages) ? request.messages.map((m) => ({ ...(m as JsonObject), content: blocks((m as JsonObject).content) })) : request.messages,
-  tools: Array.isArray(request.tools) ? byName(request.tools as JsonObject[]) : request.tools,
+const request = (r: JsonObject): JsonObject => ({
+  ...r, system: blocks(r.system),
+  messages: mapped(r.messages, (m) => ({ ...m, content: mapped(blocks(m.content), (b) => (b.type === 'tool_result' ? { ...b, content: result(b.content) } : b)) })),
+  tools: Array.isArray(r.tools) ? byName(mapped(r.tools, (t) => (isObject(t.input_schema) ? { ...t, input_schema: schema(t.input_schema) } : t)) as JsonObject[]) : r.tools,
+});
+
+// Zeile eines Gedächtnisses: Aufrufe stehen in tool_calls oder als Block in content (agent.fn_memory_window liest beide).
+function memory(message: JsonObject): JsonObject {
+  if (message.type === 'tool') return { ...message, content: result(message.content) };
+  if (message.type !== 'ai' || !Array.isArray(message.content)) return message;
+  const calls = Array.isArray(message.tool_calls) ? [...message.tool_calls] : [];
+  const content = message.content.filter((b) => {
+    if (!isObject(b) || b.type !== 'tool_use') return true;
+    const { id, name, input: args } = b;
+    if (!calls.some((c) => isObject(c) && isDeepStrictEqual([c.id, c.name, c.args], [id, name, args]))) calls.push({ id, name, args, type: 'tool_call' });
+    return false;
+  });
+  return { ...message, content, tool_calls: calls };
+}
+
+// Text an Telegram als HTML, wie der Nutzer ihn sieht: aus Markdown (alte Fassung, ohne Verschachtelung), HTML oder reinem Text.
+const escaped = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const MARKDOWN = /\\([_*`[])|```(?:\w+\n)?([\s\S]*?)```|`([^`]*)`|\*([^*]*)\*|_([^_]*)_|\[([^\]]*)\]\(([^)]*)\)|\[([^\]]*)\]|[&<>]/g;
+const fromMarkdown = (s: string): string => s.replace(MARKDOWN, (all: string, literal?: string, pre?: string, code?: string, bold?: string, italic?: string, label?: string, url?: string, bare?: string) => {
+  for (const [tag, text] of [['pre', pre], ['code', code], ['b', bold], ['i', italic]] as const) if (text !== undefined) return `<${tag}>${escaped(text)}</${tag}>`;
+  return label === undefined ? escaped(literal ?? bare ?? all) : `<a href="${escaped(url!)}">${escaped(label)}</a>`;
+});
+const fromHtml = (s: string): string => s.replace(/&quot;/g, '"').replace(/&(?!(?:amp|lt|gt);)/g, '&amp;');
+function shown(line: JsonObject, side: Trace['side']): JsonObject {
+  if (!isObject(line.body)) return line;
+  const { parse_mode: mode, ...body } = line.body;
+  if (mode !== undefined && mode !== 'HTML' && mode !== 'Markdown') return line;
+  // Nach dem Tipp sendet n8n den für Markdown geschützten Text als HTML: Der Nutzer sieht \_ statt _. Der Kern zeigt es richtig, darum nur hier und nur bei n8n.
+  const edited = side === 'n8n' && mode === 'HTML' && /^editMessage(?:Text|Caption)$/.test(String(line.method));
+  for (const key of ['text', 'caption']) {
+    const text = body[key];
+    if (typeof text === 'string') body[key] = mode === 'Markdown' ? fromMarkdown(text) : mode === 'HTML' ? fromHtml(edited ? text.replace(/\\([_*`[])/g, '$1') : text) : escaped(text);
+  }
+  return { ...line, body };
+}
+
+const aligned = (t: Trace): Record<(typeof PARTS)[number], Json> => ({
+  model: t.model.map(request), telegram: t.telegram.map((line) => shown(line as unknown as JsonObject, t.side)), pictures: t.pictures, calls: t.calls, returned: t.returned,
+  tables: Object.fromEntries(Object.entries(t.tables).map(([table, rows]) => [table,
+    table.endsWith('_chat_memory') ? rows.map((row) => (isObject(row.message) ? { ...row, message: memory(row.message) } : row)) : rows])),
 });
 
 // ---- Kennungen ----------------------------------------------------------------------------------------------------
-// Kennung eines Laufs und Karte in einem Knopf. Andere 32 Hex-Zeichen sind Prüfsummen über Inhalt und bleiben stehen, ebenso fortlaufende
-// Nummern der Datenbank: Beide Durchgänge beginnen mit denselben Daten.
+// Kennung eines Laufs und Karte in einem Knopf. Andere 32 Hex-Zeichen sind Prüfsummen über Inhalt und bleiben stehen.
 const ID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|(?<=\b[a-z_]+:)[0-9a-f]{32}\b/g;
 const ID_FIELD = /\/(?:token|messageId|message_id|callback_query_id)$|^tables\/(?:core\.llm_usage\/\d+|agent\.hitl_cards\/\d+\/messages\/\d+)\/id$/;
+
+// Fortlaufende Nummern der Datenbank: Der Probelauf vor der Karte verbraucht im Kern eine. An ihre Stelle tritt der Platz der Zeile in ihrer
+// Tabelle, auch in jedem Verweis: job_match_id zeigt auf die eine Tabelle, die job_matches heißt. Gibt es sie nicht genau einmal oder die Zeile
+// nicht, bleibt die Zahl. Nummern in Texten und Knöpfen bleiben immer.
+function rowNumbers(tables: Trace['tables']): (at: string, value: number) => Json {
+  const rows = new Map(Object.entries(tables).map(([table, list]) => [table, new Map(list.map((row, i) => [row.id, `<${table} ${i + 1}>`]))]));
+  const targets = new Map<string, string | undefined>();
+  const target = (field: string): string | undefined => {
+    if (!targets.has(field)) {
+      const names = [field, `${field}s`, `${field}es`, field.replace(/y$/, 'ies')];
+      const found = [...rows.keys()].filter((table) => names.includes(table.slice(table.indexOf('.') + 1)));
+      targets.set(field, found.length === 1 ? found[0] : undefined);
+    }
+    return targets.get(field);
+  };
+  return (at, value) => {
+    const table = /^tables\/([^/]+)\/\d+\/id$/.exec(at)?.[1] ?? target(/([^/]+)_id$/.exec(at)?.[1] ?? '');
+    return (table && rows.get(table)?.get(value)) || value;
+  };
+}
 
 type Rule = Allowed & { place: RegExp };
 const compiled = (rule: Allowed): Rule => ({ ...rule, place: new RegExp(`^${rule.at.replace(/[.*]/g, (c) => (c === '*' ? '[^/]+' : '\\.'))}$`) });
@@ -74,15 +162,18 @@ function numbered(trace: Trace, rules: readonly Rule[]): JsonObject {
   const whole = rules.filter((r) => !r.cut && r.only === undefined && !r.added);
   const count = new Map<string, number>();
   const order = new Map<string, number>();
+  const parts = aligned(trace);
+  const numberOf = rowNumbers(trace.tables);
   let id = (key: string): string => { count.set(key, (count.get(key) ?? 0) + 1); return key; };
   const walk = (value: Json | undefined, at: string): Json | undefined => {
     if (whole.some((r) => r.place.test(at))) return value;
     if (Array.isArray(value)) return value.map((v, i) => walk(v, `${at}/${i}`) ?? null);
     if (typeof value === 'object' && value) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, walk(value[k], `${at}/${k}`)]));
     if ((typeof value === 'string' || typeof value === 'number') && ID_FIELD.test(at)) return id(String(value));
+    if (typeof value === 'number') return numberOf(at, value);
     return typeof value === 'string' ? value.replace(ID, (key) => id(key)) : value;
   };
-  const all = (): JsonObject => Object.fromEntries(PARTS.map((part) => [part, walk((part === 'model' ? trace.model.map(aligned) : trace[part]) as unknown as Json, part)]));
+  const all = (): JsonObject => Object.fromEntries(PARTS.map((part) => [part, walk(parts[part], part)]));
   all();
   id = (key) => {
     if (count.get(key) === 1) return '<Kennung>';
@@ -150,10 +241,15 @@ export function compareTraces(left: Trace, right: Trace, allowed: readonly Allow
 }
 
 // ---- Für die Aufrufer ---------------------------------------------------------------------------------------------
-// Sortiert nach der ersten Zeit einer Zeile und bei Gleichstand nach ihrem Inhalt: Die Stelle in der Tabelle ändert sich mit jedem UPDATE.
+// Sortiert nach der ersten Zeit einer Zeile, bei Gleichstand nach ihrer Nummer, sonst nach ihrem Inhalt: Die Stelle in der Tabelle ändert sich mit jedem UPDATE.
 const born = (row: JsonObject): number => Math.min(...Object.values(row).flatMap((v) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? [Date.parse(v)] : [])), Infinity);
 // Dienste melden sich beim Start gleichzeitig an, ihre Folge bedeutet nichts: Sie stehen nach Namen.
-export const ordered = (table: string, rows: JsonObject[]): JsonObject[] => rows.sort((x, y) => { if (table === 'core.services') return String(x.name) < String(y.name) ? -1 : 1; const [i, j] = [born(x), born(y)]; return i === j ? (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1) : i - j; });
+export const ordered = (table: string, rows: JsonObject[]): JsonObject[] => rows.sort((x, y) => {
+  if (table === 'core.services') return String(x.name) < String(y.name) ? -1 : 1;
+  const [i, j] = [born(x), born(y)];
+  if (i !== j) return i - j;
+  return typeof x.id === 'number' && typeof y.id === 'number' ? x.id - y.id : JSON.stringify(x) < JSON.stringify(y) ? -1 : 1;
+});
 
 // Fasst gleiche Orte zusammen: Stellen in Listen, Werkzeuge und Felder eines Schemas. Fehlt ein Werkzeug oder Feld ganz, bleibt sein Name stehen.
 export interface Place { at: string; count: number; first: Difference }

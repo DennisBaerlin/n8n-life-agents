@@ -41,7 +41,7 @@ function load(dir: string, name: string, pass: string): Trace {
   const tables = t.tables as Trace['tables'];
   for (const [table, rows] of Object.entries(tables)) need(isRows(rows), `tables/${table}`);
   return {
-    startedAt: t.startedAt as string, model: t.model as JsonObject[], calls: t.calls as JsonObject[], returned: t.returned as Json[], pictures: [],
+    startedAt: t.startedAt as string, side: t.side as Trace['side'], model: t.model as JsonObject[], calls: t.calls as JsonObject[], returned: t.returned as Json[], pictures: [],
     // Wie tgCalls() in helpers.ts; die Prüfsumme steht für das Bild.
     telegram: (t.telegram as JsonObject[]).filter((l) => l.method !== '__start').map(({ method, query, body, result_message_id, doc_sha }) =>
       ({ method, body, ...(query ? { query } : {}), ...(result_message_id ? { messageId: result_message_id } : {}), ...(doc_sha ? { doc_sha } : {}) })) as unknown as Trace['telegram'],

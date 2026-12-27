@@ -44,10 +44,10 @@ function reset(...next: Reply[]): void {
 }
 const texts = (): string[] => calls.map((c) => String(c.fields.text));
 
-test('Text: reiner Text ohne parse_mode, Knöpfe als Tastatur, Kennung zurück', async () => {
+test('Text: reiner Text ohne parse_mode und ohne Vorschau der Links, Knöpfe als Tastatur, Kennung zurück', async () => {
   reset();
   assert.deepEqual(await tg.sendText('900501', 'A < B & C', { buttons: [[{ text: 'Ja', data: 'hitl:x:a' }, { text: 'Seite', url: 'https://example.org' }]], silent: true }), [1]);
-  assert.deepEqual(calls[0]!.fields, { chat_id: '900501', text: 'A < B & C', disable_notification: true,
+  assert.deepEqual(calls[0]!.fields, { chat_id: '900501', text: 'A < B & C', disable_web_page_preview: true, disable_notification: true,
     reply_markup: { inline_keyboard: [[{ text: 'Ja', callback_data: 'hitl:x:a' }, { text: 'Seite', url: 'https://example.org' }]] } });
 });
 
@@ -83,6 +83,7 @@ test('HTML bleibt bis 4096 sichtbare Zeichen ganz, darüber kommt der reine Text
   assert.equal(calls[0]!.fields.parse_mode, 'HTML');
   await tg.sendText('1', `<b>${'&lt; '.repeat(2500)}</b>`, { html: true });
   assert.ok(calls.length > 2);
+  assert.ok(calls.every((c) => c.fields.disable_web_page_preview === true));
   assert.ok(calls.slice(1).every((c) => c.fields.parse_mode === undefined && /^(< )*<?$/.test(String(c.fields.text))));
 });
 

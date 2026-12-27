@@ -55,7 +55,7 @@ export async function webValue(ctx: Pick<CronContext, 'runId' | 'db' | 'model' |
 export const DOMAINS = [...packageKnowledge().advisorDomains, 'general'].join(' | ');
 
 // Läufe der Test-Chats bekommen einen eigenen Bereich, den core.fn_clear_e2e_data räumt.
-export const triggerDomain = (ctx: ReadContext, domain: string | undefined): string => (ctx.chatId.startsWith('test_e2e') ? '__e2e_monitor__' : domain ?? 'general');
+export const triggerDomain = (ctx: ReadContext, domain: string): string => (ctx.chatId.startsWith('test_e2e') ? '__e2e_monitor__' : domain);
 
 // Kaputtes JSON geht als dieser Text an die fn, die es mit ihrem eigenen Satz ablehnt.
 export function methodParams(text: string | undefined): Json {

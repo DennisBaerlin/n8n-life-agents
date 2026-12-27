@@ -79,11 +79,12 @@ export interface Sender {
 }
 
 // ---- Eingabe-Felder eines Werkzeugs -------------------------------------------------------------------------------
-interface FieldBase { description: string; required?: true }
+// default: steht im Schema und gilt, wenn das Modell das Feld auslässt oder leer lässt (checkInput). Ein Pflicht-Feld hat keine.
+type FieldBase<V> = { description: string } & ({ required?: true; default?: undefined } | { required?: undefined; default: V });
 export type Field =
-  | (FieldBase & { type: 'string'; enum?: readonly string[] })
-  | (FieldBase & { type: 'number' | 'integer' })
-  | (FieldBase & { type: 'boolean' });
+  | (FieldBase<string> & { type: 'string'; enum?: readonly string[] })
+  | (FieldBase<number> & { type: 'number' | 'integer' })
+  | (FieldBase<boolean> & { type: 'boolean' });
 export type Fields = { readonly [name: string]: Field };
 
 type ValueOf<F extends Field> =
@@ -91,10 +92,10 @@ type ValueOf<F extends Field> =
   : F extends { type: 'string' } ? string
   : F extends { type: 'number' | 'integer' } ? number
   : boolean;
-type RequiredKeys<F extends Fields> = { [K in keyof F]: F[K] extends { required: true } ? K : never }[keyof F];
-// checkInput entfernt leere Kann-Felder ('' und null) vor dem Aufruf: ein optionales Feld ist gefüllt oder undefined.
+type FilledKeys<F extends Fields> = { [K in keyof F]: F[K] extends { required: true } | { default: string | number | boolean } ? K : never }[keyof F];
+// checkInput entfernt leere Kann-Felder ('' und null) vor dem Aufruf: ein optionales Feld ist gefüllt oder undefined, mit Vorgabe immer gefüllt.
 export type InputOf<F extends Fields> =
-  { [K in RequiredKeys<F>]: ValueOf<F[K]> } & { [K in Exclude<keyof F, RequiredKeys<F>>]?: ValueOf<F[K]> };
+  { [K in FilledKeys<F>]: ValueOf<F[K]> } & { [K in Exclude<keyof F, FilledKeys<F>>]?: ValueOf<F[K]> };
 
 // ---- Karte --------------------------------------------------------------------------------------------------------
 // Dieselbe Struktur wie New-HitlSummary/New-HitlLine (scripts/build/lib/hitl.ps1); alle Texte sind Katalog-Keys.
@@ -494,7 +495,7 @@ export interface Message { role: 'user' | 'assistant'; content: string | Content
 export interface ToolSchema {
   name: string;
   description: string;
-  input_schema: { type: 'object'; properties: { [name: string]: { type: string; description: string; enum?: readonly string[] } }; required: string[]; additionalProperties: false };
+  input_schema: { type: 'object'; properties: { [name: string]: { type: string; description: string; enum?: readonly string[]; default?: string | number | boolean } }; required: string[]; additionalProperties: false };
   strict?: boolean;
 }
 export interface ModelRequest {

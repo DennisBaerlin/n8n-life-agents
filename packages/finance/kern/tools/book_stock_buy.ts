@@ -14,7 +14,7 @@ export default defineWriteTool({
     symbol: { type: 'string', description: 'Ticker or crypto symbol (e.g. VWCE, BTC). Crypto: always provide. Stock/ETF: leave empty if no ticker is known (the ISIN identifies the position) - never guess one.' },
     name: { type: 'string', description: 'Display name of the security. Only needed if this is the first buy (new holding).' },
     shares: { type: 'number', required: true, description: 'Number of shares or units purchased (positive)' },
-    price_per_share: { type: 'number', description: 'Price per share or unit as the user states it, with its currency in quote_currency. Never convert or estimate. A price in another currency than the settlement account is rejected by the database: then ask how much was actually debited and call again with cost_basis_total. With cost_basis_total leave it at 0 (= not given).' },
+    price_per_share: { type: 'number', default: 0, description: 'Price per share or unit as the user states it, with its currency in quote_currency. Never convert or estimate. A price in another currency than the settlement account is rejected by the database: then ask how much was actually debited and call again with cost_basis_total. With cost_basis_total leave it at 0 (= not given).' },
     order_fee: { type: 'string', description: 'Order fee in the same currency as price_per_share (with cost_basis_total: in the currency of the settlement account), only if the user mentions one (empty = 0; the card shows it)' },
     depot_name: { type: 'string', required: true, description: 'Exact name of the depot account (must match the correct type for the asset)' },
     transaction_date: { type: 'string', description: `Booking date (${DATE_HINT}), only if the user names a date (empty = today)` },

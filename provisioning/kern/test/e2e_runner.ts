@@ -1,12 +1,14 @@
 // Schreib-Probe: spielt die *_e2e_cases*.json des Repos gegen den Kern und die Claude-Attrappe, tippt auf jeder Karte Ja und prüft danach
 // die Datenbank (verify_sql gegen expect). Vorbereiten, Ausführen und Aufräumen macht der Fall-Läufer (case_runner.ts).
 // Ob das echte Modell die Werkzeuge so ruft, zeigt sie nicht: Diese Läufe kosten Geld und gehören ins Owner-Fenster.
+import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { Queryable } from '../src/types.ts';
-import { judge, loadScenarios, pickScenario, readList } from './case_runner.ts';
+import type { TestContext } from 'node:test';
+import type { JsonObject, Queryable } from '../src/types.ts';
+import { CASE_OWNER, caseHousehold, formatReport, judge, kernDeps, loadCases, loadScenarios, pickScenario, readList, runCases } from './case_runner.ts';
 import type { AgentCase, CaseDeps, CaseRun, LoadedCase, Scenario } from './case_runner.ts';
-import { REPO, resolveDatePlaceholders } from './helpers.ts';
+import { REPO, freshDb, kern, mocks, resolveDatePlaceholders } from './helpers.ts';
 
 // is_negative: Die Datenbank muss ablehnen. adjust: „Anpassen“ statt Ja, dann dieser Text; auf der zweiten Karte sind nur diese Zeilen anders.
 export interface E2eCase extends AgentCase { verify_sql: string; expect: number; is_negative?: boolean; adjust?: { text: string; changes: string[] } }
@@ -38,6 +40,24 @@ export function loadE2eCases(): LoadedE2eCase[] {
 // Eigene Szenarien nur, wo das Repo keins hat, das bis zum Schreiben führt. In tests/mock_llm/ gälten sie als verwaist (mock_lint C2).
 export const loadE2eScenarios = (): Scenario[] =>
   [...loadScenarios(), ...readList<Scenario>(join(import.meta.dirname, 'fixtures', 'cases', 'e2e_scenarios.json')).map((s) => resolveDatePlaceholders(s))];
+
+// Die *_cases*.json des Repos (ohne Schreiben) für die gewählten Agenten.
+export async function repoCases(t: TestContext, wanted: (agent: string) => boolean): Promise<void> {
+  const packagesDir = join(REPO, 'packages');
+  // Mit den eigenen Szenarien: Das der Ruerup-Rente (tc25) nennt im Repo die geprüften Werte nicht.
+  const scenarios = loadE2eScenarios();
+  const m = await mocks(scenarios as unknown as JsonObject[]);
+  t.after(() => m.stop());
+  const { db, admin, drop } = await freshDb();
+  t.after(drop);
+  await caseHousehold(db, admin, packagesDir);
+  const k = await kern({ db, packagesDir, ownerChatId: CASE_OWNER, mocks: m });
+  try {
+    const report = await runCases(loadCases().filter((c) => wanted(c.agent)), kernDeps({ kern: k, db, admin, mocks: m, scenarios }));
+    t.diagnostic(formatReport(report));
+    assert.ok(report.ok && report.passed.length > 0, formatReport(report));
+  } finally { await k.stop({ waitMs: 0 }); }
+}
 
 // Schreib-Fälle nennen kein erwartetes Werkzeug, der Fall-Läufer ließe sie ohne Szenario still aus. Es gilt darum das erste des Szenarios.
 export const asCases = (cases: readonly LoadedE2eCase[], scenarios: readonly Scenario[]): LoadedCase[] => cases.map((c) => {

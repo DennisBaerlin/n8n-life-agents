@@ -11,7 +11,7 @@ export function toolSchema(name: string, tool: LoadedTool, binding: ToolBinding,
   for (const [field, f] of Object.entries(tool.def.fields as Fields)) {
     if (Object.hasOwn(fixed, field)) continue;
     const options = f.type === 'string' ? f.enum : undefined;
-    properties[field] = { type: f.type, description: binding.fieldHints?.[field] ?? f.description, ...(options ? { enum: options } : {}) };
+    properties[field] = { type: f.type, description: binding.fieldHints?.[field] ?? f.description, ...(options ? { enum: options } : {}), ...(f.default === undefined ? {} : { default: f.default }) };
     if (f.required) required.push(field);
   }
   return {
@@ -55,8 +55,9 @@ export function checkInput(fields: Fields, input: unknown, fixed: JsonObject): {
   }
   const out: JsonObject = {};
   for (const [key, field] of Object.entries(fields)) {
-    const raw = Object.hasOwn(fixed, key) ? fixed[key] : Object.hasOwn(input, key) ? input[key] : undefined;
-    if (raw === undefined || raw === null || raw === '') {
+    const given = Object.hasOwn(fixed, key) ? fixed[key] : Object.hasOwn(input, key) ? input[key] : undefined;
+    const raw = given === undefined || given === null || given === '' ? field.default : given;
+    if (raw === undefined) {
       if (field.required) return { ok: false, reason: `missing required field ${key}` };
       continue;
     }

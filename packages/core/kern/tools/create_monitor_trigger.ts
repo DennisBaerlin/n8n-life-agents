@@ -27,12 +27,12 @@ export default defineWriteTool({
   action: 'the create_monitor_trigger action',
   description: `Create ONE monitoring trigger after the co-design dialogue from trigger_design (load it FIRST; a reminder without day or start skips it, see proposal_reason). The tool TEST-FETCHES the value (probe) before the button confirmation - a failing probe returns ok:false and nothing is created; the probe value appears in the confirmation. trigger_type: threshold (needs comparator gte|lte + threshold_value), drawdown (drawdown_pct 1-99, fires on percent drop from the running peak - for crash detection; the DATABASE sets the peak: with sql send history_sql, the confirmation and the tool result show the peak it found - never name or pass a peak of your own), date (due_date in the form its parameter describes - the database computes the date; optional warn_days_before; acquisition_method none), recurring_info (periodic report/reminder, fires every cycle, never latches). acquisition_method: a PACKAGE method when one fits (ALWAYS prefer it - pass its parameters in acquisition_params as a JSON object string; available: ${METHODS}), sql (acquisition_sql = ONE SELECT returning ONE numeric value, dry-run it via postgres_select first), web_search (acquisition_prompt = precise retrieval prompt naming metric, unit and decimal format; REQUIRES expected_unit; check_interval must be at least 12 hours), none (date/reminder). check_interval is a plain interval like 12 hours, 1 day, 1 week, 1 month. max_jump_pct ONLY for metrics where jumps are implausible (interest rates, exchange rates) - NEVER on crash/drawdown metrics. domain: an advisor domain (${advisorDomains.join(', ')}) for topics of that advisor plan, general otherwise. action_note (German) is sent verbatim in the alert when the trigger fires.`,
   fields: {
-    domain: { type: 'string', description: `Domain bucket: ${DOMAINS} (an advisor domain for topics of that advisor plan, general for everything else)` },
+    domain: { type: 'string', default: 'general', description: `Domain bucket: ${DOMAINS} (an advisor domain for topics of that advisor plan, general for everything else)` },
     // Setzt der Agent fest, nie das Modell: Mit diesem Paket verschwindet der Wächter.
     package: { type: 'string', required: true, description: 'Package that owns the trigger' },
     label: { type: 'string', required: true, description: 'Short unique trigger label, e.g. Brent over 100 USD' },
     trigger_type: { type: 'string', required: true, description: 'threshold | drawdown | date | recurring_info' },
-    acquisition_method: { type: 'string', description: [...Object.keys(monitorMethods), 'sql', 'web_search', 'none'].join(' | ') },
+    acquisition_method: { type: 'string', default: 'none', description: [...Object.keys(monitorMethods), 'sql', 'web_search', 'none'].join(' | ') },
     acquisition_prompt: { type: 'string', description: 'web_search only: the exact retrieval prompt (metric, unit, decimal format, preferred sources)' },
     acquisition_sql: { type: 'string', description: 'sql only: ONE SELECT returning ONE numeric value (dry-run first)' },
     acquisition_params: { type: 'string', description: 'Package method only: the method parameters as a JSON object string (shape: see tool description)' },
@@ -55,7 +55,7 @@ export default defineWriteTool({
   async params({ proposal_reason, ...input }, ctx) {
     const host = ctx.db.as('host');
     const domain = triggerDomain(ctx, input.domain);
-    const method = input.acquisition_method ?? 'none';
+    const method = input.acquisition_method;
     const same = await host.one<{ hit_count: number }>('SELECT hit_count FROM agent.fn_resolve_monitor_trigger($1, $2, false)', [input.label, domain]);
     if (same!.hit_count >= 1) return { ok: false, error: 'A trigger with this label already exists in this domain. Use tool_set_monitor_trigger to change it, or pick a different label.' };
 

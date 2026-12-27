@@ -110,6 +110,8 @@ Diese Meldung kommt nicht nach einem Update, sondern von selbst. Der Bot hat ein
 
 Gezählt wird nur die Zeit, in der der Bot selbst zugeschaut hat. Gemeldet wird nur zwischen 10 und 20 Uhr (die Zeiten stellst du bei den [Erinnerungen](so-funktionierts.html) ein) und nur an dich als Besitzer. Bleibt das Problem, erinnert er nach einem Tag und danach einmal pro Woche. Sobald alles wieder läuft, schreibt er „Läuft wieder“.
 
+**„Ein wichtiger Teil von mir ist ausgefallen“:** Diese Meldung ist ernster. Der Teil, der dir antwortet und dich an Termine erinnert, reagiert seit mindestens 10 Minuten nicht. Sie kommt je Ausfall nur einmal, ohne spätere Erinnerung und ohne „Läuft wieder“. Starte den Bot einmal neu, wie gleich beschrieben. Antwortet er danach wieder, ist alles in Ordnung. Schick ihm Wichtiges aus der Zwischenzeit noch einmal.
+
 **Was du tun kannst:**
 
 - **Start-App (Mac oder Windows-PC):** App über das Symbol mit **App beenden** schließen und neu öffnen. Beim Start bringt sie Docker und den Bot wieder hoch.
@@ -117,7 +119,7 @@ Gezählt wird nur die Zeit, in der der Bot selbst zugeschaut hat. Gemeldet wird 
 - **Klassische Installation auf dem Server:** `lifeagents doctor` ausführen. Es zeigt, was fehlt. Dahinter stecken drei Zeitgeber (Timer): `lifeagents-update-run`, `lifeagents-update-check` und `lifeagents-backup`.
 - **Der Bot weiß seine Version nicht:** Einmal `lifeagents update` von Hand ausführen.
 
-**Eine Grenze:** Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot nichts melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.
+**Eine Grenze:** Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot das meist nicht melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.
 
 ## Zurück zur vorherigen Version {#rollback}
 

@@ -24,6 +24,7 @@ cat > "$W/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 tu() { printf '%s\n' "$1" >> "$K/log"; ! grep -qxF -- "${1%% \[*}" "$K/stoer"; }
 an() { if [ "$1" = kern ]; then sed -n 's/^OWNER_CHAT_ID=//p' "$LA_KERN_DIR/kern.env" 2>/dev/null > "$K/an/kern" || true; else touch "$K/an/$1"; fi; }
+echo "docker $1" >> "$K/rufe"
 last="${*: -1}"
 case "$1" in
   restart) last="${last#lifeagents-}"; tu "restart $last" || exit 1; an "$last" ;;
@@ -40,6 +41,8 @@ case "$1" in
     ! grep -qx datenbank "$K/stoer" || exit 2
     case "$last" in
       *telegram_user_id*) cat "$K/chat" ;;
+      *"'language'"*) cat "$K/sprache" ;;
+      *fn_in_reminder_window*) cat "$K/fenster" ;;
       'SELECT 1') echo 1 ;;
       *package_registry*) cat "$K/pakete" ;;
       *fn_expire_n8n_cards*) tu ablaufen || exit 1
@@ -54,13 +57,14 @@ esac
 STUB
 cat > "$W/bin/curl" <<'STUB'
 #!/usr/bin/env bash
+echo curl >> "$K/rufe"
 cfg=''; [ "$1" != -K ] || cfg="$(cat)"
 stumm=0; case " $* " in *' -o /dev/null '*) stumm=1 ;; esac
 case "$cfg $*" in
   *:8095/health*) [ -s "$K/an/kern" ] && ! grep -qx gesundheit "$K/stoer" || exit 7; [ "$stumm" = 1 ] || cat "$K/health.json" ;;
   *:5678/healthz/readiness*) [ -e "$K/an/n8n" ] && ! grep -qx bereit "$K/stoer" ;;
   *:5678/api/v1/workflows/*) id="${cfg#*/workflows/}"; id="${id%%\"*}"; cat "$K/n8n/$id" 2>/dev/null || printf 404 ;;
-  */sendMessage*) a="$*"; a="${a#*chat_id=}"; printf 'tg %s\n' "${a/ --data-urlencode text=/ }" >> "$K/log" ;;
+  */sendMessage*) ! grep -qx senden "$K/stoer" || exit 22; a="$*"; a="${a#*chat_id=}"; printf 'tg %s\n' "${a/ --data-urlencode text=/ }" >> "$K/log" ;;
   *) echo "curl-Attrappe: unerwartet" >&2; exit 9 ;;
 esac
 STUB
@@ -72,7 +76,7 @@ neu() {
   mkdir -p "$K"/{an,n8n,etc,gw,kern,mod/node_modules/pg} "$T"/provisioning/kern/{src/lib,test} \
     "$T"/packages/core/{kern,build/cards,build/stickers} "$T"/packages/alpha/{kern/tools,onboarding,workflows,db}
   : > "$K/log"; : > "$K/stoer"; touch "$K/an/n8n" "$K/an/postgres"
-  echo 4711 > "$K/chat"; printf 'alpha\ncore\n' > "$K/pakete"; version ''
+  echo 4711 > "$K/chat"; echo de > "$K/sprache"; echo t > "$K/fenster"; printf 'alpha\ncore\n' > "$K/pakete"; version ''
   echo '{"lock":1}' | tee "$K/mod/package-lock.json" > "$T/provisioning/kern/package-lock.json"; echo pg > "$K/mod/node_modules/pg/index.js"
   for f in provisioning/kern/{package.json,README.md,src/main.ts,src/lib/x.ts,test/x.test.ts} packages/core/kern/a.ts \
            packages/core/build/cards/{emoji.txt,karte.html} packages/core/build/stickers/{hallo.webp,film.html} \
@@ -125,7 +129,7 @@ done
 neu env; echo LLM_GATEWAY_KEEPALIVE_HOURS=72 >> "$K/etc/core.env"
 printf '%s\n' LLM_GATEWAY_KEEPALIVE_HOURS=24 LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8099 LLM_GATEWAY_TELEGRAM_API=http://127.0.0.1:8089 >> "$K/gw/gateway.env"; lauf install_kern
 eq KN.env-rechte '640 root:n8n' "$(stat -c '%a %U:%G' "$K/kern/kern.env")"
-eq KN.env-namen 'ALPHA_RO_PASSWORD ALPHA_RW_PASSWORD ALPHA_URL ANTHROPIC_API_KEY CONTEXT_RO_PASSWORD CORE_RO_PASSWORD DB_POSTGRESDB_DATABASE DB_POSTGRESDB_PASSWORD DB_POSTGRESDB_USER HOUSEHOLD_TIMEZONE KERN_CRONS_READY KERN_MODEL_URL KERN_PACKAGES KERN_SECRET LLM_GATEWAY_KEEPALIVE_HOURS OWNER_CHAT_ID TELEGRAM_API_URL TELEGRAM_BOT_TOKEN' \
+eq KN.env-namen 'ALPHA_RO_PASSWORD ALPHA_RW_PASSWORD ALPHA_URL ANTHROPIC_API_KEY CONTEXT_RO_PASSWORD CORE_RO_PASSWORD DB_POSTGRESDB_DATABASE DB_POSTGRESDB_PASSWORD DB_POSTGRESDB_USER HOUSEHOLD_TIMEZONE KERN_CRONS_READY KERN_MODEL_URL KERN_PACKAGES KERN_SECRET LLM_GATEWAY_KEEPALIVE_HOURS OWNER_CHAT_ID OWNER_LANGUAGE TELEGRAM_API_URL TELEGRAM_BOT_TOKEN' \
   "$(cut -d= -f1 "$K/kern/kern.env" | LC_ALL=C sort | paste -sd' ')"
 eq KN.env-werte 'http://127.0.0.1:8099 http://127.0.0.1:8089 4711 test-kern 24' \
   "$(env_wert KERN_MODEL_URL) $(env_wert TELEGRAM_API_URL) $(env_wert OWNER_CHAT_ID) $(env_wert KERN_SECRET) $(env_wert LLM_GATEWAY_KEEPALIVE_HOURS)"
@@ -322,6 +326,40 @@ neu doctor3; lauf install_kern; sed -i 's/^KERN_SECRET=.*/KERN_SECRET=test-ander
 doc geheimnis-anders "red KERN_SECRET in kern.env weicht von core.env ab,$OK"
 if grep -qE 'test-(kern|anders)' "$K/out"; then fail KD.geheimnis-nie-genannt "$(cat "$K/out")"; else pass KD.geheimnis-nie-genannt; fi
 sed -i /^KERN_SECRET=/d "$K/etc/core.env"; doc geheimnis-fehlt "red KERN_SECRET fehlt in core.env,$OK"
+
+# --- kern_watch: der Minuten-Lauf meldet einen Ausfall, je Ausfall einmal ---
+# ticks <mal> [vorher] — der echte update_tick, je Lauf eine frische Shell; nur seine vier großen Schritte tun nichts. Den Wächter muss er selbst laden.
+# hand-injected: BACKUP_AUTO_AT=2400, damit keine Sicherung fällig ist
+ticks() {
+  : > "$K/rufe"
+  lauf "for _ in \$(seq $1); do ( update_tick ); done" 'unset -f kern_watch; for f in deploy_workflows update_runner; do . "$ROOT/provisioning/lib/$f.sh"; done
+    UPDATE_TICK_STATE="$K/tick"; BACKUP_AUTO_AT=2400; _ur_step() { :; }; _pkg_dir() { printf %s "$ROOT/packages"; }
+    lifeagents_version_marker() { echo v9.0.0 > "$K/VERSION"; printf %s "$K/VERSION"; }; '"${2:-}"
+}
+tw() { eq "KW.$1" "0|$2" "$rc|$(grep -c '^tg 4711 ⚠️ ' "$K/log")"; }   # tw <fall> <Zahl der Nachrichten im letzten Aufruf>
+weg() { neu "$1"; umzug daily; lauf install_kern; echo gesundheit > "$K/stoer"; }   # gebraucht, eingespielt, antwortet nicht mehr
+neu wacht-leer; lauf install_kern; echo gesundheit > "$K/stoer"; ticks 12; tw nicht-gebraucht 0
+eq KW.nicht-gebraucht-still '' "$(cat "$K/out")"
+weg wacht; ticks 9; tw neun-mal 0; ticks 1; tw zehn-mal 1
+eq KW.warnt-einmal-im-protokoll 1 "$(grep -c 'antwortet seit 10 Minuten nicht' "$K/out")"
+ticks 20; tw nur-einmal-je-ausfall 0; eq KW.danach-still "|$(yes curl | head -n20 | paste -sd,)" "$(cat "$K/out")|$(paste -sd, "$K/rufe")"
+: > "$K/stoer"; ticks 1; tw gesund-still 0; echo gesundheit > "$K/stoer"; ticks 9; tw neuer-ausfall-zaehlt-neu 0; ticks 1; tw neuer-ausfall 1
+weg wacht-sperre; ticks 8; : > "$K/sperre"; ticks 1 'flock() { return 1; }'; tw sperre 0; ticks 9; tw sperre-zaehlt-neu 0; ticks 1; tw sperre-danach 1
+weg wacht-nachts; echo f > "$K/fenster"; ticks 12; tw fenster-zu 0; echo t > "$K/fenster"; ticks 3; tw fenster-offen 1
+weg wacht-senden; echo senden >> "$K/stoer"; ticks 11; tw senden-scheitert 0; echo gesundheit > "$K/stoer"; ticks 3; tw senden-nachgeholt 1
+# Ohne Datenbank nennt nur kern.env Konto und Sprache; mit ihr gilt sie, ein getrenntes Konto bekommt nichts.
+neu wacht-datenbank; umzug daily; echo en > "$K/sprache"; lauf install_kern; printf '%s\n' gesundheit datenbank > "$K/stoer"; ticks 12; tw ohne-datenbank 1
+eq KW.ohne-datenbank-sprache 1 "$(grep -c '^tg 4711 ⚠️ An important part' "$K/log")"
+weg wacht-getrennt; : > "$K/chat"; ticks 12; tw getrennt 0
+# Nicht speicherbar heißt nicht senden: Sonst käme die Nachricht jede Minute.
+weg wacht-platte; ticks 9; ticks 3 'env_upsert() { [ "$2" != KERN_DOWN ]; }'; tw nicht-gemerkt 0
+neu wacht-ohne-env; umzug daily; ticks 12; eq KW.ohne-kern-env '0||' "$rc|$(cat "$K/out")|$(cat "$K/rufe")"
+for s in de en ko; do
+  weg "wacht-$s"; echo "$s" > "$K/sprache"; ticks 10; tw "text ($s)" 1
+  eq "KW.text-fertig ($s)" "$(jq -r '."core.heartbeat.alert.kern.compose" | split("{help_url}")[0]' "$ROOT/packages/core/locales/$s.json")" "$(sed -n 's/^tg 4711 \(.*\)https:.*/\1/p' "$K/log")"
+  if grep -qiE '\{|kern|null' <<<"$(sed 's/https:.*//' "$K/log")"; then fail "KW.text-ohne-fachwort ($s)" "$(cat "$K/log")"; else pass "KW.text-ohne-fachwort ($s)"; fi
+done
+eq KW.link-fuehrt-zum-neustart 1 "$(grep -c '/update-hilfe.html#hintergrund-steht$' "$K/log")"
 
 # --- lifeagents runs ---
 ID=00000000-0000-4000-8000-000000000001

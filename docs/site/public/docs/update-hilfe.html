@@ -360,6 +360,7 @@
 	</tbody>
 </table>
 <p>Gezählt wird nur die Zeit, in der der Bot selbst zugeschaut hat. Gemeldet wird nur zwischen 10 und 20 Uhr (die Zeiten stellst du bei den <a href="so-funktionierts.html">Erinnerungen</a> ein) und nur an dich als Besitzer. Bleibt das Problem, erinnert er nach einem Tag und danach einmal pro Woche. Sobald alles wieder läuft, schreibt er „Läuft wieder“.</p>
+<p><strong>„Ein wichtiger Teil von mir ist ausgefallen“:</strong> Diese Meldung ist ernster. Der Teil, der dir antwortet und dich an Termine erinnert, reagiert seit mindestens 10 Minuten nicht. Sie kommt je Ausfall nur einmal, ohne spätere Erinnerung und ohne „Läuft wieder“. Starte den Bot einmal neu, wie gleich beschrieben. Antwortet er danach wieder, ist alles in Ordnung. Schick ihm Wichtiges aus der Zwischenzeit noch einmal.</p>
 <p><strong>Was du tun kannst:</strong></p>
 <ul>
 <li><strong>Start-App (Mac oder Windows-PC):</strong> App über das Symbol mit <strong>App beenden</strong> schließen und neu öffnen. Beim Start bringt sie Docker und den Bot wieder hoch.</li>
@@ -367,7 +368,7 @@
 <li><strong>Klassische Installation auf dem Server:</strong> <code>lifeagents doctor</code> ausführen. Es zeigt, was fehlt. Dahinter stecken drei Zeitgeber (Timer): <code>lifeagents-update-run</code>, <code>lifeagents-update-check</code> und <code>lifeagents-backup</code>.</li>
 <li><strong>Der Bot weiß seine Version nicht:</strong> Einmal <code>lifeagents update</code> von Hand ausführen.</li>
 </ul>
-<p><strong>Eine Grenze:</strong> Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot nichts melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.</p>
+<p><strong>Eine Grenze:</strong> Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot das meist nicht melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.</p>
 <h2 id="rollback">Zurück zur vorherigen Version</h2>
 <p>Gib diesen Befehl ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>lifeagents rollback

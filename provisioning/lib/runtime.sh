@@ -186,7 +186,7 @@ _svc_compose_each() {
 svc_restart() { docker restart "$(_svc_container "$1")" >/dev/null; }
 
 # --- Dienst kern (provisioning/kern) -------------------------------------------------------------------------------------
-# Ordner und Schalter stehen hier statt in install_kern.sh, weil update und rollback jene Datei nicht einbinden.
+# Ordner und Schalter stehen hier statt in install_kern.sh, weil update und rollback jene Datei nicht einbinden (der Minuten-Lauf nur für kern_watch).
 LA_KERN_DIR="${LA_KERN_DIR:-/usr/local/lib/lifeagents-kern}"
 # kern_stop / kern_start — nie fatal. Ohne kern.env wartete der Container nur (compose.yml), darum startet kern_start ihn dann nicht.
 kern_stop()  { ! rt_container_running "$LA_KERN_CONTAINER" || svc_stop lifeagents-kern || true; }

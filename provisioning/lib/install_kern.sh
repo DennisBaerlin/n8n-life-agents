@@ -1,5 +1,6 @@
 # install_kern.sh — den Dienst kern (provisioning/kern: Agenten, Karten und Zeitpläne ohne n8n) auf diesem Gerät abgleichen.
-# Gesourct von provision.sh, doctor.sh und lifeagents.tpl. Für andere Dateien: install_kern, kern_required, _pkg_kern_sync, kern_doctor.
+# Gesourct von provision.sh, doctor.sh, lifeagents.tpl und dem Minuten-Lauf (update_runner.sh). Für andere Dateien: install_kern,
+# kern_required, _pkg_kern_sync, kern_watch, kern_doctor.
 #
 # Zwei Listen verhindern doppelte Zeitpläne: KERN_CRONS (compose.yml) sagt, was diese Version erlaubt; KERN_CRONS_READY (kern.env, von
 # hier) sagt, was auf diesem Gerät frei ist: Paket installiert und n8n-Fassung nachweislich weg. Es läuft nur die Schnittmenge.
@@ -208,7 +209,8 @@ _kern_env_write() {
     warn "Für den Dienst kern fehlen Angaben: ${missing} — ${v}."; return 1
   fi
   _kern_env_take "$core" HOUSEHOLD_TIMEZONE
-  out+="OWNER_CHAT_ID=$chat"$'\n'
+  # Die Sprache braucht nur kern_watch, wenn die Datenbank steht.
+  out+="OWNER_CHAT_ID=$chat"$'\n'"OWNER_LANGUAGE=$(backup_kit_lang)"$'\n'
   for p in $installed; do
     [ "$p" != core ] || continue
     # shellcheck disable=SC2046  # Namen von Einstellungen, ein Wort je Zeile
@@ -294,6 +296,33 @@ _pkg_kern_sync() {
       warn "Dienst kern nicht abgeglichen: Gerade läuft ein Update (es holt das am Ende nach) oder eine Sicherung (dann danach 'lifeagents update')."; exit 0; }
     install_kern
   ) || warn "Dienst kern läuft nicht oder nicht vollständig — lifeagents doctor"
+}
+
+# kern_watch — Schritt des Minuten-Laufs (update_tick): Antwortet der Dienst zehnmal in Folge nicht, erfährt es der Owner, je Ausfall einmal
+#   und nur im Erinnerungs-Fenster. Direkt an Telegram, denn n8n und der Dienst können selbst stehen. KERN_DOWN in UPDATE_TICK_STATE =
+#   Fehlversuche in Folge oder told; Zähler statt Uhrzeit, damit eine gestellte Uhr nichts auslöst. Immer rc 0.
+kern_watch() {
+  local n chat lang text
+  n="$(read_env_value "$UPDATE_TICK_STATE" KERN_DOWN || true)"
+  if _kern_health_wait 1 || { [ "$n" != told ] && { ! update_lock_free 5 || ! kern_required; }; }; then
+    case "$n" in ''|0) ;; *) env_upsert "$UPDATE_TICK_STATE" KERN_DOWN 0 || true ;; esac
+    return 0
+  fi
+  [ "$n" != told ] || return 0
+  [[ "$n" =~ ^[0-9]+$ ]] || n=0
+  n=$((n + 1))
+  # Lässt sich der Stand nicht speichern, ginge auch told verloren, und die Nachricht käme jede Minute.
+  env_upsert "$UPDATE_TICK_STATE" KERN_DOWN "$n" || return 0
+  [ "$n" -ge 10 ] || return 0
+  [ "$n" -ne 10 ] || warn "Dienst kern antwortet seit 10 Minuten nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"
+  # Ohne lesbare Datenbank wird gesendet: Dann steht mehr als dieser Dienst, und nur kern.env nennt Konto und Sprache.
+  [ "$(_kern_sql 'SELECT core.fn_in_reminder_window()' 2>/dev/null || true)" != f ] || return 0
+  lang="$(backup_kit_lang)"
+  chat="$(_kern_chat)" || { chat="$(_kern_env_old OWNER_CHAT_ID)"; lang="$(_kern_env_old OWNER_LANGUAGE)"; }
+  text="$(pkg_text core heartbeat.alert.kern.compose "${lang:-de}")"
+  text="${text//"{help_url}"/"$(lifeagents_help_url)#hintergrund-steht"}"
+  if OWNER_CHAT_ID="$chat" notify_owner_telegram "$text"; then env_upsert "$UPDATE_TICK_STATE" KERN_DOWN told || true; fi
+  return 0
 }
 
 # kern_doctor -> Zeilen <pass|warn|red>\t<text> für doctor.sh; nur lesend, immer rc 0.

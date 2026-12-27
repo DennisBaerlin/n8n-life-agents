@@ -660,6 +660,9 @@ update_tick() {
   # Eigener Prozess: die Update-Sperre (fd 9) endet mit ihm. Berichte und Knoepfe danach als eigener kurzer Schritt.
   _ur_step "$UPDATE_RUN_TIMEOUT_S" update --run-requested --no-idle
   _ur_step "$UPDATE_IDLE_TIMEOUT_S" update --idle
+  # Eigene Shell: Nach einem Update im selben Tick ist install_kern.sh neuer als die hier geladenen Bibliotheken.
+  # shellcheck source=install_kern.sh
+  if [ -s "$LA_KERN_DIR/kern.env" ]; then ( . "$(dirname "${BASH_SOURCE[0]}")/install_kern.sh"; kern_watch ) || true; fi
   local tz now last nowe
   tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
   now="$(TZ="${tz:-Europe/Berlin}" date +%H%M)"

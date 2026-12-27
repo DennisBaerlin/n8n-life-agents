@@ -1121,6 +1121,7 @@
   "core.update.card.button_done": "Aktualisierung gestartet",
   "core.update.card.link": "Alle Änderungen",
   "core.heartbeat.alert.loop.compose": "⚠️ Mein Hintergrund-Teil arbeitet seit {dauer} nicht mehr. Solange das so ist, schaue ich nicht nach Updates und mache keine Sicherung. Schreiben kannst du mir trotzdem. Starte mich auf dem Rechner einmal neu, dann läuft er meist wieder. Wie das geht: {help_url}",
+  "core.heartbeat.alert.kern.compose": "⚠️ Ein wichtiger Teil von mir ist ausgefallen. Bis er wieder läuft, antworte ich dir vielleicht nicht, und Erinnerungen können ausbleiben. Deine Daten sind nicht weg. Starte mich auf dem Rechner einmal neu, dann geht meist alles wieder. Wie das geht: {help_url}",
   "core.heartbeat.alert.check.compose": "Ich konnte seit {dauer} nicht nachsehen, ob es eine neue Version gibt. Meist liegt das am Internet und erledigt sich von selbst. Bleibt es so, sage ich noch einmal Bescheid.",
   "core.heartbeat.alert.backup.compose": "Meine tägliche Sicherung ist seit {dauer} nicht mehr angelaufen, obwohl ich sonst arbeite. Deine Daten sind nicht weg, aber die letzte Kopie wird alt. Starte mich auf dem Rechner einmal neu. Hilft das nicht: {help_url}",
   "core.heartbeat.alert.not_release": "Ich weiß nicht, welche Version ich bin. Darum bekommst du keine Update-Hinweise. Einmal von Hand aktualisieren behebt das. Anleitung: {help_url}",

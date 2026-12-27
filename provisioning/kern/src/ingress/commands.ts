@@ -3,6 +3,7 @@ import { codeOf } from '../log.ts';
 import type { InlineButton } from '../types.ts';
 import { sendHelp } from './help.ts';
 import type { Incoming } from './message.ts';
+import { isOpenPhrase, sendOpenList } from './open_list.ts';
 import type { IngressDeps } from './types.ts';
 import { commandOf } from './update.ts';
 
@@ -11,9 +12,14 @@ interface Welcome { kind: 'new' | 'back'; text: string; buttons: { text: string;
 // null: kein Befehl. dispatch: Befehl eines Pakets, den ein Agent beantwortet.
 export async function handleCommand(x: Incoming, d: IngressDeps): Promise<null | { done: true } | { dispatch: { agent: string; task: string } }> {
   const { chatId, from, step, ctx: { sender } } = x;
-  const command = commandOf(x.m.text ?? '');
-  if (!command) return null;
   const done = { done: true } as const;
+  const text = x.m.text ?? '';
+  const command = commandOf(text);
+  if (!command) {
+    // Unlesbar zählt nicht als Satz: Der Verteiler versteht die Frage auch.
+    if (!await isOpenPhrase(text, d.db).catch((err: unknown) => { d.log('ingress_error', { where: 'open_phrase', code: codeOf(err) }); return false; })) return null;
+    step('open_list'); await sendOpenList(chatId, d); return done;
+  }
   const personId = sender.person_id ?? '';
   switch (command.name) {
     case '/help': case '/hilfe': step('help'); await sendHelp(chatId, d); return done;
@@ -22,6 +28,7 @@ export async function handleCommand(x: Incoming, d: IngressDeps): Promise<null |
     case '/persona': step('menu_persona'); await d.menus.persona(personId, chatId); return done;
     case '/reminders': case '/erinnerungen': step('menu_reminders'); await d.menus.reminders(chatId); return done;
     case '/costs': case '/kosten': step('menu_cost'); await d.menus.cost(chatId); return done;
+    case '/open': case '/offen': step('open_list'); await sendOpenList(chatId, d); return done;
   }
   if (command.name === '/start' && !command.rest) { await (sender.role === 'owner' ? welcomeOwner(x, d) : welcomeMember(x, d)); return done; }
   const own = d.manifests.commands.get(command.name);

@@ -18,6 +18,7 @@ import { chatText, splitHandover, stripMarkers } from './markers.ts';
 import { orLog } from './menus/menu.ts';
 import { HANDED_OVER, netTarget } from './net.ts';
 import { sendOnboardingProgress } from './onboarding_progress.ts';
+import { asksOpenList, sendOpenList } from './open_list.ts';
 import { tellPause } from './pause.ts';
 import { replyIn } from './turn.ts';
 import type { Turn } from './turn.ts';
@@ -113,6 +114,12 @@ class Exit {
   async router(): Promise<Ending> {
     const { turn, o, d, chatId, t } = this;
     const input = composeInput({ kind: o.kind === 'failed' ? 'failed' : (o.kind === 'done' && o.end) || 'answer', text: this.output, steps: o.kind === 'done' ? o.steps : [] }, d.manifests, t);
+    if (asksOpenList(input.end)) {
+      this.step('open_list');
+      await sendOpenList(chatId, d);
+      if (input.net) await this.bind(this.netOwner(input.net.tool, input.net.result, input.netFailed));
+      return { kind: 'said', skip: true, due: { replied: true, sendNext: 'true', agent: '' } };
+    }
     const c = compose(input);
     this.step('composed');
     const answered = input.end.kind === 'answer';

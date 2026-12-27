@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Definition agent.orchestrator.main_route -> Build-AgentOrchestrator. Dot-gesourct von build.ps1.
 # Zentraler Telegram-Eingang (einziger Webhook): deterministische Pre-Router vor dem LLM, danach der Orchestrator-Agent.
 #
@@ -26,14 +26,12 @@ function Build-AgentOrchestrator {
     # Sub-Workflow-IDs aus dem State (per Name; Build+Push der Ziele vorausgesetzt).
     function Resolve-Id([string]$Name) { Get-RequiredWorkflowId $Name 'Build-AgentOrchestrator' }
     # Ein Agent eines Pakets mit runtime 'kern' hat keinen n8n-Ablauf: leere Kennung, der Vermittler ruft den Dienst.
-    $runtimeOf = @{}
-    foreach ($ra in $AgentRoutingList) { $runtimeOf[[string]$ra.Name] = [string]$ra.Runtime }
-    function Resolve-AgentId([string]$Agent) { if ($runtimeOf[($Agent -replace '^agent\.', '')] -eq 'kern') { '' } else { Resolve-Id $Agent } }
-    # $idGuide: der Core-Onboarding-Callback (household -> Run onboarding cb) ruft agent.guide ueber den Vermittler
+    $kernAgents = @($AgentRoutingList | Where-Object Runtime -eq 'kern' | ForEach-Object { "agent.$($_.Name)" })
+    function Resolve-AgentId([string]$Agent) { if ($Agent -in $kernAgents) { '' } else { Resolve-Id $Agent } }
+    # Der Core-Onboarding-Callback (household -> Run onboarding cb) ruft agent.guide ueber den Vermittler
     # (Host-Sonderfall, kein provides.onboarding). Die Paket-Onboarding-Arme entstehen unten build-time aus
     # $OnboardingDispatchList (Resolve-Id je Paket-Agent) -> kein Paket-Agent-Literal hier (core_literal).
     # Die Route-Tool-IDs loest die Routing-Schleife ($AgentRoutingList) selbst auf.
-    $idGuide    = Resolve-AgentId 'agent.guide'
     $idVoice    = Resolve-Id 'agent.tool_transcribe_telegram_voice'
     $idMenu     = Resolve-Id 'core.sub_send_onboarding_menu'   # /onboarding-Wiedereinstiegs-Menue (deterministisch)
     # Reihenfolge fuer core.fn_get_next_step / core.fn_check_next_step_tap: dieselbe build-time-Quelle wie das Menue.
@@ -66,13 +64,14 @@ function Build-AgentOrchestrator {
     # audience (Kinder-Sicht, Tor im Vermittler): aus provides.agents[].audience des Ziel-Agenten (Get-AgentRouting, fehlt = adults).
     $audienceOf = @{}
     foreach ($ra in $AgentRoutingList) { $audienceOf[[string]$ra.Name] = [string]$ra.Audience }
-    function Get-DispatchInputs([string]$Package, [string]$TargetId, [string]$Agent, [switch]$Thinking) {
+    function Get-DispatchInputs([string]$Package, [string]$Agent, [switch]$Thinking) {
         $bare = $Agent -replace '^agent\.', ''
+        $id = Resolve-AgentId "agent.$bare"
         $aud = if ($audienceOf.ContainsKey($bare)) { $audienceOf[$bare] } else { 'adults' }
         # empty_ok: ein Berater darf leer antworten (er hat eine Karte vorgeschlagen, die am Laufende kommt); sonst fuellt der
         # Vermittler eine leere Antwort mit core.dispatch.no_answer.
         $emptyOk = if (@($AdvisorList | Where-Object { [string]$_.Agent -eq $Agent }).Count) { 'true' } else { 'false' }
-        [ordered]@{ workflow_id = $TargetId; package = $Package; thinking = $(if ($Thinking) { 'loop' } else { '' }); audience = $aud; empty_ok = $emptyOk; agent = $bare; runtime = $(if ($runtimeOf[$bare] -eq 'kern') { 'kern' } else { '' }) }
+        [ordered]@{ workflow_id = $id; package = $Package; thinking = $(if ($Thinking) { 'loop' } else { '' }); audience = $aud; empty_ok = $emptyOk; agent = $bare; runtime = $(if ($id) { '' } else { 'kern' }) }
     }
 
     # === FESTE TEXTE (docs/package-contract.md §3.11) ==========================================================
@@ -158,7 +157,7 @@ function Build-AgentOrchestrator {
         }
         if ($viaDispatch) {
             $schema += @( (New-IOSchema 'workflow_id'), (New-IOSchema 'package'), (New-IOSchema 'thinking'), (New-IOSchema 'audience'), (New-IOSchema 'empty_ok'), (New-IOSchema 'agent'), (New-IOSchema 'runtime') )
-            foreach ($kv in (Get-DispatchInputs $Package $AgentId $AgentName).GetEnumerator()) { $value[$kv.Key] = $kv.Value }
+            foreach ($kv in (Get-DispatchInputs $Package $AgentName).GetEnumerator()) { $value[$kv.Key] = $kv.Value }
         }
         $p['workflowInputs'] = [ordered]@{
             attemptToConvertTypes = $false; convertFieldsToString = $false; mappingMode = 'defineBelow'
@@ -396,7 +395,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         chat_id    = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
         call_depth = '1'
     }
-    foreach ($kv in (Get-DispatchInputs 'core' $idGuide 'guide' -Thinking).GetEnumerator()) { $cbInputs[$kv.Key] = $kv.Value }
+    foreach ($kv in (Get-DispatchInputs 'core' 'guide' -Thinking).GetEnumerator()) { $cbInputs[$kv.Key] = $kv.Value }
     $nRunOnboardingCb = Build-CallWorkflow 'Run onboarding cb' @(-620, 1680) $idDispatch 'agent.sub_dispatch_agent' $cbInputs
     $nAnswerOnboardingCb = New-TelegramAnswerCallbackNode 'Answer onboarding cb' @(-400, 1680) `
         "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
@@ -427,7 +426,7 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
             chat_id    = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
             call_depth = '1'
         }
-        foreach ($kv in (Get-DispatchInputs $od.Package (Resolve-AgentId $odWf) $odWf -Thinking).GetEnumerator()) { $odInputs[$kv.Key] = $kv.Value }
+        foreach ($kv in (Get-DispatchInputs $od.Package $odWf -Thinking).GetEnumerator()) { $odInputs[$kv.Key] = $kv.Value }
         $nOdRun = Build-CallWorkflow $odRun @(-620, $onbY) $idDispatch 'agent.sub_dispatch_agent' $odInputs
         $nOdAns = New-TelegramAnswerCallbackNode $odAns @(-400, $onbY) "={{ `$('Trigger normalize').item.json.callback_query.id }}" ''
         # Gemeinsamer Relay-Weg auch am Paket-Onboarding (freie Agent-Ausgabe; Teile, HTML-Plain, Retry je Teil).
@@ -549,12 +548,12 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         @{ Nodes = $nodes; Conns = $conns; Entry = "$Name choices" }
     }
     if ($AdvisorList.Count -gt 0) { $bh = New-ButtonHandoverBranch @(700, 2900); $netNodes += $bh.Nodes; foreach ($k in $bh.Conns.Keys) { $netConns[$k] = $bh.Conns[$k] } }
-    # Genau ein Knoten am Laufende: alles Weitere (Abfolge, spaetere Pakete) haengt am Sub. skip: fester Hinweis (Reply prompt missing), Nachrichten-Pfad mit reiner Reaktion oder Rueckfrage,
+    # Genau ein Knoten am Laufende: alles Weitere (Abfolge, spaetere Pakete) haengt am Sub. skip: fester Hinweis (Reply prompt missing), Liste „Was ist offen?“ (Relay final laeuft dort nicht), Nachrichten-Pfad mit reiner Reaktion oder Rueckfrage,
     # Knopf-Weg mit Antwort-Knoepfen oder Rueckfrage (ergaenzt bei den Knopf-Wegen unten).
     $nRollout = Build-CallWorkflow 'Run plan rollout' @(2020, -40) (Resolve-Id 'core.sub_plan_rollout_next') 'core.sub_plan_rollout_next' ([ordered]@{
         chat_id    = "={{ String(((`$('Trigger normalize').first().json.message || (`$('Trigger normalize').first().json.callback_query || {}).message || {}).chat || {}).id || '') }}"
         footer_key = ''
-        skip       = "={{ String(`$('Reply prompt missing').isExecuted || (`$('Relay compose').isExecuted && (`$('Relay compose').first().json.react_only === true || `$('Relay compose').first().json.silent === true || `$('Relay compose').first().json.open === true || /[?？]\s*`$/.test(String(`$('Relay final').first().json.body || '')))) || (`$('Send due prompt').isExecuted && (`$('Send due prompt').first().json || {}).sent === true)) }}"
+        skip       = "={{ String(`$('Reply prompt missing').isExecuted || `$('Send open list').isExecuted || (`$('Relay compose').isExecuted && (`$('Relay compose').first().json.react_only === true || `$('Relay compose').first().json.silent === true || `$('Relay compose').first().json.open === true || (`$('Relay final').isExecuted && /[?？]\s*`$/.test(String(`$('Relay final').first().json.body || ''))))) || (`$('Send due prompt').isExecuted && (`$('Send due prompt').first().json || {}).sent === true)) }}"
     })
     $nRollout['executeOnce'] = $true
     $nRollout['onError'] = 'continueRegularOutput'
@@ -605,7 +604,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         position = @(1480, -720); id = (New-Id); name = 'Relay final'
     }
     $planNodes += @($nSendDue, $nPromptMissing, $nPromptMissingReply, $nChoicePrompt, $nRelayFinal)
-    $nRolloutSticky = Build-Sticky 'Doc Laufende' @(1980, -240) 'Laufende: eine Nachricht zur Zeit' 'Nach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine Karte, die dieser Lauf angelegt hat. Eine ältere kommt nie unter eine Antwort: Sie bleibt oben stehen, ihr Knopf gilt weiter. Nur wenn ein Berater schweigt (auf eine Nachricht oder nach einem Tipp), holt core.fn_next_chat_prompt seine wartende Karte; gibt es keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach.' 300 200
+    $nRolloutSticky = Build-Sticky 'Doc Laufende' @(1980, -240) 'Laufende: eine Nachricht zur Zeit' 'Nach jeder Antwort sendet zuerst Send due prompt (core.sub_send_chat_prompt) die offene Frage: eine Karte, die dieser Lauf angelegt hat. Eine ältere kommt nie unter eine Antwort: Sie bleibt oben stehen, ihr Knopf gilt weiter. Nur wenn ein Berater schweigt (auf eine Nachricht oder nach einem Tipp), holt core.fn_next_chat_prompt seine wartende Karte; gibt es keine, sendet Reply prompt missing den festen Hinweis (nie Stille). Ging eine Karte raus, überspringt die Geführte Abfolge diesen Lauf. Danach ruft Run plan rollout core.sub_plan_rollout_next. Er entscheidet, ob etwas ansteht, und sendet höchstens eine Nachricht. Alle Prüfungen liegen im Sub, Fehler dort erreichen den Nutzer nie (onError continue). skip verhindert eine Nachricht nach reiner Reaktion oder nach einer Rückfrage, im Nachrichten-Pfad wie auf den Knopf-Wegen der Berater; die nächste Antwort holt es nach. Auch unter der Liste „Was ist offen?“ (Send open list) kommt keine Karte.' 300 200
     $planNodes += @($nRollout, $nRolloutSticky)
     $planY = $onbY + 400
     # general: ein Waechter-Treffer ohne Plan fuehrt zum Monitor-Agenten (plan:alert:general).
@@ -628,7 +627,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
                 chat_id    = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
                 call_depth = '1'
             }
-            foreach ($kv in (Get-DispatchInputs $pd.Package (Resolve-AgentId $pd.Agent) $pd.Agent -Thinking).GetEnumerator()) { $pInputs[$kv.Key] = $kv.Value }
+            foreach ($kv in (Get-DispatchInputs $pd.Package $pd.Agent -Thinking).GetEnumerator()) { $pInputs[$kv.Key] = $kv.Value }
             $nPRun = Build-CallWorkflow $pRun @(-400, $planY) $idDispatch 'agent.sub_dispatch_agent' $pInputs
             $pDone = Add-FollowupSet "Set followup plan $($pd.Domain)" @(40, $planY) $pd.Agent $pRun -AgentExpr (Get-NoNetAgentJs $pRun $pd.Agent)
             if ($pd.Domain -eq 'general') { [void]$openSplitNames.Add("$pRel split") }
@@ -689,7 +688,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $promptNodes = @()
     $promptConns = [ordered]@{}
     $nPromptRoute = Build-If 'Prompt route?' @(-180, 1960) `
-        "={{ String($CQ.data || '').startsWith('q:') || (String($CQ.data || '').startsWith('plan:') && $RQ.then === 'next') }}" 'true' 'equals' 'boolean'
+        "={{ String($CQ.data || '').startsWith('q:') || (/^(plan|open):/.test(String($CQ.data || '')) && $RQ.then === 'next') }}" 'true' 'equals' 'boolean'
     $nPromptCard = Build-CallWorkflow 'Prompt card' @(40, 1960) (Resolve-Id 'core.sub_send_chat_prompt') 'core.sub_send_chat_prompt' ([ordered]@{
         chat_id         = "={{ String(($CQ.message || {}).chat.id) }}"
         replied         = 'false'
@@ -725,7 +724,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
                 chat_id    = "={{ String(($CQ.message || {}).chat.id) }}"
                 call_depth = '1'
             }
-            foreach ($kv in (Get-DispatchInputs $qd.Package (Resolve-AgentId $qd.Agent) $qd.Agent -Thinking).GetEnumerator()) { $qInputs[$kv.Key] = $kv.Value }
+            foreach ($kv in (Get-DispatchInputs $qd.Package $qd.Agent -Thinking).GetEnumerator()) { $qInputs[$kv.Key] = $kv.Value }
             $nQRun = Build-CallWorkflow $qRun @(700, $qY) $idDispatch 'agent.sub_dispatch_agent' $qInputs
             $qChain = New-AdvisorReplyChain $qRel @(920, $qY) $qRun $qd.Agent (Add-FollowupSet "Set followup prompt $($qd.Key)" @(1360, $qY) $qd.Agent $qRun) -ArmTaskJs $qTask
             $promptNodes += @($nQRun) + $qChain.Nodes
@@ -875,6 +874,8 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         # den Owner-only-Hinweis aus der DB-fn (core.fn_get_llm_cost_report), der Router gatet nicht selbst.
         @{ Left = "={{ ['/costs','/kosten'].includes((`$('Trigger normalize').item.json.message.text || '').trim().split(/\s+/)[0].toLowerCase()) }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 'costs' }
     )
+    . (Join-Path $PSScriptRoot 'orchestrator\open_list.ps1')   # „Was ist offen?“
+    $cmdCases += $openCase
     foreach ($cd in $CommandDispatchList) {
         $cmdCases += @{ Left = "={{ (`$('Trigger normalize').item.json.message.text || '').trim().split(/\s+/)[0].toLowerCase() === '$($cd.Command)' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = "cmd_$($cd.Package)_$($cd.CommandSlug)" }
     }
@@ -899,7 +900,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
             chat_id    = "={{ String(`$('Trigger normalize').item.json.message.chat.id) }}"
             call_depth = '1'
         }
-        foreach ($kv in (Get-DispatchInputs $cd.Package (Resolve-AgentId $cmdWf) $cmdWf -Thinking).GetEnumerator()) { $cmdInputs[$kv.Key] = $kv.Value }
+        foreach ($kv in (Get-DispatchInputs $cd.Package $cmdWf -Thinking).GetEnumerator()) { $cmdInputs[$kv.Key] = $kv.Value }
         $nCmdRun = Build-CallWorkflow $cmdRun @(224, $cmdY) $idDispatch 'agent.sub_dispatch_agent' $cmdInputs
         [void]$openSplitNames.Add("$cmdRel split")
         $cmdChain = New-TelegramRelayChain $cmdRel @(448, $cmdY) "`$('$cmdRun').first().json.output" `
@@ -1508,7 +1509,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         $nClaimSeen, $nSeenDue, $nReactSeen,
         $nOpenThinking, $nCloseThinking, $nCloseThinkingVoice,
         $stOverview, $stIngress, $stSender, $stCallback, $stCommand, $stVoice, $stAgent, $stNoReply
-    ) + $agentCallNodes + $onbPkgNodes + $planNodes + $promptNodes + $handoffNodes + $netNodes + ($lr = New-OrchListRoute $tCb).Nodes + @($followupNodes) + $cmdPkgNodes + $mb.Nodes + $relayChain.Nodes + $relayCbChain.Nodes   # Route-Tool-Call-Nodes + Paket-Onboarding-/Paket-Command-Dispatch-Arme (build-time) + Relay-Ketten
+    ) + $agentCallNodes + $onbPkgNodes + $planNodes + $promptNodes + $handoffNodes + $netNodes + ($lr = New-OrchListRoute $tCb).Nodes + @($followupNodes) + $openNodes + $cmdPkgNodes + $mb.Nodes + $relayChain.Nodes + $relayCbChain.Nodes   # Route-Tool-Call-Nodes + Paket-Onboarding-/Paket-Command-Dispatch-Arme (build-time) + Relay-Ketten
 
     $conns = [ordered]@{
         'New Telegram message' = @{ main = @( ,@( E 'Private chat?' ) ) }
@@ -1739,7 +1740,6 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         'Close thinking lease' = @{ main = @( ,@( E 'LLM pause reply?' ) ) }
         'LLM pause reply?'      = @{ main = @( @( E 'Send LLM pause' ), @( E 'Handover check' ) ) }
         'Send LLM pause'        = @{ main = @( ,@( E 'Clear locks after pause' ) ) }
-        'Relay compose'        = @{ main = @( ,@( E 'Choice prompt' ) ) }
         'Choice prompt'        = @{ main = @( ,@( E 'Relay final' ) ) }
         'Relay final'          = @{ main = @( ,@( E 'Claim expression' ) ) }
         'Claim expression'     = @{ main = @( ,@( E 'Sticker due?' ) ) }
@@ -1796,7 +1796,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     # Command-router-Ausgaenge dynamisch (wie $onbSwitchOuts) — Fallback zuletzt (Build-Switch
     # fallbackOutput='extra' ist der letzte Ausgang; ein statisches Array wuerde bei einem
     # neuen Paket-Command den Fallback verschieben -> jeder normale Chat-Text liefe ins Leere).
-    # [0..6] Core-bespoke Handler, [7..N] je Paket-Command sein Run-Node, [N+1] Fallback -> Agent-Pipeline.
+    # [0..7] Core-bespoke Handler, [8..N] je Paket-Command sein Run-Node, [N+1] Fallback -> Agent-Pipeline.
     $cmdSwitchOuts = @()
     $cmdSwitchOuts += ,@( E 'Load capabilities' )                    # [0] help
     $cmdSwitchOuts += ,@( E 'Send onboarding menu' )                 # [1] /onboarding
@@ -1805,10 +1805,12 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     $cmdSwitchOuts += ,@( E 'Send reminders menu' )                  # [4] /reminders | /erinnerungen
     $cmdSwitchOuts += ,@( E 'Send persona picker' )                  # [5] /persona
     $cmdSwitchOuts += ,@( E 'Send cost report' )                     # [6] /costs | /kosten (KI-Kosten)
+    $cmdSwitchOuts += ,@( E 'Open list' )                            # [7] /open | /offen
     foreach ($cd in $CommandDispatchList) { $cmdSwitchOuts += ,@( E "Run command $($cd.CommandSlug)" ) }
     $cmdSwitchOuts += ,@( E 'Chat message normalization branch 1' )  # [N+1] Fallback zuletzt -> Agent
     $conns['Command router'] = @{ main = $cmdSwitchOuts }
     foreach ($k in $cmdPkgConns.Keys) { $conns[$k] = $cmdPkgConns[$k] }
+    foreach ($k in $openConns.Keys) { $conns[$k] = $openConns[$k] }
     foreach ($rc in @($relayChain, $relayCbChain)) { foreach ($k in $rc.Conns.Keys) { $conns[$k] = $rc.Conns[$k] } }
 
     Add-MarkTappedFixedArmEdge $nodes $conns

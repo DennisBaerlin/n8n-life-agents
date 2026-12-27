@@ -26,7 +26,7 @@
     },
     {
       "parameters": {
-        "jsCode": "let list = [];\ntry { list = JSON.parse(String($('Start').first().json.messages || '[]')); } catch (e) { list = []; }\nif (!Array.isArray(list)) list = [];\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nreturn list.filter((m) => m && String(m.chat_id || '').match(/^-?[0-9]{1,18}$/) && String(m.text || '').trim()).map((m) => {\n  let rows = Array.isArray(m.buttons) ? m.buttons.filter((r) => Array.isArray(r) && r.length) : [];\n  let shape = rows.map((r) => r.length).join('+');\n  if (rows.length && !['1', '2', '1+1'].includes(shape)) { rows = rows.flat().slice(0, 2).map((b) => [b]); shape = rows.map((r) => r.length).join('+'); }\n  const buttons = rows.flat().map((b) => ({ text: String((b && b.text) || '?'), data: String((b && b.data) || '').slice(0, 64) }));\n  return { json: { chat_id: String(m.chat_id), html: esc(String(m.text).trim()), shape: shape || '0', buttons } };\n});"
+        "jsCode": "let list = [];\ntry { list = JSON.parse(String($('Start').first().json.messages || '[]')); } catch (e) { list = []; }\nif (!Array.isArray(list)) list = [];\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nreturn list.filter((m) => m && String(m.chat_id || '').match(/^-?[0-9]{1,18}$/) && String(m.text || '').trim()).map((m) => {\n  let rows = Array.isArray(m.buttons) ? m.buttons.filter((r) => Array.isArray(r) && r.length) : [];\n  let shape = rows.map((r) => r.length).join('+');\n  if (rows.length && !['1', '2', '1+1', '1+1+1', '1+1+1+1'].includes(shape)) { rows = rows.flat().slice(0, 4).map((b) => [b]); shape = rows.map((r) => r.length).join('+'); }\n  const buttons = rows.flat().map((b) => ({ text: String((b && b.text) || '?'), data: String((b && b.data) || '').slice(0, 64) }));\n  const parts = Array.isArray(m.parts) && m.parts.length ? m.parts : null;\n  const html = parts ? parts.map((p) => (p && p.b ? '<b>' + esc(p.t) + '</b>' : esc(p && p.t))).join('').trim() : esc(String(m.text).trim());\n  return { json: { chat_id: String(m.chat_id), html, shape: shape || '0', buttons } };\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -114,6 +114,54 @@
                 }
               },
               "outputKey": "s1_1",
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "525b01b1-d404-5c22-8255-fbe090100383",
+                    "leftValue": "={{ $json.shape === '1+1+1' }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "boolean"
+                    },
+                    "rightValue": true
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                }
+              },
+              "outputKey": "s1_1_1",
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "d2b5ef11-8149-558b-a34a-238d39bca669",
+                    "leftValue": "={{ $json.shape === '1+1+1+1' }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "boolean"
+                    },
+                    "rightValue": true
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                }
+              },
+              "outputKey": "s1_1_1_1",
               "renameOutput": true
             }
           ]
@@ -295,13 +343,167 @@
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($json.chat_id) }}",
-        "text": "={{ $json.html }}"
+        "text": "={{ $json.html }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.buttons[0].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.buttons[0].data }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.buttons[1].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.buttons[1].data }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.buttons[2].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.buttons[2].data }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
       },
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
         -220,
         240
+      ],
+      "id": "a24530de-9b29-5149-b06b-6e1709e967b8",
+      "name": "Send 1+1+1",
+      "notes": "message:llm_pause",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "parse_mode": "HTML"
+        },
+        "chatId": "={{ String($json.chat_id) }}",
+        "text": "={{ $json.html }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.buttons[0].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.buttons[0].data }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.buttons[1].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.buttons[1].data }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.buttons[2].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.buttons[2].data }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.buttons[3].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.buttons[3].data }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -220,
+        400
+      ],
+      "id": "f7cb6a75-1ded-5b54-bcd5-2827d1d4125a",
+      "name": "Send 1+1+1+1",
+      "notes": "message:llm_pause",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "parse_mode": "HTML"
+        },
+        "chatId": "={{ String($json.chat_id) }}",
+        "text": "={{ $json.html }}"
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -220,
+        560
       ],
       "id": "0362a9cf-2579-503b-8d9c-883aae6ffb7f",
       "name": "Send plain",
@@ -319,7 +521,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**core.sub_send_messages — fertige Nachrichten mit Knöpfen senden (kein LLM)**\n\nStart (messages = JSON-Text einer Liste {chat_id, text, buttons}) -> Split messages (je Nachricht ein Item; ungültige chat_id oder leerer Text fällt weg; Text als HTML-Plain escapt) -> Buttons (Form der Tastatur: 1 Knopf, 2 nebeneinander, 2 untereinander, sonst ohne) -> Send 1 / Send 2 / Send 1+1 / Send plain. n8n-Tastaturen haben feste Plätze, darum eine Sende-Node je Form; eine andere Form wird zu höchstens zwei Knöpfen untereinander. Texte und Knöpfe baut die DB fertig in der Sprache des Empfängers (KI-Pause: core.fn_llm_incident_note, core.fn_llm_probe_result, core.fn_handle_llm_cb). Sendefehler: onError continue, die übrigen Nachrichten gehen trotzdem raus.",
+        "content": "## Ablauf\n**core.sub_send_messages — fertige Nachrichten mit Knöpfen senden (kein LLM)**\n\nStart (messages = JSON-Text einer Liste {chat_id, text, buttons}) -> Split messages (je Nachricht ein Item; ungültige chat_id oder leerer Text fällt weg; Text als HTML-Plain escapt) -> Buttons (Form der Tastatur: 1 Knopf, 2 nebeneinander, 2 bis 4 untereinander, sonst ohne) -> Send 1 / Send 2 / Send 1+1 / Send 1+1+1 / Send 1+1+1+1 / Send plain. Fettes kommt als parts [{t, b}], nie als HTML. n8n-Tastaturen haben feste Plätze, darum eine Sende-Node je Form; eine andere Form wird zu höchstens vier Knöpfen untereinander. Texte und Knöpfe baut die DB fertig in der Sprache des Empfängers (KI-Pause: core.fn_llm_incident_note, core.fn_llm_probe_result, core.fn_handle_llm_cb). Sendefehler: onError continue, die übrigen Nachrichten gehen trotzdem raus.",
         "height": 420,
         "width": 420,
         "color": 4
@@ -377,6 +579,20 @@
           {
             "index": 0,
             "node": "Send 1+1",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send 1+1+1",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send 1+1+1+1",
             "type": "main"
           }
         ],

@@ -224,7 +224,7 @@ $nEditCbSticky = Build-Sticky 'Doc Registry-Felder' @(-420, 2240) 'Registry-Hand
 $nCbReplyIf = Build-If 'Registry reply?' @(-400, 2620) "={{ !!($RD.reply && ($RD.reply.text || (Array.isArray($RD.reply) && $RD.reply.length))) }}" 'true' 'equals' 'boolean'
 $nCbReply = Build-CallWorkflow 'Send registry reply' @(-180, 2620) (Resolve-Id 'core.sub_send_messages') 'core.sub_send_messages' ([ordered]@{
     # reply = eine Nachricht {text, buttons} oder ein Array davon (Antwort einer Frage-Art, z. B. Einzel-Vorschlaege)
-    messages = "={{ JSON.stringify((Array.isArray($RD.reply) ? $RD.reply : [$RD.reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String((`$('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, buttons: m.buttons || [] }))) }}"
+    messages = "={{ JSON.stringify((Array.isArray($RD.reply) ? $RD.reply : [$RD.reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String((`$('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, parts: m.parts, buttons: m.buttons || [] }))) }}"
     chat_id  = "={{ String((`$('Trigger normalize').item.json.callback_query.from || {}).id || '') }}" })
 $nCbProbeIf = Build-If 'LLM probe route?' @(-400, 2780) `
     "={{ String(`$('Trigger normalize').item.json.callback_query.data || '').startsWith('llm:') && $RD.route === 'llm_probe' }}" 'true' 'equals' 'boolean'

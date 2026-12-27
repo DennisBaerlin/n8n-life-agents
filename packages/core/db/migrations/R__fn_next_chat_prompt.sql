@@ -52,11 +52,13 @@
 --       Hinweise); auch fuer den Kontext-Kopf des Beraters (waiting_card).
 --     core.fn_chat_prompt_recall(chat_id, agent) -> boolean: macht sie zur offenen, noch zu sendenden Frage und beendet eine Pause der
 --       Schlussprüfung; false = keine da.
+--     payload.recall_due (core.fn_chat_prompt_recall_id, eigene Datei): genau diese Zeile geht beim naechsten Aufruf hinaus, nicht bei dem
+--       eines Zeitplans; die Marke zaehlt nur 5 Minuten, sonst kaeme nach einem Abbruch spaeter ungefragt eine Karte.
 --     core.fn_chat_prompt_lost(row, since) -> boolean: ihr Senden hat Telegram nie bestaetigt und es laeuft auch nicht mehr.
 --     core.fn_chat_prompt_due(row, replied, since, notice) -> boolean: darf diese wartende Zeile jetzt hinaus?
 --     core.fn_chat_prompt_sent(p) -> {ok}: message_id, sent_at und payload.photo (als Foto gesendet, steuert spaeter den Weg
 --       Bildunterschrift statt Text) der offenen oder waehrend des Sendens zurueckgetretenen Zeile. Ohne message_id hat Telegram
---       abgelehnt: ok false, nichts geschrieben.
+--       abgelehnt: ok false, nur payload.recalled_at faellt weg (ein neuer Tipp auf die wartende Sache darf gleich wieder senden).
 --     core.fn_open_chat_prompt(chat_id) -> {id, kind, agent, label} | NULL (Kontext-Kopf des Agenten: open_prompt).
 --   VOLATILE, INVOKER (Host-Cred), search_path gepinnt.
 --   Tests: tests/db/core/test_chat_prompts.sql
@@ -235,6 +237,10 @@ BEGIN
     SELECT * INTO v_open FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open' FOR UPDATE;
     IF FOUND AND v_text THEN
         v_id := v_open.id;
+    ELSIF FOUND AND NOT v_notice AND v_open.payload ? 'recall_due'
+          AND (v_open.payload->>'recalled_at')::timestamptz > clock_timestamp() - interval '5 minutes' THEN
+        v_id := v_open.id;
+        UPDATE agent.chat_prompts SET payload = payload - 'recall_due' WHERE id = v_id;
     ELSIF FOUND THEN
         SELECT k.package = 'core' AND k.on_reply = 'supersede', k.package <> 'core' INTO v_supersede, v_pkg
           FROM core.prompt_kinds k WHERE k.kind = v_open.kind;
@@ -353,10 +359,14 @@ AS $$
 DECLARE
     v_id bigint;
 BEGIN
+    IF NULLIF(p->>'message_id', '') IS NULL THEN   -- nicht angekommen: ein neuer Tipp auf die wartende Sache darf sofort senden
+        UPDATE agent.chat_prompts SET payload = payload - 'recalled_at' WHERE id = NULLIF(p->>'prompt_id', '')::bigint AND payload ? 'recalled_at';
+        RETURN jsonb_build_object('ok', false, 'prompt_id', NULL);
+    END IF;
     UPDATE agent.chat_prompts
        SET message_id = (p->>'message_id')::bigint, sent_at = clock_timestamp(),
            payload = payload || jsonb_build_object('photo', COALESCE(p->>'photo', '') = 'true')
-     WHERE id = NULLIF(p->>'prompt_id', '')::bigint AND NULLIF(p->>'message_id', '') IS NOT NULL
+     WHERE id = NULLIF(p->>'prompt_id', '')::bigint
        AND (status = 'open' OR (status = 'queued' AND payload ? 'parked_at' AND sent_at IS NULL))
     RETURNING id INTO v_id;
     RETURN jsonb_build_object('ok', v_id IS NOT NULL, 'prompt_id', v_id);

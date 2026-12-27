@@ -5,6 +5,8 @@ import { handleTap } from '../../tap.ts';
 import type { TapDeps } from '../../tap.ts';
 import type { FnName, InlineButton, Json, JsonObject } from '../../types.ts';
 import { launch, thinkingKey } from '../launch.ts';
+import { sendMessage } from '../open_list.ts';
+import type { ListMessage } from '../open_list.ts';
 import { once } from '../queue.ts';
 import { replyIn } from '../turn.ts';
 import type { Turn } from '../turn.ts';
@@ -17,10 +19,9 @@ import { planRoute } from './plan.ts';
 
 // Rückgabe eines Handlers über core.fn_dispatch_callback; Daten einer Route stehen daneben.
 export type Result = JsonObject & {
-  ok?: boolean; toast?: string; route?: string; edit?: { append?: string; mode?: string }; reply?: Reply | Reply[];
+  ok?: boolean; toast?: string; route?: string; edit?: { append?: string; mode?: string }; reply?: ListMessage | ListMessage[];
   choice_card?: { text: string; options: Button[]; more: Button }; sticker_event?: string; owner_notice?: string };
 type Button = { text: string; data: string };
-type Reply = { text: string; buttons?: Button[][] };
 
 // Folge eines Registry-Knopfs. Sie gilt nur zusammen mit ihrem Vorsatz: Ein fremder Handler startet so nie einen Agenten.
 export interface Route {
@@ -131,7 +132,7 @@ async function registryTap(t: Tap, chatType: string): Promise<string | undefined
     });
   }
   if (r.owner_notice) await t.soft('owner_notice', () => d.tg.sendText(d.ownerChatId, r.owner_notice!, { unasked: true }));
-  for (const m of [r.reply ?? []].flat()) if (m.text) await t.soft('reply', () => d.tg.sendText(uid, m.text, m.buttons?.length ? { buttons: m.buttons } : {}));
+  for (const m of [r.reply ?? []].flat()) if (m.text) await t.soft('reply', () => sendMessage(uid, m, d));
   if (r.choice_card) {
     const { text, options, more } = r.choice_card;
     const rows: InlineButton[][] = [];

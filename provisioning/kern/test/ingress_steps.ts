@@ -103,6 +103,7 @@ const NODES: Record<string, Probe> = {
   'Send reminders menu': step('menu_reminders'),
   'Send reminders menu cb': (o) => (o.data.startsWith('rem:') ? withButton(o.calls, /^rem:/) : []),
   'Send cost report': step('menu_cost'),
+  'Send open list': step('open_list'),
   'Reply member waiting': step('pairing_staged', 'pairing_pending'),
   'Resolve pairing target': step('pairing_staged'),
   // Verteiler und Antwort
@@ -136,6 +137,7 @@ const NODES: Record<string, Probe> = {
   'Send registry reply': (o) => notices(o, o.chat).map(words),
   'Send owner notice': (o) => (o.chat === o.owner ? [] : notices(o, o.owner).map(words)),
   'Send choice card': (o) => notices(o, o.chat).filter(keyboard).map(words),
+  'Prompt card': (o) => (step('tap_registry')(o).length ? [...withButton(o.calls, /^q:/), ...sent(o.calls, 'sendPhoto').map(words)] : []),
   'Offer undo': (o) => withButton(o.calls, /^learn:undo:/),
   'Run onboarding cb': tapRun('onboarding', () => true),
   'Button handover reply': (o) => finished(o, 'advisor_net').map((f) => f.runId),

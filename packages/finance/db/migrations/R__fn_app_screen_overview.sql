@@ -1,5 +1,5 @@
 -- ============================================================
--- finance.fn_app_screen_overview(p jsonb) — Mini-App-Bildschirm „Vermögen" (READ, View-Modell v1)
+-- finance.fn_app_screen_overview(p jsonb) — Mini-App-Bildschirm „Übersicht" (READ, View-Modell v1)
 --   Handler der Registry app_screens (docs/package-contract.md §3.12): core.fn_app_screen ruft ihn mit
 --   {person_id, params} NACH der initData-Pruefung. Liefert Struktur + typisierte Werte (core.fn_ui_tpl/_money/_date),
 --   nie Text; die Seite rendert per Get-UiRenderLibJs und rechnet nichts (Summen, Anteile, gap kommen von hier).

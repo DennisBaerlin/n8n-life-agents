@@ -791,8 +791,8 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
             # ganz in der DB liegt und die ohne HITL-Karte erlaubt sind).
             if ($null -ne $cbVal.app_allowed -and $cbVal.app_allowed -isnot [bool]) {
                 $errors.Add("CALLBACK-SCHEMA: packages/$pkg/manifest.json callback_handlers '$($p.Name)': app_allowed muss boolean (true/false) sein, got '$($cbVal.app_allowed)'.")
-            } elseif ($cbVal.app_allowed -eq $true -and "$pkg/$($p.Name)" -notin @('finance/acem')) {
-                $errors.Add("CALLBACK-APP-ALLOWED: packages/$pkg/manifest.json callback_handlers '$($p.Name)': app_allowed=true ist nur fuer finance/acem freigegeben (Mini-App-Schreibweg, docs/package-contract.md §3.12).")
+            } elseif ($cbVal.app_allowed -eq $true -and "$pkg/$($p.Name)" -notin @('finance/acem', 'core/open')) {
+                $errors.Add("CALLBACK-APP-ALLOWED: packages/$pkg/manifest.json callback_handlers '$($p.Name)': app_allowed=true ist nur fuer finance/acem und core/open freigegeben (Mini-App-Schreibweg, docs/package-contract.md §3.12).")
             }
         }
     }

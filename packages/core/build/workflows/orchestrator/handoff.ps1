@@ -33,7 +33,7 @@ if ($handoffList.Count -gt 0) {
             chat_id    = "={{ String(`$('Trigger normalize').item.json.callback_query.message.chat.id) }}"
             call_depth = '1'
         }
-        foreach ($kv in (Get-DispatchInputs $hd.Package (Resolve-AgentId $hd.HandoffAgent) $hd.HandoffAgent -Thinking).GetEnumerator()) { $hInputs[$kv.Key] = $kv.Value }
+        foreach ($kv in (Get-DispatchInputs $hd.Package $hd.HandoffAgent -Thinking).GetEnumerator()) { $hInputs[$kv.Key] = $kv.Value }
         $nHRun = Build-CallWorkflow $hRun @(-400, $hY) $idDispatch 'agent.sub_dispatch_agent' $hInputs
         $nHRun['onError'] = 'continueErrorOutput'   # main[1] = Fehler -> Claims freigeben, sonst blieben die Punkte bis zur TTL gesperrt
         $hChain = New-TelegramRelayChain $hRel @(-180, $hY) "`$('$hRun').first().json.output" -KeepHandoverText -OpenTJs "`$('Resolve callback sender').first().json.t" `
@@ -62,7 +62,7 @@ if ($handoffList.Count -gt 0) {
             task_prefix = "={{ $handoffTask }}"
             task_suffix = "={{ $replyInJs }}"
         }
-        foreach ($kv in (Get-DispatchInputs $hd.Package (Resolve-AgentId $hd.HandoffAgent) $hd.HandoffAgent -Thinking).GetEnumerator()) { $cInputs[$kv.Key] = $kv.Value }
+        foreach ($kv in (Get-DispatchInputs $hd.Package $hd.HandoffAgent -Thinking).GetEnumerator()) { $cInputs[$kv.Key] = $kv.Value }
         $nHChain = Build-CallWorkflow $hChainRun @(260, ($hY - 80)) (Resolve-Id 'core.sub_handoff_next') 'core.sub_handoff_next' $cInputs
         $nHChain['onError'] = 'continueErrorOutput'   # Fehler des Subs -> Claims freigeben wie beim ersten Lauf
         $handoffNodes += @($nHAns, $nHRun, $nHOk, $nHRelease, $nHFail, $nHChain) + $hChain.Nodes

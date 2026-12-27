@@ -2,12 +2,12 @@
   "recorded": "27.12.2026",
   "runs": {
     "n8n_test": {
-      "at": "25.12.2026",
-      "note": "advisor_cases",
+      "at": "27.12.2026",
+      "note": "finance_cases",
       "aborted": false
     },
     "orch_test": {
-      "at": "02.12.2026",
+      "at": "27.12.2026",
       "note": "",
       "aborted": false
     },
@@ -17,7 +17,7 @@
       "aborted": false
     },
     "judge_eval": {
-      "at": "25.12.2026",
+      "at": "27.12.2026",
       "note": "",
       "aborted": false
     },

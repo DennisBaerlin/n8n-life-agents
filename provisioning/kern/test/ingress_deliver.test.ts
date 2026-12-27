@@ -160,6 +160,21 @@ for (const [name, result, seen] of [
   test(`Verteiler: ${name}`, async () => { assert.deepEqual((await router(result)).seen, seen); });
 }
 
+test('Verteiler: Steht OPEN_ITEMS allein auf einer Zeile, kommt statt ihrer die Liste, auch neben einem Netz-Lauf, wie im gebauten Knoten „Open list asked?“', async () => {
+  const { m } = (await db.as('host').one<{ m: { text: string } }>('SELECT core.fn_open_items_message($1) AS m', [String(OWNER)]))!;
+  const rule = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), 'Open list asked?').parameters.conditions!.conditions[0]!.leftValue;
+  for (const [output, asked, steps, bound] of [
+    ['OPEN_ITEMS', true, []], ['NOFRAME\n`OPEN_ITEMS`', true, []], ['Das ist OPEN_ITEMS.', false, []], ['OPEN_ITEMS', false, [by('buch', 'Gebucht.')]],
+    ['OPEN_ITEMS', true, [net('buch', `${HAND}\nHANDOVER: niemand`)], ''], ['OPEN_ITEMS', true, [net('buch', 'Gebucht.')], 'agent.buch'],
+  ] as [string, boolean, StepNote[], string?][]) {
+    const r = await router(done(output, steps));
+    const built = evaluate(rule, { 'Relay compose': { tool_called: steps.some((s) => !s.id.startsWith('toolu_handover_')), raw_output: output } });
+    assert.equal(String(built), String(asked), output);
+    if (asked) assert.deepEqual(r.seen, [['send', m.text], ...(bound === undefined ? [] : [['bind', bound]]), ['finish'], ['plan', true]], output);
+    else assert.notEqual(r.seen[0]![1], m.text, output);
+  }
+});
+
 test('Verteiler: Die zugesagte Reaktion kam nicht an, dann ein fester Satz', async () => {
   assert.deepEqual((await router(done('REACT LOVE'), { noReaction: true })).seen, [['react', 710, '❤'], ['send', text('core.orch.react_fallback')], ['finish'], ['plan', true]]);
 });

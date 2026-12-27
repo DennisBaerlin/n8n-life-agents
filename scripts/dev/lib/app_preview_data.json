@@ -8,14 +8,10 @@
     { "screen": "depot", "title": { "kind": "tpl", "value": "finance.app.screen.depot", "params": {} }, "icon": "📈" }
   ],
   "banners": [
-    { "state": "alert", "icon": "alert", "target": { "screen": "accounts", "params": {} },
-      "text": { "kind": "tpl", "value": "finance.app.accounts.banner_short_suggest", "params": { "account": "Girokonto", "min": { "kind": "money", "value": 180.20, "currency": "EUR" }, "date": { "kind": "date", "value": "2026-11-24" }, "amount": { "kind": "money", "value": 300.00, "currency": "EUR" }, "from": "Tagesgeld", "by": { "kind": "date", "value": "2026-11-23" } } } },
-    { "state": "warn", "icon": "clock", "target": { "screen": "accounts", "params": {} },
-      "text": {"kind": "tpl", "value": "finance.app.accounts.banner_stale", "params": {"account": "Sparkasse Sparbuch"}} },
-    { "state": "warn", "icon": "calendar", "target": { "screen": "loans", "params": {} },
-      "text": { "kind": "tpl", "value": "finance.app.loans.banner_fixed_ends_rest", "params": { "name": "Baukredit Wohnung", "date": { "kind": "date", "value": "2027-03-31" }, "rest": { "kind": "money", "value": 142300.00, "currency": "EUR" } } } },
-    { "state": "warn", "icon": "alert", "target": { "screen": "goals", "params": {} },
-      "text": { "kind": "tpl", "value": "finance.app.goals.banner_behind", "params": { "name": "Neues Auto" } } }
+    {"state": "alert", "icon": "alert", "target": {"screen": "accounts", "params": {}}, "text": {"kind": "tpl", "value": "finance.app.accounts.banner_short_suggest", "params": {"account": "Girokonto", "min": {"kind": "money", "value": 180.2, "currency": "EUR"}, "date": {"kind": "date", "value": "2026-11-24"}, "amount": {"kind": "money", "value": 300.0, "currency": "EUR"}, "from": "Tagesgeld", "by": {"kind": "date", "value": "2026-11-23"}}}},
+    {"state": "warn", "icon": "info", "target": {"chat": "price_up:1"}, "text": {"kind": "tpl", "value": "finance.open.price_up_banner", "params": {"name": "Beispielfit", "new": {"kind": "money", "value": 34.9, "currency": "EUR"}, "old": {"kind": "money", "value": 29.9, "currency": "EUR"}, "per": {"kind": "tpl", "value": "finance.price_up.per_month", "params": {}}}}},
+    {"state": "warn", "icon": "clock", "target": {"chat": "statements"}, "text": {"kind": "tpl", "value": "finance.open.statement_month_banner", "params": {"name": "Nordbank Giro", "month": {"kind": "month", "value": "2026-10", "style": "long"}}}},
+    {"state": "warn", "icon": "calendar", "target": {"screen": "loans", "params": {}}, "text": {"kind": "tpl", "value": "finance.app.loans.banner_fixed_ends_rest", "params": {"name": "Baukredit Wohnung", "date": {"kind": "date", "value": "2027-03-31"}, "rest": {"kind": "money", "value": 142300.0, "currency": "EUR"}}}}
   ],
   "bot": "muster_haushalt_bot",
   "views": {

@@ -36,8 +36,8 @@ const tell = (t: Tap, where: string, chatId: string, key: string): Promise<void>
 export const makeRoutes = (s: RouteSenders = {}): readonly Route[] => [
   handoffRoute,
   { prefix: 'q', accepts: () => true, run: answered },
-  // Plan-Knopf, während eine Frage des Beraters wartet: Sie kommt ohne Lauf.
-  { prefix: 'plan', accepts: (r) => r.then === 'next', run: answered },
+  // Plan-Knopf, während eine Frage des Beraters wartet, oder eine Frage aus der Liste „Offen“: Sie kommt ohne Lauf.
+  ...['plan', 'open'].map((prefix): Route => ({ prefix, accepts: (r) => r.then === 'next', run: answered })),
   {
     prefix: 'list', accepts: (r) => r.route === 'list',
     async run(t, r) {

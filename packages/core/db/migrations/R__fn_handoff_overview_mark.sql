@@ -1,6 +1,7 @@
 -- ============================================================
--- core.fn_handoff_overview_mark(p) — merkt die erfolgreich gesendete Uebergabe-Liste fuer die Abfolge
---   Gerufen von agent.tool_send_handoff_overview nach dem Send, damit Schritt 1 sie im selben Lauf nicht noch einmal schickt.
+-- core.fn_handoff_overview_mark(p) — merkt die gezeigte Uebergabe-Liste fuer die Abfolge
+--   Gerufen von agent.tool_send_handoff_overview nach dem Send und von core.fn_handle_open_cb beim Tipp unter „Was ist offen?“ (vor dem
+--   Send: scheitert er, bleibt die Liste dort tippbar), damit Schritt 1 sie im selben Lauf nicht noch einmal schickt.
 --   p: {domain, chat_id, max_task_id}. Schluessel aus core.fn_handoff_latch_key (traegt die Version des gueltigen Plans: eine
 --   Liste mitten im Entwurf haelt die Liste nach dem Veroeffentlichen nicht zurueck). Schreibt den Merker in
 --   core.notification_state (source plan_rollout, ohne Frist, festgeschrieben ueber fn_should_notify + fn_notify_commit).

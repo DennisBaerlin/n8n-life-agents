@@ -14,11 +14,17 @@
 --   „Alles in Ordnung“ ergeben. ok-Banner der Handler selbst werden weiter verworfen. Eine Pille an einer Zeile ohne
 --   Banner (Dauerzustand wie „Notreserve noch nicht voll“, Owner-Entscheid D3) haelt das ok-Banner bewusst nicht auf:
 --   Banner = jetzt handeln, Pille = Zustand der Zeile.
+--   Dazu kommt, was auf die Person wartet (core.fn_open_items), auch fuer jemanden ohne einen einzigen Bildschirm: target
+--   {chat:<key>} statt {screen}, ein Tipp holt die Sache in den Chat (core.fn_handle_open_cb). Je Farbe stehen diese Eintraege vor den
+--   Bannern der Bildschirme. Traegt ein Bildschirm-Banner ein subject, das ein Eintrag nennt (subjects), faellt das Banner weg:
+--   dieselbe Sache steht nur einmal da. Eine nicht lesbare Quelle zaehlt als Fehler (kein ok-Banner).
+--   open = dieselbe Liste in derselben Reihenfolge mit allen Feldern, fuer die Chat-Antwort (core.fn_open_items_message); an die Seite
+--   gehen nur screens und banners.
 --   p_pid = die vom Dispatcher aufgeloeste Person (Zero-Trust); erste Anweisung Frei-SQL-Schutz.
 --   INVOKER unter der Host-Credential wie core.fn_app_screen; handler_fn ist installer-geschrieben (CHECK), nie Input.
---   RUECKGABE: {screens:[{screen, title:<tpl>, icon}], banners:[…alert/warn…] | [ok-Banner]} | {screens:[], banners:[]}
---              (Frei-SQL)
---   Tests: tests/db/core/test_fn_app_screen.sql
+--   RUECKGABE: {screens:[{screen, title:<tpl>, icon}], banners:[…alert/warn…] | [ok-Banner], open:[…], failed} |
+--              {screens:[], banners:[], open:[], failed:false} (Frei-SQL)
+--   Tests: tests/db/core/test_fn_app_screen.sql, tests/db/core/test_fn_open_items.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_app_nav(p_pid text)
 RETURNS jsonb
@@ -32,10 +38,12 @@ DECLARE
     v_cand   jsonb := '[]'::jsonb;   -- [{ord, banners}] je nicht-leerem Bildschirm, Pruefung erst mit fertiger Navigation
     v_screens text[];
     v_banners jsonb;
-    v_failed  boolean := false;   -- ein Bildschirm hatte einen Fehler -> nie das ok-Banner
+    v_failed  boolean := false;   -- ein Bildschirm oder eine Quelle hatte einen Fehler -> nie das ok-Banner
+    v_wait    jsonb;
+    v_open    jsonb;
 BEGIN
     IF core.fn_is_free_sql_session() THEN
-        RETURN jsonb_build_object('screens', '[]'::jsonb, 'banners', '[]'::jsonb);
+        RETURN jsonb_build_object('screens', '[]'::jsonb, 'banners', '[]'::jsonb, 'open', '[]'::jsonb, 'failed', false);
     END IF;
     FOR v_reg IN SELECT s.screen, s.package, s.handler_fn, s.icon, s.ord FROM core.app_screens s ORDER BY s.ord, s.screen LOOP
         CONTINUE WHEN NOT core.fn_package_active(v_reg.package)
@@ -83,11 +91,25 @@ BEGIN
          WHERE jsonb_typeof(e) = 'object' AND e->>'state' IN ('alert', 'warn')) > jsonb_array_length(v_banners) THEN
         v_failed := true;
     END IF;
+    v_wait := core.fn_open_items(p_pid);
+    v_failed := v_failed OR (v_wait->>'failed')::boolean;
+    SELECT COALESCE(jsonb_agg(x.e ORDER BY x.e->>'state' = 'alert' DESC, x.src, x.o), '[]'::jsonb) INTO v_open
+      FROM (SELECT w.e, 1 AS src, w.o FROM jsonb_array_elements(v_wait->'items') WITH ORDINALITY w(e, o)
+            UNION ALL
+            SELECT b.e, 2, b.o FROM jsonb_array_elements(v_banners) WITH ORDINALITY b(e, o)
+             WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_wait->'items') w
+                                WHERE COALESCE(w->'subjects', '[]'::jsonb) ? (b.e->>'subject'))) x;
+    SELECT COALESCE(jsonb_agg(CASE WHEN o.e ? 'key' THEN jsonb_build_object('state', o.e->'state', 'icon', o.e->'icon',
+                                       'text', COALESCE(NULLIF(o.e->'banner', 'null'::jsonb), core.fn_ui_tpl('core.open.line',
+                                                   jsonb_build_object('name', o.e->'name', 'text', o.e->'text'))),
+                                       'target', jsonb_build_object('chat', o.e->'key'))
+                                   ELSE o.e - 'subject' END ORDER BY o.i), '[]'::jsonb)
+      INTO v_banners FROM jsonb_array_elements(v_open) WITH ORDINALITY o(e, i);
     IF jsonb_array_length(v_banners) = 0 AND jsonb_array_length(v_nav) > 0 AND NOT v_failed THEN
         v_banners := jsonb_build_array(jsonb_build_object('state', 'ok', 'icon', 'check',
                        'text', core.fn_ui_tpl('core.app.all_good'), 'target', NULL));
     END IF;
-    RETURN jsonb_build_object('screens', v_nav, 'banners', v_banners);
+    RETURN jsonb_build_object('screens', v_nav, 'banners', v_banners, 'open', v_open, 'failed', v_failed);
 END;
 $$;
 

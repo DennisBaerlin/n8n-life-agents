@@ -336,6 +336,22 @@ test('Plan-Knöpfe: Auftrag, Sprache und Angaben für die Antwort; Quittung und 
   }
 });
 
+test('Eintrag der Liste „Offen“: Seine Frage steht wieder im Chat, ohne Lauf; der Rest der Liste kommt mit fetten Namen und bis zu vier Knöpfen', async () => {
+  const route = nodeOf(main, 'Prompt route?').parameters.conditions!.conditions[0]!.leftValue;
+  await admin.many("INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('open', 'core.fn_kern_cb', true, 'core') ON CONFLICT (prefix) DO UPDATE SET handler_fn = EXCLUDED.handler_fn");
+  await admin.many('DELETE FROM agent.chat_prompts');
+  await question('queued', 'Wartende Frage');
+  const result = { ok: true, then: 'next' };
+  await handler(result);
+  const r = await tap(OWNER, 'open:price_up:1');
+  assert.equal(evaluate(route, { 'Trigger normalize': { callback_query: { data: 'open:price_up:1' } }, 'Dispatch callback': { result } }), true);
+  assert.deepEqual([r.seen.map((s) => s.slice(0, 3)), r.requests.length], [[['ack', ''], ['mark', CHOSEN], ['send', OWNER, 'Wartende Frage']], 0]);
+
+  const buttons = [1, 2, 3, 4].map((n) => [{ text: `Zeigen ${n}`, data: `open:x:${n}` }]);
+  await handler({ ok: true, reply: { text: 'Offen:\n\nBrot & <Käse>', parts: [{ t: 'Offen:', b: true }, { t: '\n\nBrot & <Käse>' }], buttons } });
+  assert.deepEqual((await tap(OWNER, 'open:more:3:abc')).seen.at(-1), ['send', OWNER, '<b>Offen:</b>\n\nBrot &amp; &lt;Käse&gt;', ...buttons.map((row) => row.map((b) => [b.text, b.data]))]);
+});
+
 test('Plan-Knopf, während eine Frage des Beraters wartet: Sie kommt gleich, ohne Lauf', async () => {
   const route = nodeOf(main, 'Prompt route?').parameters.conditions!.conditions[0]!.leftValue;
   for (const then of ['next', 'none']) {

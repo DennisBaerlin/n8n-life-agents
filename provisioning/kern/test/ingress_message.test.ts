@@ -11,7 +11,7 @@ import { KernError } from '../src/types.ts';
 import type { Db, InlineButton, JsonObject, Queryable, RunOutcome, RunRequest } from '../src/types.ts';
 import { runCode } from './cron_bench.ts';
 import { CHILD, collectLog, faultyDb, freshDb, household, OWNER, PARTNER, STRANGER, text, writeFamily } from './helpers.ts';
-import { builtNodes } from './tool_bench.ts';
+import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
 
 let db: Db;
 let admin: Queryable;
@@ -229,6 +229,31 @@ test('Befehle: fester Weg ohne Lauf und ohne Anzeige; Groß- und Kleinschreibung
   const b = bench();
   await b.send(PARTNER, { text: '/kuchen backen' });
   assert.deepEqual(b.runs.map((r) => [r.agent, r.task]), [['orchestrator', '/kuchen backen']]);
+});
+
+test('„Was ist offen?“: Befehl und feste Sätze jeder Sprache bringen die Liste ohne Lauf, wie der gebaute Knoten „Command router“; alles andere ist Text', async () => {
+  const { m } = (await db.as('host').one<{ m: { text: string } }>('SELECT core.fn_open_items_message($1) AS m', [String(PARTNER)]))!;
+  const { rules } = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), 'Command router').parameters as unknown as { rules: { values: { outputKey: string; conditions: { conditions: { leftValue: string }[] } }[] } };
+  const rule = rules.values.find((r) => r.outputKey === 'open')!.conditions.conditions[0]!.leftValue;
+  for (const [said, opens] of [
+    ['/open', true], ['/Offen bitte', true], ['Was ist offen?', true], ['  was   IST noch offen ?!', true], ['What’s open?', true], ["what's still open", true], ['남은 일이 뭐야?', true],
+    ['/offene', false], ['Was ist offen im Plan?', false], ['offen', false], ['?', false],
+  ] as const) {
+    const b = bench();
+    await b.send(PARTNER, { text: said });
+    const built = evaluate(rule, { 'Trigger normalize': { message: { text: said } } });
+    assert.deepEqual([String(built), steps(b)[0], b.runs.length], [String(opens), opens ? 'open_list' : 'kind_text', opens ? 0 : 1], said);
+    if (opens) assert.deepEqual(b.events.map((e) => e.slice(0, 2)), [['text', PARTNER]], said);
+  }
+  const b = bench();
+  await b.send(PARTNER, { text: '/open' });
+  assert.equal(b.events[0]![2], escapeHtml(m.text));
+  const blind = bench({ over: faultyDb(db, (real) => ({ as: (role) => {
+    const q = real.as(role);
+    return { ...q, one: async (sql, params) => { if (sql.includes('core.open.phrases')) throw new KernError('db', 'db_error'); return q.one(sql, params); } };
+  } })) });
+  await blind.send(PARTNER, { text: 'Was ist offen?' });
+  assert.equal(blind.runs[0]!.task, 'Was ist offen?', 'unlesbare Sätze: Der Verteiler versteht die Frage auch');
 });
 
 test('Befehl eines Pakets: sein Agent mit dem festen Auftrag; kommt kein Lauf zustande, sagt es der Eingang', async () => {

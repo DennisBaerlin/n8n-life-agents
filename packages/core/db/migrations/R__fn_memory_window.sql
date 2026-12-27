@@ -7,17 +7,7 @@
 --   eine Nachricht, zu jedem tool_use steht das Ergebnis direkt danach und vorn. Aufrufe ohne Ergebnis (Rand des Fensters), mit doppelter
 --   oder ungültiger Kennung fallen samt Ergebnis weg, der Text dazu bleibt; ein Ergebnis ohne Aufruf und leere Texte fallen weg.
 --   Tests: tests/db/core/test_fn_memory.sql
--- agent.fn_memory_row_text(p_content) — Text einer Gedächtnis-Zeile: Zeichenkette oder die Text-Blöcke einer Liste
 -- ============================================================
-CREATE OR REPLACE FUNCTION agent.fn_memory_row_text(p_content jsonb)
-RETURNS text LANGUAGE sql IMMUTABLE AS $$
-    SELECT CASE jsonb_typeof(p_content)
-        WHEN 'string' THEN p_content #>> '{}'
-        WHEN 'array' THEN (SELECT string_agg(b->>'text', '' ORDER BY ord)
-                             FROM jsonb_array_elements(p_content) WITH ORDINALITY AS x(b, ord) WHERE b->>'type' = 'text')
-    END
-$$;
-
 CREATE OR REPLACE FUNCTION agent.fn_memory_window(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
@@ -49,7 +39,11 @@ BEGIN
     WHILE i <= COALESCE(cardinality(v_rows), 0) LOOP
         v_row := v_rows[i];
         i := i + 1;
-        v_text := agent.fn_memory_row_text(v_row->'content');
+        v_text := CASE jsonb_typeof(v_row->'content')
+            WHEN 'string' THEN v_row->>'content'
+            WHEN 'array' THEN (SELECT string_agg(b->>'text', '' ORDER BY ord)
+                                 FROM jsonb_array_elements(v_row->'content') WITH ORDINALITY AS x(b, ord) WHERE b->>'type' = 'text')
+        END;
         v_blocks := CASE WHEN v_text ~ '\S' THEN jsonb_build_array(jsonb_build_object('type', 'text', 'text', v_text)) ELSE '[]'::jsonb END;
         v_uses := '[]'::jsonb;
         v_answers := '[]'::jsonb;
@@ -86,11 +80,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION agent.fn_memory_row_text(jsonb) FROM public;
 REVOKE ALL ON FUNCTION agent.fn_memory_window(jsonb) FROM public;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN
-        REVOKE ALL ON FUNCTION agent.fn_memory_row_text(jsonb) FROM context_ro;
         REVOKE ALL ON FUNCTION agent.fn_memory_window(jsonb) FROM context_ro;
     END IF;
 END $$;

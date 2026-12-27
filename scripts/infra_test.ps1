@@ -131,12 +131,17 @@ function Remove-KernService {
 # der Datenbank nicht zu. Der Owner muss vorher gekoppelt sein (agent_state), sonst schreibt die Installation nichts.
 function Initialize-KernService {
     $mocks = $script:TestStackMockSwitches
-    foreach ($pkg in Get-KernCaseValue 'package') {
-        Invoke-KernDocker "lifeagents package activate $pkg" @('exec', '-e', "LIFEAGENTS_TELEGRAM_API=$($mocks.LIFEAGENTS_TELEGRAM_API)", $conn.Container, 'lifeagents', 'package', 'activate', $pkg) | Out-Null
+    # hand-injected: Das Profil dev speichert diese zwei nie in core.env (collect_release_inputs), und ohne sie schreibt install_kern.sh
+    # kern.env nicht. Den Weg mit gespeicherten Werten geht genericity.yml.
+    foreach ($k in 'TELEGRAM_BOT_TOKEN', 'ANTHROPIC_API_KEY') {
+        Invoke-KernDocker "$k in core.env" @('exec', $conn.Container, 'sh', '-c', 'grep -q "^$1=." /etc/lifeagents/core.env || printf "%s=%s\n" "$1" "$2" >> /etc/lifeagents/core.env', 'sh', $k, $script:TestStackMockAnswers[$k]) | Out-Null
+    }
+    $said = foreach ($pkg in Get-KernCaseValue 'package') {
+        Invoke-KernDocker "lifeagents package activate $pkg" @('exec', '-e', "LIFEAGENTS_TELEGRAM_API=$($mocks.LIFEAGENTS_TELEGRAM_API)", $conn.Container, 'lifeagents', 'package', 'activate', $pkg)
     }
     foreach ($w in @(@('KERN_MODEL_URL', $mocks.LIFEAGENTS_LLM_UPSTREAM), @('TELEGRAM_API_URL', $mocks.LIFEAGENTS_TELEGRAM_API))) {
         $line = (Invoke-Native docker @('exec', $conn.Container, 'grep', "^$($w[0])=", '/kern/kern.env')).Output -join '|'
-        if ($line -cne "$($w[0])=$($w[1])") { throw "kern.env zeigt mit $($w[0]) nicht auf die Attrappe (erwartet $($w[1])) - der Dienst riefe die echte Adresse." }
+        if ($line -cne "$($w[0])=$($w[1])") { throw "kern.env zeigt mit $($w[0]) nicht auf die Attrappe (erwartet $($w[1])) - der Dienst riefe die echte Adresse. Ausgabe des Abgleichs: $(@("$said" -split "`n" | Select-Object -Last 6) -join ' | ')" }
     }
     Stop-ShippedKern
     $script:kernShipped = (Invoke-KernDocker 'docker inspect kern' @('inspect', "$KernProject-kern") | ConvertFrom-Json)[0]

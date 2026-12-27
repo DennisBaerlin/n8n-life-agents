@@ -643,7 +643,7 @@ jobs:
   # Sperr-Grenze von job-budget (am Stueck dauerte der Job ~28 Min). ops = Sicherung, Release, Update per echtem Auftrag (die Schritte
   # bauen aufeinander auf); rollback = Abbruch 3 mit Rueckweg, beides mit laufendem Dienst kern, und proxy = Proxy-Weg, Abbau, Installation von vor dem Kern, beide ab dem
   # Stand nach einem Update (Tausch-Helfer, Schritt vor Abbruch 3); packages = Paket-Weg (Kern allein, career dazu, Update,
-  # Deinstallation); aborts = Sperren, Abbruch 1 und 2; watch-loop und watch-sleep = die zwei unabhaengigen Haelften des Waechters
+  # Deinstallation), danach der wartende Dienst kern nach einem Rueckweg; aborts = Sperren, Abbruch 1 und 2; watch-loop und watch-sleep = die zwei unabhaengigen Haelften des Waechters
   # (heartbeat_e2e.sh Phase loop/sleep); restart = Schlaf und Neustart des Rechners. Ein Tausch vorher bringt dort nichts: er legt den
   # master ueber denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
   compose-stack-ops:
@@ -938,7 +938,7 @@ jobs:
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Pair the owner (real ingress, Telegram mock) — the update card and its tap need a paired owner, the service kern starts only then
-        if: matrix.leg == 'ops' || matrix.leg == 'rollback' || matrix.leg == 'proxy' || startsWith(matrix.leg, 'watch-')
+        if: matrix.leg != 'aborts' && matrix.leg != 'restart'
         timeout-minutes: 15
         run: |
           set -euo pipefail
@@ -1210,20 +1210,19 @@ jobs:
           kern_ok
 
       # Alle Abbilder hier enthalten den Dienst kern, die vorige Fassung richtet ihn also wieder ein. Eine ohne ihn ließe ihn so stehen wie
-      # der Schritt oben direkt nach dem Zurücksetzen: Container da, kern.env weg. Diesen Stand stellt der Schritt von Hand her.
+      # Abbruch 3 (Teil rollback) direkt nach dem Zurücksetzen: Container da, kern.env weg. Diesen Stand stellt der Schritt von Hand her,
+      # er braucht nur einen gekoppelten Verbund und läuft darum im kürzesten Teil mit.
       - name: After a way back to a version without the service kern — stack start is fine with it waiting, the bot answers
-        if: matrix.leg == 'rollback'
+        if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
           m="$LA_PROJECT-master"; log="$RUNNER_TEMP/tgmock/mock_telegram.jsonl"
-          # hand-injected: LIFEAGENTS_TELEGRAM_API und LIFEAGENTS_LLM_UPSTREAM wie im Erstlauf; die Wechsel des master liefen ohne sie, die Antwort des Bots ginge sonst an die echte Adresse
-          docker exec -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 -e LIFEAGENTS_LLM_UPSTREAM=http://127.0.0.1:8088 -e LLM_GATEWAY_KEEPALIVE_HOURS=0 "$m" bash /opt/lifeagents/provisioning/provision.sh
           llm_mock LLM_GATEWAY_UPSTREAM /gw/gateway.env
           llm_mock KERN_MODEL_URL /kern/kern.env
           docker exec "$m" rm /kern/kern.env
           docker stop "$LA_PROJECT-kern" "$LA_PROJECT-n8n" >/dev/null
-          CORE_IMAGE="$B_REF" core_run start3 start
+          core_run start3 start
           core_res start3 | jq -e '.ok'
           # n8n meldet den Bot erst nach dem Start an, bis dahin antwortet der Eingang 404.
           chat="$(pq "SELECT agent.fn_person_chat_id(agent.fn_owner_person_id())")"; [[ "$chat" =~ ^[0-9]+$ ]]

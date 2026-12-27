@@ -5,10 +5,9 @@
 --         zurücksetzen, Tabelle für Tabelle gegen den gemerkten Stand halten. Gefüllt wird aus dem Katalog heraus: Eine neue Tabelle
 --         ist ohne Zutun dabei (zz_neu_* spielt sie vor). Eine Tabelle mit eigener Zeilen-Regel ändert der Test von Hand; vergisst er
 --         eine, wird er rot. Register, die nur der Installer füllt, bekommen vorher je eine Zeile, die bleiben muss.
---         Offene Lücke, hier nur ausgenommen, nicht gebilligt: career.market_signals (gesuchter Beruf und Ort), finance.market_prices
---         (gehaltene Wertpapiere) und finance.fx_rates sind als reference markiert, füllen sich aber im Betrieb. Fällt der Marker in
---         ihrem Init, hier aus v_expected und v_offen streichen.
---         Der Hinweistext der eingebauten Erinnerung: eigener Fall am Ende, unverändert bleibt er, geändert wird er leer.
+--         finance.currencies füllt die Installation und der Alltag: Nach dem Leeren schreibt das Paket seine Zeilen neu.
+--         Eingebaute Erinnerung: eigener Fall am Ende, ein Update lässt eine geänderte in Ruhe, das Zurücksetzen nicht.
+--         Mit --keep-data abgebautes Paket: eigener Fall am Ende, sein Init läuft nie mehr, alte Marker gelten darum nicht.
 --   (iii) falscher Bestätigungs-Token -> {ok:false}, nichts gelöscht; Nummern laufen nach dem Zurücksetzen weiter
 -- Alles erfunden. BEGIN...ROLLBACK -> kein Residual-State.
 BEGIN;
@@ -21,14 +20,13 @@ DECLARE
     'own-rule agent.core_contexts', 'own-rule agent.guide_onboarding_state', 'own-rule agent.monitor_triggers', 'own-rule agent.persons',
     'own-rule core.config', 'own-rule core.menu_refresh', 'own-rule core.notification_state', 'own-rule core.schedule_state',
     'own-rule core.update_requests',
-    'reference agent.ai_models', 'reference career.market_signals', 'reference core.advisors', 'reference core.app_screens',
+    'reference agent.ai_models', 'reference core.advisors', 'reference core.app_screens',
     'reference core.app_secret', 'reference core.backup_key', 'reference core.callback_handlers', 'reference core.chat_lists',
     'reference core.context_renderers', 'reference core.context_scopes', 'reference core.context_validators', 'reference core.cron_labels',
     'reference core.help_catalog', 'reference core.monitor_acquisition_methods', 'reference core.package_registry',
     'reference core.prompt_kinds', 'reference core.protected_contexts', 'reference core.rate_providers', 'reference core.schema_version',
     'reference core.services', 'reference core.ui_languages', 'reference core.ui_personas', 'reference core.ui_texts',
-    'reference estate.directive_types', 'reference estate.task_templates', 'reference finance.currencies', 'reference finance.fx_rates',
-    'reference finance.market_prices'];
+    'reference estate.directive_types', 'reference estate.task_templates'];
   v_bad text;
 BEGIN
   SELECT array_agg(x.m ORDER BY x.m COLLATE "C") INTO v_marked
@@ -55,7 +53,8 @@ CREATE FUNCTION pg_temp.tabellen() RETURNS TABLE (oid oid, schema text, name tex
    WHERE (n.nspname IN ('agent', 'core') OR n.nspname IN (SELECT core.fn_package_schemas()))
      AND c.relkind IN ('r', 'p') AND NOT c.relispartition
 $$;
--- Inhalt je Tabelle. Von einem Zeitstempel zählt nur leer, vergangen oder künftig.
+-- Inhalt je Tabelle. Von einem Zeitstempel zählt nur leer, vergangen oder künftig. Die Nummer der eingebauten Erinnerung zählt nicht:
+-- Das Zurücksetzen legt sie neu an, und Nummern laufen weiter.
 CREATE FUNCTION pg_temp.stand() RETURNS TABLE (tbl text, zeilen jsonb) LANGUAGE plpgsql AS $$
 DECLARE t record;
 BEGIN
@@ -63,12 +62,13 @@ BEGIN
     tbl := t.schema || '.' || t.name;
     EXECUTE format($q$
       SELECT COALESCE(jsonb_agg(z.j ORDER BY z.j::text), '[]'::jsonb)
-        FROM (SELECT to_jsonb(x) || COALESCE((
+        FROM (SELECT (to_jsonb(x) || COALESCE((
                        SELECT jsonb_object_agg(a.attname, CASE WHEN to_jsonb(x)->>a.attname IS NULL THEN 'leer'
                                                                WHEN (to_jsonb(x)->>a.attname)::timestamptz > now() THEN 'künftig' ELSE 'vergangen' END)
                          FROM pg_attribute a
-                        WHERE a.attrelid = %s AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'timestamptz'::regtype), '{}'::jsonb) AS j
-                FROM %I.%I x) z $q$, t.oid, t.schema, t.name) INTO zeilen;
+                        WHERE a.attrelid = %s AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'timestamptz'::regtype), '{}'::jsonb))
+                     - CASE WHEN %s = 'agent.monitor_triggers'::regclass THEN 'id' ELSE '' END AS j
+                FROM %I.%I x) z $q$, t.oid, t.oid, t.schema, t.name) INTO zeilen;
     RETURN NEXT;
   END LOOP;
 END $$;
@@ -101,7 +101,7 @@ DECLARE
   v_acc2  int;
   v_due   timestamptz;
   v_gen   bigint;
-  v_offen text[] := ARRAY['career.market_signals', 'finance.fx_rates', 'finance.market_prices'];
+  v_note  text := (SELECT action_note FROM agent.monitor_triggers WHERE origin = 'core');
   v_owner jsonb := jsonb_build_object('person_id', 'powner', 'first_name', 'Erika', 'last_name', 'Mustermann', 'role', 'owner',
                                       'birth_date', '1980-01-01', 'language', 'ko', 'persona', 'butler', 'telegram_user_id', 900301,
                                       'as_of', to_char(CURRENT_DATE, 'YYYY-MM-DD'));
@@ -136,7 +136,8 @@ BEGIN
   COMMENT ON SCHEMA zzskip IS 'lifecycle:reset-skip - Test-Paket (abgeleiteter Cache)';
   CREATE TABLE zzskip.cache (id int PRIMARY KEY);
   INSERT INTO zzskip.cache (id) VALUES (1), (2);
-  INSERT INTO core.package_registry (package, status) VALUES ('zzskip', 'active');
+  INSERT INTO core.package_registry (package, status) VALUES ('zzskip', 'active'), ('career', 'active'), ('estate', 'active'),
+    ('finance', 'active'), ('paperless', 'active') ON CONFLICT (package) DO NOTHING;
   INSERT INTO agent.core_contexts (name, description, load_strategy, content, managed_by, package)
   VALUES ('zzskip_prompt', 'x', 'lazy', 'owner-edited prompt', 'agent', 'zzskip');
   INSERT INTO core.notification_state (source, key) VALUES ('zzskip:pipeline', '5');
@@ -147,13 +148,10 @@ BEGIN
   CREATE TABLE finance.zz_neu (id serial PRIMARY KEY, notiz text NOT NULL);
   SET LOCAL session_replication_role = replica;
   FOR t IN SELECT p.* FROM pg_temp.tabellen() p JOIN pg_temp.stand() s ON s.tbl = p.schema || '.' || p.name
-            WHERE p.marker LIKE 'lifecycle:reference%' AND s.zeilen = '[]' AND s.tbl <> ALL (v_offen) LOOP
+            WHERE p.marker LIKE 'lifecycle:reference%' AND s.zeilen = '[]' LOOP
     PERFORM pg_temp.fuelle(t.oid);
   END LOOP;
   SET LOCAL session_replication_role = origin;
-  -- Einzige Abweichung, offene Lücke: Unten ändert der Nutzer die Erinnerung. Dann wird ihr Hinweistext leer, sein Wortlaut steht nur in
-  -- agent.monitor_init.sql.
-  UPDATE agent.monitor_triggers SET action_note = NULL WHERE origin = 'core';
   CREATE TEMP TABLE vorher ON COMMIT DROP AS SELECT * FROM pg_temp.stand();
 
   -- Nutzer-Daten: Tabellen mit eigener Zeilen-Regel von Hand, über die Trigger des Alltags
@@ -219,13 +217,13 @@ BEGIN
     RAISE EXCEPTION 'FAIL (ii) der Zeitplan holt nach dem Zurücksetzen alte Termine nach'; END IF;
   RAISE NOTICE 'PASS (ii) % Tabellen wie nach der Installation: %', (SELECT count(*) FROM vorher), r;
 
-  -- Umbenannt und durch ein Update noch einmal angelegt: Die frisch angelegte bleibt, samt Hinweistext.
-  UPDATE agent.monitor_triggers SET label = 'Muster', action_note = 'private Notiz', created_at = now() - interval '1 day';
+  -- Bestand mit zwei eingebauten Erinnerungen (umbenannt und durch ein Update noch einmal angelegt): Es bleibt eine.
+  UPDATE agent.monitor_triggers SET label = 'Muster', action_note = 'private Notiz';
   INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, acquisition_spec, check_interval, action_note, origin)
-  VALUES ('general', 'household_facts_freshness', 'recurring_info', 'sql', '{"query":"SELECT 1"}', interval '1 year', 'aus dem Init', 'core');
+  VALUES ('general', 'household_facts_freshness', 'recurring_info', 'sql', '{"query":"SELECT 1"}', interval '1 year', 'zz', 'core');
   PERFORM core.fn_reset_user_data('RESET');
   SELECT string_agg(label || ': ' || COALESCE(action_note, 'leer'), ', ') INTO v_bad FROM agent.monitor_triggers;
-  IF v_bad IS DISTINCT FROM 'household_facts_freshness: aus dem Init' THEN RAISE EXCEPTION 'FAIL (ii) eingebaute Erinnerung doppelt: %', v_bad; END IF;
+  IF v_bad IS DISTINCT FROM 'household_facts_freshness: ' || v_note THEN RAISE EXCEPTION 'FAIL (ii) eingebaute Erinnerung doppelt: %', v_bad; END IF;
 
   INSERT INTO finance.accounts (name, account_type, currency) VALUES ('Neu', 'cash', 'EUR') RETURNING id INTO v_acc2;
   IF v_acc2 <= v_acc THEN RAISE EXCEPTION 'FAIL (iii) Nummern beginnen von vorn (% <= %): CONTINUE IDENTITY verletzt', v_acc2, v_acc; END IF;
@@ -234,17 +232,76 @@ END $$;
 
 ROLLBACK;
 
--- ===== (ii) eingebaute Erinnerung, die niemand geändert hat: Ihr Hinweistext übersteht auch zwei Resets =====
+-- ===== (ii) eingebaute Erinnerung: Ein Update (agent.monitor_init.sql ruft dieselbe fn) lässt sie, wie der Nutzer sie will =====
 BEGIN;
 DO $$
-DECLARE v_note text := (SELECT action_note FROM agent.monitor_triggers WHERE origin = 'core');
+DECLARE
+  v_inst jsonb;
+  v_user jsonb;
+  v_now  jsonb;
+  r      jsonb;
 BEGIN
-  IF v_note IS NULL THEN RAISE EXCEPTION 'FAIL (ii) Voraussetzung: die Installation schreibt keinen Hinweistext'; END IF;
+  SELECT to_jsonb(m) - 'id' INTO v_inst FROM agent.monitor_triggers m WHERE m.origin = 'core';
+  IF v_inst->>'action_note' IS NULL THEN RAISE EXCEPTION 'FAIL (ii) Voraussetzung: die Installation schreibt keinen Hinweistext'; END IF;
+  PERFORM agent.fn_seed_monitor_triggers();
+  r := agent.fn_set_monitor_trigger('{"label":"household_facts_freshness","new_label":"Muster","action_note":"private Notiz","status":"disabled"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL (ii) eingebaute Erinnerung nicht änderbar: %', r; END IF;
+  SELECT jsonb_agg(to_jsonb(m)) INTO v_user FROM agent.monitor_triggers m;
+  PERFORM agent.fn_seed_monitor_triggers();
+  SELECT jsonb_agg(to_jsonb(m)) INTO v_now FROM agent.monitor_triggers m;
+  IF v_now IS DISTINCT FROM v_user OR jsonb_array_length(v_now) <> 1 OR v_now->0->>'label' <> 'Muster' THEN
+    RAISE EXCEPTION 'FAIL (ii) ein Update ändert oder verdoppelt die Erinnerung des Nutzers: %', v_now; END IF;
   FOR i IN 1..2 LOOP
     PERFORM core.fn_reset_user_data('RESET');
-    IF (SELECT action_note FROM agent.monitor_triggers) IS DISTINCT FROM v_note THEN
-      RAISE EXCEPTION 'FAIL (ii) Hinweistext der unveränderten Erinnerung nach Reset % weg', i; END IF;
+    SELECT jsonb_agg(to_jsonb(m) - 'id') INTO v_now FROM agent.monitor_triggers m;
+    IF v_now IS DISTINCT FROM jsonb_build_array(v_inst || jsonb_build_object('created_at', now(), 'updated_at', now(),
+         'next_check_at', now() + interval '1 year')) THEN
+      RAISE EXCEPTION 'FAIL (ii) Erinnerung nach Reset % nicht wie nach der Installation: % statt %', i, v_now, v_inst; END IF;
   END LOOP;
-  RAISE NOTICE 'PASS (ii) Hinweistext der unveränderten Erinnerung bleibt';
+  RAISE NOTICE 'PASS (ii) eingebaute Erinnerung: Update lässt sie, Reset stellt sie her';
+END $$;
+ROLLBACK;
+
+-- ===== (ii) finance.currencies: Ein Update lässt die benutzten Währungen stehen, nach dem Reset sind es die der Installation =====
+BEGIN;
+DO $$
+DECLARE
+  v_inst jsonb := (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.code) FROM finance.currencies c);
+  v_now  jsonb;
+BEGIN
+  PERFORM finance.fn_upsert_fx_rates('{"rates": {"CHF": 0.95}}');
+  PERFORM finance.fn_ensure_currency('SEK');
+  PERFORM finance.fn_seed_reference_data();
+  IF NOT EXISTS (SELECT 1 FROM finance.currencies WHERE code = 'CHF') THEN RAISE EXCEPTION 'FAIL (ii) ein Update entfernt benutzte Währungen'; END IF;
+  PERFORM core.fn_reset_user_data('RESET');
+  SELECT jsonb_agg(to_jsonb(c) ORDER BY c.code) INTO v_now FROM finance.currencies c;
+  IF v_now IS DISTINCT FROM v_inst THEN RAISE EXCEPTION 'FAIL (ii) Währungen nach dem Reset % statt %', v_now, v_inst; END IF;
+  -- wie auf einer frischen Installation: Der nächste Abruf ist fällig und schreibt wieder.
+  PERFORM finance.fn_upsert_fx_rates('{"rates": {"CHF": 0.95}}');
+  IF (SELECT count(*) FROM finance.fx_rates) <> 1 THEN RAISE EXCEPTION 'FAIL (ii) kein Kurs-Abruf nach dem Reset möglich'; END IF;
+  RAISE NOTICE 'PASS (ii) Währungen wie nach der Installation, Kurs-Abruf läuft weiter';
+END $$;
+ROLLBACK;
+
+-- ===== (ii) mit --keep-data abgebautes Paket: Marker eines alten Standes halten nichts zurück =====
+BEGIN;
+DO $$
+DECLARE
+  r     jsonb;
+  v_bad text;
+BEGIN
+  DELETE FROM core.package_registry WHERE package IN ('finance', 'paperless');
+  COMMENT ON TABLE finance.currencies IS 'lifecycle:reference - alter Stand';
+  COMMENT ON TABLE finance.fx_rates   IS 'lifecycle:reference - alter Stand';
+  COMMENT ON SCHEMA paperless IS 'lifecycle:reset-skip - alter Stand';
+  PERFORM finance.fn_upsert_fx_rates('{"rates": {"CHF": 0.95}}');
+  IF NOT EXISTS (SELECT 1 FROM finance.fx_rates) THEN RAISE EXCEPTION 'FAIL (ii) Voraussetzung: kein Kurs geschrieben'; END IF;
+  r := core.fn_reset_user_data('RESET');
+  SELECT string_agg(x.was, ', ') INTO v_bad
+    FROM (SELECT 'Kurs ' || f.quote_currency AS was FROM finance.fx_rates f
+          UNION ALL SELECT 'Währung ' || c.code FROM finance.currencies c WHERE c.code = 'CHF'
+          UNION ALL SELECT 'ausgelassen ' || s FROM jsonb_array_elements_text(r->'skipped') s) x;
+  IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'FAIL (ii) abgebautes Paket behält: %', v_bad; END IF;
+  RAISE NOTICE 'PASS (ii) abgebautes Paket: alte Marker gelten nicht';
 END $$;
 ROLLBACK;

@@ -307,9 +307,14 @@ CREATE TRIGGER trg_monitor_triggers_validate_spec
 -- Spec editieren; Logik-Aenderungen brauchen so keine V-Migration).
 -- Statische action_note verweist auf den Guide (der enumeriert die Stale-Liste on-demand per SQL).
 -- recurring_info latcht nie; Count-0-Unterdrueckung der Nachricht ist Message-Builder-Sache.
--- Idempotent via NOT EXISTS (Trigger sind sonst HITL-erzeugte Daten).
+-- Eine fn fuer Init und core.fn_reset_user_data. Steht schon ein eingebauter Trigger da, auch umbenannt, laesst sie ihn, wie der
+-- Nutzer ihn will.
 -- ============================================================
 
+CREATE OR REPLACE FUNCTION agent.fn_seed_monitor_triggers()
+RETURNS void LANGUAGE sql
+SET search_path = pg_catalog
+AS $$
 INSERT INTO agent.monitor_triggers
     (domain, label, trigger_type, acquisition_method, acquisition_spec,
      expected_unit, check_interval, next_check_at, action_note, origin)
@@ -326,8 +331,12 @@ SELECT
     'core'
 WHERE NOT EXISTS (
     SELECT 1 FROM agent.monitor_triggers
-    WHERE domain = 'general' AND lower(label) = 'household_facts_freshness'
+    WHERE origin = 'core' OR (domain = 'general' AND lower(label) = 'household_facts_freshness')
 );
+$$;
+REVOKE ALL ON FUNCTION agent.fn_seed_monitor_triggers() FROM public;
+
+SELECT agent.fn_seed_monitor_triggers();
 
 -- ============================================================
 -- GRANTS (Paket-Isolation): der Monitor-Agent liest seine Trigger/Observations ueber den

@@ -1295,25 +1295,26 @@ fall with `DROP SCHEMA <pkg> CASCADE`.
   "Werkszustand"): afterwards the database is what a fresh installation leaves behind. **Everything is emptied except
   what the installation itself writes**, in `agent`, `core` and every package schema; a new table needs no
   classification. Exceptions are comments on the object (PG `pg_extension_config_dump` precedent), each with its reason:
-  `COMMENT ON TABLE … IS 'lifecycle:reference - <reason>'` keeps a table (catalogs, registries, caches, keys);
+  `COMMENT ON TABLE … IS 'lifecycle:reference - <reason>'` keeps a table (catalogs, registries, keys);
   `'lifecycle:own-rule - <reason>'` (host tables only, ignored in a package) marks mixed content whose row rule is in
   the function; `COMMENT ON SCHEMA … IS 'lifecycle:reset-skip - <reason>'` leaves a package alone entirely (its schema
-  only caches an external system; no package uses it since paperless v0.3.0). By convention `<pkg>.onboarding_state`
-  keeps its sections and loses their progress. ONE multi-table `TRUNCATE … CONTINUE IDENTITY`, never `CASCADE`.
+  only caches an external system; no package uses it since paperless v0.3.0). A package's markers count only while it is
+  registered: after `uninstall --keep-data` its init never runs again, so a stale marker could not be taken away; the
+  next install writes its catalogs anew. By convention `<pkg>.onboarding_state`
+  keeps its sections and loses their progress. **`<pkg>.fn_seed_reference_data() RETURNS void`** (optional, in the init
+  file, idempotent) writes the rows the installation puts into a table that daily use fills too: the init calls it on
+  every update, the reset calls it after emptying (`finance.currencies`: EUR and the metals). ONE multi-table
+  `TRUNCATE … CONTINUE IDENTITY`, never `CASCADE`.
   - From the installation, so it stays: the owner (name, birth date, language, persona, Telegram connection), keys, the
     backup key, instruction contexts, the package fact skeletons (emptied) and a setting without a default (the
     installer asked for it). Every other setting returns to its default. A running update order stays, the runner has
     to finish it.
   - Not covered by the function: n8n reads a schedule only on deploy, so run `lifeagents update` afterwards if one was
-    changed; the usage log also lives in the gateway file (62 days) and the next import brings it back. Known gaps:
-    four package tables are marked as reference although daily use fills them from household data, so they stay:
-    `career.market_signals` (target job and city), `finance.market_prices` (every security held), `finance.fx_rates`
-    (hand-entered rates too) and `finance.currencies` (currencies used). The `action_note` of the built-in reminder
-    survives only while its row is untouched; after an edit or its first yearly check it ends up empty, because its text
-    exists only in `agent.monitor_init.sql`.
-  - **A package adds a reference/cache table ⟹ mark it in the init file**, which runs on every update and so reaches
-    existing databases. Never mark a table that carries persons or chats, or that a cron or a tool fills from household
-    data. `test_fn_reset_user_data` remembers the installed state, puts a user row into every table, resets and compares
+    changed; the usage log also lives in the gateway file (62 days) and the next import brings it back.
+  - **A package adds a table that only the installation fills ⟹ mark it in the init file**, which runs on every update
+    and so reaches existing databases (`IS NULL` takes a marker away again). Never mark a table that carries persons or
+    chats, or that a cron or a tool fills from household data: prices, rates and other caches come back with the next
+    run. `test_fn_reset_user_data` remembers the installed state, puts a user row into every table, resets and compares
     table by table.
 - **`core.fn_reset_onboarding_state()`**: generic loop over the `<pkg>.onboarding_state` convention + core.
 - **E2E cleanup = convention hook `<pkg>.fn_clear_e2e_data(p_runid text) RETURNS jsonb`** (1:1 package-keyed like

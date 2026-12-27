@@ -7,9 +7,13 @@
 --
 --   Eine neue Tabelle in agent, core oder einem Paket-Schema (core.fn_package_schemas) wird ohne Zutun geleert. Ausnahmen stehen als
 --   Kommentar am Objekt (docs/package-contract.md §6; Muster PG pg_extension_config_dump):
---   * Tabelle 'lifecycle:reference - <Grund>': bleibt (Stammdaten, Register, Zwischenspeicher, Schlüssel).
+--   * Tabelle 'lifecycle:reference - <Grund>': bleibt (Stammdaten, Register, Schlüssel), nur wenn allein die Installation sie füllt.
 --   * Tabelle 'lifecycle:own-rule - <Grund>', nur agent/core: gemischter Inhalt, die Zeilen-Regel steht unten in der fn.
 --   * Schema 'lifecycle:reset-skip - <Grund>': das Paket bleibt ganz unberührt, samt Kontexten, Merkern und Einstellungen.
+--   Marker eines Pakets gelten nur, solange es installiert ist: Nach einem Abbau mit --keep-data läuft sein Init nicht mehr, ein alter
+--   Marker bliebe für immer. Seine Stammdaten schreibt das Init bei der nächsten Installation neu.
+--   Füllen Installation und Alltag dieselbe Paket-Tabelle, bleibt sie ohne Marker, und <pkg>.fn_seed_reference_data() (Konvention, im Init
+--   des Pakets) schreibt nach dem Leeren die Zeilen der Installation neu. Die eingebaute Erinnerung ebenso: agent.fn_seed_monitor_triggers().
 --   Dazu <pkg>.onboarding_state: Die Abschnitte bleiben, ihr Stand geht zurück (core.fn_reset_onboarding_state).
 --   Ein TRUNCATE ... CONTINUE IDENTITY, nie CASCADE: Ein FK aus einer behaltenen Tabelle scheitert laut, und ein alter Telegram-Knopf trifft
 --   nie eine neue Zeile mit derselben Nummer.
@@ -18,11 +22,6 @@
 --   nie auf 'agent' umschreiben. Vom Haushalt bleibt die Hauptperson der Installation samt Telegram-Verbindung.
 --   Kommt von außen zurück oder folgt später: Der Verbrauch steht auch in der Datei des Gateways (62 Tage), der nächste Import holt ihn
 --   wieder. n8n liest einen Zeitplan nur beim Einspielen: War einer geändert, danach `lifeagents update`.
---   Bekannte Lücken: Diese Paket-Tabellen sind als reference markiert, füllen sich aber im Betrieb aus Daten des Haushalts und bleiben
---   stehen: career.market_signals (gesuchter Beruf und Ort), finance.market_prices (jedes gehaltene Wertpapier), finance.fx_rates (auch von
---   Hand eingetragene Kurse), finance.currencies (benutzte Währungen). Der Hinweistext (action_note) der eingebauten Erinnerung bleibt nur,
---   solange ihre Zeile unverändert ist; nach einer Änderung oder der ersten jährlichen Prüfung wird er leer, denn sein Wortlaut steht nur
---   in agent.monitor_init.sql.
 --   Rückgabe: {ok:true, packages, skipped, truncated_tables, advisor_plans, monitor_triggers, onboarding} | {ok:false, reason}
 --   Tests: tests/db/core/test_fn_reset_user_data.sql, tests/db/core/test_core_only.sql, tests/db/core/test_prop_wipe_vs_read_side.sql
 -- ============================================================
@@ -31,6 +30,7 @@ RETURNS jsonb LANGUAGE plpgsql
 SET search_path = pg_catalog
 AS $$
 DECLARE
+    v_inst    text[] := ARRAY(SELECT package FROM core.package_registry);
     v_pkgs    text[];
     v_skipped text[];
     v_tables  text[];
@@ -38,7 +38,7 @@ DECLARE
     v_pkg     text;
     v_pc      jsonb;
     v_ap      int := (SELECT count(*) FROM agent.advisor_plans);
-    v_mt      int;
+    v_mt      int := (SELECT count(*) FROM agent.monitor_triggers WHERE origin = 'user');
 BEGIN
     IF p_confirm IS DISTINCT FROM 'RESET' THEN
         RETURN jsonb_build_object('ok', false, 'reason',
@@ -49,7 +49,7 @@ BEGIN
            COALESCE(array_agg(x.pkg ORDER BY x.pkg) FILTER (WHERE x.skip), ARRAY[]::text[])
       INTO v_pkgs, v_skipped
       FROM (SELECT s.pkg,
-                   COALESCE(obj_description(to_regnamespace(s.pkg)::oid, 'pg_namespace'), '')
+                   s.pkg = ANY (v_inst) AND COALESCE(obj_description(to_regnamespace(s.pkg)::oid, 'pg_namespace'), '')
                        LIKE 'lifecycle:reset-skip%' AS skip
               FROM core.fn_package_schemas() AS s(pkg)) x;
 
@@ -62,28 +62,22 @@ BEGIN
                AND c.relkind IN ('r', 'p') AND NOT c.relispartition
                AND NOT EXISTS (SELECT 1 FROM pg_depend d
                                 WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')) x
-     WHERE x.marker NOT LIKE 'lifecycle:reference%'
+     WHERE NOT ((x.host OR x.nspname = ANY (v_inst)) AND x.marker LIKE 'lifecycle:reference%')
        AND NOT (x.host AND x.marker LIKE 'lifecycle:own-rule%')
        AND (x.host OR x.relname <> 'onboarding_state');
     EXECUTE 'TRUNCATE TABLE ' || array_to_string(v_tables, ', ') || ' CONTINUE IDENTITY';
 
-    -- Zeilen-Regeln. TRUNCATE sperrt auf den ersten beiden Tabellen ein Trigger.
-    -- Die eingebaute Erinnerung bekommt die Werte aus agent.monitor_init.sql. War sie umbenannt, hat das Init sie beim nächsten Update ein
-    -- zweites Mal angelegt: Es bleibt die unveränderte, origin='user' hebt den Löschschutz der anderen.
-    UPDATE agent.monitor_triggers SET origin = 'user'
-     WHERE origin = 'core'
-       AND id <> (SELECT m.id FROM agent.monitor_triggers m WHERE m.origin = 'core' ORDER BY m.updated_at <> m.created_at, m.id LIMIT 1);
-    DELETE FROM agent.monitor_triggers WHERE origin = 'user';
-    GET DIAGNOSTICS v_mt = ROW_COUNT;
-    -- Unverändert heißt updated_at = created_at (trg_monitor_triggers_touch). Sonst kann action_note eine private Notiz sein. created_at = now()
-    -- lässt die Zeile auch beim nächsten Reset als unverändert gelten.
-    UPDATE agent.monitor_triggers
-       SET label = 'household_facts_freshness', acquisition_spec = '{"query": "SELECT core.fn_stale_facts_count()"}', expected_unit = 'stale facts',
-           check_interval = interval '1 year', next_check_at = now() + interval '1 year', anchor_day = NULL, warn_days_before = 0,
-           min_plausible = NULL, max_plausible = NULL, max_jump_pct = NULL,
-           action_note = CASE WHEN updated_at = created_at THEN action_note END, created_at = now(),
-           status = 'armed', fired_at = NULL, last_checked_at = NULL, last_value = NULL, last_value_as_of = NULL, reference_value = NULL,
-           fail_streak = 0, problem_pending_at = NULL, retired_by_plan_at = NULL;
+    -- Tabellen, die Installation und Alltag füllen: Das Paket schreibt die Zeilen der Installation neu.
+    FOREACH v_pkg IN ARRAY v_pkgs LOOP
+        IF to_regprocedure(format('%I.fn_seed_reference_data()', v_pkg)) IS NOT NULL THEN
+            EXECUTE format('SELECT %I.fn_seed_reference_data()', v_pkg);
+        END IF;
+    END LOOP;
+
+    -- Zeilen-Regeln. TRUNCATE sperrt auf den ersten beiden Tabellen ein Trigger; origin='user' hebt den Löschschutz.
+    UPDATE agent.monitor_triggers SET origin = 'user' WHERE origin = 'core';
+    DELETE FROM agent.monitor_triggers;
+    PERFORM agent.fn_seed_monitor_triggers();
 
     -- Löschschutz kurz heben und unverändert zurückschreiben (gleiche Transaktion).
     SELECT COALESCE(jsonb_agg(to_jsonb(pc)), '[]'::jsonb) INTO v_pc FROM core.protected_contexts pc;

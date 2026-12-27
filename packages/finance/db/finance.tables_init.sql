@@ -191,7 +191,7 @@ ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'balance_offset'
 ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'corporate_action';
 
 -- ============================================================
--- CURRENCIES (ISO-4217 dimension — EUR geseedet; fn_ensure_currency legt genutzte Codes an, fn_upsert_fx_rates
+-- CURRENCIES (ISO-4217 dimension — EUR aus fn_seed_reference_data; fn_ensure_currency legt genutzte Codes an, fn_upsert_fx_rates
 -- jede Waehrung des Kurs-Feeds; minor_unit aus fn_currency_minor_unit)
 -- minor_unit = Anzahl Nachkommastellen (EUR=2, CLP=0), massgeblich fuer Anzeige-/Rundungsregeln.
 -- FK-Ziel aller currency-Spalten -> ein Tippfehler ('EURO','peso') wird zum lauten FK-Fehler statt zur
@@ -200,7 +200,7 @@ ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'corporate_actio
 -- Kurs-Code fuer fx_rates (Taxonomie wie Frankfurter type currency|metal). Gesetz "Metall ist keine Geld-Waehrung":
 -- jede andere Waehrungs-FK zeigt zusammengesetzt (Waehrung, currency_kind) auf (code, kind), currency_kind ist eine
 -- konstante GENERATED-Spalte 'fiat' (unten; test_currency_metal_guard.sql prueft jede solche FK). Ein Konto in XAU
--- wuerde in jeder Euro-Summe als Geldbetrag gerechnet. Die Metalle seedet dieses Init bei den Waehrungs-FKs (unten;
+-- wuerde in jeder Euro-Summe als Geldbetrag gerechnet. Die Metalle seedet finance.fn_seed_reference_data (unten;
 -- gelernte Feed-Codes sind fiat).
 -- ============================================================
 CREATE TABLE IF NOT EXISTS finance.currencies (
@@ -212,10 +212,6 @@ CREATE TABLE IF NOT EXISTS finance.currencies (
 );
 ALTER TABLE finance.currencies ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'fiat' CHECK (kind IN ('fiat', 'metal'));
 CREATE UNIQUE INDEX IF NOT EXISTS finance_currencies_code_kind_uq ON finance.currencies (code, kind);
-
-INSERT INTO finance.currencies (code, minor_unit, symbol, name) VALUES
-    ('EUR', 2, '€', 'Euro')
-ON CONFLICT (code) DO NOTHING;
 
 -- fn_is_metal (READ, STABLE) -- ist der Code ein Edelmetall (finance.currencies.kind = 'metal')? Unbekannt -> false.
 --   Die Abfrage fuer einen einzelnen Code (Kurs-Upsert, Kurs-Waehrung der Markt-Kurse, fn_ensure_currency, Waechter-Methode
@@ -2831,13 +2827,20 @@ END $$;
 
 -- Multi-Waehrung: currency-Spalten an die Waehrungs-Dimension binden (FK = Tippfehler-Schutz).
 -- finance.currencies enthaelt EUR (init-geseedet); alle weiteren Waehrungen registriert fn_ensure_currency on-demand. Idempotent.
--- Edelmetall-Seed (Kopf von finance.currencies), hier statt dort, weil die Pruefung unten alle vier Tabellen braucht.
+-- fn_seed_reference_data (Konvention docs/package-contract.md §6): die Zeilen, die die Installation in finance.currencies schreibt; dieses
+-- Init und core.fn_reset_user_data nach dem Leeren rufen sie. Hier statt bei der Tabelle, weil die Metall-Pruefung alle vier Tabellen braucht.
 -- Anzeigename nur im Textkatalog (finance.value.metal_*); minor_unit 2 ist reine Anzeige. Ein Code, den eine Bestands-DB
 -- schon als Geld nutzt (fn_ensure_currency lehnte Metalle bisher nicht ab), bleibt fiat: sonst braeche die FK-Pruefung
 -- unten das ganze Update ab. Die WARNING steht im Update-Protokoll; dieses Metall bekommt dann keinen Preis.
-DO $$
+CREATE OR REPLACE FUNCTION finance.fn_seed_reference_data()
+RETURNS void LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
 DECLARE v_code text;
 BEGIN
+    INSERT INTO finance.currencies (code, minor_unit, symbol, name) VALUES
+        ('EUR', 2, '€', 'Euro')
+    ON CONFLICT (code) DO NOTHING;
     FOREACH v_code IN ARRAY ARRAY['XAU', 'XAG'] LOOP
         IF EXISTS (SELECT 1 FROM finance.accounts WHERE currency = v_code)
            OR EXISTS (SELECT 1 FROM finance.depot_holdings WHERE v_code IN (currency, quote_currency))
@@ -2850,6 +2853,7 @@ BEGIN
         ON CONFLICT (code) DO UPDATE SET kind = 'metal' WHERE finance.currencies.kind <> 'metal';
     END LOOP;
 END $$;
+SELECT finance.fn_seed_reference_data();
 
 -- Zusammengesetzt mit der konstanten currency_kind = 'fiat' (Metall-Sperre, Kopf von finance.currencies). Die einfachen FKs
 -- aelterer Staende (auch die automatisch benannten *_fkey der Tabellen-Definition) fallen hier weg.
@@ -3785,15 +3789,13 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 -- ============================================================
--- Reset-Lebenszyklus-Marker (docs/package-contract.md §6 *Werkszustand-Reset*):
---   core.fn_reset_user_data leert jede Basistabelle dieses Schemas (deny-by-default) ausser den hier als
---   'lifecycle:reference' markierten Stammdaten (Muster PG pg_extension_config_dump: der Marker sitzt am
---   Objekt, faellt mit DROP SCHEMA). Eine NEUE Tabelle wird also automatisch zurueckgesetzt; eine neue
---   Stammdaten-/Cache-Tabelle muss hier markiert werden (tests/db/core/test_fn_reset_user_data.sql failt sonst).
+-- Werkszustand (docs/package-contract.md §6): keine Tabelle dieses Schemas traegt einen Marker, core.fn_reset_user_data leert alle.
+--   Kurse und Waehrungen fuellt der Alltag aus den Bestaenden des Haushalts; was die Installation in finance.currencies schreibt, bringt
+--   fn_seed_reference_data zurueck. IS NULL nimmt den Marker auch Bestands-DBs.
 -- ============================================================
-COMMENT ON TABLE finance.currencies    IS 'lifecycle:reference - ISO-Waehrungs-Dimension (EUR-Seed + fn_ensure_currency + Kurs-Feed via fn_upsert_fx_rates), keine Nutzereingabe';
-COMMENT ON TABLE finance.fx_rates      IS 'lifecycle:reference - FX-Kurs-Cache des Cron cron_refresh_fx_rates, keine Nutzereingabe';
-COMMENT ON TABLE finance.market_prices IS 'lifecycle:reference - Marktpreis-Cache (Cron), keine Nutzereingabe';
+COMMENT ON TABLE finance.currencies    IS NULL;
+COMMENT ON TABLE finance.fx_rates      IS NULL;
+COMMENT ON TABLE finance.market_prices IS NULL;
 
 -- ------------------------------------------------------------
 -- Offene Schritte bei der Bank (Bank-Zettel). Betrag, Rhythmus, Start, Ende und Erledigt-durch-Buchung liest die Anzeige

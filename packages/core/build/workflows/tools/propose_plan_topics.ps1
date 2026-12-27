@@ -9,7 +9,7 @@
 # einen Frage dazu). domain ist beim Aufrufer fixer Binding-Input (nie $fromAI),
 # chat_id die Identitaet. Die Karte sendet der Orchestrator am Laufende (core.sub_send_chat_prompt).
 function Build-ProposePlanTopics {
-    $trig = Build-Trigger @('domain', 'section_key', 'topics', 'one_card', 'more_in_part', 'full_review', 'check_findings', 'reminders', 'declined', 'retire')
+    $trig = Build-Trigger @('domain', 'section_key', 'topics', 'one_card', 'more_in_part', 'full_review', 'check_findings', 'reminders', 'declined', 'retire', 'user_also_asked')
 
     $S = "`$('Start').item.json"
     $run = Build-Pg 'Propose topics' @(220, 0) '=SELECT agent.fn_advisor_propose_topics($1::jsonb) AS r;' `
@@ -35,7 +35,8 @@ function Build-ProposePlanTopics {
         ,@('prompt_ids', '={{ $json.r.prompt_ids }}', 'array')
         ,@('deferred_entries', '={{ $json.r.deferred_entries || [] }}', 'array')
         # cards 0: was der Berater statt einer Karte sagt; sonst sagt die Karte schon alles, ein Text davor wiederholt sie nur.
-        ,@('next', "={{ `$json.r.next || (`$json.r.cards > 0 && !(`$json.r.deferred_entries || []).length ? 'The card is in the chat and says everything. End now with an empty reply: no announcement, no summary.' : '') }}", 'string')
+        ,@('next', "={{ `$json.r.next || (`$json.r.cards > 0 && !(`$json.r.deferred_entries || []).length ? 'The card is in the chat and says everything. No announcement, no summary: answer only what else the user asked, otherwise end with an empty reply.' : '') }}", 'string')
+        ,@('final_reply', (Get-FinalReplyExpr -OnlyIfJs "!`$json.r.next && `$json.r.cards > 0 && !(`$json.r.deferred_entries || []).length"), 'string')   # Add-AgentReplyNodes
     )
     # Ablehnung als Daten (Code + Grund + Thema), der Berater korrigiert und ruft erneut; nichts wurde angelegt.
     $err = Build-ToolError 'Topics rejected' @(660, 100) `

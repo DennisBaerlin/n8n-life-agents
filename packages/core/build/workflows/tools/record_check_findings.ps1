@@ -7,7 +7,7 @@
 # Punkt für Punkt. Arbeitsnotiz, ändert den Plan nicht -> kein HITL-Gate (ein Vorschlag wird erst beim Tipp gespeichert).
 # domain ist beim Aufrufer fixer Binding-Input, chat_id die Identitaet.
 function Build-RecordCheckFindings {
-    $trig = Build-Trigger @('domain', 'findings')
+    $trig = Build-Trigger @('domain', 'findings', 'user_also_asked')
 
     $S = "`$('Start').item.json"
     $run = Build-Pg 'Record findings' @(220, 0) '=SELECT agent.fn_advisor_record_check_findings($1::jsonb) AS r;' `
@@ -22,6 +22,7 @@ function Build-RecordCheckFindings {
         ,@('pass', '={{ $json.r.pass }}', 'number')
         ,@('last_pass', '={{ $json.r.last_pass }}', 'boolean')
         ,@('counts', '={{ $json.r.counts }}', 'object')
+        ,@('final_reply', (Get-FinalReplyExpr), 'string')   # Add-AgentReplyNodes: die Uebersicht der Funde kommt immer als Karte
     )
     $err = Build-ToolError 'Findings rejected' @(660, 100) `
         "={{ 'Not recorded (' + String((`$json.r || {}).code || 'error') + ')' + (((`$json.r || {}).index !== undefined && (`$json.r || {}).index !== null) ? ', finding ' + `$json.r.index : '') + ': ' + String((`$json.r || {}).reason || '') }}"

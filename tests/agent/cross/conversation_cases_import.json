@@ -305,5 +305,44 @@
         "expect_card_texts": ["1.234,56", "laut Datei, Stand 31.01.2000"]
       }
     ]
+  },
+  {
+    "id": "s38",
+    "name": "S38 Bank-Datei gebucht, das Modell schreibt vier Saetze -> gesendet wird der fertige Satz",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "approve",
+    "mock_fresh_memory": true,
+    "notes": "Eigenschaft: nach dem Buchen sagt der Bot hoechstens zwei Saetze, auch wenn das Modell mehr schreibt (Add-AgentReplyNodes, finance.fn_statement_report). Die Datei enthaelt eine Buchung von heute (-10): gespeichert 970, laut App 960. Die Nachricht ist englisch, das Profil deutsch: der Satz kommt in der Sprache der Nachricht (user_language). Faelle ohne Austausch: scripts/dev/choices_marker_test.ps1. Aufraeumen: fn_clear_e2e_data.",
+    "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session; SELECT pg_temp.ok('__E2E__ N26 Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ N26 Konto','account_type','cash','account_holder','Erika','currency','EUR','bank','N26','opening_balance',1000,'opening_balance_date',(core.fn_today() - 20)::text)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.status = 'active' AND finance.fn_bank_export_account_profile(a.id) = 'n26_v1') = 1 AND (SELECT count(*) FROM finance.setup_session) = 0",
+    "turns": [
+      {
+        "doc": "mock_photo_after_period",
+        "caption": "S38 Here is the file from my bank, the app says 960 euros right now.",
+        "file_name": "export.csv",
+        "mime_type": "text/csv",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 1,
+        "expect_texts": [
+          "only the bookings of today",
+          "is up to date"
+        ],
+        "forbid_texts": [
+          "Attrappe redet zu viel"
+        ],
+        "expect_sql": [
+          {
+            "sql": "SELECT balance::text FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ N26 Konto';",
+            "equals": "970.00"
+          },
+          {
+            "sql": "SELECT (message->>'content' LIKE '%only the bookings of today%')::text FROM agent.finance_chat_memory WHERE session_id = '880055071' AND message->>'type' = 'ai' ORDER BY id DESC LIMIT 1;",
+            "equals": "true"
+          }
+        ]
+      }
+    ]
   }
 ]

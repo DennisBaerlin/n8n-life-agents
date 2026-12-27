@@ -224,6 +224,7 @@ function Build-AgentCareerAdvisor {
         @(
             ,@('plan_name', 'Optional new plan display name', 'string', '')
             ,@('context_description', 'Optional description for the published context document; omit for the default', 'string', '')
+            ,$script:AlsoAskedField
         ) ([ordered]@{ domain = $DOMAIN_EXPR }) @(640, 208) -StartNode $START_NODE
 
     # tool_set_profile_facts: context_name fest 'career_profile' (der Advisor pflegt nur das Profil, nie einen anderen
@@ -341,6 +342,7 @@ function Build-AgentCareerAdvisor {
     $conns['tool_extract_cv']        = @{ ai_tool = @( ,@( E 'Advisor Agent' 'ai_tool' ) ) }
     $conns['tool_record_job_match']  = @{ ai_tool = @( ,@( E 'Advisor Agent' 'ai_tool' ) ) }
     $conns['tool_set_career_preferences'] = @{ ai_tool = @( ,@( E 'Advisor Agent' 'ai_tool' ) ) }
+    $nodes += Add-AgentReplyNodes $nAgent $START_NODE $MEMORY_TABLE $conns -AllowEmpty   # clone-lint: ok nur Aufrufe gemeinsamer Bausteine
     foreach ($k in $svc.Connections.Keys) { $conns[$k] = $svc.Connections[$k] }
 
     foreach ($k in $mb.Connections.Keys) { $conns[$k] = $mb.Connections[$k] }

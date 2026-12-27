@@ -665,19 +665,19 @@ function New-AdvisorPlanToolNodes {
         $fields += ', handoff_tasks (optional entries the user AGREED to that need a booking or master data: [{"kind":"savings_goal|savings_plan|recurring_payment|recurring_transfer|other","payload":{raw figures the user named},"text":"one plain sentence, max 300 characters, conversation language"} ]; always the full list of this topic, [] clears it, omit to keep it; an idea the user did not accept is no entry)'
     }
     $propose = New-AdvisorToolNode 'tool_propose_plan_topics' (Resolve-CoreServiceAlias 'core:propose_plan_topics' $ServiceMap) `
-        ('Propose the topics of ONE plan part as cards the user taps (one or more short topics per part). Nothing applies before the tap, and the tap takes exactly what the card shows. Your reply after the call is empty; ok:true means the card is shown. Small change to a published plan (progress phase change): the card is the one question whether the change applies; cards 0 = no card needed, say what next says. One call per part: one card per topic, or one_card=true for one card with all. A new proposal replaces the waiting card. ok:false names the code and the topic number; nothing reached the user - fix exactly that and call again. Each topic: ' + $fields + '.') `
+        ('Propose the topics of ONE plan part as cards the user taps (one or more short topics per part). Nothing applies before the tap, and the tap takes exactly what the card shows. ok:true means the card is shown; then answer only what else the user asked, otherwise your reply is empty. Small change to a published plan (progress phase change): the card is the one question whether the change applies; cards 0 = no card needed, say what next says. One call per part: one card per topic, or one_card=true for one card with all. A new proposal replaces the waiting card. ok:false names the code and the topic number; nothing reached the user - fix exactly that and call again. Each topic: ' + $fields + '.') `
         (@(
             ,@('section_key', "Catalog section key of this part from your instructions, e.g. $SectionKeyHint", 'string')
             ,@('topics', 'JSON array string of 1-8 topic objects of this part, fields as in the tool description', 'string')
             ,@('one_card', 'true = all topics on one card (going through an existing plan); false = one card per topic', 'boolean')
             ,@('more_in_part', 'true = this part gets further topics in a later proposal (it is not complete with these cards); false = these cards complete the part', 'boolean')
             ,@('full_review', 'true only when the user explicitly asked to go through the whole published plan part by part; false for every other change', 'boolean', 'false')
-        ) + $SyncFields) ([ordered]@{ domain = $DomainExpr }) $ProposePos -StartNode $StartNode
+        ) + @(,$script:AlsoAskedField) + $SyncFields) ([ordered]@{ domain = $DomainExpr }) $ProposePos -StartNode $StartNode
     $record = New-AdvisorToolNode 'tool_record_check_findings' (Resolve-CoreServiceAlias 'core:record_check_findings' $ServiceMap) `
         'Record the findings of ONE final-check pass over the whole draft: every real contradiction between two topics (or against the data) and every topic covered only halfway. The database adds open points and missing parts itself, brings an overview and then one card per point, and asks you for a second (last) pass only when a point changed topics. Write nothing about the findings in the chat, never count or number them. Each finding: category contradiction|missing, ref_a {"section_key":"...","topic":"..."} and quote_a (max 300 characters); for a contradiction also ref_b and quote_b. quote_a/quote_b: copy a short passage character for character from that topic text (same case, punctuation and umlauts; never paraphrase or translate). ref.topic is required whenever the part has topics and must be that topic exact name; then proposal (the changed topic: section_key, topic, content and the other topic fields) or question (max 300 characters). [] when nothing was found. ok:false invalid_finding or quote_not_found with index: fix that finding and call again; check_passes_exhausted: no further pass, offer to publish; no_draft: there is nothing to check.' `
-        @(
+        (@(
             ,@('findings', 'JSON array string of all findings of this pass, fields as in the tool description; [] when none', 'string')
-        ) ([ordered]@{ domain = $DomainExpr }) $RecordPos -StartNode $StartNode
+        ) + @(,$script:AlsoAskedField)) ([ordered]@{ domain = $DomainExpr }) $RecordPos -StartNode $StartNode
     @{ Propose = $propose; Record = $record }
 }
 

@@ -143,7 +143,7 @@ export interface ToolBench {
   // Der Agent wie der gebaute: Werkzeuge in Reihenfolge samt Texten, Feldern und festen Angaben, Kontext, Tore, Kostenname, leere Antwort, Runden, Gedächtnis,
   // Modell-Einstellung, Denk-Tiefe.
   // Seine Anweisung nennt nur Werkzeuge, die er hat.
-  sameAgent(): void;
+  sameAgent(differs?: RegExp): void;   // differs: gewollt anderer Teil einer Beschreibung, auf beiden Seiten ausgenommen
   // System-Prompt wie im Agenten-Knoten node des gebauten Ablaufs, samt Sprachregel; Rückgabe: nur der wechselnde Teil. given: siehe shippedFlow.
   sameTail(node: string, ctx: CallContext, given?: Given): Promise<string>;
   // Freigabe-Stufe im gebauten Ablauf.
@@ -192,7 +192,7 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
 
   return {
     db, admin, registry, alerts, sent, log: rows, tool, context, result, card, shipped, shippedTier, drop,
-    sameAgent() {
+    sameAgent(differs) {
       const { def, tools } = registry.agents.get(agent) ?? assert.fail(`${agent} nicht geladen: ${JSON.stringify(registry.problems)}`);
       const nodes = builtNodes(pkg, `agent.${agent}`);
       const one = (type: string) => nodes.find((n) => n.type.endsWith(type))?.parameters ?? assert.fail(`${type} fehlt`);
@@ -202,7 +202,8 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       });
       const own = bound(String(OWNER)).map((t) => toolSchema(t.binding.as ?? `tool_${t.tool.name}`, t.tool, { ...t.binding, fixed: t.fixed }, false));
       const theirs = nodes.filter((n) => /\.(postgresTool|toolWorkflow)$/.test(n.type));
-      assert.deepEqual(own, theirs.map(shippedTool));
+      const common = (list: unknown[]) => list.map((s) => differs ? JSON.stringify(s).replace(differs, '') : s);
+      assert.deepEqual(common(own), common(theirs.map(shippedTool)));
       // Feste Angaben, auch in den Chats der Tests. chat_id, service und scope ersetzt im Kern der Lauf oder das Werkzeug selbst; '' versteckt
       // ein Feld, das der gebaute Agent gar nicht nennt.
       for (const chatId of [String(OWNER), 'test_e2e_1', 'test_cc01']) {

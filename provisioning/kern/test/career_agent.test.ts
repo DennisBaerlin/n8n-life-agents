@@ -20,7 +20,8 @@ after(async () => { await b?.drop(); });
 const tail = async (chat: number) => (await b.sameTail('Advisor Agent', await b.context(chat))).replace(/^## Conversation context\nprogress: [^\n]+(\n\n|$)/, '');
 
 test('Der Berater gleicht dem gebauten', () => {
-  b.sameAgent();
+  // Eigene Beispiel-Rollen in der Beschreibung des Experten-Rats.
+  b.sameAgent(/(?<=complementary viewpoints )\(e\.g\. [^()]*\)/);
   assert.equal(b.registry.agents.get('career_advisor')!.tools.length, 17);
 });
 

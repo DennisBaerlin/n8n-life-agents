@@ -528,11 +528,11 @@ repos:
       - id: choices-marker-test
         priority: 10
         stages: [manual]
-        name: choices_marker_test (the direct test strips the advisor CHOICES line like the relay and hands its options to the judge as answer buttons)
+        name: choices_marker_test (the direct test strips the advisor CHOICES line like the relay and hands its options to the judge as answer buttons; a finished card or sentence replaces the model text only when nothing gets lost)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/choices_marker_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(choices_marker|judge_prompt)|dev/choices_marker_test|build/lib/build_helpers|n8n_test|e2e_test)\.ps1$
+        files: ^scripts/(lib/(choices_marker|next_step_marker|judge_prompt)|dev/choices_marker_test|build/lib/(build_helpers|agent_routing)|n8n_test|e2e_test)\.ps1$
 
       - id: case-teardown-test
         priority: 10

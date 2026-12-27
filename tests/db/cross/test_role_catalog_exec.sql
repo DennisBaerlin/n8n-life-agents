@@ -188,6 +188,7 @@ BEGIN
   ('finance_rw', 'core.fn_dry_run'),
   ('finance_rw', 'core.fn_household_persons'),
   ('finance_rw', 'core.fn_package_active'),
+  ('finance_rw', 'core.fn_person_ui_text'),
   ('finance_rw', 'core.fn_proactive_claim'),
   ('finance_rw', 'core.fn_resolve_date'),
   ('finance_rw', 'core.fn_resolve_person'),

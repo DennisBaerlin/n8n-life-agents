@@ -295,7 +295,7 @@ BEGIN
              jsonb_build_array(v_hdr, jsonb_build_array((t - 10)::text, (t - 10)::text, 'Baeckerei Test', '', 'Presentment', '', 'Hauptkonto', '-30.00', '', '', ''))));
     v_prep := finance.fn_statement_prepare(v_p);
     r := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint', 'chat_id', v_who));
-    IF (r->>'ok')::boolean IS NOT TRUE OR r->>'tell_user' NOT LIKE '%drop below zero%' THEN RAISE EXCEPTION 'FAIL [12 Aufbau]: % / %', r, v_prep; END IF;
+    IF (r->>'ok')::boolean IS NOT TRUE OR r->>'report' NOT LIKE '%statement_below_zero%' THEN RAISE EXCEPTION 'FAIL [12 Aufbau]: % / %', r, v_prep; END IF;
     r := finance.fn_account_short_due();
     IF jsonb_array_length(r->'items') <> (CASE v_who WHEN '7611' THEN 0 ELSE 1 END) THEN RAISE EXCEPTION 'FAIL [12 Auszug von %]: %', v_who, r; END IF;
   END LOOP;

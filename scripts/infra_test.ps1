@@ -33,17 +33,21 @@
 #   Container mit dem Code des ausgelieferten; <projekt>-kern bleibt danach angehalten, weil llm_gateway_test und bot_menu_test dessen
 #   Port selbst belegen.
 #
-# -Twin <Paket> [-Case cc06,ce01] = statt der Faelle oben der Zwillings-Lauf: Jeder Fall aus tests/agent/<Paket>/ laeuft vom selben Datenbestand aus
-#   zweimal unter n8n (a, b) und einmal im Dienst kern (k), nur runtime.kern_packages ist anders. provisioning/kern/test/twin_report.ts
-#   vergleicht a mit b (Eichung) und a mit k; ein roter Vergleich haelt die uebrigen Faelle nicht auf. Ohne -Case alle Faelle.
+# -Twin <Paket> [-Case cc06,ce01 | -Shard k/n] = statt der Faelle oben der Zwillings-Lauf (scripts/lib/twin_run.ps1): Jeder Fall aus
+#   tests/agent/<Paket>/ laeuft vom selben Datenbestand aus unter n8n (a) und im Dienst kern (k), nur runtime.kern_packages ist anders.
+#   provisioning/kern/test/twin_report.ts vergleicht beide; ein roter Vergleich haelt die uebrigen Faelle nicht auf. Ohne -Case alle Faelle ausser
+#   skip, mit -Shard der k-te von n nach geschaetzter Dauer gleich langen Teilen.
 #   Szenarien: Feld scenarios des Falls, sonst bei <Paket>_e2e_cases provisioning/kern/test/fixtures/cases/e2e_scenarios.json, sonst tests/mock_llm.
-#   twin_cases.json: outcome = approved | declined | expired | null (keine Karte; fehlt = Schreib-Probe Ja, sonst Nein), adjust = erst Anpassen.
+#   twin_cases.json, erstes Element ohne id: calibrate = Faelle, die n8n ein zweites Mal faehrt (b), a gegen b muss gleich sein; skip = { id: Grund }.
+#   Felder ihrer Faelle: outcome = approved | declined | expired | null (keine Karte; fehlt = Schreib-Probe Ja, sonst Nein), adjust = erst Anpassen,
+#   card_picture = Karte als Bild, onboarding, package_onboarding, requires (Attrappe). gate = der Auftrag endet vor dem Modell:
+#   dispatcher = schon im Vermittler, agent = erst im Agenten.
 #   red = id des Vorbilds: ein weiterer n8n-Durchgang mit eingebautem Fehler (scenarios oder extra_message), der Vergleich muss ihn an den
-#   Orten expect_red finden. Er laeuft nur, wenn -Case ihn und sein Vorbild nennt.
+#   Orten expect_red finden. Er laeuft mit seinem Vorbild; -Case muss beide nennen.
 #   Die Spuren twin_<Fall>_<Durchgang>.out liegen danach im Log-Ordner des Verbunds.
 #
 # Usage:  .\scripts\infra_test.ps1 [-Id ic01] [-Timeout 30] [-Verbose]
-#         .\scripts\infra_test.ps1 -Twin <Paket> [-Case cc06,ce01]
+#         .\scripts\infra_test.ps1 -Twin <Paket> [-Case cc06,ce01 | -Shard 1/10]
 # Exit-Code = Anzahl Fehler; 1 ohne Lauf, wenn ein Mock fehlt, den ein gewaehlter Fall verlangt (`requires`).
 # Voraussetzungen: Harnesses aktiv (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset);
 #   .env mit TEST_HARNESS_SECRET; die Mocks, die die gewaehlten Faelle verlangen (Feld requires; scripts\dev\enable_mock_*.ps1),
@@ -57,7 +61,8 @@ param(
     [int]$Timeout = 30,
     [switch]$Verbose,
     [string]$Twin,
-    [string[]]$Case
+    [string[]]$Case,
+    [string]$Shard
 )
 
 $ErrorActionPreference = 'Stop'
@@ -286,211 +291,6 @@ SELECT (SELECT count(*) FROM $($Case.kern.rows)) || ' ' || (SELECT count(*) FROM
     }
 }
 
-# --- Zwillings-Lauf (-Twin): derselbe Auftrag unter n8n und im Dienst kern, vom selben Datenbestand aus ---
-$TwinBase   = '/tmp/twin_base.sql'   # im Postgres-Container
-$TwinFields = @('id', 'name', 'task', 'chat_id', 'chat_history', 'expect_handover', 'expect_handover_target', 'expected_behavior', 'expected_tool', 'expected_tool_args', 'notes',
-    'precondition_sql', 'setup_sql', 'teardown_sql', 'timeout_s', 'verify_sql', 'expect', 'is_negative', 'adjust', 'outcome', 'scenarios', 'red', 'expect_red', 'extra_message')
-# n8n haelt seine Tabellen in public; alles andere gehoert dem Bot.
-$TwinTables = "FROM pg_tables WHERE schemaname NOT IN ('public', 'information_schema') AND schemaname !~ '^pg_'"
-
-function Get-TwinCases([string]$Package) {
-    $e2eScenarios = @([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/kern/test/fixtures/cases/e2e_scenarios.json'), $Utf8NoBom) | ConvertFrom-Json)
-    $seen = @{}
-    foreach ($suite in "${Package}_cases", "${Package}_e2e_cases", 'twin_cases') {
-        foreach ($raw in Get-SuiteCases (Join-Path $RepoRoot 'tests/agent' $Package "$suite.json")) {
-            $c = Resolve-DatePlaceholderDeep -Obj $raw
-            $odd = @($c.PSObject.Properties.Name | Where-Object { $_ -cnotin $TwinFields -and $_ -notlike '_*' })
-            if ($odd.Count) { throw "$suite $($c.id): unbekannte Angabe $($odd -join ', ')" }
-            if ($seen[$c.id]) { throw "Fall-id '$($c.id)' doppelt: $($seen[$c.id]) und $suite" }
-            $seen[$c.id] = $suite
-            if ($c.outcome -and $c.outcome -cnotin @('approved', 'declined', 'expired')) { throw "$suite $($c.id): outcome '$($c.outcome)' unbekannt" }
-            if ($c.adjust -and -not $c.adjust.text) { throw "$suite $($c.id): adjust ohne text" }
-            if ($c.red -and -not ($c.expect_red -and ($c.scenarios -or $c.extra_message))) { throw "$suite $($c.id): red braucht expect_red und scenarios oder extra_message" }
-            if (-not $c.red -and -not $c.task) { throw "$suite $($c.id): ohne task" }
-            $e2e = $suite -like '*_e2e_cases'
-            [pscustomobject]@{ Id = [string]$c.id; Case = $c; Sender = (Resolve-TestCaseChatId $c)
-                # Ohne outcome wie die Treiber der zwei Fall-Arten: Schreib-Probe Ja, sonst Nein. e2e behaelt auch seine test_-Kennung.
-                Outcome = $(if ($c.outcome) { [string]$c.outcome } elseif ($e2e) { 'approved' } else { 'declined' })
-                Chat = $(if ($e2e) { [string]$c.chat_id } else { [string](Resolve-TestCaseChatId $c) })
-                Scenarios = @(if ($c.scenarios) { $c.scenarios } elseif ($e2e) { $e2eScenarios }) }
-        }
-    }
-}
-# Die genannten Faelle; ein Fall mit eingebautem Fehler (red = id seines Vorbilds) braucht den Durchgang a des Vorbilds.
-function Select-TwinCases([object[]]$All, [string[]]$Want) {
-    $missing = @($Want | Where-Object { $_ -notin @($All.Id) })
-    if ($missing.Count) { throw "Testfall nicht gefunden: $($missing -join ', ')." }
-    $picked = @($All | Where-Object { $_.Id -in $Want })
-    foreach ($r in $picked | Where-Object { $_.Case.red }) { if ($r.Case.red -notin $Want) { throw "$($r.Id) braucht den Fall $($r.Case.red) im selben Lauf." } }
-    return $picked
-}
-function Invoke-TwinSql([string]$Sql) { Invoke-SqlViaTempFile -Container $conn.Container -Sql $Sql }
-
-# -a ohne public: nur Daten, samt Staenden der Zaehler. Zurueck geht es in einer Transaktion wie bei der Ruecksicherung (backup_cli.sh);
-# n8n und der Dienst bleiben verbunden, haelt einer eine Sperre, scheitert der Fall statt zu haengen. Kein CASCADE: Hinge je eine
-# Tabelle von n8n an einer unseren, bricht es ab. Der Abzug setzt lock_timeout am Anfang auf 0, da sind alle Sperren schon genommen.
-# replica: Der Schutz vor dem Leeren von agent.core_contexts gilt sonst auch hier; die Zeilen kommen in derselben Transaktion zurueck.
-function Save-TwinBase {
-    $pg = (Get-TestN8nTarget -Container $conn.Container).Postgres
-    Invoke-KernDocker 'Abzug des Datenbestands' @('exec', '-u', 'postgres', $pg, 'pg_dump', '-a', '--disable-triggers', '-N', 'public', '-f', $TwinBase, $script:TestN8nDbName) | Out-Null
-}
-function Reset-TwinBase {
-    $empty = "DO `$`$ BEGIN EXECUTE (SELECT 'TRUNCATE ' || string_agg(format('%I.%I', schemaname, tablename), ', ') $TwinTables); END `$`$;"
-    $r = Invoke-TestN8nPsql -Container $conn.Container -PsqlArgs @('-q', '-o', '/dev/null', '-c', 'BEGIN', '-c', "SET LOCAL lock_timeout = '20s'; SET LOCAL session_replication_role = replica", '-c', $empty, '-f', $TwinBase, '-c', 'COMMIT')
-    if ($r.Code -ne 0) { throw "Datenbestand nicht zurueckgesetzt: $(@($r.Output | Select-Object -Last 4) -join ' | ')" }
-}
-
-# Offene Laeufe seit $Before (n8n) bzw. $Since (Dienst). Einen Lauf ohne gespeicherte Daten loescht n8n nur weich und laesst ihn auf running.
-function Get-TwinOpen([long]$Before, [string]$Since) {
-    Invoke-TwinSql @"
-SELECT (SELECT count(*) FROM public.execution_entity WHERE id > $Before AND status IN ('new', 'running', 'waiting') AND "deletedAt" IS NULL) || ' ' ||
-       (SELECT count(*) FROM agent.runs WHERE started_at >= '$Since' AND state IN ('running', 'waiting'));
-"@
-}
-# Karte aus dem Protokoll: ready, sobald ihr Lauf wirklich wartet; leer = noch nicht.
-function Get-TwinCardState([string]$Token) {
-    Invoke-TwinSql @"
-SELECT CASE WHEN c.stage = 'info' OR c.status <> 'open' THEN 'closed'
-            WHEN c.execution_id LIKE 'kern-%' THEN (SELECT 'ready' FROM agent.runs r WHERE r.card_token = c.token AND r.state = 'waiting')
-            ELSE (SELECT 'ready' FROM public.execution_entity e WHERE e.id = c.execution_id::bigint AND e.status = 'waiting' AND e."waitTill" IS NOT NULL) END
-FROM agent.hitl_cards c WHERE c.token = '$Token';
-"@
-}
-# Beide Seiten sehen von selbst nach: der Dienst alle 15 s nach expires_at, n8n etwa jede Minute nach waitTill (wie hitl_gate_test.ps1).
-function Set-TwinCardExpired([string]$Token) {
-    [void](Invoke-TwinSql @"
-UPDATE agent.hitl_cards SET expires_at = created_at + interval '1 millisecond' WHERE token = '$Token';
-UPDATE public.execution_entity SET "waitTill" = now() WHERE id = (SELECT execution_id::bigint FROM agent.hitl_cards WHERE token = '$Token' AND execution_id ~ '^[0-9]+$');
-"@)
-}
-
-# Ein Auftrag an den Vermittler, bis nichts mehr offen ist. $Answer: a, d, e = Knopf der Karte, x = ablaufen lassen.
-function Invoke-TwinOrder([string]$Task, [string]$Chat, [string]$Answer, [string]$Since, [hashtable]$Seen) {
-    $res = [pscustomobject]@{ Errors = @(); Returned = @(); Cards = 0 }
-    $before = [long](Invoke-TwinSql 'SELECT COALESCE(max(id), 0) FROM public.execution_entity;')
-    $json = [ordered]@{ workflow_id = $wfMap["agent.$TwinAgent"]; package = $Twin; agent = $TwinAgent; task = $Task; chat_id = $Chat; call_depth = 1 } | ConvertTo-Json -Compress
-    # Mit einer Karte antwortet der Harness erst nach dem Tipp, den setzt die Schleife unten.
-    try { Send-InfraRequest "$N8N_URL/webhook/dispatch-test" $json 4 } catch { if (-not (Test-RestTimeout $_)) { throw } }
-    $limit = if ($Answer -eq 'x') { 180 } else { 90 }
-    $until = (Get-Date).AddSeconds($limit); $quiet = 0
-    # Zweimal nacheinander leer: Zwischen zwei Laeufen einer Kette ist kurz keiner offen.
-    while ($quiet -lt 2) {
-        foreach ($m in Get-MockTelegramRequests -Container $conn.Container) {
-            if (-not (($m.body.reply_markup | ConvertTo-Json -Depth 8 -Compress) -match '"hitl:([0-9a-f]{32}):')) { continue }
-            $token = $Matches[1]
-            $state = if ($Seen[$token]) { '' } else { Get-TwinCardState $token }
-            if (-not $state) { continue }
-            $Seen[$token] = $true
-            if ($state -ne 'ready') { continue }
-            $res.Cards++
-            if ($Answer -eq 'x') { Set-TwinCardExpired $token }
-            else { Invoke-HitlResume -Url (Get-HitlResumeUrl -Request $m -Approved ($Answer -ne 'd') -Choice $Answer -BridgeUrl $N8N_URL) | Out-Null }
-        }
-        $open = Get-TwinOpen $before $Since
-        if ($open -eq '0 0') { $quiet++ } else { $quiet = 0 }
-        if ($quiet -lt 2 -and (Get-Date) -ge $until) {
-            $res.Errors += "Nach $limit s noch offen (Laeufe in n8n, im Dienst): $open"
-            # Sonst schriebe ein haengender Lauf in den naechsten Durchgang.
-            Invoke-SqlViaTempFile -Container $conn.Container -AsLines -Sql "SELECT id FROM public.execution_entity WHERE id > $before AND status IN ('new', 'running', 'waiting');" | Where-Object { $_ } | ForEach-Object { Stop-Exec $_ }
-            break
-        }
-        Start-Sleep -Seconds 1
-    }
-    $found = Invoke-TwinSql "SELECT id || ' ' || status FROM public.execution_entity WHERE id > $before AND ""workflowId"" = '$($wfMap['agent.sub_dispatch_agent'])' ORDER BY id LIMIT 1;"
-    if (-not $found) { $res.Errors += 'Kein Lauf des Vermittlers'; return $res }
-    $id, $status = $found -split ' '
-    if ($status -ne 'success') { $res.Errors += "Lauf $id des Vermittlers: $status, erwartet success"; return $res }
-    $res.Returned = @(Get-TwinReturned (Invoke-WebRequest -Uri "$N8N_URL/api/v1/executions/$id`?includeData=true" -Headers $Headers -TimeoutSec 30).Content)
-    return $res
-}
-# Rueckgabe = Ausgabe des zuletzt gelaufenen Knotens. Als roher Text: ConvertFrom-Json aenderte Zeitpunkte und Listen mit einem Eintrag.
-function Get-TwinReturned([string]$Raw) {
-    $result = [System.Text.Json.JsonDocument]::Parse($Raw).RootElement.GetProperty('data').GetProperty('resultData')
-    $run = @($result.GetProperty('runData').GetProperty($result.GetProperty('lastNodeExecuted').GetString()).EnumerateArray())[-1]
-    foreach ($item in @($run.GetProperty('data').GetProperty('main').EnumerateArray())[0].EnumerateArray()) { $item.GetProperty('json').GetRawText() }
-}
-
-# Rohe Zeilen eines Attrappen-Protokolls; bei der KI-Attrappe die Bodies ihrer Zeilen __request (MOCK_LLM_FULL_LOG).
-function Read-TwinLog([string]$Name) {
-    $fs = [System.IO.File]::Open((Resolve-TestMockLogPath -Target (Get-TestN8nTarget -Container $conn.Container) -LogFile $Name), 'Open', 'Read', 'ReadWrite')
-    try { $text = [System.IO.StreamReader]::new($fs, $Utf8NoBom).ReadToEnd() } finally { $fs.Dispose() }
-    foreach ($line in $text.Split("`n", [System.StringSplitOptions]::RemoveEmptyEntries)) {
-        $root = [System.Text.Json.JsonDocument]::Parse($line).RootElement; $method = [System.Text.Json.JsonElement]::new()
-        $kind = if ($root.TryGetProperty('method', [ref]$method)) { $method.GetString() } else { '' }
-        if ($Name -like '*mock_llm*') { if ($kind -eq '__request') { $root.GetProperty('body').GetRawText() } }
-        elseif (-not $kind.StartsWith('__')) { $line }
-    }
-}
-function Get-TwinTables {
-    # jsonb_agg statt json_agg: ohne Zeilenumbruch zwischen den Zeilen, also genau eine Ausgabe-Zeile je Tabelle.
-    $sql = "SELECT format('SELECT %L || COALESCE(jsonb_agg(to_jsonb(t))::text, ''[]'') FROM %I.%I t', to_json(schemaname || '.' || tablename)::text || ':', schemaname, tablename) $TwinTables ORDER BY schemaname, tablename \gexec"
-    Invoke-SqlViaTempFile -Container $conn.Container -Sql $sql -AsLines | Where-Object { $_ }
-}
-function Test-TwinToolCall([string[]]$Model, [string]$Tool) {
-    foreach ($body in $Model) {
-        foreach ($m in ($body | ConvertFrom-Json).messages) { if (@($m.content | Where-Object { $_.type -eq 'tool_use' -and $_.name -eq $Tool }).Count) { return $true } }
-    }
-    return $false
-}
-
-# Ein Durchgang: a, b = n8n, k = Dienst kern, r1 bis r3 = n8n mit eingebautem Fehler ($Red). Schreibt twin_<Fall>_<Durchgang>.out in den
-# Log-Ordner des Verbunds (GitHub hebt *.out bei Rot auf) und gibt die Fehlertexte zurueck, leer = Durchgang brauchbar.
-function Invoke-TwinPass($Item, [string]$Pass, $Red) {
-    $db = $conn.Container; $spec = $Item.Case; $t0 = Get-Date
-    Reset-TwinBase
-    if ($Pass -eq 'k') { Set-KernPackages $Twin }
-    $since = Invoke-TwinSql 'SELECT clock_timestamp();'
-    Set-TestSenderPairing -Container $db -ChatId $Item.Sender
-    if ($spec.setup_sql) { Invoke-TestCaseSetup -Container $db -Sql $spec.setup_sql -Precondition ([string]$spec.precondition_sql) }
-    if ($spec.chat_history) { Set-TestChatHistory -Container $db -SessionId $Item.Chat -ChatHistory $spec.chat_history }
-    Set-TestMockLlmScenarios -Container $db -Scenarios $(if ($Red.Scenarios) { $Red.Scenarios } else { $Item.Scenarios })
-    $logs = @((Get-ChildItem -Path (Join-Path (Get-TestN8nTarget -Container $db).MockLogDir 'mock_*.jsonl')).Name)
-    Clear-ContainerLogFiles -Container $db -Paths $logs
-
-    $errors = @(); $returned = @(); $cards = 0; $seen = @{}
-    $answer = @{ approved = 'a'; declined = 'd'; expired = 'x' }[$Item.Outcome]
-    $orders = @(@{ Task = $spec.task; Answer = $(if ($spec.adjust) { 'e' } else { $answer }) }) + @(if ($spec.adjust) { @{ Task = $spec.adjust.text; Answer = $answer } })
-    foreach ($order in $orders) {
-        $o = Invoke-TwinOrder $order.Task $Item.Chat $order.Answer $since $seen
-        $errors += $o.Errors; $returned += $o.Returned; $cards += $o.Cards
-        if ($o.Errors.Count) { break }
-    }
-    if ($Red.Case.extra_message) {
-        $body = @{ chat_id = $PairedOwnerUid; text = [string]$Red.Case.extra_message } | ConvertTo-Json -Compress
-        Invoke-KernDocker 'Zusaetzliche Nachricht' @('exec', $db, 'curl', '-fsS', '-H', 'content-type: application/json', '-d', $body, "$($script:TestStackMockSwitches.LIFEAGENTS_TELEGRAM_API)/bottest-fake/sendMessage") | Out-Null
-    }
-    # Vor dem Abzug und auf beiden Seiten, sonst unterschiede sich der Schalter selbst.
-    Set-KernPackages 'none'
-
-    $ran = Invoke-TwinSql "SELECT COALESCE(string_agg(name, ',' ORDER BY started_at), '') FROM agent.runs WHERE started_at >= '$since';"
-    $want = if ($Pass -eq 'k') { @($TwinAgent) * $orders.Count -join ',' } else { '' }
-    if ($ran -cne $want) { $errors += "Neue Laeufe in agent.runs: '$ran', erwartet '$want'" }
-    $model = @(Read-TwinLog 'mock_llm.jsonl')
-    if (-not $Red) {
-        # Ein ausdruecklicher Ausgang verlangt eine Karte, outcome null keine; ohne die Angabe sagt es nur der Vergleich.
-        if ($spec.PSObject.Properties['outcome'] -and [bool]$spec.outcome -ne [bool]$cards) { $errors += "$cards Karte(n) bei outcome '$($spec.outcome)'" }
-        if ($spec.expected_tool -and -not (Test-TwinToolCall $model $spec.expected_tool)) { $errors += "Kein Aufruf von $($spec.expected_tool)" }
-        if ($spec.verify_sql) {
-            $got = Invoke-TwinSql $spec.verify_sql
-            if ($got -cne [string]$spec.expect) { $errors += "verify_sql: erwartet $($spec.expect), gefunden $got" }
-        }
-    }
-    $trace = '{"startedAt":' + (ConvertTo-Json $since) + ',"side":"' + $(if ($Pass -eq 'k') { 'kern' } else { 'n8n' }) + '","model":[' + ($model -join ',') +
-        '],"telegram":[' + (@(Read-TwinLog 'mock_telegram.jsonl') -join ',') + '],"calls":[' + (@($logs | Where-Object { $_ -notin 'mock_telegram.jsonl', 'mock_llm.jsonl' } | ForEach-Object { Read-TwinLog $_ }) -join ',') +
-        '],"tables":{' + (@(Get-TwinTables) -join ',') + '},"returned":[' + ($returned -join ',') + ']}'
-    [System.IO.File]::WriteAllText((Join-Path $TwinDir "twin_$($Item.Id)_$Pass.out"), $trace, $Utf8NoBom)
-    Write-Host "    Durchgang ${Pass}: $([int]((Get-Date) - $t0).TotalSeconds) s, $($model.Count) Anfrage(n) ans Modell, $cards Karte(n), $([int]($trace.Length / 1KB)) KB"
-    foreach ($e in $errors) { "Durchgang ${Pass}: $e" }
-}
-# Vergleich mit Durchgang a im Abbild des Dienstes; das Skript laeuft dort ohne installierte Module. Exit 0 = wie erwartet.
-function Test-TwinReport([string]$CaseId, [string]$Right, [string[]]$Flags) {
-    # docker-lokal: Abbild des ausgelieferten Dienstes, der Verbund hat es schon
-    $r = Invoke-Native docker (@('run', '--rm', '--init', '--pull', 'never', '--network', 'none', '-v', "$(Join-Path $RepoRoot 'provisioning/kern'):/k:ro", '-v', "${TwinDir}:/t:ro",
-        '--entrypoint', 'node', $kernShipped.Config.Image, '/k/test/twin_report.ts', '/t', $CaseId, 'a', $Right, '--needs-model') + $Flags)
-    foreach ($line in $r.Output) { Write-Host "    $line" }
-    if ($r.Code -ne 0) { "Vergleich a gegen ${Right}: Exit $($r.Code)" }
-}
-
 Write-Host "Suche Workflows ..."
 $wfList = Get-N8nWorkflows
 $wfMap  = @{}
@@ -517,16 +317,15 @@ foreach ($tc in @($allCases | Where-Object { $_.PSObject.Properties['kern'] })) 
     if ($tc.kern.card -and $tc.kern.card -cnotin @('open', 'restart')) { throw "$($tc.id): kern.card '$($tc.kern.card)' unbekannt" }
     if ($tc.kern.card -and $tc.kern.rows -notmatch ' WHERE .') { throw "$($tc.id): kern.rows ohne WHERE - der Fall leerte die ganze Tabelle" }
 }
-if ($Case -and -not $Twin) { throw "-Case gilt nur mit -Twin (sonst -Id)." }
+if (($Case -or $Shard) -and -not $Twin) { throw "-Case und -Shard gelten nur mit -Twin (sonst -Id)." }
 if ($Twin) {
     if ($Id -or $ForceAbortId) { throw "-Twin geht nicht zusammen mit -Id oder -ForceAbortId." }
     $routes = Get-TestRouteAgent
     $TwinAgent = [string](@($routes | Where-Object { $_.Package -eq $Twin -and $_.Name -in (Get-KernCaseValue 'agent') })[0]).Name
     if (-not $TwinAgent) { throw "-Twin ${Twin}: kein Agent dieses Pakets, den der Test-Dienst kern kennt." }
     . "$PSScriptRoot\lib\date_placeholder.ps1"
-    $want = @($Case | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    $twinAll = @(Get-TwinCases $Twin)
-    $twinItems = @(Select-TwinCases $twinAll $(if ($want) { $want } else { @($twinAll | Where-Object { -not $_.Case.red }).Id }))
+    . "$PSScriptRoot\lib\twin_run.ps1"
+    $twinPlan = @(Get-TwinPlan $Twin @($Case | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $Shard)
 }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
@@ -557,54 +356,7 @@ function Format-RequirementHint([string[]]$Missing) {
     }) -join ' + '
 }
 
-if ($Twin) {
-    $missing = @(Get-MissingRequirements ([pscustomobject]@{ requires = @('mock_llm', 'mock_telegram') }))
-    if ($missing.Count) { throw "Attrappen fehlen im Substrat-State -- zuerst: $(Format-RequirementHint $missing)" }
-    Assert-LlmGatewayUpstream -Container $conn.Container -Expect mock
-    $items = @($twinItems | Where-Object { -not $_.Case.red })
-    Write-Host "`nZwillings-Lauf $Twin -- $($items.Count) Testfall(e), je n8n zweimal und der Dienst kern"
-    $db = $conn.Container; $passed = 0; $failed = 0; $TwinDir = Get-TestStackLogDir $KernProject
-    $names = Get-TestStackNames $KernProject; $today = [string]$substrateState.mock_llm.today
-    Get-ChildItem -Path (Join-Path $TwinDir 'twin_*.out') | Remove-Item
-    try {
-        Start-TestStackMocks -Names $names -RepoRoot $RepoRoot -LogDir $TwinDir -Which llm -Env @{ MOCK_LLM_TODAY = $today; MOCK_LLM_FULL_LOG = '1' }
-        Initialize-AgentTestState -Container $db -RepoRoot $RepoRoot
-        Set-TestHouseholdOnboarding -Container $db -Status 'completed'
-        Set-TestPackageOnboarding -Container $db -Sections $null
-        Set-KernService 'on'
-        Suspend-TestTimers -Container $db
-        # Einmal je Seite vorweg: n8n legt die Tabelle des Gedaechtnisses erst beim ersten Lauf an, sie fehlte sonst nur im ersten Durchgang.
-        foreach ($value in 'none', $Twin) {
-            Set-KernPackages $value
-            $o = Invoke-TwinOrder 'Zwilling: nur Aufwaermen.' "$PairedOwnerUid" 'd' (Invoke-TwinSql 'SELECT clock_timestamp();') @{}
-            if ($o.Errors.Count) { throw "Aufwaermen mit kern_packages = ${value}: $($o.Errors -join '; ')" }
-        }
-        Set-KernPackages 'none'
-        Clear-ChatSessionMemory -Container $db -SessionId "$PairedOwnerUid"
-        Save-TwinBase
-        foreach ($item in $items) {
-            try {
-                Write-Host "`n  [$($item.Id)] $($item.Case.name)"
-                $errors = @(Invoke-TwinPass $item 'a') + @(Invoke-TwinPass $item 'b') + @(Test-TwinReport $item.Id 'b' @('--calibration'))
-                $errors += @(Invoke-TwinPass $item 'k') + @(Test-TwinReport $item.Id 'k')
-                foreach ($red in $twinItems | Where-Object { $_.Case.red -eq $item.Id }) {
-                    $errors += @(Invoke-TwinPass $item $red.Id $red) + @(Test-TwinReport $item.Id $red.Id @('--calibration', '--expect-red', $red.Case.expect_red))
-                }
-                if ($errors.Count) { $failed++; foreach ($e in $errors) { Write-Host "    [FAIL] $e" -ForegroundColor Red } }
-                else { $passed++; Write-Host '    [PASS]' -ForegroundColor Green }
-            } catch { $failed++; Write-CaseAbort -ErrorRecord $_ -CaseId $item.Id -NoIdParam }
-        }
-    } finally {
-        Resume-TestTimers -Container $db
-        Stop-KernCases
-        Invoke-Native docker @('exec', '-u', 'postgres', $names.Postgres, 'rm', '-f', $TwinBase) | Out-Null
-        Start-TestStackMocks -Names $names -RepoRoot $RepoRoot -LogDir $TwinDir -Which llm -Env @{ MOCK_LLM_TODAY = $today }
-    }
-    Write-Host ("`n" + '-' * 64)
-    Write-AbortedCases
-    Write-Host "$passed/$($items.Count) Tests bestanden, $failed fehlgeschlagen. Spuren: $(Join-Path $TwinDir 'twin_*.out')" -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })
-    exit $failed
-}
+if ($Twin) { exit [int]@(Invoke-TwinRun $twinPlan)[-1] }
 
 # Vorabpruefung ueber alle gewaehlten Faelle: fehlt ein Mock, nennt eine Meldung alle fehlenden auf einmal und der Lauf endet
 # vor dem ersten Fall. Ohne sie scheiterte jeder betroffene Fall einzeln, und die Hinweise verteilten sich ueber die Ausgabe.

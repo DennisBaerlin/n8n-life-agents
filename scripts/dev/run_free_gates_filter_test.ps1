@@ -143,4 +143,31 @@ if ($riParts.Count -ge 2 -and $riIds.Count -gt 0) {
     Assert-That ($union.Count -eq $riIds.Count -and (@($union | Sort-Object -Unique).Count -eq $union.Count) -and (($union -join ',') -eq ($riIds -join ','))) "real_ingress: die $n Teile zusammen = jede der $($riIds.Count) Fall-Ids genau einmal, in Reihenfolge"
     Assert-That (-not @($byPart | Where-Object { $_.Count -eq 0 }).Count) 'real_ingress: kein Teil ist leer (sonst ein Job ohne Fall)'
 }
+
+# Dasselbe fuer twin_<Paket>_<k>, mit der Aufteilung des Treibers selbst (Get-TwinPlan): jeder Fall ausser skip genau einmal, kein leerer Teil
+# und keiner geschaetzt laenger als sein Min. Kommen Faelle dazu, wird das rot, bevor ein Teil zu lang wird.
+. (Join-Path $repo 'scripts\lib\date_placeholder.ps1')
+. (Join-Path $repo 'scripts\lib\twin_run.ps1')
+$RepoRoot = $repo; $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+$infraText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\infra_test.ps1'))
+Assert-That ($infraText.Contains('$twinPlan = @(Get-TwinPlan $Twin ') -and $infraText.Contains('Invoke-TwinRun $twinPlan')) 'infra_test.ps1 -Twin faehrt den Plan aus Get-TwinPlan (Grundlage der Pruefungen hier)'
+$mins = @{}
+foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($gates), '(?m)^\s*(twin_[a-z]+_\d+)\s*= @\{ Min = ([\d.]+)')) { $mins[$m.Groups[1].Value] = [double]::Parse($m.Groups[2].Value, [cultureinfo]::InvariantCulture) }
+$twins = @($all | Where-Object { $_ -match '^twin_[a-z]+_[0-9]+$' } | Group-Object { $_ -replace '^twin_|_[0-9]+$' })
+Assert-That ($twins.Count -ge 1) "Zwillings-Lauf: Suiten fuer $($twins.Name -join ', ')"
+foreach ($twin in $twins) {
+    $pkg = $twin.Name; $dir = Join-Path $repo 'tests' 'agent' $pkg
+    $files = @("${pkg}_cases", "${pkg}_e2e_cases", 'twin_cases' | ForEach-Object { Get-SuiteCases (Join-Path $dir "$_.json") })
+    $skip = @(([System.IO.File]::ReadAllText((Join-Path $dir 'twin_cases.json')) | ConvertFrom-Json)[0].skip.PSObject.Properties.Name)
+    $expected = @($files | Where-Object { -not $_.red -and $_.id -cnotin $skip } | ForEach-Object { [string]$_.id })
+    $reds = @($files | Where-Object { $_.red } | ForEach-Object { [string]$_.id })
+    $seen = @(); $seenReds = @()
+    foreach ($k in 1..$twin.Count) {
+        $part = @(try { Get-TwinPlan $pkg @() "$k/$($twin.Count)" } catch { Write-Host "    $($_.Exception.Message)" })
+        $seen += @($part.Test.Id); $seenReds += @($part.Reds.Id | Where-Object { $_ }); $sec = ($part | Measure-Object Seconds -Sum).Sum
+        Assert-That ($part.Count -and $sec / 60 -le $mins["twin_${pkg}_$k"]) "twin_${pkg}_${k}: $($part.Count) Faelle, geschaetzt $sec s, Min $($mins["twin_${pkg}_$k"])"
+    }
+    Assert-That ($expected.Count -gt 0 -and $seen.Count -eq $expected.Count -and -not (Compare-Object $seen $expected)) "twin_${pkg}: die $($twin.Count) Teile zusammen = jeder der $($expected.Count) Faelle ausser skip ($($skip -join ', ')) genau einmal"
+    Assert-That ($reds.Count -gt 0 -and $seenReds.Count -eq $reds.Count -and -not (Compare-Object $seenReds $reds)) "twin_${pkg}: jeder eingebaute Fehler laeuft genau einmal mit ($($reds -join ', '))"
+}
 exit $failed

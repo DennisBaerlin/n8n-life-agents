@@ -118,8 +118,8 @@
 #       ohne Sammel-Zugriff, Eingaben im Befehl, ungepinnte Actions oder Artefakte. Selbst-Asserts.
 #   (43) LISTEN IM CHAT: chat_lists-Eintraege gueltig, Handler im eigenen Schema, Keys eindeutig (scripts/lib/contract_lint_chat_lists.ps1).
 #   (44) KNOPF-AUSGANG: kein Knopf-Handler ersetzt den Text der getippten Nachricht (edit.text), Gegenprobe (scripts/lib/contract_lint_button_exit.ps1).
-#   (45) PROMPT-ARTEN: prompt_kinds-Eintraege gueltig, answer_fn im eigenen Schema mit R__-Datei, on_reply resend|supersede, Art eindeutig (scripts/lib/contract_lint_prompt_kinds.ps1).
-#   (46) WECHSELKURS-ANBIETER: rate_providers-Block gueltig, rate_fn im eigenen Schema mit R__-Datei (scripts/lib/contract_lint_rate_providers.ps1).
+#   (45) PROMPT-ARTEN: prompt_kinds-Eintraege gueltig, answer_fn im eigenen Schema mit R__-Datei, on_reply resend|supersede, Art eindeutig (scripts/lib/contract_lint_manifest_fn.ps1).
+#   (46) WECHSELKURS-ANBIETER: rate_providers-Block gueltig, rate_fn im eigenen Schema mit R__-Datei (scripts/lib/contract_lint_manifest_fn.ps1).
 #   (47) VERTRAUENSGRENZE-SCHLUESSEL (Fortsetzung von (4)): kein $fromAI-Schluessel package/p_package/*_slug/*_person_id; (48) kein reset_*-Werkzeug; (49) kein docker prune und kein --all/-a beim Loeschen in scripts/ (Fortsetzung von (32)); alle in scripts/lib/contract_lint_gate.ps1.
 #
 # Gerichtete Checks (Payload SUBSET-OF fn-Reads), bewusst keine Gleichheit: fns lesen auch
@@ -2220,8 +2220,7 @@ foreach ($fn in $appHeadExcept) {
 }
 . (Join-Path $RepoRoot 'scripts\lib\contract_lint_chat_lists.ps1')   # (43) Listen im Chat
 . (Join-Path $RepoRoot 'scripts\lib\contract_lint_button_exit.ps1')   # (44) Knopf-Ausgang
-. (Join-Path $RepoRoot 'scripts\lib\contract_lint_prompt_kinds.ps1')  # (45) Prompt-Arten
-. (Join-Path $RepoRoot 'scripts\lib\contract_lint_rate_providers.ps1')  # (46) Wechselkurs-Anbieter
+. (Join-Path $RepoRoot 'scripts\lib\contract_lint_manifest_fn.ps1')  # (45) Prompt-Arten, (46) Wechselkurs-Anbieter
 $saHead = "--   Abschnitt x.app.s.section_a: Frage: Was?`nSELECT jsonb_build_object('title', core.fn_ui_tpl('x.app.s.section_a'), 'title', core.fn_ui_tpl('x.app.s.title'))"
 foreach ($sa in @(@{ t = $saHead; want = 0 },
                   @{ t = $saHead + "`n, 'title', core.fn_ui_tpl('x.app.s.section_b')"; want = 1 },

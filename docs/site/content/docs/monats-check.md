@@ -6,7 +6,7 @@ Der Monats-Check hält deine Kontostände und regelmäßigen Zahlungen aktuell, 
 
 ## So läuft es ab
 
-1. **Erinnerung.** Am 3. des Monats meldet sich dein Assistent mit einem Bild: Es listet die Konten, deren Auszug fehlt (z. B. Erlenkasse Giro und Buchenbank Tagesgeld), jeweils mit dem, was du schicken sollst (z. B. „Kontoauszug für Oktober 2026“). Darunter bittet er dich, es hier im Chat zu schicken. Der Knopf **Als Text zeigen** bringt dieselbe Erinnerung als Text mit der Schritt-für-Schritt-Anleitung. Fehlt am 17. noch ein Konto, erinnert er nur noch an dieses.
+1. **Erinnerung.** Am 3. des Monats erinnert dich dein Assistent. Wartet an dem Tag noch etwas anderes auf dich, steht die Erinnerung in der [Nachricht am Morgen](chatten-bestaetigen.html), und du tippst auf den Knopf zu den Auszügen. Dann kommt ein Bild: Es listet die Konten, deren Auszug fehlt (z. B. Erlenkasse Giro und Buchenbank Tagesgeld), jeweils mit dem, was du schicken sollst (z. B. „Kontoauszug für Oktober 2026“). Darunter bittet er dich, es hier im Chat zu schicken. Der Knopf **Als Text zeigen** bringt dieselbe Erinnerung als Text mit der Schritt-für-Schritt-Anleitung. Fehlt am 17. noch ein Konto, erinnert er nur noch an dieses.
 2. **Auszug schicken.** Im Online-Banking das Postfach bzw. die Dokumente öffnen, den Kontoauszug des letzten Monats als PDF herunterladen und an den Bot schicken. Bietet deine Bank keinen PDF-Auszug an, schickst du stattdessen die Umsatz-Datei aus der Banking-App (siehe [CSV-Export statt Kontoauszug](#csv-export-statt-kontoauszug-trade-republic-n26-bitvavo)). Eine Datei je Konto; die nächste erst, wenn du die Karte bestätigt hast.
 3. **Eine kurze Karte prüfen.** Der Bot fragt zum Beispiel: „Girokonto auf den neuesten Stand bringen?“ Auf dem Bild steht nur das Wichtigste:
    - der neue Kontostand;
@@ -38,7 +38,7 @@ Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt e
 
 **Der Betrag hat sich geändert, und den Absender kennt er noch nicht:** Dann erkennt der Bot die Zahlung am Namen im Buchungstext und am Termin, wenn der Betrag höchstens 30 % vom geplanten abweicht und der Tag passt (5 Tage vor bis 10 Tage nach dem Termin). Beispiel: Geplant sind 40 € für den Turnverein am 10., abgebucht werden am 12. „Turnverein Muster“ 47 €. Die Karte sagt dir, woran er die Zahlung erkannt hat. Passen mehrere Zeilen oder mehrere geplante Zahlungen, rät er nicht. Stimmt es nicht, tippe auf „Anpassen“.
 
-**Der neue Betrag für die Zukunft:** Kommt eine Einnahme, die sonst immer gleich war, mit einem neuen Betrag, bietet der Bot dir nach dem Buchen an, künftig damit zu planen. Wird eine Ausgabe spürbar teurer, fragt er dich an einem der nächsten Tage. Kommt derselbe neue Betrag zum zweiten Mal, passt der Monats-Check den Plan selbst an, und das steht auf der Karte. Hast du selbst einen neuen Betrag geplant und die Bank nimmt beim ersten Mal noch den alten, bleibt dein Plan stehen; die Karte nennt den Unterschied.
+**Der neue Betrag für die Zukunft:** Kommt eine Einnahme, die sonst immer gleich war, mit einem neuen Betrag, bietet der Bot dir nach dem Buchen an, künftig damit zu planen. Wird eine Ausgabe spürbar teurer, fragt er dich an einem der nächsten Tage in der Nachricht am Morgen. Kommt derselbe neue Betrag zum zweiten Mal, passt der Monats-Check den Plan selbst an, und das steht auf der Karte. Hast du selbst einen neuen Betrag geplant und die Bank nimmt beim ersten Mal noch den alten, bleibt dein Plan stehen; die Karte nennt den Unterschied.
 
 ## Mehrere Zahlungen auf einmal
 

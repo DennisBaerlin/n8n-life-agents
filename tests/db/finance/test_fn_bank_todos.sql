@@ -21,6 +21,7 @@ CREATE FUNCTION pg_temp.claimed(r jsonb, p_recipient text, p_id int) RETURNS boo
     SELECT EXISTS (SELECT 1 FROM jsonb_array_elements(r) m, jsonb_array_elements(m->'groups') g, jsonb_array_elements(g->'items') i
                     WHERE m->>'recipient' = p_recipient AND (i->>'id')::int = p_id);
 $$;
+\ir ../../util/util_bank_todo_morning.sql
 CREATE FUNCTION pg_temp.tx(p_rp int) RETURNS int LANGUAGE sql AS $$
     INSERT INTO finance.transactions (account_id, amount, transaction_date, category, recurring_payment_id, recurring_due_date, group_id)
     SELECT account_id, -100, core.fn_today(), 'transfer', id, core.fn_today(), gen_random_uuid() FROM finance.recurring_payments WHERE id = p_rp
@@ -196,28 +197,28 @@ BEGIN
   v_rp := pg_temp.mk('c1', v_a, v_b);
   PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_setup'); v_id := pg_temp.tid(v_rp);
   -- juenger als 20 Stunden
-  r := finance.fn_bank_todo_claim();
+  r := pg_temp.morning();
   IF pg_temp.claimed(r, 'owner', v_id) THEN RAISE EXCEPTION 'FAIL [Runde 0 erst ab 20h]'; END IF;
   PERFORM pg_temp.age_todo(v_rp, NULL, 21);
-  r := finance.fn_bank_todo_claim();
+  r := pg_temp.morning();
   IF NOT pg_temp.claimed(r, 'owner', v_id) THEN RAISE EXCEPTION 'FAIL [Runde 0]: %', r; END IF;
   IF (SELECT first_sent_at FROM finance.bank_todos WHERE id = v_id) IS NULL THEN RAISE EXCEPTION 'FAIL [first_sent]'; END IF;
-  r := finance.fn_bank_todo_claim();
+  r := pg_temp.morning();
   IF pg_temp.claimed(r, 'owner', v_id) THEN RAISE EXCEPTION 'FAIL [genau einmal]'; END IF;
 
   -- Runden 7 und 21, beide faellig -> nur die spaetere
   PERFORM pg_temp.age_todo(v_rp, 8);
-  r := finance.fn_bank_todo_claim();
-  IF NOT pg_temp.claimed(r, 'owner', v_id) OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->0->'groups') x WHERE (x->>'nudge')::boolean) THEN RAISE EXCEPTION 'FAIL [Runde 1]: %', r; END IF;
+  r := pg_temp.morning();
+  IF NOT pg_temp.claimed(r, 'owner', v_id) OR NOT r->0->'latches' @> jsonb_build_array(jsonb_build_object('key', v_id || ':r1:owner')) THEN RAISE EXCEPTION 'FAIL [Runde 1]: %', r; END IF;
   PERFORM pg_temp.age_todo(v_rp, 22);
-  r := finance.fn_bank_todo_claim();
+  r := pg_temp.morning();
   IF NOT pg_temp.claimed(r, 'owner', v_id) THEN RAISE EXCEPTION 'FAIL [Runde 2]'; END IF;
-  r := finance.fn_bank_todo_claim();
+  r := pg_temp.morning();
   IF pg_temp.claimed(r, 'owner', v_id) THEN RAISE EXCEPTION 'FAIL [danach nicht mehr]'; END IF;
 
   v_rp2 := pg_temp.mk('c2', v_a, v_b);
   PERFORM finance.fn_bank_note_recorded(v_rp2, 'bank_setup'); PERFORM pg_temp.age_todo(v_rp2, 30);
-  r := finance.fn_bank_todo_claim();
+  r := pg_temp.morning();
   IF (SELECT count(*) FROM core.notification_state WHERE source = 'finance:bank_todo' AND key LIKE pg_temp.tid(v_rp2) || ':r%') <> 1
      OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'finance:bank_todo' AND key = pg_temp.tid(v_rp2) || ':r2:owner') THEN
     RAISE EXCEPTION 'FAIL [beide faellig -> nur spaetere]'; END IF;
@@ -225,7 +226,7 @@ BEGIN
   -- frueher als 7 Tage vor dem ersten Termin nie
   v_rp3 := pg_temp.mk('c3', v_a, v_b, core.fn_today() + 60);
   PERFORM finance.fn_bank_note_recorded(v_rp3, 'bank_setup'); PERFORM pg_temp.age_todo(v_rp3, 9);
-  r := finance.fn_bank_todo_claim();
+  r := pg_temp.morning();
   IF pg_temp.claimed(r, 'owner', pg_temp.tid(v_rp3)) THEN RAISE EXCEPTION 'FAIL [Sperre 7 Tage vor Termin]'; END IF;
 
   -- Mitglied bekommt eigene, Kind nie, abgeschaltet behaelt die Nachricht
@@ -235,11 +236,11 @@ BEGIN
   v_rp2 := pg_temp.mk('k1', v_kid, v_b);
   PERFORM finance.fn_bank_note_recorded(v_rp2, 'bank_setup'); PERFORM pg_temp.age_todo(v_rp2, NULL);
   UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'remind_bank_todo';
-  r := finance.fn_bank_todo_claim();
+  r := pg_temp.morning();
   IF pg_temp.claimed(r, 'owner', v_id) OR NOT pg_temp.claimed(r, '__bt_p__', v_id) THEN RAISE EXCEPTION 'FAIL [Owner aus, Mitglied kommt]: %', r; END IF;
   IF jsonb_path_exists(r, '$[*] ? (@.recipient == "__bt_k__")') THEN RAISE EXCEPTION 'FAIL [Kind nie Empfaenger]'; END IF;
   UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'remind_bank_todo';
-  r := finance.fn_bank_todo_claim();
+  r := pg_temp.morning();
   IF NOT pg_temp.claimed(r, 'owner', v_id) THEN RAISE EXCEPTION 'FAIL [abgeschalteter Empfaenger behaelt]: %', r; END IF;
 
   -- Gruppierung ohne Banknamen getrennt; Rechte in groups
@@ -262,22 +263,16 @@ BEGIN
   -- Chat-Punkt nicht in handoff
   v_rp := pg_temp.mk('h1', v_a, v_b);
   PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_setup'); PERFORM pg_temp.age_todo(v_rp, NULL); v_id := pg_temp.tid(v_rp);
-  r := finance.fn_bank_todo_claim(core.fn_today(), 'handoff');
+  r := pg_temp.handoff();
   IF pg_temp.claimed(r, 'owner', v_id) THEN RAISE EXCEPTION 'FAIL [handoff ohne Chat-Punkte]'; END IF;
 
   -- Punkt mit gleichem Stempel wie die Aufgabe: Merker mit Frist und latches
   INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, closed_at)
     VALUES ('finance', 'finance', '__bt_o__', 's', 'recurring_transfer', 't', 'done', v_stamp, v_stamp);
   UPDATE finance.bank_todos SET created_at = v_stamp WHERE id = v_id;
-  r := finance.fn_bank_todo_claim(core.fn_today(), 'handoff');
+  r := pg_temp.handoff();
   IF NOT pg_temp.claimed(r, 'owner', v_id) OR jsonb_array_length(r->0->'latches') <> 1 THEN RAISE EXCEPTION 'FAIL [handoff latches]: %', r; END IF;
   IF (SELECT expires_at FROM core.notification_state WHERE source = 'finance:bank_todo' AND key = v_id || ':r0:owner') IS NULL THEN RAISE EXCEPTION 'FAIL [handoff Frist]'; END IF;
-
-  -- cron ohne Frist
-  v_rp2 := pg_temp.mk('h2', v_a, v_b);
-  PERFORM finance.fn_bank_note_recorded(v_rp2, 'bank_setup'); PERFORM pg_temp.age_todo(v_rp2, NULL);
-  PERFORM finance.fn_bank_todo_claim();
-  IF (SELECT expires_at FROM core.notification_state WHERE source = 'finance:bank_todo' AND key = pg_temp.tid(v_rp2) || ':r0:owner') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [cron ohne Frist]'; END IF;
 
   -- Backfill
   DELETE FROM finance.bank_todos; DELETE FROM core.notification_state WHERE source = 'finance:bank_todo';
@@ -290,26 +285,6 @@ BEGIN
   v_n := (SELECT count(*) FROM finance.bank_todos);
   PERFORM finance.fn_bank_todo_backfill();
   IF (SELECT count(*) FROM finance.bank_todos) <> v_n THEN RAISE EXCEPTION 'FAIL [zweiter Lauf]'; END IF;
-  -- Budget: nur im Cron
-  DELETE FROM finance.bank_todos; DELETE FROM core.notification_state WHERE source = 'finance:bank_todo';
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
-  v_rp := pg_temp.mk('bu', v_a, v_b);
-  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_setup'); PERFORM pg_temp.age_todo(v_rp, NULL); v_id := pg_temp.tid(v_rp);
-  PERFORM core.fn_proactive_claim(NULL, 'x1', 'normal'); PERFORM core.fn_proactive_claim(NULL, 'x2', 'normal');
-  r := finance.fn_bank_todo_claim();
-  IF pg_temp.claimed(r, 'owner', v_id) OR core.fn_notify_told('finance:bank_todo', v_id || ':r0:owner')
-     OR (SELECT first_sent_at FROM finance.bank_todos WHERE id = v_id) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [Budget voll]: %', r; END IF;
-  UPDATE core.proactive_budget SET day = day - 1;
-  r := finance.fn_bank_todo_claim();
-  IF NOT pg_temp.claimed(r, 'owner', v_id) THEN RAISE EXCEPTION 'FAIL [Budget Folgetag]: %', r; END IF;
-  -- handoff: volles Budget bremst nicht
-  DELETE FROM core.notification_state WHERE source = 'finance:bank_todo';
-  UPDATE finance.bank_todos SET created_at = v_stamp, first_sent_at = NULL WHERE id = v_id;
-  DELETE FROM core.proactive_budget;
-  PERFORM core.fn_proactive_claim(NULL, 'x1', 'normal'); PERFORM core.fn_proactive_claim(NULL, 'x2', 'normal');
-  r := finance.fn_bank_todo_claim(core.fn_today(), 'handoff');
-  IF NOT pg_temp.claimed(r, 'owner', v_id) THEN RAISE EXCEPTION 'FAIL [Budget handoff]: %', r; END IF;
-
   RAISE NOTICE 'PASS handoff + Backfill';
 END $$;
 ROLLBACK;

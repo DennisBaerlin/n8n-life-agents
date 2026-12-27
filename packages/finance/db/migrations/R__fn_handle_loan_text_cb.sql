@@ -1,8 +1,8 @@
 -- ============================================================
 -- finance.fn_handle_loan_text_cb(p) (CALLBACK HANDLER) — Registry-Handler des Callback-Prefix 'loan' (owner-only)
 --   Knopf „Als Text zeigen“ unter dem Bild „Kredit bald abbezahlt“ (loan:text:<loan_id>, gesetzt von
---   agent.finance.cron_remind_loan_end). Holt den Wortlaut frisch aus finance.fn_loan_runoff_message (eine Adresse fuer
---   Cron-Text und Knopf; Zahlen zum Zeitpunkt des Tipps) in der Sprache des Tippenden und gibt ihn als result.reply
+--   finance.fn_loan_runoff_picture). Holt den Wortlaut frisch aus finance.fn_loan_runoff_message (eine Adresse fuer
+--   Morgen-Nachricht und Knopf; Zahlen zum Zeitpunkt des Tipps) in der Sprache des Tippenden und gibt ihn als result.reply
 --   {text, buttons} -> der Orchestrator sendet ihn als neue Nachricht (core.sub_send_messages), ohne Modell.
 --   p: { data:'loan:text:<loan_id>' (Pflicht), chat_id (from.id, Sprache), chat_type (Pflicht) }.
 --   Rueckgabe: {ok:true, toast, reply:{text, buttons}} | {ok:false, reason: not_private_chat|gone, toast}.

@@ -13,7 +13,7 @@
 --     subjects? [Text] (dieselbe Sache als Banner eines Bildschirms, core.fn_app_nav zeigt sie dann nur einmal),
 --     prompt_id (die Frage kommt per Tipp neu) oder keine (dann liefert der Tipp eine Nachricht)}.
 --     Texte sind immer Verweise (core.fn_ui_tpl), nie fertig gerendert.
---   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons} (oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
+--   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons, picture?, note?} (Form von core.sub_send_messages; oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
 --     ohne p_key baut keine Quelle ihn (die Liste laeuft bei jedem Oeffnen der App).
 --   p_news: Schluessel von Sachen, die nur die Morgen-Nachricht nennt (core.fn_morning_claim), weil sie nicht warten: Neuigkeiten der Pakete,
 --     setup:<paket>:<abschnitt> (weiter einrichten) und plan:<domain> (angefangener Plan). App und „Was ist offen?“ fragen ohne p_news.

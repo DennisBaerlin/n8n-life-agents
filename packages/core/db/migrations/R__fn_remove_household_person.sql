@@ -121,6 +121,9 @@ BEGIN
     -- Tagesgruss-Latch der Person (agent.fn_claim_persona_frame, key '<pid>:<datum>'; split_part statt LIKE: '_' im Slug)
     DELETE FROM core.notification_state
     WHERE source = 'persona_greet' AND split_part(key, ':', 1) = v_pid;
+    -- Tages- und Sachen-Merker der Morgen-Nachricht (core.fn_morning_claim, key '<pid>:<tag>[:…]')
+    DELETE FROM core.notification_state
+    WHERE source = 'morning' AND split_part(key, ':', 1) = v_pid;
     DELETE FROM agent.advisor_accepted_alerts WHERE person_id = v_pid;
 
     RETURN jsonb_build_object('ok', true, 'person_id', v_pid, 'removed', true, 'removed_from_contexts', v_ctx);

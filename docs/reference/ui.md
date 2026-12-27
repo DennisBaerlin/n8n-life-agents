@@ -31,7 +31,7 @@ Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku
 23. **Unter einer Antwort steht nur, was zur Frage gehört. Alles andere wartet auf seinen festen Zeitpunkt.** Das gilt für jede Nachricht, die der Nutzer nicht angestoßen hat, auch für jede neue. Jede hat genau eine Klasse:
     - **Dringend, sofort:** Jemand wartet gerade, der Bot steht still, oder der Nutzer hat den Alarm selbst bestellt. Eigene Nachricht, außerhalb des Erinnerungs-Fensters ohne Ton.
     - **Dringend, heute:** Sonst verstreicht eine Frist, oder Geld oder Daten sind in Gefahr. Eigene Nachricht zu Beginn des Erinnerungs-Fensters, auch in der Pause.
-    - **Standard:** alles, was einen Tag warten kann. Eine Zeile in der gemeinsamen Morgen-Nachricht, nie eine eigene. Bis es die Morgen-Nachricht gibt (nächster Schritt, noch nicht gebaut), kommt sie einzeln im Erinnerungs-Fenster.
+    - **Standard:** alles, was einen Tag warten kann. Eine Zeile in der gemeinsamen Morgen-Nachricht, nie eine eigene. Ist es die einzige Sache des Tages, kommt sie direkt. Noch nicht umgestellt und bis dahin einzeln im Erinnerungs-Fenster: Zinsen, fehlende Kurse, Stellen, Merk-Vorschläge, Plan-Hinweise, Vorsorge, Störungen.
     - **Leise:** Es schadet nicht, wenn sie niemand liest. Ohne Ton.
     - **Im Gespräch:** der nächste Schritt eines Ablaufs, den der Nutzer gerade durchgeht, und der Vorschlag auf einen Gruß (`next_step`). Nur dort, sonst Standard.
     - Eine offene Frage bleibt oben tippbar und steht am nächsten Morgen einmal in der Morgen-Nachricht, bei Plänen dazu das Nachfassen (`core.fn_nudge_stage`), dann ist Ruhe. Schon Bestätigtes wird nur erneut gefragt, wenn eine Frist zum Nachprüfen abgelaufen ist oder die Lage sich geändert hat.

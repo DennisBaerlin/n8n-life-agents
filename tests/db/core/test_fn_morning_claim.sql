@@ -40,6 +40,8 @@ CREATE FUNCTION zz_mor.fn_open_items(p jsonb) RETURNS jsonb LANGUAGE sql STABLE 
          || CASE WHEN news THEN '{"news": true}'::jsonb ELSE '{}'::jsonb END
          || CASE WHEN key = p->>'reply_for' THEN jsonb_build_object('reply', CASE WHEN many
                 THEN '[{"text":"eins","buttons":[]},{"text":"zwei","buttons":[]}]'::jsonb
+                WHEN key LIKE 'aus%' THEN jsonb_build_object('text', 'Antwort ' || key, 'picture', '{"template": "list"}'::jsonb,
+                       'buttons', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', 'Aus', 'data', CASE key WHEN 'aus_alle' THEN 'cron_off:x' ELSE 'rem:off:x' END))))
                 ELSE jsonb_build_object('text', 'Antwort ' || key, 'buttons', '[]'::jsonb) END) ELSE '{}'::jsonb END ORDER BY ord), '[]'::jsonb)
     FROM zz_mor.src WHERE person_id = p->>'person_id' AND shown AND (NOT news OR p->'news' ? key);
 $f$;
@@ -47,6 +49,7 @@ CREATE FUNCTION zz_mor.fn_morning_due(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS
 DECLARE r record; v jsonb := '[]';
 BEGIN
   FOR r IN SELECT * FROM zz_mor.src WHERE person_id = p->>'person_id' AND due ORDER BY ord LOOP
+    IF r.key = 'wirft' THEN RAISE EXCEPTION 'kaputt'; END IF;
     IF core.fn_should_notify('zz_mor', r.person_id || ':' || r.key, interval '30 minutes') THEN
       v := v || jsonb_build_array(jsonb_build_object('key', r.key, 'latches', jsonb_build_array(jsonb_build_object('source', 'zz_mor', 'key', r.person_id || ':' || r.key))));
     END IF;
@@ -83,6 +86,13 @@ BEGIN
   PERFORM pg_temp.done(r->0, true);
   INSERT INTO zz_mor.src (person_id, key) VALUES ('owner', 'spaeter');
   IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [2 zweite Nachricht am Tag]'; END IF;
+
+  -- [2b] traegt sie selbst einen Abschalt-Knopf (Haushalt oder Person), entfaellt die Fusszeile; das Bild geht mit
+  FOR m IN SELECT to_jsonb(k) FROM unnest(ARRAY['aus_alle', 'aus_ich']) k LOOP
+    PERFORM pg_temp.fresh(m #>> '{}');
+    r := pg_temp.claim();
+    IF r->0->'message'->>'text' IS DISTINCT FROM 'Antwort ' || (m #>> '{}') OR r->0->'message'->'picture'->>'template' IS DISTINCT FROM 'list' THEN RAISE EXCEPTION 'FAIL [2b]: %', r; END IF;
+  END LOOP;
 
   -- [3] zwei Sachen: gemeinsame Nachricht, Knoepfe open:m:, Fusszeile; Dringendes und nicht Faelliges fehlt
   PERFORM pg_temp.fresh('a', 'b', 'nicht_dran');
@@ -160,6 +170,13 @@ BEGIN
   r := pg_temp.claim();
   IF jsonb_array_length(r) IS DISTINCT FROM 2 OR r->0->'message'->>'text' NOT LIKE 'M2%N-a%N-b%FUSS' OR r->1->>'chat_id' IS DISTINCT FROM '222'
      OR r->1->'message'->>'text' NOT LIKE 'M2-en%N-p1%N-p2%FOOT' THEN RAISE EXCEPTION 'FAIL [11]: %', r; END IF;
+
+  -- [12] eine Quelle wirft: die uebrigen Sachen gehen raus, die Stoerung steht nur im ersten Lauf des Tages (sonst Alarm alle 15 Minuten)
+  PERFORM pg_temp.fresh('');
+  INSERT INTO zz_mor.src (person_id, key) VALUES ('owner', 'wirft'), ('partner', 'p1');
+  r := core.fn_morning_claim('{}'::jsonb);
+  IF jsonb_array_length(r->'items') IS DISTINCT FROM 1 OR r->'errors' IS DISTINCT FROM '["zz_mor.fn_morning_due: kaputt"]'::jsonb THEN RAISE EXCEPTION 'FAIL [12]: %', r; END IF;
+  IF core.fn_morning_claim('{}'::jsonb)->'errors' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [12 zweiter Lauf]'; END IF;
   RAISE NOTICE 'PASS test_fn_morning_claim';
 END $$;
 ROLLBACK;

@@ -1,6 +1,6 @@
 -- ============================================================
 -- finance.fn_loan_end_due (READ, STABLE) -- laeuft dieser Kredit gerade im Meldefenster aus?
---   Die eine Faelligkeits-Regel fuer die Kredit-Ende-Nachricht (fn_loan_end_claim) und den Berater-Knopf
+--   Die eine Faelligkeits-Regel fuer die Kredit-Ende-Nachricht (fn_loan_end_morning) und den Berater-Knopf
 --   (fn_advisor_ask_data: ein alter Knopf bekommt nur dann Daten, wenn der Kredit noch auslaeuft).
 --   Faellig: Kredit aktiv, Kreditnehmer kein Kind (Kinder-Kredite fuehren die Eltern, die Nachricht ginge an den Owner),
 --   Ende-Typ (fn_loan_runoff) full oder final ohne may_refinance (kann Anschlussfinanzierung sein -> lieber keine
@@ -8,7 +8,7 @@
 --   eine Schlussrate am Stichtag selbst nicht (die Simulation liefert fuer Ziel = heute nichts).
 --   Eingabe: p_loan_id, p_on (Stichtag, default heute). Rueckgabe: das fn_loan_runoff-Buendel oder NULL.
 --   plpgsql: fn_loan_runoff sortiert als R__ alphabetisch spaeter.
---   Tests: tests/db/finance/test_fn_loan_end_claim.sql
+--   Tests: tests/db/finance/test_fn_loan_end_morning.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_loan_end_due(p_loan_id int, p_on date DEFAULT core.fn_today())
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$

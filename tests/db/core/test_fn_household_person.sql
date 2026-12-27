@@ -189,7 +189,8 @@ BEGIN
   VALUES ('advisor:career:premovable','skill_gaps','fired'),
          ('advisor:career:powner','skill_gaps','fired'),
          ('advisor:finance','reserve_coverage','fired'),
-         ('persona_sticker','premovable','fired'), ('persona_sticker','powner','fired')
+         ('persona_sticker','premovable','fired'), ('persona_sticker','powner','fired'),
+         ('morning','premovable:20260101','fired'), ('morning','powner:20260101','fired')
   ON CONFLICT (source, key) DO UPDATE SET state='fired';
 
   INSERT INTO agent.advisor_accepted_alerts (domain, package, person_id, metric_key, note)
@@ -222,6 +223,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source='advisor:finance') THEN
     RAISE EXCEPTION 'FAIL remove [latch]: household-Latch (kein pid-Segment) faelschlich geraeumt'; END IF;
   -- Sticker-Bremse: nur die der entfernten Person weg
+  IF EXISTS (SELECT 1 FROM core.notification_state WHERE source='morning' AND key LIKE 'premovable:%')
+     OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source='morning' AND key LIKE 'powner:%') THEN
+    RAISE EXCEPTION 'FAIL household_person [Merker der Morgen-Nachricht]'; END IF;
   IF EXISTS (SELECT 1 FROM core.notification_state WHERE source='persona_sticker' AND key='premovable')
      OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source='persona_sticker' AND key='powner') THEN
     RAISE EXCEPTION 'FAIL remove [Sticker-Bremse nicht je Person geraeumt]'; END IF;

@@ -1,7 +1,7 @@
 -- ============================================================
 -- finance.fn_loan_runoff_message (READ, STABLE) -- die Nachricht „Kredit bald abbezahlt“ als fertiger Text
---   Die eine Adresse fuer den Wortlaut: der Cron agent.finance.cron_remind_loan_end sendet ihn, der Knopf
---   „Als Text zeigen“ der Bildkarte holt ihn spaeter frisch. Zahlen aus fn_loan_runoff, Texte aus dem Katalog
+--   Die eine Adresse fuer den Wortlaut: finance.fn_open_items_news haengt ihn an die Sache der Morgen-Nachricht, der
+--   Knopf „Als Text zeigen“ des Bilds holt ihn spaeter frisch. Zahlen aus fn_loan_runoff, Texte aus dem Katalog
 --   (finance.dialog.loan_end_*) ueber core.fn_ui_text in p.lang; das LLM rechnet nichts. Der Kredit steht mit dem Zeichen
 --   seines Kreditkontos (wie finance.loan_overview.label).
 --   Aufbau: Volltilgung = Satz bald abbezahlt, offene Raten mit Datum der letzten (Betrag nur, wenn sie deutlich kleiner
@@ -16,6 +16,9 @@
 --   leer, wenn agent.fn_note_text_ok sie ablehnt)} | {ok:false, reason:'not_found'} (Kredit unbekannt) | {ok:false,
 --   reason:'not_ending'} (kein absehbares Ende mehr, z. B. abbezahlt oder pausiert).
 --   plpgsql: ruft weitere R__-fns (fn_loan_runoff, core.fn_ui_text).
+--   Familie: fn_loan_runoff_picture(p, dieselbe Eingabe) = dieselben Zahlen als Bild einer fertigen Nachricht {template 'progress', lang, data,
+--   caption, buttons} (core.sub_send_messages); NULL, wo es keinen Text gibt. Monat je Feld nur, wenn fn_loan_runoff je Feld ein Datum
+--   liefert; ob das Geld reicht, nur bei bekanntem Kurs (free_eur), die Marke nur bei fehlendem Geld.
 --   Tests: tests/db/finance/test_fn_loan_runoff_message.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_loan_runoff_message(p jsonb)
@@ -112,3 +115,67 @@ BEGIN
             jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.reminders.btn_off', v_lang), 'data', 'cron_off:remind_loan_end'))),
         'note_msg', v_note);
 END $$;
+
+CREATE OR REPLACE FUNCTION finance.fn_loan_runoff_picture(p jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_lang  text := p->>'lang';
+    v_m     jsonb := finance.fn_loan_runoff_message(p);
+    v_on    date;
+    r       jsonb;
+    v_final boolean;
+    v_known boolean;   -- Kurs da, also ist bekannt, ob das Geld reicht
+    v_miss  jsonb;
+    v_short boolean;
+    v_n     int;
+    v_par   jsonb;
+    v_data  jsonb;
+BEGIN
+    IF NOT COALESCE((v_m->>'ok')::boolean, false) THEN
+        RETURN NULL;
+    END IF;
+    v_on    := COALESCE((core.fn_resolve_input_dates(p, ARRAY['on'])->'p'->>'on')::date, core.fn_today());
+    r       := finance.fn_loan_runoff((p->>'loan_id')::int, v_on);
+    v_final := r->>'end_kind' = 'final';
+    v_known := v_final AND r->>'free_eur' IS NOT NULL;
+    v_short := v_known AND (r->>'final_missing_eur')::numeric > 0;
+    v_miss  := core.fn_ui_money((r->>'final_missing_eur')::numeric, 'EUR');
+    v_n     := (r->>'remaining')::int;
+    v_par   := jsonb_build_object('name', COALESCE(r->'account_label', r->'name'),
+        'lender', CASE WHEN r->>'lender' IS NOT NULL THEN core.fn_ui_tpl('finance.dialog.loan_end_lender', jsonb_build_object('lender', r->'lender')) ELSE to_jsonb(''::text) END,
+        'month', jsonb_build_object('kind', 'month', 'value', r->'free_from', 'style', 'long'),
+        'date', core.fn_ui_date((r->>'last_due')::date), 'count', v_n, 'missing', v_miss,
+        'amount', core.fn_ui_money(CASE WHEN v_final THEN r->>'last_amount' ELSE r->>'monthly_freed' END::numeric, r->>'currency'));
+    v_data := jsonb_build_object(
+        'title', core.fn_ui_tpl('finance.dialog.loan_end_pic_title', v_par),
+        'headline', core.fn_ui_money((r->>'monthly_freed')::numeric, r->>'currency'),
+        'headline_note', core.fn_ui_tpl('finance.dialog.loan_end_pic_more', v_par),
+        'cells', COALESCE((r->>'fields')::int, 0), 'filled', COALESCE((r->>'filled')::int, 0),
+        'cell_labels', CASE WHEN jsonb_typeof(r->'field_dates') = 'array' AND jsonb_array_length(r->'field_dates') = (r->>'fields')::int THEN
+            (SELECT jsonb_agg(core.fn_ui_tpl((ARRAY['core.fmt.month_short_1', 'core.fmt.month_short_2', 'core.fmt.month_short_3', 'core.fmt.month_short_4',
+                        'core.fmt.month_short_5', 'core.fmt.month_short_6', 'core.fmt.month_short_7', 'core.fmt.month_short_8', 'core.fmt.month_short_9',
+                        'core.fmt.month_short_10', 'core.fmt.month_short_11', 'core.fmt.month_short_12'])[extract(month FROM d::date)::int]) ORDER BY o)
+               FROM jsonb_array_elements_text(r->'field_dates') WITH ORDINALITY x(d, o)) END,
+        'bar_note', core.fn_ui_tpl(CASE WHEN v_final AND v_n = 1 THEN 'finance.dialog.loan_end_pic_rate_one_short' WHEN v_final THEN 'finance.dialog.loan_end_pic_rates_short'
+                                        WHEN v_n = 1 THEN 'finance.dialog.loan_end_pic_rate_one' ELSE 'finance.dialog.loan_end_pic_rates' END, v_par),
+        'rows', CASE WHEN v_final THEN jsonb_build_array(jsonb_build_object('symbol', '💶', 'name', core.fn_ui_tpl('finance.dialog.loan_end_pic_final', v_par),
+                    'value', v_par->'amount',
+                    'detail', CASE WHEN v_short THEN core.fn_ui_tpl('finance.dialog.loan_end_pic_missing', v_par)
+                                   WHEN v_known THEN core.fn_ui_tpl('finance.dialog.loan_end_pic_covered') ELSE to_jsonb(''::text) END,
+                    'flag', CASE WHEN v_short THEN jsonb_build_object('text', core.fn_ui_tpl('finance.dialog.loan_end_pic_flag_missing'), 'tone', 'alert') END))
+                ELSE '[]'::jsonb END,
+        'stamp', core.fn_ui_tpl('core.list.stamp', jsonb_build_object('date', core.fn_ui_date(v_on))));
+    RETURN jsonb_build_object('template', 'progress', 'lang', v_lang, 'data', core.fn_ui_render_values(v_data, v_lang),
+        'caption', core.fn_ui_render_values(core.fn_ui_tpl(CASE WHEN NOT v_final THEN 'finance.dialog.loan_end_cap_full'
+                                                                WHEN NOT v_known THEN 'finance.dialog.loan_end_cap_final'
+                                                                WHEN v_short THEN 'finance.dialog.loan_end_cap_final_missing'
+                                                                ELSE 'finance.dialog.loan_end_cap_final_covered' END, v_par), v_lang),
+        'buttons', jsonb_build_array(v_m->'buttons'->0,
+            jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.list.show_text', v_lang), 'data', 'loan:text:' || (p->>'loan_id'))),
+            v_m->'buttons'->1));
+END;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_loan_runoff_picture(jsonb) FROM public;

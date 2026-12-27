@@ -73,6 +73,15 @@ BEGIN
      OR r->'nudges'->0->>'package' <> 'estate' THEN
     RAISE EXCEPTION 'FAIL [5 Re-Arm Stufe 1 auf estate (Reihenfolge aus order)]: %', r; END IF;
 
+  -- ---------- 5b) in der Morgen-Nachricht nennt der Workflow Abschnitte (core:household, <pkg>:<key>, wie core.fn_get_next_step sie braucht):
+  --             der Bereich folgt derselben Reihenfolge ----------
+  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'general', 'morning_quiet_minutes', '30') ON CONFLICT (category, key) DO NOTHING;
+  FOR n IN SELECT e FROM jsonb_array_elements('[["estate:documents","finance:loans"],["finance:loans","estate:documents"]]') e LOOP
+    DELETE FROM core.notification_state;
+    r := core.fn_morning_claim(jsonb_build_object('order', '["core:household"]'::jsonb || n, 'plan_order', '[]'::jsonb));
+    IF r->'items'->0->>'key' IS DISTINCT FROM 'setup:' || (n->>0) THEN RAISE EXCEPTION 'FAIL [5b Reihenfolge %]: %', n, r; END IF;
+  END LOOP;
+
   -- ---------- 6) Fortschritt vor 1 Tag -> unter 3 Tagen still ----------
   DELETE FROM core.notification_state WHERE source = 'onboarding_nudge';
   UPDATE finance.onboarding_state SET status_changed_at = now() - interval '1 day' WHERE section_key = 'accounts';

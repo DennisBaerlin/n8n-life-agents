@@ -9,9 +9,10 @@
 --   Genau eine Sache kommt direkt (ihre Antwort bzw. ihre Frage), mehrere als Liste (core.fn_morning_message).
 --   Merker source 'morning': '<person>:<JJJJMMTT>' (heute geschickt) und je Sache '<person>:<JJJJMMTT>:<nr>:<key>' (fuer „weitere anzeigen“).
 --   Budget: ein Platz 'morning', Klasse priority (zaehlt mit, wird nie abgewiesen: die Zahl der Nachrichten begrenzt schon der Tagesmerker).
---   p: {order, plan_order} = Reihenfolge des Einrichtungs-Menues, build-time wie beim Orchestrator.
---   RUECKGABE: {ok, items:[{person_id, chat_id, key? (genau eine Sache), message? {text, buttons, parts?}, prompt_id?, latches}], errors:[Text]}.
---     Danach gehoert core.fn_morning_done; stirbt der Lauf, laufen die Fristen ab. Eine kaputte Quelle haelt die anderen nicht auf (errors).
+--   p: {order:["core:household","<pkg>:<key>",…], plan_order:["<domain>",…]} = dieselbe build-time-Reihenfolge wie beim Orchestrator (core.fn_get_next_step).
+--   RUECKGABE: {ok, items:[{person_id, chat_id, key? (genau eine Sache), message? {text, buttons, parts?, picture?, note?}, prompt_id?, latches}], errors:[Text]}.
+--     Danach gehoert core.fn_morning_done; stirbt der Lauf, laufen die Fristen ab. Eine kaputte Quelle haelt die anderen nicht auf (errors,
+--     je Quelle hoechstens einmal am Tag: der Workflow laeuft alle 15 Minuten und meldet jeden als Stoerung).
 --   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_morning_claim.sql, tests/db/finance/test_fn_morning_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_morning_claim(p jsonb DEFAULT '{}'::jsonb)
@@ -35,6 +36,10 @@ DECLARE
     v_msg    jsonb;
     e        jsonb;
     n        int;
+    -- die Bereiche in derselben Reihenfolge wie ihre Abschnitte (die Einrichtung kennt nur Pakete)
+    v_areas  jsonb := (SELECT COALESCE(jsonb_agg(a.pkg ORDER BY a.o), '[]'::jsonb)
+                         FROM (SELECT split_part(x, ':', 1) AS pkg, min(o) AS o
+                                 FROM jsonb_array_elements_text(COALESCE(p->'order', '[]'::jsonb)) WITH ORDINALITY t(x, o) GROUP BY 1) a);
 BEGIN
     IF NOT core.fn_in_reminder_window() THEN
         RETURN jsonb_build_object('ok', true, 'items', v_out, 'errors', v_errs);
@@ -55,18 +60,22 @@ BEGIN
                   USING jsonb_build_object('person_id', r.person_id, 'chat_id', v_chat::text, 'role', r.role);
                 v_due := v_due || v_res;
             EXCEPTION WHEN OTHERS THEN
-                v_errs := v_errs || to_jsonb(v_pkg || '.fn_morning_due: ' || SQLERRM);
+                IF core.fn_should_notify('morning', 'error:' || v_day || ':' || v_pkg) THEN
+                    v_errs := v_errs || to_jsonb(v_pkg || '.fn_morning_due: ' || SQLERRM);
+                END IF;
             END;
         END LOOP;
         BEGIN
             v_args := COALESCE(p, '{}'::jsonb) || jsonb_build_object('person_id', r.person_id);
             SELECT v_due || COALESCE(jsonb_agg(jsonb_build_object('key', 'setup:' || (x->>'package') || ':' || (x->>'section_key'),
                                                                   'latches', jsonb_build_array(x->'latch'))), '[]'::jsonb)
-              INTO v_due FROM jsonb_array_elements(core.fn_onboarding_nudges_due(v_args)->'nudges') x;
+              INTO v_due FROM jsonb_array_elements(core.fn_onboarding_nudges_due(v_args || jsonb_build_object('order', v_areas))->'nudges') x;
             SELECT v_due || COALESCE(jsonb_agg(jsonb_build_object('key', 'plan:' || (x->>'domain'), 'latches', jsonb_build_array(x->'latch'))), '[]'::jsonb)
               INTO v_due FROM jsonb_array_elements(core.fn_advisor_resume_due(v_args)->'items') x;
         EXCEPTION WHEN OTHERS THEN
-            v_errs := v_errs || to_jsonb('core: ' || SQLERRM);
+            IF core.fn_should_notify('morning', 'error:' || v_day || ':core') THEN
+                v_errs := v_errs || to_jsonb('core: ' || SQLERRM);
+            END IF;
         END;
         CONTINUE WHEN jsonb_array_length(v_due) = 0;
 
@@ -105,7 +114,7 @@ BEGIN
              WHERE i->>'key' = v_items->0->>'key';
             -- mehrere Nachrichten auf einmal waeren keine eine Morgen-Nachricht: dann die Zeile mit Knopf
             IF jsonb_typeof(v_msg) = 'object' AND COALESCE(v_msg->>'text', '') <> '' THEN
-                IF v_msg::text NOT LIKE '%rem:off:%' THEN
+                IF v_msg::text NOT LIKE '%"rem:off:%' AND v_msg::text NOT LIKE '%"cron_off:%' THEN   -- sonst steht der Abschalt-Knopf schon da
                     v_args := to_jsonb(E'\n\n' || core.fn_ui_text('core.morning.footer', agent.fn_person_lang(r.person_id)->>'lang'));
                     v_msg := v_msg || jsonb_build_object('text', (v_msg->>'text') || (v_args #>> '{}'))
                           || CASE WHEN jsonb_typeof(v_msg->'parts') = 'array' THEN jsonb_build_object('parts', (v_msg->'parts') || jsonb_build_array(jsonb_build_object('t', v_args)))

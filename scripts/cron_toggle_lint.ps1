@@ -113,6 +113,17 @@ foreach ($file in (Get-ChildItem $hostDirs -Filter '*.sh')) {
     }
 }
 
+# Knoepfe, die eine DB-fn fertig baut (Morgen-Nachricht): ein ausgeschriebener Text cron_on:/cron_off:/rem:off:<key> ausserhalb einer
+# Kommentarzeile in packages/*/db/migrations/R__*.sql zaehlt wie ein Knopf im Graph, gilt also fuer (a)-(d) und (g).
+$sqlRemOff = @{}
+foreach ($file in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\R__*.sql'))) {
+    $sql = [System.IO.File]::ReadAllText($file.FullName, $u8) -replace '(?m)^\s*--.*$', ''
+    foreach ($m in [regex]::Matches($sql, "'(cron_on|cron_off|rem:off):([a-z][a-z0-9_]*)'")) {
+        $k = $m.Groups[2].Value
+        switch ($m.Groups[1].Value) { 'cron_on' { $onKeys[$k] = $file.Name } 'cron_off' { $offKeys[$k] = $file.Name } default { $sqlRemOff[$k] = $file.Name } }
+    }
+}
+
 # --- (a) jeder Opt-in-Key hat einen cron_off-Knopf ---
 foreach ($key in ($chatKeys | Sort-Object)) {
     if (-not $offKeys.ContainsKey($key)) {
@@ -208,7 +219,7 @@ foreach ($key in ($regMand.Keys | Sort-Object)) {
 # --- (h) Erinnerungs-Fenster: der Default-Zeitplan jedes Reminder-Crons (cron_labels.list
 # + .person, sofern das Manifest einen config.schedule.<key> traegt) liegt in [general.reminders_from, reminders_until)
 # des Core-Manifests (volle Stunden). Per Konsole ist die Zeit frei setzbar.
-$remOffKeys = @{}
+$remOffKeys = $sqlRemOff
 foreach ($dir in $wfDirs) {
     foreach ($wf in (Get-ChildItem -Path $dir -Filter '*.json' -File)) {
         $raw = [System.IO.File]::ReadAllText($wf.FullName, $u8)
@@ -231,7 +242,7 @@ foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))
         if (-not $declared.ContainsKey($key)) { Fail "Person-Reminder '$key' ($pkg) hat keinen .config.cron_enable.$key (Konsolen-Notschalter fehlt)" }
         elseif ($declared[$key].default -ne 'true') { Fail "Person-Reminder '$key' ($pkg): cron_enable-Default muss 'true' sein (Notschalter; jede Person schaltet selbst) -- sonst kommt er nie an" }
         foreach ($s in 'on_message', 'off_message') { if (-not $de."$pkg.cron.$key.$s") { Fail "Person-Reminder '$key' ($pkg): Katalog-Text $pkg.cron.$key.$s fehlt in locales/de.json" } }
-        if (-not $remOffKeys.ContainsKey($key)) { Fail "Person-Reminder '$key' ($pkg): kein Abmelde-Knopf rem:off:$key in einem gebauten Workflow (jede Karte muss sich abschalten lassen)" }
+        if (-not $remOffKeys.ContainsKey($key)) { Fail "Person-Reminder '$key' ($pkg): kein Abmelde-Knopf rem:off:$key in einem gebauten Workflow oder einer DB-fn (jede Karte muss sich abschalten lassen)" }
     }
     foreach ($key in (@($mjson.cron_labels.list) + $personKeys + @($mjson.cron_labels.mandatory))) {
         $key = [string]$key
@@ -279,11 +290,9 @@ foreach ($file in (Get-ChildItem $wfDirs -Filter '*.json')) {
 # Budget-Weg (Text, der im gebauten Workflow stehen muss) oder eine begruendete Ausnahme; ein Doppel-Eintrag ist ein Widerspruch.
 $budgetWays = @{
     drift_check = 'fn_advisor_review_evaluate'; review_register = 'fn_advisor_review_evaluate'
-    reconcile_accounts = 'fn_proactive_claim'; remind_pension_statement = 'fn_proactive_claim'
-    remind_bank_end = 'fn_bank_end_claim'; remind_bank_todo = 'fn_bank_todo_claim'; remind_loan_end = 'fn_loan_end_claim'
-    remind_missing_prices = 'fn_price_gap_claim'; onboarding_nudge = 'fn_onboarding_nudges_due'
-    monitor_triggers = 'fn_monitor_evaluate'; plan_rollout = '"budget"'; advisor_resume = 'fn_advisor_resume_due'
-    remind_price_up = 'fn_price_up_due'; remind_account_short = 'fn_account_short_due'; remind_tax_objection = 'fn_tax_objection_claim'
+    morning = 'fn_morning_claim'; remind_missing_prices = 'fn_price_gap_claim'
+    monitor_triggers = 'fn_monitor_evaluate'; plan_rollout = '"budget"'
+    remind_account_short = 'fn_account_short_due'; remind_tax_objection = 'fn_tax_objection_claim'
 }
 $budgetExempt = Get-LintAllowMap 'cron_toggle_lint' 'budgetExempt'
 $allFiles = @(Get-ChildItem $wfDirs -Filter '*.json')

@@ -3,19 +3,28 @@
 # agent.finance.tool_send_bank_todos: beantwortet "was muss ich bei der Bank einstellen?" deterministisch je Bank.
 # Liest nur (finance.fn_bank_todo_groups: Sichtbarkeit und Rechte), kein Gate; jede Nachricht traegt den Knopf btodo.
 function Build-SendBankTodos {
+    $textKeys = @('finance.bank_todo.intro', 'finance.bank_todo.intro_generic', 'finance.bank_todo.howto', 'finance.bank_todo.btn_done', 'finance.bank_todo.btn_done_generic')
     $trig = Build-Trigger @()
 
-    $keys = Get-UiKeysSql ($script:BankTodoTextKeys + $script:UiRenderKeys)
+    $keys = Get-UiKeysSql ($textKeys + $script:UiRenderKeys)
     $read = Build-Pg 'Read todos' @(220, 0) `
         ("=WITH g AS MATERIALIZED (SELECT finance.fn_bank_todo_groups((`$1::jsonb)->>'chat_id') AS r) " +
          "SELECT g.r::text AS groups, core.fn_ui_texts_for(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', 'keys', to_jsonb($keys), 'doc', g.r))::text AS ui FROM g;") `
         ([ordered]@{ chat_id = "String(`$('Start').item.json.chat_id || '')" })
 
-    $buildJs = (Get-UiRenderLibJs) + (Get-BankTodoMessageJs) + @'
+    $buildJs = (Get-UiRenderLibJs) + @'
 const groups = JSON.parse($input.first().json.groups || '[]');
 const U = uiRender(JSON.parse($input.first().json.ui || '{}'));
 if (!Array.isArray(groups) || groups.length === 0) { return [{ json: { nothing: true } }]; }
-return groups.map((g) => ({ json: bankTodoMessage(U, g, true) }));
+return groups.map((g) => {
+  const bank = g.bank || '';
+  const holder = g.holder_name ? ' (' + g.holder_name + ')' : '';
+  const L = [U.fill(U.t(bank ? 'finance.bank_todo.intro' : 'finance.bank_todo.intro_generic'), { bank, holder }), ''];
+  (Array.isArray(g.items) ? g.items : []).forEach((it, i) => L.push((i + 1) + '. ' + U.msg(it.line)));
+  L.push('', U.t('finance.bank_todo.howto'));
+  return { json: { message: L.join('\n'), btn_done: U.fill(U.t(bank ? 'finance.bank_todo.btn_done' : 'finance.bank_todo.btn_done_generic'), { bank }),
+    data: 'btodo:' + g.first_id + ':' + g.max_id } };
+});
 '@
     $build = [ordered]@{
         parameters = [ordered]@{ jsCode = $buildJs }

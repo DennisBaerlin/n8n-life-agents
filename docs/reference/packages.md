@@ -69,7 +69,7 @@ Kurzform = Checkliste in `packages/CLAUDE.md` *Build-Gotchas*; hier Symptome und
 
 ## Scheduled Workflows
 
-Beispiel `cron_reconcile_accounts` (Monats-Check-Erinnerung), ein Cron ohne Modell und ohne eigene Regel:
+Beispiel Monats-Check-Erinnerung, eine Sache der Morgen-Nachricht (`finance.fn_morning_due`) ohne Modell und ohne eigenen Zeitplan:
 
 - Welches Konto fällig ist, entscheidet allein `finance.fn_statements_due`; dieselbe fn liest der Bot, wenn jemand fragt, welcher Auszug fehlt. Eine Schwelle in der Config gibt es bewusst nicht: Gedruckte Auszüge folgen dem Takt ihrer Bank.
 - Den Inhalt baut `finance.fn_docs_due_message` einmal für Bild, Ersatz-Text und den Knopf „Als Text zeigen“; so können die Fassungen nicht auseinanderlaufen.

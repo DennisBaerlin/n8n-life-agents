@@ -18,129 +18,6 @@
   },
   {
     "kind": "cron_text",
-    "id": "ctf03",
-    "name": "Monats-Check-Erinnerung an den Owner (ko), Bild-Maler aus: Text-Fassung mit Kopf samt Stichtag, Konto-Zeile (Datum im Owner-Locale), Anleitung",
-    "workflow": "agent.finance.cron_reconcile_accounts",
-    "schedule_key": "reconcile_accounts",
-    "recipient": "owner",
-    "card_renderer": "off",
-    "reset_sql": ["UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';"],
-    "seed_sql": ["UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;"],
-    "expect_keys": ["finance.dialog.monthly_check_intro", "finance.dialog.monthly_check_line", "finance.dialog.monthly_check_howto"]
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf04",
-    "name": "Kontrollfall Owner de: Monats-Check-Erinnerung deutsch (Text-Fassung, Bild-Maler aus)",
-    "workflow": "agent.finance.cron_reconcile_accounts",
-    "schedule_key": "reconcile_accounts",
-    "recipient": "owner",
-    "card_renderer": "off",
-    "owner_lang": "de",
-    "reset_sql": ["UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';"],
-    "seed_sql": ["UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;"],
-    "expect_keys": ["finance.dialog.monthly_check_intro", "finance.dialog.monthly_check_howto"]
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf05",
-    "name": "Renten-Check-Erinnerung an den Owner (ko), Bild-Maler aus: gesetzliche Rente ohne Renteninformation + bAV mit veralteter -> Text-Fassung mit Kopf, Zeilen, Anleitung",
-    "workflow": "agent.finance.cron_remind_pension_statement",
-    "schedule_key": "remind_pension_statement",
-    "recipient": "owner",
-    "card_renderer": "off",
-    "reset_sql": ["DELETE FROM finance.pension WHERE name IN ('__ctf05 Gesetzliche Rente', '__ctf05 bAV');"],
-    "seed_sql": [
-      "INSERT INTO finance.pension (name, pension_type) VALUES ('__ctf05 Gesetzliche Rente', 'statutory');",
-      "INSERT INTO finance.pension (name, pension_type) VALUES ('__ctf05 bAV', 'occupational');",
-      "INSERT INTO finance.pension_statements (pension_id, statement_date, reached_claim) SELECT id, current_date - 500, 120 FROM finance.pension WHERE name = '__ctf05 bAV';"
-    ],
-    "expect_keys": ["finance.dialog.pension_statement_intro", "finance.dialog.pension_statement_line", "finance.dialog.pension_statement_howto"]
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf_docs_one",
-    "name": "Monats-Check als Bild (ko, Bild-Maler an), ein faelliges Konto: ein geschuetztes Foto (Vorlage progress) mit einer Zeile samt Kontoname, Knoepfe Als Text zeigen (docs:text:statements) und Abschalten; kein Text-Send",
-    "workflow": "agent.finance.cron_reconcile_accounts",
-    "schedule_key": "reconcile_accounts",
-    "recipient": "owner",
-    "card_renderer": "on",
-    "reset_sql": ["UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';"],
-    "seed_sql": ["UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;"],
-    "expect_keys": ["finance.dialog.monthly_check_cap_one"],
-    "expect_buttons": ["core.list.show_text", "core.reminders.btn_off"],
-    "expect_photos": {"count": 1, "texts": 0, "photo_data": [["docs:text:statements", "cron_off:reconcile_accounts"]]}
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf_docs_nine",
-    "name": "Monats-Check als Bild (ko, Bild-Maler an), neun faellige Konten: Ankuendigung mit Alles als Text-Liste, dann zwei geschuetzte Fotos mit je einer Teil-Zeile; Knoepfe nur am letzten Foto",
-    "workflow": "agent.finance.cron_reconcile_accounts",
-    "schedule_key": "reconcile_accounts",
-    "recipient": "owner",
-    "card_renderer": "on",
-    "reset_sql": [
-      "UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';",
-      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfd%');",
-      "DELETE FROM finance.accounts WHERE name LIKE '__ctfd%';"
-    ],
-    "seed_sql": [
-      "UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;",
-      "INSERT INTO finance.accounts (name, account_type, currency, status, bank, created_at) SELECT '__ctfd Konto ' || g, 'cash', 'EUR', 'active', 'Musterbank', now() - interval '400 days' FROM generate_series(1, 8) g;"
-    ],
-    "expect_keys": ["core.list.pictures_follow", "finance.dialog.monthly_check_cap_part"],
-    "expect_buttons": ["core.list.all_text", "core.reminders.btn_off"],
-    "expect_photos": {"count": 2, "texts": 1, "photo_data": [[], ["docs:text:statements", "cron_off:reconcile_accounts"]]}
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf_docs_rejected",
-    "name": "Monats-Check: Foto von Telegram sicher abgelehnt (400) -> danach die Text-Fassung mit Kopf und Anleitung",
-    "workflow": "agent.finance.cron_reconcile_accounts",
-    "schedule_key": "reconcile_accounts",
-    "recipient": "owner",
-    "card_renderer": "on",
-    "tg_fail": "sendPhoto",
-    "reset_sql": ["UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';"],
-    "seed_sql": ["UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;"],
-    "expect_keys": ["finance.dialog.monthly_check_intro", "finance.dialog.monthly_check_howto"],
-    "expect_photos": {"count": 1, "texts": 1}
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf_docs_unclear",
-    "name": "Monats-Check: Foto zweimal mit Zeitlimit (504) -> zweiter Versuch, dann die Text-Fassung statt einer still verlorenen Erinnerung (Owner-Entscheid: nur ok:true gilt als gesendet)",
-    "workflow": "agent.finance.cron_reconcile_accounts",
-    "schedule_key": "reconcile_accounts",
-    "recipient": "owner",
-    "card_renderer": "on",
-    "tg_fail": "sendPhoto",
-    "tg_fail_code": 504,
-    "reset_sql": ["UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';"],
-    "seed_sql": ["UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;"],
-    "expect_keys": ["finance.dialog.monthly_check_cap_one"],
-    "expect_photos": {"count": 2, "texts": 1}
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf_docs_pensions",
-    "name": "Renten-Check als Bild (ko, Bild-Maler an), zwei faellige Renten: ein geschuetztes Foto (Vorlage list) mit einer Zeile, Knoepfe Als Text zeigen (docs:text:pensions) und Abschalten; kein Text-Send",
-    "workflow": "agent.finance.cron_remind_pension_statement",
-    "schedule_key": "remind_pension_statement",
-    "recipient": "owner",
-    "card_renderer": "on",
-    "reset_sql": ["DELETE FROM finance.pension WHERE name IN ('__ctfd Grundrente Sonnental', '__ctfd bAV');"],
-    "seed_sql": [
-      "INSERT INTO finance.pension (name, pension_type) VALUES ('__ctfd Grundrente Sonnental', 'statutory');",
-      "INSERT INTO finance.pension (name, pension_type) VALUES ('__ctfd bAV', 'occupational');",
-      "INSERT INTO finance.pension_statements (pension_id, statement_date) SELECT id, current_date - 400 FROM finance.pension WHERE name = '__ctfd bAV';"
-    ],
-    "expect_keys": ["finance.dialog.pension_statement_cap"],
-    "expect_buttons": ["core.list.show_text", "core.reminders.btn_off"],
-    "expect_photos": {"count": 1, "texts": 0, "photo_data": [["docs:text:pensions", "cron_off:remind_pension_statement"]]}
-  },
-  {
-    "kind": "cron_text",
     "id": "ctf06",
     "name": "Kurs-Check an den Owner (ko): Krypto-Position ohne Kurs (keine ISIN -> kein Netz-Abruf) -> Lücken-Kopf + Hinweis; alle anderen Positionen bekommen vorab einen frischen Kurs",
     "workflow": "agent.finance.cron_remind_missing_prices",
@@ -161,89 +38,6 @@
       "INSERT INTO finance.depot_holdings (account_id, symbol, name, shares, average_purchase_price, currency) SELECT id, 'ZZQ', '__ctf06 Testcoin', 2, 10, 'EUR' FROM finance.accounts WHERE name = '__ctf06 Krypto';"
     ],
     "expect_keys": ["finance.dialog.price_gap_missing", "finance.dialog.price_gap_none"]
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf07",
-    "name": "Bank-Erinnerung an den Owner (ko): beendeter Dauerauftrag -> Kopf, Zeile mit Bank, Anleitung, Abschalt-Knopf",
-    "workflow": "agent.finance.cron_remind_bank_end",
-    "schedule_key": "remind_bank_end",
-    "recipient": "owner",
-    "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source = 'finance:bank_end';",
-      "DELETE FROM finance.recurring_payments WHERE name = '__ctf07 Sparrate';",
-      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name IN ('__ctf07 Giro', '__ctf07 Ziel'));",
-      "DELETE FROM finance.accounts WHERE name IN ('__ctf07 Giro', '__ctf07 Ziel');"
-    ],
-    "seed_sql": [
-      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctf07 Giro', 'cash', 'EUR', 'active', 'Musterbank'), ('__ctf07 Ziel', 'cash', 'EUR', 'active', NULL);",
-      "INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from, valid_to, executed_by) SELECT '__ctf07 Sparrate', g.id, z.id, -50, 'month', current_date - 3, current_date - 3, current_date - 2, 'bank' FROM finance.accounts g, finance.accounts z WHERE g.name = '__ctf07 Giro' AND z.name = '__ctf07 Ziel';"
-    ],
-    "expect_keys": ["finance.dialog.bank_end_intro", "finance.dialog.bank_end_line_standing_order", "finance.dialog.bank_end_howto"],
-    "expect_buttons": ["core.reminders.btn_off"]
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf08",
-    "name": "Bank-Erinnerung an das Mitglied (Sprache des Mitglieds): Auftrag auf dessen Konto, eigener Abschalt-Knopf",
-    "workflow": "agent.finance.cron_remind_bank_end",
-    "schedule_key": "remind_bank_end",
-    "recipient": "person:lena",
-    "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source = 'finance:bank_end';",
-      "DELETE FROM finance.recurring_payments WHERE name = '__ctf08 Sparrate';",
-      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name IN ('__ctf08 Giro', '__ctf08 Ziel'));",
-      "DELETE FROM finance.accounts WHERE name IN ('__ctf08 Giro', '__ctf08 Ziel');"
-    ],
-    "seed_sql": [
-      "INSERT INTO finance.accounts (name, account_type, currency, status, bank, owner_person_id) VALUES ('__ctf08 Giro', 'cash', 'EUR', 'active', 'Musterbank', 'lena'), ('__ctf08 Ziel', 'cash', 'EUR', 'active', NULL, NULL);",
-      "INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from, valid_to, executed_by) SELECT '__ctf08 Sparrate', g.id, z.id, -50, 'month', current_date - 3, current_date - 3, current_date - 2, 'bank' FROM finance.accounts g, finance.accounts z WHERE g.name = '__ctf08 Giro' AND z.name = '__ctf08 Ziel';"
-    ],
-    "expect_keys": ["finance.dialog.bank_end_intro", "finance.dialog.bank_end_line_standing_order", "finance.dialog.bank_end_howto"],
-    "expect_buttons": ["core.reminders.btn_off"]
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf_bank_end_plan",
-    "name": "Bank-Erinnerung an den Owner (ko): Sparplan mit Ende lief zum letzten Mal -> Zeile mit Broker und Depot",
-    "workflow": "agent.finance.cron_remind_bank_end",
-    "schedule_key": "remind_bank_end",
-    "recipient": "owner",
-    "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source = 'finance:bank_end';",
-      "DELETE FROM finance.savings_plans WHERE name = '__ctfbe Sparplan';",
-      "DELETE FROM finance.recurring_payments WHERE name = '__ctfbe Sparplan';",
-      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name IN ('__ctfbe Depot', '__ctfbe Verrechnung'));",
-      "DELETE FROM finance.accounts WHERE name = '__ctfbe Depot';",
-      "DELETE FROM finance.accounts WHERE name = '__ctfbe Verrechnung';"
-    ],
-    "seed_sql": [
-      "INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__ctfbe Verrechnung', 'cash', 'EUR', 'active');",
-      "INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id, bank) SELECT '__ctfbe Depot', 'stocks_depot', 'EUR', 'active', v.id, 'Testbroker' FROM finance.accounts v WHERE v.name = '__ctfbe Verrechnung';",
-      "INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from, valid_to) SELECT '__ctfbe Sparplan', v.id, -50, 'month', current_date - 3, current_date - 3, current_date - 2 FROM finance.accounts v WHERE v.name = '__ctfbe Verrechnung';",
-      "INSERT INTO finance.savings_plans (name, depot_id, symbol, security_name, recurring_payment_id) SELECT '__ctfbe Sparplan', d.id, 'TST', 'Test ETF', r.id FROM finance.accounts d, finance.recurring_payments r WHERE d.name = '__ctfbe Depot' AND r.name = '__ctfbe Sparplan';"
-    ],
-    "expect_keys": ["finance.dialog.bank_end_intro", "finance.dialog.bank_end_line_savings_plan", "finance.dialog.bank_end_howto"],
-    "expect_buttons": ["core.reminders.btn_off"]
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf_bank_todo",
-    "name": "Bank-Zettel an den Owner (ko): Kopf, Zeile, Knoepfe, ohne Modell",
-    "workflow": "agent.finance.cron_remind_bank_todo",
-    "schedule_key": "remind_bank_todo",
-    "cron_enable": "remind_bank_todo",
-    "recipient": "owner",
-    "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source = 'finance:bank_todo';",
-      "DELETE FROM finance.recurring_payments WHERE name = 'CRONTEXT BT';"
-    ],
-    "seed_sql": [
-      "INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from) SELECT 'CRONTEXT BT', a.id, b.id, -50, 'month', 5, CURRENT_DATE + 5, CURRENT_DATE + 5 FROM finance.accounts a, finance.accounts b WHERE a.name = 'Lindenbank Giro' AND b.name = 'Testbroker Cash Girokonto';",
-      "INSERT INTO finance.bank_todos (head_id, event, created_at) SELECT id, 'setup', now() - interval '1 day' FROM finance.recurring_payments WHERE name = 'CRONTEXT BT';"
-    ],
-    "expect_keys": ["finance.bank_todo.howto"],
-    "expect_buttons": ["core.reminders.btn_off"]
   },
   {
     "kind": "cron_text",
@@ -270,128 +64,6 @@
       {"sql": "SELECT state FROM core.notification_state WHERE source = 'finance:fx' AND key = 'feed_down'", "expect": "fired"}
     ]
   },
-  {
-    "kind": "cron_text",
-    "id": "ctf10",
-    "name": "Kredit laeuft aus als Text an den Owner (ko, Bild-Maler aus): Restschuld 500, Rate 300, erste Rate in 5 Tagen -> Satz bald abbezahlt mit Kreditgeber, zwei offene Raten mit kleinerer letzter Rate, Kaestchen, frei ab Folgemonat, Berater-Knopf + Abschalt-Knopf, Merker finance:loan_end gesetzt",
-    "workflow": "agent.finance.cron_remind_loan_end",
-    "schedule_key": "remind_loan_end",
-    "recipient": "owner",
-    "card_renderer": "off",
-    "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
-      "DELETE FROM core.proactive_budget WHERE slot = 'loan_end';",
-      "DELETE FROM finance.transactions WHERE loan_id IN (SELECT id FROM finance.loans WHERE name = '__ctf10 Autokredit') OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf10%');",
-      "DELETE FROM finance.loans WHERE name = '__ctf10 Autokredit';",
-      "DELETE FROM finance.recurring_payments WHERE name LIKE '%__ctf10%' OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf10%') OR target_account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf10%');",
-      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf10%');",
-      "DELETE FROM finance.accounts WHERE name LIKE '__ctf10%';"
-    ],
-    "seed_sql": [
-      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctf10 Giro', 'cash', 'EUR', 'active', 'Musterbank');",
-      "SELECT finance.fn_create_loan(jsonb_build_object('name', '__ctf10 Autokredit', 'lender', 'Beispielbank', 'current_balance', 500, 'interest_rate', 0, 'monthly_annuity', 300, 'first_payment_date', (current_date + 5)::text, 'debit_account_id', (SELECT id FROM finance.accounts WHERE name = '__ctf10 Giro')));"
-    ],
-    "expect_keys": ["finance.dialog.loan_end_title_full", "finance.dialog.loan_end_lender", "finance.dialog.loan_end_rates", "finance.dialog.loan_end_last_amount", "finance.dialog.loan_end_free"],
-    "expect_buttons": ["finance.dialog.loan_end_btn_full", "core.reminders.btn_off"],
-    "expect_sql": [
-      {"sql": "SELECT state FROM core.notification_state WHERE source = 'finance:loan_end' AND key = (SELECT id::text FROM finance.loans WHERE name = '__ctf10 Autokredit')", "expect": "fired"}
-    ]
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf11",
-    "name": "Kredit mit Schlussrate als Text an den Owner (ko, Bild-Maler aus): Laufzeitende in gut einem Monat, Rest bleibt, keine Zinsbindung -> Satz Schlussrate faellig mit Betrag, Zeile freies Geld (im Fixture-Haushalt reicht es), danach frei, Knopf Wohin mit dem Geld? (bei Fehlbetrag Was ist jetzt zu tun?) + Abschalt-Knopf",
-    "workflow": "agent.finance.cron_remind_loan_end",
-    "schedule_key": "remind_loan_end",
-    "recipient": "owner",
-    "card_renderer": "off",
-    "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
-      "DELETE FROM core.proactive_budget WHERE slot = 'loan_end';",
-      "DELETE FROM finance.transactions WHERE loan_id IN (SELECT id FROM finance.loans WHERE name = '__ctf11 Modernisierung') OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf11%');",
-      "DELETE FROM finance.loans WHERE name = '__ctf11 Modernisierung';",
-      "DELETE FROM finance.recurring_payments WHERE name LIKE '%__ctf11%' OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf11%') OR target_account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf11%');",
-      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf11%');",
-      "DELETE FROM finance.accounts WHERE name LIKE '__ctf11%';"
-    ],
-    "seed_sql": [
-      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctf11 Giro', 'cash', 'EUR', 'active', 'Musterbank');",
-      "SELECT finance.fn_create_loan(jsonb_build_object('name', '__ctf11 Modernisierung', 'lender', 'Musterbank', 'current_balance', 10000, 'interest_rate', 2, 'monthly_annuity', 100, 'first_payment_date', (current_date + 5)::text, 'term_end_date', (current_date + 35)::text, 'debit_account_id', (SELECT id FROM finance.accounts WHERE name = '__ctf11 Giro')));"
-    ],
-    "expect_keys": [
-      "finance.dialog.loan_end_title_final",
-      "finance.dialog.loan_end_lender",
-      "finance.dialog.loan_end_free_after"
-    ],
-    "expect_buttons": [
-      "finance.dialog.loan_end_btn_full",
-      "core.reminders.btn_off"
-    ],
-    "expect_sql": [
-      {
-        "sql": "SELECT state FROM core.notification_state WHERE source = 'finance:loan_end' AND key = (SELECT id::text FROM finance.loans WHERE name = '__ctf11 Modernisierung')",
-        "expect": "fired"
-      }
-    ],
-    "notes": "Die Geld-Zeile (reicht / fehlt / nichts frei) haengt vom freien Geld der Fixture-Konten ab und ist darum nicht als Key erwartet; welche Zeile bei welchem Stand kommt, belegt test_fn_loan_runoff [6b-d]."
-  },
-  {
-    "kind": "cron_text",
-    "id": "ctf12",
-    "name": "Kredit laeuft aus als Bild an den Owner (ko, Bild-Maler an): wie ctf10, aber ein geschuetztes PNG-Foto mit genau einer Zeile (finance.dialog.loan_end_cap_full) und beiden Knoepfen am Foto, kein Text-Send; Merker gesetzt",
-    "workflow": "agent.finance.cron_remind_loan_end",
-    "schedule_key": "remind_loan_end",
-    "recipient": "owner",
-    "card_renderer": "on",
-    "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
-      "DELETE FROM core.proactive_budget WHERE slot = 'loan_end';",
-      "DELETE FROM finance.transactions WHERE loan_id IN (SELECT id FROM finance.loans WHERE name = '__ctf12 Autokredit') OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%');",
-      "DELETE FROM finance.loans WHERE name = '__ctf12 Autokredit';",
-      "DELETE FROM finance.recurring_payments WHERE name LIKE '%__ctf12%' OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%') OR target_account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%');",
-      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%');",
-      "DELETE FROM finance.accounts WHERE name LIKE '__ctf12%';"
-    ],
-    "seed_sql": [
-      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctf12 Giro', 'cash', 'EUR', 'active', 'Musterbank');",
-      "SELECT finance.fn_create_loan(jsonb_build_object('name', '__ctf12 Autokredit', 'lender', 'Beispielbank', 'current_balance', 500, 'interest_rate', 0, 'monthly_annuity', 300, 'first_payment_date', (current_date + 5)::text, 'debit_account_id', (SELECT id FROM finance.accounts WHERE name = '__ctf12 Giro')));"
-    ],
-    "expect_keys": ["finance.dialog.loan_end_cap_full"],
-    "expect_photos": {"count": 1, "texts": 0, "data": ["plan:ask:finance:loan_end:", "loan:text:", "cron_off:remind_loan_end"]},
-    "expect_buttons": ["finance.dialog.loan_end_btn_full", "core.list.show_text", "core.reminders.btn_off"],
-    "expect_sql": [
-      {"sql": "SELECT state FROM core.notification_state WHERE source = 'finance:loan_end' AND key = (SELECT id::text FROM finance.loans WHERE name = '__ctf12 Autokredit')", "expect": "fired"}
-    ]
-    },
-  {
-    "kind": "cron_text",
-    "id": "ctf13",
-    "name": "Kredit laeuft aus, Foto scheitert zweimal mit 502 (Relay: upstream_502): zwei Foto-Versuche, danach der Text mit Knoepfen an den Owner statt einer still verlorenen Nachricht; Merker gesetzt",
-    "workflow": "agent.finance.cron_remind_loan_end",
-    "schedule_key": "remind_loan_end",
-    "recipient": "owner",
-    "card_renderer": "on",
-    "tg_fail": "sendPhoto",
-    "tg_fail_code": 502,
-    "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
-      "DELETE FROM core.proactive_budget WHERE slot = 'loan_end';",
-      "DELETE FROM finance.transactions WHERE loan_id IN (SELECT id FROM finance.loans WHERE name = '__ctf13 Autokredit') OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf13%');",
-      "DELETE FROM finance.loans WHERE name = '__ctf13 Autokredit';",
-      "DELETE FROM finance.recurring_payments WHERE name LIKE '%__ctf13%' OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf13%') OR target_account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf13%');",
-      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf13%');",
-      "DELETE FROM finance.accounts WHERE name LIKE '__ctf13%';"
-    ],
-    "seed_sql": [
-      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctf13 Giro', 'cash', 'EUR', 'active', 'Musterbank');",
-      "SELECT finance.fn_create_loan(jsonb_build_object('name', '__ctf13 Autokredit', 'lender', 'Beispielbank', 'current_balance', 500, 'interest_rate', 0, 'monthly_annuity', 300, 'first_payment_date', (current_date + 5)::text, 'debit_account_id', (SELECT id FROM finance.accounts WHERE name = '__ctf13 Giro')));"
-    ],
-    "expect_buttons": ["finance.dialog.loan_end_btn_full", "core.reminders.btn_off"],
-    "expect_photos": {"count": 2, "texts": 1, "data": ["plan:ask:finance:loan_end:", "loan:text:", "cron_off:remind_loan_end"]},
-    "expect_sql": [
-      {"sql": "SELECT state FROM core.notification_state WHERE source = 'finance:loan_end' AND key = (SELECT id::text FROM finance.loans WHERE name = '__ctf13 Autokredit')", "expect": "fired"}
-    ]
-    },
   {
     "kind": "cron_text",
     "id": "ctf_tax_objection",
@@ -467,16 +139,241 @@
   },
   {
     "kind": "cron_text",
+    "id": "ctf_docs_one",
+    "name": "Morgen-Nachricht, einzige Sache (ko, Bild-Maler an): ein faelliger Auszug -> ein geschuetztes Foto mit einer Zeile, Knoepfe Als Text zeigen und Abschalten, kein Text; Merker fest",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
+    "recipient": "owner",
+    "card_renderer": "on",
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;"
+    ],
+    "expect_keys": ["finance.dialog.monthly_check_cap_one"],
+    "expect_buttons": ["core.list.show_text", "core.reminders.btn_off"],
+    "expect_photos": {"count": 1, "texts": 0, "photo_data": [["docs:text:statements", "cron_off:reconcile_accounts"]]},
+    "expect_sql": [
+      {"sql": "SELECT count(*) FROM core.notification_state WHERE source = 'finance:docs' AND key LIKE 'statements:%' AND state = 'fired' AND expires_at IS NULL;", "expect": "1"}
+    ]
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf03",
+    "name": "Morgen-Nachricht, einzige Sache (ko, Bild-Maler aus): ein faelliger Auszug -> Text mit Konto-Zeile und Anleitung",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
+    "recipient": "owner",
+    "card_renderer": "off",
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;",
+      "UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;"
+    ],
+    "expect_keys": ["finance.dialog.monthly_check_intro", "finance.dialog.monthly_check_line", "finance.dialog.monthly_check_howto"]
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf04",
+    "name": "Kontrollfall Owner de: Morgen-Nachricht, einzige Sache deutsch (Bild-Maler aus)",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
+    "recipient": "owner",
+    "card_renderer": "off",
+    "owner_lang": "de",
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;",
+      "UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;"
+    ],
+    "expect_keys": ["finance.dialog.monthly_check_intro", "finance.dialog.monthly_check_howto"]
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf_docs_unclear",
+    "name": "Morgen-Nachricht, einzige Sache (ko): Foto zweimal mit Zeitlimit (504) -> danach die Text-Fassung, Merker fest",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
+    "recipient": "owner",
+    "card_renderer": "on",
+    "tg_fail": "sendPhoto",
+    "tg_fail_code": 504,
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;"
+    ],
+    "expect_keys": ["finance.dialog.monthly_check_cap_one"],
+    "expect_photos": {"count": 2, "texts": 1},
+    "expect_sql": [
+      {"sql": "SELECT count(*) FROM core.notification_state WHERE source = 'finance:docs' AND key LIKE 'statements:%' AND state = 'fired' AND expires_at IS NULL;", "expect": "1"}
+    ]
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf_docs_pensions",
+    "name": "Morgen-Nachricht, einzige Sache (ko, Bild-Maler an): zwei faellige Renten -> ein geschuetztes Foto (Vorlage list)",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
+    "recipient": "owner",
+    "card_renderer": "on",
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "DELETE FROM finance.pension WHERE name IN ('__ctfd Grundrente Sonnental', '__ctfd bAV');"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "INSERT INTO finance.pension (name, pension_type) VALUES ('__ctfd Grundrente Sonnental', 'statutory');",
+      "INSERT INTO finance.pension (name, pension_type) VALUES ('__ctfd bAV', 'occupational');",
+      "INSERT INTO finance.pension_statements (pension_id, statement_date) SELECT id, current_date - 400 FROM finance.pension WHERE name = '__ctfd bAV';"
+    ],
+    "expect_keys": ["finance.dialog.pension_statement_cap"],
+    "expect_buttons": ["core.list.show_text", "core.reminders.btn_off"],
+    "expect_photos": {"count": 1, "texts": 0, "photo_data": [["docs:text:pensions", "cron_off:remind_pension_statement"]]},
+    "expect_sql": [
+      {"sql": "SELECT count(*) FROM core.notification_state WHERE source = 'finance:docs' AND key LIKE 'pensions:%' AND state = 'fired' AND expires_at IS NULL;", "expect": "1"}
+    ]
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf08",
+    "name": "Morgen-Nachricht, einzige Sache an das Mitglied (dessen Sprache): beendeter Dauerauftrag auf dessen Konto, eigener Abschalt-Knopf",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
+    "recipient": "person:lena",
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "DELETE FROM core.notification_state WHERE source = 'finance:bank_end';",
+      "DELETE FROM finance.recurring_payments WHERE name = '__ctf08 Sparrate';",
+      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name IN ('__ctf08 Giro', '__ctf08 Ziel'));",
+      "DELETE FROM finance.accounts WHERE name IN ('__ctf08 Giro', '__ctf08 Ziel');"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "INSERT INTO finance.accounts (name, account_type, currency, status, bank, owner_person_id) VALUES ('__ctf08 Giro', 'cash', 'EUR', 'active', 'Musterbank', 'lena'), ('__ctf08 Ziel', 'cash', 'EUR', 'active', NULL, NULL);",
+      "INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from, valid_to, executed_by) SELECT '__ctf08 Sparrate', g.id, z.id, -50, 'month', current_date - 3, current_date - 3, current_date - 2, 'bank' FROM finance.accounts g, finance.accounts z WHERE g.name = '__ctf08 Giro' AND z.name = '__ctf08 Ziel';"
+    ],
+    "expect_keys": ["finance.dialog.bank_end_intro", "finance.dialog.bank_end_line_standing_order", "finance.dialog.bank_end_howto"],
+    "expect_buttons": ["core.reminders.btn_off"]
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf_bank_todo",
+    "name": "Morgen-Nachricht, einzige Sache (ko): Bank-Zettel mit Zeile, Erledigt-Knopf und Abschalten",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
+    "recipient": "owner",
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "DELETE FROM core.notification_state WHERE source = 'finance:bank_todo';",
+      "DELETE FROM finance.recurring_payments WHERE name = 'CRONTEXT BT';"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from) SELECT 'CRONTEXT BT', a.id, b.id, -50, 'month', 5, CURRENT_DATE + 5, CURRENT_DATE + 5 FROM finance.accounts a, finance.accounts b WHERE a.name = 'Lindenbank Giro' AND b.name = 'Testbroker Cash Girokonto';",
+      "INSERT INTO finance.bank_todos (head_id, event, created_at) SELECT id, 'setup', now() - interval '1 day' FROM finance.recurring_payments WHERE name = 'CRONTEXT BT';"
+    ],
+    "expect_keys": ["finance.bank_todo.howto"],
+    "expect_buttons": ["core.reminders.btn_off"]
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf12",
+    "name": "Morgen-Nachricht, einzige Sache (ko, Bild-Maler an): Kredit laeuft aus -> ein geschuetztes Foto mit drei Knoepfen, Merker fest, der Berater kennt die Nachricht (Gedaechtnis)",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
+    "recipient": "owner",
+    "card_renderer": "on",
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "DELETE FROM core.notification_state WHERE source = 'finance:loan_end';",
+      "DELETE FROM finance.transactions WHERE loan_id IN (SELECT id FROM finance.loans WHERE name = '__ctf12 Autokredit') OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%');",
+      "DELETE FROM finance.loans WHERE name = '__ctf12 Autokredit';",
+      "DELETE FROM finance.recurring_payments WHERE name LIKE '%__ctf12%' OR account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%') OR target_account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%');",
+      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctf12%');",
+      "DELETE FROM finance.accounts WHERE name LIKE '__ctf12%';"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctf12 Giro', 'cash', 'EUR', 'active', 'Musterbank');",
+      "SELECT finance.fn_create_loan(jsonb_build_object('name', '__ctf12 Autokredit', 'lender', 'Beispielbank', 'current_balance', 500, 'interest_rate', 0, 'monthly_annuity', 300, 'first_payment_date', (current_date + 5)::text, 'debit_account_id', (SELECT id FROM finance.accounts WHERE name = '__ctf12 Giro')));"
+    ],
+    "expect_keys": ["finance.dialog.loan_end_cap_full"],
+    "expect_photos": {"count": 1, "texts": 0, "data": ["plan:ask:finance:loan_end:", "loan:text:", "cron_off:remind_loan_end"]},
+    "expect_buttons": ["finance.dialog.loan_end_btn_full", "core.list.show_text", "core.reminders.btn_off"],
+    "expect_sql": [
+      {"sql": "SELECT state FROM core.notification_state WHERE source = 'finance:loan_end' AND key = (SELECT id::text FROM finance.loans WHERE name = '__ctf12 Autokredit')", "expect": "fired"},
+      {"sql": "SELECT count(*) > 0 FROM agent.finance_advisor_chat_memory WHERE message::text LIKE '%__ctf12 Autokredit%';", "expect": "t"}
+    ]
+  },
+  {
+    "kind": "cron_text",
     "id": "ctf_price_up",
-    "name": "Preis gestiegen an den Owner (ko) als Bild-Karte: Konsum-Kette 29,90 -> 34,90 per Kontoauszug -> ein geschuetztes Foto (Vorlage progress) mit der Zeile Name, Konto, Mehrbetrag, Frage und den Knoepfen Ja/Nein, Als Text zeigen, Abschalten; kein Text; Merker asked. Der Tipp (q:) ist in tests/db/finance/test_fn_prompt_answer_price_up.sql und tests/db/core/test_chat_prompts.sql geprueft",
-    "workflow": "agent.finance.cron_remind_price_up",
-    "schedule_key": "remind_price_up",
-    "cron_enable": "remind_price_up",
+    "name": "Morgen-Nachricht, einzige Sache (ko, Bild-Maler an): Preis gestiegen -> die Frage selbst als geschuetztes Foto mit ihren Knoepfen, Meldung gilt als gefragt",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
     "card_renderer": "on",
     "recipient": "owner",
     "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
       "DELETE FROM agent.chat_prompts WHERE kind = 'price_up';",
-      "DELETE FROM core.proactive_budget WHERE slot = 'price_up';",
       "DELETE FROM finance.price_up_notices WHERE root_id IN (SELECT id FROM finance.recurring_payments WHERE name LIKE '__ctfpu%');",
       "DELETE FROM finance.transactions WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
       "DELETE FROM finance.recurring_payments WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
@@ -485,6 +382,9 @@
       "DELETE FROM finance.accounts WHERE name LIKE '__ctfpu%';"
     ],
     "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
       "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctfpu Giro', 'cash', 'EUR', 'active', 'Musterbank');",
       "INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in) SELECT id, current_date - 100, current_date - 5, 0, 0, 'EUR', 0, 0, 0, 0 FROM finance.accounts WHERE name = '__ctfpu Giro';",
       "INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) SELECT '__ctfpu Beispiel-Fitness', id, -29.90, 'month', current_date - 150, current_date - 150 FROM finance.accounts WHERE name = '__ctfpu Giro';",
@@ -492,15 +392,8 @@
       "SELECT finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', id, 'due_date', current_date - 50, 'amount', 34.90)) FROM finance.recurring_payments WHERE name = '__ctfpu Beispiel-Fitness';",
       "UPDATE finance.transactions t SET bank_statement_id = s.id FROM finance.bank_statements s JOIN finance.accounts a ON a.id = s.account_id WHERE a.name = '__ctfpu Giro' AND t.account_id = a.id;"
     ],
-    "expect_keys": [
-      "finance.price_up.pic_caption"
-    ],
-    "expect_buttons": [
-      "finance.price_up.btn_take",
-      "finance.price_up.btn_wrong",
-      "core.list.show_text",
-      "core.reminders.btn_off"
-    ],
+    "expect_keys": ["finance.price_up.pic_caption"],
+    "expect_buttons": ["finance.price_up.btn_take", "finance.price_up.btn_wrong", "core.list.show_text", "core.reminders.btn_off"],
     "expect_photos": {"count": 1, "texts": 0, "data": ["q:", "q:", "q:", "cron_off:remind_price_up"]},
     "expect_sql": [
       {"sql": "SELECT n.status FROM finance.price_up_notices n JOIN finance.recurring_payments r ON r.id = n.root_id WHERE r.name = '__ctfpu Beispiel-Fitness'", "expect": "asked"}
@@ -509,15 +402,17 @@
   {
     "kind": "cron_text",
     "id": "ctf_price_up_text",
-    "name": "Preis gestiegen ohne Bild-Maler -> Text-Fassung wie bisher (Frage mit alt/neu/Jahreswert, zwei Knoepfe), kein Foto, Merker asked",
-    "workflow": "agent.finance.cron_remind_price_up",
-    "schedule_key": "remind_price_up",
-    "cron_enable": "remind_price_up",
+    "name": "Morgen-Nachricht, einzige Sache (ko, Bild-Maler aus): Preis gestiegen -> die Frage als Text, kein Foto",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
     "card_renderer": "off",
     "recipient": "owner",
     "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
       "DELETE FROM agent.chat_prompts WHERE kind = 'price_up';",
-      "DELETE FROM core.proactive_budget WHERE slot = 'price_up';",
       "DELETE FROM finance.price_up_notices WHERE root_id IN (SELECT id FROM finance.recurring_payments WHERE name LIKE '__ctfpu%');",
       "DELETE FROM finance.transactions WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
       "DELETE FROM finance.recurring_payments WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
@@ -526,6 +421,9 @@
       "DELETE FROM finance.accounts WHERE name LIKE '__ctfpu%';"
     ],
     "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
       "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctfpu Giro', 'cash', 'EUR', 'active', 'Musterbank');",
       "INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in) SELECT id, current_date - 100, current_date - 5, 0, 0, 'EUR', 0, 0, 0, 0 FROM finance.accounts WHERE name = '__ctfpu Giro';",
       "INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) SELECT '__ctfpu Beispiel-Fitness', id, -29.90, 'month', current_date - 150, current_date - 150 FROM finance.accounts WHERE name = '__ctfpu Giro';",
@@ -533,13 +431,8 @@
       "SELECT finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', id, 'due_date', current_date - 50, 'amount', 34.90)) FROM finance.recurring_payments WHERE name = '__ctfpu Beispiel-Fitness';",
       "UPDATE finance.transactions t SET bank_statement_id = s.id FROM finance.bank_statements s JOIN finance.accounts a ON a.id = s.account_id WHERE a.name = '__ctfpu Giro' AND t.account_id = a.id;"
     ],
-    "expect_keys": [
-      "finance.price_up.ask"
-    ],
-    "expect_buttons": [
-      "finance.price_up.btn_take",
-      "finance.price_up.btn_wrong"
-    ],
+    "expect_keys": ["finance.price_up.ask"],
+    "expect_buttons": ["finance.price_up.btn_take", "finance.price_up.btn_wrong"],
     "expect_photos": {"count": 0, "texts": 1},
     "expect_sql": [
       {"sql": "SELECT n.status FROM finance.price_up_notices n JOIN finance.recurring_payments r ON r.id = n.root_id WHERE r.name = '__ctfpu Beispiel-Fitness'", "expect": "asked"}
@@ -547,16 +440,18 @@
   },
   {
     "kind": "cron_text",
-    "id": "ctf_price_up_two",
-    "name": "Preis gestiegen bei zwei Empfaengern am selben Tag (Owner-Konto und Konto der Partnerin, Bild-Maler aus) -> genau eine Text-Frage an den Owner, die Frage der Partnerin geht in ihren Chat (offen, gesendet), nicht ein zweites Mal an den Owner",
-    "workflow": "agent.finance.cron_remind_price_up",
-    "schedule_key": "remind_price_up",
-    "cron_enable": "remind_price_up",
-    "card_renderer": "off",
+    "id": "ctf_morning_two",
+    "name": "Morgen-Nachricht (ko): zwei Sachen -> eine Nachricht mit Kopf, Zeile je Sache, Fusszeile und einem Knopf je Sache; beide Merker fest",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
     "recipient": "owner",
     "reset_sql": [
-      "DELETE FROM agent.chat_prompts WHERE kind = 'price_up' OR (chat_id IN ('__OWNER_UID__', core.fn_person_chat_id('lena')::text) AND status IN ('open', 'queued'));",
-      "DELETE FROM core.proactive_budget WHERE slot = 'price_up';",
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';",
+      "DELETE FROM agent.chat_prompts WHERE kind = 'price_up';",
       "DELETE FROM finance.price_up_notices WHERE root_id IN (SELECT id FROM finance.recurring_payments WHERE name LIKE '__ctfpu%');",
       "DELETE FROM finance.transactions WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
       "DELETE FROM finance.recurring_payments WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
@@ -565,24 +460,62 @@
       "DELETE FROM finance.accounts WHERE name LIKE '__ctfpu%';"
     ],
     "seed_sql": [
-      "INSERT INTO finance.accounts (name, account_type, currency, status, bank, owner_person_id) VALUES ('__ctfpu Giro', 'cash', 'EUR', 'active', 'Musterbank', NULL), ('__ctfpu Giro Lena', 'cash', 'EUR', 'active', 'Musterbank', 'lena');",
-      "INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in) SELECT id, current_date - 100, current_date - 5, 0, 0, 'EUR', 0, 0, 0, 0 FROM finance.accounts WHERE name IN ('__ctfpu Giro', '__ctfpu Giro Lena');",
-      "INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) SELECT x.n, a.id, x.amt, 'month', current_date - 150, current_date - 150 FROM finance.accounts a JOIN (VALUES ('__ctfpu Giro', '__ctfpu Beispiel-Fitness', -29.90), ('__ctfpu Giro Lena', '__ctfpu Beispiel-Sprachkurs', -18.40)) x(acc, n, amt) ON x.acc = a.name;",
-      "SELECT finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', id, 'due_date', current_date - 80)) FROM finance.recurring_payments WHERE name IN ('__ctfpu Beispiel-Fitness', '__ctfpu Beispiel-Sprachkurs');",
-      "SELECT finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', id, 'due_date', current_date - 50, 'amount', CASE name WHEN '__ctfpu Beispiel-Fitness' THEN 34.90 ELSE 22.60 END)) FROM finance.recurring_payments WHERE name IN ('__ctfpu Beispiel-Fitness', '__ctfpu Beispiel-Sprachkurs');",
-      "UPDATE finance.transactions t SET bank_statement_id = s.id FROM finance.bank_statements s JOIN finance.accounts a ON a.id = s.account_id WHERE a.name IN ('__ctfpu Giro', '__ctfpu Giro Lena') AND t.account_id = a.id;"
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;",
+      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctfpu Giro', 'cash', 'EUR', 'active', 'Musterbank');",
+      "INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in) SELECT id, current_date - 100, current_date - 5, 0, 0, 'EUR', 0, 0, 0, 0 FROM finance.accounts WHERE name = '__ctfpu Giro';",
+      "INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) SELECT '__ctfpu Beispiel-Fitness', id, -29.90, 'month', current_date - 150, current_date - 150 FROM finance.accounts WHERE name = '__ctfpu Giro';",
+      "SELECT finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', id, 'due_date', current_date - 80)) FROM finance.recurring_payments WHERE name = '__ctfpu Beispiel-Fitness';",
+      "SELECT finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', id, 'due_date', current_date - 50, 'amount', 34.90)) FROM finance.recurring_payments WHERE name = '__ctfpu Beispiel-Fitness';",
+      "UPDATE finance.transactions t SET bank_statement_id = s.id FROM finance.bank_statements s JOIN finance.accounts a ON a.id = s.account_id WHERE a.name = '__ctfpu Giro' AND t.account_id = a.id;"
     ],
-    "expect_keys": [
-      "finance.price_up.ask"
-    ],
-    "expect_buttons": [
-      "finance.price_up.btn_take",
-      "finance.price_up.btn_wrong"
-    ],
+    "expect_keys": ["core.morning.head_two", "core.morning.footer"],
+    "expect_buttons": ["finance.open.btn_statement", "finance.open.btn_price_up"],
     "expect_photos": {"count": 0, "texts": 1},
     "expect_sql": [
-      {"sql": "SELECT n.status FROM finance.price_up_notices n JOIN finance.recurring_payments r ON r.id = n.root_id WHERE r.name = '__ctfpu Beispiel-Fitness'", "expect": "asked"},
-      {"sql": "SELECT q.status || '/' || (q.message_id IS NOT NULL) FROM agent.chat_prompts q WHERE q.kind = 'price_up' AND q.chat_id = core.fn_person_chat_id('lena')::text", "expect": "open/true"}
+      {"sql": "SELECT count(*) FROM core.notification_state WHERE source = 'finance:docs' AND key LIKE 'statements:%' AND state = 'fired' AND expires_at IS NULL;", "expect": "1"},
+      {"sql": "SELECT count(*) FROM core.notification_state WHERE source = 'finance:price_up' AND key LIKE '%' AND state = 'fired' AND expires_at IS NULL;", "expect": "1"}
+    ]
+  },
+  {
+    "kind": "cron_text",
+    "id": "ctf_morning_rejected",
+    "name": "Morgen-Nachricht: Telegram lehnt ab -> nichts gilt als gesagt, jeder Merker laeuft ab und die Sachen kommen im naechsten Lauf wieder",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
+    "recipient": "owner",
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() WHERE name = 'Lindenbank Giro';",
+      "DELETE FROM agent.chat_prompts WHERE kind = 'price_up';",
+      "DELETE FROM finance.price_up_notices WHERE root_id IN (SELECT id FROM finance.recurring_payments WHERE name LIKE '__ctfpu%');",
+      "DELETE FROM finance.transactions WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
+      "DELETE FROM finance.recurring_payments WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
+      "DELETE FROM finance.bank_statements WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
+      "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE '__ctfpu%');",
+      "DELETE FROM finance.accounts WHERE name LIKE '__ctfpu%';"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "UPDATE core.config SET value = CASE key WHEN 'statement_ask_days' THEN '1,31' ELSE '1' END WHERE category = 'finance' AND key IN ('statement_ask_days', 'pension_ask_day');",
+      "UPDATE finance.accounts SET created_at = now() - interval '400 days' WHERE name = 'Lindenbank Giro' AND last_reconciled_at IS NULL;",
+      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctfpu Giro', 'cash', 'EUR', 'active', 'Musterbank');",
+      "INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in) SELECT id, current_date - 100, current_date - 5, 0, 0, 'EUR', 0, 0, 0, 0 FROM finance.accounts WHERE name = '__ctfpu Giro';",
+      "INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) SELECT '__ctfpu Beispiel-Fitness', id, -29.90, 'month', current_date - 150, current_date - 150 FROM finance.accounts WHERE name = '__ctfpu Giro';",
+      "SELECT finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', id, 'due_date', current_date - 80)) FROM finance.recurring_payments WHERE name = '__ctfpu Beispiel-Fitness';",
+      "SELECT finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', id, 'due_date', current_date - 50, 'amount', 34.90)) FROM finance.recurring_payments WHERE name = '__ctfpu Beispiel-Fitness';",
+      "UPDATE finance.transactions t SET bank_statement_id = s.id FROM finance.bank_statements s JOIN finance.accounts a ON a.id = s.account_id WHERE a.name = '__ctfpu Giro' AND t.account_id = a.id;"
+    ],
+    "tg_fail": "sendMessage",
+    "expect_keys": ["core.morning.head_two"],
+    "expect_sql": [
+      {"sql": "SELECT count(*) FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up') AND state = 'fired' AND expires_at IS NULL;", "expect": "0"}
     ]
   }
 ]

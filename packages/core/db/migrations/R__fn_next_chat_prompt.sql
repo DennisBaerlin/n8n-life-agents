@@ -20,6 +20,7 @@
 --        nach core.fn_advisor_hot_since fuer eine Paket-Meldung ihres Zeitplans.
 --     notice (nur der Zeitplan eines Pakets): sendet genau die wartende Paket-Meldung, nie etwas anderes. Eine Paket-Meldung geht sonst
 --        nur hinaus, wenn dieser Lauf sie selbst angelegt hat; nie unter eine andere Antwort, nie nach einem Tipp.
+--        Eine vorbereitete Meldung (payload.prepared, core.fn_queue_package_prompt) nimmt kein Zeitplan mit: sie wartet auf den Tipp oder die Morgen-Nachricht.
 --     3. Keine offene Zeile -> die erste faellige Zeile (core.fn_chat_prompt_due) des juengsten Stapels wird open und gesendet: ein
 --        neuer Vorschlag mitten in einem Stapel (Anmerkung zu einem Prüfpunkt) kommt zuerst, danach geht der alte Stapel weiter.
 --        Innerhalb eines Stapels ueberholt keine Karte eine fruehere. Ein Stapel, dessen Uebersicht mit pause beantwortet wurde, wartet,
@@ -159,7 +160,7 @@ AS $$
     SELECT CASE
         -- Meldungen und Antwort-Knoepfe stehen nach dem ersten Zeigen im Chat; ein zweites Mal kaemen sie doppelt
         WHEN k.on_reply = 'supersede' AND q.message_id IS NOT NULL THEN false
-        WHEN p_notice THEN k.package <> 'core'
+        WHEN p_notice THEN k.package <> 'core' AND NOT q.payload ? 'prepared'
         WHEN k.package <> 'core' THEN q.created_at >= p_since AND NOT q.payload ? 'parked_at'
         WHEN q.message_id IS NULL AND q.created_at >= p_since THEN true
         ELSE NOT p_replied AND NOT q.payload ? 'parked_at' END

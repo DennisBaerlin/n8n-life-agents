@@ -1,7 +1,7 @@
 -- ============================================================
 -- finance.fn_open_items(p) (READ, STABLE) — was aus den Finanzen gerade auf eine Person wartet (Quelle fuer core.fn_open_items)
 --   Je Art zaehlt die Sache selbst, nicht nur die Frage dazu: wer den Preis inzwischen selbst angepasst hat, sieht sie nicht mehr.
---     price_up:<meldung>     Frage „Preis gestiegen“: Meldung noch asked, Zahlung laeuft, Betrag noch nicht angepasst (Schalter
+--     price_up:<meldung>     Frage „Preis gestiegen“: finance.fn_price_up_open (Schalter
 --                            remind_price_up);
 --     recurring_group:<frage> neue regelmaessige Buchungen aus dem Auszug, solange mindestens eine Zeile staged ist;
 --     recurring_single       dieselben Vorschlaege, einzeln geschickt und unbeantwortet (hoechstens 7 Tage alt); der Tipp bringt
@@ -11,9 +11,11 @@
 --                            fuer alle Konten; subjects statement:<konto> ersetzt den Hinweis der Konten-Seite;
 --     bank_todo:<erste id>   Auftraege, die die Person bei ihrer Bank einstellen muss (finance.fn_bank_todo_groups);
 --     pensions               faellige Renteninformationen (nur Owner, Schalter remind_pension_statement).
+--   Nur auf Nachfrage (p.news, fuer die Morgen-Nachricht; sie warten nicht, darum stehen sie weder in der App noch unter „Was ist offen?“),
+--   finance.fn_open_items_news: bank_end:<kopf> (finance.fn_bank_end_for), loan_end:<kredit> (nur Owner, Schalter remind_loan_end).
 --   Nicht hier: account_short und die Spar-Deckung (plan_point savings_funding), sie stehen schon als Zahl oben auf der Konten- bzw.
 --   Ziele-Seite; Fristen, die niemand als erledigt melden kann (Einspruch), sonst stuende der Hinweis wochenlang da.
---   p: {person_id, chat_id, role, prompts:[{id, kind, payload}], reply_for}. reply (Text und Knoepfe wie die Erinnerung selbst) traegt nur
+--   p: {person_id, chat_id, role, prompts:[{id, kind, payload}], reply_for, news:[Schluessel]}. reply (Text und Knoepfe wie die Erinnerung selbst) traegt nur
 --   der Eintrag reply_for.
 --   RUECKGABE: jsonb-Array in der Form von core.fn_open_items. INVOKER unter der Host-Credential.
 --   Tests: tests/db/finance/test_fn_open_items.sql
@@ -57,11 +59,7 @@ BEGIN
     FOR r IN SELECT (e->>'id')::bigint AS id, e->>'kind' AS kind, e->'payload' AS pl
                FROM jsonb_array_elements(COALESCE(p->'prompts', '[]'::jsonb)) WITH ORDINALITY x(e, o) ORDER BY o LOOP
         IF r.kind = 'price_up' THEN
-            CONTINUE WHEN NOT core.fn_reminder_allowed('remind_price_up', v_pid)
-                OR NOT EXISTS (SELECT 1 FROM finance.price_up_notices n
-                                 JOIN finance.recurring_payments h ON h.id = COALESCE(finance.fn_recurring_lineage_head(n.root_id), n.root_id)
-                                WHERE n.id = (r.pl->>'notice_id')::int AND n.status = 'asked' AND h.status = 'active'
-                                  AND (h.valid_to IS NULL OR h.valid_to > CURRENT_DATE) AND round(abs(h.amount) * 100) <> n.amount_cents);
+            CONTINUE WHEN NOT core.fn_reminder_allowed('remind_price_up', v_pid) OR NOT finance.fn_price_up_open((r.pl->>'notice_id')::int);
             v_it := r.pl->'item';
             v_what := jsonb_build_object('name', v_it->>'name',
                 'new', core.fn_ui_money((v_it->>'amount_new')::numeric, v_it->>'currency'),
@@ -133,8 +131,7 @@ BEGIN
                             'text', core.fn_ui_tpl('finance.open.missing', jsonb_build_object('what', v_what)),
                             'button', core.fn_ui_tpl('finance.open.btn_missing')) END;
             IF v_for = 'statements' THEN
-                v_it := v_it || jsonb_build_object('reply', finance.fn_handle_docs_text_cb(jsonb_build_object(
-                    'data', 'docs:text:statements', 'chat_id', v_chat, 'chat_type', 'private'))->'reply');
+                v_it := v_it || finance.fn_docs_due_reply('statements', v_chat, v_lang);
             END IF;
             v_out := v_out || jsonb_build_array(v_it);
         END IF;
@@ -166,7 +163,7 @@ BEGIN
                         jsonb_build_array(jsonb_build_object('data', 'btodo:' || (g->>'first_id') || ':' || (g->>'max_id'), 'text',
                             core.fn_ui_text(CASE WHEN g->>'bank' IS NULL THEN 'finance.bank_todo.btn_done_generic' ELSE 'finance.bank_todo.btn_done' END, v_lang, v_bank))),
                         jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.reminders.btn_off', v_lang),
-                            'data', CASE WHEN v_owner THEN 'cron_off:' ELSE 'rem:off:' END || v_off)))));
+                            'data', CASE WHEN v_owner THEN 'cron_off:remind_bank_todo' ELSE 'rem:off:remind_bank_todo_person' END)))));
             END IF;
             v_out := v_out || jsonb_build_array(v_it);
         END LOOP;
@@ -182,13 +179,66 @@ BEGIN
                         ELSE jsonb_build_object('name', core.fn_ui_tpl('finance.open.pensions_name'),
                                  'text', core.fn_ui_tpl('finance.open.pensions', jsonb_build_object('n', v_n))) END;
             IF v_for = 'pensions' THEN
-                v_it := v_it || jsonb_build_object('reply', finance.fn_handle_docs_text_cb(jsonb_build_object(
-                    'data', 'docs:text:pensions', 'chat_id', v_chat, 'chat_type', 'private'))->'reply');
+                v_it := v_it || finance.fn_docs_due_reply('pensions', v_chat, v_lang);
             END IF;
             v_out := v_out || jsonb_build_array(v_it);
         END IF;
+    END IF;
+    IF COALESCE(jsonb_array_length(p->'news'), 0) > 0 THEN
+        v_out := v_out || finance.fn_open_items_news(p, v_lang);
     END IF;
     RETURN v_out;
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_open_items(jsonb) FROM public;
+
+-- Neuigkeiten, nach denen gefragt wurde (READ): dieselbe Form wie fn_open_items; reply = der Wortlaut der Meldung, beim Kredit samt note (Eintrag fuers Gedaechtnis)
+CREATE OR REPLACE FUNCTION finance.fn_open_items_news(p jsonb, p_lang text)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_owner boolean := COALESCE(p->>'role' = 'owner', false);
+    v_out   jsonb := '[]'::jsonb;
+    v_it    jsonb;
+    v_key   text;
+    v_own   boolean;
+    b       jsonb;
+    r       record;
+BEGIN
+    FOR b IN SELECT e FROM jsonb_array_elements(CASE WHEN p->'news' @? '$[*] ? (@ starts with "bank_end:")' THEN finance.fn_bank_end_for(p) ELSE '[]'::jsonb END) e LOOP
+        v_key := 'bank_end:' || (b->>'head');
+        CONTINUE WHEN NOT p->'news' ? v_key;
+        v_own := b->>'holder_name' IS NULL OR b->>'holder_person_id' = p->>'person_id';
+        v_it := jsonb_build_object('key', v_key, 'state', 'warn', 'icon', 'info', 'emoji', '🏦', 'name', b->>'name',
+            'text', core.fn_ui_tpl(CASE WHEN b->>'kind' = 'savings_plan' THEN CASE WHEN v_own THEN 'finance.open.bank_end_plan' ELSE 'finance.open.bank_end_plan_other' END
+                                        WHEN v_own THEN 'finance.open.bank_end' ELSE 'finance.open.bank_end_other' END,
+                                   CASE WHEN v_own THEN '{}'::jsonb ELSE jsonb_build_object('holder', b->>'holder_name') END),
+            'button', core.fn_ui_tpl(CASE WHEN b->>'kind' = 'savings_plan' THEN 'finance.open.btn_bank_end_plan' ELSE 'finance.open.btn_bank_end' END));
+        IF p->>'reply_for' = v_key THEN
+            v_it := v_it || jsonb_build_object('reply', finance.fn_bank_end_message(b, v_owner, v_own, p_lang));
+        END IF;
+        v_out := v_out || jsonb_build_array(v_it);
+    END LOOP;
+
+    IF v_owner AND core.fn_reminder_allowed('remind_loan_end', NULL) THEN
+        FOR r IN SELECT l.id, finance.fn_loan_end_due(l.id) AS run FROM finance.loans l
+                  WHERE l.status = 'active' AND p->'news' ? ('loan_end:' || l.id) ORDER BY l.id LOOP
+            CONTINUE WHEN r.run IS NULL;
+            v_it := jsonb_build_object('key', 'loan_end:' || r.id, 'state', 'warn', 'icon', 'info', 'emoji', '💳', 'name', r.run->>'name',
+                'text', core.fn_ui_tpl(CASE WHEN r.run->>'end_kind' = 'final' THEN 'finance.open.loan_end_final' ELSE 'finance.open.loan_end' END,
+                                       jsonb_build_object('date', core.fn_ui_date((r.run->>'last_due')::date))),
+                'button', core.fn_ui_tpl('finance.open.btn_loan_end'));
+            IF p->>'reply_for' = 'loan_end:' || r.id THEN
+                b := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', r.id, 'lang', p_lang));
+                v_it := v_it || jsonb_build_object('reply', jsonb_build_object('text', b->'text', 'buttons', b->'buttons', 'note', jsonb_build_object('agent', 'agent.finance_advisor', 'msg', b->'note_msg'),
+                    'picture', finance.fn_loan_runoff_picture(jsonb_build_object('loan_id', r.id, 'lang', p_lang))));
+            END IF;
+            v_out := v_out || jsonb_build_array(v_it);
+        END LOOP;
+    END IF;
+    RETURN v_out;
+END;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_open_items_news(jsonb, text) FROM public;

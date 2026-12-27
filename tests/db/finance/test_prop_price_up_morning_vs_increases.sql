@@ -1,9 +1,8 @@
--- tests/db/finance/test_prop_price_up_due_vs_increases.sql
--- Eigenschafts-Test: Meldungen "Preis gestiegen" verschicken (fn_price_up_due) gegen die Liste der Erhoehungen
--- (fn_price_increases).
---   P1 je Empfaenger geht genau die oberste Erhoehung seiner Liste raus; Merker und Frage tragen deren Betraege
---   P2 danach fehlt genau diese in der Liste, die anderen stehen unveraendert da
---   P3 am selben Tag kommt nichts Zweites; ueber die Folgetage wird jede Erhoehung genau einmal gemeldet
+-- tests/db/finance/test_prop_price_up_morning_vs_increases.sql
+-- Eigenschafts-Test: Meldungen "Preis gestiegen" (fn_price_up_morning) gegen die Liste der Erhoehungen (fn_price_increases).
+--   P1 je Empfaenger genau seine Erhoehungen in der Reihenfolge der Liste; Merker und Frage tragen deren Betraege
+--   P2 danach steht keine davon mehr in der Liste
+--   P3 am selben Tag kommt nichts Zweites
 -- Werte erfunden.
 BEGIN;
 INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
@@ -21,8 +20,8 @@ ON CONFLICT (kind) DO NOTHING;
 DO $$
 DECLARE
   t date := current_date;
-  v_o int; v_p int; v_stmt_o int; v_stmt_p int; v_rp int; r record; v_res jsonb; v_pre jsonb; v_post jsonb; it jsonb; top jsonb;
-  v_total int; v_asked int := 0; v_day int; n finance.price_up_notices%ROWTYPE; v_q agent.chat_prompts%ROWTYPE;
+  v_o int; v_p int; v_stmt_o int; v_stmt_p int; v_rp int; r record; v_res jsonb; v_pre jsonb;
+  v_total int; v_asked int := 0;
 BEGIN
   INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__ppd_o__', 'Olli Muster', 'owner'), ('__ppd_p__', 'Petra Muster', 'partner')
   ON CONFLICT (person_id) DO NOTHING;
@@ -50,43 +49,27 @@ BEGIN
   v_total := jsonb_array_length(finance.fn_price_increases('{}'::jsonb)->'items');
   IF v_total <> 5 THEN RAISE EXCEPTION 'FAIL setup: % Erhoehungen', finance.fn_price_increases('{}'::jsonb); END IF;
 
-  FOR v_day IN 1..4 LOOP
-    DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
-    v_pre := finance.fn_price_increases('{}'::jsonb)->'items';
-    v_res := finance.fn_price_up_due(jsonb_build_object('footer_key', 'core.reminders.card_footer'));
-    v_post := finance.fn_price_increases('{}'::jsonb)->'items';
-    -- P1: ein Eintrag je Empfaenger mit offener Erhoehung
-    IF jsonb_array_length(v_res->'items') IS DISTINCT FROM (SELECT count(DISTINCT e->>'recipient_person_id') FROM jsonb_array_elements(v_pre) e) THEN
-      RAISE EXCEPTION 'FAIL P1 Tag %: % Meldungen zu %', v_day, v_res, v_pre; END IF;
-    FOR it IN SELECT e FROM jsonb_array_elements(v_res->'items') e LOOP
-      SELECT e INTO top FROM jsonb_array_elements(v_pre) WITH ORDINALITY x(e, o)
-       WHERE e->>'recipient_person_id' = it->>'person_id' ORDER BY o LIMIT 1;
-      SELECT * INTO n FROM finance.price_up_notices WHERE id = (it->>'notice_id')::int;
-      SELECT * INTO v_q FROM agent.chat_prompts WHERE id = (it->>'prompt_id')::bigint;
-      IF n.root_id IS DISTINCT FROM (top->>'root_id')::int
-         OR n.amount_cents IS DISTINCT FROM ((top->>'amount_new')::numeric * 100)::bigint
-         OR n.amount_old_cents IS DISTINCT FROM ((top->>'amount_old')::numeric * 100)::bigint
-         OR n.due_date IS DISTINCT FROM (top->>'due_date')::date OR n.person_id IS DISTINCT FROM it->>'person_id'
-         OR v_q.payload->'item' IS DISTINCT FROM top OR v_q.chat_id IS DISTINCT FROM it->>'chat_id' THEN
-        RAISE EXCEPTION 'FAIL P1 Tag %: Merker % / Frage % statt %', v_day, to_jsonb(n), v_q.payload, top; END IF;
-      v_asked := v_asked + 1;
-    END LOOP;
+  v_pre := finance.fn_price_increases('{}'::jsonb)->'items';
+  FOR r IN SELECT * FROM (VALUES ('__ppd_o__', '7841', 'owner'), ('__ppd_p__', '7842', 'partner')) x(pid, chat, role) LOOP
+    v_res := finance.fn_price_up_morning(jsonb_build_object('person_id', r.pid, 'chat_id', r.chat, 'role', r.role));
+    -- P1
+    IF (SELECT jsonb_agg(x.i ORDER BY x.o) FROM (SELECT c.payload->'item' AS i, k.o, n.id, c.chat_id FROM jsonb_array_elements(v_res) WITH ORDINALITY k(e, o)
+          JOIN finance.price_up_notices n ON 'price_up:' || n.id = k.e->>'key' JOIN agent.chat_prompts c ON c.payload->>'subject' = n.id::text AND c.chat_id = r.chat
+         WHERE n.person_id = r.pid AND n.root_id = (c.payload->'item'->>'root_id')::int AND n.due_date = (c.payload->'item'->>'due_date')::date
+           AND n.amount_cents = ((c.payload->'item'->>'amount_new')::numeric * 100)::bigint
+           AND n.amount_old_cents = ((c.payload->'item'->>'amount_old')::numeric * 100)::bigint) x)
+       IS DISTINCT FROM (SELECT jsonb_agg(e ORDER BY o) FROM jsonb_array_elements(v_pre) WITH ORDINALITY y(e, o) WHERE e->>'recipient_person_id' = r.pid) THEN
+      RAISE EXCEPTION 'FAIL P1 %: % statt %', r.pid, v_res, v_pre; END IF;
+    v_asked := v_asked + jsonb_array_length(v_res);
     -- P2
-    IF v_post IS DISTINCT FROM (SELECT COALESCE(jsonb_agg(e ORDER BY o), '[]'::jsonb) FROM jsonb_array_elements(v_pre) WITH ORDINALITY x(e, o)
-                                 WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'items') s
-                                                     JOIN finance.price_up_notices pn ON pn.id = (s->>'notice_id')::int
-                                                    WHERE pn.root_id = (e->>'root_id')::int)) THEN
-      RAISE EXCEPTION 'FAIL P2 Tag %: % nach % aus %', v_day, v_post, v_res, v_pre; END IF;
-    -- P3 gleicher Tag: auch mit beantworteter Frage und freiem Budget nichts Zweites
-    UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'wrong', decided_at = now() WHERE chat_id IN ('7841', '7842');
-    DELETE FROM core.proactive_budget;
-    v_res := finance.fn_price_up_due(jsonb_build_object('footer_key', 'core.reminders.card_footer'));
-    IF jsonb_array_length(v_res->'items') <> 0 THEN RAISE EXCEPTION 'FAIL P3 Tag %: zweite Meldung %', v_day, v_res; END IF;
-    UPDATE finance.price_up_notices SET asked_at = asked_at - interval '1 day';   -- Folgetag
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_price_increases('{}'::jsonb)->'items') e WHERE e->>'recipient_person_id' = r.pid) THEN
+      RAISE EXCEPTION 'FAIL P2 %: steht noch in der Liste', r.pid; END IF;
+    -- P3
+    IF finance.fn_price_up_morning(jsonb_build_object('person_id', r.pid, 'chat_id', r.chat, 'role', r.role)) <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL P3 %', r.pid; END IF;
   END LOOP;
   IF v_asked <> v_total OR (SELECT count(*) FROM finance.price_up_notices WHERE ask_count = 1) <> v_total THEN
-    RAISE EXCEPTION 'FAIL P3: % Meldungen fuer % Erhoehungen', v_asked, v_total; END IF;
-  RAISE NOTICE 'PASS prop price up due vs increases [% Erhoehungen, P1-P3]', v_total;
+    RAISE EXCEPTION 'FAIL: % Meldungen fuer % Erhoehungen', v_asked, v_total; END IF;
+  RAISE NOTICE 'PASS prop price up morning vs increases [% Erhoehungen, P1-P3]', v_total;
 END $$;
 
 ROLLBACK;

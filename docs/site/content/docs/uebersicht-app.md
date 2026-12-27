@@ -92,7 +92,14 @@ Ein Beispiel: Ziel „Urlaub“ über 3.000 € bis Juni, gespart sind 1.200 €
 
 ### Hinweise auf der Startseite
 
-Was Aufmerksamkeit braucht, steht als Hinweis oben auf der Startseite, Rotes vor Gelbem. Ein Tipp auf einen Hinweis öffnet den passenden Bildschirm. Ein Beispiel: „Girokonto: Der tiefste Stand (120 € am 20.11.) liegt unter dem Puffer. Vorschlag: 100 € vom Tagesgeld bis 18.11. umbuchen.“ Oder: „Baufinanzierung: Die Zinsbindung endet am 15.09., Restschuld dann etwa 150.000 €.“ Weitere Beispiele: „Urlaub liegt hinter Plan“, „Tagesgeld: Das Geld für Sparpläne und Daueraufträge reicht nur bis 15.12.“ (nur bei einer Lücke in den nächsten drei Monaten) oder „Kurs fehlt oder ist veraltet in Depot X“. Wird das Taschengeldkonto eines Kindes für einen Sparplan oder Dauerauftrag knapp, sehen die Eltern denselben Hinweis ebenfalls; ein Tipp darauf öffnet die Seite Ziele, weil Kinder-Konten nicht auf der Seite Konten stehen.
+Was auf dich wartet, steht als Hinweis oben auf der Startseite, Rotes vor Gelbem. Rot heißt: bald entsteht ein Schaden. Gelb heißt: Es gibt etwas zu tun. Höchstens drei Hinweise sind auf einmal zu sehen, der Rest steht hinter „weitere Hinweise anzeigen“. Ein Hinweis verschwindet, sobald die Sache erledigt ist oder du die Erinnerung dazu abschaltest. Jeder sieht nur, was auf ihn selbst wartet.
+
+- **Hinweis mit Sprechblase „Im Chat“:** Hier braucht dein Assistent eine Antwort oder eine Datei von dir. Ein Beispiel: „Beispielfit kostet jetzt 34,90 € statt 29,90 € im Monat. Betrag ändern?“ Ein Tipp schließt die Übersicht, und im Chat steht die Frage mit Knöpfen zum Antworten. Gebucht oder geändert wird durch den Tipp nichts.
+- **Hinweis mit Pfeil:** Hier geht es um Zahlen. Ein Tipp öffnet den passenden Bildschirm.
+
+Dieselbe Liste bekommst du im Chat mit der Frage „Was ist offen?“ oder mit [`/open`](../befehle/).
+
+Beispiele für Hinweise mit Pfeil: „Girokonto: Der tiefste Stand (120 € am 20.11.) liegt unter dem Puffer. Vorschlag: 100 € vom Tagesgeld bis 18.11. umbuchen.“ Oder: „Baufinanzierung: Die Zinsbindung endet am 15.09., Restschuld dann etwa 150.000 €.“ Weitere Beispiele: „Urlaub liegt hinter Plan“, „Tagesgeld: Das Geld für Sparpläne und Daueraufträge reicht nur bis 15.12.“ (nur bei einer Lücke in den nächsten drei Monaten) oder „Kurs fehlt oder ist veraltet in Depot X“. Wird das Taschengeldkonto eines Kindes für einen Sparplan oder Dauerauftrag knapp, sehen die Eltern denselben Hinweis ebenfalls; ein Tipp darauf öffnet die Seite Ziele, weil Kinder-Konten nicht auf der Seite Konten stehen.
 
 Ist nichts zu tun, steht oben genau ein Satz: **„Alles in Ordnung“**. Ein dauerhafter Zustand wie „Notreserve noch nicht voll“ steht nur an seiner Zeile, nicht oben.
 

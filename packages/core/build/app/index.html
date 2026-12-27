@@ -136,6 +136,7 @@ body.loading #app { opacity: .45; }
 }
 .banner::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--st); }
 .banner-tx { flex: 1; min-width: 0; }
+.more { display: block; width: 100%; min-height: 44px; padding: 10px 20px; border-bottom: 1px solid var(--sep); color: var(--active); font-weight: 600; text-align: center; }
 
 /* Der Abschnitts-Name steht in einem Band in der Toenung des Kopfs, die Zeilen bleiben auf der Flaeche. Folgt ein
    Abschnitt direkt auf den Kopf, bleibt ein Streifen Flaeche frei: sonst liest sich sein Band wie die letzte Zeile des Kopfs. */
@@ -436,15 +437,22 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
     document.body.appendChild(back);
     x.focus();
   }
+  let acting = false;
   function act(action) {
+    if (acting) return;   // Doppeltipp, waehrend der Bot noch sendet
+    acting = true;
     const my = seq;
     busy(true);
     post({ action: action }).then((resp) => {
+      acting = false;
       if (my === seq) busy(false);
+      // die Sache steht jetzt im Chat hinter der Seite
+      if (resp.ok === true && resp.close === true && TG && typeof TG.close === 'function') { TG.close(); return; }
       if (typeof resp.toast === 'string') toast(resp.toast);
       else if (resp.text && resp.ui) toast(uiRender(resp.ui, {}).val(resp.text));
-      if (resp.ok === true && current) load(true);
-    }).catch(() => { if (my === seq) busy(false); toast('⚠'); });
+      // auch nach „schon erledigt“ neu laden: dann verschwindet der Hinweis
+      if ((resp.ok === true || action.indexOf('open:') === 0) && current) load(true);
+    }).catch(() => { acting = false; if (my === seq) busy(false); toast('⚠'); });
   }
   function toast(text) {
     if (!text) return;
@@ -542,6 +550,7 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
         return;
       }
       clear(app);
+      banners(resp.banners, navR);
       app.appendChild(el('p', 'refusal', navR.has('core.app.nothing') ? navR.t('core.app.nothing') : navR.empty));
     }).catch(() => {
       if (my !== seq) return;
@@ -620,7 +629,7 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
     gapText = v.gap_note ? txt(R, v.gap_note) : null;
     if (v.title) app.appendChild(el('h1', 'title', txt(R, v.title)));
     if (v.hero && typeof v.hero === 'object') app.appendChild(hero(v.hero, R));
-    (Array.isArray(v.banners) ? v.banners : []).forEach((b) => { if (b) app.appendChild(banner(b, R)); });
+    banners(v.banners, R);
     (Array.isArray(v.sections) ? v.sections : []).forEach((s) => { if (s) app.appendChild(section(s, R)); });
     if (v.footer && typeof v.footer === 'object') app.appendChild(footer(v.footer, R));
   }
@@ -686,15 +695,40 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
     }
     return box;
   }
+  // Ein Hinweis fuehrt immer irgendwohin: Pfeil = zur Seite mit den Zahlen, Sprechblase = der Bot stellt die Frage im Chat
   function banner(b, R) {
     const go = isTarget(b.target);
-    const box = el(go ? 'button' : 'div', 'banner st-' + stateOf(b.state));
-    if (go) { box.type = 'button'; box.addEventListener('click', () => open(b.target)); }
+    const key = b.target && typeof b.target.chat === 'string' ? b.target.chat : null;
+    const box = el(go || key ? 'button' : 'div', 'banner st-' + stateOf(b.state));
+    if (go || key) { box.type = 'button'; box.addEventListener('click', () => { if (key) act('open:' + key); else open(b.target); }); }
     const ic = icon(b.icon);
     if (ic) box.appendChild(ic);
     box.appendChild(el('span', 'banner-tx', txt(R, b.text)));
-    if (go) box.appendChild(icon('chev', 'ic chev'));
+    if (key) {
+      const c = el('span', 'ask');
+      c.appendChild(icon('chat'));
+      if (R.has('core.app.in_chat')) c.appendChild(el('span', null, R.t('core.app.in_chat')));
+      box.appendChild(c);
+    } else if (go) box.appendChild(icon('chev', 'ic chev'));
     return box;
+  }
+  // Hoechstens MAX_BANNERS auf einmal, sonst verdraengen die Hinweise die Zahlen; der Rest steht hinter einer Zeile
+  const MAX_BANNERS = 3;
+  function banners(list, R) {
+    const all = (Array.isArray(list) ? list : []).filter((b) => b && typeof b === 'object');
+    all.slice(0, MAX_BANNERS).forEach((b) => app.appendChild(banner(b, R)));
+    const rest = all.slice(MAX_BANNERS);
+    if (!rest.length) return;
+    const more = el('button', 'more', rest.length === 1 && R.has('core.app.more_one') ? R.t('core.app.more_one')
+      : (R.has('core.app.more') ? R.fill(R.t('core.app.more'), { n: rest.length }) : '+' + rest.length));
+    more.type = 'button';
+    more.addEventListener('click', () => {
+      const boxes = rest.map((b) => banner(b, R));
+      boxes.forEach((x) => app.insertBefore(x, more));
+      app.removeChild(more);
+      if (boxes[0].focus) boxes[0].focus();
+    });
+    app.appendChild(more);
   }
   function section(s, R) {
     const box = el('section', 'sec');

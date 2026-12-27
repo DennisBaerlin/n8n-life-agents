@@ -2702,7 +2702,7 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "messages": "={{ JSON.stringify((Array.isArray((($('Dispatch callback').item.json.result || {})).reply) ? (($('Dispatch callback').item.json.result || {})).reply : [(($('Dispatch callback').item.json.result || {})).reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String(($('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, buttons: m.buttons || [] }))) }}",
+            "messages": "={{ JSON.stringify((Array.isArray((($('Dispatch callback').item.json.result || {})).reply) ? (($('Dispatch callback').item.json.result || {})).reply : [(($('Dispatch callback').item.json.result || {})).reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String(($('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, parts: m.parts, buttons: m.buttons || [] }))) }}",
             "chat_id": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}"
           },
           "matchingColumns": [],
@@ -4312,6 +4312,30 @@
                 "conditions": [
                   {
                     "id": "6f1fe38c-b3ed-515d-b4ef-6790c843c97c",
+                    "leftValue": "={{ ['/open','/offen'].includes(String($('Trigger normalize').item.json.message.text || '').trim().split(/\\s+/)[0].toLowerCase()) || [\"was ist offen\",\"was ist noch offen\",\"was ist gerade offen\",\"was ist alles offen\",\"was wartet auf mich\",\"was wartet noch auf mich\",\"offene sachen\",\"offene punkte\",\"what is open\",\"what's open\",\"what is still open\",\"what's still open\",\"what is waiting for me\",\"what's waiting for me\",\"open items\",\"확인할 일\",\"남은 일\",\"남은 일이 뭐야\",\"확인할 일이 있어\"].includes(String($('Trigger normalize').item.json.message.text || '').toLowerCase().replace(/[\\u2018\\u2019]/g, \"'\").replace(/[?!.\\s]+$/, '').replace(/\\s+/g, ' ').trim()) }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "boolean"
+                    },
+                    "rightValue": true
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                }
+              },
+              "outputKey": "open",
+              "renameOutput": true
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "4f4fdd55-4d53-5dd8-8366-017eb11cae96",
                     "leftValue": "={{ ($('Trigger normalize').item.json.message.text || '').trim().split(/\\s+/)[0].toLowerCase() === '/notfall' }}",
                     "operator": {
                       "operation": "equals",
@@ -8641,7 +8665,7 @@
           "conditions": [
             {
               "id": "38b9bea3-454f-5682-a2c4-73053803facb",
-              "leftValue": "={{ String(($('Trigger normalize').item.json.callback_query || {}).data || '').startsWith('q:') || (String(($('Trigger normalize').item.json.callback_query || {}).data || '').startsWith('plan:') && (($('Dispatch callback').item.json.result || {})).then === 'next') }}",
+              "leftValue": "={{ String(($('Trigger normalize').item.json.callback_query || {}).data || '').startsWith('q:') || (/^(plan|open):/.test(String(($('Trigger normalize').item.json.callback_query || {}).data || '')) && (($('Dispatch callback').item.json.result || {})).then === 'next') }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -11901,6 +11925,141 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1508fd99-853f-5452-8a6c-33731f5ffc6b",
+              "leftValue": "={{ $('Relay compose').first().json.tool_called !== true && /^[\\W_]*OPEN_ITEMS[\\W_]*$/m.test(String($('Relay compose').first().json.raw_output || '')) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1480,
+        160
+      ],
+      "id": "2f70d8a8-f223-5cc1-a0b2-d85a1c4a8512",
+      "name": "Open list asked?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT core.fn_open_items_message(($1::jsonb)->>'chat_id') AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Trigger normalize').first().json.message.chat.id) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        224,
+        1500
+      ],
+      "id": "153d50f0-2686-51b2-95e8-587444f4a3bf",
+      "name": "Open list",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "OXCkBEPjtixssZXK",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OXCkBEPjtixssZXK",
+          "cachedResultName": "core.sub_send_messages"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "messages": "={{ JSON.stringify([$json.r]) }}",
+            "chat_id": "={{ String($('Trigger normalize').first().json.message.chat.id) }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        1500
+      ],
+      "id": "57ca514d-4779-59fc-8a7e-7c9f3ddcfbf3",
+      "name": "Send open list",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cc252e0c-6ad7-5472-bf49-fa30fb30d178",
+              "leftValue": "={{ $('Relay compose').isExecuted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        1500
+      ],
+      "id": "5e144c84-d908-5c77-8be6-6892dbdb7c71",
+      "name": "Open list by model?"
+    },
+    {
+      "parameters": {
+        "content": "## Ablauf\n**„Was ist offen?“: dieselbe Liste wie oben in der Übersicht**\n\nOpen list liest core.fn_open_items_message: was gerade auf diese Person wartet, höchstens drei Sachen mit je einem Knopf (open:<Schlüssel>, core.fn_handle_open_cb), der Rest hinter open:more. Es sind dieselben Einträge wie die Hinweise oben in der Übersicht-App. /open, /offen und die festen Sätze (core.open.phrases) kommen direkt vom Command router, ohne Sprachmodell. Bei jeder anderen Formulierung antwortet der Router mit der Zeile OPEN_ITEMS; Open list asked? fängt sie direkt hinter Relay compose ab, danach schließt der Lauf wie jede Antwort über Router memory signal ab.",
+        "height": 460,
+        "width": 300,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        224,
+        1680
+      ],
+      "id": "52602364-cc87-58ad-ae32-9f5ca75b320e",
+      "name": "Doc: Was ist offen"
+    },
+    {
+      "parameters": {
         "workflowId": {
           "__rl": true,
           "value": "vouYE8U4Nd3ivmtQ",
@@ -14024,17 +14183,6 @@
           {
             "index": 0,
             "node": "Clear locks after pause",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Relay compose": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Choice prompt",
             "type": "main"
           }
         ]
@@ -16820,6 +16968,13 @@
         [
           {
             "index": 0,
+            "node": "Open list",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
             "node": "Run command notfall",
             "type": "main"
           }
@@ -16900,6 +17055,69 @@
             "type": "main"
           }
         ]
+      ]
+    },
+    "Relay compose": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Open list asked?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open list asked?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Open list",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Choice prompt",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open list": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send open list",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send open list": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Open list by model?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Open list by model?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Router memory signal",
+            "type": "main"
+          }
+        ],
+        []
       ]
     },
     "Send a text message split": {

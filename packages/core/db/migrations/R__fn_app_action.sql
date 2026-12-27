@@ -6,10 +6,14 @@
 --   Handler zu rufen), danach derselbe Weg wie ein Chat-Knopf: core.fn_dispatch_callback (Member-Gate) -> Registry-
 --   Handler. Idempotent wie der Knopf (der letzte Tipp gilt), darum kein Idempotenz-Schluessel.
 --   Nur der Toast des Handlers geht zurueck; owner_notice/choice_card/message verwirft der App-Weg.
+--   Ausnahme Prefix open (core.fn_handle_open_cb): Der Tipp holt eine wartende Sache in den eigenen Chat. Senden kann nur der Workflow,
+--   darum steht in send, was core.main_app_serve verschickt, bevor er antwortet: {kind:'prompt', chat_id} (die eben zurueckgeholte
+--   Frage) oder {kind:'message', messages:[…]} (Form core.sub_send_messages), dazu failed_toast fuer einen gescheiterten Versand. send geht
+--   nie an die Seite. close:true = die Seite schliesst sich, der Chat dahinter zeigt die Sache.
 --   Nie RAISE (Notnetz -> core.fn_app_refusal('error')).
---   RUECKGABE: {ok, toast} (toast = Text in der Sprache des Tippenden; ok:false = Handler-Ablehnung) |
+--   RUECKGABE: {ok, toast, close?, send?} (toast = Text in der Sprache des Tippenden; ok:false = Handler-Ablehnung) |
 --              core.fn_app_refusal(malformed | not_allowed | unavailable = Ablehnung ohne Toast | error = ok ohne Toast)
---   Tests: tests/db/finance/test_fn_app_action.sql
+--   Tests: tests/db/finance/test_fn_app_action.sql, tests/db/core/test_fn_open_items.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_app_action(p_chat text, p_person_id text, p_action text)
 RETURNS jsonb
@@ -27,6 +31,13 @@ BEGIN
         RETURN core.fn_app_refusal('not_allowed', p_chat);
     END IF;
     v_res := core.fn_dispatch_callback(jsonb_build_object('data', p_action, 'chat_id', p_chat, 'chat_type', 'private'));
+    IF v_prefix = 'open' AND (v_res->>'ok') = 'true' THEN
+        RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'toast', v_res->>'toast', 'close', true, 'send',
+            CASE WHEN v_res->>'then' = 'next' THEN jsonb_build_object('kind', 'prompt', 'chat_id', p_chat)
+                 WHEN jsonb_typeof(v_res->'reply') = 'object' THEN jsonb_build_object('kind', 'message',
+                      'messages', jsonb_build_array(v_res->'reply' || jsonb_build_object('chat_id', p_chat))) END
+            || jsonb_build_object('failed_toast', core.fn_ui_text('core.open.toast_failed', agent.fn_person_lang(p_person_id)->>'lang'))));
+    END IF;
     IF jsonb_typeof(v_res->'toast') = 'string' THEN
         RETURN jsonb_build_object('ok', COALESCE(v_res->>'ok' = 'true', false), 'toast', v_res->>'toast');
     END IF;

@@ -36,6 +36,10 @@ Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku
     - **Im Gespräch:** der nächste Schritt eines Ablaufs, den der Nutzer gerade durchgeht, und der Vorschlag auf einen Gruß (`next_step`). Nur dort, sonst Standard.
     - Eine offene Frage bleibt oben tippbar und steht am nächsten Morgen einmal in der Morgen-Nachricht, bei Plänen dazu das Nachfassen (`core.fn_nudge_stage`), dann ist Ruhe. Schon Bestätigtes wird nur erneut gefragt, wenn eine Frist zum Nachprüfen abgelaufen ist oder die Lage sich geändert hat.
     - Ein neuer Text hat höchstens drei kurze Sätze und eine Haupt-Handlung („Als Text zeigen“ und Abschalten zählen nicht, Listen sind ausgenommen). Im Zweifel Standard; „dringend“ braucht das Ja des Owners. Eingetragen im Manifest-Block `messages`, geprüft von `cron_toggle_lint` (l).
+24. **Was auf den Nutzer wartet, steht oben in der App und unter „Was ist offen?“, an beiden Stellen dasselbe.** Rot heißt: bald Schaden. Gelb heißt: zu tun. Jeder Hinweis hat ein Symbol und führt mit einem Tipp zur Lösung, Zahlen zur Seite (Pfeil), Fragen in den Chat (Sprechblase „Im Chat“). Er verschwindet erst, wenn die Sache erledigt oder die Erinnerung abgeschaltet ist.
+    - Quelle ist `<pkg>.fn_open_items` bzw. der Hinweis eines App-Bildschirms, nie eine eigene Ablage. Gültig ist die Sache selbst, nicht die Frage dazu: Wer es ohne Tipp erledigt hat, sieht nichts mehr.
+    - Jede ungefragte Nachricht nennt im Manifest-Block `messages_open`, wo sie als offen steht, oder warum nicht (`cron_toggle_lint` l). Ohne Farbe, Symbol, Text oder Knopf lässt `core.fn_open_items` keinen Eintrag durch.
+    - Höchstens drei auf einmal, der Rest hinter einer Zeile. Eine aufgeklappte Zeile hat rechts Knöpfe mit Symbol, nie Links im Text (`locale_lint`).
 
 ## Sprache
 

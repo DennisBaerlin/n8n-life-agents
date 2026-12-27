@@ -67,6 +67,7 @@ key='core_version')`, seeded from the `.config` block of `packages/core/manifest
 | `config` | – | Per-package central config block `config.<category>.<key> = { value, description, summary, … }`, seeded into `core.config` (§3.6). |
 | `cron_labels` | – | `{ list[], person?, mandatory[]? }` — the package's reminders: the household ones (`list`) are switched by the owner, the personal ones (`person`) by each person for themselves in `/reminders` or at the card, `mandatory` = legally required reminders shown as info only (§8); the texts are catalog keys `<pkg>.cron.<key>.*` (§3.11, §8). |
 | `messages` | – | `{ "<key>": "now" \| "today" \| "standard" \| "silent" }` — the class of every message nobody asked for (rule 23 in `docs/reference/ui.md`). Every send helper takes `-Message '<key>'`, or `'reply'` for an answer in the chat that triggered it; the build stops without it. Anything but `reply` arrives without sound outside the reminder window (`general.reminders_from`/`_until`, filled in by the installer); `silent` never makes a sound. `now` and `today` are the urgent classes and need an entry with a reason in `scripts/build/cron_toggle_lint_allowlist.json` (`urgentMessages`). Every `prompt_kinds` key is listed too. Enforced by `cron_toggle_lint` (l). |
+| `messages_open` | – | `{ "<key>": "open:<kind>" \| "app:<screen>" \| "none: <reason>" }` (several with a comma) — where each key of `messages` stands while it waits for the user (rule 24 in `docs/reference/ui.md`): an entry of the package's `fn_open_items` (§6 hook), a notice of an app screen, or a reason why it waits for nothing. Enforced by `cron_toggle_lint` (l). |
 | `callback_handlers` | – | **Nested** `{ "<prefix>": { handler_fn, member_permeable, app_allowed? } }` — package button prefixes dispatched by `core.fn_dispatch_callback` (§8). The handler returns `{ok, toast?, edit?, reply?, choice_card?, owner_notice?, route?}` and never RAISEs; `toast` only for a refusal or a hint the line does not carry (a wait, whose setting changed), never a repeat of the line. Every tap ends in the one button exit `core.sub_mark_tapped` (`docs/reference/packages.md` *Knopf-Ausgang*): on `ok:true` the tapped message keeps its text and formatting, loses its buttons and shows one line below in the past tense, `edit.append` (rendered by the handler in the tapper's language) or else the button's past form `<key>_done` from the catalog (`core.fn_tap_line`; `Gewählt: <label>` for a label without a catalog key); on `ok:false` with `edit.append` the same happens with that line (e.g. why nothing was created), with an `edit` without `append` (a stale button) only the buttons go; a refusal without `edit` leaves the message as it is (the button may still count later). Everything beyond that line is a new message: `reply` = `{text, buttons}` to the tapper, `choice_card` = a new picker card, `owner_notice` = text the orchestrator sends to the owner (e.g. a member created something by button), `route` = an orchestrator path (`onboarding`, `plan`, `handoff`, `reminders`, `llm_probe`, `replay`, `hitl`). Route `hitl` (confirmation cards, core only) is not marked by the generic exit, the gate marks its card itself; its result also carries `action` (`decide` or `text`), `stage` and `resume_url`, or `token`, for `core.sub_hitl_tap`. No handler replaces the text of the tapped message (`edit.text`; `contract_lint` (44)). |
 | `protected_contexts` | – | List of the package's instruction contexts that cannot be deleted (§3.4). |
 | `read_surface` | – | Declares the package's read window for the core agents (`preferred_views` feed the SELECT-node descriptions at build time; §4.1). |
@@ -849,9 +850,13 @@ page computes nothing — states, progress and sums come from the DB.
   over to `core.fn_app_action`: prefix in `core.callback_handlers` with `app_allowed` and the role from
   `core.fn_app_can_act` (`app_allowed` ∧ (owner ∨ `member_permeable`)), then `core.fn_dispatch_callback` → the same
   registry handler a chat button calls. Answer `{ok, toast}` or a refusal. `app_allowed` (manifest, strict boolean,
-  default false) is only for prefixes whose whole effect lies in the DB and that need no HITL card; `contract_lint` pins
-  the set. No idempotency key (setting a value is idempotent, the last tap wins) and no rate limit (HMAC check before
+  default false) is only for prefixes that need no HITL card and whose whole effect lies in the DB, or that only bring
+  a waiting item into the tapping person's own chat (`open`); `contract_lint` pins the set. No idempotency key (setting a value is idempotent, the last tap wins) and no rate limit (HMAC check before
   every write, one household).
+- **Tap that continues in the chat** (`open:<key>`, `core.fn_handle_open_cb`): `core.fn_app_action` adds
+  `send:{kind:'prompt', chat_id} | {kind:'message', messages}` and `failed_toast`. `core.main_app_serve` sends first and
+  answers afterwards: sent → `{ok:true, toast, close:true}`, the page closes itself; not sent → `{ok:false, toast}`, the
+  page stays open. `send` never reaches the page.
 - **View model v1** (handler output; fixture `tests/fixtures/app_view_model_v1.json`):
 
 ```jsonc
@@ -859,7 +864,7 @@ page computes nothing — states, progress and sums come from the DB.
   "title": <tpl>,
   "hero": { "label": <tpl>, "value": <money>, "gap": false, "note": <tpl>|null } | null,
   "banners": [ { "state": "alert|warn|ok", "icon": "alert|calendar|clock|check|pause|info", "text": <tpl>,
-                 "target": { "screen": "<screen>", "params": {} } | null } ],
+                 "target": { "screen": "<screen>", "params": {} } | { "chat": "<open item key>" } | null } ],
   "sections": [ { "title": <tpl>, "value"?: <money>|<tpl>|null, "note"?: <tpl>|null, "empty": <tpl>, "items": [ {
       "label": "<raw name>" | <account> | <tpl>, "sub": <tpl>|null, "value": <money>|<number>|<tpl>|null, "gap": false,
       "pill": { "state": "ok|warn|alert|neutral", "icon": "…", "text": <tpl> } | null,
@@ -915,7 +920,7 @@ page computes nothing — states, progress and sums come from the DB.
   | home banner `ok` | the one green signal of the app | exactly one „Alles in Ordnung“ banner on the home screen when no alert/warn banner was collected (`core.fn_app_nav`) |
   | `progress` | progress towards an amount target | neutral/accent colour on track, warn/alert = the row's pill, never `ok`; shares neutral; no bar when reached or without amount target |
   | `sub` | one line of „from/whom · when“ or the target („von 40.000 € · bis 03.2040“) | never an explanation, never a second amount of the same kind |
-  | `details` | derivation, single items | ≤ 8 lines, not counting lines with `kind` (`info` explanation, `todo` what you can do, `result` end of a calculation); optional `more` = explanation behind the line's own ⓘ; a `todo` line may carry `ask` (template, the prepared chat message; the page shows "Ask in chat", opens `t.me/<bot>?text=…` and closes, the user sends it); any other line may carry `ask` together with `ask_label` (template, the link text instead of "Ask in chat", e.g. "Change buffer" on the buffer line); no fact that is a row elsewhere in the app (a name as cross-reference is fine) |
+  | `details` | derivation, single items | ≤ 8 lines, not counting lines with `kind` (`info` explanation, `todo` what you can do, `result` end of a calculation); optional `more` = explanation behind the line's own ⓘ; a `todo` line may carry `ask` (template, the prepared chat message; the page shows "Ask in chat", opens `t.me/<bot>?text=…` and closes, the user sends it); any other line may carry `ask` together with `ask_label` (template, the button text instead of "Ask in chat", e.g. "Change buffer" on the buffer line); no fact that is a row elsewhere in the app (a name as cross-reference is fine) |
   | words | layperson test | `locale_lint` (9) denies the jargon list `$AppDeniedWords` in `*.app.*` texts |
 
   `core.fn_app_view_lint(view, neutral_keys, undated_keys) RETURNS TABLE(rule, path)` checks one view model against
@@ -1308,6 +1313,14 @@ fall with `DROP SCHEMA <pkg> CASCADE`.
   reference/cache table ⟹ mark it** — `test_fn_reset_user_data` fails on an unmarked table that has rows after a
   fresh init.
 - **`core.fn_reset_onboarding_state()`**: generic loop over the `<pkg>.onboarding_state` convention + core.
+- **Open items = convention hook `<pkg>.fn_open_items(p jsonb) RETURNS jsonb`** (optional, package-keyed, no registry):
+  what in this package waits for one person right now. `core.fn_open_items(person_id, key?)` calls it for every active
+  package with `{person_id, chat_id, role, prompts, reply_for}` and checks the entries (`key`, `state` alert|warn, `icon`,
+  `emoji`, `name`, `text`, `button`, optional `banner`, `subjects`, `prompt_id`; `reply` only for `reply_for`); the full form
+  is in its header. The same entries are the notices on the home screen of the app (`core.fn_app_nav`) and the answer to
+  „Was ist offen?“ (`core.fn_open_items_message`); a tap is `open:<key>` (`core.fn_handle_open_cb`). STABLE, read only,
+  asks `core.fn_reminder_allowed` itself; an entry is there only while the matter itself is undone, not merely while a
+  question about it is unanswered. A throwing hook hides only its own entries and suppresses "all good".
 - **E2E cleanup = convention hook `<pkg>.fn_clear_e2e_data(p_runid text) RETURNS jsonb`** (1:1 package-keyed like
   `onboarding_state`, no registry): the package deletes its own `__E2E__` sentinel rows incl. its own guards and
   returns flat counts; `agent.fn_clear_e2e_data(text)` (core) cleans the host rows, calls every hook and merges the

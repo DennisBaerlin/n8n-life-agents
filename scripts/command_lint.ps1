@@ -23,8 +23,8 @@ function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails
 
 # --- Hidden-Allowlist: deterministische Befehle, die bewusst nicht im Menue stehen ---
 #   /start = Telegram-Spezial (auto-invoked beim Erstkontakt); /hilfe = DE-Alias von /help, /sprache = DE-Alias
-#   von /language, /erinnerungen = DE-Alias von /reminders, /kosten = DE-Alias von /costs (jeweils selber Branch).
-$hidden = @('/start', '/hilfe', '/sprache', '/erinnerungen', '/kosten')
+#   von /language, /erinnerungen = DE-Alias von /reminders, /kosten = DE-Alias von /costs, /offen = DE-Alias von /open (jeweils selber Branch).
+$hidden = @('/start', '/hilfe', '/sprache', '/erinnerungen', '/kosten', '/offen')
 $descCap = 48   # Kuerze-Cap fuer ein aufgeraeumtes Menue (Telegram-Hard-Limit der description: 256)
 $langs = @((([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages\core\manifest.json'), $u8) | ConvertFrom-Json).languages.list) | ForEach-Object { [string]$_.code })
 

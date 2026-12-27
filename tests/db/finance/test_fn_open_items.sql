@@ -1,0 +1,170 @@
+-- tests/db/finance/test_fn_open_items.sql
+-- finance.fn_open_items ueber core.fn_open_items: je Art steht die Sache da und verschwindet, sobald sie erledigt ist, auch ohne Tipp auf
+-- die Frage, oder sobald die Erinnerung aus ist. Der fehlende Auszug steht oben in der App nur einmal; Partner und Kind sehen
+-- nichts vom Owner. Der Tipp schickt den Wortlaut der Erinnerung samt Knoepfen. Werte erfunden, BEGIN..ROLLBACK.
+BEGIN;
+UPDATE finance.accounts SET status = 'closed' WHERE status = 'active';
+UPDATE finance.pension SET status = 'paused' WHERE status = 'active';
+DELETE FROM finance.bank_todos;
+DELETE FROM agent.chat_prompts;
+DELETE FROM agent.handoff_tasks;
+INSERT INTO core.package_registry (package, status) VALUES ('core', 'active'), ('finance', 'active') ON CONFLICT (package) DO UPDATE SET status = 'active';
+INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__oi_o__', 'Olli Muster', 'owner'), ('__oi_p__', 'Petra Muster', 'partner'), ('__oi_k__', 'Kim Muster', 'child')
+ON CONFLICT (person_id) DO NOTHING;
+INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+VALUES ('family', 'oi', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'agent', 'facts', jsonb_build_object('persons', jsonb_build_array(
+    jsonb_build_object('person_id','__oi_o__','first_name','Olli','last_name','Muster','role','owner','birth_date','1980-01-01','telegram_user_id',7941,'language','de','as_of','2026-01-01'),
+    jsonb_build_object('person_id','__oi_p__','first_name','Petra','last_name','Muster','role','partner','birth_date','1982-01-01','telegram_user_id',7942,'language','de','as_of','2026-01-01'),
+    jsonb_build_object('person_id','__oi_k__','first_name','Kim','last_name','Muster','role','child','birth_date','2014-01-01','telegram_user_id',7943,'language','de','as_of','2026-01-01')))))
+ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
+INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled)
+SELECT k, CASE WHEN k = 'drift_check' THEN 'core' ELSE 'finance' END, CASE WHEN k LIKE '%\_person' THEN 'person' ELSE 'household' END, TRUE
+FROM unnest(ARRAY['remind_price_up','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
+ON CONFLICT (cron_key) DO UPDATE SET scope = excluded.scope, default_enabled = TRUE;
+INSERT INTO core.config (package, category, key, value)
+SELECT CASE WHEN k = 'drift_check' THEN 'core' ELSE 'finance' END, 'cron_enable', k, 'true'
+FROM unnest(ARRAY['remind_price_up','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
+ON CONFLICT (category, key) DO UPDATE SET value = 'true';
+INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
+  ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('recurring_group', 'finance.fn_prompt_answer_recurring_group', 'finance', 'supersede'),
+  ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede')
+ON CONFLICT (kind) DO NOTHING;
+INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed) VALUES ('open', 'core.fn_handle_open_cb', 'core', TRUE, TRUE)
+ON CONFLICT (prefix) DO UPDATE SET handler_fn = excluded.handler_fn, member_permeable = TRUE, app_allowed = TRUE;
+INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+  ('finance.bank_todo.intro','de','Bei {bank}{holder}:','finance'), ('finance.bank_todo.howto','de','Tippe danach.','finance'),
+  ('finance.bank_todo.btn_done','de','{bank} fertig','finance'), ('core.reminders.btn_off','de','T:off','core'),
+  ('finance.bank_todo.line_setup_standing_order','de','Einrichten {name} {amount}','finance'), ('finance.bank_todo.rhythm_month','de','am {day}.','finance'),
+  ('finance.dialog.monthly_check_intro','de','Kopf {date}','finance')
+ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
+
+CREATE FUNCTION pg_temp.keys(p_pid text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE r jsonb := core.fn_open_items(p_pid);
+BEGIN
+  IF (r->>'failed')::boolean THEN RETURN 'FAILED ' || r::text; END IF;
+  RETURN COALESCE((SELECT string_agg(e->>'key', ',' ORDER BY o) FROM jsonb_array_elements(r->'items') WITH ORDINALITY x(e, o)), '');
+END; $f$;
+CREATE FUNCTION pg_temp.item(p_pid text, p_key text) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT e FROM jsonb_array_elements(core.fn_open_items(p_pid)->'items') e WHERE e->>'key' = p_key;
+$f$;
+CREATE FUNCTION pg_temp.sw(p_key text, p_on boolean) RETURNS void LANGUAGE sql AS $f$
+  UPDATE core.config SET value = p_on::text WHERE category = 'cron_enable' AND key = p_key;
+$f$;
+CREATE FUNCTION pg_temp.ask(p_kind text, p_payload jsonb) RETURNS bigint LANGUAGE sql AS $f$
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, sent_at, message_id, options, payload)
+  VALUES ('7941', '__oi_o__', 'agent.finance', p_kind, 'queued', now(), 5, '[]', p_payload || jsonb_build_object('parked_at', now())) RETURNING id;
+$f$;
+
+DO $$
+DECLARE
+  t date := CURRENT_DATE; v_acc int; v_acc2 int; v_rp int; v_n int; v_q bigint; v_b uuid := gen_random_uuid(); v_s int; r jsonb; v_p1 int; v_p2 int;
+BEGIN
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [0]: %', pg_temp.keys('__oi_o__'); END IF;
+
+  -- [1] Preis gestiegen: da; Betrag selbst angepasst -> weg; Schalter aus -> weg; beantwortet -> weg
+  v_acc := (finance.fn_create_account(jsonb_build_object('name', '__oi Bar', 'account_type', 'cash', 'currency', 'EUR'))->>'account_id')::int;
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+    VALUES ('Beispielfit', v_acc, -29.90, 'month', 15, t - 150, t - 150) RETURNING id INTO v_rp;
+  INSERT INTO finance.price_up_notices (root_id, amount_cents, amount_old_cents, due_date, person_id) VALUES (v_rp, 3490, 2990, t - 20, '__oi_o__') RETURNING id INTO v_n;
+  v_q := pg_temp.ask('price_up', jsonb_build_object('notice_id', v_n, 'item', jsonb_build_object('root_id', v_rp, 'head_id', v_rp, 'name', 'Beispielfit',
+           'currency', 'EUR', 'amount_old', 29.90, 'amount_new', 34.90, 'per', 'month')));
+  r := pg_temp.item('__oi_o__', 'price_up:' || v_n);
+  IF r->>'name' IS DISTINCT FROM 'Beispielfit' OR (r->>'prompt_id')::bigint IS DISTINCT FROM v_q
+     OR r->'text'->'params'->'new' IS DISTINCT FROM core.fn_ui_money(34.90, 'EUR') OR r->'text'->'params'->'old' IS DISTINCT FROM core.fn_ui_money(29.90, 'EUR') THEN
+    RAISE EXCEPTION 'FAIL [1]: % / %', r, pg_temp.keys('__oi_o__'); END IF;
+  IF pg_temp.keys('__oi_p__') IS DISTINCT FROM '' OR pg_temp.keys('__oi_k__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1 andere]'; END IF;
+  UPDATE finance.recurring_payments SET amount = -34.90 WHERE id = v_rp;
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1 selbst angepasst]'; END IF;
+  UPDATE finance.recurring_payments SET amount = -29.90 WHERE id = v_rp;
+  PERFORM pg_temp.sw('remind_price_up', false);
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1 aus]'; END IF;
+  PERFORM pg_temp.sw('remind_price_up', true);
+  UPDATE finance.price_up_notices SET status = 'wrong', answered_at = now() WHERE id = v_n;
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1 beantwortet]'; END IF;
+  RAISE NOTICE 'PASS [1] Preis';
+
+  -- [2] neue regelmaessige Buchungen: da, solange eine Zeile staged ist
+  INSERT INTO finance.import_staging (batch_id, row_no, entity_type) VALUES (v_b, 1, 'recurring_payment') RETURNING id INTO v_s;
+  v_q := pg_temp.ask('recurring_group', jsonb_build_object('items', jsonb_build_array(jsonb_build_object('id', v_s, 'version', 1))));
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'recurring_group:' || v_q THEN RAISE EXCEPTION 'FAIL [2]: %', pg_temp.keys('__oi_o__'); END IF;
+  UPDATE finance.import_staging SET status = 'declined' WHERE id = v_s;
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [2 erledigt]'; END IF;
+  RAISE NOTICE 'PASS [2] Buchungen';
+
+  -- [3] Plan-Luecken: da, solange der Plan Luecken hat; die Spar-Deckung kommt nie von hier
+  DELETE FROM agent.advisor_plans WHERE domain = 'finance';
+  INSERT INTO agent.advisor_plans (domain, plan_name, status, version, interview_state, plan_md) VALUES ('finance', 'T', 'active', 1, '{"household_basics": {}}', 'p');
+  v_q := pg_temp.ask('plan_point', '{"metric_key": "plan_gaps"}');
+  PERFORM pg_temp.ask('plan_point', '{"metric_key": "savings_funding:3"}');
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'plan_gaps:' || v_q THEN RAISE EXCEPTION 'FAIL [3]: %', pg_temp.keys('__oi_o__'); END IF;
+  DELETE FROM agent.advisor_plans WHERE domain = 'finance';
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [3 kein Plan]'; END IF;
+  RAISE NOTICE 'PASS [3] Plan-Luecken';
+
+  -- [4] Kontoauszug: ein Eintrag, nur Owner; Tipp = Wortlaut der Erinnerung; zwei Konten = ein Eintrag; Schalter aus -> weg
+  v_acc := (finance.fn_create_account(jsonb_build_object('name', 'Nordbank Giro', 'account_type', 'cash', 'currency', 'EUR', 'bank', 'Nordbank'))->>'account_id')::int;
+  UPDATE finance.accounts SET opening_balance_date = NULL, last_reconciled_at = NULL, created_at = now() - interval '400 days' WHERE id = v_acc;
+  r := pg_temp.item('__oi_o__', 'statements');
+  IF r->>'name' IS DISTINCT FROM 'Nordbank Giro' OR r->'subjects' IS DISTINCT FROM jsonb_build_array('statement:' || v_acc) OR r ? 'reply' THEN RAISE EXCEPTION 'FAIL [4]: %', r; END IF;
+  IF r->'text'->'params'->'month' IS DISTINCT FROM core.fn_ui_month((date_trunc('month', core.fn_today()) - interval '1 day')::date, true) THEN RAISE EXCEPTION 'FAIL [4 Monat]: %', r; END IF;
+  IF pg_temp.keys('__oi_p__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [4 Partner]'; END IF;
+  r := core.fn_dispatch_callback('{"data": "open:statements", "chat_id": "7941", "chat_type": "private"}');
+  IF r->'reply'->>'text' NOT LIKE 'Kopf %' OR r->'reply'->'buttons'->0->0->>'data' IS DISTINCT FROM 'cron_off:reconcile_accounts' THEN RAISE EXCEPTION 'FAIL [4 Tipp]: %', r; END IF;
+  v_acc2 := (finance.fn_create_account(jsonb_build_object('name', 'Suedbank Giro', 'account_type', 'cash', 'currency', 'EUR', 'bank', 'Suedbank'))->>'account_id')::int;
+  UPDATE finance.accounts SET opening_balance_date = NULL, last_reconciled_at = NULL, created_at = now() - interval '400 days' WHERE id = v_acc2;
+  r := pg_temp.item('__oi_o__', 'statements');
+  IF r->'text'->'params'->>'n' IS DISTINCT FROM '2' OR jsonb_array_length(r->'subjects') IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'FAIL [4 zwei]: %', r; END IF;
+  PERFORM pg_temp.sw('reconcile_accounts', false);
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [4 aus]'; END IF;
+  RAISE NOTICE 'PASS [4] Kontoauszug';
+
+  -- [5] Bank-Auftrag: wer einrichten muss, sieht ihn; Tipp = Liste mit Erledigt-Knopf; erledigt -> weg
+  UPDATE finance.accounts SET owner_person_id = '__oi_p__' WHERE id = v_acc2;
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+    VALUES ('Topf', v_acc2, v_acc, -100, 'month', 5, core.fn_today() + 5, core.fn_today() + 5) RETURNING id INTO v_rp;
+  INSERT INTO finance.bank_todos (head_id, event) VALUES (v_rp, 'setup') RETURNING id INTO v_n;
+  IF pg_temp.keys('__oi_p__') IS DISTINCT FROM 'bank_todo:' || v_n OR pg_temp.keys('__oi_k__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [5]: %', pg_temp.keys('__oi_p__'); END IF;
+  r := core.fn_dispatch_callback(jsonb_build_object('data', 'open:bank_todo:' || v_n, 'chat_id', '7942', 'chat_type', 'private'));
+  IF r->'reply'->>'text' NOT LIKE E'Bei Suedbank:\n\n1. Einrichten Topf %100%\n\nTippe danach.' OR r->'reply'->'buttons'->0->0->>'data' IS DISTINCT FROM format('btodo:%s:%s', v_n, v_n)
+     OR r->'reply'->'buttons'->1->0->>'data' IS DISTINCT FROM 'rem:off:remind_bank_todo_person' THEN RAISE EXCEPTION 'FAIL [5 Tipp]: %', r; END IF;
+  UPDATE finance.bank_todos SET status = 'done', closed_at = now() WHERE id = v_n;
+  IF pg_temp.keys('__oi_p__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [5 erledigt]'; END IF;
+  RAISE NOTICE 'PASS [5] Bank-Auftrag';
+
+  -- [6] Renteninformation
+  INSERT INTO finance.pension (name, pension_type) VALUES ('__oi Rente', 'statutory') RETURNING id INTO v_p1;
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'pensions' THEN RAISE EXCEPTION 'FAIL [6]: %', pg_temp.keys('__oi_o__'); END IF;
+  INSERT INTO finance.pension_statements (pension_id, statement_date) VALUES (v_p1, core.fn_today());
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [6 erledigt]: %', pg_temp.keys('__oi_o__'); END IF;
+  RAISE NOTICE 'PASS [6] Rente';
+END $$;
+ROLLBACK;
+
+-- [7] Derselbe fehlende Auszug steht oben in der App einmal: als Eintrag „Im Chat“ statt des Hinweises der Konten-Seite; ohne Eintrag
+--     (Erinnerung aus) bleibt der Hinweis der Konten-Seite. Fixture-Haushalt, Girokonto mit Vorschau und altem Auszug.
+BEGIN;
+\ir ../../util/util_app_household.sql
+INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+SELECT 'family', 'oi', NULL, 'lazy', 'x', jsonb_build_object('facts', jsonb_build_object('persons', jsonb_agg(jsonb_build_object('person_id', person_id,
+         'first_name', split_part(full_name, ' ', 1), 'last_name', 'Beispiel', 'role', role, 'birth_date', CASE role WHEN 'child' THEN '2015-01-01' ELSE '1980-01-01' END)
+         || CASE role WHEN 'owner' THEN '{"telegram_user_id": 7951}'::jsonb ELSE '{}'::jsonb END)))
+  FROM agent.persons WHERE person_id LIKE 'fxh%' AND role IN ('owner', 'partner', 'child')
+ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
+DO $$
+DECLARE b jsonb; v_id int := (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_giro_jonas'); v_pid text := 'fxh_jonas';
+BEGIN
+  INSERT INTO core.package_registry (package, status) VALUES ('core', 'active'), ('finance', 'active') ON CONFLICT (package) DO UPDATE SET status = 'active';
+  INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('reconcile_accounts', 'finance', 'household', true) ON CONFLICT (cron_key) DO UPDATE SET scope = 'household';
+  INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'cron_enable', 'reconcile_accounts', 'true') ON CONFLICT (category, key) DO UPDATE SET value = 'true';
+  UPDATE finance.accounts SET last_reconciled_at = core.fn_today() - 60, created_at = now() - interval '200 days', bank = 'Musterbank' WHERE id = v_id;
+  UPDATE finance.bank_statements SET period_start = period_start - 90, period_end = period_end - 90 WHERE account_id = v_id;
+  DELETE FROM core.app_screens;
+  INSERT INTO core.app_screens (screen, package, handler_fn, ord, icon) VALUES ('accounts', 'finance', 'finance.fn_app_screen_accounts', 20, '💳');
+  b := core.fn_app_nav(v_pid)->'banners';
+  IF NOT b @> '[{"target": {"chat": "statements"}}]' OR b @> '[{"text": {"value": "finance.app.accounts.banner_stale"}}]' THEN RAISE EXCEPTION 'FAIL [7 doppelt]: %', b; END IF;
+  UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'reconcile_accounts';
+  b := core.fn_app_nav(v_pid)->'banners';
+  IF b @> '[{"target": {"chat": "statements"}}]' OR NOT b @> '[{"text": {"value": "finance.app.accounts.banner_stale"}}]' THEN RAISE EXCEPTION 'FAIL [7 ohne Eintrag]: %', b; END IF;
+  RAISE NOTICE 'PASS [7] ein Auszug, ein Hinweis';
+END $$;
+ROLLBACK;

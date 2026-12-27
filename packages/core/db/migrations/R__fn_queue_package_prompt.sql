@@ -73,8 +73,8 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
     -- vor jedem Ausstieg, damit auch ein Lauf ohne eigene Meldung aufraeumt; laeuft noch ein Lauf in diesem Chat, kann er noch senden
     IF NOT EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now()) THEN
-        UPDATE agent.chat_prompts c SET payload = c.payload || jsonb_build_object('parked_at', clock_timestamp())
-         WHERE c.chat_id = v_chat AND c.status = 'queued' AND (c.kind <> v_kind OR NOT (v_resume OR v_drop)) AND NOT c.payload ? 'parked_at'
+        UPDATE agent.chat_prompts c SET status = 'queued', payload = c.payload || jsonb_build_object('parked_at', clock_timestamp())
+         WHERE c.chat_id = v_chat AND c.status IN ('open', 'queued') AND (c.kind <> v_kind OR NOT (v_resume OR v_drop)) AND NOT c.payload ? 'parked_at'
            AND core.fn_chat_prompt_lost(c, now())
            AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package <> 'core');
     END IF;

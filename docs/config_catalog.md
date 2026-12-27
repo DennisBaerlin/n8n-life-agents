@@ -306,7 +306,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `account_short_quiet_days` | `14` | integer >= 1 | Lief „Konto wird knapp“ so viele Tage nicht, wird ein schon gemeldetes Konto erneut gemeldet. | packages/finance/db/migrations/R__fn_account_short_due.sql |
+| `account_short_quiet_days` | `5` | integer >= 1 | Lief „Konto wird knapp“ so viele Tage nicht, wird ein schon gemeldetes Konto erneut gemeldet. | packages/finance/db/migrations/R__fn_account_short_due.sql |
 | `app_calendar_months` | `2` | integer 1..12 | Wie viele Monate der Kalender je Konto in der Übersicht zeigt (der laufende Monat zählt mit). | packages/finance/db/migrations/R__fn_app_account_calendar.sql |
 | `app_history_days` | `365` | integer 14..3650 | Wie viele Tage zurück die Linie „Verlauf“ auf der Startseite der Übersicht höchstens reicht. | packages/finance/db/migrations/R__fn_app_networth_history.sql |
 | `app_history_min_days` | `14` | integer 1..365 | Ab so vielen Tagen mit festgehaltenem Vermögen zeigt die Startseite der Übersicht den Verlauf. | packages/finance/db/migrations/R__fn_app_networth_history.sql |

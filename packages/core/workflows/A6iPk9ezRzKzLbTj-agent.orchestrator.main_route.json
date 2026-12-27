@@ -7304,8 +7304,7 @@
             "send_next": "={{ String(!(($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice) && !(($('Relay prompt finance entry choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance entry choices').first().json.text || ''))))) }}",
             "note_text": "",
             "choice_json": "={{ ($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice ? JSON.stringify(($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice) : '' }}",
-            "agent": "={{ (() => { if ($('Button handover reply').isExecuted) return String($('Button handover reply').first().json.agent || ''); const R = $('Dispatch callback').isExecuted ? ($('Dispatch callback').first().json.result || {}) : {}; if ($('Relay compose').isExecuted) return String($('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain || '')] || '') : ''; })() }}",
-            "asked": "={{ String($('Relay compose').isExecuted && ($('Relay compose').first().json.open === true || /[?？]\\s*$/.test(String($('Relay compose').first().json.body || '')))) }}"
+            "agent": "={{ (() => { if ($('Button handover reply').isExecuted) return String($('Button handover reply').first().json.agent || ''); const R = $('Dispatch callback').isExecuted ? ($('Dispatch callback').first().json.result || {}) : {}; if ($('Relay compose').isExecuted) return String($('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain || '')] || '') : ''; })() }}"
           },
           "matchingColumns": [],
           "schema": [],
@@ -8681,8 +8680,7 @@
             "send_next": "={{ (($('Dispatch callback').item.json.result || {})).then === 'text' ? 'text' : String((($('Dispatch callback').item.json.result || {})).then === 'next') }}",
             "note_text": "={{ String(((($('Dispatch callback').item.json.result || {})).force_reply || {}).text || '') }}",
             "choice_json": "",
-            "agent": "",
-            "asked": ""
+            "agent": ""
           },
           "matchingColumns": [],
           "schema": [],

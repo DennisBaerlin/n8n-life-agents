@@ -30,7 +30,7 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
     FROM (SELECT to_char((p_outlook->'suggestion'->>'amount')::numeric, 'FM999999990.00') || ' ' || p_currency AS move,
                  to_char((p_outlook->>'min_projected')::numeric, 'FM999999990.00') || ' ' || p_currency AS low,
                  to_char(abs(p_open), 'FM999999990.00') || ' ' || p_currency AS open,
-                 CASE p_outlook->>'everyday_source' WHEN 'estimate' THEN format(' (counting an estimated %s of everyday spending a month; the user can change it by just writing the amount)', e.amount)
+                 CASE CASE WHEN p_outlook->>'everyday_source' IN ('collecting', 'none') AND (p_outlook->>'everyday_known')::boolean THEN '' ELSE p_outlook->>'everyday_source' END WHEN 'estimate' THEN format(' (counting an estimated %s of everyday spending a month; the user can change it by just writing the amount)', e.amount)
                       WHEN 'account' THEN format(' (counting the %s of everyday spending a month the user set; just writing a new amount changes it)', e.amount)
                       WHEN 'collecting' THEN ' (everyday spending is not counted yet; the user can add it by just writing the amount)' WHEN 'none' THEN ' (everyday spending is not counted yet; the user can add it by just writing the amount)'
                       ELSE '' END AS everyday

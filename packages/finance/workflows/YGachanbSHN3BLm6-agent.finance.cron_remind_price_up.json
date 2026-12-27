@@ -138,8 +138,7 @@
             "send_next": "notice",
             "note_text": "",
             "choice_json": "",
-            "agent": "",
-            "asked": ""
+            "agent": ""
           },
           "matchingColumns": [],
           "schema": [],

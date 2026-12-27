@@ -77,12 +77,6 @@ test('Karte am Laufende: nach einem Tipp zaehlt der Berater, der weiterarbeitet'
   const data = { 'Dispatch callback': { result: { then: 'continue', continue: { agent: 'agent.finance_advisor' } } } };
   assert.equal(runExpr(input('Send due prompt', 'agent'), data), 'agent.finance_advisor');
 });
-for (const [body, asked] of [['Welches Konto meinst du?', 'true'], ['Dein Kontostand stimmt.', 'false']]) {
-  test(`Karte am Laufende: "${body}" -> Rueckfrage offen: ${asked}`, () => {
-    assert.equal(runExpr(input('Send due prompt', 'asked'), { 'Relay compose': { body, open: false } }), asked);
-  });
-}
-
 const afterTap = (result, sent) => {
   const data = { 'Dispatch callback': { result }, 'Prompt card': { sent } };
   let next = targets('Prompt card', 0);

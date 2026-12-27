@@ -90,7 +90,7 @@ BEGIN
 
     -- Bewusst so entschiedene Empfehlungen fallen vor Budget-Blick und Merker aus dem Satz; ein alter Merker raeumt der Reconcile.
     PERFORM core.fn_advisor_accepted_refresh(p_domain, p_person_id, v_alerts);
-    -- own_message: nur ein schon gesetzter Merker bleibt, solange die Lage besteht (die eigene Meldung liest ihn als gesagt).
+    -- own_message: nur ein schon gesetzter Merker bleibt, solange die Lage besteht (wird sie wieder milder, meldet der Waechter sie nicht noch einmal).
     SELECT COALESCE(jsonb_agg(a ORDER BY ord) FILTER (WHERE (a->>'own_message')::boolean IS NOT TRUE), '[]'::jsonb),
            COALESCE(array_agg(a->>'metric_key') FILTER (WHERE (a->>'own_message')::boolean AND a ? 'metric_key'), '{}') INTO v_alerts, v_own
       FROM jsonb_array_elements(v_alerts) WITH ORDINALITY t(a, ord)

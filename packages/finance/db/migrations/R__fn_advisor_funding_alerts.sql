@@ -8,10 +8,11 @@
 --   endenden Eingangs (Glied wie in fn_account_funding: fn_account_flows, ohne Besitzer-Entitaet); ohne Namen und sonst
 --   savings_funding_low. Immer dahinter der Weg savings_funding_ask.
 --   latch_keys = [runs_out_on]: dieselbe Lage meldet sich einmal, jede neue Lage (anderes Datum) wieder.
---   told_keys: bald leer meldet finance.fn_account_short_due mit eigenem Schalter; dann schweigt der Waechter.
+--   own_message: bald leer meldet finance.fn_account_short_due mit eigenem Schalter; told_keys: hat sie gewarnt, schweigt der
+--   Waechter auch, wenn die Lage danach milder wird.
 --   picture_values {account_id, account_label, currency, min, min_date, runs_out_on} fuer das Bild
 --   (fn_advisor_alert_prompt -> fn_account_short_picture('savings_funding', ...)); min = tiefster freier Stand.
---   Eingabe: keine. Rueckgabe: jsonb-Array der Punkte (metric_key, kind, label, value, latch_keys, told_keys, picture_values, msg).
+--   Eingabe: keine. Rueckgabe: jsonb-Array der Punkte (metric_key, kind, label, value, latch_keys, own_message, told_keys, picture_values, msg).
 --   Tests: tests/db/finance/test_fn_advisor_review.sql (Block SF)
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_advisor_funding_alerts()
@@ -61,6 +62,8 @@ BEGIN
             'metric_key', 'savings_funding:' || v_id,
             'kind',       'savings_funding',
             'label',      'savings_funding',
+            -- dieselbe Grenze wie in fn_advisor_hints: ab dann meldet die eigene Warnung
+            'own_message', finance.fn_warning_due_soon(LEAST(v_date, (v_f->>'min_date')::date)),
             'value',      v_gap,
             'latch_keys', jsonb_build_array(v_date::text),
             'told_keys',  jsonb_build_array(jsonb_build_object('source', 'finance:account_short', 'key', 'savings_funding:' || v_id)),

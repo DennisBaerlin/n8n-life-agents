@@ -9,7 +9,7 @@
 function Build-CoreSubSendChatPrompt {
     # send_next: 'true' = faellige Frage senden, 'text' = die offene Frage ohne Bild erneut (Knopf Als Text zeigen, then:'text'),
     # 'notice' = der Zeitplan eines Pakets sendet seine wartende Meldung (und nichts anderes).
-    $trig = Build-Trigger @('replied', 'run_started_at', 'send_next', 'note_text', 'choice_json', 'agent', 'asked') @(-1100, 0)
+    $trig = Build-Trigger @('replied', 'run_started_at', 'send_next', 'note_text', 'choice_json', 'agent') @(-1100, 0)
 
     # Read prompt und Build prompt lesen $('Start').first(): mehrere Eintraege in einem Lauf schickten die Frage des ersten Chats mehrfach
     # und die der anderen nie. Darum laut abbrechen (ohne onError, vor jedem Zustandswechsel); wer je Chat sendet, ruft mit Mode each.
@@ -28,14 +28,13 @@ return $input.all();
     $read = Build-Pg 'Read prompt' @(-880, 0) `
         ("=SELECT (CASE WHEN (`$1::jsonb)->>'send_next' IN ('true', 'text', 'notice') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', " +
          "'replied', (`$1::jsonb)->>'replied' = 'true', 'run_started_at', NULLIF((`$1::jsonb)->>'run_started_at', ''), 'agent', NULLIF((`$1::jsonb)->>'agent', ''), " +
-         "'asked', (`$1::jsonb)->>'asked' = 'true', 'text_only', (`$1::jsonb)->>'send_next' = 'text', 'notice', (`$1::jsonb)->>'send_next' = 'notice')) ELSE jsonb_build_object('send', false) END)::text AS r;") `
+         "'text_only', (`$1::jsonb)->>'send_next' = 'text', 'notice', (`$1::jsonb)->>'send_next' = 'notice')) ELSE jsonb_build_object('send', false) END)::text AS r;") `
         ([ordered]@{
             chat_id        = "String(`$('Start').first().json.chat_id || '')"
             replied        = "String(`$('Start').first().json.replied || '')"
             run_started_at = "String(`$('Start').first().json.run_started_at || '')"
             send_next      = "String(`$('Start').first().json.send_next || '')"
             agent          = "String(`$('Start').first().json.agent || '')"
-            asked          = "String(`$('Start').first().json.asked || '')"
         }) -ContinueOnError
 
     $buildJs = (Get-CardRenderJs) + @'
@@ -58,7 +57,7 @@ const buttons = rows.flat().map((b) => ({ text: String((b && b.text) || '?'), da
 const note = String(S.note_text || '').trim();
 // Veraltete Knoepfe: Text-Nachricht neu zeichnen, Foto ueber seine Bildunterschrift (photo, caption aus der DB).
 const stale = (Array.isArray(r.stale) ? r.stale : []).filter((x) => x && x.message_id && (x.photo ? x.caption : x.card))
-  .map((x) => ({ message_id: String(x.message_id), photo: !!x.photo, html: x.photo ? C.esc(String(x.caption)) : C.html(x.card) }));
+  .map((x) => ({ message_id: String(x.message_id), own: x.own === true, photo: !!x.photo, html: x.photo ? C.esc(String(x.caption)) : C.html(x.card) }));
 // Frage mit Bild (core.fn_render_prompt picture): Antwort-Knoepfe zu zweit je Reihe (Relay: hoechstens 4 Reihen zu 2), dazu
 // Als-Text-zeigen und zuletzt ggf. Abschalten (cron_off, docs/reference/ui.md *Frage mit Bild*); passt das nicht, bleibt es
 // bei der Text-Fassung. Tests: tests/cards/send_prompt_picture.test.mjs

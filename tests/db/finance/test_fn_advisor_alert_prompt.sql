@@ -84,6 +84,11 @@ BEGIN
      OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' OR (r->'payload'->>'account_id')::int <> 9 THEN
     RAISE EXCEPTION 'FAIL [4d savings_funding]: %', r; END IF;
 
+  -- 4d2 die Auszuege zeigen keine Alltagsausgaben: nicht behaupten, dass sie fehlen (das Bild sagt es dann auch nicht)
+  IF finance.fn_account_short_everyday('{"everyday_source":"collecting","everyday_known":true,"currency":"EUR"}')->>'value' IS DISTINCT FROM 'finance.account_short.everyday_none'
+     OR finance.fn_account_short_everyday('{"everyday_source":"collecting","everyday_known":false,"currency":"EUR"}')->>'value' IS DISTINCT FROM 'finance.account_short.everyday_missing' THEN
+    RAISE EXCEPTION 'FAIL [4d2 keine Alltagsausgaben]'; END IF;
+
   -- 4e Plan-Luecken: Karte ohne Bild mit Plan-Knopf; nur Notreserve (plan_button false) -> NULL
   r := finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'plan_gaps', 'metric_key', 'plan_gaps', 'plan_button', true,
          'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.plan_gaps_open', '{}'::jsonb))), '111');

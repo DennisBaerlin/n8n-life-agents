@@ -575,8 +575,6 @@ return msgs.map((m, i) => ({ json: { chunk: '(' + (i + 1) + '/' + N + ')\n' + m 
         choice_json     = "={{ $RF.choice ? JSON.stringify($RF.choice) : '' }}"
         # Agent, der diesen Lauf beantwortet hat (core.fn_next_chat_prompt holt nur dessen wartende Frage).
         agent           = "={{ (() => { const R = `$('Dispatch callback').isExecuted ? (`$('Dispatch callback').first().json.result || {}) : {}; if (`$('Relay compose').isExecuted) return String(`$('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String($planAgentJs[String(R.domain || '')] || '') : ''; })() }}"
-        # Endet die Antwort mit einer Rueckfrage, kommt keine zweite Frage darunter.
-        asked           = "={{ String(`$('Relay compose').isExecuted && (`$('Relay compose').first().json.open === true || /[?？]\s*`$/.test(String(`$('Relay compose').first().json.body || '')))) }}"
     })
     $nSendDue['executeOnce'] = $true
     $nSendDue['onError'] = 'continueRegularOutput'
@@ -696,7 +694,6 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         note_text       = "={{ String(($RQ.force_reply || {}).text || '') }}"
         choice_json     = ''
         agent           = ''
-        asked           = ''
     })
     $nPromptCard['onError'] = 'continueRegularOutput'
     $nPromptAgent = Build-If 'Prompt continues?' @(260, 1960) "={{ ($RQ.then) === 'continue' && !!(($RQ.continue || {}).agent) }}" 'true' 'equals' 'boolean'

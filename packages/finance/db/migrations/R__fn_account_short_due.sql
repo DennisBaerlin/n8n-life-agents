@@ -5,8 +5,8 @@
 --   Merker core.notification_state Quelle 'finance:account_short', je Konto beide Keys (account_coverage:<id>, savings_funding:<id>): einmal
 --   je Lage und Konto, nach der Entwarnung wieder. Jeder Lauf verlaengert ihn um finance.account_short_quiet_days; ist die Erinnerung laenger abgeschaltet,
 --   verfaellt er, sonst schwiege er zu einer neuen Lage und mit ihm der Plan-Waechter (told_keys). Still nur, wenn der eigene Merker
---   steht (auch aus der Antwort an den Owner nach dem Kontoauszug, finance.fn_apply_bank_statement) oder „spaeter“ zu genau diesem
---   Hinweis gesagt wurde ('advisor_hint'). Den Merker des Plan-Waechters liest sie bewusst nicht: seine fruehe, milde Meldung darf die
+--   steht (auch aus der Antwort an den Owner nach dem Kontoauszug, finance.fn_apply_bank_statement) oder „spaeter“ gesagt wurde
+--   ('advisor_hint'): zur Kontowarnung gilt es fuer das ganze Konto, zur Sparplan-Sicht nur fuer sie (Dringenderes deckt Milderes ab). Den Merker des Plan-Waechters liest sie bewusst nicht: seine fruehe, milde Meldung darf die
 --   dringende nicht unterdruecken (Richtung wie Alertmanager-Inhibition), umgekehrt schweigt er ueber told_keys.
 --   Abgeschaltet (core.fn_reminder_allowed remind_account_short) oder Owner ohne Chat -> nichts. Chat beschaeftigt -> kein Merker, der
 --   naechste Lauf versucht es wieder; eine nie bestaetigte Meldung wird mit den heutigen Zahlen neu gebaut oder entfaellt. Budget Slot
@@ -38,7 +38,7 @@ AS $$
                 jsonb_build_object('label_key', 'core.reminders.btn_off', 'data', 'cron_off:remind_account_short'))),
         'options', CASE WHEN c.topic = 'account_short'
                         THEN jsonb_build_array(jsonb_build_object('key', 'everyday', 'label_key', 'finance.account_short.btn_everyday'
-                            || CASE WHEN c.cap->'params'->'everyday'->>'value' = 'finance.account_short.everyday_missing' THEN '_add' ELSE '' END)) ELSE '[]'::jsonb END,
+                            || CASE WHEN c.cap->'params'->'everyday'->>'value' IN ('finance.account_short.everyday_missing', 'finance.account_short.everyday_none') THEN '_add' ELSE '' END)) ELSE '[]'::jsonb END,
         'payload', jsonb_build_object('subject', p_hint->>'key', 'account_id', c.acc, 'label', 'account short ' || c.acc))
       FROM (SELECT p_hint->'picture'->'caption' AS cap, split_part(p_hint->>'key', ':', 2)::int AS acc,
                    CASE p_hint->>'kind' WHEN 'savings_funding' THEN 'savings_funding' ELSE 'account_short' END AS topic) c;

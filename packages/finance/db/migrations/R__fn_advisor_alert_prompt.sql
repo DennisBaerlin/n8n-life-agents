@@ -59,7 +59,9 @@ AS $$
         -- eine Schaetzung auf den Cent taeuschte Genauigkeit vor
         WHEN 'estimate' THEN core.fn_ui_tpl('finance.account_short.everyday_estimate',
                  jsonb_build_object('per_month', core.fn_ui_money((p_v->>'everyday_per_month')::numeric, p_v->>'currency', false, true)))
-        ELSE core.fn_ui_tpl('finance.account_short.everyday_missing', '{}'::jsonb) END;
+        -- bekannt ohne Betrag = die Auszuege zeigen keine (finance.fn_account_outlook everyday_known)
+        ELSE core.fn_ui_tpl(CASE WHEN COALESCE((p_v->>'everyday_known')::boolean, false) THEN 'finance.account_short.everyday_none'
+                                 ELSE 'finance.account_short.everyday_missing' END, '{}'::jsonb) END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_account_short_everyday(jsonb) FROM public;
 

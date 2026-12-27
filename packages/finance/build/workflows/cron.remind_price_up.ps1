@@ -39,7 +39,6 @@ return (Array.isArray(list) ? list : []).filter((m) => m && m.chat_id).map((m) =
         note_text       = ''
         choice_json     = ''
         agent           = ''
-        asked           = ''
     }) -Mode each
     $send['onError'] = 'continueRegularOutput'
 

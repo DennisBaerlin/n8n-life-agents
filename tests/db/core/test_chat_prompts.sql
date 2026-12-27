@@ -910,6 +910,16 @@ BEGIN
   IF NOT (SELECT payload ? 'parked_at' AND status = 'queued' FROM agent.chat_prompts WHERE id = v_card) THEN RAISE EXCEPTION 'FAIL [S25 niemand raeumt auf]'; END IF;
   r := core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","options":[],"resume":true}');
   IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_card THEN RAISE EXCEPTION 'FAIL [S25 geparkte Zeile nicht nachgeholt]: %', r; END IF;
+  -- eine fremde Meldung, deren Senden scheiterte (offen, nie bestaetigt), draengt sich nicht vor die neue
+  DELETE FROM agent.chat_prompts;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, created_at)
+  VALUES ('111','erika','agent.finance','t_scene_hour','open','{"lines":[{"kind":"text","text":"alt"}]}','[]', now() - interval '1 day') RETURNING id INTO v_card;
+  r := core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","card":{"lines":[{"kind":"text","text":"neu"}]},"options":[]}');
+  v_pkg := (r->>'prompt_id')::bigint;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','notice', true));
+  IF v_pkg IS NULL OR (r->>'prompt_id')::bigint IS DISTINCT FROM v_pkg THEN RAISE EXCEPTION 'FAIL [S25 gescheiterte Meldung draengt sich vor]: %', r; END IF;
+  r := core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","options":[],"in_run":true}');
+  v_card := (SELECT max(id) FROM agent.chat_prompts);
   -- der Plan-Knopf der Karte Plan-Luecken bleibt beim Rendern stehen, ein unbekannter Weg nicht
   UPDATE agent.chat_prompts SET card = '{"lines":[{"kind":"text","text":"x"}],"extra_buttons":[{"label_key":"core.list.show_text","data":"plan:t_scene"},{"label_key":"core.list.show_text","data":"plan:t_scene:x"}]}' WHERE id = v_card;
   r := core.fn_render_prompt(v_card);

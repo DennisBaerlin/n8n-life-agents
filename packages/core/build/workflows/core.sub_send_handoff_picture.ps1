@@ -47,7 +47,7 @@ return [{ json: { text: open ? U.msg([ov.msg]) : '', btn: U.t('core.handoff.btn_
     $renderText = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $renderTextJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                               position = @(-550, 300); id = (New-Id); name = 'Render text' }
     $ifTextReady = Build-If 'Text ready?' @(-330, 300) "={{ String(`$json.text || '') !== '' }}" 'true' 'equals' 'boolean'
-    $sendText = New-TelegramInlineKeyboardSendNode 'Send text' @(-110, 240) "={{ `$('Render text').first().json.text }}" `
+    $sendText = New-TelegramInlineKeyboardSendNode 'Send text' -Message 'plan_rollout' @(-110, 240) "={{ `$('Render text').first().json.text }}" `
         @( @{ Text = "={{ `$('Render text').first().json.btn }}"; Data = "={{ `$('Render text').first().json.data }}" } ) -ChatIdExpr "={{ String(`$('Start').first().json.chat_id || '') }}"
     $sendText['onError'] = 'continueRegularOutput'
     $ifTextSent = Build-If 'Text sent?' @(110, 240) '={{ !$json.error }}' 'true' 'equals' 'boolean'
@@ -129,11 +129,11 @@ return [{ json: { form: 'pictures', announce: announce, photos: photos, effect: 
     $ifPics = Build-If 'Pictures?' @(-220, 0) "={{ `$json.form === 'pictures' }}" 'true' 'equals' 'boolean'
     $P = "`$('Paint pictures').first().json"
     $chat = "={{ String(`$('Start').first().json.chat_id || '') }}"
-    $chain = New-ListPhotoChain -PaintName 'Paint pictures' -ChatIdJs "String(`$('Start').first().json.chat_id || '')" -X 0 -Y -100 `
+    $chain = New-ListPhotoChain -Message 'plan_rollout' -PaintName 'Paint pictures' -ChatIdJs "String(`$('Start').first().json.chat_id || '')" -X 0 -Y -100 `
         -DoneTarget 'Effect line?' -FailTarget 'Return photo failed'
     $ifEff = Build-If 'Effect line?' @(880, -200) "={{ String($P.effect || '') !== '' }}" 'true' 'equals' 'boolean'
     $ifEff['executeOnce'] = $true   # nach der Foto-Schleife kommen n Items an; die Folgezeile geht genau einmal
-    $eff = New-TelegramSendNode 'Send effect' @(1100, -300) "={{ $P.effect }}" -ChatIdExpr $chat -OnError 'continueRegularOutput'
+    $eff = New-TelegramSendNode 'Send effect' -Message 'plan_rollout' @(1100, -300) "={{ $P.effect }}" -ChatIdExpr $chat -OnError 'continueRegularOutput'
 
     $retSent = Build-Return @(1320, -200) @(
         ,@('ok', 'true', 'boolean')

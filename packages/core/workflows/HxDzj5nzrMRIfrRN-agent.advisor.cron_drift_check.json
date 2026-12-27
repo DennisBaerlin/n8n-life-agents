@@ -512,7 +512,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ ($json.message + '\\n\\n' + $('Build message').first().json.footer).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -548,6 +549,7 @@
       ],
       "id": "2834529c-2ed2-5108-955a-68372d080f9e",
       "name": "Send drift",
+      "notes": "message:drift_check",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

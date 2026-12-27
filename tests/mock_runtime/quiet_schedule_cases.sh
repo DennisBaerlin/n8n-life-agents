@@ -40,3 +40,20 @@ eq QS.schalter-aus-core-env 'quiet=aus,armed=an,testrun=an,started=an' "$(qs_nod
 
 SCHEDULE_QUIET_DEFAULTS=1 ZL_QUIET_FAIL=1 qs_deploy
 eq QS.liste-nicht-lesbar-nichts-eingespielt 'keine Datei' "$(qs_nodes)"
+
+# Erinnerungs-Fenster im Ausdruck der Sende-Knoten ("ohne Ton" ausserhalb): die Stunden stehen mitten im Text, nicht als ganzer Wert.
+# shellcheck disable=SC2016  # n8n-Ausdruck, keine Shell-Variable
+QS_WIN='{"id":"wfT","name":"core.main_t","nodes":[{"id":"a","parameters":{"q":"={{ $now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__ }}"}}]}'
+qs_win() { ZL_EXTRA="$QS_WIN" ZL_SCHED_MAP="$1" zl_deploy 1 >/dev/null
+  if [ -f "$ZL/out/wfT-core.main_t.json" ]; then "$ZL_REALJQ" -r '.nodes[0].parameters.q' "$ZL/out/wfT-core.main_t.json"; else printf 'nichts eingespielt'; fi; }
+# shellcheck disable=SC2016  # n8n-Ausdruck, keine Shell-Variable
+eq QS.fenster-stunden-im-ausdruck '={{ $now.hour < 9 || $now.hour >= 21 }}' "$(qs_win '{"__CFG_GENERAL_REMINDERS_FROM__":"9","__CFG_GENERAL_REMINDERS_UNTIL__":"21"}')"
+eq QS.fenster-ohne-wert-bricht-ab 'nichts eingespielt' "$(qs_win '{"__CFG_GENERAL_REMINDERS_FROM__":"9"}')"
+
+# Eine geaenderte Fenster-Stunde steckt in den Workflows aller Pakete -> alle neu einspielen; jede andere general-Einstellung nicht.
+# shellcheck disable=SC2329  # die Ersatz-Funktionen ruft config_cli.sh
+qs_cfg() ( # shellcheck source=/dev/null
+  . "$ROOT/provisioning/lib/config_cli.sh"; _cfg_psql() { printf 'core\nfinance\n'; }; _cfg_redeploy_pkg() { printf '%s ' "$1"; }
+  _cfg_apply_schedule "$1" "$2" )
+eq QS.fenster-geaendert-alle-pakete 'core finance ' "$(qs_cfg general reminders_from)"
+eq QS.andere-einstellung-nichts '' "$(qs_cfg general monitor_pause_days)"

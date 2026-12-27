@@ -293,7 +293,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ ($('Book interest').item.json.ok ? String((($('Load texts').first().json.r.t) || {})['finance.dialog.interest_booked'] || 'finance.dialog.interest_booked').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'account': ($('Loop Over Items').item.json.account_label) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) : $('Book interest').item.json.code === 'already_booked' ? String((($('Load texts').first().json.r.t) || {})['finance.dialog.already_booked'] || 'finance.dialog.already_booked').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'name': ($('Loop Over Items').item.json.account_label) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) : String((($('Load texts').first().json.r.t) || {})['finance.dialog.book_failed'] || 'finance.dialog.book_failed').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'name': ($('Loop Over Items').item.json.account_label) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -306,6 +307,7 @@
       ],
       "id": "49b4d3fe-21df-54a8-aec7-94b220296515",
       "name": "Notify booked",
+      "notes": "message:remind_interest",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -320,7 +322,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ (String((($('Load texts').first().json.r.t) || {})['finance.dialog.skipped'] || 'finance.dialog.skipped').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'name': ($('Loop Over Items').item.json.account_label) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -333,6 +336,7 @@
       ],
       "id": "544831b7-1f08-5392-8f80-01fb5d04bb64",
       "name": "Notify skipped",
+      "notes": "message:remind_interest",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -347,7 +351,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
         "text": "={{ (String((($('Load texts').first().json.r.t) || {})['finance.dialog.remind_tomorrow'] || 'finance.dialog.remind_tomorrow').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'name': ($('Loop Over Items').item.json.account_label) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, '\\\\$&') }}"
@@ -360,6 +365,7 @@
       ],
       "id": "c4cb4714-12ce-51bb-8510-8baa7df7de8f",
       "name": "Notify tomorrow",
+      "notes": "message:remind_interest",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -400,6 +406,7 @@
       ],
       "id": "6dee4299-5892-5547-b3b7-36b596524f11",
       "name": "Ask interest booked",
+      "notes": "message:remind_interest",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -495,6 +502,7 @@
       ],
       "id": "328abe10-c717-5068-9cfd-cdc06beb52a6",
       "name": "Ask defer",
+      "notes": "message:remind_interest",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

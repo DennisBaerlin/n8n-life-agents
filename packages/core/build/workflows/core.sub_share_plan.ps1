@@ -64,7 +64,7 @@ return t.map(x => ({ json: { skip: false, person_id: String(x.person_id), chat_i
     $text = "={{ " + (Get-UiTextJs $T 'core.plan_share.member_title' @{ area = $area; version = "$SP.version" }) + " + '\n\n' + (" +
             "$SP.show_summary ? " + (Get-UiTextJs $T 'core.plan_share.member_summary' @{ summary = "$SP.summary" }) + " : " +
             (Get-UiTextJs $T 'core.plan_share.member_other_lang') + ") }}"
-    $send = New-TelegramInlineKeyboardSendNode 'Send plan news' @(0, -120) $text -Rows @(
+    $send = New-TelegramInlineKeyboardSendNode 'Send plan news' -Message 'plan_news' @(0, -120) $text -Rows @(
         ,@( @{ Text = (Get-UiTextExpr $T 'core.plan_share.btn_explain'); Data = "={{ 'plan:explain:' + $SP.domain }}" } )
         ,@( @{ Text = (Get-UiTextExpr $T 'core.plan_share.btn_wish');    Data = "={{ 'plan:wish:' + $SP.domain }}" } )
         ,@( @{ Text = (Get-UiTextExpr $T 'core.plan_share.btn_stop');    Data = 'rem:off:plan_news' } )

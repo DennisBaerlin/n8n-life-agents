@@ -159,7 +159,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ $json.chat_id || '__OWNER_CHAT_ID__' }}",
         "text": "={{ ($json.message).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -201,6 +202,7 @@
       ],
       "id": "68f39495-c9dd-5f68-b713-edb7b41c4e8f",
       "name": "Send reminder",
+      "notes": "message:remind_case_tasks",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

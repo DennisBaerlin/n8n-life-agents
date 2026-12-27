@@ -435,6 +435,7 @@
       ],
       "id": "66f0336e-9277-5c0b-bd1e-752c55a3b07f",
       "name": "Send review",
+      "notes": "message:plan_review",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

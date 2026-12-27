@@ -928,7 +928,7 @@ function handleTelegram(req, res) {
       return;
     }
 
-    // sendPhoto: geschuetztes Foto, protect_content fest (Grund: Kopf von New-TelegramSendPhotoNode). n8n schickt {chat_id, photo: <PNG base64>, caption?, buttons?: [[{text, data}]]}
+    // sendPhoto: geschuetztes Foto, protect_content fest (Grund: Kopf von New-TelegramSendPhotoNode). n8n schickt {chat_id, photo: <PNG base64>, caption?, buttons?: [[{text, data}]], disable_notification?}
     // (hoechstens 4 Reihen zu 2 Knoepfen); parse_mode HTML (die Unterschrift ist schon escapt). Nur callback-Knoepfe, keine Links; Antwort nur {ok, code?}.
     if (method === 'sendPhoto') {
       const png = Buffer.from(String(p.photo || ''), 'base64');
@@ -941,6 +941,7 @@ function handleTelegram(req, res) {
         tgReply(res, 400, { ok: false, code: 'bad_photo' }); return;
       }
       const fields = { chat_id: chatId, protect_content: 'true' };
+      if (p.disable_notification === true) fields.disable_notification = 'true';
       if (caption) { fields.caption = caption; fields.parse_mode = 'HTML'; }
       if (rows) fields.reply_markup = JSON.stringify(keyboard(rows));
       const mp = tgMultipart(fields, 'photo', 'liste.png', png, 'image/png');

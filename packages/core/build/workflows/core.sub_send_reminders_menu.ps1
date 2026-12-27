@@ -149,14 +149,14 @@ return { json: { text: lines.join(NL), btn, cb, owner, pause_btn, pause_cb, chat
     $chatExpr = "={{ String(`$('Start').item.json.chat_id) }}"
     # Lesefehler -> nur der ehrliche Hinweis (ohne Knoepfe), keine falsche Sicht.
     $ifFailed = Build-If 'Load failed?' @(40, 0) '={{ $json.failed === true }}' 'true' 'equals' 'boolean'
-    $sendFailed = New-TelegramSendNode 'Send load failed' @(260, 220) '={{ $json.text }}' -ChatIdExpr $chatExpr
+    $sendFailed = New-TelegramSendNode 'Send load failed' -Message 'reply' @(260, 220) '={{ $json.text }}' -ChatIdExpr $chatExpr
     $ifOwner = Build-If 'Owner view?' @(260, 0) '={{ $json.owner === true }}' 'true' 'equals' 'boolean'
     $btnFor = { param($it) @{ Text = "={{ (`$json.btn || {})['$($it.key)'] || '$($it.package).cron.$($it.key).label' }}"; Data = "={{ (`$json.cb || {})['$($it.key)'] || 'rem:on:$($it.key):m' }}" } }
     $pauseRow = @( ,@( @{ Text = '={{ $json.pause_btn }}'; Data = '={{ $json.pause_cb }}' } ) )
     $ownerRows = $pauseRow + @($ITEMS | ForEach-Object { ,@( (& $btnFor $_) ) })
     $memberRows = $pauseRow + @($ITEMS | Where-Object { $_.scope -eq 'person' } | ForEach-Object { ,@( (& $btnFor $_) ) })
-    $sendOwner = New-TelegramInlineKeyboardSendNode 'Send owner menu' @(480, -120) '={{ $json.text }}' -Rows $ownerRows -ChatIdExpr $chatExpr
-    $sendMember = New-TelegramInlineKeyboardSendNode 'Send member menu' @(480, 120) '={{ $json.text }}' -Rows $memberRows -ChatIdExpr $chatExpr
+    $sendOwner = New-TelegramInlineKeyboardSendNode 'Send owner menu' -Message 'reply' @(480, -120) '={{ $json.text }}' -Rows $ownerRows -ChatIdExpr $chatExpr
+    $sendMember = New-TelegramInlineKeyboardSendNode 'Send member menu' -Message 'reply' @(480, 120) '={{ $json.text }}' -Rows $memberRows -ChatIdExpr $chatExpr
 
     $sticky = Build-Sticky 'Überblick' @(-860, -380) -Header 'Ablauf' `
         'core.sub_send_reminders_menu — /reminders: alle Erinnerungen mit Zeitplan und Schalter (deterministisch, kein LLM)' `

@@ -68,7 +68,7 @@ return { json: { chat_id: String(m.chat_id || ''), ids: m.ids || [], top_id: Str
     # Eine Karte je Empfaenger (leere chat_id = Chat des Inhabers); est:-Buttons fuer die oberste Aufgabe (Trauer-UX "eine naechste
     # Aufgabe"). callback_data est:done:<id>/est:skip:<id> -> core.callback_handlers 'est' ->
     # estate.fn_handle_case_task_callback (jedes erwachsene Mitglied). Text escapt der Helper.
-    $send = New-TelegramInlineKeyboardSendNode 'Send reminder' @(440, 0) `
+    $send = New-TelegramInlineKeyboardSendNode 'Send reminder' -Message 'remind_case_tasks' @(440, 0) `
         "={{ `$json.message }}" -ChatIdExpr "={{ `$json.chat_id || '__OWNER_CHAT_ID__' }}" -OnError 'continueRegularOutput' `
         -Rows @( @( @{ Text = "={{ `$json.btn_done }}"; Data = "=est:done:{{ `$json.top_id }}" } ),
                  @( @{ Text = "={{ `$json.btn_skip }}"; Data = "=est:skip:{{ `$json.top_id }}" } ) )   # untereinander: zwei lange Knopf-Texte nebeneinander kuerzt Telegram

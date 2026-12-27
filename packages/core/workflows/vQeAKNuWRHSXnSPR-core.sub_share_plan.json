@@ -122,7 +122,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Split targets').item.json.chat_id) }}",
         "text": "={{ (String((($('Load member texts').item.json.t) || {})['core.plan_share.member_title'] || 'core.plan_share.member_title').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'area': ((($('Load member texts').item.json.t || {})[$('Split targets').item.json.package + '.package.name'] || $('Split targets').item.json.package)), 'version': ($('Split targets').item.json.version) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) + '\\n\\n' + ($('Split targets').item.json.show_summary ? String((($('Load member texts').item.json.t) || {})['core.plan_share.member_summary'] || 'core.plan_share.member_summary').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'summary': ($('Split targets').item.json.summary) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) : String((($('Load member texts').item.json.t) || {})['core.plan_share.member_other_lang'] || 'core.plan_share.member_other_lang'))).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -176,6 +177,7 @@
       ],
       "id": "6ecf1076-d53a-5f18-b15b-0cdaa3880afb",
       "name": "Send plan news",
+      "notes": "message:plan_news",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

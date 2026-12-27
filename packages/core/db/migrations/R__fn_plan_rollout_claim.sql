@@ -1,6 +1,9 @@
 -- ============================================================
 -- fn_plan_rollout_claim (ATOMIC WRITE) — Eingang der gefuehrten Abfolge je Chat (Laufende, Nachzuegler)
---   Eingabe p: {chat_id (Pflicht, numerisch), budget ('true' nur vom taeglichen Nachzuegler: Slot 'plan_rollout' normal, erst wenn eine Nachricht feststeht; ohne Platz werden ihre Merker freigegeben)}.
+--   Eingabe p: {chat_id (Pflicht, numerisch), budget ('true' nur vom taeglichen Nachzuegler: Slot 'plan_rollout' normal, erst wenn eine Nachricht feststeht; ohne Platz werden ihre Merker freigegeben),
+--     agent (wer die Antwort dieses Laufs gab), run_started_at (Laufbeginn in DB-Zeit)}.
+--   Unter einer Antwort kommt ein Schritt nur, wenn sie zum Plan gehoert (docs/reference/ui.md Regel 23): Der Berater der Domain hat
+--   geantwortet, oder dieser Lauf hat den Plan oder eine seiner Aufgaben veraendert. Sonst bringt ihn der taegliche Nachzuegler (budget).
 --   Guenstige Pruefungen zuerst: Chat numerisch, Schalter cron_enable.plan_rollout (core.fn_reminder_allowed), Sender aufgeloest, keine
 --   offene Karte (released_at IS NULL, expires_at in der Zukunft), kein frischer Entwurf (core.fn_advisor_hot_since, wie der Interview-Pin des Orchestrators).
 --   Dann je Domain mit plan_step die erste nicht leere Antwort von core.fn_plan_rollout_next; ein Verlierer des Claims stoppt.
@@ -19,7 +22,10 @@ DECLARE
     v_pid    text;
     v_dom    text;
     v_res    jsonb;
+    v_late   boolean := COALESCE(p->>'budget', '') = 'true';
+    v_since  timestamptz;
 BEGIN
+    v_since := NULLIF(p->>'run_started_at', '')::timestamptz;   -- hier statt in DECLARE: nur so faengt EXCEPTION einen unlesbaren Wert
     IF NOT core.fn_chat_id_numeric(v_chat) THEN RETURN v_empty; END IF;
     v_sender := agent.fn_resolve_sender(v_chat::bigint);
     v_pid := v_sender->>'person_id';
@@ -31,6 +37,9 @@ BEGIN
     FOR v_dom IN SELECT a.domain FROM core.advisors a
                   WHERE a.plan_step AND core.fn_package_active(a.package)
                     AND EXISTS (SELECT 1 FROM agent.advisor_plans x WHERE x.domain = a.domain AND x.status = 'active')
+                    AND (v_late OR a.advisor_agent = p->>'agent'
+                         OR EXISTS (SELECT 1 FROM agent.advisor_plans x WHERE x.domain = a.domain AND x.status = 'active' AND x.updated_at >= v_since)
+                         OR EXISTS (SELECT 1 FROM agent.handoff_tasks t WHERE t.domain = a.domain AND t.updated_at >= v_since))
                   ORDER BY a.domain LOOP
         v_res := core.fn_plan_rollout_next(v_dom, v_pid);
         IF (v_res->>'loser')::boolean IS TRUE THEN RETURN v_empty; END IF;

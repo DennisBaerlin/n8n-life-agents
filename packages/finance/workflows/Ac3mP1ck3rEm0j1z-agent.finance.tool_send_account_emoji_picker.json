@@ -279,6 +279,7 @@
       ],
       "id": "deffc7aa-4247-59fb-a4ae-c874a6243af6",
       "name": "Send picker",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

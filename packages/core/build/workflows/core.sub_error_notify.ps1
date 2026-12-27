@@ -84,9 +84,10 @@ return out;
 
     # Inline (nicht New-TelegramSendNode): Text wird nicht escapt (Format Message escapt upstream).
     # chatId = Platzhalter -> deploy_workflows.sh re-injiziert die echte Owner-chat_id.
+    $mark = Resolve-MessageMark 'Send Telegram Alert' 'error_alert'
     $send = [ordered]@{
         parameters  = [ordered]@{
-            additionalFields = [ordered]@{ appendAttribution = $false }
+            additionalFields = [ordered]@{ appendAttribution = $false; disable_notification = $mark.Silent }
             chatId           = '__OWNER_CHAT_ID__'
             text             = "={{ `$json.text }}"
         }
@@ -95,6 +96,7 @@ return out;
         position    = @(440, 0)
         id          = (New-Id)
         name        = 'Send Telegram Alert'
+        notes       = $mark.Note
         retryOnFail = $true
         maxTries    = 3
         waitBetweenTries = 2000

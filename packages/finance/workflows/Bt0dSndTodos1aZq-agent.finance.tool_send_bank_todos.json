@@ -122,6 +122,7 @@
       ],
       "id": "92d75fa0-a36a-5c5e-ae13-9b0a61fdd15a",
       "name": "Send todo",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

@@ -222,6 +222,13 @@ DO $$ BEGIN
     END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS handoff_tasks_open_idx ON agent.handoff_tasks (domain, person_id, status);
+-- Stempel der letzten Aenderung (Ausnahme (c)): core.fn_plan_rollout_claim erkennt daran, ob ein Lauf an diesem Plan gearbeitet hat.
+-- Zurueckstellen und Ueberspringen hinterlassen sonst keinen Zeitpunkt (claimed_at gehoert der Runde).
+ALTER TABLE agent.handoff_tasks ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+DROP TRIGGER IF EXISTS trg_handoff_tasks_touch ON agent.handoff_tasks;
+CREATE TRIGGER trg_handoff_tasks_touch
+    BEFORE UPDATE ON agent.handoff_tasks
+    FOR EACH ROW EXECUTE FUNCTION agent.touch_updated_at();
 -- why          = ein Satz, warum der Eintrag vereinbart wurde (Kartenzeile); vom Berater beim Vereinbaren.
 -- wanted       = das beim Vereinbaren gepruefte Soll: ein fertiger Aufruf {tool, input} oder eine Liste davon (Vorpruefung
 --                core.advisors.handoff_check_fn); nach dem Anlegen unveraenderlich (Trigger). Provenienz (Ausnahme (c)):

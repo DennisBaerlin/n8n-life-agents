@@ -127,11 +127,11 @@ return [{ json: { form: 'pictures', announce, photos, text } }];
     $paint = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $paintJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(($X + 1100), -100); id = (New-Id); name = 'Paint pictures' }
     $ifPics = Build-If 'Pictures?' @(($X + 1320), -100) "={{ `$json.form === 'pictures' }}" 'true' 'equals' 'boolean'
-    $chain = New-ListPhotoChain -PaintName 'Paint pictures' -ChatIdJs "'__OWNER_CHAT_ID__'" -X ($X + 1540) -Y -300 `
+    $chain = New-ListPhotoChain -Message $offKey -PaintName 'Paint pictures' -ChatIdJs "'__OWNER_CHAT_ID__'" -X ($X + 1540) -Y -300 `
         -DoneTarget 'Sent' -FailTarget 'Send text'
     $sent = Build-NoOp 'Sent' @(($X + 2420), -500)
     # Ersatz-Text: kein Bild oder Foto auch im zweiten Versuch nicht gesendet (New-ListPhotoChain)
-    $send = New-TelegramInlineKeyboardSendNode 'Send text' @(($X + 1540), 100) "={{ `$('Paint pictures').first().json.text }}" `
+    $send = New-TelegramInlineKeyboardSendNode 'Send text' -Message $offKey @(($X + 1540), 100) "={{ `$('Paint pictures').first().json.text }}" `
         @( @{ Text = "={{ `$('Find due').first().json.ui.t['core.reminders.btn_off'] }}"; Data = "cron_off:$offKey" } )
 
     $sticky = Build-Sticky 'Bild-Karte' @(($X + 880), -900) 'Bild statt Text, Text als Ersatz' `

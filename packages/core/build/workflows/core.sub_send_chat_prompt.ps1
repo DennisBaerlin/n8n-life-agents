@@ -85,7 +85,9 @@ return { json: {
     $B = "`$('Build prompt').first().json"
     $chat = "={{ String($B.chat_id) }}"
     $ifNote = Build-If 'Note?' @(0, 0) "={{ !!$B.note_html }}" 'true' 'equals' 'boolean'
-    $note = New-TelegramSendNode 'Send note' @(220, -120) "={{ $B.note_html }}" -ChatIdExpr $chat -NoEscape -ParseMode 'HTML' `
+    # Nur der Zeitplan-Lauf (notice) kommt ungefragt; sonst steht die Karte im laufenden Gespraech oder ist die Antwort selbst.
+    $inTalk = "String(`$('Start').first().json.send_next || '') !== 'notice'"
+    $note = New-TelegramSendNode 'Send note' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(220, -120) "={{ $B.note_html }}" -ChatIdExpr $chat -NoEscape -ParseMode 'HTML' `
         -ForceReply -OnError 'continueRegularOutput'
     $ifSend = Build-If 'Send?' @(440, 0) "={{ $B.send === true }}" 'true' 'equals' 'boolean'
     # Frage mit Bild: Einstellungen getrennt (fehlt ein Wert, scheitert nur dieser Knoten und die Frage kommt als Text), Malen mit
@@ -114,7 +116,7 @@ return [{ json: { png } }];
     $paint = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $paintJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                          position = @(880, -820); id = (New-Id); name = 'Paint picture' }
     $ifPainted = Build-If 'Painted?' @(1060, -820) '={{ !!$json.png }}' 'true' 'equals' 'boolean'
-    $photo = New-TelegramPhotoSendChain @(1240, -900) -ItemJs "`$('Paint picture').first().json" -OnSent 'Record message' -OnFailed 'Buttons' -ChatIdJs "String($B.chat_id)" -PhotoJs '$json.png' `
+    $photo = New-TelegramPhotoSendChain -Message 'prompt_kind' -ReplyWhenJs $inTalk @(1240, -900) -ItemJs "`$('Paint picture').first().json" -OnSent 'Record message' -OnFailed 'Buttons' -ChatIdJs "String($B.chat_id)" -PhotoJs '$json.png' `
         -CaptionJs "$B.pic.caption" -ButtonsJs "$B.pic.rows"
     $shapes = @('1', '2', '3', '1+1', '1+1+1')
     $count = Build-Switch 'Buttons' @(660, -120) @($shapes | ForEach-Object {
@@ -123,12 +125,12 @@ return [{ json: { png } }];
     $text = "={{ $B.html }}"
     $btn = { param($i) @{ Text = "={{ $B.buttons[$i].text }}"; Data = "={{ $B.buttons[$i].data }}" } }
     $sends = @(
-        (New-TelegramInlineKeyboardSendNode 'Send card 1' @(880, -520) $text @( (& $btn 0) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send card 2' @(880, -380) $text @( (& $btn 0), (& $btn 1) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send card 3' @(880, -240) $text @( (& $btn 0), (& $btn 1), (& $btn 2) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send card 1+1' @(880, -100) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send card 1+1+1' @(880, 40) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ), @( (& $btn 2) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramSendNode 'Send card plain' @(880, 180) $text -ChatIdExpr $chat -NoEscape -ParseMode 'HTML')
+        (New-TelegramInlineKeyboardSendNode 'Send card 1' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, -520) $text @( (& $btn 0) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send card 2' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, -380) $text @( (& $btn 0), (& $btn 1) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send card 3' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, -240) $text @( (& $btn 0), (& $btn 1), (& $btn 2) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send card 1+1' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, -100) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramInlineKeyboardSendNode 'Send card 1+1+1' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, 40) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ), @( (& $btn 2) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
+        (New-TelegramSendNode 'Send card plain' -Message 'prompt_kind' -ReplyWhenJs $inTalk @(880, 180) $text -ChatIdExpr $chat -NoEscape -ParseMode 'HTML')
     )
     foreach ($n in $sends) { $n['onError'] = 'continueRegularOutput' }
     # message_id: Text-Sends liefern result.message_id, das Relay-Foto body.result.message_id (fullResponse); photo merkt den Weg

@@ -8,7 +8,7 @@
 #     abschaltbar und per /reminders schaltbar (c); Plumbing, Pflicht (cron_labels.mandatory) und Person-Notschalter
 #     (cron_labels.person, je Person rem:on|off) tragen keinen cron_on/cron_off-Knopf (nur Konsole bzw. rem:).
 # Zusaetzlich (g) Person-Reminder, (h) Default-Zeitplan im Erinnerungs-Fenster, (i) jeder Telegram-sendende Cron ist
-# registriert, (j) jede registrierte Erinnerung hat ihre Menue-Bezeichnung, (k) Tagesbudget (Details an den Bloecken);
+# registriert, (j) jede registrierte Erinnerung hat ihre Menue-Bezeichnung, (k) Tagesbudget, (l) Einteilung jeder Nachricht (Details an den Bloecken);
 # dazu: jeder cron_enable-Key einmal deklariert mit Default true|false, Pflicht-Erinnerungen (cron_labels.mandatory) haben
 # einen cron_enable-Key, stehen in keiner anderen Ebene und tragen keinen Knopf.
 # Geprueft wird die Toggle-Oberflaeche (die gebauten Inline-Keyboard-Buttons), nicht der Cron-Node. Quelle der Keys und
@@ -25,10 +25,10 @@
 #   (f) cron_labels<->cron_enable-Paritaet: jeder Opt-in-Key steht in einer Manifest-cron_labels.list
 #       (= die Registry-Membership, die die fn als Togglability liest); jede list-Zeile (auch Always-on) hat einen
 #       cron_enable-Key und ihre vier Katalog-Texte, kein Key steht in zwei Paketen.
-# Aufruf: .\scripts\cron_toggle_lint.ps1 [-Verbose] [-ExtraWorkflowDir <Ordner>] [-ExtraHostDir <Ordner>]   (-Extra*Dir nur fuer
+# Aufruf: .\scripts\cron_toggle_lint.ps1 [-Verbose] [-ExtraWorkflowDir <Ordner>] [-ExtraHostDir <Ordner>] [-ExtraManifestDir <Ordner>]   (-Extra*Dir nur fuer
 #         scripts/dev/cron_toggle_lint_test.ps1)
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Substrat.
-param([switch]$Verbose, [string]$ExtraWorkflowDir, [string]$ExtraHostDir)   # -Extra*Dir: nur fuer den Fehlfall-Test scripts/dev/cron_toggle_lint_test.ps1
+param([switch]$Verbose, [string]$ExtraWorkflowDir, [string]$ExtraHostDir, [string]$ExtraManifestDir)   # -Extra*Dir: nur fuer den Fehlfall-Test scripts/dev/cron_toggle_lint_test.ps1
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
@@ -308,6 +308,69 @@ foreach ($file in $allFiles) {
     if (-not $raw.Contains($budgetWays[$key])) { Fail "Cron-Schluessel '$key' ($($file.Name)): Budget-Weg '$($budgetWays[$key])' fehlt im gebauten Workflow" }
 }
 foreach ($key in @($budgetWays.Keys)) { if ($budgetExempt.ContainsKey($key)) { Fail "Cron-Schluessel '$key' steht in Budget-Weg UND Ausnahme" } }
+
+# --- (l) Einteilung jeder Nachricht (docs/reference/ui.md Regel 23): jeder Sende-Knoten traegt notes 'message:<key>' (setzen die
+# Sende-Helfer, Resolve-MessageMark). reply = Antwort: nur an den Chat des Ausloesers und nie in einem Workflow, den ein Zeitplan-
+# oder Fehler-Ausloeser erreicht, auch ueber mehrere Ebenen. Sonst ein Schluessel aus einem Manifest-Block messages, und der Knoten
+# kann stumm senden. Dringend (now, today) ist nur, was in der geschuetzten Liste urgentMessages steht. Freie Zusaetze des
+# Sprachmodells sieht diese Pruefung nicht.
+$msgClass = @{}; $kindsOf = @{}
+$mfFiles = @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json')); if ($ExtraManifestDir) { $mfFiles += @(Get-ChildItem $ExtraManifestDir -Filter 'manifest.json') }
+foreach ($mf in $mfFiles) {
+    $mj = [System.IO.File]::ReadAllText($mf.FullName, $u8) | ConvertFrom-Json
+    if ($mj.messages) { foreach ($p in $mj.messages.PSObject.Properties) {
+        if ($p.Name -eq '_comment') { continue }
+        if ($p.Name -in 'reply', 'prompt_kind' -or $msgClass.ContainsKey($p.Name)) { Fail "Nachricht '$($p.Name)' ($($mj.name)): Name reserviert oder doppelt eingeteilt"; continue }
+        if ([string]$p.Value -notin 'now', 'today', 'standard', 'silent') { Fail "Nachricht '$($p.Name)' ($($mj.name)): Klasse '$($p.Value)' gibt es nicht (now, today, standard, silent)" }
+        $msgClass[$p.Name] = [string]$p.Value
+    } }
+    if ($mj.prompt_kinds) { foreach ($p in $mj.prompt_kinds.PSObject.Properties) { if ($p.Name -ne '_comment') { $kindsOf[$p.Name] = [string]$mj.name } } }
+}
+$urgentOk = Get-LintAllowMap 'cron_toggle_lint' 'urgentMessages'
+foreach ($k in @($msgClass.Keys | Where-Object { $msgClass[$_] -in 'now', 'today' })) {
+    if (-not $urgentOk.ContainsKey($k)) { Fail "Nachricht '$k' ist als dringend eingeteilt, steht aber nicht mit Grund in urgentMessages (scripts/build/cron_toggle_lint_allowlist.json; ein neuer Eintrag braucht das Ja des Owners)" }
+}
+foreach ($k in $urgentOk.Keys) { if ($msgClass[$k] -notin 'now', 'today') { Fail "urgentMessages: '$k' ist in keinem Manifest dringend eingeteilt -> Eintrag entfernen" } }
+foreach ($k in $kindsOf.Keys) { if (-not $msgClass.ContainsKey($k)) { Fail "Frage-Art '$k' ($($kindsOf[$k]).prompt_kinds) ist nicht eingeteilt (Manifest-Block messages)" } }
+
+# Von allein laufende Workflows und alles, was sie aufrufen.
+$calls = @{}; $queue = [System.Collections.Generic.Queue[string]]::new(); $selfRun = @{}; $wfs = @{}
+foreach ($file in $allFiles) {
+    $id = ($file.Name -split '-')[0]; $wf = [System.IO.File]::ReadAllText($file.FullName, $u8) | ConvertFrom-Json; $wfs[$id] = $wf
+    $calls[$id] = @($wf.nodes | Where-Object { $_.type -like '*executeWorkflow' -or $_.type -like '*toolWorkflow' } | ForEach-Object { [string]$_.parameters.workflowId.value } | Where-Object { $_ })
+    if (@($wf.nodes | Where-Object { $_.type -in 'n8n-nodes-base.scheduleTrigger', 'n8n-nodes-base.errorTrigger' }).Count) { $selfRun[$id] = [string]$wf.name; $queue.Enqueue($id) }
+}
+while ($queue.Count) { $id = $queue.Dequeue(); foreach ($c in @($calls[$id])) { if ($wfs.ContainsKey($c) -and -not $selfRun.ContainsKey($c)) { $selfRun[$c] = $selfRun[$id]; $queue.Enqueue($c) } } }
+# Chat des Ausloesers: Eingang des Orchestrators oder die chat_id, die der Aufrufer mitgibt.
+$ownChat = [regex]"Trigger normalize'\)|\`$\('Start'\)\.(first\(\)|item)\.json\.chat_id|\.member_chat_id"
+$seen = @{}
+foreach ($id in $wfs.Keys) {
+    $wf = $wfs[$id]
+    foreach ($n in $wf.nodes) {
+        $url = [string]$n.parameters.url
+        $isTg = $n.type -eq 'n8n-nodes-base.telegram' -and [string]$n.parameters.resource -notin 'file', 'callback' -and [string]$n.parameters.operation -notin 'sendMessageDraft', 'editMessageText'
+        $isPhoto = $url -match '/__telegram/sendPhoto$'
+        if (-not ($isTg -or $isPhoto)) { continue }
+        $where = "$($wf.name) / '$($n.name)'"
+        if ([string]$n.notes -notmatch '^message:([a-z_]+)$') { Fail "${where}: Nachricht ohne Einteilung (notes 'message:<key>' fehlt; Knoten nur ueber die Sende-Helfer bauen, -Message)"; continue }
+        $key = $Matches[1]; $seen[$key] = $true
+        if ($key -eq 'reply') {
+            $target = if ($isPhoto) { [string]$n.parameters.jsonBody } else { [string]$n.parameters.chatId }
+            if ($selfRun.ContainsKey($id)) { Fail "${where}: als Antwort (reply) markiert, laeuft aber auch von allein ($($selfRun[$id])) -> eigener Schluessel in messages" }
+            elseif (-not $ownChat.IsMatch($target)) { Fail "${where}: als Antwort (reply) markiert, geht aber nicht an den Chat des Ausloesers ('$($target.Substring(0, [Math]::Min(80, $target.Length)))')" }
+            continue
+        }
+        if ($key -ne 'prompt_kind' -and -not $msgClass.ContainsKey($key)) { Fail "${where}: Nachricht '$key' ist in keinem Manifest-Block messages eingeteilt"; continue }
+        if ([string]$n.parameters.operation -eq 'sendAndWait') {
+            # n8n kann diese Frage nicht stumm senden -> nur in Zeitplaenen, die (h) im Fenster haelt
+            if (-not ($regList.ContainsKey($key) -or $regPerson.ContainsKey($key) -or $regMand.ContainsKey($key))) { Fail "${where}: wartende Frage '$key' kann nicht ohne Ton kommen und ist keine Erinnerung mit Zeitplan im Fenster" }
+            continue
+        }
+        $canMute = if ($isPhoto) { ([string]$n.parameters.jsonBody).Contains('disable_notification') } else { $null -ne $n.parameters.additionalFields.disable_notification }
+        if (-not $canMute) { Fail "${where}: Nachricht '$key' klingelt auch nachts (disable_notification fehlt)" }
+    }
+}
+foreach ($k in $msgClass.Keys) { if (-not $seen.ContainsKey($k) -and -not $kindsOf.ContainsKey($k) -and -not $ExtraManifestDir) { Fail "Nachricht '$k' ist eingeteilt, aber kein Knoten sendet sie -> Eintrag entfernen" } }
 
 if ($Verbose) {
     Write-Host "  opt-in (Chat)   = $(@($chatKeys    | Sort-Object) -join ', ')" -ForegroundColor DarkGray

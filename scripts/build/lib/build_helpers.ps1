@@ -1270,12 +1270,12 @@ function Add-ServiceTools {
 #     'Markdown' -> echtes Plain = 'HTML' + HTML-escapter Text.
 #   -OnError 'continueErrorOutput' schaltet den Fehler-Ausgang frei (fuer den Markdown->Plain-Fallback).
 function New-TelegramSendNode {
-    param([string]$Name, [int[]]$Pos, [string]$TextExpr,
+    param([string]$Name, [int[]]$Pos, [string]$TextExpr, [Parameter(Mandatory)][string]$Message, [string]$ReplyWhenJs,
           [string]$ChatIdExpr = '__OWNER_CHAT_ID__',
           [switch]$NoEscape, [int]$MaxTries = 3, [int]$WaitBetweenTries = 2000,
           [string]$ParseMode, [string]$OnError, $DisableNotification = $null, [switch]$ForceReply)
     $addl = [ordered]@{ appendAttribution = $false }
-    if ($null -ne $DisableNotification) { $addl['disable_notification'] = $DisableNotification }   # Bool oder ={{ }}-Ausdruck
+    $mark = Resolve-MessageMark $Name $Message $ReplyWhenJs $DisableNotification; if ($null -ne $mark.Silent) { $addl['disable_notification'] = $mark.Silent }
     if ($PSBoundParameters.ContainsKey('ParseMode')) { $addl['parse_mode'] = $ParseMode }
     $params = [ordered]@{
         additionalFields = $addl
@@ -1285,15 +1285,7 @@ function New-TelegramSendNode {
     # -ForceReply: Telegram oeffnet das Eingabefeld als Antwort auf diese Nachricht. n8n kennt nur force_reply + selective,
     # keinen input_field_placeholder (Quelltext 2.49.8) -> der Hinweis steht im Text selbst.
     if ($ForceReply) { $params['replyMarkup'] = 'forceReply'; $params['forceReply'] = [ordered]@{ force_reply = $true; selective = $true } }
-    $node = [ordered]@{
-        parameters = $params
-        type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
-        id = (New-Id); name = $Name
-        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
-        credentials = @{ telegramApi = $CRED_TELEGRAM }
-    }
-    if ($OnError) { $node['onError'] = $OnError }
-    $node
+    New-TelegramSendShell $Name $Pos $mark.Note $params $MaxTries $WaitBetweenTries $OnError
 }
 
 # New-TelegramRelayChain — ein Weg fuer jede Agent-Antwort an den Chat (Orchestrator-Relay, Paket-Befehle, Onboarding-
@@ -1340,7 +1332,7 @@ return chunks.map((c, i) => ({ json: { text: esc(c), part: i + 1, parts: chunks.
         position = $Pos; id = (New-Id); name = "$Name split" }
     $loop = Build-Loop "$Name loop" @(($Pos[0] + 200), $Pos[1])
     $any = Build-If "$Name any?" @(($Pos[0] + 100), ($Pos[1] - 120)) '={{ $json.empty !== true }}' 'true' 'equals' 'boolean'
-    $send = New-TelegramSendNode $Name @(($Pos[0] + 400), ($Pos[1] + 120)) "={{ `$json.text }}" -ChatIdExpr $ChatIdExpr -NoEscape -ParseMode 'HTML'
+    $send = New-TelegramSendNode $Name -Message 'reply' @(($Pos[0] + 400), ($Pos[1] + 120)) "={{ `$json.text }}" -ChatIdExpr $ChatIdExpr -NoEscape -ParseMode 'HTML'
     # main[0] = done, main[1] = loop — beide MUESSEN Arrays bleiben (ein Ein-Element-Array entpackt PowerShell sonst
     # zu einem Objekt -> n8n-Import "connections.<loop>.main[0] Expected array, received object").
     $doneArr = @(if ($DoneTo) { E $DoneTo })
@@ -1364,7 +1356,7 @@ return chunks.map((c, i) => ({ json: { text: esc(c), part: i + 1, parts: chunks.
 # tragen (.first(), nie .item) und darf nie leer werden. n8n bindet den Tipp an die Execution, nicht an die
 # Nachricht -> mehrere Warte-Nodes nacheinander in einer Execution brauchen den Stale-Tap-Schutz (Aufrufer).
 function New-TelegramSendAndWaitNode {
-    param([string]$Name, [int[]]$Pos, [string]$MessageExpr,
+    param([string]$Name, [int[]]$Pos, [string]$MessageExpr, [Parameter(Mandatory)][string]$Message,   # n8n kann diese Frage nicht stumm senden (cron_toggle_lint l)
           [string]$ChatIdExpr = '__OWNER_CHAT_ID__', [string]$ApprovalType = 'double',
           [string]$ApproverIdsExpr,
           # Textkatalog: keine Default-Texte — jeder Aufrufer gibt Knopf-Texte und Popup in der Sprache
@@ -1426,7 +1418,7 @@ function New-TelegramSendAndWaitNode {
     [ordered]@{
         parameters = $params
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
-        id = (New-Id); name = $Name
+        id = (New-Id); name = $Name; notes = (Resolve-MessageMark $Name $Message).Note
         retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
         credentials = @{ telegramApi = $CRED_TELEGRAM }; webhookId = (New-Id)
     }
@@ -1479,7 +1471,7 @@ return { json: Object.assign({}, $input.item.json, { stale_tap: stale }) };
 # (z. B. "={{ 'confirm:' + ... }}"). n8n baut daraus reply_markup.inline_keyboard (GenericFunctions
 # addAdditionalFields: rows[].row.buttons[].{text, additionalFields.callback_data}); hitl_gate_test prueft es.
 function New-TelegramInlineKeyboardSendNode {
-    param([string]$Name, [int[]]$Pos, [string]$TextExpr, [array]$Buttons, [array]$Rows,
+    param([string]$Name, [int[]]$Pos, [string]$TextExpr, [array]$Buttons, [array]$Rows, [Parameter(Mandatory)][string]$Message, [string]$ReplyWhenJs,
           [string]$ChatIdExpr = '__OWNER_CHAT_ID__',
           [switch]$NoEscape, [int]$MaxTries = 3, [int]$WaitBetweenTries = 2000, $DisableNotification = $null,
           [string]$ParseMode = '', [string]$OnError = '')
@@ -1487,23 +1479,16 @@ function New-TelegramInlineKeyboardSendNode {
     if (-not $Rows) { $Rows = @( ,@($Buttons) ) }
     $rowNodes = @($Rows | ForEach-Object { [ordered]@{ row = [ordered]@{ buttons = @($_ | ForEach-Object { & $toBtn $_ }) } } })
     $addl = [ordered]@{ appendAttribution = $false }
-    if ($null -ne $DisableNotification) { $addl['disable_notification'] = $DisableNotification }
+    $mark = Resolve-MessageMark $Name $Message $ReplyWhenJs $DisableNotification; if ($null -ne $mark.Silent) { $addl['disable_notification'] = $mark.Silent }
     if ($ParseMode) { $addl['parse_mode'] = $ParseMode }
-    $node = [ordered]@{
-        parameters = [ordered]@{
+    $params = [ordered]@{
             additionalFields = $addl
             chatId      = $ChatIdExpr
             text        = (Resolve-TgTextExpr $TextExpr $NoEscape.IsPresent)
             replyMarkup = 'inlineKeyboard'
             inlineKeyboard = [ordered]@{ rows = $rowNodes }
-        }
-        type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
-        id = (New-Id); name = $Name
-        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
-        credentials = @{ telegramApi = $CRED_TELEGRAM }
     }
-    if ($OnError) { $node['onError'] = $OnError }
-    $node
+    New-TelegramSendShell $Name $Pos $mark.Note $params $MaxTries $WaitBetweenTries $OnError
 }
 
 # Vorschlag mit einem Knopf (naechster Schritt, core.fn_get_next_step) — Gegenstueck zu New-TelegramRelayChain:
@@ -1516,7 +1501,7 @@ function New-TelegramKeyboardSendWithFallback {
           [Parameter(Mandatory)][string]$ButtonTextExpr, [Parameter(Mandatory)][string]$ButtonDataExpr,
           [Parameter(Mandatory)][string]$ChatIdExpr)
     $textExpr = "={{ String($TextJs || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}"
-    New-TelegramInlineKeyboardSendNode $Name $Pos $textExpr -ChatIdExpr $ChatIdExpr -NoEscape -MaxTries 1 `
+    New-TelegramInlineKeyboardSendNode $Name -Message 'reply' $Pos $textExpr -ChatIdExpr $ChatIdExpr -NoEscape -MaxTries 1 `
         -ParseMode 'HTML' -OnError 'continueErrorOutput' -Buttons @( @{ Text = $ButtonTextExpr; Data = $ButtonDataExpr } )
 }
 
@@ -1527,7 +1512,7 @@ function New-TelegramChoiceCardSendNode {
           [Parameter(Mandatory)][string]$ChatIdExpr)
     $opt = { param($i) @{ Text = "={{ ($CardExpr).options[$i].text }}"; Data = "={{ ($CardExpr).options[$i].data }}" } }
     $more = @{ Text = "={{ ($CardExpr).more.text }}"; Data = "={{ ($CardExpr).more.data }}" }
-    New-TelegramInlineKeyboardSendNode $Name $Pos "={{ ($CardExpr).text }}" -ChatIdExpr $ChatIdExpr -Rows @(
+    New-TelegramInlineKeyboardSendNode $Name -Message 'reply' $Pos "={{ ($CardExpr).text }}" -ChatIdExpr $ChatIdExpr -Rows @(
         @((& $opt 0), (& $opt 1)), @((& $opt 2), (& $opt 3)), @((& $opt 4), (& $opt 5)), @(,$more))
 }
 
@@ -1672,7 +1657,7 @@ function New-TelegramSendDocumentNode {
             additionalFields   = $addl
         }
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
-        id = (New-Id); name = $Name
+        id = (New-Id); name = $Name; notes = (Resolve-MessageMark $Name 'reply').Note
         retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
         credentials = @{ telegramApi = $CRED_TELEGRAM }
     }

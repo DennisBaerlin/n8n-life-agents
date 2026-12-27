@@ -59,7 +59,7 @@ return (Array.isArray(doc.gaps) ? doc.gaps : []).map((g) => ({ json: Object.assi
     $ifFeed = Build-If 'Feed down?' @(-140, 0) "={{ `$json.mode === 'feed_down' }}" 'true' 'equals' 'boolean'
     $claimFeed = Build-Pg 'Claim feed down' @(60, -260) "SELECT finance.fn_feed_down_claim('prices') AS due;"
     $ifFeedDue = Build-If 'Feed due?' @(260, -260) "={{ `$json.due }}" 'true' 'equals' 'boolean'
-    $nFeed = New-TelegramSendNode 'Notify feed down' @(460, -320) "={{ `$('Plan items').first().json.text }}"
+    $nFeed = New-TelegramSendNode 'Notify feed down' -Message 'remind_missing_prices' @(460, -320) "={{ `$('Plan items').first().json.text }}"
 
     # Wechselkurs-Ausfall: unabhaengig von Wertpapier-Luecken (laeuft auch ohne gehaltene Position), eigener Slot und
     # Latch (fn_feed_down_claim('fx')); keine Entwarnung, Re-Arm bei Rueckkehr macht fn_fx_feed_gap.
@@ -75,7 +75,7 @@ const head = fx.never
   : U.fill(U.t('finance.dialog.fx_feed_down'), { date: { kind: 'date', value: fx.stale_since } });
 return [{ json: { text: head + '\n\n' + U.t('core.reminders.card_footer') } }];
 '@) }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(260, -560); id = (New-Id); name = 'Compose FX feed down' }
-    $nFx = New-TelegramSendNode 'Notify FX feed down' @(460, -560) "={{ `$json.text }}"
+    $nFx = New-TelegramSendNode 'Notify FX feed down' -Message 'remind_missing_prices' @(460, -560) "={{ `$json.text }}"
 
     $loop = Build-Loop 'Loop Over Items' @(60, 100)
     $done = Build-NoOp 'Done' @(260, -60)
@@ -105,7 +105,7 @@ return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_stale_manual'), { n
                                                                               days: { kind: 'number', value: g.age_days } })
                         + '\n\n' + U.t('core.reminders.card_footer') } }];
 '@) }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(760, 480); id = (New-Id); name = 'Compose text only' }
-    $nManual = New-TelegramSendNode 'Notify text only' @(960, 480) "={{ `$json.text }}" -OnError 'continueRegularOutput'
+    $nManual = New-TelegramSendNode 'Notify text only' -Message 'remind_missing_prices' @(960, 480) "={{ `$json.text }}" -OnError 'continueRegularOutput'
 
     # Yahoo-Suche: immer ISIN-Suche (provider_symbol leer, auch ein kaputtes Override wird neu gesucht); gewuenschte
     # Waehrung = die der Position; Plausi-Referenzen = letzter Kurs (enges Band) und Einstand (grobes Band), je in ihrer
@@ -194,11 +194,11 @@ return [{ json: Object.assign({}, $('Pick candidate').first().json, { tickers: o
     $pickWeb = [ordered]@{ parameters = [ordered]@{ jsCode = (& $pickJs $true) }; type = 'n8n-nodes-base.code'; typeVersion = 2
         position = @(2260, 140); id = (New-Id); name = 'Pick web candidate' }
 
-    $nNone = New-TelegramSendNode 'Notify no source' @(2060, 420) "={{ `$json.text_none }}" -OnError 'continueRegularOutput'
+    $nNone = New-TelegramSendNode 'Notify no source' -Message 'remind_missing_prices' @(2060, 420) "={{ `$json.text_none }}" -OnError 'continueRegularOutput'
 
     # Karte: zwei Knoepfe (sendAndWait); ohne Tipp nach 8 h still zur naechsten Luecke (kein Write, keine haengende
     # Execution). Text aus Accept? statt $json: beim erneuten Stellen (tap check) traegt das Item keinen Karten-Text.
-    $ask = New-TelegramSendAndWaitNode 'Ask price symbol' @(1260, -40) '={{ $(''Accept?'').first(0).json.text_card }}' `
+    $ask = New-TelegramSendAndWaitNode 'Ask price symbol' -Message 'remind_missing_prices' @(1260, -40) '={{ $(''Accept?'').first(0).json.text_card }}' `
         -ApproveLabel (Get-UiTextExpr $T 'finance.dialog.price_gap_btn_apply') `
         -DisapproveLabel (Get-UiTextExpr $T 'finance.dialog.price_gap_btn_later') `
         -UnauthorizedReply (Get-UiTextExpr $T 'core.hitl.unauthorized') -LimitWaitMinutes 480
@@ -258,7 +258,7 @@ const U = uiRender(m.ui || {});
 const g = $('Loop Over Items').first().json;
 return [{ json: { text: U.fill(U.t('finance.dialog.price_gap_later'), { name: g.name }) } }];
 '@) }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2020, -40); id = (New-Id); name = 'Compose later' }
-    $nResult = New-TelegramSendNode 'Notify result' @(3420, -160) "={{ `$json.text }}" -OnError 'continueRegularOutput'
+    $nResult = New-TelegramSendNode 'Notify result' -Message 'remind_missing_prices' @(3420, -160) "={{ `$json.text }}" -OnError 'continueRegularOutput'
 
     $stickyOverview = Build-Sticky 'Überblick' @(-920, -460) `
         'Kurs-Erinnerungen: Wertpapiere + Wechselkurse (nie unentdeckt)' `

@@ -51,7 +51,7 @@ return $input.all().map(({ json: row }, i) => {
         id = (New-Id); name = 'Build message'
     }
 
-    $send = New-TelegramInlineKeyboardSendNode 'Send owner' @(400, 0) '={{ $json.message }}' `
+    $send = New-TelegramInlineKeyboardSendNode 'Send owner' -Message 'remind_tax_objection' @(400, 0) '={{ $json.message }}' `
         @( @{ Text = '={{ $json.btn_off }}'; Data = 'cron_off:remind_tax_objection' } )
     $send['onError'] = 'continueRegularOutput'
 

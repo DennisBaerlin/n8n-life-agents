@@ -57,7 +57,7 @@ function Build-RecordJobMatch {
          (Get-UiKeysSql @('career.offer.scan', 'career.offer.btn_scan')) + ")))->'t' AS t;") `
         ([ordered]@{ chat_id = "String(`$('Start').item.json.chat_id || '')" })
     $ifOffer = Build-If 'Offer scan?' @(1740, 0) "={{ `$('Read scan flag').item.json.scan_on !== 'true' }}" 'true' 'equals' 'boolean'
-    $offerScan = New-TelegramInlineKeyboardSendNode 'Offer scan' @(1960, -160) `
+    $offerScan = New-TelegramInlineKeyboardSendNode 'Offer scan' -Message 'reply' @(1960, -160) `
         (Get-UiTextExpr "`$('Read scan flag').item.json.t" 'career.offer.scan') `
         @( @{ Text = (Get-UiTextExpr "`$('Read scan flag').item.json.t" 'career.offer.btn_scan'); Data = 'rem:on:score_jobs' } ) `
         -ChatIdExpr "={{ String(`$('Start').item.json.chat_id) }}"

@@ -25,7 +25,7 @@ return items.map((i) => ({ json: i }));
         id = (New-Id); name = 'Split messages'
     }
     $ifNothing = Build-If 'Nothing to send?' @(660, 0) "={{ `$json.nothing === true }}" 'true' 'equals' 'boolean'
-    $send = New-TelegramInlineKeyboardSendNode 'Send suggestion' @(880, 120) '={{ $json.message }}' `
+    $send = New-TelegramInlineKeyboardSendNode 'Send suggestion' -Message 'reply' @(880, 120) '={{ $json.message }}' `
         @( @{ Text = '={{ $json.btn_accept }}'; Data = '={{ $json.data_ok }}' }, @{ Text = '={{ $json.btn_decline }}'; Data = '={{ $json.data_no }}' } ) `
         -ChatIdExpr "={{ String(`$('Start').item.json.chat_id || '') }}"
     $send['onError'] = 'continueRegularOutput'

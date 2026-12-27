@@ -174,6 +174,19 @@
       { "id": "I6mjxvBCqg8gxFWB", "name": "agent.finance.tool_get_recurring_suggestions", "since": "2026-11-10" }
     ]
   },
+  "messages": {
+    "remind_tax_objection": "today",
+    "account_short": "today",
+    "price_up": "standard",
+    "recurring_group": "standard",
+    "reconcile_accounts": "standard",
+    "remind_pension_statement": "standard",
+    "remind_interest": "standard",
+    "remind_missing_prices": "standard",
+    "remind_bank_end": "standard",
+    "remind_bank_todo": "standard",
+    "remind_loan_end": "standard"
+  },
   "cron_labels": {
     "_comment": "Erinnerungs-Registry (Roter Faden Paket B, docs/package-contract.md §8): Haushalts-Erinnerungen, die der Owner in /reminders oder per Knopf an der Karte schaltet (Texte finance.cron.<key>.*).",
     "list": ["reconcile_accounts", "remind_interest", "remind_pension_statement", "remind_missing_prices", "remind_bank_end", "remind_bank_todo", "remind_loan_end", "remind_tax_objection", "remind_price_up"],

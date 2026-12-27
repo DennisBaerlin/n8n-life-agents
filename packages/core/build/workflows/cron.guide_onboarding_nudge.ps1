@@ -61,7 +61,7 @@ return list.map(n => ({ json: {
     $stepJs = "(String(($T || {})[$S.label_key] || $S.label_key) + (($S.area_key && ($T || {})[$S.area_key]) ? (' (' + ($T || {})[$S.area_key] + ')') : ''))"
     $textExpr = "={{ (($S.stage === 2) ? " + (Get-UiTextJs $T 'core.nudge.stage2') + " : " + (Get-UiTextJs $T 'core.nudge.stage1') +
                 ").split('{step}').join($stepJs) }}"
-    $send = New-TelegramInlineKeyboardSendNode 'Send nudge' @(0, 0) $textExpr `
+    $send = New-TelegramInlineKeyboardSendNode 'Send nudge' -Message 'onboarding_nudge' @(0, 0) $textExpr `
         @( @{ Text = (Get-UiTextExpr $T 'core.nudge.btn_continue'); Data = "={{ 'onboarding:' + $S.package + ':' + $S.section_key }}" },
            @{ Text = (Get-UiTextExpr $T 'core.nudge.btn_stop'); Data = 'rem:off:onboarding_nudge' } ) `
         -ChatIdExpr "={{ String($S.chat_id) }}"

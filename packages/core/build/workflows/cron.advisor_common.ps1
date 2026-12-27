@@ -134,7 +134,7 @@ function New-AdvisorCron {
     $buttons = @( @{ Text = "={{ `$('Build message').first().json.btn_off }}"; Data = "cron_off:$ScheduleKey" } )
     if ($WhatNow) { $buttons = @( @{ Text = "={{ `$('Build message').first().json.btn_what_now }}"; Data = "={{ 'plan:drift:' + `$('Build message').first().json.what_now_domain }}" } ) + $buttons }
     $silentArg = if ($Silent) { $true } else { $null }
-    $send = New-TelegramInlineKeyboardSendNode $SendNodeName @(620, 0) `
+    $send = New-TelegramInlineKeyboardSendNode $SendNodeName -Message $ScheduleKey @(620, 0) `
         "={{ `$json.message + '\n\n' + `$('Build message').first().json.footer }}" `
         $buttons -DisableNotification $silentArg -OnError 'continueRegularOutput'
     $check = New-AdvisorSendCheck -SendNodeName $SendNodeName -Next $(if ($WhatNow) { 'Note turn' } else { '' }) `

@@ -21,7 +21,7 @@ function Build-BookTransaction {
     $ifRefused = Build-If 'Cash refused?' @(0, 200) "={{ $R.ok }}" 'false' 'equals' 'boolean'
     $errCash = Build-ToolError 'Cash refused' @(220, 400) "={{ $R.reason }}"
     $ifAsk = Build-If 'Ask about cash?' @(110, -200) "={{ $R.mode }}" 'ask' 'equals' 'string'
-    $sendAsk = New-TelegramInlineKeyboardSendNode 'Send cash question' @(330, -400) "={{ $R.text }}" `
+    $sendAsk = New-TelegramInlineKeyboardSendNode 'Send cash question' -Message 'reply' @(330, -400) "={{ $R.text }}" `
         @( @{ Text = "={{ $R.buttons[0].text }}"; Data = "={{ $R.buttons[0].data }}" }, @{ Text = "={{ $R.buttons[1].text }}"; Data = "={{ $R.buttons[1].data }}" } ) `
         -ChatIdExpr "={{ String(`$('Start').item.json.chat_id || '') }}"
     $retAsk = Build-Return @(550, -400) @(

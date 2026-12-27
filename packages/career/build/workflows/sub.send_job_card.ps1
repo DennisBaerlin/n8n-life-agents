@@ -28,7 +28,7 @@ function Build-CareerSubSendJobCard {
         " + ($s.board ? '\n' + " + (Get-UiTextJs $T 'career.jobcard.via' @{ board = "$s.board" }) + " : '')" +
         " + ($s.url ? '\n' + $s.url : '') + ($s.reasoning ? '\n' + $s.reasoning : '')" +
         " + '\n\n' + " + (Get-UiTextJs $T 'career.jobcard.feedback_hint') + ' }}'
-    $card = New-TelegramInlineKeyboardSendNode 'Send card' @(440, 0) $cardText `
+    $card = New-TelegramInlineKeyboardSendNode 'Send card' -Message 'score_jobs' @(440, 0) $cardText `
         @(
             @{ Text = '👍'; Data = "={{ 'job:up:' + $s.job_match_id }}" },
             @{ Text = '👎'; Data = "={{ 'job:down:' + $s.job_match_id }}" },

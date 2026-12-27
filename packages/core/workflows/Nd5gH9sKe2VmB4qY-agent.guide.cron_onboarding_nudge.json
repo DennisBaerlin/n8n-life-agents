@@ -146,7 +146,8 @@
     {
       "parameters": {
         "additionalFields": {
-          "appendAttribution": false
+          "appendAttribution": false,
+          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "={{ String($('Split nudges').item.json.chat_id) }}",
         "text": "={{ ((($('Split nudges').item.json.stage === 2) ? String((($('Load card texts').item.json.t) || {})['core.nudge.stage2'] || 'core.nudge.stage2') : String((($('Load card texts').item.json.t) || {})['core.nudge.stage1'] || 'core.nudge.stage1')).split('{step}').join((String(($('Load card texts').item.json.t || {})[$('Split nudges').item.json.label_key] || $('Split nudges').item.json.label_key) + (($('Split nudges').item.json.area_key && ($('Load card texts').item.json.t || {})[$('Split nudges').item.json.area_key]) ? (' (' + ($('Load card texts').item.json.t || {})[$('Split nudges').item.json.area_key] + ')') : '')))).replace(/[_*`[]/g, '\\\\$&') }}",
@@ -182,6 +183,7 @@
       ],
       "id": "73b8144a-bc5f-5577-85c7-ad75188092d5",
       "name": "Send nudge",
+      "notes": "message:onboarding_nudge",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

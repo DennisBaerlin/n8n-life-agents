@@ -130,6 +130,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -148,6 +149,7 @@
       ],
       "id": "d1393c50-fd20-5caa-98da-2db9adc88854",
       "name": "Send note",
+      "notes": "message:prompt_kind",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -299,7 +301,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Build prompt').first().json.chat_id), photo: $json.png, caption: String($('Build prompt').first().json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Build prompt').first().json.pic.rows) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Build prompt').first().json.chat_id), photo: $json.png, caption: String($('Build prompt').first().json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Build prompt').first().json.pic.rows) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -319,6 +321,7 @@
       ],
       "id": "0681efc4-7b96-5bba-b6b1-d7d8b416c365",
       "name": "Send photo",
+      "notes": "message:prompt_kind",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -413,7 +416,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Build prompt').first().json.chat_id), photo: $('Paint picture').first().json.png, caption: String($('Build prompt').first().json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Build prompt').first().json.pic.rows) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Build prompt').first().json.chat_id), photo: $('Paint picture').first().json.png, caption: String($('Build prompt').first().json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Build prompt').first().json.pic.rows) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -433,6 +436,7 @@
       ],
       "id": "a9c4f976-bd69-5564-b07c-87ccb2fc9214",
       "name": "Send photo again",
+      "notes": "message:prompt_kind",
       "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
@@ -616,6 +620,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -646,6 +651,7 @@
       ],
       "id": "c70c01ed-59e0-5d94-a9f0-e48e1c4a851d",
       "name": "Send card 1",
+      "notes": "message:prompt_kind",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -661,6 +667,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -697,6 +704,7 @@
       ],
       "id": "9562960f-5f3c-5c88-b6ac-b263fa92f097",
       "name": "Send card 2",
+      "notes": "message:prompt_kind",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -712,6 +720,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -754,6 +763,7 @@
       ],
       "id": "31bc4f50-a900-5bb4-a9c1-c23d1a1a4e9f",
       "name": "Send card 3",
+      "notes": "message:prompt_kind",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -769,6 +779,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -811,6 +822,7 @@
       ],
       "id": "0191ff98-d0f3-5b39-a921-ad2f2e1b2953",
       "name": "Send card 1+1",
+      "notes": "message:prompt_kind",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -826,6 +838,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -880,6 +893,7 @@
       ],
       "id": "caa00637-10b2-5923-92d8-39d7317cf281",
       "name": "Send card 1+1+1",
+      "notes": "message:prompt_kind",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -895,6 +909,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
+          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -908,6 +923,7 @@
       ],
       "id": "5edfa585-59b6-560c-8c10-fa8062796145",
       "name": "Send card plain",
+      "notes": "message:prompt_kind",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

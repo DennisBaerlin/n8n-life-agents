@@ -258,6 +258,27 @@
     "list": { "handler_fn": "core.fn_handle_list_cb", "member_permeable": true },
     "hitl": { "handler_fn": "agent.fn_tap_hitl_card", "member_permeable": true }
   },
+  "messages": {
+    "_comment": "Einteilung jeder ungefragten Nachricht (docs/package-contract.md, messages; Pruefung cron_toggle_lint l): now = sofort, today = am selben Tag, beide gelten als dringend und stehen mit Grund in scripts/build/cron_toggle_lint_allowlist.json; standard = hat Zeit; silent = immer ohne Ton. Ausserhalb des Erinnerungs-Fensters klingelt keine.",
+    "approval_request": "now",
+    "pairing_request": "now",
+    "pairing_answer": "now",
+    "unknown_sender": "now",
+    "llm_pause": "now",
+    "monitor_triggers": "now",
+    "heartbeat_watch": "today",
+    "error_alert": "standard",
+    "voice_outage": "standard",
+    "member_ready": "standard",
+    "member_change": "standard",
+    "plan_news": "standard",
+    "drift_check": "standard",
+    "plan_rollout": "standard",
+    "advisor_resume": "standard",
+    "onboarding_nudge": "standard",
+    "learn_context": "standard",
+    "plan_review": "silent"
+  },
   "cron_labels": {
     "_comment": "Erinnerungs-Registry (Roter Faden 2026-10-23, docs/package-contract.md §8). DEKLARATION (hier) vs. AUSFÜHRUNG (Host seed_data._seed_cron_labels -> core.cron_labels). Jeder Cron, der dem Nutzer schreibt, steht hier (cron_toggle_lint) und erscheint in /reminders: list = Haushalts-Erinnerung (der Owner schaltet per cron_off-Knopf an der Karte oder im Menü, Default an oder aus), person = je Person (rem:on|off), mandatory = Pflicht (nur Anzeige). Texte im Katalog des Pakets: <pkg>.cron.<key>.label (Menü) + on_message|off_message (§3.11); der Hinweis im off-Send ist core.cron.off_reminders_hint. Ein neues Paket meldet seine Erinnerung an, indem es den Key hier + die Texte im Katalog deklariert - kein fn-/Orchestrator-Edit.",
     "list": ["drift_check", "plan_review", "learn_context", "plan_rollout", "backup_telegram_copy"],

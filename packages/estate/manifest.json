@@ -94,6 +94,10 @@
     "_comment": "Generische Render-Registry (docs/package-contract.md §3.3): bindet den EINEN estate-Lese-Kontext estate_overview an die Renderer-fn (render-at-fetch: baut das volle Haushalts-Notfall-Register aus den estate-Tabellen + den doppel-guardet konsumierten finance-Registern; NIE Publish-Ziel, arch-challenge P5). DEKLARATION (Paket) vs. AUSFÜHRUNG (Host): seed_data.sh upsertet die Zeile in core.context_renderers; core.fn_fetch_context dispatcht generisch + wrappt Banner/Prosa. render_fn MUSS ins eigene Schema (estate.*) zeigen, UNIFORME Signatur fn(text)->text. context_validators/context_scopes bleiben bewusst LEER: kein schreibbarer Facts-Sidecar (Register = Tabellen mit CHECKs), estate_overview ist household (Check-10-Parität: Scope-Zeilen nur je Validator-Context).",
     "estate_overview": "estate.fn_render_estate_overview"
   },
+  "messages": {
+    "remind_case_tasks": "today",
+    "review_register": "standard"
+  },
   "cron_labels": {
     "_comment": "Erinnerungs-Registry (Roter Faden Paket B, docs/package-contract.md §8): list = Haushalts-Erinnerung, der Owner schaltet sie in /reminders oder per Knopf an der Karte; mandatory = Pflicht-Erinnerung (gesetzliche Fristen im Ereignisfall), in /reminders nur angezeigt, nie schaltbar.",
     "list": ["review_register"],

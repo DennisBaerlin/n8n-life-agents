@@ -77,11 +77,11 @@ return $input.all().map(({ json: row }) => {
     }
 
     $ifOwner = Build-If 'Owner message?' @(400, 0) "={{ `$json.is_owner }}" 'true' 'equals' 'boolean'
-    $sendOwner = New-TelegramInlineKeyboardSendNode 'Send owner' @(620, -120) '={{ $json.message }}' `
+    $sendOwner = New-TelegramInlineKeyboardSendNode 'Send owner' -Message 'remind_bank_todo' @(620, -120) '={{ $json.message }}' `
         @( @{ Text = '={{ $json.btn_done }}'; Data = '={{ $json.data }}' },
            @{ Text = '={{ $json.btn_off }}'; Data = 'cron_off:remind_bank_todo' } )
     $sendOwner['onError'] = 'continueRegularOutput'
-    $sendPerson = New-TelegramInlineKeyboardSendNode 'Send person' @(620, 120) '={{ $json.message }}' `
+    $sendPerson = New-TelegramInlineKeyboardSendNode 'Send person' -Message 'remind_bank_todo' @(620, 120) '={{ $json.message }}' `
         @( @{ Text = '={{ $json.btn_done }}'; Data = '={{ $json.data }}' },
            @{ Text = '={{ $json.btn_off }}'; Data = 'rem:off:remind_bank_todo_person' } ) `
         -ChatIdExpr '={{ String($json.chat_id) }}'

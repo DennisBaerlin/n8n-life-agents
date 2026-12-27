@@ -62,6 +62,7 @@ BEGIN
   r := agent.fn_get_hitl_card_message(jsonb_build_object('token', t1));
   IF r->>'card_chat_id' IS DISTINCT FROM '900301' OR r->>'caption' IS DISTINCT FROM 'Zeile' OR r->>'lang' IS DISTINCT FROM 'de' OR jsonb_array_length(r->'card_parts') <> 2
      OR jsonb_array_length(r->'picture') <> 1 OR jsonb_array_length(r->'buttons') <> 1 OR r->>'token' IS DISTINCT FROM t1 THEN RAISE EXCEPTION 'FAIL senden [%]', r; END IF;
+  IF (r->>'for_asker')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL senden [Karte im Chat der Anfrage gilt nicht als Antwort: %]', r; END IF;
   IF r ? 'resume_url' OR r::text LIKE '%webhook-waiting%' THEN RAISE EXCEPTION 'FAIL senden [Weck-Adresse in der Antwort: %]', r; END IF;
   BEGIN PERFORM agent.fn_get_hitl_card_message('{"token":"00000000000000000000000000000000"}'); RAISE EXCEPTION 'FAIL senden [unbekanntes Token ohne Fehler]';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
@@ -171,6 +172,8 @@ BEGIN
 
   -- ---------- Info-Karte und Test-Sentinel ----------
   t3 := agent.fn_open_hitl_card(v_base || '{"execution_id":"hc7","stage":"info","choices":["t"],"resume_url":null,"origin_chat_id":"test_hitl"}')->>'token';
+  IF (agent.fn_get_hitl_card_message(jsonb_build_object('token', t3))->>'for_asker')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL senden [Karte an jemand anderen gilt als Antwort]'; END IF;
   r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':a'));
   IF r->>'reason' IS DISTINCT FROM 'unknown_choice' THEN RAISE EXCEPTION 'FAIL info [Entscheidung angenommen: %]', r; END IF;
   r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t3 || ':t'));

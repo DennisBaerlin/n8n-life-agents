@@ -191,6 +191,7 @@
       ],
       "id": "56313dae-4aad-5910-bfdd-3ffb15e0d06d",
       "name": "Send reply",
+      "notes": "message:reply",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,

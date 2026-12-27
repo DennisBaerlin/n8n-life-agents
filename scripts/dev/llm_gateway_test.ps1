@@ -732,8 +732,8 @@ try {
     $png1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
     $res = Send-Tg '/__telegram/sendPhoto' ('{"chat_id":"4242","photo":"' + $png1 + '","caption":"6 Konten &amp; mehr","protect_content":false,"buttons":[[{"text":"Frage","data":"plan:ask:pkg:k:1"}],[{"text":"Als Text zeigen","data":"list:pkg:key"}]]}')
     $ph = @(Get-TgEntries | Where-Object { $_.method -eq 'sendPhoto' }) | Select-Object -Last 1
-    if ($res.Status -eq '200' -and $ph -and "$($ph.body.protect_content)" -eq 'true' -and $ph.body.doc_png -eq $true -and $ph.body.parse_mode -eq 'HTML' -and
-        $ph.body.caption -eq '6 Konten &amp; mehr' -and @($ph.body.reply_markup.inline_keyboard).Count -eq 2 -and $ph.body.reply_markup.inline_keyboard[1][0].callback_data -eq 'list:pkg:key') { Pass 'Foto: geschuetzt (protect_content fest), PNG, Unterschrift HTML, Knopf-Reihen' }
+    if ($res.Status -eq '200' -and $ph -and "$($ph.body.protect_content)" -eq 'true' -and -not $ph.body.disable_notification -and $ph.body.doc_png -eq $true -and $ph.body.parse_mode -eq 'HTML' -and
+        $ph.body.caption -eq '6 Konten &amp; mehr' -and @($ph.body.reply_markup.inline_keyboard).Count -eq 2 -and $ph.body.reply_markup.inline_keyboard[1][0].callback_data -eq 'list:pkg:key') { Pass 'Foto: geschuetzt (protect_content fest), PNG, Unterschrift HTML, Knopf-Reihen, mit Ton' }
     else { Fail "Foto: $($res.Status) log=$($ph | ConvertTo-Json -Compress -Depth 8)" }
     $n = @(Get-TgEntries | Where-Object { $_.method -eq 'sendPhoto' }).Count
     $res = Send-Tg '/__telegram/sendPhoto' '{"chat_id":"4242","photo":"bm9wbmc="}'
@@ -744,10 +744,10 @@ try {
     else { Fail "Foto-Grenzen: $($res.Status)/$($res2.Status)/$($res3.Status)/$($res4.Status)" }
 
     # Offene Frage mit Bild: sendPhoto meldet die message_id zurueck; editMessageCaption setzt die Unterschrift und nimmt ohne
-    # buttons die Knoepfe weg (kein reply_markup); „message is not modified“ = ok; Grenzen wie bei sendPhoto.
-    $res = Send-Tg '/__telegram/sendPhoto' ('{"chat_id":"4242","photo":"' + $png1 + '","caption":"Frage","buttons":[[{"text":"Ja","data":"q:7:take"}]]}')
-    $mid = $null; try { $mid = ($res.Body | ConvertFrom-Json).result.message_id } catch { }
-    if ($res.Status -eq '200' -and $mid -match '^\d+$') { Pass "Foto: Antwort traegt result.message_id ($mid)" } else { Fail "Foto message_id: $($res.Status) $($res.Body)" }
+    # buttons die Knoepfe weg (kein reply_markup); „message is not modified“ = ok; Grenzen wie bei sendPhoto. disable_notification = ohne Ton.
+    $res = Send-Tg '/__telegram/sendPhoto' ('{"chat_id":"4242","photo":"' + $png1 + '","caption":"Frage","disable_notification":true,"buttons":[[{"text":"Ja","data":"q:7:take"}]]}')
+    $quiet = "$((@(Get-TgEntries | Where-Object { $_.method -eq 'sendPhoto' }) | Select-Object -Last 1).body.disable_notification)"; $mid = $null; try { $mid = ($res.Body | ConvertFrom-Json).result.message_id } catch { }
+    if ($res.Status -eq '200' -and $mid -match '^\d+$' -and $quiet -eq 'true') { Pass "Foto: Antwort traegt result.message_id ($mid), ohne Ton" } else { Fail "Foto message_id/ohne Ton ('$quiet'): $($res.Status) $($res.Body)" }
     $res = Send-Tg '/__telegram/editMessageCaption' ('{"chat_id":"4242","message_id":' + $mid + ',"caption":"<b>Frage</b>\n\n✓ Betrag ge&amp;aendert"}')
     $ed = @(Get-TgEntries | Where-Object { $_.method -eq 'editMessageCaption' }) | Select-Object -Last 1
     if ($res.Status -eq '200' -and $ed -and [string]$ed.body.message_id -eq [string]$mid -and $ed.body.parse_mode -eq 'HTML' -and

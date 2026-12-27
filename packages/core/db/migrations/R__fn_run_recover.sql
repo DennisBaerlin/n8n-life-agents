@@ -7,9 +7,11 @@
 --   Rückgabe {ok:true, failed (Zahl), messages:[{chat_id, text}]}. Jeder Lauf wird failed mit error_code interrupted (Kinder zuerst,
 --   Karten und Sperren räumt agent.fn_run_finish). Wartende Läufe bleiben: Sie machen nach dem Tipp weiter.
 --   Eine Meldung je Wurzel mit deliver telegram und numerischem Chat, in der Sprache des Empfängers, nach agent.fn_run_saved:
---   core.run.interrupted (nichts gespeichert), core.run.interrupted_saved, core.run.interrupted_partly. Senden muss sie der Aufrufer.
+--   core.run.interrupted (nichts gespeichert), core.run.interrupted_saved, core.run.interrupted_partly, core.run.interrupted_unclear. Senden
+--   muss sie der Aufrufer.
 --   Bei deliver poll keine: Dort sagt es agent.fn_run_collect bzw. agent.fn_run_take_uncollected.
---   Leert turn der beendeten Läufe: Gemeldet sind sie damit, sonst meldete agent.fn_recover_updates sie noch einmal.
+--   Leert turn der beendeten Läufe: Gemeldet sind sie damit, sonst meldete agent.fn_recover_updates sie noch einmal. Frühere Läufe desselben
+--   Tipps (turn.earlier) stehen mit in der Meldung und bekommen turn.told.
 --   Seiteneffekt: UPDATE agent.runs, agent.hitl_cards, agent.hitl_pending. Wiederholt: keine zweite Meldung.
 --   Tests: tests/db/core/test_fn_run_recover.sql
 -- agent.fn_run_lost_message(p_run, p_chat) (READ-ONLY) — die Meldung {chat_id, text} zu einer verlorenen Antwort nach dem gespeicherten Stand
@@ -21,6 +23,7 @@ BEGIN
         CASE agent.fn_run_saved(jsonb_build_object('run_id', p_run))->>'saved'
             WHEN 'all' THEN 'core.run.interrupted_saved'
             WHEN 'partly' THEN 'core.run.interrupted_partly'
+            WHEN 'unclear' THEN 'core.run.interrupted_unclear'
             ELSE 'core.run.interrupted' END,
         agent.fn_run_sender(p_chat)->>'lang'));
 END;
@@ -54,11 +57,14 @@ BEGIN
         PERFORM agent.fn_run_finish(jsonb_build_object('run_id', v_id, 'state', 'failed', 'error_code', 'interrupted'));
     END LOOP;
 
-    UPDATE agent.runs SET turn = NULL WHERE run_id = ANY (v_ids) AND turn IS NOT NULL;
+    -- Vor dem Leeren: agent.fn_run_saved liest turn.earlier.
     SELECT COALESCE(jsonb_agg(agent.fn_run_lost_message(r.run_id, r.chat_id) ORDER BY r.started_at, r.run_id), '[]'::jsonb)
       INTO v_msgs
       FROM agent.runs r
      WHERE r.run_id = ANY (v_ids) AND r.parent_run_id IS NULL AND r.deliver = 'telegram' AND r.chat_id ~ '^[0-9]+$';
+    UPDATE agent.runs e SET turn = e.turn || '{"told":true}' FROM agent.runs r
+     WHERE r.run_id = ANY (v_ids) AND r.turn->'earlier' ? e.run_id::text AND e.turn IS NOT NULL;
+    UPDATE agent.runs SET turn = NULL WHERE run_id = ANY (v_ids) AND turn IS NOT NULL;
     RETURN jsonb_build_object('ok', true, 'failed', COALESCE(cardinality(v_ids), 0), 'messages', v_msgs);
 END;
 $$;

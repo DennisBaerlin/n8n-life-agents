@@ -6,6 +6,7 @@
 --     Test-Chat, Zeitplan und poll-Wurzel (dort spricht, wer abholt): keine
 --   * mit run_id nur diese Kette; wiederholt keine zweite Meldung; mit claim_id nur, wenn genau diese Übernahme die Kette hält
 --   * eine gemeldete Wurzel verliert ihr turn, sonst meldete agent.fn_recover_updates sie noch einmal; eine wartende behält es
+--   * mehrere Läufe eines Tipps (turn.earlier): eine Meldung nach dem Stand aller, auch über agent.fn_recover_updates
 --   * prune leert Inhalte erst nach der eingestellten Frist, nie bei offenen Läufen, und löscht keine Zeile
 -- BEGIN...ROLLBACK -> kein Residual-State.
 BEGIN;
@@ -36,7 +37,7 @@ END $$;
 
 DO $$
 DECLARE
-  r jsonb; v_none uuid; v_root uuid; v_child uuid; v_part uuid; v_test uuid; v_cron uuid; v_wait uuid; v_only uuid; v_tok text; v_n int; v_claim uuid := gen_random_uuid();
+  r jsonb; v_none uuid; v_root uuid; v_child uuid; v_part uuid; v_test uuid; v_cron uuid; v_wait uuid; v_only uuid; v_tok text; v_case text; v_n int; v_claim uuid := gen_random_uuid();
   v_card jsonb := jsonb_build_object('stage', 'owner', 'approver_uid', '900501', 'origin_chat_id', '900501', 'card_chat_id', '900501',
     'choices', '["a","d"]'::jsonb, 'ttl_minutes', 10, 'resume_url', 'http://127.0.0.1:1/hitl/wake?run=x');
 BEGIN
@@ -101,6 +102,24 @@ BEGIN
      OR (SELECT status FROM agent.hitl_cards WHERE token = v_tok) <> 'open' THEN RAISE EXCEPTION 'FAIL recover [Karten und Sperren]'; END IF;
   IF agent.fn_run_recover('{}') IS DISTINCT FROM '{"ok":true,"failed":0,"messages":[]}'::jsonb THEN RAISE EXCEPTION 'FAIL recover [zweite Meldung]'; END IF;
   RAISE NOTICE 'PASS recover [Stand je Wurzel, Sprache, Test-Chat und Zeitplan still, wartende bleiben]';
+
+  -- ---------- ein Tipp, zwei Einträge: Der erste ist gespeichert, seine Wurzel noch nicht abgeschlossen ----------
+  FOREACH v_case IN ARRAY ARRAY['rechnet', 'bestaetigt', 'fertig', 'beantwortet', 'wartet'] LOOP
+    v_none := pg_temp.run('900501');
+    PERFORM pg_temp.write(v_none, 'toolu_1', 5, true);
+    PERFORM agent.fn_run_finish(jsonb_build_object('run_id', v_none, 'state', 'done', 'output', 'x'));
+    v_only := pg_temp.run('900501');
+    UPDATE agent.runs SET turn = CASE run_id WHEN v_none THEN '{"v":1}'::jsonb ELSE jsonb_build_object('v', 1, 'earlier', jsonb_build_array(v_none)) END WHERE run_id IN (v_none, v_only);
+    IF v_case = 'bestaetigt' THEN PERFORM pg_temp.write(v_only, 'toolu_1', 4, false); END IF;
+    IF v_case IN ('fertig', 'beantwortet') THEN PERFORM agent.fn_run_finish(jsonb_build_object('run_id', v_only, 'state', 'done', 'output', 'x')); END IF;
+    IF v_case = 'beantwortet' THEN PERFORM agent.fn_finish_turn(jsonb_build_object('run_id', v_only, 'chat_id', '900501')); END IF;
+    IF v_case = 'wartet' THEN UPDATE agent.runs SET state = 'waiting', snapshot = '{}', history = '[]', pending = '{"kind":"write","tool_use_id":"toolu_1"}', parked_at = now() WHERE run_id = v_only; END IF;
+    r := (agent.fn_run_recover('{}')->'messages') || (agent.fn_recover_updates('{}')->'messages') || (agent.fn_run_recover('{}')->'messages') || (agent.fn_recover_updates('{}')->'messages');
+    IF r IS DISTINCT FROM (CASE WHEN v_case IN ('wartet', 'beantwortet') THEN '[]' WHEN v_case = 'bestaetigt' THEN '[{"chat_id":"900501","text":"de teil"}]' ELSE '[{"chat_id":"900501","text":"de alles"}]' END)::jsonb
+       OR (SELECT count(*) FROM agent.runs WHERE run_id IN (v_none, v_only) AND turn IS NOT NULL) <> (v_case = 'wartet')::int THEN RAISE EXCEPTION 'FAIL recover [zwei Einträge, zweiter %: %]', v_case, r; END IF;
+    DELETE FROM agent.runs WHERE run_id IN (v_none, v_only);
+  END LOOP;
+  RAISE NOTICE 'PASS recover [ein Tipp, zwei Läufe: höchstens eine Meldung, sie zählt das Gespeicherte beider]';
 
   -- ---------- prune ----------
   UPDATE agent.runs SET output = 'Antwort', notes = '[]', turn = '{"v":1}' WHERE run_id = v_part;

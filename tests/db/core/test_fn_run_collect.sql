@@ -99,6 +99,7 @@ VALUES ('family', 'run fixture', NULL, 'lazy', E'## fam', jsonb_build_object('ma
 ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata, content = excluded.content;
 INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('core.run.interrupted', 'de', 'de nichts', 'core'), ('core.run.interrupted_saved', 'de', 'de alles', 'core'), ('core.run.interrupted_partly', 'de', 'de teil', 'core'),
+  ('core.run.interrupted_unclear', 'de', 'de unklar', 'core'), ('core.run.card_open', 'de', 'de karte', 'core'),
   ('core.dispatch.no_answer', 'de', 'de stumm', 'core'), ('core.dispatch.no_answer', 'en', 'en silent', 'core'), ('core.run.interrupted_saved', 'en', 'en all', 'core')
 ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
 INSERT INTO core.config (package, category, key, value) VALUES ('core', 'runtime', 'uncollected_after_s', '90'), ('core', 'runtime', 'uncollected_until_s', '3600')
@@ -143,7 +144,7 @@ BEGIN
     jsonb_build_object('run_id', v_child, 'snapshot', '{}'::jsonb, 'history', '[]'::jsonb, 'pending', '{"kind":"write","tool_use_id":"toolu_2"}'::jsonb))));
   r := pg_temp.collect(v_run, true);
   IF pg_temp.collect(v_run) IS DISTINCT FROM '{"ok":true,"final":false,"state":"waiting"}'::jsonb
-     OR r IS DISTINCT FROM '{"ok":true,"final":true,"state":"waiting","output":"de stumm","error":"kern_unreachable","events":[]}'::jsonb
+     OR r IS DISTINCT FROM '{"ok":true,"final":true,"state":"waiting","output":"de karte","error":"kern_unreachable","events":[]}'::jsonb
      OR EXISTS (SELECT 1 FROM agent.runs WHERE run_id = v_run AND collected_at IS NOT NULL) THEN RAISE EXCEPTION 'FAIL collect [wartend: %]', r; END IF;
   v_run := pg_temp.run('900501');
   PERFORM pg_temp.write(v_run, 'toolu_1', 5);
@@ -152,15 +153,17 @@ BEGIN
      OR (SELECT collected_by FROM agent.runs WHERE run_id = v_run) IS DISTINCT FROM 'lost' THEN RAISE EXCEPTION 'FAIL collect [aufgegeben: %]', r; END IF;
   RAISE NOTICE 'PASS collect [nicht gefunden, offen, wartend, aufgegeben]';
 
-  -- ---------- Ende: Text und Code; saved: s = gespeichert, f = nicht festgehalten ----------
+  -- ---------- Ende: Text und Code; saved: s = gespeichert, f = nicht festgehalten, o = gespeichert ohne Karte ----------
   FOR c IN SELECT * FROM (VALUES
       ('done', 'Antwort', '', 'Antwort', NULL), ('done', NULL, '', '', NULL),
       ('failed', 'max_iterations', '', 'de stumm', 'max_iterations'), ('failed', 'max_iterations', 's', 'de alles', 'max_iterations'),
       ('failed', 'max_iterations', 'sf', 'de teil', 'max_iterations'), ('failed', 'interrupted', '', 'de nichts', 'interrupted'),
+      ('failed', 'max_iterations', 'o', 'de unklar', 'max_iterations'),
       ('failed', 'interrupted', 's', 'de alles', 'interrupted'), ('expired', NULL, '', 'de stumm', 'expired'),
       ('failed', 'sender_unlinked', 's', 'NO_REPLY', 'sender_unlinked')) t(state, value, saved, output, error) LOOP
     v_run := pg_temp.run('900501');
-    PERFORM pg_temp.write(v_run, 'toolu_' || i, 5 - i, CASE substr(c.saved, i, 1) WHEN 's' THEN '{"ok":true}'::jsonb END) FROM generate_series(1, length(c.saved)) i;
+    PERFORM pg_temp.write(v_run, 'toolu_' || i, 5 - i, CASE WHEN substr(c.saved, i, 1) <> 'f' THEN '{"ok":true}'::jsonb END) FROM generate_series(1, length(c.saved)) i;
+    IF c.saved = 'o' THEN DELETE FROM agent.run_steps WHERE run_id = v_run AND kind = 'card'; END IF;
     PERFORM pg_temp.finish(v_run, c.state, c.value);
     FOR i IN 1..2 LOOP
       r := pg_temp.collect(v_run);

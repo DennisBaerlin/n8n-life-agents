@@ -202,7 +202,11 @@ _kern_env_write() {
   core="$(lifeagents_env_file core)"
   _kern_env_take "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_DATABASE DB_POSTGRESDB_USER DB_POSTGRESDB_PASSWORD
   _kern_env_take "$core" ANTHROPIC_API_KEY TELEGRAM_BOT_TOKEN KERN_SECRET CORE_RO_PASSWORD CONTEXT_RO_PASSWORD
-  if [ -n "$missing" ]; then warn "Für den Dienst kern fehlen Angaben: ${missing}."; return 1; fi
+  if [ -n "$missing" ]; then
+    # Diese zwei kennt nur der Owner; alles andere legt ein Update neu an.
+    case "$missing" in *TELEGRAM_BOT_TOKEN*|*ANTHROPIC_API_KEY*) v='nachtragen: lifeagents reconfigure core' ;; *) v="'lifeagents update' erneut starten" ;; esac
+    warn "Für den Dienst kern fehlen Angaben: ${missing} — ${v}."; return 1
+  fi
   _kern_env_take "$core" HOUSEHOLD_TIMEZONE
   out+="OWNER_CHAT_ID=$chat"$'\n'
   for p in $installed; do
@@ -244,7 +248,7 @@ install_kern() {
   lifeagents_db_name >/dev/null
   crons="$(rt_service_env kern KERN_CRONS)" || { _kern_skip "Beschreibung des Dienstes kern nicht lesbar (compose.yml) — nichts geändert."; return; }
   cmp -s "$KERN_TREE/provisioning/kern/package-lock.json" "$KERN_MODULES_SRC/package-lock.json" \
-    || { _kern_skip "Programm-Paket und Pakete des Dienstes kern passen nicht zusammen — 'lifeagents update' erneut starten."; return; }
+    || { _kern_skip "Das Programm des Dienstes kern und seine mitgelieferten Bausteine stammen aus zwei Versionen — 'lifeagents update' erneut starten."; return; }
   chat="$(_kern_chat)" || { _kern_skip "Datenbank nicht lesbar — am Dienst kern nichts geändert."; return; }
   [ -n "$chat" ] || { _kern_unpaired; return; }
   installed="$(_kern_installed)" || { _kern_skip "Datenbank nicht lesbar — am Dienst kern nichts geändert."; return; }
@@ -267,9 +271,18 @@ install_kern() {
   svc_up "$KERN_UNIT_NAME" || { _kern_skip "Dienst kern ließ sich nicht starten. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return; }
   rm -f "$LA_KERN_DIR/restart.pending"
   _kern_health_wait 60 || { _kern_skip "Dienst kern antwortet nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return; }
-  if [ -n "$KERN_BLOCKED" ]; then warn "Zeitpläne nicht freigegeben, sie laufen nicht im Dienst kern: ${KERN_BLOCKED//,/, }"; rc=1; fi
+  if [ -n "$KERN_BLOCKED" ]; then warn "Zeitpläne nicht freigegeben, sie laufen nicht im Dienst kern: ${KERN_BLOCKED//,/, } — 'lifeagents doctor' zeigt den Stand, 'lifeagents update' versucht es erneut."; rc=1; fi
   [ "$rc" -ne 0 ] || ok "Dienst kern Health OK (http://127.0.0.1:${KERN_PORT}/health)."
   return "$rc"
+}
+
+# kern_part_name [<sprache>] -> Name des Dienstes in FAILED_PACKAGES, dort deutsch wie die Paketnamen (Abschluss-Übersicht im Terminal). Nie
+#   leer, sonst zählte der Ausfall nicht; ohne „, “, das trennt dort die Einträge.
+kern_part_name() { local t; t="$(pkg_text core update.part.kern "${1:-de}")"; printf '%s' "${t:-Dienst kern}"; }
+# kern_part_report <FAILED_PACKAGES> -> dieselbe Liste für den Chat, der Dienst (immer der letzte Eintrag) in der Sprache des Owners.
+kern_part_report() {
+  local rest="${1%"$(kern_part_name)"}"
+  if [ "$rest" = "$1" ]; then printf '%s' "$1"; else printf '%s%s' "$rest" "$(kern_part_name "$(backup_kit_lang)")"; fi
 }
 
 # _pkg_kern_sync — install_kern für die CLI, immer rc 0. Mit Update-Sperre: Die Paket-Befehle nehmen selbst keine, und der Abgleich
@@ -321,15 +334,15 @@ kern_doctor() {
   for key in ${crons//,/ }; do
     [[ $'\n'"$installed"$'\n' == *$'\n'"${key%%.*}"$'\n'* ]] || continue
     [[ $'\n'"$keys"$'\n' != *$'\n'"$key"$'\n'* ]] || continue
-    if [ "$(_kern_n8n_state "$key")" = weg ]; then st='läuft nirgends'; else st='läuft nicht im Kern'; fi
+    if [ "$(_kern_n8n_state "$key")" = weg ]; then st='läuft nirgends'; else st='läuft nicht im Dienst kern'; fi
     _kern_line red "Zeitplan ${key} ${st} — 'lifeagents update' erneut starten"
   done
 
   st="$(jq -c '{keys: (.cron_keys // [])}' <<<"$health")"
   if st="$(_kern_sql "SELECT core.fn_kern_status('${st}'::jsonb)" 2>/dev/null)"; then
-    jq -r '(.crons[] | select(.enabled != false and .ok == false) | "warn\tZeitplan \(.key): letzter Lauf gescheitert (\(.error_code // "ohne Code"))"),
+    jq -r '(.crons[] | select(.enabled != false and .ok == false) | "warn\tZeitplan \(.key): letzter Lauf gescheitert (\(.error_code // "ohne Code")) — lifeagents runs --errors"),
       (select(.failed_recent > 0) | "warn\tDienst kern: \(.failed_recent) Läufe zuletzt gescheitert — lifeagents runs --errors"),
-      (select(.running_over_1h > 0) | "warn\tDienst kern: \(.running_over_1h) Läufe dauern schon über eine Stunde — lifeagents runs")' <<<"$st"
+      (select(.running_over_1h > 0) | "warn\tDienst kern: \(.running_over_1h) Läufe dauern schon über eine Stunde — lifeagents runs -n 200")' <<<"$st"
   else _kern_line warn "Dienst kern: Stand der Läufe nicht lesbar"; fi
   return 0
 }

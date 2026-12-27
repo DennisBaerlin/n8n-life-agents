@@ -79,8 +79,8 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
   }
 
   // Zugleich die Sperre gegen einen zweiten Vorgang: Zum selben ref nimmt die Datenbank den Schritt nur einmal an.
-  async function begin(runId: string, ref: string, name: string): Promise<void> {
-    await db.as('host').fn('agent.fn_run_step', { run_id: runId, kind: 'write_started', ref, name });
+  async function begin(runId: string, ref: string, name: string, content?: JsonObject): Promise<void> {
+    await db.as('host').fn('agent.fn_run_step', { run_id: runId, kind: 'write_started', ref, name, ...(content ? { content } : {}) });
     log('write_started', { run_id: runId, tool: name });
   }
 
@@ -171,7 +171,8 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
   // Senden nach dem Ja, höchstens einmal: Nach begin ist der ref verbraucht, auch wenn der Dienst mittendrin endet. Ins Protokoll kommt nur
   // die Quittung, nie der Inhalt.
   async function send(def: AnySend, name: ToolKey, runId: string, ref: string, params: JsonObject, ctx: AfterContext): Promise<JsonObject> {
-    await begin(runId, ref, name);
+    // send: Fehlt am Ende der Vermerk, ist vielleicht schon gesendet (agent.fn_run_saved).
+    await begin(runId, ref, name, { send: true });
     const started = performance.now();
     const ms = (): number => Math.round(performance.now() - started);
     let receipt: JsonObject;

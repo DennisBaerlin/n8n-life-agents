@@ -7,6 +7,9 @@ import type { Db, Deliver, Json, JsonObject, RunKind, Sender, StepKind, ToolRefu
 export interface RunStep { kind: Exclude<StepKind, 'write_finished'>; name?: string; ref?: string; ok?: boolean; code?: string; ms?: number; usage?: Usage; content?: Json }
 export interface RunLog { readonly runId: string; step(s: RunStep): Promise<number>; finish(state: 'done' | 'failed' | 'expired', o: { output?: string; code?: string }): Promise<void> }
 
+// Was agent.fn_run_saved meldet, als Satz an den Nutzer; bei none sagt der Aufrufer selbst etwas. Gleiche Zuordnung: agent.fn_run_answer.
+export const SAVED_TEXT: Readonly<Record<string, string>> = { all: 'core.run.interrupted_saved', partly: 'core.run.interrupted_partly', unclear: 'core.run.interrupted_unclear' };
+
 // existing: Die Zeile zu dieser run_id gab es schon. fresh: An ihr ist noch kein Schritt vermerkt.
 export async function startRun(db: Db, p: { kind: RunKind; name: string; chat_id?: string; task?: string; parent_run_id?: string; deliver?: Deliver; run_id?: string; turn?: Turn; update_id?: number }): Promise<{ log: RunLog; depth: number; sender: Sender | null; existing: boolean; fresh: boolean } | ToolRefusal> {
   const r = await db.as('host').fn<{ ok: boolean; reason?: string; run_id: string; depth: number; sender: Sender | null; existing: boolean; fresh: boolean }>('agent.fn_run_start', { ...p, turn: p.turn && { ...p.turn } });

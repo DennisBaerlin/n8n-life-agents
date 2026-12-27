@@ -551,6 +551,7 @@ test('Absturz mitten im Senden: Der nächste Start beendet den Lauf und sendet n
   void runner(hanging).commit(p, ctx);
   while (!out.sent.length) await new Promise((resolve) => { setTimeout(resolve, 5); });
   assert.equal((await admin.fn<{ failed: number }>('agent.fn_run_recover', { run_id: ctx.runId })).failed, 1);
+  assert.equal((await admin.fn<{ saved: string }>('agent.fn_run_saved', { run_id: ctx.runId })).saved, 'unclear', 'gesendet, aber nicht vermerkt');
   await assert.rejects(runner(sendTool()).commit(p, ctx));
   assert.equal(out.sent.length, 1);
 });

@@ -506,7 +506,7 @@ main() {
   fi
   rm -f -- "$WF_INDEX_FILE" ${WF_LIVE_FILE:+"$WF_LIVE_FILE"}
   menus_flush   # dazu der /help-Katalog fuer den Endstand der Paket-Schleife (refresh_capabilities_catalog)
-  install_kern || FAILED_PACKAGES="${FAILED_PACKAGES:+$FAILED_PACKAGES, }Dienst kern"
+  install_kern || FAILED_PACKAGES="${FAILED_PACKAGES:+$FAILED_PACKAGES, }$(kern_part_name)"
 
   ui_step 'Verwaltungsbefehl lifeagents einrichten' cli
   install_cli            # lifeagents-Admin-CLI nach /usr/local/bin + Provisioning-Baum spiegeln
@@ -566,7 +566,7 @@ main() {
   # Ergebnis fuer den Chat-Runner (common.sh result_set): ok, oder partial, wenn ein Paket bzw. der Workflow-Deploy
   # ausfiel (beides nicht fatal fuer den Lauf). Rote doctor-Punkte allein sind kein partial (oft Umgebung, z. B. Proxy).
   if [ -n "$FAILED_PACKAGES" ] || [ "$_DEPLOY_SKIPPED" -eq 1 ]; then
-    result_set failed_packages "${FAILED_PACKAGES:-$(pkg_text core update.stage.workflows "${OWNER_LANGUAGE:-de}")}"
+    result_set failed_packages "$(kern_part_report "${FAILED_PACKAGES:-$(pkg_text core update.stage.workflows "${OWNER_LANGUAGE:-de}")}")"
     result_set reason_code package
     result_set status partial
   else

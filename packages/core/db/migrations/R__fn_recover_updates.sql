@@ -7,7 +7,8 @@
 --     ohne Lauf: wieder new, dasselbe Bündel mit seinem result; beim runtime.update_attempts-ten Versuch done mit gave_up und, bei einer
 --     Nachricht eines Haushaltsmitglieds, core.dispatch.no_answer. Fremde hören nichts.
 --   Jeder beendete Lauf mit turn: Die Antwort ist nicht nachgewiesen. Eine Meldung wie agent.fn_run_recover, dann agent.fn_finish_turn; keine
---   Meldung, wenn der Chat inzwischen jemand anderem gehört. Wiederholt: keine zweite Meldung.
+--   Meldung, wenn der Chat inzwischen jemand anderem gehört oder ein Folge-Lauf desselben Tipps für ihn spricht: turn.told, oder der
+--   Folge-Lauf steht mit turn.earlier noch aus. Wiederholt: keine zweite Meldung.
 --   Seiteneffekt: UPDATE agent.tg_updates, agent.runs; DELETE agent.hitl_pending, agent.thinking_lease.
 --   Tests: tests/db/core/test_fn_tg_updates.sql
 -- ============================================================
@@ -41,9 +42,11 @@ BEGIN
         PERFORM agent.fn_finish_update(jsonb_build_object('update_id', v_row.update_id, 'code', v_code));
     END LOOP;
 
-    FOR v_row IN SELECT run_id, chat_id, person_id FROM agent.runs WHERE turn IS NOT NULL AND finished_at IS NOT NULL ORDER BY started_at, run_id
+    FOR v_row IN SELECT r.run_id, r.chat_id, r.person_id,
+                        r.turn ? 'told' OR EXISTS (SELECT 1 FROM agent.runs n WHERE n.turn->'earlier' ? r.run_id::text) AS covered
+                   FROM agent.runs r WHERE r.turn IS NOT NULL AND r.finished_at IS NOT NULL ORDER BY r.started_at, r.run_id
     LOOP
-        IF v_row.person_id IS NOT DISTINCT FROM agent.fn_run_sender(v_row.chat_id)->>'person_id' THEN
+        IF NOT v_row.covered AND v_row.person_id IS NOT DISTINCT FROM agent.fn_run_sender(v_row.chat_id)->>'person_id' THEN
             v_msgs := v_msgs || agent.fn_run_lost_message(v_row.run_id, v_row.chat_id);
         END IF;
         PERFORM agent.fn_finish_turn(jsonb_build_object('run_id', v_row.run_id, 'chat_id', v_row.chat_id));

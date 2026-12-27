@@ -990,8 +990,8 @@ pkg_cmd_reconfigure() {
   if [ -n "$_pw" ]; then eval "${up}_RO_PASSWORD=\$_pw; export ${up}_RO_PASSWORD"; fi
   _pkg_secrets_wizard "$pkg" "$envf" 1
   inject_package_credentials "$pkg"
-  if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi
-  ok "Paket '$pkg' rekonfiguriert — Credentials id-stabil aktualisiert (gilt sofort)."
+  ok "Paket '$pkg' rekonfiguriert — Credentials id-stabil aktualisiert (in n8n gilt das sofort)."
+  if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi   # zuletzt: Seine Warnung stünde sonst vor einem „gilt sofort“
 }
 
 # --- activate / deactivate: reiner Runtime-Status-Flip (kein Redeploy, keine Daten geloescht) ------

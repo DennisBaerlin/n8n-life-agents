@@ -3,8 +3,8 @@
 
 _runs_usage() {
   cat >&2 <<'EOF'
-Usage: lifeagents runs                       letzte 20 Läufe
-       lifeagents runs --errors [-n 50]      nur gescheiterte (-n: 1 bis 200)
+Usage: lifeagents runs [-n 50]               letzte Läufe (-n: 1 bis 200, sonst 20)
+       lifeagents runs --errors [-n 50]      nur gescheiterte
        lifeagents runs <kennung>             ein Lauf mit Schritten, ohne Inhalte
        lifeagents runs <kennung> --content   dazu Texte, soweit noch da
   --json   Ausgabe für Skripte
@@ -14,7 +14,8 @@ EOF
 # shellcheck disable=SC2016  # $n ist eine jq-Variable
 _RUNS_JQ='def pad($n): . + (" " * ([$n - length, 0] | max));
   def dauer: if . == null then "-" else "\(. / 100 | round / 10) s" end;
-  def zeile: "\(.run_id)  \(.started_at[0:16] | sub("T"; " "))  \(.kind | pad(5))  \(.name | pad(28))  \(.state | pad(7))  \(.ms | dauer | pad(9))  \(.error_code // "")";
+  def zustand: {running: "läuft", waiting: "wartet", done: "fertig", failed: "gescheitert", expired: "abgelaufen"}[.] // .;
+  def zeile: "\(.run_id)  \(.started_at[0:16] | sub("T"; " "))  \(.kind | pad(5))  \(.name | pad(28))  \(.state | zustand | pad(11))  \(.ms | dauer | pad(9))  \(.error_code // "")";
   def text: if type == "string" then . elif . == null then "" else tojson end;'
 
 runs_cli() {

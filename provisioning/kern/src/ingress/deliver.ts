@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { LevelResult } from '../agent.ts';
 import { codeOf } from '../log.ts';
+import { SAVED_TEXT } from '../runlog.ts';
 import { KernError } from '../types.ts';
 import type { InlineButton, Json, JsonObject, Renderer, RunOutcome, Sender } from '../types.ts';
 import { handoffTask } from './callbacks/handoff.ts';
@@ -22,7 +23,7 @@ import { replyIn } from './turn.ts';
 import type { Turn } from './turn.ts';
 import type { DeliverDeps } from './types.ts';
 
-const KEYS = [...COMPOSE_KEYS, 'core.orch.react_fallback', 'core.run.interrupted_saved', 'core.run.interrupted_partly'];
+const KEYS = [...COMPOSE_KEYS, 'core.orch.react_fallback', ...Object.values(SAVED_TEXT)];
 // Länger steht der Knopf zum nächsten Schritt nicht mehr sicher unter derselben Nachricht.
 const MAX_STEP_TEXT = 3500;
 const STICKERS = new URL('../../../../packages/core/build/stickers/', import.meta.url);
@@ -288,7 +289,7 @@ class Exit {
   // Was der Lauf schon gespeichert hat, darf der Nutzer nicht noch einmal auftragen.
   async failureText(otherwise: string): Promise<string> {
     const r = await orLog(this.d, 'run_saved', this.host.fn<{ saved?: string }>('agent.fn_run_saved', { run_id: this.runId }));
-    return this.t.text(r?.saved === 'all' ? 'core.run.interrupted_saved' : r?.saved === 'partly' ? 'core.run.interrupted_partly' : otherwise);
+    return this.t.text(SAVED_TEXT[r?.saved ?? ''] ?? otherwise);
   }
 
   async bind(agent: string): Promise<void> {
@@ -308,7 +309,8 @@ class Exit {
 
   // Ohne update_id: Zum Tipp gehört nur der erste Lauf. Rückgabe: Code, wenn keiner entstand; sonst hat er schon geantwortet oder wartet.
   async follow(agent: string, turn: Turn, task: string): Promise<string | undefined> {
-    const r: RunOutcome = await this.d.runner.start({ run_id: randomUUID(), agent, task: task + replyIn(turn.lang), chat_id: this.chatId, deliver: 'telegram', turn });
+    const r: RunOutcome = await this.d.runner.start({ run_id: randomUUID(), agent, task: task + replyIn(turn.lang), chat_id: this.chatId, deliver: 'telegram',
+      turn: { ...turn, earlier: [...this.turn.earlier ?? [], this.runId] } });
     if (r.status === 'failed' && !r.run_id) return r.code;
     return r.status === 'refused' && r.output === undefined ? r.error : undefined;
   }

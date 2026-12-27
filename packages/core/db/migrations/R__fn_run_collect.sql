@@ -12,7 +12,8 @@
 --   runtime.uncollected_until_s Sekunden, echter Chat, der noch derselben Person gehört. Nach lost nur eine Neuigkeit: Antwort fertig oder danach noch etwas gespeichert.
 --   Vermerkt collected_by kern vor dem Senden, jede Antwort geht also höchstens einmal hinaus.
 --   Seiteneffekt: UPDATE agent.runs.
--- agent.fn_run_answer(p_run) — Text eines Laufs für den Nutzer: output bei done, sonst ein fester Satz nach agent.fn_run_saved
+-- agent.fn_run_answer(p_run) — Text eines Laufs für den Nutzer: output bei done, core.run.card_open, solange er auf seine Karte
+--   wartet (er macht nach dem Tipp weiter), sonst ein fester Satz nach agent.fn_run_saved
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_run_answer(p_run agent.runs)
 RETURNS text LANGUAGE plpgsql STABLE AS $$
@@ -21,10 +22,11 @@ BEGIN
         RETURN COALESCE(p_run.output, '');
     END IF;
     RETURN core.fn_ui_text(
-        CASE agent.fn_run_saved(jsonb_build_object('run_id', p_run.run_id))->>'saved'
+        CASE WHEN p_run.state = 'waiting' THEN 'core.run.card_open' ELSE CASE agent.fn_run_saved(jsonb_build_object('run_id', p_run.run_id))->>'saved'
             WHEN 'all' THEN 'core.run.interrupted_saved'
             WHEN 'partly' THEN 'core.run.interrupted_partly'
-            ELSE CASE WHEN p_run.error_code = 'interrupted' THEN 'core.run.interrupted' ELSE 'core.dispatch.no_answer' END END,
+            WHEN 'unclear' THEN 'core.run.interrupted_unclear'
+            ELSE CASE WHEN p_run.error_code = 'interrupted' THEN 'core.run.interrupted' ELSE 'core.dispatch.no_answer' END END END,
         agent.fn_run_sender(p_run.chat_id)->>'lang');
 END;
 $$;

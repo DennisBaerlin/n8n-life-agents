@@ -9,7 +9,7 @@ import { codeOf } from './log.ts';
 import { answerUses, ModelFailed, noteOf, runLoop, RunLeftOpen, storable, toolUses, type LoopTool } from './loop.ts';
 import { makeMemory } from './memory.ts';
 import { buildSystem } from './prompt.ts';
-import { openRun, senderLeft, startRun, type RunLog } from './runlog.ts';
+import { openRun, SAVED_TEXT, senderLeft, startRun, type RunLog } from './runlog.ts';
 import type { Services } from './services.ts';
 import type { ToolRunnerDeps } from './write_tool.ts';
 import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type LoopEnd, type Message, type ModelClient, type Opened, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal, type ToolUseBlock } from './types.ts';
@@ -442,8 +442,8 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
 
   // Sagt nach einem Fehler, ob schon etwas gespeichert ist: Niemand soll eine gespeicherte Eingabe wiederholen.
   async function failureText(runId: string, lang: string): Promise<string> {
-    const { saved } = await host.fn<{ saved: 'none' | 'all' | 'partly' }>('agent.fn_run_saved', { run_id: runId });
-    return text(saved === 'all' ? 'core.run.interrupted_saved' : saved === 'partly' ? 'core.run.interrupted_partly' : 'core.dispatch.no_answer', lang);
+    const { saved } = await host.fn<{ saved: string }>('agent.fn_run_saved', { run_id: runId });
+    return text(SAVED_TEXT[saved] ?? 'core.dispatch.no_answer', lang);
   }
 
   // Ende der Wurzel: einmal senden, Karten-Sperre des Chats lösen, Ergebnis für den Aufrufer. Bei 'poll' löst die Sperre, wer sendet: Eine

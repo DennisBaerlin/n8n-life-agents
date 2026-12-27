@@ -25,7 +25,7 @@ const SCENARIOS: JsonObject[] = [
   scenario('Kartebleibt'),
   ...['Abgelegt', 'Beansprucht', 'Begonnen', 'Ungesendet', 'Unvermerkt'].map((title) => scenario(title, { calls: [] })), scenario('Erste', { calls: [], delay_ms: 1_500 }), scenario('Zweite', { calls: [] }),
 ];
-const MESSAGES = ['core.run.interrupted', 'core.run.interrupted_saved', 'core.run.interrupted_partly'] as const;
+const MESSAGES = ['core.run.interrupted', 'core.run.interrupted_saved', 'core.run.interrupted_partly', 'core.run.interrupted_unclear'] as const;
 
 let m: Mocks;
 let db: Db;
@@ -83,7 +83,7 @@ test('E5 Neustart, während eine Karte über zwei Ebenen offen ist: der Tipp dan
     await until(async () => (await run(runId)).state === 'done', 'der Verteiler wird fertig');
     assert.equal(await rows('Zweiebenen'), 1);
     await until(() => sent('Antwort über zwei Ebenen.') === 1, 'Antwort im Chat');
-    assert.deepEqual(counts(), [0, 0, 0]);
+    assert.deepEqual(counts(), [0, 0, 0, 0]);
   } finally { await second.stop(); }
 });
 
@@ -247,7 +247,7 @@ for (const [title, fn, done, runs, id] of [
     }
     const lost = title === 'Begonnen';
     assert.deepEqual([await runsOf(title), sent(`Antwort zu ${title}.`), (await update(id))!.code], [runs, lost ? 0 : 1, lost ? 'interrupted' : null]);
-    assert.deepEqual(counts().map((n, i) => n - seen[i]!), [lost ? 1 : 0, 0, 0]);
+    assert.deepEqual(counts().map((n, i) => n - seen[i]!), [lost ? 1 : 0, 0, 0, 0]);
     if (!lost) assert.deepEqual([sent(HELP) - helped, (await update(id + 1))!.code], [1, null]);
   });
 }
@@ -284,7 +284,7 @@ test('Stopp des Eingangs: Die begonnene Nachricht wird fertig, die nächste blei
   const before = [...counts(), sent(text('core.dispatch.no_answer'), PARTNER)];
   await (await kern({ db, mocks: m, ingress })).stop();
   assert.deepEqual([await update(8203), await update(8204), await runsOf('Erste'), sent('Antwort zu Zweite.')], [{ state: 'done', code: 'interrupted' }, { state: 'done', code: 'gave_up' }, 2, 1]);
-  assert.deepEqual([...counts(), sent(text('core.dispatch.no_answer'), PARTNER)].map((n, i) => n - before[i]!), [1, 0, 0, 1]);
+  assert.deepEqual([...counts(), sent(text('core.dispatch.no_answer'), PARTNER)].map((n, i) => n - before[i]!), [1, 0, 0, 0, 1]);
 });
 
 // Ab hier mit dem echten Ausgang.
@@ -304,9 +304,20 @@ for (const [title, id, answers] of [['Ungesendet', 8301, 0], ['Unvermerkt', 8302
     await until(() => crashed, 'Absturz');
     // Der zweite Start findet nichts mehr zu melden.
     for (let start = 0; start < 2; start++) await (await kern({ db, mocks: m, ingress: answering })).stop();
-    assert.deepEqual([await runsOf(title), sent(`Antwort zu ${title}.`), counts().map((n, i) => n - seen[i]!)], [1, answers, [1, 0, 0]]);
+    assert.deepEqual([await runsOf(title), sent(`Antwort zu ${title}.`), counts().map((n, i) => n - seen[i]!)], [1, answers, [1, 0, 0, 0]]);
   });
 }
+
+test('Zwei Einträge hinter einem Tipp, Absturz beim zweiten: eine Meldung, und sie nennt den ersten nicht als offen', async () => {
+  const seen = counts();
+  const row = async (state: string, turn: JsonObject): Promise<string> => (await admin.one<{ run_id: string }>(
+    "INSERT INTO agent.runs (kind, name, chat_id, person_id, deliver, state, finished_at, turn) VALUES ('agent', 'demo_agent', $1, agent.fn_run_sender($1)->>'person_id', 'telegram', $2, CASE $2 WHEN 'done' THEN now() END, $3::jsonb) RETURNING run_id", [String(OWNER), state, JSON.stringify(turn)]))!.run_id;
+  const first = await row('done', { v: 1 });
+  await admin.many("INSERT INTO agent.run_steps (run_id, seq, kind, name, ref, ok) VALUES ($1, 1, 'card', 'x:y', 'toolu_1', NULL), ($1, 2, 'write_finished', 'x:y', 'toolu_1', true)", [first]);
+  await row('running', { v: 1, earlier: [first] });
+  for (let start = 0; start < 2; start++) await (await kern({ db, mocks: m, ingress: answering })).stop();
+  assert.deepEqual(counts().map((n, i) => n - seen[i]!), [0, 1, 0, 0]);
+});
 
 test('Neustart bei offener Karte einer Nachricht: Nach dem Tipp kommt die Antwort einmal, gemeldet wird nichts', async () => {
   const seen = counts();

@@ -17,6 +17,8 @@ export interface Turn {
   handoff?: { domain: string; ids: number[]; tasks: JsonObject[] };
   // Zweiter Lauf der Berater-Kette: die Abgabe des ersten (HandSplit aus markers.ts), für den Fall, dass auch das Ziel nicht übernimmt.
   net?: { from: string; sentence: string; cut: boolean; rest: string };
+  // Frühere Läufe desselben Tipps: Für den Nutzer ist es eine Anfrage, darum zählt agent.fn_run_saved sie mit.
+  earlier?: string[];
 }
 
 // Schluss jedes Auftrags, den der Eingang selbst schreibt.

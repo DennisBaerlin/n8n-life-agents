@@ -53,10 +53,11 @@ unset RW_WECHSEL UPDATE_BOT_WAIT_TRIES
 
 # Das echte main ruft den Abgleich einmal, nach den Paketen; sein Fehler macht den Lauf unvollstaendig.
 rk_main() {   # rk_main <rc von install_kern> -> <Reihenfolge> <Ergebnis>
-  rw_neu "k_main$1"; RK_RC="$1" rw_lauf "$R1" paket; printf '%s%s %s' "$(tr '\n' ' ' < "$RW/folge")" "$(rw_erg status)" "$(rw_erg failed_packages)"
+  rw_neu "k_main$1${RK_LANG:-}"; RK_RC="$1" rw_lauf "$R1" paket; printf '%s%s %s' "$(tr '\n' ' ' < "$RW/folge")" "$(rw_erg status)" "$(rw_erg failed_packages)"
 }
-echo 'pkg_install_one() { echo paket >> "$RW/folge"; }; install_kern() { echo dienst >> "$RW/folge"; return "${RK_RC:-0}"; }' >> "$RWT/stubs.sh"
-eq RK.main-ruft-abgleich 'paket dienst ok |paket dienst partial Dienst kern' "$(rk_main 0)|$(rk_main 1)"
+echo 'pkg_install_one() { echo paket >> "$RW/folge"; }; install_kern() { echo dienst >> "$RW/folge"; return "${RK_RC:-0}"; }; backup_kit_lang() { printf "%s" "${RK_LANG:-de}"; }' >> "$RWT/stubs.sh"
+eq RK.main-ruft-abgleich 'paket dienst ok ' "$(rk_main 0)"
+for s in de en ko; do eq "RK.main-nennt-den-ausfall ($s)" "paket dienst partial $(jq -r '."core.update.part.kern"' "$ROOT/packages/core/locales/$s.json")" "$(RK_LANG=$s rk_main 1)"; done
 
 # Purge: Waehrend das Schema faellt, steht der Dienst; danach laeuft er wieder, auch wenn der Purge scheitert.
 # Der Abgleich faellt hier immer aus, wie bei belegter Update-Sperre.

@@ -216,12 +216,12 @@ Agenten, Karten und Zeitpläne ohne n8n (`provisioning/kern/README.md`). Nicht z
 
 - **Zwei Listen gegen doppelte Zeitpläne:** `KERN_CRONS` in `compose.yml` sagt, was eine Version erlaubt, und geht mit dem Rückweg zurück. `KERN_CRONS_READY` in `kern.env` sagt, was auf diesem Gerät frei ist. Es läuft nur die Schnittmenge; ob Liste, Grabsteine und Abläufe zusammenpassen, prüft `provisioning/kern/test/crons_shipped.test.ts`.
 - **Ohne `kern.env` wartet der Container**, statt zu enden: Sonst liefe er vor dem Koppeln in einer Neustart-Schleife, und `stack start` meldete einen Fehler für den ganzen Verbund.
-- **Ein Ausfall hält kein Update auf.** Solange kein Paket im Dienst läuft, warnt der Installer nur; danach endet der Lauf unvollständig (`partial`) mit „Dienst kern“.
+- **Ein Ausfall hält kein Update auf.** Solange kein Paket im Dienst läuft, warnt der Installer nur; danach endet der Lauf unvollständig (`partial`), im Bericht genannt mit `core.update.part.kern`.
 - **Versionswechsel und Rückweg:** n8n hält zuerst an, dann der Dienst, damit keine Nachricht mehr an ihn geht. Beim Rückweg steht er vor dem Tausch der Datenbank, denn beendete Sitzungen baute er sofort neu auf. Direkt danach geht `kern.env` weg, noch vor jedem Vermerk: Mit ihr liefen seine Zeitpläne auf den zurückgeholten Daten neben denen von n8n. Startete ihn nach einem Abbruch schon jemand mit ihr, hält ihn der nächste Minuten-Lauf an. Die alte Version schreibt sie beim Einspielen neu, falls sie den Dienst kennt.
 - **Owner getrennt:** Nennt `kern.env` ein anderes Telegram-Konto als die Datenbank, hält der Dienst an und die Datei geht, auch wenn die Update-Sperre belegt ist oder der Abgleich sonst ausfällt. Lässt er sich nicht anhalten (`compose.yml` nicht lesbar), startet er ohne die Datei neu und wartet nur noch. Geht auch das nicht, bleibt sie liegen, damit `doctor` und der nächste Lauf es sehen.
 - **`KERN_SECRET`** (`core.env`) weist n8n beim Dienst aus und wird wie `INGRESS_ID_KEY` einmal erzeugt.
 - **npm-Pakete** stecken im master-Abbild (`/opt/lifeagents/kern_modules`), gebaut nach Sperrdatei und ohne Installations-Skripte. Auf dem Gerät wird nie etwas nachgeladen.
-- **Nachsehen:** `lifeagents runs` (letzte Läufe, `--errors` nur gescheiterte), `docker logs lifeagents-kern`.
+- **Nachsehen:** `lifeagents runs` (letzte Läufe, `-n 200` mehr davon, `--errors` nur gescheiterte), `docker logs lifeagents-kern`.
 
 ### Auslieferung des master-Images
 

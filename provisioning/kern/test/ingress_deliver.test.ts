@@ -215,12 +215,12 @@ test('Verteiler: Nach einem Netz-Lauf gehört die nächste Antwort dem Ziel, wen
   assert.deepEqual(await bound(by('buch', 'Gut.')), []);
 });
 
+const saved = { before: (runId: string) => admin.many(`INSERT INTO agent.run_steps (run_id, seq, kind, name, ref, ok) SELECT $1, n, k, 'tool_x', 'toolu_1', true FROM unnest(ARRAY['card', 'write_finished']) WITH ORDINALITY AS t(k, n)`, [runId]).then(() => {}) };
 test('Gescheiterter Lauf: Bei gesperrtem Anbieter nur dessen Meldung; schon Gespeichertes wird gesagt', async () => {
   await queue();
   const pause = (await router(failed('credit_empty'))).seen;
   assert.ok(pause.length >= 2 && pause.every(([what], i) => what === (i === pause.length - 1 ? 'finish' : 'send')), JSON.stringify(pause));
   await admin.many('DELETE FROM agent.chat_prompts');
-  const saved = { before: (runId: string) => admin.many(`INSERT INTO agent.run_steps (run_id, seq, kind, name, ref, ok) SELECT $1, n, k, 'tool_x', 'toolu_1', true FROM unnest(ARRAY['card', 'write_finished']) WITH ORDINALITY AS t(k, n)`, [runId]).then(() => {}) };
   const turn: Partial<Turn> = { net: { from: 'rat', sentence: HAND, cut: true, rest: '' }, handoff: { domain: 'finance', ids: [], tasks: [] } };
   for (const [mode, result] of [['router', failed()], ['router', done('', [], 'failed')], ['advisor', failed()], ['advisor_net', failed()], ['onboarding', failed()], ['handoff', failed()]] as const) {
     assert.deepEqual((await deliver(mode, mode === 'router' ? 'orchestrator' : 'rat', result, { ...saved, turn })).seen.find(([what]) => what === 'send'), ['send', text('core.run.interrupted_saved')], mode);
@@ -357,7 +357,7 @@ test('Eintragen: ein Lauf je Eintrag, bis nichts mehr übrig ist; was noch läuf
   const add = async (status: string) => (await admin.one<{ id: number }>(
     "INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at) VALUES ('finance', 'finance', 'kern_erika', 'goals', 'other', 'Punkt', $1, now()) RETURNING id", [status]))!.id;
   const open = async () => { await admin.many('DELETE FROM agent.handoff_tasks'); const ids = [await add('working'), await add('open'), await add('working')]; return { domain: 'finance', ids, tasks: ids.map((id) => ({ id })) as JsonObject[] }; };
-  const go = async (output: LevelResult, next: LevelResult[], o: Options = {}) => { const handoff = await open(); return { handoff, ...await deliver('handoff', 'buch', output, { ...o, turn: { handoff }, next }) }; };
+  const go = async (output: LevelResult, next: LevelResult[], o: Parameters<typeof deliver>[3] = {}) => { const handoff = await open(); return { handoff, ...await deliver('handoff', 'buch', output, { ...o, turn: { handoff }, next }) }; };
 
   const all = await go(done('Eins ist drin.'), [done('Drei ist drin.')]);
   const [a, , c] = all.handoff.ids;
@@ -365,6 +365,9 @@ test('Eintragen: ein Lauf je Eintrag, bis nichts mehr übrig ist; was noch läuf
   assert.deepEqual(all.seen, [['send', 'Eins ist drin.'], ['think'], ['run', 'buch'], ['send', 'Drei ist drin.'], ['release', [a, c]], ['bind', 'agent.buch'], ['finish'], ['plan', false], ['finish']]);
   assert.equal(all.started[0]!.task, handoffTask([{ id: c }]) + DE);
   assert.deepEqual([all.started[0]!.turn!.handoff, all.started[0]!.update_id], [{ ...all.handoff, tasks: [{ id: c }] }, undefined]);
+  assert.equal(all.started[0]!.turn!.earlier?.length, 1);
+  const told = await go(done('Eins ist drin.'), [failed()], saved);
+  assert.deepEqual(told.seen.filter(([what]) => what === 'send'), [['send', 'Eins ist drin.'], ['send', text('core.run.interrupted_saved')]], 'der erste Eintrag zählt mit');
 
   const asked = await go(done('Von welchem Konto?\nNEXT_STEP'), [done('nie')]);
   assert.deepEqual(asked.seen, [['send', 'Von welchem Konto?'], ['release', [asked.handoff.ids[2]]], ['bind', 'agent.buch'], ['finish'], ['plan', false]], 'der gefragte Eintrag bleibt belegt');

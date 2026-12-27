@@ -133,6 +133,11 @@ for s in 'echo LLM_GATEWAY_UPSTREAM=https://modell.example >> "$K/gw/gateway.env
   neu env-nicht; eval "$s"; lauf install_kern; eq "KN.env-nicht-geschrieben ($s)" '0||nein' "$rc|$(log)|$([ -e "$K/kern/kern.env" ] && echo ja || echo nein)"
   rm -r "$K"
 done
+# Fehlt eine Angabe, steht dabei, was hilft: Was nur der Owner kennt, trägt er nach; den Rest legt ein Update neu an.
+for s in TELEGRAM_BOT_TOKEN:reconfigure ANTHROPIC_API_KEY:reconfigure KERN_SECRET:update; do
+  neu angabe; sed -i "/^${s%:*}=/d" "$K/etc/core.env"; lauf install_kern
+  eq "KN.fehlende-angabe (${s%:*})" "${s#*:}" "$(grep "fehlen Angaben: ${s%:*}" "$K/out" | grep -oE 'lifeagents (reconfigure core|update)' | cut -d' ' -f2)"; rm -r "$K"
+done
 # Der Code war schon neu, als kern.env scheiterte: Der nächste Lauf muss trotzdem neu starten.
 neu nachholen; lauf install_kern; echo neu > "$T/provisioning/kern/src/main.ts"; mv "$K/gw/gateway.env" "$K/gw/weg"; lauf install_kern
 mv "$K/gw/weg" "$K/gw/gateway.env"; lauf install_kern; eq KN.neustart-nachgeholt '0|stop kern,up kern' "$rc|$(log)"
@@ -212,6 +217,8 @@ frei_fall() {   # frei_fall <fall> <soll rc|frei> <zeitplan der Version> <vorber
 }
 frei_fall 404 '0|alpha.daily' alpha.daily :
 frei_fall 200 '1|' alpha.daily 'echo 200 > "$K/n8n/wf-daily"'
+neu frei-rat; umzug daily; echo 200 > "$K/n8n/wf-daily"; lauf install_kern
+eq KN.nicht-frei-sagt-was-hilft 'lifeagents doctor lifeagents update ' "$(grep 'nicht freigegeben' "$K/out" | grep -oE 'lifeagents (doctor|update)' | tr '\n' ' ')"
 frei_fall 500 '1|' alpha.daily 'echo 500 > "$K/n8n/wf-daily"'
 frei_fall keine-antwort '1|' alpha.daily 'echo 000 > "$K/n8n/wf-daily"'
 frei_fall kein-schluessel '1|' alpha.daily 'sed -i /^N8N_API_KEY=/d "$K/etc/core.env"'
@@ -246,6 +253,19 @@ ruft _pkg_menus_flush 1
 ruft _pkg_refresh_surfaces 1
 ruft _pkg_refresh_surfaces 0 LIFEAGENTS_MENU_DEFER=1
 ruft 'pkg_cmd_reconfigure alpha' 1 '_pkg_psql_scalar() { echo active; }; for f in ui_interactive ensure_lifeagents_dir _pkg_secrets_wizard inject_package_credentials; do eval "$f() { :; }"; done; N8N_API_KEY=x'
+# Der Abgleich fällt aus: Danach darf keine Zeile mehr behaupten, alles gelte schon.
+neu ausfall; lauf 'pkg_cmd_reconfigure alpha' '_pkg_resolve_env() { :; }; _pkg_psql_scalar() { echo active; }; for f in ui_interactive ensure_lifeagents_dir _pkg_secrets_wizard inject_package_credentials; do eval "$f() { :; }"; done; N8N_API_KEY=x; flock() { return 1; }'
+eq KN.reconfigure-warnung-zuletzt '0|1|1' "$rc|$(grep -c 'rekonfiguriert' "$K/out")|$(tail -n1 "$K/out" | grep -c 'nicht abgeglichen')"
+# Der Name im Update-Bericht: eigener Satz je Sprache, ohne das Trennzeichen der Liste (rollback_package_done); nie leer, sonst zählte der Ausfall
+# nicht. In der Übersicht im Terminal steht er deutsch, was vor ihm steht, bleibt.
+for s in de en ko; do
+  lauf 'l="$(kern_part_name)"; echo "$l" > "$K/liste"; kern_part_report "$l"; echo; kern_part_report "Finanzen, $l" >> "$K/zwei"; kern_part_report Finanzen >> "$K/ohne"' "backup_kit_lang() { echo $s; }; _pkg_dir() { printf %s \"\$ROOT/packages\"; }"
+  eq "KN.name-im-terminal ($s)" "$(jq -r '."core.update.part.kern"' "$ROOT/packages/core/locales/de.json")" "$(cat "$K/liste")"
+  eq "KN.name-hinter-paketen ($s)" "Finanzen, $(cat "$K/out")|Finanzen" "$(cat "$K/zwei")|$(cat "$K/ohne")"; rm "$K/zwei" "$K/ohne"
+  eq "KN.name-im-bericht ($s)" "$(jq -r '."core.update.part.kern"' "$ROOT/packages/core/locales/$s.json")" "$(cat "$K/out")"
+  if grep -qE ', |kern|null' "$K/out"; then fail "KN.name-ohne-fachwort ($s)" "$(cat "$K/out")"; else pass "KN.name-ohne-fachwort ($s)"; fi
+done
+lauf kern_part_name 'pkg_text() { :; }'; eq KN.name-nie-leer 'Dienst kern' "$(cat "$K/out")"
 # lifeagents.tpl selbst; jede Bibliothek nennt nur ihren Namen, die Befehle dahinter tun nichts.
 arm() { : > "$K/log"; bash "$K/cli" "$@" > "$K/out" 2>&1; rc=$?; }
 neu arme; mkdir -p "$K/provisioning/lib"; sed "s|@@LIBDIR@@|$K|g" "$ROOT/provisioning/templates/lifeagents.tpl" > "$K/cli"
@@ -288,7 +308,7 @@ rm "$K/an/kern"; doc steht 'warn Dienst kern läuft nicht.,'; echo 4711 > "$K/an
 echo gesundheit > "$K/stoer"; doc stumm 'warn Dienst kern antwortet nicht.,'
 umzug daily; doc stumm-gebraucht 'red Dienst kern antwortet nicht.,'; : > "$K/stoer"
 doc zeitplan-fehlt "${OK}red Zeitplan alpha.daily läuft nirgends,"
-echo 200 > "$K/n8n/wf-daily"; doc zeitplan-noch-in-n8n "${OK}red Zeitplan alpha.daily läuft nicht im Kern,"
+echo 200 > "$K/n8n/wf-daily"; doc zeitplan-noch-in-n8n "${OK}red Zeitplan alpha.daily läuft nicht im Dienst kern,"
 echo '{"ok":true,"problems":2,"cron_keys":[{"key":"alpha.daily","enable_key":"daily"}]}' > "$K/health.json"
 doc doppelt "${OK}warn Dienst kern meldet 2 Problem(e) beim Start.,red Zeitplan alpha.daily läuft doppelt, im Dienst kern und in n8n,"
 echo 500 > "$K/n8n/wf-daily"; sed -i 's/"problems":2/"problems":0/' "$K/health.json"
@@ -296,6 +316,7 @@ doc nicht-geprueft "${OK}warn Zeitplan alpha.daily: nicht geprüft, ob er auch i
 rm "$K/n8n/wf-daily"
 echo '{"crons":[{"key":"alpha.daily","enabled":true,"ok":false,"error_code":"timeout"},{"key":"alpha.aus","enabled":false,"ok":false},{"key":"alpha.immer","enabled":null,"ok":true}],"failed_recent":3,"running_over_1h":1}' > "$K/status.json"
 doc letzter-lauf "${OK}warn Zeitplan alpha.daily: letzter Lauf gescheitert (timeout),warn Dienst kern: 3 Läufe zuletzt gescheitert,warn Dienst kern: 1 Läufe dauern schon über eine Stunde,"
+eq KD.sagt-was-hilft 'lifeagents runs --errors,lifeagents runs --errors,lifeagents runs -n 200' "$(sed -n 's/.* — \(lifeagents runs.*\)/\1/p' "$K/out" | paste -sd,)"
 eq KD.schalter-gehen-mit "SELECT core.fn_kern_status('{\"keys\":[{\"key\":\"alpha.daily\",\"enable_key\":\"daily\"}]}'::jsonb)" "$(cat "$K/status.sql")"
 neu doctor3; lauf install_kern; sed -i 's/^KERN_SECRET=.*/KERN_SECRET=test-anders/' "$K/etc/core.env"
 doc geheimnis-anders "red KERN_SECRET in kern.env weicht von core.env ab,$OK"
@@ -306,8 +327,14 @@ sed -i /^KERN_SECRET=/d "$K/etc/core.env"; doc geheimnis-fehlt "red KERN_SECRET 
 ID=00000000-0000-4000-8000-000000000001
 LAUF="\"run_id\":\"$ID\",\"kind\":\"agent\",\"name\":\"alpha\",\"state\":\"failed\",\"error_code\":\"timeout\",\"started_at\":\"2026-01-02T03:04:05+01:00\",\"ms\":1540,\"parent_run_id\":null"
 neu runs; echo "{\"ok\":true,\"runs\":[{$LAUF}]}" > "$K/runs.json"; lauf 'runs_cli --errors -n 50'
-eq KR.liste "$ID  2026-01-02 03:04  agent  alpha                         failed   1.5 s      timeout" "$(cat "$K/out")"
+eq KR.liste "$ID  2026-01-02 03:04  agent  alpha                         gescheitert  1.5 s      timeout" "$(cat "$K/out")"
 eq KR.liste-frage '{"limit":50,"errors":true}' "$(cat "$K/runs.p")"
+# Jeder Zustand aus dem CHECK der Tabelle hat ein deutsches Wort.
+for s in running:läuft waiting:wartet done:fertig failed:gescheitert expired:abgelaufen; do
+  echo "{\"ok\":true,\"runs\":[{$LAUF}]}" | sed "s/\"failed\"/\"${s%:*}\"/" > "$K/runs.json"; lauf 'runs_cli -n 200'
+  eq "KR.zustand (${s%:*})" "${s#*:}" "$(awk '{print $6}' "$K/out")"
+done
+eq KR.anzahl-ohne-errors '{"limit":200,"errors":false}' "$(cat "$K/runs.p")"
 lauf 'runs_cli --json'; eq KR.json "$(cat "$K/runs.json")" "$(cat "$K/out")"
 eq KR.standard '{"limit":20,"errors":false}' "$(cat "$K/runs.p")"
 printf '{"ok":true,"run":{%s,"task":"Hallo\\u001b[2J\\u009b2J","output":null},"steps":[{"seq":1,"kind":"tool","name":"lesen","ok":false,"code":"kaputt","ms":240,"input_tokens":null,"output_tokens":null,"content":{"a":1}}]}\n' "$LAUF" > "$K/runs.json"

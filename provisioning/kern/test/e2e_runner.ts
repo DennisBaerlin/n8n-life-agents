@@ -4,12 +4,12 @@
 import { readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Queryable } from '../src/types.ts';
-import { judge, loadScenarios, pickScenario, readList, resolveDatePlaceholders } from './case_runner.ts';
+import { judge, loadScenarios, pickScenario, readList } from './case_runner.ts';
 import type { AgentCase, CaseDeps, CaseRun, LoadedCase, Scenario } from './case_runner.ts';
-import { REPO } from './helpers.ts';
+import { REPO, resolveDatePlaceholders } from './helpers.ts';
 
-// is_negative: Die Datenbank muss ablehnen. adjust („Anpassen“ statt Ja) kennt nur ein Fall der Finanzen.
-export interface E2eCase extends AgentCase { verify_sql: string; expect: number; is_negative?: boolean; adjust?: unknown }
+// is_negative: Die Datenbank muss ablehnen. adjust: „Anpassen“ statt Ja, dann dieser Text; auf der zweiten Karte sind nur diese Zeilen anders.
+export interface E2eCase extends AgentCase { verify_sql: string; expect: number; is_negative?: boolean; adjust?: { text: string; changes: string[] } }
 export interface LoadedE2eCase { file: string; agent: string; spec: E2eCase }
 
 // Mit Ordner, denn e2e_cases gibt es bei zwei Paketen. Teile (e2e_cases_loan) gehören zur selben Suite.
@@ -40,29 +40,53 @@ export const loadE2eScenarios = (): Scenario[] =>
   [...loadScenarios(), ...readList<Scenario>(join(import.meta.dirname, 'fixtures', 'cases', 'e2e_scenarios.json')).map((s) => resolveDatePlaceholders(s))];
 
 // Schreib-Fälle nennen kein erwartetes Werkzeug, der Fall-Läufer ließe sie ohne Szenario still aus. Es gilt darum das erste des Szenarios.
-export const asCases = (cases: readonly LoadedE2eCase[], scenarios: readonly Scenario[]): LoadedCase[] =>
-  cases.map((c) => ({ ...c, spec: { ...c.spec, expected_tool: pickScenario(c.spec, scenarios)?.calls?.[0]?.tool ?? 'ein Werkzeug' } }));
+export const asCases = (cases: readonly LoadedE2eCase[], scenarios: readonly Scenario[]): LoadedCase[] => cases.map((c) => {
+  const scenario = pickScenario(c.spec, scenarios);
+  return { ...c, spec: { ...c.spec, expected_tool: scenario ? scenario.calls?.map((call) => call.tool).find((tool) => tool.startsWith('tool_')) ?? null : 'ein Werkzeug' } };
+});
+
+// {{result:feld}} in einem Szenario: der jüngste Wert dieses Feldes aus den Werkzeug-Ergebnissen des Laufs. Nummern vergibt erst die Datenbank.
+export const fillResults = (reply: string, request: string): string => reply.replaceAll(/\{\{result:(\w+)\}\}/g, (all, field: string) =>
+  [...request.matchAll(new RegExp(`\\\\"${field}\\\\":\\s*(?:\\\\")?([\\w-]+)`, 'g'))].at(-1)?.[1] ?? all);
 
 const isRefusal = (c: CaseRun['calls'][number]): boolean => typeof c.result === 'object' && c.result !== null && (c.result as { ok?: unknown }).ok === false;
 
 // Fingerabdruck jeder Tabelle, ohne Zeitstempel der letzten Änderung. Nicht dabei: was der Fall-Läufer vor jedem Fall leert (Gedächtnis,
-// Karten), die Mitschrift der Läufe und ihrer Kosten, der Zähler für den Menü-Knopf.
+// Karten, Fragen), die Mitschriften (Läufe und ihre Kosten, gelöschte Buchungen), der Zähler für den Menü-Knopf.
 async function fingerprint(admin: Queryable): Promise<Map<string, string>> {
   const tables = await admin.many<{ name: string }>(`SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables
     WHERE schemaname NOT IN ('pg_catalog', 'information_schema') AND schemaname !~ '^pg_' AND tablename !~ '_chat_memory$'
-      AND (schemaname, tablename) NOT IN (('agent', 'runs'), ('agent', 'run_steps'), ('agent', 'hitl_cards'), ('agent', 'hitl_pending'), ('core', 'llm_usage'), ('core', 'menu_refresh'))`);
+      AND (schemaname, tablename) NOT IN (('agent', 'runs'), ('agent', 'run_steps'), ('agent', 'hitl_cards'), ('agent', 'hitl_pending'), ('agent', 'chat_prompts'),
+        ('core', 'llm_usage'), ('core', 'menu_refresh'), ('finance', 'transaction_audit'))`);
   const rows = await admin.many<{ name: string; hash: string }>(tables.map(({ name }) =>
     `SELECT '${name}' AS name, md5(string_agg(x.r, '' ORDER BY x.r)) AS hash FROM (SELECT (to_jsonb(t) - '{updated_at,status_changed_at,projected_at}'::text[])::text AS r FROM ${name} t) x`).join(' UNION ALL '));
   return new Map(rows.map((r) => [r.name, r.hash]));
 }
 
+// Was agent.fn_clear_e2e_data nach den Fällen der Finanzen stehen lässt, weil dort keine Probe-Marke steht: von Hand genannte Kurse und die
+// Merker gesendeter Hinweise.
+const FINANCE_REST = ['core.notification_state', 'finance.currencies', 'finance.fx_rates', 'finance.market_prices'];
+
 // Ergänzt den Fall-Läufer um den Blick in die Datenbank: nach dem Lauf verify_sql, nach dem Aufräumen der Vergleich mit dem Stand davor.
-export function e2eDeps(base: CaseDeps, admin: Queryable): CaseDeps {
+// adjusting tippt auf jeder Karte „Anpassen“.
+export function e2eDeps(base: CaseDeps, adjusting: CaseDeps, admin: Queryable): CaseDeps {
   let before = new Map<string, string>();
+  let rest: string[] = [];
+  const planned = (spec: AgentCase) => pickScenario(spec, base.scenarios)?.calls ?? [];
+
+  // Welche Zeilen sich zwischen den Karten ändern: genau die genannten, jede steht auf beiden.
+  async function cardChange(first: CaseRun, second: CaseRun, changes: readonly string[]): Promise<string[]> {
+    const [a, b] = [first.cards, second.cards].map((cards) => (cards[0] ?? '').split('\n'));
+    const labels = (await admin.many<{ text: string }>("SELECT text FROM core.ui_texts WHERE lang = 'de' AND key = ANY($1)", [changes])).map((r) => r.text);
+    const label = (line: string): string => labels.find((l) => line.includes(l)) ?? line;
+    const [gone, added] = [a!.filter((l) => !b!.includes(l)).map(label).sort(), b!.filter((l) => !a!.includes(l)).map(label).sort()];
+    const wanted = JSON.stringify(labels.toSorted());
+    return JSON.stringify(gone) === wanted && JSON.stringify(added) === wanted ? [] : [`zweite Karte: weg ${JSON.stringify(gone)}, neu ${JSON.stringify(added)}, erwartet ${wanted}`];
+  }
+
   return {
     ...base,
     async prepare(spec) {
-      if ((spec as E2eCase).adjust !== undefined) throw new Error('adjust spielt dieser Läufer noch nicht');
       // Erst der leere Stand dieses Falls (Absender, Einrichtung), dann die eigentliche Vorbereitung.
       const { setup_sql: _setup, precondition_sql: _precondition, ...bare } = spec;
       await base.prepare(bare);
@@ -70,15 +94,21 @@ export function e2eDeps(base: CaseDeps, admin: Queryable): CaseDeps {
       await base.prepare(spec);
     },
     async execute(agent, spec) {
-      const { verify_sql, expect, is_negative } = spec as E2eCase;
-      const run = await base.execute(agent, spec);
-      const errors: string[] = [];
-      const refused = run.calls.filter(isRefusal);
-      if (is_negative && !refused.length) errors.push('Ablehnung erwartet, keine erhalten');
-      if (!is_negative) errors.push(...refused.map((c) => `${c.tool} lehnte ab: ${JSON.stringify(c.result)}`));
-      const planned = (pickScenario(spec, base.scenarios)?.calls ?? []).map((c) => c.tool).join(', ');
+      rest = agent.startsWith('finance') ? FINANCE_REST : [];
+      const { verify_sql, expect, is_negative, adjust } = spec as E2eCase;
+      const first = adjust ? await adjusting.execute(agent, spec) : null;
+      const run = await base.execute(agent, adjust ? { ...spec, task: adjust.text } : spec);
+      const errors = first ? await cardChange(first, run, adjust!.changes) : [];
+      const plan = planned(adjust ? { ...spec, task: adjust.text } : spec);
+      if (is_negative && !run.calls.some(isRefusal)) errors.push('Ablehnung erwartet, keine erhalten');
+      if (!is_negative) {
+        run.calls.forEach((c, i) => {
+          if (isRefusal(c) !== (plan[i]?.refused ?? false)) errors.push(isRefusal(c) ? `${c.tool} lehnte ab: ${JSON.stringify(c.result)}` : `${c.tool} sollte ablehnen`);
+        });
+      }
+      const wanted = plan.map((c) => c.tool).join(', ');
       const called = run.calls.map((c) => c.tool).join(', ');
-      if (called !== planned) errors.push(`gerufen: ${called || 'nichts'}, geplant: ${planned}`);
+      if (called !== wanted) errors.push(`gerufen: ${called || 'nichts'}, geplant: ${wanted}`);
       const found = Number(Object.values((await admin.one<Record<string, string | number>>(verify_sql.replace(/;\s*$/, ''))) ?? {})[0]);
       if (found !== expect) errors.push(`verify_sql: erwartet ${expect}, gefunden ${found}`);
       if (errors.length) throw new Error([...judge(spec, run), ...errors].join(' | '));
@@ -87,7 +117,7 @@ export function e2eDeps(base: CaseDeps, admin: Queryable): CaseDeps {
     async cleanup(spec) {
       await base.cleanup(spec);
       const after = await fingerprint(admin);
-      const left = [...new Set([...before.keys(), ...after.keys()])].filter((name) => before.get(name) !== after.get(name));
+      const left = [...new Set([...before.keys(), ...after.keys()])].filter((name) => before.get(name) !== after.get(name) && !rest.includes(name));
       if (left.length) throw new Error(`nicht wie vorher: ${left.join(', ')}`);
     },
   };

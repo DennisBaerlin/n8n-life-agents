@@ -1,6 +1,6 @@
 // Export-Datei einer Bank als Raster aus Text-Zellen. Zwilling von packages/finance/build/workflows/bank_export_table.ps1. Was die Spalten
 // bedeuten, weiß nur die Datenbank; die Kopfzeile bleibt darum stehen.
-import type { ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
+import type { JsonObject, ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
 import { readTableFile } from '../../../core/kern/lib/telegram_files.ts';
 
 const MAX_ROWS = 20_000;
@@ -35,9 +35,17 @@ function cells(text: string): string[][] {
 export async function readBankTable(ctx: ReadContext, fileId: string): Promise<{ ok: true; rows: string[][] } | ToolRefusal> {
   const file = await readTableFile(ctx, fileId);
   if (!file.ok) return file;
-  if (!file.text.trim()) return refuse('not_an_export', 'This file is not a bank export (it is a photo or PDF). A printed bank statement goes to tool_reconcile_bank_statement.');
-  const rows = cells(file.text);
-  if (rows.length < 2 || !rows.some((r) => r.length >= 2)) return refuse('export_invalid', 'The file has no readable table (header row missing).');
+  const rows = 'rows' in file ? file.rows : file.text.trim() ? cells(file.text) : null;
+  if (!rows) return refuse('not_an_export', 'This file is not a bank export (it is a photo or PDF). A printed bank statement goes to tool_reconcile_bank_statement.');
+  if (!('rows' in file) && (rows.length < 2 || !rows.some((r) => r.length >= 2))) return refuse('export_invalid', 'The file has no readable table (header row missing).');
   if (rows.length > MAX_ROWS) return refuse('export_invalid', `The export is too long (more than ${MAX_ROWS} rows) - ask the user to export a shorter period (this year).`);
   return { ok: true, rows };
+}
+
+// Bank, Konto und Zeitraum einer Datei, nie eine Zeile. Fürs Werkzeug get_bank_export_facts und für agent.finance, der es vor dem Modell braucht.
+export async function bankExportFacts(ctx: ReadContext, fileId: string): Promise<JsonObject> {
+  const table = await readBankTable(ctx, fileId);
+  if (!table.ok) return table;
+  const facts = await ctx.db.as('finance_ro').fn('finance.fn_bank_export_facts', { table: { rows: table.rows } });
+  return { ok: facts.ok === true, recognised: facts.recognised === true, facts };
 }

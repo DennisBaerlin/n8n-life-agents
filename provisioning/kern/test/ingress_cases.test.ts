@@ -11,15 +11,6 @@ const SHARDS = 5;
 
 // Fälle, denen im Kern noch etwas fehlt. Sie laufen mit und zählen als ungeprüft; wird einer grün, ist der Test rot und die Zeile muss weg.
 const UNCHECKED: Record<string, string[]> = {
-  'Welle L: finance oder finance_advisor fehlt im Kern': [
-    'ri01', 'ri02', 'ri02b', 'ri117', 'ri13', 'ri07-resume', 'ri13f', 'ri14', 'ri15', 'ri129', 'ri130', 'ri46', 'ri47', 'ri48', 'ri62',
-    'ri66', 'ri67', 'ri73', 'ri76', 'ri77', 'ri78', 'ri79', 'ri91', 'ri100', 'ri101', 'ri102', 'ri110', 'ri111', 'ri112', 'ri113', 'ri114',
-    'ri118', 'ri119', 'ri120', 'ri123', 'ri124', 'ri172', 'ri173', 'ri-ask-short', 'ri196', 'ri197', 'ri198', 'ri126', 'ri137', 'ri139',
-    'ri140', 'ri141', 'ri142', 'ri143', 'ri144', 'ri145', 'ri146', 'ri147', 'ri149', 'ri150', 'ri151', 'ri152', 'ri154', 'ri153', 'ri155',
-    'ri157', 'ri164', 'ri166', 'ri167', 'ri169', 'ri171', 'ri168', 'ri159', 'ri163', 'ri158', 'ri162', 'ri192', 'ri193', 'ri195', 'ri199',
-    'ri07-ask',
-  ],
-  'Welle L: finance fehlt im Kern, Listen kommen noch ohne Bild': ['ribk1', 'ribk2', 'ribk3', 'ribk4', 'ribk5', 'ribk8', 'ribk9'],
   'Welle M: llm_probe fehlt': ['ri115', 'ri116'],
   'ein Befehl trennt das Bündel (agent.fn_claim_update); heute bleibt es zusammen': ['ri49'],
   'die Karte des Falls ist leer; der Kern sendet nichts Leeres': ['ri136'],

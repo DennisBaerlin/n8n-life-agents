@@ -92,8 +92,8 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
     for (const stage of stages(tier, member, outcome)) seen.add(exit(tool, tier, stage, outcome));
   };
 
-  // Der Fall-Läufer lehnt jede Karte ab, die Schreib-Probe bestätigt jede und spielt adjust noch nicht. Ohne Szenario läuft ein Fall nicht.
-  const played = (spec: E2eCase): Scenario | undefined => (spec.adjust === undefined ? pickScenario(spec, src.e2eScenarios) : undefined);
+  // Der Fall-Läufer lehnt jede Karte ab, die Schreib-Probe bestätigt jede, bei adjust die zweite. Ohne Szenario läuft ein Fall nicht.
+  const played = (spec: E2eCase): Scenario | undefined => pickScenario({ ...spec, task: spec.adjust?.text ?? spec.task }, src.e2eScenarios);
   for (const { agent, spec } of src.cases) if (spec.expected_tool && pickScenario(spec, src.scenarios)) count(agent, spec, spec.expected_tool, 'declined');
   for (const { agent, spec } of src.e2e) for (const call of played(spec)?.calls ?? []) count(agent, spec, call.tool, spec.is_negative ? null : 'approved');
   // Fälle mit harness statt workflow prüfen einen Baustein, nicht den Zeitplan.
@@ -173,7 +173,7 @@ test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
     ['zweistufig bestätigt', { e2e: [written('Los', { chat_id: MEMBER })], e2eScenarios: [calling('los', 'tool_change')] }, ['demo:change', change('co', 'approved'), change('member', 'approved')]],
     ['zweistufig, ein Test-Chat fragt: zählt als Owner', { e2e: [written('Los')], e2eScenarios: [calling('los', 'tool_change')] }, ['demo:change', change('owner', 'approved')]],
     ['anderer Name beim Modell', { cases: [routed('tool_my_facts')] }, ['core:facts', 'core:facts declined']],
-    ['Anpassen', { e2e: [written('Los', { adjust: {} })], e2eScenarios: [calling('los', 'tool_add')] }, []],
+    ['Anpassen: es zählt die zweite Karte', { e2e: [written('Los', { adjust: { text: 'Lieber morgen', changes: [] } })], e2eScenarios: [calling('los', 'tool_look'), calling('lieber', 'tool_add')] }, ['demo:add', 'demo:add approved']],
     ['ohne Szenario', { cases: [routed('tool_look')], scenarios: [], e2e: [written('Los')] }, []],
     ['in Quarantäne', { cases: [routed('tool_look', { quarantined: true })] }, []],
     ['Zeitplan in Quarantäne', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily', quarantined: true } }] }, []],

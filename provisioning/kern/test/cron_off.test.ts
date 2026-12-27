@@ -80,11 +80,15 @@ test('Gegenprobe: derselbe Ablauf mit einem Eintrag führt genau diesen aus', as
 
 test('Jeder Zeitplan nimmt Uhrzeit und Schalter seines gebauten Ablaufs', async () => {
   const { crons } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
-  assert.ok(crons.size > 0);
+  // In n8n der zweite Auslöser von refresh_fx_rates und refresh_market_prices, hier ein eigener Zeitplan. Er fragt deren Schalter selbst.
+  assert.deepEqual([crons.get('finance.refresh_catchup')!.def.scheduleKey, crons.get('finance.refresh_catchup')!.def.enableKey], ['refresh_catchup', null]);
   for (const { key, package: pkg, name, def } of crons.values()) {
+    if (key === 'finance.refresh_catchup') continue;
     const built = JSON.stringify(builtNodes(pkg, `cron_${name}`));
+    // Läuft der Ablauf bei einem von zwei Schaltern (Owner, Mitglieder), fragt der Zeitplan beide selbst.
+    const switches = [...new Set([...built.matchAll(/'cron_enable','(\w+)'/g)].map((m) => m[1]!))];
     // Nur der erste Auslöser: Ein zweiter holt in n8n Verpasstes nach.
-    assert.deepEqual([/__CFG_SCHEDULE_(\w+?)__/.exec(built)?.[1]?.toLowerCase(), /'cron_enable','(\w+)'/.exec(built)?.[1] ?? null], [def.scheduleKey, def.enableKey], key);
+    assert.deepEqual([/__CFG_SCHEDULE_(\w+?)__/.exec(built)?.[1]?.toLowerCase(), switches.length === 1 ? switches[0] : null], [def.scheduleKey, def.enableKey], key);
   }
 });
 

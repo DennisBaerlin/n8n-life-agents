@@ -1,6 +1,6 @@
-// Kein Agent bindet es: agent.finance ruft es vor dem Modell auf und hängt das Ergebnis an den System-Prompt. Darum nie eine Zeile der Datei.
+// Kein Agent bindet es: agent.finance liest dasselbe vor dem Modell und hängt das Ergebnis an den System-Prompt. Darum nie eine Zeile der Datei.
 import { defineReadTool } from '../../../../provisioning/kern/src/types.ts';
-import { readBankTable } from '../lib/bank_table.ts';
+import { bankExportFacts } from '../lib/bank_table.ts';
 
 export default defineReadTool({
   role: 'finance_ro',
@@ -8,10 +8,5 @@ export default defineReadTool({
   fields: {
     file_id: { type: 'string', required: true, description: 'The file_id from the attachment marker, verbatim' },
   },
-  async run({ file_id }, ctx) {
-    const table = await readBankTable(ctx, file_id);
-    if (!table.ok) return table;
-    const facts = await ctx.db.as('finance_ro').fn('finance.fn_bank_export_facts', { table: { rows: table.rows } });
-    return { ok: facts.ok === true, recognised: facts.recognised === true, facts };
-  },
+  run: ({ file_id }, ctx) => bankExportFacts(ctx, file_id),
 });

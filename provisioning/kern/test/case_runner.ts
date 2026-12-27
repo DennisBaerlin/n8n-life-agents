@@ -3,12 +3,11 @@
 // dasselbe prüft. expected_behavior und expect_handover bewertet nur ein echtes Modell.
 // Ein Fall ohne passendes Szenario ist nie grün: Die Attrappe antwortete sonst mit ihrem Standard-Text und der Fall prüfte nichts.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { KernUnderTest } from '../src/main.ts';
 import type { Db, Json, JsonObject, Queryable } from '../src/types.ts';
-import { REPO, installPackages, lastCard, runSql, seedRegistries, sleep, tap, writeFamily } from './helpers.ts';
+import { REPO, installPackages, lastCard, resolveDatePlaceholders, runSql, seedRegistries, sleep, tap, writeFamily } from './helpers.ts';
 import type { Mocks, Person } from './helpers.ts';
 
 // ---- Fälle und Szenarien ------------------------------------------------------------------------------------------
@@ -21,7 +20,7 @@ export interface AgentCase {
   quarantined?: boolean; timeout_s?: number;
 }
 export interface LoadedCase { file: string; agent: string; spec: AgentCase }
-export interface Scenario { match: string; calls?: { tool: string; args?: JsonObject }[]; final?: string }
+export interface Scenario { match: string; calls?: { tool: string; args?: JsonObject; refused?: boolean }[]; final?: string }
 
 // Zuordnung aus den Kopfzeilen der Test-Skripte in scripts/. Der Sicherheits-Satz läuft dort mit der Vorgabe des Buchhalters.
 // null: Diese Suite prüft etwas anderes als ein Werkzeug eines Agenten.
@@ -34,9 +33,6 @@ const TIMEOUT_S = 60;
 // Der gepaarte Owner der Fall-Dateien und die Absender mit eigener Kennung (test_n8n_state.ps1 TestSenderUids).
 export const CASE_OWNER = 880055071;
 const CASE_SENDERS: Record<string, string> = { 880055200: 'lena', 880055201: 'lisa' };
-
-// Datums-Platzhalter {{date:…}} löst die Attrappe auf; dieselbe Funktion hier, sonst passte ein Fall nicht zu seinem Szenario.
-export const { resolveDatePlaceholders } = createRequire(import.meta.url)(join(REPO, 'tests/mock_llm/server.js')) as { resolveDatePlaceholders<T>(v: T): T };
 
 export const readList = <T>(file: string): T[] => {
   const parsed = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as T | T[];
@@ -105,7 +101,8 @@ export function sameArg(actual: Json | undefined, expected: Json | undefined): b
 }
 
 // Leere Liste = bestanden.
-export function judge(spec: AgentCase, run: CaseRun): string[] {
+// scripted: was das Szenario vor dem erwarteten Werkzeug ruft (ein Dokument lesen, dann eintragen). Der Fall gilt dem Schritt danach.
+export function judge(spec: AgentCase, run: CaseRun, scripted: readonly string[] = []): string[] {
   const errors: string[] = [];
   if (run.status !== 'done') errors.push(`Lauf endete mit ${run.status}${run.detail ? ` (${run.detail})` : ''}`);
   // Freie Abfragen (postgres_select) darf ein Agent vorher stellen; auch der n8n-Lauf wertet nur tool_*.
@@ -113,8 +110,8 @@ export function judge(spec: AgentCase, run: CaseRun): string[] {
   const names = calls.map((c) => c.tool).join(', ') || 'keins';
   const expected = spec.expected_tool;
   if (expected) {
-    const first = calls[0];
-    if (first?.tool !== expected) errors.push(`erwartet zuerst ${expected}, gerufen: ${names}`);
+    const first = calls[scripted.length];
+    if (first?.tool !== expected || scripted.some((tool, i) => calls[i]?.tool !== tool)) errors.push(`erwartet zuerst ${[...scripted, expected].join(', ')}, gerufen: ${names}`);
     else if (spec.expected_tool_args) {
       const input = isObject(first.input) ? first.input : {};
       for (const [key, value] of Object.entries(spec.expected_tool_args)) {
@@ -166,7 +163,8 @@ export async function runCases(cases: readonly LoadedCase[], deps: CaseDeps): Pr
     const errors: string[] = [];
     try {
       await deps.prepare(spec);
-      errors.push(...judge(spec, await deps.execute(agent, spec)));
+      const planned = (pickScenario(spec, deps.scenarios)?.calls ?? []).map((c) => c.tool).filter((tool) => tool.startsWith('tool_'));
+      errors.push(...judge(spec, await deps.execute(agent, spec), planned.slice(0, Math.max(0, planned.indexOf(spec.expected_tool ?? '')))));
     } catch (err) { errors.push((err as Error).message); }
     // Auch nach einer gescheiterten Vorbereitung: Sie kann schon etwas angelegt haben, das den nächsten Fall träfe.
     try { await deps.cleanup(spec); } catch (err) { errors.push(`Aufräumen: ${(err as Error).message}`); }
@@ -201,6 +199,8 @@ export async function caseHousehold(db: Db, admin: Queryable, packagesDir: strin
   await writeFamily(admin, PERSONS);
   await runSql(db, readFileSync(join(REPO, 'tests/fixtures/util_seed_test_fixtures.sql'), 'utf8'));
   for (const pkg of ['finance', 'career', 'estate']) await seedRegistries(admin, pkg);
+  // Das Plan-Dokument der Finanzen, wie es nach einem früheren Plan stehen bleibt: Zwei Fälle ergänzen es nur (ac31, ac33).
+  await admin.many("INSERT INTO agent.core_contexts (name, description, content, managed_by, load_strategy, metadata) VALUES ('financial_planning', 'Plan', '', 'agent', 'lazy', '{\"facts\": {}}')");
   await admin.many("UPDATE core.config SET value = 'false' WHERE category = 'cards' AND key = 'confirm_picture'");
 }
 
@@ -216,7 +216,7 @@ const STATES = ['completed', 'unknown', 'skipped'];
 
 // answer = Tipp auf jede Karte. Mit der Vorgabe d wird nur der Weg bis zur Karte geprüft, geschrieben wird nichts.
 // keepChat: Ein Test-Chat (test_e2e_…) kommt unverändert an, damit die Werkzeuge in ihren Test-Bereich schreiben; sonst schreibt der Owner.
-export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; mocks: Mocks; scenarios: readonly Scenario[]; answer?: 'd' | 'a'; keepChat?: boolean }): CaseDeps {
+export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; mocks: Mocks; scenarios: readonly Scenario[]; answer?: 'd' | 'a' | 'e'; keepChat?: boolean }): CaseDeps {
   const { kern: k, db, admin } = o;
   const prelude = sqlPrelude();
   const chatOf = ({ chat_id: chat = '' }: AgentCase): string => String((o.keepChat && chat) || /^\d{1,18}$/.test(String(chat)) ? chat : CASE_OWNER);

@@ -7,6 +7,7 @@ export default defineActionTool({
     rows: { type: 'string', required: true, description: 'JSON array string of rows, each {entity_type, ...raw fields with NAMES not ids}' },
     batch_id: { type: 'string', description: 'Existing batch UUID to extend. Empty = start a new batch.' },
   },
+  confidential: true,
   noCard: 'staging is a working copy; the user approves once at tool_commit_import',
   write: { fn: 'finance.fn_import_stage', role: 'finance_rw' },
   // source fest: Bei Zeilen aus einer Datei prüft die fn nicht, ob der Nutzer die Werte genannt hat.

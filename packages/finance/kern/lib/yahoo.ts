@@ -51,6 +51,10 @@ export interface YahooQuery extends Partial<PriceRef> {
   // Ticker aus der Websuche, mit Komma getrennt, statt der Suche nach der ISIN.
   try_symbols?: string;
 }
+async function searchIsin(ctx: Reach, isin: string): Promise<string[]> {
+  const found = (await load(ctx, `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(isin)}&quotesCount=8&newsCount=0`, 3_000))?.quotes;
+  return (Array.isArray(found) ? found as (Raw | null)[] : []).map((x) => x?.symbol as string).filter(Boolean);
+}
 const upper = (v: string | null | undefined): string => (v ?? '').trim().toUpperCase();
 
 export async function resolveYahooSymbol(ctx: Reach, q: YahooQuery) {
@@ -93,8 +97,7 @@ export async function resolveYahooSymbol(ctx: Reach, q: YahooQuery) {
   const tries = [...new Set((q.try_symbols ?? '').split(',').map(upper).filter(Boolean))];
   let symbols = tries;
   if (!tries.length) {
-    const found = (await load(ctx, `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(isin)}&quotesCount=8&newsCount=0`, 3_000))?.quotes;
-    symbols = (Array.isArray(found) ? found as (Raw | null)[] : []).map((x) => x?.symbol as string).filter(Boolean);
+    symbols = await searchIsin(ctx, isin);
   }
   const candidates: Listing[] = [];
   for (const symbol of symbols.slice(0, 6)) {
@@ -108,4 +111,23 @@ export async function resolveYahooSymbol(ctx: Reach, q: YahooQuery) {
   const plausible = isPlausible(best);
   // Ein Ticker aus der Websuche hängt nicht an der ISIN: In fremder Währung könnte er ein anderes Papier sein.
   return result(best, { plausible, verified: plausible && matching.length > 0, foreign_listing: !tries.length && matching.length === 0, candidates: candidates.slice(0, 4) });
+}
+
+// Schlusskurs am Tag selbst oder am letzten Handelstag der Woche davor, als Vorschlag für den Einstand (Abspaltung, Einbuchung). Nur eine
+// Notierung in der gewünschten Währung: Ohne alten Wechselkurs wäre jede andere keine Schätzung. null = nachfragen.
+export async function fetchHistoricPrice(ctx: Reach, q: { isin: string; date: string; currency: string }): Promise<number | null> {
+  const isin = upper(q.isin);
+  const day = q.date.slice(0, 10);
+  const end = Date.parse(`${day}T00:00:00Z`) / 1000 + 86_400;
+  if (!/^[A-Z0-9]{8,14}$/.test(isin) || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(end)) return null;
+  for (const symbol of (await searchIsin(ctx, isin)).slice(0, 6)) {
+    const chart = (await load(ctx, `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?period1=${end - 7 * 86_400}&period2=${end}&interval=1d`, 3_000))?.chart?.result?.[0] as Raw | undefined;
+    const currency = chart?.meta?.currency as string;
+    const minor = MINOR[currency];
+    if ((minor ?? currency) !== upper(q.currency)) continue;
+    const close = (chart?.indicators?.quote?.[0]?.close ?? []) as unknown[];
+    const last = close.findLastIndex((price, i) => chart!.timestamp?.[i] < end && Number(price) > 0);
+    if (last >= 0) return Number(close[last]) / (minor ? 100 : 1);
+  }
+  return null;
 }

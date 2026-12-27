@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { CASE_OWNER, caseHousehold, formatReport, kernDeps, runCases } from './case_runner.ts';
-import { asCases, e2eDeps, loadE2eCases, loadE2eScenarios } from './e2e_runner.ts';
+import { asCases, e2eDeps, fillResults, loadE2eCases, loadE2eScenarios } from './e2e_runner.ts';
 import type { E2eCase } from './e2e_runner.ts';
 import { REPO, freshDb, kern, mocks } from './helpers.ts';
+import { startRecorder } from './recorder.ts';
 import type { JsonObject } from '../src/types.ts';
 
 const PACKAGES = join(REPO, 'packages');
@@ -24,9 +25,12 @@ before(async () => {
   await admin.many("UPDATE core.config SET value = 'muster_test_bot' WHERE category = 'telegram' AND key = 'bot_username'");
   await admin.many("INSERT INTO core.monitor_acquisition_methods (method, acquire_fn, validate_fn, package) VALUES ('fx_rate', 'finance.fn_monitor_acquire_fx_rate', 'finance.fn_monitor_validate_fx_rate', 'finance') ON CONFLICT DO NOTHING");
   await admin.many("INSERT INTO core.protected_contexts (context_name, package) VALUES ('career_profile', 'career'), ('career_preferences', 'career') ON CONFLICT DO NOTHING");
-  const k = await kern({ db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, mocks: m });
+  const model = await startRecorder(m.modelUrl, fillResults);
+  stop.push(() => model.stop());
+  const k = await kern({ db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, mocks: { ...m, modelUrl: model.url } });
   stop.unshift(() => k.stop({ waitMs: 0 }));
-  play = (specs, answer = 'a') => runCases(asCases(specs, scenarios), e2eDeps(kernDeps({ kern: k, db, admin, mocks: m, scenarios, answer, keepChat: true }), admin));
+  const deps = (answer: 'd' | 'a' | 'e') => kernDeps({ kern: k, db, admin, mocks: m, scenarios, answer, keepChat: true });
+  play = (specs, answer = 'a') => runCases(asCases(specs, scenarios), e2eDeps(deps(answer), deps('e'), admin));
 });
 after(async () => { for (const end of stop) await end(); stop = []; });
 
@@ -34,9 +38,7 @@ test('Jeder Schreib-Fall der geladenen Agenten schreibt nach dem Ja und hinterlÃ
   const report = await play(cases);
   t.diagnostic(formatReport(report));
   assert.ok(report.ok, formatReport(report));
-  const count = (agent: string): number => cases.filter((c) => c.agent === agent).length;
-  assert.deepEqual([report.passed.length, report.skipped.agent_not_loaded.length, report.skipped.no_scenario, report.skipped.no_task],
-    [count('career_advisor') + count('guide') + count('monitor') + count('estate_advisor'), count('finance') + count('finance_advisor'), [], []]);
+  assert.deepEqual([report.passed.length, report.skipped], [cases.length, { no_task: [], agent_not_loaded: [], no_scenario: [] }]);
 });
 
 test('Rot aus dem richtigen Grund', async () => {

@@ -1,8 +1,9 @@
 // Stammdaten einer Depot-Position ändern, dazu Kurs und Wechselkurs von Hand. Zwilling von packages/finance/build/workflows/tools/set_holding.ps1.
 import { DATE_HINT } from '../../../core/kern/lib/date_hint.ts';
-import { defineWriteTool, KernError, withCard, type Json, type JsonObject } from '../../../../provisioning/kern/src/types.ts';
+import { defineWriteTool, withCard, type Json, type JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, lines, text, tpl } from '../lib/card_lines.ts';
-import { refreshMarketPrices } from '../lib/market_prices.ts';
+import { change } from '../lib/change_lines.ts';
+import { priceStatusAfter } from '../lib/market_prices.ts';
 import { findHolding } from '../lib/resolve.ts';
 import { priceRef, resolveYahooSymbol } from '../lib/yahoo.ts';
 
@@ -52,7 +53,7 @@ export default defineWriteTool({
   },
   card(p, preview, { h, quote }) {
     const manual = { price: preview.price_manual as JsonObject | undefined, fx: preview.fx_manual as JsonObject | undefined };
-    const changed = (label: string, from: Json, to: string | undefined) => !!to && tpl(label, 'finance.tpl.change', { from, to });
+    const changed = (label: string, from: Json, to: string | undefined) => !!to && change(label, from, to);
     return {
       title: 'finance.hitl.set_holding', card_kind: 'change',
       lines: lines(
@@ -76,16 +77,5 @@ export default defineWriteTool({
     };
   },
   result: (r) => ({ holding_id: r.holding_id }),
-  // Die Änderung ist gespeichert: Weder ein Abruf noch das Speichern der Kurse darf sie als Fehler melden. Ob jetzt ein Kurs da ist, sagt der Status.
-  async after(p, r, ctx) {
-    if (p.refresh_prices) {
-      try { await refreshMarketPrices(ctx); } catch (err) {
-        ctx.log('tool_error', { run_id: ctx.runId, tool: 'finance:set_holding', code: err instanceof KernError ? err.code : 'internal_error' });
-      }
-    }
-    const row = await ctx.db.as('finance_rw').one<{ st: JsonObject }>(
-      `SELECT jsonb_build_object('status', s.status, 'price', s.price, 'price_currency', s.price_currency, 'price_as_of', s.price_as_of, 'feed_symbol', s.feed_symbol) AS st
-         FROM finance.fn_holding_price_status(ARRAY[$1::int]) s`, [r.holding_id]);
-    return { price_status: row?.st ?? {} };
-  },
+  after: (p, r, ctx) => priceStatusAfter(ctx, 'set_holding', r.holding_id, p.refresh_prices),
 });

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { caseHousehold, formatReport, hasScenario, judge, kernDeps, loadCases, loadScenarios, runCases, sameArg, CASE_OWNER } from './case_runner.ts';
 import type { AgentCase, CaseDeps, CaseRun, LoadedCase } from './case_runner.ts';
+import { loadE2eScenarios } from './e2e_runner.ts';
 import { FIXTURE_PACKAGES, REPO, freshDb, kern, mocks } from './helpers.ts';
 import type { JsonObject } from '../src/types.ts';
 
@@ -42,6 +43,9 @@ test('nur das erste Werkzeug zählt', () => {
   const calls = [{ tool: 'tool_b', input: {} }, { tool: 'tool_a', input: {} }];
   assert.match(judge({ id: 'c', expected_tool: 'tool_a' }, { status: 'done', calls, cards: [] }).join(), /zuerst tool_a, gerufen: tool_b, tool_a/);
   assert.deepEqual(judge({ id: 'c', expected_tool: 'tool_a' }, { status: 'done', calls: [{ tool: 'postgres_select', input: {} }, calls[1]!], cards: [] }), []);
+  // Nur was das Szenario selbst davor ruft, darf davor stehen.
+  assert.deepEqual(judge({ id: 'c', expected_tool: 'tool_a' }, { status: 'done', calls, cards: [] }, ['tool_b']), []);
+  assert.match(judge({ id: 'c', expected_tool: 'tool_a' }, { status: 'done', calls: calls.toReversed(), cards: [] }, ['tool_b']).join(), /zuerst tool_b, tool_a, gerufen: tool_a, tool_b/);
 });
 
 test('fehlendes Szenario: nie grün, der Lauf ist rot', async () => {
@@ -106,14 +110,16 @@ test('Muster-Paket: grüne Fälle grün, rote Fälle rot aus dem richtigen Grund
 
 test('Fall-Dateien des Repos gegen die geladenen Agenten', async (t) => {
   const packagesDir = join(REPO, 'packages');
-  const m = await mocks();
+  // Mit den eigenen Szenarien: Das der Ruerup-Rente (tc25) nennt im Repo die geprüften Werte nicht.
+  const scenarios = loadE2eScenarios();
+  const m = await mocks(scenarios as unknown as JsonObject[]);
   t.after(() => m.stop());
   const { db, admin, drop } = await freshDb();
   t.after(drop);
   await caseHousehold(db, admin, packagesDir);
   const k = await kern({ db, packagesDir, ownerChatId: CASE_OWNER, mocks: m });
   try {
-    const report = await runCases(loadCases(), kernDeps({ kern: k, db, admin, mocks: m, scenarios: loadScenarios() }));
+    const report = await runCases(loadCases(), kernDeps({ kern: k, db, admin, mocks: m, scenarios }));
     t.diagnostic(`${k.registry.agents.size} Agenten geladen. ${formatReport(report)}`);
     assert.ok(report.ok, formatReport(report));
   } finally { await k.stop({ waitMs: 0 }); }

@@ -145,6 +145,9 @@ test('import_stage_rows und update_staging_row: nur Werte aus der Nachricht, „
     { batch_id, row_no: '1', payload_merge: '{"opening_balance":' }, { batch_id, row_no: '1', payload_merge: '{"opening_balance":"77"}' }]) await b.sameRefusal('update_staging_row', input, 'Update failed');
   assert.deepEqual(await rows(), before);
   assert.deepEqual([b.alerts, b.sent], [[], []]);
+  // Der Stapel kann Zeilen aus einem Dokument tragen: Kein Schritt hält mehr als den Ausgang.
+  assert.deepEqual(await b.admin.many(`SELECT DISTINCT name, k FROM agent.run_steps, jsonb_object_keys(content) k WHERE kind = 'write_finished' AND k NOT IN ('ok', 'code')
+    AND name IN ('finance:import_stage_rows', 'finance:update_staging_row')`), []);
 });
 
 // ---- Einrichtung --------------------------------------------------------------------------------------------------

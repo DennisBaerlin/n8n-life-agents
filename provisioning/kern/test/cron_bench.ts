@@ -7,6 +7,7 @@ import { collectLog, kern, OWNER, REPO } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { builtNodes, evaluate, nodeOf, nodeView } from './tool_bench.ts';
 import type { Items, Node } from './tool_bench.ts';
+import type { Recorder } from './recorder.ts';
 
 // Ein Code-Knoten mit vorgegebenen Eingaben: input = Ausgabe des Knotens davor, items = Ausgaben der Knoten, die er beim Namen liest.
 export function runCode(nodes: Node[], name: string, input: JsonObject[], items: Items = {}): JsonObject[] {
@@ -30,7 +31,8 @@ export function shippedSend(pkg: PackageName, workflow: string, node: string, it
   };
 }
 
-export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks, o: { secrets?: Record<string, string>; http?: HttpClient } = {}) {
+// painter: startRecorder() ohne Adresse spielt den Bild-Maler; ohne die Angabe malt niemand, und jede Nachricht kommt als Text.
+export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks, { painter, ...o }: { secrets?: Record<string, string>; http?: HttpClient; painter?: Recorder } = {}) {
   const setConfig = (category: string, key: string, value: string) => admin.many('UPDATE core.config SET value = $3 WHERE category = $1 AND key = $2', [category, key, value]);
   // person: Stelle in der Familie von household().
   const setLang = (person: number, lang: string) => admin.many(
@@ -44,11 +46,11 @@ export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks,
       await setLang(0, 'de');
       await m.scenarios([]);
     },
-    // key = Paket und Dateiname. sent = jede Nachricht dieses Laufs, auch Alarme.
+    // key = Paket und Dateiname. sent = jede Nachricht dieses Laufs, auch Alarme; bei einem Bild ist text seine Unterschrift. painted = Aufträge an den Maler.
     async run(key: `${PackageName}.${string}`) {
-      const [messages, models] = [m.tgCalls().length, m.modelCalls().length];
+      const [messages, models, pictures] = [m.tgCalls().length, m.modelCalls().length, painter?.calls.length ?? 0];
       const { log, rows } = collectLog();
-      const k = await kern({ ...o, db, packagesDir: join(REPO, 'packages'), agents: [], crons: [key], mocks: m, log });
+      const k = await kern({ ...o, ...(painter ? { cardUrl: painter.url } : {}), db, packagesDir: join(REPO, 'packages'), agents: [], crons: [key], mocks: m, log });
       try {
         const cron = k.registry.crons.get(key) ?? assert.fail(`${key} nicht geladen: ${JSON.stringify(k.registry.problems)}`);
         await admin.many("UPDATE core.config SET value = '* * * * *' WHERE package = $1 AND category = 'schedule' AND key = $2", [cron.package, cron.def.scheduleKey]);
@@ -59,10 +61,10 @@ export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks,
       const sent = m.tgCalls().slice(messages).map(({ method, body }) => {
         const raw = body.reply_markup;
         const markup = (typeof raw === 'string' ? JSON.parse(raw) : raw ?? {}) as { inline_keyboard?: { text: string; callback_data: string }[][] };
-        return { method, chat: String(body.chat_id), text: String(body.text), ...(body.disable_notification ? { silent: true } : {}),
+        return { method, chat: String(body.chat_id), text: String(body.text ?? body.caption), ...(body.disable_notification ? { silent: true } : {}),
           buttons: (markup.inline_keyboard ?? []).map((row) => row.map((x) => [x.text, x.callback_data])) };
       });
-      return { sent, rows, prompts: m.modelCalls().slice(models), code: rows.find((r) => r.event === 'schedule_error')?.fields.code, ran: rows.some((r) => r.event === 'schedule_run') };
+      return { sent, painted: (painter?.calls ?? []).slice(pictures).map((c) => c.body), rows, prompts: m.modelCalls().slice(models), code: rows.find((r) => r.event === 'schedule_error')?.fields.code, ran: rows.some((r) => r.event === 'schedule_run') };
     },
     latches: async (source: string): Promise<string[]> =>
       (await admin.many<{ key: string }>("SELECT key FROM core.notification_state WHERE source = $1 AND state = 'fired' ORDER BY key", [source])).map((r) => r.key),

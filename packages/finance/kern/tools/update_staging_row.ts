@@ -9,6 +9,7 @@ export default defineActionTool({
     payload_merge: { type: 'string', description: 'JSON object string of keys to merge, e.g. {"opening_balance": 5230}. JSON null removes a key.' },
     delete_row: { type: 'string', description: 'true to remove the row entirely' },
   },
+  confidential: true,
   noCard: 'staging is a working copy; the user approves once at tool_commit_import',
   write: { fn: 'finance.fn_import_update_row', role: 'finance_rw' },
   params: (i, ctx) => ({ batch_id: i.batch_id, row_no: i.row_no, payload_merge: parseJson(i.payload_merge), delete_row: i.delete_row === 'true', user_message: ctx.task, chat_id: ctx.chatId }),

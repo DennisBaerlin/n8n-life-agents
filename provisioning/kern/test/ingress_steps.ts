@@ -161,7 +161,7 @@ const NODES: Record<string, Probe> = {
   'agent.sub_dispatch_agent > Household only': (o) => refused(o.runs, 'household_only'),
   'agent.sub_dispatch_agent > Run agent': (o) => thought(o.runs.filter((r) => r.name !== 'orchestrator')),
   'agent.tool_send_handoff_overview > Send overview': (o) => tool(o, 'tool_send_handoff_overview').map((s) => JSON.stringify(s.content)),
-  'agent.tool_send_handoff_overview > Mark overview': (o) => tool(o, 'tool_send_handoff_overview').filter((s) => (s.content?.result as { ok?: boolean } | null)?.ok === true).map((s) => JSON.stringify(s.content)),
+  'agent.tool_send_handoff_overview > Mark overview': (o) => tool(o, 'tool_send_handoff_overview').filter((s) => (s.content?.result as { sent?: boolean } | null)?.sent === true).map((s) => JSON.stringify(s.content)),
   'agent.tool_show_list > Send list': (o) => (tool(o, 'tool_show_list').length ? sent(o.calls).map(words) : []),
   'agent.tool_show_list > Send photo': (o) => (tool(o, 'tool_show_list').length ? sent(o.calls, 'sendPhoto').map(words) : []),
   'agent.tool_show_list > Send photo again': (o) => (tool(o, 'tool_show_list').length ? sent(o.calls, 'sendPhoto').slice(1).map(words) : []),

@@ -1,5 +1,5 @@
-// Tabellen-Dateien der Banken: lesen, vorab erkennen, Daueraufträge vorschlagen. Maßstab sind die Knoten der gebauten n8n-Abläufe. Gewollt
-// anders: Eine lesbare Excel-Mappe lehnt der Kern ab, bis er einen Leser dafür hat.
+// Tabellen-Dateien der Banken: lesen, vorab erkennen, Daueraufträge vorschlagen. Maßstab sind die Knoten der gebauten n8n-Abläufe.
+// Eine lesbare Excel-Mappe prüft xlsx.test.ts.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { readBankTable } from '../../../packages/finance/kern/lib/bank_table.ts';
@@ -31,6 +31,7 @@ async function shipped(bytes: Buffer, ext: string, mime: string | null): Promise
   const run = async (code: typeof toBase64, before: JsonObject, item: JsonObject = {}) =>
     (await code.call({ helpers: { getBinaryDataBuffer: async () => bytes } }, () => ({ first: () => ({ json: before }) }), [item]))[0]!.json;
   const file = await run(toBase64, { accept: 'table' }, { json: {}, binary: { data: { mimeType: mime ?? 'application/octet-stream', fileName: `file_1${ext}`, fileExtension: ext.slice(1) } } });
+  // Hier kommen nur kaputte Mappen an.
   if (file.sheet) return { ok: false, error: NO_EXCEL };
   if (!file.ok) return { ok: false, error: file.error };
   const table = await run(readTable, file);
@@ -52,7 +53,7 @@ test('CSV: Trenner, Anführungszeichen und Zeilenenden wie im gebauten Leser, sa
   assert.deepEqual(codes, [...Array<string>(12).fill('ok'), 'export_invalid', 'export_invalid', 'export_invalid', 'export_invalid', 'not_an_export']);
 });
 
-test('Datei-Art: jede Endung mit jedem Inhalt wie im gebauten Baustein; nur eine lesbare Excel-Mappe wird abgelehnt', async () => {
+test('Datei-Art: jede Endung mit jedem Inhalt wie im gebauten Baustein', async () => {
   assert.ok(nodeOf(builtNodes('core', 'tool_fetch_telegram_file'), 'Collect rows').parameters.jsCode!.includes(`'${NO_EXCEL}'`), 'der Satz ist kein neuer');
   const ole = (word: string) => Buffer.concat([Buffer.from([0xD0, 0xCF, 0x11, 0xE0]), Buffer.alloc(8), Buffer.from(word, 'utf16le')]);
   const png = Buffer.from('iVBORw0KGgo=', 'base64');
@@ -115,9 +116,9 @@ test('import_recurring_suggestions: schlägt ohne Karte vor; eine Absage trägt 
     const ctx = await withFile(reply);
     const got = plain(await b.result('import_recurring_suggestions', { file_id: 'f1', ...input }, ctx));
     const steps = await b.admin.many<{ kind: string; content: JsonObject | null }>('SELECT kind, content FROM agent.run_steps WHERE run_id = $1 ORDER BY seq', [ctx.runId]);
-    const r = steps.find((s) => s.kind === 'write_finished')?.content;
+    const [r] = b.written(ctx.runId);
     if (r) assert.deepEqual(got, answer('tool_import_recurring_suggestions', node, r));
-    assert.doesNotMatch(JSON.stringify([steps, b.log]), /Zweck nur|DE67|Booking Date/);
+    assert.doesNotMatch(JSON.stringify([steps, b.log]), /Zweck nur|DE67|Booking Date|Musterfirma/);
     return { got, kinds: steps.map((s) => s.kind) };
   };
   const stack = () => b.admin.many("SELECT chat_id, status, payload->>'name' AS name, payload->>'account' AS account, (payload->>'amount')::float8 AS amount FROM finance.import_staging");

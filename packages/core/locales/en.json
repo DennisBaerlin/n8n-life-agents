@@ -926,7 +926,7 @@
   "core.run.interrupted_saved": "I didn't get to the end. What you confirmed last has been done, though, so please don't send it again. If you wanted anything else, just ask me what is still missing.",
   "core.run.interrupted_partly": "I didn't get to the end. Part of it has been done, but the last card has not. If you still want that, please send me only that again. For everything else, just ask me what is still missing.",
   "core.run.interrupted_unclear": "I didn't get to the end. Part of it may already have been done. Please ask me about it before you send anything again.",
-  "core.run.card_open": "I can't continue right now, but your last card is not finished yet. Please don't send anything again; I'll get back to you as soon as it continues.",
+  "core.run.card_open": "I can't continue right now. If you haven't chosen anything on the last card yet, please tap a button there. Otherwise don't send anything again; I'll get back to you as soon as it continues.",
   "core.cron.drift_check.on_message": "Plan monitoring switched on: from now on I will let you know when things drift from the plan. Switch it off any time with the button on a reminder.",
   "core.cron.drift_check.off_message": "Plan watcher off: I will no longer let you know when things drift from the financial plan.",
   "core.cron.plan_review.on_message": "Quarterly review switched on: from now on I will regularly remind you to refresh things (risk profile, new tax year, base rate/tax exemption order). Switch it off any time with the button on a reminder.",

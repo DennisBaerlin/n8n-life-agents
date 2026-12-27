@@ -926,7 +926,7 @@
   "core.run.interrupted_saved": "Ich bin nicht bis zum Ende gekommen. Was du zuletzt bestätigt hast, ist aber erledigt, schick es bitte nicht noch einmal. Wolltest du noch mehr, frag mich kurz, was davon noch fehlt.",
   "core.run.interrupted_partly": "Ich bin nicht bis zum Ende gekommen. Ein Teil ist erledigt, die letzte Karte aber nicht. Willst du das noch, schick mir bitte nur das noch einmal. Bei allem anderen frag mich kurz, was noch fehlt.",
   "core.run.interrupted_unclear": "Ich bin nicht bis zum Ende gekommen. Ein Teil kann schon erledigt sein. Frag mich bitte kurz danach, bevor du etwas noch einmal schickst.",
-  "core.run.card_open": "Gerade geht es nicht weiter, deine letzte Karte ist aber noch nicht abgeschlossen. Schick mir bitte nichts noch einmal; ich melde mich, sobald es weitergeht.",
+  "core.run.card_open": "Gerade geht es nicht weiter. Hast du auf der letzten Karte noch nichts gewählt, tippe dort bitte auf einen Knopf. Schick mir sonst nichts noch einmal; ich melde mich, sobald es weitergeht.",
   "core.cron.drift_check.on_message": "Plan-Überwachung aktiviert: ich melde mich künftig bei Abweichungen vom Plan. Abschalten jederzeit per Knopf an einer Erinnerung.",
   "core.cron.drift_check.off_message": "Plan-Wächter aus: Ich melde mich nicht mehr, wenn etwas vom Finanzplan abweicht.",
   "core.cron.plan_review.on_message": "Quartals-Bericht aktiviert: ich erinnere dich künftig regelmäßig zur Auffrischung (Risikoprofil, neues Steuerjahr, Basiszins/Freistellungsauftrag). Abschalten jederzeit per Knopf an einer Erinnerung.",

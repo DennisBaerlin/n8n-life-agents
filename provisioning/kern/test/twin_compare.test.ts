@@ -84,7 +84,8 @@ test('Zwei echte Läufe sind gleich, obwohl jede Kennung und jede Zeit anders is
   assert.ok(cards(left).every((c, i) => c.token !== cards(right)[i]!.token && c.created_at !== cards(right)[i]!.created_at));
   const result = compareTraces(left, right);
   assert.deepEqual(first(result), []);
-  assert.deepEqual(result.unused.map((r) => r.at), ['tables/core.llm_usage/*', 'model/*/stream', 'model/*/tools/*/cache_control', 'model/*/tools/expert_panel/description', 'model/*/tools/tool_set_onboarding_section', 'returned/*/error']);
+  assert.deepEqual(result.unused.map((r) => r.at), ['tables/core.llm_usage/*', 'model/*/stream', 'model/*/tools/*/cache_control', 'model/*/tools/expert_panel/description', 'model/*/tools/tool_set_onboarding_section',
+    ...['model/*/messages/*/content/*/content', 'tables/agent.*_chat_memory/*/message/content'].flatMap((at) => [at, at, `${at}/persons_count`]), 'telegram/*/body/doc_name', 'telegram/*', 'returned/*/error', 'returned/*/ok', 'returned/*/error']);
   assert.ok(compareTraces(left, right, []).differences.some((d) => d.at === 'tables/agent.hitl_cards/0/resume_url'), 'ohne die Liste ist derselbe Unterschied rot');
 });
 
@@ -116,6 +117,11 @@ const SCHEMA = 'model/0/tools/tool_note_self/input_schema';
 const schema = (t: Trace, change: (s: any) => void): void => { edit(t, 'model/0/tools', (v) => { change(v.find((x: any) => x.name === 'tool_note_self').input_schema); return v; }); };
 const PANEL = (roles: string, rest = 'Pass personas as a JSON array string.'): string => `Pick personas with complementary viewpoints (e.g. ${roles}). ${rest}`;
 const later = (text: string, minutes: number): string => text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)/g, (time) => new Date(Date.parse(time) + minutes * 60_000).toISOString());
+const answers = (t: Trace, content: string): void => { edit(t, RESULT, () => content); remembered(t, { type: 'tool', content }); };
+const MEMORY = 'tables/agent.zz_chat_memory/0/message/content';
+const UNKNOWN = 'No context document with this name is available for this user. Use a name from the manifest.';
+const alarm = (t: Trace, code: string): void => { said(t, `\u26A0\uFE0F Titel\n\nAblauf: agent.demo_agent\nFehler: ${code} (${randomUUID()})\nZeit: 01.02.2026, 10:00:00`); };
+const refused = (t: Trace, change: JsonObject): void => { edit(t, 'returned/0', ({ ok: _, ...rest }) => ({ ...rest, ...change })); };
 // Eingebaut in die zweite Spur (r) oder in beide; want = Orte, die dann rot sind; leer = erlaubt.
 const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: string[]][] = [
   ['falsche Zeile der Text-Karte', (r) => { edit(r, 'telegram/7/body/text', (v) => v.replace('Firma: Beispiel', 'Firma: Muster')); }, ['telegram/7/body/text']],
@@ -174,6 +180,24 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['Ergebnis mit anderem Wert', (_r, l) => { edit(l, RESULT, (v) => JSON.stringify([{ ...JSON.parse(v), ok: 'x' }])); }, [`${RESULT}/ok`]],
   ['Ergebnis als Liste mit zwei Objekten', (_r, l) => { edit(l, RESULT, (v) => JSON.stringify([JSON.parse(v), {}])); }, [RESULT]],
   ['Ergebnis doppelt verpackt', (_r, l) => { edit(l, RESULT, (v) => JSON.stringify(v)); }, [RESULT]],
+
+  ['Vorschlag mit und ohne leere Angaben', (r, l) => { answers(l, '[{"ok":false,"proposal":"{\\"title\\":\\"Erle\\",\\"url\\":\\"\\"}"}]'); answers(r, '{"ok":false,"proposal":"{\\"title\\":\\"Erle\\"}"}'); }, []],
+  ['Vorschlag mit anderer Angabe', (r, l) => { answers(l, '{"proposal":"{\\"title\\":\\"Erle\\"}"}'); answers(r, '{"proposal":"{\\"title\\":\\"Linde\\"}"}'); }, [`${RESULT}/proposal/title`, `${MEMORY}/proposal/title`]],
+  ['nichts gefunden: leerer Text und leere Liste', (r, l) => { answers(l, '""'); answers(r, '[]'); }, []],
+  ['nichts gefunden, der Kern aber schon', (r, l) => { answers(l, '""'); answers(r, '[{"n":1},{"n":2}]'); }, [RESULT, MEMORY]],
+  ['nichts gefunden nur im Kern', (r, l) => { answers(l, '[{"n":1},{"n":2}]'); answers(r, '[]'); }, [`${RESULT}/0`, `${RESULT}/1`, `${MEMORY}/0`, `${MEMORY}/1`]],
+  ['unbekanntes Dokument: n8n schweigt', (r, l) => { answers(l, '""'); answers(r, JSON.stringify({ ok: false, error: UNKNOWN })); }, []],
+  ['anderer Fehler, n8n schweigt', (r, l) => { answers(l, '""'); answers(r, '{"ok":false,"error":"tool_failed"}'); }, [RESULT, MEMORY]],
+  ['Zahl der Personen null statt weggelassen', (r, l) => { answers(l, '{"ok":true,"persons_count":null}'); answers(r, '{"ok":true}'); }, []],
+  ['Zahl der Personen fehlt', (r, l) => { answers(l, '{"ok":true,"persons_count":2}'); answers(r, '{"ok":true}'); }, [`${RESULT}/persons_count`, `${MEMORY}/persons_count`]],
+
+  ['Bild-Karte mit anderem Dateinamen', (r, l) => { for (const [t, doc_name] of [[l, 'liste.png'], [r, 'card.png']] as const) edit(t, 'telegram/0/body', (v) => ({ ...v, doc_name })); }, []],
+  ['anderer Dateiname', (r, l) => { for (const [t, doc_name] of [[l, 'plan.pdf'], [r, 'card.png']] as const) edit(t, 'telegram/0/body', (v) => ({ ...v, doc_name })); }, ['telegram/0/body/doc_name']],
+  ['Anbieter lehnt ab: Überschrift, Code und Alarm', (r, l) => { refused(l, { error: 'Bad request - please check your parameters' }); refused(r, { ok: false, error: 'other' }); alarm(r, 'other'); }, []],
+  ['Alarm mit anderem Code', (r) => { alarm(r, 'db_23514'); }, ['telegram/10']],
+  ['Alarm nur in n8n', (_r, l) => { alarm(l, 'other'); }, ['telegram/10']],
+  ['anderer Fehler des Anbieters', (r, l) => { refused(l, { error: 'Bad request - please check your parameters' }); refused(r, { ok: false, error: 'overloaded' }); }, ['returned/0/error']],
+  ['gescheitert nur im Kern', (r) => { refused(r, { ok: false, error: 'other' }); }, ['returned/0/error', 'returned/0/ok']],
 
   ['Gedächtnis: Aufruf als Block', (r, l) => { remembered(l, inBlocks()); remembered(r, inCalls()); }, []],
   ['Gedächtnis: Aufruf in beiden Formen zugleich', (r, l) => { remembered(l, inBlocks({ ...CALL, type: 'tool_call' })); remembered(r, inCalls()); }, []],

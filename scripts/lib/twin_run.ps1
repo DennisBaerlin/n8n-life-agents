@@ -49,12 +49,12 @@ function Get-TwinSettings([string]$Package, [object[]]$All) {
     if ($odd.Count) { throw "twin_cases.json (${Package}): calibrate oder skip nennt unbekannte Faelle: $($odd -join ', ')" }
     [pscustomobject]@{ Calibrate = @($s.calibrate); Skip = $skip }
 }
-# Geschaetzte Sekunden eines Falls samt Eichung und eingebauten Fehlern, gemessen je Durchgang mit Vergleich: n8n 9, Dienst 12. Abgelaufene Karten
+# Geschaetzte Sekunden eines Falls samt Eichung und eingebauten Fehlern, gemessen je Durchgang mit Vergleich: n8n 6, Dienst 8. Abgelaufene Karten
 # bemerkt n8n nur etwa jede Minute, der Dienst alle 15 s; Anpassen sind zwei Auftraege.
 function Get-TwinSeconds($Item, [object[]]$All, [string[]]$Calibrate) {
     $n8n = 1 + [int]($Item.Id -in $Calibrate); $reds = @($All | Where-Object { $_.Case.red -eq $Item.Id }).Count
-    $s = 9 * ($n8n + $reds) + 12
-    if ($Item.Outcome -eq 'expired') { $s += 60 * $n8n + 15 }
+    $s = 6 * ($n8n + $reds) + 8
+    if ($Item.Outcome -eq 'expired') { $s += 40 * $n8n + 12 }
     if ($Item.Case.adjust) { $s += 8 * ($n8n + 1) }
     return $s
 }
@@ -208,7 +208,11 @@ function Invoke-TwinPass($Item, [string]$Pass, $Red) {
     if ($spec.onboarding) { Set-TestHouseholdOnboarding -Container $db -Status $spec.onboarding }
     if ($spec.package_onboarding) { Set-TestPackageOnboarding -Container $db -Sections $spec.package_onboarding }
     if ($spec.card_picture) { Set-TestCardPicture -Container $db -Value true }
-    if ($spec.setup_sql) { Invoke-TestCaseSetup -Container $db -Sql $spec.setup_sql -Precondition ([string]$spec.precondition_sql) }
+    if ($spec.setup_sql) {
+        Invoke-TestCaseSetup -Container $db -Sql $spec.setup_sql -Precondition ([string]$spec.precondition_sql)
+        # Die Pruefsumme auf der Karte eines Plans (summary_keys) rechnet saved_at mit: Ohne feste Zeit waere sie in jedem Durchgang anders.
+        [void](Invoke-TwinSql 'UPDATE agent.advisor_plans SET interview_state = regexp_replace(interview_state::text, ''"saved_at": "[^"]*"'', ''"saved_at": "2026-01-02T03:04:05+00:00"'', ''g'')::jsonb WHERE status = ''draft'';')
+    }
     if ($spec.chat_history) { Set-TestChatHistory -Container $db -SessionId $chat -ChatHistory $spec.chat_history }
     Set-TestMockLlmScenarios -Container $db -Scenarios $(if ($Red.Scenarios) { $Red.Scenarios } else { $Item.Scenarios })
     $logs = @((Get-ChildItem -Path (Join-Path (Get-TestN8nTarget -Container $db).MockLogDir 'mock_*.jsonl')).Name)

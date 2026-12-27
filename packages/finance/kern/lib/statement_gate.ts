@@ -9,7 +9,7 @@ const text = (v: Json | undefined): string => (v === undefined || v === null ? '
 
 // Reist mit den Schreib-Werten bis zum Ergebnis; die Buchung übergeht den Schlüssel. unbooked und booked sind die eigenen Felder des Werkzeugs.
 type Report = {
-  account_id: Json; account_label: Json; account_name: Json; period_start: Json; period_end: Json; currency: Json; iban_ambiguous: Json; plan_suggestions: Json;
+  account_id: Json; account_label: Json; account_name: Json; period_start: Json; period_end: Json; currency: Json; open_difference: Json; on_the_way: Json; iban_ambiguous: Json; plan_suggestions: Json;
   recognised: JsonObject[]; unbooked: JsonObject; booked: JsonObject;
 };
 export type Booking = JsonObject & { report: Report };
@@ -55,9 +55,10 @@ export async function statementGate(ctx: ReadContext, params: JsonObject, o: Gat
       : void await aside(ctx, 'finance.fn_offer_statement_balance', () => db.one('SELECT finance.fn_offer_statement_balance($1::jsonb, $2, $3) AS r', [JSON.stringify(prep), ctx.chatId, o.origin]));
     return instead(async () => notReady(prep, { ...o.unbooked, ...more }));
   }
-  const { account_id, account_label, account_name, period_start, period_end, currency, iban_ambiguous, plan_suggestions, fingerprint } = prep as { [key: string]: Json };
+  const { account_id, account_label, account_name, period_start, period_end, currency, open_difference, on_the_way, iban_ambiguous, plan_suggestions, fingerprint } = prep as { [key: string]: Json };
   const report: Report = {
-    account_id: account_id!, account_label: account_label!, account_name: account_name!, period_start: period_start!, period_end: period_end!, currency: currency!, iban_ambiguous: iban_ambiguous || [], plan_suggestions: plan_suggestions || [],
+    account_id: account_id!, account_label: account_label!, account_name: account_name!, period_start: period_start!, period_end: period_end!, currency: currency!,
+    open_difference: open_difference || 0, on_the_way: on_the_way || 0, iban_ambiguous: iban_ambiguous || [], plan_suggestions: plan_suggestions || [],
     recognised: recognised(prep), unbooked: o.unbooked ?? {}, booked: o.booked?.(prep) ?? {},
   };
   return withCard({ ...params, fingerprint, report }, prep);
@@ -81,12 +82,12 @@ export const statementCancel = {
 };
 export const statementRejected = (r: JsonObject, params: Partial<Booking>): JsonObject => ({ code: r.code || '', error: r.reason, ...params.report?.unbooked });
 
+// tell_user ist die fertige Antwort, die übrigen Felder tragen Rückfragen. Die Einzelwerte des Rests fehlen bewusst: Das Modell baut daraus
+// sonst eine zweite Karte aus Text.
 export const statementResult = (r: JsonObject, { report: p }: Booking): JsonObject => ({
-  account_label: p.account_label, account_name: p.account_name, period_start: p.period_start, period_end: p.period_end, currency: p.currency, booked_count: r.booked_count, transfers: r.transfers || [],
-  rest_outflow: r.rest_outflow, rest_inflow: r.rest_inflow, unmatched_in: r.unmatched_in, unmatched_out: r.unmatched_out, rest_other: r.rest_other, rest_unexplained: r.rest_unexplained,
-  rest_kind: r.rest_kind, export_gap: r.export_gap || 0, difference_candidates: r.difference_candidates || [], lump_offsets: r.lump_offsets || [], transfers_unclear: r.transfers_unclear || [],
-  pending_settled: r.pending_settled || 0, iban_learned: r.learned_accounts || [], iban_ambiguous: p.iban_ambiguous, difference_before_period: r.drift_amount, skipped_payments: r.skipped_occurrences,
-  plan_adjusted: r.plan_adjusted || [], loan_payments_resplit: r.loan_payments_resplit || [], plan_suggestions: p.plan_suggestions, savings_plan_estimated: r.savings_plan_estimated || [],
-  unknown_direct_debits: r.unknown_mandates || [], balance_after: r.balance_after, balance_at_period_end: r.balance_at_period_end, after_period: r.after_period || 0, outlook: r.outlook || {},
+  account_label: p.account_label, account_name: p.account_name, period_start: p.period_start, period_end: p.period_end, currency: p.currency, tell_user: r.tell_user,
+  open_difference: p.open_difference, on_the_way: p.on_the_way, transfers: r.transfers || [], difference_before_period: r.drift_amount || 0, difference_candidates: r.difference_candidates || [],
+  transfers_unclear: r.transfers_unclear || [], iban_ambiguous: p.iban_ambiguous, loan_payments_resplit: r.loan_payments_resplit || [], plan_suggestions: p.plan_suggestions,
+  savings_plan_estimated: r.savings_plan_estimated || [], unknown_direct_debits: r.unknown_mandates || [], balance_after: r.balance_after, outlook: r.outlook || {},
   statements_due: r.statements_due || [], ...p.booked,
 });

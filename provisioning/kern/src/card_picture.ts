@@ -20,7 +20,7 @@ export function drawnEmoji(): string[] {
 }
 
 export function objectPicture(summary: CardSummary, r: Renderer, opts: PictureOptions): { text: string } | { candidates: PictureCandidate[] } {
-  const lines = (Array.isArray(summary.lines) ? summary.lines : []).filter(Boolean);
+  const lines = (Array.isArray(summary.lines) ? summary.lines : []).filter((l) => l && l.detail !== true);
   if (lines.some((l) => l.kind === 'body' && !r.isEmpty(l.value))) return { text: 'body' };
   const upper = (s: string): string => { try { return s.toLocaleUpperCase(r.locale); } catch { return s.toUpperCase(); } };
   const label = (l: CardLine): string => (l.label || l.label_fallback ? r.label(l) : '');

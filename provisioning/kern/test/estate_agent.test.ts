@@ -134,7 +134,7 @@ test('Partnerin im echten Lauf: Anlegen und Mappe mit einem Tipp und Hinweis an 
 
 // Spalte mit den erlaubten Werten; der Typ verlangt für jede Gruppe einen Eintrag.
 const VALUES: Record<EnumGroup, string | readonly string[]> = {
-  'estate.enum.asset_type': 'special_assets.asset_type', 'estate.enum.burial_type': 'funeral_preferences.burial_type', 'estate.enum.case_flag': CASE_FLAGS,
+  'estate.enum.asset_type': 'special_assets.asset_type', 'estate.enum.burial_type': 'funeral_preferences.burial_type', 'estate.enum.case_flag': CASE_FLAGS, 'estate.enum.case_flag_open': CASE_FLAGS,
   'estate.enum.case_phase': 'case_tasks.phase', 'estate.enum.case_type': 'cases.case_type', 'estate.enum.contact_role': 'contacts.role',
   'estate.enum.contract_action': 'provider_contracts.death_action', 'estate.enum.contract_category': 'provider_contracts.category',
   'estate.enum.digital_action': 'digital_accounts.desired_action', 'estate.enum.digital_category': 'digital_accounts.category', 'estate.enum.doc_form': 'directives.form',

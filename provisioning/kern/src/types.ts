@@ -127,6 +127,8 @@ export interface CardLine {
   fallback?: string;
   object?: boolean;
   headline?: boolean;
+  // Einzelheit: steht nur in der Text-Fassung.
+  detail?: boolean;
   tone?: 'info' | 'warn' | 'alert';
   // Zeile entfällt, wenn der Wert leer ist (sonst steht dort der Leer-Strich).
   omit_empty?: boolean;

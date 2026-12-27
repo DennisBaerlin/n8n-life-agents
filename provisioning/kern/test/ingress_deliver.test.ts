@@ -19,7 +19,8 @@ import { KernError } from '../src/types.ts';
 import type { Db, FnName, HttpRequest, InlineButton, JsonObject, Queryable, RunOutcome, RunRequest, SendOptions, StepNote } from '../src/types.ts';
 import { runCode } from './cron_bench.ts';
 import { collectLog, freshDb, household, OWNER, PARTNER, REPO, runSql, seedRegistries, text } from './helpers.ts';
-import { builtNodes } from './tool_bench.ts';
+import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
+import type { Items } from './tool_bench.ts';
 
 const { db, admin, drop } = await freshDb();
 after(drop);
@@ -61,10 +62,12 @@ function bench(o: Options = {}) {
   const seen: Seen[] = [];
   const started: RunRequest[] = [];
   const next = [...o.next ?? []];
+  // Womit die Datenbank nach der fälligen Karte gefragt wird.
+  const asked: JsonObject[] = [];
   const { log, rows } = collectLog();
   const watch = (q: Queryable): Queryable => ({
     many: (sql, params) => q.many(sql, params), one: async (sql, params) => { o.sql?.(sql); return q.one(sql, params); },
-    fn: async (name, p) => { const row = WATCHED[name]?.(p); if (row) seen.push(row); return q.fn(name, p); },
+    fn: async (name, p) => { if (name === 'core.fn_next_chat_prompt') asked.push(p); const row = WATCHED[name]?.(p); if (row) seen.push(row); return q.fn(name, p); },
   });
   const said = (chat: string, body: string, opts: SendOptions = {}): void => {
     if (o.refuse?.(body, !!opts.buttons?.length)) throw new KernError('telegram', 'tg_400', { status: 400 });
@@ -101,12 +104,14 @@ function bench(o: Options = {}) {
     const { turn: left } = (await admin.one<{ turn: Turn | null }>('SELECT turn FROM agent.runs WHERE run_id = $1', [runId]))!;
     assert.equal(left === null, !o.stopping, 'die Antwort gilt als gesendet');
   }
-  return { d, seen, started, log: rows, finish };
+  return { d, seen, asked, started, log: rows, finish };
 }
 const runRow = async (agent: string, task: string, chat: string, turn: Turn): Promise<string> => (await admin.one<{ run_id: string }>(
   "INSERT INTO agent.runs (kind, name, chat_id, task, deliver, state, finished_at, turn) VALUES ('agent', $1, $2, $3, 'telegram', 'done', now(), $4::jsonb) RETURNING run_id", [agent, chat, task, JSON.stringify(turn)]))!.run_id;
+// Beginn des Laufs: Was der Test vorher anlegt, hat dieser Lauf angelegt (außer queue mit old).
+const BEGUN = (): string => new Date(Date.now() - 60_000).toISOString();
 const turnOf = (mode: Turn['mode'], more: Partial<Turn> = {}): Turn =>
-  ({ v: 1, mode, update_id: 71, message_id: 710, run_at: new Date().toISOString(), lang: 'de', smalltalk: null, has_file: false, next: null, previous: null, ...more });
+  ({ v: 1, mode, update_id: 71, message_id: 710, run_at: BEGUN(), lang: 'de', smalltalk: null, has_file: false, next: null, previous: null, ...more });
 const done = (output: string, steps: StepNote[] = [], end?: 'exhausted' | 'failed'): LevelResult => ({ kind: 'done', output, steps, ...(end ? { end } : {}) });
 const failed = (code = 'internal_error'): LevelResult => ({ kind: 'failed', code, open: false });
 const by = (agent: string, output: string, id = 'toolu_1'): StepNote => ({ id, tool: `Call_agent_${agent}`, input: {}, result: { output }, ok: true });
@@ -121,9 +126,9 @@ async function deliver(mode: Turn['mode'], agent: string, result: LevelResult, o
 }
 
 const DUE = 'Fällige Frage?';
-const queue = (card: JsonObject = { lines: [{ kind: 'text', text: DUE }] }, more: { agent?: string; status?: string; chat?: number } = {}): Promise<{ id: string } | null> => admin.one<{ id: string }>(
-  `INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options) VALUES ($1, 'kern_erika', $2, 'kern', $3, $4::jsonb, '[{"key": "yes", "label": "Ja"}, {"key": "no", "label": "Nein"}]') RETURNING id`,
-  [String(more.chat ?? OWNER), more.agent ?? 'agent.rat', more.status ?? 'queued', JSON.stringify(card)]);
+const queue = (card: JsonObject = { lines: [{ kind: 'text', text: DUE }] }, more: { agent?: string; status?: string; chat?: number; old?: true } = {}): Promise<{ id: string } | null> => admin.one<{ id: string }>(
+  `INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, created_at) VALUES ($1, 'kern_erika', $2, 'kern', $3, $4::jsonb, '[{"key": "yes", "label": "Ja"}, {"key": "no", "label": "Nein"}]', now() - $5::interval) RETURNING id`,
+  [String(more.chat ?? OWNER), more.agent ?? 'agent.rat', more.status ?? 'queued', JSON.stringify(card), more.old ? '1 hour' : '0']);
 const CARD: Seen = ['send', DUE, [['Ja', 'Nein']]];
 beforeEach(async () => {
   for (const table of ['agent.chat_prompts', 'agent.runs', 'agent.dispatch_followup', 'agent.reaction_log', 'agent.handoff_tasks', 'core.notification_state']) await admin.many(`DELETE FROM ${table}`);
@@ -159,9 +164,16 @@ test('Verteiler: Die zugesagte Reaktion kam nicht an, dann ein fester Satz', asy
 
 test('Verteiler: Ein Berater schlug eine Karte vor; fehlt sie, sagt es ein fester Satz', async () => {
   const quiet = done('FRAME', [by('rat', '')]);
-  assert.deepEqual((await router(quiet)).seen, [['finish'], ['send', text('core.orch.relay_empty')], ['plan', false]]);
-  await queue();
-  assert.deepEqual((await router(quiet)).seen, [['finish'], CARD, ['plan', true]]);
+  const missing: Seen[] = [['finish'], ['send', text('core.orch.relay_empty')], ['plan', true]];
+  assert.deepEqual((await router(quiet)).seen, missing);
+  // Seine wartende Karte antwortet, auch eine ältere; die schon gezeigte eines anderen bleibt, wo sie ist.
+  for (const more of [{}, { old: true }] as const) {
+    await admin.many('DELETE FROM agent.chat_prompts');
+    await queue(undefined, more);
+    assert.deepEqual((await router(quiet)).seen, [['finish'], CARD, ['plan', true]], JSON.stringify(more));
+  }
+  await admin.many("UPDATE agent.chat_prompts SET agent = 'agent.buch', status = 'open', sent_at = now() - interval '30 minutes'");
+  assert.deepEqual((await router(quiet)).seen, missing);
 });
 
 test('Verteiler: Antwort mit Knöpfen geht samt Knöpfen hinaus, die fällige Karte wartet', async () => {
@@ -178,9 +190,10 @@ test('Verteiler: Antwort mit Knöpfen geht samt Knöpfen hinaus, die fällige Ka
   assert.match(String(framed[0]![1]), /^\S[^]*\n\nAb wann\?$/, 'Rahmensatz der Persona');
   assert.deepEqual(framed.slice(1), [['finish'], ['plan', true]]);
   assert.deepEqual((await router(ask('Ab wann?\nCHOICES Heute | Morgen'), { chat: PARTNER, refuse: (_body, buttons) => buttons })).seen, [['finish'], ['send', 'Ab wann?'], ['plan', true]]);
-  // Die nächste Nachricht kommt eine Sekunde später: In derselben Millisekunde gälte die Auswahl noch als eben gesendet.
+  // Nach zehn Minuten gilt sie als verloren.
+  await admin.many("UPDATE agent.chat_prompts SET created_at = now() - interval '12 minutes'");
   await queue(undefined, { chat: PARTNER });
-  assert.ok((await router(done('Gern.'), { chat: PARTNER, turn: { run_at: new Date(Date.now() + 1000).toISOString() } })).seen.some(([what, body]) => what === 'send' && body === DUE), 'die abgelehnte Auswahl hält die nächste Frage nicht auf');
+  assert.ok((await router(done('Gern.'), { chat: PARTNER })).seen.some(([what, body]) => what === 'send' && body === DUE), 'die abgelehnte Auswahl hält die nächste Frage nicht auf');
 });
 
 test('Verteiler: Knopf zum nächsten Schritt nur, wenn er noch derselbe ist, und nach einem Gruß nicht zweimal', async () => {
@@ -270,22 +283,23 @@ test('Knopf: Die nächste Nachricht gehört dem getippten Agenten, auch nach ein
   }
 });
 
-test('Fällige Karte: Einen pausierten Stapel gibt nur ein Lauf desselben Beraters frei; eine bloße Reaktion ist keine Antwort', async () => {
+test('Fällige Karte: Einen pausierten Stapel holt nur derselbe Berater, wenn er schweigt; unter eine Antwort kommt nie eine ältere Karte', async () => {
   for (const [mode, agent, result, comes] of [
-    ['router', 'orchestrator', done('FRAME', [by('rat', 'Gut.')]), true], ['router', 'orchestrator', done('FRAME', [by('buch', 'Gut.')]), false],
-    ['advisor', 'rat', done('Gut.'), true], ['advisor', 'rat', failed(), true], ['advisor', 'buch', done('Gut.'), false],
+    ['router', 'orchestrator', done('FRAME', [by('rat', '')]), true], ['router', 'orchestrator', done('FRAME', [by('rat', 'Gut.')]), false], ['router', 'orchestrator', done('FRAME', [by('buch', 'Gut.')]), false],
+    ['advisor', 'rat', done(''), true], ['advisor', 'rat', done('Gut.'), false], ['advisor', 'rat', failed(), false], ['advisor', 'rat', done('NO_REPLY'), false],
   ] as [Turn['mode'], string, LevelResult, boolean][]) {
     await admin.many('DELETE FROM agent.chat_prompts');
-    const ids = [(await queue())!.id, (await queue())!.id];
+    const ids = [(await queue(undefined, { old: true }))!.id, (await queue(undefined, { old: true }))!.id];
     await admin.many('UPDATE agent.chat_prompts SET batch_id = $1 WHERE id = ANY ($2::bigint[])', [randomUUID(), ids]);
     await admin.many(`UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'pause', payload = '{"role": "overview"}', decided_at = now() - interval '1 hour' WHERE id = $1`, [ids[0]]);
     assert.equal((await deliver(mode, agent, result)).seen.some(([, body]) => body === DUE), comes, `${mode} ${agent} ${JSON.stringify(result)}`);
   }
   await admin.many('DELETE FROM agent.chat_prompts');
-  await queue(undefined, { status: 'open' });
-  await admin.many("UPDATE agent.chat_prompts SET sent_at = now() - interval '1 minute', message_id = 55");
+  await queue(undefined, { status: 'open', old: true });
+  await admin.many("UPDATE agent.chat_prompts SET sent_at = now() - interval '30 minutes', message_id = 55");
   assert.deepEqual((await router(done('REACT LOVE'))).seen, [['react', 710, '❤'], ['finish'], ['plan', true]]);
-  assert.deepEqual((await router(done('Gern.'))).seen, [['send', 'Gern.'], ['finish'], CARD, ['edit', 55, DUE], ['plan', true]]);
+  assert.deepEqual((await router(done('Gern.'))).seen, [['send', 'Gern.'], ['finish'], ['plan', false]]);
+  assert.deepEqual((await router(done('FRAME', [by('rat', '')]))).seen, [['finish'], CARD, ['edit', 55, DUE], ['plan', true]], 'sie zieht nach unten um');
 });
 
 // ---- Berater-Kette --------------------------------------------------------------------------------------------------
@@ -293,7 +307,8 @@ test('Berater-Knopf: Antwort, Bindung, dann die fällige Karte', async () => {
   await queue();
   assert.deepEqual((await deliver('advisor', 'rat', done('Mein Rat.'))).seen, [['send', 'Mein Rat.'], ['bind', 'agent.rat'], ['finish'], CARD, ['plan', true]]);
   await admin.many('DELETE FROM agent.chat_prompts');
-  assert.deepEqual((await deliver('advisor', 'rat', done(''))).seen, [['bind', 'agent.rat'], ['finish'], ['plan', false]], 'leer sendet nichts');
+  assert.deepEqual((await deliver('advisor', 'rat', done(''))).seen, [['bind', 'agent.rat'], ['finish'], ['send', text('core.orch.relay_empty')], ['plan', true]], 'nie Stille');
+  assert.deepEqual((await deliver('advisor', 'rat', done('NO_REPLY'))).seen, [['bind', 'agent.rat'], ['finish'], ['plan', false]], 'bewusst still');
 });
 
 test('Berater-Knopf: Der Fach-Agent bietet selbst Knöpfe an und behält sie', async () => {
@@ -424,6 +439,48 @@ test('Weiter-Karte: vor der Antwort, je fertigem Bereich, auch aus einem Unter-L
   await admin.many("UPDATE career.onboarding_state SET status = 'unknown'");
 });
 
+// ---- Laufende wie im gebauten Verteiler -------------------------------------------------------------------------------
+const main = builtNodes('core', 'agent.orchestrator.main_route');
+type Inputs = Record<string, string>;
+const inputsOf = (node: string): Inputs => nodeOf(main, node).parameters.workflowInputs!.value as Inputs;
+// Knoten, die hier nicht genannt sind, liefen nicht.
+const ranOnly = (items: Items): Items => new Proxy(items, { get: (o, name: string) => o[name] ?? null });
+// Was die Datenbank über den Lauf erfährt, ob der feste Hinweis kommt und ob die Plan-Schritte entfallen; keine Karte wartet.
+function shippedEnd(items: Items) {
+  const at = ranOnly({ 'Trigger normalize': [{ message: { chat: { id: OWNER } } }], ...items });
+  const due = inputsOf('Send due prompt');
+  const [replied, asked, agent] = ['replied', 'asked', 'agent'].map((k) => String(evaluate(due[k]!, at)));
+  const after = ranOnly({ ...items, 'Send due prompt': [{ sent: false }] });
+  const missing = evaluate(nodeOf(main, 'Prompt missing?').parameters.conditions!.conditions[0]!.leftValue, after) as boolean;
+  const skip = evaluate(inputsOf('Run plan rollout').skip!, ranOnly({ ...items, 'Send due prompt': [{ sent: false }], 'Reply prompt missing': missing ? [{}] : null }));
+  return { replied: replied === 'true', asked: asked === 'true', agent, missing, skip: skip === 'true' };
+}
+async function kernEnd(mode: Turn['mode'], agent: string, result: LevelResult) {
+  await admin.many('DELETE FROM agent.chat_prompts');
+  const { seen, asked: [p] } = await deliver(mode, agent, result);
+  return { replied: p!.replied, asked: p!.asked, agent: p!.agent ?? '', missing: seen.at(-2)![1] === text('core.orch.relay_empty'), skip: seen.at(-1)![1] };
+}
+
+test('Zwillings-Probe: Laufende nach einem Berater-Knopf', async () => {
+  for (const output of ['', ' ', 'NO_REPLY', 'Mein Rat.', 'Was ist dir wichtig?', 'CHOICES Heute | Morgen', 'Mein Rat.\nCHOICES Heute | Morgen']) {
+    const [choices] = runCode(main, 'Relay prompt finance choices', [{}], { 'Run prompt finance': [{ output }] }) as [JsonObject & { options: string[] }];
+    assert.deepEqual(await kernEnd('advisor', 'rat', done(output)), shippedEnd({
+      'Dispatch callback': [{ result: { then: 'continue', continue: { agent: 'agent.rat' } } }], 'Relay prompt finance choices': [choices], 'Relay prompt finance send choice': choices.options.length ? [{ sent: true }] : null,
+    }), output);
+  }
+});
+
+test('Zwillings-Probe: Laufende nach einer Nachricht', async () => {
+  for (const [result, c] of [
+    [done('Gern.'), { body: 'Gern.' }], [done('Meinst du heute?'), { body: 'Meinst du heute?' }], [done('FRAME', [by('buch', 'Gebucht.')]), { body: 'Gebucht.', answer_agent: 'agent.buch' }],
+    [done('FRAME', [by('uhr', `${HAND}\nHANDOVER: niemand`)]), { body: OPEN, open: true }], [done('FRAME', [by('rat', '')]), { body: '', await_prompt: true, answer_agent: 'agent.rat' }], [done('FRAME', [by('uhr', 'NO_REPLY')]), { body: '', silent: true }],
+  ] as [LevelResult, JsonObject][]) {
+    const compose: JsonObject = { open: false, silent: false, react_only: false, await_prompt: false, answer_agent: '', has_text: c.body !== '', ...c };
+    const [final] = runCode(main, 'Relay final', [{}], { 'Relay compose': [compose], 'Choice prompt': null });
+    assert.deepEqual(await kernEnd('router', 'orchestrator', result), shippedEnd({ 'Relay compose': [compose], 'Relay final': [final!] }), JSON.stringify(c));
+  }
+});
+
 // ---- Karte der offenen Frage ------------------------------------------------------------------------------------------
 const nodes = builtNodes('core', 'core.sub_send_chat_prompt');
 const btn = (data: string, label = data): JsonObject => ({ text: label, data });
@@ -453,7 +510,8 @@ test('Zwillings-Probe: Text, Knöpfe, Bild und alte Nachrichten wie der gebaute 
   }
 });
 
-const ASK: DuePrompt = { replied: true, runStartedAt: '', sendNext: 'true', agent: '' };
+const ASK: DuePrompt = { replied: false, runStartedAt: '', sendNext: 'true', agent: '' };
+const RECALL: DuePrompt = { ...ASK, agent: 'agent.rat' };
 const picture = { template: 'progress', data: { title: 'Notgroschen' }, caption: { key: 'core.list.show_text', params: {} } };
 test('Offene Frage: Hinweis mit Eingabefeld zuerst; gesendet heißt, dass Telegram sie annahm', async () => {
   const id = String((await queue())!.id);
@@ -465,15 +523,18 @@ test('Offene Frage: Hinweis mit Eingabefeld zuerst; gesendet heißt, dass Telegr
   const refused = bench({ refuse: () => true });
   assert.deepEqual(await sendDuePrompt(String(OWNER), { ...ASK, noteText: 'x' }, refused.d), { sent: false, prompt_id: id });
   const again = bench();
-  await sendDuePrompt(String(OWNER), { ...ASK, runStartedAt: new Date(Date.now() + 1000).toISOString() }, again.d);
-  assert.deepEqual(again.seen, [CARD], 'nach der nächsten Antwort kommt sie noch einmal');
+  await sendDuePrompt(String(OWNER), ASK, again.d);
+  assert.deepEqual(again.seen, [CARD], 'beim nächsten Mal kommt sie noch einmal');
 });
 
-test('Offene Frage: Nach einer Antwort kommt sie erneut, die alte Nachricht verliert ihre Knöpfe', async () => {
+test('Offene Frage: Schweigt der Berater, kommt sie erneut; die alte Nachricht verliert ihre Knöpfe erst, wenn Telegram die neue annahm', async () => {
   await queue();
   const b = bench();
   await sendDuePrompt(String(OWNER), ASK, b.d);
-  await sendDuePrompt(String(OWNER), { ...ASK, runStartedAt: new Date(Date.now() + 1000).toISOString() }, b.d);
+  const refused = bench({ refuse: () => true });
+  await sendDuePrompt(String(OWNER), RECALL, refused.d);
+  assert.deepEqual(refused.seen, []);
+  await sendDuePrompt(String(OWNER), RECALL, b.d);
   assert.deepEqual(b.seen, [CARD, CARD, ['edit', 77, DUE]]);
 });
 
@@ -495,7 +556,7 @@ test('Offene Frage als Bild: Antworten vorn, dann „Als Text zeigen“; ohne Bi
   // [Als Text zeigen] zeigt dieselbe Frage ohne Bild; das alte Foto behält seine Zeile und verliert die Knöpfe.
   await admin.many("UPDATE agent.chat_prompts SET sent_at = now(), message_id = 55, payload = '{\"photo\": \"true\"}'");
   const b = bench(paint);
-  await sendDuePrompt(String(OWNER), { ...ASK, runStartedAt: new Date(Date.now() + 1000).toISOString() }, b.d);
+  await sendDuePrompt(String(OWNER), RECALL, b.d);
   assert.deepEqual(b.seen[1], ['caption', 55, show]);
   const asText = bench(paint);
   await sendDuePrompt(String(OWNER), { ...ASK, sendNext: 'text' }, asText.d);

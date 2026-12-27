@@ -19,11 +19,14 @@ export interface RouteSenders {
 }
 
 async function answered(t: Tap, r: Result): Promise<string | undefined> {
-  const { then, continue: next, force_reply: note } = r as Result & { then?: string; continue?: { agent?: string; text?: string; as?: string } | null; force_reply?: { text?: string } };
-  await t.soft('prompt_card', () => sendDuePrompt(t.chatId, {
+  const { then, rollout, continue: next, force_reply: note } = r as Result & { then?: string; rollout?: boolean; continue?: { agent?: string; text?: string; as?: string } | null; force_reply?: { text?: string } };
+  let sent = false;
+  await t.soft('prompt_card', async () => { ({ sent } = await sendDuePrompt(t.chatId, {
     replied: false, runStartedAt: '', sendNext: then === 'text' ? 'text' : then === 'next' ? 'true' : 'false', agent: '', ...(note?.text ? { noteText: note.text } : {}),
-  }, t.d));
+  }, t.d)); });
   const agent = then === 'continue' ? next?.agent?.replace(/^agent\./, '') : undefined;
+  // Der Tipp hat den Plan in Kraft gesetzt: Ohne weitere Frage kommen gleich die vereinbarten Einträge.
+  if (!agent && rollout === true && !sent) await t.soft('plan_rollout', () => t.d.menus.rolloutNext({ chatId: t.chatId, footerKey: '', skip: false }));
   if (!agent || !choiceAgents(t.d.manifests).has(agent)) return undefined;
   return t.run({ agent, mode: 'advisor', task: next?.text ?? '', tapTask: true, ...(next?.as === 'task' ? {} : { language: false }) });
 }
@@ -33,6 +36,8 @@ const tell = (t: Tap, where: string, chatId: string, key: string): Promise<void>
 export const makeRoutes = (s: RouteSenders = {}): readonly Route[] => [
   handoffRoute,
   { prefix: 'q', accepts: () => true, run: answered },
+  // Plan-Knopf, während eine Frage des Beraters wartet: Sie kommt ohne Lauf.
+  { prefix: 'plan', accepts: (r) => r.then === 'next', run: answered },
   {
     prefix: 'list', accepts: (r) => r.route === 'list',
     async run(t, r) {

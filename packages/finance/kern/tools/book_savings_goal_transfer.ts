@@ -43,7 +43,7 @@ export default defineWriteTool({
         text('finance.label.to', effective.to_account_label),
         booked && { label: 'core.label.date', kind: 'date', value: effective.transaction_date },
         !!p.purpose && text('finance.label.purpose', p.purpose),
-        Number(preview.shortfall) > 0 && { label: 'finance.label.depot_shortfall', ...eur(preview.shortfall) },
+        Number(preview.shortfall) > 0 && { kind: 'note', value: 'finance.note.depot_shortfall', params: { amount: eur(preview.shortfall) } },
         !booked && { kind: 'note', value: 'finance.note.reassign_no_money' },
         !!effective.rate_pot_name && { kind: 'note', value: 'finance.note.rate_continues', params: { pot: effective.rate_pot_label } },
         dbLines(preview),

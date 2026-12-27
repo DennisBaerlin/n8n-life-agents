@@ -40,6 +40,11 @@ function evaluate(w: { nodes: Node[] }, name: string, field: string, items: Reco
   const $ = (from: string) => { assert.ok(items[from], `Ausdruck liest ${from}`); return { item: { json: items[from] }, first: () => ({ json: items[from] }) }; };
   return new Function('$', `return (${expression.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '')});`)($);
 }
+// Feld eines Knotens, dessen Ausdruck nur die Antwort der fn davor liest.
+function answerOf(w: { nodes: Node[] }, name: string, field: string, r: JsonObject): unknown {
+  const value = node(w, name).parameters.assignments!.assignments.find((a) => a.name === field)!.value;
+  return value.startsWith('={{') ? new Function('$json', `return (${value.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '')});`)({ r }) : value;
+}
 const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 // ---- Aufbau -------------------------------------------------------------------------------------------------------
@@ -115,14 +120,14 @@ async function clearPlans(): Promise<void> {
 beforeEach(async () => { sent.length = 0; alerts.length = 0; await clearPlans(); });
 
 const propose = (section_key: string, topics: Json | string, more: JsonObject = {}, chat = OWNER) =>
-  result('propose_plan_topics', { domain: D, section_key, topics: typeof topics === 'string' ? topics : JSON.stringify(topics), one_card: false, more_in_part: false, ...more }, chat);
+  result('propose_plan_topics', { domain: D, section_key, topics: typeof topics === 'string' ? topics : JSON.stringify(topics), one_card: false, more_in_part: false, full_review: false, ...more }, chat);
 
 describe('propose_plan_topics', () => {
   test('Themen werden Karten, gespeichert ist noch nichts; je Thema eine oder alle auf einer', async () => {
     const two = [{ topic: 'Rolle', content: 'Teamleitung im Gartenbau.' }, { topic: 'Ort', content: 'Nur in Leipzig.' }];
     const r = await propose('targets', two, { more_in_part: true });
     const rows = await prompts();
-    assert.deepEqual(r, { ok: true, cards: 2, prompt_ids: rows.map((p) => Number(p.id)), deferred_entries: [] });
+    assert.deepEqual(r, { ok: true, cards: 2, prompt_ids: rows.map((p) => Number(p.id)), deferred_entries: [], next: r.next });
     assert.deepEqual(rows.map((p) => [p.payload.more_in_part, (p.payload.topics as JsonObject[]).length]), [[true, 1], [true, 1]]);
     assert.deepEqual(await plans(), []);
     const one = await propose('targets', two, { one_card: true });
@@ -147,10 +152,30 @@ describe('propose_plan_topics', () => {
   test('Der Satz der Ablehnung ist der des gebauten Ablaufs', () => {
     const w = workflow('core', 'agent.tool_propose_plan_topics');
     for (const r of [{ code: 'too_long', reason: 'x' }, { reason: 'y', topic_index: 3 }, { code: 'a', topic_index: 1 }, {}] as JsonObject[]) {
-      const expression = node(w, 'Topics rejected').parameters.assignments!.assignments.find((a) => a.name === 'error')!.value;
-      const want = new Function('$json', `return (${expression.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '')});`)({ r });
-      assert.equal(proposePlanTopics.rejected!(r, {} as never).error, want);
+      assert.equal(proposePlanTopics.rejected!(r, {} as never).error, answerOf(w, 'Topics rejected', 'error', r));
     }
+  });
+
+  test('Kleine Änderung am gültigen Plan: Die Karte ist gleich die eine Frage; ohne Unterschied keine. Was danach kommt, sagt next wie im gebauten Ablauf', async () => {
+    const w = workflow('core', 'agent.tool_propose_plan_topics');
+    for (const r of [{ cards: 1 }, { cards: 1, deferred_entries: [] }, { cards: 1, deferred_entries: [{ id: 1 }] }, { cards: 0, next: 'Say so.' }, { cards: 0 }] as JsonObject[]) {
+      assert.equal((proposePlanTopics.result!(r, {} as never) as JsonObject).next, answerOf(w, 'Return', 'next', r), JSON.stringify(r));
+    }
+    await save('targets', 'Rolle', 'Teamleitung im Gartenbau.');
+    await publishNow();
+    const change = (content: string, more: JsonObject = {}) => propose('targets', [{ topic: 'Rolle', content }], more);
+    const same = await change('Teamleitung im Gartenbau.');
+    assert.deepEqual([same.ok, same.cards, await prompts()], [true, 0, []]);
+    assert.match(String(same.next), /^Nothing differs from the published plan/);
+    const kinds = async () => (await admin.many<{ kind: string }>("SELECT kind FROM agent.chat_prompts WHERE status IN ('open', 'queued')")).map((p) => p.kind);
+    assert.equal((await change('Teamleitung in einer Baumschule.', { check_findings: '[{"text":"Der Kurs ist offen.","outcome":"deferred"}]' })).cards, 1);
+    assert.deepEqual(await kinds(), ['plan_change']);
+    assert.match(JSON.stringify((await prompts()).at(-1)!.card.lines), /Der Kurs ist offen\./, 'die Angaben zur kleinen Änderung kommen an');
+    await clearPlans();
+    await save('targets', 'Rolle', 'Teamleitung im Gartenbau.');
+    await publishNow();
+    await change('Teamleitung in einer Baumschule.', { full_review: true });
+    assert.deepEqual(await kinds(), ['topic'], 'auf Wunsch der ganze Plan, Teil für Teil');
   });
 
   test('Streichen: eigene Kartenzeile, gespeichert bleiben nur vier Schlüssel', async () => {
@@ -183,7 +208,14 @@ describe('record_check_findings', () => {
   const record = (findings: Json | string) => result('record_check_findings', { domain: D, findings: typeof findings === 'string' ? findings : JSON.stringify(findings) });
 
   test('Leere Liste, zweiter Durchgang als letzter, der dritte wird abgelehnt', async () => {
-    assert.deepEqual(await record([]), { ok: false, error: 'Not recorded (no_draft): there is no plan draft to check' });
+    // Den Grund nennt die Funktion.
+    const refused = async () => { const r = await admin.fn('agent.fn_advisor_record_check_findings', { domain: D, chat_id: String(OWNER), findings: '[]' }); return [r.code, { ok: false, error: `Not recorded (${r.code}): ${r.reason}` }]; };
+    assert.deepEqual(['no_draft', await record([])], await refused());
+    await save('targets', 'Rolle', 'Teamleitung im Gartenbau.');
+    await publishNow();
+    await save('targets', 'Rolle', 'Teamleitung in einer Baumschule.');
+    assert.deepEqual(['small_change', await record([])], await refused());
+    await clearPlans();
     await save('targets', 'Rolle', 'Teamleitung im Gartenbau.', { open_points: ['Gehalt klären'] });
     const first = await record([]);
     assert.deepEqual(Object.keys(first).sort(), ['counts', 'last_pass', 'ok', 'pass'], 'die Karten kündigt niemand an');
@@ -205,6 +237,8 @@ describe('record_check_findings', () => {
 
 describe('publish_plan', () => {
   const N8N = workflow('core', 'agent.tool_publish_plan');
+  // Der Nutzer wollte den ganzen Plan durchgehen: Erst dann bestätigt auch bei einem gültigen Plan die Karte.
+  const wholePlan = () => admin.many("UPDATE agent.advisor_plans SET full_review = true WHERE status = 'draft'");
   // Karte des gebauten Ablaufs: seine eigene Abfrage und derselbe Probelauf, eingesetzt in seinen Ausdruck.
   async function shippedSummary(input: JsonObject, chat: number): Promise<CardSummary> {
     const start = { ...input, chat_id: String(chat) };
@@ -232,6 +266,7 @@ describe('publish_plan', () => {
     assert.deepEqual({ ...done, plan_id: 0 }, { ok: true, plan_id: 0, version: 1, superseded_plan_id: 0, context_name: 'career_planning', section_count: 2, sync: null });
 
     await save('targets', 'Rolle', 'Teamleitung in einer Baumschule.');
+    await wholePlan();
     const second = await card('publish_plan', { domain: D });
     const summary = second.request.summary;
     assert.deepEqual(plain(summary), plain(await shippedSummary({ domain: D }, OWNER)));
@@ -261,6 +296,7 @@ describe('publish_plan', () => {
     await publishNow();
     await admin.many(`INSERT INTO agent.advisor_plans (domain, person_id, version, status, plan_name, interview_state)
       VALUES ($1, 'kern_erika', 2, 'draft', 'x', $2::jsonb)`, [D, JSON.stringify({ path: { topics: [{ topic: 'Kurs', content: 'Meisterkurs belegen.', data: {}, saved_at: '2026-01-02' }] } })]);
+    await wholePlan();
     const { request } = await card('publish_plan', { domain: D });
     assert.equal(request.summary.lines[1]!.value, 3);
   });
@@ -325,8 +361,20 @@ describe('publish_plan', () => {
   const enter = () => admin.many("UPDATE agent.handoff_tasks SET status = 'done', closed_at = now(), close_reason = 'entered' WHERE text = 'Kursgebühr 300'");
   const REPLACED = /^an entry of the current plan that this draft replaces was entered in the meantime, publishing may set up a second one: .*"Kursgebühr 300".*"Kurs".*"Kursgebühr 400"/;
 
+  test('Kleine Änderung am gültigen Plan: Statt der Karte steht die eine Frage im Chat, eine Absage kommt vorher; beides wie im gebauten Ablauf', async () => {
+    await replacing();
+    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: true, published: false, note: answerOf(N8N, 'Return asked', 'note', {}) });
+    const [asked] = await admin.many('SELECT kind, status FROM agent.chat_prompts');
+    assert.deepEqual([asked, (await plans()).map((p) => p.status)], [{ kind: 'plan_change', status: 'queued' }, ['active', 'draft']]);
+    await enter();
+    const raw = await admin.fn('agent.fn_advisor_propose_change', { domain: D, chat_id: String(OWNER) });
+    assert.equal(raw.code, 'replaced_entry_done');
+    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: false, error: answerOf(N8N, 'Change rejected', 'error', raw) });
+  });
+
   test('replaced_entry_done vor der Karte: keine Karte, der Code kommt an', async () => {
     await replacing();
+    await wholePlan();
     await enter();
     const r = await result('publish_plan', { domain: D });
     assert.deepEqual([r.ok, r.card_sent, r.code], [false, false, 'replaced_entry_done']);
@@ -335,6 +383,7 @@ describe('publish_plan', () => {
 
   test('replaced_entry_done nach dem Ja: Grund und Code, veröffentlicht ist nichts', async () => {
     await replacing();
+    await wholePlan();
     const open = await card('publish_plan', { domain: D });
     await enter();
     const r = await commit(open);
@@ -462,6 +511,8 @@ describe('conversationHead', () => {
       { progress: null, open_prompt: prompt('agent.finance_advisor'), open_points: null, other_plans: null },
       { progress: null, open_prompt: { id: 3, kind: 'choice', agent: 'agent.career_advisor', label: null }, open_points: null, other_plans: null },
       { progress, open_prompt: prompt('agent.finance_advisor'), open_points: [{ id: 2, text: 'x' }], other_plans: 'career', review_block: 'review: zwei\nZeilen' },
+      { progress: { ...progress, phase: 'change', current: null, changes: { new: ['Kurs "A"'], changed: ['Rolle'], removed: ['Ort'] }, rollout_next: 'handoff' }, open_prompt: null, waiting_card: { id: 7, kind: 'plan_change', label: 'Rolle' }, open_points: null, other_plans: null },
+      { progress: { ok: true, mode: 'existing', phase: 'change', changes: { new: [] } }, open_prompt: prompt('agent.career_advisor'), waiting_card: { id: 8, kind: 'check', label: null }, open_points: [{ id: 2, text: 'x' }], other_plans: null },
       { progress: null, open_prompt: null, open_points: null, other_plans: null },
     ];
     for (const row of rows) {
@@ -481,7 +532,7 @@ describe('conversationHead', () => {
     assert.deepEqual(rows.map((r) => [r.event, r.fields.code]), [['db_error', 'db_unreachable'], ['db_error', 'db_unreachable']]);
   });
 
-  test('gegen die Datenbank: Neben einem gültigen Plan zählt ein übernommener Teil nicht als erledigt', async () => {
+  test('gegen die Datenbank: kleine Änderung am gültigen Plan; geht der Nutzer den ganzen durch, zählt ein übernommener Teil nicht als erledigt', async () => {
     const both = async (chat: number): Promise<{ career: string; finance: string }> => {
       const ctx = await context(chat);
       const read = async (w: typeof CAREER, domain: string) => plain((await admin.one<Row>(query(w, 'Advisor conversation read'), [JSON.stringify({ chat_id: String(chat), domain })]))!);
@@ -498,9 +549,12 @@ describe('conversationHead', () => {
     await propose('path', [{ topic: 'Kurs', content: 'Meisterkurs belegen.' }]);
     await admin.many("UPDATE agent.chat_prompts SET status = 'open' WHERE status = 'queued'");
     const { career: head } = await both(OWNER);
-    assert.match(head, /^## Conversation context\nprogress: part \d of 3 \(\w+\) \| 1 done \| mode existing \| phase \w+/);
-    assert.match(head, /\nopen_prompt: topic "path: Kurs" \(\d+\)\nopen_points: \[1\] Gehalt klären\nother_plans: finance \(draft\)$/);
-    assert.equal(Object.keys((await plans())[1]!.interview_state).length, 2, 'der Entwurf enthält trotzdem den ganzen Plan');
+    assert.match(head, /^## Conversation context\nprogress: small change to the published plan \("Kurs", "Rolle"\) \| mode existing \| phase change\nopen_prompt: plan_change "[^"]+" \((\d+)\)\nwaiting_card: plan_change "[^"]+" \(\1\)\n/);
+    assert.match(head, /\nopen_points: \[1\] Gehalt klären\nother_plans: finance \(draft\)$/);
+    await admin.many("UPDATE agent.advisor_plans SET full_review = true WHERE status = 'draft'");
+    await admin.many('DELETE FROM agent.chat_prompts');
+    assert.match((await both(OWNER)).career, /^## Conversation context\nprogress: part \d of 3 \(\w+\) \| 2 done \| mode existing \| phase \w+\nopen_points: /);
+    assert.equal(Object.keys((await plans())[1]!.interview_state).length, 3, 'der Entwurf enthält trotzdem den ganzen Plan');
     await both(PARTNER);
     assert.equal(await career(await context(STRANGER)), '');
   });

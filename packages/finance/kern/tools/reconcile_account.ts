@@ -1,17 +1,17 @@
 // Kontostand bestätigen, zum Stichtag. Karte und Buchung lesen dieselben Funktionen; gerechnet wird nur dort.
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
-import type { CardLine } from '../../../../provisioning/kern/src/types.ts';
+import type { CardLine, Json } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, lines, text, tpl } from '../lib/card_lines.ts';
 import { oneAccount, refuse } from '../lib/resolve.ts';
 
-interface Balance { db_balance: string; currency: string; reconciliation_date: string; blocker: string | null; diff: string; skip_count: number; skip_until: string | null; confirmed_value: CardLine }
+interface Balance { db_balance: string; currency: string; reconciliation_date: string; blocker: string | null; diff: string; skip_count: number; skip_until: string | null; skip_names: Json; confirmed_value: CardLine }
 const SQL = `WITH s AS (SELECT a.id, a.currency, c.minor_unit, core.fn_resolve_date(NULLIF(($1::jsonb)->>'reconciliation_date', '')) AS sd
                FROM finance.accounts a JOIN finance.currencies c ON c.code = a.currency WHERE a.id = (($1::jsonb)->>'account_id')::int),
      o AS (SELECT s.*, finance.fn_stated_or_offered($1::jsonb, finance.fn_parse_numeric_or_null($1::jsonb, 'confirmed_balance', true), s.sd, jsonb_build_object('account_id', s.id, 'currency', s.currency)) AS org FROM s),
      x AS (SELECT o.*, COALESCE((o.org->>'balance_date')::date, o.sd, core.fn_today()) AS d,
                   ROUND(finance.fn_parse_numeric_or_null($1::jsonb, 'confirmed_balance', true), o.minor_unit) AS confirmed FROM o)
 SELECT finance.fn_get_balance_as_of(x.id, x.d) AS db_balance, x.currency, x.d::text AS reconciliation_date, finance.fn_reconcile_blocker(x.id, x.d) AS blocker,
-       x.confirmed - finance.fn_get_balance_as_of(x.id, x.d) AS diff, od.n AS skip_count, od.until AS skip_until,
+       x.confirmed - finance.fn_get_balance_as_of(x.id, x.d) AS diff, od.n AS skip_count, od.until AS skip_until, finance.fn_reconcile_open_due_names(x.id, x.d) AS skip_names,
        finance.fn_ui_value_origin(core.fn_ui_money(x.confirmed, x.currency), x.org->>'value_origin', x.d) AS confirmed_value
   FROM x CROSS JOIN LATERAL (SELECT count(*)::int AS n, to_char(max(COALESCE(o.due_date, o.interest_period_end)), 'YYYY-MM-DD') AS until
                                FROM finance.fn_reconcile_open_due(x.id, x.d) o) od`;
@@ -48,7 +48,7 @@ export default defineWriteTool({
         tpl('finance.label.difference', diff !== 0 ? 'finance.tpl.diff_correction' : 'finance.tpl.diff_none', { value: money(diff) }),
         b.confirmed_value.kind !== 'tpl' && { label: 'core.label.date', kind: 'date', value: b.reconciliation_date },
         text('core.label.note', p.notes),
-        b.skip_count > 0 && { kind: 'note', value: 'finance.note.reconcile_closes_due', params: { n: b.skip_count, date: { kind: 'date', value: b.skip_until } } },
+        b.skip_count > 0 && { kind: 'note', value: 'finance.note.reconcile_closes_due', params: { names: b.skip_names, date: { kind: 'date', value: b.skip_until } } },
         dbLines(preview),
       ),
     };

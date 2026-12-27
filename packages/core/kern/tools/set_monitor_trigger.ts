@@ -5,10 +5,10 @@ import type { CardLine, CardValue, JsonObject } from '../../../../provisioning/k
 import { every } from '../lib/check_interval.ts';
 import { DATE_HINT_FORWARD } from '../lib/date_hint.ts';
 import { modelId } from '../lib/model_id.ts';
-import { cut, DOMAINS, methodParams, notFound, PROBE_COLUMNS, probeLine, rangeLine, triggerDomain, webValue } from '../lib/monitor_value.ts';
+import { comparator, cut, DOMAINS, methodParams, notFound, PROBE_COLUMNS, probeLine, rangeLine, triggerDomain, webValue, withUnit } from '../lib/monitor_value.ts';
 import type { Probe, Resolved } from '../lib/monitor_value.ts';
 
-interface Trigger extends Resolved { method: string; spec: JsonObject; unit: string | null; min: string | null; max: string | null; jump: string | null; last: string | null; status: string;
+interface Trigger extends Resolved { method: string; spec: JsonObject; unit: string | null; comparator: string | null; threshold: string | null; min: string | null; max: string | null; jump: string | null; last: string | null; status: string;
   due: { ok: boolean; reason?: string; due_date?: string } | null }
 
 export default defineWriteTool({
@@ -40,7 +40,7 @@ export default defineWriteTool({
     const host = ctx.db.as('host');
     const domain = triggerDomain(ctx, input.domain);
     const old = (await host.one<Trigger>(
-      `SELECT r.hit_count, r.candidates::text AS candidates, t.acquisition_method AS method, t.acquisition_spec AS spec, t.expected_unit AS unit, t.min_plausible AS min, t.max_plausible AS max,
+      `SELECT r.hit_count, r.candidates::text AS candidates, t.acquisition_method AS method, t.acquisition_spec AS spec, t.expected_unit AS unit, t.comparator, trim_scale(t.threshold_value)::text AS threshold, t.min_plausible AS min, t.max_plausible AS max,
               t.max_jump_pct AS jump, t.last_value AS last, t.status, CASE WHEN $3::text IS NOT NULL THEN agent.fn_resolve_monitor_due($3) END AS due
          FROM agent.fn_resolve_monitor_trigger($1, $2, false) r LEFT JOIN agent.monitor_triggers t ON t.id = r.id`, [input.label, domain, input.due_date ?? null]))!;
     const missing = notFound(old);
@@ -63,15 +63,17 @@ export default defineWriteTool({
       if (!tested.ok) return { ok: false, error: `Test acquisition with the NEW spec failed BEFORE approval - nothing was changed. Reason: ${tested.reason || 'unknown'}. Refine the acquisition with the user and retry.` };
       probe = tested;
     }
-    return withCard({ ...input, chat_id: ctx.chatId, domain, acquisition_params: changed, due_date: old.due?.due_date }, { status: old.status, probe });
+    return withCard({ ...input, chat_id: ctx.chatId, domain, acquisition_params: changed, due_date: old.due?.due_date }, { old, probe });
   },
-  card(p, _preview, { status, probe }) {
+  card(p, _preview, { old, probe }) {
+    const { status } = old;
     const lines: CardLine[] = [{ label: 'core.label.trigger', kind: 'tpl', value: 'core.tpl.monitor_trigger_ref',
       params: { label: p.label, domain: p.domain, status: { kind: 'enum', enum: 'core.enum.trigger_status', value: status } } }];
     const add = (given: CardValue, line: CardLine): void => { if (given) lines.push(line); };
     add(p.new_label, { label: 'core.label.new_label', kind: 'text', value: p.new_label });
-    add(p.comparator, { label: 'core.label.comparison', kind: 'text', value: p.comparator === 'lte' ? '<=' : '>=' });
-    add(p.threshold_value, { label: 'core.label.new_threshold', kind: 'text', value: p.threshold_value });
+    // Vergleich und Grenze stehen immer zusammen da, das nicht Geänderte mit dem heutigen Wert.
+    add(p.comparator ?? p.threshold_value, { label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_threshold',
+      params: { op: comparator(p.comparator ?? old.comparator), value: p.threshold_value ?? old.threshold, unit: withUnit(p.expected_unit ?? old.unit) } });
     add(p.drawdown_pct, { label: 'core.label.new_drawdown', kind: 'tpl', value: 'core.tpl.percent', params: { pct: p.drawdown_pct } });
     add(p.due_date, { label: 'core.label.new_due', kind: 'date', value: p.due_date });
     add(p.warn_days_before, { label: 'core.label.warn_before', kind: 'tpl', value: 'core.tpl.days', params: { days: p.warn_days_before } });

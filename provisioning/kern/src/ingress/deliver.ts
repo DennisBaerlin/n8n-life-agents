@@ -91,9 +91,10 @@ class Exit {
     await this.finish();
     if (end.kind === 'started') return;
     const { sent } = await sendDuePrompt(chatId, { ...end.due, runStartedAt: turn.run_at }, d);
+    const missing = sent ? undefined : end.missing;
     if (sent) this.step('due_prompt');
-    else if (end.missing) { this.step('due_prompt_missing'); await this.say(end.missing); }
-    await d.menus.rolloutNext({ chatId, footerKey: '', skip: end.skip || sent });
+    else if (missing) { this.step('due_prompt_missing'); await this.say(missing); }
+    await d.menus.rolloutNext({ chatId, footerKey: '', skip: end.skip || sent || !!missing });
   }
 
   async answer(): Promise<Ending> {
@@ -142,7 +143,7 @@ class Exit {
     if (input.net) await this.bind(this.netOwner(input.net.tool, input.net.result, input.netFailed));
     return {
       kind: 'said', skip: c.reactOnly || c.silent || c.open || asksBack(choice ? body : text),
-      due: { replied: !choice && (text !== '' || c.silent), sendNext: choice ? 'false' : 'true', agent: c.answerAgent ? `agent.${c.answerAgent}` : '', ...(choice ? { choice } : {}) },
+      due: { replied: !choice && (text !== '' || c.silent), sendNext: choice ? 'false' : 'true', agent: c.answerAgent ? `agent.${c.answerAgent}` : '', asked: c.open || asksBack(c.body), ...(choice ? { choice } : {}) },
       ...(choice ? { missing: body } : c.awaitPrompt ? { missing: t.text('core.orch.relay_empty') } : {}),
     };
   }
@@ -220,14 +221,17 @@ class Exit {
   }
 
   async reply(a: Answer, x: { ran?: string; sendNext?: 'true' | 'false' } = {}): Promise<Ending> {
-    const { text, choices } = stripMarkers(a.text);
+    const { text, choices, noReply } = stripMarkers(a.text);
+    // Schweigt der Berater, antwortet seine wartende Karte, sonst der feste Hinweis.
+    const quiet = !text && !noReply;
     const choice = text && text.length <= MAX_CHOICE_TEXT && choices && choiceAgents(this.d.manifests).has(a.agent) ? await this.offer(choices, a.agent, text) : undefined;
     const sent = !!choice && (await sendDuePrompt(this.chatId, { replied: false, runStartedAt: '', sendNext: 'false', agent: '', choice }, this.d)).sent;
     if (sent) this.step('choice_sent');
     else if (text) await this.say(text);
     await this.bindTap(a.agent, a.text);
     const answered = x.ran ?? a.agent;
-    return { kind: 'said', due: { replied: true, sendNext: x.sendNext ?? 'true', agent: answered && `agent.${answered}` }, skip: sent || a.open || asksBack(text) };
+    return { kind: 'said', due: { replied: !quiet, sendNext: x.sendNext ?? 'true', agent: answered && `agent.${answered}` }, skip: sent || a.open || asksBack(text),
+      ...(quiet ? { missing: this.t.text('core.orch.relay_empty') } : {}) };
   }
 
   // ---- Vereinbarte Einträge: ein Lauf je Eintrag ------------------------------------------------------------------------

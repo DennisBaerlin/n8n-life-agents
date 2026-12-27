@@ -3,7 +3,7 @@
 import type { IngressDeps } from '../types.ts';
 import type { Result, Route, Tap } from './dispatch.ts';
 
-const START = 'The user tapped the plan button in the onboarding menu. Start right away without offering first: if a draft exists, resume it; otherwise, if the published plan lists plan gaps, work on them now; if there is no plan yet, start the plan interview with its first section; if the plan is complete, run a plan review.';
+const START = 'The user tapped the plan button in the onboarding menu. Start right away without offering first: if a draft exists, resume it (progress phase change: call tool_publish_plan right away, never go through the parts); otherwise, if the published plan lists plan gaps, work on them now; if there is no plan yet, start the plan interview with its first section; if the plan is complete, run a plan review.';
 const EXPLAIN = 'Explain mode. A household member tapped [Explain the plan] on the message about the updated household plan. Explain the current published plan in plain words: what it means for this person, what changed in the latest version (the saved change summary follows below), and the next steps. Then answer questions. Read only: do not start or continue a plan interview and do not save or publish anything. If the person wants something changed, point to the [Wish to the owner] button or offer to send the wish now.';
 const WISH = 'Wish mode. A household member tapped [Wish to the owner] on the message about the updated household plan. Ask briefly what they would like the owner to change in the plan, take their words verbatim (their own language) and send them with tool_record_plan_wish. Do not change the plan yourself.';
 // Danach folgen die Daten des Knopfs.

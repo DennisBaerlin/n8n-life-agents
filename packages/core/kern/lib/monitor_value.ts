@@ -1,7 +1,7 @@
 // Gemeinsames der Wächter: Wert aus dem Netz beschaffen und den Test vor der Karte zeigen. Werkzeuge und Zeitplan rufen dasselbe, damit der
 // Test prüft, was später läuft. Zwilling von scripts/build/lib/monitor_helpers.ps1.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
-import type { CardLine, CronContext, Json, JsonObject, ModelReply, ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
+import type { CardLine, CardValue, CronContext, Json, JsonObject, ModelReply, ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
 import { answerText, stripFences } from './model_answer.ts';
 import { packageKnowledge } from './manifests.ts';
 
@@ -75,6 +75,7 @@ export const PROBE_COLUMNS = "r->>'value' AS value, r->>'unit' AS unit, r->>'as_
 export interface Probe { value: string | null; unit: string | null; as_of: string | null; source: string | null; display: Json }
 
 export const withUnit = (unit: string | null | undefined): string => (unit ? ` ${unit}` : '');
+export const comparator = (op: string | null | undefined): CardValue => ({ kind: 'enum', enum: 'core.enum.comparator', value: op === 'lte' ? 'lte' : 'gte' });
 export const cut = (text: string): string => (text.length > 200 ? `${text.slice(0, 200)}…` : text);
 
 export function probeLine(label: string, p: Probe): CardLine {

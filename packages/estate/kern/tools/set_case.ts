@@ -31,15 +31,14 @@ export default defineWriteTool({
     return { chat_id: ctx.chatId, case_id: i.case_id, knowledge_date: i.knowledge_date, bundesland: i.bundesland, flags };
   },
   card(p) {
-    const said = (v: boolean | null) => CASE_FLAGS.filter((k) => p.flags[k] === v).map((k) => enumValue('estate.enum.case_flag', k));
+    // Vergessen nennt die Frage („ob es ein Testament gibt“): Die Aussage „Testament vorhanden“ läse sich dort wie das Ergebnis.
+    const said = (v: boolean | null) => CASE_FLAGS.filter((k) => p.flags[k] === v).map((k) => enumValue(v === null ? 'estate.enum.case_flag_open' : 'estate.enum.case_flag', k));
     return {
       title: 'estate.hitl.set_case', card_kind: 'change',
       lines: [
         textLine('estate.label.case_no', p.case_id),
-        p.knowledge_date ? { label: 'estate.label.new_knowledge_date', kind: 'date', value: p.knowledge_date }
-          : { label: 'estate.label.new_knowledge_date', kind: 'key', value: 'estate.value.unchanged' },
-        p.bundesland ? enumLine('estate.label.new_state', 'estate.enum.state', p.bundesland)
-          : { label: 'estate.label.new_state', kind: 'key', value: 'estate.value.unchanged' },
+        { label: 'estate.label.new_knowledge_date', kind: 'date', value: p.knowledge_date, omit_empty: true },
+        enumLine('estate.label.new_state', 'estate.enum.state', p.bundesland, true),
         { label: 'estate.label.flags_apply', kind: 'list', value: said(true), omit_empty: true },
         { label: 'estate.label.flags_not_apply', kind: 'list', value: said(false), omit_empty: true },
         { label: 'estate.label.flags_from_register', kind: 'list', value: said(null), omit_empty: true },

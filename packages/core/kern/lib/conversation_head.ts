@@ -7,17 +7,23 @@ import type { ReadContext } from '../../../../provisioning/kern/src/types.ts';
 interface Progress {
   ok?: boolean; mode?: string; phase?: string; rollout_next?: string | null; parts_total?: number; parts_done?: number;
   current?: { n?: number; section_key?: string } | null;
+  changes?: { new?: string[]; changed?: string[]; removed?: string[] } | null;
 }
 interface Row {
   progress: Progress | null;
   open_prompt: { id?: number | string; agent?: string; kind?: string; label?: string } | null;
+  // Karte des Beraters, die noch nicht gesendet ist.
+  waiting_card?: { id?: number | string; kind?: string; label?: string | null } | null;
   open_points: { id: number | string; text: string }[] | null;
   other_plans: string | null;
   review_block?: string | null;
 }
 
 const query = (reviewBlock: boolean): string => `SELECT core.fn_advisor_progress(jsonb_build_object('domain', $1::text, 'chat_id', $2::text)) AS progress,
-       core.fn_open_chat_prompt($2) AS open_prompt, core.fn_advisor_open_points($1, $2) AS open_points,
+       core.fn_open_chat_prompt($2) AS open_prompt,
+       (SELECT jsonb_build_object('id', c.id, 'kind', c.kind, 'label', c.payload->>'label')
+          FROM core.advisors a JOIN agent.chat_prompts c ON c.id = core.fn_chat_prompt_waiting($2, a.advisor_agent) WHERE a.domain = $1) AS waiting_card,
+       core.fn_advisor_open_points($1, $2) AS open_points,
        ${reviewBlock ? 'core.fn_advisor_review_block($1, $2) AS review_block,' : ''}
        (SELECT string_agg(DISTINCT p.domain || CASE WHEN p.status = 'draft' THEN ' (draft)' ELSE '' END, ', '
                  ORDER BY p.domain || CASE WHEN p.status = 'draft' THEN ' (draft)' ELSE '' END)
@@ -30,11 +36,15 @@ function lines(r: Row, agent: string): string[] {
   const out: string[] = [];
   const pr = r.progress ?? {};
   if (pr.ok === true) {
-    const part = pr.current?.n ? `part ${pr.current.n} of ${pr.parts_total || 0} (${pr.current.section_key})` : `all ${pr.parts_total || 0} parts present`;
-    out.push(`progress: ${part} | ${pr.parts_done || 0} done | mode ${pr.mode} | phase ${pr.phase}${pr.rollout_next ? ` | next ${pr.rollout_next}` : ''}`);
+    const changed = [...pr.changes?.new ?? [], ...pr.changes?.changed ?? [], ...pr.changes?.removed ?? []].map((topic) => JSON.stringify(topic)).join(', ');
+    const where = pr.phase === 'change' ? `small change to the published plan${changed ? ` (${changed})` : ''}`
+      : `${pr.current?.n ? `part ${pr.current.n} of ${pr.parts_total || 0} (${pr.current.section_key})` : `all ${pr.parts_total || 0} parts present`} | ${pr.parts_done || 0} done`;
+    out.push(`progress: ${where} | mode ${pr.mode} | phase ${pr.phase}${pr.rollout_next ? ` | next ${pr.rollout_next}` : ''}`);
   }
   const op = r.open_prompt;
   if (op?.id && op.agent === agent) out.push(`open_prompt: ${op.kind} ${JSON.stringify(String(op.label || ''))} (${op.id})`);
+  const waiting = r.waiting_card;
+  if (waiting?.id) out.push(`waiting_card: ${waiting.kind} ${JSON.stringify(String(waiting.label || ''))} (${waiting.id})`);
   if (Array.isArray(r.open_points) && r.open_points.length) out.push(`open_points: ${r.open_points.map((o) => `[${o.id}] ${o.text}`).join('; ')}`);
   if (r.other_plans) out.push(`other_plans: ${r.other_plans}`);
   if (r.review_block) out.push(r.review_block);

@@ -336,6 +336,34 @@ test('Plan-Knöpfe: Auftrag, Sprache und Angaben für die Antwort; Quittung und 
   }
 });
 
+test('Plan-Knopf, während eine Frage des Beraters wartet: Sie kommt gleich, ohne Lauf', async () => {
+  const route = nodeOf(main, 'Prompt route?').parameters.conditions!.conditions[0]!.leftValue;
+  for (const then of ['next', 'none']) {
+    await admin.many('DELETE FROM agent.chat_prompts');
+    await question('queued', 'Wartende Frage');
+    await handler({ ok: true, then });
+    const r = await tap(OWNER, 'plan:finance');
+    const comes = evaluate(route, { 'Trigger normalize': { callback_query: { data: 'plan:finance' } }, 'Dispatch callback': { result: { ok: true, then } } });
+    assert.deepEqual([comes, r.seen.map((s) => s.slice(0, 3)), r.requests.length], [then === 'next', [['ack', ''], ['mark', CHOSEN], ...(comes ? [['send', OWNER, 'Wartende Frage']] : [])], 0], then);
+  }
+});
+
+test('Der Tipp setzt den Plan in Kraft: Ohne weitere Frage folgen gleich die vereinbarten Einträge', async () => {
+  const rollout = nodeOf(main, 'Prompt rollout?').parameters.conditions!.conditions[0]!.leftValue;
+  const steps: Seen = ['rolloutNext', { chatId: String(OWNER), footerKey: '', skip: false }];
+  for (const [ret, waiting] of [[{ then: 'none', rollout: true }, true], [{ then: 'next', rollout: true }, true], [{ then: 'next', rollout: true }, false], [{ then: 'next' }, false]] as const) {
+    await admin.many('DELETE FROM agent.chat_prompts');
+    const id = await question('open', 'Gilt der Plan so?');
+    if (waiting) await question('queued', 'Zweite Frage');
+    const result = { ok: true, ...ret };
+    await handler(result);
+    const r = await tap(OWNER, `q:${id}:yes`);
+    const sent = r.seen.some(([what]) => what === 'send');
+    const want = evaluate(rollout, { 'Dispatch callback': { result }, 'Prompt card': { sent } });
+    assert.deepEqual([sent, r.seen.at(-1)], [waiting && ret.then === 'next', want ? steps : r.seen[sent ? 2 : 1]], JSON.stringify([ret, waiting]));
+  }
+});
+
 test('Plan teilen: ohne Modell, das Ergebnis kommt als Nachricht', async () => {
   await handler({ ok: true, route: 'plan', verb: 'share', domain: 'finance', version: 3 });
   const none = { ok: true, sent: 0, failed: 0, already: 0, none: true };

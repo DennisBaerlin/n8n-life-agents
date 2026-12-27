@@ -57,7 +57,7 @@ const RULES: [name: string, c: Case, want: Partial<Composed>][] = [
   ['der Verteiler gibt selbst ab, das Ziel scheitert: Sein Satz steht nicht im Gedächtnis', { router: `${HAND}\nHANDOVER: ${entry}`, net: [entry, { ok: false, error: 'overloaded' }] }, { body: 'core.orch.agent_unavailable', memory: 'NOFRAME' }],
   ['Netz-Ziel antwortet: zählt wie ein weiterer Schritt', { router: 'FRAME', steps: [[ADVISOR, `${HAND}\nHANDOVER`]], net: [entry, 'Eingetragen.'] }, { body: 'Eingetragen.', answerAgent: entry, memory: 'FRAME' }],
   ['Netz scheitert ohne Text', { steps: [[ADVISOR, `${HAND}\nHANDOVER`]], net: [entry, { ok: false, error: 'overloaded' }] }, { body: 'core.orch.agent_unavailable', open: false }],
-  ['leere Antwort eines Beraters: Die Karte sagt es', { steps: [[ADVISOR, '']] }, { body: '', awaitPrompt: true, replyOk: true, silent: false, hasParts: false, answerAgent: null }],
+  ['leere Antwort eines Beraters: Die Karte sagt es', { steps: [[ADVISOR, '']] }, { body: '', awaitPrompt: true, replyOk: true, silent: false, hasParts: false, answerAgent: ADVISOR }],
   ['leere Antwort eines Fach-Agenten ist keine', { steps: [[entry, '']] }, { body: EMPTY, awaitPrompt: false, replyOk: false }],
   ['leere Antwort nach einem Fehler auch nicht', { steps: [[ADVISOR, { ok: false, error: 'overloaded' }]] }, { body: EMPTY, awaitPrompt: false }],
   ['bewusstes Schweigen', { router: 'FRAME', steps: [[entry, 'NO_REPLY']] }, { body: '', silent: true, replyOk: true, signal: 'NOFRAME' }],

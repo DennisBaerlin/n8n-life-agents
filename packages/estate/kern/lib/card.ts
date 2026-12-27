@@ -3,7 +3,7 @@ import type { CardLine } from '../../../../provisioning/kern/src/types.ts';
 
 type Text = string | null | undefined;
 export type EnumGroup =
-  | 'estate.enum.asset_type' | 'estate.enum.burial_type' | 'estate.enum.case_flag' | 'estate.enum.case_phase' | 'estate.enum.case_type'
+  | 'estate.enum.asset_type' | 'estate.enum.burial_type' | 'estate.enum.case_flag' | 'estate.enum.case_flag_open' | 'estate.enum.case_phase' | 'estate.enum.case_type'
   | 'estate.enum.contact_role' | 'estate.enum.contract_action' | 'estate.enum.contract_category' | 'estate.enum.digital_action'
   | 'estate.enum.digital_category' | 'estate.enum.doc_form' | 'estate.enum.doc_status' | 'estate.enum.doc_type'
   | 'estate.enum.health_insurance_type' | 'estate.enum.legacy_status' | 'estate.enum.state' | 'estate.enum.storage_kind' | 'estate.enum.task_status';

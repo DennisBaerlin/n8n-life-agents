@@ -47,7 +47,7 @@
 #   Die Spuren twin_<Fall>_<Durchgang>.out liegen danach im Log-Ordner des Verbunds.
 #
 # Usage:  .\scripts\infra_test.ps1 [-Id ic01] [-Timeout 30] [-Verbose]
-#         .\scripts\infra_test.ps1 -Twin <Paket> [-Case cc06,ce01 | -Shard 1/10]
+#         .\scripts\infra_test.ps1 -Twin <Paket> [-Case cc06,ce01 | -Shard 1/6]
 # Exit-Code = Anzahl Fehler; 1 ohne Lauf, wenn ein Mock fehlt, den ein gewaehlter Fall verlangt (`requires`).
 # Voraussetzungen: Harnesses aktiv (build.ps1 -Only '*test_harness*' -> bootstrap_test_stack.ps1 -Reset);
 #   .env mit TEST_HARNESS_SECRET; die Mocks, die die gewaehlten Faelle verlangen (Feld requires; scripts\dev\enable_mock_*.ps1),

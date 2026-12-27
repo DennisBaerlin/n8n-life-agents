@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
-import type { CallContext, FileReply, JsonObject, ModelReply, ModelRequest } from '../src/types.ts';
+import type { CallContext, CardLine, FileReply, JsonObject, ModelReply, ModelRequest } from '../src/types.ts';
 import { runCode } from './cron_bench.ts';
 import { OWNER, ownModel, PARTNER } from './helpers.ts';
 import { builtNodes, evaluate, nodeOf, renderCard, toolBench } from './tool_bench.ts';
@@ -28,6 +28,7 @@ const returned = (tool: string, node: string, items: Items, $json: JsonObject = 
   .map((a) => [a.name, /^(true|false)$/.test(a.value) ? a.value === 'true' : evaluate(a.value, items, { $json })])));
 const resultOf = (o: { card: Parked } | { result: JsonObject }): JsonObject => ('result' in o ? plain(o.result) : assert.fail('unerwartete Karte'));
 const cardOf = (o: { card: Parked } | { result: JsonObject }): Parked => ('card' in o ? o.card : assert.fail(`keine Karte: ${JSON.stringify(o.result)}`));
+const amounts = async (name: string): Promise<number[]> => (await b.admin.many<{ amount: number }>('SELECT t.amount::float8 AS amount FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = $1 ORDER BY t.transaction_date, t.id', [name])).map((t) => t.amount);
 const noCardYet = async (ctx: CallContext) => assert.deepEqual(b.written(ctx.runId), []);
 
 // ---- Kontostand bestätigen und zurücknehmen -----------------------------------------------------------------------
@@ -36,7 +37,9 @@ test('reconcile_account, reconcile_accounts_batch, void_bank_statement: Karte un
     await saved('finance.fn_create_account', { name, account_type: 'cash', currency: 'EUR', opening_balance: opening, opening_balance_date: ago(40) });
   }
   await saved('finance.fn_create_account', { name: 'Depot', account_type: 'stocks_depot', currency: 'EUR', settlement_id: await accountId('Giro') });
-  await saved('finance.fn_create_recurring_payment', { name: 'Strom Muster', account_id: await accountId('Giro'), direction: 'expense', amount: 80, schedule_unit: 'month', first_payment_date: ago(10) });
+  for (const [name, account] of [['Strom Muster', 'Giro'], ['Wasser Muster', 'Tagesgeld']] as const) {
+    await saved('finance.fn_create_recurring_payment', { name, account_id: await accountId(account), direction: 'expense', amount: 80, schedule_unit: 'month', first_payment_date: ago(10) });
+  }
 
   const cases: { tool: string; input: JsonObject; task: string; who?: number; items(r: JsonObject): Items; balances: [number, number] }[] = [
     { tool: 'reconcile_account', input: { account_name: 'giro', confirmed_balance: 1234.5, reconciliation_date: ago(20), notes: 'Zinsen fehlen' }, task: `Auf dem Giro waren es am ${ago(20)} 1.234,50`,
@@ -50,7 +53,7 @@ test('reconcile_account, reconcile_accounts_batch, void_bank_statement: Karte un
   const notes: unknown[] = [];
   for (const c of cases) {
     const parked = await b.sameCard(c.tool, c.input, await b.context(c.who ?? OWNER, { task: c.task }));
-    notes.push(parked.request.summary.lines.filter((l) => l.kind === 'note').map((l) => l.value));
+    notes.push(parked.request.summary.lines.filter((l) => l.kind === 'note').map((l) => [l.value, l.params?.names]));
     await noCardYet(parked.ctx);
     const got = plain(await b.commit(parked));
     const [r] = b.written(parked.ctx.runId);
@@ -60,7 +63,7 @@ test('reconcile_account, reconcile_accounts_batch, void_bank_statement: Karte un
     assert.deepEqual(got, want, c.tool);
     assert.deepEqual([await balance('Giro'), await balance('Tagesgeld')], c.balances, c.tool);
   }
-  assert.ok(JSON.stringify(notes[1]).includes('finance.note.reconcile_closes_due'), JSON.stringify(notes));
+  assert.deepEqual([notes[1], notes[2]], [[['finance.note.reconcile_closes_due', ['Strom Muster']]], [['finance.note.reconcile_closes_due_account', ['Wasser Muster']]]]);
 
   for (const [tool, input, node] of [
     ['reconcile_account', { account_name: 'Gibt es nicht', confirmed_balance: 1 }, 'Account ambiguous'],
@@ -165,7 +168,8 @@ test('reconcile_bank_statement: Karte, Anpassen und Buchung wie in n8n; ein scho
   const [booked, staged] = b.written(parked.ctx.runId);
   assert.deepEqual(got, returned(TOOL, 'Return with suggestions', { 'Prepare statement': { r: again }, 'Apply statement': { r: booked! }, 'Stage after check': { r: staged! } }));
   assert.deepEqual((got.unknown_direct_debits as JsonObject[]).map((d) => d.name), ['Kiosk Muster']);
-  assert.deepEqual([got.rest_outflow, got.balance_after, (await b.admin.many('SELECT id FROM finance.bank_statements')).length], [40.1, 1109.9, 1]);
+  assert.deepEqual([got.open_difference, got.balance_after, await amounts('Auszugskonto'), (await b.admin.many('SELECT id FROM finance.bank_statements')).length], [0, 1109.9, [2000, -850, -40.1], 1]);
+  assert.match(String(got.tell_user), /^\S+ Auszugskonto is correct up to /);
 
   const repeat = await reader(STATEMENT);
   const covered = plain(await b.result(TOOL, input, repeat.ctx));
@@ -238,7 +242,7 @@ test('import_bank_export: erst die einzelnen Käufe, dann der Abgleich, im selbe
     const { ok, ...got } = resultOf(await b.decide(await restarted(check), second));
     if (second === 'approved') {
       assert.deepEqual({ ok, ...got }, returned(EXPORT, 'Return', { ...items, 'Apply statement': { r: b.written(lots.ctx.runId).at(-1)! } }));
-      assert.deepEqual([got.purchases_cash_effect, (got.positions_replaced_by_purchases as unknown[]).length, (got.positions_not_matching_export as unknown[]).length, (got.unknown_export_rows as JsonObject[]).map((r) => r.name)], saved1 ? [-90, 1, 1, [UNKNOWN]] : [0, 0, 1, [UNKNOWN]]);
+      assert.deepEqual([got.balance_after, (got.positions_replaced_by_purchases as unknown[]).length, (got.positions_not_matching_export as unknown[]).length, (got.unknown_export_rows as JsonObject[]).map((r) => r.name)], [878, saved1 ? 1 : 0, 1, [UNKNOWN]]);
     } else {
       const { already_saved, positions_replaced_by_purchases, purchases_cash_effect } = returned(EXPORT, 'Statement not ready', items);
       assert.deepEqual([ok, got.already_saved, got.positions_replaced_by_purchases, got.purchases_cash_effect], [false, already_saved, positions_replaced_by_purchases, purchases_cash_effect]);
@@ -287,4 +291,42 @@ test('import_bank_export: Rückfrage und Ersteinrichtung enden ohne Karte wie im
   const begun = await b.admin.fn('finance.fn_setup_begin', { chat_id: String(PARTNER), file_id: 'f2', table: { rows } });
   assert.deepEqual(setup, returned(EXPORT, 'Setup step', { 'Setup begin': { r: begun } }));
   assert.equal(setup.setup, true);
+});
+
+// Je Datei eine kurze Karte und eine fertige Antwort: was von heute noch fehlt, was unterwegs ist, was niemand erklären kann.
+const N26_HEAD = ['Booking Date', 'Value Date', 'Partner Name', 'Partner Iban', 'Type', 'Payment Reference', 'Account Name', 'Amount (EUR)', 'Original Amount', 'Original Currency', 'Exchange Rate'];
+const n26 = (days: number, amount: string): string[] => [ago(days), ago(days), 'Kiosk Muster', '', 'Presentment', '', 'Hauptkonto', amount, '', '', ''];
+// Vor dem bestätigten Stand: wird nicht gebucht und zeigt, dass der Datei vorn nichts fehlt.
+const EARLIER = n26(25, '-1.00');
+const keyOf = (l: CardLine): string => (l.kind === 'note' ? String(l.value) : l.label ?? '').split('.')[2] ?? '';
+
+test('import_bank_export: kurze Karte wie in n8n, höchstens eine Frage darauf; die Antwort nennt Fehlendes von heute und den ungeklärten Teil', async () => {
+  const cases: { name: string; rows: string[][]; app: string; shows: string; hides: string[]; open: number; way: number; booked: number; says: RegExp }[] = [
+    { name: 'N26 heute', rows: [n26(9, '-30.00'), n26(0, '-10.00')], app: '960', shows: 'statement_after_period', hides: ['statement_open'], open: 0, way: 0, booked: -30, says: /up to date except for the bookings of today \(-10\.00 EUR\), which come with the next file\./ },
+    { name: 'N26 mehr', rows: [EARLIER, n26(9, '-30.00')], app: '985', shows: 'statement_open_part', hides: ['statement_after_period'], open: 15, way: 0, booked: -15, says: /There is 15\.00 EUR more on the account/ },
+    { name: 'N26 unterwegs', rows: [EARLIER, n26(9, '-30.00')], app: '950', shows: 'statement_on_the_way', hides: ['statement_after_period', 'statement_open'], open: 0, way: -20, booked: -50, says: /is up to date\.$/ },
+    { name: 'N26 weniger', rows: [EARLIER, n26(9, '-30.00')], app: '900', shows: 'statement_open_part', hides: ['statement_on_the_way'], open: -70, way: 0, booked: -100, says: /There is 70\.00 EUR less on the account/ },
+    { name: 'N26 zu spät', rows: [n26(9, '-30.00')], app: '985', shows: 'statement_export_starts_late', hides: ['statement_open', 'statement_open_part'], open: 15, way: 0, booked: -15, says: /There is 15\.00 EUR more on the account/ },
+  ];
+  for (const c of cases) {
+    await saved('finance.fn_create_account', { name: c.name, account_type: 'cash', currency: 'EUR', bank: 'N26', opening_balance: 1000, opening_balance_date: ago(20) });
+    const rows = [N26_HEAD, ...c.rows];
+    const file: FileReply = { ok: true, mime: 'text/csv', bytes: Buffer.from(rows.map((r) => r.map((x) => `"${x}"`).join(',')).join('\n')) };
+    const input = { file_id: 'f3', account_name: c.name, closing_balance: c.app };
+    const parked = await b.sameCard(EXPORT, input, await b.context(OWNER, { task: `Die App zeigt ${c.app} Euro`, files: { fetch: async () => file } }), { 'Read table': { rows } });
+    await noCardYet(parked.ctx);
+    const { summary, params } = parked.request;
+    const front = summary.lines.filter((l) => !('detail' in l)).map(keyOf);
+    assert.equal(front[0], 'statement_new_balance', c.name);
+    assert.ok(front.includes(c.shows) && !c.hides.some((h) => front.includes(h)) && front.length < summary.lines.length, `${c.name}: ${front.join(', ')}`);
+    for (const lang of ['de', 'en', 'ko']) {
+      const text = renderCard(summary, 'finance', lang).parts.join('\n');
+      assert.equal(text.split('?').length - 1, 1, `${c.name} (${lang}): ${text}`);
+    }
+    const prep = await b.admin.fn('finance.fn_statement_prepare', params);
+    const got = plain(await b.commit(parked));
+    assert.deepEqual(got, returned(EXPORT, 'Return', { 'Replace lots': null, 'Preview lots': { r: {} }, 'Prepare statement': { r: prep }, 'Apply statement': { r: b.written(parked.ctx.runId)[0]! } }), c.name);
+    assert.deepEqual([got.open_difference, got.on_the_way, await amounts(c.name), got.balance_after], [c.open, c.way, [1000, c.booked], 1000 + c.booked], c.name);
+    assert.match(String(got.tell_user), c.says);
+  }
 });

@@ -53,9 +53,10 @@ test('Lesefehler: Der Prompt bleibt ohne Zusatz, der Lauf geht weiter; im Protok
   assert.deepEqual(rows.map((r) => [r.event, r.fields.where, r.fields.code]), [['db_error', 'conversation_head', 'db_unreachable'], ['db_error', 'career_onboarding', 'db_unreachable']]);
 });
 
-test('Ganze Läufe: Ein fertiger Abschnitt fehlt im nächsten Prompt; veröffentlichen darf ein Mitglied nicht und bekommt keine Karte', async () => {
+test('Ganze Läufe: Ein fertiger Abschnitt fehlt im nächsten Prompt; keine Karte, wo ein Mitglied nicht darf oder die Datenbank ablehnt', async () => {
   const say = (tool: string, args: JsonObject): JsonObject => ({ match: `kern: ${tool}`, per_run: true, calls: [{ tool, args }], final: 'Fertig.' });
-  const m = await mocks([say('tool_set_onboarding_section', { section_key: 'profile_basics', status: 'completed' }), say('tool_publish_plan', {})]);
+  const m = await mocks([say('tool_set_onboarding_section', { section_key: 'profile_basics', status: 'completed' }), say('tool_publish_plan', {}),
+    say('tool_record_job_match', { title: '   ', employer: 'Beispiel GmbH' }), say('tool_set_career_preferences', { facts: '{"commute_max_km":5000}' })]);
   await b.admin.fn('agent.fn_advisor_save_section', { domain: 'career', chat_id: String(PARTNER), section_key: 'targets', topic: 'Rolle', section_content: 'Leitung.' });
   // Die Werkbank beendet ihre Läufe nicht; der Dienst meldete sie sonst beim Start als unterbrochen.
   await b.admin.many('DELETE FROM agent.runs');
@@ -75,6 +76,10 @@ test('Ganze Läufe: Ein fertiger Abschnitt fehlt im nächsten Prompt; veröffent
     const refused = await run('tool_publish_plan');
     assert.match(system(), /in this order: skills_overview \(/);
     assert.match(String(refused.message), /^Only the household owner may do the publish_plan action; no card was sent\./, JSON.stringify(refused));
+    // Fälle tw03 und tw07 aus tests/agent/career/twin_cases.json: In n8n kommt die Karte trotzdem.
+    for (const [tool, error] of [['tool_record_job_match', 'title is required (non-empty)'], ['tool_set_career_preferences', 'career_preferences.commute_max_km 5000 out of range (0..2000)']] as const) {
+      assert.deepEqual(await run(tool), { ok: false, card_sent: false, error, code: '', candidates: [] });
+    }
     assert.deepEqual([lastCard(m.tgCalls(), PARTNER), lastCard(m.tgCalls(), OWNER)], [null, null]);
     assert.deepEqual(await b.admin.many("SELECT status FROM agent.advisor_plans WHERE domain = 'career'"), [{ status: 'draft' }]);
   } finally { await k.stop({ waitMs: 5_000 }); await rec.stop(); await m.stop(); }

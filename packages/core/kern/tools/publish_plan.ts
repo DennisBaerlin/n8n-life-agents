@@ -1,6 +1,6 @@
 // Entwurf eines Plans veröffentlichen, mit Karte. Zwilling von agent.tool_publish_plan. Alle Felder außer domain sind Kann-Felder: Ein
 // Berater ohne Schlussprüfung und Erinnerungen blendet sie mit leeren festen Werten aus, die Pflicht der übrigen prüft die fn.
-import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
+import { defineWriteTool, instead, withCard } from '../../../../provisioning/kern/src/types.ts';
 import type { CardLine } from '../../../../provisioning/kern/src/types.ts';
 
 // Ohne die Zahl der Abschnitte: Einen alten Entwurf füllt erst der Probelauf aus dem gültigen Plan auf, davor zählte sie zu wenig.
@@ -37,7 +37,12 @@ export default defineWriteTool({
     if (!state || state.draft_version === null) {
       return { ok: false as const, error: `No draft plan exists for domain '${input.domain}'. Propose the topics of at least one part with tool_propose_plan_topics; the user saves them by tapping the topic card. Publish only after that.` };
     }
-    return withCard({ ...input, chat_id: ctx.chatId }, { scope: state.scope, activeVersion: state.active_version, draftKey: state.draft_key });
+    const params = { ...input, chat_id: ctx.chatId };
+    // Eine kleine Änderung am gültigen Plan fragt die Themen-Karte ab: Hier entsteht dann keine Bestätigung.
+    const change = await ctx.db.as('host').fn('agent.fn_advisor_propose_change', params);
+    if (change.handled === true) return instead(async () => ({ ok: true, published: false, note: 'Not published yet: a card now asks the user whether the change applies. Your reply is empty.' }));
+    if (change.ok !== true) return { ok: false as const, error: `Not shown (${change.code || 'error'}): ${change.reason || ''}` };
+    return withCard(params, { scope: state.scope, activeVersion: state.active_version, draftKey: state.draft_key });
   },
   card(params, preview, extra) {
     // Die Testdomäne __e2e_<domain>__ hat keine eigenen Katalog-Texte.

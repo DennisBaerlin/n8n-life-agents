@@ -33,7 +33,8 @@ export const renderCard = (summary: CardSummary, pkg: PackageName, lang = 'de') 
 export interface Node { name: string; type: string; position: [number, number]; parameters: {
   query?: string; jsCode?: string; mode?: string; assignments?: { assignments: { name: string; value: string }[] };
   options?: { queryReplacement?: string; maxIterations?: number | string; maxTokensToSample?: number; effort?: string; systemMessage?: string };
-  toolDescription?: string; description?: string; workflowInputs?: { value?: Record<string, string> }; tableName?: string; contextWindowLength?: number } }
+  toolDescription?: string; description?: string; workflowInputs?: { value?: Record<string, string> }; tableName?: string; contextWindowLength?: number;
+  conditions?: { conditions: { leftValue: string }[] } } }
 // main[i] = Ziele am Ausgang i, in der Reihenfolge des Baus.
 export interface Workflow { nodes: Node[]; connections: Record<string, { main?: ({ node: string }[] | null)[] }> }
 // workflow: ganzer Name oder sein letzter Teil, etwa cron_review.
@@ -64,11 +65,11 @@ export function evaluate(value: string | number, items: Items = {}, more: Record
 }
 
 // Ein Werkzeug-Knoten, wie das Modell ihn sieht. Felder stehen nur in $fromAI(Name, Beschreibung, Typ, Vorgabe); ohne Vorgabe sind sie Pflicht.
-// Die leere Vorgabe heißt nur „freiwillig“, jede andere gehört ins Schema, im selben Typ.
+// Die leere Vorgabe heißt nur „freiwillig“, jede andere gehört ins Schema, im Typ des Feldes: Der Bau schreibt auch einen Wahrheitswert als Text.
 export function shippedTool({ name, parameters: p }: Node): ToolSchema {
   const input_schema: ToolSchema['input_schema'] = { type: 'object', properties: {}, required: [], additionalProperties: false };
   const $fromAI = (field: string, description: string, type: string, ...fallback: unknown[]): string => {
-    input_schema.properties[field] = { type, description, ...(fallback.length && fallback[0] !== '' ? { default: fallback[0] } : {}) } as ToolSchema['input_schema']['properties'][string];
+    input_schema.properties[field] = { type, description, ...(fallback.length && fallback[0] !== '' ? { default: type === 'boolean' ? String(fallback[0]) === 'true' : fallback[0] } : {}) } as ToolSchema['input_schema']['properties'][string];
     if (!fallback.length) input_schema.required.push(field);
     return '';
   };

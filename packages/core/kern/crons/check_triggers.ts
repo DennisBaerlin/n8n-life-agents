@@ -7,7 +7,7 @@ import { modelId } from '../lib/model_id.ts';
 import { webValue } from '../lib/monitor_value.ts';
 
 const { advisorDomains, advisorPackage } = packageKnowledge();
-const KEYS = ['core.monitor.title', 'core.monitor.fired', 'core.monitor.date_reached', 'core.monitor.drawdown', 'core.monitor.threshold', 'core.monitor.threshold_previous', 'core.monitor.source',
+const KEYS = ['core.monitor.title', 'core.monitor.fired', 'core.monitor.date_reached', 'core.monitor.drawdown', 'core.monitor.threshold', 'core.monitor.threshold_previous', 'core.enum.comparator.gte', 'core.enum.comparator.lte', 'core.monitor.source',
   'core.monitor.source_as_of', 'core.monitor.action', 'core.monitor.advisor_hint', 'core.monitor.info', 'core.monitor.date_warning', 'core.monitor.value_as_of', 'core.monitor.problems',
   'core.monitor.problem', 'core.monitor.repair', 'core.monitor.fired_note', ...new Set(advisorDomains.map((d) => `${advisorPackage(d)}.package.name`))];
 
@@ -26,7 +26,7 @@ function message(r: Renderer, { fired, info, problems }: Evaluated): string {
     if (f.trigger_type === 'date') return r.fill('core.monitor.date_reached', { date: r.date(f.due_date) });
     if (f.trigger_type === 'drawdown') return r.fill('core.monitor.drawdown', { pct: num(f.drawdown_observed), reference: amount(f.reference_value, f.unit), value: amount(f.value, f.unit) });
     return r.fill(f.previous_value === undefined ? 'core.monitor.threshold' : 'core.monitor.threshold_previous',
-      { value: amount(f.value, f.unit), comparator: f.comparator === 'lte' ? '<=' : '>=', threshold: num(f.threshold_value), previous: num(f.previous_value) });
+      { value: amount(f.value, f.unit), comparator: r.text(f.comparator === 'lte' ? 'core.enum.comparator.lte' : 'core.enum.comparator.gte'), threshold: num(f.threshold_value), previous: num(f.previous_value) });
   };
   const lines = [r.text('core.monitor.title')];
   if (fired.length) lines.push('', r.text('core.monitor.fired'));

@@ -5,7 +5,7 @@ import { ADVISOR_PERSONS } from '../lib/advisor_fanout.ts';
 import { modelId } from '../lib/model_id.ts';
 import { CHECK_IN_LEAD, rephrase } from '../lib/phrase.ts';
 
-const KEYS = ['core.advisor.footer_off', 'core.advisor.btn_off', ...FORMAT_KEYS];
+const KEYS = ['core.advisor.footer_off_report', 'core.advisor.btn_off_report', ...FORMAT_KEYS];
 
 const READ = `WITH ${ADVISOR_PERSONS},
 ev AS MATERIALIZED (
@@ -37,8 +37,8 @@ export default defineCron({
     });
     if (!parts.length) return { digests: 0, sent: false };
     const message = await rephrase(ctx, { usageName: 'agent.advisor.cron_review', model, prompt: CHECK_IN_LEAD(r.languageLabel), fallback: parts.join('\n\n----------\n\n') });
-    await ctx.tg.sendText(ctx.ownerChatId, `${message}\n\n${r.text('core.advisor.footer_off')}`,
-      { silent: true, buttons: [[{ text: r.text('core.advisor.btn_off'), data: 'cron_off:plan_review' }]] });
+    await ctx.tg.sendText(ctx.ownerChatId, `${message}\n\n${r.text('core.advisor.footer_off_report')}`,
+      { silent: true, buttons: [[{ text: r.text('core.advisor.btn_off_report'), data: 'cron_off:plan_review' }]] });
     return { digests: parts.length, sent: true };
   },
 });

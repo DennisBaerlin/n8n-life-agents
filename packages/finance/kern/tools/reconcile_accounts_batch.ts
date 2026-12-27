@@ -3,7 +3,7 @@ import type { CardLine, CardValue, Json } from '../../../../provisioning/kern/sr
 import { dbLines, lines, tpl } from '../lib/card_lines.ts';
 import { parseJson, refuse } from '../lib/resolve.ts';
 
-interface Row { label: string | null; name: string; currency: string; db_balance: Json; confirmed_value: CardValue; diff: number; skip_count: number; skip_until: string | null }
+interface Row { label: string | null; name: string; currency: string; db_balance: Json; confirmed_value: CardValue; diff: number; skip_count: number; skip_until: string | null; skip_names: Json }
 
 export default defineWriteTool({
   description: 'Reconcile SEVERAL accounts in one go (the monthly Saldo-Abgleich reminder path). Use this when the user sends multiple account balances in one message. One combined approval covers the whole batch and all corrections are booked atomically. Each balance is in that account own currency. Pass accounts as a JSON array string; each item is {"account_name": exact name, "confirmed_balance": signed number, "reconciliation_date": date string (optional, defaults to today; forms as described in the accounts parameter), "notes": optional}. Example: [{"account_name":"Girokonto","confirmed_balance":5230.11},{"account_name":"Bargeld","confirmed_balance":80}].',
@@ -24,7 +24,7 @@ export default defineWriteTool({
         db: { kind: 'money', value: r.db_balance, currency: r.currency }, confirmed: r.confirmed_value, diff: { kind: 'money', value: r.diff, currency: r.currency },
       })),
       rows.filter((r) => Number(r.skip_count) > 0).map((r): CardLine => (
-        { kind: 'note', value: 'finance.note.reconcile_closes_due_account', params: { name: r.label || r.name, n: r.skip_count, date: { kind: 'date', value: r.skip_until } } })),
+        { kind: 'note', value: 'finance.note.reconcile_closes_due_account', params: { name: r.label || r.name, names: r.skip_names, date: { kind: 'date', value: r.skip_until } } })),
       dbLines(preview),
     ),
   }),

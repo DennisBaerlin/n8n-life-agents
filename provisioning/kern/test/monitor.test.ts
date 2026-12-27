@@ -191,6 +191,12 @@ test('Ändern: Karte wie in n8n; der Test sieht die gespeicherte Quelle mit den 
     ['lte', 1.5, { query: 'SELECT 7.50' }, 1, 10, 80, 'Neu', 'disabled', 'EUR']);
   assert.deepEqual([done.ok, done.trigger_id, done.status, Boolean(done.next_check_at), Boolean(done.check_interval)], [true, stored.id, 'disabled', true, true]);
 
+  // Nur Richtung oder nur Grenze: Die Karte nennt trotzdem die ganze Bedingung, das Übrige mit dem heutigen Wert.
+  await add({ label: 'Halb', trigger_type: 'threshold', acquisition_method: 'sql', acquisition_spec: { query: 'SELECT 5' }, comparator: 'lte', threshold_value: 75.5, expected_unit: 'EUR' });
+  for (const [input, op, value] of [[{ comparator: 'gte' }, 'gte', '75.5'], [{ threshold_value: '60' }, 'lte', '60']] as const) {
+    const { request: { summary } } = await b.sameCard(SET, { label: 'Halb', ...input }, OWNER, NO_PROBE);
+    assert.deepEqual(summary.lines[1]!.params, { op: { kind: 'enum', enum: 'core.enum.comparator', value: op }, value, unit: ' EUR' });
+  }
   const pair = await b.sameCard(SET, { label: 'Paar', domain: 'finance', acquisition_params: '{"quote":"CHF"}', status: 'armed' });
   assert.ok(pair.request.summary.lines.some((l) => l.label === 'core.label.probe_new_source' && Number(l.params?.value) === 0.9), 'der Test kennt auch die gespeicherte Basis');
   assert.deepEqual([pair.request.params.acquisition_params, pair.request.summary.lines.filter((l) => l.label === 'core.label.rearm').length], [{ quote: 'CHF' }, 1]);
@@ -276,7 +282,7 @@ async function evaluated(): Promise<JsonObject> {
   return row!.content;
 }
 async function shippedMessage(r: JsonObject): Promise<string> {
-  const ui = await b.admin.one<{ ui: JsonObject }>("SELECT core.fn_ui_texts_for(jsonb_build_object('keys', (SELECT jsonb_agg(DISTINCT key) FROM core.ui_texts WHERE key ~ '^core\\.(monitor|fmt)\\.|\\.package\\.name$'))) AS ui");
+  const ui = await b.admin.one<{ ui: JsonObject }>("SELECT core.fn_ui_texts_for(jsonb_build_object('keys', (SELECT jsonb_agg(DISTINCT key) FROM core.ui_texts WHERE key ~ '^core\\.(monitor|fmt|enum\\.comparator)\\.|\\.package\\.name$'))) AS ui");
   const [out] = runCode(builtNodes('core', FLOW), 'Build message', [{ ...Object.fromEntries(['fired', 'info', 'problems'].map((k) => [k, JSON.stringify(r[k])])), ui: JSON.stringify(ui!.ui) }]);
   return String(out!.message);
 }

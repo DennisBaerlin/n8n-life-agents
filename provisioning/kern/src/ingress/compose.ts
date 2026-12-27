@@ -25,6 +25,7 @@ export interface Composed {
   // Abgegeben, und niemand übernahm.
   open: boolean;
   signal: 'FRAME' | 'NOFRAME' | null; mood: 'LOVE' | 'CHEER' | 'RELIEF' | 'FUN' | null; reactOnly: boolean;
+  // answerAgent = wer zuletzt antwortete; schwieg ein Berater nur, dieser.
   hasParts: boolean; choices: string[] | null; choiceAgent: string | null; nextMarker: boolean; answerAgent: string | null;
   // Fürs Gedächtnis des Verteilers; null nach einem Fehler.
   memory: string | null;
@@ -70,7 +71,7 @@ export function compose(i: ComposeInput): Composed {
 
   const hands: { cut: boolean; rest: string }[] = [];
   const parts = new Map<string, Part>();
-  let quietAdvisor = false;
+  let quietAdvisor: string | null = null;
   let noReply = false;
   const take = (agent: string, output: string, empty: boolean): void => {
     const h = splitHandover(output, i.specialists);
@@ -81,7 +82,7 @@ export function compose(i: ComposeInput): Composed {
     // Neben einer Abgabe ist NO_REPLY keine Antwort.
     if (!h.hand && s.noReply) noReply = true;
     if (!s.text) {
-      if (!h.hand && empty && i.emptyOk.has(agent)) quietAdvisor = true;
+      if (!h.hand && empty && i.emptyOk.has(agent)) quietAdvisor = agent;
       return;
     }
     // Neu einreihen: Es zählt die letzte Antwort, und zwar an ihrer Stelle.
@@ -99,7 +100,7 @@ export function compose(i: ComposeInput): Composed {
   }
   if (!steps.length && own.cut) hands.push(own);
 
-  const answered = quietAdvisor || noReply || [...parts.values()].some((p) => !p.hand);
+  const answered = quietAdvisor !== null || noReply || [...parts.values()].some((p) => !p.hand);
   const open = !answered && hands.some((h) => h.cut);
   // Übernahm jemand, fällt jeder Satz „Das gebe ich weiter“ weg, sonst bleibt der erste.
   let kept = answered;
@@ -124,11 +125,11 @@ export function compose(i: ComposeInput): Composed {
   }
 
   const choices = replyOk && body.length <= MAX_CHOICE_TEXT ? last?.choices ?? null : null;
-  const silent = noReply && !said.length && !quietAdvisor;
+  const silent = noReply && !said.length && quietAdvisor === null;
   return {
-    body, replyOk, silent, awaitPrompt: quietAdvisor && !said.length, open, signal: silent ? 'NOFRAME' : signal, mood, reactOnly: isReact && body === '' && mood !== null,
+    body, replyOk, silent, awaitPrompt: quietAdvisor !== null && !said.length, open, signal: silent ? 'NOFRAME' : signal, mood, reactOnly: isReact && body === '' && mood !== null,
     hasParts: said.length > 0, choices, choiceAgent: choices ? last!.agent : null,
-    nextMarker: !choices && replyOk && body !== '' && (last ? last.marked : !steps.length && router.nextStep), answerAgent: last?.agent ?? null,
+    nextMarker: !choices && replyOk && body !== '' && (last ? last.marked : !steps.length && router.nextStep), answerAgent: last?.agent ?? quietAdvisor,
     // Lief jemand, nur das Signal: Eine eigene Fassung ahmte der Verteiler sonst nach.
     memory: i.end.kind !== 'answer' ? null : steps.length || i.net ? (signal === 'FRAME' ? 'FRAME' : 'NOFRAME') : open ? body : raw,
   };

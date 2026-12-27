@@ -27,11 +27,13 @@ export interface Allowed {
   reason: string;
   // Nur dieser Teil des Textes darf abweichen oder fehlen, der Rest muss gleich sein.
   cut?: RegExp;
-  // Nur dieser Wert, und nur gegen „fehlt“.
-  only?: Json;
-  // Nur, wenn der Ort links (n8n) fehlt.
-  added?: true;
+  // Nur genau dieser Wert links (n8n) gegen genau diesen rechts; undefined = fehlt.
+  pair?: readonly [Json | undefined, Json | undefined];
+  // Nur, wenn der Ort links fehlt; ein Muster muss dazu auf das JSON rechts passen.
+  added?: true | RegExp;
 }
+// Ergebnis eines Werkzeugs, wie das Modell es sieht und wie es im Gedächtnis steht.
+const TOLD = ['model/*/messages/*/content/*/content', 'tables/agent.*_chat_memory/*/message/content'] as const;
 // n8n gegen Kern, aus kern-spec-seam.md 8.4. Zeitpunkte stehen nicht hier: Für sie gilt TOLERANCE_MS.
 export const ALLOWED: readonly Allowed[] = [
   { at: 'tables/agent.hitl_cards/*/execution_id', reason: 'Kennung des Laufs: n8n zählt, der Kern trägt kern-<Lauf> ein' },
@@ -44,7 +46,16 @@ export const ALLOWED: readonly Allowed[] = [
   { at: 'model/*/tools/*/cache_control', reason: 'Cache-Marke am letzten Werkzeug; die Folge der Werkzeuge ist auf beiden Seiten anders' },
   { at: 'model/*/tools/expert_panel/description', cut: /(?<=complementary viewpoints) \(e\.g\. [^()]*\)/, reason: 'Beispiel-Rollen, im Kern neutral' },
   { at: 'model/*/tools/tool_set_onboarding_section', added: true, reason: 'In n8n gebaut, aber nicht mit dem Berater verbunden' },
-  { at: 'returned/*/error', only: 'core_onboarding_required', reason: 'Das Tor in n8n liefert den Text ohne Code' },
+  ...TOLD.flatMap((at): Allowed[] => [
+    { at, pair: ['""', []], reason: 'Lesendes Werkzeug ohne Zeile: n8n schickt einen leeren Text, der Kern die leere Liste' },
+    { at, pair: ['""', { ok: false, error: 'No context document with this name is available for this user. Use a name from the manifest.' }], reason: 'load_context mit unbekanntem Namen: n8n schweigt, der Kern sagt, woran es liegt' },
+    { at: `${at}/persons_count`, pair: [null, undefined], reason: 'Zählt nur die Personen im Dokument family; bei anderen Dokumenten nennt n8n null' },
+  ]),
+  { at: 'telegram/*/body/doc_name', pair: ['liste.png', 'card.png'], reason: 'Dateiname der Bild-Karte, bei einem Foto nicht zu sehen' },
+  { at: 'telegram/*', added: /\\n\\n[^\\]+: agent\.\w+\\n[^\\]+: other \(<Kennung/, reason: 'Alarm an den Owner, wenn der Anbieter eine Anfrage ablehnt: n8n schickt ihn auch, nur nicht bei Läufen über den Test-Eingang' },
+  { at: 'returned/*/error', pair: ['Bad request - please check your parameters', 'other'], reason: 'Derselbe Fehler des Anbieters: n8n nennt seine Überschrift, der Kern den Code; der Nutzer liest output' },
+  { at: 'returned/*/ok', pair: [undefined, false], reason: 'n8n nennt bei einem gescheiterten Lauf nur error' },
+  { at: 'returned/*/error', pair: [undefined, 'core_onboarding_required'], reason: 'Das Tor in n8n liefert den Text ohne Code' },
 ];
 
 export interface Difference { at: string; left: Json | undefined; right: Json | undefined }
@@ -57,12 +68,20 @@ const mapped = (v: Json | undefined, change: (x: JsonObject) => JsonObject): Jso
 const blocks = (text: Json | undefined): Json | undefined => (typeof text === 'string' ? [{ type: 'text', text }] : text);
 
 // Ergebnis eines Werkzeugs: n8n packt ein Objekt in eine Liste. Nur Objekt und Liste werden gelesen, ein doppelt verpackter Text bleibt Text.
+// proposal sind die Angaben einer Karte nach „Anpassen“; n8n schreibt dort auch die leeren hinein.
 function result(text: Json | undefined): Json | undefined {
   if (typeof text !== 'string') return text;
   try {
     const value = JSON.parse(text) as Json;
     const one = Array.isArray(value) && value.length === 1 && isObject(value[0]) ? value[0] : value;
+    if (isObject(one) && typeof one.proposal === 'string') return { ...one, proposal: proposal(one.proposal) };
     return typeof one === 'object' && one ? one : text;
+  } catch { return text; }
+}
+function proposal(text: string): Json {
+  try {
+    const given = JSON.parse(text) as Json;
+    return isObject(given) ? Object.fromEntries(Object.entries(given).filter(([, v]) => v !== '')) : text;
   } catch { return text; }
 }
 
@@ -159,7 +178,7 @@ const compiled = (rule: Allowed): Rule => ({ ...rule, place: new RegExp(`^${rule
 // eine Kennung, die nur einmal vorkommt; ganz erlaubte Orte zählen nicht mit. Sonst verschöbe eine Nachricht zu viel alle Nummern danach.
 // Gezählt wird nach dem Alphabet der Schlüssel: Beide Seiten schreiben sie in eigener Folge.
 function numbered(trace: Trace, rules: readonly Rule[]): JsonObject {
-  const whole = rules.filter((r) => !r.cut && r.only === undefined && !r.added);
+  const whole = rules.filter((r) => !r.cut && !r.pair && !r.added);
   const count = new Map<string, number>();
   const order = new Map<string, number>();
   const parts = aligned(trace);
@@ -202,8 +221,8 @@ export function compareTraces(left: Trace, right: Trace, allowed: readonly Allow
   };
   const excused = (rule: Allowed, a: Json | undefined, b: Json | undefined): boolean => {
     if (rule.cut) return typeof a === 'string' && typeof b === 'string' && same(a.replace(rule.cut, ''), b.replace(rule.cut, ''));
-    if (rule.added) return a === undefined;
-    return rule.only === undefined || (a === undefined && b === rule.only) || (a === rule.only && b === undefined);
+    if (rule.added) return a === undefined && (rule.added === true || rule.added.test(JSON.stringify(b)));
+    return !rule.pair || isDeepStrictEqual([a, b], rule.pair);
   };
 
   const walk = (a: Json | undefined, b: Json | undefined, at: string): Difference[] => {

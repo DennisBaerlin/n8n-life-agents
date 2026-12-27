@@ -1,5 +1,5 @@
-// Die offene Frage unter der Antwort: eine wartende Karte, dieselbe noch einmal oder die eben angelegte Auswahl. Welche dran ist, entscheidet
-// core.fn_next_chat_prompt. Form und Grenzen wie core.sub_send_chat_prompt (Zwillings-Probe in test/ingress_deliver.test.ts).
+// Die offene Frage unter der Antwort: eine Karte, die der Lauf angelegt hat, die wartende eines Beraters, der schwieg, oder die eben angelegte
+// Auswahl. Welche dran ist, entscheidet core.fn_next_chat_prompt. Form und Grenzen wie core.sub_send_chat_prompt (Zwillings-Probe in test/ingress_deliver.test.ts).
 import { cardHtml, escapeHtml } from '../../../../packages/core/kern/lib/card_html.ts';
 import type { Card } from '../../../../packages/core/kern/lib/card_html.ts';
 import { sendPictures } from '../pictures.ts';
@@ -14,8 +14,10 @@ export interface DuePrompt {
   // Leer nach einem Tipp auf eine Frage.
   runStartedAt: string;
   sendNext: 'true' | 'text' | 'false';
-  // Wer geantwortet hat, sonst leer.
+  // Wer geantwortet hat oder schwieg, sonst leer.
   agent: string;
+  // Die Antwort endet mit einer Rückfrage: Darunter kommt kein Hinweis.
+  asked?: boolean;
   // Schon angelegte Auswahl: Sie geht statt einer Karte hinaus.
   choice?: { prompt_id: string; text: string; buttons: InlineButton[][] };
   // Geht mit Eingabefeld vor der Karte hinaus.
@@ -26,12 +28,12 @@ interface Picture { template: string; lang: string; data: JsonObject; caption: s
 interface NextPrompt {
   send?: boolean; prompt_id?: string | number; card?: Card; buttons?: InlineButton[][];
   picture?: { template?: string; lang?: string; data?: JsonObject; caption?: string; buttons_extra?: InlineButton[][] };
-  stale?: { message_id?: string | number; card?: Card; photo?: boolean; caption?: string }[];
+  stale?: { message_id?: string | number; card?: Card; photo?: boolean; caption?: string; own?: boolean }[];
 }
 export interface BuiltPrompt {
   card: { id: string; html: string; buttons: InlineButton[][]; picture: Picture | null } | null;
-  // Nachrichten, deren Knöpfe nicht mehr gelten.
-  stale: { message_id: string; photo: boolean; html: string }[];
+  // Nachrichten, deren Knöpfe nicht mehr gelten; own = frühere Nachricht der Karte, die jetzt hinausgeht.
+  stale: { message_id: string; photo: boolean; html: string; own?: true }[];
 }
 
 type Button = { text: string; data: string };
@@ -59,7 +61,7 @@ export function buildPrompt(r: JsonObject, choice?: DuePrompt['choice'] | JsonOb
   return {
     card: send && { id: String(send.id), html: send.html, buttons: rows, picture: choice ? null : pictureOf(next.picture, rows.flat()) },
     stale: (next.stale ?? []).filter((x) => x.message_id && (x.photo ? x.caption : x.card))
-      .map((x) => ({ message_id: String(x.message_id), photo: !!x.photo, html: x.photo ? escapeHtml(x.caption!) : cardHtml(x.card) })),
+      .map((x) => ({ message_id: String(x.message_id), photo: !!x.photo, html: x.photo ? escapeHtml(x.caption!) : cardHtml(x.card), ...(x.own ? { own: true as const } : {}) })),
   };
 }
 
@@ -67,7 +69,7 @@ export function buildPrompt(r: JsonObject, choice?: DuePrompt['choice'] | JsonOb
 export async function sendDuePrompt(chatId: string, p: DuePrompt, d: PromptDeps): Promise<{ sent: boolean; prompt_id: string | null }> {
   const host = d.db.as('host');
   const next = p.sendNext === 'false' ? null : await orLog(d, 'due_prompt_read', host.fn<JsonObject>('core.fn_next_chat_prompt',
-    { chat_id: chatId, replied: p.replied, run_started_at: p.runStartedAt || null, agent: p.agent || null, text_only: p.sendNext === 'text' }));
+    { chat_id: chatId, replied: p.replied, run_started_at: p.runStartedAt || null, agent: p.agent || null, asked: p.asked === true, text_only: p.sendNext === 'text' }));
   const { card, stale } = buildPrompt(next ?? {}, p.choice);
   const note = p.noteText?.trim();
   if (note) await orLog(d, 'due_prompt_note', d.tg.sendText(chatId, note, { forceReply: true }));
@@ -76,9 +78,9 @@ export async function sendDuePrompt(chatId: string, p: DuePrompt, d: PromptDeps)
     const { picture } = card;
     const photo = picture && (await sendPictures(d, { chatId, lang: picture.lang as Lang, candidates: [[picture]], buttons: picture.rows }))?.ids[0];
     id = photo ?? (await orLog(d, 'due_prompt_send', d.tg.sendText(chatId, card.html, { html: true, buttons: card.buttons })))?.at(-1) ?? null;
-    // Auch abgelehnt gilt sie als gesendet: Sonst hielte eine Auswahl, die Telegram nicht nahm, alle weiteren Fragen auf.
-    await orLog(d, 'due_prompt_sent', host.fn('core.fn_chat_prompt_sent', { prompt_id: card.id, message_id: id ? String(id) : '', photo: typeof photo === 'number' ? 'true' : 'false' }));
+    if (id) await orLog(d, 'due_prompt_sent', host.fn('core.fn_chat_prompt_sent', { prompt_id: card.id, message_id: String(id), photo: typeof photo === 'number' ? 'true' : 'false' }));
   }
-  for (const s of stale) await (s.photo ? d.tg.editCaption : d.tg.editText)(chatId, Number(s.message_id), s.html);
+  // Kam die neue nicht an, bleibt die frühere tippbar.
+  for (const s of stale) if (!s.own || id) await (s.photo ? d.tg.editCaption : d.tg.editText)(chatId, Number(s.message_id), s.html);
   return { sent: id !== null, prompt_id: card?.id ?? null };
 }

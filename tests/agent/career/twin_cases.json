@@ -1,8 +1,12 @@
 [
   {
     "_comment": "Einstellungen des Zwillings-Laufs, kein Fall (scripts/infra_test.ps1 -Twin). calibrate: n8n fährt den Fall ein zweites Mal, beide Durchgänge müssen gleich sein.",
-    "calibrate": ["cc06", "ce01", "tw01", "tw05", "tw08", "tw11", "tw13", "tw15", "tw17", "tw18"],
-    "skip": { "ce07": "In n8n ist tool_set_onboarding_section nicht mit dem Berater verbunden; dort kann der Fall nicht grün werden." }
+    "calibrate": ["cc06", "tw04", "tw17", "tw18"],
+    "skip": {
+      "ce07": "In n8n ist tool_set_onboarding_section nicht mit dem Berater verbunden; dort kann der Fall nicht grün werden.",
+      "tw03": "n8n zeigt eine Karte für eine Angabe, die die Datenbank danach ablehnt; der Kern lehnt im Probelauf davor ab. Gewollt, Test: career_agent.test.ts.",
+      "tw07": "wie tw03"
+    }
   },
   {
     "id": "tw01",

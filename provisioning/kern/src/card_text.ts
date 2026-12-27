@@ -255,7 +255,7 @@ export function composeCards(summary: CardSummary, texts: HitlTexts, opts: { tie
     const captionKey = own.replace('.btn_', '.caption_');
     const ownLine = captionKey !== own && r.has(captionKey) ? captionKey : '';
     const button = (choice: CardButton['choice'], text: string): CardButton => ({ choice, text });
-    const show = button('t', r.text('core.list.show_text'));
+    const show = button('t', r.text(summary.lines?.some((l) => l?.detail === true) ? 'core.hitl.show_details' : 'core.list.show_text'));
     const asker = form === 'own' || form === 'ask';
     const adjust = asker && !gone;
     const hint = opts.unchangedHint && asker ? r.text('core.hitl.note_unchanged') : '';

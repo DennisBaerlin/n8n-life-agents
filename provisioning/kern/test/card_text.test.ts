@@ -105,6 +105,14 @@ test('gleiche Karte nach „Anpassen“: der Hinweis steht bei dem, der gefragt 
   }
 });
 
+test('Einzelheiten stehen nur in der Text-Fassung, und der Knopf sagt es', () => {
+  const lines: CardLine[] = [name, { label: 'zz.label.a', kind: 'text', value: 'vorn' }, { label: 'zz.label.a', kind: 'heading', value: null, detail: true }, { label: 'zz.label.a', kind: 'text', value: 'nur im Text', detail: true }];
+  const { owner } = same(summary({ lines }), texts('de', 'en'), 'Einzelheiten');
+  assert.ok(owner.buttons.flat().some((b) => b.text === catalogs.de!['core.hitl.show_details']));
+  assert.match(owner.parts.join('\n'), /nur im Text/);
+  assert.doesNotMatch(JSON.stringify(owner.picture), /nur im Text/);
+});
+
 test('Preis je Stück: unter 1 drei zählende Stellen, sonst wie jeder Betrag; ohne die Angabe zwei', () => {
   const lines: [value: CardValue, currency: string, unit: boolean, want: string][] = [
     [0.00412, 'EUR', true, '0,00412 €'], ['0.0040000', 'EUR', true, '0,004 €'], [-0.0299, 'EUR', true, '-0,0299 €'], [1e-10, 'EUR', true, '0,00 €'], [0.5, 'EUR', true, '0,50 €'],

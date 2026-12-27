@@ -6,7 +6,7 @@ import { every } from '../lib/check_interval.ts';
 import { DATE_HINT, DATE_HINT_FORWARD } from '../lib/date_hint.ts';
 import { packageKnowledge } from '../lib/manifests.ts';
 import { modelId } from '../lib/model_id.ts';
-import { cut, DOMAINS, methodParams, PROBE_COLUMNS, probeLine, rangeLine, triggerDomain, webValue, withUnit } from '../lib/monitor_value.ts';
+import { comparator, cut, DOMAINS, methodParams, PROBE_COLUMNS, probeLine, rangeLine, triggerDomain, webValue, withUnit } from '../lib/monitor_value.ts';
 import type { Probe } from '../lib/monitor_value.ts';
 
 const { advisorDomains, monitorMethods } = packageKnowledge();
@@ -79,7 +79,7 @@ export default defineWriteTool({
     if (p.domain !== 'general') lines.push({ label: 'core.label.domain', kind: 'text', value: p.domain });
     lines.push({ label: 'core.label.type', kind: 'enum', enum: 'core.enum.trigger_type', value: p.trigger_type });
     if (p.trigger_type === 'threshold') lines.push({ label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_threshold',
-      params: { op: p.comparator === 'lte' ? '<=' : '>=', value: p.threshold_value, unit: withUnit(p.expected_unit) } });
+      params: { op: comparator(p.comparator), value: p.threshold_value, unit: withUnit(p.expected_unit) } });
     // Aus dem Probelauf: bei drawdown Höchststand und Meldegrenze, bei Erinnerungen das Uhrzeit-Fenster.
     const own = (preview.card_lines ?? []) as Json[] as unknown as CardLine[];
     if (p.trigger_type === 'drawdown') lines.push({ label: 'core.label.condition', kind: 'tpl', value: 'core.tpl.monitor_drawdown', params: { pct: p.drawdown_pct } }, ...own);

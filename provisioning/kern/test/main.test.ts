@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { Db, FnName, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
-import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, sleep, STRANGER, tapUpdate, text, until } from './helpers.ts';
+import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import type { KernUnderTest } from '../src/main.ts';
 
@@ -297,20 +297,29 @@ test('Scheitert der Weg einer Nachricht oder eines Tipps, erfährt es der Owner,
 
 test('KERN_INGRESS=on ohne fremde Teile: Der Dienst baut Verteiler, Antwort und Knopf-Wege selbst; ein Fach-Agent eines nicht installierten Pakets wird nicht angeboten', async () => {
   await admin.many("UPDATE core.package_registry SET status = 'installing' WHERE package = 'finance'");
-  await runSql(db, `CREATE FUNCTION core.fn_kern_list(p jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"ok":true,"route":"list","package":"demo","list":"x"}'::jsonb $$;
-    INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('list', 'core.fn_kern_list', true, 'core') ON CONFLICT (prefix) DO UPDATE SET handler_fn = EXCLUDED.handler_fn, member_permeable = true`);
+  await runSql(db, `CREATE FUNCTION core.fn_kern_list(p jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"ok":true,"route":"list","package":"career","list":"x"}'::jsonb $$;
+    CREATE FUNCTION core.fn_kern_rows(p jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"ok":true,"v":1,"count":1,"gaps":{"total":0},"card":{"headline":"Liste","groups":[{"key":"a","rows":[{"name":"Musterfirma"}]}]}}'::jsonb $$;
+    INSERT INTO core.chat_lists (list_key, package, handler_fn, ord) VALUES ('x', 'career', 'core.fn_kern_rows', 99);
+    INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('list', 'core.fn_kern_list', true, 'core') ON CONFLICT (prefix) DO UPDATE SET handler_fn = EXCLUDED.handler_fn, member_permeable = true;
+    INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('handoff', 'core.fn_handle_handoff_cb', true, 'core') ON CONFLICT DO NOTHING;
+    INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status) VALUES ('career', 'career', 'kern_lena', 's', 'other', 'Kern-Test Kurs', 'open')`);
+  await seedRegistries(admin, 'career');
   await m.scenarios([{ match: 'Verdrahtung', calls: [{ tool: 'Call_agent_guide', args: {} }], final: 'Antwort der Einrichtung.', final_router: 'NOFRAME' }, { match: 'Hallo', calls: [], final: 'Hallo Erika!' }]);
   try {
     const k = await kern({ db, ingress: true, packagesDir: join(REPO, 'packages') });
     assert.deepEqual([k.registry.problems, k.registry.agents.get('orchestrator')?.tools.map((t) => 'agent' in t && t.agent)], [[], ['monitor', 'guide', 'career_advisor', 'estate_advisor', 'paperless_assistant']]);
     const before = sentTo(PARTNER).length;
     await m.tgPush(messageUpdate(9051, PARTNER, 'Verdrahtung'));
-    await m.tgPush(tapUpdate(9052, PARTNER, 'list:demo:x'));
+    await m.tgPush(tapUpdate(9052, PARTNER, 'list:career:x'));
     await m.tgPush(messageUpdate(9053, OWNER, 'Hallo'));
-    await until(async () => (await admin.many("SELECT 1 FROM agent.tg_updates WHERE update_id IN (9051, 9052, 9053) AND state = 'done'")).length === 3
+    await m.tgPush(tapUpdate(9054, PARTNER, 'handoff:career:1:text'));
+    await until(async () => (await admin.many("SELECT 1 FROM agent.tg_updates WHERE update_id IN (9051, 9052, 9053, 9054) AND state = 'done'")).length === 4
       && !(await admin.many('SELECT 1 FROM agent.runs WHERE turn IS NOT NULL')).length, 'alle beantwortet');
     await k.stop();
-    assert.deepEqual(sentTo(PARTNER).slice(before).sort(), ['Antwort der Einrichtung.', text('core.list.text_unavailable')].sort());
+    const got = sentTo(PARTNER).slice(before);
+    const overview = got.filter((x) => x.includes('Kern-Test Kurs'));
+    assert.equal(overview.length, 1, 'Übersicht der vereinbarten Einträge als Text');
+    assert.deepEqual(got.filter((x) => !overview.includes(x)).sort(), ['Antwort der Einrichtung.', '<b>Liste</b>\n\n<b>Musterfirma</b>'].sort());
     assert.deepEqual(m.tgCalls('sendSticker').map((c) => String(c.body.chat_id)), [String(OWNER)], 'Sticker zum Gruß');
   } finally { await admin.many("UPDATE core.package_registry SET status = 'active' WHERE package = 'finance'"); }
 });

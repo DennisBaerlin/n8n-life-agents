@@ -7,6 +7,8 @@ import type { RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { text as readAll } from 'node:stream/consumers';
+import { listSenders } from '../../../packages/core/kern/lib/send_lists.ts';
+import { textAccess } from '../src/card_text.ts';
 import type { IngressParts } from '../src/ingress/ingress.ts';
 import { makeRoutes } from '../src/ingress/callbacks/routes.ts';
 import { finishTurn, stickerSender } from '../src/ingress/deliver.ts';
@@ -234,12 +236,13 @@ export async function startIngress(): Promise<IngressBench> {
   const view = manifestView({ packagesDir: PACKAGES, installed });
   const finishes: Finish[] = [];
   let finishing = 0;
-  const sendSticker = stickerSender({ tg: makeTelegram({ baseUrl: m.tgUrl, token: 'test-fake-bot' }, { log }), log });
+  const tg = makeTelegram({ baseUrl: m.tgUrl, token: 'test-fake-bot' }, { log });
+  const sendSticker = stickerSender({ tg, log });
   // An Telegram geht nur das Bild; welches es war, sagt der angeforderte Name.
   const stickers: string[] = [];
   const sticker = (chatId: string, name: string): Promise<void> => { stickers.push(name); return sendSticker(chatId, name); };
   const parts: IngressParts = {
-    manifests: view, routes: makeRoutes(), sticker,
+    manifests: view, routes: makeRoutes(listSenders({ db, tg, log, ...textAccess(db.as('host')) })), sticker,
     async finishTurn(turn, o, x, d) {
       const from = m.tgCalls().length;
       finishing++;

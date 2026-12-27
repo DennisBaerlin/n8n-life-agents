@@ -11,6 +11,8 @@ export interface PackageKnowledge {
   advisorPackage(domain: string): PackageName | null;
   // paramsDescription = params_description des Manifests, englischer Modell-Text.
   monitorMethods: Readonly<Record<string, { package: PackageName; paramsDescription: string }>>;
+  // Listen im Chat aus chat_lists; description = englischer Modell-Text, wann diese Liste.
+  chatLists: readonly { key: string; description: string }[];
   // Mit Schema davor.
   readSurface: readonly string[];
   // Reihenfolge der Einrichtung: Bereiche (Pakete), Abschnitte als <paket>:<abschnitt>, Berater-Domänen mit Plan-Schritt.
@@ -27,6 +29,7 @@ interface Manifest {
   context_validators?: Block<string>;
   advisors?: Block<{ plan_step?: boolean }>;
   monitor_acquisition_methods?: Block<{ params_description?: string }>;
+  chat_lists?: Block<{ ord: number; description: string }>;
   read_surface?: { preferred_views?: string[] };
   consumes?: { reads?: string[]; services?: string[] };
   provides?: { agents?: { name: string; order?: number }[] };
@@ -101,6 +104,7 @@ function build(packages: readonly Package[]): PackageKnowledge {
       if (!m.value.params_description) throw new Error(`monitor_acquisition_methods.${name}: params_description missing`);
       return [name, { package: m.package, paramsDescription: m.value.params_description }];
     })),
+    chatLists: all((m) => m.chat_lists).sort(([a, x], [b, y]) => x.value.ord - y.value.ord || byName(a, b)).map(([key, l]) => ({ key, description: l.value.description })),
     readSurface: packages.filter((p) => p.name !== 'core').flatMap((p) => p.manifest.read_surface?.preferred_views ?? []),
     areaOrder: areaOrder.map((a) => a.name),
     stepOrder: areaOrder.flatMap((a) => a.sections.map((key) => `${a.name}:${key}`)),

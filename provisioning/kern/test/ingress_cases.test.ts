@@ -19,7 +19,7 @@ const UNCHECKED: Record<string, string[]> = {
     'ri157', 'ri164', 'ri166', 'ri167', 'ri169', 'ri171', 'ri168', 'ri159', 'ri163', 'ri158', 'ri162', 'ri192', 'ri193', 'ri195', 'ri199',
     'ri07-ask',
   ],
-  'Welle L: Sender der Bild-Listen fehlt': ['ribk1', 'ribk2', 'ribk3', 'ribk4', 'ribk5', 'ribk8', 'ribk9', 'ribk7', 'ri174'],
+  'Welle L: finance fehlt im Kern, Listen kommen noch ohne Bild': ['ribk1', 'ribk2', 'ribk3', 'ribk4', 'ribk5', 'ribk8', 'ribk9'],
   'Welle M: llm_probe fehlt': ['ri115', 'ri116'],
   'ein Befehl trennt das Bündel (agent.fn_claim_update); heute bleibt es zusammen': ['ri49'],
   'die Karte des Falls ist leer; der Kern sendet nichts Leeres': ['ri136'],

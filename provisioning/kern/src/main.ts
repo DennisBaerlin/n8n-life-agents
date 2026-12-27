@@ -1,5 +1,6 @@
 // Zusammenbau und Start des Kerns. assemble ist die einzige Stelle, die Module verbindet; die Tests benutzen dieselbe.
 import pg from 'pg';
+import { listSenders } from '../../../packages/core/kern/lib/send_lists.ts';
 import { contextFor, makeRunner } from './agent.ts';
 import type { Runner } from './agent.ts';
 import { textAccess } from './card_text.ts';
@@ -205,7 +206,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       context: (frame, sender) => contextFor(reach, frame, sender, new AbortController().signal),
     });
     const specialists = await specialistNames(config.packagesDir);
-    const parts: IngressParts | undefined = !config.ingress || missing.length ? undefined : overrides.ingress ?? { manifests: view!, routes: makeRoutes(), sticker: stickerSender({ tg, log }), finishTurn };
+    const parts: IngressParts | undefined = !config.ingress || missing.length ? undefined : overrides.ingress ?? { manifests: view!, routes: makeRoutes(listSenders({ db, tg, log, ...textAccess(db.as('host')) })), sticker: stickerSender({ tg, log }), finishTurn };
     let ingress: Ingress | null = null;
     const runner = makeRunner({ ...reach, services, alert, specialists, runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater,
       ...(parts ? { finishTurn: (turn, o, x) => ingress!.finishTurn(turn, o, x) } : {}) });

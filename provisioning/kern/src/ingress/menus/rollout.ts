@@ -13,11 +13,11 @@ interface Step {
 // Sendet die Einträge einer Domäne als Bild samt Knöpfen; false = kein Bild, dann geht der Text hinaus.
 export interface RolloutDeps extends MenuDeps { handoffPicture?(p: { chatId: string; domain: string }): Promise<boolean> }
 
-// Wirft nie: Die Antwort an den Nutzer ist schon draußen.
-export async function rolloutNext(d: RolloutDeps, p: { chatId: string; footerKey: string; skip: boolean }): Promise<void> {
+// Wirft nie: Die Antwort an den Nutzer ist schon draußen. budget: ungefragt, braucht darum einen Tages-Platz.
+export async function rolloutNext(d: RolloutDeps, p: { chatId: string; footerKey: string; skip: boolean; budget?: boolean }): Promise<void> {
   if (p.skip) return;
   const host = d.db.as('host');
-  const claim = await orLog(d, 'rollout_claim', host.fn<{ messages?: Step[] }>('core.fn_plan_rollout_claim', { chat_id: p.chatId }));
+  const claim = await orLog(d, 'rollout_claim', host.fn<{ messages?: Step[] }>('core.fn_plan_rollout_claim', { chat_id: p.chatId, ...(p.budget ? { budget: 'true' } : {}) }));
   for (const step of claim?.messages ?? []) {
     if (!step.buttons?.length) continue;
     const latches = step.latches?.length ? step.latches : step.latch ? [step.latch] : [];

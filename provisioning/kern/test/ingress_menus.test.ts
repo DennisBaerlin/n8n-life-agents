@@ -324,6 +324,20 @@ test('rollout: ein echter Schritt gilt erst nach der Zustellung und steht dann i
   assert.deepEqual(again.sent, []);
 });
 
+test('rollout: Der tägliche Nachzügler braucht einen Tages-Platz; ohne Platz geht nichts hinaus, und der Merker ist frei', async () => {
+  await runSql(db, "DELETE FROM core.notification_state; DELETE FROM core.proactive_budget; UPDATE agent.advisor_plans SET synced_at = NULL WHERE domain = 'finance'");
+  await bench.setConfig('cron_enable', 'plan_rollout', 'true');
+  const p = { chatId: String(OWNER), footerKey: 'core.reminders.card_footer', skip: false, budget: true };
+  await admin.many("SELECT core.fn_proactive_claim(NULL, 'kern_' || n, 'priority') FROM generate_series(1, 9) n");
+  const full = menus();
+  await rolloutNext(full.d, p);
+  assert.deepEqual([full.sent, full.calls, await bench.latches('plan_rollout')], [[], [{ fn: 'core.fn_plan_rollout_claim', params: { chat_id: p.chatId, budget: 'true' } }], []]);
+  await admin.many('DELETE FROM core.proactive_budget');
+  const free = menus();
+  await rolloutNext(free.d, p);
+  assert.deepEqual([free.sent.length, await admin.many('SELECT slot FROM core.proactive_budget')], [1, [{ slot: 'plan_rollout' }]]);
+});
+
 test('rollout: jede Form einer Nachricht wie in n8n; Bild zuerst, ohne Bild der Text; mehrere Merker; kein Fehler dringt nach außen', async () => {
   const buttons = [{ text_key: 'core.rollout.btn_scan', data: 'a:1' }, { text_key: 'finance.plan_step.btn_gaps', params: { open: 4 }, data: 'a:2' }, { text_key: 'core.rollout.btn_check', data: 'a:3' }];
   const nested = [{ kind: 'tpl', value: 'core.nudge.shell', params: { step: { kind: 'tpl', value: 'core.rollout.fix_offer', params: { n: 2 } } } }, { kind: 'tpl', value: 'core.rollout.check_offer', params: { n: 5 } }];

@@ -7,10 +7,9 @@ import type { RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { text as readAll } from 'node:stream/consumers';
-import { listSenders } from '../../../packages/core/kern/lib/send_lists.ts';
 import { textAccess } from '../src/card_text.ts';
 import type { IngressParts } from '../src/ingress/ingress.ts';
-import { makeRoutes } from '../src/ingress/callbacks/routes.ts';
+import { coreRoutes } from '../src/ingress/callbacks/routes.ts';
 import { finishTurn, stickerSender } from '../src/ingress/deliver.ts';
 import { manifestView } from '../src/ingress/manifest_view.ts';
 import { routerAgent } from '../src/ingress/router.ts';
@@ -18,6 +17,7 @@ import type { TgMessage, TgUpdate } from '../src/ingress/types.ts';
 import { makeHttp } from '../src/http.ts';
 import { loadRegistry } from '../src/loader.ts';
 import type { KernUnderTest } from '../src/main.ts';
+import { makeModel } from '../src/model.ts';
 import { makeTelegram } from '../src/telegram.ts';
 import type { HttpClient, JsonObject, LoadedAgent, Queryable } from '../src/types.ts';
 import { CASE_OWNER, caseHousehold, readList } from './case_runner.ts';
@@ -236,13 +236,15 @@ export async function startIngress(): Promise<IngressBench> {
   const view = manifestView({ packagesDir: PACKAGES, installed });
   const finishes: Finish[] = [];
   let finishing = 0;
+  // Für die Nachschau hinter dem Knopf „Erledigt“.
+  const probe = makeModel({ baseUrl: model.url, apiKey: 'test-fake-key', keepAliveHours: 0 }, { db, log });
   const tg = makeTelegram({ baseUrl: m.tgUrl, token: 'test-fake-bot' }, { log });
   const sendSticker = stickerSender({ tg, log });
   // An Telegram geht nur das Bild; welches es war, sagt der angeforderte Name.
   const stickers: string[] = [];
   const sticker = (chatId: string, name: string): Promise<void> => { stickers.push(name); return sendSticker(chatId, name); };
   const parts: IngressParts = {
-    manifests: view, routes: makeRoutes(listSenders({ db, tg, log, ...textAccess(db.as('host')) })), sticker,
+    manifests: view, routes: coreRoutes({ db, tg, log, model: probe, ...textAccess(db.as('host')) }), sticker,
     async finishTurn(turn, o, x, d) {
       const from = m.tgCalls().length;
       finishing++;
@@ -284,12 +286,12 @@ export async function startIngress(): Promise<IngressBench> {
     return { update_id: id, callback_query: { id: `cb${id}`, data, from: person(from, { first_name: 'OwnerTap' }), message: { ...shownIn!, reply_markup: { inline_keyboard: [[{ text: 'Tap', callback_data: data }]] } } } };
   };
 
-  // Ruhe: jedes Update ist verworfen oder abgeschlossen, kein Lauf rechnet, und an Telegram kommt nichts mehr nach.
+  // Ruhe: jedes Update ist verworfen oder abgeschlossen, auch ein nach der KI-Pause zurückgelegtes, kein Lauf rechnet, und an Telegram kommt nichts mehr nach.
   async function settle(ids: number[], waitMs = WAIT_MS): Promise<void> {
     await until(async () => {
       const dropped = rows.slice(mark.rows).filter((r) => r.event === 'ingress_step' && /^(filtered|ack_group)$/.test(String(r.fields.step)) && ids.includes(Number(r.fields.update_id))).length;
       const s = await admin.one<{ done: number; busy: number }>(`SELECT (SELECT count(*)::int FROM agent.tg_updates WHERE update_id = ANY($1::bigint[]) AND state = 'done') AS done,
-        (SELECT count(*)::int FROM agent.runs WHERE state = 'running' OR (turn IS NOT NULL AND state <> 'waiting')) AS busy`, [ids]);
+        (SELECT count(*)::int FROM agent.runs WHERE state = 'running' OR (turn IS NOT NULL AND state <> 'waiting')) + (SELECT count(*)::int FROM agent.tg_updates WHERE state <> 'done') AS busy`, [ids]);
       return s!.done + dropped >= new Set(ids).size && s!.busy === 0 && finishing === 0;
     }, 'Ruhe nach dem Update', waitMs);
     for (let seen = -1; seen !== m.tgCalls().length;) { seen = m.tgCalls().length; await sleep(50); }
@@ -605,6 +607,7 @@ export async function startIngress(): Promise<IngressBench> {
     },
     async stop() {
       await k.stop({ waitMs: 0 });
+      await probe.close();
       await model.stop();
       names.stop();
       painter.stop();

@@ -1,6 +1,6 @@
 // Zusammenbau und Start des Kerns. assemble ist die einzige Stelle, die Module verbindet; die Tests benutzen dieselbe.
 import pg from 'pg';
-import { listSenders, sendHandoffPicture } from '../../../packages/core/kern/lib/send_lists.ts';
+import { sendHandoffPicture } from '../../../packages/core/kern/lib/send_lists.ts';
 import { contextFor, makeRunner } from './agent.ts';
 import type { Runner } from './agent.ts';
 import { textAccess } from './card_text.ts';
@@ -11,12 +11,13 @@ import type { DbConfig } from './db.ts';
 import { makeErrorNotifier } from './error_notify.ts';
 import type { Alert } from './error_notify.ts';
 import { makeHttp } from './http.ts';
-import { makeRoutes } from './ingress/callbacks/routes.ts';
+import { coreRoutes } from './ingress/callbacks/routes.ts';
 import { finishTurn, stickerSender } from './ingress/deliver.ts';
 import { sendDuePrompt } from './ingress/due_prompt.ts';
 import { makeIngress } from './ingress/ingress.ts';
 import type { Ingress, IngressParts } from './ingress/ingress.ts';
 import { manifestView } from './ingress/manifest_view.ts';
+import { rolloutNext } from './ingress/menus/rollout.ts';
 import { routerAgent } from './ingress/router.ts';
 import { loadRegistry, specialistNames, withoutTools } from './loader.ts';
 import { codeOf, makeLog } from './log.ts';
@@ -211,7 +212,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     });
     const specialists = await specialistNames(config.packagesDir);
     const sending = { db, tg, log, ...textAccess(db.as('host')) };
-    const parts: IngressParts | undefined = !config.ingress || missing.length ? undefined : overrides.ingress ?? { manifests: view!, routes: makeRoutes(listSenders(sending)), sticker: stickerSender({ tg, log }), finishTurn };
+    const parts: IngressParts | undefined = !config.ingress || missing.length ? undefined : overrides.ingress ?? { manifests: view!, routes: coreRoutes({ ...sending, model }), sticker: stickerSender({ tg, log }), finishTurn };
     let ingress: Ingress | null = null;
     const runner = makeRunner({ ...reach, services, alert, specialists, runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater,
       ...(parts ? { finishTurn: (turn, o, x) => ingress!.finishTurn(turn, o, x) } : {}) });
@@ -220,10 +221,13 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       let writes = 0;
       // Zwischen zwei Bildern kann die Zeitgrenze kommen: Auch hier geht danach nichts mehr hinaus.
       const own = { db: { as: (role: DbRole) => untilAborted(db.as(role), signal) }, tg: untilAborted(tg, signal) };
+      const sender = { ...sending, ...own };
       return {
         runId, key: cron.key, package: cron.package, dueAt, ownerChatId: config.ownerChatId, db: { as: (role) => db.as(role) }, http, model, tg, log, signal,
         secret: secrets(cron.package), ...textAccess(db.as('host')), pictures: picturesOver(own),
         duePrompt: (chatId) => sendDuePrompt(chatId, { replied: false, runStartedAt: '', sendNext: 'true', agent: '' }, { ...own, http, log, painterUrl: config.cardUrl }),
+        rolloutNext: (chatId) => rolloutNext({ ...sender, handoffPicture: (p) => sendHandoffPicture(p, { ...sender, pictures: picturesOver(own) }) },
+          { chatId, footerKey: 'core.reminders.card_footer', skip: false, budget: true }),
         async write(call, params) {
           if (call.role !== 'host' && call.role !== `${cron.package}_rw`) throw new KernError('definition', 'write_role_of_other_package');
           try {

@@ -1,5 +1,9 @@
 // Übrige Folgen von Registry-Knöpfen: Antwort auf eine offene Frage, Eintragen, „Als Text zeigen“ und Nachschau in der KI-Pause.
+import { probeModel } from '../../../../../packages/core/kern/lib/llm_probe.ts';
+import { listSenders } from '../../../../../packages/core/kern/lib/send_lists.ts';
+import type { SendAccess } from '../../../../../packages/core/kern/lib/send_lists.ts';
 import { KernError } from '../../types.ts';
+import type { ModelClient } from '../../types.ts';
 import { sendDuePrompt } from '../due_prompt.ts';
 import { choiceAgents } from '../manifest_view.ts';
 import type { Result, Route, Tap } from './dispatch.ts';
@@ -59,3 +63,7 @@ export const makeRoutes = (s: RouteSenders = {}): readonly Route[] => [
     },
   },
 ];
+
+// Mit allen Sendern des Grundpakets, wie im Dienst.
+export const coreRoutes = (d: SendAccess & { model: ModelClient }): readonly Route[] =>
+  makeRoutes({ ...listSenders(d), llmProbe: async () => { await probeModel(d, 'button'); } });

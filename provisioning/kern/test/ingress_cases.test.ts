@@ -11,7 +11,6 @@ const SHARDS = 5;
 
 // Fälle, denen im Kern noch etwas fehlt. Sie laufen mit und zählen als ungeprüft; wird einer grün, ist der Test rot und die Zeile muss weg.
 const UNCHECKED: Record<string, string[]> = {
-  'Welle M: llm_probe fehlt': ['ri115', 'ri116'],
   'ein Befehl trennt das Bündel (agent.fn_claim_update); heute bleibt es zusammen': ['ri49'],
   'die Karte des Falls ist leer; der Kern sendet nichts Leeres': ['ri136'],
 };

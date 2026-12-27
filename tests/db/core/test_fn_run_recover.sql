@@ -7,7 +7,7 @@
 --   * mit run_id nur diese Kette; wiederholt keine zweite Meldung; mit claim_id nur, wenn genau diese Übernahme die Kette hält
 --   * eine gemeldete Wurzel verliert ihr turn, sonst meldete agent.fn_recover_updates sie noch einmal; eine wartende behält es
 --   * mehrere Läufe eines Tipps (turn.earlier): eine Meldung nach dem Stand aller, auch über agent.fn_recover_updates
---   * prune leert Inhalte erst nach der eingestellten Frist, nie bei offenen Läufen, und löscht keine Zeile
+--   * prune leert Inhalte erst nach der eingestellten Frist, nie bei offenen Läufen; Zeilen löscht es nur von fertigen Zeitplänen
 -- BEGIN...ROLLBACK -> kein Residual-State.
 BEGIN;
 
@@ -126,16 +126,24 @@ BEGIN
   UPDATE agent.runs SET started_at = now() - interval '40 days', finished_at = now() - interval '14 days 1 minute' WHERE run_id = v_part;
   UPDATE agent.runs SET finished_at = now() - interval '13 days 23 hours' WHERE run_id = v_child;
   UPDATE agent.runs SET started_at = now() - interval '40 days', parked_at = now() - interval '40 days' WHERE run_id = v_wait;
+  -- Schon geleert, damit nur der Lauf oben zählt.
+  INSERT INTO agent.runs (kind, name, state, error_code, started_at, finished_at, content_cleared_at)
+  SELECT 'cron', 'demo.' || x.name, x.state, CASE x.state WHEN 'failed' THEN 'tg_400' END, now() - interval '40 days', now() - x.age, now()
+    FROM (VALUES ('alt_fertig', 'done', interval '14 days 1 minute'), ('alt_gescheitert', 'failed', interval '14 days 1 minute'), ('jung_fertig', 'done', interval '13 days 23 hours')) AS x (name, state, age);
+  INSERT INTO agent.runs (kind, name, chat_id, state, started_at, finished_at, content_cleared_at)
+  VALUES ('agent', 'demo.altes_gespraech', '900501', 'done', now() - interval '40 days', now() - interval '14 days 1 minute', now());
   SELECT count(*) INTO v_n FROM agent.run_steps;
+  INSERT INTO agent.run_steps (run_id, seq, kind) SELECT run_id, 1, 'error' FROM agent.runs WHERE name = 'demo.alt_fertig';
   IF agent.fn_run_prune('{}') IS DISTINCT FROM '{"ok":true,"cleared":1}'::jsonb THEN RAISE EXCEPTION 'FAIL prune [Zahl]'; END IF;
   IF NOT EXISTS (SELECT 1 FROM agent.runs WHERE run_id = v_part AND task IS NULL AND output IS NULL AND notes IS NULL AND turn IS NULL AND content_cleared_at IS NOT NULL AND name = 'demo_agent')
      OR EXISTS (SELECT 1 FROM agent.run_steps WHERE run_id = v_part AND content IS NOT NULL) OR (SELECT count(*) FROM agent.run_steps) <> v_n THEN RAISE EXCEPTION 'FAIL prune [Inhalte oder Zeilen]'; END IF;
   IF (SELECT task FROM agent.runs WHERE run_id = v_wait) IS DISTINCT FROM 'Auftrag' OR (SELECT task FROM agent.runs WHERE run_id = v_child) IS DISTINCT FROM 'Auftrag'
      OR NOT EXISTS (SELECT 1 FROM agent.run_steps WHERE run_id = v_child AND content IS NOT NULL) THEN RAISE EXCEPTION 'FAIL prune [offener oder junger Lauf geleert]'; END IF;
+  IF (SELECT array_agg(name ORDER BY name) FROM agent.runs WHERE name LIKE 'demo.%') IS DISTINCT FROM ARRAY['demo.alt_gescheitert', 'demo.altes_gespraech', 'demo.jung_fertig'] THEN RAISE EXCEPTION 'FAIL prune [Zeilen der Zeitpläne und Gespräche]'; END IF;
   IF agent.fn_run_prune('{}')->>'cleared' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'FAIL prune [zweimal gezählt]'; END IF;
   UPDATE core.config SET value = '13' WHERE package = 'core' AND category = 'runtime' AND key = 'run_content_days';
   IF agent.fn_run_prune('{}')->>'cleared' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'FAIL prune [Frist nicht aus der Einstellung]'; END IF;
-  RAISE NOTICE 'PASS prune [Frist aus der Einstellung, Zeilen bleiben, offene Läufe unberührt]';
+  RAISE NOTICE 'PASS prune [Frist aus der Einstellung, nur alte fertige Zeitpläne verlieren ihre Zeile, offene Läufe unberührt]';
 END $$;
 
 ROLLBACK;

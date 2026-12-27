@@ -3,10 +3,9 @@
 import { defineCron, FORMAT_KEYS, type Json, type UiTexts } from '../../../../provisioning/kern/src/types.ts';
 import { ADVISOR_PERSONS } from '../lib/advisor_fanout.ts';
 import { modelId } from '../lib/model_id.ts';
-import { rephrase } from '../lib/phrase.ts';
+import { CHECK_IN_LEAD, rephrase } from '../lib/phrase.ts';
 
 const KEYS = ['core.advisor.footer_off', 'core.advisor.btn_off', ...FORMAT_KEYS];
-const LEAD = (language: string): string => `Rewrite the following periodic advisor check-in as a short, friendly Telegram message, written in the language ${language}. PLAIN TEXT only (no markdown, no asterisks). Keep EVERY number, amount and date EXACTLY as written (do not reformat them) and keep every warning or hint sentence. Maximum 16 lines. Text:\n\n`;
 
 const READ = `WITH ${ADVISOR_PERSONS},
 ev AS MATERIALIZED (
@@ -37,7 +36,7 @@ export default defineCron({
       return body ? [d.person_name ? `${d.person_name}:\n${body}` : body] : [];
     });
     if (!parts.length) return { digests: 0, sent: false };
-    const message = await rephrase(ctx, { usageName: 'agent.advisor.cron_review', model, prompt: LEAD(r.languageLabel), fallback: parts.join('\n\n----------\n\n') });
+    const message = await rephrase(ctx, { usageName: 'agent.advisor.cron_review', model, prompt: CHECK_IN_LEAD(r.languageLabel), fallback: parts.join('\n\n----------\n\n') });
     await ctx.tg.sendText(ctx.ownerChatId, `${message}\n\n${r.text('core.advisor.footer_off')}`,
       { silent: true, buttons: [[{ text: r.text('core.advisor.btn_off'), data: 'cron_off:plan_review' }]] });
     return { digests: parts.length, sent: true };

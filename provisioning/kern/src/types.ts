@@ -464,6 +464,8 @@ export interface CronContext extends TextAccess, SecretAccess {
   readonly signal: AbortSignal;
   // Schickt die offene Frage dieses Chats, die core.fn_next_chat_prompt gerade nennt. Wirft nie.
   duePrompt(chatId: string): Promise<{ sent: boolean; prompt_id: string | null }>;
+  // Schickt den nächsten offenen Schritt zum veröffentlichten Plan, wenn heute noch Platz für eine ungefragte Nachricht ist. Wirft nie.
+  rolloutNext(chatId: string): Promise<void>;
   // Schreiben ohne Karte, mit Schritt im Lauf-Protokoll. Ein ok:false der fn kommt als Wert zurück, ein technischer Fehler wirft write_failed;
   // den Alarm dazu gibt nur der Zeitplaner.
   write(call: WriteCall, params: JsonObject): Promise<JsonObject>;

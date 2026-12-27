@@ -3336,7 +3336,7 @@
 ## agent.fn_run_prune
 - `agent.fn_run_prune(p jsonb) -> jsonb`
 - jsonb-Keys: --
-- agent.fn_run_prune(p) — Inhalte beendeter Läufe leeren Eingabe p: leer. Rückgabe {ok:true, cleared (Zahl der Läufe)}. Leert task, output, notes, turn und run_steps.content, sobald finished_at länger als runtime.run_content_days her ist. Löscht keine Zeile: Kennungen, Zahlen und Zeitpunkte bleiben dauerhaft. Offene Läufe nie. Seiteneffekt: UPDATE agent.runs (setzt content_cleared_at) und agent.run_steps. Idempotent. Tests: tests/db/core/test_fn_run_recover.sql
+- agent.fn_run_prune(p) — Inhalte beendeter Läufe leeren, Zeilen fertiger Zeitpläne löschen Eingabe p: leer. Rückgabe {ok:true, cleared (Zahl der Läufe)}. Leert task, output, notes, turn und run_steps.content, sobald finished_at länger als runtime.run_content_days her ist. Zeilen löscht sie nur von fertigen Zeitplan-Läufen (rund 300.000 im Jahr): Kennungen, Zahlen und Zeitpunkte aller Gespräche und der gescheiterten Läufe bleiben dauerhaft. Offene Läufe nie. Seiteneffekt: DELETE agent.runs samt Schritten, UPDATE agent.runs (setzt content_cleared_at) und agent.run_steps. Idempotent. Tests: tests/db/core/test_fn_run_recover.sql
 
 ## agent.fn_run_recover
 - `agent.fn_run_lost_message(p_run uuid, p_chat text) -> jsonb`

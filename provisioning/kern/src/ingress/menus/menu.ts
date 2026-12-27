@@ -4,7 +4,7 @@ import { codeOf } from '../../log.ts';
 import type { InlineButton, Renderer } from '../../types.ts';
 import type { IngressDeps } from '../types.ts';
 
-export type MenuDeps = Pick<IngressDeps, 'db' | 'tg' | 'log' | 'texts'>;
+export type MenuDeps = Pick<IngressDeps, 'tg' | 'log' | 'texts'> & { db: Pick<IngressDeps['db'], 'as'> };
 export interface Menu { text: string; buttons: InlineButton[][] }
 
 // Welche Texte ein Menü braucht, weiß nur sein Bau: Der erste Durchgang läuft ohne Katalog und merkt sich jeden gefragten Schlüssel.

@@ -13,7 +13,7 @@
 -- turn: was die Antwort auf eine Nachricht aus dem Eingang braucht (agent.tg_updates). Es überlebt Karte und Ende des Laufs; ein beendeter
 --   Lauf mit turn heißt „Antwort nicht nachgewiesen“ (agent.fn_finish_turn leert es, agent.fn_recover_updates meldet den Rest).
 -- Inhalte (task, output, notes, turn, run_steps.content) leert agent.fn_run_prune nach runtime.run_content_days; Kennungen, Zahlen und
---   Zeitpunkte bleiben dauerhaft.
+--   Zeitpunkte bleiben dauerhaft. Nur fertige Zeitplan-Läufe löscht sie dann ganz.
 -- card_token ohne CHECK „wartender Schreib-Lauf hat eine Karte“: agent.fn_open_hitl_card löscht alte Karten; ein solcher CHECK hielte
 --   nach langem Stillstand jede neue Karte im Haushalt auf. Ein wartender Lauf ohne Karte gilt als abgelaufen (agent.fn_run_list_due).
 -- Rechte: nur die Haupt-Rolle. Die Tabellen enthalten Gespräche, deshalb kein Grant an core_ro, context_ro oder Paket-Rollen.

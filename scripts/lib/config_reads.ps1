@@ -355,6 +355,17 @@ function Get-ConfigReads([string]$Root, $Manifest) {
     return @{ reads = $reads; sqlCount = $sqlCount; wfCount = $wfCount }
 }
 
+# Schalter der Morgen-Nachricht: core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren (ein Lesen
+# anderswo, etwa in einer Liste, zaehlt nicht). Verbraucher: scripts/contract_lint.ps1 (7).
+function Get-ReminderSwitchKeys([string]$PkgDir) {
+    $keys = foreach ($f in (Get-ChildItem (Join-Path $PkgDir '*\db\migrations\R__*.sql'))) {
+        $sql = Remove-SqlComment ([System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8))
+        if ($sql -notmatch 'fn_reminder_allowed' -or $sql -notmatch 'fn_morning_reserve|fn_nudge_stage') { continue }
+        foreach ($r in (Get-SqlReads $sql)) { if ($r.cat -eq 'cron_enable' -and $r.key) { $r.key } }
+    }
+    return @($keys | Sort-Object -Unique)
+}
+
 # --- Selbst-Asserts ----------------------------------------------------------------------------------------------------
 # -> Liste von Fehlertexten (leer = Erkennung intakt).
 function Test-ConfigReadScanner {

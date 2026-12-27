@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+﻿#Requires -Version 7.6
 # Cross-Layer-Kontrakt-Lint: hartes Pre-Push-Gate.
 #
 # Der Feld-Kontrakt eines Write-Tools lebt in mehreren Schichten (fn-SQL, Tool-Trigger,
@@ -29,7 +29,8 @@
 #       core.fn_config_get('<pkg>','cron_enable','<key>'); dieses Literal muss im Manifest
 #       (.config.cron_enable.<key>) deklariert sein (sonst seedet der Host die Zeile nicht ->
 #       fail-closed schaltet den Cron still ab). Umgekehrt = Orphan (deklariertes Flag, das kein Gate liest). Gates = die
-#       Postgres-Knoten der Workflows und die Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Host-Schalter).
+#       Postgres-Knoten der Workflows, die Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Host-Schalter) und
+#       core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren (Morgen-Nachricht).
 #   (8) BACKUP-BLOCK-HYGIENE (arch-3 Obj 3 + M4): der manifest-`backup`-Block darf den
 #       Backup-Key und Code-Seeds nie in ein Bundle ziehen. (8a) Schema `core` nie in einem backup-Block
 #       (kein `core.<tabelle>` in full_tables/filtered_tables; kein schema_dump auf einem Paket, das Schema
@@ -704,6 +705,7 @@ foreach ($sh in (Get-ChildItem (Join-Path $RepoRoot 'provisioning\lib') -Filter 
         foreach ($m in [regex]::Matches($line, $cronEnableRx)) { [void]$cronEnableRefs.Add("$($m.Groups[1].Value)|$($m.Groups[2].Value)") }
     }
 }
+. (Join-Path $PSScriptRoot 'lib\config_reads.ps1'); $cronEnableSqlKeys = Get-ReminderSwitchKeys $pkgDir   # Quellen der Morgen-Nachricht
 $cronEnableDeclared = New-Object System.Collections.Generic.HashSet[string]   # "<pkg>|<key>" aus den Manifesten
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
     $mf = Read-Manifest $pdir.Name
@@ -719,9 +721,12 @@ foreach ($ref in $cronEnableRefs) {
         $errors.Add("CRON-ENABLE FEHLT: ein Cron-Gate liest core.fn_config_get('$($p[0])','cron_enable','$($p[1])'), aber packages/$($p[0])/manifest.json .config.cron_enable.$($p[1]) ist nicht deklariert -- der Seeder legt die Zeile nicht an, das fail-closed-Gate schaltet den Cron STILL ab.")
     }
 }
+foreach ($k in @($cronEnableSqlKeys | Where-Object { $key = $_; -not @($cronEnableDeclared | Where-Object { $_.EndsWith("|$key") }).Count })) {
+    $errors.Add("CRON-ENABLE FEHLT: eine Quelle der Morgen-Nachricht liest core.fn_reminder_allowed('$k'), aber kein Manifest deklariert .config.cron_enable.$k -- die Nachricht bleibt STILL aus.")
+}
 foreach ($decl in $cronEnableDeclared) {
-    if (-not $cronEnableRefs.Contains($decl)) {
-        $p = $decl -split '\|', 2
+    $p = $decl -split '\|', 2
+    if (-not $cronEnableRefs.Contains($decl) -and -not $cronEnableSqlKeys.Contains($p[1])) {
         $errors.Add("CRON-ENABLE ORPHAN: packages/$($p[0])/manifest.json deklariert .config.cron_enable.$($p[1]), aber kein Cron-Gate liest es (tote Config -- Cron umbenannt/entfernt?).")
     }
 }

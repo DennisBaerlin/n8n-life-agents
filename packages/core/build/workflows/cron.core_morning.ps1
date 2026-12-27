@@ -75,7 +75,5 @@ return [];
         'Send question'               = @{ main = @( ,@( E 'Settle' ) ) }
         'Send message'                = @{ main = @( ,@( E 'Settle' ) ) }
     }
-    $wf = Build-Workflow 'core.cron_morning' $nodes $conns
-    $wf.settings['saveDataSuccessExecution'] = 'none'
-    return $wf
+    return (Build-Workflow 'core.cron_morning' $nodes $conns)
 }

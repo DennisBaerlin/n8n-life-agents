@@ -3,7 +3,8 @@
 --   Der Workflow core.cron_morning ruft sie alle 15 Minuten; hoechstens eine Nachricht je Person und Tag. Je Person mit Chat, der Reihe nach:
 --   Erinnerungs-Fenster, Pause (/reminders), heute noch keine, Ruhe im Chat (core.fn_chat_quiet). Bis hierher bleibt keine Spur.
 --   Was dran ist, entscheidet jede Quelle mit ihren eigenen Merkern: Konvention <pkg>.fn_morning_due(jsonb {person_id, chat_id, role}) ->
---     [{key, latches:[{source, key}]}] (WRITE; reserviert mit core.fn_morning_reserve; key wie in <pkg>.fn_open_items),
+--     [{key, latches:[{source, key}]} | {source, error}] (WRITE; reserviert mit core.fn_morning_reserve; key wie in <pkg>.fn_open_items;
+--     {source, error} = ein Teil des Pakets warf, der Rest gilt),
 --     dazu die Einrichtung (core.fn_onboarding_nudges_due) und angefangene Plaene (core.fn_advisor_resume_due).
 --   Text und Knopf kommen allein aus core.fn_open_items; hat ein Schluessel dort keinen Eintrag (eben erledigt), wird sein Merker zurueckgegeben.
 --   Genau eine Sache kommt direkt (ihre Antwort bzw. ihre Frage), mehrere als Liste (core.fn_morning_message).
@@ -26,6 +27,7 @@ DECLARE
     v_errs   jsonb := '[]'::jsonb;
     v_args   jsonb;
     r        record;
+    v_part   text;
     v_chat   bigint;
     v_pkg    text;
     v_fn     regprocedure;
@@ -58,28 +60,43 @@ BEGIN
             BEGIN
                 EXECUTE format('SELECT %s($1)', v_fn::regproc) INTO v_res
                   USING jsonb_build_object('person_id', r.person_id, 'chat_id', v_chat::text, 'role', r.role);
-                v_due := v_due || v_res;
+                v_due := v_due || jsonb_path_query_array(v_res, '$[*] ? (!exists(@.error))');
+                FOR e IN SELECT x FROM jsonb_array_elements(v_res) x WHERE x ? 'error' LOOP
+                    IF core.fn_should_notify('morning', 'error:' || v_day || ':' || v_pkg || ':' || (e->>'source')) THEN
+                        v_errs := v_errs || to_jsonb(v_pkg || '.fn_morning_due (' || (e->>'source') || '): ' || (e->>'error'));
+                    END IF;
+                END LOOP;
             EXCEPTION WHEN OTHERS THEN
                 IF core.fn_should_notify('morning', 'error:' || v_day || ':' || v_pkg) THEN
                     v_errs := v_errs || to_jsonb(v_pkg || '.fn_morning_due: ' || SQLERRM);
                 END IF;
             END;
         END LOOP;
-        BEGIN
-            v_args := COALESCE(p, '{}'::jsonb) || jsonb_build_object('person_id', r.person_id);
-            SELECT v_due || COALESCE(jsonb_agg(jsonb_build_object('key', 'setup:' || (x->>'package') || ':' || (x->>'section_key'),
-                                                                  'latches', jsonb_build_array(x->'latch'))), '[]'::jsonb)
-              INTO v_due FROM jsonb_array_elements(core.fn_onboarding_nudges_due(v_args || jsonb_build_object('order', v_areas))->'nudges') x;
-            SELECT v_due || COALESCE(jsonb_agg(jsonb_build_object('key', 'plan:' || (x->>'domain'), 'latches', jsonb_build_array(x->'latch'))), '[]'::jsonb)
-              INTO v_due FROM jsonb_array_elements(core.fn_advisor_resume_due(v_args)->'items') x;
-        EXCEPTION WHEN OTHERS THEN
-            IF core.fn_should_notify('morning', 'error:' || v_day || ':core') THEN
-                v_errs := v_errs || to_jsonb('core: ' || SQLERRM);
-            END IF;
-        END;
+        v_args := COALESCE(p, '{}'::jsonb) || jsonb_build_object('person_id', r.person_id);
+        -- je Quelle ein eigener Block: ein Fehler nimmt die Merker der anderen nicht zurueck
+        FOREACH v_part IN ARRAY ARRAY['setup', 'plan'] LOOP
+            BEGIN
+                IF v_part = 'setup' THEN
+                    SELECT v_due || COALESCE(jsonb_agg(jsonb_build_object('key', 'setup:' || (x->>'package') || ':' || (x->>'section_key'),
+                                                                          'latches', jsonb_build_array(x->'latch'))), '[]'::jsonb)
+                      INTO v_due FROM jsonb_array_elements(core.fn_onboarding_nudges_due(v_args || jsonb_build_object('order', v_areas))->'nudges') x;
+                ELSE
+                    SELECT v_due || COALESCE(jsonb_agg(jsonb_build_object('key', 'plan:' || (x->>'domain'), 'latches', jsonb_build_array(x->'latch'))), '[]'::jsonb)
+                      INTO v_due FROM jsonb_array_elements(core.fn_advisor_resume_due(v_args)->'items') x;
+                END IF;
+            EXCEPTION WHEN OTHERS THEN
+                IF core.fn_should_notify('morning', 'error:' || v_day || ':core:' || v_part) THEN
+                    v_errs := v_errs || to_jsonb('core (' || v_part || '): ' || SQLERRM);
+                END IF;
+            END;
+        END LOOP;
         CONTINUE WHEN jsonb_array_length(v_due) = 0;
 
         v_items := core.fn_open_items(r.person_id, NULL, ARRAY(SELECT d->>'key' FROM jsonb_array_elements(v_due) d));
+        -- sonst sieht eine kaputte Quelle aus wie „alles erledigt“
+        IF (v_items->>'failed')::boolean AND core.fn_should_notify('morning', 'error:' || v_day || ':open_items') THEN
+            v_errs := v_errs || to_jsonb('core.fn_open_items: incomplete'::text);
+        END IF;
         SELECT COALESCE(jsonb_agg(i.e ORDER BY i.o), '[]'::jsonb) INTO v_items
           FROM jsonb_array_elements(v_items->'items') WITH ORDINALITY i(e, o)
          WHERE i.e->>'key' IN (SELECT d->>'key' FROM jsonb_array_elements(v_due) d);
@@ -131,7 +148,9 @@ END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_morning_claim(jsonb) FROM public;
 
--- Nach dem Senden (WRITE): p {latches, sent}. sent=true schreibt alle Merker fest, sonst gibt sie sie zurueck (naechster Lauf versucht es neu).
+-- Nach dem Senden (WRITE): p {latches, sent}. sent=true schreibt alle Merker fest. Sonst gibt sie die Merker der Sachen zurueck und schreibt nur den
+-- Tagesmerker fest: die Sachen kommen am naechsten Tag wieder. Kein zweiter Versuch heute, denn nach einem Zeitlimit ist offen, ob die
+-- Nachricht ankam, und wer den Bot gesperrt hat, bekaeme sonst alle 15 Minuten einen Versuch.
 CREATE OR REPLACE FUNCTION core.fn_morning_done(p jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -141,7 +160,7 @@ DECLARE
     l jsonb;
 BEGIN
     FOR l IN SELECT x FROM jsonb_array_elements(p->'latches') x LOOP
-        IF COALESCE((p->>'sent')::boolean, false) THEN
+        IF COALESCE((p->>'sent')::boolean, false) OR (l->>'source' = 'morning' AND l->>'key' ~ '^[^:]+:[0-9]{8}$') THEN
             PERFORM core.fn_notify_commit(l->>'source', l->>'key');
         ELSE
             PERFORM core.fn_notify_resolve(l->>'source', l->>'key');

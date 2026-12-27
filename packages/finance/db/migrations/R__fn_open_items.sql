@@ -52,6 +52,7 @@ DECLARE
     v_what  jsonb;
     v_bank  jsonb;
     v_off   text;
+    v_key   text;
     v_ids   int[];
     r       record;
     g       jsonb;
@@ -143,7 +144,13 @@ BEGIN
             v_n := jsonb_array_length(g->'items');
             v_bank := jsonb_build_object('bank', COALESCE(g->>'bank', ''),
                 'holder', CASE WHEN v_owner AND g->>'holder_name' IS NOT NULL AND g->>'holder_person_id' IS DISTINCT FROM v_pid THEN ' (' || (g->>'holder_name') || ')' ELSE '' END);
-            v_it := jsonb_build_object('key', 'bank_todo:' || (g->>'first_id'), 'state', 'warn', 'icon', 'list', 'emoji', '🏦',
+            -- ein alter Knopf nennt den damals ersten Auftrag; ist der erledigt, meint er die uebrigen derselben Bank
+            v_key := COALESCE((SELECT 'bank_todo:' || t.id FROM jsonb_array_elements_text(COALESCE(p->'news', '[]'::jsonb) || jsonb_build_array(v_for)) k
+                                 JOIN finance.bank_todos t ON k = 'bank_todo:' || t.id
+                                CROSS JOIN LATERAL finance.fn_bank_todo_item(t.id) i
+                                WHERE t.id < (g->>'first_id')::int AND i->>'bank' IS NOT DISTINCT FROM g->>'bank'
+                                  AND i->>'holder_person_id' IS NOT DISTINCT FROM g->>'holder_person_id' ORDER BY t.id LIMIT 1), 'bank_todo:' || (g->>'first_id'));
+            v_it := jsonb_build_object('key', v_key, 'state', 'warn', 'icon', 'list', 'emoji', '🏦',
                 'name', CASE WHEN g->>'bank' IS NULL THEN core.fn_ui_tpl('finance.open.bank_name', v_bank)
                              ELSE to_jsonb((v_bank->>'bank') || (v_bank->>'holder')) END,
                 'text', CASE WHEN v_n = 1 AND g->'items'->0->>'event' <> 'stop' AND jsonb_typeof(g->'items'->0->'line'->1) = 'object' THEN core.fn_ui_tpl('finance.open.bank_todo_rhythm',

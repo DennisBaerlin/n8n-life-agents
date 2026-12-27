@@ -142,6 +142,7 @@ BEGIN
                             jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.nudge.btn_stop', v_lang), 'data', 'rem:off:onboarding_nudge')))));
                 END IF;
             ELSIF v_news ~ '^plan:[a-z][a-z0-9_]*$' THEN
+                CONTINUE WHEN v_role IS DISTINCT FROM 'owner';   -- nur wer den Plan schreibt (can_write in core.fn_advisor_plan_status); der Schluessel kommt aus einem Knopf
                 v_ov := core.fn_advisor_resume_message(p_pid, substr(v_news, 6), 1);
                 CONTINUE WHEN v_ov IS NULL;
                 v_pkg := v_ov->>'package';

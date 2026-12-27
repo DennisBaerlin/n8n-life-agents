@@ -482,7 +482,7 @@
   {
     "kind": "cron_text",
     "id": "ctf_morning_rejected",
-    "name": "Morgen-Nachricht: Telegram lehnt ab -> nichts gilt als gesagt, jeder Merker laeuft ab und die Sachen kommen im naechsten Lauf wieder",
+    "name": "Morgen-Nachricht: Telegram lehnt ab -> keine Sache gilt als gesagt (sie kommen am naechsten Tag wieder), heute kein zweiter Versuch",
     "workflow": "core.cron_morning",
     "schedule_key": "morning",
     "recipient": "owner",
@@ -515,7 +515,7 @@
     "tg_fail": "sendMessage",
     "expect_keys": ["core.morning.head_two"],
     "expect_sql": [
-      {"sql": "SELECT count(*) FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up') AND state = 'fired' AND expires_at IS NULL;", "expect": "0"}
+      {"sql": "SELECT string_agg(source, ',') FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up') AND key NOT LIKE 'error:%' AND state = 'fired' AND expires_at IS NULL;", "expect": "morning"}
     ]
   }
 ]

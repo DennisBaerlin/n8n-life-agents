@@ -4,7 +4,7 @@
 # --- core.cron_morning ----------------------------------------------------------------------------------------------------
 # Die eine Morgen-Nachricht je Person (schedule.morning, alle 15 Minuten im Erinnerungs-Fenster). Alles entscheidet core.fn_morning_claim: wer heute
 # noch keine hatte, ob im Chat Ruhe ist, was dran ist, Text und Knoepfe. Der Workflow sendet nur und meldet zurueck, ob es ankam
-# (core.fn_morning_done: angekommen = gemerkt, sonst versucht es der naechste Lauf). Deterministisch, kein Modell. Ungegatet ausser core aktiv:
+# (core.fn_morning_done: angekommen = gemerkt, sonst kommt es am naechsten Tag wieder). Deterministisch, kein Modell. Ungegatet ausser core aktiv:
 # abgeschaltet wird je Sache (cron_enable, /reminders), dann bleibt die Nachricht leer.
 function Build-CoreCronMorning {
     $trig = Build-ScheduleTrigger @(-1100, 0) -ScheduleKey 'morning'
@@ -60,7 +60,7 @@ return [];
     $sticky = Build-Sticky 'Überblick' @(-1120, -460) -Header 'Ablauf' `
         'core.cron_morning — eine Morgen-Nachricht je Person (kein LLM)' `
         ('Schedule (schedule.morning, alle 15 Minuten im Erinnerungs-Fenster) -> Core active? -> Claim morning (core.fn_morning_claim: höchstens eine Nachricht je Person und Tag, erst nach Ruhe im Chat; sammelt über <pkg>.fn_morning_due alles, was heute dran ist und nicht eilt, und reserviert die Merker) -> Split people (je Person ein Item) -> Question? ' +
-         '-> Send message (core.sub_send_messages: gemeinsame Nachricht mit einem Knopf je Sache, oder die eine Sache direkt, auch als Bild) bzw. Recall question -> Send question (die eine Sache ist eine offene Frage, core.sub_send_chat_prompt mit send_next = morning) -> Settle (core.fn_morning_done: angekommen = gemerkt, sonst kommt alles beim nächsten Lauf wieder). ' +
+         '-> Send message (core.sub_send_messages: gemeinsame Nachricht mit einem Knopf je Sache, oder die eine Sache direkt, auch als Bild) bzw. Recall question -> Send question (die eine Sache ist eine offene Frage, core.sub_send_chat_prompt mit send_next = morning) -> Settle (core.fn_morning_done: angekommen = gemerkt, sonst kommt alles am nächsten Tag wieder). ' +
          'Report broken sources läuft danach und lässt den Lauf scheitern, wenn eine Quelle warf: core.sub_error_notify meldet es, die übrigen Sachen sind trotzdem raus. War der Rechner um 10 Uhr aus, kommt die Nachricht beim ersten Lauf danach.') 460 520
 
     $nodes = @($trig, $gate, $ifOn, $claim, $split, $ifPrompt, $recall, $sendQuestion, $sendMessage, $done, $report, $sticky)

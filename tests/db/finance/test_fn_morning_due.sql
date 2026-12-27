@@ -104,6 +104,30 @@ BEGIN
   PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 21), 'bank_todo:' || v_1, '[2] Runde 2');
   PERFORM pg_temp.done();
   PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 60), '', '[2] danach Ruhe');
+  -- [2b] neuer Auftrag an Tag 2 zeigt den alten mit: dieselbe Liste kommt fruehestens 7 Tage danach wieder (Tag 9 statt 7 und 9; Tag 21 statt 21 und 23)
+  DELETE FROM core.notification_state WHERE source = 'finance:bank_todo' AND key NOT LIKE '\_%';
+  UPDATE finance.bank_todos SET first_sent_at = NULL, created_at = now() - interval '21 hours';
+  UPDATE finance.bank_todos SET created_at = now() WHERE id = v_2;
+  UPDATE finance.bank_todos SET first_sent_at = now() - interval '2 days' WHERE id = v_1;
+  PERFORM core.fn_should_notify('finance:bank_todo', v_1 || ':r0:owner');
+  UPDATE finance.bank_todos SET created_at = now() - interval '21 hours' WHERE id = v_2;
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t), 'bank_todo:' || v_1, '[2b] Tag 2');
+  PERFORM pg_temp.done();
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 5), '', '[2b] Tag 7');
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 7), 'bank_todo:' || v_1, '[2b] Tag 9');
+  PERFORM pg_temp.done();
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 19), 'bank_todo:' || v_1, '[2b] Tag 21');
+  PERFORM pg_temp.done();
+  PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 21), '', '[2b] Tag 23');
+  -- [2c] der alte Knopf bleibt im Chat: ist der erste Auftrag erledigt, oeffnet er die uebrigen derselben Bank; ist alles erledigt, nichts
+  UPDATE finance.bank_todos SET status = 'done', closed_at = now() WHERE id = v_1;
+  r := core.fn_open_items('__md_o__', 'bank_todo:' || v_1, ARRAY['bank_todo:' || v_1])->'items'->0;
+  IF r->>'key' IS DISTINCT FROM 'bank_todo:' || v_1 OR (r->'text')::text NOT LIKE '%Sparen B%' OR r->'reply'->>'text' IS NULL THEN RAISE EXCEPTION 'FAIL [2c]: %', r; END IF;
+  IF core.fn_open_items('__md_o__')->'items'->0->>'key' IS DISTINCT FROM 'bank_todo:' || v_2 THEN RAISE EXCEPTION 'FAIL [2c] ohne Knopf'; END IF;
+  IF core.fn_open_items('__md_p__', 'bank_todo:' || v_1, ARRAY['bank_todo:' || v_1])->'items' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [2c] Mitglied'; END IF;
+  UPDATE finance.bank_todos SET status = 'done', closed_at = now() WHERE id = v_2;
+  IF core.fn_open_items('__md_o__', 'bank_todo:' || v_1, ARRAY['bank_todo:' || v_1])->'items' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [2c] alles erledigt'; END IF;
+  UPDATE finance.bank_todos SET status = 'open', closed_at = NULL;
   -- [3] das Mitglied bekommt nur seine eigenen; Schalter aus -> kein Merker; Kind nie
   UPDATE finance.accounts SET owner_person_id = '__md_p__' WHERE id = v_a;
   PERFORM pg_temp.sw('remind_bank_todo_person', false);
@@ -182,6 +206,13 @@ BEGIN
   PERFORM pg_temp.is(pg_temp.due('__md_o__', m + 12), '', '[7] am 13.');
   UPDATE finance.pension SET status = 'paused' WHERE id = v_p;
   PERFORM pg_temp.sw('reconcile_accounts', false);
+  -- [7b] eine kaputte Einstellung haelt nur ihre eigene Quelle auf
+  PERFORM pg_temp.sw('reconcile_accounts', true); UPDATE finance.pension SET status = 'active' WHERE id = v_p; DELETE FROM core.notification_state WHERE source = 'finance:docs';
+  UPDATE core.config SET value = '3;17' WHERE category = 'finance' AND key = 'statement_ask_days';
+  r := finance.fn_morning_due(jsonb_build_object('person_id', '__md_o__', 'chat_id', '7961', 'role', 'owner', 'on', m + 20));
+  IF r->0->>'source' IS DISTINCT FROM 'statements' OR COALESCE(r->0->>'error', '') = '' OR r->1->>'key' IS DISTINCT FROM 'pensions' OR jsonb_array_length(r) <> 2 THEN RAISE EXCEPTION 'FAIL [7b]: %', r; END IF;
+  UPDATE core.config SET value = '3,17' WHERE category = 'finance' AND key = 'statement_ask_days';
+  UPDATE finance.pension SET status = 'paused' WHERE id = v_p; PERFORM pg_temp.sw('reconcile_accounts', false);
   RAISE NOTICE 'PASS [6-7] Auszug und Rente';
 
   -- [8] Preis: Meldung und zurueckgetretene Frage; scheitert das Senden, bleibt der Zaehler; Nachfrage nach 7 Tagen einmal; dann Ruhe

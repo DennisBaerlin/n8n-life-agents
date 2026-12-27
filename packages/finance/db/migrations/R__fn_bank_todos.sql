@@ -261,7 +261,8 @@ END $$;
 -- ============================================================
 -- fn_bank_todo_morning (WRITE, Merker) -- Bank-Auftraege, die heute in die Morgen-Nachricht einer Person gehoeren
 --   Eine Sache je sichtbarer Gruppe (fn_bank_todo_groups), sobald ein Punkt darin dran ist (fn_bank_todo_round); die uebrigen noch nie
---   gemeldeten Punkte stehen mit in der Nachricht und gelten damit als gemeldet. Schalter remind_bank_todo (Owner) bzw.
+--   gemeldeten Punkte stehen mit in der Nachricht und gelten damit als gemeldet, ebenso jede Nachfass-Runde eines mitgezeigten Punkts in den
+--   naechsten 7 Tagen: dieselbe Liste kommt sonst zweimal in einer Woche. Nur ein neuer Auftrag zeigt sie frueher noch einmal. Schalter remind_bank_todo (Owner) bzw.
 --   remind_bank_todo_person (partner); wer heute nicht darf, verliert nichts.
 --   Merker 'finance:bank_todo', Key <id>:r<runde>:owner|<person_id>, reserviert mit core.fn_morning_reserve. Setzt first_sent_at.
 --   p: {person_id, chat_id, role}; p_on. Rueckgabe: [{key 'bank_todo:<first_id>', latches}].
@@ -295,8 +296,9 @@ BEGIN
             END IF;
         END LOOP;
         CONTINUE WHEN v_latch = '[]'::jsonb;
-        FOR r IN SELECT b.id FROM finance.bank_todos b WHERE b.id = ANY (v_ids) AND b.first_sent_at IS NULL ORDER BY b.id LOOP
-            v_key := r.id || ':r0:' || CASE WHEN v_owner THEN 'owner' ELSE p->>'person_id' END;
+        FOR r IN SELECT x.id, x.round FROM (SELECT b.id, CASE WHEN b.first_sent_at IS NULL THEN 0 ELSE finance.fn_bank_todo_round(b.id, p_on + 6) END AS round
+                                              FROM finance.bank_todos b WHERE b.id = ANY (v_ids)) x WHERE x.round IS NOT NULL ORDER BY x.id LOOP
+            v_key := r.id || ':r' || r.round || ':' || CASE WHEN v_owner THEN 'owner' ELSE p->>'person_id' END;
             IF core.fn_morning_reserve(c_src, v_key) THEN
                 v_latch := v_latch || jsonb_build_object('source', c_src, 'key', v_key);
             END IF;

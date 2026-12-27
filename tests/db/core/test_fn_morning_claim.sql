@@ -43,13 +43,15 @@ CREATE FUNCTION zz_mor.fn_open_items(p jsonb) RETURNS jsonb LANGUAGE sql STABLE 
                 WHEN key LIKE 'aus%' THEN jsonb_build_object('text', 'Antwort ' || key, 'picture', '{"template": "list"}'::jsonb,
                        'buttons', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', 'Aus', 'data', CASE key WHEN 'aus_alle' THEN 'cron_off:x' ELSE 'rem:off:x' END))))
                 ELSE jsonb_build_object('text', 'Antwort ' || key, 'buttons', '[]'::jsonb) END) ELSE '{}'::jsonb END ORDER BY ord), '[]'::jsonb)
-    FROM zz_mor.src WHERE person_id = p->>'person_id' AND shown AND (NOT news OR p->'news' ? key);
+    FROM zz_mor.src WHERE person_id = p->>'person_id' AND shown AND key <> 'halb' AND (NOT news OR p->'news' ? key)
+     AND CASE WHEN key = 'text_wirft' THEN 1 / (ord - ord) = 0 ELSE TRUE END;
 $f$;
 CREATE FUNCTION zz_mor.fn_morning_due(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
 DECLARE r record; v jsonb := '[]';
 BEGIN
   FOR r IN SELECT * FROM zz_mor.src WHERE person_id = p->>'person_id' AND due ORDER BY ord LOOP
     IF r.key = 'wirft' THEN RAISE EXCEPTION 'kaputt'; END IF;
+    IF r.key = 'halb' THEN v := v || '[{"source": "halb", "error": "Teil kaputt"}]'::jsonb; CONTINUE; END IF;
     IF core.fn_should_notify('zz_mor', r.person_id || ':' || r.key, interval '30 minutes') THEN
       v := v || jsonb_build_array(jsonb_build_object('key', r.key, 'latches', jsonb_build_array(jsonb_build_object('source', 'zz_mor', 'key', r.person_id || ':' || r.key))));
     END IF;
@@ -101,8 +103,11 @@ BEGIN
   IF i->'message'->>'text' IS DISTINCT FROM E'M2\n\n🧪 N-a: Text a\n\n🧪 N-b: Text b\n\nWomit?\n\nFUSS' OR i->'message'->'parts'->0->>'b' IS DISTINCT FROM 'true'
      OR i->'message'->'buttons' IS DISTINCT FROM '[[{"text":"Knopf a","data":"open:m:a"}],[{"text":"Knopf b","data":"open:m:b"}]]'::jsonb THEN RAISE EXCEPTION 'FAIL [3]: %', i; END IF;
 
-  -- [4] Senden gescheitert: alles kommt beim naechsten Lauf wieder
+  -- [4] Senden gescheitert: heute kein zweiter Versuch (kam sie trotz Zeitlimit an, wiederholte sie sich sonst alle 15 Minuten); am naechsten Tag alles wieder
   PERFORM pg_temp.done(i, false);
+  IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [4 am selben Tag]'; END IF;
+  IF (SELECT count(*) FROM core.notification_state WHERE state = 'fired') <> 1 THEN RAISE EXCEPTION 'FAIL [4 Merker]: %', (SELECT jsonb_agg(source || ' ' || key) FROM core.notification_state WHERE state = 'fired'); END IF;
+  DELETE FROM core.notification_state WHERE source = 'morning';
   IF pg_temp.claim()->0->'message' IS DISTINCT FROM i->'message' THEN RAISE EXCEPTION 'FAIL [4]'; END IF;
   -- [5] Lauf gestorben: nach der Frist wieder, vorher nicht
   IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [5 vor der Frist]'; END IF;
@@ -177,6 +182,37 @@ BEGIN
   r := core.fn_morning_claim('{}'::jsonb);
   IF jsonb_array_length(r->'items') IS DISTINCT FROM 1 OR r->'errors' IS DISTINCT FROM '["zz_mor.fn_morning_due: kaputt"]'::jsonb THEN RAISE EXCEPTION 'FAIL [12]: %', r; END IF;
   IF core.fn_morning_claim('{}'::jsonb)->'errors' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [12 zweiter Lauf]'; END IF;
+  -- [12b] eine Quelle nennt eine Teil-Stoerung: ihre uebrigen Sachen gehen raus, die Stoerung steht einmal da
+  PERFORM pg_temp.fresh('a', 'halb');
+  r := core.fn_morning_claim('{}'::jsonb);
+  IF r->'items'->0->'message'->>'text' IS DISTINCT FROM E'Antwort a\n\nFUSS' OR r->'errors' IS DISTINCT FROM '["zz_mor.fn_morning_due (halb): Teil kaputt"]'::jsonb THEN RAISE EXCEPTION 'FAIL [12b]: %', r; END IF;
+  -- [13] die Quelle der Texte wirft: nichts geht still verloren
+  PERFORM pg_temp.fresh('a', 'text_wirft');
+  r := core.fn_morning_claim('{}'::jsonb);
+  IF r->'items' IS DISTINCT FROM '[]'::jsonb OR r->'errors' IS DISTINCT FROM '["core.fn_open_items: incomplete"]'::jsonb THEN RAISE EXCEPTION 'FAIL [13]: %', r; END IF;
+  IF core.fn_morning_claim('{}'::jsonb)->'errors' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [13 zweiter Lauf]'; END IF;
+
+  -- [14] die Beratung wirft (Einstellung unmoeglich): die Einrichtung kommt trotzdem und behaelt ihren Merker
+  PERFORM pg_temp.fresh('');
+  INSERT INTO agent.guide_onboarding_state (section_key, ord, label, status, status_changed_at) VALUES ('household', 1, 'Haushalt', 'unknown', now() - interval '5 days')
+  ON CONFLICT (section_key) DO UPDATE SET status = 'unknown', status_changed_at = excluded.status_changed_at;
+  INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('onboarding_nudge', 'core', 'person', TRUE), ('advisor_resume', 'core', 'person', TRUE)
+  ON CONFLICT (cron_key) DO UPDATE SET scope = 'person', default_enabled = TRUE;
+  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'cron_enable', 'onboarding_nudge', 'true'), ('core', 'cron_enable', 'advisor_resume', 'true')
+  ON CONFLICT (category, key) DO UPDATE SET value = 'true';
+  INSERT INTO core.config (package, category, key, value) VALUES ('core', 'advisor', 'resume_first_days', '14'), ('core', 'advisor', 'resume_last_days', '4')
+  ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;
+  r := core.fn_morning_claim('{"order": ["core:household"]}'::jsonb);
+  IF COALESCE(r->'items'->0->>'key', '') NOT LIKE 'setup:core:%' OR r->'errors'->>0 NOT LIKE '%config_invalid%' THEN RAISE EXCEPTION 'FAIL [14]: %', r; END IF;
+  IF NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'onboarding_nudge' AND state = 'fired') THEN RAISE EXCEPTION 'FAIL [14] Merker der Einrichtung fehlt: % %', r, (SELECT jsonb_agg(to_jsonb(n)) FROM core.notification_state n); END IF;
+
+  -- [15] ein nachgebauter Knopf zeigt niemandem ausser dem Owner den angefangenen Plan des Haushalts
+  UPDATE agent.guide_onboarding_state SET status = 'completed';
+  INSERT INTO core.advisors (domain, plan_context, review_fn, package) VALUES ('zzplan', 'zz_plan_ctx', 'zz_mor.fn_x', 'zz_mor');
+  INSERT INTO agent.advisor_plans (domain, plan_name, status, interview_state) VALUES ('zzplan', 'Entwurf', 'draft', '{}');
+  IF jsonb_array_length(core.fn_open_items('owner', 'plan:zzplan', ARRAY['plan:zzplan'])->'items') IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'FAIL [15 Owner]: %', core.fn_open_items('owner', 'plan:zzplan', ARRAY['plan:zzplan']); END IF;
+  IF pg_temp.tap('open:m:plan:zzplan', '222')->'reply' IS NOT NULL OR core.fn_open_items('partner', 'plan:zzplan', ARRAY['plan:zzplan'])->'items' IS DISTINCT FROM '[]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [15 Mitglied]'; END IF;
   RAISE NOTICE 'PASS test_fn_morning_claim';
 END $$;
 ROLLBACK;

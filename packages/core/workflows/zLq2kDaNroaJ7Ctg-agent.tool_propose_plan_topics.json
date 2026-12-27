@@ -25,6 +25,18 @@
               "name": "full_review"
             },
             {
+              "name": "check_findings"
+            },
+            {
+              "name": "reminders"
+            },
+            {
+              "name": "declined"
+            },
+            {
+              "name": "retire"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -44,7 +56,7 @@
         "operation": "executeQuery",
         "query": "=SELECT agent.fn_advisor_propose_topics($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ domain: String($('Start').item.json.domain || ''), chat_id: String($('Start').item.json.chat_id || ''), section_key: String($('Start').item.json.section_key || ''), topics: $('Start').item.json.topics, one_card: String($('Start').item.json.one_card === true || String($('Start').item.json.one_card).toLowerCase() === 'true'), more_in_part: String($('Start').item.json.more_in_part === true || String($('Start').item.json.more_in_part).toLowerCase() === 'true'), full_review: String($('Start').item.json.full_review === true || String($('Start').item.json.full_review).toLowerCase() === 'true') }) }}"
+          "queryReplacement": "={{ JSON.stringify({ domain: String($('Start').item.json.domain || ''), chat_id: String($('Start').item.json.chat_id || ''), section_key: String($('Start').item.json.section_key || ''), topics: $('Start').item.json.topics, one_card: String($('Start').item.json.one_card === true || String($('Start').item.json.one_card).toLowerCase() === 'true'), more_in_part: String($('Start').item.json.more_in_part === true || String($('Start').item.json.more_in_part).toLowerCase() === 'true'), full_review: String($('Start').item.json.full_review === true || String($('Start').item.json.full_review).toLowerCase() === 'true'), check_findings: $('Start').item.json.check_findings || '', reminders: $('Start').item.json.reminders || '', declined: $('Start').item.json.declined || '', retire: $('Start').item.json.retire || '' }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -121,6 +133,12 @@
               "name": "deferred_entries",
               "value": "={{ $json.r.deferred_entries || [] }}",
               "type": "array"
+            },
+            {
+              "id": "d2085caa-8933-56a5-99df-4f1dec496c1e",
+              "name": "next",
+              "value": "={{ $json.r.next || '' }}",
+              "type": "string"
             }
           ]
         },
@@ -166,7 +184,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Themen als Karte vorschlagen (offene Frage, ohne Gate)**\n\nPropose topics ruft agent.fn_advisor_propose_topics: jedes Thema läuft als Probelauf durch agent.fn_advisor_save_section (Key, Länge, why, offene Punkte, Schriftzeichen, Aufgaben, Schreibrecht) und wird zurückgerollt; die erste Ablehnung kommt mit Code und Themen-Nummer zurück (Topics rejected), nichts wird angelegt. Sonst legt die fn je Thema eine Karte an (one_card: eine Karte für alle) und ersetzt offene oder wartende Themen-Karten desselben Beraters. Gespeichert wird erst beim Tipp [Übernehmen] (core.fn_answer_chat_prompt -> agent.fn_prompt_answer_topic), genau die Themen dieser Karte. Kein HITL-Gate, weil der Plan hier unverändert bleibt. Gesendet wird die Karte vom Orchestrator am Ende des Laufs (core.sub_send_chat_prompt); der Berater schreibt danach nichts mehr.",
+        "content": "## DB-Automatik\n**Themen als Karte vorschlagen (offene Frage, ohne Gate)**\n\nPropose topics ruft agent.fn_advisor_propose_topics: jedes Thema läuft als Probelauf durch agent.fn_advisor_save_section (Key, Länge, why, offene Punkte, Schriftzeichen, Aufgaben, Schreibrecht) und wird zurückgerollt; die erste Ablehnung kommt mit Code und Themen-Nummer zurück (Topics rejected), nichts wird angelegt. Sonst legt die fn je Thema eine Karte an (one_card: eine Karte für alle) und ersetzt offene oder wartende Themen-Karten desselben Beraters. Gespeichert wird erst beim Tipp [Übernehmen] (core.fn_answer_chat_prompt -> agent.fn_prompt_answer_topic), genau die Themen dieser Karte. Kleine Änderung am gültigen Plan: Die fn behält die Themen im Entwurf und stellt statt der Themen-Karten sofort die eine Frage, ob die Änderung gelten soll (agent.fn_advisor_propose_change). Kein HITL-Gate, weil der gültige Plan hier unverändert bleibt. Gesendet wird die Karte vom Orchestrator am Ende des Laufs (core.sub_send_chat_prompt); der Berater schreibt danach nichts mehr.",
         "height": 340,
         "width": 360,
         "color": 4

@@ -204,7 +204,13 @@ function Build-AgentFinanceAdvisor {
     # einen handoff_agent nennt (Build-Datum aus Get-AdvisorPlanStepList; sonst gaebe es niemanden, der eintraegt).
     $hasHandoff = [bool](@($AdvisorPlanStepList | Where-Object { $_.Domain -eq 'finance' -and $_.HandoffAgent }).Count)
     # Themen-Karte und Schlusspruefung: gemeinsamer Baustein der Plan-Berater (offene Frage, gespeichert erst beim Tipp).
-    $plan = New-AdvisorPlanToolNodes -ServiceMap $CoreServiceMap -DomainExpr $DOMAIN_EXPR -StartNode $START_NODE -Handoff:$hasHandoff `
+    $syncFields = @(
+        ,@('check_findings', 'Only for a small change (progress phase change): what comparing it with the rest of the plan brought, same shape as in tool_publish_plan; [] when nothing contradicts', 'string', '')
+        ,@('reminders', 'Only for a small change: the dated reminders the changed topics bring, same shape as in tool_publish_plan; [] when none. Agreed ones stay', 'string', '')
+        ,@('declined', 'Only for a small change: as in tool_publish_plan', 'string', '')
+        ,@('retire', 'Only for a small change: as in tool_publish_plan', 'string', '')
+    )
+    $plan = New-AdvisorPlanToolNodes -ServiceMap $CoreServiceMap -DomainExpr $DOMAIN_EXPR -StartNode $START_NODE -Handoff:$hasHandoff -SyncFields $syncFields `
         -SectionKeyHint 'household_basics, emergency_reserve, goals_triggers' `
         -SectionDataHint 'optional JSON object, ONLY on the one topic that carries the block of a block-carrying section, e.g. risk_profile: {"risk_profile": {"risk_tolerance":"medium","risk_capacity":"high"} }; raw figures only, no derived values, no risk_need, no as_of'
     $nToolProposeTopics = $plan.Propose; $nToolRecordFindings = $plan.Record
@@ -215,7 +221,7 @@ function Build-AgentFinanceAdvisor {
             ,@('key', 'The key of the warnings entry from the snapshot, e.g. account_coverage:12', 'string')
         ) ([ordered]@{ domain = $DOMAIN_EXPR }) @(720, 408) -StartNode $START_NODE
     $nToolPublish = New-AdvisorToolNode 'tool_publish_plan' (Resolve-CoreServiceAlias 'core:publish_plan' $CoreServiceMap) `
-        'Publish the draft plan: the database composes the plan document from the saved topics in catalog order plus the reminder list (never send a plan text), the previous active version is superseded, the draft becomes active, and the context document financial_planning (your single living finance plan) is updated for all agents - one atomic transaction behind one confirmation card (versions, sections, changed topics). Call it exactly ONCE per publish, only when the final check has nothing open (progress phase publish). When the final check ran with check cards, the database takes the findings and passes from them: send check_findings [] and check_passes 1. Without check cards check_findings lists every finding with its outcome (resolved = changed or answered, deferred = left open on purpose, accepted = the user keeps it as it is); check_passes = the number of review passes. The DB rejects a publish without them (final_check_missing) or with an open finding (final_check_open) before any card. Requires an existing draft - topics are saved when the user taps their cards.' `
+        'Publish the draft plan: the database composes the plan document from the saved topics in catalog order plus the reminder list (never send a plan text), the previous active version is superseded, the draft becomes active, and the context document financial_planning (your single living finance plan) is updated for all agents - one atomic transaction behind one confirmation card (versions, sections, changed topics). Call it exactly ONCE per publish, only when the final check has nothing open (progress phase publish); a small change is asked by tool_propose_plan_topics itself. When the final check ran with check cards, the database takes the findings and passes from them: send check_findings [] and check_passes 1. Without check cards check_findings lists every finding with its outcome (resolved = changed or answered, deferred = left open on purpose, accepted = the user keeps it as it is); check_passes = the number of review passes. The DB rejects a publish without them (final_check_missing) or with an open finding (final_check_open) before any card. Requires an existing draft - topics are saved when the user taps their cards.' `
         @(
             ,@('check_findings', 'JSON array string of all final-check findings, each {"text":"one plain sentence, max 300 characters","outcome":"resolved|deferred|accepted"}; [] when there were none or the check ran with check cards', 'string')
             ,@('check_passes', 'Number of final-check passes over the draft, at least 1', 'number')

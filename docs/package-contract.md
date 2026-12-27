@@ -162,8 +162,9 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
 - **Plan cards:** a package that binds `core:propose_plan_topics` carries `<pkg>.plan.name` and
   `<pkg>.plan_section.<section_key>` in every language (the cards show them; `contract_lint` 28b checks them against the
   key list in the advisor prompt). A small change to a complete active plan never walks through the other parts:
-  `tool_publish_plan` then asks one question (prompt kind `plan_change`, `agent.fn_advisor_propose_change`), and only the
-  tap publishes.
+  `tool_propose_plan_topics` keeps the topics in the draft and asks one question right away (prompt kind `plan_change`,
+  `agent.fn_advisor_propose_change`), and only the tap publishes. A package that requires the final check or the plan sync
+  binds the tool with `-SyncFields` (`New-AdvisorPlanToolNodes`), so the question carries both.
 - **Plan sharing:** after publishing a **household** plan, `tool_publish_plan` offers the owner
   "Inform adults" (`core.fn_plan_share_preview`; button `plan:share:<domain>:<version>`). `core.sub_share_plan` sends each
   adult member (role `partner`, connected, person reminder `plan_news` on; one rule `core.fn_plan_adult_recipients`)

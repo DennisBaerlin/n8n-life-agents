@@ -1632,6 +1632,7 @@
   "core.prompt.change_ready": "“{topic}” 준비가 끝났어요. 다른 내용은 그대로예요.",
   "core.prompt.change_removed": "“{topic}” 항목이 빠져요. 다른 내용은 그대로예요.",
   "core.prompt.change_many": "변경 {n}개가 준비됐어요. 다른 내용은 그대로예요.",
+  "core.prompt.change_enter": "그다음에 함께 등록할 것: {text}",
   "core.prompt.change_details": "{topic}: 계획에 이렇게 적혀요",
   "core.prompt.change_question": "지금부터 {plan}에 적용할까요?",
   "core.prompt.change_applied": "✓ 이제 {plan}에 적용됐어요.",

@@ -177,10 +177,9 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
         name: nameOf(b), description: b.description ?? target.routerDescription,
         input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, ...(strict ? { strict: true } : {}),
       },
-      async run(input) {
-        const checked = checkInput({}, input, {});
-        if (!checked.ok) return { kind: 'result', value: { ok: false, reason: checked.reason }, isError: true };
-        // Der Auftrag ist die Nachricht des Nutzers, wörtlich: Der Verteiler wählt nur, er formuliert nicht um.
+      async run() {
+        // Der Auftrag ist die Nachricht des Nutzers, wörtlich: Der Verteiler wählt nur, er formuliert nicht um. Was er dem Aufruf
+        // trotzdem beilegt, zählt nicht; eine Absage kostete nur einen weiteren Modell-Aufruf.
         const task = level.agent.def.childTask?.(level.ctx, b.agent) ?? level.ctx.task;
         const child = await enter(target, { task, chat_id: level.ctx.chatId, deliver: 'poll' }, level);
         if (child.outcome.kind === 'park') {

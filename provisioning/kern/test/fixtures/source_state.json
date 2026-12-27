@@ -1,7 +1,7 @@
 {
   "packages/career/kern/agents/career_advisor.ts": { "agent.career_advisor": "d4c4b69120" },
   "packages/career/kern/crons/refresh_market_signals.ts": { "agent.career.cron_refresh_market_signals": "16f4551c8d" },
-  "packages/career/kern/crons/score_jobs.ts": { "agent.career.cron_score_jobs": "4893cbc950" },
+  "packages/career/kern/crons/score_jobs.ts": { "agent.career.cron_score_jobs": "3fb55db8df" },
   "packages/career/kern/lib/job_card.ts": { "agent.career.sub_send_job_card": "c7104f7ddb" },
   "packages/career/kern/tools/extract_cv.ts": { "agent.career.tool_extract_cv": "8926af6262", "agent.career_advisor#tool_extract_cv": "5b18335432" },
   "packages/career/kern/tools/postgres_select.ts": { "agent.career_advisor#postgres_select": "72a3791fcb" },

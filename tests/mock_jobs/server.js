@@ -15,9 +15,11 @@ const LOG_FILE = process.env.N8NTEST_MOCK_JOBS_LOG || '/tmp/mock_jobs.jsonl';
 
 // keys: Zugangsdaten, ohne die es 401 gibt, als Kopfzeile oder als Angabe in der Adresse.
 const BOARDS = {
-  bundesagentur: { host: 'rest.arbeitsagentur.de', path: '/jobboerse/jobsuche-service/pc/v6/jobs', keys: ['x-api-key'], reply: { stellenangebote: [
-    { refnr: 'kern-1', titel: 'Töpferin (m/w/d)', beruf: 'Töpfer/in', arbeitgeber: 'Beispiel GmbH', arbeitsort: { ort: 'Musterstadt', plz: '00000' }, eintrittsdatum: '2027-02-01', aktuelleVeroeffentlichungsdatum: '2026-12-01' },
-    { refnr: 'kern/2 ü', beruf: 'Glaser/in', arbeitsort: { plz: '00000' } }, { refnr: 'bekannt', titel: 'Schon da' }, { refnr: 3, arbeitsort: {} }, { titel: 'Ohne Kennung' }, null] } },
+  bundesagentur: { host: 'rest.arbeitsagentur.de', path: '/jobboerse/jobsuche-service/pc/v6/jobs', keys: ['x-api-key'], reply: { ergebnisliste: [
+    { referenznummer: 'kern-1', stellenangebotsTitel: 'Töpferin (m/w/d)', hauptberuf: 'Töpfer/in', firma: 'Beispiel GmbH', stellenlokationen: [{ adresse: { ort: 'Musterstadt', plz: '00000' } }, { adresse: { ort: 'Zweitort' } }],
+      eintrittszeitraum: { von: '2027-02-01' }, veroeffentlichungszeitraum: { von: '2026-12-01' } },
+    { referenznummer: 'kern/2 ü', hauptberuf: 'Glaser/in', stellenlokationen: [{ adresse: { plz: '00000' } }] }, { referenznummer: 'bekannt', stellenangebotsTitel: 'Schon da' },
+    { referenznummer: 3, stellenlokationen: [] }, { stellenangebotsTitel: 'Ohne Kennung' }, null] } },
   // Dieselbe Kennung wie bei der ersten Quelle: eine andere Stelle.
   adzuna: { host: 'api.adzuna.com', path: '/v1/api/jobs/de/search/1', keys: ['app_id', 'app_key'], reply: { results: [
     { id: 'kern-1', title: 'Keramik *Studio* [Teilzeit]', company: { display_name: 'Muster & Co' }, location: { display_name: 'Musterstadt, Beispielland' }, redirect_url: 'https://example.org/a?x=1&y=2',

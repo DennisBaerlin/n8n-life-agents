@@ -28,6 +28,7 @@ before(async () => {
   const scenario = (match: string, calls: JsonObject[], more: JsonObject = {}): JsonObject => ({ match: `kern: ${match}`, per_run: true, calls, final: `Antwort ${match}`, final_router: `Router ${match}`, ...more });
   m = await mocks([
     scenario('liste', [call('Call_agent_demo_agent'), call('tool_list_notes')]),
+    scenario('beigabe', [call('Call_agent_demo_agent', { input: 'kern: beigabe' }), call('tool_list_notes')]),
     scenario('karte', [call('Call_agent_demo_agent'), call('tool_list_notes'), call('tool_note_info', NOTE)], { thinking_binding: true }),
     scenario('doppelt', [call('Call_agent_demo_agent'), call('tool_note_info', NOTE), call('tool_note_self', NOTE)]),
     scenario('dienst', [call('tool_lookup', { query: 'x' })]),
@@ -126,6 +127,15 @@ test('Verteiler, Fach-Agent, Lese-Werkzeug: eine Antwort, beide Läufe beendet, 
     const memory = await t.admin.fn<{ messages: { role: string }[] }>('agent.fn_memory_window', { memory: name, session: String(OWNER), turns: 6 });
     assert.deepEqual(memory.messages.map((x) => x.role), ['user', 'assistant', 'user', 'assistant'], name);
   }
+});
+
+// Haiku legt dem Aufruf gern den Text der Nachricht bei; eine Absage kostet jedes Mal einen Modell-Aufruf mehr.
+test('Eine Beigabe beim Aufruf eines Fach-Agenten zählt nicht: Er läuft gleich im ersten Anlauf', async () => {
+  const s = setup();
+  const r = await s.runner.start(request('beigabe'));
+  assert.ok(r.status === 'done', JSON.stringify([r, s.rows]));
+  assert.deepEqual(r.steps.map((n) => [n.tool, n.result]), [['Call_agent_demo_agent', { output: 'Antwort beigabe' }]]);
+  assert.equal((await childOf(r.run_id))!.output, 'Antwort beigabe');
 });
 
 test('Aufgabe des Fach-Agenten ist die Nachricht des Nutzers, Beschreibung aus dem Manifest', async () => {

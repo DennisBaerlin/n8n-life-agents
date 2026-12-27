@@ -216,16 +216,16 @@ test('Abholen: genau die vereinbarte Anfrage, Fehler mit Code, Abbruch von auße
   } finally { silent.closeAllConnections(); silent.close(); }
 });
 
-test('Anzeige-Aufrufe werfen nie und wiederholen nicht', async () => {
+test('Anzeige-Aufrufe werfen nie; nur nach einem Abriss folgt sofort ein zweiter Versuch', async () => {
   const each: [string, () => Promise<unknown>, Record<string, unknown>][] = [
     ['setMessageReaction', () => tg.react('1', 5, '❤'), { chat_id: '1', message_id: 5, reaction: [{ type: 'emoji', emoji: '❤' }] }],
-    ['editMessageText', () => tg.editText('1', 5, '<b>x</b>'), { chat_id: '1', message_id: 5, text: '<b>x</b>', parse_mode: 'HTML' }],
+    ['editMessageText', () => tg.editText('1', 5, '<b>x</b>'), { chat_id: '1', message_id: 5, text: '<b>x</b>', parse_mode: 'HTML', disable_web_page_preview: true }],
     ['editMessageCaption', () => tg.editCaption('1', 5, 'x'), { chat_id: '1', message_id: 5, caption: 'x', parse_mode: 'HTML' }],
     ['answerCallbackQuery', () => tg.answerCallback('77', 'Hallo'), { callback_query_id: '77', text: 'Hallo' }],
     ['sendMessageDraft', () => tg.showThinking('1'), { chat_id: '1', draft_id: 1, text: '' }],
   ];
   for (const [method, call, fields] of each) {
-    for (const bad of [{ status: 400 }, { drop: true as const }, { status: 429, body: { ok: false, parameters: { retry_after: 9 } } }]) {
+    for (const bad of [{ status: 400 }, { status: 502 }, { status: 429, body: { ok: false, parameters: { retry_after: 9 } } }]) {
       reset(bad);
       await call();
       assert.equal(calls.length, 1, method);
@@ -234,6 +234,12 @@ test('Anzeige-Aufrufe werfen nie und wiederholen nicht', async () => {
       assert.equal(logs[0]!.event, 'telegram_error');
       assert.equal(waits.length, 0);
     }
+    reset({ drop: true });
+    await call();
+    assert.deepEqual([calls.map((c) => c.fields), logs, waits], [[fields, fields], [], []], method);
+    reset({ drop: true }, { drop: true }, {});
+    await call();
+    assert.deepEqual([calls.length, logs], [2, [{ event: 'telegram_error', method, code: 'tg_unreachable', attempts: 2 }]], method);
   }
   for (const call of [() => tg.react('1', 5, '❤'), () => tg.showThinking('1')]) {
     reset({ status: 400 });

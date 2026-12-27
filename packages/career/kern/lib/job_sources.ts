@@ -54,11 +54,16 @@ function requests(s: Search, keys: SourceKeys): Partial<Record<Source, HttpReque
 
 type Details = Omit<Posting, 'source' | 'external_id'>;
 const SOURCES: Record<Source, { list: string; id: string; read(j: Raw, id: string): Details }> = {
-  bundesagentur: { list: 'stellenangebote', id: 'refnr', read: (j, id) => ({
-    board: null, title: String(j.titel || j.beruf || 'Stelle'), employer: text(j.arbeitgeber),
-    location: [j.arbeitsort?.ort, j.arbeitsort?.plz].filter(Boolean).join(' ') || null,
-    url: `https://www.arbeitsagentur.de/jobsuche/jobdetail/${encodeURIComponent(id)}`,
-    raw: { entry: j.eintrittsdatum || null, published: j.aktuelleVeroeffentlichungsdatum || null, beruf: j.beruf || null } }) },
+  bundesagentur: { list: 'ergebnisliste', id: 'referenznummer', read: (j, id) => {
+    const place = j.stellenlokationen?.[0]?.adresse;
+    return {
+      board: null, title: String(j.stellenangebotsTitel || j.hauptberuf || 'Stelle'), employer: text(j.firma),
+      location: [place?.ort, place?.plz].filter(Boolean).join(' ') || null,
+      // Die Seite nimmt einen Schrägstrich in der Nummer nur doppelt verschlüsselt.
+      url: `https://www.arbeitsagentur.de/jobsuche/jobdetail/${encodeURIComponent(id.replaceAll('/', '%2F'))}`,
+      raw: { entry: j.eintrittszeitraum?.von || null, published: j.veroeffentlichungszeitraum?.von || null, beruf: j.hauptberuf || null },
+    };
+  } },
   // Adzuna nennt die ursprüngliche Börse nicht.
   adzuna: { list: 'results', id: 'id', read: (j) => ({
     board: null, title: String(j.title ?? 'Stelle'), employer: text(j.company?.display_name), location: text(j.location?.display_name), url: text(j.redirect_url),

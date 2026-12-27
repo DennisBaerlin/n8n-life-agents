@@ -19,6 +19,7 @@ $LocalFullRunScripts = [ordered]@{
     'scripts/dev/apt_repo_test.ps1'        = 'apt-repo-test'
     'scripts/dev/bootstrap_test_stack.ps1' = ''
     'scripts/dev/run_free_gates.ps1'       = ''
+    'provisioning/kern/test/try.ps1'       = ''
 }
 # Skripte (ohne *_test.ps1), die bootstrap_test_db.ps1 oder bootstrap_test_stack.ps1 starten, ohne einen vollen Lauf zu sein; je
 # der Grund. Wer eines der beiden startet und in keiner der zwei Listen steht, ist in local_runs_test rot.

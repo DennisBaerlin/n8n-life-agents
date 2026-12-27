@@ -139,10 +139,19 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
   const TEXT = (o: SendOptions) => ({ attempts: o.once ? 1 : 3, pauseMs: 2_000 });
   const PHOTO = (o: SendOptions) => ({ attempts: o.once ? 1 : 2, pauseMs: 1_500 });
 
-  // Nur Anzeige: ein Versuch, ein Fehler steht im Protokoll und hält nichts auf.
+  // Nur Anzeige: Ein Fehler steht im Protokoll und hält nichts auf. Reißt die Verbindung ab, folgt sofort ein zweiter Versuch, sonst
+  // blieben auf einer erledigten Karte die Knöpfe stehen. Beide teilen sich die Zeit: Nach einem Zeitablauf gibt es keinen.
   async function show(method: string, fields: JsonObject): Promise<boolean> {
-    try { await callBot(cfg, method, json(fields), EDIT_TIMEOUT_MS); return true; }
-    catch (err) { deps.log('telegram_error', { method, code: (err as KernError).code, attempts: 1 }); return false; }
+    const end = Date.now() + EDIT_TIMEOUT_MS;
+    for (let attempt = 1; ; attempt++) {
+      try { await callBot(cfg, method, json(fields), Math.max(1, end - Date.now())); return true; }
+      catch (err) {
+        const { code } = err as KernError;
+        if (attempt === 1 && code === 'tg_unreachable' && Date.now() < end) continue;
+        deps.log('telegram_error', { method, code, attempts: attempt });
+        return false;
+      }
+    }
   }
 
   const toned = async <T extends SendOptions>(o: T): Promise<T> => (o.unasked && o.silent === undefined ? { ...o, silent: await deps.quiet() } : o);
@@ -171,7 +180,7 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
     sendSticker: (chatId, webp) => send('sendSticker', chatId, multipart({ chat_id: chatId }, { field: 'sticker', name: 'sticker.webp', mime: 'image/webp', bytes: webp }), { attempts: 1, pauseMs: 0 }),
     react: (chatId, messageId, emoji) => show('setMessageReaction', { chat_id: chatId, message_id: messageId, reaction: [{ type: 'emoji', emoji }] }),
     // Ohne reply_markup nimmt Telegram die Knöpfe weg.
-    editText: (chatId, messageId, html) => show('editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML' }),
+    editText: (chatId, messageId, html) => show('editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML', disable_web_page_preview: true }),
     editCaption: (chatId, messageId, html) => show('editMessageCaption', { chat_id: chatId, message_id: messageId, caption: html, parse_mode: 'HTML' }),
     answerCallback: (callbackId, text) => show('answerCallbackQuery', { callback_query_id: callbackId, text: text || undefined }),
     // Leerer Entwurf = Anzeige „Thinking…“; es gibt sie nur in privaten Chats.

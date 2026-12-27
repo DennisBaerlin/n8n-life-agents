@@ -4,11 +4,11 @@
 # Usage (Verbund wie in scripts/dev/bootstrap_test_stack.ps1, bei offenem Owner-Fenster):
 #   $env:N8NTEST_CONTAINER='kern1'; $env:N8NTEST_PORT='57500'; $env:N8NTEST_STACK_PORTS='57510-57519'
 #   .\scripts\dev\bootstrap_test_stack.ps1 -RealLlm
-#   .\provisioning\kern\test\try.ps1                          # umschalten; schreibt dem Test-Bot dann in Telegram
+#   .\provisioning\kern\test\try.ps1                          # umschalten; danach nochmals: Code neu laden. Dann dem Test-Bot schreiben
 #   .\provisioning\kern\test\try.ps1 -Cron finance.remind_interest   # dieser Zeitplan läuft in der nächsten vollen Minute
 #   .\provisioning\kern\test\try.ps1 -Restart                 # hart beenden und neu starten, auch mitten in einer Antwort
 #   .\provisioning\kern\test\try.ps1 -Down                    # nur den Dienst weg; den Verbund baut bootstrap_test_stack.ps1 -Down ab
-# Aus der .env: TEST_TELEGRAM_BOT_TOKEN (nie der echte Bot), TEST_TELEGRAM_CHAT_ID, TEST_ANTHROPIC_API_KEY. Kein Wert steht in einer Ausgabe
+# Aus der .env: TEST_TELEGRAM_BOT_TOKEN (nie der echte Bot), TEST_TELEGRAM_CHAT_ID, TEST_ANTHROPIC_API_KEY. Kein Zugang steht in einer Ausgabe
 # oder einem Argument. Den Test-Bot nutzen auch die Installations-Tests auf GitHub: Hat er eine Webadresse, bricht das Skript ab.
 # Exit 0 = der Dienst holt Nachrichten ab; jeder andere Fehler wirft.
 param([string]$Cron, [switch]$Restart, [switch]$Down)
@@ -21,6 +21,8 @@ $scripts = Join-Path $RepoRoot 'scripts'
 . "$scripts/dev/test_n8n_state.ps1"
 . "$scripts/lib/test_stack.ps1"
 . "$scripts/lib/local_runs.ps1"
+# Abbauen geht auch bei geschlossenem Fenster.
+if (-not $Down) { Assert-LocalFullRunAllowed -What 'Testsystem mit echtem Modell (provisioning/kern/test/try.ps1)' -PaidRun }
 
 $master = (Get-TestN8nConnection).Container
 $project = (Get-TestN8nTarget -Container $master).Project
@@ -53,7 +55,6 @@ if ($Down) {
     'Der Dienst ist weg. Der Verbund läuft weiter.'
     return
 }
-Assert-LocalFullRunAllowed -What 'Testsystem mit echtem Modell (provisioning/kern/test/try.ps1)' -PaidRun
 
 if ($Cron) {
     $entry = (Get-Health).cron_keys | Where-Object key -CEQ $Cron
@@ -94,19 +95,23 @@ try {
     # Sonst meldete sich auch der ausgelieferte Teil des Verbunds beim Test-Bot.
     Invoke-Docker 'Zugänge in core.env' @('exec', '-e', 'TRY_KEY', '-e', "TRY_BOT=$($script:TestStackMockAnswers['TELEGRAM_BOT_TOKEN'])", $master, 'sh', '-c',
         'f=/etc/lifeagents/core.env; sed -i "/^ANTHROPIC_API_KEY=/d;/^TELEGRAM_BOT_TOKEN=/d" $f && printf "ANTHROPIC_API_KEY=%s\nTELEGRAM_BOT_TOKEN=%s\n" "$TRY_KEY" "$TRY_BOT" >> $f') | Out-Null
+    # Ohne gekoppelten Owner startet install_kern.sh den Dienst nicht.
+    Set-OwnerTelegramPairing -Container $master -Uid $chat
     $packages = @((Invoke-Sql "SELECT string_agg(package, ',' ORDER BY package) FROM core.package_registry WHERE status IN ('active', 'inactive');") -split ',')
     foreach ($p in $packages | Where-Object { $_ -ne 'core' } | Select-Object -First 1) {
         Invoke-Docker 'Abgleich des Dienstes' @('exec', '-e', "LIFEAGENTS_TELEGRAM_API=$($script:TestStackMockSwitches.LIFEAGENTS_TELEGRAM_API)", $master, 'lifeagents', 'package', 'activate', $p) | Out-Null
     }
+    Invoke-Docker 'Der ausgelieferte Dienst kern hat keine Einstellungen; Prüfen seiner kern.env' @('exec', $master, 'test', '-s', '/kern/kern.env') | Out-Null
     if ((Invoke-Native docker @('exec', $master, 'grep', '-c', '^KERN_MODEL_URL=', '/kern/kern.env')).Output -join '' -ne '0') { throw 'Der Verbund spricht mit der KI-Attrappe. Erst bootstrap_test_stack.ps1 -RealLlm.' }
     $shipped = (Invoke-Docker 'Beschreibung des Dienstes' @('inspect', "$project-kern") | ConvertFrom-Json)[0]
     # Zwei zugleich lässt die Sperre in der Datenbank nicht zu.
     Invoke-Docker 'Anhalten des ausgelieferten Dienstes' @('stop', '-t', '40', "$project-kern") | Out-Null
     Invoke-Native docker @('rm', '-fv', $unit) | Out-Null
 
-    $paired = Invoke-Sql ("UPDATE agent.core_contexts SET metadata = replace(metadata::text, '$($script:TestOwnerTelegramUid)', '$chat')::jsonb WHERE name = 'family' " +
-        "RETURNING (metadata::text LIKE '%$chat%');")
-    if ($paired -cne 't') { throw 'Der Test-Haushalt hat keinen gekoppelten Owner.' }
+    # Der Abgleich legt den Stand vom Hochfahren hin. Darüber kommt der Code dieses Arbeitsordners, sonst probierte man eine Korrektur nur scheinbar.
+    foreach ($dir in @('provisioning/kern/src') + @($packages | ForEach-Object { "packages/$_/kern" })) {
+        Invoke-Docker "Kopieren von $dir" @('cp', (Join-Path $RepoRoot $dir), "${master}:/kern/$(Split-Path $dir -Parent)".Replace('\', '/')) | Out-Null
+    }
     Invoke-Sql ("UPDATE core.config SET value = '$($packages -join ',')' WHERE category = 'runtime' AND key = 'kern_packages';") | Out-Null
 
     $crons = @(Get-ChildItem (Join-Path $RepoRoot 'packages/*/kern/crons/*.ts') | ForEach-Object { "$($_.Directory.Parent.Parent.Name).$($_.BaseName)" } | Where-Object { $_.Split('.')[0] -in $packages })

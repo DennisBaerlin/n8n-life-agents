@@ -203,17 +203,18 @@ const postings = [];
 if (enabled.bundesagentur !== false) {
   try {
     const resp = fetchJson('Fetch BA');
-    const list = (resp && Array.isArray(resp.stellenangebote)) ? resp.stellenangebote : [];
+    const list = (resp && Array.isArray(resp.ergebnisliste)) ? resp.ergebnisliste : [];
     const kn = knownSet('bundesagentur');
     for (const j of list) {
-      const eid = (j && j.refnr != null) ? String(j.refnr) : null;
+      const eid = (j && j.referenznummer != null) ? String(j.referenznummer) : null;
       if (!eid || kn.has(eid)) continue;
-      const ort = (j.arbeitsort && (j.arbeitsort.ort || j.arbeitsort.plz)) ? [j.arbeitsort.ort, j.arbeitsort.plz].filter(Boolean).join(' ') : null;
+      const adr = (Array.isArray(j.stellenlokationen) && j.stellenlokationen[0] && j.stellenlokationen[0].adresse) || {};
+      const ort = [adr.ort, adr.plz].filter(Boolean).join(' ') || null;
       postings.push({ source: 'bundesagentur', board: null, external_id: eid,
-        title: String(j.titel || j.beruf || 'Stelle'),
-        employer: j.arbeitgeber ? String(j.arbeitgeber) : null, location: ort,
-        url: 'https://www.arbeitsagentur.de/jobsuche/jobdetail/' + encodeURIComponent(eid),
-        raw: { entry: j.eintrittsdatum || null, published: j.aktuelleVeroeffentlichungsdatum || null, beruf: j.beruf || null } });
+        title: String(j.stellenangebotsTitel || j.hauptberuf || 'Stelle'),
+        employer: j.firma ? String(j.firma) : null, location: ort,
+        url: 'https://www.arbeitsagentur.de/jobsuche/jobdetail/' + encodeURIComponent(eid.replaceAll('/', '%2F')),
+        raw: { entry: (j.eintrittszeitraum || {}).von || null, published: (j.veroeffentlichungszeitraum || {}).von || null, beruf: j.hauptberuf || null } });
     }
   } catch (e) { /* BA -> skip */ }
 }

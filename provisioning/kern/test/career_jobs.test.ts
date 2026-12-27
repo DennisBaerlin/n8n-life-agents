@@ -120,6 +120,7 @@ test('Quellen: Adressen, Kopfzeilen und Stellen wie im gebauten Ablauf; bekannt 
     const got = await fetchPostings({ http: board, signal }, search, LIB_KEYS);
     assert.deepEqual(got, postings.map(({ i: _i, ...posting }) => posting));
     assert.ok(got.length >= 7, 'die Beispiele kommen an');
+    assert.equal(got.find((p) => p.external_id === 'kern/2 ü')?.url, 'https://www.arbeitsagentur.de/jobsuche/jobdetail/kern%252F2%20%C3%BC', 'die Seite nimmt einen Schrägstrich nur doppelt verschlüsselt');
     const headers = (source: Source) => Object.fromEntries((nodeOf(flow, FETCH[source]).parameters as unknown as { headerParameters: { parameters: { name: string; value: string }[] } })
       .headerParameters.parameters.map((h) => [h.name, h.value]));
     // Die Zugangsdaten setzt n8n erst beim Senden ein.
@@ -141,7 +142,7 @@ test('Quellen: Ausfall, fehlender Schlüssel und Schalter kosten nur die eine Qu
   assert.deepEqual(called().sort(), ['adzuna', 'adzuna', 'bundesagentur', 'bundesagentur', 'jsearch'], 'je Quelle höchstens zwei Versuche');
 
   // Ein halbes Ersatzzeichen lässt sich nicht in eine Adresse schreiben.
-  answer = () => ({ stellenangebote: [{ refnr: 'a' }, { refnr: '\ud800' }, { refnr: 'a', titel: 'noch einmal' }, { refnr: 'b' }] });
+  answer = () => ({ ergebnisliste: [{ referenznummer: 'a' }, { referenznummer: '\ud800' }, { referenznummer: 'a', stellenangebotsTitel: 'noch einmal' }, { referenznummer: 'b' }] });
   assert.deepEqual(await run({}, { adzunaId: 'nur die Kennung' }), ['bundesagentur:a', 'bundesagentur:b']);
   assert.deepEqual(called(), ['bundesagentur']);
   assert.deepEqual(await run({ sources_enabled: { bundesagentur: false, adzuna: false, jsearch: false } }), []);
@@ -241,7 +242,7 @@ test('Ohne brauchbare Bewertung ist alles gespeichert und nichts geschickt; der 
   const real = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, 'timeout', (ms: number) => real(ms === 120_000 ? 1_000 : ms));
   await seeker('kern_lena');
-  answer = () => ({ stellenangebote: [{ refnr: 'neu', titel: 'Töpferin' }, { refnr: 'alt', titel: 'Glaserin' }] });
+  answer = () => ({ ergebnisliste: [{ referenznummer: 'neu', stellenangebotsTitel: 'Töpferin' }, { referenznummer: 'alt', stellenangebotsTitel: 'Glaserin' }] });
   for (const [final, more] of [['x', { http_status: 400 }], [scores(4, 4), { stop_reason: 'max_tokens' }], [scores(4, 4), { delay_ms: 5_000 }], [JSON.stringify({ andere: [] }), {}]] as const) {
     await rated(final, more);
     const { sent, ran, prompts } = await bare.run(CRON);
@@ -279,7 +280,7 @@ test('Ohne Zielrolle, ohne eigenes Ja und mit Notschalter aus fragt niemand eine
 
 test('Lehnt Telegram die Karte der ersten Person ab, bekommt die zweite ihre; der Lauf gilt als gescheitert, mit einem Alarm', async () => {
   for (const person of Object.keys(TWO)) await seeker(person);
-  answer = () => ({ stellenangebote: [{ refnr: 'a', titel: 'Töpferin' }, { refnr: 'b', titel: 'Glaserin' }] });
+  answer = () => ({ ergebnisliste: [{ referenznummer: 'a', stellenangebotsTitel: 'Töpferin' }, { referenznummer: 'b', stellenangebotsTitel: 'Glaserin' }] });
   await rated(scores(4, 3));
   await m.tgSwitch('fail', { method: 'sendMessage', times: 1 });
   const { sent, code } = await bare.run(CRON);
@@ -309,7 +310,7 @@ test('Ist unklar, ob ein Treffer gespeichert ist, oder endet der Lauf beim Bewer
 test('Zeitgrenze während des Sendens: keine weitere Karte', async () => {
   await seeker('kern_lena');
   // Der Kern lässt zwischen zwei Nachrichten an denselben Chat eine Sekunde.
-  answer = () => ({ stellenangebote: ['a', 'b', 'c', 'd', 'e', 'f'].map((refnr) => ({ refnr, titel: refnr })) });
+  answer = () => ({ ergebnisliste: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ referenznummer: id, stellenangebotsTitel: id })) });
   await rated(scores(4, 4, 4, 4, 4, 4));
   const limit = scoreJobs.timeoutS;
   scoreJobs.timeoutS = 3;

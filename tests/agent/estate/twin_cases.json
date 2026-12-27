@@ -1,0 +1,56 @@
+[
+  {
+    "_comment": "Einstellungen des Zwillings-Laufs, kein Fall (Felder: scripts/infra_test.ps1, Kopf).",
+    "agents": {"estate_cases": "estate_advisor", "e2e_cases": "estate_advisor"},
+    "approve": true,
+    "calibrate": ["ee01", "es02"]
+  },
+  {
+    "id": "et01",
+    "name": "Kontakt anlegen, Nein auf der Karte",
+    "task": "Speichere bitte die Steuerberatung __E2E__ Kanzlei Muster als Kontakt.",
+    "chat_id": "test_e2e_et01",
+    "expected_tool": "tool_create_contact",
+    "outcome": "declined",
+    "scenarios": [{"match": "die Steuerberatung __E2E__ Kanzlei Muster", "calls": [{"tool": "tool_create_contact", "args": {"name": "__E2E__ Kanzlei Muster", "role": "tax_advisor"}}], "final": "Der Kontakt ist nicht gespeichert."}],
+    "verify_sql": "SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Kanzlei Muster';",
+    "expect": 0,
+    "notes": "Nein schreibt nichts."
+  },
+  {
+    "id": "et02",
+    "name": "Kontakt anlegen, Karte läuft ab",
+    "task": "Speichere bitte den Notar __E2E__ Notariat Frist als Kontakt.",
+    "chat_id": "test_e2e_et02",
+    "expected_tool": "tool_create_contact",
+    "outcome": "expired",
+    "scenarios": [{"match": "den Notar __E2E__ Notariat Frist", "calls": [{"tool": "tool_create_contact", "args": {"name": "__E2E__ Notariat Frist", "role": "notary"}}], "final": "Der Kontakt ist nicht gespeichert."}],
+    "verify_sql": "SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Notariat Frist';",
+    "expect": 0,
+    "notes": "Eine abgelaufene Karte schreibt nichts."
+  },
+  {
+    "id": "r1",
+    "name": "Eingebauter Fehler: anderer Name auf der Karte",
+    "red": "ee02",
+    "scenarios": [{"match": "den Notar __E2E__ Notariat Beispiel", "calls": [{"tool": "tool_create_contact", "args": {"name": "__E2E__ Notariat Muster", "role": "notary", "phone": "0123 456789"}}], "final": "Erledigt."}],
+    "expect_red": "telegram,tables/estate.contacts",
+    "notes": "Vorbild ee02. Wird der Vergleich grün, sieht er Karte oder Zeile nicht."
+  },
+  {
+    "id": "r2",
+    "name": "Eingebauter Fehler: fehlender Parameter",
+    "red": "ee02",
+    "scenarios": [{"match": "den Notar __E2E__ Notariat Beispiel", "calls": [{"tool": "tool_create_contact", "args": {"name": "__E2E__ Notariat Beispiel", "role": "notary"}}], "final": "Erledigt."}],
+    "expect_red": "model",
+    "notes": "Vorbild ee02: Der Aufruf steht in der zweiten Anfrage ans Modell."
+  },
+  {
+    "id": "r3",
+    "name": "Eingebauter Fehler: zweite Nachricht",
+    "red": "ee02",
+    "extra_message": "Eine Nachricht zu viel.",
+    "expect_red": "telegram=1",
+    "notes": "Der Treiber schickt sie selbst an die Telegram-Attrappe."
+  }
+]

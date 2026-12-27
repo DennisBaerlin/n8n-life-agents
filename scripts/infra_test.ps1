@@ -38,8 +38,10 @@
 #   provisioning/kern/test/twin_report.ts vergleicht beide; ein roter Vergleich haelt die uebrigen Faelle nicht auf. Ohne -Case alle Faelle ausser
 #   skip, mit -Shard der k-te von n nach geschaetzter Dauer gleich langen Teilen.
 #   Szenarien: Feld scenarios des Falls, sonst bei <Paket>_e2e_cases provisioning/kern/test/fixtures/cases/e2e_scenarios.json, sonst tests/mock_llm.
-#   twin_cases.json, erstes Element ohne id: calibrate = Faelle, die n8n ein zweites Mal faehrt (b), a gegen b muss gleich sein; skip = { id: Grund }.
-#   Felder ihrer Faelle: outcome = approved | declined | expired | null (keine Karte; fehlt = Schreib-Probe Ja, sonst Nein), adjust = erst Anpassen,
+#   twin_cases.json, erstes Element ohne id: agents = { Fall-Datei ohne .json: Agent }, der erste gilt fuer twin_cases.json selbst; approve = true:
+#   Karten der Dateien ohne Schreib-Probe bekommen Ja statt Nein, so vergleicht der Lauf auch das Speichern; calibrate = Faelle, die n8n ein
+#   zweites Mal faehrt (b), a gegen b muss gleich sein; skip = { id: Grund }.
+#   Felder ihrer Faelle: agent (sonst der erste), outcome = approved | declined | expired | null (keine Karte; fehlt = Schreib-Probe Ja, sonst Nein), adjust = erst Anpassen,
 #   card_picture = Karte als Bild, onboarding, package_onboarding, requires (Attrappe). gate = der Auftrag endet vor dem Modell:
 #   dispatcher = schon im Vermittler, agent = erst im Agenten.
 #   red = id des Vorbilds: ein weiterer n8n-Durchgang mit eingebautem Fehler (scenarios oder extra_message), der Vergleich muss ihn an den
@@ -129,7 +131,10 @@ function Invoke-KernDocker([string]$What, [string[]]$DockerArgs) {
     if ($r.Code -ne 0) { throw "$What fehlgeschlagen (Exit $($r.Code)): $(@($r.Output | Select-Object -Last 8) -join ' | ')" }
     return ($r.Output -join "`n").Trim()
 }
-function Get-KernCaseValue([string]$Name) { @($allCases | Where-Object { $_.kern -and $_.kern.service -ne 'off' } | ForEach-Object { $_.body.$Name } | Sort-Object -Unique) }
+function Get-KernCaseValue([string]$Name) {
+    if ($Twin) { return @(if ($Name -eq 'package') { $Twin } else { $twinAgents }) }
+    @($allCases | Where-Object { $_.kern -and $_.kern.service -ne 'off' } | ForEach-Object { $_.body.$Name } | Sort-Object -Unique)
+}
 function Set-KernPackages([string]$Value) {
     $got = Invoke-SqlViaTempFile -Container $conn.Container -Sql "UPDATE core.config SET value = '$Value' WHERE category = 'runtime' AND key = 'kern_packages' RETURNING value;"
     if ($got -cne $Value) { throw "runtime.kern_packages = $Value nicht gesetzt: $got" }
@@ -321,10 +326,11 @@ if (($Case -or $Shard) -and -not $Twin) { throw "-Case und -Shard gelten nur mit
 if ($Twin) {
     if ($Id -or $ForceAbortId) { throw "-Twin geht nicht zusammen mit -Id oder -ForceAbortId." }
     $routes = Get-TestRouteAgent
-    $TwinAgent = [string](@($routes | Where-Object { $_.Package -eq $Twin -and $_.Name -in (Get-KernCaseValue 'agent') })[0]).Name
-    if (-not $TwinAgent) { throw "-Twin ${Twin}: kein Agent dieses Pakets, den der Test-Dienst kern kennt." }
     . "$PSScriptRoot\lib\date_placeholder.ps1"
     . "$PSScriptRoot\lib\twin_run.ps1"
+    $twinAgents = @((Get-TwinSettings $Twin).Agents.Values | Sort-Object -Unique)
+    $odd = @($twinAgents | Where-Object { $_ -cnotin @($routes | Where-Object { $_.Package -eq $Twin }).Name })
+    if ($odd.Count) { throw "-Twin ${Twin}: kein Agent dieses Pakets: $($odd -join ', ')" }
     $twinPlan = @(Get-TwinPlan $Twin @($Case | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $Shard)
 }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }

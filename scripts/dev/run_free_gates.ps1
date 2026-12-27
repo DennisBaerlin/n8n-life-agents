@@ -99,7 +99,7 @@ $Gates = [ordered]@{
     backup_10     = @{ Min = 4.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '10' } }   # Min geschaetzt (zwei volle Wiederherstellungen), nach dem ersten Lauf messen
     n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
     infra        = @{ Min = 4.6; Script = 'scripts\infra_test.ps1' }   # gemessen 0,6 ohne die Faelle zum Dienst kern; mit ihnen geschaetzt, nach dem ersten Lauf messen
-    # twin_career: derselbe Auftrag unter n8n und im Dienst kern. Die Teile bildet Get-TwinPlan (scripts/lib/twin_run.ps1) nach geschaetzter Dauer; Min = Summe der
+    # twin_<Paket>: derselbe Auftrag unter n8n und im Dienst kern. Die Teile bildet Get-TwinPlan (scripts/lib/twin_run.ps1) nach geschaetzter Dauer; Min = Summe der
     # gemessenen Durchgaenge plus 0,5 fuer Umschalten und Aufwaermen. So viele Teile, dass jeder samt Ruestzeit (rund 2 min) unter 5 min bleibt.
     twin_career_1 = @{ Min = 2.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '1/6' } }
     twin_career_2 = @{ Min = 2.1; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '2/6' } }
@@ -107,6 +107,36 @@ $Gates = [ordered]@{
     twin_career_4 = @{ Min = 2.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '4/6' } }
     twin_career_5 = @{ Min = 2.8; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '5/6' } }
     twin_career_6 = @{ Min = 2.6; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '6/6' } }
+    # Uebrige Bereiche: Min geschaetzt, nach dem ersten Lauf messen.
+    twin_paperless_1 = @{ Min = 1.6; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'paperless'; Shard = '1/1' } }
+    twin_estate_1 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '1/4' } }
+    twin_estate_2 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '2/4' } }
+    twin_estate_3 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '3/4' } }
+    twin_estate_4 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '4/4' } }
+    twin_finance_1 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '1/24' } }
+    twin_finance_2 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '2/24' } }
+    twin_finance_3 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '3/24' } }
+    twin_finance_4 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '4/24' } }
+    twin_finance_5 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '5/24' } }
+    twin_finance_6 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '6/24' } }
+    twin_finance_7 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '7/24' } }
+    twin_finance_8 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '8/24' } }
+    twin_finance_9 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '9/24' } }
+    twin_finance_10 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '10/24' } }
+    twin_finance_11 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '11/24' } }
+    twin_finance_12 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '12/24' } }
+    twin_finance_13 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '13/24' } }
+    twin_finance_14 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '14/24' } }
+    twin_finance_15 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '15/24' } }
+    twin_finance_16 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '16/24' } }
+    twin_finance_17 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '17/24' } }
+    twin_finance_18 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '18/24' } }
+    twin_finance_19 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '19/24' } }
+    twin_finance_20 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '20/24' } }
+    twin_finance_21 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '21/24' } }
+    twin_finance_22 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '22/24' } }
+    twin_finance_23 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '23/24' } }
+    twin_finance_24 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '24/24' } }
     hitl_gate     = @{ Min = 5.0; Script = 'scripts\dev\hitl_gate_test.ps1' }
     hitl_card     = @{ Min = 5.0; Script = 'scripts\dev\hitl_card_test.ps1' }   # Karten als Bild und ihr Schutz; Min geschaetzt, nach dem ersten Lauf messen
     cron_text_1   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '1/2' } }   # Datums-Paritaet nur hier
@@ -148,6 +178,11 @@ $Gates = [ordered]@{
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
 $GroupA = @('infra', '|', 'twin_career_1', '|', 'twin_career_2', '|', 'twin_career_3', '|', 'twin_career_4', '|', 'twin_career_5', '|', 'twin_career_6', '|',
+    'twin_paperless_1', '|', 'twin_estate_1', '|', 'twin_estate_2', '|', 'twin_estate_3', '|', 'twin_estate_4', '|', 'twin_finance_1', '|',
+    'twin_finance_2', '|', 'twin_finance_3', '|', 'twin_finance_4', '|', 'twin_finance_5', '|', 'twin_finance_6', '|', 'twin_finance_7', '|',
+    'twin_finance_8', '|', 'twin_finance_9', '|', 'twin_finance_10', '|', 'twin_finance_11', '|', 'twin_finance_12', '|', 'twin_finance_13', '|',
+    'twin_finance_14', '|', 'twin_finance_15', '|', 'twin_finance_16', '|', 'twin_finance_17', '|', 'twin_finance_18', '|', 'twin_finance_19', '|',
+    'twin_finance_20', '|', 'twin_finance_21', '|', 'twin_finance_22', '|', 'twin_finance_23', '|', 'twin_finance_24', '|',
             'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
             'mr_guide', 'mr_monitor', 'mr_career', 'mr_paperless')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime_1', '|', 'runtime_2', '|',

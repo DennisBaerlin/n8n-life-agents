@@ -1,18 +1,29 @@
 #Requires -Version 7.6
 # twin_run.ps1 -- Zwillings-Lauf: derselbe Auftrag unter n8n und im Dienst kern, vom selben Datenbestand aus. Einziger Lader:
-# scripts/infra_test.ps1 -Twin (Aufruf und Felder der Faelle im Kopf dort). Die Funktionen lesen dessen Variablen ($conn, $wfMap, $Twin, $TwinAgent ...)
+# scripts/infra_test.ps1 -Twin (Aufruf und Felder der Faelle im Kopf dort). Die Funktionen lesen dessen Variablen ($conn, $wfMap, $Twin ...)
 # und nutzen seine Helfer zum Dienst kern. Auswahl und Teile (Get-TwinPlan) rechnen ohne Verbund: run_free_gates_filter_test.ps1 prueft sie so.
 $TwinBase   = '/tmp/twin_base.sql'   # im Postgres-Container
 $TwinFields = @('id', 'name', 'task', 'chat_id', 'chat_history', 'expect_handover', 'expect_handover_target', 'expected_behavior', 'expected_tool', 'expected_tool_args', 'notes',
     'precondition_sql', 'setup_sql', 'teardown_sql', 'timeout_s', 'verify_sql', 'expect', 'is_negative', 'adjust', 'outcome', 'scenarios', 'red', 'expect_red', 'extra_message',
-    'gate', 'onboarding', 'package_onboarding', 'card_picture', 'requires')
+    'gate', 'onboarding', 'package_onboarding', 'card_picture', 'requires', 'agent',
+    # Angaben fuer die Urteile der bezahlten Suiten, hier ohne Wirkung.
+    'tolerated_tools', 'expected_card_contains', 'fixed_date_reason', 'plan_readiness_reason', 'sentinel_accounts')
 # n8n haelt seine Tabellen in public; alles andere gehoert dem Bot.
 $TwinTables = "FROM pg_tables WHERE schemaname NOT IN ('public', 'information_schema') AND schemaname !~ '^pg_'"
 
+# Erstes Element von twin_cases.json, ohne id und darum fuer jeden anderen Leser kein Fall. Agents = { Fall-Datei ohne .json: Agent }, der erste
+# gilt fuer twin_cases; Approve = Karten der Dateien ohne Schreib-Probe bekommen Ja statt Nein; Calibrate, Skip wie im Kopf von infra_test.ps1.
+function Get-TwinSettings([string]$Package) {
+    $s = @([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'tests/agent' $Package 'twin_cases.json'), $Utf8NoBom) | ConvertFrom-Json)[0]
+    if ($s.id -or -not $s.agents -or -not $s.calibrate) { throw "twin_cases.json (${Package}): das erste Element nennt agents und calibrate, ohne id." }
+    $agents = [ordered]@{}; foreach ($p in $s.agents.PSObject.Properties) { $agents[$p.Name] = [string]$p.Value }
+    [pscustomobject]@{ Agents = $agents; Approve = [bool]$s.approve; Calibrate = @($s.calibrate); Skip = @(if ($s.skip) { $s.skip.PSObject.Properties.Name }) }
+}
 function Get-TwinCases([string]$Package) {
+    $set = Get-TwinSettings $Package
     $e2eScenarios = @([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/kern/test/fixtures/cases/e2e_scenarios.json'), $Utf8NoBom) | ConvertFrom-Json)
     $seen = @{}
-    foreach ($suite in "${Package}_cases", "${Package}_e2e_cases", 'twin_cases') {
+    foreach ($suite in @($set.Agents.Keys) + 'twin_cases') {
         foreach ($raw in Get-SuiteCases (Join-Path $RepoRoot 'tests/agent' $Package "$suite.json")) {
             $c = Resolve-DatePlaceholderDeep -Obj $raw
             $odd = @($c.PSObject.Properties.Name | Where-Object { $_ -cnotin $TwinFields -and $_ -notlike '_*' })
@@ -24,10 +35,12 @@ function Get-TwinCases([string]$Package) {
             if ($c.red -and -not ($c.expect_red -and ($c.scenarios -or $c.extra_message))) { throw "$suite $($c.id): red braucht expect_red und scenarios oder extra_message" }
             if (-not $c.red -and -not $c.task) { throw "$suite $($c.id): ohne task" }
             if ($c.gate -and ($c.gate -cnotin @('agent', 'dispatcher') -or $c.outcome -or $c.expected_tool)) { throw "$suite $($c.id): gate ist agent oder dispatcher, ohne outcome und expected_tool" }
-            $e2e = $suite -like '*_e2e_cases'
-            [pscustomobject]@{ Id = [string]$c.id; Case = $c
+            $e2e = $suite -like '*e2e_cases'
+            $agent = if ($c.agent) { [string]$c.agent } elseif ($suite -eq 'twin_cases') { @($set.Agents.Values)[0] } else { $set.Agents[$suite] }
+            if ($agent -cnotin @($set.Agents.Values)) { throw "$suite $($c.id): Agent '$agent' steht nicht unter agents" }
+            [pscustomobject]@{ Id = [string]$c.id; Case = $c; Agent = $agent
                 # Ohne outcome wie die Treiber der zwei Fall-Arten: Schreib-Probe Ja, sonst Nein.
-                Outcome = $(if ($c.outcome) { [string]$c.outcome } elseif ($e2e) { 'approved' } else { 'declined' })
+                Outcome = $(if ($c.outcome) { [string]$c.outcome } elseif ($e2e -or $set.Approve) { 'approved' } else { 'declined' })
                 Scenarios = @(if ($c.scenarios) { $c.scenarios } elseif ($e2e) { $e2eScenarios }) }
         }
     }
@@ -39,15 +52,6 @@ function Select-TwinCases([object[]]$All, [string[]]$Want) {
     $picked = @($All | Where-Object { $_.Id -in $Want })
     foreach ($r in $picked | Where-Object { $_.Case.red }) { if ($r.Case.red -notin $Want) { throw "$($r.Id) braucht den Fall $($r.Case.red) im selben Lauf." } }
     return $picked
-}
-# Erstes Element von twin_cases.json, ohne id und darum fuer jeden anderen Leser kein Fall: calibrate = Faelle mit zweitem n8n-Durchgang, skip = { id: Grund }.
-function Get-TwinSettings([string]$Package, [object[]]$All) {
-    $s = @([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'tests/agent' $Package 'twin_cases.json'), $Utf8NoBom) | ConvertFrom-Json)[0]
-    if ($s.id -or -not $s.calibrate) { throw "twin_cases.json (${Package}): das erste Element nennt calibrate und skip, ohne id." }
-    $skip = @(if ($s.skip) { $s.skip.PSObject.Properties.Name })
-    $odd = @(@($s.calibrate) + $skip | Where-Object { $_ -cnotin @($All | Where-Object { -not $_.Case.red }).Id })
-    if ($odd.Count) { throw "twin_cases.json (${Package}): calibrate oder skip nennt unbekannte Faelle: $($odd -join ', ')" }
-    [pscustomobject]@{ Calibrate = @($s.calibrate); Skip = $skip }
 }
 # Geschaetzte Sekunden eines Falls samt Eichung und eingebauten Fehlern, gemessen je Durchgang mit Vergleich: n8n 6, Dienst 8. Abgelaufene Karten
 # bemerkt n8n nur etwa jede Minute, der Dienst alle 15 s; Anpassen sind zwei Auftraege.
@@ -63,7 +67,9 @@ function Get-TwinSeconds($Item, [object[]]$All, [string[]]$Calibrate) {
 function Get-TwinPlan([string]$Package, [string[]]$Want, [string]$Shard) {
     if ($Want -and $Shard) { throw '-Case geht nicht zusammen mit -Shard.' }
     $all = @(Get-TwinCases $Package)
-    $set = Get-TwinSettings $Package $all
+    $set = Get-TwinSettings $Package
+    $odd = @($set.Calibrate + $set.Skip | Where-Object { $_ -cnotin @($all | Where-Object { -not $_.Case.red }).Id })
+    if ($odd.Count) { throw "twin_cases.json (${Package}): calibrate oder skip nennt unbekannte Faelle: $($odd -join ', ')" }
     $picked = @(Select-TwinCases $all $(if ($Want) { $Want } else { @($all | Where-Object { $_.Id -cnotin $set.Skip }).Id }))
     $items = @($picked | Where-Object { -not $_.Case.red })
     if ($Shard) {
@@ -125,10 +131,10 @@ UPDATE public.execution_entity SET "waitTill" = now() WHERE id = (SELECT executi
 }
 
 # Ein Auftrag an den Vermittler, bis nichts mehr offen ist. $Answer: a, d, e = Knopf der Karte, x = ablaufen lassen.
-function Invoke-TwinOrder([string]$Task, [string]$Chat, [string]$Answer, [string]$Since, [hashtable]$Seen) {
+function Invoke-TwinOrder([string]$Agent, [string]$Task, [string]$Chat, [string]$Answer, [string]$Since, [hashtable]$Seen) {
     $res = [pscustomobject]@{ Errors = @(); Returned = @(); Cards = 0; Nodes = @() }
     $before = [long](Invoke-TwinSql 'SELECT COALESCE(max(id), 0) FROM public.execution_entity;')
-    $json = [ordered]@{ workflow_id = $wfMap["agent.$TwinAgent"]; package = $Twin; agent = $TwinAgent; task = $Task; chat_id = $Chat; call_depth = 1 } | ConvertTo-Json -Compress
+    $json = [ordered]@{ workflow_id = $wfMap["agent.$Agent"]; package = $Twin; agent = $Agent; task = $Task; chat_id = $Chat; call_depth = 1 } | ConvertTo-Json -Compress
     # Mit einer Karte antwortet der Harness erst nach dem Tipp, den setzt die Schleife unten.
     try { Send-InfraRequest "$N8N_URL/webhook/dispatch-test" $json 4 } catch { if (-not (Test-RestTimeout $_)) { throw } }
     $limit = if ($Answer -eq 'x') { 180 } else { 90 }
@@ -225,7 +231,7 @@ function Invoke-TwinPass($Item, [string]$Pass, $Red) {
     # Welcher Weg gelaufen ist, zeigen die Knoten des Vermittlers: auch ein Tor im Agenten liegt dahinter, eines im Vermittler davor.
     $way = if ($spec.gate -eq 'dispatcher') { '' } elseif ($Pass -eq 'k') { 'Start kern run' } else { 'Run agent' }
     foreach ($order in $orders) {
-        $o = Invoke-TwinOrder $order.Task $chat $order.Answer $since $seen
+        $o = Invoke-TwinOrder $Item.Agent $order.Task $chat $order.Answer $since $seen
         if (-not $o.Errors.Count -and ($o.Nodes -join ',') -cne $way) { $o.Errors += "Weg im Vermittler: '$($o.Nodes -join ',')', erwartet '$way'" }
         $errors += $o.Errors; $returned += $o.Returned; $cards += $o.Cards
         if ($o.Errors.Count) { break }
@@ -238,7 +244,7 @@ function Invoke-TwinPass($Item, [string]$Pass, $Red) {
     Set-KernPackages 'none'
 
     $ran = Invoke-TwinSql "SELECT COALESCE(string_agg(name, ',' ORDER BY started_at), '') FROM agent.runs WHERE started_at >= '$since';"
-    $want = if ($Pass -eq 'k' -and $way) { @($TwinAgent) * $orders.Count -join ',' } else { '' }
+    $want = if ($Pass -eq 'k' -and $way) { @($Item.Agent) * $orders.Count -join ',' } else { '' }
     if ($ran -cne $want) { $errors += "Neue Laeufe in agent.runs: '$ran', erwartet '$want'" }
     $model = @(Read-TwinLog 'mock_llm.jsonl')
     if ($spec.gate -and $model.Count) { $errors += "$($model.Count) Anfrage(n) ans Modell trotz Tor" }
@@ -290,8 +296,10 @@ function Invoke-TwinRun([object[]]$Plan) {
         # Einmal je Seite vorweg: n8n legt die Tabelle des Gedaechtnisses erst beim ersten Lauf an, sie fehlte sonst nur im ersten Durchgang.
         foreach ($value in 'none', $Twin) {
             Set-KernPackages $value
-            $o = Invoke-TwinOrder 'Zwilling: nur Aufwaermen.' "$PairedOwnerUid" 'd' (Invoke-TwinSql 'SELECT clock_timestamp();') @{}
-            if ($o.Errors.Count) { throw "Aufwaermen mit kern_packages = ${value}: $($o.Errors -join '; ')" }
+            foreach ($agent in @($Plan.Test.Agent | Sort-Object -Unique)) {
+                $o = Invoke-TwinOrder $agent 'Zwilling: nur Aufwaermen.' "$PairedOwnerUid" 'd' (Invoke-TwinSql 'SELECT clock_timestamp();') @{}
+                if ($o.Errors.Count) { throw "Aufwaermen von $agent mit kern_packages = ${value}: $($o.Errors -join '; ')" }
+            }
         }
         Set-KernPackages 'none'
         Clear-ChatSessionMemory -Container $db -SessionId "$PairedOwnerUid"

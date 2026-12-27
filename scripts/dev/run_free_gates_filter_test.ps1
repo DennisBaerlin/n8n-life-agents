@@ -157,7 +157,7 @@ $twins = @($all | Where-Object { $_ -match '^twin_[a-z]+_[0-9]+$' } | Group-Obje
 Assert-That ($twins.Count -ge 1) "Zwillings-Lauf: Suiten fuer $($twins.Name -join ', ')"
 foreach ($twin in $twins) {
     $pkg = $twin.Name; $dir = Join-Path $repo 'tests' 'agent' $pkg
-    $files = @("${pkg}_cases", "${pkg}_e2e_cases", 'twin_cases' | ForEach-Object { Get-SuiteCases (Join-Path $dir "$_.json") })
+    $files = @(@((Get-TwinSettings $pkg).Agents.Keys) + 'twin_cases' | ForEach-Object { Get-SuiteCases (Join-Path $dir "$_.json") })
     $skip = @(([System.IO.File]::ReadAllText((Join-Path $dir 'twin_cases.json')) | ConvertFrom-Json)[0].skip.PSObject.Properties.Name)
     $expected = @($files | Where-Object { -not $_.red -and $_.id -cnotin $skip } | ForEach-Object { [string]$_.id })
     $reds = @($files | Where-Object { $_.red } | ForEach-Object { [string]$_.id })

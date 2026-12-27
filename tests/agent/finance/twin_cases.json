@@ -1,0 +1,56 @@
+[
+  {
+    "_comment": "Einstellungen des Zwillings-Laufs, kein Fall (Felder: scripts/infra_test.ps1, Kopf).",
+    "agents": {"finance_cases": "finance", "advisor_cases": "finance_advisor", "e2e_cases": "finance", "advisor_e2e_cases": "finance_advisor"},
+    "approve": true,
+    "calibrate": ["e2e01", "tc01", "ac05"]
+  },
+  {
+    "id": "ft01",
+    "name": "Konto anlegen, Nein auf der Karte",
+    "task": "Lege bitte das Konto __E2E__ Haushaltskasse an, Bargeld, Inhaber Erika.",
+    "chat_id": "test_e2e_ft01",
+    "expected_tool": "tool_create_account",
+    "outcome": "declined",
+    "scenarios": [{"match": "das Konto __E2E__ Haushaltskasse", "calls": [{"tool": "tool_create_account", "args": {"name": "__E2E__ Haushaltskasse", "account_type": "cash", "owner_person": "Erika"}}], "final": "Das Konto ist nicht angelegt."}],
+    "verify_sql": "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Haushaltskasse';",
+    "expect": 0,
+    "notes": "Nein schreibt nichts."
+  },
+  {
+    "id": "ft02",
+    "name": "Konto anlegen, Karte läuft ab",
+    "task": "Lege bitte das Konto __E2E__ Urlaubskasse an, Bargeld, Inhaber Erika.",
+    "chat_id": "test_e2e_ft02",
+    "expected_tool": "tool_create_account",
+    "outcome": "expired",
+    "scenarios": [{"match": "das Konto __E2E__ Urlaubskasse", "calls": [{"tool": "tool_create_account", "args": {"name": "__E2E__ Urlaubskasse", "account_type": "cash", "owner_person": "Erika"}}], "final": "Das Konto ist nicht angelegt."}],
+    "verify_sql": "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Urlaubskasse';",
+    "expect": 0,
+    "notes": "Eine abgelaufene Karte schreibt nichts."
+  },
+  {
+    "id": "r1",
+    "name": "Eingebauter Fehler: anderer Name auf der Karte",
+    "red": "e2e01",
+    "scenarios": [{"match": "neues __E2E__ Sparkonto an", "calls": [{"tool": "tool_create_account", "args": {"name": "__E2E__ Musterkonto", "account_type": "cash", "owner_person": "Erika"}}], "final": "Erledigt."}],
+    "expect_red": "telegram,tables/finance.accounts",
+    "notes": "Vorbild e2e01. Wird der Vergleich grün, sieht er Karte oder Zeile nicht."
+  },
+  {
+    "id": "r2",
+    "name": "Eingebauter Fehler: fehlender Parameter",
+    "red": "e2e01",
+    "scenarios": [{"match": "neues __E2E__ Sparkonto an", "calls": [{"tool": "tool_create_account", "args": {"name": "__E2E__ Sparkonto", "account_type": "cash"}}], "final": "Erledigt."}],
+    "expect_red": "model",
+    "notes": "Vorbild e2e01: Der Aufruf steht in der zweiten Anfrage ans Modell."
+  },
+  {
+    "id": "r3",
+    "name": "Eingebauter Fehler: zweite Nachricht",
+    "red": "e2e01",
+    "extra_message": "Eine Nachricht zu viel.",
+    "expect_red": "telegram=1",
+    "notes": "Der Treiber schickt sie selbst an die Telegram-Attrappe."
+  }
+]

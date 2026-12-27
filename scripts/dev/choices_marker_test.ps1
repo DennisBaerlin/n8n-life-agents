@@ -65,13 +65,16 @@ $et = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\e2e_test.ps1'), (N
 Assert-That ($et -match 'Split-ChoicesMarker' -and $et -match 'answer_buttons = ') 'e2e_test trennt die Zeile ebenso'
 
 Write-Host "Feste Antwort nach einer Karte"
+# Der Ausdruck im Werkzeug: nur ein klares Nein des Modells erlaubt die fertige Antwort.
+$expr = (Get-FinalReplyExpr -TextJs "'Satz.'" -OnlyIfJs '$json.cards > 0') -replace '^=\{\{|\}\}$'
 # Schritt, wie n8n ihn ausgibt: observation = JSON-String eines Arrays der Werkzeug-Items.
-function Step([string]$Tool, $Json, [switch]$Errored) {
-    $s = [ordered]@{ action = @{ tool = $Tool }; observation = (ConvertTo-Json -InputObject @($Json) -Compress -Depth 6) }
+function Step([string]$Tool, $Json, $In = @{}, [switch]$Errored) {
+    $s = [ordered]@{ action = @{ tool = $Tool; toolInput = $In }; observation = (ConvertTo-Json -InputObject @($Json) -Compress -Depth 6) }
     if ($Errored) { $s['errored'] = $true }
     return $s
 }
 $card   = Step 'tool_propose_plan_topics' @{ ok = $true; cards = 1; final_reply = '' }
+$asked  = Step 'tool_propose_plan_topics' @{ ok = $true; cards = 1; final_reply = $null }   # user_also_asked: das Werkzeug gibt null
 $noCard = Step 'tool_propose_plan_topics' @{ ok = $true; cards = 0; next = 'say it'; final_reply = $null }
 $reject = Step 'tool_propose_plan_topics' @{ ok = $false; error = 'Not proposed (content_too_long)' }
 $later  = Step 'tool_propose_plan_topics' @{ ok = $true; cards = 1; deferred_entries = @('x'); final_reply = $null }
@@ -79,14 +82,17 @@ $choice = Step 'tool_propose_plan_topics' @{ ok = $false; error = 'Not proposed 
 $read   = Step 'postgres_select' @{ balance = 970 }
 $sayA   = 'Girokonto ist auf dem neuesten Stand.'
 $sayB   = 'Sparkonto ist auf dem neuesten Stand.'
-$bookA  = Step 'tool_import_bank_export' @{ ok = $true; final_reply = $sayA }
-$bookB  = Step 'tool_reconcile_bank_statement' @{ ok = $true; final_reply = $sayB }
+$bookA  = Step 'tool_import_bank_export' @{ ok = $true; final_reply = $sayA; question_open = $false } @{ file_id = 'abc' }
+$bookB  = Step 'tool_reconcile_bank_statement' @{ ok = $true; final_reply = $sayB } @{ file_id = 'def' }
+$bookQ  = Step 'tool_import_bank_export' @{ ok = $true; final_reply = $sayA; question_open = $true } @{ file_id = 'abc' }
+$photos = Step 'tool_reconcile_bank_statement' @{ ok = $true; final_reply = $sayA } @{ file_id = 'abc'; more_file_ids = 'def, ghi' }
 $badA   = Step 'tool_reconcile_bank_statement' @{ ok = $false; code = 'balance_check_failed' }
 $cancel = Step 'tool_import_bank_export' @{ ok = $false; cancelled = $true }
 $offer  = Step 'tool_send_recurring_suggestions' @{ ok = $true }
 
 $wish  = 'Nimm bitte die Festgeld-Regel in meinen Finanzplan auf: Festgeld nur für Geld, das ein Jahr liegen kann.'
 $file  = 'Hier ist die Datei von der Bank für das Girokonto, laut App sind da gerade 960 Euro drauf. [attachment file_id=abc type=document]'
+$two   = "$file [attachment file_id=def type=photo]"
 $long  = 'Das Girokonto ist abgeglichen. Die Datei ist bis zum 26.12.2026 verbucht. Es fehlen nur die Buchungen von heute. Die 960 € passen dazu.'
 $short = 'Das Girokonto ist auf dem neuesten Stand. Das Geld reicht bis zum 31.12.2026.'
 $ask   = "Am 03.12. steht eine Buchung über 38,50 €. Soll ich sie stornieren?"
@@ -100,16 +106,11 @@ $cases = @(
     ,@('davor ein Vorschlag mit zurueckgestelltem Eintrag: Text bleibt', $wish, 'Ein Eintrag geht noch nicht.', @($later, $card), 'Ein Eintrag geht noch nicht.', $true)
     ,@('davor eine Ablehnung, zu der der Berater fragen muss: Text bleibt', $wish, 'Ab wann soll es gelten?', @($choice, $card), 'Ab wann soll es gelten?', $true)
     ,@('davor nur eine Liste gelesen: nur die Karte', $wish, 'Ist vorbereitet.', @((Step 'tool_list_monitor_triggers' @{ items = @() }), $card), '', $true)
-    ,@('Frage ohne Fragezeichen: wie hoch', 'Nimm die Regel auf und wie hoch ist gerade mein Notgroschen', 'Er liegt bei 3.000 €.', @($card), 'Er liegt bei 3.000 €.', $true)
-    ,@('Bitte ohne Fragezeichen: sag kurz was', 'Nimm die Regel auf und sag kurz was das bringt', 'Es schützt dein Geld.', @($card), 'Es schützt dein Geld.', $true)
-    ,@('englische Frage ohne Fragezeichen', 'Add the rule and is my reserve enough', 'It is.', @($card), 'It is.', $true)
-    ,@('Aussage mit soll und wie besprochen ist keine Frage: nur die Karte', 'Ja, stimmt. Nimm die Regel auf, wie besprochen: Es soll immer etwas auf dem Tagesgeld bleiben', 'Ist vorbereitet.', @($card), '', $true)
+    ,@('laut Werkzeug wollte der Nutzer noch etwas: Text bleibt', 'Nimm die Regel auf und lohnt sich das', 'Ja, es schützt dein Geld.', @($asked), 'Ja, es schützt dein Geld.', $true)
+    ,@('zwei Vorschlaege, beim ersten noch etwas gefragt: Text bleibt', $wish, 'Es schützt dein Geld.', @($asked, $card), 'Es schützt dein Geld.', $true)
     ,@('Vorschlag ohne Karte: Text bleibt', $wish, 'Die Regel steht schon im Plan.', @($noCard), 'Die Regel steht schon im Plan.', $true)
     ,@('letzter Versuch abgelehnt: Text bleibt', $wish, 'Das ging nicht.', @($card, $reject), 'Das ging nicht.', $true)
     ,@('Nutzer fragt mit: Text bleibt', "$wish Was bringt mir das?", 'Es schützt dein Geld.', @($card), 'Es schützt dein Geld.', $true)
-    ,@('Bitte ohne Fragezeichen: Text bleibt', "$wish Und erklär mir kurz den Grund.", 'Es schützt dein Geld.', @($card), 'Es schützt dein Geld.', $true)
-    ,@('koreanische Bitte ohne Fragezeichen', '정기예금 규칙을 계획에 넣고 이유를 설명해줘', '이유는 이래요.', @($card), '이유는 이래요.', $true)
-    ,@('englische Bitte ohne Fragezeichen', 'Add the rule and tell me the reason', 'It protects you.', @($card), 'It protects you.', $true)
     ,@('Abgabe an einen anderen bleibt', $wish, "Das macht die Buchhaltung.`nHANDOVER: finance", @($card), "Das macht die Buchhaltung.`nHANDOVER: finance", $true)
     ,@('fremder Vorspann mit Frage zaehlt nicht als Nutzerfrage', "$wish$ctx", 'Ist vorbereitet.', @($card), '', $true)
     ,@('Abgabe-Netz: nur die Nutzernachricht zaehlt', "What did the other agent ask? User message (verbatim): $wish", 'Ist vorbereitet.', @($card), '', $true)
@@ -117,16 +118,17 @@ $cases = @(
     ,@('Auszug: zu lang wird der fertige Satz', $file, $long, @($bookA), $sayA, $false)
     ,@('Auszug: auch zwei kurze Saetze weichen, sonst fehlt eine Warnung', $file, $short, @($bookA), $sayA, $false)
     ,@('Auszug: Modell schweigt, der fertige Satz kommt trotzdem', $file, '', @($bookA), $sayA, $false)
-    ,@('Auszug: der fertige Satz mit Bitte im letzten Absatz kommt nicht doppelt', $file, "Verbucht.`n`n$sayA", @($bookA), $sayA, $false)
-    ,@('Auszug: Bitte ohne Fragezeichen im eigenen Absatz bleibt', $file, "$long`n`nSchreib mir kurz, ob die Abbuchung ein neuer Vertrag ist.", @($bookA), "$sayA`n`nSchreib mir kurz, ob die Abbuchung ein neuer Vertrag ist.", $false)
-    ,@('Auszug: Antwort in anderer Sprache als das Profil bleibt', 'Here is my bank export, the app says 960 euros. [attachment file_id=abc type=document]', 'The account is up to date. The file is booked. Only the bookings of today are missing.', @($bookA), 'The account is up to date. The file is booked. Only the bookings of today are missing.', $false)
-    ,@('zwei Dateien, eine gebucht: Text bleibt', "$file [attachment file_id=def type=document]", $long, @($bookA), $long, $false)
+    ,@('Auszug: kurze Antwort ohne Warnung weicht', $file, 'Verbucht.', @($bookA), $sayA, $false)
+    ,@('Auszug: eigener Zusatz ohne Frage weicht', $file, "Verbucht.`n`nSchick mir morgen die nächste Datei.", @($bookA), $sayA, $false)
+    ,@('Auszug: laut Werkzeug ist etwas zu fragen, Fragezeichen fehlt: Text bleibt', $file, "$long`n`nSchreib mir kurz, ob die Abbuchung ein neuer Vertrag ist.", @($bookQ), "$long`n`nSchreib mir kurz, ob die Abbuchung ein neuer Vertrag ist.", $false)
+    ,@('Auszug: laut Werkzeug ist etwas zu fragen, Frage im eigenen Absatz', $file, "$long`n`n$ask", @($bookQ), "$sayA`n`n$ask", $false)
+    ,@('zwei Dateien, eine gebucht: Text bleibt', $two, $long, @($bookA), $long, $false)
+    ,@('zwei Auszuege gebucht: beide Saetze', $two, $long, @($bookA, $bookB), "$sayA`n$sayB", $false)
+    ,@('drei Fotos eines Auszugs in einem Aufruf: fertiger Satz', "$two [attachment file_id=ghi type=photo]", $long, @($photos), $sayA, $false)
     ,@('nach dem Lesen mit tool_get_: fertiger Satz', $file, $long, @((Step 'tool_get_bank_export_facts' @{ ok = $true }), $bookA), $sayA, $false)
     ,@('Auszug: zu lang mit Rueckfrage im eigenen Absatz', $file, "$long`n`n$ask", @($read, $bookA), "$sayA`n`n$ask", $false)
     ,@('Auszug: Rueckfrage mit Knoepfen bleibt samt Knoepfen', $file, "$long`n`n$ask`nCHOICES Ja | Nein", @($bookA), "$sayA`n`n$ask`nCHOICES Ja | Nein", $false)
     ,@('Auszug: Rueckfrage im selben Absatz geht nicht verloren', $file, "$long $ask", @($bookA), "$long $ask", $false)
-    ,@('Auszug: Bitte in der Nachricht, Text bleibt', "Hier der Auszug. Sag mir, wie viel jetzt drauf ist $file", $long, @($bookA), $long, $false)
-    ,@('zwei Auszuege gebucht: beide Saetze', $file, $long, @($bookA, $bookB), "$sayA`n$sayB", $false)
     ,@('erster Auszug unlesbar, zweiter gebucht: Text bleibt', $file, $long, @($badA, $bookB), $long, $false)
     ,@('erster Auszug abgebrochen, zweiter gebucht: Text bleibt', $file, $long, @($cancel, $bookB), $long, $false)
     ,@('danach noch ein Werkzeug: Text bleibt', $file, $long, @($bookA, $offer), $long, $false)
@@ -141,9 +143,13 @@ for (const c of T) {
   const js = c.empty ? $(ConvertTo-Json (Get-FinalReplyJs -StartNode 'S' -AllowEmpty)) : $(ConvertTo-Json (Get-FinalReplyJs -StartNode 'S'));
   const run = new Function('`$input', '`$', js);
   const got = run({ first: () => ({ json: { output: c.raw, intermediateSteps: c.steps } }) }, () => ({ first: () => ({ json: { task: c.task } }) }))[0].json;
-  const ok = got.output === c.want && got.raw === c.raw && got.changed === (c.want !== '' && c.want !== c.raw) && got.intermediateSteps === undefined;
+  const ok = got.output === c.want && got.raw === c.raw && got.changed === (c.want !== c.raw) && got.intermediateSteps === undefined;
   console.log((ok ? 'ok ' : 'FAIL ') + c.name + (ok ? '' : ' | ist ' + JSON.stringify(got) + ' soll ' + JSON.stringify(c.want)));
 }
+const E = new Function('`$json', '`$', 'return ' + $(ConvertTo-Json $expr));
+const say = (asked, cards) => E({ cards }, () => ({ first: () => ({ json: { user_also_asked: asked } }) }));
+const okE = say(false, 1) === 'Satz.' && say('false', 1) === 'Satz.' && [true, 'true', undefined, null, ''].every((v) => say(v, 1) === null) && say(false, 0) === null;
+console.log((okE ? 'ok ' : 'FAIL ') + 'Werkzeug: fertige Antwort nur bei user_also_asked false');
 // unlesbare Beobachtung und fehlendes Feld output
 const js = $(ConvertTo-Json (Get-FinalReplyJs -StartNode 'S'));
 const bad = new Function('`$input', '`$', js)({ first: () => ({ json: { output: 'Text.', intermediateSteps: [{ action: { tool: 'tool_import_bank_export' }, observation: '' }] } }) }, () => ({ first: () => ({ json: { task: 'x' } }) }))[0].json;
@@ -154,7 +160,7 @@ $out = if (Get-Command node -CommandType Application -ErrorAction SilentlyContin
     $code | & docker run --rm -i --network none $image node -
 }
 $out = @($out)
-Assert-That ($out.Count -eq $table.Count + 1) "alle $($table.Count + 1) Faelle gelaufen (got $($out.Count))"
+Assert-That ($out.Count -eq $table.Count + 2) "alle $($table.Count + 2) Faelle gelaufen (got $($out.Count))"
 foreach ($l in $out) { Assert-That ($l.StartsWith('ok ')) ($l -replace '^(ok|FAIL) ') }
 
 if ($failed -eq 0) { Write-Host "choices_marker_test: alles gruen." -ForegroundColor Green } else { Write-Host "choices_marker_test: $failed Fehler." -ForegroundColor Red }

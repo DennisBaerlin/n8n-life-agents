@@ -15,7 +15,7 @@ function Build-ImportBankExport {
     $idFetch = Get-RequiredWorkflowId (Resolve-CoreServiceAlias 'core:fetch_telegram_file' $CoreServiceMap) 'Build-ImportBankExport'
     # user_message = Auftrag des Agenten, fest gebunden (import_tool_specs.ps1 USER_VALUE_TOOLS): die Prepare nimmt
     # closing_balance nur, wenn er in der aktuellen Nachricht steht
-    $trig = Build-Trigger @('file_id', 'account_name', 'closing_balance', 'transfer_account', 'payment_corrections', 'user_message')
+    $trig = Build-Trigger @('file_id', 'account_name', 'closing_balance', 'transfer_account', 'payment_corrections', 'user_message', 'user_also_asked', 'user_language')
 
     # Datei holen + Tabelle lesen: der geteilte Leser (../bank_export_table.ps1, gleich in tool_get_recurring_suggestions)
     $reader = New-BankExportTableReader -FetchId $idFetch -OnTable 'Setup begin'

@@ -233,6 +233,7 @@ function Build-AgentFinanceAdvisor {
             ,@('unaccept', 'Optional JSON array string of deliberately_accepted keys to report again: [{"metric_key":"..."}]', 'string', '')
             ,@('plan_name', 'Optional new plan display name', 'string', '')
             ,@('context_description', 'Optional description for the published context document; omit for the default', 'string', '')
+            ,$script:AlsoAskedField
         ) ([ordered]@{ domain = $DOMAIN_EXPR }) @(640, 208) -StartNode $START_NODE
 
     $nToolSyncPlan = New-AdvisorToolNode 'tool_sync_plan' (Resolve-CoreServiceAlias 'core:sync_plan' $CoreServiceMap) `

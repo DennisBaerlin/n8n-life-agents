@@ -21,14 +21,16 @@ BEGIN
     RAISE EXCEPTION 'FAIL [juengste ai-Zeile]: %', v; END IF;
   v := agent.fn_replace_memory_reply(v_base || '{"raw":"anderer Text"}');
   IF (v->>'updated')::boolean THEN RAISE EXCEPTION 'FAIL [fremder Text]: %', v; END IF;
-  v := agent.fn_replace_memory_reply(v_base || '{"content":""}');
-  IF (v->>'updated')::boolean THEN RAISE EXCEPTION 'FAIL [leere Nachricht]: %', v; END IF;
   v := agent.fn_replace_memory_reply(v_base - 'content');
   IF (v->>'updated')::boolean THEN RAISE EXCEPTION 'FAIL [content fehlt]: %', v; END IF;
   v := agent.fn_replace_memory_reply(v_base || '{"table":"agent.gibt_es_nicht_chat_memory"}');
   IF (v->>'ok')::boolean IS DISTINCT FROM true OR (v->>'updated')::boolean THEN RAISE EXCEPTION 'FAIL [Tabelle fehlt]: %', v; END IF;
   v := agent.fn_replace_memory_reply(v_base || '{"table":"agent.core_contexts"}');
   IF (v->>'updated')::boolean THEN RAISE EXCEPTION 'FAIL [keine Gedaechtnis-Tabelle]: %', v; END IF;
+  v := agent.fn_replace_memory_reply(v_base || '{"chat_id":"__t_rmr_2","content":""}');
+  IF (v->>'updated')::boolean IS DISTINCT FROM true
+     OR (SELECT message->>'content' FROM agent.t_reply_chat_memory WHERE session_id = '__t_rmr_2') <> '' THEN
+    RAISE EXCEPTION 'FAIL [nur die Karte: leer]: %', v; END IF;
   RAISE NOTICE 'PASS [fn_replace_memory_reply]';
 END $$;
 ROLLBACK;

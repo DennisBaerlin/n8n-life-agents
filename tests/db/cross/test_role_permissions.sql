@@ -675,7 +675,7 @@ BEGIN
     RESET ROLE;
     RAISE EXCEPTION 'FAIL [finance_rw -> core.fn_person_ui_text]: %', SQLERRM;
   END;
-  IF has_function_privilege('finance_ro', 'core.fn_person_ui_text(text, jsonb)', 'EXECUTE') THEN
+  IF has_function_privilege('finance_ro', 'core.fn_person_ui_text(text, jsonb, text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL [finance_ro -> core.fn_person_ui_text]: Lese-Rolle darf das Schreib-Fenster nicht'; END IF;
   RAISE NOTICE 'PASS [finance_rw -> core.fn_person_ui_text (nur _rw)]';
 

@@ -40,6 +40,9 @@
               "name": "unaccept"
             },
             {
+              "name": "user_also_asked"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -213,13 +216,13 @@
             {
               "id": "94e6ff2c-6572-51fb-be8b-599e0b96249a",
               "name": "note",
-              "value": "Not published yet: a card now asks the user whether the change applies. Your reply is empty.",
+              "value": "Not published yet: a card now asks the user whether the change applies. Answer only what else the user asked, otherwise your reply is empty.",
               "type": "string"
             },
             {
               "id": "cc750775-54ca-5c7f-86ae-7c1d3a5ef63e",
               "name": "final_reply",
-              "value": "",
+              "value": "={{ (String($('Start').first().json.user_also_asked) === 'false' && (true)) ? ('') : null }}",
               "type": "string"
             }
           ]

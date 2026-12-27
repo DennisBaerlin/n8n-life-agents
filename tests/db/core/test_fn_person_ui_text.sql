@@ -24,10 +24,13 @@ BEGIN
     RAISE EXCEPTION 'FAIL [Sprache der Person]: %', core.fn_person_ui_text('222', v_parts); END IF;
   IF core.fn_person_ui_text('999', v_parts) IS DISTINCT FROM 'KO Alpha. KO il.' OR core.fn_person_ui_text('test_x', v_parts) IS DISTINCT FROM 'KO Alpha. KO il.' THEN
     RAISE EXCEPTION 'FAIL [unbekannt -> Owner]: %', core.fn_person_ui_text('999', v_parts); END IF;
+  IF core.fn_person_ui_text('222', v_parts, 'EN') IS DISTINCT FROM 'EN Alpha. EN one.' OR core.fn_person_ui_text('222', v_parts, 'none') IS DISTINCT FROM 'DE Alpha. DE eins.'
+     OR core.fn_person_ui_text('222', v_parts, 'fr') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [Sprache der Nachricht, none -> Person, nicht gepflegt -> NULL]: %', core.fn_person_ui_text('222', v_parts, 'EN'); END IF;
   IF core.fn_person_ui_text('222', '[]') IS NOT NULL OR core.fn_person_ui_text('222', NULL) IS NOT NULL OR core.fn_person_ui_text('222', '{}') IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [leer -> NULL]'; END IF;
   SELECT p.prosecdef, has_function_privilege('public', p.oid, 'EXECUTE') INTO v_def, v_pub
-    FROM pg_proc p WHERE p.oid = 'core.fn_person_ui_text(text, jsonb)'::regprocedure;
+    FROM pg_proc p WHERE p.oid = 'core.fn_person_ui_text(text, jsonb, text)'::regprocedure;
   IF NOT v_def OR v_pub THEN RAISE EXCEPTION 'FAIL [haertung]: definer=% public=%', v_def, v_pub; END IF;
   RAISE NOTICE 'PASS [core.fn_person_ui_text]';
 END $$;

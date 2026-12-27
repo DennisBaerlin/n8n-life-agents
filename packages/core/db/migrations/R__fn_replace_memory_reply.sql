@@ -4,8 +4,8 @@
 --   nach oder deuten ein "ja" als Antwort auf eine Frage, die nie ankam. Nur die juengste ai-Zeile des Chats, deren Text
 --   exakt raw ist (keine fremde Zeile bei parallelen Laeufen).
 --   p: { table (Pflicht, agent.<name>_chat_memory), chat_id, raw (Modell-Text), content (gesendet) }
---   Rueckgabe: {ok:true, updated}; Tabelle fehlt oder heisst anders, raw/chat_id leer, content fehlt oder leer = no-op
---   (eine leere Nachricht im Verlauf lehnt die KI-Schnittstelle ab). Idempotent.
+--   Rueckgabe: {ok:true, updated}; Tabelle fehlt oder heisst anders, raw/chat_id leer, content fehlt = no-op.
+--   content leer ist erlaubt (nur die Karte): n8n laesst eine Runde mit leerer Antwort beim Laden selbst weg. Idempotent.
 --   Tests: tests/db/core/test_fn_replace_memory_reply.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_replace_memory_reply(p jsonb)
@@ -14,7 +14,7 @@ DECLARE
     v_n     int;
     v_table text := substring(p->>'table' FROM '^agent\.([a-z_]+_chat_memory)$');
 BEGIN
-    IF v_table IS NULL OR to_regclass(format('agent.%I', v_table)) IS NULL OR COALESCE(p->>'content', '') = ''
+    IF v_table IS NULL OR to_regclass(format('agent.%I', v_table)) IS NULL OR p->>'content' IS NULL
        OR COALESCE(p->>'raw', '') = '' OR COALESCE(p->>'chat_id', '') = '' THEN
         RETURN jsonb_build_object('ok', true, 'updated', false);
     END IF;

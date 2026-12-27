@@ -224,6 +224,7 @@ function Build-AgentCareerAdvisor {
         @(
             ,@('plan_name', 'Optional new plan display name', 'string', '')
             ,@('context_description', 'Optional description for the published context document; omit for the default', 'string', '')
+            ,$script:AlsoAskedField
         ) ([ordered]@{ domain = $DOMAIN_EXPR }) @(640, 208) -StartNode $START_NODE
 
     # tool_set_profile_facts: context_name fest 'career_profile' (der Advisor pflegt nur das Profil, nie einen anderen

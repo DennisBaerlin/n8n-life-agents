@@ -86,8 +86,8 @@ function New-StatementGateChain {
         ,@('error', "={{ $A.reason }}", 'string')
     ) + $NotReadyExtra)
     # Eigener Knoten nach dem Commit: scheitert der Satz, bleibt die Buchung, und das Modell antwortet aus den Feldern.
-    $sayNode = Build-Pg 'Say result' @(($X + 1430), -100) "=SELECT core.fn_person_ui_text((`$1::jsonb)->>'chat_id', (`$1::jsonb)->'report') AS say;" `
-        ([ordered]@{ chat_id = "String(`$('Start').first().json.chat_id || '')"; report = "$A.report || []" }) -ContinueOnError
+    $sayNode = Build-Pg 'Say result' @(($X + 1430), -100) "=SELECT core.fn_person_ui_text((`$1::jsonb)->>'chat_id', (`$1::jsonb)->'report', (`$1::jsonb)->>'lang') AS say;" `
+        ([ordered]@{ chat_id = "String(`$('Start').first().json.chat_id || '')"; report = "$A.report || []"; lang = "String(`$('Start').first().json.user_language || '')" }) -ContinueOnError
     $say = "`$('Say result').first().json.say"
     $retList = @(
         ,@('ok', 'true', 'boolean')
@@ -99,7 +99,9 @@ function New-StatementGateChain {
         # Die fertige Antwort (finance.fn_statement_report, core.fn_person_ui_text). Die Einzelwerte des Rests fehlen hier bewusst: das Modell baut daraus
         # eine zweite Karte aus Text. Die uebrigen Felder tragen Rueckfragen und spaetere Fragen des Nutzers.
         ,@('tell_user', "={{ $say || '' }}", 'string')
-        ,@('final_reply', "={{ ($MoreToSayExpr) ? null : ($say || null) }}", 'string')   # Add-AgentReplyNodes
+        ,@('final_reply', (Get-FinalReplyExpr -TextJs "$say || null" -OnlyIfJs "!($MoreToSayExpr)"), 'string')   # Add-AgentReplyNodes
+        # Anlaesse der einen Rueckfrage ($statementResultRules in agent.finance.ps1, gleiche Reihenfolge)
+        ,@('question_open', "={{ [$A.unknown_mandates, $P.iban_ambiguous, ($A.drift_amount || $P.open_difference) ? $A.difference_candidates : [], $P.plan_suggestions].some(l => (l || []).length > 0) || Number($P.pool_unassigned || 0) > 0 }}", 'boolean')
         ,@('open_difference', "={{ $P.open_difference || 0 }}", 'number')
         ,@('on_the_way', "={{ $P.on_the_way || 0 }}", 'number')
         ,@('transfers', "={{ $A.transfers || [] }}", 'array')

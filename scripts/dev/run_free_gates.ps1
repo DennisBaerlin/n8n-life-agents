@@ -98,7 +98,7 @@ $Gates = [ordered]@{
     backup_8      = @{ Min = 2.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '8' } }   # Min geschaetzt (eine volle Wiederherstellung), nach dem ersten Lauf messen
     backup_10     = @{ Min = 4.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '10' } }   # Min geschaetzt (zwei volle Wiederherstellungen), nach dem ersten Lauf messen
     n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
-    infra        = @{ Min = 0.6; Script = 'scripts\infra_test.ps1' }
+    infra        = @{ Min = 4.6; Script = 'scripts\infra_test.ps1' }   # gemessen 0,6 ohne die Faelle zum Dienst kern; mit ihnen geschaetzt, nach dem ersten Lauf messen
     hitl_gate     = @{ Min = 5.0; Script = 'scripts\dev\hitl_gate_test.ps1' }
     hitl_card     = @{ Min = 5.0; Script = 'scripts\dev\hitl_card_test.ps1' }   # Karten als Bild und ihr Schutz; Min geschaetzt, nach dem ersten Lauf messen
     cron_text_1   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '1/2' } }   # Datums-Paritaet nur hier
@@ -139,7 +139,7 @@ $Gates = [ordered]@{
 # freier Buendel, weil jedes Stueck dann ein Ausschnitt einer Reihenfolge ist, die lokal schon auf einem Substrat laeuft. Ein Stueck
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
-$GroupA = @('infra', 'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
+$GroupA = @('infra', '|', 'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
             'mr_guide', 'mr_monitor', 'mr_career', 'mr_paperless')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime_1', '|', 'runtime_2', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'hitl_card', '|', 'mr_estate',

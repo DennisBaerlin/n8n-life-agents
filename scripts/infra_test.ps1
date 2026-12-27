@@ -21,6 +21,17 @@
 #   vorher Fixture-Seed, Owner-Pairing und abgeschlossenes Onboarding (Initialize-AgentTestState wie mock_route_test).
 #   chat_history {table, messages[]} = Gedaechtnis der Session (body.chat_id) erst leeren, dann diese Unterhaltung hineinlegen
 #   (Set-TestChatHistory wie n8n_test/mock_route_test); leeres messages[] = Fall ohne Vorgeschichte, unabhaengig von der Reihenfolge.
+#   timeout_s = eigene Zeitgrenze statt -Timeout.
+# kern {service, ...} = Faelle zum Weg in den Dienst provisioning/kern (Vermittler agent.sub_dispatch_agent, Zweig 'In kern?'):
+#   service: off = kein Dienst; on = Test-Dienst; late = er startet erst nach dem Auftrag; wrong_secret = er kennt ein anderes Geheimnis als n8n.
+#   packages = Einstellung runtime.kern_packages waehrend des Falls (fehlt = none). ran/not_ran = Knoten, die gelaufen bzw. nicht gelaufen
+#   sein muessen. starts [min, max] = Laeufe von 'Start kern run'. returns = genau diese Felder in der Rueckgabe. text = Textkatalog-
+#   Schluessel ihres output. runs = neue Zeilen in agent.runs. alarm = eine Meldung an den Owner, beim zweiten Durchgang keine weitere.
+#   card: open | restart = Karte ueber den echten Telegram-Eingang (body.text), Ja getippt; restart startet den Dienst davor neu. calls =
+#   Werkzeug-Aufrufe der KI-Attrappe, rows = Tabelle samt WHERE der geschriebenen Zeile (vorher und nachher geleert).
+#   body.package und body.agent der Faelle mit laufendem Dienst sagen, welche Pakete und Agenten er kennt. Er ist ein eigener
+#   Container mit dem Code des ausgelieferten; <projekt>-kern bleibt danach angehalten, weil llm_gateway_test und bot_menu_test dessen
+#   Port selbst belegen.
 #
 # Usage:  .\scripts\infra_test.ps1 [-Id ic01] [-Timeout 30] [-Verbose]
 # Exit-Code = Anzahl Fehler; 1 ohne Lauf, wenn ein Mock fehlt, den ein gewaehlter Fall verlangt (`requires`).
@@ -77,6 +88,180 @@ function Get-FieldValue([object]$RunData, [string]$NodeName, [string]$FieldPath)
     } catch { return $null }
 }
 
+function Send-InfraRequest([string]$Url, [string]$Json, [int]$TimeoutSec) {
+    Invoke-RestMethod -Uri $Url -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } -TimeoutSec $TimeoutSec `
+        -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($Json)) | Out-Null
+}
+
+# --- Faelle mit dem Dienst provisioning/kern (Feld kern) ---
+$KernProject = (Get-TestN8nTarget -Container $conn.Container).Project
+$KernName    = Get-TestStackUnitName -Project $KernProject -Unit 'n8ntest-gwt-kern'
+$kernMode    = ''      # Zustand nach dem letzten Fall mit kern; leer = noch keiner
+$kernShipped = $null   # docker inspect von <projekt>-kern: Abbild, Nutzer, Einstieg, Volume
+function Wait-Until([int]$Sec, [scriptblock]$Probe) {
+    $until = (Get-Date).AddSeconds($Sec)
+    while ($true) {
+        $hit = & $Probe
+        if ($hit) { return $hit }
+        if ((Get-Date) -ge $until) { return $null }
+        Start-Sleep -Milliseconds 1000
+    }
+}
+function Invoke-KernDocker([string]$What, [string[]]$DockerArgs) {
+    $r = Invoke-Native docker $DockerArgs
+    if ($r.Code -ne 0) { throw "$What fehlgeschlagen (Exit $($r.Code)): $(@($r.Output | Select-Object -Last 8) -join ' | ')" }
+    return ($r.Output -join "`n").Trim()
+}
+function Get-KernCaseValue([string]$Name) { @($allCases | Where-Object { $_.kern -and $_.kern.service -ne 'off' } | ForEach-Object { $_.body.$Name } | Sort-Object -Unique) }
+function Set-KernPackages([string]$Value) {
+    $got = Invoke-SqlViaTempFile -Container $conn.Container -Sql "UPDATE core.config SET value = '$Value' WHERE category = 'runtime' AND key = 'kern_packages' RETURNING value;"
+    if ($got -cne $Value) { throw "runtime.kern_packages = $Value nicht gesetzt: $got" }
+}
+# Vor dem ersten Abgleich mit gekoppeltem Owner gibt es den Container nicht, und docker stop scheiterte an ihm.
+function Stop-ShippedKern {
+    if (Invoke-KernDocker 'docker ps' @('ps', '-q', '--filter', "name=^$KernProject-kern$")) {
+        Invoke-KernDocker 'Anhalten des ausgelieferten Dienstes kern' @('stop', '-t', '40', "$KernProject-kern") | Out-Null
+    }
+}
+function Remove-KernService {
+    Invoke-Native docker @('stop', '-t', '40', $KernName) | Out-Null
+    Invoke-Native docker @('rm', '-fv', $KernName) | Out-Null
+}
+# Fuellt kern_code und kern.env auf dem Weg der Auslieferung, dann geht der ausgelieferte Dienst aus: Zwei zugleich laesst die Sperre in
+# der Datenbank nicht zu. Der Owner muss vorher gekoppelt sein (agent_state), sonst schreibt die Installation nichts.
+function Initialize-KernService {
+    $mocks = $script:TestStackMockSwitches
+    foreach ($pkg in Get-KernCaseValue 'package') {
+        Invoke-KernDocker "lifeagents package activate $pkg" @('exec', '-e', "LIFEAGENTS_TELEGRAM_API=$($mocks.LIFEAGENTS_TELEGRAM_API)", $conn.Container, 'lifeagents', 'package', 'activate', $pkg) | Out-Null
+    }
+    foreach ($w in @(@('KERN_MODEL_URL', $mocks.LIFEAGENTS_LLM_UPSTREAM), @('TELEGRAM_API_URL', $mocks.LIFEAGENTS_TELEGRAM_API))) {
+        $line = (Invoke-Native docker @('exec', $conn.Container, 'grep', "^$($w[0])=", '/kern/kern.env')).Output -join '|'
+        if ($line -cne "$($w[0])=$($w[1])") { throw "kern.env zeigt mit $($w[0]) nicht auf die Attrappe (erwartet $($w[1])) - der Dienst riefe die echte Adresse." }
+    }
+    Stop-ShippedKern
+    $script:kernShipped = (Invoke-KernDocker 'docker inspect kern' @('inspect', "$KernProject-kern") | ConvertFrom-Json)[0]
+}
+function Wait-KernHealth {
+    if (Wait-Until 60 { (Invoke-Native docker @('exec', $conn.Container, 'curl', '-fsS', '--max-time', '2', '-o', '/dev/null', 'http://127.0.0.1:8095/health')).Code -eq 0 }) { return }
+    throw "Test-Dienst kern antwortet nicht: $((Invoke-Native docker @('logs', '--tail', '8', $KernName)).Output -join ' | ')"
+}
+function Start-KernService([switch]$WrongSecret) {
+    $c = $kernShipped.Config
+    $volume = [string]($kernShipped.Mounts | Where-Object { $_.Destination -eq '/kern' }).Name
+    $entry = [string]$c.Entrypoint[-1]
+    if ($WrongSecret) {
+        # Erst nach dem Einlesen von kern.env: Die Datei ueberschreibt, was der Container mitbringt.
+        $own = $entry.Replace('exec node ', "export KERN_SECRET=test-fake-kern-secret-not-known-to-n8n`nexec node ")
+        if ($own -ceq $entry) { throw "Einstieg von $KernProject-kern ohne 'exec node' - Geheimnis nicht austauschbar." }
+        $entry = $own
+    }
+    # docker-lokal: Abbild des ausgelieferten Dienstes, der Verbund hat es schon
+    Invoke-KernDocker 'Start des Test-Dienstes kern' (@('run', '-d', '--pull', 'never') + (Get-TestStackUnitCommon $KernProject 'n8ntest-gwt-kern' $RepoRoot) + @(
+        '--user', $c.User, '--init', '--read-only', '--tmpfs', '/tmp:size=16m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '-v', "${volume}:/kern:ro",
+        '-e', 'NODE_OPTIONS=--dns-result-order=ipv4first', '-e', "KERN_AGENTS=$((Get-KernCaseValue 'agent') -join ',')", '-e', 'KERN_CRONS=', '-e', 'KERN_INGRESS=off',
+        '--entrypoint', 'sh', $c.Image, '-c', $entry)) | Out-Null
+    Wait-KernHealth
+}
+function Set-KernService([string]$Mode) {
+    if ($Mode -eq $kernMode -and $Mode -eq 'on') { return }
+    $script:kernMode = 'changing'
+    Remove-KernService
+    if ($Mode -eq 'off') { Stop-ShippedKern }
+    elseif (-not $kernShipped) { Initialize-KernService }
+    if ($Mode -in @('on', 'wrong_secret')) { Start-KernService -WrongSecret:($Mode -eq 'wrong_secret') }
+    $script:kernMode = $Mode
+}
+
+# Test-KernRun: prueft Knoten, Rueckgabe und Lauf-Zeilen eines Vermittler-Laufs -> Fehlertexte, leer = in Ordnung.
+function Test-KernRun($Kern, $Exec, [string[]]$RunIds) {
+    $rd = $Exec.data.resultData.runData
+    $times = { param([string]$Node) if ($rd.PSObject.Properties[$Node]) { @($rd.$Node).Count } else { 0 } }
+    foreach ($n in $Kern.ran) { if (-not (& $times $n)) { "Knoten '$n' lief nicht" } }
+    foreach ($n in $Kern.not_ran) { if (& $times $n) { "Knoten '$n' lief unerwartet" } }
+    if ($Kern.starts) {
+        $n = & $times 'Start kern run'
+        if ($n -lt $Kern.starts[0] -or $n -gt $Kern.starts[1]) { "'Start kern run' lief $n Mal, erwartet $($Kern.starts -join ' bis ')" }
+    }
+    if ($Kern.returns) {
+        # Die Rueckgabe eines Unter-Ablaufs ist die Ausgabe seines zuletzt gelaufenen Knotens.
+        $last = [string]$Exec.data.resultData.lastNodeExecuted
+        $items = @(if ($last) { @($rd.$last)[-1].data.main[0] })
+        $fields = (@($items | ForEach-Object { $_.json.PSObject.Properties.Name }) | Sort-Object) -join ','
+        if ($items.Count -ne 1 -or $fields -cne ((@($Kern.returns) | Sort-Object) -join ',')) { "Rueckgabe aus '$last': $($items.Count) Element(e) mit '$fields', erwartet eines mit '$($Kern.returns -join ',')'" }
+        if ($Kern.text) {
+            $want = Invoke-SqlViaTempFile -Container $conn.Container -Sql "SELECT core.fn_ui_text('$($Kern.text)', agent.fn_person_lang(agent.fn_owner_person_id())->>'lang');"
+            if (-not $items.Count -or [string]$items[0].json.output -cne $want) { "Rueckgabe-Text ist nicht $($Kern.text)" }
+        }
+    }
+    if ($null -ne $Kern.runs) {
+        if ($RunIds.Count -ne $Kern.runs) { "$($RunIds.Count) neue Zeile(n) in agent.runs, erwartet $($Kern.runs)" }
+        elseif ($RunIds.Count -eq 1 -and $RunIds[0] -ne (Get-FieldValue $rd 'Runtime' 'run_id')) { 'Die Zeile in agent.runs traegt nicht die run_id des Vermittlers' }
+    }
+}
+function Get-NewKernRuns([string]$Since) { @(Invoke-SqlViaTempFile -Container $conn.Container -Sql "SELECT run_id FROM agent.runs WHERE started_at >= '$Since';" -AsLines | Where-Object { $_ }) }
+
+# Zaehlt nach dem ersten Durchgang die Meldungen, schickt denselben Auftrag noch einmal und zaehlt wieder.
+function Test-KernAlarm([string]$WfId, [string]$Url, [string]$Json, [int]$Sec, [string]$FirstId, [datetime]$Since) {
+    $alarms = { @(Get-MockTelegramRequests -Container $conn.Container | Where-Object {
+        $_.method -eq 'sendMessage' -and [string]$_.body.chat_id -eq "$PairedOwnerUid" -and ([string]$_.body.text).Contains('kern_unreachable') }).Count }
+    [void](Wait-Until 15 { (& $alarms) -gt 0 })
+    $n = & $alarms
+    if ($n -ne 1) { return "$n Meldung(en) an den Owner nach dem ersten Durchgang, erwartet 1" }
+    Send-InfraRequest $Url $Json ($Sec + 10)
+    $second = Wait-Until 10 { $e = Find-Exec $WfId $Since; if ($e -and $e.id -ne $FirstId -and $e.status -notin @('running', 'new')) { $e } }
+    if (-not $second -or -not (Get-ExecDetail $second.id).data.resultData.runData.PSObject.Properties['Kern alarm']) { return "Zweiter Durchgang erreichte 'Kern alarm' nicht" }
+    Start-Sleep -Seconds 3   # der Versand laeuft ohne Warten
+    $n = & $alarms
+    if ($n -ne 1) { "$n Meldungen an den Owner nach dem zweiten Durchgang, erwartet weiter 1" }
+}
+
+function Get-WaitingExecs([datetime]$Since) {
+    @((Invoke-N8nGet 'executions?status=waiting&limit=100').data | Where-Object { $_ -and ([datetime]$_.startedAt).ToUniversalTime() -ge $Since })
+}
+# Karte des Dienstes ueber den echten Telegram-Eingang: Verteiler -> Vermittler -> Dienst -> Karte -> Tipp -> genau eine Zeile.
+function Test-KernCard($Case) {
+    $db = $conn.Container; $text = [string]$Case.body.text; $answer = "Erledigt $text"
+    $drop = "DELETE FROM $($Case.kern.rows);"
+    [void](Invoke-SqlViaTempFile -Container $db -Sql $drop)
+    Clear-ChatSessionMemory -Container $db -SessionId "$PairedOwnerUid"
+    Clear-MockTelegramRequests -Container $db
+    try {
+        # final gilt fuer den Dienst; der Verteiler antwortet nach dem Werkzeug nur mit seinem Signal (tests/mock_llm/server.js).
+        Set-TestMockLlmScenarios -Container $db -Scenarios @([ordered]@{ match = $text; per_run = $true; final = $answer; calls = $Case.kern.calls })
+        $in = Resolve-OrchestratorIngress -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
+        $before = Get-MaxExecId $in.OrchWfId
+        $dbStart = Invoke-SqlViaTempFile -Container $db -Sql 'SELECT clock_timestamp();'
+        $since = Send-TelegramIngress -IngressUrl $in.Url -Secret $in.Secret -ChatId $PairedOwnerUid -FromUid $PairedOwnerUid -Text $text
+        $card = Wait-Until 60 { Get-MockTelegramRequests -Container $db | Where-Object { $_.method -eq 'sendMessage' -and ($_.body.reply_markup | ConvertTo-Json -Depth 8 -Compress) -match '"hitl:[0-9a-f]{32}:a"' } | Select-Object -First 1 }
+        if (-not $card) { return 'Keine Karte im Telegram-Protokoll' }
+        $runs = @(Get-NewKernRuns $dbStart)
+        $parked = Invoke-SqlViaTempFile -Container $db -Sql "SELECT count(*) FROM agent.runs WHERE started_at >= '$dbStart' AND state = 'waiting';"
+        if ($runs.Count -ne 1 -or $parked -ne '1') { "Bei offener Karte $($runs.Count) neue Zeile(n) in agent.runs, davon $parked wartend, erwartet je 1" }
+        if (@(Get-WaitingExecs $since).Count) { 'Bei offener Karte wartet ein n8n-Lauf' }
+        if ($Case.kern.card -eq 'restart') {
+            Invoke-KernDocker 'Neustart des Test-Dienstes kern' @('restart', '-t', '40', $KernName) | Out-Null
+            Wait-KernHealth
+        }
+        Invoke-HitlResume -Url (Get-HitlResumeUrl -Request $card -Approved $true -BridgeUrl $N8N_URL)
+        # Uebergeht den Lauf des Tipps, der frueher endet. Selbst tippt er hier nicht: Die Karte des Dienstes traegt keine n8n-Lauf-Kennung.
+        $orch = Wait-ExecResolvingGates -WfId $in.OrchWfId -AfterId $before -Approve $true -Container $db -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
+        if ($orch.status -ne 'success') { "Lauf des Verteilers: '$($orch.status)', erwartet success" }
+        $sent = @(Get-MockTelegramRequests -Container $db)
+        $answers = @($sent | Where-Object { $_.method -eq 'sendMessage' -and [string]$_.body.chat_id -eq "$PairedOwnerUid" -and ([string]$_.body.text).Contains($answer) }).Count
+        if ($answers -ne 1) { "Antwort $answers Mal gesendet, erwartet 1" }
+        if (-not @($sent | Where-Object { $_.method -eq 'editMessageText' -and [string]$_.body.message_id -eq [string]$card.result_message_id -and -not $_.body.reply_markup }).Count) { 'Knoepfe der Karte stehen noch' }
+        $left = Invoke-SqlViaTempFile -Container $db -Sql @"
+SELECT (SELECT count(*) FROM $($Case.kern.rows)) || ' ' || (SELECT count(*) FROM agent.hitl_pending) || ' ' ||
+       (SELECT string_agg(state, ',') FROM agent.runs WHERE started_at >= '$dbStart');
+"@
+        if ($left -cne '1 0 done') { "Geschriebene Zeilen, Zeilen in agent.hitl_pending, Stand der Laeufe: '$left', erwartet '1 0 done'" }
+        if (@(Get-WaitingExecs $since).Count) { 'Nach der Antwort wartet noch ein n8n-Lauf' }
+    } finally {
+        Set-TestMockLlmScenarios -Container $db
+        [void](Invoke-SqlViaTempFile -Container $db -Sql $drop)
+    }
+}
+
 Write-Host "Suche Workflows ..."
 $wfList = Get-N8nWorkflows
 $wfMap  = @{}
@@ -95,6 +280,14 @@ $cases    = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $al
 $missing  = @(foreach ($one in $Id) { if ($one -notin @($allCases.id)) { $one } })
 if ($missing.Count) { throw "Testfall nicht gefunden in infra_cases.json: $($missing -join ', ')." }
 if (-not $cases) { throw "Keine Testfaelle in infra_cases.json." }
+# Ein Tippfehler im Feld kern liesse eine Pruefung still aus.
+foreach ($tc in @($allCases | Where-Object { $_.PSObject.Properties['kern'] })) {
+    $odd = @($tc.kern.PSObject.Properties.Name | Where-Object { $_ -cnotin @('service', 'packages', 'ran', 'not_ran', 'starts', 'returns', 'text', 'runs', 'alarm', 'card', 'calls', 'rows') })
+    if ($odd.Count) { throw "$($tc.id): unbekannte Angabe in kern: $($odd -join ', ')" }
+    if ($tc.kern.service -cnotin @('off', 'on', 'late', 'wrong_secret')) { throw "$($tc.id): kern.service '$($tc.kern.service)' unbekannt" }
+    if ($tc.kern.card -and $tc.kern.card -cnotin @('open', 'restart')) { throw "$($tc.id): kern.card '$($tc.kern.card)' unbekannt" }
+    if ($tc.kern.card -and $tc.kern.rows -notmatch ' WHERE .') { throw "$($tc.id): kern.rows ohne WHERE - der Fall leerte die ganze Tabelle" }
+}
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
 # Haengende Harness-Executions (Gate wartet) stoppen, nach dem Lauf und nach einem abgebrochenen Fall.
@@ -154,6 +347,7 @@ if (-not $Id) {
     } catch { $failed++; Write-CaseAbort -ErrorRecord $_ -CaseId 'Zeitgeber' -NoIdParam }
 }
 
+try {
 foreach ($tc in $cases) {
     try {
         Write-Host ""
@@ -187,6 +381,24 @@ foreach ($tc in $cases) {
             Set-TestPackageOnboarding -Container $conn.Container -Sections $null
         }
 
+        $limit = if ($tc.timeout_s) { [int]$tc.timeout_s } else { $Timeout }
+        $kern = $tc.kern
+        if ($kern) {
+            Set-KernService $kern.service
+            Set-KernPackages $(if ($kern.packages) { $kern.packages } else { 'none' })
+            if ($kern.alarm) {
+                [void](Invoke-SqlViaTempFile -Container $conn.Container -Sql "DELETE FROM core.notification_state WHERE source = 'kern';")
+                Clear-MockTelegramRequests -Container $conn.Container
+            }
+            if ($kern.card) {
+                $errors = @(Test-KernCard $tc)
+                if ($errors.Count) { $failed++; foreach ($e in $errors) { Write-Host "    [FAIL] $e" -ForegroundColor Red } }
+                else { $passed++; Write-Host "    [PASS]" -ForegroundColor Green }
+                continue
+            }
+            $dbStart = Invoke-SqlViaTempFile -Container $conn.Container -Sql 'SELECT clock_timestamp();'
+        }
+
         $webhookUrl = "$N8N_URL/webhook/$($tc.harness_path)"
         $tStart     = (Get-Date).ToUniversalTime()
         $payload    = ($tc.body | ConvertTo-Json -Compress)
@@ -204,9 +416,7 @@ foreach ($tc in $cases) {
         try {
             # Harness antwortet (responseMode=lastNode) erst nach Lauf-Ende -> POST blockiert;
             # Timeout ist kein Fehler (Polling unten uebernimmt).
-            Invoke-RestMethod -Uri $webhookUrl -Method Post -Headers @{ $AuthHeader = $TEST_HARNESS_SECRET } `
-                -TimeoutSec ($Timeout + 10) `
-                -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) | Out-Null
+            Send-InfraRequest $webhookUrl $payload $(if ($kern.service -eq 'late') { 4 } else { $limit + 10 })
         } catch {
             if (-not (Test-RestTimeout $_)) {
                 Write-Host "    [FAIL] Webhook-POST fehlgeschlagen: $_" -ForegroundColor Red
@@ -214,19 +424,20 @@ foreach ($tc in $cases) {
                 $failed++; continue
             }
         }
+        if ($kern.service -eq 'late') { Start-KernService; $kernMode = 'on' }
 
         $ex = $null; $start = Get-Date
         while ($true) {
             $cand = Find-Exec $targetWfId $tStart
             if ($cand -and $cand.status -ne 'running' -and $cand.status -ne 'new') { $ex = Get-ExecDetail $cand.id; break }
-            if (((Get-Date) - $start).TotalSeconds -ge $Timeout) {
+            if (((Get-Date) - $start).TotalSeconds -ge $limit) {
                 if ($cand) { Stop-Exec $cand.id; $ex = Get-ExecDetail $cand.id }
                 break
             }
             Start-Sleep -Milliseconds 1000
         }
         if (-not $ex) {
-            Write-Host "    [FAIL] Keine Execution gefunden fuer '$($tc.target_name)' (Timeout $Timeout s)." -ForegroundColor Red
+            Write-Host "    [FAIL] Keine Execution gefunden fuer '$($tc.target_name)' (Timeout $limit s)." -ForegroundColor Red
             $failed++; continue
         }
         Write-Host "    Execution: id=$($ex.id)  status=$($ex.status)"
@@ -264,6 +475,9 @@ foreach ($tc in $cases) {
             if ($distinct -ne [int]$tc.expect_llm_file_blocks) { $errors += "Erwartet $($tc.expect_llm_file_blocks) verschiedene Dateien im Vision-Request, gefunden: $distinct" }
         }
 
+        if ($kern) { $errors += @(Test-KernRun $kern $ex @(Get-NewKernRuns $dbStart)) }
+        if ($kern.alarm -and -not $errors.Count) { $errors += @(Test-KernAlarm $targetWfId $webhookUrl $payload $limit $ex.id $tStart) }
+
         if ($errors.Count -eq 0) {
             $passed++
             Write-Host "    [PASS]" -ForegroundColor Green
@@ -277,6 +491,14 @@ foreach ($tc in $cases) {
         # Ausnahme im Fall = roter Fall, der Lauf geht weiter (Helfer in dev\test_n8n_state.ps1, Abschnitt Fall-Abbruch).
         $failed++
         Write-CaseAbort -ErrorRecord $_ -CaseId $tc.id -Cleanup { Clear-InfraHarnessLeftovers }
+    }
+}
+} finally {
+    # Bliebe der Schalter stehen, riefe jede spaetere Suite auf diesem Verbund einen Dienst, den es nicht mehr gibt.
+    if ($kernMode) {
+        Remove-KernService
+        Invoke-Native docker @('stop', '-t', '40', "$KernProject-kern") | Out-Null   # laeuft noch, wenn die Vorbereitung abbrach
+        Set-KernPackages 'none'
     }
 }
 

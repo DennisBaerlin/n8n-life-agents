@@ -3,7 +3,13 @@
     "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "6"
   },
   "permissions": {
-    "disableBypassPermissionsMode": "disable"
+    "disableBypassPermissionsMode": "disable",
+    "ask": [
+      "mcp__scheduled-tasks__create_scheduled_task",
+      "mcp__claude-code-remote__create_trigger",
+      "mcp__claude-code-remote__send_later",
+      "RemoteTrigger"
+    ]
   },
   "hooks": {
     "PreToolUse": [

@@ -87,6 +87,21 @@ _resolve_owner_chat_id() {
   printf '%s' "$v"
 }
 
+# owner_tg_silent -> true|false fuer disable_notification: ausserhalb des Erinnerungs-Fensters kommt jede ungefragte Meldung ohne Ton
+#   (docs/reference/ui.md Regel 23). Quelle core.fn_in_reminder_window; antwortet die DB nicht (Ausfall, mitten im Rueckweg), zaehlt
+#   die Uhr des Haushalts mit dem Standard-Fenster 10-20, damit ein Ausfall am Tag hoerbar bleibt. Immer rc 0.
+owner_tg_silent() {
+  local in='' tz h
+  if declare -F pg_su_psql >/dev/null; then
+    in="$(pg_su_psql -X -tA -d "${N8N_DB_NAME:-}" -c 'SELECT core.fn_in_reminder_window();' 2>/dev/null </dev/null || true)"
+  fi
+  case "$in" in t) printf false; return 0 ;; f) printf true; return 0 ;; esac
+  tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
+  h="$(TZ="${tz:-Europe/Berlin}" date +%H)"
+  if [ "$((10#$h))" -ge 10 ] && [ "$((10#$h))" -lt 20 ]; then printf false; else printf true; fi
+  return 0
+}
+
 # _ingress_id_map <workflow.json> <key> -> JSON-Objekt {Repo-id: Instanz-id} fuer id + webhookId jedes telegramTrigger.
 _ingress_id_map() {
   local f="$1" key="$2" v

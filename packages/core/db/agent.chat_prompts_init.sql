@@ -15,7 +15,7 @@
 --
 -- Lebenslauf: queued (Stapel batch_id/ord) -> open (gesendet; je Chat hoechstens eine, Partial-UNIQUE) -> answered (Tipp,
 --   answer_key) | superseded (neuer Vorschlag, Textantwort auf eine choice, zurueckgezogener
---   Hinweis). In Pause (queued mit payload.parked_at, immer der ganze Stapel, core.fn_chat_prompt_pause): die Person ist bei
+--   Hinweis). In Pause (queued mit payload.parked_at, immer das ganze Gespraech, core.fn_chat_prompt_pause): die Person ist bei
 --   einem anderen Thema, Gezeigtes bleibt oben stehen, sein Tipp gilt. Senden macht immer der Orchestrator
 --   (core.fn_next_chat_prompt am Lauf-Ende und im Knopf-Arm), den Tipp core.fn_answer_chat_prompt (Prefix q).
 -- card = Karten-SPEZIFIKATION (Zeilen mit Katalog-Key oder Text, Fakten-Platzhalter), gerendert erst beim Senden in der

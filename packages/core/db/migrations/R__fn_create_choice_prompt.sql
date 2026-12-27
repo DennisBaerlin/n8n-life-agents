@@ -7,7 +7,7 @@
 --   Gesetz: 2-3 Optionen, je 1..24 Zeichen nach btrim, keine Dubletten (ohne Gross-/Kleinschreibung), keine Links
 --   (://, www., t.me/, @); sonst {ok:false, code:'invalid_choices'} -> der Relay verwirft den Marker still, nichts geschrieben.
 --   Die Zeile ist sofort open (Art choice, Agent = p.agent). Eine offene choice des Chats wird superseded, eine offene
---   andere Frage macht mit ihrem Stapel Pause (core.fn_chat_prompt_pause): ihr Tipp gilt weiter.
+--   andere Frage macht mit ihrem Gespraech Pause (core.fn_chat_prompt_pause): ihr Tipp gilt weiter.
 --   Eingabe p: {chat_id, agent ('agent.<x>'), options (Array oder JSON-String)}.
 --   Rueckgabe {ok:true, prompt_id, buttons:[[{text, data}]]} | {ok:false, code, reason} mit code invalid_input
 --   (chat_id/agent), invalid_choices, unknown_chat (keine bekannte Person) oder error (jeder Laufzeitfehler). Nie RAISE.

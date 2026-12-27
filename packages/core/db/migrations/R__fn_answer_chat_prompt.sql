@@ -4,8 +4,8 @@
 --   Eingabe p: {data (callback_data q:<id>:<key>), chat_id, chat_type}.
 --   Regeln (vor jedem Write, Toast in der Sprache des Tippenden):
 --     * nur Privatchat (not_private_chat); bei offener Bestaetigungs-Karte im Chat gilt deren Sperre (card_open);
---     * Zeile fehlt -> unknown_prompt; Chat der Zeile <> Chat des Tippenden -> not_yours; Zeile weder open noch geparkt (queued mit
---       payload.parked_at: ihre Nachricht steht noch im Chat) -> outdated;
+--     * Zeile fehlt -> unknown_prompt; Chat der Zeile <> Chat des Tippenden -> not_yours; Zeile weder open noch zurueckgetreten (queued,
+--       in Pause oder schon gezeigt: ihre Nachricht steht noch im Chat) -> outdated;
 --       Schluessel nicht unter den Optionen -> unknown_option (veraltet/unbekannt: edit {keep_text} nimmt die Knoepfe weg);
 --     * Hinweis (Art hint) -> core.fn_advisor_hint_refresh: der Tipp gilt den heutigen Werten; inzwischen geloest -> outdated mit
 --       then:'next' (die naechste wartende Frage ist dran). Geprueft wird der Schluessel gegen die Knoepfe vor dem Auffrischen;
@@ -43,7 +43,8 @@ DECLARE
     v_fn    regprocedure;
     v_res   jsonb;
     v_next  bigint;
-    v_paused boolean;
+    v_paused boolean;     -- ihr Gespraech ruht
+    v_behind boolean;     -- sie steht weiter oben, eine andere ist offen oder dran
 BEGIN
     v_pid  := core.fn_chat_person(v_chat)->>'person_id';
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
@@ -61,6 +62,8 @@ BEGIN
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
 
+    -- dieselbe Sperre wie das Senden am Lauf-Ende (core.fn_next_chat_prompt), vor jeder Zeile
+    PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
     SELECT * INTO v_row FROM agent.chat_prompts WHERE id = v_idtxt::bigint FOR UPDATE;
     IF NOT FOUND THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'unknown_prompt', 'edit', jsonb_build_object('keep_text', true),
@@ -70,7 +73,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'not_yours',
             'toast', core.fn_ui_text('core.toast.prompt_not_yours', v_lang));
     END IF;
-    IF v_row.status <> 'open' AND NOT (v_row.status = 'queued' AND v_row.payload ? 'parked_at') THEN
+    IF v_row.status <> 'open' AND NOT (v_row.status = 'queued' AND (v_row.payload ? 'parked_at' OR v_row.message_id IS NOT NULL)) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'edit', jsonb_build_object('keep_text', true),
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
@@ -80,8 +83,9 @@ BEGIN
     END IF;
     SELECT c.payload INTO v_row.payload FROM agent.chat_prompts c WHERE c.id = v_row.id;
     -- Text und Anmerkung brauchen die Zeile als die eine offene Frage: eine zurueckgestellte tauscht mit der offenen, die tippbar bleibt.
+    v_behind := v_row.status = 'queued';
     v_paused := v_row.payload ? 'parked_at';
-    IF v_key IN ('text', 'note') AND v_paused THEN
+    IF v_key IN ('text', 'note') AND v_behind THEN
         PERFORM core.fn_chat_prompt_pause(c.id) FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'open';
         PERFORM core.fn_chat_prompt_resume(v_row.id);
         UPDATE agent.chat_prompts SET status = 'open', sent_at = clock_timestamp() WHERE id = v_row.id;
@@ -114,11 +118,9 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'answer_fn_missing',
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
-    -- Der Rest des Stapels ist wieder dran, bevor die answer_fn fragt, ob noch eine Karte wartet. Die getippte Zeile selbst zaehlt
-    -- dort nicht mit und bleibt bis zum Erfolg in Pause, damit sie nach einem Fehler tippbar ist.
+    -- Das Gespraech ist wieder dran, bevor die answer_fn fragt, ob noch eine Karte wartet (die getippte Zeile zaehlt sie nicht mit).
     IF v_paused THEN
-        UPDATE agent.chat_prompts SET payload = payload - 'parked_at'
-         WHERE chat_id = v_chat AND batch_id = v_row.batch_id AND id <> v_row.id AND status = 'queued';
+        PERFORM core.fn_chat_prompt_resume(v_row.id);
     END IF;
     BEGIN
         EXECUTE format('SELECT %s($1)', v_fn::regproc) INTO v_res
@@ -137,13 +139,17 @@ BEGIN
     IF (v_res->>'keep_open')::boolean IS NOT TRUE THEN
         UPDATE agent.chat_prompts SET status = 'answered', answer_key = v_key, decided_at = clock_timestamp()
          WHERE id = v_row.id;
+        IF v_key = 'pause' AND v_row.payload->>'role' = 'overview' THEN
+            PERFORM core.fn_chat_prompt_pause(c.id) FROM agent.chat_prompts c
+             WHERE c.batch_id = v_row.batch_id AND c.status = 'queued' ORDER BY c.id LIMIT 1;
+        END IF;
     END IF;
     -- Folgefrage des Tipps (z. B. "Wirklich verwerfen?") oder die naechste Karte eines Stapels, der weiter oben im Chat liegt: sie ist jetzt
     -- dran. Hinter einer fremden offenen Karte bliebe der Tipp ohne sichtbare Antwort.
     IF COALESCE(v_res->>'then', 'next') = 'next' THEN
         SELECT c.id INTO v_next FROM agent.chat_prompts c
          WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.message_id IS NULL
-           AND (c.payload->>'asked_from' = v_row.id::text OR (c.batch_id = v_row.batch_id AND v_paused))
+           AND (c.payload->>'asked_from' = v_row.id::text OR (c.batch_id = v_row.batch_id AND v_behind))
          ORDER BY c.ord, c.id LIMIT 1;
         IF v_next IS NOT NULL THEN
             PERFORM core.fn_chat_prompt_pause(c.id) FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'open';

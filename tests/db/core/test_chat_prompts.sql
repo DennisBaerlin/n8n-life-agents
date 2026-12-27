@@ -708,6 +708,83 @@ BEGIN
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', true,'agent','agent.finance_advisor'));
   IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_card THEN RAISE EXCEPTION 'FAIL [S15 kommt nie wieder]: %', r; END IF;
   RAISE NOTICE 'PASS [S15 nicht nach jeder Antwort]';
+
+  -- eine Frage steht offen, derselbe Berater schlaegt eben etwas Neues vor: das Neue kommt, mit und ohne Begleittext; die alte Frage bleibt tippbar
+  FOR i IN 1..2 LOOP
+    DELETE FROM agent.chat_prompts;
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at, created_at)
+    VALUES ('111','erika','agent.finance_advisor','t_scene_plan','open','{"lines":[{"kind":"text","text":"Hinweis"}]}',
+            '[{"key":"o1","label":"Klar"},{"key":"note","label":"Anders"}]', 7901, v_t0 - interval '1 minute', v_t0 - interval '1 minute') RETURNING id INTO v_card;
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, created_at)
+    VALUES ('111','erika','agent.finance_advisor','t_scene_plan','queued','{"lines":[{"kind":"text","text":"Neues Thema"}]}',
+            '[{"key":"o1","label":"Gilt so"}]', clock_timestamp()) RETURNING id INTO v_wait;
+    r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', i = 1,'agent', CASE WHEN i = 1 THEN 'agent.finance_advisor' ELSE '' END));
+    IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_wait THEN RAISE EXCEPTION 'FAIL [S16.% neue Karte haengt hinter der eigenen]: %', i, r; END IF;
+    PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_wait, 'message_id', 7902));
+    r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:%s', v_card, CASE WHEN i = 1 THEN 'note' ELSE 'o1' END), 'chat_id','111','chat_type','private'));
+    IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [S16.% alte Frage tot]: %', i, r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [S16 neue Karte desselben Beraters]';
+
+  -- mehrere Stapel eines Beraters: beim Themenwechsel macht das ganze Gespraech Pause, auch wenn gerade keine seiner Karten offen ist
+  FOR i IN 1..2 LOOP
+    DELETE FROM agent.chat_prompts;
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at, created_at)
+    VALUES ('111','erika','agent.finance_advisor','t_scene_plan','queued','{"lines":[{"kind":"text","text":"Pruefpunkt"}]}',
+            '[{"key":"o1","label":"Klar"}]', 8001, v_t0 - interval '2 minutes', v_t0 - interval '2 minutes') RETURNING id INTO v_card;
+    IF i = 1 THEN
+      INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at, created_at)
+      VALUES ('111','erika','agent.finance_advisor','t_scene_plan','open','{"lines":[{"kind":"text","text":"Thema"}]}',
+              '[{"key":"o1","label":"Gilt so"}]', 8002, v_t0 - interval '1 minute', v_t0 - interval '1 minute');
+    END IF;
+    r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true,'agent','agent.career_advisor'));
+    IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [S17.% im fremden Thema]: %', i, r; END IF;
+    r := core.fn_queue_package_prompt(jsonb_build_object('kind','t_scene_pkg','chat_id','111','agent','agent.finance',
+           'card', '{"lines":[{"kind":"text","text":"Preis gestiegen"}]}'::jsonb, 'options', '[{"key":"o1","label":"Passt"}]'::jsonb));
+    IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [S17.% sperrt Meldungen]: %', i, r; END IF;
+    v_pkg := (r->>'prompt_id')::bigint;
+    r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', false,'agent',''));
+    IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_pkg THEN RAISE EXCEPTION 'FAIL [S17.% Meldung]: %', i, r; END IF;
+    PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_pkg, 'message_id', 8003));
+    PERFORM core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:o1', v_pkg), 'chat_id','111','chat_type','private'));
+    r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', false,'agent',''));
+    IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [S17.% platzt nach fremdem Tipp herein]: %', i, r; END IF;
+    r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:o1', v_card), 'chat_id','111','chat_type','private'));
+    IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [S17.% Pruefpunkt tot]: %', i, r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [S17 ganzes Gespraech in Pause]';
+
+  -- [Pause] auf der Uebersicht: die uebrigen Punkte halten keine Meldung auf und kommen mit dem Berater wieder
+  FOR i IN 1..2 LOOP
+    DELETE FROM agent.chat_prompts;
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, batch_id, ord, card, options, message_id, sent_at, created_at, payload)
+    VALUES ('111','erika','agent.finance_advisor','t_scene_stack',CASE WHEN i = 1 THEN 'open' ELSE 'queued' END,'00000000-0000-4000-8000-000000000002',0,'{"lines":[{"kind":"text","text":"Uebersicht"}]}',
+            '[{"key":"pause","label":"Pause"}]', 8101, v_t0 - interval '1 minute', v_t0 - interval '1 minute',
+            '{"role":"overview"}'::jsonb || CASE WHEN i = 1 THEN '{}'::jsonb ELSE '{"parked_at":"x"}'::jsonb END) RETURNING id INTO v_card;
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, batch_id, ord, card, options, created_at)
+    VALUES ('111','erika','agent.finance_advisor','t_scene_stack','queued','00000000-0000-4000-8000-000000000002',1,'{"lines":[{"kind":"text","text":"Punkt"}]}',
+            '[{"key":"o1","label":"Klar"}]', v_t0 - interval '1 minute') RETURNING id INTO v_wait;
+    r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:pause', v_card), 'chat_id','111','chat_type','private'));
+    IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'SETUP FAIL [S18]: %', r; END IF;
+    IF core.fn_queue_package_prompt(jsonb_build_object('kind','t_scene_pkg','chat_id','111','agent','agent.finance',
+         'card', '{"lines":[{"kind":"text","text":"Preis gestiegen"}]}'::jsonb, 'options', '[{"key":"o1","label":"Passt"}]'::jsonb))->>'reason' = 'busy' THEN
+      RAISE EXCEPTION 'FAIL [S18.% pausierte Pruefung sperrt Meldungen]', i; END IF;
+    DELETE FROM agent.chat_prompts WHERE kind = 't_scene_pkg';
+    r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', clock_timestamp(),'replied', true,'agent','agent.finance_advisor'));
+    IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_wait THEN RAISE EXCEPTION 'FAIL [S18.% Punkt kommt nicht wieder]: %', i, r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [S18 Pause der Schlusspruefung]';
+
+  -- nie angekommen: nicht unter eine Rueckfrage; ein abgelehntes Wiederholen nimmt der alten Nachricht nicht die Knoepfe (own)
+  DELETE FROM agent.chat_prompts;
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, created_at)
+  VALUES ('111','erika','agent.finance_advisor','t_scene_plan','open','{"lines":[{"kind":"text","text":"Plan-Karte"}]}','[{"key":"o1","label":"Gilt so"}]', v_t0 - interval '1 hour') RETURNING id INTO v_card;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true,'agent','agent.finance_advisor','asked', true));
+  IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [S19 unter der Rueckfrage]: %', r; END IF;
+  UPDATE agent.chat_prompts SET message_id = 8201, sent_at = v_t0 - interval '1 minute' WHERE id = v_card;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','run_started_at', v_t0,'replied', true,'agent','agent.finance_advisor'));
+  IF r->'stale'->0->>'own' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'FAIL [S19 eigene alte Nachricht nicht erkennbar]: %', r; END IF;
+  RAISE NOTICE 'PASS [S19 Rueckfrage und abgelehntes Wiederholen]';
 END $$;
 
 ROLLBACK;

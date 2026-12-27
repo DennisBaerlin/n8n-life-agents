@@ -248,7 +248,7 @@ BEGIN
     UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp()
      WHERE chat_id = p_chat AND agent = p_agent AND kind IN ('topic', 'plan_change') AND status = 'queued';
     -- Ein offener Pruefpunkt tritt zurueck und kommt nach den Themen von selbst wieder: sonst ginge er statt der neuen Karte noch
-    -- einmal hinaus. Ohne parked_at, denn geparkte Zeilen warten auf ein neues Gespraech.
+    -- einmal hinaus. Ohne parked_at: sein Gespraech laeuft gerade.
     UPDATE agent.chat_prompts SET status = 'queued'
      WHERE chat_id = p_chat AND agent = p_agent AND kind = 'finding' AND status = 'open';
 END;
@@ -323,7 +323,7 @@ BEGIN
     IF (v_pay->>'full_review')::boolean THEN
         UPDATE agent.advisor_plans SET full_review = true WHERE id = v_plan AND NOT full_review;
     END IF;
-    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.kind <> 'hint'
+    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.kind <> 'hint' AND c.id <> (v_row->>'id')::bigint
                   AND c.agent = v_row->>'agent' AND NOT c.payload ? 'parked_at') THEN
         RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.accept_done', v_lang), 'then', 'next');
     END IF;

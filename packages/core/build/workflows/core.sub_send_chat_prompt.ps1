@@ -139,8 +139,10 @@ return [{ json: { png } }];
 
     # Alte Nachrichten, deren Knoepfe veraltet sind (die DB nennt sie mit ihrer Karte): ohne Knoepfe neu zeichnen. n8n kennt kein
     # editMessageReplyMarkup, Knoepfe entfernen geht nur mit Text.
-    $ifStale = Build-If 'Stale?' @(1320, 0) "={{ ($B.stale || []).length > 0 }}" 'true' 'equals' 'boolean'
-    $splitStale = [ordered]@{ parameters = [ordered]@{ jsCode = "return ($B.stale || []).map((x) => ({ json: x }));" }
+    # Lehnt Telegram das Wiederholen ab, behaelt die eigene fruehere Nachricht (own) ihre Knoepfe: sonst waere die Frage nirgends tippbar.
+    $staleJs = "($B.stale || []).filter((x) => !x.own || (`$('Record message').isExecuted && !!(`$('Record message').first().json || {}).message_id))"
+    $ifStale = Build-If 'Stale?' @(1320, 0) "={{ $staleJs.length > 0 }}" 'true' 'equals' 'boolean'
+    $splitStale = [ordered]@{ parameters = [ordered]@{ jsCode = "return $staleJs.map((x) => ({ json: x }));" }
                               type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1540, -120); id = (New-Id); name = 'Split stale' }
     $ifStalePhoto = Build-If 'Stale photo?' @(1760, -120) '={{ $json.photo === true }}' 'true' 'equals' 'boolean'
     $clearStaleCap = New-TelegramEditCaptionNode 'Clear stale photo buttons' @(1980, -200) -ChatIdJs "String($B.chat_id)" `

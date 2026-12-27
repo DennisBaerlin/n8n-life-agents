@@ -954,7 +954,7 @@
           "conditions": [
             {
               "id": "eaded73e-2f52-578e-bc54-ccc35db30839",
-              "leftValue": "={{ ($('Build prompt').first().json.stale || []).length > 0 }}",
+              "leftValue": "={{ ($('Build prompt').first().json.stale || []).filter((x) => !x.own || ($('Record message').isExecuted && !!($('Record message').first().json || {}).message_id)).length > 0 }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -977,7 +977,7 @@
     },
     {
       "parameters": {
-        "jsCode": "return ($('Build prompt').first().json.stale || []).map((x) => ({ json: x }));"
+        "jsCode": "return ($('Build prompt').first().json.stale || []).filter((x) => !x.own || ($('Record message').isExecuted && !!($('Record message').first().json || {}).message_id)).map((x) => ({ json: x }));"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

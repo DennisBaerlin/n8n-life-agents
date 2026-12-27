@@ -59,7 +59,7 @@ DECLARE
         'estate.register.sys_backup', 'estate.register.sys_restore', 'estate.register.sys_notes',
         'estate.register.gaps', 'estate.register.gaps_none', 'estate.register.essential',
         'estate.register.fin_gap_insurance', 'estate.register.fin_gap_account', 'estate.register.fin_gap_fields',
-        'estate.register.fin_gap_hint', 'estate.register.insurance_type', 'estate.label.notes',
+        'estate.register.insurance_type', 'estate.label.notes',
         'estate.gap.death_action_open', 'estate.gap.digital_action_open', 'estate.gap.key_account_no_access',
         'estate.gap.person_record_missing', 'estate.gap.funeral_missing']);
     v_hh       TEXT;
@@ -386,8 +386,7 @@ BEGIN
                    WHEN 'claim_deadline_hours' THEN t->>'estate.register.claim_deadline'
                    WHEN 'ownership'            THEN t->>'estate.register.ownership'
                    WHEN 'has_transmortal_poa'  THEN t->>'estate.register.transmortal_poa' END, mf.x), ', ')
-                FROM jsonb_array_elements_text(v_e->'missing_fields') AS mf(x))
-            || ' ' || (t->>'estate.register.fin_gap_hint'));
+                FROM jsonb_array_elements_text(v_e->'missing_fields') AS mf(x)));
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN
         v_blocks := v_blocks || ((t->>'estate.register.gaps') || ':' || E'\n- ' || array_to_string(v_lines, E'\n- '));

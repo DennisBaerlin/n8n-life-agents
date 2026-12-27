@@ -9,13 +9,14 @@
 --          verliert ihre Knoepfe, aber nur im eigenen Gespraech (Eingang agent = Agent der Zeile), nie unter einer Rueckfrage (asked)
 --          und nur nach core.fn_chat_prompt_may_repeat; sonst bleibt sie oben stehen und tippbar.
 --          Ohne agent (Router antwortet selbst, Befehl) bleibt sie offen stehen, nichts wird gesendet.
---          Hat ein anderer Agent geantwortet, macht sie Pause (core.fn_chat_prompt_pause).
+--          Hat ein anderer Agent geantwortet, macht ihr ganzes Gespraech Pause (core.fn_chat_prompt_pause), ebenso jedes andere, dessen
+--          Karten nur noch warten.
 --        Eine offene resend-Zeile, deren Senden nie bestaetigt wurde (sent_at NULL), wird erneut geliefert, nach der Antwort eines
 --        anderen Agenten macht auch sie Pause; eine supersede-Zeile ohne bestaetigtes Senden, die mehr als 10 Minuten vor
 --        run_started_at angelegt wurde -> bei einer Paket-Art (core.prompt_kinds.package <> core) erneut geliefert (die Meldung
 --        ging sonst verloren), bei einer Core-Art (choice) superseded (ihre Knoepfe hat niemand gesehen, die Schlange laeuft weiter).
---        Eine offene Karte macht auch Pause fuer eine Karte des Agenten, um den es gerade geht, und nach
---        core.fn_advisor_hot_since fuer eine Paket-Meldung.
+--        Eine offene Karte tritt auch zurueck fuer eine Karte, die dieser Lauf angelegt hat (auch vom selben Agenten, statt der
+--        Wiederholung), fuer eine des Agenten, um den es gerade geht, und nach core.fn_advisor_hot_since fuer eine Paket-Meldung.
 --     3. Keine offene Zeile -> die erste faellige Zeile (core.fn_chat_prompt_due) des juengsten Stapels wird open und gesendet: ein
 --        neuer Vorschlag mitten in einem Stapel (Anmerkung zu einem Prüfpunkt) kommt zuerst, danach geht der alte Stapel weiter.
 --        Innerhalb eines Stapels ueberholt keine Karte eine fruehere. Ein Stapel, dessen Uebersicht mit pause beantwortet wurde, wartet,
@@ -29,7 +30,8 @@
 --     ohne Bild erneut geliefert; ihr Foto meldet sie nicht als veraltet (das markiert der Knopf-Ausgang), keine wartende Zeile.
 --   stale_message_ids = Nachrichten, deren Knoepfe der Orchestrator entfernen soll: die fruehere Nachricht der eben gesendeten Zeile und alle
 --   Zeilen des Chats, die seit run_started_at superseded wurden und eine message_id tragen; stale = dieselben Nachrichten als
---   [{message_id, card, photo, caption}] (Karte ohne Knoepfe, Form wie core.fn_render_prompt; bei einem Foto (payload.photo) die
+--   [{message_id, card, photo, caption, own?}] (own = die eigene fruehere Nachricht; sie verliert ihre Knoepfe erst, wenn Telegram die neue
+--   angenommen hat; Karte ohne Knoepfe, Form wie core.fn_render_prompt; bei einem Foto (payload.photo) die
 --   gerenderte Bildunterschrift) zum Neuzeichnen bzw. Unterschrift-Ersetzen.
 --   Eingabe p: {chat_id (Pflicht), run_started_at (timestamptz; fehlt -> jetzt), replied (bool), agent (optional: der Agent,
 --   der den Lauf beantwortet hat), asked (bool: die Antwort endet
@@ -39,10 +41,12 @@
 --   {ok:false, reason} bei ungueltiger chat_id. Nie RAISE.
 --   Nach dem Senden: core.fn_chat_prompt_sent({prompt_id, message_id, photo}) (Familie dieser Datei).
 --   Familie:
---     core.fn_chat_prompt_pause(id): die Person ist bei etwas anderem. Der ganze Stapel tritt zurueck (Zeile und wartende Zeilen
---       derselben batch_id: queued, payload.parked_at): Gezeigtes bleibt im Chat stehen und tippbar (core.fn_answer_chat_prompt), nichts
---       davon zieht Antworten an sich (core.fn_advisor_pins) oder haelt Meldungen auf (core.fn_queue_package_prompt).
---     core.fn_chat_prompt_resume(id): der ganze Stapel ist wieder dran (gesendet oder angetippt).
+--     core.fn_chat_prompt_talk(id) -> ids: das Gespraech, zu dem die Zeile gehoert: alle lebenden Berater-Karten (Core-Arten mit on_reply
+--       resend) desselben Agenten im Chat, gleich aus welchem Stapel; bei einer Meldung oder Antwort-Knoepfen nur sie selbst.
+--     core.fn_chat_prompt_pause(id): die Person ist bei etwas anderem. Das ganze Gespraech tritt zurueck (queued, payload.parked_at):
+--       Gezeigtes bleibt im Chat stehen und tippbar (core.fn_answer_chat_prompt), nichts davon zieht Antworten an sich
+--       (core.fn_advisor_pins) oder haelt Meldungen auf (core.fn_queue_package_prompt).
+--     core.fn_chat_prompt_resume(id): das ganze Gespraech ist wieder dran (gesendet oder angetippt).
 --     core.fn_chat_prompt_may_repeat(row) -> boolean: eine schon gezeigte Frage kommt einmal noch einmal (payload.reshown, setzt
 --       core.fn_chat_prompt_sent), danach erst wieder nach advisor.resume_first_days, dem Mass der Erinnerung an einen liegenden Plan.
 --       [Weiter] dieser Erinnerung hebt das auf (core.fn_handle_plan_cb).
@@ -54,15 +58,28 @@
 --   VOLATILE, INVOKER (Host-Cred), search_path gepinnt.
 --   Tests: tests/db/core/test_chat_prompts.sql
 -- ============================================================
+CREATE OR REPLACE FUNCTION core.fn_chat_prompt_talk(p_id bigint)
+RETURNS SETOF bigint
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT o.id FROM agent.chat_prompts o WHERE o.id = p_id AND o.status IN ('open', 'queued')
+    UNION
+    SELECT c.id FROM agent.chat_prompts o
+      JOIN core.prompt_kinds ko ON ko.kind = o.kind AND ko.package = 'core' AND ko.on_reply = 'resend'
+      JOIN agent.chat_prompts c ON c.chat_id = o.chat_id AND c.agent = o.agent AND c.status IN ('open', 'queued')
+      JOIN core.prompt_kinds kc ON kc.kind = c.kind AND kc.package = 'core' AND kc.on_reply = 'resend'
+     WHERE o.id = p_id;
+$$;
+REVOKE ALL ON FUNCTION core.fn_chat_prompt_talk(bigint) FROM public;
+
 CREATE OR REPLACE FUNCTION core.fn_chat_prompt_pause(p_id bigint)
 RETURNS void
 LANGUAGE sql VOLATILE
 SET search_path = pg_catalog, pg_temp
 AS $$
     UPDATE agent.chat_prompts c SET status = 'queued', payload = c.payload || jsonb_build_object('parked_at', clock_timestamp())
-      FROM agent.chat_prompts o
-     WHERE o.id = p_id AND c.chat_id = o.chat_id
-       AND ((c.id = o.id AND c.status IN ('open', 'queued')) OR (c.batch_id = o.batch_id AND c.status = 'queued'));
+     WHERE c.id IN (SELECT core.fn_chat_prompt_talk(p_id));
 $$;
 REVOKE ALL ON FUNCTION core.fn_chat_prompt_pause(bigint) FROM public;
 
@@ -72,8 +89,7 @@ LANGUAGE sql VOLATILE
 SET search_path = pg_catalog, pg_temp
 AS $$
     UPDATE agent.chat_prompts c SET payload = c.payload - 'parked_at'
-      FROM agent.chat_prompts o
-     WHERE o.id = p_id AND c.chat_id = o.chat_id AND c.batch_id = o.batch_id AND c.payload ? 'parked_at';
+     WHERE c.id IN (SELECT core.fn_chat_prompt_talk(p_id)) AND c.payload ? 'parked_at';
 $$;
 REVOKE ALL ON FUNCTION core.fn_chat_prompt_resume(bigint) FROM public;
 
@@ -151,6 +167,16 @@ BEGIN
          WHERE c.chat_id = v_chat AND c.status = 'queued' AND (c.kind = 'choice' OR c.sent_at < v_since)
            AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.on_reply = 'supersede');
     END IF;
+    -- Wer antwortet, bestimmt, wessen Karten dran sind: jedes andere Berater-Gespraech macht Pause, auch wenn keine seiner Karten offen ist.
+    -- Was dieser Lauf angelegt hat, kommt trotzdem (core.fn_chat_prompt_due).
+    IF v_reply AND v_agent IS NOT NULL THEN
+        PERFORM core.fn_chat_prompt_pause(x.id) FROM (
+            SELECT max(c.id) AS id FROM agent.chat_prompts c JOIN core.prompt_kinds k ON k.kind = c.kind
+             WHERE c.chat_id = v_chat AND c.agent <> v_agent AND k.package = 'core' AND k.on_reply = 'resend'
+               AND ((c.status = 'open' AND COALESCE(c.sent_at, '-infinity') < v_since)
+                    OR (c.status = 'queued' AND NOT c.payload ? 'parked_at' AND c.created_at < v_since))
+             GROUP BY c.agent) x;
+    END IF;
     SELECT * INTO v_open FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open' FOR UPDATE;
     IF FOUND AND v_text THEN
         v_id := v_open.id;
@@ -159,18 +185,17 @@ BEGIN
         IF v_reply AND v_open.sent_at IS NOT NULL AND v_open.sent_at < v_since THEN
             IF v_supersede THEN
                 UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE id = v_open.id;
-            ELSIF v_agent IS NULL THEN
-                NULL;
-            ELSIF v_open.agent <> v_agent THEN
-                PERFORM core.fn_chat_prompt_pause(v_open.id);
-            ELSIF NOT v_asked AND core.fn_chat_prompt_may_repeat(v_open) THEN
+            ELSIF v_agent IS NOT NULL AND NOT v_asked AND core.fn_chat_prompt_may_repeat(v_open)
+                  AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts n JOIN core.prompt_kinds k ON k.kind = n.kind AND k.package = 'core'
+                                   WHERE n.chat_id = v_chat AND n.status = 'queued' AND n.message_id IS NULL AND n.created_at >= v_since) THEN
                 v_id := v_open.id;
                 v_resend := true;
             END IF;
-        ELSIF v_open.sent_at IS NULL AND NOT v_supersede AND v_reply AND v_open.agent IS DISTINCT FROM v_agent THEN
+        ELSIF v_open.sent_at IS NULL AND NOT v_supersede AND v_reply AND v_agent IS NULL THEN
             PERFORM core.fn_chat_prompt_pause(v_open.id);
         ELSIF v_open.sent_at IS NULL AND NOT v_supersede THEN
-            v_id := v_open.id;   -- geoeffnet, aber das Senden ist nie bestaetigt worden
+            -- geoeffnet, aber das Senden ist nie bestaetigt worden
+            v_id := CASE WHEN NOT v_asked OR v_open.created_at >= v_since THEN v_open.id END;
         ELSIF v_open.sent_at IS NULL AND v_open.created_at < v_since - interval '10 minutes' THEN
             -- supersede-Art, deren Senden nie ankam: ohne diesen Zweig bliebe sie fuer immer offen und hielte die Schlange an.
             -- 10 Minuten Abstand: ein haengender Telegram-Send (bis ~5 Min) eines noch laufenden Laufs gilt nicht als verloren.
@@ -202,7 +227,8 @@ BEGIN
            AND EXISTS (SELECT 1 FROM agent.chat_prompts q JOIN core.prompt_kinds k ON k.kind = q.kind
                         WHERE q.chat_id = v_chat AND q.status = 'queued' AND core.fn_chat_prompt_due(q, v_agent, v_reply, v_asked, v_since)
                           AND CASE WHEN k.package <> 'core' THEN c.sent_at <= core.fn_advisor_hot_since()
-                                   ELSE q.agent <> c.agent AND (q.agent = v_agent OR q.created_at >= v_since) END);
+                                   ELSE q.batch_id <> c.batch_id AND ((q.agent <> c.agent AND q.agent = v_agent)
+                                                                      OR (q.message_id IS NULL AND q.created_at >= v_since)) END);
     END IF;
 
     IF v_id IS NULL AND NOT v_text AND NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE chat_id = v_chat AND status = 'open') THEN
@@ -244,9 +270,10 @@ BEGIN
     -- Foto verliert sie ueber seine Bildunterschrift (Relay editMessageCaption).
     SELECT COALESCE(jsonb_agg(DISTINCT s.m), '[]'::jsonb),
            COALESCE(jsonb_agg(jsonb_build_object('message_id', s.m, 'card', s.r->'card',
-                                                 'photo', s.photo, 'caption', s.r->'picture'->>'caption') ORDER BY s.m), '[]'::jsonb)
+                                                 'photo', s.photo, 'caption', s.r->'picture'->>'caption')
+                              || CASE WHEN s.own THEN '{"own": true}'::jsonb ELSE '{}'::jsonb END ORDER BY s.m), '[]'::jsonb)
       INTO v_stale, v_staleo FROM (
-        SELECT u.m, CASE WHEN u.id = v_id THEN v_old ELSE core.fn_render_prompt(u.id) END AS r,
+        SELECT u.m, COALESCE(u.id = v_id, false) AS own, CASE WHEN u.id = v_id THEN v_old ELSE core.fn_render_prompt(u.id) END AS r,
                COALESCE((SELECT c2.payload->>'photo' = 'true' FROM agent.chat_prompts c2 WHERE c2.id = u.id), false) AS photo FROM (
             SELECT DISTINCT ON (c.message_id) c.message_id AS m, c.id FROM agent.chat_prompts c
              WHERE c.chat_id = v_chat AND c.status = 'superseded' AND c.decided_at >= v_since AND c.message_id IS NOT NULL

@@ -80,6 +80,6 @@ export default defineWriteTool({
     };
   },
   result: (r) => ({
-    account_id: r.account_id, label: r.label, expense_kind: r.expense_kind || '', everyday_per_month: r.everyday_per_month ?? '', everyday_source: r.everyday_source || '',
+    account_id: r.account_id, label: r.label, expense_kind: r.expense_kind || '', everyday_per_month: String(r.everyday_per_month ?? ''), everyday_source: r.everyday_source || '',
   }),
 });

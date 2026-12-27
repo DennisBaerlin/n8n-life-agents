@@ -71,7 +71,7 @@ interface Case { title: string; tool: string; input: () => JsonObject; who?: num
 const CASES: Case[] = [
   { title: 'Stammdaten, Puffer und Alltagsgeld je Woche', tool: 'set_account', who: PARTNER,
     input: () => ({ account_name: 'Haushaltskonto', new_name: 'Hauskonto', bank: 'Lindenbank', account_number: 'K-4711', owner_person: 'ich', notes: 'Notiz', ownership: 'joint_or', has_transmortal_poa: 'yes', min_balance: '1.200,50', everyday_amount: '70', everyday_unit: 'week', emoji: '🐷' }),
-    saved: { name: 'Hauskonto', bank: 'Lindenbank', number: 'K-4711', owner: 'kern_lena', notes: 'Notiz', ownership: 'joint_or', poa: true, min_balance: 1200.5, emoji: '🐷' }, tells: () => ({ label: '🐷 Hauskonto', expense_kind: '', everyday_source: 'account' }) },
+    saved: { name: 'Hauskonto', bank: 'Lindenbank', number: 'K-4711', owner: 'kern_lena', notes: 'Notiz', ownership: 'joint_or', poa: true, min_balance: 1200.5, emoji: '🐷' }, tells: () => ({ label: '🐷 Hauskonto', expense_kind: '', everyday_per_month: '304.38', everyday_source: 'account' }) },
   { title: 'zurück auf die Vorgaben', tool: 'set_account', input: () => ({ account_name: 'Hauskonto', remove_account_number: 'true', min_balance_default: 'yes', everyday_default: '1', emoji_default: 'on' }),
     saved: { name: 'Hauskonto', number: null, min_balance: null, everyday: null, emoji: null } },
   { title: 'Puffer und Alltagsgeld 0, Nein zur Vollmacht', tool: 'set_account', input: () => ({ account_name: 'Hauskonto', min_balance: '0', everyday_amount: '0', has_transmortal_poa: 'false' }), saved: { min_balance: 0, everyday: 0, poa: false } },

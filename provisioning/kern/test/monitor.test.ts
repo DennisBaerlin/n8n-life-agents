@@ -117,7 +117,7 @@ for (const { name, input, probe, stored, result, full } of CREATES) test(`Anlege
   const parked = await b.sameCard(CREATE, { ...input, ...PKG }, await b.context(OWNER, probe ? { model } : {}), given);
   assert.deepEqual(asked.map((r) => [r.usageName, r.model]), probe ? [['agent.tool_create_monitor_trigger', acquirer]] : []);
   const want = await b.shipped(CREATE, { ...input, ...PKG }, OWNER, given)('Build Approval Summary', 'summary') as JsonObject;
-  assert.equal(parked.request.summary.repeat_key || '', want.repeat_key || '', 'Wiederhol-Sperre');
+  assert.equal(parked.request.summary.repeat_key, want.repeat_key, 'Wiederhol-Sperre');
   if (full !== undefined) assert.equal(parked.request.summary.lines.some((l) => l.value === 'core.note.monitor_full_text'), full);
   // Ohne chat_id prüfte die fn beim Schreiben nicht, ob der Absender das darf.
   assert.deepEqual([parked.request.tier, 'proposal_reason' in parked.request.params, parked.request.params.chat_id, await trigger(input.label as string)], ['owner_info', false, String(OWNER), undefined]);

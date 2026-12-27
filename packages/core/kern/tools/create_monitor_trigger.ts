@@ -106,7 +106,7 @@ export default defineWriteTool({
     return {
       title: reason ? 'core.hitl.create_monitor_proposal' : 'core.hitl.create_monitor_trigger', card_kind: 'create', lines,
       // Den Grund formuliert das Modell bei jedem Aufruf neu; ohne feste Felder griffe die Sperre nach „Abbrechen“ nicht.
-      ...(reason ? { repeat_key: [p.label, p.domain, p.trigger_type, p.check_interval, p.action_note, p.warn_days_before, p.first_check, p.trigger_type === 'date' ? p.due_date : ''].join('|') } : {}),
+      repeat_key: reason ? [p.label, p.domain, p.trigger_type, p.check_interval, p.action_note, p.warn_days_before, p.first_check, p.trigger_type === 'date' ? p.due_date : ''].join('|') : '',
     };
   },
   result: (r) => ({ trigger_id: r.trigger_id, status: r.status, next_check_at: r.next_check_at, check_interval: r.check_interval, armed_count: r.armed_count,

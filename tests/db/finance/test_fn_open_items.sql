@@ -158,6 +158,12 @@ BEGIN
   r := pg_temp.item('__oi_p__', 'bank_todo:' || v_n);
   IF r->'text'->>'value' IS DISTINCT FROM 'finance.open.bank_todo_rhythm' OR r->'text'->'params'->'rhythm'->>'value' IS DISTINCT FROM 'finance.bank_todo.rhythm_month' THEN RAISE EXCEPTION 'FAIL [5 Rhythmus]: %', r; END IF;
   IF pg_temp.item('__oi_o__', 'bank_todo:' || v_n)->>'name' NOT LIKE 'Suedbank (%)' THEN RAISE EXCEPTION 'FAIL [5 fremd]: %', pg_temp.item('__oi_o__', 'bank_todo:' || v_n); END IF;
+  -- beenden: ohne Rhythmus, sonst laese sich der Satz, als solle man monatlich beenden
+  UPDATE finance.bank_todos SET event = 'stop', event_at = now() WHERE id = v_n;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_rp;
+  IF pg_temp.item('__oi_p__', 'bank_todo:' || v_n)->'text'->>'value' IS DISTINCT FROM 'finance.open.bank_todo_one' THEN RAISE EXCEPTION 'FAIL [5 beenden]: %', pg_temp.item('__oi_p__', 'bank_todo:' || v_n); END IF;
+  UPDATE finance.recurring_payments SET status = 'active' WHERE id = v_rp;
+  UPDATE finance.bank_todos SET event = 'setup' WHERE id = v_n;
   UPDATE finance.accounts SET owner_person_id = '__oi_o__' WHERE id = v_acc2;
   IF pg_temp.item('__oi_o__', 'bank_todo:' || v_n)->>'name' IS DISTINCT FROM 'Suedbank' THEN RAISE EXCEPTION 'FAIL [5 eigen]: %', pg_temp.item('__oi_o__', 'bank_todo:' || v_n); END IF;
   UPDATE finance.accounts SET owner_person_id = '__oi_p__' WHERE id = v_acc2;

@@ -149,7 +149,7 @@ BEGIN
             v_it := jsonb_build_object('key', 'bank_todo:' || (g->>'first_id'), 'state', 'warn', 'icon', 'list', 'emoji', '🏦',
                 'name', CASE WHEN g->>'bank' IS NULL THEN core.fn_ui_tpl('finance.open.bank_name', v_bank)
                              ELSE to_jsonb((v_bank->>'bank') || (v_bank->>'holder')) END,
-                'text', CASE WHEN v_n = 1 AND jsonb_typeof(g->'items'->0->'line'->1) = 'object' THEN core.fn_ui_tpl('finance.open.bank_todo_rhythm',
+                'text', CASE WHEN v_n = 1 AND g->'items'->0->>'event' <> 'stop' AND jsonb_typeof(g->'items'->0->'line'->1) = 'object' THEN core.fn_ui_tpl('finance.open.bank_todo_rhythm',
                                       jsonb_build_object('what', g->'items'->0->'line'->0, 'rhythm', g->'items'->0->'line'->1))
                              WHEN v_n = 1 THEN core.fn_ui_tpl('finance.open.bank_todo_one', jsonb_build_object('what', g->'items'->0->'line'->0))
                              ELSE core.fn_ui_tpl('finance.open.bank_todo', jsonb_build_object('n', v_n)) END,

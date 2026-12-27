@@ -113,6 +113,11 @@ function numbers(t: Trace, ids: [number, number], ref: number): void {
   t.tables['demo.zz_marks'] = [{ zz_note_id: ref }];
   t.returned.push({ zz_note_id: ref });
 }
+const code = (): string => randomUUID().replaceAll('-', '');
+function invited(t: Trace, stored = code(), linked = stored): void {
+  t.tables['agent.pairing_state'] = [{ id: 1, challenge: stored }];
+  t.returned.push({ deep_link: `https://t.me/muster_bot?start=${linked}` });
+}
 const RESULT = 'model/1/messages/2/content/0/content';
 const SCHEMA = 'model/0/tools/tool_note_self/input_schema';
 const schema = (t: Trace, change: (s: any) => void): void => { edit(t, 'model/0/tools', (v) => { change(v.find((x: any) => x.name === 'tool_note_self').input_schema); return v; }); };
@@ -125,6 +130,8 @@ const alarm = (t: Trace, code: string): void => { said(t, `\u26A0\uFE0F Titel\n\
 const refused = (t: Trace, change: JsonObject): void => { edit(t, 'returned/0', ({ ok: _, ...rest }) => ({ ...rest, ...change })); };
 // Eingebaut in die zweite Spur (r) oder in beide; want = Orte, die dann rot sind; leer = erlaubt.
 const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: string[]][] = [
+  ['Code der Einladung', (r, l) => { invited(l); invited(r); }, []],
+  ['Link mit einem anderen Code als dem gespeicherten', (r, l) => { invited(l); invited(r, code(), code()); }, ['tables/agent.pairing_state/0/challenge', 'returned/3/deep_link']],
   ['falsche Zeile der Text-Karte', (r) => { edit(r, 'telegram/7/body/text', (v) => v.replace('Firma: Beispiel', 'Firma: Muster')); }, ['telegram/7/body/text']],
   ['falsche Zeile der Bild-Karte', (r) => { edit(r, 'pictures/0/data/sections/0/fields/1/value', () => 'Muster GmbH'); }, ['pictures/0/data/sections/0/fields/1/value']],
   ['fehlender Parameter', (r) => { edit(r, 'model/3/messages/1/content/1/input/employer', () => undefined); }, ['model/3/messages/1/content/1/input/employer']],

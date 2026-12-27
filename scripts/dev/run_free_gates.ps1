@@ -111,9 +111,9 @@ $Gates = [ordered]@{
     twin_career_6 = @{ Min = 2.6; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '6/6' } }
     # Uebrige Bereiche: Min geschaetzt, nach dem ersten Lauf messen.
     twin_paperless_1 = @{ Min = 1.6; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'paperless'; Shard = '1/1' } }
-    twin_core_1 = @{ Min = 4.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '1/3' } }
-    twin_core_2 = @{ Min = 4.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '2/3' } }
-    twin_core_3 = @{ Min = 4.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '3/3' } }
+    twin_core_1 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '1/3' } }
+    twin_core_2 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '2/3' } }
+    twin_core_3 = @{ Min = 4.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '3/3' } }
     twin_estate_1 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '1/4' } }
     twin_estate_2 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '2/4' } }
     twin_estate_3 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '3/4' } }

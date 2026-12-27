@@ -4,7 +4,8 @@
     "agents": {
       "guide_cases": "guide",
       "monitor_cases": "monitor",
-      "monitor_e2e_cases": "monitor"
+      "monitor_e2e_cases": "monitor",
+      "services_e2e_cases": "guide"
     },
     "calibrate": [
       "gt01",
@@ -37,29 +38,6 @@
     "notes": "Echter Chat des Owners, weil die Frage nach der Sprache der neuen Person folgt."
   },
   {
-    "id": "gt02",
-    "name": "Einladung, Ja auf der Karte",
-    "agent": "guide",
-    "task": "Schick Lisa bitte eine Einladung für den Bot.",
-    "expected_tool": "tool_invite_household_member",
-    "outcome": "approved",
-    "scenarios": [
-      {
-        "match": "Schick Lisa bitte eine Einladung",
-        "calls": [
-          {
-            "tool": "tool_invite_household_member",
-            "args": {
-              "person_name": "Lisa"
-            }
-          }
-        ],
-        "final": "Die Einladung ist da."
-      }
-    ],
-    "notes": "Der Code ist auf jeder Seite ein anderer, alles andere muss gleich sein."
-  },
-  {
     "id": "gt03",
     "name": "Einladung, Karte läuft ab",
     "agent": "guide",
@@ -80,7 +58,9 @@
         "final": "Die Karte ist abgelaufen, es gibt keine Einladung."
       }
     ],
-    "notes": "Eine abgelaufene Karte erstellt keinen Code."
+    "verify_sql": "SELECT count(*) FROM agent.pairing_state WHERE person_id = 'lisa' AND consumed_at IS NULL;",
+    "expect": 0,
+    "notes": "Eine abgelaufene Karte erstellt keinen Code. Das Ja prüft se03."
   },
   {
     "id": "gt04",

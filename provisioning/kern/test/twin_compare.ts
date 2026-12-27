@@ -155,9 +155,9 @@ const aligned = (t: Trace): Record<(typeof PARTS)[number], Json> => ({
 });
 
 // ---- Kennungen ----------------------------------------------------------------------------------------------------
-// Kennung eines Laufs und Karte in einem Knopf. Andere 32 Hex-Zeichen sind Prüfsummen über Inhalt und bleiben stehen.
-const ID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|(?<=\b[a-z_]+:)[0-9a-f]{32}\b/g;
-const ID_FIELD = /\/(?:token|messageId|message_id|callback_query_id)$|^tables\/(?:core\.llm_usage\/\d+|agent\.hitl_cards\/\d+\/messages\/\d+)\/id$/;
+// Kennung eines Laufs, Karte in einem Knopf und Code einer Einladung. Andere 32 Hex-Zeichen sind Prüfsummen über Inhalt und bleiben stehen.
+const ID = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|(?<=\b[a-z_]+:|\?start=)[0-9a-f]{32}\b/g;
+const ID_FIELD = /\/(?:token|messageId|message_id|callback_query_id)$|^tables\/(?:core\.llm_usage\/\d+|agent\.hitl_cards\/\d+\/messages\/\d+)\/id$|^tables\/agent\.pairing_state\/\d+\/challenge$/;
 
 // Fortlaufende Nummern der Datenbank: Der Probelauf vor der Karte verbraucht im Kern eine. An ihre Stelle tritt der Platz der Zeile in ihrer
 // Tabelle, auch in jedem Verweis: job_match_id zeigt auf die eine Tabelle, die job_matches heißt. Gibt es sie nicht genau einmal oder die Zeile

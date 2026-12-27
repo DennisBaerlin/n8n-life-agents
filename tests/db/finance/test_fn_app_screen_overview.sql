@@ -1,5 +1,5 @@
 -- tests/db/finance/test_fn_app_screen_overview.sql
--- finance.fn_app_screen_overview(p jsonb) — Mini-App-Bildschirm „Vermögen" (docs/package-contract.md §3.12, View-Modell v1).
+-- finance.fn_app_screen_overview(p jsonb) — Mini-App-Bildschirm „Übersicht" (docs/package-contract.md §3.12, View-Modell v1).
 --   1) Owner + Partner (Allow-List) sehen den Haushalt OHNE Kinder (Uebersicht R3): Hero = Netto, Note Besitz/Schulden,
 --      Abschnitte Schnell verfuegbar (Anteils-Balken) / Schulden (Kredit positiv, ohne Summe -> Bildschirm Kredite) /
 --      Vermoegen der Kinder (je Kind Netto, Details je Anlageart = Summe); KEINE Konten-Liste (Heimat: Tab Konten);

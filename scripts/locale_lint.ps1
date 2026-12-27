@@ -473,6 +473,18 @@ Check 'Mini-App-Texte: kein verwaister *.app.*-Key' {
         if ($k -match '^[a-z0-9_]+\.app\.' -and $k -notmatch '^[a-z0-9_]+\.app\.screen\.') { "Datei packages/$($k.Split('.')[0])/locales/*.json: '$k' wird nirgends genutzt -- in allen Sprachen entfernen" }
     }
 }
+# Knoepfe der App tragen ein Symbol aus der Seite; ein Pfeil im Text ist die alte Link-Form (docs/reference/ui.md Regel 24)
+Check 'Mini-App-Knoepfe: kein Link-Pfeil im Text, jeder Knopf ueber detailButton' {
+    foreach ($f in Get-ChildItem (Join-Path $RepoRoot 'packages') -Recurse -File -Filter '*.json' | Where-Object { $_.Directory.Name -eq 'locales' }) {
+        $j = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom) | ConvertFrom-Json
+        foreach ($p in $j.PSObject.Properties) {
+            if ($p.Name -match '^[a-z0-9_]+\.app\.' -and [string]$p.Value -match '^\s*‹|›\s*$') { "$($f.Name) '$($p.Name)': Pfeil am Knopf-Text entfernen, das Symbol setzt die Seite" }
+        }
+    }
+    $page = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages\core\build\app\index.html'), $Utf8NoBom)
+    $n = [regex]::Matches($page, "el\('(?:button|a)',\s*(?:line \? )?'ask").Count
+    if ($n -ne 1) { "packages/core/build/app/index.html: $n Stellen bauen einen Knopf der Klasse ask, erlaubt ist nur detailButton (Knopf rechts mit Symbol)" }
+}
 if ($unused.Count) {
     Write-Host "  [WARN] $($unused.Count) Key(s) ohne Literal-Verwendung (pruefen, ob noch gebraucht):" -ForegroundColor DarkYellow
     if ($Verbose) { $unused | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray } }

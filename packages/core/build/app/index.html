@@ -214,7 +214,22 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
 .kv-k { color: var(--hint); min-width: 0; overflow-wrap: anywhere; }
 .kv-v { text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; max-width: 60%; overflow-wrap: anywhere; }
 .kv[hidden] { display: none; }
-.ask { display: block; min-height: 44px; margin-top: 2px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--active); cursor: pointer; text-align: left; }
+/* Knopf einer aufgeklappten Zeile: immer rechts, mit Symbol. Neben einem Text steht das Symbol ueber dem Namen, unter einem
+   Betrag oder als letzte Zeile daneben (.ask-line; Trefferflaeche ueber ::after >= 44 px). */
+.kv-act { align-items: center; }
+.kv-end { justify-content: flex-end; }
+.kv-r { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; max-width: 60%; }
+.kv-r .kv-v { max-width: none; }
+.ask {
+  position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  width: min-content; min-width: 60px; max-width: 96px; min-height: 44px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: 12px; line-height: 1.25; color: var(--active); cursor: pointer; text-align: center;
+}
+.ask .ic { width: 22px; height: 22px; }
+.ask-line { flex-direction: row; gap: 6px; width: auto; max-width: 100%; min-height: 32px; margin-top: 4px; font-size: 13px; text-align: right; }
+.ask-line .ic { width: 18px; height: 18px; }
+.ask-line::after { content: ""; position: absolute; inset: -6px 0; }
+.ask:active { opacity: .6; }
 
 .pill {
   position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 4px;
@@ -315,6 +330,8 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
     info: ['M12 3.5a8.5 8.5 0 1 0 0.01 0z', 'M12 11v5.5', 'M12 7.8v.1'],
     up: ['M12 19V5', 'M6 11l6-6 6 6'],
     down: ['M12 5v14', 'M6 13l6 6 6-6'],
+    chat: ['M4 5h16v11H10l-4 4v-4H4z'],
+    list: ['M9 6.5h11', 'M9 12h11', 'M9 17.5h11', 'M4.5 6.5v.1', 'M4.5 12v.1', 'M4.5 17.5v.1'],
     chev: ['M9.5 6l6 6-6 6']
   };
   const app = document.getElementById('app');
@@ -709,12 +726,18 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
   // Sprungziel (target) hat Vorrang. Beim Umschalten kurz kein aria-live, sonst liest der Screenreader alles vor.
   // Zeile „Das kannst du tun“: legt die Nachricht ins Eingabefeld des Bot-Chats, abschicken bleibt beim Nutzer. Seit Bot API 7.0
   // schliesst openTelegramLink die App nicht mehr, darum selbst schliessen; kurz warten, sonst geht der Link verloren.
-  // label (optional, Feld ask_label): eigener Link-Text einer Zeile ohne „Das kannst du tun“, sonst „Im Chat fragen“.
-  function askButton(ask, R, label) {
+  // label (optional, Feld ask_label): eigener Name einer Zeile ohne „Das kannst du tun“, sonst „Im Chat fragen“.
+  function detailButton(symbol, text, line) {
+    const b = el('button', line ? 'ask ask-line' : 'ask');
+    b.type = 'button';
+    b.appendChild(icon(symbol));
+    b.appendChild(el('span', null, text));
+    return b;
+  }
+  function askButton(ask, R, label, line) {
     if (!botName || !TG || typeof TG.openTelegramLink !== 'function' || !R.has('core.app.ask_chat')) return null;
     if (typeof TG.isVersionAtLeast === 'function' && !TG.isVersionAtLeast('6.1')) return null;
-    const b = el('button', 'ask', label ? txt(R, label) : R.t('core.app.ask_chat'));
-    b.type = 'button';
+    const b = detailButton('chat', label ? txt(R, label) : R.t('core.app.ask_chat'), line);
     b.addEventListener('click', () => {
       TG.openTelegramLink('https://t.me/' + botName + '?text=' + encodeURIComponent(txt(R, ask).slice(0, 1000)));
       setTimeout(() => { try { TG.close(); } catch (e) { /* Client schon zu */ } }, 400);
@@ -746,8 +769,15 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
         const label = el('span', 'kv-k', da ? null : (d.kind === 'info' ? INFO + ' ' : '') + txt(R, d.label));
         if (da) label.appendChild(accUnit(da, R));
         kv.appendChild(label);
-        if (d.ask && (d.kind === 'todo' || d.ask_label)) { const a = askButton(d.ask, R, d.ask_label); if (a) label.appendChild(a); }
-        if (!R.isEmpty(d.value)) kv.appendChild(el('span', 'kv-v', txt(R, d.value)));
+        const val = R.isEmpty(d.value) ? null : el('span', 'kv-v', txt(R, d.value));
+        const ask = d.ask && (d.kind === 'todo' || d.ask_label) ? askButton(d.ask, R, d.ask_label, !!val) : null;
+        if (val && ask) {
+          const side = el('span', 'kv-r');
+          side.appendChild(val);
+          side.appendChild(ask);
+          kv.appendChild(side);
+        } else if (val) kv.appendChild(val);
+        else if (ask) { kv.classList.add('kv-act'); kv.appendChild(ask); }
         list.appendChild(kv);
         // d.more (optional): Erklaerung einer einzelnen Zeile, erst nach Tipp auf ihr Info-Zeichen
         if (d.more) {
@@ -759,18 +789,18 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
           list.appendChild(more);
         }
       });
-      // item.calendar (optional): Link als letzte Zeile der Liste; das Raster ersetzt die Liste in derselben Karte
+      // item.calendar (optional): Knopf als letzte Zeile der Liste; das Raster ersetzt die Liste in derselben Karte
       if (calData) {
         cal = calendar(calData, R);
         cal.hidden = true;
-        const li2 = el('li', 'kv');
-        const go2 = el('button', 'ask', txt(R, calData.open));
-        go2.type = 'button';
+        const li2 = el('li', 'kv kv-end');
+        const go2 = detailButton('calendar', txt(R, calData.open), true);
         li2.appendChild(go2);
         list.appendChild(li2);
-        const back2 = el('button', 'ask', txt(R, calData.back));
-        back2.type = 'button';
-        cal.appendChild(back2);
+        const back2 = detailButton('list', txt(R, calData.back), true);
+        const end2 = el('div', 'kv kv-end');
+        end2.appendChild(back2);
+        cal.appendChild(end2);
         go2.addEventListener('click', () => { list.hidden = true; cal.hidden = false; back2.focus(); });
         back2.addEventListener('click', () => { cal.hidden = true; list.hidden = false; go2.focus(); });
       }

@@ -108,6 +108,8 @@ BEGIN
   -- die uebrigen drei Punkte so lassen; nach dem letzten -> zweiter Durchgang (ein Punkt hat Themen geaendert)
   FOR v_n IN 1..3 LOOP
     r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',false));
+    -- vor dem letzten Tipp ging es kurz um etwas anderes: der Punkt steht oben, sein Tipp fuehrt trotzdem weiter
+    IF v_n = 3 THEN PERFORM core.fn_chat_prompt_pause((r->>'prompt_id')::bigint); END IF;
     r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:keep', r->>'prompt_id'), 'chat_id','111','chat_type','private'));
   END LOOP;
   IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'continue' OR r->'continue'->>'as' <> 'task'

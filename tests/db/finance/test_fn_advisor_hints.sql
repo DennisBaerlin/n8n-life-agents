@@ -337,6 +337,8 @@ BEGIN
         IS DISTINCT FROM core.fn_fmt_money((v_h->'params'->>'amount')::numeric, 'EUR', 'de') THEN
     RAISE EXCEPTION 'FAIL [7e Text mit heutigen Werten]: %', r; END IF;
   PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7003, 'photo', false));
+  -- dieselbe Frage kommt nur einmal von selbst wieder (test_chat_prompts S15); hier zaehlt nur, was sie dann zeigt
+  UPDATE agent.chat_prompts SET payload = payload - 'reshown' WHERE id = v_id;
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
   IF (r->>'send')::boolean IS NOT TRUE OR r ? 'picture' THEN RAISE EXCEPTION 'FAIL [7e bleibt Text]: %', r; END IF;
   PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 7004, 'photo', false));

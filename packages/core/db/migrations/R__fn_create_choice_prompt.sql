@@ -7,8 +7,7 @@
 --   Gesetz: 2-3 Optionen, je 1..24 Zeichen nach btrim, keine Dubletten (ohne Gross-/Kleinschreibung), keine Links
 --   (://, www., t.me/, @); sonst {ok:false, code:'invalid_choices'} -> der Relay verwirft den Marker still, nichts geschrieben.
 --   Die Zeile ist sofort open (Art choice, Agent = p.agent). Eine offene choice des Chats wird superseded, eine offene
---   andere Frage tritt zurueck: schon gesendet geparkt (payload.parked_at: ihr Tipp gilt weiter, sie kommt nach core.fn_next_chat_prompt
---   wieder), sonst einfach queued.
+--   andere Frage macht mit ihrem Stapel Pause (core.fn_chat_prompt_pause): ihr Tipp gilt weiter.
 --   Eingabe p: {chat_id, agent ('agent.<x>'), options (Array oder JSON-String)}.
 --   Rueckgabe {ok:true, prompt_id, buttons:[[{text, data}]]} | {ok:false, code, reason} mit code invalid_input
 --   (chat_id/agent), invalid_choices, unknown_chat (keine bekannte Person) oder error (jeder Laufzeitfehler). Nie RAISE.
@@ -53,9 +52,7 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
     UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp()
      WHERE chat_id = v_chat AND status = 'open' AND kind = 'choice';
-    UPDATE agent.chat_prompts SET status = 'queued',
-           payload = payload || CASE WHEN message_id IS NOT NULL THEN jsonb_build_object('parked_at', clock_timestamp()) ELSE '{}'::jsonb END
-     WHERE chat_id = v_chat AND status = 'open';
+    PERFORM core.fn_chat_prompt_pause(c.id) FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'open';
     INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, options, payload)
     VALUES (v_chat, v_pid, v_agent, 'choice', 'open',
             (SELECT jsonb_agg(jsonb_build_object('key', 'o' || i, 'label', t) ORDER BY i)

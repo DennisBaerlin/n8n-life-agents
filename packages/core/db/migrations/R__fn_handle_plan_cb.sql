@@ -287,6 +287,10 @@ BEGIN
     IF v_resume AND v_row->>'state' <> 'draft' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'stale', 'toast', core.fn_ui_text('core.toast.plan_not_current', v_lang));
     END IF;
+    -- wer den Plan ausdruecklich oeffnet, will die offene Frage sehen, auch wenn sie schon zweimal kam (core.fn_chat_prompt_may_repeat)
+    UPDATE agent.chat_prompts c SET payload = c.payload - 'reshown'
+      FROM core.advisors a
+     WHERE a.domain = v_row->>'domain' AND c.agent = a.advisor_agent AND c.chat_id = v_chat AND c.status IN ('open', 'queued');
     RETURN jsonb_build_object('ok', true, 'route', 'plan', 'verb', 'start', 'domain', v_row->>'domain');
 END;
 $$;

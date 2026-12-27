@@ -19,7 +19,7 @@ These rules shape every message you write as an advisor. Your own instructions b
 
 `open_prompt` in the conversation context names the card or question that is waiting for the user's tap (kind, label, id). While it is set, the user's message is the answer to it or a change request:
 - a change ("lieber 4 Monate", "ohne den Satz zum Depot") → make the change and propose again (a new proposal replaces the waiting card), no question back;
-- a question about something else → answer it in at most two sentences and write nothing about the card; the system shows the waiting card again below your answer.
+- a question about something else → answer it in at most two sentences and write nothing about the card; it stays in the chat with its buttons, and the system decides when to show it again.
 
 ## Plan conversation
 

@@ -43,6 +43,7 @@ DECLARE
     v_fn    regprocedure;
     v_res   jsonb;
     v_next  bigint;
+    v_paused boolean;
 BEGIN
     v_pid  := core.fn_chat_person(v_chat)->>'person_id';
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
@@ -79,10 +80,11 @@ BEGIN
     END IF;
     SELECT c.payload INTO v_row.payload FROM agent.chat_prompts c WHERE c.id = v_row.id;
     -- Text und Anmerkung brauchen die Zeile als die eine offene Frage: eine zurueckgestellte tauscht mit der offenen, die tippbar bleibt.
-    IF v_key IN ('text', 'note') AND v_row.payload ? 'parked_at' THEN
-        UPDATE agent.chat_prompts SET status = 'queued', payload = payload || jsonb_build_object('parked_at', clock_timestamp())
-         WHERE chat_id = v_chat AND status = 'open' AND id <> v_row.id;
-        UPDATE agent.chat_prompts SET status = 'open', sent_at = clock_timestamp(), payload = payload - 'parked_at' WHERE id = v_row.id;
+    v_paused := v_row.payload ? 'parked_at';
+    IF v_key IN ('text', 'note') AND v_paused THEN
+        PERFORM core.fn_chat_prompt_pause(c.id) FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'open';
+        PERFORM core.fn_chat_prompt_resume(v_row.id);
+        UPDATE agent.chat_prompts SET status = 'open', sent_at = clock_timestamp() WHERE id = v_row.id;
     END IF;
     -- Reservierter Knopf text („Als Text zeigen“ am Foto einer Frage mit Bild): einmal je Zeile; die Frage bleibt offen und kommt als
     -- Text neu (Orchestrator then:'text' -> core.sub_send_chat_prompt text_only). Die Zeile core.prompt.show_text_done ersetzt die
@@ -112,13 +114,21 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'answer_fn_missing',
             'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
     END IF;
+    -- Der Rest des Stapels ist wieder dran, bevor die answer_fn fragt, ob noch eine Karte wartet. Die getippte Zeile selbst zaehlt
+    -- dort nicht mit und bleibt bis zum Erfolg in Pause, damit sie nach einem Fehler tippbar ist.
+    IF v_paused THEN
+        UPDATE agent.chat_prompts SET payload = payload - 'parked_at'
+         WHERE chat_id = v_chat AND batch_id = v_row.batch_id AND id <> v_row.id AND status = 'queued';
+    END IF;
     BEGIN
         EXECUTE format('SELECT %s($1)', v_fn::regproc) INTO v_res
           USING jsonb_build_object('prompt', to_jsonb(v_row), 'key', v_key, 'chat_id', v_chat, 'lang', v_lang);
     EXCEPTION WHEN OTHERS THEN
-        RETURN jsonb_build_object('ok', false, 'reason', 'save_failed',
-            'toast', core.fn_ui_text('core.toast.prompt_save_failed', v_lang));
+        v_res := NULL;
     END;
+    IF v_paused AND ((v_res->>'ok')::boolean IS NOT TRUE OR (v_res->>'keep_open')::boolean) THEN
+        PERFORM core.fn_chat_prompt_pause(v_row.id);
+    END IF;
     IF (v_res->>'ok')::boolean IS NOT TRUE THEN
         RETURN jsonb_build_object('ok', false, 'reason', COALESCE(v_res->>'reason', 'save_failed'),
             'toast', COALESCE(v_res->>'toast', core.fn_ui_text('core.toast.prompt_save_failed', v_lang)))
@@ -133,11 +143,10 @@ BEGIN
     IF COALESCE(v_res->>'then', 'next') = 'next' THEN
         SELECT c.id INTO v_next FROM agent.chat_prompts c
          WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.message_id IS NULL
-           AND (c.payload->>'asked_from' = v_row.id::text OR (c.batch_id = v_row.batch_id AND v_row.payload ? 'parked_at'))
+           AND (c.payload->>'asked_from' = v_row.id::text OR (c.batch_id = v_row.batch_id AND v_paused))
          ORDER BY c.ord, c.id LIMIT 1;
         IF v_next IS NOT NULL THEN
-            UPDATE agent.chat_prompts SET status = 'queued', payload = payload || jsonb_build_object('parked_at', clock_timestamp())
-             WHERE chat_id = v_chat AND status = 'open';
+            PERFORM core.fn_chat_prompt_pause(c.id) FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.status = 'open';
             UPDATE agent.chat_prompts SET status = 'open' WHERE id = v_next;
         END IF;
     END IF;

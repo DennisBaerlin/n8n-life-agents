@@ -185,6 +185,16 @@ BEGIN
     IF (r->>'ok')::boolean IS NOT TRUE OR r->>'route' <> 'plan' OR r->>'verb' <> 'start' OR r->>'domain' <> 'finance' THEN
       RAISE EXCEPTION 'FAIL [resume % -> start]: %', v_t, r; END IF;
   END LOOP;
+  -- wer [Weiter] tippt, bekommt die offene Frage wieder zu sehen, auch wenn sie schon einmal wiederkam; fremde Karten nicht
+  INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, message_id, sent_at, payload) VALUES
+    ('111','erika','agent.finance_advisor','topic','queued', 71, clock_timestamp(), '{"reshown":true,"parked_at":"x"}'),
+    ('111','erika','agent.career_advisor','topic','queued', 72, clock_timestamp(), '{"reshown":true,"parked_at":"x"}');
+  PERFORM core.fn_handle_plan_cb('{"data":"plan:resume:finance","chat_id":"111","chat_type":"private"}');
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.career_advisor'));
+  IF (r->>'send')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [resume fremde Karte]: %', r; END IF;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true,'agent','agent.finance_advisor'));
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM (SELECT id FROM agent.chat_prompts WHERE message_id = 71) THEN RAISE EXCEPTION 'FAIL [resume zeigt die Frage nicht]: %', r; END IF;
+  DELETE FROM agent.chat_prompts WHERE message_id IN (71, 72);
   -- offene Karte -> Toast statt Start
   INSERT INTO agent.hitl_pending (chat_id, execution_id, expires_at) VALUES (111, 'cb-res', now() + interval '5 minutes');
   r := core.fn_handle_plan_cb('{"data":"plan:resume:finance","chat_id":"111","chat_type":"private"}');

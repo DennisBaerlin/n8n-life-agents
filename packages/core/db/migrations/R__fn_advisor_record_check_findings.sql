@@ -315,7 +315,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'unknown_option');
     END IF;
 
-    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.plan_id = v_plan AND c.kind = 'finding' AND c.status = 'queued'
+    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.plan_id = v_plan AND c.kind = 'finding' AND c.status = 'queued' AND c.id <> v_id
                   AND (c.payload->>'pass')::int = v_pass) THEN
         RETURN v_out || jsonb_build_object('then', 'next');
     END IF;

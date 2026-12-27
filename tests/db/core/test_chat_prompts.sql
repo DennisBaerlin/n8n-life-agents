@@ -470,7 +470,8 @@ DECLARE
 BEGIN
   DELETE FROM agent.chat_prompts;
   INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply)
-  VALUES ('t_scene_plan', 'core.fn_prompt_answer_choice', 'core', 'resend'), ('t_scene_pkg', 'core.fn_prompt_answer_choice', 'finance', 'supersede');
+  VALUES ('t_scene_plan', 'core.fn_prompt_answer_choice', 'core', 'resend'), ('t_scene_pkg', 'core.fn_prompt_answer_choice', 'finance', 'supersede'),
+         ('t_scene_hour', 'core.fn_prompt_answer_choice', 'finance', 'supersede');
   INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options, message_id, sent_at)
   VALUES ('111','erika','agent.finance_advisor','t_scene_plan','open','{"lines":[{"kind":"text","text":"Plan-Karte"}]}',
           '[{"key":"o1","label":"Gilt so"}]', 7001, v_t0 - interval '20 minutes') RETURNING id INTO v_card;
@@ -900,6 +901,20 @@ BEGIN
   r := core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","options":[],"payload":{"subject":"c"}}');
   IF (r->>'ok')::boolean IS NOT TRUE OR NOT (SELECT payload ? 'parked_at' FROM agent.chat_prompts WHERE id = v_card) THEN
     RAISE EXCEPTION 'FAIL [S25 Chat bleibt fuer immer gesperrt]: %', r; END IF;
+  -- nur ein stuendlicher Lauf ohne eigene Meldung dazwischen: er raeumt die Liste auf, der naechste Lauf kann seine Frage stellen
+  DELETE FROM agent.chat_prompts;
+  r := core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","options":[],"in_run":true}');
+  v_card := (r->>'prompt_id')::bigint;
+  UPDATE agent.chat_prompts SET created_at = now() - interval '1 day' WHERE id = v_card;
+  PERFORM core.fn_queue_package_prompt('{"kind":"t_scene_hour","chat_id":"111","agent":"agent.finance","options":[],"drop_lost":true}');
+  IF NOT (SELECT payload ? 'parked_at' AND status = 'queued' FROM agent.chat_prompts WHERE id = v_card) THEN RAISE EXCEPTION 'FAIL [S25 niemand raeumt auf]'; END IF;
+  r := core.fn_queue_package_prompt('{"kind":"t_scene_pkg","chat_id":"111","agent":"agent.finance","options":[],"resume":true}');
+  IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_card THEN RAISE EXCEPTION 'FAIL [S25 geparkte Zeile nicht nachgeholt]: %', r; END IF;
+  -- der Plan-Knopf der Karte Plan-Luecken bleibt beim Rendern stehen, ein unbekannter Weg nicht
+  UPDATE agent.chat_prompts SET card = '{"lines":[{"kind":"text","text":"x"}],"extra_buttons":[{"label_key":"core.list.show_text","data":"plan:t_scene"},{"label_key":"core.list.show_text","data":"plan:t_scene:x"}]}' WHERE id = v_card;
+  r := core.fn_render_prompt(v_card);
+  IF (SELECT array_agg(b->>'data') FROM jsonb_array_elements(r->'buttons') w, jsonb_array_elements(w) b) IS DISTINCT FROM ARRAY['plan:t_scene'] THEN
+    RAISE EXCEPTION 'FAIL [S25 Plan-Knopf]: %', r->'buttons'; END IF;
   RAISE NOTICE 'PASS [S24-S25 Meldung nur ueber ihren Zeitplan]';
 END $$;
 

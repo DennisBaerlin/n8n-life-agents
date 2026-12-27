@@ -42,7 +42,7 @@ BEGIN
     PERFORM pg_temp.eq('R9 festgelegt', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, (v_low - 'suggestion') || '{"everyday_source":"account","everyday_per_month":-900}', v_day),
         'Girokonto is up to date. It will probably get tight from 2026-12-20 (counting the 900.00 EUR of everyday spending a month the user set; just writing a new amount changes it), down to 170.00 EUR.');
     PERFORM pg_temp.eq('R9 fehlt', finance.fn_statement_report('Girokonto', 'EUR', '2026-12-11', 0, (v_low - 'suggestion') || '{"everyday_known":false,"everyday_source":"collecting","everyday_per_month":0}', v_day),
-        'Girokonto is up to date. It will probably get tight from 2026-12-20 (everyday spending is not counted yet), down to 170.00 EUR.');
+        'Girokonto is up to date. It will probably get tight from 2026-12-20 (everyday spending is not counted yet; the user can add it by just writing the amount), down to 170.00 EUR.');
     RAISE NOTICE 'PASS [R1-R9 Antwort nach dem Buchen]';
 END $$;
 ROLLBACK;

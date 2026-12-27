@@ -4,9 +4,10 @@
 --   Hinweis der Klasse urgent. Ein veralteter Auszug zaehlt nicht. Je Lauf hoechstens eine Meldung, das frueheste Datum zuerst.
 --   Merker core.notification_state Quelle 'finance:account_short', je Konto beide Keys (account_coverage:<id>, savings_funding:<id>): einmal
 --   je Lage und Konto, nach der Entwarnung wieder. Jeder Lauf verlaengert ihn um finance.account_short_quiet_days; ist die Erinnerung laenger abgeschaltet,
---   verfaellt er, sonst schwiege er zu einer neuen Lage und mit ihm der Plan-Waechter (told_keys). Dieselbe Lage schon gesagt (Antwort
---   an den Owner nach dem Kontoauszug, finance.fn_apply_bank_statement; Plan-Waechter 'advisor:finance') oder mit „spaeter“
---   zurueckgestellt ('advisor_hint') -> still.
+--   verfaellt er, sonst schwiege er zu einer neuen Lage und mit ihm der Plan-Waechter (told_keys). Still nur, wenn der eigene Merker
+--   steht (auch aus der Antwort an den Owner nach dem Kontoauszug, finance.fn_apply_bank_statement) oder „spaeter“ zu genau diesem
+--   Hinweis gesagt wurde ('advisor_hint'). Den Merker des Plan-Waechters liest sie bewusst nicht: seine fruehe, milde Meldung darf die
+--   dringende nicht unterdruecken (Richtung wie Alertmanager-Inhibition), umgekehrt schweigt er ueber told_keys.
 --   Abgeschaltet (core.fn_reminder_allowed remind_account_short) oder Owner ohne Chat -> nichts. Chat beschaeftigt -> kein Merker, der
 --   naechste Lauf versucht es wieder; eine nie bestaetigte Meldung wird mit den heutigen Zahlen neu gebaut oder entfaellt. Budget Slot
 --   account_short deadline: weder Tagesgrenze noch Pause halten sie auf.
@@ -36,7 +37,8 @@ AS $$
                 jsonb_build_object('label_key', 'finance.account_short.btn_what', 'data', format('plan:ask:finance:%s:%s', c.topic, c.acc)),
                 jsonb_build_object('label_key', 'core.reminders.btn_off', 'data', 'cron_off:remind_account_short'))),
         'options', CASE WHEN c.topic = 'account_short'
-                        THEN jsonb_build_array(jsonb_build_object('key', 'everyday', 'label_key', 'finance.account_short.btn_everyday')) ELSE '[]'::jsonb END,
+                        THEN jsonb_build_array(jsonb_build_object('key', 'everyday', 'label_key', 'finance.account_short.btn_everyday'
+                            || CASE WHEN c.cap->'params'->'everyday'->>'value' = 'finance.account_short.everyday_missing' THEN '_add' ELSE '' END)) ELSE '[]'::jsonb END,
         'payload', jsonb_build_object('subject', p_hint->>'key', 'account_id', c.acc, 'label', 'account short ' || c.acc))
       FROM (SELECT p_hint->'picture'->'caption' AS cap, split_part(p_hint->>'key', ':', 2)::int AS acc,
                    CASE p_hint->>'kind' WHEN 'savings_funding' THEN 'savings_funding' ELSE 'account_short' END AS topic) c;
@@ -76,9 +78,6 @@ BEGIN
        FROM unnest(v_told) AS a(acc) CROSS JOIN (VALUES ('account_coverage'), ('savings_funding')) AS x(kind);
     PERFORM finance.fn_account_short_told(a.acc) FROM unnest(v_told) AS a(acc)
       WHERE v_hits @> jsonb_build_array(jsonb_build_object('acc', a.acc));
-    -- den alten Merker des Plan-Waechters loeste sonst nur dieser, und der kann abgeschaltet sein
-    PERFORM core.fn_notify_resolve('advisor:finance', 'account_coverage:' || a.id) FROM finance.accounts a
-      WHERE NOT v_hits @> jsonb_build_array(jsonb_build_object('acc', a.id)) AND core.fn_notify_told('advisor:finance', 'account_coverage:' || a.id);
     PERFORM core.fn_notify_resolve('advisor_hint', 'finance:' || k.key)
        FROM (SELECT x.kind || ':' || a.id AS key FROM finance.accounts a CROSS JOIN (VALUES ('account_coverage'), ('savings_funding')) AS x(kind)) k
       WHERE NOT v_all @> jsonb_build_array(jsonb_build_object('key', k.key)) AND core.fn_notify_told('advisor_hint', 'finance:' || k.key);
@@ -96,11 +95,7 @@ BEGIN
                       ORDER BY (e->>'acc')::int, e->>'kind' <> 'account_coverage') d
               ORDER BY d.acc = ANY (COALESCE(v_lost, '{}'::int[])), (d.e->>'runs_out_on')::date NULLS LAST, d.e->>'key' LOOP
         CONTINUE WHEN core.fn_notify_told(c_src, 'account_coverage:' || h.acc) OR core.fn_notify_told(c_src, 'savings_funding:' || h.acc)
-                   OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_hits) o
-                               WHERE (o->>'acc')::int = h.acc
-                                 AND (core.fn_notify_told('advisor:finance', o->>'key')
-                                      OR core.fn_notify_told('advisor:finance', (o->>'key') || '#' || (o->>'runs_out_on'))
-                                      OR core.fn_notify_told('advisor_hint', 'finance:' || (o->>'key'))));
+                   OR core.fn_notify_told('advisor_hint', 'finance:' || (h.e->>'key'));
         v_card := finance.fn_account_short_card(h.e, NULLIF(p->>'footer_key', ''));
         v_q := core.fn_queue_package_prompt(v_base || v_card);
         EXIT WHEN (v_q->>'ok')::boolean IS NOT TRUE;

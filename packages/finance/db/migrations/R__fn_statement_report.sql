@@ -32,7 +32,7 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
                  to_char(abs(p_open), 'FM999999990.00') || ' ' || p_currency AS open,
                  CASE p_outlook->>'everyday_source' WHEN 'estimate' THEN format(' (counting an estimated %s of everyday spending a month; the user can change it by just writing the amount)', e.amount)
                       WHEN 'account' THEN format(' (counting the %s of everyday spending a month the user set; just writing a new amount changes it)', e.amount)
-                      WHEN 'collecting' THEN ' (everyday spending is not counted yet)' WHEN 'none' THEN ' (everyday spending is not counted yet)'
+                      WHEN 'collecting' THEN ' (everyday spending is not counted yet; the user can add it by just writing the amount)' WHEN 'none' THEN ' (everyday spending is not counted yet; the user can add it by just writing the amount)'
                       ELSE '' END AS everyday
             FROM (SELECT to_char(abs((p_outlook->>'everyday_per_month')::numeric), 'FM999999990.00') || ' ' || p_currency AS amount) e) s;
 $$;

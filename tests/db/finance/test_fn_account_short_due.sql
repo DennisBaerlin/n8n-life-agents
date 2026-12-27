@@ -81,6 +81,9 @@ BEGIN
      OR v_row.card->'lines'->2->>'key' IS DISTINCT FROM 'core.reminders.card_footer' THEN
     RAISE EXCEPTION 'FAIL [3 Alltag fehlt]: %', v_row.card; END IF;
 
+  -- was noch fehlt, wird eingetragen, nicht geaendert
+  IF v_row.options->0->>'label_key' IS DISTINCT FROM 'finance.account_short.btn_everyday_add' THEN RAISE EXCEPTION 'FAIL [3 Knopf eintragen]: %', v_row.options; END IF;
+
   -- (4) dieselbe Lage nie zweimal; das zweite Konto kommt, sobald der Chat frei ist
   UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'x', decided_at = now() WHERE id = v_id;
   r := finance.fn_account_short_due();
@@ -124,28 +127,26 @@ BEGIN
      OR (SELECT (payload->>'account_id')::int FROM agent.chat_prompts WHERE id = (r->'items'->0->>'prompt_id')::bigint) <> v_a THEN
     RAISE EXCEPTION 'FAIL [6b anderes Konto zuerst]: %', r; END IF;
 
-  -- (6c) der Merker verfaellt, wenn ihn 2 Tage kein Lauf verlaengert (Erinnerung abgeschaltet); jeder Lauf verlaengert ihn
+  -- (6c) der Merker verfaellt, wenn ihn 14 Tage kein Lauf verlaengert (Erinnerung abgeschaltet); jeder Lauf verlaengert ihn
   PERFORM pg_temp.fresh();
   PERFORM finance.fn_account_short_told(v_b);
   PERFORM finance.fn_account_short_told(v_a);
   UPDATE core.notification_state SET expires_at = now() + interval '1 hour' WHERE source = 'finance:account_short';
   r := finance.fn_account_short_due();
   IF jsonb_array_length(r->'items') <> 0
-     OR (SELECT count(*) FROM core.notification_state WHERE source = 'finance:account_short' AND expires_at = now() + interval '2 days') <> 4 THEN
+     OR (SELECT count(*) FROM core.notification_state WHERE source = 'finance:account_short' AND expires_at = now() + interval '14 days') <> 4 THEN
     RAISE EXCEPTION 'FAIL [6c verlaengern]: %', r; END IF;
   UPDATE core.notification_state SET expires_at = now() - interval '1 hour' WHERE source = 'finance:account_short';
   r := finance.fn_account_short_due();
   IF jsonb_array_length(r->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [6c verfallen]: %', r; END IF;
 
-  -- (6d) Merker des Plan-Waechters von frueher: still, solange die Lage besteht; nach der Entwarnung meldet sich die naechste
+  -- (6d) hat der Plan-Waechter frueher etwas zu diesem Konto gesagt, kommt die Warnung trotzdem, einmal
   UPDATE finance.accounts SET status = 'closed' WHERE id = v_a;
   PERFORM pg_temp.fresh();
   PERFORM core.fn_should_notify('advisor:finance', 'account_coverage:' || v_b);
-  IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [6d alter Merker]'; END IF;
-  PERFORM pg_temp.balance(v_b, 9000);
-  PERFORM finance.fn_account_short_due();
-  PERFORM pg_temp.balance(v_b, 100);
-  IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [6d bleibt fuer immer still]'; END IF;
+  IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [6d alter Merker macht stumm]'; END IF;
+  UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'x', decided_at = now() WHERE chat_id = '7611';
+  IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [6d doppelt]'; END IF;
 
   -- (7) „spaeter“ gesagt -> nichts
   PERFORM pg_temp.fresh();
@@ -162,6 +163,7 @@ BEGIN
   SELECT card->'picture'->'caption'->'params'->'everyday' INTO v_ev FROM agent.chat_prompts WHERE id = v_id;
   IF v_ev->>'value' IS DISTINCT FROM 'finance.account_short.everyday_account' OR v_ev->'params'->'per_month' IS DISTINCT FROM core.fn_ui_money(900, 'EUR') THEN
     RAISE EXCEPTION 'FAIL [8 festgelegt]: %', v_ev; END IF;
+  IF (SELECT options->0->>'label_key' FROM agent.chat_prompts WHERE id = v_id) IS DISTINCT FROM 'finance.account_short.btn_everyday' THEN RAISE EXCEPTION 'FAIL [8 Knopf aendern]'; END IF;
   UPDATE agent.chat_prompts SET status = 'open', message_id = 8101, sent_at = now() WHERE id = v_id;
   r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:everyday', v_id), 'chat_id', '7611', 'chat_type', 'private'));
   IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'continue' OR r->'continue'->>'agent' <> 'agent.finance' OR r->'continue'->>'as' <> 'message'
@@ -230,6 +232,14 @@ BEGIN
   r := core.fn_advisor_review_evaluate('finance');
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'metric_key' = 'savings_funding:' || v_d) THEN
     RAISE EXCEPTION 'FAIL [11 Plan-Waechter meldet es noch einmal]: %', r->'alerts'; END IF;
+  -- (11b) Wochen vorher meldete der Plan-Waechter nur die Sparplaene, oder der Nutzer sagte dazu „spaeter“: die Warnung kommt trotzdem
+  PERFORM pg_temp.fresh();
+  PERFORM core.fn_should_notify('advisor:finance', 'savings_funding:' || v_d || '#' || (SELECT e->>'runs_out_on' FROM jsonb_array_elements(v_all) e WHERE e->>'key' = 'savings_funding:' || v_d));
+  PERFORM core.fn_advisor_defer_hint_key('finance', 'savings_funding:' || v_d);
+  r := finance.fn_account_short_due();
+  IF jsonb_array_length(r->'items') <> 1
+     OR (SELECT payload->>'subject' FROM agent.chat_prompts WHERE id = (r->'items'->0->>'prompt_id')::bigint) <> 'account_coverage:' || v_d THEN
+    RAISE EXCEPTION 'FAIL [11b fruehere Sparplan-Meldung macht stumm]: %', r; END IF;
   RAISE NOTICE 'PASS [11 ein Konto, eine Meldung]';
 END $$;
 

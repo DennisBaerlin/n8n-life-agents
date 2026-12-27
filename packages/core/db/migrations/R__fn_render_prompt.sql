@@ -9,7 +9,7 @@
 --   Knoepfe aus options [{key, label | label_key, label_params?}] mit data (= callback_data) q:<id>:<key>; alle in einer Reihe, wenn es
 --   hoechstens drei sind und ihre Beschriftungen zusammen hoechstens 36 Zeichen haben, sonst einer je Reihe.
 --   Zusatz-Knoepfe (optional, card.extra_buttons [{label_key, data}]) haengen hinter den Antwort-Knoepfen, im Text- und im
---   Bild-Weg; erlaubt nur data plan:ask:<domain>:<topic>:<ref> und cron_off:<key> (nur fuer den Owner), andere fallen weg;
+--   Bild-Weg; erlaubt nur data plan:<domain>, plan:ask:<domain>:<topic>:<ref> und cron_off:<key> (nur fuer den Owner), andere fallen weg;
 --   Antwort-Knoepfe stehen vorn: kappt der Versand auf seine festen Plaetze, fallen zuerst Zusatz-Knoepfe weg. card.extra_first
 --   stellt plan:ask davor (die Loesung vor der Einstellung).
 --   Bild (optional, Karten-Spezifikation card.picture {template, data, caption:{key, params}}): data mit typisierten
@@ -100,7 +100,7 @@ BEGIN
                                         'data', format('q:%s:%s', v_row.id, o->>'key')) ORDER BY i)
       INTO v_btns FROM jsonb_array_elements(v_row.options) WITH ORDINALITY AS x(o, i);
     v_btns := COALESCE(v_btns, '[]'::jsonb);
-    -- Zusatz-Knoepfe nur mit festen Orchestrator-Wegen (plan:ask = Berater-Knopf mit seinen Sperren, cron_off = Owner-Arm);
+    -- Zusatz-Knoepfe nur mit festen Orchestrator-Wegen (plan:<domain> = Plan-Knopf des Menues, plan:ask = Berater-Knopf mit seinen Sperren, cron_off = Owner-Arm);
     -- die Muster begrenzen data unter 64 Byte. Mehr Knoepfe als Plaetze kappt core.sub_send_chat_prompt (Antwort-Knoepfe zuerst).
     v_btns := v_btns || COALESCE((
         SELECT jsonb_agg(jsonb_build_object('text', core.fn_ui_text(y.e->>'label_key', v_lang), 'data', y.e->>'data') ORDER BY y.n)
@@ -108,6 +108,7 @@ BEGIN
                   FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_row.card->'extra_buttons') = 'array'
                                                  THEN v_row.card->'extra_buttons' ELSE '[]'::jsonb END) WITH ORDINALITY AS x(e, i)
                  WHERE (e->>'data' ~ '^plan:ask:[a-z][a-z0-9_]{0,15}:[a-z][a-z0-9_]{0,23}:[0-9]{1,12}$'
+                        OR e->>'data' ~ '^plan:[a-z][a-z0-9_]{0,15}$'
                         OR (e->>'data' ~ '^cron_off:[a-z][a-z0-9_]{0,40}$' AND core.fn_chat_person(v_row.chat_id)->>'role' = 'owner'))
                    AND NULLIF(e->>'label_key', '') IS NOT NULL) y), '[]'::jsonb);
     IF (v_row.card->>'extra_first')::boolean THEN

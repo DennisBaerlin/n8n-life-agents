@@ -43,6 +43,7 @@ DECLARE
     v_id    bigint;
     v_in_run boolean := COALESCE((p->>'in_run')::boolean, false);
     v_resume boolean := COALESCE((p->>'resume')::boolean, false);
+    v_drop     boolean := COALESCE((p->>'drop_lost')::boolean, false);
     v_dropped jsonb;
 BEGIN
     SELECT k.package INTO v_pkg FROM core.prompt_kinds k WHERE k.kind = v_kind;
@@ -70,7 +71,14 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid_chat');
     END IF;
     PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
-    IF COALESCE((p->>'drop_lost')::boolean, false) THEN
+    -- vor jedem Ausstieg, damit auch ein Lauf ohne eigene Meldung aufraeumt; laeuft noch ein Lauf in diesem Chat, kann er noch senden
+    IF NOT EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now()) THEN
+        UPDATE agent.chat_prompts c SET payload = c.payload || jsonb_build_object('parked_at', clock_timestamp())
+         WHERE c.chat_id = v_chat AND c.status = 'queued' AND (c.kind <> v_kind OR NOT (v_resume OR v_drop)) AND NOT c.payload ? 'parked_at'
+           AND core.fn_chat_prompt_lost(c, now())
+           AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package <> 'core');
+    END IF;
+    IF v_drop THEN
         WITH d AS (
             UPDATE agent.chat_prompts c SET status = 'superseded', decided_at = clock_timestamp()
              WHERE c.chat_id = v_chat AND c.kind = v_kind AND core.fn_chat_prompt_lost(c, now())
@@ -85,13 +93,6 @@ BEGIN
         IF v_id IS NULL THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'none');
         END IF;
-    END IF;
-    -- laeuft noch ein Lauf in diesem Chat, kann er seine Frage noch senden
-    IF NOT EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now()) THEN
-        UPDATE agent.chat_prompts c SET payload = c.payload || jsonb_build_object('parked_at', clock_timestamp())
-         WHERE c.chat_id = v_chat AND c.status = 'queued' AND c.id IS DISTINCT FROM v_id AND NOT c.payload ? 'parked_at'
-           AND core.fn_chat_prompt_lost(c, now())
-           AND EXISTS (SELECT 1 FROM core.prompt_kinds k WHERE k.kind = c.kind AND k.package <> 'core');
     END IF;
     -- in_run: ein Tool im laufenden Lauf dieses Chats (der Orchestrator sendet die Frage am Laufende per send_next); der eigene
     -- Denk-Schalter zaehlt dann nicht, dafuer jede offene Frage (die neue Zeile kaeme sonst erst nach deren Antwort).

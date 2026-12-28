@@ -3,8 +3,6 @@
   "allow": [
     { "file": "packages/core/build/workflows/agent.orchestrator.ps1", "literal": "career.fn_handle_job_feedback", "count": 1,
       "reason": "doc -- Sticky nennt den ersten Konsumenten der generischen callback_handlers-Registry als Beispiel (Dispatch laeuft ueber die Registry)." },
-    { "file": "packages/core/build/workflows/cron.advisor_common.ps1", "literal": "finance.fn_advisor_review", "count": 1,
-      "reason": "doc -- Sticky nennt die finance-review_fn als Beispiel der core.advisors-Registry (Dispatch generisch ueber review_fn)." },
     { "file": "packages/core/build/workflows/tools/set_onboarding_section.ps1", "literal": "finance.onboarding_state", "count": 1,
       "reason": "doc -- Sticky erklaert, dass der Guide nur household besitzt; Paket-Sektionen am Beispiel finance (kein Code-Bezug)." },
     { "file": "packages/core/manifest.json", "literal": "finance.fn_advisor_review", "count": 8,

@@ -5,7 +5,7 @@
 # Konvention: jede Def-Datei unter packages/<pkg>/build/workflows/{,tools/}*.ps1 definiert ihre Builder als
 # Top-Level-Funktion 'Build-<X>' (tools/: genau eine). Die Engine parst jede Datei mit dem PowerShell-Parser
 # (keine Ausfuehrung, kein Namens-Raten) und leitet daraus die Builder-Liste ab — ein neues Paket dockt ohne
-# Engine-Edit an. Hilfs-Dateien ohne Build-* (harnesses.ps1, cron.advisor_common.ps1, …) liefern 0 Builder.
+# Engine-Edit an. Hilfs-Dateien ohne Build-* (harnesses.ps1, …) liefern 0 Builder.
 # Die Reihenfolge ist fuer das Ergebnis wirkungslos (IDs kommen nur aus den gespeicherten <id>-<name>.json,
 # ein im selben Lauf neu gebauter Workflow ist ohnehin id-los) — sie bestimmt nur die Report-Zeilen.
 # Fail-closed: Parse-Fehler, verschachteltes Build-*, tools/-Datei mit != 1 Builder, Doppel-Name -> throw.

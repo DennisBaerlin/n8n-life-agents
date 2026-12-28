@@ -128,6 +128,29 @@ BEGIN
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [3 kein Plan]'; END IF;
   RAISE NOTICE 'PASS [3] Plan-Luecken';
 
+  -- [3b] zwei bereitgelegte Fragen zur selben Luecke: nur die neueste steht da
+  INSERT INTO agent.advisor_plans (domain, plan_name, status, version, interview_state, plan_md) VALUES ('finance', 'T', 'active', 1, '{"household_basics": {}}', 'p');
+  v_q := pg_temp.ask('plan_point', '{"metric_key": "plan_gaps"}');
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'plan_gaps:' || v_q THEN RAISE EXCEPTION 'FAIL [3b]: %', pg_temp.keys('__oi_o__'); END IF;
+  DELETE FROM agent.advisor_plans WHERE domain = 'finance';
+
+  -- [3c] Spar-Deckung: nur auf Nachfrage der Morgen-Nachricht, Konto als Name, Datum aus der frischen Rechnung (100 da, -200 am Tag t+10)
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__oi_sf__', 'cash', 'EUR', 'active') RETURNING id INTO v_acc2;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_acc2, 100, t - 40, 'other');
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) VALUES ('__oi_sf_plan__', v_acc2, -200, 'month', t + 10, t + 10);
+  INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) VALUES ('__oi_sf_dep__', 'stocks_depot', 'EUR', 'active', v_acc2);
+  INSERT INTO finance.savings_plans (name, depot_id, symbol, security_name, recurring_payment_id)
+  SELECT '__oi_sf_plan__', d.id, 'OISF', 'Welt ETF', q.id FROM finance.recurring_payments q,
+         (SELECT id FROM finance.accounts WHERE name = '__oi_sf_dep__') d WHERE q.name = '__oi_sf_plan__';
+  v_q := pg_temp.ask('plan_point', jsonb_build_object('metric_key', 'savings_funding:' || v_acc2, 'account_id', v_acc2));
+  r := (SELECT e FROM jsonb_array_elements(core.fn_open_items('__oi_o__', NULL, ARRAY['plan_funding:' || v_q])->'items') e WHERE e->>'key' = 'plan_funding:' || v_q);
+  IF pg_temp.item('__oi_o__', 'plan_funding:' || v_q) IS NOT NULL OR r IS NULL OR (r->>'prompt_id')::bigint <> v_q OR r->>'name' NOT LIKE '%__oi_sf__%'
+     OR r->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.open.plan_funding', jsonb_build_object('date', core.fn_ui_date(t + 10))) THEN RAISE EXCEPTION 'FAIL [3c]: %', r; END IF;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_acc2, 100000, t, 'other');
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(core.fn_open_items('__oi_o__', NULL, ARRAY['plan_funding:' || v_q])->'items') e WHERE e->>'key' = 'plan_funding:' || v_q) THEN
+    RAISE EXCEPTION 'FAIL [3c wieder gedeckt]'; END IF;
+  RAISE NOTICE 'PASS [3c] Spar-Deckung';
+
   -- [4] Kontoauszug: ein Eintrag, nur Owner; Tipp = Wortlaut der Erinnerung; zwei Konten = ein Eintrag; Schalter aus -> weg
   v_acc := (finance.fn_create_account(jsonb_build_object('name', 'Nordbank Giro', 'account_type', 'cash', 'currency', 'EUR', 'bank', 'Nordbank'))->>'account_id')::int;
   UPDATE finance.accounts SET opening_balance_date = NULL, last_reconciled_at = NULL, created_at = now() - interval '400 days' WHERE id = v_acc;

@@ -17,7 +17,8 @@
 --   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons, picture?, note?} (Form von core.sub_send_messages; oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
 --     ohne p_key baut keine Quelle ihn (die Liste laeuft bei jedem Oeffnen der App).
 --   p_news: Schluessel von Sachen, die nur die Morgen-Nachricht nennt (core.fn_morning_claim), weil sie nicht warten: Neuigkeiten der Pakete,
---     note:<gruppe>:<tag> (gemerkte Ereignisse, core.fn_morning_note), learn:<tag> (Merk-Vorschlaege, core.fn_learn_list), setup:<paket>:<abschnitt> (weiter einrichten) , plan:<domain> (angefangener Plan) und
+--     note:<gruppe>:<tag> (gemerkte Ereignisse, core.fn_morning_note), learn:<tag> (Merk-Vorschlaege, core.fn_learn_list), setup:<paket>:<abschnitt> (weiter einrichten) , plan:<domain> (angefangener Plan),
+--     hint:<domain>:<tag> (Plan-Hinweise, core.fn_advisor_hint_item) und
 --     rollout:<domain> (naechster Schritt nach einem Plan, core.fn_plan_rollout_item; statt reply traegt er rollout {domain, agent}). App und „Was ist offen?“ fragen ohne p_news.
 --   RUECKGABE: {items:[…] (alert vor warn, dann in Reihenfolge der Quellen), failed} ; failed = eine Quelle warf oder lieferte
 --     einen kaputten Eintrag: dann darf niemand „Alles in Ordnung“ sagen. Ohne Chat der Person oder in einer Frei-SQL-Sitzung leer.
@@ -149,6 +150,10 @@ BEGIN
                             jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.nudge.btn_continue', v_lang), 'data', 'onboarding' || substr(v_news, 6))),
                             jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.nudge.btn_stop', v_lang), 'data', 'rem:off:onboarding_nudge')))));
                 END IF;
+            ELSIF v_news ~ '^hint:[a-z][a-z0-9_]*:[0-9]{8}$' THEN
+                v_res := core.fn_advisor_hint_item(p_pid, v_news, p_key IS NOT DISTINCT FROM v_news);
+                CONTINUE WHEN v_res IS NULL;
+                v_pkg := v_res->>'package';
             ELSIF v_news ~ '^rollout:[a-z][a-z0-9_]*$' THEN
                 v_res := core.fn_plan_rollout_item(p_pid, v_news);
                 CONTINUE WHEN v_res IS NULL;

@@ -2,63 +2,90 @@
   {
     "kind": "cron_text",
     "id": "ctk01",
-    "name": "Abweichungs-Wächter an den Owner (ko): Fußzeile + Abschalten-Knopf; Grundtext (Sparziel hinter Plan) + Sprache ans Modell",
-    "workflow": "agent.advisor.cron_drift_check",
-    "schedule_key": "drift_check",
+    "name": "Morgen-Nachricht, einzige Sache (ko): Plan-Hinweis (Sparziel hinter Plan) -> Titel, Satz und Knöpfe Was tun / Abschalten, ohne KI",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
     "cron_enable": "drift_check",
     "recipient": "owner",
     "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source LIKE 'advisor:%';",
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'advisor_row') OR source LIKE 'advisor:%'; DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
       "DELETE FROM finance.savings_goals WHERE name = 'CRONTEXT G1';"
     ],
     "seed_sql": [
-      "INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES ('advisor:finance', '__first_run__', 'fired', now());",
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES ('advisor:finance', '__first_run__', 'fired', now()), ('advisor:finance', 'plan_gaps', 'fired', now());",
       "INSERT INTO finance.savings_goals (name, target_amount, target_date, status, created_at) VALUES ('CRONTEXT G1', 10000, CURRENT_DATE + 30, 'active', now() - interval '300 days');"
     ],
-    "expect_silent": "quiet_hours",
-    "expect_keys": ["core.advisor.footer_off"],
-    "expect_buttons": ["core.advisor.btn_off", "core.advisor.btn_what_now"],
-    "llm_expect": { "keys": ["core.advisor.drift_title", "finance.advisor.savings_pace"], "language": true }
+    "expect_keys": [
+      "core.advisor.drift_title",
+      "finance.advisor.savings_pace"
+    ],
+    "expect_buttons": [
+      "core.advisor.btn_what_now",
+      "core.advisor.btn_off"
+    ]
   },
   {
     "kind": "cron_text",
     "id": "ctk20",
-    "name": "Umschicht-Erinnerung an den Owner (ko): Sparziel kurz vor dem Termin mit zu viel Depot-Geld -> Kopf + Zahlen-Zeilen + Schluss-Satz (Regel E, 2026-11-06) + Sprache ans Modell",
-    "workflow": "agent.advisor.cron_drift_check",
-    "schedule_key": "drift_check",
+    "name": "Morgen-Nachricht, einzige Sache (ko): Sparziel kurz vor dem Termin mit zu viel Depot-Geld -> Zahlen-Zeilen und Schluss-Satz (Regel E)",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
     "cron_enable": "drift_check",
     "recipient": "owner",
     "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source LIKE 'advisor:%';",
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'advisor_row') OR source LIKE 'advisor:%'; DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
       "DELETE FROM finance.savings_goals WHERE name = 'CRONTEXT DR';"
     ],
     "seed_sql": [
-      "INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES ('advisor:finance', '__first_run__', 'fired', now());",
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "INSERT INTO core.notification_state (source, key, state, last_fired_at) VALUES ('advisor:finance', '__first_run__', 'fired', now()), ('advisor:finance', 'plan_gaps', 'fired', now());",
       "INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('CRONTEXT DR', 10000, CURRENT_DATE + 400, 'active');",
       "INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, currency, kind) SELECT g.id, a.id, 9000, 'EUR', 'manual' FROM finance.savings_goals g, finance.accounts a WHERE g.name = 'CRONTEXT DR' AND a.name = 'Testbroker Depot';"
     ],
-    "expect_keys": ["core.advisor.footer_off"],
-    "expect_buttons": ["core.advisor.btn_off"],
-    "llm_expect": { "keys": ["finance.advisor.goal_derisk", "finance.advisor.goal_derisk_keep"], "language": true }
+    "expect_keys": [
+      "core.advisor.drift_title",
+      "finance.advisor.goal_derisk",
+      "finance.advisor.goal_derisk_keep"
+    ],
+    "expect_buttons": [
+      "core.advisor.btn_what_now",
+      "core.advisor.btn_off"
+    ]
   },
   {
     "kind": "cron_text",
     "id": "ctk21",
-    "name": "Erster Lauf des Waechters (ko): hoechstens drei Punkte, eigener Titel, Hinweis auf den Rest bleiben beim Umformulieren",
-    "workflow": "agent.advisor.cron_drift_check",
-    "schedule_key": "drift_check",
+    "name": "Morgen-Nachricht, einzige Sache (ko): erster Lauf der Plan-Hinweise -> eigener Titel, höchstens drei Punkte, Zeile mit dem Rest",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
     "cron_enable": "drift_check",
     "recipient": "owner",
     "reset_sql": [
-      "DELETE FROM core.notification_state WHERE source LIKE 'advisor:%';",
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'advisor_row') OR source LIKE 'advisor:%'; DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
       "DELETE FROM finance.savings_goals WHERE name LIKE 'CRONTEXT F_';"
     ],
     "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
       "INSERT INTO finance.savings_goals (name, target_amount, target_date, status, created_at) SELECT 'CRONTEXT F' || n, 10000, CURRENT_DATE + 30, 'active', now() - interval '300 days' FROM generate_series(1, 5) n;"
     ],
-    "expect_keys": ["core.advisor.footer_off"],
-    "expect_buttons": ["core.advisor.btn_off"],
-    "llm_expect": { "keys": ["core.advisor.first_run_intro", "core.advisor.more_count"], "language": true }
+    "expect_keys": [
+      "core.advisor.first_run_intro",
+      "core.advisor.more_count"
+    ],
+    "expect_buttons": [
+      "core.advisor.btn_what_now",
+      "core.advisor.btn_off"
+    ]
   },
   {
     "kind": "cron_text",
@@ -299,7 +326,7 @@
     "schedule_key": "morning",
     "recipient": "owner",
     "reset_sql": [
-      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
       "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
       "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
       "DELETE FROM core.notification_state WHERE source = 'onboarding_nudge';",
@@ -307,7 +334,7 @@
       "UPDATE finance.onboarding_state SET status = 'completed', status_changed_at = now() WHERE section_key = 'accounts';"
     ],
     "seed_sql": [
-      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'advisor_resume');",
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'advisor_resume');",
       "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
       "UPDATE agent.guide_onboarding_state SET status_changed_at = now() - interval '20 days';",
       "UPDATE finance.onboarding_state SET status_changed_at = now() - interval '20 days';",
@@ -326,14 +353,14 @@
     "schedule_key": "morning",
     "recipient": "owner",
     "reset_sql": [
-      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
       "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
       "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
       "SELECT agent.fn_clear_e2e_data();",
       "DELETE FROM core.notification_state WHERE source IN ('advisor_resume', 'onboarding_nudge', 'next_step_day'); DELETE FROM agent.reminder_prefs WHERE cron_key = 'advisor_resume'; DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;"
     ],
     "seed_sql": [
-      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge');",
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge');",
       "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
       "SELECT finance.fn_create_account(jsonb_build_object('name','__E2E__ CT Konto','account_type','cash','currency','EUR','opening_balance',1000));",
       "SELECT finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ CT Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ CT Konto'),'direction','income','amount',3000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text));",
@@ -354,14 +381,14 @@
     "schedule_key": "morning",
     "recipient": "owner",
     "reset_sql": [
-      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
       "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
       "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
       "DELETE FROM agent.guide_learn_candidates WHERE agent_name = 'crontext'; DELETE FROM core.notification_state WHERE source = 'learn';",
       "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'learn_context';"
     ],
     "seed_sql": [
-      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
       "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
       "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'learn_context';",
       "INSERT INTO agent.guide_learn_candidates (agent_name, source_id, target_kind, context_name, proposed_value, kind, slot_key, expires_at) SELECT 'crontext', n, 'note', 'family', 'CRONTEXT Notiz ' || n, 'new', 'crontext' || n, now() + interval '7 days' FROM generate_series(1, 2) n;"

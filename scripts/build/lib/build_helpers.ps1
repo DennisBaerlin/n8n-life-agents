@@ -1029,15 +1029,12 @@ function cardRender() {
 }
 '@
 }
-# New-AdvisorPhrasingTail — der geteilte Umformulier-Schwanz der Advisor-Review-Crons (die zwei
-# Core-Crons via New-AdvisorCron + der estate-Jahres-Review). Liefert:
+# New-AdvisorPhrasingTail — der Umformulier-Schwanz des Plan-Rueckblicks (cron.advisor_review.ps1). Liefert:
 #   'Load model config' (New-ModelConfigNode, -ConfigPackage/-ConfigKey) — der Aufrufer haengt ihn vor den
-#     Latch-schreibenden Evaluate-Knoten (ein Ladefehler darf nie einen Hinweis als gemeldet markieren, der nie
-#     verschickt wurde); die Evaluate-SQL hat keine Eingangs-Bezuege;
+#     Evaluate-Knoten, dessen SQL keine Eingangs-Bezuege hat;
 #   'Phrase message' (Basic LLM Chain, onError continue -> deterministischer Fallback) mit -PromptLead + $json.det_text;
 #   Umschalter (New-ModelSelectorBundle mit -Effort, .first() — zwischen Config-Knoten und Kette liegen Code-Knoten);
 #   'Choose text' (LLM-Text oder der deterministische Text aus 'Build message').
-# Gate/Schedule/Evaluate/Build message/Send bleiben je Cron (belegte estate-Abweichung: eigenes Gate, kein cron_off).
 # Rueckgabe @{ LoadNode; Nodes; Connections } — Connections: Phrase -> Choose text + Umschalter-Kanten.
 function New-AdvisorPhrasingTail {
     param(

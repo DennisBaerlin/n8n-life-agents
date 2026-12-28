@@ -360,7 +360,7 @@ function Get-ConfigReads([string]$Root, $Manifest) {
 function Get-ReminderSwitchKeys([string]$PkgDir) {
     $keys = foreach ($f in (Get-ChildItem (Join-Path $PkgDir '*\db\migrations\R__*.sql'))) {
         $sql = Remove-SqlComment ([System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8))
-        if ($sql -notmatch 'fn_reminder_allowed' -or $sql -notmatch 'fn_morning_reserve|fn_nudge_stage') { continue }
+        if ($sql -notmatch 'fn_reminder_allowed' -or $sql -notmatch 'fn_morning_reserve|fn_nudge_stage|fn_advisor_hint_due') { continue }
         foreach ($r in (Get-SqlReads $sql)) { if ($r.cat -eq 'cron_enable' -and $r.key) { $r.key } }
     }
     return @($keys | Sort-Object -Unique)

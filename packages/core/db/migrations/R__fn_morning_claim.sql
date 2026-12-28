@@ -5,7 +5,7 @@
 --   Was dran ist, entscheidet jede Quelle mit ihren eigenen Merkern: Konvention <pkg>.fn_morning_due(jsonb {person_id, chat_id, role}) ->
 --     [{key, latches:[{source, key}]} | {source, error}] (WRITE; reserviert mit core.fn_morning_reserve; key wie in <pkg>.fn_open_items;
 --     {source, error} = ein Teil des Pakets warf, der Rest gilt),
---     dazu gemerkte Ereignisse (core.fn_morning_notes_due), Merk-Vorschlaege (core.fn_learn_due), die Einrichtung (core.fn_onboarding_nudges_due),
+--     dazu gemerkte Ereignisse (core.fn_morning_notes_due), Merk-Vorschlaege (core.fn_learn_due), Plan-Hinweise (core.fn_advisor_hint_due), die Einrichtung (core.fn_onboarding_nudges_due),
 --     angefangene Plaene (core.fn_advisor_resume_due) und den naechsten Schritt nach einem Plan (core.fn_plan_rollout_due).
 --   Text und Knopf kommen allein aus core.fn_open_items; hat ein Schluessel dort keinen Eintrag (eben erledigt), wird sein Merker zurueckgegeben.
 --   Genau eine Sache kommt direkt (ihre Antwort bzw. ihre Frage), mehrere als Liste (core.fn_morning_message).
@@ -75,12 +75,14 @@ BEGIN
         END LOOP;
         v_args := COALESCE(p, '{}'::jsonb) || jsonb_build_object('person_id', r.person_id);
         -- je Quelle ein eigener Block: ein Fehler nimmt die Merker der anderen nicht zurueck
-        FOREACH v_part IN ARRAY ARRAY['notes', 'learn', 'setup', 'plan', 'rollout'] LOOP
+        FOREACH v_part IN ARRAY ARRAY['notes', 'learn', 'hint', 'setup', 'plan', 'rollout'] LOOP
             BEGIN
                 IF v_part = 'notes' THEN
                     v_due := v_due || core.fn_morning_notes_due(r.person_id);
                 ELSIF v_part = 'learn' THEN
                     v_due := v_due || core.fn_learn_due(r.person_id);
+                ELSIF v_part = 'hint' THEN
+                    v_due := v_due || core.fn_advisor_hint_due(r.person_id);
                 ELSIF v_part = 'rollout' THEN
                     v_due := v_due || core.fn_plan_rollout_due(r.person_id);
                 ELSIF v_part = 'setup' THEN

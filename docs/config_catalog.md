@@ -122,7 +122,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 |---|---|---|---|---|
 | `advisor_resume` | `true` | boolean | Notschalter der Beratungs-Erinnerung für alle (true/false); jede Person schaltet ihre per Knopf. | packages/core/db/migrations/R__fn_advisor_resume_due.sql<br>packages/core/db/migrations/R__fn_get_next_step.sql<br>packages/core/db/migrations/R__fn_open_items.sql |
 | `backup_telegram_copy` | `true` | boolean | Neueste Sicherung als angeheftete Kopie in deinem Telegram-Chat (true/false). | provisioning/lib/backup_cli.sh |
-| `drift_check` | `false` | boolean | Schaltet die tägliche Plan-Abweichungs-Prüfung ein oder aus (true/false). | agent.advisor.cron_drift_check / Cron enabled?<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
+| `drift_check` | `false` | boolean | Schaltet die Plan-Hinweise in der Morgen-Nachricht ein oder aus (true/false). | packages/core/db/migrations/R__fn_advisor_hint_due.sql<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
 | `learn_context` | `false` | boolean | Schaltet die täglichen Merk-Vorschläge aus deinen Chats ein oder aus (true/false). | agent.guide.cron_learn_context / Cron enabled?<br>packages/core/db/migrations/R__fn_learn_list.sql<br>packages/core/db/migrations/R__fn_onboarding_progress_event.sql |
 | `onboarding_nudge` | `true` | boolean | Notschalter der Einrichtungs-Erinnerung für alle (true/false); jede Person schaltet ihre per Knopf. | packages/core/db/migrations/R__fn_onboarding_nudges_due.sql |
 | `plan_news` | `true` | boolean | Notschalter der Plan-Nachrichten an Erwachsene (true/false); jede Person schaltet ihre per Knopf. | core.sub_share_plan / Note for adults<br>packages/core/db/migrations/R__fn_plan_adult_recipients.sql |
@@ -141,7 +141,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `docs_base_url` | `https://dennisbaerlin.github.io/n8n-life-agents/docs` | text (verwaltet: system) | Adresse der Doku-Seiten, die Chat-Texte verlinken – nicht ändern. | packages/core/db/migrations/R__fn_ui_texts.sql |
-| `morning_note_quiet_days` | `7` | integer 1..60 | So viele Tage nennt der Bot dieselbe Störung oder dieselben offenen Zinsen nicht noch einmal. | packages/core/db/migrations/R__fn_morning_note.sql<br>packages/core/db/migrations/R__fn_plan_rollout_due.sql<br>packages/finance/db/migrations/R__fn_interest_morning.sql<br>packages/finance/db/migrations/R__fn_price_gap_morning.sql |
+| `morning_note_quiet_days` | `7` | integer 1..60 | So viele Tage nennt der Bot dieselbe Störung oder dieselben offenen Zinsen nicht noch einmal. | packages/core/db/migrations/R__fn_advisor_hint_due.sql<br>packages/core/db/migrations/R__fn_morning_note.sql<br>packages/core/db/migrations/R__fn_plan_rollout_due.sql<br>packages/finance/db/migrations/R__fn_interest_morning.sql<br>packages/finance/db/migrations/R__fn_price_gap_morning.sql |
 | `morning_quiet_minutes` | `30` | integer 5..55 | So viele Minuten muss der Chat ruhig sein, bevor die Morgen-Nachricht kommt. | packages/core/db/migrations/R__fn_chat_quiet.sql |
 | `morning_retry_minutes` | `30` | integer 10..240 | Nach so vielen Minuten versucht der Bot eine Morgen-Nachricht erneut, deren Versand abgebrochen ist. | packages/core/db/migrations/R__fn_morning_reserve.sql |
 | `proactive_age_days` | `3` | integer 1..7 | Nach so vielen Tagen Warten kommt eine zurückgestellte Nachricht auf jeden Fall. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
@@ -161,7 +161,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `advisor_review` | `claude-haiku-latest` | text | KI-Modell für die Texte der Plan-Erinnerungen. | Modell-Knoten (config_test 4b) |
+| `advisor_review` | `claude-haiku-latest` | text | KI-Modell für den Text des Plan-Rückblicks. | Modell-Knoten (config_test 4b) |
 | `guide` | `claude-sonnet-latest` | text | KI-Modell für freie Fragen zum System und die Einrichtung im Gespräch (/help läuft ohne KI). | Modell-Knoten (config_test 4b) |
 | `learn_context` | `claude-sonnet-latest` | text | KI-Modell, das aus deinen Chats Merk-Vorschläge für den Haushalt herausliest. | Modell-Knoten (config_test 4b) |
 | `monitor` | `claude-sonnet-latest` | text | KI-Modell für den Beobachtungs-Assistenten (Kurs-Alarme anlegen und pflegen). | Modell-Knoten (config_test 4b) |
@@ -197,7 +197,6 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `drift_check` | `0 10 * * *` | cron | Zeitplan der täglichen Plan-Abweichungs-Prüfung (Cron; „0 10 \* \* \*“ = täglich 10:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `heartbeat_watch` | `*/10 * * * *` | cron | Wie oft der Wächter den Hintergrund-Teil prüft (Cron; „\*/10 \* \* \* \*“ = alle 10 Minuten) | Bau-Platzhalter im Cron-Workflow |
 | `learn_scan` | `20 9 * * *` | cron | Suche nach Merk-Vorschlägen (Cron; „20 9 \* \* \*“ = täglich 9:20 Uhr, vor der Morgen-Nachricht) | Bau-Platzhalter im Cron-Workflow |
 | `llm_probe` | `*/2 * * * *` | cron | Wie oft der Bot in einer KI-Pause nachschaut (Cron; „\*/2 \* \* \* \*“ = alle 2 Minuten) | Bau-Platzhalter im Cron-Workflow |
@@ -246,7 +245,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `remind_case_tasks` | `true` | boolean | Schaltet die Fristen-Erinnerung im Todes- oder Vorsorgefall ein oder aus (true/false). | agent.estate.cron_remind_case_tasks / Cron enabled? |
-| `review_register` | `true` | boolean | Schaltet die jährliche Erinnerung zum Notfall-Register ein oder aus (true/false). | agent.estate.cron_review_register / Cron enabled? |
+| `review_register` | `true` | boolean | Schaltet die Hinweise zum Notfall-Register ein oder aus (true/false). | packages/estate/db/migrations/R__fn_morning_due.sql<br>packages/estate/db/migrations/R__fn_open_items.sql |
 
 ### estate / general
 
@@ -265,7 +264,6 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `remind_case_tasks` | `0 10 * * *` | cron | Zeitplan der Fristen-Erinnerung im Ernstfall (Cron; „0 10 \* \* \*“ = täglich 10:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
-| `review_register` | `5 10 1 * *` | cron | Zeitplan der Prüfung, ob das Notfall-Register aktuell ist (Cron; „5 10 1 \* \*“ = am 1., 10:05) | Bau-Platzhalter im Cron-Workflow |
 
 ## finance
 

@@ -14,8 +14,9 @@
 --     pensions               faellige Renteninformationen (nur Owner, Schalter remind_pension_statement).
 --   Nur auf Nachfrage (p.news, fuer die Morgen-Nachricht; sie warten nicht, darum stehen sie weder in der App noch unter „Was ist offen?“),
 --   finance.fn_open_items_news: bank_end:<kopf> (finance.fn_bank_end_for), loan_end:<kredit> (nur Owner, Schalter remind_loan_end),
---   price_gap:<position>, price_feed, fx_feed (nur Owner, Schalter remind_missing_prices, finance.fn_price_gap_items).
---   Nicht hier: account_short und die Spar-Deckung (plan_point savings_funding), sie stehen schon als Zahl oben auf der Konten- bzw.
+--   price_gap:<position>, price_feed, fx_feed (nur Owner, Schalter remind_missing_prices, finance.fn_price_gap_items),
+--   plan_funding:<frage> (Geld fuer die Sparplaene reicht nicht, nur Owner, Schalter drift_check, finance.fn_advisor_funding_alerts).
+--   Nicht ungefragt: account_short und die Spar-Deckung, sie stehen schon als Zahl oben auf der Konten- bzw.
 --   Ziele-Seite; Fristen, die niemand als erledigt melden kann (Einspruch), sonst stuende der Hinweis wochenlang da.
 --   p: {person_id, chat_id, role, prompts:[{id, kind, payload}], reply_for, news:[Schluessel]}. reply (Text und Knoepfe wie die Erinnerung selbst) traegt nur
 --   der Eintrag reply_for.
@@ -91,12 +92,21 @@ BEGIN
                  WHERE NOT i.auto_post AND i.account_id = (r.pl->>'account_id')::int AND i.period_end = (r.pl->>'period_end')::date), '[]'::jsonb);
         ELSIF r.kind = 'plan_point' AND r.pl->>'metric_key' = 'plan_gaps' THEN
             CONTINUE WHEN NOT core.fn_reminder_allowed('drift_check', v_pid)
+                OR EXISTS (SELECT 1 FROM jsonb_array_elements(p->'prompts') q
+                            WHERE q->>'kind' = 'plan_point' AND q->'payload'->>'metric_key' = 'plan_gaps' AND (q->>'id')::bigint > r.id)
                 OR NOT finance.fn_advisor_plan_gap_alerts((SELECT c.metadata->'facts' FROM agent.core_contexts c WHERE c.name = 'financial_planning'))
                        @> '[{"plan_button": true}]'::jsonb;
             v_out := v_out || jsonb_build_array(jsonb_build_object(
                 'key', 'plan_gaps:' || r.id, 'state', 'warn', 'icon', 'info', 'emoji', '🧩',
                 'name', core.fn_ui_tpl('finance.plan.name'), 'text', core.fn_ui_tpl('finance.open.plan_gaps'),
                 'button', core.fn_ui_tpl('finance.open.btn_plan_gaps'), 'prompt_id', r.id));
+        ELSIF r.kind = 'plan_point' AND p->'news' ? ('plan_funding:' || r.id) THEN
+            CONTINUE WHEN NOT v_owner OR NOT core.fn_reminder_allowed('drift_check', v_pid);
+            v_out := v_out || COALESCE((SELECT jsonb_agg(jsonb_build_object('key', 'plan_funding:' || r.id, 'state', 'warn', 'icon', 'info', 'emoji', '🧭',
+                    'name', a->'picture_values'->>'account_label',
+                    'text', core.fn_ui_tpl('finance.open.plan_funding', jsonb_build_object('date', core.fn_ui_date((a->'picture_values'->>'runs_out_on')::date))),
+                    'button', core.fn_ui_tpl('finance.open.btn_plan_funding'), 'prompt_id', r.id))
+                  FROM jsonb_array_elements(finance.fn_advisor_funding_alerts()) a WHERE a->>'metric_key' = r.pl->>'metric_key'), '[]'::jsonb);
         END IF;
     END LOOP;
 

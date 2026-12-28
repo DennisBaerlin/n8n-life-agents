@@ -22,7 +22,6 @@ On-demand lesen; **keine Regeln** (die stehen in `packages/core/CLAUDE.md`). Hie
 - **Eigentümer in den `*_overview`-Views** kommt aus `*_person_id` über `core.fn_household_persons()`; die Ausgabe-Spalten (`account_holder`, `owner`, `policyholder`, `borrower`) behalten für ihre Leser die alten Namen.
 - **Kosenamen** gehören als `aliases` in die Daten, nicht als Fuzzy-Suche ins SQL.
 - **Keine deklarative Alert-Registry:** Die Alarme sind zu verschieden (→ `docs/reference/finance.md` *Event-Fold-Schicht*); geteilt ist nur `core.fn_staleness_alert`. Eine `strategy`-Spalte und der Umzug der `monitor_triggers` auf die Notify-Schicht (`core.notification_state`) kommen erst bei Bedarf.
-- **`drift_check` läuft vor `plan_review`,** damit der tägliche Wächter eine Abweichung zuerst meldet.
 - Kein Index auf `package`/`managed_by` in `core_contexts`: Die Tabelle ist zu klein.
 
 ## Pairing, Sperrliste, Onboarding

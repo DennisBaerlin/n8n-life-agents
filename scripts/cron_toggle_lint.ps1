@@ -303,7 +303,6 @@ foreach ($file in (Get-ChildItem $wfDirs -Filter '*.json')) {
 # --- (k) Tagesbudget: jeder Cron, der ungefragt sendet (direkt oder ueber einen Sub mit Telegram-Knoten), nennt seinen
 # Budget-Weg (Text, der im gebauten Workflow stehen muss) oder eine begruendete Ausnahme; ein Doppel-Eintrag ist ein Widerspruch.
 $budgetWays = @{
-    drift_check = 'fn_advisor_review_evaluate'; review_register = 'fn_advisor_review_evaluate'
     morning = 'fn_morning_claim'
     monitor_triggers = 'fn_monitor_evaluate'
     remind_account_short = 'fn_account_short_due'; remind_tax_objection = 'fn_tax_objection_claim'

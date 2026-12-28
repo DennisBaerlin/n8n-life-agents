@@ -107,7 +107,7 @@ BEGIN
 
     -- Die person-suffigierten Advisor-Latches der entfernten Person mit-raeumen
     -- (core.notification_state source='advisor:<domain>:<pid>', gesetzt von fn_advisor_review_evaluate).
-    -- Sonst bliebe ein verwaister 'fired'-Latch zurueck: der per-Person-gefaecherte Cron ueberspringt die
+    -- Sonst bliebe ein verwaister 'fired'-Latch zurueck: die Faecherung je Person ueberspringt die
     -- Person (kein Plan mehr -> nicht in fn_context_persons) -> fn_notify_reconcile raeumt sie nie ->
     -- ein spaeterer echter Alert derselben person_id wuerde stumm unterdrueckt. split_part(.,':',3) matcht
     -- das pid-Segment exakt (kein LIKE-Wildcard auf dem '_'-haltigen Slug); household-Sources ('advisor:finance',
@@ -115,6 +115,9 @@ BEGIN
     DELETE FROM core.notification_state
     WHERE source LIKE 'advisor:%'
       AND split_part(source, ':', 3) = v_pid;
+    -- dieselben Punkte in der Morgen-Nachricht (core.fn_advisor_hint_due, key 'advisor:<domain>:<pid>/<metric_key>')
+    DELETE FROM core.notification_state
+    WHERE source = 'advisor_row' AND split_part(split_part(key, '/', 1), ':', 3) = v_pid;
     -- Sticker-Bremse der Person (agent.fn_claim_persona_sticker, key = person_id exakt)
     DELETE FROM core.notification_state
     WHERE source = 'persona_sticker' AND key = v_pid;

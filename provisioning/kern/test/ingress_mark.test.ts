@@ -5,7 +5,7 @@ import { markTapped } from '../src/ingress/callbacks/mark.ts';
 import type { MarkMode } from '../src/ingress/callbacks/mark.ts';
 import type { TgEntity, TgMessage } from '../src/ingress/types.ts';
 import { KernError } from '../src/types.ts';
-import type { Db, JsonObject, TelegramOut } from '../src/types.ts';
+import type { Db, InlineButton, JsonObject, TelegramOut } from '../src/types.ts';
 import { collectLog } from './helpers.ts';
 import { runCode } from './cron_bench.ts';
 import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
@@ -17,17 +17,18 @@ const CHAT = { id: 900501, type: 'private' };
 
 type Edit = { kind: string; chat_id: string; message_id: string; html: string };
 // tapLine: was core.fn_tap_line lieferte; Error = Datenbank weg.
-async function both(m: Partial<TgMessage>, mode: MarkMode = 'choice', append = '', tapLine: string | null | Error = 'Ausgeschaltet') {
+async function both(m: Partial<TgMessage>, mode: MarkMode = 'choice', append = '', tapLine: string | null | Error = 'Ausgeschaltet', rows?: InlineButton[][]) {
   const message = { message_id: 7, chat: CHAT, reply_markup: KEYS, ...m } as TgMessage;
-  const Start = { message_json: JSON.stringify(message), data: TAPPED, append, mode, chat_id: '900501' };
-  const { due, kind, chat_id, message_id, html } = runCode(nodes, 'Build mark', [{}], { Start: [Start], 'Tap line': [{ r: tapLine instanceof Error ? {} : { line: tapLine } }] })[0]!;
+  const Start = { message_json: JSON.stringify(message), data: TAPPED, append, mode, rows: rows ? JSON.stringify(rows) : '', chat_id: '900501' };
+  const { due, kind, chat_id, message_id, html, rows: left } = runCode(nodes, 'Build mark', [{}], { Start: [Start], 'Tap line': [{ r: tapLine instanceof Error ? {} : { line: tapLine } }] })[0]!;
   const asked: JsonObject[] = [];
   const edits: Edit[] = [];
+  const keys: unknown[][] = [];
   const db = { as: () => ({ async fn(name: string, p: JsonObject) { asked.push({ name, ...p }); if (tapLine instanceof Error) throw tapLine; return { line: tapLine }; } }) } as unknown as Db;
   const edit = (as: string) => async (chat: string, id: number, text: string) => { edits.push({ kind: as, chat_id: chat, message_id: String(id), html: text }); return true; };
-  const { log, rows } = collectLog();
-  await markTapped({ message, data: TAPPED, chatId: '900501', mode, append }, { db, tg: { editText: edit('text'), editCaption: edit('caption') } as unknown as TelegramOut, log });
-  return { edits, shipped: due ? [{ kind, chat_id, message_id, html }] : [], asked, log: rows, Start };
+  const { log, rows: said } = collectLog();
+  await markTapped({ message, data: TAPPED, chatId: '900501', mode, append, ...(rows ? { rows } : {}) }, { db, tg: { editText: edit('text'), editCaption: edit('caption'), editButtons: async (...a: unknown[]) => { keys.push(a); return true; } } as unknown as TelegramOut, log });
+  return { edits, keys, shipped: due ? [{ kind, chat_id, message_id, ...(kind === 'rows' ? { rows: left } : { html }) }] : [], asked, log: said, Start };
 }
 async function same(name: string, ...args: Parameters<typeof both>): Promise<string> {
   const r = await both(...args);
@@ -50,6 +51,24 @@ test('Formatierung und Arten wie im gebauten Ablauf, als Text und als Bildunters
   }
   assert.equal(await same('ersetzt', { caption: body, caption_entities: all }, 'replace', ' ✅ Weg '), '✅ Weg');
   assert.ok((await same('ohne Zeile', { text: body }, 'plain', 'nie')).endsWith('Lang zwei'));
+});
+
+test('Links bleiben, nur mit Web-Adresse; andere Schemata werden Text', async () => {
+  const body = 'Stelle eins & zwei drei';
+  const link = (word: string, url?: string): TgEntity => ({ type: 'text_link', offset: body.indexOf(word), length: word.length, ...(url ? { url } : {}) });
+  const html = await same('Links', { text: body, entities: [link('eins', 'https://example.com/a?b=1&c="x"'), { type: 'bold', offset: 0, length: 11 }, link('zwei', 'javascript:alert(1)'), link('drei')] }, 'choice', '✅');
+  assert.match(html, /^<b>Stelle <a href="https:\/\/example\.com[^>]*>eins<\/a><\/b> &amp; zwei drei/);
+});
+
+test('Liste mit Knöpfen je Nummer: Der Text bleibt, nur die Knöpfe wechseln; ist keiner übrig, steht die Wahl da', async () => {
+  const rows = [[{ text: '2', data: 'x:2' }]];
+  const left = await both({ text: 'Liste' }, 'rows', 'alles gesagt', 'Ausgeschaltet', rows);
+  assert.deepEqual([left.edits, left.shipped], [[], [{ kind: 'rows', chat_id: '900501', message_id: '7', rows }]]);
+  assert.deepEqual(left.keys, [['900501', 7, rows]]);
+  for (const none of [[], undefined]) {
+    const last = await both({ text: 'Liste' }, 'rows', 'alles gesagt', 'Ausgeschaltet', none);
+    assert.deepEqual([last.edits, last.keys, last.edits[0]!.html], [last.shipped, [], 'Liste\n\nalles gesagt']);
+  }
 });
 
 test('Grenzen: 4096 Zeichen Text, 1024 sichtbare Zeichen Bildunterschrift, 1000 Zeichen Zeile', async () => {

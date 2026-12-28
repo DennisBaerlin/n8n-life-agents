@@ -8,7 +8,7 @@
 # ein n8n errorTrigger ist (feuert nur bei echten Fehlern, nicht via executeWorkflow ansteuerbar),
 # prueft das Lint deterministisch die Definition:
 #   (1) Struktur: erwartete Nodes/Typen + Verdrahtung On Error -> Load alert texts -> Read LLM status -> Note LLM pause
-#       -> Format Message -> Send Telegram Alert; die drei Lese-Knoten laufen mit onError=continue + alwaysOutputData (der
+#       -> Format Message -> Keep for morning -> Kept? -> Send Telegram Alert; die drei Lese-Knoten laufen mit onError=continue + alwaysOutputData (der
 #       Alarm haengt nie an DB oder Gateway), Load alert texts ohne Retry
 #   (2) Send-Node: chatId gesetzt + Telegram-Credential + appendAttribution:false + Retry On Fail; der Format-Message-Code
 #       referenziert execution/workflow/error, escapt _ * ` [ und filtert Harness-Executions (Test Webhook)
@@ -174,18 +174,21 @@ if ($en) {
     Check 'Load alert texts: onError=continue, alwaysOutputData, kein Retry' {
         $null -ne $lt -and $lt.onError -eq 'continueRegularOutput' -and $lt.alwaysOutputData -eq $true -and -not $lt.retryOnFail
     }
-    Check 'Verdrahtung: Format Message -> Send'     { $c.'Format Message'.main[0][0].node -eq $send.name }
+    $kp = $nodes | Where-Object { $_.name -eq 'Keep for morning' } | Select-Object -First 1; $dj = "$($fmt.parameters.jsCode)"
+    Check 'Ablage fuer den Morgen haelt den Alarm nur mit bestaetigtem ok zurueck, Fehler der Morgen-Nachricht und ihrer Sender nie' {
+        "$($c.'Format Message'.main[0][0].node)|$($c.'Keep for morning'.main[0][0].node)|$(@($c.'Kept?'.main[0]).Count)|$($c.'Kept?'.main[1][0].node)" -eq "Keep for morning|Kept?|0|$($send.name)" -and
+        $kp.onError -eq 'continueRegularOutput' -and $kp.alwaysOutputData -eq $true -and "$($kp.parameters.query)" -match "'direct' = 'false' THEN core\.fn_morning_note" -and
+        @('core.cron_morning', 'core.sub_send_messages', 'core.sub_send_chat_prompt' | Where-Object { -not $dj.Contains("'$_'") }).Count -eq 0
+    }
 
     # Format-Message-Code referenziert die Error-Trigger-Felder (sonst leere/falsche Alerts)
     $js = "$($fmt.parameters.jsCode)"
     Check 'Code referenziert execution + workflow + error.message' {
         $js -match 'execution' -and $js -match 'workflow' -and $js -match 'error'
     }
-    # Telegram parst legacy Markdown: rohe _/*/`/[ (Workflow-/Node-Namen!) fressen Underscores
-    # oder crashen den Alert ("can't parse entities"), der Formatter muss also escapen.
+    # Rohe _ * ` [ (Workflow- und Node-Namen) verschluckt Telegram oder lehnt den Alarm ab ("can't parse entities").
     Check 'Code escapt Markdown-Entities (_ * ` [)' { $js -match 'replace\(/\[_\*' }
-    # Suite-Rauschen: Harness-getriggerte Executions (Root-Trigger 'Test Webhook') duerfen nie
-    # alerten (abgebrochene Timeout-Stopps der Test-Skripte feuerten sonst Owner-Alerts).
+    # Abgebrochene Laeufe der Test-Skripte (Root-Trigger 'Test Webhook') duerfen den Owner nie alarmieren.
     Check 'Code filtert Harness-Executions (Test Webhook)' { $js -match 'Test Webhook' }
 
     # (3) Logik-Test: Format-Message-JS gegen synthetische Payloads ausfuehren (node lokal oder per Docker, Invoke-LintNode).
@@ -194,10 +197,7 @@ if ($en) {
         $payload = '{"execution":{"error":{"message":"connection refused"},"lastNodeExecuted":"Finance Agent","url":"https://n8n.example/exec/1"},"workflow":{"name":"agent.finance"}}'
         # Harness-Payload: Root-Trigger = Test Webhook -> muss unterdrueckt werden (leeres Array).
         $payloadH = '{"execution":{"error":{"message":"This operation was aborted"},"lastNodeExecuted":"Finance Agent","executionContext":{"triggerNode":{"name":"Test Webhook","type":"n8n-nodes-base.webhook"}}},"workflow":{"name":"agent.finance"}}'
-        # jsCode liest die Fehler-Daten ueber $('On Error').all() ('Load alert texts' liefert die Owner-Texte)
-        # -> in Funktion wrappen; die Fakes liefern item und all() ('Load alert texts' leer -> englische
-        # Ersatztexte, wie bei einem DB-Ausfall).
-        # Shape-tolerant, damit der Logik-Test auch bei Regression laeuft; die Shape erzwingt Gesetz (5) unten.
+        # Fakes fuer $('On Error') und $('Load alert texts'); dessen Texte leer -> englische Ersatztexte wie bei einem DB-Ausfall.
         $script = "const __p = $payload;`nconst __h = $payloadH;`n" +
                   "const fn = (`$input, `$) => {`n$js`n};`n" +
                   "const mk = (p) => ({ item: { json: p }, all: () => [ { json: p } ], first: () => ({ json: p }) });`n" +

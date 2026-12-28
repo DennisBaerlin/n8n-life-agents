@@ -62,7 +62,7 @@ test('jede Kern-Datei nennt ihre n8n-Quelle', () => {
   const rows = Object.keys(STATE);
   assert.deepEqual(rows.filter((f) => !existsSync(join(REPO, f))), [], 'Zeile ohne Kern-Datei');
   assert.deepEqual(rows.filter((f) => !Object.keys(STATE[f]!).length), [], 'Zeile ohne Quelle');
-  assert.deepEqual(kernFiles('agents', 'tools', 'crons').filter((f) => !STATE[f]), [], 'Kern-Datei ohne Zeile');
+  assert.deepEqual(kernFiles('agents', 'tools', 'crons', 'services').filter((f) => !STATE[f]), [], 'Kern-Datei ohne Zeile');
   // Eine Hilfsdatei ohne eigenen Ablauf steckt in den Abläufen der Dateien, die sie einbinden; deren Meldung nennt sie mit.
   const reached = new Set(rows.flatMap((f) => imports(f)));
   assert.deepEqual(kernFiles('lib').filter((f) => !STATE[f] && !reached.has(f)), [], 'Hilfsdatei, die keine Zeile erreicht');

@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { Db, HttpClient, JsonObject, PackageName, Queryable } from '../src/types.ts';
-import { collectLog, kern, OWNER, REPO } from './helpers.ts';
-import type { Mocks } from './helpers.ts';
+import { collectLog, kern, OWNER, REPO, waitingAlarms } from './helpers.ts';
+import type { Mocks, TgCall } from './helpers.ts';
 import { builtNodes, evaluate, nodeOf, nodeView } from './tool_bench.ts';
 import type { Items, Node } from './tool_bench.ts';
 import type { Recorder } from './recorder.ts';
@@ -35,6 +35,14 @@ export function shippedSend(pkg: PackageName, workflow: string, node: string, it
   };
 }
 
+// Gesendete Nachrichten in lesbarer Form; bei einem Bild ist text seine Unterschrift.
+export const readable = (calls: readonly TgCall[]) => calls.map(({ method, body }) => {
+  const raw = body.reply_markup;
+  const markup = (typeof raw === 'string' ? JSON.parse(raw) : raw ?? {}) as { inline_keyboard?: { text: string; callback_data: string }[][] };
+  return { method, chat: String(body.chat_id), text: String(body.text ?? body.caption), ...(body.disable_notification ? { silent: true } : {}),
+    buttons: (markup.inline_keyboard ?? []).map((row) => row.map((x) => [x.text, x.callback_data])) };
+});
+
 // painter: startRecorder() ohne Adresse spielt den Bild-Maler; ohne die Angabe malt niemand, und jede Nachricht kommt als Text.
 export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks, { painter, ...o }: { secrets?: Record<string, string>; http?: HttpClient; painter?: Recorder } = {}) {
   const setConfig = (category: string, key: string, value: string) => admin.many('UPDATE core.config SET value = $3 WHERE category = $1 AND key = $2', [category, key, value]);
@@ -42,19 +50,21 @@ export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks,
   const setLang = (person: number, lang: string) => admin.many(
     "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, ARRAY['facts', 'persons', $1, 'language'], to_jsonb($2::text)) WHERE name = 'family'", [String(person), lang]);
   const forget = async (...tables: string[]) => { for (const table of tables) await admin.many(`DELETE FROM ${table}`); };
+  const alarms = () => waitingAlarms(admin);
   return {
     setConfig, setLang,
     // Für beforeEach. Auch offene Läufe der Tests davor: Der Zeitplaner beendete sie sonst mit einer Nachricht.
     async reset() {
-      await forget('agent.runs', 'core.notification_state', 'core.proactive_budget', 'agent.reminder_pause');
+      await forget('agent.runs', 'agent.morning_notes', 'core.notification_state', 'core.proactive_budget', 'agent.reminder_pause');
       await setLang(0, 'de');
       await setConfig('general', 'reminders_from', '0');
       await setConfig('general', 'reminders_until', '24');
       await m.scenarios([]);
     },
-    // key = Paket und Dateiname. sent = jede Nachricht dieses Laufs, auch Alarme; bei einem Bild ist text seine Unterschrift. painted = Aufträge an den Maler.
+    // key = Paket und Dateiname. sent = jede Nachricht dieses Laufs, ohne die Störungen: Die warten als alarms („Ort Code“) auf die Morgen-Nachricht; bei einem Bild ist text seine Unterschrift. painted = Aufträge an den Maler.
     async run(key: `${PackageName}.${string}`) {
       const [messages, models, pictures] = [m.tgCalls().length, m.modelCalls().length, painter?.calls.length ?? 0];
+      const waiting = (await alarms()).length;
       const { log, rows } = collectLog();
       const k = await kern({ ...o, ...(painter ? { cardUrl: painter.url } : {}), db, packagesDir: join(REPO, 'packages'), agents: [], crons: [key], mocks: m, log });
       try {
@@ -64,13 +74,8 @@ export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks,
         await admin.many("INSERT INTO core.schedule_state (key, last_due_at) VALUES ($1, now() - interval '1 hour')", [key]);
         await k.scheduler.tick();
       } finally { await k.stop({ waitMs: 0 }); }
-      const sent = m.tgCalls().slice(messages).map(({ method, body }) => {
-        const raw = body.reply_markup;
-        const markup = (typeof raw === 'string' ? JSON.parse(raw) : raw ?? {}) as { inline_keyboard?: { text: string; callback_data: string }[][] };
-        return { method, chat: String(body.chat_id), text: String(body.text ?? body.caption), ...(body.disable_notification ? { silent: true } : {}),
-          buttons: (markup.inline_keyboard ?? []).map((row) => row.map((x) => [x.text, x.callback_data])) };
-      });
-      return { sent, painted: (painter?.calls ?? []).slice(pictures).map((c) => c.body), rows, prompts: m.modelCalls().slice(models), code: rows.find((r) => r.event === 'schedule_error')?.fields.code, ran: rows.some((r) => r.event === 'schedule_run') };
+      const sent = readable(m.tgCalls().slice(messages));
+      return { sent, alarms: (await alarms()).slice(waiting), painted: (painter?.calls ?? []).slice(pictures).map((c) => c.body), rows, prompts: m.modelCalls().slice(models), code: rows.find((r) => r.event === 'schedule_error')?.fields.code, ran: rows.some((r) => r.event === 'schedule_run') };
     },
     // Was der gebaute Ablauf core.cron_morning jetzt schickte, ohne die Fragen. Die Datenbank steht danach wie vorher.
     async shippedMorning() {

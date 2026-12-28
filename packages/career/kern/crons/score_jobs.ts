@@ -1,14 +1,13 @@
-// Werktägliche Stellen-Suche je Person: holen, von Claude bewerten lassen, alles speichern, die besten schicken.
+// Werktägliche Stellen-Suche je Person: holen, von Claude bewerten lassen, alles speichern, die besten für die
+// Morgen-Nachricht vormerken (career.fn_morning_due).
 // Zwilling von packages/career/build/workflows/cron.score_jobs.ps1.
 import { defineCron, KernError, type CronContext } from '../../../../provisioning/kern/src/types.ts';
 import { answerText, stripFences } from '../../../core/kern/lib/model_answer.ts';
 import { modelId } from '../../../core/kern/lib/model_id.ts';
-import { JOB_CARD_KEYS, jobCard, type JobCard } from '../lib/job_card.ts';
 import { fetchPostings, type Posting, type Search } from '../lib/job_sources.ts';
 
 const PERSONS = `SELECT
   p.person_id,
-  agent.fn_person_chat_id(p.person_id) AS chat_id,
   agent.fn_ui_texts_for(jsonb_build_object('chat_id', agent.fn_person_chat_id(p.person_id)))->>'language_label' AS language_label,
   (SELECT metadata->'facts' FROM agent.core_contexts WHERE name = 'career_planning__'    || p.person_id) AS planning,
   career.fn_job_search_employment((SELECT metadata->'facts' FROM agent.core_contexts WHERE name = 'career_planning__' || p.person_id)) AS employment_filter,
@@ -44,7 +43,7 @@ const SCHEMA = {
 };
 
 interface Person extends Search {
-  person_id: string; chat_id: string | number; language_label: string | null;
+  person_id: string; language_label: string | null;
   profile: string | null; profile_skills: unknown; preferences: string | null; threshold: number; max_per_run: number;
 }
 type Scored = Posting & { i: number; score: number | null; reasoning: string | null };
@@ -76,22 +75,22 @@ async function rate(ctx: CronContext, model: string, p: Person, postings: Postin
 }
 
 // Die besten ab der Schwelle und eine darunter als Blick über den Tellerrand.
-export function choose(scored: readonly { i: number; score: number | null }[], threshold: number, max: number): { shown: Set<number>; stretch: number | null } {
+export function choose(scored: readonly { i: number; score: number | null }[], threshold: number, max: number): { offered: Set<number>; stretch: number | null } {
   const rated = scored.filter((s) => s.score !== null).sort((a, b) => b.score! - a.score!);
   const stretch = rated.find((s) => s.score! < threshold)?.i ?? null;
-  const shown = new Set(rated.filter((s) => s.score! >= threshold).slice(0, max).map((s) => s.i));
-  if (stretch !== null) shown.add(stretch);
-  return { shown, stretch };
+  const offered = new Set(rated.filter((s) => s.score! >= threshold).slice(0, max).map((s) => s.i));
+  if (stretch !== null) offered.add(stretch);
+  return { offered, stretch };
 }
 
 export default defineCron({
-  scheduleKey: 'score_jobs',
+  scheduleKey: 'job_scan',
   enableKey: 'score_jobs',
-  // Je Person höchstens gut zwei Minuten Holen, 120 s Bewerten, dazu Speichern und Senden.
+  // Je Person höchstens gut zwei Minuten Holen, 120 s Bewerten, dazu Speichern.
   timeoutS: 1800,
   async run(ctx) {
     const persons = await ctx.db.as('host').many<Person>(PERSONS);
-    const n = { persons: persons.length, postings: 0, unrated: 0, cards: 0 };
+    const n = { persons: persons.length, postings: 0, unrated: 0, offered: 0 };
     if (!persons.length) return n;
     const model = await modelId(ctx.db.as('host'), 'career', 'job_scorer');
     const keys = { adzunaId: ctx.secret('ADZUNA_APP_ID'), adzunaKey: ctx.secret('ADZUNA_APP_KEY'), jsearchKey: ctx.secret('JSEARCH_API_KEY') };
@@ -109,24 +108,15 @@ export default defineCron({
         const postings = await fetchPostings({ http: ctx.http, signal: ctx.signal, rebuilt }, p, keys);
         if (!postings.length) continue;
         const scored = await rate(ctx, model, p, postings);
-        const { shown, stretch } = choose(scored, Number(p.threshold), Number(p.max_per_run));
+        const { offered, stretch } = choose(scored, Number(p.threshold), Number(p.max_per_run));
         n.postings += scored.length;
         n.unrated += scored.filter((s) => s.score === null).length;
-        const cards: JobCard[] = [];
         for (const s of scored) {
           const r = await ctx.write({ fn: 'career.fn_record_job_match', role: 'host' }, {
             source: s.source, board: s.board, external_id: s.external_id, person_id: p.person_id, title: s.title, employer: s.employer, location: s.location,
-            url: s.url, score: s.score, score_reasoning: s.reasoning, is_serendipity: s.i === stretch, raw: s.raw,
+            url: s.url, score: s.score, score_reasoning: s.reasoning, is_serendipity: s.i === stretch, to_offer: offered.has(s.i), raw: s.raw,
           });
-          if (r.ok === true && shown.has(s.i)) cards.push({ ...s, id: Number(r.job_match_id), stretch: s.i === stretch, score: s.score! });
-        }
-        if (!cards.length) continue;
-        const chatId = String(p.chat_id);
-        const texts = await ctx.texts({ chatId, keys: JOB_CARD_KEYS });
-        for (const card of cards) {
-          const { text, buttons } = jobCard(texts, card);
-          await ctx.tg.sendText(chatId, text, { buttons });
-          n.cards++;
+          if (r.ok === true && offered.has(s.i)) n.offered++;
         }
       } catch (err) {
         // Der Fehler einer Person kostet die übrigen nichts; gemeldet wird am Ende der erste.

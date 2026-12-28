@@ -344,7 +344,7 @@ test('Zeitplan, Senden scheitert: genau ein Versuch, der Lauf ist gescheitert, A
   await m.tgSwitch('fail', { method: 'sendMessage', code: 500, times: 1 });
   const failed = await c.run(CHECK);
   assert.deepEqual([failed.ran, failed.code, failed.sent.filter((s) => s.text.startsWith(text('core.monitor.title'))).length], [false, 'monitor_alert_unsent', 1]);
-  assert.equal(failed.sent.length, 2, 'dazu genau ein Alarm');
+  assert.deepEqual([failed.sent.length, failed.alarms], [1, [`cron ${CHECK} monitor_alert_unsent`]]);
   const state = await b.admin.many("SELECT label, status, next_check_at <= now() AS due, problem_pending_at IS NOT NULL AS pending FROM agent.monitor_triggers WHERE label LIKE 'T %' ORDER BY label");
   assert.deepEqual(state, [{ label: 'T Frist', status: 'armed', due: true, pending: false }, { label: 'T Hinweis', status: 'armed', due: true, pending: false },
     { label: 'T Problem', status: 'armed', due: false, pending: true }, { label: 'T Schwelle', status: 'armed', due: false, pending: false }]);

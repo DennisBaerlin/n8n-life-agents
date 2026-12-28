@@ -1,5 +1,5 @@
 // Täglicher Abruf der Wechselkurse und Edelmetall-Preise, dazu das Aufräumen alter Import-Stapel. Zwilling von
-// packages/finance/build/workflows/cron.refresh_fx_rates.ps1, ohne das Nachholen. Einen Ausfall der Quellen meldet remind_missing_prices, nie dieser Lauf.
+// packages/finance/build/workflows/cron.refresh_fx_rates.ps1, ohne das Nachholen. Einen Ausfall der Quellen meldet die Morgen-Nachricht, nie dieser Lauf.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { defineCron, KernError, type CronResult, type Json, type JsonObject } from '../../../../provisioning/kern/src/types.ts';
 

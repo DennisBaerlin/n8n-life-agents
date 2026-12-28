@@ -6,6 +6,7 @@ import { KernError } from '../../types.ts';
 import type { ModelClient } from '../../types.ts';
 import { sendDuePrompt } from '../due_prompt.ts';
 import { choiceAgents } from '../manifest_view.ts';
+import type { ManifestView } from '../types.ts';
 import type { Result, Route, Tap } from './dispatch.ts';
 import { handoffRoute } from './handoff.ts';
 
@@ -25,10 +26,16 @@ async function answered(t: Tap, r: Result): Promise<string | undefined> {
     replied: false, runStartedAt: '', sendNext: then === 'text' ? 'text' : then === 'next' ? 'true' : 'false', agent: '', ...(note?.text ? { noteText: note.text } : {}),
   }, t.d)); });
   const agent = then === 'continue' ? next?.agent?.replace(/^agent\./, '') : undefined;
-  // Der Tipp hat den Plan in Kraft gesetzt: Ohne weitere Frage kommen gleich die vereinbarten Einträge.
-  if (!agent && rollout === true && !sent) await t.soft('plan_rollout', () => t.d.menus.rolloutNext({ chatId: t.chatId, footerKey: '', skip: false, agent: next?.agent ?? '', runStartedAt: t.runAt }));
+  // Der Tipp hat den Plan in Kraft gesetzt oder in der Morgen-Nachricht den nächsten Schritt verlangt: Ohne weitere Frage kommt er gleich.
+  if (!agent && rollout === true && !sent) await t.soft('plan_rollout', () => t.d.menus.rolloutNext({ chatId: t.chatId, footerKey: '', skip: false, agent: r.domain ? adviserOf(t.d.manifests, String(r.domain)) : next?.agent ?? '', runStartedAt: t.runAt }));
   if (!agent || !choiceAgents(t.d.manifests).has(agent)) return undefined;
   return t.run({ agent, mode: 'advisor', task: next?.text ?? '', tapTask: true, ...(next?.as === 'task' ? {} : { language: false }) });
+}
+
+// Mit „agent.“ davor, wie ihn die Datenbank kennt.
+function adviserOf(m: ManifestView, domain: string): string {
+  const found = [...m.advisors.values()].find((a) => a.domain === domain && a.planStep);
+  return found ? `agent.${found.agent}` : '';
 }
 
 const tell = (t: Tap, where: string, chatId: string, key: string): Promise<void> => t.soft(where, async () => t.d.tg.sendText(chatId, await t.text(key)));
@@ -37,7 +44,7 @@ export const makeRoutes = (s: RouteSenders = {}): readonly Route[] => [
   handoffRoute,
   { prefix: 'q', accepts: () => true, run: answered },
   // Plan-Knopf, während eine Frage des Beraters wartet, oder eine Frage aus der Liste „Offen“: Sie kommt ohne Lauf.
-  ...['plan', 'open'].map((prefix): Route => ({ prefix, accepts: (r) => r.then === 'next', run: answered })),
+  ...['plan', 'open'].map((prefix): Route => ({ prefix, accepts: (r) => r.then === 'next' || r.rollout === true, run: answered })),
   {
     prefix: 'list', accepts: (r) => r.route === 'list',
     async run(t, r) {

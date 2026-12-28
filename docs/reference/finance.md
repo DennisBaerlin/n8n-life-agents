@@ -45,7 +45,7 @@ Ein Sofort-Hinweis steht dort, wo beim Schreiben ein Mensch dabei ist; der Berat
 - **Alle Feed-Währungen statt nur benutzter, bei uns anders:** Ghostfolio und Beancount holen nach Bedarf; unsere Quelle liefert alle in einer Antwort.
 - **Keine Altersgrenze beim Lesen, bei uns anders als ERPNext:** Ein Ausfall der Quelle leerte sonst die Summen.
 - **Edelmetall ist ein Preisbuch je Rohstoff (wie GnuCash, Beancount), kein Wertpapier** (so Portfolio Performance, Ghostfolio): Yahoo führt für Gold nur Terminkontrakte.
-- **Kurs-Lücken meldet der Cron, nicht der Berater:** `cron_remind_missing_prices` hat den Latch je Position. Beim Berater steht die Lücke nur im Quartals-Digest, nicht im Alarm `data_quality`, sonst käme sie doppelt.
+- **Kurs-Lücken meldet die Morgen-Nachricht, nicht der Berater:** `finance.fn_price_gap_morning` hat den Latch je Position. Beim Berater steht die Lücke nur im Quartals-Digest, nicht im Alarm `data_quality`, sonst käme sie doppelt.
 
 ## Erinnerungen zur Bank
 

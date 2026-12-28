@@ -35,7 +35,7 @@ async function share(t: Tap, r: Result): Promise<undefined> {
   await t.soft('share_plan', async () => { s = await t.d.menus.sharePlan({ domain: String(r.domain), version: Number(r.version), chatId: t.uid }); });
   const key = s.sent ? 'core.plan_share.toast_sent' : s.failed ? 'core.plan_share.toast_failed' : s.already ? 'core.plan_share.toast_already'
     : s.reason === 'stale' ? 'core.toast.plan_not_current' : 'core.plan_share.toast_none';
-  await t.soft('share_result', async () => t.d.tg.sendText(t.chatId, await t.text(key, { n: s.sent ?? 0 })));
+  await t.soft('share_result', async () => t.d.tg.sendText(t.chatId, await t.text(key)));
 }
 
 export const planRoute: Route = {

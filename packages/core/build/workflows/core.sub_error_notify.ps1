@@ -67,7 +67,9 @@ for (const item of $('On Error').all()) {
     t('core.error.time') + ': ' + ts
   ];
   if (e.url) lines.push(e.url);
-  out.push({ json: { text: lines.join(String.fromCharCode(10)).replace(/[_*`[]/g, '\\$&') } });
+  // Meldet die Morgen-Nachricht oder ihr Sender selbst einen Fehler, darf er nicht auf sie warten: Er bliebe fuer immer liegen.
+  const direct = ['core.cron_morning', 'core.sub_send_messages', 'core.sub_send_chat_prompt'].includes(w.name);
+  out.push({ json: { direct, workflow: w.name, node: e.lastNodeExecuted || '?', error: String((e.error && e.error.message) || t('core.error.unknown')).slice(0, 200), text: lines.join(String.fromCharCode(10)).replace(/[_*`[]/g, '\\$&') } });
 }
 return out;
 '@
@@ -82,6 +84,20 @@ return out;
         name        = 'Format Message'
     }
 
+    # Eine Stoerung eilt selten: sie wartet in agent.morning_notes auf die naechste Morgen-Nachricht. Nur ein bestaetigtes ok haelt den Alarm
+    # zurueck; DB weg, Fehler oder die Morgen-Nachricht selbst kaputt -> er geht sofort raus.
+    $F = "`$('Format Message').item.json"
+    $keep = Build-Pg 'Keep for morning' @(440, 0) `
+        ("=SELECT CASE WHEN x.j->>'direct' = 'false' THEN core.fn_morning_note(jsonb_build_object('role', 'owner', 'grp', 'error', 'key', 'error:' || (x.j->>'workflow') || ':' || (x.j->>'node'), " +
+         "'quiet', true, 'emoji', '🔧', 'name', core.fn_ui_tpl('core.note.error_name'), 'text', core.fn_ui_tpl('core.note.error_one'), 'button', core.fn_ui_tpl('core.note.btn_error'), " +
+         "'head', core.fn_ui_tpl('core.note.error_head'), 'foot', core.fn_ui_tpl('core.note.error_foot'), " +
+         "'detail', core.fn_ui_tpl('core.note.error_detail', jsonb_build_object('workflow', x.j->>'workflow', 'step', x.j->>'node', 'date', core.fn_ui_date(core.fn_today()), 'time', to_char(now(), 'HH24:MI'), 'error', x.j->>'error')))) " +
+         "ELSE '{""ok"": false}'::jsonb END AS r FROM (SELECT `$1::jsonb AS j) x;") `
+        ([ordered]@{ direct = "$F.direct"; workflow = "$F.workflow"; node = "$F.node"; error = "$F.error" })
+    $keep['onError'] = 'continueRegularOutput'
+    $keep['alwaysOutputData'] = $true
+    $ifKept = Build-If 'Kept?' @(660, 0) '={{ ($json.r || {}).ok === true }}' 'true' 'equals' 'boolean'
+
     # Inline (nicht New-TelegramSendNode): Text wird nicht escapt (Format Message escapt upstream).
     # chatId = Platzhalter -> deploy_workflows.sh re-injiziert die echte Owner-chat_id.
     $mark = Resolve-MessageMark 'Send Telegram Alert' 'error_alert'
@@ -89,11 +105,11 @@ return out;
         parameters  = [ordered]@{
             additionalFields = [ordered]@{ appendAttribution = $false; disable_notification = $mark.Silent }
             chatId           = '__OWNER_CHAT_ID__'
-            text             = "={{ `$json.text }}"
+            text             = "={{ `$('Format Message').item.json.text }}"
         }
         type        = 'n8n-nodes-base.telegram'
         typeVersion = 1.2
-        position    = @(440, 0)
+        position    = @(880, 0)
         id          = (New-Id)
         name        = 'Send Telegram Alert'
         notes       = $mark.Note
@@ -107,7 +123,7 @@ return out;
     $stickyOverview = Build-Sticky 'Doc: Überblick' @(-240, -380) -Header 'Ablauf' `
         'core.sub_error_notify' `
         ("Globaler Fehler-Notifier: n8n ruft ihn automatisch, wenn ein Workflow mit settings.errorWorkflow auf ihn fällt (nur automatische Executions, nicht manuelle Tests im Editor).`n`n" +
-         "On Error (Error Trigger) -> Load alert texts (Owner-Sprache, core.fn_ui_texts_for; onError continue, kein Retry) -> Read LLM status -> Note LLM pause (KI-Pause erkannt: kein Roh-Alarm, Owner-Karte; Doc: KI-Pause) -> Format Message (Texte aus dem Katalog, Zeit im Owner-Locale; DB weg -> englische Ersatztexte, der Alarm geht immer raus) -> Send Telegram Alert (an den Owner-Chat). Zweiter Ast: Clear card lock (Karte-offen-Sperre eines gescheiterten Gate-Laufs löschen). Erster Ast (liegt höher, läuft vor dem Alarm): Clear thinking lease (Schalter der 'Bot denkt nach'-Schleife eines gescheiterten Orchestrator-Laufs löschen, agent.fn_delete_thinking_lease).`n`n" +
+         "On Error (Error Trigger) -> Load alert texts (Owner-Sprache, core.fn_ui_texts_for; onError continue, kein Retry) -> Read LLM status -> Note LLM pause (KI-Pause erkannt: kein Roh-Alarm, Owner-Karte; Doc: KI-Pause) -> Format Message (Texte aus dem Katalog, Zeit im Owner-Locale; DB weg -> englische Ersatztexte, der Alarm geht immer raus) -> Keep for morning (core.fn_morning_note: wartet auf die nächste Morgen-Nachricht) -> Kept? -> nur ohne bestätigtes ok Send Telegram Alert (sofort an den Owner-Chat: DB weg, oder die Morgen-Nachricht bzw. ihr Sender ist selbst gescheitert). Zweiter Ast: Clear card lock (Karte-offen-Sperre eines gescheiterten Gate-Laufs löschen). Erster Ast (liegt höher, läuft vor dem Alarm): Clear thinking lease (Schalter der 'Bot denkt nach'-Schleife eines gescheiterten Orchestrator-Laufs löschen, agent.fn_delete_thinking_lease).`n`n" +
          "Genutzte Felder des Error Triggers: execution.error.message, execution.lastNodeExecuted, execution.url (optional), workflow.name.") `
         -Height 360 -Width 500
 
@@ -164,7 +180,7 @@ return out;
         "Load alert texts -> Read LLM status (Gateway /__llm_status, onError continue) -> Note LLM pause (core.fn_llm_incident_note; Code aus der Fehlermeldung, wenn der Gateway ihn eingefügt hat, sonst nur bei n8n-HTTP-Überschrift UND Gateway-Fehler jünger als 2 Min nach dem Start des letzten Erfolgs: Get-LlmPauseCodeJs; sonst other) -> Format Message (sortierter Fall: kein Roh-Alarm) und Pause card? -> Send LLM pause (core.sub_send_messages: die Owner-Karte, nur beim ersten Mal je Pause). DB oder Gateway weg -> other, der normale Roh-Alarm geht raus." `
         -Height 240 -Width 420
 
-    $nodes = @($onError, $loadTexts, $llmStatus, $llmNote, $format, $send, $ifCard, $sendCard, $clearLock, $closeCards, $clearThinking, $stickyOverview, $stickyFormat, $stickyLock, $stickyPause)
+    $nodes = @($onError, $loadTexts, $llmStatus, $llmNote, $format, $keep, $ifKept, $send, $ifCard, $sendCard, $clearLock, $closeCards, $clearThinking, $stickyOverview, $stickyFormat, $stickyLock, $stickyPause)
     $conns = [ordered]@{
         # Ausfuehrungs-Reihenfolge (v1) folgt der Leinwand-Position, nicht dieser Liste: Clear thinking lease (oben) zuerst.
         'On Error'         = @{ main = @( ,@( (E 'Load alert texts'), (E 'Clear card lock'), (E 'Close cards'), (E 'Clear thinking lease') ) ) }
@@ -172,7 +188,9 @@ return out;
         'Read LLM status'  = @{ main = @( ,@( E 'Note LLM pause' ) ) }
         'Note LLM pause'   = @{ main = @( ,@( (E 'Format Message'), (E 'Pause card?') ) ) }
         'Pause card?'      = @{ main = @( @( E 'Send LLM pause' ), @() ) }
-        'Format Message' = @{ main = @( ,@( E 'Send Telegram Alert' ) ) }
+        'Format Message'   = @{ main = @( ,@( E 'Keep for morning' ) ) }
+        'Keep for morning' = @{ main = @( ,@( E 'Kept?' ) ) }
+        'Kept?'            = @{ main = @( @(), @( E 'Send Telegram Alert' ) ) }
     }
 
     $wf = Build-Workflow 'core.sub_error_notify' $nodes $conns

@@ -59,7 +59,7 @@ function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; ht
   const tg = { ...real, ...over.tg?.(real) };
   const tools: Record<string, LoadedTool> = Object.fromEntries((['owner_info', 'owner_approval', 'owner_only', 'self'] as const).map((tier) =>
     [tier, { key: `finance:${tier}`, package: 'finance', name: tier, workflow: 'x', def: over.tool ?? bookTool, tier } satisfies LoadedTool]));
-  const runner = makeToolRunner({ registry: { agents: new Map(), crons: new Map(), secrets: new Map(), problems: [], tools: new Map(Object.values(tools).map((t) => [t.key, t])) }, db: useDb, log, alert, secrets: () => () => undefined, settlePausesMs: [5, 5, 5] });
+  const runner = makeToolRunner({ registry: { agents: new Map(), crons: new Map(), services: new Map(), secrets: new Map(), problems: [], tools: new Map(Object.values(tools).map((t) => [t.key, t])) }, db: useDb, log, alert, secrets: () => () => undefined, settlePausesMs: [5, 5, 5] });
   const continued: Setup['continued'] = [];
   const context = (frame: { run_id: string; agent: string; depth: number; task: string }, sender: Sender): CallContext => ({ runId: frame.run_id, agent: frame.agent, package: 'finance', chatId: sender.chat_id, sender, task: frame.task,
     depth: frame.depth, db: useDb, http: null as never, model: null as never, log, signal: new AbortController().signal, tg,

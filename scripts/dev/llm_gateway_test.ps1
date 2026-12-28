@@ -20,23 +20,16 @@
 # tool_choice auto + disable_parallel_tool_use, eigener Wert unveraendert; (j2) Schalter LLM_GATEWAY_SERIAL_TOOLS=0 = nichts
 # eingefuegt · (k) Keep-Alive (eigene Unit, Takt 1,5 s):
 # Agenten-Anfang mit max_tokens 0 angestupst, Einmal-Aufruf nicht gemerkt, KEEPALIVE_HOURS=0 = aus; (k2) Anstupser ohne Antwort -> Zeitlimit · (l) Workflow-Kennung
-# (Kosten-Report): Kennzeile `<<la-wf:NAME>>` (String-/Block-System, Kette nur mit Kennzeile, 400-Wiederholung) und Header
-# x-lifeagents-workflow erreichen upstream nie, wf steht in der usage-Zeile + usage.jsonl, GET /__usage blaettert,
-# Keep-Alive-Schluessel mit/ohne Kennzeile gleich · (h) echter Upstream: POST /v1/messages/count_tokens (kostenlos)
+# (Kosten-Report): Kennzeile `<<la-wf:NAME>>` und Header x-lifeagents-workflow erreichen upstream nie, wf steht in usage; GET /__usage
+# blaettert, Keep-Alive-Schluessel gleich · (h) echter Upstream: POST /v1/messages/count_tokens (kostenlos)
 # mit TEST_ANTHROPIC_API_KEY (fehlt er oder ist er der CI-Platzhalter ci-dummy-key -> SKIP), dazu eine echte 401 mit erfundenem Schluessel (kostenlos) -> Code auth. (m) Telegram-Relay (eigene Units: Mock-Telegram 8103, Gateway 8102):
 # Reaktion durchgereicht (❤ ohne VS16, dazu 👀 🙏 😁), Methoden-Allowlist (404, kein Anthropic-Forward), Pfad mit Query -> 404, kaputtes Token -> 400,
 # Sticker erst Upload (multipart, Dateiname) dann file_id, Sticker-Name ausserhalb des Musters -> 400, Token nie im Journal.
-# (o) still tote Keep-Alive-Verbindung (Attrappe schweigt auf der Verbindung): Standard frische Verbindung je Anfrage, auch direkt danach
-# kein Haenger; Wiederverwendung (Unit 8104, LLM_GATEWAY_UPSTREAM_IDLE_MS=4000): Limit greift, lange Antwort bleibt, Abbruch ohne Wiederholung.
-# (p) Anbieter-Fehler (aufgezeichnete Antworten tests/mock_llm/anthropic_errors.json): fester Code + Datum im angereicherten Fehler,
-# x-should-retry:false bei dauerhaften Codes, err in der usage-Zeile, Zustand unter /__llm_status, Stream-Fehler, Netz weg, kein Text im Journal.
-# (q) leere Router-Antwort (end_turn ohne Text/Werkzeug, auch Leerraum, nur Denk-Block, nur Signal-Zeile, SSE): genau ein Neuversuch, beide Aufrufe gemessen; kein
-# Neuversuch fuer andere Workflows, nach einem Werkzeug-Ergebnis, bei max_tokens oder Antwort mit Text.
-# (r) unbekanntes Werkzeug (Messgeraet): Name aus System-Prompt oder Verlauf -> tool_miss + Name, sonst unlisted, fremde Form
-# invalid; angeboten oder Text -> kein Feld; JSON und SSE, Antwort unveraendert, kein Nachrichtentext in usage.jsonl.
-# (s) Form der Antwort (lib/llm_gateway_stop_case.ps1): stop, tool_uses, texts in der usage-Zeile bei angebotenen Werkzeugen.
-# Der echte Gateway-Container <p>-gateway bleibt unberuehrt und wird am Ende neu gestartet und auf Gesundheit und Privacy-Log
-# geprueft (Fall n).
+# (o) still tote Keep-Alive-Verbindung: Standard frisch je Anfrage; Wiederverwendung (Unit 8104): Limit greift, Abbruch ohne Wiederholung.
+# (p) Anbieter-Fehler (tests/mock_llm/anthropic_errors.json): Code + Datum, x-should-retry, /__llm_status, Stream-Fehler, Netz weg.
+# (q) leere Router-Antwort (auch Leerraum, nur Denk-Block, nur Signal-Zeile, SSE): genau ein Neuversuch, sonst nie.
+# (r) unbekanntes Werkzeug (Messgeraet): tool_miss mit Name, sonst unlisted, fremde Form invalid; Antwort unveraendert.
+# (s) Form der Antwort (lib/llm_gateway_stop_case.ps1). (n) Der echte Gateway-Container <p>-gateway wird am Ende neu gestartet und auf Gesundheit und Privacy-Log geprueft.
 #
 # Kein LLM-Credit (count_tokens ist laut Anthropic kostenlos). Exit = Anzahl FAIL.
 # Usage:  .\scripts\dev\llm_gateway_test.ps1 [-Verbose]   (-Verbose gibt am Ende das Journal des Test-Gateways aus).
@@ -761,6 +754,13 @@ try {
     if ($res.Status -eq '400' -and $res2.Status -eq '400' -and $res3.Status -eq '400' -and $res4.Status -eq '200' -and
         @(Get-TgEntries | Where-Object { $_.method -eq 'editMessageCaption' }).Count -eq ($n + 1)) { Pass 'Unterschrift: falsche message_id / leer / ueber 1024 sichtbare Zeichen -> 400; 1024 escapte Zeichen gehen durch' }
     else { Fail "Unterschrift-Grenzen: $($res.Status)/$($res2.Status)/$($res3.Status)/$($res4.Status)" }
+
+    # Liste mit Knoepfen je Nummer: nur die Tastatur wird ersetzt; ohne Knoepfe oder mit sechs Reihen abgelehnt.
+    $kb = { param($n) '{"chat_id":"4242","message_id":5,"buttons":[' + ((@('[{"text":"Nr. 2","data":"job:up:7:20260102:0"},{"text":"Nr. 3","data":"job:down:7:20260102:0"}]') * $n) -join ',') + ']}' }
+    $codes = @(5, 6, 0 | ForEach-Object { (Send-Tg '/__telegram/editMessageReplyMarkup' (& $kb $_)).Status }) -join '/'
+    $ed = @(Get-TgEntries | Where-Object { $_.method -eq 'editMessageReplyMarkup' }); $sentKb = @($ed[0].body.reply_markup.inline_keyboard)
+    if ($codes -eq '200/400/400' -and $ed.Count -eq 1 -and $sentKb.Count -eq 5 -and $sentKb[0][1].callback_data -eq 'job:down:7:20260102:0' -and -not $ed[0].body.text) { Pass 'Tastatur ersetzt, Text unberuehrt; ohne Knoepfe oder sechs Reihen -> 400' }
+    else { Fail "editMessageReplyMarkup: $codes, $($ed.Count) Aufrufe" }
 
     $jr = @(Get-UnitJournal $Units.tg)
     if (@($jr | Where-Object { $_.Contains('test-fake-telegram-bot-token') }).Count -eq 0) { Pass 'Bot-Token nie im Journal' } else { Fail 'Bot-Token im Journal' }

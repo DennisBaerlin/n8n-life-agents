@@ -81,7 +81,7 @@ BEGIN
   IF r->>'kind' <> 'plan_point' OR r->'card'->'picture'->'data'->'title'->>'value' <> 'finance.account_short.pic_title_funding'
      OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.savings_funding'
      OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:ask:finance:savings_funding:9'
-     OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' OR (r->'payload'->>'account_id')::int <> 9 THEN
+     OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' OR (r->'payload'->>'account_id')::int <> 9 OR r->>'open_key' IS DISTINCT FROM 'plan_funding' THEN
     RAISE EXCEPTION 'FAIL [4d savings_funding]: %', r; END IF;
 
   -- 4d2 die Auszuege zeigen keine Alltagsausgaben: nicht behaupten, dass sie fehlen (das Bild sagt es dann auch nicht)
@@ -95,7 +95,7 @@ BEGIN
   IF r->>'kind' <> 'plan_point' OR r->'card' ? 'picture' OR r->'card'->'lines'->0->>'key' <> 'finance.advisor.plan_gaps_open'
      OR r->'card'->'extra_buttons'->0->>'data' <> 'plan:finance'
      OR r->'card'->'extra_buttons'->0->>'label_key' <> 'finance.advisor.btn_plan_resume'
-     OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' THEN
+     OR r->'card'->'extra_buttons'->1->>'data' <> 'cron_off:drift_check' OR r->>'open_key' IS DISTINCT FROM 'plan_gaps' THEN
     RAISE EXCEPTION 'FAIL [4e plan_gaps]: %', r; END IF;
   IF finance.fn_advisor_alert_prompt(jsonb_build_object('kind', 'plan_gaps', 'plan_button', false, 'msg', '[]'::jsonb), '111') IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [4e nur Notreserve -> NULL]'; END IF;

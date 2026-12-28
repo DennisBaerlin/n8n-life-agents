@@ -221,6 +221,7 @@ test('Anzeige-Aufrufe werfen nie; nur nach einem Abriss folgt sofort ein zweiter
     ['setMessageReaction', () => tg.react('1', 5, '❤'), { chat_id: '1', message_id: 5, reaction: [{ type: 'emoji', emoji: '❤' }] }],
     ['editMessageText', () => tg.editText('1', 5, '<b>x</b>'), { chat_id: '1', message_id: 5, text: '<b>x</b>', parse_mode: 'HTML', disable_web_page_preview: true }],
     ['editMessageCaption', () => tg.editCaption('1', 5, 'x'), { chat_id: '1', message_id: 5, caption: 'x', parse_mode: 'HTML' }],
+    ['editMessageReplyMarkup', () => tg.editButtons('1', 5, [[{ text: 'a', data: 'x:1' }]]), { chat_id: '1', message_id: 5, reply_markup: { inline_keyboard: [[{ text: 'a', callback_data: 'x:1' }]] } }],
     ['answerCallbackQuery', () => tg.answerCallback('77', 'Hallo'), { callback_query_id: '77', text: 'Hallo' }],
     ['sendMessageDraft', () => tg.showThinking('1'), { chat_id: '1', draft_id: 1, text: '' }],
   ];

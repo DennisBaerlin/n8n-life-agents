@@ -29,7 +29,7 @@
 --   $fromAI/User-Input). Der CHECK erzwingt einen schema-qualifizierten, kleingeschriebenen Bezeichner
 --   ohne Injection-Zeichen; der Wrapper pinnt search_path=pg_catalog + to_regprocedure-Guard.
 --
--- Tunbare Skalare (Kadenz schedule.drift_check/plan_review, Modell model.advisor_review) leben in
+-- Tunbare Skalare (Kadenz schedule.plan_review, Modell model.advisor_review) leben in
 --   core.config (nicht hier — keine Modell-Kopplung in die Registry; der Selector-Node fragt Config ab).
 -- ============================================================
 
@@ -56,10 +56,9 @@ ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS advisor_agent text;
 -- tragen darf — Quelle von core.fn_note_context_allowed.
 -- Default false (fail-closed); der Seed setzt es aus dem Manifest-advisors-Block.
 ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS learn_notes boolean NOT NULL DEFAULT FALSE;
--- Roter Faden: die Domaene hat einen eigenen Review-Cron (estate: cron_review_register, kein Publish)
--- -> die geteilten Advisor-Crons (drift_check/plan_review, Get-AdvisorFanoutCte) lassen sie aus. Sonst latchte der
--- geteilte Drift-Waechter ihre Alerts unter "Plan-Abweichung" (falscher Rahmen + falscher Abschalten-Knopf) und der
--- eigene Cron faende den Latch schon verbraucht. Default false; der Seed setzt es aus dem Manifest-advisors-Block.
+-- Die Domaene meldet unter ihrem eigenen Schalter (estate: review_register, kein Publish) -> core.fn_advisor_hint_due(pid) und
+-- der Quartals-Rueckblick lassen sie aus; sonst kaemen ihre Punkte als Plan-Hinweis, mit falschem Rahmen und falschem
+-- Abschalten-Knopf. Default false; der Seed setzt es aus dem Manifest-advisors-Block.
 ALTER TABLE core.advisors ADD COLUMN IF NOT EXISTS own_review_cron boolean NOT NULL DEFAULT FALSE;
 -- Onboarding-Plan-Schritt: plan_step = die Domaene bietet im Onboarding den empfohlenen Schritt "Plan
 -- erstellen/fortsetzen/vervollstaendigen/ueberpruefen" an (Knopf plan:<domain> -> advisor_agent). gaps_fn = optionale

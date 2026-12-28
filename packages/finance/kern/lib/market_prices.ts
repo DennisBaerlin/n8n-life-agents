@@ -1,5 +1,5 @@
 // Holt den Kurs jeder gehaltenen Position. Für den Zeitplan und gleich nach einer Änderung am Kurs-Symbol. Fehlt ein Kurs, meldet das
-// der Zeitplan remind_missing_prices.
+// die Morgen-Nachricht (finance.fn_price_gap_morning).
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { AfterContext, CronContext, Json, JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { loadListing } from './yahoo.ts';

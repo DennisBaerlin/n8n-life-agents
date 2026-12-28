@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { Db, FnName, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
-import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until } from './helpers.ts';
+import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until, waitingAlarms } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import type { KernUnderTest } from '../src/main.ts';
 
@@ -179,23 +179,23 @@ test('Zeitplan mit unklarem Schreibvorgang: der nächste Durchgang klärt den La
 test('Zeitplan darf nicht mit der Rolle eines fremden Pakets schreiben', async () => {
   await due('career', 'fremd');
   const before = sentTo(OWNER).length;
+  await admin.many('DELETE FROM agent.morning_notes');
   const k = await kern({ db, packagesDir: packages(cronFile('fremd', "async (ctx) => { await ctx.write({ fn: 'finance.fn_x', role: 'finance_rw' }, {}); return {}; }")), crons: ['career.fremd'] });
   await k.scheduler.tick();
   assert.equal((await runOf('career.fremd'))!.error_code, 'write_role_of_other_package');
-  assert.match(sentTo(OWNER).slice(before).join('\n'), /career\.fremd[^]*write_role_of_other_package/);
+  assert.deepEqual([sentTo(OWNER).slice(before), await waitingAlarms(admin)], [[], ['cron career.fremd write_role_of_other_package']]);
   await k.stop();
 });
 
 test('Zeitplan: Schreiben scheitert technisch, genau ein Alarm vom Zeitplaner', async () => {
   await due('career', 'fest');
   const before = sentTo(OWNER).length;
+  await admin.many('DELETE FROM agent.morning_notes');
   const k = await kern({ db, packagesDir: packages(cronFile('fest', "async (ctx) => { await ctx.write({ fn: 'core.fn_gibt_es_nicht', role: 'host' }, {}); return {}; }")), crons: ['career.fest'] });
   await k.scheduler.tick();
   const run = (await runOf('career.fest'))!;
   assert.deepEqual([run.state, run.error_code], ['failed', 'write_failed']);
-  const alarms = sentTo(OWNER).slice(before);
-  assert.equal(alarms.length, 1, alarms.join('\n---\n'));
-  assert.match(alarms[0]!, /cron career\.fest[^]*write_failed/);
+  assert.deepEqual([sentTo(OWNER).slice(before), await waitingAlarms(admin)], [[], ['cron career.fest write_failed']]);
   await k.stop();
 });
 
@@ -280,6 +280,7 @@ test('Scheitert der Weg einer Nachricht oder eines Tipps, erfährt es der Owner,
       one: (sql, p) => (sql.includes("'transcription'") ? bad('db_57014') : sql.includes('fn_run_sender') && away-- > 0 ? bad('db_unreachable') : q.one(sql, p)),
       fn: (name, p) => (name === 'agent.fn_ingress_context' && Number(p.telegram_user_id) !== CHILD ? bad('db_57014') : q.fn(name, p)) };
   } }));
+  await admin.many('DELETE FROM agent.morning_notes');
   const k = await kern({ db: broken, ingress: commandIngress({}) });
   const voice = messageUpdate(9104, CHILD, '');
   delete voice.message!.text;
@@ -292,7 +293,7 @@ test('Scheitert der Weg einer Nachricht oder eines Tipps, erfährt es der Owner,
   assert.deepEqual(await codes(), updates.map(() => ({ code: 'db_57014' })));
   assert.deepEqual([sentTo(PARTNER), sentTo(CHILD), sentTo(STRANGER)], [Array(2).fill(text('core.dispatch.no_answer')), [text('core.dispatch.no_answer')], []]);
   assert.deepEqual(await admin.many('SELECT execution_id FROM agent.thinking_lease'), [], 'keine Anzeige unter der Absage');
-  assert.ok(sentTo(OWNER).some((t) => t.includes('db_57014')), 'Meldung an den Owner');
+  assert.ok((await waitingAlarms(admin)).some((a) => a.endsWith(' db_57014')), 'Meldung an den Owner');
 });
 
 test('KERN_INGRESS=on ohne fremde Teile: Der Dienst baut Verteiler, Antwort und Knopf-Wege selbst; ein Fach-Agent eines nicht installierten Pakets wird nicht angeboten', async () => {

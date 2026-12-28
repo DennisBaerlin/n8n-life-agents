@@ -259,32 +259,18 @@ test('cost: Zwilling des gebauten Textes in jeder Sprache; der Sender zeigt leer
 });
 
 // ---- Plan teilen --------------------------------------------------------------------------------------------------
-test('share_plan: jeder Erwachsene in seiner Sprache, ein Ausfall hält die anderen nicht auf, nur Zugestelltes gilt als informiert', async () => {
-  const flow = 'core.sub_share_plan';
+test('share_plan: jeder Erwachsene bekommt eine Notiz für seine Morgen-Nachricht, einmal je Plan; ein Zähler je Ausgang', async () => {
   await admin.many("INSERT INTO agent.advisor_plans (domain, plan_name, status, version, plan_md, change_summary, change_summary_lang) VALUES ('finance', 'Kern-Test', 'active', 3, 'x', 'Kern-Test: Rate {n} angepasst.', 'de')");
   await bench.setConfig('cron_enable', 'plan_news', 'true');
   const p = { domain: 'finance', version: 3, chatId: String(OWNER) };
-  const Start = { domain: p.domain, version: '3', chat_id: p.chatId };
-  const shipped: Out[] = [];
-  for (const target of runCode(builtNodes('core', flow), 'Split targets', [{}], { Start: [Start], 'Load targets': [await query(flow, 'Load targets', { Start })] })) {
-    const items = { Start, 'Split targets': target, 'Load member texts': await query(flow, 'Load member texts', {}, target) };
-    shipped.push(pick(shippedSend('core', flow, 'Send plan news', items)));
-  }
-  assert.deepEqual(shipped.map((s) => s.chat), [String(PARTNER), String(PARTNER_2)]);
-
-  for (const [o, bad] of [[{ ...p, chatId: String(PARTNER) }, 'owner_only'], [{ ...p, version: 2 }, 'stale']] as const) {
-    const { d, sent } = menus();
+  const { d, sent } = menus();
+  for (const [o, bad] of [[{ ...p, chatId: String(PARTNER) }, 'owner_only'], [{ ...p, version: 2 }, 'stale']] as const)
     assert.deepEqual(await sharePlan(d, o), { ok: false, sent: 0, failed: 0, already: 0, none: false, reason: bad });
-    assert.deepEqual(sent, []);
-  }
-  const first = menus({ blocked: [PARTNER] });
-  assert.deepEqual(await sharePlan(first.d, p), { ok: true, sent: 1, failed: 1, already: 0, none: false, reason: undefined });
-  const second = menus();
-  assert.deepEqual(await sharePlan(second.d, p), { ok: true, sent: 1, failed: 0, already: 1, none: false, reason: undefined });
-  assert.deepEqual([...second.sent, ...first.sent], shipped);
-  const third = menus();
-  assert.deepEqual(await sharePlan(third.d, p), { ok: true, sent: 0, failed: 0, already: 2, none: false, reason: undefined });
-  assert.deepEqual(third.sent, []);
+  const noted = async () => (await admin.many<{ person_id: string }>("SELECT person_id FROM agent.morning_notes WHERE grp = 'plan_finance' ORDER BY person_id")).map((r) => r.person_id);
+  assert.deepEqual(await noted(), []);
+  assert.deepEqual(await sharePlan(d, p), { ok: true, sent: 2, failed: 0, already: 0, none: false });
+  assert.deepEqual(await sharePlan(d, p), { ok: true, sent: 0, failed: 0, already: 2, none: false });
+  assert.deepEqual([await noted(), sent], [['kern_lena', 'kern_tom'], []]);
 });
 
 // ---- Geführte Abfolge ---------------------------------------------------------------------------------------------
@@ -303,9 +289,9 @@ const kept = async (source: string): Promise<string[]> =>
 test('rollout: ein echter Schritt gilt erst nach der Zustellung und steht dann im Gedächtnis; skip fragt die Datenbank nicht', async () => {
   await runSql(db, "DELETE FROM core.notification_state; UPDATE agent.advisor_plans SET synced_at = NULL WHERE domain = 'finance'");
   await bench.setConfig('cron_enable', 'plan_rollout', 'true');
-  const p = { chatId: String(OWNER), footerKey: 'core.reminders.card_footer', skip: false, agent: 'agent.finance_advisor' };
+  const p = { chatId: String(OWNER), footerKey: 'core.reminders.card_footer', skip: false, agent: 'agent.finance_advisor', runStartedAt: '' };
   const skipped = menus();
-  await rolloutNext(skipped.d, { ...p, skip: true });
+  assert.equal(await rolloutNext(skipped.d, { ...p, skip: true }), false);
   assert.deepEqual([skipped.sent, skipped.calls], [[], []]);
 
   const foreign = menus();
@@ -313,12 +299,12 @@ test('rollout: ein echter Schritt gilt erst nach der Zustellung und steht dann i
   assert.deepEqual([foreign.sent, await bench.latches('plan_rollout')], [[], []], 'Die Antwort gehört nicht zu diesem Plan');
 
   const failed = menus({ blocked: [OWNER] });
-  await rolloutNext(failed.d, p);
+  assert.equal(await rolloutNext(failed.d, p), false, 'nicht angekommen');
   assert.deepEqual(await kept('plan_rollout'), []);
   assert.deepEqual(failed.calls.map((c) => c.fn), ['core.fn_plan_rollout_claim']);
 
   const ok = menus();
-  await rolloutNext(ok.d, p);
+  assert.equal(await rolloutNext(ok.d, p), true);
   assert.deepEqual(await kept('plan_rollout'), ['finance:household:3:0']);
   const msg = [{ kind: 'tpl', value: 'core.rollout.scan_offer' }];
   assert.deepEqual(ok.sent, [await shippedStep({ chat_id: p.chatId, msg, buttons: [{ text_key: 'core.rollout.btn_scan', data: 'plan:scan:finance:3' }] }, p.footerKey)]);
@@ -326,20 +312,6 @@ test('rollout: ein echter Schritt gilt erst nach der Zustellung und steht dann i
   const again = menus();
   await rolloutNext(again.d, p);
   assert.deepEqual(again.sent, []);
-});
-
-test('rollout: Der tägliche Nachzügler braucht einen Tages-Platz; ohne Platz geht nichts hinaus, und der Merker ist frei', async () => {
-  await runSql(db, "DELETE FROM core.notification_state; DELETE FROM core.proactive_budget; UPDATE agent.advisor_plans SET synced_at = NULL WHERE domain = 'finance'");
-  await bench.setConfig('cron_enable', 'plan_rollout', 'true');
-  const p = { chatId: String(OWNER), footerKey: 'core.reminders.card_footer', skip: false, budget: true };
-  await admin.many("SELECT core.fn_proactive_claim(NULL, 'kern_' || n, 'priority') FROM generate_series(1, 9) n");
-  const full = menus();
-  await rolloutNext(full.d, p);
-  assert.deepEqual([full.sent, full.calls, await bench.latches('plan_rollout')], [[], [{ fn: 'core.fn_plan_rollout_claim', params: { chat_id: p.chatId, agent: '', run_started_at: '', budget: 'true' } }], []]);
-  await admin.many('DELETE FROM core.proactive_budget');
-  const free = menus();
-  await rolloutNext(free.d, p);
-  assert.deepEqual([free.sent.length, await admin.many('SELECT slot FROM core.proactive_budget')], [1, [{ slot: 'plan_rollout' }]]);
 });
 
 test('rollout: jede Form einer Nachricht wie in n8n; Bild zuerst, ohne Bild der Text; mehrere Merker; kein Fehler dringt nach außen', async () => {
@@ -350,7 +322,7 @@ test('rollout: jede Form einer Nachricht wie in n8n; Bild zuerst, ohne Bild der 
     await admin.many("DELETE FROM core.notification_state WHERE source = 'kern_test'");
     for (const key of ['a', 'b', 'c']) await admin.many("SELECT core.fn_should_notify('kern_test', $1, interval '30 minutes')", [key]);
     const m = menus({ ...more, host: (real) => ({ fn: <T>(name: FnName, params: JsonObject) => (name === 'core.fn_plan_rollout_claim' ? Promise.resolve({ messages } as T) : real.fn<T>(name, params)) }) });
-    await rolloutNext(m.d, { chatId: String(OWNER), footerKey, skip: false });
+    await rolloutNext(m.d, { chatId: String(OWNER), footerKey, skip: false, agent: '', runStartedAt: '' });
     return { sent: m.sent, latches: await kept('kern_test') };
   };
   const lines = [{ kind: 'tpl', value: 'core.rollout.finish' }, null, [{ kind: 'date', value: '2026-12-24' }, { kind: 'key', value: 'core.rollout.watch_offer' }]];
@@ -367,6 +339,6 @@ test('rollout: jede Form einer Nachricht wie in n8n; Bild zuerst, ohne Bild der 
   }
   assert.deepEqual(asked, Array(3).fill({ chatId: String(OWNER), domain: 'finance' }));
   const dead = menus({ host: failing('fn_plan_rollout_claim') });
-  await rolloutNext(dead.d, { chatId: String(OWNER), footerKey: '', skip: false });
+  await rolloutNext(dead.d, { chatId: String(OWNER), footerKey: '', skip: false, agent: '', runStartedAt: '' });
   assert.deepEqual([dead.sent, dead.rows.map((r) => r.fields)], [[], [{ where: 'rollout_claim', code: 'db_unreachable' }]]);
 });

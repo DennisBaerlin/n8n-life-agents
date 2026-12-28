@@ -11,6 +11,8 @@ import type { DbConfig } from './db.ts';
 import { makeErrorNotifier } from './error_notify.ts';
 import type { Alert } from './error_notify.ts';
 import { makeHttp } from './http.ts';
+import { untilAborted } from './job.ts';
+import type { JobKey } from './job.ts';
 import { coreRoutes } from './ingress/callbacks/routes.ts';
 import { finishTurn, stickerSender } from './ingress/deliver.ts';
 import { sendDuePrompt } from './ingress/due_prompt.ts';
@@ -27,15 +29,16 @@ import { makeParking } from './park.ts';
 import { sendPictures } from './pictures.ts';
 import type { PictureDeps } from './pictures.ts';
 import { quietByClock } from './cron_expr.ts';
-import { isEnabled, makeScheduler, untilAborted } from './scheduler.ts';
+import { isEnabled, makeScheduler } from './scheduler.ts';
 import { secretsFor } from './secrets.ts';
 import { makeServer } from './server.ts';
 import { makeServices } from './services.ts';
 import { handleTap } from './tap.ts';
+import { makeTapped } from './tapped.ts';
 import { makeTelegram, makeUpdateSource, unaskedOnly } from './telegram.ts';
 import { makeTelegramFiles } from './telegram_file.ts';
 import { KernError } from './types.ts';
-import type { CronContext, Db, DbRole, DefinitionProblem, HttpClient, LoadedCron, Log, PackageName, Queryable, Registry, SendPictures, ToolKey } from './types.ts';
+import type { CronContext, Db, DbRole, DefinitionProblem, HttpClient, Log, PackageName, Queryable, Registry, SendPictures, ToolKey } from './types.ts';
 import { makeUncollected } from './uncollected.ts';
 import { makeToolRunner } from './write_tool.ts';
 
@@ -223,7 +226,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const runner = makeRunner({ ...reach, services, alert, specialists, runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater,
       ...(parts ? { finishTurn: (turn, o, x) => ingress!.finishTurn(turn, o, x) } : {}) });
 
-    function cronContext(cron: LoadedCron, runId: string, dueAt: Date, signal: AbortSignal): CronContext {
+    function cronContext(cron: JobKey, runId: string, dueAt: Date, signal: AbortSignal): CronContext {
       let writes = 0;
       // Zwischen zwei Bildern kann die Zeitgrenze kommen: Auch hier geht danach nichts mehr hinaus.
       const own = { db: { as: (role: DbRole) => untilAborted(db.as(role), signal) }, tg: untilAborted(unasked, signal) };
@@ -234,8 +237,8 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
         duePrompt: (chatId, kind = 'notice') => sendDuePrompt(chatId, { replied: false, runStartedAt: '', sendNext: kind, agent: '' }, { ...own, http, log, painterUrl: config.cardUrl }),
         // telegram_error steht schon im Protokoll.
         sendReady: (chatId, m) => sendReady(chatId, m, { ...own, http, log, painterUrl: config.cardUrl }).then(() => true, () => false),
-        rolloutNext: (chatId) => rolloutNext({ ...sender, handoffPicture: (p) => sendHandoffPicture(p, { ...sender, pictures: picturesOver(own) }) },
-          { chatId, footerKey: 'core.reminders.card_footer', skip: false, budget: true }),
+        rolloutNext: (chatId, agent) => rolloutNext({ ...sender, handoffPicture: (p) => sendHandoffPicture(p, { ...sender, pictures: picturesOver(own) }) },
+          { chatId, footerKey: 'core.morning.footer', skip: false, agent, runStartedAt: '' }),
         async write(call, params) {
           if (call.role !== 'host' && call.role !== `${cron.package}_rw`) throw new KernError('definition', 'write_role_of_other_package');
           try {
@@ -269,6 +272,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     if (parts) {
       ingress = makeIngress({
         db, tg, log, alert, services, texts: sending.texts, runner, registry, ownerChatId: config.ownerChatId, wake, http, painterUrl: config.cardUrl, files,
+        runTapped: makeTapped({ registry, services, db, tg, log, alert, http, painterUrl: config.cardUrl, context: cronContext }),
         googleApiKey: config.googleApiKey, source: cut.all(makeUpdateSource(bot)),
         handoffPicture: (p) => sendHandoffPicture(p, { ...sending, tg: unasked, pictures: picturesOver({ db, tg: unasked }) }),
       }, parts);

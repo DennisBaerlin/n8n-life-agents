@@ -365,8 +365,8 @@ test('refresh_fx_rates: scheitert ein Nebenschritt in der Datenbank, laufen die 
   assert.equal(calls.length, 3);
   assert.deepEqual(await b.admin.many("SELECT DISTINCT as_of::text AS day FROM finance.fx_rates WHERE source = 'open.er-api.com'"), [{ day: new Date(published).toISOString().slice(0, 10) }], 'Tag der Quelle, nicht heute');
   await b.admin.many('DELETE FROM finance.fx_rates');
-  const { sent, code } = await without('fn_upsert_fx_rates', 'jsonb', () => c.run('finance.refresh_fx_rates'));
-  assert.deepEqual([sent.length, code], [1, 'write_failed']);
+  const { sent, alarms, code } = await without('fn_upsert_fx_rates', 'jsonb', () => c.run('finance.refresh_fx_rates'));
+  assert.deepEqual([sent, alarms, code], [[], ['cron finance.refresh_fx_rates write_failed'], 'write_failed']);
 });
 
 test('networth_snapshot: hält den Stand von heute fest, den Betrag nennt das Protokoll nicht', async () => {

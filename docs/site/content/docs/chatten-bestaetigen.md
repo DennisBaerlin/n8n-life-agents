@@ -34,7 +34,7 @@ Beantragt ein Haushaltsmitglied etwas, das du freigeben musst, steht oben auf de
 
 Das Bild malt ein kleines Programm auf deinem Rechner. Dauert das länger als 8 Sekunden, klappt es nicht oder steht auf der Karte ein ganzer Text zum Prüfen, kommt die Karte als Text mit denselben Knöpfen. Sehr lange Karten kommen als mehrere Bilder, die Knöpfe stehen dann unter dem letzten. Die Bilder lassen sich nicht weiterleiten und nicht speichern.
 
-Der Tipp geht direkt über Telegram an deinen Server — es öffnet sich kein Browserfenster, und es klappt im WLAN genauso wie unterwegs. Danach verschwinden die Knöpfe, unter der Karte steht, was du gewählt hast, und die Antwort des Assistenten bestätigt, was gespeichert wurde. Nur die Person, an die die Karte ging, kann sie beantworten. Zwei Erinnerungen (Zinsgutschrift und fehlende Kurse) nutzen noch den älteren Weg. Er braucht die Proxy-Weiterleitung `/webhook-waiting-telegram` (siehe [Installation](installation.html)); fehlt sie, öffnen ihre Knöpfe stattdessen eine Webseite (diese Ersatz-Seite zeigt n8n auf Englisch).
+Der Tipp geht direkt über Telegram an deinen Server — es öffnet sich kein Browserfenster, und es klappt im WLAN genauso wie unterwegs. Danach verschwinden die Knöpfe, unter der Karte steht, was du gewählt hast, und die Antwort des Assistenten bestätigt, was gespeichert wurde. Nur die Person, an die die Karte ging, kann sie beantworten.
 
 ## Feste Texte in deiner Sprache
 
@@ -42,9 +42,9 @@ Der Assistent antwortet immer in der Sprache, in der du schreibst. Die **festen*
 
 Deine eigene Sprache wählst du bei der Installation (Vorauswahl Deutsch). Legst du im Chat eine neue Person an, schickt dir der Assistent danach eine Karte mit einem Knopf je Sprache; am Server geht es mit `lifeagents household add` (Auswahl am Ende). Jede Person kann ihre eigene Sprache jederzeit mit `/language` (oder `/sprache`) umstellen; du als Owner kannst sie für jede Person setzen. Verbindet sich ein Mitglied, das noch keine Sprache hat, bekommt es nach deiner Bestätigung die Auswahl-Karte; die Sprache seines Telegram-Programms ist darauf mit 👉 als Vorschlag markiert, gespeichert wird aber erst sein Tipp.
 
-Das gilt auch für alles, was der Assistent **von sich aus** schickt: Erinnerungen (Zinsgutschriften, Monats-Check, Kurs- und Renten-Check, Nachlass-Aufgaben), Berater-Hinweise und Quartals-Berichte, Trigger-Meldungen, Lern-Vorschläge, Job-Karten und die Fehler-Warnung an den Owner. Jede kommt in der Sprache der Person, an die sie geht. Bei Berater-Hinweisen formuliert der Assistent den Text in deiner Sprache, Zahlen und Daten setzt aber immer das Programm ein — so kann sich dabei nichts verrechnen. Die Notfallmappe bekommt, wer sie anfordert, in der eigenen Sprache; deutsche Rechtsbegriffe (z. B. „Vorsorgevollmacht") bleiben deutsch, in English und 한국어 mit kurzer Erklärung in Klammern.
+Das gilt auch für alles, was der Assistent **von sich aus** schickt: Erinnerungen (Zinsgutschriften, Monats-Check, Kurs- und Renten-Check, Nachlass-Aufgaben), Berater-Hinweise und Quartals-Berichte, Trigger-Meldungen, Lern-Vorschläge, neue Stellen und die Fehler-Warnung an den Owner. Jede kommt in der Sprache der Person, an die sie geht. Zahlen und Daten setzt immer das Programm ein, so kann sich dabei nichts verrechnen. Die Notfallmappe bekommt, wer sie anfordert, in der eigenen Sprache; deutsche Rechtsbegriffe (z. B. „Vorsorgevollmacht") bleiben deutsch, in English und 한국어 mit kurzer Erklärung in Klammern.
 
-Die Knöpfe einer Erinnerung sagen direkt, was sie tun, z. B. „✅ Ja, so buchen" / „✏️ Anderer Betrag". Nach deinem Tipp verschwinden sie, und eine kurze Ergebnis-Zeile bestätigt, was passiert ist (z. B. „Zinsgutschrift gebucht: Tagesgeld") — klappt etwas nicht, sagt sie das, und du kannst im Chat nach dem Stand fragen.
+Die Knöpfe einer Erinnerung sagen direkt, was sie tun, z. B. „Ja, eintragen" / „Anderer Betrag". Nach deinem Tipp verschwinden sie, und eine kurze Ergebnis-Zeile bestätigt, was passiert ist (z. B. „24,00 € Zinsen auf Tagesgeld eingetragen") — klappt etwas nicht, sagt sie das, und du kannst im Chat nach dem Stand fragen.
 
 ## Listen als Bild
 
@@ -89,7 +89,8 @@ Was dein Assistent dir von sich aus sagen möchte und was nicht eilt, sammelt er
 - Gibt es nur eine Sache, kommt sie direkt. Gibt es nichts Neues, kommt nichts.
 - Bis zu drei Sachen stehen in der Nachricht, den Rest holst du mit einem Knopf.
 - Schreibst du gerade mit dem Assistenten, wartet er, bis eine halbe Stunde Ruhe ist. War dein Server um 10 Uhr aus, kommt die Nachricht später, spätestens bis 20 Uhr.
-- In der Nachricht stehen fehlende Kontoauszüge und Renteninformationen, Aufgaben bei deiner Bank, gestiegene Preise, ein Kredit, der bald endet, und eine angefangene Einrichtung oder Beratung. Andere Erinnerungen, etwa zu Zinsen oder Job-Vorschlägen, kommen noch einzeln.
+- In der Nachricht stehen fehlende Kontoauszüge und Renteninformationen, Aufgaben bei deiner Bank, gestiegene Preise, ein Kredit, der bald endet, eine angefangene Einrichtung oder Beratung, Zinsen zum Eintragen, fehlende Kurse, Hinweise zu deinem Plan und sein nächster Schritt, fehlende Vorsorge-Dokumente, neue Stellen, Vorschläge, was sich der Assistent merken könnte, Neues zu Haushaltsmitgliedern und Fehler, die nicht eilen.
+- Dieselbe Sache kommt frühestens nach einer Woche wieder.
 - Dringendes wartet nicht darauf, zum Beispiel „Konto wird knapp“ oder eine Frist.
 
 Einzelne Erinnerungen abschalten oder alles pausieren geht mit `/reminders`.
@@ -98,9 +99,9 @@ Einzelne Erinnerungen abschalten oder alles pausieren geht mit `/reminders`.
 
 Nicht jeder Button ist eine Buchungs-Bestätigung:
 
-- **👍 / 👎** unter einem vorgeschlagenen Job (vom Karriere-Coach, siehe [Karriere-Coach](karriere-coach.html)) — reines Feedback, mit dem der Assistent lernt, welche Stellen zu dir passen.
+- **👍 / 👎** hinter der Nummer einer vorgeschlagenen Stelle (vom Karriere-Coach, siehe [Karriere-Coach](karriere-coach.html)) — reines Feedback, mit dem der Assistent lernt, welche Stellen zu dir passen.
 - **Cron ein/aus** — ein Knopf zum Abschalten einer wiederkehrenden Erinnerung oder eines automatischen Checks (z. B. „Plan-Hinweise abschalten" oder „🔕 Solche Erinnerungen abschalten"). Wieder anschalten geht mit `/reminders`: Das Menü zeigt alle Erinnerungen mit Zeitplan und einem An/Aus-Knopf.
-- **Lern-Loop-Einzelbestätigung** — schlägt der optionale tägliche Lern-Check (siehe [Monitor & Guide](monitor-guide.html)) etwas vor, das er sich dauerhaft merken will, bestätigst du das Stück für Stück per Knopf, nie im Block.
+- **Lern-Loop-Einzelbestätigung** — schlägt der optionale tägliche Lern-Check (siehe [Monitor & Guide](monitor-guide.html)) etwas vor, das er sich dauerhaft merken will, kommt das als Liste mit der Morgen-Nachricht. Du bestätigst jede Nummer einzeln, nie alles auf einmal.
 
 ## Anhänge: Foto, PDF und Sprachnachricht
 

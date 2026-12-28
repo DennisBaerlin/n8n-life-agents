@@ -1,5 +1,6 @@
 // Weg einer Nachricht von der Schlange bis zum Lauf des Verteilers. Vorbild und Reihenfolge: agent.orchestrator.ps1 ab „Resolve sender“.
 import { codeOf } from '../log.ts';
+import { noteForOwner, tpl } from '../morning_note.ts';
 import type { Json } from '../types.ts';
 import { handleCommand } from './commands.ts';
 import { launch, thinkingKey } from './launch.ts';
@@ -112,12 +113,9 @@ async function listen({ c, chatId, step }: Incoming, d: IngressDeps, file: { fil
   await tell(d, chatId, `core.orch.${heard.error}`);
   if (heard.error === 'voice_empty') return null;
 
-  step('voice_owner_check');
-  const due = await d.db.as('host').one<{ notify: boolean }>("SELECT core.fn_should_notify('voice', 'transcription', interval '24 hours') AS notify");
-  if (due?.notify !== true) return null;
-  const t = await d.texts({ keys: ['core.orch.voice_owner_note', 'core.orch.reason_provider_missing'] });
-  const reason = heard.reason === 'provider_missing' ? t.fill('core.orch.reason_provider_missing', { provider: heard.provider || '-' }) : heard.reason;
-  await d.tg.sendText(d.ownerChatId, t.fill('core.orch.voice_owner_note', { reason }), { unasked: true });
+  step('voice_owner_note');
+  const reason = heard.reason === 'provider_missing' ? tpl('core.orch.reason_provider_missing', { provider: heard.provider || '-' }) : heard.reason;
+  try { await noteForOwner(d.db, { grp: 'voice', key: 'voice', emoji: '🎙️', quiet: true, detail: { reason }, footKey: 'core.orch.voice_owner_note' }); } catch (err) { await d.alert('kern.ingress', err); }
   return null;
 }
 

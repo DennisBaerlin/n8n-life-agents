@@ -37,7 +37,7 @@ const book = (over: { cancel?: Rules; result?(r: JsonObject): JsonObject; after?
   result: over.result ?? ((r) => ({ tx_id: r.tx_id })), cancel: over.cancel, after: over.after,
 });
 const load = (def: ToolDef, tier: ApprovalTier | null = 'owner_approval', name = 'book'): LoadedTool => ({ key: `finance:${name}`, package: 'finance', name, workflow: 'x', def, tier });
-const registry = (...tools: LoadedTool[]): Registry => ({ agents: new Map(), crons: new Map(), problems: [], tools: new Map(tools.map((t) => [t.key, t])),
+const registry = (...tools: LoadedTool[]): Registry => ({ agents: new Map(), crons: new Map(), services: new Map(), problems: [], tools: new Map(tools.map((t) => [t.key, t])),
   secrets: new Map([['finance', new Set(['BANK_TOKEN', 'BANK_EMPTY'])], ['demo', new Set(['DEMO_KEY'])]]) });
 
 const SECRETS: Record<string, string> = { BANK_TOKEN: 'test-fake-bank-token', BANK_EMPTY: '', DEMO_KEY: 'test-fake-demo-key' };

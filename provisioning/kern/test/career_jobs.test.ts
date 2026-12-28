@@ -1,19 +1,18 @@
-// Stellen-Suche: Quellen, Auswahl, Karte und der ganze Zeitplan. Maßstab sind die Knoten des gebauten n8n-Ablaufs; Börsen, Modell und
-// Telegram sind Attrappen.
+// Stellen-Suche: Quellen, Auswahl und der ganze Zeitplan. Maßstab sind die Knoten des gebauten n8n-Ablaufs; Börsen, Modell und Telegram
+// sind Attrappen. Gesendet wird nichts: Die vorgemerkten Stellen zeigt die Morgen-Nachricht.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import refreshSignals from '../../../packages/career/kern/crons/refresh_market_signals.ts';
 import scoreJobs, { choose } from '../../../packages/career/kern/crons/score_jobs.ts';
-import { JOB_CARD_KEYS, jobCard } from '../../../packages/career/kern/lib/job_card.ts';
 import { fetchPostings } from '../../../packages/career/kern/lib/job_sources.ts';
 import type { Search, Source } from '../../../packages/career/kern/lib/job_sources.ts';
 import { textAccess } from '../src/card_text.ts';
 import { makeHttp } from '../src/http.ts';
 import { KernError } from '../src/types.ts';
 import type { CronContext, Db, HttpClient, HttpRequest, JsonObject, ModelRequest, Queryable } from '../src/types.ts';
-import { cronBench, runCode, shippedSend } from './cron_bench.ts';
+import { cronBench, runCode } from './cron_bench.ts';
 import type { CronBench } from './cron_bench.ts';
-import { collectLog, freshDb, household, mocks, OWNER, ownModel, PARTNER, sleep } from './helpers.ts';
+import { collectLog, freshDb, household, mocks, ownModel } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { BOARDS, startJobBoards, startRecorder } from './recorder.ts';
 import type { JobBoards, Recorder } from './recorder.ts';
@@ -55,11 +54,6 @@ function shippedPostings(search: JsonObject, replies: Partial<Replies>) {
 // Bewertete Stellen des Ablaufs; answer = Text des Modells.
 const shippedScores = (found: JsonObject, answerText: string): JsonObject[] => runCode(flow, 'Apply scores', [], { 'Normalize postings': [found],
   'Score postings': [{ content: [{ type: 'text', text: answerText }], stop_reason: 'end_turn' }] });
-async function shippedCard(chat: number, start: JsonObject) {
-  const { t } = await admin.fn<JsonObject>('core.fn_ui_texts_for', { chat_id: String(chat), keys: [...JOB_CARD_KEYS] });
-  return shippedSend('career', 'agent.career.sub_send_job_card', 'Send card', { Start: { ...start, chat_id: String(chat) } }, { t: t! });
-}
-
 // ---- Aufbau -------------------------------------------------------------------------------------------------------
 let db: Db;
 let admin: Queryable;
@@ -102,10 +96,10 @@ async function seeker(person: string, planning: JsonObject = { target_roles: [{ 
   await context(`career_planning__${person}`, planning);
   await optIn(person);
 }
-const TWO = { kern_erika: OWNER, kern_lena: PARTNER };
+const TWO = ['kern_erika', 'kern_lena'];
 const scores = (...list: number[]): string => JSON.stringify({ scores: list.map((score, i) => ({ i, score, reasoning: `Grund ${i}` })) });
 const rated = (final: string, more: JsonObject = {}) => m.scenarios([{ match: 'Score each posting now.', final, ...more }]);
-const matches = () => admin.many<JsonObject>('SELECT source, external_id, score FROM career.job_matches ORDER BY id');
+const matches = () => admin.many<JsonObject>('SELECT source, external_id, score, to_offer FROM career.job_matches ORDER BY id');
 
 // ---- Quellen ------------------------------------------------------------------------------------------------------
 const signal = new AbortController().signal;
@@ -162,37 +156,21 @@ test('Quellen: Ausfall, fehlender Schlüssel und Schalter kosten nur die eine Qu
   assert.equal(calls.length, 1, 'nach dem Abbruch kein zweiter Versuch');
 });
 
-// ---- Auswahl und Karte --------------------------------------------------------------------------------------------
+// ---- Auswahl ------------------------------------------------------------------------------------------------------
 test('Auswahl wie im gebauten Ablauf: die besten bis zur Höchstzahl, bei Gleichstand die erste, dazu genau eine darunter', () => {
   for (const [list, threshold, max, want] of [
     [[1, 3, 4, 2, 3, 2], 3, 2, [1, 2, 3]], [[3, 3, 3], 3, 2, [0, 1]], [[2, 1, 2], 3, 7, [0]], [[1, 4], 1, 7, [0, 1]], [[9, 0, 9], 3, 7, []], [[2, 9, 3], 4, 0, [2]],
   ] as const) {
     const built = shippedScores({ postings: list.map((_, i) => ({ i })), threshold, max_per_run: max }, scores(...list));
-    const { shown, stretch } = choose(built.map((s, i) => ({ i, score: s.score as number | null })), threshold, max);
+    const { offered, stretch } = choose(built.map((s, i) => ({ i, score: s.score as number | null })), threshold, max);
     const chosen = (field: string) => built.flatMap((s, i) => (s[field] === true ? [i] : []));
-    assert.deepEqual([...shown].sort(), want, String(list));
-    assert.deepEqual([want, stretch === null ? [] : [stretch]], [chosen('surface'), chosen('is_serendipity')], String(list));
-  }
-});
-
-test('Karte in de, en und ko wie im gebauten Ablauf; Sonderzeichen kommen unverändert an', async () => {
-  const whole = { score: 4, title: 'Daten *Beispiel* [x]', employer: 'Beispiel_GmbH', location: 'Musterstadt', board: 'Beispiel-Börse', url: 'https://example.org/job_1', reasoning: 'Passt `gut` {score}.' };
-  const none = { employer: null, location: null, board: null, url: null, reasoning: null };
-  for (const lang of ['de', 'en', 'ko']) {
-    await bare.setLang(1, lang);
-    const texts = await textAccess(admin).texts({ chatId: String(PARTNER), keys: JOB_CARD_KEYS });
-    assert.equal(texts.lang, lang);
-    for (const card of [{ ...whole, stretch: false }, { ...whole, stretch: true }, { ...whole, ...none, stretch: false }]) {
-      const got = jobCard(texts, { id: 999999, ...card });
-      const want = await shippedCard(PARTNER, { job_match_id: 999999, is_serendipity: card.stretch, ...card });
-      assert.deepEqual([got.text, got.buttons.map((row) => row.map((x) => [x.text, x.data]))], [want.text, want.buttons], lang);
-      assert.ok(got.text.includes(whole.title));
-    }
+    assert.deepEqual([...offered].sort(), want, String(list));
+    assert.deepEqual([want, stretch === null ? [] : [stretch]], [chosen('to_offer'), chosen('is_serendipity')], String(list));
   }
 });
 
 // ---- Zeitplan -----------------------------------------------------------------------------------------------------
-test('Zwei Personen: Anfrage, gespeicherte Zeilen und Karten wie im gebauten Ablauf, jede in ihrer Sprache; der zweite Lauf schickt nichts', async () => {
+test('Zwei Personen: Anfrage, gespeicherte und vorgemerkte Stellen wie im gebauten Ablauf, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht', async () => {
   await seeker('kern_erika', { target_roles: [{ title: 'Töpfer/in' }], target_locations: ['Musterstadt'], employment_types: ['Teilzeit'] });
   await seeker('kern_lena');
   // Ohne eigenes Ja keine Suche.
@@ -200,12 +178,12 @@ test('Zwei Personen: Anfrage, gespeicherte Zeilen und Karten wie im gebauten Abl
   await context('career_profile__kern_erika', { skills: [{ name: 'Glasur', level: 'gut', since: '2015' }] });
   await context('career_preferences__kern_erika', { preferred_aspects: ['ruhig, hell', 'Garten'] });
   await full.setLang(1, 'en');
-  // Eine gewählte Stelle ohne Titel (Adzuna 5) lehnt die Datenbank ab: keine Zeile, keine Karte.
+  // Eine gewählte Stelle ohne Titel (Adzuna 5) lehnt die Datenbank ab: keine Zeile.
   const final = { kern_erika: scores(3, 1, 4, 2, 4, 2, 4, 1, 3, 2), kern_lena: scores(1, 1, 1, 1, 1, 2, 1, 1, 1, 1) };
   await m.scenarios([{ match: 'reasoning sentences: de', final: final.kern_erika }, { match: 'reasoning sentences: en', final: final.kern_lena }]);
 
   const persons = await admin.many<JsonObject>(nodeOf(flow, 'Enumerate persons').parameters.query!.replace(/^=/, ''));
-  assert.deepEqual(persons.map((p) => p.person_id).sort(), Object.keys(TWO));
+  assert.deepEqual(persons.map((p) => p.person_id).sort(), TWO);
   const { sent, rows, ran } = await full.run(CRON);
   assert.equal(ran, true);
   assert.equal(calls.length, 6);
@@ -215,9 +193,9 @@ test('Zwei Personen: Anfrage, gespeicherte Zeilen und Karten wie im gebauten Abl
       : host === 'jsearch.p.rapidapi.com' ? [null, null, KEYS.JSEARCH_API_KEY] : [null, null, undefined], host);
   }
 
-  const wanted: unknown[] = [];
+  const offered: Record<string, number> = {};
   for (const [n, person] of persons.entries()) {
-    const id = person.person_id as keyof typeof TWO;
+    const id = person.person_id as keyof typeof final;
     const { found } = shippedPostings(person, REPLIES);
     const request = JSON.parse(String(evaluate((nodeOf(flow, 'Score postings').parameters as unknown as { jsonBody: string }).jsonBody,
       { 'Loop persons': person, 'Load model config': { model: { job_scorer: 'claude-sonnet-latest' } } }, { $json: found }))) as JsonObject;
@@ -225,15 +203,12 @@ test('Zwei Personen: Anfrage, gespeicherte Zeilen und Karten wie im gebauten Abl
     assert.deepEqual({ ...body, system: (system as { text: string }[]).map((s) => s.text).join('') }, { ...request, model }, id);
 
     const built = shippedScores(found, final[id]).filter((s) => String(s.title).trim());
-    const stored = await admin.many<JsonObject>(`SELECT id, source, board, person_id, external_id, title, employer, location, url, score, score_reasoning, is_serendipity, raw
+    const stored = await admin.many<JsonObject>(`SELECT source, board, person_id, external_id, title, employer, location, url, score, score_reasoning, is_serendipity, to_offer, raw
       FROM career.job_matches WHERE person_id = $1 ORDER BY id`, [id]);
-    assert.deepEqual(stored.map(({ id: _id, ...row }) => row), built.map(({ chat_id: _chat, surface: _surface, ...row }) => row), id);
-    for (const [i, s] of built.entries()) {
-      if (s.surface === true) wanted.push(await shippedCard(TWO[id], { ...s, job_match_id: stored[i]!.id!, reasoning: s.score_reasoning! }));
-    }
+    assert.deepEqual(stored, built, id);
+    offered[id] = stored.filter((s) => s.to_offer === true).length;
   }
-  assert.deepEqual(sent, wanted);
-  assert.deepEqual([sent.filter((s) => s.chat === String(OWNER)).length, sent.filter((s) => s.chat === String(PARTNER)).length], [5, 1]);
+  assert.deepEqual([sent, offered], [[], { kern_erika: 5, kern_lena: 1 }]);
   assert.ok(JSON.stringify(recorder.calls).includes('Wichtig: ruhig, hell; Garten'), 'Vorlieben einzeln erkennbar');
   assert.deepEqual(rows.filter((r) => r.event === 'model_call').map((r) => r.fields.wf), ['agent.career.cron_score_jobs', 'agent.career.cron_score_jobs']);
 
@@ -245,7 +220,7 @@ test('Zwei Personen: Anfrage, gespeicherte Zeilen und Karten wie im gebauten Abl
   assert.deepEqual([again.sent, recorder.calls.length, again.ran, (await matches()).length], [[], 0, true, count]);
 });
 
-test('Ohne brauchbare Bewertung ist alles gespeichert und nichts geschickt; der nächste Lauf bewertet eine Woche lang nach', async (t) => {
+test('Ohne brauchbare Bewertung ist alles gespeichert und nichts vorgemerkt; der nächste Lauf bewertet eine Woche lang nach', async (t) => {
   // Ein Modell, das nicht rechtzeitig antwortet: dieselbe Grenze, nur kürzer.
   const real = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, 'timeout', (ms: number) => real(ms === 120_000 ? 1_000 : ms));
@@ -255,16 +230,15 @@ test('Ohne brauchbare Bewertung ist alles gespeichert und nichts geschickt; der 
     await rated(final, more);
     const { sent, ran, prompts } = await bare.run(CRON);
     assert.deepEqual([sent, ran, prompts.length], [[], true, 1], JSON.stringify([final, more]));
-    assert.deepEqual(await matches(), [{ source: 'bundesagentur', external_id: 'neu', score: null }, { source: 'bundesagentur', external_id: 'alt', score: null }]);
+    assert.deepEqual(await matches(), [{ source: 'bundesagentur', external_id: 'neu', score: null, to_offer: false }, { source: 'bundesagentur', external_id: 'alt', score: null, to_offer: false }]);
   }
   // Ohne Zugangsdaten fragt der Zeitplan nur die offene Quelle, und niemand bekommt einen Alarm.
   assert.deepEqual([...new Set(called())], ['bundesagentur']);
 
   await admin.many("UPDATE career.job_matches SET created_at = now() - interval '8 days' WHERE external_id = 'alt'");
   await rated(scores(4, 4));
-  const { sent } = await bare.run(CRON);
-  assert.deepEqual([sent.length, sent[0]?.chat, sent[0]?.text.includes('Töpferin')], [1, String(PARTNER), true]);
-  assert.deepEqual((await matches()).map((r) => r.score), [4, null]);
+  await bare.run(CRON);
+  assert.deepEqual((await matches()).map((r) => [r.score, r.to_offer]), [[4, true], [null, false]]);
 });
 
 test('Ohne Zielrolle, ohne eigenes Ja und mit Notschalter aus fragt niemand eine Börse; ohne Modell-Einstellung bricht der Lauf vorher ab', async () => {
@@ -278,26 +252,12 @@ test('Ohne Zielrolle, ohne eigenes Ja und mit Notschalter aus fragt niemand eine
   await rename('job_scorer', 'job_scorer_weg');
   const unset = await bare.run(CRON);
   await rename('job_scorer_weg', 'job_scorer');
-  assert.deepEqual([unset.ran, unset.sent.map((s) => s.chat), calls.length], [false, [String(OWNER)], 0]);
+  assert.deepEqual([unset.ran, unset.sent, unset.alarms.length, calls.length], [false, [], 1, 0]);
 
   await bare.setConfig('cron_enable', 'score_jobs', 'false');
   const off = await bare.run(CRON);
   await bare.setConfig('cron_enable', 'score_jobs', 'true');
   assert.deepEqual([off.ran, off.sent, calls.length, off.rows.find((r) => r.event === 'schedule_skipped')?.fields.reason], [false, [], 0, 'switched_off']);
-});
-
-test('Lehnt Telegram die Karte der ersten Person ab, bekommt die zweite ihre; der Lauf gilt als gescheitert, mit einem Alarm', async () => {
-  for (const person of Object.keys(TWO)) await seeker(person);
-  answer = () => ({ ergebnisliste: [{ referenznummer: 'a', stellenangebotsTitel: 'Töpferin' }, { referenznummer: 'b', stellenangebotsTitel: 'Glaserin' }] });
-  await rated(scores(4, 3));
-  await m.tgSwitch('fail', { method: 'sendMessage', times: 1 });
-  const { sent, code } = await bare.run(CRON);
-  assert.equal(code, 'tg_400');
-  const cards = sent.filter((s) => s.buttons.length);
-  assert.equal(new Set(cards.map((s) => s.chat)).size, 2);
-  assert.deepEqual(cards.map((s) => s.chat === cards[0]!.chat), [true, false, false], 'die erste Person bekommt keinen zweiten Versuch');
-  assert.deepEqual(sent.filter((s) => !s.buttons.length).map((s) => s.chat), [String(OWNER)]);
-  assert.equal((await matches()).length, 4);
 });
 
 test('Hat eine Börse ihre Antwort umgebaut, erfährt es der Owner einmal; keine Treffer und ein Ausfall sind kein Alarm', async () => {
@@ -307,30 +267,33 @@ test('Hat eine Börse ihre Antwort umgebaut, erfährt es der Owner einmal; keine
     [{ maxErgebnisse: 3, stellenangebote: [{ refnr: 'a' }] }, 'job_answer_bundesagentur'], [{ ergebnisliste: [{ nummer: 'a' }, null] }, 'job_answer_bundesagentur'],
     [{ maxErgebnisse: 0, page: 1 }, null], [{ ergebnisliste: [] }, null], [500, null], [429, null], [400, 'job_answer_bundesagentur'], ['<html>', 'job_answer_bundesagentur'], [null, 'job_answer_bundesagentur']] as const) {
     answer = () => reply as never;
-    const { sent, code } = await bare.run(CRON);
-    assert.deepEqual([code ?? null, sent.map((s) => s.chat)], [wanted, wanted ? [String(OWNER)] : []], JSON.stringify(reply));
+    const { sent, alarms, code } = await bare.run(CRON);
+    assert.deepEqual([code ?? null, sent, alarms], [wanted, [], wanted ? [`cron ${CRON} ${wanted}`] : []], JSON.stringify(reply));
   }
 });
 
 test('Eine abgelehnte Börse kostet weder die übrigen Börsen noch eine Person etwas; ein echter Fehler geht in der Meldung vor', async () => {
-  for (const person of Object.keys(TWO)) await seeker(person);
+  for (const person of TWO) await seeker(person);
   answer = (source) => ({ adzuna: 401, jsearch: { data: [] }, bundesagentur: { ergebnisliste: [{ referenznummer: 'a', stellenangebotsTitel: 'Töpferin' }] } })[source];
   await rated(scores(4));
   const first = await full.run(CRON);
   assert.equal(first.code, 'job_answer_adzuna');
-  assert.equal(new Set(first.sent.filter((s) => s.buttons.length).map((s) => s.chat)).size, 2, 'beide Personen bekommen ihre Karte');
+  assert.deepEqual((await matches()).map((r) => r.to_offer), [true, true], 'für beide Personen vorgemerkt');
   assert.deepEqual([...new Set(first.rows.filter((r) => r.event === 'tool_error').map((r) => r.fields.code))].sort(), ['job_answer_adzuna', 'job_answer_jsearch']);
 
   await admin.many('DELETE FROM career.job_matches');
   await rated(scores(4));
-  await m.tgSwitch('fail', { method: 'sendMessage', times: 1 });
-  assert.equal((await full.run(CRON)).code, 'tg_400');
+  // Der Fehler einer Person hält die andere nicht auf.
+  await admin.many(`CREATE FUNCTION career.zz_refuse() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.person_id = 'kern_erika' THEN RAISE EXCEPTION 'nein'; END IF; RETURN NEW; END $f$`);
+  await admin.many('CREATE TRIGGER zz_refuse BEFORE INSERT ON career.job_matches FOR EACH ROW EXECUTE FUNCTION career.zz_refuse()');
+  try { assert.equal((await full.run(CRON)).code, 'write_failed'); } finally { await admin.many('DROP FUNCTION career.zz_refuse() CASCADE'); }
+  assert.equal((await matches()).length, 1);
 });
 
-test('Ist unklar, ob ein Treffer gespeichert ist, oder endet der Lauf beim Bewerten: nichts wird mehr geschrieben oder geschickt, auch nicht für die zweite Person', async () => {
-  for (const person of Object.keys(TWO)) await seeker(person);
+test('Ist unklar, ob ein Treffer gespeichert ist, oder endet der Lauf beim Bewerten: nichts wird mehr geschrieben, auch nicht für die zweite Person', async () => {
+  for (const person of TWO) await seeker(person);
   let writes = 0;
-  const ctx = { ...textAccess(admin), db, http: board, signal, secret: () => undefined, tg: { sendText: () => assert.fail('unerwartete Karte') }, model: { create: async () => { throw new KernError('model', 'overloaded'); } },
+  const ctx = { ...textAccess(admin), db, http: board, signal, secret: () => undefined, model: { create: async () => { throw new KernError('model', 'overloaded'); } },
     write: async () => { writes++; throw new KernError('run', 'write_unknown'); } } as unknown as CronContext;
   await assert.rejects(scoreJobs.run(ctx), { code: 'write_unknown' });
   assert.equal(writes, 1);
@@ -342,26 +305,6 @@ test('Ist unklar, ob ein Treffer gespeichert ist, oder endet der Lauf beim Bewer
   assert.deepEqual([writes, reason], [1, run.signal.reason], 'auch die Anfrage ans Modell endet');
 });
 
-test('Zeitgrenze während des Sendens: keine weitere Karte', async () => {
-  await seeker('kern_lena');
-  // Der Kern lässt zwischen zwei Nachrichten an denselben Chat eine Sekunde.
-  answer = () => ({ ergebnisliste: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ referenznummer: id, stellenangebotsTitel: id })) });
-  await rated(scores(4, 4, 4, 4, 4, 4));
-  const limit = scoreJobs.timeoutS;
-  scoreJobs.timeoutS = 3;
-  try {
-    const cards = () => m.tgCalls('sendMessage').filter((c) => c.body.reply_markup).length;
-    const start = cards();
-    const { code } = await bare.run(CRON);
-    const sent = cards() - start;
-    assert.equal(code, 'run_timeout');
-    assert.ok(sent >= 1 && sent < 6, `${sent} Karten`);
-    await sleep(2_000);
-    // Eine Karte kann beim Abbruch schon unterwegs gewesen sein.
-    assert.ok(cards() - start <= sent + 1, 'nach der Zeitgrenze läuft nichts weiter');
-  } finally { scoreJobs.timeoutS = limit; }
-});
-
 test('Die Schlüssel der Börsen stehen in keinem Protokoll und in keinem Lauf-Schritt', async () => {
   await seeker('kern_lena');
   await rated(scores(4));
@@ -370,7 +313,7 @@ test('Die Schlüssel der Börsen stehen in keinem Protokoll und in keinem Lauf-S
   const real = makeHttp({ allow: [] }, { log, resolve: async () => [{ address: '127.0.0.1', family: 4 }] });
   const http: HttpClient = { request: (req) => (sourceOf(req) === 'bundesagentur' ? board.request(req) : real.request(req)) };
   const run = await cronBench({ db, admin }, m, { http, secrets: KEYS }).run(CRON);
-  assert.equal(run.sent.length, 1);
+  assert.ok((await matches()).length > 0);
   assert.deepEqual([...new Set(rows.map((r) => r.fields.host))].sort(), ['api.adzuna.com', 'jsearch.p.rapidapi.com']);
   const stored = await admin.many('SELECT to_jsonb(r) AS run, (SELECT jsonb_agg(to_jsonb(s)) FROM agent.run_steps s WHERE s.run_id = r.run_id) AS steps FROM agent.runs r');
   const kept = JSON.stringify([rows, run.rows, stored]);

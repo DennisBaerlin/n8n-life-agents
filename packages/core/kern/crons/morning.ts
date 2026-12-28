@@ -3,10 +3,11 @@
 import { defineCron, KernError, type CronContext, type JsonObject, type ReadyMessage } from '../../../../provisioning/kern/src/types.ts';
 import { packageKnowledge } from '../lib/manifests.ts';
 
-// prompt_id: Die einzige Sache ist eine offene Frage.
-interface Item { chat_id: string; latches: JsonObject[]; message?: ReadyMessage; prompt_id?: string | number }
+// Die einzige Sache kann eine offene Frage sein (prompt_id) oder der nächste Schritt zum Plan (rollout_agent = dessen Berater).
+interface Item { chat_id: string; latches: JsonObject[]; message?: ReadyMessage; prompt_id?: string | number; rollout_agent?: string }
 
-async function deliver(ctx: CronContext, { chat_id, message, prompt_id }: Item): Promise<boolean> {
+async function deliver(ctx: CronContext, { chat_id, message, prompt_id, rollout_agent }: Item): Promise<boolean> {
+  if (rollout_agent) return ctx.rolloutNext(chat_id, rollout_agent);
   if (!prompt_id) return !!message && await ctx.sendReady(chat_id, message);
   // Inzwischen beantwortet: Dann geht nichts hinaus.
   const row = await ctx.db.as('host').one<{ how: string | null }>('SELECT core.fn_chat_prompt_recall_id($1::bigint) AS how', [String(prompt_id)]);

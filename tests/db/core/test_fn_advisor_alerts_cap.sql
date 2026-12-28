@@ -9,6 +9,9 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
 $$;
 INSERT INTO core.advisors (domain, plan_context, review_fn, package) VALUES ('__cap__', 'x', 'finance.fn__test_cap_review', '__cap__');
 
+INSERT INTO core.config (package, category, key, value) VALUES ('core', 'general', 'morning_retry_minutes', '30')
+ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;
+
 DO $$
 DECLARE
   r jsonb; c jsonb;

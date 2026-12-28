@@ -1,8 +1,9 @@
 -- ============================================================
 -- career.fn_handle_job_feedback (CALLBACK HANDLER)
 --   Callback-Handler hinter der Registry core.callback_handlers (prefix 'job' -> diese fn). Der Orchestrator
---   dispatcht 👍/👎-Taps an einer Job-Treffer-Karte ueber core.fn_dispatch_callback hierher
---   (Eingabe p->>'data' = 'job:up:<id>' / 'job:down:<id>', p->>'chat_id' = Sender-Chat).
+--   dispatcht 👍/👎-Taps ueber core.fn_dispatch_callback hierher (Eingabe p->>'data', p->>'chat_id' = Sender-Chat):
+--     job:up|down:<id>:<tag>:<ab> an der Stellen-Liste (career.fn_job_list): edit.mode 'rows' laesst die uebrigen Reihen stehen;
+--     job:up|down:<id> an einer alten Einzel-Karte; job:more:<tag>:<ab> zeigt die naechsten Stellen (reply; reason 'gone', wenn keine mehr offen).
 --
 --   Rollenmodell: SECURITY INVOKER + SET search_path=pg_catalog (CVE-2018-1058). Der Orchestrator ruft den
 --   Dispatcher unter dem RW/Host-Credential (N8N_DB_USER, EXECUTE+UPDATE auf career.*), daher laeuft das UPDATE.
@@ -15,11 +16,10 @@
 --   State-Machine: up -> status='interested', down -> status='dismissed'; Re-Tap idempotent, Flip erlaubt
 --   (👍 dann 👎 -> dismissed); feedback_at=now() immer (Attribution "zuletzt bewertete Stelle" fuer den
 --   Freitext-Grund-Loop des Advisors).
---   Rueckgabe: {ok:true, toast}. ok:false-reasons: 'unknown job feedback action "<a>"', 'invalid job id "<x>"',
+--   Rueckgabe: {ok:true, toast, edit?} | {ok:true, edit, reply}. ok:false-reasons: 'unknown job feedback action "<a>"', 'invalid job id "<x>"',
 --   'unresolved sender' (chat_id fehlt/nicht numerisch/unaufloesbar, kein Write), 'job match not found';
 --   die beiden letzten mit toast. Raised nie (der Dispatcher faengt sonst keinen Owner-Alert ab). Der
---   Orchestrator rendert nur den toast (answerCallbackQuery); die optionale Freitext-Grund-Einladung steht auf
---   der Treffer-Karte (cron.score_jobs), nicht in dieser Rueckgabe.
+--   optionale Freitext-Grund-Einladung steht in der Liste selbst, nicht in dieser Rueckgabe.
 --   Toasts aus dem Textkatalog (career.toast.*, core.toast.*) in der Sprache des Tippenden (agent.fn_person_lang:
 --   Person -> Owner -> en).
 --   Tests: tests/db/career/test_fn_handle_job_feedback.sql
@@ -38,7 +38,14 @@ DECLARE
     v_chat   bigint;   -- Sender-chat_id (RAISE-frei gecastet; der Dispatch reicht p->>'chat_id' durch)
     v_sender text;     -- aufgeloeste Sender-Person (Eigentuemer-Check)
     v_status text;
+    v_list   jsonb;
 BEGIN
+    IF v_data ~ '^job:more:[0-9]{8}:[0-9]{1,3}$' THEN
+        v_sender := core.fn_chat_person(p->>'chat_id')->>'person_id';
+        v_list := career.fn_job_list(v_sender, split_part(v_data, ':', 3), split_part(v_data, ':', 4)::int);
+        RETURN CASE WHEN v_list IS NULL THEN jsonb_build_object('ok', false, 'reason', 'gone', 'toast', core.fn_ui_text('core.open.toast_gone', agent.fn_person_lang(v_sender)->>'lang'))
+                    ELSE jsonb_build_object('ok', true, 'edit', '{"mode": "keep"}'::jsonb, 'reply', v_list) END;
+    END IF;
     IF v_action NOT IN ('up', 'down') THEN
         RETURN jsonb_build_object('ok', false, 'reason', format('unknown job feedback action "%s"', v_action));
     END IF;
@@ -78,7 +85,10 @@ BEGIN
     RETURN jsonb_build_object(
         'ok', true,
         'toast', core.fn_ui_text(CASE WHEN v_action = 'up' THEN 'career.toast.job_up' ELSE 'career.toast.job_down' END,
-                                 agent.fn_person_lang(v_sender)->>'lang')
-    );
+                                 agent.fn_person_lang(v_sender)->>'lang'))
+        || CASE WHEN v_data ~ '^job:(up|down):[0-9]+:[0-9]{8}:[0-9]{1,3}$'
+                THEN jsonb_build_object('edit', jsonb_build_object('mode', 'rows', 'buttons',
+                         career.fn_job_rows(v_sender, split_part(v_data, ':', 4), split_part(v_data, ':', 5)::int)))
+                ELSE '{}'::jsonb END;
 END;
 $$;

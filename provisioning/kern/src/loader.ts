@@ -1,11 +1,11 @@
-// Lädt die Definitionen der Pakete (packages/<pkg>/kern/{agents,tools,crons}) und prüft sie gegen die Manifeste. Ein Problem schaltet nur
+// Lädt die Definitionen der Pakete (packages/<pkg>/kern/{agents,tools,crons,services}) und prüft sie gegen die Manifeste. Ein Problem schaltet nur
 // das betroffene Teil ab. Hier wird jede ToolBinding aufgelöst, niemand sonst tut das.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type {
-  AgentBinding, AgentDef, ApprovalTier, CronDef, DefinitionProblem, Field, Fields, LoadedAgent, LoadedBinding, LoadedCron, LoadedTool, Log,
-  PackageName, Registry, ToolBinding, ToolDef, ToolKey,
+  AgentBinding, AgentDef, ApprovalTier, CronDef, DefinitionProblem, Field, Fields, LoadedAgent, LoadedBinding, LoadedCron, LoadedService, LoadedTool, Log,
+  PackageName, Registry, ServiceDef, ToolBinding, ToolDef, ToolKey,
 } from './types.ts';
 
 const FILE_NAME = /^([a-z][a-z0-9_]*)\.ts$/;
@@ -26,7 +26,7 @@ interface Manifest {
   credentials?: Record<string, { env?: Record<string, unknown> } | string>;
 }
 
-type Kind = 'agents' | 'tools' | 'crons';
+type Kind = 'agents' | 'tools' | 'crons' | 'services';
 interface Found { name: string; where: string; value: unknown }
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
@@ -120,8 +120,19 @@ export async function loadRegistry(opts: { packagesDir: string; packages?: reado
       crons.set(`${pkg}.${name}`, { key: `${pkg}.${name}`, package: pkg, name, def: value as unknown as CronDef });
     }
   }
+  const services = new Map<ToolKey, LoadedService>();
+  for (const [pkg, manifest] of installed) {
+    for (const { name, where, value } of await find(pkg, 'services')) {
+      const entry = manifest.provides?.services?.[name];
+      const def = value as Record<string, unknown>;
+      const problem = 'kind' in def || !isFn(def.run) ? 'kind_does_not_match_folder' : !(Number.isInteger(def.timeoutS) && Number(def.timeoutS) > 0) ? 'timeout_invalid'
+        : !isObject(entry) || entry.workflow !== `agent.${pkg}.sub_${name}` ? 'service_not_in_manifest' : null;
+      if (problem) { report(where, problem); continue; }
+      services.set(`${pkg}:${name}`, { key: `${pkg}:${name}`, package: pkg, name, def: value as unknown as ServiceDef });
+    }
+  }
   const secrets = new Map([...manifests].map(([pkg, manifest]) => [pkg, secretNames(manifest)]));
-  return { agents, tools, crons, secrets, problems };
+  return { agents, tools, crons, services, secrets, problems };
 }
 
 function secretNames(manifest: Manifest): Set<string> {
@@ -147,7 +158,7 @@ export function withoutTools(registry: Registry, broken: ReadonlyMap<ToolKey, st
       again = true;
     }
   }
-  return { agents, crons: registry.crons, secrets: registry.secrets, tools: new Map([...registry.tools].filter(([key]) => !broken.has(key))), problems };
+  return { agents, crons: registry.crons, services: registry.services, secrets: registry.secrets, tools: new Map([...registry.tools].filter(([key]) => !broken.has(key))), problems };
 }
 
 // Fach-Agenten aller Pakete, auch der noch nicht übernommenen: Ziele der Zeile „HANDOVER: <agent>“. Gleiche Liste wie Get-AgentRouting.

@@ -11,7 +11,7 @@ import { makeModel } from '../src/model.ts';
 import { buildSystem, REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { makeServices } from '../src/services.ts';
 import { KernError, type AgentDef, type Db, type FnName, type Json, type JsonObject, type LoadedAgent, type LoopEnd, type ModelRequest, type Queryable, type Registry, type RunFrame, type Sender, type TelegramOut } from '../src/types.ts';
-import { CHILD, collectLog, FIXTURE_PACKAGES, freshDb, household, mocks, OWNER, PARTNER, REPO, STRANGER, text, type Mocks } from './helpers.ts';
+import { CHILD, collectLog, FIXTURE_PACKAGES, freshDb, household, mocks, OWNER, PARTNER, REPO, STRANGER, text, waitingAlarms, type Mocks } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof freshDb>>;
 let m: Mocks;
@@ -756,13 +756,13 @@ test('Lauf aus dem Eingang: Von einer KI-Pause hört der Owner genau einmal, auc
     { name: 'keine Pause', task: '__mock_upstream_err_invalid_400__', want: ['Alarm', 'Absage'] },
   ];
   for (const { name, task = 'liste', limited, finish, handover, lost, want } of cases) {
-    for (const table of ['agent.tg_updates', 'agent.llm_held_messages', 'core.llm_incidents']) await t.admin.many(`DELETE FROM ${table}`);
+    for (const table of ['agent.tg_updates', 'agent.llm_held_messages', 'core.llm_incidents', 'agent.morning_notes']) await t.admin.many(`DELETE FROM ${table}`);
     await t.admin.many(`INSERT INTO agent.tg_updates (update_id, kind, burst, chat_id, from_id, message_id, state, lead_id, attempts, payload)
       VALUES (7, 'message', 'solo', $1, $1, 3, 'working', 7, 1, $2::jsonb)`, [String(OWNER), JSON.stringify(update)]);
     const told: string[] = [];
     const tg = { sendText: async (_chat: string, body: string, opts?: { buttons?: { data?: string }[][] }) => {
       const wait = opts?.buttons?.flat().some((b) => b.data?.startsWith('llm:wait:'));
-      told.push(wait ? `Karte${body.includes(text('core.llm_pause.held_line').split('{')[0]!) ? ' mit Nachricht' : ''}` : body.includes(text('core.error.title')) ? 'Alarm' : body);
+      told.push(wait ? `Karte${body.includes(text('core.llm_pause.held_line').split('{')[0]!) ? ' mit Nachricht' : ''}` : body);
       return [1];
     } } as unknown as TelegramOut;
     const { log } = collectLog();
@@ -782,6 +782,6 @@ test('Lauf aus dem Eingang: Von einer KI-Pause hört der Owner genau einmal, auc
       await save(frames.at(-1)!);
       await s.runner.continueChain(frames, sender, 'telegram', { value: { ok: true } });
     }
-    assert.deepEqual(told, want, name);
+    assert.deepEqual([...(await waitingAlarms(t.admin)).map(() => 'Alarm'), ...told], want, name);
   }
 });

@@ -5,6 +5,10 @@ export interface Card { lines?: Line[] }
 
 export const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+// html = schon fertiger Text des Links.
+export const linkHtml = (url: string, html: string): string => `<a href="${escapeHtml(url).replace(/"/g, '&quot;')}">${html}</a>`;
+export const isWebUrl = (url: string | undefined): url is string => /^https?:\/\//.test(url ?? '');
+
 const LIMIT = 4096;
 const WARN = '⚠️';
 const MARK: Record<string, string> = { done: '✅', current: '▶️', open: '◻️' };

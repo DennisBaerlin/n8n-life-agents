@@ -4,6 +4,7 @@ import { noteProactiveTurn } from '../../../../../packages/core/kern/lib/proacti
 import type { Json, JsonObject } from '../../types.ts';
 import { orLog } from './menu.ts';
 import type { MenuDeps } from './menu.ts';
+import type { Menus } from '../types.ts';
 
 interface Latch { source: string; key: string }
 interface Step {
@@ -13,19 +14,22 @@ interface Step {
 // Sendet die Einträge einer Domäne als Bild samt Knöpfen; false = kein Bild, dann geht der Text hinaus.
 export interface RolloutDeps extends MenuDeps { handoffPicture?(p: { chatId: string; domain: string }): Promise<boolean> }
 
-// Wirft nie: Die Antwort an den Nutzer ist schon draußen. budget: ungefragt, braucht darum einen Tages-Platz.
-export async function rolloutNext(d: RolloutDeps, p: { chatId: string; footerKey: string; skip: boolean; budget?: boolean; agent?: string; runStartedAt?: string }): Promise<void> {
-  if (p.skip) return;
+// Wirft nie: Die Antwort an den Nutzer ist schon draußen.
+export async function rolloutNext(d: RolloutDeps, p: Parameters<Menus['rolloutNext']>[0]): Promise<boolean> {
+  if (p.skip) return false;
   const host = d.db.as('host');
-  const claim = await orLog(d, 'rollout_claim', host.fn<{ messages?: Step[] }>('core.fn_plan_rollout_claim', { chat_id: p.chatId, agent: p.agent ?? '', run_started_at: p.runStartedAt ?? '', ...(p.budget ? { budget: 'true' } : {}) }));
+  const claim = await orLog(d, 'rollout_claim', host.fn<{ messages?: Step[] }>('core.fn_plan_rollout_claim', { chat_id: p.chatId, agent: p.agent, run_started_at: p.runStartedAt }));
+  let arrived = false;
   for (const step of claim?.messages ?? []) {
     if (!step.buttons?.length) continue;
     const latches = step.latches?.length ? step.latches : step.latch ? [step.latch] : [];
     const sent = await orLog(d, 'rollout_send', deliver(d, step, p.footerKey));
+    if (sent) arrived = true;
     // Der Claim hält die Merker nur auf Zeit. Erst zugestellt gelten sie; sonst werden sie frei, und der Schritt kommt wieder.
     for (const l of latches) await orLog(d, 'rollout_latch', host.one(sent ? 'SELECT core.fn_notify_commit($1, $2)' : 'SELECT core.fn_notify_resolve($1, $2)', [l.source, l.key]));
     if (sent && step.memory_agent) await noteProactiveTurn({ write: ({ fn }, params) => host.fn(fn, params) }, { chatId: step.chat_id, agent: step.memory_agent, msg: step.msg ?? [] });
   }
+  return arrived;
 }
 
 async function deliver(d: RolloutDeps, step: Step, footerKey: string): Promise<boolean> {

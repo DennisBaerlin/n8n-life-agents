@@ -2055,7 +2055,8 @@ BEGIN
     SET LOCAL ROLE finance_rw;
     v_r := finance.fn_price_gaps();
     PERFORM * FROM finance.fn_fx_rate_status();
-    PERFORM finance.fn_price_gap_claim(v_h::text);
+    v_r := finance.fn_price_search_result(jsonb_build_object('chat_id', '1', 'holding_id', v_h, 'step', 'web'));
+    IF (v_r->>'ok')::boolean IS NOT TRUE THEN RESET ROLE; RAISE EXCEPTION 'finance_rw fn_price_search_result: %', v_r; END IF;
     v_r := finance.fn_apply_price_symbol(jsonb_build_object('holding_id', v_h, 'expected_feed_symbol', 'RPPX',
              'provider_symbol', 'RPPX.DE', 'quote_currency', 'EUR'));
     RESET ROLE;
@@ -2082,7 +2083,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [Bank-Ende-Rollenpfad]: %', SQLERRM;
   END;
   RAISE NOTICE 'PASS [finance_rw -> fn_reminder_allowed/fn_notify_forget_before, finance_ro -> fn_bank_end_due]';
-  RAISE NOTICE 'PASS [finance_rw -> fn_price_gaps/fn_price_gap_claim/fn_apply_price_symbol, finance_ro -> fn_holding_price_status/fn_fx_rate_map/price_status]';
+  RAISE NOTICE 'PASS [finance_rw -> fn_price_gaps/fn_price_search_result/fn_apply_price_symbol, finance_ro -> fn_holding_price_status/fn_fx_rate_map/price_status]';
 END $$;
 
 -- Plan-Luecken: load_context('financial_planning') unter context_ro -> Renderer -> finance.fn_plan_gaps liest
@@ -2267,8 +2268,8 @@ EXCEPTION WHEN OTHERS THEN
 END $$;
 
 -- Wechselkurs-Vorhaltung: der FX-Cron schreibt alle Feed-Waehrungen (inkl. finance.currencies) unter finance_rw; die
--- Ausfall-Meldung (cron_remind_missing_prices) liest ohne jede Feed-Zeile den Installations-Anker ueber das Core-Fenster
--- core.fn_package_installed_at und claimt ueber fn_feed_down_claim; Kurs-Lesen fn_fx_rate/fn_fx_eur_row unter finance_ro
+-- Ausfall-Meldung (finance.fn_price_gap_morning) liest ohne jede Feed-Zeile den Installations-Anker ueber das Core-Fenster
+-- core.fn_package_installed_at; Kurs-Lesen fn_fx_rate/fn_fx_eur_row unter finance_ro
 -- (Berater-postgres_select) und finance_rw.
 DO $$
 DECLARE v_r jsonb; v_rate numeric;
@@ -2279,7 +2280,6 @@ BEGIN
   SET LOCAL ROLE finance_rw;
   v_r := finance.fn_fx_feed_gap();   -- never-Pfad: core.fn_package_installed_at
   IF (v_r->>'never')::boolean IS DISTINCT FROM true THEN RESET ROLE; RAISE EXCEPTION 'never-Pfad nicht erreicht: %', v_r; END IF;
-  PERFORM finance.fn_feed_down_claim('fx');
   v_r := finance.fn_upsert_fx_rates('{"rates": {"USD": 1.08, "QQX": 2.5}, "as_of": "2026-06-07"}'::jsonb);
   IF (v_r->>'upserted')::int IS DISTINCT FROM 2 THEN RESET ROLE; RAISE EXCEPTION 'upsert: %', v_r; END IF;
   SELECT rate INTO v_rate FROM finance.fn_fx_rate('USD', 'QQX', '2026-06-07');
@@ -2296,7 +2296,7 @@ BEGIN
   SELECT rate INTO v_rate FROM finance.fn_fx_rate('XAU', 'EUR', '2026-06-07');
   IF abs(v_rate - 3200) > 0.01 THEN RESET ROLE; RAISE EXCEPTION 'finance_ro fn_fx_rate XAU: %', v_rate; END IF;
   RESET ROLE;
-  RAISE NOTICE 'PASS finance_rw -> fn_fx_feed_gap/fn_feed_down_claim/fn_upsert_fx_rates/fn_fx_metal_due/core.fn_package_installed_at, finance_ro -> fn_fx_rate (auch XAU)/fn_fx_eur_row';
+  RAISE NOTICE 'PASS finance_rw -> fn_fx_feed_gap/fn_upsert_fx_rates/fn_fx_metal_due/core.fn_package_installed_at, finance_ro -> fn_fx_rate (auch XAU)/fn_fx_eur_row';
 EXCEPTION WHEN OTHERS THEN
   RESET ROLE;
   RAISE EXCEPTION 'FAIL [Wechselkurs-Rollenpfad]: %', SQLERRM;

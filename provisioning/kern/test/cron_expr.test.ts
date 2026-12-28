@@ -103,7 +103,7 @@ test('Jeder Zeitplan aller Manifeste ist lesbar und trifft die Uhrzeit', () => {
       seen++;
     }
   }
-  assert.ok(seen >= 20, `nur ${seen} Zeitpläne gefunden`);
+  assert.ok(seen >= 16, `nur ${seen} Zeitpläne gefunden`);
 });
 
 test('Ohne Datenbank gilt das Fenster 10 bis 20 Uhr in der Zeitzone des Haushalts', () => {

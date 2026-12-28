@@ -1,6 +1,8 @@
-// Fehler-Fänger: meldet dem Owner einen Fehler im Hintergrund. Zwilling von packages/core/build/workflows/core.sub_error_notify.ps1.
+// Fehler-Fänger: Eine Störung wartet auf die nächste Morgen-Nachricht des Owners. Sofort kommt sie nur, wenn sie sich dort nicht merken lässt oder
+// die Morgen-Nachricht selbst betrifft. Zwilling von packages/core/build/workflows/core.sub_error_notify.ps1.
 // Wirft nie und ruft sich nie selbst. In die Nachricht kommen nur Ort, fester Code und Lauf-Kennung.
 import { codeOf } from './log.ts';
+import { noteForOwner } from './morning_note.ts';
 import { KernError } from './types.ts';
 import type { Db, InlineButton, JsonObject, Log, TelegramOut } from './types.ts';
 
@@ -8,6 +10,8 @@ export type Alert = (where: string, err: unknown, runId?: string) => Promise<voi
 export interface ErrorNotifierDeps { db: Db; tg: TelegramOut; log: Log; ownerChatId: string; timeZone: string; now?: () => number }
 
 const QUIET_MS = 10 * 60_000;
+// Nach dem Start fehlt vielleicht gerade die Morgen-Nachricht.
+const AT_ONCE = new Set(['cron core.morning', 'kern start']);
 // Ersatz, wenn die Datenbank weg ist: die einzige Ausnahme von „Texte kommen aus dem Katalog“ (Vertrag R6).
 const FALLBACK: Record<string, string> = {
   'core.error.title': 'A task in the background failed', 'core.error.workflow': 'Task', 'core.error.error': 'Error', 'core.error.time': 'Time',
@@ -35,6 +39,16 @@ export function makeErrorNotifier(deps: ErrorNotifierDeps): Alert {
       return r.suppress_alert === true;
     } catch (cause) {
       log('error_notify_failed', { where: 'llm_incident_note', code: codeOf(cause) });
+      return false;
+    }
+  }
+
+  async function waits(where: string, err: unknown, code: string, runId: string | undefined): Promise<boolean> {
+    try {
+      return await noteForOwner(db, { grp: 'error', key: `error:${where}:${code}`, emoji: '🔧', quiet: true, footKey: 'core.note.error_foot',
+        detail: { workflow: where, step: err instanceof KernError ? err.kind : '-', error: runId ? `${code} (${runId})` : code } });
+    } catch (cause) {
+      log('error_notify_failed', { where: 'morning_note', code: codeOf(cause) });
       return false;
     }
   }
@@ -69,8 +83,9 @@ export function makeErrorNotifier(deps: ErrorNotifierDeps): Alert {
       sent.set(key, now());
       claimed = true;
       if (err instanceof KernError && err.kind === 'model' && await modelPause(err)) { log('error_notified', { where, code, pause: true }); return; }
-      await tg.sendText(deps.ownerChatId, await text(where, code, runId));
-      log('error_notified', { where, code, run_id: runId });
+      const morning = !AT_ONCE.has(where) && await waits(where, err, code, runId);
+      if (!morning) await tg.sendText(deps.ownerChatId, await text(where, code, runId));
+      log('error_notified', { where, code, run_id: runId, morning });
     } catch (cause) {
       // Nicht angekommen: Der nächste gleiche Fehler darf es wieder versuchen.
       if (claimed) sent.delete(key);

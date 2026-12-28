@@ -1,13 +1,13 @@
 -- ============================================================
--- core.fn_advisor_alerts_cap (Punkte-Grenze je Waechter-Nachricht)
+-- core.fn_advisor_alerts_cap (Punkte-Grenze je Hinweis)
 --   Sortiert die Alarme einer Nachricht ueber alle Domains und Personen (priority DESC, fehlend = 50, dann Eingang) und
 --   behaelt 3 Punkte, wenn ein Lauf der Nachricht first_run ist, sonst 5. Gekuerzte Punkte verlieren ihre in diesem Lauf
 --   frisch gesetzten Merker (_latched aus core.fn_advisor_review_evaluate) und gelten am naechsten Lauf wieder als neu.
 --   Eingaben: p_alerts (jsonb-Array), p_first_run. Rueckgabe: {alerts:[ohne _latched], more_count, more_line, latched} mit
 --   more_line = fertiges tpl der Hinweiszeile (Einzahl/Mehrzahl waehlt die DB), NULL ohne Rest.
 --   latched = [{source, key}] der frischen Merker der behaltenen Punkte, dazu der Erst-Merker ihrer Quelle, wenn dieser Lauf
---   ihn gesetzt hat (last_fired_at = Beginn der Transaktion: Evaluate und Kappung laufen in einer Anweisung). Scheitert das
---   Senden, gibt der Cron genau diese mit core.fn_notify_resolve frei; der naechste Lauf meldet dann alles wie zuvor.
+--   ihn gesetzt hat (last_fired_at = Beginn der Transaktion: Evaluate und Kappung laufen in einer Anweisung). Der Aufrufer reicht
+--   sie als latches an core.fn_morning_done; scheitert das Senden, meldet der naechste Tag alles wie zuvor.
 --   Seiteneffekt: core.fn_notify_resolve je gekuerztem Merker. SECURITY INVOKER wie der Evaluate-Aufrufer (Haupt-RW-Cron).
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_alerts_cap(p_alerts jsonb, p_first_run boolean DEFAULT FALSE)

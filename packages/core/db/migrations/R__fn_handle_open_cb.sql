@@ -6,9 +6,12 @@
 --   geaendert, die ganze (core.fn_open_items_seen). edit.append verweist auf /open, solange noch anderes wartet.
 --   open:m:<key> und open:m:more:<tag>:<nr> stehen an der Morgen-Nachricht (core.fn_morning_claim): dieselbe Sache bzw. die naechsten
 --     dieses Tages; edit.mode 'keep' laesst Text und Knoepfe dort stehen, denn dies ist ihr einziger Platz fuer Neuigkeiten.
+--   Traegt der Eintrag run {service, args}, startet der Tipp diesen Dienst im Hintergrund (Orchestrator, core.sub_run_tapped); reply sagt es an.
+--   Traegt er rollout, sendet der Orchestrator danach den naechsten Schritt dieses Plans (Run plan rollout, core.sub_plan_rollout_next).
 --   Bucht nie etwas und nennt nur, was auf die tippende Person selbst wartet; darum fuer Mitglieder und aus der App erlaubt.
 --   p: {data, chat_id (from.id), chat_type (Pflicht private)}.
---   RUECKGABE: {ok:true, edit, then:'next'} | {ok:true, edit, reply:{text, buttons, parts?} oder ein Array davon} |
+--   RUECKGABE: {ok:true, edit, then:'next'} | {ok:true, edit, reply:{text, buttons, parts?} oder ein Array davon, run? {service, args, tap}} |
+--     {ok:true, edit, rollout:true, domain} |
 --     {ok:true, reason:'soon', toast, edit} (eben erst getippt, die Frage ist unterwegs) |
 --     {ok:false, reason: not_private_chat | gone (erledigt oder abgeschaltet) | failed (eine Quelle war nicht lesbar), toast}.
 --   Nie RAISE (Dispatcher-Vertrag). INVOKER (Host-Cred des Dispatchers), search_path gepinnt.
@@ -64,15 +67,23 @@ BEGIN
         END IF;
         RETURN jsonb_build_object('ok', false, 'reason', 'gone', 'toast', core.fn_ui_text('core.open.toast_gone', v_lang));
     END IF;
+    IF v_item ? 'rollout' THEN
+        RETURN jsonb_build_object('ok', true, 'edit', v_done, 'rollout', true, 'domain', v_item->'rollout'->>'domain');
+    END IF;
     IF COALESCE(v_item->'reply'->>'text', v_item->'reply'->0->>'text', '') = '' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'failed', 'toast', core.fn_ui_text('core.open.toast_failed', v_lang));
+    END IF;
+    -- run startet einen Dienst (core.sub_run_tapped), dessen Antwort spaeter kommt; bis dahin zaehlt ein zweiter Tipp nicht
+    IF v_item ? 'run' AND NOT core.fn_morning_reserve('tap_run', v_chat || ':' || v_key) THEN
+        RETURN jsonb_build_object('ok', true, 'reason', 'soon', 'toast', core.fn_ui_text('core.open.toast_coming', v_lang), 'edit', v_done);
     END IF;
     -- eine gezeigte Uebergabe-Liste schickt die Abfolge nach dem Plan nicht noch einmal; vor dem Senden gemerkt, denn scheitert es,
     -- steht sie weiter unter „Was ist offen?“
     IF v_item ? 'overview' THEN
         PERFORM core.fn_handoff_overview_mark((v_item->'overview') || jsonb_build_object('chat_id', v_chat));
     END IF;
-    RETURN jsonb_build_object('ok', true, 'edit', v_done, 'reply', v_item->'reply');
+    RETURN jsonb_build_object('ok', true, 'edit', v_done, 'reply', v_item->'reply')
+        || CASE WHEN v_item ? 'run' THEN jsonb_build_object('run', (v_item->'run') || jsonb_build_object('tap', v_key)) ELSE '{}'::jsonb END;
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'failed', 'toast', core.fn_ui_text('core.open.toast_failed', v_lang));
 END;

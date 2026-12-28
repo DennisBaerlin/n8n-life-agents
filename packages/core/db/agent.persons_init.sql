@@ -159,6 +159,12 @@ DO $$ BEGIN
             ADD CONSTRAINT handoff_tasks_person_fk
             FOREIGN KEY (person_id) REFERENCES agent.persons(person_id) ON DELETE CASCADE;
     END IF;
+    IF to_regclass('agent.morning_notes') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'morning_notes_person_fk') THEN
+        ALTER TABLE agent.morning_notes
+            ADD CONSTRAINT morning_notes_person_fk
+            FOREIGN KEY (person_id) REFERENCES agent.persons(person_id) ON DELETE CASCADE;
+    END IF;
 END $$;
 
 -- Werkszustand (docs/package-contract.md §6)

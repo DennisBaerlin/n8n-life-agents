@@ -180,10 +180,10 @@ export interface PicturesOrder {
 }
 // null = kein Bild oder nicht alle kamen an; dann schickt der Aufrufer seinen Text. Wirft nie.
 export type SendPictures = (order: PicturesOrder) => Promise<{ ids: number[] } | null>;
-// Fertige Nachricht aus der Datenbank. parts = derselbe Text in Stücken, b = fett. picture = dieselbe Nachricht als Bild mit eigenen Knöpfen;
+// Fertige Nachricht aus der Datenbank. parts = derselbe Text in Stücken, b = fett, u = Adresse eines Links. picture = dieselbe Nachricht als Bild mit eigenen Knöpfen;
 // text und buttons bleiben der Ersatz. note = Eintrag ins Gedächtnis von Berater und Verteiler, nur wenn sie ankam.
 export interface ReadyMessage {
-  text: string; parts?: { t?: string; b?: boolean }[] | null; buttons?: InlineButton[][] | null;
+  text: string; parts?: { t?: string; b?: boolean; u?: string }[] | null; buttons?: InlineButton[][] | null;
   picture?: { template: string; lang?: Lang; data: JsonObject; caption?: string; buttons?: InlineButton[][] } | null; note?: { agent: string; msg: Json } | null;
 }
 
@@ -477,8 +477,8 @@ export interface CronContext extends TextAccess, SecretAccess {
   duePrompt(chatId: string, kind?: 'notice' | 'morning'): Promise<{ sent: boolean; prompt_id: string | null }>;
   // true = Telegram hat sie angenommen. Wirft nie.
   sendReady(chatId: string, m: ReadyMessage): Promise<boolean>;
-  // Schickt den nächsten offenen Schritt zum veröffentlichten Plan, wenn heute noch Platz für eine ungefragte Nachricht ist. Wirft nie.
-  rolloutNext(chatId: string): Promise<void>;
+  // Schickt den nächsten offenen Schritt zum veröffentlichten Plan dieses Beraters. false = es kam nichts an. Wirft nie.
+  rolloutNext(chatId: string, agent: string): Promise<boolean>;
   // Schreiben ohne Karte, mit Schritt im Lauf-Protokoll. Ein ok:false der fn kommt als Wert zurück, ein technischer Fehler wirft write_failed;
   // den Alarm dazu gibt nur der Zeitplaner.
   write(call: WriteCall, params: JsonObject): Promise<JsonObject>;
@@ -493,6 +493,11 @@ export interface CronDef {
   run(ctx: CronContext): Promise<CronResult>;
 }
 export function defineCron(def: CronDef): CronDef { return def; }
+
+// Dienst hinter einem Knopf (manifest.provides.services, Ablauf agent.<pkg>.sub_<name>): läuft, während der Chat frei bleibt. Was danach
+// hinausgeht, entscheidet core.fn_tap_result aus dem Ergebnis.
+export interface ServiceDef { timeoutS: number; run(ctx: CronContext, p: { chatId: string; args: JsonObject }): Promise<JsonObject> }
+export function defineService(def: ServiceDef): ServiceDef { return def; }
 
 // ---- Modell-Zugang ------------------------------------------------------------------------------------------------
 // citations: Quellen der Web-Suche, Form des Anbieters.
@@ -558,6 +563,8 @@ export interface TelegramOut {
   react(chatId: string, messageId: number, emoji: string): Promise<boolean>;
   editText(chatId: string, messageId: number, html: string): Promise<boolean>;
   editCaption(chatId: string, messageId: number, html: string): Promise<boolean>;
+  // Tauscht nur die Knöpfe, der Text bleibt.
+  editButtons(chatId: string, messageId: number, buttons: InlineButton[][]): Promise<boolean>;
   answerCallback(callbackId: string, text?: string): Promise<boolean>;
   showThinking(chatId: string): Promise<boolean>;
 }
@@ -649,11 +656,13 @@ export interface LoadedAgent {
   built?: true;
 }
 export interface LoadedCron { key: string; package: PackageName; name: string; def: CronDef }
+export interface LoadedService { key: ToolKey; package: PackageName; name: string; def: ServiceDef }
 export interface DefinitionProblem { where: string; problem: string }
 export interface Registry {
   agents: ReadonlyMap<string, LoadedAgent>;
   tools: ReadonlyMap<ToolKey, LoadedTool>;
   crons: ReadonlyMap<string, LoadedCron>;
+  services: ReadonlyMap<ToolKey, LoadedService>;
   // Namen aus manifest.credentials.*.env; nur diese darf ein Paket lesen.
   secrets: ReadonlyMap<PackageName, ReadonlySet<string>>;
   problems: readonly DefinitionProblem[];

@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { HttpClient, Json, JsonObject, TelegramOut } from '../src/types.ts';
-import { cronBench, runCode, shippedSend } from './cron_bench.ts';
+import { makeRoutes } from '../src/ingress/callbacks/routes.ts';
+import { cronBench, readable, runCode, shippedSend } from './cron_bench.ts';
 import type { CronBench } from './cron_bench.ts';
-import { mocks, OWNER, PARTNER, REPO, runSql, text } from './helpers.ts';
+import { collectLog, commandIngress, kern, mocks, OWNER, PARTNER, REPO, runSql, tapUpdate, text, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
@@ -44,6 +45,7 @@ before(async () => {
     "INSERT INTO core.callback_handlers (prefix, handler_fn, package) SELECT k, v->>'handler_fn', 'finance' FROM jsonb_each($1::jsonb->'callback_handlers') e(k, v) WHERE k <> '_comment'",
     "INSERT INTO core.prompt_kinds (kind, answer_fn, on_reply, package) SELECT k, v->>'answer_fn', v->>'on_reply', 'finance' FROM jsonb_each($1::jsonb->'prompt_kinds') e(k, v) WHERE k <> '_comment'",
   ]) await b.admin.many(sql, [readFileSync(join(REPO, 'packages/finance/manifest.json'), 'utf8')]);
+  await b.admin.many("INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('open', 'core.fn_handle_open_cb', true, 'core'), ('q', 'core.fn_answer_chat_prompt', true, 'core') ON CONFLICT DO NOTHING");
   await b.admin.many("INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('Lindenbank Giro', 'cash', 'EUR', 'active', 'Lindenbank'), ('Testbroker Cash Girokonto', 'cash', 'EUR', 'active', NULL)");
 });
 after(async () => { await m?.stop(); await b?.drop(); });
@@ -124,7 +126,7 @@ test('Morgen-Nachricht mit Sachen der Finanzen wie in n8n: Bild, sonst Text; Mer
   const [drawn, plain] = [cronBench(b, m, { painter }), cronBench(b, m)];
   for (const agent of ['finance_advisor', 'orchestrator']) await many(`CREATE TABLE IF NOT EXISTS agent.${agent}_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL)`);
   await c.setLang(1, 'en');
-  for (const [id, bench, lang, method] of [['ctf03', plain, 'ko', 'sendMessage'], ['ctf04', plain, 'de', 'sendMessage'], ['ctf08', plain, 'ko', 'sendMessage'], ['ctf_bank_todo', plain, 'ko', 'sendMessage'],
+  for (const [id, bench, lang, method] of [['ctf03', plain, 'ko', 'sendMessage'], ['ctf04', plain, 'de', 'sendMessage'], ['ctf08', plain, 'ko', 'sendMessage'], ['ctf_bank_todo', plain, 'ko', 'sendMessage'], ['ctf06', plain, 'ko', 'sendMessage'], ['ctf09', plain, 'ko', 'sendMessage'],
     ['ctf_docs_one', drawn, 'ko', 'sendPhoto'], ['ctf_docs_pensions', drawn, 'ko', 'sendPhoto'], ['ctf12', drawn, 'ko', 'sendPhoto'], ['ctf_morning_two', drawn, 'ko', 'sendMessage']] as const) {
     await inCase(id, async () => {
       await c.setLang(0, lang);
@@ -185,177 +187,157 @@ test('Konto wird knapp: offene Frage als Bild an den Owner, jede Lage einmal', a
 });
 
 // ---- Zinsen -------------------------------------------------------------------------------------------------------
-const tapOn = (data: string) => b.admin.fn<JsonObject>('core.fn_dispatch_callback', { data, chat_id: String(OWNER), chat_type: 'private' });
-
-test('Zinsen: tägliche bucht der Lauf still, für das andere Konto kommt die Frage wie in n8n (ctf02); der Knopf bucht genau den gezeigten Betrag', async () => {
-  for (const [name, days, unit, auto] of [['Kern Tagesgeld', 40, 'month', false], ['Kern Täglich', 3, 'day', true]] as const) {
+test('Zinsen: Wer selbst bucht, bekommt jede Periode einmal gebucht, ohne Nachricht; nach dem anderen Konto fragt die Morgen-Nachricht (ctf02)', async () => {
+  for (const [name, days, unit, auto] of [['Kern Tagesgeld', 40, 'month', false], ['Kern Täglich', 3, 'day', true], ['Kern Gesperrt', 3, 'day', true]] as const) {
     await many(`WITH a AS (INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ($1, 'cash', 'EUR', 'active') RETURNING id),
         t AS (INSERT INTO finance.transactions (account_id, amount, transaction_date, category) SELECT id, 12000, current_date - 100, 'other' FROM a)
       INSERT INTO finance.account_interest_rates (account_id, annual_rate, schedule_interval, schedule_unit, day_count_convention, valid_from, auto_post)
       SELECT id, 2.4, 1, $2, '30E/360', current_date - $3::int, $4 FROM a`, [name, unit, days, auto]);
   }
-  const booked = (name: string) => many("SELECT t.amount::text FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = $1 AND t.category = 'interest'", [name]);
-  const workflow = 'cron_remind_interest';
-  const [ask] = (await query(workflow, 'Get open interest')).filter((row) => !row.auto_post);
-  const items: Items = { 'Load texts': (await query(workflow, 'Load texts'))[0]!, 'Loop Over Items': ask! };
-  const node = nodeOf(builtNodes('finance', workflow), 'Ask interest booked').parameters as unknown as { message: string; approvalOptions: { values: { approveLabel: string; disapproveLabel: string } } };
-  const said = (value: string) => String(evaluate(value, items)).replace(/\\([_*`[])/g, '$1');
+  const booked = async (name: string) => (await many("SELECT t.id FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = $1 AND t.category = 'interest'", [name])).length;
+  const due = await query('cron_remind_interest', 'Get open interest');
+  const [{ id: locked }] = (await many("SELECT id FROM finance.accounts WHERE name = 'Kern Gesperrt'")) as [{ id: number }];
+  const own = due.filter((row) => row.account_id !== locked).length;
+  assert.ok(own > 0 && due.length > own);
 
-  await failOnce();
+  // Scheitert nur die älteste Periode eines Kontos, warten seine späteren mit, sonst ginge sie verloren. Das andere Konto hält das nicht auf.
+  const oldest = due.find((row) => row.account_id === locked)!.value_date;
+  assert.ok(due.length - own > 1);
+  await many(`ALTER TABLE finance.transactions ADD CONSTRAINT kern_locked CHECK (account_id <> ${locked} OR category <> 'interest' OR transaction_date <> '${oldest}'::date) NOT VALID`);
   const failed = await c.run('finance.remind_interest');
-  assert.deepEqual([failed.sent.length, failed.code], [2, 'tg_400'], 'die Frage und der Alarm');
-  const quiet = (await booked('Kern Täglich')).length;
-  assert.ok(quiet > 0, 'die Buchungen des anderen Kontos laufen trotzdem');
-
+  await many('ALTER TABLE finance.transactions DROP CONSTRAINT kern_locked');
+  assert.deepEqual([failed.sent, failed.ran, failed.alarms.length, await booked('Kern Täglich'), await booked('Kern Gesperrt')], [[], false, 1, own, 0]);
   const { sent, code } = await c.run('finance.remind_interest');
-  const { account_id, period_end, value_date, amount } = ask!;
-  const book = `int:book:${account_id}:${period_end}:${value_date}:${amount}`;
-  assert.deepEqual([code, sent], [undefined, [{ method: 'sendMessage', chat: String(OWNER), text: said(node.message),
-    buttons: [[[said(node.approvalOptions.values.approveLabel), book], [said(node.approvalOptions.values.disapproveLabel), `int:other:${account_id}:${period_end}`]]] }]]);
-  assert.equal((await booked('Kern Täglich')).length, quiet, 'jede Periode einmal');
-
-  const other = await tapOn(sent[0]!.buttons[0]![1]![1]!);
-  assert.equal((other.reply as JsonObject).text, text('finance.dialog.interest_defer').replace('{account}', String(ask!.account_label)));
-  assert.equal((await tapOn(book)).ok, true);
-  assert.deepEqual(await booked('Kern Tagesgeld'), [{ amount: Number(amount).toFixed(2) }]);
-  assert.deepEqual((await c.run('finance.remind_interest')).sent, [], 'gebucht, keine Frage mehr');
+  assert.deepEqual([sent, code, await booked('Kern Täglich'), await booked('Kern Gesperrt'), await booked('Kern Tagesgeld')], [[], undefined, own, due.length - own, 0]);
+  await c.reset();
+  await inCase('ctf02', async () => {
+    const asked = await c.run('core.morning');
+    assert.deepEqual([asked.code, asked.sent.length, asked.sent[0]?.chat, asked.sent[0]?.buttons.flat().length], [undefined, 1, String(OWNER), 3]);
+  }, true);
+  await many("DELETE FROM finance.account_interest_rates WHERE account_id IN (SELECT id FROM finance.accounts WHERE name LIKE 'Kern %')");
 });
 
-// ---- Papiere ohne Kurs --------------------------------------------------------------------------------------------
-const GAPS = 'cron_remind_missing_prices';
+// ---- Knopf „Neuen Kurs suchen lassen“ -----------------------------------------------------------------------------
+const SEARCH = 'sub_search_price';
 const ISIN = 'IE00TEST0009';
-async function holding(o: { isin?: string | null; feed?: string; currency?: string; price?: number; source?: string; age?: number } = {}): Promise<number> {
-  const { isin = ISIN, feed: provider = null, currency = 'EUR', price, source = 'yahoo', age = 40 } = o;
+async function holding(o: { isin?: string | null; feed?: string } = {}): Promise<string> {
+  const { isin = ISIN, feed: provider = null } = o;
   await many('DELETE FROM finance.depot_holdings');
   await many('DELETE FROM finance.market_prices');
   await many("INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) SELECT 'Kern Depot', 'stocks_depot', 'EUR', 'active', id FROM finance.accounts WHERE name = 'Lindenbank Giro' AND NOT EXISTS (SELECT 1 FROM finance.accounts WHERE name = 'Kern Depot')");
-  if (price) await many("INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) VALUES ('KERNX', $1, 'EUR', current_date - $2::int, $3)", [price, age, source]);
-  return Number((await many(`INSERT INTO finance.depot_holdings (account_id, isin, symbol, name, shares, average_purchase_price, currency, provider_symbol)
-    SELECT id, $1, 'KERNX', 'Fonds X', 2, 50, $2, $3 FROM finance.accounts WHERE name = 'Kern Depot' RETURNING id`, [isin, currency, provider]))[0]!.id);
+  await many("INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) VALUES ('KERNX', 50, 'EUR', current_date - 40, 'yahoo')");
+  return String((await many(`INSERT INTO finance.depot_holdings (account_id, isin, symbol, name, shares, average_purchase_price, currency, provider_symbol)
+    SELECT id, $1, 'KERNX', 'Fonds X', 2, 50, 'EUR', $2 FROM finance.accounts WHERE name = 'Kern Depot' RETURNING id`, [isin, provider]))[0]!.id);
 }
 const at = (regularMarketPrice: number, currency = 'EUR', more: JsonObject = {}): JsonObject => ({ regularMarketPrice, currency, exchangeName: 'GER', longName: 'Fonds X Aktie', ...more });
-const search = (final: string) => m.scenarios([{ match: 'Yahoo Finance ticker symbols with exchange suffix', final }]);
 const paths = () => urls.map((u) => decodeURIComponent(new URL(u).pathname.split('/').at(-1)!));
 
-// Text des gebauten Ablaufs für eine Lücke; y und web = Antworten der Yahoo-Suche davor und nach der Web-Suche.
-async function shippedGap(node: string, y: JsonObject = {}): Promise<JsonObject> {
-  const nodes = builtNodes('finance', GAPS);
-  const found = (await query(GAPS, 'Find gaps'))[0]!;
-  await forgetClaims();
-  const plan = runCode(nodes, 'Plan items', [found], { 'Find gaps': found });
-  return runCode(nodes, node, [y], { 'Find gaps': found, 'Loop Over Items': plan[0]!, 'Plan items': plan })[0]!;
+// Der ganze Weg eines Tipps, vom Update bis zur letzten Nachricht.
+let updateId = 9000;
+async function tapped(data: string, broken: string[] = []) {
+  const [messages, models, id] = [m.tgCalls().length, m.modelCalls().length, ++updateId];
+  const { log, rows } = collectLog();
+  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), agents: [], crons: [], mocks: m, http, log, ingress: { ...commandIngress({}), routes: makeRoutes() } });
+  try {
+    await m.tgPush(tapUpdate(id, OWNER, data));
+    await until(async () => (await many('SELECT state FROM agent.tg_updates WHERE update_id = $1', [id]))[0]?.state === 'done', 'Tipp erledigt');
+  } finally { await k.stop({ waitMs: 0 }); }
+  assert.deepEqual(rows.filter((r) => /error|failed/.test(r.event)).map((r) => r.event), broken);
+  const calls = m.tgCalls().slice(messages);
+  return { sent: readable(calls.filter((x) => x.method === 'sendMessage')), marked: calls.filter((x) => x.method === 'editMessageText').map((x) => String(x.body.text)), prompts: m.modelCalls().slice(models) };
 }
-const resolved = (provider_symbol: string, market_price: number, adoptable: boolean, currency = 'EUR'): JsonObject => ({ provider_symbol, market_price, currency, adoptable, name: 'Fonds X Aktie', exchange: 'GER' });
 
-test('Kurs fehlt: gefundene Notierung mit zwei Knöpfen, Text wie in n8n; „später“ und „übernehmen“ wirken, ein zweiter Tipp überschreibt nichts', async () => {
-  const id = await holding({ price: 50, feed: 'ALT.DE' });
+// Antwort des gebauten Ablaufs. listed und found = was die Notierungs-Suche zuerst und nach der Web-Suche fand, web = deren Text. Die Datenbank steht danach wie vorher.
+async function shippedSearch(holding_id: string, listed: JsonObject, web: JsonObject = {}, found: JsonObject = {}) {
+  const nodes = builtNodes('finance', SEARCH);
+  const args = (step: string) => ({ chat_id: String(OWNER), args: JSON.stringify({ holding_id, step }) });
+  const items: Items = { Start: args('search'), 'Resolve Yahoo symbol': listed, 'Resolve web tickers': null };
+  items['Read request'] = runCode(nodes, 'Read request', [{}], items)[0]!;
+  let out: { text: string; question: boolean; tickers: string[]; query: string } | undefined;
+  await b.db.tx('host', async (q) => {
+    const row = async (name: string) => {
+      const { query: sql, options } = nodeOf(nodes, name).parameters;
+      return (await q.one<JsonObject>(sql!.replace(/^=/, ''), [evaluate(options!.queryReplacement!, items) as Json]))!;
+    };
+    items['Load gap'] = await row('Load gap');
+    let { r } = await row('Result search') as { r: JsonObject };
+    let tickers: string[] = [];
+    if (r.try_web === true) {
+      const parsed = runCode(nodes, 'Parse tickers', [web], items)[0]!;
+      tickers = String(parsed.tickers).split(',').filter(Boolean);
+      if (tickers.length) items['Resolve web tickers'] = found;
+      ({ r } = await row('Result web') as { r: JsonObject });
+    }
+    const told = await q.fn<{ question: boolean; messages?: { text: string }[] }>('core.fn_tap_result', { chat_id: String(OWNER), tap: '', result: r });
+    const card = told.question ? await q.one<{ t: string }>("SELECT core.fn_ui_text(card->'lines'->0->>'key', 'de', card->'lines'->0->'params') AS t FROM agent.chat_prompts WHERE id = $1::bigint", [r.prompt_id!]) : null;
+    const { query } = nodeOf(nodes, 'Web search').parameters.workflowInputs!.value as { query: string };
+    out = { text: card?.t ?? told.messages![0]!.text, question: told.question, tickers, query: String(evaluate(query, items)) };
+    throw new Error('zurück');
+  }).catch((err: unknown) => { if (!out) throw err; });
+  return out!;
+}
+const resolved = (provider_symbol: string, market_price: number | null, adoptable: boolean): JsonObject => ({ provider_symbol, market_price, currency: 'EUR', adoptable, name: 'Fonds X Aktie', exchange: 'GER' });
+const running = () => text('finance.price_search.running').replace('{name}', 'Fonds X');
+
+test('Kurs suchen: Ansage, dann die gefundene Notierung als Frage wie im gebauten Ablauf; „nutzen“ übernimmt sie, holt den Kurs und nennt ihn', async () => {
+  const id = await holding({ feed: 'ALT.DE' });
   [quotes, listings] = [['ALT.DE', 'NEU.DE'], { 'NEU.DE': at(52) }];
-  const want = await shippedGap('Pick candidate', resolved('NEU.DE', 52, true));
-  assert.equal(want.accept, true);
-  const { sent, code, prompts } = await c.run('finance.remind_missing_prices');
-  const button = (key: string): string => text(`finance.dialog.price_gap_btn_${key}`);
-  assert.deepEqual([code, prompts, sent], [undefined, [], [{ method: 'sendMessage', chat: String(OWNER), text: want.text_card,
-    buttons: [[[button('apply'), `pgap:a:${id}:NEU.DE:EUR:ALT.DE`], [button('later'), `pgap:l:${id}`]]] }]]);
-  assert.deepEqual(await c.latches('finance:prices'), [String(id), 'card_today'].sort());
-  assert.deepEqual((await c.run('finance.remind_missing_prices')).sent, [], 'sieben Tage still');
+  const want = await shippedSearch(id, resolved('NEU.DE', 52, true));
+  assert.equal(want.question, true);
+  const { sent, prompts } = await tapped(`open:m:price_gap:${id}`);
+  assert.deepEqual([sent.map((s) => s.text), prompts], [[running(), want.text], []]);
+  const [use, later] = sent[1]!.buttons.flat().map(([, data]) => data!);
+  assert.deepEqual(sent[1]!.buttons.flat().map(([label]) => label), ['apply', 'later'].map((key) => text(`finance.dialog.price_gap_btn_${key}`)));
+  assert.ok(later);
 
-  const [apply, later] = sent[0]!.buttons[0]!.map(([, data]) => data!);
-  const line = async (data: string) => ((await tapOn(data)).edit as JsonObject).append;
-  const says = (key: string) => text(`finance.dialog.price_gap_${key}`).replace('{name}', 'Fonds X').replace('{symbol}', 'NEU.DE');
-  assert.equal(await line(later!), says('later'));
-  assert.equal(await line(apply!), says('applied_noprice'));
+  const applied = await tapped(use!);
   assert.deepEqual(await many('SELECT provider_symbol, quote_currency FROM finance.depot_holdings WHERE id = $1', [id]), [{ provider_symbol: 'NEU.DE', quote_currency: 'EUR' }]);
-  assert.equal(await line(apply!), says('already'));
+  assert.deepEqual(await many("SELECT price::float8 AS price FROM finance.market_prices WHERE symbol = 'KERNX' AND as_of = current_date"), [{ price: 52 }]);
+  assert.equal(applied.sent.length, 1);
+  assert.ok(applied.sent[0]!.text.includes('52,00') && applied.sent[0]!.text.includes('Fonds X'), applied.sent[0]!.text);
+  // Der alte Knopf in der Morgen-Nachricht hat nichts mehr zu suchen.
+  assert.deepEqual((await tapped(`open:m:price_gap:${id}`)).sent, []);
 });
 
-test('Kurs fehlt: ein Symbol, das nicht in den Knopf passt, kommt ohne den Übernehmen-Knopf', async () => {
-  const [long, old] = ['LANGESSYMBOLNEUES123456789.DE', 'LANGESSYMBOLALTES123456789.DE'];
-  await holding({ price: 50, feed: old });
-  [quotes, listings] = [[long], { [long]: at(52) }];
-  const { sent } = await c.run('finance.remind_missing_prices');
-  assert.ok(sent[0]!.text.includes(long));
-  assert.deepEqual(sent[0]!.buttons.flat().map(([label]) => label), [text('finance.dialog.price_gap_btn_later')]);
+test('Kurs suchen: Antwortet der Kurs-Dienst nach der Übernahme nicht, sagt die Antwort das', async () => {
+  const id = await holding({ feed: 'ALT.DE' });
+  [quotes, listings] = [['NEU.DE'], { 'NEU.DE': at(52) }];
+  const { sent } = await tapped(`open:m:price_gap:${id}`);
+  listings = {};
+  const applied = await tapped(sent[1]!.buttons.flat()[0]![1]!);
+  assert.deepEqual(applied.sent.map((s) => s.text), [text('finance.price_search.applied_noprice').replaceAll('{name}', 'Fonds X')]);
 });
 
-test('Kurs fehlt: ohne annehmbaren Treffer hilft einmal die Web-Suche, höchstens drei Ticker aus der Antwort; sonst bleibt der Hinweis', async () => {
+test('Kurs suchen: Ohne annehmbaren Treffer hilft einmal die Web-Suche, höchstens drei Ticker aus der Antwort; ohne ISIN sucht niemand', async () => {
   // Ticker im Antwort-Teil zählen, der heutige und solche in Adressen nicht.
   const answer = 'Listed as ALT.DE, WEB.DE and WEB.F; see https://example.com/FALSCH.DE and www.example.org/AUCH.DE, also WEB.DE, WEB.L, VIERTER.PA.';
-  for (const [name, setup, tickers, pick, y] of [
-    ['Web-Treffer', () => { listings = { 'WEB.F': at(52) }; }, answer, 'Pick web candidate', resolved('WEB.F', 52, true)],
-    ['Web-Treffer passt nicht', () => { listings = { 'WEB.DE': at(9_000) }; }, answer, 'Pick web candidate', resolved('WEB.DE', 9_000, false)],
-    ['nur Yahoo, unpassend, Web-Suche leer', () => { [quotes, listings] = [['NEU.DE'], { 'NEU.DE': at(9_000) }]; }, 'Nothing found.', 'Pick candidate', resolved('NEU.DE', 9_000, false)],
-    ['Web-Suche fällt aus', () => {}, null, 'Pick candidate', { provider_symbol: 'KERNX', market_price: null, adoptable: false }],
+  const none = resolved('KERNX', null, false);
+  for (const [name, setup, says, listed, found] of [
+    ['Web-Treffer', () => { listings = { 'WEB.F': at(52) }; }, answer, none, resolved('WEB.F', 52, true)],
+    ['Web-Treffer passt nicht', () => { listings = { 'WEB.DE': at(9_000) }; }, answer, none, resolved('WEB.DE', 9_000, false)],
+    ['nur Yahoo, unpassend, Web-Suche leer', () => { [quotes, listings] = [['NEU.DE'], { 'NEU.DE': at(9_000) }]; }, 'Nothing found.', resolved('NEU.DE', 9_000, false), {}],
+    ['Web-Suche fällt aus', () => {}, null, none, {}],
   ] as const) {
     await c.reset();
+    await many('DELETE FROM agent.chat_prompts');
     [urls, quotes, listings] = [[], [], {}];
-    await holding({ price: 50, feed: 'ALT.DE' });
+    const id = await holding({ feed: 'ALT.DE' });
     setup();
-    if (tickers) await search(tickers); else await m.scenarios([{ match: 'Yahoo Finance ticker symbols with exchange suffix', final: 'x', http_status: 400 }]);
-    const want = await shippedGap(pick, y);
-    const { sent, prompts, code } = await c.run('finance.remind_missing_prices');
-    assert.deepEqual([code, sent.map((s) => s.text), sent[0]!.buttons.length], [undefined, [want.accept ? want.text_card : want.text_none], want.accept ? 1 : 0], name);
+    await m.scenarios([{ match: 'Yahoo Finance ticker symbols with exchange suffix', final: says ?? 'x', ...(says ? {} : { http_status: 400 }) }]);
+    const want = await shippedSearch(id, listed, says ? { ok: true, results: says } : { ok: false }, found);
+    const { sent, prompts } = await tapped(`open:m:price_gap:${id}`, says ? [] : ['model_error', 'tool_error']);
+    assert.deepEqual([sent.map((s) => s.text), sent[1]?.buttons.length !== 0], [[running(), want.text], want.question], name);
     assert.equal(prompts.length, 1, name);
-    assert.ok(JSON.stringify(prompts[0]).includes(`${ISIN} (Fonds X). List the symbols.`), name);
-    if (tickers === answer) assert.deepEqual(paths().slice(-3), ['WEB.DE', 'WEB.F', 'WEB.L'], name);
+    assert.ok(JSON.stringify(prompts[0]).includes(JSON.stringify(want.query).slice(1, -1)), name);
+    if (says === answer) assert.deepEqual([want.tickers, paths().slice(-3)], [['WEB.DE', 'WEB.F', 'WEB.L'], ['WEB.DE', 'WEB.F', 'WEB.L']], name);
   }
-});
-
-test('Kurs fehlt: ohne ISIN, mit Hand-Kurs und mit fehlendem Split sucht niemand (ctf06)', async (t) => {
-  const quietly = async (want: JsonObject, name: string) => {
-    const { sent, prompts } = await c.run('finance.remind_missing_prices');
-    assert.deepEqual([sent.map((s) => [s.text, s.buttons]), prompts, urls], [[[want.text ?? want.text_none, []]], [], []], name);
-  };
-  await many('DELETE FROM finance.depot_holdings');
-  await inCase('ctf06', async () => { await quietly(await shippedGap('Pick candidate'), 'ohne ISIN'); });
+  await many('DELETE FROM agent.chat_prompts');
   await c.reset();
-  await holding({ price: 50, source: 'user', age: 60 });
-  const [{ manual }] = (await many('SELECT finance.fn_manual_rate_source() AS manual')) as [{ manual: string }];
-  await many('UPDATE finance.market_prices SET source = $1', [manual]);
-  await quietly(await shippedGap('Compose text only'), 'Hand-Kurs');
-
-  // Einen fehlenden Split meldet die Datenbank nur nach einer langen Vorgeschichte; hier zählt, welcher der drei Sätze kommt.
-  await many("ALTER FUNCTION finance.fn_split_missing(int) RENAME TO fn_split_missing_off");
-  t.after(() => runSql(b.db, 'DROP FUNCTION finance.fn_split_missing(int); ALTER FUNCTION finance.fn_split_missing_off(int) RENAME TO fn_split_missing'));
-  for (const [kind, isin_new, key] of [['split', null, 'split'], ['split', 'IE00TEST0010', 'split_isin'], ['exchange', 'IE00TEST0010', 'exchange']] as const) {
-    await c.reset();
-    await runSql(b.db, `CREATE OR REPLACE FUNCTION finance.fn_split_missing(p_holding int) RETURNS jsonb LANGUAGE sql STABLE AS $f$
-      SELECT '${JSON.stringify({ date: '2026-11-02', depot: 'Anderes Depot', ratio_new: 2.5, ratio_old: 1, kind, isin_new })}'::jsonb $f$`);
-    const want = await shippedGap('Compose text only');
-    assert.ok(String(want.text).startsWith(text(`finance.dialog.price_gap_${key}_missing`).split('{')[0]!) && String(want.text).includes('2,5'), key);
-    await quietly(want, key);
-  }
-});
-
-test('Kurs-Dienst und Wechselkurse fallen aus: je eine Meldung wie in n8n, unabhängig voneinander (ctf09); ein Sende-Fehler beendet den Lauf als Fehler', async () => {
-  await holding({ price: 50 });
-  await many(`INSERT INTO finance.depot_holdings (account_id, isin, symbol, name, shares, average_purchase_price, currency)
-    SELECT account_id, 'IE00TEST0011', 'KERNY', 'Fonds Y', 1, 10, 'EUR' FROM finance.depot_holdings`);
-  await many("INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) VALUES ('KERNY', 10, 'EUR', current_date - 40, 'yahoo')");
-  const shippedDown = async () => {
-    const nodes = builtNodes('finance', GAPS);
-    const found = (await query(GAPS, 'Find gaps'))[0]!;
-    await forgetClaims();
-    return [runCode(nodes, 'Compose FX feed down', [found], { 'Find gaps': found })[0]!.text, runCode(nodes, 'Plan items', [found], { 'Find gaps': found })[0]!.text];
-  };
-  const quote = "INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) VALUES ('KERNX', 50, 'EUR', current_date, 'yahoo'), ('KERNY', 10, 'EUR', current_date, 'yahoo')";
-  await inCase('ctf09', async () => {
-    // Der Fall gibt den Papieren einen frischen Kurs; hier soll auch deren Dienst fehlen.
-    await many("DELETE FROM finance.market_prices WHERE source = 'ctf09'");
-    const want = await shippedDown();
-    const { sent, code } = await c.run('finance.remind_missing_prices');
-    assert.deepEqual([code, sent.map((s) => s.text)], [undefined, want]);
-    assert.deepEqual((await c.run('finance.remind_missing_prices')).sent, []);
-    await forgetClaims();
-    await failOnce();
-    const failed = await c.run('finance.remind_missing_prices');
-    assert.deepEqual([failed.code, failed.sent.slice(0, 2).map((s) => s.text)], ['tg_400', want], 'die zweite kommt trotzdem');
-    await forgetClaims();
-    await many(quote);
-    await many('DELETE FROM finance.fx_rates');
-    await many("UPDATE core.package_registry SET installed_at = now() - interval '30 days' WHERE package = 'finance'");
-    const never = await c.run('finance.remind_missing_prices');
-    assert.deepEqual(never.sent.map((s) => s.text), [`${text('finance.dialog.fx_feed_down_never')}\n\n${text('core.reminders.card_footer')}`]);
-  });
+  urls = [];
+  const id = await holding({ isin: null });
+  const want = await shippedSearch(id, resolved('KERNX', null, false));
+  const { sent, prompts } = await tapped(`open:m:price_gap:${id}`);
+  assert.deepEqual([sent.map((s) => s.text), prompts, urls, want.tickers], [[running(), want.text], [], [], []]);
 });
 
 // ---- Nachholen der Kurse ------------------------------------------------------------------------------------------

@@ -54,7 +54,7 @@
 -- core.fn_notify_installation_source(source, key) -> boolean: true = ein Merker in core.notification_state, der zu dieser
 --   Installation gehoert und darum nie mit Sicherung oder Umzug reist: app_button/* (Menue-Knopf dieses Bots belegt), app_intro/legacy_checked
 --   (einmalige Pruefung des Installers), heartbeat/* (Waechter des Hintergrund-Teils), release_update/* (Update-Karten dieser
---   Installation). Die eine Adresse fuer den Filter im core-Manifest (backup.filtered_tables) und fuer den Restore unten.
+--   Installation), learn/* und morning_note/* (laufende Nummern nicht gesicherter Tabellen: ein fremder Merker hielte Neues mit derselben Nummer fuer gezeigt). Die eine Adresse fuer den Filter im core-Manifest (backup.filtered_tables) und fuer den Restore unten.
 --   Setzer: provisioning/lib/deploy_workflows.sh (app_button, app_intro), core.fn_heartbeat_claim, core.fn_release_card_sent.
 CREATE OR REPLACE FUNCTION core.fn_notify_installation_source(p_source text, p_key text)
 RETURNS boolean
@@ -62,7 +62,7 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = pg_catalog
 AS $$
-    SELECT p_source IN ('app_button', 'heartbeat', 'release_update') OR (p_source = 'app_intro' AND p_key = 'legacy_checked');
+    SELECT p_source IN ('app_button', 'heartbeat', 'release_update', 'learn', 'morning_note') OR (p_source = 'app_intro' AND p_key = 'legacy_checked');
 $$;
 
 CREATE OR REPLACE FUNCTION core.fn_backup_restore_filtered(p jsonb)

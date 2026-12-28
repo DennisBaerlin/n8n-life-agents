@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import type { KernUnderTest } from '../src/main.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, Json, JsonObject, Queryable } from '../src/types.ts';
-import { CHILD, OWNER, PARTNER, STRANGER, breakWrite, call, freshDb, household, kern, lastCard, mocks, tap, text, until } from './helpers.ts';
+import { CHILD, OWNER, PARTNER, STRANGER, breakWrite, call, freshDb, household, kern, lastCard, mocks, tap, text, until, waitingAlarms } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 
@@ -50,6 +50,7 @@ async function ask(k: KernUnderTest, chat: number, task: string, agent = 'demo_a
 const rows = async (title: string): Promise<number> => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM career.job_matches WHERE title = $1', [title]))!.n;
 const cardFor = (chat: number, title: string) => until(() => { const c = lastCard(m.tgCalls(), chat); return c?.text.includes(title) ? c : null; }, `Karte zu ${title}`);
 const sent = (chat: number, needle: string): number => m.tgCalls('sendMessage').filter((c) => String(c.body.chat_id) === String(chat) && String(c.body.text).includes(needle)).length;
+const noted = async (code: string): Promise<number> => (await waitingAlarms(admin)).filter((a) => a.endsWith(` ${code}`)).length;
 const steps = (runId: string, kind: string) => admin.many<{ ok: boolean | null; code: string | null; content: { result?: JsonObject } | null }>(
   'SELECT ok, code, content FROM agent.run_steps WHERE run_id = $1 AND kind = $2 ORDER BY seq', [runId, kind]);
 const state = async (runId: string): Promise<string> => (await admin.one<{ state: string }>('SELECT state FROM agent.runs WHERE run_id = $1', [runId]))!.state;
@@ -164,14 +165,14 @@ test('Konto getrennt, während eine Karte offen ist: kein weiterer Modell-Aufruf
     const card = await cardFor(PARTNER, title);
     if (title === 'Kontowegja') await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${card.token}:a`, chat_id: String(PARTNER), chat_type: 'private' });
     else await expireCards();
-    const before = [m.modelCalls().length, sent(PARTNER, ''), sent(OWNER, 'sender_unlinked')] as const;
+    const before = [m.modelCalls().length, sent(PARTNER, ''), await noted('sender_unlinked')] as const;
     assert.equal((await admin.fn('agent.fn_unlink_member_identity', { person_id: 'kern_lena' })).ok, true);
     try {
       await k.scheduler.tick();
       assert.equal(await finished(runId), 'failed');
       assert.deepEqual(await admin.many('SELECT state, error_code FROM agent.runs WHERE run_id = $1 OR parent_run_id = $1', [runId]), [1, 2].map(() => ({ state: 'failed', error_code: 'sender_unlinked' })));
       await k.stop({ waitMs: 5_000 });
-      assert.deepEqual([m.modelCalls().length, sent(PARTNER, ''), sent(OWNER, 'sender_unlinked')], [before[0], before[1], before[2] + 1]);
+      assert.deepEqual([m.modelCalls().length, sent(PARTNER, ''), await noted('sender_unlinked')], [before[0], before[1], before[2] + 1]);
       assert.equal(await rows(title), 0);
       assert.equal(await pendingState(PARTNER), null);
     } finally { await household(admin); }
@@ -183,12 +184,12 @@ test('Konto erst nach dem Speichern getrennt: die Eingabe bleibt, die Kette ende
     await withKern(async (k) => {
       const runId = await ask(k, PARTNER, say('Kontospät'), 'demo_router');
       const card = await cardFor(PARTNER, 'Kontospät');
-      const before = [m.modelCalls().length, sent(PARTNER, ''), sent(OWNER, 'sender_unlinked')] as const;
+      const before = [m.modelCalls().length, sent(PARTNER, ''), await noted('sender_unlinked')] as const;
       await tap(k, PARTNER, `hitl:${card.token}:a`);
       assert.equal(await finished(runId), 'failed');
       assert.deepEqual(await admin.many('SELECT state, error_code FROM agent.runs WHERE run_id = $1 OR parent_run_id = $1', [runId]), [1, 2].map(() => ({ state: 'failed', error_code: 'sender_unlinked' })));
       await k.stop({ waitMs: 5_000 });
-      assert.deepEqual([m.modelCalls().length, sent(PARTNER, ''), sent(OWNER, 'sender_unlinked')], [before[0], before[1], before[2] + 1]);
+      assert.deepEqual([m.modelCalls().length, sent(PARTNER, ''), await noted('sender_unlinked')], [before[0], before[1], before[2] + 1]);
       assert.equal(await rows('Kontospät'), 1);
     }, breakWrite(db, { afterCommit: async () => { await admin.fn('agent.fn_unlink_member_identity', { person_id: 'kern_lena' }); } }));
   } finally { await household(admin); }
@@ -226,7 +227,7 @@ test('Schreiben scheitert nach dem Ja: nichts gespeichert, das Modell erfährt e
   assert.deepEqual(await toolResult(runId), { ok: false, error: 'write_failed' });
   assert.equal(await rows('Schreibfehler'), 0);
   assert.deepEqual([(await steps(runId, 'write_finished')).length, (await steps(runId, 'error')).map((s) => s.code)], [0, ['write_void']]);
-  await until(() => sent(OWNER, 'db_53100') === 1, 'Meldung an den Owner');
+  await until(async () => await noted('db_53100') === 1, 'Meldung an den Owner');
   await unlocked(OWNER);
 }, breakWrite(db, { before: () => Promise.reject(new KernError('db', 'db_53100')) })));
 

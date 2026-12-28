@@ -435,7 +435,7 @@ test('Eintragen: Kommt die Antwort nicht an, wird alles frei, und der Runner erf
 });
 
 // ---- Weiter-Karte der Einrichtung -------------------------------------------------------------------------------------
-test('Weiter-Karte: vor der Antwort, je fertigem Bereich, auch aus einem Unter-Lauf; das Mitglied erfährt es in seiner Sprache', async () => {
+test('Weiter-Karte: vor der Antwort, je fertigem Bereich, auch aus einem Unter-Lauf; dem Mitglied schickt sie nichts', async () => {
   await admin.many("UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,1,language}', '\"en\"') WHERE name = 'family'");
   const closed = async (runId: string): Promise<void> => {
     const child = (await admin.one<{ run_id: string }>("INSERT INTO agent.runs (kind, name, chat_id, parent_run_id, depth, state, finished_at) VALUES ('agent', 'buch', $1, $2, 1, 'done', now()) RETURNING run_id", [String(OWNER), runId]))!.run_id;
@@ -445,11 +445,8 @@ test('Weiter-Karte: vor der Antwort, je fertigem Bereich, auch aus einem Unter-L
     await add(child, 3, 'career:tool_set_onboarding_section', { area_completed_now: false });
   };
   const r = await router(done('FRAME', [by('buch', 'Fertig.')]), { before: closed });
-  const example = (await admin.one<{ t: string | null }>("SELECT core.fn_get_next_step_example('kern_lena', $1::jsonb) AS t", [JSON.stringify(manifests.nextStepOrder)]))!.t ?? text('core.next_step.example_neutral', 'en');
-  const ready = `${text('core.onboarding.ready.member', 'en').replace('{example}', example)}\n\n${text('core.onboarding.ready.member_areas', 'en')}`;
   assert.deepEqual(r.seen.filter(([what]) => what !== 'sticker'), [
-    ['menu', { area: 'core', mode: 'done' }], ['still', PARTNER, ready, [[text('core.onboarding.ready.btn_areas', 'en')]]], ...r.seen.filter(([what, to]) => what === 'still' && to !== PARTNER),
-    ['menu', { area: 'career', mode: 'skipped' }], ['send', 'Fertig.'], ['finish'], ['plan', false]]);
+    ['menu', { area: 'core', mode: 'done' }], ['menu', { area: 'career', mode: 'skipped' }], ['send', 'Fertig.'], ['finish'], ['plan', false]]);
   // Alles eingerichtet: einmal das Angebot, von selbst zu lernen. Danach nicht noch einmal.
   await admin.many("UPDATE career.onboarding_state SET status = 'skipped'");
   const [menu, offer] = (await router(done('Gut.'), { before: closed })).seen;

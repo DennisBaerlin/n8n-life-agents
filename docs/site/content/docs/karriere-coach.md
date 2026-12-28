@@ -14,16 +14,25 @@ Der Plan entsteht nach demselben Prinzip wie der [Finanzplan](finanzberater.html
 
 ## Stellen-Scan mit Bewertung (opt-in)
 
-Auf Wunsch durchsucht der Coach werktags vormittags mehrere Jobbörsen nach deinen Zielorten — die Jobbörse der Bundesagentur für Arbeit immer (kostenlos, ohne Schlüssel), dazu optional Adzuna (bringt zuverlässig auch StepStone-Stellen mit) und JSearch (bringt LinkedIn-Stellen stark). Die beiden optionalen Quellen brauchen je einen kostenlosen API-Schlüssel, den die Installation abfragt (Adzuna braucht App-ID und App-Key zusammen — lässt du die ID leer, fragt der Installer den Key gar nicht erst) — übersprungen läuft der Scan einfach nur über die Bundesagentur, nachtragen geht jederzeit per `lifeagents package reconfigure career`. Er schickt dir nur Treffer, die zu deinem Profil passen — dazu eine bewusst breitere Wahl "über den Tellerrand". Zu jedem Treffer gibt es 👍/👎-Knöpfe und den Knopf „Job-Vorschläge abschalten“; wieder anschalten kannst du sie in `/reminders`. Bewertest du eine Stelle mit Begründung ("zu viel Reisetätigkeit", "genau mein Bereich"), merkt sich der Coach diese Vorliebe und trifft künftig treffsicherere Auswahl. Der Scan ist standardmäßig ausgeschaltet und gilt für jede Person einzeln: Jede Person schaltet ihre eigenen Job-Vorschläge in `/reminders` an oder aus und per Knopf an der Karte aus, ohne die der anderen zu berühren.
+Auf Wunsch durchsucht der Coach werktags vormittags mehrere Jobbörsen nach deinen Zielorten — die Jobbörse der Bundesagentur für Arbeit immer (kostenlos, ohne Schlüssel), dazu optional Adzuna (bringt zuverlässig auch StepStone-Stellen mit) und JSearch (bringt LinkedIn-Stellen stark). Die beiden optionalen Quellen brauchen je einen kostenlosen API-Schlüssel, den die Installation abfragt (Adzuna braucht App-ID und App-Key zusammen — lässt du die ID leer, fragt der Installer den Key gar nicht erst) — übersprungen läuft der Scan einfach nur über die Bundesagentur, nachtragen geht jederzeit per `lifeagents package reconfigure career`. Du bekommst nur Treffer, die zu deinem Profil passen — dazu eine bewusst breitere Wahl "über den Tellerrand". Alle Treffer eines Tages kommen als eine Liste mit der [Morgen-Nachricht](chatten-bestaetigen.html). Hinter jeder Nummer stehen 👍/👎-Knöpfe, darunter der Knopf „Job-Vorschläge abschalten“; wieder anschalten kannst du sie in `/reminders`. Bewertest du eine Stelle mit Begründung ("zu viel Reisetätigkeit", "genau mein Bereich"), merkt sich der Coach diese Vorliebe und trifft künftig treffsicherere Auswahl. Der Scan ist standardmäßig ausgeschaltet und gilt für jede Person einzeln: Jede Person schaltet ihre eigenen Job-Vorschläge in `/reminders` an oder aus und per Knopf unter der Liste aus, ohne die der anderen zu berühren.
 
 So schaltest du die Job-Vorschläge zum ersten Mal ein: Schick dem Assistenten `/reminders` und tippe auf „Job-Vorschläge“. Oder bitte den Coach, eine Stellenanzeige vorzumerken: Danach bietet er dir den Knopf „Job-Suche aktivieren“ an.
 
 ```
-✨ Passende Stelle (4/4):
-Data Analyst (m/w/d) – Beispiel GmbH
-📍 Leipzig
+💼 2 neue Stellen für dich
 
-[👍]  [👎]  [Job-Vorschläge abschalten]
+1. Data Analyst (m/w/d), Beispiel GmbH, Leipzig
+Passt zu deiner Erfahrung mit SQL. Zur Anzeige
+
+2. BI Developer (m/w/d), Muster AG, Leipzig
+Passt nicht ganz zu dir, könnte aber spannend sein. Zur Anzeige
+
+Tippe 👍 oder 👎 hinter der Nummer, dann lerne ich, was zu dir passt.
+Schreib mir gern auch, warum.
+
+[Nr. 1 👍]  [Nr. 1 👎]
+[Nr. 2 👍]  [Nr. 2 👎]
+[Job-Vorschläge abschalten]
 ```
 
 ## Wo fehlen dir noch Fähigkeiten?

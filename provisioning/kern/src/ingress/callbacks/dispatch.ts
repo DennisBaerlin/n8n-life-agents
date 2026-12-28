@@ -4,6 +4,8 @@ import { codeOf } from '../../log.ts';
 import { sendReady } from '../../ready.ts';
 import { handleTap } from '../../tap.ts';
 import type { TapDeps } from '../../tap.ts';
+import type { RunTapped, TappedRun } from '../../tapped.ts';
+import { noteForOwner } from '../../morning_note.ts';
 import type { FnName, InlineButton, Json, JsonObject, ReadyMessage } from '../../types.ts';
 import { launch, thinkingKey } from '../launch.ts';
 import { once } from '../queue.ts';
@@ -18,8 +20,8 @@ import { planRoute } from './plan.ts';
 
 // Rückgabe eines Handlers über core.fn_dispatch_callback; Daten einer Route stehen daneben.
 export type Result = JsonObject & {
-  ok?: boolean; toast?: string; route?: string; edit?: { append?: string; mode?: string }; reply?: ReadyMessage | ReadyMessage[];
-  choice_card?: { text: string; options: Button[]; more: Button }; sticker_event?: string; owner_notice?: string };
+  ok?: boolean; toast?: string; route?: string; edit?: { append?: string; mode?: string; buttons?: InlineButton[][] }; reply?: ReadyMessage | ReadyMessage[];
+  choice_card?: { text: string; options: Button[]; more: Button }; sticker_event?: string; owner_notice?: string; run?: TappedRun | null };
 type Button = { text: string; data: string };
 
 // Folge eines Registry-Knopfs. Sie gilt nur zusammen mit ihrem Vorsatz: Ein fremder Handler startet so nie einen Agenten.
@@ -34,6 +36,7 @@ export interface Route {
 export interface CallbackDeps extends DeliverDeps {
   wake: TapDeps['wake'];
   queue: Pick<Queue, 'message'>;
+  runTapped: RunTapped;
   // Weitere Folgen, die nicht hier wohnen.
   routes: readonly Route[];
 }
@@ -41,12 +44,14 @@ export interface CallbackDeps extends DeliverDeps {
 export interface Tap {
   c: Claimed; d: CallbackDeps;
   // uid = wer tippt, chatId = Chat der getippten Nachricht
-  uid: string; chatId: string; runAt: string; data: string; parts: string[]; lang: string;
+  uid: string; personId: string; chatId: string; runAt: string; data: string; parts: string[]; lang: string;
   text(key: string, params?: JsonObject, lang?: string): Promise<string>;
   // key '' = Quittung ohne Text
   ack(key: string): Promise<void>;
-  mark(mode: MarkMode, append?: string): Promise<void>;
+  mark(mode: MarkMode, append?: string, rows?: InlineButton[][]): Promise<void>;
   once(fn: FnName, params: JsonObject): Promise<JsonObject>;
+  // Gibt den Platz in der Schlange frei, bevor etwas Langes beginnt.
+  freeSlot(): void;
   // Was scheitern darf, ohne den Weg aufzuhalten.
   soft(where: string, work: () => Promise<unknown>): Promise<void>;
   // Agenten-Lauf mit dem Auftrag des Knopfs. Vorher wird der Platz in der Schlange frei; die Antwort sendet finishTurn.
@@ -85,9 +90,9 @@ function makeTap(c: Claimed, d: CallbackDeps, freeSlot: () => void, ctx: Ingress
   const message = c.update.callback_query?.message;
   const text: Tap['text'] = async (key, params = {}, to = lang) => (await d.db.as('host').one<{ t: string }>('SELECT core.fn_ui_text($1, $2, $3::jsonb) AS t', [key, to, JSON.stringify(params)]))!.t;
   return {
-    c, d, uid, chatId, runAt: ctx.run_at, data, lang, parts: data.split(':'), text,
+    c, d, uid, chatId, freeSlot, personId: ctx.sender.person_id ?? '-', runAt: ctx.run_at, data, lang, parts: data.split(':'), text,
     ack: async (key) => { await d.tg.answerCallback(q.id, key ? await text(key) : undefined); },
-    mark: (mode, append) => markTapped({ message, data, chatId: uid, mode, ...(append ? { append } : {}) }, d),
+    mark: (mode, append, rows) => markTapped({ message, data, chatId: uid, mode, ...(append ? { append } : {}), ...(rows ? { rows } : {}) }, d),
     once: (fn, params) => once(c, d.db, (tx) => tx.fn<JsonObject>(fn, params)),
     async soft(where, work) {
       try { await work(); } catch (err) { d.log('ingress_error', { update_id: c.updateId, where, code: codeOf(err) }); }
@@ -122,7 +127,10 @@ async function registryTap(t: Tap, chatType: string): Promise<string | undefined
   else if (r.toast || r.ok === true) await d.tg.answerCallback(c.update.callback_query!.id, r.toast);
   else await t.ack('core.orch.toast_action_unavailable');
   // Eine Ablehnung ohne edit (Karte offen, Tagesgrenze) lässt die Knöpfe stehen, ebenso keep: In der Morgen-Nachricht hat jede Sache ihren eigenen.
-  if ((r.ok === true || r.edit) && r.edit?.mode !== 'keep') await t.mark(r.edit?.mode === 'replace' ? 'replace' : r.ok === true || r.edit?.append ? 'choice' : 'plain', r.edit?.append);
+  if ((r.ok === true || r.edit) && r.edit?.mode !== 'keep') {
+    const { mode, append, buttons } = r.edit ?? {};
+    await t.mark(mode === 'replace' || mode === 'rows' ? mode : r.ok === true || append ? 'choice' : 'plain', append, buttons);
+  }
 
   if (r.sticker_event === 'persona_chosen') {
     await t.soft('persona_sticker', async () => {
@@ -130,7 +138,6 @@ async function registryTap(t: Tap, chatType: string): Promise<string | undefined
       if (sticker) await d.sticker(uid, sticker);
     });
   }
-  if (r.owner_notice) await t.soft('owner_notice', () => d.tg.sendText(d.ownerChatId, r.owner_notice!, { unasked: true }));
   for (const m of [r.reply ?? []].flat()) if (m.text) await t.soft('reply', () => sendReady(uid, m, d));
   if (r.choice_card) {
     const { text, options, more } = r.choice_card;
@@ -138,9 +145,19 @@ async function registryTap(t: Tap, chatType: string): Promise<string | undefined
     for (let i = 0; i < options.length; i += 2) rows.push(options.slice(i, i + 2));
     await d.tg.sendText(uid, text, { buttons: [...rows, [more]] });
   }
-  if (!route) {
-    if (r.route) d.log('ingress_error', { update_id: c.updateId, where: 'route', code: 'route_unknown' });
-    return undefined;
+  if (r.owner_notice) {
+    // Mehrere Änderungen derselben Person werden eine Zeile.
+    const values = { notice: r.owner_notice };
+    try {
+      if (await noteForOwner(d.db, { grp: 'member', key: `member:${t.personId}`, emoji: '👥', values, detail: values })) d.log('ingress_step', { update_id: c.updateId, step: 'owner_note' });
+    } catch (err) { await d.alert('kern.ingress', err); }
   }
-  return route.run(t, r);
+  if (!route && r.route) d.log('ingress_error', { update_id: c.updateId, where: 'route', code: 'route_unknown' });
+  const code = await route?.run(t, r);
+  if (r.ok === true && r.run?.service) {
+    // Der Dienst kann Minuten brauchen; der Chat bleibt frei.
+    t.freeSlot();
+    await d.runTapped(uid, r.run, d.signal);
+  }
+  return code;
 }

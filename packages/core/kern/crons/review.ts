@@ -1,15 +1,14 @@
-// Vierteljährlicher Rückblick aller Berater in einer stillen Nachricht an den Owner. Liest nur: Setzte er Merker, käme die tägliche Prüfung
-// der Abweichungen nie mehr zu Wort. Zwilling von packages/core/build/workflows/cron.advisor_review.ps1.
+// Vierteljährlicher Rückblick aller Berater in einer stillen Nachricht an den Owner. Liest nur: Setzte er Merker, nennte die Morgen-Nachricht
+// eine Abweichung nie mehr. Zwilling von packages/core/build/workflows/cron.advisor_review.ps1.
 import { defineCron, FORMAT_KEYS, type Json, type UiTexts } from '../../../../provisioning/kern/src/types.ts';
-import { ADVISOR_PERSONS } from '../lib/advisor_fanout.ts';
 import { modelId } from '../lib/model_id.ts';
 import { CHECK_IN_LEAD, rephrase } from '../lib/phrase.ts';
 
 const KEYS = ['core.advisor.footer_off_report', 'core.advisor.btn_off_report', ...FORMAT_KEYS];
 
-const READ = `WITH ${ADVISOR_PERSONS},
-ev AS MATERIALIZED (
-  SELECT domain, person_id, person_name, core.fn_advisor_review_read(domain, person_id, '{}'::jsonb) AS r FROM pids
+const READ = `WITH ev AS MATERIALIZED (
+  SELECT a.domain, s.person_id, s.person_name, core.fn_advisor_review_read(a.domain, s.person_id, '{}'::jsonb) AS r
+  FROM core.advisors a CROSS JOIN LATERAL core.fn_advisor_scopes(a.domain) s WHERE NOT a.own_review_cron
 ),
 agg AS (
   SELECT COALESCE(jsonb_agg(jsonb_build_object('lines', r->'digest'->'lines', 'text', r->'digest'->>'text', 'person_name', person_name)

@@ -12,7 +12,7 @@ Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Sch
 | `src/config.ts` | alle Einstellungen aus der Umgebung |
 | `package-lock.json`, `THIRD_PARTY_LICENSES` | feste Fassungen der npm-Pakete und ihre Lizenztexte, siehe „npm-Pakete“ |
 | `test/` | Tests, dazu Muster-Pakete und Muster-Fälle unter `test/fixtures/` |
-| `packages/<pkg>/kern/{agents,tools,crons}` | was ein Paket beiträgt; der Dateiname ist der Schlüssel, `lib/` wird nicht geladen |
+| `packages/<pkg>/kern/{agents,tools,crons,services}` | was ein Paket beiträgt; der Dateiname ist der Schlüssel, `lib/` wird nicht geladen |
 | `packages/core/kern/lib/` | gemeinsame Hilfsdateien; die einzigen, die auch ein anderes Paket einbinden darf |
 | `packages/core/db/agent.runs_init.sql` | Zustand und Protokoll der Läufe |
 

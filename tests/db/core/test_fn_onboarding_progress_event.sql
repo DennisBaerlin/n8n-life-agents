@@ -3,7 +3,7 @@
 --   * send_all_done   — der Schritt hat den letzten fuer die Person offenen Bereich geschlossen; genau einmal je
 --                       Person (Latch 'onboarding'/'all_done:<pid>'), re-armt, sobald wieder etwas offen ist.
 --   * send_learn_offer — nur fuer den Owner, nur zusammen mit send_all_done, nur wenn learn_context AUS ist.
---   * member_chats    — "Es kann losgehen": der Haushalt (core) ist gerade fertig geworden -> die gepairten
+--   * members_noted   — "Es kann losgehen": der Haushalt (core) ist gerade fertig geworden -> die gepairten
 --                       Mitglieder; genau einmal ueberhaupt (Latch 'household_ready', kein Re-Arm).
 --   Ohne area_completed_now (blosses Markieren) sendet die fn nie etwas (kein Ueberraschungs-Send auf Bestands-
 --   installationen, deren Onboarding schon lange fertig ist).
@@ -35,20 +35,22 @@ BEGIN
   INSERT INTO finance.onboarding_state (section_key, ord, label) VALUES ('__pe_fin__', 1, 'PE Fin');
   UPDATE agent.guide_onboarding_state SET status = 'unknown' WHERE section_key = 'household';
   DELETE FROM core.notification_state WHERE source = 'onboarding';
+  DELETE FROM agent.morning_notes;
   UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'learn_context';
 
-  -- ---------- 1) Haushalt fertig (finance noch offen) -> member_chats = [7102], kein all_done ----------
+  -- ---------- 1) Haushalt fertig (finance noch offen) -> nur 7102 vorgemerkt, kein all_done ----------
   UPDATE agent.guide_onboarding_state SET status = 'completed' WHERE section_key = 'household';
   r := core.fn_onboarding_progress_event('{"chat_id":"7101","package":"core","area_completed_now":true}');
   IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [1 ok]: %', r; END IF;
-  IF r->'member_chats' <> '[7102]'::jsonb THEN
-    RAISE EXCEPTION 'FAIL [1 Haushalt fertig -> member_chats=[7102] (Kind ohne Telegram nie)]: %', r; END IF;
+  IF (r->>'members_noted')::int <> 1 OR (SELECT array_agg(DISTINCT n.person_id) FROM agent.morning_notes n JOIN agent.persons ap USING (person_id) WHERE n.grp = 'ready' AND agent.fn_person_chat_id(ap.person_id)::text = '7102') IS NULL
+     OR (SELECT count(*) FROM agent.morning_notes WHERE grp = 'ready') <> 1 THEN
+    RAISE EXCEPTION 'FAIL [1 Haushalt fertig -> nur 7102 vorgemerkt (Kind ohne Telegram nie)]: %', r; END IF;
   IF (r->>'send_all_done')::boolean IS NOT FALSE OR (r->>'send_learn_offer')::boolean IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [1 finance offen -> kein all_done/learn]: %', r; END IF;
 
-  -- ---------- 2) dasselbe Ereignis nochmal -> member_chats leer (household_ready latcht einmal) ----------
+  -- ---------- 2) dasselbe Ereignis nochmal -> niemand vorgemerkt (household_ready latcht einmal) ----------
   r := core.fn_onboarding_progress_event('{"chat_id":"7101","package":"core","area_completed_now":true}');
-  IF jsonb_array_length(r->'member_chats') <> 0 THEN
+  IF (r->>'members_noted')::int <> 0 THEN
     RAISE EXCEPTION 'FAIL [2 zweites Haushalt-Ereignis -> keine Mitglieder-Nachricht]: %', r; END IF;
   -- kein boolean-Text -> wie false, kein Abbruch
   r := core.fn_onboarding_progress_event('{"chat_id":"7101","package":"core","area_completed_now":"kaputt"}');
@@ -59,7 +61,7 @@ BEGIN
   r := core.fn_onboarding_progress_event('{"chat_id":"7101","package":"core","area_completed_now":false}');
   UPDATE agent.guide_onboarding_state SET status = 'completed' WHERE section_key = 'household';
   r := core.fn_onboarding_progress_event('{"chat_id":"7101","package":"core","area_completed_now":true}');
-  IF jsonb_array_length(r->'member_chats') <> 0 THEN
+  IF (r->>'members_noted')::int <> 0 THEN
     RAISE EXCEPTION 'FAIL [3 Haushalt erneut fertig -> "Es kann losgehen" nur einmal ueberhaupt]: %', r; END IF;
 
   -- ---------- 4) letzter Bereich fertig (finance) -> all_done + learn_offer (Owner, learn aus) ----------
@@ -68,7 +70,7 @@ BEGIN
   IF (r->>'send_all_done')::boolean IS NOT TRUE OR (r->>'send_learn_offer')::boolean IS NOT TRUE
      OR (r->>'all_complete')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION 'FAIL [4 alles fertig -> send_all_done + send_learn_offer]: %', r; END IF;
-  IF jsonb_array_length(r->'member_chats') <> 0 THEN
+  IF (r->>'members_noted')::int <> 0 THEN
     RAISE EXCEPTION 'FAIL [4 finance-Ereignis -> keine Mitglieder-Nachricht]: %', r; END IF;
 
   -- ---------- 5) zweites Mal (z. B. paralleles Paket) -> nichts mehr ----------
@@ -105,7 +107,7 @@ BEGIN
   -- ---------- 8) unaufgeloester Sender -> ok, nichts ----------
   r := core.fn_onboarding_progress_event('{"chat_id":"999999","package":"finance","area_completed_now":true}');
   IF (r->>'ok')::boolean IS NOT TRUE OR (r->>'send_all_done')::boolean IS NOT FALSE
-     OR jsonb_array_length(r->'member_chats') <> 0 THEN
+     OR (r->>'members_noted')::int <> 0 THEN
     RAISE EXCEPTION 'FAIL [8 unaufgeloest -> ok, nichts]: %', r; END IF;
 
   RAISE NOTICE 'PASS test_fn_onboarding_progress_event (all_done/learn/household_ready je genau einmal)';

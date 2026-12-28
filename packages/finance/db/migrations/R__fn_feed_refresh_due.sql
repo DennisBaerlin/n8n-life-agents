@@ -10,7 +10,7 @@
 --         ein Abruf davor (Haushalt oestlich von UTC) holt noch den Vortag und wird nachgeholt. Unabhaengig von Konten und
 --         Positionen: die Kurs-Vorhaltung haengt nicht am Bedarf. Ob die Quelle ausgefallen ist, sagt fn_fx_feed_gap.
 --     prices: Nenner = market_prices der gehaltenen Symbole (shares > 0); ein einzelnes nie bepreistes Symbol zaehlt
---         nicht (sonst fragte ein unaufloesbares Symbol stuendlich Yahoo an; das meldet cron_remind_missing_prices);
+--         nicht (sonst fragte ein unaufloesbares Symbol stuendlich Yahoo an; das meldet finance.fn_price_gap_morning);
 --         hat keine gehaltene Position je einen Kurs -> true (der Tagesplan muss dann abrufen, auch wenn der
 --         Sofort-Abruf scheiterte); keine gehaltene Position -> false.
 --   Unabhaengig von fx_stale_days/advisor.price_stale_days (7 Tage, Anzeige und Berater).

@@ -341,7 +341,7 @@ function Get-AgentRouting($Manifests) {
 # Vermittler, die Zeitpläne an n8n-eigenen Teilen und deren Test-Starter core.cron_run. Dienste stehen nicht hier: Get-DoubleFormIssue
 # liest sie aus provides.services, denn Agenten in n8n rufen sie weiter.
 $KernStaysInN8n = @('agent.orchestrator.main_route', 'agent.sub_dispatch_agent', 'agent.sub_dispatch_tool', 'core.main_app_serve', 'core.sub_*',
-    'agent.advisor.cron_plan_rollout', 'core.cron_llm_probe', 'core.cron_import_llm_usage', 'core.cron_run')
+    'core.cron_llm_probe', 'core.cron_import_llm_usage', 'core.cron_run')
 
 # Nie zwei Formen: Ein Paket mit runtime 'kern' hat keinen eigenen Ablauf mehr. Ein Test-Eingang zählt wie sein Ziel.
 # $WorkflowNames: Paket -> Namen seiner Abläufe. Rückgabe: ein Satz je Verstoß.

@@ -5,7 +5,7 @@
 --   dispatcht hierher (Registry core.advisors, domain 'estate') und latcht je alert ueber metric_key
 --   (geteilte core.notification_state, source='advisor:estate').
 --   Jeder alert traegt 'msg' = [tpl…] (Textkatalog, estate.advisor.*-Keys + typisierte Werte); der estate-eigene
---   cron_review_register rendert nur diese Struktur.
+--   Morgen-Eintrag (estate.fn_open_items) rendert nur diese Struktur.
 --   Bewusst kein digest: estate hat own_review_cron, der geteilte Quartals-Cron (der allein digests sendet) faechert
 --   estate nicht; die Register-Luecken zeigt estate_overview (fn_render_register_body).
 --
@@ -31,8 +31,7 @@
 --         claim_deadline_hours je Police, ownership/has_transmortal_poa je Konto) -> ein Singleton-Alert
 --         finance_gaps. Doppel-guardet in fn_gap_report (fn_package_active('finance') + to_regprocedure
 --         je Call-Site) -> finance absent/nicht lesbar => gaps=[] => kein Alert (graceful, kein Crash).
---   Darf nie RAISEn: der geteilte Drift-Cron wertet alle Advisor in einer materialisierten CTE aus,
---   eine Exception hier kippt auch den finance-/career-Lauf. Alle Datums-/Cast-Pfade defensiv geguarded.
+--   Darf nie RAISEn: eine Exception kippt die Vorsorge-Hinweise der Morgen-Nachricht und deren Knopf. Alle Datums-/Cast-Pfade defensiv geguarded.
 --   Der Core-Wrapper faengt nur eine fehlende fn ab, nicht ein RAISE innerhalb.
 --
 --   Rollen-Pfad: aufgerufen vom Core-Wrapper unter dem Haupt-RW-Credential (Owner/DDL) -> erreicht estate.*

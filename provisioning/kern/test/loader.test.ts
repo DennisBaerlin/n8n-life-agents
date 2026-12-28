@@ -74,6 +74,17 @@ test('Jedes Problem schaltet nur sein Teil ab und steht im Protokoll', async () 
   assert.equal(logs.length, registry.problems.length);
 });
 
+test('Dienst hinter einem Knopf: nur mit Zeitgrenze und unter dem Namen aus dem Manifest', async () => {
+  const service = (more = '') => `export default { timeoutS: 5, run: async () => ({}), ${more} };`;
+  const provides = { agents: [], services: { find: { workflow: 'agent.demo.sub_find' }, anders: { workflow: 'agent.demo.tool_anders' }, ewig: { workflow: 'agent.demo.sub_ewig' }, falsch: { workflow: 'agent.demo.sub_falsch' } } };
+  const { registry, problems } = await demo({
+    'kern/services/find.ts': service(), 'kern/services/anders.ts': service(), 'kern/services/fremd.ts': service(), 'kern/services/ewig.ts': service('timeoutS: 0'), 'kern/services/falsch.ts': read(),
+  }, manifest({ provides }));
+  assert.deepEqual([...registry.services].map(([key, s]) => [key, s.package, s.name]), [['demo:find', 'demo', 'find']]);
+  assert.deepEqual(Object.entries(problems).map(([where, problem]) => [where.match(/(\w+)(\.ts)?$/)![1], problem]).sort(),
+    [['anders', 'service_not_in_manifest'], ['ewig', 'timeout_invalid'], ['falsch', 'kind_does_not_match_folder'], ['fremd', 'service_not_in_manifest']]);
+});
+
 test('Stufe und Aufräumen: was die Karte unsicher machte, lädt nicht', async () => {
   const tiers = manifest({ approval_matrix: { 'agent.demo.tool_w': { tier: 'jeder' }, 'agent.demo.tool_r': { tier: 'self' }, 'agent.demo.tool_c': { tier: 'self' }, 'agent.demo.tool_d': { tier: 'self' }, 'agent.demo.tool_ok': { tier: 'self' } } });
   const { registry, problems } = await demo({ 'kern/tools/w.ts': write(), 'kern/tools/r.ts': read(), 'kern/tools/c.ts': write("cancel: { release: 'x' }"), 'kern/tools/d.ts': write('cancel: 1'), 'kern/tools/ok.ts': write('cancel: { release: () => null }') }, tiers);

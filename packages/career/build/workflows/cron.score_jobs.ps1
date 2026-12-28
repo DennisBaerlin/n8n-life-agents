@@ -12,9 +12,9 @@
 # je Quelle eigener try/catch + Parse in die normalisierte Form + Dedup gegen den eigenen known-Set der Quelle;
 # disabled -> uebersprungen; merge; ephemerer Per-Run-Index i) -> ein gebatchter Cheap-Scorer (model.job_scorer,
 # Claude via New-AnthropicMessagesNode, Structured Output) je Person ueber alle Quellen (echot den integer-Index i)
-# -> career.fn_record_job_match je Treffer (source/board/external_id, person_id vom Cron vertraut) -> je Treffer
-# >= Schwelle (Top max_per_run global ueber alle Quellen) + 1 Serendipity eine Karte mit 👍/👎 + Abschalten-Knopf
-# an die eigene chat_id (Karte zeigt "via <board>" nur fuer jsearch). Danach zurueck in den Loop (naechste Person).
+# -> career.fn_record_job_match je Treffer (source/board/external_id, person_id vom Cron vertraut) -> Treffer
+# >= Schwelle (Top max_per_run global ueber alle Quellen) + 1 Serendipity sind vorgemerkt (to_offer) und kommen mit der
+# Morgen-Nachricht (career.fn_morning_due). Danach zurueck in den Loop (naechste Person). Der Lauf sendet nichts.
 # Rolle: laeuft unter dem Haupt-RW-Credential (Build-Pg-Default) — liest agent.core_contexts + core.config +
 #   schreibt career.* (deterministische SQL, kein LLM-SELECT).
 # Privacy: career_profile/career_preferences (PII) gehen nur in den Scorer-Prompt -> bezahlte Anthropic-API
@@ -22,7 +22,7 @@
 # Board je Quelle: jsearch -> board immer aus job_publisher; adzuna -> NULL by design (Adzuna legt kein Board
 #   offen); bundesagentur -> NULL. Dedup: (source, external_id, person_id) source-skopiert.
 function Build-CronScoreJobs {
-    $trig = Build-ScheduleTrigger @(-1780, 0) -ScheduleKey 'score_jobs'
+    $trig = Build-ScheduleTrigger @(-1780, 0) -ScheduleKey 'job_scan'
 
     # --- F9 Cron-Gating: nur wenn career aktiv und cron_enable.score_jobs (Notschalter; je Person filtert Enumerate persons) -> sonst No-op (fail-closed).
     $gate = Build-Pg 'Cron enabled?' @(-1560, 0) `
@@ -298,11 +298,10 @@ return [{ json: { postings: indexed,
     $score = New-AnthropicMessagesNode -Name 'Score postings' -Position @(420, 0) -ConfigModelKey 'job_scorer' -System $sysText `
         -ContentJs $contentJs -Effort low -JsonSchema $scoreSchema -TimeoutMs 120000
 
-    # --- Scores zuruecksortieren (per Index i): alle gescort + recorded, surface = Top max_per_run >= Schwelle
+    # --- Scores zuruecksortieren (per Index i): alle gescort + recorded, to_offer = Top max_per_run >= Schwelle
     #     global ueber alle Quellen + genau 1 Serendipity (hoechstes bewertetes unter Schwelle). Fehlt ein Score oder ist
-    #     er ungueltig -> null ("nicht bewertet"): gespeichert, nie gesendet, neu bewertet.
-    #     source/board/external_id/person_id/chat_id auf jedes Posting-Item faedeln (Record liest sie aus $json;
-    #     Send liest chat_id/board via $('Apply scores').item — der Record-Postgres-Node ersetzt $json durch sein Ergebnis).
+    #     er ungueltig -> null ("nicht bewertet"): gespeichert, nie gezeigt, neu bewertet.
+    #     source/board/external_id/person_id auf jedes Posting-Item faedeln (Record liest sie aus $json).
     $applyJs = (Get-AnthropicResultJs) + @'
 const r = $('Score postings').first().json;
 const prep = $('Normalize postings').first().json;
@@ -323,16 +322,16 @@ const scored = postings.map(p => {
   return Object.assign({}, p, { score: (sc >= 1 && sc <= 4) ? Math.round(sc) : null, score_reasoning: (s.reasoning ? String(s.reasoning) : null) });
 });
 const above = scored.filter(p => p.score !== null && p.score >= threshold).sort((a, b) => b.score - a.score);
-const surfaceSet = new Set(above.slice(0, maxPerRun).map(p => p.i));
+const offerSet = new Set(above.slice(0, maxPerRun).map(p => p.i));
 const below = scored.filter(p => p.score !== null && p.score < threshold).sort((a, b) => b.score - a.score);
 const serenIdx = below.length ? below[0].i : null;
 return scored.map(p => ({ json: {
   source: p.source, board: p.board,
-  person_id: prep.person_id, chat_id: prep.chat_id,
+  person_id: prep.person_id,
   external_id: p.external_id, title: p.title, employer: p.employer, location: p.location, url: p.url,
   score: p.score, score_reasoning: p.score_reasoning,
   is_serendipity: (p.i === serenIdx),
-  surface: surfaceSet.has(p.i) || (p.i === serenIdx),
+  to_offer: offerSet.has(p.i) || (p.i === serenIdx),
   raw: p.raw || {}
 } }));
 '@
@@ -343,7 +342,7 @@ return scored.map(p => ({ json: {
     }
 
     # --- Je Posting upserten (career.fn_record_job_match, source/board/external_id + score + person_id vom Cron vertraut).
-    #     Liefert job_match_id fuer die Karten-callback_data. Laeuft per-Item (n8n: ein Node, N Items -> N Aufrufe).
+    #     Laeuft per-Item (n8n: ein Node, N Items -> N Aufrufe).
     $record = Build-Pg 'Record match' @(860, 0) `
         "=SELECT (r->>'ok')::boolean AS ok, (r->>'job_match_id')::bigint AS job_match_id, (r->>'created')::boolean AS created FROM career.fn_record_job_match(`$1::jsonb) AS r;" `
         ([ordered]@{
@@ -358,49 +357,29 @@ return scored.map(p => ({ json: {
             score          = '$json.score'
             score_reasoning = '$json.score_reasoning'
             is_serendipity = '$json.is_serendipity'
+            to_offer       = '$json.to_offer'
             raw            = '$json.raw'
         })
-
-    # Nur surface=true und erfolgreich recorded -> Karte (Top-Treffer + Serendipity); der Rest ist recorded
-    # (Advisor sieht ihn via read_job_matches). Das `Record match`.ok-Gate verhindert eine Karte mit job:up:null-Button.
-    $ifSurface = Build-If 'Surface?' @(1080, 0) "={{ `$('Record match').item.json.ok === true && `$('Apply scores').item.json.surface === true }}" 'true' 'equals' 'boolean'
-
-    # --- Eine Karte je Posting an die eigene chat_id der Person: Sub agent.career.sub_send_job_card
-    #     (Texte in der Sprache der Person, deterministisch testbar ueber den Harness). Je gesurftem Item ein Aufruf mit
-    #     den Karten-Feldern (Apply scores) + der job_match_id (Record match) fuer die 👍/👎-callback_data.
-    $cardId = Get-RequiredWorkflowId 'agent.career.sub_send_job_card' 'Build-CareerCronScoreJobs'
-    $card = Build-CallWorkflow 'Send card' @(1300, 0) $cardId 'agent.career.sub_send_job_card' ([ordered]@{
-        chat_id        = "={{ `$('Apply scores').item.json.chat_id }}"
-        job_match_id   = "={{ `$('Record match').item.json.job_match_id }}"
-        is_serendipity = "={{ `$('Apply scores').item.json.is_serendipity }}"
-        score          = "={{ `$('Apply scores').item.json.score }}"
-        title          = "={{ `$('Apply scores').item.json.title }}"
-        employer       = "={{ `$('Apply scores').item.json.employer || '' }}"
-        location       = "={{ `$('Apply scores').item.json.location || '' }}"
-        board          = "={{ `$('Apply scores').item.json.board || '' }}"
-        url            = "={{ `$('Apply scores').item.json.url || '' }}"
-        reasoning      = "={{ `$('Apply scores').item.json.score_reasoning || '' }}"
-    })
 
     # --- Stickies ---
     $stOverview = Build-Sticky 'Überblick' @(-1820, -420) `
         'Werktäglicher MULTI-SOURCE Job-Scan PRO PERSON (Bundesagentur + Adzuna + JSearch; Opt-in-Cron, Claude-Scorer)' `
-        ('F9-Gate (career aktiv UND cron_enable.score_jobs=true = Konsolen-Notschalter für alle; JE PERSON schaltet rem:on|off:score_jobs, Roter Faden Paket B) -> Load model config (model.job_scorer bei JEDEM Lauf aus core.config; Wechsel: lifeagents config set model job_scorer <key>) -> Enumerate persons (agent.fn_context_persons(career_planning), nur Personen mit core.fn_reminder_allowed(score_jobs, person); je Person Suffix-Kontexte career_planning__/career_profile__/career_preferences__<pid> + eigene chat_id via agent.fn_person_chat_id; per-Quelle Enable-Flags sources_enabled + SOURCE-PARTITIONIERTER known-Set {source:[external_id]}; threshold/max_per_run aus core.config) -> Loop persons (splitInBatches) -> Have criteria? -> Build query (EINE gemeinsame Query Rolle/Ort/Arbeitszeit -> je Quelle eine URL; Arbeitszeit-Filter aus career.fn_job_search_employment; die Aggregator-Keys stehen NUR in der Cred, nicht in der URL) -> Fetch BA (keyless) / Fetch Adzuna (httpCustomAuth) / Fetch JSearch (httpHeaderAuth), linear, jeder onError=continue+retry (fehlender Key -> Cred-Fehler fällt in onError -> Quelle still übersprungen) -> Normalize postings: je Quelle EIGENER try/catch, parse -> normalisierte Form, url VERBATIM aus dem Quell-Link, board (jsearch=job_publisher, sonst NULL), Dedup gegen den EIGENEN known-Set der Quelle, disabled -> ignoriert, merge + ephemerer Index i -> Score postings: EIN gebatchter Claude-Call (model.job_scorer, Denk-Tiefe niedrig, Structured Output {scores:[{i,score,reasoning}]}) bewertet ALLE neuen Postings DIESER Person 1..4, echot den Index i -> Apply scores -> Record match je Posting (career.fn_record_job_match, source/board/external_id, person_id TRUSTED CRON) -> Surface? (Top max_per_run >= Schwelle GLOBAL über alle Quellen + 1 Serendipity) -> Send card an die EIGENE chat_id (via <board> nur bei jsearch). ROLLE: Haupt-RW-Cred. PRIVACY: Profil/Präferenzen (PII) NUR in den Scorer (bezahlte Anthropic-API, kein Training auf Inhalten); die Aggregatoren bekommen NUR Rolle+Ort+Arbeitszeit, kein PII.') 420 1100
+        ('F9-Gate (career aktiv UND cron_enable.score_jobs=true = Konsolen-Notschalter für alle; JE PERSON schaltet rem:on|off:score_jobs, Roter Faden Paket B) -> Load model config (model.job_scorer bei JEDEM Lauf aus core.config; Wechsel: lifeagents config set model job_scorer <key>) -> Enumerate persons (agent.fn_context_persons(career_planning), nur Personen mit core.fn_reminder_allowed(score_jobs, person); je Person Suffix-Kontexte career_planning__/career_profile__/career_preferences__<pid> + eigene chat_id via agent.fn_person_chat_id; per-Quelle Enable-Flags sources_enabled + SOURCE-PARTITIONIERTER known-Set {source:[external_id]}; threshold/max_per_run aus core.config) -> Loop persons (splitInBatches) -> Have criteria? -> Build query (EINE gemeinsame Query Rolle/Ort/Arbeitszeit -> je Quelle eine URL; Arbeitszeit-Filter aus career.fn_job_search_employment; die Aggregator-Keys stehen NUR in der Cred, nicht in der URL) -> Fetch BA (keyless) / Fetch Adzuna (httpCustomAuth) / Fetch JSearch (httpHeaderAuth), linear, jeder onError=continue+retry (fehlender Key -> Cred-Fehler fällt in onError -> Quelle still übersprungen) -> Normalize postings: je Quelle EIGENER try/catch, parse -> normalisierte Form, url VERBATIM aus dem Quell-Link, board (jsearch=job_publisher, sonst NULL), Dedup gegen den EIGENEN known-Set der Quelle, disabled -> ignoriert, merge + ephemerer Index i -> Score postings: EIN gebatchter Claude-Call (model.job_scorer, Denk-Tiefe niedrig, Structured Output {scores:[{i,score,reasoning}]}) bewertet ALLE neuen Postings DIESER Person 1..4, echot den Index i -> Apply scores -> Record match je Posting (career.fn_record_job_match, source/board/external_id, person_id TRUSTED CRON) mit to_offer (Top max_per_run >= Schwelle GLOBAL über alle Quellen + 1 Serendipity) -> nächste Person. ROLLE: Haupt-RW-Cred. PRIVACY: Profil/Präferenzen (PII) NUR in den Scorer (bezahlte Anthropic-API, kein Training auf Inhalten); die Aggregatoren bekommen NUR Rolle+Ort+Arbeitszeit, kein PII.') 420 1100
 
     $stSources = Build-Sticky 'Multi-Source: 3 Quellen -> EIN Digest' @(-240, -320) `
         'Bundesagentur (keyless) + Adzuna (StepStone/DE) + JSearch (LinkedIn) -> Normalize postings führt zusammen und dedupt je Quelle' `
         'Drei feste Quell-Nodes (linear, jeder onError=continue+retry). Adzuna = httpCustomAuth (app_id/app_key als qs aus der Cred); JSearch = httpHeaderAuth (x-rapidapi-key aus der Cred, x-rapidapi-host am Node). Fehlt ein Key -> Cred-Fehler -> onError -> Quelle still übersprungen (BA läuft immer). Normalize: je Quelle EIGENER try/catch (eine kaputte Quelle killt die anderen NICHT); Dedup gegen den SOURCE-PARTITIONIERTEN known-Set (BA-referenznummer / Adzuna-id / JSearch-job_id = verschiedene Schlüsselräume -> ein source-blinder Set unterdrückte fälschlich echte Treffer). url je Quelle VERBATIM aus dem gelieferten Link (Adzuna redirect_url, JSearch job_apply_link — Aggregator-ToS; BA konstruiert jobdetail/<referenznummer>). board: NUR jsearch (job_publisher, IMMER); adzuna legt KEIN Board offen (NULL by design), BA/forwarded NULL. Per-Quelle abschaltbar via core.config career.job_source_<src> (Konsole; die Fetch läuft weiter, das Ergebnis wird in Normalize ignoriert — Quota-Skip-der-Call ist vertagt).' 380 640
 
-    $stCap = Build-Sticky 'Cap = Karten-Drossel GLOBAL (kein Datenverlust)' @(640, -300) `
-        'Apply scores: ALLE gescort + recorded; surface drosselt nur die Sends (Top max_per_run + 1 Serendipity über ALLE Quellen)' `
-        'Score null = nicht bewertet (Scorer-Ausfall oder ungültiger Wert; bei forwarded immer null): gespeichert, nie gesendet (Schwelle/Serendipity nur über bewertete), und 7 Tage lang nicht im known-Set -> der nächste Scan bewertet neu. Der Scorer echot den ephemeren Per-Run-Index i (nicht external_id -> keine Cross-Quellen-Kollision im Mapping). Es werden ALLE neuen Postings via career.fn_record_job_match recorded (Dedup verhindert künftiges Re-Scoring; UPSERT-Key (source, external_id, person_id)). surface=true nur für die Top max_per_run (>= Schwelle) GLOBAL über alle Quellen + GENAU 1 Serendipity (höchstes UNTER der Schwelle). Überzählige >= Schwelle sind RECORDED (kein stiller Verlust) -> der Advisor zeigt sie via read_job_matches (career.fn_read_job_matches). Fehlt ein Score -> null (nicht bewertet). source/board/external_id/person_id/chat_id werden durch die Kette gefädelt, weil der Record-Postgres-Node das Item ersetzt.' 340 620
+    $stCap = Build-Sticky 'Cap = Treffer-Drossel GLOBAL (kein Datenverlust)' @(640, -300) `
+        'Apply scores: ALLE gescort + recorded; to_offer drosselt nur, was gezeigt wird (Top max_per_run + 1 Serendipity über ALLE Quellen)' `
+        'Score null = nicht bewertet (Scorer-Ausfall oder ungültiger Wert; bei forwarded immer null): gespeichert, nie gezeigt (Schwelle/Serendipity nur über bewertete), und 7 Tage lang nicht im known-Set -> der nächste Scan bewertet neu. Der Scorer echot den ephemeren Per-Run-Index i (nicht external_id -> keine Cross-Quellen-Kollision im Mapping). Es werden ALLE neuen Postings via career.fn_record_job_match recorded (Dedup verhindert künftiges Re-Scoring; UPSERT-Key (source, external_id, person_id)). to_offer=true nur für die Top max_per_run (>= Schwelle) GLOBAL über alle Quellen + GENAU 1 Serendipity (höchstes UNTER der Schwelle). Überzählige >= Schwelle sind RECORDED (kein stiller Verlust) -> der Advisor zeigt sie via read_job_matches (career.fn_read_job_matches). Fehlt ein Score -> null (nicht bewertet). source/board/external_id/person_id werden durch die Kette gefädelt.' 340 620
 
-    $stCard = Build-Sticky 'Treffer-Karte (Feedback-Loop, per-Person)' @(1300, -300) `
-        'Send card = Sub agent.career.sub_send_job_card je Treffer an die EIGENE chat_id (Texte in der Sprache der Person)' `
-        'Der Sub rendert die Karte (Textkatalog: Kopf, "via <board>" nur bei jsearch, Feedback-Hinweis, Abschalten-Knopf in der Sprache der Person; die Scorer-Begründung schreibt das Modell schon in dieser Sprache, language_label aus Enumerate persons). Buttons: 👍 -> job:up:<job_match_id>, 👎 -> job:down:<job_match_id> (dynamisch; der Orchestrator dispatcht den job:-Prefix generisch an career.fn_handle_job_feedback -> status interested/dismissed, Eigentümer-Check person_id=sender). Abschalten -> rem:off:score_jobs (nur die eigenen Karten der Person; Knopf in agent.career.sub_send_job_card). chat_id = $(Apply scores).item.json.chat_id (per Person, NICHT __OWNER_CHAT_ID__). Der Karten-TEXT zeigt "🔗 via <board>" NUR wenn ein Board offengelegt ist (jsearch -> "via LinkedIn"); adzuna-Treffer (auch StepStone-Inhalte) tragen KEIN Board-Label (Adzuna verrät es nicht). Die optionale Freitext-Grund-Einladung steht im Karten-TEXT -> Advisor ordnet den Grund der zuletzt bewerteten Stelle zu -> set_career_preferences (HITL owner_only).' 340 640
+    $stCard = Build-Sticky 'Weg zum Nutzer' @(1080, -300) `
+        'Der Scan sendet nichts: Treffer kommen mit der Morgen-Nachricht' `
+        'to_offer=true merkt die Treffer vor (career.job_matches). career.fn_morning_due meldet sie einmal, career.fn_job_list baut die Liste mit Link, Grund und 👍/👎 je Nummer in der Sprache der Person; core.cron_morning sendet. Bewerten: career.fn_handle_job_feedback (nur die eigenen Stellen). Der Scan läuft vor dem Erinnerungs-Fenster, damit die Treffer noch am selben Tag dabei sind.' 260 460 'Ablauf'
 
     $nodes = @($trig, $gate, $ifEnabled, $off, $loadModel, $enumerate, $loop, $done, $ifCriteria, $buildQuery,
-               $fetchBa, $fetchAdz, $fetchJs, $normalize, $ifNew, $score, $apply, $record, $ifSurface, $card,
+               $fetchBa, $fetchAdz, $fetchJs, $normalize, $ifNew, $score, $apply, $record,
                $stOverview, $stSources, $stCap, $stCard)
 
     $conns = [ordered]@{
@@ -431,12 +410,7 @@ return scored.map(p => ({ json: {
         ) }
         'Score postings'  = @{ main = @( ,@( E 'Apply scores' ) ) }
         'Apply scores'    = @{ main = @( ,@( E 'Record match' ) ) }
-        'Record match'    = @{ main = @( ,@( E 'Surface?' ) ) }
-        'Surface?'        = @{ main = @(
-            @( E 'Send card' ),
-            @( E 'Loop persons' )     # recorded, nicht gesurft -> naechste
-        ) }
-        'Send card'       = @{ main = @( ,@( E 'Loop persons' ) ) }
+        'Record match'    = @{ main = @( ,@( E 'Loop persons' ) ) }
     }
     return Build-Workflow 'agent.career.cron_score_jobs' $nodes $conns
 }

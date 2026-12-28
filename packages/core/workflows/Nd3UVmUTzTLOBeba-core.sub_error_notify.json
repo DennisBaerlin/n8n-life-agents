@@ -81,7 +81,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Texte aus 'Load alert texts' (Owner-Sprache); DB weg/Fehler -> englische Ersatztexte (der Alarm geht immer raus).\nlet ui = {};\ntry { ui = ($('Load alert texts').first().json || {}).r || {}; } catch (e) { ui = {}; }\nconst T = ui.t || {};\nconst EN = { 'core.error.title': 'n8n error', 'core.error.workflow': 'Workflow', 'core.error.node': 'Node',\n  'core.error.error': 'Error', 'core.error.time': 'Time', 'core.error.unknown': 'Unknown error' };\nconst t = (k) => (T[k] && T[k] !== k) ? T[k] : EN[k];\nconst loc = ui.locale || 'en-GB';\n// Sortierte KI-Pause (Note LLM pause): kein Roh-Alarm, die Owner-Karte geht ueber 'Pause card?'.\nlet pause = false;\ntry { pause = (($('Note LLM pause').first().json || {}).r || {}).suppress_alert === true; } catch (e) { pause = false; }\nif (pause) return [];\nconst out = [];\nfor (const item of $('On Error').all()) {\n  const e = item.json.execution;\n  const w = item.json.workflow;\n  // Suite-Rauschen unterdruecken: Harness-getriggerte Executions (Root-Trigger = Test Webhook)\n  // alerten nie -- die Test-Skripte berichten Fehler/Timeout-Stopps selbst.\n  const trig = e && e.executionContext && e.executionContext.triggerNode;\n  if (trig && trig.type === 'n8n-nodes-base.webhook' && trig.name === 'Test Webhook') continue;\n  let ts;\n  try { ts = new Date().toLocaleString(loc, { timeZone: $now.zoneName }); } catch (x) { ts = new Date().toISOString(); }\n  const lines = [\n    '⚠️ ' + t('core.error.title'), '',\n    t('core.error.workflow') + ': ' + w.name,\n    t('core.error.node') + ': ' + (e.lastNodeExecuted || '?'),\n    t('core.error.error') + ': ' + ((e.error && e.error.message) || t('core.error.unknown')),\n    t('core.error.time') + ': ' + ts\n  ];\n  if (e.url) lines.push(e.url);\n  out.push({ json: { text: lines.join(String.fromCharCode(10)).replace(/[_*`[]/g, '\\\\$&') } });\n}\nreturn out;",
+        "jsCode": "// Texte aus 'Load alert texts' (Owner-Sprache); DB weg/Fehler -> englische Ersatztexte (der Alarm geht immer raus).\nlet ui = {};\ntry { ui = ($('Load alert texts').first().json || {}).r || {}; } catch (e) { ui = {}; }\nconst T = ui.t || {};\nconst EN = { 'core.error.title': 'n8n error', 'core.error.workflow': 'Workflow', 'core.error.node': 'Node',\n  'core.error.error': 'Error', 'core.error.time': 'Time', 'core.error.unknown': 'Unknown error' };\nconst t = (k) => (T[k] && T[k] !== k) ? T[k] : EN[k];\nconst loc = ui.locale || 'en-GB';\n// Sortierte KI-Pause (Note LLM pause): kein Roh-Alarm, die Owner-Karte geht ueber 'Pause card?'.\nlet pause = false;\ntry { pause = (($('Note LLM pause').first().json || {}).r || {}).suppress_alert === true; } catch (e) { pause = false; }\nif (pause) return [];\nconst out = [];\nfor (const item of $('On Error').all()) {\n  const e = item.json.execution;\n  const w = item.json.workflow;\n  // Suite-Rauschen unterdruecken: Harness-getriggerte Executions (Root-Trigger = Test Webhook)\n  // alerten nie -- die Test-Skripte berichten Fehler/Timeout-Stopps selbst.\n  const trig = e && e.executionContext && e.executionContext.triggerNode;\n  if (trig && trig.type === 'n8n-nodes-base.webhook' && trig.name === 'Test Webhook') continue;\n  let ts;\n  try { ts = new Date().toLocaleString(loc, { timeZone: $now.zoneName }); } catch (x) { ts = new Date().toISOString(); }\n  const lines = [\n    '⚠️ ' + t('core.error.title'), '',\n    t('core.error.workflow') + ': ' + w.name,\n    t('core.error.node') + ': ' + (e.lastNodeExecuted || '?'),\n    t('core.error.error') + ': ' + ((e.error && e.error.message) || t('core.error.unknown')),\n    t('core.error.time') + ': ' + ts\n  ];\n  if (e.url) lines.push(e.url);\n  // Meldet die Morgen-Nachricht oder ihr Sender selbst einen Fehler, darf er nicht auf sie warten: Er bliebe fuer immer liegen.\n  const direct = ['core.cron_morning', 'core.sub_send_messages', 'core.sub_send_chat_prompt'].includes(w.name);\n  out.push({ json: { direct, workflow: w.name, node: e.lastNodeExecuted || '?', error: String((e.error && e.error.message) || t('core.error.unknown')).slice(0, 200), text: lines.join(String.fromCharCode(10)).replace(/[_*`[]/g, '\\\\$&') } });\n}\nreturn out;",
         "mode": "runOnceForAllItems"
       },
       "type": "n8n-nodes-base.code",
@@ -95,17 +95,74 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT CASE WHEN x.j->>'direct' = 'false' THEN core.fn_morning_note(jsonb_build_object('role', 'owner', 'grp', 'error', 'key', 'error:' || (x.j->>'workflow') || ':' || (x.j->>'node'), 'quiet', true, 'emoji', '🔧', 'name', core.fn_ui_tpl('core.note.error_name'), 'text', core.fn_ui_tpl('core.note.error_one'), 'button', core.fn_ui_tpl('core.note.btn_error'), 'head', core.fn_ui_tpl('core.note.error_head'), 'foot', core.fn_ui_tpl('core.note.error_foot'), 'detail', core.fn_ui_tpl('core.note.error_detail', jsonb_build_object('workflow', x.j->>'workflow', 'step', x.j->>'node', 'date', core.fn_ui_date(core.fn_today()), 'time', to_char(now(), 'HH24:MI'), 'error', x.j->>'error')))) ELSE '{\"ok\": false}'::jsonb END AS r FROM (SELECT $1::jsonb AS j) x;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ direct: $('Format Message').item.json.direct, workflow: $('Format Message').item.json.workflow, node: $('Format Message').item.json.node, error: $('Format Message').item.json.error }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        0
+      ],
+      "id": "5830cdf0-ef15-583d-94aa-d11f183092ee",
+      "name": "Keep for morning",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ac24976d-168d-5aab-848a-5717941a0592",
+              "leftValue": "={{ ($json.r || {}).ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "c7b3de01-ac8d-5996-a25a-e713a85e59fa",
+      "name": "Kept?"
+    },
+    {
+      "parameters": {
         "additionalFields": {
           "appendAttribution": false,
           "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
         },
         "chatId": "__OWNER_CHAT_ID__",
-        "text": "={{ $json.text }}"
+        "text": "={{ $('Format Message').item.json.text }}"
       },
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        440,
+        880,
         0
       ],
       "id": "136f7d48-be5d-5e89-a56a-3a5f45c723fd",
@@ -259,7 +316,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**core.sub_error_notify**\n\nGlobaler Fehler-Notifier: n8n ruft ihn automatisch, wenn ein Workflow mit settings.errorWorkflow auf ihn fällt (nur automatische Executions, nicht manuelle Tests im Editor).\n\nOn Error (Error Trigger) -> Load alert texts (Owner-Sprache, core.fn_ui_texts_for; onError continue, kein Retry) -> Read LLM status -> Note LLM pause (KI-Pause erkannt: kein Roh-Alarm, Owner-Karte; Doc: KI-Pause) -> Format Message (Texte aus dem Katalog, Zeit im Owner-Locale; DB weg -> englische Ersatztexte, der Alarm geht immer raus) -> Send Telegram Alert (an den Owner-Chat). Zweiter Ast: Clear card lock (Karte-offen-Sperre eines gescheiterten Gate-Laufs löschen). Erster Ast (liegt höher, läuft vor dem Alarm): Clear thinking lease (Schalter der 'Bot denkt nach'-Schleife eines gescheiterten Orchestrator-Laufs löschen, agent.fn_delete_thinking_lease).\n\nGenutzte Felder des Error Triggers: execution.error.message, execution.lastNodeExecuted, execution.url (optional), workflow.name.",
+        "content": "## Ablauf\n**core.sub_error_notify**\n\nGlobaler Fehler-Notifier: n8n ruft ihn automatisch, wenn ein Workflow mit settings.errorWorkflow auf ihn fällt (nur automatische Executions, nicht manuelle Tests im Editor).\n\nOn Error (Error Trigger) -> Load alert texts (Owner-Sprache, core.fn_ui_texts_for; onError continue, kein Retry) -> Read LLM status -> Note LLM pause (KI-Pause erkannt: kein Roh-Alarm, Owner-Karte; Doc: KI-Pause) -> Format Message (Texte aus dem Katalog, Zeit im Owner-Locale; DB weg -> englische Ersatztexte, der Alarm geht immer raus) -> Keep for morning (core.fn_morning_note: wartet auf die nächste Morgen-Nachricht) -> Kept? -> nur ohne bestätigtes ok Send Telegram Alert (sofort an den Owner-Chat: DB weg, oder die Morgen-Nachricht bzw. ihr Sender ist selbst gescheitert). Zweiter Ast: Clear card lock (Karte-offen-Sperre eines gescheiterten Gate-Laufs löschen). Erster Ast (liegt höher, läuft vor dem Alarm): Clear thinking lease (Schalter der 'Bot denkt nach'-Schleife eines gescheiterten Orchestrator-Laufs löschen, agent.fn_delete_thinking_lease).\n\nGenutzte Felder des Error Triggers: execution.error.message, execution.lastNodeExecuted, execution.url (optional), workflow.name.",
         "height": 360,
         "width": 500,
         "color": 4
@@ -401,6 +458,29 @@
     },
     "Format Message": {
       "main": [
+        [
+          {
+            "index": 0,
+            "node": "Keep for morning",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Keep for morning": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Kept?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Kept?": {
+      "main": [
+        [],
         [
           {
             "index": 0,

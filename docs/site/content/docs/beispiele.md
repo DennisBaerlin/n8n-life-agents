@@ -64,20 +64,23 @@ Bot: 2 Depot-Positionen übernommen. Kurs gefunden: VWCE 98,10 € (Stand heute)
      Für die zweite Position finde ich noch keinen Kurs – soll ich die Börse heraussuchen?
 ```
 
-Ob ein Kurs gefunden wurde, sagt der Bot nach jedem Kauf, jeder Korrektur, jedem Import und jeder Sparplan-Ausführung. Bleibt eine Position ohne Kurs (oder kommt seit über einer Woche keiner mehr), meldet sich der **Kurs-Check** von selbst, auch ohne Finanzplan:
+Ob ein Kurs gefunden wurde, sagt der Bot nach jedem Kauf, jeder Korrektur, jedem Import und jeder Sparplan-Ausführung. Bleibt eine Position ohne Kurs (oder kommt seit über einer Woche keiner mehr), steht das in der [Nachricht am Morgen](chatten-bestaetigen.html), auch ohne Finanzplan. Gesucht wird erst, wenn du es willst:
 
 ```
-Bot: 📉 Für S&P 500 (Testbroker Depot) finde ich keinen Kurs (abgefragt: SPX5).
+Bot: 📉 Beispiel Welt-Fonds: Ich finde noch keinen Kurs. Deshalb kenne ich den heutigen Wert nicht.
+     [Neuen Kurs suchen lassen]
 
-     Gefunden: SPX5.DE – Beispiel S&P 500 UCITS ETF, GER, aktuell 12,40 €. Als Kursquelle übernehmen?
+Erika: [tippt Neuen Kurs suchen lassen]
+
+Bot: 📉 Für Beispiel Welt-Fonds habe ich einen passenden Kurs gefunden: 12,40 €. Soll ich ihn ab jetzt nutzen?
      [✅ Diesen Kurs nutzen]  [In 7 Tagen erinnern]
 
 Erika: [tippt ✅ Diesen Kurs nutzen]
 
-Bot: Kursquelle für S&P 500 ist jetzt SPX5.DE. Aktueller Kurs: 12,40 € (Stand 27.10.2026).
+Bot: 📈 Beispiel Welt-Fonds steht jetzt bei 12,40 € (Stand 27.10.2026).
 ```
 
-Vorgeschlagen wird nur eine Notierung, deren Kurs zum bisherigen Kurs bzw. zum Einstand passt. Findet Yahoo über die ISIN nichts Passendes, sucht der Bot per Websuche nach dem Börsen-Kürzel und prüft jeden Fund, bevor er ihn anbietet. Ohne Tipp meldet er sich nach 7 Tagen wieder; abschalten lässt sich der Kurs-Check unter `/reminders`.
+Vorgeschlagen wird nur eine Notierung, deren Kurs zum bisherigen Kurs bzw. zum Einstand passt. Findet Yahoo über die ISIN nichts Passendes, sucht der Bot per Websuche nach dem Börsen-Kürzel und prüft jeden Fund, bevor er ihn anbietet. Fehlt der Kurs weiter, erinnert er dich nach 7 Tagen wieder; abschalten lässt sich der Kurs-Check unter `/reminders`.
 
 Bei sehr vielen Einträgen passt die Karte nicht in eine Telegram-Nachricht. Dann kommt sie in mehreren Teilen („Teil 1/3 …“), die Knöpfe hängen am letzten Teil.
 
@@ -258,17 +261,27 @@ Erika: 12.03.1985
 Bot: Danke! Als Nächstes: dein monatliches Netto-Einkommen?
 ```
 
-## Job-Match-Karte mit Feedback
+## Neue Stellen mit Feedback
 
-Der werktägliche Stellen-Scan des Karriere-Coachs (`agent.career_advisor`) schickt passende Treffer als Karte mit 👍/👎 und dem Knopf „Job-Vorschläge abschalten“ — ein Daumen-runter mit Begründung schärft künftige Treffer.
+Der werktägliche Stellen-Scan des Karriere-Coachs (`agent.career_advisor`) sammelt passende Treffer. Sie kommen als eine Liste mit der Morgen-Nachricht, mit 👍/👎 hinter jeder Nummer und dem Knopf „Job-Vorschläge abschalten“ — ein Daumen-runter mit Begründung schärft künftige Treffer.
 
 ```
-Bot: ✨ Passende Stelle (4/4):
-     Data Analyst (m/w/d) – Beispiel GmbH
-     📍 Leipzig
-     [👍]  [👎]  [Job-Vorschläge abschalten]
+Bot: 💼 2 neue Stellen für dich
 
-Max: [tippt 👎]
+     1. Data Analyst (m/w/d), Beispiel GmbH, Leipzig
+     Passt zu deiner Erfahrung mit SQL. Zur Anzeige
+
+     2. BI Developer (m/w/d), Muster AG, Leipzig
+     Passt nicht ganz zu dir, könnte aber spannend sein. Zur Anzeige
+
+     Tippe 👍 oder 👎 hinter der Nummer, dann lerne ich, was zu dir passt.
+     Schreib mir gern auch, warum.
+
+     [Nr. 1 👍]  [Nr. 1 👎]
+     [Nr. 2 👍]  [Nr. 2 👎]
+     [Job-Vorschläge abschalten]
+
+Max: [tippt „Nr. 1 👎“]
 
 Bot: Magst du kurz sagen, warum sie nicht passt?
 

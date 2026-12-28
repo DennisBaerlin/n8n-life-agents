@@ -13,7 +13,8 @@ $netTaskHead = "'Another specialist of this system passed this request to you. H
 $netTargets = [ordered]@{}
 foreach ($ra in $AgentRoutingList) {
     $wfName = "agent.$($ra.Name)"
-    $d = Get-DispatchInputs $ra.Package $wfName
+    $d = @{}
+    Add-DispatchInputs $d $ra.Package $wfName
     $netTargets[[string]$ra.Name] = [ordered]@{ workflow_id = [string]$d['workflow_id']; package = [string]$d['package']; audience = [string]$d['audience']; empty_ok = [string]$d['empty_ok']; runtime = [string]$d['runtime']; choices = [bool]@($ChoiceAgentList | Where-Object { $_.Agent -eq $wfName }).Count }
 }
 $netFallback = [ordered]@{}   # Berater -> Eintrags-Agent, nur wenn die Abgabe-Zeile kein Ziel nennt

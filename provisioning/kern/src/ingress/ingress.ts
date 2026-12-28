@@ -36,7 +36,7 @@ export interface Ingress {
   stop(waitMs: number): Promise<void>;
 }
 
-export function makeIngress(base: Omit<DeliverDeps, 'manifests' | 'thinking' | 'voice' | 'menus' | 'signal' | 'sticker'> & Pick<TapDeps, 'wake'> & Required<Pick<RolloutDeps, 'handoffPicture'>>
+export function makeIngress(base: Omit<DeliverDeps, 'manifests' | 'thinking' | 'voice' | 'menus' | 'signal' | 'sticker'> & Pick<TapDeps, 'wake'> & Pick<CallbackDeps, 'runTapped'> & Required<Pick<RolloutDeps, 'handoffPicture'>>
   & { files: TelegramFiles; googleApiKey: string | undefined; source: UpdateSource }, parts: IngressParts): Ingress {
   const { db, tg, log, alert } = base;
   const halt = new AbortController();
@@ -62,7 +62,7 @@ export function makeIngress(base: Omit<DeliverDeps, 'manifests' | 'thinking' | '
   }
   const queue = makeQueue({
     db, log, alert, onError, onMessage: (c) => handleMessage(c, d),
-    onTap: (c, freeSlot) => handleCallback(c, { ...d, wake: base.wake, queue, routes: parts.routes }, freeSlot),
+    onTap: (c, freeSlot) => handleCallback(c, { ...d, wake: base.wake, runTapped: base.runTapped, queue, routes: parts.routes }, freeSlot),
   });
   const poller = makePoller({ source: base.source, db, log, alert, queue, ack: (id) => tg.answerCallback(id) });
 

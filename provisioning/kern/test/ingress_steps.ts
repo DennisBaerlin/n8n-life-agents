@@ -85,7 +85,7 @@ const NODES: Record<string, Probe> = {
   'Claim seen reaction': (o) => o.reactions.filter((r) => r.kind === 'seen').map((r) => JSON.stringify(r)),
   'Transcribe voice': step('voice'),
   'Reply voice unavailable': (o) => (step('voice_failed')(o).length ? [plain(o.calls).join('\n')] : []),
-  'Voice notify gate': step('voice_owner_check'),
+  'Voice notify gate': step('voice_owner_note'),
   'Reply unsupported type': step('unsupported_type'),
   // Ein Sticker endet ohne eigenen Schritt: angenommen, aber kein Lauf und keine Nachricht.
   'Unsupported type?': (o) => (o.runs.length || sent(o.calls).length ? step('unsupported_type')(o) : step('claimed')(o)),
@@ -135,7 +135,7 @@ const NODES: Record<string, Probe> = {
   'Answer unknown onboarding cb': (o) => saying(sent(o.calls, 'answerCallbackQuery'), 'core.toast.area_unavailable'),
   'Mark tapped (dispatched)': (o) => (step('tap_registry')(o).length ? [...edits('editMessageText')(o), ...edits('editMessageCaption')(o)] : []),
   'Send registry reply': (o) => notices(o, o.chat).map(words),
-  'Send owner notice': (o) => (o.chat === o.owner ? [] : notices(o, o.owner).map(words)),
+  'Note for owner': step('owner_note'),
   'Send choice card': (o) => notices(o, o.chat).filter(keyboard).map(words),
   'Prompt card': (o) => (step('tap_registry')(o).length ? [...withButton(o.calls, /^q:/), ...sent(o.calls, 'sendPhoto').map(words)] : []),
   'Offer undo': (o) => withButton(o.calls, /^learn:undo:/),

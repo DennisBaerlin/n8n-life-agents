@@ -8,18 +8,18 @@
 --                          re-armt, sobald fuer die Person wieder etwas offen ist (z. B. neues Paket installiert).
 --     * send_learn_offer — das Lern-Angebot (cron_on:learn_context ist owner-only): nur Owner, nur zusammen mit
 --                          send_all_done, nur wenn core cron_enable.learn_context aus ist.
---     * member_chats     — "Es kann losgehen": der Core-Haushalt ist mit diesem Schritt fertig geworden -> die
---                          Telegram-ids der gepairten Nicht-Owner; genau einmal ueberhaupt (Latch 'household_ready',
---                          bewusst kein Re-Arm: ein erneutes Abschliessen ist keine Neuigkeit fuer Mitglieder).
---     * members_have_areas — ob ein aktives per_user-Paket existiert (Knopf "deine Bereiche" auf der Mitglieder-Karte).
---   p: { chat_id (build-fix, nie LLM), package (Default 'core'), area_completed_now (Rueckgabe von fn_set_onboarding_section) }
+--     * members_noted    — "Es kann losgehen": der Core-Haushalt ist mit diesem Schritt fertig geworden -> jedes gepairte
+--                          Mitglied erfaehrt es mit seiner naechsten Morgen-Nachricht (core.fn_morning_note), mit einer Beispielfrage
+--                          fuer genau diese Person und, bei einem aktiven per_user-Paket, dem Knopf "Meine Bereiche". Genau einmal
+--                          ueberhaupt (Latch 'household_ready', kein Re-Arm: erneutes Abschliessen ist fuer Mitglieder keine Neuigkeit).
+--   p: { chat_id (build-fix, nie LLM), package (Default 'core'), area_completed_now (Rueckgabe von fn_set_onboarding_section), order? (Paket-Reihenfolge fuer die Beispielfrage) }
 --   Ohne area_completed_now sendet die fn nie etwas (kein Ueberraschungs-Send auf Bestandsinstallationen, deren
 --   Onboarding laengst fertig ist); sie re-armt dann nur den all_done-Latch, falls wieder etwas offen ist.
 --   "Fuer die Person relevant" = genau die Sicht von core.fn_onboarding_overview(chat_id): Owner = alle Sektionen,
 --   Mitglied = nur per_user-Sektionen (Haushalts-Bereiche richtet der Owner ein). Ohne relevante Sektion nie all_done.
---   RUECKGABE: {ok:true, all_complete, household_ready, send_all_done, send_learn_offer, member_chats[], members_have_areas}
---     Unaufgeloester Sender -> {ok:true, all_complete/send_*:false, member_chats:[], household_ready und
---     members_have_areas wie berechnet} (fail-closed: keine Karte an Unbekannte). Nie RAISE (area_completed_now ohne
+--   RUECKGABE: {ok:true, all_complete, household_ready, send_all_done, send_learn_offer, members_noted (Anzahl)}
+--     Unaufgeloester Sender -> {ok:true, all_complete/send_*:false, members_noted:0, household_ready wie
+--     berechnet} (fail-closed: keine Karte an Unbekannte). Nie RAISE (area_completed_now ohne
 --     boolean-Text zaehlt als false).
 --
 --   D10 / Auth: SECURITY DEFINER, gerufen nur von core.sub_onboarding_progress unter der Core-Cred (kein Paket-Grant:
@@ -49,19 +49,17 @@ DECLARE
     v_household   boolean;
     v_all_done    boolean := false;
     v_learn       boolean := false;
-    v_members     jsonb   := '[]'::jsonb;
-    v_have_areas  boolean;
+    v_noted       int     := 0;
+    v_m           record;
 BEGIN
     v_household := NOT EXISTS (SELECT 1 FROM agent.guide_onboarding_state WHERE status = 'unknown');
-    v_have_areas := core.fn_has_personal_onboarding_areas();
 
     IF core.fn_chat_id_numeric(v_chat) THEN
         v_sender := agent.fn_resolve_sender(v_chat::bigint);
     END IF;
     IF COALESCE((v_sender->>'found')::boolean, false) IS NOT TRUE THEN
         RETURN jsonb_build_object('ok', true, 'all_complete', false, 'household_ready', v_household,
-            'send_all_done', false, 'send_learn_offer', false, 'member_chats', '[]'::jsonb,
-            'members_have_areas', v_have_areas);
+            'send_all_done', false, 'send_learn_offer', false, 'members_noted', 0);
     END IF;
     v_pid   := v_sender->>'person_id';
     v_owner := (v_sender->>'role') IS NOT DISTINCT FROM 'owner';
@@ -96,17 +94,23 @@ BEGIN
         v_learn := v_all_done AND v_owner
                    AND COALESCE(core.fn_config_get('core', 'cron_enable', 'learn_context'), 'false') <> 'true';
         IF v_pkg = 'core' AND v_household AND v_owner AND core.fn_should_notify('onboarding', 'household_ready') THEN
-            SELECT COALESCE(jsonb_agg(c.chat ORDER BY c.chat), '[]'::jsonb) INTO v_members
-              FROM (SELECT agent.fn_person_chat_id(ap.person_id) AS chat
-                      FROM agent.persons ap
-                     WHERE ap.role IS DISTINCT FROM 'owner') c
-             WHERE c.chat IS NOT NULL;
+            FOR v_m IN SELECT ap.person_id FROM agent.persons ap
+                        WHERE ap.role IS DISTINCT FROM 'owner' AND agent.fn_person_chat_id(ap.person_id) IS NOT NULL ORDER BY ap.person_id LOOP
+                IF core.fn_morning_note(jsonb_build_object('person_id', v_m.person_id, 'grp', 'ready', 'key', 'ready', 'emoji', '🏠',
+                        'name', core.fn_ui_tpl('core.note.member_name'), 'text', core.fn_ui_tpl('core.note.ready_one'), 'button', core.fn_ui_tpl('core.note.btn_ready'),
+                        'detail', core.fn_ui_tpl('core.onboarding.ready.member', jsonb_build_object('example',
+                            COALESCE(to_jsonb(core.fn_get_next_step_example(v_m.person_id, COALESCE(p->'order', '[]'::jsonb))), core.fn_ui_tpl('core.next_step.example_neutral')))))
+                    || CASE WHEN core.fn_has_personal_onboarding_areas() THEN jsonb_build_object('foot', core.fn_ui_tpl('core.onboarding.ready.member_areas'),
+                        'buttons', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', core.fn_ui_tpl('core.onboarding.ready.btn_areas'), 'data', 'onboarding:_area:'))))
+                       ELSE '{}'::jsonb END)->>'ok' = 'true' THEN
+                    v_noted := v_noted + 1;
+                END IF;
+            END LOOP;
         END IF;
     END IF;
 
     RETURN jsonb_build_object('ok', true, 'all_complete', v_all, 'household_ready', v_household,
-        'send_all_done', v_all_done, 'send_learn_offer', v_learn, 'member_chats', v_members,
-        'members_have_areas', v_have_areas);
+        'send_all_done', v_all_done, 'send_learn_offer', v_learn, 'members_noted', v_noted);
 END;
 $$;
 

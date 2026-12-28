@@ -79,5 +79,6 @@ export interface Menus {
   persona(personId: string, chatId: string): Promise<void>;
   cost(chatId: string): Promise<void>;
   sharePlan(p: { domain: string; version: number; chatId: string }): Promise<{ ok: boolean; sent: number; failed: number; already: number; none: boolean; reason?: string }>;
-  rolloutNext(p: { chatId: string; footerKey: string; skip: boolean; agent: string; runStartedAt: string }): Promise<void>;
+  // true = mindestens ein Schritt kam an
+  rolloutNext(p: { chatId: string; footerKey: string; skip: boolean; agent: string; runStartedAt: string }): Promise<boolean>;
 }

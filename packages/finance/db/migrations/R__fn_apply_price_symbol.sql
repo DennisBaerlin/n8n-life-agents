@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_apply_price_symbol (ATOMIC WRITE) — Kurs-Symbol aus der Luecken-Karte uebernehmen
---   Laeuft hinter dem [Uebernehmen]-Tipp der Karte aus agent.finance.cron_remind_missing_prices (der Tipp ist das
+--   Laeuft hinter dem Tipp auf den gefundenen Kurs (finance.fn_prompt_answer_price_symbol) (der Tipp ist das
 --   HITL). Zwischen Karte und Tipp koennen Stunden liegen -> Guard zuerst: die Position ist noch gehalten, ihre
 --   Kurs-Luecke besteht noch (fn_holding_price_status <> ok) und ihr Feed-Symbol ist noch das der Karte
 --   (expected_feed_symbol). Sonst {ok:false, code:'already_resolved'} (der Owner hat inzwischen selbst korrigiert)

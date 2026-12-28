@@ -2,15 +2,15 @@
 // Ob ein Termin noch gilt und ob ihn schon jemand hat, entscheidet core.fn_schedule_claim; hier wird nur gerechnet, wann er war.
 import { nextAfter, parseCron, wallClock } from './cron_expr.ts';
 import type { CronSpec } from './cron_expr.ts';
+import { runJob } from './job.ts';
+import type { JobDeps } from './job.ts';
 import { codeOf } from './log.ts';
-import { startRun } from './runlog.ts';
-import type { RunLog } from './runlog.ts';
 import { KernError } from './types.ts';
-import type { CronContext, Db, LoadedCron, Log, Registry } from './types.ts';
+import type { Db, LoadedCron, Log, Registry } from './types.ts';
 
 export interface SchedulerDeps {
   registry: Registry; db: Db; log: Log; enabled: '*' | readonly string[];
-  context(cron: LoadedCron, runId: string, dueAt: Date, signal: AbortSignal): CronContext;
+  context: JobDeps['context'];
   sweep(): Promise<number>;
   alert(where: string, err: unknown, runId?: string): Promise<void>;
   timeZone: string;
@@ -26,17 +26,6 @@ type Claim = { claimed: true } | { claimed: false; reason: string };
 
 export function isEnabled(enabled: '*' | readonly string[], key: string): boolean {
   return enabled === '*' || enabled.includes(key);
-}
-
-// Nach dem Abbruch geht nichts mehr hinaus: Der Lauf gilt als gescheitert, eine späte Nachricht widerspräche dem Alarm. Auch nicht an die
-// Datenbank: Ein Merker, den ein Zeitplan mit SELECT setzt, gälte sonst als erledigt, ohne dass die Nachricht dazu kam.
-export function untilAborted<T extends object>(target: T, signal: AbortSignal): T {
-  return new Proxy(target, {
-    get(obj, key) {
-      const value: unknown = Reflect.get(obj, key);
-      return typeof value === 'function' ? (...args: unknown[]) => (signal.aborted ? Promise.reject(signal.reason) : Reflect.apply(value, obj, args)) : value;
-    },
-  });
 }
 
 export function makeScheduler(deps: SchedulerDeps) {
@@ -112,58 +101,18 @@ export function makeScheduler(deps: SchedulerDeps) {
     return { done };
   }
 
-  // Wirft nie. Endet ein Lauf durch Stopp oder mit unklarem Schreibvorgang, bleibt er in der Datenbank 'running'; agent.fn_run_recover
-  // stellt dann fest, was gespeichert ist.
+  // Wirft nie.
   async function execute(cron: LoadedCron, due: Date, abort: AbortController): Promise<void> {
     const started = performance.now();
-    let run: RunLog | null = null;
-    let failure: unknown = null;
-    let writing: Promise<unknown> = Promise.resolve();
-    let unclear: unknown = null;
-    let limit: NodeJS.Timeout | undefined;
-    try {
-      limit = setTimeout(() => abort.abort(new KernError('run', 'run_timeout')), cron.def.timeoutS * 1000);
-      const begun = await startRun(db, { kind: 'cron', name: cron.key });
-      if (!('log' in begun)) throw new KernError('run', begun.error);
-      run = begun.log;
-      // Stopp oder Zeitgrenze, während der Lauf angelegt wurde: Der Zeitplan beginnt gar nicht erst.
-      abort.signal.throwIfAborted();
-      const base = deps.context(cron, run.runId, due, abort.signal);
-      const ctx: CronContext = {
-        ...base, tg: untilAborted(base.tg, abort.signal), model: untilAborted(base.model, abort.signal),
-        db: { as: (role) => untilAborted(base.db.as(role), abort.signal) },
-        write(call, params) {
-          if (abort.signal.aborted) return Promise.reject(abort.signal.reason);
-          const write = base.write(call, params);
-          writing = Promise.allSettled([writing, write.catch((err) => {
-            if (err instanceof KernError && err.code === 'write_unknown') unclear = err;
-          })]);
-          return write;
-        },
-      };
-      const stop = new Promise<never>((_, reject) => { abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true }); });
-      const result = await Promise.race([cron.def.run(ctx), stop]);
-      await writing;
-      if (!unclear) await run.finish('done', { output: JSON.stringify(result) });
-    } catch (err) {
-      failure = err;
-    } finally {
-      clearTimeout(limit);
-    }
-    // Ein begonnener Schreibvorgang wird immer zu Ende gewartet: Ein vorher beendeter Lauf nähme ihn zurück.
-    await writing;
-    if (unclear) failure = unclear;
-    const code = failure === null ? null : codeOf(failure);
-    log(code === null ? 'schedule_run' : 'schedule_error', { key: cron.key, run_id: run?.runId, code, ms: Math.round(performance.now() - started) });
-    if (code === 'stopped') return;
-    try {
-      if (code !== null && code !== 'write_unknown') await run?.finish('failed', { code });
-      await finish(cron, due, code === null, code ?? undefined);
-    } catch (err) {
-      log('schedule_error', { key: cron.key, run_id: run?.runId, code: codeOf(err) });
+    const end = await runJob(deps, { key: cron.key, package: cron.package, timeoutS: cron.def.timeoutS, run: (ctx) => cron.def.run(ctx) }, due, abort);
+    log(end.code === null ? 'schedule_run' : 'schedule_error', { key: cron.key, run_id: end.runId, code: end.code, ms: Math.round(performance.now() - started) });
+    if (end.code === 'stopped') return;
+    let failure: unknown = end.code === null ? null : end.failure;
+    try { await finish(cron, due, end.code === null, end.code ?? undefined); } catch (err) {
+      log('schedule_error', { key: cron.key, run_id: end.runId, code: codeOf(err) });
       failure ??= err;
     }
-    if (failure !== null) await alert(`cron ${cron.key}`, failure, run?.runId);
+    if (failure !== null) await alert(`cron ${cron.key}`, failure, end.runId);
   }
 
   async function prune(now: number): Promise<void> {

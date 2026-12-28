@@ -79,6 +79,7 @@ function bench(o: Options = {}) {
       answerCallback: async (_id: string, toast?: string) => { note('ack', toast ?? ''); return true; },
       editText: async (_chat: string, _id: number, html: string) => { note('mark', html); return true; },
       editCaption: async (_chat: string, _id: number, html: string) => { note('caption', html); return true; },
+      editButtons: async (_chat: string, _id: number, buttons: InlineButton[][]) => { note('rows', ...rowsOf(buttons)); return true; },
       sendText: async (chat: string, body: string, opts?: SendOptions) => { note(opts?.unasked ? 'still' : 'send', Number(chat), body, ...rowsOf(opts?.buttons)); return [1]; },
     },
     runner: { start: async (req: RunRequest) => { note('run', req.agent); requests.push(req); return outcomes.shift() ?? { status: 'done', run_id: req.run_id!, output: 'x' }; } },
@@ -86,6 +87,7 @@ function bench(o: Options = {}) {
     menus: new Proxy({}, { get: (_t, name: string) => async (...args: unknown[]) => { note(name, ...args); return o.menus?.[name]?.(); } }),
     queue: { message: (chat: string) => { note('kick', Number(chat)); } },
     wake: async (ref: { token: string }) => { note('wake', ref.token); },
+    runTapped: async (chat: string, run: JsonObject) => { note('tapped', Number(chat), run); },
     sticker: async (chat: string, name: string) => { note('sticker', Number(chat), name); },
   } as unknown as CallbackDeps;
   return { d, seen, requests, log: rows, go: (c: Claimed) => handleCallback(c, d, () => { note('free'); }) };
@@ -208,8 +210,9 @@ test('Rückgabe eines Handlers: Quittung, dann Markieren, dann Nachrichten', asy
     ['eine Nachricht', { ok: true, reply: { text: 'Hallo', buttons: [[button]] } }, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'Hallo', [['Neu', 'tst:neu']]]]],
     ['mehrere, leere fallen weg', { ok: true, reply: [{ text: 'A' }, { text: '' }, { text: 'B' }] }, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'A'], ['send', PARTNER, 'B']]],
     ['Auswahl', { ok: true, choice_card: card }, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'Welches?', [['1', 'tst:1'], ['2', 'tst:2']], [['3', 'tst:3'], ['4', 'tst:4']], [['5', 'tst:5']], [['mehr', 'tst:more']]]]],
-    ['Stil gewählt, Owner erfährt es', { ok: true, sticker_event: 'persona_chosen', owner_notice: 'Lena hat gewählt', reply: { text: 'C' } },
-      [['ack', ''], ['mark', CHOSEN], ['sticker', PARTNER, 'hallo'], ['still', OWNER, 'Lena hat gewählt'], ['send', PARTNER, 'C']]],
+    ['Stil gewählt', { ok: true, sticker_event: 'persona_chosen', reply: { text: 'C' } }, [['ack', ''], ['mark', CHOSEN], ['sticker', PARTNER, 'hallo'], ['send', PARTNER, 'C']]],
+    ['nur die Knöpfe wechseln', { ok: true, toast: 'Gemerkt', edit: { mode: 'rows', buttons: [[button]] } }, [['ack', 'Gemerkt'], ['rows', [['Neu', 'tst:neu']]]]],
+    ['keine Knöpfe mehr übrig', { ok: true, edit: { mode: 'rows', buttons: [], append: 'Alles beantwortet' } }, [['ack', ''], ['mark', 'Frage\n\nAlles beantwortet']]],
     ['Folge ohne passenden Vorsatz', { ok: true, route: 'plan', verb: 'plan', domain: 'finance' }, [['ack', ''], ['mark', CHOSEN]]],
   ] as [string, JsonObject, Seen[]][]) {
     await handler(ret);
@@ -221,10 +224,31 @@ test('Rückgabe eines Handlers: Quittung, dann Markieren, dann Nachrichten', asy
 });
 
 test('Eine Nachricht, die nicht ankommt, hält die folgenden nicht auf', async () => {
-  await handler({ ok: true, owner_notice: 'geht verloren', reply: [{ text: 'A' }] });
-  const r = await tap(PARTNER, 'tst:1', { breaks: 'still' });
+  await handler({ ok: true, reply: [{ text: 'geht verloren' }, { text: 'A' }] });
+  const r = await tap(PARTNER, 'tst:1', { breaks: 'send' });
   assert.deepEqual(r.seen, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'A']]);
-  assert.deepEqual(r.log.filter((l) => l.event === 'ingress_error').map((l) => l.fields.where), ['owner_notice']);
+  assert.deepEqual(r.log.filter((l) => l.event === 'ingress_error').map((l) => l.fields.where), ['reply']);
+});
+
+test('Änderungen eines Mitglieds stehen am Morgen beim Owner, mehrere in einer Zeile; lassen sie sich nicht merken, kommt ein Alarm', async () => {
+  await admin.many('DELETE FROM agent.morning_notes');
+  for (const owner_notice of ['Lena hat gewählt', 'Lena hat geändert']) {
+    await handler({ ok: true, owner_notice });
+    assert.deepEqual((await tap(PARTNER, 'tst:1')).seen, [['ack', ''], ['mark', CHOSEN]]);
+  }
+  const notes = await admin.many<JsonObject>("SELECT person_id, grp, key, cnt, jsonb_path_query_array(details, '$[*].params.notice') AS said FROM agent.morning_notes");
+  assert.deepEqual(notes, [{ person_id: 'kern_erika', grp: 'member', key: 'member:kern_lena', cnt: 2, said: ['Lena hat gewählt', 'Lena hat geändert'] }]);
+
+  const down = faultyDb(db, (real) => ({ as: (role) => { const q = real.as(role); return { ...q, one: (sql, p) => (sql.includes('fn_morning_note') ? Promise.reject(new KernError('db', 'db_unreachable')) : q.one(sql, p)) }; } }));
+  assert.deepEqual((await tap(PARTNER, 'tst:1', { db: down })).seen, [['ack', ''], ['mark', CHOSEN], ['alert', 'kern.ingress', 'db_unreachable']]);
+});
+
+test('Knopf mit Dienst: erst die Ansage, dann ist der Chat frei, dann läuft er; nach einer Absage nie', async () => {
+  const run = { service: 'finance:search_price', args: { holding_id: '7' }, tap: 'price_gap:7' };
+  await handler({ ok: true, edit: { mode: 'keep' }, reply: { text: 'Ich suche.' }, run });
+  assert.deepEqual((await tap(OWNER, 'tst:1')).seen, [['ack', ''], ['send', OWNER, 'Ich suche.'], ['free'], ['tapped', OWNER, run]]);
+  await handler({ ok: false, toast: 'Vorbei', run });
+  assert.deepEqual((await tap(OWNER, 'tst:1')).seen, [['ack', 'Vorbei']]);
 });
 
 test('Folgen: Erinnerungs-Liste und von außen dazugesteckte', async () => {
@@ -368,6 +392,10 @@ test('Plan-Knopf, während eine Frage des Beraters wartet: Sie kommt gleich, ohn
 test('Der Tipp setzt den Plan in Kraft: Ohne weitere Frage folgen gleich die vereinbarten Einträge', async () => {
   const rollout = nodeOf(main, 'Prompt rollout?').parameters.conditions!.conditions[0]!.leftValue;
   const steps: Seen = ['rolloutNext', { chatId: String(OWNER), footerKey: '', skip: false, agent: '' }];
+  // „Nächsten Schritt zeigen“ aus der Morgen-Nachricht nennt den Bereich; gemeint ist sein Berater.
+  await handler({ ok: true, edit: { mode: 'keep' }, rollout: true, domain: 'finance' });
+  const shown = (await tap(OWNER, 'open:m:rollout:finance')).seen;
+  assert.deepEqual([shown.length, shown[0], shown[1]![0], (shown[1]![1] as JsonObject).agent], [2, ['ack', ''], 'rolloutNext', 'agent.advisor']);
   for (const [ret, waiting] of [[{ then: 'none', rollout: true }, true], [{ then: 'next', rollout: true }, true], [{ then: 'next', rollout: true }, false], [{ then: 'next' }, false]] as const) {
     await admin.many('DELETE FROM agent.chat_prompts');
     const id = await question('open', 'Gilt der Plan so?');

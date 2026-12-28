@@ -1,5 +1,5 @@
 // Fertige Nachrichten aus der Datenbank senden: Antwort eines Knopfs, „Was ist offen?“ und die Morgen-Nachricht. Zwilling von core.sub_send_messages.
-import { escapeHtml } from '../../../packages/core/kern/lib/card_html.ts';
+import { escapeHtml, isWebUrl, linkHtml } from '../../../packages/core/kern/lib/card_html.ts';
 import { noteProactiveTurn } from '../../../packages/core/kern/lib/proactive_note.ts';
 import { sendPictures } from './pictures.ts';
 import type { PictureDeps } from './pictures.ts';
@@ -8,7 +8,7 @@ import type { ReadyMessage, TelegramOut } from './types.ts';
 export async function sendReadyText(chatId: string, m: ReadyMessage, tg: Pick<TelegramOut, 'sendText'>): Promise<void> {
   const buttons = m.buttons?.length ? { buttons: m.buttons } : {};
   if (!m.parts?.length) { await tg.sendText(chatId, m.text, buttons); return; }
-  const html = m.parts.map(({ t = '', b }) => (b ? `<b>${escapeHtml(t)}</b>` : escapeHtml(t))).join('').trim();
+  const html = m.parts.map(({ t = '', b, u }) => (isWebUrl(u) ? linkHtml(u, escapeHtml(t)) : b ? `<b>${escapeHtml(t)}</b>` : escapeHtml(t))).join('').trim();
   await tg.sendText(chatId, html, { html: true, ...buttons });
 }
 

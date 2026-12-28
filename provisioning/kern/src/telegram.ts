@@ -182,6 +182,7 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
     // Ohne reply_markup nimmt Telegram die Knöpfe weg.
     editText: (chatId, messageId, html) => show('editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML', disable_web_page_preview: true }),
     editCaption: (chatId, messageId, html) => show('editMessageCaption', { chat_id: chatId, message_id: messageId, caption: html, parse_mode: 'HTML' }),
+    editButtons: (chatId, messageId, buttons) => show('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: keyboard(buttons) }),
     answerCallback: (callbackId, text) => show('answerCallbackQuery', { callback_query_id: callbackId, text: text || undefined }),
     // Leerer Entwurf = Anzeige „Thinking…“; es gibt sie nur in privaten Chats.
     showThinking: (chatId) => show('sendMessageDraft', { chat_id: chatId, draft_id: 1, text: '' }),

@@ -5,7 +5,7 @@
 # Sendet eine Liste {chat_id, text, parts?, buttons:[[{text,data}]], picture?, note?}, die eine DB-fn fertig gebaut hat (KI-Pause:
 # core.fn_llm_incident_note, core.fn_llm_probe_result; Antwort eines Knopf-Handlers; „Was ist offen?“ core.fn_open_items_message;
 # Morgen-Nachricht core.fn_morning_claim).
-# parts [{t, b?}] = derselbe Text in Stuecken, b:true fett; fehlt es, geht text ohne Auszeichnung raus.
+# parts [{t, b?, u?}] = derselbe Text in Stuecken, b:true fett, u = Adresse eines Links (http/https); fehlt es, geht text ohne Auszeichnung raus.
 # picture {template, lang, data, caption, buttons} = dieselbe Nachricht als Bild mit eigener Zeile und eigenen Knopf-Reihen; text und buttons
 # bleiben der Ersatz, wenn es nicht gemalt oder nicht gesendet werden kann. note {agent, msg} = Eintrag in beide Gedaechtnisse
 # (agent.fn_note_proactive_turn), damit eine freie Antwort die Nachricht kennt; nur, wenn sie ankam.
@@ -15,8 +15,10 @@
 function Build-CoreSubSendMessages {
     $trig = Build-Trigger @('messages') @(-880, 0)
 
-    # Tastaturen sind in n8n statisch: erlaubte Formen 0, 1, 2 (eine Reihe), 1+1, 1+1+1, 1+1+1+1 (je Reihe
-    # einer); jede andere Form wird zu einem Knopf je Reihe (hoechstens vier). Text als HTML-Plain (& < > escapt, parse_mode HTML wie die Relay-Kette).
+    # Tastaturen sind in n8n statisch: je Form eine Sende-Node ($shapes; „2+2+1“ = zwei Reihen zu zwei Knoepfen, dann einer), ohne Knoepfe
+    # Send plain. Jede andere Form wird zu einem Knopf je Reihe (hoechstens vier). Formen mit Zweier-Reihen vor Einern = Listen mit Knoepfen je
+    # Nummer (career.fn_job_list, core.fn_learn_list): bis zu drei Nummern, wahlweise „weitere“, zuletzt Abschalten. Text als HTML-Plain (& < > escapt, parse_mode HTML wie die Relay-Kette).
+    $shapes = @('1', '2', '1+1', '1+1+1', '1+1+1+1', '2+1', '2+2+1', '2+2+2+1', '2+1+1', '2+2+1+1', '2+2+2+1+1')
     $splitJs = @'
 let list = [];
 try { list = JSON.parse(String($('Start').first().json.messages || '[]')); } catch (e) { list = []; }
@@ -25,17 +27,17 @@ const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 return list.filter((m) => m && String(m.chat_id || '').match(/^-?[0-9]{1,18}$/) && String(m.text || '').trim()).map((m) => {
   let rows = Array.isArray(m.buttons) ? m.buttons.filter((r) => Array.isArray(r) && r.length) : [];
   let shape = rows.map((r) => r.length).join('+');
-  if (rows.length && !['1', '2', '1+1', '1+1+1', '1+1+1+1'].includes(shape)) { rows = rows.flat().slice(0, 4).map((b) => [b]); shape = rows.map((r) => r.length).join('+'); }
+  if (rows.length && !__SHAPES__.includes(shape)) { rows = rows.flat().slice(0, 4).map((b) => [b]); shape = rows.map((r) => r.length).join('+'); }
   const buttons = rows.flat().map((b) => ({ text: String((b && b.text) || '?'), data: String((b && b.data) || '').slice(0, 64) }));
   const parts = Array.isArray(m.parts) && m.parts.length ? m.parts : null;
-  const html = parts ? parts.map((p) => (p && p.b ? '<b>' + esc(p.t) + '</b>' : esc(p && p.t))).join('').trim() : esc(String(m.text).trim());
+  const html = parts ? parts.map((p) => { const t = esc(p && p.t); return p && /^https?:\/\//.test(String(p.u || '')) ? '<a href="' + esc(p.u).replace(/"/g, '&quot;') + '">' + t + '</a>' : (p && p.b ? '<b>' + t + '</b>' : t); }).join('').trim() : esc(String(m.text).trim());
   const p = m.picture && m.picture.template && m.picture.data ? m.picture : null;
   const pic = p ? { template: String(p.template), lang: String(p.lang || 'en'), data: p.data, caption: String(p.caption || ''),
     rows: (Array.isArray(p.buttons) ? p.buttons : []).map((r) => r.map((b) => ({ text: String(b.text || '?'), data: String(b.data || '').slice(0, 64) }))) } : null;
   const note = m.note && m.note.agent && m.note.msg ? m.note : null;
   return { json: { chat_id: String(m.chat_id), html, shape: shape || '0', buttons, pic, note } };
 });
-'@
+'@.Replace('__SHAPES__', "['$($shapes -join "', '")']")
     $split = [ordered]@{
         parameters = [ordered]@{ jsCode = $splitJs }
         type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-660, 0)
@@ -46,25 +48,18 @@ return list.filter((m) => m && String(m.chat_id || '').match(/^-?[0-9]{1,18}$/) 
     $toSelf = "$M.chat_id === String(`$('Start').first().json.chat_id || '')"
     $picture = New-PictureOrTextChain -PicJs "$M.pic" -ChatIdJs "String($M.chat_id)" -Pos @(-440, 0) -SentTarget 'Sent' -TextTarget 'Buttons' `
         -Message 'morning' -ReplyWhenJs $toSelf
-    $shape = Build-Switch 'Buttons' @(440, 0) @(
-        @{ Left = "={{ $M.shape === '1' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 's1' }
-        @{ Left = "={{ $M.shape === '2' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 's2' }
-        @{ Left = "={{ $M.shape === '1+1' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 's1_1' }
-        @{ Left = "={{ $M.shape === '1+1+1' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 's1_1_1' }
-        @{ Left = "={{ $M.shape === '1+1+1+1' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 's1_1_1_1' }
-    )
+    $shape = Build-Switch 'Buttons' @(440, 0) @($shapes | ForEach-Object {
+        @{ Left = "={{ $M.shape === '$_' }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 's' + $_.Replace('+', '_') } })
     $chat = "={{ String($M.chat_id) }}"
     $text = "={{ $M.html }}"
-    $btn = { param($i) @{ Text = "={{ $M.buttons[$i].text }}"; Data = "={{ $M.buttons[$i].data }}" } }
-    $sends = @(
-        (New-TelegramInlineKeyboardSendNode 'Send 1' -Message 'llm_pause' -ReplyWhenJs $toSelf @(660, -240) $text @( (& $btn 0) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send 2' -Message 'llm_pause' -ReplyWhenJs $toSelf @(660, -80) $text @( (& $btn 0), (& $btn 1) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send 1+1' -Message 'llm_pause' -ReplyWhenJs $toSelf @(660, 80) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send 1+1+1' -Message 'llm_pause' -ReplyWhenJs $toSelf @(660, 240) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ), @( (& $btn 2) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramInlineKeyboardSendNode 'Send 1+1+1+1' -Message 'llm_pause' -ReplyWhenJs $toSelf @(660, 400) $text -Rows @( @( (& $btn 0) ), @( (& $btn 1) ), @( (& $btn 2) ), @( (& $btn 3) ) ) -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'),
-        (New-TelegramSendNode 'Send plain' -Message 'llm_pause' -ReplyWhenJs $toSelf @(660, 560) $text -ChatIdExpr $chat -NoEscape -ParseMode 'HTML')
-    )
-    foreach ($n in $sends) { $n['onError'] = 'continueRegularOutput' }
+    $y = -240
+    $sends = @(foreach ($sh in $shapes) {
+        $i = 0
+        $rows = @(foreach ($n in $sh.Split('+')) {
+            ,@(1..[int]$n | ForEach-Object { @{ Text = "={{ $M.buttons[$i].text }}"; Data = "={{ $M.buttons[$i].data }}" }; $i++ }) })
+        New-TelegramInlineKeyboardSendNode "Send $sh" -Message 'llm_pause' -ReplyWhenJs $toSelf @(660, $y) $text -Rows $rows -ChatIdExpr $chat -NoEscape -ParseMode 'HTML'
+        $y += 160 }) + @(New-TelegramSendNode 'Send plain' -Message 'llm_pause' -ReplyWhenJs $toSelf @(660, 1520) $text -ChatIdExpr $chat -NoEscape -ParseMode 'HTML')
+    foreach ($n in $sends) { $n['onError'] = 'continueRegularOutput'; $n.parameters.additionalFields['disable_web_page_preview'] = $true }
     # Angenommen hat Telegram nur, was eine message_id bekam (Text: result, Foto ueber das Relay: body.result).
     $sent = Build-Set 'Sent' @(1760, 0) @(
         ,@('sent', "={{ !!(((`$json.result || {}).message_id) || (((`$json.body || {}).result || {}).message_id)) }}", 'boolean')
@@ -82,8 +77,8 @@ return list.filter((m) => m && String(m.chat_id || '').match(/^-?[0-9]{1,18}$/) 
         'core.sub_send_messages — fertige Nachrichten mit Knöpfen senden (kein LLM)' `
         ('Start (messages = JSON-Text einer Liste {chat_id, text, parts?, buttons, picture?, note?}) -> Split messages (je Nachricht ein Item; ungültige chat_id oder leerer Text fällt weg; Text als HTML-Plain escapt) -> Picture? ' +
          '(nur mit picture: Read cards config -> Paint picture, Bild-Maler 127.0.0.1:8085 -> Painted? -> Send photo, geschützt über das Telegram-Relay, mit eigener Zeile und eigenen Knopf-Reihen; kein Bild oder nicht gesendet -> weiter als Text) -> ' +
-         'Buttons (Form der Tastatur: 1 Knopf, 2 nebeneinander, 2 bis 4 untereinander, sonst ohne) -> Send 1 / Send 2 / Send 1+1 / Send 1+1+1 / Send 1+1+1+1 / Send plain -> Sent (hat Telegram eine message_id vergeben?) -> Note? -> Note turn (nur mit note und nur, wenn sie ankam: Eintrag in das Gedächtnis des Beraters und des Orchestrators) -> Result {sent, chat_id}. ' +
-         'Fettes kommt als parts [{t, b}], nie als HTML. n8n-Tastaturen haben feste Plätze, darum eine Sende-Node je Form; eine andere Form wird zu höchstens vier Knöpfen untereinander. Texte und Knöpfe baut die DB fertig in der Sprache des Empfängers. Sendefehler: onError continue, die übrigen Nachrichten gehen trotzdem raus. Die Send-Knoten tragen den Schlüssel llm_pause, der Foto-Weg morning; beide klingeln gleich (Antwort im selben Chat immer, sonst nur im Erinnerungs-Fenster).') 420 420
+         'Buttons (Form der Tastatur) -> je Form eine Send-Node (Send 2+2+1 = zwei Reihen zu zwei Knöpfen, dann einer: Listen mit Knöpfen je Nummer), ohne Knöpfe Send plain -> Sent (hat Telegram eine message_id vergeben?) -> Note? -> Note turn (nur mit note und nur, wenn sie ankam: Eintrag in das Gedächtnis des Beraters und des Orchestrators) -> Result {sent, chat_id}. ' +
+         'Fettes und Links kommen als parts [{t, b, u}], nie als HTML; Link-Vorschau aus. n8n-Tastaturen haben feste Plätze, darum eine Sende-Node je Form; eine andere Form wird zu höchstens vier Knöpfen untereinander. Texte und Knöpfe baut die DB fertig in der Sprache des Empfängers. Sendefehler: onError continue, die übrigen Nachrichten gehen trotzdem raus. Die Send-Knoten tragen den Schlüssel llm_pause, der Foto-Weg morning; beide klingeln gleich (Antwort im selben Chat immer, sonst nur im Erinnerungs-Fenster).') 420 420
 
     $nodes = @($trig, $split) + $picture.Nodes + @($shape) + $sends + @($sent, $ifNote, $note, $result, $sticky)
     $conns = $picture.Conns

@@ -5,15 +5,17 @@ import { makeErrorNotifier } from '../src/error_notify.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, JsonObject, LogFields, SendOptions, TelegramOut } from '../src/types.ts';
 
-interface World { texts?: JsonObject; dbDown?: boolean; tgDown?: boolean; test?: boolean; pause?: JsonObject }
+interface World { texts?: JsonObject; dbDown?: boolean; note?: JsonObject; tgDown?: boolean; test?: boolean; pause?: JsonObject }
 function setup(w: World = {}) {
   const sent: { chat: string; text: string; opts: SendOptions | undefined }[] = [];
   const logs: [string, LogFields][] = [];
   const calls: [string, JsonObject][] = [];
+  const notes: unknown[][] = [];
   let now = Date.parse('2026-06-01T08:00:00Z');
   const guard = () => { if (w.dbDown) throw new KernError('db', 'db_unreachable'); };
   const db = { as: () => ({
-    one: async () => { guard(); return { test: w.test === true }; },
+    // Ohne note merkt sich die Datenbank nichts, und der Alarm geht sofort hinaus.
+    one: async (sql: string, values: unknown[]) => { guard(); if (!sql.includes('fn_morning_note')) return { test: w.test === true }; notes.push(values); return { r: w.note ?? { ok: false, reason: 'invalid' } }; },
     fn: async (name: string, p: JsonObject) => {
       guard(); calls.push([name, p]);
       return name === 'core.fn_llm_incident_note' ? w.pause ?? { ok: true, suppress_alert: false } : { t: w.texts ?? {}, locale: 'de-DE' };
@@ -21,7 +23,7 @@ function setup(w: World = {}) {
   }) } as unknown as Db;
   const tg = { sendText: async (chat: string, text: string, opts?: SendOptions) => { if (w.tgDown) throw new KernError('telegram', 'tg_unreachable'); sent.push({ chat, text, opts }); return [1]; } } as unknown as TelegramOut;
   const alert = makeErrorNotifier({ db, tg, log: (e, f = {}) => { logs.push([e, f]); }, ownerChatId: '900501', timeZone: 'Europe/Berlin', now: () => now });
-  return { alert, sent, logs, calls, w, wait: (ms: number) => { now += ms; } };
+  return { alert, sent, logs, calls, notes, w, wait: (ms: number) => { now += ms; } };
 }
 const RUN = '11111111-2222-3333-4444-555555555555';
 
@@ -46,6 +48,22 @@ test('Derselbe Alarm höchstens einmal in 10 Minuten, ein anderer sofort', async
   assert.equal(s.sent.length, 3);
   s.wait(1); await s.alert('a', err);
   assert.equal(s.sent.length, 4);
+});
+
+test('Eine Störung wartet auf die Morgen-Nachricht; betrifft sie diese selbst oder hat der Owner keinen Chat, kommt sie sofort', async () => {
+  const err = new KernError('db', 'db_42501');
+  const s = setup({ note: { ok: true, id: 1 } });
+  await s.alert('cron career.x', err, RUN);
+  assert.deepEqual([s.sent.length, s.notes.length], [0, 1]);
+  const [note, , detail] = s.notes[0]!.map((v) => (String(v).startsWith('{') ? JSON.parse(String(v)) as JsonObject : v)) as [JsonObject, string, JsonObject];
+  assert.deepEqual([note.role, note.grp, note.key, note.quiet], ['owner', 'error', 'error:cron career.x:db_42501', true]);
+  assert.deepEqual(detail, { workflow: 'cron career.x', step: 'db', error: `db_42501 (${RUN})` });
+  for (const where of ['cron core.morning', 'kern start']) await s.alert(where, err);
+  assert.deepEqual([s.sent.length, s.notes.length], [2, 1]);
+
+  const alone = setup({ note: { ok: false, reason: 'no_chat' } });
+  await alone.alert('cron career.x', err);
+  assert.equal(alone.sent.length, 1);
 });
 
 test('Lauf mit Test-Kennung alarmiert nie und verbraucht den Alarm eines echten nicht', async () => {

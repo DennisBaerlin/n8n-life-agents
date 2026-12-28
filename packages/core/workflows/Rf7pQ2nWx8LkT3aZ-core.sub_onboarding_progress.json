@@ -78,7 +78,7 @@
         "operation": "executeQuery",
         "query": "=SELECT core.fn_onboarding_progress_event($1::jsonb)::text AS ev, core.fn_ui_texts_for(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'keys', to_jsonb(ARRAY['core.offer.learning','core.offer.btn_learning']::text[])))->'t' AS t;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').item.json.chat_id || ''), package: String($('Start').item.json.package || ''), area_completed_now: true }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').item.json.chat_id || ''), package: String($('Start').item.json.package || ''), area_completed_now: true, order: ['core:household', 'finance:accounts', 'finance:investments', 'finance:liabilities', 'finance:protection', 'finance:emergency_reserve', 'finance:goals', 'finance:monthly_check', 'estate:documents', 'estate:insurance_check', 'estate:contracts', 'estate:digital_accounts', 'estate:contacts', 'estate:wishes', 'estate:system_profile', 'career:profile_basics', 'career:skills_overview', 'career:goals_targets'] }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -209,195 +209,19 @@
       "onError": "continueRegularOutput"
     },
     {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "465b79f3-725d-5ee6-8c6e-307f100af770",
-              "leftValue": "={{ (JSON.parse($('Progress event').item.json.ev || '{}').member_chats || []).length > 0 }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        110,
-        0
-      ],
-      "id": "a0e1166d-a1b2-53ce-9a73-032a87449364",
-      "name": "Members?"
-    },
-    {
       "parameters": {},
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        330,
-        200
+        0,
+        160
       ],
-      "id": "3b760264-d9e9-5414-8f41-71b2499269a4",
-      "name": "No members"
+      "id": "938da02e-7d8f-5a22-a4c6-77f5a9d22032",
+      "name": "No offer"
     },
     {
       "parameters": {
-        "jsCode": "let ev = {};\ntry { ev = JSON.parse($('Progress event').first().json.ev || '{}'); } catch (e) { ev = {}; }\nconst chats = Array.isArray(ev.member_chats) ? ev.member_chats : [];\nreturn chats.map(c => ({ json: { chat_id: String(c), have_areas: ev.members_have_areas === true } }));"
-      },
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        220,
-        0
-      ],
-      "id": "8b1c8973-0886-5aaa-8e90-34fc4f79f603",
-      "name": "Split members"
-    },
-    {
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "=SELECT core.fn_ui_texts_for(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'keys', to_jsonb(ARRAY['core.onboarding.ready.member','core.onboarding.ready.member_areas','core.onboarding.ready.btn_areas','core.next_step.example_neutral']::text[])))->'t' AS t, core.fn_get_next_step_example(agent.fn_resolve_sender(CASE WHEN ($1::jsonb)->>'chat_id' ~ '^[0-9]{1,18}$' THEN (($1::jsonb)->>'chat_id')::bigint END)->>'person_id', ($1::jsonb)->'order') AS example;",
-        "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: String($json.chat_id || ''), order: ['core:household', 'finance:accounts', 'finance:investments', 'finance:liabilities', 'finance:protection', 'finance:emergency_reserve', 'finance:goals', 'finance:monthly_check', 'estate:documents', 'estate:insurance_check', 'estate:contracts', 'estate:digital_accounts', 'estate:contacts', 'estate:wishes', 'estate:system_profile', 'career:profile_basics', 'career:skills_overview', 'career:goals_targets'] }) }}"
-        }
-      },
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.6,
-      "position": [
-        440,
-        0
-      ],
-      "id": "f84150a3-9813-5612-99b3-597036ed531d",
-      "name": "Load member texts",
-      "credentials": {
-        "postgres": {
-          "id": "__CRED_POSTGRES_WRITE__",
-          "name": "Postgres account"
-        }
-      },
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "5158b9fc-f5b0-518a-b6f8-9593b7ac3b94",
-              "leftValue": "={{ $('Split members').item.json.have_areas === true }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        660,
-        0
-      ],
-      "id": "ef2a19f4-31e8-5e29-b796-ccb19dcf8e6b",
-      "name": "Has own areas?"
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false,
-          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
-        },
-        "chatId": "={{ String($('Split members').item.json.chat_id) }}",
-        "text": "={{ (String((($('Load member texts').item.json.t) || {})['core.onboarding.ready.member'] || 'core.onboarding.ready.member').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'example': (($('Load member texts').item.json.example || ($('Load member texts').item.json.t || {})['core.next_step.example_neutral'] || '')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) + '\\n\\n' + String((($('Load member texts').item.json.t) || {})['core.onboarding.ready.member_areas'] || 'core.onboarding.ready.member_areas')).replace(/[_*`[]/g, '\\\\$&') }}",
-        "replyMarkup": "inlineKeyboard",
-        "inlineKeyboard": {
-          "rows": [
-            {
-              "row": {
-                "buttons": [
-                  {
-                    "text": "={{ String((($('Load member texts').item.json.t) || {})['core.onboarding.ready.btn_areas'] || 'core.onboarding.ready.btn_areas') }}",
-                    "additionalFields": {
-                      "callback_data": "onboarding:_area:"
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        880,
-        -120
-      ],
-      "id": "7dc78752-0c79-5ead-a2db-a2e61e457656",
-      "name": "Send member ready (areas)",
-      "notes": "message:member_ready",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      },
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false,
-          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
-        },
-        "chatId": "={{ String($('Split members').item.json.chat_id) }}",
-        "text": "={{ (String((($('Load member texts').item.json.t) || {})['core.onboarding.ready.member'] || 'core.onboarding.ready.member').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'example': (($('Load member texts').item.json.example || ($('Load member texts').item.json.t || {})['core.next_step.example_neutral'] || '')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, '\\\\$&') }}"
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        880,
-        120
-      ],
-      "id": "b56461c8-a5ca-5cfb-96eb-bb5d4733aacb",
-      "name": "Send member ready",
-      "notes": "message:member_ready",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
-        }
-      },
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "content": "## Ablauf\n**core.sub_onboarding_progress — nächste Karte nach einem Onboarding-Schritt (deterministisch, kein LLM)**\n\nGerufen von jedem tool_set_onboarding_section (core/finance/career/estate) über den Dienst core:onboarding_progress, fire-and-forget. Area done? = core.fn_set_onboarding_section meldete area_completed_now (der Schritt hat einen Bereich geschlossen; unter Advisory-Lock genau einmal je Übergang). Progress event = core.fn_onboarding_progress_event (DEFINER): Latches all_done:<pid> (re-armt, sobald wieder etwas offen ist) und household_ready (genau einmal überhaupt) in core.notification_state, Lern-Angebot nur Owner + Lernen aus. Send progress card = das Onboarding-Menü mit Kopfzeile (done_mode done/skipped/all) und dem Weiter-Knopf auf den nächsten offenen Abschnitt. Offer learning = cron_on:learn_context (zog aus agent.guide.tool_set_onboarding_section hierher: das Angebot kommt jetzt am Ende ALLER Bereiche und nur einmal). Members? (keine -> No members, Lauf endet mit Item) -> Split members -> je gepairtem Mitglied Es kann losgehen in seiner Sprache mit einer Beispielfrage für genau diese Person (core.fn_get_next_step_example: Paket gibt sie nur bei Sichtrecht und Daten frei, sonst neutral), mit Knopf onboarding:_area: wenn ein aktives per_user-Paket existiert. Jeder Send onError=continue: ein Telegram-Fehler darf den Onboarding-Schritt nie stören (der Agent und /onboarding bleiben der Rückweg).",
+        "content": "## Ablauf\n**core.sub_onboarding_progress — nächste Karte nach einem Onboarding-Schritt (deterministisch, kein LLM)**\n\nGerufen von jedem tool_set_onboarding_section (core/finance/career/estate) über den Dienst core:onboarding_progress, fire-and-forget. Area done? = core.fn_set_onboarding_section meldete area_completed_now (der Schritt hat einen Bereich geschlossen; unter Advisory-Lock genau einmal je Übergang). Progress event = core.fn_onboarding_progress_event (DEFINER): Latches all_done:<pid> (re-armt, sobald wieder etwas offen ist) und household_ready (genau einmal überhaupt) in core.notification_state, Lern-Angebot nur Owner + Lernen aus. Send progress card = das Onboarding-Menü mit Kopfzeile (done_mode done/skipped/all) und dem Weiter-Knopf auf den nächsten offenen Abschnitt. Offer learning = cron_on:learn_context (zog aus agent.guide.tool_set_onboarding_section hierher: das Angebot kommt jetzt am Ende ALLER Bereiche und nur einmal). Mitglieder erfahren mit ihrer nächsten Morgen-Nachricht, dass alles eingerichtet ist (schon in Progress event vorgemerkt, core.fn_morning_note). Jeder Send onError=continue: ein Telegram-Fehler darf den Onboarding-Schritt nie stören (der Agent und /onboarding bleiben der Rückweg).",
         "height": 400,
         "width": 820,
         "color": 4
@@ -476,76 +300,7 @@
         [
           {
             "index": 0,
-            "node": "Members?",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Offer learning": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Members?",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Members?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Split members",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "No members",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Split members": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Load member texts",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Load member texts": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Has own areas?",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Has own areas?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send member ready (areas)",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Send member ready",
+            "node": "No offer",
             "type": "main"
           }
         ]

@@ -154,6 +154,7 @@ function buildResult(method, body) {
                photo: [{ file_id: 'mock_sent_photo_' + messageId, width: 800, height: 600 }], caption: body && body.caption };
     case 'editMessageMedia':
     case 'editMessageCaption':
+    case 'editMessageReplyMarkup':
       // Bearbeiten behaelt die message_id (die Sicherungs-Kopie tauscht in derselben Nachricht).
       return { message_id: Number(body && body.message_id), from: BOT_USER, chat: { id: body && body.chat_id, type: 'private' }, date: Math.floor(Date.now() / 1000) };
     case 'getFile':

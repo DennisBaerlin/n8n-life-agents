@@ -181,20 +181,23 @@ test('Sprache: das Transkript geht an den Verteiler, auch wenn es wie ein Befehl
   }
 });
 
-test('Sprache nicht verstanden oder Ausfall: Anzeige aus, Text; der Owner hört von einem Ausfall einmal am Tag, von einer stillen Aufnahme nie', async () => {
-  const owner = (reason: string) => ['still', OWNER, text('core.orch.voice_owner_note').replace('{reason}', reason)];
-  const cases: [string, Transcript, Event[]][] = [
-    ['still', { ok: false, error: 'voice_empty' }, [said('core.orch.voice_empty', PARTNER)]],
-    ['Anbieter fehlt', { ok: false, error: 'voice_unavailable', reason: 'provider_missing', provider: 'muster' }, [said('core.orch.voice_unavailable', PARTNER), owner('Anbieter muster nicht eingerichtet')]],
-    ['am selben Tag', { ok: false, error: 'voice_unavailable', reason: 'file' }, [said('core.orch.voice_unavailable', PARTNER)]],
+test('Sprache nicht verstanden oder Ausfall: Anzeige aus, Text; ein Ausfall steht in der Morgen-Nachricht des Owners, eine stille Aufnahme nie', async () => {
+  await admin.many('DELETE FROM agent.morning_notes');
+  const noted = async () => (await admin.one<{ n: number }>("SELECT COALESCE(sum(cnt), 0)::int AS n FROM agent.morning_notes WHERE grp = 'voice' AND person_id = 'kern_erika'"))!.n;
+  const cases: [string, Transcript, Event[], number][] = [
+    ['still', { ok: false, error: 'voice_empty' }, [said('core.orch.voice_empty', PARTNER)], 0],
+    ['Anbieter fehlt', { ok: false, error: 'voice_unavailable', reason: 'provider_missing', provider: 'muster' }, [said('core.orch.voice_unavailable', PARTNER)], 1],
+    ['am selben Tag', { ok: false, error: 'voice_unavailable', reason: 'file' }, [said('core.orch.voice_unavailable', PARTNER)], 2],
   ];
   const base = (await admin.one<{ value: string }>("SELECT value FROM core.config WHERE category = 'general' AND key = 'docs_base_url'"))!.value;
-  for (const [name, heard, want] of cases) {
+  for (const [name, heard, want, notes] of cases) {
     const b = bench({ heard });
     const { id } = await b.send(PARTNER, { voice: { file_id: 'f' } });
     assert.deepEqual(b.events.slice(2), [['close', `kern-${id}`], ...want.map((e) => [e[0], e[1], String(e[2]).replace('{docs_url}', base)])], name);
-    assert.equal(b.runs.length, 0, name);
+    assert.deepEqual([b.runs.length, await noted()], [0, notes], name);
   }
+  const { details } = (await admin.one<{ details: { params: JsonObject }[] }>("SELECT details FROM agent.morning_notes WHERE grp = 'voice'"))!;
+  assert.deepEqual(details.map((x) => x.params.reason), [{ kind: 'tpl', value: 'core.orch.reason_provider_missing', params: { provider: 'muster' } }, 'file']);
 });
 
 test('Foto und Dokument: Augen, dann Anzeige, dann der Auftrag mit Marker; zu einem Video kommt ein fester Text, ein Sticker endet still', async () => {

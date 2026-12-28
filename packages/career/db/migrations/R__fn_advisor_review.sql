@@ -20,8 +20,8 @@
 --   Soll-Ist-Drift wie bei finance. career.-qualifiziert (der Wrapper fn_advisor_review_evaluate pinnt nur
 --   pg_catalog). Ueberskill ist keine Luecke (hoechstens Digest-Notiz).
 --
---   Darf nie RAISEn: der Drift-Cron wertet alle Advisor in einer materialisierten CTE aus, eine Exception
---   hier kippt auch den finance-Lauf. Fehlt der Plan/das Profil -> {alerts:[], digest:{lines}} ohne Crash
+--   Darf nie RAISEn: core.fn_advisor_hint_due wertet alle Advisor in einem Lauf aus, eine Exception
+--   hier kippt auch die finance-Hinweise. Fehlt der Plan/das Profil -> {alerts:[], digest:{lines}} ohne Crash
 --   (alle Datums-/Cast-Pfade defensiv geguarded). Der Core-Wrapper faengt nur eine fehlende fn ab, nicht ein
 --   RAISE innerhalb.
 -- ============================================================

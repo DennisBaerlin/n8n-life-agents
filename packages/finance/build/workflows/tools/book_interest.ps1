@@ -2,7 +2,7 @@
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 
 # --- tool_book_interest (faellige Zinsgutschrift buchen, berechnet oder angepasst) ---
-# Der Stichtags-Cron (cron_remind_interest) bucht den von der DB berechneten Zins per Approve. Dieses Tool
+# Den berechneten Zins bucht ein Tipp in der Morgen-Nachricht (finance.fn_prompt_answer_interest). Dieses Tool
 # ist der Chat-Pfad: zum Anpassen (oder manuell) nennt der Nutzer das Konto + optional den Ist-Betrag.
 # amount fehlt -> DB-berechnet; gesetzt -> Override (fn_book_interest_occurrence).
 function Build-BookInterest {

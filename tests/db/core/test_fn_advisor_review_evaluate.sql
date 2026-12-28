@@ -23,6 +23,9 @@ $$;
 INSERT INTO core.advisors (domain, plan_context, review_fn, package)
 VALUES ('__test__', 'x', 'finance.fn__test_advisor_review', '__test__');
 
+INSERT INTO core.config (package, category, key, value) VALUES ('core', 'general', 'morning_retry_minutes', '30')
+ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;
+
 DO $$
 DECLARE
   r       jsonb;
@@ -217,13 +220,12 @@ BEGIN
   RAISE NOTICE 'PASS [9] told_keys + erster Lauf';
 END $$;
 
--- Tagesbudget im Waechter
+-- Merker mit Frist
 INSERT INTO core.advisors (domain, plan_context, review_fn, package, own_review_cron)
 VALUES ('__tb2__', 'x', 'finance.fn__test_advisor_review', '__test__', FALSE), ('__tbo__', 'x', 'finance.fn__test_advisor_review', '__test__', TRUE);
 DO $$
 DECLARE
-  r jsonb; o text; d date := core.fn_today();
-  a text := '[{"metric_key":"m1"}]';
+  r jsonb;
 BEGIN
   INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
   VALUES ('family', 'tb fixture', NULL, 'lazy', E'## f',
@@ -231,65 +233,33 @@ BEGIN
             jsonb_build_object('person_id','__tb_o__','first_name','TB','last_name','O','role','owner','birth_date','1980-01-01','telegram_user_id',7911,'as_of','2026-11-01'),
             jsonb_build_object('person_id','__tb_p__','first_name','TB','last_name','P','role','partner','birth_date','1982-01-01','telegram_user_id',7912,'as_of','2026-11-01')))))
   ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
-  o := agent.fn_owner_person_id();
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
+  DELETE FROM core.proactive_budget;
   DELETE FROM core.notification_state WHERE source LIKE 'advisor:__t%';
-  PERFORM set_config('test.alerts', a, true);
-  -- voll -> deferred, keine Merker, Erst-Merker frei
-  PERFORM core.fn_proactive_claim(o, 'x1', 'normal'); PERFORM core.fn_proactive_claim(o, 'x2', 'normal');
+  -- neue Meldung: nur mit Frist reserviert (core.fn_morning_done schreibt sie nach dem Senden fest), kein eigener Tagesplatz
+  PERFORM set_config('test.alerts', '[{"metric_key":"m1"}]', true);
   r := core.fn_advisor_review_evaluate('__test__');
-  IF (r->>'send')::boolean OR (r->>'deferred')::boolean IS NOT TRUE OR jsonb_array_length(r->'alerts') <> 0 OR (r->>'first_run')::boolean THEN RAISE EXCEPTION 'FAIL [B1]: %', r; END IF;
-  IF EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'advisor:__test__' AND state = 'fired') THEN RAISE EXCEPTION 'FAIL [B1 Merker]'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM core.proactive_deferred WHERE person_id = o AND slot = 'advisor_drift') THEN RAISE EXCEPTION 'FAIL [B1 Altern]'; END IF;
-  -- naechster Tag meldet
-  UPDATE core.proactive_budget SET day = day - 1;
+  IF NOT (r->>'send')::boolean OR (r->>'first_run')::boolean IS NOT TRUE OR EXISTS (SELECT 1 FROM core.proactive_budget) THEN RAISE EXCEPTION 'FAIL [B1]: %', r; END IF;
+  IF (SELECT count(*) FROM core.notification_state WHERE source = 'advisor:__test__' AND key IN ('m1', '__first_run__') AND expires_at = now() + interval '30 minutes') <> 2 THEN
+    RAISE EXCEPTION 'FAIL [B1 Frist]'; END IF;
+  IF (core.fn_advisor_review_evaluate('__test__')->>'send')::boolean THEN RAISE EXCEPTION 'FAIL [B2 unterwegs]'; END IF;
+  -- der Lauf starb vor dem Senden: nach der Frist ist die Meldung wieder neu
+  UPDATE core.notification_state SET expires_at = now() - interval '1 minute' WHERE source = 'advisor:__test__';
   r := core.fn_advisor_review_evaluate('__test__');
-  IF NOT (r->>'send')::boolean OR (r->>'first_run')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [B2]: %', r; END IF;
-  IF NOT EXISTS (SELECT 1 FROM core.proactive_budget WHERE person_id = o AND day = d AND slot = 'advisor_drift' AND class = 'normal') THEN RAISE EXCEPTION 'FAIL [B2 Slot]'; END IF;
-  -- nichts neu (told) -> kein neuer Slot
-  DELETE FROM core.proactive_budget;
-  r := core.fn_advisor_review_evaluate('__test__');
-  IF (r->>'send')::boolean OR EXISTS (SELECT 1 FROM core.proactive_budget) THEN RAISE EXCEPTION 'FAIL [B3]: %', r; END IF;
-  -- kein Alarm -> kein Slot
-  PERFORM set_config('test.alerts', '[]', true);
-  r := core.fn_advisor_review_evaluate('__test__');
-  IF EXISTS (SELECT 1 FROM core.proactive_budget) THEN RAISE EXCEPTION 'FAIL [B4]'; END IF;
-  -- deferred reconciled: gesetzter Merker bleibt, wenn der Alert noch da ist und daneben ein neuer wartet
-  PERFORM set_config('test.alerts', a, true);
-  r := core.fn_advisor_review_evaluate('__test__');
-  DELETE FROM core.proactive_budget;
-  PERFORM core.fn_proactive_claim(o, 'x1', 'normal'); PERFORM core.fn_proactive_claim(o, 'x2', 'normal');
-  PERFORM set_config('test.alerts', '[{"metric_key":"m1"},{"metric_key":"m2"}]', true);
-  r := core.fn_advisor_review_evaluate('__test__');
-  IF (r->>'deferred')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [B5]: %', r; END IF;
-  IF NOT core.fn_notify_told('advisor:__test__', 'm1') THEN RAISE EXCEPTION 'FAIL [B5 Reconcile raeumte m1]'; END IF;
-  -- Told-Key: gesagte Lage belegt keinen Slot
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred; DELETE FROM core.notification_state WHERE source LIKE 'advisor:__t%';
+  IF NOT (r->>'send')::boolean OR (r->>'first_run')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [B3 nach der Frist]: %', r; END IF;
+  -- anderswo schon gesagt: sofort fest, sonst kaeme sie nach der Frist doch
+  DELETE FROM core.notification_state WHERE source LIKE 'advisor:__t%';
   PERFORM core.fn_should_notify('__ext__', 'k');
   PERFORM set_config('test.alerts', '[{"metric_key":"m3","told_keys":[{"source":"__ext__","key":"k"}]}]', true);
   r := core.fn_advisor_review_evaluate('__test__');
-  IF (r->>'send')::boolean OR EXISTS (SELECT 1 FROM core.proactive_budget) THEN RAISE EXCEPTION 'FAIL [B6]: %', r; END IF;
-  -- zwei Domains teilen advisor_drift; eigener Cron priority
-  DELETE FROM core.proactive_budget; DELETE FROM core.notification_state WHERE source LIKE 'advisor:__t%';
-  PERFORM set_config('test.alerts', a, true);
-  PERFORM core.fn_advisor_review_evaluate('__test__'); PERFORM core.fn_advisor_review_evaluate('__tb2__');
-  IF (SELECT count(*) FROM core.proactive_budget) <> 1 THEN RAISE EXCEPTION 'FAIL [B7 geteilt]'; END IF;
-  PERFORM core.fn_proactive_claim(o, 'x9', 'normal');
-  r := core.fn_advisor_review_evaluate('__tbo__');
-  IF NOT (r->>'send')::boolean OR NOT EXISTS (SELECT 1 FROM core.proactive_budget WHERE slot = 'advisor:__tbo__' AND class = 'priority') THEN RAISE EXCEPTION 'FAIL [B8 priority]: %', r; END IF;
-  -- Lauf mit Partner-pid belegt den Slot des Owners
-  DELETE FROM core.proactive_budget;
-  r := core.fn_advisor_review_evaluate('__test__', '__tb_p__');
-  IF NOT EXISTS (SELECT 1 FROM core.proactive_budget WHERE person_id = o) OR EXISTS (SELECT 1 FROM core.proactive_budget WHERE person_id <> o) THEN
-    RAISE EXCEPTION 'FAIL [B9 Owner-Slot]'; END IF;
-  RAISE NOTICE 'PASS test_fn_advisor_review_evaluate Budget';
+  IF (r->>'send')::boolean OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'advisor:__test__' AND key = 'm3' AND state = 'fired' AND expires_at IS NULL) THEN
+    RAISE EXCEPTION 'FAIL [B4 gesagt]: %', r; END IF;
+  RAISE NOTICE 'PASS test_fn_advisor_review_evaluate Frist';
 END $$;
 
 -- Bewusst so entschieden (agent.advisor_accepted_alerts): weglassen nur bei acceptable + passender Stufe, Pflege der Liste
 DO $$
 DECLARE r jsonb;
 BEGIN
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
   DELETE FROM core.notification_state WHERE source LIKE 'advisor:__t%';
   INSERT INTO agent.advisor_accepted_alerts (domain, package, person_id, metric_key, latch_keys, note) VALUES
     ('__test__', 'core', NULL, 'acc', NULL, 'weil so'),
@@ -301,12 +271,10 @@ BEGIN
     ('__tb2__', 'core', NULL, 'acc2', NULL, 'andere Domain');
   UPDATE agent.advisor_accepted_alerts SET last_seen_at = now() - interval '3 days' WHERE metric_key = 'luecke';
   UPDATE agent.advisor_accepted_alerts SET last_seen_at = now() - interval '8 days' WHERE metric_key IN ('lange_weg', 'acc');
-  -- volles Budget: weggelassene belegen keinen Slot (alles angenommen -> kein deferred)
-  PERFORM core.fn_proactive_claim(agent.fn_owner_person_id(), 'x1', 'normal'); PERFORM core.fn_proactive_claim(agent.fn_owner_person_id(), 'x2', 'normal');
   PERFORM set_config('test.alerts', '[{"metric_key":"acc","acceptable":true},{"metric_key":"stufe","acceptable":true,"latch_keys":["b1"]}]', true);
   r := core.fn_advisor_review_evaluate('__test__');
-  IF (r->>'send')::boolean OR (r->>'deferred')::boolean IS TRUE OR EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'advisor:__test__' AND key IN ('acc', 'stufe#b1')) THEN
-    RAISE EXCEPTION 'FAIL [A1 angenommen: kein Merker, kein Budget] %', r; END IF;
+  IF (r->>'send')::boolean OR EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'advisor:__test__' AND key IN ('acc', 'stufe#b1')) THEN
+    RAISE EXCEPTION 'FAIL [A1 angenommen: kein Merker] %', r; END IF;
   -- passender Eintrag frischt auf (acc war 8 Tage alt und bleibt)
   IF NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE domain = '__test__' AND metric_key = 'acc' AND last_seen_at > now() - interval '1 minute') THEN
     RAISE EXCEPTION 'FAIL [A2 last_seen_at aufgefrischt]'; END IF;
@@ -316,7 +284,6 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'fremd')
      OR NOT EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'acc2') THEN
     RAISE EXCEPTION 'FAIL [A3 7-Tage-Frist / Scope]'; END IF;
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
   -- neue Stufe meldet; nicht mehr abwaehlbar meldet und raeumt den Eintrag; andere Person wirkt nicht
   PERFORM set_config('test.alerts', '[{"metric_key":"acc","acceptable":true},{"metric_key":"stufe","acceptable":true,"latch_keys":["b2"]},'
     || '{"metric_key":"nicht_mehr"},{"metric_key":"fremd","acceptable":true}]', true);
@@ -325,14 +292,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL [A4 neue Stufe / nicht abwaehlbar / andere Person melden] %', r; END IF;
   IF EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'nicht_mehr') THEN
     RAISE EXCEPTION 'FAIL [A5 nicht mehr abwaehlbar -> Eintrag weg]'; END IF;
-  -- deferred-Zweig pflegt die Liste auch
+  -- jeder Lauf pflegt die Liste
   UPDATE agent.advisor_accepted_alerts SET last_seen_at = now() - interval '8 days' WHERE metric_key = 'luecke';
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
-  PERFORM core.fn_proactive_claim(agent.fn_owner_person_id(), 'x1', 'normal'); PERFORM core.fn_proactive_claim(agent.fn_owner_person_id(), 'x2', 'normal');
   PERFORM set_config('test.alerts', '[{"metric_key":"neu_x"}]', true);
   r := core.fn_advisor_review_evaluate('__test__');
-  IF (r->>'deferred')::boolean IS NOT TRUE OR EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'luecke') THEN
-    RAISE EXCEPTION 'FAIL [A6 deferred raeumt auf] %', r; END IF;
+  IF EXISTS (SELECT 1 FROM agent.advisor_accepted_alerts WHERE metric_key = 'luecke') THEN
+    RAISE EXCEPTION 'FAIL [A6 raeumt auf] %', r; END IF;
   RAISE NOTICE 'PASS test_fn_advisor_review_evaluate bewusst so';
 END $$;
 

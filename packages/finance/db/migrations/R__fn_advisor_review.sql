@@ -886,7 +886,7 @@ BEGIN
 
     -- Pflicht-Advisory: null_price = gehaltene Position ohne gueltigen Kurs (missing oder stale je Position) aus
     -- finance.fn_holding_price_status (eine Regel mit Depot-Uebersicht + Kurs-Luecken-Erinnerung).
-    -- Bewusst kein latch_keys-Eintrag: gemeldet wird die Luecke von agent.finance.cron_remind_missing_prices (auch ohne
+    -- Bewusst kein latch_keys-Eintrag: gemeldet wird die Luecke von finance.fn_price_gap_morning (auch ohne
     -- Finanzplan); hier steht sie nur im Digest (sonst Doppel-Meldung).
     SELECT count(*)::int,
            COALESCE(jsonb_agg(jsonb_build_object('holding_id', s.holding_id, 'symbol', s.symbol, 'name', s.name,
@@ -997,7 +997,7 @@ BEGIN
 
     -- Datenqualitaet: ein gelatchter Sammel-Alert (stabiler key) wenn Tag-/Waehrungs-Luecken bestehen; der
     -- Digest listet sie zusaetzlich unbedingt (nicht-unterdrueckbar im Quartals-Review). Kurs-Luecken stehen nur im Digest:
-    -- sie meldet agent.finance.cron_remind_missing_prices (sonst Doppel-Meldung).
+    -- sie meldet finance.fn_price_gap_morning (sonst Doppel-Meldung).
     IF v_null_price_cnt > 0 THEN
         v_dq_price := jsonb_build_array(
             core.fn_ui_tpl('finance.advisor.dq_null_price',

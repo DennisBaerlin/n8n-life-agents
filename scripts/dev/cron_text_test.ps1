@@ -12,6 +12,7 @@
 #   * taps           — Bestaetigungs-Fragen: Tipp simulieren (Invoke-HitlResume), Folge-Frage/Ergebnis-Zeile pruefen.
 #   * expect_sql     — nach dem Lauf: [{sql, expect}], die erste Ergebniszeile muss genau expect sein (z. B. was gemerkt wurde).
 #   * tg_fail        — Bot-API-Methode, die waehrend des Falls scheitert (Mock-Schalter /__fail); der Versuch steht trotzdem im Log.
+#   * expect_no_send — true: der Lauf schickt dem Empfaenger nichts (er legt nur etwas fuer die Morgen-Nachricht an).
 #   * expect_error   — true: die Execution des Crons muss als Fehler enden (Owner-Alarm); ohne den Schalter ist ein Fehler rot.
 #   * tg_fail_code   — HTTP-Status dieses Scheiterns (Standard 400 = sicher abgelehnt, kein zweiter Versuch; 5xx/504 = zweiter Versuch, dann Ersatz).
 #   * pause_timers   — true: waehrend des Falls ruhen die Zeitgeber (Verbund: die Tick-Schleife), die sonst seed_sql ueberschreiben.
@@ -278,8 +279,9 @@ try {
                 elseif ($ex[0].status -in @('error', 'crashed')) { $errs += "Execution $($ex[0].id) endete mit $($ex[0].status)" }
             }
 
-            $sends = @(Wait-Sends $chat)
-            if ($sends.Count -eq 0) { $errs += "kein Send an $($c.recipient) ($chat)" }
+            $sends = @(Wait-Sends $chat -TimeoutSec $(if ($c.expect_no_send) { 4 } else { 30 }))
+            if ($c.expect_no_send) { if ($sends.Count) { $errs += "unerwarteter Send an $($c.recipient): $(Get-RequestText $sends[0])" } }
+            elseif ($sends.Count -eq 0) { $errs += "kein Send an $($c.recipient) ($chat)" }
             $errs += @(Test-Sends $sends @($c.expect_keys) @($c.expect_buttons) $recLang)
             if ($null -ne $c.expect_photos) {
                 $ph = @($sends | Where-Object { $_.method -eq 'sendPhoto' })

@@ -146,7 +146,7 @@ function report(m: Manifest, seen: ReadonlySet<string>): string[] {
 
 // Zeitpläne, die kein Fall startet, sondern ein Test gegen die Knoten des gebauten Ablaufs rechnet.
 const CRON_TESTS: CronTest[] = [
-  { cron: 'career.score_jobs', file: 'career_jobs.test.ts', title: 'Zwei Personen: Anfrage, gespeicherte Zeilen und Karten wie im gebauten Ablauf, jede in ihrer Sprache; der zweite Lauf schickt nichts' },
+  { cron: 'career.score_jobs', file: 'career_jobs.test.ts', title: 'Zwei Personen: Anfrage, gespeicherte und vorgemerkte Stellen wie im gebauten Ablauf, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht' },
   { cron: 'career.refresh_market_signals', file: 'career_jobs.test.ts', title: 'Markt-Zahlen: Such-Paare, Adressen und Zahlen wie im gebauten Ablauf; ein Ausfall kostet nur sein Paar' },
 ];
 

@@ -35,14 +35,14 @@ Monitor: [Bestätigungs-Knopf] Trigger "Ölpreis unter 60" ist aktiv — ich mel
 
 Der Guide beantwortet dir Fragen wie „was kannst du eigentlich alles?" — der Befehl `/help` zeigt dir jederzeit die vollständige Übersicht aller Funktionen (Befehlsliste unter [Befehle](befehle.html)). Außerdem führt er dich beim Einrichten (Onboarding) durch die Angaben zu deinem Haushalt (wer gehört dazu). Die eigentlichen Finanzdaten (Konten, Investments, Verträge) erfasst danach der Buchhalter selbst, sobald du ihm davon erzählst.
 
-Zusätzlich bietet der Guide eine **freiwillige Lern-Funktion** an (standardmäßig ausgeschaltet, du schaltest sie per Knopf ein): Ein täglicher Hintergrund-Lauf sichtet eure jüngsten Gespräche und schlägt dir dauerhaft merkenswerte Fakten oder Notizen vor. Geschrieben wird dabei **nichts automatisch** — jeder Vorschlag kommt einzeln als Karte mit Speichern/Verwerfen-Knopf, und nur was du bestätigst, landet im Gedächtnis des Systems.
+Zusätzlich bietet der Guide eine **freiwillige Lern-Funktion** an (standardmäßig ausgeschaltet, du schaltest sie per Knopf ein): Ein täglicher Hintergrund-Lauf sichtet eure jüngsten Gespräche und schlägt dir dauerhaft merkenswerte Fakten oder Notizen vor. Geschrieben wird dabei **nichts automatisch** — die Vorschläge kommen als Liste mit der [Nachricht am Morgen](chatten-bestaetigen.html), du entscheidest über jede Nummer einzeln, und nur was du bestätigst, landet im Gedächtnis des Systems.
 
 ```
 Du:      /help
 Guide:   [Übersicht aller Funktionen: Buchhaltung, Beratung, Erinnerungen,
           Karriere-Coaching, Befehle …]
 
-Guide:   Vorschlag aus dem Lern-Loop: "Max arbeitet seit Juni in Teilzeit
-          (3 Tage/Woche)." Übernehmen?
-          [Speichern]  [Verwerfen]
+Guide:   🧠 Soll ich mir das aus unseren Gesprächen merken?
+          1. Max arbeitet seit Juni in Teilzeit (3 Tage/Woche).
+          [Nr. 1 merken]  [Nr. 1 nicht merken]
 ```

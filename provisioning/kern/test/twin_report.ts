@@ -74,7 +74,7 @@ function report(argv: string[]): { code: 0 | 1 | 2; lines: string[] } {
   let traces: [Trace, Trace];
   try { traces = [load(dir, name, left), load(dir, name, right)]; } catch (err) { return { code: 2, lines: [verdict(false, (err as Error).message)] }; }
 
-  const { differences } = compareTraces(...traces, args.values.calibration ? ALLOWED.filter((r) => /\/(execution_id|resume_url)$/.test(r.at)) : ALLOWED);
+  const { differences } = compareTraces(...traces, args.values.calibration ? ALLOWED.filter((r) => /\/(execution_id|resume_url)$|ingress_buffer/.test(r.at)) : ALLOWED);
   const found = places(differences);
   const silent = args.values['needs-model'] ? [left, right].filter((_, i) => !traces[i]!.model.length) : [];
   const missed = (wanted ?? []).filter((w) => {

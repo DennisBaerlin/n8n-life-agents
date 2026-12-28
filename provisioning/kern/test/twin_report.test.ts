@@ -36,7 +36,7 @@ test('Gleich ist grün, jeder Unterschied rot; Unbrauchbares ist nie „gleich�
     ['andere Karte und Zeile', 'k', company, [], 1, /^ROT cc06 \(a gegen k\): 2 Unterschiede an 2 Orten$/],
     ['Karte nach dem Tipp mit Schutzzeichen von n8n', 'k', (r, l) => { for (const [t, text] of [[l, 'a\\_b'], [r, 'a_b']]) t.telegram.push({ method: 'editMessageText', body: { text, parse_mode: 'HTML' } }); }, [], 0, /^GRÜN/],
     ['Prüfsumme des Bilds', 'k', (r, l) => { l.telegram[1].doc_sha = 'aa'; r.telegram[1].doc_sha = 'bb'; }, [], 1, /^ROT .* 1 Unterschied an 1 Ort$/],
-    ['Eich-Lauf: Lauf-Kennung und Weck-Adresse', 'b', (r) => { r.tables['agent.hitl_cards'][0] = { execution_id: '4712', resume_url: 'http://anders' }; }, ['--calibration'], 0, /^GRÜN/],
+    ['Eich-Lauf: Lauf-Kennung, Weck-Adresse und Eingangs-Nummer', 'b', (r, l) => { r.tables['agent.hitl_cards'][0] = { execution_id: '4712', resume_url: 'http://anders' }; for (const [x, n] of [[l, 1], [r, 2]]) x.tables['agent.ingress_buffer'] = [{ update_id: n }]; }, ['--calibration'], 0, /^GRÜN/],
     ['Eich-Lauf kennt keine anderen Ausnahmen', 'b', (r) => { r.tables['agent.runs'] = [{ state: 'done' }]; }, ['--calibration'], 1, /^ROT/],
     ['dieselbe Ausnahme ohne Eich-Lauf', 'b', (r) => { r.tables['agent.runs'] = [{ state: 'done' }]; }, [], 0, /^GRÜN/],
 

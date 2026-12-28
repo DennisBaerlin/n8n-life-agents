@@ -39,6 +39,7 @@ export const ALLOWED: readonly Allowed[] = [
   { at: 'tables/agent.hitl_cards/*/execution_id', reason: 'Kennung des Laufs: n8n zählt, der Kern trägt kern-<Lauf> ein' },
   { at: 'tables/agent.hitl_pending/*/execution_id', reason: 'wie agent.hitl_cards' },
   { at: 'tables/agent.hitl_cards/*/resume_url', reason: 'Weck-Adresse: Wait-Knoten von n8n oder Dienst des Kerns' },
+  ...(['update_id', 'exec_id', 'claimed_by'] as const).map((key): Allowed => ({ at: `tables/agent.ingress_buffer/*/${key}`, reason: 'Nummer der Nachricht oder des Tipps, je Durchgang neu; den Eingang führt auf beiden Seiten n8n' })),
   { at: 'tables/agent.runs', reason: 'Zustand der Läufe, den nur der Kern führt' },
   { at: 'tables/agent.run_steps', reason: 'Protokoll der Läufe, das nur der Kern führt' },
   { at: 'tables/core.llm_usage/*', added: true, reason: 'Der Kern schreibt den Verbrauch sofort, n8n holt ihn nachts beim Gateway ab' },

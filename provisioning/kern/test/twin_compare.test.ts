@@ -157,6 +157,8 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['Zeitpunkt fehlt', (r) => { edit(r, 'tables/agent.hitl_cards/0/decided_at', () => null); }, ['tables/agent.hitl_cards/0/decided_at']],
 
   ['Kennung des Laufs', (r) => { for (const t of ['hitl_cards', 'hitl_pending']) edit(r, `tables/agent.${t}/0/execution_id`, () => '4711'); }, []],
+  ['Nummer eines Tipps im Eingang', (r, l) => { for (const [t, n] of [[l, 1], [r, 2]] as const) t.tables['agent.ingress_buffer'] = [{ update_id: n, exec_id: String(n), claimed_by: n, chat_id: 900501, kind: 'solo' }]; }, []],
+  ['Tipp im Eingang aus anderem Chat', (r, l) => { for (const [t, n] of [[l, 1], [r, 2]] as const) t.tables['agent.ingress_buffer'] = [{ update_id: n, chat_id: n }]; }, ['tables/agent.ingress_buffer/0/chat_id']],
   ['Kennung des Laufs an anderer Stelle', (r) => { edit(r, 'tables/agent.hitl_cards/0/caption', () => '4711'); }, ['tables/agent.hitl_cards/0/caption']],
   ['Zustand der Läufe', (r) => { edit(r, 'tables/agent.runs', () => []); edit(r, 'tables/agent.run_steps', () => []); }, []],
   ['Kennzeile', (r, l) => { system(l, 'Regeln'); system(r, '<<la-wf:agent.demo_agent>>\nRegeln'); }, ['model/0/system/0/text']],

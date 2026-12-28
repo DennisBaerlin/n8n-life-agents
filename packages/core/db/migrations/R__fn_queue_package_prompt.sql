@@ -19,7 +19,8 @@
 --   payload (Objekt), in_run? (true = Tool im laufenden Lauf dieses Chats: der Denk-Schalter ist kein busy, jede offene Frage schon), resume? (true = nichts anlegen:
 --   die prompt_id einer Meldung dieser Art, deren Senden Telegram nie bestaetigt hat (core.fn_chat_prompt_lost); sonst reason none),
 --   drop_lost? (true = nichts anlegen: solche nie bestaetigten Meldungen dieser Art abloesen; fuer Meldungen, deren Inhalt altert.
---   Rueckgabe reason none samt dropped = ihre payloads)}.
+--   Rueckgabe reason none samt dropped = ihre payloads), prepared? (true = die Frage nur bereitlegen, zurueckgetreten und auch neben anderen
+--   offenen Fragen: sie geht erst nach einem Tipp oder als einzige Sache der Morgen-Nachricht hinaus, core.fn_chat_prompt_recall_id)}.
 --   Rueckgabe {ok:true, prompt_id} | {ok:false, reason}. Hinaus geht die Zeile mit core.fn_next_chat_prompt {notice:true}.
 --   VOLATILE, SECURITY DEFINER, search_path gepinnt; Grant an jede <pkg>_rw in core.fn_provision_package_roles.
 --   Familie: core.fn_chat_prompt_items(p_chat, p_kind) (READ, DEFINER) — die payload.items aller wartenden oder offenen Fragen
@@ -44,6 +45,7 @@ DECLARE
     v_in_run boolean := COALESCE((p->>'in_run')::boolean, false);
     v_resume boolean := COALESCE((p->>'resume')::boolean, false);
     v_drop     boolean := COALESCE((p->>'drop_lost')::boolean, false);
+    v_prep   boolean := COALESCE((p->>'prepared')::boolean, false);
     v_dropped jsonb;
 BEGIN
     SELECT k.package INTO v_pkg FROM core.prompt_kinds k WHERE k.kind = v_kind;
@@ -96,7 +98,7 @@ BEGIN
     END IF;
     -- in_run: ein Tool im laufenden Lauf dieses Chats (der Orchestrator sendet die Frage am Laufende per send_next); der eigene
     -- Denk-Schalter zaehlt dann nicht, dafuer jede offene Frage (die neue Zeile kaeme sonst erst nach deren Antwort).
-    IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat
+    IF NOT v_prep AND (EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat
                 AND c.id IS DISTINCT FROM v_id AND NOT c.payload ? 'parked_at'
                 AND (c.status = 'queued' OR (c.status = 'open'
                      AND (v_in_run OR COALESCE(c.sent_at, c.created_at) > core.fn_advisor_hot_since()))))
@@ -105,7 +107,7 @@ BEGIN
        OR EXISTS (SELECT 1 FROM agent.advisor_plans ap
                    WHERE ap.status = 'draft' AND ap.updated_at > core.fn_advisor_hot_since()
                      AND (ap.person_id = v_pid
-                          OR (ap.person_id IS NULL AND core.fn_chat_person(v_chat)->>'role' = 'owner'))) THEN
+                          OR (ap.person_id IS NULL AND core.fn_chat_person(v_chat)->>'role' = 'owner')))) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'busy');
     END IF;
     IF v_resume THEN
@@ -115,7 +117,8 @@ BEGIN
      WHERE c.chat_id = v_chat AND c.kind = v_kind AND c.status = 'queued' AND c.payload ? 'parked_at'
        AND (v_in_run OR c.payload->>'subject' = p->'payload'->>'subject');
     INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, card, options, payload)
-    VALUES (v_chat, v_pid, v_agent, v_kind, COALESCE(p->'card', '{}'::jsonb), p->'options', COALESCE(p->'payload', '{}'::jsonb))
+    VALUES (v_chat, v_pid, v_agent, v_kind, COALESCE(p->'card', '{}'::jsonb), p->'options', COALESCE(p->'payload', '{}'::jsonb)
+            || CASE WHEN v_prep THEN jsonb_build_object('prepared', true, 'parked_at', clock_timestamp()) ELSE '{}'::jsonb END)
     RETURNING id INTO v_id;
     RETURN jsonb_build_object('ok', true, 'prompt_id', v_id);
 END;

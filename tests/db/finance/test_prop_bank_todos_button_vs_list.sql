@@ -31,6 +31,8 @@ CREATE FUNCTION pg_temp.listed(p_chat text) RETURNS int[] LANGUAGE sql AS $f$
     FROM jsonb_array_elements(finance.fn_bank_todo_groups(p_chat)) g, jsonb_array_elements(g->'items') i;
 $f$;
 
+\ir ../../util/util_bank_todo_morning.sql
+
 DO $$
 DECLARE
   v_o int; v_o2 int; v_onb int; v_p int; v_t int; v_chat text; g jsonb; v_all int[]; v_mine int[]; v_grp int[]; v_res jsonb; r jsonb;
@@ -62,8 +64,7 @@ BEGIN
            OR pg_temp.listed(v_chat) IS DISTINCT FROM (SELECT COALESCE(array_agg(x ORDER BY x), '{}') FROM unnest(v_mine) x WHERE x <> ALL (v_grp)) THEN
           RAISE EXCEPTION 'FAIL K1 chat % Gruppe %: % Liste % vorher %', v_chat, v_grp, v_res, pg_temp.listed('7831'), v_all; END IF;
         -- K2
-        DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
-        r := finance.fn_bank_todo_claim();
+        r := pg_temp.morning();
         IF EXISTS (SELECT 1 FROM jsonb_array_elements(r) m, jsonb_array_elements(m->'groups') mg, jsonb_array_elements(mg->'items') i
                     WHERE (i->>'id')::int = ANY (v_grp)) THEN
           RAISE EXCEPTION 'FAIL K2 Gruppe %: erledigter Punkt in der Nachricht %', v_grp, r; END IF;

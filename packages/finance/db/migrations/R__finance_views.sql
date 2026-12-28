@@ -45,7 +45,7 @@ DROP VIEW IF EXISTS finance.recurring_cashflow_classified CASCADE;
 DROP VIEW IF EXISTS finance.loan_overview CASCADE;
 DROP VIEW IF EXISTS finance.upcoming_recurring_payments CASCADE;
 DROP VIEW IF EXISTS finance.active_recurring_payments CASCADE;
--- Entfallene View balance_drift_check (die Policy lebt im cron_reconcile_accounts).
+-- Entfallene View balance_drift_check (die Policy lebt in finance.fn_statements_due).
 -- Drop bleibt, damit bestehende DBs die Alt-View verlieren (idempotent).
 DROP VIEW IF EXISTS finance.balance_drift_check CASCADE;
 

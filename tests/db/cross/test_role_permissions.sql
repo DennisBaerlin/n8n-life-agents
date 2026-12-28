@@ -1337,7 +1337,7 @@ BEGIN
     SET LOCAL ROLE finance_ro;
     PERFORM hit_count FROM core.fn_resolve_person('__rp_irgendwer__');
     -- Renteninformation: Berater-Fenster + Erinnerungs-Faelligkeit laufen unter finance_ro
-    -- (Advisor-postgres_select, cron_remind_pension_statement) -- ohne agent.*-Zugriff (Inflation kommt als Argument).
+    -- (Advisor-postgres_select, Knopf „Als Text zeigen“) -- ohne agent.*-Zugriff (Inflation kommt als Argument).
     PERFORM finance.fn_pension_outlook('{"inflation_pct":2}'::jsonb);
     PERFORM finance.fn_pension_statements_due();
     RESET ROLE;
@@ -1345,7 +1345,7 @@ BEGIN
     RESET ROLE;
     RAISE EXCEPTION 'FAIL [finance_ro -> core.fn_resolve_person]: Fenster bricht unter finance_ro -- %', SQLERRM;
   END;
-  -- Inhalt der Bild-Erinnerungen (cron_reconcile_accounts, cron_remind_pension_statement) unter finance_ro, samt Text-Verweisen
+  -- Inhalt der Bild-Erinnerungen (Auszüge, Renten; Knopf „Als Text zeigen“) unter finance_ro, samt Text-Verweisen
   -- und Datum (core.fn_ui_tpl, core.fn_ui_date)
   BEGIN
     SET LOCAL ROLE finance_ro;
@@ -1969,9 +1969,10 @@ BEGIN
     FOREACH v_fn IN ARRAY ARRAY['core.fn_app_screen(text)', 'core.fn_app_verify_init_data(text, timestamptz)',
                                 'core.fn_app_refusal(text, text)', 'core.fn_app_nav(text)',
                                 'core.fn_app_sees_household(text)', 'core.fn_app_action(text, text, text)',
-                                'core.fn_app_can_act(text, text)', 'core.fn_open_items(text, text)',
+                                'core.fn_app_can_act(text, text)', 'core.fn_open_items(text, text, text[])',
                                 'core.fn_open_items_message(text, int, text)', 'core.fn_handle_open_cb(jsonb)',
-                                'core.fn_chat_prompt_recall_id(bigint)'] LOOP
+                                'core.fn_chat_prompt_recall_id(bigint)',
+                                'core.fn_morning_claim(jsonb)', 'core.fn_morning_done(jsonb)'] LOOP
       IF has_function_privilege(v_role, v_fn, 'EXECUTE') THEN
         RAISE EXCEPTION 'FAIL [Mini-App: % darf % ausfuehren]', v_role, v_fn;
       END IF;
@@ -2069,7 +2070,6 @@ BEGIN
   END;
   BEGIN
     SET LOCAL ROLE finance_rw;
-    PERFORM finance.fn_bank_end_claim();
     PERFORM core.fn_reminder_allowed('remind_bank_end', NULL);
     PERFORM core.fn_notify_forget_before('__rp_test__', now());
     RESET ROLE;
@@ -2080,7 +2080,7 @@ BEGIN
     RESET ROLE;
     RAISE EXCEPTION 'FAIL [Bank-Ende-Rollenpfad]: %', SQLERRM;
   END;
-  RAISE NOTICE 'PASS [finance_rw -> fn_bank_end_claim/fn_reminder_allowed/fn_notify_forget_before, finance_ro -> fn_bank_end_due]';
+  RAISE NOTICE 'PASS [finance_rw -> fn_reminder_allowed/fn_notify_forget_before, finance_ro -> fn_bank_end_due]';
   RAISE NOTICE 'PASS [finance_rw -> fn_price_gaps/fn_price_gap_claim/fn_apply_price_symbol, finance_ro -> fn_holding_price_status/fn_fx_rate_map/price_status]';
 END $$;
 
@@ -2168,7 +2168,7 @@ BEGIN
   RAISE NOTICE 'PASS [finance_ro/_rw -> Handoff-Fenster]';
 END $$;
 
--- Bank-Zettel laeuft unter finance_rw: Recorder in den Write-Tools, Claim im Cron.
+-- Bank-Zettel laeuft unter finance_rw: Recorder in den Write-Tools, Claim am Ende des Eintragens.
 DO $$
 DECLARE v_a int; v_b int; v_rp int;
 BEGIN
@@ -2302,7 +2302,7 @@ EXCEPTION WHEN OTHERS THEN
 END $$;
 
 
--- Preis gestiegen laeuft unter finance_rw: Auswahl (fn_price_up_due) mit Budget-Vorab-Pruefung und Anlege-Fenster der
+-- Eine Paket-Meldung laeuft unter finance_rw: Budget-Vorab-Pruefung und Anlege-Fenster der
 -- offenen Frage (core.fn_queue_package_prompt); fremde Prompt-Art wird abgewiesen, agent.chat_prompts bleibt gesperrt.
 DO $$
 DECLARE v_res jsonb; v_acc int; v_rp int; v_stmt int; t date := CURRENT_DATE;
@@ -2320,22 +2320,10 @@ BEGIN
       COALESCE(agent.core_contexts.metadata->'facts'->'persons', '[]'::jsonb) || (excluded.metadata->'facts'->'persons'));
   INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__rp_pu_o__', 'Olli Muster', 'partner') ON CONFLICT (person_id) DO NOTHING;
   DELETE FROM agent.chat_prompts WHERE chat_id = '7801';
-  v_acc := (finance.fn_create_account(jsonb_build_object('name', '__rp_pu_giro__', 'account_type', 'cash', 'currency', 'EUR',
-              'owner_person_id', '__rp_pu_o__', 'opening_balance', '500', 'opening_balance_date', to_char(t - 200, 'YYYY-MM-DD')))->>'account_id')::int;
-  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
-                                       line_count, matched_count, unmatched_out, unmatched_in)
-  VALUES (v_acc, t - 40, t - 5, 0, 0, 'EUR', 0, 0, 0, 0) RETURNING id INTO v_stmt;
-  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from)
-    VALUES ('__rp_pu_abo__', v_acc, -29.90, 'month', t - 150, t - 150) RETURNING id INTO v_rp;
-  PERFORM finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', t - 60));
-  PERFORM finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', t - 30, 'amount', 34.90));
-  UPDATE finance.transactions SET bank_statement_id = v_stmt WHERE recurring_payment_id = v_rp;
   DELETE FROM core.proactive_budget;
   SET LOCAL ROLE finance_rw;
-  v_res := finance.fn_price_up_due(jsonb_build_object('footer_key', 'core.reminders.card_footer'));
-  IF (v_res->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'items') i WHERE i->>'chat_id' = '7801')
-     OR NOT EXISTS (SELECT 1 FROM finance.price_up_notices WHERE root_id = v_rp AND amount_cents = 3490) THEN
-    RAISE EXCEPTION 'fn_price_up_due: %', v_res; END IF;
+  v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', 'price_up', 'chat_id', '7801', 'agent', 'agent.finance', 'options', '[]'::jsonb));
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'eigene Art abgewiesen: %', v_res; END IF;
   PERFORM core.fn_proactive_has_room(NULL, 'price_up');
   v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', 'choice', 'chat_id', '1', 'agent', 'agent.finance', 'options', '[]'::jsonb));
   IF v_res->>'reason' <> 'foreign_kind' THEN RAISE EXCEPTION 'fremde Art nicht abgewiesen: %', v_res; END IF;

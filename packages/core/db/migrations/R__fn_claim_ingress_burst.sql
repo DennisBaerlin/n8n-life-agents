@@ -14,7 +14,7 @@
 --       5 s; final = letzte Runde der Graph-Schleife -> nie mehr wait). Sonst alle Texte + alle Dateien beanspruchen
 --       und in message_id-Reihenfolge zu einem Update zusammenfuehren (Regel: agent.fn_merge_ingress_updates).
 --       update nur, wenn > 1 Zeile.
---   Beanspruchte Zeilen: claimed_by = eigene update_id, payload = NULL (Privatsphaere). Raeumt Zeilen > 2 min weg.
+--   Beanspruchte Zeilen: claimed_by = eigene update_id, payload = NULL (Privatsphaere). Raeumt auf wie agent.fn_record_ingress_message.
 --   Nebenlaeufigkeit: nach exec_id-/update_id-Pruefung und Nachschlagen der chat_id ein eigenes PERFORM
 --   pg_advisory_xact_lock(<Namensraum>, <chat>), danach wird die Zeile neu gelesen
 --   (VOLATILE-fn -> jede folgende Anweisung sieht unter READ COMMITTED einen frischen Schnappschuss nach dem
@@ -69,7 +69,7 @@ BEGIN
         RETURN jsonb_build_object('ok', true, 'action', 'drop', 'reason', 'claimed', 'claimed_by', v_row.claimed_by);
     END IF;
 
-    DELETE FROM agent.ingress_buffer WHERE registered_at < clock_timestamp() - interval '2 minutes';
+    DELETE FROM agent.ingress_buffer WHERE registered_at < clock_timestamp() - CASE WHEN claimed_by IS NULL THEN interval '2 minutes' ELSE interval '1 hour' END;
 
     -- Buendel (eigene Zeile immer dabei, auch wenn sie ausserhalb des Fensters laege)
     SELECT array_agg(b.update_id), max(b.registered_at) INTO v_burst, v_young

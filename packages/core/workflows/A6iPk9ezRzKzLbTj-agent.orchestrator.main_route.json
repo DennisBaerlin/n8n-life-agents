@@ -150,38 +150,6 @@
     },
     {
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "07644716-3d1d-524e-9cc5-dd72da50ecda",
-              "leftValue": "={{ $json.message !== undefined && $json.message !== null }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        -2740,
-        48
-      ],
-      "id": "9900a1ff-964b-545e-b89d-f2c143586948",
-      "name": "Message update?"
-    },
-    {
-      "parameters": {
         "operation": "executeQuery",
         "query": "SELECT agent.fn_record_ingress_message($1::jsonb) AS r;",
         "options": {
@@ -2584,7 +2552,7 @@
           "conditions": [
             {
               "id": "1361c768-96c5-5a00-ab82-95de687a9def",
-              "leftValue": "={{ ((($('Dispatch callback').item.json.result || {})).ok === true && (($('Dispatch callback').item.json.result || {})).route !== 'onboarding' && (($('Dispatch callback').item.json.result || {})).route !== 'hitl') || !!((($('Dispatch callback').item.json.result || {})).edit) }}",
+              "leftValue": "={{ (((($('Dispatch callback').item.json.result || {})).ok === true && (($('Dispatch callback').item.json.result || {})).route !== 'onboarding' && (($('Dispatch callback').item.json.result || {})).route !== 'hitl') || !!((($('Dispatch callback').item.json.result || {})).edit)) && ((($('Dispatch callback').item.json.result || {})).edit || {}).mode !== 'keep' }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -2644,7 +2612,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen**\n\nresult.owner_notice geht an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht verzögern). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt. Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).",
+        "content": "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen**\n\nresult.owner_notice geht an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht verzögern). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt; edit.mode keep -> sie bleibt samt Knöpfen (Morgen-Nachricht: jede Sache einzeln, in beliebiger Reihenfolge). Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons, picture?, note?} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).",
         "height": 300,
         "width": 440,
         "color": 4
@@ -2702,7 +2670,7 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "messages": "={{ JSON.stringify((Array.isArray((($('Dispatch callback').item.json.result || {})).reply) ? (($('Dispatch callback').item.json.result || {})).reply : [(($('Dispatch callback').item.json.result || {})).reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String(($('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, parts: m.parts, buttons: m.buttons || [] }))) }}",
+            "messages": "={{ JSON.stringify((Array.isArray((($('Dispatch callback').item.json.result || {})).reply) ? (($('Dispatch callback').item.json.result || {})).reply : [(($('Dispatch callback').item.json.result || {})).reply]).filter((m) => m && m.text).map((m) => ({ chat_id: String(($('Trigger normalize').item.json.callback_query.from || {}).id || ''), text: m.text, parts: m.parts, buttons: m.buttons || [], picture: m.picture, note: m.note }))) }}",
             "chat_id": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}"
           },
           "matchingColumns": [],
@@ -5936,7 +5904,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**agent.orchestrator.main_route -- zentraler Telegram-Eingang (einziger Webhook)**\n\nNew Telegram message -> Private chat? (nur Einzelchats; Gruppe/Kanal endet vor jedem DB-Zugriff — in Gruppen ist chat.id negativ und Antworten gingen an alle; ein Knopf-Tipp aus einer Gruppe bekommt per Group button tap? -> Answer group tap nur eine leere Quittung) -> Human message? (Bots und Service-Nachrichten enden still) -> Eingangs-Bündelung (Doc: Eingangs-Bündelung; nur message, Button-Taps direkt) -> Trigger normalize (zusammengeführtes bzw. Roh-Update) -> Update type (message vs Button-Tap callback_query) -> Sender-Gate (fn_resolve_sender; unbekannt -> Pairing/Knock) -> Card open check (Karte-offen-Sperre, agent.fn_get_hitl_pending_state: offene Bestätigungskarte für diesen Chat -> Reply card open, fester Hinweis \"tippe dort\" bzw. \"wartet auf Freigabe\", KEIN Agent; Text zur eigenen Karte merkt Stash card note (agent.fn_stash_hitl_note) und sagt das zu, im Eintrage-Modus (entry) stattdessen: der Eintrag bleibt, geaendert wird im Plan-Gespraech; DB-Fehler -> weiter; nach der Relay-Antwort löscht Finish card lock die freigegebenen Sperren des Chats) -> Load core.config -> Load Agent Context (include_manifest=false: der Router callt nie load_context) -> Interview pin -> Onboarding pin -> Which type of message. Button-Taps (callback_query) laufen am LLM vorbei in den deterministischen Callback-Handler (Owner bestätigt/lehnt Member-Einladungen). Der Orchestrator agent routet via je ein Call-Tool pro provides.agents-Eintrag (finance, finance_advisor, monitor, guide, career_advisor, estate_advisor, paperless_assistant) und relayed die Antwort; der task ist die Nachricht aus Agent input WÖRTLICH (kein $fromAI: der Router wählt nur, er formuliert nicht um); kam die letzte sichtbare Antwort von einem anderen Agenten, hängt das Call-Tool sie als markierten Block an (Doc: Previous specialist). PAKET-NEUTRAL:WANN welcher Agent (inkl. Grenzen zwischen Paketen + angenommene Anhang-Dokumentarten) steht NUR in der router_description des besitzenden Pakets = die Tool-Beschreibung; der Prompt orchestrator_agent_instructions trägt nur Mechanik (Pins, Sticky, Anhang-Reihenfolge, Backup-Hinweis). Interview pin (Haupt-Credential, onError continue) liest core.fn_advisor_pins und injiziert drei Flags (GENERISCH: der advisor_agent der Domäne mit offenem Draft; nur der EIGENE Personen-Draft bzw. — für den Owner — ein Haushalts-Draft, nie der Draft eines anderen Mitglieds): interview_advisor (Draft frisch) -> kurze/ambige Folgeturns während eines Advisor-Interviews gehen an genau diesen Advisor (Regel 3); paused_advisor (Draft liegt länger, bis zur Stale-Grenze) -> nur eine ausdrückliche Weitermachen-Bitte geht dorthin (Regel 3c), kurze Antworten folgen den übrigen Regeln; open_prompt_agent (Agent der offenen Frage dieses Chats, Regel 2c) -> Text ist Antwort oder Änderung dazu und geht an diesen Agenten (Doc Offene Frage). Onboarding pin (RO) injiziert onboarding_in_progress (Haushalt offen, nur für den Owner relevant; Regel 3b) -> bevorzugt agent.guide; das Interview hat Vorrang. persona (Bot-Persona aus Resolve sender, agent.fn_resolve_sender; fehlt -> neutral) steht am Ende des System-Prompts = nur Rahmen: eigene Sätze im Persona-Stil; nach einem Spezialisten antwortet der Router nur mit der Signal-Zeile, Claim expression wählt dann einen festen Katalog-Rahmensatz bzw. Tagesgruß vor die WÖRTLICHE Spezialisten-Antwort, ernste Themen ohne Rahmen; danach user_style + daypart (Doc: Agent + Modell + Send) (Regeln im statischen Kontext persona_styles.md, gecacht). Die Spezialisten sehen die Persona nie.",
+        "content": "## Ablauf\n**agent.orchestrator.main_route -- zentraler Telegram-Eingang (einziger Webhook)**\n\nNew Telegram message -> Private chat? (nur Einzelchats; Gruppe/Kanal endet vor jedem DB-Zugriff — in Gruppen ist chat.id negativ und Antworten gingen an alle; ein Knopf-Tipp aus einer Gruppe bekommt per Group button tap? -> Answer group tap nur eine leere Quittung) -> Human message? (Bots und Service-Nachrichten enden still) -> Eingangs-Bündelung (Doc: Eingangs-Bündelung; Button-Taps ohne Warten) -> Trigger normalize (zusammengeführtes bzw. Roh-Update) -> Update type (message vs Button-Tap callback_query) -> Sender-Gate (fn_resolve_sender; unbekannt -> Pairing/Knock) -> Card open check (Karte-offen-Sperre, agent.fn_get_hitl_pending_state: offene Bestätigungskarte für diesen Chat -> Reply card open, fester Hinweis \"tippe dort\" bzw. \"wartet auf Freigabe\", KEIN Agent; Text zur eigenen Karte merkt Stash card note (agent.fn_stash_hitl_note) und sagt das zu, im Eintrage-Modus (entry) stattdessen: der Eintrag bleibt, geaendert wird im Plan-Gespraech; DB-Fehler -> weiter; nach der Relay-Antwort löscht Finish card lock die freigegebenen Sperren des Chats) -> Load core.config -> Load Agent Context (include_manifest=false: der Router callt nie load_context) -> Interview pin -> Onboarding pin -> Which type of message. Button-Taps (callback_query) laufen am LLM vorbei in den deterministischen Callback-Handler (Owner bestätigt/lehnt Member-Einladungen). Der Orchestrator agent routet via je ein Call-Tool pro provides.agents-Eintrag (finance, finance_advisor, monitor, guide, career_advisor, estate_advisor, paperless_assistant) und relayed die Antwort; der task ist die Nachricht aus Agent input WÖRTLICH (kein $fromAI: der Router wählt nur, er formuliert nicht um); kam die letzte sichtbare Antwort von einem anderen Agenten, hängt das Call-Tool sie als markierten Block an (Doc: Previous specialist). PAKET-NEUTRAL:WANN welcher Agent (inkl. Grenzen zwischen Paketen + angenommene Anhang-Dokumentarten) steht NUR in der router_description des besitzenden Pakets = die Tool-Beschreibung; der Prompt orchestrator_agent_instructions trägt nur Mechanik (Pins, Sticky, Anhang-Reihenfolge, Backup-Hinweis). Interview pin (Haupt-Credential, onError continue) liest core.fn_advisor_pins und injiziert drei Flags (GENERISCH: der advisor_agent der Domäne mit offenem Draft; nur der EIGENE Personen-Draft bzw. — für den Owner — ein Haushalts-Draft, nie der Draft eines anderen Mitglieds): interview_advisor (Draft frisch) -> kurze/ambige Folgeturns während eines Advisor-Interviews gehen an genau diesen Advisor (Regel 3); paused_advisor (Draft liegt länger, bis zur Stale-Grenze) -> nur eine ausdrückliche Weitermachen-Bitte geht dorthin (Regel 3c), kurze Antworten folgen den übrigen Regeln; open_prompt_agent (Agent der offenen Frage dieses Chats, Regel 2c) -> Text ist Antwort oder Änderung dazu und geht an diesen Agenten (Doc Offene Frage). Onboarding pin (RO) injiziert onboarding_in_progress (Haushalt offen, nur für den Owner relevant; Regel 3b) -> bevorzugt agent.guide; das Interview hat Vorrang. persona (Bot-Persona aus Resolve sender, agent.fn_resolve_sender; fehlt -> neutral) steht am Ende des System-Prompts = nur Rahmen: eigene Sätze im Persona-Stil; nach einem Spezialisten antwortet der Router nur mit der Signal-Zeile, Claim expression wählt dann einen festen Katalog-Rahmensatz bzw. Tagesgruß vor die WÖRTLICHE Spezialisten-Antwort, ernste Themen ohne Rahmen; danach user_style + daypart (Doc: Agent + Modell + Send) (Regeln im statischen Kontext persona_styles.md, gecacht). Die Spezialisten sehen die Persona nie.",
         "height": 320,
         "width": 720,
         "color": 4
@@ -5952,7 +5920,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Zusammengehörige Telegram-Nachrichten -> EIN Lauf (agent.ingress_buffer)**\n\nWARUM: Telegram liefert \"Weiterleiten mit Kommentar\" als ZWEI Updates (Datei + Text, ~0,4 s Abstand, Reihenfolge nicht garantiert, kein verknüpfendes Feld). Ohne Bündelung startet jedes einen eigenen Lauf -> zwei Agenten -> zwei Karten. n8n hat kein Debounce und keine Per-Chat-Concurrency. ABLAUF: Message update? (Button-Tap -> direkt Trigger normalize, ohne Warten) -> Ingress record (agent.fn_record_ingress_message: Zeile je update_id = Dedupe bei Webhook-Retry; kind text = Text ohne /, file = Foto/Dokument, solo = alles andere) -> Ingress action: wait (text/file) -> Ingress wait (1,5 s im Prozess) -> Ingress claim (agent.fn_claim_ingress_burst unter Advisory-Lock je Chat: Bündel = alle Texte + Dateien desselben Absenders, 2 s vor bis 10 s nach der eigenen Ankunft; früheste Datei primär, weitere als message.extra_files -> je Datei ein Anhang-Marker) -> wieder Ingress action: wait (jüngste Nachricht < 1 s alt; DB-Obergrenze 5 s, die 4. Claim-Runde ist final und greift immer zu; Graph-Bremse $runIndex < 4) -> zurück zu Ingress wait; drop (Duplikat bzw. Teil eines fremden Bündels) -> still enden; extra (solo = Befehl/Sprache sofort, verarbeitetes Bündel, DB-Fehler) -> Trigger normalize (nimmt r.update = Datei mit allen Texten als caption bzw. verbundene Texte, sonst das Roh-Update). FAIL-OPEN: jeder DB-Fehler -> die Nachricht läuft einzeln wie früher (lieber doppelt als verloren). PREIS: jede Text-/Datei-Antwort kommt ~1,5 s später. BEKANNT: ein manueller Retry dieser Execution in der n8n-Oberfläche trägt dieselbe update_id und endet als Duplikat (drop); ein n8n-Neustart in den 1,5–5 s verliert die Nachricht wie jeden laufenden Lauf.",
+        "content": "## Ablauf\n**Zusammengehörige Telegram-Nachrichten -> EIN Lauf (agent.ingress_buffer)**\n\nWARUM: Telegram liefert \"Weiterleiten mit Kommentar\" als ZWEI Updates (Datei + Text, ~0,4 s Abstand, Reihenfolge nicht garantiert, kein verknüpfendes Feld). Ohne Bündelung startet jedes einen eigenen Lauf -> zwei Agenten -> zwei Karten. n8n hat kein Debounce und keine Per-Chat-Concurrency. ABLAUF: Ingress record (agent.fn_record_ingress_message: Zeile je update_id = Dedupe bei Webhook-Retry; kind text = Text ohne /, file = Foto/Dokument, solo = alles andere, auch ein Button-Tap: die Morgen-Nachricht wartet auf Ruhe im Chat, core.fn_chat_quiet) -> Ingress action: wait (text/file) -> Ingress wait (1,5 s im Prozess) -> Ingress claim (agent.fn_claim_ingress_burst unter Advisory-Lock je Chat: Bündel = alle Texte + Dateien desselben Absenders, 2 s vor bis 10 s nach der eigenen Ankunft; früheste Datei primär, weitere als message.extra_files -> je Datei ein Anhang-Marker) -> wieder Ingress action: wait (jüngste Nachricht < 1 s alt; DB-Obergrenze 5 s, die 4. Claim-Runde ist final und greift immer zu; Graph-Bremse $runIndex < 4) -> zurück zu Ingress wait; drop (Duplikat bzw. Teil eines fremden Bündels) -> still enden; extra (solo = Befehl/Sprache sofort, verarbeitetes Bündel, DB-Fehler) -> Trigger normalize (nimmt r.update = Datei mit allen Texten als caption bzw. verbundene Texte, sonst das Roh-Update). FAIL-OPEN: jeder DB-Fehler -> die Nachricht läuft einzeln wie früher (lieber doppelt als verloren). PREIS: jede Text-/Datei-Antwort kommt ~1,5 s später. BEKANNT: ein manueller Retry dieser Execution in der n8n-Oberfläche trägt dieselbe update_id und endet als Duplikat (drop); ein n8n-Neustart in den 1,5–5 s verliert die Nachricht wie jeden laufenden Lauf.",
         "height": 300,
         "width": 1000,
         "color": 4
@@ -12565,7 +12533,7 @@
         [
           {
             "index": 0,
-            "node": "Message update?",
+            "node": "Ingress record",
             "type": "main"
           }
         ],
@@ -12582,24 +12550,6 @@
           }
         ],
         []
-      ]
-    },
-    "Message update?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Ingress record",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Trigger normalize",
-            "type": "main"
-          }
-        ]
       ]
     },
     "Ingress record": {

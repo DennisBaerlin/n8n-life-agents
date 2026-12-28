@@ -11,7 +11,7 @@
 --     adjustments.
 --   * suggestions: eine Einnahme weicht zum ersten Mal ab, die zwei Termine davor trugen beide den Planbetrag, der Unterschied
 --     erreicht spending_price_pct und spending_price_abs, kein Besitzer (fn_recurring_owner) -> der Bot bietet nach dem Buchen den
---     neuen Planbetrag an. Teurere Ausgaben fragt schon fn_price_up_due.
+--     neuen Planbetrag an. Teurere Ausgaben fragt schon fn_price_up_morning.
 --   Nichts davon, wenn ein spaeterer Termin einen anderen Betrag traegt oder die Kette keinen weiteren Termin hat.
 --   RUECKGABE: {adjustments: [{head, recurring_payment_id, name, eff_from, amount, planned}],
 --               card_lines: [Notiz], suggestions: [{name, amount, planned, from_date, next_step}]} (from_date = erster Termin, fuer den der neue Betrag

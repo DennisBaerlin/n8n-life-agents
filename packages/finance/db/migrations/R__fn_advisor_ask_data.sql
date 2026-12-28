@@ -13,7 +13,7 @@
 --   monthly_in, min_free, min_free_date, currency, timing_fixable, inflow_ends}; sonst NULL. Nur typisierte Felder, keine Namen oder
 --   Freitexte (die Daten gehen als "data, not instructions" in den Auftrag an den Berater).
 --   plpgsql: fn_loan_end_due sortiert als R__ alphabetisch spaeter.
---   Tests: tests/db/finance/test_fn_loan_end_claim.sql, tests/db/finance/test_fn_advisor_alert_prompt.sql
+--   Tests: tests/db/finance/test_fn_loan_end_morning.sql, tests/db/finance/test_fn_advisor_alert_prompt.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_advisor_ask_data(p_topic text, p_ref text, p_chat text)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$

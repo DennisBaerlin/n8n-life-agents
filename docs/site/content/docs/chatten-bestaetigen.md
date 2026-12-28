@@ -82,6 +82,18 @@ Geht deine Nachricht an den Assistenten — Text, Sprachnachricht, Foto oder Dok
 
 Fragt dich ein Berater etwas auf einer Karte und du schreibst danach über etwas anderes, antwortet der Bot nur auf dein neues Thema. Die Karte bleibt weiter oben stehen, und ihre Knöpfe gelten auch später noch. Willst du sie lieber mit Text beantworten, tippe auf der Karte auf den Knopf zum Ändern oder schreib dazu, worum es geht. Möchtest du beim Plan weitermachen, schreib einfach „weiter“: Dann schickt der Bot die Karte noch einmal nach unten. Von selbst hängt er sie nie an eine andere Antwort. Lässt du die Beratung länger liegen, erinnert er dich höchstens zweimal daran.
 
+## Eine Nachricht am Morgen
+
+Was dein Assistent dir von sich aus sagen möchte und was nicht eilt, sammelt er. Ab 10 Uhr kommt es zusammen in **einer** Nachricht, zum Beispiel „☀️ Drei Sachen warten auf dich, keine eilt.“ Zu jeder Sache steht ein Satz da, und jede hat einen eigenen Knopf. Tippst du ihn an, kommt genau diese Sache.
+
+- Gibt es nur eine Sache, kommt sie direkt. Gibt es nichts Neues, kommt nichts.
+- Bis zu drei Sachen stehen in der Nachricht, den Rest holst du mit einem Knopf.
+- Schreibst du gerade mit dem Assistenten, wartet er, bis eine halbe Stunde Ruhe ist. War dein Server um 10 Uhr aus, kommt die Nachricht später, spätestens bis 20 Uhr.
+- In der Nachricht stehen fehlende Kontoauszüge und Renteninformationen, Aufgaben bei deiner Bank, gestiegene Preise, ein Kredit, der bald endet, und eine angefangene Einrichtung oder Beratung. Andere Erinnerungen, etwa zu Zinsen oder Job-Vorschlägen, kommen noch einzeln.
+- Dringendes wartet nicht darauf, zum Beispiel „Konto wird knapp“ oder eine Frist.
+
+Einzelne Erinnerungen abschalten oder alles pausieren geht mit `/reminders`.
+
 ## Weitere Button-Arten
 
 Nicht jeder Button ist eine Buchungs-Bestätigung:

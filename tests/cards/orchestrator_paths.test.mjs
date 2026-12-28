@@ -150,3 +150,9 @@ for (const [name, run] of Object.entries({
 test('Fester Hinweis nach einem Tipp: in der Sprache der tippenden Person', () => {
   assert.equal(runExpr(node('Reply prompt missing').parameters.text, byTap('')), 'Bitte noch einmal.');
 });
+
+test('Morgen-Nachricht: ein Tipp laesst ihre Knoepfe stehen (edit.mode keep), jeder andere markiert die Nachricht', () => {
+  const at = (mode) => expr(node('Mark dispatched?').parameters.conditions.conditions[0].leftValue, { 'Dispatch callback': { result: { ok: true, edit: { mode } } } });
+  assert.equal(at('keep'), false);
+  assert.equal(at('choice'), true);
+});

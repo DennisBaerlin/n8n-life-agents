@@ -1,17 +1,13 @@
 -- ============================================================
--- fn_price_up_due (WRITE, VOLATILE) -- welche Meldung "Preis gestiegen" heute rausgeht (Cron remind_price_up)
---   Liest finance.fn_price_increases (groesste Jahres-Mehrbelastung zuerst) und waehlt je Empfaenger hoechstens eine:
---     * Empfaenger hat einen Chat (core.fn_person_chat_id), die Erinnerung ist an (core.fn_reminder_allowed
---       remind_price_up) und er bekam heute noch keine (price_up_notices.asked_at heute; ein zweiter Lauf am selben Tag
---       sendet nichts Neues, auch wenn der Budget-Slot schon belegt ist);
---     * core.fn_proactive_has_room(person, 'price_up'), danach core.fn_proactive_claim (Klasse normal);
---     * in einem Block je Empfaenger: Merker finance.price_up_notices (asked; Nachfrage: ask_count + 1, asked_at neu), dann die
---       offene Frage ueber core.fn_queue_package_prompt (Art price_up, Agent agent.finance), dann das Budget. Lehnt das Fenster
---       ab (busy: wartende Frage, laufender Lauf, Berater-Gespraech laeuft; oder ein anderer Grund), rollt der Block zurueck:
---       kein Merker, kein Budget, morgen erneut. Die Uebrigen kommen an den Folgetagen (kein Stau).
---     * eine fruehere Meldung, deren Senden Telegram nie bestaetigt hat, geht zuerst hinaus (resume), an dem Tag keine weitere.
---   Eingabe p: {footer_key (Katalog-Key der Fusszeile, aus dem Cron-Workflow; nur fuer Mitglieder, der Owner hat den Abschalt-Knopf)}.
---   Rueckgabe {ok:true, items:[{chat_id, prompt_id, person_id, notice_id (fehlt beim Nachholen)}]}.
+-- fn_price_up_morning (WRITE, VOLATILE) -- Meldungen "Preis gestiegen", die heute in die Morgen-Nachricht einer Person gehoeren
+--   Schalter remind_price_up; aus -> nichts angelegt. Zwei Schritte:
+--     1. Jede Erhoehung aus finance.fn_price_increases fuer diese Person bekommt ihre Zeile finance.price_up_notices (neu, oder
+--        Nachfrage: ask_count + 1, asked_at neu; ging die vorige nie hinaus, bleibt der Zaehler) und ihre offene Frage ueber
+--        core.fn_queue_package_prompt (prepared: sie wartet, bis die Person sie antippt oder die Morgen-Nachricht genau sie sendet).
+--     2. Dran ist jede noch offene Meldung (fn_price_up_open) mit Frage, deren Zaehlerstand noch nicht gemeldet ist.
+--   Merker 'finance:price_up', Key <meldung>:<ask_count>, reserviert mit core.fn_morning_reserve.
+--   p: {person_id, chat_id, role}. Rueckgabe: [{key 'price_up:<meldung>', latches}].
+--   Familie: fn_price_up_open(notice_id) (READ) = die Meldung ist unbeantwortet, die Zahlung laeuft und der Betrag ist noch nicht angepasst.
 --   Familie: fn_price_up_card(p_item jsonb, p_footer text) = Karten-Spezifikation + zwei Knoepfe [Ja, Betrag aendern]
 --   [Nein, Betrag lassen] (Satz finance.price_up.ask, beim Jahres-Takt ask_year ohne Jahreswert; Name immer mit
 --   Konto, Baustein finance.price_up.name_on_account); Werte typisiert (core.fn_ui_money), gerendert beim Senden in der Sprache des Empfaengers.
@@ -19,7 +15,7 @@
 --   Symbol, Name, neuem und altem Betrag; Zeile unter dem Bild finance.price_up.pic_caption; Abschalt-Knopf remind_price_up als
 --   card.extra_buttons (Bild und Text-Fassung).
 --   Familie: fn_price_up_per_key(per) = Katalog-Key des Takt-Bausteins (finance.price_up.per_*), auch fuer die Antwort-Zeilen.
---   Tests: tests/db/finance/test_fn_price_up_due.sql
+--   Tests: tests/db/finance/test_fn_price_up_morning.sql, tests/db/finance/test_fn_morning_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_price_up_per_key(p_per text)
 RETURNS text
@@ -82,69 +78,73 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION finance.fn_price_up_card(jsonb, text) FROM public;
 
-CREATE OR REPLACE FUNCTION finance.fn_price_up_due(p jsonb DEFAULT '{}'::jsonb)
+CREATE OR REPLACE FUNCTION finance.fn_price_up_open(p_notice_id int)
+RETURNS boolean
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    RETURN EXISTS (SELECT 1 FROM finance.price_up_notices n
+                     JOIN finance.recurring_payments h ON h.id = COALESCE(finance.fn_recurring_lineage_head(n.root_id), n.root_id)
+                    WHERE n.id = p_notice_id AND n.status = 'asked' AND h.status = 'active'
+                      AND (h.valid_to IS NULL OR h.valid_to > CURRENT_DATE) AND round(abs(h.amount) * 100) <> n.amount_cents);
+END;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_price_up_open(int) FROM public;
+
+CREATE OR REPLACE FUNCTION finance.fn_price_up_morning(p jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-    v_today  date   := current_date;
-    v_footer text   := NULLIF(p->>'footer_key', '');
-    v_done   text[] := ARRAY[]::text[];
-    v_out    jsonb  := '[]'::jsonb;
-    it       jsonb;
-    -- Owner ueber das Paket-Fenster (agent.fn_owner_person_id ist fuer finance_rw gesperrt)
-    v_owner  text   := (SELECT hp.person_id FROM core.fn_household_persons() hp WHERE hp.role = 'owner' LIMIT 1);
-    v_pid    text;
-    v_chat   text;
-    v_card   jsonb;
-    v_q      jsonb;
-    v_nid    int;
+    c_src  CONSTANT text := 'finance:price_up';
+    v_pid  text  := p->>'person_id';
+    v_chat text  := p->>'chat_id';
+    v_out  jsonb := '[]'::jsonb;
+    it     jsonb;
+    v_card jsonb;
+    n      finance.price_up_notices%ROWTYPE;
 BEGIN
-    FOR v_pid IN SELECT hp.person_id FROM core.fn_household_persons() hp LOOP
-        v_chat := core.fn_person_chat_id(v_pid);
-        CONTINUE WHEN v_chat IS NULL OR NOT core.fn_reminder_allowed('remind_price_up', v_pid);
-        v_q := core.fn_queue_package_prompt(jsonb_build_object('kind', 'price_up', 'chat_id', v_chat, 'agent', 'agent.finance',
-                   'options', '[]'::jsonb, 'resume', true));
-        IF (v_q->>'ok')::boolean THEN
-            v_done := v_done || v_pid;
-            v_out := v_out || jsonb_build_object('chat_id', v_chat, 'prompt_id', v_q->>'prompt_id', 'person_id', v_pid);
+    IF NOT core.fn_reminder_allowed('remind_price_up', v_pid) THEN RETURN v_out; END IF;
+    PERFORM core.fn_notify_forget_before(c_src, (current_date - 400)::timestamptz);
+    FOR it IN SELECT e FROM jsonb_array_elements(finance.fn_price_increases('{}'::jsonb)->'items') WITH ORDINALITY x(e, o)
+               WHERE e->>'recipient_person_id' = v_pid ORDER BY o LOOP
+        INSERT INTO finance.price_up_notices (root_id, amount_cents, amount_old_cents, due_date, person_id)
+        VALUES ((it->>'root_id')::int, round((it->>'amount_new')::numeric * 100)::bigint,
+                round((it->>'amount_old')::numeric * 100)::bigint, (it->>'due_date')::date, v_pid)
+        ON CONFLICT ON CONSTRAINT price_up_notices_subject_key DO UPDATE
+           SET ask_count = finance.price_up_notices.ask_count
+                         + CASE WHEN core.fn_notify_told(c_src, finance.price_up_notices.id || ':' || finance.price_up_notices.ask_count) THEN 1 ELSE 0 END,
+               asked_at = now(), person_id = excluded.person_id
+        RETURNING * INTO n;
+        CONTINUE WHEN finance.fn_price_up_prompt(v_chat, n.id) IS NOT NULL;
+        -- Fusszeile nur fuer Mitglieder: der Owner hat den Abschalt-Knopf, ein Mitglied pausiert nur in /reminders
+        v_card := finance.fn_price_up_card(it, CASE WHEN p->>'role' = 'owner' THEN NULL ELSE 'core.reminders.card_footer' END);
+        PERFORM core.fn_queue_package_prompt(jsonb_build_object('kind', 'price_up', 'chat_id', v_chat, 'prepared', true,
+                   'agent', 'agent.finance', 'card', v_card->'card', 'options', v_card->'options',
+                   'payload', jsonb_build_object('notice_id', n.id, 'subject', n.id::text, 'item', it,
+                       'label', format('price increase notice: %s', it->>'name'))));
+    END LOOP;
+    FOR n IN SELECT * FROM finance.price_up_notices x WHERE x.person_id = v_pid AND x.status = 'asked' ORDER BY x.asked_at, x.id LOOP
+        IF finance.fn_price_up_open(n.id) AND finance.fn_price_up_prompt(v_chat, n.id) IS NOT NULL
+           AND core.fn_morning_reserve(c_src, n.id || ':' || n.ask_count) THEN
+            v_out := v_out || jsonb_build_object('key', 'price_up:' || n.id,
+                'latches', jsonb_build_array(jsonb_build_object('source', c_src, 'key', n.id || ':' || n.ask_count)));
         END IF;
     END LOOP;
-    FOR it IN SELECT e FROM jsonb_array_elements(finance.fn_price_increases('{}'::jsonb)->'items') e LOOP
-        v_pid := it->>'recipient_person_id';
-        CONTINUE WHEN v_pid IS NULL OR v_pid = ANY (v_done);
-        v_done := v_done || v_pid;
-        v_chat := core.fn_person_chat_id(v_pid);
-        CONTINUE WHEN v_chat IS NULL OR NOT core.fn_reminder_allowed('remind_price_up', v_pid);
-        CONTINUE WHEN EXISTS (SELECT 1 FROM finance.price_up_notices n
-                               WHERE n.person_id = v_pid AND n.asked_at >= v_today AND n.asked_at < v_today + 1);
-        CONTINUE WHEN NOT core.fn_proactive_has_room(v_pid, 'price_up');
-        -- eigener Block je Empfaenger: ist sein Chat beschaeftigt (busy), rollt nur sein Merker zurueck
-        BEGIN
-            INSERT INTO finance.price_up_notices (root_id, amount_cents, amount_old_cents, due_date, person_id)
-            VALUES ((it->>'root_id')::int, round((it->>'amount_new')::numeric * 100)::bigint,
-                    round((it->>'amount_old')::numeric * 100)::bigint, (it->>'due_date')::date, v_pid)
-            ON CONFLICT ON CONSTRAINT price_up_notices_subject_key DO UPDATE
-               SET ask_count = finance.price_up_notices.ask_count + 1, asked_at = now(), person_id = excluded.person_id
-            RETURNING id INTO v_nid;
-            -- Fusszeile nur fuer Mitglieder: der Owner hat den Abschalt-Knopf, ein Mitglied pausiert nur in /reminders
-            v_card := finance.fn_price_up_card(it, CASE WHEN v_pid = v_owner THEN NULL ELSE v_footer END);
-            v_q := core.fn_queue_package_prompt(jsonb_build_object('kind', 'price_up', 'chat_id', v_chat,
-                       'agent', 'agent.finance', 'card', v_card->'card', 'options', v_card->'options',
-                       'payload', jsonb_build_object('notice_id', v_nid, 'subject', v_nid::text, 'item', it,
-                           'label', format('price increase notice: %s', it->>'name'))));
-            IF (v_q->>'ok')::boolean IS NOT TRUE THEN
-                RAISE EXCEPTION USING ERRCODE = 'LA003', MESSAGE = 'queue: ' || COALESCE(v_q->>'reason', '?');
-            END IF;
-            PERFORM core.fn_proactive_claim(v_pid, 'price_up', 'normal');
-            v_out := v_out || jsonb_build_object('chat_id', v_chat, 'prompt_id', v_q->>'prompt_id', 'person_id', v_pid,
-                                                 'notice_id', v_nid);
-        EXCEPTION WHEN SQLSTATE 'LA003' THEN
-            NULL;   -- Frage nicht anlegbar (busy oder anderer Grund): kein Merker, kein Budget, morgen erneut
-        END;
-    END LOOP;
-    RETURN jsonb_build_object('ok', true, 'items', v_out);
+    RETURN v_out;
 END;
 $$;
-REVOKE ALL ON FUNCTION finance.fn_price_up_due(jsonb) FROM public;
+REVOKE ALL ON FUNCTION finance.fn_price_up_morning(jsonb) FROM public;
+
+-- lebende Frage zu dieser Meldung im Chat (READ): id | NULL
+CREATE OR REPLACE FUNCTION finance.fn_price_up_prompt(p_chat text, p_notice_id int)
+RETURNS bigint
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT max(c.id) FROM agent.chat_prompts c
+     WHERE c.chat_id = p_chat AND c.kind = 'price_up' AND c.status IN ('open', 'queued') AND c.payload->>'subject' = p_notice_id::text;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_price_up_prompt(text, int) FROM public;

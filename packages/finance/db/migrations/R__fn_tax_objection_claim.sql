@@ -15,7 +15,7 @@
 CREATE OR REPLACE FUNCTION finance.fn_tax_objection_claim(p_on date DEFAULT core.fn_today())
 RETURNS jsonb LANGUAGE plpgsql VOLATILE AS $$
 DECLARE
-    -- clone-lint: ok nur Variablen und Einstieg nach dem Vorbild fn_loan_end_claim, die gemeinsame Logik liegt in fn_owner_reminder_chat
+    -- clone-lint: ok nur Variablen und Einstieg nach dem Vorbild fn_loan_end_morning, die gemeinsame Logik liegt in fn_owner_reminder_chat
     c_src  CONSTANT text := 'finance:tax_objection';
     v_chat bigint;
     v_room boolean;

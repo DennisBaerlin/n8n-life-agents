@@ -1,26 +1,29 @@
 -- ============================================================
--- core.fn_open_items(p_pid, p_key) (READ, STABLE) — was gerade auf diese Person wartet, eine Quelle fuer App, Chat und Zeitplaene
+-- core.fn_open_items(p_pid, p_key, p_news) (READ, STABLE) — was gerade auf diese Person wartet, eine Quelle fuer App, Chat und Zeitplaene
 --   Nur wartende Sachen, nie eine eigene Ablage: Jede Quelle rechnet bei jedem Aufruf neu, Erledigtes und Abgeschaltetes
 --   (core.fn_reminder_allowed) fehlt damit von selbst.
 --   Quellen:
---     Pakete: Konvention <pkg>.fn_open_items(jsonb {person_id, chat_id, role, prompts, reply_for}) -> jsonb-Array. Gefragt werden nur
+--     Pakete: Konvention <pkg>.fn_open_items(jsonb {person_id, chat_id, role, prompts, reply_for, news}) -> jsonb-Array. Gefragt werden nur
 --       aktive Pakete und nur eine fn, deren Eigentuemer der des Schemas core ist (sie laeuft mit den Rechten des Aufrufers).
 --       prompts = [{id, kind, payload}] der wartenden Fragen dieses Pakets im Chat der Person (agent.chat_prompts open|queued).
 --     Core: je Berater die naechste unbeantwortete Frage (core.fn_chat_prompt_waiting, Schalter advisor_resume) und die vereinbarten,
 --       noch nicht eingetragenen Punkte (agent.handoff_tasks, Schalter plan_rollout; nur gezaehlt, die Liste baut erst der Tipp).
---   Eintrag: {key (stabil, eindeutig, mit 'open:' hoechstens 64 Zeichen), package, state alert|warn, icon (Seite), emoji (Chat),
+--   Eintrag: {key (stabil, eindeutig, mit 'open:m:' hoechstens 64 Zeichen), package, state alert|warn, icon (Seite), emoji (Chat),
 --     name (Text oder tpl), text (tpl, ganzer Satz), banner? (tpl, eigener Satz fuer die Seite), button (tpl), due? (Datum),
 --     subjects? [Text] (dieselbe Sache als Banner eines Bildschirms, core.fn_app_nav zeigt sie dann nur einmal),
 --     prompt_id (die Frage kommt per Tipp neu) oder keine (dann liefert der Tipp eine Nachricht)}.
 --     Texte sind immer Verweise (core.fn_ui_tpl), nie fertig gerendert.
---   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons} (oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
+--   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons, picture?, note?} (Form von core.sub_send_messages; oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
 --     ohne p_key baut keine Quelle ihn (die Liste laeuft bei jedem Oeffnen der App).
+--   p_news: Schluessel von Sachen, die nur die Morgen-Nachricht nennt (core.fn_morning_claim), weil sie nicht warten: Neuigkeiten der Pakete,
+--     setup:<paket>:<abschnitt> (weiter einrichten) und plan:<domain> (angefangener Plan). App und „Was ist offen?“ fragen ohne p_news.
 --   RUECKGABE: {items:[…] (alert vor warn, dann in Reihenfolge der Quellen), failed} ; failed = eine Quelle warf oder lieferte
 --     einen kaputten Eintrag: dann darf niemand „Alles in Ordnung“ sagen. Ohne Chat der Person oder in einer Frei-SQL-Sitzung leer.
 --   INVOKER unter der Host-Credential wie core.fn_app_nav.
 --   Tests: tests/db/core/test_fn_open_items.sql, tests/db/finance/test_fn_open_items.sql
 -- ============================================================
-CREATE OR REPLACE FUNCTION core.fn_open_items(p_pid text, p_key text DEFAULT NULL)
+DROP FUNCTION IF EXISTS core.fn_open_items(text, text);   -- Signaturwechsel (p_news), sonst zwei Ueberladungen
+CREATE OR REPLACE FUNCTION core.fn_open_items(p_pid text, p_key text DEFAULT NULL, p_news text[] DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, pg_temp
@@ -29,7 +32,6 @@ DECLARE
     v_chat    text;
     v_role    text;
     v_lang    text;
-    v_owner   oid := (SELECT n.nspowner FROM pg_catalog.pg_namespace n WHERE n.nspname = 'core');
     v_pkg     text;
     v_fn      regprocedure;
     v_res     jsonb;
@@ -43,6 +45,9 @@ DECLARE
     v_n       int;
     v_max     int;
     v_ov      jsonb;
+    v_news    text;
+    v_step    text;
+    v_stage   int;
 BEGIN
     IF NOT core.fn_is_free_sql_session() THEN
         v_chat := core.fn_person_chat_id(p_pid)::text;
@@ -53,14 +58,11 @@ BEGIN
     v_role := core.fn_chat_person(v_chat)->>'role';
     v_lang := agent.fn_person_lang(p_pid)->>'lang';
 
-    FOR v_pkg IN SELECT r.package FROM core.package_registry r
-                  WHERE r.status = 'active' AND r.package <> 'core' AND r.package ~ '^[a-z][a-z0-9_]*$' ORDER BY r.package LOOP
-        v_fn := to_regprocedure(format('%I.fn_open_items(jsonb)', v_pkg));
-        CONTINUE WHEN v_fn IS NULL
-                   OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc pr WHERE pr.oid = v_fn AND pr.proowner = v_owner);
+    FOR v_pkg, v_fn IN SELECT s.package, s.fn FROM core.fn_package_source_fns('fn_open_items') s LOOP
         BEGIN
             EXECUTE format('SELECT %s($1)', v_fn::regproc) INTO v_res USING jsonb_build_object(
                 'person_id', p_pid, 'chat_id', v_chat, 'role', v_role, 'reply_for', p_key,
+                'news', to_jsonb(COALESCE(p_news, ARRAY[]::text[])),
                 'prompts', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', c.id, 'kind', c.kind, 'payload', c.payload) ORDER BY c.id), '[]'::jsonb)
                               FROM agent.chat_prompts c JOIN core.prompt_kinds k ON k.kind = c.kind AND k.package = v_pkg
                              WHERE c.chat_id = v_chat AND c.status IN ('open', 'queued')));
@@ -120,12 +122,57 @@ BEGIN
         END;
     END LOOP;
 
+    FOREACH v_news IN ARRAY COALESCE(p_news, ARRAY[]::text[]) LOOP
+        BEGIN
+            v_res := NULL;
+            IF v_news ~ '^setup:[a-z][a-z0-9_]*:[a-z0-9_]+$' THEN
+                v_pkg := split_part(v_news, ':', 2);
+                CONTINUE WHEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements(core.fn_onboarding_overview(v_chat)->'sections') s
+                                           WHERE s->>'package' = v_pkg AND s->>'key' = split_part(v_news, ':', 3) AND s->>'status' = 'unknown');
+                v_step := core.fn_ui_text(v_pkg || '.onboarding.' || split_part(v_news, ':', 3), v_lang)
+                       || CASE WHEN v_pkg = 'core' THEN '' ELSE ' (' || core.fn_ui_text(v_pkg || '.package.name', v_lang) || ')' END;
+                v_res := jsonb_build_object('emoji', '🧩', 'name', core.fn_ui_tpl('core.morning.setup_name'),
+                    'text', core.fn_ui_tpl('core.morning.setup_text', jsonb_build_object('step', v_step)), 'button', core.fn_ui_tpl('core.nudge.btn_continue'));
+                IF p_key = v_news THEN
+                    v_res := v_res || jsonb_build_object('reply', jsonb_build_object(
+                        'text', CASE WHEN core.fn_notify_told('onboarding_nudge', p_pid || ':2') THEN core.fn_ui_text('core.nudge.stage2', v_lang, jsonb_build_object('step', v_step))
+                                     ELSE core.fn_ui_text('core.nudge.stage1', v_lang, jsonb_build_object('step', v_step)) END,
+                        'buttons', jsonb_build_array(
+                            jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.nudge.btn_continue', v_lang), 'data', 'onboarding' || substr(v_news, 6))),
+                            jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.nudge.btn_stop', v_lang), 'data', 'rem:off:onboarding_nudge')))));
+                END IF;
+            ELSIF v_news ~ '^plan:[a-z][a-z0-9_]*$' THEN
+                CONTINUE WHEN v_role IS DISTINCT FROM 'owner';   -- nur wer den Plan schreibt (can_write in core.fn_advisor_plan_status); der Schluessel kommt aus einem Knopf
+                v_ov := core.fn_advisor_resume_message(p_pid, substr(v_news, 6), 1);
+                CONTINUE WHEN v_ov IS NULL;
+                v_pkg := v_ov->>'package';
+                v_name := core.fn_ui_tpl(v_pkg || '.plan.name');
+                v_res := jsonb_build_object('emoji', '🧭', 'name', v_name, 'text', core.fn_ui_tpl('core.morning.plan_text'),
+                    'button', core.fn_ui_tpl('core.open.btn_continue', jsonb_build_object('name', v_name)));
+                IF p_key = v_news THEN
+                    v_stage := CASE WHEN core.fn_notify_told('advisor_resume', p_pid || ':' || (v_ov->>'domain') || ':' || (v_ov->>'plan_id') || ':2') THEN 2 ELSE 1 END;
+                    v_ov := core.fn_advisor_resume_message(p_pid, substr(v_news, 6), v_stage);
+                    v_res := v_res || jsonb_build_object('reply', jsonb_build_object(
+                        'text', (SELECT string_agg(core.fn_ui_render_values(m, v_lang) #>> '{}', ' ' ORDER BY o) FROM jsonb_array_elements(v_ov->'msg') WITH ORDINALITY x(m, o)),
+                        'buttons', jsonb_build_array(
+                            jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.nudge.btn_continue', v_lang), 'data', v_ov->'buttons'->0->>'data')),
+                            jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.nudge.btn_stop', v_lang), 'data', 'rem:off:advisor_resume')))));
+                END IF;
+            END IF;
+            IF v_res IS NOT NULL THEN
+                v_raw := v_raw || jsonb_build_array(v_res || jsonb_build_object('key', v_news, 'package', v_pkg, 'state', 'warn', 'icon', 'info'));
+            END IF;
+        EXCEPTION WHEN OTHERS THEN
+            v_failed := true;
+        END;
+    END LOOP;
+
     SELECT COALESCE(jsonb_agg(y.e ORDER BY y.e->>'state' = 'alert' DESC, y.o), '[]'::jsonb) INTO v_items
       FROM (SELECT DISTINCT ON (x.e->>'key') x.e, x.o
               FROM jsonb_array_elements(v_raw) WITH ORDINALITY x(e, o)
              WHERE jsonb_typeof(x.e) = 'object'
-               AND x.e->>'key' ~ '^[a-z][a-z0-9_]*(:[A-Za-z0-9_]+)*$' AND length(x.e->>'key') <= 59
-               AND x.e->>'key' !~ '^more(:|$)'
+               AND x.e->>'key' ~ '^[a-z][a-z0-9_]*(:[A-Za-z0-9_]+)*$' AND length(x.e->>'key') <= 57
+               AND x.e->>'key' !~ '^(more|m)(:|$)'
                AND x.e->>'state' IN ('alert', 'warn')
                AND COALESCE(x.e->>'icon', '') <> '' AND COALESCE(x.e->>'emoji', '') <> ''
                AND x.e->'text'->>'kind' = 'tpl' AND x.e->'button'->>'kind' = 'tpl'
@@ -138,4 +185,4 @@ BEGIN
     RETURN jsonb_build_object('items', v_items, 'failed', v_failed);
 END;
 $$;
-REVOKE ALL ON FUNCTION core.fn_open_items(text, text) FROM public;
+REVOKE ALL ON FUNCTION core.fn_open_items(text, text, text[]) FROM public;

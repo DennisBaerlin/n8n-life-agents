@@ -13,8 +13,10 @@
 # Fund: @{pkg ($null = unbekannt); cat; key ($null = dynamisch); fallback ($null = keiner); label; kind (sql|js|shell|token);
 #   required (fn_config_require bzw. Helfer ohne Standard-Argument); where (Datei oder "<workflow> / <knoten>")}.
 
-# Helfer, die selbst Config lesen: Name -> Paket + Kategorie; fallbackArg = Index eines Standard-Arguments ($null = keins).
-$ConfigReadHelpers = @{ 'fn_config_eur_in_currency' = @{ pkg = 'finance'; cat = 'finance'; fallbackArg = $null } }
+# Helfer, die selbst Config lesen: Name -> Paket ($null = jedes) + Kategorie; fallbackArg = Index eines Standard-Arguments ($null = keins).
+# Der Key ist das erste Argument, als Text oder als CASE aus Texten (dann zaehlt jeder).
+$ConfigReadHelpers = @{ 'fn_config_eur_in_currency' = @{ pkg = 'finance'; cat = 'finance'; fallbackArg = $null }
+                        'fn_reminder_allowed'       = @{ pkg = $null; cat = 'cron_enable'; fallbackArg = $null } }
 
 # --- Text-Werkzeuge -------------------------------------------------------------------------------------------------
 # SQL-Kommentare raus (quote-aware), Zeilenumbrueche bleiben.
@@ -240,11 +242,13 @@ function Get-SqlReads([string]$Sql) {
         foreach ($m in [regex]::Matches($mask, "(?<![\w])(?:\w+\.)?$h\s*\(")) {
             if ($mask.Substring(0, $m.Index) -match '(?i)FUNCTION\s+(IF\s+EXISTS\s+)?(\w+\.)?$') { continue }
             $spans = Get-ArgSpans $mask ($m.Index + $m.Length - 1)
-            $k = [regex]::Match((Get-Span $code $spans[0]), "^'([^']*)'$")
-            if (-not $k.Success) { continue }
+            $arg = Get-Span $code $spans[0]
+            if ($arg -notmatch "^('[^']*'|(?s)CASE\b.*\bEND)$") { continue }
             $fb = $null
             if ($null -ne $hd.fallbackArg -and $spans.Count -gt $hd.fallbackArg) { $fb = Get-LiteralValue (Get-Span $code $spans[$hd.fallbackArg]) }
-            Add-Read $hd.pkg $hd.cat $k.Groups[1].Value $fb "$($hd.cat).$($k.Groups[1].Value)" ($null -eq $fb)
+            foreach ($k in [regex]::Matches($arg, "(?:^|\b(?:THEN|ELSE)\s+)'([^']*)'")) {
+                Add-Read $hd.pkg $hd.cat $k.Groups[1].Value $fb "$($hd.cat).$($k.Groups[1].Value)" ($null -eq $fb)
+            }
         }
     }
     return $out.ToArray()
@@ -311,7 +315,7 @@ function Get-ConfigReads([string]$Root, $Manifest) {
         if ($rel -notmatch '^packages/[^/]+/db/' -or $rel -match '/migrations/V\d+__') { continue }
         $sqlCount++
         $text = [System.IO.File]::ReadAllText($f.FullName, $u8)
-        if ($text -notmatch 'fn_config_|core\.config') { continue }
+        if ($text -notmatch 'fn_config_|fn_reminder_allowed|core\.config') { continue }
         foreach ($r in (Get-SqlReads $text)) { $r.where = $rel; $reads.Add($r) }
     }
     $wfCount = 0
@@ -321,13 +325,13 @@ function Get-ConfigReads([string]$Root, $Manifest) {
             foreach ($file in (Get-ChildItem $wfDir -Filter '*.json' -File)) {
                 $raw = [System.IO.File]::ReadAllText($file.FullName, $u8)
                 $wfCount++
-                if ($raw -notmatch 'fn_config_|core\.config|\.json\.[a-z_]+\.[a-z0-9_]+') { continue }
+                if ($raw -notmatch 'fn_config_|fn_reminder_allowed|core\.config|\.json\.[a-z_]+\.[a-z0-9_]+') { continue }
                 $wf = $raw | ConvertFrom-Json
                 foreach ($n in @($wf.nodes)) {
                     if ($null -eq $n -or $n.type -eq 'n8n-nodes-base.stickyNote') { continue }
                     $where = "$($wf.name) / $($n.name)"
                     $q = [string]$n.parameters.query
-                    if ($q -match 'fn_config_|core\.config') { foreach ($r in (Get-SqlReads $q)) { $r.where = $where; $reads.Add($r) } }
+                    if ($q -match 'fn_config_|fn_reminder_allowed|core\.config') { foreach ($r in (Get-SqlReads $q)) { $r.where = $where; $reads.Add($r) } }
                     $params = ConvertTo-Json -InputObject $n.parameters -Depth 40 -Compress
                     # ConvertTo-Json maskiert nur \" : die Ausdrucks-Muster lesen die Quotes im Klartext.
                     $params = $params.Replace('\"', '"')
@@ -351,6 +355,17 @@ function Get-ConfigReads([string]$Root, $Manifest) {
     return @{ reads = $reads; sqlCount = $sqlCount; wfCount = $wfCount }
 }
 
+# Schalter der Morgen-Nachricht: core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren (ein Lesen
+# anderswo, etwa in einer Liste, zaehlt nicht). Verbraucher: scripts/contract_lint.ps1 (7).
+function Get-ReminderSwitchKeys([string]$PkgDir) {
+    $keys = foreach ($f in (Get-ChildItem (Join-Path $PkgDir '*\db\migrations\R__*.sql'))) {
+        $sql = Remove-SqlComment ([System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8))
+        if ($sql -notmatch 'fn_reminder_allowed' -or $sql -notmatch 'fn_morning_reserve|fn_nudge_stage') { continue }
+        foreach ($r in (Get-SqlReads $sql)) { if ($r.cat -eq 'cron_enable' -and $r.key) { $r.key } }
+    }
+    return @($keys | Sort-Object -Unique)
+}
+
 # --- Selbst-Asserts ----------------------------------------------------------------------------------------------------
 # -> Liste von Fehlertexten (leer = Erkennung intakt).
 function Test-ConfigReadScanner {
@@ -363,6 +378,8 @@ function Test-ConfigReadScanner {
         @{ sql = "IF core.fn_config_get('core','a','k') IS DISTINCT FROM 'true' THEN";                            want = 'a.k=-' }
         @{ sql = "v := core.fn_config_require('core','a','k')::int;";                                             want = 'a.k=-!' }
         @{ sql = "-- core.fn_config_get('core','a','k')`nSELECT finance.fn_config_eur_in_currency('k', 'EUR', d);"; want = 'finance.k=-!' }
+        @{ sql = "IF core.fn_reminder_allowed('k', v_pid) THEN";                                                 want = 'cron_enable.k=-!' }
+        @{ sql = "IF core.fn_reminder_allowed(CASE WHEN o THEN 'k' ELSE 'm' END, v_pid) THEN";                    want = 'cron_enable.k=-!;cron_enable.m=-!' }
         @{ sql = "SELECT finance.fn_config_eur_in_currency('k', v_c, d);";                                        want = 'finance.k=-!' }
         @{ sql = "r := COALESCE(core.fn_config_get('f','a','r_' || b || '_x')::numeric, CASE b WHEN 'u' THEN 1.5 ELSE 2 END);"; want = 'a.r_*_x=2;a.r_u_x=1.5' }
         @{ sql = "v_def constant jsonb := '{`"s`":900}';`nFOR v_k IN SELECT jsonb_object_keys(v_def) LOOP v_t := core.fn_config_get('core','w', v_k);"; want = 'w.s=900' }

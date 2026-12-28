@@ -55,7 +55,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (CASE WHEN ($1::jsonb)->>'send_next' IN ('true', 'text', 'notice') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'replied', ($1::jsonb)->>'replied' = 'true', 'run_started_at', NULLIF(($1::jsonb)->>'run_started_at', ''), 'agent', NULLIF(($1::jsonb)->>'agent', ''), 'text_only', ($1::jsonb)->>'send_next' = 'text', 'notice', ($1::jsonb)->>'send_next' = 'notice')) ELSE jsonb_build_object('send', false) END)::text AS r;",
+        "query": "=SELECT (CASE WHEN ($1::jsonb)->>'send_next' IN ('true', 'text', 'notice', 'morning') THEN core.fn_next_chat_prompt(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'replied', ($1::jsonb)->>'replied' = 'true', 'run_started_at', NULLIF(($1::jsonb)->>'run_started_at', ''), 'agent', NULLIF(($1::jsonb)->>'agent', ''), 'text_only', ($1::jsonb)->>'send_next' = 'text', 'notice', ($1::jsonb)->>'send_next' = 'notice')) ELSE jsonb_build_object('send', false) END)::text AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), replied: String($('Start').first().json.replied || ''), run_started_at: String($('Start').first().json.run_started_at || ''), send_next: String($('Start').first().json.send_next || ''), agent: String($('Start').first().json.agent || '') }) }}"
         }
@@ -127,7 +127,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !(!['notice', 'morning'].includes(String($('Start').first().json.send_next || ''))) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -231,7 +231,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        700,
+        720,
         -820
       ],
       "id": "32f7810c-9aa0-54d8-be95-bcb243ba4b1d",
@@ -246,13 +246,13 @@
     },
     {
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "// Waechter einer Bild-Folge (docs/reference/ui.md *Bild-Karten*), vor dem Senden in jeder Stelle, die den Bild-Maler ruft\n// (Pflicht: tests/cards/picture_sequence.test.mjs). Reines Skript ohne Import wie list_picture.js.\n//   checkPictureSequence(specs, texts, U) -> '' (gut) | 'part_missing' | 'part_single' | 'caption_missing'\n//     specs = die Bilder [{template, data}] in Sende-Reihenfolge, texts = die Zeile unter jedem Bild (gleich lang).\n//     Mehrere Bilder: jedes traegt data.part = core.list.picture_of {i, n}; jedes vor dem letzten eine Zeile darunter\n//     (sonst wirkt ein Folge-Bild wie die alte Karte noch einmal). Ein Bild: keine Marke.\n//     Ohne U (Sende-Stelle ohne Textkatalog, core.sub_hitl_send) prueft er statt des Wortlauts, dass jede Marke da und\n//     verschieden ist; den Wortlaut prueft dann der Test der Zuordnung (tests/cards/object_picture.test.mjs).\nfunction checkPictureSequence(specs, texts, U) {\n  var list = Array.isArray(specs) ? specs : [];\n  var n = list.length;\n  var part = function (s) { return String((s && s.data && s.data.part) || ''); };\n  if (n === 1) return part(list[0]) ? 'part_single' : '';\n  var seen = {};\n  for (var k = 0; k < n; k++) {\n    var p = part(list[k]);\n    var want = U ? U.fill(U.t('core.list.picture_of'), { i: k + 1, n: n }) : null;\n    if (!p || (want !== null && p !== want) || seen[p]) return 'part_missing';\n    seen[p] = true;\n  }\n  if (!Array.isArray(texts) || texts.length !== n) return 'caption_missing';\n  for (var j = 0; j < n - 1; j++) if (!String(texts[j] || '').trim()) return 'caption_missing';\n  return '';\n}\nconst R = $('Read cards config').first().json;\nconst P =$('Build prompt').first().json.pic || {};\nlet png = null;\nif (!R.error && R.theme && Number(R.budget_ms) > 0) {\n  try {\n    const res = await this.helpers.httpRequest({ method: 'POST', url: 'http://127.0.0.1:8085/render', timeout: Math.max(1, Math.round(Number(R.budget_ms))),\n      headers: { 'content-type': 'application/json' }, json: false, encoding: 'arraybuffer', returnFullResponse: true, ignoreHttpStatusErrors: true,\n      body: JSON.stringify({ template: P.template, theme: R.theme === 'dark' ? 'dark' : 'light', lang: P.lang || 'en', data: P.data }) });\n    if (res.statusCode === 200) png = Buffer.from(res.body).toString('base64');\n  } catch (e) { png = null; }\n}\n// ein Bild: keine Marke „Bild i von n“ (sonst Text-Fassung)\nif (png && checkPictureSequence([P], [String(P.caption || '')])) png = null;\nreturn [{ json: { png } }];"
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Waechter einer Bild-Folge (docs/reference/ui.md *Bild-Karten*), vor dem Senden in jeder Stelle, die den Bild-Maler ruft\n// (Pflicht: tests/cards/picture_sequence.test.mjs). Reines Skript ohne Import wie list_picture.js.\n//   checkPictureSequence(specs, texts, U) -> '' (gut) | 'part_missing' | 'part_single' | 'caption_missing'\n//     specs = die Bilder [{template, data}] in Sende-Reihenfolge, texts = die Zeile unter jedem Bild (gleich lang).\n//     Mehrere Bilder: jedes traegt data.part = core.list.picture_of {i, n}; jedes vor dem letzten eine Zeile darunter\n//     (sonst wirkt ein Folge-Bild wie die alte Karte noch einmal). Ein Bild: keine Marke.\n//     Ohne U (Sende-Stelle ohne Textkatalog, core.sub_hitl_send) prueft er statt des Wortlauts, dass jede Marke da und\n//     verschieden ist; den Wortlaut prueft dann der Test der Zuordnung (tests/cards/object_picture.test.mjs).\nfunction checkPictureSequence(specs, texts, U) {\n  var list = Array.isArray(specs) ? specs : [];\n  var n = list.length;\n  var part = function (s) { return String((s && s.data && s.data.part) || ''); };\n  if (n === 1) return part(list[0]) ? 'part_single' : '';\n  var seen = {};\n  for (var k = 0; k < n; k++) {\n    var p = part(list[k]);\n    var want = U ? U.fill(U.t('core.list.picture_of'), { i: k + 1, n: n }) : null;\n    if (!p || (want !== null && p !== want) || seen[p]) return 'part_missing';\n    seen[p] = true;\n  }\n  if (!Array.isArray(texts) || texts.length !== n) return 'caption_missing';\n  for (var j = 0; j < n - 1; j++) if (!String(texts[j] || '').trim()) return 'caption_missing';\n  return '';\n}\nconst R = $json;\nconst P = $('Build prompt').first().json.pic || {};\nlet png = null;\nif (!R.error && R.theme && Number(R.budget_ms) > 0) {\n  try {\n    const res = await this.helpers.httpRequest({ method: 'POST', url: 'http://127.0.0.1:8085/render', timeout: Math.max(1, Math.round(Number(R.budget_ms))),\n      headers: { 'content-type': 'application/json' }, json: false, encoding: 'arraybuffer', returnFullResponse: true, ignoreHttpStatusErrors: true,\n      body: JSON.stringify({ template: P.template, theme: R.theme === 'dark' ? 'dark' : 'light', lang: P.lang || 'en', data: P.data }) });\n    if (res.statusCode === 200) png = Buffer.from(res.body).toString('base64');\n  } catch (e) { png = null; }\n}\n// ein Bild je Nachricht: keine Marke „Bild i von n“ (sonst Text-Fassung)\nif (png && checkPictureSequence([P], [String(P.caption || '')])) png = null;\nreturn { json: { png } };"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        880,
+        900,
         -820
       ],
       "id": "1b669550-80f1-5c41-9b72-3e1c79ecc39c",
@@ -284,7 +284,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1060,
+        1080,
         -820
       ],
       "id": "4da9d6a2-2bda-576b-850b-3d00527bd9ff",
@@ -298,7 +298,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ disable_notification: !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Build prompt').first().json.chat_id), photo: $json.png, caption: String($('Build prompt').first().json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Build prompt').first().json.pic.rows) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: !(!['notice', 'morning'].includes(String($('Start').first().json.send_next || ''))) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Build prompt').first().json.chat_id), photo: $json.png, caption: String($('Build prompt').first().json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Build prompt').first().json.pic.rows) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -313,7 +313,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1240,
+        1260,
         -900
       ],
       "id": "0681efc4-7b96-5bba-b6b1-d7d8b416c365",
@@ -353,7 +353,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1440,
+        1460,
         -900
       ],
       "id": "0fe95b37-439d-5146-ae56-f90c3ca146c2",
@@ -385,7 +385,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1640,
+        1660,
         -740
       ],
       "id": "e294fb52-c160-57ae-a23d-75183909cf96",
@@ -399,7 +399,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1840,
+        1860,
         -740
       ],
       "id": "81d3cfb6-c125-56be-90d1-3429086f4616",
@@ -413,7 +413,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify(({ disable_notification: !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Build prompt').first().json.chat_id), photo: $('Paint picture').first().json.png, caption: String($('Build prompt').first().json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Build prompt').first().json.pic.rows) || null })) }}",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: !(!['notice', 'morning'].includes(String($('Start').first().json.send_next || ''))) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Build prompt').first().json.chat_id), photo: $('Paint picture').item.json.png, caption: String($('Build prompt').first().json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Build prompt').first().json.pic.rows) || null })) }}",
         "options": {
           "timeout": 17000,
           "response": {
@@ -428,7 +428,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2040,
+        2060,
         -740
       ],
       "id": "a9c4f976-bd69-5564-b07c-87ccb2fc9214",
@@ -468,7 +468,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2240,
+        2260,
         -740
       ],
       "id": "fabc3268-3f6f-518c-9b01-e8501de3d6ea",
@@ -617,7 +617,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !(!['notice', 'morning'].includes(String($('Start').first().json.send_next || ''))) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -664,7 +664,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !(!['notice', 'morning'].includes(String($('Start').first().json.send_next || ''))) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -717,7 +717,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !(!['notice', 'morning'].includes(String($('Start').first().json.send_next || ''))) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -776,7 +776,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !(!['notice', 'morning'].includes(String($('Start').first().json.send_next || ''))) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -835,7 +835,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !(!['notice', 'morning'].includes(String($('Start').first().json.send_next || ''))) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -906,7 +906,7 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !(String($('Start').first().json.send_next || '') !== 'notice') && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !(!['notice', 'morning'].includes(String($('Start').first().json.send_next || ''))) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
         "chatId": "={{ String($('Build prompt').first().json.chat_id) }}",
@@ -1256,64 +1256,6 @@
         ]
       ]
     },
-    "Picture?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Read cards config",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Buttons",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Read cards config": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Paint picture",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Paint picture": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Painted?",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Painted?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send photo",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Buttons",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Buttons": {
       "main": [
         [
@@ -1501,6 +1443,64 @@
           {
             "index": 0,
             "node": "Record message",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Picture?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read cards config",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read cards config": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Paint picture",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Paint picture": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Painted?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Painted?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send photo",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
             "type": "main"
           }
         ]

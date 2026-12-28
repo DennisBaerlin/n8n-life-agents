@@ -27,10 +27,10 @@
 # Allowlist: scripts/build/role_test_lint_allowlist.json {fn, reason}, Ratchet wie core_literal. Mit dem
 # DEFINER-Filter bleibt sie leer; ein Orphan-Eintrag ist ein Fehler.
 #
-# Gegenrichtung (C): jeder core./agent.-Aufruf eines gebauten Workflow-Knotens unter einer engen Rolle
+# Gegenrichtung (C): jeder core./agent.-Aufruf eines gebauten Workflow-Knotens oder im Dienst kern unter einer engen Rolle
 # muss fuer diese Rolle ausfuehrbar sein (PUBLIC-Default oder Grant), Details am Block unten.
 #
-# Zweig (D): jede fn, die ein Workflow unter einer engen Rolle aufruft (auch _rw), hat einen SET-ROLE-Test in tests/db oder
+# Zweig (D): jede fn, die ein Workflow oder ein Paket im Dienst kern unter einer engen Rolle aufruft (auch _rw), hat einen SET-ROLE-Test in tests/db oder
 # steht in scripts/build/role_test_gap_allowlist.json (Deckel 0 Eintraege, Orphan = Fehler); die Rolle/fn-Paare stehen erzeugt in
 # tests/db/cross/test_role_catalog_exec.sql (Ausfuehrungsrechte samt Helfern) und test_role_call_probe.sql (Aufruf unter der
 # Rolle, Tabellenrechte im Koerper); eine veraltete Paar-Liste ist ein Fehler, -WriteCatalog schreibt sie neu (nur ohne andere
@@ -242,33 +242,37 @@ foreach ($f in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Recurse -Filter 
 }
 if ($revoked.Count -lt 1) { Fail "(C) keine REVOKE-FROM-public-fn gefunden -- REVOKE-Parser kaputt? (erwartet >=1)" }
 $callRx = [regex]'\b(core|agent)\.(fn_[a-z0-9_]+)\s*\('
-$nCalls = 0
-foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json'))) {
+$calls = @(foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json'))) {
     $wf = [System.IO.File]::ReadAllText($wfFile.FullName, $u8) | ConvertFrom-Json
     foreach ($n in @($wf.nodes)) {
         if (-not $n.credentials -or -not $n.credentials.postgres) { continue }
         if ([string]$n.credentials.postgres.id -notmatch '^__CRED_POSTGRES_([A-Z0-9_]+)_(RO|RW)__$') { continue }
         $role = ($Matches[1] + '_' + $Matches[2]).ToLower()
-        $isPkg = $role -notin @('core_ro', 'context_ro')
-        foreach ($m in $callRx.Matches([string]$n.parameters.query)) {
-            $fn = "$($m.Groups[1].Value).$($m.Groups[2].Value)"; $nCalls++
-            $where = "$($wf.name) / '$($n.name)' (Rolle $role)"
-            if ($isPkg -and $m.Groups[1].Value -eq 'agent') {
-                Fail "(C) $where ruft $fn -- Schema agent ist fuer Paket-Rollen unsichtbar; ueber ein publiziertes core-Fenster lesen."
-                continue
-            }
-            $g = $grantMap[$fn]
-            $granted = $g -and ($g.ContainsKey($role) -or ($isPkg -and $g.ContainsKey('%' + $role.Substring($role.Length - 2))))
-            if (-not $granted -and ($role -eq 'context_ro' -or $revoked.ContainsKey($fn))) {
-                Fail "(C) $where ruft $fn ohne Ausfuehrungsrecht (REVOKE PUBLIC, kein Grant an $role) -> zur Laufzeit permission denied. Grant am Rollen-Ort ergaenzen (+ Rollen-Test) ODER eine fuer $role freigegebene fn nutzen."
-            }
-        }
+        foreach ($m in $callRx.Matches([string]$n.parameters.query)) { @{ Role = $role; Fn = "$($m.Groups[1].Value).$($m.Groups[2].Value)"; Where = "$($wf.name) / '$($n.name)'" } }
+    }
+})
+foreach ($d in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) { $calls += @(Get-KernRoleCalls $d.FullName) }
+$nCalls = 0
+foreach ($c in $calls) {
+    $role = $c.Role; $fn = $c.Fn; $where = "$($c.Where) (Rolle $role)"
+    if (-not $fn) { Fail "(C) ${where}: Aufruf nicht lesbar -> Rolle als Text direkt am Aufruf (ctx.db.as('<rolle>').one(...)) oder ueber const db = ctx.db.as('<rolle>')."; continue }
+    if ($fn -notmatch '^(core|agent)\.') { continue }
+    $nCalls++
+    $isPkg = $role -notin @('core_ro', 'context_ro')
+    if ($isPkg -and $fn -like 'agent.*') {
+        Fail "(C) $where ruft $fn -- Schema agent ist fuer Paket-Rollen unsichtbar; ueber ein publiziertes core-Fenster lesen."
+        continue
+    }
+    $g = $grantMap[$fn]
+    $granted = $g -and ($g.ContainsKey($role) -or ($isPkg -and $g.ContainsKey('%' + $role.Substring($role.Length - 2))))
+    if (-not $granted -and ($role -eq 'context_ro' -or $revoked.ContainsKey($fn))) {
+        Fail "(C) $where ruft $fn ohne Ausfuehrungsrecht (REVOKE PUBLIC, kein Grant an $role) -> zur Laufzeit permission denied. Grant am Rollen-Ort ergaenzen (+ Rollen-Test) ODER eine fuer $role freigegebene fn nutzen."
     }
 }
 if ($nCalls -lt 1) { Fail "(C) keine core./agent.-Aufrufe unter engen Rollen gefunden -- Workflow-Parser kaputt? (erwartet >=1)" }
 if ($Verbose) { Write-Host "  (C) $nCalls Aufruf(e) unter engen Rollen geprueft" -ForegroundColor DarkGray }
 
-# --- (D) jede fn, die ein Workflow unter enger Rolle aufruft: Rollen-Test oder Eintrag in der schrumpfenden Liste ---
+# --- (D) jede fn, die ein Workflow oder der Dienst kern unter enger Rolle aufruft: Rollen-Test oder Eintrag in der schrumpfenden Liste ---
 # Rollen-Perspektiv-Pflicht (sql.md): die Liste scripts/build/role_test_gap_allowlist.json ({entries: {schema.fn: Grund}})
 # ist leer und hat den Deckel aus Compare-RoleGap; eine Ausnahme braucht dort einen angehobenen Wert. Die Paar-Liste
 # (Rolle, fn) steht erzeugt in tests/db/cross/test_role_catalog_exec.sql (Ausfuehrungsrechte, auch der Helfer); -WriteCatalog
@@ -301,12 +305,12 @@ foreach ($catName in 'test_role_catalog_exec.sql', 'test_role_call_probe.sql') {
         Write-Host "  (D) $catName neu geschrieben: $($gapPairs.Count) Paare" -ForegroundColor Cyan
     }
     elseif (($cm.Groups[2].Value.Trim() -replace '\r', '') -ne ($catBlock.Trim() -replace '\r', '')) {
-        Fail "(D) Paar-Liste in $catName ist nicht aktuell (Workflow-Aufrufe geaendert) -> .\scripts\role_test_lint.ps1 -WriteCatalog"
+        Fail "(D) Paar-Liste in $catName ist nicht aktuell (Aufrufe geaendert) -> .\scripts\role_test_lint.ps1 -WriteCatalog"
     }
 }
 
 if ($fails -eq 0) {
-    Write-Host "role_test_lint: OK ($($required.Count) DEFINER/_ro-Bruecken-fn(s) rollen-getestet, 0 Luecken; Workflow-Aufrufe unter engen Rollen freigegeben)" -ForegroundColor Green
+    Write-Host "role_test_lint: OK ($($required.Count) DEFINER/_ro-Bruecken-fn(s) rollen-getestet, 0 Luecken; Aufrufe unter engen Rollen freigegeben)" -ForegroundColor Green
 } else {
     Write-Host "role_test_lint: $fails Fehler" -ForegroundColor Red
 }

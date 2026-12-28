@@ -1,4 +1,6 @@
 // Zusammenbau und Start des Kerns. assemble ist die einzige Stelle, die Module verbindet; die Tests benutzen dieselbe.
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import pg from 'pg';
 import { sendHandoffPicture } from '../../../packages/core/kern/lib/send_lists.ts';
 import { contextFor, makeRunner } from './agent.ts';
@@ -38,7 +40,7 @@ import { makeTapped } from './tapped.ts';
 import { makeTelegram, makeUpdateSource, unaskedOnly } from './telegram.ts';
 import { makeTelegramFiles } from './telegram_file.ts';
 import { KernError } from './types.ts';
-import type { CronContext, Db, DbRole, DefinitionProblem, HttpClient, Log, PackageName, Queryable, Registry, SendPictures, ToolKey } from './types.ts';
+import type { CronContext, Db, DbRole, DefinitionProblem, HttpClient, Log, PackageName, Queryable, Registry, SendPictures, TelegramOut, ToolKey } from './types.ts';
 import { makeUncollected } from './uncollected.ts';
 import { makeToolRunner } from './write_tool.ts';
 
@@ -149,11 +151,25 @@ function readsWithoutLogin(registry: Registry, db: Db, installed: Installed): De
   return [...registry.tools.values()].flatMap(({ key, package: pkg, def }) => (def.kind === 'read' && def.role && installed.has(pkg) && !db.hasRole(def.role) ? [{ where: key, problem: 'role_login_missing' }] : []));
 }
 
-// Ein Tippfehler in KERN_AGENTS oder KERN_CRONS schaltete sonst still nichts ein.
-function unknownNames(config: KernConfig, registry: Registry): DefinitionProblem[] {
-  const check = (where: string, names: '*' | readonly string[], known: ReadonlyMap<string, unknown>): DefinitionProblem[] =>
+// Agenten der Pakete, die es im Baum gibt, hier aber nicht installiert sind.
+async function agentsElsewhere(packagesDir: string, installed: Installed): Promise<Set<string>> {
+  const names = new Set<string>();
+  for (const pkg of (await readdir(packagesDir)).filter((name) => !installed.has(name))) {
+    try {
+      const manifest = JSON.parse(await readFile(join(packagesDir, pkg, 'manifest.json'), 'utf8')) as { provides?: { agents?: { name: string }[] } };
+      for (const agent of manifest.provides?.agents ?? []) names.add(agent.name);
+    } catch { /* unlesbar: meldet loadRegistry */ }
+  }
+  return names;
+}
+
+// Ein Tippfehler in KERN_AGENTS oder KERN_CRONS schaltete sonst still nichts ein. KERN_AGENTS ist auf jedem Gerät gleich, KERN_CRONS grenzt
+// schon KERN_CRONS_READY auf die installierten Pakete ein.
+async function unknownNames(config: KernConfig, registry: Registry, installed: Installed): Promise<DefinitionProblem[]> {
+  const check = (where: string, names: '*' | readonly string[], known: { has(name: string): boolean }): DefinitionProblem[] =>
     (names === '*' ? [] : names.filter((n) => !known.has(n)).map((n) => ({ where, problem: `not_loaded: ${n}` })));
-  return [...check('KERN_AGENTS', config.agents, registry.agents), ...check('KERN_CRONS', config.crons, registry.crons)];
+  const agents = new Set([...registry.agents.keys(), ...await agentsElsewhere(config.packagesDir, installed)]);
+  return [...check('KERN_AGENTS', config.agents, agents), ...check('KERN_CRONS', config.crons, registry.crons)];
 }
 
 // overrides.ingress: Tests bringen eigene Teile mit; dann baut der Dienst keinen Verteiler.
@@ -203,7 +219,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const missing = view ? ['orchestrator', ...view.routed.map((a) => a.name)].filter((name) => !registry.agents.has(name)) : [];
     if (missing.length) registry = { ...registry, agents: new Map([...registry.agents].filter(([name]) => name !== 'orchestrator')) };
     const early = missing.length ? [{ where: 'KERN_INGRESS', problem: `ingress_agents_missing: ${missing.join(', ')}` }] : [];
-    const hints = [...readsWithoutLogin(registry, db, installed), ...unknownNames(config, registry), ...early];
+    const hints = [...readsWithoutLogin(registry, db, installed), ...await unknownNames(config, registry, installed), ...early];
     for (const { where, problem } of hints) log('definition_problem', { where, problem });
     registry = { ...registry, problems: [...registry.problems, ...hints] };
 
@@ -212,7 +228,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const secrets = secretsFor(registry, config.packageSecret);
     const tools = makeToolRunner({ registry, db, log, alert, secrets });
     const picturesOver = (d: Pick<PictureDeps, 'db' | 'tg'>): SendPictures => (order) => sendPictures({ ...d, http, log, painterUrl: config.cardUrl }, order);
-    const reach = { registry, db, model, http, files, secrets, tg, pictures: picturesOver({ db, tg }), log };
+    const reach = { registry, db, model, http, files, secrets, tg, pictures: (to: TelegramOut) => picturesOver({ db, tg: to }), log };
     const parking = makeParking({
       db, log, tg, http, ownerChatId: config.ownerChatId, painterUrl: config.cardUrl, tools, alert,
       wakeUrl: (runId) => `http://127.0.0.1:${port}/hitl/wake?run=${runId}`,

@@ -128,7 +128,7 @@ CREATE TRIGGER trg_job_matches_touch BEFORE UPDATE ON career.job_matches
 --   Muster finance.market_prices (datierter Cache, PK (identitaet, as_of), vom deterministischen Cron
 --   geschrieben, vom Render gelesen). Maschinell geholte Markt-Zahlen gehoeren nicht in den
 --   owner/agent-kuratierten career_planning-Fakten-Sidecar.
---   Befuellt vom Cron agent.career.cron_refresh_market_signals (keyless oeffentliche Bundesagentur-Jobsuche
+--   Befuellt vom Zeitplan career.refresh_market_signals (Dienst kern; keyless oeffentliche Bundesagentur-Jobsuche
 --   /pc/v6/jobs -> maxErgebnisse = Posting-Count; kein LLM, kein PII, kein paid Key) -> career.fn_upsert_
 --   market_signals. Der Trend ueber die Zeit braucht die Historie, daher eine datierte Cache-Tabelle.
 --   Das amtliche Gehaltsband steht nicht hier: der Entgeltatlas blockt den automatischen Zugriff

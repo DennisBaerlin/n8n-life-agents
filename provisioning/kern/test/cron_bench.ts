@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Db, HttpClient, JsonObject, PackageName, Queryable } from '../src/types.ts';
 import { collectLog, kern, OWNER, REPO, waitingAlarms } from './helpers.ts';
 import type { Mocks, TgCall } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf, nodeView } from './tool_bench.ts';
+import { builtNodes, evaluate, keyWatch, nodeOf, nodeView } from './tool_bench.ts';
 import type { Items, Node } from './tool_bench.ts';
 import type { Recorder } from './recorder.ts';
 
@@ -66,14 +66,16 @@ export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks,
       const [messages, models, pictures] = [m.tgCalls().length, m.modelCalls().length, painter?.calls.length ?? 0];
       const waiting = (await alarms()).length;
       const { log, rows } = collectLog();
-      const k = await kern({ ...o, ...(painter ? { cardUrl: painter.url } : {}), db, packagesDir: join(REPO, 'packages'), agents: [], crons: [key], mocks: m, log });
+      const watched = keyWatch(db, log);
+      const k = await kern({ ...o, ...(painter ? { cardUrl: painter.url } : {}), db: watched.db, packagesDir: join(REPO, 'packages'), agents: [], crons: [key], mocks: m, log });
       try {
         const cron = k.registry.crons.get(key) ?? assert.fail(`${key} nicht geladen: ${JSON.stringify(k.registry.problems)}`);
         await admin.many("UPDATE core.config SET value = '* * * * *' WHERE package = $1 AND category = 'schedule' AND key = $2", [cron.package, cron.def.scheduleKey]);
         await forget('core.schedule_state');
         await admin.many("INSERT INTO core.schedule_state (key, last_due_at) VALUES ($1, now() - interval '1 hour')", [key]);
         await k.scheduler.tick();
-      } finally { await k.stop({ waitMs: 0 }); }
+      } finally { await k.stop({ waitMs: 0 }); await watched.db.close(); }
+      assert.deepEqual(await watched.unread(), []);
       const sent = readable(m.tgCalls().slice(messages));
       return { sent, alarms: (await alarms()).slice(waiting), painted: (painter?.calls ?? []).slice(pictures).map((c) => c.body), rows, prompts: m.modelCalls().slice(models), code: rows.find((r) => r.event === 'schedule_error')?.fields.code, ran: rows.some((r) => r.event === 'schedule_run') };
     },

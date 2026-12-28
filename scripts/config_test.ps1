@@ -9,7 +9,8 @@
 #       Werte, die der Installer je Installation setzt (telegram.bot_username), tragen managed_by instance.
 #   (3) Zeitplan-Platzhalter: jeder `__CFG_SCHEDULE_<KEY>__` in packages/<pkg>/workflows/*.json hat seine Zeile
 #       .config.schedule.<key> im Manifest DESSELBEN Pakets, und jede schedule-Zeile wird von einem Workflow genutzt
-#       (der Installer setzt den Wert beim Einspielen ein, provisioning/lib/deploy_workflows.sh).
+#       (der Installer setzt den Wert beim Einspielen ein, provisioning/lib/deploy_workflows.sh). Ein Paket im Dienst kern
+#       (Manifest "runtime": "kern") hat statt des Platzhalters scheduleKey in packages/<pkg>/kern/**/*.ts.
 #   (4) Modelle wirken zur Laufzeit — statisch ueber die gebauten Workflows + den Bau-Code:
 #       (a) jeder Bezug $('<Knoten>').item|first().json.model.<key> zeigt auf einen Config-Knoten DESSELBEN Workflows;
 #           bei 'Load model config' (New-ModelConfigNode) muss der Knoten genau diesen Key laden und dem Bezug im
@@ -20,6 +21,8 @@
 #           model.<key> steht nur in einem Paket (core.config UNIQUE(category,key));
 #       (c) jeder Anthropic-HTTP-Knoten (url */v1/messages) geht ueber den LLM-Gateway (nie api.anthropic.com), traegt kein
 #           Modell-Literal und liest das Modell aus einem Config-Knoten; findet (4) keinen solchen Knoten, ist das ein Fehler;
+#           Dienst kern: configKey und modelId(<db>, '<pkg>', '<key>') sind die Leser, beide mit Manifest-Zeile; kein Modell-Name
+#           und kein api.anthropic.com in einer Quelle.
 #       (d) die Bau-Zeit-Helfer Get-PackageConfig/Get-AnthropicModel duerfen im Bau-Code nicht vorkommen.
 #   (5) Modell-Register packages/core/seed/ai_models.json (Quelle des Selector-Baus): mode chat|embedding, chat <=>
 #       selector_index, Chat nur Anthropic, Chat-Nummern lueckenlos 1..n, und jeder Manifest-model.*-Standard ist dort
@@ -36,6 +39,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot  = git -C $PSScriptRoot rev-parse --show-toplevel
+. (Join-Path $PSScriptRoot 'lib\config_reads.ps1')
 
 $script:failed = 0
 function Fail([string]$Msg) { Write-Host "  [FAIL] $Msg" -ForegroundColor Red; $script:failed++ }
@@ -167,7 +171,26 @@ if ($instanceSeen -ne $InstanceKeys.Count) { Fail "Installations-Werte: $instanc
 Write-Host "  (2) $entries Config-Eintraege geprueft ($($schedules.Count) Zeitplaene)"
 
 # ---------- (3) Zeitplan-Platzhalter <-> schedule-Zeilen ----------
+foreach ($e in (Test-ConfigReadScanner)) { Fail $e }
+# Zeitplan- und Modell-Angaben der Pakete im Dienst kern, fuer (3) und (4)
+$kernReads = @(); $kernCount = 0
+foreach ($pkgDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) {
+    foreach ($src in (Get-KernSources $pkgDir.FullName)) {
+        $kernCount++
+        foreach ($r in (Get-TsReads $src.Text $pkgDir.Name)) { if ($r.kind -eq 'ts') { $r.where = $src.Rel; $kernReads += $r } }
+        if ($src.Text -match "['""``]claude-|api\.anthropic\.com") { Fail "$($src.Rel): '$($Matches[0])' im Code -- Modell per configKey oder modelId zur Laufzeit lesen, Aufrufe gehen ueber ctx.model" }
+    }
+}
+# Die Lese-Stellen einer Kategorie im Dienst; jede braucht einen festen Key und ihre Zeile im Manifest.
+function Get-DeclaredKernReads([string]$Cat, $Declared) {
+    foreach ($r in @($kernReads | Where-Object { $_.cat -eq $Cat })) {
+        if (-not $r.key) { Fail "$($r.where): $Cat mit berechnetem Paket oder Key -- beide als Text schreiben, sonst ist der Leser nicht pruefbar"; continue }
+        if (-not $Declared.ContainsKey("$($r.pkg)|$($r.key)")) { Fail "$($r.where): liest $Cat.$($r.key), im Manifest von '$($r.pkg)' fehlt die Zeile .config.$Cat.$($r.key)" }
+        $r
+    }
+}
 $used = @{}
+foreach ($r in @(Get-DeclaredKernReads 'schedule' $schedules)) { $used["$($r.pkg)|$($r.key)"] = $true }
 foreach ($pkgDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) {
     $wfDir = Join-Path $pkgDir.FullName 'workflows'
     if (-not (Test-Path $wfDir)) { continue }
@@ -186,10 +209,10 @@ foreach ($pkgDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory))
 foreach ($id in $schedules.Keys) {
     if (-not $used.ContainsKey($id)) {
         $p = $id -split '\|'
-        Fail "$($p[0]): .config.schedule.$($p[1]) wird von keinem Workflow des Pakets genutzt (kein __CFG_SCHEDULE_$($p[1].ToUpperInvariant())__) — tote Zeile oder Build vergessen?"
+        Fail "$($p[0]): .config.schedule.$($p[1]) wird von keinem Workflow des Pakets genutzt (kein __CFG_SCHEDULE_$($p[1].ToUpperInvariant())__, im Dienst kern kein scheduleKey) — tote Zeile oder Build vergessen?"
     }
 }
-Write-Host "  (3) $($used.Count) Zeitplan-Platzhalter in den Workflows geprueft"
+Write-Host "  (3) $($used.Count) Zeitplaene in Workflows und Dienst geprueft"
 
 # ---------- (4) Modelle zur Laufzeit: Bezuege <-> Config-Knoten <-> Manifest ----------
 $cfgNode      = 'Load model config'                  # New-ModelConfigNode
@@ -204,6 +227,7 @@ foreach ($id in $modelKeys.Keys) {
     $anyModelKey[$p[1]] = $p[0]
 }
 $readKeys = @{}; $refCount = 0; $httpCount = 0
+foreach ($r in @(Get-DeclaredKernReads 'model' $modelKeys)) { $refCount++; $readKeys[$r.key] = $true }
 foreach ($pkgDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) {
     $wfDir = Join-Path $pkgDir.FullName 'workflows'
     if (-not (Test-Path $wfDir)) { continue }
@@ -275,7 +299,7 @@ foreach ($pkgDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory))
 }
 foreach ($id in $modelKeys.Keys) {
     $k = ($id -split '\|')[1]
-    if (-not $readKeys.ContainsKey($k)) { Fail "$($id -replace '\|', ': model.'): wird von keinem Workflow gelesen — die Zeile in config list wirkt nicht" }
+    if (-not $readKeys.ContainsKey($k)) { Fail "$($id -replace '\|', ': model.'): wird weder von einem Workflow noch im Dienst kern gelesen — die Zeile in config list wirkt nicht" }
 }
 $srcFiles = @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Recurse -Filter '*.ps1' -File | Where-Object { $_.FullName -match '[\\/]build[\\/]' })
 $srcFiles += @(Get-ChildItem (Join-Path $RepoRoot 'scripts\build') -Recurse -Filter '*.ps1' -File)
@@ -289,7 +313,7 @@ foreach ($f in $srcFiles) {
     }
 }
 if ($httpCount -eq 0) { Fail "(4) kein Anthropic-HTTP-Knoten (url */v1/messages) gefunden — der Modell-Literal-Waechter liefe still leer (Selektor pruefen)" }
-Write-Host "  (4) $refCount Modell-Bezuege + $httpCount Anthropic-HTTP-Knoten geprueft; $($readKeys.Count) Keys gelesen, $($modelKeys.Count) Manifest-Modell-Zeilen"
+Write-Host "  (4) $refCount Modell-Bezuege + $httpCount Anthropic-HTTP-Knoten + $kernCount Dienst-Quellen geprueft; $($readKeys.Count) Keys gelesen, $($modelKeys.Count) Manifest-Modell-Zeilen"
 
 # ---------- (5) Modell-Register packages/core/seed/ai_models.json ----------
 # Der Bau liest die JSON (New-ModelSelectorBundle verdrahtet Eingang selector_index-1 bei numberInputs = Anzahl der

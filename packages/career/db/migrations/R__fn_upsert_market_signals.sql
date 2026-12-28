@@ -1,9 +1,9 @@
 -- ============================================================
 -- career.fn_upsert_market_signals (ATOMIC UPSERT)
---   Atomarer Markt-Signal-Upsert (datierter Posting-Count-Cache), vom Cron agent.career.cron_refresh_market_signals
+--   Atomarer Markt-Signal-Upsert (datierter Posting-Count-Cache), vom Zeitplan career.refresh_market_signals (Dienst kern)
 --   aufgerufen (keyless Bundesagentur-Jobsuche-Fetch -> diese fn, kein LLM). Muster finance.fn_upsert_market_prices:
 --   extrahiert + still-guarded, damit die Upsert-Invarianten deterministisch testbar sind
---   (tests/db/career/test_fn_upsert_market_signals.sql) statt nur im Cron-Node zu leben. Laeuft unter dem
+--   (tests/db/career/test_fn_upsert_market_signals.sql) statt nur im Zeitplan zu leben. Laeuft unter dem
 --   Haupt-RW-Cred (schreibt career.market_signals). Nur Posting-Count; das Gehaltsband liefert der Advisor
 --   on-demand via web_search (Entgeltatlas blockt automatischen Zugriff).
 --

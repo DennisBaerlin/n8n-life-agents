@@ -10,7 +10,7 @@ import { KernError } from '../src/types.ts';
 import type { Db, HttpClient, JsonObject, Queryable } from '../src/types.ts';
 import { faultyDb, freshDb, household, kern, launchKern, mocks, REPO, sleep, TIME_ZONE, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
-import { builtNodes } from './tool_bench.ts';
+import { builtNodes, packagesIn } from './tool_bench.ts';
 
 const PACKAGES = join(REPO, 'packages');
 const ONE = 'career.refresh_market_signals';
@@ -78,11 +78,19 @@ test('Gegenprobe: derselbe Ablauf mit einem Eintrag führt genau diesen aus', as
   assert.deepEqual([[...new Set(seen.claims)], seen.urls, seen.state, seen.runs], [[ONE], 1, [ONE], [ONE]]);
 });
 
-test('Jeder Zeitplan nimmt Uhrzeit und Schalter seines gebauten Ablaufs', async () => {
+// Umgezogene Zeitpläne: Uhrzeit und Schalter aus dem letzten gebauten Ablauf, Platzhalter __CFG_SCHEDULE_<X>__ und 'cron_enable','<x>'.
+const MOVED: Record<string, [string, string | null]> = {
+  'career.refresh_market_signals': ['refresh_market_signals', 'refresh_market_signals'],
+  'career.score_jobs': ['job_scan', 'score_jobs'],
+};
+
+test('Jeder Zeitplan nimmt Uhrzeit und Schalter seines gebauten Ablaufs, ein umgezogener die seines letzten', async () => {
   const { crons } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
   // In n8n der zweite Auslöser von refresh_fx_rates und refresh_market_prices, hier ein eigener Zeitplan. Er fragt deren Schalter selbst.
   assert.deepEqual([crons.get('finance.refresh_catchup')!.def.scheduleKey, crons.get('finance.refresh_catchup')!.def.enableKey], ['refresh_catchup', null]);
-  for (const { key, package: pkg, name, def } of crons.values()) {
+  const moved = [...crons.values()].filter((c) => packagesIn('kern').includes(c.package));
+  assert.deepEqual(Object.fromEntries(moved.map(({ key, def }) => [key, [def.scheduleKey, def.enableKey]])), MOVED);
+  for (const { key, package: pkg, name, def } of [...crons.values()].filter((c) => !moved.includes(c))) {
     if (key === 'finance.refresh_catchup') continue;
     const built = JSON.stringify(builtNodes(pkg, `cron_${name}`));
     // Läuft der Ablauf bei einem von zwei Schaltern (Owner, Mitglieder), fragt der Zeitplan beide selbst.

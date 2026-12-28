@@ -102,6 +102,18 @@ export const unaskedOnly = (tg: TelegramOut): TelegramOut => ({
   sendDocument: (chatId, doc, o) => tg.sendDocument(chatId, doc, { ...o, unasked: true }),
 });
 
+// Für einen Lauf: Wer selbst gefragt hat, bekommt seine Antwort; für alle anderen kommt die Nachricht ungefragt.
+export function answersOnly(tg: TelegramOut, ownChat: string): TelegramOut {
+  const unasked = unaskedOnly(tg);
+  const to = (chatId: string): TelegramOut => (chatId === ownChat ? tg : unasked);
+  return {
+    ...tg,
+    sendText: (chatId, text, o) => to(chatId).sendText(chatId, text, o),
+    sendPhoto: (chatId, png, o) => to(chatId).sendPhoto(chatId, png, o),
+    sendDocument: (chatId, doc, o) => to(chatId).sendDocument(chatId, doc, o),
+  };
+}
+
 // quiet = gerade außerhalb des Erinnerungs-Fensters. wait: nur Tests.
 export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { log: Log; quiet: () => Promise<boolean>; wait?: (ms: number) => Promise<unknown> }): TelegramOut {
   const wait = deps.wait ?? ((ms: number) => sleep(ms));

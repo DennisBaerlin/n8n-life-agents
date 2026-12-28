@@ -10,7 +10,7 @@ import { loadRegistry, specialistNames } from '../src/loader.ts';
 import { makeModel } from '../src/model.ts';
 import { buildSystem, REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { makeServices } from '../src/services.ts';
-import { KernError, type AgentDef, type Db, type FnName, type Json, type JsonObject, type LoadedAgent, type LoopEnd, type ModelRequest, type Queryable, type Registry, type RunFrame, type Sender, type TelegramOut } from '../src/types.ts';
+import { KernError, type AgentDef, type Db, type FnName, type Json, type JsonObject, type LoadedAgent, type LoopEnd, type ModelRequest, type Queryable, type Registry, type RunFrame, type SendOptions, type Sender, type TelegramOut } from '../src/types.ts';
 import { CHILD, collectLog, FIXTURE_PACKAGES, freshDb, household, mocks, OWNER, PARTNER, REPO, STRANGER, text, waitingAlarms, type Mocks } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof freshDb>>;
@@ -21,6 +21,7 @@ const SPECIALISTS = await specialistNames(join(REPO, 'packages'));
 const NO_FILES: RunnerDeps['files'] = { fetch: () => Promise.reject(new Error('keine Datei erwartet')) };
 const secretOf = (pkg: string) => (name: string): string => `${pkg}/${name}`;
 const NOTE = { title: 'Gärtnerin', employer: 'Beispiel GmbH' };
+const CONTEXT = { model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, pictures: () => async () => null, log: () => {} };
 before(async () => {
   t = await freshDb();
   await household(t.admin);
@@ -72,7 +73,7 @@ function setup(o: Setup = {}) {
     return o.limited?.(req) ? Promise.reject(new KernError('model', 'spend_limit', { resumeAt: '2027-02-01T00:00:00Z' })) : create(req);
   };
   const runner = makeRunner({
-    registry: reg, db, model, http, files: NO_FILES, secrets: secretOf, services: makeServices({ registry: reg, db, log }), tg, pictures: async () => null, log, specialists: SPECIALISTS, ...(o.runMs ? { runMs: o.runMs } : {}), ...(o.finishTurn ? { finishTurn: o.finishTurn } : {}),
+    registry: reg, db, model, http, files: NO_FILES, secrets: secretOf, services: makeServices({ registry: reg, db, log }), tg, pictures: () => async () => null, log, specialists: SPECIALISTS, ...(o.runMs ? { runMs: o.runMs } : {}), ...(o.finishTurn ? { finishTurn: o.finishTurn } : {}),
     settleLater: (id) => { later.push(id); },
     alert: o.alert ?? ((where: string, err: unknown, run?: string) => { alerts.push([where, err instanceof KernError ? err.code : 'unexpected', run]); return Promise.resolve(); }),
     runTool: o.runTool ?? (async (tool, input, ctx, id) => {
@@ -183,7 +184,7 @@ test('Anfrage ans Modell: Prompt, Grenzen und Modell des Agenten, Fenster des Ge
   assert.equal(r.status, 'parked');
   const agent = s.registry.agents.get('demo_agent')!;
   const { frames, sender } = s.parked[0]!;
-  const system = await buildSystem(agent.def, contextFor({ registry, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, pictures: async () => null, log: () => {} }, frames[1]!, sender, new AbortController().signal));
+  const system = await buildSystem(agent.def, contextFor({ ...CONTEXT, registry, db: t.db }, frames[1]!, sender, new AbortController().signal));
   assert.match(system, /Regeln des Musters/);
   assert.deepEqual(s.asked.map((q) => q.system.split(REPLY_LANGUAGE_RULE).slice(1)), s.asked.map(() => ['']), 'jeder Agent, ohne Zusatz: einmal, ganz am Ende');
   const id = (await t.admin.one<{ id: string }>("SELECT m.n8n_model_id AS id FROM core.config c JOIN agent.ai_models m ON m.model_key = c.value WHERE c.category = 'model' AND c.key = 'demo_agent'"))!.id;
@@ -522,18 +523,30 @@ test('Agent nach einem Update weg: der Lauf endet geordnet', async () => {
 });
 
 test('Kontext: Zugang ohne tx, fremder Agent wirft', () => {
-  const deps = { registry, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, pictures: async () => null, log: () => {} };
   const sender: Sender = { chat_id: String(OWNER), person_id: null, role: 'owner', is_owner: true, lang: 'de' };
-  const ctx = contextFor(deps, { run_id: 'r', agent: 'demo_agent', depth: 1, task: 'x' }, sender, new AbortController().signal);
+  const of = (agent: string) => contextFor({ ...CONTEXT, registry, db: t.db }, { run_id: 'r', agent, depth: 1, task: 'x' }, sender, new AbortController().signal), ctx = of('demo_agent');
   assert.deepEqual([ctx.package, ctx.chatId, Object.keys(ctx.db).sort()], ['demo', String(OWNER), ['as', 'freeSql']]);
-  assert.throws(() => contextFor(deps, { run_id: 'r', agent: 'nein', depth: 1, task: 'x' }, sender, new AbortController().signal), (e) => e instanceof KernError && e.code === 'agent_missing');
+  assert.throws(() => of('nein'), (e) => e instanceof KernError && e.code === 'agent_missing');
+});
+
+test('Kontext: Was ein Werkzeug an einen anderen Chat sendet, ist ungefragt, Text, Bild und Datei; im eigenen Chat ist es die Antwort', async () => {
+  const [own, other, seen] = [String(PARTNER), String(OWNER), [] as unknown[][]];
+  const note = (what: string) => async (chat: string, _x: unknown, o?: SendOptions) => seen.push([what, chat, o]);
+  const tg = { sendText: note('Text'), sendPhoto: note('Bild'), sendDocument: note('Datei') } as unknown as TelegramOut;
+  const ctx = contextFor({ ...CONTEXT, registry, db: t.db, tg, pictures: (to) => async (o) => { await to.sendPhoto(o.chatId, Buffer.from('')); return null; } },
+    { run_id: 'r', agent: 'demo_agent', depth: 1, task: 'x' }, { chat_id: own, person_id: null, role: 'partner', is_owner: false, lang: 'de' }, new AbortController().signal);
+  for (const chat of [own, other]) {
+    await ctx.tg.sendText(chat, 'x', { once: true });
+    await ctx.pictures({ chatId: chat, lang: 'de', candidates: [], buttons: [] }); await ctx.tg.sendDocument(chat, { name: 'x', mime: 'x', bytes: Buffer.from('') });
+  }
+  assert.deepEqual(seen, [['Text', own, { once: true }], ['Bild', own, undefined], ['Datei', own, undefined], ['Text', other, { once: true, unasked: true }], ['Bild', other, { unasked: true }], ['Datei', other, { unasked: true }]]);
 });
 
 test('Kontext: Geheimnis des eigenen Pakets, Texte, Datei-Zugang; Haushalts-Sicht nur bei einem Agenten mit enger Fassung in Frage', async () => {
   const of = (change: (a: LoadedAgent) => LoadedAgent, snapshot?: { household?: boolean }) => {
     const agents = new Map(registry.agents).set('demo_agent', change(registry.agents.get('demo_agent')!));
     const sender: Sender = { chat_id: String(CHILD), person_id: null, role: 'child', is_owner: false, lang: 'de' };
-    return contextFor({ registry: { ...registry, agents }, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, pictures: async () => null, log: () => {} },
+    return contextFor({ ...CONTEXT, registry: { ...registry, agents }, db: t.db },
       { run_id: 'r', agent: 'demo_agent', depth: 0, task: 'x', ...(snapshot ? { snapshot } : {}) }, sender, new AbortController().signal);
   };
   const plain = of((a) => a);

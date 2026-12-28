@@ -176,4 +176,84 @@ foreach ($twin in $twins) {
     Assert-That ($expected.Count -gt 0 -and $seen.Count -eq $expected.Count -and -not (Compare-Object $seen $expected)) "twin_${pkg}: die $($twin.Count) Teile zusammen = jeder der $($expected.Count) Faelle ausser skip ($($skip -join ', ')) genau einmal"
     Assert-That ($reds.Count -gt 0 -and $seenReds.Count -eq $reds.Count -and -not (Compare-Object $seenReds $reds)) "twin_${pkg}: jeder eingebaute Fehler laeuft genau einmal mit ($($reds -join ', '))"
 }
+
+# --- Umgezogene Pakete (Manifest "runtime": "kern") -----------------------------------------------------------------------
+# Fuer sie gibt es keinen n8n-Ablauf mehr: Keine Suite nennt ihn als Ziel, kein Fall schickt einen Auftrag an seine alte Kennung.
+. (Join-Path $repo 'scripts\build\lib\agent_routing.ps1')
+. (Join-Path $repo 'scripts\lib\mock_scenarios.ps1')
+$routes = (Get-AgentRouting (Get-PackageManifest $repo)).List
+$moved = @($routes | Where-Object { $_.Runtime -eq 'kern' })
+$stale = @([regex]::Matches([System.IO.File]::ReadAllText($gates), "(?m)^\s*(\w+)\s*= @\{[^\r\n]*(?:Twin = '(\w+)'|TargetWorkflow = 'agent\.(\w+)')") |
+    Where-Object { $_.Groups[2].Value -in $moved.Package -or $_.Groups[3].Value -in $moved.Name } | ForEach-Object { $_.Groups[1].Value })
+Assert-That ($moved.Count -and -not $stale.Count) "keine Suite faehrt ein umgezogenes Paket ueber n8n ($($moved.Package -join ', '); gefunden: $($stale -join ', '))"
+foreach ($pkg in @($moved.Package | Sort-Object -Unique)) {
+    $said = ''; try { [void](Get-TwinSettings $pkg) } catch { $said = "$_" }
+    Assert-That ($said -match "'$pkg' laeuft nur noch im Dienst kern") "-Twin ${pkg}: lehnt ab, bevor er Fall-Dateien liest ($said)"
+}
+$wfNames = @{}; foreach ($f in Get-ChildItem (Join-Path $repo 'packages/*/workflows/*.json')) { $id, $name = $f.BaseName -split '-(?=[a-z]+\.)', 2; $wfNames[$name] = $id }
+$infraCases = @(Get-SuiteCases (Join-Path $repo 'tests/agent/core/infra_cases.json'))
+$gone = @(@($infraCases | ForEach-Object { [pscustomobject]@{ Id = $_.id; Wf = $_.target_name } }) + @($riCases | ForEach-Object { [pscustomobject]@{ Id = $_.id; Wf = $_.expected_sub } }) |
+    Where-Object { $_.Wf -and -not $wfNames.ContainsKey([string]$_.Wf) } | ForEach-Object { "$($_.Id) -> $($_.Wf)" })
+Assert-That ($wfNames.Count -gt 50 -and -not $gone.Count) "jeder Ziel-Ablauf der Fall-Dateien liegt in packages/*/workflows (fehlt: $($gone -join ', '))"
+$odd = @(foreach ($c in $infraCases | Where-Object { $_.harness_path -eq 'dispatch-test' -and $_.body.agent }) {
+    $r = $routes | Where-Object { $_.Name -ceq $c.body.agent }
+    $ok = if ($r.Runtime -eq 'kern') { $c.body.workflow_id -ceq '' -and $c.body.runtime -ceq 'kern' } else { -not $c.body.runtime -and $c.body.workflow_id -ceq $wfNames["agent.$($c.body.agent)"] }
+    if (-not $ok) { "$($c.id) ($($c.body.agent))" }
+})
+Assert-That (-not $odd.Count) "Auftraege an den Vermittler tragen Kennung und runtime wie vom Orchestrator ($($odd -join ', '))"
+
+# Welche Faelle den Dienst brauchen, entscheiden Manifest, Fall und Szenario (Get-KernCaseAgent).
+function Get-KernIds([object[]]$Cases, [object[]]$Route) { @($Cases | Where-Object { @(Get-KernCaseAgent -RepoRoot $repo -Case $_ -Route $Route).Count } | ForEach-Object { [string]$_.id }) }
+function Get-RoutesMoved([string]$Pkg) { $routes | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Package = $_.Package; Runtime = $(if ($_.Package -eq $Pkg) { 'kern' } else { 'n8n' }) } } }
+$riKern = @(Get-KernIds $riCases @(Get-RoutesMoved 'career'))
+$miss = @('ri13b', 'ri13g', 'ri16', 'ri16b', 'ri23', 'ri140', 'ri148', 'ri151', 'ri152', 'ri153', 'ri154', 'ri156', 'ri159', 'ri170' | Where-Object { $_ -notin $riKern })
+$extra = @('ri01', 'ri02', 'ri23b', 'ri23c', 'ri23e', 'ri109', 'ri122', 'ri155' | Where-Object { $_ -in $riKern })
+Assert-That (-not $miss.Count -and -not $extra.Count) "real_ingress: $($riKern.Count) Faelle brauchen den Dienst (fehlt: $($miss -join ', '); zu viel: $($extra -join ', '))"
+$orchCases = @(Get-SuiteCases (Join-Path $repo 'tests/agent/core/orch_cases.json'))
+$orchKern = @(Get-KernIds $orchCases $routes)
+$miss = @($orchCases | Where-Object { $_.expected_route -in $moved.Name } | ForEach-Object { $_.id } | Where-Object { $_ -notin $orchKern })
+Assert-That (-not $miss.Count -and 'oc01' -notin $orchKern) "orch_cases: $($orchKern.Count) Faelle brauchen den Dienst (fehlt: $($miss -join ', '))"
+# Zieht statt der Jobsuche ein anderes Paket um, brauchen dessen Faelle den Dienst und ri16b nicht mehr.
+$swap = @(Get-KernIds $riCases @(Get-RoutesMoved 'finance'))
+Assert-That ('ri01' -in $swap -and 'ri155' -in $swap -and 'ri16b' -notin $swap) 'mit einem anderen umgezogenen Paket wechseln die Faelle'
+Assert-That (-not (Get-KernIds $riCases @($routes | Where-Object { $_.Runtime -ne 'kern' })).Count) 'ohne umgezogenes Paket braucht kein Fall den Dienst'
+# Der Dienst belegt den Port, den llm_gateway_test und bot_menu_test selbst brauchen: Wer ihn startet, haelt ihn im finally an.
+function Get-CallCount($Ast, [string]$Name) { @($Ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq $Name }, $true)).Count }
+foreach ($d in 'dev/real_ingress_test.ps1', 'dev/mock_route_test.ps1', 'orch_test.ps1') {
+    $da = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'scripts' $d), [ref]$null, [ref]$null)
+    $tries = @($da.FindAll({ param($x) $x -is [System.Management.Automation.Language.TryStatementAst] -and $x.Finally }, $true) |
+        Where-Object { (Get-CallCount $_.Finally 'Stop-KernCases') -and (Get-CallCount $_.Body 'Start-TestKernForCases') })
+    Assert-That ((Get-CallCount $da 'Start-TestKernForCases') -eq 1 -and $tries.Count -eq 1) "${d}: startet den Test-Dienst einmal je Lauf und haelt ihn im finally an"
+}
+# Der Ablauf selbst, mit einer Attrappe statt docker: Reihenfolge der Schritte und was nach dem Lauf uebrig bleibt.
+& {
+    . (Join-Path $repo 'scripts\lib\test_stack.ps1')
+    $log = [System.Collections.Generic.List[string]]::new(); $bad = @{ Start = $false }; $asked = @{ Count = 0 }
+    function Get-TestN8nTarget { @{ Project = 'zz' } }
+    function Get-TestN8nConnection { @{ Url = 'http://zz'; ApiKey = 'x' } }
+    function Resolve-OrchestratorIngress { @{ Url = 'http://zz/webhook/x/webhook' } }
+    function Invoke-WebRequest { $asked.Count++; $log.Add("route=$(if ($asked.Count -eq 1) { 404 } else { 403 })"); @{ StatusCode = $(if ($asked.Count -eq 1) { 404 } else { 403 }) } }
+    function Invoke-SqlViaTempFile([string]$Container, [string]$Sql) { $v = [regex]::Match($Sql, "value = '([^']*)'").Groups[1].Value; $log.Add("schalter=$v"); $v }
+    function Invoke-Native([string]$FilePath, [string[]]$ArgumentList) {
+        $a = $ArgumentList -join ' '; $out = @(); $code = 0
+        if ($a -match '^exec \S+ grep \^(\w+)=') { $out = @("$($Matches[1])=$($script:TestStackMockSwitches[$(if ($Matches[1] -eq 'KERN_MODEL_URL') { 'LIFEAGENTS_LLM_UPSTREAM' } else { 'LIFEAGENTS_TELEGRAM_API' })])") }
+        elseif ($a -match '^inspect zz-kern') { $out = @('{"Config":{"User":"1000","Image":"bild","Entrypoint":["sh","-c","exec node main.ts"]},"Mounts":[{"Destination":"/kern","Name":"zz_kern"}]}') }
+        elseif ($a -match '^ps ') { $out = @('abc') }
+        elseif ($a -match '^run -d ') { $log.Add("start$(if ($a -match 'KERN_AGENTS=(\S+)') { "=$($Matches[1])" })"); if ($bad.Start) { $code = 1 } }
+        elseif ($a -match '^stop .* (\S+)$') { $log.Add("stop=$($Matches[1])") }
+        elseif ($a -match 'package activate (\S+)') { $log.Add("activate=$($Matches[1])") }
+        elseif ($a -match 'rm -f /kern/kern\.env') { $log.Add('kern.env weg') }
+        @{ Code = $code; Output = $out }
+    }
+    $one = @(Get-RoutesMoved 'career'); $hit = @($riCases | Where-Object { $_.id -eq 'ri16' }); $none = @($riCases | Where-Object { $_.id -eq 'ri01' })
+    Start-TestKernForCases 'zz-master' $repo $none $one; Stop-KernCases
+    Assert-That (-not $log.Count) "kein Fall mit umgezogenem Agenten: docker und Schalter bleiben unberuehrt ($($log -join ', '))"
+    Start-TestKernForCases 'zz-master' $repo ($hit + $hit) $one; Set-KernService 'on'; Stop-KernCases; $n = $log.Count; Stop-KernCases
+    $unit = Get-TestStackUnitName -Project 'zz' -Unit 'n8ntest-gwt-kern'
+    $want = "stop=$unit, activate=career, route=404, route=403, stop=zz-kern, start=career_advisor, stop=$unit, stop=zz-kern, kern.env weg, schalter=none"
+    Assert-That (($log -join ', ') -ceq $want -and $log.Count -eq $n) "ein Start je Lauf, danach alles aus ($($log -join ', '))"
+    $log.Clear(); $bad.Start = $true; $said = ''
+    try { Start-TestKernForCases 'zz-master' $repo $hit $one } catch { $said = "$_" } finally { Stop-KernCases }
+    Assert-That ($said -match 'Start des Test-Dienstes kern fehlgeschlagen' -and $log[-1] -ceq 'schalter=none' -and $log.Contains('kern.env weg')) "gescheiterter Start: laute Meldung, trotzdem alles aus ($said)"
+}
 exit $failed

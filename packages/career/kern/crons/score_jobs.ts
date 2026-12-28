@@ -1,6 +1,5 @@
 // Werktägliche Stellen-Suche je Person: holen, von Claude bewerten lassen, alles speichern, die besten für die
 // Morgen-Nachricht vormerken (career.fn_morning_due).
-// Zwilling von packages/career/build/workflows/cron.score_jobs.ps1.
 import { defineCron, KernError, type CronContext } from '../../../../provisioning/kern/src/types.ts';
 import { answerText, stripFences } from '../../../core/kern/lib/model_answer.ts';
 import { modelId } from '../../../core/kern/lib/model_id.ts';

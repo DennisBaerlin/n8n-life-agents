@@ -29,20 +29,24 @@
 #       (fn-Ruempfe nach AS/DO zaehlen als Code; COMMENT ON ... IS nicht). Zusaetzlich zur deutschen Signatur: jedes Wort, das
 #       per INSERT (VALUES, SELECT oder SELECT aus VALUES) in einer Nutzertext-Spalte ($userTextColumns) landet, auch ohne
 #       deutsche Signatur und in jeder Sprache (reine Kleinbuchstaben-Schluessel ausgenommen). Ort = Pfad.
-# Treffer (a)/(b)/(d) = Literal mit deutscher Signatur (Umlaut/ß oder ein typisches deutsches Funktionswort) und mindestens
+#   (e) Pakete im Dienst kern (Manifest "runtime": "kern"), packages/<pkg>/kern/**/*.ts: jeder Text und jede Vorlage. Ausgenommen sind die
+#       Felder description (liest nur das Modell) und noCard (Begruendung im Code). Ort = Pfad.
+# Treffer (a)/(b)/(d)/(e) = Literal mit deutscher Signatur (Umlaut/ß oder ein typisches deutsches Funktionswort) und mindestens
 # einem Wort aus >= 3 Buchstaben; Katalog-Keys, englische Gruende/Codes und Identifier fallen so heraus.
 # Selbst-Asserts laufen vor jedem Scan, Scope-Selbst-Asserts (kein Workflow, keine R__-/Init-Datei, Helfer-Senke nicht erkannt)
 # danach; stirbt die Erkennung still, bricht der Lint.
 # Aufruf: .\scripts\ui_literal_lint.ps1 [-Verbose] [-Baseline]
 #         .\scripts\ui_literal_lint.ps1 -ShellFile a.sh,b.sh   (nur Scan (c) dieser Dateien, ohne Allowlist; Test-Einstieg)
 #         .\scripts\ui_literal_lint.ps1 -SqlFile a.sql,b.sql   (nur Scan (d), ebenso)
+#         .\scripts\ui_literal_lint.ps1 -TsFile a.ts,b.ts      (nur Scan (e), ebenso)
 # -Baseline: druckt die gefundenen (where,literal,count) als JSON-Geruest (reason:'TODO').
-# Exit-Code = Anzahl Fehler (-ShellFile/-SqlFile: Anzahl Treffer; -Baseline: 0). Kein LLM, kein Netz, kein Substrat.
-param([switch]$Baseline, [switch]$Verbose, [string[]]$ShellFile, [string[]]$SqlFile)
+# Exit-Code = Anzahl Fehler (-ShellFile/-SqlFile/-TsFile: Anzahl Treffer; -Baseline: 0). Kein LLM, kein Netz, kein Substrat.
+param([switch]$Baseline, [switch]$Verbose, [string[]]$ShellFile, [string[]]$SqlFile, [string[]]$TsFile)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 $u8 = New-Object System.Text.UTF8Encoding($false)
+. (Join-Path $PSScriptRoot 'lib\config_reads.ps1')
 $fails = 0
 function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails++ }
 
@@ -554,6 +558,22 @@ if ($SqlFile) {
     exit $hits
 }
 
+# (e) Deutsche Texte einer Quelle ohne Kommentare (Get-KernSources.Text).
+$tsNoUserRx = [regex]'\b(?:description|noCard):\s*(["''`])_*\1(?:\s*\+\s*(["''`])_*\2)*'
+function Get-TsFindings([string]$Code) {
+    $skip = @($tsNoUserRx.Matches((Get-TsMask $Code)))
+    foreach ($l in (Get-TsLiterals $Code)) {
+        if ((Test-GermanText $l.Text) -and -not @($skip | Where-Object { $l.Start -ge $_.Index -and $l.Start -lt $_.Index + $_.Length }).Count) { $l.Text }
+    }
+}
+if ($TsFile) {
+    $hits = 0
+    foreach ($p in $TsFile) {
+        foreach ($t in (Get-TsFindings (Remove-TsComment ([System.IO.File]::ReadAllText((Resolve-Path $p).Path, $u8))))) { Write-Host "  ${p}: $t"; $hits++ }
+    }
+    exit $hits
+}
+
 if ($ShellFile) {
     $res = Invoke-ShScan @(Read-ShFiles $ShellFile)
     foreach ($k in (@($res.found.Keys) | Sort-Object)) { $p = $k -split '\|', 3; Write-Host "  $($p[0]):$($p[1]): $($p[2])" }
@@ -612,6 +632,10 @@ foreach ($f in $baseFiles) {
     foreach ($t in (Get-SqlFileFindings ([System.IO.File]::ReadAllText($f.FullName, $u8)))) { Add-Found $rel $t }
 }
 if ($baseFiles.Count -eq 0) { Fail 'Scope-Selbst-Assert: keine Init-/V__-Dateien gefunden -- Scan tot (Pfad?)' }
+$tsCount = 0
+foreach ($d in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) {
+    foreach ($src in (Get-KernSources $d.FullName)) { $tsCount++; foreach ($t in (Get-TsFindings $src.Text)) { Add-Found $src.Rel $t } }
+}
 $prov = Join-Path $RepoRoot 'provisioning'
 $shPaths = @(Get-ChildItem $prov -Filter '*.sh' -File) + @(Get-ChildItem (Join-Path $prov 'lib') -Filter '*.sh' -File -Recurse)
 $shRes = Invoke-ShScan @(Read-ShFiles ($shPaths | ForEach-Object { $_.FullName }))
@@ -665,6 +689,6 @@ foreach ($key in ($allow.Keys | Sort-Object)) {
     }
 }
 if ($Verbose) { foreach ($k in ($found.Keys | Sort-Object)) { Write-Host "  $k = $($found[$k])" -ForegroundColor DarkGray } }
-if ($fails -eq 0) { Write-Host "ui_literal_lint: OK ($($found.Count) allowlistete Stelle(n) aus $wfCount Workflows + $sqlCount R__- + $($baseFiles.Count) Init-/V__-Dateien, kein neuer deutscher Text)" -ForegroundColor Green }
+if ($fails -eq 0) { Write-Host "ui_literal_lint: OK ($($found.Count) allowlistete Stelle(n) aus $wfCount Workflows + $sqlCount R__- + $($baseFiles.Count) Init-/V__-Dateien + $tsCount Dienst-Quellen, kein neuer deutscher Text)" -ForegroundColor Green }
 else { Write-Host "ui_literal_lint: $fails Fehler" -ForegroundColor Red }
 exit ([Math]::Min($fails, 255))

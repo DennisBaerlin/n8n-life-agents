@@ -1,5 +1,6 @@
 // Plan-Werkzeuge, Fakten-Karte, Gesprächs-Kopf und Manifest-Wissen aus packages/core/kern: gegen die echte Datenbank und Zeichen für
-// Zeichen gegen die gebauten n8n-Abläufe (deren Ausdrücke laufen hier mit denselben Werten).
+// Zeichen gegen die gebauten n8n-Abläufe (deren Ausdrücke laufen hier mit denselben Werten). Der Kopf der Job-Suche steht hier als fester
+// Text: Er stammt aus dem letzten n8n-Berater, nicht aus dem Kern.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -487,12 +488,9 @@ describe('set_own_context_facts', () => {
 });
 
 describe('conversationHead', () => {
-  const CAREER = workflow('career', 'agent.career_advisor');
   const FINANCE = workflow('finance', 'agent.finance_advisor');
   type Row = Record<string, Json>;
-  // Prompt des gebauten Beraters hinter dem festen Teil, ohne Einrichtungs-Zusatz und ohne Hinweis auf Mindestdaten.
-  const careerTail = (row: Row): string => String(evaluate(CAREER, 'Build Agent Input', 'system_prompt',
-    { 'Load Agent Context': { system_prompt: 'BASE' }, 'Advisor conversation read': row, 'Career onboarding read': { gate_on: 'false', complete: true } })).slice('BASE'.length);
+  // Prompt des gebauten Finanz-Beraters hinter dem festen Teil, ohne Einrichtungs-Zusatz und ohne Hinweis auf Mindestdaten.
   const financeTail = (row: Row): string => String(evaluate(FINANCE, 'Build Agent Input', 'system_prompt',
     { 'Load Agent Context': { system_prompt: 'BASE' }, 'Advisor conversation read': row, 'Onboarding gate read': { viewer_is_member: false, plan_state: 'active', readiness: null } })).slice('BASE'.length);
   const LEAD = 'viewer: owner\nplan: active';
@@ -501,29 +499,37 @@ describe('conversationHead', () => {
   const finance = (ctx: ReadContext) => conversationHead(ctx, { domain: 'finance', agent: 'agent.finance_advisor', reviewBlock: true, lead: LEAD });
   const after = (head: string): string => (head ? `\n\n${head}` : '');
 
-  test('jede Zeile, fehlende Zahlen und nichts: Zeichen für Zeichen wie die gebauten Berater', async () => {
+  test('jede Zeile, fehlende Zahlen und nichts: Zeichen für Zeichen, die Finanzen wie der gebaute Berater', async () => {
     const progress = { ok: true, mode: 'new', phase: 'interview', parts_total: 3, parts_done: 1, current: { n: 2, section_key: 'targets' }, rollout_next: null };
     const prompt = (agent: string) => ({ id: 12, kind: 'topic', agent, label: 'targets: "Rolle"\nund \\ mehr' });
-    const rows: Row[] = [
-      { progress, open_prompt: null, open_points: null, other_plans: null },
-      { progress: { ...progress, current: null, parts_done: 3, rollout_next: 'handoff' }, open_prompt: null, open_points: [], other_plans: '' },
-      { progress: { ok: true, mode: 'existing', phase: 'publish' }, open_prompt: null, open_points: null, other_plans: null },
-      { progress: { ok: true, mode: 'new', phase: 'interview', current: { n: 1, section_key: 'path' } }, open_prompt: null, open_points: null, other_plans: null },
-      { progress: { ok: false, reason: 'unresolved_sender' }, open_prompt: prompt('agent.career_advisor'), open_points: [{ id: 1, text: 'Gehalt klären' }, { id: 4, text: 'Ort' }], other_plans: 'finance, finance (draft)' },
-      { progress: null, open_prompt: prompt('agent.finance_advisor'), open_points: null, other_plans: null },
-      { progress: null, open_prompt: { id: 3, kind: 'choice', agent: 'agent.career_advisor', label: null }, open_points: null, other_plans: null },
-      { progress, open_prompt: prompt('agent.finance_advisor'), open_points: [{ id: 2, text: 'x' }], other_plans: 'career', review_block: 'review: zwei\nZeilen' },
-      { progress: { ...progress, phase: 'change', current: null, changes: { new: ['Kurs "A"'], changed: ['Rolle'], removed: ['Ort'] }, rollout_next: 'handoff' }, open_prompt: null, waiting_card: { id: 7, kind: 'plan_change', label: 'Rolle' }, open_points: null, other_plans: null },
-      { progress: { ok: true, mode: 'existing', phase: 'change', changes: { new: [] } }, open_prompt: prompt('agent.career_advisor'), waiting_card: { id: 8, kind: 'check', label: null }, open_points: [{ id: 2, text: 'x' }], other_plans: null },
-      { progress: null, open_prompt: null, open_points: null, other_plans: null },
+    // Daneben der Kopf der Job-Suche. Die offene Frage eines anderen Beraters fehlt darin.
+    const rows: [Row, ...string[]][] = [
+      [{ progress, open_prompt: null, open_points: null, other_plans: null },
+        'progress: part 2 of 3 (targets) | 1 done | mode new | phase interview'],
+      [{ progress: { ...progress, current: null, parts_done: 3, rollout_next: 'handoff' }, open_prompt: null, open_points: [], other_plans: '' },
+        'progress: all 3 parts present | 3 done | mode new | phase interview | next handoff'],
+      [{ progress: { ok: true, mode: 'existing', phase: 'publish' }, open_prompt: null, open_points: null, other_plans: null },
+        'progress: all 0 parts present | 0 done | mode existing | phase publish'],
+      [{ progress: { ok: true, mode: 'new', phase: 'interview', current: { n: 1, section_key: 'path' } }, open_prompt: null, open_points: null, other_plans: null },
+        'progress: part 1 of 0 (path) | 0 done | mode new | phase interview'],
+      [{ progress: { ok: false, reason: 'unresolved_sender' }, open_prompt: prompt('agent.career_advisor'), open_points: [{ id: 1, text: 'Gehalt klären' }, { id: 4, text: 'Ort' }], other_plans: 'finance, finance (draft)' },
+        'open_prompt: topic "targets: \\"Rolle\\"\\nund \\\\ mehr" (12)', 'open_points: [1] Gehalt klären; [4] Ort', 'other_plans: finance, finance (draft)'],
+      [{ progress: null, open_prompt: prompt('agent.finance_advisor'), open_points: null, other_plans: null }],
+      [{ progress: null, open_prompt: { id: 3, kind: 'choice', agent: 'agent.career_advisor', label: null }, open_points: null, other_plans: null },
+        'open_prompt: choice "" (3)'],
+      [{ progress, open_prompt: prompt('agent.finance_advisor'), open_points: [{ id: 2, text: 'x' }], other_plans: 'career', review_block: 'review: zwei\nZeilen' },
+        'progress: part 2 of 3 (targets) | 1 done | mode new | phase interview', 'open_points: [2] x', 'other_plans: career', 'review: zwei\nZeilen'],
+      [{ progress: { ...progress, phase: 'change', current: null, changes: { new: ['Kurs "A"'], changed: ['Rolle'], removed: ['Ort'] }, rollout_next: 'handoff' }, open_prompt: null, waiting_card: { id: 7, kind: 'plan_change', label: 'Rolle' }, open_points: null, other_plans: null },
+        'progress: small change to the published plan ("Kurs \\"A\\"", "Rolle", "Ort") | mode new | phase change | next handoff', 'waiting_card: plan_change "Rolle" (7)'],
+      [{ progress: { ok: true, mode: 'existing', phase: 'change', changes: { new: [] } }, open_prompt: prompt('agent.career_advisor'), waiting_card: { id: 8, kind: 'check', label: null }, open_points: [{ id: 2, text: 'x' }], other_plans: null },
+        'progress: small change to the published plan | mode existing | phase change', 'open_prompt: topic "targets: \\"Rolle\\"\\nund \\\\ mehr" (12)', 'waiting_card: check "" (8)', 'open_points: [2] x'],
+      [{ progress: null, open_prompt: null, open_points: null, other_plans: null }],
     ];
-    for (const row of rows) {
-      assert.equal(after(await career(fake(async () => row))), careerTail(row), JSON.stringify(row));
+    for (const [row, ...lines] of rows) {
+      assert.equal(await career(fake(async () => row)), lines.length ? ['## Conversation context', ...lines].join('\n') : '', JSON.stringify(row));
       assert.equal(after(await finance(fake(async () => row))), financeTail(row), JSON.stringify(row));
     }
-    assert.equal(await career(fake(async () => rows.at(-1)!)), '');
-    assert.equal(await career(fake(async () => rows[0]!)), '## Conversation context\nprogress: part 2 of 3 (targets) | 1 done | mode new | phase interview');
-    assert.equal(await finance(fake(async () => rows.at(-1)!)), `## Conversation context\n${LEAD}`);
+    assert.equal(await finance(fake(async () => rows.at(-1)![0])), `## Conversation context\n${LEAD}`);
   });
 
   test('Lesefehler: Es fehlen nur die gelesenen Zeilen, im Protokoll steht der Code', async () => {
@@ -537,10 +543,9 @@ describe('conversationHead', () => {
   test('gegen die Datenbank: kleine Änderung am gültigen Plan; geht der Nutzer den ganzen durch, zählt ein übernommener Teil nicht als erledigt', async () => {
     const both = async (chat: number): Promise<{ career: string; finance: string }> => {
       const ctx = await context(chat);
-      const read = async (w: typeof CAREER, domain: string) => plain((await admin.one<Row>(query(w, 'Advisor conversation read'), [JSON.stringify({ chat_id: String(chat), domain })]))!);
+      const read = plain((await admin.one<Row>(query(FINANCE, 'Advisor conversation read'), [JSON.stringify({ chat_id: String(chat), domain: 'finance' })]))!);
       const out = { career: await career(ctx), finance: await finance(ctx) };
-      assert.equal(after(out.career), careerTail(await read(CAREER, D)));
-      assert.equal(after(out.finance), financeTail(await read(FINANCE, 'finance')));
+      assert.equal(after(out.finance), financeTail(read));
       return out;
     };
     await save('situation', 'Heute', 'Gärtnerin in Teilzeit.');
@@ -550,14 +555,15 @@ describe('conversationHead', () => {
     await save('goals_triggers', 'Rente', 'Mit 65 aufhören.', {}, OWNER, 'finance');
     await propose('path', [{ topic: 'Kurs', content: 'Meisterkurs belegen.' }]);
     await admin.many("UPDATE agent.chat_prompts SET status = 'open' WHERE status = 'queued'");
-    const { career: head } = await both(OWNER);
-    assert.match(head, /^## Conversation context\nprogress: small change to the published plan \("Kurs", "Rolle"\) \| mode existing \| phase change\nopen_prompt: plan_change "[^"]+" \((\d+)\)\nwaiting_card: plan_change "[^"]+" \(\1\)\n/);
-    assert.match(head, /\nopen_points: \[1\] Gehalt klären\nother_plans: finance \(draft\)$/);
+    const [prompt] = await prompts();
+    const label = 'plan_change "does the plan change apply: Neu: Kurs · Geändert: Rolle"';
+    assert.equal((await both(OWNER)).career, ['## Conversation context', 'progress: small change to the published plan ("Kurs", "Rolle") | mode existing | phase change',
+      `open_prompt: ${label} (${prompt!.id})`, `waiting_card: ${label} (${prompt!.id})`, 'open_points: [1] Gehalt klären', 'other_plans: finance (draft)'].join('\n'));
     await admin.many("UPDATE agent.advisor_plans SET full_review = true WHERE status = 'draft'");
     await admin.many('DELETE FROM agent.chat_prompts');
-    assert.match((await both(OWNER)).career, /^## Conversation context\nprogress: part \d of 3 \(\w+\) \| 2 done \| mode existing \| phase \w+\nopen_points: /);
+    assert.equal((await both(OWNER)).career, '## Conversation context\nprogress: part 1 of 3 (situation) | 2 done | mode existing | phase talk\nopen_points: [1] Gehalt klären\nother_plans: finance (draft)');
     assert.equal(Object.keys((await plans())[1]!.interview_state).length, 3, 'der Entwurf enthält trotzdem den ganzen Plan');
-    await both(PARTNER);
+    assert.equal((await both(PARTNER)).career, '## Conversation context\nprogress: part 1 of 3 (situation) | 0 done | mode fresh | phase none\nother_plans: finance (draft)');
     assert.equal(await career(await context(STRANGER)), '');
   });
 });

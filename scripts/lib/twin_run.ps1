@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # twin_run.ps1 -- Zwillings-Lauf: derselbe Auftrag unter n8n und im Dienst kern, vom selben Datenbestand aus. Einziger Lader:
 # scripts/infra_test.ps1 -Twin (Aufruf und Felder der Faelle im Kopf dort). Die Funktionen lesen dessen Variablen ($conn, $wfMap, $Twin ...)
-# und nutzen seine Helfer zum Dienst kern. $RealLlm = Lauf mit dem echten Modell: nur a und k, statt des Vergleichs ein Buendel fuer judge_eval. Auswahl und Teile (Get-TwinPlan) rechnen ohne Verbund: run_free_gates_filter_test.ps1 prueft sie so.
+# und den Test-Dienst aus test_stack.ps1. $RealLlm = Lauf mit dem echten Modell: nur a und k, statt des Vergleichs ein Buendel fuer judge_eval. Auswahl und Teile (Get-TwinPlan) rechnen ohne Verbund: run_free_gates_filter_test.ps1 prueft sie so.
 $TwinBase   = '/tmp/twin_base.sql'   # im Postgres-Container
 $TwinFields = @('id', 'name', 'task', 'chat_id', 'chat_history', 'expect_handover', 'expect_handover_target', 'expected_behavior', 'expected_tool', 'expected_tool_args', 'notes',
     'precondition_sql', 'setup_sql', 'teardown_sql', 'timeout_s', 'verify_sql', 'expect', 'is_negative', 'adjust', 'outcome', 'scenarios', 'red', 'expect_red', 'extra_message',
@@ -14,6 +14,8 @@ $TwinTables = "FROM pg_tables WHERE schemaname NOT IN ('public', 'information_sc
 # Erstes Element von twin_cases.json, ohne id und darum fuer jeden anderen Leser kein Fall. Agents = { Fall-Datei ohne .json: Agent }, der erste
 # gilt fuer twin_cases; Approve = Karten der Dateien ohne Schreib-Probe bekommen Ja statt Nein; Calibrate, Skip wie im Kopf von infra_test.ps1.
 function Get-TwinSettings([string]$Package) {
+    $manifest = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages' $Package 'manifest.json'), $Utf8NoBom) | ConvertFrom-Json
+    if ($manifest.runtime -ceq 'kern') { throw "-Twin ${Package}: '$Package' laeuft nur noch im Dienst kern (Manifest runtime), die n8n-Seite des Vergleichs gibt es nicht mehr. Seine Faelle fahren provisioning/kern/test.ps1 -Only cases,e2e_runner,$Package." }
     $s = @([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'tests/agent' $Package 'twin_cases.json'), $Utf8NoBom) | ConvertFrom-Json)[0]
     if ($s.id -or -not $s.agents -or -not $s.calibrate) { throw "twin_cases.json (${Package}): das erste Element nennt agents und calibrate, ohne id." }
     $agents = [ordered]@{}; foreach ($p in $s.agents.PSObject.Properties) { $agents[$p.Name] = [string]$p.Value }
@@ -343,7 +345,7 @@ function ConvertTo-TwinJudgeEntry($Item, [string]$Pass, [object[]]$Messages, [st
 function Test-TwinReport($Item, [string]$Right, [string[]]$Flags) {
     # docker-lokal: Abbild des ausgelieferten Dienstes, der Verbund hat es schon
     $r = Invoke-Native docker (@('run', '--rm', '--init', '--pull', 'never', '--network', 'none', '-v', "$(Join-Path $RepoRoot 'provisioning/kern'):/k:ro", '-v', "${TwinDir}:/t:ro",
-        '--entrypoint', 'node', $kernShipped.Config.Image, '/k/test/twin_report.ts', '/t', $Item.Id, 'a', $Right) + $(if (-not $Item.Case.gate) { '--needs-model' }) + $Flags | Where-Object { $_ })
+        '--entrypoint', 'node', $TestKern.Shipped.Config.Image, '/k/test/twin_report.ts', '/t', $Item.Id, 'a', $Right) + $(if (-not $Item.Case.gate) { '--needs-model' }) + $Flags | Where-Object { $_ })
     foreach ($line in $r.Output) { Write-Host "    $line" }
     if ($r.Code -ne 0) { "Vergleich a gegen ${Right}: Exit $($r.Code)" }
 }
@@ -354,8 +356,8 @@ function Invoke-TwinRun([object[]]$Plan) {
     $missing = @(Get-MissingRequirements ([pscustomobject]@{ requires = $need }))
     if ($missing.Count) { throw "Attrappen fehlen im Substrat-State -- zuerst: $(Format-RequirementHint $missing)" }
     if (-not $RealLlm) { Assert-LlmGatewayUpstream -Container $conn.Container -Expect mock }
-    $db = $conn.Container; $passed = 0; $failed = 0; $open = 0; $saved = $false; $TwinDir = Get-TestStackLogDir $KernProject
-    $names = Get-TestStackNames $KernProject; $today = [string]$substrateState.mock_llm.today
+    $db = $conn.Container; $passed = 0; $failed = 0; $open = 0; $saved = $false; $TwinDir = Get-TestStackLogDir $TestKern.Project
+    $names = Get-TestStackNames $TestKern.Project; $today = [string]$substrateState.mock_llm.today
     Write-Host "`nZwillings-Lauf $Twin -- $($Plan.Count) Testfall(e): $($Plan.Test.Id -join ', '); geschaetzt $(($Plan | Measure-Object Seconds -Sum).Sum) s"
     Get-ChildItem -Path (Join-Path $TwinDir 'twin_*.out') | Remove-Item
     try {

@@ -12,7 +12,8 @@
 #   L1 Top-Level-Allowlist: jeder getrackte Root-Eintrag (Dir bzw. Datei) steht in der In-Skript-Allowlist
 #      -> re-committetes db/ o.ae. failt hart.
 #   L2 Paket-Contract: je packages/<pkg>/ sind manifest.json + CLAUDE.md + build/ + workflows/ Pflicht
-#      (command_lint/config_test ueberspringen manifest-lose Pakete sonst still);
+#      (command_lint/config_test ueberspringen manifest-lose Pakete sonst still); im Dienst kern (Manifest "runtime": "kern")
+#      kern/ statt build/ + workflows/, und build/workflows/ + workflows/ nur noch fuer provides.services (welche Ablaeufe: contract_lint 19);
 #      Subdirs subset {db,build,contexts,seed,workflows,onboarding,locales,kern} (kern = Agenten, Werkzeuge und Zeitplaene fuer den
 #      Dienst provisioning/kern; Paket-Code wie build/); direkt unter dem Paket nur
 #      manifest.json/CLAUDE.md; direkt unter packages/ nur CLAUDE.md.
@@ -45,6 +46,8 @@
 #      \u-Escapes im Regex, damit diese Datei selbst sauber bleibt. Ausnahme nur mit Grund in $L8Allow (Pfad -> Grund).
 #   L9 Werkzeug-Liste: provides.tools im Manifest und die Dateien packages/<pkg>/build/workflows/tools/*.ps1 nennen dieselben
 #      Werkzeuge. Eines nur im Manifest wird nie gebaut; eines nur als Datei kennen Katalog und Paket-Vertrag nicht.
+#      Im Dienst kern: jedes Werkzeug des Manifests hat packages/<pkg>/kern/tools/<name>.ts. Die Gegenrichtung prueft
+#      provisioning/kern/test/coverage.test.ts, denn Lese-Werkzeuge stehen dort nicht im Manifest.
 #      Ausnahmen mit Grund in $L9Allow ('<pkg>|manifest|<name>' bzw. '<pkg>|file|<name>'); ein Eintrag ohne Anlass ist ein Fehler.
 #
 # Erweitern der L1/L2/L3-Allowlists oder des L4-Ban-Sets = bewusster reviewter Edit der In-Skript-Arrays
@@ -80,6 +83,8 @@ $L1Files = @('.editorconfig', '.env.example', '.gitattributes', '.gitignore', '.
              'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'LICENSE', 'README.md', 'SECURITY.md', 'setup.cmd')
 $L2Subdirs     = @('db', 'build', 'contexts', 'seed', 'workflows', 'onboarding', 'locales', 'kern')
 $L2Required    = @('manifest.json', 'CLAUDE.md', 'build', 'workflows')   # je Paket Pflicht
+$L2KernRequired = @('manifest.json', 'CLAUDE.md', 'kern')                # dasselbe fuer ein Paket im Dienst kern
+$L2KernBanned  = @('build/workflows', 'workflows')                       # nie zwei Formen; Ausnahme: das Paket bietet Dienste (provides.services)
 $L2DirectFiles = @('manifest.json', 'CLAUDE.md')                         # einzige direkt-im-Paket erlaubten Dateien
 $L6Generated   = @('VERSION')   # Release-Zeit-Artefakt, nicht getrackt (provision.sh install_cli-Mirror)
 $placeholderRx = '[<>{}\*\$\s]|http|\.\.\.'
@@ -296,10 +301,20 @@ foreach ($rel in $tracked) {
 # =====================================================================================================
 # L2 -- Paket-Contract
 # =====================================================================================================
+$manifests = @{}   # fehlendes Manifest: Eintrag $null
+foreach ($pkg in $pkgNames) {
+    $mfPath = Join-Path $RepoRoot 'packages' $pkg 'manifest.json'
+    if (Test-Path -LiteralPath $mfPath) { $manifests[$pkg] = [System.IO.File]::ReadAllText($mfPath, $u8) | ConvertFrom-Json }
+}
+function Test-InKern([string]$Pkg) { return ([string]$script:manifests[$Pkg].runtime -ceq 'kern') }
 $trackedSet = New-Object System.Collections.Generic.HashSet[string]
 foreach ($t in $tracked) { [void]$trackedSet.Add($t) }
 foreach ($pkg in $pkgNames) {
-    foreach ($req in $L2Required) {
+    $inKern = Test-InKern $pkg
+    foreach ($dir in $(if ($inKern -and -not $manifests[$pkg].provides.services) { $L2KernBanned })) {
+        if (@($tracked -clike "packages/$pkg/$dir/*").Count) { Fail "L2: packages/$pkg/ laeuft im Dienst kern und hat noch '$dir/' -- alte Fassung loeschen (Tombstone in retired_workflows)." }
+    }
+    foreach ($req in $(if ($inKern) { $L2KernRequired } else { $L2Required })) {
         if ($req -eq 'manifest.json' -or $req -eq 'CLAUDE.md') {
             if (-not $trackedSet.Contains("packages/$pkg/$req")) {
                 Fail "L2: packages/$pkg/ fehlt Pflicht-Datei '$req' (Fail-Open-Luecke: manifest-lose Pakete werden von command_lint/config_test still uebersprungen)."
@@ -432,20 +447,21 @@ foreach ($e in $eolLines) {
 }
 
 # =====================================================================================================
-# L9 -- Werkzeug-Liste im Manifest == Defs unter build/workflows/tools/
+# L9 -- Werkzeug-Liste im Manifest == Defs unter build/workflows/tools/ (im Dienst kern: kern/tools/)
 # =====================================================================================================
 $l9Seen = @{}
 foreach ($pkg in $pkgNames) {
-    $mfPath = Join-Path (Join-Path (Join-Path $RepoRoot 'packages') $pkg) 'manifest.json'
-    if (-not (Test-Path -LiteralPath $mfPath)) { continue }   # fehlendes Manifest meldet L2
-    $declared = @(([System.IO.File]::ReadAllText($mfPath, $u8) | ConvertFrom-Json).provides.tools | Where-Object { $_ })
-    $defRx = '^packages/' + [regex]::Escape($pkg) + '/build/workflows/tools/([^/]+)\.ps1$'
+    if ($null -eq $manifests[$pkg]) { continue }   # fehlendes Manifest meldet L2
+    $declared = @($manifests[$pkg].provides.tools | Where-Object { $_ })
+    $dir, $ext = if (Test-InKern $pkg) { 'kern/tools', 'ts' } else { 'build/workflows/tools', 'ps1' }
+    $defRx = '^packages/' + [regex]::Escape($pkg) + "/$dir/([^/]+)\.$ext`$"
     $defs = @($tracked | ForEach-Object { if ($_ -match $defRx) { $Matches[1] } })
+    if ($ext -eq 'ts') { $defs = @($defs | Where-Object { $declared -ccontains $_ }) }
     foreach ($gap in (Get-L9Gaps $pkg $declared $defs)) {
         $l9Seen[$gap] = $true
         if ($L9Allow.ContainsKey($gap)) { continue }
         $name = ($gap -split '\|')[2]
-        if ($gap -like '*|manifest|*') { Fail "L9: packages/$pkg/manifest.json nennt das Werkzeug '$name' in provides.tools, aber build/workflows/tools/$name.ps1 fehlt -- Def anlegen oder Eintrag streichen." }
+        if ($gap -like '*|manifest|*') { Fail "L9: packages/$pkg/manifest.json nennt das Werkzeug '$name' in provides.tools, aber $dir/$name.$ext fehlt -- Def anlegen oder Eintrag streichen." }
         else { Fail "L9: packages/$pkg/build/workflows/tools/$name.ps1 steht nicht in provides.tools des Manifests -- eintragen (Katalog und Paket-Vertrag lesen die Liste) oder Datei entfernen." }
     }
 }

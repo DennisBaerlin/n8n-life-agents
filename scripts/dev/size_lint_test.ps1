@@ -65,6 +65,11 @@ Test-Case 'ein Werkzeug mehr ist rot' @{ $B = (New-Budget '' $entry); $Wf = (New
 Test-Case 'ein Werkzeug weniger verlangt die niedrigere Decke' @{ $B = (New-Budget '' '{ "agent": "agent.x / A", "tools": 2, "description_chars": 4, "longest_description": 4 }'); $Wf = (New-Workflow 'tool') } $true 'auf hoechstens 1 senken'
 Test-Case 'laengere Beschreibung ist rot' @{ $B = (New-Budget '' $entry); $Wf = (New-Workflow 't1', 'tool-lang') } $true 'longest_description = 9 ueber der Decke 4'
 Test-Case 'Eintrag fuer einen Agenten, den es nicht gibt, ist rot' @{ $B = (New-Budget '' $entry); $Def = $Three } $true 'gibt es in den gebauten Workflows nicht'
+# Ein Agent im Dienst kern (Manifest runtime) hat keinen Workflow; seine Decke bleibt hier, gemessen wird sie in coverage.test.ts.
+$inKern = @{ "$P/x/manifest.json" = '{ "runtime": "kern" }'; "$P/x/kern/agents/x.ts" = "export default 1;`n" }
+Test-Case 'Decke eines Agenten im Dienst ist gruen' (@{ $B = (New-Budget '' $entry) } + $inKern) $false ''
+Test-Case 'Decke eines Agenten, den auch der Dienst nicht hat, ist rot' (@{ $B = (New-Budget '' $entry.Replace('agent.x /', 'agent.weg /')) } + $inKern) $true "'agent.weg / A' gibt es"
+Test-Case 'Zwilling eines Pakets in n8n zaehlt nicht als Agent' @{ $B = (New-Budget '' $entry); "$P/x/manifest.json" = '{}'; "$P/x/kern/agents/x.ts" = "export default 1;`n" } $true "'agent.x / A' gibt es"
 Test-Case 'ein Knoten anderen Typs ist kein Agent' @{ $B = (New-Budget); $Wf = (New-Workflow @('t1') '@n8n/n8n-nodes-langchain.agentTool') } $false ''
 
 $note = '{ "sticky": "core.x / Doc", "chars": 12 }'
@@ -149,6 +154,14 @@ try {
     $r = Invoke-Lint $root -Update
     $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
     Check 'Konflikt, Wert ueber beiden Decken: niedrigere Decke bleibt, -Update rot' (($r.Code -ne 0) -and ($txt -match '"lines": 3,') -and ($txt -notmatch '<<<<<<<')) ($r.Out + $txt)
+} finally { Remove-Item -Recurse -Force $root }
+
+# Die Decke eines Agenten im Dienst laesst -Update samt Grund stehen: Messen kann sie nur coverage.test.ts.
+$root = New-TestTree (@{ $B = (New-Budget '' $agentReason) } + $inKern) 'ld'
+try {
+    $r = Invoke-Lint $root -Update
+    $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
+    Check 'Agent im Dienst: -Update behaelt Decke und Grund' (($r.Code -eq 0) -and $txt.Contains($agentReason)) ($r.Out + $txt)
 } finally { Remove-Item -Recurse -Force $root }
 
 # Ein Agent mit einem Werkzeug mehr als seiner Decke: -Update hebt sie nicht an.

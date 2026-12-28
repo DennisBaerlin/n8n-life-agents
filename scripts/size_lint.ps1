@@ -8,7 +8,9 @@
 #           Meldungen (1) und (2) den Rat "teilen oder kuerzen" (mit _: ratchet_guard zaehlt den Text nicht als Grenze).
 #   files   Bestand ueber einer Grenze: je Datei die Decke jeder ueberschrittenen Groesse.
 #   agents  je Agent-Knoten der gebauten Workflows (packages/*/workflows, Schluessel "<workflow> / <knoten>") die Decken tools
-#           (Knoten am ai_tool-Eingang), description_chars (Summe der Werkzeug-Beschreibungen) und longest_description.
+#           (Knoten am ai_tool-Eingang), description_chars (Summe der Werkzeug-Beschreibungen) und longest_description. Zieht ein Paket
+#           in den Dienst kern um, bleibt der Eintrag unter seinem Schluessel: Der Agent hat dann keinen Workflow mehr, Wert gegen
+#           Decke prueft provisioning/kern/test/coverage.test.ts, hier nur, dass es ihn gibt.
 #   sticky_chars  Grenze fuer den Text einer Sticky-Note; stickies = Bestand darueber ("<workflow> / <sticky>", Decke chars).
 #   max_files_<bereich>  Hoechstzahl der Dateien je Bereich ($Areas); Tests zaehlen mit. Produkt-Ordner ($ProductDirs), Doku-Seite und
 #           Versions-Texte sind frei. Sie sinkt nur: Fuer eine neue Datei faellt eine alte weg.
@@ -26,10 +28,10 @@
 # Gemessen wird nach Umwandlung von CRLF in LF (gleiche Zahlen unter Windows und Linux); bytes = UTF-8 ohne BOM.
 # Aufruf: .\scripts\size_lint.ps1 [-Update] [-Root <Baum>]
 #   -Update    schreibt size_budget.json neu und senkt dabei nur: zu hohe Decken sinken auf den gemessenen Wert, Eintraege ohne Anlass
-#              entfallen, eine Hoechstzahl sinkt auf die Zahl der Dateien, ein fehlender Agent kommt dazu (size_lint verlangt ihn). Liegt ein Wert ueber seiner Decke oder ueber einer
-#              Grenze ohne Decke, bleibt der Eintrag, wie er ist, und der Lauf endet rot, auch nach dem Zusammenfuehren von Zweigen:
-#              Datei teilen oder verdichten; anheben nur mit dem Ja des Owners, die Anhebung erscheint in der Anfrage bei GitHub
-#              (rule-changes).
+#              entfallen (die eines Agenten im Dienst kern bleiben), eine Hoechstzahl sinkt auf die Zahl der Dateien, ein fehlender
+#              Agent kommt dazu (size_lint verlangt ihn). Liegt ein Wert ueber seiner Decke oder ueber einer Grenze ohne Decke,
+#              bleibt der Eintrag, wie er ist, und der Lauf endet rot, auch nach dem Zusammenfuehren von Zweigen: Datei teilen
+#              oder verdichten; anheben nur mit dem Ja des Owners, die Anhebung erscheint in der Anfrage bei GitHub (rule-changes).
 #              Loest auch Konfliktmarken in size_budget.json selbst, solange sie nur Bestands-Eintraege betreffen: je Eintrag gilt die
 #              niedrigere Decke, die Begruendungen beider Seiten bleiben. Vorher alle anderen Konflikte loesen und die Workflows bauen.
 #   -Root      prueft einen anderen Baum und nimmt dort alle Dateien statt der git-getrackten (nur scripts/dev/size_lint_test.ps1).
@@ -81,10 +83,16 @@ function Measure-TextFile([string]$Path) {
 # Textlaenge jeder Sticky-Note.
 $loads = New-OrdinalMap
 $stickies = New-OrdinalMap
+$kernAgents = New-Object System.Collections.Generic.List[string]   # 'agent.<name>' der Pakete im Dienst kern
+function Test-KernAgent([string]$Key) { return $kernAgents.Contains(($Key -split ' / ')[0]) }
 function Read-BuiltWorkflows {
     $pkgRoot = Join-Path $Root 'packages'
     if (-not (Test-Path $pkgRoot)) { return }
     foreach ($pkg in (Get-ChildItem $pkgRoot -Directory)) {
+        $mf = Join-Path $pkg.FullName 'manifest.json'
+        if ((Test-Path $mf) -and ([System.IO.File]::ReadAllText($mf, $u8) | ConvertFrom-Json).runtime -ceq 'kern') {
+            foreach ($f in (Get-ChildItem (Join-Path $pkg.FullName 'kern\agents\*.ts') -File)) { $kernAgents.Add("agent.$($f.BaseName)") }
+        }
         $wfDir = Join-Path $pkg.FullName 'workflows'
         if (-not (Test-Path $wfDir)) { continue }
         foreach ($f in (Get-ChildItem $wfDir -Filter '*.json' -File)) {
@@ -229,9 +237,11 @@ if ($Update) {
         }
         if ($row.Count -gt 1) { Add-Reason $row $old.files[$rel]; ConvertTo-JsonRow $row }
     })
-    $agentRows = @(foreach ($k in (Sort-Ordinal @($loads.Keys))) {
+    $inKern = @($old.agents.Keys | Where-Object { -not $loads.ContainsKey($_) -and (Test-KernAgent $_) })
+    $agentRows = @(foreach ($k in (Sort-Ordinal (@($loads.Keys) + $inKern))) {
         $row = [ordered]@{ agent = $k }
-        foreach ($d in $AgentDims) { $v = $loads[$k][$d]; $row[$d] = Get-KeptCap $old.agents[$k] $d $v $(if ($d -eq 'tools') { $v } else { Get-MaxCap $v }) $k -MayCreate }
+        if ($inKern -ccontains $k) { foreach ($d in $AgentDims) { if ($old.agents[$k].PSObject.Properties[$d]) { $row[$d] = $old.agents[$k].$d } } }
+        else { foreach ($d in $AgentDims) { $v = $loads[$k][$d]; $row[$d] = Get-KeptCap $old.agents[$k] $d $v $(if ($d -eq 'tools') { $v } else { Get-MaxCap $v }) $k -MayCreate } }
         Add-Reason $row $old.agents[$k]
         ConvertTo-JsonRow $row
     })
@@ -326,7 +336,7 @@ foreach ($e in @($budget.agents | Where-Object { $_ })) {
     $key = [string]$e.agent
     if ($agentEntries.ContainsKey($key)) { Fail "agents: '$key' steht doppelt"; continue }
     $agentEntries[$key] = $e
-    if (-not $loads.ContainsKey($key)) { Fail "agents: '$key' gibt es in den gebauten Workflows nicht -- Eintrag streichen" }
+    if (-not $loads.ContainsKey($key) -and -not (Test-KernAgent $key)) { Fail "agents: '$key' gibt es in den gebauten Workflows nicht -- Eintrag streichen" }
 }
 foreach ($key in (Sort-Ordinal @($loads.Keys))) {
     $load = $loads[$key]; $e = $agentEntries[$key]

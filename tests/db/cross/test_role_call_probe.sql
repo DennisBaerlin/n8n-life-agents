@@ -176,9 +176,6 @@ BEGIN
   FOR r IN
     SELECT role_name, fn_name FROM (VALUES
 -- BEGIN GENERATED PAIRS
-  ('career_ro', 'core.fn_onboarding_status'),
-  ('career_ro', 'core.fn_package_active'),
-  ('career_ro', 'core.fn_ui_texts_for'),
   ('career_rw', 'career.fn_read_job_matches'),
   ('context_ro', 'core.fn_fetch_context'),
   ('core_ro', 'agent.fn_chat_style'),

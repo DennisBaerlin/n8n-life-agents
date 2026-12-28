@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # Fehlfaelle von scripts/cron_toggle_lint.ps1: Regel (k) ein neuer Telegram-sendender Cron ohne Budget-Weg, Regel (d) ein
-# Host-Knopf (provisioning/lib/*.sh) auf einen nicht deklarierten Key; beide muessen rot werden.
-# Legt Wegwerf-Dateien im Temp-Ordner an (-ExtraWorkflowDir, -ExtraHostDir) und faehrt den Lint je Fall. Kein Docker.
+# Host-Knopf (provisioning/lib/*.sh) auf einen nicht deklarierten Key; dazu Knoepfe und Zeitplaene eines Pakets im Dienst kern.
+# Legt Wegwerf-Dateien im Temp-Ordner an (-ExtraWorkflowDir, -ExtraHostDir, -ExtraKernDir) und faehrt den Lint je Fall. Kein Docker.
 # Usage: .\scripts\dev\cron_toggle_lint_test.ps1   Exit-Code 0 = ok.
 $ErrorActionPreference = 'Stop'
 $lint = Join-Path $PSScriptRoot '..\cron_toggle_lint.ps1'
@@ -43,6 +43,31 @@ try {
         foreach ($k in $c.f.Keys) { [System.IO.File]::WriteAllText((Join-Path $cd "$k-x.json"), $c.f[$k], (New-Object System.Text.UTF8Encoding($false))) }
         $out = & (Get-Process -Id $PID).Path -NoProfile -File $lint -ExtraWorkflowDir $cd
         if ($LASTEXITCODE -eq 0 -or -not (($out -join ' ') -match $c.want)) { Write-Host "FAIL: Lint meldet nicht ($($c.n)): $out" -ForegroundColor Red; exit 1 }
+    }
+    # Dienst kern: Knoepfe und sendende Zeitplaene aus kern/**/*.ts. Derselbe Baum ohne "runtime": "kern" bleibt ungelesen, ein sauberer ist gruen.
+    $kd = Join-Path $dir 'kern_pkg'; New-Item -ItemType Directory -Force (Join-Path $kd 'kern\crons'), (Join-Path $kd 'kern\lib') | Out-Null
+    $put = { param($rel, $text) [System.IO.File]::WriteAllText((Join-Path $kd $rel), $text, (New-Object System.Text.UTF8Encoding($false))) }
+    $cron = { param($key, $body) "import { tell } from '../lib/tell.ts';`nexport default defineCron({ scheduleKey: '$key', enableKey: null, async run(ctx) { $body } });" }
+    & $put 'kern\lib\tell.ts' "export const tell = (d) => d.tg.sendText('1', 'x', { buttons: [[{ text: 'x', data: 'rem:off:score_jobs' }]] });"
+    $kernCases = @(
+        @{ n = 'sauber';                        ts = (& $cron 'job_scan' "// data: 'cron_on:zz_comment'`n return 1;").Replace("import { tell } from '../lib/tell.ts';", '') }
+        @{ n = 'Knopf auf unbekannten Key';     ts = "export const b = { data: 'cron_off:zz_ts_dangling' };"; want = "Dangling: cron-Toggle auf 'zz_ts_dangling'" }
+        @{ n = 'berechneter Knopf';             ts = 'export const b = (k) => ({ data: `rem:off:${k}` });'; want = 'rem:off:\$\{k\}.*kein sauberes Literal' }
+        @{ n = 'Person-Knopf ohne Erinnerung';  ts = "export const b = { data: 'rem:on:zz_ts_person' };"; want = "rem-Knopf auf 'zz_ts_person'" }
+        @{ n = 'sendet, nicht registriert';     ts = (& $cron 'zz_ts_send' "await ctx.tg.sendText('1', 'x');"); want = "'zz_ts_send' ist keine registrierte Erinnerung" }
+        @{ n = 'sendet, nicht eingeteilt';      ts = (& $cron 'zz_ts_send' "await ctx.tg.sendText('1', 'x');"); want = "'zz_ts_send' ist in keinem Manifest-Block messages eingeteilt" }
+        @{ n = 'Hilfsdatei sendet ohne Budget'; ts = (& $cron 'zz_ts_deep' 'await tell(ctx);'); want = "'zz_ts_deep' .*weder Budget-Weg" }
+        @{ n = 'Budget-Weg fehlt';              ts = (& $cron 'remind_tax_objection' "await ctx.sendReady('1', m);"); want = "'remind_tax_objection' .*Budget-Weg 'fn_tax_objection_claim' fehlt" }
+        @{ n = 'Nachricht kann warten';         ts = (& $cron 'interest' "await ctx.sendReady('1', m);"); want = "schickt von allein 'interest'" }
+    )
+    foreach ($c in $kernCases) {
+        & $put 'kern\crons\x.ts' $c.ts
+        foreach ($rt in 'kern', 'n8n') {
+            & $put 'manifest.json' "{`"name`":`"zz`",`"runtime`":`"$rt`"}"
+            $out = (& (Get-Process -Id $PID).Path -NoProfile -File $lint -ExtraKernDir $kd) -join ' '
+            $ok = if ($c.want -and $rt -eq 'kern') { $LASTEXITCODE -ne 0 -and $out -match $c.want } else { $LASTEXITCODE -eq 0 }
+            if (-not $ok) { Write-Host "FAIL: Dienst kern, $($c.n) (runtime $rt): $out" -ForegroundColor Red; exit 1 }
+        }
     }
     # „dringend“ nur aus der geschuetzten Liste: ein Paket erklaert eine Nachricht fuer dringend, die dort fehlt.
     $mfDir = Join-Path $dir 'mf'; New-Item -ItemType Directory -Path $mfDir | Out-Null

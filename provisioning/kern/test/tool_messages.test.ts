@@ -1,10 +1,13 @@
-// Zwillings-Test: dieselben Felder wie der Knoten 'Return cancelled' in jedem gebauten Werkzeug, für jeden Ausgang mit und ohne Notiz.
+// Zwillings-Test: dieselben Felder wie der Knoten 'Return cancelled' in jedem gebauten Werkzeug, für jeden Ausgang mit und ohne Notiz. Ein
+// umgezogenes Paket hat keine mehr; für seine Werkzeuge stehen die Angaben, aus denen die Sätze entstehen, unten fest.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { loadRegistry } from '../src/loader.ts';
 import { cancelledResult, ownerOnlyResult, repeatBlockedResult, unchangedResult } from '../src/tool_messages.ts';
 import type { CardKind, CardSummary, JsonObject } from '../src/types.ts';
+import { packagesIn } from './tool_bench.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 const summary = (card_kind: CardKind): CardSummary => ({ title: 'x', card_kind, lines: [] });
@@ -15,9 +18,9 @@ const FIELDS = ['ok', 'cancelled', 'message', 'outcome', 'proposal'];
 // Antwort des Knotens, aus dem recognised_payments liest: eine Dauer-Zahlung, die gemeldet wird, und eine andere, die wegfällt.
 const STATEMENT: JsonObject = { r: { matched: [{ kind: 'recurring', name: 'Streaming', amount: 15.99, line_date: '2026-11-03' }, { kind: 'planned', name: 'Sofa', amount: 400, line_date: '2026-11-04' }] } };
 const tools: Shipped[] = [];
-for (const pkg of ['core', 'finance', 'estate', 'career']) {
+for (const pkg of packagesIn('n8n')) {
   const dir = path.join(ROOT, 'packages', pkg, 'workflows');
-  for (const file of fs.readdirSync(dir)) {
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
     const wf = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { nodes?: { name: string; parameters: { assignments?: { assignments: { name: string; value: unknown }[] } } }[] };
     for (const node of (wf.nodes ?? []).filter((n) => n.name.startsWith('Return cancelled'))) {
       const fields = node.parameters.assignments!.assignments;
@@ -48,6 +51,15 @@ test('Vorbilder gefunden: einfache, mit Eintrage-Modus, mit weiteren Karten, mit
   assert.deepEqual(tools.filter((t) => t.askMore).map((t) => [short(t), t.askMore.slice(0, 13)]), [['finance.tool_import_bank_export', ' If proposal ']]);
   assert.deepEqual(tools.filter((t) => t.extra.length).map((t) => [short(t).replace('.test_harness', ''), ...t.extra]).sort().filter((v, i, all) => String(v) !== String(all[i - 1])),
     [['finance.tool_import_bank_export', 'recognised_payments', 'positions_replaced_by_purchases', 'purchases_cash_effect', 'already_saved'], ['finance.tool_reconcile_bank_statement', 'recognised_payments']]);
+});
+
+// Name der Aktion im letzten gebauten Ablauf, dazu die Abweichungen vom Üblichen (Eintrage-Modus, Rückfrage beim Anpassen, Zusatz-Felder).
+const MOVED: Record<string, [string, string[]]> = { 'career:record_job_match': ['the record_job_match action', []] };
+test('Umgezogene Pakete: jedes Werkzeug mit Karte nennt seine Aktion wie vorher', async () => {
+  const loaded = await loadRegistry({ packagesDir: path.join(ROOT, 'packages'), log: () => {} });
+  const cards = [...loaded.tools.values()].filter((t) => packagesIn('kern').includes(t.package))
+    .flatMap(({ key, def }) => ('action' in def ? [[key, [def.action, Object.keys(def.cancel ?? {})]] as const] : []));
+  assert.deepEqual(Object.fromEntries(cards), MOVED);
 });
 
 test('Zusatz-Felder: nach „Anpassen“ die erkannten Zahlungen, sonst eine leere Liste', () => {

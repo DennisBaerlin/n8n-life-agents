@@ -1893,12 +1893,6 @@
     "final": "{\"groups\":[[1,2]],\"is_statement\":true,\"account_number\":\"\",\"account_holder\":\"\",\"currency\":\"EUR\",\"period_start\":\"\",\"period_end\":\"\",\"opening_balance\":0,\"closing_balance\":0,\"lines\":[]}"
   },
   {
-    "_comment": "Mehrfach-Leser Lebenslauf (infra_cases ic43k).",
-    "match": "Leser-Test Lebenslauf",
-    "driver": "tests/agent/core/infra_cases.json",
-    "final": "{\"current_title\":\"Testingenieurin\",\"ignored_files\":[2]}"
-  },
-  {
     "_comment": "Golden: zwei Marker -> EIN tool_extract_finance_document mit more_file_ids. Vision-Antwort darunter.",
     "match": "Hier sind die zwei Bildschirmfotos meiner Kaufliste",
     "calls": [

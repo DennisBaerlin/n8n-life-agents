@@ -400,12 +400,12 @@ if ($VerifyCatalog -or $CatalogOnly -or $Only -eq '*') {
     }
 
     # (2) Per-Paket catalog-Struktur (manifest.json-`catalog`-Block: .ord/.categories/.tail).
-    $pkgCatalogs = @{}
+    $pkgCatalogs = @{}; $kernCatalogs = @()
     foreach ($mf in (Get-ChildItem "$RepoRoot\packages\*\manifest.json")) {
         if (-not ((($mf.FullName) -replace '\\','/') -match 'packages/([^/]+)/manifest.json')) { continue }
         $mpkg  = $Matches[1]
         $mjson = [System.IO.File]::ReadAllText($mf.FullName, $Utf8NoBom) | ConvertFrom-Json
-        if ($mjson.catalog) { $pkgCatalogs[$mpkg] = $mjson.catalog }
+        if ($mjson.catalog) { $pkgCatalogs[$mpkg] = $mjson.catalog; if ([string]$mjson.runtime -ceq 'kern') { $kernCatalogs += $mpkg } }
     }
 
     # (3) $script:catalog nach Paket segmentieren (unbekannter Name -> 'core'-Fallback, sollte nie greifen).
@@ -414,6 +414,12 @@ if ($VerifyCatalog -or $CatalogOnly -or $Only -eq '*') {
         $p = if ($nameToPkg.ContainsKey($n)) { $nameToPkg[$n] } else { 'core' }
         if (-not $byPkg.ContainsKey($p)) { $byPkg[$p] = @{} }
         $byPkg[$p][$n] = $script:catalog[$n]
+    }
+    # Werkzeuge eines Pakets mit runtime 'kern' liegen nicht als Def vor und tragen keine Kategorie: Dort gilt jede deklarierte
+    # Kategorie als benutzt, solange das Paket ueberhaupt Werkzeuge hat.
+    foreach ($p in @($kernCatalogs | Where-Object { Test-Path "$RepoRoot\packages\$_\kern\tools\*.ts" })) {
+        if (-not $byPkg.ContainsKey($p)) { $byPkg[$p] = @{} }
+        foreach ($c in @($pkgCatalogs[$p].categories)) { $byPkg[$p]["kern:$($c.id)"] = @{ Category = [string]$c.id } }
     }
 
     # (4) Undeklarierte Kategorien + fehlende Pflicht-Texte sammeln (harter Verify-FAIL): ein Paket mit

@@ -1,5 +1,7 @@
-// Berater career_advisor als Ganzes: gegen den gebauten n8n-Agenten, sein wechselnder Prompt-Teil und ganze Läufe.
+// Berater career_advisor als Ganzes: gegen die festen Werte aus seinem letzten n8n-Ablauf (fixtures/career_advisor.json, nicht aus dem Kern
+// abgeschrieben), sein wechselnder Prompt-Teil und ganze Läufe. Wer Werkzeug-Texte oder Felder bewusst ändert, ändert die Datei von Hand mit.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
@@ -7,7 +9,7 @@ import type { JsonObject } from '../src/types.ts';
 import { collectLog, kern, lastCard, mocks, OWNER, PARTNER, REPO, seedRegistries, STRANGER, text } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import { toolBench } from './tool_bench.ts';
-import type { ToolBench } from './tool_bench.ts';
+import type { AgentFacts, ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
 before(async () => {
@@ -16,16 +18,19 @@ before(async () => {
 });
 after(async () => { await b?.drop(); });
 
-// Ohne den Gesprächs-Kopf davor.
-const tail = async (chat: number) => (await b.sameTail('Advisor Agent', await b.context(chat))).replace(/^## Conversation context\nprogress: [^\n]+(\n\n|$)/, '');
+// Letzter Absatz des System-Prompts im alten Ablauf, wörtlich.
+const LANGUAGE_RULE = "## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies.";
 
-test('Der Berater gleicht dem gebauten', () => {
+// Ohne den Gesprächs-Kopf davor; ihn prüft core_plan_tools.test.ts.
+const tail = async (chat: number) => (await b.registry.agents.get('career_advisor')!.def.promptTail!(await b.context(chat))).replace(/^## Conversation context\nprogress: [^\n]+(\n\n|$)/, '');
+
+test('Der Berater gleicht dem letzten aus n8n', () => {
   // Eigene Beispiel-Rollen in der Beschreibung des Experten-Rats.
-  b.sameAgent(/(?<=complementary viewpoints )\(e\.g\. [^()]*\)/);
+  b.sameAgent(/(?<=complementary viewpoints )\(e\.g\. [^()]*\)/, JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'career_advisor.json'), 'utf8')) as AgentFacts);
   assert.equal(b.registry.agents.get('career_advisor')!.tools.length, 17);
 });
 
-test('Einrichtungs-Zusatz wie im gebauten Agenten: nur eigene offene Abschnitte, keiner ohne Schalter oder wenn alles fertig ist', async () => {
+test('Einrichtungs-Zusatz: nur eigene offene Abschnitte, keiner ohne Schalter oder wenn alles fertig ist', async () => {
   const mark = (section_key: string) => b.result('set_onboarding_section', { section_key, status: 'completed' });
   const required = (open: string) => `## Career onboarding required\nThe asking person has not finished their career onboarding yet. Open sections, in this order: ${open}.`;
   const [first, second, third] = ['profile_basics', 'skills_overview', 'goals_targets'].map((key) => `${key} (${text(`career.onboarding.${key}`)})`);
@@ -73,10 +78,11 @@ test('Ganze Läufe: Ein fertiger Abschnitt fehlt im nächsten Prompt; keine Kart
     const system = () => (rec.calls.at(-1)!.body.system as { text: string }[])[0]!.text;
     assert.equal((await run('tool_set_onboarding_section')).ok, true);
     assert.match(system(), /in this order: profile_basics \(/);
+    assert.ok(system().endsWith(`${text('career.onboarding.goals_targets')}).\n\n${LANGUAGE_RULE}`), system().slice(-900));
     const refused = await run('tool_publish_plan');
     assert.match(system(), /in this order: skills_overview \(/);
     assert.match(String(refused.message), /^Only the household owner may do the publish_plan action; no card was sent\./, JSON.stringify(refused));
-    // Fälle tw03 und tw07 aus tests/agent/career/twin_cases.json: In n8n kommt die Karte trotzdem.
+    // Wie ce10 und ce14 in tests/agent/career/career_e2e_cases.json, hier für ein Mitglied.
     for (const [tool, error] of [['tool_record_job_match', 'title is required (non-empty)'], ['tool_set_career_preferences', 'career_preferences.commute_max_km 5000 out of range (0..2000)']] as const) {
       assert.deepEqual(await run(tool), { ok: false, card_sent: false, error, code: '', candidates: [] });
     }

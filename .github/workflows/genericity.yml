@@ -37,6 +37,40 @@ concurrency:
   cancel-in-progress: false
   queue: max
 
+env:
+  # Die Prüfungen des Dienstes kern für beide Verbund-Jobs; core.sh lädt sie in jedem Schritt.
+  KERN_CHECKS: |
+    # llm_mock <name> <datei im master> — nach jedem Lauf mit Test-Weiche und nach dem Koppeln: Fehlt die Zeile, gilt die echte Adresse
+    # des Modells. Gibt nur diese Zeile aus, in kern.env stehen Zugänge.
+    llm_mock() {
+      local l; l="$(docker exec "$LA_PROJECT-master" grep "^$1=" "$2" || true)"
+      echo "$2: ${l:-$1 fehlt}"
+      [ "$l" = "$1=http://127.0.0.1:8088" ] || { echo "FAIL $2 zeigt nicht auf die KI-Attrappe"; return 1; }
+    }
+    # kern_ok — der Dienst kern antwortet ohne Problem, und in ihm läuft genau das, was compose.yml und die installierten Pakete vorgeben:
+    # die umgezogenen Pakete (Manifest runtime kern) und davon die Zeitpläne aus KERN_CRONS.
+    kern_ok() {
+      local h='' f="$GITHUB_WORKSPACE/provisioning/compose/compose.yml" agents crons pkgs p key moved='' ready='' _
+      agents="$(sed -n 's/^      KERN_AGENTS: "\(.*\)"$/\1/p' "$f")"; crons="$(sed -n 's/^      KERN_CRONS: "\(.*\)"$/\1/p' "$f")"
+      pkgs="$(docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "SELECT package FROM core.package_registry WHERE status IN ('active','inactive') ORDER BY 1")"
+      grep -qx core <<<"$pkgs" || { echo "FAIL installierte Pakete nicht lesbar"; return 1; }
+      for p in $pkgs; do if jq -e '.runtime == "kern"' "$GITHUB_WORKSPACE/packages/$p/manifest.json" >/dev/null; then moved="${moved:+$moved,}$p"; fi; done
+      for key in ${crons//,/ }; do if grep -qx "${key%%.*}" <<<"$pkgs"; then ready="${ready:+$ready,}$key"; fi; done
+      for _ in $(seq 1 60); do h="$(docker exec "$LA_PROJECT-master" curl -fsS --max-time 3 http://127.0.0.1:8095/health 2>/dev/null)" && break; sleep 2; done
+      echo "kern: ${h:-keine Antwort}"; echo "erwartet: Pakete '$moved', Zeitpläne '$ready'"
+      [ -n "$h" ] && jq -e --arg ready "$ready" '.ok and .problems == 0 and ([.cron_keys[].key] | sort) == ($ready | split(",") | sort) and .ingress.on == false' <<<"$h" >/dev/null || { echo "FAIL Dienst kern"; docker logs --tail 40 "$LA_PROJECT-kern"; return 1; }
+      [ "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$LA_PROJECT-kern" | grep '^KERN_' | LC_ALL=C sort)" = "$(printf '%s\n' "KERN_AGENTS=$agents" "KERN_CRONS=$crons" KERN_CRONS_READY= KERN_INGRESS=off)" ] \
+        && [ "$(docker exec "$LA_PROJECT-master" grep -E '^KERN_(CRONS_READY|PACKAGES)=' /kern/kern.env)" = "$(printf '%s\n' "KERN_CRONS_READY=$ready" "KERN_PACKAGES=$moved")" ] \
+        || { echo "FAIL im Dienst kern ist etwas anderes eingeschaltet"; return 1; }
+    }
+    # kern_healthy — dazu meldet Docker ihn gesund (die Prüfung ruft wget aus dem Alpine-Abbild).
+    kern_healthy() {
+      local s='' _
+      kern_ok && docker exec "$LA_PROJECT-kern" test -e /etc/alpine-release || return 1
+      for _ in $(seq 1 45); do s="$(docker inspect -f '{{.State.Health.Status}}' "$LA_PROJECT-kern")"; [ "$s" = healthy ] && return 0; sleep 2; done
+      echo "FAIL Dienst kern: Docker meldet $s"; return 1
+    }
+
 jobs:
   # Kein Doppel-Lauf auf main: hat genau dieser Stand schon einen gruenen vollen Lauf (meist die Anfrage nach main, deren
   # Pflicht-Checks ihn verlangen), ueberspringen die Pruef-Jobs (uebersprungen zaehlt bei GitHub als Erfolg). linux-setup laeuft
@@ -197,29 +231,7 @@ jobs:
             docker run --rm --network none --mount "type=volume,src=${LA_PROJECT}_$1,dst=/v,readonly" \
               "$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-anchor" 2>/dev/null || echo busybox:1.37)" cat "/v/$2"
           }
-          # llm_mock <name> <datei im master> — nach jedem Lauf mit Test-Weiche und nach dem Koppeln: Fehlt die Zeile, gilt die echte Adresse
-          # des Modells. Gibt nur diese Zeile aus, in kern.env stehen Zugänge.
-          llm_mock() {
-            local l; l="$(docker exec "$LA_PROJECT-master" grep "^$1=" "$2" || true)"
-            echo "$2: ${l:-$1 fehlt}"
-            [ "$l" = "$1=http://127.0.0.1:8088" ] || { echo "FAIL $2 zeigt nicht auf die KI-Attrappe"; return 1; }
-          }
-          # kern_ok — der Dienst kern antwortet, und nichts läuft in ihm.
-          kern_ok() {
-            local h='' _
-            for _ in $(seq 1 60); do h="$(docker exec "$LA_PROJECT-master" curl -fsS --max-time 3 http://127.0.0.1:8095/health 2>/dev/null)" && break; sleep 2; done
-            echo "kern: ${h:-keine Antwort}"
-            [ -n "$h" ] && jq -e '.ok and .problems == 0 and .cron_keys == [] and .ingress.on == false' <<<"$h" >/dev/null || { echo "FAIL Dienst kern"; docker logs --tail 40 "$LA_PROJECT-kern"; return 1; }
-            [ "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$LA_PROJECT-kern" | grep -cx -e 'KERN_AGENTS=' -e 'KERN_CRONS=' -e 'KERN_CRONS_READY=' -e 'KERN_INGRESS=off')" = 4 ] \
-              && docker exec "$LA_PROJECT-master" grep -qx 'KERN_CRONS_READY=' /kern/kern.env || { echo "FAIL im Dienst kern ist etwas eingeschaltet"; return 1; }
-          }
-          # kern_healthy — dazu meldet Docker ihn gesund (die Prüfung ruft wget aus dem Alpine-Abbild).
-          kern_healthy() {
-            local s='' _
-            kern_ok && docker exec "$LA_PROJECT-kern" test -e /etc/alpine-release || return 1
-            for _ in $(seq 1 45); do s="$(docker inspect -f '{{.State.Health.Status}}' "$LA_PROJECT-kern")"; [ "$s" = healthy ] && return 0; sleep 2; done
-            echo "FAIL Dienst kern: Docker meldet $s"; return 1
-          }
+          eval "$KERN_CHECKS"   # llm_mock, kern_ok, kern_healthy (Kopf dieser Datei)
           CORE
 
       - name: Neighbour before (foreign container + volume + network, no label of ours)
@@ -513,7 +525,7 @@ jobs:
         run: bash tests/mock_telegram/pair_and_finalize.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock"
 
       # Vor dem Koppeln gibt es den Container nicht: Die Port-Prüfung oben bewiese für ihn nichts.
-      - name: Service kern after pairing (healthy on Alpine, model mock, nothing switched on, closed to the edge; a second sync is a no-op)
+      - name: Service kern after pairing (healthy on Alpine, model mock, runs exactly what is installed, closed to the edge; a second sync is a no-op)
         if: matrix.leg == 'main'
         run: |
           set -euo pipefail
@@ -643,7 +655,7 @@ jobs:
   # Sperr-Grenze von job-budget (am Stueck dauerte der Job ~28 Min). ops = Sicherung, Release, Update per echtem Auftrag (die Schritte
   # bauen aufeinander auf); rollback = Abbruch 3 mit Rueckweg, beides mit laufendem Dienst kern, und proxy = Proxy-Weg, Abbau, Installation von vor dem Kern, beide ab dem
   # Stand nach einem Update (Tausch-Helfer, Schritt vor Abbruch 3); packages = Paket-Weg (Kern allein, career dazu, Update,
-  # Deinstallation), danach der wartende Dienst kern nach einem Rueckweg; aborts = Sperren, Abbruch 1 und 2; watch-loop und watch-sleep = die zwei unabhaengigen Haelften des Waechters
+  # Deinstallation; nach dem Koppeln career noch einmal bei laufendem Dienst kern), danach der wartende Dienst kern nach einem Rueckweg; aborts = Sperren, Abbruch 1 und 2; watch-loop und watch-sleep = die zwei unabhaengigen Haelften des Waechters
   # (heartbeat_e2e.sh Phase loop/sleep); restart = Schlaf und Neustart des Rechners. Ein Tausch vorher bringt dort nichts: er legt den
   # master ueber denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
   compose-stack-ops:
@@ -727,29 +739,7 @@ jobs:
             docker run --rm --network none --mount "type=volume,src=${LA_PROJECT}_$1,dst=/v,readonly" \
               "$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-anchor" 2>/dev/null || echo busybox:1.37)" cat "/v/$2"
           }
-          # llm_mock <name> <datei im master> — nach jedem Lauf mit Test-Weiche und nach dem Koppeln: Fehlt die Zeile, gilt die echte Adresse
-          # des Modells. Gibt nur diese Zeile aus, in kern.env stehen Zugänge.
-          llm_mock() {
-            local l; l="$(docker exec "$LA_PROJECT-master" grep "^$1=" "$2" || true)"
-            echo "$2: ${l:-$1 fehlt}"
-            [ "$l" = "$1=http://127.0.0.1:8088" ] || { echo "FAIL $2 zeigt nicht auf die KI-Attrappe"; return 1; }
-          }
-          # kern_ok — der Dienst kern antwortet, und nichts läuft in ihm.
-          kern_ok() {
-            local h='' _
-            for _ in $(seq 1 60); do h="$(docker exec "$LA_PROJECT-master" curl -fsS --max-time 3 http://127.0.0.1:8095/health 2>/dev/null)" && break; sleep 2; done
-            echo "kern: ${h:-keine Antwort}"
-            [ -n "$h" ] && jq -e '.ok and .problems == 0 and .cron_keys == [] and .ingress.on == false' <<<"$h" >/dev/null || { echo "FAIL Dienst kern"; docker logs --tail 40 "$LA_PROJECT-kern"; return 1; }
-            [ "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$LA_PROJECT-kern" | grep -cx -e 'KERN_AGENTS=' -e 'KERN_CRONS=' -e 'KERN_CRONS_READY=' -e 'KERN_INGRESS=off')" = 4 ] \
-              && docker exec "$LA_PROJECT-master" grep -qx 'KERN_CRONS_READY=' /kern/kern.env || { echo "FAIL im Dienst kern ist etwas eingeschaltet"; return 1; }
-          }
-          # kern_healthy — dazu meldet Docker ihn gesund (die Prüfung ruft wget aus dem Alpine-Abbild).
-          kern_healthy() {
-            local s='' _
-            kern_ok && docker exec "$LA_PROJECT-kern" test -e /etc/alpine-release || return 1
-            for _ in $(seq 1 45); do s="$(docker inspect -f '{{.State.Health.Status}}' "$LA_PROJECT-kern")"; [ "$s" = healthy ] && return 0; sleep 2; done
-            echo "FAIL Dienst kern: Docker meldet $s"; return 1
-          }
+          eval "$KERN_CHECKS"   # llm_mock, kern_ok, kern_healthy (Kopf dieser Datei)
           # app_start <master-abbild> — Start wie die Start-App vor dem Kern: Volumes mit Etikett, Werte ueber die Umgebung,
           # `compose up` vom Rechner (provisioning/desktop/core/src/core_start.rs). Setzt APP_PW.
           app_start() {
@@ -931,10 +921,6 @@ jobs:
           docker exec "$LA_PROJECT-master" lifeagents package uninstall career --yes
           test "$(pq "SELECT count(*) FROM core.package_registry WHERE package='career'")" = 0
           assert_no_dangling 'nach der Deinstallation'
-          # Die Deinstallation startet n8n einmal neu (pkg_teardown.sh): erst nach readiness pruefen.
-          ready=""
-          for _ in $(seq 1 60); do curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${LA_EDGE_PORT}/healthz/readiness" && { ready=1; break; }; sleep 3; done
-          [ -n "$ready" ] || { docker logs --tail 60 "$LA_PROJECT-n8n"; echo "FAIL n8n nach der Deinstallation nicht bereit (180 s)"; exit 1; }
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Pair the owner (real ingress, Telegram mock) — the update card and its tap need a paired owner, the service kern starts only then
@@ -946,6 +932,32 @@ jobs:
           . "$RUNNER_TEMP/core.sh"
           kern_healthy
           llm_mock KERN_MODEL_URL /kern/kern.env
+
+      # Vor dem Koppeln steht der Dienst. Erst hier belegt ein Lauf, dass er ein Paket aufnimmt und wieder loslässt. In n8n lag es nie, also
+      # darf n8n dafür nicht anhalten: Offene Karten anderer Pakete verfielen sonst.
+      - name: Add career while the service kern runs, then uninstall it — the service takes over exactly its agent and crons and lets go of them again
+        if: matrix.leg == 'packages'
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
+          m="$LA_PROJECT-master"
+          # hand-injected: LIFEAGENTS_TELEGRAM_API zeigt auf den Mock (nach dem Koppeln setzen die Paket-Befehle die Telegram-Menues); compose.yml setzt sie nicht
+          pkg() { docker exec -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 "$m" lifeagents package "$@" 2>&1 | tee "$RUNNER_TEMP/kern-pkg.txt"; }
+          # Die Zeile fehlt, wenn der Abgleich ausfiel (Update-Sperre belegt).
+          synced() { grep -qF 'Dienst kern Health OK (http' "$RUNNER_TEMP/kern-pkg.txt" || { echo "FAIL Dienst kern nicht abgeglichen"; return 1; }; }
+          n8n_start() { docker inspect -f '{{.State.StartedAt}}' "$LA_PROJECT-n8n"; }
+          before="$(n8n_start)"
+          pkg install career; synced
+          kern_healthy
+          test "$(n8n_start)" = "$before" || { echo "FAIL n8n hielt an, obwohl career nie in n8n lag"; exit 1; }
+          # kern_ok leitet seine Erwartung aus dem Manifest ab: Diese Zeile belegt, dass sie hier nicht leer war.
+          docker exec "$m" grep -qx 'KERN_PACKAGES=career' /kern/kern.env
+          llm_mock KERN_MODEL_URL /kern/kern.env
+          docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
+          pkg uninstall career --yes; synced
+          kern_healthy
+          docker exec "$m" grep -qx 'KERN_PACKAGES=' /kern/kern.env
+          docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Watcher — a stopped master loop reaches the owner, the all-clear follows, a paused stack stays silent
         if: startsWith(matrix.leg, 'watch-')
@@ -1133,7 +1145,7 @@ jobs:
           [ -n "$ticked" ] || { echo "FAIL die Tick-Schleife tickt nach dem Update nicht wieder (15 min)"; exit 1; }
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
           # Der Dienst kern lief beim Auftrag und läuft danach mit dem Code der neuen Fassung. Die Adresse des Modells ist wieder die echte
-          # (der neue master kennt die Test-Weiche nicht); ohne eingeschaltete Teile ruft er sie nie.
+          # (der neue master kennt die Test-Weiche nicht); ohne ein installiertes Paket, das in ihm läuft, ruft er sie nie.
           kern_healthy
           kern1="$(docker inspect -f '{{.State.StartedAt}}' "$LA_PROJECT-kern")"
           [[ "$kern1" > "$kern0" ]] || { echo "FAIL Dienst kern nicht neu gestartet: $kern0 -> $kern1"; exit 1; }

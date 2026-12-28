@@ -140,20 +140,6 @@
     "notes": "Anti-Loop-Backstop am dritten Agenten (agent.monitor) - Pflicht fuer jeden neuen AGENT-Workflow."
   },
   {
-    "id": "ic13",
-    "name": "career advisor depth gate: call_depth >= 2 -> max_call_depth ohne LLM",
-    "harness_path": "career-test",
-    "target_name": "agent.career_advisor",
-    "body": { "task": "Tier-4-Infra-Test Depth-Gate Career-Advisor - bitte ignorieren", "chat_id": "test_ic13", "call_depth": 2 },
-    "check_node": "Max call depth",
-    "check_field": "error",
-    "must_be_nonempty": null,
-    "must_contain": null,
-    "must_not_contain": null,
-    "must_equal": "max_call_depth",
-    "notes": "Anti-Loop-Backstop am Career-Advisor (geteilte Eingangs-Naht New-AdvisorGateChain, gte-Pfad) - Pflicht fuer jeden neuen AGENT-Workflow (WS-1 career)."
-  },
-  {
     "id": "ic14",
     "name": "estate advisor depth gate: call_depth >= 2 -> max_call_depth ohne LLM",
     "harness_path": "estate-test",
@@ -654,15 +640,6 @@
     "notes": "Der Agent ruft je Gruppe neu auf."
   },
   {
-    "id": "ic43k", "name": "Lebenslauf: fremde Datei im Satz -> ignored_files", "requires": ["mock_telegram", "mock_llm"],
-    "harness_path": "extract-cv-test", "target_name": "agent.career.tool_extract_cv",
-    "body": { "file_id": "mock_photo_001", "more_file_ids": "mock_photo_051", "doc_hint": "Leser-Test Lebenslauf", "chat_id": "880055071" },
-    "check_node": "Return", "check_field": "ignored_files.0",
-    "must_be_nonempty": null, "must_contain": null, "must_not_contain": null, "must_equal": "mock_photo_051",
-    "notes": "Eine Datei, die nicht zum Lebenslauf gehoert, faellt nie still weg."
-  }
-  ,
-  {
     "id": "ic45a",
     "name": "dispatcher: Absender ohne Haushalts-Sicht (unbekannte Zahl) + audience adults -> fester Satz ohne Agent-Call",
     "harness_path": "dispatch-test",
@@ -762,22 +739,22 @@
     "notes": "Auslieferungsstand (runtime.kern_packages = none). call_depth 2 endet wie ic16 am Tiefen-Schutz von agent.finance, darum ohne Modell."
   },
   {
-    "id": "ic52", "name": "Vermittler: Schalter gesetzt, Dienst kern aus -> fester Text, eine Meldung an den Owner", "requires": ["mock_telegram", "mock_llm"],
-    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "PlIL7Ut6tQDSBzyw", "package": "career", "agent": "career_advisor", "task": "Tier-4-Infra-Test Kern aus - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
-    "check_node": "Ensure output", "check_field": "error", "must_equal": "kern_unreachable", "kern": { "service": "off", "packages": "career", "not_ran": ["Run agent", "Collect kern answer"], "starts": [10, 10], "returns": ["ok", "error", "output"], "text": "core.dispatch.no_answer", "runs": 0, "alarm": true },
+    "id": "ic52", "name": "Vermittler: Dienst kern aus -> fester Text, eine Meldung an den Owner", "requires": ["mock_telegram", "mock_llm"],
+    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "", "package": "career", "agent": "career_advisor", "runtime": "kern", "task": "Tier-4-Infra-Test Kern aus - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
+    "check_node": "Ensure output", "check_field": "error", "must_equal": "kern_unreachable", "kern": { "service": "off", "packages": "none", "not_ran": ["Run agent", "Collect kern answer"], "starts": [10, 10], "returns": ["ok", "error", "output"], "text": "core.dispatch.no_answer", "runs": 0, "alarm": true },
     "notes": "Zehn Versuche mit neun Pausen zu 3 s, rund 30 s je Durchgang. returns und text lesen den zuletzt gelaufenen Knoten: Laege 'Kern alarm' tiefer als 'Kern answer', bekaeme der Verteiler dessen Ergebnis. Kein Ausweichen auf Run agent, das koennte doppelt speichern."
   },
   {
     "id": "ic53b", "name": "Vermittler: Dienst kern startet erst nach dem Auftrag -> mehrere Versuche, ein Lauf", "requires": ["mock_telegram", "mock_llm"],
-    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "PlIL7Ut6tQDSBzyw", "package": "career", "agent": "career_advisor", "task": "Tier-4-Infra-Test Kern spaet - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
-    "check_node": "Ensure output", "check_field": "output", "must_be_nonempty": true, "kern": { "service": "late", "packages": "career", "ran": ["Kern answer"], "not_ran": ["Run agent", "Kern alarm"], "starts": [2, 10], "returns": ["output"], "runs": 1 },
+    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "", "package": "career", "agent": "career_advisor", "runtime": "kern", "task": "Tier-4-Infra-Test Kern spaet - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
+    "check_node": "Ensure output", "check_field": "output", "must_be_nonempty": true, "kern": { "service": "late", "packages": "none", "ran": ["Kern answer"], "not_ran": ["Run agent", "Kern alarm"], "starts": [2, 10], "returns": ["output"], "runs": 1 },
     "notes": "Jeder Versuch traegt dieselbe run_id: genau eine Zeile in agent.runs, und zwar mit der des Vermittlers. Echte 503 und den haengenden Abruf prueft provisioning/kern/test/seam_nodes.test.ts (hier 5 bis 13 Minuten)."
   },
   {
-    "id": "ic51", "name": "Vermittler: Schalter career -> der Dienst kern antwortet, Rueckgabe nur output", "requires": ["mock_telegram", "mock_llm"],
-    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "PlIL7Ut6tQDSBzyw", "package": "career", "agent": "career_advisor", "task": "Tier-4-Infra-Test Kern an - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
-    "check_node": "Ensure output", "check_field": "output", "must_be_nonempty": true, "kern": { "service": "on", "packages": "career", "ran": ["Kern answer"], "not_ran": ["Run agent", "Kern alarm"], "starts": [1, 1], "returns": ["output"], "runs": 1 },
-    "notes": "Jedes weitere Feld laese das Router-Modell mit und stuende in seinem Gedaechtnis."
+    "id": "ic51", "name": "Vermittler: Schalter nennt ein Paket aus n8n -> der Dienst kern antwortet, Rueckgabe nur output", "requires": ["mock_telegram", "mock_llm"],
+    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "TgeDJsFxMvotKCrr", "package": "estate", "agent": "estate_advisor", "task": "Tier-4-Infra-Test Kern an - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
+    "check_node": "Ensure output", "check_field": "output", "must_be_nonempty": true, "kern": { "service": "on", "packages": "estate", "ran": ["Kern answer"], "not_ran": ["Run agent", "Kern alarm"], "starts": [1, 1], "returns": ["output"], "runs": 1 },
+    "notes": "Mit dem Schalter liesse sich ein Paket umstellen, dessen n8n-Ablauf noch liegt. Jedes weitere Feld laese das Router-Modell mit und stuende in seinem Gedaechtnis."
   },
   {
     "id": "ic54", "name": "Vermittler: runtime kern vom Aufrufer schlaegt den Schalter none, auch ohne workflow_id", "requires": ["mock_telegram", "mock_llm"],
@@ -787,18 +764,18 @@
   },
   {
     "id": "ri210", "name": "Karte im Dienst kern ueber den echten Eingang, Ja -> eine Zeile, Knoepfe weg, Antwort", "requires": ["mock_telegram", "mock_llm"],
-    "target_name": "agent.orchestrator.main_route", "agent_state": true, "body": { "text": "Kernprobe eins Stelle vormerken", "package": "career", "agent": "career_advisor" }, "kern": { "service": "on", "packages": "career", "card": "open", "rows": "career.job_matches WHERE title = 'Kernprobe eins Stelle vormerken'", "calls": [ { "tool": "Call_agent_career_advisor_", "args": { "task": "Kernprobe eins Stelle vormerken" } }, { "tool": "tool_record_job_match", "args": { "title": "Kernprobe eins Stelle vormerken", "employer": "Beispiel GmbH" } } ] },
+    "target_name": "agent.orchestrator.main_route", "agent_state": true, "body": { "text": "Kernprobe eins Stelle vormerken", "package": "career", "agent": "career_advisor" }, "kern": { "service": "on", "packages": "none", "card": "open", "rows": "career.job_matches WHERE title = 'Kernprobe eins Stelle vormerken'", "calls": [ { "tool": "Call_agent_career_advisor_", "args": { "task": "Kernprobe eins Stelle vormerken" } }, { "tool": "tool_record_job_match", "args": { "title": "Kernprobe eins Stelle vormerken", "employer": "Beispiel GmbH" } } ] },
     "notes": "Kein n8n-Lauf wartet, waehrend die Karte offen ist, und die Sperre in agent.hitl_pending ist nach der Antwort weg (Test-KernCard in scripts/infra_test.ps1)."
   },
   {
     "id": "ri211", "name": "Dienst kern startet bei offener Karte neu, dann Ja -> wie ri210", "requires": ["mock_telegram", "mock_llm"],
-    "target_name": "agent.orchestrator.main_route", "agent_state": true, "body": { "text": "Kernprobe zwei Stelle vormerken", "package": "career", "agent": "career_advisor" }, "kern": { "service": "on", "packages": "career", "card": "restart", "rows": "career.job_matches WHERE title = 'Kernprobe zwei Stelle vormerken'", "calls": [ { "tool": "Call_agent_career_advisor_", "args": { "task": "Kernprobe zwei Stelle vormerken" } }, { "tool": "tool_record_job_match", "args": { "title": "Kernprobe zwei Stelle vormerken", "employer": "Beispiel GmbH" } } ] },
+    "target_name": "agent.orchestrator.main_route", "agent_state": true, "body": { "text": "Kernprobe zwei Stelle vormerken", "package": "career", "agent": "career_advisor" }, "kern": { "service": "on", "packages": "none", "card": "restart", "rows": "career.job_matches WHERE title = 'Kernprobe zwei Stelle vormerken'", "calls": [ { "tool": "Call_agent_career_advisor_", "args": { "task": "Kernprobe zwei Stelle vormerken" } }, { "tool": "tool_record_job_match", "args": { "title": "Kernprobe zwei Stelle vormerken", "employer": "Beispiel GmbH" } } ] },
     "notes": "Der Lauf steht geparkt in der Datenbank; n8n fragt waehrend des Neustarts weiter nach."
   },
   {
     "id": "ic53", "name": "Vermittler: Dienst kern lehnt das Geheimnis ab (401) -> wie ic52, ohne Wiederholung", "requires": ["mock_telegram", "mock_llm"],
-    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "PlIL7Ut6tQDSBzyw", "package": "career", "agent": "career_advisor", "task": "Tier-4-Infra-Test Kern Geheimnis - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
-    "check_node": "Ensure output", "check_field": "error", "must_equal": "kern_unreachable", "kern": { "service": "wrong_secret", "packages": "career", "not_ran": ["Run agent", "Collect kern answer"], "starts": [1, 1], "returns": ["ok", "error", "output"], "text": "core.dispatch.no_answer", "runs": 0, "alarm": true },
+    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "", "package": "career", "agent": "career_advisor", "runtime": "kern", "task": "Tier-4-Infra-Test Kern Geheimnis - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
+    "check_node": "Ensure output", "check_field": "error", "must_equal": "kern_unreachable", "kern": { "service": "wrong_secret", "packages": "none", "not_ran": ["Run agent", "Collect kern answer"], "starts": [1, 1], "returns": ["ok", "error", "output"], "text": "core.dispatch.no_answer", "runs": 0, "alarm": true },
     "notes": "401 kommt mit leerem Body, darum derselbe Code wie ohne Dienst."
   }
 ]

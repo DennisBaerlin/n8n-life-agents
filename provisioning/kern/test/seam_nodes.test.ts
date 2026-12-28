@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import type { JsonObject, Queryable } from '../src/types.ts';
 import { runCode } from './cron_bench.ts';
 import { freshDb, household, OWNER, REPO, text } from './helpers.ts';
-import { builtWorkflow, evaluate } from './tool_bench.ts';
+import { builtWorkflow, evaluate, manifestOf, packagesIn } from './tool_bench.ts';
 import type { Items, Node } from './tool_bench.ts';
 
 interface Condition { leftValue: string; rightValue: unknown; operator: JsonObject }
@@ -247,7 +247,7 @@ test('Weiter-Karte: ein Aufruf je Ereignis, vor der Antwort, und die Antwort ble
 
 test('Jeder Aufrufer nennt dem Vermittler Agent und Laufzeit; das Abgabe-Netz reicht den Namen weiter und behält den vollen für die Bindung', () => {
   const files = readdirSync(join(REPO, 'packages', 'core', 'workflows'));
-  const agentOf = new Map(['core', 'career', 'estate', 'finance', 'paperless'].flatMap((p) => readdirSync(join(REPO, 'packages', p, 'workflows'))).map((f) => [f.slice(0, 16), f.slice(17, -5)]));
+  const agentOf = new Map(packagesIn('n8n').flatMap((p) => readdirSync(join(REPO, 'packages', p, 'workflows'))).map((f) => [f.slice(0, 16), f.slice(17, -5)]));
   const target = files.find((f) => f.endsWith('-agent.sub_dispatch_agent.json'))!.slice(0, 16);
   const [route, next, entry] = ['agent.orchestrator.main_route', 'core.sub_handoff_next', 'agent.sub_dispatch_agent.test_harness'].map((name) => builtWorkflow('core', name).nodes as N8nNode[]) as [N8nNode[], N8nNode[], N8nNode[]];
   const callers = [...route, ...next, ...entry].filter((n) => n.parameters.workflowId?.value === target);
@@ -255,20 +255,30 @@ test('Jeder Aufrufer nennt dem Vermittler Agent und Laufzeit; das Abgabe-Netz re
   const given = { agent: 'career_advisor', runtime: 'kern' };
   const check = { name: given.agent, agent: `agent.${given.agent}`, runtime: given.runtime };
   const items = { Start: received(next.find((n) => n.name === 'Start')!, given), 'Test Webhook': { body: given }, 'Handover check': check, 'Button handover check': check };
-  const passed: string[] = [];
+  const agentsOf = (pkg: string): string[] => (manifestOf(pkg).provides?.agents ?? []).map((a) => a.name);
+  const [passed, moved]: [string[], Set<string>] = [[], new Set()];
   for (const n of [...callers, ...route.filter((r) => r.name.startsWith('Run handoff chain '))]) {
     const v = n.parameters.workflowInputs!.value!;
     assert.ok(v.agent !== undefined && v.runtime !== undefined, n.name);
+    // Ein umgezogener Agent hat keinen Ablauf mehr, und ohne 'kern' suchte der Vermittler ihn in n8n.
+    if (packagesIn('kern').includes(v.package!)) {
+      assert.deepEqual([v.workflow_id, v.runtime, agentsOf(v.package!).includes(v.agent!)], ['', 'kern', true], n.name);
+      moved.add(v.agent!);
+      continue;
+    }
     if (!v.workflow_id!.startsWith('=')) { assert.deepEqual([`agent.${v.agent}`, v.runtime], [agentOf.get(v.workflow_id!), ''], n.name); continue; }
     assert.deepEqual({ agent: evaluate(v.agent, items), runtime: evaluate(v.runtime, items) }, given, n.name);
     passed.push(n.name);
   }
   assert.deepEqual(passed.sort(), ['Button handover run', 'Run agent.sub_dispatch_agent', 'Run handover', 'Run next']);
-  for (const [name, input, before] of [
-    ['Handover check', {}, { 'Orchestrator agent': { output: 'Das macht die Karriere-Beratung.\nHANDOVER career_advisor' } }],
-    ['Button handover check', { from_agent: 'agent.finance_advisor', target: 'career_advisor' }, {}],
-  ] as [string, JsonObject, Items][]) {
-    const [picked] = runCode(route, name, [input], before);
-    assert.deepEqual([picked!.net, picked!.agent, picked!.name, picked!.runtime], [true, 'agent.career_advisor', 'career_advisor', ''], name);
+  assert.deepEqual([...moved].sort(), packagesIn('kern').flatMap(agentsOf).sort(), 'jeder umgezogene Agent hat einen Aufrufer');
+  for (const [pkg, target] of [['career', 'career_advisor'], ['estate', 'estate_advisor']] as const) {
+    for (const [name, input, before] of [
+      ['Handover check', {}, { 'Orchestrator agent': { output: `Das macht die andere Beratung.\nHANDOVER ${target}` } }],
+      ['Button handover check', { from_agent: 'agent.finance_advisor', target }, {}],
+    ] as [string, JsonObject, Items][]) {
+      const [picked] = runCode(route, name, [input], before);
+      assert.deepEqual([picked!.net, picked!.agent, picked!.name, picked!.runtime], [true, `agent.${target}`, target, packagesIn('kern').includes(pkg) ? 'kern' : ''], `${name}: ${target}`);
+    }
   }
 });

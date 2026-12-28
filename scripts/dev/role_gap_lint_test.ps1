@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # Fall-Tests der Rollen-Luecken-Pruefung (scripts/lib/role_call_pairs.ps1, Zweig D von role_test_lint.ps1) in einem
-# Wegwerf-Baum: Aufruf-Paare aus Workflows, Rollen-Segmente der Tests, Abgleich mit der schrumpfenden Liste, Katalog-Block.
+# Wegwerf-Baum: Aufruf-Paare aus Workflows und aus Paketen im Dienst kern, Rollen-Segmente der Tests, Abgleich mit der schrumpfenden Liste, Katalog-Block.
 # Kein Docker, kein git. Usage: .\scripts\dev\role_gap_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -54,6 +54,38 @@ try {
     $blk = Get-RoleCatalogBlock -Pairs $pairs
     Check 'Katalog-Block: sortiert, je Paar eine Zeile' (($blk -match "\('core_ro', 'agent.fn_owner_person_id'\)") -and ($blk -match "\('finance_rw', 'finance.fn_book_x'\)") -and ($blk.IndexOf('core_ro') -lt $blk.IndexOf('finance_rw')))
 } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
+
+# Paket im Dienst kern: Rolle aus db.as('<rolle>') und { fn, role }; ein Zwilling (ohne runtime kern) zaehlt nicht.
+$code = @'
+// ctx.db.as('estate_rw').one('SELECT estate.fn_kommentar()')
+const SQL = `SELECT estate.fn_const($1) -- estate.fn_sql_kommentar(
+  FROM core.fn_today()`;
+const PICK: Record<string, string> = { a: 'SELECT estate.fn_pick_a($1)', b: "SELECT estate.fn_pick_b($1)" };
+const db = (ctx: ReadContext) => ctx.db.as('estate_ro');
+export default defineWriteTool({
+  description: 'Never call estate.fn_only_named( yourself',
+  write: { fn: 'estate.fn_set', role: 'estate_rw' },
+  async run(i, ctx) {
+    const own = ctx.db.as('estate_rw');
+    await own.fn<{ a: string }>('estate.fn_preview', { a: 1 });
+    await ctx.db.as('estate_rw').one<{ t: Record<string, string> }>(SQL, [estate.fn_no_sql(1)]);
+    await db(ctx).many(PICK[i.kind]!, []);
+    await ctx.write({ fn: 'estate.fn_owner', role: 'host' }, {});
+    return ctx.db.as('host').one('SELECT estate.fn_host_only()');
+  },
+});
+'@
+$want = 'estate_ro|estate.fn_pick_a,estate_ro|estate.fn_pick_b,estate_rw|core.fn_today,estate_rw|estate.fn_const,estate_rw|estate.fn_preview,estate_rw|estate.fn_set'
+foreach ($c in @(@{ n = 'Dienst: Rolle und fn aus db.as und write'; mf = '{ "runtime": "kern" }'; want = $want }, @{ n = 'Zwilling zaehlt nicht'; mf = '{}'; want = '' })) {
+    $tree = New-TestTree @{ "$P/estate/manifest.json" = $c.mf; "$P/estate/kern/tools/x.ts" = $code }
+    try { $got = @(Get-RoleCallPairs -Root $tree | ForEach-Object { "$($_.Role)|$($_.Fn)" } | Sort-Object) -join ',' } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
+    Check $c.n ($got -eq $c.want) $got
+}
+# Eine Rolle, deren Aufruf der Leser nicht findet, faellt nicht still weg.
+$tree = New-TestTree @{ "$P/estate/manifest.json" = '{ "runtime": "kern" }'; "$P/estate/kern/lib/y.ts" = "export const a = (ctx) => shared(ctx.db.as('estate_rw'), 1);`nexport const b = (ctx, r) => ctx.db.as(r).one('SELECT 1');`nexport const c = (ctx) => ctx.db.as('estate_rw').one(IMPORTED, []);`nexport const d = { fn: PICKED, role: 'estate_rw' };`nexport const e = { fn: x ? 'estate.fn_e1' : 'estate.fn_e2', role: 'estate_rw' };" }
+try { $all = @(Get-KernRoleCalls (Join-Path $tree "$P/estate")); $bad = @($all | Where-Object { -not $_.Fn }) } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
+Check 'Dienst: je Zweig eine fn' ((@($all | Where-Object { $_.Fn } | ForEach-Object { $_.Fn }) -join ',') -eq 'estate.fn_e1,estate.fn_e2') ''
+Check 'Dienst: weitergereichte oder berechnete Rolle, SQL aus anderer Datei und berechnete fn werden gemeldet' ($bad.Count -eq 4 -and $bad[0].Where -match 'packages/estate/kern/lib/y\.ts') (($bad | ForEach-Object { $_.Where }) -join ',')   # lint-ignore: erfundener Pfad
 
 if ($fails -eq 0) { Write-Host 'PASS role_gap_lint_test' -ForegroundColor Green } else { Write-Host "role_gap_lint_test: $fails Fehler" -ForegroundColor Red }
 exit $fails

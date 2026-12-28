@@ -1,20 +1,23 @@
 // Werkbank für die Werkzeuge eines Pakets: echter Werkzeug-Lauf, echte Datenbank und daneben der gebaute n8n-Ablauf desselben Werkzeugs
-// als Maßstab. Eine Nachricht, ein Bild oder ein Dokument an Telegram wird nur aufgezeichnet.
+// als Maßstab. Ein umgezogenes Paket hat keinen mehr; dort gelten feste Werte aus seinem letzten Ablauf. Eine Nachricht, ein Bild oder ein
+// Dokument an Telegram wird nur aufgezeichnet.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { drawnEmoji } from '../src/card_picture.ts';
 import { composeCards, textAccess } from '../src/card_text.ts';
 import type { HitlTexts } from '../src/card_text.ts';
 import { toolSchema } from '../src/check_input.ts';
+import { makeDb } from '../src/db.ts';
 import { loadRegistry } from '../src/loader.ts';
 import { sendPictures } from '../src/pictures.ts';
 import { REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { secretsFor } from '../src/secrets.ts';
 import { KernError } from '../src/types.ts';
-import type { CallContext, CardSummary, Db, Fields, FnName, HttpClient, JsonObject, LoadedTool, PackageName, PendingWrite, Queryable, ReadContext, Registry, Sender, TelegramOut, ToolSchema } from '../src/types.ts';
+import type { AgentDef, CallContext, CardSummary, Db, Fields, FnName, HttpClient, JsonObject, LoadedTool, Log, PackageName, PendingWrite, Queryable, ReadContext, Registry, Sender, TelegramOut, ToolSchema } from '../src/types.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
-import { collectLog, freshDb, household, OWNER, REPO } from './helpers.ts';
+import { ALSO_ASKED } from '../../../packages/core/kern/lib/final_reply.ts';
+import { collectLog, dbConfig, faultyDb, freshDb, household, OWNER, REPO } from './helpers.ts';
 import type { LogRow } from './helpers.ts';
 
 const PACKAGES = join(REPO, 'packages');
@@ -22,12 +25,73 @@ const LOCALES: Record<string, string> = { de: 'de-DE', en: 'en-GB', ko: 'ko-KR' 
 const json = (file: string): JsonObject => JSON.parse(readFileSync(file, 'utf8')) as JsonObject;
 const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
 
+export interface Manifest { runtime?: string; provides?: { agents?: { name: string }[] } }
+export const manifestOf = (pkg: PackageName): Manifest => json(join(PACKAGES, pkg, 'manifest.json')) as Manifest;
+// kern = umgezogen (Manifest "runtime": "kern"): Von den Abläufen des Pakets bleiben höchstens seine Dienste (provides.services).
+export const packagesIn = (runtime: 'n8n' | 'kern'): PackageName[] =>
+  readdirSync(PACKAGES).filter((p) => existsSync(join(PACKAGES, p, 'manifest.json')) && (manifestOf(p).runtime === 'kern') === (runtime === 'kern'));
+
 function cardTexts(pkg: PackageName, lang: string): HitlTexts {
   const t = Object.assign({}, ...['core', pkg].map((p) => json(join(PACKAGES, p, 'locales', `${lang}.json`)))) as Record<string, string>;
   return { owner: { lang, locale: LOCALES[lang]!, t }, member: null, languages: { de: 'Deutsch', en: 'English', ko: '한국어' }, today: '2026-12-02' };
 }
 export const renderCard = (summary: CardSummary, pkg: PackageName, lang = 'de') =>
   composeCards(summary, cardTexts(pkg, lang), { tier: 'owner_only', maxImages: 4, emoji: drawnEmoji() }).owner!;
+
+// ---- Angaben an eine Funktion -------------------------------------------------------------------------------------
+// PostgreSQL übergeht einen Schlüssel, den die fn nie liest: Ein Tippfehler in params oder ctx.write kostete die Angabe, ohne Fehler.
+// Ein Schlüssel zählt auch ohne Wert, darum genügt ein Fall je Schreib-Stelle. Gelesen gilt auch, was eine aufgerufene fn oder eine tiefere
+// Ebene liest: Die Prüfung übersieht eher etwas, als dass sie falsch rot wird. Eine fn ohne Text (ein Test hat sie umbenannt) zählt nicht.
+// ALSO_ASKED steuert nur die Antwort im Chat und fährt in params mit.
+type GivenKeys = ReadonlyMap<string, ReadonlySet<string>>;
+export function unreadKeys(given: GivenKeys, bodies: ReadonlyMap<string, string>): string[] {
+  const reads = (fn: string, seen: Set<string>): string => {
+    if (seen.has(fn)) return '';
+    seen.add(fn);
+    const body = (bodies.get(fn) ?? '').replace(/--.*$/gm, '');
+    return [body, ...[...body.matchAll(/\b[a-z_]+\.fn_\w+/g)].map(([name]) => reads(name, seen))].join('\n');
+  };
+  return [...given].filter(([fn]) => bodies.has(fn)).flatMap(([fn, keys]) => {
+    const text = reads(fn, new Set());
+    return [...keys].filter((key) => !(key in ALSO_ASKED) && !new RegExp(`(?:->>?|\\?)\\s*'${key}'`).test(text)).map((key) => `${fn} liest ${key} nie`);
+  });
+}
+// Für kern({ db }): schreibt mit, was jeder Schreibvorgang eines umgezogenen Pakets seiner fn gibt, auch über ein geliehenes Werkzeug
+// (use: 'core:…'). Die Pakete in n8n prüft contract_lint (2).
+// Eigener Zugang mit dem Protokoll des Laufs, den der Aufrufer schließt (db.close); kern() tut es bei einem übergebenen nicht.
+export function keyWatch(db: Db, log: Log = () => {}): { db: Db; given: GivenKeys; unread(): Promise<string[]> } {
+  const moved = packagesIn('kern');
+  const lent = new Set(moved.flatMap((p) => readdirSync(join(PACKAGES, p, 'kern', 'agents')).flatMap((f) =>
+    [...readFileSync(join(PACKAGES, p, 'kern', 'agents', f), 'utf8').matchAll(/use: '([^']+)'/g)].map((m) => m[1]!))));
+  const counts = (writer = ''): boolean => lent.has(writer) || (moved as string[]).includes(writer.split(/[:.]/)[0]!);
+  const writers = new Map<string, string>();
+  const given = new Map<string, Set<string>>();
+  const real = makeDb(dbConfig(db), log);
+  return {
+    given,
+    db: faultyDb(db, () => ({
+      ...real,
+      as: (role) => { const q = real.as(role); return { ...q, fn: (name, p) => {
+        // Der Name ist der Schlüssel des Werkzeugs (paket:name) oder des Zeitplans (paket.name).
+        if (p.kind === 'write_started') writers.set(`${p.run_id} ${p.ref}`, String(p.name));
+        return q.fn(name, p);
+      } }; },
+      tx: (role, work) => real.tx(role, (q) => {
+        let last: [string, JsonObject] | undefined;
+        return work({ ...q, fn: (name, p) => {
+          if (name !== 'core.fn_run_write_finished') last = [name, p];
+          else if (last && counts(writers.get(`${p.run_id} ${p.ref}`))) given.set(last[0], new Set([...given.get(last[0]) ?? [], ...Object.keys(last[1])]));
+          return q.fn(name, p);
+        } });
+      }),
+    })),
+    async unread() {
+      const rows = await db.as('host').many<{ name: string; body: string }>(
+        "SELECT n.nspname || '.' || p.proname AS name, p.prosrc AS body FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.proname LIKE 'fn\\_%'");
+      return unreadKeys(given, new Map(rows.map((r) => [r.name, r.body])));
+    },
+  };
+}
 
 // ---- Gebauter Ablauf ----------------------------------------------------------------------------------------------
 export interface Node { name: string; type: string; position: [number, number]; parameters: {
@@ -120,6 +184,36 @@ function shippedFlow(nodes: Node[], start: JsonObject, admin: Queryable, given: 
   return (node, field) => expand(field === 'systemMessage' ? nodeOf(nodes, node).parameters.options!.systemMessage! : fieldOf(nodes, node, field));
 }
 
+// ---- Agent --------------------------------------------------------------------------------------------------------
+const CHATS = [String(OWNER), 'test_e2e_1', 'test_cc01'];
+const ATTACHMENTS = [0, 1, 4, 30];
+const taskWith = (attachments: number): string => '[attachment file_id=x type=photo] '.repeat(attachments);
+// fixed: feste Angaben je Chat und Werkzeug, ohne '': Das versteckt nur ein Feld, und das zeigt schon tools. rounds: Runden je Zahl der Anhänge.
+export interface AgentFacts {
+  tools: ToolSchema[]; fixed: Record<string, JsonObject[]>; context: Record<string, string>; gates: AgentDef['gates']; usageName: string; configKeys: string[];
+  rounds: number[]; maxTokens: number; effort: string; memory: { table: string; turns: number };
+}
+export function builtAgent(pkg: PackageName, agent: string): AgentFacts {
+  const nodes = builtNodes(pkg, `agent.${agent}`);
+  const one = (type: string) => nodes.find((n) => n.type.endsWith(type))?.parameters ?? assert.fail(`${type} fehlt`);
+  const gate = (name: string): boolean => nodes.some((n) => n.name === name);
+  const tools = nodes.filter((n) => /\.(postgresTool|toolWorkflow)$/.test(n.type));
+  const [model, memory, { systemMessage, maxIterations }] = [one('.lmChatAnthropic').options!, one('.memoryPostgresChat'), one('.agent').options!];
+  return {
+    tools: tools.map(shippedTool),
+    // chat_id, user_message, service und scope ersetzt im Kern der Lauf oder das Werkzeug selbst.
+    fixed: Object.fromEntries(CHATS.map((chatId) => [chatId, tools.map((n) => Object.fromEntries(Object.entries(n.parameters.workflowInputs?.value ?? {})
+      .filter(([k, v]) => v !== '' && !['chat_id', 'user_message', 'service', 'scope'].includes(k) && !v.includes('$fromAI('))
+      .map(([k, v]) => [k, evaluate(v, { [`Start agent.${agent}`]: { chat_id: chatId } })])) as JsonObject)])),
+    context: nodeOf(nodes, 'Load Agent Context').parameters.workflowInputs!.value!,
+    gates: { packageActive: gate('Package active gate'), coreOnboarding: gate('Core onboarding gate') },
+    usageName: /<<la-wf:(.+?)>>/.exec(systemMessage!)![1]!,
+    configKeys: [...new Set([...JSON.stringify(nodes.filter((n) => n.type.endsWith('.modelSelector'))).matchAll(/\.json\.model\.(\w+)/g)].map((x) => x[1]!))],
+    rounds: ATTACHMENTS.map((n) => evaluate(maxIterations!, {}, { $json: { task: taskWith(n) } }) as number),
+    maxTokens: model.maxTokensToSample!, effort: model.effort!, memory: { table: memory.tableName!, turns: memory.contextWindowLength! },
+  };
+}
+
 // ---- Werkbank -----------------------------------------------------------------------------------------------------
 export interface Parked { request: PendingWrite; ctx: CallContext }
 export interface Sent { method: string; chat: string; args: unknown[] }
@@ -152,7 +246,9 @@ export interface ToolBench {
   // Der Agent wie der gebaute: Werkzeuge in Reihenfolge samt Texten, Feldern und festen Angaben, Kontext, Tore, Kostenname, leere Antwort, Runden, Gedächtnis,
   // Modell-Einstellung, Denk-Tiefe.
   // Seine Anweisung nennt nur Werkzeuge, die er hat, bei einem Berater auch die der anderen Agenten seines Pakets.
-  sameAgent(differs?: RegExp): void;   // differs: gewollt anderer Teil einer Beschreibung, auf beiden Seiten ausgenommen
+  // differs: gewollt anderer Teil einer Beschreibung, auf beiden Seiten ausgenommen. want: bei einem umgezogenen Paket die festen Werte, das
+  // Ergebnis von builtAgent für seinen letzten Ablauf.
+  sameAgent(differs?: RegExp, want?: AgentFacts): void;
   // System-Prompt wie im Agenten-Knoten node des gebauten Ablaufs, samt Sprachregel; Rückgabe: nur der wechselnde Teil. given: siehe shippedFlow.
   sameTail(node: string, ctx: CallContext, given?: Given): Promise<string>;
   // Freigabe-Stufe im gebauten Ablauf.
@@ -220,44 +316,27 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
 
   return {
     db, admin, registry, alerts, sent, painted, log: rows, tool, context, result, card, shipped, shippedTier, drop,
-    sameAgent(differs) {
+    sameAgent(differs, want = builtAgent(pkg, agent)) {
       const { def, tools } = registry.agents.get(agent) ?? assert.fail(`${agent} nicht geladen: ${JSON.stringify(registry.problems)}`);
-      const nodes = builtNodes(pkg, `agent.${agent}`);
-      const one = (type: string) => nodes.find((n) => n.type.endsWith(type))?.parameters ?? assert.fail(`${type} fehlt`);
       const bound = (chatId: string) => tools.map((t) => {
         assert.ok('tool' in t, 'Agent als Werkzeug');
         return { ...t, fixed: typeof t.binding.fixed === 'function' ? t.binding.fixed({ chatId } as ReadContext) : t.binding.fixed ?? {} };
       });
       const own = bound(String(OWNER)).map((t) => toolSchema(t.binding.as ?? `tool_${t.tool.name}`, t.tool, { ...t.binding, fixed: t.fixed }, false));
-      const theirs = nodes.filter((n) => /\.(postgresTool|toolWorkflow)$/.test(n.type));
       const common = (list: unknown[]) => list.map((s) => differs ? JSON.stringify(s).replace(differs, '') : s);
-      assert.deepEqual(common(own), common(theirs.map(shippedTool)));
-      // Feste Angaben, auch in den Chats der Tests. chat_id, user_message, service und scope ersetzt im Kern der Lauf oder das Werkzeug selbst;
-      // '' versteckt nur ein Feld, und das zeigt schon der Vergleich darüber.
-      for (const chatId of [String(OWNER), 'test_e2e_1', 'test_cc01']) {
-        assert.deepEqual(bound(chatId).map((t) => Object.fromEntries(Object.entries(t.fixed).filter(([, v]) => v !== ''))),
-          theirs.map((n) => Object.fromEntries(Object.entries(n.parameters.workflowInputs?.value ?? {}).filter(([k, v]) => v !== '' && !['chat_id', 'user_message', 'service', 'scope'].includes(k) && !v.includes('$fromAI('))
-            .map(([k, v]) => [k, evaluate(v, { [`Start agent.${agent}`]: { chat_id: chatId } })]))), `feste Angaben in ${chatId}`);
-      }
-      const context = nodeOf(nodes, 'Load Agent Context').parameters.workflowInputs!.value!;
-      assert.deepEqual({ agent_name: def.context.agentName, include_manifest: String(def.context.manifest), ...(def.context.audience ? { audience: def.context.audience } : {}) }, context);
-      const gate = (name: string): boolean => nodes.some((n) => n.name === name);
-      assert.deepEqual(def.gates, { packageActive: gate('Package active gate'), coreOnboarding: gate('Core onboarding gate') });
-      assert.equal(def.usageName, /<<la-wf:(.+?)>>/.exec(one('.agent').options!.systemMessage!)?.[1]);
+      assert.deepEqual(common(own), common(want.tools));
+      const got: Omit<AgentFacts, 'tools'> = {
+        fixed: Object.fromEntries(CHATS.map((chatId) => [chatId, bound(chatId).map((t) => Object.fromEntries(Object.entries(t.fixed).filter(([, v]) => v !== '')))])),
+        context: { agent_name: def.context.agentName, include_manifest: String(def.context.manifest), ...(def.context.audience ? { audience: def.context.audience } : {}) },
+        gates: def.gates, usageName: def.usageName, configKeys: [def.model.configKey],
+        rounds: ATTACHMENTS.map((n) => (typeof def.maxIterations === 'function' ? def.maxIterations(taskWith(n)) : def.maxIterations)),
+        maxTokens: def.model.maxTokens, effort: def.model.effort, memory: { table: `agent.${def.memory?.name}_chat_memory`, turns: def.memory?.turns ?? 0 },
+      };
+      const { tools: _tools, ...rest } = want;
+      assert.deepEqual(got, rest);
       const call = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), `Call 'agent.${agent}'`);
       // Agenten des Kerns ruft er ohne Vermittler, also ohne diese Angabe.
       assert.equal(String(def.emptyOk === true), call.parameters.workflowInputs!.value!.empty_ok ?? 'false', 'emptyOk');
-      const model = one('.lmChatAnthropic').options!;
-      const keys = [...JSON.stringify(nodes.filter((n) => n.type.endsWith('.modelSelector'))).matchAll(/\.json\.model\.(\w+)/g)].map((x) => x[1]);
-      assert.deepEqual([...new Set(keys)], [def.model.configKey], 'Modell-Einstellung');
-      const memory = one('.memoryPostgresChat');
-      const rounds = one('.agent').options!.maxIterations!;
-      for (const markers of [0, 1, 4, 30]) {
-        const task = '[attachment file_id=x type=photo] '.repeat(markers);
-        assert.equal(typeof def.maxIterations === 'function' ? def.maxIterations(task) : def.maxIterations, evaluate(rounds, {}, { $json: { task } }), `Runden bei ${markers} Anhängen`);
-      }
-      assert.deepEqual([def.model.maxTokens, def.model.effort, `agent.${def.memory?.name}_chat_memory`, def.memory?.turns],
-        [model.maxTokensToSample, model.effort, memory.tableName, memory.contextWindowLength]);
       const contexts = join(PACKAGES, pkg, 'contexts');
       const file = readdirSync(contexts).find((f) => [`${agent}_instructions.md`, `${agent}_agent_instructions.md`].includes(f)) ?? assert.fail('Anweisung fehlt');
       const named = [...readFileSync(join(contexts, file), 'utf8').matchAll(/`(tool_\w+|postgres_select|load_context|web_search|expert_panel|read_plan|read_job_matches)`/g)].map((m) => m[1]!);

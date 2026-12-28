@@ -652,13 +652,11 @@ function Suspend-TestStackTick([Parameter(Mandatory)][string]$Master) {
 }
 function Resume-TestStackTick([Parameter(Mandatory)][string]$Master) {
     $r = Invoke-Native docker (Get-TestStackTickArgs -Master $Master -Action resume)
-    # Kein throw: Resume laeuft im finally und darf einen Fehler der Suite nicht ueberdecken. Sichtbar machen, denn ohne Fortsetzen
-    # steht die Tick-Schleife (Updates, Pruefungen, Sicherung) still.
+    # Kein throw: Resume laeuft im finally und darf einen Fehler der Suite nicht ueberdecken.
     if ($r.Code -ne 0) { Write-Host "    [WARN] Tick-Schleife von $Master liess sich nicht fortsetzen (Exit $($r.Code)): $($r.Output -join ' | ') -- bootstrap_test_stack.ps1 -Reset stellt sie her." -ForegroundColor Yellow }
 }
 
-# Suspend-/Resume-TestTimers -Container <p>-master -- die eine Adresse, mit der eine Suite ihre Umgebung ruhig stellt (Tick-Schleife
-# des master, Suspend-TestStackTick). Resume gehoert in ein finally. Je Verbund eine Suite zur Zeit (ein Schalter ohne Zaehler).
+# Suspend-/Resume-TestTimers -Container <p>-master -- die eine Adresse, mit der eine Suite ihre Umgebung ruhig stellt (Suspend-TestStackTick).
 function Suspend-TestTimers([Parameter(Mandatory)][string]$Container) { Suspend-TestStackTick -Master $Container }
 function Resume-TestTimers([Parameter(Mandatory)][string]$Container) { Resume-TestStackTick -Master $Container }
 
@@ -702,8 +700,7 @@ function Get-TestStackNodeUnitCreateArgs {
 
 # --- Laufzeit-Szenarien des Mock-LLM -----------------------------------------------------------------------------------------
 # Set-TestMockLlmScenarios -Container <c> [-Scenarios <objekte>] [-Port <p>] -- ersetzt, was die KI-Attrappe zusaetzlich zu
-# scenarios.json kennt (POST /__scenarios); ohne -Scenarios wird die Zusatzliste geloescht (gehoert in ein finally).
-# <c> = master: teilt 127.0.0.1 mit der Attrappe. Der Inhalt geht byte-genau ueber stdin (Umlaute).
+# scenarios.json kennt (POST /__scenarios); ohne -Scenarios wird die Zusatzliste geloescht (gehoert in ein finally). <c> = master.
 function Set-TestMockLlmScenarios {
     param([Parameter(Mandatory)][string]$Container, [object[]]$Scenarios = @(), [int]$Port = 8088)
     $json = ConvertTo-Json -InputObject @($Scenarios) -Depth 12 -Compress
@@ -711,4 +708,93 @@ function Set-TestMockLlmScenarios {
         '--data-binary', '@-', "http://127.0.0.1:$Port/__scenarios")
     $r = Invoke-NativeStdinBytes -FilePath docker -ArgumentList $a -InputText $json -CaptureOutput
     if ($r.Code -ne 0) { throw "Mock-LLM nimmt keine Laufzeit-Szenarien an (Exit $($r.Code); alte Attrappe? enable_mock_llm.ps1 erneut): $($r.Output -join ' | ')" }
+}
+
+# --- Test-Dienst kern -----------------------------------------------------------------------------------------------------------
+# Eigener Container mit dem Code des ausgelieferten <projekt>-kern, ohne Zeitplaene. Reihenfolge: Enter-TestKern (welche Pakete und Agenten),
+# Set-KernService, im finally Stop-KernCases; Suiten ueber den Eingang nehmen Start-TestKernForCases. Braucht dev/test_n8n_state.ps1, die
+# Attrappen und einen gekoppelten Owner, sonst schreibt die Installation nichts. <projekt>-kern bleibt danach aus: llm_gateway_test und
+# bot_menu_test belegen dessen Port selbst. Mode = Zustand nach dem letzten Schalten, Shipped = docker inspect von <projekt>-kern (Abbild, Nutzer, Einstieg, Volume).
+function Enter-TestKern([string]$Container, [string]$RepoRoot, [string[]]$Package, [string[]]$Agent, [switch]$RealLlm) {
+    $project = (Get-TestN8nTarget -Container $Container).Project
+    $script:TestKern = @{ Container = $Container; Project = $project; Name = (Get-TestStackUnitName -Project $project -Unit 'n8ntest-gwt-kern'); RepoRoot = $RepoRoot; Package = $Package; Agent = $Agent; RealLlm = [bool]$RealLlm; Mode = ''; Shipped = $null }
+}
+# Startet den Dienst einmal fuer den ganzen Lauf, und nur wenn einer der Faelle einen Agenten eines umgezogenen Pakets trifft. $Route = Get-TestRouteAgent.
+function Start-TestKernForCases([string]$Container, [string]$RepoRoot, [object[]]$Case, [object[]]$Route, [switch]$RealLlm) {
+    . (Join-Path $PSScriptRoot 'mock_scenarios.ps1')
+    $agents = @(Get-KernCaseAgent -RepoRoot $RepoRoot -Case $Case -Route $Route); if (-not $agents.Count) { return }
+    Write-Host "  Dienst kern: startet fuer $($agents -join ', ')"
+    Enter-TestKern $Container $RepoRoot @($Route | Where-Object { $_.Name -cin $agents } | ForEach-Object { $_.Package } | Sort-Object -Unique) $agents -RealLlm:$RealLlm
+    Set-KernService 'on'
+}
+function Invoke-KernDocker([string]$What, [string[]]$DockerArgs) {
+    $r = Invoke-Native docker $DockerArgs; if ($r.Code -ne 0) { throw "$What fehlgeschlagen (Exit $($r.Code)): $(@($r.Output | Select-Object -Last 8) -join ' | ')" }
+    return ($r.Output -join "`n").Trim()
+}
+function Set-KernPackages([string]$Value) {
+    $got = Invoke-SqlViaTempFile -Container $TestKern.Container -Sql "UPDATE core.config SET value = '$Value' WHERE category = 'runtime' AND key = 'kern_packages' RETURNING value;"; if ($got -cne $Value) { throw "runtime.kern_packages = $Value nicht gesetzt: $got" }
+}
+function Stop-ShippedKern {   # vor dem ersten Abgleich mit gekoppeltem Owner gibt es den Container nicht, und docker stop scheiterte an ihm
+    $name = "$($TestKern.Project)-kern"
+    if (Invoke-KernDocker 'docker ps' @('ps', '-q', '--filter', "name=^$name$")) { Invoke-KernDocker 'Anhalten des ausgelieferten Dienstes kern' @('stop', '-t', '40', $name) | Out-Null }
+}
+# Fuellt kern_code und kern.env auf dem Weg der Auslieferung, dann geht der ausgelieferte Dienst aus: Zwei zugleich laesst die Sperre in der Datenbank nicht zu.
+function Initialize-KernService {
+    $c = $TestKern.Container; $mocks = $script:TestStackMockSwitches
+    # hand-injected: Das Profil dev speichert diese zwei nie in core.env (collect_release_inputs), und ohne sie schreibt install_kern.sh
+    # kern.env nicht. Den Weg mit gespeicherten Werten geht genericity.yml.
+    if ($TestKern.RealLlm) {
+        # Ueber die Umgebung, nie als Argument (Prozessliste). Ersetzen, denn ein Lauf ohne -RealLlm traegt den erfundenen ein.
+        $env:ANTHROPIC_API_KEY = [string](Read-DotEnvValues (Join-Path $TestKern.RepoRoot '.env'))['TEST_ANTHROPIC_API_KEY']
+        try { Invoke-KernDocker 'ANTHROPIC_API_KEY in core.env' @('exec', '-e', 'ANTHROPIC_API_KEY', $c, 'sh', '-c', 'sed -i "/^ANTHROPIC_API_KEY=/d" /etc/lifeagents/core.env && printf "ANTHROPIC_API_KEY=%s\n" "$ANTHROPIC_API_KEY" >> /etc/lifeagents/core.env') | Out-Null }
+        finally { Remove-Item Env:ANTHROPIC_API_KEY }
+    }
+    foreach ($k in 'TELEGRAM_BOT_TOKEN', 'ANTHROPIC_API_KEY') {
+        Invoke-KernDocker "$k in core.env" @('exec', $c, 'sh', '-c', 'grep -q "^$1=." /etc/lifeagents/core.env || printf "%s=%s\n" "$1" "$2" >> /etc/lifeagents/core.env', 'sh', $k, $script:TestStackMockAnswers[$k]) | Out-Null
+    }
+    $conn = Get-TestN8nConnection; $route = (Resolve-OrchestratorIngress -BridgeUrl $conn.Url -ApiKey $conn.ApiKey).Url
+    $said = foreach ($pkg in $TestKern.Package) { Invoke-KernDocker "lifeagents package activate $pkg" @('exec', '-e', "LIFEAGENTS_TELEGRAM_API=$($mocks.LIFEAGENTS_TELEGRAM_API)", $c, 'lifeagents', 'package', 'activate', $pkg) }
+    # Lag das Paket auf diesem Verbund frueher in n8n, stand n8n dabei still und meldet seine Routen erst nach /healthz wieder an (404).
+    for ($try = 0; (Invoke-WebRequest -Uri $route -Method Post -ContentType 'application/json' -Body '{}' -TimeoutSec 15 -SkipHttpErrorCheck).StatusCode -eq 404; $try++) { if ($try -ge 60) { throw "Telegram-Route $route bleibt nach dem Einschalten von $($TestKern.Package -join ', ') 404." }; Start-Sleep -Seconds 1 }
+    foreach ($w in @(@('KERN_MODEL_URL', $(if (-not $TestKern.RealLlm) { $mocks.LIFEAGENTS_LLM_UPSTREAM })), @('TELEGRAM_API_URL', $mocks.LIFEAGENTS_TELEGRAM_API))) {
+        $line = (Invoke-Native docker @('exec', $c, 'grep', "^$($w[0])=", '/kern/kern.env')).Output -join '|'
+        # Ohne Ziel steht die Zeile nicht da, dann ruft der Dienst wie beim Nutzer api.anthropic.com.
+        if ($line -cne $(if ($w[1]) { "$($w[0])=$($w[1])" } else { '' })) { throw "kern.env zeigt mit $($w[0]) nicht auf die Attrappe (erwartet $($w[1])) - der Dienst riefe die echte Adresse. Ausgabe des Abgleichs: $(@("$said" -split "`n" | Select-Object -Last 6) -join ' | ')" }
+    }
+    Stop-ShippedKern
+    $TestKern.Shipped = (Invoke-KernDocker 'docker inspect kern' @('inspect', "$($TestKern.Project)-kern") | ConvertFrom-Json)[0]
+}
+function Wait-KernHealth {
+    foreach ($try in 1..60) { if ((Invoke-Native docker @('exec', $TestKern.Container, 'curl', '-fsS', '--max-time', '2', '-o', '/dev/null', 'http://127.0.0.1:8095/health')).Code -eq 0) { return }; Start-Sleep -Seconds 1 }
+    throw "Test-Dienst kern antwortet nicht: $((Invoke-Native docker @('logs', '--tail', '8', $TestKern.Name)).Output -join ' | ')"
+}
+function Start-KernService([switch]$WrongSecret) {
+    $c = $TestKern.Shipped.Config; $entry = [string]$c.Entrypoint[-1]
+    $volume = [string]($TestKern.Shipped.Mounts | Where-Object { $_.Destination -eq '/kern' }).Name
+    if ($WrongSecret) {
+        if (-not $entry.Contains('exec node ')) { throw "Einstieg von $($TestKern.Project)-kern ohne 'exec node' - Geheimnis nicht austauschbar." }
+        $entry = $entry.Replace('exec node ', "export KERN_SECRET=test-fake-kern-secret-not-known-to-n8n`nexec node ")   # erst nach kern.env: Die Datei ueberschreibt, was der Container mitbringt
+    }
+    # docker-lokal: Abbild des ausgelieferten Dienstes, der Verbund hat es schon
+    Invoke-KernDocker 'Start des Test-Dienstes kern' (@('run', '-d', '--pull', 'never') + (Get-TestStackUnitCommon $TestKern.Project 'n8ntest-gwt-kern' $TestKern.RepoRoot) + @(
+        '--user', $c.User, '--init', '--read-only', '--tmpfs', '/tmp:size=16m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '-v', "${volume}:/kern:ro",
+        '-e', 'NODE_OPTIONS=--dns-result-order=ipv4first', '-e', "KERN_AGENTS=$($TestKern.Agent -join ',')", '-e', 'KERN_CRONS=', '-e', 'KERN_INGRESS=off',
+        '--entrypoint', 'sh', $c.Image, '-c', $entry)) | Out-Null
+    Wait-KernHealth
+}
+function Remove-KernService { foreach ($a in @('stop', '-t', '40'), @('rm', '-fv')) { Invoke-Native docker ($a + $TestKern.Name) | Out-Null } }
+# off | on | late (nur vorbereitet, der Fall startet ihn selbst) | wrong_secret
+function Set-KernService([string]$Mode) {
+    if ($Mode -eq 'on' -and $TestKern.Mode -eq 'on') { return }
+    $TestKern.Mode = 'changing'; Remove-KernService
+    if ($Mode -eq 'off') { Stop-ShippedKern } elseif (-not $TestKern.Shipped) { Initialize-KernService }
+    if ($Mode -in @('on', 'wrong_secret')) { Start-KernService -WrongSecret:($Mode -eq 'wrong_secret') }
+    $TestKern.Mode = $Mode
+}
+# Bliebe der Schalter stehen, riefe jede spaetere Suite auf diesem Verbund einen Dienst, den es nicht mehr gibt; und solange kern.env da ist,
+# meldet die Tick-Schleife des master den fehlenden Dienst nach zehn Minuten im Chat des Owners, mitten in den Faellen einer anderen Suite.
+function Stop-KernCases {
+    if (-not $TestKern.Mode) { return }; Remove-KernService
+    foreach ($a in @('stop', '-t', '40', "$($TestKern.Project)-kern"), @('exec', $TestKern.Container, 'rm', '-f', '/kern/kern.env')) { Invoke-Native docker $a | Out-Null }   # <projekt>-kern laeuft noch, wenn die Vorbereitung abbrach
+    $TestKern.Mode = ''; Set-KernPackages 'none'
 }

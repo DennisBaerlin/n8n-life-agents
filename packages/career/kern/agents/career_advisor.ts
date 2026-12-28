@@ -1,11 +1,11 @@
-// Karriere-Berater: Gespräch, Profil, Karriereplan, Stellen. Zwilling von packages/career/build/workflows/agent.career_advisor.ps1.
+// Karriere-Berater: Gespräch, Profil, Karriereplan, Stellen.
 import { defineAgent, KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { ReadContext } from '../../../../provisioning/kern/src/types.ts';
 import { conversationHead } from '../../../core/kern/lib/conversation_head.ts';
 
 const domain = (ctx: ReadContext): string => (ctx.chatId.startsWith('test_e2e') ? '__e2e_career__' : 'career');
 
-// Kein Tor: Der Berater richtet selbst ein. Ein Lesefehler lässt den Zusatz weg; der n8n-Zwilling bricht dort ab.
+// Kein Tor: Der Berater richtet selbst ein. Ein Lesefehler lässt den Zusatz weg.
 async function onboardingTail(ctx: ReadContext): Promise<string> {
   try {
     const r = await ctx.db.as('host').one<{ complete: boolean; open: { key: string; label: string; source: string }[] | null; gate_on: string }>(

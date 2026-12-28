@@ -42,7 +42,7 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\..\lib\dotenv.ps1"
-. "$PSScriptRoot\..\lib\test_stack.ps1"
+. "$PSScriptRoot\..\lib\test_stack.ps1"; . "$PSScriptRoot\..\lib\mock_scenarios.ps1"   # Get-KernToolName
 $conn = Get-TestN8nConnection
 $Container = $conn.Container
 Assert-TestSuiteStateRuntime -State (Get-TestN8nState)
@@ -575,12 +575,12 @@ try {
     if ($r1d.Rows[0].tool_miss_name -eq 'unlisted' -and $r1e.Rows[0].tool_miss_name -eq 'unlisted' -and $r1f.Rows[0].tool_miss_name -eq 'unlisted') {
         Pass 'Wort aus dem Prompt ohne Werkzeug-Form (auch mit Unterstrich) und Teilstueck eines Namens -> unlisted' }
     else { Fail "Wort/Teilstueck: $(Get-RInfo $r1d) | $(Get-RInfo $r1e) | $(Get-RInfo $r1f)" }
-    # Werkzeug-Form (OWN_TOOL_PREFIXES/OWN_TOOL_NAMES in server.js) gegen die ai_tool-Knoten aller Workflows; n8n macht aus dem
-    # Knotennamen den Werkzeug-Namen, indem es jede Folge anderer Zeichen durch _ ersetzt. Gegenprobe: ohne einen Listen-Namen rot.
+    # Werkzeug-Form (OWN_TOOL_PREFIXES/OWN_TOOL_NAMES in server.js) gegen die ai_tool-Knoten aller Workflows (n8n ersetzt im Knotennamen
+    # jede Folge anderer Zeichen durch _) und die Werkzeuge der Pakete im Dienst kern. Gegenprobe: ohne einen Listen-Namen rot.
     $gwSrc = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/llm_gateway/server.js'))
     $listOf = { param($c) @([regex]::Matches([regex]::Match($gwSrc, "const $c = \[([^\]]*)\]").Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }) }
     $ownPre = & $listOf 'OWN_TOOL_PREFIXES'; $ownNames = & $listOf 'OWN_TOOL_NAMES'
-    $wfTools = @(foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Recurse -Filter *.json | Where-Object { $_.Directory.Name -eq 'workflows' })) {
+    $wfTools = @(Get-KernToolName $RepoRoot; foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Recurse -Filter *.json | Where-Object { $_.Directory.Name -eq 'workflows' })) {
         $wfj = [System.IO.File]::ReadAllText($wfFile.FullName) | ConvertFrom-Json -AsHashtable
         if ($wfj -isnot [System.Collections.IDictionary] -or -not $wfj['connections']) { continue }
         foreach ($cn in $wfj['connections'].GetEnumerator()) { if ($cn.Value.ContainsKey('ai_tool')) { $cn.Key -replace '[^A-Za-z0-9_-]+', '_' } }
@@ -589,7 +589,7 @@ try {
     $missNow = & $shapeMiss $ownNames
     $missCounter = & $shapeMiss @($ownNames | Select-Object -Skip 1)
     if ($wfTools.Count -gt 10 -and $ownPre.Count -eq 2 -and $ownNames.Count -ge 1 -and $missNow.Count -eq 0 -and $missCounter.Count -ge 1) {
-        Pass "Werkzeug-Form deckt alle $($wfTools.Count) Werkzeug-Namen der Workflows; ohne '$($ownNames[0])' rot" }
+        Pass "Werkzeug-Form deckt alle $($wfTools.Count) Werkzeug-Namen der Workflows und des Dienstes kern; ohne '$($ownNames[0])' rot" }
     elseif ($missNow.Count) { Fail "Werkzeug-Name ohne Praefix tool_/Call_agent_: $($missNow -join ', ') -> in OWN_TOOL_NAMES in provisioning/llm_gateway/server.js aufnehmen" }
     else { Fail "Werkzeug-Form: $($wfTools.Count) Namen, Praefixe $($ownPre -join '/'), Liste $($ownNames.Count); Gegenprobe ohne '$($ownNames[0])' blieb gruen" }
     $r2 = Send-R 'Call_agent_test_'

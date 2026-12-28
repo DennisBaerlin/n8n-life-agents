@@ -1,7 +1,8 @@
 ﻿#Requires -Version 7.6
-# Test der Regel L8 in scripts/layout_lint.ps1 (kein Mojibake): Wegwerf-Dateien mit typischen Folgen von UTF-8, das als
+# Test der Regeln L2, L8 und L9 in scripts/layout_lint.ps1. L8 (kein Mojibake): Wegwerf-Dateien mit typischen Folgen von UTF-8, das als
 # Windows-1252 gelesen und wieder gespeichert wurde, muessen rot werden; echte Umlaute, Euro, Koreanisch und Ã/Â vor normalen
 # Zeichen bleiben gruen. Die Proben entstehen ueber die echte Fehlkette (UTF-8-Bytes als 1252 dekodiert), diese Datei bleibt so sauber.
+# Dazu L2 und L9 fuer Pakete im Dienst kern: ein Wegwerf-Repo mit kleinen Paketen, verglichen werden genau diese Meldungen.
 # Aufruf: .\scripts\dev\layout_lint_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -33,6 +34,45 @@ try {
     }
 } finally { Remove-Item -Recurse -Force $dir }
 
-if ($fails -eq 0) { Write-Host "PASS layout_lint_test ($($cases.Count) L8-Faelle)" -ForegroundColor Green }
+# L2/L9: Paket -> Dateien; das Manifest entsteht aus dem ersten Wert.
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
+$pkgs = [ordered]@{
+    alt        = @('{"provides":{"tools":["a"]}}', 'build/workflows/tools/a.ps1', 'workflows/x.json')
+    altleer    = @('{}', 'kern/tools/a.ts')
+    neu        = @('{"runtime":"kern","provides":{"tools":["a"]}}', 'kern/tools/a.ts', 'kern/tools/lesen.ts')
+    dienst     = @('{"runtime":"kern","provides":{"tools":["a"],"services":{"a":{"workflow":"agent.dienst.tool_a"}}}}', 'kern/tools/a.ts', 'build/workflows/tools/a.ps1', 'workflows/x-agent.dienst.tool_a.json')
+    ohnekern   = @('{"runtime":"kern"}', 'seed/x.md')
+    zweiformen = @('{"runtime":"kern","provides":{"tools":["a","weg"]}}', 'kern/tools/a.ts', 'build/workflows/tools/weg.ps1', 'workflows/x.json')
+}
+$want = @(
+    "L2: packages/altleer/ fehlt Pflicht-Verzeichnis 'build/'."
+    "L2: packages/altleer/ fehlt Pflicht-Verzeichnis 'workflows/'."
+    "L2: packages/ohnekern/ fehlt Pflicht-Verzeichnis 'kern/'."
+    "L2: packages/zweiformen/ laeuft im Dienst kern und hat noch 'build/workflows/'"
+    "L2: packages/zweiformen/ laeuft im Dienst kern und hat noch 'workflows/'"
+    "L9: packages/zweiformen/manifest.json nennt das Werkzeug 'weg' in provides.tools, aber kern/tools/weg.ts fehlt"
+)
+$box = Join-Path ([System.IO.Path]::GetTempPath()) ('ll_' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $box | Out-Null
+try {
+    Initialize-GitSandbox $box
+    $files = @{}
+    # Die letzten drei liest L6; ohne sie braeche der Lauf vor L9 ab.
+    foreach ($rel in 'scripts/layout_lint.ps1', 'scripts/lib/lint_allowlist.ps1', 'scripts/build/layout_lint_allowlist.json',
+                     '.github/workflows/release.yml', 'provisioning/provision.sh', 'scripts/lib/release_images.ps1') { $files[$rel] = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\..\$rel"), $u8) }
+    foreach ($p in $pkgs.Keys) {
+        $files["packages/$p/manifest.json"] = $pkgs[$p][0]; $files["packages/$p/CLAUDE.md"] = "# Probe (beim Arbeiten in ``packages/$p/``)"   # lint-ignore: erfundener Pfad
+        foreach ($f in $pkgs[$p][1..9]) { if ($f) { $files["packages/$p/$f"] = 'x' } }   # lint-ignore: erfundener Pfad
+    }
+    foreach ($rel in $files.Keys) { $to = Join-Path $box $rel; New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null; [System.IO.File]::WriteAllText($to, $files[$rel], $u8) }
+    git -C $box add -A 2>$null
+    $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $box 'scripts\layout_lint.ps1')
+    $got = @($out | ForEach-Object { if ("$_" -match '\[FAIL\] (L[29]: packages/.*)$') { $Matches[1] } })   # ohne die Ausnahmeliste, sie gilt den echten Paketen
+    foreach ($w in $want) { if (@($got | Where-Object { $_.StartsWith($w, [System.StringComparison]::Ordinal) }).Count -ne 1) { Fail "L2/L9: Meldung fehlt: $w" } }
+    if ($got.Count -ne $want.Count) { Fail "L2/L9: erwartet $($want.Count) Meldungen, waren $($got.Count): $($got -join ' | ')" }
+} finally { Remove-Item -Recurse -Force $box }
+
+if ($fails -eq 0) { Write-Host "PASS layout_lint_test ($($cases.Count) L8-Faelle, $($pkgs.Count) Pakete fuer L2/L9)" -ForegroundColor Green }
 else { Write-Host "layout_lint_test: $fails rot" -ForegroundColor Red }
 exit $fails

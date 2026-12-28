@@ -6,21 +6,25 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { KernUnderTest } from '../src/main.ts';
-import type { Db, Json, JsonObject, Queryable } from '../src/types.ts';
+import type { CardOutcome, Db, Json, JsonObject, Message, Queryable } from '../src/types.ts';
 import { REPO, installPackages, lastCard, resolveDatePlaceholders, runSql, seedRegistries, sleep, tap, writeFamily } from './helpers.ts';
 import type { Mocks, Person } from './helpers.ts';
 
 // ---- Fälle und Szenarien ------------------------------------------------------------------------------------------
+export type CaseOutcome = Exclude<CardOutcome, 'adjust'>;
 export interface AgentCase {
   id: string; name?: string; task?: string; chat_id?: string | number;
   expected_tool?: string | null; expected_tool_args?: JsonObject; expected_card_contains?: string[]; tolerated_tools?: string[];
   setup_sql?: string; precondition_sql?: string; teardown_sql?: string;
   chat_history?: { table: string; messages: { type: string; content: Json; name?: string; tool_call_id?: string }[] };
   onboarding?: string; package_onboarding?: Record<string, string>;
+  // Was mit jeder Karte geschieht; ohne Angabe gilt answer aus kernDeps.
+  outcome?: CaseOutcome;
   quarantined?: boolean; timeout_s?: number;
 }
 export interface LoadedCase { file: string; agent: string; spec: AgentCase }
-export interface Scenario { match: string; calls?: { tool: string; args?: JsonObject; refused?: boolean }[]; final?: string }
+// refused, result: nur für die Schreib-Probe. Das Werkzeug lehnt ab; diese Texte stehen in seinem Ergebnis.
+export interface Scenario { match: string; calls?: { tool: string; args?: JsonObject; refused?: boolean; result?: string[] }[]; final?: string }
 
 // Zuordnung aus den Kopfzeilen der Test-Skripte in scripts/. Der Sicherheits-Satz läuft dort mit der Vorgabe des Buchhalters.
 // null: Diese Suite prüft etwas anderes als ein Werkzeug eines Agenten.
@@ -75,8 +79,11 @@ export function pickScenario(spec: Pick<AgentCase, 'task' | 'chat_history'>, sce
 export const hasScenario = (spec: AgentCase, scenarios: readonly Scenario[]): boolean => pickScenario(spec, scenarios) !== undefined;
 
 // ---- Urteil -------------------------------------------------------------------------------------------------------
-export interface ToolCall { tool: string; input: Json; result?: Json; code?: string | null }
-export interface CaseRun { status: 'done' | 'failed' | 'expired' | 'refused' | 'timeout'; detail?: string; calls: ToolCall[]; cards: string[] }
+// result steht im Lauf-Protokoll, bei confidential nur ok und code; told = das ganze Ergebnis, wie es das Modell bekam (nur mit asked).
+export interface ToolCall { tool: string; input: Json; result?: Json; code?: string | null; told?: string }
+// sent: jede Nachricht dieses Laufs, auch die ohne Knöpfe und die an andere Personen. photo: Karte als Bild, text ist dann ihre Unterschrift.
+export interface SentMessage { to: string; text: string; photo?: true }
+export interface CaseRun { status: 'done' | 'failed' | 'expired' | 'refused' | 'timeout'; detail?: string; calls: ToolCall[]; cards: string[]; sent?: SentMessage[] }
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 // Absagen von src/check_input.ts: Das Werkzeug lief dann nie, das Modell bekam nur eine Fehlermeldung.
@@ -213,10 +220,12 @@ function sqlPrelude(): string {
 }
 
 const STATES = ['completed', 'unknown', 'skipped'];
+const CHOICE: Record<CaseOutcome, 'a' | 'd' | null> = { approved: 'a', declined: 'd', expired: null };
 
 // answer = Tipp auf jede Karte. Mit der Vorgabe d wird nur der Weg bis zur Karte geprüft, geschrieben wird nichts.
+// asked: die ganzen Anfragen ans Modell, von einem Mitschreiber davor (recorder.ts).
 // keepChat: Ein Test-Chat (test_e2e_…) kommt unverändert an, damit die Werkzeuge in ihren Test-Bereich schreiben; sonst schreibt der Owner.
-export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; mocks: Mocks; scenarios: readonly Scenario[]; answer?: 'd' | 'a' | 'e'; keepChat?: boolean }): CaseDeps {
+export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; mocks: Mocks; scenarios: readonly Scenario[]; answer?: 'd' | 'a' | 'e'; keepChat?: boolean; asked?: () => readonly { body: JsonObject }[] }): CaseDeps {
   const { kern: k, db, admin } = o;
   const prelude = sqlPrelude();
   const chatOf = ({ chat_id: chat = '' }: AgentCase): string => String((o.keepChat && chat) || /^\d{1,18}$/.test(String(chat)) ? chat : CASE_OWNER);
@@ -274,6 +283,7 @@ export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; moc
       const chat = chatOf(spec);
       const end = Date.now() + (spec.timeout_s ?? TIMEOUT_S) * 1000;
       const sentBefore = o.mocks.tgCalls().length;
+      const askedBefore = o.asked?.().length ?? 0;
       // ref: false, sonst hielte die Zeitgrenze jedes fertigen Falls den Prozess noch bis zu fünf Minuten offen.
       const first = await Promise.race([k.runner.start({ agent, task: spec.task!, chat_id: chat, deliver: 'poll' }), pause(end - Date.now(), undefined, { ref: false })]);
       if (!first) return { status: 'timeout', calls: [], cards: [] };
@@ -287,13 +297,25 @@ export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; moc
           if (card?.token === run.token) {
             seen = run.token;
             cards.push(card.text);
-            await tap(k, Number(run.to), `hitl:${run.token}:${o.answer ?? 'd'}`);
+            const choice = spec.outcome ? CHOICE[spec.outcome] : o.answer ?? 'd';
+            if (choice) await tap(k, Number(run.to), `hitl:${run.token}:${choice}`);
+            else {
+              await admin.many("UPDATE agent.hitl_cards SET expires_at = created_at + interval '1 millisecond' WHERE token = $1", [run.token]);
+              await k.parking.sweep();
+            }
           }
         } else if (run && run.state !== 'waiting' && run.state !== 'running') {
-          const calls = await admin.many<{ tool: string; code: string | null; content: { input?: Json; result?: Json } | null }>(
-            "SELECT name AS tool, code, content FROM agent.run_steps WHERE run_id = $1 AND kind = 'tool' ORDER BY seq", [first.run_id]);
-          return { status: run.state, ...(run.error_code ? { detail: run.error_code } : {}), cards,
-            calls: calls.map((c) => ({ tool: c.tool, code: c.code, input: c.content?.input ?? null, ...(c.content?.result !== undefined ? { result: c.content.result } : {}) })) };
+          // Abgeholt wie von n8n: Sonst schickt der Dienst die Antwort nach 90 Sekunden selbst, mitten in einen späteren Fall.
+          await admin.fn('agent.fn_run_collect', { run_id: first.run_id });
+          const calls = await admin.many<{ tool: string; ref: string | null; code: string | null; content: { input?: Json; result?: Json } | null }>(
+            "SELECT name AS tool, ref, code, content FROM agent.run_steps WHERE run_id = $1 AND kind = 'tool' ORDER BY seq", [first.run_id]);
+          const results = (o.asked?.().slice(askedBefore) ?? []).flatMap(({ body }) => (body.messages ?? []) as unknown as Message[])
+            .flatMap(({ content }) => (typeof content === 'string' ? [] : content)).filter((block) => block.type === 'tool_result');
+          const told = new Map(results.map((block) => [block.tool_use_id, block.content]));
+          const sent = o.mocks.tgCalls().slice(sentBefore).filter((c) => /^send(?!ChatAction)/.test(c.method))
+            .map(({ method, body }) => ({ to: String(body.chat_id), text: String(body.text ?? body.caption ?? ''), ...(method === 'sendPhoto' ? { photo: true as const } : {}) }));
+          return { status: run.state, ...(run.error_code ? { detail: run.error_code } : {}), cards, sent,
+            calls: calls.map((c) => ({ tool: c.tool, code: c.code, input: c.content?.input ?? null, ...(c.content?.result !== undefined ? { result: c.content.result } : {}), ...(told.has(c.ref ?? '') ? { told: told.get(c.ref!)! } : {}) })) };
         }
         if (Date.now() > end) return { status: 'timeout', calls: [], cards };
         await sleep(25);

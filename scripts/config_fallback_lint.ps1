@@ -8,7 +8,7 @@
 #   R2 Pflicht-Getter: fn_config_get bzw. SELECT value FROM core.config ohne Rueckfall braucht einen Eintrag; fn_config_require und
 #      Ausdruecke .json.<kategorie>.<key> ohne Rueckfall nicht.
 #   R3 Key existiert: Key ohne Manifest-Zeile oder aus fremdem Paket ist rot (nicht per Allowlist zu halten).
-#   R4 rueckwaerts: jeder Manifest-Key hat mindestens einen Leser (SQL, Workflow, Shell, Prompt-Token). Ausgenommen: Kategorien schedule
+#   R4 rueckwaerts: jeder Manifest-Key hat mindestens einen Leser (SQL, Workflow, Dienst kern, Shell, Prompt-Token). Ausgenommen: Kategorien schedule
 #      (Bau-Platzhalter, config_test 3) und model (config_test 4b).
 # Allowlist scripts/build/config_fallback_allowlist.json je (where, read, fallback) mit count und reason:
 #   none:<warum>        Lese-Stelle ohne Rueckfall (fallback '-'), z. B. dynamischer Key, eigene NULL-Logik
@@ -118,6 +118,6 @@ foreach ($k in (Sort-Ordinal @($findings.Keys))) {
 }
 foreach ($k in (Sort-Ordinal @($allow.Keys))) { if (-not $findings.ContainsKey($k)) { Fail "allowlist-ORPHAN '$k' -- nicht (mehr) vorhanden, Eintrag entfernen" } }
 if ($Verbose) { foreach ($r in $reads) { Write-Host "  $($r.where): $($r.label) = $(if ($null -ne $r.fallback) { $r.fallback } else { '-' })$(if ($r.required) { ' (Pflicht)' })" -ForegroundColor DarkGray } }
-if ($fails -eq 0) { Write-Host "config_fallback_lint: OK ($($reads.Count) Lese-Stellen aus $($scan.sqlCount) SQL-Dateien + $($scan.wfCount) Workflows, $($manifest.Count) Manifest-Keys, $($allow.Count) begruendete Ausnahmen)" -ForegroundColor Green }
+if ($fails -eq 0) { Write-Host "config_fallback_lint: OK ($($reads.Count) Lese-Stellen aus $($scan.sqlCount) SQL-Dateien + $($scan.wfCount) Workflows + $($scan.kernCount) Dienst-Quellen, $($manifest.Count) Manifest-Keys, $($allow.Count) begruendete Ausnahmen)" -ForegroundColor Green }
 else { Write-Host "config_fallback_lint: $fails Fehler" -ForegroundColor Red }
 exit ([Math]::Min($fails, 255))

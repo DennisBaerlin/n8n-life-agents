@@ -12,6 +12,7 @@ import { makeMemory } from './memory.ts';
 import { buildSystem } from './prompt.ts';
 import { openRun, SAVED_TEXT, senderLeft, startRun, stepContent, type RunLog } from './runlog.ts';
 import type { Services } from './services.ts';
+import { answersOnly } from './telegram.ts';
 import type { ToolRunnerDeps } from './write_tool.ts';
 import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type LoopEnd, type Message, type ModelClient, type Opened, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type SendPictures, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal, type ToolUseBlock } from './types.ts';
 
@@ -33,7 +34,7 @@ export interface Runner {
 // Start); ein begonnener Schreibvorgang wird zu Ende gewartet. Neue Anfragen weist der Server ab, nicht der Runner.
 export interface StoppableRunner extends Runner { stop(waitMs: number): Promise<void> }
 
-export interface RunnerDeps { registry: Registry; db: Db; model: ModelClient; http: HttpClient; files: TelegramFiles; services: Services; tg: TelegramOut; pictures: SendPictures; log: Log;
+export interface RunnerDeps { registry: Registry; db: Db; model: ModelClient; http: HttpClient; files: TelegramFiles; services: Services; tg: TelegramOut; pictures(tg: TelegramOut): SendPictures; log: Log;
   secrets: ToolRunnerDeps['secrets'];
   runTool(tool: LoadedTool, input: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome>;
   parkAndSend(frames: RunFrame[], sender: Sender): Promise<{ parked: true; token: string } | { parked: false; result: Json; unlinkAlerted?: true }>;
@@ -51,11 +52,12 @@ export function contextFor(deps: Pick<RunnerDeps, 'registry' | 'db' | 'model' | 
   frame: { run_id: string; agent: string; depth: number; task: string; snapshot?: { household?: boolean }; turn?: Turn }, sender: Sender, signal: AbortSignal): CallContext {
   const agent = deps.registry.agents.get(frame.agent);
   if (!agent) throw new KernError('definition', 'agent_missing');
+  const tg = answersOnly(deps.tg, sender.chat_id);
   return {
     runId: frame.run_id, agent: frame.agent, package: agent.package, chatId: sender.chat_id, sender, task: frame.task, depth: frame.depth, turn: frame.turn,
     household: seesHousehold(agent.def, frame.snapshot),
     db: { as: (role) => deps.db.as(role), freeSql: (role, sql, opts) => deps.db.freeSql(role, sql, opts) },
-    http: deps.http, files: deps.files, model: deps.model, log: deps.log, signal, tg: deps.tg, pictures: deps.pictures, secret: deps.secrets(agent.package), ...textAccess(deps.db.as('host')),
+    http: deps.http, files: deps.files, model: deps.model, log: deps.log, signal, tg, pictures: deps.pictures(tg), secret: deps.secrets(agent.package), ...textAccess(deps.db.as('host')),
   };
 }
 

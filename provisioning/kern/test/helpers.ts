@@ -312,10 +312,9 @@ export async function startMock(script: string, env: (port: number, logFile: str
   throw new Error(`${script}: kein freier Port`);
 }
 
+// Die Attrappe schreibt in einem eigenen Prozess: Eine Zeile ohne Zeilenende ist noch halb.
 export function readLines(file: string): JsonObject[] {
-  const rows: JsonObject[] = [];
-  for (const line of readFileSync(file, 'utf8').split('\n')) if (line) rows.push(JSON.parse(line) as JsonObject);
-  return rows;
+  return readFileSync(file, 'utf8').split('\n').slice(0, -1).filter(Boolean).map((line) => JSON.parse(line) as JsonObject);
 }
 
 async function endProcess(child: ChildProcess): Promise<void> {

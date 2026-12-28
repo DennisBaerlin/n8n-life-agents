@@ -14,40 +14,40 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `job_max_per_run` | `7` | integer >= 1 | Höchstens so viele Stellen-Treffer zeigt dir der Bot pro Lauf (weitere bleiben abrufbar). | agent.career.cron_score_jobs / Enumerate persons |
+| `job_max_per_run` | `7` | integer >= 1 | Höchstens so viele Stellen-Treffer zeigt dir der Bot pro Lauf (weitere bleiben abrufbar). | packages/career/kern/crons/score_jobs.ts |
 | `job_offer_days` | `14` | integer >= 1 | So viele Tage lang kann ein Stellen-Treffer noch in die Morgen-Nachricht kommen. | packages/career/db/migrations/R__fn_morning_due.sql |
-| `job_score_threshold` | `3` | integer 1..4 | Ab dieser Passgenauigkeit (1–4) wird dir ein Stellenangebot gemeldet. | agent.career.cron_score_jobs / Enumerate persons |
-| `job_source_adzuna` | `true` | boolean | Sucht zusätzlich bei Adzuna, inkl. StepStone-Anzeigen (true/false; braucht Zugangsdaten). | agent.career.cron_score_jobs / Enumerate persons |
-| `job_source_bundesagentur` | `true` | boolean | Sucht Stellen bei der Bundesagentur für Arbeit (true/false). | agent.career.cron_score_jobs / Enumerate persons |
-| `job_source_jsearch` | `true` | boolean | Sucht zusätzlich bei JSearch, inkl. LinkedIn-Stellen (true/false; braucht Zugangsdaten). | agent.career.cron_score_jobs / Enumerate persons |
+| `job_score_threshold` | `3` | integer 1..4 | Ab dieser Passgenauigkeit (1–4) wird dir ein Stellenangebot gemeldet. | packages/career/kern/crons/score_jobs.ts |
+| `job_source_adzuna` | `true` | boolean | Sucht zusätzlich bei Adzuna, inkl. StepStone-Anzeigen (true/false; braucht Zugangsdaten). | packages/career/kern/crons/score_jobs.ts |
+| `job_source_bundesagentur` | `true` | boolean | Sucht Stellen bei der Bundesagentur für Arbeit (true/false). | packages/career/kern/crons/score_jobs.ts |
+| `job_source_jsearch` | `true` | boolean | Sucht zusätzlich bei JSearch, inkl. LinkedIn-Stellen (true/false; braucht Zugangsdaten). | packages/career/kern/crons/score_jobs.ts |
 
 ### career / cron_enable
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `refresh_market_signals` | `true` | boolean | Schaltet die wöchentliche Stellenmarkt-Zählung (Nachfrage-Trend) ein oder aus (true/false). | agent.career.cron_refresh_market_signals / Cron enabled? |
-| `score_jobs` | `true` | boolean | Notschalter des Stellen-Scans für alle (true/false); jede Person schaltet ihre Vorschläge selbst. | agent.career.cron_score_jobs / Cron enabled?<br>agent.career.cron_score_jobs / Enumerate persons<br>agent.career.tool_record_job_match / Read scan flag<br>packages/career/db/migrations/R__fn_morning_due.sql |
+| `refresh_market_signals` | `true` | boolean | Schaltet die wöchentliche Stellenmarkt-Zählung (Nachfrage-Trend) ein oder aus (true/false). | packages/career/kern/crons/refresh_market_signals.ts |
+| `score_jobs` | `true` | boolean | Notschalter des Stellen-Scans für alle (true/false); jede Person schaltet ihre Vorschläge selbst. | packages/career/db/migrations/R__fn_morning_due.sql<br>packages/career/kern/crons/score_jobs.ts<br>packages/career/kern/tools/record_job_match.ts |
 
 ### career / feature
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `career_onboarding_gate` | `true` | boolean | Karriere-Beratung erst nach dem Karriere-Einstieg (/onboarding) der Person (true/false). | agent.career_advisor / Career onboarding read |
+| `career_onboarding_gate` | `true` | boolean | Karriere-Beratung erst nach dem Karriere-Einstieg (/onboarding) der Person (true/false). | packages/career/kern/agents/career_advisor.ts |
 
 ### career / model
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `career_advisor` | `claude-opus-latest` | text | KI-Modell für den Karriere-Berater (Gespräch, Beratung, Karriereplan). | Modell-Knoten (config_test 4b) |
-| `cv_extract` | `claude-sonnet-latest` | text | KI-Modell, das Fotos/PDFs von Lebensläufen ausliest. | Modell-Knoten (config_test 4b) |
-| `job_scorer` | `claude-sonnet-latest` | text | KI-Modell, das Stellenangebote nach Passgenauigkeit bewertet. | Modell-Knoten (config_test 4b) |
+| `career_advisor` | `claude-opus-latest` | text | KI-Modell für den Karriere-Berater (Gespräch, Beratung, Karriereplan). | packages/career/kern/agents/career_advisor.ts |
+| `cv_extract` | `claude-sonnet-latest` | text | KI-Modell, das Fotos/PDFs von Lebensläufen ausliest. | packages/career/kern/tools/extract_cv.ts |
+| `job_scorer` | `claude-sonnet-latest` | text | KI-Modell, das Stellenangebote nach Passgenauigkeit bewertet. | packages/career/kern/crons/score_jobs.ts |
 
 ### career / schedule
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `job_scan` | `15 9 * * 1-5` | cron | Zeitplan der Stellensuche (Cron; „15 9 \* \* 1-5“ = werktags 9:15 Uhr, vor der Morgen-Nachricht) | Bau-Platzhalter im Cron-Workflow |
-| `refresh_market_signals` | `0 6 * * 1` | cron | Zeitplan der Stellenmarkt-Zählung (Cron; „0 6 \* \* 1“ = montags 6:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `job_scan` | `15 9 * * 1-5` | cron | Zeitplan der Stellensuche (Cron; „15 9 \* \* 1-5“ = werktags 9:15 Uhr, vor der Morgen-Nachricht) | packages/career/kern/crons/score_jobs.ts |
+| `refresh_market_signals` | `0 6 * * 1` | cron | Zeitplan der Stellenmarkt-Zählung (Cron; „0 6 \* \* 1“ = montags 6:00 Uhr) | packages/career/kern/crons/refresh_market_signals.ts |
 
 ## core
 

@@ -305,7 +305,7 @@ export async function startIngress(): Promise<IngressBench> {
 
   async function observe(chat: number): Promise<Observed> {
     const finished = finishes.slice(mark.finishes);
-    const runs = await admin.many<SeenRun>(`SELECT r.run_id, r.parent_run_id, r.name, r.state, r.error_code, r.task, r.turn IS NULL AS answered,
+    const runs = await admin.many<SeenRun>(`SELECT r.run_id, r.parent_run_id, r.name, r.chat_id, r.state, r.error_code, r.task, r.turn IS NULL AS answered,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', s.kind, 'name', s.name, 'ref', s.ref, 'ok', s.ok, 'code', s.code, 'content', s.content) ORDER BY s.seq) FROM agent.run_steps s WHERE s.run_id = r.run_id), '[]') AS steps
       FROM agent.runs r WHERE r.kind = 'agent' AND r.started_at >= $1 ORDER BY r.started_at`, [mark.since]);
     const memory = await admin.one<{ there: boolean }>("SELECT to_regclass('agent.orchestrator_chat_memory') IS NOT NULL AS there");

@@ -201,11 +201,12 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_test.ps1
         pass_filenames: false
-        files: ^(packages/|tests/util/util_cron_cases\.sql$|scripts/(build/|config_test\.ps1$))
+        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
+        files: ^(packages/|tests/util/util_cron_cases\.sql$|scripts/(build/|config_test\.ps1$|lib/config_reads\.ps1$))
 
       - id: config-fallback-lint
         priority: 10
-        name: config_fallback_lint (a setting has one default, the manifest one - no fallback in SQL or workflows, every manifest key has a reader; reasoned shrink-only allowlist)
+        name: config_fallback_lint (a setting has one default, the manifest one - no fallback in SQL, workflows or kern sources, every manifest key has a reader; reasoned shrink-only allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_fallback_lint.ps1
         pass_filenames: false
@@ -227,6 +228,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/mock_lint.ps1
         pass_filenames: false
+        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
         files: ^(packages|scripts|tests)/
 
       - id: workflow-lint
@@ -248,7 +250,7 @@ repos:
         # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Lints geaendert ist (Pakete, Installer-Texte, Umlaut-Helfer, Fixture, Lint selbst).
         # Voller Lauf: CI (--all-files).
         # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/locale_lint_allowlist.json (im Filter).
-        files: ^(packages/|provisioning/|scripts/(build/lib/|build/umlaut_allowlist\.json|build/locale_lint_allowlist\.json|lib/lint_allowlist\.ps1|locale_lint\.ps1|dev/render_app_intro\.ps1)|tests/fixtures/app_view_model_v1\.json)
+        files: ^(packages/|provisioning/|scripts/(build/lib/|build/umlaut_allowlist\.json|build/locale_lint_allowlist\.json|lib/lint_allowlist\.ps1|lib/config_reads\.ps1|locale_lint\.ps1|dev/render_app_intro\.ps1)|tests/fixtures/app_view_model_v1\.json)
         stages: [manual]
 
       - id: contract-lint
@@ -272,7 +274,8 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/approval_lint.ps1
         pass_filenames: false
-        files: ^(packages/|scripts/(build/|approval_lint\.ps1$))
+        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
+        files: ^(packages/|scripts/(build/|approval_lint\.ps1$|lib/config_reads\.ps1$))
 
       - id: command-lint
         priority: 10
@@ -290,7 +293,7 @@ repos:
         pass_filenames: false
         # read-ok: provisioning -- liest dort nur *.sh (im Filter).
         # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/cron_toggle_lint_allowlist.json (im Filter).
-        files: ^(packages/|provisioning/lib/|provisioning/.*\.sh$|scripts/(cron_toggle_lint\.ps1|lib/lint_allowlist\.ps1|build/cron_toggle_lint_allowlist\.json)$)
+        files: ^(packages/|provisioning/lib/|provisioning/.*\.sh$|scripts/(cron_toggle_lint\.ps1|lib/(lint_allowlist|config_reads)\.ps1|build/cron_toggle_lint_allowlist\.json)$)
 
       - id: core-literal-lint
         priority: 10
@@ -305,11 +308,11 @@ repos:
 
       - id: ui-literal-lint
         priority: 10
-        name: ui_literal_lint (no new fixed German user text in workflows, R__ fns, init and V__ SQL, no fixed word in installer Telegram texts; ratchet allowlist)
+        name: ui_literal_lint (no new fixed German user text in workflows, kern sources, R__ fns, init and V__ SQL, no fixed word in installer Telegram texts; ratchet allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_literal_lint.ps1
         pass_filenames: false
-        files: ^(packages/|provisioning/|scripts/(ui_literal_lint\.ps1|build/ui_literal_allowlist\.json)$)
+        files: ^(packages/|provisioning/|scripts/(ui_literal_lint\.ps1|lib/config_reads\.ps1|build/ui_literal_allowlist\.json)$)
         stages: [manual]
 
       - id: ui-token-lint
@@ -323,20 +326,21 @@ repos:
 
       - id: role-test-lint
         priority: 10
-        name: role_test_lint (published DEFINER read-bridge fn with a _ro EXECUTE grant needs a SET-LOCAL-ROLE perspective test; every fn a workflow calls under a narrow role has one or sits on the shrink-only gap list; fail-closed)
+        name: role_test_lint (published DEFINER read-bridge fn with a _ro EXECUTE grant needs a SET-LOCAL-ROLE perspective test; every fn a workflow or a kern source calls under a narrow role has one or sits on the shrink-only gap list; fail-closed)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/role_test_lint.ps1
         pass_filenames: false
-        files: ^(packages/|tests/db/|scripts/(role_test_lint\.ps1|lib/role_call_pairs\.ps1|build/role_test_[a-z_]+\.json)$)
+        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
+        files: ^(packages/|tests/db/|scripts/(role_test_lint\.ps1|lib/(role_call_pairs|config_reads)\.ps1|build/role_test_[a-z_]+\.json)$)
 
       - id: role-gap-lint-test
         priority: 10
         stages: [manual]
-        name: role_gap_lint_test (workflow call pairs, role-test segments and the shrink-only gap list; a stale or unexplained entry turns role_test_lint red; no Docker)
+        name: role_gap_lint_test (call pairs of workflows and kern sources, role-test segments and the shrink-only gap list; a stale or unexplained entry turns role_test_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/role_gap_lint_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/role_call_pairs|lib/test_common|dev/role_gap_lint_test|role_test_lint)\.ps1$
+        files: ^scripts/(lib/role_call_pairs|lib/config_reads|lib/test_common|dev/role_gap_lint_test|role_test_lint)\.ps1$
 
       - id: prop-test-lint
         priority: 10
@@ -514,7 +518,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_free_gates_filter_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/(run_free_gates|run_free_gates_filter_test)\.ps1$
+        files: ^scripts/(dev/(run_free_gates|run_free_gates_filter_test|real_ingress_test)|infra_test|lib/(mock_scenarios|test_stack|twin_run|test_common))\.ps1$
 
       - id: next-step-marker-test
         priority: 10
@@ -1247,11 +1251,11 @@ repos:
       - id: cron-toggle-lint-test
         priority: 10
         stages: [manual]
-        name: cron_toggle_lint_test (a sending cron without budget path turns rule k red; no Docker)
+        name: cron_toggle_lint_test (a sending cron without budget path, a dangling or computed button and an unclassified message turn it red, in workflows and in kern sources; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/cron_toggle_lint_test.ps1
         pass_filenames: false
-        files: ^scripts/(cron_toggle_lint|dev/cron_toggle_lint_test)\.ps1$
+        files: ^scripts/(cron_toggle_lint|dev/cron_toggle_lint_test|lib/config_reads)\.ps1$
 
       - id: docker-volume-cleanup-test
         priority: 10
@@ -1452,12 +1456,12 @@ repos:
 
       - id: config-catalog
         priority: 10
-        # read-ok: packages -- der Scanner liest dort nur Manifeste, Datenbank-SQL, gebaute Workflows und contexts.
+        # read-ok: packages -- der Scanner liest dort nur Manifeste, Datenbank-SQL, gebaute Workflows, kern/*.ts und contexts.
         name: gen_config_catalog -Verify (settings overview drift)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_config_catalog.ps1 -Verify
         pass_filenames: false
-        files: ^(packages/[^/]+/manifest\.json|packages/[^/]+/db/.*\.sql|packages/[^/]+/workflows/.*\.json|packages/[^/]+/contexts/.*\.md|provisioning/|docs/config_catalog\.md|scripts/(gen_config_catalog|lib/config_reads|lib/ordinal)\.ps1)
+        files: ^(packages/[^/]+/manifest\.json|packages/[^/]+/db/.*\.sql|packages/[^/]+/workflows/.*\.json|packages/[^/]+/kern/.*\.ts|packages/[^/]+/contexts/.*\.md|provisioning/|docs/config_catalog\.md|scripts/(gen_config_catalog|lib/config_reads|lib/ordinal)\.ps1)
 
       - id: gen-config-catalog-test
         priority: 10
@@ -1872,17 +1876,17 @@ repos:
       - id: layout-lint-test
         priority: 10
         stages: [manual]
-        name: layout_lint_test (rule L8 - mojibake in a text file turns red, real umlauts/euro/Korean stay green; no Docker)
+        name: layout_lint_test (rules L2, L8 and L9 - missing package folders, mojibake and undeclared tools turn red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/layout_lint_test.ps1
         pass_filenames: false
-        files: ^scripts/(layout_lint|dev/layout_lint_test)\.ps1$
+        files: ^scripts/(layout_lint|dev/layout_lint_test|lib/(git_sandbox|lint_allowlist|release_images))\.ps1$
 
       - id: ui-literal-lint-test
         priority: 10
         stages: [manual]
-        name: ui_literal_lint_test (installer Telegram texts and seed SQL - fixed words turn red, catalog keys, lookups, comments and log lines stay green; no Docker)
+        name: ui_literal_lint_test (installer Telegram texts, seed SQL and kern sources - fixed words turn red, catalog keys, lookups, comments and log lines stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_literal_lint_test.ps1
         pass_filenames: false
-        files: ^scripts/(ui_literal_lint|dev/ui_literal_lint_test)\.ps1$
+        files: ^scripts/(ui_literal_lint|dev/ui_literal_lint_test|lib/config_reads)\.ps1$

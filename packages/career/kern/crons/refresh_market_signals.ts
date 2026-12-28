@@ -1,5 +1,4 @@
 // Wöchentliche Zahl offener Stellen je Zielrolle und Ort (öffentliche Jobsuche, kein Schlüssel, kein Modell).
-// Zwilling von packages/career/build/workflows/cron.refresh_market_signals.ps1.
 import { defineCron, KernError, type JsonObject } from '../../../../provisioning/kern/src/types.ts';
 
 const URL_BASE = 'https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs';

@@ -26,17 +26,27 @@ $docTouchpoints = @()
 # Agenten je Paket aus den Manifesten (geteilte lib wie build.ps1). Der Orchestrator hat seine eigene
 # Suite (orch_test, unten) und zaehlt hier nicht.
 . (Join-Path $PSScriptRoot 'build\lib\agent_routing.ps1')
+# Umgezogene Pakete (Manifest runtime kern): Ihre Agenten gibt es in n8n nicht mehr, die bezahlten n8n-Suiten finden dort nichts.
 $agentsByPkg = @{}
+$kernPkgs = @(); $kernRecs = @()
 foreach ($m in (Get-PackageManifest $RepoRoot)) {
+    if ($m.Json.runtime -ceq 'kern') { $kernPkgs += [string]$m.Json.name }
     $names = @(@($m.Json.provides.agents) | Where-Object { $_ -and $_ -isnot [string] -and $_.name -and $_.name -ne 'orchestrator' } |
         ForEach-Object { "agent.$($_.name)" })
     if ($names.Count -gt 0) { $agentsByPkg[[string]$m.Json.name] = $names }
 }
-$toolPkgs = @($changed | ForEach-Object { if ($_ -match '^packages/([^/]+)/build/workflows/(tools/|agent\.(?!orchestrator))') { $Matches[1] } } | Select-Object -Unique)
+$toolPkgs = @($changed | ForEach-Object {
+    if ($_ -match '^packages/([^/]+)/build/workflows/(tools/|agent\.(?!orchestrator))') { $Matches[1] }
+    elseif ($_ -match '^packages/([^/]+)/kern/(tools|agents)/' -and $Matches[1] -cin $kernPkgs) { $Matches[1] }
+} | Select-Object -Unique)
 foreach ($p in $toolPkgs) {
     if (-not $agentsByPkg.ContainsKey($p)) { continue }   # Paket ohne Agenten: kein Agent-Routing zu pruefen
-    $recs += "n8n_test.ps1 (+ judge_eval.ps1) je Agent von '$p' ($($agentsByPkg[$p] -join ', '); -TargetWorkflow/-WebhookPath/-CasesFile): Tool-Descriptions/Bindings geaendert -> Routing-/Verhaltens-Regress moeglich."
-    $recs += "e2e_test.ps1: Tool-Payload-Pfad in '$p' geaendert -> Schema-Fidelity gegen die DB pruefen."
+    if ($p -cin $kernPkgs) {
+        $kernRecs += "provisioning/kern/test.ps1 -Only $p,cases,e2e_runner: Werkzeuge/Agenten von '$p' geaendert (Attrappe; ob das echte Modell sie waehlt, prueft keine Suite)."
+    } else {
+        $recs += "n8n_test.ps1 (+ judge_eval.ps1) je Agent von '$p' ($($agentsByPkg[$p] -join ', '); -TargetWorkflow/-WebhookPath/-CasesFile): Tool-Descriptions/Bindings geaendert -> Routing-/Verhaltens-Regress moeglich."
+        $recs += "e2e_test.ps1: Tool-Payload-Pfad in '$p' geaendert -> Schema-Fidelity gegen die DB pruefen."
+    }
     $docTouchpoints += "Tool in '$p' beruehrt -> provides.tools im Manifest, Golden-Case (tests/agent/$p/*_cases.json), 'Not yet available'-Liste im Prompt pruefen."
 }
 if ($changed | Where-Object { $_ -match '^packages/[^/]+/manifest\.json$' -or $_ -match '^packages/core/seed/ai_models\.json$' }) {
@@ -51,6 +61,10 @@ if ($changed | Where-Object { $_ -match 'orchestrator' }) {
 foreach ($cf in @($changed | Where-Object { $_ -match '^tests/agent/[^/]+/[^/]+_cases(_[^/]+)?\.json$' })) {
     $main = Get-SuiteMainName (Split-Path $cf -Leaf)
     $mainRel = "$(($cf -split '/')[0..2] -join '/')/$main"
+    if (($cf -split '/')[2] -cin $kernPkgs) {
+        if ($main -cnotmatch '^cron_text_') { $kernRecs += "provisioning/kern/test.ps1 -Only $(if ($main -cmatch 'e2e_cases') { 'e2e_runner' } else { 'cases' }): Faelle geaendert ($cf)." }
+        continue
+    }
     switch -Regex ($main) {
         '^orch_cases\.json$'                 { $recs += "orch_test.ps1: Routing-Cases geaendert ($cf) -> neuen/geaenderten Golden gegenpruefen." }
         'e2e_cases\.json$'                   { $recs += "e2e_test.ps1 -CasesFile $mainRel : E2E-Cases geaendert ($cf) -> Schreibpfad gegenpruefen." }
@@ -69,7 +83,7 @@ if ($changed | Where-Object { $_ -match '^scripts/build/' -or $_ -match '^packag
 }
 # Site-Touchpoint: nutzer-sichtbare Oberflaechen -> Showcase-Site mitziehen.
 # Die Befehls-Tabelle prueft doc_lint Check 10; Prosa/Beispiele bleiben semantisch -> Erinnerung.
-if ($changed | Where-Object { $_ -match '^packages/[^/]+/(manifest\.json$|contexts/|onboarding/|build/workflows/(tools/|agent\.))' }) {
+if ($toolPkgs.Count -or ($changed | Where-Object { $_ -match '^packages/[^/]+/(manifest\.json$|contexts/|onboarding/|build/workflows/(tools/|agent\.))' })) {
     $docTouchpoints += "Nutzer-sichtbare Oberflaeche beruehrt -> Showcase-Site pruefen: passende Docs-Seite (docs/site/content/docs/), beispiele.md, ggf. Landing-Sektion (docs/site/layouts/index.html); danach scripts/build_site.ps1 + Output committen."
 }
 
@@ -78,6 +92,10 @@ if ($recs.Count -gt 0) {
     foreach ($r in ($recs | Select-Object -Unique)) { Write-Host "    - $r" -ForegroundColor Yellow }
 } else {
     Write-Host "  Keine LLM-relevante Oberflaeche im Diff ($range) beruehrt." -ForegroundColor Green
+}
+if ($kernRecs.Count -gt 0) {
+    Write-Host "  KOSTENLOS (Dienst kern, laeuft auch auf GitHub):" -ForegroundColor Cyan
+    foreach ($r in ($kernRecs | Select-Object -Unique)) { Write-Host "    - $r" -ForegroundColor Cyan }
 }
 if ($docTouchpoints.Count -gt 0) {
     Write-Host "  DOKU-TOUCHPOINTS (semantisch, kein Lint prueft das -- kurz checken):" -ForegroundColor DarkYellow
@@ -102,6 +120,7 @@ $genSurfaces = @()
 $genSurfaces += @($added | Where-Object { $_ -match '^packages/[^/]+/build/workflows/tools/[^/]+\.ps1$' })
 $genSurfaces += @($added | Where-Object { $_ -match '^packages/[^/]+/build/workflows/agent\.[^/]+\.ps1$' })
 $genSurfaces += @($added | Where-Object { $_ -match '^packages/[^/]+/build/workflows/cron\.[^/]+\.ps1$' })
+$genSurfaces += @($added | Where-Object { $_ -match '^packages/([^/]+)/kern/(tools|agents|crons)/[^/]+\.ts$' -and $Matches[1] -cin $kernPkgs })
 $genSurfaces += @($added | Where-Object { $_ -match '^packages/[^/]+/manifest\.json$' })
 $genSurfaces += @($added | Where-Object { $_ -match '/R__fn_.*(registr|window|scope|handler|catalog|dispatch|enumerat|search_path|context_persons).*\.sql$' })
 $genSurfaces = @($genSurfaces | Select-Object -Unique)

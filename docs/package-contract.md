@@ -43,6 +43,7 @@ key='core_version')`, seeded from the `.config` block of `packages/core/manifest
 | `version` | ✓ | SemVer of the package. |
 | `description` | ✓ | Long English technical description (developer/model layer; non-empty). Not shown to the owner. The owner-facing name + one-liner (AppStream `name`/`summary`/`description` triad) live in the text catalog as `<pkg>.package.name` / `<pkg>.package.summary` (§3.11; the former manifest fields `display_name`/`summary` are retired, `contract_lint` 15). |
 | `core_api` | ✓ | Minimum `CORE_API_VERSION` required (SemVer). |
+| `runtime` | – | Where the package's agents, tools and crons run: absent = as n8n workflows, `"kern"` = as files under `packages/<name>/kern/` in the agent service `kern` (`provisioning/kern`); any other value fails the build. Never both forms: with `"kern"` the package ships no workflow of its own except its `provides.services` and the core workflows listed in `$KernStaysInN8n` (`scripts/build/lib/agent_routing.ps1`, checked by `contract_lint`), and the dispatchers hand its agents to the service. `install_kern.sh` starts such a cron only once its n8n form is gone: it needs a `retired_workflows.list[]` entry with `kern_cron: "<pkg>.<cron>"`, or its key in `retired_workflows.kern_new` when n8n never had it. |
 | `requires` | – | `[]` of package names that must be installed **and** `active` first (dep graph, checked **before** any mutation). |
 | `schema` | ✓ | The package's primary Postgres schema name (= `name`; **Core exception** — multi-schema `core`+`agent`, see the privileged fields below). |
 | `provides` | ✓ | `{ agents[], tools[], crons[], routes[], config[], models[], services{}, reads[]? }` — what the package adds (drives catalog/onboarding/routing materialization in later phases). `services` is the host's public service surface (§5): a `{ alias → workflow-name }` map (bare alias keys); consumers reference it as `core:<alias>`. A non-core package declares cross-package **tool services** in object form `{ alias → {workflow, description, permission, inputs} }` (§5.1), referenced as `<pkg>:<alias>`. `reads[]` = provider-owned read-fns this package publishes for OTHER packages to consume cross-package (mirror of `consumes.reads`, §4.2; e.g. `["finance.fn_liquidity_snapshot()"]`). `agents[]` = objects `{name, router_description, order, fallback_for?}`: `router_description` (EN, layer 1, **required** for every agent except `orchestrator`) is the agent's **whole routing knowledge** — what it handles, its boundaries (`NOT for … -> agent.<x>`, every `agent.<x>` must be a declared agent — a reference to an agent of a package ABSENT from the repo is only a warning, Phase D; a near-miss of a declared/present name stays an error), which attachment document kinds it accepts; the build bakes it into the router's call-tool description, the core router prompt names no package (Phase C). `fallback_for` (optional list, allowed kinds: `attachment`) = this agent receives an attachment whose kind stays unclear; each kind is claimed by at most one agent across all packages (the build throws otherwise). Enforced by `scripts/build/lib/agent_routing.ps1` (build + `contract_lint` Check 19). |
@@ -1302,18 +1303,30 @@ fall with `DROP SCHEMA <pkg> CASCADE`.
 `core.schema_version` (so a `--keep-data`-uninstalled package is covered), schema must exist.
 
 - **`core.fn_reset_user_data('RESET')`** (owner ops, destructive, wrapper `util_reset_user_data.sql`; owner decision
-  "Werkszustand"): back to the post-install state — **deny-by-default** over the package schemas (PG
-  `pg_extension_config_dump` precedent): every base table is emptied except tables marked `COMMENT ON TABLE … IS
-  'lifecycle:reference - <reason>'` (seed catalogs/caches), extension-owned tables and `<pkg>.onboarding_state`; a
-  schema marked `COMMENT ON SCHEMA … IS 'lifecycle:reset-skip - <reason>'` is left alone entirely (for a package whose
-  schema only caches an external system; no package uses it since paperless v0.3.0 — the mechanism stays contract,
-  proven by a test-local schema in `test_fn_reset_user_data`). ONE multi-table `TRUNCATE … CONTINUE IDENTITY`, never `CASCADE`. Then the host part:
-  per-person onboarding rows of non-owners, advisor plans, user monitor triggers, learn state, the latches of the
-  reset packages, chat memory, non-owner persons (via `fn_remove_household_person`), all agent-managed contexts
-  except `family` + the household fact skeletons (the deletion protection is lifted and restored in the same
-  transaction), stubs, family → owner skeleton, `core.fn_reset_onboarding_state()`. **A package adds a new
-  reference/cache table ⟹ mark it** — `test_fn_reset_user_data` fails on an unmarked table that has rows after a
-  fresh init.
+  "Werkszustand"): afterwards the database is what a fresh installation leaves behind. **Everything is emptied except
+  what the installation itself writes**, in `agent`, `core` and every package schema; a new table needs no
+  classification. Exceptions are comments on the object (PG `pg_extension_config_dump` precedent), each with its reason:
+  `COMMENT ON TABLE … IS 'lifecycle:reference - <reason>'` keeps a table (catalogs, registries, keys);
+  `'lifecycle:own-rule - <reason>'` (host tables only, ignored in a package) marks mixed content whose row rule is in
+  the function; `COMMENT ON SCHEMA … IS 'lifecycle:reset-skip - <reason>'` leaves a package alone entirely (its schema
+  only caches an external system; no package uses it since paperless v0.3.0). A package's markers count only while it is
+  registered: after `uninstall --keep-data` its init never runs again, so a stale marker could not be taken away; the
+  next install writes its catalogs anew. By convention `<pkg>.onboarding_state`
+  keeps its sections and loses their progress. **`<pkg>.fn_seed_reference_data() RETURNS void`** (optional, in the init
+  file, idempotent) writes the rows the installation puts into a table that daily use fills too: the init calls it on
+  every update, the reset calls it after emptying (`finance.currencies`: EUR and the metals). ONE multi-table
+  `TRUNCATE … CONTINUE IDENTITY`, never `CASCADE`.
+  - From the installation, so it stays: the owner (name, birth date, language, persona, Telegram connection), keys, the
+    backup key, instruction contexts, the package fact skeletons (emptied) and a setting without a default (the
+    installer asked for it). Every other setting returns to its default. A running update order stays, the runner has
+    to finish it.
+  - Not covered by the function: n8n reads a schedule only on deploy, so run `lifeagents update` afterwards if one was
+    changed; the usage log also lives in the gateway file (62 days) and the next import brings it back.
+  - **A package adds a table that only the installation fills ⟹ mark it in the init file**, which runs on every update
+    and so reaches existing databases (`IS NULL` takes a marker away again). Never mark a table that carries persons or
+    chats, or that a cron or a tool fills from household data: prices, rates and other caches come back with the next
+    run. `test_fn_reset_user_data` remembers the installed state, puts a user row into every table, resets and compares
+    table by table.
 - **`core.fn_reset_onboarding_state()`**: generic loop over the `<pkg>.onboarding_state` convention + core.
 - **Open items = convention hook `<pkg>.fn_open_items(p jsonb) RETURNS jsonb`** (optional, package-keyed, no registry
   because one function per package is enough, like `fn_clear_e2e_data`; a package in which nothing can wait has none):

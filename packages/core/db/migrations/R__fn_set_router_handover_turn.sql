@@ -2,7 +2,8 @@
 -- fn_set_router_handover_turn (ATOMIC WRITE — Antwort aus dem Abgabe-Netz im Router-Gedaechtnis nachtragen)
 --   Gibt ein Spezialist ab und ruft das System (nicht der Router) das Ziel, kennt der Router dessen Antwort nicht; die naechste
 --   kurze Nachricht ginge an den Abgebenden. Diese fn stellt Aufruf und Ergebnis des Ziels vor die Signal-Zeile des Zugs: dieselbe
---   Form, als haette der Router beide nacheinander gerufen. Die Signal-Zeile wandert ans Ende (neue Zeile, alte geloescht), so
+--   Form, als haette der Router beide nacheinander gerufen (args aus dem Aufruf des Abgebenden, ob in tool_calls oder als
+--   tool_use-Block in content). Die Signal-Zeile wandert ans Ende (neue Zeile, alte geloescht), so
 --   bleiben Aufruf und Ergebnis direkt hintereinander und es folgen nie zwei ai-Textzeilen.
 --   Anker: die juengste Zeile des Chats ist die Signal-Zeile mit genau raw, direkt davor steht das Ergebnis von from_agent mit genau
 --   from_output. raw allein reicht nicht (fast immer FRAME/NOFRAME): antwortete der Router inzwischen eine zweite Nachricht, traefe
@@ -72,9 +73,15 @@ BEGIN
         END IF;
 
         EXECUTE $q$
-            SELECT c->'args' FROM agent.orchestrator_chat_memory m, jsonb_array_elements(m.message->'tool_calls') c
-             WHERE m.session_id = $1 AND m.id < $2 AND jsonb_typeof(m.message->'tool_calls') = 'array' AND c->>'id' = $3
-             ORDER BY m.id DESC LIMIT 1
+            SELECT c.args FROM agent.orchestrator_chat_memory m, LATERAL (
+                SELECT 1 AS place, t->>'id' AS id, t->'args' AS args
+                  FROM jsonb_array_elements(CASE jsonb_typeof(m.message->'tool_calls') WHEN 'array' THEN m.message->'tool_calls' ELSE '[]'::jsonb END) t
+                UNION ALL
+                SELECT 2, b->>'id', b->'input'
+                  FROM jsonb_array_elements(CASE jsonb_typeof(m.message->'content') WHEN 'array' THEN m.message->'content' ELSE '[]'::jsonb END) b
+                 WHERE b->>'type' = 'tool_use') c
+             WHERE m.session_id = $1 AND m.id < $2 AND c.id = $3
+             ORDER BY m.id DESC, c.place LIMIT 1
         $q$ INTO v_args USING v_chat, v_sig_id, v_res->>'tool_call_id';
     END IF;
 

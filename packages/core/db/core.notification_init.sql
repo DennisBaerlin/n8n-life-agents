@@ -43,3 +43,6 @@ CREATE TABLE IF NOT EXISTS core.notification_state (
     updated_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (source, key)
 );
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.notification_state IS 'lifecycle:own-rule - ein Merker des Installers und die Merker übersprungener Pakete bleiben';

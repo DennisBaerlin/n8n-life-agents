@@ -1,9 +1,11 @@
-# Dependabot — automated dependency PRs, for github-actions only: the workflows pin third-party
+# Dependabot — automated dependency PRs, for two ecosystems. github-actions: the workflows pin third-party
 # actions by SHA, and a pinned SHA never auto-updates — Dependabot is what keeps those pins current
-# (with the CVE/changelog in the PR). Not listed here, so without version-update PRs from this file:
+# (with the CVE/changelog in the PR). npm in provisioning/kern: exact versions plus a lock file; such a PR
+# stays red until THIRD_PARTY_LICENSES is regenerated with licenses.mjs (command in provisioning/kern/README.md),
+# on purpose. Not listed here, so without version-update PRs from this file:
 # cargo (provisioning/desktop), npm (tests/install) and the base images in the Dockerfiles. The linter
 # toolchains need no entry: prek bootstraps them in isolation. Supply-chain posture: grouped (one PR, less churn) + a cooldown
-# so a freshly published (possibly compromised) action version is not proposed on day zero.
+# so a freshly published (possibly compromised) version is not proposed on day zero.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -18,6 +20,20 @@ updates:
     # One consolidated PR for all action bumps instead of one-per-action.
     groups:
       github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "build(deps)"
+    labels:
+      - "dependencies"
+  - package-ecosystem: "npm"
+    directory: "/provisioning/kern"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 7
+    groups:
+      kern:
         patterns:
           - "*"
     commit-message:

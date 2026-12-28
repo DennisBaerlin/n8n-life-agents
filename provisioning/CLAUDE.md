@@ -4,11 +4,12 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 
 ## Struktur
 
-- Einstiege sind `setup.sh` (Linux) und die Start-App; beide starten den Verbund über den Kern (`compose/stack.sh` → `lib/stack_core.sh`). `provision.sh` ist der interne Applier im Container `master`, ohne Fetch und ohne Endnutzer-Einstieg; `llm_gateway/server.js` bleibt dependency-frei.
+- Einstiege sind `setup.sh` (Linux) und die Start-App; beide starten den Verbund über den Kern (`compose/stack.sh` → `lib/stack_core.sh`). `provision.sh` ist der interne Applier im Container `master`, ohne Fetch, kein Endnutzer-Einstieg; `llm_gateway/server.js` bleibt dependency-frei.
 - `lib/*.sh` werden gesourct (kein Shebang, kein `set -e`); `fetch_release.sh` nur Runtime (`lifeagents update`/`reconfigure`).
-- **Eine Betriebsart:** Docker-Verbund (`LIFEAGENTS_RUNTIME=compose`); `lib/runtime.sh` ist die einzige Datei mit `docker` (`contract_lint` 32/33) → Referenz *Docker-Verbund*. Eine klassische Installation (ohne Docker) hält `classic_install_guard` (`lib/common.sh`) vor jeder Änderung an: sie läuft weiter, bekommt aber keine Updates.
+- **Eine Betriebsart:** Docker-Verbund (`LIFEAGENTS_RUNTIME=compose`); `lib/runtime.sh` ist die einzige Datei mit `docker` (`contract_lint` 32/33) → Referenz *Docker-Verbund*. Installationen ohne Docker hält `classic_install_guard` vor jeder Änderung an: Sie laufen ohne Updates weiter.
+- **Dienst kern** (`provisioning/kern`, `lib/install_kern.sh`): `KERN_CRONS` (`compose.yml`) erlaubt, `KERN_CRONS_READY` gibt je Gerät frei → Referenz *Dienst kern*.
 - `templates/` mit `@@KEY@@`-Platzhaltern; `Caddyfile.tpl` liefert nur den Baustein der öffentlichen Pfade, den der Rand lädt (`reach_edge_public_write`). Das Release-Asset baut `git archive` (Pathspec = eine Quelle, `layout_lint` L6).
-- **Alte Installationen:** Rücksicht nur so weit, wie das System des Owners sie braucht.
+- **Alte Installationen:** Rücksicht nur, soweit das System des Owners sie braucht.
 
 ## Harte Regeln (bash-Kern)
 
@@ -19,7 +20,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 - **Templates statt Heredocs** (`render_template <tpl> KEY=VAL …`); Werte sind Hex/Codenames/Pfade.
 - **UTF-8 unabhängig von der System-Locale:** Top-Scripts und master-Abbild setzen `LANG/LC_ALL=C.UTF-8`; der Cluster entsteht mit `POSTGRES_INITDB_ARGS` UTF8/C.UTF-8 (`compose.yml`), die App-DB per `createdb -E UTF8 --locale=C.UTF-8 -T template0`, `require_utf8_db` bricht schon im Preflight ab. Durchgesetzt von `contract_lint` 20, doctor, Substrat und `test_db_encoding.sql`.
 - **Doctor read-only** (Ausnahme: `wan`-Neustart), Exit = Anzahl ROT; der Ingress-Check misst das Outcome (Trigger aktiv + HTTPS erreichbar), nicht welcher Proxy läuft. Proxy-Allowlist → Referenz *Release-Ingress*.
-- Skripte per `bash "<script>"` rufen (Exec-Bit-unabhängig).
+- Skripte per `bash "<script>"` rufen (ohne Exec-Bit).
 
 ## Install-Ablauf (Regeln je Schritt)
 
@@ -34,8 +35,8 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 - **Fragen vorab** (`collect_release_inputs` → `collect_package_inputs`), Seen-Gate (`KEY=`-Zeile = schon gefragt); Pflicht-Host-Keys (`_REQUIRED_HOST_KEYS`: Name, Geburtsdatum, Telegram-Token, Anthropic) haben interaktiv kein Seen-Gate. Fehlt ein Pflicht-Key nicht-interaktiv: Erstinstallation `die`, Bestand hält das Update an (`exit 0` + Telegram). Live-Checks nur für Neu-Eingaben; 3× ungültig wird nie still übernommen.
 - **Weg nach außen:** den Weg (`REACH_MODE` tunnel|fritzbox) wählt der Wizard; `proxy` (eigener Reverse Proxy) ist eine nicht beworbene Hintertür, nur per Antwort-Datei, ohne Firewall und ohne Befehl zum Ändern (`lifeagents proxy show` liest nur). Mechanik im Kopf von `lib/reach.sh`.
 - **Install-UX-Phase 6/7:** Begrüßung erst nach `_oc_finalize` (vorher steht die Owner-chat_id in den Workflows auf 0); Paket-Zustand aus genau einer Regel (`_pkg_state_rows`, Registry). `_is_first_install` = VERSION-Marker fehlt. Re-Ask (`reask=1`) speichert erst nach der letzten Antwort; Esc in der Übersicht = Abbrechen, nichts installiert. `lifeagents reconfigure core` wendet per vollem Converge an.
-- **Geräte-Erreichbarkeit** (`reach_*`, doctor + Installer) blockiert nie, vergleicht Antworten statt IPs (anders als Nextcloud AIO/Mailcow → Referenz *Release-Ingress*).
-- `--profile` steuert nur Netzwerk/Ingress; `--unattended <env-file>` ist der nicht-interaktive Modus (Pfad Pflicht; gelesen, nie ausgeführt); `--yes` ist nicht `--unattended`. `INSTALL_PROFILE` persistiert in core.env, ebenso `HOUSEHOLD_TIMEZONE` (Standard Berlin, nie die Container-Zeitzone; daraus n8n-Zeitpläne und die DB-Sitzungs-Zeitzone für „heute“, Mechanik → `docs/reference/provisioning.md`).
+- **Geräte-Erreichbarkeit** (`reach_*`, doctor + Installer) blockiert nie, vergleicht Antworten statt IPs (→ Referenz *Release-Ingress*).
+- `--profile` steuert nur Netzwerk/Ingress; `--unattended <env-file>` ist der nicht-interaktive Modus (Pfad Pflicht; gelesen, nie ausgeführt); `--yes` ist nicht `--unattended`. `INSTALL_PROFILE` persistiert in core.env, ebenso `HOUSEHOLD_TIMEZONE` (Standard Berlin, nie die Container-Zeitzone; daraus n8n-Zeitpläne und die DB-Sitzungs-Zeitzone für „heute“ → Referenz).
 - **Release-Download** (`fetch_release.sh`): Unterschrift und SHA256 vor dem Entpacken; Download immer anonym aus dem öffentlichen Repo (kein Token, keine Frage).
 
 ## Update im Chat + Release-Signatur
@@ -54,7 +55,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 ## LLM-Gateway
 
 - Inhalte gehen nur an api.anthropic.com (Privacy-Hard-Rule; externe Gateways ausgeschlossen). Nie Header, Schlüssel oder Inhalte loggen (`llm_gateway_test` Fall n); Fehler nur als feste Codes. Die n8n-Built-in-Cache-Option auch nach einem Update aus lassen (setzt nur den oberen Haltepunkt). `install_llm_gateway` bricht ab, bevor die Credential umgestellt wird, wenn `/__health` nicht antwortet.
-- Einzige Datei des Gateways ist `usage.jsonl` (62 Tage): nur Zahlen, Modell, Workflow-Name, Zeit, bei angebotenen Werkzeugen die Form der Antwort (`stop` als Wort aus fester Liste, `tool_uses`, `texts`; bei `tool_use` ohne Werkzeug-Block dazu `blocks`, Zahl je Block-Art aus fester Liste, sonst `other`), nie ein Inhalt. Die Workflow-Kennung (Header `x-lifeagents-workflow` bzw. Kennzeile `<<la-wf:…>>` vorn in der System-Nachricht) geht nie an Anthropic; die Kennzeile wird vor Caching/Keep-Alive-Schlüssel entfernt. Telegram-Relay und Begründungen → Referenz *LLM-Gateway*.
+- Einzige Datei ist `usage.jsonl` (62 Tage): nur Zahlen, Modell, Workflow-Name, Zeit, bei angebotenen Werkzeugen die Form der Antwort (`stop` als Wort aus fester Liste, `tool_uses`, `texts`; bei `tool_use` ohne Werkzeug-Block dazu `blocks`, Zahl je Block-Art aus fester Liste, sonst `other`), nie ein Inhalt. Die Workflow-Kennung (Header `x-lifeagents-workflow` bzw. Kennzeile `<<la-wf:…>>` vorn in der System-Nachricht) geht nie an Anthropic; die Kennzeile wird vor Caching/Keep-Alive-Schlüssel entfernt. Telegram-Relay und Begründungen → Referenz *LLM-Gateway*.
 - Keep-Alive hält Anfang + Auth-Header nur im RAM (nie Gespräch, nie Platte); Schalter `LLM_GATEWAY_KEEPALIVE_HOURS` (Install-Env vor `core.env`, Standard 24, `0` = aus).
 
 ## Gotchas

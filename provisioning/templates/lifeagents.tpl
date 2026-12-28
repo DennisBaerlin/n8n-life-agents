@@ -66,6 +66,8 @@ Usage: lifeagents <befehl> [optionen]
   images      Docker-Verbund: keep = Abbilder, die Betrieb und Rückweg noch brauchen (JSON für die Start-App);
               prune = alte eigene Abbilder entfernen (läuft nach jedem Update von selbst, --dry-run zeigt nur).
               `lifeagents images help` für Details. Braucht root.
+  runs        Läufe des Dienstes kern ansehen: ohne Angabe die letzten 20; --errors nur gescheiterte, -n <zahl>, --json,
+              <kennung> ein Lauf mit Schritten (--content dazu die Texte, soweit noch da). Braucht root.
   doctor      Diagnose (Dienste/Schema/Routen; read-only). Exit = Anzahl ROT.
   uninstall   Zeigt, wie man deinstalliert (setup.sh --uninstall oder Start-App).
   version     Installierte Release-Version anzeigen.
@@ -150,14 +152,10 @@ case "$cmd" in
     # _prompt_validated + die Validator-fns fuer den Stage-4-Secrets-Wizard/`reconfigure`.
     # install braucht die paket-skopierten Primitive (apply_schema/seed_data/inject_credentials/
     # deploy_workflows) — denselben Code wie provision.sh (ein Code-Pfad, zwei Aufrufer).
-    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh; do
-      [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
-    done
     [ "$(id -u)" -eq 0 ] || { printf 'lifeagents package: braucht root (DB-Zugriff).\n' >&2; exit 1; }
     # LIFEAGENTS_LIB ist oben gesetzt + in dieser Shell sichtbar -> _pkg_dir/_pkg_resolve_env finden den Baum.
-    # shellcheck source=/dev/null
-    . "${LIFEAGENTS_PROV}/lib/common.sh"
-    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh; do
+    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh; do
+      [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
@@ -167,7 +165,7 @@ case "$cmd" in
     # Angaben nach der Installation aendern: Grundsystem (core.env-Host-Keys -> voller Converge des
     # installierten Baums, run_installed_release) oder ein Paket (pkg_cmd_reconfigure). Braucht die household-
     # Bibliotheken (Owner-Skelett-Pruefung, Proxy-Frage, Proxy-Vorlage) + fetch_release.sh. Braucht root.
-    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh owner_connect.sh fetch_release.sh reconfigure_cli.sh; do
+    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh bootstrap_owner.sh owner_connect.sh fetch_release.sh reconfigure_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done
     [ "$(id -u)" -eq 0 ] || { printf 'lifeagents reconfigure: braucht root (core.env + DB-Zugriff).\n' >&2; exit 1; }
@@ -175,7 +173,7 @@ case "$cmd" in
     INSTALL_ENV_FILE="/etc/lifeagents/core.env"
     # shellcheck source=/dev/null
     . "${LIFEAGENTS_PROV}/lib/common.sh"
-    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh owner_connect.sh fetch_release.sh reconfigure_cli.sh; do
+    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh bootstrap_owner.sh owner_connect.sh fetch_release.sh reconfigure_cli.sh; do
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
@@ -214,7 +212,7 @@ case "$cmd" in
     # sourcen und dispatchen. Braucht root (DB-Zugriff via Postgres-Container).
     # `pair-owner` faehrt das gefuehrte Ende der Installation (owner_connect.sh: Erreichbarkeit, Pairing,
     # Workflows mit der chat_id neu deployen) -> dieselben Install-Primitive wie der package-/backup-Arm.
-    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh owner_connect.sh household_cli.sh; do
+    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh bootstrap_owner.sh owner_connect.sh household_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done
     [ "$(id -u)" -eq 0 ] || { printf 'lifeagents household: braucht root (DB-Zugriff).\n' >&2; exit 1; }
@@ -222,7 +220,7 @@ case "$cmd" in
     INSTALL_ENV_FILE="/etc/lifeagents/core.env"
     # shellcheck source=/dev/null
     . "${LIFEAGENTS_PROV}/lib/common.sh"
-    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh bootstrap_owner.sh owner_connect.sh household_cli.sh; do
+    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh bootstrap_owner.sh owner_connect.sh household_cli.sh; do
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
@@ -232,13 +230,13 @@ case "$cmd" in
     # Backup/Restore der Nutzerdaten: common.sh + backup_cli.sh + die Install-Primitive
     # (Restore-vor-Install ruft pkg_install_one --no-seed). Braucht root (pg_dump/pg_restore + core.backup_key
     # + ggf. per-Paket-Install). Derselbe Install-Code wie `lifeagents package install`.
-    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh config_cli.sh; do
+    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh backup_cli.sh config_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done
     [ "$(id -u)" -eq 0 ] || { printf 'lifeagents backup: braucht root (DB-Zugriff).\n' >&2; exit 1; }
     # shellcheck source=/dev/null
     . "${LIFEAGENTS_PROV}/lib/common.sh"
-    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh config_cli.sh; do
+    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh backup_cli.sh config_cli.sh; do
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
@@ -262,6 +260,16 @@ case "$cmd" in
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
     images_cli "$@"
+    ;;
+  runs)
+    # pkg_lifecycle.sh nur wegen _pkg_resolve_env (Datenbank-Name).
+    [ "$(id -u)" -eq 0 ] || { printf 'lifeagents runs: braucht root (DB-Zugriff).\n' >&2; exit 1; }
+    for f in common.sh pkg_lifecycle.sh runs_cli.sh; do
+      [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
+      # shellcheck source=/dev/null
+      . "${LIFEAGENTS_PROV}/lib/$f"
+    done
+    runs_cli "$@"
     ;;
   doctor)
     [ -f "$LIFEAGENTS_DOCTOR" ] || { printf 'lifeagents: doctor.sh fehlt (%s).\n' "$LIFEAGENTS_DOCTOR" >&2; exit 1; }

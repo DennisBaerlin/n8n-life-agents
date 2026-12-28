@@ -62,7 +62,7 @@ Write-Host "Bezahlte Suiten"
 # Bezahlt = echtes Gateway (-Expect real) oder direkter Anthropic-Aufruf (judge_eval); alle scripts/*.ps1, nicht nur *_test.
 $paid = @(Get-ChildItem (Join-Path $repo 'scripts') -Filter '*.ps1' | Where-Object {
     [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) -match 'Assert-LlmGatewayUpstream[^\r\n]*-Expect real|api\.anthropic\.com/v1/messages' })
-$expected = @('conversation_test.ps1', 'e2e_test.ps1', 'multiturn_test.ps1', 'n8n_test.ps1', 'orch_test.ps1', 'monitor_probe.ps1', 'judge_eval.ps1')
+$expected = @('conversation_test.ps1', 'e2e_test.ps1', 'multiturn_test.ps1', 'n8n_test.ps1', 'orch_test.ps1', 'monitor_probe.ps1', 'judge_eval.ps1', 'infra_test.ps1')
 foreach ($e in $expected) { Assert-That ($paid.Name -contains $e) "$e wird als bezahlte Suite erkannt" }
 foreach ($f in $paid) {
     $text = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)
@@ -92,6 +92,33 @@ foreach ($f in $paid) {
 $ct = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\conversation_test.ps1'), $Utf8NoBom)
 Assert-That (([regex]::Matches($ct, 'Write-CaseAbort -ErrorRecord')).Count -ge 2 -and $ct -match '(?m)^Write-AbortedCases') 'conversation_test: Setup- und Runden-Abbruch rufen Write-CaseAbort, die Liste steht vor der Schlusszeile'
 Assert-That ($ct.IndexOf('Assert-ForceAbortFired $ForceAbortId') -gt 0 -and $ct.IndexOf('Assert-ForceAbortFired $ForceAbortId') -lt $ct.IndexOf('failures = $failed')) 'conversation_test: Abbruch-Pruefung vor Aufzeichnung und Schlusszeile'
+
+# infra_test ist sonst gratis: Der bezahlte Zweig prueft das Owner-Fenster selbst, vor dem ersten Aufruf.
+$it = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\infra_test.ps1'), $Utf8NoBom)
+$paidPart = $it.Substring($it.IndexOf('if ($Twin -and $RealLlm) {'))
+$gateAt = $paidPart.IndexOf("Test-GrantWindow 'owner_grant.txt'")
+Assert-That ($gateAt -gt 0 -and $gateAt -lt $paidPart.IndexOf('Invoke-TwinRun')) 'infra_test -RealLlm: Owner-Fenster geprueft, bevor der Lauf beginnt'
+
+# --- 3b. Was der Bewerter vom Zwillings-Lauf mit dem echten Modell sieht (lib/twin_run.ps1) ---------------------
+Write-Host "Zwillings-Lauf: Eintrag fuer den Bewerter"
+. (Join-Path $PSScriptRoot 'test_n8n_state.ps1')
+. (Join-Path $PSScriptRoot '..\lib\next_step_marker.ps1')
+. (Join-Path $PSScriptRoot '..\lib\twin_run.ps1')
+$said = @('[{"role":"user","content":[{"type":"text","text":"Merk dir das."}]},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"postgres_select","input":{"q":1}},{"type":"tool_use","id":"t2","name":"tool_a","input":{"name":"X"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"[1]"},{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"{\"ok\":true}"}]}]},{"role":"assistant","content":[{"type":"text","text":"Gemerkt.\nNEXT_STEP"}]}]' | ConvertFrom-Json)
+$case = [pscustomobject]@{ name = 'n'; task = 'Merk dir das.'; expected_behavior = 'merkt es sich'; expected_tool = 'tool_a'; expected_tool_args = [pscustomobject]@{ name = 'X' } }
+$twin = [pscustomobject]@{ Id = 'zz01'; Case = $case; Suite = 'demo_cases'; Outcome = 'declined' }
+$got = ConvertTo-TwinJudgeEntry $twin 'k' $said @()
+$e = $got.Entry[0]
+Assert-That (-not $got.Errors.Count -and $e.det_pass -and $e.id -eq 'zz01 kern' -and $e.card_decision -eq 'declined') 'richtiger Aufruf: gruen, Kennung nennt die Seite'
+Assert-That ($e.actual_tool -eq 'tool_a' -and $e.actual_tool_input -eq '{"name":"X"}' -and $e.actual_tool_output -eq 'tool_a: {"ok":true}' -and $e.read_tool_outputs -eq 'postgres_select: [1]') 'Werkzeuge mit Eingabe und Rueckgabe, Lesen getrennt'
+Assert-That ($e.actual_output -eq 'Gemerkt.' -and $e.next_step_button -eq 'yes') 'Antwort ohne Markerzeile, dafuer der Knopf'
+$case.expected_tool_args.name = 'Y'
+Assert-That (@((ConvertTo-TwinJudgeEntry $twin 'a' $said @()).Errors).Count -eq 1) 'falsche Angabe im Aufruf: rot'
+$case.expected_tool = $null
+$got = ConvertTo-TwinJudgeEntry $twin 'a' $said @()
+Assert-That (@($got.Errors).Count -eq 1 -and -not $got.Entry[0].det_pass -and $got.Entry[0].id -eq 'zz01 n8n') 'Schreib-Werkzeug, obwohl keins erwartet: rot'
+$case.expected_behavior = $null
+Assert-That (@((ConvertTo-TwinJudgeEntry $twin 'a' $said @('Durchgang rot')).Entry).Count -eq 0) 'Fall ohne Rubrik: kein Eintrag'
 
 # --- 4. Urteile des Bewerters bleiben erhalten (lib/judge_record.ps1) --------------------------------------------
 Write-Host "Bewerter-Urteile"

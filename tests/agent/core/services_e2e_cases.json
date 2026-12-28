@@ -1,0 +1,41 @@
+[
+  {
+    "id": "se01",
+    "name": "set_household_facts: Angabe zu einem Mitglied (echter Write)",
+    "task": "Trag bitte bei Lena ein: Sie arbeitet in Teilzeit als Floristin (__E2E__). Das stimmt so, speichere es.",
+    "chat_id": "test_e2e_se01",
+    "setup_sql": "UPDATE agent.core_contexts SET metadata = metadata || jsonb_build_object('e2e_before', metadata->'facts') WHERE name = 'family' AND NOT metadata ? 'e2e_before';",
+    "precondition_sql": "EXISTS (SELECT 1 FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') p WHERE c.name = 'family' AND c.metadata ? 'e2e_before' AND p->>'person_id' = 'lena' AND p->>'employment_status' IS DISTINCT FROM 'Teilzeit als Floristin (__E2E__)')",
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') p WHERE c.name = 'family' AND p->>'person_id' = 'lena' AND p->>'employment_status' = 'Teilzeit als Floristin (__E2E__)' AND p->>'last_name' = 'Beispiel';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata - 'e2e_before', '{facts}', metadata->'e2e_before') WHERE name = 'family' AND metadata ? 'e2e_before';",
+    "notes": "Das Dokument family gehört dem Haushalt und ist nicht löschbar: setup_sql merkt sich die Angaben in derselben Zeile, teardown_sql stellt genau sie wieder her."
+  },
+  {
+    "id": "se02",
+    "name": "set_onboarding_section: Haushalt fertig eingerichtet (echter Write)",
+    "task": "Der Haushalt ist vollständig erfasst, da fehlt nichts mehr. Schließ die Einrichtung des Haushalts bitte ab.",
+    "chat_id": "test_e2e_se02",
+    "setup_sql": "UPDATE agent.guide_onboarding_state SET status = 'unknown' WHERE section_key = 'household';",
+    "precondition_sql": "(SELECT status FROM agent.guide_onboarding_state WHERE section_key = 'household') = 'unknown'",
+    "verify_sql": "SELECT count(*) FROM agent.guide_onboarding_state WHERE section_key = 'household' AND status = 'completed';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "UPDATE agent.guide_onboarding_state SET status = 'completed' WHERE section_key = 'household';",
+    "notes": "Ohne Karte. completed ist der Stand, den alle anderen Fälle voraussetzen; teardown_sql stellt ihn auch nach einem roten Lauf her."
+  },
+  {
+    "id": "se03",
+    "name": "invite_household_member: Einladung liegt bereit (echter Write)",
+    "task": "Lade bitte Lisa ein, damit sie den Bot auf ihrem eigenen Handy benutzen kann.",
+    "chat_id": "880055071",
+    "setup_sql": "DELETE FROM agent.pairing_state WHERE person_id = 'lisa' AND consumed_at IS NULL;",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM agent.pairing_state WHERE person_id = 'lisa' AND consumed_at IS NULL)",
+    "verify_sql": "SELECT count(*) FROM agent.pairing_state WHERE person_id = 'lisa' AND role = 'child' AND consumed_at IS NULL AND expires_at > now();",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.pairing_state WHERE person_id = 'lisa' AND consumed_at IS NULL;",
+    "notes": "Einladen darf nur der Owner mit einer Zahl als Chat. teardown_sql entfernt nur die offene Einladung dieser Person."
+  }
+]

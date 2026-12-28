@@ -2,7 +2,8 @@
 # Docker-Verbund (suite-compose). Ein Runner je Stueck (kurze Suiten nacheinander auf einem Verbund,
 # lange in Teilen; Schnitt in run_free_gates.ps1); die Matrix kommt aus dem Skript (-ListJobs). Pflicht-Check ist nur der Sammel-Job
 # free-gates-result.
-# Daneben eigene Jobs: backup-roundtrip (Docker-Verbund), db (scripts/db_test.ps1, auch mit verstelltem Datum) und job-budget.
+# Daneben eigene Jobs: backup-roundtrip (Docker-Verbund), db (scripts/db_test.ps1, auch mit verstelltem Datum),
+# kern (provisioning/kern/test.ps1, in Teilen) und job-budget.
 #
 # Sicherheit: Der Workflow laeuft bei PRs, auch von Forks, und startet privilegierte Container mit fremdem Code.
 #  - Nur `pull_request`, nie `pull_request_target`: Fork-Laeufe bekommen ein Nur-Lese-Token und keine Secrets.
@@ -466,9 +467,45 @@ jobs:
         if: failure()
         run: bash scripts/ci/hub_mirror.sh status || true
 
+  # Typpruefung und alle Tests des Kerns (provisioning/kern) auf eigener Test-Datenbank, mit eigenen Attrappen fuer Modell und
+  # Telegram. k und n kommen aus der Matrix selbst: Laeuft ein Teil zu lang, reicht ein Eintrag mehr in part.
+  kern:
+    needs: seen
+    if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+
+      - name: Test-Datenbank aufbauen
+        shell: pwsh
+        env:
+          TEMP: ${{ runner.temp }}   # die Skripte erwarten die Windows-Variable $env:TEMP
+        run: ./scripts/bootstrap_test_db.ps1
+
+      - name: Kern-Tests
+        shell: pwsh
+        env:
+          PART_INDEX: ${{ strategy.job-index }}   # ab 0
+          PART_TOTAL: ${{ strategy.job-total }}
+        run: ./provisioning/kern/test.ps1 -Part "$([int]$env:PART_INDEX + 1)/$env:PART_TOTAL"
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
+
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
-    needs: [seen, plan, stack-seed, suite-compose, backup-roundtrip, db]
+    needs: [seen, plan, stack-seed, suite-compose, backup-roundtrip, db, kern]
     if: always() && needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -492,7 +529,7 @@ jobs:
   # erfuellt die Pflicht so nie.
   free-gates-result:
     name: ${{ inputs.suites && 'free-gates-partial' || 'free-gates-result' }}
-    needs: [seen, plan, stack-seed, suite-compose, backup-roundtrip, db, job-budget]
+    needs: [seen, plan, stack-seed, suite-compose, backup-roundtrip, db, kern, job-budget]
     if: always() && needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

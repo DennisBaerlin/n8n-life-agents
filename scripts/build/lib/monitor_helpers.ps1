@@ -55,6 +55,9 @@ $anthropicJs
 $accessor
 const mk = (o) => { const obs = o; $ResultExprJs };
 const fail = (m) => mk({ ok: false, reason: String(m).slice(0, 300) });
+$(Get-LostSearchJs)
+const lost = lostSearch(r);
+if (lost) return fail(lost);
 const res = anthropicText(r);
 if (!res.ok) return fail(res.error);
 const text = stripFences(res.text);
@@ -72,6 +75,18 @@ if (o.ok !== true) return mk({ ok: false, reason: String(o.reason || 'model repo
 if (typeof o.value !== 'number' || !isFinite(o.value)) return fail('value is not a finite number');
 return mk({ ok: true, value: o.value, unit: String(o.unit || ''), as_of: String(o.as_of || ''), source_url: String(o.source_url || '') });
 "@
+}
+
+# JS-Funktion lostSearch(r): Fehlercode, wenn keine einzige Web-Suche der Antwort gelang, sonst null. Dann stammt die Antwort aus dem
+# Gedaechtnis des Modells. Eine leere Trefferliste ist gelungen. Zwilling: lostSearch in packages/core/kern/lib/model_answer.ts.
+function Get-LostSearchJs {
+    @'
+const lostSearch = (r) => {
+  const results = ((r && Array.isArray(r.content)) ? r.content : []).filter(b => b && b.type === 'web_search_tool_result').map(b => b.content);
+  if (!results.length || results.some(c => Array.isArray(c))) return null;
+  return 'web search failed: ' + ((results[0] && results[0].error_code) || 'unknown');
+};
+'@
 }
 
 # JS-Funktion every(interval) fuer die Karten-Zeile "Pruefrhythmus": zerlegt "1 month" / "2 weeks" in Zahl + Einheit und waehlt

@@ -112,12 +112,22 @@ Gezählt wird nur die Zeit, in der der Bot selbst zugeschaut hat. Gemeldet wird 
 
 **Was du tun kannst:**
 
-- **Start-App (Mac oder Windows-PC):** App über das Symbol mit **App beenden** schließen und neu öffnen. Beim Start bringt sie Docker und den Bot wieder hoch.
+- **Start-App (Mac oder Windows-PC):** Den Rechner neu starten und dich dort anmelden. Die Start-App bringt dann Docker und den Bot wieder hoch. Die App nur zu schließen und neu zu öffnen, reicht nicht.
 - **Linux-Server mit `setup.sh` (Docker):** Auf dem Server `sudo systemctl restart lifeagents-stack.service` ausführen. Läuft dort kein systemd, startest du den Verbund mit `lifeagents boot-start`.
 - **Klassische Installation auf dem Server:** `lifeagents doctor` ausführen. Es zeigt, was fehlt. Dahinter stecken drei Zeitgeber (Timer): `lifeagents-update-run`, `lifeagents-update-check` und `lifeagents-backup`.
 - **Der Bot weiß seine Version nicht:** Einmal `lifeagents update` von Hand ausführen.
 
-**Eine Grenze:** Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot nichts melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.
+**Eine Grenze:** Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot das hier nicht melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.
+
+## Der Bot meldet: Ein wichtiger Teil ist ausgefallen {#teil-ausgefallen}
+
+Der Teil, der dir antwortet und dich an Termine erinnert, reagiert seit mindestens 10 Minuten nicht. Bis er wieder läuft, bekommst du vielleicht keine Antwort. Deine Daten sind nicht weg.
+
+1. Starte den Rechner, auf dem der Bot läuft, einmal ganz neu. Auf einem Mac oder Windows-PC mit der Start-App meldest du dich danach an, erst dann startet der Bot.
+2. Warte ein paar Minuten und schreib dem Bot. Antwortet er, ist alles in Ordnung. Schick ihm Wichtiges aus der Zwischenzeit noch einmal.
+3. Antwortet er weiter nicht, gib `lifeagents doctor` ein (siehe [So gibst du einen Befehl ein](#befehle)). Es zeigt, was noch nicht läuft.
+
+Die Meldung kommt je Ausfall nur einmal und nur an dich als Besitzer. Ein „Läuft wieder“ schickt der Bot hier nicht. Normalerweise meldet er sich nur in der Zeit für [Erinnerungen](so-funktionierts.html); steht auch die Datenbank still, kommt die Meldung zu jeder Uhrzeit.
 
 ## Zurück zur vorherigen Version {#rollback}
 

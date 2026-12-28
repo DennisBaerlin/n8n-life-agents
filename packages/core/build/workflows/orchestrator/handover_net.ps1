@@ -9,11 +9,13 @@
 # Derselbe Text-Weg traegt das Datei-Netz (Datei ohne gerufenen Spezialisten -> Agent mit fallback_for attachment).
 
 $netTaskHead = "'Another specialist of this system passed this request to you. Handle the user message below as your rules say; for an entry propose your usual confirmation card and ask only for a missing raw value. Do not mention the hand-over.'"
+# Ohne agent: Die Prüfknoten legen diese Angaben über ihr eigenes agent (voller Name, für die Folge-Bindung); den kurzen Namen gibt name.
 $netTargets = [ordered]@{}
 foreach ($ra in $AgentRoutingList) {
     $wfName = "agent.$($ra.Name)"
-    $d = Get-DispatchInputs $ra.Package (Resolve-Id $wfName) $wfName
-    $netTargets[[string]$ra.Name] = [ordered]@{ workflow_id = [string]$d['workflow_id']; package = [string]$d['package']; audience = [string]$d['audience']; empty_ok = [string]$d['empty_ok']; choices = [bool]@($ChoiceAgentList | Where-Object { $_.Agent -eq $wfName }).Count }
+    $d = @{}
+    Add-DispatchInputs $d $ra.Package $wfName
+    $netTargets[[string]$ra.Name] = [ordered]@{ workflow_id = [string]$d['workflow_id']; package = [string]$d['package']; audience = [string]$d['audience']; empty_ok = [string]$d['empty_ok']; runtime = [string]$d['runtime']; choices = [bool]@($ChoiceAgentList | Where-Object { $_.Agent -eq $wfName }).Count }
 }
 $netFallback = [ordered]@{}   # Berater -> Eintrags-Agent, nur wenn die Abgabe-Zeile kein Ziel nennt
 foreach ($na in @($AdvisorList | Where-Object { $_.HandoffAgent })) { $netFallback[([string]$na.Agent -replace '^agent\.', '')] = ([string]$na.HandoffAgent -replace '^agent\.', '') }
@@ -69,7 +71,8 @@ $relayEmptyOkJs = @'
 # core.dispatch.no_answer).
 function New-HandoverRunNode([string]$Name, [int[]]$Pos, [string]$CheckNode, [string]$TaskJs, [string]$ChatIdJs) {
     $in = [ordered]@{ task = "={{ $TaskJs }}"; chat_id = "={{ $ChatIdJs }}"; call_depth = '1' }
-    foreach ($k in 'workflow_id', 'package', 'audience', 'empty_ok') { $in[$k] = "={{ String(`$('$CheckNode').first(0).json.$k || '') }}" }
+    foreach ($k in 'workflow_id', 'package', 'audience', 'empty_ok', 'runtime') { $in[$k] = "={{ String(`$('$CheckNode').first(0).json.$k || '') }}" }
+    $in['agent'] = "={{ String(`$('$CheckNode').first(0).json.name || '') }}"
     $in['thinking'] = 'loop'
     $n = Build-CallWorkflow $Name $Pos $idDispatch 'agent.sub_dispatch_agent' $in
     $n['onError'] = 'continueErrorOutput'

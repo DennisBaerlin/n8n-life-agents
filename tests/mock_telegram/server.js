@@ -15,6 +15,7 @@
 //
 // Bewusst dependency-frei (nur Node-Core) und winzig: kein npm install, Node ist durch n8n garantiert.
 'use strict';
+const crypto = require('crypto');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -208,6 +209,9 @@ function buildResult(method, body) {
       // Leere url = 'kein Webhook' -> n8n registriert seinen festen Endpunkt per setWebhook (Mock: true) und sendet
       // callback_data-Knoepfe. (Echte Instanz: der Orchestrator-Trigger besitzt den Webhook -> kein setWebhook.)
       return { url: webhookUrl, has_custom_certificate: false, pending_update_count: 0, allowed_updates: [] };
+    case 'getUpdates':
+      if (body && body.offset > 0) updates = updates.filter((u) => u.update_id >= body.offset);
+      return updates.slice(0, (body && body.limit) || 100);
     default:
       return true;
   }
@@ -226,6 +230,13 @@ const hangMethods = new Set();
 // fragen getWebhookInfo und setzen bei leerer Adresse selbst einen Webhook; andere Suiten verlassen sich auf die leere Antwort).
 let webhookUrl = '';
 let webhookTrack = false;
+
+// Updates für das Abholen (getUpdates): POST /__push mit einem Update als JSON (update_id frei wählbar, auch doppelt) stellt es hinten an.
+// Ein Abruf mit offset löscht alles darunter, auch später Abgelegtes mit kleinerer Kennung; ausgeliefert bleibt ein Update sonst offen.
+// Ist nichts offen, wartet ein Abruf mit timeout höchstens POLL_WAIT_MS statt der verlangten Sekunden.
+const POLL_WAIT_MS = 500;
+let updates = [];
+let wakePoll = () => {};
 
 const server = http.createServer((req, res) => {
   // Kontroll-Endpunkt fuer die Readiness-Probe des Treibers.
@@ -305,14 +316,22 @@ const server = http.createServer((req, res) => {
 
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
-  req.on('end', () => {
+  req.on('end', async () => {
     const raw = Buffer.concat(chunks).toString('utf8');
+    if (req.url === '/__push') {
+      let u = null;
+      try { u = JSON.parse(raw); } catch (e) { /* unten 400 */ }
+      const ok = !!u && Number.isInteger(u.update_id);
+      if (ok) { updates.push(u); wakePoll(); }
+      res.writeHead(ok ? 200 : 400, { 'Content-Type': 'text/plain' }); res.end(ok ? String(updates.length) : 'update_id fehlt'); return;
+    }
     // Bot-API-Pfad: /bot<token>/<method>  (token egal). Query getrennt aufzeichnen.
     const [path, query = ''] = req.url.split('?');
     const m = path.match(/^\/bot[^/]*\/([A-Za-z]+)/);
     const method = m ? m[1] : path;
 
     let body = raw;
+    let docSha;
     const ct = req.headers['content-type'] || '';
     if (raw && ct.indexOf('application/json') !== -1) { try { body = JSON.parse(raw); } catch (e) { /* roh lassen */ } }
     // multipart (Sticker-Upload des Gateway-Relays): nie die Bytes loggen, nur Felder + Dateiname.
@@ -329,23 +348,31 @@ const server = http.createServer((req, res) => {
     if (upload) body = upload;
     // sendDocument/editMessageMedia (Sicherungs-Kopie) und sendPhoto (Bild-Karte): Textfelder + Dateiname + Groesse, nie die Bytes;
     // bei sendPhoto zusaetzlich doc_png = die Datei beginnt mit der PNG-Kennung, reply_markup als Objekt.
+    // docSha steht als doc_sha neben body in der Protokoll-Zeile: Ein Vergleich zweier Laeufe erkennt daran dieselbe Datei.
     if ((method === 'sendDocument' || method === 'editMessageMedia' || method === 'sendPhoto') && ct.indexOf('multipart/form-data') !== -1) {
       const parts = parseMultipart(Buffer.concat(chunks), ct);
       body = { doc_name: null, doc_size: 0 };
       for (const p of parts) {
         if (p.filename !== null) {
           body.doc_name = p.filename; body.doc_size = p.data.length;
+          docSha = crypto.createHash('sha256').update(p.data).digest('hex');
           if (method === 'sendPhoto') body.doc_png = p.data.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
         } else body[p.name] = p.data.toString('utf8');
       }
       if (method === 'sendPhoto' && typeof body.reply_markup === 'string') { try { body.reply_markup = JSON.parse(body.reply_markup); } catch (e) { /* roh lassen */ } }
     }
 
-    const result = buildResult(method, typeof body === 'object' ? body : {});
+    let result = buildResult(method, typeof body === 'object' ? body : {});
+    if (method === 'getUpdates' && !result.length && body && body.timeout > 0) {
+      await new Promise((r) => { wakePoll = r; setTimeout(r, POLL_WAIT_MS); });
+      result = buildResult(method, body);
+    }
     // Aufzeichnung anhaengen (eine JSON-Zeile je Call; der Harness liest sie via `docker exec cat`). result_message_id =
     // die vergebene message_id (Chat-Knopf-Tests bauen damit das callback_query-Update wie Telegram es schickt).
+    // Ein leerer Abruf steht nicht darin, sonst liefe die Datei im Leerlauf voll.
+    const idle = method === 'getUpdates' && !result.length && !failMethods.has(method);
     try {
-      fs.appendFileSync(LOG_FILE, JSON.stringify({ t: new Date().toISOString(), method, query, body,
+      if (!idle) fs.appendFileSync(LOG_FILE, JSON.stringify({ t: new Date().toISOString(), method, query, body, doc_sha: docSha,
         result_message_id: (result && typeof result === 'object' && result.message_id) || undefined }) + '\n');
     } catch (e) { /* Logging-Fehler nie den Mock-Response kippen lassen */ }
 
@@ -378,6 +405,12 @@ const server = http.createServer((req, res) => {
     if (method === 'getUserProfilePhotos' && profile.odd === 'notok') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, result: { total_count: 0 } }));
+      return;
+    }
+    // Laut Doku kein Abholen, solange eine Webadresse gesetzt ist; Code und Text der Ablehnung stehen dort nicht (Annahme).
+    if (method === 'getUpdates' && webhookUrl) {
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error_code: 409, description: 'Conflict: mock webhook is active' }));
       return;
     }
     // Magischer Fehler-Ausloeser (Modell-Phase 2, infra_cases Voice-Fehlerweg): getFile mit der file_id

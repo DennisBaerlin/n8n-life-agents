@@ -40,3 +40,6 @@ CREATE TABLE IF NOT EXISTS core.context_validators (
 -- Kein updated_at-Touch-Trigger: core.touch_updated_at lebt in core.package_registry_init.sql, das
 -- alphabetisch nach dieser Datei applied wird (CREATE TRIGGER wuerde die fn noch nicht finden). Der
 -- Seed setzt updated_at im ON CONFLICT DO UPDATE explizit -> kein Trigger noetig (selten beschriebene Registry).
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.context_validators IS 'lifecycle:reference - Register aus den Manifesten';

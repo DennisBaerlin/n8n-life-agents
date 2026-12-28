@@ -154,8 +154,5 @@ CREATE TABLE IF NOT EXISTS career.market_signals (
 );
 CREATE INDEX IF NOT EXISTS idx_market_signals_lookup ON career.market_signals (scope_key, as_of DESC);
 
--- ============================================================
--- Reset-Lebenszyklus-Marker (docs/package-contract.md §6 *Werkszustand-Reset*): core.fn_reset_user_data
---   leert jede Basistabelle dieses Schemas ausser den hier als 'lifecycle:reference' markierten (deny-by-default).
--- ============================================================
-COMMENT ON TABLE career.market_signals IS 'lifecycle:reference - Arbeitsmarkt-Cache (Cron fn_upsert_market_signals), keine Personendaten';
+-- Kein Marker (docs/package-contract.md §6): scope_key nennt den gesuchten Beruf und Ort. IS NULL nimmt ihn Bestands-DBs.
+COMMENT ON TABLE career.market_signals IS NULL;

@@ -1,0 +1,9 @@
+[
+  { "match": "merk dir die stelle als gärtnerin", "calls": [{ "tool": "tool_note_info", "args": { "title": "Gärtnerin", "employer": "Blumenhof Muster", "score": 3 } }], "final": "Die Notiz ist nicht gespeichert." },
+  { "match": "merk dir die stelle bis {{date:+30d}}", "calls": [{ "tool": "tool_note_info", "args": { "title": "Frist {{date:+30d}}" } }], "final": "Die Notiz ist nicht gespeichert." },
+  { "match": "bewerte die stelle mit viel", "calls": [{ "tool": "tool_note_info", "args": { "title": "Konditorin", "score": "viel" } }], "final": "Das ging nicht." },
+  { "match": "welche notizen habe ich", "calls": [{ "tool": "tool_list_notes", "args": {} }], "final": "Du hast eine Notiz." },
+  { "match": "und jetzt die privaten", "calls": [{ "tool": "tool_note_self", "args": { "title": "Privat" } }], "final": "Die Notiz ist nicht gespeichert." },
+  { "match": "wir reden über alte notizen", "calls": [{ "tool": "tool_list_notes", "args": {} }], "final": "Du hast keine Notiz." },
+  { "match": "guten morgen", "calls": [], "final": "Guten Morgen!" }
+]

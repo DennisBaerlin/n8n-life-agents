@@ -9,6 +9,7 @@
 #   - Telegram-Pruefung vor der Aktivierung (frei / eigener / fremder Webhook / Long-Polling / nicht pruefbar);
 #   - Daten-Seed (tests/mock_runtime/seed_pipe_cases.sh): keine Pipe mit fruehem Leser, die unter pipefail mit 141 abbricht.
 #   - Daten-Seed (tests/mock_runtime/seed_cron_disable_cases.sh): der Install-Schalter CRON_DISABLE der Test-Installationen.
+#   - Dienst kern (tests/mock_runtime/kern_cases.sh): install_kern.sh und `lifeagents runs`.
 # docker ist dort eine Attrappe (PATH): nichts wird wirklich gestartet. Braucht kein n8n und kein Netz.
 # Der Wegwerf-Container stammt aus dem master-Abbild des Arbeitsstands (baut das Abbild;
 # $env:N8NTEST_CONTAINER = eigener Projektname ist Pflicht; Container am Ende abgebaut).
@@ -57,7 +58,7 @@ foreach ($pair in (@(@('provisioning', 'provisioning'), @('packages\core\locales
 }
 
 # cases.sh = die Betriebsart-Naht; seed_pipe_cases.sh = der Daten-Seed bricht an keiner Pipe mit fruehem Leser ab (141).
-$caseFiles = if ($Part -eq '2') { @('cases.sh') } else { @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh') }
+$caseFiles = if ($Part -eq '2') { @('cases.sh') } else { @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh', 'kern_cases.sh') }
 foreach ($caseFile in $caseFiles) {
     $caseArgs = @('exec', $Container, 'bash', "$root/mock_runtime/$caseFile", $root)
     if ($Part -and $caseFile -eq 'cases.sh') { $caseArgs += $Part }

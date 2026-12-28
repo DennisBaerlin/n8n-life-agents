@@ -26,7 +26,7 @@
 # frisch). Fehlt ein Secret → die Credential wird uebersprungen (nicht ins Import-Array).
 #
 # Secrets aus Prozess-Env: Host = N8N_DB_PASSWORD, CORE_RO_PASSWORD, CONTEXT_RO_PASSWORD, TELEGRAM_BOT_TOKEN,
-# GOOGLE_API_KEY, ANTHROPIC_API_KEY, TEST_HARNESS_SECRET (+ TEST_HARNESS_HEADER). Paket = <PKG>_RW_PASSWORD,
+# GOOGLE_API_KEY, ANTHROPIC_API_KEY, KERN_SECRET, TEST_HARNESS_SECRET (+ TEST_HARNESS_HEADER). Paket = <PKG>_RW_PASSWORD,
 # <PKG>_RO_PASSWORD (setzt provision_role_password aus /etc/lifeagents/<pkg>.env) plus die im
 # packages/<pkg>/manifest.json `credentials`-Block deklarierten Fremd-API-Keys (z. B. career
 # Adzuna/JSearch) — Prozess-Env override-first, sonst /etc/lifeagents/<pkg>.env.
@@ -42,6 +42,7 @@ _cred_host_placeholder_names() {
   printf '__CRED_POSTGRES_CONTEXT_RO__\tagent.core_contexts read-only\tpostgres\n'
   printf '__CRED_TELEGRAM__\tTelegram account\ttelegramApi\n'
   printf '__CRED_TELEGRAM_RELAY__\tTelegram relay (gateway)\thttpHeaderAuth\n'
+  printf '__CRED_KERN__\tKern access\thttpHeaderAuth\n'
   printf '__CRED_GEMINI__\tGoogle Gemini(PaLM) Api account\tgooglePalmApi\n'
   printf '__CRED_ANTHROPIC__\tAnthropic account\tanthropicApi\n'
   printf '__CRED_HARNESS__\tlifeagents test harness auth\thttpHeaderAuth\n'
@@ -233,6 +234,15 @@ inject_credentials() {
          "$(_cred_json '{name:"x-telegram-bot-token", value:env.LA_C_T, allowedDomains:""}' "LA_C_T=$TELEGRAM_BOT_TOKEN")"
   else
     note "TELEGRAM_BOT_TOKEN fehlt — Credentials 'Telegram account' + 'Telegram relay (gateway)' uebersprungen."
+  fi
+
+  # 4c) Geheimnis des Dienstes provisioning/kern als Header (agent.sub_dispatch_agent). Ohne KERN_SECRET ein Platzhalter, nie ueber einen
+  #     vorhandenen Zugang: n8n veroeffentlicht den Vermittler sonst nicht, damit auch den Orchestrator nicht, und der Bot waere taub.
+  if [ -n "${KERN_SECRET:-}" ]; then
+    _cred_stage 'Kern access' 'httpHeaderAuth' \
+         "$(_cred_json '{name:"x-kern-secret", value:env.LA_C_V, allowedDomains:""}' "LA_C_V=${KERN_SECRET:-}")"
+  elif [ -z "$(_cred_matching_ids 'Kern access' httpHeaderAuth | head -n1 || true)" ]; then
+    _cred_stage 'Kern access' 'httpHeaderAuth' '{"name":"x-kern-secret","value":"not-configured","allowedDomains":""}'
   fi
 
   # 5) Google Gemini (PaLM).  (allowedDomains ist Pflichtfeld des Credential-Validators.)

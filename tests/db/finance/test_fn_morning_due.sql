@@ -29,7 +29,7 @@ SELECT 'finance', 'cron_enable', k, 'true'
 FROM unnest(ARRAY['remind_price_up','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_bank_end','remind_bank_end_person','remind_loan_end','remind_pension_statement']) k
 ON CONFLICT (category, key) DO UPDATE SET value = 'true';
 INSERT INTO core.config (package, category, key, value) VALUES
-  ('core', 'general', 'reminders_from', '0'), ('core', 'general', 'reminders_until', '24'), ('core', 'general', 'morning_quiet_minutes', '30'),
+  ('core', 'general', 'reminders_from', '0'), ('core', 'general', 'reminders_until', '24'), ('core', 'general', 'morning_quiet_minutes', '30'), ('core', 'runtime', 'update_keep_days', '2'),
   ('core', 'general', 'morning_retry_minutes', '30'), ('finance', 'finance', 'statement_ask_days', '3,17'), ('finance', 'finance', 'pension_ask_day', '5'),
   ('finance', 'finance', 'docs_ask_gap_days', '7'), ('finance', 'finance', 'bank_todo_nudge_days', '7,21'), ('finance', 'finance', 'loan_end_notice_months', '2')
 ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;

@@ -1,0 +1,17 @@
+[
+  { "id": "red01", "name": "Falsches Werkzeug", "expect_red": "erwartet zuerst tool_note_self, gerufen: tool_note_info", "task": "Merk dir die Stelle als Gärtnerin.", "expected_tool": "tool_note_self" },
+  { "id": "red02", "name": "Falscher Wert", "expect_red": "title: erwartet \"Bäckerin\", erhalten \"Gärtnerin\"", "task": "Merk dir die Stelle als Gärtnerin.", "expected_tool": "tool_note_info",
+    "expected_tool_args": { "title": "Bäckerin" } },
+  { "id": "red03", "name": "Fehlender Wert", "expect_red": "employer: erwartet \"Backstube\", erhalten nichts", "task": "Merk dir die Stelle bis {{date:+30d}}.", "expected_tool": "tool_note_info",
+    "expected_tool_args": { "employer": "Backstube" } },
+  { "id": "red04", "name": "Kein Werkzeug gerufen", "expect_red": "gerufen: keins", "task": "Guten Morgen!", "expected_tool": "tool_note_info" },
+  { "id": "red05", "name": "Werkzeug gerufen, obwohl keins erwartet", "expect_red": "kein Werkzeug erwartet, gerufen: tool_list_notes", "task": "Welche Notizen habe ich?", "expected_tool": null },
+  { "id": "red06", "name": "Eingabe passt nicht zum Werkzeug", "expect_red": "tool_note_info scheiterte: field score must be integer", "task": "Bewerte die Stelle mit viel.", "expected_tool": "tool_note_info" },
+  { "id": "red07", "name": "Karte ohne den erwarteten Text", "expect_red": "Karte ohne „Backstube“", "task": "Merk dir die Stelle als Gärtnerin.", "expected_tool": "tool_note_info",
+    "expected_card_contains": ["Backstube"] },
+  { "id": "red08", "name": "Bedingung nicht erfüllt", "expect_red": "precondition_sql nicht erfüllt", "task": "Welche Notizen habe ich?", "expected_tool": "tool_list_notes",
+    "precondition_sql": "EXISTS (SELECT 1 FROM career.job_matches WHERE title = '__E2E__ Demo Notiz')" },
+  { "id": "red09", "name": "Haushalts-Onboarding offen", "expect_red": "refused (core_onboarding_required)", "task": "Guten Morgen!", "onboarding": "unknown", "expected_tool": null },
+  { "id": "red10", "name": "Vorbereitung scheitert", "expect_red": "Notiz fehlgeschlagen", "task": "Welche Notizen habe ich?", "expected_tool": "tool_list_notes",
+    "setup_sql": "SELECT pg_temp.ok('Notiz', career.fn_record_job_match(jsonb_build_object('source','forwarded','title','')));" }
+]

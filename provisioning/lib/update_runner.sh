@@ -482,6 +482,7 @@ update_run_requested() {
      && [ "$(jq -r '[.recovered[]? | select(.outcome == "interrupted")] | length' <<<"$claim" 2>/dev/null || echo 0)" -gt 0 ]; then
     _ur_alert "Update-Runner: ein Update wurde unterbrochen — n8n wird wieder gestartet; 'lifeagents update' setzt es fort."
     svc_start n8n 2>/dev/null || true
+    kern_start
   fi
 
   if [ "$(jq -r '.claimed' <<<"$claim")" = null ]; then
@@ -578,7 +579,7 @@ _ur_swap_continue() {
       if [ "$whole" = 1 ] && [ -f "$RB_NOTE" ]; then RELEASE_TAG="$tag" rollback_finish
       elif [ "$whole" = 1 ] && [ -n "$drop" ]; then pg_su_exec dropdb --if-exists --force "$drop" >/dev/null 2>&1 || true; fi
       if [ "$whole" = 1 ] && [ -n "$note" ] && [ ! -f "$RB_NOTE" ]; then notify_owner_telegram "$note" || true; fi
-      if [ "$rc" -ne 0 ] || { [ "$mode" = rollback ] && { [ "$whole" = 0 ] || [ -f "$RB_NOTE" ]; }; }; then rc="${rc/#0/1}"; svc_start n8n 2>/dev/null || true; fi   # der Lauf hielt es an
+      if [ "$rc" -ne 0 ] || { [ "$mode" = rollback ] && { [ "$whole" = 0 ] || [ -f "$RB_NOTE" ]; }; }; then rc="${rc/#0/1}"; svc_start n8n 2>/dev/null || true; kern_start; fi   # der Lauf hielt beide an
       master_swap_close
       if [ -n "$id" ]; then _ur_conclude "$id" "$rc" "$rf" "$log"; else rm -f -- "$rf"; fi
       if [ "$rc" -ne 0 ] && [ -z "$id" ]; then _ur_swap_tell "$mode" "$tag"; fi
@@ -592,6 +593,7 @@ _ur_swap_continue() {
       # Versionswechsel (upgrade_prepare), und ein Abbruch durch die Zeitgrenze trifft mitten hinein -> wieder an, sonst
       # bliebe der Bot aus (start auf einen laufenden Container aendert nichts). Die beiseitegelegte DB bleibt liegen.
       svc_start n8n 2>/dev/null || true
+      kern_start
       if [ -z "$id" ]; then _ur_swap_tell "$mode" "$tag"; fi
       if [ -n "$id" ]; then
         # Schritt "base": die Basis-Programme stecken im master-Image (core.fn_update_report kennt den Code).
@@ -659,6 +661,9 @@ update_tick() {
   # Eigener Prozess: die Update-Sperre (fd 9) endet mit ihm. Berichte und Knoepfe danach als eigener kurzer Schritt.
   _ur_step "$UPDATE_RUN_TIMEOUT_S" update --run-requested --no-idle
   _ur_step "$UPDATE_IDLE_TIMEOUT_S" update --idle
+  # Eigene Shell: Nach einem Update im selben Tick ist install_kern.sh neuer als die hier geladenen Bibliotheken.
+  # shellcheck source=install_kern.sh
+  if [ -s "$LA_KERN_DIR/kern.env" ]; then ( . "$(dirname "${BASH_SOURCE[0]}")/install_kern.sh"; kern_watch ) || true; fi
   local tz now last nowe
   tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
   now="$(TZ="${tz:-Europe/Berlin}" date +%H%M)"

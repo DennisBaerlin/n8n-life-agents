@@ -27,3 +27,6 @@ DO $$ BEGIN
             CHECK (octet_length('list:' || package || ':' || list_key) <= 64);
     END IF;
 END $$;
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.chat_lists IS 'lifecycle:reference - Register aus den Manifesten';

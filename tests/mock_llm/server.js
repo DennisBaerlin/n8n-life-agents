@@ -45,6 +45,8 @@ const fs = require('fs');
 
 const PORT = parseInt(process.env.MOCK_LLM_PORT || '8088', 10);
 const LOG_FILE = process.env.MOCK_LLM_LOG || '/tmp/mock_llm.jsonl';
+// MOCK_LLM_FULL_LOG (gesetzt = an, infra_test.ps1 -Twin): je Anfrage zusaetzlich eine Zeile mit dem ganzen Body, ohne Kopfzeilen.
+const FULL_LOG = !!process.env.MOCK_LLM_FULL_LOG;
 const SCENARIOS_FILE = process.env.MOCK_LLM_SCENARIOS || '/opt/mock_llm/scenarios.json';
 // Aufgezeichnete Anthropic-Fehlerantworten (anthropic_errors.json neben dieser Datei): Marker __mock_upstream_err_<name>__ im
 // Body (nur diese Anfrage) oder Schalter GET /__upstream_error?name=<name> (alle /v1/messages bis ?off=1) = Anbieter gesperrt
@@ -172,6 +174,10 @@ function geminiRoute(req, raw) {
     return { status: 200, body: { file: { name, uri: base + '/v1beta/' + name, mimeType: 'audio/ogg', state: 'ACTIVE' } }, why: 'gemini-upload-finalize:' + key };
   }
   if (req.method === 'POST' && /:generateContent$/.test(path)) {
+    // Der Kern schickt den Ton in der Anfrage selbst (inlineData), ohne vorheriges Hochladen.
+    const inline = /"inlineData":\{[^}]*"data":"([A-Za-z0-9+/=]+)"/.exec(raw);
+    const sound = inline && Object.keys(GEMINI_FILES).find((k) => Buffer.from(inline[1], 'base64').includes('mock-audio:' + k));
+    if (sound) raw = GEMINI_FILES[sound];
     const content = raw.indexOf('files/mock-speech') !== -1 ? { parts: [{ text: MOCK_TRANSCRIPT }], role: 'model' }
       : raw.indexOf('files/mock-silent') !== -1 ? { role: 'model' } : null;
     if (!content && raw.indexOf('files/mock-nocontent') === -1) return null;
@@ -301,6 +307,17 @@ function anthropicToolUse(calls, k, signature) {
   blocks.unshift({ type: 'thinking', thinking: '', signature: signature || 'mock-signature-' + k });
   return { id: 'msg_' + k, type: 'message', role: 'assistant', model: 'claude-mock',
     content: blocks, stop_reason: 'tool_use', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
+}
+// {{result:feld}} in den Angaben eines Aufrufs: der juengste Wert dieses Feldes aus den Werkzeug-Ergebnissen der Anfrage. Nummern vergibt
+// erst die Datenbank. Ohne Treffer bleibt der Platzhalter stehen.
+function fillResults(calls, body) {
+  const text = JSON.stringify(calls);
+  if (text.indexOf('{{result:') === -1) return calls;
+  const request = JSON.stringify(body);
+  return JSON.parse(text.replace(/\{\{result:(\w+)\}\}/g, (all, field) => {
+    const hits = [...request.matchAll(new RegExp('\\\\"' + field + '\\\\":\\s*(?:\\\\")?([\\w-]+)', 'g'))];
+    return hits.length ? hits[hits.length - 1][1] : all;
+  }));
 }
 // Zurueckgespielte Aufrufe ohne ihre Angaben: das j-te assistant-tool_use der Historie gegen die Angaben, die der Mock
 // selbst emittiert hat (eligible[j].args). Treffer = n8n hat sie verloren (Befund: das Modell
@@ -485,7 +502,7 @@ function decide(body) {
   const replay_lost = replayLostInputs(run, eligible, parallel).concat(replayPairing(run, eligible, parallel));
   const turns = parallel ? Math.min(eligible.length, 1) : eligible.length;
   if (k < turns) {
-    const calls = parallel ? eligible : [eligible[k]];
+    const calls = fillResults(parallel ? eligible : [eligible[k]], body);
     return { payload: anthropicToolUse(calls, k, bound ? promptPrefixHash(messages) : null),
       why: 'tool-call:' + calls.map((c) => c.tool).join('+') + ' turn=' + k, offered, task, delay, replay_lost };
   }
@@ -560,6 +577,8 @@ const server = http.createServer((req, res) => {
     const raw = Buffer.concat(chunks).toString('utf8');
     let body = {};
     try { body = JSON.parse(raw); } catch (e) { /* leer lassen */ }
+    // Vor allen Sonderwegen, damit auch eine Anfrage mitsteht, die einen Fehler oder nie eine Antwort bekommt.
+    if (FULL_LOG) logLine({ method: '__request', url: req.url, body });
     const markers = cacheMarkers(body || {});
     // Aufgezeichneter Anbieter-Fehler (Marker oder Schalter, s. ERRORS_FILE): mit Zeile im Log, damit Tests die Versuche zaehlen.
     const errMark = /__mock_upstream_err_([a-z0-9_]{1,40})__/.exec(raw);

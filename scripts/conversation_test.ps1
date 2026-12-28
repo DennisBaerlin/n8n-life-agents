@@ -187,6 +187,7 @@ function Reset-ToFreshHousehold {
     Clear-ThinkingLease -Container $Container
     $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "SELECT core.fn_reset_user_data('RESET');")
     if ($r.Code -ne 0) { throw "Werkszustand-Reset fehlgeschlagen: $(($r.Output | Where-Object { $_ }) -join ' ')" }
+    Set-TestCardPicture -Container $Container -Value false   # der Werkszustand setzt auch die Einstellungen zurueck, Karten kaemen als Bild
     $script:FreshRan = $true
 }
 function Assert-FreshHousehold {

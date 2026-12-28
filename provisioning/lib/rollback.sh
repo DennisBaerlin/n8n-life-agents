@@ -88,8 +88,13 @@ _rb_catch_up() {
 
 # _rb_settle — nach dem Tausch: aus TRY_* werden die festen Felder. Beiseite bleibt immer die Datenbank des ersten Versuchs; was eine
 #   Wiederholung abloest, ist nur die Sicherung samt dem, was das falsche Programm inzwischen darauf schrieb.
+#   kern.env geht zuerst, auch bei voller Platte: Mit ihr liefen die Zeitplaene des Dienstes kern auf den zurueckgeholten Daten. Danach haelt
+#   er an, falls ihn nach einem Abbruch der Start des Verbunds schon mit ihr hochholte (er liest sie nur einmal); neu gestartet wartet er nur
+#   noch. Geht beides nicht, bleibt TRY_* stehen, und der naechste Minuten-Lauf versucht es wieder.
 _rb_settle() {
   local keep koid aside old have
+  rm -f "$LA_KERN_DIR/kern.env"; kern_stop
+  ! svc_is_active lifeagents-kern || svc_restart lifeagents-kern || return 1
   keep="$(_rb_get KEEP_DB)"; koid="$(_rb_get KEEP_OID)"; aside="$(_rb_get TRY_ASIDE)"; old="$(_rb_get TRY_OLD_OID)"
   if [ -n "$keep" ]; then have="$(_rb_oid "$keep")" || return 1; fi
   if [ -n "$keep" ] && [ "$have" = "$koid" ]; then _rb_drop "$aside" "$old" || return 1
@@ -120,7 +125,8 @@ rollback_open() {
 #   swapped die Daten sind zurueck, das Programm noch nicht
 #   healed  ein Rueckweg einer aelteren Fassung war mitten im Herstellen gestorben: die Daten von davor sind wieder da
 #   done    die beiseitegelegte Datenbank ist schon weg, das alte Release lief also; oder ein neueres Update ist fertig (_rb_stale)
-#   unknown (rc 1) Postgres antwortet nicht oder die App-Datenbank fehlt: nichts angefasst; stuck (rc 1) = Platte voll
+#   unknown (rc 1) Postgres antwortet nicht oder die App-Datenbank fehlt: nichts angefasst; stuck (rc 1) = Platte voll oder der
+#           Dienst kern laesst sich nicht anhalten
 #   n8n geht vor jedem Vermerk wieder an. Nach dem Tausch startet es nur der Aufrufer: Vor dem Einspielen des alten Releases liefe sonst
 #   das neue n8n noch einmal ueber die alten Daten.
 _rb_recover() {
@@ -178,8 +184,8 @@ _rb_rights() {
     "SELECT count(*) FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) x WHERE n.nspname = 'core' AND x.grantee <> n.nspowner" 2>/dev/null
 }
 
-# _rb_resume — n8n wieder an.
-_rb_resume() { svc_start n8n 2>/dev/null || true; }
+# _rb_resume — n8n und der Dienst kern wieder an. n8n zuletzt: Stirbt der Lauf dazwischen, steht es noch, und die Erholung holt beide nach.
+_rb_resume() { kern_start; svc_start n8n 2>/dev/null || true; }
 
 # rollback_guard — provision.sh vor jeder Frage und Aenderung, auch bei offenem master-Wechsel: Ein Lauf ueber einer fehlenden oder halben
 #   App-Datenbank legte sonst eine leere an bzw. baute auf der halben weiter. Still; melden darf nur der Minuten-Lauf, denn der Rueckweg
@@ -445,6 +451,8 @@ _rb_data() {
   log "n8n kurz anhalten und die Datenbank tauschen ..."
   svc_stop n8n 2>/dev/null || true
   ! svc_is_active n8n || die "n8n ließ sich nicht anhalten."
+  kern_stop   # der Tausch beendet seine Sitzungen, aber er verbaende sich sofort neu
+  ! svc_is_active lifeagents-kern || die "Der Dienst kern ließ sich nicht anhalten."
   N8N_DB_NAME="$new" _upg_carry_backup_keys "$app" \
     || die "Die Sicherungs-Schlüssel ließen sich nicht in die wiederhergestellten Daten übernehmen."
   _rb_swap "$new" "$aside" || die "Die Datenbank ließ sich nicht tauschen (noch Verbindungen?)."

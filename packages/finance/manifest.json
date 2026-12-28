@@ -44,7 +44,7 @@
       "reconcile_bank_statement", "void_bank_statement", "import_bank_export", "get_bank_export_facts", "import_setup", "send_bank_todos", "send_account_emoji_picker",
       "set_onboarding_section"
     ],
-    "crons": ["cron_refresh_fx_rates", "cron_refresh_market_prices", "cron_remind_interest", "cron_remind_tax_objection", "cron_remind_account_short", "cron_networth_snapshot"],
+    "crons": ["cron_refresh_fx_rates", "cron_refresh_market_prices", "cron_refresh_catchup", "cron_remind_interest", "cron_remind_tax_objection", "cron_remind_account_short", "cron_networth_snapshot"],
     "routes": ["finance", "finance_advisor"],
     "config": ["model", "schedule", "finance", "monitor", "feature", "cron_enable", "advisor"],
     "models": [],

@@ -1,0 +1,23 @@
+[
+  {
+    "_comment": "Einstellungen des Zwillings-Laufs, kein Fall (Felder: scripts/infra_test.ps1, Kopf).",
+    "agents": {"paperless_cases": "paperless_assistant"},
+    "calibrate": ["pp01"]
+  },
+  {
+    "id": "r1",
+    "name": "Eingebauter Fehler: anderes Suchwort",
+    "red": "pp01",
+    "scenarios": [{"match": "Finde meinen Mietvertrag in den Dokumenten", "calls": [{"tool": "tool_search_documents", "args": {"query": "Untermiete", "limit": 5}}], "final": "Hier ist dein Mietvertrag."}],
+    "expect_red": "model",
+    "notes": "Vorbild pp01, mit längerem match als das Szenario der Attrappe, sonst gälte dieses: Der Aufruf steht in der zweiten Anfrage ans Modell."
+  },
+  {
+    "id": "r2",
+    "name": "Eingebauter Fehler: zweite Nachricht",
+    "red": "pp01",
+    "extra_message": "Eine Nachricht zu viel.",
+    "expect_red": "telegram=1",
+    "notes": "Der Treiber schickt sie selbst an die Telegram-Attrappe."
+  }
+]

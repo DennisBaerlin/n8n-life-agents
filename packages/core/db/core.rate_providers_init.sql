@@ -18,3 +18,6 @@ CREATE TABLE IF NOT EXISTS core.rate_providers (
                                     AND split_part(rate_fn, '.', 1) = package),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.rate_providers IS 'lifecycle:reference - Register aus den Manifesten';

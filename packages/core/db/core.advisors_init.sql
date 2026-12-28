@@ -184,3 +184,6 @@ END $$;
 --   -> eine Dedup-Adresse aller Owner-Benachrichtigungs-Producer (knock/Folds/advisor). Der Engine-Latch
 --   laeuft ueber core.fn_should_notify/fn_notify_reconcile (s. R__fn_advisor_review_evaluate.sql).
 -- ============================================================
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.advisors IS 'lifecycle:reference - Register aus den Manifesten';

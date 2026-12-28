@@ -18,7 +18,7 @@ VALUES ('family', 'mor', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'ag
 ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
 INSERT INTO core.config (package, category, key, value) VALUES
   ('core', 'general', 'reminders_from', '0'), ('core', 'general', 'reminders_until', '24'), ('core', 'general', 'morning_quiet_minutes', '30'), ('core', 'general', 'morning_retry_minutes', '30'),
-  ('core', 'general', 'proactive_daily_max', '2'), ('core', 'general', 'proactive_age_days', '3')
+  ('core', 'general', 'proactive_daily_max', '2'), ('core', 'general', 'proactive_age_days', '3'), ('core', 'runtime', 'update_keep_days', '2')
 ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;
 INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed) VALUES ('open', 'core.fn_handle_open_cb', 'core', TRUE, TRUE)
 ON CONFLICT (prefix) DO UPDATE SET handler_fn = excluded.handler_fn, member_permeable = TRUE, app_allowed = TRUE;
@@ -136,6 +136,15 @@ BEGIN
   INSERT INTO agent.thinking_lease (execution_id, chat_id, opened_at, expires_at) VALUES ('zz', 111, now() - interval '40 minutes', now() + interval '5 minutes');
   IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 laufende Antwort]'; END IF;
   DELETE FROM agent.thinking_lease;
+  -- dasselbe im Eingang des Kerns: eine frische Zeile und eine alte, die noch wartet, halten auf; eine liegen gebliebene und eine alte erledigte nicht
+  PERFORM agent.fn_record_update('{"update":{"update_id":910003,"callback_query":{"id":"9","data":"open:a","from":{"id":111},"message":{"message_id":8,"chat":{"id":111,"type":"private"}}}}}');
+  UPDATE agent.tg_updates SET state = 'done', payload = NULL, lead_id = update_id, finished_at = now();
+  IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 Kern, Tipp]'; END IF;
+  UPDATE agent.tg_updates SET received_at = now() - interval '31 minutes', state = 'new', payload = '{}', finished_at = NULL;
+  IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 Kern, wartet noch]'; END IF;
+  UPDATE agent.tg_updates SET received_at = now() - interval '3 days';
+  IF NOT core.fn_chat_quiet(111) THEN RAISE EXCEPTION 'FAIL [7 Kern, liegen geblieben]'; END IF;
+  UPDATE agent.tg_updates SET state = 'done', payload = NULL, finished_at = now();
   INSERT INTO agent.hitl_pending (chat_id, execution_id, opened_at, expires_at) VALUES (111, 'zz', now() - interval '40 minutes', now() + interval '5 minutes');
   IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 offene Karte]'; END IF;
   DELETE FROM agent.hitl_pending;

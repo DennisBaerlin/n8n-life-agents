@@ -57,3 +57,6 @@ ALTER TABLE core.callback_handlers ADD COLUMN IF NOT EXISTS app_allowed boolean 
 -- Kein updated_at-Touch-Trigger (Muster core.context_validators/advisors): core.touch_updated_at lebt in
 -- core.package_registry_init.sql, das alphabetisch nach dieser Datei applied wird. Der Seed setzt updated_at
 -- im ON CONFLICT DO UPDATE explizit.
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.callback_handlers IS 'lifecycle:reference - Register aus den Manifesten';

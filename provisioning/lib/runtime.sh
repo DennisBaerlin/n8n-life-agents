@@ -30,6 +30,7 @@ LA_PG_CONTAINER="${LA_PG_CONTAINER:-${LA_PROJECT}-postgres}"
 LA_N8N_CONTAINER="${LA_N8N_CONTAINER:-${LA_PROJECT}-n8n}"
 LA_GW_CONTAINER="${LA_GW_CONTAINER:-${LA_PROJECT}-gateway}"
 LA_CARDS_CONTAINER="${LA_CARDS_CONTAINER:-${LA_PROJECT}-cards}"
+LA_KERN_CONTAINER="${LA_KERN_CONTAINER:-${LA_PROJECT}-kern}"
 LA_N8N_EXEC_USER="${LA_N8N_EXEC_USER:-node}"   # Nutzer des n8n-Images (uid 1000)
 # Zustandsfuehrende Volumes (compose.yml: alle `external`, `compose down` loescht sie nie; nur der Deinstaller nach
 # Rueckfrage). Eine Liste fuer rt_volumes_ensure und den Deinstaller.
@@ -37,7 +38,7 @@ LA_STATE_VOLUMES="pgdata n8n_home etc_n8n etc_la var_la rt_tree gw_state ts_stat
 # Abgeleitete Volumes (compose.yml: von Compose verwaltet, jeder Installer-Lauf schreibt sie neu, keine Nutzerdaten):
 # der Deinstaller entfernt sie immer. contract_lint 33 haelt die Liste gleich mit compose.yml.
 # shellcheck disable=SC2034  # gelesen von lib/stack_core.sh
-LA_DERIVED_VOLUMES="shared gw_code cards_code n8n_patches reach_conf caddy_data"
+LA_DERIVED_VOLUMES="shared gw_code cards_code kern_code n8n_patches reach_conf caddy_data"
 # Variablen, die compose.yml interpoliert: der Kern (lib/stack_core.sh) setzt sie, der Helfer des master-Wechsels
 # (lib/master_swap.sh) schreibt sie in seine Env-Datei. contract_lint 33 haelt die Liste gleich mit compose.yml.
 # shellcheck disable=SC2034  # gelesen von lib/master_swap.sh und lib/stack_core.sh
@@ -150,6 +151,7 @@ svc_service() {
     n8n|n8n.service)                                       printf 'n8n' ;;
     lifeagents-llm-gateway|lifeagents-llm-gateway.service) printf 'gateway' ;;
     lifeagents-cards)                                      printf 'cards' ;;
+    lifeagents-kern)                                       printf 'kern' ;;
     postgresql|postgresql.service)                         printf 'postgres' ;;
     *) return 1 ;;
   esac
@@ -157,7 +159,7 @@ svc_service() {
 _svc_container() {
   case "$(svc_service "$1")" in
     n8n) printf '%s' "$LA_N8N_CONTAINER" ;; gateway) printf '%s' "$LA_GW_CONTAINER" ;; cards) printf '%s' "$LA_CARDS_CONTAINER" ;;
-    postgres) printf '%s' "$LA_PG_CONTAINER" ;; *) return 1 ;;
+    kern) printf '%s' "$LA_KERN_CONTAINER" ;; postgres) printf '%s' "$LA_PG_CONTAINER" ;; *) return 1 ;;
   esac
 }
 # svc_is_active <unit> — 0 = Container-Status running.
@@ -182,6 +184,21 @@ _svc_compose_each() {
 }
 # svc_restart <unit> — `docker restart` (Env/Code liest der Container bei jedem Start frisch).
 svc_restart() { docker restart "$(_svc_container "$1")" >/dev/null; }
+
+# --- Dienst kern (provisioning/kern) -------------------------------------------------------------------------------------
+# Ordner und Schalter stehen hier statt in install_kern.sh, weil update und rollback jene Datei nicht einbinden (der Minuten-Lauf nur für kern_watch).
+LA_KERN_DIR="${LA_KERN_DIR:-/usr/local/lib/lifeagents-kern}"
+# kern_stop / kern_start — nie fatal. Ohne kern.env wartete der Container nur (compose.yml), darum startet kern_start ihn dann nicht.
+kern_stop()  { ! rt_container_running "$LA_KERN_CONTAINER" || svc_stop lifeagents-kern || true; }
+kern_start() { [ ! -s "$LA_KERN_DIR/kern.env" ] || svc_start lifeagents-kern 2>/dev/null || true; }
+# rt_service_env <dienst> <name> -> Wert aus der compose.yml dieses Stands (leer = leer oder nicht gesetzt); rc != 0 = Datei nicht lesbar oder
+#   Dienst unbekannt. Die aufgeloeste Fassung enthaelt das Superuser-Passwort: sie geht nur in jq. Braucht pipefail beim Aufrufer:
+#   jq 1.6 (Debian 12) meldet auf leere Eingabe trotz -e Erfolg.
+rt_service_env() {
+  _rt_compose config --format json 2>/dev/null \
+    | jq -er --arg s "$1" --arg n "$2" 'if .services[$s] then (.services[$s].environment[$n] // "") else error("unbekannt") end' 2>/dev/null
+}
+
 # svc_logs_hint <unit> [zeilen] -> der Diagnose-Befehl fuer Meldungen (Text, wird nicht ausgefuehrt; Standard 100 Zeilen).
 svc_logs_hint() { printf 'docker logs --tail %s %s' "${2:-100}" "$(_svc_container "$1" || printf '%s' "$1")"; }
 # svc_journal_since <unit> <seit> — Log-Zeilen eines Dienstes seit <seit> (Form '-24h'; doctor: Gateway-Fallback-Zaehler):
@@ -665,6 +682,7 @@ rt_stack_refresh() {
   before="$(rt_container_id "${LA_PROJECT}-edge")"
   rt_container_running "${LA_PROJECT}-tailscale" && ts=1
   for s in wan lan; do rt_container_running "${LA_PROJECT}-$s" && svcs+=("$s"); done
+  rt_container_running "$LA_KERN_CONTAINER" && svcs+=(kern)   # `up -d` startete sonst einen bewusst angehaltenen
   _rt_compose up -d --no-deps "${svcs[@]}" >&2 || rc=1
   if [ "$ts" -eq 1 ]; then
     after="$(rt_container_id "${LA_PROJECT}-edge")"

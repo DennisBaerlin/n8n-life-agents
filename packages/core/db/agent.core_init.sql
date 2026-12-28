@@ -543,3 +543,6 @@ CREATE POLICY core_contexts_all ON agent.core_contexts USING (TRUE) WITH CHECK (
 DROP POLICY IF EXISTS core_contexts_ro_private ON agent.core_contexts;
 CREATE POLICY core_contexts_ro_private ON agent.core_contexts AS RESTRICTIVE FOR SELECT
     USING (current_user NOT IN ('core_ro', 'core_ro_eval') OR strpos(name, '__') = 0 OR NOT agent.fn_is_per_user_row(name));
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE agent.core_contexts IS 'lifecycle:own-rule - Anweisungen, Gerüste und der Haushalt mit dem Owner kommen aus der Installation';

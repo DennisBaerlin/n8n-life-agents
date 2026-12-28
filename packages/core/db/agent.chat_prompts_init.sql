@@ -80,3 +80,6 @@ CREATE TABLE IF NOT EXISTS agent.chat_prompts (
 CREATE UNIQUE INDEX IF NOT EXISTS chat_prompts_one_open_per_chat ON agent.chat_prompts (chat_id) WHERE status = 'open';
 CREATE INDEX IF NOT EXISTS chat_prompts_chat_status_idx ON agent.chat_prompts (chat_id, status);
 CREATE INDEX IF NOT EXISTS chat_prompts_plan_idx ON agent.chat_prompts (plan_id) WHERE plan_id IS NOT NULL;
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.prompt_kinds IS 'lifecycle:reference - Register aus den Manifesten';

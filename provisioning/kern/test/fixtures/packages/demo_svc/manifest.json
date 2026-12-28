@@ -1,0 +1,18 @@
+{
+  "_comment": "Muster-Paket der Kern-Tests: bietet anderen Paketen einen Dienst an, den nur Erwachsene nutzen dürfen.",
+  "name": "demo_svc",
+  "version": "0.0.1",
+  "provides": {
+    "agents": [],
+    "tools": ["lookup"],
+    "services": {
+      "lookup": {
+        "workflow": "agent.demo_svc.tool_lookup",
+        "permission": "adults_only",
+        "description": "Looks up a word in the demo archive.",
+        "inputs": { "query": { "type": "string", "required": true, "description": "The word to look up" } }
+      }
+    }
+  },
+  "consumes": { "services": [] }
+}

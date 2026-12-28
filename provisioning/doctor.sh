@@ -27,6 +27,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # shellcheck source=lib/upgrade_guard.sh
 . "$SCRIPT_DIR/lib/upgrade_guard.sh"   # upgrade_open_text (read-only): Hinweis zu einem offenen Update
+# shellcheck source=lib/install_kern.sh
+. "$SCRIPT_DIR/lib/install_kern.sh"   # kern_doctor (read-only)
 
 N8N_ENV_FILE="${N8N_ENV_FILE:-/etc/n8n/n8n.env}"
 N8N_PORT="$(read_env_value "$N8N_ENV_FILE" N8N_PORT || true)"
@@ -295,7 +297,7 @@ _doctor_compose_pod() {
   if [ -z "$anchor" ]; then
     _red "anchor-Container läuft nicht — der ganze Verbund ist ohne Netz (Start-App: Neu starten)"
   else
-    for c in postgres n8n gateway cards master; do
+    for c in postgres n8n gateway cards kern master; do
       rt_container_running "${LA_PROJECT}-${c}" || continue   # laeuft nicht: melden die Dienst-Pruefungen
       ns="$(rt_netns "${LA_PROJECT}-${c}" || true)"
       [ "$ns" = "$anchor" ] || bad="${bad:+${bad}, }${c}"
@@ -303,7 +305,7 @@ _doctor_compose_pod() {
     if [ -n "$bad" ]; then
       _red "Netz-Namensraum getrennt (${bad}) — der anchor wurde einzeln neu gestartet. Abhilfe: in der Start-App Neu starten (docker compose -p ${LA_PROJECT} restart anchor — startet die Pod-Container danach mit)"
     else
-      _pass "Pod teilt einen Netz-Namensraum (anchor, postgres, n8n, gateway, cards, master)"
+      _pass "Pod teilt einen Netz-Namensraum (anchor, postgres, n8n, gateway, cards, kern, master)"
     fi
   fi
   # Rand: tailscale haengt per network_mode am Namensraum von edge — wird edge neu angelegt (z. B. anderer Port), bleibt
@@ -327,13 +329,13 @@ _doctor_compose_pod() {
   if rt_probe_internal "$N8N_PORT"; then _pass "Rand erreicht n8n (gemessen aus dem internen Netz, n8n bindet $1 im Verbund)"
   else _red "Rand erreicht n8n nicht — Telegram und Mini-App kommen nicht an (gemessen aus dem internen Netz)"; fi
   local open=0
-  for p in 5432 8090 8085; do
+  for p in 5432 8090 8085 8095; do
     if rt_probe_internal "$p"; then
-      open=1; n="PostgreSQL"; [ "$p" = 8090 ] && n="LLM-Gateway"; [ "$p" = 8085 ] && n="Bild-Maler"
+      open=1; n="PostgreSQL"; [ "$p" = 8090 ] && n="LLM-Gateway"; [ "$p" = 8085 ] && n="Bild-Maler"; [ "$p" = 8095 ] && n="Dienst kern"
       _red "${n} (Port ${p}) ist aus dem internen Netz erreichbar — muss nur im Verbund lauschen (127.0.0.1)"
     fi
   done
-  [ "$open" -eq 1 ] || _pass "PostgreSQL, LLM-Gateway und Bild-Maler von außen nicht erreichbar (gemessen)"
+  [ "$open" -eq 1 ] || _pass "PostgreSQL, LLM-Gateway, Bild-Maler und Dienst kern von außen nicht erreichbar (gemessen)"
   # FritzBox-Weg: Antwort über die Adresse des Rechners; bei Ausbleiben startet reach_lan_doctor wan einmal neu.
   local lvl txt
   while IFS=$'\t' read -r lvl txt; do
@@ -481,6 +483,12 @@ main() {
   if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8085/health" 2>/dev/null; then   # Port fest (install_card_renderer.sh)
     _pass "Bild-Maler Health OK (Listen kommen als Bild)"
   else _warn "Bild-Maler antwortet nicht — Listen kommen im Chat als Text. Diagnose: $(svc_logs_hint lifeagents-cards 50)"; fi
+
+  # --- Dienst kern (lib/install_kern.sh) ---
+  local _lvl _txt
+  while IFS=$'\t' read -r _lvl _txt; do
+    case "$_lvl" in pass) _pass "$_txt" ;; warn) _warn "$_txt" ;; red) _red "$_txt" ;; esac
+  done <<<"$(kern_doctor)"
 
   # --- Netzwerk: Pod + Netz-Grenze ---
   # Ein Netz-Namensraum fuer den ganzen Pod, und die Grenze von aussen gemessen — ein Kurzlauf-Container im internen

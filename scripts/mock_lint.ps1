@@ -9,7 +9,8 @@
 #   C1 (Coverage): jeder Nicht-NULL-Case (expected_route/expected_tool gesetzt) hat ein Szenario, das
 #      der Mock fuer seinen Task waehlen wuerde (laengster `match`-Substring, wie pickScenario in
 #      server.js) und dessen calls den erwarteten Call enthalten. NULL-Cases (expected=null) sind
-#      ausgenommen: sie brauchen kein Szenario (kein Match -> finaler Text -> kein Tool -> PASS).
+#      ausgenommen: sie brauchen kein Szenario (kein Match -> finaler Text -> kein Tool -> PASS). Traegt ein Fall eigene
+#      Szenarien (Feld scenarios, infra_test.ps1 -Twin), waehlt der Mock aus ihnen und den Dateien zusammen.
 #   C2 (kein Orphan): jeder Szenario-`match` ist Substring mindestens eines echten Case-Tasks oder einer gesendeten Fall-Nachricht
 #      (text, before[].text, steps[].caption, turns[].text/caption, Datei-Runde turns[].doc als "[attachment file_id=<doc>"), oder
 #      das Szenario nennt per `driver` das Test-Skript, das den Task selbst schickt (das Skript muss den match woertlich enthalten).
@@ -121,7 +122,7 @@ foreach ($cf in (Get-AgentCaseFile $RepoRoot)) {
         $sentTexts += @(Get-CaseSentTexts $c)
         if (-not $c.task -or $c.PSObject.Properties['kind']) { continue }
         if (-not ((Test-CaseHasKey $c 'expected_tool') -or (Test-CaseHasKey $c 'expected_route'))) { continue }
-        $fileCases += @{ Id = [string]$c.id; Task = [string]$c.task; Expected = (Get-CaseExpected $c); File = $cf.Rel }
+        $fileCases += @{ Id = [string]$c.id; Task = [string]$c.task; Expected = (Get-CaseExpected $c); File = $cf.Rel; Own = @($c.scenarios | Where-Object { $_ }) }
     }
     if (@($fileCases | Where-Object { $_.Expected }).Count -eq 0) { continue }   # reine NULL-Suite / keine Mock-Cases
     $cases += $fileCases; $mockFiles += $cf.Rel
@@ -131,7 +132,7 @@ if ($Verbose) { Write-Host "Mock-Case-Dateien: $($mockFiles -join ', ')" -Foregr
 
 # Menge aller erwarteten Calls (fuer C3 = Tool-Namens-Drift).
 $allExpected = @{}
-foreach ($c in $cases) { if ($c.Expected) { $allExpected[$c.Expected] = $true } }
+foreach ($c in $cases) { if ($c.Expected -and -not $c.Own.Count) { $allExpected[$c.Expected] = $true } }
 
 # --- Szenarien einlesen ---
 $scenarioFiles = @(Get-MockScenarioFile $RepoRoot)
@@ -139,11 +140,11 @@ $scenarios = @($scenarioFiles | ForEach-Object { $_.Scenarios })
 
 # Das Szenario, das der Mock fuer einen Task waehlt: laengster `match`-Substring gewinnt (pickScenario
 # in server.js, strikt > -> erster bei Gleichstand). $null wenn keines matcht.
-function Select-Scenario([string]$Task) {
+function Select-Scenario([string]$Task, [object[]]$Own) {
     $t = $Task.ToLower()
     $best = $null
-    foreach ($s in $scenarios) {
-        if (-not $s.PSObject.Properties['match']) { continue }
+    foreach ($s in @($Own) + $scenarios) {
+        if (-not $s -or -not $s.PSObject.Properties['match']) { continue }
         $m = [string]$s.match
         if ($m -ne '' -and $t.Contains($m.ToLower())) {
             if (-not $best -or $m.Length -gt ([string]$best.match).Length) { $best = $s }
@@ -187,7 +188,7 @@ foreach ($suite in (Get-AgentCaseFile $RepoRoot | Group-Object { $_.Rel -replace
 # Live-Lauf dann finalen Text statt des Tools liefert.
 foreach ($c in $cases) {
     if (-not $c.Expected) { continue }   # NULL-Case ausgenommen
-    $s = Select-Scenario $c.Task
+    $s = Select-Scenario $c.Task $c.Own
     if (-not $s) {
         Write-Host "  [FAIL] C1 $($c.Id) ($($c.File)): kein Szenario matcht den Task (erwartet Call '$($c.Expected)')." -ForegroundColor Red
         $failed++; continue

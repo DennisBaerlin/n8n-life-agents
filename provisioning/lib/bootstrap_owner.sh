@@ -436,6 +436,17 @@ _ensure_ingress_id_key() {
   ok "Eingangs-Schlüssel erzeugt (core.env) — die Telegram-Eingangsadresse ist je Installation geheim."
 }
 
+# Geheimnis des Dienstes kern (Kopf x-kern-secret): einmal erzeugen, nie rotieren. Der Export gilt auch fuer ein vorhandenes:
+# inject_credentials liest nur die Umgebung und legte sonst den Platzhalter an.
+_ensure_kern_secret() {
+  if [ -z "$(read_env_value "$N8N_OWNER_ENV_FILE" KERN_SECRET || true)" ]; then
+    env_upsert "$N8N_OWNER_ENV_FILE" KERN_SECRET "$(rand_hex 32)"
+    chmod 0640 "$N8N_OWNER_ENV_FILE" 2>/dev/null || true; chown "root:${N8N_USER}" "$N8N_OWNER_ENV_FILE" 2>/dev/null || true
+    ok "Geheimnis des Dienstes kern erzeugt (core.env)."
+  fi
+  KERN_SECRET="$(read_env_value "$N8N_OWNER_ENV_FILE" KERN_SECRET || true)"; export KERN_SECRET
+}
+
 bootstrap_owner() {
   [ -n "${N8N_DB_NAME:-}" ] || die "N8N_DB_NAME nicht gesetzt."
   [ -n "${N8N_URL:-}" ]     || die "N8N_URL nicht gesetzt."
@@ -449,6 +460,7 @@ bootstrap_owner() {
   _mint_api_key || true
   _persist_owner_env       # N8N_API_KEY nach core.env (die RO-Passwoerter schreibt provision_role_password)
   _ensure_ingress_id_key   # geheime Telegram-Eingangs-ids je Instanz (deploy_workflows)
+  _ensure_kern_secret
   _wire_telegram
   _seed_owner_skeleton
   # Der Pairing-Code kommt erst im gefuehrten Ende (owner_connect_guided), sobald der Bot erreichbar ist.

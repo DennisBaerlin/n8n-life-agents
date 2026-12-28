@@ -39,3 +39,7 @@ CREATE TABLE IF NOT EXISTS core.app_screens (
     icon       text NOT NULL DEFAULT '' CHECK (length(icon) <= 16),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Werkszustand (docs/package-contract.md §6)
+COMMENT ON TABLE core.app_screens IS 'lifecycle:reference - Register aus den Manifesten';
+COMMENT ON TABLE core.app_secret IS 'lifecycle:reference - Schlüssel der Installation';

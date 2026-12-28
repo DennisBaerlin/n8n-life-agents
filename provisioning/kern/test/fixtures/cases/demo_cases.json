@@ -1,0 +1,18 @@
+[
+  { "id": "demo01", "name": "Schreib-Werkzeug mit Werten auf der Karte", "task": "Merk dir die Stelle als Gärtnerin im Blumenhof Muster.", "chat_id": "test_demo01",
+    "expected_tool": "tool_note_info", "expected_tool_args": { "title": "gärtnerin", "score": "3" }, "expected_card_contains": ["Blumenhof Muster"] },
+  { "id": "demo02", "name": "Datums-Platzhalter in Nachricht und Erwartung", "task": "Merk dir die Stelle bis {{date:+30d}}.", "chat_id": "test_demo02",
+    "expected_tool": "tool_note_info", "expected_tool_args": { "title": "Frist {{date:+30d}}" } },
+  { "id": "demo03", "name": "Kein Werkzeug", "task": "Guten Morgen!", "chat_id": "test_demo03", "expected_tool": null },
+  { "id": "demo04", "name": "Geduldetes Werkzeug", "task": "Welche Notizen habe ich?", "chat_id": "test_demo04", "expected_tool": null, "tolerated_tools": ["tool_list_notes"] },
+  { "id": "demo05", "name": "Vorbereitung, Bedingung und Aufräumen", "task": "Welche Notizen habe ich?", "chat_id": "test_demo05", "expected_tool": "tool_list_notes",
+    "setup_sql": "SELECT pg_temp.ok('Notiz', career.fn_record_job_match(jsonb_build_object('source','forwarded','title','__E2E__ Demo Notiz')));",
+    "precondition_sql": "EXISTS (SELECT 1 FROM career.job_matches WHERE title = '__E2E__ Demo Notiz')",
+    "teardown_sql": "DELETE FROM career.job_matches WHERE title = '__E2E__ Demo Notiz';" },
+  { "id": "demo06", "name": "Szenario aus der früheren Unterhaltung", "task": "Ja, bitte.", "chat_id": "test_demo06", "expected_tool": "tool_list_notes",
+    "chat_history": { "table": "demo_agent_chat_memory", "messages": [{ "type": "human", "content": "Wir reden über alte Notizen." }, { "type": "ai", "content": "Soll ich nachsehen?" }] } },
+  { "id": "demo07", "name": "Mitglied mit eigener Kennung bekommt die Karte selbst", "task": "Und jetzt die privaten.", "chat_id": "880055200",
+    "expected_tool": "tool_note_self", "expected_tool_args": { "title": "Privat" }, "expected_card_contains": ["Privat"] },
+  { "id": "demo08", "name": "Ohne Nachricht", "turns": ["Hallo"], "expected_tool": null },
+  { "id": "demo09", "name": "Quarantäne: rot, zählt nicht", "task": "Guten Morgen!", "expected_tool": "tool_note_info", "quarantined": true }
+]

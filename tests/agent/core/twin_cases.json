@@ -1,0 +1,258 @@
+[
+  {
+    "_comment": "Einstellungen des Zwillings-Laufs, kein Fall (Felder: scripts/infra_test.ps1, Kopf).",
+    "agents": {
+      "guide_cases": "guide",
+      "monitor_cases": "monitor",
+      "monitor_e2e_cases": "monitor",
+      "services_e2e_cases": "guide"
+    },
+    "calibrate": [
+      "gt01",
+      "me01"
+    ]
+  },
+  {
+    "id": "gt01",
+    "name": "Neue Person im Haushalt, Ja auf der Karte",
+    "agent": "guide",
+    "task": "Meine Tante Ingrid Kern, geboren am 03.02.1958, wohnt jetzt bei uns, Rolle Partner. Bitte trag sie ein.",
+    "expected_tool": "tool_set_household_facts",
+    "outcome": "approved",
+    "scenarios": [
+      {
+        "match": "wohnt jetzt bei uns, Rolle Partner. Bitte trag sie ein",
+        "calls": [
+          {
+            "tool": "tool_set_household_facts",
+            "args": {
+              "persons": "[{\"first_name\": \"Ingrid\", \"last_name\": \"Kern\", \"birth_date\": \"1958-02-03\", \"role\": \"partner\"}]"
+            }
+          }
+        ],
+        "final": "Ingrid ist eingetragen."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') p WHERE c.name = 'family' AND p->>'first_name' = 'Ingrid';",
+    "expect": 1,
+    "notes": "Echter Chat des Owners, weil die Frage nach der Sprache der neuen Person folgt."
+  },
+  {
+    "id": "gt03",
+    "name": "Einladung, Karte läuft ab",
+    "agent": "guide",
+    "task": "Erstell bitte eine Einladung für Lisa, sie soll den Bot benutzen.",
+    "expected_tool": "tool_invite_household_member",
+    "outcome": "expired",
+    "scenarios": [
+      {
+        "match": "Erstell bitte eine Einladung für Lisa",
+        "calls": [
+          {
+            "tool": "tool_invite_household_member",
+            "args": {
+              "person_name": "Lisa"
+            }
+          }
+        ],
+        "final": "Die Karte ist abgelaufen, es gibt keine Einladung."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.pairing_state WHERE person_id = 'lisa' AND consumed_at IS NULL;",
+    "expect": 0,
+    "notes": "Eine abgelaufene Karte erstellt keinen Code. Das Ja prüft se03."
+  },
+  {
+    "id": "gt04",
+    "name": "Erinnerung anlegen, Mitglied bestätigt selbst, Owner bekommt die Info-Karte",
+    "agent": "monitor",
+    "task": "Erinnere mich bitte jeden Monat an die __E2E__ Blumen auf dem Balkon.",
+    "chat_id": "880055200",
+    "expected_tool": "tool_create_monitor_trigger",
+    "outcome": "approved",
+    "scenarios": [
+      {
+        "match": "an die __E2E__ Blumen auf dem Balkon",
+        "calls": [
+          {
+            "tool": "tool_create_monitor_trigger",
+            "args": {
+              "domain": "general",
+              "label": "__E2E__ Blumen",
+              "trigger_type": "recurring_info",
+              "acquisition_method": "none",
+              "check_interval": "1 month",
+              "first_check": "next 5th",
+              "action_note": "Blumen düngen"
+            }
+          }
+        ],
+        "final": "Die Erinnerung ist angelegt."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Blumen';",
+    "expect": 1,
+    "notes": "Stufe owner_info."
+  },
+  {
+    "id": "gt05",
+    "name": "Ein Kind kommt nicht zu den Erinnerungen",
+    "agent": "monitor",
+    "task": "Erinnere mich bitte morgen an die Schule.",
+    "chat_id": "880055201",
+    "gate": "dispatcher",
+    "notes": "audience adults: Der Vermittler antwortet selbst."
+  },
+  {
+    "id": "gt06",
+    "name": "Erinnerung ändern, Nein auf der Karte",
+    "agent": "monitor",
+    "task": "Die Erinnerung __E2E__ Filter soll jetzt alle 14 Tage kommen.",
+    "chat_id": "test_e2e_gt06",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('__e2e_monitor__', '__E2E__ Filter', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Filter') = 1",
+    "expected_tool": "tool_set_monitor_trigger",
+    "outcome": "declined",
+    "scenarios": [
+      {
+        "match": "Die Erinnerung __E2E__ Filter soll jetzt",
+        "calls": [
+          {
+            "tool": "tool_set_monitor_trigger",
+            "args": {
+              "label": "__E2E__ Filter",
+              "check_interval": "14 days"
+            }
+          }
+        ],
+        "final": "Es bleibt, wie es war."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Filter' AND check_interval = interval '7 days';",
+    "expect": 1,
+    "notes": "Nein ändert nichts."
+  },
+  {
+    "id": "gt07",
+    "name": "Erinnerung löschen, Karte läuft ab",
+    "agent": "monitor",
+    "task": "Lösch bitte die Erinnerung __E2E__ Pumpe ganz.",
+    "chat_id": "test_e2e_gt07",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('__e2e_monitor__', '__E2E__ Pumpe', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Pumpe') = 1",
+    "expected_tool": "tool_delete_monitor_trigger",
+    "outcome": "expired",
+    "scenarios": [
+      {
+        "match": "die Erinnerung __E2E__ Pumpe ganz",
+        "calls": [
+          {
+            "tool": "tool_delete_monitor_trigger",
+            "args": {
+              "label": "__E2E__ Pumpe"
+            }
+          }
+        ],
+        "final": "Die Karte ist abgelaufen, die Erinnerung bleibt."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Pumpe';",
+    "expect": 1,
+    "notes": "Eine abgelaufene Karte löscht nichts."
+  },
+  {
+    "id": "gt08",
+    "name": "Mitglied schaltet eine Erinnerung ab, der Owner gibt frei",
+    "agent": "monitor",
+    "task": "Schalte bitte die Erinnerung __E2E__ Dachrinne ab.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Dachrinne', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Dachrinne') = 1",
+    "expected_tool": "tool_set_monitor_trigger",
+    "outcome": "approved",
+    "scenarios": [
+      {
+        "match": "Schalte bitte die Erinnerung __E2E__ Dachrinne ab",
+        "calls": [
+          {
+            "tool": "tool_set_monitor_trigger",
+            "args": {
+              "domain": "general",
+              "label": "__E2E__ Dachrinne",
+              "status": "disabled"
+            }
+          }
+        ],
+        "final": "Die Erinnerung ist aus."
+      }
+    ],
+    "verify_sql": "SELECT status FROM agent.monitor_triggers WHERE label = '__E2E__ Dachrinne';",
+    "expect": "disabled",
+    "notes": "Stufe owner_approval: zwei Karten."
+  },
+  {
+    "id": "r1",
+    "name": "Eingebauter Fehler: andere Schwelle",
+    "red": "me01",
+    "scenarios": [
+      {
+        "match": "Label '__E2E__ EUR-CLP ueber 1600'",
+        "calls": [
+          {
+            "tool": "tool_create_monitor_trigger",
+            "args": {
+              "domain": "general",
+              "label": "__E2E__ EUR-CLP ueber 1600",
+              "trigger_type": "threshold",
+              "acquisition_method": "fx_rate",
+              "acquisition_params": "{\"base\":\"EUR\",\"quote\":\"CLP\"}",
+              "comparator": "gte",
+              "threshold_value": "1700",
+              "check_interval": "1 day",
+              "action_note": "E2E-Test"
+            }
+          }
+        ],
+        "final": "Erledigt."
+      }
+    ],
+    "expect_red": "telegram,tables/agent.monitor_triggers",
+    "notes": "Vorbild me01. Wird der Vergleich grün, sieht er Karte oder Zeile nicht."
+  },
+  {
+    "id": "r2",
+    "name": "Eingebauter Fehler: fehlender Parameter",
+    "red": "me01",
+    "scenarios": [
+      {
+        "match": "Label '__E2E__ EUR-CLP ueber 1600'",
+        "calls": [
+          {
+            "tool": "tool_create_monitor_trigger",
+            "args": {
+              "label": "__E2E__ EUR-CLP ueber 1600",
+              "trigger_type": "threshold",
+              "acquisition_method": "fx_rate",
+              "acquisition_params": "{\"base\":\"EUR\",\"quote\":\"CLP\"}",
+              "comparator": "gte",
+              "threshold_value": "1600",
+              "check_interval": "1 day",
+              "action_note": "E2E-Test"
+            }
+          }
+        ],
+        "final": "Erledigt."
+      }
+    ],
+    "expect_red": "model",
+    "notes": "Vorbild me01: Der Aufruf steht in der zweiten Anfrage ans Modell."
+  },
+  {
+    "id": "r3",
+    "name": "Eingebauter Fehler: zweite Nachricht",
+    "red": "me01",
+    "extra_message": "Eine Nachricht zu viel.",
+    "expect_red": "telegram=1",
+    "notes": "Der Treiber schickt sie selbst an die Telegram-Attrappe."
+  }
+]

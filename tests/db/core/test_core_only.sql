@@ -63,7 +63,7 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->'packages' <> '{}'::jsonb THEN
     RAISE EXCEPTION 'FAIL core-only [Onboarding-Reset]: %', r; END IF;
   r := core.fn_reset_user_data('RESET');
-  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'truncated_tables')::int <> 0 OR r->'packages' <> '[]'::jsonb THEN
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->'packages' <> '[]'::jsonb THEN
     RAISE EXCEPTION 'FAIL core-only [Werkszustand-Reset]: %', r; END IF;
   RAISE NOTICE 'PASS core-only [Onboarding-Reset + Werkszustand-Reset]';
 END $$;

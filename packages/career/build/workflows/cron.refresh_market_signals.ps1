@@ -69,7 +69,9 @@ for (const pr of pairs) {
       url: 'https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs?' + params.join('&'),
       headers: { 'X-API-Key': 'jobboerse-jobsuche' }, json: true, timeout: 15000 });
     const cnt = (jres && jres.maxErgebnisse != null) ? Number(jres.maxErgebnisse) : NaN;
-    if (Number.isFinite(cnt) && cnt >= 0) {
+    // Unbekannter Ort (etwa "Remote"): die Bundesagentur antwortet mit 0 Treffern, das ist keine Zahl.
+    const known = ((jres && jres.woOutput) || {}).suchmodus !== 'UNGUELTIG';
+    if (known && Number.isFinite(cnt) && cnt >= 0) {
       signals.push({ kind: 'postings', primary: role, secondary: loc, postings_count: Math.round(cnt),
                      raw: { maxErgebnisse: Math.round(cnt) } });
     }

@@ -210,6 +210,20 @@ Jeder Einstieg (Start-App, `setup.sh`, CI, Test-Substrat) startet, prüft und en
 - **Pod-Dienste laufen, erreichen sich aber nicht:** Der `anchor` wurde einzeln mit `docker restart` neu gestartet, die übrigen Container hängen am alten Namensraum. Abhilfe: `docker compose -p <projekt> restart anchor`, das zieht sie nach.
 - **FritzBox-Weg, Messung über die Adresse des Rechners** (`reach_lan_doctor`): Nach einem Docker-Neustart kann 127.0.0.1 antworten, während Heimnetz und Internet nicht durchkommen. Auf Docker Desktop kennt der Container die Adresse im Heimnetz nur aus den Hinweisen der Start-App; ohne sie misst er die Port-Weiterleitung von Docker statt der Netzkarte.
 
+### Dienst kern
+
+Agenten, Karten und Zeitpläne ohne n8n (`provisioning/kern/README.md`). Nicht zu verwechseln mit dem Kern des Einrichtens oben. Einspielen und Prüfen: `lib/install_kern.sh`; Anhalten und Starten: `kern_stop`/`kern_start` in `lib/runtime.sh`, weil `rollback` jene Datei nicht einbindet und `update` nur für den Wächter im Minuten-Lauf.
+
+- **Zwei Listen gegen doppelte Zeitpläne:** `KERN_CRONS` in `compose.yml` sagt, was eine Version erlaubt, und geht mit dem Rückweg zurück. `KERN_CRONS_READY` in `kern.env` sagt, was auf diesem Gerät frei ist. Es läuft nur die Schnittmenge; ob Liste, Grabsteine und Abläufe zusammenpassen, prüft `provisioning/kern/test/crons_shipped.test.ts`.
+- **Ohne `kern.env` wartet der Container**, statt zu enden: Sonst liefe er vor dem Koppeln in einer Neustart-Schleife, und `stack start` meldete einen Fehler für den ganzen Verbund.
+- **Ein Ausfall hält kein Update auf.** Solange kein Paket im Dienst läuft, warnt der Installer nur; danach endet der Lauf unvollständig (`partial`), im Bericht genannt mit `core.update.part.kern`.
+- **Ganz weg meldet der master** (`kern_watch`, Schritt im Minuten-Lauf): Fehlt zehnmal in Folge die Antwort auf `/health`, bekommt der Owner eine Nachricht (`core.heartbeat.alert.kern.compose`), je Ausfall eine; erst eine gesunde Antwort macht wieder scharf. Der Stand steht als `KERN_DOWN` in `update-tick.state`. Außerhalb des Erinnerungs-Fensters zählt er weiter und sendet später; bei belegter Update-Sperre beginnt er neu; braucht kein Paket den Dienst oder fehlt `kern.env`, bleibt er still. Nicht erkannt: ein Dienst, der abstürzt und dazwischen kurz antwortet.
+- **Versionswechsel und Rückweg:** n8n hält zuerst an, dann der Dienst, damit keine Nachricht mehr an ihn geht. Beim Rückweg steht er vor dem Tausch der Datenbank, denn beendete Sitzungen baute er sofort neu auf. Direkt danach geht `kern.env` weg, noch vor jedem Vermerk: Mit ihr liefen seine Zeitpläne auf den zurückgeholten Daten neben denen von n8n. Startete ihn nach einem Abbruch schon jemand mit ihr, hält ihn der nächste Minuten-Lauf an. Die alte Version schreibt sie beim Einspielen neu, falls sie den Dienst kennt.
+- **Owner getrennt:** Nennt `kern.env` ein anderes Telegram-Konto als die Datenbank, hält der Dienst an und die Datei geht, auch wenn die Update-Sperre belegt ist oder der Abgleich sonst ausfällt. Lässt er sich nicht anhalten (`compose.yml` nicht lesbar), startet er ohne die Datei neu und wartet nur noch. Geht auch das nicht, bleibt sie liegen, damit `doctor` und der nächste Lauf es sehen.
+- **`KERN_SECRET`** (`core.env`) weist n8n beim Dienst aus und wird wie `INGRESS_ID_KEY` einmal erzeugt.
+- **npm-Pakete** stecken im master-Abbild (`/opt/lifeagents/kern_modules`), gebaut nach Sperrdatei und ohne Installations-Skripte. Auf dem Gerät wird nie etwas nachgeladen.
+- **Nachsehen:** `lifeagents runs` (letzte Läufe, `-n 200` mehr davon, `--errors` nur gescheiterte), `docker logs lifeagents-kern`.
+
 ### Auslieferung des master-Images
 
 - **Ablauf je Release** (Job `freigabe` in `version.yml`, ein Klick des Owners): Image für amd64 und arm64 bauen → hochladen (GitHub Container Registry, anonym ladbar) → Pin-Commit in `compose.yml` → Tag → `release.yml` → Job `sign`.

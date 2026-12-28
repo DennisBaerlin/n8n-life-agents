@@ -13,7 +13,8 @@
 #      -> re-committetes db/ o.ae. failt hart.
 #   L2 Paket-Contract: je packages/<pkg>/ sind manifest.json + CLAUDE.md + build/ + workflows/ Pflicht
 #      (command_lint/config_test ueberspringen manifest-lose Pakete sonst still);
-#      Subdirs subset {db,build,contexts,seed,workflows,onboarding,locales}; direkt unter dem Paket nur
+#      Subdirs subset {db,build,contexts,seed,workflows,onboarding,locales,kern} (kern = Agenten, Werkzeuge und Zeitplaene fuer den
+#      Dienst provisioning/kern; Paket-Code wie build/); direkt unter dem Paket nur
 #      manifest.json/CLAUDE.md; direkt unter packages/ nur CLAUDE.md.
 #   L3 Tests-Contract: alles unter tests/ matcht tests/(db|agent)/(<pkg>|cross)/... | util/ | fixtures/ | wizard/ | backup/ | install/ |
 #      mock_*/ | CLAUDE.md. Die <pkg>-Alternation kommt zur Laufzeit aus L2 (keine Namensliste).
@@ -77,7 +78,7 @@ function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails
 $L1Dirs  = @('.claude', '.github', 'config', 'docs', 'packages', 'provisioning', 'scripts', 'tests')
 $L1Files = @('.editorconfig', '.env.example', '.gitattributes', '.gitignore', '.pre-commit-config.yaml', '.worktreeinclude',
              'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'LICENSE', 'README.md', 'SECURITY.md', 'setup.cmd')
-$L2Subdirs     = @('db', 'build', 'contexts', 'seed', 'workflows', 'onboarding', 'locales')
+$L2Subdirs     = @('db', 'build', 'contexts', 'seed', 'workflows', 'onboarding', 'locales', 'kern')
 $L2Required    = @('manifest.json', 'CLAUDE.md', 'build', 'workflows')   # je Paket Pflicht
 $L2DirectFiles = @('manifest.json', 'CLAUDE.md')                         # einzige direkt-im-Paket erlaubten Dateien
 $L6Generated   = @('VERSION')   # Release-Zeit-Artefakt, nicht getrackt (provision.sh install_cli-Mirror)
@@ -176,6 +177,8 @@ if (-not (Test-L2Path 'packages/core/manifest.json'))     { $st++ }
 if (-not (Test-L2Path 'packages/core/build/x.ps1'))       { $st++ }
 if (-not (Test-L2Path 'packages/core/db/migrations/x.sql')) { $st++ }
 if (Test-L2Path 'packages/core/stray.txt')                { $st++ }   # direkte Fremd-Datei
+if (-not (Test-L2Path 'packages/core/kern/tools/x.ts')) { $st++ }
+if (Test-L2Path 'packages/core/kernel/x.ts')               { $st++ }   # nur genau kern/, kein Ordner mit gleichem Anfang
 if (Test-L2Path 'packages/core/badsub/x.ps1')             { $st++ }   # Fremd-Subdir
 if (Test-L2Path 'packages/evil.md')                       { $st++ }   # Fremd-Datei direkt unter packages/
 # L3

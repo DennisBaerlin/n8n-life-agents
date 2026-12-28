@@ -1,8 +1,8 @@
 -- ============================================================
 -- finance.fn_handle_docs_text_cb(p) (CALLBACK HANDLER) — Registry-Handler des Callback-Prefix 'docs' (owner-only)
 --   Knopf „Als Text zeigen“ bzw. „Alles als Text-Liste“ unter den Bildern Monats-Check (docs:text:statements) und
---   Renten-Check (docs:text:pensions), gesetzt vom jeweiligen Cron. Holt den Wortlaut frisch aus
---   finance.fn_docs_due_message (eine Adresse fuer Cron und Knopf; Stand zum Zeitpunkt des Tipps) in der Sprache des
+--   Renten-Check (docs:text:pensions), gesetzt von finance.fn_docs_due_picture. Holt den Wortlaut frisch aus
+--   finance.fn_docs_due_message (eine Adresse fuer Morgen-Nachricht und Knopf; Stand zum Zeitpunkt des Tipps) in der Sprache des
 --   Tippenden und gibt ihn als result.reply {text, buttons} -> der Orchestrator sendet ihn als neue Nachricht, ohne Modell.
 --   Die Text-Fassung traegt den Abschalt-Knopf der Erinnerung (cron_off:<key>).
 --   p: { data:'docs:text:statements|pensions' (Pflicht), chat_id (from.id, Sprache), chat_type (Pflicht) }.
@@ -52,14 +52,14 @@ BEGIN
             'toast', core.fn_ui_text(CASE v_kind WHEN 'statements' THEN 'finance.dialog.monthly_check_text_gone'
                                                  ELSE 'finance.dialog.pension_statement_text_gone' END, v_lang));
     END IF;
-    -- Bloecke mit Leerzeile, Zeilen eines Blocks mit Zeilenumbruch (dieselbe Form wie der Ersatz-Text des Crons)
+    -- Bloecke mit Leerzeile, Zeilen eines Blocks mit Zeilenumbruch
     SELECT string_agg(blk, E'\n\n' ORDER BY bo) INTO v_text
       FROM (SELECT b.o AS bo, (SELECT string_agg(core.fn_ui_render_values(l.v, v_lang) #>> '{}', E'\n' ORDER BY l.o)
                                  FROM jsonb_array_elements(b.v) WITH ORDINALITY l(v, o)) AS blk
               FROM jsonb_array_elements(v_m->'text') WITH ORDINALITY b(v, o)) x;
     RETURN jsonb_build_object('ok', true, 'toast', core.fn_ui_text('finance.dialog.docs_text_toast', v_lang),
         'reply', jsonb_build_object('text', v_text, 'buttons', jsonb_build_array(jsonb_build_array(jsonb_build_object(
-            'text', core.fn_ui_text('core.reminders.btn_off', v_lang), 'data', 'cron_off:' || (v_m->>'off_key'))))));
+            'text', core.fn_ui_text('core.reminders.btn_off', v_lang), 'data', CASE v_kind WHEN 'statements' THEN 'cron_off:reconcile_accounts' ELSE 'cron_off:remind_pension_statement' END)))));
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'bad_data',
         'toast', core.fn_ui_text('core.orch.toast_action_unavailable', v_lang));

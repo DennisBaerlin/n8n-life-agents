@@ -204,6 +204,7 @@ test('Rückgabe eines Handlers: Quittung, dann Markieren, dann Nachrichten', asy
     ['Absage ohne Hinweis', { ok: false }, [['ack', unavailable]]],
     ['veralteter Knopf', { ok: false, toast: 'Vorbei', edit: { keep_text: true } }, [['ack', 'Vorbei'], ['mark', 'Frage']]],
     ['veraltet mit Zeile', { ok: false, edit: { append: 'Schon da' } }, [['ack', unavailable], ['mark', 'Frage\n\nSchon da']]],
+    ['keep lässt Text und Knöpfe stehen', { ok: true, edit: { mode: 'keep' }, reply: { text: 'Hallo' } }, [['ack', ''], ['send', PARTNER, 'Hallo']]],
     ['eine Nachricht', { ok: true, reply: { text: 'Hallo', buttons: [[button]] } }, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'Hallo', [['Neu', 'tst:neu']]]]],
     ['mehrere, leere fallen weg', { ok: true, reply: [{ text: 'A' }, { text: '' }, { text: 'B' }] }, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'A'], ['send', PARTNER, 'B']]],
     ['Auswahl', { ok: true, choice_card: card }, [['ack', ''], ['mark', CHOSEN], ['send', PARTNER, 'Welches?', [['1', 'tst:1'], ['2', 'tst:2']], [['3', 'tst:3'], ['4', 'tst:4']], [['5', 'tst:5']], [['mehr', 'tst:more']]]]],

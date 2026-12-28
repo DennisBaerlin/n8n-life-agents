@@ -26,7 +26,7 @@
     },
     {
       "parameters": {
-        "jsCode": "let list = [];\ntry { list = JSON.parse(String($('Start').first().json.messages || '[]')); } catch (e) { list = []; }\nif (!Array.isArray(list)) list = [];\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nreturn list.filter((m) => m && String(m.chat_id || '').match(/^-?[0-9]{1,18}$/) && String(m.text || '').trim()).map((m) => {\n  let rows = Array.isArray(m.buttons) ? m.buttons.filter((r) => Array.isArray(r) && r.length) : [];\n  let shape = rows.map((r) => r.length).join('+');\n  if (rows.length && !['1', '2', '1+1', '1+1+1', '1+1+1+1'].includes(shape)) { rows = rows.flat().slice(0, 4).map((b) => [b]); shape = rows.map((r) => r.length).join('+'); }\n  const buttons = rows.flat().map((b) => ({ text: String((b && b.text) || '?'), data: String((b && b.data) || '').slice(0, 64) }));\n  const parts = Array.isArray(m.parts) && m.parts.length ? m.parts : null;\n  const html = parts ? parts.map((p) => (p && p.b ? '<b>' + esc(p.t) + '</b>' : esc(p && p.t))).join('').trim() : esc(String(m.text).trim());\n  return { json: { chat_id: String(m.chat_id), html, shape: shape || '0', buttons } };\n});"
+        "jsCode": "let list = [];\ntry { list = JSON.parse(String($('Start').first().json.messages || '[]')); } catch (e) { list = []; }\nif (!Array.isArray(list)) list = [];\nconst esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nreturn list.filter((m) => m && String(m.chat_id || '').match(/^-?[0-9]{1,18}$/) && String(m.text || '').trim()).map((m) => {\n  let rows = Array.isArray(m.buttons) ? m.buttons.filter((r) => Array.isArray(r) && r.length) : [];\n  let shape = rows.map((r) => r.length).join('+');\n  if (rows.length && !['1', '2', '1+1', '1+1+1', '1+1+1+1'].includes(shape)) { rows = rows.flat().slice(0, 4).map((b) => [b]); shape = rows.map((r) => r.length).join('+'); }\n  const buttons = rows.flat().map((b) => ({ text: String((b && b.text) || '?'), data: String((b && b.data) || '').slice(0, 64) }));\n  const parts = Array.isArray(m.parts) && m.parts.length ? m.parts : null;\n  const html = parts ? parts.map((p) => (p && p.b ? '<b>' + esc(p.t) + '</b>' : esc(p && p.t))).join('').trim() : esc(String(m.text).trim());\n  const p = m.picture && m.picture.template && m.picture.data ? m.picture : null;\n  const pic = p ? { template: String(p.template), lang: String(p.lang || 'en'), data: p.data, caption: String(p.caption || ''),\n    rows: (Array.isArray(p.buttons) ? p.buttons : []).map((r) => r.map((b) => ({ text: String(b.text || '?'), data: String(b.data || '').slice(0, 64) }))) } : null;\n  const note = m.note && m.note.agent && m.note.msg ? m.note : null;\n  return { json: { chat_id: String(m.chat_id), html, shape: shape || '0', buttons, pic, note } };\n});"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -36,6 +36,290 @@
       ],
       "id": "41d670fa-6cd2-5188-9efe-0bcd190b3e44",
       "name": "Split messages"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5cfcd9a0-b408-5421-85aa-1c2be9bbaefc",
+              "leftValue": "={{ !!$('Split messages').item.json.pic }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -440,
+        0
+      ],
+      "id": "838759b8-90e8-58d9-8ecd-ca458a60ce70",
+      "name": "Picture?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, core.fn_config_require('core', 'cards', 'paint_budget_ms') AS budget_ms;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -280,
+        -120
+      ],
+      "id": "9d3f8f02-c53b-5623-9cbd-f6eef7fcb034",
+      "name": "Read cards config",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Waechter einer Bild-Folge (docs/reference/ui.md *Bild-Karten*), vor dem Senden in jeder Stelle, die den Bild-Maler ruft\n// (Pflicht: tests/cards/picture_sequence.test.mjs). Reines Skript ohne Import wie list_picture.js.\n//   checkPictureSequence(specs, texts, U) -> '' (gut) | 'part_missing' | 'part_single' | 'caption_missing'\n//     specs = die Bilder [{template, data}] in Sende-Reihenfolge, texts = die Zeile unter jedem Bild (gleich lang).\n//     Mehrere Bilder: jedes traegt data.part = core.list.picture_of {i, n}; jedes vor dem letzten eine Zeile darunter\n//     (sonst wirkt ein Folge-Bild wie die alte Karte noch einmal). Ein Bild: keine Marke.\n//     Ohne U (Sende-Stelle ohne Textkatalog, core.sub_hitl_send) prueft er statt des Wortlauts, dass jede Marke da und\n//     verschieden ist; den Wortlaut prueft dann der Test der Zuordnung (tests/cards/object_picture.test.mjs).\nfunction checkPictureSequence(specs, texts, U) {\n  var list = Array.isArray(specs) ? specs : [];\n  var n = list.length;\n  var part = function (s) { return String((s && s.data && s.data.part) || ''); };\n  if (n === 1) return part(list[0]) ? 'part_single' : '';\n  var seen = {};\n  for (var k = 0; k < n; k++) {\n    var p = part(list[k]);\n    var want = U ? U.fill(U.t('core.list.picture_of'), { i: k + 1, n: n }) : null;\n    if (!p || (want !== null && p !== want) || seen[p]) return 'part_missing';\n    seen[p] = true;\n  }\n  if (!Array.isArray(texts) || texts.length !== n) return 'caption_missing';\n  for (var j = 0; j < n - 1; j++) if (!String(texts[j] || '').trim()) return 'caption_missing';\n  return '';\n}\nconst R = $json;\nconst P = $('Split messages').item.json.pic || {};\nlet png = null;\nif (!R.error && R.theme && Number(R.budget_ms) > 0) {\n  try {\n    const res = await this.helpers.httpRequest({ method: 'POST', url: 'http://127.0.0.1:8085/render', timeout: Math.max(1, Math.round(Number(R.budget_ms))),\n      headers: { 'content-type': 'application/json' }, json: false, encoding: 'arraybuffer', returnFullResponse: true, ignoreHttpStatusErrors: true,\n      body: JSON.stringify({ template: P.template, theme: R.theme === 'dark' ? 'dark' : 'light', lang: P.lang || 'en', data: P.data }) });\n    if (res.statusCode === 200) png = Buffer.from(res.body).toString('base64');\n  } catch (e) { png = null; }\n}\n// ein Bild je Nachricht: keine Marke „Bild i von n“ (sonst Text-Fassung)\nif (png && checkPictureSequence([P], [String(P.caption || '')])) png = null;\nreturn { json: { png } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -100,
+        -120
+      ],
+      "id": "2494838f-88dd-5ca6-a955-35bef8a3cd7a",
+      "name": "Paint picture"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e42bb4ae-ecdd-510e-b63e-882c5434d6d4",
+              "leftValue": "={{ !!$json.png }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        80,
+        -120
+      ],
+      "id": "b496554e-0b93-531e-a8e2-a477e673308d",
+      "name": "Painted?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/__telegram/sendPhoto",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: !($('Split messages').item.json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Split messages').item.json.chat_id), photo: $json.png, caption: String($('Split messages').item.json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Split messages').item.json.pic.rows) || null })) }}",
+        "options": {
+          "timeout": 17000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        -200
+      ],
+      "id": "51148158-f014-5bed-962f-0a835b54f33c",
+      "name": "Send photo",
+      "notes": "message:morning",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_TELEGRAM_RELAY__",
+          "name": "Telegram relay (gateway)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4a24d01c-4b28-5205-a570-88fe7ec54419",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        -200
+      ],
+      "id": "6d63f893-c3ba-5569-8dee-c4e22567315e",
+      "name": "Photo sent?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f9d42d59-b25a-5bac-b599-855651096f9c",
+              "leftValue": "={{ !((Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\"))) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        -40
+      ],
+      "id": "774f0462-4d61-57ae-9281-18f2cad34582",
+      "name": "Retry photo?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "await new Promise((r) => setTimeout(r, 1500));\nreturn $input.all().map((it, i) => ({ json: it.json, pairedItem: { item: i } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        -40
+      ],
+      "id": "f0b2e355-4875-5038-a6fb-981c4baf2b16",
+      "name": "Pause before retry"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/__telegram/sendPhoto",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({ disable_notification: !($('Split messages').item.json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__), chat_id: String($('Split messages').item.json.chat_id), photo: $('Paint picture').item.json.png, caption: String($('Split messages').item.json.pic.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ($('Split messages').item.json.pic.rows) || null })) }}",
+        "options": {
+          "timeout": 17000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1060,
+        -40
+      ],
+      "id": "ff7dc679-640a-5372-b1a8-26289c5be483",
+      "name": "Send photo again",
+      "notes": "message:morning",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_TELEGRAM_RELAY__",
+          "name": "Telegram relay (gateway)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d947feda-4f4a-54fc-99b1-8f16980e8e8e",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1260,
+        -40
+      ],
+      "id": "876f9100-3dc6-5b55-b703-09cf42825e47",
+      "name": "Photo sent again?"
     },
     {
       "parameters": {
@@ -50,7 +334,7 @@
                 "conditions": [
                   {
                     "id": "368d1866-734b-593a-9123-952df2e80e11",
-                    "leftValue": "={{ $json.shape === '1' }}",
+                    "leftValue": "={{ $('Split messages').item.json.shape === '1' }}",
                     "operator": {
                       "operation": "equals",
                       "type": "boolean"
@@ -74,7 +358,7 @@
                 "conditions": [
                   {
                     "id": "ab94a86a-5967-5825-8729-aa002c9be986",
-                    "leftValue": "={{ $json.shape === '2' }}",
+                    "leftValue": "={{ $('Split messages').item.json.shape === '2' }}",
                     "operator": {
                       "operation": "equals",
                       "type": "boolean"
@@ -98,7 +382,7 @@
                 "conditions": [
                   {
                     "id": "7100fbc1-df02-5c6d-9860-503b11454acf",
-                    "leftValue": "={{ $json.shape === '1+1' }}",
+                    "leftValue": "={{ $('Split messages').item.json.shape === '1+1' }}",
                     "operator": {
                       "operation": "equals",
                       "type": "boolean"
@@ -122,7 +406,7 @@
                 "conditions": [
                   {
                     "id": "525b01b1-d404-5c22-8255-fbe090100383",
-                    "leftValue": "={{ $json.shape === '1+1+1' }}",
+                    "leftValue": "={{ $('Split messages').item.json.shape === '1+1+1' }}",
                     "operator": {
                       "operation": "equals",
                       "type": "boolean"
@@ -146,7 +430,7 @@
                 "conditions": [
                   {
                     "id": "d2b5ef11-8149-558b-a34a-238d39bca669",
-                    "leftValue": "={{ $json.shape === '1+1+1+1' }}",
+                    "leftValue": "={{ $('Split messages').item.json.shape === '1+1+1+1' }}",
                     "operator": {
                       "operation": "equals",
                       "type": "boolean"
@@ -170,7 +454,7 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.4,
       "position": [
-        -440,
+        440,
         0
       ],
       "id": "aa3ea3e7-de89-57b7-9d90-eb54952bd49e",
@@ -180,11 +464,11 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !($('Split messages').item.json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
-        "chatId": "={{ String($json.chat_id) }}",
-        "text": "={{ $json.html }}",
+        "chatId": "={{ String($('Split messages').item.json.chat_id) }}",
+        "text": "={{ $('Split messages').item.json.html }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -192,9 +476,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[0].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[0].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[0].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[0].data }}"
                     }
                   }
                 ]
@@ -206,7 +490,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        -220,
+        660,
         -240
       ],
       "id": "2be00e77-4cb3-5ba4-995b-e5418fe1604e",
@@ -227,11 +511,11 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !($('Split messages').item.json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
-        "chatId": "={{ String($json.chat_id) }}",
-        "text": "={{ $json.html }}",
+        "chatId": "={{ String($('Split messages').item.json.chat_id) }}",
+        "text": "={{ $('Split messages').item.json.html }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -239,15 +523,15 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[0].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[0].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[0].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[0].data }}"
                     }
                   },
                   {
-                    "text": "={{ $json.buttons[1].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[1].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[1].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[1].data }}"
                     }
                   }
                 ]
@@ -259,7 +543,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        -220,
+        660,
         -80
       ],
       "id": "d9358741-5c56-5170-a011-321cac1c45fc",
@@ -280,11 +564,11 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !($('Split messages').item.json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
-        "chatId": "={{ String($json.chat_id) }}",
-        "text": "={{ $json.html }}",
+        "chatId": "={{ String($('Split messages').item.json.chat_id) }}",
+        "text": "={{ $('Split messages').item.json.html }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -292,9 +576,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[0].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[0].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[0].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[0].data }}"
                     }
                   }
                 ]
@@ -304,9 +588,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[1].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[1].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[1].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[1].data }}"
                     }
                   }
                 ]
@@ -318,7 +602,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        -220,
+        660,
         80
       ],
       "id": "5ae1dc44-1484-5849-8f80-0391d79ef5a8",
@@ -339,11 +623,11 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !($('Split messages').item.json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
-        "chatId": "={{ String($json.chat_id) }}",
-        "text": "={{ $json.html }}",
+        "chatId": "={{ String($('Split messages').item.json.chat_id) }}",
+        "text": "={{ $('Split messages').item.json.html }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -351,9 +635,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[0].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[0].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[0].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[0].data }}"
                     }
                   }
                 ]
@@ -363,9 +647,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[1].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[1].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[1].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[1].data }}"
                     }
                   }
                 ]
@@ -375,9 +659,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[2].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[2].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[2].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[2].data }}"
                     }
                   }
                 ]
@@ -389,7 +673,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        -220,
+        660,
         240
       ],
       "id": "a24530de-9b29-5149-b06b-6e1709e967b8",
@@ -410,11 +694,11 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !($('Split messages').item.json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
-        "chatId": "={{ String($json.chat_id) }}",
-        "text": "={{ $json.html }}",
+        "chatId": "={{ String($('Split messages').item.json.chat_id) }}",
+        "text": "={{ $('Split messages').item.json.html }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -422,9 +706,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[0].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[0].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[0].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[0].data }}"
                     }
                   }
                 ]
@@ -434,9 +718,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[1].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[1].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[1].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[1].data }}"
                     }
                   }
                 ]
@@ -446,9 +730,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[2].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[2].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[2].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[2].data }}"
                     }
                   }
                 ]
@@ -458,9 +742,9 @@
               "row": {
                 "buttons": [
                   {
-                    "text": "={{ $json.buttons[3].text }}",
+                    "text": "={{ $('Split messages').item.json.buttons[3].text }}",
                     "additionalFields": {
-                      "callback_data": "={{ $json.buttons[3].data }}"
+                      "callback_data": "={{ $('Split messages').item.json.buttons[3].data }}"
                     }
                   }
                 ]
@@ -472,7 +756,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        -220,
+        660,
         400
       ],
       "id": "f7cb6a75-1ded-5b54-bcd5-2827d1d4125a",
@@ -493,16 +777,16 @@
       "parameters": {
         "additionalFields": {
           "appendAttribution": false,
-          "disable_notification": "={{ !($json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
+          "disable_notification": "={{ !($('Split messages').item.json.chat_id === String($('Start').first().json.chat_id || '')) && ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}",
           "parse_mode": "HTML"
         },
-        "chatId": "={{ String($json.chat_id) }}",
-        "text": "={{ $json.html }}"
+        "chatId": "={{ String($('Split messages').item.json.chat_id) }}",
+        "text": "={{ $('Split messages').item.json.html }}"
       },
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        -220,
+        660,
         560
       ],
       "id": "0362a9cf-2579-503b-8d9c-883aae6ffb7f",
@@ -521,7 +805,121 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**core.sub_send_messages — fertige Nachrichten mit Knöpfen senden (kein LLM)**\n\nStart (messages = JSON-Text einer Liste {chat_id, text, buttons}) -> Split messages (je Nachricht ein Item; ungültige chat_id oder leerer Text fällt weg; Text als HTML-Plain escapt) -> Buttons (Form der Tastatur: 1 Knopf, 2 nebeneinander, 2 bis 4 untereinander, sonst ohne) -> Send 1 / Send 2 / Send 1+1 / Send 1+1+1 / Send 1+1+1+1 / Send plain. Fettes kommt als parts [{t, b}], nie als HTML. n8n-Tastaturen haben feste Plätze, darum eine Sende-Node je Form; eine andere Form wird zu höchstens vier Knöpfen untereinander. Texte und Knöpfe baut die DB fertig in der Sprache des Empfängers (KI-Pause: core.fn_llm_incident_note, core.fn_llm_probe_result, core.fn_handle_llm_cb). Sendefehler: onError continue, die übrigen Nachrichten gehen trotzdem raus.",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ece190e1-d55e-537a-8ec0-0c642b0fc619",
+              "name": "sent",
+              "value": "={{ !!((($json.result || {}).message_id) || ((($json.body || {}).result || {}).message_id)) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "818b2fd1-934a-510d-845f-a3f143868984",
+              "name": "chat_id",
+              "value": "={{ String($('Split messages').item.json.chat_id) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1760,
+        0
+      ],
+      "id": "8e85a959-35b2-518c-8827-1857b3785afe",
+      "name": "Sent"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a8db0d98-02fd-5f5b-b29a-241b66257977",
+              "leftValue": "={{ $json.sent === true && !!$('Split messages').item.json.note }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        0
+      ],
+      "id": "19b319e5-6c80-5a46-8947-afe275f74614",
+      "name": "Note?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT agent.fn_note_proactive_turn(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'agent', ($1::jsonb)->>'agent', 'msg', ($1::jsonb)->'msg')) AS a, agent.fn_note_proactive_turn(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id', 'agent', 'orchestrator', 'via', ($1::jsonb)->>'agent', 'msg', ($1::jsonb)->'msg')) AS b;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Split messages').item.json.chat_id, agent: $('Split messages').item.json.note.agent, msg: $('Split messages').item.json.note.msg }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2200,
+        -120
+      ],
+      "id": "0ff022ac-bd44-5aa5-b2e1-6006c9bab649",
+      "name": "Note turn",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "25525c13-7012-54e7-b8c1-ff1eededf03e",
+              "name": "sent",
+              "value": "={{ $('Sent').item.json.sent }}",
+              "type": "boolean"
+            },
+            {
+              "id": "baf5590b-cb56-596b-b538-936f27779922",
+              "name": "chat_id",
+              "value": "={{ $('Sent').item.json.chat_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2420,
+        0
+      ],
+      "id": "ed7fb20b-8b1f-5282-ba68-6e6f1f2e55d3",
+      "name": "Result"
+    },
+    {
+      "parameters": {
+        "content": "## Ablauf\n**core.sub_send_messages — fertige Nachrichten mit Knöpfen senden (kein LLM)**\n\nStart (messages = JSON-Text einer Liste {chat_id, text, parts?, buttons, picture?, note?}) -> Split messages (je Nachricht ein Item; ungültige chat_id oder leerer Text fällt weg; Text als HTML-Plain escapt) -> Picture? (nur mit picture: Read cards config -> Paint picture, Bild-Maler 127.0.0.1:8085 -> Painted? -> Send photo, geschützt über das Telegram-Relay, mit eigener Zeile und eigenen Knopf-Reihen; kein Bild oder nicht gesendet -> weiter als Text) -> Buttons (Form der Tastatur: 1 Knopf, 2 nebeneinander, 2 bis 4 untereinander, sonst ohne) -> Send 1 / Send 2 / Send 1+1 / Send 1+1+1 / Send 1+1+1+1 / Send plain -> Sent (hat Telegram eine message_id vergeben?) -> Note? -> Note turn (nur mit note und nur, wenn sie ankam: Eintrag in das Gedächtnis des Beraters und des Orchestrators) -> Result {sent, chat_id}. Fettes kommt als parts [{t, b}], nie als HTML. n8n-Tastaturen haben feste Plätze, darum eine Sende-Node je Form; eine andere Form wird zu höchstens vier Knöpfen untereinander. Texte und Knöpfe baut die DB fertig in der Sprache des Empfängers. Sendefehler: onError continue, die übrigen Nachrichten gehen trotzdem raus. Die Send-Knoten tragen den Schlüssel llm_pause, der Foto-Weg morning; beide klingeln gleich (Antwort im selben Chat immer, sonst nur im Erinnerungs-Fenster).",
         "height": 420,
         "width": 420,
         "color": 4
@@ -530,13 +928,172 @@
       "typeVersion": 1,
       "position": [
         -900,
-        -520
+        -620
       ],
       "id": "fdfbd55e-6109-50f7-bdf1-3c275555b112",
       "name": "Überblick"
     }
   ],
   "connections": {
+    "Picture?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read cards config",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read cards config": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Paint picture",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Paint picture": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Painted?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Painted?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send photo",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Retry photo?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Retry photo?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Pause before retry": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send photo again",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo again": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent again?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent again?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Buttons",
+            "type": "main"
+          }
+        ]
+      ]
+    },
     "Start": {
       "main": [
         [
@@ -553,7 +1110,95 @@
         [
           {
             "index": 0,
-            "node": "Buttons",
+            "node": "Picture?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Sent": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Note turn": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send 1": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send 2": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send 1+1": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send 1+1+1": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send 1+1+1+1": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send plain": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent",
             "type": "main"
           }
         ]
@@ -600,6 +1245,24 @@
           {
             "index": 0,
             "node": "Send plain",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Note?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note turn",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Result",
             "type": "main"
           }
         ]

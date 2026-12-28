@@ -8,6 +8,7 @@
 --       fehlender Kurs -> ohne Geld-Zeile.
 --   [5] Gedaechtnis-Struktur: Name ueber 80 Zeichen -> leer; unbekannter Kredit -> not_found, pausierter -> not_ending;
 --       Knopf-Reihen (buttons) gleich ask_label/ask_data und Abschalt-Knopf.
+--   [6] finance.fn_loan_runoff_picture: dieselben Zahlen als fertige Bild-Daten (Vorlage progress), Sollwerte von Hand.
 -- Texte aus den Katalogen self-seeded (db_test hat kein seed_data). Werte erfunden. Self-contained (BEGIN..ROLLBACK).
 BEGIN;
 CREATE FUNCTION pg_temp.de_month(d date) RETURNS text LANGUAGE sql AS $$
@@ -184,5 +185,63 @@ BEGIN
   m := finance.fn_loan_runoff_message('{"loan_id": 999999, "lang": "de", "on": "kein Datum"}');
   IF m->>'ok' <> 'false' OR m->>'code' IS DISTINCT FROM 'invalid_date' THEN RAISE EXCEPTION 'FAIL [5e] Stichtag unlesbar: %', m; END IF;
   RAISE NOTICE 'PASS [5] Gedaechtnis, Knopf-Reihen, pausiert, unbekannt, Stichtag unlesbar';
+END $$;
+-- [6] Bild-Daten. Sollwerte von Hand: Rest 500, Rate 300, 0 % -> 300 + 200, zwei offen; letzte Rate am 15.01.2031 -> frei ab Februar 2031.
+INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+  ('finance.dialog.loan_end_pic_title', 'de', '{name}{lender} ist bald abbezahlt', 'finance'), ('finance.dialog.loan_end_pic_more', 'de', 'mehr im Monat ab {month}', 'finance'),
+  ('finance.dialog.loan_end_pic_rates', 'de', 'Noch {count} Raten, die letzte am {date}', 'finance'), ('finance.dialog.loan_end_pic_rate_one', 'de', 'Nur noch eine Rate, am {date}', 'finance'),
+  ('finance.dialog.loan_end_pic_rates_short', 'de', 'Noch {count} Raten', 'finance'), ('finance.dialog.loan_end_pic_rate_one_short', 'de', 'Nur noch eine Rate', 'finance'),
+  ('finance.dialog.loan_end_pic_final', 'de', 'Letzte Rate am {date}', 'finance'), ('finance.dialog.loan_end_pic_covered', 'de', 'das Geld reicht', 'finance'),
+  ('finance.dialog.loan_end_pic_missing', 'de', 'es fehlen noch {missing}', 'finance'), ('finance.dialog.loan_end_pic_flag_missing', 'de', 'fehlt Geld', 'finance'),
+  ('finance.dialog.loan_end_cap_full', 'de', '{name} bald abbezahlt: ab {month} hast du jeden Monat {amount} mehr.', 'finance'),
+  ('finance.dialog.loan_end_cap_final', 'de', '{name} bald abbezahlt: letzte Rate {amount} am {date}, größer als die übrigen Raten.', 'finance'),
+  ('finance.dialog.loan_end_cap_final_covered', 'de', '{name} bald abbezahlt: letzte Rate {amount} am {date}, das Geld reicht.', 'finance'),
+  ('finance.dialog.loan_end_cap_final_missing', 'de', '{name} bald abbezahlt: letzte Rate {amount} am {date}, es fehlen noch {missing}.', 'finance'),
+  ('core.list.stamp', 'de', 'Stand {date}', 'core'), ('core.list.show_text', 'de', 'Als Text zeigen', 'core'),
+  ('core.fmt.month_short_1', 'de', 'Jan', 'core'), ('core.fmt.month_short_12', 'de', 'Dez', 'core')
+ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
+DO $$
+DECLARE v_giro int; v_id int; p jsonb; r jsonb;
+BEGIN
+  v_giro := (finance.fn_create_account('{"name":"__lrp_giro__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_id := (finance.fn_create_loan(jsonb_build_object('name', '__lrp_auto__', 'lender', 'Beispielbank', 'current_balance', 500, 'interest_rate', 0,
+            'monthly_annuity', 300, 'first_payment_date', '2030-12-15', 'debit_account_id', v_giro))->>'loan_id')::int;
+  p := finance.fn_loan_runoff_picture(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', '2030-12-01'));
+  IF p->>'template' IS DISTINCT FROM 'progress' OR p->>'lang' <> 'de'
+     OR p->>'caption' <> '🧾 Kredit __lrp_auto__ bald abbezahlt: ab Februar 2031 hast du jeden Monat 300,00 € mehr.'
+     OR p->'data'->>'title' <> '🧾 Kredit __lrp_auto__ bei Beispielbank ist bald abbezahlt' OR p->'data'->>'headline' <> '300,00 €'
+     OR p->'data'->>'headline_note' <> 'mehr im Monat ab Februar 2031' OR p->'data'->>'bar_note' <> 'Noch 2 Raten, die letzte am 15.01.2031'
+     OR (p->'data'->>'cells')::int <> 2 OR (p->'data'->>'filled')::int <> 0 OR p->'data'->'cell_labels' IS DISTINCT FROM '["Dez", "Jan"]'::jsonb
+     OR p->'data'->'rows' <> '[]'::jsonb OR p->'data'->>'stamp' <> 'Stand 01.12.2030' THEN RAISE EXCEPTION 'FAIL [6a] normale Raten: %', p; END IF;
+  IF p->'buttons' IS DISTINCT FROM jsonb_build_array(
+       jsonb_build_array(jsonb_build_object('text', 'Wohin mit dem Geld?', 'data', 'plan:ask:finance:loan_end:' || v_id)),
+       jsonb_build_array(jsonb_build_object('text', 'Als Text zeigen', 'data', 'loan:text:' || v_id)),
+       jsonb_build_array(jsonb_build_object('text', '🔕 Solche Erinnerungen ausschalten', 'data', 'cron_off:remind_loan_end'))) THEN
+    RAISE EXCEPTION 'FAIL [6b] Knoepfe: %', p->'buttons'; END IF;
+  -- groessere letzte Rate: 8.300 Rest, Rate 100, eine Rate -> 8.300 am 15.12.2030; ohne Geld auf den Konten fehlt alles
+  UPDATE finance.accounts SET status = 'closed' WHERE status = 'active' AND account_type = 'cash';
+  v_giro := (finance.fn_create_account('{"name":"__lrp_leer__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_id := (finance.fn_create_loan(jsonb_build_object('name', '__lrp_schluss__', 'current_balance', 8300, 'interest_rate', 0, 'monthly_annuity', 100,
+            'first_payment_date', '2030-12-15', 'term_end_date', '2030-12-15', 'debit_account_id', v_giro))->>'loan_id')::int;
+  r := finance.fn_loan_runoff(v_id, DATE '2030-12-01');
+  p := finance.fn_loan_runoff_picture(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', '2030-12-01'));
+  IF p->'data'->>'bar_note' <> 'Nur noch eine Rate' OR p->'data'->'rows'->0->>'name' <> 'Letzte Rate am 15.12.2030'
+     OR p->'data'->'rows'->0->>'value' <> core.fn_fmt_money((r->>'last_amount')::numeric, 'EUR', 'de') THEN RAISE EXCEPTION 'FAIL [6c] letzte Rate: % %', p, r; END IF;
+  IF (r->>'final_missing_eur')::numeric > 0 AND (p->'data'->'rows'->0->'flag' IS DISTINCT FROM '{"text":"fehlt Geld","tone":"alert"}'::jsonb
+     OR p->'data'->'rows'->0->>'detail' <> 'es fehlen noch ' || core.fn_fmt_money((r->>'final_missing_eur')::numeric, 'EUR', 'de') OR p->>'caption' NOT LIKE '%, es fehlen noch %') THEN
+    RAISE EXCEPTION 'FAIL [6d] Geld fehlt: %', p; END IF;
+  IF (r->>'final_missing_eur')::numeric IS NOT DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL [6d] Fixture: es fehlt kein Geld: %', r; END IF;
+  PERFORM finance.fn_create_account('{"name":"__lrp_viel__","account_type":"cash","currency":"EUR","opening_balance":500000}'::jsonb);
+  p := finance.fn_loan_runoff_picture(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', '2030-12-01'));
+  IF p->'data'->'rows'->0->>'detail' <> 'das Geld reicht' OR jsonb_typeof(p->'data'->'rows'->0->'flag') <> 'null' OR p->>'caption' NOT LIKE '%, das Geld reicht.' THEN
+    RAISE EXCEPTION 'FAIL [6e] reicht: %', p; END IF;
+  INSERT INTO finance.currencies (code, minor_unit) VALUES ('CHF', 2) ON CONFLICT (code) DO NOTHING;
+  DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF' OR base_currency = 'CHF';
+  PERFORM finance.fn_create_account('{"name":"__lrp_chf__","account_type":"cash","currency":"CHF","opening_balance":500}'::jsonb);
+  p := finance.fn_loan_runoff_picture(jsonb_build_object('loan_id', v_id, 'lang', 'de', 'on', '2030-12-01'));
+  IF p->'data'->'rows'->0->>'detail' <> '' OR jsonb_typeof(p->'data'->'rows'->0->'flag') <> 'null' OR p->>'caption' NOT LIKE '%, größer als die übrigen Raten.' THEN
+    RAISE EXCEPTION 'FAIL [6f] ohne Kurs: %', p; END IF;
+  IF finance.fn_loan_runoff_picture('{"loan_id": 999999, "lang": "de"}') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [6g] unbekannt'; END IF;
+  RAISE NOTICE 'PASS [6] Bild-Daten';
 END $$;
 ROLLBACK;

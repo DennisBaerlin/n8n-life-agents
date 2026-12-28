@@ -1,4 +1,4 @@
-// Erinnerungen der Finanzen ohne Bild, das Nachholen der Kurse und der Bank-Zettel im Chat. Maßstab der Texte sind die Knoten der gebauten
+// Erinnerungen der Finanzen und ihr Teil der Morgen-Nachricht, das Nachholen der Kurse und der Bank-Zettel im Chat. Maßstab der Texte sind die Knoten der gebauten
 // Abläufe, die Ausgangslagen kommen aus tests/agent/finance/cron_text_cases.json. Yahoo und der Kurs-Dienst sind Attrappen.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -56,14 +56,18 @@ const many = (sql: string, values: Json[] = []) => b.admin.many<JsonObject>(sql,
 interface Case { id: string; seed_sql: string[]; reset_sql: string[]; expect_sql?: { sql: string; expect: string }[] }
 const CASES = new Map((JSON.parse(readFileSync(join(REPO, 'tests/agent/finance/cron_text_cases.json'), 'utf8')) as Case[]).map((one) => [one.id, one]));
 // Ausgangslage eines Falls; danach ist sie wieder weg. lena heißt in der Familie der Werkbank anders.
-async function inCase(id: string, work: () => Promise<void>): Promise<void> {
+async function inCase(id: string, work: () => Promise<void>, keepSwitches = false): Promise<void> {
   const one = CASES.get(id) ?? assert.fail(id);
   const own = (sql: string): string => sql.replaceAll("'lena'", "'kern_lena'").replaceAll('__OWNER_UID__', String(OWNER));
   for (const sql of [...one.reset_sql, ...one.seed_sql]) await runSql(b.db, own(sql));
-  await many("UPDATE core.config SET value = 'true' WHERE package = 'finance' AND category = 'cron_enable'");
+  if (!keepSwitches) await many("UPDATE core.config SET value = 'true' WHERE package = 'finance' AND category = 'cron_enable'");
   try {
     await work();
-    for (const { sql, expect } of one.expect_sql ?? []) assert.equal(Object.values((await many(own(sql)))[0]!)[0], expect, `${id}: ${sql}`);
+    for (const { sql, expect } of one.expect_sql ?? []) {
+      const got = Object.values((await many(own(sql)))[0]!)[0];
+      // psql schreibt Wahrheitswerte als t und f.
+      assert.equal(typeof got === 'boolean' ? String(got)[0] : got, expect, `${id}: ${sql}`);
+    }
   } finally { for (const sql of one.reset_sql) await runSql(b.db, own(sql)); }
 }
 const query = async (workflow: string, name: string, $json: JsonObject = {}): Promise<JsonObject[]> => {
@@ -71,7 +75,6 @@ const query = async (workflow: string, name: string, $json: JsonObject = {}): Pr
   return many(sql!.replace(/^=/, ''), options?.queryReplacement ? [evaluate(options.queryReplacement, {}, { $json }) as Json] : []);
 };
 const forgetClaims = async () => { for (const sql of ['DELETE FROM core.notification_state', 'DELETE FROM core.proactive_budget', 'UPDATE finance.bank_todos SET first_sent_at = NULL']) await many(sql); };
-// Die Nachrichten des gebauten Ablaufs. Alle drei Erinnerungen mit eigenem Merker haben dieselben Knoten.
 async function shippedReminders(cron: string) {
   const workflow = `cron_${cron}`;
   await forgetClaims();
@@ -79,53 +82,22 @@ async function shippedReminders(cron: string) {
   const rows: JsonObject[] = [];
   for (const one of runCode(nodes, 'Split messages', await query(workflow, 'Claim due'))) rows.push(...await query(workflow, 'Load texts', one));
   await forgetClaims();
-  return rows.length ? runCode(nodes, 'Build message', rows).map((row) => shippedSend('finance', workflow, row.is_owner === false ? 'Send person' : 'Send owner', {}, row)) : [];
+  return rows.length ? runCode(nodes, 'Build message', rows).map((row) => shippedSend('finance', workflow, 'Send owner', {}, row)) : [];
 }
 const failOnce = () => m.tgSwitch('fail', { method: 'sendMessage', times: 1 });
 
-// ---- Bank-Zettel, Ende bei der Bank, Einspruchsfrist --------------------------------------------------------------
-test('Erinnerungen wie in n8n, je Empfänger in seiner Sprache und mit seinem Abschalt-Knopf; danach still', async () => {
-  await c.setLang(1, 'en');
-  for (const [id, cron, chats] of [['ctf07', 'remind_bank_end', [OWNER]], ['ctf08', 'remind_bank_end', [OWNER, PARTNER]], ['ctf_bank_end_plan', 'remind_bank_end', [OWNER]],
-    ['ctf_bank_todo', 'remind_bank_todo', [OWNER]], ['ctf_tax_objection', 'remind_tax_objection', [OWNER]]] as const) {
-    await inCase(id, async () => {
-      for (const lang of ['ko', 'de']) {
-        await c.setLang(0, lang);
-        const want = await shippedReminders(cron);
-        const { sent, code } = await c.run(`finance.${cron}`);
-        assert.deepEqual([sent, code], [want, undefined], `${id} ${lang}`);
-        assert.deepEqual(sent.map((s) => Number(s.chat)).sort(), [...chats], id);
-        for (const { chat, buttons } of sent) {
-          const off = Number(chat) === OWNER ? [text('core.reminders.btn_off', lang), `cron_off:${cron}`] : [text('core.reminders.btn_off', 'en'), `rem:off:${cron}_person`];
-          assert.deepEqual(buttons.flat().at(-1), off, id);
-        }
-      }
-      assert.deepEqual((await c.run(`finance.${cron}`)).sent, [], `${id}: zweiter Lauf`);
-    });
-  }
-});
-
-test('Bank-Erinnerungen: Owner und Mitglied haben je einen eigenen Schalter; ein Sende-Fehler hält die übrigen nicht auf und beendet nichts', async () => {
-  // Der Zettel braucht dafür einen Auftrag auf dem Konto des Mitglieds.
-  const own = async (work: () => Promise<void>) => inCase('ctf_bank_todo', async () => {
-    await many("UPDATE finance.accounts SET owner_person_id = 'kern_lena' WHERE name = 'Lindenbank Giro'");
-    try { await work(); } finally { await many("UPDATE finance.accounts SET owner_person_id = NULL WHERE name = 'Lindenbank Giro'"); }
+// ---- Einspruchsfrist ----------------------------------------------------------------------------------------------
+test('Einspruchsfrist wie in n8n in der Sprache des Owners mit Abschalt-Knopf; danach still', async () => {
+  await inCase('ctf_tax_objection', async () => {
+    for (const lang of ['ko', 'de']) {
+      await c.setLang(0, lang);
+      const want = await shippedReminders('remind_tax_objection');
+      const { sent, code } = await c.run('finance.remind_tax_objection');
+      assert.deepEqual([sent, code, want.length], [want, undefined, 1], lang);
+      assert.deepEqual(sent[0]!.buttons.flat().at(-1), [text('core.reminders.btn_off', lang), 'cron_off:remind_tax_objection']);
+    }
+    assert.deepEqual((await c.run('finance.remind_tax_objection')).sent, [], 'zweiter Lauf');
   });
-  for (const [cron, setup] of [['remind_bank_end', (work: () => Promise<void>) => inCase('ctf08', work)], ['remind_bank_todo', own]] as const) {
-    await setup(async () => {
-      for (const [owner, person, chats] of [['true', 'false', [OWNER]], ['false', 'true', [PARTNER]], ['false', 'false', []], ['true', 'true', [OWNER, PARTNER]]] as const) {
-        await c.setConfig('cron_enable', cron, owner);
-        await c.setConfig('cron_enable', `${cron}_person`, person);
-        await forgetClaims();
-        assert.deepEqual((await c.run(`finance.${cron}`)).sent.map((s) => Number(s.chat)).sort(), [...chats], `${cron} ${owner}/${person}`);
-      }
-      await forgetClaims();
-      await failOnce();
-      const { sent, code } = await c.run(`finance.${cron}`);
-      assert.deepEqual([sent.length, code], [2, undefined], `${cron}: beide versucht, kein Fehler`);
-      assert.deepEqual((await c.run(`finance.${cron}`)).sent, [], `${cron}: der Merker steht vor dem Senden`);
-    });
-  }
 });
 
 test('Einspruchsfrist: Scheitert das Senden, ist der Merker frei, und der Lauf endet als Fehler; gesendet steht die Nachricht in beiden Gedächtnissen', async () => {
@@ -145,22 +117,59 @@ test('Einspruchsfrist: Scheitert das Senden, ist der Merker frei, und der Lauf e
   });
 });
 
-test('Preis gestiegen: offene Frage als Bild, ohne Maler als Text, je Empfänger eine', async (t) => {
+// ---- Morgen-Nachricht ---------------------------------------------------------------------------------------------
+test('Morgen-Nachricht mit Sachen der Finanzen wie in n8n: Bild, sonst Text; Merker und Gedächtnis wie im Fall; danach still', async (t) => {
   const painter = await startRecorder();
   t.after(() => painter.stop());
   const [drawn, plain] = [cronBench(b, m, { painter }), cronBench(b, m)];
-  for (const [id, bench, method, chats] of [['ctf_price_up', drawn, 'sendPhoto', [OWNER]], ['ctf_price_up_text', plain, 'sendMessage', [OWNER]], ['ctf_price_up_two', plain, 'sendMessage', [OWNER, PARTNER]]] as const) {
+  for (const agent of ['finance_advisor', 'orchestrator']) await many(`CREATE TABLE IF NOT EXISTS agent.${agent}_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL)`);
+  await c.setLang(1, 'en');
+  for (const [id, bench, lang, method] of [['ctf03', plain, 'ko', 'sendMessage'], ['ctf04', plain, 'de', 'sendMessage'], ['ctf08', plain, 'ko', 'sendMessage'], ['ctf_bank_todo', plain, 'ko', 'sendMessage'],
+    ['ctf_docs_one', drawn, 'ko', 'sendPhoto'], ['ctf_docs_pensions', drawn, 'ko', 'sendPhoto'], ['ctf12', drawn, 'ko', 'sendPhoto'], ['ctf_morning_two', drawn, 'ko', 'sendMessage']] as const) {
     await inCase(id, async () => {
-      const { sent, code } = await bench.run('finance.remind_price_up');
-      assert.deepEqual([code, sent.map((s) => [s.method, Number(s.chat)]).sort((x, y) => Number(x[1]) - Number(y[1]))], [undefined, chats.map((chat) => [method, chat])], id);
+      await c.setLang(0, lang);
+      const want = await bench.shippedMorning();
+      const { sent, code, painted } = await bench.run('core.morning');
+      // Die Nummer der Frage zählt nach dem Rückweg des Vergleichs weiter.
+      for (const one of [...want, ...sent]) one.buttons = one.buttons.map((row) => row.map(([label, data]) => [label!, data!.replace(/^(open:m:price_up:)\d+$/, '$1n')]));
+      assert.deepEqual([sent, code, sent.map((s) => [s.method, Number(s.chat)])], [want, undefined, [[method, id === 'ctf08' ? PARTNER : OWNER]]], id);
+      assert.equal(painted.length, method === 'sendPhoto' ? 1 : 0, id);
+      assert.deepEqual((await bench.run('core.morning')).sent, [], `${id}: zweiter Lauf`);
+    }, true);
+  }
+});
+
+test('Morgen-Nachricht: Foto ohne Antwort wird zum Text; lehnt Telegram ab, gilt nur der Tag als versucht', async (t) => {
+  const painter = await startRecorder();
+  t.after(() => painter.stop());
+  const bench = cronBench(b, m, { painter });
+  await inCase('ctf_docs_unclear', async () => {
+    await m.tgSwitch('fail', { method: 'sendPhoto', code: 504 });
+    try { assert.deepEqual((await bench.run('core.morning')).sent.map((s) => s.method), ['sendPhoto', 'sendPhoto', 'sendMessage']); } finally { await m.tgSwitch('fail', { method: 'sendPhoto', off: 1 }); }
+  }, true);
+  await inCase('ctf_morning_rejected', async () => {
+    await failOnce();
+    const { sent, code } = await bench.run('core.morning');
+    assert.deepEqual([sent.length, code], [1, undefined]);
+  }, true);
+});
+
+test('Preis gestiegen als einzige Sache am Morgen: die Frage selbst als Bild, ohne Maler als Text', async (t) => {
+  const painter = await startRecorder();
+  t.after(() => painter.stop());
+  for (const [id, bench, method] of [['ctf_price_up', cronBench(b, m, { painter }), 'sendPhoto'], ['ctf_price_up_text', cronBench(b, m), 'sendMessage']] as const) {
+    await inCase(id, async () => {
+      const { sent, code } = await bench.run('core.morning');
+      assert.deepEqual([code, sent.map((s) => [s.method, Number(s.chat)])], [undefined, [[method, OWNER]]], id);
       const labels = sent[0]!.buttons.flat().map(([label]) => label);
       for (const key of ['btn_take', 'btn_wrong']) assert.ok(labels.includes(text(`finance.price_up.${key}`)), `${id}: ${key}`);
-      assert.deepEqual((await bench.run('finance.remind_price_up')).sent, [], `${id}: höchstens eine am Tag`);
-    });
+      assert.deepEqual((await bench.run('core.morning')).sent, [], `${id}: höchstens eine am Tag`);
+    }, true);
     await many("DELETE FROM agent.chat_prompts WHERE kind = 'price_up'");
   }
 });
 
+// ---- Konto wird knapp ---------------------------------------------------------------------------------------------
 test('Konto wird knapp: offene Frage als Bild an den Owner, jede Lage einmal', async (t) => {
   const painter = await startRecorder();
   t.after(() => painter.stop());

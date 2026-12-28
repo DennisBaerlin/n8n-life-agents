@@ -4,7 +4,7 @@
 --   Regel wie finance.fn_pension_outlook (eine Adresse). Ohne Information (never) nur die gesetzliche Rente: die DRV
 --   schickt sie jaehrlich, viele Arbeitgeber eine bAV-Standmitteilung dagegen nicht (sonst kaeme jeden Monat eine
 --   nicht abschaltbare bAV-Zeile). Konsument: finance.fn_docs_due_message (Inhalt fuer
---   agent.finance.cron_remind_pension_statement und den Knopf docs:text:pensions; finance_ro, kein LLM).
+--   die Morgen-Nachricht und den Knopf docs:text:pensions; kein LLM).
 --   Eingabe: keine.
 --   Rueckgabe: jsonb-Array (leer = '[]'): [{pension_id, pension_type, name, owner, owner_person_id, last_statement_date | null,
 --   never}]. pension_id und pension_type: Zeilen-Schluessel bzw. Zeichen fuer fn_docs_due_message.

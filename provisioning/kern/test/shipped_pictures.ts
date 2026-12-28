@@ -10,14 +10,12 @@ export type Painted = { template: string; theme: string; lang: string; data: Jso
 
 export const pairs = (rows: Button[][] | null | undefined) => (rows ?? []).map((row) => row.map((b) => [b.text, b.data]));
 
-// refuse: Grund, aus dem der Maler einen Auftrag ablehnt. sent hat die Form von cronBench().run().sent.
-export async function shippedPictures(pkg: PackageName, workflow: string, items: Items, today: string, refuse: (data: JsonObject) => string | null = () => null) {
+// sent hat die Form von cronBench().run().sent.
+export async function shippedPictures(pkg: PackageName, workflow: string, items: Items, today: string) {
   const painted: Painted[] = [];
   const helpers = { async httpRequest({ body }: { body: string }) {
-    const order = JSON.parse(body) as Painted;
-    painted.push(order);
-    const reason = refuse(order.data);
-    return reason ? { statusCode: 422, body: Buffer.from(JSON.stringify({ reason })) } : { statusCode: 200, body: Buffer.from('png') };
+    painted.push(JSON.parse(body) as Painted);
+    return { statusCode: 200, body: Buffer.from('png') };
   } };
   const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<{ json: Out }[]>;
   const code = new AsyncFunction('$', '$now', nodeOf(builtNodes(pkg, workflow), 'Paint pictures').parameters.jsCode!);

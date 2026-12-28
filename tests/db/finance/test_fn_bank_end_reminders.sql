@@ -1,5 +1,5 @@
 -- tests/db/finance/test_fn_bank_end_reminders.sql
--- Erinnerung "Auftrag bei der Bank beenden": fn_bank_end_due (wer ist faellig), fn_bank_end_claim (Nachrichten je
+-- Erinnerung "Auftrag bei der Bank beenden": fn_bank_end_due (wer ist faellig), fn_bank_end_morning (Sachen je
 --   Empfaenger + Latch), fn_bank_stop_note_told (Beenden im Bot latcht den Owner). db_test hat kein seed_data ->
 --   family + Registry self-seeden. Werte erfunden.
 BEGIN;
@@ -19,6 +19,19 @@ CREATE FUNCTION pg_temp.msgs(r jsonb) RETURNS text LANGUAGE sql AS $$
            (SELECT string_agg(i->>'name', ',' ORDER BY i->>'name') FROM jsonb_array_elements(m->'items') i), '|' ORDER BY o), '')
       FROM jsonb_array_elements(r) WITH ORDINALITY x(m, o);
 $$;
+-- alle Personen eines Morgens, der Owner zuerst: [{recipient, items}] aus den Schluesseln und den Zeilen, die die Person sieht
+CREATE FUNCTION pg_temp.claim(p_on date) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE h record; k jsonb; v jsonb := '[]'; i jsonb; a jsonb;
+BEGIN
+  FOR h IN SELECT person_id, role FROM core.fn_household_persons() ORDER BY role <> 'owner', person_id LOOP
+    CONTINUE WHEN core.fn_person_chat_id(h.person_id) IS NULL;
+    a := jsonb_build_object('person_id', h.person_id, 'role', h.role);
+    k := finance.fn_bank_end_morning(a, p_on);
+    SELECT jsonb_agg(e) INTO i FROM jsonb_array_elements(finance.fn_bank_end_for(a, p_on)) e WHERE k @> jsonb_build_array(jsonb_build_object('key', 'bank_end:' || (e->>'head')));
+    IF i IS NOT NULL THEN v := v || jsonb_build_object('recipient', CASE h.role WHEN 'owner' THEN 'owner' ELSE h.person_id END, 'items', i); END IF;
+  END LOOP;
+  RETURN v;
+END $$;
 CREATE FUNCTION pg_temp.latched(p_key text) RETURNS boolean LANGUAGE sql AS $$
     SELECT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'finance:bank_end' AND key = p_key AND state = 'fired');
 $$;
@@ -161,29 +174,29 @@ BEGIN
   v_rp3 := pg_temp.mk('u', v_a_unpaired, v_tgt, v_l, 'bank');
   PERFORM pg_temp.mk('k', v_a_child, v_tgt, v_l, 'bank');
   PERFORM pg_temp.mk('g', v_cash, v_tgt, v_l, 'bank');
-  v_r := finance.fn_bank_end_claim(v_today);
+  v_r := pg_temp.claim(v_today);
   v_m := pg_temp.msgs(v_r);
   IF v_m <> 'owner:g,k,o,p,u|__be_partner__:p' THEN RAISE EXCEPTION 'FAIL [14-17 Empfaenger]: %', v_m; END IF;
-  IF v_r->0->>'chat_id' IS NOT NULL OR (v_r->1->>'chat_id')::bigint <> 7402 THEN RAISE EXCEPTION 'FAIL [14 chat_id]: %', v_r; END IF;
-  IF (SELECT i->>'holder_name' FROM jsonb_array_elements(v_r->0->'items') i WHERE i->>'name' = 'p') IS DISTINCT FROM 'Petra' THEN
-    RAISE EXCEPTION 'FAIL [14 Name beim Owner]: %', v_r->0; END IF;
-  IF (SELECT i->>'holder_name' FROM jsonb_array_elements(v_r->0->'items') i WHERE i->>'name' = 'o') IS NOT NULL THEN
-    RAISE EXCEPTION 'FAIL [15 eigener Name ohne Klammer]: %', v_r->0; END IF;
+  -- der Owner liest am fremden Auftrag den Namen, am eigenen nicht
+  SELECT jsonb_object_agg(e->>'name', e->'text') INTO v_row FROM jsonb_array_elements(finance.fn_open_items(jsonb_build_object('person_id', '__be_owner__', 'chat_id', '7401', 'role', 'owner',
+      'news', (SELECT jsonb_agg('bank_end:' || (i->>'head')) FROM jsonb_array_elements(v_r->0->'items') i)))) e WHERE e->>'key' LIKE 'bank_end:%';
+  IF v_row->'p'->'params'->>'holder' IS DISTINCT FROM 'Petra' OR v_row->'p'->>'value' IS DISTINCT FROM 'finance.open.bank_end_other' THEN RAISE EXCEPTION 'FAIL [14 Name beim Owner]: %', v_row; END IF;
+  IF v_row->'o'->>'value' IS DISTINCT FROM 'finance.open.bank_end' OR v_row->'g'->>'value' IS DISTINCT FROM 'finance.open.bank_end' THEN RAISE EXCEPTION 'FAIL [15 eigener ohne Namen]: %', v_row; END IF;
   RAISE NOTICE 'PASS [14-17] Empfaenger';
 
   -- [6/20] Zweiter Claim am selben Tag: nichts
-  IF finance.fn_bank_end_claim(v_today) <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [6 Einmaligkeit]'; END IF;
+  IF pg_temp.claim(v_today) <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [6 Einmaligkeit]'; END IF;
   RAISE NOTICE 'PASS [6/20] Einmaligkeit';
 
   -- [16 Fortsetzung] Kopplung im Fenster: der Partner bekommt die Erinnerung noch (Owner nicht erneut)
   UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,2,telegram_user_id}', '7403') WHERE name = 'family';
-  v_m := pg_temp.msgs(finance.fn_bank_end_claim(v_today));
+  v_m := pg_temp.msgs(pg_temp.claim(v_today));
   IF v_m <> '__be_unpaired__:u' THEN RAISE EXCEPTION 'FAIL [16 nachtraeglich gekoppelt]: %', v_m; END IF;
   RAISE NOTICE 'PASS [16] nachtraeglich gekoppelt';
 
   -- [7] Verlaengern: neues L -> erneut faellig
   UPDATE finance.recurring_payments SET valid_to = v_l + 32, schedule_day_of_month = NULL WHERE id = v_rp3;
-  v_m := pg_temp.msgs(finance.fn_bank_end_claim(v_today + 40));
+  v_m := pg_temp.msgs(pg_temp.claim(v_today + 40));
   IF v_m NOT LIKE '%u%' OR v_m NOT LIKE 'owner:%' THEN RAISE EXCEPTION 'FAIL [7 Verlaengern]: %', v_m; END IF;
   RAISE NOTICE 'PASS [7] Verlaengern';
 
@@ -191,13 +204,13 @@ BEGIN
   DELETE FROM finance.recurring_payments;
   v_rp := pg_temp.mk('p2', v_a_partner, v_tgt, v_l, 'bank');
   INSERT INTO agent.reminder_prefs (person_id, cron_key, enabled) VALUES ('__be_partner__', 'remind_bank_end_person', false);
-  v_m := pg_temp.msgs(finance.fn_bank_end_claim(v_today));
+  v_m := pg_temp.msgs(pg_temp.claim(v_today));
   IF v_m <> 'owner:p2' OR pg_temp.latched(v_rp || ':' || v_l || ':__be_partner__') THEN RAISE EXCEPTION 'FAIL [18 Person aus]: %', v_m; END IF;
   DELETE FROM agent.reminder_prefs WHERE person_id = '__be_partner__';
   DELETE FROM finance.recurring_payments;
   v_rp := pg_temp.mk('p3', v_a_partner, v_tgt, v_l, 'bank');
   UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'remind_bank_end';
-  v_m := pg_temp.msgs(finance.fn_bank_end_claim(v_today));
+  v_m := pg_temp.msgs(pg_temp.claim(v_today));
   IF v_m <> '__be_partner__:p3' OR pg_temp.latched(v_rp || ':' || v_l || ':owner') THEN RAISE EXCEPTION 'FAIL [19 Haushalt aus]: %', v_m; END IF;
   UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'remind_bank_end';
   RAISE NOTICE 'PASS [18/19] Abschalten';
@@ -214,7 +227,7 @@ BEGIN
   IF NOT pg_temp.latched(v_rp || ':' || finance.fn_recurring_last_due(v_rp) || ':owner')
      OR pg_temp.latched(v_rp || ':' || finance.fn_recurring_last_due(v_rp) || ':__be_partner__') THEN
     RAISE EXCEPTION 'FAIL [21 nur Owner-Key]: %', v_r; END IF;
-  v_m := pg_temp.msgs(finance.fn_bank_end_claim(finance.fn_recurring_last_due(v_rp) + 3));
+  v_m := pg_temp.msgs(pg_temp.claim(finance.fn_recurring_last_due(v_rp) + 3));
   IF v_m <> '__be_partner__:stop' THEN RAISE EXCEPTION 'FAIL [21 Owner still, Inhaber bekommt]: %', v_m; END IF;
   RAISE NOTICE 'PASS [8/21] Beenden im Bot';
 
@@ -224,33 +237,11 @@ BEGIN
     ('finance:bank_end', '2:2026-01-01:owner', 'fired', v_today - 399),
     ('finance', 'fremd:alt', 'fired', v_today - 500)
   ON CONFLICT DO NOTHING;
-  PERFORM finance.fn_bank_end_claim(v_today);
+  PERFORM pg_temp.claim(v_today);
   IF pg_temp.latched('1:2024-01-01:owner') OR NOT pg_temp.latched('2:2026-01-01:owner')
      OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'finance' AND key = 'fremd:alt') THEN
     RAISE EXCEPTION 'FAIL [21a GC]'; END IF;
   RAISE NOTICE 'PASS [21a] GC';
-
-  -- [Budget] kein Platz -> nichts gemerkt, Folgetag gemeldet; Owner und Partner je eigenes Budget
-  DELETE FROM finance.recurring_payments;
-  DELETE FROM core.notification_state WHERE source = 'finance:bank_end';
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
-  v_rp := pg_temp.mk('bu', v_a_partner, v_tgt, v_l, 'bank');
-  PERFORM core.fn_proactive_claim(NULL, 'x1', 'normal'); PERFORM core.fn_proactive_claim(NULL, 'x2', 'normal');
-  v_m := pg_temp.msgs(finance.fn_bank_end_claim(v_today));
-  IF v_m <> '__be_partner__:bu' OR pg_temp.latched(v_rp || ':' || v_l || ':owner') THEN RAISE EXCEPTION 'FAIL [Budget voll]: %', v_m; END IF;
-  UPDATE core.proactive_budget SET day = day - 1;
-  v_m := pg_temp.msgs(finance.fn_bank_end_claim(v_today));
-  IF v_m <> 'owner:bu' OR NOT pg_temp.latched(v_rp || ':' || v_l || ':owner') THEN RAISE EXCEPTION 'FAIL [Budget Folgetag]: %', v_m; END IF;
-  -- gemeldet -> kein Slot
-  DELETE FROM core.proactive_budget;
-  v_m := pg_temp.msgs(finance.fn_bank_end_claim(v_today));
-  IF v_m <> '' OR EXISTS (SELECT 1 FROM core.proactive_budget) THEN RAISE EXCEPTION 'FAIL [Budget told]: %', v_m; END IF;
-  RAISE NOTICE 'PASS [Budget]';
-
-  -- [Rollen] Der Cron laeuft unter finance_rw, die Lese-fn auch unter finance_ro (Details test_role_permissions)
-  SET LOCAL ROLE finance_rw;
-  PERFORM finance.fn_bank_end_claim(v_today);
-  RESET ROLE;
 
   -- [10] Reset raeumt beide Latch-Quellen
   PERFORM finance.fn_feed_down_claim('prices');

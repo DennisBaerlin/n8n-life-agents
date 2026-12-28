@@ -174,13 +174,18 @@ export interface PicturesOrder {
   buttons: InlineButton[][] | ((images: number) => InlineButton[][]);
   // Nachricht vor mehreren Bildern. Kommt sie nicht an, gehen die Bilder trotzdem hinaus.
   announce?(images: number): { text: string; button: InlineButton };
-  // Höchste Fassung je Kandidat, wenn ein Bild später ausgetauscht wird: Ist sie zu hoch, gilt der nächste, sonst bleibt der letzte passende.
-  probe?: PictureCandidate[];
+
   // Abstand zwischen zwei Bildern.
   gapMs?: number;
 }
 // null = kein Bild oder nicht alle kamen an; dann schickt der Aufrufer seinen Text. Wirft nie.
 export type SendPictures = (order: PicturesOrder) => Promise<{ ids: number[] } | null>;
+// Fertige Nachricht aus der Datenbank. parts = derselbe Text in Stücken, b = fett. picture = dieselbe Nachricht als Bild mit eigenen Knöpfen;
+// text und buttons bleiben der Ersatz. note = Eintrag ins Gedächtnis von Berater und Verteiler, nur wenn sie ankam.
+export interface ReadyMessage {
+  text: string; parts?: { t?: string; b?: boolean }[] | null; buttons?: InlineButton[][] | null;
+  picture?: { template: string; lang?: Lang; data: JsonObject; caption?: string; buttons?: InlineButton[][] } | null; note?: { agent: string; msg: Json } | null;
+}
 
 // ---- Texte --------------------------------------------------------------------------------------------------------
 // Rückgabe von core.fn_ui_texts_for.
@@ -467,8 +472,11 @@ export interface CronContext extends TextAccess, SecretAccess {
   readonly pictures: SendPictures;
   readonly log: Log;
   readonly signal: AbortSignal;
-  // Schickt die offene Frage dieses Chats, die core.fn_next_chat_prompt gerade nennt. Wirft nie.
-  duePrompt(chatId: string): Promise<{ sent: boolean; prompt_id: string | null }>;
+  // Schickt die offene Frage dieses Chats, die core.fn_next_chat_prompt gerade nennt: ohne Angabe nur die wartende Meldung eines Pakets, mit
+  // 'morning' die eben aufgerufene Frage. Wirft nie.
+  duePrompt(chatId: string, kind?: 'notice' | 'morning'): Promise<{ sent: boolean; prompt_id: string | null }>;
+  // true = Telegram hat sie angenommen. Wirft nie.
+  sendReady(chatId: string, m: ReadyMessage): Promise<boolean>;
   // Schickt den nächsten offenen Schritt zum veröffentlichten Plan, wenn heute noch Platz für eine ungefragte Nachricht ist. Wirft nie.
   rolloutNext(chatId: string): Promise<void>;
   // Schreiben ohne Karte, mit Schritt im Lauf-Protokoll. Ein ok:false der fn kommt als Wert zurück, ein technischer Fehler wirft write_failed;

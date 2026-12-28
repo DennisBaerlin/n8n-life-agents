@@ -570,12 +570,11 @@ describe('packageKnowledge', () => {
 
   test('wird einmal je Prozess gelesen', () => { assert.equal(packageKnowledge(), k); });
 
-  test('Reihenfolgen wie in guide und den beiden Zeitplänen', () => {
+  test('Reihenfolgen wie in guide und der Morgen-Nachricht', () => {
     const guide = /order: \[([^\]]*)\], plan_order: \[([^\]]*)\]/.exec(GUIDE.text)!;
-    const resume = /'order', jsonb_build_array\(([^)]*)\), 'plan_order', jsonb_build_array\(([^)]*)\)/.exec(workflow('core', 'agent.advisor.cron_resume_nudge').text)!;
-    for (const m of [guide, resume]) assert.deepEqual([k.stepOrder, k.planOrder], [list(m[1]!), list(m[2]!)]);
-    const areas = /'order', jsonb_build_array\(([^)]*)\)/.exec(workflow('core', 'agent.guide.cron_onboarding_nudge').text)!;
-    assert.deepEqual(k.areaOrder, list(areas[1]!));
+    const morning = /'order', jsonb_build_array\(([^)]*)\), 'plan_order', jsonb_build_array\(([^)]*)\)/.exec(workflow('core', 'core.cron_morning').text)!;
+    for (const m of [guide, morning]) assert.deepEqual([k.stepOrder, k.planOrder], [list(m[1]!), list(m[2]!)]);
+    assert.deepEqual(k.areaOrder, [...new Set(k.stepOrder.map((step) => step.split(':')[0]))]);
     assert.ok(k.stepOrder.length > 10 && k.planOrder.length > 1 && k.areaOrder.length > 3);
   });
 

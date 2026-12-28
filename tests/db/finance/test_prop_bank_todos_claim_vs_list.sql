@@ -1,9 +1,9 @@
 -- tests/db/finance/test_prop_bank_todos_claim_vs_list.sql
--- Eigenschafts-Test: Bank-Nachrichten abholen (fn_bank_todo_claim) und Altbestand nachholen (fn_bank_todo_backfill) gegen
+-- Eigenschafts-Test: Bank-Nachrichten abholen (fn_bank_todo_morning, am Ende des Eintragens fn_bank_todo_claim) und Altbestand nachholen (fn_bank_todo_backfill) gegen
 -- die Bank-Liste (fn_bank_todo_groups).
 --   C1 die erste Nachricht je Empfaenger enthaelt genau das, was seine Liste zeigt; gestempelt (first_sent_at) ist danach
 --      genau das Gesendete; am selben Tag kommt nichts ein zweites Mal
---   C2 ueber 30 Tage bekommt ein Empfaenger jeden Punkt dreimal (Start und zwei Nachfragen), eine Kuendigung einmal
+--   C2 ueber 30 Tage ist jeder Punkt je Empfaenger dreimal der Anlass (Start und zwei Nachfragen), eine Kuendigung einmal
 --   C3 nach dem Nachholen waechst die Liste um genau die Ketten aus erledigten Vormerkungen ohne Buchung und ohne Punkt;
 --      die Uebergabe-Nachricht enthaelt sie; ein zweiter Lauf aendert nichts
 -- Werte erfunden, db_test ohne seed_data -> Registry self-seeden.
@@ -38,9 +38,11 @@ CREATE FUNCTION pg_temp.sent(r jsonb, p_recipient text) RETURNS int[] LANGUAGE s
     FROM jsonb_array_elements(r) m, jsonb_array_elements(m->'groups') g, jsonb_array_elements(g->'items') i
    WHERE m->>'recipient' = p_recipient;
 $f$;
-CREATE FUNCTION pg_temp.free_budget() RETURNS void LANGUAGE sql AS $f$
-  DELETE FROM core.proactive_budget; DELETE FROM core.proactive_deferred;
+-- Punkte, die der Anlass waren (die Nachricht zeigt dazu alles, was bei derselben Bank noch offen ist)
+CREATE FUNCTION pg_temp.reminded(r jsonb, p_recipient text) RETURNS int[] LANGUAGE sql AS $f$
+  SELECT COALESCE(array_agg(split_part(l->>'key', ':', 1)::int), '{}') FROM jsonb_array_elements(r) m, jsonb_array_elements(m->'latches') l WHERE m->>'recipient' = p_recipient;
 $f$;
+\ir ../../util/util_bank_todo_morning.sql
 
 DO $$
 DECLARE
@@ -68,19 +70,19 @@ BEGIN
   IF cardinality(v_own) <> 5 OR cardinality(v_par) <> 1 THEN RAISE EXCEPTION 'FAIL setup: % / %', v_own, v_par; END IF;
 
   FOR v_day IN 0..30 LOOP
-    PERFORM pg_temp.free_budget();
-    r := finance.fn_bank_todo_claim(core.fn_today() + v_day);
-    v_seen_o := v_seen_o || pg_temp.sent(r, 'owner');
-    v_seen_p := v_seen_p || pg_temp.sent(r, '__pbc_p__');
+    r := pg_temp.morning(core.fn_today() + v_day);
+    v_seen_o := v_seen_o || pg_temp.reminded(r, 'owner');
+    v_seen_p := v_seen_p || pg_temp.reminded(r, '__pbc_p__');
     IF v_day = 0 THEN
       -- C1
       IF pg_temp.sent(r, 'owner') IS DISTINCT FROM v_own OR pg_temp.sent(r, '__pbc_p__') IS DISTINCT FROM v_par THEN
         RAISE EXCEPTION 'FAIL C1: gesendet %/% statt Liste %/%', pg_temp.sent(r, 'owner'), pg_temp.sent(r, '__pbc_p__'), v_own, v_par; END IF;
       IF (SELECT COALESCE(array_agg(id ORDER BY id), '{}') FROM finance.bank_todos WHERE first_sent_at IS NOT NULL) IS DISTINCT FROM v_own THEN
         RAISE EXCEPTION 'FAIL C1: Sende-Stempel passt nicht zum Gesendeten'; END IF;
-      PERFORM pg_temp.free_budget();
-      r := finance.fn_bank_todo_claim();
+      r := pg_temp.morning();
       IF r <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL C1 zweiter Lauf: %', r; END IF;
+      r := finance.fn_bank_todo_morning('{"person_id": "__pbc_o__", "chat_id": "7821", "role": "owner"}');
+      IF r <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL C1 zweiter Lauf, nur der Owner: %', r; END IF;
     END IF;
   END LOOP;
   -- C2
@@ -127,7 +129,7 @@ BEGIN
   PERFORM finance.fn_bank_todo_backfill();
   IF (SELECT count(*) FROM finance.bank_todos) <> v_rows OR pg_temp.listed('7821') IS DISTINCT FROM v_after THEN
     RAISE EXCEPTION 'FAIL C3: zweiter Lauf aendert die Liste'; END IF;
-  r := finance.fn_bank_todo_claim(core.fn_today(), 'handoff');
+  r := jsonb_build_array(finance.fn_bank_todo_claim() || '{"recipient": "owner"}');
   IF pg_temp.sent(r, 'owner') IS DISTINCT FROM v_after THEN
     RAISE EXCEPTION 'FAIL C3: Uebergabe-Nachricht % statt %', pg_temp.sent(r, 'owner'), v_after; END IF;
   RAISE NOTICE 'PASS prop bank todos backfill vs list [C3]';

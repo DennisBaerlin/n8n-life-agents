@@ -1,4 +1,4 @@
-// Bilder senden: Auswahl mit Höhen-Probe, Mal-Budget, Ankündigung, Knöpfe nur am letzten Bild, sonst null für die Text-Fassung. Dazu derselbe
+// Bilder senden: Auswahl, Mal-Budget, Ankündigung, Knöpfe nur am letzten Bild, sonst null für die Text-Fassung. Dazu derselbe
 // Weg aus einem Zeitplan heraus. Die Karten prüft park.test.ts, die offene Frage ingress_deliver.test.ts.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -67,18 +67,6 @@ test('Kein Bild oder nicht alle angenommen: null und ein Grund im Protokoll', as
   for (const [order, o, reason, sent] of cases) {
     const r = await run(order, o);
     assert.deepEqual([r.result, r.reasons, r.sent.length], [null, [reason], sent], reason);
-  }
-});
-
-test('Höhen-Probe: Ist die höchste Fassung zu hoch, gilt der nächste Kandidat; sonst bleibt der letzte, der passte', async () => {
-  const order = { candidates: [[spec('groß')], two], probe: [[spec('groß+')], [spec('a+'), spec('b+')]] };
-  for (const [o, want, painted] of [
-    [{}, ['Satz groß'], 'groß,groß+'], [{ tooTall: ['groß+'] }, ['2 Bilder folgen', 'Satz a', 'Satz b'], 'groß,groß+,a,b,a+,b+'],
-    [{ tooTall: ['groß+', 'a'] }, ['Satz groß'], 'groß,groß+,a'], [{ tooTall: ['groß+'], fails: ['b'] }, ['Satz groß'], 'groß,groß+,a,b'],
-    [{ fails: ['groß+'] }, ['Satz groß'], 'groß,groß+'], [{ tooTall: ['groß', 'a+'] }, ['2 Bilder folgen', 'Satz a', 'Satz b'], 'groß,a,b,a+'],
-  ] as const) {
-    const r = await run(order, o as Parameters<typeof run>[1]);
-    assert.deepEqual([r.sent.map((s) => s[1]), r.painted.map((p) => p.id).join()], [want, painted]);
   }
 });
 

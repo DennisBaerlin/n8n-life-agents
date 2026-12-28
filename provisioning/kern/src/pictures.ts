@@ -2,9 +2,8 @@
 // Knöpfe am letzten. Vorbilder: core.sub_hitl_send, pictureMessages (list_picture.js), New-ListPhotoChain.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { checkPictureSequence, makePainter, pickPictures } from './card_picture.ts';
-import type { PaintResult } from './card_picture.ts';
 import { codeOf } from './log.ts';
-import type { Db, HttpClient, Log, PictureCandidate, PictureSpec, PicturesOrder, TelegramOut } from './types.ts';
+import type { Db, HttpClient, Log, PicturesOrder, TelegramOut } from './types.ts';
 
 export interface PictureDeps { db: Pick<Db, 'as'>; tg: Pick<TelegramOut, 'sendPhoto' | 'sendText'>; http: HttpClient; log: Log; painterUrl: string }
 // budgetMs 0 = keine Bilder. stepMs = Obergrenze ab dem zweiten Bild.
@@ -27,36 +26,20 @@ export async function paintSettings(d: Pick<PictureDeps, 'db' | 'log'>, kind: 'c
   }
 }
 
-type Paint = (spec: PictureSpec) => Promise<PaintResult>;
-type Picked = { images: Buffer[]; specs: PictureCandidate };
-
-async function pick(candidates: { specs: PictureCandidate; tallest?: PictureCandidate }[], paint: Paint): Promise<Picked | { text: string }> {
-  let best: Picked | null = null;
-  for (let at = 0; at < candidates.length;) {
-    const found = await pickPictures(candidates.slice(at).map((c) => c.specs), paint);
-    if ('text' in found) return best ?? found;
-    at += found.candidate;
-    const { specs, tallest } = candidates[at++]!;
-    best = { images: found.images, specs };
-    const probe = tallest && await pickPictures([tallest], paint);
-    // Nur zu hoch zählt: Ist das Budget aufgebraucht, bleibt das Bild, das schon da ist.
-    if (!probe || !('text' in probe) || probe.text !== 'too_tall') return best;
-  }
-  return best ?? { text: 'too_tall' };
-}
-
 async function show(d: PictureDeps, o: PicturesOrder, s: PaintSettings): Promise<{ ids: number[] } | { text: string }> {
   if (!(s.budgetMs > 0)) return { text: 'switched_off' };
   const paint = makePainter({ url: d.painterUrl }, d.http);
   const until = Date.now() + s.budgetMs;
   let step = Infinity;
-  const picked = await pick(o.candidates.map((specs, i) => ({ specs, tallest: o.probe?.[i] })).filter((c) => c.specs.length <= s.maxImages), (spec) => {
+  const candidates = o.candidates.filter((specs) => specs.length <= s.maxImages);
+  const picked = await pickPictures(candidates, (spec) => {
     const budgetMs = Math.min(until - Date.now(), step);
     step = s.stepMs ?? Infinity;
     return paint(spec, { theme: s.theme, lang: o.lang, budgetMs });
   });
   if ('text' in picked) return picked;
-  const { images, specs } = picked;
+  const { images } = picked;
+  const specs = candidates[picked.candidate]!;
   const last = images.length - 1;
   const captions = specs.map((spec, i) => (i === last ? o.caption ?? spec.caption : spec.caption));
   const bad = checkPictureSequence(specs, captions);

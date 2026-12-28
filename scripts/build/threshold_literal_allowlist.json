@@ -82,7 +82,7 @@
     { "file": "packages/core/db/migrations/R__fn_monitor_drawdown_reference.sql", "literal": "cmp 2000", "count": 1, "reason": "law:history_sql hoechstens 2000 Zeichen (Shape-Guard, im Fehlertext genannt)" },
     { "file": "packages/core/db/migrations/R__fn_chat_prompt_recall_id.sql", "literal": "interval 30 seconds", "count": 1, "reason": "tech:Doppeltipp-Sperre, so lange kann der Versand einer Karte mit Bild dauern" },
     { "file": "packages/core/db/migrations/R__fn_next_chat_prompt.sql", "literal": "interval 5 minutes", "count": 1, "reason": "tech:Marke recall_due verfaellt, sonst kaeme nach einem abgebrochenen Versand spaeter ungefragt eine Karte" },
-    { "file": "packages/core/db/migrations/R__fn_open_items.sql", "literal": "cmp 59", "count": 1, "reason": "tech:Telegram callback_data hoechstens 64 Byte, minus 5 fuer das Praefix open:" },
+    { "file": "packages/core/db/migrations/R__fn_open_items.sql", "literal": "cmp 57", "count": 1, "reason": "tech:Telegram callback_data hoechstens 64 Byte, minus 7 fuer das Praefix open:m:" },
     { "file": "packages/core/db/migrations/R__fn_next_chat_prompt.sql", "literal": "interval 10 minutes", "count": 1, "reason": "tech:ab hier gilt eine nie gesendete Auswahl-Frage als verloren (haengender Send bis 5 min)" },
     { "file": "packages/core/db/migrations/R__fn_next_chat_prompt.sql", "literal": "interval 30 days", "count": 1, "reason": "tech:Aufraeum-Frist beantworteter oder ersetzter Chat-Fragen" },
     { "file": "packages/core/db/migrations/R__fn_note_proactive_turn.sql", "literal": "cmp 80", "count": 1, "reason": "law:Param-Text hoechstens 80 Zeichen ohne URL (Datenschutz-Schutz im Merker)" },

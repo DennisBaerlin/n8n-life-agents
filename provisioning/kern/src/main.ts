@@ -14,6 +14,7 @@ import { makeHttp } from './http.ts';
 import { coreRoutes } from './ingress/callbacks/routes.ts';
 import { finishTurn, stickerSender } from './ingress/deliver.ts';
 import { sendDuePrompt } from './ingress/due_prompt.ts';
+import { sendReady } from './ready.ts';
 import { makeIngress } from './ingress/ingress.ts';
 import type { Ingress, IngressParts } from './ingress/ingress.ts';
 import { manifestView } from './ingress/manifest_view.ts';
@@ -230,7 +231,9 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       return {
         runId, key: cron.key, package: cron.package, dueAt, ownerChatId: config.ownerChatId, db: { as: (role) => db.as(role) }, http, model, tg: unasked, log, signal,
         secret: secrets(cron.package), ...textAccess(db.as('host')), pictures: picturesOver(own),
-        duePrompt: (chatId) => sendDuePrompt(chatId, { replied: false, runStartedAt: '', sendNext: 'notice', agent: '' }, { ...own, http, log, painterUrl: config.cardUrl }),
+        duePrompt: (chatId, kind = 'notice') => sendDuePrompt(chatId, { replied: false, runStartedAt: '', sendNext: kind, agent: '' }, { ...own, http, log, painterUrl: config.cardUrl }),
+        // telegram_error steht schon im Protokoll.
+        sendReady: (chatId, m) => sendReady(chatId, m, { ...own, http, log, painterUrl: config.cardUrl }).then(() => true, () => false),
         rolloutNext: (chatId) => rolloutNext({ ...sender, handoffPicture: (p) => sendHandoffPicture(p, { ...sender, pictures: picturesOver(own) }) },
           { chatId, footerKey: 'core.reminders.card_footer', skip: false, budget: true }),
         async write(call, params) {

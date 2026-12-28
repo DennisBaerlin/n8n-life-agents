@@ -7,7 +7,9 @@
 --     dasselbe update_id erneut (Telegram-Webhook-Retry) -> drop (keine neue Zeile)
 --   kind: text (message.text, das nach fuehrendem Leerraum nicht mit '/' beginnt), file (message.photo |
 --   message.document), solo (alles andere: Befehl, Sprache, Audio, Video ...).
---   Raeumt vorher Zeilen > 2 min weg (Aufraeumen bei jedem Eingang, kein Cron).
+--   Ein Knopf-Tipp (callback_query) wird als solo vermerkt (Chat aus callback_query.message, Absender callback_query.from): nur Zeit und
+--   Chat, fuer die Ruhe vor der Morgen-Nachricht (core.fn_chat_quiet).
+--   Raeumt vorher auf (bei jedem Eingang, kein Cron): unbeanspruchte Zeilen > 2 min, beanspruchte (ohne Inhalt) > 1 h.
 --   Fehlende exec_id = Bau-Fehler des Aufrufers -> RAISE (der Eingang ist fail-open, der Lauf geht weiter).
 --   p: { update (Pflicht, Telegram-Update mit message), exec_id (Pflicht) }
 --   Rueckgabe: {ok:true, action: wait|process|drop, kind, duplicate} | {ok:false, reason}
@@ -18,7 +20,8 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_exec text  := NULLIF(trim(p->>'exec_id'), '');
     v_u    jsonb := p->'update';
-    v_m    jsonb := p->'update'->'message';
+    v_cq   jsonb := p->'update'->'callback_query';
+    v_m    jsonb := COALESCE(p->'update'->'message', (p->'update'->'callback_query'->'message') || jsonb_build_object('from', p->'update'->'callback_query'->'from'));
     v_uid  bigint;
     v_kind text;
     v_new  boolean;
@@ -36,12 +39,13 @@ BEGIN
 
     -- Befehl wie der Command-Router (JS .trim()): fuehrender Leerraum inkl. Zeilenumbruch zaehlt nicht
     v_kind := CASE
+        WHEN v_cq IS NOT NULL THEN 'solo'
         WHEN jsonb_typeof(v_m->'photo') = 'array' OR jsonb_typeof(v_m->'document') = 'object' THEN 'file'
         WHEN jsonb_typeof(v_m->'text') = 'string' AND (v_m->>'text') !~ '^\s*/' THEN 'text'
         ELSE 'solo'
     END;
 
-    DELETE FROM agent.ingress_buffer WHERE registered_at < clock_timestamp() - interval '2 minutes';
+    DELETE FROM agent.ingress_buffer WHERE registered_at < clock_timestamp() - CASE WHEN claimed_by IS NULL THEN interval '2 minutes' ELSE interval '1 hour' END;
 
     INSERT INTO agent.ingress_buffer (update_id, chat_id, from_id, message_id, kind, exec_id, payload, claimed_by)
     VALUES (v_uid,

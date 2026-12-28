@@ -121,12 +121,12 @@ test('Zeitplan career.refresh_market_signals: holt, schreibt über den einen Sch
 });
 
 test('Schalter eines Zeitplans heißt anders als der Zeitplan: /health nennt ihn, und core.fn_kern_status liest damit ein und aus', async () => {
-  const k = await kern({ db, packagesDir: join(REPO, 'packages'), crons: ['core.check_triggers', 'core.resume_nudge', 'core.review'] });
+  const k = await kern({ db, packagesDir: join(REPO, 'packages'), crons: ['core.check_triggers', 'core.review'] });
   const { cron_keys } = (await call(k, 'GET', '/health')).body;
   await k.stop();
-  assert.deepEqual(cron_keys, [{ key: 'core.check_triggers', enable_key: null }, { key: 'core.resume_nudge', enable_key: 'advisor_resume' }, { key: 'core.review', enable_key: 'plan_review' }]);
+  assert.deepEqual(cron_keys, [{ key: 'core.check_triggers', enable_key: null }, { key: 'core.review', enable_key: 'plan_review' }]);
   const { crons } = await admin.fn<{ crons: JsonObject[] }>('core.fn_kern_status', { keys: cron_keys! });
-  assert.deepEqual(crons.map((c) => [c.key, c.enabled]), [['core.check_triggers', null], ['core.resume_nudge', true], ['core.review', false]]);
+  assert.deepEqual(crons.map((c) => [c.key, c.enabled]), [['core.check_triggers', null], ['core.review', false]]);
 });
 
 test('Zeitplan career.refresh_market_signals: eine Stelle ohne Antwort kostet nur ihr Paar; lehnt die Datenbank ab, gilt der Lauf als gescheitert', async () => {

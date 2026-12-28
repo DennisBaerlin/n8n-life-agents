@@ -233,104 +233,124 @@ BEGIN
 END $$;
 
 -- ============================================================
--- fn_bank_todo_claim (WRITE, Latch) -- die heute faelligen Bank-Nachrichten je Empfaenger, jede genau einmal
---   p_mode 'cron': Runde 0 ab 20 Stunden, Nachfass-Runden nach first_sent_at (finance.bank_todo_nudge_days, Default Tag 7 und 21) (beide faellig ->
---   nur die spaetere, stop nie nachgefasst, frueher als 7 Tage vor dem ersten Termin nie). p_mode 'handoff': nur Runde 0,
---   nur der Owner und nur Punkte aus der Uebergabe (fn_bank_todo_in_handoff) oder nachgeholte.
---   Empfaenger wie fn_bank_end_claim: Owner alle (cron_enable.remind_bank_todo), Inhaber partner mit Kopplung die eigenen
---   (remind_bank_todo_person), Kinder nie. Merker 'finance:bank_todo', Key <id>:r<runde>:owner|<person_id>, je Empfaenger:
---   Wer heute nicht darf, verliert nichts; im Modus cron Budget je Empfaenger (Slot 'bank_todo' normal, ohne Platz kein Merker). handoff beansprucht 30 Minuten und liefert latches (Commit/Reset macht core.sub_plan_rollout_next via finance.fn_plan_rollout ueber core.fn_notify_commit/core.fn_notify_resolve).
---   Eingaben: p_on (default heute), p_mode. Rueckgabe: [{recipient, chat_id, groups, latches}], Owner zuerst. Setzt
---   first_sent_at. Tests: tests/db/finance/test_fn_bank_todos.sql
+-- fn_bank_todo_round (READ) -- welche Nachricht zu diesem offenen Bank-Punkt heute dran waere; NULL = keine
+--   0 = die erste, 20 Stunden nach dem Anlegen; 1 und 2 = nachgefasst nach finance.bank_todo_nudge_days ab first_sent_at (beide faellig ->
+--   nur die spaetere, stop nie, frueher als 7 Tage vor dem ersten Termin nie). Ob sie schon hinausging, sagt der Merker.
+--   Eingabe: p_id, p_on. Tests: tests/db/finance/test_fn_bank_todos.sql
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_bank_todo_claim(p_on date DEFAULT core.fn_today(), p_mode text DEFAULT 'cron')
+CREATE OR REPLACE FUNCTION finance.fn_bank_todo_round(p_id int, p_on date DEFAULT core.fn_today())
+RETURNS int LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    t       finance.bank_todos%ROWTYPE;
+    v_nudge text[] := string_to_array(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ',');
+    v_days  int;
+BEGIN
+    SELECT * INTO t FROM finance.bank_todos WHERE id = p_id;
+    IF t.first_sent_at IS NULL THEN
+        RETURN CASE WHEN now() - t.created_at >= interval '20 hours' THEN 0 END;
+    END IF;
+    v_days := p_on - t.first_sent_at::date;
+    IF v_days < v_nudge[1]::int THEN RETURN 0; END IF;
+    IF t.event = 'stop' OR EXISTS (SELECT 1 FROM finance.recurring_payments h
+                                    WHERE h.id = t.head_id AND p_on < GREATEST(h.first_payment_date, h.valid_from) - 7) THEN
+        RETURN NULL;
+    END IF;
+    RETURN CASE WHEN v_days < v_nudge[2]::int THEN 1 ELSE 2 END;
+END $$;
+
+-- ============================================================
+-- fn_bank_todo_morning (WRITE, Merker) -- Bank-Auftraege, die heute in die Morgen-Nachricht einer Person gehoeren
+--   Eine Sache je sichtbarer Gruppe (fn_bank_todo_groups), sobald ein Punkt darin dran ist (fn_bank_todo_round); die uebrigen noch nie
+--   gemeldeten Punkte stehen mit in der Nachricht und gelten damit als gemeldet. Ein neuer Auftrag zeigt die Gruppe sofort; nachgefasst wird
+--   fruehestens nach dem ersten Abstand aus finance.bank_todo_nudge_days seit der letzten Nachricht dazu: bis dahin zurueckgehalten, nicht
+--   gestrichen. Wird nachgefasst, zaehlt das auch fuer die mitgezeigten Punkte, deren Runde vor Ablauf dieses Abstands kaeme.
+--   Schalter remind_bank_todo (Owner) bzw. remind_bank_todo_person (partner); wer heute nicht darf, verliert nichts.
+--   Merker 'finance:bank_todo', Key <id>:r<runde>:owner|<person_id>, reserviert mit core.fn_morning_reserve. Setzt first_sent_at.
+--   p: {person_id, chat_id, role}; p_on. Rueckgabe: [{key 'bank_todo:<first_id>', latches}].
+--   Tests: tests/db/finance/test_fn_bank_todos.sql, tests/db/finance/test_fn_morning_due.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_bank_todo_morning(p jsonb, p_on date DEFAULT core.fn_today())
 RETURNS jsonb LANGUAGE plpgsql VOLATILE AS $$
 DECLARE
-    c_src     CONSTANT text := 'finance:bank_todo';
-    v_ok      boolean := core.fn_reminder_allowed('remind_bank_todo', NULL);
-    v_ttl     interval := CASE WHEN p_mode = 'handoff' THEN interval '30 minutes' END;
-    v_owner   jsonb := '[]'::jsonb;
-    v_olatch  jsonb := '[]'::jsonb;
-    v_people  jsonb := '{}'::jsonb;
-    t         finance.bank_todos%ROWTYPE;
-    h         finance.recurring_payments%ROWTYPE;
-    v_item    jsonb;
-    v_round   int;
-    v_days    int;
-    v_nudge   text[] := string_to_array(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ',');
-    v_pid     text;
-    v_chat    bigint;
-    v_key     text;
-    v_sent    boolean;
-    v_person  jsonb;
-    v_out     jsonb;
-    v_oroom   boolean;              -- Budget nur im Cron: handoff ist Folge einer Handlung
-    v_proom   jsonb := '{}'::jsonb;
+    c_src   CONSTANT text := 'finance:bank_todo';
+    v_owner boolean := COALESCE(p->>'role' = 'owner', false);
+    v_out   jsonb := '[]'::jsonb;
+    v_latch jsonb;
+    v_ids   int[];
+    v_due   int[];
+    v_who   text := CASE WHEN COALESCE(p->>'role' = 'owner', false) THEN 'owner' ELSE p->>'person_id' END;
+    v_gap   int := split_part(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ',', 1)::int;
+    v_hold  boolean;
+    v_nudge boolean;
+    v_key   text;
+    g       jsonb;
+    r       record;
 BEGIN
     PERFORM finance.fn_bank_todo_backfill();
     PERFORM core.fn_notify_forget_before(c_src, (p_on - 400)::timestamptz);
-    FOR t IN SELECT * FROM finance.bank_todos WHERE status = 'open' ORDER BY id LOOP
-        CONTINUE WHEN NOT finance.fn_bank_todo_visible(t.id);
-        v_days := p_on - t.first_sent_at::date;
-        IF p_mode = 'handoff' THEN
-            CONTINUE WHEN NOT finance.fn_bank_todo_in_handoff(t.id);
-            CONTINUE WHEN v_days IS NOT NULL AND v_days >= v_nudge[1]::int;
-            v_round := 0;
-        ELSIF t.first_sent_at IS NULL THEN
-            CONTINUE WHEN now() - t.created_at < interval '20 hours';
-            v_round := 0;
-        ELSE
-            v_round := CASE WHEN v_days < v_nudge[1]::int THEN 0 WHEN v_days < v_nudge[2]::int THEN 1 ELSE 2 END;
-            CONTINUE WHEN v_round > 0 AND t.event = 'stop';
-            IF v_round > 0 THEN
-                SELECT * INTO h FROM finance.recurring_payments WHERE id = t.head_id;
-                CONTINUE WHEN p_on < GREATEST(h.first_payment_date, h.valid_from) - 7;
+    IF NOT core.fn_reminder_allowed(CASE WHEN v_owner THEN 'remind_bank_todo' ELSE 'remind_bank_todo_person' END,
+                                    CASE WHEN v_owner THEN NULL ELSE p->>'person_id' END) THEN
+        RETURN v_out;
+    END IF;
+    FOR g IN SELECT e FROM jsonb_array_elements(finance.fn_bank_todo_groups(p->>'chat_id')) e LOOP
+        v_ids := ARRAY(SELECT (i->>'id')::int FROM jsonb_array_elements(g->'items') i);
+        v_latch := '[]'::jsonb; v_due := '{}'; v_nudge := false;
+        -- nur wirklich Gesendetes zaehlt (ohne Frist festgeschrieben), kein gescheiterter oder gestorbener Lauf
+        v_hold := EXISTS (SELECT 1 FROM core.notification_state s JOIN unnest(v_ids) i ON s.key LIKE i || ':r%:' || v_who
+                           WHERE s.source = c_src AND s.state = 'fired' AND s.expires_at IS NULL AND core.fn_today(s.last_fired_at) > p_on - v_gap);
+        FOR r IN SELECT x.id, x.round FROM (SELECT b.id, finance.fn_bank_todo_round(b.id, p_on) AS round FROM finance.bank_todos b WHERE b.id = ANY (v_ids)) x
+                  WHERE x.round IS NOT NULL ORDER BY x.round, x.id LOOP
+            v_key := r.id || ':r' || r.round || ':' || v_who;
+            IF (r.round = 0 OR NOT v_hold OR v_latch <> '[]'::jsonb) AND core.fn_morning_reserve(c_src, v_key) THEN
+                v_latch := v_latch || jsonb_build_object('source', c_src, 'key', v_key);
+                v_due := v_due || r.id; v_nudge := v_nudge OR r.round > 0;
             END IF;
-        END IF;
+        END LOOP;
+        CONTINUE WHEN v_latch = '[]'::jsonb;
+        FOR r IN SELECT x.id, x.round FROM (SELECT b.id, CASE WHEN b.first_sent_at IS NULL THEN 0 WHEN v_nudge THEN finance.fn_bank_todo_round(b.id, p_on + v_gap - 1) END AS round
+                                              FROM finance.bank_todos b WHERE b.id = ANY (v_ids) AND b.id <> ALL (v_due)) x WHERE x.round IS NOT NULL ORDER BY x.id LOOP
+            v_key := r.id || ':r' || r.round || ':' || v_who;
+            IF core.fn_morning_reserve(c_src, v_key) THEN
+                v_latch := v_latch || jsonb_build_object('source', c_src, 'key', v_key);
+            END IF;
+        END LOOP;
+        UPDATE finance.bank_todos SET first_sent_at = now() WHERE id = ANY (v_ids) AND first_sent_at IS NULL;
+        v_out := v_out || jsonb_build_object('key', 'bank_todo:' || (g->>'first_id'), 'latches', v_latch);
+    END LOOP;
+    RETURN v_out;
+END $$;
 
-        v_item := finance.fn_bank_todo_item(t.id) || jsonb_build_object('round', v_round);
-        v_pid  := v_item->>'holder_person_id';
-        v_sent := false;
-        v_key  := t.id || ':r' || v_round || ':owner';
-        IF v_ok AND p_mode = 'cron' AND v_oroom IS NULL AND NOT core.fn_notify_told(c_src, v_key) THEN
-            v_oroom := core.fn_proactive_claim(NULL, 'bank_todo', 'normal');
-        END IF;
-        IF v_ok AND (p_mode <> 'cron' OR v_oroom) AND core.fn_should_notify(c_src, v_key, v_ttl) THEN
-            v_owner := v_owner || CASE WHEN v_item->>'holder_role' = 'owner'
-                                       THEN jsonb_set(v_item, '{holder_name}', 'null') ELSE v_item END;
-            v_olatch := v_olatch || jsonb_build_object('source', c_src, 'key', v_key);
-            v_sent := true;
-        END IF;
-        -- handoff: nur der Owner (die Abfolge sendet in seinen Chat); das Mitglied bekommt Runde 0 ueber den Cron
-        IF v_item->>'holder_role' = 'partner' AND p_mode = 'cron' THEN
-            v_chat := core.fn_person_chat_id(v_pid);
-            v_key  := t.id || ':r' || v_round || ':' || v_pid;
-            IF v_chat IS NOT NULL AND core.fn_reminder_allowed('remind_bank_todo_person', v_pid)
-               AND NOT v_proom ? v_pid AND NOT core.fn_notify_told(c_src, v_key) THEN
-                v_proom := v_proom || jsonb_build_object(v_pid, core.fn_proactive_claim(v_pid, 'bank_todo', 'normal'));
-            END IF;
-            IF v_chat IS NOT NULL AND core.fn_reminder_allowed('remind_bank_todo_person', v_pid)
-               AND COALESCE((v_proom->>v_pid)::boolean, false)
-               AND core.fn_should_notify(c_src, v_key, v_ttl) THEN
-                v_person := COALESCE(v_people->v_pid, jsonb_build_object('recipient', v_pid, 'chat_id', v_chat, 'items', '[]'::jsonb, 'latches', '[]'::jsonb));
-                v_people := jsonb_set(v_people, ARRAY[v_pid], v_person
-                    || jsonb_build_object('items', (v_person->'items') || v_item,
-                                          'latches', (v_person->'latches') || jsonb_build_object('source', c_src, 'key', v_key)), true);
-                v_sent := true;
-            END IF;
-        END IF;
-        IF v_sent AND t.first_sent_at IS NULL THEN
-            UPDATE finance.bank_todos SET first_sent_at = now() WHERE id = t.id;
+-- ============================================================
+-- fn_bank_todo_claim (WRITE, Merker) -- die Bank-Liste am Ende des Eintragens: noch nie gemeldete Punkte aus der Uebergabe
+--   (fn_bank_todo_in_handoff) oder nachgeholte, nur fuer den Owner (die Abfolge sendet in seinen Chat; das Mitglied bekommt seine in der
+--   Morgen-Nachricht). Merker wie fn_bank_todo_morning (Runde 0), 30 Minuten beansprucht; fest schreibt sie core.sub_plan_rollout_next.
+--   Eingabe: p_on (default heute). Rueckgabe: {groups, latches} | NULL, wenn nichts dran ist. Setzt first_sent_at.
+--   Tests: tests/db/finance/test_fn_bank_todos.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_bank_todo_claim(p_on date DEFAULT core.fn_today())
+RETURNS jsonb LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+    c_src   CONSTANT text := 'finance:bank_todo';
+    v_first int := split_part(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ',', 1)::int;
+    v_items jsonb := '[]'::jsonb;
+    v_latch jsonb := '[]'::jsonb;
+    t       finance.bank_todos%ROWTYPE;
+    v_item  jsonb;
+    v_key   text;
+BEGIN
+    PERFORM finance.fn_bank_todo_backfill();
+    IF NOT core.fn_reminder_allowed('remind_bank_todo', NULL) THEN RETURN NULL; END IF;
+    FOR t IN SELECT * FROM finance.bank_todos WHERE status = 'open' ORDER BY id LOOP
+        CONTINUE WHEN NOT finance.fn_bank_todo_visible(t.id) OR NOT finance.fn_bank_todo_in_handoff(t.id)
+                   OR p_on - t.first_sent_at::date >= v_first;
+        v_key := t.id || ':r0:owner';
+        IF core.fn_should_notify(c_src, v_key, interval '30 minutes') THEN
+            v_item := finance.fn_bank_todo_item(t.id);
+            v_items := v_items || CASE WHEN v_item->>'holder_role' = 'owner' THEN jsonb_set(v_item, '{holder_name}', 'null') ELSE v_item END;
+            v_latch := v_latch || jsonb_build_object('source', c_src, 'key', v_key);
+            UPDATE finance.bank_todos SET first_sent_at = now() WHERE id = t.id AND first_sent_at IS NULL;
         END IF;
     END LOOP;
-
-    SELECT CASE WHEN jsonb_array_length(v_owner) > 0
-                THEN jsonb_build_array(jsonb_build_object('recipient', 'owner', 'chat_id', NULL,
-                         'groups', finance.fn_bank_todo_group(v_owner), 'latches', v_olatch))
-                ELSE '[]'::jsonb END
-           || COALESCE((SELECT jsonb_agg(jsonb_build_object('recipient', value->'recipient', 'chat_id', value->'chat_id',
-                                         'groups', finance.fn_bank_todo_group(value->'items'), 'latches', value->'latches') ORDER BY key)
-                          FROM jsonb_each(v_people)), '[]'::jsonb)
-      INTO v_out;
-    RETURN v_out;
+    IF v_items = '[]'::jsonb THEN RETURN NULL; END IF;
+    RETURN jsonb_build_object('groups', finance.fn_bank_todo_group(v_items), 'latches', v_latch);
 END $$;

@@ -544,6 +544,10 @@ test('Offene Frage: Hinweis mit Eingabefeld zuerst; gesendet heißt, dass Telegr
   const again = bench();
   await sendDuePrompt(String(OWNER), ASK, again.d);
   assert.deepEqual(again.seen, [CARD], 'beim nächsten Mal kommt sie noch einmal');
+  const recall = async () => (await admin.one<{ how: string }>('SELECT core.fn_chat_prompt_recall_id($1::bigint) AS how', [id]))!.how;
+  assert.equal(await recall(), 'due');
+  await sendDuePrompt(String(OWNER), ASK, refused.d);
+  assert.deepEqual([await recall(), await recall()], ['due', 'soon'], 'nach einer Ablehnung geht es sofort wieder');
 });
 
 test('Offene Frage: Schweigt der Berater, kommt sie erneut; die alte Nachricht verliert ihre Knöpfe erst, wenn Telegram die neue annahm', async () => {

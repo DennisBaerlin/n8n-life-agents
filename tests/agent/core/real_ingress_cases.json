@@ -276,7 +276,7 @@
     "pre_sql": "SELECT agent.fn_clear_e2e_data(); SELECT finance.fn_create_account(jsonb_build_object('name','__E2E__ RS Konto','account_type','cash','currency','EUR','opening_balance',1000)); SELECT finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ RS Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ RS Konto'),'direction','income','amount',3000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text)); SELECT agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','test_fixture','plan_name','__E2E__ Entwurf','section_key','emergency_reserve','topic','Notreserve','section_content','Drei Monatsausgaben auf dem Tagesgeld.')); ALTER TABLE agent.advisor_plans DISABLE TRIGGER trg_advisor_plans_touch; UPDATE agent.advisor_plans SET updated_at = now() - interval '5 days' WHERE domain = 'finance' AND status = 'draft' AND plan_name LIKE '__E2E__%'; ALTER TABLE agent.advisor_plans ENABLE TRIGGER trg_advisor_plans_touch;",
     "post_sql": "SELECT agent.fn_clear_e2e_data();",
     "expected_node": "Run plan finance",
-    "notes": "der Knopf [Weiter] der Erinnerung (agent.advisor.cron_resume_nudge) laeuft ueber den Start-Weg des Plan-Knopfs; das Verb resume kennt der Orchestrator nicht und nimmt den Plan-Knopf-Auftrag (fester Text). Ohne plan_id im callback (optional laut core.fn_handle_plan_cb). Mock-LLM: der Berater antwortet mit Standard-Text; die Antwort selbst prueft der bezahlte Fall ac-resume-1a."
+    "notes": "der Knopf [Weiter] der Erinnerung (core.cron_morning) laeuft ueber den Start-Weg des Plan-Knopfs; das Verb resume kennt der Orchestrator nicht und nimmt den Plan-Knopf-Auftrag (fester Text). Ohne plan_id im callback (optional laut core.fn_handle_plan_cb). Mock-LLM: der Berater antwortet mit Standard-Text; die Antwort selbst prueft der bezahlte Fall ac-resume-1a."
   },
   {
     "id": "ri07f",
@@ -556,7 +556,7 @@
     "from_is_bot": true,
     "message_extra": {"pinned_message": {"message_id": 4711, "date": 1700000000, "chat": {"id": 880055071, "type": "private"}, "from": {"id": 7000000001, "is_bot": true, "first_name": "TestBot"}, "document": {"file_id": "test-fake-doc", "file_unique_id": "test-fake-u"}, "caption": "Backup ok", "reply_markup": {"inline_keyboard": [[{"text": "Restore", "callback_data": "test:noop"}]]}}},
     "expected_node": "Human message?",
-    "expected_not_node": "Message update?",
+    "expected_not_node": "Ingress record",
     "notes": "backup_cli.sh pinChatMessage kommt als message vom Bot selbst; ohne Filter Knock-Pfad mit Owner-Karte core.orch.unknown_user."
   },
   {
@@ -567,7 +567,7 @@
     "from_uid": 880055071,
     "message_extra": {"pinned_message": {"message_id": 4712, "date": 1700000000, "chat": {"id": 880055071, "type": "private"}, "text": "x"}},
     "expected_node": "Human message?",
-    "expected_not_node": "Message update?"
+    "expected_not_node": "Ingress record"
   },
   {
     "id": "ri129",

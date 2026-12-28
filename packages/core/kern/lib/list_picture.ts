@@ -1,5 +1,5 @@
 // Liste einer fn (core.fn_list_card, docs/package-contract.md 3.13) -> Bilder der Vorlage list. Portierung von listPicture aus
-// packages/core/build/cards/list_picture.js; Gleichheit prüfen send_tools.test.ts und finance_picture_crons.test.ts.
+// packages/core/build/cards/list_picture.js; Gleichheit prüft send_tools.test.ts.
 import type { CardValue, DbRole, InlineButton, JsonObject, PictureCandidate, PicturesOrder, Queryable, Renderer } from '../../../../provisioning/kern/src/types.ts';
 
 export type ListRow = { symbol?: string; name: string; value?: CardValue; note?: CardValue; flag?: { text: CardValue; tone?: string } | null; detail?: CardValue[] | null;

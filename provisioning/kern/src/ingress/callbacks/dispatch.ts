@@ -1,12 +1,11 @@
 // Weg eines Knopf-Tipps. Erst die Quittung, dann das Markieren, dann alles Weitere: Der Knopf verschwindet, bevor ein Agent rechnet, und
 // lädt nicht zum zweiten Tipp ein.
 import { codeOf } from '../../log.ts';
+import { sendReady } from '../../ready.ts';
 import { handleTap } from '../../tap.ts';
 import type { TapDeps } from '../../tap.ts';
-import type { FnName, InlineButton, Json, JsonObject } from '../../types.ts';
+import type { FnName, InlineButton, Json, JsonObject, ReadyMessage } from '../../types.ts';
 import { launch, thinkingKey } from '../launch.ts';
-import { sendMessage } from '../open_list.ts';
-import type { ListMessage } from '../open_list.ts';
 import { once } from '../queue.ts';
 import { replyIn } from '../turn.ts';
 import type { Turn } from '../turn.ts';
@@ -19,7 +18,7 @@ import { planRoute } from './plan.ts';
 
 // Rückgabe eines Handlers über core.fn_dispatch_callback; Daten einer Route stehen daneben.
 export type Result = JsonObject & {
-  ok?: boolean; toast?: string; route?: string; edit?: { append?: string; mode?: string }; reply?: ListMessage | ListMessage[];
+  ok?: boolean; toast?: string; route?: string; edit?: { append?: string; mode?: string }; reply?: ReadyMessage | ReadyMessage[];
   choice_card?: { text: string; options: Button[]; more: Button }; sticker_event?: string; owner_notice?: string };
 type Button = { text: string; data: string };
 
@@ -122,8 +121,8 @@ async function registryTap(t: Tap, chatType: string): Promise<string | undefined
   if (route?.toast) await t.ack(route.toast(r));
   else if (r.toast || r.ok === true) await d.tg.answerCallback(c.update.callback_query!.id, r.toast);
   else await t.ack('core.orch.toast_action_unavailable');
-  // Eine Ablehnung ohne edit (Karte offen, Tagesgrenze) lässt die Knöpfe stehen.
-  if (r.ok === true || r.edit) await t.mark(r.edit?.mode === 'replace' ? 'replace' : r.ok === true || r.edit?.append ? 'choice' : 'plain', r.edit?.append);
+  // Eine Ablehnung ohne edit (Karte offen, Tagesgrenze) lässt die Knöpfe stehen, ebenso keep: In der Morgen-Nachricht hat jede Sache ihren eigenen.
+  if ((r.ok === true || r.edit) && r.edit?.mode !== 'keep') await t.mark(r.edit?.mode === 'replace' ? 'replace' : r.ok === true || r.edit?.append ? 'choice' : 'plain', r.edit?.append);
 
   if (r.sticker_event === 'persona_chosen') {
     await t.soft('persona_sticker', async () => {
@@ -132,7 +131,7 @@ async function registryTap(t: Tap, chatType: string): Promise<string | undefined
     });
   }
   if (r.owner_notice) await t.soft('owner_notice', () => d.tg.sendText(d.ownerChatId, r.owner_notice!, { unasked: true }));
-  for (const m of [r.reply ?? []].flat()) if (m.text) await t.soft('reply', () => sendMessage(uid, m, d));
+  for (const m of [r.reply ?? []].flat()) if (m.text) await t.soft('reply', () => sendReady(uid, m, d));
   if (r.choice_card) {
     const { text, options, more } = r.choice_card;
     const rows: InlineButton[][] = [];

@@ -54,72 +54,79 @@ BEGIN
 END $$;
 
 -- ============================================================
--- fn_bank_end_claim (WRITE, Latch) -- die heutigen Bank-Ende-Nachrichten je Empfaenger, jede genau einmal
---   Owner: Sammel-Nachricht mit allen faelligen Auftraegen (cron_enable.remind_bank_end). Inhaber mit Rolle partner,
---   Telegram-Kopplung und core.fn_reminder_allowed('remind_bank_end_person'): eigene Nachricht. Kinder nie (ein
---   Kinderdepot fuehren die Eltern), der Owner als Inhaber bekommt nur die Sammel-Nachricht.
---   Latch core.notification_state, Quelle 'finance:bank_end' (Reset raeumt <pkg>:<sub>), Key <head>:<L>:owner|<person_id>,
---   ohne TTL. Wer heute nicht darf, latcht nicht: Koppeln oder Wieder-Einschalten im Fenster holt die Erinnerung nach.
---   Budget: je Empfaenger Slot 'bank_end' normal, nur wenn etwas noch nicht gemeldet ist; ohne Platz kein Merker (Folgetag).
---   Merker aelter als 400 Tage werden geloescht; ihr L liegt laengst ausserhalb des Fensters.
---   Eingabe: p_on (Stichtag, default heute).
---   Rueckgabe: jsonb-Array, Owner zuerst: [{recipient 'owner'|<person_id>, chat_id (null beim Owner = Default-Chat), items:
---   Zeilen aus fn_bank_end_due}]; holder_name beim eigenen Auftrag des Owners null.
---   Tests: tests/db/finance/test_fn_bank_end_reminders.sql
+-- fn_bank_end_morning (WRITE, Merker) -- beendete Bank-Auftraege, die heute in die Morgen-Nachricht einer Person gehoeren
+--   Owner: alle faelligen (Schalter remind_bank_end). Mitglied mit Rolle partner: die eigenen (remind_bank_end_person). Kinder nie
+--   (ein Kinderdepot fuehren die Eltern).
+--   Merker 'finance:bank_end' (Reset raeumt <pkg>:<sub>), Key <head>:<L>:owner|<person_id>, reserviert mit core.fn_morning_reserve:
+--   genau einmal je Auftrag, Termin und Empfaenger. Wer heute nicht darf, hinterlaesst keinen: Koppeln oder Wieder-Einschalten im Fenster
+--   holt die Erinnerung nach. Merker aelter als 400 Tage werden geloescht; ihr L liegt laengst ausserhalb des Fensters.
+--   p: {person_id, role}; p_on (Stichtag, default heute). Rueckgabe: [{key 'bank_end:<head>', latches}].
+--   Tests: tests/db/finance/test_fn_bank_end_reminders.sql, tests/db/finance/test_fn_morning_due.sql
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_bank_end_claim(p_on date DEFAULT core.fn_today())
+CREATE OR REPLACE FUNCTION finance.fn_bank_end_morning(p jsonb, p_on date DEFAULT core.fn_today())
 RETURNS jsonb LANGUAGE plpgsql VOLATILE AS $$
 DECLARE
-    c_src    CONSTANT text := 'finance:bank_end';
-    v_ok     boolean := core.fn_reminder_allowed('remind_bank_end', NULL);
-    v_owner  jsonb := '[]'::jsonb;
-    v_people jsonb := '{}'::jsonb;
-    v_item   jsonb;
-    v_base   text;
-    v_pid    text;
-    v_chat   bigint;
-    v_out    jsonb;
-    v_oroom  boolean;              -- Budget des Owners, einmal je Lauf
-    v_proom  jsonb := '{}'::jsonb; -- Budget je Mitglied, einmal je Lauf
+    c_src  CONSTANT text := 'finance:bank_end';
+    v_item jsonb;
+    v_key  text;
+    v_out  jsonb := '[]'::jsonb;
 BEGIN
     PERFORM core.fn_notify_forget_before(c_src, (p_on - 400)::timestamptz);
-    FOR v_item IN SELECT e FROM jsonb_array_elements(finance.fn_bank_end_due(p_on)) e LOOP
-        v_base := (v_item->>'head') || ':' || (v_item->>'last_due');
-        v_pid  := v_item->>'holder_person_id';
-        IF v_ok AND v_oroom IS NULL AND NOT core.fn_notify_told(c_src, v_base || ':owner') THEN
-            v_oroom := core.fn_proactive_claim(NULL, 'bank_end', 'normal');
-        END IF;
-        IF v_ok AND v_oroom AND core.fn_should_notify(c_src, v_base || ':owner', NULL) THEN
-            v_owner := v_owner || CASE WHEN v_item->>'holder_role' = 'owner'
-                                       THEN jsonb_set(v_item, '{holder_name}', 'null') ELSE v_item END;
-        END IF;
-        CONTINUE WHEN v_item->>'holder_role' IS DISTINCT FROM 'partner';
-        v_chat := core.fn_person_chat_id(v_pid);
-        IF v_chat IS NOT NULL AND core.fn_reminder_allowed('remind_bank_end_person', v_pid)
-           AND NOT v_proom ? v_pid AND NOT core.fn_notify_told(c_src, v_base || ':' || v_pid) THEN
-            v_proom := v_proom || jsonb_build_object(v_pid, core.fn_proactive_claim(v_pid, 'bank_end', 'normal'));
-        END IF;
-        IF COALESCE((v_proom->>v_pid)::boolean, false) AND v_chat IS NOT NULL
-           AND core.fn_reminder_allowed('remind_bank_end_person', v_pid)
-           AND core.fn_should_notify(c_src, v_base || ':' || v_pid, NULL) THEN
-            v_people := jsonb_set(v_people, ARRAY[v_pid], jsonb_build_object(
-                'recipient', v_pid, 'chat_id', v_chat,
-                'items', COALESCE(v_people->v_pid->'items', '[]'::jsonb) || v_item), true);
+    FOR v_item IN SELECT e FROM jsonb_array_elements(finance.fn_bank_end_for(p, p_on)) e LOOP
+        v_key := (v_item->>'head') || ':' || (v_item->>'last_due') || ':' || CASE WHEN p->>'role' = 'owner' THEN 'owner' ELSE p->>'person_id' END;
+        IF core.fn_morning_reserve(c_src, v_key) THEN
+            v_out := v_out || jsonb_build_object('key', 'bank_end:' || (v_item->>'head'),
+                                                 'latches', jsonb_build_array(jsonb_build_object('source', c_src, 'key', v_key)));
         END IF;
     END LOOP;
-    SELECT CASE WHEN jsonb_array_length(v_owner) > 0
-                THEN jsonb_build_array(jsonb_build_object('recipient', 'owner', 'chat_id', NULL, 'items', v_owner))
-                ELSE '[]'::jsonb END
-           || COALESCE((SELECT jsonb_agg(value ORDER BY key) FROM jsonb_each(v_people)), '[]'::jsonb)
-      INTO v_out;
     RETURN v_out;
 END $$;
 
+-- fn_bank_end_for (READ, STABLE) -- die Zeilen aus fn_bank_end_due, die diese Person etwas angehen; leer, wenn ihre Erinnerung aus ist
+--   p: {person_id, role}. Rueckgabe wie fn_bank_end_due.
+CREATE OR REPLACE FUNCTION finance.fn_bank_end_for(p jsonb, p_on date DEFAULT core.fn_today())
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    IF NOT (CASE p->>'role' WHEN 'owner' THEN core.fn_reminder_allowed('remind_bank_end', NULL)
+                           WHEN 'partner' THEN core.fn_reminder_allowed('remind_bank_end_person', p->>'person_id') ELSE false END) THEN
+        RETURN '[]'::jsonb;
+    END IF;
+    RETURN COALESCE((SELECT jsonb_agg(e ORDER BY o) FROM jsonb_array_elements(finance.fn_bank_end_due(p_on)) WITH ORDINALITY x(e, o)
+                      WHERE p->>'role' = 'owner' OR e->>'holder_person_id' = p->>'person_id'), '[]'::jsonb);
+END $$;
+
+-- fn_bank_end_message (READ, STABLE) -- die Nachricht zu einem beendeten Auftrag {text, buttons}
+--   Eingabe: p_item (Zeile aus fn_bank_end_due), p_owner (Empfaenger ist der Owner: sein Abschalt-Knopf), p_own (eigener Auftrag: ohne Inhaber), p_lang.
+CREATE OR REPLACE FUNCTION finance.fn_bank_end_message(p_item jsonb, p_owner boolean, p_own boolean, p_lang text)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_extra text := concat_ws(', ', CASE WHEN NOT p_own THEN p_item->>'holder_name' END,
+        CASE WHEN p_item->>'goal' IS NOT NULL THEN core.fn_ui_text('finance.dialog.bank_end_goal', p_lang, jsonb_build_object('goal', p_item->>'goal')) END);
+    v_bank  boolean := p_item->>'bank' IS NOT NULL;
+BEGIN
+    RETURN jsonb_build_object(
+        'text', core.fn_ui_text('finance.dialog.bank_end_intro', p_lang) || E'\n\n'
+            || core.fn_ui_text(CASE
+                   WHEN p_item->>'kind' = 'savings_plan' AND v_bank THEN 'finance.dialog.bank_end_line_savings_plan'
+                   WHEN p_item->>'kind' = 'savings_plan' THEN 'finance.dialog.bank_end_line_savings_plan_generic'
+                   WHEN p_item->>'execution' = 'unknown' AND v_bank THEN 'finance.dialog.bank_end_line_standing_order_unsure'
+                   WHEN p_item->>'execution' = 'unknown' THEN 'finance.dialog.bank_end_line_standing_order_unsure_generic'
+                   WHEN v_bank THEN 'finance.dialog.bank_end_line_standing_order'
+                   ELSE 'finance.dialog.bank_end_line_standing_order_generic' END, p_lang, jsonb_build_object(
+                   'name', p_item->>'name', 'extra', CASE WHEN v_extra = '' THEN '' ELSE ' (' || v_extra || ')' END,
+                   'to', p_item->>'to_label', 'bank', p_item->>'bank',
+                   'amount', core.fn_ui_money((p_item->>'amount')::numeric, p_item->>'currency'),
+                   'date', core.fn_ui_date((p_item->>'last_due')::date)))
+            || E'\n\n' || core.fn_ui_text('finance.dialog.bank_end_howto', p_lang),
+        'buttons', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.reminders.btn_off', p_lang),
+            'data', CASE WHEN p_owner THEN 'cron_off:remind_bank_end' ELSE 'rem:off:remind_bank_end_person' END))));
+END $$;
+
 -- ============================================================
--- fn_bank_stop_note_told (WRITE, Latch) -- Karten-Notiz bank_stop; was die Karte sagt, erinnert der Cron nicht noch einmal
+-- fn_bank_stop_note_told (WRITE, Latch) -- Karten-Notiz bank_stop; was die Karte sagt, erinnert die Morgen-Nachricht nicht noch einmal
 --   = fn_bank_note_recorded(p_rp_id, 'bank_stop', p_params) (schreibt den offenen Bank-Punkt in finance.bank_todos); ist die
 --   Notiz nicht leer und L <= heute, setzt sie den Owner-Key
---   von fn_bank_end_claim im selben Commit (der Probelauf rollt ihn mit zurueck). Nur der Owner-Key: der Owner sieht die
+--   von fn_bank_end_morning im selben Commit (der Probelauf rollt ihn mit zurueck). Nur der Owner-Key: der Owner sieht die
 --   Karte immer (Schreiber oder Freigeber), der Inhaber nicht, und die Write-fns kennen den Absender nicht.
 --   Kein Trigger: test_dry_run_finance verbietet aufgeschobene Trigger, und Import oder Restore haben keine Karte gezeigt.
 --   Eingabe: p_rp_id (beliebiges Glied), p_params (wie fn_bank_setup_note). Rueckgabe: die Notiz.

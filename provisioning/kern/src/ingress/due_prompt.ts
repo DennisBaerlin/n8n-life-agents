@@ -13,8 +13,9 @@ export interface DuePrompt {
   replied: boolean;
   // Leer nach einem Tipp auf eine Frage.
   runStartedAt: string;
-  // notice = der Zeitplan eines Pakets sendet seine wartende Meldung, nichts anderes. Nur das kommt ungefragt.
-  sendNext: 'true' | 'text' | 'notice' | 'false';
+  // Ungefragt kommen nur diese beiden: notice = der Zeitplan eines Pakets sendet seine wartende Meldung, nichts anderes; morning = die Frage ist die
+  // einzige Sache der Morgen-Nachricht und wurde eben mit core.fn_chat_prompt_recall_id aufgerufen.
+  sendNext: 'true' | 'text' | 'notice' | 'morning' | 'false';
   // Wer geantwortet hat oder schwieg, sonst leer.
   agent: string;
   // Schon angelegte Auswahl: Sie geht statt einer Karte hinaus.
@@ -77,7 +78,8 @@ export async function sendDuePrompt(chatId: string, p: DuePrompt, d: PromptDeps)
     const { picture } = card;
     const photo = picture && (await sendPictures(d, { chatId, lang: picture.lang as Lang, candidates: [[picture]], buttons: picture.rows }))?.ids[0];
     id = photo ?? (await orLog(d, 'due_prompt_send', d.tg.sendText(chatId, card.html, { html: true, buttons: card.buttons })))?.at(-1) ?? null;
-    if (id) await orLog(d, 'due_prompt_sent', host.fn('core.fn_chat_prompt_sent', { prompt_id: card.id, message_id: String(id), photo: typeof photo === 'number' ? 'true' : 'false' }));
+    // Auch ohne Nummer: Dann darf ein neuer Tipp sofort noch einmal senden.
+    await orLog(d, 'due_prompt_sent', host.fn('core.fn_chat_prompt_sent', { prompt_id: card.id, message_id: id ? String(id) : '', photo: typeof photo === 'number' ? 'true' : 'false' }));
   }
   // Kam die neue nicht an, bleibt die frühere tippbar.
   for (const s of stale) if (!s.own || id) await (s.photo ? d.tg.editCaption : d.tg.editText)(chatId, Number(s.message_id), s.html);

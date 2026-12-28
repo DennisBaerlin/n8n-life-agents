@@ -72,6 +72,27 @@ export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks,
       });
       return { sent, painted: (painter?.calls ?? []).slice(pictures).map((c) => c.body), rows, prompts: m.modelCalls().slice(models), code: rows.find((r) => r.event === 'schedule_error')?.fields.code, ran: rows.some((r) => r.event === 'schedule_run') };
     },
+    // Was der gebaute Ablauf core.cron_morning jetzt schickte, ohne die Fragen. Die Datenbank steht danach wie vorher.
+    async shippedMorning() {
+      const [flow, sender] = [builtNodes('core', 'core.cron_morning'), builtNodes('core', 'core.sub_send_messages')];
+      let row: JsonObject | null = null;
+      await db.tx('host', async (q) => {
+        row = await q.one<JsonObject>(nodeOf(flow, 'Claim morning').parameters.query!.replace(/^=/, ''));
+        throw new Error('zurück');
+      }).catch((err: unknown) => { if (!row) throw err; });
+      type Built = { chat_id: string; html: string; buttons: { text: string; data: string }[]; shape: string; pic: { caption: string; rows: { text: string; data: string }[][] } | null };
+      const pairs = (rows: { text: string; data: string }[][]) => rows.map((r) => r.map((x) => [x.text, x.data]));
+      return runCode(flow, 'Split people', [row!]).flatMap((person) => {
+        const parts = (JSON.parse(String(person.messages)) as { parts?: unknown[] }[])[0]?.parts?.length;
+        return (runCode(sender, 'Split messages', [person], { Start: person }) as unknown as Built[]).map(({ chat_id: chat, html, buttons, shape, pic }) => {
+          if (painter && pic) return { method: 'sendPhoto', chat, text: pic.caption, buttons: pairs(pic.rows) };
+          const left = [...buttons];
+          return { method: 'sendMessage', chat, buttons: pairs(shape === '0' ? [] : shape.split('+').map((n) => left.splice(0, Number(n)))),
+            // Ohne parts sendet der Kern reinen Text.
+            text: parts ? html : html.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&') };
+        });
+      });
+    },
     latches: async (source: string): Promise<string[]> =>
       (await admin.many<{ key: string }>("SELECT key FROM core.notification_state WHERE source = $1 AND state = 'fired' ORDER BY key", [source])).map((r) => r.key),
     // Nachricht des gebauten Ablaufs aus seiner eigenen Abfrage und seinem eigenen Knoten; seine Merker fallen danach wieder weg.

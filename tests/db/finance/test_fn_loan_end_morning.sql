@@ -1,12 +1,11 @@
--- tests/db/finance/test_fn_loan_end_claim.sql
--- Kredit laeuft aus: fn_loan_end_due (Faelligkeit), fn_loan_end_claim (Nachricht + Merker), fn_advisor_ask_data (Knopf-Daten).
+-- tests/db/finance/test_fn_loan_end_morning.sql
+-- Kredit laeuft aus: fn_loan_end_due (Faelligkeit), fn_loan_end_morning (Nachricht + Merker), fn_advisor_ask_data (Knopf-Daten).
 --   [1] Fenster: letzte Rate in [heute, heute + N Monate] faellig, danach nicht; Schlussrate am Stichtag nicht.
 --   [2] Kind -> nie; Partner und Haushalt -> ja; may_refinance -> nie; Schlussrate ohne Zinsbindung -> ja; pausiert -> nie.
---   [3] Claim: genau einmal je Kredit; zwei Kredite = zwei Eintraege, ein Budget-Platz; verschobenes Ende -> keine zweite.
---   [4] abgeschaltet -> nichts, kein Merker, kein Budget; Owner ohne Telegram-Kopplung -> dasselbe.
---   [5] Budget voll -> nichts gemerkt, Folgetag gemeldet; Pause -> nichts gemerkt.
+--   [3] genau einmal je Kredit; verschobenes Ende -> keine zweite.
+--   [4] abgeschaltet -> nichts, kein Merker; Mitglied -> nichts. Pause, Chat und Budget prueft core.fn_morning_claim.
 --   [6] fn_advisor_ask_data: nur typisierte Felder; ausserhalb, anderes Thema, kaputter Bezug -> NULL.
---   [7] finance_rw fuehrt den Claim aus (Owner-Suche ohne Schema agent).
+--   [7] finance_ro liest die Knopf-Daten.
 -- db_test hat kein seed_data -> family + Registry self-seeden. Werte erfunden. Self-contained (BEGIN..ROLLBACK).
 BEGIN;
 CREATE FUNCTION pg_temp.loan(p_name text, p_giro int, p_bal numeric, p_rate numeric, p_first date,
@@ -18,7 +17,7 @@ LANGUAGE sql AS $$
         'interest_rate_fixed_until', p_fixed::text)))->>'loan_id')::int;
 $$;
 CREATE FUNCTION pg_temp.ids(r jsonb) RETURNS int[] LANGUAGE sql AS $$
-    SELECT COALESCE(array_agg((e->>'loan_id')::int ORDER BY o), '{}') FROM jsonb_array_elements(r) WITH ORDINALITY x(e, o);
+    SELECT COALESCE(array_agg(split_part(e->>'key', ':', 2)::int ORDER BY o), '{}') FROM jsonb_array_elements(r) WITH ORDINALITY x(e, o);
 $$;
 CREATE FUNCTION pg_temp.latched(p_id int) RETURNS boolean LANGUAGE sql AS $$
     SELECT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'finance:loan_end' AND key = p_id::text AND state = 'fired');
@@ -78,43 +77,26 @@ BEGIN
     RAISE EXCEPTION 'FAIL [2] Kind/Partner/may_refinance/pausiert'; END IF;
   RAISE NOTICE 'PASS [2] Rollen und Lagen';
 
-  -- [3] Claim: a, c, e faellig, ein Budget-Platz
-  v_r := finance.fn_loan_end_claim(t);
+  -- [3] a, c, e faellig
+  v_r := finance.fn_loan_end_morning('{"role": "owner"}', t);
   v_ids := pg_temp.ids(v_r);
   IF NOT (v_ids @> ARRAY[a, c, e] AND ARRAY[a, c, e] @> v_ids) OR NOT pg_temp.latched(a) OR NOT pg_temp.latched(c)
-     OR (v_r->0->>'chat_id')::bigint IS DISTINCT FROM 7501 OR v_r->0->'runoff'->>'end_kind' IS NULL
-     OR (SELECT count(*) FROM core.proactive_budget) <> 1 THEN
-    RAISE EXCEPTION 'FAIL [3a] Claim: % / budget %', v_r, (SELECT count(*) FROM core.proactive_budget); END IF;
-  IF finance.fn_loan_end_claim(t) <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [3b] zweiter Lauf'; END IF;
+     OR v_r->0->'latches' IS DISTINCT FROM jsonb_build_array(jsonb_build_object('source', 'finance:loan_end', 'key', v_ids[1]::text)) THEN
+    RAISE EXCEPTION 'FAIL [3a] Claim: %', v_r; END IF;
+  IF finance.fn_loan_end_morning('{"role": "owner"}', t) <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [3b] zweiter Lauf'; END IF;
   UPDATE finance.recurring_payments SET amount = -250 WHERE id = (SELECT recurring_payment_id FROM finance.loans WHERE id = a);
-  IF finance.fn_loan_end_claim(t) <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [3c] verschobenes Ende meldet nicht noch einmal'; END IF;
+  IF finance.fn_loan_end_morning('{"role": "owner"}', t) <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [3c] verschobenes Ende meldet nicht noch einmal'; END IF;
   RAISE NOTICE 'PASS [3] Claim einmal je Kredit';
 
-  -- [4] abgeschaltet / ohne Kopplung
+  -- [4] abgeschaltet / nur der Owner
   DELETE FROM core.notification_state WHERE source = 'finance:loan_end';
   DELETE FROM core.proactive_budget;
   UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'remind_loan_end';
-  IF finance.fn_loan_end_claim(t) <> '[]'::jsonb OR pg_temp.latched(a) OR EXISTS (SELECT 1 FROM core.proactive_budget) THEN
+  IF finance.fn_loan_end_morning('{"role": "owner"}', t) <> '[]'::jsonb OR pg_temp.latched(a) THEN
     RAISE EXCEPTION 'FAIL [4a] abgeschaltet'; END IF;
   UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'remind_loan_end';
-  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0}', (metadata->'facts'->'persons'->0) - 'telegram_user_id')
-   WHERE name = 'family';
-  IF finance.fn_loan_end_claim(t) <> '[]'::jsonb OR pg_temp.latched(a) OR EXISTS (SELECT 1 FROM core.proactive_budget) THEN
-    RAISE EXCEPTION 'FAIL [4b] Owner ohne Telegram'; END IF;
-  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0,telegram_user_id}', '7501') WHERE name = 'family';
-  RAISE NOTICE 'PASS [4] abgeschaltet / ohne Kopplung';
-
-  -- [5] Budget voll -> Folgetag; Pause
-  PERFORM core.fn_proactive_claim(NULL, 'x1', 'normal'); PERFORM core.fn_proactive_claim(NULL, 'x2', 'normal');
-  IF finance.fn_loan_end_claim(t) <> '[]'::jsonb OR pg_temp.latched(a) THEN RAISE EXCEPTION 'FAIL [5a] Budget voll'; END IF;
-  UPDATE core.proactive_budget SET day = day - 1;
-  IF cardinality(pg_temp.ids(finance.fn_loan_end_claim(t))) <> 3 THEN RAISE EXCEPTION 'FAIL [5b] Folgetag'; END IF;
-  DELETE FROM core.notification_state WHERE source = 'finance:loan_end';
-  DELETE FROM core.proactive_budget;
-  INSERT INTO agent.reminder_pause (person_id, until_date) VALUES ('__le_owner__', t + 3);
-  IF finance.fn_loan_end_claim(t) <> '[]'::jsonb OR pg_temp.latched(a) THEN RAISE EXCEPTION 'FAIL [5c] Pause'; END IF;
-  DELETE FROM agent.reminder_pause;
-  RAISE NOTICE 'PASS [5] Budget und Pause';
+  IF finance.fn_loan_end_morning('{"role": "partner"}', t) <> '[]'::jsonb OR pg_temp.latched(a) THEN RAISE EXCEPTION 'FAIL [4b] nur der Owner'; END IF;
+  RAISE NOTICE 'PASS [4] abgeschaltet / nur der Owner';
 
   -- [6] Knopf-Daten
   v_r := finance.fn_advisor_ask_data('loan_end', e::text, '7501');
@@ -130,12 +112,6 @@ BEGIN
   RAISE NOTICE 'PASS [6] Knopf-Daten';
 
   -- [7] Rollen
-  DELETE FROM core.notification_state WHERE source = 'finance:loan_end';
-  DELETE FROM core.proactive_budget;
-  SET LOCAL ROLE finance_rw;
-  v_r := finance.fn_loan_end_claim(t);
-  RESET ROLE;
-  IF cardinality(pg_temp.ids(v_r)) <> 3 THEN RAISE EXCEPTION 'FAIL [7] finance_rw: %', v_r; END IF;
   SET LOCAL ROLE finance_ro;
   PERFORM finance.fn_advisor_ask_data('loan_end', e::text, '7501');
   RESET ROLE;

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import driftCheck from '../../../packages/core/kern/crons/drift_check.ts';
 import learnContext from '../../../packages/core/kern/crons/learn_context.ts';
+import morning from '../../../packages/core/kern/crons/morning.ts';
 import { probeModel } from '../../../packages/core/kern/lib/llm_probe.ts';
 import { noteProactiveTurn } from '../../../packages/core/kern/lib/proactive_note.ts';
 import { makeRenderer, textAccess } from '../src/card_text.ts';
@@ -311,89 +312,80 @@ test('learn_context: Scheitert eine Karte, endet der Lauf mit einem Alarm; die V
   assert.deepEqual((await proposals()).map((p) => p.status), ['pending', 'pending']);
 });
 
-// ---- Erinnerungen -------------------------------------------------------------------------------------------------
+// ---- Morgen-Nachricht ---------------------------------------------------------------------------------------------
 const daysAgo = async (days: number) => {
   for (const table of ['agent.guide_onboarding_state', 'finance.onboarding_state', 'career.onboarding_state']) await admin.many(`UPDATE ${table} SET status_changed_at = now() - make_interval(days => $1)`, [days]);
 };
 const sectionOpen = (table: string, open: boolean) => admin.many(`UPDATE ${table} SET status = $1`, [open ? 'unknown' : 'completed']);
-// Merker altern lassen, als wäre die erste Erinnerung eine Woche her.
-const weekLater = () => runSql(db, "UPDATE core.notification_state SET last_fired_at = last_fired_at - interval '8 days'; DELETE FROM core.proactive_budget;");
-// Rechnet mit den Abfragen des gebauten Ablaufs und nimmt dessen Merker wieder zurück.
-async function undone<T>(work: () => Promise<T>): Promise<T> {
-  const state = await admin.many<JsonObject>('SELECT * FROM core.notification_state');
-  const result = await work();
-  await runSql(db, 'DELETE FROM core.notification_state; DELETE FROM core.proactive_budget;');
-  await admin.many('INSERT INTO core.notification_state SELECT * FROM jsonb_populate_recordset(NULL::core.notification_state, $1::jsonb)', [JSON.stringify(state)]);
-  return result;
-}
+// Als wäre der letzte Lauf so lange her.
+const later = (days: number) => runSql(db, `UPDATE core.notification_state SET last_fired_at = last_fired_at - interval '${days} days'; DELETE FROM core.notification_state WHERE source = 'morning'; DELETE FROM core.proactive_budget;`);
 
-const shippedNudges = () => undone(async () => {
-  const flow = 'agent.guide.cron_onboarding_nudge';
-  const found = await query(flow, 'Find nudges');
-  const messages = [];
-  for (const nudge of runCode(builtNodes('core', flow), 'Split nudges', [found])) {
-    messages.push(shippedSend('core', flow, 'Send nudge', { 'Split nudges': nudge, 'Load card texts': await query(flow, 'Load card texts', nudge) }));
-  }
-  return messages;
-});
-
-test('onboarding_nudge: je Person in ihrer Sprache wie in n8n, erst Stufe 1, dann die letzte; ein Sendefehler hält die nächste Person nicht auf', async () => {
+test('morning: je Person eine Nachricht in ihrer Sprache wie in n8n; nicht angekommen gilt nicht als gesagt und kommt am nächsten Tag, heute gibt es keinen zweiten Versuch', async () => {
   await c.setLang(0, 'ko');
   await c.setLang(1, 'en');
   await sectionOpen('finance.onboarding_state', true);
   await sectionOpen('career.onboarding_state', true);
   await daysAgo(20);
-  for (const stage of ['core.nudge.stage1', 'core.nudge.stage2']) {
-    const want = await shippedNudges();
-    assert.deepEqual(want.map((w) => [w.chat, w.buttons[0]![0]![1]]), [[String(OWNER), 'onboarding:finance:accounts'], [String(PARTNER), 'onboarding:career:profile_basics']]);
-    assert.ok(want[1]!.text.startsWith(text(stage, 'en').split('{step}')[0]!) && want[1]!.text.includes(`(${text('career.package.name', 'en')})`), want[1]!.text);
-    // Die Attrappe zeichnet auch die abgelehnte Nachricht auf.
-    await m.tgSwitch('fail', { method: 'sendMessage', times: 1 });
-    const { sent, ran } = await c.run('core.onboarding_nudge');
-    assert.deepEqual([sent, ran], [want, true], stage);
-    const again = await c.run('core.onboarding_nudge');
-    assert.deepEqual([again.sent, again.ran], [[], true], 'die Stufe ist verbraucht, auch die nicht zugestellte');
-    await weekLater();
-  }
-  assert.deepEqual((await c.run('core.onboarding_nudge')).sent, [], 'nach der letzten ist Ruhe');
+  const both = await c.shippedMorning();
+  assert.deepEqual(both.map((w) => [w.chat, w.buttons[0]![0]![1]]), [[String(OWNER), 'onboarding:finance:accounts'], [String(PARTNER), 'onboarding:career:profile_basics']]);
+  assert.ok(both[1]!.text.startsWith(text('core.nudge.stage1', 'en').split('{step}')[0]!), both[1]!.text);
+  // Die Attrappe zeichnet auch die abgelehnte Nachricht auf.
+  await m.tgSwitch('fail', { method: 'sendMessage', times: 1 });
+  const first = await c.run('core.morning');
+  assert.deepEqual([first.sent, first.ran], [both, true]);
+  assert.deepEqual([(await c.latches('onboarding_nudge')).length, (await c.run('core.morning')).sent], [1, []]);
+
+  await later(1);
+  const again = await c.shippedMorning();
+  assert.deepEqual(again, [both[0]]);
+  assert.deepEqual((await c.run('core.morning')).sent, again);
+
+  await later(8);
+  const last = await c.shippedMorning();
+  assert.deepEqual([last.length, last[1]!.text.startsWith(text('core.nudge.stage2', 'en').split('{step}')[0]!)], [2, true]);
+  assert.deepEqual((await c.run('core.morning')).sent, last);
+  await later(8);
+  assert.deepEqual((await c.run('core.morning')).sent, [], 'nach der letzten Stufe ist Ruhe');
 });
 
-test('onboarding_nudge: Der Haushalt kommt vor den Bereichen und nur an den Owner, ohne Bereich in Klammern', async () => {
-  await sectionOpen('agent.guide_onboarding_state', true);
-  await daysAgo(20);
-  const want = await shippedNudges();
-  const { sent } = await c.run('core.onboarding_nudge');
-  for (const table of ['agent.guide_onboarding_state', 'finance.onboarding_state', 'career.onboarding_state']) await sectionOpen(table, false);
-  assert.deepEqual(sent, want);
-  assert.deepEqual(sent.map((s) => [s.chat, s.text]), [[String(OWNER), text('core.nudge.stage1').replace('{step}', text('core.onboarding.household'))]]);
-});
-
-test('resume_nudge: Erinnerung an den Plan-Entwurf wie in n8n mit Thema und Knöpfen; ein Sendefehler verbraucht die Stufe, eine falsche Einstellung meldet genau ein Alarm', async () => {
-  const flow = 'agent.advisor.cron_resume_nudge';
-  const nodes = builtNodes('core', flow);
+test('morning: Ein angefangener Plan geht der Einrichtung vor; eine kaputte Quelle hält die anderen nicht auf und meldet sich genau einmal', async () => {
   await runSql(db, `INSERT INTO agent.advisor_plans (domain, plan_name, status, version) VALUES ('finance', 'Kern-Test Plan', 'active', 1);
     INSERT INTO agent.advisor_plans (domain, plan_name, status, version, updated_at, interview_state) VALUES ('finance', 'Kern-Test Entwurf', 'draft', 2, now() - interval '20 days',
-      jsonb_build_object('emergency_reserve', jsonb_build_object('saved_at', now() - interval '20 days')));
-    INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, updated_at) VALUES ('career', 'kern_erika', 'Kern-Test Beruf', 'draft', 1, now() - interval '20 days');`);
-  await c.setLang(0, 'ko');
-  // In der ersten Runde warten zwei Entwürfe; ohne die Reihenfolge aus den Manifesten käme career zuerst.
-  for (const [stage, broken] of [['core.advisor_resume.stage1_revision', false], ['core.advisor_resume.stage2_revision', true]] as const) {
-    const [item, ...more] = runCode(nodes, 'Split reminders', [await undone(() => query(flow, 'Find reminders'))]);
-    assert.ok(item && !more.length, stage);
-    const message = runCode(nodes, 'Build message', [await query(flow, 'Load texts', { chat_id: item.chat_id!, ui_keys: item.keys! })], { 'Split reminders': [item] })[0]!;
-    if (broken) await m.tgSwitch('fail', { method: 'sendMessage', times: 1 });
-    const { sent, ran } = await c.run('core.resume_nudge');
-    assert.deepEqual([sent, ran], [[shippedSend('core', flow, 'Send reminder', { 'Build message': message })], true], stage);
-    assert.ok(sent[0]!.text.startsWith(text(stage, 'ko').split('{')[0]!) && sent[0]!.text.includes(text('finance.plan_section.emergency_reserve', 'ko')), sent[0]!.text);
-    assert.match(sent[0]!.buttons[0]![0]![1]!, /^plan:resume:finance:\d+$/);
-    await admin.many("DELETE FROM agent.advisor_plans WHERE domain = 'career'");
-    assert.deepEqual((await c.run('core.resume_nudge')).sent, []);
-    await weekLater();
-  }
+      jsonb_build_object('emergency_reserve', jsonb_build_object('saved_at', now() - interval '20 days')));`);
+  await sectionOpen('career.onboarding_state', true);
+  await daysAgo(20);
+  const want = await c.shippedMorning();
+  assert.deepEqual(want.map((w) => [w.chat, w.buttons[0]![0]![1]!.replace(/\d+$/, 'n')]), [[String(OWNER), 'plan:resume:finance:n'], [String(PARTNER), 'onboarding:career:profile_basics']]);
+  assert.deepEqual((await c.run('core.morning')).sent, want);
+
+  await runSql(db, 'DELETE FROM core.notification_state; DELETE FROM core.proactive_budget;');
   await c.setConfig('advisor', 'resume_first_days', '14');
-  const wrong = await c.run('core.resume_nudge');
+  const one = await c.shippedMorning();
+  const broken = await c.run('core.morning');
+  const quiet = await c.run('core.morning');
   await c.setConfig('advisor', 'resume_first_days', '4');
-  assert.deepEqual([wrong.ran, wrong.code, wrong.sent.length, alarms(wrong.sent)], [false, 'write_failed', 1, 1]);
+  await admin.many("DELETE FROM agent.advisor_plans WHERE domain = 'finance'");
+  await sectionOpen('career.onboarding_state', false);
+  assert.deepEqual([one.length, broken.sent.slice(0, 1), broken.code, broken.sent.length, alarms(broken.sent)], [1, one, 'morning_source_failed', 2, 1]);
+  assert.deepEqual(broken.rows.filter((r) => r.event === 'db_error' && r.fields.code === 'morning_source_failed').map((r) => r.fields.where), ['core (plan)']);
+  assert.deepEqual([quiet.sent, quiet.ran], [[], true]);
+});
+
+test('morning: Eine Frage gilt nur als gesagt, wenn genau sie hinausging; angehalten wird vor der nächsten Person', async () => {
+  for (const [how, shown, want] of [['due', '12', true], ['due', '13', false], ['answered', '12', false]] as const) {
+    const stop = new AbortController();
+    const done: Json[] = [];
+    const asked: unknown[] = [];
+    const ctx = {
+      signal: stop.signal, log: () => {}, db: { as: () => ({ one: async () => ({ how }) }) },
+      duePrompt: async (...a: unknown[]) => { asked.push(a); return { sent: true, prompt_id: shown }; },
+      write: async ({ fn }: { fn: string }, params: JsonObject) => { if (fn !== 'core.fn_morning_claim') done.push(params.sent!); return { items: [{ chat_id: '7', prompt_id: 12, latches: [] }], errors: [] }; },
+    } as unknown as CronContext;
+    await morning.run(ctx);
+    stop.abort();
+    await assert.rejects(morning.run(ctx));
+    assert.deepEqual([done, asked], [[want], how === 'due' ? [['7', 'morning']] : []], `${how} ${shown}`);
+  }
 });
 
 // ---- Lebenszeichen ------------------------------------------------------------------------------------------------
@@ -501,7 +493,7 @@ test('noteProactiveTurn: steht beim Berater und beim Verteiler; ein Fehler beim 
 });
 
 test('Schalter aus: Keiner läuft', async () => {
-  for (const [name, key] of [['drift_check', 'drift_check'], ['plan_rollout', 'plan_rollout'], ['review', 'plan_review'], ['learn_context', 'learn_context'], ['onboarding_nudge', 'onboarding_nudge'], ['resume_nudge', 'advisor_resume']] as const) {
+  for (const [name, key] of [['drift_check', 'drift_check'], ['plan_rollout', 'plan_rollout'], ['review', 'plan_review'], ['learn_context', 'learn_context']] as const) {
     await c.setConfig('cron_enable', key, 'false');
     const { sent, ran, rows } = await c.run(`core.${name}`);
     assert.deepEqual([sent, ran, rows.find((r) => r.event === 'schedule_skipped')?.fields.reason], [[], false, 'switched_off'], name);

@@ -80,7 +80,7 @@ function Build-BookSavingsPlanExecution {
     # Kurs-Einrichtung: die erste Ausfuehrung legt die Position oft erst an -> Kurs sofort holen
     # (Dual-Trigger des Markt-Preis-Crons, Muster book_stock_buy) und den Status in die Antwort. Der Sparplan kennt
     # nur das rohe Symbol: fehlt der Kurs, bietet der Agent tool_verify_price_symbol an, sonst meldet ihn
-    # cron_remind_missing_prices mit geprueftem Vorschlag. FX-Kurse braucht es hier nicht neu (Plan-Waehrung = Depot).
+    # finance.fn_price_gap_morning mit geprueftem Vorschlag. FX-Kurse braucht es hier nicht neu (Plan-Waehrung = Depot).
     $callPriceRefresh = Build-CallWorkflow 'Refresh market prices' @(2200, -160) $MarketPricesCronId 'agent.finance.cron_refresh_market_prices' `
         ([ordered]@{ chat_id = "={{ `$('Start').item.json.chat_id }}" })
     # Die Ausfuehrung ist schon gebucht: ein Fehler im Kurs-Abruf darf sie nie als Fehler melden.

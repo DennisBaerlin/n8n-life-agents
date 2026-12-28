@@ -11,6 +11,7 @@
     { "name": "unknown_sender", "reason": "Ein Fremder schreibt dem Bot (gedrosselt)" },
     { "name": "llm_pause", "reason": "Der Bot kann nicht antworten bzw. kann es wieder" },
     { "name": "monitor_triggers", "reason": "Vom Nutzer selbst bestellter Alarm" },
+    { "name": "error_alert", "reason": "Nur wenn die Morgen-Nachricht selbst scheitert oder die Stoerung nicht gemerkt werden konnte; alle anderen warten bis zum Morgen" },
     { "name": "heartbeat_watch", "reason": "Sicherung laeuft nicht oder der Bot war nicht erreichbar" },
     { "name": "remind_tax_objection", "reason": "Gesetzliche Einspruchsfrist" },
     { "name": "account_short", "reason": "Ein Konto faellt unter den Puffer" },
@@ -18,10 +19,7 @@
   ],
   "budgetExempt": [
     { "name": "plan_review", "reason": "Quartals-Rueckblick, immer ohne Ton" },
-    { "name": "remind_interest", "reason": "Bestaetigungs-Karte" },
     { "name": "remind_case_tasks", "reason": "Pflicht-Fristen im Ereignisfall" },
-    { "name": "learn_context", "reason": "Opt-in; eine verworfene Karte kaeme nicht wieder" },
-    { "name": "score_jobs", "reason": "Opt-in je Person, eigene Mengenbegrenzung" },
     { "name": "heartbeat_watch", "reason": "Betriebs-Waechter nur an den Owner, eigener Takt der Wiederholungen in der DB (watch.repeat_*)" }
   ]
 }

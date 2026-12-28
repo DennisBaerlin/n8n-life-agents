@@ -1010,6 +1010,7 @@ function cardRender() {
     ents.forEach((e, i) => {
       let o = ''; let c = '';
       if (TAG[e.type]) { o = '<' + TAG[e.type] + '>'; c = '</' + TAG[e.type] + '>'; }
+      else if (e.type === 'text_link' && /^https?:\/\//.test(String(e.url || ''))) { o = '<a href="' + esc(e.url).replace(/"/g, '&quot;') + '">'; c = '</a>'; }
       else if (e.type === 'blockquote') { o = '<blockquote>'; c = '</blockquote>'; }
       else if (e.type === 'expandable_blockquote') { o = '<blockquote expandable>'; c = '</blockquote>'; }
       else return;
@@ -1028,15 +1029,12 @@ function cardRender() {
 }
 '@
 }
-# New-AdvisorPhrasingTail — der geteilte Umformulier-Schwanz der Advisor-Review-Crons (die zwei
-# Core-Crons via New-AdvisorCron + der estate-Jahres-Review). Liefert:
+# New-AdvisorPhrasingTail — der Umformulier-Schwanz des Plan-Rueckblicks (cron.advisor_review.ps1). Liefert:
 #   'Load model config' (New-ModelConfigNode, -ConfigPackage/-ConfigKey) — der Aufrufer haengt ihn vor den
-#     Latch-schreibenden Evaluate-Knoten (ein Ladefehler darf nie einen Hinweis als gemeldet markieren, der nie
-#     verschickt wurde); die Evaluate-SQL hat keine Eingangs-Bezuege;
+#     Evaluate-Knoten, dessen SQL keine Eingangs-Bezuege hat;
 #   'Phrase message' (Basic LLM Chain, onError continue -> deterministischer Fallback) mit -PromptLead + $json.det_text;
 #   Umschalter (New-ModelSelectorBundle mit -Effort, .first() — zwischen Config-Knoten und Kette liegen Code-Knoten);
 #   'Choose text' (LLM-Text oder der deterministische Text aus 'Build message').
-# Gate/Schedule/Evaluate/Build message/Send bleiben je Cron (belegte estate-Abweichung: eigenes Gate, kein cron_off).
 # Rueckgabe @{ LoadNode; Nodes; Connections } — Connections: Phrase -> Choose text + Umschalter-Kanten.
 function New-AdvisorPhrasingTail {
     param(
@@ -1585,11 +1583,11 @@ function New-ShowThinkingCallNode {
 # Der eine Knopf-Ausgang (docs/reference/packages.md *Knopf-Ausgang*, Waechter workflow_lint): core.sub_mark_tapped, wartet nicht.
 # $CallbackExpr = JS des callback_query-Objekts, $AppendExpr = Ergebnis-Zeile ('' = Vergangenheitsform des Knopfs), $ModeExpr = choice|plain.
 function New-MarkTappedCallNode {
-    param([Parameter(Mandatory)][string]$Name, [int[]]$Pos, [string]$CallbackExpr, [string]$AppendExpr = "''", [string]$ModeExpr = "'choice'")
+    param([Parameter(Mandatory)][string]$Name, [int[]]$Pos, [string]$CallbackExpr, [string]$AppendExpr = "''", [string]$ModeExpr = "'choice'", [string]$RowsExpr = 'null')
     if (-not $Name.StartsWith('Mark tapped')) { throw "New-MarkTappedCallNode: Name '$Name' muss mit 'Mark tapped' beginnen (workflow_lint)." }
     $c = "(($CallbackExpr) || {})"; $id = Get-RequiredWorkflowId 'core.sub_mark_tapped' -Caller "New-MarkTappedCallNode '$Name'"
     $n = Build-CallWorkflow $Name $Pos $id 'core.sub_mark_tapped' ([ordered]@{ message_json = "={{ JSON.stringify($c.message || {}) }}"; data = "={{ String($c.data || '') }}"
-        append = "={{ String(($AppendExpr) || '') }}"; mode = "={{ String(($ModeExpr) || 'choice') }}"; chat_id = "={{ String(($c.from || {}).id || (($c.message || {}).chat || {}).id || '') }}" })
+        append = "={{ String(($AppendExpr) || '') }}"; mode = "={{ String(($ModeExpr) || 'choice') }}"; rows = "={{ JSON.stringify(($RowsExpr) || null) }}"; chat_id = "={{ String(($c.from || {}).id || (($c.message || {}).chat || {}).id || '') }}" })
     $n.parameters.options = [ordered]@{ waitForSubWorkflow = $false }; $n['onError'] = 'continueRegularOutput'; $n
 }
 
@@ -1600,7 +1598,7 @@ function New-TelegramEditMessageNode {
           [Parameter(Mandatory)][string]$MessageIdExpr, [Parameter(Mandatory)][string]$TextExpr)
     [ordered]@{
         parameters = [ordered]@{ resource = 'message'; operation = 'editMessageText'; messageType = 'message'; chatId = $ChatIdExpr; messageId = $MessageIdExpr
-            text = (Resolve-TgTextExpr $TextExpr $true); additionalFields = [ordered]@{ appendAttribution = $false; parse_mode = 'HTML' } }
+            text = (Resolve-TgTextExpr $TextExpr $true); additionalFields = [ordered]@{ appendAttribution = $false; parse_mode = 'HTML'; disable_web_page_preview = $true } }
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
         id = (New-Id); name = $Name; onError = 'continueRegularOutput'
         retryOnFail = $true; maxTries = 2; waitBetweenTries = 1000

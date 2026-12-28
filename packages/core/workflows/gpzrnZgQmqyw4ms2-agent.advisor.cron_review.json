@@ -112,7 +112,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=WITH adv AS (\n  SELECT a.domain, a.plan_context, COALESCE(cs.scope, 'household') AS scope\n  FROM core.advisors a\n  LEFT JOIN core.context_scopes cs ON cs.context_name = a.plan_context\n  WHERE NOT a.own_review_cron\n),\npids AS (\n  SELECT a.domain, p.person_id,\n         (SELECT split_part(ap.full_name, ' ', 1) FROM agent.persons ap WHERE ap.person_id = p.person_id) AS person_name\n  FROM adv a\n  CROSS JOIN LATERAL (\n    SELECT person_id FROM agent.fn_context_persons(a.plan_context) WHERE a.scope = 'per_user'\n    UNION ALL\n    SELECT NULL::text WHERE a.scope <> 'per_user'\n  ) p\n),\nev AS MATERIALIZED (\n  SELECT domain, person_id, person_name, core.fn_advisor_review_read(domain, person_id, '{}'::jsonb) AS r FROM pids\n),\nagg AS (\n  SELECT COALESCE(\n           jsonb_agg(jsonb_build_object('domain', domain, 'person_id', person_id, 'lines', r->'digest'->'lines',\n                                        'text', r->'digest'->>'text',\n                                        'person_name', person_name)\n                     ORDER BY domain, person_id NULLS FIRST),\n           '[]'::jsonb) AS digests\n  FROM ev\n)\nSELECT agg.digests::text AS digests,\n       core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['core.advisor.footer_off_report','core.advisor.btn_off_report','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', agg.digests))::text AS ui\nFROM agg;",
+        "query": "=WITH ev AS MATERIALIZED (\n  SELECT a.domain, s.person_id, s.person_name, core.fn_advisor_review_read(a.domain, s.person_id, '{}'::jsonb) AS r\n  FROM core.advisors a CROSS JOIN LATERAL core.fn_advisor_scopes(a.domain) s WHERE NOT a.own_review_cron\n),\nagg AS (\n  SELECT COALESCE(\n           jsonb_agg(jsonb_build_object('domain', domain, 'person_id', person_id, 'lines', r->'digest'->'lines',\n                                        'text', r->'digest'->>'text',\n                                        'person_name', person_name)\n                     ORDER BY domain, person_id NULLS FIRST),\n           '[]'::jsonb) AS digests\n  FROM ev\n)\nSELECT agg.digests::text AS digests,\n       core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['core.advisor.footer_off_report','core.advisor.btn_off_report','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', agg.digests))::text AS ui\nFROM agg;",
         "options": {}
       },
       "type": "n8n-nodes-base.postgres",
@@ -132,7 +132,7 @@
     },
     {
       "parameters": {
-        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier). unit = true (p_unit): Preis je Stueck, unter 1 drei zaehlende Stellen.\n  function money(v, c, sign, digits, unit) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0), unitDigits = (unit === true && n !== 0 && Math.abs(n) < 1) ? Math.min(8, 2 - Math.floor(Math.log10(Math.abs(n)))) : 2;\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : unitDigits) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : unitDigits > 2 ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:2,maximumFractionDigits:unitDigits}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits, x.unit);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}const digests = JSON.parse($input.first().json.digests || '[]');\nconst ui = JSON.parse($input.first().json.ui || '{}');\nconst U = uiRender(ui);const chrome = { footer: U.t('core.advisor.footer_off_report'), btn_off: U.t('core.advisor.btn_off_report'),\n  language_label: ui.language_label || 'en' };\n// lines = Struktur der Paket-Review-fn (Textkatalog Phase C); text nur noch Rueckfall fuer aeltere Pakete\nconst parts = (Array.isArray(digests) ? digests : [])\n  .map(d => { const b = (d && Array.isArray(d.lines)) ? U.lines(d.lines).trim() : (d && d.text ? String(d.text).trim() : '');\n              // Roter Faden: per_user-Digests (career) tragen den Vornamen der Person als Kopfzeile.\n              return (b && d && d.person_name) ? (d.person_name + ':\\n' + b) : b; })\n  .filter(Boolean);\nif (parts.length === 0) { return [{ json: Object.assign({ det_text: '', report: false }, chrome) }]; }\nreturn [{ json: Object.assign({ det_text: parts.join('\\n\\n----------\\n\\n'), report: true }, chrome) }];"
+        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier). unit = true (p_unit): Preis je Stueck, unter 1 drei zaehlende Stellen.\n  function money(v, c, sign, digits, unit) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0), unitDigits = (unit === true && n !== 0 && Math.abs(n) < 1) ? Math.min(8, 2 - Math.floor(Math.log10(Math.abs(n)))) : 2;\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : unitDigits) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : unitDigits > 2 ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:2,maximumFractionDigits:unitDigits}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits, x.unit);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}const digests = JSON.parse($input.first().json.digests || '[]');\nconst ui = JSON.parse($input.first().json.ui || '{}');\nconst U = uiRender(ui);\nconst chrome = { footer: U.t('core.advisor.footer_off_report'), btn_off: U.t('core.advisor.btn_off_report'),\n  language_label: ui.language_label || 'en' };\n// lines = Struktur der Paket-Review-fn (Textkatalog Phase C); text nur noch Rueckfall fuer aeltere Pakete\nconst parts = (Array.isArray(digests) ? digests : [])\n  .map(d => { const b = (d && Array.isArray(d.lines)) ? U.lines(d.lines).trim() : (d && d.text ? String(d.text).trim() : '');\n              // Roter Faden: per_user-Digests (career) tragen den Vornamen der Person als Kopfzeile.\n              return (b && d && d.person_name) ? (d.person_name + ':\\n' + b) : b; })\n  .filter(Boolean);\nif (parts.length === 0) { return [{ json: Object.assign({ det_text: '', report: false }, chrome) }]; }\nreturn [{ json: Object.assign({ det_text: parts.join('\\n\\n----------\\n\\n'), report: true }, chrome) }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -444,81 +444,11 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "76d4d48b-a300-53bd-8189-d499d6b584bd",
-              "leftValue": "={{ !$json.error }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        840,
-        0
-      ],
-      "id": "3e246fa2-1f51-533a-b4fa-38a847339b83",
-      "name": "Sent?"
-    },
-    {
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "=SELECT count(core.fn_notify_resolve(x->>'source', x->>'key')) AS n FROM jsonb_array_elements(($1::jsonb)->'latched') x;",
-        "options": {
-          "queryReplacement": "={{ JSON.stringify({ latched: JSON.parse($('Evaluate advisors').first().json.latched || '[]') }) }}"
-        }
-      },
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.6,
-      "position": [
-        1060,
-        140
-      ],
-      "id": "ead32176-780b-5ff4-89b0-fbb8f1c9ba40",
-      "name": "Release latches",
-      "onError": "continueRegularOutput",
-      "credentials": {
-        "postgres": {
-          "id": "__CRED_POSTGRES_WRITE__",
-          "name": "Postgres account"
-        }
       }
     },
     {
       "parameters": {
-        "errorMessage": "The advisor message could not be sent. Its hints are released and come again on the next run."
-      },
-      "type": "n8n-nodes-base.stopAndError",
-      "typeVersion": 1,
-      "position": [
-        1280,
-        140
-      ],
-      "id": "1bfcb298-4668-5213-af34-ec679145b72b",
-      "name": "Send failed"
-    },
-    {
-      "parameters": {
-        "content": "## DB-Automatik\n**Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)**\n\nQuartalsweiser Voll-Review (schedule.plan_review aus core.config, EMPFOHLEN quartalsweise). Iteriert core.advisors und schickt je Advisor den UNBEDINGTEN Voll-Digest (kein Latch — periodischer Voll-Report; Build message setzt report=true, sobald die digest.lines mindestens eine Zeile ergeben; ein älteres Paket ohne lines liefert noch digest.text). Löst den retired paket-eigenen Plan-Review-Cron ab (seit WS2 generisch). F9-Gate (Cron on?): core.fn_package_active(core) AND core.fn_config_get(core,cron_enable,plan_review)=true (fail-closed; default false = opt-in). Liest über core.fn_advisor_review_read (setzt nie Merker) und rendert die digest.lines-Struktur in Owner-Sprache (geteilter Renderer, Zahlen per Intl). Phrase formuliert in dieser Sprache um (model.advisor_review, jede Zahl wörtlich), onError continue -> deterministischer Fallback. Der Rückblick kommt immer ohne Ton und ohne Tagesbudget. WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:plan_review) -> der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Scheitert das Senden, gibt Release latches die Merker dieses Laufs frei, der Hinweis kommt beim nächsten Lauf; der Lauf endet als Fehler. Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.",
+        "content": "## DB-Automatik\n**agent.advisor.cron_review — Rückblick auf jeden Plan (LLM nur Formulierung)**\n\nSchedule (schedule.plan_review, empfohlen einmal im Quartal) -> Cron enabled? (cron_enable.plan_review, ab Werk aus, der Knopf nach dem Veröffentlichen eines Plans schaltet ihn ein) -> Load model config (model.advisor_review bei jedem Lauf) -> Evaluate advisors (core.fn_advisor_review_read je Berater und Person, setzt nie Merker; Texte in der Sprache des Owners) -> Build message (digest.lines der Pakete; ohne Zeile: Quiet run) -> Phrase (formuliert um, jede Zahl wörtlich; Fehler: der feste Text) -> Choose text -> Send review (ohne Ton, ohne Tagesbudget, Knopf cron_off:plan_review). Was am Plan auffällt, meldet nicht dieser Ablauf, sondern die Morgen-Nachricht (core.fn_advisor_hint_due).",
         "height": 340,
         "width": 760,
         "color": 4
@@ -531,22 +461,6 @@
       ],
       "id": "727b893f-407f-54e1-ad2a-89abaa15c3ba",
       "name": "Überblick"
-    },
-    {
-      "parameters": {
-        "content": "## DB-Automatik\n**core.fn_advisor_review_evaluate (Registry-Dispatch + Latch, off-canvas)**\n\nEvaluate advisors FÄCHERT core.advisors x Personen (P2b-2 Get-AdvisorFanoutCte: per_user-Domains wie career je Person via agent.fn_context_persons(plan_context), household-Domains wie finance mit person_id=NULL) und ruft je (Domain, Person) core.fn_advisor_review_evaluate(domain, person_id) (MATERIALIZED CTE -> die VOLATILE Eval-fn läuft EXAKT 1x je (Advisor, Person)). Der Core-Wrapper: Registry-Lookup domain->review_fn (z. B. finance.fn_advisor_review), dyn. EXECUTE, dann LATCH gegen die geteilte core.notification_state (source=advisor:domain[:person_id]) über core.fn_should_notify/fn_notify_reconcile (Erst-/Re-Breach -> send=true; bereits fired -> still; wieder im Band -> Re-Arm via Reconcile-GC räumt stale metric_keys; person_id=NULL byte-gleich heute). Läuft unter dem Haupt-RW-Credential (Build-Pg-Default) — die fn SCHREIBT Latch-State (Präzedenz cron_monitor_check_triggers). GENERIK: der Cron kennt keine Paket-Felder, er rendert die paket-gelieferte Struktur (alert.msg / digest.lines) in Owner-Sprache, die Texte kommen aus derselben Anweisung wie der Latch (core.fn_ui_texts_for); model.advisor_review formuliert in dieser Sprache um (jede Zahl wörtlich) (Load model config liest es bei JEDEM Lauf VOR Evaluate -> ein Ladefehler stoppt den Lauf, bevor ein Latch geschrieben ist; Umschalter mit einem Knoten je Claude-Modell), onError continue -> Fallback = der deterministische Text (Choose text). Build message setzt report=false -> Quiet run (keine Message).",
-        "height": 360,
-        "width": 700,
-        "color": 4
-      },
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        -480,
-        -360
-      ],
-      "id": "c74d9647-f212-5938-9e93-706a9926bd3c",
-      "name": "Doc Engine"
     },
     {
       "parameters": {
@@ -738,40 +652,6 @@
             "index": 0,
             "node": "Phrase message",
             "type": "ai_languageModel"
-          }
-        ]
-      ]
-    },
-    "Send review": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Sent?",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Sent?": {
-      "main": [
-        [],
-        [
-          {
-            "index": 0,
-            "node": "Release latches",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Release latches": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send failed",
-            "type": "main"
           }
         ]
       ]

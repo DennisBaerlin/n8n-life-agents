@@ -190,7 +190,9 @@ BEGIN
          ('advisor:career:powner','skill_gaps','fired'),
          ('advisor:finance','reserve_coverage','fired'),
          ('persona_sticker','premovable','fired'), ('persona_sticker','powner','fired'),
-         ('morning','premovable:20260101','fired'), ('morning','powner:20260101','fired')
+         ('morning','premovable:20260101','fired'), ('morning','powner:20260101','fired'),
+         ('advisor_row','advisor:career:premovable/skill_gaps','fired'), ('advisor_row','advisor:career:powner/skill_gaps','fired'),
+         ('plan_rollout_row','premovable:career:0','fired'), ('plan_rollout_row','powner:career:0','fired')
   ON CONFLICT (source, key) DO UPDATE SET state='fired';
 
   INSERT INTO agent.advisor_accepted_alerts (domain, package, person_id, metric_key, note)
@@ -223,6 +225,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source='advisor:finance') THEN
     RAISE EXCEPTION 'FAIL remove [latch]: household-Latch (kein pid-Segment) faelschlich geraeumt'; END IF;
   -- Sticker-Bremse: nur die der entfernten Person weg
+  IF (SELECT string_agg(key, ',') FROM core.notification_state WHERE source='plan_rollout_row') IS DISTINCT FROM 'powner:career:0' THEN
+    RAISE EXCEPTION 'FAIL [Schritt-Merker der entfernten Person]'; END IF;
+  IF (SELECT string_agg(key, ',') FROM core.notification_state WHERE source='advisor_row') IS DISTINCT FROM 'advisor:career:powner/skill_gaps' THEN
+    RAISE EXCEPTION 'FAIL [Hinweis-Merker der entfernten Person]'; END IF;
   IF EXISTS (SELECT 1 FROM core.notification_state WHERE source='morning' AND key LIKE 'premovable:%')
      OR NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source='morning' AND key LIKE 'powner:%') THEN
     RAISE EXCEPTION 'FAIL household_person [Merker der Morgen-Nachricht]'; END IF;

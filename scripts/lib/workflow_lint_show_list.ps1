@@ -185,7 +185,7 @@ if ($orchWfPath) {
     # Quittung direkt am Eingang (Update type) - je muss die passende Regel anschlagen.
     $copy = { $ow | ConvertTo-Json -Depth 60 | ConvertFrom-Json }
     $g1 = & $copy; $g1.connections.'Answer confirm'.main[0] = @(@($g1.connections.'Answer confirm'.main[0]) | Where-Object { -not "$($_.node)".StartsWith('Mark tapped') })
-    $g2 = & $copy; foreach ($p in $g2.connections.PSObject.Properties) { foreach ($o in @($p.Value.main)) { foreach ($t in @($o)) { if ($t -and "$($t.node)" -eq 'Mark tapped (dispatched)') { $t.node = 'Send owner notice' } } } }
+    $g2 = & $copy; foreach ($p in $g2.connections.PSObject.Properties) { foreach ($o in @($p.Value.main)) { foreach ($t in @($o)) { if ($t -and "$($t.node)" -eq 'Mark tapped (dispatched)') { $t.node = 'Note for owner' } } } }
     $stray = { param($g, $nm) $g.nodes += [pscustomobject]@{ name = $nm; type = 'n8n-nodes-base.telegram'; parameters = [pscustomobject]@{ resource = 'callback' } } }
     $g3 = & $copy; & $stray $g3 'Answer stray'
     $g4 = & $copy; & $stray $g4 'Answer beside'; $g4.connections.'Update type'.main[0] = @(@($g4.connections.'Update type'.main[0]) + [pscustomobject]@{ node = 'Answer beside'; type = 'main'; index = 0 })

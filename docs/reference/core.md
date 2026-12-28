@@ -22,7 +22,6 @@ On-demand lesen; **keine Regeln** (die stehen in `packages/core/CLAUDE.md`). Hie
 - **Eigentümer in den `*_overview`-Views** kommt aus `*_person_id` über `core.fn_household_persons()`; die Ausgabe-Spalten (`account_holder`, `owner`, `policyholder`, `borrower`) behalten für ihre Leser die alten Namen.
 - **Kosenamen** gehören als `aliases` in die Daten, nicht als Fuzzy-Suche ins SQL.
 - **Keine deklarative Alert-Registry:** Die Alarme sind zu verschieden (→ `docs/reference/finance.md` *Event-Fold-Schicht*); geteilt ist nur `core.fn_staleness_alert`. Eine `strategy`-Spalte und der Umzug der `monitor_triggers` auf die Notify-Schicht (`core.notification_state`) kommen erst bei Bedarf.
-- **`drift_check` läuft vor `plan_review`,** damit der tägliche Wächter eine Abweichung zuerst meldet.
 - Kein Index auf `package`/`managed_by` in `core_contexts`: Die Tabelle ist zu klein.
 
 ## Pairing, Sperrliste, Onboarding
@@ -134,7 +133,7 @@ Owner-Wunsch: persönlicher, ohne Mehrkosten und ohne Genauigkeitsverlust. Darum
 
 ## Nach dem Veröffentlichen: Plan-Durchlauf, Abfolge, Nachfassen
 
-- **Geführte Abfolge:** Es kommt immer nur die Nachricht, die gerade dran ist, abgeleitet aus dem Bestand, ohne gespeicherten Status. Gesendet wird an genau einer Stelle, `core.sub_plan_rollout_next`: am Laufende des Orchestrators (`Run plan rollout`), aber nur, wenn `core.fn_plan_rollout_claim` zustimmt, und sonst täglich vom Nachzügler; `tool_publish_plan` sendet selbst nichts. Reihenfolge und Sperren → Kopf `fn_plan_rollout_next`, Termin-Abgleich → Kopf `fn_plan_sync`.
+- **Geführte Abfolge:** Es kommt immer nur die Nachricht, die gerade dran ist, abgeleitet aus dem Bestand, ohne gespeicherten Status. Gesendet wird an genau einer Stelle, `core.sub_plan_rollout_next`: am Laufende des Orchestrators (`Run plan rollout`), aber nur, wenn `core.fn_plan_rollout_claim` zustimmt, nach dem Tipp auf [Nächsten Schritt zeigen] in der Morgen-Nachricht, oder von `core.cron_morning`, wenn der Schritt dort die einzige Sache des Tages ist. Ob einer dran ist, fragt die Morgen-Nachricht mit derselben Auswahl und nimmt deren Merker zurück (`core.fn_plan_rollout_peek`): eine zweite, nur lesende Fassung der Reihenfolge liefe auseinander; `tool_publish_plan` sendet selbst nichts. Reihenfolge und Sperren → Kopf `fn_plan_rollout_next`, Termin-Abgleich → Kopf `fn_plan_sync`.
 - **Die Übergabe-Liste hat drei Sender** (Abfolge, im Gespräch nur der Berater über `tool_send_handoff_overview`, Tipp auf den Eintrag unter „Was ist offen?“ über `core.fn_open_items`, immer als Text); alle bauen den Text aus `core.fn_handoff_overview`.
 - **Nachfassen (`core.fn_nudge_stage`), bei uns anders:** Auswahl, Budget und Merker im selben Lauf statt Warteschlange. Kein Snooze-Knopf: Ablauf ist die letzte Stufe, „später“ sind Stufe 2 und die Pause in `/reminders`. „Eine Nachricht je Person und Tag“ gilt nur zwischen Nachfass-Quellen; bestellte Erinnerungen und Wächter laufen nur übers Tagesbudget.
 - **Weiterführen einer Beratung:** Der Vorschlag ist schon die Frage (Gruß-Knopf, [Weiter]), darum keine Zusatz-Bestätigung.

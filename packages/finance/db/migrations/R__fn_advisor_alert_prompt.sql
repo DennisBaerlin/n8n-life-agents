@@ -6,7 +6,7 @@
 --   „Konto wird knapp“ hat eine eigene Meldung mit eigenem Schalter: finance.fn_account_short_due.
 --   Rueckgabe {kind:'plan_point', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture, extra_buttons [Lösungen zeigen
 --   plan:ask:finance:savings_funding:<konto>, Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key,
---   subject, account_id, label}}; bei plan_gaps entfallen picture und account_id.
+--   subject, account_id, label}, open_key (Eintrag in finance.fn_open_items)}; bei plan_gaps entfallen picture und account_id.
 --   Familie: finance.fn_account_short_values(p_o) — Bild-Werte aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_hints).
 --   Familie: finance.fn_account_short_everyday(p_v) — der Satz zu den eingerechneten Alltagsausgaben: festgelegt, geschaetzt oder
 --     noch keine; steht immer hinter der Warnung (Unterschrift finance.account_short.with_everyday {main, everyday}).
@@ -172,7 +172,7 @@ BEGIN
                     jsonb_build_object('label_key', 'finance.advisor.btn_plan_resume', 'data', 'plan:finance'),
                     jsonb_build_object('label_key', 'core.advisor.btn_off', 'data', 'cron_off:drift_check'))),
             'options', '[]'::jsonb,
-            'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'subject', p_alert->>'metric_key', 'label', 'plan gaps'));
+            'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'subject', p_alert->>'metric_key', 'label', 'plan gaps'), 'open_key', 'plan_gaps');
     END IF;
     IF p_alert->>'kind' IS DISTINCT FROM 'savings_funding' OR jsonb_typeof(v_pv) IS DISTINCT FROM 'object'
        OR COALESCE(v_pv->>'account_id', '') !~ '^[0-9]{1,9}$' THEN
@@ -187,7 +187,7 @@ BEGIN
                 jsonb_build_object('label_key', 'core.advisor.btn_off', 'data', 'cron_off:drift_check'))),
         'options', '[]'::jsonb,
         'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'subject', p_alert->>'metric_key', 'account_id', (v_pv->>'account_id')::int,
-                                      'label', 'account short ' || (v_pv->>'account_id')));
+                                      'label', 'account short ' || (v_pv->>'account_id')), 'open_key', 'plan_funding');
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_advisor_alert_prompt(jsonb, text) FROM public;

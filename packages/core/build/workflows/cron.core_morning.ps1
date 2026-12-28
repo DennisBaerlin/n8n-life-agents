@@ -23,7 +23,7 @@ function Build-CoreCronMorning {
 let r = {};
 try { r = JSON.parse($input.first().json.r || '{}'); } catch (e) { r = {}; }
 return (Array.isArray(r.items) ? r.items : []).map((i) => ({ json: {
-  chat_id: String(i.chat_id), latches: i.latches || [], prompt_id: i.prompt_id ? String(i.prompt_id) : '',
+  chat_id: String(i.chat_id), latches: i.latches || [], prompt_id: i.prompt_id ? String(i.prompt_id) : '', rollout_agent: String(i.rollout_agent || ''),
   messages: i.message ? JSON.stringify([Object.assign({ chat_id: String(i.chat_id) }, i.message)]) : '[]'
 } }));
 '@
@@ -39,10 +39,14 @@ return (Array.isArray(r.items) ? r.items : []).map((i) => ({ json: {
     $sendQuestion = Build-CallWorkflow 'Send question' @(440, -140) (Get-RequiredWorkflowId 'core.sub_send_chat_prompt' -Caller 'Build-CoreCronMorning') 'core.sub_send_chat_prompt' ([ordered]@{
         chat_id = "={{ $P.chat_id }}"; replied = 'false'; run_started_at = ''; send_next = "={{ `$json.how === 'due' ? 'morning' : '' }}"
         note_text = ''; choice_json = ''; agent = '' }) -Mode 'each'
+    # Die einzige Sache ist der naechste Schritt nach einem Plan: er kommt selbst, mit seinen eigenen Knoepfen und als Bild, wenn es eins gibt.
+    $ifRollout = Build-If 'Plan step?' @(220, 140) '={{ !!$json.rollout_agent }}' 'true' 'equals' 'boolean'
+    $sendStep = Build-CallWorkflow 'Send plan step' @(440, 0) (Get-RequiredWorkflowId 'core.sub_plan_rollout_next' -Caller 'Build-CoreCronMorning') 'core.sub_plan_rollout_next' ([ordered]@{
+        chat_id = "={{ $P.chat_id }}"; footer_key = 'core.morning.footer'; skip = 'false'; agent = "={{ $P.rollout_agent }}"; run_started_at = '' }) -Mode 'each'
     # chat_id leer: niemand hat gefragt, die Nachricht klingelt nur im Erinnerungs-Fenster
     $sendMessage = Build-CallWorkflow 'Send message' @(440, 140) (Get-RequiredWorkflowId 'core.sub_send_messages' -Caller 'Build-CoreCronMorning') 'core.sub_send_messages' ([ordered]@{
         messages = "={{ $P.messages }}"; chat_id = '' }) -Mode 'each'
-    foreach ($n in @($sendQuestion, $sendMessage)) { $n['onError'] = 'continueRegularOutput' }
+    foreach ($n in @($sendQuestion, $sendStep, $sendMessage)) { $n['onError'] = 'continueRegularOutput' }
     $done = Build-Pg 'Settle' @(660, 0) "=SELECT core.fn_morning_done(`$1::jsonb) AS r;" `
         ([ordered]@{ latches = "$P.latches"; sent = "(`$json.sent === true && (!$P.prompt_id || String(`$json.prompt_id || '') === $P.prompt_id))" })
 
@@ -60,17 +64,19 @@ return [];
     $sticky = Build-Sticky 'Überblick' @(-1120, -460) -Header 'Ablauf' `
         'core.cron_morning — eine Morgen-Nachricht je Person (kein LLM)' `
         ('Schedule (schedule.morning, alle 15 Minuten im Erinnerungs-Fenster) -> Core active? -> Claim morning (core.fn_morning_claim: höchstens eine Nachricht je Person und Tag, erst nach Ruhe im Chat; sammelt über <pkg>.fn_morning_due alles, was heute dran ist und nicht eilt, und reserviert die Merker) -> Split people (je Person ein Item) -> Question? ' +
-         '-> Send message (core.sub_send_messages: gemeinsame Nachricht mit einem Knopf je Sache, oder die eine Sache direkt, auch als Bild) bzw. Recall question -> Send question (die eine Sache ist eine offene Frage, core.sub_send_chat_prompt mit send_next = morning) -> Settle (core.fn_morning_done: angekommen = gemerkt, sonst kommt alles am nächsten Tag wieder). ' +
+         '-> Send message (core.sub_send_messages: gemeinsame Nachricht mit einem Knopf je Sache, oder die eine Sache direkt, auch als Bild) bzw. Recall question -> Send question (die eine Sache ist eine offene Frage, core.sub_send_chat_prompt mit send_next = morning) bzw. Plan step? -> Send plan step (die eine Sache ist der nächste Schritt nach einem Plan, core.sub_plan_rollout_next) -> Settle (core.fn_morning_done: angekommen = gemerkt, sonst kommt alles am nächsten Tag wieder). ' +
          'Report broken sources läuft danach und lässt den Lauf scheitern, wenn eine Quelle warf: core.sub_error_notify meldet es, die übrigen Sachen sind trotzdem raus. War der Rechner um 10 Uhr aus, kommt die Nachricht beim ersten Lauf danach.') 460 520
 
-    $nodes = @($trig, $gate, $ifOn, $claim, $split, $ifPrompt, $recall, $sendQuestion, $sendMessage, $done, $report, $sticky)
+    $nodes = @($trig, $gate, $ifOn, $claim, $split, $ifPrompt, $recall, $sendQuestion, $ifRollout, $sendStep, $sendMessage, $done, $report, $sticky)
     $conns = [ordered]@{
         'Schedule (cron from config)' = @{ main = @( ,@( E 'Core active?' ) ) }
         'Core active?'                = @{ main = @( ,@( E 'Active?' ) ) }
         'Active?'                     = @{ main = @( @( E 'Claim morning' ), @() ) }
         'Claim morning'               = @{ main = @( ,@( (E 'Split people'), (E 'Report broken sources') ) ) }
         'Split people'                = @{ main = @( ,@( E 'Question?' ) ) }
-        'Question?'                   = @{ main = @( @( E 'Recall question' ), @( E 'Send message' ) ) }
+        'Question?'                   = @{ main = @( @( E 'Recall question' ), @( E 'Plan step?' ) ) }
+        'Plan step?'                  = @{ main = @( @( E 'Send plan step' ), @( E 'Send message' ) ) }
+        'Send plan step'              = @{ main = @( ,@( E 'Settle' ) ) }
         'Recall question'             = @{ main = @( ,@( E 'Send question' ) ) }
         'Send question'               = @{ main = @( ,@( E 'Settle' ) ) }
         'Send message'                = @{ main = @( ,@( E 'Settle' ) ) }

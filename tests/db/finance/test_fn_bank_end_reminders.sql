@@ -244,7 +244,7 @@ BEGIN
   RAISE NOTICE 'PASS [21a] GC';
 
   -- [10] Reset raeumt beide Latch-Quellen
-  PERFORM finance.fn_feed_down_claim('prices');
+  PERFORM core.fn_should_notify('finance:prices', 'feed_down', interval '7 days');
   IF NOT EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'finance:prices' AND key = 'feed_down') THEN
     RAISE EXCEPTION 'FAIL [10 Quelle finance:prices]'; END IF;
   INSERT INTO core.package_registry (package, version, status) VALUES ('finance','0.1.0','active')

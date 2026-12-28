@@ -7,7 +7,7 @@
   "schema": "estate",
   "schemas": ["estate"],
   "provides": {
-    "_comment": "WS-2 (Plan groovy-watching-wave): agent.estate_advisor führt jetzt das VOLLE Register (record_/create_/set_/delete_/confirm_review) — HITL owner_info (record_/create_) bzw. owner_approval (set_/delete_), confirm_review = Fortschritts-Flag ohne Gate; adults_only-DB-Backstop je fn. order=5 = letzte Routing-Reihenfolge (nach finance/advisor/monitor/guide/career). Ereignisfall-Crons (remind_case_tasks/review_register) kommen mit WS-3/4 samt schedule/cron_enable/advisor-Config.",
+    "_comment": "WS-2 (Plan groovy-watching-wave): agent.estate_advisor führt jetzt das VOLLE Register (record_/create_/set_/delete_/confirm_review) — HITL owner_info (record_/create_) bzw. owner_approval (set_/delete_), confirm_review = Fortschritts-Flag ohne Gate; adults_only-DB-Backstop je fn. order=5 = letzte Routing-Reihenfolge (nach finance/advisor/monitor/guide/career). Fristen des Ereignisfalls meldet cron_remind_case_tasks, Vorsorge-Hinweise die Morgen-Nachricht (estate.fn_morning_due).",
     "agents": [
       { "name": "estate_advisor", "router_description": "Estate/emergency-preparedness advisor (Nachlass & Vorsorge): the household emergency register (Vorsorge documents like Testament/Vorsorgevollmacht/Patientenverfügung, provider contracts with customer numbers, the digital estate, key contacts, funeral wishes, document storage places) AND the guided support when a household member has DIED or become INCAPACITATED (Todesfall, Pflegefall, Vorsorgefall). Route here for preparedness questions (\"Was passiert eigentlich, wenn mir etwas zustößt?\", \"Welche Vollmachten brauchen wir?\", \"Wo liegt unser Testament?\") AND for event messages, including emotional phrasings (\"Mein Mann ist gestorben. Was muss ich jetzt alles erledigen?\", \"Meine Frau liegt nach einem Unfall im Koma. Ich weiss nicht, an welche Unterlagen ich muss.\"). NOT for real-estate topics despite the English word estate (Immobilien-Bewertung/-Verkauf, Makler/\"estate agent\", property value updates) -> agent.finance (bookings/values) or agent.finance_advisor (advice). NOT for insurance/account/loan MASTER DATA (create/update policies, accounts, values) -> agent.finance. NOT for money/investment/affordability advice -> agent.finance_advisor. NOT for setting up value watchers/reminders -> agent.monitor.", "order": 5 }
     ],
@@ -27,7 +27,7 @@
       "create_case", "set_case", "cancel_case", "set_case_task", "create_case_task",
       "set_system_profile", "export_emergency_binder"
     ],
-    "crons": ["remind_case_tasks", "review_register"],
+    "crons": ["remind_case_tasks"],
     "routes": ["estate"],
     "config": ["model", "schedule", "cron_enable", "general", "advisor"],
     "models": []
@@ -49,17 +49,16 @@
     "reads": ["core.fn_core_api_version()", "finance.fn_insurance_register()", "finance.fn_account_register()", "finance.fn_liability_register()"]
   },
   "config": {
-    "_comment": "Per-Paket-Config (docs/package-contract.md §3.6): geseedet paket-skopiert (package='estate') via _seed_package_config; runtime via core.sub_load_config (model.*) ; schedule.* beim Deploy eingesetzt (__CFG_SCHEDULE_*__), Schwellen runtime via core.fn_config_get. WS-3: + schedule/cron_enable des Ereignisfall-Reminders + general.bundesland (fail-closed Default für die Fristen-Berechnung). WS-4: + schedule/cron_enable des Jahres-Reviews (review_register) + advisor.estate_review_days (Staleness-Schwelle des Reviews).",
+    "_comment": "Per-Paket-Config (docs/package-contract.md §3.6): geseedet paket-skopiert (package='estate') via _seed_package_config; runtime via core.sub_load_config (model.*) ; schedule.* beim Deploy eingesetzt (__CFG_SCHEDULE_*__), Schwellen runtime via core.fn_config_get. WS-3: + schedule/cron_enable des Ereignisfall-Reminders + general.bundesland (fail-closed Default für die Fristen-Berechnung). WS-4: + cron_enable der Vorsorge-Hinweise (review_register) + advisor.estate_review_days (Staleness-Schwelle des Reviews).",
     "model": {
       "estate_advisor": { "value": "claude-opus-latest", "description": "LLM for the Estate-Advisor agent (Nachlass & Vorsorge: register coaching + grief-aware event support). Opus by owner decision (parity finance_advisor/career_advisor: only the advisor agents use Opus; low request volume, quality over cost - the event mode carries the highest human stakes in the system; a higher tier than the Haiku router). Swap = change value to any model_key in agent.ai_models; a NEW model first needs a row in packages/core/seed/ai_models.json + selector regeneration (build script). Runtime-switchable: lifeagents config set model estate_advisor <key> (no rebuild).", "summary": "KI-Modell für den Nachlass- und Vorsorge-Berater." }
     },
     "schedule": {
-      "remind_case_tasks": { "value": "0 10 * * *", "type": "cron", "description": "Daily 10:00 - the event-case deadline reminder (agent.estate.cron_remind_case_tasks). No-op without an open case; sends one aggregated card of due/overdue open tasks to exactly one adult per case (estate.fn_case_recipient); a sent task comes again on the third day, an unsent one on the next run. Filled into the scheduleTrigger at deploy time (placeholder __CFG_SCHEDULE_<KEY>__, deploy_workflows.sh); change at runtime: lifeagents config set schedule <key> '<cron>' (redeploys the package workflows, effective immediately).", "summary": "Zeitplan der Fristen-Erinnerung im Ernstfall (Cron; „0 10 * * *“ = täglich 10:00 Uhr)" },
-      "review_register": { "value": "5 10 1 * *", "type": "cron", "description": "Monthly (1st, 10:05) - the yearly preparedness review (agent.estate.cron_review_register). Calls core.fn_advisor_review_evaluate('estate', NULL, '{}') -> the generic engine latches estate.fn_advisor_review's alerts (register staleness > advisor.estate_review_days, missing Vorsorge documents per adult, finance nachlass-field gaps). Self-silent via the latch (only NEW breaches send) - so a monthly cadence yields at most a few nudges a year. estate has NO publish button (unlike finance/career) -> it needs its OWN thin enable-cron (the shared advisor crons default off and only the publish button turns them on). Filled into the scheduleTrigger at deploy time (placeholder __CFG_SCHEDULE_<KEY>__, deploy_workflows.sh); change at runtime: lifeagents config set schedule <key> '<cron>' (redeploys the package workflows, effective immediately).", "summary": "Zeitplan der Prüfung, ob das Notfall-Register aktuell ist (Cron; „5 10 1 * *“ = am 1., 10:05)" }
+      "remind_case_tasks": { "value": "0 10 * * *", "type": "cron", "description": "Daily 10:00 - the event-case deadline reminder (agent.estate.cron_remind_case_tasks). No-op without an open case; sends one aggregated card of due/overdue open tasks to exactly one adult per case (estate.fn_case_recipient); a sent task comes again on the third day, an unsent one on the next run. Filled into the scheduleTrigger at deploy time (placeholder __CFG_SCHEDULE_<KEY>__, deploy_workflows.sh); change at runtime: lifeagents config set schedule <key> '<cron>' (redeploys the package workflows, effective immediately).", "summary": "Zeitplan der Fristen-Erinnerung im Ernstfall (Cron; „0 10 * * *“ = täglich 10:00 Uhr)" }
     },
     "cron_enable": {
       "remind_case_tasks": { "value": "true", "type": "boolean", "description": "Master switch for the event-case deadline reminder. Default true (always-on: an event checklist without reminders would silently miss deadlines). Listed as MANDATORY reminder (cron_labels.mandatory): /reminders shows it as info only, never a chat switch (Roter Faden Paket B) - toggle via console only: lifeagents config set cron_enable remind_case_tasks false.", "summary": "Schaltet die Fristen-Erinnerung im Todes- oder Vorsorgefall ein oder aus (true/false)." },
-      "review_register": { "value": "true", "type": "boolean", "description": "Master switch for the yearly preparedness review (agent.estate.cron_review_register). Default true (always-on: the notification latch makes it self-silent -> it only speaks when a NEW gap or staleness appears, so a permanent 'on' is not spammy and guarantees the household is reminded even though estate has no publish button). Household reminder (cron_labels.list, Roter Faden Paket B): the owner switches it in /reminders or with the switch-off button on the review card; console: lifeagents config set cron_enable review_register false.", "summary": "Schaltet die jährliche Erinnerung zum Notfall-Register ein oder aus (true/false)." }
+      "review_register": { "value": "true", "type": "boolean", "description": "Switch for the emergency-planning alerts in the morning message (estate.fn_morning_due): missing documents per adult, a register not confirmed for longer than advisor.estate_review_days, open finance fields. Default true: each finding is reported once while it lasts, and only after at least one estate setup section is completed. Household reminder (cron_labels.list): the owner switches it in /reminders or with the button on the alert; console: lifeagents config set cron_enable review_register false.", "summary": "Schaltet die Hinweise zum Notfall-Register ein oder aus (true/false)." }
     },
     "general": {
       "bundesland": { "value": "", "description": "German state slug used to compute legal deadlines (public holidays / Werktage) for event cases when create_case is called without a bundesland parameter. FAIL-CLOSED: empty by default -> the agent must pass the state or the owner sets it once (lifeagents config set general bundesland bayern). Valid slugs: baden_wuerttemberg, bayern, berlin, brandenburg, bremen, hamburg, hessen, mecklenburg_vorpommern, niedersachsen, nordrhein_westfalen, rheinland_pfalz, saarland, sachsen, sachsen_anhalt, schleswig_holstein, thueringen.",
@@ -90,17 +89,21 @@
       "estate_review_days": { "value": "365", "type": "integer", "minimum": 1, "description": "Staleness threshold (days) of the yearly preparedness review: estate.fn_advisor_review nudges each adult whose person_records.last_reviewed_at is older than this. fn_confirm_review stamps last_reviewed_at -> re-arms the latch. Read via core.fn_config_require('estate','advisor','estate_review_days'). Parity: core advisor.plan_stale_days / career advisor.career_plan_stale_days.", "summary": "Nach so vielen Tagen erinnert der Berater, die Angaben im Notfall-Register zu prüfen." }
     }
   },
+  "retired_workflows": {
+    "_comment": "Früher ausgelieferte, aus dem Baum entfernte Workflows (docs/package-contract.md §2); deploy_workflows.sh löscht sie auf Bestands-Instanzen.",
+    "list": [
+      { "id": "KWHcBHjHwr90hxtb", "name": "agent.estate.cron_review_register", "since": "2026-12-28" }
+    ]
+  },
   "context_renderers": {
     "_comment": "Generische Render-Registry (docs/package-contract.md §3.3): bindet den EINEN estate-Lese-Kontext estate_overview an die Renderer-fn (render-at-fetch: baut das volle Haushalts-Notfall-Register aus den estate-Tabellen + den doppel-guardet konsumierten finance-Registern; NIE Publish-Ziel, arch-challenge P5). DEKLARATION (Paket) vs. AUSFÜHRUNG (Host): seed_data.sh upsertet die Zeile in core.context_renderers; core.fn_fetch_context dispatcht generisch + wrappt Banner/Prosa. render_fn MUSS ins eigene Schema (estate.*) zeigen, UNIFORME Signatur fn(text)->text. context_validators/context_scopes bleiben bewusst LEER: kein schreibbarer Facts-Sidecar (Register = Tabellen mit CHECKs), estate_overview ist household (Check-10-Parität: Scope-Zeilen nur je Validator-Context).",
     "estate_overview": "estate.fn_render_estate_overview"
   },
   "messages": {
-    "remind_case_tasks": "today",
-    "review_register": "standard"
+    "remind_case_tasks": "today"
   },
   "messages_open": {
-    "remind_case_tasks": "open:case_tasks",
-    "review_register": "none: Vorschläge zum Vorsorge-Register, ohne Frist."
+    "remind_case_tasks": "open:case_tasks"
   },
   "cron_labels": {
     "_comment": "Erinnerungs-Registry (Roter Faden Paket B, docs/package-contract.md §8): list = Haushalts-Erinnerung, der Owner schaltet sie in /reminders oder per Knopf an der Karte; mandatory = Pflicht-Erinnerung (gesetzliche Fristen im Ereignisfall), in /reminders nur angezeigt, nie schaltbar.",
@@ -108,7 +111,7 @@
     "mandatory": ["remind_case_tasks"]
   },
   "advisors": {
-    "_comment": "Generische Advisor-Registry (docs/package-contract.md §3.3): deklariert die estate-Domäne mit ihren 3 Werten (Plan WS-0a 'advisors 3-Werte'). WS-4 LIVE: die review_fn estate.fn_advisor_review existiert (R__fn_advisor_review.sql; Staleness/Dokument-/finance-Gaps) + der eigene Enable-Cron agent.estate.cron_review_register ruft core.fn_advisor_review_evaluate('estate', NULL, '{}') monatlich (schedule.review_register, always-on, Latch-selbst-still) -> die install-zeitige to_regprocedure-Warnung entfällt, der Wrapper liefert echten Digest. BEGRÜNDETE ABWEICHUNG (Opus-M4): estate hat KEIN Publish -> die geteilten Advisor-Crons (default-OFF, publish-getriggert) liefen für estate nie -> eigener dünner Cron. plan_context estate_overview = der EINE Lese-Kontext des Pakets (render-at-fetch, seit WS-1 live; realer Primär-Anker, NIE Publish-Ziel - arch-challenge P5). advisor_agent = das Orchestrator-Router-Ziel (seit WS-1 live).",
+    "_comment": "Generische Advisor-Registry (docs/package-contract.md §3.3): deklariert die estate-Domäne mit ihren 3 Werten (Plan WS-0a 'advisors 3-Werte'). WS-4 LIVE: die review_fn estate.fn_advisor_review existiert (R__fn_advisor_review.sql; Staleness/Dokument-/finance-Gaps) + estate.fn_morning_due meldet ihre Punkte über core.fn_advisor_hint_due in der Morgen-Nachricht (Schalter review_register, ab Werk an). ABWEICHUNG: estate hat kein Publish, darum own_review_cron true: eigener Schalter statt drift_check, kein Quartals-Rückblick. plan_context estate_overview = der EINE Lese-Kontext des Pakets (render-at-fetch, seit WS-1 live; realer Primär-Anker, NIE Publish-Ziel - arch-challenge P5). advisor_agent = das Orchestrator-Router-Ziel (seit WS-1 live).",
     "estate": {
       "plan_context": "estate_overview",
       "review_fn": "estate.fn_advisor_review",

@@ -15,8 +15,7 @@
 #      "uebersprungen" / "alles eingerichtet" + der bestehende Weiter-Knopf auf den naechsten offenen Abschnitt)
 #   -> Learn offer? -> Offer learning (cron_on:learn_context, nur Owner, nur beim allerersten "alles eingerichtet",
 #      nur wenn das Lernen aus ist)
-#   -> Members? -> je gepairtem Mitglied "Es kann losgehen" in SEINER Sprache (nur wenn der Haushalt mit diesem
-#      Schritt fertig wurde, genau einmal ueberhaupt); gibt es persoenliche Bereiche (per_user), mit Knopf dorthin.
+#   Wurde der Haushalt mit diesem Schritt fertig, hat Progress event es jedem Mitglied schon fuer seine Morgen-Nachricht vorgemerkt.
 function Build-CoreSubOnboardingProgress {
     $start = [ordered]@{
         parameters  = [ordered]@{ workflowInputs = [ordered]@{ values = @(
@@ -41,6 +40,7 @@ function Build-CoreSubOnboardingProgress {
             chat_id            = "String(`$('Start').item.json.chat_id || '')"
             package            = "String(`$('Start').item.json.package || '')"
             area_completed_now = 'true'
+            order              = (Get-NextStepOrder $RepoRoot).OrderJs
         })
     $event['onError'] = 'continueRegularOutput'
 
@@ -62,60 +62,20 @@ function Build-CoreSubOnboardingProgress {
         @( @{ Text = (Get-UiTextExpr "`$('Progress event').item.json.t" 'core.offer.btn_learning'); Data = 'cron_on:learn_context' } ) `
         -ChatIdExpr "={{ String(`$('Start').item.json.chat_id) }}"
     $offer['onError'] = 'continueRegularOutput'
-
-    # Mitglieder: nur wenn das Ereignis welche nennt (sonst endet der Lauf an 'No members' MIT Item — ein Aufrufer,
-    # der auf das Ergebnis wartet, bekaeme sonst "no item to return"). Danach eine Zeile je Telegram-id.
-    $ifMembers = Build-If 'Members?' @(110, 0) `
-        "={{ (JSON.parse(`$('Progress event').item.json.ev || '{}').member_chats || []).length > 0 }}" 'true' 'equals' 'boolean'
-    $noMembers = Build-NoOp 'No members' @(330, 200)
-    $splitJs = @'
-let ev = {};
-try { ev = JSON.parse($('Progress event').first().json.ev || '{}'); } catch (e) { ev = {}; }
-const chats = Array.isArray(ev.member_chats) ? ev.member_chats : [];
-return chats.map(c => ({ json: { chat_id: String(c), have_areas: ev.members_have_areas === true } }));
-'@
-    $split = [ordered]@{
-        parameters = [ordered]@{ jsCode = $splitJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(220, 0)
-        id = (New-Id); name = 'Split members'
-    }
-    $readyKeys = Get-UiKeysSql @('core.onboarding.ready.member', 'core.onboarding.ready.member_areas', 'core.onboarding.ready.btn_areas', 'core.next_step.example_neutral')
-    # Beispielfrage fuer genau dieses Mitglied (core.fn_get_next_step_example: Paket gibt sie nur frei, wenn die Person die Antwort
-    # sehen darf und Daten da sind, sonst neutral); Reihenfolge wie Orchestrator und Menue (Get-NextStepOrder).
-    $nextOrder = Get-NextStepOrder $RepoRoot
-    $memberTexts = Build-Pg 'Load member texts' @(440, 0) `
-        ("=SELECT core.fn_ui_texts_for(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', 'keys', to_jsonb($readyKeys)))->'t' AS t, " +
-         "core.fn_get_next_step_example(agent.fn_resolve_sender(CASE WHEN (`$1::jsonb)->>'chat_id' ~ '^[0-9]{1,18}`$' THEN ((`$1::jsonb)->>'chat_id')::bigint END)->>'person_id', (`$1::jsonb)->'order') AS example;") `
-        ([ordered]@{ chat_id = "String(`$json.chat_id || '')"; order = $nextOrder.OrderJs })
-    $memberTexts['onError'] = 'continueRegularOutput'
-    $ifAreas = Build-If 'Has own areas?' @(660, 0) "={{ `$('Split members').item.json.have_areas === true }}" 'true' 'equals' 'boolean'
-    $memberChat = "={{ String(`$('Split members').item.json.chat_id) }}"
-    $sendAreas = New-TelegramInlineKeyboardSendNode 'Send member ready (areas)' -Message 'member_ready' @(880, -120) `
-        ("={{ " + (Get-UiTextJs "`$('Load member texts').item.json.t" 'core.onboarding.ready.member' @{ example = "(`$('Load member texts').item.json.example || (`$('Load member texts').item.json.t || {})['core.next_step.example_neutral'] || '')" }) + " + '\n\n' + " +
-         (Get-UiTextJs "`$('Load member texts').item.json.t" 'core.onboarding.ready.member_areas') + " }}") `
-        @( @{ Text = (Get-UiTextExpr "`$('Load member texts').item.json.t" 'core.onboarding.ready.btn_areas'); Data = 'onboarding:_area:' } ) `
-        -ChatIdExpr $memberChat
-    $sendAreas['onError'] = 'continueRegularOutput'
-    $sendPlain = New-TelegramSendNode 'Send member ready' -Message 'member_ready' @(880, 120) `
-        (Get-UiTextExpr "`$('Load member texts').item.json.t" 'core.onboarding.ready.member' @{ example = "(`$('Load member texts').item.json.example || (`$('Load member texts').item.json.t || {})['core.next_step.example_neutral'] || '')" }) -ChatIdExpr $memberChat
-    $sendPlain['onError'] = 'continueRegularOutput'
+    # Endet der Lauf an einem If ohne Folge, bekaeme ein wartender Aufrufer "no item to return".
+    $noOffer = Build-NoOp 'No offer' @(0, 160)
 
     $sticky = Build-Sticky 'Überblick' @(-1140, -400) -Header 'Ablauf' `
         'core.sub_onboarding_progress — nächste Karte nach einem Onboarding-Schritt (deterministisch, kein LLM)' `
-        'Gerufen von jedem tool_set_onboarding_section (core/finance/career/estate) über den Dienst core:onboarding_progress, fire-and-forget. Area done? = core.fn_set_onboarding_section meldete area_completed_now (der Schritt hat einen Bereich geschlossen; unter Advisory-Lock genau einmal je Übergang). Progress event = core.fn_onboarding_progress_event (DEFINER): Latches all_done:<pid> (re-armt, sobald wieder etwas offen ist) und household_ready (genau einmal überhaupt) in core.notification_state, Lern-Angebot nur Owner + Lernen aus. Send progress card = das Onboarding-Menü mit Kopfzeile (done_mode done/skipped/all) und dem Weiter-Knopf auf den nächsten offenen Abschnitt. Offer learning = cron_on:learn_context (zog aus agent.guide.tool_set_onboarding_section hierher: das Angebot kommt jetzt am Ende ALLER Bereiche und nur einmal). Members? (keine -> No members, Lauf endet mit Item) -> Split members -> je gepairtem Mitglied Es kann losgehen in seiner Sprache mit einer Beispielfrage für genau diese Person (core.fn_get_next_step_example: Paket gibt sie nur bei Sichtrecht und Daten frei, sonst neutral), mit Knopf onboarding:_area: wenn ein aktives per_user-Paket existiert. Jeder Send onError=continue: ein Telegram-Fehler darf den Onboarding-Schritt nie stören (der Agent und /onboarding bleiben der Rückweg).' 400 820
+        'Gerufen von jedem tool_set_onboarding_section (core/finance/career/estate) über den Dienst core:onboarding_progress, fire-and-forget. Area done? = core.fn_set_onboarding_section meldete area_completed_now (der Schritt hat einen Bereich geschlossen; unter Advisory-Lock genau einmal je Übergang). Progress event = core.fn_onboarding_progress_event (DEFINER): Latches all_done:<pid> (re-armt, sobald wieder etwas offen ist) und household_ready (genau einmal überhaupt) in core.notification_state, Lern-Angebot nur Owner + Lernen aus. Send progress card = das Onboarding-Menü mit Kopfzeile (done_mode done/skipped/all) und dem Weiter-Knopf auf den nächsten offenen Abschnitt. Offer learning = cron_on:learn_context (zog aus agent.guide.tool_set_onboarding_section hierher: das Angebot kommt jetzt am Ende ALLER Bereiche und nur einmal). Mitglieder erfahren mit ihrer nächsten Morgen-Nachricht, dass alles eingerichtet ist (schon in Progress event vorgemerkt, core.fn_morning_note). Jeder Send onError=continue: ein Telegram-Fehler darf den Onboarding-Schritt nie stören (der Agent und /onboarding bleiben der Rückweg).' 400 820
 
-    $nodes = @($start, $ifDone, $nothing, $event, $card, $ifLearn, $offer, $ifMembers, $noMembers, $split, $memberTexts, $ifAreas, $sendAreas, $sendPlain, $sticky)
+    $nodes = @($start, $ifDone, $nothing, $event, $card, $ifLearn, $offer, $noOffer, $sticky)
     $conns = [ordered]@{
         'Start'              = @{ main = @( ,@( E 'Area done?' ) ) }
         'Area done?'         = @{ main = @( @( E 'Progress event' ), @( E 'Nothing to do' ) ) }
         'Progress event'     = @{ main = @( ,@( E 'Send progress card' ) ) }
         'Send progress card' = @{ main = @( ,@( E 'Learn offer?' ) ) }
-        'Learn offer?'       = @{ main = @( @( E 'Offer learning' ), @( E 'Members?' ) ) }
-        'Offer learning'     = @{ main = @( ,@( E 'Members?' ) ) }
-        'Members?'           = @{ main = @( @( E 'Split members' ), @( E 'No members' ) ) }
-        'Split members'      = @{ main = @( ,@( E 'Load member texts' ) ) }
-        'Load member texts'  = @{ main = @( ,@( E 'Has own areas?' ) ) }
-        'Has own areas?'     = @{ main = @( @( E 'Send member ready (areas)' ), @( E 'Send member ready' ) ) }
+        'Learn offer?'       = @{ main = @( @( E 'Offer learning' ), @( E 'No offer' ) ) }
     }
     return Build-Workflow 'core.sub_onboarding_progress' $nodes $conns
 }

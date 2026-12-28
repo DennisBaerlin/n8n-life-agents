@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope). Hilfs-Datei ohne Build-* (liefert
-# 0 Builder, Muster cron.advisor_common.ps1) — die gemeinsamen Bausteine der drei read-only Paperless-Werkzeuge
+# 0 Builder) — die gemeinsamen Bausteine der drei read-only Paperless-Werkzeuge
 # (agent.paperless.tool_search_documents / _get_document / _ask_documents):
 #   - Eingabe-Pruefung aus dem Manifest (provides.services.<alias>.inputs = eine Quelle fuer LLM-Schema + Pruefung)
 #   - Adresse zur Laufzeit lesen (core.fn_config_get unter paperless_ro; Owner-Wert aus dem Installer-Wizard)

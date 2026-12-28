@@ -2,15 +2,35 @@
   {
     "kind": "cron_text",
     "id": "ctc01",
-    "name": "Job-Treffer-Karte an das Mitglied (Lena, en): Kopf, via-Zeile, Feedback-Hinweis, Abschalten-Knopf",
-    "harness": "job-card-test",
+    "name": "Morgen-Nachricht, einzige Sache, an das Mitglied (Lena, en): zwei Stellen als eine Liste mit Link, Hinweis und Abschalten-Knopf",
+    "workflow": "core.cron_morning",
+    "schedule_key": "morning",
     "recipient": "person:lena",
-    "harness_body": {
-      "job_match_id": 999999, "is_serendipity": false, "score": 4, "title": "CRONTEXT Data Engineer",
-      "employer": "Beispiel GmbH", "location": "Berlin", "board": "LinkedIn", "url": "https://example.org/job/1",
-      "reasoning": "CRONTEXT reasoning"
-    },
-    "expect_keys": ["career.jobcard.match", "career.jobcard.via", "career.jobcard.feedback_hint"],
-    "expect_buttons": ["career.jobcard.btn_off"]
+    "reset_sql": [
+      "UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '10' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '20' WHERE category = 'general' AND key = 'reminders_until';",
+      "DELETE FROM core.notification_state WHERE source IN ('morning', 'finance:docs', 'finance:price_up'); DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease;",
+      "DELETE FROM career.job_matches WHERE external_id LIKE 'CRONTEXT%'; DELETE FROM core.notification_state WHERE source = 'career:jobs'; DELETE FROM agent.reminder_prefs WHERE person_id = 'lena' AND cron_key = 'score_jobs';"
+    ],
+    "seed_sql": [
+      "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('review_register', 'remind_interest', 'remind_missing_prices', 'reconcile_accounts', 'remind_pension_statement', 'remind_bank_end', 'remind_bank_end_person', 'remind_bank_todo', 'remind_bank_todo_person', 'remind_loan_end', 'remind_price_up', 'onboarding_nudge', 'advisor_resume');",
+      "UPDATE core.config SET value = '0' WHERE category = 'general' AND key = 'reminders_from'; UPDATE core.config SET value = '24' WHERE category = 'general' AND key = 'reminders_until';",
+      "INSERT INTO agent.reminder_prefs (person_id, cron_key, enabled) VALUES ('lena', 'score_jobs', true) ON CONFLICT (person_id, cron_key) DO UPDATE SET enabled = true;",
+      "INSERT INTO career.job_matches (person_id, source, external_id, title, employer, location, url, score, score_reasoning, to_offer) SELECT 'lena', 'adzuna', 'CRONTEXT' || n, 'CRONTEXT Data Engineer ' || n, 'Beispiel GmbH', 'Berlin', 'https://example.org/job/' || n, 4, 'CRONTEXT reasoning', true FROM generate_series(1, 2) n;"
+    ],
+    "expect_keys": [
+      "career.jobs.head",
+      "career.jobs.link",
+      "career.jobs.hint"
+    ],
+    "expect_buttons": [
+      "career.jobcard.btn_off"
+    ],
+    "expect_sql": [
+      {
+        "sql": "SELECT count(*) FROM core.notification_state WHERE source = 'career:jobs' AND state = 'fired' AND expires_at IS NULL;",
+        "expect": "2"
+      }
+    ]
   }
 ]

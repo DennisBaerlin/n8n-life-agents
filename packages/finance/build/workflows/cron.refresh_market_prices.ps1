@@ -56,7 +56,7 @@ FROM held
     # Ein Code-Node (kein LLM, deterministisch): Yahoo-Finance v8/finance/chart je Symbol fuer alles — Aktien/
     # ETF und Krypto. key-/auth-frei.
     # try/catch je Symbol -> ein Ausfall killt die anderen nicht; fehlt ein Kurs, faellt das Symbol hier raus und
-    # agent.finance.cron_remind_missing_prices meldet die Luecke (nie unentdeckt). Rueckgabe { prices: { SYM: kurs } }, geschluesselt auf das
+    # finance.fn_price_gap_morning meldet die Luecke (nie unentdeckt). Rueckgabe { prices: { SYM: kurs } }, geschluesselt auf das
     # Holding-symbol (s). q->s ist direkt bekannt (Per-Symbol-Call, kollisionsfrei, kein Rate-Roulette wie bei einem
     # Symbol-Batch). Yahoo liefert in meta.currency die echte Quote-Waehrung (EUR bei
     # BTC-EUR, USD bei UNI7083-USD) -> je Symbol durchgereicht (currencies{}), fn_upsert setzt sie autoritativ
@@ -86,7 +86,7 @@ for (const h of symbols) {
       const t = Number(m.regularMarketTime);
       if (t > 0) traded_on[h.s] = new Date((t + (Number(m.gmtoffset) || 0)) * 1000).toISOString().slice(0, 10);
     }
-  } catch (e) { /* Symbol-Ausfall -> ohne Kurs; cron_remind_missing_prices meldet die Luecke */ }
+  } catch (e) { /* Symbol-Ausfall -> ohne Kurs; finance.fn_price_gap_morning meldet die Luecke */ }
 }
 
 return [{ json: { prices, currencies, traded_on, source: 'yahoo' } }];
@@ -115,7 +115,7 @@ return [{ json: { prices, currencies, traded_on, source: 'yahoo' } }];
 
     $stickyFetch = Build-Sticky 'Kurs-Fetch (kein LLM)' @(200, 200) `
         'Yahoo Finance PER Symbol — Aktien/ETF UND Krypto (WP-4)' `
-        'EIN Code-Node, deterministisch: ALLE Symbole -> Yahoo Finance v8/finance/chart PER Symbol (key-/auth-frei; meta.regularMarketPrice). try/catch je Symbol (ein Ausfall killt die anderen nicht). Fehlt ein Kurs -> Symbol fällt hier raus, agent.finance.cron_remind_missing_prices meldet die Lücke (Karte mit geprüftem Vorschlag, auch ohne Finanzplan). Angefragt wird q = finance.fn_feed_symbol: Aktie/ETF (ISIN vorhanden) = COALESCE(provider_symbol, symbol) = Yahoo-Ticker mit Börsen-Suffix (VWCE.DE Xetra, VWRL.L London); Krypto (ISIN NULL) = COALESCE(provider_symbol, symbol||''-EUR'') = Yahoos Krypto-Konvention TICKER-FIAT (BTC-EUR liefert direkt EUR; mehrdeutiges Ticker wie UNI -> Owner setzt provider_symbol=UNI7083-USD). PER-Symbol = kollisionsfrei (KEIN Rate-Roulette wie beim früheren CoinGecko-Symbol-Batch). q->s direkt bekannt, keine Rückwärts-Map. Die Kurs-WÄHRUNG kommt je Symbol aus Yahoos meta.currency (currencies{} im Payload; Pence, südafrikanische Cent und Agorot HIER auf GBP/ZAR/ILS normalisiert; unbekannte Einheit -> kein Kurs), fn_upsert setzt sie autoritativ -> EUR-Roll-up via fn_to_eur. (Stooq + CoinGecko retired — nicht erneut einbauen.)' 340 640
+        'EIN Code-Node, deterministisch: ALLE Symbole -> Yahoo Finance v8/finance/chart PER Symbol (key-/auth-frei; meta.regularMarketPrice). try/catch je Symbol (ein Ausfall killt die anderen nicht). Fehlt ein Kurs -> Symbol fällt hier raus, finance.fn_price_gap_morning meldet die Lücke (Karte mit geprüftem Vorschlag, auch ohne Finanzplan). Angefragt wird q = finance.fn_feed_symbol: Aktie/ETF (ISIN vorhanden) = COALESCE(provider_symbol, symbol) = Yahoo-Ticker mit Börsen-Suffix (VWCE.DE Xetra, VWRL.L London); Krypto (ISIN NULL) = COALESCE(provider_symbol, symbol||''-EUR'') = Yahoos Krypto-Konvention TICKER-FIAT (BTC-EUR liefert direkt EUR; mehrdeutiges Ticker wie UNI -> Owner setzt provider_symbol=UNI7083-USD). PER-Symbol = kollisionsfrei (KEIN Rate-Roulette wie beim früheren CoinGecko-Symbol-Batch). q->s direkt bekannt, keine Rückwärts-Map. Die Kurs-WÄHRUNG kommt je Symbol aus Yahoos meta.currency (currencies{} im Payload; Pence, südafrikanische Cent und Agorot HIER auf GBP/ZAR/ILS normalisiert; unbekannte Einheit -> kein Kurs), fn_upsert setzt sie autoritativ -> EUR-Roll-up via fn_to_eur. (Stooq + CoinGecko retired — nicht erneut einbauen.)' 340 640
 
     $stickyGate = Build-Sticky 'F9 Cron-Gate' @(-680, -280) `
         'Paket-aktiv (beide) + cron_enable und fällig (Tagesplan/Nachholen)' `
@@ -123,7 +123,7 @@ return [{ json: { prices, currencies, traded_on, source: 'yahoo' } }];
 
     $stickyInit = Build-Sticky 'Nachholen (Start + stündlich)' @(-1120, -540) `
         'Verpassten Tageslauf nachholen (n8n-Start und jede Stunde)' `
-        'Die Planzeit verfällt, wenn das Gerät aus ist oder schläft; der scheduleTrigger holt nicht nach. Drei Eingänge fragen deshalb dieselbe Prüfung: der Tagesplan, der n8n Trigger (Instance started, nach 30 s für Netz und DNS) und ein stündlicher Check (schedule.refresh_catchup, deckt auch das Aufwachen aus dem Ruhezustand, bei dem n8n nicht neu startet). Catch-up needed?: Paket aktiv, cron_enable an, und finance.fn_feed_refresh_due(''prices'') meldet, dass heute noch kein Kurs einer gehaltenen Position geholt wurde (jüngster Stand vor Beginn des heutigen Kalendertags der Haushalts-Zeitzone). Sonst Ende ohne Abruf: ein Abruf je Kalendertag, Wochenende und Feiertag kosten nichts extra, die Yahoo-Last bleibt klein. Der Stunden-Check startet erst ab 03:15 (Manifest-Default). Ist keine gehaltene Position je bepreist worden, gilt der Lauf als fällig und wiederholt stündlich (wenige Symbole, Yahoo-Last klein); fehlen nur einzelne Symbole, löst das keinen Abruf aus, die Lücke meldet cron_remind_missing_prices. Fällt der Feed ganz aus, bleibt der Lauf stumm (Fetch prices: onError weiter).' 340 320
+        'Die Planzeit verfällt, wenn das Gerät aus ist oder schläft; der scheduleTrigger holt nicht nach. Drei Eingänge fragen deshalb dieselbe Prüfung: der Tagesplan, der n8n Trigger (Instance started, nach 30 s für Netz und DNS) und ein stündlicher Check (schedule.refresh_catchup, deckt auch das Aufwachen aus dem Ruhezustand, bei dem n8n nicht neu startet). Catch-up needed?: Paket aktiv, cron_enable an, und finance.fn_feed_refresh_due(''prices'') meldet, dass heute noch kein Kurs einer gehaltenen Position geholt wurde (jüngster Stand vor Beginn des heutigen Kalendertags der Haushalts-Zeitzone). Sonst Ende ohne Abruf: ein Abruf je Kalendertag, Wochenende und Feiertag kosten nichts extra, die Yahoo-Last bleibt klein. Der Stunden-Check startet erst ab 03:15 (Manifest-Default). Ist keine gehaltene Position je bepreist worden, gilt der Lauf als fällig und wiederholt stündlich (wenige Symbole, Yahoo-Last klein); fehlen nur einzelne Symbole, löst das keinen Abruf aus, die Lücke meldet finance.fn_price_gap_morning. Fällt der Feed ganz aus, bleibt der Lauf stumm (Fetch prices: onError weiter).' 340 320
 
     $nodes = @($trig, $subTrig, $gateStart, $ifStart, $disabled) + @($catchUp.Nodes) +
              @($getSyms, $ifHold, $fetch, $upsert,

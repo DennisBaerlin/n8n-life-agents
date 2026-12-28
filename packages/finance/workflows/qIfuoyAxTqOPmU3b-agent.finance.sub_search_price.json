@@ -1,0 +1,646 @@
+{
+  "id": "qIfuoyAxTqOPmU3b",
+  "name": "agent.finance.sub_search_price",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "args"
+            },
+            {
+              "name": "chat_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -880,
+        0
+      ],
+      "id": "d405d690-e739-5d9e-8175-6bec26277548",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "jsCode": "let a = {};\ntry { a = JSON.parse(String($('Start').first().json.args || '{}')) || {}; } catch (e) { a = {}; }\nreturn [{ json: { holding_id: String(a.holding_id || ''), step: a.step === 'applied' ? 'applied' : 'search' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -660,
+        0
+      ],
+      "id": "d967f09a-289a-5883-87cb-2da6930c928d",
+      "name": "Read request"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "32cad11f-6cb2-5062-ac1f-560afe05d90f",
+              "leftValue": "={{ $json.step === 'applied' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -440,
+        0
+      ],
+      "id": "59506d37-8ebf-52c9-9770-458bc515ef9b",
+      "name": "Applied?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "V8FSoH9jFdqjAx2g",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/V8FSoH9jFdqjAx2g",
+          "cachedResultName": "agent.finance.cron_refresh_market_prices"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ '' }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -220,
+        -240
+      ],
+      "id": "9af18534-3290-51fa-94f5-deeec685ae3a",
+      "name": "Refresh market prices",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT finance.fn_price_search_result($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), holding_id: $('Read request').first().json.holding_id, step: 'applied', candidate: ({}) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        -240
+      ],
+      "id": "55833345-5a38-5c1b-b822-9ad4064f0318",
+      "name": "Result applied",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT (SELECT g FROM jsonb_array_elements(d.r->'gaps') g WHERE g->>'holding_id' = ($1::jsonb)->>'holding_id') AS gap, d.r->'fx' AS fx FROM (SELECT finance.fn_price_gaps() AS r) d;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ holding_id: $('Read request').first().json.holding_id }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -220,
+        0
+      ],
+      "id": "15c7097f-6d89-56be-93fd-0eda8fd9a8a5",
+      "name": "Load gap",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "91b8ec65-b0b5-5590-b640-d288ba6b1696",
+              "leftValue": "={{ !!$json.gap }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b2f9f359-bba9-5664-94b2-034ed3737875",
+      "name": "Still missing?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "SfcrWDA4cwgCsa8T",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/SfcrWDA4cwgCsa8T",
+          "cachedResultName": "agent.finance.sub_resolve_yahoo_symbol"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "isin": "={{ ($('Load gap').first().json.gap || {}).isin || '' }}",
+            "raw_symbol": "={{ ($('Load gap').first().json.gap || {}).symbol || '' }}",
+            "price_currency": "={{ ($('Load gap').first().json.gap || {}).currency || '' }}",
+            "price_per_share": "={{ '' }}",
+            "provider_symbol": "={{ '' }}",
+            "try_symbols": "={{ '' }}",
+            "ref_price": "={{ (({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).price != null ? String((({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).price) : '' }}",
+            "ref_currency": "={{ (({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).price_currency || '' }}",
+            "cost_price": "={{ Number((({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).avg) > 0 ? String((({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).avg) : '' }}",
+            "cost_currency": "={{ (({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).currency || '' }}",
+            "fx_rates": "={{ JSON.stringify($('Load gap').first().json.fx || {}) }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "cd4bf169-d0f9-59ce-bf90-84edf60496a7",
+      "name": "Resolve Yahoo symbol"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT finance.fn_price_search_result($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), holding_id: $('Read request').first().json.holding_id, step: 'search', candidate: ($('Resolve Yahoo symbol').isExecuted ? $('Resolve Yahoo symbol').first().json : {}) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        0
+      ],
+      "id": "2f90c99b-2294-52f6-bd0d-82fe622909f5",
+      "name": "Result search",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d1c24607-f7b3-557c-99ef-9ae5cb17b7fb",
+              "leftValue": "={{ ($json.r || {}).try_web === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "c93e43f3-9dd7-5f22-a218-99682f004ff6",
+      "name": "Try web?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "iArgQhPnv72v3cSw",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/iArgQhPnv72v3cSw",
+          "cachedResultName": "agent.tool_web_search"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ 'Yahoo Finance ticker symbols with exchange suffix (for example .DE Xetra, .F Frankfurt, .L London, .AS Amsterdam, .MI Milan) for the security with ISIN ' + ($('Load gap').first().json.gap || {}).isin + ' (' + ($('Load gap').first().json.gap || {}).name + '). List the symbols.' }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "9693617e-3d32-5767-8e9f-bc22fd4278f4",
+      "name": "Web search",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const w = $input.first().json || {};\nconst g = $('Load gap').first().json.gap;\nconst cur = String(g.feed_symbol || '').toUpperCase();\n// Nur der Antwort-Teil, ohne Quellenliste und ohne URLs/Domains: sonst zaehlten boerse-frankfurt.de, onvista.de & Co.\n// als \".DE\"-Ticker und verbrauchten das 3er-Budget (Code-Review 2026-10-27).\nconst answer = String(w.ok === false ? '' : (w.results || '')).split('=== SOURCES ===')[0];\nconst txt = answer.replace(/https?:\\/\\/\\S+/gi, ' ').replace(/\\bwww\\.\\S+/gi, ' ').replace(/\\b[\\w-]+\\.(?:com|net|org|io|eu|info)\\b/gi, ' ');\n// Yahoo-Format mit Boersen-Suffix; erfundene Ticker scheitern danach am Chart-Abruf bzw. an der Plausi-Pruefung.\nconst RX = /\\b([A-Z0-9]{1,12}\\.(?:DE|F|SG|MU|BE|DU|HM|HA|L|AS|PA|MI|SW|VI|BR|MC|LS|IR|CO|ST|OL|HE|TO|AX|HK|T))\\b/g;\nconst out = [];\nlet mm;\nwhile ((mm = RX.exec(txt)) !== null && out.length < 3) {\n  const s = mm[1];\n  if (s !== cur && !out.includes(s)) out.push(s);\n}\nreturn [{ json: { tickers: out.join(','), ticker_count: out.length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "6f76006c-8d67-5c14-aa49-8f125770fb42",
+      "name": "Parse tickers"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5898d979-84e6-5b32-a443-10577be9cd77",
+              "leftValue": "={{ $json.ticker_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "c09482af-859c-5ef3-8bfc-27aecd4fefb1",
+      "name": "Any ticker?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "SfcrWDA4cwgCsa8T",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/SfcrWDA4cwgCsa8T",
+          "cachedResultName": "agent.finance.sub_resolve_yahoo_symbol"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "isin": "={{ ($('Load gap').first().json.gap || {}).isin || '' }}",
+            "raw_symbol": "={{ ($('Load gap').first().json.gap || {}).symbol || '' }}",
+            "price_currency": "={{ ($('Load gap').first().json.gap || {}).currency || '' }}",
+            "price_per_share": "={{ '' }}",
+            "provider_symbol": "={{ '' }}",
+            "try_symbols": "={{ $('Parse tickers').first().json.tickers }}",
+            "ref_price": "={{ (({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).price != null ? String((({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).price) : '' }}",
+            "ref_currency": "={{ (({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).price_currency || '' }}",
+            "cost_price": "={{ Number((({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).avg) > 0 ? String((({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).avg) : '' }}",
+            "cost_currency": "={{ (({ price: ($('Load gap').first().json.gap || {}).price, price_currency: ($('Load gap').first().json.gap || {}).price_currency, avg: ($('Load gap').first().json.gap || {}).avg_price, currency: ($('Load gap').first().json.gap || {}).currency })).currency || '' }}",
+            "fx_rates": "={{ JSON.stringify($('Load gap').first().json.fx || {}) }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        -100
+      ],
+      "id": "f9c2fd1d-54ae-53ee-aa63-d3015d2e1daf",
+      "name": "Resolve web tickers"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT finance.fn_price_search_result($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), holding_id: $('Read request').first().json.holding_id, step: 'web', candidate: ($('Resolve web tickers').isExecuted ? $('Resolve web tickers').first().json : $('Resolve Yahoo symbol').first().json) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1760,
+        0
+      ],
+      "id": "8aa82130-e2fb-5cd2-8ec2-e0b89e37ce52",
+      "name": "Result web",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $input.first().json.r || { ok: false } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ],
+      "id": "d5a9276c-5644-5859-8166-ef490391f940",
+      "name": "Return"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Kurs suchen, auf Knopfdruck (kein LLM außer der Websuche)**\n\nDienst finance:search_price, gestartet von „Neuen Kurs suchen lassen“ in der Morgen-Nachricht (core.sub_run_tapped, der Chat wartet nicht). SEARCH: Load gap (finance.fn_price_gaps; inzwischen behoben -> gleich die Antwort) -> Resolve Yahoo symbol (ISIN-Suche; Plausi gegen letzten Kurs, Band 0,8-1,25, oder Einstand, Band 0,2-5) -> Result search (finance.fn_price_search_result: Frage mit [Diesen Kurs nutzen]/[In 7 Tagen erinnern], Hinweis oder try_web) -> Web search (core:web_search, bezahlt; nur ISIN und Name, keine Bestände) -> Parse tickers -> Resolve web tickers (dieselbe Prüfung) -> Result web. APPLIED: nach dem Übernehmen Refresh market prices -> Result applied nennt den Kurs. Return gibt {ok, prompt_id | lines} zurück; senden tut core.sub_run_tapped.",
+        "height": 340,
+        "width": 760,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -900,
+        -640
+      ],
+      "id": "70b1b826-ed42-5d25-9994-4fb96613df9d",
+      "name": "Überblick"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read request",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read request": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Applied?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Applied?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Refresh market prices",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Load gap",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Refresh market prices": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Result applied",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Result applied": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Return",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Load gap": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Still missing?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Still missing?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Resolve Yahoo symbol",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Result search",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Resolve Yahoo symbol": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Result search",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Result search": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Try web?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Try web?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Web search",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Web search": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Parse tickers",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Parse tickers": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Any ticker?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Any ticker?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Resolve web tickers",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Result web",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Resolve web tickers": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Result web",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Result web": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Return",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Nd3UVmUTzTLOBeba"
+  }
+}

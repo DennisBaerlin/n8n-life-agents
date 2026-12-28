@@ -5,7 +5,7 @@
 --   Leser: core.fn_household_plan_active (+ aktive Version), core.fn_handle_watch_cb und core.fn_handle_plan_cb (Verben
 --   share/explain/wish: "Domain unbekannt" vs. "kein aktiver Plan" unterscheiden). STABLE, SECURITY DEFINER,
 --   search_path gepinnt.
---   Tests: tests/db/core/test_fn_handle_plan_cb.sql, tests/db/core/test_fn_plan_share_targets.sql
+--   Tests: tests/db/core/test_fn_handle_plan_cb.sql, tests/db/core/test_fn_plan_share_note.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_household_plan_domain(p_domain text)
 RETURNS boolean

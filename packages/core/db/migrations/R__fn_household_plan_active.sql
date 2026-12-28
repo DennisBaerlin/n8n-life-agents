@@ -7,7 +7,7 @@
 --   Rueckgabe: 0 oder 1 Zeile (plan_id, version, change_summary, change_summary_lang, package).
 --   STABLE, SECURITY DEFINER (liest agent.advisor_plans mit RLS + core.*), search_path gepinnt; EXECUTE nur ueber die
 --   DEFINER-/Host-Aufrufer (REVOKE PUBLIC). LANGUAGE plpgsql: ruft das alphabetisch spaetere R__fn_household_plan_domain.
---   Tests: tests/db/core/test_fn_plan_share_targets.sql, tests/db/core/test_fn_record_plan_wish.sql
+--   Tests: tests/db/core/test_fn_plan_share_note.sql, tests/db/core/test_fn_record_plan_wish.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_household_plan_active(p_domain text)
 RETURNS TABLE (plan_id int, version int, change_summary text, change_summary_lang text, package text)

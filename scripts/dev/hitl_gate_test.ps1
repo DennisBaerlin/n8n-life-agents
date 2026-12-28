@@ -17,8 +17,7 @@
 # owner_only erzeugt null button-tragende Sends (der Block darf nicht senden).
 #
 # Getippt wird ueber den echten Eingang des Orchestrators (Invoke-HitlResume), gelesen die Text-Fassung (cards.confirm_picture = false in der
-# Test-Installation). Bild, Ausfaelle, fremder Tipp, Doppeltipp, Weck-Anfragen: hitl_card_test.ps1. hitlC4 (Doppel-Tipp im Cron-Dialog)
-# laeuft nur, wenn das Substrat Chat-Knoepfe sendet (bootstrap_test_stack.ps1 -HitlChatApproval).
+# Test-Installation). Bild, Ausfaelle, fremder Tipp, Doppeltipp, Weck-Anfragen: hitl_card_test.ps1.
 #
 # Karte-offen-Sperre: je Send prueft der Test vor dem Tipp die Zeile in agent.hitl_pending (Ursprungs-Chat
 # des Falls, diese Execution, offen, Ablauf <= 16 Min) und nach dem Lauf, dass sie freigegeben ist (Gnadenfrist; loeschen
@@ -1214,72 +1213,6 @@ try {
     Register-Abort $_ 'hitlT8' -Extra { Remove-ProbeCheck }
 }
 
-# Bestaetigen im Chat gibt es nur noch bei den Finanz-Erinnerungen (n8n-Karte bis Paket P6); die Gate-Karten prueft hitl_card_test.ps1.
-$cronWf = ($wfList.data | Where-Object { $_.name -eq 'agent.finance.cron_remind_interest' } | Select-Object -First 1).id
-$chatMode = $false
-try { $chatMode = @((Invoke-N8nGet "workflows/$cronWf").nodes | Where-Object { $_.parameters.operation -eq 'sendAndWait' -and $_.parameters.chatApproval -eq $true }).Count -gt 0 } catch { }
-Write-Host ""
-if (-not $chatMode) {
-    Write-Host "  Bestaetigen im Chat: Substrat sendet Link-Knoepfe -> hitlC4 uebersprungen (bootstrap_test_stack.ps1 -HitlChatApproval fuer den Chat-Modus)." -ForegroundColor DarkGray
-} else {
-    $chatCases = @()
-    # hitlC4: Doppel-Tipp im Cron-Dialog (New-StaleTapGuard). agent.finance.cron_remind_interest fragt je offener
-    # Zinsgutschrift "so gutgeschrieben?" und nach Ablehnen "morgen erneut?" — in einer Execution. Ein zweiter Tipp auf
-    # "Ablehnen" der ersten Frage darf die zweite nicht beantworten (sonst: ungesehen uebersprungen). Fixture:
-    # offene Zins-Vorkommen aus util_seed_test_fixtures (Tagesgeld Plus; die erste Frage zaehlt). Der Cron
-    # startet sofort ueber den Test-Eingang (Start-TestCron, wie cron_text_test). Rueckfall auf einem Substrat ohne ihn: der
-    # Zeitplan wird kurz auf jede Minute gestellt und danach zurueckgesetzt (die CLI spielt die finance-Workflows dabei neu
-    # ein -> Chat-Knoepfe per Env erzwingen, wie bootstrap_test_stack -HitlChatApproval).
-    $chatCases += 'hitlC4'; Write-Host ""; Write-Host "  [hitlC4] Chat: Doppel-Tipp im Cron-Dialog beantwortet die Folgefrage nicht"
-    try {
-        Test-ForceAbort 'hitlC4' $ForceAbortId
-        function Set-CronSchedule([string]$Verb, [string]$Value) {
-            $a = @('exec', '-e', 'LIFEAGENTS_HITL_CHAT_APPROVAL=true', $Container, 'lifeagents', 'config', $Verb, 'schedule', 'remind_interest')
-            if ($Value) { $a += $Value }
-            & docker @a 2>&1 | Out-Null
-        }
-        function Get-SkipCount { [int]("$((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-c', 'SELECT count(*) FROM finance.interest_skips;')).Output | Select-Object -First 1)".Trim()) }
-        $ok = $false; $detail = ''; $skipsBefore = Get-SkipCount
-        Clear-MockTelegramRequests -Container $Container
-        $viaHarness = Test-TestCronHarness -BridgeUrl $N8nUrl -ApiKey $ApiKey
-        try {
-            if ($viaHarness) { Start-TestCron -BridgeUrl $N8nUrl -Secret $TEST_HARNESS_SECRET -WorkflowId $cronWf | Out-Null }
-            else { Set-CronSchedule 'set' '* * * * *' }
-            $start = Get-Date; $ask = $null
-            while (-not $ask -and ((Get-Date) - $start).TotalSeconds -lt 150) {
-                $ask = Get-MockTelegramRequests -Container $Container | Where-Object {
-                    $_.method -eq 'sendMessage' -and $_.body.reply_markup -and (Test-TextHasKey -Text ([string]$_.body.text) -Key 'finance.dialog.interest_ask') } | Select-Object -First 1
-                if (-not $ask) { Start-Sleep -Seconds 2 }
-            }
-            if (-not $viaHarness) { Set-CronSchedule 'reset' '' }   # keine weiteren Laeufe; die wartende Execution laeuft weiter
-            if (-not $ask) { $detail = 'keine Zins-Frage abgefangen' }
-            else {
-                $dec = Get-HitlResumeUrl -Request $ask -Approved $false -BridgeUrl $N8nUrl; $eid = Get-HitlExecId -Url $dec
-                try { Invoke-HitlResume -Url $dec | Out-Null } catch { }
-                Start-Sleep -Seconds 2
-                try { Invoke-HitlResume -Url $dec | Out-Null } catch { }       # der Doppel-Tipp (dieselbe Nachricht)
-                Start-Sleep -Seconds 3
-                $mine = @(Get-MockTelegramRequests -Container $Container | Where-Object {
-                    $_.method -eq 'sendMessage' -and $_.body.reply_markup -and (Test-TextHasKey -Text ([string]$_.body.text) -Key 'finance.dialog.interest_defer') -and `
-                    (@($_.body.reply_markup.inline_keyboard | ForEach-Object { $_ } | Where-Object { [string]$_.callback_data -like "nhitl1|$eid|*" }).Count -gt 0) })
-                $skips = (Get-SkipCount) - $skipsBefore
-                $status = Get-ExecStatus $eid
-                if ($Verbose) { Write-Host "    'morgen erneut?'-Fragen=$($mine.Count) (erwartet 2: Frage + nach Doppel-Tipp neu gestellt)  Skips=$skips  Execution=$status" -ForegroundColor DarkGray }
-                $ok = ($mine.Count -eq 2) -and ($skips -eq 0) -and ($status -eq 'waiting')
-                if (-not $ok) { $detail = "Fragen=$($mine.Count) Skips=$skips Status=$status" }
-                if ($mine.Count -ge 1) { try { Invoke-HitlResume -Url (Get-HitlResumeUrl -Request $mine[-1] -Approved $true -BridgeUrl $N8nUrl) | Out-Null } catch { } }
-            }
-        } finally {
-            if (-not $viaHarness) { Set-CronSchedule 'reset' '' }
-            # Erst weiter, wenn kein Cron-Lauf mehr laeuft oder wartet: nach dem letzten Tipp stellt er noch die naechste Zins-Frage (Status running) -> die Tastatur fiele sonst in hitlC5/C6.
-            if ($cronWf) { for ($i = 0; $i -lt 30; $i++) { $open = @('running', 'waiting' | ForEach-Object { try { (Invoke-N8nGet "executions?workflowId=$cronWf&status=$_&limit=20").data } catch { } } | Where-Object { $_ }); if (-not $open.Count) { break }; $open | ForEach-Object { Stop-Exec $_.id }; Start-Sleep -Seconds 1 } }
-        }
-        if ($ok) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green } else { $failed++; Write-Host "    [FAIL] hitlC4 ($detail)" -ForegroundColor Red }
-    } catch { Register-Abort $_ 'hitlC4' -NoCase }
-
-    $cases += $chatCases
-}
-
 # Haengende Gate-Executions aufraeumen (gestoppte Laeufe erreichen 'Close pending' nie -> Sperr-Zeilen mit leeren).
 try { (Invoke-N8nGet "executions?workflowId=$gateWfId&status=waiting&limit=20").data | ForEach-Object { Stop-Exec $_.id } } catch { }
 Clear-HitlPending -Container $Container
@@ -1291,7 +1224,6 @@ Write-Host ""
 Write-Host ("-" * 64)
 Write-AbortedCases
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
-$skipNote = if (-not $chatMode) { ', Chat-Fall hitlC4 uebersprungen: Link-Modus' } else { '' }
-Write-Host "$passed/$($cases.Count) Faelle bestanden, $failed fehlgeschlagen$skipNote." -ForegroundColor $color
+Write-Host "$passed/$($cases.Count) Faelle bestanden, $failed fehlgeschlagen." -ForegroundColor $color
 Write-Host ""
 exit $failed

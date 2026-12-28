@@ -86,12 +86,14 @@ CREATE TABLE IF NOT EXISTS career.job_matches (
     score           smallint CHECK (score BETWEEN 1 AND 4),     -- NULL = nicht auto-bewertet (forwarded)
     score_reasoning text,
     is_serendipity  boolean NOT NULL DEFAULT FALSE,
+    to_offer        boolean NOT NULL DEFAULT FALSE,             -- der Scan will sie in der Morgen-Nachricht zeigen (career.fn_morning_due)
     status          text NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'interested', 'dismissed')),
     raw             jsonb NOT NULL DEFAULT '{}'::jsonb,         -- Roh-Posting-Felder (Gehalt, Datum, ...)
     feedback_at     timestamptz,
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE career.job_matches ADD COLUMN IF NOT EXISTS to_offer boolean NOT NULL DEFAULT FALSE;
 -- Partial UNIQUE je Person und Quelle: Re-Scan/Re-Forward desselben Postings derselben Person UPSERTet (ON CONFLICT);
 -- zwei Personen duerfen dasselbe Posting je einmal fuehren; forwarded ohne external_id = INSERT.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_job_matches_external_id

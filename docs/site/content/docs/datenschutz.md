@@ -16,11 +16,10 @@ Damit ein Agent überhaupt „denken" kann, schickt er deine Anfrage an ein Spra
 
 - **Wertpapier-Kurse** (täglich, nur mit Depot): Die Börsen-Kürzel deiner Wertpapiere gehen an Yahoo Finance, ohne Stückzahl und Betrag. Abschalten: `lifeagents config set cron_enable refresh_market_prices false`. Das stoppt nur diesen täglichen Abruf, nicht die Abfragen im nächsten Punkt.
 - **Kurse, wenn du am Depot arbeitest** (z. B. Kauf, Sparplan-Ausführung, Korrektur oder Import): Der Bot fragt Yahoo Finance dann sofort. Beim Suchen und Prüfen eines Wertpapiers geht dessen Kennnummer (ISIN) oder Börsen-Kürzel dorthin, oft schon vor deiner Bestätigung. Danach holt er neue Kurse mit den Kürzeln aller Wertpapiere im Depot. Fehlt beim Einrichten ein Kaufkurs, geht auch das Datum mit. Stückzahl und Betrag gehen nie mit. Einen eigenen Schalter dafür gibt es nicht.
-- **Kurs-Check** (täglich, nur wenn ein Kurs fehlt oder veraltet ist): Die Wertpapier-Kennnummer (ISIN) geht an Yahoo Finance. Findet sich dort nichts, gehen ISIN und Name des Wertpapiers für eine Websuche an Claude. Abschalten: `/reminders`.
+- **Kurs-Suche** (nur wenn du bei einem fehlenden oder veralteten Kurs auf „Neuen Kurs suchen lassen“ tippst): Die Wertpapier-Kennnummer (ISIN) geht an Yahoo Finance. Findet sich dort nichts, gehen ISIN und Name des Wertpapiers für eine Websuche an Claude. Abschalten: `/reminders`.
 - **Wechselkurse und Edelmetall-Preise** (täglich): Abruf bei open.er-api.com und frankfurter.dev, ohne Angaben über dich. Abschalten: `lifeagents config set cron_enable refresh_fx_rates false`.
 - **Stellenmarkt-Zählung** (montags, nur mit einer Zielrolle im Karriereplan): Deine erste Zielrolle und dein erster Wunschort gehen an die Jobbörse der Bundesagentur für Arbeit, ohne deinen Namen. Abschalten: `lifeagents config set cron_enable refresh_market_signals false`.
 - **Beobachtungen, die du angelegt hast** (z. B. ein Zins-Alarm, höchstens zweimal am Tag): Muss der Wert im Internet gesucht werden, geht die dafür gespeicherte Suchfrage an Claude. Abschalten: dem Bot sagen, dass er die Beobachtung löschen soll, oder alle mit `lifeagents config set feature monitor_triggers false`. Achtung: Dann kommen auch die Erinnerungen nicht mehr, um die du den Bot gebeten hast.
-- **Nachlass-Prüfung** (monatlich, nur wenn etwas Neues auffällt): Der Hinweis, was im Notfall-Register fehlt, geht zum Formulieren an Claude, auch mit Namen aus dem Haushalt. Abschalten: `/reminders`.
 - **Sicherungs-Kopie** (nachts, sobald ein Sicherungs-Ordner gewählt ist): Die verschlüsselte Sicherung geht an deinen Telegram-Chat. Abschalten: der Knopf an der Nachricht oder `/reminders`.
 - **Update-Prüfung** (alle zwei Stunden): Der Server fragt bei GitHub nach der neuesten Version, ohne Angaben über dich. Abschalten: `lifeagents config set feature update_check false`.
 - **Nachsehen nach einem Ausfall:** Antwortet Claude nicht mehr, fragt der Bot ab und zu mit einem einzigen Wort nach, ob es wieder geht. Darin steht nichts von dir; einen Schalter dafür gibt es nicht.
@@ -28,8 +27,8 @@ Damit ein Agent überhaupt „denken" kann, schickt er deine Anfrage an ein Spra
 **Erst wenn du sie einschaltest**, arbeiten diese Funktionen:
 
 - **Job-Vorschläge** (werktags): Höchstens deine erste Zielrolle, dein erster Wunschort, der Umkreis und die Arbeitszeit gehen an die Jobbörse der Bundesagentur für Arbeit und, wenn du sie eingerichtet hast, an Adzuna und JSearch (über RapidAPI). Zum Bewerten der Treffer gehen dein Karriereprofil, deine Fähigkeiten, deine Planung und deine Vorlieben an Claude. Aus- und einschalten: `/reminders`.
-- **Lern-Vorschläge** (täglich): Die neuen eigenen Nachrichten des Owners gehen gesammelt an Claude, das daraus Vorschläge zum Merken macht. Ausschalten: der Knopf an der Karte oder `/reminders`.
-- **Plan-Hinweise** (täglich) und **Quartals-Bericht** zum Plan: Der Text mit den Zahlen aus deinem Plan geht zum Formulieren an Claude. Aus- und einschalten: `/reminders`.
+- **Lern-Vorschläge** (täglich): Die neuen eigenen Nachrichten des Owners gehen gesammelt an Claude, das daraus Vorschläge zum Merken macht. Ausschalten: der Knopf unter der Liste oder `/reminders`.
+- **Quartals-Bericht** zum Plan: Der Text mit den Zahlen aus deinem Plan geht zum Formulieren an Claude. Aus- und einschalten: `/reminders`.
 
 Alle Nachrichten, deine und die des Bots samt Erinnerungen, laufen über die Server von Telegram und bleiben dort im Chatverlauf; Ende-zu-Ende-verschlüsselt sind Chats mit Bots bei Telegram nicht.
 

@@ -206,17 +206,28 @@ $nPersonaStickerDue = Build-If 'Persona sticker due?' @(40, 1700) "={{ !!((`$jso
 $nSendPersonaSticker = New-TelegramRelayNode 'Send persona sticker' @(260, 1700) -Method 'sendSticker' `
     -BodyExpr "{ chat_id: String((`$('Trigger normalize').item.json.callback_query.from || {}).id || ''), sticker: `$('Claim persona sticker').item.json.r.sticker }"
 
-# Generische Registry-Felder (Core kennt kein Paket-Feld; Bedeutung im Sticky 'Doc Registry-Felder'): owner_notice (= owner_info) nach dem
-# Toast-Ast (ein haengender Send schoebe die Quittung ueber Telegrams Frist); Markieren -> Sticky.
+# Generische Registry-Felder (Core kennt kein Paket-Feld; Bedeutung im Sticky 'Doc Registry-Felder'): owner_notice (= owner_info) als
+# unterster Ast (n8n arbeitet von oben nach unten: sein Fehler-Ausgang darf Quittung, Markieren und Antwort nicht abschneiden); Markieren -> Sticky.
 $RD = "((`$('Dispatch callback').item.json.result || {}))"
-$nOwnerNoticeIf = Build-If 'Owner notice?' @(-400, 1880) "={{ !!($RD.owner_notice) }}" 'true' 'equals' 'boolean'
-$nOwnerNotice = New-TelegramSendNode 'Send owner notice' -Message 'member_change' @(-180, 1880) "={{ String($RD.owner_notice || '') }}" -OnError 'continueRegularOutput'
+$nOwnerNoticeIf = Build-If 'Owner notice?' @(-400, 3440) "={{ !!($RD.owner_notice) }}" 'true' 'equals' 'boolean'
+# Der Owner erfaehrt es mit der naechsten Morgen-Nachricht; mehrere Aenderungen derselben Person werden eine Zeile.
+$nOwnerNotice = New-OrchPg 'Note for owner' @(-180, 3440) `
+    ("SELECT core.fn_morning_note(jsonb_build_object('role', 'owner', 'grp', 'member', 'key', 'member:' || COALESCE(core.fn_chat_person(x.j->>'chat_id')->>'person_id', '-'), 'emoji', '👥', " +
+     "'name', core.fn_ui_tpl('core.note.member_name'), 'text', core.fn_ui_tpl('core.note.member_one', jsonb_build_object('notice', x.j->>'notice')), 'button', core.fn_ui_tpl('core.note.btn_member'), " +
+     "'head', core.fn_ui_tpl('core.note.member_head'), 'detail', core.fn_ui_tpl('core.note.member_detail', jsonb_build_object('notice', x.j->>'notice')))) AS r FROM (SELECT `$1::jsonb AS j) x;") `
+    $CRED_POSTGRES ([ordered]@{
+        chat_id = "String((`$('Trigger normalize').item.json.callback_query.from || {}).id || '')"
+        notice  = "String($RD.owner_notice || '')" })
+# Auch fuer 'Note voice outage'. Kein ok: der Lauf endet mit Fehler, core.sub_error_notify meldet es sofort. Ohne Owner-Chat gibt es niemanden zu benachrichtigen.
+$nOwnerNoticeLost = Build-If 'Note lost?' @(40, 3440) "={{ (`$json.r || {}).ok !== true && (`$json.r || {}).reason !== 'no_chat' }}" 'true' 'equals' 'boolean'
+$nOwnerNoticeErr = Build-Err 'Note not stored' @(260, 3440) "={{ 'Hinweis an den Owner nicht gespeichert: ' + String((`$json.r || {}).reason || '') }}"
 $nMarkCbIf = Build-If 'Mark dispatched?' @(-400, 2060) "={{ (($RD.ok === true && $RD.route !== 'onboarding' && $RD.route !== 'hitl') || !!($RD.edit)) && ($RD.edit || {}).mode !== 'keep' }}" 'true' 'equals' 'boolean'
 $nMarkCb = New-MarkTappedCallNode 'Mark tapped (dispatched)' @(-180, 2060) "`$('Trigger normalize').item.json.callback_query" `
     -AppendExpr "(($RD.edit || {}).append || '')" `
-    -ModeExpr "(($RD.edit || {}).mode === 'replace') ? 'replace' : ((($RD.ok === true) || ($RD.edit || {}).append) ? 'choice' : 'plain')"
+    -RowsExpr "($RD.edit || {}).buttons" `
+    -ModeExpr "['replace', 'rows'].includes(($RD.edit || {}).mode) ? $RD.edit.mode : ((($RD.ok === true) || ($RD.edit || {}).append) ? 'choice' : 'plain')"
 $nEditCbSticky = Build-Sticky 'Doc Registry-Felder' @(-420, 2240) 'Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen' `
-    'result.owner_notice geht an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht verzögern). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt; edit.mode keep -> sie bleibt samt Knöpfen (Morgen-Nachricht: jede Sache einzeln, in beliebiger Reihenfolge). Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons, picture?, note?} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).' 300 440
+    'result.owner_notice erfährt der Owner mit seiner nächsten Morgen-Nachricht (Note for owner, core.fn_morning_note); lässt er sich nicht speichern, endet der Lauf mit Fehler (Note lost?) und core.sub_error_notify meldet es. Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt; edit.mode rows -> nur die Reihe des Tipps verschwindet, edit.buttons = die übrigen (Listen mit Knöpfen je Nummer: Stellen, Merk-Vorschläge); edit.mode keep -> sie bleibt samt Knöpfen (Morgen-Nachricht: jede Sache einzeln, in beliebiger Reihenfolge). Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons, picture?, note?} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).' 300 440
 # KI-Pause-Knoepfe (llm:*, core.fn_handle_llm_cb) und generisch result.reply. Unterhalb der Toast-Aeste (v1-Reihenfolge):
 # erst quittieren, dann senden. route llm_probe -> core.sub_llm_probe (trigger button); route replay -> die gemerkten
 # Nachrichten laufen als ein Update zurueck in 'Trigger normalize' und nehmen denselben Weg wie eine neue Nachricht
@@ -244,6 +255,12 @@ $nHitlRun = Build-CallWorkflow 'Run hitl tap' @(40, 3100) (Resolve-Id 'core.sub_
     action = "={{ String($RD.action || '') }}"; resume_url = "={{ String($RD.resume_url || '') }}"; stage = "={{ String($RD.stage || '') }}"
     token = "={{ String($RD.token || '') }}"; chat_id = '' })
 $nHitlRun.parameters.options = [ordered]@{ waitForSubWorkflow = $false }; $nHitlRun['onError'] = 'continueRegularOutput'
+# run {service, args, tap} eines Handlers: der Dienst laeuft im Hintergrund, seine Antwort sendet core.sub_run_tapped.
+$nCbRunIf = Build-If 'Registry run?' @(-180, 3260) "={{ $RD.ok === true && !!(($RD.run || {}).service) }}" 'true' 'equals' 'boolean'
+$nCbRun = Build-CallWorkflow 'Run tapped service' @(40, 3260) (Resolve-Id 'core.sub_run_tapped') 'core.sub_run_tapped' ([ordered]@{
+    service = "={{ String($RD.run.service) }}"; args = "={{ JSON.stringify($RD.run.args || {}) }}"; tap = "={{ String($RD.run.tap || '') }}"
+    chat_id = "={{ String((`$('Trigger normalize').item.json.callback_query.from || {}).id || '') }}" })
+$nCbRun.parameters.options = [ordered]@{ waitForSubWorkflow = $false }; $nCbRun['onError'] = 'continueRegularOutput'
 # === LERN-LOOP-CALLBACKS (deterministisch, kein LLM): learn:ok:<id> / learn:no:<id> / learn:undo:<id>
 # Owner-gegated ueber 'Callback owner?'. Learn action parst data.split(":")[1] (ok|no|undo), die candidate_id
 # ist data.split(":")[2]. ok -> agent.fn_approve_learn_candidate (dispatcht fact->fn_set_context_facts |

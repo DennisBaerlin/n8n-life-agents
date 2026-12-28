@@ -2508,7 +2508,7 @@
       "typeVersion": 2.2,
       "position": [
         -400,
-        1880
+        3440
       ],
       "id": "defde471-9ae7-5172-92e2-df7a6e3a6b0d",
       "name": "Owner notice?"
@@ -2525,7 +2525,7 @@
       "typeVersion": 2.6,
       "position": [
         -180,
-        1880
+        3440
       ],
       "id": "2ca4d846-67c0-58fd-aa79-a260ae1c68da",
       "name": "Note for owner",
@@ -2536,6 +2536,51 @@
           "name": "Postgres account"
         }
       }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "150d0168-620c-5950-8c37-7abc2f5ac07a",
+              "leftValue": "={{ ($json.r || {}).ok !== true && ($json.r || {}).reason !== 'no_chat' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        40,
+        3440
+      ],
+      "id": "4e064c75-d024-5593-a869-78ea55a4863d",
+      "name": "Note lost?"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Hinweis an den Owner nicht gespeichert: ' + String(($json.r || {}).reason || '') }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        260,
+        3440
+      ],
+      "id": "2b0a0eb6-8da0-5f03-8c89-27361b35cb1a",
+      "name": "Note not stored"
     },
     {
       "parameters": {
@@ -2609,7 +2654,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen**\n\nresult.owner_notice erfährt der Owner mit seiner nächsten Morgen-Nachricht (Note for owner, core.fn_morning_note). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt; edit.mode rows -> nur die Reihe des Tipps verschwindet, edit.buttons = die übrigen (Listen mit Knöpfen je Nummer: Stellen, Merk-Vorschläge); edit.mode keep -> sie bleibt samt Knöpfen (Morgen-Nachricht: jede Sache einzeln, in beliebiger Reihenfolge). Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons, picture?, note?} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).",
+        "content": "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen**\n\nresult.owner_notice erfährt der Owner mit seiner nächsten Morgen-Nachricht (Note for owner, core.fn_morning_note); lässt er sich nicht speichern, endet der Lauf mit Fehler (Note lost?) und core.sub_error_notify meldet es. Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt; edit.mode rows -> nur die Reihe des Tipps verschwindet, edit.buttons = die übrigen (Listen mit Knöpfen je Nummer: Stellen, Merk-Vorschläge); edit.mode keep -> sie bleibt samt Knöpfen (Morgen-Nachricht: jede Sache einzeln, in beliebiger Reihenfolge). Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons, picture?, note?} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).",
         "height": 300,
         "width": 440,
         "color": 4
@@ -13199,6 +13244,40 @@
           }
         ],
         []
+      ]
+    },
+    "Note for owner": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note lost?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Note lost?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note not stored",
+            "type": "main"
+          }
+        ],
+        []
+      ]
+    },
+    "Note voice outage": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note lost?",
+            "type": "main"
+          }
+        ]
       ]
     },
     "Mark dispatched?": {

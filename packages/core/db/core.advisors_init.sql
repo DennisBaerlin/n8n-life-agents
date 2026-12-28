@@ -29,7 +29,7 @@
 --   $fromAI/User-Input). Der CHECK erzwingt einen schema-qualifizierten, kleingeschriebenen Bezeichner
 --   ohne Injection-Zeichen; der Wrapper pinnt search_path=pg_catalog + to_regprocedure-Guard.
 --
--- Tunbare Skalare (Kadenz schedule.drift_check/plan_review, Modell model.advisor_review) leben in
+-- Tunbare Skalare (Kadenz schedule.plan_review, Modell model.advisor_review) leben in
 --   core.config (nicht hier — keine Modell-Kopplung in die Registry; der Selector-Node fragt Config ab).
 -- ============================================================
 

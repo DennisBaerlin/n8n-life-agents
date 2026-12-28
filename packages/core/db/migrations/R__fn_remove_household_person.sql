@@ -127,6 +127,9 @@ BEGIN
     -- Tages- und Sachen-Merker der Morgen-Nachricht (core.fn_morning_claim, key '<pid>:<tag>[:…]')
     DELETE FROM core.notification_state
     WHERE source = 'morning' AND split_part(key, ':', 1) = v_pid;
+    -- Plan-Schritt der Morgen-Nachricht (core.fn_plan_rollout_due, key '<pid>:<domain>:<schritt>')
+    DELETE FROM core.notification_state
+    WHERE source = 'plan_rollout_row' AND split_part(key, ':', 1) = v_pid;
     DELETE FROM agent.advisor_accepted_alerts WHERE person_id = v_pid;
 
     RETURN jsonb_build_object('ok', true, 'person_id', v_pid, 'removed', true, 'removed_from_contexts', v_ctx);

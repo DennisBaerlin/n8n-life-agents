@@ -53,7 +53,7 @@ BEGIN
         RETURN v_out;
     END IF;
     PERFORM core.fn_notify_forget_before('plan_rollout_row',
-        now() - make_interval(days => core.fn_config_require('core', 'general', 'morning_note_quiet_days')::int));
+        (core.fn_today() - core.fn_config_require('core', 'general', 'morning_note_quiet_days')::int + 1)::timestamptz);
     FOR v_dom IN SELECT a.domain FROM core.advisors a WHERE a.plan_step AND a.advisor_agent IS NOT NULL AND core.fn_package_active(a.package) ORDER BY a.domain LOOP
         v_step := core.fn_plan_rollout_peek(v_chat, v_dom)->>'step';
         v_key := concat_ws(':', p_pid, v_dom, v_step);

@@ -244,7 +244,7 @@ BEGIN
   INSERT INTO core.llm_usage (id, ts, model, input_tokens) VALUES ('1763000000000-aaaaaa-000001', now(), 'm', 7);
   INSERT INTO core.notification_state (source, key, state) VALUES ('app_button', 'ready', 'fired'), ('app_intro', 'legacy_checked', 'fired'),
                                                                   ('plan_news', 'spaeter', 'fired');
-  IF NOT core.fn_notify_installation_source('app_button', 'ready') OR NOT core.fn_notify_installation_source('app_intro', 'legacy_checked')
+  IF NOT core.fn_notify_installation_source('learn', '1') OR NOT core.fn_notify_installation_source('morning_note', '1') OR NOT core.fn_notify_installation_source('app_button', 'ready') OR NOT core.fn_notify_installation_source('app_intro', 'legacy_checked')
      OR core.fn_notify_installation_source('app_intro', '4711') OR core.fn_notify_installation_source('plan_news', 'x') THEN
     RAISE EXCEPTION 'FAIL notify-Quellen [Zuordnung Installation/Nutzer]'; END IF;
 

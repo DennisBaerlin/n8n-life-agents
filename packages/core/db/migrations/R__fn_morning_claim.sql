@@ -82,7 +82,13 @@ BEGIN
                 ELSIF v_part = 'learn' THEN
                     v_due := v_due || core.fn_learn_due(r.person_id);
                 ELSIF v_part = 'hint' THEN
-                    v_due := v_due || core.fn_advisor_hint_due(r.person_id);
+                    v_res := core.fn_advisor_hint_due(r.person_id);
+                    v_due := v_due || jsonb_path_query_array(v_res, '$[*] ? (!exists(@.error))');
+                    FOR e IN SELECT x FROM jsonb_array_elements(v_res) x WHERE x ? 'error' LOOP
+                        IF core.fn_should_notify('morning', 'error:' || v_day || ':core:' || (e->>'source')) THEN
+                            v_errs := v_errs || to_jsonb('core (' || (e->>'source') || '): ' || (e->>'error'));
+                        END IF;
+                    END LOOP;
                 ELSIF v_part = 'rollout' THEN
                     v_due := v_due || core.fn_plan_rollout_due(r.person_id);
                 ELSIF v_part = 'setup' THEN

@@ -33,6 +33,8 @@ try {
         @{ n = 'eingeteilt, aber nie stumm';  want = 'zz_loud';    f = @{ 'zzzzzzzzzzzzzzz1' = (& $wf 'x.sub_a' @(& $tg 'zz_loud' 'error_alert' '__OWNER_CHAT_ID__' $false)) } }
         @{ n = 'reply an fremden Chat';       want = 'zz_foreign'; f = @{ 'zzzzzzzzzzzzzzz1' = (& $wf 'x.sub_a' @(& $tg 'zz_foreign' 'reply')) } }
         @{ n = 'reply hinter Fehler-Ausloeser ueber zwei Ebenen'; want = 'zz_deep'; f = @{ 'zzzzzzzzzzzzzzz1' = (& $wf 'x.sub_a' @(& $tg 'zz_deep' 'reply' $own)); 'zzzzzzzzzzzzzzz2' = (& $wf 'x.sub_b' @($err, $call)) } }
+        @{ n = 'Standard ueber zwei Ebenen von allein'; want = 'x\.sub_b schickt von allein .morning.'; f = @{ 'zzzzzzzzzzzzzzz1' = (& $wf 'x.sub_a' @(& $tg 'zz_std' 'morning')); 'zzzzzzzzzzzzzzz2' = (& $wf 'x.sub_b' @($err, $call)) } }
+        @{ n = 'Frage von allein ohne dringende Nachricht'; want = 'x\.sub_b schickt von allein .prompt_kind.'; f = @{ 'zzzzzzzzzzzzzzz1' = (& $wf 'x.sub_a' @(& $tg 'zz_ask' 'prompt_kind')); 'zzzzzzzzzzzzzzz2' = (& $wf 'x.sub_b' @($err, $call)) } }
     )
     $i = 0
     foreach ($c in $cases) {

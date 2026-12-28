@@ -52,6 +52,10 @@ BEGIN
   v := pg_temp.claim();
   IF jsonb_array_length(v) <> 0 THEN RAISE EXCEPTION 'FAIL [1] %', v; END IF;
 
+  -- [1b] ohne Chat holt sie niemand ab -> nicht gespeichert, der Aufrufer meldet sofort
+  r := pg_temp.err('kurse', 'eins', 'gibt_es_nicht');
+  IF (r->>'ok')::boolean OR r->>'reason' <> 'no_chat' THEN RAISE EXCEPTION 'FAIL [1b] %', r; END IF;
+
   -- [2] eine Stoerung gestern -> am Morgen direkt die Sache, nur beim Owner
   r := pg_temp.err('kurse', 'eins');
   IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL [2a] %', r; END IF;

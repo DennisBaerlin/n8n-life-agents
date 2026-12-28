@@ -75,6 +75,11 @@ BEGIN
   IF i->'message'->'buttons' IS DISTINCT FROM '[[{"text": "T:sprechen", "data": "plan:drift:zz_a"}], [{"text": "T:aus", "data": "cron_off:drift_check"}]]'::jsonb THEN RAISE EXCEPTION 'FAIL [3 Knoepfe]: %', i->'message'->'buttons'; END IF;
   IF i->'message'->'note'->>'agent' IS DISTINCT FROM 'agent.zz_advisor' OR jsonb_array_length(i->'message'->'note'->'msg') <> 4 THEN RAISE EXCEPTION 'FAIL [3 Gedaechtnis]: %', i->'message'->'note'; END IF;
 
+  -- [3b] der Lauf bricht vor dem Festschreiben ab: am naechsten Tag alles wieder, nicht erst nach der Ruhe
+  PERFORM pg_temp.later(1);
+  i := core.fn_morning_claim('{}'::jsonb)->'items'->0;
+  IF i->'message'->>'text' NOT LIKE '%Punkt a%Punkt b%Punkt c%' THEN RAISE EXCEPTION 'FAIL [3b]: %', i; END IF;
+
   -- [4] Senden gescheitert: am naechsten Tag dieselben Punkte, wieder als erste
   PERFORM core.fn_morning_done(jsonb_build_object('latches', i->'latches', 'sent', false));
   PERFORM pg_temp.later(1);
@@ -124,6 +129,14 @@ BEGIN
   -- [9] App und „Was ist offen?“ nennen die Hinweise nicht; kein eigener Tagesplatz
   IF core.fn_open_items('erika')::text LIKE '%hint:%' THEN RAISE EXCEPTION 'FAIL [9]'; END IF;
   IF EXISTS (SELECT 1 FROM core.proactive_budget WHERE slot <> 'morning') THEN RAISE EXCEPTION 'FAIL [9 Budget]'; END IF;
+
+  -- [10] ein Berater wirft: die anderen kommen trotzdem, der Fehler steht im Ergebnis der Morgen-Nachricht
+  CREATE FUNCTION core.fn_t_hint_broken(p_domain text, p_person_id text, p_obs jsonb) RETURNS jsonb LANGUAGE plpgsql STABLE AS $f$ BEGIN RAISE EXCEPTION 'kaputt'; END; $f$;
+  INSERT INTO core.advisors (domain, package, plan_context, review_fn, advisor_agent, own_review_cron) VALUES ('zz_0', 'core', 'zz_0_planning', 'core.fn_t_hint_broken', 'agent.zz_advisor', FALSE);
+  PERFORM pg_temp.later(30);
+  PERFORM set_config('t.zz_a', 'neu', true);
+  r := core.fn_morning_claim('{}'::jsonb);
+  IF r->'items'->0->>'key' IS DISTINCT FROM k OR r->'errors'->>0 NOT LIKE '%hint:zz_0%kaputt%' THEN RAISE EXCEPTION 'FAIL [10]: %', r; END IF;
   RAISE NOTICE 'PASS test_fn_advisor_hint_due';
 END $$;
 ROLLBACK;

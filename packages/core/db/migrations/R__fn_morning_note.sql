@@ -18,11 +18,15 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     c_details CONSTANT int := 10;
-    v_pid text := COALESCE(p->>'person_id', CASE WHEN p->>'role' = 'owner' THEN (SELECT ap.person_id FROM agent.persons ap WHERE ap.role = 'owner' ORDER BY ap.person_id LIMIT 1) END);
+    v_pid text := COALESCE(p->>'person_id', CASE WHEN p->>'role' = 'owner' THEN agent.fn_owner_person_id() END);
     v_id  bigint;
 BEGIN
     IF v_pid IS NULL OR p->'text'->>'kind' IS DISTINCT FROM 'tpl' OR p->'button'->>'kind' IS DISTINCT FROM 'tpl' OR NOT p ? 'detail' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'invalid');
+    END IF;
+    -- ohne Chat holt core.fn_morning_claim die Notiz nie ab
+    IF core.fn_person_chat_id(v_pid) IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'no_chat');
     END IF;
     -- sonst zaehlte ein Ereignis eine Zeile hoch, die gerade eingesammelt wird, und ginge mit ihr unter
     PERFORM pg_advisory_xact_lock(hashtextextended('core.morning_note:' || v_pid, 0));

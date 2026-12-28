@@ -14,7 +14,7 @@ BEGIN
     IF p->>'role' IS DISTINCT FROM 'owner' OR NOT core.fn_reminder_allowed('review_register', p->>'person_id') THEN
         RETURN '[]'::jsonb;
     END IF;
-    RETURN COALESCE((SELECT jsonb_agg(d || jsonb_build_object('key', 'care:' || split_part(d->>'key', ':', 3)))
+    RETURN COALESCE((SELECT jsonb_agg(CASE WHEN d ? 'error' THEN d ELSE d || jsonb_build_object('key', 'care:' || split_part(d->>'key', ':', 3)) END)
                        FROM jsonb_array_elements(core.fn_advisor_hint_due(p->>'person_id', 'estate')) d), '[]'::jsonb);
 END;
 $$;

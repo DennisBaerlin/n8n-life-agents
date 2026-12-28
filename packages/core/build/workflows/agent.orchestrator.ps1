@@ -1491,7 +1491,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         $nBlock, $nAnswerBlock, $nBlockDone, $nUnblock, $nAnswerUnblock, $nUnblockDone,
         $nCronOn, $nAnswerCronOn, $nCronOnFailed, $nCronOnDone, $nCronOff, $nAnswerCronOff, $nCronOffFailed, $nCronOffDone,
         $nDispatchCb, $nOnbRoute, $nAnswerDispatch, $nChoiceCard, $nSendChoiceCard, $nChoiceSticky, $nPersonaSticker, $nClaimPersonaSticker, $nPersonaStickerDue, $nSendPersonaSticker,
-        $nOwnerNoticeIf, $nOwnerNotice, $nMarkCbIf, $nMarkCb, $nEditCbSticky, $nCbReplyIf, $nCbReply, $nCbProbeIf, $nCbProbe, $nCbReplayIf, $nCbReplay, $nHitlIf, $nHitlRun, $nCbRunIf, $nCbRun,
+        $nOwnerNoticeIf, $nOwnerNotice, $nOwnerNoticeLost, $nOwnerNoticeErr, $nMarkCbIf, $nMarkCb, $nEditCbSticky, $nCbReplyIf, $nCbReply, $nCbProbeIf, $nCbProbe, $nCbReplayIf, $nCbReplay, $nHitlIf, $nHitlRun, $nCbRunIf, $nCbRun,
         $nLearnAction, $nLearnOk, $nAnswerLearnOk, $nApprovedNote, $nOfferUndo,
         $nLearnNo, $nAnswerLearnNo, $nLearnUndo, $nAnswerLearnUndo, $nAnswerLearnUnknown,
         $nAnswerHelpCb, $nLoadCapCb, $nSplitHelpCb, $nSendHelpCb,
@@ -1610,6 +1610,9 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         'Replay route?'           = @{ main = @( @( E 'Replay update' ), @() ) }
         'Replay update'           = @{ main = @( ,@( E 'Trigger normalize' ) ) }
         'Owner notice?'           = @{ main = @( @( E 'Note for owner' ), @() ) }
+        'Note for owner'          = @{ main = @( ,@( E 'Note lost?' ) ) }
+        'Note lost?'              = @{ main = @( @( E 'Note not stored' ), @() ) }
+        'Note voice outage'       = @{ main = @( ,@( E 'Note lost?' ) ) }
         'Mark dispatched?'        = @{ main = @( @( E 'Mark tapped (dispatched)' ), @() ) }
         'Persona sticker?'        = @{ main = @( @( E 'Claim persona sticker' ), @() ) }
         'Claim persona sticker'   = @{ main = @( ,@( E 'Persona sticker due?' ) ) }
@@ -1694,7 +1697,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         ) }
         'Close thinking lease (voice)' = @{ main = @( ,@( E 'Reply voice unavailable' ) ) }
         'Reply voice unavailable' = @{ main = @( ,@( E 'Voice outage?' ) ) }
-        'Voice outage?'           = @{ main = @( ,@( E 'Note voice outage' ) ) }    # [0] true (voice_unavailable); [1] voice_empty -> keine Owner-Info
+        'Voice outage?'           = @{ main = @( ,@( E 'Note voice outage' ) ) }    # voice_empty -> keine Owner-Info
         # Command-Pre-Router: die 'Command router'-Ausgaenge werden unten dynamisch verdrahtet (wie
         # 'Onboarding section?') — Fallback zuletzt (Build-Switch fallbackOutput='extra'), sonst verschoebe
         # ein neues Paket-Command den Fallback und jeder normale Chat-Text liefe ins Leere.

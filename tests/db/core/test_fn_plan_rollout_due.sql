@@ -71,9 +71,9 @@ BEGIN
   IF jsonb_array_length(core.fn_plan_rollout_due('erika')) <> 1 THEN RAISE EXCEPTION 'FAIL [6 erster Tag]'; END IF;
   PERFORM core.fn_notify_commit('plan_rollout_row', 'erika:zz_dom:1');
   IF core.fn_plan_rollout_due('erika') IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [6 gleich wieder]'; END IF;
-  UPDATE core.notification_state SET last_fired_at = now() - interval '6 days 23 hours' WHERE source = 'plan_rollout_row';
+  UPDATE core.notification_state SET last_fired_at = (core.fn_today() - 6)::timestamptz WHERE source = 'plan_rollout_row';
   IF core.fn_plan_rollout_due('erika') IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [6 vor sieben Tagen]'; END IF;
-  UPDATE core.notification_state SET last_fired_at = now() - interval '7 days 1 hour' WHERE source = 'plan_rollout_row';
+  UPDATE core.notification_state SET last_fired_at = (core.fn_today() - 7)::timestamptz + interval '23 hours' WHERE source = 'plan_rollout_row';
   IF jsonb_array_length(core.fn_plan_rollout_due('erika')) <> 1 THEN RAISE EXCEPTION 'FAIL [6 nach sieben Tagen]'; END IF;
 
   -- [7] Tipp: die Abfolge dieses Plans laeuft, die Morgen-Nachricht bleibt stehen; der Tipp selbst beansprucht nichts

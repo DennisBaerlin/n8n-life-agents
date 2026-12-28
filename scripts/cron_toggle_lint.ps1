@@ -334,7 +334,9 @@ foreach ($key in @($budgetWays.Keys)) { if ($budgetExempt.ContainsKey($key)) { F
 # --- (l) Einteilung jeder Nachricht (docs/reference/ui.md Regel 23): jeder Sende-Knoten traegt notes 'message:<key>' (setzen die
 # Sende-Helfer, Resolve-MessageMark). reply = Antwort: nur an den Chat des Ausloesers und nie in einem Workflow, den ein Zeitplan-
 # oder Fehler-Ausloeser erreicht, auch ueber mehrere Ebenen. Sonst ein Schluessel aus einem Manifest-Block messages, und der Knoten
-# kann stumm senden. Dringend (now, today) ist nur, was in der geschuetzten Liste urgentMessages steht. Freie Zusaetze des
+# kann stumm senden. Standard kommt nur mit der Morgen-Nachricht: kein anderer Zeitplan- oder Fehler-Ausloeser erreicht einen solchen
+# Knoten (eine Frage, prompt_kind, nur ein Zeitplan mit dringender Nachricht). Traegt ein Sender dringende und Standard-Knoten
+# (core.sub_send_messages), bestimmt der Aufrufer die Klasse: dort greift nur (k). Dringend (now, today) ist nur, was in der geschuetzten Liste urgentMessages steht. Freie Zusaetze des
 # Sprachmodells sieht diese Pruefung nicht. Dazu messages_open (Regel 24): jede Nachricht nennt, wo sie steht, solange sie auf den Nutzer
 # wartet: open:<art> (der Schluessel kommt in <pkg>.fn_open_items vor), app:<bildschirm> (app_screens) oder none: <Grund>.
 $msgClass = @{}; $kindsOf = @{}
@@ -408,6 +410,23 @@ foreach ($id in $wfs.Keys) {
         $canMute = if ($isPhoto) { ([string]$n.parameters.jsonBody).Contains('disable_notification') } else { $null -ne $n.parameters.additionalFields.disable_notification }
         if (-not $canMute) { Fail "${where}: Nachricht '$key' klingelt auch nachts (disable_notification fehlt)" }
     }
+}
+foreach ($root in $wfs.Keys) {
+    $wf = $wfs[$root]
+    if ($wf.name -eq 'core.cron_morning' -or -not @($wf.nodes | Where-Object { $_.type -in 'n8n-nodes-base.scheduleTrigger', 'n8n-nodes-base.errorTrigger' }).Count) { continue }
+    $own = @($wf.nodes | ForEach-Object { if ([string]$_.notes -match '^message:([a-z_]+)$') { $Matches[1] } })
+    $sm = [regex]::Match(($wf.nodes | ConvertTo-Json -Depth 30 -Compress), '__CFG_SCHEDULE_([A-Z0-9_]+)__'); if ($sm.Success) { $own += ($sm.Groups[1].Value.ToLower() -replace '^remind_', '') }   # Frage-Art = Zeitplan ohne remind_
+    $asks = @($own | Where-Object { $msgClass[$_] -in 'now', 'today' }).Count -gt 0
+    $reach = @{ $root = $true }; $queue.Enqueue($root)
+    while ($queue.Count) { foreach ($c in @($calls[$queue.Dequeue()])) { if ($wfs.ContainsKey($c) -and -not $reach.ContainsKey($c)) { $reach[$c] = $true; $queue.Enqueue($c) } } }
+    foreach ($id in $reach.Keys) {
+        $mixed = @($wfs[$id].nodes | Where-Object { [string]$_.notes -match '^message:([a-z_]+)$' -and $msgClass[$Matches[1]] -in 'now', 'today' }).Count -gt 0
+        foreach ($n in $wfs[$id].nodes) {
+        if ([string]$n.notes -notmatch '^message:([a-z_]+)$') { continue }
+        $key = $Matches[1]
+        if (($msgClass[$key] -eq 'standard' -and -not $mixed) -or ($key -eq 'prompt_kind' -and -not $asks)) {
+            Fail "$($wf.name) schickt von allein '$key' ($($wfs[$id].name) / '$($n.name)'), eine Nachricht, die warten kann -> in die Morgen-Nachricht (<pkg>.fn_morning_due)" }
+    } }
 }
 # Host-Nachrichten senden an n8n vorbei: jede braucht disable_notification in ihrem Aufruf (Fortsetzungszeilen zaehlen mit).
 $hostReply = @{ 'owner_connect.sh' = 'Begruessung = Antwort auf die eben gemachte Kopplung' }

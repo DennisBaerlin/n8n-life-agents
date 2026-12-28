@@ -104,6 +104,11 @@ BEGIN
   IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'next' OR r->'edit'->>'append' IS NULL THEN RAISE EXCEPTION 'FAIL [4 Antwort]: %', r; END IF;
   SELECT max(id) INTO q2 FROM agent.chat_prompts WHERE kind = 'interest' AND status = 'open';
   IF q2 IS NULL OR q2 = q OR core.fn_render_prompt(q2)::text NOT LIKE '%48,00%' THEN RAISE EXCEPTION 'FAIL [4 neue Frage]: % %', q2, core.fn_render_prompt(q2); END IF;
+  -- die neue Frage geht mit demselben Tipp hinaus und nur einmal
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', (SELECT c.chat_id FROM agent.chat_prompts c WHERE c.id = q2), 'replied', false));
+  IF (r->>'send')::boolean IS NOT TRUE OR (r->>'prompt_id')::bigint IS DISTINCT FROM q2 THEN RAISE EXCEPTION 'FAIL [4 neue Frage gesendet]: %', r; END IF;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', (SELECT c.chat_id FROM agent.chat_prompts c WHERE c.id = q2), 'replied', false));
+  IF (r->>'send')::boolean THEN RAISE EXCEPTION 'FAIL [4 zweimal gesendet]: %', r; END IF;
   -- [5] wieder storniert, erneut gefragt, dann gebucht: genau einmal, auch bei zweitem Tipp
   DELETE FROM finance.transactions WHERE id = (SELECT max(id) FROM finance.transactions WHERE account_id = v_a);
   r := pg_temp.tap(q2, 'book');

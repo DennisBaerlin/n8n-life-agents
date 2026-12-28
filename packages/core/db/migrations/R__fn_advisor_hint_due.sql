@@ -5,7 +5,7 @@
 --   Ein Punkt, der eine eigene Frage hat, wird sie (core.fn_advisor_alert_prompts); vom Rest nennt core.fn_advisor_alerts_cap die wichtigsten.
 --   Derselbe Punkt kommt fruehestens nach general.morning_note_quiet_days wieder, auch wenn er zwischendurch weg war: der Merker des Waechters
 --   ('advisor:<domain>[:<person>]') faellt dann mit dem Reconcile, die Zeile 'advisor_row' '<quelle>/<metric_key>' bleibt.
---   RUECKGABE: [{key 'hint:<domain>:<JJJJMMTT>' | Schluessel der Frage, latches}].
+--   RUECKGABE: [{key 'hint:<domain>:<JJJJMMTT>' | Schluessel der Frage, latches}], dazu {source 'hint:<domain>', error} je Berater, dessen Pruefung wirft.
 --   Familie:
 --     fn_advisor_scopes(p_domain) (READ): {person_id, person_name} — fuer wen ein Berater ausgewertet wird (per_user je Person mit Plan, sonst einmal NULL).
 --     fn_advisor_hint_open(p_domain, p_day, p_lang) (READ): die Punkte, die an diesem Tag gemeldet wurden und noch gelten, neu gerechnet ->
@@ -40,12 +40,14 @@ DECLARE
     c_src   CONSTANT text := 'advisor_row';
     v_day   text := to_char(core.fn_today(), 'YYYYMMDD');
     v_mark  text := concat_ws(':', 'day', COALESCE(p_domain, '-'), v_day);
-    v_since timestamptz := now() - make_interval(days => core.fn_config_require('core', 'general', 'morning_note_quiet_days')::int);
+    v_since timestamptz := (core.fn_today() - core.fn_config_require('core', 'general', 'morning_note_quiet_days')::int + 1)::timestamptz;
     v_new   jsonb := '[]'::jsonb;
     v_first boolean := false;
     v_out   jsonb;
     v_split jsonb;
     v_row   text;
+    v_part  jsonb;
+    v_errs  jsonb := '[]'::jsonb;
     r       record;
     e       jsonb;
 BEGIN
@@ -57,19 +59,26 @@ BEGIN
     FOR r IN SELECT a.domain, s.person_id, s.person_name FROM core.advisors a CROSS JOIN LATERAL core.fn_advisor_scopes(a.domain) s
               WHERE core.fn_package_active(a.package) AND CASE WHEN p_domain IS NULL THEN NOT a.own_review_cron ELSE a.domain = p_domain END
               ORDER BY a.domain, s.person_id NULLS FIRST LOOP
-        v_split := core.fn_advisor_review_evaluate(r.domain, r.person_id, '{}'::jsonb);
-        FOR e IN SELECT x FROM jsonb_array_elements(v_split->'alerts') x LOOP
-            v_row := concat_ws(':', 'advisor', r.domain, r.person_id) || '/' || (e->>'metric_key');
-            IF EXISTS (SELECT 1 FROM core.notification_state n WHERE n.source = c_src AND n.key = v_row AND n.state = 'fired' AND n.last_fired_at > v_since) THEN
-                PERFORM core.fn_notify_resolve(x->>'source', x->>'key') FROM jsonb_array_elements(e->'_latched') x;
-                CONTINUE;
-            END IF;
-            PERFORM core.fn_notify_resolve(c_src, v_row);
-            PERFORM core.fn_morning_reserve(c_src, v_row);
-            v_new := v_new || jsonb_build_array(e || jsonb_build_object('domain', r.domain, 'person_name', r.person_name,
-                         '_latched', (e->'_latched') || jsonb_build_object('source', c_src, 'key', v_row)));
-            v_first := v_first OR COALESCE((v_split->>'first_run')::boolean, false);
-        END LOOP;
+        -- je Berater ein eigener Block; Variablen nimmt eine Ausnahme nicht zurueck, darum erst am Ende uebernehmen
+        BEGIN
+            v_part := '[]'::jsonb;
+            v_split := core.fn_advisor_review_evaluate(r.domain, r.person_id, '{}'::jsonb);
+            FOR e IN SELECT x FROM jsonb_array_elements(v_split->'alerts') x LOOP
+                v_row := concat_ws(':', 'advisor', r.domain, r.person_id) || '/' || (e->>'metric_key');
+                IF EXISTS (SELECT 1 FROM core.notification_state n WHERE n.source = c_src AND n.key = v_row AND n.state = 'fired' AND n.expires_at IS NULL AND n.last_fired_at >= v_since) THEN
+                    PERFORM core.fn_notify_resolve(x->>'source', x->>'key') FROM jsonb_array_elements(e->'_latched') x;
+                    CONTINUE;
+                END IF;
+                PERFORM core.fn_notify_resolve(c_src, v_row);
+                PERFORM core.fn_morning_reserve(c_src, v_row);
+                v_part := v_part || jsonb_build_array(e || jsonb_build_object('domain', r.domain, 'person_name', r.person_name,
+                             '_latched', (e->'_latched') || jsonb_build_object('source', c_src, 'key', v_row)));
+            END LOOP;
+            v_new := v_new || v_part;
+            v_first := v_first OR (v_part <> '[]'::jsonb AND COALESCE((v_split->>'first_run')::boolean, false));
+        EXCEPTION WHEN OTHERS THEN
+            v_errs := v_errs || jsonb_build_array(jsonb_build_object('source', 'hint:' || r.domain, 'error', SQLERRM));
+        END;
     END LOOP;
 
     v_split := core.fn_advisor_alert_prompts(v_new, v_first);
@@ -85,7 +94,7 @@ BEGIN
     ELSE
         v_out := jsonb_set(v_out, '{0,latches}', (v_out->0->'latches') || jsonb_build_object('source', c_src, 'key', v_mark));
     END IF;
-    RETURN v_out;
+    RETURN v_out || v_errs;
 END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_advisor_hint_due(text, text) FROM public;

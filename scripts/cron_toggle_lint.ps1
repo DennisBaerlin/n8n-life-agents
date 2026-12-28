@@ -124,9 +124,23 @@ foreach ($file in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\
     }
 }
 
+# Eine Erinnerung, die in der Morgen-Nachricht steht (R__-Datei mit fn_morning_reserve und fn_reminder_allowed('<key>')), braucht keinen eigenen
+# Knopf: die Nachricht traegt unten den Weg zum Abschalten (core.morning.footer). Fehlt die Zeile dort, gilt das fuer keine.
+$morningKeys = @{}
+$footerFns = @('R__fn_morning_message.sql', 'R__fn_morning_claim.sql' | ForEach-Object { [System.IO.File]::ReadAllText((Join-Path $RepoRoot "packages\core\db\migrations\$_"), $u8) -replace '(?m)^\s*--.*$', '' })
+if (@($footerFns | Where-Object { -not $_.Contains("'core.morning.footer'") }).Count -gt 0) {
+    Fail "Morgen-Nachricht ohne Abschalt-Zeile: core.morning.footer fehlt in core.fn_morning_message oder core.fn_morning_claim"
+} else {
+    foreach ($file in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\R__*.sql'))) {
+        $sql = [System.IO.File]::ReadAllText($file.FullName, $u8) -replace '(?m)^\s*--.*$', ''
+        if (-not $sql.Contains('fn_morning_reserve(')) { continue }
+        foreach ($m in [regex]::Matches($sql, "fn_reminder_allowed\('([a-z][a-z0-9_]*)'")) { $morningKeys[$m.Groups[1].Value] = $file.Name }
+    }
+}
+
 # --- (a) jeder Opt-in-Key hat einen cron_off-Knopf ---
 foreach ($key in ($chatKeys | Sort-Object)) {
-    if (-not $offKeys.ContainsKey($key)) {
+    if (-not $offKeys.ContainsKey($key) -and -not $morningKeys.ContainsKey($key)) {
         Fail "Opt-in-Cron '$key' ($($declared[$key].pkg), Default AUS) hat KEINEN erreichbaren cron_off:$key-Knopf im gebauten Graph (Cron ohne Abschaltknopf)"
     }
 }
@@ -152,7 +166,7 @@ foreach ($key in ($consoleKeys | Sort-Object)) {
     if ($regList.ContainsKey($key)) {
         $wfOfKey = @(Get-ChildItem $wfDirs -Filter '*.json' | Where-Object { [System.IO.File]::ReadAllText($_.FullName, $u8).Contains("__CFG_SCHEDULE_$($key.ToUpper())__") })
         $hasFooter = @($wfOfKey | Where-Object { $footerWf.ContainsKey(([System.IO.File]::ReadAllText($_.FullName, $u8) | ConvertFrom-Json).name) }).Count -gt 0
-        if (-not $offKeys.ContainsKey($key) -and -not $hasFooter) {
+        if (-not $offKeys.ContainsKey($key) -and -not $hasFooter -and -not $morningKeys.ContainsKey($key)) {
             Fail "Haushalts-Erinnerung '$key' ($($regList[$key])) laesst sich an ihrer Karte nicht abschalten: weder cron_off:$key-Knopf noch Fusszeile core.reminders.card_footer im Cron-Workflow (RFC-8058-Prinzip: Abmelden an der Nachricht selbst)"
         }
         continue
@@ -242,7 +256,7 @@ foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))
         if (-not $declared.ContainsKey($key)) { Fail "Person-Reminder '$key' ($pkg) hat keinen .config.cron_enable.$key (Konsolen-Notschalter fehlt)" }
         elseif ($declared[$key].default -ne 'true') { Fail "Person-Reminder '$key' ($pkg): cron_enable-Default muss 'true' sein (Notschalter; jede Person schaltet selbst) -- sonst kommt er nie an" }
         foreach ($s in 'on_message', 'off_message') { if (-not $de."$pkg.cron.$key.$s") { Fail "Person-Reminder '$key' ($pkg): Katalog-Text $pkg.cron.$key.$s fehlt in locales/de.json" } }
-        if (-not $remOffKeys.ContainsKey($key)) { Fail "Person-Reminder '$key' ($pkg): kein Abmelde-Knopf rem:off:$key in einem gebauten Workflow oder einer DB-fn (jede Karte muss sich abschalten lassen)" }
+        if (-not $remOffKeys.ContainsKey($key) -and -not $morningKeys.ContainsKey($key)) { Fail "Person-Reminder '$key' ($pkg): kein Abmelde-Knopf rem:off:$key in einem gebauten Workflow oder einer DB-fn (jede Karte muss sich abschalten lassen)" }
     }
     foreach ($key in (@($mjson.cron_labels.list) + $personKeys + @($mjson.cron_labels.mandatory))) {
         $key = [string]$key
@@ -290,7 +304,7 @@ foreach ($file in (Get-ChildItem $wfDirs -Filter '*.json')) {
 # Budget-Weg (Text, der im gebauten Workflow stehen muss) oder eine begruendete Ausnahme; ein Doppel-Eintrag ist ein Widerspruch.
 $budgetWays = @{
     drift_check = 'fn_advisor_review_evaluate'; review_register = 'fn_advisor_review_evaluate'
-    morning = 'fn_morning_claim'; remind_missing_prices = 'fn_price_gap_claim'
+    morning = 'fn_morning_claim'
     monitor_triggers = 'fn_monitor_evaluate'; plan_rollout = '"budget"'
     remind_account_short = 'fn_account_short_due'; remind_tax_objection = 'fn_tax_objection_claim'
 }

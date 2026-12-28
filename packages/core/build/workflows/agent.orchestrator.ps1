@@ -1491,7 +1491,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
         $nBlock, $nAnswerBlock, $nBlockDone, $nUnblock, $nAnswerUnblock, $nUnblockDone,
         $nCronOn, $nAnswerCronOn, $nCronOnFailed, $nCronOnDone, $nCronOff, $nAnswerCronOff, $nCronOffFailed, $nCronOffDone,
         $nDispatchCb, $nOnbRoute, $nAnswerDispatch, $nChoiceCard, $nSendChoiceCard, $nChoiceSticky, $nPersonaSticker, $nClaimPersonaSticker, $nPersonaStickerDue, $nSendPersonaSticker,
-        $nOwnerNoticeIf, $nOwnerNotice, $nMarkCbIf, $nMarkCb, $nEditCbSticky, $nCbReplyIf, $nCbReply, $nCbProbeIf, $nCbProbe, $nCbReplayIf, $nCbReplay, $nHitlIf, $nHitlRun,
+        $nOwnerNoticeIf, $nOwnerNotice, $nMarkCbIf, $nMarkCb, $nEditCbSticky, $nCbReplyIf, $nCbReply, $nCbProbeIf, $nCbProbe, $nCbReplayIf, $nCbReplay, $nHitlIf, $nHitlRun, $nCbRunIf, $nCbRun,
         $nLearnAction, $nLearnOk, $nAnswerLearnOk, $nApprovedNote, $nOfferUndo,
         $nLearnNo, $nAnswerLearnNo, $nLearnUndo, $nAnswerLearnUndo, $nAnswerLearnUnknown,
         $nAnswerHelpCb, $nLoadCapCb, $nSplitHelpCb, $nSendHelpCb,
@@ -1619,7 +1619,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
             @( E $afterOnbRoute )             # [1] false: plan:-Route pruefen (Plan route?), sonst jeder andere Prefix bzw. abgelehnt -> Toast
         ) }
         # Nach dem Toast eines /reminders-Menue-Tipps (route reminders) das Menue neu senden
-        'Answer dispatched cb'    = @{ main = @( ,@( (E 'Reminders route?'), (E 'Choice card?'), (E 'Prompt route?'), (E 'Hitl route?') ) ) }; 'Hitl route?' = @{ main = @( @( E 'Run hitl tap' ), @() ) }
+        'Answer dispatched cb'    = @{ main = @( ,@( (E 'Reminders route?'), (E 'Choice card?'), (E 'Prompt route?'), (E 'Hitl route?'), (E 'Registry run?') ) ) }; 'Registry run?' = @{ main = @( @( E 'Run tapped service' ), @() ) }; 'Hitl route?' = @{ main = @( @( E 'Run hitl tap' ), @() ) }
         'Choice card?'            = @{ main = @( ,@( E 'Send choice card' ) ) }
         'Reminders route?'        = @{ main = @( ,@( E 'Send reminders menu cb' ) ) }
         # Lern-Loop-Callbacks (learn:<ok|no|undo>:<id>)

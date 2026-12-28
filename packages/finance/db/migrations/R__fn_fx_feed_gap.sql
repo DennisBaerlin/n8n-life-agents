@@ -1,7 +1,6 @@
 -- ============================================================
--- fn_fx_feed_gap (READ with side effect, VOLATILE) -- kommen noch Wechselkurse an? ("Quelle frisch?")
---   Die eine Adresse fuer die Ausfall-Meldung der Wechselkurse (cron_remind_missing_prices, Zweig FX feed down?),
---   Muster fn_price_gaps. Gemessen am juengsten Quell-Datum as_of, nicht an updated_at: so fallen auch "Feed antwortet
+-- fn_fx_feed_gap (READ, STABLE) -- kommen noch Wechselkurse an? ("Quelle frisch?")
+--   Die eine Adresse fuer die Ausfall-Meldung der Wechselkurse (finance.fn_price_gap_morning). Gemessen am juengsten Quell-Datum as_of, nicht an updated_at: so fallen auch "Feed antwortet
 --   mit altem Stand", result=error und leeres rates auf. Bezug ist das UTC-Datum (as_of ist das UTC-Datum der
 --   Veroeffentlichung), nicht der Haushalts-Tag: sonst meldete ein Haushalt oestlich von UTC einen Tag zu frueh.
 --   Zwei Quellen, gemeldet wird erst, wenn beide ausfallen:
@@ -13,8 +12,7 @@
 --       nur werktags, ein Wochenende ist kein Ausfall. TARGET-Feiertage zaehlt das bewusst mit (seltene Fruehmeldung nur,
 --       wenn zugleich der Tages-Feed aus ist).
 --   feed_down = Abruf eingeschaltet (cron_enable refresh_fx_rates) UND beide Quellen aus.
---   Re-Arm (Seiteneffekt, darum VOLATILE): ohne feed_down core.fn_notify_resolve('finance:fx', 'feed_down') -> ein
---   spaeterer Ausfall meldet sich neu; gemeldet (gelatcht) wird erst im Cron via fn_feed_down_claim('fx').
+--   Gemeldet und wieder scharf gestellt wird in finance.fn_price_gap_morning.
 --   Eingabe: keine. Rueckgabe: jsonb {feed_down boolean, never boolean (keine Zeile aus beiden Quellen),
 --   stale_since date|null (juengstes Quell-Datum beider Quellen)}.
 --   Tests: tests/db/finance/test_fn_fx_feed_gap.sql
@@ -31,7 +29,7 @@ $$;
 CREATE OR REPLACE FUNCTION finance.fn_fx_feed_gap()
 RETURNS jsonb
 LANGUAGE plpgsql
-VOLATILE
+STABLE
 AS $$
 DECLARE
     v_today   date := (now() AT TIME ZONE 'UTC')::date;
@@ -53,10 +51,6 @@ BEGIN
     END IF;
     v_down := v_enabled AND v_feed_down
               AND (v_ecb IS NULL OR finance.fn_weekdays_between(v_ecb, v_today) >= v_days);
-
-    IF NOT v_down THEN
-        PERFORM core.fn_notify_resolve('finance:fx', 'feed_down');
-    END IF;
 
     RETURN jsonb_build_object('feed_down', v_down, 'never', v_last IS NULL AND v_ecb IS NULL,
                               'stale_since', GREATEST(v_last, v_ecb));

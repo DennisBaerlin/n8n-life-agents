@@ -14,7 +14,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `job_max_per_run` | `7` | integer >= 1 | Höchstens so viele Stellen-Treffer schickt der Scan pro Lauf (weitere bleiben abrufbar). | agent.career.cron_score_jobs / Enumerate persons |
+| `job_max_per_run` | `7` | integer >= 1 | Höchstens so viele Stellen-Treffer zeigt dir der Bot pro Lauf (weitere bleiben abrufbar). | agent.career.cron_score_jobs / Enumerate persons |
+| `job_offer_days` | `14` | integer >= 1 | So viele Tage lang kann ein Stellen-Treffer noch in die Morgen-Nachricht kommen. | packages/career/db/migrations/R__fn_morning_due.sql |
 | `job_score_threshold` | `3` | integer 1..4 | Ab dieser Passgenauigkeit (1–4) wird dir ein Stellenangebot gemeldet. | agent.career.cron_score_jobs / Enumerate persons |
 | `job_source_adzuna` | `true` | boolean | Sucht zusätzlich bei Adzuna, inkl. StepStone-Anzeigen (true/false; braucht Zugangsdaten). | agent.career.cron_score_jobs / Enumerate persons |
 | `job_source_bundesagentur` | `true` | boolean | Sucht Stellen bei der Bundesagentur für Arbeit (true/false). | agent.career.cron_score_jobs / Enumerate persons |
@@ -25,7 +26,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `refresh_market_signals` | `true` | boolean | Schaltet die wöchentliche Stellenmarkt-Zählung (Nachfrage-Trend) ein oder aus (true/false). | agent.career.cron_refresh_market_signals / Cron enabled? |
-| `score_jobs` | `true` | boolean | Notschalter des Stellen-Scans für alle (true/false); jede Person schaltet ihre Vorschläge selbst. | agent.career.cron_score_jobs / Cron enabled?<br>agent.career.cron_score_jobs / Enumerate persons<br>agent.career.tool_record_job_match / Read scan flag |
+| `score_jobs` | `true` | boolean | Notschalter des Stellen-Scans für alle (true/false); jede Person schaltet ihre Vorschläge selbst. | agent.career.cron_score_jobs / Cron enabled?<br>agent.career.cron_score_jobs / Enumerate persons<br>agent.career.tool_record_job_match / Read scan flag<br>packages/career/db/migrations/R__fn_morning_due.sql |
 
 ### career / feature
 
@@ -45,8 +46,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
+| `job_scan` | `15 9 * * 1-5` | cron | Zeitplan der Stellensuche (Cron; „15 9 \* \* 1-5“ = werktags 9:15 Uhr, vor der Morgen-Nachricht) | Bau-Platzhalter im Cron-Workflow |
 | `refresh_market_signals` | `0 6 * * 1` | cron | Zeitplan der Stellenmarkt-Zählung (Cron; „0 6 \* \* 1“ = montags 6:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
-| `score_jobs` | `15 10 * * 1-5` | cron | Zeitplan des Stellen-Scans (Cron; „15 10 \* \* 1-5“ = werktags 10:15 Uhr) | Bau-Platzhalter im Cron-Workflow |
 
 ## core
 
@@ -122,7 +123,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `advisor_resume` | `true` | boolean | Notschalter der Beratungs-Erinnerung für alle (true/false); jede Person schaltet ihre per Knopf. | packages/core/db/migrations/R__fn_advisor_resume_due.sql<br>packages/core/db/migrations/R__fn_get_next_step.sql<br>packages/core/db/migrations/R__fn_open_items.sql |
 | `backup_telegram_copy` | `true` | boolean | Neueste Sicherung als angeheftete Kopie in deinem Telegram-Chat (true/false). | provisioning/lib/backup_cli.sh |
 | `drift_check` | `false` | boolean | Schaltet die tägliche Plan-Abweichungs-Prüfung ein oder aus (true/false). | agent.advisor.cron_drift_check / Cron enabled?<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
-| `learn_context` | `false` | boolean | Schaltet die täglichen Merk-Vorschläge aus deinen Chats ein oder aus (true/false). | agent.guide.cron_learn_context / Cron enabled?<br>packages/core/db/migrations/R__fn_onboarding_progress_event.sql |
+| `learn_context` | `false` | boolean | Schaltet die täglichen Merk-Vorschläge aus deinen Chats ein oder aus (true/false). | agent.guide.cron_learn_context / Cron enabled?<br>packages/core/db/migrations/R__fn_learn_list.sql<br>packages/core/db/migrations/R__fn_onboarding_progress_event.sql |
 | `onboarding_nudge` | `true` | boolean | Notschalter der Einrichtungs-Erinnerung für alle (true/false); jede Person schaltet ihre per Knopf. | packages/core/db/migrations/R__fn_onboarding_nudges_due.sql |
 | `plan_news` | `true` | boolean | Notschalter der Plan-Nachrichten an Erwachsene (true/false); jede Person schaltet ihre per Knopf. | core.sub_share_plan / Note for adults<br>packages/core/db/migrations/R__fn_plan_adult_recipients.sql |
 | `plan_review` | `false` | boolean | Schaltet den regelmäßigen Plan-Rückblick ein oder aus (true/false). | agent.advisor.cron_review / Cron enabled?<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql |
@@ -140,7 +141,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `docs_base_url` | `https://dennisbaerlin.github.io/n8n-life-agents/docs` | text (verwaltet: system) | Adresse der Doku-Seiten, die Chat-Texte verlinken – nicht ändern. | packages/core/db/migrations/R__fn_ui_texts.sql |
-| `morning_note_quiet_days` | `7` | integer 1..60 | So viele Tage bleibt der Bot über dieselbe Störung still, nachdem er sie genannt hat. | packages/core/db/migrations/R__fn_morning_note.sql |
+| `morning_note_quiet_days` | `7` | integer 1..60 | So viele Tage nennt der Bot dieselbe Störung oder dieselben offenen Zinsen nicht noch einmal. | packages/core/db/migrations/R__fn_morning_note.sql<br>packages/finance/db/migrations/R__fn_interest_morning.sql<br>packages/finance/db/migrations/R__fn_price_gap_morning.sql |
 | `morning_quiet_minutes` | `30` | integer 5..55 | So viele Minuten muss der Chat ruhig sein, bevor die Morgen-Nachricht kommt. | packages/core/db/migrations/R__fn_chat_quiet.sql |
 | `morning_retry_minutes` | `30` | integer 10..240 | Nach so vielen Minuten versucht der Bot eine Morgen-Nachricht erneut, deren Versand abgebrochen ist. | packages/core/db/migrations/R__fn_morning_reserve.sql |
 | `proactive_age_days` | `3` | integer 1..7 | Nach so vielen Tagen Warten kommt eine zurückgestellte Nachricht auf jeden Fall. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
@@ -198,7 +199,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 |---|---|---|---|---|
 | `drift_check` | `0 10 * * *` | cron | Zeitplan der täglichen Plan-Abweichungs-Prüfung (Cron; „0 10 \* \* \*“ = täglich 10:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `heartbeat_watch` | `*/10 * * * *` | cron | Wie oft der Wächter den Hintergrund-Teil prüft (Cron; „\*/10 \* \* \* \*“ = alle 10 Minuten) | Bau-Platzhalter im Cron-Workflow |
-| `learn_context` | `20 10 * * *` | cron | Zeitplan der täglichen Merk-Vorschläge (Cron; „20 10 \* \* \*“ = täglich 10:20 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `learn_scan` | `20 9 * * *` | cron | Suche nach Merk-Vorschlägen (Cron; „20 9 \* \* \*“ = täglich 9:20 Uhr, vor der Morgen-Nachricht) | Bau-Platzhalter im Cron-Workflow |
 | `llm_probe` | `*/2 * * * *` | cron | Wie oft der Bot in einer KI-Pause nachschaut (Cron; „\*/2 \* \* \* \*“ = alle 2 Minuten) | Bau-Platzhalter im Cron-Workflow |
 | `llm_usage_import` | `40 3 * * *` | cron | Zeitplan der nächtlichen KI-Kosten-Übernahme (Cron; „40 3 \* \* \*“ = täglich 03:40 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `monitor_triggers` | `10 * * * *` | cron | Grundtakt der Beobachtungs-Prüfung (Cron; „10 \* \* \* \*“ = stündlich zur Minute 10) | Bau-Platzhalter im Cron-Workflow |
@@ -291,9 +292,9 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `remind_bank_end_person` | `true` | boolean | Schaltet die Bank-Erinnerung an die Mitglieder für alle ein oder aus (true/false). | packages/finance/db/migrations/R__fn_bank_end_reminders.sql |
 | `remind_bank_todo` | `true` | boolean | Bank-Zettel an den Haushalts-Inhaber. | packages/finance/db/migrations/R__fn_bank_todos.sql |
 | `remind_bank_todo_person` | `true` | boolean | Bank-Zettel an erwachsene Mitglieder. | packages/finance/db/migrations/R__fn_bank_todos.sql |
-| `remind_interest` | `true` | boolean | Schaltet die Erinnerung an Zinsgutschriften ein oder aus (true/false). | agent.finance.cron_remind_interest / Cron enabled? |
+| `remind_interest` | `true` | boolean | Schaltet die Erinnerung an Zinsgutschriften ein oder aus (true/false). | agent.finance.cron_remind_interest / Cron enabled?<br>packages/finance/db/migrations/R__fn_interest_morning.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
 | `remind_loan_end` | `true` | boolean | Schaltet die Kredit-Erinnerung (Kredit läuft aus) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_loan_end_morning.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
-| `remind_missing_prices` | `true` | boolean | Schaltet den Kurs-Check (fehlende Wertpapierkurse melden) ein oder aus (true/false). | agent.finance.cron_remind_missing_prices / Cron enabled? |
+| `remind_missing_prices` | `true` | boolean | Schaltet den Kurs-Check (fehlende Wertpapierkurse melden) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_price_gap_morning.sql |
 | `remind_pension_statement` | `true` | boolean | Schaltet die Renten-Check-Erinnerung (Renteninformation schicken) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_morning_due.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
 | `remind_price_up` | `true` | boolean | Meldungen, dass eine regelmäßige Zahlung teurer geworden ist. | packages/finance/db/migrations/R__fn_open_items.sql<br>packages/finance/db/migrations/R__fn_price_up_morning.sql |
 | `remind_tax_objection` | `true` | boolean | Schaltet die Erinnerung an die Einspruchsfrist eines Steuerbescheids ein oder aus (true/false). | agent.finance.cron_remind_tax_objection / Cron enabled? |
@@ -376,8 +377,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `refresh_fx_rates` | `0 6 * * *` | cron | Zeitplan des Wechselkurs-Abrufs (Cron; „0 6 \* \* \*“ = täglich 6:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `refresh_market_prices` | `0 7 * * *` | cron | Zeitplan des Wertpapierkurs-Abrufs (Cron; „0 7 \* \* \*“ = täglich 7:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `remind_account_short` | `7 10-19 * * *` | cron | Wann der Bot prüft, ob auf einem Konto das Geld knapp wird. | Bau-Platzhalter im Cron-Workflow |
-| `remind_interest` | `10 10 * * *` | cron | Zeitplan der Zinsgutschrift-Erinnerung (Cron; „10 10 \* \* \*“ = täglich 10:10 Uhr) | Bau-Platzhalter im Cron-Workflow |
-| `remind_missing_prices` | `25 10 * * *` | cron | Zeitplan des Kurs-Checks (Cron; „25 10 \* \* \*“ = täglich 10:25 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `remind_interest` | `10 10 * * *` | cron | Wann Zinsen still gebucht werden, wo das eingestellt ist (Cron; „10 10 \* \* \*“ = täglich 10:10 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `remind_tax_objection` | `18 10 * * *` | cron | Zeitplan der Erinnerung an die Einspruchsfrist (Cron-Ausdruck). | Bau-Platzhalter im Cron-Workflow |
 
 ## paperless

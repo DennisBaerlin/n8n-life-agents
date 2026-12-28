@@ -1,0 +1,263 @@
+{
+  "id": "uluwhRhp2fiZuUyY",
+  "name": "core.sub_run_tapped",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "service"
+            },
+            {
+              "name": "args"
+            },
+            {
+              "name": "tap"
+            },
+            {
+              "name": "chat_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -660,
+        0
+      ],
+      "id": "47462884-3c4f-5907-ba8d-b0211d637ef1",
+      "name": "Start"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "npNHyR8HMRX8f8hD",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/npNHyR8HMRX8f8hD",
+          "cachedResultName": "agent.sub_dispatch_tool"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "service": "={{ String($('Start').first().json.service || '') }}",
+            "args": "={{ String($('Start').first().json.args || '') }}",
+            "chat_id": "={{ String($('Start').first().json.chat_id || '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -440,
+        0
+      ],
+      "id": "4f9b18ec-eeb8-5a10-b1ce-ddaa39f82cb7",
+      "name": "Run service",
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_tap_result($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), tap: String($('Start').first().json.tap || ''), result: $json }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -220,
+        0
+      ],
+      "id": "793e0ea0-e94c-5913-ad35-848bf1f2965f",
+      "name": "Tap result",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "70b85f30-d970-588b-9f54-3597ca737a37",
+              "leftValue": "={{ ($json.r || {}).question === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "ab0c01ea-d3b1-5519-b3f2-fb7660d087f5",
+      "name": "Question?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "valhVZaTzkBASO2J",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/valhVZaTzkBASO2J",
+          "cachedResultName": "core.sub_send_chat_prompt"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ String($('Start').first().json.chat_id || '') }}",
+            "replied": "false",
+            "run_started_at": "",
+            "send_next": "true",
+            "note_text": "",
+            "choice_json": "",
+            "agent": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        -120
+      ],
+      "id": "bcf04c55-5740-5da8-a667-d78cf95d41cd",
+      "name": "Send question"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "OXCkBEPjtixssZXK",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/OXCkBEPjtixssZXK",
+          "cachedResultName": "core.sub_send_messages"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "messages": "={{ JSON.stringify(($json.r || {}).messages || []) }}",
+            "chat_id": "={{ String($('Start').first().json.chat_id || '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        120
+      ],
+      "id": "4c01610e-1d3f-502a-8e08-57157832143a",
+      "name": "Send answer"
+    },
+    {
+      "parameters": {
+        "content": "## Ablauf\n**Ein Knopf startet einen Dienst**\n\nDer Orchestrator (Registry run?) ruft diesen Baustein, wenn ein Knopf-Handler run {service, args, tap} zurückgibt, und wartet nicht. Run service: agent.sub_dispatch_tool prüft Paket und Absender (core.fn_resolve_service) und ruft den Dienst. Tap result (core.fn_tap_result): eine bereitgelegte Frage -> Send question; Zeilen -> Send answer; Fehler oder leere Antwort -> die feste Zeile core.open.run_failed. Danach darf derselbe Knopf wieder starten. Heute: Kurs suchen (finance:search_price).",
+        "height": 260,
+        "width": 620,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -420
+      ],
+      "id": "69b0e3d8-6ed9-5aee-85d2-485ba59d1201",
+      "name": "Überblick"
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Run service",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Run service": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Tap result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Tap result": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Question?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Question?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send question",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send answer",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Nd3UVmUTzTLOBeba"
+  }
+}

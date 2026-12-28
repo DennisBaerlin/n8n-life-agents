@@ -19,6 +19,7 @@
 --   Rueckgabe {ok, toast?, edit?:{keep_text:true, append?, mode? ('replace': append ersetzt die Bildunterschrift)}, force_reply?, then:'none'|'next'|'continue'|'text', continue?:{agent,
 --   text, as:'message'|'task'}, owner_notice? (Text der answer_fn an den Owner, Registry-Feld wie bei rsug), reply? ({text, buttons} oder ein Array davon: neue Nachrichten an den Tippenden)} | {ok:false, reason, toast[, edit][, then, continue]}; reasons not_private_chat, card_open,
 --   unknown_prompt, not_yours, outdated, unknown_option, answer_fn_missing, save_failed, error. Nie RAISE (Dispatcher-Vertrag).
+--   run {service, args} (aus der answer_fn) = diesen Dienst im Hintergrund starten, seine Antwort kommt als neue Nachricht (core.sub_run_tapped).
 --   rollout:true (aus der answer_fn) = danach laeuft die Gefuehrte Abfolge, wenn keine weitere Frage kam. Eine Folgefrage legt die
 --   answer_fn als queued-Zeile mit payload.asked_from = id der getippten an; sie geht vor jede andere offene Karte.
 --   Feine Autorisierung (Schreibrecht am Plan) machen die answer_fns ueber die Write-fns, die sie rufen.
@@ -158,7 +159,7 @@ BEGIN
     END IF;
     RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'toast', v_res->>'toast',
         'edit', jsonb_strip_nulls(jsonb_build_object('keep_text', true, 'append', v_res->>'append')),
-        'then', COALESCE(v_res->>'then', 'next'), 'continue', v_res->'continue', 'rollout', v_res->'rollout', 'owner_notice', v_res->>'owner_notice',
+        'then', COALESCE(v_res->>'then', 'next'), 'continue', v_res->'continue', 'rollout', v_res->'rollout', 'run', v_res->'run', 'owner_notice', v_res->>'owner_notice',
         'reply', CASE WHEN jsonb_typeof(v_res->'reply') IN ('object', 'array') THEN v_res->'reply' END));
 EXCEPTION WHEN OTHERS THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'error',

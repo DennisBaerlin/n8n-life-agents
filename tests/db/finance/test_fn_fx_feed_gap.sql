@@ -1,5 +1,5 @@
 -- ============================================================
--- test_fn_fx_feed_gap — "liefert der Wechselkurs-Dienst noch?" (finance.fn_fx_feed_gap) + Claim fn_feed_down_claim('fx')
+-- test_fn_fx_feed_gap — "liefert der Wechselkurs-Dienst noch?" (finance.fn_fx_feed_gap)
 --   [20] feed_down an den Grenzen 1/2 Tage, gemessen am Quell-Datum as_of (nicht updated_at) gegen das UTC-Datum
 --   [20b] never: ohne jede Feed-Zeile ab Paket-Installation (core.fn_package_installed_at), Anker juenger/aelter
 --   [20c] Ersatzquelle EZB: alte EZB-Zeilen verdecken keinen Ausfall, frische schon (Meldung erst, wenn beide ausfallen)
@@ -14,7 +14,6 @@ DO $$
 DECLARE
     r       jsonb;
     v_today date := (now() AT TIME ZONE 'UTC')::date;   -- Bezug = UTC-Datum wie das Quell-Datum as_of
-    v_state text;
 BEGIN
     -- Owner im Haushalt: ohne ihn zaehlt core.fn_proactive_claim kein Budget
     INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
@@ -105,35 +104,16 @@ BEGIN
         RAISE EXCEPTION 'FAIL [20e cron_enable aus]'; END IF;
     UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'refresh_fx_rates';
 
-    -- Claim: einmal, dann still (7-Tage-Latch); eigener Slot fx_feed_down
-    IF finance.fn_feed_down_claim('fx') IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [claim fx erste Meldung]'; END IF;
-    IF finance.fn_feed_down_claim('fx') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [claim fx zweiter Lauf still]'; END IF;
-    IF NOT EXISTS (SELECT 1 FROM core.proactive_budget WHERE slot = 'fx_feed_down') THEN
-        RAISE EXCEPTION 'FAIL [claim fx Slot fx_feed_down]'; END IF;
-    IF (SELECT expires_at FROM core.notification_state WHERE source = 'finance:fx' AND key = 'feed_down')
-       NOT BETWEEN now() + interval '6 days 23 hours' AND now() + interval '7 days 1 hour' THEN
-        RAISE EXCEPTION 'FAIL [claim fx TTL 7 Tage]'; END IF;
-
     -- [20d] Feed zurueck -> kein Ausfall, Latch re-armt
     INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of, source) VALUES ('EUR', 'USD', 1.12, v_today, 'open.er-api.com');
     r := finance.fn_fx_feed_gap();
-    SELECT state INTO v_state FROM core.notification_state WHERE source = 'finance:fx' AND key = 'feed_down';
-    IF (r->>'feed_down')::boolean IS DISTINCT FROM false OR v_state IS DISTINCT FROM 'ok' THEN
-        RAISE EXCEPTION 'FAIL [20d Rueckkehr]: % latch=%', r, v_state; END IF;
-
-    BEGIN
-        PERFORM finance.fn_feed_down_claim('bogus');
-        RAISE EXCEPTION 'FAIL [claim unbekannter Feed]: kein RAISE';
-    EXCEPTION WHEN raise_exception THEN
-        IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF;
-    END;
+    IF (r->>'feed_down')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [20d Rueckkehr]: %', r; END IF;
 
     -- Rollen-Perspektive: der Erinnerungs-Cron laeuft unter finance_rw
     SET LOCAL ROLE finance_rw;
     r := finance.fn_fx_feed_gap();
-    PERFORM finance.fn_feed_down_claim('fx');
     RESET ROLE;
 
-    RAISE NOTICE 'PASS test_fn_fx_feed_gap [20 Grenzen am as_of, 20b never, 20c ecb Ersatz, 20d Rueckkehr, 20e aus, 21 Config, 20f Arbeitstage, Claim]';
+    RAISE NOTICE 'PASS test_fn_fx_feed_gap [20 Grenzen am as_of, 20b never, 20c ecb Ersatz, 20d Rueckkehr, 20e aus, 21 Config, 20f Arbeitstage]';
 END $$;
 ROLLBACK;

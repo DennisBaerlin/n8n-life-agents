@@ -28,7 +28,7 @@ Damit ein Agent überhaupt „denken" kann, schickt er deine Anfrage an ein Spra
 **Erst wenn du sie einschaltest**, arbeiten diese Funktionen:
 
 - **Job-Vorschläge** (werktags): Höchstens deine erste Zielrolle, dein erster Wunschort, der Umkreis und die Arbeitszeit gehen an die Jobbörse der Bundesagentur für Arbeit und, wenn du sie eingerichtet hast, an Adzuna und JSearch (über RapidAPI). Zum Bewerten der Treffer gehen dein Karriereprofil, deine Fähigkeiten, deine Planung und deine Vorlieben an Claude. Aus- und einschalten: `/reminders`.
-- **Lern-Vorschläge** (täglich): Die neuen eigenen Nachrichten des Owners gehen gesammelt an Claude, das daraus Vorschläge zum Merken macht. Ausschalten: der Knopf an der Karte oder `/reminders`.
+- **Lern-Vorschläge** (täglich): Die neuen eigenen Nachrichten des Owners gehen gesammelt an Claude, das daraus Vorschläge zum Merken macht. Ausschalten: der Knopf unter der Liste oder `/reminders`.
 - **Plan-Hinweise** (täglich) und **Quartals-Bericht** zum Plan: Der Text mit den Zahlen aus deinem Plan geht zum Formulieren an Claude. Aus- und einschalten: `/reminders`.
 
 Alle Nachrichten, deine und die des Bots samt Erinnerungen, laufen über die Server von Telegram und bleiben dort im Chatverlauf; Ende-zu-Ende-verschlüsselt sind Chats mit Bots bei Telegram nicht.

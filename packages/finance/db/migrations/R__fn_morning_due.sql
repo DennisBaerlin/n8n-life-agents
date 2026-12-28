@@ -1,13 +1,13 @@
 -- ============================================================
 -- finance.fn_morning_due(p) (WRITE) -- was aus den Finanzen heute in die Morgen-Nachricht dieser Person gehoert (core.fn_morning_claim)
---   Bank-Auftraege, beendete Auftraege, auslaufende Kredite und Preise entscheidet je ihre eigene Quelle; hier dazu die Unterlagen (nur Owner):
+--   Bank-Auftraege, beendete Auftraege, auslaufende Kredite, Preise, Zinsen und fehlende Kurse entscheidet je ihre eigene Quelle; hier dazu die Unterlagen (nur Owner):
 --     statements  faellige Kontoauszuege (finance.fn_statements_due), je Monat eine Runde ab jedem Tag aus finance.statement_ask_days,
 --                 frueheste Wiederholung nach finance.docs_ask_gap_days Tagen (Schalter reconcile_accounts);
 --     pensions    faellige Renteninformationen, einmal im Monat ab finance.pension_ask_day (Schalter remind_pension_statement).
 --   War der Rechner am Stichtag aus oder die Person in einer Pause, kommt die Runde am naechsten moeglichen Tag.
 --   Merker 'finance:docs', Keys statements:<JJJJMM>:<runde> und pensions:<JJJJMM>, reserviert mit core.fn_morning_reserve.
 --   p: {person_id, chat_id, role, on (Stichtag, default heute)}. RUECKGABE: [{key, latches:[{source, key}]}]; die Schluessel liefert
---   finance.fn_open_items (bank_end und loan_end nur auf Nachfrage). Wirft eine Quelle, steht dafuer {source, error}, die uebrigen gelten.
+--   finance.fn_open_items (bank_end, loan_end und die Kurse nur auf Nachfrage). Wirft eine Quelle, steht dafuer {source, error}, die uebrigen gelten.
 --   Familie: fn_docs_morning(kind statements|pensions, on) (WRITE) = die Unterlagen allein.
 --   INVOKER unter der Host-Credential. Tests: tests/db/finance/test_fn_morning_due.sql
 -- ============================================================
@@ -58,7 +58,7 @@ DECLARE
 BEGIN
     IF COALESCE(p->>'role', '') NOT IN ('owner', 'partner') THEN RETURN v_out; END IF;
     v_on := COALESCE((core.fn_resolve_input_dates(p, ARRAY['on'])->'p'->>'on')::date, core.fn_today());
-    FOREACH v_part IN ARRAY ARRAY['bank_todo', 'bank_end', 'loan_end', 'price_up', 'statements', 'pensions'] LOOP
+    FOREACH v_part IN ARRAY ARRAY['bank_todo', 'bank_end', 'loan_end', 'price_up', 'interest', 'price_gap', 'statements', 'pensions'] LOOP
         CONTINUE WHEN v_part IN ('statements', 'pensions') AND p->>'role' <> 'owner';
         BEGIN
             v_out := v_out || CASE v_part
@@ -66,6 +66,8 @@ BEGIN
                 WHEN 'bank_end'  THEN finance.fn_bank_end_morning(p, v_on)
                 WHEN 'loan_end'  THEN finance.fn_loan_end_morning(p, v_on)
                 WHEN 'price_up'  THEN finance.fn_price_up_morning(p)
+                WHEN 'interest'  THEN finance.fn_interest_morning(p, v_on)
+                WHEN 'price_gap' THEN finance.fn_price_gap_morning(p)
                 ELSE finance.fn_docs_morning(v_part, v_on) END;
         EXCEPTION WHEN OTHERS THEN
             v_out := v_out || jsonb_build_array(jsonb_build_object('source', v_part, 'error', SQLERRM));

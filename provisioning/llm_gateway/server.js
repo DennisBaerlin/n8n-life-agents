@@ -124,7 +124,7 @@ const TG_UPSTREAM = new URL(process.env.LLM_GATEWAY_TELEGRAM_API || 'https://api
 const tgClient = TG_UPSTREAM.protocol === 'http:' ? http : https;
 // Ohne Keep-Alive: jede Anfrage auf frischer Verbindung (der bekannte Haenger sitzt auf wiederverwendeten Sockets).
 const tgAgent = new tgClient.Agent({ keepAlive: false });
-const TG_METHODS = new Set(['setMessageReaction', 'sendSticker', 'sendPhoto', 'editMessageCaption']);
+const TG_METHODS = new Set(['setMessageReaction', 'sendSticker', 'sendPhoto', 'editMessageCaption', 'editMessageReplyMarkup']);
 const TG_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{30,64}$/;
 const TG_CHAT_RE = /^-?\d{1,20}$/;
 const TG_STICKER_RE = /^[a-z_]{1,32}_(hallo|top|hmm|yay)$/;
@@ -892,7 +892,7 @@ function handleTelegram(req, res) {
   const chunks = [];
   let size = 0;
   let tooBig = false;
-  const maxBody = method === 'sendPhoto' ? TG_PHOTO_MAX_BODY : (method === 'editMessageCaption' ? TG_CAPTION_MAX_BODY : TG_MAX_BODY);
+  const maxBody = method === 'sendPhoto' ? TG_PHOTO_MAX_BODY : (method === 'editMessageCaption' || method === 'editMessageReplyMarkup' ? TG_CAPTION_MAX_BODY : TG_MAX_BODY);
   req.on('data', (c) => { size += c.length; if (size > maxBody) tooBig = true; else chunks.push(c); });
   req.on('end', () => {
     if (tooBig) { tgReply(res, 413, { ok: false, code: 'too_large' }); return; }
@@ -912,7 +912,7 @@ function handleTelegram(req, res) {
     };
     const oneBtn = (b) => !!b && typeof b.text === 'string' && b.text.length >= 1 && b.text.length <= 64 &&
       typeof b.data === 'string' && Buffer.byteLength(b.data, 'utf8') >= 1 && Buffer.byteLength(b.data, 'utf8') <= 64;
-    const rowsOk = (rows) => rows === undefined || rows === null || (Array.isArray(rows) && rows.length >= 1 && rows.length <= 4 &&
+    const rowsOk = (rows, max = 4) => rows === undefined || rows === null || (Array.isArray(rows) && rows.length >= 1 && rows.length <= max &&
       rows.every((r) => Array.isArray(r) && r.length >= 1 && r.length <= 2 && r.every(oneBtn)));
     const keyboard = (rows) => ({ inline_keyboard: rows.map((r) => r.map((b) => ({ text: b.text, callback_data: b.data }))) });
     // Telegram zaehlt die Unterschrift nach dem Aufloesen der Entities (n8n schickt &amp; &lt; &gt; escapt, Tags zaehlen nicht);
@@ -949,9 +949,15 @@ function handleTelegram(req, res) {
       return;
     }
 
+    // Doppeltipp: Unterschrift oder Knoepfe stehen schon so da
+    const answerEdit = (status, json) => {
+      if (status === 400 && json && /message is not modified/i.test(String(json.description || ''))) { tgReply(res, 200, { ok: true }); return; }
+      answer(status, json);
+    };
+
     // editMessageCaption: {chat_id, message_id, caption (HTML, schon escapt), buttons?}. Ohne buttons sendet das Relay kein
     // reply_markup -> Telegram nimmt die Knoepfe weg (wie editMessageText im Text-Weg; Probe gegen den echten Bot:
-    // scripts/dev/tg_caption_probe.ps1). „message is not modified“ (Doppeltipp, Unterschrift schon so) gilt als ok.
+    // scripts/dev/tg_caption_probe.ps1).
     if (method === 'editMessageCaption') {
       const caption = typeof p.caption === 'string' ? p.caption : '';
       if (!/^\d{1,12}$/.test(String(p.message_id)) || !caption || visibleLen(caption) > 1024 || !rowsOk(p.buttons)) {
@@ -959,10 +965,16 @@ function handleTelegram(req, res) {
       }
       const fields = { chat_id: chatId, message_id: Number(p.message_id), caption, parse_mode: 'HTML' };
       if (p.buttons) fields.reply_markup = keyboard(p.buttons);
-      tgCall(token, method, Buffer.from(JSON.stringify(fields), 'utf8'), 'application/json', (status, json) => {
-        if (status === 400 && json && /message is not modified/i.test(String(json.description || ''))) { tgReply(res, 200, { ok: true }); return; }
-        answer(status, json);
-      });
+      tgCall(token, method, Buffer.from(JSON.stringify(fields), 'utf8'), 'application/json', answerEdit);
+      return;
+    }
+
+    // editMessageReplyMarkup: {chat_id, message_id, buttons (Pflicht, hoechstens 5 Reihen)}. Nach einem Tipp in einer Liste verschwindet nur
+    // dessen Reihe; der Text samt Links bleibt unberuehrt. n8n-Tastaturen haben feste Plaetze, darum hier und nicht im Telegram-Knoten.
+    if (method === 'editMessageReplyMarkup') {
+      if (!/^\d{1,12}$/.test(String(p.message_id)) || !p.buttons || !rowsOk(p.buttons, 5)) { tgReply(res, 400, { ok: false, code: 'bad_request' }); return; }
+      const body = Buffer.from(JSON.stringify({ chat_id: chatId, message_id: Number(p.message_id), reply_markup: keyboard(p.buttons) }), 'utf8');
+      tgCall(token, method, body, 'application/json', answerEdit);
       return;
     }
 

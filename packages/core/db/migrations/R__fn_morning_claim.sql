@@ -5,7 +5,7 @@
 --   Was dran ist, entscheidet jede Quelle mit ihren eigenen Merkern: Konvention <pkg>.fn_morning_due(jsonb {person_id, chat_id, role}) ->
 --     [{key, latches:[{source, key}]} | {source, error}] (WRITE; reserviert mit core.fn_morning_reserve; key wie in <pkg>.fn_open_items;
 --     {source, error} = ein Teil des Pakets warf, der Rest gilt),
---     dazu gemerkte Ereignisse (core.fn_morning_notes_due), die Einrichtung (core.fn_onboarding_nudges_due) und angefangene Plaene (core.fn_advisor_resume_due).
+--     dazu gemerkte Ereignisse (core.fn_morning_notes_due), Merk-Vorschlaege (core.fn_learn_due), die Einrichtung (core.fn_onboarding_nudges_due) und angefangene Plaene (core.fn_advisor_resume_due).
 --   Text und Knopf kommen allein aus core.fn_open_items; hat ein Schluessel dort keinen Eintrag (eben erledigt), wird sein Merker zurueckgegeben.
 --   Genau eine Sache kommt direkt (ihre Antwort bzw. ihre Frage), mehrere als Liste (core.fn_morning_message).
 --   Merker source 'morning': '<person>:<JJJJMMTT>' (heute geschickt) und je Sache '<person>:<JJJJMMTT>:<nr>:<key>' (fuer „weitere anzeigen“).
@@ -74,10 +74,12 @@ BEGIN
         END LOOP;
         v_args := COALESCE(p, '{}'::jsonb) || jsonb_build_object('person_id', r.person_id);
         -- je Quelle ein eigener Block: ein Fehler nimmt die Merker der anderen nicht zurueck
-        FOREACH v_part IN ARRAY ARRAY['notes', 'setup', 'plan'] LOOP
+        FOREACH v_part IN ARRAY ARRAY['notes', 'learn', 'setup', 'plan'] LOOP
             BEGIN
                 IF v_part = 'notes' THEN
                     v_due := v_due || core.fn_morning_notes_due(r.person_id);
+                ELSIF v_part = 'learn' THEN
+                    v_due := v_due || core.fn_learn_due(r.person_id);
                 ELSIF v_part = 'setup' THEN
                     SELECT v_due || COALESCE(jsonb_agg(jsonb_build_object('key', 'setup:' || (x->>'package') || ':' || (x->>'section_key'),
                                                                           'latches', jsonb_build_array(x->'latch'))), '[]'::jsonb)
@@ -132,7 +134,8 @@ BEGIN
             SELECT i->'reply' INTO v_msg FROM jsonb_array_elements(core.fn_open_items(r.person_id, v_items->0->>'key', ARRAY[v_items->0->>'key'])->'items') i
              WHERE i->>'key' = v_items->0->>'key';
             -- mehrere Nachrichten auf einmal waeren keine eine Morgen-Nachricht: dann die Zeile mit Knopf
-            IF jsonb_typeof(v_msg) = 'object' AND COALESCE(v_msg->>'text', '') <> '' THEN
+            -- startet der Tipp erst etwas (run), sagt die Antwort nur das an: auch dann die Zeile mit Knopf
+            IF NOT v_items->0 ? 'run' AND jsonb_typeof(v_msg) = 'object' AND COALESCE(v_msg->>'text', '') <> '' THEN
                 IF v_msg::text NOT LIKE '%"rem:off:%' AND v_msg::text NOT LIKE '%"cron_off:%' THEN   -- sonst steht der Abschalt-Knopf schon da
                     v_args := to_jsonb(E'\n\n' || core.fn_ui_text('core.morning.footer', agent.fn_person_lang(r.person_id)->>'lang'));
                     v_msg := v_msg || jsonb_build_object('text', (v_msg->>'text') || (v_args #>> '{}'))

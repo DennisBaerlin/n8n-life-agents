@@ -1334,6 +1334,7 @@
             "data": "={{ String((($('Trigger normalize').item.json.callback_query) || {}).data || '') }}",
             "append": "={{ String((($('Run cron on').isExecuted ? ((($('Run cron on').item.json.result || {}).ok === true) ? ($('Run cron on').item.json.on_message || '') : '') : $('Run cron off').isExecuted ? (((($('Run cron off').item.json.result || {}).ok === true) && $('Run cron off').item.json.off_message) ? ($('Run cron off').item.json.off_message + ' ' + String((($('Resolve callback sender').item.json.t) || {})['core.cron.off_reminders_hint'] || 'core.cron.off_reminders_hint')) : '') : '')) || '') }}",
             "mode": "={{ String((($('Run confirm pairing').isExecuted ? ($('Run confirm pairing').item.json.result || {}).ok === true : $('Run reject pairing').isExecuted ? ($('Run reject pairing').item.json.result || {}).ok === true : $('Run cron on').isExecuted ? ($('Run cron on').item.json.result || {}).ok === true : $('Run cron off').isExecuted ? ($('Run cron off').item.json.result || {}).ok === true : $('Run approve learn').isExecuted ? ($('Run approve learn').item.json.result || {}).ok === true : $('Run reject learn').isExecuted ? ($('Run reject learn').item.json.result || {}).ok === true : $('Run undo learn').isExecuted ? ($('Run undo learn').item.json.result || {}).ok === true : !($('Answer learn unknown').isExecuted || $('Answer stale step').isExecuted || $('Answer unknown onboarding cb').isExecuted)) ? 'choice' : 'plain') || 'choice') }}",
+            "rows": "={{ JSON.stringify((null) || null) }}",
             "chat_id": "={{ String(((($('Trigger normalize').item.json.callback_query) || {}).from || {}).id || (((($('Trigger normalize').item.json.callback_query) || {}).message || {}).chat || {}).id || '') }}"
           },
           "matchingColumns": [],
@@ -2583,7 +2584,8 @@
             "message_json": "={{ JSON.stringify((($('Trigger normalize').item.json.callback_query) || {}).message || {}) }}",
             "data": "={{ String((($('Trigger normalize').item.json.callback_query) || {}).data || '') }}",
             "append": "={{ String(((((($('Dispatch callback').item.json.result || {})).edit || {}).append || '')) || '') }}",
-            "mode": "={{ String(((((($('Dispatch callback').item.json.result || {})).edit || {}).mode === 'replace') ? 'replace' : ((((($('Dispatch callback').item.json.result || {})).ok === true) || ((($('Dispatch callback').item.json.result || {})).edit || {}).append) ? 'choice' : 'plain')) || 'choice') }}",
+            "mode": "={{ String((['replace', 'rows'].includes(((($('Dispatch callback').item.json.result || {})).edit || {}).mode) ? (($('Dispatch callback').item.json.result || {})).edit.mode : ((((($('Dispatch callback').item.json.result || {})).ok === true) || ((($('Dispatch callback').item.json.result || {})).edit || {}).append) ? 'choice' : 'plain')) || 'choice') }}",
+            "rows": "={{ JSON.stringify((((($('Dispatch callback').item.json.result || {})).edit || {}).buttons) || null) }}",
             "chat_id": "={{ String(((($('Trigger normalize').item.json.callback_query) || {}).from || {}).id || (((($('Trigger normalize').item.json.callback_query) || {}).message || {}).chat || {}).id || '') }}"
           },
           "matchingColumns": [],
@@ -2607,7 +2609,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen**\n\nresult.owner_notice erfährt der Owner mit seiner nächsten Morgen-Nachricht (Note for owner, core.fn_morning_note). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt; edit.mode keep -> sie bleibt samt Knöpfen (Morgen-Nachricht: jede Sache einzeln, in beliebiger Reihenfolge). Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons, picture?, note?} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).",
+        "content": "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen**\n\nresult.owner_notice erfährt der Owner mit seiner nächsten Morgen-Nachricht (Note for owner, core.fn_morning_note). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt; edit.mode rows -> nur die Reihe des Tipps verschwindet, edit.buttons = die übrigen (Listen mit Knöpfen je Nummer: Stellen, Merk-Vorschläge); edit.mode keep -> sie bleibt samt Knöpfen (Morgen-Nachricht: jede Sache einzeln, in beliebiger Reihenfolge). Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons, picture?, note?} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).",
         "height": 300,
         "width": 440,
         "color": 4
@@ -2860,6 +2862,74 @@
       ],
       "id": "0d528e51-7d9e-5a6c-a3cd-b4bd32cd3e3f",
       "name": "Run hitl tap",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "486f7831-9cdb-50da-99c0-77811a238069",
+              "leftValue": "={{ (($('Dispatch callback').item.json.result || {})).ok === true && !!(((($('Dispatch callback').item.json.result || {})).run || {}).service) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -180,
+        3260
+      ],
+      "id": "600e5ce2-2d0b-5430-886a-b1d3008e49e2",
+      "name": "Registry run?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "uluwhRhp2fiZuUyY",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/uluwhRhp2fiZuUyY",
+          "cachedResultName": "core.sub_run_tapped"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "service": "={{ String((($('Dispatch callback').item.json.result || {})).run.service) }}",
+            "args": "={{ JSON.stringify((($('Dispatch callback').item.json.result || {})).run.args || {}) }}",
+            "tap": "={{ String((($('Dispatch callback').item.json.result || {})).run.tap || '') }}",
+            "chat_id": "={{ String(($('Trigger normalize').item.json.callback_query.from || {}).id || '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        40,
+        3260
+      ],
+      "id": "a0e2f3ea-32b3-57cf-b654-d91a0c634cdd",
+      "name": "Run tapped service",
       "onError": "continueRegularOutput"
     },
     {
@@ -13218,8 +13288,25 @@
             "index": 0,
             "node": "Hitl route?",
             "type": "main"
+          },
+          {
+            "index": 0,
+            "node": "Registry run?",
+            "type": "main"
           }
         ]
+      ]
+    },
+    "Registry run?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Run tapped service",
+            "type": "main"
+          }
+        ],
+        []
       ]
     },
     "Hitl route?": {

@@ -19,10 +19,7 @@
   ],
   "budgetExempt": [
     { "name": "plan_review", "reason": "Quartals-Rueckblick, immer ohne Ton" },
-    { "name": "remind_interest", "reason": "Bestaetigungs-Karte" },
     { "name": "remind_case_tasks", "reason": "Pflicht-Fristen im Ereignisfall" },
-    { "name": "learn_context", "reason": "Opt-in; eine verworfene Karte kaeme nicht wieder" },
-    { "name": "score_jobs", "reason": "Opt-in je Person, eigene Mengenbegrenzung" },
     { "name": "heartbeat_watch", "reason": "Betriebs-Waechter nur an den Owner, eigener Takt der Wiederholungen in der DB (watch.repeat_*)" }
   ]
 }

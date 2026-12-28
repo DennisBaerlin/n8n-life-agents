@@ -258,17 +258,27 @@ Erika: 12.03.1985
 Bot: Danke! Als Nächstes: dein monatliches Netto-Einkommen?
 ```
 
-## Job-Match-Karte mit Feedback
+## Neue Stellen mit Feedback
 
-Der werktägliche Stellen-Scan des Karriere-Coachs (`agent.career_advisor`) schickt passende Treffer als Karte mit 👍/👎 und dem Knopf „Job-Vorschläge abschalten“ — ein Daumen-runter mit Begründung schärft künftige Treffer.
+Der werktägliche Stellen-Scan des Karriere-Coachs (`agent.career_advisor`) sammelt passende Treffer. Sie kommen als eine Liste mit der Morgen-Nachricht, mit 👍/👎 hinter jeder Nummer und dem Knopf „Job-Vorschläge abschalten“ — ein Daumen-runter mit Begründung schärft künftige Treffer.
 
 ```
-Bot: ✨ Passende Stelle (4/4):
-     Data Analyst (m/w/d) – Beispiel GmbH
-     📍 Leipzig
-     [👍]  [👎]  [Job-Vorschläge abschalten]
+Bot: 💼 2 neue Stellen für dich
 
-Max: [tippt 👎]
+     1. Data Analyst (m/w/d), Beispiel GmbH, Leipzig
+     Passt zu deiner Erfahrung mit SQL. Zur Anzeige
+
+     2. BI Developer (m/w/d), Muster AG, Leipzig
+     Passt nicht ganz zu dir, könnte aber spannend sein. Zur Anzeige
+
+     Tippe 👍 oder 👎 hinter der Nummer, dann lerne ich, was zu dir passt.
+     Schreib mir gern auch, warum.
+
+     [Nr. 1 👍]  [Nr. 1 👎]
+     [Nr. 2 👍]  [Nr. 2 👎]
+     [Job-Vorschläge abschalten]
+
+Max: [tippt „Nr. 1 👎“]
 
 Bot: Magst du kurz sagen, warum sie nicht passt?
 

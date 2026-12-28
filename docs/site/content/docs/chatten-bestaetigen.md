@@ -44,7 +44,7 @@ Deine eigene Sprache wählst du bei der Installation (Vorauswahl Deutsch). Legst
 
 Das gilt auch für alles, was der Assistent **von sich aus** schickt: Erinnerungen (Zinsgutschriften, Monats-Check, Kurs- und Renten-Check, Nachlass-Aufgaben), Berater-Hinweise und Quartals-Berichte, Trigger-Meldungen, Lern-Vorschläge, Job-Karten und die Fehler-Warnung an den Owner. Jede kommt in der Sprache der Person, an die sie geht. Bei Berater-Hinweisen formuliert der Assistent den Text in deiner Sprache, Zahlen und Daten setzt aber immer das Programm ein — so kann sich dabei nichts verrechnen. Die Notfallmappe bekommt, wer sie anfordert, in der eigenen Sprache; deutsche Rechtsbegriffe (z. B. „Vorsorgevollmacht") bleiben deutsch, in English und 한국어 mit kurzer Erklärung in Klammern.
 
-Die Knöpfe einer Erinnerung sagen direkt, was sie tun, z. B. „✅ Ja, so buchen" / „✏️ Anderer Betrag". Nach deinem Tipp verschwinden sie, und eine kurze Ergebnis-Zeile bestätigt, was passiert ist (z. B. „Zinsgutschrift gebucht: Tagesgeld") — klappt etwas nicht, sagt sie das, und du kannst im Chat nach dem Stand fragen.
+Die Knöpfe einer Erinnerung sagen direkt, was sie tun, z. B. „Ja, eintragen" / „Anderer Betrag". Nach deinem Tipp verschwinden sie, und eine kurze Ergebnis-Zeile bestätigt, was passiert ist (z. B. „24,00 € Zinsen auf Tagesgeld eingetragen") — klappt etwas nicht, sagt sie das, und du kannst im Chat nach dem Stand fragen.
 
 ## Listen als Bild
 
@@ -89,7 +89,7 @@ Was dein Assistent dir von sich aus sagen möchte und was nicht eilt, sammelt er
 - Gibt es nur eine Sache, kommt sie direkt. Gibt es nichts Neues, kommt nichts.
 - Bis zu drei Sachen stehen in der Nachricht, den Rest holst du mit einem Knopf.
 - Schreibst du gerade mit dem Assistenten, wartet er, bis eine halbe Stunde Ruhe ist. War dein Server um 10 Uhr aus, kommt die Nachricht später, spätestens bis 20 Uhr.
-- In der Nachricht stehen fehlende Kontoauszüge und Renteninformationen, Aufgaben bei deiner Bank, gestiegene Preise, ein Kredit, der bald endet, und eine angefangene Einrichtung oder Beratung. Andere Erinnerungen, etwa zu Zinsen oder Job-Vorschlägen, kommen noch einzeln.
+- In der Nachricht stehen fehlende Kontoauszüge und Renteninformationen, Aufgaben bei deiner Bank, gestiegene Preise, ein Kredit, der bald endet, eine angefangene Einrichtung oder Beratung, neue Stellen und Vorschläge, was sich der Assistent merken könnte.
 - Dringendes wartet nicht darauf, zum Beispiel „Konto wird knapp“ oder eine Frist.
 
 Einzelne Erinnerungen abschalten oder alles pausieren geht mit `/reminders`.
@@ -98,9 +98,9 @@ Einzelne Erinnerungen abschalten oder alles pausieren geht mit `/reminders`.
 
 Nicht jeder Button ist eine Buchungs-Bestätigung:
 
-- **👍 / 👎** unter einem vorgeschlagenen Job (vom Karriere-Coach, siehe [Karriere-Coach](karriere-coach.html)) — reines Feedback, mit dem der Assistent lernt, welche Stellen zu dir passen.
+- **👍 / 👎** hinter der Nummer einer vorgeschlagenen Stelle (vom Karriere-Coach, siehe [Karriere-Coach](karriere-coach.html)) — reines Feedback, mit dem der Assistent lernt, welche Stellen zu dir passen.
 - **Cron ein/aus** — ein Knopf zum Abschalten einer wiederkehrenden Erinnerung oder eines automatischen Checks (z. B. „Plan-Hinweise abschalten" oder „🔕 Solche Erinnerungen abschalten"). Wieder anschalten geht mit `/reminders`: Das Menü zeigt alle Erinnerungen mit Zeitplan und einem An/Aus-Knopf.
-- **Lern-Loop-Einzelbestätigung** — schlägt der optionale tägliche Lern-Check (siehe [Monitor & Guide](monitor-guide.html)) etwas vor, das er sich dauerhaft merken will, bestätigst du das Stück für Stück per Knopf, nie im Block.
+- **Lern-Loop-Einzelbestätigung** — schlägt der optionale tägliche Lern-Check (siehe [Monitor & Guide](monitor-guide.html)) etwas vor, das er sich dauerhaft merken will, kommt das als Liste mit der Morgen-Nachricht. Du bestätigst jede Nummer einzeln, nie alles auf einmal.
 
 ## Anhänge: Foto, PDF und Sprachnachricht
 

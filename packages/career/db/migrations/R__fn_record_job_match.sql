@@ -6,7 +6,7 @@
 --     * tool_record_job_match -> source='forwarded' (manuell vorgemerkt, kein score, board NULL).
 --   Eingabe p: title (Pflicht), source (Default 'forwarded'), external_id, board, employer, location, url,
 --     score (nur als JSON-Zahl 1..4 beachtet, Nicht-Zahl-Strings werden ignoriert), score_reasoning,
---     is_serendipity, raw; Person: person_id (nur trusted Cron, nie als $fromAI exponieren), sonst Sender aus
+--     is_serendipity, to_offer (der Scan will den Treffer in der Morgen-Nachricht zeigen; einmal gesetzt bleibt es), raw; Person: person_id (nur trusted Cron, nie als $fromAI exponieren), sonst Sender aus
 --     chat_id (Tool-Pfad), sonst Owner-Fallback.
 --   Idempotenz (source-skopiert): ON CONFLICT auf den partial-UNIQUE-Index uq_job_matches_external_id
 --     (source, external_id, person_id) WHERE external_id IS NOT NULL -> ein Re-Scan desselben Postings derselben
@@ -28,6 +28,7 @@ DECLARE
     v_title       text     := COALESCE(NULLIF(trim(p->>'title'), ''), '');
     v_score       smallint;   -- nur aus einer expliziten JSON-Zahl gesetzt (kein Cast auf Nicht-Zahl -> kein RAISE)
     v_seren       boolean  := CASE WHEN pg_input_is_valid(p->>'is_serendipity', 'boolean') THEN (p->>'is_serendipity')::boolean ELSE false END;   -- Nicht-Boolean = false, kein Cast-Fehler
+    v_offer       boolean  := COALESCE(p->'to_offer' = 'true'::jsonb, false);
     v_chat        bigint;     -- Sender-chat_id (RAISE-frei gecastet); nur der Tool-Pfad liefert sie
     v_person      text;       -- aufgeloeste Eigentuemer-Person (wholly-per-person)
     v_id          bigint;
@@ -72,7 +73,7 @@ BEGIN
     SELECT id INTO v_existing FROM career.job_matches
         WHERE v_external_id IS NOT NULL AND external_id = v_external_id AND source = v_source AND person_id = v_person;
 
-    INSERT INTO career.job_matches (person_id, source, external_id, board, title, employer, location, url, score, score_reasoning, is_serendipity, raw)
+    INSERT INTO career.job_matches (person_id, source, external_id, board, title, employer, location, url, score, score_reasoning, is_serendipity, to_offer, raw)
     VALUES (
         v_person, v_source, v_external_id, v_board, v_title,
         NULLIF(trim(p->>'employer'), ''),
@@ -81,6 +82,7 @@ BEGIN
         v_score,
         NULLIF(trim(p->>'score_reasoning'), ''),
         v_seren,
+        v_offer,
         COALESCE(p->'raw', '{}'::jsonb)
     )
     ON CONFLICT (source, external_id, person_id) WHERE external_id IS NOT NULL DO UPDATE SET
@@ -92,6 +94,7 @@ BEGIN
         score           = COALESCE(EXCLUDED.score, career.job_matches.score),
         score_reasoning = COALESCE(EXCLUDED.score_reasoning, career.job_matches.score_reasoning),
         is_serendipity  = EXCLUDED.is_serendipity OR career.job_matches.is_serendipity,
+        to_offer        = EXCLUDED.to_offer OR career.job_matches.to_offer,
         raw             = CASE WHEN EXCLUDED.raw = '{}'::jsonb THEN career.job_matches.raw ELSE EXCLUDED.raw END
     RETURNING id, score INTO v_id, v_final_score;
 

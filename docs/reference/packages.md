@@ -99,7 +99,8 @@ Gilt für jeden Knopf, Owner-Vorgabe „immer einheitlich“. Mechanik → Kopf 
 - **Nichts doppelt** (Owner-Grundsatz): Die Bestätigung kommt nie als neue Nachricht, auch wenn sie länger ist. Neu darunter kommt nur, was darüber hinausgeht (Rückfrage, Agenten-Antwort, Menü, Liste, Hinweis an den Owner); braucht ein Knopf eine neue Nachricht, beginnt sie mit dem Neuen.
 - **Toast** nur, wenn er etwas sagt, was die Zeile nicht sagt: eine Ablehnung, ein Wartehinweis beim Start eines Assistenten oder wessen Einstellung sich änderte.
 - **Ablehnung:** Ohne Zustandsänderung (Karte offen, Tageslimit, nur der Owner) bleibt die Nachricht samt Knöpfen stehen; ein veralteter Knopf verliert nur seine Knöpfe; eine endgültige Ablehnung zeigt den Grund als Zeile.
-- **Keine Ausnahmen,** auch nicht für Umschalter (👍/👎, Sperren/Entsperren) und Menüs: Das alte Menü zeigt die Wahl, das neue kommt darunter.
+- **Keine Ausnahmen,** auch nicht für Umschalter (Sperren/Entsperren) und Menüs: Das alte Menü zeigt die Wahl, das neue kommt darunter.
+- **Liste mit Knöpfen je Nummer** (Stellen, Merk-Vorschläge): Es verschwindet nur die Reihe der getippten Nummer, der Rest bleibt tippbar (`edit.mode 'rows'`). Die übrigen Reihen rechnet die Datenbank aus dem Stand, nie aus der alten Nachricht; deshalb trägt jeder Knopf Tag und Seitenanfang der Liste. Verschwände alles, wären die anderen Nummern nach dem ersten Tipp verloren.
 - **Wer markiert:** Bestätigungskarten das Gate selbst, über alle Nachrichten der Karte; die Erinnerungen mit n8n `sendAndWait` `New-MarkWaitCardNode` aus den Daten des Tipps, dort bleibt eine abgelaufene Karte ohne Tipp stehen; alles andere `core.sub_mark_tapped`. Der Aufruf wartet nicht: Ein hängender Send hielte sonst Quittung und Antwort auf.
 - **Fotos** werden über ihre Bildunterschrift markiert (höchstens 1024 sichtbare Zeichen).
 

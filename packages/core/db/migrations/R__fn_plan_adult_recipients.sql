@@ -7,7 +7,7 @@
 --   Rueckgabe: je Empfaenger (person_id, first_name, chat_id, lang) ORDER BY person_id; first_name aus den family-Fakten
 --   (Anzeige auf der Owner-Karte), lang = agent.fn_person_lang (Sprache fester Texte).
 --   STABLE, SECURITY DEFINER, search_path gepinnt; LANGUAGE plpgsql (ruft alphabetisch spaetere R__-fns).
---   Tests: tests/db/core/test_fn_plan_share_targets.sql
+--   Tests: tests/db/core/test_fn_plan_share_note.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_plan_adult_recipients(p_domain text)
 RETURNS TABLE (person_id text, first_name text, chat_id text, lang text)

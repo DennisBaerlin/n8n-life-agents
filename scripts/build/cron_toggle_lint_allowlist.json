@@ -11,6 +11,7 @@
     { "name": "unknown_sender", "reason": "Ein Fremder schreibt dem Bot (gedrosselt)" },
     { "name": "llm_pause", "reason": "Der Bot kann nicht antworten bzw. kann es wieder" },
     { "name": "monitor_triggers", "reason": "Vom Nutzer selbst bestellter Alarm" },
+    { "name": "error_alert", "reason": "Nur wenn die Morgen-Nachricht selbst scheitert oder die Stoerung nicht gemerkt werden konnte; alle anderen warten bis zum Morgen" },
     { "name": "heartbeat_watch", "reason": "Sicherung laeuft nicht oder der Bot war nicht erreichbar" },
     { "name": "remind_tax_objection", "reason": "Gesetzliche Einspruchsfrist" },
     { "name": "account_short", "reason": "Ein Konto faellt unter den Puffer" },

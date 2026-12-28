@@ -16,7 +16,7 @@
 --   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons, picture?, note?} (Form von core.sub_send_messages; oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
 --     ohne p_key baut keine Quelle ihn (die Liste laeuft bei jedem Oeffnen der App).
 --   p_news: Schluessel von Sachen, die nur die Morgen-Nachricht nennt (core.fn_morning_claim), weil sie nicht warten: Neuigkeiten der Pakete,
---     setup:<paket>:<abschnitt> (weiter einrichten) und plan:<domain> (angefangener Plan). App und „Was ist offen?“ fragen ohne p_news.
+--     note:<gruppe>:<tag> (gemerkte Ereignisse, core.fn_morning_note), setup:<paket>:<abschnitt> (weiter einrichten) und plan:<domain> (angefangener Plan). App und „Was ist offen?“ fragen ohne p_news.
 --   RUECKGABE: {items:[…] (alert vor warn, dann in Reihenfolge der Quellen), failed} ; failed = eine Quelle warf oder lieferte
 --     einen kaputten Eintrag: dann darf niemand „Alles in Ordnung“ sagen. Ohne Chat der Person oder in einer Frei-SQL-Sitzung leer.
 --   INVOKER unter der Host-Credential wie core.fn_app_nav.
@@ -125,7 +125,10 @@ BEGIN
     FOREACH v_news IN ARRAY COALESCE(p_news, ARRAY[]::text[]) LOOP
         BEGIN
             v_res := NULL;
-            IF v_news ~ '^setup:[a-z][a-z0-9_]*:[a-z0-9_]+$' THEN
+            IF v_news ~ '^note:[a-z][a-z0-9_]*:[0-9]{8}$' THEN
+                v_pkg := 'core';
+                v_res := core.fn_morning_note_item(p_pid, v_news, p_key IS NOT DISTINCT FROM v_news);
+            ELSIF v_news ~ '^setup:[a-z][a-z0-9_]*:[a-z0-9_]+$' THEN
                 v_pkg := split_part(v_news, ':', 2);
                 CONTINUE WHEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements(core.fn_onboarding_overview(v_chat)->'sections') s
                                            WHERE s->>'package' = v_pkg AND s->>'key' = split_part(v_news, ':', 3) AND s->>'status' = 'unknown');

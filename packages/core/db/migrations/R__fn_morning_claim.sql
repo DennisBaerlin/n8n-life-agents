@@ -5,7 +5,7 @@
 --   Was dran ist, entscheidet jede Quelle mit ihren eigenen Merkern: Konvention <pkg>.fn_morning_due(jsonb {person_id, chat_id, role}) ->
 --     [{key, latches:[{source, key}]} | {source, error}] (WRITE; reserviert mit core.fn_morning_reserve; key wie in <pkg>.fn_open_items;
 --     {source, error} = ein Teil des Pakets warf, der Rest gilt),
---     dazu die Einrichtung (core.fn_onboarding_nudges_due) und angefangene Plaene (core.fn_advisor_resume_due).
+--     dazu gemerkte Ereignisse (core.fn_morning_notes_due), die Einrichtung (core.fn_onboarding_nudges_due) und angefangene Plaene (core.fn_advisor_resume_due).
 --   Text und Knopf kommen allein aus core.fn_open_items; hat ein Schluessel dort keinen Eintrag (eben erledigt), wird sein Merker zurueckgegeben.
 --   Genau eine Sache kommt direkt (ihre Antwort bzw. ihre Frage), mehrere als Liste (core.fn_morning_message).
 --   Merker source 'morning': '<person>:<JJJJMMTT>' (heute geschickt) und je Sache '<person>:<JJJJMMTT>:<nr>:<key>' (fuer „weitere anzeigen“).
@@ -74,9 +74,11 @@ BEGIN
         END LOOP;
         v_args := COALESCE(p, '{}'::jsonb) || jsonb_build_object('person_id', r.person_id);
         -- je Quelle ein eigener Block: ein Fehler nimmt die Merker der anderen nicht zurueck
-        FOREACH v_part IN ARRAY ARRAY['setup', 'plan'] LOOP
+        FOREACH v_part IN ARRAY ARRAY['notes', 'setup', 'plan'] LOOP
             BEGIN
-                IF v_part = 'setup' THEN
+                IF v_part = 'notes' THEN
+                    v_due := v_due || core.fn_morning_notes_due(r.person_id);
+                ELSIF v_part = 'setup' THEN
                     SELECT v_due || COALESCE(jsonb_agg(jsonb_build_object('key', 'setup:' || (x->>'package') || ':' || (x->>'section_key'),
                                                                           'latches', jsonb_build_array(x->'latch'))), '[]'::jsonb)
                       INTO v_due FROM jsonb_array_elements(core.fn_onboarding_nudges_due(v_args || jsonb_build_object('order', v_areas))->'nudges') x;

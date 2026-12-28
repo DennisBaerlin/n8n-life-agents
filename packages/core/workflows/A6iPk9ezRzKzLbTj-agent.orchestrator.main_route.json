@@ -2514,32 +2514,27 @@
     },
     {
       "parameters": {
-        "additionalFields": {
-          "appendAttribution": false,
-          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
-        },
-        "chatId": "__OWNER_CHAT_ID__",
-        "text": "={{ (String((($('Dispatch callback').item.json.result || {})).owner_notice || '')).replace(/[_*`[]/g, '\\\\$&') }}"
+        "operation": "executeQuery",
+        "query": "SELECT core.fn_morning_note(jsonb_build_object('role', 'owner', 'grp', 'member', 'key', 'member:' || COALESCE(core.fn_chat_person(x.j->>'chat_id')->>'person_id', '-'), 'emoji', '👥', 'name', core.fn_ui_tpl('core.note.member_name'), 'text', core.fn_ui_tpl('core.note.member_one', jsonb_build_object('notice', x.j->>'notice')), 'button', core.fn_ui_tpl('core.note.btn_member'), 'head', core.fn_ui_tpl('core.note.member_head'), 'detail', core.fn_ui_tpl('core.note.member_detail', jsonb_build_object('notice', x.j->>'notice')))) AS r FROM (SELECT $1::jsonb AS j) x;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String(($('Trigger normalize').item.json.callback_query.from || {}).id || ''), notice: String((($('Dispatch callback').item.json.result || {})).owner_notice || '') }) }}"
+        }
       },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
       "position": [
         -180,
         1880
       ],
-      "id": "154067b1-88b5-533c-8fe1-b549ba220dab",
-      "name": "Send owner notice",
-      "notes": "message:member_change",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
+      "id": "2ca4d846-67c0-58fd-aa79-a260ae1c68da",
+      "name": "Note for owner",
+      "onError": "continueRegularOutput",
       "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -2612,7 +2607,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen**\n\nresult.owner_notice geht an den Owner (nach dem Toast-Ast: ein haengender Send darf die Quittung nicht verzögern). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt; edit.mode keep -> sie bleibt samt Knöpfen (Morgen-Nachricht: jede Sache einzeln, in beliebiger Reihenfolge). Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons, picture?, note?} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).",
+        "content": "## DB-Automatik\n**Registry-Handler: Owner-Hinweis, Nachricht markieren, Antwort, Routen**\n\nresult.owner_notice erfährt der Owner mit seiner nächsten Morgen-Nachricht (Note for owner, core.fn_morning_note). Mark dispatched? -> Mark tapped (dispatched) = Knopf-Ausgang core.sub_mark_tapped: ok:true -> Text samt Formatierung bleibt, Knöpfe weg, darunter result.edit.append oder die Vergangenheitsform des Knopfs (edit.mode replace: append ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage); ok:false nur mit edit (veralteter Knopf) -> nur Knöpfe weg; Ablehnung ohne edit (Karte offen, Limit, nur Owner) -> Nachricht bleibt; edit.mode keep -> sie bleibt samt Knöpfen (Morgen-Nachricht: jede Sache einzeln, in beliebiger Reihenfolge). Die Bestaetigung des Tipps gehoert in edit.append, nie zusaetzlich in eine neue Nachricht (Waechter contract_lint 44). Neues kommt als neue Nachricht: result.reply = {text, buttons, picture?, note?} oder ein Array davon an den Tippenden (core.sub_send_messages; eine Frage oder Knoepfe), result.choice_card, Routen. Nur für llm:-Knöpfe: route llm_probe -> Run LLM probe (core.sub_llm_probe, trigger button); route replay + update -> Replay update -> zurück in Trigger normalize: die gemerkten Nachrichten laufen wie eine neue Nachricht durch den Eingang (n8n: .first() liest den letzten Durchlauf eines Knotens, .item folgt der Herkunft; nur die Eingangs-Knoten lesen das Roh-Update). Route hitl (Bestätigungs-Karte): nach der Quittung Hitl route? -> Run hitl tap (core.sub_hitl_tap, wartet nicht); Mark dispatched? lässt sie aus, das Gate markiert seine Karte selbst. Quittung, Sends und Markieren sind nicht fatal. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis (kein answerCallbackQuery vorab).",
         "height": 300,
         "width": 440,
         "color": 4
@@ -3961,8 +3956,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT core.fn_should_notify('voice', 'transcription', interval '24 hours') AS notify;",
-        "options": {}
+        "query": "SELECT core.fn_morning_note(jsonb_build_object('role', 'owner', 'grp', 'voice', 'key', 'voice', 'quiet', true, 'emoji', '🎙️', 'name', core.fn_ui_tpl('core.note.voice_name'), 'text', core.fn_ui_tpl('core.note.voice_one'), 'button', core.fn_ui_tpl('core.note.btn_voice'), 'head', core.fn_ui_tpl('core.note.voice_head'), 'foot', core.fn_ui_tpl('core.orch.voice_owner_note'), 'detail', core.fn_ui_tpl('core.note.voice_detail', jsonb_build_object('date', core.fn_ui_date(core.fn_today()), 'time', to_char(now(), 'HH24:MI'), 'reason', CASE WHEN x.j->>'reason_code' = 'provider_missing' THEN core.fn_ui_tpl('core.orch.reason_provider_missing', jsonb_build_object('provider', x.j->>'provider')) WHEN x.j->>'reason' <> '' THEN x.j->'reason' ELSE core.fn_ui_tpl('core.orch.reason_unknown') END)))) AS r FROM (SELECT $1::jsonb AS j) x;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ reason_code: String($('Transcription ok?').item.json.reason_code || ''), provider: String($('Transcription ok?').item.json.provider || '-'), reason: String($('Transcription ok?').item.json.reason || '') }) }}"
+        }
       },
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -3970,73 +3967,13 @@
         -40,
         -760
       ],
-      "id": "d395e683-1dbe-56ea-963a-d8bd0c1caf21",
-      "name": "Voice notify gate",
+      "id": "e6159a74-5b74-50db-a7f2-9cbed995331f",
+      "name": "Note voice outage",
       "onError": "continueRegularOutput",
       "credentials": {
         "postgres": {
           "id": "__CRED_POSTGRES_WRITE__",
           "name": "Postgres account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "8c9bde3e-9994-55f2-b75d-dd25ece0adc3",
-              "leftValue": "={{ $json.notify }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        180,
-        -760
-      ],
-      "id": "15ef30b5-ee2c-55b8-b469-3b405777f6a7",
-      "name": "Notify owner voice?"
-    },
-    {
-      "parameters": {
-        "additionalFields": {
-          "appendAttribution": false,
-          "disable_notification": "={{ ($now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__) }}"
-        },
-        "chatId": "__OWNER_CHAT_ID__",
-        "text": "={{ (String((($('Resolve sender').item.json.t_owner) || {})['core.orch.voice_owner_note'] || 'core.orch.voice_owner_note').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'reason': (($('Transcription ok?').item.json.reason_code === 'provider_missing' ? String((($('Resolve sender').item.json.t_owner) || {})['core.orch.reason_provider_missing'] || 'core.orch.reason_provider_missing').replace(/\\{(\\w+)\\}/g, (m, k) => { const P = { 'provider': (($('Transcription ok?').item.json.provider || '-')) }; return Object.keys(P).includes(k) ? String(P[k]) : m; }) : ($('Transcription ok?').item.json.reason || String((($('Resolve sender').item.json.t_owner) || {})['core.orch.reason_unknown'] || 'core.orch.reason_unknown')))) }; return Object.keys(P).includes(k) ? String(P[k]) : m; })).replace(/[_*`[]/g, '\\\\$&') }}"
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        400,
-        -760
-      ],
-      "id": "9e74f540-16c6-580b-9c2a-076150975439",
-      "name": "Notify owner voice",
-      "notes": "message:voice_outage",
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "credentials": {
-        "telegramApi": {
-          "id": "__CRED_TELEGRAM__",
-          "name": "Telegram account"
         }
       }
     },
@@ -5984,7 +5921,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Voice/Audio -> Tool; Foto/Dokument -> Marker**\n\nWhich type of message verzweigt auf die VERSCHACHTELTEN Telegram-Felder:audio=message.audio.file_id, voice=message.voice.file_id, text=message.text, photo=message.photo, document=message.document.file_id. Alles andere -> Unsupported type? (Video, Video-Notiz, Standort, Kontakt -> Reply unsupported type, fester Text; Sticker, Umfrage, Würfel, Story -> still). Voice UND Audio rufen INLINE agent.tool_transcribe_telegram_voice (Download + Transkription via core.config transcription.provider) -> Transcription ok? -> true: Chat message normalization branch 2 (chat_message = text) -> Agent input -> Agent (alle vier Normalisierungen münden in Agent input; dessen chat_message ist der wörtliche task der Agent-Call-Tools); false -> Close thinking lease (voice) (Schalter der \"Bot denkt nach\"-Schleife weg, Draft-Fenster abwarten) -> Reply voice unavailable (feste Antwort an den Absender, kein Agent-Lauf; Text je Fehlercode) -> Voice outage? -> nur bei voice_unavailable (kein Google-Schlüssel, Download-/API-Fehler, unbekannter Anbieter), NICHT bei voice_empty (leeres Transkript = stille Aufnahme -> nur Bitte um Wiederholung) -> Voice notify gate (core.fn_should_notify voice/transcription, 24 h) -> Notify owner voice (Grund + Abhilfe, höchstens 1x/Tag). Kein errorWorkflow-Alarm. Foto/Dokument: LEBENSZEICHEN zuerst (liegt am höchsten -> läuft in der v1-Reihenfolge vor \"Denkt nach\" und Normalisierung): Claim seen reaction (agent.fn_claim_reaction event seen, Write-Cred, onError continue) -> Seen due? -> React seen = 👀 an die Nachricht (Gateway-Relay, 4-s-Limit; Sprachnachrichten bekommen keins; 👌 bzw. eine Stimmung nach der Antwort ersetzt es). Dann: Set baut chat_message = (Caption || neutraler Hinweis „… ohne Bildunterschrift gesendet.\" — bewusst OHNE Vermutung zur Dokumentart) + [attachment file_id=... type=... (Dokument: + ext=<Endung des Dateinamens>, nie der Name selbst)], bei mehreren Dateien des Bündels (message.extra_files) je Datei ein Marker + neutraler Hinweis „mehrere Dateien … gesendet\" (ohne Ziffer: die Anzahl tragen die Marker, eine Zahl im Satz läse sich als Wert des Nutzers); der Marker reicht unverändert durch an den Agenten, den der Router nach Dokumentart wählt (angenommene Arten stehen in den router_descriptions der Pakete; Art unklar -> der Agent mit fallback_for attachment, dessen Tool-Beschreibung den Satz dazu trägt). Dessen eigenes Extraktions-Tool lädt via Core-Baustein fetch_telegram_file (paid Key). Kein Download und keine Inhalts-Vorklassifikation im Orchestrator (Privacy-Hard-Rule).",
+        "content": "## Ablauf\n**Voice/Audio -> Tool; Foto/Dokument -> Marker**\n\nWhich type of message verzweigt auf die VERSCHACHTELTEN Telegram-Felder:audio=message.audio.file_id, voice=message.voice.file_id, text=message.text, photo=message.photo, document=message.document.file_id. Alles andere -> Unsupported type? (Video, Video-Notiz, Standort, Kontakt -> Reply unsupported type, fester Text; Sticker, Umfrage, Würfel, Story -> still). Voice UND Audio rufen INLINE agent.tool_transcribe_telegram_voice (Download + Transkription via core.config transcription.provider) -> Transcription ok? -> true: Chat message normalization branch 2 (chat_message = text) -> Agent input -> Agent (alle vier Normalisierungen münden in Agent input; dessen chat_message ist der wörtliche task der Agent-Call-Tools); false -> Close thinking lease (voice) (Schalter der \"Bot denkt nach\"-Schleife weg, Draft-Fenster abwarten) -> Reply voice unavailable (feste Antwort an den Absender, kein Agent-Lauf; Text je Fehlercode) -> Voice outage? -> nur bei voice_unavailable (kein Google-Schlüssel, Download-/API-Fehler, unbekannter Anbieter), NICHT bei voice_empty (leeres Transkript = stille Aufnahme -> nur Bitte um Wiederholung) -> Note voice outage (core.fn_morning_note: Der Owner erfährt Grund und Abhilfe mit der nächsten Morgen-Nachricht). Kein errorWorkflow-Alarm. Foto/Dokument: LEBENSZEICHEN zuerst (liegt am höchsten -> läuft in der v1-Reihenfolge vor \"Denkt nach\" und Normalisierung): Claim seen reaction (agent.fn_claim_reaction event seen, Write-Cred, onError continue) -> Seen due? -> React seen = 👀 an die Nachricht (Gateway-Relay, 4-s-Limit; Sprachnachrichten bekommen keins; 👌 bzw. eine Stimmung nach der Antwort ersetzt es). Dann: Set baut chat_message = (Caption || neutraler Hinweis „… ohne Bildunterschrift gesendet.\" — bewusst OHNE Vermutung zur Dokumentart) + [attachment file_id=... type=... (Dokument: + ext=<Endung des Dateinamens>, nie der Name selbst)], bei mehreren Dateien des Bündels (message.extra_files) je Datei ein Marker + neutraler Hinweis „mehrere Dateien … gesendet\" (ohne Ziffer: die Anzahl tragen die Marker, eine Zahl im Satz läse sich als Wert des Nutzers); der Marker reicht unverändert durch an den Agenten, den der Router nach Dokumentart wählt (angenommene Arten stehen in den router_descriptions der Pakete; Art unklar -> der Agent mit fallback_for attachment, dessen Tool-Beschreibung den Satz dazu trägt). Dessen eigenes Extraktions-Tool lädt via Core-Baustein fetch_telegram_file (paid Key). Kein Download und keine Inhalts-Vorklassifikation im Orchestrator (Privacy-Hard-Rule).",
         "height": 300,
         "width": 560,
         "color": 4
@@ -13187,7 +13124,7 @@
         [
           {
             "index": 0,
-            "node": "Send owner notice",
+            "node": "Note for owner",
             "type": "main"
           }
         ],
@@ -13851,29 +13788,7 @@
         [
           {
             "index": 0,
-            "node": "Voice notify gate",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Voice notify gate": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Notify owner voice?",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Notify owner voice?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Notify owner voice",
+            "node": "Note voice outage",
             "type": "main"
           }
         ]

@@ -32,7 +32,6 @@
     { "name": "Notify unblock done", "reason": "traegt den Gegen-Knopf (sperren); Text nur die Folge, nicht die Zeile" },
     { "name": "Notify cron on", "reason": "nur bei Ablehnung (Cron on failed?): Hinweis auf /reminders; Erfolg = Zeile" },
     { "name": "Notify cron off", "reason": "nur bei Ablehnung (Cron off failed?): Hinweis auf /reminders; Erfolg = Zeile" },
-    { "name": "Send owner notice", "reason": "geht an den Owner, wenn ein Mitglied getippt hat" },
     { "name": "Offer undo", "reason": "traegt den Knopf Notiz wieder loeschen; Text nur die Frage, nicht die Zeile" }
   ]
 }

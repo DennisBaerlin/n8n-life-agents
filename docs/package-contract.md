@@ -168,11 +168,11 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   `agent.fn_advisor_propose_change`), and only the tap publishes. A package that requires the final check or the plan sync
   binds the tool with `-SyncFields` (`New-AdvisorPlanToolNodes`), so the question carries both.
 - **Plan sharing:** after publishing a **household** plan, `tool_publish_plan` offers the owner
-  "Inform adults" (`core.fn_plan_share_preview`; button `plan:share:<domain>:<version>`). `core.sub_share_plan` sends each
-  adult member (role `partner`, connected, person reminder `plan_news` on; one rule `core.fn_plan_adult_recipients`)
-  one message per plan version (latch `plan_news` `<pid>:<domain>:p<plan_id>`, set only after a delivered send by
-  `core.fn_plan_share_mark`; the owner gets the result as a message),
-  in the member's language; the stored `change_summary` shows only for the language it was written in
+  "Inform adults" (`core.fn_plan_share_preview`; button `plan:share:<domain>:<version>`). `core.sub_share_plan`
+  (`core.fn_plan_share_note`) notes the plan for each adult member (role `partner`, connected, person reminder `plan_news`
+  on; one rule `core.fn_plan_adult_recipients`) once per plan version (latch `plan_news` `<pid>:<domain>:p<plan_id>`); they
+  read it in their next morning message, as long as that version is still active. The owner gets the result as a message,
+  the member's text is in the member's language; the stored `change_summary` shows only for the language it was written in
   (`change_summary_lang`), never translated. Buttons `plan:explain:<domain>` / `plan:wish:<domain>` (partner only) start
   the advisor in explain mode (read-only) or wish mode (`tool_record_plan_wish`, `owner_info`: the owner gets the wish
   verbatim; `agent.advisor_plan_wishes`), `rem:off:plan_news` unsubscribes.

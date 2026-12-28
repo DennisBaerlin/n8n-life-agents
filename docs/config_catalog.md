@@ -124,7 +124,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `drift_check` | `false` | boolean | Schaltet die tägliche Plan-Abweichungs-Prüfung ein oder aus (true/false). | agent.advisor.cron_drift_check / Cron enabled?<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
 | `learn_context` | `false` | boolean | Schaltet die täglichen Merk-Vorschläge aus deinen Chats ein oder aus (true/false). | agent.guide.cron_learn_context / Cron enabled?<br>packages/core/db/migrations/R__fn_onboarding_progress_event.sql |
 | `onboarding_nudge` | `true` | boolean | Notschalter der Einrichtungs-Erinnerung für alle (true/false); jede Person schaltet ihre per Knopf. | packages/core/db/migrations/R__fn_onboarding_nudges_due.sql |
-| `plan_news` | `true` | boolean | Notschalter der Plan-Nachrichten an Erwachsene (true/false); jede Person schaltet ihre per Knopf. | core.sub_share_plan / Load targets<br>packages/core/db/migrations/R__fn_plan_adult_recipients.sql |
+| `plan_news` | `true` | boolean | Notschalter der Plan-Nachrichten an Erwachsene (true/false); jede Person schaltet ihre per Knopf. | core.sub_share_plan / Note for adults<br>packages/core/db/migrations/R__fn_plan_adult_recipients.sql |
 | `plan_review` | `false` | boolean | Schaltet den regelmäßigen Plan-Rückblick ein oder aus (true/false). | agent.advisor.cron_review / Cron enabled?<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql |
 | `plan_rollout` | `true` | boolean | Schaltet die geführten Schritte nach dem Veröffentlichen ein oder aus. | agent.advisor.cron_plan_rollout / Cron enabled?<br>packages/core/db/migrations/R__fn_open_items.sql<br>packages/core/db/migrations/R__fn_plan_rollout_claim.sql<br>packages/finance/db/migrations/R__fn_bank_todos.sql |
 
@@ -140,6 +140,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `docs_base_url` | `https://dennisbaerlin.github.io/n8n-life-agents/docs` | text (verwaltet: system) | Adresse der Doku-Seiten, die Chat-Texte verlinken – nicht ändern. | packages/core/db/migrations/R__fn_ui_texts.sql |
+| `morning_note_quiet_days` | `7` | integer 1..60 | So viele Tage bleibt der Bot über dieselbe Störung still, nachdem er sie genannt hat. | packages/core/db/migrations/R__fn_morning_note.sql |
 | `morning_quiet_minutes` | `30` | integer 5..55 | So viele Minuten muss der Chat ruhig sein, bevor die Morgen-Nachricht kommt. | packages/core/db/migrations/R__fn_chat_quiet.sql |
 | `morning_retry_minutes` | `30` | integer 10..240 | Nach so vielen Minuten versucht der Bot eine Morgen-Nachricht erneut, deren Versand abgebrochen ist. | packages/core/db/migrations/R__fn_morning_reserve.sql |
 | `proactive_age_days` | `3` | integer 1..7 | Nach so vielen Tagen Warten kommt eine zurückgestellte Nachricht auf jeden Fall. | packages/core/db/migrations/R__fn_proactive_has_room.sql |

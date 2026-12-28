@@ -107,6 +107,7 @@ BEGIN
     DELETE FROM agent.guide_learn_watermark;
     DELETE FROM agent.reminder_prefs;                         -- Erinnerungs-Einstellungen je Person
     DELETE FROM agent.reminder_pause;                         -- Pause je Person
+    DELETE FROM agent.morning_notes;                          -- gemerkte Ereignisse der Morgen-Nachricht
     DELETE FROM core.proactive_budget;                        -- Tagesbudget ungefragter Nachrichten
     DELETE FROM core.proactive_deferred;
     DELETE FROM agent.reaction_log;                           -- Reaktions-Protokoll
@@ -120,7 +121,7 @@ BEGIN
     -- 'knock' (Pairing-Dedup unbekannter Absender) und reset-skip-Pakete bleiben.
     DELETE FROM core.notification_state
      WHERE split_part(source, ':', 1) = ANY (v_pkgs) OR split_part(source, ':', 1) = 'advisor'
-        OR source IN ('onboarding', 'onboarding_nudge', 'plan_news', 'persona_sticker', 'persona_greet', 'plan_rollout', 'plan_verb', 'plan_verb_day', 'advisor_resume', 'morning');   -- Einmal-Karten + Nachfass-Stufen; Merker 'schon informiert'; Sticker-Bremse + Tagesgruss-Latch
+        OR source IN ('onboarding', 'onboarding_nudge', 'plan_news', 'persona_sticker', 'persona_greet', 'plan_rollout', 'plan_verb', 'plan_verb_day', 'advisor_resume', 'morning', 'morning_note');   -- Einmal-Karten + Nachfass-Stufen; Merker 'schon informiert'; Sticker-Bremse + Tagesgruss-Latch
     FOR v_tbl IN SELECT tablename FROM pg_tables
                  WHERE schemaname = 'agent' AND tablename LIKE '%\_chat\_memory' ESCAPE '\'
     LOOP

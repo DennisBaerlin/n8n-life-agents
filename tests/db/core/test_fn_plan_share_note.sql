@@ -1,9 +1,8 @@
--- tests/db/core/test_fn_plan_share_targets.sql
+-- tests/db/core/test_fn_plan_share_note.sql
 -- Plan teilen: erwachsene Mitglieder ueber einen neuen Haushalts-Plan informieren.
 --   core.fn_plan_adult_recipients(domain)          = die eine Empfaenger-Regel (partner, Chat, plan_news erlaubt)
 --   core.fn_plan_share_preview(domain, version, chat) = Owner-Karte nach dem Publish (shareable + Namen)
---   core.fn_plan_share_targets(p)                  = Versand-Liste (read-only, schon Informierte = already)
---   core.fn_plan_share_mark(p)                     = zugestellte Sends merken (einmal je Person und Plan-Version)
+--   core.fn_plan_share_note(p)                     = je Empfaenger eine Notiz fuer die Morgen-Nachricht, einmal je Person und Plan-Version
 BEGIN;
 
 DO $$
@@ -36,9 +35,15 @@ BEGIN
   ON CONFLICT (category, key) DO UPDATE SET value = 'true';
   DELETE FROM agent.reminder_prefs WHERE cron_key = 'plan_news';
   DELETE FROM core.notification_state WHERE source = 'plan_news';
+  DELETE FROM agent.morning_notes;
   DELETE FROM agent.advisor_plans WHERE domain IN ('finance', 'career');
   INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state, plan_md, change_summary, change_summary_lang)
   VALUES ('finance', NULL, 'Plan', 'active', 3, '{}', 'p', 'Notgroschen auf 6 Monate erhoeht', 'de') RETURNING id INTO v_pid;
+
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('finance.plan.name','de','Finanzplan','finance'),
+    ('core.plan_share.member_title','de','{owner} hat euren {plan} geaendert','core'), ('core.plan_share.member_title.fallback','de','Euer {plan}','core'),
+    ('core.plan_share.member_summary','de','Neu: {summary}','core')
+  ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
 
   -- ---------- (1) Empfaenger: nur Partner mit Chat (kein Owner, kein Kind), mit Sprache ----------
   IF (SELECT array_agg(person_id ORDER BY person_id) FROM core.fn_plan_adult_recipients('finance')) IS DISTINCT FROM ARRAY['lena','tom'] THEN
@@ -55,30 +60,20 @@ BEGIN
   IF (core.fn_plan_share_preview('finance', 3, '222')->>'shareable')::boolean THEN RAISE EXCEPTION 'FAIL [2 Mitglied]'; END IF;
   IF (core.fn_plan_share_preview('career', 3, '111')->>'shareable')::boolean THEN RAISE EXCEPTION 'FAIL [2 career]'; END IF;
 
-  -- ---------- (3) Targets (read-only): Summary nur bei gleicher Sprache; ohne Merken bleibt die Liste gleich ----------
-  v := core.fn_plan_share_targets('{"domain":"finance","version":3,"chat_id":"111"}');
-  IF (v->>'ok')::boolean IS NOT TRUE OR jsonb_array_length(v->'targets') <> 2 OR (v->>'already')::int <> 0
-     OR v->>'summary' <> 'Notgroschen auf 6 Monate erhoeht' OR (v->>'version')::int <> 3 OR v->>'package' <> 'finance'
-     OR (v->>'plan_id')::int <> v_pid THEN
-    RAISE EXCEPTION 'FAIL [3 erster Versand]: %', v; END IF;
-  IF (SELECT (t->>'show_summary')::boolean FROM jsonb_array_elements(v->'targets') t WHERE t->>'person_id' = 'tom') IS NOT TRUE
-     OR (SELECT (t->>'show_summary')::boolean FROM jsonb_array_elements(v->'targets') t WHERE t->>'person_id' = 'lena') IS NOT FALSE
-     OR (SELECT t->>'chat_id' FROM jsonb_array_elements(v->'targets') t WHERE t->>'person_id' = 'lena') <> '222' THEN
-    RAISE EXCEPTION 'FAIL [3 Summary je Sprache]: %', v; END IF;
-  IF jsonb_array_length(core.fn_plan_share_targets('{"domain":"finance","version":3,"chat_id":"111"}')->'targets') <> 2 THEN
-    RAISE EXCEPTION 'FAIL [3 read-only]'; END IF;
+  -- ---------- (3) Tipp: beide vorgemerkt, Zusammenfassung nur in ihrer Sprache; nichts fuer Owner und Kind; zweiter Tipp aendert nichts ----------
+  v := core.fn_plan_share_note('{"domain":"finance","version":3,"chat_id":"111"}');
+  IF (v->>'ok')::boolean IS NOT TRUE OR (v->>'sent')::int <> 2 OR (v->>'already')::int <> 0 OR (v->>'failed')::int <> 0 THEN RAISE EXCEPTION 'FAIL [3 erster Tipp]: %', v; END IF;
+  IF (SELECT array_agg(person_id ORDER BY person_id) FROM agent.morning_notes) IS DISTINCT FROM ARRAY['lena','tom'] THEN RAISE EXCEPTION 'FAIL [3 Personen]'; END IF;
+  IF (SELECT details::text FROM agent.morning_notes WHERE person_id = 'tom') NOT LIKE '%Notgroschen%'
+     OR (SELECT details::text FROM agent.morning_notes WHERE person_id = 'lena') LIKE '%Notgroschen%' THEN RAISE EXCEPTION 'FAIL [3 Summary je Sprache]'; END IF;
+  v := core.fn_plan_share_note('{"domain":"finance","version":3,"chat_id":"111"}');
+  IF (v->>'sent')::int <> 0 OR (v->>'already')::int <> 2 OR (v->>'none')::boolean OR (SELECT max(cnt) FROM agent.morning_notes) <> 1 THEN RAISE EXCEPTION 'FAIL [3 zweiter Tipp]: %', v; END IF;
 
-  -- ---------- (4) Merken nach erfolgreichem Send (nur tom zugestellt) -> lena bleibt offen; doppeltes Merken zaehlt nicht ----------
-  v := core.fn_plan_share_mark(jsonb_build_object('domain','finance','plan_id', v_pid, 'person_ids', jsonb_build_array('tom')));
-  IF (v->>'marked')::int <> 1 THEN RAISE EXCEPTION 'FAIL [4 mark]: %', v; END IF;
-  IF (core.fn_plan_share_mark(jsonb_build_object('domain','finance','plan_id', v_pid, 'person_ids', jsonb_build_array('tom')))->>'marked')::int <> 0 THEN
-    RAISE EXCEPTION 'FAIL [4 mark doppelt]'; END IF;
-  v := core.fn_plan_share_targets('{"domain":"finance","version":3,"chat_id":"111"}');
-  IF jsonb_array_length(v->'targets') <> 1 OR v->'targets'->0->>'person_id' <> 'lena' OR (v->>'already')::int <> 1 THEN
-    RAISE EXCEPTION 'FAIL [4 nach Merken]: %', v; END IF;
-  PERFORM core.fn_plan_share_mark(jsonb_build_object('domain','finance','plan_id', v_pid, 'person_ids', jsonb_build_array('lena')));
-  v := core.fn_plan_share_targets('{"domain":"finance","version":3,"chat_id":"111"}');
-  IF jsonb_array_length(v->'targets') <> 0 OR (v->>'already')::int <> 2 OR (v->>'none')::boolean THEN RAISE EXCEPTION 'FAIL [4 alle informiert]: %', v; END IF;
+  -- ---------- (4) am Morgen: genau die drei Knoepfe, Owner-Name im Satz ----------
+  IF jsonb_array_length(core.fn_morning_notes_due('tom')) <> 1 THEN RAISE EXCEPTION 'FAIL [4 faellig]'; END IF;
+  v := core.fn_morning_note_item('tom', 'note:plan_finance:' || to_char(core.fn_today(), 'YYYYMMDD'), true);
+  IF v->'reply'->>'text' NOT LIKE '%Erika%Finanzplan%Notgroschen%' OR jsonb_path_query_array(v, '$.reply.buttons[*][*].data') <> '["plan:explain:finance", "plan:wish:finance", "rem:off:plan_news"]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [4 Nachricht]: %', v; END IF;
 
   -- ---------- (5) neue Plan-Version (neue plan_id) -> wieder informierbar; Abmeldung (plan_news aus) -> keine Empfaengerin ----------
   INSERT INTO agent.reminder_prefs (person_id, cron_key, enabled) VALUES ('lena', 'plan_news', false)
@@ -86,19 +81,23 @@ BEGIN
   UPDATE agent.advisor_plans SET status = 'superseded' WHERE id = v_pid;
   INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state, plan_md, change_summary, change_summary_lang)
   VALUES ('finance', NULL, 'Plan', 'active', 4, '{}', 'p', 'Sparrate angepasst', 'de') RETURNING id INTO v_pid;
-  v := core.fn_plan_share_targets('{"domain":"finance","version":4,"chat_id":"111"}');
-  IF jsonb_array_length(v->'targets') <> 1 OR v->'targets'->0->>'person_id' <> 'tom' THEN RAISE EXCEPTION 'FAIL [5 neue Version/Abmeldung]: %', v; END IF;
+  -- die alte Version wird niemandem mehr gezeigt, auch der noch ungelesene Knopf nicht
+  IF jsonb_array_length(core.fn_morning_notes_due('lena')) <> 0 OR core.fn_morning_note_item('tom', 'note:plan_finance:' || to_char(core.fn_today(), 'YYYYMMDD'), true) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [5 ueberholte Version]'; END IF;
+  v := core.fn_plan_share_note('{"domain":"finance","version":4,"chat_id":"111"}');
+  IF (v->>'sent')::int <> 1 OR NOT EXISTS (SELECT 1 FROM agent.morning_notes WHERE person_id = 'tom' AND plan_id = v_pid) THEN RAISE EXCEPTION 'FAIL [5 neue Version/Abmeldung]: %', v; END IF;
 
   -- ---------- (6) Ablehnungen: veraltete Version, Mitglied, Notschalter aus -> niemand ----------
-  v := core.fn_plan_share_targets('{"domain":"finance","version":3,"chat_id":"111"}');
+  v := core.fn_plan_share_note('{"domain":"finance","version":3,"chat_id":"111"}');
   IF (v->>'ok')::boolean IS NOT FALSE OR v->>'reason' <> 'stale' THEN RAISE EXCEPTION 'FAIL [6 stale]: %', v; END IF;
-  v := core.fn_plan_share_targets('{"domain":"finance","version":4,"chat_id":"222"}');
+  v := core.fn_plan_share_note('{"domain":"finance","version":4,"chat_id":"222"}');
   IF (v->>'ok')::boolean IS NOT FALSE OR v->>'reason' <> 'owner_only' THEN RAISE EXCEPTION 'FAIL [6 Mitglied]: %', v; END IF;
   UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'plan_news';
-  v := core.fn_plan_share_targets('{"domain":"finance","version":4,"chat_id":"111"}');
-  IF (v->>'ok')::boolean IS NOT TRUE OR jsonb_array_length(v->'targets') <> 0 OR (v->>'none')::boolean IS NOT TRUE THEN
+  IF jsonb_array_length(core.fn_morning_notes_due('tom')) <> 0 THEN RAISE EXCEPTION 'FAIL [6 Notschalter am Morgen]'; END IF;
+  v := core.fn_plan_share_note('{"domain":"finance","version":4,"chat_id":"111"}');
+  IF (v->>'ok')::boolean IS NOT TRUE OR (v->>'sent')::int <> 0 OR (v->>'none')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION 'FAIL [6 Notschalter]: %', v; END IF;
-  RAISE NOTICE 'PASS test_fn_plan_share_targets (Partner-Regel, Preview, read-only Liste, Merken nach Send, Summary je Sprache, neue Version, Abmeldung, stale, Notschalter)';
+  RAISE NOTICE 'PASS test_fn_plan_share_note (Partner-Regel, Preview, Notiz einmal je Person, Summary je Sprache, neue Version, Abmeldung, stale, Notschalter)';
 END $$;
 
 ROLLBACK;

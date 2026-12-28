@@ -6,7 +6,7 @@
 --   mindestens einen Empfaenger gibt (core.fn_plan_adult_recipients). names = Vornamen fuer den Kartentext.
 --   Rueckgabe: {shareable, names:[...]} — nie RAISE (die Karte ist Komfort, das Publish ist schon geschehen).
 --   STABLE, SECURITY DEFINER, search_path gepinnt; LANGUAGE plpgsql.
---   Tests: tests/db/core/test_fn_plan_share_targets.sql
+--   Tests: tests/db/core/test_fn_plan_share_note.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_plan_share_preview(p_domain text, p_version int, p_chat_id text)
 RETURNS jsonb

@@ -31,6 +31,8 @@ export interface Allowed {
   pair?: readonly [Json | undefined, Json | undefined];
   // Nur, wenn der Ort links fehlt; ein Muster muss dazu auf das JSON rechts passen.
   added?: true | RegExp;
+  // Zwei Zahlen, höchstens um diesen Anteil auseinander.
+  near?: number;
 }
 // Ergebnis eines Werkzeugs, wie das Modell es sieht und wie es im Gedächtnis steht.
 const TOLD = ['model/*/messages/*/content/*/content', 'tables/agent.*_chat_memory/*/message/content'] as const;
@@ -57,12 +59,14 @@ export const ALLOWED: readonly Allowed[] = [
     { at, pair: ['""', { ok: false, error: 'No context document with this name is available for this user. Use a name from the manifest.' }], reason: 'load_context mit unbekanntem Namen: n8n schweigt, der Kern sagt, woran es liegt' },
     { at: `${at}/*`, pair: [null, undefined], reason: 'Ein Wert, den die Datenbank-Funktion nicht nennt: n8n schreibt null, der Kern lässt das Feld weg' },
     { at: `${at}/target_date`, cut: /^"|T00:00:00\.000Z"$/g, reason: 'Zieldatum: n8n schreibt es als Zeitpunkt mit Anführungszeichen, der Kern als Tag' },
+    { at: `${at}/price_status/price`, near: 0.02, reason: 'Echter Börsenkurs, zwischen den Durchgängen bewegt' },
     { at: `${at}/created/*/id`, reason: 'Fortlaufende Nummer; welche Tabelle gemeint ist, sagt nur die Art daneben' },
   ]),
   ...['false', false].map((value): Allowed => ({ at: 'telegram/*/body/disable_notification', pair: [value, undefined], reason: 'Mit Ton senden: n8n schreibt es dazu, der Kern lässt die Vorgabe weg' })),
   { at: 'telegram/*/body/disable_web_page_preview', pair: [undefined, true], reason: 'Karte nach dem Tipp: n8n klappt die Vorschau eines Links auf, der Kern nicht' },
   { at: 'telegram/*/body/doc_name', pair: ['liste.png', 'card.png'], reason: 'Dateiname der Bild-Karte, bei einem Foto nicht zu sehen' },
-  { at: 'telegram/*', added: /\\n\\n[^\\]+: agent\.\w+\\n[^\\]+: other \(<Kennung/, reason: 'Alarm an den Owner, wenn der Anbieter eine Anfrage ablehnt: n8n schickt ihn auch, nur nicht bei Läufen über den Test-Eingang' },
+  { at: 'tables/finance.market_prices/*/price', near: 0.02, reason: 'wie price_status' },
+  { at: 'tables/agent.morning_notes/*', added: /"error":"other \(<Kennung[^"]*","step":"model","time":"[\d:]+","workflow":"agent\.\w+"/, reason: 'Störungs-Notiz an den Owner, wenn der Anbieter eine Anfrage ablehnt: n8n legt sie auch an, nur nicht bei Läufen über den Test-Eingang' },
   { at: 'returned/*/error', pair: ['Bad request - please check your parameters', 'other'], reason: 'Derselbe Fehler des Anbieters: n8n nennt seine Überschrift, der Kern den Code; der Nutzer liest output' },
   { at: 'returned/*/ok', pair: [undefined, false], reason: 'n8n nennt bei einem gescheiterten Lauf nur error' },
   { at: 'returned/*/error', pair: [undefined, 'core_onboarding_required'], reason: 'Das Tor in n8n liefert den Text ohne Code' },
@@ -196,7 +200,7 @@ const compiled = (rule: Allowed): Rule => ({ ...rule, place: new RegExp(`^${rule
 // eine Kennung, die nur einmal vorkommt; ganz erlaubte Orte zählen nicht mit. Sonst verschöbe eine Nachricht zu viel alle Nummern danach.
 // Gezählt wird nach dem Alphabet der Schlüssel: Beide Seiten schreiben sie in eigener Folge.
 function numbered(trace: Trace, rules: readonly Rule[]): JsonObject {
-  const whole = rules.filter((r) => !r.cut && !r.pair && !r.added);
+  const whole = rules.filter((r) => !r.cut && !r.pair && !r.added && !r.near);
   const count = new Map<string, number>();
   const order = new Map<string, number>();
   const parts = aligned(trace);
@@ -241,6 +245,7 @@ export function compareTraces(left: Trace, right: Trace, allowed: readonly Allow
   };
   const excused = (rule: Allowed, a: Json | undefined, b: Json | undefined): boolean => {
     if (rule.cut) return typeof a === 'string' && typeof b === 'string' && same(a.replace(rule.cut, ''), b.replace(rule.cut, ''));
+    if (rule.near) return typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= rule.near * Math.abs(a);
     if (rule.added) return a === undefined && (rule.added === true || rule.added.test(JSON.stringify(b)));
     return !rule.pair || isDeepStrictEqual([a, b], rule.pair);
   };

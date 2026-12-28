@@ -222,6 +222,8 @@ function Invoke-TwinPass($Item, [string]$Pass, $Red) {
     if ($Pass -eq 'k') { Set-KernPackages $Twin }
     $since = Invoke-TwinSql 'SELECT clock_timestamp();'
     Set-TestSenderPairing -Container $db -ChatId $sender
+    # Wer beim Leeren auf eine Tabelle wartete, sah sie danach leer (TRUNCATE): Der Dienst legt dann eine Stoerungs-Notiz an, die zu keinem Fall gehoert.
+    [void](Invoke-TwinSql 'DELETE FROM agent.morning_notes;')
     # Der Grundstand hat alle Einrichtungen fertig und Karten als Text.
     if ($spec.onboarding) { Set-TestHouseholdOnboarding -Container $db -Status $spec.onboarding }
     if ($spec.package_onboarding) { Set-TestPackageOnboarding -Container $db -Sections $spec.package_onboarding }

@@ -129,7 +129,12 @@ const later = (text: string, minutes: number): string => text.replace(/\d{4}-\d\
 const answers = (t: Trace, content: string): void => { edit(t, RESULT, () => content); remembered(t, { type: 'tool', content }); };
 const MEMORY = 'tables/agent.zz_chat_memory/0/message/content';
 const UNKNOWN = 'No context document with this name is available for this user. Use a name from the manifest.';
-const alarm = (t: Trace, code: string): void => { said(t, `\u26A0\uFE0F Titel\n\nAblauf: agent.demo_agent\nFehler: ${code} (${randomUUID()})\nZeit: 01.02.2026, 10:00:00`); };
+// Beide Spuren führen die Tabelle, nur t hat eine Notiz.
+const alarm = (t: Trace, other: Trace, code: string): void => {
+  other.tables['agent.morning_notes'] = [];
+  t.tables['agent.morning_notes'] = [{ id: 1, grp: 'error', details: [{ value: 'core.note.error_detail', params: { workflow: 'agent.demo_agent', step: 'model', error: `${code} (${randomUUID()})`, time: '10:00' } }] }];
+};
+const priced = (t: Trace, price: number): void => { answers(t, JSON.stringify({ ok: true, price_status: { price } })); t.tables['finance.market_prices'] = [{ symbol: 'X', price }]; };
 const refused = (t: Trace, change: JsonObject): void => { edit(t, 'returned/0', ({ ok: _, ...rest }) => ({ ...rest, ...change })); };
 // Eingebaut in die zweite Spur (r) oder in beide; want = Orte, die dann rot sind; leer = erlaubt.
 const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: string[]][] = [
@@ -213,9 +218,11 @@ const CHANGES: [title: string, change: (r: Trace, l: Trace) => void, want: strin
   ['mit Ton gesendet, als Wahrheitswert', (_r, l) => { edit(l, 'telegram/0/body', (v) => ({ ...v, disable_notification: false })); }, []],
   ['ohne Ton nur links', (_r, l) => { edit(l, 'telegram/0/body', (v) => ({ ...v, disable_notification: 'true' })); }, ['telegram/0/body/disable_notification']],
   ['anderer Dateiname', (r, l) => { for (const [t, doc_name] of [[l, 'plan.pdf'], [r, 'card.png']] as const) edit(t, 'telegram/0/body', (v) => ({ ...v, doc_name })); }, ['telegram/0/body/doc_name']],
-  ['Anbieter lehnt ab: Überschrift, Code und Alarm', (r, l) => { refused(l, { error: 'Bad request - please check your parameters' }); refused(r, { ok: false, error: 'other' }); alarm(r, 'other'); }, []],
-  ['Alarm mit anderem Code', (r) => { alarm(r, 'db_23514'); }, ['telegram/10']],
-  ['Alarm nur in n8n', (_r, l) => { alarm(l, 'other'); }, ['telegram/10']],
+  ['Anbieter lehnt ab: Überschrift, Code und Alarm', (r, l) => { refused(l, { error: 'Bad request - please check your parameters' }); refused(r, { ok: false, error: 'other' }); alarm(r, l, 'other'); }, []],
+  ['Störungs-Notiz mit anderem Code', (r, l) => { alarm(r, l, 'db_23514'); }, ['tables/agent.morning_notes/0']],
+  ['Störungs-Notiz nur in n8n', (r, l) => { alarm(l, r, 'other'); }, ['tables/agent.morning_notes/0']],
+  ['Börsenkurs bewegt', (r, l) => { priced(l, 171.26); priced(r, 171.2); }, []],
+  ['Börsenkurs weit daneben', (r, l) => { priced(l, 171.26); priced(r, 17.12); }, [`${RESULT}/price_status/price`, `${MEMORY}/price_status/price`, 'tables/finance.market_prices/0/price']],
   ['anderer Fehler des Anbieters', (r, l) => { refused(l, { error: 'Bad request - please check your parameters' }); refused(r, { ok: false, error: 'overloaded' }); }, ['returned/0/error']],
   ['gescheitert nur im Kern', (r) => { refused(r, { ok: false, error: 'other' }); }, ['returned/0/error', 'returned/0/ok']],
 

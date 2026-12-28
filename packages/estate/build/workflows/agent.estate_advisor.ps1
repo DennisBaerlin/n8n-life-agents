@@ -1,7 +1,6 @@
 ﻿#Requires -Version 7.6
 # Definition agent.estate_advisor -> Build-AgentEstateAdvisor. Dot-gesourct von build.ps1.
-# Schlanker Klon des agent.career_advisor-Templates (Clone-and-Trim, bewusst keine Factory;
-# scripts/build/CLAUDE.md) fuer die Advisor-Domaene Nachlass & Vorsorge. Das volle Register ist schreibbar —
+# Berater-Agent (bewusst keine Factory; scripts/build/CLAUDE.md) fuer die Advisor-Domaene Nachlass & Vorsorge. Das volle Register ist schreibbar —
 # Reads (postgres_select estate_ro + load_context + web_search) plus die Register-Write-Tools
 # (record_/create_/set_/delete_ + confirm_review + der ungegatete Onboarding-Marker
 # tool_set_onboarding_section). HITL owner_info (record_/create_) bzw. owner_approval (set_/delete_);
@@ -69,7 +68,7 @@ function Build-AgentEstateAdvisor {
         parameters = [ordered]@{
             promptType = 'define'
             text = '={{ $json.task }}'
-            # maxIterations 12 (wie career_advisor): Register-Fragen = load_context +
+            # maxIterations 12: Register-Fragen = load_context +
             # gezielte SELECTs + ggf. Recherche -> tool-lastiger als der Buchhalter; Cap bremst Retry-Stuerme.
             options = [ordered]@{ systemMessage = '={{ $json.system_prompt }}'; maxIterations = 12 }
         }

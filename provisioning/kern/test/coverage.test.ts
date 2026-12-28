@@ -1,12 +1,15 @@
-// Abdeckung und Bau-Regeln: Was ein Paket im Kern hat, steht in seinem Manifest, und die Regeln R1, R4, R6 und R8 halten.
+// Abdeckung und Bau-Regeln: Was ein Paket im Kern hat, steht in seinem Manifest, die Regeln R1, R4, R6 und R8 halten, kein Agent lässt das
+// Modell rechnen, und die Werkzeuge eines umgezogenen Agenten bleiben unter ihrer Decke.
 // Jede Prüfung steht hier neben einem Gegenbeispiel, an dem sie rot wird.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
+import { toolSchema } from '../src/check_input.ts';
 import { loadRegistry } from '../src/loader.ts';
-import type { Fields, Registry } from '../src/types.ts';
+import type { Fields, LoadedAgent, ReadContext, Registry, ToolSchema } from '../src/types.ts';
 import { FIXTURE_PACKAGES, REPO } from './helpers.ts';
+import { packagesIn } from './tool_bench.ts';
 
 const PACKAGES = join(REPO, 'packages');
 const KERN_SRC = join(REPO, 'provisioning', 'kern', 'src');
@@ -47,6 +50,65 @@ const writingSql = (text: string): string[] => (withoutComments(text).match(WRIT
 // ---- R4: Identität nie vom Modell ---------------------------------------------------------------------------------
 const IDENTITY = ['chat_id', 'person_id', 'telegram_user_id', 'user_id'];
 const identityFields = (fields: Fields): string[] => Object.keys(fields).filter((f) => IDENTITY.includes(f));
+
+// ---- Eingabe-Felder: nichts Berechnetes, *_id nie als Zahl --------------------------------------------------------
+// Regeln, Schreib-Verben und begründete Ausnahmen liest der Test aus dem Wächter der n8n-Abläufe, scripts/derived_input_lint.ps1; dort steht
+// auch, warum. Eine *_id setzt das Modell gern in Anführungszeichen, ein Zahlen-Feld lehnte sie ab.
+const script = (file: string): string => readFileSync(join(REPO, 'scripts', file), 'utf8');
+const LINT = script('derived_input_lint.ps1');
+const lintPattern = (name: string): RegExp => new RegExp(new RegExp(String.raw`^\$${name}\s*= '\(\?i\)(.+)'\r?$`, 'm').exec(LINT)![1]!, 'i');
+const DERIVED = [...LINT.matchAll(/@\{ re = '([^']+)'/g)].map((m) => new RegExp(m[1]!, 'i'));
+const [COMPUTE, GUARD] = [lintPattern('computeRe'), lintPattern('guardRe')];
+const WRITE_VERBS = [.../\$ApprovalVerbFloor = @\{([^}]+)\}/.exec(script('build/lib/approval_matrix.ps1'))![1]!.matchAll(/(\w+) = \d/g)].map((m) => m[1]!);
+const RAW_VALUES = JSON.parse(script('build/derived_input_allowlist.json')) as { tool: string; field: string; rule: 'N' | 'D' }[];
+
+function inputProblems({ name, input_schema }: Pick<ToolSchema, 'name' | 'input_schema'>): string[] {
+  const writes = WRITE_VERBS.includes(/^tool_([a-z]+)_/.exec(name)?.[1] ?? '');
+  return Object.entries(input_schema.properties).flatMap(([field, { type, description }]) => {
+    const raw = (rule: 'N' | 'D') => !writes || RAW_VALUES.some((a) => a.tool === name && a.field === field && a.rule === rule);
+    return [
+      ...(field.endsWith('_id') && type !== 'string' ? [`${name}.${field}: ${type}`] : []),
+      ...(!raw('N') && DERIVED.some((re) => re.test(field)) ? [`${name}.${field}: abgeleitete Größe`] : []),
+      ...(!raw('D') && description.split(/[.;:!?]|\s-\s/).some((part) => COMPUTE.test(part) && !GUARD.test(part)) ? [`${name}.${field}: lässt das Modell rechnen`] : []),
+    ];
+  });
+}
+// Werkzeuge eines Agenten, wie das Modell sie sieht: ohne die Felder, die er fest setzt.
+const schemasOf = ({ tools }: LoadedAgent): ToolSchema[] => tools.flatMap((t) => {
+  if (!('tool' in t)) return [];
+  const fixed = typeof t.binding.fixed === 'function' ? t.binding.fixed({ chatId: '' } as ReadContext) : t.binding.fixed;
+  return [toolSchema(t.binding.as ?? `tool_${t.tool.name}`, t.tool, { ...t.binding, fixed }, false)];
+});
+
+// ---- Vertrauensgrenze: Paket, Bereich und Person wählt nie das Modell ----------------------------------------------
+// Je Agent, nicht je Werkzeug: core:show_list trägt package zu Recht, solange jeder Agent es fest setzt.
+const trustFields = (agent: LoadedAgent): string[] => schemasOf(agent).flatMap(({ name, input_schema }) =>
+  Object.keys(input_schema.properties).filter((f) => /^(p_)?package$|(^|_)slug$|._person_id$/.test(f)).map((f) => `${name}.${f}`));
+
+// ---- Werkzeug-Last ------------------------------------------------------------------------------------------------
+// Was das Modell bei jedem Aufruf eines umgezogenen Agenten mitliest, gemessen und begrenzt wie in scripts/size_lint.ps1. Die Decken bleiben
+// in scripts/build/size_budget.json unter ihrem Schlüssel aus n8n: Nur dort meldet ratchet_guard eine Anhebung.
+interface Load { tools: number; description_chars: number; longest_description: number }
+const LOAD_SIZES = ['tools', 'description_chars', 'longest_description'] as const;
+interface Budget { headroom_pct: number; agents: ({ agent: string } & Load)[] }
+const BUDGET = JSON.parse(script('build/size_budget.json')) as Budget;
+const loadLimits = (names: readonly string[], { agents }: Pick<Budget, 'agents'>): Record<string, Load> => Object.fromEntries(
+  agents.map((e) => [/^agent\.(\w+) \/ /.exec(e.agent)?.[1] ?? '', e] as const).filter(([name]) => names.includes(name)));
+const loadOf = (tools: Pick<ToolSchema, 'description'>[]): Load => {
+  const chars = tools.map((t) => t.description.length);
+  return { tools: chars.length, description_chars: chars.reduce((a, b) => a + b, 0), longest_description: Math.max(0, ...chars) };
+};
+function loadProblems(loads: Record<string, Load>, limits: Record<string, Load>, headroom: number): string[] {
+  return Object.entries(loads).flatMap(([agent, load]) => {
+    const limit = limits[agent];
+    if (!limit) return [`${agent}: ohne Decke, jetzt ${JSON.stringify(load)}`];
+    return LOAD_SIZES.flatMap((k) => {
+      const highest = k === 'tools' ? load[k] : Math.floor(load[k] * (100 + headroom) / 100);
+      if (!(load[k] <= limit[k])) return [`${agent}: ${k} ${load[k]} über ${limit[k]}`];
+      return limit[k] > highest ? [`${agent}: ${k}-Decke ${limit[k]} auf höchstens ${highest} senken`] : [];
+    });
+  });
+}
 
 // ---- R6: Titel und Label aus dem Textkatalog ----------------------------------------------------------------------
 // Dazu jeder ganze Text der Form <paket>.<bereich>.<name>: So holt ein Werkzeug seine übrigen Nutzer-Texte. Nach enum: steht kein
@@ -156,9 +218,17 @@ for (const [label, root] of [['Repo', PACKAGES], ['Muster-Pakete', FIXTURE_PACKA
     // Beschreibung und Felder eines fremden Dienstes kommen aus dem Manifest des Anbieters, nicht aus der Datei.
     for (const agent of registry.agents.values()) {
       for (const b of agent.tools) if ('tool' in b) assert.deepEqual(identityFields(b.tool.def.fields as Fields).filter((f) => !Object.hasOwn(typeof b.binding.fixed === 'object' ? b.binding.fixed : {}, f)), [], `R4 ${agent.def.name}: ${b.tool.key}`);
+      assert.deepEqual(schemasOf(agent).flatMap(inputProblems), [], agent.def.name);
+      assert.deepEqual(trustFields(agent), [], `${agent.def.name}: vom Modell gefüllt`);
     }
   });
 }
+
+test('Repo: Jeder Agent eines umgezogenen Pakets bleibt unter seiner Werkzeug-Decke', async () => {
+  const { agents } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
+  const moved = [...agents.values()].filter((a) => packagesIn('kern').includes(a.package));
+  assert.deepEqual(loadProblems(Object.fromEntries(moved.map((a) => [a.def.name, loadOf(schemasOf(a))])), loadLimits(moved.map((a) => a.def.name), BUDGET), BUDGET.headroom_pct), []);
+});
 
 test('R1 im Kern selbst', () => {
   for (const s of sources(KERN_SRC)) assert.deepEqual(writingSql(s.text), [], relative(KERN_SRC, s.path));
@@ -177,6 +247,42 @@ test('Gegenprobe R1', () => {
 
 test('Gegenprobe R4', () => {
   assert.deepEqual(identityFields({ title: { type: 'string', description: 'x' }, person_id: { type: 'string', description: 'x' } }), ['person_id']);
+});
+
+test('Gegenprobe Vertrauensgrenze: rot ohne festes Feld, still mit festem', () => {
+  const fields = Object.fromEntries(['package', 'p_package', 'slug', 'context_slug', 'beneficiary_person_id', 'person_name', 'packages'].map((f) => [f, { type: 'string', description: 'x' }]));
+  const agent = (fixed?: object) => ({ tools: [{ tool: { name: 'show_list', def: { description: 'x', fields } }, binding: { use: 'core:show_list', ...(fixed ? { fixed } : {}) } }] }) as unknown as LoadedAgent;
+  const found = ['package', 'p_package', 'slug', 'context_slug', 'beneficiary_person_id'].map((f) => `tool_show_list.${f}`);
+  assert.deepEqual(trustFields(agent()), found);
+  assert.deepEqual(trustFields(agent({ package: 'demo' })), found.slice(1));
+  assert.deepEqual(trustFields(agent(() => ({ package: 'demo', p_package: '', slug: '', context_slug: '', beneficiary_person_id: '' }))), []);
+});
+
+test('Gegenprobe Eingabe-Felder: je Regel des Wächters ein Name, Rechen-Auftrag, Zahl als *_id', () => {
+  const check = (name: string, field: string, type = 'string', description = 'As stated by the user') =>
+    inputProblems({ name, input_schema: { type: 'object', properties: { [field]: { type, description } }, required: [], additionalProperties: false } }).length;
+  const derived = ['peak_value', 'alarm_value', 'balance', 'monthly_equivalent', 'remaining_debt', 'salary_eur', 'years_since_start'];
+  assert.deepEqual(derived.map((field) => DERIVED.findIndex((re) => re.test(field))), DERIVED.map((_, i) => i), 'zu jeder Regel ein Beispiel');
+  for (const field of derived) assert.deepEqual([check('tool_record_job_match', field), check('tool_search_documents', field)], [1, 0], field);
+  for (const [description, found] of [
+    ['Calculate the yearly salary', 1], ['The sum of both offers', 1], ['Calculate it from both offers; never negative', 1], ['Raw value, never compute a year yourself', 0],
+  ] as const) assert.equal(check('tool_set_profile_facts', 'facts', 'string', description), found, description);
+  assert.deepEqual([check('tool_get_document', 'document_id', 'integer'), check('tool_get_document', 'document_id', 'number'), check('tool_get_document', 'document_id')], [1, 1, 0]);
+  const [known] = RAW_VALUES;
+  assert.equal(check(known!.tool, known!.field, 'string', 'Calculate it'), 0, 'begründete Ausnahme');
+});
+
+test('Gegenprobe Werkzeug-Decke: mehr Werkzeuge, längere Texte, Agent ohne Decke, Decke mit Luft oder ohne Angabe', () => {
+  const tools = ['kurz', 'etwas länger'].map((description) => ({ description }));
+  const limit = { tools: 2, description_chars: 16, longest_description: 12 };
+  const problems = (now: typeof tools, change: Partial<Load> = {}) => loadProblems({ a: loadOf(now) }, { a: { ...limit, ...change } }, 10);
+  assert.deepEqual(loadOf(tools), limit);
+  assert.deepEqual([problems(tools), problems(tools, { description_chars: 17 })], [[], []]);
+  assert.deepEqual(problems([...tools, { description: 'noch länger als vorher' }]), ['a: tools 3 über 2', 'a: description_chars 38 über 16', 'a: longest_description 22 über 12']);
+  assert.deepEqual(problems(tools, { tools: 3, description_chars: 18 }), ['a: tools-Decke 3 auf höchstens 2 senken', 'a: description_chars-Decke 18 auf höchstens 17 senken']);
+  assert.deepEqual(problems(tools, { tools: undefined }), ['a: tools 2 über undefined']);
+  assert.deepEqual(loadProblems({ b: limit }, loadLimits(['b'], { agents: [{ agent: 'agent.a / A', ...limit }] }), 10), [`b: ohne Decke, jetzt ${JSON.stringify(limit)}`]);
+  assert.deepEqual(Object.keys(loadLimits(['a'], { agents: [{ agent: 'agent.a / A', ...limit }, { agent: 'agent.ab / A', ...limit }] })), ['a']);
 });
 
 test('Gegenprobe R6', () => {

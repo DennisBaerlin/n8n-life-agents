@@ -3,17 +3,21 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { CASE_OWNER, caseHousehold, formatReport, kernDeps, runCases } from './case_runner.ts';
-import { asCases, e2eDeps, loadE2eCases, loadE2eScenarios } from './e2e_runner.ts';
+import { asCases, e2eDeps, loadE2eCases, loadE2eScenarios, specProblem } from './e2e_runner.ts';
 import type { E2eCase } from './e2e_runner.ts';
 import { REPO, freshDb, kern, mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import type { JsonObject } from '../src/types.ts';
+import { keyWatch, unreadKeys } from './tool_bench.ts';
 
 const PACKAGES = join(REPO, 'packages');
 const cases = loadE2eCases();
-const scenarios = loadE2eScenarios();
+// Dieselbe Stelle wie ce01, einmal mit falscher Firma, einmal ohne Ort.
+const note = (match: string, args: JsonObject) => ({ match, calls: [{ tool: 'tool_record_job_match', args: { title: '__E2E__ Lagerleitung', ...args } }], final: 'Erledigt.' });
+const scenarios = [...loadE2eScenarios(), note('Probe mit falscher Firma', { employer: 'Muster Logistik GmbH', location: 'Leipzig' }), note('Probe ohne Ort', { employer: 'Beispiel Spedition GmbH' })];
 
 let stop: (() => Promise<void>)[] = [];
+let watched: ReturnType<typeof keyWatch>;
 let play: (specs: typeof cases, answer?: 'd' | 'a') => ReturnType<typeof runCases>;
 before(async () => {
   const m = await mocks(scenarios as unknown as JsonObject[]);
@@ -27,9 +31,13 @@ before(async () => {
   await admin.many("INSERT INTO core.protected_contexts (context_name, package) VALUES ('career_profile', 'career'), ('career_preferences', 'career') ON CONFLICT DO NOTHING");
   const model = await startRecorder(m.modelUrl);
   stop.push(() => model.stop());
-  const k = await kern({ db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, mocks: { ...m, modelUrl: model.url } });
+  const painter = await startRecorder();
+  stop.push(() => painter.stop());
+  watched = keyWatch(db);
+  stop.unshift(() => watched.db.close());
+  const k = await kern({ db: watched.db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, cardUrl: painter.url, mocks: { ...m, modelUrl: model.url } });
   stop.unshift(() => k.stop({ waitMs: 0 }));
-  const deps = (answer: 'd' | 'a' | 'e') => kernDeps({ kern: k, db, admin, mocks: m, scenarios, answer, keepChat: true });
+  const deps = (answer: 'd' | 'a' | 'e') => kernDeps({ kern: k, db, admin, mocks: m, scenarios, answer, keepChat: true, asked: () => model.calls });
   play = (specs, answer = 'a') => runCases(asCases(specs, scenarios), e2eDeps(deps(answer), deps('e'), admin));
 });
 after(async () => { for (const end of stop) await end(); stop = []; });
@@ -39,6 +47,25 @@ test('Jeder Schreib-Fall der geladenen Agenten schreibt nach dem Ja und hinterl�
   t.diagnostic(formatReport(report));
   assert.ok(report.ok, formatReport(report));
   assert.deepEqual([report.passed.length, report.skipped], [cases.length, { no_task: [], agent_not_loaded: [], no_scenario: [] }]);
+  assert.ok(watched.given.size > 0, 'kein Schreibvorgang gesehen');
+  assert.deepEqual(await watched.unread(), []);
+});
+
+test('Gegenprobe Angaben: ein Schlüssel, den die Funktion nie liest, wird genannt', () => {
+  const bodies = new Map([['a.fn_x', "SELECT p->>'title', a.fn_y(p); -- p->>'employr'"], ['a.fn_y', "IF p ? 'chat_id' THEN RETURN a.fn_x(p); END IF;"]]);
+  const given = (...keys: string[]) => new Map([['a.fn_x', new Set(keys)]]);
+  assert.deepEqual(unreadKeys(given('title', 'chat_id'), bodies), []);
+  assert.deepEqual(unreadKeys(given('title', 'employr'), bodies), ['a.fn_x liest employr nie'], 'auch nicht, wenn nur ein Kommentar ihn nennt');
+});
+
+// Lena sucht schon selbst: Dann fehlt nach dem Speichern das Angebot dazu.
+const SCAN_ON = "INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('score_jobs', 'career', 'person', false);INSERT INTO agent.reminder_prefs (person_id, cron_key, enabled) VALUES ('lena', 'score_jobs', true);";
+const SCAN_REST = "DELETE FROM agent.reminder_prefs WHERE person_id = 'lena' AND cron_key = 'score_jobs';DELETE FROM core.cron_labels WHERE cron_key = 'score_jobs';";
+
+test('Ein Schreib-Fall eines Pakets im Dienst nennt seine Nachrichten', () => {
+  const spec = { task: 'x', verify_sql: 'SELECT 1', expect: 1 };
+  assert.deepEqual([specProblem(spec, undefined), specProblem({ ...spec, sent: [] }, 'kern'), specProblem({ task: 'x' }, undefined)], [null, null, 'braucht task, verify_sql und expect']);
+  assert.match(specProblem(spec, 'kern')!, /^braucht sent/);
 });
 
 test('Rot aus dem richtigen Grund', async () => {
@@ -49,6 +76,12 @@ test('Rot aus dem richtigen Grund', async () => {
     ['Ablehnung bleibt aus', variant('ce01', { is_negative: true }), /Ablehnung erwartet, keine erhalten/],
     ['unerwartete Ablehnung bei passender Zahl', variant('ee04', { is_negative: false }), /^tool_delete_provider_contract lehnte ab/],
     ['Rest nach dem Aufräumen', variant('se03', { teardown_sql: '' }), /Aufräumen: nicht wie vorher: agent\.pairing_state$/],
+    ['falsche Karten-Zeile', variant('ce01', { task: 'Probe mit falscher Firma' }), /Nachrichten: .*gesendet .*Muster Logistik GmbH/],
+    ['fehlende Angabe', variant('ce01', { task: 'Probe ohne Ort' }), /Nachrichten: erwartet .*Leipzig.*, gesendet (?!.*Leipzig)/],
+    ['eine Nachricht zu viel', variant('ce01', { sent: cases.find((x) => x.spec.id === 'ce01')!.spec.sent!.slice(0, 1) }), /^Nachrichten: .*Vorgemerkt\. Möchtest du/],
+    ['eine Nachricht zu wenig', variant('ce09', { setup_sql: SCAN_ON, teardown_sql: SCAN_REST }), /^Nachrichten: .*Vorgemerkt\. .*, gesendet (?!.*Vorgemerkt)/],
+    ['Ja statt Ablauf', variant('ce08', { outcome: 'approved' }), /tool_record_job_match sollte ablehnen.*verify_sql: erwartet 0, gefunden 1/],
+    ['Ablauf statt Nein', variant('ce11', { outcome: 'expired' }), /^tool_publish_plan: Ergebnis ohne „tapped the cancel button“/],
     ['kein Szenario', variant('ce01', { task: 'Dazu gibt es kein Szenario.' }), /^ohne Szenario$/],
   ];
   for (const [what, c, wanted, answer] of table) {

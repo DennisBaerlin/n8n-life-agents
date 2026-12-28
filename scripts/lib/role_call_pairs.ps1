@@ -2,7 +2,10 @@
 # role_call_pairs.ps1 -- Bausteine der Rollen-Luecken-Pruefung (Zweig D von scripts/role_test_lint.ps1, Test:
 # scripts/dev/role_gap_lint_test.ps1). Per Dot-Sourcing laden.
 #   Get-RoleCallPairs   (Rolle, schema.fn)-Paare: Postgres-Knoten gebauter Workflows unter __CRED_POSTGRES_<ROLLE>_(RO|RW)__
-#                       (WRITE = Owner-Rolle, ausgenommen), jedes schema.fn_x( der Query ohne SQL-Kommentare.
+#                       (WRITE = Owner-Rolle, ausgenommen), jedes schema.fn_x( der Query ohne SQL-Kommentare; dazu Get-KernRoleCalls.
+#   Get-KernRoleCalls   @{Role; Fn; Where} eines Pakets im Dienst kern: SQL-Texte und fn-Namen hinter db.as('<rolle>') und jedes
+#                       { fn: '...', role: '...' }; Rolle host = Owner-Rolle, ausgenommen. Fn = $null: Aufruf nicht lesbar -> Fehler in
+#                       role_test_lint, damit kein Paar still fehlt.
 #   Get-RoleTestedFns   schema.fn_x in einem SET-ROLE-Segment irgendeines tests/db/**/*.sql (Segment endet an RESET ROLE,
 #                       dem naechsten SET ROLE, ROLLBACK, COMMIT oder Dateiende; ein SET LOCAL gilt bis dahin). Segmente mit
 #                       insufficient_privilege sind Negativ-Tests (Aufruf muss scheitern) und zaehlen nicht; ein
@@ -13,15 +16,59 @@
 # Grenze: nur Aufrufe in parameters.query der Postgres-Knoten; Aufrufe in Code-Knoten oder im Koerper anderer fns fehlen.
 # Getestet zaehlt je fn-Name, nicht je Rolle (die Ausfuehrungsrechte je Paar prueft test_role_catalog_exec.sql).
 
+. (Join-Path $PSScriptRoot 'config_reads.ps1')
+
 function Remove-SqlComments([string]$Sql) {
     $s = [regex]::Replace($Sql, '(?s)/\*.*?\*/', ' ')
     return [regex]::Replace($s, '--[^\r\n]*', '')
 }
 
+$roleCallRx = [regex]'\b([a-z][a-z0-9_]*)\.(fn_[a-z0-9_]+)\s*\('
+function Get-KernRoleCalls([string]$PkgDir) {
+    foreach ($src in (Get-KernSources $PkgDir)) {
+        $code = $src.Text; $mask = Get-TsMask $code; $lits = @(Get-TsLiterals $code)
+        # fns in den Texten von $From bis $To; ein Name darin steht fuer die Texte seiner Konstante in derselben Datei.
+        $fnsIn = { param([int]$From, [int]$To, [bool]$Follow)
+            foreach ($l in $lits) {
+                if ($l.Start -lt $From -or $l.End -gt $To) { continue }
+                if ($l.Text -cmatch '^[a-z][a-z0-9_]*\.fn_[a-z0-9_]+$') { $l.Text }
+                foreach ($m in $roleCallRx.Matches((Remove-SqlComments $l.Text))) { "$($m.Groups[1].Value).$($m.Groups[2].Value)" }
+            }
+            if (-not $Follow) { return }
+            foreach ($w in ([regex]::Matches($code.Substring($From, $To - $From), '[A-Za-z_]\w*').Value | Select-Object -Unique)) {
+                foreach ($d in [regex]::Matches($mask, "\bconst\s+$w\b[^=;]*=(?!>)")) { & $fnsIn ($d.Index + $d.Length) $mask.IndexOf(';', $d.Index) $false }
+            }
+        }
+        foreach ($m in [regex]::Matches($code, "\bfn:\s*([^,{}]+),\s*role:\s*'([a-z_]+_(?:ro|rw))'")) {
+            $fns = @([regex]::Matches($m.Groups[1].Value, "'([a-z0-9_]+\.fn_[a-z0-9_]+)'") | ForEach-Object { $_.Groups[1].Value })
+            if (-not $fns.Count) { @{ Role = $m.Groups[2].Value; Fn = $null; Where = $src.Rel } }
+            foreach ($f in $fns) { @{ Role = $m.Groups[2].Value; Fn = $f; Where = $src.Rel } }
+        }
+        foreach ($m in [regex]::Matches($mask, '\.(?:as|tx)\(')) {
+            $end = Find-Close $mask ($m.Index + $m.Length - 1)
+            $role = [regex]::Match($code.Substring($m.Index + $m.Length, $end - $m.Index - $m.Length).Trim(), "^'([a-z_]+)'$").Groups[1].Value
+            if ($role -ceq 'host') { continue }
+            # .many|one|fn<...>( direkt dahinter oder an dem Namen, der die Rolle haelt: const db = ...as(..) bzw. (ctx) => ...as(..)
+            $call = '\s*\.(?:many|one|fn)\b(?:<[^()]*>)?\('
+            $at = @([regex]::new("\G$call").Match($mask, $end + 1) | Where-Object Success)
+            $name = [regex]::Match($mask.Substring(0, $m.Index), '\bconst\s+(\w+)\s*=\s*(?:\([^()]*\)\s*=>\s*)?[\w.]*$').Groups[1].Value
+            if (-not $at.Count -and $name) { $at = @([regex]::Matches($mask, "\b$name(?:\([^()]*\))?$call")) }
+            $open = -not $role -or -not $at.Count
+            $fns = @(foreach ($c in $at) {
+                    $arg = (Get-ArgSpans $mask ($c.Index + $c.Length - 1))[0]; & $fnsIn $arg.start $arg.end $true
+                    # Weder Text noch Konstante dieser Datei: das SQL kommt von woanders.
+                    $text = Get-Span $mask $arg
+                    if ($text -notmatch '["''`]' -and $mask -notmatch "\bconst\s+$([regex]::Match($text, '^\w+').Value)\b[^=;]*=(?!>)") { $open = $true }
+                })
+            if ($open) { @{ Role = $role; Fn = $null; Where = $src.Rel } }
+            foreach ($f in $fns) { @{ Role = $role; Fn = $f; Where = $src.Rel } }
+        }
+    }
+}
+
 function Get-RoleCallPairs {
     param([Parameter(Mandatory)][string]$Root)
     $u8 = New-Object System.Text.UTF8Encoding($false)
-    $callRx = [regex]'\b([a-z][a-z0-9_]*)\.(fn_[a-z0-9_]+)\s*\('
     $seen = @{}
     $files = @(Get-ChildItem (Join-Path $Root 'packages') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
         $d = Join-Path $_.FullName 'workflows'
@@ -34,11 +81,14 @@ function Get-RoleCallPairs {
             if ([string]$n.credentials.postgres.id -notmatch '^__CRED_POSTGRES_([A-Z0-9_]+)_(RO|RW)__$') { continue }
             $role = ($Matches[1] + '_' + $Matches[2]).ToLower()
             $q = Remove-SqlComments ([string]$n.parameters.query)
-            foreach ($m in $callRx.Matches($q)) {
+            foreach ($m in $roleCallRx.Matches($q)) {
                 $fn = "$($m.Groups[1].Value).$($m.Groups[2].Value)"
                 $seen["$role|$fn"] = [pscustomobject]@{ Role = $role; Fn = $fn }
             }
         }
+    }
+    foreach ($d in (Get-ChildItem (Join-Path $Root 'packages') -Directory -ErrorAction SilentlyContinue)) {
+        foreach ($c in (Get-KernRoleCalls $d.FullName)) { if ($c.Fn) { $seen["$($c.Role)|$($c.Fn)"] = [pscustomobject]@{ Role = $c.Role; Fn = $c.Fn } } }
     }
     return @($seen.Values | Sort-Object Role, Fn)
 }
@@ -79,11 +129,11 @@ function Compare-RoleGap {
             continue
         }
         if (-not $isTested) {
-            $errors.Add("$fn wird von einem Workflow unter $(($roles[$fn] | Sort-Object -Unique) -join '/') aufgerufen, hat aber keinen SET-ROLE-Perspektiv-Test (tests/db) -> Rollen-Test schreiben (Muster: tests/db/cross/test_role_permissions.sql)")
+            $errors.Add("$fn wird von einem Workflow oder im Dienst kern unter $(($roles[$fn] | Sort-Object -Unique) -join '/') aufgerufen, hat aber keinen SET-ROLE-Perspektiv-Test (tests/db) -> Rollen-Test schreiben (Muster: tests/db/cross/test_role_permissions.sql)")
         }
     }
     foreach ($k in $Allow.Keys) {
-        if ($called -notcontains $k) { $errors.Add("role_test_gap_allowlist: '$k' wird von keinem Workflow unter enger Rolle mehr aufgerufen -> Eintrag entfernen; die Liste darf nur schrumpfen") }
+        if ($called -notcontains $k) { $errors.Add("role_test_gap_allowlist: '$k' wird nirgends unter enger Rolle mehr aufgerufen -> Eintrag entfernen; die Liste darf nur schrumpfen") }
     }
     return [pscustomobject]@{ Errors = @($errors) }
 }

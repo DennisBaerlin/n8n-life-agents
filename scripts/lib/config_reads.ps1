@@ -4,13 +4,15 @@
 # scripts/gen_config_catalog.ps1 (Spalte Leser in docs/config_catalog.md).
 # Scan: packages/*/db/**/*.sql ohne migrations/V*.sql (angewandte Migrationen sind eingefroren), die SQL-/Ausdrucks-Texte der gebauten
 # Workflows packages/*/workflows/*.json (Stickies nicht), provisioning/**/*.sh|*.tpl (nur Literal-Aufrufe in SQL-Strings) und
-# Prompt-Token {cfg:<pkg>.<kategorie>.<key>} in packages/*/contexts/*.md (das Rendern beim Abruf ist ein Lesen).
+# Prompt-Token {cfg:<pkg>.<kategorie>.<key>} in packages/*/contexts/*.md (das Rendern beim Abruf ist ein Lesen). Ein Paket im Dienst kern
+# (Manifest "runtime": "kern") hat statt der Workflows seine Quellen packages/<pkg>/kern/**/*.ts: SQL-Texte und die Angaben scheduleKey,
+# enableKey, configKey, modelId(<db>, '<pkg>', '<key>').
 # Lese-Formen: core.fn_config_get / core.fn_config_require (paket, kategorie, key), SELECT value FROM core.config, Helfer mit
 # Config-Lesen ($ConfigReadHelpers) und in Ausdruecken .json.<kategorie>.<key> (Rueckfall: || bzw. ?? <wert>).
 # Rueckfall-Formen: COALESCE(..., <wert>) (auch um einen Vergleich = '<x>'), Zuweisung an eine Variable mit spaeterem
 # COALESCE(var, <wert>), var := <wert> oder CASE WHEN var ... ELSE <wert> END, zusammengesetzter Key mit CASE-Rueckfall,
 # Schluessel-Schleife ueber eine jsonb-Standardkarte.
-# Fund: @{pkg ($null = unbekannt); cat; key ($null = dynamisch); fallback ($null = keiner); label; kind (sql|js|shell|token);
+# Fund: @{pkg ($null = unbekannt); cat; key ($null = dynamisch); fallback ($null = keiner); label; kind (sql|js|shell|token|ts);
 #   required (fn_config_require bzw. Helfer ohne Standard-Argument); where (Datei oder "<workflow> / <knoten>")}.
 
 # Helfer, die selbst Config lesen: Name -> Paket ($null = jedes) + Kategorie; fallbackArg = Index eines Standard-Arguments ($null = keins).
@@ -303,8 +305,61 @@ function Get-ConfigManifest([string]$Root) {
     return $manifest
 }
 
+# --- Pakete im Dienst kern ---------------------------------------------------------------------------------------------
+# Ein Stueck TypeScript, in dem // /* und Anfuehrungszeichen nichts bedeuten: Text, Vorlage (auch mit einer Vorlage in ${...}) oder Muster /.../.
+$kernTsStr = '''(?:\\.|[^''\\\n])*''|"(?:\\.|[^"\\\n])*"'
+$kernTsIn = $kernTsStr + '|`(?:\\[\s\S]|[^`\\])*`|[^{}`''"]'
+$kernTsTpl = '`(?>(?:\\[\s\S]|\$\{(?:' + $kernTsIn + '|\{(?:' + $kernTsIn + ')*\})*\}|[^`\\])*)`'
+$kernTsRegex = '(?<=(?:[(=,:;!&|?\[{>]|\breturn)\s*)/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/'
+$kernTsRx = [regex]::new("(?<lit>$kernTsStr|$kernTsTpl)|(?<rx>$kernTsRegex)|//[^\n]*|/\*[\s\S]*?\*/")
+# TypeScript ohne Kommentare, Texte bleiben ('https://...'). Die Zeilenzahl bleibt.
+function Remove-TsComment([string]$s) {
+    return $kernTsRx.Replace($s, { param($m) if ($m.Groups['lit'].Success -or $m.Groups['rx'].Success) { $m.Value } else { "`n" * ($m.Value.Split("`n").Length - 1) } })
+}
+# Texte und Vorlagen aus Get-KernSources.Text: @{Start; End (exklusiv); Text (ohne Anfuehrungszeichen, \n und \' aufgeloest)}.
+function Get-TsLiterals([string]$Code) {
+    foreach ($m in $kernTsRx.Matches($Code)) {
+        if (-not $m.Groups['lit'].Success) { continue }
+        $t = $m.Value.Substring(1, $m.Length - 2)
+        if ($t.Contains('\')) { $t = [regex]::Replace($t, '\\([\s\S])', { param($x) if ($x.Groups[1].Value -ceq 'n') { "`n" } else { $x.Groups[1].Value } }) }
+        @{ Start = $m.Index; End = $m.Index + $m.Length; Text = $t }
+    }
+}
+# Gleiche Laenge, Inhalt der Texte und Muster als '_' -> Klammern lassen sich sicher zaehlen (Find-Close, Get-ArgSpans).
+function Get-TsMask([string]$Code) {
+    return $kernTsRx.Replace($Code, { param($m) $m.Value.Substring(0, 1) + ('_' * [Math]::Max(0, $m.Length - 2)) + $m.Value.Substring($m.Length - 1) })
+}
+# Lese-Stellen einer Quelle des Dienstes; $Pkg = Paket der Datei. Ein Modell-Key, der kein Text ist, hat key = $null.
+function Get-TsReads([string]$Code, [string]$Pkg) {
+    foreach ($l in (Get-TsLiterals $Code)) { if ($l.Text -match 'fn_config_|fn_reminder_allowed|core\.config\b') { Get-SqlReads $l.Text } }
+    $cats = @{ scheduleKey = 'schedule'; enableKey = 'cron_enable'; configKey = 'model' }
+    $found = @(foreach ($m in [regex]::Matches($Code, "\b(scheduleKey|enableKey|configKey):\s*'([a-z0-9_]+)'")) { @{ pkg = $Pkg; cat = $cats[$m.Groups[1].Value]; key = $m.Groups[2].Value } })
+    $mask = Get-TsMask $Code
+    foreach ($m in [regex]::Matches($mask, '(?<!\bfunction\s+)\bmodelId\(')) {
+        $spans = Get-ArgSpans $mask ($m.Index + $m.Length - 1)
+        $lit = @($spans | Select-Object -Skip 1 | ForEach-Object { [regex]::Match((Get-Span $Code $_), "^'([a-z0-9_]+)'$").Groups[1].Value })
+        $found += @{ pkg = $(if ($lit[0]) { $lit[0] } else { $null }); cat = 'model'; key = $(if ($lit[1]) { $lit[1] } else { $null }) }
+    }
+    foreach ($f in $found) { @{ pkg = $f.pkg; cat = $f.cat; key = $f.key; fallback = $null; label = "$($f.cat).$(if ($f.key) { $f.key } else { '?' })"; kind = 'ts'; required = $true } }
+}
+# Die Quellen eines umgezogenen Pakets (Manifest "runtime": "kern"): packages/<pkg>/kern/<Part>/**/*.ts, Part leer = alles.
+# -> @{Rel (ab Repo, '/'); Name (Datei ohne .ts); Text (ohne Kommentare)}. Leer, solange das Paket in n8n laeuft: Dann sind die Dateien
+# Zwillinge und zaehlten doppelt. Jede Regel, die gebaute n8n-Ablaeufe liest, nimmt fuer ein umgezogenes Paket diese Quellen.
+function Get-KernSources([string]$PkgDir, [string]$Part = '') {
+    $mf = Join-Path $PkgDir 'manifest.json'
+    if (-not (Test-Path -LiteralPath $mf)) { return }
+    if (([System.IO.File]::ReadAllText($mf) | ConvertFrom-Json).runtime -cne 'kern') { return }
+    $base = (Get-Item -LiteralPath $PkgDir).FullName.TrimEnd('\', '/')
+    $dir = Join-Path $base 'kern' $Part
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    foreach ($f in (Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.ts' | Sort-Object FullName)) {
+        @{ Rel = "packages/$(Split-Path $base -Leaf)$($f.FullName.Substring($base.Length).Replace('\', '/'))"; Name = $f.BaseName
+           Text = Remove-TsComment ([System.IO.File]::ReadAllText($f.FullName)) }
+    }
+}
+
 # --- Gesamt-Scan -------------------------------------------------------------------------------------------------------
-# -> @{reads (Liste); sqlCount; wfCount}
+# -> @{reads (Liste); sqlCount; wfCount; kernCount}
 function Get-ConfigReads([string]$Root, $Manifest) {
     $u8 = New-Object System.Text.UTF8Encoding($false)
     $rootLen = $Root.Length + 1
@@ -318,7 +373,7 @@ function Get-ConfigReads([string]$Root, $Manifest) {
         if ($text -notmatch 'fn_config_|fn_reminder_allowed|core\.config') { continue }
         foreach ($r in (Get-SqlReads $text)) { $r.where = $rel; $reads.Add($r) }
     }
-    $wfCount = 0
+    $wfCount = 0; $kernCount = 0
     foreach ($pkgDir in (Get-ChildItem -LiteralPath (Join-Path $Root 'packages') -Directory)) {
         $wfDir = Join-Path $pkgDir.FullName 'workflows'
         if (Test-Path $wfDir) {
@@ -339,6 +394,10 @@ function Get-ConfigReads([string]$Root, $Manifest) {
                 }
             }
         }
+        foreach ($src in (Get-KernSources $pkgDir.FullName)) {
+            $kernCount++
+            foreach ($r in (Get-TsReads $src.Text $pkgDir.Name)) { $r.where = $src.Rel; $reads.Add($r) }
+        }
         $ctxDir = Join-Path $pkgDir.FullName 'contexts'
         if (Test-Path $ctxDir) {
             foreach ($file in (Get-ChildItem $ctxDir -Filter '*.md' -File)) {
@@ -352,7 +411,7 @@ function Get-ConfigReads([string]$Root, $Manifest) {
             foreach ($r in (Get-ShellReads ([System.IO.File]::ReadAllText($f.FullName, $u8)))) { $r.where = $f.FullName.Substring($rootLen).Replace('\', '/'); $reads.Add($r) }
         }
     }
-    return @{ reads = $reads; sqlCount = $sqlCount; wfCount = $wfCount }
+    return @{ reads = $reads; sqlCount = $sqlCount; wfCount = $wfCount; kernCount = $kernCount }
 }
 
 # Schalter der Morgen-Nachricht: core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren (ein Lesen
@@ -398,5 +457,32 @@ function Test-ConfigReadScanner {
     }
     $js = @(Get-JsReads "={{ `$(`'L`').item.json.a.k || 5 }} {{ `$json.x.json.a.k }} {{ `$json.x.json.a.kx }}" @{ 'a.k' = 1 } | ForEach-Object { "$($_.label)=$(if ($null -ne $_.fallback) { $_.fallback } else { '-' })" }) -join ';'
     if ($js -ne 'a.k=5;a.k=-') { $errs.Add("Selbst-Assert JS: erwartet 'a.k=5;a.k=-', gefunden '$js' -- Erkennung defekt") }
+    # Get-KernSources: gelesen wird nur, was das Manifest dem Dienst gibt.
+    $ts = @(
+        "// core.fn_config_get('x','a','k1') 'offen"
+        "const u = 'https://a.b/*c*/'; /* scheduleKey: 'weg'"
+        "*/ const web = /^https?:\/\//.test(u) && /['``]/.test(u); // enableKey: 'weg'"
+        'const p = `in ${o ? `http://${u}` : ''''} // bleibt`;'
+        "export default defineCron({ scheduleKey: 'plan', enableKey: null, model: { configKey: 'big' },"
+        "  sql: ``SELECT core.fn_config_require('x','a','k2') -- it's`n, core.fn_config_get('x','a','k3')``,"
+        "  one: 'SELECT COALESCE(core.fn_config_get(\'x\',\'a\',\'k4\'), \'7\')',"
+        "  m: [modelId(ctx.db.as('host'), 'x', 'small'), modelId(db, 'x', key)] });"
+        "async function modelId(db: Queryable, pkg: string, k: string) {}") -join "`n"
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('crs_' + [guid]::NewGuid().ToString('N'))
+    try {
+        foreach ($p in 'moved', 'stays') {
+            New-Item -ItemType Directory -Force (Join-Path $dir $p 'kern' 'crons') | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $dir $p 'manifest.json'), $(if ($p -eq 'moved') { '{"runtime":"kern"}' } else { '{}' }))
+            [System.IO.File]::WriteAllText((Join-Path $dir $p 'kern' 'crons' 'c.ts'), $ts)
+        }
+        $src = @(Get-KernSources (Join-Path $dir 'moved') 'crons')
+        $got = "$(@(Get-KernSources (Join-Path $dir 'stays')).Count) $(@(Get-KernSources (Join-Path $dir 'moved') 'tools').Count) $($src.Rel) $($src.Name)"
+        if ($got -cne '0 0 packages/moved/kern/crons/c.ts c') { $errs.Add("Selbst-Assert Get-KernSources: gefunden '$got' -- Erkennung defekt") }
+        $code = [string]$src.Text
+    } finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
+    if ($code.Split("`n").Count -ne $ts.Split("`n").Count -or $code -match 'weg|k1|offen' -or -not $code.Contains('https://a.b/*c*/') -or -not $code.Contains('// bleibt`;')) { $errs.Add("Selbst-Assert Remove-TsComment: gefunden '$code' -- Erkennung defekt") }
+    $got = (@(Get-TsReads $code 'x' | ForEach-Object { "$($_.pkg)/$($_.label)=$(if ($null -ne $_.fallback) { $_.fallback } else { '-' })$(if ($_.required) { '!' })" }) | Sort-Object) -join ';'
+    $want = 'x/a.k2=-!;x/a.k3=-;x/a.k4=7;x/model.?=-!;x/model.big=-!;x/model.small=-!;x/schedule.plan=-!'
+    if ($got -cne $want) { $errs.Add("Selbst-Assert TS: erwartet '$want', gefunden '$got' -- Erkennung defekt") }
     return , $errs.ToArray()
 }

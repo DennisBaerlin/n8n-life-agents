@@ -42,13 +42,12 @@ _kern_chat() {
 }
 _kern_env_old() { read_env_value "$LA_KERN_DIR/kern.env" "$1" || true; }
 
-# kern_required — 0 = ein Ausfall zählt: KERN_CRONS ist nicht leer oder ein installiertes Paket läuft im Dienst. Ist die Datenbank nicht
-#   lesbar, zählt jedes Paket des Baums.
+# kern_required — 0 = ein Ausfall zählt: Ein eingeschaltetes Paket läuft im Dienst. KERN_CRONS sagt dazu nichts, es ist auf jedem Gerät gleich.
+#   Ist die Datenbank nicht lesbar, zählt jedes Paket des Baums.
 kern_required() {
-  local crons pkgs
+  local pkgs
   lifeagents_db_name >/dev/null
-  if crons="$(rt_service_env kern KERN_CRONS)" && [ -n "$crons" ]; then return 0; fi
-  pkgs="$(_kern_installed 2>/dev/null)" || pkgs="$(cd "$KERN_TREE/packages" && printf '%s\n' */ | tr -d /)"
+  pkgs="$(_kern_sql "SELECT package FROM core.package_registry WHERE status = 'active'" 2>/dev/null)" || pkgs="$(cd "$KERN_TREE/packages" && printf '%s\n' */ | tr -d /)"
   # shellcheck disable=SC2086  # Paketnamen, ein Wort je Zeile
   [ -n "$(_kern_moved $pkgs)" ]
 }
@@ -160,46 +159,57 @@ _kern_tell() {
   done <<<"$(jq -c '.messages[]' <<<"$1")"
 }
 
-# _kern_takeover — was seit der vorigen kern.env dazukam, übernimmt der Dienst von n8n: Pakete ($moved) und Zeitpläne (KERN_READY).
-#   Dafür steht n8n einmal still: Ein gelöschter Zeitplan liefe sonst in seinem Speicher weiter, und alte Karten gäben noch frei. Ohne
-#   Neues bleibt n8n unberührt. Scheitert etwas, läuft n8n trotzdem wieder, das Neue bleibt gesperrt (rc 1), der nächste Lauf versucht es erneut.
+# _kern_takeover — die Zeitpläne, die seit der vorigen kern.env dazukamen (KERN_READY), übernimmt der Dienst von n8n. Lag ein Paket auf diesem
+#   Gerät wirklich in n8n, steht n8n dafür einmal still: Ein gelöschter Zeitplan liefe sonst in seinem Speicher weiter, und alte Karten gäben
+#   noch frei. Das sagt nur der Vermerk aus _retire_workflow_entries (deploy_workflows.sh), nie kern.env: Sie fehlt auch beim ersten
+#   Einrichten und nach jedem Trennen, und abgelaufen sind danach die Karten aller Pakete. Er liegt in var_la, denn kern_code nimmt schon
+#   ein Abbau ohne Daten mit. Scheitert etwas, läuft n8n trotzdem wieder, das Neue bleibt gesperrt (rc 1), der nächste Lauf versucht es erneut.
 _kern_takeover() {
-  local keys pkgs res rc=0
+  local keys pkgs='' p res rc=0 note="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/kern-takeover"
   keys="$(_kern_minus "$KERN_READY" "$(_kern_env_old KERN_CRONS_READY)")"
-  pkgs="$(_kern_minus "$moved" "$(_kern_env_old KERN_PACKAGES)")"
+  for p in ${moved//,/ }; do [ ! -e "$note.$p" ] || pkgs="${pkgs:+$pkgs,}$p"; done
   KERN_PACKAGES="$moved"
   [ -n "$keys$pkgs" ] || return 0
-  log "Dienst kern übernimmt von n8n: ${pkgs}${pkgs:+${keys:+, }}${keys} — n8n hält dafür kurz an ..."
-  # Die CLI lädt upgrade_guard.sh nicht immer und setzt dann auch dessen Namen nicht.
-  : "${N8N_OWNER_ENV_FILE:=$(lifeagents_env_file core)}" "${N8N_PORT:=5678}"
-  if declare -F _upg_drain >/dev/null; then _upg_drain; fi
-  svc_stop n8n && ! svc_is_active n8n || rc=1
-  if [ "$rc" -eq 0 ] && [ -n "$pkgs" ]; then
-    if res="$(_kern_sql "SELECT agent.fn_expire_n8n_cards('{}'::jsonb)")"; then _kern_tell "$res"; else rc=1; fi
+  if [ -n "$pkgs" ]; then
+    log "Der Assistent antwortet jetzt kurz nicht, höchstens ein paar Minuten: Ein Teil von ihm zieht intern um (${pkgs//,/, }). Karten im Chat, die noch auf eine Antwort warten, verfallen; danach einfach noch einmal schreiben ..."
+    # shellcheck source=upgrade_guard.sh
+    declare -F _upg_drain >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
+    # Diese zwei setzt nur der Installer.
+    : "${N8N_OWNER_ENV_FILE:=$(lifeagents_env_file core)}" "${N8N_PORT:=5678}"
+    _upg_drain
+    svc_stop n8n && ! svc_is_active n8n || rc=1
+    if [ "$rc" -eq 0 ]; then
+      if res="$(_kern_sql "SELECT agent.fn_expire_n8n_cards('{}'::jsonb)")"; then _kern_tell "$res"; else rc=1; fi
+    fi
+    svc_start n8n && wait_n8n_health || rc=1
   fi
-  svc_start n8n && wait_n8n_health || rc=1
   if [ "$rc" -eq 0 ] && [ -n "$keys" ]; then
     _kern_sql "SELECT core.fn_schedule_sync('$(jq -cn --arg k "$keys" '{keys: ($k | split(",")), takeover: true}')'::jsonb)" >/dev/null || rc=1
   fi
-  [ "$rc" -ne 0 ] || return 0
+  if [ "$rc" -eq 0 ]; then
+    for p in ${pkgs//,/ }; do rm -f "$note.$p"; done
+    return 0
+  fi
   KERN_READY="$(_kern_minus "$KERN_READY" "$keys")"; KERN_PACKAGES="$(_kern_minus "$moved" "$pkgs")"
   if [ -n "$keys" ]; then KERN_BLOCKED="${KERN_BLOCKED:+$KERN_BLOCKED,}$keys"; fi
   warn "Die Übernahme von n8n ist gescheitert — der nächste Lauf ('lifeagents update') versucht es erneut."
   return 1
 }
 
-# _kern_env_take <datei> <name…> — vorhandene Werte an $out hängen, fehlende Namen an $missing (beide aus _kern_env_write).
+# _kern_env_take <datei> <name…> — vorhandene Werte an $KERN_ENV hängen, fehlende Namen an $missing (aus _kern_env_build).
 _kern_env_take() {
   local f="$1" n v; shift
   for n in "$@"; do
     v="$(read_env_value "$f" "$n" || true)"
-    if [ -n "$v" ]; then out+="$n=$v"$'\n'; else missing="${missing:+$missing, }$n"; fi
+    if [ -n "$v" ]; then KERN_ENV+="$n=$v"$'\n'; else missing="${missing:+$missing, }$n"; fi
   done
 }
-# _kern_env_write — kern.env, nur mit den Namen von hier; rc 1 = nicht geschrieben. N8N_ENCRYPTION_KEY braucht der Dienst nicht. KERN_CRONS,
-#   KERN_AGENTS und KERN_INGRESS dürfen nie hinein: Die Schleife in compose.yml überschriebe damit den Stand der Version.
-_kern_env_write() {
-  local out='' missing='' core f="$LA_KERN_DIR/kern.env" gw p n v
+# _kern_env_build — setzt KERN_ENV: der Inhalt von kern.env ohne das Ergebnis der Übernahme, nur mit den Namen von hier; rc 1 = etwas fehlt.
+#   N8N_ENCRYPTION_KEY braucht der Dienst nicht. KERN_CRONS, KERN_AGENTS und KERN_INGRESS dürfen nie hinein: Die Schleife in compose.yml
+#   überschriebe damit den Stand der Version.
+_kern_env_build() {
+  local missing='' core gw p n v
+  KERN_ENV=''
   core="$(lifeagents_env_file core)"
   _kern_env_take "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_DATABASE DB_POSTGRESDB_USER DB_POSTGRESDB_PASSWORD
   _kern_env_take "$core" ANTHROPIC_API_KEY TELEGRAM_BOT_TOKEN KERN_SECRET CORE_RO_PASSWORD CONTEXT_RO_PASSWORD
@@ -210,14 +220,13 @@ _kern_env_write() {
   fi
   _kern_env_take "$core" HOUSEHOLD_TIMEZONE
   # Die Sprache braucht nur kern_watch, wenn die Datenbank steht.
-  out+="OWNER_CHAT_ID=$chat"$'\n'"OWNER_LANGUAGE=$(backup_kit_lang)"$'\n'
+  KERN_ENV+="OWNER_CHAT_ID=$chat"$'\n'"OWNER_LANGUAGE=$(backup_kit_lang)"$'\n'
   for p in $installed; do
     [ "$p" != core ] || continue
     # shellcheck disable=SC2046  # Namen von Einstellungen, ein Wort je Zeile
     _kern_env_take "$(lifeagents_env_file "$p")" "${p^^}_RW_PASSWORD" "${p^^}_RO_PASSWORD" \
       $(jq -r '(.credentials // {}) | to_entries[] | select(.key != "_comment") | (.value.env // {}) | keys[]' "$KERN_TREE/packages/$p/manifest.json" 2>/dev/null)
   done
-  out+="KERN_CRONS_READY=$KERN_READY"$'\n'"KERN_PACKAGES=$KERN_PACKAGES"$'\n'
   # Den Keep-Alive hat install_llm_gateway.sh schon geprüft; mit einem ungültigen Wert aus core.env startete der Dienst nicht.
   # Test-Weiche: Beim Koppeln kennt nur gateway.env die Adressen der Attrappen. Im Zweifel nicht schreiben, sonst riefe ein Test-Verbund
   # die echte Adresse.
@@ -228,8 +237,14 @@ _kern_env_write() {
     v="$(read_env_value "$gw" "${n%%:*}" || true)"
     [ -n "$v" ] || continue
     [[ "$v" =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]] || { warn "${n%%:*} in ${gw} ist keine Test-Adresse (http://127.0.0.1:<port>)."; return 1; }
-    out+="${n#*:}=$v"$'\n'
+    KERN_ENV+="${n#*:}=$v"$'\n'
   done
+}
+# _kern_env_write — kern.env aus _kern_env_build und dem Ergebnis der Übernahme; rc 1 = nicht geschrieben.
+_kern_env_write() {
+  local out f="$LA_KERN_DIR/kern.env"
+  _kern_env_build || return 1
+  out="${KERN_ENV}KERN_CRONS_READY=$KERN_READY"$'\n'"KERN_PACKAGES=$KERN_PACKAGES"$'\n'
   if printf '%s' "$out" | write_if_changed "$f" 0640 "root:${N8N_USER:-n8n}"; then : > "$LA_KERN_DIR/restart.pending"; fi
   # Volle Platte oder fehlende Gruppe: Der Dienst geht aus. Liefe er ohne gültige Datei weiter, sähe niemand mehr, welches Konto er kennt.
   [ "$(cat "$f" 2>/dev/null)"$'\n' = "$out" ] && [ "$(stat -c '%a %U:%G' "$f")" = "640 root:${N8N_USER:-n8n}" ] || { _kern_off; return 1; }
@@ -246,7 +261,7 @@ _kern_health_wait() {
 
 # install_kern — rc 0 = läuft oder darf noch nicht laufen; rc 1 = ein Paket braucht ihn, und er läuft nicht oder nicht vollständig.
 install_kern() {
-  local crons chat installed moved rc=0
+  local crons chat installed moved rc=0 nicht="Einstellungen des Dienstes kern nicht geschrieben (${LA_KERN_DIR}/kern.env)."
   lifeagents_db_name >/dev/null
   crons="$(rt_service_env kern KERN_CRONS)" || { _kern_skip "Beschreibung des Dienstes kern nicht lesbar (compose.yml) — nichts geändert."; return; }
   cmp -s "$KERN_TREE/provisioning/kern/package-lock.json" "$KERN_MODULES_SRC/package-lock.json" \
@@ -258,13 +273,15 @@ install_kern() {
   moved="$(_kern_moved $installed)"
   _kern_sync || { _kern_skip "Dateien des Dienstes kern ließen sich nicht abgleichen (${LA_KERN_DIR})."; return; }
   _kern_cron_gate
+  # Vor der Übernahme: Ohne kern.env merkt sich niemand, was übernommen ist, und n8n stünde bei jedem Lauf wieder still.
+  _kern_env_build || { _kern_skip "$nicht"; return; }
   _kern_takeover || rc=1
   # Noch einmal lesen: Die Übernahme dauert Minuten, und wer in der Zeit trennt, wartet nur 30 s auf die Sperre.
   chat="$(_kern_chat)" || { _kern_skip "Datenbank nicht lesbar — Einstellungen des Dienstes kern nicht geändert."; return; }
   [ -n "$chat" ] || { _kern_unpaired; return; }
   # Vor dem Schreiben: Nennt kern.env erst das neue Konto, sieht nach einem gescheiterten Stopp niemand mehr, dass der Prozess das alte kennt.
   _kern_let_go || { ! kern_required; return; }
-  _kern_env_write || { _kern_skip "Einstellungen des Dienstes kern nicht geschrieben (${LA_KERN_DIR}/kern.env)."; return; }
+  _kern_env_write || { _kern_skip "$nicht"; return; }
   # Stopp und `up` statt enable_start_unit: `docker restart` übernähme eine geänderte compose.yml nicht, ein neues KERN_CRONS käme nie an.
   if [ -e "$LA_KERN_DIR/restart.pending" ] || [ "${UPGRADE_ACTIVE:-0}" -eq 1 ]; then
     kern_stop
@@ -341,7 +358,8 @@ kern_doctor() {
     if [ -s "$f" ] && [ "$(_kern_env_old OWNER_CHAT_ID)" != "$chat" ]; then
       _kern_line "$bad" "Dienst kern kennt noch das getrennte Telegram-Konto — 'lifeagents update' erneut starten"; return 0
     fi
-    [ -n "$chat" ] || { _kern_line "${bad/warn/pass}" "Dienst kern wartet auf das Koppeln"; return 0; }
+    # Immer grün: Bis zum Koppeln ist das der normale Stand jeder Installation.
+    [ -n "$chat" ] || { _kern_line pass "Dienst kern startet, sobald ein Telegram-Konto gekoppelt ist"; return 0; }
   fi
   [ -s "$f" ] || { _kern_line "$bad" "Dienst kern wartet, kern.env fehlt — 'lifeagents update' erneut starten"; return 0; }
   rt_container_up "$LA_KERN_CONTAINER" || { _kern_line "$bad" "Dienst kern läuft nicht — ${folge}. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0; }

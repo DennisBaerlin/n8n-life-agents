@@ -13,7 +13,7 @@ import { paintSettings, sendPictures } from './pictures.ts';
 import type { PaintSettings } from './pictures.ts';
 import { senderLeft } from './runlog.ts';
 import { cardButtons, rememberMessage, sendCardText } from './tap.ts';
-import { escapeHtml, unaskedOnly } from './telegram.ts';
+import { answersOnly, escapeHtml } from './telegram.ts';
 import { KernError } from './types.ts';
 import type { Runner } from './agent.ts';
 import type { Turn } from './ingress/turn.ts';
@@ -110,9 +110,8 @@ export function makeParking(deps: ParkingDeps): Parking {
     return sent !== null;
   }
 
-  // Wer selbst gefragt hat, bekommt seine Antwort; für alle anderen kommt die Karte ungefragt.
   async function sendCard(token: string, chatId: string, card: RenderedCard, s: PaintSettings, sender: Sender): Promise<void> {
-    const to = chatId === sender.chat_id ? tg : unaskedOnly(tg);
+    const to = answersOnly(tg, sender.chat_id);
     const picture = await sendCardPictures(to, token, chatId, card, s);
     if (!picture) await sendCardText({ ...deps, tg: to }, { token, chatId, parts: card.parts, buttons: card.buttons });
     log('card_sent', { form: picture ? 'picture' : 'text' });

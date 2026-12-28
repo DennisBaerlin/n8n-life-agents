@@ -2,7 +2,7 @@
 # Test von build.ps1 -VerifyWorkflows: in einem Wegwerf-Repo (Kopie der Bau-Eingaben) laeuft der Vergleich erst auf dem unveraenderten
 # Stand (gruen), dann nach vier Eingriffen (rot, jeder mit Dateiname): Hand-Aenderung, unsichtbares Null-Breite-Zeichen, geloeschtes
 # JSON, JSON ohne Bau-Quelle. Dazu build.ps1 -VerifyCatalog und gen_fn_catalog.ps1 -Verify (Katalog rot auch bei Gross-/Klein-
-# schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben. Das Rechte-Gate in gen_fn_catalog.ps1: jede
+# schreibung, beide bei weichem Trennstrich; ein Paket im Dienst kern behaelt seine Kategorien, solange dort Werkzeuge liegen). Der Vergleich darf nichts schreiben. Das Rechte-Gate in gen_fn_catalog.ps1: jede
 # SECURITY-DEFINER-Funktion einzeln, in jeder SQL-Datei der Pakete. Und Save-WorkflowFile: Owner-Kennung allein im Feld, mitten
 # im Text, Platzhalter-Wert 0. Ein Bau mit OWNER_CHAT_ID=0, leer oder ohne Zahl.
 # Aufruf: .\scripts\dev\workflow_drift_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz; die echte .env bleibt
@@ -52,6 +52,22 @@ try {
         Assert-Case ($heading -and $r.code -ne 0 -and $r.out -match 'DRIFT: Fragment packages/finance') "Katalog: $($case.n) im Fragment ist Drift" "(Exit $($r.code))"
     }
     [System.IO.File]::WriteAllText($frag, $fragText, $u8)
+    # Pakete im Dienst kern haben keine Werkzeug-Def mehr: Jede Kategorie des Manifests steht im Fragment; ohne Werkzeuge traegt sie nichts.
+    $kernPkgs = @(Get-ChildItem (Join-Path $sandbox 'packages\*\manifest.json') | Where-Object {
+        $m = [System.IO.File]::ReadAllText($_.FullName, $u8) | ConvertFrom-Json; [string]$m.runtime -ceq 'kern' -and @($m.catalog.categories).Count })
+    Assert-Case ($kernPkgs.Count -ge 1) 'Katalog: ein Paket im Dienst kern mit Kategorien ist da'
+    foreach ($mf in $kernPkgs) {
+        $pkg = $mf.Directory.Name; $mText = [System.IO.File]::ReadAllText($mf.FullName, $u8); $m = $mText | ConvertFrom-Json
+        $texts = [System.IO.File]::ReadAllText((Join-Path $mf.Directory 'locales\de.json'), $u8) | ConvertFrom-Json
+        $kernFrag = [System.IO.File]::ReadAllText((Join-Path $mf.Directory 'seed\capabilities_catalog\de.fragment.md'), $u8)
+        $lost = @($m.catalog.categories | Where-Object { $h = [string]$texts."$pkg.help.$($_.id).title"; -not $h -or -not $kernFrag.Contains("## $h") })
+        Assert-Case ($lost.Count -eq 0) "Katalog: $pkg behaelt seine Kategorien" "($(@($lost.id) -join ', '))"
+        $tools = Join-Path $mf.Directory 'kern\tools'; $aside = Join-Path $sandbox 'tools_aside'
+        Move-Item -LiteralPath $tools -Destination $aside
+        $r = Invoke-Script $build @('-VerifyCatalog')
+        Assert-Case ($r.code -ne 0 -and $r.out -match "DRIFT: Fragment packages/$pkg") "Katalog: Kategorie von $pkg ohne ein Werkzeug ist Drift" "(Exit $($r.code))"
+        Move-Item -LiteralPath $aside -Destination $tools
+    }
     # OWNER_CHAT_ID=0 (.env-Stummel): Ein Bau darf aus einem "0" im JSON keinen Platzhalter machen. Leer oder kein Zahlenwert bricht ab.
     $zeroWf = 'agent.tool_show_list'; $zeroJson = (Get-ChildItem (Join-Path $sandbox 'packages\core\workflows') -Filter "*-$zeroWf.json").FullName
     $zeroText = [System.IO.File]::ReadAllText($zeroJson, $u8)

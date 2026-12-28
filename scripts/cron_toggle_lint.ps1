@@ -14,7 +14,8 @@
 # Geprueft wird die Toggle-Oberflaeche (die gebauten Inline-Keyboard-Buttons), nicht der Cron-Node. Quelle der Keys und
 # Defaults = die Manifest-`.config.cron_enable`-Bloecke (wie contract_lint F9); Quelle der Buttons = die getrackten
 # gebauten Workflow-JSONs (kein dist/) und cron_on:/cron_off:-Literale in Nicht-Kommentar-Zeilen von provisioning/lib/*.sh
-# (Knoepfe, die der Host-Teil selbst sendet, z. B. die Kopie der Sicherung). Fail-closed:
+# (Knoepfe, die der Host-Teil selbst sendet, z. B. die Kopie der Sicherung). Fuer Pakete im Dienst kern (Manifest "runtime": "kern")
+# sind es Texte und Zeitplaene in packages/<pkg>/kern/**/*.ts. Fail-closed:
 #   (a) jeder Opt-in-Key hat einen erreichbaren cron_off:<key> (der Abschaltknopf);
 #   (b) jeder Opt-in-Key hat einen erreichbaren cron_on:<key> (die Setup-Aktivierung; alle Opt-in-Crons starten AUS);
 #       Ausnahme drift_check und plan_review, solange das Core-Manifest callback_handlers.watch fuehrt (watch:on);
@@ -25,10 +26,10 @@
 #   (f) cron_labels<->cron_enable-Paritaet: jeder Opt-in-Key steht in einer Manifest-cron_labels.list
 #       (= die Registry-Membership, die die fn als Togglability liest); jede list-Zeile (auch Always-on) hat einen
 #       cron_enable-Key und ihre vier Katalog-Texte, kein Key steht in zwei Paketen.
-# Aufruf: .\scripts\cron_toggle_lint.ps1 [-Verbose] [-ExtraWorkflowDir <Ordner>] [-ExtraHostDir <Ordner>] [-ExtraManifestDir <Ordner>]   (-Extra*Dir nur fuer
+# Aufruf: .\scripts\cron_toggle_lint.ps1 [-Verbose] [-ExtraWorkflowDir <Ordner>] [-ExtraHostDir <Ordner>] [-ExtraManifestDir <Ordner>] [-ExtraKernDir <Paket-Ordner>]   (-Extra*Dir nur fuer
 #         scripts/dev/cron_toggle_lint_test.ps1)
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Substrat.
-param([switch]$Verbose, [string]$ExtraWorkflowDir, [string]$ExtraHostDir, [string]$ExtraManifestDir)   # -Extra*Dir: nur fuer den Fehlfall-Test scripts/dev/cron_toggle_lint_test.ps1
+param([switch]$Verbose, [string]$ExtraWorkflowDir, [string]$ExtraHostDir, [string]$ExtraManifestDir, [string]$ExtraKernDir)   # -Extra*Dir: nur fuer den Fehlfall-Test scripts/dev/cron_toggle_lint_test.ps1
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
@@ -124,6 +125,36 @@ foreach ($file in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\
     }
 }
 
+# Dienst kern: Ein Text cron_on:/cron_off:/rem:on:/rem:off:<key> zaehlt wie ein Knopf im Graph. $kernCrons = Zeitplaene mit allem, was sie
+# ueber relative import-Zeilen erreichen (Text), denn gesendet wird auch aus Hilfsdateien.
+. (Join-Path $PSScriptRoot 'lib\config_reads.ps1')
+$kernDirs = @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | ForEach-Object { $_.FullName }); if ($ExtraKernDir) { $kernDirs += $ExtraKernDir }
+$kernCrons = @()
+foreach ($dir in $kernDirs) {
+    foreach ($src in (Get-KernSources $dir)) {
+        if ($src.Text -match '(cron_|rem:)(on|off):') {
+            foreach ($l in (Get-TsLiterals $src.Text)) {
+                if ($l.Text -notmatch '^(cron_|rem:)(on|off):') { continue }
+                if ($l.Text -cnotmatch '^(cron_on|cron_off|rem:on|rem:off):([a-z][a-z0-9_]*)$') { Fail "$($src.Rel): Knopf '$($l.Text)' ist kein sauberes Literal (cron_on|cron_off|rem:on|rem:off):<key> (berechnet -> entzieht sich dem Gate)"; continue }
+                $k = $Matches[2]
+                switch ($Matches[1]) { 'cron_on' { $onKeys[$k] = $src.Rel } 'cron_off' { $offKeys[$k] = $src.Rel } 'rem:off' { $sqlRemOff[$k] = $src.Rel } }
+                if ($Matches[1] -like 'rem:*' -and -not $regPerson.ContainsKey($k)) { Fail "$($src.Rel): rem-Knopf auf '$k', aber kein Manifest fuehrt den Key in cron_labels.person" }
+            }
+        }
+        $sm = [regex]::Match($src.Text, "\bscheduleKey:\s*'([a-z0-9_]+)'")
+        if (-not $sm.Success) { continue }
+        $reach = [ordered]@{}; $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue((Join-Path $dir ($src.Rel -replace '^packages/[^/]+/', '')))
+        while ($todo.Count) {
+            $f = [System.IO.Path]::GetFullPath($todo.Dequeue())
+            if ($reach.Contains($f) -or $f -notmatch '[\\/]packages[\\/]|[\\/]kern[\\/](crons|lib)[\\/]' -or -not (Test-Path $f)) { continue }
+            $reach[$f] = Remove-TsComment ([System.IO.File]::ReadAllText($f, $u8))
+            foreach ($m in [regex]::Matches($reach[$f], "\bfrom\s+'(\.[^']+)'")) { $todo.Enqueue((Join-Path (Split-Path $f) $m.Groups[1].Value)) }
+        }
+        $kernCrons += @{ key = $sm.Groups[1].Value; rel = $src.Rel; own = $src.Text; all = (@($reach.Values) -join "`n") }
+    }
+}
+$kernSendRx = '\btg\.send[A-Z]\w*\(|\bctx\.(sendReady|duePrompt|rolloutNext)\('
+
 # Eine Erinnerung, die in der Morgen-Nachricht steht (R__-Datei mit fn_morning_reserve und fn_reminder_allowed('<key>')), braucht keinen eigenen
 # Knopf: die Nachricht traegt unten den Weg zum Abschalten (core.morning.footer). Fehlt die Zeile dort, gilt das fuer keine.
 $morningKeys = @{}
@@ -165,7 +196,7 @@ foreach ($file in (Get-ChildItem $wfDirs -Filter '*.json')) {
 foreach ($key in ($consoleKeys | Sort-Object)) {
     if ($regList.ContainsKey($key)) {
         $wfOfKey = @(Get-ChildItem $wfDirs -Filter '*.json' | Where-Object { [System.IO.File]::ReadAllText($_.FullName, $u8).Contains("__CFG_SCHEDULE_$($key.ToUpper())__") })
-        $hasFooter = @($wfOfKey | Where-Object { $footerWf.ContainsKey(([System.IO.File]::ReadAllText($_.FullName, $u8) | ConvertFrom-Json).name) }).Count -gt 0
+        $hasFooter = @($wfOfKey | Where-Object { $footerWf.ContainsKey(([System.IO.File]::ReadAllText($_.FullName, $u8) | ConvertFrom-Json).name) }).Count -gt 0 -or @($kernCrons | Where-Object { $_.key -eq $key -and $_.own.Contains('core.reminders.card_footer') }).Count -gt 0
         if (-not $offKeys.ContainsKey($key) -and -not $hasFooter -and -not $morningKeys.ContainsKey($key)) {
             Fail "Haushalts-Erinnerung '$key' ($($regList[$key])) laesst sich an ihrer Karte nicht abschalten: weder cron_off:$key-Knopf noch Fusszeile core.reminders.card_footer im Cron-Workflow (RFC-8058-Prinzip: Abmelden an der Nachricht selbst)"
         }
@@ -300,6 +331,14 @@ foreach ($file in (Get-ChildItem $wfDirs -Filter '*.json')) {
     }
 }
 
+foreach ($c in $kernCrons) {
+    $key = $c.key
+    if ($c.own -cnotmatch $kernSendRx -or $exemptSchedule -contains $key -or $key -eq 'morning') { continue }   # morning = die Morgen-Nachricht selbst
+    if (-not ($regList.ContainsKey($key) -or $regPerson.ContainsKey($key) -or $regMand.ContainsKey($key))) {
+        Fail "$($c.rel) schickt Telegram-Nachrichten, aber '$key' ist keine registrierte Erinnerung (cron_labels.list/.person/.mandatory) -- er fehlte in /reminders und im Erinnerungs-Fenster"
+    }
+}
+
 # --- (k) Tagesbudget: jeder Cron, der ungefragt sendet (direkt oder ueber einen Sub mit Telegram-Knoten), nennt seinen
 # Budget-Weg (Text, der im gebauten Workflow stehen muss) oder eine begruendete Ausnahme; ein Doppel-Eintrag ist ein Widerspruch.
 $budgetWays = @{
@@ -328,6 +367,12 @@ foreach ($file in $allFiles) {
     if ($budgetExempt.ContainsKey($key)) { continue }
     if (-not $budgetWays.ContainsKey($key)) { Fail "Cron-Schluessel '$key' ($($file.Name)) sendet Telegram-Nachrichten, hat aber weder Budget-Weg noch begruendete Ausnahme (Tabellen in Regel k)"; continue }
     if (-not $raw.Contains($budgetWays[$key])) { Fail "Cron-Schluessel '$key' ($($file.Name)): Budget-Weg '$($budgetWays[$key])' fehlt im gebauten Workflow" }
+}
+foreach ($c in $kernCrons) {
+    $key = $c.key
+    if ($c.all -cnotmatch $kernSendRx -or $budgetExempt.ContainsKey($key)) { continue }
+    if (-not $budgetWays.ContainsKey($key)) { Fail "Cron-Schluessel '$key' ($($c.rel)) sendet Telegram-Nachrichten, hat aber weder Budget-Weg noch begruendete Ausnahme (Tabellen in Regel k)" }
+    elseif (-not $c.all.Contains($budgetWays[$key])) { Fail "Cron-Schluessel '$key' ($($c.rel)): Budget-Weg '$($budgetWays[$key])' fehlt im Code" }
 }
 foreach ($key in @($budgetWays.Keys)) { if ($budgetExempt.ContainsKey($key)) { Fail "Cron-Schluessel '$key' steht in Budget-Weg UND Ausnahme" } }
 
@@ -425,6 +470,15 @@ foreach ($root in $wfs.Keys) {
         if (($msgClass[$key] -eq 'standard' -and $wfs[$id].name -cne 'core.sub_send_messages') -or ($key -eq 'prompt_kind' -and -not $asks)) {
             Fail "$($wf.name) schickt von allein '$key' ($($wfs[$id].name) / '$($n.name)'), eine Nachricht, die warten kann -> in die Morgen-Nachricht (<pkg>.fn_morning_due)" }
     } }
+}
+# Dienst kern: der Rahmen nimmt jeder Nachricht eines Zeitplans nachts den Ton (provisioning/kern/src/telegram.ts, unaskedOnly); hier bleibt die
+# Einteilung. Schluessel der Nachricht = scheduleKey, auch ohne remind_. Die Morgen-Nachricht selbst darf Standard sein.
+foreach ($c in $kernCrons) {
+    if ($c.own -cnotmatch $kernSendRx) { continue }
+    $key = @($c.key, ($c.key -replace '^remind_', '') | Where-Object { $msgClass.ContainsKey($_) })[0]
+    if (-not $key) { Fail "$($c.rel): Nachricht '$($c.key)' ist in keinem Manifest-Block messages eingeteilt"; continue }
+    $seen[$key] = $true
+    if ($msgClass[$key] -eq 'standard' -and $c.key -ne 'morning') { Fail "$($c.rel) schickt von allein '$key', eine Nachricht, die warten kann -> in die Morgen-Nachricht (<pkg>.fn_morning_due)" }
 }
 # Host-Nachrichten senden an n8n vorbei: jede braucht disable_notification in ihrem Aufruf (Fortsetzungszeilen zaehlen mit).
 $hostReply = @{ 'owner_connect.sh' = 'Begruessung = Antwort auf die eben gemachte Kopplung' }

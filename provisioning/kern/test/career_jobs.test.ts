@@ -1,5 +1,6 @@
-// Stellen-Suche: Quellen, Auswahl und der ganze Zeitplan. Maßstab sind die Knoten des gebauten n8n-Ablaufs; Börsen, Modell und Telegram
-// sind Attrappen. Gesendet wird nichts: Die vorgemerkten Stellen zeigt die Morgen-Nachricht.
+// Stellen-Suche: Quellen, Auswahl und der ganze Zeitplan. Die Sollwerte stammen aus dem letzten n8n-Ablauf, nicht aus dem Kern: Weicht der
+// Kern ab, ist der Kern falsch. Börsen, Modell und Telegram sind Attrappen. Gesendet wird nichts: Die vorgemerkten Stellen zeigt die
+// Morgen-Nachricht.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import refreshSignals from '../../../packages/career/kern/crons/refresh_market_signals.ts';
@@ -10,20 +11,18 @@ import { textAccess } from '../src/card_text.ts';
 import { makeHttp } from '../src/http.ts';
 import { KernError } from '../src/types.ts';
 import type { CronContext, Db, HttpClient, HttpRequest, JsonObject, ModelRequest, Queryable } from '../src/types.ts';
-import { cronBench, runCode } from './cron_bench.ts';
+import { cronBench } from './cron_bench.ts';
 import type { CronBench } from './cron_bench.ts';
 import { collectLog, freshDb, household, mocks, ownModel } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { BOARDS, startJobBoards, startRecorder } from './recorder.ts';
 import type { JobBoards, Recorder } from './recorder.ts';
-import { builtNodes, evaluate, nodeOf, nodeView } from './tool_bench.ts';
 
 const CRON = 'career.score_jobs';
 const KEYS = { ADZUNA_APP_ID: 'test-fake-adzuna-id', ADZUNA_APP_KEY: 'test-fake-adzuna-key', JSEARCH_API_KEY: 'test-fake-jsearch-key' };
 const LIB_KEYS = { adzunaId: KEYS.ADZUNA_APP_ID, adzunaKey: KEYS.ADZUNA_APP_KEY, jsearchKey: KEYS.JSEARCH_API_KEY };
 
 // ---- Börsen -------------------------------------------------------------------------------------------------------
-const FETCH: Record<Source, string> = { bundesagentur: 'Fetch BA', adzuna: 'Fetch Adzuna', jsearch: 'Fetch JSearch' };
 type Replies = Record<Source, JsonObject>;
 const REPLIES: Replies = { bundesagentur: BOARDS.bundesagentur.reply, adzuna: BOARDS.adzuna.reply, jsearch: BOARDS.jsearch.reply };
 let calls: HttpRequest[] = [];
@@ -43,17 +42,28 @@ const board: HttpClient = { async request(req) {
   } };
 } };
 
-// ---- Gebauter Ablauf ----------------------------------------------------------------------------------------------
-const flow = builtNodes('career', 'agent.career.cron_score_jobs');
-function shippedPostings(search: JsonObject, replies: Partial<Replies>) {
-  const query = runCode(flow, 'Build query', [search])[0]!;
-  const fetched = Object.fromEntries(Object.entries(replies).map(([source, reply]) => [FETCH[source as Source], [reply]]));
-  const found = runCode(flow, 'Normalize postings', [], { 'Build query': [query], ...fetched })[0]!;
-  return { query, found, postings: found.postings as JsonObject[] };
-}
-// Bewertete Stellen des Ablaufs; answer = Text des Modells.
-const shippedScores = (found: JsonObject, answerText: string): JsonObject[] => runCode(flow, 'Apply scores', [], { 'Normalize postings': [found],
-  'Score postings': [{ content: [{ type: 'text', text: answerText }], stop_reason: 'end_turn' }] });
+// ---- Sollwerte ----------------------------------------------------------------------------------------------------
+// Alle lesbaren Stellen der drei Attrappen, in der Reihenfolge der Anfrage ans Modell (auch die der Schlüssel).
+const PAGE = 'https://www.arbeitsagentur.de/jobsuche/jobdetail/';
+const POSTINGS = [
+  { source: 'bundesagentur', board: null, external_id: 'kern-1', title: 'Töpferin (m/w/d)', employer: 'Beispiel GmbH', location: 'Musterstadt 00000', url: `${PAGE}kern-1`,
+    raw: { entry: '2027-02-01', published: '2026-12-01', beruf: 'Töpfer/in' } },
+  // Die Seite nimmt einen Schrägstrich nur doppelt verschlüsselt.
+  { source: 'bundesagentur', board: null, external_id: 'kern/2 ü', title: 'Glaser/in', employer: null, location: '00000', url: `${PAGE}kern%252F2%20%C3%BC`, raw: { entry: null, published: null, beruf: 'Glaser/in' } },
+  { source: 'bundesagentur', board: null, external_id: 'bekannt', title: 'Schon da', employer: null, location: null, url: `${PAGE}bekannt`, raw: { entry: null, published: null, beruf: null } },
+  { source: 'bundesagentur', board: null, external_id: '3', title: 'Stelle', employer: null, location: null, url: `${PAGE}3`, raw: { entry: null, published: null, beruf: null } },
+  { source: 'adzuna', board: null, external_id: 'kern-1', title: 'Keramik *Studio* [Teilzeit]', employer: 'Muster & Co', location: 'Musterstadt, Beispielland', url: 'https://example.org/a?x=1&y=2',
+    raw: { created: '2026-12-02T08:00:00Z', salary_min: 0, salary_max: 41000.5, category: 'Handwerk' } },
+  { source: 'adzuna', board: null, external_id: 'bekannt', title: 'In dieser Quelle neu', employer: null, location: null, url: null, raw: { created: null, salary_min: null, salary_max: null, category: null } },
+  { source: 'adzuna', board: null, external_id: '5', title: ' ', employer: null, location: null, url: null, raw: { created: null, salary_min: null, salary_max: null, category: null } },
+  { source: 'adzuna', board: null, external_id: '6', title: 'Stelle', employer: null, location: null, url: null, raw: { created: null, salary_min: null, salary_max: null, category: null } },
+  { source: 'jsearch', board: 'Beispiel-Börse', external_id: 'kern_j1', title: 'Ton_Meisterin', employer: 'Muster AG', location: 'Musterstadt, DE', url: 'https://example.org/j_1',
+    raw: { posted: '2026-12-03', remote: false, etype: 'FULLTIME' } },
+  { source: 'jsearch', board: null, external_id: 'kern_j2', title: 'Stelle', employer: null, location: null, url: null, raw: { posted: null, remote: null, etype: null } },
+];
+const SYSTEM = 'You rate how well each job posting fits a candidate, for a job-change copilot. For EACH posting output an integer score from 1 to 4 (1 = poor fit, 2 = weak, 3 = good, 4 = excellent) and ONE short reasoning sentence, written in the language named in the user message (the candidate language). Weigh: the candidate current role, skills and experience (profile); the target roles, industries and locations (planning); and the learned likes/dislikes (preferences) - a disliked aspect or industry lowers the score, a preferred aspect raises it. Return one entry per posting in scores, using the exact integer index i of each posting.';
+const SCORES_SCHEMA = { type: 'object', properties: { scores: { type: 'array', items: { type: 'object', properties: { i: { type: 'integer' }, score: { type: 'integer' }, reasoning: { type: 'string' } },
+  required: ['i', 'score', 'reasoning'], additionalProperties: false } } }, required: ['scores'], additionalProperties: false };
 // ---- Aufbau -------------------------------------------------------------------------------------------------------
 let db: Db;
 let admin: Queryable;
@@ -105,32 +115,31 @@ const matches = () => admin.many<JsonObject>('SELECT source, external_id, score,
 const signal = new AbortController().signal;
 const ON = { bundesagentur: true, adzuna: true, jsearch: true };
 
-test('Quellen: Adressen, Kopfzeilen und Stellen wie im gebauten Ablauf; bekannt gilt nur je Quelle', async () => {
-  const searches: Search[] = [
-    { planning: { target_roles: [{ title: ' Töpfer/in & Glas ' }, { title: 'zweite' }], target_locations: ['Bad Musterstadt', 'zweiter'], search_radius_km: 30.4 },
+test('Quellen: Adressen, Kopfzeilen, Wartezeit und Stellen; bekannt gilt nur je Quelle', async () => {
+  // Je Suche: der Teil der Adresse, der von ihr abhängt (Bundesagentur, Adzuna, JSearch), und die Stellen, die sie schon kennt.
+  const searches: [Search, string, string, string, number[]][] = [
+    [{ planning: { target_roles: [{ title: ' Töpfer/in & Glas ' }, { title: 'zweite' }], target_locations: ['Bad Musterstadt', 'zweiter'], search_radius_km: 30.4 },
       employment_filter: { ba_arbeitszeit: 'vz;tz', adzuna_param: 'full_time', jsearch_employment_types: 'FULLTIME,PARTTIME' }, sources_enabled: ON, known: { bundesagentur: ['bekannt', '3'], jsearch: ['kern-1'] } },
-    { planning: { target_roles: [{ title: 'Töpfer/in' }], search_radius_km: '12' }, employment_filter: {}, sources_enabled: ON, known: {} },
-    { planning: { target_roles: [{}], target_locations: ['Musterstadt'], search_radius_km: 0 }, employment_filter: null, sources_enabled: ON, known: {} },
-    { planning: { target_roles: [{ title: 'Töpfer/in' }], target_locations: ['Musterstadt'], search_radius_km: 300 }, employment_filter: {}, sources_enabled: ON, known: {} },
+    '&was=T%C3%B6pfer%2Fin%20%26%20Glas&wo=Bad%20Musterstadt&umkreis=30&arbeitszeit=vz%3Btz', '&what=T%C3%B6pfer%2Fin%20%26%20Glas&where=Bad%20Musterstadt&distance=30&full_time=1',
+    'T%C3%B6pfer%2Fin%20%26%20Glas%20in%20Bad%20Musterstadt%2C%20Germany&country=de&language=de&num_pages=1&date_posted=week&employment_types=FULLTIME%2CPARTTIME', [2, 3]],
+    [{ planning: { target_roles: [{ title: 'Töpfer/in' }], search_radius_km: '12' }, employment_filter: {}, sources_enabled: ON, known: {} },
+      '&was=T%C3%B6pfer%2Fin', '&what=T%C3%B6pfer%2Fin', 'T%C3%B6pfer%2Fin%2C%20Germany&country=de&language=de&num_pages=1&date_posted=week', []],
+    [{ planning: { target_roles: [{}], target_locations: ['Musterstadt'], search_radius_km: 0 }, employment_filter: null, sources_enabled: ON, known: {} },
+      '&wo=Musterstadt&umkreis=50', '&where=Musterstadt&distance=50', 'Job%20in%20Musterstadt%2C%20Germany&country=de&language=de&num_pages=1&date_posted=week', []],
+    // Über 200 km lehnt die Bundesagentur die Anfrage ab.
+    [{ planning: { target_roles: [{ title: 'Töpfer/in' }], target_locations: ['Musterstadt'], search_radius_km: 300 }, employment_filter: {}, sources_enabled: ON, known: {} },
+      '&was=T%C3%B6pfer%2Fin&wo=Musterstadt&umkreis=200', '&what=T%C3%B6pfer%2Fin&where=Musterstadt&distance=300',
+      'T%C3%B6pfer%2Fin%20in%20Musterstadt%2C%20Germany&country=de&language=de&num_pages=1&date_posted=week', []],
   ];
-  for (const search of searches) {
+  for (const [search, agency, adzuna, jsearch, known] of searches) {
     calls = [];
-    const { query, postings } = shippedPostings(search as unknown as JsonObject, REPLIES);
-    const got = await fetchPostings({ http: board, signal }, search, LIB_KEYS);
-    assert.deepEqual(got, postings.map(({ i: _i, ...posting }) => posting));
-    assert.ok(got.length >= 7, 'die Beispiele kommen an');
-    assert.equal(got.find((p) => p.external_id === 'kern/2 ü')?.url, 'https://www.arbeitsagentur.de/jobsuche/jobdetail/kern%252F2%20%C3%BC', 'die Seite nimmt einen Schrägstrich nur doppelt verschlüsselt');
-    const headers = (source: Source) => Object.fromEntries((nodeOf(flow, FETCH[source]).parameters as unknown as { headerParameters: { parameters: { name: string; value: string }[] } })
-      .headerParameters.parameters.map((h) => [h.name, h.value]));
-    // Die Zugangsdaten setzt n8n erst beim Senden ein.
+    assert.deepEqual(await fetchPostings({ http: board, signal }, search, LIB_KEYS), POSTINGS.filter((_, i) => !known.includes(i)));
+    // Ohne Reihenfolge nach Datum kämen jeden Tag dieselben Stellen.
     assert.deepEqual(calls.map((c) => [c.url, c.headers, c.timeoutMs]), [
-      [query.ba_url, headers('bundesagentur'), 15_000],
-      [`${String(query.adzuna_url)}&app_id=${LIB_KEYS.adzunaId}&app_key=${LIB_KEYS.adzunaKey}`, undefined, 15_000],
-      [query.jsearch_url, { ...headers('jsearch'), 'x-rapidapi-key': LIB_KEYS.jsearchKey }, 60_000]]);
+      [`https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs?size=50&page=1&sort=veroeffdatum${agency}`, { 'X-API-Key': 'jobboerse-jobsuche' }, 15_000],
+      [`https://api.adzuna.com/v1/api/jobs/de/search/1?results_per_page=50&max_days_old=14&sort_by=date&content-type=application/json${adzuna}&app_id=test-fake-adzuna-id&app_key=test-fake-adzuna-key`, undefined, 15_000],
+      [`https://jsearch.p.rapidapi.com/search-v2?query=${jsearch}`, { 'x-rapidapi-host': 'jsearch.p.rapidapi.com', 'x-rapidapi-key': 'test-fake-jsearch-key' }, 60_000]]);
   }
-  // Über 200 km lehnt die Bundesagentur die Anfrage ab, und ohne Reihenfolge kämen jeden Tag dieselben Stellen.
-  const [agency, adzuna, jsearch] = calls.map((c) => new URL(c.url));
-  assert.deepEqual([agency!.searchParams.get('umkreis'), agency!.searchParams.get('sort'), adzuna!.searchParams.get('distance'), jsearch!.pathname], ['200', 'veroeffdatum', '300', '/search-v2']);
 });
 
 test('Quellen: Ausfall, fehlender Schlüssel und Schalter kosten nur die eine Quelle, ein unlesbarer oder doppelter Eintrag nur sich', async () => {
@@ -157,20 +166,17 @@ test('Quellen: Ausfall, fehlender Schlüssel und Schalter kosten nur die eine Qu
 });
 
 // ---- Auswahl ------------------------------------------------------------------------------------------------------
-test('Auswahl wie im gebauten Ablauf: die besten bis zur Höchstzahl, bei Gleichstand die erste, dazu genau eine darunter', () => {
-  for (const [list, threshold, max, want] of [
-    [[1, 3, 4, 2, 3, 2], 3, 2, [1, 2, 3]], [[3, 3, 3], 3, 2, [0, 1]], [[2, 1, 2], 3, 7, [0]], [[1, 4], 1, 7, [0, 1]], [[9, 0, 9], 3, 7, []], [[2, 9, 3], 4, 0, [2]],
+test('Auswahl: die besten bis zur Höchstzahl, bei Gleichstand die erste, dazu genau eine darunter; ohne Bewertung keine', () => {
+  for (const [list, threshold, max, want, below] of [
+    [[1, 3, 4, 2, 3, 2], 3, 2, [1, 2, 3], 3], [[3, 3, 3], 3, 2, [0, 1], null], [[2, 1, 2], 3, 7, [0], 0], [[1, 4], 1, 7, [0, 1], null], [[null, null, null], 3, 7, [], null], [[2, null, 3], 4, 0, [2], 2],
   ] as const) {
-    const built = shippedScores({ postings: list.map((_, i) => ({ i })), threshold, max_per_run: max }, scores(...list));
-    const { offered, stretch } = choose(built.map((s, i) => ({ i, score: s.score as number | null })), threshold, max);
-    const chosen = (field: string) => built.flatMap((s, i) => (s[field] === true ? [i] : []));
-    assert.deepEqual([...offered].sort(), want, String(list));
-    assert.deepEqual([want, stretch === null ? [] : [stretch]], [chosen('to_offer'), chosen('is_serendipity')], String(list));
+    const { offered, stretch } = choose(list.map((score, i) => ({ i, score })), threshold, max);
+    assert.deepEqual([[...offered].sort(), stretch], [want, below], String(list));
   }
 });
 
 // ---- Zeitplan -----------------------------------------------------------------------------------------------------
-test('Zwei Personen: Anfrage, gespeicherte und vorgemerkte Stellen wie im gebauten Ablauf, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht', async () => {
+test('Zwei Personen: ganze Anfrage, gespeicherte und vorgemerkte Stellen, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht', async () => {
   await seeker('kern_erika', { target_roles: [{ title: 'Töpfer/in' }], target_locations: ['Musterstadt'], employment_types: ['Teilzeit'] });
   await seeker('kern_lena');
   // Ohne eigenes Ja keine Suche.
@@ -182,8 +188,6 @@ test('Zwei Personen: Anfrage, gespeicherte und vorgemerkte Stellen wie im gebaut
   const final = { kern_erika: scores(3, 1, 4, 2, 4, 2, 4, 1, 3, 2), kern_lena: scores(1, 1, 1, 1, 1, 2, 1, 1, 1, 1) };
   await m.scenarios([{ match: 'reasoning sentences: de', final: final.kern_erika }, { match: 'reasoning sentences: en', final: final.kern_lena }]);
 
-  const persons = await admin.many<JsonObject>(nodeOf(flow, 'Enumerate persons').parameters.query!.replace(/^=/, ''));
-  assert.deepEqual(persons.map((p) => p.person_id).sort(), TWO);
   const { sent, rows, ran } = await full.run(CRON);
   assert.equal(ran, true);
   assert.equal(calls.length, 6);
@@ -193,22 +197,38 @@ test('Zwei Personen: Anfrage, gespeicherte und vorgemerkte Stellen wie im gebaut
       : host === 'jsearch.p.rapidapi.com' ? [null, null, KEYS.JSEARCH_API_KEY] : [null, null, undefined], host);
   }
 
-  const offered: Record<string, number> = {};
-  for (const [n, person] of persons.entries()) {
-    const id = person.person_id as keyof typeof final;
-    const { found } = shippedPostings(person, REPLIES);
-    const request = JSON.parse(String(evaluate((nodeOf(flow, 'Score postings').parameters as unknown as { jsonBody: string }).jsonBody,
-      { 'Loop persons': person, 'Load model config': { model: { job_scorer: 'claude-sonnet-latest' } } }, { $json: found }))) as JsonObject;
-    const { stream: _stream, system, ...body } = recorder.calls[n]!.body;
-    assert.deepEqual({ ...body, system: (system as { text: string }[]).map((s) => s.text).join('') }, { ...request, model }, id);
-
-    const built = shippedScores(found, final[id]).filter((s) => String(s.title).trim());
-    const stored = await admin.many<JsonObject>(`SELECT source, board, person_id, external_id, title, employer, location, url, score, score_reasoning, is_serendipity, to_offer, raw
-      FROM career.job_matches WHERE person_id = $1 ORDER BY id`, [id]);
-    assert.deepEqual(stored, built, id);
-    offered[id] = stored.filter((s) => s.to_offer === true).length;
-  }
-  assert.deepEqual([sent, offered], [[], { kern_erika: 5, kern_lena: 1 }]);
+  const listed = JSON.stringify(POSTINGS.map((posting, i) => ({ i, ...posting })));
+  // below = die eine Stelle unter der Schwelle.
+  const wanted = [
+    { person: 'kern_erika', given: [3, 1, 4, 2, 4, 2, 4, 1, 3, 2], offered: [0, 2, 3, 4, 8], below: 3, content: `Candidate profile:
+- Kompetenzen: Glasur (gut, seit 2015)
+All skills (name, level, since): [{"name":"Glasur","level":"gut","since":"2015"}]
+Target roles, industries and locations (planning): {"target_roles":[{"title":"Töpfer/in"}],"employment_types":["Teilzeit"],"target_locations":["Musterstadt"]}
+Learned preferences (likes/dislikes from feedback):
+- Wichtig: ruhig, hell; Garten
+Job postings to score (each has an index i): ${listed}
+Candidate language for the reasoning sentences: de (Deutsch)
+Score each posting now.` },
+    { person: 'kern_lena', given: [1, 1, 1, 1, 1, 2, 1, 1, 1, 1], offered: [5], below: 5, content: `Candidate profile:
+not captured
+All skills (name, level, since): []
+Target roles, industries and locations (planning): {"target_roles":[{"title":"Töpfer/in"}],"target_locations":["Musterstadt"]}
+Learned preferences (likes/dislikes from feedback):
+none
+Job postings to score (each has an index i): ${listed}
+Candidate language for the reasoning sentences: en (English)
+Score each posting now.` },
+  ];
+  // Welche Person zuerst dran ist, legt niemand fest.
+  const asked = recorder.calls.map(({ body: { stream: _stream, system, ...body } }) => ({ ...body, system: (system as { text: string }[]).map((s) => s.text).join('') }) as JsonObject);
+  const byContent = (list: JsonObject[]) => list.sort((x, y) => (JSON.stringify(x.messages) < JSON.stringify(y.messages) ? -1 : 1));
+  assert.deepEqual(byContent(asked), byContent(wanted.map(({ content }) => ({ model, max_tokens: 16_000, system: SYSTEM, messages: [{ role: 'user', content }],
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: SCORES_SCHEMA } } }))));
+  const stored = await admin.many<JsonObject>(`SELECT source, board, person_id, external_id, title, employer, location, url, score, score_reasoning, is_serendipity, to_offer, raw
+    FROM career.job_matches ORDER BY person_id, id`);
+  assert.deepEqual(stored, wanted.flatMap(({ person, given, offered, below }) => POSTINGS.map((posting, i) => (
+    { ...posting, person_id: person, score: given[i]!, score_reasoning: `Grund ${i}`, is_serendipity: i === below, to_offer: offered.includes(i) })).filter((s) => s.title !== ' ')));
+  assert.deepEqual(sent, []);
   assert.ok(JSON.stringify(recorder.calls).includes('Wichtig: ruhig, hell; Garten'), 'Vorlieben einzeln erkennbar');
   assert.deepEqual(rows.filter((r) => r.event === 'model_call').map((r) => r.fields.wf), ['agent.career.cron_score_jobs', 'agent.career.cron_score_jobs']);
 
@@ -239,6 +259,14 @@ test('Ohne brauchbare Bewertung ist alles gespeichert und nichts vorgemerkt; der
   await rated(scores(4, 4));
   await bare.run(CRON);
   assert.deepEqual((await matches()).map((r) => [r.score, r.to_offer]), [[4, true], [null, false]]);
+});
+
+test('Ein Urteil außerhalb von 1 bis 4 ist keines: gespeichert ohne Bewertung und nicht vorgemerkt; die übrigen gelten', async () => {
+  await seeker('kern_lena');
+  answer = () => ({ ergebnisliste: ['a', 'b', 'c', 'd'].map((referenznummer) => ({ referenznummer, stellenangebotsTitel: 'Töpferin' })) });
+  await rated(scores(9, 3, 0, 2));
+  await bare.run(CRON);
+  assert.deepEqual((await matches()).map((r) => [r.external_id, r.score, r.to_offer]), [['a', null, false], ['b', 3, true], ['c', null, false], ['d', 2, true]]);
 });
 
 test('Ohne Zielrolle, ohne eigenes Ja und mit Notschalter aus fragt niemand eine Börse; ohne Modell-Einstellung bricht der Lauf vorher ab', async () => {
@@ -322,35 +350,31 @@ test('Die Schlüssel der Börsen stehen in keinem Protokoll und in keinem Lauf-S
 });
 
 // ---- Markt-Zahlen -------------------------------------------------------------------------------------------------
-test('Markt-Zahlen: Such-Paare, Adressen und Zahlen wie im gebauten Ablauf; ein Ausfall kostet nur sein Paar', async () => {
+test('Markt-Zahlen: Such-Paare, Adressen und Zahlen; ein Ausfall kostet nur sein Paar', async () => {
   await context('career_planning__kern_erika', { target_roles: [{ title: ' Töpfer/in & Glas ' }, { title: 'zweite' }], target_locations: ['Bad Musterstadt', 'zweiter'] });
   await context('career_planning__kern_lena', { target_roles: [{ title: 'Glaserin' }] });
   await context('career_planning__kern_max', { target_roles: [{ title: 'Glaserin' }], target_locations: ['Remote'] });
   await context('career_planning__kern_kim', { target_roles: [{ title: 'Weberin' }], target_locations: ['Musterstadt'] });
-  const asked: Record<'built' | 'kern', HttpRequest[]> = { built: [], kern: [] };
-  const reply = (side: keyof typeof asked, req: HttpRequest): JsonObject => {
-    asked[side].push(req);
+  const asked: HttpRequest[] = [];
+  const reply = (req: HttpRequest): JsonObject => {
+    asked.push(req);
     if (new URL(req.url).searchParams.get('was') === 'Weberin') throw new KernError('http', 'http_timeout');
     // Kennt die Bundesagentur den Ort nicht, ist die Null keine Zahl.
     return new URL(req.url).searchParams.get('wo') === 'Remote' ? { maxErgebnisse: 0, woOutput: { suchmodus: 'UNGUELTIG' } } : { maxErgebnisse: 42, woOutput: { suchmodus: 'UMKREISSUCHE' } };
   };
 
-  const nodes = builtNodes('career', 'agent.career.cron_refresh_market_signals');
-  const pairs = await admin.one<JsonObject>(nodeOf(nodes, 'Load context').parameters.query!.replace(/^=/, ''));
-  const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<{ json: { signals: JsonObject[] } }[]>;
-  const helpers = { httpRequest: async (o: { url: string; headers: Record<string, string>; timeout: number }) => reply('built', { url: o.url, headers: o.headers, timeoutMs: o.timeout }) };
-  const built = (await new AsyncFunction('$', nodeOf(nodes, 'Fetch market data').parameters.jsCode!).call({ helpers }, (from: string) => nodeView({ 'Load context': pairs! }, from)))[0]!.json;
-
   let written: JsonObject = {};
-  const http = { request: async (req: HttpRequest) => { const body = reply('kern', req); return { status: 200, json: () => body }; } };
+  const http = { request: async (req: HttpRequest) => { const body = reply(req); return { status: 200, json: () => body }; } };
   const ran = await refreshSignals.run({ db, http, write: async (_to: unknown, p: JsonObject) => { written = p; return { ok: true, upserted: 2 }; } } as unknown as CronContext);
 
-  // Die Datenbank ordnet die Paare je Abfrage anders.
+  // Die Reihenfolge der Paare legt die Datenbank fest.
   const sorted = (list: unknown[]) => list.map((v) => JSON.stringify(v)).sort();
-  const read = (list: HttpRequest[]) => sorted(list.map(({ url, headers, timeoutMs }) => { const { origin, pathname, searchParams } = new URL(url); return [origin + pathname, [...searchParams].sort(), headers, timeoutMs]; }));
-  assert.deepEqual(read(asked.kern), read(asked.built));
-  assert.deepEqual(sorted(written.signals as JsonObject[]), sorted(built.signals));
-  assert.deepEqual([asked.built.length, built.signals.map((s) => [s.primary, s.secondary, s.postings_count]).sort(), ran], [4, [['Glaserin', '', 42], ['Töpfer/in & Glas', 'Bad Musterstadt', 42]], { pairs: 4, upserted: 2 }]);
-  // Gleich gelesen, verschieden geschrieben: das Leerzeichen.
-  assert.deepEqual([asked.built, asked.kern].map((list) => list.flatMap(({ url }) => /Bad.*Musterstadt/.exec(url) ?? [])), [['Bad%20Musterstadt'], ['Bad+Musterstadt']]);
+  const read = asked.map(({ url, headers, timeoutMs }) => { const { origin, pathname, searchParams } = new URL(url); return [origin + pathname, [...searchParams].sort(), headers, timeoutMs]; });
+  assert.deepEqual(sorted(read), sorted([['Töpfer/in & Glas', 'Bad Musterstadt'], ['Glaserin'], ['Glaserin', 'Remote'], ['Weberin', 'Musterstadt']].map(([was, wo]) => [
+    'https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs', [['page', '1'], ['size', '1'], ['was', was], ...(wo ? [['wo', wo]] : [])], { 'X-API-Key': 'jobboerse-jobsuche' }, 15_000])));
+  assert.deepEqual(sorted(written.signals as JsonObject[]), sorted([['Töpfer/in & Glas', 'Bad Musterstadt'], ['Glaserin', '']].map(([primary, secondary]) => (
+    { kind: 'postings', primary, secondary, postings_count: 42, raw: { maxErgebnisse: 42 } }))));
+  assert.deepEqual(ran, { pairs: 4, upserted: 2 });
+  // Das Leerzeichen als Pluszeichen, nicht als %20 wie bei der Stellen-Suche.
+  assert.deepEqual(asked.flatMap(({ url }) => /Bad.*Musterstadt/.exec(url) ?? []), ['Bad+Musterstadt']);
 });

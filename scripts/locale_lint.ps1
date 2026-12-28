@@ -29,7 +29,7 @@
 #   (13) Owner beim Vornamen: {owner} setzt core.fn_ui_texts ein (core.fn_owner_first_name); jeder Text mit {owner} hat in
 #       derselben Sprache einen Schwester-Text <key>.fallback ohne {owner} (fuer den Fall ohne Vornamen), jeder .fallback
 #       gehoert zu einem {owner}-Text; das Wort Owner steht in keinem deutschen Nutzer-Text.
-# Warnung (kein Fehler): Keys, deren Literal nirgends in Build-Defs, Migrationen, scripts/build/lib oder provisioning/desktop
+# Warnung (kein Fehler): Keys, deren Literal nirgends in Build-Defs, Quellen des Dienstes kern, Migrationen, scripts/build/lib oder provisioning/desktop
 #   (js/rs) vorkommt; dynamisch zusammengesetzte Familien sind ausgenommen (Liste am Warn-Block).
 # Usage: .\scripts\locale_lint.ps1 [-Verbose]
 param([switch]$Verbose)
@@ -39,6 +39,9 @@ $ErrorActionPreference = 'Stop'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot  = git -C $PSScriptRoot rev-parse --show-toplevel
 . (Join-Path $RepoRoot 'scripts\build\lib\umlaut.ps1')
+. (Join-Path $RepoRoot 'scripts\lib\config_reads.ps1')
+# Pakete im Dienst kern (Manifest "runtime": "kern"): Karten und Nachrichten stehen in packages/<pkg>/kern/**/*.ts statt in Build-Defs.
+$kernSources = @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | ForEach-Object { Get-KernSources $_.FullName })
 
 $script:failed = 0
 function Check([string]$Name, [scriptblock]$Body) {
@@ -360,9 +363,9 @@ Check 'Karten-Laien-Test: kurze Kartentexte ohne interne Begriffe (Ratchet je Ke
             [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) -match 'New-Hitl(Summary|Line|Note)' }) +
         @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\R__fn_*.sql') | Where-Object {
             $s = [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom); $s -match 'card_lines' -or $s -match "'kind',\s*'note'" })
-    foreach ($f in $src) {
-        $cmt = if ($f.Extension -eq '.sql') { '(?m)--.*$' } else { '(?m)#.*$' }
-        $txt = [regex]::Replace([System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom), $cmt, '')
+    $texts = @($kernSources | ForEach-Object { $_.Text }) + @($src | ForEach-Object {
+            [regex]::Replace([System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom), $(if ($_.Extension -eq '.sql') { '(?m)--.*$' } else { '(?m)#.*$' }), '') })
+    foreach ($txt in $texts) {
         foreach ($m in [regex]::Matches($txt, "'([a-z][a-z0-9_]*\.[a-z0-9_]+\.[a-z0-9_.]+)'")) { $keys[$m.Groups[1].Value] = $true }
     }
     $hit = [ordered]@{}
@@ -446,6 +449,7 @@ foreach ($f in $srcFiles) {
     $txt = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)
     [void]$corpus.Append([regex]::Replace($txt, '/\* ui-locale:begin [\s\S]*?/\* ui-locale:end \*/', ''))
 }
+foreach ($s in $kernSources) { [void]$corpus.Append($s.Text) }
 $corpusText = $corpus.ToString()
 $unused = @()
 foreach ($pkg in $cat.Keys) {

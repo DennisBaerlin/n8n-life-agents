@@ -34,7 +34,8 @@
 #   Port selbst belegen.
 #
 # -Twin <Paket> [-Case cc06,ce01 | -Shard k/n] = statt der Faelle oben der Zwillings-Lauf (scripts/lib/twin_run.ps1): Jeder Fall aus
-#   tests/agent/<Paket>/ laeuft vom selben Datenbestand aus unter n8n (a) und im Dienst kern (k), nur runtime.kern_packages ist anders.
+#   tests/agent/<Paket>/ laeuft vom selben Datenbestand aus unter n8n (a) und im Dienst kern (k), nur runtime.kern_packages ist anders. Nur fuer Pakete in
+#   n8n: Fuer ein umgezogenes (Manifest runtime kern) gibt es Seite a nicht mehr, der Aufruf lehnt ab.
 #   provisioning/kern/test/twin_report.ts vergleicht beide; ein roter Vergleich haelt die uebrigen Faelle nicht auf. Ohne -Case alle Faelle ausser
 #   skip, mit -Shard der k-te von n nach geschaetzter Dauer gleich langen Teilen.
 #   Szenarien: Feld scenarios des Falls, sonst bei <Paket>_e2e_cases provisioning/kern/test/fixtures/cases/e2e_scenarios.json, sonst tests/mock_llm.
@@ -117,11 +118,7 @@ function Send-InfraRequest([string]$Url, [string]$Json, [int]$TimeoutSec) {
         -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($Json)) | Out-Null
 }
 
-# --- Faelle mit dem Dienst provisioning/kern (Feld kern) ---
-$KernProject = (Get-TestN8nTarget -Container $conn.Container).Project
-$KernName    = Get-TestStackUnitName -Project $KernProject -Unit 'n8ntest-gwt-kern'
-$kernMode    = ''      # Zustand nach dem letzten Fall mit kern; leer = noch keiner
-$kernShipped = $null   # docker inspect von <projekt>-kern: Abbild, Nutzer, Einstieg, Volume
+# --- Faelle mit dem Dienst provisioning/kern (Feld kern); Start und Stopp: scripts/lib/test_stack.ps1, Abschnitt Test-Dienst kern ---
 function Wait-Until([int]$Sec, [scriptblock]$Probe) {
     $until = (Get-Date).AddSeconds($Sec)
     while ($true) {
@@ -131,94 +128,6 @@ function Wait-Until([int]$Sec, [scriptblock]$Probe) {
         Start-Sleep -Milliseconds 1000
     }
 }
-function Invoke-KernDocker([string]$What, [string[]]$DockerArgs) {
-    $r = Invoke-Native docker $DockerArgs
-    if ($r.Code -ne 0) { throw "$What fehlgeschlagen (Exit $($r.Code)): $(@($r.Output | Select-Object -Last 8) -join ' | ')" }
-    return ($r.Output -join "`n").Trim()
-}
-function Get-KernCaseValue([string]$Name) {
-    if ($Twin) { return @(if ($Name -eq 'package') { $Twin } else { $twinAgents }) }
-    @($allCases | Where-Object { $_.kern -and $_.kern.service -ne 'off' } | ForEach-Object { $_.body.$Name } | Sort-Object -Unique)
-}
-function Set-KernPackages([string]$Value) {
-    $got = Invoke-SqlViaTempFile -Container $conn.Container -Sql "UPDATE core.config SET value = '$Value' WHERE category = 'runtime' AND key = 'kern_packages' RETURNING value;"
-    if ($got -cne $Value) { throw "runtime.kern_packages = $Value nicht gesetzt: $got" }
-}
-# Vor dem ersten Abgleich mit gekoppeltem Owner gibt es den Container nicht, und docker stop scheiterte an ihm.
-function Stop-ShippedKern {
-    if (Invoke-KernDocker 'docker ps' @('ps', '-q', '--filter', "name=^$KernProject-kern$")) {
-        Invoke-KernDocker 'Anhalten des ausgelieferten Dienstes kern' @('stop', '-t', '40', "$KernProject-kern") | Out-Null
-    }
-}
-function Remove-KernService {
-    Invoke-Native docker @('stop', '-t', '40', $KernName) | Out-Null
-    Invoke-Native docker @('rm', '-fv', $KernName) | Out-Null
-}
-# Fuellt kern_code und kern.env auf dem Weg der Auslieferung, dann geht der ausgelieferte Dienst aus: Zwei zugleich laesst die Sperre in
-# der Datenbank nicht zu. Der Owner muss vorher gekoppelt sein (agent_state), sonst schreibt die Installation nichts.
-function Initialize-KernService {
-    $mocks = $script:TestStackMockSwitches
-    # hand-injected: Das Profil dev speichert diese zwei nie in core.env (collect_release_inputs), und ohne sie schreibt install_kern.sh
-    # kern.env nicht. Den Weg mit gespeicherten Werten geht genericity.yml.
-    if ($RealLlm) {
-        # Der Schluessel geht ueber die Umgebung hinein, nie als Argument: Argumente stehen in der Prozessliste. Ersetzen, denn ein Lauf ohne
-        # -RealLlm traegt den erfundenen ein.
-        $env:ANTHROPIC_API_KEY = [string](Read-DotEnvValues (Join-Path $RepoRoot '.env'))['TEST_ANTHROPIC_API_KEY']
-        try { Invoke-KernDocker 'ANTHROPIC_API_KEY in core.env' @('exec', '-e', 'ANTHROPIC_API_KEY', $conn.Container, 'sh', '-c', 'sed -i "/^ANTHROPIC_API_KEY=/d" /etc/lifeagents/core.env && printf "ANTHROPIC_API_KEY=%s\n" "$ANTHROPIC_API_KEY" >> /etc/lifeagents/core.env') | Out-Null }
-        finally { Remove-Item Env:ANTHROPIC_API_KEY }
-    }
-    foreach ($k in 'TELEGRAM_BOT_TOKEN', 'ANTHROPIC_API_KEY') {
-        Invoke-KernDocker "$k in core.env" @('exec', $conn.Container, 'sh', '-c', 'grep -q "^$1=." /etc/lifeagents/core.env || printf "%s=%s\n" "$1" "$2" >> /etc/lifeagents/core.env', 'sh', $k, $script:TestStackMockAnswers[$k]) | Out-Null
-    }
-    $said = foreach ($pkg in Get-KernCaseValue 'package') {
-        Invoke-KernDocker "lifeagents package activate $pkg" @('exec', '-e', "LIFEAGENTS_TELEGRAM_API=$($mocks.LIFEAGENTS_TELEGRAM_API)", $conn.Container, 'lifeagents', 'package', 'activate', $pkg)
-    }
-    foreach ($w in @(@('KERN_MODEL_URL', $(if (-not $RealLlm) { $mocks.LIFEAGENTS_LLM_UPSTREAM })), @('TELEGRAM_API_URL', $mocks.LIFEAGENTS_TELEGRAM_API))) {
-        $line = (Invoke-Native docker @('exec', $conn.Container, 'grep', "^$($w[0])=", '/kern/kern.env')).Output -join '|'
-        # Ohne Ziel steht die Zeile nicht da, dann ruft der Dienst wie beim Nutzer api.anthropic.com.
-        if ($line -cne $(if ($w[1]) { "$($w[0])=$($w[1])" } else { '' })) { throw "kern.env zeigt mit $($w[0]) nicht auf die Attrappe (erwartet $($w[1])) - der Dienst riefe die echte Adresse. Ausgabe des Abgleichs: $(@("$said" -split "`n" | Select-Object -Last 6) -join ' | ')" }
-    }
-    Stop-ShippedKern
-    $script:kernShipped = (Invoke-KernDocker 'docker inspect kern' @('inspect', "$KernProject-kern") | ConvertFrom-Json)[0]
-}
-function Wait-KernHealth {
-    if (Wait-Until 60 { (Invoke-Native docker @('exec', $conn.Container, 'curl', '-fsS', '--max-time', '2', '-o', '/dev/null', 'http://127.0.0.1:8095/health')).Code -eq 0 }) { return }
-    throw "Test-Dienst kern antwortet nicht: $((Invoke-Native docker @('logs', '--tail', '8', $KernName)).Output -join ' | ')"
-}
-function Start-KernService([switch]$WrongSecret) {
-    $c = $kernShipped.Config
-    $volume = [string]($kernShipped.Mounts | Where-Object { $_.Destination -eq '/kern' }).Name
-    $entry = [string]$c.Entrypoint[-1]
-    if ($WrongSecret) {
-        # Erst nach dem Einlesen von kern.env: Die Datei ueberschreibt, was der Container mitbringt.
-        $own = $entry.Replace('exec node ', "export KERN_SECRET=test-fake-kern-secret-not-known-to-n8n`nexec node ")
-        if ($own -ceq $entry) { throw "Einstieg von $KernProject-kern ohne 'exec node' - Geheimnis nicht austauschbar." }
-        $entry = $own
-    }
-    # docker-lokal: Abbild des ausgelieferten Dienstes, der Verbund hat es schon
-    Invoke-KernDocker 'Start des Test-Dienstes kern' (@('run', '-d', '--pull', 'never') + (Get-TestStackUnitCommon $KernProject 'n8ntest-gwt-kern' $RepoRoot) + @(
-        '--user', $c.User, '--init', '--read-only', '--tmpfs', '/tmp:size=16m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '-v', "${volume}:/kern:ro",
-        '-e', 'NODE_OPTIONS=--dns-result-order=ipv4first', '-e', "KERN_AGENTS=$((Get-KernCaseValue 'agent') -join ',')", '-e', 'KERN_CRONS=', '-e', 'KERN_INGRESS=off',
-        '--entrypoint', 'sh', $c.Image, '-c', $entry)) | Out-Null
-    Wait-KernHealth
-}
-function Set-KernService([string]$Mode) {
-    if ($Mode -eq $kernMode -and $Mode -eq 'on') { return }
-    $script:kernMode = 'changing'
-    Remove-KernService
-    if ($Mode -eq 'off') { Stop-ShippedKern }
-    elseif (-not $kernShipped) { Initialize-KernService }
-    if ($Mode -in @('on', 'wrong_secret')) { Start-KernService -WrongSecret:($Mode -eq 'wrong_secret') }
-    $script:kernMode = $Mode
-}
-# Am Ende jedes Laufs: Bliebe der Schalter stehen, riefe jede spaetere Suite auf diesem Verbund einen Dienst, den es nicht mehr gibt.
-function Stop-KernCases {
-    if (-not $kernMode) { return }
-    Remove-KernService
-    Invoke-Native docker @('stop', '-t', '40', "$KernProject-kern") | Out-Null   # laeuft noch, wenn die Vorbereitung abbrach
-    Set-KernPackages 'none'
-}
-
 # Test-KernRun: prueft Knoten, Rueckgabe und Lauf-Zeilen eines Vermittler-Laufs -> Fehlertexte, leer = in Ordnung.
 function Test-KernRun($Kern, $Exec, [string[]]$RunIds) {
     $rd = $Exec.data.resultData.runData
@@ -286,7 +195,7 @@ function Test-KernCard($Case) {
         if ($runs.Count -ne 1 -or $parked -ne '1') { "Bei offener Karte $($runs.Count) neue Zeile(n) in agent.runs, davon $parked wartend, erwartet je 1" }
         if (@(Get-WaitingExecs $since).Count) { 'Bei offener Karte wartet ein n8n-Lauf' }
         if ($Case.kern.card -eq 'restart') {
-            Invoke-KernDocker 'Neustart des Test-Dienstes kern' @('restart', '-t', '40', $KernName) | Out-Null
+            Invoke-KernDocker 'Neustart des Test-Dienstes kern' @('restart', '-t', '40', $TestKern.Name) | Out-Null
             Wait-KernHealth
         }
         Invoke-HitlResume -Url (Get-HitlResumeUrl -Request $card -Approved $true -BridgeUrl $N8N_URL)
@@ -335,6 +244,8 @@ foreach ($tc in @($allCases | Where-Object { $_.PSObject.Properties['kern'] })) 
     if ($tc.kern.card -and $tc.kern.card -cnotin @('open', 'restart')) { throw "$($tc.id): kern.card '$($tc.kern.card)' unbekannt" }
     if ($tc.kern.card -and $tc.kern.rows -notmatch ' WHERE .') { throw "$($tc.id): kern.rows ohne WHERE - der Fall leerte die ganze Tabelle" }
 }
+function Get-KernCaseValue([string]$Name) { @($allCases | Where-Object { $_.kern -and $_.kern.service -ne 'off' } | ForEach-Object { $_.body.$Name } | Sort-Object -Unique) }
+Enter-TestKern $conn.Container $RepoRoot (Get-KernCaseValue 'package') (Get-KernCaseValue 'agent')
 if (($Case -or $Shard -or $RealLlm) -and -not $Twin) { throw "-Case, -Shard und -RealLlm gelten nur mit -Twin (sonst -Id)." }
 if ($Twin) {
     if ($Id) { throw "-Twin geht nicht zusammen mit -Id." }
@@ -345,6 +256,7 @@ if ($Twin) {
     $twinAudience = @{}; foreach ($r in $routes) { $twinAudience[$r.Name] = $r.Audience }
     $odd = @($twinAgents | Where-Object { $_ -cnotin @($routes | Where-Object { $_.Package -eq $Twin }).Name })
     if ($odd.Count) { throw "-Twin ${Twin}: kein Agent dieses Pakets: $($odd -join ', ')" }
+    Enter-TestKern $conn.Container $RepoRoot @($Twin) $twinAgents -RealLlm:$RealLlm
     $twinPlan = @(Get-TwinPlan $Twin @($Case | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) $Shard)
 }
 if ($ForceAbortId -and $ForceAbortId -notin @(if ($Twin) { $twinPlan.Test.Id } else { $cases.id })) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
@@ -514,7 +426,7 @@ foreach ($tc in $cases) {
                 $failed++; continue
             }
         }
-        if ($kern.service -eq 'late') { Start-KernService; $kernMode = 'on' }
+        if ($kern.service -eq 'late') { Start-KernService; $TestKern.Mode = 'on' }
 
         $ex = $null; $start = Get-Date
         while ($true) {

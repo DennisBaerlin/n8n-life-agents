@@ -4,7 +4,7 @@
 #   Quellen Tokens  config/ui.*, scripts/lib/ui_tokens.ps1, scripts/lib/ui_art.ps1, scripts/build_ui_tokens.ps1 -> build_ui_tokens.ps1
 #   Quellen Site    docs/site/{content,layouts,static,data,hugo.toml}, scripts/build_site.ps1                    -> build_site.ps1
 #   Quellen fn-Katalog packages/*/db/migrations/R__fn_*.sql, scripts/gen_fn_catalog.ps1                -> gen_fn_catalog.ps1
-#   Quellen Einstellungs-Uebersicht Manifeste, packages/*/db (ohne V__), Workflows, contexts, provisioning *.sh|*.tpl,
+#   Quellen Einstellungs-Uebersicht Manifeste, packages/*/db (ohne V__), Workflows, kern/*.ts, contexts, provisioning *.sh|*.tpl,
 #                  scripts/gen_config_catalog.ps1, scripts/lib/config_reads.ps1                          -> gen_config_catalog.ps1
 #   (Merge-Commits fahren keine Commit-Hooks, und die Kataloge fuehrt git per merge=union aus beiden Seiten zusammen (.gitattributes):
 #   ohne diesen Lauf stehen nach dem Merge zweier fn-Branches doppelte oder veraltete Zeilen drin.)
@@ -32,7 +32,7 @@ function Get-RegenerateTargets([string[]]$Changed) {
     $site = @($norm | Where-Object { $_ -match '^(docs/site/(content|layouts|static|data)/|docs/site/hugo\.toml$|scripts/build_site\.ps1$)' }).Count -gt 0
     $fn = @($norm | Where-Object { $_ -match '^(packages/[^/]+/db/migrations/R__fn_[^/]*\.sql$|scripts/gen_fn_catalog\.ps1$)' }).Count -gt 0
     # Quellen wie der Scanner in scripts/lib/config_reads.ps1 (angewandte V__-Migrationen zaehlen dort nicht)
-    $cfg = @($norm | Where-Object { $_ -match '^(packages/[^/]+/manifest\.json$|packages/[^/]+/db/(?!migrations/V\d+__).*\.sql$|packages/[^/]+/workflows/[^/]+\.json$|packages/[^/]+/contexts/[^/]+\.md$|provisioning/.*\.(sh|tpl)$|scripts/(gen_config_catalog|lib/config_reads)\.ps1$)' }).Count -gt 0
+    $cfg = @($norm | Where-Object { $_ -match '^(packages/[^/]+/manifest\.json$|packages/[^/]+/db/(?!migrations/V\d+__).*\.sql$|packages/[^/]+/workflows/[^/]+\.json$|packages/[^/]+/kern/.*\.ts$|packages/[^/]+/contexts/[^/]+\.md$|provisioning/.*\.(sh|tpl)$|scripts/(gen_config_catalog|lib/config_reads)\.ps1$)' }).Count -gt 0
     # build_ui_tokens schreibt auch ins Site-Partial: nach einem Token-Lauf ist die Site mit zu bauen
     return [pscustomobject]@{ Tokens = $tokens; Site = ($site -or $tokens); FnCatalog = $fn; ConfigCatalog = $cfg }
 }

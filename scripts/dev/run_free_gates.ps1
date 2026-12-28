@@ -99,17 +99,11 @@ $Gates = [ordered]@{
     backup_10     = @{ Min = 4.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '10' } }   # Min geschaetzt (zwei volle Wiederherstellungen), nach dem ersten Lauf messen
     n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
     infra        = @{ Min = 4.6; Script = 'scripts\infra_test.ps1' }   # gemessen 0,6 ohne die Faelle zum Dienst kern; mit ihnen geschaetzt, nach dem ersten Lauf messen
-    # twin_<Paket>: derselbe Auftrag unter n8n und im Dienst kern. Die Teile bildet Get-TwinPlan (scripts/lib/twin_run.ps1) nach geschaetzter Dauer; Min = Summe der
-    # gemessenen Durchgaenge plus 0,5 fuer Umschalten und Aufwaermen. So viele Teile, dass jeder samt Ruestzeit (rund 2 min) unter 5 min bleibt.
+    # twin_<Paket>: derselbe Auftrag unter n8n und im Dienst kern, nur fuer Pakete, die noch in n8n laufen. Die Teile bildet Get-TwinPlan
+    # (scripts/lib/twin_run.ps1) nach geschaetzter Dauer; Min = geschaetzte Durchgaenge plus 0,5 fuer Umschalten und Aufwaermen, nach dem ersten
+    # Lauf messen. So viele Teile, dass jeder samt Ruestzeit (rund 2 min) unter 5 min bleibt.
     # OnRequest: laeuft nur, wenn -Suites es mit Nummer nennt. Alle Faelle der Finanzen braucht nur die Umstellung, sonst reichen die vier Teile: In sie faellt,
     # weil die laengsten Faelle zuerst verteilt werden, auch der Fall mit den eingebauten Fehlern und der mit Ablauf.
-    twin_career_1 = @{ Min = 2.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '1/6' } }
-    twin_career_2 = @{ Min = 2.1; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '2/6' } }
-    twin_career_3 = @{ Min = 2.2; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '3/6' } }
-    twin_career_4 = @{ Min = 2.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '4/6' } }
-    twin_career_5 = @{ Min = 2.8; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '5/6' } }
-    twin_career_6 = @{ Min = 2.6; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'career'; Shard = '6/6' } }
-    # Uebrige Bereiche: Min geschaetzt, nach dem ersten Lauf messen.
     twin_paperless_1 = @{ Min = 1.6; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'paperless'; Shard = '1/1' } }
     twin_core_1 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '1/4' } }
     twin_core_2 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '2/4' } }
@@ -158,25 +152,25 @@ $Gates = [ordered]@{
     llm_gateway   = @{ Min = 0.9; Script = 'scripts\dev\llm_gateway_test.ps1' }
     # Mock-Routing je Agent-Ziel (Default-Erkennung tool_* deckt alle Write-Tools; -WriteTools wuerde nur verengen). Die festen
     # Zusatzfaelle von mock_route_test laufen nur im Teil 1.
-    mr_orch_1     = @{ Min = 3.1; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '1/3' } }
-    mr_orch_2     = @{ Min = 1.7; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '2/3' } }
-    mr_orch_3     = @{ Min = 1.9; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '3/3' } }
+    # mr_orch_* und real_ingress_1, _4, _5: darin 0,5 geschaetzt fuer den Start des Dienstes kern (Start-TestKernForCases), nach dem ersten Lauf messen.
+    mr_orch_1     = @{ Min = 3.6; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '1/3' } }
+    mr_orch_2     = @{ Min = 2.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '2/3' } }
+    mr_orch_3     = @{ Min = 2.4; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '3/3' } }
     mr_finance_1  = @{ Min = 1.5; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance'; WebhookPath = 'finance-test'; CasesFile = 'tests\agent\finance\finance_cases.json'; Shard = '1/2' } }
     mr_finance_2  = @{ Min = 2.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance'; WebhookPath = 'finance-test'; CasesFile = 'tests\agent\finance\finance_cases.json'; Shard = '2/2' } }
     mr_advisor    = @{ Min = 1.6; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance_advisor'; WebhookPath = 'advisor-test'; CasesFile = 'tests\agent\finance\advisor_cases.json' } }
     mr_guide      = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.guide'; WebhookPath = 'guide-test'; CasesFile = 'tests\agent\core\guide_cases.json' } }
     mr_monitor    = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.monitor'; WebhookPath = 'monitor-test'; CasesFile = 'tests\agent\core\monitor_cases.json' } }
-    mr_career     = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.career_advisor'; WebhookPath = 'career-test'; CasesFile = 'tests\agent\career\career_cases.json' } }
     mr_estate     = @{ Min = 0.7; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.estate_advisor'; WebhookPath = 'estate-test'; CasesFile = 'tests\agent\estate\estate_cases.json' } }
     mr_paperless  = @{ Min = 0.1; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.paperless_assistant'; WebhookPath = 'paperless-test'; CasesFile = 'tests\agent\paperless\paperless_cases.json'; AgentNode = 'Document Agent' } }
     # real_ingress: fuenf Teile, weil zwei Faelle allein rund 2,5 Min brauchen (ri116, ri132) und das Teil mit ihnen unter der Grenze bleiben
     # muss. Min der Teile aus den Fall-Zeiten der frueheren drei Teile gerechnet (Select-TestShard teilt nach Fallzahl); nach dem ersten
     # Lauf mit fuenf Teilen aus der Job-Zusammenfassung nachziehen.
-    real_ingress_1  = @{ Min = 1.4; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '1/5' } }
+    real_ingress_1  = @{ Min = 1.9; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '1/5' } }
     real_ingress_2  = @{ Min = 1.0; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '2/5' } }
     real_ingress_3  = @{ Min = 1.9; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '3/5' } }
-    real_ingress_4  = @{ Min = 4.6; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '4/5' } }
-    real_ingress_5  = @{ Min = 3.0; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '5/5' } }
+    real_ingress_4  = @{ Min = 5.1; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '4/5' } }
+    real_ingress_5  = @{ Min = 3.5; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '5/5' } }
     plan_rollout  = @{ Min = 1.4; Script = 'scripts\dev\plan_rollout_test.ps1' }   # Gefuehrte Abfolge am Laufende gegen die Mocks
     monitor_probe = @{ Min = 1.5; Script = 'scripts\dev\monitor_probe_test.ps1' }   # Waechter-Heartbeat Ende-zu-Ende gegen die Mocks
     conversation_1  = @{ Min = 3.1; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '1/2' } }
@@ -187,14 +181,13 @@ $Gates = [ordered]@{
 # freier Buendel, weil jedes Stueck dann ein Ausschnitt einer Reihenfolge ist, die lokal schon auf einem Substrat laeuft. Ein Stueck
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
-$GroupA = @('infra', '|', 'twin_career_1', '|', 'twin_career_2', '|', 'twin_career_3', '|', 'twin_career_4', '|', 'twin_career_5', '|', 'twin_career_6', '|',
-    'twin_paperless_1', '|', 'twin_core_1', '|', 'twin_core_2', '|', 'twin_core_3', '|', 'twin_core_4', '|', 'twin_estate_1', '|', 'twin_estate_2', '|', 'twin_estate_3', '|', 'twin_estate_4', '|', 'twin_finance_1', '|',
+$GroupA = @('infra', '|', 'twin_paperless_1', '|', 'twin_core_1', '|', 'twin_core_2', '|', 'twin_core_3', '|', 'twin_core_4', '|', 'twin_estate_1', '|', 'twin_estate_2', '|', 'twin_estate_3', '|', 'twin_estate_4', '|', 'twin_finance_1', '|',
     'twin_finance_2', '|', 'twin_finance_3', '|', 'twin_finance_4', '|', 'twin_finance_5', '|', 'twin_finance_6', '|', 'twin_finance_7', '|',
     'twin_finance_8', '|', 'twin_finance_9', '|', 'twin_finance_10', '|', 'twin_finance_11', '|', 'twin_finance_12', '|', 'twin_finance_13', '|',
     'twin_finance_14', '|', 'twin_finance_15', '|', 'twin_finance_16', '|', 'twin_finance_17', '|', 'twin_finance_18', '|', 'twin_finance_19', '|',
     'twin_finance_20', '|', 'twin_finance_21', '|', 'twin_finance_22', '|', 'twin_finance_23', '|', 'twin_finance_24', '|', 'twin_finance_25', '|', 'twin_finance_26', '|', 'twin_finance_27', '|', 'twin_finance_28', '|',
             'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
-            'mr_guide', 'mr_monitor', 'mr_career', 'mr_paperless')
+            'mr_guide', 'mr_monitor', 'mr_paperless')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime_1', '|', 'runtime_2', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'hitl_card', '|', 'mr_estate',
             'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', 'real_ingress_2', 'real_ingress_3', '|', 'real_ingress_4', '|', 'real_ingress_5', '|',

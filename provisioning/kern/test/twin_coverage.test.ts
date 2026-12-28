@@ -24,7 +24,7 @@ interface Manifest {
 }
 interface FileCase { pkg: string; spec: JsonObject }
 // Ein Fall des Vergleichs-Laufs. outcome: was mit jeder Karte geschieht, null ohne Karte. red: mit eingebautem Fehler.
-type TwinCase = AgentCase & { agent?: string; outcome?: CardOutcome | null; scenarios?: Scenario[]; red?: unknown };
+type TwinCase = Omit<AgentCase, 'outcome'> & { agent?: string; outcome?: CardOutcome | null; scenarios?: Scenario[]; red?: unknown };
 interface CronTest { cron: string; file: string; title: string }
 interface Sources {
   cases: Pick<LoadedCase, 'agent' | 'spec'>[]; scenarios: Scenario[];
@@ -84,7 +84,7 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
     const owner = [home(agent), manifests.find((m) => m.name === 'core'), ...manifests].find((m) => m?.provides?.tools?.includes(name));
     return owner && `${owner.name}:${name}`;
   };
-  const count = (agent: string, spec: AgentCase, called: string, outcome: CardOutcome | null): void => {
+  const count = (agent: string, spec: Pick<AgentCase, 'quarantined' | 'chat_id'>, called: string, outcome: CardOutcome | null): void => {
     // Ein Fall ohne geladenen Agenten läuft im Kern nicht und belegt für ein umgezogenes Paket nichts.
     if (spec.quarantined || (home(agent)?.runtime === 'kern' && !registry.agents.has(agent))) return;
     const tool = toolKey(agent, called);
@@ -97,16 +97,19 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
     for (const stage of stages(tier, member, outcome)) seen.add(exit(tool, tier, stage, outcome));
   };
 
-  // Der Fall-Läufer lehnt jede Karte ab, die Schreib-Probe bestätigt jede, bei adjust die zweite. Ohne Szenario läuft ein Fall nicht.
+  // Der Fall-Läufer lehnt jede Karte ab. Die Schreib-Probe bestätigt jede, bei adjust die zweite, außer outcome sagt es anders; ein Aufruf,
+  // der ohne outcome abgelehnt werden soll, bekommt keine Karte. Ohne Szenario läuft ein Fall nicht.
   const played = (spec: E2eCase): Scenario | undefined => pickScenario({ ...spec, task: spec.adjust?.text ?? spec.task }, src.e2eScenarios);
   for (const { agent, spec } of src.cases) if (spec.expected_tool && pickScenario(spec, src.scenarios)) count(agent, spec, spec.expected_tool, 'declined');
-  for (const { agent, spec } of src.e2e) for (const call of played(spec)?.calls ?? []) count(agent, spec, call.tool, spec.is_negative ? null : 'approved');
+  for (const { agent, spec } of src.e2e) for (const call of played(spec)?.calls ?? []) count(agent, spec, call.tool, spec.is_negative ? null : spec.outcome ?? (call.refused ? null : 'approved'));
+  // Den Vergleichs-Lauf und die Text-Fälle der Zeitpläne spielt nur n8n: Für ein umgezogenes Paket belegen sie nichts.
+  const inKern = (pkg: string): boolean => manifests.find((m) => m.name === pkg)?.runtime === 'kern';
   // Hier trägt jeder Fall seine Szenarien selbst; ohne Angabe spricht der erste Agent des Pakets.
   for (const { pkg, spec } of src.twins) {
     const outcome = spec.outcome ?? null;
     assert.ok(outcome === null || OUTCOMES.includes(outcome), `${spec.id}: outcome ${outcome}`);
     const agent = spec.agent ?? manifests.find((m) => m.name === pkg)?.provides?.agents?.[0];
-    if (!agent || spec.red) continue;
+    if (!agent || spec.red || inKern(pkg)) continue;
     for (const call of (spec.scenarios ?? []).flatMap((s) => s.calls ?? [])) count(typeof agent === 'string' ? agent : agent.name, spec, call.tool, outcome);
   }
   for (const { cron, file, title } of src.cronTests) {
@@ -116,7 +119,7 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
   // Fälle mit harness statt workflow prüfen einen Baustein, nicht den Zeitplan.
   for (const { pkg, spec } of src.crons) {
     const name = /\.cron_(\w+)$/.exec(String(spec.workflow ?? ''))?.[1];
-    if (name && !spec.quarantined) seen.add(`${pkg}.${name}`);
+    if (name && !spec.quarantined && !inKern(pkg)) seen.add(`${pkg}.${name}`);
   }
   for (const { spec } of src.ingress) {
     // Der Tipp eines Fremden erreicht den Handler nicht.
@@ -144,10 +147,10 @@ function report(m: Manifest, seen: ReadonlySet<string>): string[] {
   return [`${m.name}: ${open.map((o) => `${KINDS[o.kind]} ${o.all - o.missing.length} von ${o.all}`).join(', ')}`, ...lines];
 }
 
-// Zeitpläne, die kein Fall startet, sondern ein Test gegen die Knoten des gebauten Ablaufs rechnet.
+// Zeitpläne, die kein Fall startet, sondern ein eigener Test prüft.
 const CRON_TESTS: CronTest[] = [
-  { cron: 'career.score_jobs', file: 'career_jobs.test.ts', title: 'Zwei Personen: Anfrage, gespeicherte und vorgemerkte Stellen wie im gebauten Ablauf, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht' },
-  { cron: 'career.refresh_market_signals', file: 'career_jobs.test.ts', title: 'Markt-Zahlen: Such-Paare, Adressen und Zahlen wie im gebauten Ablauf; ein Ausfall kostet nur sein Paar' },
+  { cron: 'career.score_jobs', file: 'career_jobs.test.ts', title: 'Zwei Personen: ganze Anfrage, gespeicherte und vorgemerkte Stellen, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht' },
+  { cron: 'career.refresh_market_signals', file: 'career_jobs.test.ts', title: 'Markt-Zahlen: Such-Paare, Adressen und Zahlen; ein Ausfall kostet nur sein Paar' },
 ];
 
 // ---- Repo ---------------------------------------------------------------------------------------------------------
@@ -186,11 +189,12 @@ const routed = (expected_tool: string, more: Partial<AgentCase> = {}, agent = 'a
 const written = (task: string, more: Partial<E2eCase> = {}) => ({ agent: 'a1', spec: { id: 'e', task, chat_id: 'test_e2e_e', verify_sql: 'SELECT 1', expect: 1, ...more } });
 const calling = (match: string, ...tools: string[]): Scenario => ({ match, calls: tools.map((name) => ({ tool: name })) });
 const twin = (more: Partial<TwinCase>): { pkg: string; spec: TwinCase } => ({ pkg: 'demo', spec: { id: 'tw', scenarios: [calling('los', 'tool_add')], ...more } });
+const N8N: Manifest = { ...DEMO, runtime: undefined };
 const see = (src: Partial<Sources>, demo = DEMO): Set<string> => covered([CORE, demo], REGISTRY, { cases: [], scenarios: [{ match: 'hallo' }], e2e: [], e2eScenarios: [], crons: [], ingress: [], twins: [], cronTests: [], ...src });
 
 test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
   const change = (stage: string, outcome: string): string => `demo:change ${stage} ${outcome}`;
-  const rows: [string, Partial<Sources>, string[]][] = [
+  const rows: [string, Partial<Sources>, string[], Manifest?][] = [
     ['Lese-Werkzeug', { cases: [routed('tool_look')] }, ['demo:look']],
     ['Ablehnung', { cases: [routed('tool_add')] }, ['demo:add', 'demo:add declined']],
     ['zweistufig, der Owner fragt', { cases: [routed('tool_change', { chat_id: CASE_OWNER })] }, ['demo:change', change('owner', 'declined')]],
@@ -201,25 +205,29 @@ test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
     ['Anpassen: es zählt die zweite Karte', { e2e: [written('Los', { adjust: { text: 'Lieber morgen', changes: [] } })], e2eScenarios: [calling('los', 'tool_look'), calling('lieber', 'tool_add')] }, ['demo:add', 'demo:add approved']],
     ['ohne Szenario', { cases: [routed('tool_look')], scenarios: [], e2e: [written('Los')] }, []],
     ['in Quarantäne', { cases: [routed('tool_look', { quarantined: true })] }, []],
-    ['Zeitplan in Quarantäne', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily', quarantined: true } }] }, []],
+    ['Zeitplan in Quarantäne', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily', quarantined: true } }] }, [], N8N],
     ['Knopf in Quarantäne', { ingress: [{ pkg: 'core', spec: { callback_data: 'dm:1', quarantined: true } }] }, []],
     ['Agent eines umgezogenen Pakets nicht geladen', { cases: [routed('tool_look', {}, 'a2')] }, []],
     ['Schreib-Fall, der nichts schreiben darf', { e2e: [written('Los', { is_negative: true })], e2eScenarios: [calling('los', 'tool_add')] }, ['demo:add']],
+    ['Schreib-Fall, Karte läuft ab', { e2e: [written('Los', { outcome: 'expired' })], e2eScenarios: [{ match: 'los', calls: [{ tool: 'tool_add', refused: true }] }] }, ['demo:add', 'demo:add expired']],
+    ['Schreib-Fall, ohne Karte abgelehnt', { e2e: [written('Los')], e2eScenarios: [{ match: 'los', calls: [{ tool: 'tool_look' }, { tool: 'tool_add', refused: true }] }] }, ['demo:look', 'demo:add']],
     // Beide Szenarien passen; die Attrappe nimmt das längere, auch wenn das kürzere vorn steht.
     ['zwei passende Szenarien', { e2e: [written('Bitte lege die Probe an')], e2eScenarios: [calling('lege', 'tool_look'), calling('Lege die Probe', 'tool_add')] }, ['demo:add', 'demo:add approved']],
-    ['Zeitplan', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily' } }, { pkg: 'demo', spec: { harness: 'card-test' } }] }, ['demo.daily']],
-    ['Vergleichs-Fall, Karte läuft ab', { twins: [twin({ outcome: 'expired' })] }, ['demo:add', 'demo:add expired']],
+    ['Zeitplan', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily' } }, { pkg: 'demo', spec: { harness: 'card-test' } }] }, ['demo.daily'], N8N],
+    ['Zeitplan eines umgezogenen Pakets als Text-Fall', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily' } }] }, []],
+    ['Vergleichs-Fall, Karte läuft ab', { twins: [twin({ outcome: 'expired' })] }, ['demo:add', 'demo:add expired'], N8N],
+    ['Vergleichs-Fall eines umgezogenen Pakets', { twins: [twin({ outcome: 'expired' })] }, []],
     ['Vergleichs-Fall eines Mitglieds, bestätigt', { twins: [twin({ outcome: 'approved', chat_id: MEMBER, scenarios: [calling('los', 'tool_look', 'tool_change')] })] },
-      ['demo:look', 'demo:change', change('co', 'approved'), change('member', 'approved')]],
-    ['Vergleichs-Fall ohne Karte', { twins: [twin({ outcome: null })] }, ['demo:add']],
-    ['Vergleichs-Fall mit eingebautem Fehler und in Quarantäne', { twins: [twin({ outcome: 'approved', red: {} }), twin({ outcome: 'approved', quarantined: true })] }, []],
+      ['demo:look', 'demo:change', change('co', 'approved'), change('member', 'approved')], N8N],
+    ['Vergleichs-Fall ohne Karte', { twins: [twin({ outcome: null })] }, ['demo:add'], N8N],
+    ['Vergleichs-Fall mit eingebautem Fehler und in Quarantäne', { twins: [twin({ outcome: 'approved', red: {} }), twin({ outcome: 'approved', quarantined: true })] }, [], N8N],
     ['Zeitplan mit eigenem Test', { cronTests: [{ cron: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke ist nur bei runtime kern rot' }] }, ['demo.daily']],
     ['Knöpfe', { ingress: [{ pkg: 'core', spec: { before: [{ callback_data: 'dm:1' }] } }, { pkg: 'core', spec: { gate_decision: 'approve' } }, { pkg: 'core', spec: { kind: 'llm_pause' } }] }, ['dm', 'hitl', 'llm']],
     ['Knopf eines Fremden', { ingress: [{ pkg: 'core', spec: { callback_data: 'dm:1', expect_node: 'Discard non-owner callback' } }] }, []],
   ];
-  for (const [name, src, expected] of rows) assert.deepEqual([...see(src)].sort(), expected.toSorted(), name);
+  for (const [name, src, expected, demo] of rows) assert.deepEqual([...see(src, demo)].sort(), expected.toSorted(), name);
   // Noch nicht umgezogen: Der Fall zählt auch ohne geladenen Agenten, mit dem Namen aus dem Manifest.
-  assert.deepEqual([...see({ cases: [routed('tool_look', {}, 'a2')] }, { ...DEMO, runtime: undefined })], ['demo:look']);
+  assert.deepEqual([...see({ cases: [routed('tool_look', {}, 'a2')] }, N8N)], ['demo:look']);
 });
 
 test('Gegenprobe: ein Zeitplan mit falschem Titel oder ein Vergleichs-Fall mit unbekanntem Ausgang ist rot', () => {
@@ -241,6 +249,6 @@ test('Gegenprobe: eine Lücke ist nur bei runtime kern rot', () => {
   for (const item of all) {
     const seen = new Set([...all].filter((other) => other !== item));
     assert.deepEqual(problems([CORE, DEMO], seen), [item]);
-    assert.deepEqual(problems([CORE, { ...DEMO, runtime: undefined }], seen), [], item);
+    assert.deepEqual(problems([CORE, N8N], seen), [], item);
   }
 });

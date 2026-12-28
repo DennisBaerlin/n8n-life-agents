@@ -201,8 +201,8 @@ if ($seed.Code -ne 0) { throw "Fixture-Seed (Container-DB) fehlgeschlagen: $($se
 # liefert found=false). Idempotent; der Validierungs-Trigger akzeptiert numerisch+unique — das Fixture-Seed
 # vergibt keine telegram_user_id (haengt Lena ohne tg-id an), daher kein Unique-Konflikt.
 # Lena (person_id=lena, partner) bekommt eine eigene tg-id (880055200) -> der per-Person-Isolations-Case
-# (ri16) feuert als Lena; sie ist career-nicht-onboarded (ihre career.onboarding_state-Zeilen existieren nicht),
-# der Owner ist career-onboarded (util_seed_test_fixtures) -> das Gate greift pro Person.
+# (ri16) feuert als Lena, sein Gegenstueck (ri16b) als Owner: An der chat_id im Auftrag haengt, wessen Einrichtung
+# der Agent sieht.
 $PairedUid     = $TestOwnerTelegramUid
 $PairedUidLena = 880055200
 # Textkatalog: feste Sprachen je Person (Owner = de, Lena = en) -> die Text-Asserts (expect_texts) pruefen,
@@ -494,7 +494,7 @@ function Save-ReplayLost { $script:replayLost += @(Get-MockLlmRequests -Containe
 Clear-MockLlmRequests -Container $Container
 
 $personaDirty = $null   # Person, deren Persona der vorige Fall gesetzt hat (ein fruehes continue ueberspringt den Reset)
-foreach ($tc in $cases) {
+try { Start-TestKernForCases $Container $RepoRoot $cases $routeAgents; foreach ($tc in $cases) {
     try {
         if ($personaDirty) { [void](Set-TestPersonaFact -Container $Container -PersonId $personaDirty -Code ''); $personaDirty = $null }
         if ($tc.persona_person) { $personaDirty = "$($tc.persona_person)" }
@@ -1276,7 +1276,7 @@ SELECT agent.fn_arm_pairing_challenge(jsonb_build_object('role','partner','chall
             Clear-RunLeftovers
         }
     }
-}
+} } finally { Stop-KernCases }
 if ($personaDirty) { [void](Set-TestPersonaFact -Container $Container -PersonId $personaDirty -Code '') }
 
 Clear-RunLeftovers

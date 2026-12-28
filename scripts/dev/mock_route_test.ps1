@@ -207,6 +207,9 @@ Write-Host "Mock-Route-Test ($TargetWorkflow) -- $($cases.Count) Testfall(e)"
 Write-Host ("-" * 64)
 $passed = 0; $failed = 0; $pkgOnbDirty = $false
 
+try {
+# Ein Agent als Ziel laeuft ohne Vermittler, da ruft niemand den Dienst kern.
+if ($isOrch) { Start-TestKernForCases $Container $RepoRoot $cases $routeAgents }
 foreach ($tc in $cases) {
     try {
         Write-Host ""
@@ -381,6 +384,7 @@ foreach ($tc in $cases) {
         if ($tdErr) { Write-Host "    [FAIL] $tdErr" -ForegroundColor Red; $failed++ }
     }
 }
+} finally { Stop-KernCases }
 
 # Die Zusatzfaelle unten setzen keinen Onboarding-Vorzustand: ohne Ruecksetzen erbten sie den des letzten Falls (z. B.
 # "onboarding": "unknown" -> der Agent antwortet nur mit "erst Haushalt").

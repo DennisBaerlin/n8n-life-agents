@@ -1,17 +1,22 @@
-// Schreib-Probe: spielt die *_e2e_cases*.json des Repos gegen den Kern und die Claude-Attrappe, tippt auf jeder Karte Ja und prüft danach
-// die Datenbank (verify_sql gegen expect). Vorbereiten, Ausführen und Aufräumen macht der Fall-Läufer (case_runner.ts).
+// Schreib-Probe: spielt die *_e2e_cases*.json des Repos gegen den Kern und die Claude-Attrappe, tippt auf jeder Karte Ja (oder was outcome sagt)
+// und prüft danach die Datenbank (verify_sql gegen expect). Vorbereiten, Ausführen und Aufräumen macht der Fall-Läufer (case_runner.ts).
 // Ob das echte Modell die Werkzeuge so ruft, zeigt sie nicht: Diese Läufe kosten Geld und gehören ins Owner-Fenster.
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import type { JsonObject, Queryable } from '../src/types.ts';
 import { CASE_OWNER, caseHousehold, formatReport, judge, kernDeps, loadCases, loadScenarios, pickScenario, readList, runCases } from './case_runner.ts';
-import type { AgentCase, CaseDeps, CaseRun, LoadedCase, Scenario } from './case_runner.ts';
+import type { AgentCase, CaseDeps, CaseRun, LoadedCase, Scenario, SentMessage } from './case_runner.ts';
 import { REPO, freshDb, kern, mocks, resolveDatePlaceholders } from './helpers.ts';
 
 // is_negative: Die Datenbank muss ablehnen. adjust: „Anpassen“ statt Ja, dann dieser Text; auf der zweiten Karte sind nur diese Zeilen anders.
-export interface E2eCase extends AgentCase { verify_sql: string; expect: number; is_negative?: boolean; adjust?: { text: string; changes: string[] } }
+// scenarios: Antworten der Attrappe, die nur dieser Fall braucht. sent: alle Nachrichten des Laufs mit ganzem Text, in dieser Reihenfolge;
+// eine mehr oder eine weniger ist rot. Pflicht, sobald das Paket im Dienst läuft: Dort vergleicht kein n8n-Lauf mehr die Karten.
+export interface E2eCase extends AgentCase {
+  verify_sql: string; expect: number; is_negative?: boolean; adjust?: { text: string; changes: string[] }; scenarios?: Scenario[]; sent?: SentMessage[];
+}
 export interface LoadedE2eCase { file: string; agent: string; spec: E2eCase }
 
 // Mit Ordner, denn e2e_cases gibt es bei zwei Paketen. Teile (e2e_cases_loan) gehören zur selben Suite.
@@ -20,6 +25,11 @@ const E2E_SUITE_AGENT: Record<string, string> = {
   'estate/e2e_cases': 'estate_advisor', 'finance/e2e_cases': 'finance', 'finance/advisor_e2e_cases': 'finance_advisor',
 };
 
+export function specProblem(spec: Partial<E2eCase>, runtime: string | undefined): string | null {
+  if (!spec.task || !spec.verify_sql || typeof spec.expect !== 'number') return 'braucht task, verify_sql und expect';
+  return runtime === 'kern' && !spec.sent ? 'braucht sent (Paket läuft im Dienst)' : null;
+}
+
 export function loadE2eCases(): LoadedE2eCase[] {
   const root = join(REPO, 'tests', 'agent');
   const seen = new Set<string>();
@@ -27,9 +37,12 @@ export function loadE2eCases(): LoadedE2eCase[] {
     const file = path.replaceAll('\\', '/');
     const agent = E2E_SUITE_AGENT[`${dirname(file)}/${basename(file).replace(/(e2e_cases)(_[a-z0-9_]+)?\.json$/, '$1')}`];
     if (!agent) throw new Error(`${file}: steht nicht in E2E_SUITE_AGENT`);
+    const manifest = join(REPO, 'packages', dirname(file), 'manifest.json');
+    const runtime = existsSync(manifest) ? readList<{ runtime?: string }>(manifest)[0]!.runtime : undefined;
     return readList<E2eCase>(join(root, path)).map((raw) => {
       const spec = resolveDatePlaceholders(raw);
-      if (!spec.task || !spec.verify_sql || typeof spec.expect !== 'number') throw new Error(`${file}: ${spec.id} braucht task, verify_sql und expect`);
+      const problem = specProblem(spec, runtime);
+      if (problem) throw new Error(`${file}: ${spec.id} ${problem}`);
       if (seen.has(`${agent}/${spec.id}`)) throw new Error(`${file}: Fall-id ${spec.id} doppelt`);
       seen.add(`${agent}/${spec.id}`);
       return { file, agent, spec };
@@ -39,7 +52,7 @@ export function loadE2eCases(): LoadedE2eCase[] {
 
 // Eigene Szenarien nur, wo das Repo keins hat, das bis zum Schreiben führt. In tests/mock_llm/ gälten sie als verwaist (mock_lint C2).
 export const loadE2eScenarios = (): Scenario[] =>
-  [...loadScenarios(), ...readList<Scenario>(join(import.meta.dirname, 'fixtures', 'cases', 'e2e_scenarios.json')).map((s) => resolveDatePlaceholders(s))];
+  [...loadScenarios(), ...loadE2eCases().flatMap((c) => c.spec.scenarios ?? []), ...readList<Scenario>(join(import.meta.dirname, 'fixtures', 'cases', 'e2e_scenarios.json')).map((s) => resolveDatePlaceholders(s))];
 
 // Die *_cases*.json des Repos (ohne Schreiben) für die gewählten Agenten.
 export async function repoCases(t: TestContext, wanted: (agent: string) => boolean): Promise<void> {
@@ -111,8 +124,9 @@ export function e2eDeps(base: CaseDeps, adjusting: CaseDeps, admin: Queryable): 
     },
     async execute(agent, spec) {
       rest = agent.startsWith('finance') ? FINANCE_REST : [];
-      const { verify_sql, expect, is_negative, adjust } = spec as E2eCase;
-      const first = adjust ? await adjusting.execute(agent, spec) : null;
+      const { verify_sql, expect, is_negative, adjust, sent } = spec as E2eCase;
+      const { outcome: _outcome, ...undecided } = spec;
+      const first = adjust ? await adjusting.execute(agent, undecided) : null;
       const run = await base.execute(agent, adjust ? { ...spec, task: adjust.text } : spec);
       const errors = first ? await cardChange(first, run, adjust!.changes) : [];
       const plan = planned(adjust ? { ...spec, task: adjust.text } : spec);
@@ -122,6 +136,11 @@ export function e2eDeps(base: CaseDeps, adjusting: CaseDeps, admin: Queryable): 
           if (isRefusal(c) !== (plan[i]?.refused ?? false)) errors.push(isRefusal(c) ? `${c.tool} lehnte ab: ${JSON.stringify(c.result)}` : `${c.tool} sollte ablehnen`);
         });
       }
+      run.calls.forEach((c, i) => {
+        for (const part of plan[i]?.result ?? []) if (!c.told?.includes(part)) errors.push(`${c.tool}: Ergebnis ohne „${part}“: ${c.told}`);
+      });
+      const got = [...(first?.sent ?? []), ...(run.sent ?? [])];
+      if (sent && !isDeepStrictEqual(got, sent)) errors.push(`Nachrichten: erwartet ${JSON.stringify(sent)}, gesendet ${JSON.stringify(got)}`);
       const wanted = plan.map((c) => c.tool).join(', ');
       const called = run.calls.map((c) => c.tool).join(', ');
       if (called !== wanted) errors.push(`gerufen: ${called || 'nichts'}, geplant: ${wanted}`);

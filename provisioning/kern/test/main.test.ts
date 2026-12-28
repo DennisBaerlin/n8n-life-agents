@@ -8,6 +8,7 @@ import { KernError } from '../src/types.ts';
 import type { Db, FnName, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
 import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until, waitingAlarms } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
+import { keyWatch } from './tool_bench.ts';
 import type { KernUnderTest } from '../src/main.ts';
 
 let db: Db;
@@ -94,14 +95,16 @@ test('Start räumt hängende Läufe auf und sagt es jedem einmal; wartende und Z
   assert.equal(sentTo(OWNER).length, before[0]! + 1);
 });
 
-test('Zeitplan career.refresh_market_signals: holt, schreibt über den einen Schreibweg, läuft je Termin einmal', async () => {
+test('Zeitplan career.refresh_market_signals: holt, schreibt über den einen Schreibweg, läuft je Termin einmal', async (t) => {
   await admin.many(`INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, managed_by, metadata) VALUES ('career_planning__kern_erika', 't', NULL, 'lazy', 'x', 'agent', $1::jsonb)`,
     [JSON.stringify({ facts: { target_roles: [{ title: 'Kern-Test Gärtnerin' }], target_locations: ['Musterstadt'] } })]);
   const urls: string[] = [];
   const http: HttpClient = { request: async (req) => { urls.push(req.url); return { status: 200, contentType: 'application/json', body: Buffer.from(''), json: <T>() => ({ maxErgebnisse: 42 }) as T }; } };
   await due('career', 'refresh_market_signals');
   await admin.many("DELETE FROM core.schedule_state WHERE key = 'career.refresh_market_signals'");
-  const k = await kern({ db, packagesDir: join(REPO, 'packages'), crons: ['career.refresh_market_signals'], http });
+  const watched = keyWatch(db);
+  t.after(() => watched.db.close());
+  const k = await kern({ db: watched.db, packagesDir: join(REPO, 'packages'), crons: ['career.refresh_market_signals'], http });
   // Der Start meldet den eingeschalteten Schlüssel an, ohne Vergangenes nachzuholen.
   assert.equal((await admin.one<{ n: number }>("SELECT count(*)::int AS n FROM core.schedule_state WHERE key = 'career.refresh_market_signals'"))!.n, 1);
   await due('career', 'refresh_market_signals');
@@ -117,6 +120,7 @@ test('Zeitplan career.refresh_market_signals: holt, schreibt über den einen Sch
   assert.deepEqual([run.state, JSON.parse(run.output!)], ['done', { pairs: 1, upserted: 1 }]);
   assert.deepEqual(await admin.many('SELECT kind, name, ref, ok FROM agent.run_steps WHERE run_id = $1 ORDER BY seq', [run.run_id]), [
     { kind: 'write_started', name: 'career.refresh_market_signals', ref: 'w1', ok: null }, { kind: 'write_finished', name: 'career.refresh_market_signals', ref: 'w1', ok: true }]);
+  assert.deepEqual([[...watched.given.keys()], await watched.unread()], [['career.fn_upsert_market_signals'], []]);
   await k.stop();
 });
 
@@ -248,6 +252,19 @@ test('Falsche Namen und fehlende Rechte: Teil abgeschaltet, eine Meldung an den 
     await bad.stop();
     assert.equal(sentTo(OWNER).slice(before).filter((t) => t.includes('definition_problem')).length, 1);
   } finally { await admin.many('GRANT EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) TO career_rw'); }
+});
+
+test('KERN_AGENTS gilt für jedes Gerät: Der Agent eines nicht installierten Pakets ist kein Problem, ein Tippfehler und ein fehlender Agent eines installierten schon', async () => {
+  const packagesDir = packages({}, { provides: { agents: [{ name: 'ohne_datei', router_description: 'x' }] } });
+  mkdirSync(join(packagesDir, 'beta'));
+  writeFileSync(join(packagesDir, 'beta', 'manifest.json'), '{"name":"beta","provides":{"agents":[{"name":"nicht_da"}]}}');
+  for (const [agents, want] of [[['nicht_da'], []], [['nicht_da', 'niemand', 'ohne_datei'], ['not_loaded: niemand', 'not_loaded: ohne_datei']]] as const) {
+    const before = sentTo(OWNER).length;
+    const k = await kern({ db, packagesDir, agents: [...agents] });
+    assert.deepEqual(k.registry.problems, want.map((problem) => ({ where: 'KERN_AGENTS', problem })));
+    await k.stop();
+    assert.equal(sentTo(OWNER).length - before, want.length ? 1 : 0);
+  }
 });
 
 test('Eingang aus, oder ein Agent eines installierten Pakets fehlt: Der Dienst läuft und holt nichts ab; nur bei KERN_INGRESS=on sagt er es, einmal und mit Namen', async () => {

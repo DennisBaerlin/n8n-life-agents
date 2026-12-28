@@ -17,7 +17,8 @@
 # Jede Zeile, die `list` zeigt, wirkt: Systemwerte (managed_by='system', z. B. api.core_version) sind ausgeblendet
 # und nicht aenderbar, Installationswerte (managed_by='instance', z. B. telegram.bot_username) sichtbar, aber nicht
 # aenderbar und reisen nie mit einer Sicherung; ein Zeitplan (category='schedule') steckt im Workflow (n8n liest ihn nur beim Aktivieren)
-# -> nach `set`/`reset` spielt die CLI die Workflows des besitzenden Pakets neu ein (_cfg_apply_schedule).
+# -> nach `set`/`reset` spielt die CLI die Workflows des besitzenden Pakets neu ein (_cfg_apply_schedule); bei `runtime: kern` liest ihn
+# der Dienst selbst.
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 
@@ -321,8 +322,8 @@ lifeagents config <verb> — zentralen Config-Store (core.config) ansehen/änder
                                 Die package-Ownership bleibt unangetastet (Manifest-Deklaration).
                                 Angepasste Werte bleiben bei Updates erhalten.
                                 Cron abschalten z. B.: lifeagents config set cron_enable refresh_fx_rates false
-                                Zeitplan ändern z. B.: lifeagents config set schedule score_jobs '0 11 * * 1-5'
-                                (gilt sofort — die Workflows des Pakets werden neu eingespielt).
+                                Zeitplan ändern z. B.: lifeagents config set schedule job_scan '0 8 * * 1-5'
+                                (Jobsuche montags bis freitags um 8 Uhr; gilt sofort).
   reset <category> <key>        Einen angepassten Wert auf den ausgelieferten Standard zurücksetzen.
 
 Hinweis: neue Keys legt die CLI NICHT an — sie kommen aus den Paket-Manifesten (.config-Block) über

@@ -46,7 +46,7 @@ test('KERN_CRONS und der Paketbaum passen zusammen', () => {
   assert.deepEqual(problems(crons, join(REPO, 'packages')), []);
 });
 
-// Solange KERN_CRONS leer ist, beweist nur der erfundene Baum, dass die Prüfung etwas findet.
+// Der Paketbaum zeigt nur, dass alles passt; dass die Prüfung etwas findet, beweist der erfundene.
 test('Jede Abweichung fällt auf', () => {
   const KEY = 'example.daily';
   const CRON = 'example/kern/crons/daily.ts';

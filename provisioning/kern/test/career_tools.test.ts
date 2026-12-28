@@ -1,11 +1,12 @@
-// Werkzeuge der Job-Suche über den echten Werkzeug-Lauf; extract_cv misst sich an den Knoten des gebauten n8n-Ablaufs.
+// Werkzeuge der Job-Suche über den echten Werkzeug-Lauf. Die Sollwerte von extract_cv stammen aus dem letzten n8n-Ablauf, nicht aus dem Kern:
+// Weicht der Kern ab, ist der Kern falsch.
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
+import { toolSchema } from '../src/check_input.ts';
 import { KernError } from '../src/types.ts';
 import type { CallContext, FileReply, JsonObject, ModelReply, ModelRequest, StopReason } from '../src/types.ts';
-import { runCode } from './cron_bench.ts';
 import { hang, OWNER, ownModel, PARTNER, seedRegistries, STRANGER } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
+import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -50,7 +51,7 @@ test('read_plan: Schreib-Proben sehen nur ihren eigenen Plan', async () => {
 });
 
 // ---- T5: extract_cv -----------------------------------------------------------------------------------------------
-const CV = builtNodes('career', 'agent.career.tool_extract_cv');
+const CV_SYSTEM = 'You extract a structured career profile from a photographed or scanned CV / resume / Lebenslauf. Output ONLY a JSON object, no prose. All fields are optional - omit any field that is not clearly printed or readable; never invent. Output RAW printed values only - never compute or estimate. Fields: current_title = the current or most recent job title (string); industry = the sector of the current or most recent role (string); career_start_date = the start of the EARLIEST professional role listed, read off as printed (never add up durations; the database derives time spans); skills = array of objects {name, level one of beginner|intermediate|advanced|expert only if the document grades it else omit level, since = the year the skill was first used only if printed} - only clearly evidenced skills, at most 20; last_job_change_date = the start date of the current or most recent role. Dates keep the precision printed: a full German date DD.MM.YYYY becomes YYYY-MM-DD, a month-year like 03/2021 becomes 2021-03, a bare year stays 2014. Several files may come together, labelled File 1 of N and so on: read the pages of one CV together. If one of several files is not part of the CV, list its number in ignored_files (array of numbers). If the document is not a CV or resume, return {}.';
 const PDF = Buffer.from('%PDF-1.4\n');
 const PNG = Buffer.from('iVBORw0KGgo=', 'base64');
 const USAGE = { input_tokens: 0, cache_creation_input_tokens: 0, ephemeral_1h_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0, web_search_requests: 0 };
@@ -66,29 +67,43 @@ async function extract(input: JsonObject, answer: Answer, change: Partial<CallCo
 }
 const failed = (why: string): JsonObject => ({ ok: false, error: `CV extraction failed (${why}) - ask the user for a sharper photo or to dictate the facts instead.` });
 
-test('extract_cv: dieselbe Anfrage wie der gebaute Ablauf, ohne thinking und unter seinem Kostennamen', async () => {
+const say = (text: string) => ({ type: 'text', text });
+const part = (type: 'image' | 'document', media_type: string, data: string) => ({ type, source: { type: 'base64', media_type, data } });
+const [PNG_PART, PDF_PART] = [part('image', 'image/png', 'iVBORw0KGgo='), part('document', 'application/pdf', 'JVBERi0xLjQK')];
+test('extract_cv: die ganze Anfrage ans Modell, ohne thinking und unter ihrem Kostennamen', async () => {
   const model = await ownModel(b.admin, 'cv_extract');
-  const { jsonBody } = nodeOf(CV, 'Vision extract').parameters as { jsonBody?: string };
-  const files = [{ mime: 'image/png', b64: PNG.toString('base64') }, { mime: 'application/pdf', b64: PDF.toString('base64') }];
-  for (const [input, count] of [[{ ...TWO, doc_hint: 'Lebenslauf, Englisch' }, 2], [{ file_id: 'cv_1' }, 1], [{ file_id: 'cv_1', doc_hint: '' }, 1]] as const) {
-    const items = { Start: input, 'Load model config': { model: { cv_extract: 'claude-sonnet-latest' } }, 'Fetch telegram file': files.slice(0, count) };
-    const want = JSON.parse(String(evaluate(jsonBody!, items))) as JsonObject;
+  const alone = [PNG_PART, say('Document context from the user: none. Extract the career profile now.')];
+  for (const [input, content] of [
+    [{ ...TWO, doc_hint: 'Lebenslauf, Englisch' }, [say('File 1 of 2:'), PNG_PART, say('File 2 of 2:'), PDF_PART, say('Document context from the user: Lebenslauf, Englisch. Extract the career profile now.')]],
+    [{ file_id: 'cv_1' }, alone], [{ file_id: 'cv_1', doc_hint: '' }, alone]] as const) {
     const { asked: [r, ...more] } = await extract(input, says('{}'));
-    assert.deepEqual({ model: r!.model, max_tokens: r!.maxTokens, system: r!.system, messages: r!.messages, output_config: { effort: r!.effort } }, { ...want, model });
-    assert.deepEqual([r!.usageName, r!.noThinking, r!.tools, r!.webSearch, r!.outputSchema, more], [b.tool('extract_cv').workflow, true, undefined, undefined, undefined, []]);
+    assert.deepEqual({ model: r!.model, max_tokens: r!.maxTokens, system: r!.system, messages: r!.messages, effort: r!.effort },
+      { model, max_tokens: 16_000, system: CV_SYSTEM, messages: [{ role: 'user', content }], effort: 'low' });
+    assert.deepEqual([r!.usageName, r!.noThinking, r!.tools, r!.webSearch, r!.outputSchema, more], ['agent.career.tool_extract_cv', true, undefined, undefined, undefined, []]);
   }
 });
 
 const skills = (n: number): JsonObject[] => Array.from({ length: n }, (_, i) => (i === 3 ? { level: 'expert' } : { name: `F${i}` }));
-test('extract_cv: Ergebnis und Absage wie der gebaute Ablauf; höchstens 20 Fähigkeiten, fremde Dateien mit Kennung (ic43k)', async () => {
-  const answers = ['{"industry":"Gartenbau","career_start_date":"2014"}', 'Hier:\n```json\n{"current_title":"Gärtnerin"}\n```', '```json\n{"industry":"x"}\n```', JSON.stringify({ skills: skills(25), ignored_files: [2] }),
-    '{"industry":"x","ignored_files":["1",0,9,null]}', '{"industry":"x","ignored_files":2}', '{"industry":null,"skills":[null,"x",{"level":"expert"}],"current_title":""}', '{"ignored_files":[1]}', '{}', '[1]', 'null', 'Kein Lebenslauf.', '{"industry":', ' '];
-  for (const text of answers) for (const stop of ['end_turn', 'max_tokens', 'refusal', 'pause_turn'] as const) {
-    const want = runCode(CV, 'Shape profile', [{ content: [{ type: 'text', text }], stop_reason: stop }], { 'Collect files': [{ file_ids: ['cv_1', 'cv_2'] }] })[0];
-    assert.deepEqual((await extract(TWO, says(text, stop))).value, want, `${text} (${stop})`);
+test('extract_cv: Ergebnis und Absage je Antwort des Modells; höchstens 20 Fähigkeiten, fremde Dateien mit Kennung (ic43k)', async () => {
+  const read = (profile: JsonObject, field_count: number, ...ignored_files: string[]): JsonObject => ({ ok: true, profile: JSON.stringify(profile), field_count, ignored_files });
+  const none: JsonObject = { ok: false, error: 'No CV data recognized - is this really a CV/resume? Ask the user, then capture by asking if needed.' };
+  const answers: [string, JsonObject][] = [
+    ['{"industry":"Gartenbau","career_start_date":"2014"}', read({ industry: 'Gartenbau', career_start_date: '2014' }, 2)],
+    ['Hier:\n```json\n{"current_title":"Gärtnerin"}\n```', read({ current_title: 'Gärtnerin' }, 1)],
+    ['```json\n{"industry":"x"}\n```', read({ industry: 'x' }, 1)],
+    // Erst auf 20 gekürzt, dann fällt die Fähigkeit ohne Namen weg.
+    [JSON.stringify({ skills: skills(25), ignored_files: [2] }), read({ skills: skills(20).filter((_, i) => i !== 3) }, 1, 'cv_2')],
+    ['{"industry":"x","ignored_files":["1",0,9,null]}', read({ industry: 'x' }, 1, 'cv_1')],
+    ['{"industry":"x","ignored_files":2}', read({ industry: 'x' }, 1)],
+    ['{"industry":null,"skills":[null,"x",{"level":"expert"}],"current_title":""}', none], ['{"ignored_files":[1]}', none], ['{}', none],
+    ['[1]', failed('model did not return an object')], ['null', failed('model did not return an object')],
+    ['Kein Lebenslauf.', failed('unparseable model output')], ['{"industry":', failed('unparseable model output')], [' ', failed('empty answer')],
+  ];
+  const stops: [StopReason, string][] = [['max_tokens', 'answer truncated (max_tokens)'], ['refusal', 'model declined the request'], ['pause_turn', 'web search did not finish (pause_turn)']];
+  for (const [text, want] of answers) {
+    assert.deepEqual((await extract(TWO, says(text))).value, want, text);
+    for (const [stop, why] of stops) assert.deepEqual((await extract(TWO, says(text, stop))).value, failed(why), `${text} (${stop})`);
   }
-  const { value } = await extract(TWO, says(answers[3]!));
-  assert.deepEqual([(JSON.parse(String(value.profile)) as { skills: unknown[] }).skills.length, value.field_count, value.ignored_files], [19, 1, ['cv_2']]);
 });
 
 test('extract_cv: unbrauchbare oder zu viele Dateien kosten keinen Modell-Aufruf', async () => {
@@ -131,9 +146,10 @@ test('set_onboarding_section: nur die Zeilen der eigenen Person; genau ein Schri
 });
 
 // ---- T14: record_job_match ----------------------------------------------------------------------------------------
-test('record_job_match: dieselbe Kennung ändert die vorhandene Zeile; der Feldtext ist der des gebauten Agenten', async () => {
-  const text = nodeOf(builtNodes('career', 'agent.career_advisor'), 'tool_record_job_match').parameters.workflowInputs!.value!.external_id!;
-  assert.ok(text.includes(`'external_id', '${b.tool('record_job_match').def.fields.external_id!.description}', 'string'`), text);
+test('record_job_match: dieselbe Kennung ändert die vorhandene Zeile; der Feldtext von external_id nennt dem Modell, was es ist', async () => {
+  const { properties, required } = toolSchema('record_job_match', b.tool('record_job_match'), { use: 'career:record_job_match' }, false).input_schema;
+  assert.deepEqual([properties.external_id, required.includes('external_id')],
+    [{ type: 'string', description: 'The external reference or ID of the posting if present (e.g. a Bundesagentur refnr), else omit' }, false]);
   const save = async (title: string) => b.commit(await b.card('record_job_match', { title, external_id: 'KT-14' }));
   const [first, second] = [await save('Gärtnerin'), await save('Gärtnerin (Teilzeit)')];
   assert.deepEqual([first.created, second], [true, { ok: true, job_match_id: first.job_match_id, created: false }]);

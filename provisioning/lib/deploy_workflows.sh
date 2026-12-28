@@ -258,7 +258,7 @@ _reactivate_ids() {
 
 # _wf_pkg_agents <pkg>  -> provides.agents als CSV aus dem Manifest plus der Paketname selbst als
 #   Praefix-Kandidat: die Pipeline-/Tool-/Cron-Workflows eines Pakets tragen den Scope agent.<pkg>.*
-#   (z. B. agent.career.cron_score_jobs), nicht den Agent-Namen agent.<pkg>_advisor — ohne den
+#   (z. B. agent.finance.cron_refresh_fx_rates), nicht den Agent-Namen agent.<pkg>_advisor — ohne den
 #   Kandidaten fielen sie in den Core-Sweep (falscher Credential-Remap-Scope) bzw. blieben beim
 #   Uninstall als Waisen (Paritaet zur build-seitigen Get-WorkflowHomeMap-Regel — segment-genau via
 #   _wf_name_matches inkl. '_'-Suffix).
@@ -336,7 +336,8 @@ retire_workflows() {
 _retire_workflow_entries() {
   local scope="$1" label="$2" entries="$3"; shift 3
   [ -n "$entries" ] || return 0
-  local id name wf live_name had_trigger n_del=0 need_restart=0 s skip
+  local id name wf live_name had_trigger n_del=0 need_restart=0 s skip note=''
+  if [ "$label" = retired_workflows ] && jq -e '.runtime == "kern"' "$REPO_ROOT/packages/$scope/manifest.json" >/dev/null 2>&1; then note="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/kern-takeover.$scope"; fi
   while IFS=$'\t' read -r id name; do
     [ -n "$id" ] || continue
     skip=0
@@ -355,6 +356,8 @@ _retire_workflow_entries() {
       continue
     fi
     had_trigger="$(printf '%s' "$wf" | jq -r "${_WF_OWN_TRIGGER_JQ} (.active // false) and own_trigger" 2>/dev/null || echo false)"
+    # Vermerk fuer _kern_takeover (install_kern.sh), vor dem Loeschen: Nach einem Abbruch dazwischen saehe sonst niemand mehr, dass hier etwas in n8n lag.
+    if [ -n "$note" ] && ! { mkdir -p "${note%/*}" && : > "$note"; } 2>/dev/null; then warn "Der Umzug von $name hat noch nicht geklappt, es bleibt vorerst in n8n: $note ist nicht schreibbar. Freien Speicherplatz und Rechte von ${note%/*} pruefen, dann 'lifeagents update' erneut starten."; continue; fi
     if n8n_delete_workflow "$id"; then
       n_del=$((n_del + 1))
       [ "$had_trigger" = "true" ] && need_restart=1

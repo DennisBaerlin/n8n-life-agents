@@ -149,7 +149,7 @@
     { "path": "tests/mock_llm/scenarios.json", "lines": 2536, "bytes": 188479 }
   ],
   "agents": [
-    { "agent": "agent.career_advisor / Advisor Agent", "tools": 16, "description_chars": 11312, "longest_description": 2167 },
+    { "agent": "agent.career_advisor / Advisor Agent", "tools": 17, "description_chars": 11940, "longest_description": 2167, "_reason": "Umzug in den Dienst kern: tool_set_onboarding_section (628 Zeichen) war in n8n gebaut, aber nicht angeschlossen" },
 
     { "agent": "agent.estate_advisor / Advisor Agent", "tools": 31, "description_chars": 10585, "longest_description": 1217 },
 
@@ -168,8 +168,6 @@
     { "agent": "agent.paperless_assistant / Document Agent", "tools": 4, "description_chars": 966, "longest_description": 299 }
   ],
   "stickies": [
-    { "sticky": "agent.career_advisor / Doc: Überblick", "chars": 4423 },
-
     { "sticky": "agent.orchestrator.main_route / Doc: Agent + Modell + Send", "chars": 6234 },
 
     { "sticky": "agent.orchestrator.main_route / Doc: Callback-Handler (Owner + Member)", "chars": 7863 },

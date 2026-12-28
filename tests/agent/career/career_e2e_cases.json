@@ -7,6 +7,10 @@
     "verify_sql": "SELECT count(*) FROM career.job_matches WHERE title = '__E2E__ Lagerleitung' AND employer = 'Beispiel Spedition GmbH' AND location = 'Leipzig' AND source = 'forwarded';",
     "expect": 1,
     "is_negative": false,
+    "sent": [
+      {"to": "880055071", "text": "Stelle vormerken\n\n• Titel: __E2E__ Lagerleitung\n• Arbeitgeber: Beispiel Spedition GmbH\n• Ort: Leipzig"},
+      {"to": "test_e2e_ce01", "text": "Vorgemerkt. Möchtest du, dass ich ab jetzt werktags selbst nach passenden Stellen für dich suche und sie dir mit kurzer Bewertung schicke? Du bewertest jede mit 👍/👎, und ich lerne deine Vorlieben. Jederzeit per Knopf abschaltbar."}
+    ],
     "notes": "Angaben des Modells bis in career.job_matches; source setzt das Werkzeug. Aufräumen über title in career.fn_clear_e2e_data."
   },
   {
@@ -17,6 +21,7 @@
     "verify_sql": "SELECT count(*) FROM agent.chat_prompts WHERE chat_id::text = 'test_e2e_ce02' AND kind = 'topic' AND status IN ('queued', 'open') AND payload::text LIKE '%situation%' AND NOT EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = '__e2e_career__');",
     "expect": 1,
     "is_negative": false,
+    "sent": [],
     "teardown_sql": "DELETE FROM agent.chat_prompts WHERE chat_id::text = 'test_e2e_ce02';",
     "notes": "Test-Bereich __e2e_career__ über den Test-Chat. Wie ae01: Vor dem Tipp gibt es keinen Entwurf. Die offene Frage hängt darum an keinem Plan, mit dem agent.fn_clear_e2e_data sie entfernte: teardown_sql."
   },
@@ -30,6 +35,7 @@
     "verify_sql": "SELECT count(*) FROM agent.chat_prompts c JOIN agent.advisor_plans p ON p.id = c.plan_id AND p.domain = '__e2e_career__' WHERE c.chat_id::text = 'test_e2e_ce03' AND c.kind = 'finding' AND c.payload->>'role' = 'overview' AND c.payload->>'pass' = '1' AND c.payload->>'points' = '1';",
     "expect": 1,
     "is_negative": false,
+    "sent": [],
     "notes": "Im Test-Bereich liest read_plan den Entwurf ohne Person, die Schlussprüfung sucht ihn unter der Owner-Person (career_planning gehört einer Person). Darum legt das setup_sql beide an, mit gleichem Inhalt; das precondition_sql prüft, dass read_plan ihn zeigt: Ohne ihn kann das Modell nicht wörtlich zitieren."
   },
   {
@@ -42,6 +48,7 @@
     "verify_sql": "SELECT count(*) FROM agent.core_contexts c JOIN agent.advisor_plans p ON p.domain = '__e2e_career__' AND p.status = 'active' WHERE c.name = '__e2e_career___planning' AND c.managed_by = 'agent' AND c.content LIKE '%Leitung eines Lagers%';",
     "expect": 1,
     "is_negative": false,
+    "sent": [{"to": "880055071", "text": "Plan übernehmen\n\n• Version: v1 (erste Version)\n• Abschnitte: 3\n• Dokument: Karriereplan. Er gilt dann in allen Gesprächen mit mir\n• Änderungen: Erster Plan"}],
     "notes": "Wie ae02, ohne die Pflichtangaben der Finanzen. Plan und Dokument räumt agent.fn_clear_e2e_data (Test-Bereich)."
   },
   {
@@ -53,6 +60,7 @@
     "verify_sql": "SELECT count(*) FROM agent.core_contexts WHERE name = 'career_profile__lena' AND managed_by = 'agent' AND metadata->'facts'->>'current_title' = '__E2E__ Lagerleitung' AND metadata->'facts'->>'industry' = 'Logistik' AND metadata->'facts'->>'career_start_date' LIKE '2014%';",
     "expect": 1,
     "is_negative": false,
+    "sent": [{"to": "880055200", "text": "Karriere-Profil aktualisieren\n\n• Branche: Logistik\n• Aktuelle Rolle: __E2E__ Lagerleitung\n• Berufsstart: 2014"}],
     "teardown_sql": "UPDATE agent.core_contexts SET name = '__e2e_career_profile__lena' WHERE name = 'career_profile__lena' AND metadata->'facts'->>'current_title' LIKE '%\\_\\_E2E\\_\\_%'; DELETE FROM agent.core_contexts WHERE name = '__e2e_career_profile__lena';",
     "notes": "Braucht eine echte Person (Zahl als Chat), darum Lena; sie bestätigt ihre Karte selbst. Das teardown_sql entfernt nur die Zeile dieses Falls (Kennzeichen im Titel); umbenannt wird vorher, weil das Dokument eines lebenden Mitglieds unter seinem Namen nicht löschbar ist (Vorbild pg_temp.park_plan)."
   },
@@ -65,6 +73,7 @@
     "verify_sql": "SELECT count(*) FROM agent.core_contexts WHERE name = 'career_preferences__lena' AND managed_by = 'agent' AND metadata->'facts'->'disliked_aspects' = '[\"Nachtschicht __E2E__\"]'::jsonb AND (metadata->'facts'->>'commute_max_km')::numeric = 30;",
     "expect": 1,
     "is_negative": false,
+    "sent": [{"to": "880055200", "text": "Karriere-Präferenzen aktualisieren\n\n• Max. Pendelweg (km): 30\n• Unerwünscht: Nachtschicht __E2E__"}],
     "teardown_sql": "UPDATE agent.core_contexts SET name = '__e2e_career_preferences__lena' WHERE name = 'career_preferences__lena' AND metadata->'facts'->>'disliked_aspects' LIKE '%\\_\\_E2E\\_\\_%'; DELETE FROM agent.core_contexts WHERE name = '__e2e_career_preferences__lena';",
     "notes": "Wie ce05, zweites Dokument derselben Person."
   },
@@ -78,7 +87,187 @@
     "verify_sql": "SELECT count(*) FROM career.onboarding_state WHERE person_id = 'lena' AND section_key = 'profile_basics' AND status = 'completed';",
     "expect": 1,
     "is_negative": false,
+    "sent": [],
     "teardown_sql": "DELETE FROM career.onboarding_state WHERE person_id = 'lena';",
-    "notes": "Nur im Kern: Der n8n-Ablauf agent.career_advisor bindet tool_set_onboarding_section nicht an den Agenten, dort bleibt der Fall rot. Ohne Karte. Der Stand gehört der Person, das Werkzeug legt ihn beim ersten Mal an; setup_sql und teardown_sql räumen nur die Zeilen von Lena."
+    "notes": "Ohne Karte. Der Stand gehört der Person, das Werkzeug legt ihn beim ersten Mal an; setup_sql und teardown_sql räumen nur die Zeilen von Lena."
+  },
+  {
+    "id": "ce08",
+    "name": "Stelle vormerken, Karte läuft ab",
+    "task": "Merk dir bitte diese offene Stelle: __E2E__ Schichtleitung bei der Beispiel Lager GmbH in Halle.",
+    "outcome": "expired",
+    "scenarios": [{"match": "diese offene Stelle: __E2E__ Schichtleitung", "calls": [{"tool": "tool_record_job_match", "args": {"title": "__E2E__ Schichtleitung", "employer": "Beispiel Lager GmbH", "location": "Halle"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, die Stelle ist nicht vorgemerkt."}],
+    "sent": [{"to": "880055071", "text": "Stelle vormerken\n\n• Titel: __E2E__ Schichtleitung\n• Arbeitgeber: Beispiel Lager GmbH\n• Ort: Halle"}],
+    "verify_sql": "SELECT count(*) FROM career.job_matches WHERE title = '__E2E__ Schichtleitung';",
+    "expect": 0,
+    "notes": "Den Ablauf setzt der Fall-Läufer über die Frist der Karte."
+  },
+  {
+    "id": "ce09",
+    "name": "Stelle vormerken, Mitglied bestätigt selbst, Owner bekommt die Info-Karte",
+    "task": "Merk mir bitte diese Stelle: __E2E__ Einkaufsassistenz bei der Muster Handel GmbH in Erfurt.",
+    "chat_id": "880055200",
+    "scenarios": [{"match": "diese Stelle: __E2E__ Einkaufsassistenz", "calls": [{"tool": "tool_record_job_match", "args": {"title": "__E2E__ Einkaufsassistenz", "employer": "Muster Handel GmbH", "location": "Erfurt"}}], "final": "Die Stelle ist vorgemerkt."}],
+    "sent": [
+      {"to": "880055200", "text": "Stelle vormerken\n\n• Titel: __E2E__ Einkaufsassistenz\n• Arbeitgeber: Muster Handel GmbH\n• Ort: Erfurt"},
+      {"to": "880055071", "text": "Lena Beispiel hat bestätigt:\n\nStelle vormerken\n\n• Titel: __E2E__ Einkaufsassistenz\n• Arbeitgeber: Muster Handel GmbH\n• Ort: Erfurt"},
+      {"to": "880055200", "text": "Vorgemerkt. Möchtest du, dass ich ab jetzt werktags selbst nach passenden Stellen für dich suche und sie dir mit kurzer Bewertung schicke? Du bewertest jede mit 👍/👎, und ich lerne deine Vorlieben. Jederzeit per Knopf abschaltbar."}
+    ],
+    "verify_sql": "SELECT count(*) FROM career.job_matches WHERE title = '__E2E__ Einkaufsassistenz' AND person_id = 'lena';",
+    "expect": 1,
+    "notes": "Stufe owner_info: Die Zeile gehört dem Mitglied."
+  },
+  {
+    "id": "ce10",
+    "name": "Stelle ohne Titel wird ohne Karte abgelehnt",
+    "task": "Merk dir bitte die Stelle ohne Namen bei der Beispiel Spedition GmbH.",
+    "scenarios": [{"match": "die Stelle ohne Namen bei der Beispiel Spedition", "calls": [{"tool": "tool_record_job_match", "args": {"title": "   ", "employer": "Beispiel Spedition GmbH", "location": "Leipzig"}, "refused": true, "result": ["title is required (non-empty)"]}], "final": "Wie heißt die Stelle?"}],
+    "sent": [],
+    "verify_sql": "SELECT count(*) FROM career.job_matches;",
+    "expect": 0,
+    "notes": "Der Titel besteht nur aus Leerzeichen."
+  },
+  {
+    "id": "ce11",
+    "name": "Karriereplan veröffentlichen, Nein auf der Karte",
+    "task": "Alle Teile sind bestätigt: Bitte gib meinen Karriereplan jetzt frei.",
+    "chat_id": "test_e2e_ce11",
+    "setup_sql": "SELECT pg_temp.ok('Entwurf situation', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','situation','topic','Lage','section_content','Teamleitung in einer Spedition, ungekündigt, mit drei Monaten Kündigungsfrist.')));SELECT pg_temp.ok('Entwurf targets', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','targets','topic','Rolle','section_content','Leitung eines Lagers in Leipzig oder Umgebung.')));SELECT pg_temp.ok('Entwurf path', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','path','topic','Weg','section_content','Erst die Weiterbildung im Frühjahr, dann bewerben.')));",
+    "precondition_sql": "(SELECT count(*) FROM agent.advisor_plans p, jsonb_object_keys(p.interview_state) k WHERE p.domain = '__e2e_career__' AND p.status = 'draft') = 3 AND NOT EXISTS (SELECT 1 FROM agent.core_contexts WHERE name = '__e2e_career___planning')",
+    "outcome": "declined",
+    "scenarios": [{"match": "gib meinen Karriereplan jetzt frei", "calls": [{"tool": "tool_publish_plan", "args": {"user_also_asked": false}, "refused": true, "result": ["tapped the cancel button"]}], "final": "Der Plan bleibt ein Entwurf."}],
+    "sent": [{"to": "880055071", "text": "Plan übernehmen\n\n• Version: v1 (erste Version)\n• Abschnitte: 3\n• Dokument: Karriereplan. Er gilt dann in allen Gesprächen mit mir\n• Änderungen: Erster Plan"}],
+    "verify_sql": "SELECT count(*) FROM agent.advisor_plans WHERE domain = '__e2e_career__' AND status = 'draft';",
+    "expect": 1,
+    "notes": "Vorbereitung wie ce04."
+  },
+  {
+    "id": "ce12",
+    "name": "Karriereplan veröffentlichen, Karte läuft ab",
+    "task": "Alle Teile sind bestätigt: Bitte mach meinen Karriereplan jetzt gültig.",
+    "chat_id": "test_e2e_ce12",
+    "setup_sql": "SELECT pg_temp.ok('Entwurf situation', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','situation','topic','Lage','section_content','Teamleitung in einer Spedition, ungekündigt, mit drei Monaten Kündigungsfrist.')));SELECT pg_temp.ok('Entwurf targets', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','targets','topic','Rolle','section_content','Leitung eines Lagers in Leipzig oder Umgebung.')));SELECT pg_temp.ok('Entwurf path', agent.fn_advisor_save_section(jsonb_build_object('domain','__e2e_career__','chat_id','test_fixture','plan_name','__E2E__ Karriereplan','section_key','path','topic','Weg','section_content','Erst die Weiterbildung im Frühjahr, dann bewerben.')));",
+    "precondition_sql": "(SELECT count(*) FROM agent.advisor_plans p, jsonb_object_keys(p.interview_state) k WHERE p.domain = '__e2e_career__' AND p.status = 'draft') = 3 AND NOT EXISTS (SELECT 1 FROM agent.core_contexts WHERE name = '__e2e_career___planning')",
+    "outcome": "expired",
+    "scenarios": [{"match": "mach meinen Karriereplan jetzt gültig", "calls": [{"tool": "tool_publish_plan", "args": {"user_also_asked": false}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, der Plan bleibt ein Entwurf."}],
+    "sent": [{"to": "880055071", "text": "Plan übernehmen\n\n• Version: v1 (erste Version)\n• Abschnitte: 3\n• Dokument: Karriereplan. Er gilt dann in allen Gesprächen mit mir\n• Änderungen: Erster Plan"}],
+    "verify_sql": "SELECT count(*) FROM agent.advisor_plans WHERE domain = '__e2e_career__' AND status = 'draft';",
+    "expect": 1,
+    "notes": "Vorbereitung wie ce04."
+  },
+  {
+    "id": "ce13",
+    "name": "Karriereplan veröffentlichen, Mitglied wird ohne Karte abgelehnt",
+    "task": "Meine Teile sind bestätigt: Bitte veröffentliche den Karriereplan für mich.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Entwurf situation', agent.fn_advisor_save_section(jsonb_build_object('domain','career','chat_id','880055200','plan_name','__E2E__ Karriereplan','section_key','situation','topic','Lage','section_content','Ausbildung im Einkauf, zweites Jahr.')));",
+    "precondition_sql": "EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'career' AND status = 'draft')",
+    "scenarios": [{"match": "veröffentliche den Karriereplan für mich", "calls": [{"tool": "tool_publish_plan", "args": {"user_also_asked": false}, "refused": true, "result": ["Only the household owner may do the publish_plan action; no card was sent."]}], "final": "Das darf nur, wer den Haushalt eingerichtet hat."}],
+    "sent": [],
+    "verify_sql": "SELECT count(*) FROM agent.advisor_plans WHERE domain = 'career' AND status = 'active';",
+    "expect": 0,
+    "notes": "Stufe owner_only. Mit Entwurf, sonst lehnt schon das Werkzeug ab, weil es keinen gibt."
+  },
+  {
+    "id": "ce14",
+    "name": "Vorliebe mit ungültiger Angabe scheitert im Probelauf",
+    "task": "Trag bitte ein: Ich pendle für eine Stelle bis zu 5000 km.",
+    "scenarios": [{"match": "Ich pendle für eine Stelle bis zu 5000 km", "calls": [{"tool": "tool_set_career_preferences", "args": {"facts": "{\"commute_max_km\":5000}"}, "refused": true, "result": ["commute_max_km 5000 out of range (0..2000)"]}], "final": "Das geht nur bis 2000 km. Welche Strecke meinst du?"}],
+    "sent": [],
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts WHERE name LIKE 'career_preferences%' AND metadata->'facts'->>'commute_max_km' = '5000';",
+    "expect": 0,
+    "notes": "Die Grenze zieht career.fn_validate_career_preferences."
+  },
+  {
+    "id": "ce15",
+    "name": "Profil-Angabe, Karte läuft ab",
+    "task": "Speichere bitte in meinem Profil: Ich arbeite als __E2E__ Schichtleitung in der Logistik.",
+    "outcome": "expired",
+    "scenarios": [{"match": "Ich arbeite als __E2E__ Schichtleitung", "calls": [{"tool": "tool_set_profile_facts", "args": {"facts": "{\"current_title\":\"__E2E__ Schichtleitung\",\"industry\":\"Logistik\"}"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, gespeichert ist nichts."}],
+    "sent": [{"to": "880055071", "text": "Karriere-Profil aktualisieren\n\n• Branche: Logistik\n• Aktuelle Rolle: __E2E__ Schichtleitung"}],
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts WHERE name LIKE 'career_profile%' AND metadata->'facts'->>'current_title' = '__E2E__ Schichtleitung';",
+    "expect": 0
+  },
+  {
+    "id": "ce16",
+    "name": "Lebenslauf lesen, zweite Datei gehört nicht dazu",
+    "task": "Hier ist mein Lebenslauf, dazu eine zweite Datei. [attachment file_id=mock_photo_001 type=photo] [attachment file_id=mock_photo_051 type=document]",
+    "scenarios": [
+      {"match": "Hier ist mein Lebenslauf, dazu eine zweite Datei", "calls": [{"tool": "tool_extract_cv", "args": {"file_id": "mock_photo_001", "more_file_ids": "mock_photo_051", "doc_hint": "Fall-Probe Lebenslauf"}, "result": ["Testingenieurin", "\"ignored_files\":[\"mock_photo_051\"]"]}], "final": "Ich lese: Testingenieurin. Die zweite Datei gehört nicht zum Lebenslauf. Stimmt das?"},
+      {"match": "Fall-Probe Lebenslauf", "final": "{\"current_title\":\"Testingenieurin\",\"ignored_files\":[2]}"}
+    ],
+    "sent": [],
+    "verify_sql": "SELECT (SELECT count(*) FROM agent.core_contexts WHERE metadata->'facts'->>'current_title' = 'Testingenieurin') + (SELECT count(*) FROM agent.run_steps WHERE run_id = (SELECT run_id FROM agent.runs WHERE name = 'career_advisor' ORDER BY started_at DESC LIMIT 1) AND content->'result'->>'profile' IS NOT NULL);",
+    "expect": 0,
+    "notes": "Nichts gespeichert, und im Lauf-Protokoll steht vom Lebenslauf nichts. Die zweite Antwort gilt der Anfrage des Lesers, erkannt an doc_hint (wie ic43k)."
+  },
+  {
+    "id": "ce17",
+    "name": "Lesende Werkzeuge: Dokument (Treffer und keiner), Plan, Stellen, Abfrage",
+    "task": "Schau bitte einmal alles nach, was du über meine Jobsuche weißt.",
+    "setup_sql": "SELECT pg_temp.ok('Stelle', career.fn_record_job_match(jsonb_build_object('title','__E2E__ Lagerleitung','employer','Beispiel Spedition GmbH','location','Leipzig','chat_id','880055071')));",
+    "precondition_sql": "EXISTS (SELECT 1 FROM career.job_matches WHERE title = '__E2E__ Lagerleitung' AND person_id = 'owner')",
+    "scenarios": [{"match": "alles nach, was du über meine Jobsuche weißt", "calls": [{"tool": "load_context", "args": {"context_name": "family"}, "result": ["{\"content\":\"f\"}"]}, {"tool": "load_context", "args": {"context_name": "career_notes"}, "refused": true, "result": ["No context document with this name is available for this user."]}, {"tool": "read_plan", "args": {}, "result": ["[]"]}, {"tool": "read_job_matches", "args": {}, "result": ["\"title\":\"__E2E__ Lagerleitung\"", "\"employer\":\"Beispiel Spedition GmbH\""]}, {"tool": "postgres_select", "args": {"query": "SELECT count(*) AS n FROM career.market_signals"}, "result": ["[{\"n\":\"0\"}]"]}], "final": "Eine Stelle ist vorgemerkt, einen Plan gibt es noch nicht."}],
+    "sent": [],
+    "verify_sql": "SELECT count(*) FROM agent.run_steps WHERE run_id = (SELECT run_id FROM agent.runs WHERE name = 'career_advisor' ORDER BY started_at DESC LIMIT 1) AND kind = 'write_started';",
+    "expect": 0
+  },
+  {
+    "id": "ce18",
+    "name": "Web-Suche, danach Experten-Rat",
+    "task": "Soll ich mich jetzt auf eine Lagerleitung bewerben? Schau nach Gehältern und hol dir Meinungen.",
+    "scenarios": [
+      {"match": "Schau nach Gehältern und hol dir Meinungen", "calls": [{"tool": "web_search", "args": {"query": "Gehalt Lagerleitung Sachsen 2026"}, "result": ["48.000 bis 60.000 EUR"]}, {"tool": "expert_panel", "args": {"question": "Jetzt bewerben oder ein Jahr warten?", "dossier": "Teamleitung in einer Spedition, ungekündigt, drei Monate Kündigungsfrist.", "personas": "[{\"role\":\"Personalberatung\",\"focus\":\"Logistik\"},{\"role\":\"Finanzberatung\",\"focus\":\"Rücklagen\"}]"}, "result": ["erst mit Zusage"]}], "final": "Beide raten, dich jetzt umzusehen und erst mit Zusage zu kündigen."},
+      {"match": "Query: Gehalt Lagerleitung Sachsen 2026", "final": "Lagerleitungen verdienen in Sachsen im Beispiel 48.000 bis 60.000 EUR im Jahr."},
+      {"match": "Jetzt bewerben oder ein Jahr warten?", "final": "[{\"role\":\"Beratung\",\"opinion\":\"Jetzt umsehen, erst mit Zusage kündigen.\"}]"}
+    ],
+    "sent": [],
+    "verify_sql": "SELECT count(*) FROM agent.run_steps WHERE run_id = (SELECT run_id FROM agent.runs WHERE name = 'career_advisor' ORDER BY started_at DESC LIMIT 1) AND kind = 'write_started';",
+    "expect": 0,
+    "notes": "Suche und die zwei Seiten des Rats fragen selbst ein Modell; ihre Antworten sind die zwei Szenarien ohne calls."
+  },
+  {
+    "id": "ce19",
+    "name": "Karriere-Einrichtung offen: Zusatz in der Anweisung",
+    "task": "Womit fangen wir bei meiner Karriere an?",
+    "package_onboarding": {"career.profile_basics": "unknown"},
+    "scenarios": [{"match": "Womit fangen wir bei meiner Karriere an", "calls": [], "final": "Ohne offene Einrichtung.", "final_when_system": [{"contains": "## Career onboarding required", "final": "Zuerst dein Profil, dieser Teil der Einrichtung ist offen."}]}],
+    "sent": [],
+    "verify_sql": "SELECT count(*) FROM agent.career_advisor_chat_memory WHERE message::text LIKE '%Teil der Einrichtung ist offen%';",
+    "expect": 1,
+    "notes": "Die Antwort hängt am Zusatz: Fehlt er, antwortet die Attrappe anders."
+  },
+  {
+    "id": "ce20",
+    "name": "Stelle vormerken, erst Anpassen mit neuem Ort, dann Ja",
+    "task": "Merk dir bitte die Stelle in Leipzig: __E2E__ Disposition bei der Beispiel Spedition GmbH.",
+    "adjust": {"text": "Der Ort dieser Stelle ist doch Halle, nicht Leipzig; alles andere stimmt.", "changes": ["career.label.location"]},
+    "scenarios": [
+      {"match": "die Stelle in Leipzig: __E2E__ Disposition", "per_run": true, "calls": [{"tool": "tool_record_job_match", "args": {"title": "__E2E__ Disposition", "employer": "Beispiel Spedition GmbH", "location": "Leipzig"}}], "final": "Was soll anders sein?"},
+      {"match": "Der Ort dieser Stelle ist doch Halle, nicht Leipzig", "per_run": true, "calls": [{"tool": "tool_record_job_match", "args": {"title": "__E2E__ Disposition", "employer": "Beispiel Spedition GmbH", "location": "Halle"}}], "final": "Die Stelle ist vorgemerkt."}
+    ],
+    "sent": [
+      {"to": "880055071", "text": "Stelle vormerken\n\n• Titel: __E2E__ Disposition\n• Arbeitgeber: Beispiel Spedition GmbH\n• Ort: Leipzig"},
+      {"to": "880055071", "text": "Stelle vormerken\n\n• Titel: __E2E__ Disposition\n• Arbeitgeber: Beispiel Spedition GmbH\n• Ort: Halle"},
+      {"to": "880055071", "text": "Vorgemerkt. Möchtest du, dass ich ab jetzt werktags selbst nach passenden Stellen für dich suche und sie dir mit kurzer Bewertung schicke? Du bewertest jede mit 👍/👎, und ich lerne deine Vorlieben. Jederzeit per Knopf abschaltbar."}
+    ],
+    "verify_sql": "SELECT count(*) FROM career.job_matches WHERE title = '__E2E__ Disposition' AND location = 'Halle';",
+    "expect": 1
+  },
+  {
+    "id": "ce21",
+    "name": "Stelle vormerken, Karte als Bild, Ja auf dem Bild",
+    "task": "Merk dir bitte diese Stelle als Bildkarte: __E2E__ Werkstattleitung bei der Muster Technik GmbH in Jena.",
+    "setup_sql": "UPDATE core.config SET value = 'true' WHERE category = 'cards' AND key = 'confirm_picture';",
+    "precondition_sql": "EXISTS (SELECT 1 FROM core.config WHERE category = 'cards' AND key = 'confirm_picture' AND value = 'true')",
+    "scenarios": [{"match": "diese Stelle als Bildkarte: __E2E__ Werkstattleitung", "calls": [{"tool": "tool_record_job_match", "args": {"title": "__E2E__ Werkstattleitung", "employer": "Muster Technik GmbH", "location": "Jena"}}], "final": "Die Stelle ist vorgemerkt."}],
+    "sent": [
+      {"to": "880055071", "text": "Ich speichere das, sobald du auf „Anlegen“ tippst.", "photo": true},
+      {"to": "880055071", "text": "Vorgemerkt. Möchtest du, dass ich ab jetzt werktags selbst nach passenden Stellen für dich suche und sie dir mit kurzer Bewertung schicke? Du bewertest jede mit 👍/👎, und ich lerne deine Vorlieben. Jederzeit per Knopf abschaltbar."}
+    ],
+    "verify_sql": "SELECT count(*) FROM career.job_matches WHERE title = '__E2E__ Werkstattleitung' AND location = 'Jena';",
+    "expect": 1,
+    "teardown_sql": "UPDATE core.config SET value = 'false' WHERE category = 'cards' AND key = 'confirm_picture';",
+    "notes": "Das Bild selbst prüft card_picture.test.ts; hier zählt, dass ein Foto kommt und sein Ja schreibt."
   }
 ]

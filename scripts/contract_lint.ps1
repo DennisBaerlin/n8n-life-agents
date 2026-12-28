@@ -8,10 +8,8 @@
 #
 #   (1) TOTE fn-REFERENZEN: jeder agent./core.fn_*-Aufruf in einem Workflow-JSON muss eine
 #       definierte Function treffen (packages/*/db/migrations/R__fn_*.sql ODER CREATE FUNCTION in packages/*/db/**/*.sql).
-#   (2) TOOL->fn PAYLOAD-KEYS: jeder Key im JSON.stringify({...})-queryReplacement eines
-#       Postgres-Nodes wird entweder in der Query selbst (->>'key') oder in einer der
-#       aufgerufenen fn-Dateien gelesen. Ein nie gelesener Key wird von Postgres still
-#       ignoriert ("Verweis auf nicht existentes Datenfeld").
+#   (2) TOOL->fn PAYLOAD-KEYS: jeder Key im JSON.stringify({...})-queryReplacement eines Postgres-Nodes wird entweder in der Query
+#       selbst (->>'key') oder in einer der aufgerufenen fn-Dateien gelesen. Einen nie gelesenen Key ignoriert Postgres still.
 #   (3) AGENT->TOOL INPUTS: jeder Input, den ein toolWorkflow-/executeWorkflow-Node bindet,
 #       ist im executeWorkflowTrigger des Ziel-Workflows deklariert; nicht deklarierte
 #       Felder verwirft n8n still (Build-Gotcha "Neuer Tool-Input muss an ZWEI Stellen rein").
@@ -25,11 +23,8 @@
 #       nutzt nur Aliase aus seiner consumes.services). Paket eines Defs = physischer Ort (packages/<pkg>/build/).
 #       Scannt .ps1 (Tokens werden build-time aufgeloest).
 #   (6b) CROSS-PACKAGE READS: consumes.reads (nicht core.*) braucht ein passendes provides.reads im Provider-Paket.
-#   (7) CRON-ENABLE: jeder gegatete Cron liest sein Enable-Flag ueber
-#       core.fn_config_get('<pkg>','cron_enable','<key>'); dieses Literal muss im Manifest
-#       (.config.cron_enable.<key>) deklariert sein (sonst seedet der Host die Zeile nicht ->
-#       fail-closed schaltet den Cron still ab). Umgekehrt = Orphan (deklariertes Flag, das kein Gate liest). Gates = die
-#       Postgres-Knoten der Workflows, die Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Host-Schalter) und
+#   (7) CRON-ENABLE: jeder Schalter, den ein Gate liest, steht im Manifest (.config.cron_enable.<key>), und umgekehrt (ORPHAN).
+#       Gates = die Postgres-Knoten der Workflows, die Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Host-Schalter) und
 #       core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren (Morgen-Nachricht).
 #   (8) BACKUP-BLOCK-HYGIENE (arch-3 Obj 3 + M4): der manifest-`backup`-Block darf den
 #       Backup-Key und Code-Seeds nie in ein Bundle ziehen. (8a) Schema `core` nie in einem backup-Block
@@ -37,9 +32,8 @@
 #       core besitzt) -> sonst rutschte core.backup_key ins Bundle (der Restore-Schluessel selbst). (8b)
 #       eine code-geseedete Tabelle (agent.ai_models/core.config) gehoert in kein Bundle -> der Installer
 #       seedet sie neu; im Dump wuerde ein Restore Code mit altem Stand ueberschreiben (M4, --no-seed-Vertrag).
-#   (9) CRON-CONTEXT-WRITE (M1): ein Cron (scheduleTrigger-Workflow) schreibt nie agent.core_contexts
-#       -- weder direkt (INSERT/UPDATE/DELETE) noch ueber eine fn, die es transitiv tut. Der einzige
-#       core_contexts-Schreibpfad ist die owner-gegatete Approve-fn (Orchestrator-Callback learn:ok), nie ein Cron.
+#   (9) CRON-CONTEXT-WRITE (M1): ein Cron schreibt nie agent.core_contexts, weder direkt (INSERT/UPDATE/DELETE) noch ueber eine fn,
+#       die es transitiv tut. Einziger Schreibpfad ist die owner-gegatete Approve-fn (Orchestrator-Callback learn:ok).
 #   (9b) CALLBACK-PREFIX-KOLLISION: ein Manifest-callback_handlers-Prefix doppelt keinen hartkodierten Switch-Arm (Ausnahme member_permeable).
 #   (10) CONTEXT-SCOPE-PARITAET: facts-Context mit context_validators braucht context_scopes (bidirektional; ein Plan-Kontext mit advisors.*.plan_validate_fn gilt nicht als ORPHAN).
 #   (11) ONBOARDING-PARITAET: provides.onboarding.agent <-> onboarding/sections.json (bidirektional, Core ausgenommen).
@@ -122,6 +116,11 @@
 #   (45) PROMPT-ARTEN: prompt_kinds-Eintraege gueltig, answer_fn im eigenen Schema mit R__-Datei, on_reply resend|supersede, Art eindeutig (scripts/lib/contract_lint_manifest_fn.ps1).
 #   (46) WECHSELKURS-ANBIETER: rate_providers-Block gueltig, rate_fn im eigenen Schema mit R__-Datei (scripts/lib/contract_lint_manifest_fn.ps1).
 #   (47) VERTRAUENSGRENZE-SCHLUESSEL (Fortsetzung von (4)): kein $fromAI-Schluessel package/p_package/*_slug/*_person_id; (48) kein reset_*-Werkzeug; (49) kein docker prune und kein --all/-a beim Loeschen in scripts/ (Fortsetzung von (32)); alle in scripts/lib/contract_lint_gate.ps1.
+#
+# PAKETE IM DIENST KERN (Manifest "runtime": "kern"): (1), (7), (9), (12b), (12g), (27), (48) lesen packages/<pkg>/kern/.
+#   Dort uebernehmen der Lader (provisioning/kern/src/loader.ts, rot in coverage.test.ts) (3), (6) und die Form der Felder aus (4), die Tests des
+#   Dienstes (2) (keyWatch in tool_bench.ts), *_id und Identitaet aus (4), (47) (coverage.test.ts), (36) (twin_coverage.test.ts).
+#   Ohne Nachfolger: (38), HANDOFF in (15).
 #
 # Gerichtete Checks (Payload SUBSET-OF fn-Reads), bewusst keine Gleichheit: fns lesen auch
 # berechnete/aufgeloeste Keys, die kein Tool sendet. Umgekehrte Luecken (deklarierter
@@ -297,7 +296,6 @@ $kernAgents = @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\kern\agents\*.ts'
 foreach ($id in $workflows.Keys) {
     $wf = $workflows[$id].Json
     $wfName = $workflows[$id].Name
-
     foreach ($n in $wf.nodes) {
         if ($n.type -eq 'n8n-nodes-base.stickyNote') { continue }
 
@@ -688,7 +686,8 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 #     (das Literal ist eingebacken, die provides.crons<->config-Namensentkopplung ist hier egal), dazu die
 #     Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Schalter, die der Host-Teil selbst liest: Kopie der Sicherung).
 # ---------------------------------------------------------------
-$cronEnableRefs = New-Object System.Collections.Generic.HashSet[string]   # "<pkg>|<key>" aus den Gate-Queries
+. (Join-Path $PSScriptRoot 'lib\contract_lint_manifest_fn.ps1')  # (45) Prompt-Arten, (46) Wechselkurs-Anbieter, Suche im Dienst kern
+$cronEnableRefs = $kernUse.Switches   # "<pkg>|<key>", dazu die aus den Gate-Queries
 $cronEnableRx = "fn_config_get\(\s*'([a-z][a-z0-9_]*)'\s*,\s*'cron_enable'\s*,\s*'([a-z][a-z0-9_]*)'\s*\)"
 foreach ($w in $workflows.Values) {
     foreach ($n in $w.Json.nodes) {
@@ -705,7 +704,7 @@ foreach ($sh in (Get-ChildItem (Join-Path $RepoRoot 'provisioning\lib') -Filter 
         foreach ($m in [regex]::Matches($line, $cronEnableRx)) { [void]$cronEnableRefs.Add("$($m.Groups[1].Value)|$($m.Groups[2].Value)") }
     }
 }
-. (Join-Path $PSScriptRoot 'lib\config_reads.ps1'); $cronEnableSqlKeys = Get-ReminderSwitchKeys $pkgDir   # Quellen der Morgen-Nachricht
+$cronEnableSqlKeys = Get-ReminderSwitchKeys $pkgDir   # Quellen der Morgen-Nachricht
 $cronEnableDeclared = New-Object System.Collections.Generic.HashSet[string]   # "<pkg>|<key>" aus den Manifesten
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
     $mf = Read-Manifest $pdir.Name
@@ -856,26 +855,26 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 # ---------------------------------------------------------------
 $ctxWriteRe = '(?im)(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+agent\.core_contexts\b'
 # Closure ueber fnBodies: eine fn mit direktem DML ist Writer; eine fn, die eine Writer-fn (statisch
-# sichtbar, kein dynamisches EXECUTE) aufruft, ist selbst Writer. Konservativ (folgt keinem dyn. Dispatch)
-# -> nie False-Positive, faengt aber die realistische Regression (direktes DML / fn_set_context_facts & Co).
-$ctxWriters = New-Object System.Collections.Generic.HashSet[string]
-foreach ($fn in $fnBodies.Keys) { if ($fnBodies[$fn] -match $ctxWriteRe) { [void]$ctxWriters.Add($fn) } }
+# sichtbar, kein dynamisches EXECUTE) aufruft, ist selbst Writer. Ohne Kommentare: "fn_x (Paket)" im Kopf ist kein Aufruf.
+$ctxWriters = New-Object System.Collections.Generic.HashSet[string]; $ctxBodies = @{}
+foreach ($fn in $fnBodies.Keys) { $ctxBodies[$fn] = Remove-SqlComment $fnBodies[$fn]; if ($ctxBodies[$fn] -match $ctxWriteRe) { [void]$ctxWriters.Add($fn) } }
 $ctxChanged = $true
 while ($ctxChanged) {
     $ctxChanged = $false
     foreach ($fn in $fnBodies.Keys) {
         if ($ctxWriters.Contains($fn)) { continue }
-        foreach ($m in [regex]::Matches($fnBodies[$fn], '\b(fn_[a-z0-9_]+)\s*\(')) {
+        foreach ($m in [regex]::Matches($ctxBodies[$fn], '\b(fn_[a-z0-9_]+)\s*\(')) {
             if ($ctxWriters.Contains($m.Groups[1].Value)) { [void]$ctxWriters.Add($fn); $ctxChanged = $true; break }
         }
     }
 }
+foreach ($i in (Get-KernDeadFnIssues $kernFiles $schemaPrefixAlt $fnKnown)) { $errors.Add($i) }
+foreach ($c in $kernCrons) { foreach ($i in (Get-KernContextWriteIssues $c.Rel (Get-KernImportClosure @($c) $kernLoad) $ctxWriteRe $ctxWriters)) { $errors.Add($i) } }
 foreach ($w in $workflows.Values) {
-    # Cron = aktivierter scheduleTrigger als Eingang und kein telegram-/executeWorkflow-Trigger. Schliesst
-    # den Orchestrator (telegramTrigger + deaktivierter Compression-Schedule -> seine Pairing/Knock-Callbacks
-    # schreiben legitim core_contexts) sowie Agenten/Tools (executeWorkflowTrigger) aus.
+    # Cron = aktivierter scheduleTrigger und kein telegramTrigger (der Orchestrator schreibt ueber seine Pairing/Knock-Callbacks legitim
+    # core_contexts). Ein executeWorkflowTrigger daneben zaehlt mit: die Crons mit Nachhol-Lauf haben ihn.
     $hasEnabledSchedule = @($w.Json.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.scheduleTrigger' -and -not ($_.disabled -eq $true) }).Count -gt 0
-    $hasOtherTrigger    = @($w.Json.nodes | Where-Object { $_.type -in @('n8n-nodes-base.telegramTrigger', 'n8n-nodes-base.executeWorkflowTrigger') }).Count -gt 0
+    $hasOtherTrigger    = @($w.Json.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegramTrigger' }).Count -gt 0
     if (-not $hasEnabledSchedule -or $hasOtherTrigger) { continue }
     foreach ($n in $w.Json.nodes) {
         if ($n.type -notin @('n8n-nodes-base.postgres', 'n8n-nodes-base.postgresTool')) { continue }
@@ -1095,7 +1094,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 # (12g) ein `.config`-Eintrag, den ein gebauter Workflow zur Laufzeit liest
 #       (core.fn_config_get/fn_config_require('<pkg>','<cat>','<key>')) und der leer ausgeliefert wird, muss fragbar sein (`prompt`) —
 #       sonst liefe das Feature nach jeder Installation ins Leere, bis jemand die Konsole bemueht.
-$runtimeCfg = @{}
+$runtimeCfg = $kernUse.Config
 foreach ($w in $workflows.Values) {
     foreach ($n in $w.Json.nodes) {
         $q = "$($n.parameters.query)"
@@ -1198,6 +1197,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
             }
         }
     }
+    if ($kernSources[$pkg]) { foreach ($i in (Get-KernCredentialIssues $pkg (Read-Manifest $pkg).credentials $kernUse.Secrets[$pkg] @($refs))) { $errors.Add($i) }; continue }
     foreach ($d in $credDeclared[$pkg]) {
         if (-not $refs.Contains($d)) {
             $errors.Add("CREDENTIALS ORPHAN: packages/$pkg/manifest.json deklariert credentials-placeholder '$d', aber kein Paket-Workflow referenziert ihn (tote Deklaration -- Workflow umgebaut/entfernt?).")
@@ -2037,19 +2037,19 @@ if (-not (Test-Path $styleFile)) {
 # ---------------------------------------------------------------
 # (27) ROHER DATUMS-CAST IM TOOL-SQL
 # ---------------------------------------------------------------
-$rawDateRe = '\$1::jsonb\)\s*->>\s*''([a-z_]+)''\s*(?:,\s*''''\s*\))?\)*\s*::\s*date\b'
+$rawDateRe = '\$1::jsonb\)?\s*->>\s*''([a-z_]+)''\s*(?:,\s*''''\s*\))?\)*\s*::\s*date\b'
 foreach ($sc in @(
     @{ n = 'NULLIF-Cast';  t = 'NULLIF((`$1::jsonb)->>''reconciliation_date'', '''')::date'; want = 1 },
     @{ n = 'nackter Cast'; t = '((`$1::jsonb)->>''due_date'')::date';                        want = 1 },
+    @{ n = 'im Dienst';    t = '(`$1::jsonb->>''d'')::date';                                 want = 1 },
     @{ n = 'aufgeloest';   t = 'core.fn_resolve_date(NULLIF((`$1::jsonb)->>''d'', ''''))';  want = 0 })) {
     $got = [regex]::Matches($sc.t, $rawDateRe).Count
     if ($got -ne $sc.want) { $errors.Add("ROHER-DATUMS-CAST SELBST-ASSERT '$($sc.n)': erwartet $($sc.want), gefunden $got -- Check 27 ist defekt.") }
 }
-Get-ChildItem -Path (Join-Path $RepoRoot 'packages') -Recurse -Filter '*.ps1' |
-    Where-Object { $_.FullName -match '[\\/]build[\\/]workflows[\\/]' } | ForEach-Object {
-        $rel = $_.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'
-        foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom), $rawDateRe)) {
-            $errors.Add("ROHER-DATUMS-CAST: $rel castet das Tool-Feld '$($m.Groups[1].Value)' direkt nach date -- relative Angaben (""yesterday"") brechen; core.fn_resolve_date nutzen bzw. der Write-fn ueberlassen (core.fn_resolve_input_dates).")
+@(Get-ChildItem -Path (Join-Path $RepoRoot 'packages') -Recurse -Filter '*.ps1' | Where-Object { $_.FullName -match '[\\/]build[\\/]workflows[\\/]' } |
+    ForEach-Object { @{ Rel = $_.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'; Text = [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) } }) + $kernFiles | ForEach-Object {
+        foreach ($m in [regex]::Matches($_.Text, $rawDateRe)) {
+            $errors.Add("ROHER-DATUMS-CAST: $($_.Rel) castet das Tool-Feld '$($m.Groups[1].Value)' direkt nach date -- relative Angaben (""yesterday"") brechen; core.fn_resolve_date nutzen bzw. der Write-fn ueberlassen (core.fn_resolve_input_dates).")
         }
     }
 
@@ -2222,7 +2222,6 @@ foreach ($fn in $appHeadExcept) {
 }
 . (Join-Path $RepoRoot 'scripts\lib\contract_lint_chat_lists.ps1')   # (43) Listen im Chat
 . (Join-Path $RepoRoot 'scripts\lib\contract_lint_button_exit.ps1')   # (44) Knopf-Ausgang
-. (Join-Path $RepoRoot 'scripts\lib\contract_lint_manifest_fn.ps1')  # (45) Prompt-Arten, (46) Wechselkurs-Anbieter
 $saHead = "--   Abschnitt x.app.s.section_a: Frage: Was?`nSELECT jsonb_build_object('title', core.fn_ui_tpl('x.app.s.section_a'), 'title', core.fn_ui_tpl('x.app.s.title'))"
 foreach ($sa in @(@{ t = $saHead; want = 0 },
                   @{ t = $saHead + "`n, 'title', core.fn_ui_tpl('x.app.s.section_b')"; want = 1 },

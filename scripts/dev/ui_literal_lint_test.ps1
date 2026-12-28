@@ -1,8 +1,9 @@
 ﻿#Requires -Version 7.6
-# Test von Scan (c) und (d) in scripts/ui_literal_lint.ps1: je Fall eine Wegwerf-Datei, Aufruf mit -ShellFile bzw. -SqlFile,
+# Test von Scan (c), (d) und (e) in scripts/ui_literal_lint.ps1: je Fall eine Wegwerf-Datei, Aufruf mit -ShellFile, -SqlFile bzw. -TsFile,
 # erwartete Trefferzahl. (c) Rot muessen feste Woerter in text=/caption= und in Helfer-Argumenten werden (auch englisch,
 # auch ueber Variable, printf oder ${x:-Text}); gruen bleiben Katalog-Lookups, Protokoll-Zeilen, Kommentare, Here-Docs.
 # (d) Rot: neue deutsche Literale und Nutzertext-Spalten in Init-/V__-SQL; gruen: Schluessel, Codes, Kommentare, COMMENT ON.
+# (e) Rot: deutsches Literal in einer Quelle des Dienstes kern; gruen: Katalog-Keys, Kommentare, Text fuers Modell (description), noCard.
 # Aufruf: .\scripts\dev\ui_literal_lint_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -113,6 +114,30 @@ $$ LANGUAGE plpgsql;
 INSERT INTO c (content) VALUES ($ctx$Ein Text für alle Personen$ctx$);
 '@ }
 )
+# Scan (e), Quelle eines Pakets im Dienst kern (-TsFile).
+$tsCases = @(
+    @{ id = 'ts-senden-und-knopf'; want = 2; ts = @'
+await ctx.tg.sendText(chat, 'Ich habe dein Profil gespeichert.', { buttons: [[{ text: "Nicht jetzt", data: 'rem:on:x' }]] });
+'@ }
+    @{ id = 'ts-vorlage'; want = 1; ts = @'
+const line = (n: number) => `${n} Angebote für dich: ${t(`career.jobs.${n}`)}`;
+'@ }
+    @{ id = 'ts-katalog-und-code'; want = 0; ts = @'
+// Die Nachricht kommt aus dem Katalog: 'Hallo und willkommen'
+await ctx.tg.sendText(chat, r.text('career.offer.scan'), { html: true }); /* 'nicht jetzt' */
+if (!/^https?:\/\//.test(url)) throw new KernError('run', 'bad_url'); // "für später"
+'@ }
+    @{ id = 'ts-modell-und-begruendung'; want = 0; ts = @'
+export default defineActionTool({
+  noCard: 'ändert keine Daten',
+  description: 'Use this when the user says "bitte nicht mehr fragen" '
+    + `or "später" (${HINT}).`,
+});
+'@ }
+    @{ id = 'ts-hinter-description'; want = 1; ts = @'
+export default { description: 'Offer a job', title: 'Eine neue Stelle für dich' };
+'@ }
+)
 $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('ull_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir | Out-Null
 try {
@@ -128,8 +153,14 @@ try {
         $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -SqlFile $f
         if ($LASTEXITCODE -ne $c.want) { Fail "$($c.id): erwartet $($c.want) Treffer, war $LASTEXITCODE ($($out -join ' | '))" }
     }
+    foreach ($c in $tsCases) {
+        $f = Join-Path $dir "$($c.id).ts"
+        [System.IO.File]::WriteAllText($f, ($c.ts -replace "`r`n", "`n") + "`n", $u8)
+        $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -TsFile $f
+        if ($LASTEXITCODE -ne $c.want) { Fail "$($c.id): erwartet $($c.want) Treffer, war $LASTEXITCODE ($(($out | Select-Object -First 5) -join ' | '))" }
+    }
 } finally { Remove-Item -Recurse -Force $dir }
 
-if ($fails -eq 0) { Write-Host "PASS ui_literal_lint_test ($($cases.Count) Shell-Faelle, $($sqlCases.Count) SQL-Faelle)" -ForegroundColor Green }
+if ($fails -eq 0) { Write-Host "PASS ui_literal_lint_test ($($cases.Count) Shell-Faelle, $($sqlCases.Count) SQL-Faelle, $($tsCases.Count) TS-Faelle)" -ForegroundColor Green }
 else { Write-Host "ui_literal_lint_test: $fails rot" -ForegroundColor Red }
 exit $fails

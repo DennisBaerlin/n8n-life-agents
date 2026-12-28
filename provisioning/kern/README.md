@@ -1,6 +1,6 @@
 # Kern
 
-Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Schreib-Werkzeuge mit Bestätigungs-Karte und Zeitpläne. Er läuft als Dienst `kern` im Verbund neben n8n (`provisioning/lib/install_kern.sh`), aber leer: `KERN_AGENTS` und `KERN_CRONS` sind in `compose.yml` leer, `KERN_INGRESS` ist `off`. Eingang und Verteilung der Telegram-Nachrichten macht weiter n8n.
+Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Schreib-Werkzeuge mit Bestätigungs-Karte und Zeitpläne. Er läuft als Dienst `kern` im Verbund neben n8n (`provisioning/lib/install_kern.sh`). Was er übernimmt, steht in `compose.yml`: `KERN_AGENTS` und `KERN_CRONS` nennen die Agenten und Zeitpläne der umgezogenen Pakete (Manifest `"runtime": "kern"`). `KERN_INGRESS` ist `off`: Eingang und Verteilung der Telegram-Nachrichten macht weiter n8n.
 
 ## Aufbau
 
@@ -54,7 +54,7 @@ $env:DBTEST_CONTAINER = '<name>'
 - `test/tool_bench.ts`: `toolBench('<pkg>', '<agent>')` führt ein Werkzeug bis zur Karte und nach dem Ja aus. `sameCard`, `sameRefusal` und `sameAgent` vergleichen Karte, Ablehnung und Agent mit dem gebauten n8n-Ablauf.
 - `test/cron_bench.ts`: `cronBench({ db, admin }, mocks)` führt mit `run('<pkg>.<Datei>')` einen fälligen Zeitplan aus; `shipped`, `runCode` und `shippedSend` rechnen die Nachricht mit den Knoten des gebauten Ablaufs, `evaluate` aus `tool_bench.ts` einen einzelnen Ausdruck.
 - `test/case_runner.ts` spielt die Fall-Dateien aus `tests/agent/` für jeden Agenten, den der Kern schon lädt. Ein Fall ohne Szenario zählt nie als grün.
-- `test/e2e_runner.ts` spielt die Schreib-Fälle (`*_e2e_cases*.json`): Ja auf jeder Karte (bei `adjust` zuerst „Anpassen“ mit dem Text des Falls), `verify_sql` gegen `expect`, danach muss die Datenbank wieder wie vorher sein. Fehlende Szenarien stehen in `test/fixtures/cases/e2e_scenarios.json`.
+- `test/e2e_runner.ts` spielt die Schreib-Fälle (`*_e2e_cases*.json`): Ja auf jeder Karte (bei `adjust` zuerst „Anpassen“ mit dem Text des Falls), `verify_sql` gegen `expect`, danach muss die Datenbank wieder wie vorher sein. Fehlende Szenarien stehen in `test/fixtures/cases/e2e_scenarios.json`. Ein Fall kann mit `outcome` auch Nein oder Ablauf der Karte spielen; `result` nennt das Ergebnis je Aufruf, `sent` alle Nachrichten im Wortlaut (Pflicht bei Paketen mit `runtime: kern`).
 - `test/recorder.ts`: `startRecorder()` schreibt jede Anfrage ganz mit, vor dem Modell oder als Bild-Maler; `startJobBoards()` lenkt die drei Job-Börsen auf `tests/mock_jobs/server.js`.
 - `test/twin_compare.ts` vergleicht zwei mitgeschriebene Durchgänge (n8n und Kern). Erlaubte Unterschiede stehen dort einzeln mit Grund. `test/twin_report.ts` liest die Dateien eines Laufs und druckt das Ergebnis.
 - `test/twin_coverage.test.ts` berichtet je Paket, welche Werkzeuge, Karten-Ausgänge, Zeitpläne und Knöpfe kein Fall prüft; rot wird es erst bei `"runtime": "kern"` im Manifest.

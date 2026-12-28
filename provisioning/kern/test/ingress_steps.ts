@@ -8,7 +8,7 @@ import { text } from './helpers.ts';
 import type { TgCall } from './helpers.ts';
 
 export interface SeenStep { kind: string; name: string | null; ref: string | null; ok: boolean | null; code: string | null; content: { input?: Json; result?: Json } | null }
-export interface SeenRun { run_id: string; parent_run_id: string | null; name: string; state: string; error_code: string | null; task: string | null; answered: boolean; steps: SeenStep[] }
+export interface SeenRun { run_id: string; parent_run_id: string | null; name: string; chat_id: string | null; state: string; error_code: string | null; task: string | null; answered: boolean; steps: SeenStep[] }
 // Ein Aufruf von finishTurn und was dabei an Telegram ging.
 export interface Finish { runId: string; turn: Turn; result: LevelResult; calls: TgCall[] }
 export interface Observed {
@@ -68,6 +68,9 @@ const notices = (o: Observed, chat: string): TgCall[] => (onButton(o) ? sent(o.c
 const edits = (method: string): Probe => (o) => sent(o.calls, method).map(words);
 
 const NODES: Record<string, Probe> = {
+  // runtime steht hier fest, denn im Dienst gibt es keinen Vermittler. Was dieser wirklich angibt, prüfen dieselben Fälle am Vermittler in
+  // scripts/dev/real_ingress_test.ps1.
+  'agent.sub_dispatch_agent > Start': (o) => o.runs.filter((r) => r.name !== 'orchestrator').map((r) => JSON.stringify({ agent: r.name, runtime: 'kern', chat_id: r.chat_id, task: r.task })),
   // Eingang. Der Kern unterscheidet im Protokoll nicht, welcher Filter griff.
   'Private chat?': step('filtered'),
   'Human message?': step('filtered'),

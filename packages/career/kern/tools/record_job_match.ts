@@ -1,5 +1,4 @@
-// Merkt eine weitergeleitete Stelle vor (source fest 'forwarded', nie vom Modell). Zwilling von
-// packages/career/build/workflows/tools/record_job_match.ps1. UPSERT und Eigentümer der Zeile: career.fn_record_job_match.
+// Merkt eine weitergeleitete Stelle vor (source fest 'forwarded', nie vom Modell). UPSERT und Eigentümer der Zeile: career.fn_record_job_match.
 // Rolle host: die fn löst die Person über agent.fn_resolve_sender auf, und career_rw hat kein USAGE auf agent.
 import { defineWriteTool } from '../../../../provisioning/kern/src/types.ts';
 

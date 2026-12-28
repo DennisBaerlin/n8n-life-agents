@@ -157,7 +157,7 @@ _upg_drain() {
     log "Warte auf ${n} laufende Ausführung(en), bevor n8n für das Update anhält (noch höchstens ${left} s) ..."
     sleep 5; left=$((left - 5))
   done
-  warn "Nach ${UPGRADE_DRAIN_SECS} s laufen noch Ausführungen — n8n hält trotzdem an (offene Bestätigungen bleiben erhalten)."
+  warn "Nach ${UPGRADE_DRAIN_SECS} s laufen noch Ausführungen — n8n hält trotzdem an."
 }
 
 # _upg_snapshot <key> <ziel> — pg_dump -Fc der ganzen App-DB, direkt in gpg gestreamt (kein Klartext auf der Platte).

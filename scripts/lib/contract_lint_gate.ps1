@@ -1,6 +1,8 @@
 #Requires -Version 7.6
 # Dot-gesourct von scripts/contract_lint.ps1 nach Check 32 (nutzt dessen $RepoRoot, $Utf8NoBom, $errors, $wfFiles, $workflows, $pkgDir,
-# Read-Manifest, Get-ShellCommandWords): Pruefungen (47) bis (49).
+# $kernFiles, Read-Manifest, Get-ShellCommandWords): Pruefungen (47) bis (49). Fuer ein Paket im Dienst kern liest (48)
+# statt der Workflows die Dateien kern/tools/. (47) nicht: Dort darf ein Feld package heissen, wenn jeder Agent es fest setzt (fixed); das
+# prueft provisioning/kern/test/coverage.test.ts je Agent.
 # Jede stellt nur Namen und Schreibweise im Quelltext fest, nie die Bedeutung: ein anders benanntes Feld mit demselben Inhalt
 # bleibt unsichtbar. Die Regel steht in der CLAUDE.md des Ordners; die Pruefung haelt sie bei GitHub an.
 # ---------------------------------------------------------------
@@ -94,6 +96,12 @@ function Get-ScriptDockerBroadIssues([string]$Rel, [string]$Text) {
     return , $out
 }
 
+# (48) im Dienst kern: eine Werkzeug-Datei zaehlt wie ein Werkzeug-Workflow, ihr Text wie dessen Abfrage.
+function Get-KernResetIssues($Source) {
+    if ($Source.Rel -cnotlike '*/kern/tools/*') { return }
+    foreach ($i in (Get-ResetToolIssues $Source.Rel "agent.tool_$($Source.Name)" @([pscustomobject]@{ name = $Source.Name; type = 'postgres'; parameters = [pscustomobject]@{ query = $Source.Text } }))) { $i }
+}
+foreach ($s in $kernFiles) { foreach ($i in (Get-KernResetIssues $s)) { $errors.Add($i) } }
 foreach ($f in $wfFiles) {
     foreach ($i in (Get-AiTrustKeyIssues "packages/*/workflows/$($f.Name)" ([System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)))) { $errors.Add($i) }
 }
@@ -126,6 +134,14 @@ foreach ($sa in @(
     @{ n = '771 person_id gehoert zu (4)';   t = "$gateAi('person_id', 'x', 'string')";                    want = 0 })) {
     $got = (Get-AiTrustKeyIssues 'x.json' $sa.t).Count
     if ($got -ne $sa.want) { $errors.Add("VERTRAUENSGRENZE SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 47 ist defekt.") }
+}
+
+foreach ($sa in @(
+    @{ n = 'Werkzeug reset_*';      name = 'reset_x';  t = 'defineWriteTool({})';                              want = 1 },
+    @{ n = 'fn_reset_ im Werkzeug'; name = 'set_x';    t = "write: { fn: 'core.fn_reset_user_data' }";         want = 1 },
+    @{ n = 'nur reset im Namen';    name = 'preset_x'; t = "reset_peak: 1, fn: 'agent.fn_monitor_reset_unsent'"; want = 0 })) {
+    $got = @(Get-KernResetIssues @{ Rel = "packages/zz/kern/tools/$($sa.name).ts"; Name = $sa.name; Text = $sa.t }).Count
+    if ($got -ne $sa.want) { $errors.Add("DIENST-KERN SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 48 ist fuer kern/ defekt.") }
 }
 
 $gateNode = { param($name, $type, $query) [pscustomobject]@{ name = $name; type = $type; parameters = [pscustomobject]@{ query = $query } } }

@@ -108,14 +108,11 @@ $MockLog = Resolve-TestMockLogPath -Target $Target -LogFile $MockLog
 # Ohne echten Bot (CI free-gates.yml, erfundener Token) lehnt Telegram beim Deploy setWebhook ab: n8n meldet den Workflow
 # trotzdem aktiv ("partially published"), seine Route fehlt aber. Darum zaehlt die Route, nicht das Feld active: ohne Secret
 # antwortet sie 403, nicht angemeldet 404. Jetzt geht setWebhook an die Attrappe -> ab- und anmelden.
-function Get-TelegramRouteStatus([string]$WebhookId) {
-    try { return [int](Invoke-WebRequest -Uri "$N8nUrl/webhook/$WebhookId/webhook" -Method Post -UseBasicParsing -ContentType 'application/json' -Body '{}' -TimeoutSec 15).StatusCode }
-    catch { if ($_.Exception.Response) { return [int]$_.Exception.Response.StatusCode }; return -1 }
-}
 $allWf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8nUrl/api/v1/$p" -Headers $Headers -Method Get }).data
 foreach ($wf in @($allWf | Where-Object { $_.nodes.type -contains 'n8n-nodes-base.telegramTrigger' })) {
     $hookId = ($wf.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegramTrigger' } | Select-Object -First 1).webhookId
-    if ((Get-TelegramRouteStatus $hookId) -ne 404) { continue }
+    $route = "$N8nUrl/webhook/$hookId/webhook"
+    if ((Get-TelegramRouteStatus $route) -ne 404) { continue }
     $api = "$N8nUrl/api/v1/workflows/$($wf.id)"
     try { Invoke-RestMethod -Uri "$api/unpublish" -Headers $Headers -Method Post -ContentType 'application/json' -Body '{}' | Out-Null } catch { Write-Host "  unpublish $($wf.name): $($_.Exception.Message)" }
     # unpublish antwortet, bevor die Abmeldung fertig ist (provisioning/lib/common.sh n8n_delete_workflow) -> kurz wiederholen.
@@ -123,7 +120,7 @@ foreach ($wf in @($allWf | Where-Object { $_.nodes.type -contains 'n8n-nodes-bas
     for ($i = 0; $i -lt 15 -and $st -eq 404; $i++) {
         try { Invoke-RestMethod -Uri "$api/publish" -Headers $Headers -Method Post -ContentType 'application/json' -Body '{}' | Out-Null } catch { Write-Host "  publish $($wf.name): $($_.Exception.Message)" }
         Start-Sleep -Seconds 2
-        $st = Get-TelegramRouteStatus $hookId
+        $st = Get-TelegramRouteStatus $route
     }
     if ($st -eq 404) { throw "Telegram-Route von $($wf.name) blieb nach dem Neu-Anmelden gegen den Mock 404." }
     Write-Host "Telegram-Trigger von $($wf.name) gegen den Mock angemeldet (Route $st)."

@@ -1,5 +1,5 @@
 // Liest einen Lebenslauf aus Fotos oder PDFs und gibt nur Rohwerte zurück; gespeichert wird erst nach dem Gespräch über
-// tool_set_profile_facts. Zwilling von packages/career/build/workflows/tools/extract_cv.ps1.
+// tool_set_profile_facts.
 import { defineReadTool, KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { Json, JsonObject, ModelReply } from '../../../../provisioning/kern/src/types.ts';
 import { answerText, stripFences } from '../../../core/kern/lib/model_answer.ts';
@@ -12,6 +12,7 @@ const SYSTEM = 'You extract a structured career profile from a photographed or s
 const failed = (why: string): JsonObject => ({ ok: false, error: `CV extraction failed (${why}) - ask the user for a sharper photo or to dictate the facts instead.` });
 
 export default defineReadTool({
+  confidential: true,
   description: 'Extract raw CV facts from a forwarded document. CALL THIS when the task contains an [attachment file_id=... type=photo|document] marker AND the document is a CV / resume / Lebenslauf. Pass the file_id from the marker VERBATIM - never invent it; several markers in one message: file_id = the first, more_file_ids = the others (read together; ignored_files in the result names a file that was not part of the CV). The tool runs vision extraction on the paid API and returns the raw career_profile fields (current_title, industry, career_start_date, skills, last_job_change_date) as a JSON string in profile - it WRITES NOTHING. Then: play the fields back in chat, get a verbal OK, and persist the confirmed fields via tool_set_profile_facts (one confirmed entry at a time). ok:false with an error means extraction failed (unreadable or not a CV) - relay it and offer to capture by asking instead. Finance documents (Kontoauszug, Depotauszug, policy, Renteninformation) are NOT yours - they belong to agent.finance.',
   fields: {
     file_id: { type: 'string', required: true, description: 'Telegram file_id taken verbatim from the [attachment ...] marker in the task' },

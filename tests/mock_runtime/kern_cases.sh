@@ -366,8 +366,8 @@ for s in key:blatt help: :; do MENUE="${s%:*}" arm backup; eq "KN.menue-ohne-res
 # --- kern_doctor ---
 doc() { lauf kern_doctor "${3:-}"; eq "KD.$1" "0|$2" "$rc|$(sed 's/ — .*//; s/ Diagnose:.*//' "$K/out" | tr '\t\n' ' ,')"; }
 OK='pass Dienst kern Health OK,'
-neu doctor; : > "$K/chat"; doc ungekoppelt 'pass Dienst kern wartet auf das Koppeln,'
-umzug daily; doc ungekoppelt-gebraucht 'pass Dienst kern wartet auf das Koppeln,'
+neu doctor; : > "$K/chat"; doc ungekoppelt 'pass Dienst kern startet, sobald ein Telegram-Konto gekoppelt ist,'
+umzug daily; doc ungekoppelt-gebraucht 'pass Dienst kern startet, sobald ein Telegram-Konto gekoppelt ist,'
 neu doctor1; lauf install_kern
 for s in '' 4712; do echo "$s" > "$K/chat"; doc "getrennt ($s)" 'warn Dienst kern kennt noch das getrennte Telegram-Konto,'; done
 umzug daily; for s in '' 4712; do echo "$s" > "$K/chat"; doc "getrennt-gebraucht ($s)" 'red Dienst kern kennt noch das getrennte Telegram-Konto,'; done

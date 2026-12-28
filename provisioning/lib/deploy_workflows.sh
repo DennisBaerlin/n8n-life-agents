@@ -357,7 +357,7 @@ _retire_workflow_entries() {
     fi
     had_trigger="$(printf '%s' "$wf" | jq -r "${_WF_OWN_TRIGGER_JQ} (.active // false) and own_trigger" 2>/dev/null || echo false)"
     # Vermerk fuer _kern_takeover (install_kern.sh), vor dem Loeschen: Nach einem Abbruch dazwischen saehe sonst niemand mehr, dass hier etwas in n8n lag.
-    if [ -n "$note" ] && ! { mkdir -p "${note%/*}" && : > "$note"; } 2>/dev/null; then warn "$label: $note nicht schreibbar -> $name bleibt, naechster Lauf holt es nach."; continue; fi
+    if [ -n "$note" ] && ! { mkdir -p "${note%/*}" && : > "$note"; } 2>/dev/null; then warn "Der Umzug von $name hat noch nicht geklappt, es bleibt vorerst in n8n: $note ist nicht schreibbar. Freien Speicherplatz und Rechte von ${note%/*} pruefen, dann 'lifeagents update' erneut starten."; continue; fi
     if n8n_delete_workflow "$id"; then
       n_del=$((n_del + 1))
       [ "$had_trigger" = "true" ] && need_restart=1

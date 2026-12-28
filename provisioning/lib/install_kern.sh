@@ -171,7 +171,7 @@ _kern_takeover() {
   KERN_PACKAGES="$moved"
   [ -n "$keys$pkgs" ] || return 0
   if [ -n "$pkgs" ]; then
-    log "Dienst kern übernimmt von n8n: ${pkgs}${keys:+, $keys} — n8n hält dafür kurz an ..."
+    log "Der Assistent antwortet jetzt kurz nicht, höchstens ein paar Minuten: Ein Teil von ihm zieht intern um (${pkgs//,/, }). Karten im Chat, die noch auf eine Antwort warten, verfallen; danach einfach noch einmal schreiben ..."
     # shellcheck source=upgrade_guard.sh
     declare -F _upg_drain >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
     # Diese zwei setzt nur der Installer.
@@ -359,7 +359,7 @@ kern_doctor() {
       _kern_line "$bad" "Dienst kern kennt noch das getrennte Telegram-Konto — 'lifeagents update' erneut starten"; return 0
     fi
     # Immer grün: Bis zum Koppeln ist das der normale Stand jeder Installation.
-    [ -n "$chat" ] || { _kern_line pass "Dienst kern wartet auf das Koppeln"; return 0; }
+    [ -n "$chat" ] || { _kern_line pass "Dienst kern startet, sobald ein Telegram-Konto gekoppelt ist"; return 0; }
   fi
   [ -s "$f" ] || { _kern_line "$bad" "Dienst kern wartet, kern.env fehlt — 'lifeagents update' erneut starten"; return 0; }
   rt_container_up "$LA_KERN_CONTAINER" || { _kern_line "$bad" "Dienst kern läuft nicht — ${folge}. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0; }

@@ -323,7 +323,7 @@ lifeagents config <verb> — zentralen Config-Store (core.config) ansehen/änder
                                 Angepasste Werte bleiben bei Updates erhalten.
                                 Cron abschalten z. B.: lifeagents config set cron_enable refresh_fx_rates false
                                 Zeitplan ändern z. B.: lifeagents config set schedule job_scan '0 8 * * 1-5'
-                                (gilt sofort).
+                                (Jobsuche montags bis freitags um 8 Uhr; gilt sofort).
   reset <category> <key>        Einen angepassten Wert auf den ausgelieferten Standard zurücksetzen.
 
 Hinweis: neue Keys legt die CLI NICHT an — sie kommen aus den Paket-Manifesten (.config-Block) über

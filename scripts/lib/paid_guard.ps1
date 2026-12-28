@@ -17,6 +17,16 @@ function Get-UsageCostUsd {
     return $sum
 }
 
+# Der Dienst kern ruft die Schnittstelle am Gateway vorbei und schreibt seinen Verbrauch selbst nach core.llm_usage. $Since = Zeitpunkt der Datenbank-Uhr.
+function Get-KernUsage([string]$Container, [string]$Since) {
+    @(Invoke-SqlViaTempFile -Container $Container -Sql "SELECT COALESCE(jsonb_agg(to_jsonb(u)), '[]') FROM core.llm_usage u WHERE imported_at >= '$Since' AND ts >= '$Since';" | ConvertFrom-Json)
+}
+# Zeilen, deren id noch in keiner der bekannten steht: /kosten spielt auch Gateway-Zeilen in dieselbe Tabelle ein.
+function Select-NewUsage([object[]]$Rows, [object[]]$Known) {
+    $ids = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Known | Where-Object { $_ } | ForEach-Object { "$($_.id)" }))
+    @($Rows | Where-Object { $_ -and $ids.Add("$($_.id)") })
+}
+
 # Test-CostLimitExceeded -> $true, wenn $CostUsd die Grenze ueberschreitet (Grenze <= 0 schaltet die Pruefung ab).
 function Test-CostLimitExceeded {
     param([Parameter(Mandatory)][double]$CostUsd, [Parameter(Mandatory)][double]$MaxCostUsd)

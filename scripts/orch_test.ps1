@@ -145,15 +145,13 @@ Write-Host ("-" * 64)
 $passed = 0; $failed = 0; $quarantined = 0; $judgeBundle = @(); $pkgOnbDirty = $false
 $repeatRows = @()
 $completed = $false
-# Der Dienst kern ruft die Schnittstelle am Gateway vorbei und schreibt seinen Verbrauch selbst nach core.llm_usage (wie Add-TwinUsage in lib/twin_run.ps1).
 $kernSince = Invoke-SqlViaTempFile -Container $Container -Sql 'SELECT clock_timestamp();'
-function Get-KernUsage { @(Invoke-SqlViaTempFile -Container $Container -Sql "SELECT COALESCE(jsonb_agg(to_jsonb(u)), '[]') FROM core.llm_usage u WHERE imported_at >= '$kernSince';" | ConvertFrom-Json) }
 
 try {
 Start-TestKernForCases $Container $RepoRoot $cases $routeAgents -RealLlm
 foreach ($tc in $cases) {
     # Der Rest der Grenze; nie 0, das schaltete sie ab.
-    $costLeft = if ($MaxCostUsd -gt 0) { [Math]::Max(0.0001, $MaxCostUsd - (Get-UsageCostUsd -Usage (Get-KernUsage) -Prices $llmPrices)) } else { 0.0 }
+    $costLeft = if ($MaxCostUsd -gt 0) { [Math]::Max(0.0001, $MaxCostUsd - (Get-UsageCostUsd -Usage (Get-KernUsage $Container $kernSince) -Prices $llmPrices)) } else { 0.0 }
     if (Test-RunCostExceeded -Container $Container -Cursor $llmCursor -Prices $llmPrices -MaxCostUsd $costLeft) { $failed++; break }
     try {   # Ausnahme in einem Fall = roter Fall, der Lauf geht weiter (catch am Schleifenende, Muster: test_n8n_state.ps1 *Fall-Abbruch*)
     Test-ForceAbort $tc.id $ForceAbortId
@@ -315,6 +313,6 @@ Write-Host "$passed/$($cases.Count - $quarantined) Tests bestanden, $failed fehl
 if ($Repeat -gt 1) { Get-RepeatSummary $repeatRows @($cases.id) |ForEach-Object { Write-Host "  $_" } }
 Write-JudgeBundle -Entries $judgeBundle -RepoRoot $RepoRoot -Suite 'orch_test'
 Write-LlmCostReport -Usage (Get-LlmUsage -Container $Container -AfterCursor $llmCursor) -Label 'orch_test' -RepoRoot $RepoRoot
-Write-LlmCostReport -Usage (Get-KernUsage) -Label 'orch_test, Dienst kern' -RepoRoot $RepoRoot
+Write-LlmCostReport -Usage (Get-KernUsage $Container $kernSince) -Label 'orch_test, Dienst kern' -RepoRoot $RepoRoot
 Write-Host ""
 exit $failed

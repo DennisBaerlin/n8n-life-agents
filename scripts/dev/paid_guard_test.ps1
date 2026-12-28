@@ -31,6 +31,8 @@ Assert-That ((Get-UsageCostUsd -Usage @() -Prices $prices) -eq 0.0) 'keine Zeile
 Assert-That (Test-CostLimitExceeded -CostUsd 10.5 -MaxCostUsd 10) 'ueber der Grenze'
 Assert-That (-not (Test-CostLimitExceeded -CostUsd 10 -MaxCostUsd 10)) 'genau auf der Grenze ist noch erlaubt'
 Assert-That (-not (Test-CostLimitExceeded -CostUsd 999 -MaxCostUsd 0)) 'Grenze 0 schaltet die Pruefung ab'
+$newUse = @(Select-NewUsage @([pscustomobject]@{ id = 'k1' }, [pscustomobject]@{ id = 'g1' }, [pscustomobject]@{ id = 'k2' }, [pscustomobject]@{ id = 'k2' }) @([pscustomobject]@{ id = 'g1' }, [pscustomobject]@{ id = 'k1' }))
+Assert-That ($newUse.Count -eq 1 -and $newUse[0].id -eq 'k2' -and -not @(Select-NewUsage @() @()).Count) 'Dienst-Kosten: schon gezaehlte Zeilen und solche des Gateways zaehlen nicht noch einmal'
 
 # Journal-Zugriff ersetzen (Get-LlmUsage liest sonst per docker exec).
 function Get-LlmUsage { param([string]$Container, [string]$AfterCursor) $script:UsageRows }

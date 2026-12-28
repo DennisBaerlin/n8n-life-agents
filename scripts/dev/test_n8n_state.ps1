@@ -366,12 +366,12 @@ function Get-HitlResumeUrl {
 # Get-HitlExecId — Gate-Execution-id aus einer Get-HitlResumeUrl-Rueckgabe (Gate-Karte: agent.hitl_cards ueber das Token; Cron-Karten: Link
 # /webhook-waiting/<id>/… oder callback_data nhitl1|<id>|…). 0 = nicht erkennbar.
 function Get-HitlExecId {
-    param([Parameter(Mandatory)][string]$Url)
+    param([Parameter(Mandatory)][string]$Url, [switch]$Kern)   # -Kern: Karte des Dienstes kern liefert ihre Kennung kern-<lauf>-<schritt> als Text
     if ($Url -match '/webhook-waiting/([0-9]+)/') { return [int]$Matches[1] }
     if ($Url -match '[?&]cb=([^&]+)') { $cb = [uri]::UnescapeDataString($Matches[1]); if ($cb -match '^nhitl1\|([0-9]+)\|') { return [int]$Matches[1] }
         if ($cb -match '^hitl:([0-9a-f]{32}):') {
             $r = Invoke-TestN8nPsql -Container (Get-TestN8nConnection).Container -PsqlArgs @('-tAc', "SELECT execution_id FROM agent.hitl_cards WHERE token = '$($Matches[1])';")
-            if ($r.Code -eq 0 -and (($r.Output -join '').Trim() -match '^[0-9]+$')) { return [int]$Matches[0] }
+            if ($r.Code -eq 0 -and (($r.Output -join '').Trim() -match $(if ($Kern) { '^([0-9]+|kern-[0-9a-f-]{36}-[0-9]+)$' } else { '^[0-9]+$' }))) { if ($Matches[0] -like 'kern-*') { return $Matches[0] }; return [int]$Matches[0] }
         } }
     return 0
 }
@@ -1228,8 +1228,8 @@ function Wait-ExecResolvingGates {
             try { $url = Get-HitlResumeUrl -Request $m -Approved $Approve -BridgeUrl $BridgeUrl -Choice $Choice } catch { continue }
             # Eine Gate-Karte kostet je Nachschlag ein psql: die gefundene id je Karte merken (0 = noch nicht erkennbar, wird neu gefragt).
             $gid = $gateIds[$url]
-            if (-not $gid) { $gid = Get-HitlExecId -Url $url; if ($gid -gt 0) { $gateIds[$url] = $gid } }
-            if ($gid -le $AfterId -or $resumed.ContainsKey($gid)) { continue }
+            if (-not $gid) { $gid = Get-HitlExecId -Url $url -Kern; if ($gid) { $gateIds[$url] = $gid } }
+            if (($gid -is [int] -and $gid -le $AfterId) -or $resumed.ContainsKey($gid)) { continue }   # Dienst kern: eigene Zaehlung, dort schuetzt nur das geleerte Mock-Log
             try { Invoke-HitlResume -Url $url | Out-Null; $resumed[$gid] = $true } catch { }
         }
         $script:LastGateResult = @{ count = $resumed.Count; approved = $Approve }

@@ -43,7 +43,7 @@ BEGIN
     IF p->>'key' = 'other' THEN
         RETURN jsonb_build_object('ok', true, 'keep_open', true, 'then', 'none', 'append', core.fn_ui_text('finance.interest.append_other', v_lang, v_vals));
     END IF;
-    IF p->>'key' = 'book' AND v_now.amount IS DISTINCT FROM (v_pl->>'amount')::numeric THEN
+    IF p->>'key' = 'book' AND to_jsonb(v_now.amount) IS DISTINCT FROM v_pl->'amount' THEN
         q := finance.fn_interest_prompt(to_jsonb(v_now));
         -- recall_due: core.fn_next_chat_prompt schickt eine schon offene Paket-Frage nur mit diesem Vermerk
         INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, card, options, payload)

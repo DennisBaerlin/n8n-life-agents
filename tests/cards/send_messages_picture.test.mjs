@@ -89,7 +89,9 @@ const L = [{ source: 'morning', key: 'nora:20310305' }];
 test('Morgen-Ablauf: je Person ein Aufruf mit genau ihrer Nachricht; eine einzelne Frage nimmt den Frage-Weg', () => {
   const p = people({ ok: true, items: [{ person_id: 'nora', chat_id: '7601', message: { text: 'Hallo', buttons: [] }, latches: L }, { person_id: 'lars', chat_id: '7602', prompt_id: '12', latches: L }], errors: [] });
   assert.deepEqual(JSON.parse(p[0].messages), [{ chat_id: '7601', text: 'Hallo', buttons: [] }]);
-  assert.deepEqual(targets(morning, 'Question?', ifOut(morning, 'Question?', p[0])), ['Send message']);
+  assert.deepEqual(targets(morning, 'Question?', ifOut(morning, 'Question?', p[0])), ['Plan step?']);
+  assert.deepEqual(targets(morning, 'Plan step?', ifOut(morning, 'Plan step?', p[0])), ['Send message']);
+  assert.deepEqual(targets(morning, 'Plan step?', ifOut(morning, 'Plan step?', { ...p[0], rollout_agent: 'agent.finance_advisor' })), ['Send plan step']);
   assert.deepEqual(targets(morning, 'Question?', ifOut(morning, 'Question?', p[1])), ['Recall question']);
   for (const n of ['Send message', 'Send question']) assert.equal(morning.nodes.find((x) => x.name === n).parameters.mode, 'each');
 });

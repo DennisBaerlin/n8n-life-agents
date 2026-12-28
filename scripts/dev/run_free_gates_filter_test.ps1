@@ -232,7 +232,7 @@ foreach ($d in 'dev/real_ingress_test.ps1', 'dev/mock_route_test.ps1', 'orch_tes
     function Get-TestN8nTarget { @{ Project = 'zz' } }
     function Get-TestN8nConnection { @{ Url = 'http://zz'; ApiKey = 'x' } }
     function Resolve-OrchestratorIngress { @{ Url = 'http://zz/webhook/x/webhook' } }
-    function Invoke-WebRequest { $asked.Count++; $log.Add("route=$(if ($asked.Count -eq 1) { 404 } else { 403 })"); @{ StatusCode = $(if ($asked.Count -eq 1) { 404 } else { 403 }) } }
+    function Get-TelegramRouteStatus([string]$Url) { $asked.Count++; $st = $asked.Count -eq 1 ? 404 : 403; $log.Add("route=$st"); $st }
     function Invoke-SqlViaTempFile([string]$Container, [string]$Sql) { $v = [regex]::Match($Sql, "value = '([^']*)'").Groups[1].Value; $log.Add("schalter=$v"); $v }
     function Invoke-Native([string]$FilePath, [string[]]$ArgumentList) {
         $a = $ArgumentList -join ' '; $out = @(); $code = 0

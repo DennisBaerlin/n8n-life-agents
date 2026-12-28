@@ -643,9 +643,8 @@ function Get-TestStackTickArgs {
     if (-not $Master) { throw 'Tick: master-Container fehlt.' }
     return @('exec', $Master, 'sh', '-c', (Get-TestStackTickScript -Action $Action))
 }
-# Suspend-/Resume-TestStackTick -Master <p>-master -- Resume gehoert in ein finally; ein vergessener Merker endet spaetestens mit der Neuanlage des master (/run ist nicht persistent). Die Pause ist ein einziger
-# Schalter je master, ohne Besitzer und Zaehler: zwei Suiten gleichzeitig auf demselben Verbund stuenden sich im Weg (die zweite
-# setzt die erste fort). Je Verbund eine Suite zur Zeit, parallele Suiten bekommen je einen eigenen Verbund.
+# Suspend-/Resume-TestStackTick -Master <p>-master -- Resume gehoert in ein finally; ein vergessener Merker endet spaetestens mit der Neuanlage des master (/run ist nicht persistent).
+# Ein Schalter je master, ohne Zaehler: Je Verbund eine Suite zur Zeit, sonst setzt die zweite die erste fort.
 function Suspend-TestStackTick([Parameter(Mandatory)][string]$Master) {
     $r = Invoke-Native docker (Get-TestStackTickArgs -Master $Master -Action pause)
     if ($r.Code -ne 0) { throw "Tick-Schleife von $Master liess sich nicht pausieren (ein Schritt lief nach 2 Min noch?): $($r.Output -join ' | ')" }
@@ -660,8 +659,7 @@ function Resume-TestStackTick([Parameter(Mandatory)][string]$Master) {
 function Suspend-TestTimers([Parameter(Mandatory)][string]$Container) { Suspend-TestStackTick -Master $Container }
 function Resume-TestTimers([Parameter(Mandatory)][string]$Container) { Resume-TestStackTick -Master $Container }
 
-# Get-TestStackUnitName -Project <p> -Unit <n8ntest-gwt…> -- Name des Wegwerf-Containers einer Gateway-Suite (Wegwerf-Gateway,
-# Attrappe). Nie im Standard-Projekt (Assert-TestStackProject).
+# Get-TestStackUnitName -Project <p> -Unit <n8ntest-gwt…> -- Name eines Wegwerf-Containers (Gateway, Attrappe), nie im Standard-Projekt.
 function Get-TestStackUnitName {
     param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Unit)
     Assert-TestStackProject $Project
@@ -738,6 +736,8 @@ function Stop-ShippedKern {   # vor dem ersten Abgleich mit gekoppeltem Owner gi
     $name = "$($TestKern.Project)-kern"
     if (Invoke-KernDocker 'docker ps' @('ps', '-q', '--filter', "name=^$name$")) { Invoke-KernDocker 'Anhalten des ausgelieferten Dienstes kern' @('stop', '-t', '40', $name) | Out-Null }
 }
+# Antwort-Code der Telegram-Route: ohne Secret 403, nicht angemeldet 404, n8n nicht erreichbar -1.
+function Get-TelegramRouteStatus([string]$Url) { try { [int](Invoke-WebRequest -Uri $Url -Method Post -ContentType 'application/json' -Body '{}' -TimeoutSec 15 -SkipHttpErrorCheck).StatusCode } catch { -1 } }
 # Fuellt kern_code und kern.env auf dem Weg der Auslieferung, dann geht der ausgelieferte Dienst aus: Zwei zugleich laesst die Sperre in der Datenbank nicht zu.
 function Initialize-KernService {
     $c = $TestKern.Container; $mocks = $script:TestStackMockSwitches
@@ -755,7 +755,7 @@ function Initialize-KernService {
     $conn = Get-TestN8nConnection; $route = (Resolve-OrchestratorIngress -BridgeUrl $conn.Url -ApiKey $conn.ApiKey).Url
     $said = foreach ($pkg in $TestKern.Package) { Invoke-KernDocker "lifeagents package activate $pkg" @('exec', '-e', "LIFEAGENTS_TELEGRAM_API=$($mocks.LIFEAGENTS_TELEGRAM_API)", $c, 'lifeagents', 'package', 'activate', $pkg) }
     # Lag das Paket auf diesem Verbund frueher in n8n, stand n8n dabei still und meldet seine Routen erst nach /healthz wieder an (404).
-    for ($try = 0; (Invoke-WebRequest -Uri $route -Method Post -ContentType 'application/json' -Body '{}' -TimeoutSec 15 -SkipHttpErrorCheck).StatusCode -eq 404; $try++) { if ($try -ge 60) { throw "Telegram-Route $route bleibt nach dem Einschalten von $($TestKern.Package -join ', ') 404." }; Start-Sleep -Seconds 1 }
+    for ($try = 0; (Get-TelegramRouteStatus $route) -in 404, -1; $try++) { if ($try -ge 60) { throw "Telegram-Route $route ist nach dem Einschalten von $($TestKern.Package -join ', ') nicht angemeldet." }; Start-Sleep -Seconds 1 }
     foreach ($w in @(@('KERN_MODEL_URL', $(if (-not $TestKern.RealLlm) { $mocks.LIFEAGENTS_LLM_UPSTREAM })), @('TELEGRAM_API_URL', $mocks.LIFEAGENTS_TELEGRAM_API))) {
         $line = (Invoke-Native docker @('exec', $c, 'grep', "^$($w[0])=", '/kern/kern.env')).Output -join '|'
         # Ohne Ziel steht die Zeile nicht da, dann ruft der Dienst wie beim Nutzer api.anthropic.com.

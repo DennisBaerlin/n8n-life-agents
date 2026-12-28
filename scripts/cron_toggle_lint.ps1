@@ -335,8 +335,8 @@ foreach ($key in @($budgetWays.Keys)) { if ($budgetExempt.ContainsKey($key)) { F
 # Sende-Helfer, Resolve-MessageMark). reply = Antwort: nur an den Chat des Ausloesers und nie in einem Workflow, den ein Zeitplan-
 # oder Fehler-Ausloeser erreicht, auch ueber mehrere Ebenen. Sonst ein Schluessel aus einem Manifest-Block messages, und der Knoten
 # kann stumm senden. Standard kommt nur mit der Morgen-Nachricht: kein anderer Zeitplan- oder Fehler-Ausloeser erreicht einen solchen
-# Knoten (eine Frage, prompt_kind, nur ein Zeitplan mit dringender Nachricht). Traegt ein Sender dringende und Standard-Knoten
-# (core.sub_send_messages), bestimmt der Aufrufer die Klasse: dort greift nur (k). Dringend (now, today) ist nur, was in der geschuetzten Liste urgentMessages steht. Freie Zusaetze des
+# Knoten (eine Frage, prompt_kind, nur ein Zeitplan mit dringender Nachricht). Beim gemeinsamen Sender
+# core.sub_send_messages bestimmt der Aufrufer die Klasse: dort greift nur (k). Dringend (now, today) ist nur, was in der geschuetzten Liste urgentMessages steht. Freie Zusaetze des
 # Sprachmodells sieht diese Pruefung nicht. Dazu messages_open (Regel 24): jede Nachricht nennt, wo sie steht, solange sie auf den Nutzer
 # wartet: open:<art> (der Schluessel kommt in <pkg>.fn_open_items vor), app:<bildschirm> (app_screens) oder none: <Grund>.
 $msgClass = @{}; $kindsOf = @{}
@@ -419,12 +419,10 @@ foreach ($root in $wfs.Keys) {
     $asks = @($own | Where-Object { $msgClass[$_] -in 'now', 'today' }).Count -gt 0
     $reach = @{ $root = $true }; $queue.Enqueue($root)
     while ($queue.Count) { foreach ($c in @($calls[$queue.Dequeue()])) { if ($wfs.ContainsKey($c) -and -not $reach.ContainsKey($c)) { $reach[$c] = $true; $queue.Enqueue($c) } } }
-    foreach ($id in $reach.Keys) {
-        $mixed = @($wfs[$id].nodes | Where-Object { [string]$_.notes -match '^message:([a-z_]+)$' -and $msgClass[$Matches[1]] -in 'now', 'today' }).Count -gt 0
-        foreach ($n in $wfs[$id].nodes) {
+    foreach ($id in $reach.Keys) { foreach ($n in $wfs[$id].nodes) {
         if ([string]$n.notes -notmatch '^message:([a-z_]+)$') { continue }
         $key = $Matches[1]
-        if (($msgClass[$key] -eq 'standard' -and -not $mixed) -or ($key -eq 'prompt_kind' -and -not $asks)) {
+        if (($msgClass[$key] -eq 'standard' -and $wfs[$id].name -cne 'core.sub_send_messages') -or ($key -eq 'prompt_kind' -and -not $asks)) {
             Fail "$($wf.name) schickt von allein '$key' ($($wfs[$id].name) / '$($n.name)'), eine Nachricht, die warten kann -> in die Morgen-Nachricht (<pkg>.fn_morning_due)" }
     } }
 }

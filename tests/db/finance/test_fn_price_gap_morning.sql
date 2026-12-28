@@ -22,7 +22,7 @@ INSERT INTO core.ui_languages (code, name, locale, date_pattern, ord) VALUES ('d
 INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.open.price_gap_stale', 'de', 'seit {date}', 'finance'), ('finance.price_search.running', 'de', 'suche {name}', 'finance'),
   ('finance.price_search.found', 'de', '{name}: {price}, {listing}', 'finance'), ('finance.price_search.applied', 'de', '{name} jetzt {price} vom {date}', 'finance'),
-  ('finance.dialog.price_gap_stale_manual', 'de', '{name} vom {date}, {days} Tage', 'finance'), ('finance.dialog.price_gap_none', 'de', 'nichts zu {name}', 'finance'),
+  ('finance.dialog.price_gap_stale_manual', 'de', '{name} vom {date}, {days} Tage', 'finance'), ('finance.dialog.price_gap_none', 'de', 'nichts zu {name}', 'finance'), ('finance.dialog.price_gap_ways', 'de', 'Wege {name}', 'finance'),
   ('finance.price_search.maybe', 'de', 'vielleicht {symbol} {price}', 'finance'), ('core.open.run_failed', 'de', 'hat nicht geklappt', 'core')
 ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
 
@@ -109,12 +109,12 @@ BEGIN
   r := finance.fn_price_search_result(jsonb_build_object('chat_id', '7981', 'holding_id', b, 'step', 'search', 'candidate', v_cand));
   PERFORM pg_temp.is(r->>'try_web', 'true', '[5] Websuche');
   r := finance.fn_price_search_result(jsonb_build_object('chat_id', '7981', 'holding_id', b, 'step', 'web', 'candidate', v_cand));
-  PERFORM pg_temp.is(replace(pg_temp.say(r), U&'\00A0', ' '), E'vielleicht GMB.DE 45,50 €\n\nnichts zu Fonds B', '[5] kein sicherer Treffer');
+  PERFORM pg_temp.is(replace(pg_temp.say(r), U&'\00A0', ' '), E'vielleicht GMB.DE 45,50 €\n\nWege Fonds B', '[5] kein sicherer Treffer');
   r := finance.fn_price_search_result(jsonb_build_object('chat_id', '7981', 'holding_id', b, 'step', 'web', 'candidate', '{}'::jsonb));
-  PERFORM pg_temp.is(pg_temp.say(r), 'nichts zu Fonds B', '[5] kein Treffer');
+  PERFORM pg_temp.is(pg_temp.say(r), E'nichts zu Fonds B\n\nWege Fonds B', '[5] kein Treffer');
   -- dasselbe Symbol wie heute ist kein Fund
   r := finance.fn_price_search_result(jsonb_build_object('chat_id', '7981', 'holding_id', b, 'step', 'web', 'candidate', v_cand || '{"provider_symbol": "GMB", "adoptable": true}'));
-  PERFORM pg_temp.is(pg_temp.say(r), 'nichts zu Fonds B', '[5] dieselbe Quelle');
+  PERFORM pg_temp.is(pg_temp.say(r), E'nichts zu Fonds B\n\nWege Fonds B', '[5] dieselbe Quelle');
   r := finance.fn_price_search_result(jsonb_build_object('chat_id', '7981', 'holding_id', b, 'step', 'search', 'candidate', v_cand || '{"adoptable": true}'));
   q := (r->>'prompt_id')::bigint;
   PERFORM pg_temp.is(core.fn_tap_result(jsonb_build_object('chat_id', '7981', 'result', r))->>'question', 'true', '[5] Frage kommt');

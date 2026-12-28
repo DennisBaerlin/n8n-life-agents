@@ -56,8 +56,9 @@ BEGIN
     IF v_step = 'search' AND g->>'isin' IS NOT NULL THEN
         RETURN '{"ok": true, "try_web": true}'::jsonb;
     END IF;
-    RETURN jsonb_build_object('ok', true, 'lines', CASE WHEN v_ok THEN jsonb_build_array(core.fn_ui_tpl('finance.price_search.maybe', v_vals)) ELSE '[]'::jsonb END
-        || jsonb_build_array(core.fn_ui_tpl('finance.dialog.price_gap_none', jsonb_build_object('name', v_vals->'name'))));
+    RETURN jsonb_build_object('ok', true, 'lines', jsonb_build_array(
+        core.fn_ui_tpl(CASE WHEN v_ok THEN 'finance.price_search.maybe' ELSE 'finance.dialog.price_gap_none' END, v_vals),
+        core.fn_ui_tpl('finance.dialog.price_gap_ways', jsonb_build_object('name', v_vals->'name'))));
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_price_search_result(jsonb) FROM public;

@@ -658,7 +658,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
         $nAnswerShare = New-TelegramAnswerCallbackNode 'Answer share plan' @(-620, 1080) `
             "={{ `$('Trigger normalize').item.json.callback_query.id }}" (Get-UiTextExpr $tCb 'core.plan_share.toast_working')
         $nNotifyShare = New-TelegramSendNode 'Notify share result' -Message 'reply' @(-180, 1240) `
-            ("={{ (Number($RS.sent || 0) > 0) ? " + (Get-UiTextJs $tCb 'core.plan_share.toast_sent' @{ n = "Number($RS.sent)" }) +
+            ("={{ (Number($RS.sent || 0) > 0) ? " + (Get-UiTextJs $tCb 'core.plan_share.toast_sent') +
              " : ((Number($RS.failed || 0) > 0) ? " + (Get-UiTextJs $tCb 'core.plan_share.toast_failed') +
              " : ((Number($RS.already || 0) > 0) ? " + (Get-UiTextJs $tCb 'core.plan_share.toast_already') +
              " : ((String($RS.reason || '') === 'stale') ? " + (Get-UiTextJs $tCb 'core.toast.plan_not_current') +

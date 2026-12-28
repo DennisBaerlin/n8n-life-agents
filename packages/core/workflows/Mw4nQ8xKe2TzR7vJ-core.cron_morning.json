@@ -98,7 +98,7 @@
     },
     {
       "parameters": {
-        "jsCode": "let r = {};\ntry { r = JSON.parse($input.first().json.r || '{}'); } catch (e) { r = {}; }\nreturn (Array.isArray(r.items) ? r.items : []).map((i) => ({ json: {\n  chat_id: String(i.chat_id), latches: i.latches || [], prompt_id: i.prompt_id ? String(i.prompt_id) : '',\n  messages: i.message ? JSON.stringify([Object.assign({ chat_id: String(i.chat_id) }, i.message)]) : '[]'\n} }));"
+        "jsCode": "let r = {};\ntry { r = JSON.parse($input.first().json.r || '{}'); } catch (e) { r = {}; }\nreturn (Array.isArray(r.items) ? r.items : []).map((i) => ({ json: {\n  chat_id: String(i.chat_id), latches: i.latches || [], prompt_id: i.prompt_id ? String(i.prompt_id) : '', rollout_agent: String(i.rollout_agent || ''),\n  messages: i.message ? JSON.stringify([Object.assign({ chat_id: String(i.chat_id) }, i.message)]) : '[]'\n} }));"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -205,6 +205,74 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "65b51da8-b14d-54f9-af0d-192b34531f2b",
+              "leftValue": "={{ !!$json.rollout_agent }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        140
+      ],
+      "id": "c4d6d96f-9de6-593f-aa90-bd5bda34b1ca",
+      "name": "Plan step?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "5GYoZ273JMUrz6nj",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/5GYoZ273JMUrz6nj",
+          "cachedResultName": "core.sub_plan_rollout_next"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ $('Split people').item.json.chat_id }}",
+            "footer_key": "core.morning.footer",
+            "skip": "false",
+            "agent": "={{ $('Split people').item.json.rollout_agent }}",
+            "run_started_at": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {},
+        "mode": "each"
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "cbf74e6d-0659-53a2-839c-0613ee04b614",
+      "name": "Send plan step",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
         "workflowId": {
           "__rl": true,
           "value": "OXCkBEPjtixssZXK",
@@ -274,7 +342,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**core.cron_morning — eine Morgen-Nachricht je Person (kein LLM)**\n\nSchedule (schedule.morning, alle 15 Minuten im Erinnerungs-Fenster) -> Core active? -> Claim morning (core.fn_morning_claim: höchstens eine Nachricht je Person und Tag, erst nach Ruhe im Chat; sammelt über <pkg>.fn_morning_due alles, was heute dran ist und nicht eilt, und reserviert die Merker) -> Split people (je Person ein Item) -> Question? -> Send message (core.sub_send_messages: gemeinsame Nachricht mit einem Knopf je Sache, oder die eine Sache direkt, auch als Bild) bzw. Recall question -> Send question (die eine Sache ist eine offene Frage, core.sub_send_chat_prompt mit send_next = morning) -> Settle (core.fn_morning_done: angekommen = gemerkt, sonst kommt alles am nächsten Tag wieder). Report broken sources läuft danach und lässt den Lauf scheitern, wenn eine Quelle warf: core.sub_error_notify meldet es, die übrigen Sachen sind trotzdem raus. War der Rechner um 10 Uhr aus, kommt die Nachricht beim ersten Lauf danach.",
+        "content": "## Ablauf\n**core.cron_morning — eine Morgen-Nachricht je Person (kein LLM)**\n\nSchedule (schedule.morning, alle 15 Minuten im Erinnerungs-Fenster) -> Core active? -> Claim morning (core.fn_morning_claim: höchstens eine Nachricht je Person und Tag, erst nach Ruhe im Chat; sammelt über <pkg>.fn_morning_due alles, was heute dran ist und nicht eilt, und reserviert die Merker) -> Split people (je Person ein Item) -> Question? -> Send message (core.sub_send_messages: gemeinsame Nachricht mit einem Knopf je Sache, oder die eine Sache direkt, auch als Bild) bzw. Recall question -> Send question (die eine Sache ist eine offene Frage, core.sub_send_chat_prompt mit send_next = morning) bzw. Plan step? -> Send plan step (die eine Sache ist der nächste Schritt nach einem Plan, core.sub_plan_rollout_next) -> Settle (core.fn_morning_done: angekommen = gemerkt, sonst kommt alles am nächsten Tag wieder). Report broken sources läuft danach und lässt den Lauf scheitern, wenn eine Quelle warf: core.sub_error_notify meldet es, die übrigen Sachen sind trotzdem raus. War der Rechner um 10 Uhr aus, kommt die Nachricht beim ersten Lauf danach.",
         "height": 460,
         "width": 520,
         "color": 4
@@ -398,7 +466,36 @@
         [
           {
             "index": 0,
+            "node": "Plan step?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Plan step?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send plan step",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
             "node": "Send message",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send plan step": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Settle",
             "type": "main"
           }
         ]

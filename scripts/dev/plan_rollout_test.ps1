@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# plan_rollout_test.ps1 — gratis: geführte Abfolge am Laufende echter Orchestrator-Läufe (Mock-LLM, Mock-Telegram).
+# plan_rollout_test.ps1 — gratis: geführte Abfolge am Laufende echter Orchestrator-Läufe und nach einem Tipp in der Morgen-Nachricht (Mock-LLM, Mock-Telegram).
 # Prüft: genau eine Rollout-Nachricht nach der Antwort des Beraters, keine unter einer Antwort zu etwas anderem, keine bei offener Karte oder Rückfrage, Antwort kommt auch bei Fehler im Sub,
 # Übergabe-Liste nicht doppelt, Bestandsplan bekommt Schritt 0, Wortlaut der Liste samt Folge-Zeile aus dem Textkatalog, stilles
 # Warten auf offene Einträge (zurückgestellte halten nicht auf). Laufzeit-Szenarien (Repo-scenarios bleibt unberührt).
@@ -93,11 +93,22 @@ $Cases = @(
     Assert-Equal @(Get-Rollout).Count 1 'Rollout-Nachrichten'
     Assert-Equal (Invoke-Sql "SELECT core.fn_plan_rollout_latch('finance:household:1:0');") 'done' 'Merker festgeschrieben'
  } }
- @{ id = 'rr9'; name = 'Antwort zu etwas anderem: kein Plan-Schritt darunter, der Nachzuegler findet ihn'; run = {
+ @{ id = 'rr9'; name = 'Antwort zu etwas anderem: kein Plan-Schritt darunter, die Morgen-Nachricht kennt ihn'; run = {
     New-ActivePlan; Send-Text 'FREMDPING eins'
     if (-not (Has-Answer 'Alles klar')) { throw 'Antwort fehlt' }
     Assert-Equal @(Get-Rollout).Count 0 'Rollout-Nachrichten'
-    Assert-Equal (Invoke-Sql "SELECT (core.fn_plan_rollout_lagging()->'chats') @> '[$Owner]'::jsonb;") 't' 'Nachzuegler kennt den Chat'
+    Assert-Equal (Invoke-Sql "SELECT core.fn_plan_rollout_peek('$Owner', '$Domain')->>'step';") '0' 'Schritt fuer die Morgen-Nachricht'
+ } }
+ @{ id = 'rr10'; name = 'Tipp auf [Naechsten Schritt zeigen] in der Morgen-Nachricht: genau dieser Schritt kommt, ein zweiter Tipp sendet nichts mehr'; run = {
+    New-ActivePlan
+    foreach ($tap in 1, 2) {
+        $base = Get-MaxExecId -WfId $Ing.OrchWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
+        Send-TelegramCallbackIngress -IngressUrl $Ing.Url -Secret $Ing.Secret -ChatId $Owner -FromUid $Owner -Data "open:m:rollout:$Domain" | Out-Null
+        $null = Wait-ExecResolvingGates -WfId $Ing.OrchWfId -AfterId $base -Approve $false -Container $Container -BridgeUrl $N8nUrl -ApiKey $ApiKey -TimeoutSec $Timeout
+        Start-Sleep -Seconds 4
+        Assert-Equal @(Get-Rollout).Count 1 "Rollout-Nachrichten nach Tipp $tap"
+    }
+    Assert-Equal (Invoke-Sql "SELECT core.fn_plan_rollout_latch('${Domain}:household:1:0');") 'done' 'Merker festgeschrieben'
  } }
  @{ id = 'rr2'; name = 'Karte offen: keine Rollout-Nachricht'; run = {
     New-ActivePlan

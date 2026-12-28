@@ -683,7 +683,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $promptNodes = @()
     $promptConns = [ordered]@{}
     $nPromptRoute = Build-If 'Prompt route?' @(-180, 1960) `
-        "={{ String($CQ.data || '').startsWith('q:') || (/^(plan|open):/.test(String($CQ.data || '')) && $RQ.then === 'next') }}" 'true' 'equals' 'boolean'
+        "={{ String($CQ.data || '').startsWith('q:') || (/^(plan|open):/.test(String($CQ.data || '')) && ($RQ.then === 'next' || $RQ.rollout === true)) }}" 'true' 'equals' 'boolean'
     $nPromptCard = Build-CallWorkflow 'Prompt card' @(40, 1960) (Resolve-Id 'core.sub_send_chat_prompt') 'core.sub_send_chat_prompt' ([ordered]@{
         chat_id         = "={{ String(($CQ.message || {}).chat.id) }}"
         replied         = 'false'
@@ -695,7 +695,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     })
     $nPromptCard['onError'] = 'continueRegularOutput'
     $nPromptAgent = Build-If 'Prompt continues?' @(260, 1960) "={{ ($RQ.then) === 'continue' && !!(($RQ.continue || {}).agent) }}" 'true' 'equals' 'boolean'
-    # rollout: der Tipp hat den Plan veroeffentlicht; ohne weitere Frage kommen gleich die vereinbarten Eintraege.
+    # rollout: der Tipp hat den Plan veroeffentlicht oder in der Morgen-Nachricht den naechsten Schritt verlangt; ohne weitere Frage kommt er gleich.
     $nPromptRollout = Build-If 'Prompt rollout?' @(480, 1960) "={{ $RQ.rollout === true && ((`$('Prompt card').first().json || {}).sent !== true) }}" 'true' 'equals' 'boolean'
     $promptNodes += @($nPromptRoute, $nPromptCard, $nPromptAgent, $nPromptRollout)
     $promptConns['Prompt rollout?'] = @{ main = @( @( E 'Run plan rollout' ), @() ) }
@@ -754,7 +754,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $nSendDue.parameters.workflowInputs.value['agent'] = $nSendDue.parameters.workflowInputs.value['agent'].Replace('(() => { const R', "(() => { $netAgentJs" + 'const R')
     $promptNodes += Build-Sticky 'Doc Offene Frage' @(-200, 2200) 'Offene Frage: Tipp auf q:<id>:<key>' `
         ('Karten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). ' +
-         'Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf, bei then text dieselbe Frage ohne Bild (Als Text zeigen). Prompt rollout?: hat der Tipp einen Plan in Kraft gesetzt (rollout) und kam keine weitere Frage, folgt gleich die Geführte Abfolge. ' +
+         'Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf, bei then text dieselbe Frage ohne Bild (Als Text zeigen). Prompt rollout?: hat der Tipp einen Plan in Kraft gesetzt oder in der Morgen-Nachricht den nächsten Schritt verlangt (rollout) und kam keine weitere Frage, folgt gleich die Geführte Abfolge. ' +
          'Bei then continue danach Prompt agent? -> Run prompt <domain> bzw. <domain> entry (Berater oder sein Eintrags-Agent aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt (nach einer Rückfrage des Eintrags-Agenten ohne neue Karte: die getippte Antwort gehört ihm). ' +
          'Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine offene Karte kommt nie unter eine Antwort: sie bleibt oben stehen, ihr Tipp gilt weiter. Neu kommt sie mit [Weiter] oder dem Plan-Knopf (then next, ohne Modell-Lauf) und mit „weiter“ (der Berater schweigt); ein Hinweis nur mit heutigen Werten und nur, solange er gilt und das Plan-Gespräch läuft (core.fn_advisor_hint_refresh).') 360 500
 

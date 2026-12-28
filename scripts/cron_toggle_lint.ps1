@@ -305,7 +305,7 @@ foreach ($file in (Get-ChildItem $wfDirs -Filter '*.json')) {
 $budgetWays = @{
     drift_check = 'fn_advisor_review_evaluate'; review_register = 'fn_advisor_review_evaluate'
     morning = 'fn_morning_claim'
-    monitor_triggers = 'fn_monitor_evaluate'; plan_rollout = '"budget"'
+    monitor_triggers = 'fn_monitor_evaluate'
     remind_account_short = 'fn_account_short_due'; remind_tax_objection = 'fn_tax_objection_claim'
 }
 $budgetExempt = Get-LintAllowMap 'cron_toggle_lint' 'budgetExempt'

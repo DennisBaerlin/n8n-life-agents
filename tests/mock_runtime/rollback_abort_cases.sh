@@ -195,6 +195,9 @@ $RA_WIEDER" "$(ra_lage) $(ra_wartet)|$(wc -l < "$RW/anmelden" | tr -d ' ')|$(cat
 ra_neu tg401; ra_mit_bot; RW_TG=401 ra_zurueck; RW_TG=401 ra_minute; RW_TG=401 ra_minute
 eq RA.schluessel-abgelehnt "$RA_FERTIG $R1 gefragt angewendet" "$(ra_lage) $(ra_wartet) $(rw_reconf reconfigure) $(rw_reconf anwenden)"
 rw_lauf "$R1"; ra_minute; ra_minute; eq RA.neuer-schluessel "$RA_FERTIG |$RA_WIEDER" "$(ra_lage) $(ra_wartet)|$(cat "$RW/tg")"
+# Nach einem Update ebenso: Es endet unvollstaendig statt mit einem Merkzettel, der `reconfigure core` sperrte.
+rw_neu vor401; ra_mit_bot; : > "$RW/eingang"; echo fest > "$RW/stumm"; RW_TG=401 rw_update "$R2" r2
+eq RA.schluessel-abgelehnt-beim-update "$R2|$R2|Daten $R2|1 partial Merkzettel nein gefragt angewendet" "$(rw_stand) $(rw_erg status) Merkzettel $(rw_merkzettel) $(rw_reconf reconfigure) $(rw_reconf anwenden)"
 # Ein neues Update danach: Bricht es ab, hilft nur `update`; `rollback` naehme die Sicherung von vor dem Rueckweg. Der Minuten-Lauf haelt still.
 ra_abbruch() { ra_minute; printf '%s %s %s|%s' "$(ra_doctor | grep -oE 'lifeagents (update|rollback)' | head -n1)" "$(rw_reconf reconfigure)" "$(ra_wartet)" "$(cat "$RW/tg")"; }
 RA_VOR="lifeagents update lifeagents update“ $R1|"
@@ -231,6 +234,14 @@ eq RA.bot-stumm-paket-fehlt "$RA_TEIL finance  1 lifeagents rollback | lifeagent
 ra_neu eing; ra_mit_bot; : > "$RW/eingang"; echo aus > "$RW/kern"; ra_zurueck; ra_minute; eq RA.dienst-steht "$RA_FERTIG $R1" "$(ra_lage) $(ra_wartet)"
 mkdir "$RW/kdir"; echo x > "$RW/kdir/kern.env"; : > "$RW/tg"; for _ in 1 2 3; do LA_KERN_DIR="$RW/kdir" ra_minute; done
 eq RA.dienst-steht-wird-gestartet "an |$RA_WIEDER|nein" "$(cat "$RW/kern") $(ra_wartet)|$(cat "$RW/tg")|$([ -e "$RW/anmelden" ] && echo ja || echo nein)"
+# Zurueck auf eine Version, in der ebenfalls der Dienst abholt, und nur der Empfang fehlt: eingespielt, auch mit eigenem Merkzettel des alten Release.
+for f in ra_minute 'ra_pin ra_minute'; do
+  ra_neu eing_stumm; ra_mit_bot; : > "$RW/eingang"; echo fest > "$RW/stumm"; ra_zurueck; $f; ra_minute
+  eq "RA.dienst-empfaengt-nicht-rueckweg-fertig ($f)" "$R1|$R1|Vermerk nein|Merkzettel nein|$R1|gefragt angewendet|" "$(cat "$RW/VERSION")|$(cut -d' ' -f2 "$RW/db")|Vermerk $(ra_vermerk)|Merkzettel $(rw_merkzettel)|$(ra_wartet)|$(rw_reconf reconfigure) $(rw_reconf anwenden)|$(ra_rat)"
+  eq "RA.dienst-empfaengt-nicht-eine-meldung ($f)" "$RA_WARTET" "$(cat "$RW/tg")"
+done
+rw_neu eing_prog; ra_mit_bot; : > "$RW/eingang"; rw_update "$R2" r2 held; echo fest > "$RW/stumm"; : > "$RW/tg"; ra_zurueck; ra_minute
+eq RA.dienst-empfaengt-nicht-nur-programm "$R1|$R1|Daten $R1|0 $R1|$RA_WARTET" "$(rw_stand) $(ra_wartet)|$(cat "$RW/tg")"
 # Ohne eigene Adresse empfaengt n8n nie etwas, ohne n8n-Schluessel ist es nicht feststellbar: Darauf wartet niemand.
 for f in DOMAIN N8N_API_KEY; do ra_neu "ohne_$f"; ra_mit_bot; sed -i "/^$f=/d" "$RW/etc/core.env"; echo fest > "$RW/stumm"; ra_zurueck; ra_minute; eq "RA.bot-nicht-pruefbar ($f)" "$RA_FERTIG  1" "$(ra_lage) $(ra_wartet) $(grep -c '^↩️ Der Rückweg ist fertig' "$RW/tg")"; done
 # Antwortet Telegram nicht, liesse sich der Bot danach nicht anmelden: vor jeder Aenderung anhalten.

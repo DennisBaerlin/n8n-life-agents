@@ -293,17 +293,21 @@ TG_WH_CODE=401;                                                           eq T.t
 TG_WH_CODE=000;                                                           eq T.netz-weg unknown "$(probe '')"
 unset TG_WH_CODE
 # Holt der eigene Dienst kern mit genau diesem Bot ab, ist das 409 sein eigenes; bei einem anderen Bot bleibt es ein fremdes.
-# _own_poller <rc von kern_receives> <Schluessel in kern.env> -> "<zustand> <Zahl der getUpdates-Aufrufe>"
+# _own_poller <rc von kern_receives> <Schluessel in kern.env> [an|aus = der Dienst in einem offenen Update] -> "<zustand> <Zahl der getUpdates-Aufrufe>"
 _own_poller() (
   W="$W/abholer"; LA_KERN_DIR="$W"; rc="$1"; mkdir -p "$W"; : > "$W/tg_calls"
   printf 'TELEGRAM_BOT_TOKEN=%s\n' "$2" > "$W/kern.env"
-  kern_receives() { return "$rc"; }
+  kern_receives() { return "$rc"; }; UPGRADE_MARKER="$W/offen"; rm -f "$W/offen"; [ -z "${3:-}" ] || : > "$W/offen"; an="${3:-an}"; svc_is_active() { [ "$an" = an ]; }
   TG_WH='{"ok":true,"result":{"url":"","pending_update_count":0}}'; TG_UP=409
   printf '%s %s' "$(probe '')" "$(grep -c '^getUpdates' "$W/tg_calls")"
 )
 eq T.eigener-abholer 'ours 0' "$(_own_poller 0 tok)"
 eq T.eigener-abholer-anderer-bot 'foreign 1' "$(_own_poller 0 test-fake-anderer)"
 eq T.eigener-abholer-empfaengt-nicht 'foreign 1' "$(_own_poller 1 tok)"
+# Mitten in einem Update holt der eigene Dienst vielleicht schon ab, ohne es melden zu koennen: kein fremdes System.
+eq T.eigener-abholer-im-update 'unknown 1' "$(_own_poller 1 tok an)"
+eq T.eigener-abholer-im-update-anderer-bot 'foreign 1' "$(_own_poller 1 test-fake-anderer an)"
+eq T.eigener-abholer-im-update-steht 'foreign 1' "$(_own_poller 1 tok aus)"
 if grep -qiE 'offset|drop_pending' "$W/tg_calls"; then fail T.nie-offset "$(grep -iE 'offset|drop' "$W/tg_calls" | head -1)"; else pass T.nie-offset; fi
 # Entscheidung: unattended (kein TTY), Erstinstallation, fremder Webhook.
 export TELEGRAM_BOT_TOKEN=tok N8N_ENV_FILE="$W/n8n.env" LIFEAGENTS_DIR="$W/etc" UNATTENDED=1

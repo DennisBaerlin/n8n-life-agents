@@ -112,16 +112,20 @@ eq PO.ordnung-index-unlesbar-eingabe-bleibt 'A B' "$( wf_index_rows() { return 1
 
 # --- Aufrufer: deploy_workflows und activate_inactive_workflows -------------------------------------------------------------------
 po_deploy() (   # -> "<abgelehnt>|<veroeffentlicht>"
-  local r="$PO/dep"; rm -rf "$r"; mkdir -p "$r/in"; po_reset
+  local r="$PO/dep"; rm -rf "$r"; mkdir -p "$r/in"; po_reset; rm -f "$PO/hitl"
   printf 'INGRESS_ID_KEY=test-fake-ingress-key\n' > "$r/core.env"; : > "$ZL/jq.log"
-  zl_deploy_stubs "$r"
-  REPO_ROOT="$PO_REPO"
+  zl_deploy_stubs "$r"; _hitl_chat_approval() { : > "$PO/hitl"; _HITL_CHAT_APPROVAL_VAL=true; }
+  REPO_ROOT="${1:-$PO_REPO}"
   _wf_live_versions() { :; }; n8n_cli_env() { return 0; }
   n8n_set_published() { po_publish "$@"; }
   deploy_workflows core >> "$PO/log" 2>&1
   printf '%s|%s' "$(po_n rejected)" "$(po_n pub)"
 )
 eq PO.deploy-ohne-abgelehnten-versuch '0|5' "$(po_deploy)"
+# Ob Bestätigungen den Server erreichen, prüft und bemängelt der Installer nur, wenn ein Ablauf noch welche stellt.
+eq H.ohne-platzhalter-keine-warnung nein "$([ -e "$PO/hitl" ] && echo ja || echo nein)"
+PO_HI="$PO/hi"; mkdir -p "$PO_HI/packages/core/workflows"; printf '{"id":"h1","name":"core.main_h","nodes":[{"id":"n1","parameters":{"chatApproval":"__HITL_CHAT_APPROVAL__"}}]}' > "$PO_HI/packages/core/workflows/h1-core.main_h.json"
+po_deploy "$PO_HI" >/dev/null; eq H.mit-platzhalter-geprueft ja "$([ -e "$PO/hitl" ] && echo ja || echo nein)"
 
 po_activate() (   # -> "<abgelehnt>|<veroeffentlicht>"
   po_reset
@@ -132,12 +136,18 @@ po_activate() (   # -> "<abgelehnt>|<veroeffentlicht>"
   printf '%s|%s' "$(po_n rejected)" "$(po_n pub)"
 )
 eq PO.activate-ohne-abgelehnten-versuch '0|5' "$(po_activate)"
+# Ein stillgelegter Ablauf, den n8n noch nicht löschen ließ, bleibt aus: Der alte Verteiler zöge sonst die Nachrichten wieder an sich.
+printf '{"name":"core","retired_workflows":{"list":[{"id":"a1Top","name":"core.main_top"}]}}' > "$PO_REPO/packages/core/manifest.json"
+eq PO.activate-laesst-stillgelegtes-aus '0|4|0' "$(po_activate)|$(grep -c a1Top "$PO/pub")"; rm "$PO_REPO/packages/core/manifest.json"
 
 # --- Echter Baum (Erstinstallation: jede Datei, auch Test-Harnesses) --------------------------------------------------------------
 # Faengt eine Verweisform, die der Index nicht sieht, und eine Schleife im Aufrufgraphen. Ohne Dateien (Kopierliste von
 # scripts/dev/runtime_test.ps1) wuerde der Fall leer gruen: darum die Mindestzahl.
 PO_REAL_N="$(find "$ROOT"/packages -path "*/workflows/*.json" ! -name "_*" -type f 2>/dev/null | wc -l | tr -d " ")"
-if [ "$PO_REAL_N" -ge 50 ]; then pass PO.echter-baum-dateien-vorhanden; else fail PO.echter-baum-dateien-vorhanden "nur $PO_REAL_N Workflow-Dateien unter $ROOT/packages/*/workflows (>= 50 erwartet)"; fi
+# Stehen in doubleForm die Abläufe, die in n8n bleiben, gilt genau diese Liste.
+PO_SOLL="$(jq -r '(.doubleForm // [])[]' "$ROOT/scripts/build/layout_lint_allowlist.json" 2>/dev/null | LC_ALL=C sort | paste -sd,)"
+if [ -n "$PO_SOLL" ]; then eq PO.echter-baum-genau-die-liste "$PO_SOLL" "$(jq -r .name "$ROOT"/packages/*/workflows/[!_]*.json | LC_ALL=C sort | paste -sd,)"
+elif [ "$PO_REAL_N" -ge 50 ]; then pass PO.echter-baum-dateien-vorhanden; else fail PO.echter-baum-dateien-vorhanden "nur $PO_REAL_N Workflow-Dateien unter $ROOT/packages/*/workflows (>= 50 erwartet)"; fi
 po_real() (   # po_real <dateireihenfolge|ordnung> -> "<abgelehnt>|<veroeffentlicht>|<dateien>"
   po_reset
   REPO_ROOT="$ROOT"; unset WF_INDEX_FILE; PO_REFSFILE="$PO/refs.real"; po_load "$PO_REFSFILE" "$ROOT/packages/*/workflows"

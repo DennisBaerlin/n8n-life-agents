@@ -1140,17 +1140,16 @@ install_answers_load() {
 # --- Telegram: hoert der Bot schon woanders zu? (beide Wege) ------------------------------------------
 # Den produktiven Webhook setzt n8n beim Aktivieren des Telegram-Triggers selbst (bootstrap_owner.sh) und ueberschreibt
 # damit still einen fremden Abnehmer (anderes System, Bastel-Skript). Darum vor jeder Aenderung: getWebhookInfo; ohne
-# Webhook zusaetzlich getUpdates (409 = ein anderes Programm holt Nachrichten per Long-Polling ab). Nie ein Offset, nie
-# drop_pending_updates: wartende Nachrichten bleiben unangetastet. Ergebnis in TG_WEBHOOK_STATE (free | ours | foreign |
-# unknown) + TG_WEBHOOK_HOST (nur der Rechnername, der Pfad kann ein Geheimnis tragen).
+# Webhook zusaetzlich getUpdates (409 = ein anderes Programm holt Nachrichten per Long-Polling ab). Nie ein Offset, nie drop_pending_updates:
+# wartende Nachrichten bleiben unangetastet. Ergebnis in TG_WEBHOOK_STATE + TG_WEBHOOK_HOST (nur der Rechnername, der Pfad kann ein Geheimnis tragen).
 #   ours    = Webhook auf unsere bisherige WEBHOOK_URL (n8n.env, Bestand) oder unser Dienst kern holt bei diesem Bot ab -> nichts zu tun.
-#   foreign = Erstinstallation oder andere Adresse -> interaktiv fragen; unattended nur mit TELEGRAM_WEBHOOK_TAKEOVER=1
-#             (der Wizard fragt vorher), sonst Abbruch vor jeder Aenderung. Bestand ohne Terminal (Update im Chat): der Bot
-#             gehoerte schon dieser Installation -> Warnung, weiter (sonst bliebe der Bot nach einem Update taub).
-#   unknown = Telegram nicht erreichbar oder Token abgelehnt -> Warnung, weiter (die Token-Pruefung sitzt woanders).
+#   foreign = Erstinstallation oder andere Adresse -> interaktiv fragen; unattended nur mit TELEGRAM_WEBHOOK_TAKEOVER=1 (der Wizard fragt
+#             vorher), sonst Abbruch vor jeder Aenderung. Bestand ohne Terminal: Warnung, weiter (sonst bliebe der Bot nach einem Update taub).
+#   unknown = Telegram nicht erreichbar oder Token abgelehnt (prueft eine andere Stelle), oder 409 in einem offenen Update, waehrend unser Dienst
+#             laeuft: wohl er selbst, mit altem Code und neuen Schaltern meldet er seinen Empfang nicht -> Warnung, weiter.
 # _tg_webhook_probe <token> <unsere-webhook-url|""> — setzt TG_WEBHOOK_STATE/_HOST/_URL/_PENDING/_REASON (unauthorized | unreachable). Nie fatal.
 _tg_webhook_probe() {
-  local token="$1" ours="$2" out code body url
+  local token="$1" ours="$2" out code body url eigen=0
   TG_WEBHOOK_STATE=unknown; TG_WEBHOOK_HOST=''; TG_WEBHOOK_URL=''; TG_WEBHOOK_PENDING=0; TG_WEBHOOK_REASON=unreachable
   out="$(tg_api_curl "$token" getWebhookInfo -sS --max-time 10 -w '\n%{http_code}' 2>/dev/null)" || return 0
   code="${out##*$'\n'}"; body="${out%$'\n'*}"
@@ -1167,12 +1166,13 @@ _tg_webhook_probe() {
     return 0
   fi
   # Der eigene Dienst gaebe unten auch 409. Nur bei gleichem Schluessel: ein neuer Bot kann einen fremden Abnehmer haben.
-  if [ "$token" = "$(read_env_value "$LA_KERN_DIR/kern.env" TELEGRAM_BOT_TOKEN)" ] && kern_receives; then TG_WEBHOOK_STATE=ours; return 0; fi
+  if [ "$token" = "$(read_env_value "$LA_KERN_DIR/kern.env" TELEGRAM_BOT_TOKEN)" ]; then eigen=1; if kern_receives; then TG_WEBHOOK_STATE=ours; return 0; fi; fi
   # Kein Webhook: holt jemand per Long-Polling ab? limit=1, timeout=0, ohne offset (bestaetigt nichts, loescht nichts).
   code="$(tg_api_curl "$token" 'getUpdates?limit=1&timeout=0' -sS --max-time 10 -o /dev/null -w '%{http_code}' 2>/dev/null)" || code=000
   case "$code" in
     200) TG_WEBHOOK_STATE=free ;;
-    409) TG_WEBHOOK_STATE=foreign; TG_WEBHOOK_HOST='(anderes Programm per Long-Polling)' ;;
+    409) if [ "$eigen" = 1 ] && [ -e "${UPGRADE_MARKER:-}" ] && svc_is_active lifeagents-kern; then return 0; fi
+         TG_WEBHOOK_STATE=foreign; TG_WEBHOOK_HOST='(anderes Programm per Long-Polling)' ;;
     *)   TG_WEBHOOK_STATE=unknown ;;
   esac
 }
@@ -1188,7 +1188,7 @@ telegram_webhook_preflight() {
   case "$TG_WEBHOOK_STATE" in
     free) ok "Telegram: der Bot ist frei (kein anderer Abnehmer)."; return 0 ;;
     ours) ok "Telegram: der Bot ist schon mit dieser Installation verbunden."; return 0 ;;
-    unknown) warn "Telegram: konnte nicht prüfen, ob der Bot schon woanders verbunden ist (Telegram nicht erreichbar oder Token abgelehnt)."; return 0 ;;
+    unknown) warn "Telegram: konnte nicht prüfen, ob der Bot schon woanders verbunden ist (Telegram nicht erreichbar, Token abgelehnt oder ein früheres Update noch nicht fertig)."; return 0 ;;
   esac
   warn "Telegram: dieser Bot ist schon mit einem anderen System verbunden (${TG_WEBHOOK_HOST:-unbekannt}). Wird er hier eingerichtet, bekommt das andere System keine Nachrichten mehr."
   [ "${TG_WEBHOOK_PENDING:-0}" = 0 ] || log "Telegram: ${TG_WEBHOOK_PENDING} wartende Nachricht(en) bleiben unangetastet."

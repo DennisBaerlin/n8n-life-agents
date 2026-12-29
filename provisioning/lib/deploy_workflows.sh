@@ -57,7 +57,8 @@ DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 activate_inactive_workflows() {
   local ids id n=0 progressed
   local -a pending next
-  ids="$(_wf_live_pages 'active=false' '.data[]?.id' || true)"
+  # Stillgelegtes, das sich noch nicht loeschen liess, bleibt aus: Ein alter Eingang zoege die Nachrichten wieder an sich.
+  ids="$({ _wf_live_pages 'active=false' '.data[]?.id' || true; } | grep -vxFf <(jq -r '(.retired_workflows.list // [])[].id' "$REPO_ROOT"/packages/*/manifest.json 2>/dev/null) || true)"
   [ -n "$ids" ] || return 0
   # shellcheck disable=SC2086  # bewusstes Wort-Splitting: n8n-ids sind [A-Za-z0-9]
   mapfile -t pending < <(_wf_publish_order $ids)
@@ -328,14 +329,13 @@ retire_workflows() {
   _retire_workflow_entries "$scope" retired_workflows "$entries" "$@"
 }
 
-# _retire_workflow_entries <scope> <label> <entries-tsv: id<TAB>name je Zeile> [staging-ids...]  — die eine
-#   Loesch-Schleife mit den Schutzregeln von retire_workflows (id aus dem Deploy-Set nie, abweichender Live-Name nie,
-#   404 = schon weg, eigener aktiver Ausloeser -> _RETIRE_NEEDS_RESTART). Konsumenten: retire_workflows (Manifest-
-#   Tombstones) und retire_stale (Test-Harnesses, die eine Prod-Instanz nicht deployt, s. deploy_workflows).
+# _retire_workflow_entries <scope> <label> <entries-tsv: id<TAB>name je Zeile> [staging-ids...]  — die eine Loesch-Schleife mit den
+#   Schutzregeln von retire_workflows, auch fuer die Test-Harnesses, die eine Prod-Instanz nicht deployt (retire_stale).
 _retire_workflow_entries() {
   local scope="$1" label="$2" entries="$3"; shift 3
   [ -n "$entries" ] || return 0
-  local id name wf live_name had_trigger n_del=0 need_restart=0 s skip note=''
+  local id name wf live_name had_trigger n_del=0 need_restart=0 s skip note='' drain=0
+  [ "$scope $label" != 'core retired_workflows' ] || drain=1
   if [ "$label" = retired_workflows ] && jq -e '.runtime == "kern"' "$REPO_ROOT/packages/$scope/manifest.json" >/dev/null 2>&1; then note="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/kern-takeover.$scope"; fi
   while IFS=$'\t' read -r id name; do
     [ -n "$id" ] || continue
@@ -357,6 +357,8 @@ _retire_workflow_entries() {
     had_trigger="$(printf '%s' "$wf" | jq -r "${_WF_OWN_TRIGGER_JQ} (.active // false) and own_trigger" 2>/dev/null || echo false)"
     # Vermerk fuer _kern_takeover (install_kern.sh), vor dem Loeschen: Nach einem Abbruch dazwischen saehe sonst niemand mehr, dass hier etwas in n8n lag.
     if [ -n "$note" ] && ! { mkdir -p "${note%/*}" && : > "$note"; } 2>/dev/null; then warn "Der Umzug von $name hat noch nicht geklappt, es bleibt vorerst in n8n: $note ist nicht schreibbar. Freien Speicherplatz und Rechte von ${note%/*} pruefen, dann 'lifeagents update' erneut starten."; continue; fi
+    # Holt der Dienst kern die Nachrichten ab, bricht das Loeschen sonst Antworten ab, an denen der alte Eingang noch arbeitet.
+    if [ "$drain" -eq 1 ] && kern_ingress_on; then _kern_drain; fi; drain=0
     if n8n_delete_workflow "$id"; then
       n_del=$((n_del + 1))
       [ "$had_trigger" = "true" ] && need_restart=1
@@ -499,7 +501,6 @@ deploy_workflows() {
   # id + webhookId jedes telegramTrigger aus INGRESS_ID_KEY (core.env, bootstrap_owner._ensure_ingress_id_key). Ohne Schluessel:
   # Abbruch beim ersten Trigger-Workflow, nie ein Rueckfall auf die oeffentlichen ids.
   local ingress_key; ingress_key="$(read_env_value "${N8N_OWNER_ENV_FILE:-/etc/lifeagents/core.env}" INGRESS_ID_KEY || true)"
-  local hitl_chat; _hitl_chat_approval "$scope" >/dev/null; hitl_chat="$_HITL_CHAT_APPROVAL_VAL"   # Cache im Eltern-Prozess setzen
   local app_path; app_path="$(_app_path)"
 
   # Der Ordner traegt die geheimen Eingangs-ids: root:n8n 0750/0640 (n8n liest als n8n, im Verbund uid 1000), sonst niemand.
@@ -546,6 +547,7 @@ deploy_workflows() {
     retire_stale "$scope"
     return 0
   fi
+  local hitl_chat=false; if grep -qF __HITL_CHAT_APPROVAL__ "${files[@]}"; then _hitl_chat_approval "$scope" >/dev/null; hitl_chat="$_HITL_CHAT_APPROVAL_VAL"; fi   # Cache im Eltern-Prozess setzen
   # Ein jq-Lauf je Scope: vor jedem Ergebnis eine Marken-Zeile \x1e<datei> (jq schreibt Steuerzeichen in Strings als \u001e, keine
   # Ausgabezeile beginnt so), awk teilt in Einzeldateien, byteweise wie ein Einzel-jq (sonst spielte das naechste Update alles neu
   # ein; Test tests/mock_runtime/zweitlauf_cases.sh), dazu unter .fp/ je Datei Kontext-Zeile + Inhalt fuer einen sha256sum-Lauf.

@@ -506,7 +506,7 @@ main() {
   fi
   rm -f -- "$WF_INDEX_FILE" ${WF_LIVE_FILE:+"$WF_LIVE_FILE"}
   menus_flush   # dazu der /help-Katalog fuer den Endstand der Paket-Schleife (refresh_capabilities_catalog)
-  install_kern || FAILED_PACKAGES="${FAILED_PACKAGES:+$FAILED_PACKAGES, }$(kern_part_name)"
+  install_kern_run
 
   ui_step 'Verwaltungsbefehl lifeagents einrichten' cli
   install_cli            # lifeagents-Admin-CLI nach /usr/local/bin + Provisioning-Baum spiegeln

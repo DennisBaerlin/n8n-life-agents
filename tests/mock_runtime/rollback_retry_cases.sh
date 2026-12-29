@@ -84,7 +84,7 @@ ui_interactive() { return 1; }
 # steht "fest" darin, bleibt es dabei (die Adresse stimmt nicht).
 rw_anmelden() { if [ "${RW_TG:-200}" = 200 ] && [ "$(cat "$RW/stumm" 2>/dev/null)" != fest ]; then command rm -f "$RW/stumm"; else [ -e "$RW/stumm" ] || : > "$RW/stumm"; return 1; fi; }
 activate_inactive_workflows() { rw_anmelden || true; }
-install_kern() { [ ! -e "$RW/eingang" ] || [ ! -e "$RW/stumm" ]; }
+install_kern() { [ ! -e "$RW/eingang" ] || [ ! -e "$RW/stumm" ] || return 2; }
 curl() {
   local cfg=''; [ "$1" != -K ] || cfg="$(cat)"
   case "$cfg $*" in
@@ -246,6 +246,10 @@ eq RW.held-dann-spaet "$R1|$R1|Daten $R1|2" "$(rw_stand)"
 eq RW.held-dann-spaet-compose 'services: {} # id-r1' "$(cat "$RW/compose.rueckweg" 2>/dev/null)"
 rw_neu sich; rw_update $R2 r2 sicherung; rw_lauf $R2 spaet; rw_zurueck
 eq RW.sicherung-scheitert-dann-spaet "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+# Holt der Dienst kern die Nachrichten ab und empfaengt nach dem Update nicht, ist es nicht fertig: VERSION und Merkzettel bleiben fuer den Rueckweg.
+rw_neu ohne_empfang; : > "$RW/eingang"; echo fest > "$RW/stumm"; rw_update $R2 r2
+eq RW.ohne-empfang-gescheitert "$R2|$R1|Daten $R2|1 failed ja" "$(rw_stand) $(rw_erg status) $(rw_merkzettel)"
+rm "$RW/stumm"; rw_lauf $R2; eq RW.ohne-empfang-dann-erfolg "$R2|$R2|Daten $R2|1 ok nein" "$(rw_stand) $(rw_erg status) $(rw_merkzettel)"
 rw_neu r3; rw_update $R2 r2 spaet; rw_update $R3 r3 spaet; rw_zurueck
 eq RW.naechstes-release "$R1|$R1|Daten $R1|1" "$(rw_stand)"
 rw_neu r3held; rw_update $R2 r2 held; rw_update $R3 r3 spaet; rw_zurueck

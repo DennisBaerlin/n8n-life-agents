@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_prompt_answer_price_symbol (ANSWER-FN der Frage-Art price_symbol, WRITE) -- Tipp auf den gefundenen Kurs
 --   Gerufen von core.fn_answer_chat_prompt (Prefix q). Nur Owner.
---     use   -> finance.fn_apply_price_symbol mit den Werten der Frage (prueft, ob die Luecke noch besteht), dann run: agent.finance.sub_search_price
+--     use   -> finance.fn_apply_price_symbol mit den Werten der Frage (prueft, ob die Luecke noch besteht), dann run: Dienst finance:search_price
 --              holt den Kurs sofort und nennt ihn.
 --     later -> nichts geaendert; die Morgen-Nachricht nennt die Luecke wieder (finance.fn_price_gap_morning).
 --   Eingabe p: {prompt (Zeile agent.chat_prompts), key, chat_id, lang}.

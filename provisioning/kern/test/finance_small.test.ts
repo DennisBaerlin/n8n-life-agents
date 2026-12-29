@@ -1,4 +1,4 @@
-// Finanzen: Löschen, Anlageklassen, Sammel-Import und Einrichtung. Karte und Absage wie im gebauten n8n-Ablauf, danach der gespeicherte Stand.
+// Finanzen: Löschen, Anlageklassen, Sammel-Import und Einrichtung. Karte und Absage wie im letzten n8n-Ablauf (fixtures/shipped/finance_small.json), danach der gespeicherte Stand.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import type { ToolBench } from './tool_bench.ts';
 let b: ToolBench;
 // In jeder Tabelle: „Weg“ mit allen Angaben, „Karg“ nur mit den nötigsten, „Doppelt“ zweimal, „Belegt“ mit Verweisen darauf.
 before(async () => {
-  b = await toolBench('finance', 'finance');
+  b = await toolBench('finance', 'finance', { shipped: 'finance_small' });
   await seedRegistries(b.admin, 'finance');
   await b.admin.many("INSERT INTO finance.currencies (code) VALUES ('USD') ON CONFLICT DO NOTHING");
   await b.admin.many(`INSERT INTO finance.accounts (name, account_type, bank, currency, status) VALUES
@@ -76,8 +76,10 @@ test('delete_holding: Position nach Symbol oder ISIN; mit Käufen keine Karte, n
   const symbols = async () => (await b.admin.many<{ symbol: string }>('SELECT symbol FROM finance.depot_holdings ORDER BY symbol')).map((r) => r.symbol);
   const idOf = async (symbol: string) => (await b.admin.one<{ id: number }>('SELECT id FROM finance.depot_holdings WHERE symbol = $1', [symbol]))!.id;
   for (const input of [{ depot_name: 'Nirgendwo', position: 'WEG' }, { depot_name: 'Depot', position: 'NICHTS' }]) {
-    const shipped = b.shipped('delete_holding', input);
-    const [error, code, candidates] = await Promise.all(['error', 'code', 'candidates'].map((f) => shipped('Holding not found', f)));
+    const [error, code, candidates] = await b.recorded(`delete_holding: Holding not found, ${input.depot_name}`, () => {
+      const shipped = b.shipped('delete_holding', input);
+      return Promise.all(['error', 'code', 'candidates'].map((f) => shipped('Holding not found', f)));
+    });
     assert.ok(code);
     assert.deepEqual(await b.result('delete_holding', input), { ok: false, error, code, candidates });
   }
@@ -122,8 +124,11 @@ test('import_stage_rows und update_staging_row: nur Werte aus der Nachricht, „
   const stage = (rows: JsonObject[]) => ({ rows: JSON.stringify(rows) });
   const giro = { entity_type: 'account', name: 'Giro Nord', account_type: 'cash', opening_balance: '1.250,50', owner_person: 'ich' };
   const first = await b.result('import_stage_rows', stage([giro, { ...giro, name: 'Sparen Nord', opening_balance: '300' }]), await says('Giro Nord 1.250,50 Euro, Sparen Nord 300 Euro, beide von mir', PARTNER));
-  const batch_id = String(first.batch_id);
-  assert.deepEqual(first, { ok: true, batch_id, staged: 2, total: 2, valid: 2, invalid: 0, errors: [] });
+  const drawn = String(first.batch_id);
+  assert.deepEqual(first, { ok: true, batch_id: drawn, staged: 2, total: 2, valid: 2, invalid: 0, errors: [] });
+  // Ab hier eine feste Nummer: Sie steht in den Eingaben und damit im Schlüssel der Sollwerte.
+  const batch_id = '00000000-0000-4000-8000-000000000001';
+  await b.admin.many('UPDATE finance.import_staging SET batch_id = $1 WHERE batch_id = $2', [batch_id, drawn]);
   const rows = () => b.admin.many("SELECT row_no, source, payload->>'owner_person' AS who, payload->>'opening_balance' AS balance FROM finance.import_staging WHERE batch_id = $1 ORDER BY row_no", [batch_id]);
   assert.deepEqual(await rows(), [{ row_no: 1, source: 'chat', who: 'Lena Beispiel', balance: '1250.50' }, { row_no: 2, source: 'chat', who: 'Lena Beispiel', balance: '300' }]);
 

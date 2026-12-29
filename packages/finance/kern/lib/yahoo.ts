@@ -1,6 +1,6 @@
-// Notierung und Kurs eines Wertpapiers bei Yahoo Finance (öffentlich, kein Schlüssel). Zwilling von
-// packages/finance/build/workflows/sub.resolve_yahoo_symbol.ps1. Jeder Ausfall heißt „nicht geprüft“, nie Fehler: Kauf und Änderung laufen weiter.
-import type { Queryable, ReadContext } from '../../../../provisioning/kern/src/types.ts';
+// Notierung und Kurs eines Wertpapiers bei Yahoo Finance (öffentlich, kein Schlüssel). Jeder Ausfall heißt „nicht geprüft“, nie Fehler: Kauf und
+// Änderung laufen weiter.
+import type { ReadContext } from '../../../../provisioning/kern/src/types.ts';
 
 export type Listing = { symbol: string; price: number; currency: string; exchange: string; name: string };
 type Reach = Pick<ReadContext, 'http' | 'signal'>;
@@ -35,8 +35,8 @@ export async function loadListing(ctx: Reach, symbol: string, timeoutMs: number)
 
 // Womit ein gefundener Kurs verglichen wird: letzter Kurs und Einstand der Position, dazu die Wechselkurse (Einheiten je Euro).
 export interface PriceRef { ref: { price: number | null; price_currency: string | null; avg: number | null; currency: string | null } | null; fx: Record<string, number> | null }
-export async function priceRef(db: Queryable, position: { holding_id?: number; isin?: string }): Promise<PriceRef> {
-  return (await db.one<PriceRef>(
+export async function priceRef(ctx: Pick<ReadContext, 'db'>, position: { holding_id?: number; isin?: string }): Promise<PriceRef> {
+  return (await ctx.db.as('finance_ro').one<PriceRef>(
     `SELECT (SELECT jsonb_build_object('price', s.price, 'price_currency', s.price_currency, 'avg', s.avg_price, 'currency', s.currency)
                FROM finance.fn_holding_price_status() s WHERE s.holding_id = $1::int OR s.isin = $2::text ORDER BY s.holding_id LIMIT 1) AS ref,
             finance.fn_fx_rate_map() AS fx`, [position.holding_id ?? null, position.isin ?? null]))!;

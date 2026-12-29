@@ -7,7 +7,7 @@ import { readTelegramFiles } from '../../../core/kern/lib/telegram_files.ts';
 
 const EXPORT_FILES = ['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 
-// Eine Export-Datei gehört zu einem anderen Werkzeug. Zwilling von Get-FinanceFileErrorExpr (packages/finance/build/workflows/statement_chain.ps1).
+// Eine Export-Datei gehört zu einem anderen Werkzeug.
 export async function readPhotos(ctx: ReadContext, { file_id, more_file_ids }: { file_id: string; more_file_ids?: string }): Promise<{ ok: true; fileIds: string[]; blocks: ContentBlock[] } | ToolRefusal> {
   const read = await readTelegramFiles(ctx, [file_id, more_file_ids], { accept: 'image_or_pdf', max: 10 });
   if (read.ok) return read;

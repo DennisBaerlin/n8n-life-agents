@@ -407,7 +407,7 @@ return { json: { owner: card(O, 'own'), co: card(O, 'co'), info: card(O, 'info')
 # ein Satz ohne Frage und ohne anderen Weg, auch fuer eine Notiz bei offener Karte (geaendert wird ein Eintrag im Plan-Gespraech).
 # Die Rueckfrage "ask what to change" stand sonst im Tool-Ergebnis und schlug die Ein-Satz-Regel des Prompts; der Eintrag kommt ueber
 # Liste und Abfolge wieder. -HandoffMore: dieselbe Antwort kann weitere Karten fuer andere Eintraege bringen (Eintrag pruefen), das
-# Wiederhol-Verbot gilt dann nur fuer diesen Eintrag. -AdjustAskMore: Zusatz zur Rueckfrage nach Anpassen; -Extra: weitere Rueckgabe-Felder. Test: hitl_gate_test hitlT7.
+# Wiederhol-Verbot gilt dann nur fuer diesen Eintrag. -AdjustAskMore: Zusatz zur Rueckfrage nach Anpassen; -Extra: weitere Rueckgabe-Felder. Test: tool_messages.test.ts.
 function Build-ToolCancelled {
     param([string]$Name, [int[]]$Pos, [Parameter(Mandatory)][string]$Action, [string]$Source = '$json', [string]$HandoffIdExpr = '', [switch]$HandoffMore, [switch]$AdjustAsks,
           [string]$AdjustAskMore = '', [array]$Extra = @())

@@ -1,5 +1,5 @@
-// Stündliche Warnung „Konto wird knapp“ als offene Frage, je Lauf höchstens ein Konto und jede Lage nur einmal: Das entscheidet und merkt allein
-// die fn. Zwilling von packages/finance/build/workflows/cron.remind_account_short.ps1.
+// Stündliche Warnung „Konto wird knapp“ als offene Frage, je Lauf höchstens ein Konto und jede Lage nur einmal: Das entscheidet und merkt allein die
+// fn.
 import { defineCron } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineCron({

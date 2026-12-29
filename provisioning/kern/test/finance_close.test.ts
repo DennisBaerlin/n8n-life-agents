@@ -1,4 +1,4 @@
-// Finanzen schließen: Konto, Versicherung, Vorsorge, Sparziel, Sparplan. Karte wie im gebauten n8n-Ablauf, danach der gespeicherte Stand.
+// Finanzen schließen: Konto, Versicherung, Vorsorge, Sparziel, Sparplan. Karte wie im letzten n8n-Ablauf (fixtures/shipped/finance_close.json), danach der gespeicherte Stand.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { FnName, JsonObject } from '../src/types.ts';
@@ -8,7 +8,7 @@ import type { ToolBench } from './tool_bench.ts';
 let b: ToolBench;
 // „Irrtum“ hat in jeder Tabelle nichts Gebuchtes und nur die nötigsten Angaben, „Doppelt“ gibt es zweimal.
 before(async () => {
-  b = await toolBench('finance', 'finance');
+  b = await toolBench('finance', 'finance', { shipped: 'finance_close' });
   const make = async (fn: string, p: JsonObject): Promise<JsonObject> => {
     const r = await b.admin.fn(`finance.fn_create_${fn}` as FnName, p);
     assert.equal(r.ok, true, `${fn} ${JSON.stringify(r)}`);
@@ -31,12 +31,12 @@ before(async () => {
   await make('savings_plan', { ...plan, name: 'Irrtum', isin: 'IE00B5BMR087', symbol: 'KARG', security_name: 'Fonds' });
   await b.admin.many("UPDATE finance.savings_plans SET security_name = '' WHERE symbol = 'KARG'");
   const goal = { target_amount: 6000, reserve_account_id: pot };
-  const date = (await b.admin.one<{ d: string }>('SELECT (current_date + 740)::text AS d'))!.d;
+  const date = '2035-06-30';
   await make('savings_goal', { ...goal, name: 'Reise', target_date: date, account_id: giro, first_payment_date: 'today' });
   await make('savings_goal', { ...goal, name: 'Fahrrad', target_date: date, account_id: giro, first_payment_date: 'today' });
   await make('savings_goal', { ...goal, name: 'Auto', target_date: date, already_saved: 500, account_id: giro, first_payment_date: 'today' });
   await b.admin.many("INSERT INTO finance.savings_goals (name, kind, target_months, status) VALUES ('Irrtum', 'emergency_reserve', 3, 'active')");
-  await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date) SELECT 'Doppelt', 10, current_date + 740 FROM generate_series(1, 2)");
+  await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date) SELECT 'Doppelt', 10, '2035-06-30' FROM generate_series(1, 2)");
   await b.admin.many("INSERT INTO finance.accounts (name, account_type, currency) SELECT 'Doppelt', 'cash', 'EUR' FROM generate_series(1, 2)");
   await b.admin.many("INSERT INTO finance.insurances (name, valid_from) SELECT 'Doppelt', current_date FROM generate_series(1, 2)");
   await b.admin.many("INSERT INTO finance.pension (name, pension_type) SELECT 'Doppelt', 'private' FROM generate_series(1, 2)");

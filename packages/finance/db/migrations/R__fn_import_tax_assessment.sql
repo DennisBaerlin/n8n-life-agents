@@ -12,7 +12,7 @@
 --     role, amount, date}], ended_payment_ids, tell_user (fn_tax_assessment_report), effective, card_lines}.
 --   Korrigierbar {ok:false, code, reason}: incomplete, person_unclear, numbers_mismatch, account_required, several_prepayments,
 --     payment_not_found (je candidates), newer_exists, already_imported, stale_preview.
---   Aufrufer: agent.finance.tool_extract_finance_document. Tests: tests/db/finance/test_fn_import_tax_assessment.sql
+--   Aufrufer: tool_extract_finance_document. Tests: tests/db/finance/test_fn_import_tax_assessment.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_import_tax_assessment(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$

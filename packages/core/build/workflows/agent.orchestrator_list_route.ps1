@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# Dot-gesourct von build.ps1 (keine Build-*-Funktion; Muster paperless_common.ps1). Teil des Orchestrators
+# Dot-gesourct von build.ps1 (keine Build-*-Funktion). Teil des Orchestrators
 # (agent.orchestrator.ps1), ausgelagert, damit dessen Datei unter ihrer Groessen-Decke bleibt.
 # New-OrchListRoute -- Knopf „Als Text zeigen“ / „Alles als Text-Liste“ (list:<package>:<list>) unter Listen-Bildern.
 #   -TextMap = Ausdruck der t-Map des Tippenden ($('Resolve callback sender').item.json.t).

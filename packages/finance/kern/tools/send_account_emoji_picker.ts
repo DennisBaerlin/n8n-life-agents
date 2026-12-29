@@ -1,5 +1,5 @@
-// Die Zeichen für ein Konto als Knöpfe. Zwilling von packages/finance/build/workflows/tools/send_account_emoji_picker.ps1. Liest nur: Gespeichert
-// wird mit dem Tipp in finance.fn_handle_account_emoji_cb, weitere Seiten schickt src/ingress/callbacks/dispatch.ts.
+// Die Zeichen für ein Konto als Knöpfe. Liest nur: Gespeichert wird mit dem Tipp in finance.fn_handle_account_emoji_cb, weitere Seiten schickt
+// src/ingress/callbacks/dispatch.ts.
 import { defineSendNowTool, type InlineButton } from '../../../../provisioning/kern/src/types.ts';
 import { oneAccount, refuse } from '../lib/resolve.ts';
 

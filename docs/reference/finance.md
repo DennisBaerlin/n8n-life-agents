@@ -1,10 +1,10 @@
 # Referenz zu `packages/finance/CLAUDE.md`
 
-On-demand lesen; **keine Regeln** (die stehen in `packages/finance/CLAUDE.md`). Hier steht nur, was Code und Kopf-Kommentare nicht sagen: Gründe, Fallen, Entscheide, Zusammenspiel. Mechanik → fn-Köpfe (`docs/fn_catalog.md`), Köpfe der Inits (`packages/finance/db/*.sql`), Kommentare in `R__finance_views.sql`, Stickies und Köpfe der Workflow-Defs.
+On-demand lesen; **keine Regeln** (die stehen in `packages/finance/CLAUDE.md`). Hier steht nur, was Code und Kopf-Kommentare nicht sagen: Gründe, Fallen, Entscheide, Zusammenspiel. Mechanik → fn-Köpfe (`docs/fn_catalog.md`), Köpfe der Inits (`packages/finance/db/*.sql`), Kommentare in `R__finance_views.sql`, Kommentare in `packages/finance/kern/`.
 
 ## Berater: Gesamtbild und Reviewer
 
-- **`fn_advisor_snapshot`, bei uns anders:** kein automatisches Vorladen in den Prompt. Sonst trüge jedes Gespräch das volle Datenpaket, auch eine kurze Einzelfrage; der Berater liest es, wenn er das Bild braucht. Danach bleibt es im Chat-Gedächtnis, bis es aus dem Fenster fällt (n8n speichert jede Werkzeug-Runde).
+- **`fn_advisor_snapshot`, bei uns anders:** kein automatisches Vorladen in den Prompt. Sonst trüge jedes Gespräch das volle Datenpaket, auch eine kurze Einzelfrage; der Berater liest es, wenn er das Bild braucht. Danach bleibt es im Chat-Gedächtnis, bis es aus dem Fenster fällt (der Dienst speichert jede Werkzeug-Runde).
 - **Offene Vormerkungen (`open_handoffs`) sind eine Liste plus Prompt-Regel, kein Feld an der Warnung:** Eine Warnung kann genau von einem noch nicht eingetragenen Punkt kommen, belegen lässt sich das aber nicht mechanisch (`payload` ist freier Modell-Inhalt).
 - **Sparziel mit Kurs-Lücke (`unknown`), bei uns anders:** kein eigener Hinweis je Ziel, kein Config-Schalter, keine Wartezeit, weil eine Lücke „noch nie ein Kurs“ heißt.
 - **Zielmix hängt am Block-`key`** statt an einem normalisierten Namen (Vorbild Nautobot key/label).

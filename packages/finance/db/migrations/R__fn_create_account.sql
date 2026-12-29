@@ -31,7 +31,7 @@
 --   angelegt werden, zaehlen erst ab diesem Stichtag, bei vergangenem Stichtag (Auszugsende) ab dem Folgetag
 --   (fn_recurring_valid_from) — fruehere Vorkommen stecken im Saldo;
 --   der Monats-Check schneidet dort ab (derselbe Auszug -> already_covered, der naechste schliesst ohne Abweichung an).
---   settlement_id (= Spalte settlement_account_id) ist bereits im n8n-Workflow aufgeloest (Ambiguitaet/Depot-Pflicht dort).
+--   settlement_id (= Spalte settlement_account_id) ist bereits vom Werkzeug aufgeloest (Ambiguitaet/Depot-Pflicht dort).
 --   Pruefung des Verrechnungskontos: finance.fn_settlement_account_reason (Depot, P2P, Boersen-Geldkonto; P2P/Geldkonto -> Girokonto).
 --   Die DB-CHECKs finance_accounts_depot_needs_settlement + _settlement_kind bleiben harter Backstop.
 --   emoji (optional, Listen-Zeichen, VS16 wird bereinigt; leer = Zeichen der Kontoart): sonst {ok:false, code:'invalid_emoji'};

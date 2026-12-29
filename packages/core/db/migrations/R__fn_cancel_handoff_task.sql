@@ -11,7 +11,7 @@
 --   korrigierbar {ok:false, code: invalid_reason | handoff_task_invalid | handoff_task_closed | handoff_task_deferred |
 --   handoff_task_planned (Entwurf noch nicht veroeffentlicht, nur dropped geht), reason}.
 --   Endzustaende aendert der Trigger agent.fn_handoff_tasks_final_guard ohnehin nie.
---   Aufgerufen ueber finance.fn_cancel_handoff_task (agent.finance.tool_cancel_handoff_task, hinter der Karte).
+--   Aufgerufen ueber finance.fn_cancel_handoff_task (tool_cancel_handoff_task, hinter der Karte).
 --   SECURITY DEFINER, EXECUTE an <pkg>_rw via core.fn_provision_package_roles. Tests: tests/db/core/test_fn_handoff_tasks.sql,
 --   tests/db/core/test_fn_defer_handoff_task.sql
 -- ============================================================

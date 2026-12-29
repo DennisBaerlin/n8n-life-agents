@@ -3,11 +3,12 @@
   "version": "0.4.0",
   "description": "Document domain (Paperless-NGX integration): read-only access for the household's agents to the owner's existing Paperless-NGX v3 instance - full-text search, reading one document, and asking the instance's own document chat (AI). Ingest and metadata stay with the owner's Paperless setup outside this system; the package holds no data of its own and never writes to Paperless. Tools are shared with the finance/career/estate agents as cross-package tool services and used by agent.paperless_assistant for pure document questions. Adult household members only.",
   "core_api": "0.4.0",
+  "runtime": "kern",
   "requires": [],
   "schema": "paperless",
   "schemas": ["paperless"],
   "provides": {
-    "_comment": "v0.4.0 (Phase 2, Plan bubbly-plotting-nautilus): drei read-only Werkzeuge als Paket-Tool-Services (docs/package-contract.md §5 Objekt-Form, qualifiziert 'paperless:<alias>' in core.services) - genutzt von finance/finance_advisor/career_advisor/estate_advisor (consumes.services) UND vom eigenen agent.paperless_assistant, IMMER über den Core-Vermittler agent.sub_dispatch_tool (die EINE Berechtigungs-Prüfstelle core.fn_resolve_service; permission adults_only = Owner-Entscheid 2026-10-19). order=6 = letzte Routing-Reihenfolge.",
+    "_comment": "v0.4.0 (Phase 2, Plan bubbly-plotting-nautilus): drei read-only Werkzeuge als Paket-Tool-Services (docs/package-contract.md §5 Objekt-Form, qualifiziert 'paperless:<alias>' in core.services) - genutzt von finance/finance_advisor/career_advisor/estate_advisor (consumes.services) UND vom eigenen agent.paperless_assistant, IMMER über die Dienste-Registry (provisioning/kern/src/services.ts; die EINE Berechtigungs-Prüfstelle ist core.fn_resolve_service; permission adults_only = Owner-Entscheid 2026-10-19). order=6 = letzte Routing-Reihenfolge.",
     "agents": [
       { "name": "paperless_assistant", "router_description": "Document assistant for the household's scanned paper documents stored in Paperless (contracts, insurance policies, letters, invoices, certificates, ID cards, payslips, tax notices). Route here for questions that are answered by LOOKING UP or READING stored documents when no domain agent fits (\"Wann läuft mein Personalausweis ab?\", \"Finde den Mietvertrag\", \"Was steht im Brief vom Finanzamt?\", \"Welche Kündigungsfrist hat mein Handyvertrag laut Vertrag?\"). NOT for a NEW photo/attachment the user sends now -> agent.finance. NOT for booking, recording or changing financial data -> agent.finance. NOT for money/investment/affordability advice, and NOT for what to do about a payment reminder or an unpaid bill (Mahnung) -> agent.finance_advisor. NOT for job/career questions -> agent.career_advisor. NOT for the emergency register or a death/incapacity case -> agent.estate_advisor. NOT for setting up value watchers/reminders -> agent.monitor.", "order": 6 }
     ],
@@ -51,7 +52,15 @@
       { "id": "nU0GpON8y6bnQ6KW", "name": "agent.paperless.main_receive_document", "since": "2026-10-19" },
       { "id": "iWIQyJMWDrvClFvw", "name": "agent.paperless.cron_reconcile_documents", "since": "2026-10-19" },
       { "id": "CWsmTMx4b2deadfX", "name": "agent.paperless.sub_process_document", "since": "2026-10-19" },
-      { "id": "42AR5knjVLuM8bVs", "name": "agent.paperless.sub_process_document.test_harness", "since": "2026-10-19" }
+      { "id": "42AR5knjVLuM8bVs", "name": "agent.paperless.sub_process_document.test_harness", "since": "2026-10-19" },
+      { "id": "2qHMZcgET92ljlzG", "name": "agent.paperless_assistant", "since": "2026-12-29" },
+      { "id": "5j3cJ6iJPf5BJVzk", "name": "agent.paperless.tool_search_documents.test_harness", "since": "2026-12-29" },
+      { "id": "A5nGGMdY3Bzg4psO", "name": "agent.paperless.tool_search_documents", "since": "2026-12-29" },
+      { "id": "JzXrTGgZDO00I6f0", "name": "agent.paperless.tool_ask_documents.test_harness", "since": "2026-12-29" },
+      { "id": "L9dFFzwa5aI5NTgw", "name": "agent.paperless.tool_ask_documents", "since": "2026-12-29" },
+      { "id": "Lo2zLMImPsYhkt05", "name": "agent.paperless.tool_get_document.test_harness", "since": "2026-12-29" },
+      { "id": "SzhNtZQGdmmJarZn", "name": "agent.paperless.tool_get_document", "since": "2026-12-29" },
+      { "id": "aFIglQ0K7JCO50pk", "name": "agent.paperless_assistant.test_harness", "since": "2026-12-29" }
     ]
   },
   "retired_credentials": {
@@ -62,7 +71,7 @@
     ]
   },
   "consumes": {
-    "_comment": "services = die Core-Dienste des Dokumenten-Assistenten (Load Config/Context). Die EIGENEN Werkzeuge bindet der Assistent über Add-ServiceTools -Own (ebenfalls via Vermittler, nie literal) - ein Paket nennt sich hier nie selbst. reads = das Core-API-Versions-Fenster (Parität career/estate); die URL liest paperless_ro über das zentral gegrantete core.fn_config_get.",
+    "_comment": "services = die Core-Dienste des Dokumenten-Assistenten (Load Config/Context). Die EIGENEN Werkzeuge bindet der Assistent über dieselbe Registry - ein Paket nennt sich hier nie selbst. reads = das Core-API-Versions-Fenster (Parität career/estate); die URL liest paperless_ro über das zentral gegrantete core.fn_config_get.",
     "services": ["core:load_config", "core:load_context"],
     "reads": ["core.fn_core_api_version()"]
   },

@@ -1,6 +1,6 @@
 // Plan-Werkzeuge, Fakten-Karte, Gesprächs-Kopf und Manifest-Wissen aus packages/core/kern: gegen die echte Datenbank und Zeichen für
-// Zeichen gegen die gebauten n8n-Abläufe (deren Ausdrücke laufen hier mit denselben Werten). Der Kopf der Job-Suche steht hier als fester
-// Text: Er stammt aus dem letzten n8n-Berater, nicht aus dem Kern.
+// Zeichen gegen die gebauten n8n-Abläufe (deren Ausdrücke laufen hier mit denselben Werten). Die Köpfe der Job-Suche (fester Text hier) und der
+// Finanzen (fixtures/shipped/core_plan_tools.json) stammen aus den letzten n8n-Beratern, nicht aus dem Kern.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,6 +17,7 @@ import { makeToolRunner } from '../src/write_tool.ts';
 import { KernError } from '../src/types.ts';
 import type { AfterContext, CardSummary, Db, Json, JsonObject, PendingWrite, Queryable, ReadContext, Registry, Sender } from '../src/types.ts';
 import { collectLog, freshDb, household, OWNER, PARTNER, REPO, seedRegistries, STRANGER, text } from './helpers.ts';
+import { manifestOf, shippedValues } from './tool_bench.ts';
 
 const LANGS = ['de', 'en', 'ko'];
 const PLAN_PACKAGES = ['finance', 'career', 'estate'];
@@ -488,18 +489,21 @@ describe('set_own_context_facts', () => {
 });
 
 describe('conversationHead', () => {
-  const FINANCE = workflow('finance', 'agent.finance_advisor');
+  let values: ReturnType<typeof shippedValues>;
+  before(async () => { values = shippedValues('core_plan_tools', manifestOf('finance').runtime === 'kern', (await admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d); });
+  // Ein Sollwert, den kein Vergleich abfragt, prüft still nichts. Ein Lauf mit -Name fragt nie alle ab.
+  after(() => { if (!process.execArgv.some((a) => a.startsWith('--test-name-pattern'))) assert.deepEqual(values.unasked(), []); });
   type Row = Record<string, Json>;
-  // Prompt des gebauten Finanz-Beraters hinter dem festen Teil, ohne Einrichtungs-Zusatz und ohne Hinweis auf Mindestdaten.
-  const financeTail = (row: Row): string => String(evaluate(FINANCE, 'Build Agent Input', 'system_prompt',
+  // Prompt des letzten n8n-Finanz-Beraters hinter dem festen Teil, ohne Einrichtungs-Zusatz und ohne Hinweis auf Mindestdaten.
+  const financeTail = (row: Row): string => String(evaluate(workflow('finance', 'agent.finance_advisor'), 'Build Agent Input', 'system_prompt',
     { 'Load Agent Context': { system_prompt: 'BASE' }, 'Advisor conversation read': row, 'Onboarding gate read': { viewer_is_member: false, plan_state: 'active', readiness: null } })).slice('BASE'.length);
   const LEAD = 'viewer: owner\nplan: active';
   const fake = (one: () => Promise<Row | null>, log: ReadContext['log'] = () => {}): ReadContext => ({ chatId: String(OWNER), runId: 'r1', log, db: { as: () => ({ one }) } }) as unknown as ReadContext;
   const career = (ctx: ReadContext) => conversationHead(ctx, { domain: D, agent: 'agent.career_advisor', reviewBlock: false, lead: '' });
   const finance = (ctx: ReadContext) => conversationHead(ctx, { domain: 'finance', agent: 'agent.finance_advisor', reviewBlock: true, lead: LEAD });
-  const after = (head: string): string => (head ? `\n\n${head}` : '');
+  const joined = (head: string): string => (head ? `\n\n${head}` : '');
 
-  test('jede Zeile, fehlende Zahlen und nichts: Zeichen für Zeichen, die Finanzen wie der gebaute Berater', async () => {
+  test('jede Zeile, fehlende Zahlen und nichts: Zeichen für Zeichen, die Finanzen wie der letzte n8n-Berater', async () => {
     const progress = { ok: true, mode: 'new', phase: 'interview', parts_total: 3, parts_done: 1, current: { n: 2, section_key: 'targets' }, rollout_next: null };
     const prompt = (agent: string) => ({ id: 12, kind: 'topic', agent, label: 'targets: "Rolle"\nund \\ mehr' });
     // Daneben der Kopf der Job-Suche. Die offene Frage eines anderen Beraters fehlt darin.
@@ -525,9 +529,11 @@ describe('conversationHead', () => {
         'progress: small change to the published plan | mode existing | phase change', 'open_prompt: topic "targets: \\"Rolle\\"\\nund \\\\ mehr" (12)', 'waiting_card: check "" (8)', 'open_points: [2] x'],
       [{ progress: null, open_prompt: null, open_points: null, other_plans: null }],
     ];
-    for (const [row, ...lines] of rows) {
+    const tails = await values.recorded('Kopf je Zeile', () => rows.map(([row]) => financeTail(row)));
+    assert.equal(tails.length, rows.length);
+    for (const [i, [row, ...lines]] of rows.entries()) {
       assert.equal(await career(fake(async () => row)), lines.length ? ['## Conversation context', ...lines].join('\n') : '', JSON.stringify(row));
-      assert.equal(after(await finance(fake(async () => row))), financeTail(row), JSON.stringify(row));
+      assert.equal(joined(await finance(fake(async () => row))), tails[i], JSON.stringify(row));
     }
     assert.equal(await finance(fake(async () => rows.at(-1)![0])), `## Conversation context\n${LEAD}`);
   });
@@ -543,9 +549,9 @@ describe('conversationHead', () => {
   test('gegen die Datenbank: kleine Änderung am gültigen Plan; geht der Nutzer den ganzen durch, zählt ein übernommener Teil nicht als erledigt', async () => {
     const both = async (chat: number): Promise<{ career: string; finance: string }> => {
       const ctx = await context(chat);
-      const read = plain((await admin.one<Row>(query(FINANCE, 'Advisor conversation read'), [JSON.stringify({ chat_id: String(chat), domain: 'finance' })]))!);
       const out = { career: await career(ctx), finance: await finance(ctx) };
-      assert.equal(after(out.finance), financeTail(read));
+      assert.equal(joined(out.finance), await values.recorded(`Kopf aus der Datenbank für ${chat}`, async () =>
+        financeTail(plain((await admin.one<Row>(query(workflow('finance', 'agent.finance_advisor'), 'Advisor conversation read'), [JSON.stringify({ chat_id: String(chat), domain: 'finance' })]))!))));
       return out;
     };
     await save('situation', 'Heute', 'Gärtnerin in Teilzeit.');

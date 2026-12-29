@@ -1,5 +1,4 @@
-// Export-Datei einer Bank als Raster aus Text-Zellen. Zwilling von packages/finance/build/workflows/bank_export_table.ps1. Was die Spalten
-// bedeuten, weiß nur die Datenbank; die Kopfzeile bleibt darum stehen.
+// Export-Datei einer Bank als Raster aus Text-Zellen. Was die Spalten bedeuten, weiß nur die Datenbank; die Kopfzeile bleibt darum stehen.
 import type { JsonObject, ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
 import { readTableFile } from '../../../core/kern/lib/telegram_files.ts';
 

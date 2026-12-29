@@ -1006,19 +1006,22 @@ _seed_fingerprint() {
 # Zwei Formen (docs/package-contract.md §5): Core = String-Form { <alias>: <workflow-name> }, Zeilenname
 # unqualifiziert. Nicht-Core-Paket-Tool-Services = Objekt-Form { <alias>: { workflow, description, permission,
 # inputs } }, Zeilenname qualifiziert '<pkg>:<alias>' (globaler PK -> keine Kollision zwischen Anbietern; der
-# Praefix-CHECK in core.services erzwingt es) + permission/description fuer den Vermittler agent.sub_dispatch_tool.
+# Praefix-CHECK in core.services erzwingt es) + permission/description fuer die Pruefstelle core.fn_resolve_service.
+# Laeuft das Paket im Dienst kern (runtime), gibt es keinen Ablauf: Dann steht statt der Kennung die feste Marke kern. Leer duerfte
+# sie nicht sein, die Pruefstelle hielte den Dienst sonst fuer unbekannt.
 _seed_services() {
   local nameids; nameids="$(_collect_workflow_name_ids)"
   if [ -z "$nameids" ]; then
     warn "Kein Workflow-Baum gefunden (name->id leer) — core.services-Seed uebersprungen (kein Reconcile)."
     return 0
   fi
-  local mf pkg has alias wf_name perm desc row wid aliases
+  local mf pkg runtime has alias wf_name perm desc row wid aliases
   for mf in "$REPO_ROOT"/packages/*/manifest.json; do
     [ -f "$mf" ] || continue
     pkg="$(jq -r '.name // empty' "$mf" 2>/dev/null)" || { warn "Manifest unlesbar: $mf — uebersprungen."; continue; }
     [ -n "$pkg" ] || { warn "Manifest ohne .name: $mf — uebersprungen."; continue; }
     _seed_skip_pkg "$pkg" && continue
+    runtime="$(jq -r '.runtime // empty' "$mf")"
     # Deklariert das Paket (noch) Dienste? Gezaehlt werden echte Aliase (Objekt-Keys ohne '_'-Kommentare; eine
     # leere Liste [] = keine). Keine -> ownership-scoped alles dieses Pakets entfernen: ein Paket, das seinen
     # letzten Dienst streicht, hinterlaesst sonst Leichen-Zeilen, die core.fn_resolve_service bei aktivem Paket
@@ -1039,7 +1042,8 @@ _seed_services() {
       aliases="${aliases:+$aliases, }$(_sql_str "$row")"
       # Kein `exit` im awk: ein Leser, der vor dem Ende der Eingabe aussteigt, toetet printf per SIGPIPE (pipefail -> 141, set -e
       # bricht den Seed ohne Fehlerzeile ab; Test: tests/mock_runtime/seed_pipe_cases.sh).
-      wid="$(printf '%s\n' "$nameids" | awk -F'\t' -v n="$wf_name" '$1==n && !seen {print $2; seen=1}')"
+      if [ "$runtime" = "kern" ]; then wid=kern
+      else wid="$(printf '%s\n' "$nameids" | awk -F'\t' -v n="$wf_name" '$1==n && !seen {print $2; seen=1}')"; fi
       if [ -z "$wid" ]; then
         warn "core.services: $pkg provides.services '$alias' -> Workflow '$wf_name' nicht im getrackten Baum — Zeile uebersprungen (Manifest-Typo/Build-Drift)."
         continue

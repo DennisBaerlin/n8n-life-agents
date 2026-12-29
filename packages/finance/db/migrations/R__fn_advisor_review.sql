@@ -1037,7 +1037,7 @@ BEGIN
     END IF;
 
     -- ---------- Voll-Digest (Quartals-Review) ----------
-    -- Rohwerte (Zahlen, ISO-Datum) — die Anzeige formatiert der Workflow per Intl (nie to_char: lc_numeric).
+    -- Rohwerte (Zahlen, ISO-Datum) — die Anzeige formatiert der Sender per Intl (nie to_char: lc_numeric).
     v_digest := jsonb_build_object(
         'plan_count',      (SELECT count(*)::int FROM core.fn_advisor_read_plan('finance') WHERE status = 'active'),
         'plan_version',    (SELECT version       FROM core.fn_advisor_read_plan('finance') WHERE status = 'active'),
@@ -1058,7 +1058,7 @@ BEGIN
         'triggers_fired',  (SELECT fired FROM core.fn_monitor_trigger_summary('finance')));
 
     -- Digest als Zeilen-Struktur (Textkatalog): je Zeile ein tpl, ein Array von tpl (= eine Zeile, Teile mit
-    -- Leerzeichen verbunden) oder null (= Leerzeile); der Workflow rendert sie in der Sprache des Empfaengers.
+    -- Leerzeichen verbunden) oder null (= Leerzeile); der Sender rendert sie in der Sprache des Empfaengers.
     v_lines := CASE WHEN (v_digest->>'plan_count')::int = 0
                     THEN jsonb_build_array(core.fn_ui_tpl('finance.advisor.digest_title_none'), NULL,
                                            core.fn_ui_tpl('finance.advisor.digest_no_plan'))

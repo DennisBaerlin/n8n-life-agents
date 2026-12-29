@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_savings_plan_next_execution (READ) -- naechste offene Ausfuehrung eines Sparplans
---   Eine Quelle fuer die HITL-Karte (tool_book_savings_plan_execution, Read-Node) und die Buchung
+--   Eine Quelle fuer die HITL-Karte (tool_book_savings_plan_execution) und die Buchung
 --   (fn_book_savings_plan_execution) -> Karte = Buchung. Sucht das frueheste offene Vorkommen (fn_recurring_due_open
 --   bis heute) ueber alle Glieder der Vorgaenger-Kette des Plans: nach einer Betragsaenderung mit Stichtag in der
 --   Zukunft liegt die noch anstehende Ausfuehrung auf der alten rp (alter Betrag) -> sie wird mit genau dieser rp

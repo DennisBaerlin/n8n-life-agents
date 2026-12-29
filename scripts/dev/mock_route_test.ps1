@@ -20,16 +20,16 @@
 #
 # Assertion (auto je Case-Form):
 #   - Case hat `expected_route` (orch_cases.json): prueft `Call 'agent.<route>'` im Orchestrator-runData.
-#   - Case hat `expected_tool` (finance_cases.json etc.): prueft, ob genau dieses Write-Tool aufgerufen wurde.
+#   - Case hat `expected_tool` (monitor_cases.json etc.): prueft, ob genau dieses Write-Tool aufgerufen wurde.
 #   - Optional `expected_card_contains` (Liste): diese Texte stehen auf der Bestaetigungs-Karte (Mock-Telegram).
 #
 # Modi:
 #   .\scripts\dev\mock_route_test.ps1                       # Orchestrator-Routing (orch_cases.json)
 #   .\scripts\dev\mock_route_test.ps1 -Discover -Id oc01    # nur feuern + Mock-Log dumpen (Tool-Namen)
-#   .\scripts\dev\mock_route_test.ps1 -TargetWorkflow agent.finance -WebhookPath finance-test `
-#       -CasesFile tests\agent\finance\finance_cases.json   # Agent-Tool-Path (Agent-Node wird auto-erkannt)
-#   Webhook-Pfade je Agent-Ziel: finance-test / advisor-test / monitor-test / guide-test.
-#   ... -Id tc62; ... -Id tc06 -KeepMemory                  # Folge-Nachricht liest die Historie des ersten Falls
+#   .\scripts\dev\mock_route_test.ps1 -TargetWorkflow agent.monitor -WebhookPath monitor-test `
+#       -CasesFile tests\agent\core\monitor_cases.json      # Agent-Tool-Path (Agent-Node wird auto-erkannt)
+#   Webhook-Pfade je Agent-Ziel: monitor-test / guide-test. Agenten umgezogener Pakete prueft der Dienst (provisioning/kern/test/cases*.test.ts).
+#   ... -Id mc07; ... -Id mc01 -KeepMemory                  # Folge-Nachricht liest die Historie des ersten Falls
 #                                                          (Mehr-Tool-Runden im Gedaechtnis wieder einlesen)
 #
 # Voraussetzung: laufendes Substrat + enable_mock_llm.ps1 + enable_mock_telegram.ps1 + .env TEST_HARNESS_SECRET.
@@ -51,7 +51,7 @@ param(
     [string]$ForceAbortId,
     [int]$Timeout = 90,
     [string]$TargetWorkflow = 'agent.orchestrator.main_route',
-    [string]$WebhookPath = 'finance-test',
+    [string]$WebhookPath = 'monitor-test',
     [string]$AgentNode = 'Orchestrator agent',
     [string]$CasesFile = 'tests\agent\core\orch_cases.json',
     # Welche Tool-Node-Namen als Write-Tool zaehlen (expected_tool-Matching). Leer = Default 'tool_*'
@@ -208,8 +208,11 @@ Write-Host ("-" * 64)
 $passed = 0; $failed = 0; $pkgOnbDirty = $false
 
 try {
+# Die festen Zusatzfaelle laufen je Lauf einmal: bei Teilen (-Shard) nur im Teil 1.
+$runExtras = @($cases).Count -gt 0 -and -not $Discover -and (-not $Shard -or $Shard.StartsWith('1/'))
+$extraTasks = @(if ($runExtras) { '__mock_thinking_binding__', '__mock_two_tool_rounds__', '__mock_step_limit__' }) | ForEach-Object { [pscustomobject]@{ task = $_ } }
 # Ein Agent als Ziel laeuft ohne Vermittler, da ruft niemand den Dienst kern.
-if ($isOrch) { Start-TestKernForCases $Container $RepoRoot $cases $routeAgents }
+if ($isOrch) { Start-TestKernForCases $Container $RepoRoot (@($cases) + @($extraTasks)) $routeAgents }
 foreach ($tc in $cases) {
     try {
         Write-Host ""
@@ -384,12 +387,9 @@ foreach ($tc in $cases) {
         if ($tdErr) { Write-Host "    [FAIL] $tdErr" -ForegroundColor Red; $failed++ }
     }
 }
-} finally { Stop-KernCases }
 
 # Die Zusatzfaelle unten setzen keinen Onboarding-Vorzustand: ohne Ruecksetzen erbten sie den des letzten Falls (z. B.
 # "onboarding": "unknown" -> der Agent antwortet nur mit "erst Haushalt").
-# Die festen Zusatzfaelle laufen je Lauf einmal: bei Teilen (-Shard) nur im Teil 1.
-$runExtras = @($cases).Count -gt 0 -and -not $Discover -and (-not $Shard -or $Shard.StartsWith('1/'))
 if (@($cases).Count -gt 0 -and -not $Discover) {
     Set-TestHouseholdOnboarding -Container $Container -Status 'completed'
     Set-TestPackageOnboarding -Container $Container -Sections $null
@@ -634,6 +634,8 @@ if ($isOrch -and @($cases).Count -gt 0 -and -not $Discover) {   # Abschluss-Prue
     if ($loopEnded) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green }
     else { $failed++; Write-Host "    [FAIL] 'Denkt nach'-Schleife endet nicht nach dem Loeschen des Schalters" -ForegroundColor Red }
 }
+
+} finally { Stop-KernCases }
 
 # Haengende Gate-/Ziel-Executions aufraeumen (falls ein Case abbrach, bevor das Gate aufgeloest war).
 try { (Invoke-N8nGet "executions?workflowId=$TargetWfId&status=waiting&limit=20").data | ForEach-Object { Stop-Exec $_.id } } catch { }

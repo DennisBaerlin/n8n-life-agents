@@ -1,5 +1,6 @@
 // Konto, Versicherung, Kredit und Altersvorsorge ändern, eine Kreditrate buchen, die Zeichen eines Kontos zur Auswahl senden: Karten und
-// Ablehnungen wie im gebauten n8n-Ablauf, danach der gespeicherte Stand. Beschreibung und Felder prüft finance_lib.test.ts.
+// Ablehnungen wie im letzten n8n-Ablauf (fixtures/shipped/finance_set.json), danach der gespeicherte Stand. Beschreibung und Felder prüft
+// finance_lib.test.ts.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { CardLine, FnName, JsonObject } from '../src/types.ts';
@@ -10,11 +11,10 @@ import type { ToolBench } from './tool_bench.ts';
 let b: ToolBench;
 let task: number;
 let expense: number;
-// Der Erste des nächsten, übernächsten und des Monats danach, vom Tag der Datenbank aus.
-let first: [string, string, string];
+// Fest und fern: Vom nächsten Monatsersten ist heute jeden Tag anders weit weg, ein Sollwert hält aber nur einen festen Abstand oder einen festen Tag.
+const first = ['2035-02-01', '2035-03-01', '2035-04-01'] as const;
 before(async () => {
-  b = await toolBench('finance', 'finance');
-  first = (await b.admin.one<{ d: [string, string, string] }>("SELECT array_agg((date_trunc('month', current_date) + n * interval '1 month')::date::text ORDER BY n) AS d FROM generate_series(1, 3) n"))!.d;
+  b = await toolBench('finance', 'finance', { shipped: 'finance_set' });
   const make = async (fn: string, p: JsonObject) => {
     const r = await b.admin.fn<JsonObject>(`finance.fn_create_${fn}` as FnName, p);
     assert.equal(r.ok, true, JSON.stringify(r));
@@ -113,8 +113,8 @@ const CASES: Case[] = [
   { title: 'beitragsfrei', tool: 'set_pension', input: () => ({ pension_name: 'Muster-Rente', status: 'paused' }), saved: { status: 'paused', runs: 'paused' } },
   { title: 'wieder aufgenommen', tool: 'set_pension', input: () => ({ pension_name: 'Muster-Rente', status: 'active' }), saved: { status: 'active', runs: 'active' }, card: { 'finance.label.next_payment': {} } },
 ];
-// Das Modell erfährt dieselben Angaben wie aus dem gebauten Ablauf.
-const answered = (tool: string) => nodeOf(builtNodes('finance', b.tool(tool).workflow), 'Return').parameters.assignments!.assignments.map((a) => a.name).sort();
+// Das Modell erfährt dieselben Angaben wie aus dem letzten n8n-Ablauf.
+const answered = (tool: string) => b.recorded(`${tool}: Felder der Antwort`, () => nodeOf(builtNodes('finance', b.tool(tool).workflow), 'Return').parameters.assignments!.assignments.map((a) => a.name).sort());
 
 test('Nein speichert nichts und gibt den Plan-Eintrag frei, Ja erledigt ihn und nennt die Abweichung; eine Ablehnung nach dem Ja kommt mit Grund zurück', async () => {
   const status = async () => (await b.admin.one<{ status: string }>('SELECT status FROM agent.handoff_tasks WHERE id = $1', [task]))!.status;
@@ -146,7 +146,7 @@ for (const c of CASES) {
     if (c.also) await b.sameCard(c.tool, { ...c.input(), ...c.also() }, c.who);
     const r = await b.commit(parked);
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.deepEqual(Object.keys(r).sort(), answered(c.tool));
+    assert.deepEqual(Object.keys(r).sort(), await answered(c.tool));
     assert.partialDeepStrictEqual(await stored(c.tool, r[STORED[c.tool]!.id]), c.saved);
     assert.partialDeepStrictEqual(r, c.tells?.() ?? {});
     assert.deepEqual(b.alerts, []);
@@ -171,7 +171,7 @@ test('book_loan_payment: ohne Betrag die fällige Rate, mit Betrag und Tilgung e
     const rate = line(parked.request.summary.lines, 'finance.label.rate_total')!;
     assert.deepEqual([rate.value, rate.currency, rate.is_default === true, parked.request.params.payment_amount], [amount, 'EUR', given, amount]);
     const r = await b.commit(parked);
-    assert.deepEqual(Object.keys(r).sort(), answered('book_loan_payment'));
+    assert.deepEqual(Object.keys(r).sort(), await answered('book_loan_payment'));
     assert.equal(line(parked.request.summary.lines, 'finance.label.principal_part')!.value, r.principal_amount);
     if (principal) assert.equal(r.principal_amount, principal);
     assert.deepEqual(await booked(r), [{ amount: -amount, category: 'loan_payment', today: true }, { amount: r.principal_amount, category: 'principal', today: true }]);
@@ -182,7 +182,8 @@ test('send_account_emoji_picker: Der Owner bekommt Knöpfe, zwei je Reihe und �
   const input = { account_name: 'Hauskonto' };
   const ctx = await b.context(OWNER);
   b.sent.length = 0;
-  assert.deepEqual(await b.result('send_account_emoji_picker', input, ctx), { ok: true, sent: true, note: await b.shipped('send_account_emoji_picker', input)('Return', 'note') });
+  const picked = await b.result('send_account_emoji_picker', input, ctx);
+  assert.deepEqual(picked, { ok: true, sent: true, note: await b.recorded('send_account_emoji_picker: Hinweis', () => b.shipped('send_account_emoji_picker', input)('Return', 'note')) });
   const { r: { card } } = (await b.admin.one<{ r: { card: { text: string; options: JsonObject[]; more: JsonObject } } }>(
     "SELECT finance.fn_account_emoji_picker($1, id) AS r FROM finance.accounts WHERE name = 'Hauskonto'", [String(OWNER)]))!;
   const [o1, o2, o3, o4, o5, o6] = card.options;
@@ -211,7 +212,7 @@ const REFUSALS: [tool: string, node: string, input: JsonObject][] = [
   ['book_loan_payment', 'Loan ambiguous', { loan_name: 'Doppelt', payment_amount: '-1' }],
   ['book_loan_payment', 'Payment not possible', { loan_name: 'Baukredit', payment_amount: '90000' }],
 ];
-test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des gebauten Ablaufs; was erst der Probelauf ablehnt, trägt seinen Code', async () => {
+test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des letzten n8n-Ablaufs; was erst der Probelauf ablehnt, trägt seinen Code', async () => {
   for (const [tool, node, input] of REFUSALS) await b.sameRefusal(tool, input, node);
   for (const [tool, input, code] of [
     ['set_account', { account_name: 'Hauskonto', emoji: '🦖' }, 'invalid_emoji'],

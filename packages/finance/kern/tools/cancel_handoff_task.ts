@@ -1,4 +1,4 @@
-// Vereinbarten Plan-Eintrag ohne Buchung schließen (abhaken, streichen) oder überspringen. Zwilling von agent.finance.tool_cancel_handoff_task.
+// Vereinbarten Plan-Eintrag ohne Buchung schließen (abhaken, streichen) oder überspringen.
 import { defineWriteTool } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines } from '../lib/card_lines.ts';
 import { handoffCancel } from '../lib/handoff.ts';

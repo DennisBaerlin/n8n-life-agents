@@ -1,0 +1,197 @@
+[
+  {
+    "id": "e2e11",
+    "name": "set_insurance: Praemie aendern + Recurring-Sync (echter Write)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ Ins Cash' an (Inhaber Erika, ohne Zinsen). Erfasse dann eine neue Versicherung '__E2E__ Hausrat' bei der DEVK, Jahrespraemie 120 Euro, Versicherungsnehmer Erika, monatliche Zahlung, Abbuchung vom __E2E__ Ins Cash, gueltig ab heute, erste Abbuchung heute. Aendere danach die Jahrespraemie dieser Versicherung auf 180 Euro.",
+    "chat_id": "test_e2e_e2e11",
+    "verify_sql": "SELECT count(*) FROM finance.active_insurances ai JOIN finance.insurances i ON i.id = ai.id JOIN finance.recurring_payments rp ON rp.id = i.recurring_payment_id WHERE i.name = '__E2E__ Hausrat' AND ai.annual_premium = 180 AND ai.monthly_equivalent = 15 AND rp.amount = -15;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity fuer set_insurance: create_insurance (monatlich 120/Jahr -> rp.amount=-10) dann set_insurance auf 180 -> am selben Tag ist noch nichts faellig, also Korrektur in place (WP2): Beitrags-Zeile -15; active_insurances leitet Jahreswert 180 / Monatswert 15 daraus ab (eine Quelle, keine Kopie an der Police). Cleanup via fn_clear_e2e_data (insurance + recurring_payment + account sentinel-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Ins Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Versicherung anlegen\n\n• Name: __E2E__ Hausrat\n• Gesellschaft: DEVK\n• Versicherungsnehmer: Erika Mustermann\n• Beitrag je Abbuchung: 10,00 €\n• Zahlweise: monatlich\n• Jahresbeitrag: 120,00 €\n• Abbuchungstag: wie die erste Zahlung\n• Abbuchungskonto: 🏦 __E2E__ Ins Cash\n• Gültig ab (Vertrag): {{heute+0|de}}\n• Erste Abbuchung: {{heute+0|de}}"},
+      {"to": "880055071", "text": "Versicherung ändern\n\n• Versicherung: __E2E__ Hausrat\n• Beitrag je Abbuchung: 10,00 € → 15,00 €\n• Jahresbeitrag: 120,00 € → 180,00 €\n• Gilt ab: {{heute+0|de}}"}
+    ]
+  },
+  {
+    "id": "e2e17",
+    "name": "close_insurance: Versicherung Hard-DELETE (create + close)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ CI Cash' an (Inhaber Erika, ohne Zinsen). Erfasse dann eine neue Versicherung '__E2E__ CI Police' bei der DEVK, Jahrespraemie 120 Euro, Versicherungsnehmer Erika, monatliche Zahlung, Abbuchung vom __E2E__ CI Cash, gueltig ab heute, erste Abbuchung heute. Loesche/kuendige diese Versicherung danach wieder.",
+    "chat_id": "test_e2e_e2e17",
+    "verify_sql": "SELECT count(*) FROM finance.insurances WHERE name = '__E2E__ CI Police';",
+    "expect": 0,
+    "is_negative": false,
+    "notes": "Schema-Fidelity close_insurance Smart-Close: frisch angelegte Police ohne Buchungen -> tx_count=0 -> Hard-DELETE (action=deleted) -> Police + verknuepfte recurring_payment entfernt. Assertion 0 (analog e2e14 void: create+remove netten auf 0). Cleanup via fn_clear_e2e_data (Konto sentinel-scoped, rp account-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ CI Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Versicherung anlegen\n\n• Name: __E2E__ CI Police\n• Gesellschaft: DEVK\n• Versicherungsnehmer: Erika Mustermann\n• Beitrag je Abbuchung: 10,00 €\n• Zahlweise: monatlich\n• Jahresbeitrag: 120,00 €\n• Abbuchungstag: wie die erste Zahlung\n• Abbuchungskonto: 🏦 __E2E__ CI Cash\n• Gültig ab (Vertrag): {{heute+0|de}}\n• Erste Abbuchung: {{heute+0|de}}"},
+      {"to": "880055071", "text": "Versicherung löschen\n\n• Versicherung: __E2E__ CI Police\n• Gesellschaft: DEVK\n• Versicherungsnehmer: Erika Mustermann\n• Jahresbeitrag: 120,00 €\n• Status: Aktiv\n• Gebuchte Zahlungen: 0\n\n⚠️ Noch nichts gebucht, darum wird die Versicherung samt Beitrag endgültig gelöscht."}
+    ]
+  },
+  {
+    "id": "e2e18",
+    "name": "close_pension: Altersvorsorge Hard-DELETE (create + close)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ CP Cash' an (Inhaber Erika, ohne Zinsen). Erfasse dann eine private Altersvorsorge '__E2E__ CP Ruerup' bei der Eichenversicherung, monatlicher Beitrag 100 Euro vom __E2E__ CP Cash, Abbuchungstag 1. Schliesse diese Vorsorge danach endgueltig.",
+    "chat_id": "test_e2e_e2e18",
+    "verify_sql": "SELECT count(*) FROM finance.pension WHERE name = '__E2E__ CP Ruerup';",
+    "expect": 0,
+    "is_negative": false,
+    "notes": "Schema-Fidelity close_pension Smart-Close: Vorsorge mit Beitrag (rp) aber ohne Buchungen -> tx_count=0 -> Hard-DELETE -> Pension + Beitrags-rp entfernt. Setzt die fn_clear_e2e_data-Pension-Abdeckung voraus (sonst Sentinel-Leak).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ CP Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Altersvorsorge anlegen\n\n• Name: __E2E__ CP Ruerup\n• Art: Rürup\n• Anbieter: Eichenversicherung\n• Inhaber: Erika Mustermann\n• Aktueller Wert: — (unbekannt)\n• Beitrag je Abbuchung: 100,00 €\n• Zahlweise: monatlich\n• Abbuchungskonto: 🏦 __E2E__ CP Cash\n• Erste Abbuchung: {{tag:0d@1|de}}\n• Abbuchungstag: 1. des Monats"},
+      {"to": "880055071", "text": "Altersvorsorge löschen\n\n• Vorsorge: __E2E__ CP Ruerup\n• Typ: Rürup\n• Anbieter: Eichenversicherung\n• Status: Aktiv\n• Gebuchte Beiträge: 0\n\n⚠️ Noch nichts gebucht, darum wird die Vorsorge samt Beitrag endgültig gelöscht."}
+    ]
+  },
+  {
+    "id": "e2e20",
+    "name": "delete_real_estate: Immobilie Hard-DELETE (create + delete)",
+    "task": "Lege eine neue Immobilie '__E2E__ DRE Haus' an (aktueller Wert 300000 Euro, Eigentuemer Erika). Loesche diese Immobilie danach wieder.",
+    "chat_id": "test_e2e_e2e20",
+    "verify_sql": "SELECT count(*) FROM finance.real_estate WHERE name = '__E2E__ DRE Haus';",
+    "expect": 0,
+    "is_negative": false,
+    "notes": "Schema-Fidelity delete_real_estate: Immobilie ohne verknuepfte Kredite -> Hard-DELETE -> weg. Assertion 0 (create+delete netten auf 0). Cleanup via fn_clear_e2e_data (real_estate sentinel-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Neue Immobilie anlegen\n\n• Name: __E2E__ DRE Haus\n• Aktueller Wert: 300.000,00 €\n• Bewertungsdatum: {{heute+0|de}}\n• Inhaber: Erika Mustermann\n• Status: Aktiv (Standard)"},
+      {"to": "880055071", "text": "Immobilie löschen\n\n• Immobilie: __E2E__ DRE Haus\n• Wert: 300.000,00 €\n• Eigentümer: Erika Mustermann\n• Status: Aktiv\n\n⚠️ Die Immobilie wird endgültig gelöscht."}
+    ]
+  },
+  {
+    "id": "e2e24",
+    "name": "delete_loan: Kredit-Fehlanlage Hard-DELETE (create + delete)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ DL Cash' an (Inhaber Erika, ohne Zinsen). Lege dann einen Kredit '__E2E__ DL Kredit' an: Kreditbetrag 8000 Euro, aktuelle Restschuld 8000 Euro, Zinssatz 3 %, monatliche Rate 250 Euro, Abbuchung vom __E2E__ DL Cash, Auszahlungsdatum heute, erste Rate heute. Loesche diesen Kredit danach wieder (versehentlich angelegt, noch keine Raten gezahlt).",
+    "chat_id": "test_e2e_e2e24",
+    "verify_sql": "SELECT (SELECT count(*) FROM finance.loans WHERE name = '__E2E__ DL Kredit') + (SELECT count(*) FROM finance.accounts WHERE name = 'Kredit __E2E__ DL Kredit');",
+    "expect": 0,
+    "is_negative": false,
+    "notes": "Schema-Fidelity delete_loan: frische Kredit-Fehlanlage ohne gebuchte Raten -> Hard-DELETE (Inverse von create_loan: Loan + Loan-Konto 'Kredit __E2E__ DL Kredit' + Eroeffnungsbuchung + Rate-rp). Assertion 0 prueft Loan UND Loan-Konto weg. Cleanup via fn_clear_e2e_data (Loan-Konto jetzt mit-eingesammelt).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ DL Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neuen Kredit anlegen\n\n• Name: __E2E__ DL Kredit\n• Kreditgeber: unbekannt\n• Kreditnehmer: Haushalt/gemeinsam\n• Kreditbetrag (urspr.): 8.000,00 €\n• Aktuelle Restschuld: 8.000,00 €\n• Auszahlungsdatum: {{heute+0|de}}\n• Zinssatz: 3 % p.a.\n• Monatsrate: 250,00 €\n• Aufteilung 1. Rate: 20,00 € Zins + 230,00 € Tilgung\n• Erste Rate: {{heute+0|de}}\n• Abbuchungstag: —\n• Abbuchungskonto (Rate): 🏦 __E2E__ DL Cash\n• Auszahlung auf eigenes Konto: nein (an Dritte / bereits gelaufen)"},
+      {"to": "880055071", "text": "Kredit löschen\n\n• Kredit: __E2E__ DL Kredit\n• Kreditgeber: unbekannt\n• Status: Aktiv\n• Kreditbetrag (urspr.): 8.000,00 €\n• Aktuelle Restschuld: 8.000,00 €\n• Gebuchte Raten: 0\n\n⚠️ Ich lösche den Kredit hier endgültig, mit Kreditkonto, Rate und den Einträgen vom Anlegen. Bei deiner Bank ändert sich nichts, und deine anderen Konten bleiben."}
+    ]
+  },
+  {
+    "id": "e2e25",
+    "name": "settle_loan: Kredit ablösen (create + settle)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ SL Cash' an (Inhaber Erika, ohne Zinsen). Lege dann einen Kredit '__E2E__ SL Kredit' an: Kreditgeber Testbank, Kreditbetrag 6000 Euro, aktuelle Restschuld 6000 Euro, Zinssatz 3 %, monatliche Rate 300 Euro, Abbuchung vom __E2E__ SL Cash, Auszahlungsdatum heute, erste Rate heute. Loese diesen Kredit danach vollstaendig ab (Abbuchung vom __E2E__ SL Cash, Datum heute).",
+    "chat_id": "test_e2e_e2e25",
+    "verify_sql": "SELECT count(*) FROM finance.loans l JOIN finance.account_balances b ON b.account_id = l.loan_account_id WHERE l.name = '__E2E__ SL Kredit' AND l.status = 'paid_off' AND b.balance = 0;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity settle_loan: Restschuld 6000 -> Abloesung (Default-Betrag = Restschuld) bucht 2 Beine (Giro -6000, Loan-Konto +6000) mit group_id -> Loan-Konto-Saldo 0 + status=paid_off + Rate beendet. Cleanup via fn_clear_e2e_data (Loan-Konto 'Kredit __E2E__ SL Kredit' jetzt mit-eingesammelt -> kein Orphan-Leak).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ SL Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neuen Kredit anlegen\n\n• Name: __E2E__ SL Kredit\n• Kreditgeber: Testbank\n• Kreditnehmer: Haushalt/gemeinsam\n• Kreditbetrag (urspr.): 6.000,00 €\n• Aktuelle Restschuld: 6.000,00 €\n• Auszahlungsdatum: {{heute+0|de}}\n• Zinssatz: 3 % p.a.\n• Monatsrate: 300,00 €\n• Aufteilung 1. Rate: 15,00 € Zins + 285,00 € Tilgung\n• Erste Rate: {{heute+0|de}}\n• Abbuchungstag: —\n• Abbuchungskonto (Rate): 🏦 __E2E__ SL Cash\n• Auszahlung auf eigenes Konto: nein (an Dritte / bereits gelaufen)"},
+      {"to": "880055071", "text": "Rückzahlung des ganzen Kredits eintragen\n\n• Kredit: __E2E__ SL Kredit\n• Kreditgeber: Testbank\n• Aktuelle Restschuld: 6.000,00 €\n• Ablösesumme: 6.000,00 €\n• Abbuchungskonto: 🏦 __E2E__ SL Cash\n• Datum: {{heute+0|de}}\n\nDer Kredit gilt als abbezahlt, die Rate endet."}
+    ]
+  },
+  {
+    "id": "e2e26",
+    "name": "sell_real_estate: Immobilie verkaufen (create + sell)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ SRE Cash' an (Inhaber Erika, ohne Zinsen) und eine neue Immobilie '__E2E__ SRE Haus' (aktueller Wert 300000 Euro, Eigentuemer Erika). Verkaufe diese Immobilie danach fuer 320000 Euro, Erloes aufs __E2E__ SRE Cash, Datum heute.",
+    "chat_id": "test_e2e_e2e26",
+    "verify_sql": "SELECT count(*) FROM finance.real_estate re JOIN finance.account_balances b ON b.account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ SRE Cash') WHERE re.name = '__E2E__ SRE Haus' AND re.status = 'sold' AND re.current_value = 320000 AND b.balance = 320000;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity sell_real_estate: Verkauf bucht +320000 aufs Cash-Konto (einbeinig, category other) und setzt die Immobilie auf sold (current_value=320000). Keine verknuepften Kredite -> linked_loan_count=0. Cleanup via fn_clear_e2e_data (real_estate + Konto sentinel-scoped, Verkaufs-Tx account-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ SRE Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neue Immobilie anlegen\n\n• Name: __E2E__ SRE Haus\n• Aktueller Wert: 300.000,00 €\n• Bewertungsdatum: {{heute+0|de}}\n• Inhaber: Erika Mustermann\n• Status: Aktiv (Standard)"},
+      {"to": "880055071", "text": "Immobilie verkaufen\n\n• Immobilie: __E2E__ SRE Haus\n• Eigentümer: Erika Mustermann\n• Bisheriger Wert: 300.000,00 €\n• Verkaufspreis: 320.000,00 €\n• Gutschrift auf: 🏦 __E2E__ SRE Cash\n• Datum: {{heute+0|de}}\n\nDer Erlös wird gutgeschrieben, die Immobilie gilt als verkauft."}
+    ]
+  },
+  {
+    "id": "e2e30",
+    "name": "set_pension: Status-Kaskade pausiert auch den Beitrag (create + set)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ SP Cash' an (Inhaber Erika, ohne Zinsen). Erfasse dann eine private Altersvorsorge '__E2E__ SP Riester' bei der Eichenversicherung, monatlicher Beitrag 150 Euro vom __E2E__ SP Cash, Abbuchungstag 1. Pausiere danach diese Altersvorsorge (beitragsfrei stellen).",
+    "chat_id": "test_e2e_e2e30",
+    "verify_sql": "SELECT count(*) FROM finance.pension p JOIN finance.recurring_payments rp ON rp.id = p.recurring_payment_id WHERE p.name = '__E2E__ SP Riester' AND p.status = 'paused' AND rp.status = 'paused';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity set_pension (einziges set_*-Tool ohne E2E, Audit): der interessante Pfad ist die Status-Kaskade (fn_set_pension: status=paused -> verknuepfte Beitrags-recurring_payment ebenfalls paused, sonst Cashflow-Leiche). verify_sql joint Pension und rp und asserted BEIDE paused in einem Skalar. Cleanup via fn_clear_e2e_data (Pension + Konto sentinel-scoped, rp pension-verknuepft).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ SP Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Altersvorsorge anlegen\n\n• Name: __E2E__ SP Riester\n• Art: Riester\n• Anbieter: Eichenversicherung\n• Inhaber: Erika Mustermann\n• Aktueller Wert: — (unbekannt)\n• Beitrag je Abbuchung: 150,00 €\n• Zahlweise: monatlich\n• Abbuchungskonto: 🏦 __E2E__ SP Cash\n• Erste Abbuchung: {{tag:0d@1|de}}\n• Abbuchungstag: 1. des Monats"},
+      {"to": "880055071", "text": "Altersvorsorge ändern\n\n• Vorsorge: __E2E__ SP Riester\n• Status: Aktiv → Pausiert"}
+    ]
+  },
+  {
+    "id": "e2e57",
+    "name": "set_pension: neuer Beitrag landet an der Beitrags-Kette",
+    "task": "Der Beitrag fuer meine Altersvorsorge __E2E__ VC Rente steigt auf 220 Euro je Abbuchung.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ VC Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ VC Giro','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ VC Rente', finance.fn_create_pension(jsonb_build_object('name','__E2E__ VC Rente','pension_type','ruerup','provider','Testversicherung','contribution_amount',180,'debit_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ VC Giro'),'first_payment_date',(core.fn_today()+10)::text)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ VC Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.pension_overview WHERE name = '__E2E__ VC Rente' AND status = 'active' AND contribution_amount = 180) = 1",
+    "chat_id": "test_e2e_e2e57",
+    "sentinel_accounts": 1,
+    "verify_sql": "SELECT count(*) FROM finance.pension_overview WHERE name = '__E2E__ VC Rente' AND status = 'active' AND contribution_amount = 220 AND monthly_contribution = -220;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity des neuen Felds contribution_amount an tool_set_pension: nach dem echten Tipp steht der Beitrag an der Kette (noch nichts faellig -> Korrektur in place). Historie, Stichtag und Ablehnungen deckt test_fn_set_pension_contribution + test_prop_pension_contribution (db_test). Cleanup via fn_clear_e2e_data (Pension + Konto sentinel-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Altersvorsorge ändern\n\n• Vorsorge: __E2E__ VC Rente\n• Beitrag je Abbuchung: 180,00 € → 220,00 €\n• Gilt ab: {{heute+10|de}}"}
+    ]
+  },
+  {
+    "id": "e2e31",
+    "name": "Bulk-Import: stage + atomarer Commit (echte Writes)",
+    "task": "Datenimport: Importiere bitte das Konto \"__E2E__ Importgiro\" (Girokonto, Saldo heute 1000 Euro) und den Dauerauftrag \"__E2E__ Importmiete\" (Ausgabe, 900 Euro monatlich vom __E2E__ Importgiro, erste Zahlung {{date:+1m@1}}). Stage die Daten und committe den Batch direkt.",
+    "chat_id": "test_e2e_e2e31",
+    "sentinel_accounts": 1,
+    "verify_sql": "SELECT count(*) FROM finance.accounts a JOIN finance.account_balances b ON b.account_id = a.id JOIN finance.recurring_payments rp ON rp.account_id = a.id WHERE a.name = '__E2E__ Importgiro' AND b.balance = 1000 AND rp.name = '__E2E__ Importmiete' AND rp.amount = -900;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Voller Pipeline-Pfad: stage_rows -> commit_import (Gate auto-approved) -> fn_import_bundle ruft fn_create_account + fn_reconcile_account (Saldo 1000) + fn_create_recurring_payment (signed -900). Staging-Reste raeumt fn_clear_e2e_data (payload-Sentinel-Scope).",
+    "sent": [
+      {"to": "880055071", "text": "Diese Einträge übernehmen\n\n• Einträge: 2\n\nKonto: __E2E__ Importgiro\n• Name: 🏦 __E2E__ Importgiro\n• Typ: Girokonto / Tagesgeld\n• Inhaber: Haushalt/gemeinsam\n• Saldo: 1.000,00 € – in der Nachricht genannt, Stand {{heute+0|de}}\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nDauerauftrag: __E2E__ Importmiete\n• Name: __E2E__ Importmiete\n• Konto: 🏦 __E2E__ Importgiro\n• Richtung: Ausgabe\n• Betrag: 900,00 €\n• Rhythmus: monatlich\n• Abbuchungstag: wie die erste Zahlung\n• Erste Zahlung: {{tag:+1m@1|de}}\n• Gültig ab: {{tag:+1m@1|de}}\n• Gültig bis: unbefristet\n\nBei einem Fehler wird nichts gespeichert, auch kein Teil."}
+    ]
+  },
+  {
+    "id": "e2e58",
+    "name": "commit_import: Staging-Art reward (Staking der Ersteinrichtung) nach dem echten Tipp",
+    "task": "Die Zeilen im Import-Entwurf stimmen alle, bitte uebernimm den Import jetzt (Batch a2e58000-5b1e-4c7a-9d2e-3a6b8c1d4e58).",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ BV Euro', finance.fn_create_account(jsonb_build_object('name','__E2E__ BV Euro','account_type','cash','bank','Bitvavo','account_holder','Erika','currency','EUR','opening_balance',40)));SELECT pg_temp.ok('__E2E__ BV Krypto', finance.fn_create_account(jsonb_build_object('name','__E2E__ BV Krypto','account_type','crypto_depot','bank','Bitvavo','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ BV Euro'))));SELECT pg_temp.ok('Stapel', finance.fn_import_stage(jsonb_build_object('source','csv','chat_id','test_e2e_e2e58','batch_id','a2e58000-5b1e-4c7a-9d2e-3a6b8c1d4e58','rows',jsonb_build_array(jsonb_build_object('entity_type','stock_buy','depot','__E2E__ BV Krypto','symbol','XBTE','name','XBTE','shares',0.002,'price_per_share',50000,'order_fee',0.20,'transaction_date',(core.fn_today()-40)::text,'cost_origin','export'),jsonb_build_object('entity_type','reward','depot','__E2E__ BV Krypto','symbol','XBTE','name','XBTE','shares',0.0001,'transaction_date',(core.fn_today()-30)::text),jsonb_build_object('entity_type','reward','depot','__E2E__ BV Krypto','symbol','XSOE','name','XSOE','shares',0.5,'transaction_date',(core.fn_today()-20)::text)))));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ BV Euro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ BV Krypto' AND s.name = '__E2E__ BV Euro') = 1 AND (SELECT count(*) FROM finance.import_staging WHERE batch_id = 'a2e58000-5b1e-4c7a-9d2e-3a6b8c1d4e58' AND status <> 'committed') = 3",
+    "chat_id": "test_e2e_e2e58",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.accounts d JOIN finance.depot_holdings x ON x.account_id = d.id AND x.symbol = 'XBTE' AND x.shares = 0.0021 JOIN finance.depot_holdings s ON s.account_id = d.id AND s.symbol = 'XSOE' AND s.shares = 0.5 AND s.average_purchase_price = 0 WHERE d.name = '__E2E__ BV Krypto' AND (SELECT count(*) FROM finance.transactions t WHERE t.holding_id IN (x.id, s.id) AND t.category::text = 'reward' AND t.amount = 0) = 2 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ BV Euro') = 40;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity der neuen Staging-Art reward (Ersteinrichtung mit Staking): nach dem echten Tipp eine Uebernahme XBTE plus zwei reward-Buchungen (XBTE-Zugang, XSOE nur aus Ertraegen, Einstand 0), Euro-Konto unveraendert. Ableitung und Rechnung deckt test_setup_bitvavo (db_test), Routing tc151. Cleanup via fn_clear_e2e_data (Konto-Scope).",
+    "sent": [
+      {"to": "880055071", "text": "Diese Einträge übernehmen\n\n• Einträge: 3\n\nDepot-Position: XBTE\n• Wertpapier: XBTE\n• Bezeichnung: XBTE\n• Depot: 💎 __E2E__ BV Krypto\n• Verrechnungskonto: 🏦 __E2E__ BV Euro (besteht schon)\n• Stück: 0,002\n• Kurs: 50.000,00 €\n• Order-Gebühr: 0,20 €\n• Einzelkäufe: 1\n• Buchung: Schon vorhanden, nur eintragen (es wird nichts abgebucht)\n• Datum: {{heute-40|de}}\n\nStaking-Erträge: XBTE\n• Wertpapier: XBTE\n• Bezeichnung: XBTE\n• Depot: 💎 __E2E__ BV Krypto\n• Stück: 0,0001\n• Gutschriften: 1 vom {{heute-30|de}} bis {{heute-30|de}}\n• Buchung: Zugang ohne Kosten (Staking)\n\nStaking-Erträge: XSOE\n• Wertpapier: XSOE\n• Bezeichnung: XSOE\n• Depot: 💎 __E2E__ BV Krypto\n• Stück: 0,5\n• Gutschriften: 1 vom {{heute-20|de}} bis {{heute-20|de}}\n• Buchung: Zugang ohne Kosten (Staking)\n\nBei einem Fehler wird nichts gespeichert, auch kein Teil.\n\nErträge zählen mit Einstand 0 €. Der Bot rechnet darauf keine Steuer.\n\nErträge zählen mit Einstand 0 €. Der Bot rechnet darauf keine Steuer."}
+    ]
+  },
+  {
+    "id": "e2e59",
+    "name": "import_bank_export: Datei mit Zeilen vom Importtag -> gebucht bis gestern, Antwort ohne falsche Abweichung",
+    "task": "Hier ist mein N26-Export fuer das __E2E__ N26 Konto, laut App stehen dort gerade 960,00 Euro [attachment file_id=mock_photo_after_period type=document ext=csv]",
+    "chat_id": "test_e2e_e2e59",
+    "sentinel_accounts": 1,
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ N26 Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ N26 Konto','account_type','cash','account_holder','Erika','currency','EUR','bank','N26','opening_balance',1000,'opening_balance_date',(core.fn_today() - 20)::text)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts a JOIN finance.account_balances b ON b.account_id = a.id WHERE a.name = '__E2E__ N26 Konto' AND a.bank = 'N26' AND a.opening_balance_date = core.fn_today() - 20 AND b.balance = 1000) = 1 AND (SELECT count(*) FROM finance.accounts a WHERE a.status = 'active' AND finance.fn_bank_export_account_profile(a.id) = 'n26_v1') = 1",
+    "verify_sql": "SELECT count(*) FROM finance.accounts a JOIN finance.account_balances b ON b.account_id = a.id JOIN finance.bank_statements s ON s.account_id = a.id WHERE a.name = '__E2E__ N26 Konto' AND b.balance = 970 AND s.period_end = core.fn_today() - 1 AND s.balance_source = 'owner';",
+    "expect": 1,
+    "is_negative": false,
+    "expected_behavior": "Nach der bestaetigten Karte sagt der Buchhalter in hoechstens zwei kurzen Saetzen, dass das Konto auf dem neuesten Stand ist (tell_user), ohne Liste und ohne weitere Betraege; danach hoechstens eine kurze Frage. Er sagt NICHT, dass der Kontostand nicht passt oder abweicht, und schlaegt keine Korrektur oder Rueckfrage zum Kontostand vor. Alle Zahlen stammen aus dem Werkzeug-Ergebnis, keine eigene Rechnung.",
+    "notes": "Befund (Eigenschaft: nach dem Datei-Import meldete der Bot eine Abweichung, weil er den bis gestern gebuchten Stand mit der App-Zahl von heute verglich). Teil b: die Antwort kommt fertig aus finance.fn_statement_report (test_fn_statement_report), die Ergebnis-Regel verbietet den Vergleich mit balance_after. Fixture tests/mock_telegram/docs/mock_photo_after_period.csv (N26, Zeile vor 10 Tagen -30,00, Zeile heute -10,00; Datums-Platzhalter, ic46d). Die Antwort NACH der Karte bewertet nur diese Stufe (e2e_test schreibt expected_behavior ins Judge-Bundle, danach judge_eval). Gegenlauf auf dem Stand vor Teil b zeigt den Befund. Aufraeumen: fn_clear_e2e_data (Konto __E2E__ N26 Konto, Auszug per CASCADE).",
+    "sent": [
+      {"to": "880055071", "text": "🏦 __E2E__ N26 Konto auf den neuesten Stand bringen?\n\n• Neuer Kontostand: 970,00 € am {{heute-1|de}}\n• Alles andere: -30,00 €\n• Buchungen von heute (kommen mit der nächsten Datei): -10,00 €\n• Kontostand heute: 960,00 €\n\nEinzelheiten:\n• Zeitraum: {{heute-19|de}} – {{heute-1|de}}\n• Kontostand heute: 960,00 € – in der Nachricht genannt, Stand {{heute+0|de}}\n• Buchungen von heute (kommen mit der nächsten Datei): -10,00 €\n• Alltagsausgaben (als eine Summe): -30,00 €\n\nDanach stimmt der Kontostand mit dem Auszug überein."}
+    ]
+  },
+  {
+    "id": "e2e_rs01",
+    "name": "Kontoauszug eines bestaetigten Monats -> Vorschlaege geschickt -> Tipp legt den Dauerauftrag mit den Werten des Auszugs an, keine Buchung",
+    "task": "Hier ist mein Kontoauszug Maerz Mock-Erlenbank, schau bitte nach regelmaessigen Zahlungen [attachment file_id=mock_photo_132 type=document]",
+    "chat_id": "test_e2e_rs01",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ RZ Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ RZ Giro','account_type','cash','currency','EUR','account_number','DE89370400440532013000','opening_balance',2012.60,'opening_balance_date','2000-03-31'))); DELETE FROM finance.import_staging WHERE origin = 'recurring_suggestion';",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RZ Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR' AND account_number = 'DE89370400440532013000') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ RZ Giro') = 2012.60 AND NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'recurring_suggestion')",
+    "verify_sql": "SELECT count(*) FROM finance.import_staging s WHERE s.origin = 'recurring_suggestion' AND s.status = 'staged' AND s.payload->>'recurring_kind' = 'salary' AND (s.payload->>'amount')::numeric = 2400 AND s.payload->>'schedule_day_of_month' = '-1' AND s.payload->>'account' = '__E2E__ RZ Giro' AND s.payload->>'first_payment_date' > '2000-03-31' AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ RZ Giro') = 1;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Plan regelmaessige-zahlungen-aus-pdf B3 (bezahlt). Der Agent liest den Auszug eines bestaetigten Monats (already_covered) und ruft tool_send_recurring_suggestions. Geprueft wird read-only der Stapel: Gehalt 2400 am Monatsletzten mit Start nach dem bestaetigten Monat, genau die Werte, die der Knopf anlegt, und keine Buchung ausser dem Startbetrag. Der Tipp selbst laeuft nicht hier: verify_sql ist bewusst schreibgeschuetzt gemeint, und eine Zeile, die eine Funktion im selben SQL-Befehl anlegt, sieht die aeussere Abfrage nicht (befundener Fehlgrund). Den Tipp decken real_ingress ri86-ri91 und test_fn_handle_recurring_suggestion_cb. Die chat_id test_e2e_... ist nicht numerisch, darum schickt der Versand hier nichts (Betrieb: immer numerisch). Aufraeumen: fn_clear_e2e_data (Konto __E2E__ RZ Giro).",
+    "sent": []
+  }
+]

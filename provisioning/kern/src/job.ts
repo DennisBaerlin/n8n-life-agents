@@ -7,7 +7,8 @@ import type { CronContext, Db, Log, PackageName } from './types.ts';
 
 export interface JobKey { key: string; package: PackageName }
 export interface JobDeps { db: Db; log: Log; context(job: JobKey, runId: string, dueAt: Date, signal: AbortSignal): CronContext }
-export interface Job<T> extends JobKey { timeoutS: number; run(ctx: CronContext): Promise<T> }
+// runId: Kennung vom Aufrufer; hat schon ein Lauf unter ihr gerechnet, endet dieser mit run_exists.
+export interface Job<T> extends JobKey { runId?: string; timeoutS: number; run(ctx: CronContext): Promise<T> }
 export type JobEnd<T> = { runId?: string } & ({ code: null; result: T } | { code: string; failure: unknown });
 
 // Nach dem Abbruch geht nichts mehr hinaus: Der Lauf gilt als gescheitert, eine späte Nachricht widerspräche dem Alarm. Auch nicht an die
@@ -31,8 +32,9 @@ export async function runJob<T>(deps: JobDeps, job: Job<T>, dueAt: Date, abort: 
   let end: { result: T } | { failure: unknown };
   try {
     limit = setTimeout(() => abort.abort(new KernError('run', 'run_timeout')), job.timeoutS * 1000);
-    const begun = await startRun(deps.db, { kind: 'cron', name: job.key });
+    const begun = await startRun(deps.db, { kind: 'cron', name: job.key, run_id: job.runId });
     if (!('log' in begun)) throw new KernError('run', begun.error);
+    if (begun.existing && !begun.fresh) throw new KernError('run', 'run_exists');
     run = begun.log;
     // Stopp oder Zeitgrenze, während der Lauf angelegt wurde: Er beginnt gar nicht erst.
     abort.signal.throwIfAborted();

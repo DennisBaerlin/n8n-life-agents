@@ -198,18 +198,6 @@ function anthropicTaskText(messages) {
   }
   return out.join(' ');
 }
-// Datei-Bloecke des letzten user-Turns: Art + Laenge + Hash (nie die Bytes) -> infra_test expect_llm_file_blocks.
-function fileBlocks(messages) {
-  const out = [];
-  for (const m of (messages || [])) {
-    if (!m || m.role !== 'user' || !Array.isArray(m.content)) continue;
-    for (const p of m.content) {
-      const d = p && p.source && p.source.data;
-      if (typeof d === 'string') out.push({ type: p.type, media_type: p.source.media_type, len: d.length, sha: crypto.createHash('sha256').update(d).digest('hex').slice(0, 16) });
-    }
-  }
-  return out;
-}
 function anthropicPriorTurns(messages) {
   let k = 0;
   for (const m of messages) {
@@ -478,7 +466,7 @@ function decide(body) {
   const scenario = pickScenario(scenarios, task, anthropicTaskText(currentRun(messages)));
   const bound = !!(scenario && scenario.thinking_binding === true);
   // per_run: nur die Werkzeug-Runden seit der letzten Nutzer-Nachricht zaehlen (ein zweiter Lauf desselben Agenten traegt die
-  // erste Runde im Gedaechtnis mit und riefe sonst kein Werkzeug mehr, z. B. die Uebergabe-Kette real_ingress ri123).
+  // erste Runde im Gedaechtnis mit und riefe sonst kein Werkzeug mehr).
   const run = (bound || (scenario && scenario.per_run === true)) ? currentRun(messages) : messages;
   const k = anthropicPriorTurns(run);
   if (bound && hasUnboundThinking(messages)) {
@@ -649,7 +637,6 @@ const server = http.createServer((req, res) => {
     const sysText = systemTextOf(body);
     logLine({ url: req.url, dialect: 'anthropic', conn, model: body ? body.model : null, offered: out.offered, task: out.task, decision: out.why, markers,
       replay_lost: out.replay_lost || [],                   // mock_route_test: zurueckgespielte Aufrufe ohne Angaben
-      file_blocks: fileBlocks(body && body.messages),       // infra_test: wie viele verschiedene Dateien im Request stehen
       system_tail: sysText.slice(-900),
       // Workflow-Kennung des Gateways (Kosten-Report): darf upstream NIE ankommen, weder als Kennzeile im Body noch
       // als Header -> llm_gateway_test + die Mock-Tiers pruefen beide Felder.

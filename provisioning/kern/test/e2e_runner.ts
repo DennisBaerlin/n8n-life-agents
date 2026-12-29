@@ -6,15 +6,18 @@ import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
-import type { JsonObject, Queryable } from '../src/types.ts';
+import { makeHttp } from '../src/http.ts';
+import { KernError } from '../src/types.ts';
+import type { HttpClient, HttpReply, Json, JsonObject, Queryable } from '../src/types.ts';
 import { CASE_OWNER, caseHousehold, formatReport, judge, kernDeps, loadCases, loadScenarios, pickScenario, readList, runCases } from './case_runner.ts';
 import type { AgentCase, CaseDeps, CaseRun, LoadedCase, Scenario, SentMessage } from './case_runner.ts';
-import { REPO, freshDb, kern, mocks, resolveDatePlaceholders } from './helpers.ts';
+import { REPO, collectLog, freshDb, kern, mocks, resolveDatePlaceholders } from './helpers.ts';
 import { absoluteDays } from './tool_bench.ts';
 
 // is_negative: Die Datenbank muss ablehnen. adjust: „Anpassen“ statt Ja, dann dieser Text; auf der zweiten Karte sind nur diese Zeilen anders.
 // scenarios: Antworten der Attrappe, die nur dieser Fall braucht. sent: alle Nachrichten des Laufs mit ganzem Text, in dieser Reihenfolge;
-// eine mehr oder eine weniger ist rot; ein Tag steht dort als {{heute-1|de}} (tool_bench.ts). Pflicht, sobald das Paket im Dienst läuft: Dort vergleicht kein n8n-Lauf mehr die Karten.
+// eine mehr oder eine weniger ist rot; ein Tag steht dort als {{heute-1|de}} (tool_bench.ts) oder, wo der Abstand wandert, als
+// {{tag:0d@1|de}} bzw. {{tag:+14m@1|monat}} (Ausdruck wie in {{date:…}}). Pflicht, sobald das Paket im Dienst läuft: Dort vergleicht kein n8n-Lauf mehr die Karten.
 export interface E2eCase extends AgentCase {
   verify_sql: string; expect: number; is_negative?: boolean; adjust?: { text: string; changes: string[] }; scenarios?: Scenario[]; sent?: SentMessage[];
 }
@@ -25,6 +28,12 @@ const E2E_SUITE_AGENT: Record<string, string> = {
   'career/career_e2e_cases': 'career_advisor', 'core/monitor_e2e_cases': 'monitor', 'core/services_e2e_cases': 'guide',
   'estate/e2e_cases': 'estate_advisor', 'finance/e2e_cases': 'finance', 'finance/advisor_e2e_cases': 'finance_advisor',
 };
+
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+export const spokenDays = (text: string): string => text.replace(/\{\{tag:([^}|]+)\|(de|monat)\}\}/g, (_all, day: string, form: string) => {
+  const [y, m, d] = resolveDatePlaceholders(`{{date:${day}}}`).split('-') as [string, string, string];
+  return form === 'de' ? `${d}.${m}.${y}` : `${MONTHS[Number(m) - 1]} ${y}`;
+});
 
 export function specProblem(spec: Partial<E2eCase>, runtime: string | undefined): string | null {
   if (!spec.task || !spec.verify_sql || typeof spec.expect !== 'number') return 'braucht task, verify_sql und expect';
@@ -42,7 +51,7 @@ export function loadE2eCases(): LoadedE2eCase[] {
     const runtime = existsSync(manifest) ? readList<{ runtime?: string }>(manifest)[0]!.runtime : undefined;
     return readList<E2eCase>(join(root, path)).map((raw) => {
       const spec = resolveDatePlaceholders(raw);
-      if (spec.sent) spec.sent = JSON.parse(absoluteDays(JSON.stringify(spec.sent), process.env.MOCK_LLM_TODAY!)) as SentMessage[];
+      if (spec.sent) spec.sent = JSON.parse(spokenDays(absoluteDays(JSON.stringify(spec.sent), process.env.MOCK_LLM_TODAY!))) as SentMessage[];
       const problem = specProblem(spec, runtime);
       if (problem) throw new Error(`${file}: ${spec.id} ${problem}`);
       if (seen.has(`${agent}/${spec.id}`)) throw new Error(`${file}: Fall-id ${spec.id} doppelt`);
@@ -66,7 +75,7 @@ export async function repoCases(t: TestContext, wanted: (agent: string) => boole
   const { db, admin, drop } = await freshDb();
   t.after(drop);
   await caseHousehold(db, admin, packagesDir);
-  const k = await kern({ db, packagesDir, ownerChatId: CASE_OWNER, mocks: m });
+  const k = await kern({ db, packagesDir, ownerChatId: CASE_OWNER, mocks: m, http: quietMarket().http });
   try {
     const report = await runCases(loadCases().filter((c) => wanted(c.agent)), kernDeps({ kern: k, db, admin, mocks: m, scenarios }));
     t.diagnostic(formatReport(report));
@@ -74,11 +83,35 @@ export async function repoCases(t: TestContext, wanted: (agent: string) => boole
   } finally { await k.stop({ waitMs: 0 }); }
 }
 
+// Ein echter Kurs stünde jeden Tag anders auf der Karte: Yahoo kennt hier genau ein Papier, und kein Fall kommt sonst ins Netz. asked nennt,
+// was darüber hinaus gefragt wurde.
+export function quietMarket(painterUrl?: string): { http: HttpClient; asked: string[] } {
+  const asked: string[] = [];
+  const own = makeHttp({ allow: painterUrl ? [painterUrl] : [] }, { log: collectLog().log });
+  const reply = (body: Json): HttpReply => ({ status: 200, contentType: 'application/json', body: Buffer.from(JSON.stringify(body)), json: <T>() => body as T });
+  return { asked, http: { async request(req) {
+    if (painterUrl && req.url.startsWith(painterUrl)) return own.request(req);
+    const url = new URL(req.url);
+    if (url.hostname !== 'query1.finance.yahoo.com') { asked.push(url.host); throw new KernError('http', 'http_unreachable'); }
+    if (url.pathname.endsWith('/search')) return reply({ quotes: url.searchParams.get('q') === 'IE00BK5BQT80' ? [{ symbol: 'VWCE.DE' }] : [] });
+    return url.pathname.endsWith('/VWCE.DE')
+      ? reply({ chart: { result: [{ meta: { currency: 'EUR', regularMarketPrice: 110, exchangeName: 'GER', longName: 'Vanguard FTSE All-World' } }] } })
+      : reply({ chart: { result: null } });
+  } } };
+}
+
 // Schreib-Fälle nennen kein erwartetes Werkzeug, der Fall-Läufer ließe sie ohne Szenario still aus. Es gilt darum das erste des Szenarios.
 export const asCases = (cases: readonly LoadedE2eCase[], scenarios: readonly Scenario[]): LoadedCase[] => cases.map((c) => {
   const scenario = pickScenario(c.spec, scenarios);
   return { ...c, spec: { ...c.spec, expected_tool: scenario ? scenario.calls?.map((call) => call.tool).find((tool) => tool.startsWith('tool_')) ?? null : 'ein Werkzeug' } };
 });
+
+// Nur die Zeilen, die sich unterscheiden; liegt es nur an Reihenfolge oder Zahl, alles.
+export function sentDiff(wanted: readonly SentMessage[], got: readonly SentMessage[]): string {
+  const [a, b] = [wanted, got].map((list) => list.flatMap((m) => m.text.split('\n').map((line) => `${m.to}: ${line}`))) as [string[], string[]];
+  const [gone, added] = [a.filter((l) => !b.includes(l)), b.filter((l) => !a.includes(l))];
+  return gone.length + added.length ? `erwartet ${JSON.stringify(gone)}, gesendet ${JSON.stringify(added)}` : `erwartet ${JSON.stringify(wanted)}, gesendet ${JSON.stringify(got)}`;
+}
 
 const isRefusal = (c: CaseRun['calls'][number]): boolean => typeof c.result === 'object' && c.result !== null && (c.result as { ok?: unknown }).ok === false;
 
@@ -142,7 +175,7 @@ export function e2eDeps(base: CaseDeps, adjusting: CaseDeps, admin: Queryable): 
         for (const part of plan[i]?.result ?? []) if (!c.told?.includes(part)) errors.push(`${c.tool}: Ergebnis ohne „${part}“: ${c.told}`);
       });
       const got = [...(first?.sent ?? []), ...(run.sent ?? [])];
-      if (sent && !isDeepStrictEqual(got, sent)) errors.push(`Nachrichten: erwartet ${JSON.stringify(sent)}, gesendet ${JSON.stringify(got)}`);
+      if (sent && !isDeepStrictEqual(got, sent)) errors.push(`Nachrichten: ${sentDiff(sent, got)}`);
       const wanted = plan.map((c) => c.tool).join(', ');
       const called = run.calls.map((c) => c.tool).join(', ');
       if (called !== wanted) errors.push(`gerufen: ${called || 'nichts'}, geplant: ${wanted}`);

@@ -525,8 +525,8 @@ function New-CoreOnboardingGate {
     @{ Read = $read; Gate = $gate; Redirect = $redirect }
 }
 
-# Der eine Aufruf-Knoten, den jedes tool_set_onboarding_section (core/finance/career/estate) nach einem
-# erfolgreichen Set traegt -> Core-Dienst core:onboarding_progress (core.sub_onboarding_progress: Weiter-Karte, Lern-
+# Der Aufruf-Knoten von agent.guide.tool_set_onboarding_section nach einem erfolgreichen Set (Pakete im Dienst kern melden
+# den Abschluss ueber agent.sub_dispatch_agent) -> Core-Dienst core:onboarding_progress (core.sub_onboarding_progress: Weiter-Karte, Lern-
 # Angebot, "Es kann losgehen"). Fire-and-forget + onError=continue (eine Karte darf den Onboarding-Schritt nie stoeren,
 # Muster New-ShowThinkingCallNode). $Package = build-time-Konstante (nie LLM); chat_id + die Kipp-Flags aus den festen
 # Knoten 'Start' / 'Set section' des Tools (Set section muss area_completed_now + area_all_skipped selektieren).
@@ -1188,78 +1188,14 @@ function New-AdvisorToolNode {
     }
 }
 
-# Paket-Tool-Services an einen Agenten binden (docs/package-contract.md §5 Cross-package tool services).
-# Je Service ein toolWorkflow-Node 'tool_<alias>' — Ziel ist immer der Core-Vermittler
-# agent.sub_dispatch_tool (Core-ID literal; die Paket-Workflow-ID steht nie im Konsumenten -> workflow_lint-Naht),
-# mit festem service='<pkg>:<alias>' + args = JSON.stringify der $fromAI-Felder aus dem Provider-Manifest
-# (provides.services.<alias>.inputs: Pflicht = 3-arg, optional = 4-arg mit Default bzw. '') + chat_id vom StartNode.
-# Tool-Description verbatim aus dem Provider-Manifest (eine Quelle fuer Modell-Schema, Eingabe-Pruefung im Werkzeug
-# und /help). Default: die Nicht-Core-Eintraege aus consumes.services des Konsumenten (core:-Dienste bindet jede Def
-# selbst); -Own: die eigenen provides.services (Dokumenten-Assistent) — ebenfalls ueber den Vermittler, weil der die
-# eine Berechtigungs-Pruefstelle ist (literal waere ein Bypass von core.fn_resolve_service).
-# Fail-closed: unbekannter Provider/Alias, String-Form beim Provider, ' oder Backtick in einer Beschreibung
-# ($fromAI-Literal), Namens-Kollision mit -ExistingNodes, Selbst-Konsum ohne -Own -> throw.
-# Rueckgabe @{ Nodes; Connections } (ai_tool-Kanten zu -AgentNode) — der Aufrufer haengt beides an.
-function Add-ServiceTools {
-    param(
-        [Parameter(Mandatory)][string]$Package,
-        [Parameter(Mandatory)][string]$AgentNode,
-        [Parameter(Mandatory)][string]$StartNode,
-        [Parameter(Mandatory)][int[]]$Position,       # Position des ersten Nodes; jeder weitere +160 in x
-        [array]$ExistingNodes = @(),
-        [string[]]$Exclude = @(),                      # Aliase, die dieser Agent nicht bekommt (z. B. Finance-DEFER)
-        [switch]$Own
-    )
-    $u8 = New-Object System.Text.UTF8Encoding($false)
-    $readManifest = { param($pkg)
-        $p = Join-Path $RepoRoot "packages\$pkg\manifest.json"
-        if (-not (Test-Path $p)) { throw "Add-ServiceTools: Paket '$pkg' hat kein manifest.json." }
-        [System.IO.File]::ReadAllText($p, $u8) | ConvertFrom-Json
-    }
-    $consumer = & $readManifest $Package
-    $refs = if ($Own) {
-        @($consumer.provides.services.PSObject.Properties | Where-Object { $_.Name -notlike '_*' } | ForEach-Object { "${Package}:$($_.Name)" })
-    } else {
-        @(@($consumer.consumes.services) | Where-Object { $_ -and $_ -notlike 'core:*' })
-    }
-    $existing = @($ExistingNodes | ForEach-Object { [string]$_.name })
-    $nodes = @(); $conns = [ordered]@{}; $x = $Position[0]; $lines = @()
-    foreach ($ref in $refs) {
-        if ($ref -notmatch '^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$') { throw "Add-ServiceTools: '$ref' ist kein '<pkg>:<alias>'." }
-        $prov = $Matches[1]; $alias = $Matches[2]
-        if ($Exclude -contains $alias) { continue }
-        if ($prov -eq $Package -and -not $Own) { throw "Add-ServiceTools: $Package konsumiert sich selbst ('$ref') — eigene Werkzeuge bindet -Own." }
-        $svc = (& $readManifest $prov).provides.services.$alias
-        if ($null -eq $svc -or $svc -is [string]) { throw "Add-ServiceTools: '$ref' ist kein Objekt-Form-Service in packages/$prov/manifest.json." }
-        $fields = @()
-        foreach ($in in $svc.inputs.PSObject.Properties) {
-            $d = [string]$in.Value.description; $t = [string]$in.Value.type
-            if ($d -match "['``]") { throw "Add-ServiceTools: '$ref' input '$($in.Name)': ' oder Backtick in der Beschreibung bricht das `$fromAI-Literal." }
-            $call = if ($in.Value.required) { "`$fromAI('$($in.Name)', '$d', '$t')" }
-                    elseif ($null -ne $in.Value.default -and $t -eq 'number') { "`$fromAI('$($in.Name)', '$d', '$t', $($in.Value.default))" }
-                    elseif ($null -ne $in.Value.default) { "`$fromAI('$($in.Name)', '$d', '$t', '$($in.Value.default)')" }
-                    else { "`$fromAI('$($in.Name)', '$d', '$t', '')" }
-            $fields += "$($in.Name): $call"
-        }
-        $toolKey = "tool_$alias"
-        if ($existing -contains $toolKey) { throw "Add-ServiceTools: Node-Name '$toolKey' existiert im Agenten schon." }
-        $existing += $toolKey
-        $fixed = [ordered]@{
-            service = "${prov}:$alias"
-            args    = '={{ JSON.stringify({ ' + ($fields -join ', ') + ' }) }}'
-        }
-        $nodes += New-AdvisorToolNode $toolKey 'agent.sub_dispatch_tool' ([string]$svc.description) @() $fixed @($x, $Position[1]) -StartNode $StartNode
-        $conns[$toolKey] = @{ ai_tool = @( ,@( E $AgentNode 'ai_tool' ) ) }
-        $lines += "- $toolKey -> ${prov}:$alias (darf: $($svc.permission))"
-        $x += 160
-    }
-    # Sticky-Pflicht (Workflows sind die Doku): die gebundenen Paket-Werkzeuge + ihr Weg ueber den Vermittler.
-    if ($nodes.Count -gt 0) {
-        $nodes += Build-Sticky 'Doc: Paket-Werkzeuge' @($Position[0], ($Position[1] - 260)) -Header 'Ablauf' `
-            'Paket-Werkzeuge (optional, ueber den Core-Vermittler)' `
-            ("Diese Werkzeuge gehoeren einem ANDEREN Paket bzw. sind Paket-Services. Jeder Aufruf geht an agent.sub_dispatch_tool (fester service + args aus den Modell-Feldern + chat_id). Dort entscheidet core.fn_resolve_service: Paket installiert+aktiv? Absender darf? Sonst {ok:false, error, hint} als Daten - der Agent laeuft auch ohne das Paket.`n" + ($lines -join "`n")) 200 ([Math]::Max(320, 160 * $refs.Count))
-    }
-    @{ Nodes = $nodes; Connections = $conns }
+# Anfrage an den Dienst provisioning/kern. Kein retryOnFail: Mit neverError gilt ein 503 als Erfolg, und mit onError 'continue' wiederholt n8n
+# nicht (GH 10763). Der Aufrufer baut eine Schleife mit derselben run_id; der Dienst rechnet je Kennung nur einmal.
+function New-KernHttpNode([string]$Name, [int[]]$Pos, [string]$Url, $Timeout, $Body = $null) {
+    $p = [ordered]@{ method = 'POST'; url = $Url; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth' }
+    if ($Body) { $p['sendBody'] = $true; $p['specifyBody'] = 'json'; $p['jsonBody'] = $Body }
+    $p['options'] = [ordered]@{ timeout = $Timeout; response = [ordered]@{ response = [ordered]@{ fullResponse = $true; neverError = $true; responseFormat = 'autodetect' } } }
+    [ordered]@{ parameters = $p; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4.2; position = $Pos; id = (New-Id); name = $Name
+                onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = @{ httpHeaderAuth = $CRED_KERN } }
 }
 
 # Regulaerer Telegram-Send (sendMessage, keine Buttons) — Form 1:1 aus core.sub_error_notify.

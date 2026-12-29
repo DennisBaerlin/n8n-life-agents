@@ -489,7 +489,7 @@
   "finance.label.target_date": "Zieldatum",
   "finance.label.reserve_balance": "Reservebestand",
   "finance.label.booked_movements": "Gebuchte Bewegungen",
-  "finance.note.close_goal_reserve_left": "⚠️ Für dieses Ziel ist noch Geld zurückgelegt. Schließe es nur, wenn du es schon ausgegeben hast. Danach ist es nicht mehr reserviert. Sonst tippe auf „Behalten“.",
+  "finance.note.close_goal_reserve_left": "⚠️ Für dieses Ziel ist noch Geld zurückgelegt. Schließe es nur, wenn du es schon ausgegeben hast, sonst tippe auf „Behalten“. Nach dem Schließen ist es nicht mehr reserviert.",
   "finance.note.close_goal_done": "Das Ziel wird als erledigt geschlossen. Bisherige Buchungen bleiben.",
   "finance.note.close_goal_cancel": "Das Ziel wird abgebrochen, die Sparrate endet, das vorgemerkte Geld ist wieder frei. Kontostände und Buchungen bleiben.",
   "finance.note.close_goal_delete": "⚠️ Noch nichts gebucht, darum wird das Ziel samt Sparrate endgültig gelöscht. Kontostände bleiben.",

@@ -3,10 +3,8 @@
 
 # --- agent.tool_set_context_facts (der eine HITL-Fakten-Schreibweg) ----
 # HITL-Write eines facts-Sidecars in die Host-Tabelle agent.core_contexts ueber agent.fn_set_context_facts.
-# Ein Workflow, mehrere Bindings
-# (Muster career): der Guide bindet ihn als KI-Tool tool_set_household_facts (persons/household/context_name,
-# scope='household' fest), der career_advisor als tool_set_profile_facts/tool_set_career_preferences (facts,
-# context_name + scope='per_user' fest). Der Pg-Node komponiert facts aus facts + persons + household; die fn
+# Der Guide bindet ihn als KI-Tool tool_set_household_facts (persons/household/context_name,
+# scope='household' fest). Der Pg-Node komponiert facts aus facts + persons + household; die fn
 # entscheidet Gate/Zeilen-Regel/Merge (reservierte Core-Form-Keys persons/household). Approval-Stufe owner_only
 # (approval_matrix-Block des core-Manifests); die fn traegt den Permission-Backstop (family hart owner_only, sonst context_scopes).
 # Beschriftungen: Katalog-Keys <pkg>.facts.<ctx>.<feld>; die Kontext->Paket-Zuordnung kommt build-time aus den
@@ -170,7 +168,7 @@ function New-ContextFactsToolGraph {
     $stickyOverview = if ($Own) {
         Build-Sticky 'Doc Überblick' @(-260, -300) `
             'agent.tool_set_own_context_facts — eigene persönliche Fakten (HITL-Stufe self)' `
-            'Schreibweg für die EIGENEN per_user-Kontexte der fragenden Person (heute Career-Coach: tool_set_profile_facts / tool_set_career_preferences, context_name fest je Bindung). Gate-Stufe self: die Person bestätigt selbst, KEIN Owner-Send (eine Info trüge private Profildaten zum Owner). Die Strenge kommt aus der DB: agent.fn_set_own_context_facts setzt scope=per_user fest -> nur <base>__<eigene person_id>; household/family/Plan-Kontexte sind gesperrt. Eingang: context_name, facts (JSON-String), content, chat_id — bewusst KEIN scope/persons/household (approval_lint (e)). Ausgang wie agent.tool_set_context_facts. Graph geteilt über New-ContextFactsToolGraph (tools/set_context_facts.ps1); die Bestätigungs-Labels kommen aus dem Textkatalog des besitzenden Pakets (<pkg>.facts.<ctx>.*).' 240 560
+            'Schreibweg für die EIGENEN per_user-Kontexte der fragenden Person (context_name fest je Bindung). Gate-Stufe self: die Person bestätigt selbst, KEIN Owner-Send (eine Info trüge private Profildaten zum Owner). Die Strenge kommt aus der DB: agent.fn_set_own_context_facts setzt scope=per_user fest -> nur <base>__<eigene person_id>; household/family/Plan-Kontexte sind gesperrt. Eingang: context_name, facts (JSON-String), content, chat_id — bewusst KEIN scope/persons/household (approval_lint (e)). Ausgang wie agent.tool_set_context_facts. Graph geteilt über New-ContextFactsToolGraph (tools/set_context_facts.ps1); die Bestätigungs-Labels kommen aus dem Textkatalog des besitzenden Pakets (<pkg>.facts.<ctx>.*).' 240 560
     } else {
         Build-Sticky 'Doc Überblick' @(-260, -300) `
             'agent.tool_set_context_facts — Fakten-Schreibweg für Haushalts-Kontexte (HITL, owner_only)' `

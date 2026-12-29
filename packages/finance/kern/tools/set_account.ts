@@ -1,5 +1,4 @@
-// Stammdaten eines Kontos ändern, dazu Puffer, Alltagsgeld, Zeichen und Wechselkurs von Hand. Zwilling von
-// packages/finance/build/workflows/tools/set_account.ps1.
+// Stammdaten eines Kontos ändern, dazu Puffer, Alltagsgeld, Zeichen und Wechselkurs von Hand.
 import { DATE_HINT } from '../../../core/kern/lib/date_hint.ts';
 import { defineWriteTool, withCard, type JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, lines, text } from '../lib/card_lines.ts';

@@ -1,8 +1,8 @@
 -- ============================================================
--- fn_price_search_result (WRITE) -- wie die Kurs-Suche weitergeht: Vorschlag, Websuche oder Antwort (agent.finance.sub_search_price)
+-- fn_price_search_result (WRITE) -- wie die Kurs-Suche weitergeht: Vorschlag, Websuche oder Antwort (Dienst finance:search_price)
 --   Eingabe p: {chat_id, holding_id, step 'search' (Boersen-Treffer) | 'web' (Treffer der Websuche) | 'applied' (nach der Uebernahme und dem
 --     Kurs-Abruf), candidate {provider_symbol, currency, market_price, adoptable, name, exchange}}.
---   Vorgeschlagen wird nur mit ISIN, adoptable (Plausi-Pruefung, agent.finance.sub_resolve_yahoo_symbol) und einem anderen Symbol als dem heutigen.
+--   Vorgeschlagen wird nur mit ISIN, adoptable (Plausi-Pruefung, resolveYahooSymbol) und einem anderen Symbol als dem heutigen.
 --   RUECKGABE {ok:true} mit genau einem von: prompt_id (Frage der Art price_symbol, bereitgelegt), try_web:true, lines [tpl] (Antwort, core.fn_tap_result
 --     rendert sie) | {ok:false, reason invalid_input}.
 --   Laeuft unter finance_rw. Tests: tests/db/finance/test_fn_price_gap_morning.sql, tests/db/cross/test_role_permissions.sql

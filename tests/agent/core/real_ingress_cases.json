@@ -4,7 +4,7 @@
   },
   {
     "id": "ri01",
-    "name": "Numeric chat_id -> echter Webhook -> Routing an finance; chat_id erreicht den Sub-Agenten als STRING",
+    "name": "Numeric chat_id -> echter Webhook -> Routing an finance; chat_id erreicht den Vermittler als STRING",
     "kind": "route",
     "chat_id": 880055071,
     "from_uid": 880055071,
@@ -13,26 +13,32 @@
   },
   {
     "id": "ri02",
-    "name": "Numeric chat_id -> echter Webhook -> finance Write-Tool -> HITL-Gate (decline) ueber abgefangene Resume-URL",
+    "name": "Numeric chat_id -> echter Webhook -> agent.monitor -> Schreib-Werkzeug -> HITL-Gate (decline) ueber abgefangene Resume-URL",
     "kind": "hitl",
     "chat_id": 880055071,
     "from_uid": 880055071,
-    "text": "Buche 20 Euro fuer Kaffee mit dem Lindenbank Giro als Ausgabe",
+    "text": "Erinnere mich jeden Monat an die Giesskannen-Probe",
     "gate_decision": "decline",
     "probe_card_open": "kein tagesgeld, nur girokonto",
     "expect_probe_text": "core.orch.card_note_saved",
     "expect_task_verbatim": true,
-    "notes": "Fix C: waehrend die Karte offen ist, muss agent.hitl_pending eine Zeile fuer den Ursprungs-Chat tragen; eine zweite Nachricht (probe_card_open) bekommt den festen Hinweis (Reply card open) statt eines Agent-Laufs, und zwar die Zusage, dass der Text gemerkt ist (core.orch.card_note_saved; agent.fn_stash_hitl_note liefert stored als Anzahl). Der Vermittler bekommt den task WOERTLICH = text (kein LLM-formulierter task). Nach dem Tipp ist die Zeile weg."
+    "notes": "Waehrend die Karte offen ist, traegt agent.hitl_pending eine Zeile fuer den Ursprungs-Chat; eine zweite Nachricht (probe_card_open) bekommt den festen Hinweis (Reply card open, Text gemerkt: core.orch.card_note_saved) statt eines Agent-Laufs. agent.monitor bekommt den task woertlich = text. Nach dem Tipp ist die Zeile weg.",
+    "pre_sql": "DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';",
+    "check_sql": "SELECT NOT EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe')",
+    "post_sql": "DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';"
   },
   {
     "id": "ri02b",
-    "name": "Numeric chat_id -> echter Webhook -> agent.sub_dispatch_agent -> finance Write-Tool -> HITL-Gate (approve) ueber abgefangene Resume-URL",
+    "name": "Numeric chat_id -> echter Webhook -> agent.monitor -> Schreib-Werkzeug -> HITL-Gate (approve) ueber abgefangene Resume-URL",
     "kind": "hitl",
     "chat_id": 880055071,
     "from_uid": 880055071,
-    "text": "Buche 20 Euro fuer Kaffee mit dem Lindenbank Giro als Ausgabe",
+    "text": "Erinnere mich jeden Monat an die Giesskannen-Probe",
     "gate_decision": "approve",
-    "notes": "seit der Orchestrator Paket-Agenten nur ueber den Core-Verteiler (Ausdrucks-ID, waitForSubWorkflow) ruft, liegt das Send-and-Wait eine Ebene tiefer. ri02 (decline) + ri02b (approve) beweisen, dass das Resume durch Verteiler -> Agent -> Tool -> Gate durchpropagiert und der Orchestrator danach success endet. Substrat-DB ist ephemer (die Buchung darf entstehen)."
+    "notes": "ri02 (decline) + ri02b (approve) beweisen, dass das Resume durch Agent -> Werkzeug -> Gate durchpropagiert und der Orchestrator danach success endet. Mit dem Verteiler agent.sub_dispatch_agent dazwischen: ri12h, ri12i. Karten des Dienstes: ri210, ri211.",
+    "pre_sql": "DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';",
+    "check_sql": "SELECT EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe')",
+    "post_sql": "DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';"
   },
   {
     "id": "ri117",
@@ -40,12 +46,14 @@
     "kind": "hitl",
     "chat_id": 880055071,
     "from_uid": 880055071,
-    "text": "Buche 20 Euro fuer Kaffee mit dem Lindenbank Giro als Ausgabe",
+    "text": "Erinnere mich jeden Monat an die Giesskannen-Probe",
     "gate_decision": "decline",
     "probe_entry_open": true,
     "probe_card_open": "lieber am 15. statt am 1.",
     "expect_probe_text": "core.orch.card_note_entry",
-    "notes": "Eigenschaft: waehrend die Karte offen ist, hat die Person einen frisch beanspruchten vereinbarten Eintrag (Eintrage-Modus). Der Orchestrator sagt nicht zu, dass eine Aenderung nach dem Abbrechen kommt, sondern dass der Eintrag bleibt und die Aenderung im Plan-Gespraech mit dem Berater geklaert wird (core.orch.card_note_entry, entry aus agent.fn_stash_hitl_note). Der Text wird trotzdem gemerkt; das Werkzeug-Ergebnis sagt dem Modell dasselbe (Build-ToolCancelled). Gleiche Nachricht wie ri02, damit dasselbe Mock-Szenario die Karte bringt. DB-Gesetz: test_fn_hitl_note Block 3."
+    "notes": "Die Person hat waehrend der offenen Karte einen frisch beanspruchten vereinbarten Eintrag (Eintrage-Modus): Der Orchestrator sagt, dass der Eintrag bleibt und die Aenderung ins Plan-Gespraech gehoert (core.orch.card_note_entry, entry aus agent.fn_stash_hitl_note). Gleiche Nachricht wie ri02. DB-Gesetz: test_fn_hitl_note Block 3.",
+    "pre_sql": "DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';",
+    "post_sql": "DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';"
   },
   {
     "id": "ri03",
@@ -203,7 +211,7 @@
     "from_uid": 880055071,
     "callback_data": "onboarding:finance:accounts",
     "expected_node": "Run onboarding finance",
-    "notes": "P1 Callback-Split (Encoding onboarding:<package>:<key>): 'Onboarding section?' (data.split(':')[1]='finance') -> der build-time generierte finance-Arm 'Run onboarding finance' (agent.finance INLINE, generischer Self-Onboarding-Task mit section_key=split[2]='accounts'). Unter Mock-LLM bricht finance ohne passendes Szenario sauber mit Text ab -> Execution success; asserted, dass die Routing-Node 'Run onboarding finance' lief."
+    "notes": "Encoding onboarding:<package>:<key>: 'Onboarding section?' -> der beim Bau erzeugte Arm 'Run onboarding finance' (Auftrag mit section_key 'accounts' an agent.sub_dispatch_agent). Geprueft ist der Knoten, nicht die Antwort."
   },
   {
     "id": "ri13b",
@@ -337,22 +345,24 @@
     "from_uid": 880055071,
     "text": "Wie hoch ist mein aktueller Kontostand beim Lindenbank Giro?",
     "onboarding": "unknown",
-    "expected_sub": "agent.finance",
-    "expected_node": "Core onboarding required",
-    "notes": "Core-first Hard-Gate (negativ). onboarding=unknown -> der Orchestrator routet zu finance (oc01-Szenario, gleicher Substring wie ri01), aber der finance-Eingang bricht VOR dem LLM mit 'Core onboarding required' ab (Build-Set {ok:false,output}). Asserted im finance-SUB-runData (expected_sub), nicht im Orchestrator (node_ran-Erweiterung). Deterministisch, kein LLM im finance-Pfad."
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Kern answer",
+    "notes": "onboarding=unknown -> der Orchestrator ruft finance (Szenario wie ri01), der Dienst bricht vor dem Modell ab (core.gate.core_onboarding_required). Gegenfall ri15.",
+    "expected_output_contains": "brauche ich kurz dein Haushalts-Profil"
   },
   {
     "id": "ri15",
-    "name": "Core-first Gate (positiv): Haushalt fertig -> finance laeuft normal bis zum Finance Agent (kein Redirect)",
+    "name": "Core-first Gate (positiv): Haushalt fertig -> finance antwortet ueber das Modell (kein Redirect)",
     "kind": "node_ran",
     "update": "message",
     "chat_id": 880055071,
     "from_uid": 880055071,
     "text": "Wie hoch ist mein aktueller Kontostand beim Lindenbank Giro?",
     "onboarding": "completed",
-    "expected_sub": "agent.finance",
-    "expected_node": "Finance Agent",
-    "notes": "Core-first Hard-Gate (positiv, inverser Vorzustand zu ri14). onboarding=completed -> das Gate faellt durch (core_complete=true), finance laeuft bis 'Finance Agent' (Mock-LLM final). Beweist: das Gate sperrt NUR bei offenem Core-Haushalt. Laesst den Onboarding-State danach auf completed (sauberer Default fuer Folgelaeufe)."
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Kern answer",
+    "notes": "Inverser Vorzustand zu ri14: Das Tor sperrt nur bei offenem Haushalt, die Antwort des Modells kommt an. Laesst den Onboarding-State auf completed (Default fuer Folgelaeufe).",
+    "expected_output_contains": "Dein Lindenbank Giro Kontostand betraegt"
   },
   {
     "id": "ri16",
@@ -1257,10 +1267,12 @@
     "kind": "hitl",
     "chat_id": 880055071,
     "from_uid": 880055071,
-    "text": "Buche 33 Euro Wiederholprobe mit dem Lindenbank Giro als Ausgabe",
+    "text": "Erinnere mich jeden Monat an die Wiederholprobe",
     "gate_decision": "decline",
     "expect_repeat_block": true,
-    "notes": "Wiederhol-Sperre: das Szenario ruft tool_book_transaction zweimal mit gleichen Eingaben. Der zweite Gate-Lauf endet in Return repeat ohne Send, das Tool meldet es dem Modell. Finish card lock loescht die Zeile, die zweite Nachricht bekommt deshalb wieder eine Karte."
+    "notes": "Wiederhol-Sperre: das Szenario ruft tool_create_monitor_trigger zweimal mit gleichen Eingaben. Der zweite Gate-Lauf endet in Return repeat ohne Send, das Tool meldet es dem Modell. Finish card lock loescht die Zeile, die zweite Nachricht bekommt deshalb wieder eine Karte.",
+    "pre_sql": "DELETE FROM agent.monitor_triggers WHERE label = 'RI Wiederholprobe';",
+    "post_sql": "DELETE FROM agent.monitor_triggers WHERE label = 'RI Wiederholprobe';"
   },
   {
     "id": "ri79",
@@ -1516,15 +1528,17 @@
   },
   {
     "id": "ri101",
-    "name": "Partnerin fragt dasselbe -> Tor laesst durch, Finance Agent laeuft (Gegenprobe zu ri100)",
+    "name": "Partnerin fragt dasselbe -> Tor laesst durch, der Buchhalter antwortet (Gegenprobe zu ri100)",
     "kind": "node_ran",
     "update": "message",
     "chat_id": 880055200,
     "from_uid": 880055200,
     "text": "Was haben wir gerade auf den Konten?",
-    "expected_sub": "agent.finance",
-    "expected_node": "Finance Agent",
-    "notes": "Gegenprobe: Lena (role partner) sieht den Haushalt -> Audience ok? true im Vermittler -> der Agent laeuft (Mock-LLM final)."
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Kern answer",
+    "notes": "Gegenprobe: Lena (role partner) sieht den Haushalt -> Audience ok? true im Vermittler -> der Agent laeuft (Mock-LLM final).",
+    "expected_output_contains": "Euer Giro steht bei",
+    "expected_not_ran": ["Household only"]
   },
   {
     "id": "ri102",
@@ -1618,12 +1632,12 @@
     "update": "message",
     "chat_id": 880055071,
     "from_uid": 880055071,
-    "before": [{ "text": "Wie viel Notgroschen sollte ich zur Seite legen?" }],
+    "before": [{"text": "Wie viel Notgroschen sollte ich zur Seite legen?"}],
     "text": "Das soll bitte der Buchhalter direkt so im Konto vormerken",
-    "expected_sub": "agent.finance",
-    "expected_node": "Start agent.finance",
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Start",
     "expected_output_contains": "drei bis sechs Monatsausgaben",
-    "expect_task_contains": ["\"task\":\"Das soll bitte der Buchhalter direkt so im Konto vormerken", "vormerken\\n\\n[System context, not written by the user", "agent.finance_advisor"],
+    "expect_task_contains": ["\"task\":\"Das soll bitte der Buchhalter direkt so im Konto vormerken", "vormerken\\n\\n[System context, not written by the user", "agent.finance_advisor", "\"agent\":\"finance\"", "\"runtime\":\"kern\""],
     "notes": "Zug 1 echt durch den Router zum Berater (Szenario oc52), die Antwort steht danach im Router-Gedaechtnis. Zug 2 routet zu agent.finance; ohne den Zusammenhang versteht der Buchhalter 'das' nicht."
   },
   {
@@ -1633,12 +1647,12 @@
     "update": "message",
     "chat_id": 880055071,
     "from_uid": 880055071,
-    "before": [{ "text": "Wie viel Notgroschen sollte ich zur Seite legen?" }],
+    "before": [{"text": "Wie viel Notgroschen sollte ich zur Seite legen?"}],
     "text": "Und wie viel davon sollte ich als Notgroschen aufs Tagesgeld legen",
-    "expected_sub": "agent.finance_advisor",
-    "expected_node": "Start agent.finance_advisor",
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Start",
     "expected_output_not_contains": "drei bis sechs Monatsausgaben",
-    "expect_task_contains": ["\"task\":\"Und wie viel davon sollte ich als Notgroschen aufs Tagesgeld legen\""],
+    "expect_task_contains": ["\"task\":\"Und wie viel davon sollte ich als Notgroschen aufs Tagesgeld legen\"", "\"agent\":\"finance_advisor\"", "\"runtime\":\"kern\""],
     "notes": "Der Berater kennt seinen eigenen Zug aus seinem Gedaechtnis; die Eingabe bleibt byte-gleich (task endet direkt nach dem Satz)."
   },
   {
@@ -1648,12 +1662,12 @@
     "update": "message",
     "chat_id": 880055200,
     "from_uid": 880055200,
-    "before": [{ "text": "Wie viel Notgroschen sollte ich zur Seite legen?", "chat_id": 880055071, "from_uid": 880055071 }],
+    "before": [{"text": "Wie viel Notgroschen sollte ich zur Seite legen?", "chat_id": 880055071, "from_uid": 880055071}],
     "text": "Lena-Test wie steht mein Tagesgeld bei der Lindenbank",
-    "expected_sub": "agent.finance",
-    "expected_node": "Start agent.finance",
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Start",
     "expected_output_not_contains": "drei bis sechs Monatsausgaben",
-    "expect_task_contains": ["\"task\":\"Lena-Test wie steht mein Tagesgeld bei der Lindenbank\""],
+    "expect_task_contains": ["\"task\":\"Lena-Test wie steht mein Tagesgeld bei der Lindenbank\"", "\"agent\":\"finance\"", "\"runtime\":\"kern\""],
     "notes": "Der Berater-Zug laeuft im Chat des Owners; Lena (eigener Chat) bekommt ihre Nachricht ohne Block."
   },
   {
@@ -1665,10 +1679,10 @@
     "from_uid": 880055071,
     "pre_sql": "SELECT agent.fn_note_proactive_turn(jsonb_build_object('chat_id', '880055071', 'agent', 'orchestrator', 'via', 'agent.finance_advisor', 'msg', jsonb_build_array(jsonb_build_object('kind', 'tpl', 'value', 'core.orch.relay_empty', 'params', '{}'::jsonb))));",
     "text": "Proaktiv-Test wie steht mein Tagesgeld bei der Lindenbank",
-    "expected_sub": "agent.finance",
-    "expected_node": "Start agent.finance",
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Start",
     "expected_output_not_contains": "core.orch.relay_empty",
-    "expect_task_contains": ["\"task\":\"Proaktiv-Test wie steht mein Tagesgeld bei der Lindenbank\""],
+    "expect_task_contains": ["\"task\":\"Proaktiv-Test wie steht mein Tagesgeld bei der Lindenbank\"", "\"agent\":\"finance\"", "\"runtime\":\"kern\""],
     "notes": "pre_sql ruft die echte agent.fn_note_proactive_turn (Router-Form, Agent finance_advisor); ein Wechsel zu finance darf den Schluessel nicht als Antwort beilegen."
   },
   {
@@ -1678,12 +1692,12 @@
     "update": "message",
     "chat_id": 880055071,
     "from_uid": 880055071,
-    "before": [{ "text": "Wie viel Notgroschen sollte ich zur Seite legen?" }, { "text": "Danke, Router-Zwischentest ganz ohne Werkzeug" }],
+    "before": [{"text": "Wie viel Notgroschen sollte ich zur Seite legen?"}, {"text": "Danke, Router-Zwischentest ganz ohne Werkzeug"}],
     "text": "Router-Test das soll der Buchhalter jetzt bitte direkt vormerken",
-    "expected_sub": "agent.finance",
-    "expected_node": "Start agent.finance",
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Start",
     "expected_output_not_contains": "drei bis sechs Monatsausgaben",
-    "expect_task_contains": ["\"task\":\"Router-Test das soll der Buchhalter jetzt bitte direkt vormerken\""],
+    "expect_task_contains": ["\"task\":\"Router-Test das soll der Buchhalter jetzt bitte direkt vormerken\"", "\"agent\":\"finance\"", "\"runtime\":\"kern\""],
     "notes": "Zug 2 hat kein eigenes Szenario: der Mock waehlt oc52 aus dem Verlauf, hat dessen Call schon emittiert und antwortet als Router mit Text (kein Tool). Der vorige Zug (Zug 2) hat damit keine Tool-Zeile, der Buchhalter bekommt den Satz woertlich."
   },
   {
@@ -1741,13 +1755,14 @@
     "from_uid": 880055071,
     "text": "Listen-Test Fehlerweg: zeig mir bitte die vereinbarten Eintraege.",
     "fail_tg": { "method": "sendMessage", "markup": true },
-    "expected_sub": "agent.tool_send_handoff_overview",
-    "expected_node": "Send overview",
-    "expected_not_ran": ["Mark overview"],
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Kern answer",
+    "expected_output_contains": "Die Liste kam gerade nicht an",
+    "expect_tg_method": "sendMessage",
     "pre_sql": "INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text) SELECT 'finance', 'finance', agent.fn_owner_person_id(), 'goals_triggers', 'savings_goal', '__E2E__ RI Liste Sparziel 500 Euro';",
     "check_sql": "SELECT NOT EXISTS (SELECT 1 FROM core.notification_state n WHERE n.source = 'plan_rollout' AND n.state = 'fired' AND n.expires_at IS NULL AND n.key LIKE 'finance:%:handoff:' || (SELECT max(id) FROM agent.handoff_tasks WHERE text = '__E2E__ RI Liste Sparziel 500 Euro'))",
     "post_sql": "DELETE FROM core.notification_state n WHERE n.source = 'plan_rollout' AND n.key LIKE 'finance:%:handoff:' || (SELECT max(id) FROM agent.handoff_tasks WHERE text = '__E2E__ RI Liste Sparziel 500 Euro'); DELETE FROM agent.handoff_tasks WHERE text = '__E2E__ RI Liste Sparziel 500 Euro';",
-    "notes": "Mock-Telegram lehnt nur den Send mit Knopf ab (fail_tg markup). agent.tool_send_handoff_overview darf den Merker der Abfolge (core.fn_handoff_overview_mark, Schluessel core.fn_handoff_latch_key) nur nach gelungenem Versand setzen: sonst gilt die Liste als gezeigt und die gefuehrte Abfolge schickt sie nie. Mock: Szenario 'Listen-Test Fehlerweg' (Router -> Berater -> tool_send_handoff_overview)."
+    "notes": "Mock-Telegram lehnt nur den Send mit Knopf ab (fail_tg markup). send_handoff_overview (Dienst kern) darf den Merker der Abfolge (core.fn_handoff_overview_mark, Schluessel core.fn_handoff_latch_key) nur nach gelungenem Versand setzen: sonst gilt die Liste als gezeigt und die gefuehrte Abfolge schickt sie nie. Mock: Szenario 'Listen-Test Fehlerweg' (Router -> Berater -> tool_send_handoff_overview)."
   },
   {
     "id": "ri119",
@@ -1770,11 +1785,11 @@
   },
   {"id":"ri120","name":"Knopf-Weg: Send mit Knoepfen scheitert -> Antwort als Text","kind":"node_ran","update":"callback","chat_id":880055071,"from_uid":880055071,"callback_data":"q:9901200:o1","fail_tg":{ "method":"sendMessage","markup":true },"expected_node":"Relay prompt finance split","expect_texts":["Gut, dann planen wir mit dem Knopfweg weiter."],"forbid_texts":["CHOICES"],"pre_sql":"DELETE FROM agent.chat_prompts WHERE chat_id = '880055071'; SELECT core.fn_create_choice_prompt(jsonb_build_object('chat_id', '880055071', 'agent', 'agent.finance_advisor', 'options', jsonb_build_array('Knopfweg Fehlertest', 'Andere Wahl'))); UPDATE agent.chat_prompts SET id = 9901200 WHERE chat_id = '880055071' AND kind = 'choice' AND status = 'open';","post_sql":"DELETE FROM agent.chat_prompts WHERE chat_id = '880055071';","notes":"Knopf-Weg q:: Send mit Knoepfen abgelehnt (fail_tg markup) -> Text ueber die Relay-Kette. Beweis ist der Relay-Knoten (Mock-Telegram protokolliert auch den abgelehnten Send)." },
   {"id":"ri121","name":"Berater leer, Karte fehlt -> fester Hinweis","kind":"node_ran","update":"message","chat_id":880055071,"from_uid":880055071,"text":"Leerprobe Berater: mach einfach weiter.","expected_node":"Reply prompt missing","expect_texts":["Dazu habe ich gerade keine Antwort bekommen"],"forbid_texts":["nicht geantwortet"],"notes":"Leere Berater-Antwort geht durch den Vermittler (empty_ok); ohne Karte fester Hinweis. Mock-final ein Leerzeichen." },
-  {"id":"ri123","name":"Uebergabe: naechster Eintrag kommt von selbst","kind":"hitl","update":"callback","chat_id":880055071,"from_uid":880055071,"callback_data":"handoff:finance:9901232","gate_decision":"decline","pre_sql":"DELETE FROM agent.handoff_tasks WHERE id IN (9901231,9901232); INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text) SELECT v.id, 'finance','finance',agent.fn_owner_person_id(), 'goals_triggers','other',v.t FROM (VALUES (9901231,'__E2E__ RI Kette Eins Sparziel'), (9901232,'__E2E__ RI Kette Zwei Kaffee')) AS v(id, t);","check_sql":"SELECT (SELECT array_agg(status ORDER BY id) FROM agent.handoff_tasks WHERE id IN (9901231,9901232)) = ARRAY['open','open']","diag_sql":"SELECT string_agg(id||':'||status, ' ' ORDER BY id) FROM agent.handoff_tasks WHERE domain = 'finance' AND status IN ('open','working','deferred')","diag_wf":"core.sub_handoff_next","post_sql":"DELETE FROM agent.handoff_tasks WHERE id IN (9901231,9901232);","notes":"Lauf 1 ueberspringt Eintrag 1,core.sub_handoff_next startet Lauf 2 (Karte zu Eintrag 2); danach nichts working. Mock: per_run." },
+  {"id":"ri123","name":"Uebergabe: naechster Eintrag kommt von selbst","kind":"node_ran","update":"callback","chat_id":880055071,"from_uid":880055071,"callback_data":"handoff:finance:9901232","pre_sql":"DELETE FROM agent.handoff_tasks WHERE id IN (9901231,9901232); INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text) SELECT v.id, 'finance','finance',agent.fn_owner_person_id(), 'goals_triggers','other',v.t FROM (VALUES (9901231,'__E2E__ RI Kette Eins Sparziel'), (9901232,'__E2E__ RI Kette Zwei Kaffee')) AS v(id, t);","check_sql":"SELECT (SELECT array_agg(status ORDER BY id) FROM agent.handoff_tasks WHERE id IN (9901231,9901232)) = ARRAY['open','open']","post_sql":"DELETE FROM agent.handoff_tasks WHERE id IN (9901231,9901232);","notes":"Lauf 1 ueberspringt Eintrag 1, core.sub_handoff_next startet Lauf 2 im Dienst; danach nichts working. Mock: per_run. Karten im Dienst durch den echten Eingang: ri210.","expected_sub":"core.sub_handoff_next","expected_node":"Start","expect_task_contains":["\"agent\":\"finance\"","\"runtime\":\"kern\""],"expect_texts":["Der erste Eintrag bleibt auf der Liste offen.","Auch der zweite Eintrag bleibt offen."]},
   {"id":"ri122","name":"Menue: Plan mit offenen Eintraegen ist kein Weiter-Ziel","kind":"node_ran","update":"message","chat_id":880055071,"from_uid":880055071,"text":"/onboarding","expected_sub":"core.sub_send_onboarding_menu","expected_node":"Send overview","forbid_texts":["Weiter: Finanzplan"],"pre_sql":"SELECT agent.fn_clear_e2e_data(); SELECT finance.fn_create_account(jsonb_build_object('name','__E2E__ ME Konto','account_type','cash','currency','EUR','opening_balance',1000)); SELECT finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ ME Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ ME Konto'),'direction','income','amount',3000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text)); INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text) SELECT 'finance', 'finance', agent.fn_owner_person_id(), 'goals_triggers', 'savings_goal', '__E2E__ ME Sparziel 500 Euro'; UPDATE core.package_registry SET status = 'inactive' WHERE package = 'career';","check_sql":"SELECT core.fn_get_next_step(jsonb_build_object('chat_id', '880055071'))->>'kind' = 'none' AND EXISTS (SELECT 1 FROM jsonb_array_elements(core.fn_advisor_plan_status('880055071')) e WHERE e->>'domain' = 'finance' AND e->>'state' = 'enter' AND (e->>'ready')::boolean)","post_sql":"SELECT agent.fn_clear_e2e_data(); UPDATE core.package_registry SET status = 'active' WHERE package = 'career';","notes":"Zustand enter (Einnahme + offener Eintrag), career aus (stuende sonst vorn). core.fn_get_next_step nennt enter nie, das Menue folgt ihr." },
-  {"id":"ri124","name":"Karte bestaetigt + Antwort mit Knoepfen: kein 👌","kind":"hitl","update":"message","chat_id":880055071,"from_uid":880055071,"text":"Knopf-Reaktionstest: trag bitte den __E2E__ RK Verein als Dauerauftrag ein.","gate_decision":"approve","pre_sql":"DELETE FROM agent.reaction_log; DELETE FROM agent.chat_prompts WHERE chat_id = '880055071'; DELETE FROM finance.recurring_payments WHERE name = '__E2E__ RK Verein'; UPDATE core.config SET value = 'false' WHERE category = 'persona' AND key = 'stickers_enabled';","check_sql":"SELECT NOT EXISTS (SELECT 1 FROM agent.reaction_log WHERE chat_id = 880055071 AND kind = 'done') AND EXISTS (SELECT 1 FROM finance.recurring_payments WHERE name = '__E2E__ RK Verein')","post_sql":"UPDATE core.config SET value = 'true' WHERE category = 'persona' AND key = 'stickers_enabled'; DELETE FROM agent.reaction_log; DELETE FROM agent.chat_prompts WHERE chat_id = '880055071'; DELETE FROM finance.recurring_payments WHERE name = '__E2E__ RK Verein';","notes":"Karte bestaetigt + Antwort mit CHOICES: Claim expression liest has_text aus Relay compose, kein 👌. Sticker aus (sonst verdraengt der Daumen-Sticker die Reaktion)." },
+  {"id":"ri124","name":"Karte bestaetigt + Antwort mit Knoepfen: kein 👌","kind":"hitl","update":"message","chat_id":880055071,"from_uid":880055071,"text":"Knopf-Reaktionstest: erinnere mich bitte jeden Monat an den __E2E__ RK Verein.","gate_decision":"approve","pre_sql":"DELETE FROM agent.reaction_log; DELETE FROM agent.chat_prompts WHERE chat_id = '880055071'; DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ RK Verein'; UPDATE core.config SET value = 'false' WHERE category = 'persona' AND key = 'stickers_enabled';","check_sql":"SELECT NOT EXISTS (SELECT 1 FROM agent.reaction_log WHERE chat_id = 880055071 AND kind = 'done') AND EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE label = '__E2E__ RK Verein')","post_sql":"UPDATE core.config SET value = 'true' WHERE category = 'persona' AND key = 'stickers_enabled'; DELETE FROM agent.reaction_log; DELETE FROM agent.chat_prompts WHERE chat_id = '880055071'; DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ RK Verein';","notes":"Karte bestaetigt + Antwort mit CHOICES: Claim expression liest has_text aus Relay compose, kein 👌. Sticker aus (sonst verdraengt der Daumen-Sticker die Reaktion)."},
   {"id":"ri131","name":"Knopf-Ausgang: fester Arm markiert die alte Nachricht","kind":"node_ran","update":"callback","chat_id":880055071,"from_uid":880055071,"callback_data":"help:overview","expected_sub":"core.sub_mark_tapped","expected_node":"Build mark","expected_output_contains":"Gewählt: Tap","expect_tg_method":"editMessageText"},
   {"id":"ri132","name":"Knopf-Ausgang: Ablehnung ohne edit laesst die Nachricht stehen","kind":"node_ran","update":"callback","chat_id":880055071,"from_uid":880055071,"callback_data":"job:up:999999999","expected_node":"Answer dispatched cb","expected_not_node":"Mark tapped (dispatched)"},
-  {"id":"ri172","name":"Bild-Karte, Tipp auf den Verb-Knopf -> gebucht","kind":"hitl","chat_id":880055071,"from_uid":880055071,"text":"Buche 20 Euro fuer Kaffee mit dem Lindenbank Giro als Ausgabe","card_picture":true,"gate_decision":"approve","check_sql":"SELECT c.choice = 'a' AND EXISTS (SELECT 1 FROM finance.transactions t WHERE t.description = 'Kaffee' AND t.created_at >= c.created_at) FROM agent.hitl_cards c ORDER BY c.created_at DESC LIMIT 1","notes":"Wie ri02b, aber die Karte ist ein Foto (card_picture) und der Tipp laeuft ueber die Route hitl durch die ganze geparkte Kette." },
-  {"id":"ri173","name":"Bild-Karte, Anpassen -> nichts gebucht, Lauf endet mit Antwort","kind":"hitl","chat_id":880055071,"from_uid":880055071,"text":"Buche 20 Euro fuer Kaffee mit dem Lindenbank Giro als Ausgabe","card_picture":true,"gate_decision":"adjust","check_sql":"SELECT c.choice = 'e' AND NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.description = 'Kaffee' AND t.created_at >= c.created_at) FROM agent.hitl_cards c ORDER BY c.created_at DESC LIMIT 1","notes":"Anpassen ist kein Ja: das Werkzeug schreibt nicht, die Kette wacht auf und der Orchestrator antwortet." }
+  {"id":"ri172","name":"Bild-Karte, Tipp auf den Verb-Knopf -> gespeichert","kind":"hitl","chat_id":880055071,"from_uid":880055071,"text":"Erinnere mich jeden Monat an die Giesskannen-Probe","card_picture":true,"gate_decision":"approve","check_sql":"SELECT c.choice = 'a' AND EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe') FROM agent.hitl_cards c ORDER BY c.created_at DESC LIMIT 1","notes":"Wie ri02b, aber die Karte ist ein Foto (card_picture) und der Tipp laeuft ueber die Route hitl durch die ganze geparkte Kette.","pre_sql":"DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';","post_sql":"DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';"},
+  {"id":"ri173","name":"Bild-Karte, Anpassen -> nichts gespeichert, Lauf endet mit Antwort","kind":"hitl","chat_id":880055071,"from_uid":880055071,"text":"Erinnere mich jeden Monat an die Giesskannen-Probe","card_picture":true,"gate_decision":"adjust","check_sql":"SELECT c.choice = 'e' AND NOT EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe') FROM agent.hitl_cards c ORDER BY c.created_at DESC LIMIT 1","notes":"Anpassen ist kein Ja: das Werkzeug schreibt nicht, die Kette wacht auf und der Orchestrator antwortet.","pre_sql":"DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';","post_sql":"DELETE FROM agent.monitor_triggers WHERE label = 'RI Giesskannen-Probe';"}
 ]

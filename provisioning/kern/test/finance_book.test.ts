@@ -1,5 +1,5 @@
 // Finanz-Werkzeuge, die Geschehenes buchen, und die Altersvorsorge: von der Eingabe bis zur gespeicherten Zeile. Karten und Ablehnungen sind mit dem
-// gebauten n8n-Ablauf verglichen, Beschreibung und Felder in finance_lib.test.ts.
+// letzten n8n-Ablauf (fixtures/shipped/finance_book.json) verglichen, Beschreibung und Felder in finance_lib.test.ts.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { JsonObject } from '../src/types.ts';
@@ -11,7 +11,7 @@ let b: ToolBench;
 let task: number;
 // „Topf“ und „Kasse“ halten genau, was für ein Sparziel zurückgelegt ist: Jede Ausgabe unterschreitet es.
 before(async () => {
-  b = await toolBench('finance', 'finance');
+  b = await toolBench('finance', 'finance', { shipped: 'finance_book' });
   await b.admin.many("INSERT INTO finance.currencies (code) VALUES ('USD') ON CONFLICT DO NOTHING");
   await b.admin.many(`INSERT INTO finance.accounts (name, account_type, currency) VALUES
     ('Giro', 'cash', 'EUR'), ('Dollarkonto', 'cash', 'USD'), ('Doppelt', 'cash', 'EUR'), ('Doppelt', 'p2p', 'EUR'), ('Topf', 'cash', 'EUR'), ('Kasse', 'cash', 'EUR'), ('Zinskonto', 'cash', 'USD'), ('Älteres Zinskonto', 'cash', 'USD')`);
@@ -20,11 +20,12 @@ before(async () => {
   await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('Reise', 5000, current_date + 365, 'active')");
   await b.admin.many(`INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id)
     SELECT a.id, 500, current_date - 5, 'other', g.id FROM finance.accounts a, finance.savings_goals g WHERE a.name IN ('Topf', 'Kasse')`);
-  // Das ältere trägt den Zins, den eine Suche ohne Konto zuerst fände.
-  const interest = "finance.accounts a JOIN (VALUES ('Zinskonto', 12000, 80), ('Älteres Zinskonto', 3000, 120)) z(name, amount, days) USING (name)";
+  // Das ältere trägt den Zins, den eine Suche ohne Konto zuerst fände. Gutschrift alle zwei Wochen und taggenau: Bei Monaten hingen Tag und
+  // Betrag am Kalender, und der Sollwert gälte nur am Tag der Aufzeichnung.
+  const interest = "finance.accounts a JOIN (VALUES ('Zinskonto', 12000, 50), ('Älteres Zinskonto', 3000, 55)) z(name, amount, days) USING (name)";
   await b.admin.many(`INSERT INTO finance.transactions (account_id, amount, transaction_date, category) SELECT a.id, z.amount, current_date - z.days, 'other' FROM ${interest}`);
   await b.admin.many(`INSERT INTO finance.account_interest_rates (account_id, annual_rate, schedule_interval, schedule_unit, schedule_day_of_month, day_count_convention, valid_from)
-    SELECT a.id, 2.4, 1, 'month', 1, '30E/360', current_date - z.days FROM ${interest}`);
+    SELECT a.id, 2.4, 2, 'week', NULL, 'ACT/365', current_date - z.days FROM ${interest}`);
   await b.admin.many("INSERT INTO finance.pension (name, pension_type, status) VALUES ('Alte Vorsorge', 'private', 'active')");
   task = (await b.admin.one<{ id: number }>(`INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
     VALUES ('finance', 'finance', 'kern_erika', 's', 'other', 'Vorsorge anlegen', 'working', now() - interval '2 minutes', $1::jsonb) RETURNING id`,
@@ -52,29 +53,29 @@ const CASES: Case[] = [
   { title: 'Einnahme, nur Pflichtfelder', tool: 'book_transaction', input: { account_name: 'Giro', direction: 'inflow', amount: 2500 },
     result: { tx_id: 'id', amount: 2500, account_balance: 2500, reserve_breach: '' }, saved: (today) => [row('Giro', 2500, today, 'other', 'Einnahme')] },
   { title: 'Gebühr in Dollar mit allen Angaben', tool: 'book_transaction', who: PARTNER,
-    input: { account_name: 'dollarkonto', direction: 'outflow', amount: 12.5, transaction_date: '2026-12-01', description: 'Kontoführung', category: 'fee', paid_in_cash: 'false' },
-    result: { tx_id: 'id', amount: -12.5, account_balance: -12.5, reserve_breach: '' }, saved: () => [row('Dollarkonto', -12.5, '2026-12-01', 'fee', 'Kontoführung')] },
+    input: { account_name: 'dollarkonto', direction: 'outflow', amount: 12.5, transaction_date: '2026-06-01', description: 'Kontoführung', category: 'fee', paid_in_cash: 'false' },
+    result: { tx_id: 'id', amount: -12.5, account_balance: -12.5, reserve_breach: '' }, saved: () => [row('Dollarkonto', -12.5, '2026-06-01', 'fee', 'Kontoführung')] },
   { title: 'Ausgabe unter die Rücklage', tool: 'book_transaction', input: { account_name: 'Topf', direction: 'outflow', amount: 100 },
     result: { tx_id: 'id', amount: -100, account_balance: 400, reserve_breach: 'note' }, saved: (today) => [row('Topf', -100, today, 'other', 'Ausgabe')] },
   // Den Zielbetrag darf das Modell auch bei gleicher Währung nennen; auf der Karte steht er dann nicht.
   { title: 'Umbuchung in einer Währung, unter die Rücklage', tool: 'book_transfer', input: { from_account_name: 'Kasse', to_account_name: 'Giro', amount: 100, to_amount: '100', purpose: 'Miete' },
     result: { debit_tx_id: 'id', credit_tx_id: 'id', from_balance: 400, to_balance: 2600, fx_rate: null, reserve_breach: 'note' },
     saved: (today) => [row('Kasse', -100, today, 'transfer', 'Transfer -> Giro (Miete)'), row('Giro', 100, today, 'transfer', 'Transfer <- Kasse (Miete)')] },
-  { title: 'Umbuchung von Euro nach Dollar', tool: 'book_transfer', who: PARTNER, input: { from_account_name: 'Giro', to_account_name: 'Dollarkonto', amount: 1000, to_amount: '1.100,50', transaction_date: '2026-12-02' },
+  { title: 'Umbuchung von Euro nach Dollar', tool: 'book_transfer', who: PARTNER, input: { from_account_name: 'Giro', to_account_name: 'Dollarkonto', amount: 1000, to_amount: '1.100,50', transaction_date: '2026-06-02' },
     result: { debit_tx_id: 'id', credit_tx_id: 'id', from_balance: 1600, to_balance: 1088, fx_rate: 1.1005, reserve_breach: '' },
-    saved: () => [row('Giro', -1000, '2026-12-02', 'transfer', 'Transfer -> Dollarkonto'), row('Dollarkonto', 1100.5, '2026-12-02', 'transfer', 'Transfer <- Giro')] },
-  { title: 'Dividende nach ISIN, in der Währung des Verrechnungskontos', tool: 'book_dividend', input: { isin: 'IE00BK5BQT80', depot_name: 'Depot', amount: 12, transaction_date: '2026-12-03' },
-    result: { transaction_id: 'id', holding_id: 'id', account_balance: 1100 }, saved: () => [row('Dollarkonto', 12, '2026-12-03', 'dividend', 'Dividende ISIN IE00BK5BQT80', 'WELT')] },
+    saved: () => [row('Giro', -1000, '2026-06-02', 'transfer', 'Transfer -> Dollarkonto'), row('Dollarkonto', 1100.5, '2026-06-02', 'transfer', 'Transfer <- Giro')] },
+  { title: 'Dividende nach ISIN, in der Währung des Verrechnungskontos', tool: 'book_dividend', input: { isin: 'IE00BK5BQT80', depot_name: 'Depot', amount: 12, transaction_date: '2026-06-03' },
+    result: { transaction_id: 'id', holding_id: 'id', account_balance: 1100 }, saved: () => [row('Dollarkonto', 12, '2026-06-03', 'dividend', 'Dividende ISIN IE00BK5BQT80', 'WELT')] },
   { title: 'Dividende nach Symbol, im Krypto-Depot', tool: 'book_dividend', input: { symbol: 'muster', depot_name: 'Krypto', amount: 3.25 },
     result: { transaction_id: 'id', holding_id: 'id', account_balance: 1103.25 }, saved: (today) => [row('Dollarkonto', 3.25, today, 'dividend', 'Dividende muster', 'MUSTER')] },
   { title: 'Vorsorge ohne Beitrag, nur Pflichtfelder', tool: 'create_pension', input: { name: 'Muster-Rente', pension_type: 'statutory' },
     result: { handoff_diff: '', pension_id: 'id', recurring_payment_id: null }, saved: () => [{ ...NOTHING, name: 'Muster-Rente', type: 'statutory' }] },
   { title: 'Vorsorge mit Beitrag je Quartal und allen Angaben', tool: 'create_pension', who: PARTNER,
-    input: { name: 'Muster-Privat', pension_type: 'private', provider: 'Eichenversicherung', contract_number: 'V-1', owner_person: 'ich', current_value: '12.500,50', value_updated_at: '2026-11-30', guaranteed_monthly_pension: '310',
-      retirement_start_date: '2052-07-01', contribution_amount: '150,25', schedule_unit: 'month', schedule_interval: '3', debit_account_name: 'Giro', schedule_day_of_month: '-1', first_payment_date: '2027-03-31', notes: 'Tarif Muster' },
+    input: { name: 'Muster-Privat', pension_type: 'private', provider: 'Eichenversicherung', contract_number: 'V-1', owner_person: 'ich', current_value: '12.500,50', value_updated_at: '2026-05-31', guaranteed_monthly_pension: '310',
+      retirement_start_date: '2052-07-01', contribution_amount: '150,25', schedule_unit: 'month', schedule_interval: '3', debit_account_name: 'Giro', schedule_day_of_month: '-1', first_payment_date: '2035-03-31', notes: 'Tarif Muster' },
     result: { handoff_diff: '', pension_id: 'id', recurring_payment_id: 'id' },
-    saved: () => [{ name: 'Muster-Privat', type: 'private', owner: 'kern_lena', value: 12500.5, value_day: '2026-11-30', provider: 'Eichenversicherung', contract_number: 'V-1', notes: 'Tarif Muster', guaranteed: 310, starts: '2052-07-01',
-      contribution: -150.25, every: 3, unit: 'month', day: -1, first: '2027-03-31', debit: 'Giro' }] },
+    saved: () => [{ name: 'Muster-Privat', type: 'private', owner: 'kern_lena', value: 12500.5, value_day: '2026-05-31', provider: 'Eichenversicherung', contract_number: 'V-1', notes: 'Tarif Muster', guaranteed: 310, starts: '2052-07-01',
+      contribution: -150.25, every: 3, unit: 'month', day: -1, first: '2035-03-31', debit: 'Giro' }] },
 ];
 const shape = (r: JsonObject): JsonObject => Object.fromEntries(Object.entries(r).map(([k, v]) =>
   [k, k.endsWith('_id') && typeof v === 'number' ? 'id' : k === 'reserve_breach' && /^Warning: "/.test(String(v)) ? 'note' : v]));
@@ -105,7 +106,7 @@ test('book_transaction bar bezahlt: ohne Bargeld-Konto geht nur die Frage hinaus
   const old = await rowsOf('book_transaction');
   const ctx = await b.context(PARTNER);
   b.sent.length = 0;
-  assert.deepEqual(await b.result('book_transaction', input, ctx), { ok: true, booked: false, note: await b.shipped('book_transaction', input, PARTNER)('Return asked', 'note') });
+  assert.deepEqual(await b.result('book_transaction', input, ctx), { ok: true, booked: false, note: await b.recorded('book_transaction: Return asked', () => b.shipped('book_transaction', input, PARTNER)('Return asked', 'note')) });
   const { text: question } = await b.admin.fn<{ text: string }>('finance.fn_cash_route', { ...input, chat_id: String(PARTNER) });
   assert.match(question, /4,50.*Kaffee/s);
   assert.deepEqual(b.sent, [{ method: 'sendText', chat: String(PARTNER), args: [question,
@@ -170,7 +171,7 @@ const REFUSALS: [tool: string, node: string, input: JsonObject][] = [
   ['create_pension', 'Debit ambiguous', { name: 'Neu', debit_account_name: 'Depot', owner_person: 'Niemand' }],
   ['create_pension', 'Person unresolved', { name: 'Neu', pension_type: 'unbekannt', owner_person: 'Niemand' }],
 ];
-test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des gebauten Ablaufs; ein künftiger Tag scheitert im Probelauf', async () => {
+test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des letzten n8n-Ablaufs; ein künftiger Tag scheitert im Probelauf', async () => {
   for (const [tool, node, input] of REFUSALS) await b.sameRefusal(tool, tool === 'create_pension' ? { pension_type: 'private', ...input } : input, node);
   for (const [tool, input] of [['book_transaction', { account_name: 'Giro', direction: 'inflow' }], ['book_transfer', { from_account_name: 'Giro', to_account_name: 'Topf' }], ['book_dividend', { symbol: 'MUSTER', depot_name: 'Krypto' }]] as const) {
     const r = await b.result(tool, { ...input, amount: 1, transaction_date: 'tomorrow' });

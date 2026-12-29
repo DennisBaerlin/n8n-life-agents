@@ -1,8 +1,8 @@
-// Kurse: Yahoo-Suche, Kurs-Symbol prüfen und setzen, die Abrufe und der Vermögensstand. Maßstab sind die Knoten der gebauten n8n-Abläufe.
-// Yahoo, der Kurs-Dienst und die Zentralbank sind Attrappen.
+// Kurse: Yahoo-Suche, Kurs-Symbol prüfen und setzen, die Abrufe und der Vermögensstand. Maßstab sind die Knoten der letzten n8n-Abläufe
+// (fixtures/shipped/finance_prices.json). Yahoo, der Kurs-Dienst und die Zentralbank sind Attrappen.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { resolveYahooSymbol } from '../../../packages/finance/kern/lib/yahoo.ts';
+import { fetchHistoricPrice, loadListing, resolveYahooSymbol } from '../../../packages/finance/kern/lib/yahoo.ts';
 import type { YahooQuery } from '../../../packages/finance/kern/lib/yahoo.ts';
 import { KernError } from '../src/types.ts';
 import type { HttpClient, HttpRequest, Json, JsonObject } from '../src/types.ts';
@@ -54,7 +54,7 @@ let b: ToolBench;
 let m: Mocks;
 let c: CronBench;
 before(async () => {
-  b = await toolBench('finance', 'finance', { http });
+  b = await toolBench('finance', 'finance', { shipped: 'finance_prices', http });
   m = await mocks();
   c = cronBench(b, m, { http });
   await b.admin.many("SELECT finance.fn_ensure_currency('USD')");
@@ -123,18 +123,27 @@ const SEARCHES: { name: string; query: YahooQuery; quotes?: string[] | number; l
   ...([[last(100), 80, 125], [cost(100), 20, 500]] as const).flatMap(([ref, lo, hi]) => ([[lo, false], [lo + 0.01, true], [hi - 0.01, true], [hi, false]] as const).map(([price, plausible]) => (
     { name: `Band ${lo} bis ${hi}: ${price}`, query: eur({ ref }), quotes: ['A'], listings: { A: at(price) }, want: { plausible } }))),
 ];
-test('Yahoo-Suche: jede Regel, und Ergebnis und Abrufe wie im gebauten Ablauf', async () => {
+test('Yahoo-Suche: jede Regel, und Ergebnis und Abrufe wie im letzten n8n-Ablauf', async () => {
   const str = (v: Json | undefined): string => (v === null || v === undefined ? '' : String(v));
   const signal = new AbortController().signal;
-  for (const s of SEARCHES) {
-    [quotes, listings, calls] = [s.quotes ?? [], s.listings ?? {}, []];
+  const play = (s: (typeof SEARCHES)[number]) => { [quotes, listings, calls] = [s.quotes ?? [], s.listings ?? {}, []]; };
+  const built = await b.recorded('Yahoo-Suche', async () => {
+    const list: { name: string; found: JsonObject; asked: HttpRequest[] }[] = [];
+    for (const s of SEARCHES) {
+      play(s);
+      const { ref, fx, ...flat } = s.query;
+      const found = await shippedMatch({ ...flat, ref_price: str(ref?.price), ref_currency: str(ref?.price_currency), cost_price: str(ref?.avg), cost_currency: str(ref?.currency), fx_rates: JSON.stringify(fx ?? {}) });
+      list.push({ name: s.name, found, asked: calls });
+    }
+    return list;
+  });
+  assert.deepEqual(built.map((x) => x.name), SEARCHES.map((s) => s.name));
+  for (const [i, s] of SEARCHES.entries()) {
+    play(s);
     const own = await resolveYahooSymbol({ http, signal }, s.query);
     const asked = calls;
-    calls = [];
-    const { ref, fx, ...flat } = s.query;
-    const built = await shippedMatch({ ...flat, ref_price: str(ref?.price), ref_currency: str(ref?.price_currency), cost_price: str(ref?.avg), cost_currency: str(ref?.currency), fx_rates: JSON.stringify(fx ?? {}) });
-    assert.deepEqual(own, built, s.name);
-    assert.deepEqual(asked, calls, s.name);
+    assert.deepEqual(own, built[i]!.found, s.name);
+    assert.deepEqual(asked, built[i]!.asked, s.name);
     assert.deepEqual(Object.fromEntries(Object.keys(s.want).map((k) => [k, (own as JsonObject)[k]])), s.want, s.name);
     if (s.calls !== undefined) assert.equal(asked.length, s.calls, s.name);
     assert.ok(own.candidates.length <= 4);
@@ -164,7 +173,7 @@ async function shippedReads(name: string, input: JsonObject): Promise<Record<str
 const shippedFields = (name: string, node: string, rows: Record<string, JsonObject>, $json: JsonObject = {}): JsonObject =>
   Object.fromEntries(nodeOf(builtNodes('finance', `tool_${name}`), node).parameters.assignments!.assignments.map((a) => [a.name, a.name === 'ok' ? a.value === 'true' : evaluate(a.value, rows, { $json })])) as JsonObject;
 
-test('verify_price_symbol: Antwort wie im gebauten Ablauf; Vergleichswert ist die gehaltene Position', async () => {
+test('verify_price_symbol: Antwort wie im letzten n8n-Ablauf; Vergleichswert ist die gehaltene Position', async () => {
   quotes = ['KERNB', 'KERNB.DE'];
   // 220 USD passen nur umgerechnet zum Einstand von 40 EUR.
   listings = { KERNB: at(220, 'USD'), 'KERNB.DE': at(41, 'EUR', { exchangeName: 'GER' }) };
@@ -173,10 +182,13 @@ test('verify_price_symbol: Antwort wie im gebauten Ablauf; Vergleichswert ist di
     calls = [];
     const own = await b.result('verify_price_symbol', input);
     const asked = calls;
-    calls = [];
-    const rows = await shippedReads('verify_price_symbol', input);
-    assert.deepEqual(asked, calls, JSON.stringify(input));
-    assert.deepEqual(own, shippedFields('verify_price_symbol', 'Return', rows, rows['Resolve Yahoo symbol']), JSON.stringify(input));
+    const built = await b.recorded(`verify_price_symbol ${JSON.stringify(input)}`, async () => {
+      calls = [];
+      const rows = await shippedReads('verify_price_symbol', input);
+      return { answer: shippedFields('verify_price_symbol', 'Return', rows, rows['Resolve Yahoo symbol']), asked: calls };
+    });
+    assert.deepEqual(asked, built.asked, JSON.stringify(input));
+    assert.deepEqual(own, built.answer, JSON.stringify(input));
     answers.push(own);
   }
   assert.deepEqual(answers.map((a) => [a.verified, a.provider_symbol]), [[true, 'KERNB.DE'], [true, 'KERNB'], [false, ''], [false, ''], [false, ''], [false, '']]);
@@ -190,8 +202,9 @@ test('verify_price_symbol: ein Lesefehler ist kein Abbruch', async () => {
 
 const A = { depot_name: 'Kern Depot', position: 'KERNA' };
 const COIN = { depot_name: 'Kern Krypto', position: 'KERNC' };
+const held = async (input: JsonObject) => (await b.admin.one<{ id: number }>('SELECT id FROM finance.depot_holdings WHERE symbol = $1', [input.position]))!.id;
 
-test('set_holding: Karte, Abrufe und Schreib-Werte wie im gebauten Ablauf', async () => {
+test('set_holding: Karte, Abrufe und Schreib-Werte wie im letzten n8n-Ablauf', async () => {
   await b.admin.many("INSERT INTO finance.market_prices (symbol, price, currency, as_of) VALUES ('KERNA', 50, 'EUR', current_date - 1)");
   quotes = ['NEU', 'NEU.DE'];
   listings = { NEU: at(62, 'USD'), 'NEU.DE': at(52), 'ALT.L': at(5000, 'GBp'), FERN: at(7000, 'USD'), KLEIN: at(0.00412) };
@@ -215,19 +228,24 @@ test('set_holding: Karte, Abrufe und Schreib-Werte wie im gebauten Ablauf', asyn
     if (foreignOnly) listings = { NEU: at(260, 'USD') };
     // „nicht annehmbar“: Die Suche findet nichts, was zum Einstand passt.
     if (input.symbol === 'FREMD') listings = { NEU: at(7000, 'USD') };
+    // Leer bei einem aufgezeichneten Sollwert: Die Karte darin enthält das Gelesene schon.
+    let reads: Record<string, JsonObject> = {};
+    const built = await b.recorded(`set_holding, ${name}: Abrufe und Schreib-Werte`, async () => {
+      calls = [];
+      reads = await shippedReads('set_holding', input);
+      assert.equal((reads['Dry run']!.r as JsonObject).ok, true, name);
+      const { _effective, holding_id, ...values } = JSON.parse(String(evaluate(nodeOf(builtNodes('finance', 'tool_set_holding'), 'Set holding (atomic)').parameters.options!.queryReplacement!, reads))) as JsonObject;
+      // Die Kennung hängt am Verlauf der Datei; unten zählt die Position aus der Datenbank.
+      assert.equal(holding_id, await held(input), name);
+      return { asked: calls, values: Object.fromEntries(Object.entries({ ...values, ...(_effective as JsonObject | null) }).filter(([, v]) => v !== '')) };
+    });
     calls = [];
-    const rows = await shippedReads('set_holding', input);
-    const built = calls;
-    assert.equal((rows['Dry run']!.r as JsonObject).ok, true, name);
-    calls = [];
-    const { request } = await b.sameCard('set_holding', input, OWNER, rows);
+    const { request } = await b.sameCard('set_holding', input, OWNER, reads);
     if (feed === 'KLEIN') assert.deepEqual(renderCard(request.summary, 'finance').parts.join('\n').match(/0,0041\d/g), ['0,00412', '0,00413']);
-    // Ohne Angabe zum Kurs überspringt der gebaute Ablauf die Suche.
-    assert.deepEqual(calls, feed === undefined ? [] : built, name);
-    const { _effective, ...values } = JSON.parse(String(evaluate(nodeOf(builtNodes('finance', 'tool_set_holding'), 'Set holding (atomic)').parameters.options!.queryReplacement!, rows))) as JsonObject;
-    const want = Object.fromEntries(Object.entries({ ...values, ...(_effective as JsonObject | null) }).filter(([, v]) => v !== ''));
+    // Ohne Angabe zum Kurs überspringt der Ablauf die Suche.
+    assert.deepEqual(calls, feed === undefined ? [] : built.asked, name);
     const { refresh_prices: _own, ...params } = request.params;
-    assert.deepEqual(JSON.parse(JSON.stringify(params)), want, name);
+    assert.deepEqual(JSON.parse(JSON.stringify(params)), { ...built.values, holding_id: await held(input) }, name);
     assert.equal(params.provider_symbol, feed, name);
     listings = all;
   }
@@ -243,7 +261,7 @@ test('set_holding: Kryptowert ohne Treffer; die Karte nennt das Symbol, das gesp
 });
 test('set_holding: jede Ablehnung wörtlich, die unbekannte Position zuerst, und ohne Karte', async () => {
   for (const input of [{ ...A, depot_name: 'Kein Depot' }, { ...A, position: 'WEG', price_date: 'irgendwann' }]) {
-    const { code, candidates, error, ok } = shippedFields('set_holding', 'Holding not found', await shippedReads('set_holding', input));
+    const { code, candidates, error, ok } = await b.recorded(`set_holding ${JSON.stringify(input)}: Holding not found`, async () => shippedFields('set_holding', 'Holding not found', await shippedReads('set_holding', input)));
     assert.ok(error && code);
     assert.deepEqual(await b.result('set_holding', input), { ok, error, code, candidates });
   }
@@ -251,7 +269,7 @@ test('set_holding: jede Ablehnung wörtlich, die unbekannte Position zuerst, und
   const seen = new Set<string>();
   for (const change of [{ price_date: 'irgendwann', asset_class: 'S&P 500' }, { asset_class: 'S&P 500' }, { currency: 'EURO' }, { quote_currency: 'x' }, { price: 'viel' }, { fx_rate: '1,2' }, { isin: 'IE00TEST0002' }] as JsonObject[]) {
     const input = { ...A, ...change };
-    const rejected = (await shippedReads('set_holding', input))['Dry run']!.r as JsonObject;
+    const rejected = await b.recorded(`set_holding ${JSON.stringify(input)}: Dry run`, async () => (await shippedReads('set_holding', input))['Dry run']!.r as JsonObject);
     assert.ok(rejected.ok === false && rejected.reason, JSON.stringify(change));
     seen.add(String(rejected.reason));
     assert.deepEqual(await b.result('set_holding', input), { ok: false, card_sent: false, error: rejected.reason, code: rejected.code ?? '', candidates: rejected.candidates ?? [] });
@@ -299,19 +317,22 @@ async function quietRun(name: string): Promise<JsonObject> {
 }
 
 test('refresh_market_prices: ein Ausfall kostet nur sein Symbol, Pence in Pfund, Handelstag der Börse, einmal je Tag', async () => {
-  // In Weltzeit noch der 15., an der Börse schon der 16.
-  listings = { 'KERNA.DE': null, KERNB: at(4100, 'GBp', { regularMarketTime: Date.UTC(2026, 11, 15, 23, 30) / 1000, gmtoffset: 39_600 }), 'KERNC-EUR': at(21.5, 'EUR', { regularMarketTime: 0, gmtoffset: 3600 }) };
+  // In Weltzeit noch der 15., an der Börse schon der 16. Lange her, damit der Tag im Sollwert fest bleibt.
+  listings = { 'KERNA.DE': null, KERNB: at(4100, 'GBp', { regularMarketTime: Date.UTC(2025, 11, 15, 23, 30) / 1000, gmtoffset: 39_600 }), 'KERNC-EUR': at(21.5, 'EUR', { regularMarketTime: 0, gmtoffset: 3600 }) };
   assert.deepEqual(await quietRun('refresh_market_prices'), { due: true, symbols: 3, upserted: 2 });
   assert.ok(calls.every((x) => x.timeoutMs === 15_000));
   const stored = await b.admin.many<{ symbol: string; price: string; currency: string; source: string; traded_on: string | null }>('SELECT symbol, price::float8 AS price, currency, source, traded_on::text FROM finance.market_prices WHERE as_of = current_date ORDER BY symbol');
-  assert.deepEqual(stored, [{ symbol: 'KERNB', price: 41, currency: 'GBP', source: 'yahoo', traded_on: '2026-12-16' }, { symbol: 'KERNC', price: 21.5, currency: 'EUR', source: 'yahoo', traded_on: null }]);
-  const held = (await b.admin.one<JsonObject>(nodeOf(builtNodes('finance', 'cron_refresh_market_prices'), 'Get held symbols').parameters.query!))!;
+  assert.deepEqual(stored, [{ symbol: 'KERNB', price: 41, currency: 'GBP', source: 'yahoo', traded_on: '2025-12-16' }, { symbol: 'KERNC', price: 21.5, currency: 'EUR', source: 'yahoo', traded_on: null }]);
   const asked = paths().sort();
-  calls = [];
-  const built = await shippedCode('cron_refresh_market_prices', 'Fetch prices', { 'Get held symbols': held });
+  const built = await b.recorded('refresh_market_prices: Kurse und Abrufe', async () => {
+    const symbols = (await b.admin.one<JsonObject>(nodeOf(builtNodes('finance', 'cron_refresh_market_prices'), 'Get held symbols').parameters.query!))!;
+    calls = [];
+    const { prices, currencies, traded_on } = await shippedCode('cron_refresh_market_prices', 'Fetch prices', { 'Get held symbols': symbols });
+    return { prices, currencies, traded_on, asked: paths().sort() };
+  });
   const by = (field: 'price' | 'currency' | 'traded_on') => Object.fromEntries(stored.filter((r) => r[field] !== null).map((r) => [r.symbol, r[field]]));
   assert.deepEqual([built.prices, built.currencies, built.traded_on], [by('price'), by('currency'), by('traded_on')]);
-  assert.deepEqual(asked, paths().sort());
+  assert.deepEqual(asked, built.asked);
   assert.deepEqual([await quietRun('refresh_market_prices'), calls], [{ due: false }, []]);
 });
 test('refresh_market_prices: Verkauftes wird nicht abgerufen', async () => {
@@ -334,13 +355,18 @@ const staged = async () => (await b.admin.one<{ n: number }>('SELECT count(*)::i
 test('refresh_fx_rates: Tages-Kurse mit dem Stand der Quelle, dann die Metalle; heute kein zweiter Abruf, aufgeräumt wird immer', async () => {
   const date = await today();
   feeds = (url) => (url.host === 'open.er-api.com' ? DAILY() : series(url, date));
-  const metals = await b.admin.many<JsonObject>(nodeOf(builtNodes('finance', 'cron_refresh_fx_rates'), 'Metals due?').parameters.query!);
+  // Der erste Abruf eines Metalls reicht fünf Jahre zurück: Die Tage kommen darum aus der Datenbank, der Sollwert hält die Adressen mit Platzhaltern.
+  const metals = await b.admin.many<JsonObject>('SELECT metal, from_date::text, to_date::text FROM finance.fn_fx_metal_due()');
   await stale();
   assert.deepEqual(await quietRun('refresh_fx_rates'), { swept: 1, due: true, daily: 2, history: 0, metals: 2 });
-  const nodes = builtNodes('finance', 'cron_refresh_fx_rates');
-  const address = (node: string) => (nodeOf(nodes, node).parameters as unknown as { url: string }).url;
-  const metalUrl = (r: JsonObject) => address('Fetch metal prices').slice(1).replace(/\{\{ \$json\.(\w+) \}\}/g, (_, k: string) => String(r[k]));
-  assert.deepEqual(calls, [{ url: address('Fetch EUR rates'), timeoutMs: 15_000 }, ...metals.map((r) => ({ url: metalUrl(r), timeoutMs: 60_000 }))]);
+  const address = await b.recorded('refresh_fx_rates: Adressen', () => {
+    const nodes = builtNodes('finance', 'cron_refresh_fx_rates');
+    assert.match(nodeOf(nodes, 'Metals due?').parameters.query!, /FROM finance\.fn_fx_metal_due\(\)/);
+    const url = (node: string) => (nodeOf(nodes, node).parameters as unknown as { url: string }).url;
+    return { daily: url('Fetch EUR rates'), metal: url('Fetch metal prices') };
+  });
+  const metalUrl = (r: JsonObject) => address.metal.slice(1).replace(/\{\{ \$json\.(\w+) \}\}/g, (_, k: string) => String(r[k]));
+  assert.deepEqual(calls, [{ url: address.daily, timeoutMs: 15_000 }, ...metals.map((r) => ({ url: metalUrl(r), timeoutMs: 60_000 }))]);
   assert.deepEqual(await rates(), [{ code: 'CHF', source: 'open.er-api.com' }, { code: 'USD', source: 'open.er-api.com' }, { code: 'XAG', source: 'frankfurter' }, { code: 'XAU', source: 'frankfurter' }]);
   await stale();
   assert.deepEqual([await quietRun('refresh_fx_rates'), calls, await staged()], [{ swept: 1, due: false }, [], 0]);
@@ -375,4 +401,23 @@ test('networth_snapshot: hält den Stand von heute fest, den Betrag nennt das Pr
     (SELECT sum(value_eur) FROM finance.networth_items) AS want`))!;
   assert.ok(Number(own) > 0);
   assert.equal(Number(own), Number(want));
+});
+
+// Steht am Ende: Jeder Test davor zählt die Nummern der Positionen weiter, und ein Sollwert nennt sie.
+test('Tages-Kurs und Kurs an einem Tag: Untereinheiten umgerechnet, eine unbekannte Einheit gibt keinen Kurs; der Handelstag gilt an der Börse', async () => {
+  const reach = { http, signal: new AbortController().signal };
+  const [date, second] = ['2026-03-02', Date.parse('2026-03-02T10:00:00Z') / 1000];
+  for (const [unit, raw, currency, price] of [['GBp', 250, 'GBP', 2.5], ['ZAc', 15000, 'ZAR', 150], ['ILA', 3200, 'ILS', 32], ['USD', 12, 'USD', 12], ['', 100, 'EUR', null], ['XYc', 100, 'EUR', null]] as const) {
+    listings = { BSP: at(raw, unit) };
+    const daily = (await loadListing(reach, 'BSP', 1000))?.listing;
+    assert.deepEqual([daily?.price ?? null, daily?.currency ?? null], [price, price && currency], unit);
+    const chart = { chart: { result: [{ meta: { currency: unit }, timestamp: [second], indicators: { quote: [{ close: [raw] }] } }] } };
+    const past = { signal: reach.signal, http: { request: async ({ url }: HttpRequest) => ({ status: 200, json: () => (url.includes('/search?') ? { quotes: [{ symbol: 'BSP' }] } : chart) }) } as unknown as HttpClient };
+    assert.equal(await fetchHistoricPrice(past, { isin: ISIN, date, currency }), price, unit);
+  }
+  // Samstag in Weltzeit, an der Börse noch Freitag; und umgekehrt.
+  for (const [iso, gmtoffset, day] of [['2026-03-07T01:00:00Z', -18_000, '2026-03-06'], ['2026-03-06T23:30:00Z', 39_600, '2026-03-07']] as const) {
+    listings = { BSP: at(12, 'USD', { regularMarketTime: Date.parse(iso) / 1000, gmtoffset }) };
+    assert.equal((await loadListing(reach, 'BSP', 1000))?.traded_on, day);
+  }
 });

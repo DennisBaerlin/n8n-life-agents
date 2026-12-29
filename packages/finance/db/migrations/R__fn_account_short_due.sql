@@ -11,7 +11,7 @@
 --   Abgeschaltet (core.fn_reminder_allowed remind_account_short) oder Owner ohne Chat -> nichts. Chat beschaeftigt -> kein Merker, der
 --   naechste Lauf versucht es wieder; eine nie bestaetigte Meldung wird mit den heutigen Zahlen neu gebaut oder entfaellt. Budget Slot
 --   account_short deadline: weder Tagesgrenze noch Pause halten sie auf.
---   Eingabe p: footer_key (optional; Katalog-Key der Fusszeile der Text-Fassung, aus dem Cron-Workflow).
+--   Eingabe p: footer_key (optional; Katalog-Key der Fusszeile der Text-Fassung, vom Zeitplan).
 --   Rueckgabe {ok:true, items:[{chat_id, prompt_id}]}.
 --   Familie: finance.fn_account_short_card(p_hint, p_footer) = {card, options, payload}: Bild, Text-Fassung aus denselben Saetzen (Warnung,
 --   Alltagsausgaben), Knoepfe Lösungen zeigen, Alltagsausgaben aendern (nicht beim Sparkonto), Abschalten.

@@ -10,7 +10,7 @@
 --      name, holding_currency}
 --     {ok:false, code:'depot_not_found'|'depot_ambiguous', reason, candidates}       (Depots)
 --     {ok:false, code:'holding_not_found'|'holding_ambiguous', reason, candidates}   (Positionen des Depots)
---   Konsumenten: tool_book_stock_sell, tool_set_holding, tool_book_dividend, tool_delete_holding (Read-only-Node vor dem Probelauf), fn_replace_holding_lots (tool_replace_holding_lots).
+--   Konsumenten: tool_book_stock_sell, tool_set_holding, tool_book_dividend, tool_delete_holding (vor dem Probelauf), fn_replace_holding_lots (tool_replace_holding_lots).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_find_holding(p jsonb)
 RETURNS jsonb

@@ -7,13 +7,13 @@ Geteilte Gesetze für alle Pakete; Domänen-Deltas → `packages/<pkg>/CLAUDE.md
 
 ## Workflow-Bau
 
-Autoren-Regeln für jeden Workflow/Def; Engine-Mechanik → `scripts/build/CLAUDE.md`, Lifecycle → `scripts/build/lib/workflow_lifecycle.ps1`.
+Autoren-Regeln für jeden Workflow/Def in n8n (Paket core; Dateien im Dienst kern → `provisioning/kern/README.md`); Engine-Mechanik → `scripts/build/CLAUDE.md`, Lifecycle → `scripts/build/lib/workflow_lifecycle.ps1`.
 
 - **IDs:** der Autor vergibt die 16-Zeichen-nanoid im Dateinamen `packages/<pkg>/workflows/<id>-<name>.json`; `import:workflow` ist id-erhaltend. Keine hardcodierten Workflow-IDs: jede Cross-Referenz per `Get-RequiredWorkflowId` (name-aufgelöst). Flow: `build.ps1` → Substrat `bootstrap_test_stack.ps1` (spielt nur Geänderte ein; frisch: `-Reset`).
-- **Core-Dienste nie über den physischen Namen:** Paket-Defs nutzen `core:<alias>` (`Resolve-CoreServiceAlias`, SSOT `packages/core/manifest.json` `provides.services`); Fremd-Paket-Werkzeuge nie literal binden, immer über `agent.sub_dispatch_tool` + `Add-ServiceTools` (Vertrag `docs/package-contract.md` §5.1; `contract_lint` 6).
-- **Neuer Def** gehört ins Paket, dessen Manifest ihn in `provides.{agents,tools,crons,routes}` führt → `packages/<pkg>/build/workflows/{,tools}/`; Discovery per AST, keine Registry.
+- **Core-Dienste nie über den physischen Namen:** Defs und Dienst-Dateien nutzen `core:<alias>` (SSOT `packages/core/manifest.json` `provides.services`); Werkzeuge fremder Pakete gibt es nur im Dienst kern, gebunden als `<pkg>:<alias>` (Vertrag `docs/package-contract.md` §5.1; `contract_lint` 6).
+- **Neuer Def** gehört ins Paket, dessen Manifest ihn in `provides.{agents,tools,crons,routes}` führt → `packages/core/build/workflows/{,tools}/`; Discovery per AST, keine Registry.
 - **Neues Tool / neuer Route-Agent:** Platzhalter `packages/<pkg>/workflows/<id>-<name>.json` mit `{}` VORAB anlegen (eigene 16-Zeichen-nanoid; die Agent-Def wird bei jedem Build ausgewertet und verlangt die ID schon im ersten Lauf, auch mit `-Only`) → `tools/<neu>.ps1` mit genau einer `Build-<Neu>`; Trigger-Inputs in `Build-Trigger` und `$fromAI`-Mapping in der Agent-Def → `build.ps1` → `-Reset`.
-- **Agent-Eingang:** jeder Agent-Workflow (nicht Tool, nicht Orchestrator) trägt das Depth-Gate (`call_depth >= 2 → max_call_depth`; `call_depth` = Tiefe des Empfängers: Root 0, Sub-Agent `caller_depth + 1`, Tools keines). Paket-Agenten zusätzlich über `New-AdvisorGateChain`: Depth → Package-Active (`core.fn_package_active`, fail-open) → Core-first (`core.fn_onboarding_status('core')`, Antwort = `Build-Set`-Redirect, nicht `Build-ToolError`). Geteilt sind nur diese drei Gates; Onboarding-Pflicht-Gates sind paket-lokal NACH `Load Config`. Core-Agenten (monitor/guide) brauchen beides nicht. Paket-Crons gaten fail-closed (`fn_package_active AND cron_enable`).
+- **Agent-Eingang:** jeder Agent-Workflow (nicht Tool, nicht Orchestrator) trägt das Depth-Gate (`call_depth >= 2 → max_call_depth`; `call_depth` = Tiefe des Empfängers: Root 0, Sub-Agent `caller_depth + 1`, Tools keines). Paket-Agenten im Dienst kern über `gates`: Package-Active (`core.fn_package_status`, fail-open) → Core-first (`core.fn_onboarding_status('core')`). Geteilt sind nur diese Gates; Onboarding-Pflicht-Gates sind paket-lokal (`refuse`). Core-Agenten (monitor/guide) brauchen beides nicht. Paket-Crons gaten fail-closed (`fn_package_active AND cron_enable`).
 - **Write-Tool** nur via `New-FnWriteGate` (→ `docs/reference/packages.md` *Tool-Bau*).
 - **Falle `Build-Pg`:** Default ist die WRITE-Cred → bei RO-Reads `-Cred <pkg>_ro` + `-ContinueOnError` an `Build-Pg` übergeben (sonst still ignoriert). `New-AdvisorToolNode -StartNode` ist Pflicht (kein Default-Erben der chat_id-Quelle).
 - **Capabilities-Manifest:** jedes nutzer-facing Tool gibt `Build-Workflow` `@{ Category = '<id>' }` oder `@{ Internal = $true }`; Texte + Beispiele im Katalog (`<pkg>.help.<id>.*`, deutsche Beispiele = Routing-Case-`task`s, `-VerifyCatalog`). Danach `build.ps1 -CatalogOnly` + committen.
@@ -38,7 +38,7 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 - **Telegram nur über die Helper** (`New-TelegramSendNode`, Alert-Formatter in `core.sub_error_notify.ps1`): sie setzen Attribution, Retry und das Escaping der Legacy-Markdown-Entities (`sendAndWait` ist hart `Markdown`); `workflow_lint` prüft jeden Send; Fotos nur `New-TelegramSendPhotoNode`.
 - **LLM-Relay = `New-TelegramRelayChain`** (HTML = echtes Plain, Retry nur je Teil; Details im Helper-Kommentar); maxTries klemmt n8n auf 2..5 (ein Versuch: -MaxTries 1).
 - **KNOWN ISSUE Telegram-Send hängt 3–5 Min:** Node.js-keepAlive-Socket, Upstream-Problem — nicht im Workflow debuggen.
-- **Free-SQL `postgres_select`:** `onError='continueRegularOutput'` + Description „`SELECT *`, `information_schema`", keine Spaltenliste im Prompt außer `view_hints.ps1` (`contract_lint` 31). Nie auf deterministische `tool_*`-Nodes anwenden (dort ist ein DB-Fehler ein echter Defekt).
+- **Free-SQL `postgres_select`:** `onError='continueRegularOutput'` + Description „`SELECT *`, `information_schema`", keine Spaltenliste im Prompt außer `view_hints.ts` (`contract_lint` 31). Nie auf deterministische `tool_*`-Nodes anwenden (dort ist ein DB-Fehler ein echter Defekt).
 - **Bestätigen im Chat:** Karten über das Gate (`New-HitlCardWait`), Fragen des Bots als gespeicherte Frage (`prompt_kinds`, `core.fn_queue_package_prompt`), nie als wartender Lauf mit `sendAndWait`.
 - **HITL-Gate:** `approval_tier` kommt aus dem `approval_matrix`-Block des besitzenden Pakets (`Set-ApprovalTier` injiziert, `approval_lint` prüft, auch Stufe `self`); `owner_only` ist doppelt gesichert (Gate + DB-Backstop); beim Ändern beide Stickies (`Doc HITL Dual-Control`, `Doc Zwei-Send-Risiko`) mitführen; der `test_e2e`-Sentinel-Switch bleibt bewusst.
 - **Filter-/Selector-`conditions` und `connections` in Array-Form** schreiben (`conditions = @(…)`, `@(,@(…))`, Unary-Komma beim Serialisieren) — PS-`ConvertTo-Json` kollabiert sonst Einzel-Elemente, der Import failt.
@@ -49,8 +49,8 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 
 ## Scheduled Workflows (`cron`)
 
-- Dedizierter Workflow, Rolle `cron`, Scope nach Domäne (`agent.<pkg>.cron_*`); Defs `packages/*/build/workflows/cron.*.ps1`, Zuordnung = Manifest-`provides.crons`.
-- **Schedule immer aus `core.config`:** `Build-ScheduleTrigger … -ScheduleKey '<job>'` schreibt `__CFG_SCHEDULE_<JOB>__`, `deploy_workflows.sh` setzt den Wert ein (n8n liest den Plan statisch beim Aktivieren); Cron-Expression als `config.schedule.<job>` im Manifest. Schwellen zur Laufzeit per `core.fn_config_require` lesen (ohne Ersatzwert im Code), nie einbacken (`config_test` 4, `config_fallback_lint`); LLM-Schritte lesen ihr Modell über `New-ModelConfigNode`.
+- Dedizierter Workflow, Rolle `cron`, Scope nach Domäne (`agent.<pkg>.cron_*`); Defs `packages/core/build/workflows/cron.*.ps1`, im Dienst kern `packages/<pkg>/kern/crons/*.ts`, Zuordnung = Manifest-`provides.crons`.
+- **Schedule immer aus `core.config`:** `Build-ScheduleTrigger … -ScheduleKey '<job>'` schreibt `__CFG_SCHEDULE_<JOB>__`, `deploy_workflows.sh` setzt den Wert ein (n8n liest den Plan statisch beim Aktivieren, der Dienst kern zur Laufzeit); Cron-Expression als `config.schedule.<job>` im Manifest. Schwellen zur Laufzeit per `core.fn_config_require` lesen (ohne Ersatzwert im Code), nie einbacken (`config_test` 4, `config_fallback_lint`); LLM-Schritte lesen ihr Modell über `New-ModelConfigNode`.
 - **Ableiten statt materialisieren:** Pattern speichern, Vorkommen per testbarer `fn_*(p_date)` berechnen (DB-Test zuerst, Vorlage `test_fn_recurring_due_open.sql`); nur nicht-ableitbaren State (Skips) materialisieren.
 - **Loop = `splitInBatches` v3:** `main[0]=done`, `main[1]=loop`, alle Zweige zurück zur Loop-Node.
 - Deterministische Crons brauchen keine Agent-Test-Tier (Beispiel → `docs/reference/packages.md` *Scheduled Workflows*).
@@ -62,7 +62,7 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 
 ### Verb-Taxonomie
 
-- **`create_*`** neue Stammdaten-Entität (Pflicht-Dubletten-Node; darf verknüpfte Zeilen erzeugen). Ausnahme `create_case_task` (disposable Child, kein Dubletten-Node, kein HITL).
+- **`create_*`** neue Stammdaten-Entität (Pflicht-Dublettenprüfung; darf verknüpfte Zeilen erzeugen). Ausnahme `create_case_task` (disposable Child, keine Dublettenprüfung, kein HITL).
 - **`book_*`** verbucht Transaktionen auf bestehende Entitäten. **`set_*`** partielles UPDATE (`COALESCE(NULLIF(p->>'feld',''), spalte)`), legt nichts an; entitäts-besessene Recurring in-place ändern und beim Deaktivieren mit-pausieren; Validity-Split nur im standalone `set_recurring_payment`.
 - **`record_*`** idempotenter UPSERT auf externen Schlüssel · **`cancel_*`** Abbruch auf terminalen Nicht-Erfolgs-Status mit Historie · **`export_*`** Datei-Egress (erster gegateter READ-Egress). Verben mit Mindest-Stufe: `$ApprovalVerbFloor` (`scripts/build/lib/approval_matrix.ps1`). **`reset_*`** nie Agent-Tool (`contract_lint` 48; Owner-Ops), nicht `purge` (Deinstallation) und `clear_*` (Test-Sentinel).
 - Read/Helper: `resolve_*` (Name→ID, 0/>1 → `Build-ToolError`), `get_*`, `fetch_*`, `verify_*`/`validate_*`, `<entity>_context()`. Begründungen → `docs/reference/packages.md` *Entscheidungen*.
@@ -77,8 +77,8 @@ Nutzer-korrigierbare Fehler (Oversell, Über-/Unterzahlung, nicht-positive Betr�
 
 ### HITL-Bestätigungs-Format
 
-- **Die Karte ist eine Struktur, kein Text:** `New-HitlSummary` (Titel-Key + `New-HitlLine`/`New-HitlNote`, typisierte Rohwerte); das Gate rendert sie je Empfänger in dessen Sprache. Texte als Keys im Textkatalog des Pakets (`docs/package-contract.md` §3.11), Keys prüft der Build.
+- **Die Karte ist eine Struktur, kein Text:** im Dienst kern `card`, in n8n `New-HitlSummary` (Titel-Key + `New-HitlLine`/`New-HitlNote`, typisierte Rohwerte); das Gate rendert sie je Empfänger in dessen Sprache. Texte als Keys im Textkatalog des Pakets (`docs/package-contract.md` §3.11), Keys prüft der Build.
 - Titel `Verb + Objekt` ohne Zusatz; ein Feld pro Zeile `• <Label>: <Wert>`, Labels nutzerfreundlich (nie DB-Spaltennamen; Laien-Prüfstempel vor dem Push); ENUMs als `-Kind enum` (Wert-Key `<pkg>.enum.<typ>.<wert>`).
 - **Beträge und Daten nur als `-Kind money`/`-Kind date`** — nie hart „€"/„EUR"; Währung per `-Currency` aus der Zeile; festes `'EUR'` nur mit `-EurByModel` (sonst bricht `hitl.ps1` den Build).
 - **Je Art dieselben Zeilen**, leer = `—`; optionale Info ohne Wert `-OmitEmpty` (entfällt); `-If` für Unterart/Folgegruppen; Default `-IsDefault`. Plain text, kein Markdown (auch nicht im Katalog: `_ * [` Backtick). Knöpfe, Bild, Bildzeile und Teile langer Karten macht das Gate; Laien-Gerüst → `docs/reference/packages.md` *HITL-Karten*.
-- **Ganzer Text zum Prüfen:** `New-HitlBody` (nie gekürzt); formuliert das Modell ihn je Aufruf neu → `-RepeatKey` (`docs/reference/core.md` *Wiederhol-Sperre*).
+- **Ganzer Text zum Prüfen:** Zeilenart `body` (nie gekürzt); formuliert das Modell ihn je Aufruf neu → `repeat_key` (`docs/reference/core.md` *Wiederhol-Sperre*).

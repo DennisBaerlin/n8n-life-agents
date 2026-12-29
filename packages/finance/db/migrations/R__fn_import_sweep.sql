@@ -2,7 +2,7 @@
 -- fn_import_sweep (Hygiene — verfallene Staging-Zeilen loeschen)
 --   Eigene fn, damit ein Write-Tool fremden Zustand nicht als Seiteneffekt jedes Calls loescht. Gerufen von
 --   fn_import_stage beim Anlegen eines neuen Batches, von fn_import_stage_recurring vor jedem Ergaenzen und
---   taeglich von cron_refresh_fx_rates (immer an, finance_rw). Eingabe: p_days (Default 7).
+--   taeglich vom Zeitplan refresh_fx_rates (immer an, finance_rw). Eingabe: p_days (Default 7).
 --   (1) Import-Batches ohne Vorschlags-origin: nicht committete Zeilen nach p_days ab created_at.
 --   (2) Vorschlags-Stapel (origin recurring_suggestion): der ganze Stapel (offene, abgelehnte und uebernommene Zeilen)
 --   p_days nach seinem letzten Ergaenzen (max(merged_at)); Stempeln und Ablehnen verschieben die Frist nicht

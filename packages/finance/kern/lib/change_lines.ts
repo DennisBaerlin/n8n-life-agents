@@ -1,5 +1,4 @@
-// Zeilen einer Änderungs-Karte: alt → neu und die nächste Zahlung. Zwilling der Zeilen in set_*.ps1 und von Get-FinanceNextDueLine
-// (packages/finance/build/workflows/hitl_lines.ps1); gleich hält sie test/finance_lib.test.ts.
+// Zeilen einer Änderungs-Karte: alt → neu und die nächste Zahlung.
 import type { CardLine, CardValue } from '../../../../provisioning/kern/src/types.ts';
 import { eur, tpl } from './card_lines.ts';
 

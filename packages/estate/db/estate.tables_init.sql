@@ -465,7 +465,7 @@ CREATE TRIGGER trg_cases_touch BEFORE UPDATE ON estate.cases
 --     mit NULL waeren zwei gleiche Template-Tasks beide einfuegbar.
 --   * title/detail/phase/due_date/hardness/legal_source = Snapshot beim Instanziieren (der Katalog
 --     kann sich spaeter aendern, die laufende Checkliste bleibt stabil). Vorlagen-Texte in der Haushalts-Sprache
---     (Textkatalog); cron_remind_case_tasks rendert sie beim Versand aus dem Katalog in der Empfaenger-Sprache.
+--     (Textkatalog); der Zeitplan estate.remind_case_tasks rendert sie beim Versand aus dem Katalog in der Empfaenger-Sprache.
 --     due_date DB-berechnet (fn_compute_due_date), NULL = unverzueglich/kein Datum.
 --   * status open|done|not_applicable. not_applicable = Condition beim Instanziieren FALSE (sichtbar
 --     n.a., nicht still weg) oder manuell abgehakt als "trifft nicht zu". done_at materialisiert.

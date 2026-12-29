@@ -143,7 +143,7 @@ function Build-AgentGuide {
 
     # --- Guide-Write-Tools (Section 0 + Fortschritt) ---
     # Der KI-Name bleibt tool_set_household_facts (LLM-Vertrag), der Workflow ist der eine Fakten-Schreibweg
-    # agent.tool_set_context_facts (Muster career: 1 Workflow, mehrere Bindings). scope fest 'household'
+    # agent.tool_set_context_facts. scope fest 'household'
     # (nie $fromAI) -> die fn lehnt einen per_user-Kontext ab. Die household-Kontexte der Pakete nennt
     # der $fromAI-Text build-time aus den Manifest-context_scopes ($HouseholdFactsContexts, build.ps1).
     $ctxHint = 'family (default)'

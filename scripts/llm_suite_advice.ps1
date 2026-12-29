@@ -68,7 +68,8 @@ foreach ($cf in @($changed | Where-Object { $_ -match '^tests/agent/[^/]+/[^/]+_
     switch -Regex ($main) {
         '^orch_cases\.json$'                 { $recs += "orch_test.ps1: Routing-Cases geaendert ($cf) -> neuen/geaenderten Golden gegenpruefen." }
         'e2e_cases\.json$'                   { $recs += "e2e_test.ps1 -CasesFile $mainRel : E2E-Cases geaendert ($cf) -> Schreibpfad gegenpruefen." }
-        '^multiturn_cases\.json$'            { $recs += "multiturn_test.ps1: Multi-Turn-Cases geaendert ($cf)." }
+        '^security_cases\.json$'             { $kernRecs += "provisioning/kern/test.ps1 -Only cases: Faelle geaendert ($cf)." }
+        '^multiturn_cases\.json$'            { }   # Treiber ausser Betrieb, Nachfolger stehen in conversation_cases_import.json
         '^conversation_cases\.json$'         { $recs += "conversation_test.ps1 -Real: Durchspiel-Faelle geaendert ($cf); gratis vorher ohne -Real." }
         '^monitor_probe_cases\.json$'        { $recs += "monitor_probe.ps1: Faelle der Monitor-Probe geaendert ($cf)." }
         '^(infra|real_ingress|cron_text)_cases\.json$' { }   # freie Treiber (infra_test/real_ingress_test/cron_text_test) -> keine LLM-Empfehlung

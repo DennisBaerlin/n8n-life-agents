@@ -13,7 +13,7 @@
 --   (valid_to <= heute, nach close_savings_goal) -> Folge-rp ab heute (fn_reopen_recurring_payment), Ziel zeigt auf sie.
 --   Wieder geoeffnet: das Ziel bekommt je Konto hoechstens das noch freie Geld (fn_goal_reopen_cut); weniger als vorher ->
 --   Rueckgabe reopened_amount, previous_amount, required_monthly_rate und Kartenzeile, die Rate bleibt.
---   Eingabe jsonb: goal_id (im n8n aufgeloest), name, target_amount, target_date (auch relativ), status, replace_transfer (opt),
+--   Eingabe jsonb: goal_id (vom Werkzeug aufgeloest), name, target_amount, target_date (auch relativ), status, replace_transfer (opt),
 --   beneficiary_person_id (Slug; leer=unveraendert), reserve_account_id (opt, Reserve-Topf
 --   aendern -> rate.target_account_id; alte getaggte Buchungen bleiben dem Ziel zugeordnet),
 --   priority (opt, kleiner = wichtiger; leer=unveraendert), notes,

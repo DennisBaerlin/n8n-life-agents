@@ -1,5 +1,5 @@
 -- ============================================================
--- fn_defer_handoff_task (ATOMIC WRITE) -- Write-fn von agent.finance.tool_defer_handoff_task (hinter der Karte)
+-- fn_defer_handoff_task (ATOMIC WRITE) -- Write-fn von tool_defer_handoff_task (hinter der Karte)
 --   Stellt eine vereinbarte Plan-Aufgabe zurueck, die sich so noch nicht eintragen laesst (open|working -> deferred), statt den
 --   vereinbarten Wert in Notizen zu parken; der Korrektur-Schritt bietet sie wieder an, sobald es geht. Delegiert an das
 --   Core-Fenster core.fn_defer_handoff_task (agent.handoff_tasks ist finance_rw verschlossen; dort die Pruefung des Codes gegen

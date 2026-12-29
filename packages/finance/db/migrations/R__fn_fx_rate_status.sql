@@ -4,7 +4,7 @@
 --   (source = fn_manual_rate_source()) finance.manual_rate_stale_days.
 --   Rueckgabe: code, last_as_of (juengster EUR-Kurs, NULL ohne Kurs), status missing | stale (Alter > Grenze) | ok,
 --   source (Quelle des juengsten Kurses, NULL ohne Kurs).
---   Seiteneffekte: keine. Keine Fremdwaehrung -> keine Zeile; Aufrufer im Workflow aggregieren (0 Zeilen = kein Item).
+--   Seiteneffekte: keine. Keine Fremdwaehrung -> keine Zeile.
 -- Rueckgabe-Typ waechst (source): CREATE OR REPLACE kann ihn nicht aendern.
 DROP FUNCTION IF EXISTS finance.fn_fx_rate_status();
 CREATE OR REPLACE FUNCTION finance.fn_fx_rate_status()

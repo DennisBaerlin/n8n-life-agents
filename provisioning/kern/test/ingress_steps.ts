@@ -162,9 +162,12 @@ const NODES: Record<string, Probe> = {
   'agent.guide > Guide Agent (personal)': guide(false),
   'agent.guide > postgres_select': (o) => tool(o, 'postgres_select').map((s) => JSON.stringify(s.content)),
   'agent.monitor > Monitor Agent': (o) => thought(named(o, 'monitor')),
-  'agent.finance > Finance Agent': (o) => thought(named(o, 'finance')),
   'agent.sub_dispatch_agent > Household only': (o) => refused(o.runs, 'household_only'),
+  // Was der Router vom Fach-Agenten zurückbekam.
+  'agent.sub_dispatch_agent > Kern answer': (o) => router(o).filter((s) => s.content?.result !== undefined).map((s) => JSON.stringify(s.content!.result)),
   'agent.sub_dispatch_agent > Run agent': (o) => thought(o.runs.filter((r) => r.name !== 'orchestrator')),
+  // Erst der zweite Lauf zeigt, dass die Kette nach dem Knopf von selbst weiterlief; runtime steht fest wie oben beim Vermittler.
+  'core.sub_handoff_next > Start': (o) => (o.data.startsWith('handoff:') ? o.runs.filter((r) => !r.parent_run_id).slice(1).map((r) => JSON.stringify({ agent: r.name, runtime: 'kern', task: r.task })) : []),
   'agent.tool_send_handoff_overview > Send overview': (o) => tool(o, 'tool_send_handoff_overview').map((s) => JSON.stringify(s.content)),
   'agent.tool_send_handoff_overview > Mark overview': (o) => tool(o, 'tool_send_handoff_overview').filter((s) => (s.content?.result as { sent?: boolean } | null)?.sent === true).map((s) => JSON.stringify(s.content)),
   'agent.tool_show_list > Send list': (o) => (tool(o, 'tool_show_list').length ? sent(o.calls).map(words) : []),
@@ -184,7 +187,6 @@ const FAMILIES: [RegExp, (name: string) => Probe][] = [
   [/^core\.sub_send_onboarding_menu > Send area (\w+)$/, (pkg) => (o) => (o.data === `onboarding:_area:${pkg}` ? sent(o.calls).map(words) : [])],
   [/^agent\.(\w+) > Start agent\.\1$/, (agent) => (o) => named(o, agent).map((r) => JSON.stringify({ task: r.task }))],
   [/^agent\.(\w+) > Build Agent Input$/, (agent) => (o) => (thought(named(o, agent)).length ? special(o).map((m) => m.system) : [])],
-  [/^agent\.(\w+) > Core onboarding required$/, (agent) => (o) => refused(named(o, agent), 'core_onboarding_required')],
   [/^agent\.(\w+) > Household only$/, (agent) => (o) => refused(named(o, agent), 'household_only')],
 ];
 

@@ -19,7 +19,7 @@
 --   letzte Termin bleibt). Mit erledigten Terminen Split ab dem Tag nach dem letzten (split=true, previous_id).
 --   valid_to-Eingabe ist inklusiv (letzter gueltiger Tag, wie der Nutzer es sagt); gespeichert wird
 --   exklusiv (+1 Tag, Konvention [valid_from, valid_to)). Das LLM rechnet nicht.
---   Eingabe jsonb: recurring_payment_id (im n8n aufgeloest), amount (positiver Betrag -> Split),
+--   Eingabe jsonb: recurring_payment_id (vom Werkzeug aufgeloest), amount (positiver Betrag -> Split),
 --   valid_from (Stichtag des Splits; default heute), status, valid_to, schedule_day_of_month,
 --   name, notes, chat_id (opt, fuer den Cashflow-Hinweis), until_free_money (true: das Ende setzt die DB,
 --   fn_transfer_free_end; nur freistehende Uebertraege, nicht zusammen mit amount oder valid_to). Jede Ablehnung nach dem
@@ -382,7 +382,7 @@ BEGIN
             finance.fn_transfer_executed_by((v_core->>'recurring_payment_id')::int));
     END IF;
     -- Bank-Hinweis: Aussetzen/Beenden -> bank_stop, Betrag/Tag/Fortsetzen -> bank_change; until_free_money hat seinen
-    -- eigenen Schlusssatz im Workflow, Name/Notiz und unveraenderte Werte (gleicher Status/Tag) aendern bei der Bank nichts
+    -- eigenen Schlusssatz im Werkzeug, Name/Notiz und unveraenderte Werte (gleicher Status/Tag) aendern bei der Bank nichts
     v_core := v_core || jsonb_build_object('card_lines', finance.fn_recurring_resume_note(
         COALESCE(v_resume->'skipped', '[]'::jsonb), COALESCE(v_resume->'dropped', '[]'::jsonb), abs(v_row.amount),
         (SELECT a.currency FROM finance.accounts a WHERE a.id = v_row.account_id)) || CASE

@@ -2,14 +2,15 @@
 # derived_input_lint.ps1 -- Wächter für „Das LLM rechnet nicht“ (Root-CLAUDE.md, .claude/rules/sql.md
 # *Keine ableitbaren Spalten*): kein Schreib-Werkzeug nimmt eine abgeleitete Größe als Modell-Eingang ($fromAI).
 # Geprüft werden die GEBAUTEN Agent-Workflows packages/*/workflows/*.json (dort steht jedes gebundene Feld jedes Binders,
-# auch Core-Dienste über Add-ServiceTools): jeder toolWorkflow-Knoten, dessen KI-Name ein Schreib-Verb der einen Verb-Map
+# auch Core-Dienste): jeder toolWorkflow-Knoten, dessen KI-Name ein Schreib-Verb der einen Verb-Map
 # (scripts/build/lib/approval_matrix.ps1 $ApprovalVerbFloor) trägt, und dessen $fromAI-Felder:
 #   (N) Feldname einer abgeleiteten Größe (Höchststand/Referenz, Alarm-Wert, Saldo, Durchschnittskurs, Monatswert,
 #       Restschuld, Euro-Umrechnung, Alter) -> rot;
 #   (D) Beschreibung beauftragt das Modell zu rechnen (calculate/compute/sum of/convert to/monthly equivalent/
 #       negative if ...), ohne Verneinung oder Verweis auf die Datenbank im selben Satzteil -> rot.
 # Ausnahmen: scripts/build/derived_input_allowlist.json [{tool, field, rule, reason}] -- nur mit Begründung, warum der
-# Wert ein Roh-Wert ist (z. B. Zahl laut Vertrag); ein Eintrag ohne Treffer ist rot (Liste schrumpft nur).
+# Wert ein Roh-Wert ist (z. B. Zahl laut Vertrag); ein Eintrag ohne Treffer ist rot (Liste schrumpft nur). Bindet kein Agent in n8n das
+# Werkzeug mehr, prueft provisioning/kern/test/coverage.test.ts den Eintrag.
 # Aufruf: .\scripts\derived_input_lint.ps1 [-Root <Baum>]   (-Root für scripts/dev/derived_input_lint_test.ps1)
 # Exit-Code = Anzahl Fehler. Kein Docker, kein Netz.
 param([string]$Root)
@@ -56,12 +57,14 @@ function Test-Allowed([string]$tool, [string]$field, [string]$rule) {
 
 $fromAiRe = [regex]"\`$fromAI\('([A-Za-z0-9_]+)'\s*,\s*'([^']*)'"
 $checked = 0
+$bound = @{}   # KI-Namen der Werkzeuge, die ein Agent in n8n bindet
 foreach ($f in (Get-ChildItem (Join-Path $Root 'packages\*\workflows\*.json') -File | Sort-Object FullName)) {
     $wf = [System.IO.File]::ReadAllText($f.FullName, $u8) | ConvertFrom-Json
     if (-not $wf.nodes) { continue }
     foreach ($n in $wf.nodes) {
         if ($n.type -ne '@n8n/n8n-nodes-langchain.toolWorkflow') { continue }
         $tool = [string]$n.parameters.name
+        $bound[$tool] = $true
         if ($tool -notmatch '^tool_([a-z]+)_') { continue }
         if ($writeVerbs -notcontains $Matches[1]) { continue }
         $params = $n.parameters | ConvertTo-Json -Depth 20 -Compress
@@ -83,7 +86,7 @@ foreach ($f in (Get-ChildItem (Join-Path $Root 'packages\*\workflows\*.json') -F
     }
 }
 foreach ($a in $allow) {
-    if (-not $used.ContainsKey("$($a.tool)|$($a.field)|$($a.rule)")) {
+    if ($bound.ContainsKey([string]$a.tool) -and -not $used.ContainsKey("$($a.tool)|$($a.field)|$($a.rule)")) {
         Fail "Allowlist-Eintrag ohne Treffer (entfernen): $($a.tool).$($a.field) ($($a.rule))"
     }
 }

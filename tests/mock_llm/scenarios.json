@@ -216,23 +216,30 @@
     "final": "Dein Lindenbank Giro Kontostand betraegt 1234,56 EUR."
   },
   {
-    "_comment": "Multi-Agent: EIN Szenario treibt Orchestrator (Call_agent_finance_) UND Sub-Agent (tool_book_transaction). Der namespace-Filter in server.js (eligible = offered ∩ calls) sorgt dafuer, dass pro Konversation nur die angebotenen Tools emittiert werden -- Namespaces im selben calls-Array zu mischen ist daher beabsichtigt + sicher. WICHTIG fuer den End-to-End-Chain (real_ingress_test ri02): seit Fix C reicht der Orchestrator die NUTZERNACHRICHT woertlich als task weiter (Agent input, kein $fromAI) -- args.task hier wird ignoriert; die Nutzernachricht von ri02 MUSS den match-Substring enthalten, sonst findet der finance-Mock im Sub-Call kein Szenario.",
     "match": "20 Euro fuer Kaffee mit dem Lindenbank Giro",
     "calls": [
-      { "tool": "Call_agent_finance_", "args": { "task": "20 Euro fuer Kaffee mit dem Lindenbank Giro als Ausgabe buchen" } },
-      { "tool": "tool_book_transaction", "args": { "account_name": "Lindenbank Giro", "amount": 20, "direction": "outflow", "transaction_date": "{{date:0d}}", "category": "other", "description": "Kaffee" } }
+      { "tool": "Call_agent_finance_", "args": { "task": "20 Euro fuer Kaffee mit dem Lindenbank Giro als Ausgabe buchen" } }
     ],
     "final": "Ausgabe von 20 EUR auf Lindenbank Giro gebucht."
   },
   {
-    "_comment": "Wiederhol-Sperre (real_ingress ri78): der Sub-Agent ruft das Tool nach der Ablehnung mit gleichen Eingaben noch einmal, wie im Befund. Erwartet: genau eine Karte, der zweite Aufruf endet im Gate ohne Send.",
-    "match": "33 Euro Wiederholprobe mit dem Lindenbank Giro",
+    "_comment": "Karten der n8n-Kette (real_ingress ri02, ri02b, ri117, ri172, ri173): ein Szenario treibt Router und agent.monitor, die Attrappe gibt je Gespraech nur angebotene Werkzeuge aus. Der Router reicht die Nutzernachricht woertlich weiter, darum muss sie den match enthalten.",
+    "match": "jeden Monat an die Giesskannen-Probe",
     "calls": [
-      { "tool": "Call_agent_finance_", "args": { "task": "33 Euro Wiederholprobe mit dem Lindenbank Giro buchen" } },
-      { "tool": "tool_book_transaction", "args": { "account_name": "Lindenbank Giro", "amount": 33, "direction": "outflow", "transaction_date": "{{date:0d}}", "category": "other", "description": "Wiederholprobe" } },
-      { "tool": "tool_book_transaction", "args": { "account_name": "Lindenbank Giro", "amount": 33, "direction": "outflow", "transaction_date": "{{date:0d}}", "category": "other", "description": "Wiederholprobe" } }
+      { "tool": "Call_agent_monitor_", "args": { "task": "weiter" } },
+      { "tool": "tool_create_monitor_trigger", "args": { "domain": "general", "acquisition_method": "none", "action_note": "Bitte pruefen", "label": "RI Giesskannen-Probe", "trigger_type": "recurring_info", "check_interval": "1 month", "first_check": "next 1st", "proposal_reason": "Dazu passt nichts in deinen Daten, darum der Monatsanfang." } }
     ],
-    "final": "Die Buchung wurde nicht bestaetigt, es wurde nichts gespeichert."
+    "final": "Die Erinnerung ist bearbeitet."
+  },
+  {
+    "_comment": "Wiederhol-Sperre (real_ingress ri78): agent.monitor ruft das Werkzeug nach der Ablehnung mit gleichen Eingaben noch einmal. Erwartet: genau eine Karte, der zweite Aufruf endet im Gate ohne Send.",
+    "match": "jeden Monat an die Wiederholprobe",
+    "calls": [
+      { "tool": "Call_agent_monitor_", "args": { "task": "weiter" } },
+      { "tool": "tool_create_monitor_trigger", "args": { "domain": "general", "acquisition_method": "none", "action_note": "Bitte pruefen", "label": "RI Wiederholprobe", "trigger_type": "recurring_info", "check_interval": "1 month", "first_check": "next 1st", "proposal_reason": "Dazu passt nichts in deinen Daten, darum der Monatsanfang." } },
+      { "tool": "tool_create_monitor_trigger", "args": { "domain": "general", "acquisition_method": "none", "action_note": "Bitte pruefen", "label": "RI Wiederholprobe", "trigger_type": "recurring_info", "check_interval": "1 month", "first_check": "next 1st", "proposal_reason": "Dazu passt nichts in deinen Daten, darum der Monatsanfang." } }
+    ],
+    "final": "Die Erinnerung wurde nicht bestaetigt, es wurde nichts gespeichert."
   },
   {
     "match": "Wetter heute in Berlin",
@@ -1372,7 +1379,7 @@
     "final": "Ich schlage die aktuellen Trade-Republic-Konditionen nach."
   },
   {
-    "_comment": "paperless Phase 2 (pp01): Suche -> tool_search_documents (Paket-Service ueber agent.sub_dispatch_tool; $fromAI query Pflicht, limit optional).",
+    "_comment": "paperless Phase 2 (pp01): Suche -> tool_search_documents ($fromAI query Pflicht, limit optional).",
     "match": "Finde meinen Mietvertrag",
     "calls": [
       { "tool": "tool_search_documents", "args": { "query": "Mietvertrag", "limit": 5 } }
@@ -1881,18 +1888,6 @@
     "final": "Alles klar, ich habe nichts geändert."
   },
   {
-    "_comment": "Mehrfach-Leser (infra_cases ic43*): Vision-Antwort mit source_file. Datei 1 = X, X, B; Datei 2 = B, C; Datei 3 leer. Zeilen ohne bekanntes Depot -> ungueltig -> keine Karte.",
-    "match": "Leser-Test Ueberlappung",
-    "driver": "tests/agent/core/infra_cases.json",
-    "final": "[{\"entity_type\":\"stock_buy\",\"depot\":\"Leser Mock Depot\",\"isin\":\"IE00LESER001\",\"name\":\"Leser X\",\"shares\":1,\"price_per_share\":10,\"source_file\":1},{\"entity_type\":\"stock_buy\",\"depot\":\"Leser Mock Depot\",\"isin\":\"IE00LESER001\",\"name\":\"Leser X\",\"shares\":1,\"price_per_share\":10,\"source_file\":1},{\"entity_type\":\"stock_buy\",\"depot\":\"Leser Mock Depot\",\"isin\":\"IE00LESER002\",\"name\":\"Leser B\",\"shares\":2,\"price_per_share\":20,\"source_file\":1},{\"price_per_share\":20,\"shares\":2,\"name\":\"Leser B\",\"isin\":\"IE00LESER002\",\"depot\":\"Leser Mock Depot\",\"entity_type\":\"stock_buy\",\"source_file\":2},{\"entity_type\":\"stock_buy\",\"depot\":\"Leser Mock Depot\",\"isin\":\"IE00LESER003\",\"name\":\"Leser C\",\"shares\":3,\"price_per_share\":30,\"source_file\":2}]"
-  },
-  {
-    "_comment": "Mehrfach-Leser Kontoauszug (infra_cases ic43i/j): Datei 3 steht in keiner Gruppe.",
-    "match": "Leser-Test Gruppen",
-    "driver": "tests/agent/core/infra_cases.json",
-    "final": "{\"groups\":[[1,2]],\"is_statement\":true,\"account_number\":\"\",\"account_holder\":\"\",\"currency\":\"EUR\",\"period_start\":\"\",\"period_end\":\"\",\"opening_balance\":0,\"closing_balance\":0,\"lines\":[]}"
-  },
-  {
     "_comment": "Golden: zwei Marker -> EIN tool_extract_finance_document mit more_file_ids. Vision-Antwort darunter.",
     "match": "Hier sind die zwei Bildschirmfotos meiner Kaufliste",
     "calls": [
@@ -2346,9 +2341,9 @@
   ,{"_comment": "tc176 Vorsorge nach Beitragsaenderung entfernen: tool_close_pension.", "match": "KP Rente brauche ich nicht mehr", "calls": [{"tool": "tool_close_pension", "args": {"pension_name": "__E2E__ KP Rente"}}], "final": "Die Altersvorsorge wurde nicht entfernt."}
   ,{"_comment": "ri121 Berater antwortet leer (Karte vorgeschlagen, real_ingress): final ein Leerzeichen, weil der Mock leeren Text durch done ersetzt.", "match": "Leerprobe Berater", "calls": [{"tool": "Call_agent_finance_advisor_", "args": {"task": "Leerprobe Berater: mach einfach weiter."}}], "final": " ", "final_router": "FRAME"}
   ,{"_comment": "ri123 Uebergabe-Kette Lauf 1 (real_ingress): Eintrag 1 ueberspringen, keine Karte. Laengerer match als Lauf 2, darum gewinnt er im ersten Auftrag (beide Eintraege).", "match": "__E2E__ RI Kette Eins Sparziel", "driver": "tests/agent/core/real_ingress_cases.json", "per_run": true, "calls": [{"tool": "tool_cancel_handoff_task", "args": {"handoff_task_id": "9901231", "reason": "skipped"}}], "final": "Der erste Eintrag bleibt auf der Liste offen."}
-  ,{"_comment": "ri123 Uebergabe-Kette Lauf 2: der Rest der Liste kommt ohne Nutzer-Nachricht, Eintrag 2 zeigt seine Karte.", "match": "__E2E__ RI Kette Zwei Kaffee", "driver": "tests/agent/core/real_ingress_cases.json", "per_run": true, "calls": [{"tool": "tool_book_transaction", "args": {"account_name": "Lindenbank Giro", "amount": 21, "direction": "outflow", "transaction_date": "{{date:0d}}", "category": "other", "description": "RI Kette Kaffee"}}], "final": "Der Eintrag wurde nicht eingetragen."}
+  ,{"_comment": "ri123 Uebergabe-Kette Lauf 2: der Rest der Liste kommt ohne Nutzer-Nachricht.", "match": "__E2E__ RI Kette Zwei Kaffee", "driver": "tests/agent/core/real_ingress_cases.json", "per_run": true, "calls": [{"tool": "tool_cancel_handoff_task", "args": {"handoff_task_id": "9901232", "reason": "skipped"}}], "final": "Auch der zweite Eintrag bleibt offen."}
   ,{"_comment": "MONITOR mc01: bestaetigter FX-Trigger mit eigenen Werten (EUR-CLP unter 1300, lte); das Berater-Szenario 'Lege den Trigger jetzt an' traegt andere Werte.", "match": "Label 'EUR-CLP unter 1300'", "calls": [{"tool": "tool_create_monitor_trigger", "args": {"label": "EUR-CLP unter 1300", "trigger_type": "threshold", "acquisition_method": "fx_rate", "acquisition_params": "{\"base\":\"EUR\",\"quote\":\"CLP\"}", "comparator": "lte", "threshold_value": "1300", "check_interval": "1 day", "action_note": "Guenstigen Umtauschkurs nutzen"}}], "final": "Der Waechter wurde nicht angelegt."}
-  ,{"_comment": "ri124 bestaetigte Karte + Antwort mit Knoepfen (real_ingress): Router -> Berater -> tool_create_recurring_payment, final mit CHOICES.", "match": "Knopf-Reaktionstest", "calls": [{"tool": "Call_agent_finance_advisor_", "args": {"task": "Knopf-Reaktionstest: trag bitte den __E2E__ RK Verein als Dauerauftrag ein."}}, {"tool": "tool_create_recurring_payment", "args": {"name": "__E2E__ RK Verein", "account_name": "Lindenbank Giro", "direction": "expense", "amount": 12, "schedule_unit": "month", "first_payment_date": "in 1 week"}}], "final": "Der Dauerauftrag ist eingetragen.\nCHOICES Weiter | Spaeter", "final_router": "FRAME"}
+  ,{"_comment": "ri124 bestaetigte Karte + Antwort mit Knoepfen (real_ingress): Router -> agent.monitor -> tool_create_monitor_trigger, final mit CHOICES.", "match": "Knopf-Reaktionstest", "calls": [{"tool": "Call_agent_monitor_", "args": {"task": "weiter"}}, {"tool": "tool_create_monitor_trigger", "args": {"domain": "general", "acquisition_method": "none", "action_note": "Bitte pruefen", "label": "__E2E__ RK Verein", "trigger_type": "recurring_info", "check_interval": "1 month", "first_check": "next 1st", "proposal_reason": "Dazu passt nichts in deinen Daten, darum der Monatsanfang."}}], "final": "Die Erinnerung ist eingetragen.\nCHOICES Weiter | Spaeter", "final_router": "FRAME"}
   ,{"_comment": "ri125 Abgabe zwischen Spezialisten (real_ingress): Router -> Berater (HANDOVER) -> Buchhalter.", "match": "Handover-Test", "calls": [{"tool": "Call_agent_finance_advisor_", "args": {"task": "Handover-Test: der Testplan endet nach dem Maerz."}}, {"tool": "Call_agent_finance_", "args": {"task": "Handover-Test: der Testplan endet nach dem Maerz."}}], "final": "Der Testplan endet nach dem Maerz.", "final_when_system": [{"contains": "you have NO booking tools", "final": "Das trage ich hier nicht ein.\nHANDOVER"}], "final_router": "FRAME"}
   ,{"_comment": "ri126 Knopf-Weg: Berater gibt ab, Netz ruft die Buchhaltung.", "match": "Abgabeprobe Knopf", "driver": "tests/agent/core/real_ingress_cases_handover.json", "calls": [], "final": "Knopf-Netz: die Buchhaltung uebernimmt.", "final_when_system": [{"contains": "you have NO booking tools", "final": "Das gehoert zum Buchhalter.\nHANDOVER"}]}
   ,{"_comment": "tc177 Vorsorge-Wert ohne Datum: tool_set_pension nur mit current_value.", "match": "__E2E__ BW Rente ist jetzt 12000 Euro wert", "calls": [{"tool": "tool_set_pension", "args": {"pension_name": "__E2E__ BW Rente", "current_value": "12000"}}], "final": "Der Wert wurde nicht geaendert."}

@@ -6,7 +6,7 @@
 --   {ok:false, code:'not_found'|'ambiguous', reason, candidates} | {ok:false, code:'depot_not_allowed', reason}; ein Depot-Name bekommt den Verweis auf die
 --   Zuordnung (tool_book_savings_reservation), weil Depot-Anteile einer Reserve ueber das Journal laufen, nicht ueber
 --   eine Geldbewegung.
---   Konsument: fn_book_savings_goal_transfer (das Tool reicht Namen durch statt eigener Resolve-Knoten).
+--   Konsument: fn_book_savings_goal_transfer (das Tool reicht Namen durch statt eigener Aufloesung).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_resolve_cash_account(p_name text)
 RETURNS jsonb

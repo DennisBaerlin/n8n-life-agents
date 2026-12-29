@@ -15,14 +15,8 @@ function ConvertFrom-JsonList([string]$t) { $o = $t.Trim() | ConvertFrom-Json; @
 function Get-Plan([hashtable]$Splat) { ConvertFrom-JsonList (& $gates -ListPlan @Splat | Out-String) }
 
 $all = ConvertFrom-JsonList (& $gates -ListSuites | Out-String)
-$request = @([regex]::Matches([System.IO.File]::ReadAllText($gates), '(?m)^\s*(\w+)\s*= @\{[^}\r\n]*OnRequest = \$true') | ForEach-Object { $_.Groups[1].Value })
-$always = @($all | Where-Object { $_ -notin $request })
 $plan = @(Get-Plan @{})
-Assert-That ($request.Count -and -not @($request | Where-Object { $_ -notin $all }).Count -and ($plan -join ',') -eq ($always -join ',')) "ohne Filter: alle Suiten ausser den $($request.Count) auf Zuruf"
-$plan = @(Get-Plan @{ Suites = 'twin_finance' })
-Assert-That (($plan -join ',') -eq (@($always | Where-Object { $_ -like 'twin_finance_*' }) -join ',')) "-Suites twin_finance: ohne die Teile auf Zuruf ($($plan -join ','))"
-$sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites $request[-1] | Out-String))
-Assert-That (($sel -join ',') -eq $request[-1]) "-ListJobs -Suites $($request[-1]): eine Suite auf Zuruf laeuft, wenn sie genannt ist"
+Assert-That ($all.Count -gt 20 -and ($plan -join ',') -eq ($all -join ',')) "ohne Filter: alle $($all.Count) Suiten"
 $plan = @(Get-Plan @{ Suites = 'mr_guide,hitl_gate' })
 Assert-That ($plan.Count -eq 2 -and $plan[0] -eq 'mr_guide' -and $plan[1] -eq 'hitl_gate') '-Suites mr_guide,hitl_gate: genau diese zwei'
 $plan = @(Get-Plan @{ Suites = 'infra' })
@@ -34,7 +28,7 @@ Assert-That ($parts.Count -ge 2 -and ($plan -join ',') -eq ($parts -join ',')) "
 $jobs = @(ConvertFrom-JsonList (& $gates -ListJobs | Out-String))
 $inJobs = @($jobs | ForEach-Object { $_ -split ',' })
 Assert-That ($jobs.Count -gt 1 -and -not @($jobs | Where-Object { -not $_ }).Count) "-ListJobs: $($jobs.Count) Jobs, keiner leer"
-Assert-That ((@($inJobs | Sort-Object) -join ',') -eq (@($always | Sort-Object) -join ',')) '-ListJobs: jede Suite genau einmal, keine auf Zuruf'
+Assert-That ((@($inJobs | Sort-Object) -join ',') -eq (@($all | Sort-Object) -join ',')) '-ListJobs: jede Suite genau einmal'
 # Handstart mit Auswahl (free-gates.yml, Eingabe suites): nur Jobs mit gewaehlten Suiten, gekuerzt; Teil-Name waehlt alle Teile.
 $sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites 'mr_guide,backup' | Out-String))
 $selSuites = @($sel | ForEach-Object { $_ -split ',' })
@@ -213,14 +207,14 @@ Assert-That ((@(Get-KernIds $riCases @(Get-RoutesMoved 'estate')) -contains 'ri1
 $orchCases = @(Get-SuiteCases (Join-Path $repo 'tests/agent/core/orch_cases.json'))
 $orchKern = @(Get-KernIds $orchCases $routes)
 $miss = @($orchCases | Where-Object { $_.expected_route -in $moved.Name } | ForEach-Object { $_.id } | Where-Object { $_ -notin $orchKern })
-Assert-That (-not $miss.Count -and 'oc01' -notin $orchKern) "orch_cases: $($orchKern.Count) Faelle brauchen den Dienst (fehlt: $($miss -join ', '))"
+Assert-That (-not $miss.Count -and 'oc22' -notin $orchKern) "orch_cases: $($orchKern.Count) Faelle brauchen den Dienst (fehlt: $($miss -join ', '))"
 # Zieht statt der Jobsuche ein anderes Paket um, brauchen dessen Faelle den Dienst und ri16b nicht mehr.
 $swap = @(Get-KernIds $riCases @(Get-RoutesMoved 'finance'))
 Assert-That ('ri01' -in $swap -and 'ri155' -in $swap -and 'ri16b' -notin $swap) 'mit einem anderen umgezogenen Paket wechseln die Faelle'
 Assert-That (-not (Get-KernIds $riCases @($routes | Where-Object { $_.Runtime -ne 'kern' })).Count) 'ohne umgezogenes Paket braucht kein Fall den Dienst'
 # Der Dienst belegt den Port, den llm_gateway_test und bot_menu_test selbst brauchen: Wer ihn startet, haelt ihn im finally an.
 function Get-CallCount($Ast, [string]$Name) { @($Ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq $Name }, $true)).Count }
-foreach ($d in 'dev/real_ingress_test.ps1', 'dev/mock_route_test.ps1', 'orch_test.ps1', 'conversation_test.ps1') {
+foreach ($d in 'dev/real_ingress_test.ps1', 'dev/mock_route_test.ps1', 'dev/plan_rollout_test.ps1', 'orch_test.ps1', 'conversation_test.ps1') {
     $da = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'scripts' $d), [ref]$null, [ref]$null)
     $tries = @($da.FindAll({ param($x) $x -is [System.Management.Automation.Language.TryStatementAst] -and $x.Finally }, $true) |
         Where-Object { (Get-CallCount $_.Finally 'Stop-KernCases') -and (Get-CallCount $_.Body 'Start-TestKernForCases') })

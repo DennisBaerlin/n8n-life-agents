@@ -6,9 +6,9 @@
 #
 # Damit sind diese Vertraege ueber den echten Eingang bewiesen:
 #   (1) chat_id number->string: produktiv kommt eine Zahl; das String()-Wrapping im Orchestrator
-#       ist verankert; ri01 verifiziert, dass die
-#       Sub-Agent-Execution (agent.finance) chat_id als JSON-String erhaelt (PowerShell-Typ-Check).
-#   (2) HITL-Format-Vertrag: ri02 treibt ueber den echten Eingang ein finance-Write-Tool bis ins
+#       ist verankert; ri01 verifiziert, dass der
+#       Vermittler (agent.sub_dispatch_agent) chat_id als JSON-String erhaelt (PowerShell-Typ-Check).
+#   (2) HITL-Format-Vertrag: ri02 treibt ueber den echten Eingang ein Schreib-Werkzeug von agent.monitor bis ins
 #       echte Send-and-Wait-Gate, faengt die Nachricht im Mock-Telegram ab und loest sie ueber die
 #       signierte Resume-URL auf (= Format-/Signatur-Vertrag).
 #   (3) Sender-Gate: ri03 (ungepairter Sender) muss still in den Knock-Pfad laufen (Knoten 'Knock throttle', Owner-Notiz, kein Ack),
@@ -181,18 +181,12 @@ if ($stOldRoute -ne 404 -or $stOldSecret -ne 403) {
 }
 Write-Host "  Eingangs-Geheimnis je Instanz: Repo-Route 404, Repo-Secret 403 [PASS]" -ForegroundColor Green
 
-# Finance-Sub-Workflow + dessen Trigger-Node-Name (fuer den chat_id-Typ-Check in ri01).
-$finWf = $wfList.data | Where-Object { $_.name -eq 'agent.finance' } | Select-Object -First 1
-if (-not $finWf) { throw "Workflow 'agent.finance' nicht gefunden." }
-$FinWfId = $finWf.id
-$finDetail = Invoke-N8nGet "workflows/$FinWfId"
-$finTrigger = $finDetail.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.executeWorkflowTrigger' } | Select-Object -First 1
-$FinTriggerName = if ($finTrigger) { $finTrigger.name } else { 'Start agent.finance' }
+# Karten-Faelle (kind hitl) laufen ueber agent.monitor: die Karten umgezogener Pakete zeigt der Dienst kern, nicht das Gate in n8n.
+$monitorWfId = ($wfList.data | Where-Object { $_.name -eq 'agent.monitor' } | Select-Object -First 1).id
+if (-not $dispatchWfId -or -not $monitorWfId) { throw "Workflow 'agent.sub_dispatch_agent' oder 'agent.monitor' nicht gefunden." }
 
 # --- Routing-Fixtures in die Container-DB seeden (idempotent) ---------------------------------------
-# Der HITL-Case (ri02) treibt ein finance-Write-Tool, das eine bestehende Entitaet (Lindenbank Giro) aufloesen
-# muss, um ins Gate zu gelangen — ohne Fixtures faellt der Tool-Call mit {ok:false} vor dem Gate. Dasselbe
-# Seed nutzt n8n_test (Tier 2). Haengt Lena an + legt Lindenbank Giro & Co. an; beruehrt die Owner-Person nicht.
+# Dasselbe Seed nutzt n8n_test (Tier 2). Haengt Lena an + legt Lindenbank Giro & Co. an; beruehrt die Owner-Person nicht.
 $seed = Invoke-TestN8nPsqlFile -Container $Container -HostFile "$RepoRoot\tests\fixtures\util_seed_test_fixtures.sql"
 if ($seed.Code -ne 0) { throw "Fixture-Seed (Container-DB) fehlgeschlagen: $($seed.Output -join "`n")" }
 
@@ -625,23 +619,23 @@ try { Start-TestKernForCases $Container $RepoRoot $cases $routeAgents; foreach (
         # ================= ROUTE: chat_id number->string + Routing-Entscheidung =================
         if ($tc.kind -eq 'route') {
             $orchBase = Get-MaxExecId $OrchWfId
-            $finBase  = Get-MaxExecId $FinWfId
+            $dispBase = Get-MaxExecId $dispatchWfId
             Send-TelegramUpdate $chatId $fromUid $tc.text | Out-Null
             $orch = Wait-NewExecTerminal $OrchWfId $orchBase $Timeout
             if (-not $orch) { Write-Host "    [FAIL] Keine Orchestrator-Execution gefunden (Timeout)." -ForegroundColor Red; $failed++; continue }
             $nodes = Get-RunNodes $orch
             $routed = @(Get-RoutedAgent -Tools $nodes -RouteAgents $routeAgents) -contains [string]$tc.expected_route
 
-            # Sub-Execution (agent.finance) finden + chat_id-INPUT-Typ pruefen (das ist der number->string-Beweis).
-            $fin = Wait-NewExecTerminal $FinWfId $finBase $Timeout
+            # Lauf des Vermittlers finden + chat_id-INPUT-Typ pruefen (das ist der number->string-Beweis).
+            $disp = Wait-NewExecTerminal $dispatchWfId $dispBase $Timeout
             $chatIdVal = $null
-            if ($fin) { try { $chatIdVal = $fin.data.resultData.runData.$FinTriggerName[0].data.main[0][0].json.chat_id } catch { } }
+            if ($disp) { try { $chatIdVal = $disp.data.resultData.runData.'Start'[0].data.main[0][0].json.chat_id } catch { } }
             $isString = ($null -ne $chatIdVal) -and ($chatIdVal -is [string])
             $valOk = $isString -and ([string]$chatIdVal -eq [string]$chatId)
             $typeName = if ($null -ne $chatIdVal) { $chatIdVal.GetType().Name } else { '<null>' }
 
             Write-Host "    Orchestrator: id=$($orch.id) status=$($orch.status) routed=$routed"
-            Write-Host "    Sub-Agent chat_id: '$chatIdVal' (Typ $typeName)  erwartet String == '$chatId'"
+            Write-Host "    Vermittler chat_id:'$chatIdVal' (Typ $typeName)  erwartet String == '$chatId'"
             if ($orch.status -eq 'success' -and $routed -and $valOk) {
                 $passed++; Write-Host "    [PASS]" -ForegroundColor Green
             } else {
@@ -653,12 +647,12 @@ try { Start-TestKernForCases $Container $RepoRoot $cases $routeAgents; foreach (
         # ================= HITL: echtes Gate ueber abgefangene, signierte Resume-URL =================
         if ($tc.kind -eq 'hitl') {
             $orchBase = Get-MaxExecId $OrchWfId
-            $dispBase = if ($dispatchWfId) { Get-MaxExecId $dispatchWfId } else { 0 }   # Vermittler-Lauf dieses Falls (ids sind global)
+            $monBase = Get-MaxExecId $monitorWfId   # Agenten-Lauf dieses Falls (ids sind global)
             # Wiederhol-Sperre: Gate- und Tool-Laeufe dieses Falls (eine andere Suite auf demselben Substrat liegt ueber orchBase).
             $gateWf = $null; $bookWf = $null; $gateFloor = 0; $bookFloor = 0
             if ($tc.expect_repeat_block) {
                 $gateWf = ($wfList.data | Where-Object { $_.name -eq 'agent.tool_human_approval' } | Select-Object -First 1).id
-                $bookWf = ($wfList.data | Where-Object { $_.name -eq 'agent.finance.tool_book_transaction' } | Select-Object -First 1).id
+                $bookWf = ($wfList.data | Where-Object { $_.name -eq 'agent.tool_create_monitor_trigger' } | Select-Object -First 1).id
                 $gateFloor = Get-MaxExecId $gateWf
                 $bookFloor = Get-MaxExecId $bookWf
             }
@@ -748,12 +742,12 @@ try { Start-TestKernForCases $Container $RepoRoot $cases $routeAgents; foreach (
             # Nach dem Resume muss der Hauptlauf (nicht irgendeine neue Execution, s. o.) sauber durchlaufen (success).
             $orch = Wait-ExecTerminal "$mainId" $Timeout
 
-            # Woertlicher task: der Vermittler agent.sub_dispatch_agent muss die Nutzernachricht unveraendert
-            # bekommen (kein LLM-formulierter task); danach keine Sperr-Zeile mehr fuer die Gate-Execution.
-            if ($tc.expect_task_verbatim -and $dispatchWfId) {
-                $dx = (Invoke-N8nGet "executions?workflowId=$dispatchWfId&limit=5").data | Where-Object { [int]$_.id -gt $dispBase } | Sort-Object { [int]$_.id } | Select-Object -First 1
-                $task = $null; if ($dx) { try { $task = [string](Get-ExecDetail $dx.id).data.resultData.runData.'Start'[0].data.main[0][0].json.task } catch { } }
-                if ($task -ne "$($tc.text)") { $extraOk = $false; $extraInfo += "task an den Vermittler='$task' statt woertlich '$($tc.text)'" }
+            # Woertlicher task: agent.monitor muss die Nutzernachricht unveraendert
+            # bekommen (kein LLM-formulierter task; am Vermittler prueft es ri111); danach keine Sperr-Zeile mehr fuer die Gate-Execution.
+            if ($tc.expect_task_verbatim) {
+                $dx = (Invoke-N8nGet "executions?workflowId=$monitorWfId&limit=5").data | Where-Object { [int]$_.id -gt $monBase } | Sort-Object { [int]$_.id } | Select-Object -First 1
+                $task = $null; if ($dx) { try { $task = [string](Get-ExecDetail $dx.id).data.resultData.runData.'Start agent.monitor'[0].data.main[0][0].json.task } catch { } }
+                if ($task -ne "$($tc.text)") { $extraOk = $false; $extraInfo += "task an agent.monitor='$task' statt woertlich '$($tc.text)'" }
             }
             $pr = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "SELECT count(*) FROM agent.hitl_pending WHERE execution_id = '$gateExecId';")
             if ((($pr.Output -join '').Trim()) -ne '0') {
@@ -1053,8 +1047,8 @@ try { Start-TestKernForCases $Container $RepoRoot $cases $routeAgents; foreach (
             if (-not $beforeOk) { Write-Host "    [FAIL] Vorzug (before) lief nicht erfolgreich durch" -ForegroundColor Red; $failed++; continue }
             if ($tc.before) { Clear-MockTelegramRequests -Container $Container }
 
-            # Optionale Sub-Execution-Assertion. Der Core-first-Gate-Redirect ('Core onboarding required')
-            # bzw. der durchgelassene 'Finance Agent' laufen in der finance/advisor-Sub, nicht im Orchestrator-
+            # Optionale Sub-Execution-Assertion. Die Antwort des Dienstes kern ('Kern answer') steht im
+            # Lauf des Vermittlers, nicht im Orchestrator-
             # runData (Get-RunNodes prueft Top-Level-Orchestrator-Knoten). expected_sub = Sub-Workflow-Name ->
             # dort wird expected_node geprueft (der route-Kind erreicht die Sub-Execution analog).
             $subWfId = $null; $subBase = 0

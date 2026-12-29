@@ -1,4 +1,6 @@
 ﻿#Requires -Version 7.6
+# Ausser Betrieb: agent.finance laeuft im Dienst kern, der Lauf bricht vor dem ersten Fall ab. Nachfolger von mt01, mt02, mt03, mt05 sind
+# s39 bis s42 in tests\agent\cross\conversation_cases_import.json, von mt04 ri91. Entfaellt mit den uebrigen n8n-Suiten.
 # Multi-Turn-Agent-Tests. Feuert tests\agent\cross\multiturn_cases.json:
 # je Case mehrere Turns sequenziell ueber dieselbe (numerische) chat_id (kein Memory-Clear zwischen den
 # Turns) -> prueft Kontext-Erhalt (Pronomen-Aufloesung) und den HITL-Korrektur-Loop (ablehnen ->

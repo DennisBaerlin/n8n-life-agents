@@ -16,7 +16,7 @@ export default defineWriteTool({
   async params({ account_name, closure_date, notes }, ctx) {
     const account = await oneAccount(ctx, account_name, { what: 'Account', ask: 'Ask the user which exact account.' });
     if ('ok' in account) return account;
-    // Dieselbe Prüfung macht die fn; hier steht sie, damit die Absage wie in n8n ohne Code und Kandidaten kommt.
+    // Dieselbe Prüfung macht die fn; hier steht sie, damit die Absage ohne Code und Kandidaten kommt.
     const now = (await ctx.db.as('finance_rw').one<{ blocked: string | null; account_type: string; balance: string | null }>(
       `SELECT finance.fn_get_account_close_blockers(a.id)->>'reason' AS blocked, a.account_type::text AS account_type, b.balance
          FROM finance.accounts a LEFT JOIN finance.account_balances b ON b.account_id = a.id WHERE a.id = $1`, [account.id]))!;

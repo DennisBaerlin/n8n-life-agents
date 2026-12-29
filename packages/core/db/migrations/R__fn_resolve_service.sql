@@ -1,9 +1,8 @@
 -- ============================================================
 -- fn_resolve_service (READ-ONLY) — die eine Pruefstelle (PDP) fuer Paket-Tool-Services
---   Der Core-Vermittler agent.sub_dispatch_tool (PEP) ruft Werkzeuge eines Nicht-Core-Pakets fuer fremde Agenten
---   (docs/package-contract.md §5 Cross-package tool services). Er fragt vor dem Aufruf diese fn, ob er darf und
---   wohin: p jsonb {service:'<pkg>:<alias>', chat_id} ->
---     {ok:true,  workflow_id, package}
+--   Wer ein Werkzeug eines Nicht-Core-Pakets fuer einen fremden Agenten oder einen Knopf aufruft (Dienst kern: services.ts,
+--   tapped.ts; docs/package-contract.md §5 Cross-package tool services), fragt vorher diese fn: p jsonb {service:'<pkg>:<alias>', chat_id} ->
+--     {ok:true,  workflow_id, package}      workflow_id = Marke 'kern', wenn das Paket im Dienst kern laeuft (_seed_services)
 --     {ok:false, error:'unknown_service', service}                           Zeile fehlt / leere workflow_id (Bau-Drift)
 --     {ok:false, error:'package_unavailable', reason, is_owner, package, package_label}  core.fn_package_status nicht ok
 --     {ok:false, error:'not_permitted', reason}                              reason = unresolved_sender | <permission>
@@ -17,8 +16,8 @@
 --     Primitiv agent.fn_check_write_permission (kein Rollen-Duplikat hier; der Name sagt "write", die Stufen-
 --     Auswertung ist aber lese-neutral — wie beim gegateten READ-Egress estate.fn_render_emergency_binder).
 --
---   Rollenmodell (wie core.fn_package_status / fn_dispatch_callback): SECURITY INVOKER; Aufrufer ist der
---   Vermittler ueber das Host-/RW-Credential (USAGE auf agent fuer den Re-Resolve). search_path gepinnt,
+--   Rollenmodell (wie core.fn_package_status / fn_dispatch_callback): SECURITY INVOKER; Aufruf ueber das
+--   Host-/RW-Credential (USAGE auf agent fuer den Re-Resolve). search_path gepinnt,
 --   alles schema-qualifiziert. Kein Grant an Lese-/Paket-Rollen.
 --   Tests: tests/db/core/test_fn_resolve_service.sql
 -- ============================================================

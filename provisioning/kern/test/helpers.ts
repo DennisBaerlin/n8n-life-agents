@@ -114,6 +114,15 @@ function connect(database: string, log: Log = quiet): Db {
   return db;
 }
 
+// Ein zurückgerollter Lauf auf der Vorlage verbraucht Nummern trotzdem. Leere Tabellen zählen im Klon wieder ab dem Anfang, sonst tragen
+// aufgezeichnete Sollwerte andere Kennungen als eine frische Datenbank.
+const RESTART_EMPTY = `DO $$ DECLARE s record; used boolean; BEGIN
+  FOR s IN SELECT d.objid::regclass AS seq, d.refobjid::regclass AS tab FROM pg_depend d JOIN pg_class c ON c.oid = d.objid AND c.relkind = 'S'
+            WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND d.refobjsubid > 0 AND d.deptype IN ('a', 'i') LOOP
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s)', s.tab) INTO used;
+    IF NOT used THEN EXECUTE format('ALTER SEQUENCE %s RESTART', s.seq); END IF;
+  END LOOP; END $$`;
+
 // Eigener Klon je Aufruf. admin ist ein zweiter Zugang: Er bleibt offen, wenn ein Test den Dienst anhält oder abreißen lässt.
 export async function freshDb(): Promise<{ db: Db; admin: Queryable; drop(): Promise<void> }> {
   const name = `kern_t_${RUN}_${randomBytes(4).toString('hex')}`;
@@ -129,6 +138,7 @@ export async function freshDb(): Promise<{ db: Db; admin: Queryable; drop(): Pro
   const dropDatabase = () => withClient('postgres', (c) => c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`));
   try {
     await withClient(name, async (c) => {
+      await c.query(RESTART_EMPTY);
       for (const file of kernSqlFiles()) await runFile(c, file);
       await seedConfig(c, readJson(join(REPO, 'packages', 'core', 'manifest.json')), 'runtime');
       await seedTexts(c, join(REPO, 'packages'));

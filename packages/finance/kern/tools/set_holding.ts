@@ -1,4 +1,4 @@
-// Stammdaten einer Depot-Position ändern, dazu Kurs und Wechselkurs von Hand. Zwilling von packages/finance/build/workflows/tools/set_holding.ps1.
+// Stammdaten einer Depot-Position ändern, dazu Kurs und Wechselkurs von Hand.
 import { DATE_HINT } from '../../../core/kern/lib/date_hint.ts';
 import { defineWriteTool, withCard, type Json, type JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, lines, text, tpl } from '../lib/card_lines.ts';
@@ -39,7 +39,7 @@ export default defineWriteTool({
       const symbol = i.symbol || h.symbol;
       const isin = i.isin || h.isin;
       const y = await resolveYahooSymbol(ctx, {
-        ...await priceRef(ctx.db.as('finance_rw'), { holding_id: h.holding_id }), isin, raw_symbol: symbol, provider_symbol: i.provider_symbol, price_currency: i.quote_currency || h.holding_currency });
+        ...await priceRef(ctx, { holding_id: h.holding_id }), isin, raw_symbol: symbol, provider_symbol: i.provider_symbol, price_currency: i.quote_currency || h.holding_currency });
       // Ein altes Kurs-Symbol darf ein neues Symbol oder eine neue ISIN nicht überleben, und leeren kann die fn das Feld nicht. Ohne sicheren
       // Treffer gilt deshalb die Regel von finance.fn_feed_symbol für das neue Symbol.
       feed = i.provider_symbol || (y.adoptable ? y.provider_symbol : isin ? symbol : `${symbol}-EUR`);

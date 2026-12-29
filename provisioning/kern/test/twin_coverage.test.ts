@@ -25,12 +25,12 @@ interface Manifest {
 interface FileCase { pkg: string; spec: JsonObject }
 // Ein Fall des Vergleichs-Laufs. outcome: was mit jeder Karte geschieht, null ohne Karte. red: mit eingebautem Fehler.
 type TwinCase = Omit<AgentCase, 'outcome'> & { agent?: string; outcome?: CaseOutcome | null; scenarios?: Scenario[]; red?: unknown };
-interface CronTest { cron: string; file: string; title: string }
+interface OwnTest { item: string; file: string; title: string }
 interface Sources {
   cases: Pick<LoadedCase, 'agent' | 'spec'>[]; scenarios: Scenario[];
   e2e: Pick<LoadedE2eCase, 'agent' | 'spec'>[]; e2eScenarios: Scenario[];
   crons: FileCase[]; ingress: FileCase[];
-  twins: { pkg: string; spec: TwinCase }[]; cronTests: CronTest[];
+  twins: { pkg: string; spec: TwinCase }[]; ownTests: OwnTest[];
 }
 
 // ---- Karten-Ausgänge ----------------------------------------------------------------------------------------------
@@ -115,9 +115,9 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
     if (!agent || spec.red || inKern(pkg)) continue;
     for (const call of (spec.scenarios ?? []).flatMap((s) => s.calls ?? [])) count(typeof agent === 'string' ? agent : agent.name, spec, call.tool, outcome);
   }
-  for (const { cron, file, title } of src.cronTests) {
-    assert.ok(readFileSync(join(import.meta.dirname, file), 'utf8').includes(`\ntest('${title}', `), `${cron}: ${file} hat keinen Test „${title}“`);
-    seen.add(cron);
+  for (const { item, file, title } of src.ownTests) {
+    assert.ok(readFileSync(join(import.meta.dirname, file), 'utf8').includes(`\ntest('${title}', `), `${item}: ${file} hat keinen Test „${title}“`);
+    seen.add(item);
   }
   // Fälle mit harness statt workflow prüfen einen Baustein, nicht den Zeitplan.
   for (const { pkg, spec } of src.crons) {
@@ -150,11 +150,19 @@ function report(m: Manifest, seen: ReadonlySet<string>): string[] {
   return [`${m.name}: ${open.map((o) => `${KINDS[o.kind]} ${o.all - o.missing.length} von ${o.all}`).join(', ')}`, ...lines];
 }
 
-// Zeitpläne, die kein Fall startet, sondern ein eigener Test prüft.
-const CRON_TESTS: CronTest[] = [
-  { cron: 'career.score_jobs', file: 'career_jobs.test.ts', title: 'Zwei Personen: ganze Anfrage, gespeicherte und vorgemerkte Stellen, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht' },
-  { cron: 'career.refresh_market_signals', file: 'career_jobs.test.ts', title: 'Markt-Zahlen: Such-Paare, Adressen und Zahlen; ein Ausfall kostet nur sein Paar' },
-  { cron: 'estate.remind_case_tasks', file: 'estate_send_cron.test.ts', title: 'Fristen im Ereignisfall: eine Nachricht wie in n8n, Dringendes zuerst, Knöpfe für die erste Aufgabe; danach still bis zum dritten Tag, auch die Pause hält sie nicht auf' },
+// Was kein Fall erreicht, sondern ein eigener Test prüft: Zeitpläne, dazu ein Werkzeug, das kein Agent bindet.
+const OWN_TESTS: OwnTest[] = [
+  { item: 'career.score_jobs', file: 'career_jobs.test.ts', title: 'Zwei Personen: ganze Anfrage, gespeicherte und vorgemerkte Stellen, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht' },
+  { item: 'career.refresh_market_signals', file: 'career_jobs.test.ts', title: 'Markt-Zahlen: Such-Paare, Adressen und Zahlen; ein Ausfall kostet nur sein Paar' },
+  { item: 'estate.remind_case_tasks', file: 'estate_send_cron.test.ts', title: 'Fristen im Ereignisfall: eine Nachricht wie in n8n, Dringendes zuerst, Knöpfe für die erste Aufgabe; danach still bis zum dritten Tag, auch die Pause hält sie nicht auf' },
+  { item: 'finance.refresh_fx_rates', file: 'finance_prices.test.ts', title: 'refresh_fx_rates: Tages-Kurse mit dem Stand der Quelle, dann die Metalle; heute kein zweiter Abruf, aufgeräumt wird immer' },
+  { item: 'finance.refresh_market_prices', file: 'finance_prices.test.ts', title: 'refresh_market_prices: ein Ausfall kostet nur sein Symbol, Pence in Pfund, Handelstag der Börse, einmal je Tag' },
+  { item: 'finance.refresh_catchup', file: 'finance_crons.test.ts', title: 'Nachholen: je Abruf nur bei dessen Schalter und nur, wenn heute etwas fehlt; ein Fehler im ersten hält den zweiten nicht auf' },
+  { item: 'finance.networth_snapshot', file: 'finance_prices.test.ts', title: 'networth_snapshot: hält den Stand von heute fest, den Betrag nennt das Protokoll nicht' },
+  { item: 'finance.remind_interest', file: 'finance_crons.test.ts', title: 'Zinsen: Wer selbst bucht, bekommt jede Periode einmal gebucht, ohne Nachricht; nach dem anderen Konto fragt die Morgen-Nachricht (ctf02)' },
+  { item: 'finance.remind_tax_objection', file: 'finance_crons.test.ts', title: 'Einspruchsfrist wie in n8n in der Sprache des Owners mit Abschalt-Knopf; danach still' },
+  { item: 'finance.remind_account_short', file: 'finance_crons.test.ts', title: 'Konto wird knapp: offene Frage als Bild an den Owner, jede Lage einmal' },
+  { item: 'finance:get_bank_export_facts', file: 'bank_table.test.ts', title: 'get_bank_export_facts: liest nur mit dem Lese-Zugang und nennt Bank und Konto, nie eine Zeile' },
 ];
 
 // ---- Repo ---------------------------------------------------------------------------------------------------------
@@ -166,7 +174,7 @@ test('Repo: Bericht je Paket, ohne Lücke bei jedem Paket mit runtime kern', asy
     .flatMap((f) => readList<JsonObject>(join(casesDir, f)).filter((spec) => spec.id).map((spec) => ({ pkg: dirname(f), spec })));
   const src: Sources = {
     cases: loadCases(), scenarios: loadScenarios(), e2e: loadE2eCases(), e2eScenarios: loadE2eScenarios(),
-    twins: files(/^twin_cases(_\w+)?\.json$/) as unknown as Sources['twins'], cronTests: CRON_TESTS,
+    twins: files(/^twin_cases(_\w+)?\.json$/) as unknown as Sources['twins'], ownTests: OWN_TESTS,
     crons: files(/^cron_text_cases(_\w+)?\.json$/), ingress: files(/^real_ingress_cases(_\w+)?\.json$/),
   };
   for (const [name, list] of Object.entries(src)) assert.ok(list.length > 0, `${name}: nichts gelesen`);
@@ -194,7 +202,7 @@ const written = (task: string, more: Partial<E2eCase> = {}) => ({ agent: 'a1', s
 const calling = (match: string, ...tools: string[]): Scenario => ({ match, calls: tools.map((name) => ({ tool: name })) });
 const twin = (more: Partial<TwinCase>): { pkg: string; spec: TwinCase } => ({ pkg: 'demo', spec: { id: 'tw', scenarios: [calling('los', 'tool_add')], ...more } });
 const N8N: Manifest = { ...DEMO, runtime: undefined };
-const see = (src: Partial<Sources>, demo = DEMO): Set<string> => covered([CORE, demo], REGISTRY, { cases: [], scenarios: [{ match: 'hallo' }], e2e: [], e2eScenarios: [], crons: [], ingress: [], twins: [], cronTests: [], ...src });
+const see = (src: Partial<Sources>, demo = DEMO): Set<string> => covered([CORE, demo], REGISTRY, { cases: [], scenarios: [{ match: 'hallo' }], e2e: [], e2eScenarios: [], crons: [], ingress: [], twins: [], ownTests: [], ...src });
 
 test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
   const change = (stage: string, outcome: string): string => `demo:change ${stage} ${outcome}`;
@@ -226,7 +234,7 @@ test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
       ['demo:look', 'demo:change', change('co', 'approved'), change('member', 'approved')], N8N],
     ['Vergleichs-Fall ohne Karte', { twins: [twin({ outcome: null })] }, ['demo:add'], N8N],
     ['Vergleichs-Fall mit eingebautem Fehler und in Quarantäne', { twins: [twin({ outcome: 'approved', red: {} }), twin({ outcome: 'approved', quarantined: true })] }, [], N8N],
-    ['Zeitplan mit eigenem Test', { cronTests: [{ cron: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke ist nur bei runtime kern rot' }] }, ['demo.daily']],
+    ['Zeitplan mit eigenem Test', { ownTests: [{ item: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke ist nur bei runtime kern rot' }] }, ['demo.daily']],
     ['Knöpfe', { ingress: [{ pkg: 'core', spec: { before: [{ callback_data: 'dm:1' }] } }, { pkg: 'core', spec: { gate_decision: 'approve' } }, { pkg: 'core', spec: { kind: 'llm_pause' } }] }, ['dm', 'hitl', 'llm']],
     ['Knopf eines Fremden', { ingress: [{ pkg: 'core', spec: { callback_data: 'dm:1', expect_node: 'Discard non-owner callback' } }] }, []],
   ];
@@ -236,7 +244,7 @@ test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
 });
 
 test('Gegenprobe: ein Zeitplan mit falschem Titel oder ein Vergleichs-Fall mit unbekanntem Ausgang ist rot', () => {
-  assert.throws(() => see({ cronTests: [{ cron: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke' }] }), /demo\.daily/);
+  assert.throws(() => see({ ownTests: [{ item: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke' }] }), /demo\.daily/);
   assert.throws(() => see({ twins: [twin({ outcome: 'abgelaufen' as CaseOutcome })] }), /tw: outcome/);
 });
 

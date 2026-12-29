@@ -285,10 +285,12 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const keys = [...registry.crons.keys()].filter((key) => isEnabled(config.crons, key));
     // Beim Stopp wird ein Tipp noch vermerkt, aber nicht mehr fortgesetzt: Den Lauf findet der nächste Start.
     const wake = async (ref: { token?: string; run_id?: string }): Promise<void> => { if (!stopping) await track(parking.wake(ref)); };
+    const tapped = makeTapped({ registry, services, db, tg, log, alert, http, painterUrl: config.cardUrl, context: cronContext });
+    const halt = new AbortController();
     if (parts) {
       ingress = makeIngress({
         db, tg, log, alert, services, texts: sending.texts, runner, registry, ownerChatId: config.ownerChatId, wake, http, painterUrl: config.cardUrl, files,
-        runTapped: makeTapped({ registry, services, db, tg, log, alert, http, painterUrl: config.cardUrl, context: cronContext }),
+        runTapped: tapped.runTapped,
         googleApiKey: config.googleApiKey, source: cut.all(makeUpdateSource(bot)),
         handoffPicture: (p) => sendHandoffPicture(p, { ...sending, tg: unasked, pictures: picturesOver({ db, tg: unasked }) }),
       }, parts);
@@ -296,7 +298,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const server = makeServer({
       registry, db, log, secret: config.secret, agents: config.agents, alert,
       open: (req) => runner.open(req), cronKeys: keys.map((key) => ({ key, enable_key: registry.crons.get(key)!.def.enableKey })), lastTickAt: scheduler.lastTickAt,
-      ingress: () => ingress?.status() ?? { on: false, last_ok_at: null, failures: 0, blocked: null, ...(missing.length ? { agents_missing: missing } : {}) }, wake, tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
+      ingress: () => ingress?.status() ?? { on: false, last_ok_at: null, failures: 0, blocked: null, ...(missing.length ? { agents_missing: missing } : {}) }, wake, service: (p) => track(tapped.runService(p, halt.signal)), tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
     });
 
     type Lost = { messages: { chat_id: string; text: string }[] };
@@ -337,7 +339,10 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       await crons;
       // Ein Tipp oder Durchgang kann danach noch einen Lauf beginnen. Nach der Frist wird auch der abgebrochen.
       while (background.size && Date.now() < until + ABORT_WAIT_MS) {
-        if (Date.now() >= until) await runner.stop(0);
+        if (Date.now() >= until) {
+          halt.abort(new KernError('run', 'stopped'));
+          await runner.stop(0);
+        }
         await Promise.race([Promise.allSettled([...background]), new Promise((r) => { setTimeout(r, 50); })]);
       }
       await server.close();
@@ -351,6 +356,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       stop: (o = {}) => (ending ??= shutDown(o.waitMs ?? STOP_WAIT_MS)),
       kill: () => (ending ??= (async () => {
         dead = stopping = true;
+        halt.abort(new KernError('run', 'stopped'));
         void scheduler.stop({ waitMs: 0 });
         void ingress?.stop(0);
         void runner.stop(0);

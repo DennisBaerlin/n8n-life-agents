@@ -305,7 +305,7 @@ export interface ReadToolDef<F extends Fields = Fields> extends ToolBase<F> {
 }
 export interface WriteCall { fn: FnName; role: 'host' | `${string}_rw` }
 
-// Weg einer nicht bestätigten Karte, soweit er vom Üblichen abweicht (Build-ToolCancelled, New-HandoffCancelBranch).
+// Weg einer nicht bestätigten Karte, soweit er vom Üblichen abweicht (Build-ToolCancelled).
 export interface CancelRules<F extends Fields = Fields, P extends JsonObject = JsonObject> {
   // Eintrage-Modus: der Aufruf gehört zu einer vereinbarten Plan-Aufgabe; das Modell sagt genau einen Satz ohne Frage.
   handoff?(input: InputOf<F>): boolean;

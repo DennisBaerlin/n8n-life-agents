@@ -24,7 +24,7 @@
 --       neuen Tag im Monats-Rhythmus entsteht das Glied gleich mit ihm (fn_resume_recurring_terms, wie fn_set_loan): sonst
 --       bekaeme ein Monat zwei Beitraege. effective_from an einem anderen Tag als heute -> code resumes_today.
 --     - Umbenennung fuehrt 'Versicherung <Name>' an allen Gliedern mit (fn_rename_owned_recurring).
---   Eingabe jsonb: insurance_id (im n8n via fn_resolve_insurance aufgeloest), name, insurance_company, policy_number,
+--   Eingabe jsonb: insurance_id (vom Werkzeug via fn_resolve_insurance aufgeloest), name, insurance_company, policy_number,
 --   policyholder_person_id (Slug; leer=unveraendert), premium_amount, annual_premium, schedule_interval, schedule_unit,
 --   schedule_day_of_month, effective_from, valid_to, status, notes, debit_account_id (nur beim Nachtragen), insurance_type/beneficiary/coverage_amount/
 --   claim_deadline_hours (Nachlass-Felder; leer=unveraendert).

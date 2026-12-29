@@ -1,7 +1,7 @@
 -- packages/finance/db/migrations/R__fn_upsert_fx_rates.sql
 -- fn_upsert_fx_rates (ATOMIC WRITE)
--- Atomarer FX-Kurs-Upsert des Crons agent.finance.cron_refresh_fx_rates, damit die Upsert-Invarianten
--- deterministisch testbar sind (tests/db/finance/test_fn_upsert_fx_rates.sql). Der Cron-Node ruft nur
+-- Atomarer FX-Kurs-Upsert des Zeitplans finance.refresh_fx_rates, damit die Upsert-Invarianten
+-- deterministisch testbar sind (tests/db/finance/test_fn_upsert_fx_rates.sql). Der Zeitplan ruft nur
 -- SELECT finance.fn_upsert_fx_rates($1::jsonb).
 --
 -- Tages-Modus: p = { "rates": { "USD": 1.08, "CLP": 1450, ... },   (Pflicht: open.er-api.com-Antwortobjekt)

@@ -1,4 +1,4 @@
-// Finanz-Assistent: buchen, anlegen, ändern, Bank-Dateien lesen. Zwilling von packages/finance/build/workflows/agent.finance.ps1.
+// Finanz-Assistent: buchen, anlegen, ändern, Bank-Dateien lesen.
 import { defineAgent, KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { Json, ReadContext } from '../../../../provisioning/kern/src/types.ts';
 import { bankExportFacts } from '../lib/bank_table.ts';

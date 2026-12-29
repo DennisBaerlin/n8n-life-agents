@@ -4,7 +4,7 @@
 #   Get-RoleCallPairs   (Rolle, schema.fn)-Paare: Postgres-Knoten gebauter Workflows unter __CRED_POSTGRES_<ROLLE>_(RO|RW)__
 #                       (WRITE = Owner-Rolle, ausgenommen), jedes schema.fn_x( der Query ohne SQL-Kommentare; dazu Get-KernRoleCalls.
 #   Get-KernRoleCalls   @{Role; Fn; Where} eines Pakets im Dienst kern: SQL-Texte und fn-Namen hinter db.as('<rolle>') und jedes
-#                       { fn: '...', role: '...' }; Rolle host = Owner-Rolle, ausgenommen. Fn = $null: Aufruf nicht lesbar -> Fehler in
+#                       { fn: '...', role: '...' } und alsoWrites: [...]; Rolle host = Owner-Rolle, ausgenommen. Fn = $null: Aufruf nicht lesbar -> Fehler in
 #                       role_test_lint, damit kein Paar still fehlt.
 #   Get-RoleTestedFns   schema.fn_x in einem SET-ROLE-Segment irgendeines tests/db/**/*.sql (Segment endet an RESET ROLE,
 #                       dem naechsten SET ROLE, ROLLBACK, COMMIT oder Dateiende; ein SET LOCAL gilt bis dahin). Segmente mit
@@ -43,6 +43,15 @@ function Get-KernRoleCalls([string]$PkgDir) {
             $fns = @([regex]::Matches($m.Groups[1].Value, "'([a-z0-9_]+\.fn_[a-z0-9_]+)'") | ForEach-Object { $_.Groups[1].Value })
             if (-not $fns.Count) { @{ Role = $m.Groups[2].Value; Fn = $null; Where = $src.Rel } }
             foreach ($f in $fns) { @{ Role = $m.Groups[2].Value; Fn = $f; Where = $src.Rel } }
+        }
+        # Zweite Schreib-Funktion eines Werkzeugs: laeuft unter der Rolle seines Pakets.
+        foreach ($m in [regex]::Matches($mask, '\balsoWrites:\s*(?=\[)')) {
+            $role = "$(Split-Path $PkgDir -Leaf)_rw"; $from = $m.Index + $m.Length + 1; $end = Find-Close $mask ($from - 1) '[]'
+            foreach ($entry in [regex]::Matches($mask.Substring($from, $end - $from), '[^,\s][^,]*')) {
+                $fns = @(& $fnsIn ($from + $entry.Index) ($from + $entry.Index + $entry.Length) $true)
+                if (-not $fns.Count) { @{ Role = $role; Fn = $null; Where = $src.Rel } }
+                foreach ($f in $fns) { @{ Role = $role; Fn = $f; Where = $src.Rel } }
+            }
         }
         foreach ($m in [regex]::Matches($mask, '\.(?:as|tx)\(')) {
             $end = Find-Close $mask ($m.Index + $m.Length - 1)

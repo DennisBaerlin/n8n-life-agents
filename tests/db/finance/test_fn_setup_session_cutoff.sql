@@ -107,6 +107,13 @@ BEGIN
     UPDATE core.config SET value = default_value WHERE package = 'finance' AND category = 'finance' AND key = 'setup_session_days';
     RAISE NOTICE 'PASS [K1, K2] Frist aus der Einstellung';
 
+    SET LOCAL ROLE finance_ro;
+    PERFORM finance.fn_setup_session_cutoff();
+    SET LOCAL ROLE finance_rw;
+    PERFORM finance.fn_setup_session_cutoff();
+    RESET ROLE;
+    RAISE NOTICE 'PASS [K3] beide Rollen des Dienstes duerfen die Frist lesen';
+
     BEGIN PERFORM pg_temp.sc_case('S6 Standard, 6 Tage alt', interval '6 days', NULL, true);
     EXCEPTION WHEN SQLSTATE 'SCOK0' THEN NULL; END;
     BEGIN PERFORM pg_temp.sc_case('S8 Standard, 8 Tage alt', interval '8 days', NULL, false);

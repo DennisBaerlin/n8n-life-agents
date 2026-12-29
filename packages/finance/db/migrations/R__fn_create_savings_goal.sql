@@ -28,7 +28,7 @@
 --   Eine neue Rate in den Topf (nicht fortgefuehrt) bekommt den Bank-Hinweis 'bank_setup' und einen offenen Punkt in
 --   finance.bank_todos (fn_bank_note_recorded); beim Import (_import=true) nur den Hinweis (fn_bank_setup_note).
 --   Eingabe jsonb: name, goal_type, target_amount, target_date (opt), monthly_savings_rate (opt), already_saved (opt),
---   savings_plan (opt), replace_transfer (opt, true|false), account_id (Abbuchungskonto, in n8n aufgeloest; nur fuer
+--   savings_plan (opt), replace_transfer (opt, true|false), account_id (Abbuchungskonto, vom Werkzeug aufgeloest; nur fuer
 --   eine Rate), reserve_account_id
 --   (Pflicht: Topf = Konto des Ziel-Geldes; saldo-basiert (fn_goal_pot_account_types) oder ein Depot, Depot nur mit
 --   Startbestand/Sparplan), schedule_day_of_month, first_payment_date (opt, leer = naechster Termin ab heute laut
@@ -410,7 +410,7 @@ BEGIN
         'existing_names', v_names->'existing_names', 'similar_names', v_names->'similar',
         'beneficiary_person_id', v_benef,
         'beneficiary_name', (SELECT hp.full_name FROM core.fn_household_persons() hp WHERE hp.person_id = v_benef),
-        -- effective geht fest in den echten Write (New-FnWriteGate): erste Rate, wie die Karte sie zeigt (auch nach
+        -- effective geht fest in den echten Write (write_tool.ts): erste Rate, wie die Karte sie zeigt (auch nach
         -- Mitternacht); Waehrung des Startbestands fuer die Karte (Depot-Zuordnung = EUR, sonst Kontowaehrung).
         'effective', (v_dates->'resolved') || jsonb_strip_nulls(jsonb_build_object('beneficiary_person_id', v_benef,
                          'first_payment_date', to_char(v_first, 'YYYY-MM-DD'),

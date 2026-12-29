@@ -63,7 +63,7 @@
 #       Funktion scripts/build/lib/agent_routing.ps1 — Pflicht-router_description (kein Agent ausser orchestrator
 #       ohne Routing-Wissen), agent.<x>-Verweise in Beschreibungen sind deklarierte Agenten, fallback_for
 #       (Liste, erlaubte Art, nicht am orchestrator, je Art hoechstens ein Agent), runtime fehlt oder kern; mit kern liegt kein
-#       eigener Ablauf des Pakets mehr in n8n (Ausnahmen: $KernStaysInN8n, provides.services). Selbst-Asserts.
+#       eigener Ablauf des Pakets mehr in n8n (Ausnahmen: $KernStaysInN8n, geteilte Dienste von core). Selbst-Asserts.
 #   (19b) ONBOARDING-REIHENFOLGE: die aus consumes abgeleitete Paket-Reihenfolge (Get-OnboardingPackageOrder, geteilt mit
 #       build.ps1) laesst sich bilden (kein Zyklus). Selbst-Asserts (Konsument nach Lieferant, Tie-Break, Zyklus).
 #   (20) UTF-8-PFLICHT BEI DB-ANLAGE: jede createdb / CREATE DATABASE / pg_createcluster / initdb-Anweisung
@@ -88,7 +88,7 @@
 #   (28)/(29) BERATER-INTERVIEW-KATALOG / MINI-APP-BILDSCHIRME — s. die Bloecke unten.
 #   (30) EINE FRAGE JE ABSCHNITT: jede Mini-App-Bildschirm-fn nennt im Kopf je Abschnitt
 #       „-- Abschnitt <Titel-Key>: Frage: …?“ (beidseitig gegen die Titel-Literale); Ausnahmeliste (Ratchet) leer.
-#   (31) SPALTEN-SPICKZETTEL: packages/finance/build/workflows/view_hints.ps1 (die Liste in der postgres_select-
+#   (31) SPALTEN-SPICKZETTEL: packages/finance/kern/lib/view_hints.ts (die Liste in der postgres_select-
 #       Description) == die Kopie zwischen view-hints:begin/end in tests/db/finance/test_view_column_hints.sql
 #       (Mengengleichheit; der DB-Test prueft die Spalten gegen information_schema).
 #   (32) BETRIEBSART-WRAPPER: rohe runuser/systemctl und jedes docker nur in provisioning/lib/runtime.sh, dort Docker nur
@@ -120,7 +120,7 @@
 # PAKETE IM DIENST KERN (Manifest "runtime": "kern"): (1), (7), (9), (12b), (12g), (27), (48) lesen packages/<pkg>/kern/.
 #   Dort uebernehmen der Lader (provisioning/kern/src/loader.ts, rot in coverage.test.ts) (3), (6) und die Form der Felder aus (4), die Tests des
 #   Dienstes (2) (keyWatch in tool_bench.ts), *_id und Identitaet aus (4), (47) (coverage.test.ts), (36) (twin_coverage.test.ts).
-#   Ohne Nachfolger: (38), HANDOFF in (15).
+#   (38) -> finance_agent.test.ts (Beschreibung und Felder je Werkzeug gegen die Aufzeichnung). Ohne Nachfolger: HANDOFF in (15).
 #
 # Gerichtete Checks (Payload SUBSET-OF fn-Reads), bewusst keine Gleichheit: fns lesen auch
 # berechnete/aufgeloeste Keys, die kein Tool sendet. Umgekehrte Luecken (deklarierter
@@ -352,30 +352,6 @@ foreach ($id in $workflows.Keys) {
             }
             if ($wfName -eq 'agent.sub_dispatch_agent' -and $n.name -eq 'Run agent') { $targetId = '' }   # Ausdrucks-Ziel: geprueft ueber die Vermittler-Kante oben
 
-            # Werkzeug-Vermittler-Kante: ruft ein Agent agent.sub_dispatch_tool mit festem service='<pkg>:<alias>',
-            # ist das echte Ziel das Paket-Werkzeug aus dem Provider-Manifest; es muss existieren, dem Provider-Paket
-            # gehoeren und genau args + chat_id im Start-Trigger deklarieren.
-            $isDispatchTool = ($targetId -and $workflows.ContainsKey($targetId) -and $workflows[$targetId].Name -eq 'agent.sub_dispatch_tool' -and $bind -and $bind.service -and -not "$($bind.service)".StartsWith('='))
-            $svcSpec = $null
-            if ($isDispatchTool) {
-                $svcSpec = Get-ServiceSpec "$($bind.service)"
-                if ($null -eq $svcSpec) {
-                    $errors.Add("WERKZEUG-VERMITTLER: $wfName :: $($n.name) bindet service '$($bind.service)', den kein Provider-Manifest (provides.services, Objekt-Form) deklariert.")
-                } else {
-                    $realName = "$($svcSpec.workflow)"
-                    $real = @($workflows.Values | Where-Object { $_.Name -eq $realName })
-                    if ($real.Count -ne 1) {
-                        $errors.Add("WERKZEUG-VERMITTLER-ZIEL FEHLT: $wfName :: $($n.name) -> service '$($bind.service)' zeigt auf '$realName' ($($real.Count) Workflows im State).")
-                    } else {
-                        $rtin = @(Get-TriggerInput $real[0].Json)
-                        if (($rtin | Sort-Object) -join ',' -ne 'args,chat_id') {
-                            $errors.Add("WERKZEUG-VERMITTLER-INPUT: '$realName' muss genau args + chat_id im Start-Trigger deklarieren (hat: $($rtin -join ', ')) — der Vermittler reicht nur diese durch.")
-                        }
-                    }
-                }
-            }
-            if ($wfName -eq 'agent.sub_dispatch_tool' -and $n.name -eq 'Run tool') { $targetId = '' }    # Ausdrucks-Ziel aus core.services: geprueft ueber die Werkzeug-Vermittler-Kante oben
-
             if ($targetId -and $workflows.ContainsKey($targetId)) {
                 $tin = Get-TriggerInput $workflows[$targetId].Json
                 if ($null -ne $tin) {
@@ -395,26 +371,6 @@ foreach ($id in $workflows.Keys) {
                 foreach ($p in $bind.PSObject.Properties) {
                     $v = "$($p.Value)"
                     if ($v -notmatch '\$fromAI\(') { continue }
-                    # Werkzeug-Vermittler: args = JSON.stringify({ k: $fromAI('k', …), … }); jeder Treffer wird geprueft
-                    # (Key == Objekt-Schluessel, Key in den Provider-inputs, Identitaetsfelder verboten, *_id nie number).
-                    if ($isDispatchTool -and $p.Name -eq 'args') {
-                        # Kanonisch: <obj>: $fromAI('<key>', '<desc>', '<type>'[, '<default>' | <zahl>]) — Description in '…'
-                        # (Klammern darin erlaubt); ein Apostroph in der Description bricht das Muster -> Zaehl-Abgleich schlaegt an.
-                        $hits = [regex]::Matches($v, "(?<obj>[A-Za-z0-9_]+):\s*\`$fromAI\('(?<key>[A-Za-z0-9_]+)',\s*'[^']*',\s*'(?<type>[a-z]+)'(?:,\s*(?:'[^']*'|-?[0-9.]+))?\s*\)")
-                        if ($hits.Count -ne ([regex]::Matches($v, '\$fromAI\(')).Count) {
-                            $errors.Add("\$fromAI NICHT KANONISCH: $wfName :: $($n.name) Feld 'args' -- jedes \$fromAI muss als '<key>: \$fromAI(''key'', ''desc'', ''type''[, default])' stehen (Apostroph in einer Description?).")
-                        }
-                        foreach ($h in $hits) {
-                            $key = $h.Groups['key'].Value; $type = $h.Groups['type'].Value
-                            if ($key -ne $h.Groups['obj'].Value) { $errors.Add("\$fromAI-KEY-MISMATCH: $wfName :: $($n.name) args.$($h.Groups['obj'].Value) nutzt \$fromAI-Key '$key'.") }
-                            if ($key -in @('person_id', 'chat_id')) { $errors.Add("SPOOFBARES IDENTITAETS-FELD: $wfName :: $($n.name) exponiert args.$key als \$fromAI -- Identitaet kommt aus der chat_id des Start-Nodes, nie vom LLM.") }
-                            if ($key -match '_id$' -and $type -eq 'number') { $errors.Add("ID ALS NUMBER: $wfName :: $($n.name) args.$key ist \$fromAI-Typ 'number' -- IDs immer als 'string'.") }
-                            if ($null -ne $svcSpec -and -not ($svcSpec.inputs.PSObject.Properties.Name -contains $key)) {
-                                $errors.Add("WERKZEUG-INPUT UNBEKANNT: $wfName :: $($n.name) args.$key ist kein inputs-Feld von '$($bind.service)' im Provider-Manifest.")
-                            }
-                        }
-                        continue
-                    }
                     # Identitaets-/Trusted-only-Felder nie als $fromAI-Tool-Input: sonst koennte das LLM eine fremde
                     # person_id spoofen. person_id loest die fn immer server-seitig auf (fn_resolve_sender aus chat_id oder
                     # trusted Cron, R__fn_record_job_match "-- TRUSTED CRON ONLY"), nie das Modell.
@@ -469,8 +425,8 @@ foreach ($targetId in $supplied.Keys) {
 #     Anders als (1)-(5) scannt dies die .ps1-Build-Defs (die core:-Tokens werden build-time aufgeloest,
 #     stehen also nicht im generierten JSON).
 #     Paket-Tool-Services: ein Nicht-Core-Paket deklariert Werkzeuge in Objekt-Form, Konsumenten
-#     abonnieren '<paket>:<alias>' (gegen das Provider-Manifest geprueft, nie das eigene Paket); gebunden werden sie
-#     nur ueber agent.sub_dispatch_tool (Add-ServiceTools) — die literale Bindung ist als Pruefstellen-Bypass verboten.
+#     abonnieren '<paket>:<alias>' (gegen das Provider-Manifest geprueft, nie das eigene Paket). Es gibt sie nur im Dienst
+#     kern: Dort fragt jeder fremde Aufruf core.fn_resolve_service (provisioning/kern/src/services.ts), ein Umgehen gibt es nicht.
 # ---------------------------------------------------------------
 $pkgDir = Join-Path $RepoRoot 'packages'
 function Read-Manifest([string]$Pkg) {
@@ -525,7 +481,7 @@ if ($null -eq $coreMf) {
                         $errors.Add("SERVICE-ALIAS Consumer: $pkg consumes.services fuehrt '$entry', aber core provides.services kennt '$alias' nicht.")
                     }
                 } elseif ($prov -eq $pkg) {
-                    $errors.Add("SERVICE-ALIAS Consumer: $pkg consumes.services nennt das eigene Paket ('$entry') -- eigene Werkzeuge bindet Add-ServiceTools -Own.")
+                    $errors.Add("SERVICE-ALIAS Consumer: $pkg consumes.services nennt das eigene Paket ('$entry') -- eigene Werkzeuge bindet der Agent direkt.")
                 } elseif ($null -eq (Get-ServiceSpec $entry)) {
                     $errors.Add("SERVICE-ALIAS Consumer: $pkg consumes.services fuehrt '$entry', aber packages/$prov/manifest.json provides.services deklariert '$alias' nicht in Objekt-Form.")
                 }
@@ -536,10 +492,8 @@ if ($null -eq $coreMf) {
     }
 
     # Paket-Tool-Services (Nicht-Core, Objekt-Form; docs/package-contract.md §5): Provider-Integritaet je Eintrag —
-    # Ziel ist genau ein Workflow des eigenen Pakets (agent.<pkg>.*), permission ist eine der drei Stufen (DB-CHECK
-    # core.services), jede inputs-Beschreibung ist $fromAI-tauglich (kein ' / Backtick), Typ string|number, *_id nie
-    # number, keine Identitaetsfelder. Core bleibt String-Form.
-    $serviceWorkflows = @{}   # Workflow-Name -> '<pkg>:<alias>' (fuer den Umgehungs-Check unten)
+    # Ziel liegt im eigenen Paket im Dienst kern (agent.<pkg>.tool_<name> = kern/tools/<name>.ts, .sub_<name> = kern/services/<name>.ts), permission ist eine
+    # der drei Stufen (DB-CHECK core.services), Typ string|number, *_id nie number, keine Identitaetsfelder. Core bleibt String-Form.
     foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
         $pkg = $pdir.Name
         if ($pkg -eq 'core') { continue }
@@ -554,37 +508,20 @@ if ($null -eq $coreMf) {
             $ref = "${pkg}:$($sp.Name)"; $s = $sp.Value
             if ($s -is [string] -or -not $s.workflow) { $errors.Add("SERVICE-PROVIDER: $ref muss Objekt-Form {workflow, description, permission, inputs} haben (String-Form nur fuer core)."); continue }
             $wn = "$($s.workflow)"
-            if ($wn -notlike "agent.$pkg.*") { $errors.Add("SERVICE-PROVIDER: $ref zeigt auf '$wn' -- ein Paket-Service muss ein eigener Workflow agent.$pkg.* sein.") }
-            $cnt = if ($wfNameCounts.ContainsKey($wn)) { $wfNameCounts[$wn] } else { 0 }
-            if ($cnt -ne 1) { $errors.Add("SERVICE-PROVIDER: $ref -> '$wn' trifft $cnt getrackte Workflows (erwartet genau 1).") }
-            $serviceWorkflows[$wn] = $ref
+            if ("$($mf.runtime)" -cne 'kern') { $errors.Add("SERVICE-PROVIDER: $ref -- Werkzeuge fuer andere Pakete gibt es nur im Dienst kern (Manifest runtime).") }
+            if ($wn -cnotmatch "^agent\.$pkg\.(tool|sub)_([a-z0-9_]+)$" -or -not (Test-Path (Join-Path $pkgDir "$pkg\kern\$(@{ tool = 'tools'; sub = 'services' }[$Matches[1]])\$($Matches[2]).ts"))) {
+                $errors.Add("SERVICE-PROVIDER: $ref zeigt auf '$wn' -- erwartet agent.$pkg.tool_<name> mit packages/$pkg/kern/tools/<name>.ts (oder sub_<name> mit kern/services/).")
+            }
             if ([string]::IsNullOrWhiteSpace("$($s.description)")) { $errors.Add("SERVICE-PROVIDER: $ref ohne description (wird die Tool-Description im Agenten).") }
             if ("$($s.permission)" -notin @('all_members', 'adults_only', 'owner_only')) { $errors.Add("SERVICE-PROVIDER: $ref permission '$($s.permission)' ist nicht all_members|adults_only|owner_only.") }
             $inProps = @(if ($s.inputs) { $s.inputs.PSObject.Properties })
             if ($inProps.Count -eq 0) { $errors.Add("SERVICE-PROVIDER: $ref ohne inputs.") }
             foreach ($ip in $inProps) {
                 $d = "$($ip.Value.description)"; $t = "$($ip.Value.type)"
-                if ([string]::IsNullOrWhiteSpace($d) -or $d -match "['``]") { $errors.Add("SERVICE-PROVIDER: $ref inputs.$($ip.Name): description leer oder mit ' / Backtick (bricht das \$fromAI-Literal).") }
+                if ([string]::IsNullOrWhiteSpace($d)) { $errors.Add("SERVICE-PROVIDER: $ref inputs.$($ip.Name): description leer.") }
                 if ($t -notin @('string', 'number')) { $errors.Add("SERVICE-PROVIDER: $ref inputs.$($ip.Name): type '$t' (erlaubt string|number).") }
                 if ($ip.Name -match '_id$' -and $t -eq 'number') { $errors.Add("ID ALS NUMBER: $ref inputs.$($ip.Name) -- IDs immer als string.") }
                 if ($ip.Name -in @('person_id', 'chat_id')) { $errors.Add("SPOOFBARES IDENTITAETS-FELD: $ref inputs.$($ip.Name) -- Identitaet kommt aus der chat_id, nie vom LLM.") }
-            }
-        }
-    }
-
-    # Kein Umgehen der Pruefstelle: ein Paket-Service-Workflow wird nur ueber agent.sub_dispatch_tool (Laufzeit-
-    # Lookup in core.services, Pruefung in core.fn_resolve_service) erreicht; eine literale Bindung ausserhalb der
-    # Test-Harnesses waere ein Bypass von Paket-Status + Berechtigung.
-    $serviceIds = @{}
-    foreach ($wid in $workflows.Keys) { if ($serviceWorkflows.ContainsKey($workflows[$wid].Name)) { $serviceIds[$wid] = $workflows[$wid].Name } }
-    foreach ($wid in $workflows.Keys) {
-        $callerName = $workflows[$wid].Name
-        if ($callerName -like '*.test_harness') { continue }
-        foreach ($n in $workflows[$wid].Json.nodes) {
-            if ($n.type -notin @('@n8n/n8n-nodes-langchain.toolWorkflow', 'n8n-nodes-base.executeWorkflow')) { continue }
-            $tid = "$($n.parameters.workflowId.value)"
-            if ($serviceIds.ContainsKey($tid)) {
-                $errors.Add("PRUEFSTELLE UMGANGEN: $callerName :: $($n.name) bindet den Paket-Service-Workflow '$($serviceIds[$tid])' literal -- nur ueber agent.sub_dispatch_tool (Add-ServiceTools).")
             }
         }
     }
@@ -1443,9 +1380,23 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 
 # Vormerkungen schliessen: advisors.<domain>.handoff_tools nennt je Art aus
 # dem kind-CHECK von agent.handoff_tasks die Werkzeuge, die eine Vormerkung erfuellen koennen. Jedes muss handoff_task_id
-# im Start-Knoten (Build-Trigger), in der Schreib-Nutzlast (-Params von New-FnWriteGate) und in der Bindung des
-# handoff_agent tragen, und seine Write-fn muss <pkg>.fn_with_handoff mit der eigenen Signatur rufen (sonst bleibt die
-# Vormerkung still offen). Gegenrichtung: ein Werkzeug des Pakets mit handoff_task_id im Start-Knoten steht in der Liste.
+# als Feld tragen, sie samt Chat-ID an seine Write-fn geben, ohne Ja wieder freigeben (cancel: handoffCancel) und beim
+# handoff_agent ohne festen Wert dafuer gebunden sein, und die Write-fn muss <pkg>.fn_with_handoff mit der eigenen Signatur
+# rufen (sonst bleibt die Vormerkung still offen). Gegenrichtung: ein Werkzeug mit handoff_task_id steht in der Liste.
+# Gelesen werden die Quellen des Dienstes; ein Paket mit handoff_tools laeuft dort (Manifest runtime).
+function Get-KernToolFields([string]$Src) {
+    $m = [regex]::Match($Src, '(?ms)^  fields: \{\r?\n(.*?)^  \},')
+    if ($m.Success) { [regex]::Matches($m.Groups[1].Value, '(?m)^    ([a-z_0-9]+)\b') | ForEach-Object { $_.Groups[1].Value } }
+}
+# Der Rest der Eingabe (...entry) geht als Ganzes in die Nutzlast; ein einzeln herausgenommenes Feld kaeme dort nicht an.
+function Get-KernHandoffToolIssues([string]$Src) {
+    if (@(Get-KernToolFields $Src) -cnotcontains 'handoff_task_id') { 'hat das Feld handoff_task_id nicht -- das Modell kann die Vormerkung nicht mitgeben.' }
+    $in = [regex]::Match($Src, '\bparams\(\{([^}]*)\.\.\.(\w+)\s*\}, ctx\)')
+    if (-not $in.Success -or $in.Groups[1].Value -cmatch '\bhandoff_task_id\b' -or $Src -cnotmatch "\{ \.\.\.$($in.Groups[2].Value), [^}]*\bchat_id: ctx\.chatId\b") {
+        'reicht handoff_task_id und chat_id nicht in die Schreib-Nutzlast -- die fn sieht die Vormerkung nie oder kann die Person nicht pruefen.'
+    }
+    if ($Src -cnotmatch '(?m)^  cancel: handoffCancel,') { 'ohne cancel: handoffCancel -- nach einem Nein bliebe die Vormerkung belegt.' }
+}
 function Test-HandoffTools([string]$Pkg, [string]$PkgDir, [string]$Domain, $Adv) {
     $out = New-Object System.Collections.Generic.List[string]
     $where = "advisors '$Domain'.handoff_tools in packages/$pkg/manifest.json"
@@ -1462,33 +1413,36 @@ function Test-HandoffTools([string]$Pkg, [string]$PkgDir, [string]$Domain, $Adv)
         $listed += @($ht.$k)
     }
     foreach ($k in @($ht.PSObject.Properties.Name)) { if ($kinds -notcontains $k) { $out.Add("HANDOFF-TOOLS: $where nennt die Art '$k', die agent.handoff_tasks nicht kennt.") } }
-    $toolsDir = Join-Path $PkgDir 'build\workflows\tools'
-    $agentFile = Join-Path $PkgDir ('build\workflows\' + [string]$Adv.handoff_agent + '.ps1')
-    $agentSrc = if (Test-Path $agentFile) { [System.IO.File]::ReadAllText($agentFile) } else { '' }
+    $tools = @{}; foreach ($s in @(Get-KernSources $PkgDir 'tools')) { $tools[$s.Name] = $s.Text }
+    if (-not $tools.Count) { $out.Add("HANDOFF-TOOLS: packages/$pkg ohne Werkzeuge im Dienst kern -- handoff_tools braucht runtime 'kern'."); return $out }
+    $agentSrc = [string](@(Get-KernSources $PkgDir 'agents') | Where-Object { "agent.$($_.Name)" -ceq [string]$Adv.handoff_agent } | ForEach-Object { $_.Text })
     foreach ($tool in @($listed | Sort-Object -Unique)) {
-        $f = Join-Path $toolsDir "$tool.ps1"
-        if (-not (Test-Path $f)) { $out.Add("HANDOFF-TOOLS: $where nennt '$tool', aber packages/$pkg/build/workflows/tools/$tool.ps1 fehlt."); continue }
-        $src = [System.IO.File]::ReadAllText($f)
-        $trig = [regex]::Match($src, 'Build-Trigger\s+@\(([^)]*)\)', 'Singleline')
-        if (-not $trig.Success -or $trig.Groups[1].Value -notmatch "'handoff_task_id'") { $out.Add("HANDOFF-TOOLS: tools/$tool.ps1 hat handoff_task_id nicht im Build-Trigger -- der Wert kaeme als undefined an.") }
-        if ($src -notmatch "handoff_task_id\s*=\s*'\`$\(''Start''\)\.item\.json\.handoff_task_id'") { $out.Add("HANDOFF-TOOLS: tools/$tool.ps1 reicht handoff_task_id nicht in die Schreib-Nutzlast (-Params) -- die fn sieht ihn nie.") }
-        if ($src -notmatch "chat_id\s*=\s*'\`$\(''Start''\)\.item\.json\.chat_id'") { $out.Add("HANDOFF-TOOLS: tools/$tool.ps1 reicht chat_id nicht in die Schreib-Nutzlast -- fn_with_handoff prueft die Person daraus.") }
-        $fnm = [regex]::Match($src, "New-FnWriteGate\s+-Fn\s+'([a-z_]+)\.(fn_[a-z0-9_]+)'")
-        if (-not $fnm.Success) { $out.Add("HANDOFF-TOOLS: tools/$tool.ps1 hat keinen New-FnWriteGate -Fn '<schema>.fn_<name>' -- Write-fn nicht bestimmbar."); continue }
+        $src = $tools[$tool]
+        if (-not $src) { $out.Add("HANDOFF-TOOLS: $where nennt '$tool', aber packages/$pkg/kern/tools/$tool.ts fehlt."); continue }
+        foreach ($i in @(Get-KernHandoffToolIssues $src)) { $out.Add("HANDOFF-TOOLS: tools/$tool.ts $i") }
+        $fnm = [regex]::Match($src, "(?m)^  write: \{ fn: '([a-z_]+)\.(fn_[a-z0-9_]+)'")
+        if (-not $fnm.Success) { $out.Add("HANDOFF-TOOLS: tools/$tool.ts hat kein write: { fn: '<schema>.fn_<name>' } -- Write-fn nicht bestimmbar."); continue }
         $sig = "$($fnm.Groups[1].Value).$($fnm.Groups[2].Value)(jsonb)"
         $rf = Join-Path $PkgDir ("db\migrations\R__" + $fnm.Groups[2].Value + '.sql')
         $rsrc = if (Test-Path $rf) { [System.IO.File]::ReadAllText($rf) } else { '' }
-        if ($rsrc -notmatch ([regex]::Escape("$Pkg.fn_with_handoff('$sig'::regprocedure"))) { $out.Add("HANDOFF-TOOLS: $sig (tools/$tool.ps1) ruft $Pkg.fn_with_handoff('$sig'::regprocedure, p) nicht -- ein gesetzter handoff_task_id wuerde still verschluckt, die Vormerkung bliebe offen.") }
-        $bind = [regex]::Match($agentSrc, "New-ToolWorkflowNode\s+'tool_$([regex]::Escape($tool))'[\s\S]*?\)\s+@\(\s*-?\d+\s*,\s*-?\d+\s*\)")
-        if (-not $bind.Success -or $bind.Value -notmatch "@\('handoff_task_id'") { $out.Add("HANDOFF-TOOLS: Bindung tool_$tool in $([string]$Adv.handoff_agent).ps1 ohne handoff_task_id -- der Buchhalter kann die Vormerkung nicht mitgeben.") }
+        if ($rsrc -notmatch ([regex]::Escape("$Pkg.fn_with_handoff('$sig'::regprocedure"))) { $out.Add("HANDOFF-TOOLS: $sig (tools/$tool.ts) ruft $Pkg.fn_with_handoff('$sig'::regprocedure, p) nicht -- ein gesetzter handoff_task_id wuerde still verschluckt, die Vormerkung bliebe offen.") }
+        $bind = [regex]::Match($agentSrc, "\{\s*use: '$([regex]::Escape("${Pkg}:$tool"))'(?:[^{}]|\{[^{}]*\})*\}")
+        if (-not $bind.Success -or $bind.Value -cmatch '\bhandoff_task_id\b') { $out.Add("HANDOFF-TOOLS: $([string]$Adv.handoff_agent) bindet ${Pkg}:$tool nicht oder mit festem handoff_task_id -- der Buchhalter kann die Vormerkung nicht mitgeben.") }
     }
-    foreach ($tf in @(Get-ChildItem $toolsDir -Filter '*.ps1' -ErrorAction SilentlyContinue)) {
-        $tn = $tf.BaseName
+    foreach ($tn in @($tools.Keys | Sort-Object)) {
         if ($tn -like '*handoff*' -or $listed -contains $tn) { continue }
-        $trig = [regex]::Match([System.IO.File]::ReadAllText($tf.FullName), 'Build-Trigger\s+@\(([^)]*)\)', 'Singleline')
-        if ($trig.Success -and $trig.Groups[1].Value -match "'handoff_task_id'") { $out.Add("HANDOFF-TOOLS: tools/$tn.ps1 nimmt handoff_task_id, steht aber nicht in $where -- Art zuordnen.") }
+        if (@(Get-KernToolFields $tools[$tn]) -ccontains 'handoff_task_id') { $out.Add("HANDOFF-TOOLS: tools/$tn.ts nimmt handoff_task_id, steht aber nicht in $where -- Art zuordnen.") }
     }
     return $out
+}
+$htTool = "export default defineWriteTool({`n  fields: {`n    handoff_task_id: { type: 'string' },`n    name: { type: 'string' },`n  },`n  async params({ name, ...entry }, ctx) {`n    return withCard({ ...entry, chat_id: ctx.chatId }, {});`n  },`n  cancel: handoffCancel,`n});"
+foreach ($sa in @(
+    @{ n = 'passt';               s = $htTool; bad = 0 },
+    @{ n = 'ohne Feld';           s = $htTool.Replace('    handoff_task_id:', '    task_id:'); bad = 1 },
+    @{ n = 'Feld herausgenommen'; s = $htTool.Replace('{ name, ...', '{ name, handoff_task_id, ...'); bad = 1 },
+    @{ n = 'ohne Chat';           s = $htTool.Replace(', chat_id: ctx.chatId', ''); bad = 1 },
+    @{ n = 'ohne Freigabe';       s = $htTool.Replace("  cancel: handoffCancel,`n", ''); bad = 1 })) {
+    if (@(Get-KernHandoffToolIssues $sa.s).Count -ne $sa.bad) { $errors.Add("HANDOFF-TOOLS Selbst-Assert '$($sa.n)': erwartet $($sa.bad) Fund(e) -- Check 16c ist defekt.") }
 }
 
 # Teile des Plan-Gespraechs (advisors.<domain>.stages) = Katalog-Keys <pkg>.plan_section.*: ohne stages reiht core.fn_advisor_parts
@@ -1541,7 +1495,7 @@ foreach ($sa in @(
 
 # Werkzeug-Form der Vorpruefung: definiert ein Paket <pkg>.fn_handoff_tool_spec() (Vorpruefung, Unterschied und Abschluss der
 # Vormerkung lesen sie), muss sie zu den Werkzeugen passen: dieselben Werkzeuge wie handoff_tools, je Werkzeug 'kinds' = die Arten,
-# unter denen es dort steht, und 'inputs' = die Build-Trigger-Felder ohne handoff_task_id. Sonst baute die Vorpruefung Aufrufe, die
+# unter denen es dort steht, und 'inputs' = die Felder des Werkzeugs (kern/tools) ohne handoff_task_id. Sonst baute die Vorpruefung Aufrufe, die
 # das Werkzeug nicht versteht. Erwartete Form je Eintrag: '<tool>', jsonb_build_object('kinds', jsonb_build_array(...), ...,
 # 'inputs', jsonb_build_array(...), ...).
 function Get-HandoffSpecFindings([string]$SpecSql, [hashtable]$ToolKinds, [hashtable]$ToolInputs) {
@@ -1561,13 +1515,13 @@ function Get-HandoffSpecFindings([string]$SpecSql, [hashtable]$ToolKinds, [hasht
         if (($kinds -join ',') -cne ($wantKinds -join ',')) { $out.Add("'$tool': kinds '$($kinds -join ', ')', handoff_tools nennt es unter '$($wantKinds -join ', ')'.") }
         $in = [regex]::Match($body, "'inputs'\s*,\s*jsonb_build_array\s*\(([^)]*)\)")
         if (-not $in.Success) { $out.Add("'$tool' ohne inputs."); continue }
-        if (-not $ToolInputs.ContainsKey($tool)) { $out.Add("'$tool': kein Build-Trigger gefunden."); continue }
+        if (-not $ToolInputs.ContainsKey($tool)) { $out.Add("'$tool': keine Felder in kern/tools gefunden."); continue }
         $have = @(& $names $in.Groups[1].Value)
         $want = @($ToolInputs[$tool] | Where-Object { $_ -ne 'handoff_task_id' } | Sort-Object -Unique)
         $missing = @($want | Where-Object { $have -cnotcontains $_ })
         $extra = @($have | Where-Object { $want -cnotcontains $_ })
-        if ($missing.Count) { $out.Add("'$tool': inputs ohne Start-Knoten-Feld(er) $($missing -join ', ').") }
-        if ($extra.Count) { $out.Add("'$tool': inputs nennt $($extra -join ', '), der Start-Knoten kennt das nicht.") }
+        if ($missing.Count) { $out.Add("'$tool': inputs ohne Werkzeug-Feld(er) $($missing -join ', ').") }
+        if ($extra.Count) { $out.Add("'$tool': inputs nennt $($extra -join ', '), das Werkzeug kennt das nicht.") }
     }
     foreach ($tool in @($ToolKinds.Keys | Sort-Object)) { if ($seen -cnotcontains $tool) { $out.Add("'$tool' (handoff_tools) fehlt.") } }
     return $out
@@ -1591,11 +1545,8 @@ function Test-HandoffToolSpec([string]$Pkg, [string]$PkgDir, $Adv) {
     $toolKinds = @{}
     foreach ($k in $Adv.handoff_tools.PSObject.Properties) { foreach ($t in @($k.Value)) { $toolKinds["$t"] = @($toolKinds["$t"] | Where-Object { $_ }) + $k.Name } }
     $toolInputs = @{}
-    foreach ($t in $toolKinds.Keys) {
-        $f = Join-Path $PkgDir "build\workflows\tools\$t.ps1"
-        if (-not (Test-Path $f)) { continue }
-        $trig = [regex]::Match([System.IO.File]::ReadAllText($f, $Utf8NoBom), 'Build-Trigger\s+@\(([^)]*)\)', 'Singleline')
-        if ($trig.Success) { $toolInputs[$t] = @([regex]::Matches($trig.Groups[1].Value, "'([a-z_0-9]+)'") | ForEach-Object { $_.Groups[1].Value }) }
+    foreach ($s in @(Get-KernSources $PkgDir 'tools')) {
+        if ($toolKinds.ContainsKey($s.Name)) { $f = @(Get-KernToolFields $s.Text); if ($f.Count) { $toolInputs[$s.Name] = $f } }
     }
     foreach ($m in @(Get-HandoffSpecFindings ([System.IO.File]::ReadAllText($spec, $Utf8NoBom)) $toolKinds $toolInputs)) {
         "HANDOFF-SPEC: packages/$Pkg/db/migrations/R__fn_handoff_tool_spec.sql $m"
@@ -1615,7 +1566,7 @@ function Test-HandoffToolSpec([string]$Pkg, [string]$PkgDir, $Adv) {
 #         handoff_agent nur mit plan_step und nur ein Agent aus provides.agents des eigenen Pakets.
 #         handoff_tools (Pflicht mit handoff_agent): je Vormerkungs-Art die Werkzeuge, die sie abschliessen (Test-HandoffTools).
 #         handoff_check_fn/handoff_diff_fn/entry_effects_fn/handoff_item_fn: nur mit handoff_agent, eigene Paket-fn in fester Signatur (Test-HandoffFnField).
-#         <pkg>.fn_handoff_tool_spec(): Werkzeuge, kinds und inputs passen zu handoff_tools und Start-Knoten (Test-HandoffToolSpec).
+#         <pkg>.fn_handoff_tool_spec(): Werkzeuge, kinds und inputs passen zu handoff_tools und Werkzeug-Feldern (Test-HandoffToolSpec).
 #     (d) keine Workflow-id in zwei Dateien (Rename ohne git mv -> import:workflow nimmt eine der beiden still).
 #     (e) retired_workflows: eine stillgelegte id liegt nicht mehr im Baum und kein getrackter Workflow verweist
 #         auf sie (sonst loeschte retire_workflows einen lebenden Pfad).
@@ -1886,8 +1837,8 @@ $mfN8n, $mfKern = '', '"runtime":"kern",' | ForEach-Object { New-SynthMf '{"name
 foreach ($sc in @(
     @{ n = 'Runtime je Eintrag'; got = @($mfN8n, $mfKern | ForEach-Object { (Get-AgentRouting @($_)).List[0].Runtime }) -join ','; want = 'n8n,kern' },
     @{ n = 'n8n mit Agenten-Ablauf'; got = @(Get-DoubleFormIssue @($mfN8n) @{ zzp = @('agent.zza') }).Count; want = 0 },
-    @{ n = 'kern mit Agenten-Ablauf, Test-Eingang, Zeitplan'; got = @(Get-DoubleFormIssue @($mfKern) @{ zzp = @('agent.zza', 'agent.zza.test_harness', 'agent.zzp.cron_z') }).Count; want = 3 },
-    @{ n = 'kern mit ausgenommenen Ablaeufen'; got = @(Get-DoubleFormIssue @($mfKern) @{ zzp = @('agent.orchestrator.main_route', 'agent.tool_y.test_harness', 'agent.zzp.tool_x', 'core.sub_zz') }).Count; want = 0 },
+    @{ n = 'kern mit Agenten-Ablauf, Test-Eingang, Zeitplan, Paket-Werkzeug'; got = @(Get-DoubleFormIssue @($mfKern) @{ zzp = @('agent.zza', 'agent.zza.test_harness', 'agent.zzp.cron_z', 'agent.zzp.tool_x') }).Count; want = 4 },
+    @{ n = 'kern mit ausgenommenen Ablaeufen'; got = @(Get-DoubleFormIssue @($mfKern) @{ zzp = @('agent.orchestrator.main_route', 'agent.tool_y.test_harness', 'core.sub_zz') }).Count; want = 0 },
     @{ n = 'Vermittler-Ziele'; want = '0,1,1,0,1'; got = @(@('W1', ''), @('W2', ''), @('', ''), @('', 'kern'), @('', 'kern', 'zzb') | ForEach-Object {
         @(Get-DispatchTargetIssue ([pscustomobject]@{ workflow_id = $_[0]; runtime = $_[1]; package = 'zzp'; agent = ($_[2] ?? 'zza') }) @('W1') @('zzp/zza')).Count }) -join ',' })) {
     if ([string]$sc.got -cne [string]$sc.want) { $errors.Add("AGENTEN-ROUTING SELBST-ASSERT '$($sc.n)': erwartet $($sc.want), gefunden $($sc.got) -- lib/agent_routing.ps1 defekt.") }
@@ -2243,22 +2194,24 @@ foreach ($sa in @(@{ t = 'el.innerHTML = x'; want = 1 }, @{ t = 'el.textContent 
 
 # ---------------------------------------------------------------
 # (31) SPALTEN-SPICKZETTEL: die Liste Ansicht -> Spalten, die in die postgres_select-Description
-#     beider finance-Agenten geht (view_hints.ps1), steht als Kopie im DB-Test (der prueft sie gegen information_schema).
+#     beider finance-Agenten geht (view_hints.ts), steht als Kopie im DB-Test (der prueft sie gegen information_schema).
 #     Beide muessen als Menge "Ansicht.Spalte" gleich sein, sonst prueft der Test eine andere Liste als die, die das Modell liest.
 # ---------------------------------------------------------------
-$hintsPs1 = Join-Path $pkgDir 'finance\build\workflows\view_hints.ps1'
+$hintsTs = Join-Path $pkgDir 'finance\kern\lib\view_hints.ts'
 $hintsSql = Join-Path $RepoRoot 'tests\db\finance\test_view_column_hints.sql'
-if ((Test-Path $hintsPs1) -and (Test-Path $hintsSql)) {
-    . $hintsPs1
-    $hintPs = @((Get-FinanceViewHintColumns).GetEnumerator() | ForEach-Object { $v = $_.Key; $_.Value | ForEach-Object { "$v.$_" } } | Sort-Object -Unique)
+if (-not (Test-Path $hintsTs) -or -not (Test-Path $hintsSql)) { $errors.Add('SPICKZETTEL: view_hints.ts oder der DB-Test fehlt -- Check 31 prueft nichts.') }
+else {
+    # Zeile "<ansicht>: '<spalte> = Hinweis, <spalte>, ...'"; ein Hinweis darf Kommas und Klammern tragen, eine Spalte ist ein einzelnes Wort.
+    $hintPs = @([regex]::Matches([System.IO.File]::ReadAllText($hintsTs, $Utf8NoBom), "(?m)^  ([a-z_]+): '([^']*)',\r?$") | ForEach-Object {
+        $v = $_.Groups[1].Value; $_.Groups[2].Value -split ', ' -cmatch '^[a-z][a-z0-9_]*( = .*)?$' | ForEach-Object { "$v.$(($_ -split ' = ')[0])" } } | Sort-Object -Unique)
     $hintBody = [regex]::Match([System.IO.File]::ReadAllText($hintsSql, $Utf8NoBom), '(?s)view-hints:begin(.*?)view-hints:end').Groups[1].Value
     $hintDb = @([regex]::Matches($hintBody, "'([a-z_]+)\|([^']*)'") | ForEach-Object {
         $v = $_.Groups[1].Value; $_.Groups[2].Value -split ', ' | ForEach-Object { "$v.$_" } } | Sort-Object -Unique)
     if ($hintPs.Count -eq 0 -or $hintDb.Count -eq 0) {
-        $errors.Add("SPICKZETTEL: Liste nicht lesbar (view_hints.ps1: $($hintPs.Count), DB-Test: $($hintDb.Count) Spalten) -- Check 31 ist defekt oder das Format hat sich geaendert.")
+        $errors.Add("SPICKZETTEL: Liste nicht lesbar (view_hints.ts: $($hintPs.Count), DB-Test: $($hintDb.Count) Spalten) -- Check 31 ist defekt oder das Format hat sich geaendert.")
     } else {
-        foreach ($x in @($hintPs | Where-Object { $_ -notin $hintDb })) { $errors.Add("SPICKZETTEL: '$x' steht in view_hints.ps1, aber nicht im DB-Test (Kopie zwischen view-hints:begin/end nachziehen).") }
-        foreach ($x in @($hintDb | Where-Object { $_ -notin $hintPs })) { $errors.Add("SPICKZETTEL: '$x' steht im DB-Test, aber nicht in view_hints.ps1 (Liste und Kopie muessen gleich sein).") }
+        foreach ($x in @($hintPs | Where-Object { $_ -notin $hintDb })) { $errors.Add("SPICKZETTEL: '$x' steht in view_hints.ts, aber nicht im DB-Test (Kopie zwischen view-hints:begin/end nachziehen).") }
+        foreach ($x in @($hintDb | Where-Object { $_ -notin $hintPs })) { $errors.Add("SPICKZETTEL: '$x' steht im DB-Test, aber nicht in view_hints.ts (Liste und Kopie muessen gleich sein).") }
     }
 }
 
@@ -3017,7 +2970,7 @@ if ($saN.Count -ne 2 -or $saN[0].fn -ne 'foo' -or $saN[1].fn -ne 'baz') { $error
 #      Aggregation der aeussersten Abfrage, die immer eine Zeile liefert), braucht alwaysOutputData (New-RequiredRowGate setzt
 #      es). Ohne liefert n8n bei 0 Treffern kein Item, der Lauf endet still ("did not return a response") statt mit {ok:false}. Bestehende Knoten
 #      stehen in scripts/build/read_gate_allowlist.json (Ratchet: Liste schrumpft nur, ein Eintrag ohne Treffer ist ein
-#      Fehler). Selbst-Asserts, darunter der Rueckbau des echten delete_loan-Workflows.
+#      Fehler). Selbst-Asserts, darunter der Rueckbau eines echten Workflows.
 # ---------------------------------------------------------------
 $rgAggRx = '(?i)\b(count|jsonb_agg|json_agg|bool_or|bool_and|array_agg|string_agg|sum|max|min)\s*'
 # Garantiert die aeusserste Abfrage eine Zeile? Unterabfragen zaehlen nicht (ihr Aggregat sagt nichts ueber die Zeilen
@@ -3062,7 +3015,7 @@ $rgFindings = New-Object System.Collections.Generic.List[object]
 $rgReal = $null
 foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json'))) {
     $wfObj = [System.IO.File]::ReadAllText($wfFile.FullName, $Utf8NoBom) | ConvertFrom-Json
-    if ($wfObj.name -eq 'agent.finance.tool_delete_loan') { $rgReal = $wfObj }
+    if ($wfObj.name -eq 'agent.tool_delete_monitor_trigger') { $rgReal = $wfObj }
     $found = Get-ReadGateFindings $wfObj
     foreach ($h in $found) { $rgFindings.Add($h) }
 }
@@ -3090,12 +3043,12 @@ foreach ($sa in @(
     $got = (Get-ReadGateIssues (Get-ReadGateFindings $sa.w) $sa.a).Count
     if ($got -ne $sa.want) { $errors.Add("LESE-KNOTEN SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 40 ist defekt.") }
 }
-if ($null -eq $rgReal) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': agent.finance.tool_delete_loan nicht gebaut gefunden -- Check 40 ist defekt.") }
+if ($null -eq $rgReal) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': agent.tool_delete_monitor_trigger nicht gebaut gefunden -- Check 40 ist defekt.") }
 else {
     $rgBase = (Get-ReadGateFindings $rgReal).Count
-    foreach ($rn in $rgReal.nodes) { if ($rn.name -eq 'Read Loan') { $rn.alwaysOutputData = $false } }
+    foreach ($rn in $rgReal.nodes) { if ($rn.name -eq 'Resolve trigger') { $rn.alwaysOutputData = $false } }
     $rgBack = (Get-ReadGateFindings $rgReal).Count
-    if ($rgBase -ne 0 -or $rgBack -ne 1) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': delete_loan gebaut=$rgBase (erwartet 0), ohne alwaysOutputData=$rgBack (erwartet 1) -- Check 40 ist defekt.") }
+    if ($rgBase -ne 0 -or $rgBack -ne 1) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': delete_monitor_trigger gebaut=$rgBase (erwartet 0), ohne alwaysOutputData=$rgBack (erwartet 1) -- Check 40 ist defekt.") }
 }
 
 # ---------------------------------------------------------------

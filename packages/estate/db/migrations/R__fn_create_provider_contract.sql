@@ -3,7 +3,7 @@
 --   Legt einen neuen Nicht-finance-Vertrag im Register an (Energie/Telekom/Abo/Verein/Wohnen;
 --   Versicherungs-/Konto-Stammdaten leben bei finance — Grenzregel). Den deterministischen
 --   Dubletten-Backstop (gleicher Anbieter + Kategorie + Person, leer = Haushalt; fn_resolve_provider_contract) in der fn ({ok:false,
---   code:'duplicate', candidates}) und als create_*-Pflicht-Node im Tool vor dem Gate; Aenderungen -> set_provider_contract.
+--   code:'duplicate', candidates}) und als Pflicht-Pruefung im Werkzeug vor der Karte; Aenderungen -> set_provider_contract.
 --   DB-Backstop: core.fn_check_write_permission('adults_only', chat_id) — Kind -> {ok:false}.
 --   death_action NULL = bewusst offener Gap (die Gap-Analyse nudgt darauf).
 --   finance_recurring_payment_id: lose Referenz ohne FK (stale = Gap-Anzeige, nie Crash);

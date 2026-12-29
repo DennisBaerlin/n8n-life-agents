@@ -104,15 +104,7 @@ function Build-AgentSubDispatchAgent {
     }) -ContinueOnError
     $inKern = Build-If 'In kern?' @(0, 760) "={{ `$json.in_kern === true }}" 'true' 'equals' 'boolean'
 
-    # Kein retryOnFail: Mit neverError gilt ein 503 als Erfolg. Die Schleifen unten wiederholen mit derselben run_id, der Dienst rechnet je
-    # Kennung nur einmal. Werte beim Namen statt aus `$json, weil beide Knoten in einer Schleife liegen.
-    function New-KernHttpNode([string]$Name, [int[]]$Pos, [string]$Url, $Timeout, $Body = $null) {
-        $p = [ordered]@{ method = 'POST'; url = $Url; authentication = 'genericCredentialType'; genericAuthType = 'httpHeaderAuth' }
-        if ($Body) { $p['sendBody'] = $true; $p['specifyBody'] = 'json'; $p['jsonBody'] = $Body }
-        $p['options'] = [ordered]@{ timeout = $Timeout; response = [ordered]@{ response = [ordered]@{ fullResponse = $true; neverError = $true; responseFormat = 'autodetect' } } }
-        [ordered]@{ parameters = $p; type = 'n8n-nodes-base.httpRequest'; typeVersion = 4.2; position = $Pos; id = (New-Id); name = $Name
-                    onError = 'continueRegularOutput'; alwaysOutputData = $true; credentials = @{ httpHeaderAuth = $CRED_KERN } }
-    }
+    # Die Schleifen unten wiederholen mit derselben run_id. Werte beim Namen statt aus `$json, weil beide Knoten in einer Schleife liegen.
     $kernStart = New-KernHttpNode 'Start kern run' @(220, 760) 'http://127.0.0.1:8095/runs' 10000 `
         "={{ JSON.stringify({ run_id: `$('Runtime').first().json.run_id, agent: String(`$('Start').first().json.agent || ''), task: String(`$('Start').first().json.task || ''), chat_id: String(`$('Start').first().json.chat_id || '') }) }}"
     $kernStarted = Build-If 'Kern run started?' @(440, 760) "={{ Number(`$json.statusCode) === 202 }}" 'true' 'equals' 'boolean'

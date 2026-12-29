@@ -118,7 +118,7 @@ ALTER TABLE core.services ADD COLUMN IF NOT EXISTS package text NOT NULL DEFAULT
 -- Paket-Tool-Services (docs/package-contract.md §5): ein Nicht-Core-Paket stellt Werkzeuge
 -- fuer fremde Agenten bereit; Name in dieser Tabelle qualifiziert '<package>:<alias>' (globaler PK -> keine
 -- Kollision zwischen Anbietern), Core-Zeilen bleiben unqualifiziert. `permission` = wer das Werkzeug ueber den
--- Vermittler agent.sub_dispatch_tool nutzen darf; Entscheidung in core.fn_resolve_service (PDP). Default
+-- Dienst kern (services.ts, tapped.ts) nutzen darf; Entscheidung in core.fn_resolve_service (PDP). Default
 -- 'owner_only' = fail-closed (Paritaet core.callback_handlers.member_permeable DEFAULT false); der Seeder
 -- schreibt den Manifest-Wert. Bestand = nur Core-Zeilen, erfuellen beide CHECKs.
 ALTER TABLE core.services ADD COLUMN IF NOT EXISTS permission text NOT NULL DEFAULT 'owner_only';

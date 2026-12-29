@@ -1,4 +1,4 @@
-// Versicherung ändern, samt Beitrag, Kündigung und Wieder-Aufnahme. Zwilling von packages/finance/build/workflows/tools/set_insurance.ps1.
+// Versicherung ändern, samt Beitrag, Kündigung und Wieder-Aufnahme.
 import { DATE_HINT_FORWARD } from '../../../core/kern/lib/date_hint.ts';
 import { defineWriteTool, withCard, type CardLine, type CardValue, type JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, domKey, eur, lines, rhythm, text, tpl } from '../lib/card_lines.ts';

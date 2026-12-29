@@ -179,6 +179,8 @@ try {
     # Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf (wie scripts/infra_test.ps1).
     $missing = @($Id | Where-Object { $_ -notin @($Cases | ForEach-Object { $_.id }) })
     if ($missing.Count) { throw "Testfall nicht gefunden: $($missing -join ', ')." }
+    # Die Laufzeit-Szenarien kennt die Auswahl nicht: der Name des Beraters sagt, wessen Dienst gebraucht wird.
+    Start-TestKernForCases $Container $RepoRoot @([pscustomobject]@{ tool = $AdvisorTool }) (Get-TestRouteAgent)
     foreach ($c in $Cases) {
         if ($Id.Count -and $Id -notcontains $c.id) { continue }
         $ran++
@@ -187,6 +189,7 @@ try {
         catch { $failed++; Write-CaseAbort -ErrorRecord $_ -CaseId $c.id }
     }
 } finally {
+    Stop-KernCases
     Reset-Rollout
     Reset-EffectStub
     Invoke-Sql "UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'plan_rollout';" | Out-Null

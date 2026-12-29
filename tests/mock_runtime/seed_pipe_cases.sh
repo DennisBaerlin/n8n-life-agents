@@ -67,4 +67,16 @@ else
   fail "S2 Context-Kopf: erster Treffer" "exit $rc (141 = SIGPIPE)"
 fi
 
+# S3: Ein Paket mit runtime kern hat keinen Ablauf mehr. Seine Dienste bekommen die feste Marke statt einer Kennung, auch wenn noch ein
+# gleichnamiger Ablauf im Baum laege; ein n8n-Paket ohne passenden Ablauf bekommt weiter keine Zeile.
+mkdir -p "$REPO/packages/moved" "$REPO/packages/lost"
+printf '%s\n' '{"name":"moved","runtime":"kern","provides":{"services":{"find":{"workflow":"wf.first.a","description":"d","permission":"adults_only"}}}}' > "$REPO/packages/moved/manifest.json"
+printf '%s\n' '{"name":"lost","provides":{"services":{"find":{"workflow":"wf.gone","description":"d","permission":"adults_only"}}}}' > "$REPO/packages/lost/manifest.json"
+_run _seed_services
+if [ "$rc" -eq 0 ] && grep -qF "VALUES ('moved:find', 'kern', 'moved', 'adults_only', 'd')" "$W/out" && ! grep -qF "'lost:find', " "$W/out"; then
+  pass "S3 core.services: Dienst eines umgezogenen Pakets traegt die Marke kern"
+else
+  fail "S3 core.services: Dienst eines umgezogenen Pakets" "exit $rc: $(grep -F ':find' "$W/out" | tr '\n' ' ')"
+fi
+
 exit "$fails"

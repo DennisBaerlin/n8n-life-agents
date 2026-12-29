@@ -8,8 +8,8 @@
 --     disbursement_date, interest_rate, interest_rate_fixed_until, term_end_date (Laufzeitende = Termin der letzten Rate;
 --     bei Schlussrate deren Termin, Betrag in notes), monthly_annuity, schedule_day_of_month (1-28 | -1 | -2),
 --     first_payment_date (echtes erstes/naechstes Ratendatum; Pflicht, sobald monthly_annuity gesetzt ist), notes,
---     disbursement_account_id (im n8n aufgeloest; NULL = keine Auszahlungsbuchung),
---     debit_account_id (Rate; im n8n aufgeloest), real_estate_id (optional),
+--     disbursement_account_id (vom Werkzeug aufgeloest; NULL = keine Auszahlungsbuchung),
+--     debit_account_id (Rate; vom Werkzeug aufgeloest), real_estate_id (optional),
 --     installment_count (optional, 1-999: Anzahl der Raten eines frischen Ratenkaufs mit original_amount; die fn setzt
 --     term_end_date = n-ter Termin des Rasters fn_schedule_occurrences ab first_payment_date und monthly_annuity =
 --     original_amount / Anzahl nur bei Zins 0 und glatter Teilung in Cent; eine genannte Rate gilt wie genannt, ohne Zins nur,
@@ -87,7 +87,7 @@ DECLARE
     v_labels    TEXT[];
     v_inst_end  DATE;
     v_nums      JSONB;
-    v_re_raw    TEXT    := NULLIF(btrim(p->>'real_estate_id', ' ''"'), '');   -- Anfuehrungszeichen weg wie bei der Karte (create_loan.ps1)
+    v_re_raw    TEXT    := NULLIF(btrim(p->>'real_estate_id', ' ''"'), '');   -- Anfuehrungszeichen weg wie bei der Karte (kern/tools/create_loan.ts)
     v_re_id     INT;
     v_pay_tx    INT;
     v_card      JSONB := '[]'::jsonb;

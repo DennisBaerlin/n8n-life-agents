@@ -1,11 +1,12 @@
 // Käufe, Verkäufe und Kapitalmaßnahmen im Depot: von der Eingabe über die Karte bis zu dem, was danach gespeichert ist. Karten und Ablehnungen sind
-// mit dem gebauten n8n-Ablauf verglichen, Beschreibung und Felder in finance_lib.test.ts, die Kurs-Suche selbst in finance_prices.test.ts.
+// mit dem letzten n8n-Ablauf (fixtures/shipped/finance_depot.json) verglichen, Beschreibung und Felder in finance_lib.test.ts, die Kurs-Suche
+// selbst in finance_prices.test.ts.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { FnName, HttpClient, Json, JsonObject } from '../src/types.ts';
 import { OWNER, PARTNER } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
+import { builtNodes, evaluate, manifestOf, nodeOf, toolBench } from './tool_bench.ts';
 import type { Node, ToolBench } from './tool_bench.ts';
 
 // Kurs-Dienst als Attrappe: Die Suche findet jede Notierung, null = er ist nicht erreichbar.
@@ -20,9 +21,9 @@ const http: HttpClient = { async request({ url }) {
 } };
 
 let b: ToolBench;
-let day: Record<'today' | 'ago2' | 'ago3' | 'month1', string>;
+let day: Record<'today' | 'ago2' | 'ago3' | 'ago30' | 'last_year', string>;
 before(async () => {
-  b = await toolBench('finance', 'finance', { http });
+  b = await toolBench('finance', 'finance', { shipped: 'finance_depot', http });
   const account = (p: JsonObject) => b.admin.fn('finance.fn_create_account' as FnName, p);
   const { account_id: giro } = await account({ name: 'Giro', account_type: 'cash', opening_balance: 10000, opening_balance_date: '2 months ago' });
   await account({ name: 'Depot', account_type: 'stocks_depot', settlement_id: giro });
@@ -31,7 +32,7 @@ before(async () => {
   await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('Reise', 5000, current_date + 365, 'active')");
   await b.admin.many("SELECT finance.fn_ensure_currency('USD')");
   await b.admin.many("INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of, source) VALUES ('EUR', 'USD', 1.25, current_date, 'ecb')");
-  day = (await b.admin.one<typeof day>("SELECT d::text AS today, (d - 2)::text AS ago2, (d - 3)::text AS ago3, (d - interval '1 month')::date::text AS month1 FROM core.fn_today() d"))!;
+  day = (await b.admin.one<typeof day>("SELECT d::text AS today, (d - 2)::text AS ago2, (d - 3)::text AS ago3, (d - 30)::text AS ago30, (d + 1 - interval '1 year')::date::text AS last_year FROM core.fn_today() d"))!;
 });
 after(async () => { await b?.drop(); });
 
@@ -58,7 +59,8 @@ async function shippedQuote(tool: string, input: JsonObject, chat: number): Prom
   if (tool === 'book_stock_buy') r.effective = { ...(r.effective as JsonObject), provider_symbol: (JSON.parse(String(evaluate(dry.options!.queryReplacement!, rows))) as JsonObject).provider_symbol! };
   return { 'Resolve Yahoo symbol': found!.json, 'Dry run': { r } };
 }
-const card = async (tool: string, input: JsonObject, who = OWNER) => b.sameCard(tool, input, who, await shippedQuote(tool, input, who));
+// Ein aufgezeichneter Sollwert enthält die Kurs-Suche schon.
+const card = async (tool: string, input: JsonObject, who = OWNER) => b.sameCard(tool, input, who, manifestOf('finance').runtime === 'kern' ? {} : await shippedQuote(tool, input, who));
 
 // Positionen, Buchungen, Kapitalmaßnahmen und Zielgeld, je Zeile unter eigenem Namen.
 const STORED = `SELECT 'a ' || h.id AS key, to_jsonb(x) AS r FROM finance.depot_holdings h
@@ -100,8 +102,8 @@ const CASES: Case[] = [
       { symbol: 'MUSTER', depot: 'Krypto', name: 'MUSTER', shares: 0.5, avg: 200, feed: 'MUSTER-EUR', quoted: 'EUR' }, { symbol: 'MUSTER', category: 'buy', amount: -100, shares: 0.5, fee: 0, on: day.today }],
     input: { symbol: 'MUSTER', depot_name: 'Krypto', shares: 0.5, price_per_share: 200, quote_currency: 'EUR', provider_symbol: 'MUSTER-EUR' } },
   { title: 'schon gehaltene Position, nur in Dollar notiert', tool: 'book_stock_buy', listings: { ALT: at(100, 'USD') }, want: () => [{ holding_id: 'id', buy_tx_id: 'id', settlement_balance: 9289.7, settlement_change: 0, total_shares: 10, avg_purchase_price: 80, price_status: 'ok ALT' },
-      { symbol: 'ALT', depot: 'Depot', name: 'Altfonds', isin: 'IE00TEST0003', shares: 10, avg: 80, feed: 'ALT', quoted: 'USD', class: 'welt' }, { symbol: 'ALT', category: 'buy', amount: -800, shares: 10, fee: 0, on: day.month1 }, { category: 'position_takeover', amount: 800, on: day.month1 }],
-    input: { isin: 'IE00TEST0003', symbol: 'ALT', name: 'Altfonds', depot_name: 'Depot', shares: 10, cost_basis_total: '800', existing_position: 'true', transaction_date: '1 month ago', asset_class: 'welt' } },
+      { symbol: 'ALT', depot: 'Depot', name: 'Altfonds', isin: 'IE00TEST0003', shares: 10, avg: 80, feed: 'ALT', quoted: 'USD', class: 'welt' }, { symbol: 'ALT', category: 'buy', amount: -800, shares: 10, fee: 0, on: day.ago30 }, { category: 'position_takeover', amount: 800, on: day.ago30 }],
+    input: { isin: 'IE00TEST0003', symbol: 'ALT', name: 'Altfonds', depot_name: 'Depot', shares: 10, cost_basis_total: '800', existing_position: 'true', transaction_date: '30 days ago', asset_class: 'welt' } },
   { title: 'Einzelkäufe statt der Übernahme', tool: 'replace_holding_lots', want: () => [{ holding_id: 'id', group_id: 'id', shares_before: 10, total_shares: 12, avg_before: 80, avg_purchase_price: 83.41666667, settlement_balance: 9289.7, settlement_change: 0 },
       { shares: 12, avg: 83.41666667 }, { gone: 'buy' }, { gone: 'position_takeover' }, { symbol: 'ALT', category: 'buy', amount: -280, shares: 4, fee: 0, on: '2026-01-05' }, { category: 'position_takeover', amount: 280, on: '2026-01-05' }, { symbol: 'ALT', category: 'buy', amount: -721, shares: 8, fee: 1, on: '2026-02-05' }, { category: 'position_takeover', amount: 721, on: '2026-02-05' }],
     input: { depot_name: 'Depot', position: 'ALT', lots: '[{"date":"2026-01-05","shares":4,"price_per_share":70},{"date":"2026-02-05","shares":"8","cost_basis_total":"720,00","order_fee":1}]' } },
@@ -167,7 +169,7 @@ test('book_stock_sell: Nein ändert nichts; zwei Karten für dieselben Stücke v
   assert.deepEqual(await changes(sold), []);
 });
 
-// Jede Eingabe trägt auch den nächsten Fehler: Gemeldet wird der erste. node: Knoten des gebauten Ablaufs, code: seine Kennung.
+// Jede Eingabe trägt auch den nächsten Fehler: Gemeldet wird der erste. node: Knoten des letzten n8n-Ablaufs, code: seine Kennung.
 const REFUSALS: [tool: string, node: string, code: string | undefined, input: JsonObject][] = [
   ['book_stock_buy', 'Depot ambiguous', undefined, { depot_name: 'Doppelt', shares: -1 }],
   // Ein Geldkonto ist kein Depot.
@@ -180,12 +182,20 @@ const REFUSALS: [tool: string, node: string, code: string | undefined, input: Js
   ['book_corporate_action', 'Holding not found', 'holding_not_found', { depot_name: 'Depot', position: 'NICHTS', kind: 'fusion', action_date: 'today' }],
   ['book_corporate_action', 'Dry run rejected', 'invalid_kind', { depot_name: 'Depot', position: 'ALT', kind: 'fusion', action_date: 'today' }],
 ];
-test('Ablehnungen vor der Karte: wörtlich, mit Kennung und Kandidaten, in der Reihenfolge des gebauten Ablaufs', async () => {
+test('Ablehnungen vor der Karte: wörtlich, mit Kennung und Kandidaten, in der Reihenfolge des letzten n8n-Ablaufs', async () => {
   listings = {};
+  // Auch ein Probelauf verbraucht Kennungen, und die des n8n-Ablaufs fallen später weg: Im Sollwert steht statt der Kennung das Kürzel der Position.
+  const held = await b.admin.many<{ id: number; symbol: string }>('SELECT id, symbol FROM finance.depot_holdings');
+  const swapHeld = (r: JsonObject, from: 'id' | 'symbol', to: 'id' | 'symbol') => JSON.parse(JSON.stringify(r, (k, v: Json) =>
+    (k === 'holding_id' ? (held.find((h) => h[from] === v) ?? assert.fail(`Position ${String(v)}`))[to] : v))) as JsonObject;
   for (const [tool, node, code, input] of REFUSALS) {
-    const built = b.shipped(tool, input, OWNER, node === 'Dry run rejected' ? await shippedQuote(tool, input, OWNER) : {});
-    const want: JsonObject = { ok: false, ...(node === 'Dry run rejected' && { card_sent: false }), error: await built(node, 'error') as string };
-    if (code) Object.assign(want, { code: await built(node, 'code'), candidates: await built(node, 'candidates') });
+    const said = swapHeld(await b.recorded(`${tool} ${JSON.stringify(input)}: ${node}`, async () => {
+      const built = b.shipped(tool, input, OWNER, node === 'Dry run rejected' ? await shippedQuote(tool, input, OWNER) : {});
+      // Der Satz zu „tomorrow“ nennt auch den Tag ein Jahr davor: zu weit weg für einen Abstand zu heute.
+      const error = String(await built(node, 'error')).replaceAll(day.last_year, '{{Vorjahr}}');
+      return swapHeld({ error, ...(code && { code: await built(node, 'code'), candidates: await built(node, 'candidates') }) } as JsonObject, 'id', 'symbol');
+    }), 'symbol', 'id');
+    const want: JsonObject = { ok: false, ...(node === 'Dry run rejected' && { card_sent: false }), ...said, error: String(said.error).replaceAll('{{Vorjahr}}', day.last_year) };
     assert.deepEqual(await b.result(tool, input), want, `${tool}, ${node}`);
     assert.equal(want.code, code);
   }

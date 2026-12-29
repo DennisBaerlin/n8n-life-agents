@@ -3,7 +3,7 @@
 --   Legt eine standalone wiederkehrende Einnahme/Ausgabe an (Gehalt, Miete, Abo, Rentenzahlung,
 --   Mitgliedschaft) — nicht fuer Versicherung/Kredit/Sparrate (eigene Tools). Vorzeichen aus
 --   direction: income -> +amount, expense -> -amount. INSERT via gemeinsamen Helper
---   fn_add_recurring_payment. Eingabe jsonb: name, account_id (n8n-resolved), direction
+--   fn_add_recurring_payment. Eingabe jsonb: name, account_id (vom Werkzeug aufgeloest), direction
 --   ('income'|'expense'), amount (positiv), schedule_interval (opt, default 1), schedule_unit,
 --   schedule_day_of_month (opt), first_payment_date, valid_from (opt, default first_payment_date),
 --   valid_to (opt; letzter gueltiger Tag, inklusiv wie vom Nutzer genannt -> gespeichert wird der Folgetag,

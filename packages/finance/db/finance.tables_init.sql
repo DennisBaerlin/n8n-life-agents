@@ -239,7 +239,7 @@ $$;
 -- rate = wie viele <quote>-Einheiten pro 1 <base>-Einheit (EUR-quotiert, EZB-Konvention:
 -- z. B. base=EUR, quote=CLP, rate=1450 => 1 EUR = 1450 CLP). Umrechnung eines CLP-Betrags
 -- nach EUR: betrag / rate.
--- Befuellt vom deterministischen Cron agent.finance.cron_refresh_fx_rates (HTTP -> Upsert, kein LLM);
+-- Befuellt vom deterministischen Zeitplan finance.refresh_fx_rates (Dienst kern; HTTP -> Upsert, kein LLM);
 -- Roll-up-Views konvertieren per As-of-Lookup (juengster as_of <= Stichtag). Datiert, damit auch
 -- realisierte Event-Kurse (Cross-Currency-Transfer) nachschlagbar bleiben.
 -- ============================================================
@@ -263,7 +263,7 @@ CREATE INDEX IF NOT EXISTS idx_fx_rates_source_as_of
 -- MARKET PRICES (Markt-Preis-Feed der Core-Advisor-Engine, datiert wie fx_rates)
 -- Pro gehaltenem Depot-Symbol ein datierter Kurs in seiner Native-Waehrung (= Holding-Waehrung);
 -- die Roll-up-/Drift-Views rechnen den Marktwert (shares x price) und konvertieren via finance.fn_to_eur.
--- Befuellt vom deterministischen Cron agent.finance.cron_refresh_market_prices (Yahoo Finance v8/chart fuer
+-- Befuellt vom deterministischen Zeitplan finance.refresh_market_prices (Dienst kern; Yahoo Finance v8/chart fuer
 -- Aktien/ETF und Krypto (TICKER-FIAT); HTTP -> finance.fn_upsert_market_prices, kein LLM). Symbol ist der stabile
 -- Join-Key (immer vorhanden; isin NULL bei Krypto). PK (symbol, as_of) = idempotenter Tages-Upsert.
 -- ============================================================
@@ -633,7 +633,7 @@ $$;
 -- Kontotypen eines Sparziels (Allowlist, sicher-per-Default wie oben). Topf = saldo-basiertes Konto, in das eine Sparrate
 -- fliesst und dessen Saldo die Zuordnungen deckt (cash/fixed_deposit/p2p). Zuordenbar (Journal
 -- savings_goal_reserve_entries) = Topf-Typen + Depots (Marktwert = Deckung). Kredit nie. Im Init, weil die Views in
--- R__finance_views (alphabetisch vor R__fn_*) und die n8n-Resolver sie lesen.
+-- R__finance_views (alphabetisch vor R__fn_*) und die Werkzeuge sie lesen.
 CREATE OR REPLACE FUNCTION finance.fn_goal_pot_account_types()
 RETURNS finance.account_type[] LANGUAGE sql IMMUTABLE AS $$
     SELECT ARRAY['cash', 'fixed_deposit', 'p2p']::finance.account_type[];

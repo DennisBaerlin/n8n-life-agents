@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $repo 'scripts/lib/router_history.ps1')
+. (Join-Path $repo 'scripts/lib/config_reads.ps1')   # Get-KernSources
 $failed = 0
 . (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That
 function Read-Repo([string]$Path) { [System.IO.File]::ReadAllText((Join-Path $repo $Path), $utf8) }
@@ -41,7 +42,8 @@ Assert-That (($m | Where-Object table -ceq 'guide_chat_memory').messages[0].cont
 $threw = $false; try { [void](Get-AgentMemoryHistory (ConvertTo-Turn '{"button":true,"agent":"agent.finance_advisor","output":"x","net":{"agent":"agent.finance","output":"y"}}')) } catch { $threw = $true }
 Assert-That $threw 'Knopf zusammen mit handover/net: klare Ablehnung'
 Assert-That ((Get-PrevSpecialistBlock 'agent.finance' "NO_REPLY`nCHOICES a | b") -ceq '' -and (Get-PrevSpecialistBlock 'agent.finance' ('a' * 2000 + 'ENDE')).Contains('"' + ('a' * 1496) + 'ENDE"')) 'Block wie im Betrieb: nur System-Zeilen = keiner, sonst die letzten 1500 Zeichen'
-$names = @(Get-ChildItem (Join-Path $repo 'packages/*/build/workflows/agent.*.ps1') | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $utf8) }) -join "`n"
+$names = (@(Get-ChildItem (Join-Path $repo 'packages/*/build/workflows/agent.*.ps1') | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $utf8) }) +
+    @(Get-ChildItem (Join-Path $repo 'packages') -Directory | ForEach-Object { Get-KernSources $_.FullName 'agents' } | ForEach-Object { "agent.$([regex]::Match($_.Text, "memory: \{ name: '(\w+)'").Groups[1].Value)_chat_memory" })) -join "`n"
 $all = @(Get-ChildItem (Join-Path $repo 'tests/agent/core') -Filter 'orch_cases*.json' | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json } | Where-Object { $_.router_history })
 $tables = @($all | ForEach-Object { Get-AgentMemoryHistory $_.router_history } | ForEach-Object { $_.table } | Sort-Object -Unique)
 Assert-That ($tables.Count -ge 3 -and @($tables | Where-Object { -not $names.Contains("agent.$_") }).Count -eq 0) "jede Tabelle der Faelle steht in einem Agenten-Bauplan ($($tables -join ', '))"

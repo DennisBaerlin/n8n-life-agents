@@ -1,3 +1,18 @@
 [
-  {"id": "e2e60", "name": "create_loan: Ratenkauf mit installment_count -> Rate und Laufzeitende aus der Datenbank (Schema-Fidelity)", "task": "Lege den Kredit '__E2E__ RK Fernseher' an: Ratenkauf bei Beispielmarkt über 1.200 Euro in 12 Raten, 0 Prozent Zinsen, erste Rate am {{date:+1m@1}} vom __E2E__ RK Giro.", "chat_id": "test_e2e_e2e60", "setup_sql": "SELECT pg_temp.ok('__E2E__ RK Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ RK Giro','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',2000)));", "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RK Giro' AND status = 'active') = 1 AND NOT EXISTS (SELECT 1 FROM finance.loans WHERE name = '__E2E__ RK Fernseher')", "verify_sql": "SELECT count(*) FROM finance.loans l JOIN finance.recurring_payments r ON r.id = l.recurring_payment_id WHERE l.name = '__E2E__ RK Fernseher' AND l.original_amount = 1200 AND l.interest_rate = 0 AND r.amount = -100 AND l.term_end_date = (r.first_payment_date + interval '11 months')::date;", "expect": 1, "is_negative": false, "expected_behavior": "Nach der bestaetigten Karte meldet der Buchhalter den Ratenkauf als angelegt: monatliche Rate 100 Euro und letzte Rate nach 12 Raten, beides so, wie es die Datenbank geliefert hat (keine eigene Rechnung).", "notes": "Schema-Fidelity des neuen Feldes installment_count (tool_create_loan -> fn_create_loan); DB-Logik test_fn_create_loan_installments."}
+  {
+    "id": "e2e60",
+    "name": "create_loan: Ratenkauf mit installment_count -> Rate und Laufzeitende aus der Datenbank (Schema-Fidelity)",
+    "task": "Lege den Kredit '__E2E__ RK Fernseher' an: Ratenkauf bei Beispielmarkt über 1.200 Euro in 12 Raten, 0 Prozent Zinsen, erste Rate am {{date:+1m@1}} vom __E2E__ RK Giro.",
+    "chat_id": "test_e2e_e2e60",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ RK Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ RK Giro','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',2000)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RK Giro' AND status = 'active') = 1 AND NOT EXISTS (SELECT 1 FROM finance.loans WHERE name = '__E2E__ RK Fernseher')",
+    "verify_sql": "SELECT count(*) FROM finance.loans l JOIN finance.recurring_payments r ON r.id = l.recurring_payment_id WHERE l.name = '__E2E__ RK Fernseher' AND l.original_amount = 1200 AND l.interest_rate = 0 AND r.amount = -100 AND l.term_end_date = (r.first_payment_date + interval '11 months')::date;",
+    "expect": 1,
+    "is_negative": false,
+    "expected_behavior": "Nach der bestaetigten Karte meldet der Buchhalter den Ratenkauf als angelegt: monatliche Rate 100 Euro und letzte Rate nach 12 Raten, beides so, wie es die Datenbank geliefert hat (keine eigene Rechnung).",
+    "notes": "Schema-Fidelity des neuen Feldes installment_count (tool_create_loan -> fn_create_loan); DB-Logik test_fn_create_loan_installments.",
+    "sent": [
+      {"to": "880055071", "text": "Neuen Kredit anlegen\n\n• Name: __E2E__ RK Fernseher\n• Kreditgeber: Beispielmarkt\n• Kreditnehmer: Haushalt/gemeinsam\n• Kreditbetrag (urspr.): 1.200,00 €\n• Aktuelle Restschuld: 1.200,00 € (laufender Kredit, Stand heute)\n• Zinssatz: 0 % p.a.\n• Laufzeitende: {{tag:+12m@1|de}}\n• Restschuld Laufzeitende (voraussichtlich, bei gleichem Zins, ohne Sondertilgung): 0,00 €\n• Monatsrate: 100,00 €\n• Aufteilung 1. Rate: 0,00 € Zins + 100,00 € Tilgung\n• Erste Rate: {{tag:+1m@1|de}}\n• Abbuchungstag: —\n• Abbuchungskonto (Rate): 🏦 __E2E__ RK Giro\n• Auszahlung auf eigenes Konto: nein (an Dritte / bereits gelaufen)"}
+    ]
+  }
 ]

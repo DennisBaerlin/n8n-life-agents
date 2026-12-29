@@ -4,7 +4,7 @@
 --   wird in amount gefaltet (Anschaffungskosten) und separat in order_fee gespeichert; shares
 --   und average_purchase_price pflegt die DB per Trigger (gleitender Durchschnitt, fn_holding_avg_cost).
 --   Eingabe jsonb:
---   depot_id, settlement_id (= settlement_account_id; im n8n aufgeloest), isin, symbol (optional bei ISIN -- fn_holding_symbol:
+--   depot_id, settlement_id (= settlement_account_id; vom Werkzeug aufgeloest), isin, symbol (optional bei ISIN -- fn_holding_symbol:
 --   ohne Ticker ist die ISIN die Kennung), name (optional, Default = Kennung), shares, price_per_share,
 --   order_fee, transaction_date (ISO oder relativ, leer = heute), asset_class (optional -- Allokations-Block-key, lowercase snake; Auto-Tag,
 --   nur beim Anlegen der Holding gesetzt, Format-Verstoss -> {ok:false}),

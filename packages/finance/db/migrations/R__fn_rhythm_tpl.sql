@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_rhythm_tpl (READ, IMMUTABLE) -- Zahlungs-Rhythmus als Text-Baustein fuer Kartenzeilen aus der DB
---   Dieselbe Regel wie der Karten-Helfer Get-FinanceRhythmLine (hitl_lines.ps1): Intervall 1 oder 3/6/12 Monate -> ein Wort
+--   Dieselbe Regel wie der Karten-Helfer rhythm (packages/finance/kern/lib/card_lines.ts): Intervall 1 oder 3/6/12 Monate -> ein Wort
 --   (finance.tpl.plain mit finance.enum.credit_rhythm: monatlich, vierteljaehrlich ...), sonst finance.tpl.every_unit
 --   („alle n <Einheit>“, finance.enum.schedule_unit). Gerendert beim Senden in der Sprache des Empfaengers.
 --   Eingabe: p_interval (NULL -> 1), p_unit (day/week/month/year). Rueckgabe: core.fn_ui_tpl-Objekt.

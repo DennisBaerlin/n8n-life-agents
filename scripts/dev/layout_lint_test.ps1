@@ -48,6 +48,8 @@ $pkgs = [ordered]@{
 $want = @(
     "L2: packages/altleer/ fehlt Pflicht-Verzeichnis 'build/'."
     "L2: packages/altleer/ fehlt Pflicht-Verzeichnis 'workflows/'."
+    "L2: packages/dienst/ laeuft im Dienst kern und hat noch 'build/workflows/'"
+    "L2: packages/dienst/ laeuft im Dienst kern und hat noch 'workflows/'"
     "L2: packages/ohnekern/ fehlt Pflicht-Verzeichnis 'kern/'."
     "L2: packages/zweiformen/ laeuft im Dienst kern und hat noch 'build/workflows/'"
     "L2: packages/zweiformen/ laeuft im Dienst kern und hat noch 'workflows/'"

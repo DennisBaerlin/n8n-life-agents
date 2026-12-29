@@ -1,6 +1,6 @@
 -- packages/finance/db/migrations/R__fn_upsert_market_prices.sql
 -- fn_upsert_market_prices (ATOMIC WRITE)
--- Atomarer Markt-Preis-Upsert. Vom Cron agent.finance.cron_refresh_market_prices aufgerufen
+-- Atomarer Markt-Preis-Upsert. Vom Zeitplan finance.refresh_market_prices aufgerufen
 -- (Yahoo Finance fuer Aktien/ETF und Krypto -> diese fn, kein LLM; der Cron uebergibt source='yahoo').
 -- Wie fn_upsert_fx_rates eine eigene fn, damit die Upsert-Invarianten deterministisch testbar sind
 -- (tests/db/finance/test_fn_upsert_market_prices.sql). Provider-agnostisch.

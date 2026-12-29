@@ -1,9 +1,8 @@
 // Abgleich-Wächter: Solange ein Paket noch in n8n läuft, ändert sich dort weiter, was der Kern schon nachgebaut hat. Je Kern-Datei stehen in
 // fixtures/source_state.json ihre Quellen im gebauten n8n-Ablauf, "<Ablauf>" oder "<Ablauf>#<Knoten>", mit Prüfsumme. Wird der Test rot:
 // die Änderung in der genannten Datei nachziehen, dann die Zeile durch die ausgegebene ersetzen. Neue Kern-Datei: Zeile mit leeren Summen
-// eintragen, der Test nennt sie. Eine Datei in provisioning/kern/src braucht eine Zeile mit jedem gebauten Ablauf, den sie nennt. Von einem
-// umgezogenen Paket gilt das nur noch für Abläufe, die es gibt (Dienste aus provides.services bleiben in n8n); sonst schützen feste Werte in
-// seinen eigenen Tests.
+// eintragen, der Test nennt sie. Eine Datei in provisioning/kern/src braucht eine Zeile mit jedem gebauten Ablauf, den sie nennt. Ein
+// umgezogenes Paket hat keine Zeile mehr: Feste Werte in seinen eigenen Tests schützen es.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -20,10 +19,11 @@ interface Workflow { id: string; name: string; pkg: string; nodes: Node[]; conne
 const STATE = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'source_state.json'), 'utf8')) as State;
 const list = (dir: string): string[] => (existsSync(join(REPO, dir)) ? readdirSync(join(REPO, dir)).sort().map((f) => `${dir}/${f}`) : []);
 const MOVED = packagesIn('kern');
-const kernFiles = (...kinds: string[]): string[] => packagesIn('n8n').flatMap((p) => kinds.flatMap((k) => list(`packages/${p}/kern/${k}`))).filter((f) => f.endsWith('.ts'));
+const filesOf = (pkgs: readonly string[], kinds: readonly string[]): string[] => pkgs.flatMap((p) => kinds.flatMap((k) => list(`packages/${p}/kern/${k}`))).filter((f) => f.endsWith('.ts'));
+const kernFiles = (...kinds: string[]): string[] => filesOf(packagesIn('n8n'), kinds);
 
 function loadWorkflows(): Map<string, Workflow> {
-  const files = [...packagesIn('n8n'), ...MOVED].flatMap((pkg) => list(`packages/${pkg}/workflows`).map((file) => ({ pkg, file }))).filter(({ file }) => file.endsWith('.json') && !file.includes('test_harness'));
+  const files = packagesIn('n8n').flatMap((pkg) => list(`packages/${pkg}/workflows`).map((file) => ({ pkg, file }))).filter(({ file }) => file.endsWith('.json') && !file.includes('test_harness'));
   return new Map(files.map(({ pkg, file }) => {
     const wf = { ...JSON.parse(readFileSync(join(REPO, file), 'utf8')) as Workflow, pkg };
     return [wf.name, wf];
@@ -61,18 +61,7 @@ function current(state: State, workflows: Map<string, Workflow>): State {
 }
 const changed = (file: string, then: State, now: State): string[] => Object.keys(then[file]!).filter((s) => now[file]![s] !== then[file]![s] || now[file]![s] === 'fehlt');
 
-// Umgezogene Pakete: Es zählt, was noch in n8n liegt, nicht das Paket. Pflicht ist die Zeile nur bei Diensten: Was sonst bleibt
-// ($KernStaysInN8n in agent_routing.ps1), hat nicht immer eine Kern-Datei.
-const servicesOf = (pkg: string): string[] => Object.values((JSON.parse(readFileSync(join(REPO, 'packages', pkg, 'manifest.json'), 'utf8')) as { provides?: { services?: Record<string, string | { workflow: string }> } }).provides?.services ?? {})
-  .map((v) => (typeof v === 'string' ? v : v.workflow));
-function movedProblems(state: State, workflows: Map<string, Workflow>, moved: readonly string[], services = moved.flatMap(servicesOf)): string[] {
-  const named = new Set(Object.values(state).flatMap((row) => Object.keys(row).map((source) => source.split('#')[0]!)));
-  return [
-    ...Object.entries(state).filter(([file]) => moved.some((p) => file.startsWith(`packages/${p}/`)))
-      .flatMap(([file, row]) => Object.keys(row).filter((s) => !workflows.has(s.split('#')[0]!)).map((s) => `${file}: ${s} gibt es nicht mehr`)),
-    ...[...workflows.values()].filter((wf) => moved.includes(wf.pkg) && services.includes(wf.name) && !named.has(wf.name)).map((wf) => `${wf.name}: läuft noch in n8n, ohne Zeile`),
-  ];
-}
+const movedRows = (state: State, moved: readonly string[]): string[] => Object.keys(state).filter((file) => moved.some((p) => file.startsWith(`packages/${p}/`)));
 
 test('jede Kern-Datei nennt ihre n8n-Quelle', () => {
   const rows = Object.keys(STATE);
@@ -80,11 +69,12 @@ test('jede Kern-Datei nennt ihre n8n-Quelle', () => {
   assert.deepEqual(rows.filter((f) => !Object.keys(STATE[f]!).length), [], 'Zeile ohne Quelle');
   assert.deepEqual(kernFiles('agents', 'tools', 'crons', 'services').filter((f) => !STATE[f]), [], 'Kern-Datei ohne Zeile');
   // Eine Hilfsdatei ohne eigenen Ablauf steckt in den Abläufen der Dateien, die sie einbinden; deren Meldung nennt sie mit.
-  const reached = new Set(rows.flatMap((f) => imports(f)));
+  // Bindet sie nur noch ein umgezogenes Paket ein, hat sie in n8n keine Quelle mehr.
+  const reached = new Set([...rows, ...filesOf(MOVED, ['agents', 'tools', 'crons', 'services'])].flatMap((f) => imports(f)));
   assert.deepEqual(kernFiles('lib').filter((f) => !STATE[f] && !reached.has(f)), [], 'Hilfsdatei, die keine Zeile erreicht');
 
   const workflows = loadWorkflows();
-  assert.deepEqual(movedProblems(STATE, workflows, MOVED), [], 'umgezogenes Paket');
+  assert.deepEqual(movedRows(STATE, MOVED), [], 'Zeile eines umgezogenen Pakets');
   const unlisted = readdirSync(join(REPO, 'provisioning/kern/src'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => posix.join('provisioning/kern/src', f)).flatMap((f) => {
     const copied = new Set([...readFileSync(join(REPO, f), 'utf8').matchAll(/\b(?:agent|core)\.sub_\w+|\bagent\.tool_\w+/g)].map(([name]) => name).filter((name) => workflows.has(name)));
     const listed = new Set(Object.keys(STATE[f] ?? {}).map((s) => s.split('#')[0]!));
@@ -129,23 +119,17 @@ test('Gegenprobe: ein verfälschtes Zeichen nennt genau die betroffene Kern-Date
     assert.equal(typeof p[key], 'string');
     p[key] = `${(p[key] as string).slice(0, -1)}~`;
   };
-  assert.deepEqual(falsify('agent.finance.tool_extract_finance_document', edit('List files', 'jsCode')), ['packages/finance/kern/tools/extract_finance_document.ts']);
-  assert.deepEqual(falsify('agent.finance', edit('tool_delete_loan', 'description')), ['packages/finance/kern/tools/delete_loan.ts']);
-  assert.deepEqual(falsify('agent.finance_advisor', edit('web_search', 'description')), ['packages/finance/kern/agents/finance_advisor.ts']);
-  assert.deepEqual(falsify('agent.finance.tool_extract_finance_document', (nodes) => {
+  assert.deepEqual(falsify('agent.tool_web_search', edit('Shape results', 'jsCode')), ['packages/core/kern/tools/web_search.ts']);
+  assert.deepEqual(falsify('agent.monitor', edit('tool_create_monitor_trigger', 'description')), ['packages/core/kern/tools/create_monitor_trigger.ts']);
+  assert.deepEqual(falsify('agent.monitor', edit('web_search', 'description')), ['packages/core/kern/agents/monitor.ts']);
+  assert.deepEqual(falsify('agent.tool_web_search', (nodes) => {
     for (const n of nodes) n.position = [1, 1];
     nodes.push({ name: 'Notiz', type: 'n8n-nodes-base.stickyNote', parameters: { content: 'neu' } });
   }), []);
 });
 
-test('Gegenprobe Umzug: Zeile und Ablauf eines Dienstes bleiben, die des Agenten fallen weg', () => {
-  const service = (name: string): Workflow => ({ id: name, name, pkg: 'p', nodes: [], connections: {}, settings: {} });
-  const workflows = new Map([service('agent.p.tool_read')].map((wf) => [wf.name, wf]));
-  const before: State = { 'packages/p/kern/agents/a.ts': { 'agent.a': '1' }, 'packages/p/kern/tools/read.ts': { 'agent.p.tool_read': '2', 'agent.a#tool_read': '3' }, 'packages/q/kern/tools/x.ts': { 'agent.q.tool_x': '4' } };
-  assert.deepEqual(movedProblems(before, workflows, ['p'], ['agent.p.tool_read']), ['packages/p/kern/agents/a.ts: agent.a gibt es nicht mehr', 'packages/p/kern/tools/read.ts: agent.a#tool_read gibt es nicht mehr']);
-  assert.deepEqual(movedProblems({ 'packages/p/kern/tools/read.ts': { 'agent.p.tool_read': '2' } }, workflows, ['p'], ['agent.p.tool_read']), []);
-  assert.deepEqual(movedProblems({ 'packages/p/kern/tools/read.ts': { 'agent.p.tool_read#Lesen': '2' } }, workflows, ['p'], ['agent.p.tool_read']), []);
-  assert.deepEqual(movedProblems({}, workflows, ['p'], ['agent.p.tool_read']), ['agent.p.tool_read: läuft noch in n8n, ohne Zeile']);
-  assert.deepEqual(movedProblems({}, workflows, ['p'], []), [], 'kein Dienst');
-  assert.deepEqual(movedProblems({}, workflows, [], []), []);
+test('Gegenprobe Umzug: Die Zeilen des umgezogenen Pakets müssen weg, die der anderen bleiben', () => {
+  const state: State = { 'packages/p/kern/tools/read.ts': { 'agent.p.tool_read': '2' }, 'packages/q/kern/tools/x.ts': { 'agent.q.tool_x': '4' } };
+  assert.deepEqual(movedRows(state, ['p']), ['packages/p/kern/tools/read.ts']);
+  assert.deepEqual(movedRows(state, []), []);
 });

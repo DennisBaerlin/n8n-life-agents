@@ -581,7 +581,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/router_history_test.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/(build/workflows/|manifest\.json$)|tests/agent/(core/orch_cases[^/]*|finance/finance_cases_handover)\.json$|scripts/(lib/(router_history|next_step_marker|choices_marker)|dev/router_history_test|build/lib/agent_routing|orch_test|e2e_test)\.ps1$)
+        files: ^(packages/[^/]+/(build/workflows/|kern/agents/|manifest\.json$)|tests/agent/(core/orch_cases[^/]*|finance/finance_cases_handover)\.json$|scripts/(lib/(router_history|config_reads|next_step_marker|choices_marker)|dev/router_history_test|build/lib/agent_routing|orch_test|e2e_test)\.ps1$)
 
       - id: lay-metrics-test
         priority: 10
@@ -646,13 +646,14 @@ repos:
 
       - id: account-label-lint
         priority: 10
-        # read-ok: packages -- liest nur packages/*/db/**/*.sql und packages/*/build/**/*.ps1, beide im files-Filter.
+        # read-ok: packages -- liest nur packages/*/db/**/*.sql, packages/*/build/**/*.ps1, packages/*/manifest.json und packages/*/kern/**/*.ts, alle im files-Filter.
         # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/account_label_allowlist.json (im Filter).
+        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
         name: account_label_lint (an account reaches users or the model only with its sign - fn_account_label or a *_label/symbol sibling; reasoned shrink-only allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/account_label_lint.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/db/.*\.sql|packages/[^/]+/build/.*\.ps1|tests/db/finance/test_account_label_canary\.sql|scripts/(account_label_lint\.ps1|build/account_label_allowlist\.json|lib/lint_allowlist\.ps1))$
+        files: ^(packages/[^/]+/db/.*\.sql|packages/[^/]+/build/.*\.ps1|packages/[^/]+/(manifest\.json|kern/.*\.ts)|tests/db/finance/test_account_label_canary\.sql|scripts/(account_label_lint\.ps1|build/account_label_allowlist\.json|lib/(lint_allowlist|config_reads)\.ps1))$
 
       - id: account-label-lint-test
         priority: 10

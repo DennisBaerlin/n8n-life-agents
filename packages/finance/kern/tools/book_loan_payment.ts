@@ -1,4 +1,4 @@
-// Kreditrate oder Sondertilgung buchen. Zwilling von packages/finance/build/workflows/tools/book_loan_payment.ps1.
+// Kreditrate oder Sondertilgung buchen.
 import { DATE_HINT } from '../../../core/kern/lib/date_hint.ts';
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, lines, text } from '../lib/card_lines.ts';

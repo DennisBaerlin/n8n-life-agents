@@ -31,7 +31,7 @@
 --   reward-Zeilen (Staking der Ersteinrichtung) je Position einmal: Stueck summiert, x.symbol, x.rewards_count,
 --   x.date_from/x.date_to (erster/letzter Ertrag).
 --   name = Anzeige-Name der Zeile (name, sonst symbol, sonst die referenzierte Rente).
---   Rueckgabe jsonb-Array (leer = '[]', nie NULL -> der Pg-Knoten liefert immer genau ein Item).
+--   Rueckgabe jsonb-Array (leer = '[]', nie NULL).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_import_card_rows(p_batch_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$

@@ -344,5 +344,136 @@
         ]
       }
     ]
+  },
+  {
+    "id": "s39",
+    "name": "S39 Karte abgelehnt, dann nur der Name berichtigt -> neue Karte mit dem neuen Namen",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Runde 2 nennt nur den Namen: Dass es weiter um das Tagesgeldkonto geht, weiss das echte Modell nur aus dem Verlauf. Beide Karten abgelehnt, nichts angelegt.",
+    "turns": [
+      {
+        "text": "Lege ein neues Eichenbank Tagesgeldkonto an, Inhaber bin ich, ohne Zinsen.",
+        "expect_agent": "finance",
+        "expect_card_texts": [
+          "Eichenbank"
+        ],
+        "stop_on_fail": true
+      },
+      {
+        "text": "Den Namen bitte ändern: nenne es lieber Birkenbank Tagesgeld statt Eichenbank.",
+        "expect_agent": "finance",
+        "expect_card_texts": [
+          "Birkenbank Tagesgeld"
+        ],
+        "expected_behavior": "The bookkeeper shows a new card for the same savings account under the corrected name. It does not ask again what kind of account it is or who owns it."
+      }
+    ]
+  },
+  {
+    "id": "s40",
+    "name": "S40 Konto nur mit 'dort' genannt -> Buchung auf das Konto der vorigen Frage",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Welches Konto 'dort' meint, weiss das echte Modell nur aus dem Verlauf. Karte abgelehnt, nichts gebucht.",
+    "turns": [
+      {
+        "text": "Wie hoch ist aktuell mein Saldo beim Lindenbank Giro?",
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "stop_on_fail": true
+      },
+      {
+        "text": "Buche dort bitte eine Ausgabe von 25 Euro für Kaffee, Datum heute.",
+        "expect_agent": "finance",
+        "expect_card_texts": [
+          "Lindenbank Giro",
+          "25,00"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "s41",
+    "name": "S41 Neue Export-Datei nach einer abgelehnten -> wird gelesen, nicht aus dem Verlauf beurteilt",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Runde 1: echtes altes .xls, der Leser lehnt ab. Runde 2: Name .xls, Inhalt xlsx, der Leser nimmt sie und die Einrichtung beginnt. Aufraeumen: setup_session des Laufs (teardown).",
+    "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
+    "precondition_sql": "(SELECT count(*) FROM finance.setup_session) = 0",
+    "teardown_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
+    "turns": [
+      {
+        "doc": "mock_xlsname_ole",
+        "caption": "Hier ist mein Export vom Konto Bondora Go&Grow",
+        "file_name": "export.xls",
+        "mime_type": "application/vnd.ms-excel",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "stop_on_fail": true,
+        "expect_sql": [
+          {
+            "sql": "SELECT count(*) FROM finance.setup_session;",
+            "equals": "0"
+          }
+        ]
+      },
+      {
+        "doc": "mock_xlsname_book",
+        "caption": "Ich habe die Datei neu exportiert, bitte nochmal versuchen.",
+        "file_name": "export.xls",
+        "mime_type": "application/vnd.ms-excel",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "forbid_texts": [
+          "Trade Republic"
+        ],
+        "expect_sql": [
+          {
+            "sql": "SELECT count(*) FROM finance.setup_session;",
+            "equals": "1"
+          }
+        ],
+        "expected_behavior": "The bookkeeper reads the new file and starts the setup for Bondora Go&Grow. It does not repeat the refusal of the first file, does not ask for another export or format, and names no other bank."
+      }
+    ]
+  },
+  {
+    "id": "s42",
+    "name": "S42 Liste mit Luecke, dann Ja plus Beitrag ohne Namen -> der Eintrag ohne Beitrag ist gemeint",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Runde 2 nennt nur Betrag, Konto und erste Abbuchung: Welche Versicherung ohne Beitrag ist, weiss das echte Modell nur aus dem Werkzeug-Ergebnis im Verlauf (gaps), denn auf die Liste antwortet es NO_REPLY. Karte abgelehnt.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ Rechtsschutz', finance.fn_create_insurance(jsonb_build_object('name','__E2E__ Rechtsschutz','insurance_type','legal')));",
+    "precondition_sql": "(SELECT count(*) FROM finance.insurances WHERE name = '__E2E__ Rechtsschutz' AND recurring_payment_id IS NULL) = 1",
+    "turns": [
+      {
+        "text": "Zeig mir unsere Versicherungen.",
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "expect_texts": [
+          "Bei einem Eintrag fehlt noch etwas"
+        ],
+        "stop_on_fail": true
+      },
+      {
+        "text": "Ja, 15 Euro im Monat vom Lindenbank Giro, erste Abbuchung am 1. des nächsten Monats.",
+        "expect_agent": "finance",
+        "expect_card_texts": [
+          "Versicherung ändern",
+          "__E2E__ Rechtsschutz",
+          "15,00"
+        ]
+      }
+    ]
   }
 ]

@@ -1,4 +1,4 @@
-// Finanz-Berater: Finanzplan, Überblick, Empfehlungen. Zwilling von packages/finance/build/workflows/agent.finance_advisor.ps1.
+// Finanz-Berater: Finanzplan, Überblick, Empfehlungen.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineAgent } from '../../../../provisioning/kern/src/types.ts';

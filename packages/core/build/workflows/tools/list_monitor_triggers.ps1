@@ -4,7 +4,7 @@
 # --- agent.tool_list_monitor_triggers (CROSS-AGENT, READ-ONLY) ----------------
 # Listet die bestehenden Monitor-Trigger einer Domain (Label + Typ + Status + kompakte
 # Spec-Zeile) ueber das publizierte Core-Lesefenster core.fn_list_monitor_triggers.
-# Binder: agent.finance_advisor (domain fix 'finance'); der Advisor liest sie beim
+# Aufrufer binden domain fest (z. B. 'finance'); der Advisor liest sie beim
 # Plan-Publish, um Dubletten zu vermeiden und nur neue Trigger vorzuschlagen.
 # Generisch: jeder Fach-Advisor bindet dasselbe Tool mit seiner domain (fixer Binding-Input).
 # Kein HITL (reiner Read). Die fn ist SECURITY DEFINER (publiziertes Lesefenster fuer die <pkg>_ro-Rollen)

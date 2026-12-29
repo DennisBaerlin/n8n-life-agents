@@ -1,6 +1,6 @@
 -- tests/db/core/test_fn_resolve_service.sql
--- core.fn_resolve_service — die eine Pruefstelle (PDP) des Core-Werkzeug-Vermittlers
---   agent.sub_dispatch_tool fuer Paket-Tool-Services ('<pkg>:<alias>' in core.services). Reihenfolge der Pruefung:
+-- core.fn_resolve_service — die eine Pruefstelle (PDP)
+--   fuer Paket-Tool-Services ('<pkg>:<alias>' in core.services). Reihenfolge der Pruefung:
 --   (1) Service-Zeile (fehlt/leere workflow_id -> unknown_service), (2) Paket nutzbar (core.fn_package_status ->
 --   package_unavailable + reason + package_label), (3) Absender darf (permission je Service; adults_only/owner_only
 --   ueber agent.fn_check_write_permission, Identitaet aus chat_id — nie vom LLM; all_members ohne Pruefung)
@@ -34,6 +34,7 @@ BEGIN
     (v_pkg || ':adult_tool', 'wfAdult000000001', v_pkg, 'adults_only'),
     (v_pkg || ':owner_tool', 'wfOwner000000001', v_pkg, 'owner_only'),
     (v_pkg || ':all_tool',   'wfAll00000000001', v_pkg, 'all_members'),
+    (v_pkg || ':kern_tool',  'kern',             v_pkg, 'all_members'),
     (v_pkg || ':no_id_tool', '',                 v_pkg, 'all_members');
 
   -- ---------- (1) unknown_service ----------
@@ -62,6 +63,10 @@ BEGIN
 
   r := core.fn_resolve_service(jsonb_build_object('service', v_pkg || ':all_tool', 'chat_id', '333'));
   IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL [all_members/child -> ok] %', r; END IF;
+
+  -- Marke eines Pakets im Dienst kern (_seed_services): kein Ablauf, der Dienst ist trotzdem bekannt
+  r := core.fn_resolve_service(jsonb_build_object('service', v_pkg || ':kern_tool', 'chat_id', '333'));
+  IF NOT (r->>'ok')::boolean OR r->>'workflow_id' <> 'kern' THEN RAISE EXCEPTION 'FAIL [Marke kern -> ok] %', r; END IF;
 
   -- fail-closed fuer unaufgeloeste Absender (Paritaet core.fn_dispatch_callback: die rohe chat_id nie an das
   -- fail-open-Primitiv geben) — gilt fuer jede Stufe, auch all_members (= jedes aufgeloeste Mitglied).

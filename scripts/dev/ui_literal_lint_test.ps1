@@ -134,6 +134,14 @@ export default defineActionTool({
     + `or "später" (${HINT}).`,
 });
 '@ }
+    @{ id = 'ts-system-prompt'; want = 0; ts = @'
+const TAX_SYSTEM = 'You read a tax letter (Einkommensteuer für das Jahr). '
+  + 'Take the row that says bitte überweisen.';
+'@ }
+    @{ id = 'ts-hinter-system-prompt'; want = 2; ts = @'
+const SYSTEM = 'You read a letter.', TITLE = 'Dein Brief ist da';
+const NOTE_TEXT = 'Bitte schick den Brief noch einmal.';
+'@ }
     @{ id = 'ts-hinter-description'; want = 1; ts = @'
 export default { description: 'Offer a job', title: 'Eine neue Stelle für dich' };
 '@ }

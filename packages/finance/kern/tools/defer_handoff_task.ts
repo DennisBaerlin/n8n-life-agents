@@ -1,4 +1,4 @@
-// Vereinbarten Plan-Eintrag zurückstellen, den das System so noch nicht eintragen kann. Zwilling von agent.finance.tool_defer_handoff_task.
+// Vereinbarten Plan-Eintrag zurückstellen, den das System so noch nicht eintragen kann.
 import { defineWriteTool } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, lines } from '../lib/card_lines.ts';
 import { handoffCancel } from '../lib/handoff.ts';

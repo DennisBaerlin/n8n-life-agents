@@ -11,7 +11,7 @@ Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, 
 
 ## Trigger-Monitoring (`agent.monitor_*`)
 
-- **Cron-vs-Trigger-Gesetz:** schreibt es in Domänen-Tabellen oder führt es einen Dialog → n8n-Cron (Entwickler baut ihn); beobachtet es nur einen Wert → Trigger-Zeile (Agent per HITL). Kein dritter Mechanismus, kein Workflow-Bau zur Laufzeit; `cron_check_triggers` ist der einzige Trigger-Heartbeat.
+- **Cron-vs-Trigger-Gesetz:** schreibt es in Domänen-Tabellen oder führt es einen Dialog → Cron (Entwickler baut ihn); beobachtet es nur einen Wert → Trigger-Zeile (Agent per HITL). Kein dritter Mechanismus, kein Workflow-Bau zur Laufzeit; `cron_check_triggers` ist der einzige Trigger-Heartbeat.
 - `package` = Lifecycle-/Purge-Owner (nicht `domain`), je Binding fest (advisor `'finance'`, Monitor `'core'`), nie `$fromAI` (`contract_lint` 47). `fn_pkg_purge_data` räumt nur `origin='user'`, sonst stoppt der Protect-Trigger die Purge.
 - `spec_summary` der Read-Windows nur aus typisierten Spalten, nie aus `acquisition_spec`/`action_note` (Prompt-Injection-Echo; `test_fn_list_monitor_triggers`). Web-Trigger: `check_interval >= 12h` (CHECK).
 
@@ -71,7 +71,7 @@ Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Uni
 - Keine Guide→Paket-Delegation: jeder Paket-Agent onboardet seine Sektionen selbst (`tool_set_onboarding_section` mit festem `package`).
 - **Plan-Schritt ≠ Abschnitt** (`plan_step`): nie in Fortschritt/Latch/Onboarding-Nudge (§3.2).
 - **Knopf-Folge-Bindung** (`agent.dispatch_followup`): einmalig je Chat, danach trägt das Router-Gedächtnis (`agent.fn_set_router_button_turn`); nur Privatchats → contract §3.2.
-- **Den nächsten Bereich nennt die Karte, nicht das LLM:** jedes `tool_set_onboarding_section` endet mit `New-OnboardingProgressCallNode` (`core.sub_onboarding_progress`); Einmal-Ereignisse latcht `core.fn_onboarding_progress_event`. Bei uns anders: kein [Später]-Knopf (Nicht-Tippen ist später); Menüs werden neu gesendet statt editiert (n8n-Telegram-Node ohne `message_id`-Kette).
+- **Den nächsten Bereich nennt die Karte, nicht das LLM:** `core.sub_onboarding_progress` sendet sie nach jedem `tool_set_onboarding_section`, das einen Bereich schließt; Einmal-Ereignisse latcht `core.fn_onboarding_progress_event`. Bei uns anders: kein [Später]-Knopf (Nicht-Tippen ist später); Menüs werden neu gesendet statt editiert (n8n-Telegram-Node ohne `message_id`-Kette).
 
 ## Lern-Loop (`agent.guide_learn_*`)
 

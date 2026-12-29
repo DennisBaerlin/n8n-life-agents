@@ -1,7 +1,7 @@
 -- ============================================================
 -- finance.fn_loan_runoff (READ, STABLE) -- wie ein Kredit auslaeuft: offene Raten, letzte Rate, was danach frei wird
 --   Die eine Rechen-Adresse fuer die Kredit-Ende-Nachricht (fn_loan_end_morning) und den Berater-Knopf (fn_advisor_ask_data);
---   Workflow und Modell rechnen nichts. Liest die Simulation mit p_today (fn_loan_projection, fn_loan_projected_balance),
+--   Dienst und Modell rechnen nichts. Liest die Simulation mit p_today (fn_loan_projection, fn_loan_projected_balance),
 --   nicht loan_overview (die rechnet mit current_date).
 --   Eingabe: p_loan_id, p_today (Stichtag, default heute).
 --   Rueckgabe NULL ohne absehbares Ende (fn_loan_end_kind), bei unbekanntem Kredit oder ohne Raten-Kette, sonst {end_kind 'full'|'final', may_refinance, remaining

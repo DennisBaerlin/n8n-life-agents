@@ -51,7 +51,7 @@ $env:DBTEST_CONTAINER = '<name>'
 ```
 
 - `test/helpers.ts`: `freshDb()` klont die Test-Datenbank, `household()` legt den erfundenen Haushalt an, `mocks()` startet die Attrappen für Claude und Telegram, `kern()` startet den Dienst.
-- `test/tool_bench.ts`: `toolBench('<pkg>', '<agent>')` führt ein Werkzeug bis zur Karte und nach dem Ja aus. `sameCard`, `sameRefusal` und `sameAgent` vergleichen Karte, Ablehnung und Agent mit dem gebauten n8n-Ablauf.
+- `test/tool_bench.ts`: `toolBench('<pkg>', '<agent>')` führt ein Werkzeug bis zur Karte und nach dem Ja aus. `sameCard`, `sameRefusal` und `sameAgent` vergleichen Karte, Ablehnung und Agent mit dem gebauten n8n-Ablauf, bei einem umgezogenen Paket mit den aufgezeichneten Werten seines letzten (`{ shipped: '<name>' }`, `test/fixtures/shipped/`).
 - `test/cron_bench.ts`: `cronBench({ db, admin }, mocks)` führt mit `run('<pkg>.<Datei>')` einen fälligen Zeitplan aus; `shipped`, `runCode` und `shippedSend` rechnen die Nachricht mit den Knoten des gebauten Ablaufs, `evaluate` aus `tool_bench.ts` einen einzelnen Ausdruck.
 - `test/case_runner.ts` spielt die Fall-Dateien aus `tests/agent/` für jeden Agenten, den der Kern schon lädt. Ein Fall ohne Szenario zählt nie als grün.
 - `test/e2e_runner.ts` spielt die Schreib-Fälle (`*_e2e_cases*.json`): Ja auf jeder Karte (bei `adjust` zuerst „Anpassen“ mit dem Text des Falls), `verify_sql` gegen `expect`, danach muss die Datenbank wieder wie vorher sein. Fehlende Szenarien stehen in `test/fixtures/cases/e2e_scenarios.json`. Ein Fall kann mit `outcome` auch Nein oder Ablauf der Karte spielen; `result` nennt das Ergebnis je Aufruf, `sent` alle Nachrichten im Wortlaut (Pflicht bei Paketen mit `runtime: kern`).

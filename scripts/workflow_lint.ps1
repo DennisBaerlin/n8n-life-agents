@@ -641,8 +641,8 @@ Check 'Crons: Test-Startpunkt Test run (Build-Trigger, Kanten wie der Zeitplan)'
 # (und `package uninstall` + Neustart ebenso). Paket-Agenten ruft der Core nur ueber den Vermittler
 # agent.sub_dispatch_agent (Ausdrucks-ID); die Ziel-ID darf dort als Daten-Eingabe stehen, nie als workflowId.
 # Dieselbe Naht gilt zwischen Paketen: ein Paket-Workflow traegt nie die literale ID eines Workflows
-# eines fremden Nicht-Core-Pakets (sonst aktiviert n8n ihn ohne das andere Paket nicht). Paket-Werkzeuge fuer fremde
-# Agenten laufen ueber agent.sub_dispatch_tool (Laufzeit-Lookup der ID aus core.services).
+# eines fremden Nicht-Core-Pakets (sonst aktiviert n8n ihn ohne das andere Paket nicht). Werkzeuge fuer fremde
+# Pakete gibt es nur im Dienst kern (contract_lint 6).
 $pkgWfIds = @{}   # id -> @{ File; Pkg } (nur Nicht-Core-Pakete)
 foreach ($pf in (Get-AllWfFiles)) {
     if ($pf.Directory.Parent.Name -eq 'core') { continue }
@@ -659,7 +659,7 @@ foreach ($cf in (Get-AllWfFiles)) {
     }
 }
 foreach ($v in $vSeam) { Write-Host "    OFFENDER: $v" -ForegroundColor Yellow }
-Check 'Naht: kein Workflow referenziert einen Workflow eines fremden Pakets literal (nur via agent.sub_dispatch_agent/_tool)' { $pkgWfIds.Count -gt 0 -and $vSeam.Count -eq 0 }
+Check 'Naht: kein Workflow referenziert einen Workflow eines fremden Pakets literal (nur via agent.sub_dispatch_agent)' { $vSeam.Count -eq 0 }
 
 # (Begruessung) Die Owner-Begruessung hat zwei Sender mit einer Textquelle
 # (core.fn_render_welcome): der Orchestrator bei /start (statische Knoepfe, n8n kann keine Ausdrucks-Tastatur,

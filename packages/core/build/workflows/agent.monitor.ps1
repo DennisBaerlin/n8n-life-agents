@@ -1,8 +1,7 @@
 ﻿#Requires -Version 7.6
 # Definition agent.monitor -> Build-AgentMonitor. Dot-gesourct von build.ps1.
 # Watchdog des generischen Trigger-Monitorings.
-# Clone-and-Trim von agent.finance_advisor (Panel/Plan-Tools raus, Trigger-CRUD rein); keine
-# Build-AdvisorAgent-Extraktion (Monitor ist nicht advisor-foermig: kein Plan, kein Panel, kein Interview).
+# Nicht advisor-foermig: kein Plan, kein Panel, kein Interview.
 # Ownership-Regel: Wert-Fragen -> Fach-Advisor; Mechanik (Trigger anlegen/aendern/loeschen/
 # auflisten/reparieren, "warum hat der Alert gefeuert") -> DIESER Agent. Der Advisor bindet
 # zusaetzlich NUR tool_create_monitor_trigger (+ read-only tool_list_monitor_triggers; domain+package fix

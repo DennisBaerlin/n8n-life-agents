@@ -3,11 +3,11 @@
 #
 # --- core.sub_onboarding_progress -------
 # Die EINE Stelle, die nach einem Onboarding-Schritt die naechste Karte schickt — deterministisch statt LLM-Text.
-# Aufgerufen von JEDEM tool_set_onboarding_section (core/finance/career/estate) ueber den Core-Dienst
-# core:onboarding_progress (fire-and-forget, New-OnboardingProgressCallNode), aber NUR wenn der Schritt einen Bereich
-# gerade geschlossen hat (area_completed_now aus core.fn_set_onboarding_section). Laeuft unter der Core-Cred.
+# Aufrufer: agent.guide.tool_set_onboarding_section (fire-and-forget, New-OnboardingProgressCallNode) und
+# agent.sub_dispatch_agent nach einem Lauf im Dienst kern (je gemeldetem Ereignis, vor der Antwort). Beide nur, wenn der
+# Schritt einen Bereich gerade geschlossen hat (area_completed_now aus core.fn_set_onboarding_section). Laeuft unter der Core-Cred.
 #
-# Eingang: chat_id (build-fix aus dem Tool, nie LLM), package, area_completed_now, area_all_skipped.
+# Eingang: chat_id (vom Aufrufer, nie LLM), package, area_completed_now, area_all_skipped.
 # Ablauf:
 #   Area done? (nein -> Ende) -> Progress event (core.fn_onboarding_progress_event: Einmal-Latches all_done /
 #   household_ready + Lern-Angebots-Entscheid; Texte des Angebots in der Sprache des Tippenden)
@@ -67,7 +67,7 @@ function Build-CoreSubOnboardingProgress {
 
     $sticky = Build-Sticky 'Überblick' @(-1140, -400) -Header 'Ablauf' `
         'core.sub_onboarding_progress — nächste Karte nach einem Onboarding-Schritt (deterministisch, kein LLM)' `
-        'Gerufen von jedem tool_set_onboarding_section (core/finance/career/estate) über den Dienst core:onboarding_progress, fire-and-forget. Area done? = core.fn_set_onboarding_section meldete area_completed_now (der Schritt hat einen Bereich geschlossen; unter Advisory-Lock genau einmal je Übergang). Progress event = core.fn_onboarding_progress_event (DEFINER): Latches all_done:<pid> (re-armt, sobald wieder etwas offen ist) und household_ready (genau einmal überhaupt) in core.notification_state, Lern-Angebot nur Owner + Lernen aus. Send progress card = das Onboarding-Menü mit Kopfzeile (done_mode done/skipped/all) und dem Weiter-Knopf auf den nächsten offenen Abschnitt. Offer learning = cron_on:learn_context (zog aus agent.guide.tool_set_onboarding_section hierher: das Angebot kommt jetzt am Ende ALLER Bereiche und nur einmal). Mitglieder erfahren mit ihrer nächsten Morgen-Nachricht, dass alles eingerichtet ist (schon in Progress event vorgemerkt, core.fn_morning_note). Jeder Send onError=continue: ein Telegram-Fehler darf den Onboarding-Schritt nie stören (der Agent und /onboarding bleiben der Rückweg).' 400 820
+        'Gerufen von agent.guide.tool_set_onboarding_section (fire-and-forget) und von agent.sub_dispatch_agent, wenn ein Lauf im Dienst kern einen Bereich geschlossen hat. Area done? = core.fn_set_onboarding_section meldete area_completed_now (der Schritt hat einen Bereich geschlossen; unter Advisory-Lock genau einmal je Übergang). Progress event = core.fn_onboarding_progress_event (DEFINER): Latches all_done:<pid> (re-armt, sobald wieder etwas offen ist) und household_ready (genau einmal überhaupt) in core.notification_state, Lern-Angebot nur Owner + Lernen aus. Send progress card = das Onboarding-Menü mit Kopfzeile (done_mode done/skipped/all) und dem Weiter-Knopf auf den nächsten offenen Abschnitt. Offer learning = cron_on:learn_context (zog aus agent.guide.tool_set_onboarding_section hierher: das Angebot kommt jetzt am Ende ALLER Bereiche und nur einmal). Mitglieder erfahren mit ihrer nächsten Morgen-Nachricht, dass alles eingerichtet ist (schon in Progress event vorgemerkt, core.fn_morning_note). Jeder Send onError=continue: ein Telegram-Fehler darf den Onboarding-Schritt nie stören (der Agent und /onboarding bleiben der Rückweg).' 400 820
 
     $nodes = @($start, $ifDone, $nothing, $event, $card, $ifLearn, $offer, $noOffer, $sticky)
     $conns = [ordered]@{

@@ -5,7 +5,7 @@
 --   Bewusst nicht aenderbar: account_type (haengt an depot-needs-settlement-CHECK,
 --   loan=negativ, depot=keine Tx), currency (Betraege sind nativ gespeichert -> retroaktiv
 --   Korruption), status (-> fn_close_account), last_reconciled_* (-> fn_reconcile_account).
---   Eingabe jsonb: account_id (im n8n via fn_resolve_account aufgeloest), name, bank,
+--   Eingabe jsonb: account_id (vom Werkzeug via fn_resolve_account aufgeloest), name, bank,
 --   account_number, owner_person_id (Slug, im Tool aufgeloest; leer=unveraendert), notes,
 --   fixed_deposit_maturity_date (auch relativ, nicht aufloesbar -> code:'invalid_date'), fixed_deposit_auto_renew,
 --   ownership/has_transmortal_poa (Nachlass-Attribute, geschlossene ownership-Liste per CHECK; leer=unveraendert).

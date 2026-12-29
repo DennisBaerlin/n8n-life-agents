@@ -9,7 +9,7 @@
 --   Format-Verstoss -> {ok:false} (spiegelt den finance_depot_holdings_asset_class_fmt-CHECK).
 --   provider_symbol: Markt-Daten-Feed-Symbol-Override (z. B. VWCE.DE); quote_currency:
 --   native Quote-Waehrung, via fn_ensure_currency validiert -> {ok:false} bei ungueltigem Code.
---   Partielles Update. Eingabe jsonb: holding_id (im n8n via finance_depot_holdings_overview ermittelt),
+--   Partielles Update. Eingabe jsonb: holding_id (vom Werkzeug via finance_depot_holdings_overview ermittelt),
 --   name, symbol, isin, currency, asset_class, provider_symbol, quote_currency.
 --   Kurs von Hand: price (+ price_date) -> fn_set_manual_price; fx_rate + fx_rate_unit (+ fx_rate_date) ->
 --   fn_set_manual_fx_rate fuer die Kurswaehrung (neue quote_currency, sonst die des juengsten Kurses, sonst

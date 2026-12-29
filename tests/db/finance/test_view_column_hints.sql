@@ -1,8 +1,8 @@
 -- ============================================================
 -- test_view_column_hints -- der Spalten-Spickzettel von postgres_select nennt nur echte Spalten--   Die Description von postgres_select (agent.finance + agent.finance_advisor) enthaelt aus
---   packages/finance/build/workflows/view_hints.ps1 je Ansicht die exakten Spaltennamen. Dieser Test prueft jede dort
+--   packages/finance/kern/lib/view_hints.ts je Ansicht die exakten Spaltennamen. Dieser Test prueft jede dort
 --   genannte Ansicht/Spalte gegen information_schema -- wird eine Spalte umbenannt, ist er rot. Die Zeilen zwischen
---   view-hints:begin/end sind eine Kopie der Liste (der Test kann die PS-Datei nicht lesen); scripts/contract_lint.ps1
+--   view-hints:begin/end sind eine Kopie der Liste (der Test kann die TS-Datei nicht lesen); scripts/contract_lint.ps1
 --   (Check 31) prueft Mengengleichheit Liste <-> Kopie, damit beide nicht auseinanderlaufen.
 -- ============================================================
 BEGIN;
@@ -42,7 +42,7 @@ BEGIN
             v_n := v_n + 1;
             IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                            WHERE table_schema = 'finance' AND table_name = v_view AND column_name = v_col) THEN
-                RAISE EXCEPTION 'FAIL [view_hints]: finance.%.% gibt es nicht - view_hints.ps1 und diesen Test nachziehen', v_view, v_col;
+                RAISE EXCEPTION 'FAIL [view_hints]: finance.%.% gibt es nicht - view_hints.ts und diesen Test nachziehen', v_view, v_col;
             END IF;
         END LOOP;
     END LOOP;
@@ -56,7 +56,7 @@ BEGIN
     LOOP
         IF NOT EXISTS (SELECT 1 FROM unnest(v_hints) h WHERE split_part(h, '|', 1) = v_view
                          AND v_col = ANY (string_to_array(split_part(h, '|', 2), ', '))) THEN
-            RAISE EXCEPTION 'FAIL [view_hints]: finance.%.% (Besitzer als Name) fehlt im Spickzettel - view_hints.ps1 und diesen Test nachziehen', v_view, v_col;
+            RAISE EXCEPTION 'FAIL [view_hints]: finance.%.% (Besitzer als Name) fehlt im Spickzettel - view_hints.ts und diesen Test nachziehen', v_view, v_col;
         END IF;
     END LOOP;
     IF v_n < 50 THEN RAISE EXCEPTION 'FAIL [view_hints]: nur % Spalten geprueft - Liste leer?', v_n; END IF;

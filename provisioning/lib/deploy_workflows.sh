@@ -257,8 +257,7 @@ _reactivate_ids() {
 }
 
 # _wf_pkg_agents <pkg>  -> provides.agents als CSV aus dem Manifest plus der Paketname selbst als
-#   Praefix-Kandidat: die Pipeline-/Tool-/Cron-Workflows eines Pakets tragen den Scope agent.<pkg>.*
-#   (z. B. agent.finance.cron_refresh_fx_rates), nicht den Agent-Namen agent.<pkg>_advisor — ohne den
+#   Praefix-Kandidat: Tool- und Cron-Workflows eines Pakets tragen den Scope agent.<pkg>.*, nicht den Agent-Namen agent.<pkg>_advisor — ohne den
 #   Kandidaten fielen sie in den Core-Sweep (falscher Credential-Remap-Scope) bzw. blieben beim
 #   Uninstall als Waisen (Paritaet zur build-seitigen Get-WorkflowHomeMap-Regel — segment-genau via
 #   _wf_name_matches inkl. '_'-Suffix).

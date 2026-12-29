@@ -9,7 +9,7 @@
 --   Korrigierbar (kein RAISE): nicht gefunden / mehrdeutig (code not_found | ambiguous, candidates), bereits
 --   verkauft, sale_price <= 0 oder unlesbar (fn_resolve_numeric_inputs), Erloes-Konto ist Depot- oder Kreditkonto (fn_bookable_account_reason),
 --   Verkaufsdatum in der Zukunft (code sale_in_future), nicht aufloesbares Datum (code invalid_date) -> {ok:false, reason}.
---   Eingabe jsonb: real_estate_name, proceeds_account_id (n8n-resolved), sale_date (optional, leer = heute; auch relativ),
+--   Eingabe jsonb: real_estate_name, proceeds_account_id (vom Werkzeug aufgeloest), sale_date (optional, leer = heute; auch relativ),
 --   sale_price.
 --   Resolve findet auch sold (p_active_only=FALSE) -> freundliches {ok:false} statt RAISE.
 --   RUECKGABE: {ok:true, real_estate_id, proceeds_tx_id, sale_price, linked_loan_count, linked_loans, note,

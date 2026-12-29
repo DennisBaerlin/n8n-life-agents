@@ -42,9 +42,16 @@ DOMAIN="$(normalize_domain "$DOMAIN")"   # nur im Speicher (doctor ist read-only
 
 _fail=0
 _pass() { printf '  [ OK ] %s\n' "$*"; }
-_red()  { printf '  [FAIL] %s\n' "$*"; _fail=$((_fail+1)); }
+_red()  { printf '  [FAIL] %s\n' "$(_rat "$*")"; _fail=$((_fail+1)); }
 _skip() { printf '  [SKIP] %s\n' "$*"; }
-_warn() { printf '  [WARN] %s\n' "$*"; }   # Hinweis, zaehlt nicht als Fehler (optionale Funktion fehlt)
+_warn() { printf '  [WARN] %s\n' "$(_rat "$*")"; }   # Hinweis, zaehlt nicht als Fehler (optionale Funktion fehlt)
+# _rat <satz> — wartet der Bot noch seit einem Rueckweg, braechte `update` die Version zurueck, von der man gerade weg wollte.
+_rat() {
+  local t="$1" u="'lifeagents update'"
+  # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+  if [[ $t = *"$u"* ]] && bot_wait_tag >/dev/null; then t="${t//"$u"/"'lifeagents reconfigure core' (dort „Unverändert neu anwenden“)"}"; fi
+  printf '%s' "$t"
+}
 
 svc_active() {
   local unit="$1" label="$2"
@@ -355,6 +362,7 @@ _doctor_open_update() {
     _red "Der Rückweg auf $(_rb_get FROM_RELEASE) ist noch nicht fertig: Deine Daten sind schon zurück, das Programm ist noch nicht vollständig umgestellt. Weiter: „$(rt_master_cli_hint tty) rollback“ (alles, was seit dem Rückweg gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach)."
     return 0
   fi
+  if _to="$(bot_wait_tag)"; then _warn "Seit dem Rückweg auf ${_to} empfängt der Bot noch keine Nachrichten. Dein Assistent versucht es jede Minute selbst. Woran es liegt, zeigen die anderen Zeilen dieser Liste."; fi
   _backup="$(upgrade_open_backup)" || return 0
   upgrade_can_rollback || _backup=''
   _have="$(_doctor_have)"

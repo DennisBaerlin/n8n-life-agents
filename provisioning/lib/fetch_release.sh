@@ -189,6 +189,13 @@ fetch_and_run_release() {
   local _tree="${applier%/provisioning/provision.sh}" _target
   _target="$(rt_master_image_of "$_tree/provisioning/compose/compose.yml")"
   [ -n "$_target" ] || die_because master_image "Das Release ${tag} nennt kein master-Image (compose.yml) — Update im Docker-Verbund abgebrochen, es wurde nichts geändert."
+  # Holt der Dienst kern der neuen Version die Nachrichten ab, stellt ihr Einspielen den Eingang bei Telegram um. Ohne Antwort von dort
+  # bliebe der Bot danach stumm. Auch wenn der neue master schon laeuft: Ein erster Versuch kann vor dem Umstellen angehalten haben.
+  # shellcheck disable=SC1111,SC2030,SC2031,SC2034  # deutsche Anführungszeichen; bewusst nur in der Teilschale, gelesen in runtime.sh: Datei + Image des Ziels fuer genau diese Abfrage
+  if ( export LA_MASTER_IMAGE="$_target"; LA_COMPOSE_FILE="$_tree/provisioning/compose/compose.yml"; kern_ingress_on ) && ! telegram_reachable; then
+    die_because telegram "Telegram antwortet nicht — Update abgebrochen, dieser Versuch hat an deinen Daten nichts geändert. Internetverbindung prüfen; ist sie in Ordnung, hat vielleicht Telegram eine Störung. Später erneut starten: „$(rt_master_cli_hint tty) update“."
+  fi
+  # shellcheck disable=SC2031
   if [ "$_target" != "${LA_MASTER_IMAGE:-}" ]; then
     master_swap_begin "$tag" "$_tree/provisioning/compose/compose.yml" "$_target"
     exit 0
@@ -242,18 +249,12 @@ _exec_applier() {
 
 # installed_release_guard — `reconfigure core` spielt den installierten Baum neu ein. Ist ein Update oder Rueckweg offen oder laeuft schon das
 #   Programm einer anderen Version, traefe dieser Baum auf Daten oder Dienste, die nicht zu ihm passen: vorher anhalten und den Befehl nennen,
-#   der weiterhilft. dev-Staende sind nicht vergleichbar und bleiben frei.
+#   der weiterhilft (upgrade_next_cmd).
 installed_release_guard() {
-  local have run cmd='' what='Ein Update ist noch nicht fertig'
+  local cmd what='Ein Update ist noch nicht fertig'
   # shellcheck source=upgrade_guard.sh
-  declare -F upgrade_open_to >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
-  have="$(_upg_installed_release)"
-  if rollback_open; then cmd=rollback
-  elif [ -f "$UPGRADE_MARKER" ]; then cmd=update
-  elif [ -f "$RB_NOTE" ] && ! _rb_stale; then cmd=rollback
-  elif [ -n "$have" ] && run="$(rt_master_release_tag)"; then
-    case "$(release_cmp "$run" "$have" 2>/dev/null || true)" in 1) cmd=update ;; -1) cmd=rollback ;; esac
-  fi
+  declare -F upgrade_next_cmd >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
+  cmd="$(upgrade_next_cmd)"
   [ -n "$cmd" ] || return 0
   [ "$cmd" = update ] || what='Ein Rückweg auf die vorige Version ist noch nicht fertig'
   # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt

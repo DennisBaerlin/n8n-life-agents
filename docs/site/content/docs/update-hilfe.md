@@ -2,7 +2,7 @@
 title: "Wenn ein Update fehlschlägt"
 ---
 
-Tippst du in der Update-Karte im Chat auf **Jetzt aktualisieren**, zeigt eine Nachricht mit Ladebalken, wie weit das Update ist. Sie aktualisiert sich selbst; bei langen Schritten bleibt die Zahl eine Weile stehen. Sobald der Bot wieder antwortet, kommt eine kurze Ergebnis-Nachricht. Ist Telegram gerade nicht erreichbar, läuft das Update trotzdem normal durch, und die Nachricht kommt später. Geht etwas schief, beantwortet seine Nachricht drei Fragen: Was ist passiert? Läuft mein System noch? Was kann ich tun? Diese Seite erklärt jeden Fall etwas ausführlicher. Die Nachricht verlinkt direkt auf den passenden Abschnitt.
+Tippst du in der Update-Karte im Chat auf **Jetzt aktualisieren**, zeigt eine Nachricht mit Ladebalken, wie weit das Update ist. Sie aktualisiert sich selbst; bei langen Schritten bleibt die Zahl eine Weile stehen. Sobald der Bot wieder antwortet, kommt eine kurze Ergebnis-Nachricht. Fällt Telegram während des Updates aus, läuft es trotzdem normal durch, und die Nachricht kommt später. Geht etwas schief, beantwortet seine Nachricht drei Fragen: Was ist passiert? Läuft mein System noch? Was kann ich tun? Diese Seite erklärt jeden Fall etwas ausführlicher. Die Nachricht verlinkt direkt auf den passenden Abschnitt.
 
 Zwei Dinge gelten immer:
 
@@ -23,6 +23,7 @@ Das Update ist abgebrochen, **bevor** es etwas am System geändert hat. Dein Sys
 | Grund | Was du tun kannst |
 |---|---|
 | GitHub war nicht erreichbar | Internet-Verbindung des Servers prüfen, dann **Erneut versuchen** tippen. |
+| Telegram war nicht erreichbar | Internet-Verbindung des Servers prüfen. Ist sie in Ordnung, hat vielleicht Telegram selbst eine Störung: später **Erneut versuchen** tippen. |
 | GitHub hat zu viele Anfragen gemeldet | Etwa eine Stunde warten, dann **Erneut versuchen**. |
 | Nicht genug Speicherplatz | Platz schaffen (`df -h` zeigt, wie voll der Server ist; alte Dateien in `/tmp` oder Container-Abbilder sind typische Platzfresser), dann **Erneut versuchen**. Das Update braucht mindestens 2 GB frei, bei einer neuen n8n-Version deutlich mehr (rund 5 GB). |
 | Diese Version gibt es bei GitHub nicht (mehr) | Kam die Version über die Karte im Chat, wurde sie zurückgezogen. Du musst nichts tun, für die nächste Version kommt eine neue Karte. Hast du sie selbst eingetippt, prüfe den Namen. |

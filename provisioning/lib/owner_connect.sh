@@ -304,7 +304,7 @@ _oc_finalize() {
   for p in $pkgs; do deploy_workflows "$p" || return 1; done
   _set_bot_command_menus "${TELEGRAM_BOT_TOKEN:-}" || return 1
   # Kein return 1: finalize_failed hiesse „Bestaetigungen im Chat gehen nicht“, und die Begruessung bliebe aus.
-  if declare -F install_kern >/dev/null; then install_kern || warn "Dienst kern läuft noch nicht — lifeagents doctor"; fi
+  if declare -F install_kern >/dev/null; then _kern_leave_alone || install_kern || warn "Dienst kern läuft noch nicht — lifeagents doctor"; fi
 }
 
 # _oc_finalize_verified — der eine Abschluss nach dem Pairing (Terminal, Wizard, Reparatur): unter der Update-Sperre

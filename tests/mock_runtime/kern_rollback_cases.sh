@@ -3,7 +3,7 @@
 # Zwei Zustaende sind verboten: Er laeuft mit alter kern.env auf zurueckgeholten Daten, oder er steht, obwohl seine kern.env noch gilt.
 # real-path-test: .github/workflows/genericity.yml (Rueckweg mit laufendem Dienst kern, ab T10)
 # shellcheck shell=bash disable=SC2016,SC2030,SC2031,SC2034,SC2153,SC2154,SC2329  # Kind-Skripte in einfachen Quotes; R1, R2, RW setzt der Aufbau, Attrappen ruft der Lib-Code
-# hand-injected: wie in rollback_abort_cases.sh: echter master-Wechsel, der Bot antwortet hier nie
+# hand-injected: wie in rollback_abort_cases.sh: echter master-Wechsel, nur ein Versuch, ob der Bot antwortet
 export RW_WECHSEL=echt UPDATE_BOT_WAIT_TRIES=1
 
 rk_an() { export LA_KERN_DIR="$RW/kdir"; mkdir -p "$LA_KERN_DIR"; echo an > "$RW/kern"; echo KERN_CRONS_READY=example.daily > "$LA_KERN_DIR/kern.env"; }
@@ -39,15 +39,26 @@ rw_neu k_fort; rk_an; RW_ABBRUCH=0 rw_update "$R2" r2 spaet; eq RK.update-haelt-
 eq RK.update-haelt-n8n-zuerst-an 'n8n kern ' "$(sed -nE 's/.* stop (n8n|kern)$/\1/p' "$RW/punkte" | tr '\n' ' ')"
 echo "$R2" > "$RW/VERSION"; rk_an; rw_lauf "$R2"
 eq RK.fortgesetztes-update-haelt-an 'ok aus da' "$(rw_erg status) $(cat "$RW/kern") $(rk_env)"
-rw_neu k_sich; rk_an; rw_update "$R2" r2 sicherung; eq RK.sicherung-scheitert-beide-wieder-an 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+# Womit er wieder anläuft: `start` weckt den alten Container mit seiner alten Umgebung, `up` nimmt die compose.yml des laufenden master. Ist noch
+# nichts umgebaut, liefe er mit deren Schaltern auf dem alten Stand; ist umgebaut, kämen sie mit `start` nie an.
+rk_start() { sort -u "$RW/kern.start" 2>/dev/null | paste -sd,; }
+RK_ALT='start kern' RK_NEU='up -d --no-deps kern'
+rw_neu k_sich; rk_an; ra_update sicherung; eq RK.sicherung-scheitert-beide-wieder-an 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+eq RK.sicherung-scheitert-alter-container "$RK_ALT" "$(rk_start)"
 rw_neu k_spaet; rk_an; ra_update spaet; eq RK.update-scheitert-beide-wieder-an 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
-# Der Lauf starb, waehrend beide standen: ein zurueckgerollter master-Wechsel bzw. ein Auftrag, den die Datenbank als unterbrochen meldet.
-for f in zurueckgerollt unterbrochen; do
+eq RK.update-scheitert-neue-compose "$RK_NEU" "$(rk_start)"
+# hand-injected: kern.env schreibt sonst der Abgleich des alten Release, install_kern ist hier eine Attrappe
+rk_neu k_teil; ra_zurueck; rk_an; ra_minute paket; eq RK.rueckweg-unvollstaendig-neue-compose "ja $RK_NEU" "$(ra_vermerk) $(rk_start)"
+# Der Vermerk jenes Rückwegs liegt noch, wenn das nächste Update vor jedem Umbau scheitert.
+rm "$RW/kern.start"; ra_update sicherung; eq RK.vermerk-von-frueher-alter-container "ja $RK_ALT" "$(ra_vermerk) $(rk_start)"
+# Der Lauf starb, waehrend beide standen: ein zurueckgerollter master-Wechsel bzw. ein liegen gebliebener Merkzettel.
+for f in zurueckgerollt vor-dem-umbau unterbrochen; do
   rw_neu "k_$f"; rk_an; echo aus > "$RW/kern"; echo aus > "$RW/n8n"
   if [ "$f" = zurueckgerollt ]; then printf 'PHASE=rolled_back\nMODE=update\nTAG=%s\n' "$R2" > "$RW/swap/state"; ra_minute
-  else echo x > "$RW/state/upgrade.pending"; rw_bash "$R1" - 'for f in fetch_release update_runner; do . "$LIB_DIR/$f.sh"; done
-    _ur_sql() { echo "{\"recovered\":[{\"outcome\":\"interrupted\"}],\"claimed\":null}"; }; update_run_requested --no-idle'; fi
+  else echo "SWAPPING=$([ "$f" = vor-dem-umbau ] || echo 1)" > "$RW/state/upgrade.pending"; rw_bash "$R1" - 'for f in fetch_release update_runner; do . "$LIB_DIR/$f.sh"; done
+    _ur_sql() { echo "{\"recovered\":[],\"claimed\":null}"; }; update_run_requested --no-idle'; fi
   eq "RK.$f-beide-wieder-an" 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+  eq "RK.wiederanlauf ($f)" "$([ "$f" = unterbrochen ] && echo "$RK_NEU" || echo "$RK_ALT")" "$(rk_start)"
 done
 unset RW_WECHSEL UPDATE_BOT_WAIT_TRIES
 
@@ -76,7 +87,7 @@ unset LA_KERN_DIR
 # Koppeln: Startet der Dienst nicht, gelingt es trotzdem. Ein Fehler bei den Befehlsmenues zaehlt weiter.
 rk_koppeln() (   # rk_koppeln <rc install_kern> <rc Befehlsmenues>
   # shellcheck source=/dev/null
-  . "$ROOT/provisioning/lib/owner_connect.sh"
+  . "$ROOT/provisioning/lib/owner_connect.sh"; _kern_leave_alone() { return 1; }
   _owner_chat_id_db() { echo 4711; }; deploy_workflows() { :; }; _owner_psql() { echo finance; }
   _set_bot_command_menus() { return "$RK_MENUE"; }; install_kern() { : > "$W/rk.versucht"; return "$RK_DIENST"; }
   RK_DIENST="$1"; RK_MENUE="$2"; rm -f "$W/rk.versucht"

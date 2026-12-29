@@ -61,6 +61,14 @@ test('Eingang: nur mit KERN_INGRESS=on, der Google-Schlüssel ist wahlfrei', () 
     [[false, undefined], [false, undefined], [false, undefined], [true, 'test-fake-g']]);
 });
 
+test('Konto des Owners: Mit Eingang darf es fehlen, denn gekoppelt wird über den Dienst selbst; ohne Eingang und bei falschem Wert bleibt es ein Fehler', () => {
+  const owner = (ingress: string, id: string | undefined) => loadConfig({ ...env, KERN_INGRESS: ingress, OWNER_CHAT_ID: id }).ownerChatId;
+  assert.deepEqual([owner('on', undefined), owner('on', ' '), owner('on', '900501')], ['', '', '900501']);
+  for (const [ingress, id, code] of [['off', undefined, 'missing_owner_chat_id'], ['off', '', 'missing_owner_chat_id'], ['on', 'erika', 'invalid_owner_chat_id']] as const) {
+    assert.throws(() => owner(ingress, id), (e: KernError) => e.kind === 'config' && e.code === code, `${ingress} ${id}`);
+  }
+});
+
 test('Einstellungen: ein Fehler nennt nur den Namen', () => {
   for (const name of Object.keys(env)) {
     assert.throws(() => loadConfig({ ...env, [name]: '  ' }), (e: KernError) => e.kind === 'config' && e.code === `missing_${name.toLowerCase()}`);

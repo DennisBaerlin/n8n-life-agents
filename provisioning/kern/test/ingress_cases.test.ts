@@ -1,7 +1,7 @@
-// Alle Eingangs-Fälle des Repos gegen den ganzen Kern (Runner: ingress_runner.ts, Knoten-Namen: ingress_steps.ts).
+// Alle Eingangs-Fälle des Repos und ausgewählte Verteiler-Fälle gegen den ganzen Kern (Runner: ingress_runner.ts, Knoten-Namen: ingress_steps.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkNodes, checkTexts, loadIngressCases, startIngress } from './ingress_runner.ts';
+import { checkNodes, checkRoute, checkTexts, loadIngressCases, pickRouteCases, routeCase, startIngress } from './ingress_runner.ts';
 import type { IngressCase } from './ingress_runner.ts';
 import { nodesOf, probeOf } from './ingress_steps.ts';
 import type { Observed } from './ingress_steps.ts';
@@ -19,9 +19,39 @@ const REPLACED = ['ri52'];
 const reasonOf = (id: string): string | undefined => Object.entries(UNCHECKED).find(([, ids]) => ids.includes(id))?.[0];
 
 test('jeder Fall ist geladen, jede Ausnahme nennt einen Fall genau einmal', () => {
-  assert.equal(CASES.length, 227);
+  assert.equal(CASES.length, 257);
   const listed = [...Object.values(UNCHECKED).flat(), ...REPLACED];
   assert.deepEqual(listed.filter((id, i) => listed.indexOf(id) !== i || !CASES.some((c) => c.id === id)), []);
+});
+
+test('Verteiler-Fälle: jedes Ziel ist dabei, die Felder kommen übersetzt an, ein unbekanntes Feld bricht ab', () => {
+  assert.deepEqual([...new Set(CASES.filter((c) => c.kind === 'route').map((c) => c.expected_route ?? 'ohne'))].toSorted(),
+    ['career_advisor', 'estate_advisor', 'finance', 'finance_advisor', 'guide', 'monitor', 'ohne', 'paperless_assistant']);
+  const turn = { human: 'Hallo', agent: 'agent.finance', output: 'Ja?' };
+  assert.deepEqual(routeCase({ id: 'x', name: 'n', task: 'Frage', chat_id: 'test_x', expected_route: null, setup_sql: 'A', precondition_sql: 'B', teardown_sql: 'C', router_history: turn, notes: 'egal' }),
+    { id: 'x', name: 'n', kind: 'route', text: 'Frage', pre_sql: 'A', precondition_sql: 'B', post_sql: 'C', router_history: [turn] });
+  assert.throws(() => routeCase({ id: 'x', task: 'Frage', expected_rout: 'finance' }), /x: unbekanntes Feld expected_rout/);
+});
+
+test('Verteiler-Fälle: eine Reaktion ohne Text ist nicht dabei, ein ausgewählter Fall ohne Drehbuch bricht ab', () => {
+  const pick = (...all: Record<string, unknown>[]): string[] => pickRouteCases(all, [{ match: 'kontostand' }]).map((c) => c.id);
+  const known = { id: 'a', task: 'Mein Kontostand?', expected_route: 'finance' };
+  assert.deepEqual(pick({ id: 'leer', task: 'Danke', expected_route: null, setup_sql: 'A', expect_body_empty: true }, known, { ...known, id: 'zweiter', task: 'Ohne Drehbuch' }), ['a']);
+  assert.throws(() => pick(known, { id: 'b', task: 'Wetter?', expected_route: null }, { id: 'c', task: 'Termin?', expected_route: 'monitor' }), /ohne Drehbuch.*: b, c$/);
+});
+
+test('der Prüfer meldet ein falsches Ziel, eine Denk-Anzeige nach der Antwort und eine Folge-Bindung, die der Verteiler nicht sah', () => {
+  const run = (name: string): Observed['runs'][number] => ({ run_id: name, parent_run_id: null, name, chat_id: '1', state: 'done', error_code: null, task: '', answered: true, steps: [] });
+  const draft: Observed['calls'][number] = { method: 'sendMessageDraft', body: { chat_id: '1', text: '' } };
+  const answer = { ...draft, method: 'sendMessage' };
+  const seen = (agents: string[], calls = [draft, answer]): Observed => ({ chat: '1', owner: '1', data: '', steps: [], runs: ['orchestrator', ...agents].map(run), finished: [], calls, models: [], reactions: [], followup: null, routerMemory: null });
+  const wrong = (route: string | null, o: Observed): number => checkRoute({ id: 'x', kind: 'route', ...(route ? { expected_route: route } : {}) }, o).length;
+  assert.deepEqual([wrong('finance', seen(['finance'])), wrong(null, seen([]))], [0, 0]);
+  assert.deepEqual([wrong('monitor', seen(['finance'])), wrong('finance', seen(['finance', 'monitor'])), wrong('finance', seen([])), wrong(null, seen(['finance']))], [1, 1, 1, 1]);
+  assert.deepEqual([wrong(null, seen([], [draft, answer, draft])), wrong(null, seen([], [answer]))], [1, 1]);
+  const bound = (...prompts: string[]): number => checkRoute({ id: 'x', kind: 'route', followup_agent: 'agent.finance' }, { ...seen([]), models: prompts.map((system) => ({ system, tools: [] })) }).length;
+  const flag = 'open_prompt_agent: none\nfollowup_agent: agent.finance\n';
+  assert.deepEqual([bound(flag), bound('followup_agent: none\n', flag), bound('followup_agent: agent.finance_advisor\n'), bound()], [0, 1, 1, 1]);
 });
 
 test('jeder Knoten-Name der Fälle hat einen Eintrag', () => {

@@ -196,16 +196,20 @@ test('Eingabefeld: force_reply am letzten Teil', async () => {
   assert.deepEqual(calls.map((c) => c.fields.reply_markup), [undefined, { force_reply: true, selective: true }]);
 });
 
-test('Abholen: genau die vereinbarte Anfrage, Fehler mit Code, Abbruch von außen sofort', async () => {
+test('Abholen: genau die vereinbarte Anfrage, bis zum ersten Erfolg ohne Warten, Fehler mit Code, Abbruch von außen sofort', async () => {
   const update = { update_id: 7, message: { message_id: 1 } };
   reset({ body: { ok: true, result: [update] } }, { body: { ok: true, result: [] } }, { body: { ok: true, result: { url: 'https://example.org/hook' } } }, { body: { ok: true, result: { url: '' } } },
     { status: 409, body: { ok: false } }, { status: 429, body: { ok: false, parameters: { retry_after: 9 } } }, { body: { ok: true, result: 'x' } });
   const source = makeUpdateSource({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: TOKEN });
   const signal = new AbortController().signal;
   assert.deepEqual([await source.next(undefined, signal), await source.next(8, signal), await source.webhookUrl(), await source.webhookUrl()], [[update], [], 'https://example.org/hook', '']);
-  const want = { timeout: 50, limit: 100, allowed_updates: ['message', 'callback_query'] };
-  assert.deepEqual(calls.map((c) => [c.method, c.fields]), [['getUpdates', want], ['getUpdates', { offset: 8, ...want }], ['getWebhookInfo', {}], ['getWebhookInfo', {}]]);
+  const want = { limit: 100, allowed_updates: ['message', 'callback_query'] };
+  assert.deepEqual(calls.map((c) => [c.method, c.fields]), [['getUpdates', { timeout: 0, ...want }], ['getUpdates', { offset: 8, timeout: 50, ...want }], ['getWebhookInfo', {}], ['getWebhookInfo', {}]]);
   for (const [code, after] of [['tg_409', null], ['tg_429', 9], ['tg_bad_answer', null]] as const) await assert.rejects(source.next(8, signal), (e: KernError) => e.code === code && e.retryAfterS === after, code);
+  reset({ status: 409, body: { ok: false } }, { body: { ok: true, result: 'x' } }, { body: { ok: true, result: [] } }, { body: { ok: true, result: [] } });
+  const late = makeUpdateSource({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: TOKEN });
+  for (let i = 0; i < 4; i++) await late.next(undefined, signal).catch(() => {});
+  assert.deepEqual(calls.map((c) => c.fields.timeout), [0, 0, 0, 50], 'ein gescheiterter Abruf zählt nicht');
   const silent = http.createServer(() => {});
   await new Promise<void>((r) => { silent.listen(0, '127.0.0.1', r); });
   try {

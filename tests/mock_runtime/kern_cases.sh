@@ -5,7 +5,7 @@
 # Usage: bash kern_cases.sh <root>   (<root>/provisioning/lib/ vorhanden)   Ausgabe je Fall PASS/FAIL, Exit = Anzahl FAIL.
 # Braucht root, bash 5, jq und die Gruppe n8n (wie im master-Abbild); kein n8n, kein Docker, kein Netz.
 # real-path-test: .github/workflows/genericity.yml (ab T10: Installation, Update und Rückweg mit dem echten Dienst)
-# shellcheck disable=SC2016,SC1091  # Texte der Kind-Skripte stehen in einfachen Quotes
+# shellcheck disable=SC2016,SC1091,SC1111  # Texte der Kind-Skripte stehen in einfachen Quotes; deutsche Anführungszeichen
 set -uo pipefail
 ROOT="$1"; export ROOT
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
@@ -19,16 +19,17 @@ W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir "$W/bin"
 
 # --- Attrappen: $K/an/<dienst> = läuft (kern: darin das Telegram-Konto, das der Prozess beim Start gelesen hat; leer = er wartet auf
-#     kern.env), $K/stoer = Aktionen, die scheitern (je Zeile eine, wie im Protokoll); config = compose.yml nicht lesbar ---
+#     kern.env, niemand = er läuft ohne Owner), $K/stoer = Aktionen, die scheitern (je Zeile eine, wie im Protokoll); config = compose.yml nicht lesbar ---
 cat > "$W/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 tu() { printf '%s\n' "$1" >> "$K/log"; ! grep -qxF -- "${1%% \[*}" "$K/stoer"; }
-an() { if [ "$1" = kern ]; then sed -n 's/^OWNER_CHAT_ID=//p' "$LA_KERN_DIR/kern.env" 2>/dev/null > "$K/an/kern" || true; else touch "$K/an/$1"; fi; }
+an() { if [ "$1" = kern ]; then sed -n 's/^OWNER_CHAT_ID=$/niemand/p; s/^OWNER_CHAT_ID=//p' "$LA_KERN_DIR/kern.env" 2>/dev/null > "$K/an/kern" || true; else touch "$K/an/$1"; fi; }
 echo "docker $1" >> "$K/rufe"
 last="${*: -1}"
 case "$1" in
   restart) last="${last#lifeagents-}"; tu "restart $last" || exit 1; an "$last" ;;
-  inspect) [ -e "$K/an/${last#lifeagents-}" ] || { echo false false; exit 0; }
+  inspect) case "$3" in *Config.Env*) t="$(cat "$K/programm" 2>/dev/null)"; [ "$t" != stumm ] || exit 1; printf 'RELEASE_TAG=%s\n\n' "$t"; exit 0 ;; esac   # Version des laufenden master, stumm = Docker antwortet nicht
+    [ -e "$K/an/${last#lifeagents-}" ] || { echo false false; exit 0; }
     case "$3" in *Restarting*) echo true false ;; *) echo true ;; esac ;;
   compose) ! grep -qx config "$K/stoer" || exit 1   # jeder Unterbefehl liest dieselbe Datei
     case " $* " in
@@ -69,6 +70,7 @@ case "$cfg $*" in
     case " $* " in *' DELETE '*) if grep -qxF "loeschen $id" "$K/stoer"; then printf 500; else rm -f "$K/n8n/$id"; printf 204; fi; exit 0 ;; esac
     [ "$stumm" = 1 ] || { n="agent.alpha.cron_${id#wf-}"; ! grep -qx fremd "$K/stoer" || n=agent.fremd; printf '{"name":"%s"}\n' "$n"; }
     cat "$K/n8n/$id" 2>/dev/null || printf 404 ;;
+  */deleteWebhook*) a="$*"; a="${a#*--data }"; echo "deleteWebhook ${a%% *}" >> "$K/log"; ! grep -qx deleteWebhook "$K/stoer" || exit 7; echo '{"ok":true}' ;;
   */sendMessage*) ! grep -qx senden "$K/stoer" || exit 22; a="$*"; t=''; case "$a" in *disable_notification=true*) t=stumm- ;; esac
     a="${a#*chat_id=}"; a="${a% --data-urlencode disable_notification=*}"; printf '%stg %s\n' "$t" "${a/ --data-urlencode text=/ }" >> "$K/log" ;;
   *) echo "curl-Attrappe: unerwartet" >&2; exit 9 ;;
@@ -96,7 +98,13 @@ neu() {
   echo '{"ok":true,"problems":0,"cron_keys":[]}' > "$K/health.json"
   echo '{"ok":true,"crons":[],"failed_recent":0,"running_over_1h":0}' > "$K/status.json"
 }
-version() { jq -n --arg c "$1" '{services:{kern:{environment:{KERN_CRONS:$c}},anchor:{}}}' > "$K/compose.json"; }
+version() { jq -n --arg c "$1" --arg i "${2-off}" '{services:{kern:{environment:{KERN_CRONS:$c,KERN_INGRESS:$i}},anchor:{}}}' > "$K/compose.json"; }   # <zeitpläne> [on|off]
+# abruf <sekunden her, leer = noch keiner> [felder als JSON] — was der Dienst mit eingeschaltetem Eingang über das Abholen sagt.
+abruf() {
+  local x="${2:-}"; [ -n "$x" ] || x='{}'
+  jq -nc --arg t "$([ -z "$1" ] || date -u -d "-$1 seconds" +%FT%T.123Z)" --argjson x "$x" \
+    '{ok:true,problems:0,cron_keys:[],ingress:({on:true,last_ok_at:(if $t == "" then null else $t end),failures:0,blocked:null} + $x)}' > "$K/health.json"
+}
 paket() { echo "{\"name\":\"alpha\",\"credentials\":{\"_comment\":\"x\",\"a\":{\"env\":{\"ALPHA_URL\":{}}}}${1:+,$1}}" > "$T/packages/alpha/manifest.json"; }
 # im_kern <zeitpläne> — die neue Version bringt alpha im Dienst kern mit, je Zeitplan ein Grabstein mit der Kennung wf-<name>.
 im_kern() {
@@ -144,10 +152,12 @@ done
 neu env; echo LLM_GATEWAY_KEEPALIVE_HOURS=72 >> "$K/etc/core.env"
 printf '%s\n' LLM_GATEWAY_KEEPALIVE_HOURS=24 LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8099 LLM_GATEWAY_TELEGRAM_API=http://127.0.0.1:8089 >> "$K/gw/gateway.env"; lauf install_kern
 eq KN.env-rechte '640 root:n8n' "$(stat -c '%a %U:%G' "$K/kern/kern.env")"
-eq KN.env-namen 'ALPHA_RO_PASSWORD ALPHA_RW_PASSWORD ALPHA_URL ANTHROPIC_API_KEY CONTEXT_RO_PASSWORD CORE_RO_PASSWORD DB_POSTGRESDB_DATABASE DB_POSTGRESDB_PASSWORD DB_POSTGRESDB_USER HOUSEHOLD_TIMEZONE KERN_CRONS_READY KERN_MODEL_URL KERN_PACKAGES KERN_SECRET LLM_GATEWAY_KEEPALIVE_HOURS OWNER_CHAT_ID OWNER_LANGUAGE TELEGRAM_API_URL TELEGRAM_BOT_TOKEN' \
+eq KN.env-namen 'ALPHA_RO_PASSWORD ALPHA_RW_PASSWORD ALPHA_URL ANTHROPIC_API_KEY CONTEXT_RO_PASSWORD CORE_RO_PASSWORD DB_POSTGRESDB_DATABASE DB_POSTGRESDB_PASSWORD DB_POSTGRESDB_USER GOOGLE_API_KEY HOUSEHOLD_TIMEZONE KERN_CRONS_READY KERN_MODEL_URL KERN_PACKAGES KERN_SECRET LLM_GATEWAY_KEEPALIVE_HOURS OWNER_CHAT_ID OWNER_LANGUAGE TELEGRAM_API_URL TELEGRAM_BOT_TOKEN' \
   "$(cut -d= -f1 "$K/kern/kern.env" | LC_ALL=C sort | paste -sd' ')"
 eq KN.env-werte 'http://127.0.0.1:8099 http://127.0.0.1:8089 4711 test-kern 24' \
   "$(env_wert KERN_MODEL_URL) $(env_wert TELEGRAM_API_URL) $(env_wert OWNER_CHAT_ID) $(env_wert KERN_SECRET) $(env_wert LLM_GATEWAY_KEEPALIVE_HOURS)"
+neu ohne-google; sed -i /^GOOGLE_API_KEY=/d "$K/etc/core.env"; lauf install_kern
+eq KN.ohne-google-schluessel '0|up kern|0|0' "$rc|$(log)|$(grep -c GOOGLE "$K/kern/kern.env")|$(grep -c 'fehlen Angaben' "$K/out")"
 for s in 'echo LLM_GATEWAY_UPSTREAM=https://modell.example >> "$K/gw/gateway.env"' 'rm "$K/gw/gateway.env"' 'sed -i /^KERN_SECRET=/d "$K/etc/core.env"'; do
   neu env-nicht; eval "$s"; lauf install_kern; eq "KN.env-nicht-geschrieben ($s)" '0||nein' "$rc|$(log)|$([ -e "$K/kern/kern.env" ] && echo ja || echo nein)"
   rm -r "$K"
@@ -312,6 +322,110 @@ eq KN.abgleich-nie-fatal 0 "$rc"; sagt KN.abgleich-sagt-es 'lifeagents doctor'
 
 neu sperre2; lauf install_kern; lauf _pkg_kern_sync 'flock() { return 1; }'; eq KN.sperre-belegt-laeuft-weiter '0||4711' "$rc|$(log)|$(env_wert OWNER_CHAT_ID)"
 
+# --- Eingang im Dienst (KERN_INGRESS=on): Er holt die Nachrichten selbst ab, darum läuft er auch ohne Owner ---
+ke_neu() { neu "ke-$1"; version '' on; abruf 5; }
+empf() { ke_neu empf; echo niemand > "$K/an/kern"; eval "$3"; lauf kern_receives; eq "KE.empfaengt ($1)" "$2" "$rc"; rm -r "$K"; }   # empf <fall> <rc> <vorbereitung>
+empf frisch 0 :
+empf noch-keiner 1 "abruf ''"
+empf 200-sekunden-alt 1 'abruf 200'
+empf adresse 1 "abruf 5 '{\"blocked\":\"webhook_set\"}'"
+empf anderes-geraet 1 "abruf 5 '{\"blocked\":\"conflict\"}'"
+empf ausgeschaltet 1 "abruf 5 '{\"on\":false}'"
+empf aelterer-dienst 1 "echo '{\"ok\":true}' > \"\$K/health.json\""
+empf leere-antwort 1 ': > "$K/health.json"'
+empf keine-antwort 1 'echo gesundheit > "$K/stoer"'
+
+ke_env() { printf '%s|%s' "$(konto)" "$(grep -cxE 'OWNER_CHAT_ID=|KERN_CRONS_READY=' "$K/kern/kern.env" 2>/dev/null)"; }   # dazu: Zahl der leeren Zeilen
+ke_neu ohne-owner; umzug daily; version alpha.daily on; : > "$K/chat"; lauf install_kern
+eq KE.ohne-owner '0|deleteWebhook {},up kern|niemand||2' "$rc|$(tail -n2 "$K/log" | paste -sd,)|$(ke_env)"
+lauf install_kern; eq KE.ohne-owner-zweiter-lauf '0|0|niemand||2' "$rc|$(grep -cE 'n8n|stop' "$K/log")|$(ke_env)"
+echo 4711 > "$K/chat"; lauf install_kern
+eq KE.gekoppelt-danach '0|stop kern,deleteWebhook {},up kern|4711|4711|alpha.daily' "$rc|$(tail -n3 "$K/log" | paste -sd,)|$(konto)|$(env_wert KERN_CRONS_READY)"
+
+# Getrennt: Der Bot muss weiter hören, sonst ließe er sich nicht neu koppeln. Das alte Konto kennt der Dienst danach nicht mehr.
+for s in : "flock() { return 1; }" 'echo "stop kern" > "$K/stoer"' "echo '{\"lock\":3}' > \"\$K/mod/package-lock.json\""; do
+  ke_neu trennen; lauf install_kern; lauf 'household_cmd_unlink owner' '. "$ROOT/provisioning/lib/household_cli.sh"; _oc_open_owner_rows() { :; }
+    _hh_call_fn() { : > "$K/chat"; HH_OK=true; }; '"$s"
+  eq "KE.getrennt-laeuft-weiter ($s)" '0|niemand||2' "$rc|$(ke_env)"; rm -r "$K"
+done
+ke_neu wechsel; umzug daily; version alpha.daily on; lauf install_kern; echo 4712 > "$K/chat"; lauf _pkg_kern_sync 'flock() { return 1; }'
+eq KE.anderes-konto-sperre-belegt '0|restart kern|4712|4712|1' "$rc|$(log)|$(ke_env)"
+lauf install_kern; eq KE.anderes-konto-nachgeholt '0|4712|4712|alpha.daily' "$rc|$(konto)|$(env_wert KERN_CRONS_READY)"
+# Steht er gerade, hat ihn jemand angehalten (Update, Sicherung, Rückweg): Der startet ihn wieder, nicht das Trennen.
+ke_neu steht; lauf install_kern; rm "$K/an/kern"; : > "$K/chat"; lauf _pkg_kern_sync 'flock() { return 1; }'
+eq KE.getrennt-startet-keinen-angehaltenen '0|||2' "$rc|$(log)$(ke_env)"
+# Ob der Eingang an ist, sagt nur die compose.yml: Ist sie nicht lesbar, geht er wie bisher aus.
+ke_neu unlesbar; lauf install_kern; : > "$K/chat"; echo config > "$K/stoer"; lauf install_kern; eq KE.getrennt-ohne-compose '0||' "$rc|$(konto)"
+# Geht der Neustart nicht, nennt kern.env weiter das alte Konto: Nur daran sehen es doctor und der nächste Lauf.
+ke_neu haengt; lauf install_kern; : > "$K/chat"; printf '%s\n' 'stop kern' 'restart kern' > "$K/stoer"; lauf install_kern
+eq KE.getrennt-haengt '0|4711|4711' "$rc|$(konto)"; sagt KE.getrennt-haengt-sagt-es 'ließ sich nicht anhalten'
+: > "$K/stoer"; lauf install_kern; eq KE.getrennt-haengt-nachgeholt '0|niemand||2' "$rc|$(ke_env)"
+
+# Mitten in einem Versionswechsel gehört die compose.yml schon zur neuen Version, die CLI noch zur alten: Paket-Befehle und Koppeln rühren den Dienst
+# nicht an, nur das Update selbst.
+halb() { ke_neu "$1"; echo "${2:-v9.1.0}" > "$T/VERSION"; echo "${3:-v9.2.0}" > "$K/programm"; lauf install_kern; }   # halb <fall> [VERSION] [laufendes programm]
+koppeln() { lauf _oc_finalize '. "$ROOT/provisioning/lib/owner_connect.sh"; N8N_DB_NAME=n8n; deploy_workflows() { :; }; _set_bot_command_menus() { :; }; _owner_psql() { :; }'; }
+for s in 'v9.1.0 v9.2.0' 'v9.2.0 v9.1.0' 'v9.2.0-rc.1 v9.2.0'; do
+  # shellcheck disable=SC2086  # zwei Angaben
+  halb wechsel-offen $s; eq "KE.wechsel-offen-update-richtet-ein ($s)" '0|deleteWebhook {},up kern' "$rc|$(log)"
+  lauf _pkg_kern_sync; eq "KE.wechsel-offen-paket-befehl ($s)" '0|' "$rc|$(log)"; c=update; w='Ein Update'; [ "${s% *}" != v9.2.0 ] || { c=rollback; w='Ein Rückweg auf die vorige Version'; }
+  sagt "KE.wechsel-offen-paket-befehl-sagt-es ($s)" "$w ist noch nicht fertig. Bis dahin wirkt deine Änderung vielleicht noch nicht überall. Bring das jetzt zu Ende: „docker exec -it lifeagents-master lifeagents $c“."
+  koppeln; eq "KE.wechsel-offen-koppeln ($s)" '0|' "$rc|$(log)"; rm -r "$K"
+done
+# Die Daten sind schon zurück, der neue master läuft noch: `update` ginge in die falsche Richtung.
+halb wechsel-rueckweg; mkdir -p "$K/state"; printf 'FROM_RELEASE=v9.1.0\nKEEP_DB=n8n_before_rollback\nAPPLIED=1\n' > "$K/state/rollback.pending"
+lauf _pkg_kern_sync; sagt KE.wechsel-offen-rueckweg-sagt-es 'lifeagents rollback“'; rm -r "$K"
+# Das getrennte Konto vergisst er trotzdem sofort.
+halb wechsel-getrennt; : > "$K/chat"; lauf _pkg_kern_sync; eq KE.wechsel-offen-getrennt '0|restart kern|niemand||2' "$rc|$(log)|$(ke_env)"; rm -r "$K"
+for s in 'v9.1.0 v9.1.0' 'dev-0123abc v9.1.0' 'v9.1.0 dev'; do
+  # shellcheck disable=SC2086  # zwei Angaben
+  halb kein-wechsel $s; lauf _pkg_kern_sync; eq "KE.kein-wechsel-paket-befehl ($s)" '0|deleteWebhook {},up kern' "$rc|$(log)"
+  koppeln; eq "KE.kein-wechsel-koppeln ($s)" '0|deleteWebhook {},up kern' "$rc|$(log)"; rm -r "$K"
+done
+halb docker-stumm; echo stumm > "$K/programm"; lauf _pkg_kern_sync; eq KE.programm-unbekannt '0|deleteWebhook {},up kern' "$rc|$(log)"; rm -r "$K"
+halb eingang-aus; version '' off; lauf _pkg_kern_sync; eq KE.wechsel-offen-eingang-aus '0|up kern' "$rc|$(log)"; koppeln; eq KE.wechsel-offen-eingang-aus-koppeln '0|up kern' "$rc|$(log)"; rm -r "$K"
+
+# Volle Platte: Was beim Ersetzen ankommt, ist leer oder abgeschnitten. Mit so einer Datei darf er nicht neu starten.
+for s in 0 40; do
+  ke_neu platte; lauf install_kern; : > "$K/chat"
+  lauf _pkg_kern_sync "flock() { return 1; }; mv() { case \"\${*: -1}\" in */kern.env) truncate -s $s \"\${*: -2:1}\" ;; esac; command mv \"\$@\"; }"
+  eq "KE.getrennt-platte-voll ($s)" '0|stop kern|||nein' "$rc|$(log)|$(konto)|$([ -e "$K/kern/kern.env" ] && echo ja || echo nein)"
+  sagt "KE.getrennt-platte-voll-sagt-es ($s)" "der Bot antwortet dann nicht. Freien Speicherplatz prüfen, dann 'lifeagents update' erneut starten."; rm -r "$K"
+done
+ke_neu rechte; lauf install_kern; : > "$K/chat"; lauf _pkg_kern_sync 'flock() { return 1; }'; eq KE.getrennt-rechte-bleiben '640 root:n8n' "$(stat -c '%a %U:%G' "$K/kern/kern.env")"
+
+# Die alte Webadresse geht unmittelbar vor dem Start weg, Wartendes bleibt. Ob es gelang, entscheidet erst der Abruf.
+ke_neu adresse; lauf install_kern; eq KE.adresse-geloest '0|deleteWebhook {},up kern' "$rc|$(log)"
+echo deleteWebhook > "$K/stoer"; lauf install_kern; eq KE.adresse-nicht-geloest '0|deleteWebhook {},deleteWebhook {},up kern' "$rc|$(log)"
+sagt KE.adresse-nicht-geloest-sagt-es 'ob der Bot trotzdem empfängt, wird gleich geprüft'
+if grep -q test-bot "$K/out"; then fail KE.schluessel-nie-genannt "$(cat "$K/out")"; else pass KE.schluessel-nie-genannt; fi
+ke_neu holt-nicht; umzug daily; version alpha.daily on; abruf 5 '{"blocked":"webhook_set"}'; lauf install_kern
+eq KE.holt-nicht-ab '1|4711' "$rc|$(cat "$K/an/kern")"
+sagt KE.holt-nicht-ab-sagt-es "Der Dienst kern läuft, holt aber keine Nachrichten ab, der Bot antwortet vielleicht nicht — 'lifeagents doctor' zeigt den Stand."
+abruf ''; lauf install_kern 'n=0; sleep() { n=$((n + 1)); [ "$n" -ne 60 ] || echo "{\"ok\":true,\"ingress\":{\"on\":true,\"blocked\":null,\"last_ok_at\":\"$(date -u +%FT%T.000Z)\"}}" > "$K/health.json"; }'
+eq KE.wartet-auf-den-ersten-abruf 0 "$rc"
+
+# Eingang aus: Die Webadresse bleibt, sonst wäre der Bot stumm, und ohne Owner startet nichts.
+for s in off ''; do
+  neu ke-aus; version '' "$s"; : > "$K/chat"; lauf install_kern; eq "KE.aus-ungekoppelt ('$s')" '0||nein' "$rc|$(log)|$([ -e "$K/kern/kern.env" ] && echo ja || echo nein)"
+  echo 4711 > "$K/chat"; lauf install_kern; eq "KE.aus-gekoppelt ('$s')" '0|up kern|4711|4711' "$rc|$(log)|$(konto)"
+  : > "$K/chat"; lauf install_kern; eq "KE.aus-getrennt ('$s')" '0|stop kern||' "$rc|$(log)|$(konto)"; rm -r "$K"
+done
+# Dieselbe kern.env ohne Owner unter einer Version, die nicht empfängt (Rückweg): Der Dienst geht wieder aus.
+ke_neu wieder-aus; : > "$K/chat"; lauf install_kern; version ''; lauf install_kern; eq KE.wieder-ausgeschaltet '0|stop kern||' "$rc|$(log)|$(konto)"
+neu ke-aus-unlesbar; version '' on; : > "$K/chat"; echo config > "$K/stoer"; lauf install_kern; eq KE.compose-unlesbar-startet-nichts '0|' "$rc|$(log)"
+
+# --- kern_start: weckt den alten Container, erst nach einem Umbau gilt die neue compose.yml ---
+ks() { neu start; echo x > "$K/kern/kern.env"; mkdir "$K/state"; eval "$3"; lauf kern_start "${4-. "\$ROOT/provisioning/lib/upgrade_guard.sh"}"; eq "KN.start ($1)" "0|$2" "$rc|$(log)"; rm -r "$K"; }   # ks <fall> <aktion> <vorbereitung> [vorher, sonst upgrade_guard.sh laden]
+ks nichts-offen 'start kern' :
+ks vor-dem-umbau 'start kern' 'echo TO_RELEASE= > "$K/state/upgrade.pending"'
+ks umgebaut 'up kern' 'echo SWAPPING=1 > "$K/state/upgrade.pending"'
+ks daten-zurueck 'up kern' 'echo FROM_RELEASE=v9.1.0 > "$K/state/rollback.pending"'
+ks rueckweg-vor-dem-tausch 'start kern' 'echo TRY_FROM_RELEASE=v9.1.0 > "$K/state/rollback.pending"'
+ks ein-versuch 'up kern' 'echo SWAPPING=1 > "$K/state/upgrade.pending"; echo "up kern" > "$K/stoer"'
+ks ohne-kern-env '' 'rm "$K/kern/kern.env"'
+ks package-kennt-den-merkzettel-nicht 'start kern' 'echo SWAPPING=1 > "$K/state/upgrade.pending"' :
+
 # --- Wer den Abgleich ruft ---
 ruft() {   # ruft <befehl> <mal> [vorher]
   neu ruft; lauf "$1" "_pkg_resolve_env() { :; }; _pkg_kern_sync() { echo abgleich >> \"\$K/log\"; }; ${3:-}"
@@ -391,6 +505,26 @@ neu doctor3; lauf install_kern; sed -i 's/^KERN_SECRET=.*/KERN_SECRET=test-ander
 doc geheimnis-anders "red KERN_SECRET in kern.env weicht von core.env ab,$OK"
 if grep -qE 'test-(kern|anders)' "$K/out"; then fail KD.geheimnis-nie-genannt "$(cat "$K/out")"; else pass KD.geheimnis-nie-genannt; fi
 sed -i /^KERN_SECRET=/d "$K/etc/core.env"; doc geheimnis-fehlt "red KERN_SECRET fehlt in core.env,$OK"
+
+# Eingang an: eine Zeile sagt, ob der Bot empfängt, und sonst den Grund.
+ke_neu doctor-ein; doc eingang-ohne-env 'warn Dienst kern wartet, kern.env fehlt,'
+lauf install_kern; doc eingang-empfaengt "${OK}pass Der Bot holt Nachrichten bei Telegram ab,"
+NICHT="${OK}red Der Bot empfängt nichts"
+# Hier empfängt vielleicht noch n8n: Der Satz spricht nur vom Dienst.
+abruf 5 '{"blocked":"webhook_set"}'; doc eingang-adresse "${OK}red Der Dienst kern holt noch keine Nachrichten ab: Bei Telegram ist noch eine Webadresse eingetragen,"; sagt KD.eingang-adresse-hilft "'lifeagents update' erneut starten"
+abruf 5 '{"blocked":"conflict"}'; doc eingang-anderes-geraet "$NICHT: Ein anderes System nutzt denselben Bot, etwa eine alte Installation,"; sagt KD.eingang-anderes-geraet-hilft 'den Bot dort ausschalten'
+abruf '' '{"on":false,"agents_missing":["alpha","beta"]}'; doc eingang-teile-fehlen "$NICHT: Es fehlen Teile des Assistenten (alpha, beta),"
+abruf ''; doc eingang-noch-keiner "$NICHT, letzter Abruf: noch keiner,"; sagt KD.eingang-noch-keiner-hilft 'Internetverbindung prüfen. Diagnose: docker logs'
+# Ortszeit des Haushalts, im Winter eine und im Sommer zwei Stunden nach UTC.
+abruf 5 '{"last_ok_at":"2026-01-12T23:41:07.123Z"}'; doc eingang-alt "$NICHT, letzter Abruf: 13.01.2026 00:41 Uhr,"
+abruf 5 '{"last_ok_at":"2026-07-12T09:41:07.123Z"}'; doc eingang-alt-sommer "$NICHT, letzter Abruf: 12.07.2026 11:41 Uhr,"
+# Ohne Owner laufen keine Zeitpläne: Sie als fehlend zu melden wäre falsch.
+umzug daily; version alpha.daily on; : > "$K/chat"; abruf 5; lauf install_kern; doc eingang-ohne-owner "${OK}pass Der Bot holt Nachrichten bei Telegram ab,"
+# Gekoppelt, aber der Abgleich danach fiel aus: Das ist kein getrenntes Konto, und die Zeitpläne fehlen nur bis zum Abgleich.
+echo 4711 > "$K/chat"; doc eingang-gekoppelt-ohne-abgleich "warn Dienst kern kennt dein Telegram-Konto noch nicht, Zeitpläne laufen noch nicht,${OK}pass Der Bot holt Nachrichten bei Telegram ab,"
+sagt KD.eingang-gekoppelt-ohne-abgleich-hilft "'lifeagents update' erneut starten"
+abruf ''; doc eingang-gekoppelt-ohne-abgleich-stumm "warn Dienst kern kennt dein Telegram-Konto noch nicht, Zeitpläne laufen noch nicht,$NICHT, letzter Abruf: noch keiner,"; abruf 5
+echo datenbank > "$K/stoer"; doc eingang-ohne-datenbank "${OK}pass Der Bot holt Nachrichten bei Telegram ab,warn Dienst kern: Stand der Läufe nicht lesbar,"
 
 # --- kern_watch: der Minuten-Lauf meldet einen Ausfall, je Ausfall einmal ---
 # ticks <mal> [vorher] — der echte update_tick, je Lauf eine frische Shell; nur seine vier großen Schritte tun nichts. Den Wächter muss er selbst laden.

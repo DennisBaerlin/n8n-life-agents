@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # owner_fact_lint.ps1 -- Regeln fuer typische Fundorte von Lebensumstaenden des Betreibers im Repo (hartes Gate,
 # Ergaenzung zu privacy_lint.ps1, das nur feste Werte kennt):
-#   (P) Prompt-Dateien (Contexts, Manifeste, Build-Defs, Seeds): keine Saetze ueber die Lage des Betreibers. Fakten ueber Personen
+#   (P) Prompt-Dateien (Contexts, Manifeste, Build-Defs, Seeds, Quellen des Dienstes): keine Saetze ueber die Lage des Betreibers. Fakten ueber Personen
 #       stehen zur Laufzeit in der Datenbank (Onboarding, Profil), Prompts sind Code und oeffentlich.
 #   (M) Ueberall: keine Herkunftsmarken, die einen Sachverhalt als echt ausweisen. Ein Befund beschreibt die Eigenschaft, nicht
 #       die Person, Bank oder Summe.
@@ -38,7 +38,7 @@ $liveWordRegex = '(\blive\b|\bLive-|\bBefund\b|\becht(e|es|en) Gespr(ä|ae)ch)'
 # Datum mit Jahr, oder Tag.Monat. ohne folgende Ziffer (sonst waere jede Version 2.44.4 ein Datum)
 $dateRegex = '(\b20[0-9]{2}-[01][0-9]-[0-3][0-9]\b|\b[0-3]?[0-9]\.[01]?[0-9]\.((20)?[0-9]{2}\b|[^0-9]|$))'
 $datedRegex = "$liveWordRegex.{0,40}$dateRegex|$dateRegex.{0,40}$liveWordRegex"
-$promptPaths = @('packages/*/contexts/*', 'packages/*/manifest.json', 'packages/*/build/*', 'packages/*/seed/*')
+$promptPaths = @('packages/*/contexts/*', 'packages/*/manifest.json', 'packages/*/build/*', 'packages/*/seed/*', 'packages/*/kern/*', 'provisioning/kern/src/*')
 # glob: ohne dieses Merkmal passt * auch ueber / und nimmt die Quellen unter packages/*/build/workflows/ mit heraus
 $generated = @(':(exclude,glob)packages/*/workflows/**', ':(exclude)docs/site/public/*', ':(exclude)docs/fn_catalog.md',
     ':(exclude,glob)packages/*/db/migrations/V*__*', ':(exclude)scripts/owner_fact_lint.ps1', ':(exclude)scripts/dev/privacy_lint_test.ps1')

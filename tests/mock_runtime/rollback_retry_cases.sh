@@ -44,10 +44,11 @@ case "$1 ${2:-}" in
     for a in "$@"; do i="$(row "$a" 2)"; [ -z "$i" ] || { printf 'services: {} # %s\n' "$i"; exit 0; }; done; exit 1 ;;
   "compose -p")
     case " $* " in
+      *' config '*) [ ! -e "$RW/eingang" ] || echo '{"services":{"kern":{"environment":{"KERN_INGRESS":"on"}}}}' ;;
       *' stop '*n8n*) echo aus > "$RW/n8n" ;;
       *' start '*n8n*) [ -n "${RW_N8N_DEAD:-}" ] || echo an > "$RW/n8n" ;;
       *' stop kern '*) [ ! -e "$RW/kern" ] || [ -n "${RW_KERN_FEST:-}" ] || echo aus > "$RW/kern" ;;
-      *' start kern '*) [ ! -e "$RW/kern" ] || echo an > "$RW/kern" ;;
+      *' start kern '*|*' up '*' kern '*) a="$*"; echo "${a#*.yml }" >> "$RW/kern.start"; [ ! -e "$RW/kern" ] || echo an > "$RW/kern" ;;
       *' start '*postgres*|*' up '*postgres*) [ -z "${RW_PG_KOMMT:-}" ] || { echo an > "$RW/pg"; case " $* " in *' up '*) echo neu ;; *) echo alt ;; esac >> "$RW/pg.start"; } ;;
     esac; exit 0 ;;
   "restart lifeagents-kern") [ "${RW_KERN_FEST:-stopp}" = stopp ] || exit 1; if [ -s "$LA_KERN_DIR/kern.env" ]; then echo an; else echo aus; fi > "$RW/kern"; exit 0 ;;
@@ -63,7 +64,7 @@ chmod +x "$W/rwbin/docker"
 
 cat > "$RWT/stubs.sh" <<'STUB'
 SWAP_DIR="$RW/swap"; SWAP_STATE="$RW/swap/state"; UPGRADE_STATE_DIR="$RW/state"; UPGRADE_MARKER="$RW/state/upgrade.pending"
-UPGRADE_BACKUP_DIR="$RW/bk"; RB_NOTE="$RW/state/rollback.pending"; N8N_DB_NAME=n8n; LA_COMPOSE_FILE="$RW/compose.yml"
+UPGRADE_BACKUP_DIR="$RW/bk"; RB_NOTE="$RW/state/rollback.pending"; UPDATE_TICK_STATE="$RW/state/tick"; N8N_DB_NAME=n8n; LA_COMPOSE_FILE="$RW/compose.yml"
 lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }
 for f in require_root update_lock_acquire load_install_env schema_baseline_guard reach_prepare apply_db_timezone _ask_initial_packages \
          derive_network_config telegram_webhook_preflight _preflight_summary prepare_n8n_env install_llm_gateway \
@@ -75,9 +76,28 @@ for f in require_root update_lock_acquire load_install_env schema_baseline_guard
 OWNER_CONNECT_RESULT=connected
 rt_wait_healthy() { return 1; }
 wait_n8n_health() { [ "$(cat "$RW/n8n")" = an ]; }
-notify_owner_telegram() { printf "%s\n" "${1//$'\n'/ }" >> "$RW/tg"; }
+notify_owner_telegram() { [ "${RW_TG:-200}" != haengt ] || SECONDS=$((SECONDS + 20)); [ "${RW_TG:-200}" = 200 ] || return 1; printf "%s\n" "${1//$'\n'/ }" >> "$RW/tg"; }
 backup_kit_lang() { printf de; }
 ui_interactive() { return 1; }
+# Was _ur_bot_ready und telegram_reachable fragen. RW_TG = Antwort von Telegram (haengt = erst nach 20 s keine), $RW/eingang = der Dienst kern holt die Nachrichten ab, $RW/stumm = der
+# Bot empfaengt nicht: der Orchestrator in n8n ist aus bzw. der Dienst holt nichts ab. Das naechste Anmelden behebt es, wenn Telegram es annimmt;
+# steht "fest" darin, bleibt es dabei (die Adresse stimmt nicht).
+rw_anmelden() { if [ "${RW_TG:-200}" = 200 ] && [ "$(cat "$RW/stumm" 2>/dev/null)" != fest ]; then command rm -f "$RW/stumm"; else [ -e "$RW/stumm" ] || : > "$RW/stumm"; return 1; fi; }
+activate_inactive_workflows() { rw_anmelden || true; }
+install_kern() { [ ! -e "$RW/eingang" ] || [ ! -e "$RW/stumm" ]; }
+curl() {
+  local cfg=''; [ "$1" != -K ] || cfg="$(cat)"
+  case "$cfg $*" in
+    *api.telegram.org*) printf '%s' "${RW_TG:-200}" ;;
+    *:5678/healthz/readiness*) wait_n8n_health ;;
+    *:5678/api/v1/workflows/w/publish*) echo x >> "$RW/anmelden"; rw_anmelden || return 22 ;;
+    *:8095/health*) [ -e "$RW/eingang" ] && [ "$(cat "$RW/kern" 2>/dev/null)" != aus ] || return 7
+      jq -nc --arg s "$([ ! -e "$RW/stumm" ] || echo webhook_set)" '{ingress:{on:true,last_ok_at:(now|todate),blocked:(if $s == "" then null else $s end)}}' ;;
+    *:5678/api/v1/workflows*) [ ! -e "$RW/eingang" ] || { echo '{"data":[]}'; return 0; }   # dann gibt es in n8n keinen Orchestrator
+      printf '{"data":[{"id":"w","name":"agent.orchestrator.main_route","active":%s}]}' "$([ -e "$RW/stumm" ] && echo false || echo true)" ;;
+    *) return 7 ;;
+  esac
+}
 bootstrap_owner() { [ "$RW_FAIL" = schluessel ] || N8N_API_KEY=test-fake-key; }
 _packages_to_process() { [ "$RW_FAIL" != paket ] || echo finance; }
 pkg_install_one() { [ "$RW_FAIL" != paket ]; }
@@ -98,7 +118,10 @@ if [ "${RW_KILL:-}" = ziel ]; then
   eval "$(declare -f env_upsert | sed '1s/env_upsert/_rw_env_upsert/')"
   env_upsert() { _rw_env_upsert "$@"; case "$2" in FROM_MASTER_IMAGE|FROM_COMPOSE) exit 1 ;; esac; }
 fi
-install_cli() { printf '%s\n' "$RELEASE_TAG" > "$RW/VERSION"; }
+# RW_ALTER_BAUM = das eingespielte Release kennt die Saetze zum wartenden Bot noch nicht; LIFEAGENTS_LIB ist dann eine eigene Kopie des Baums.
+install_cli() { printf '%s\n' "$RELEASE_TAG" > "$RW/VERSION"; [ -z "${RW_ALTER_BAUM:-}" ] || sed -i '/rollback\.bot_/d' "$LIFEAGENTS_LIB"/packages/core/locales/*.json; }
+# RW_WARTEN=<signal> = der ganze Prozessbaum endet, waehrend er auf den Bot wartet.
+sleep() { [ -z "${RW_WARTEN:-}" ] || kill "-$RW_WARTEN" -- "-$RW_PGID"; command sleep "$@"; }
 # RW_ABBRUCH=<n> = an der n-ten Aktion nach aussen (docker, Postgres, Datei ersetzen oder loeschen) endet der ganze Prozessbaum wie bei
 # einem Stromausfall (RW_SIGNAL=TERM: geordnet, mit EXIT-Fallen). 0 zaehlt nur; die Liste steht in $RW/punkte.
 rw_punkt() {
@@ -107,7 +130,7 @@ rw_punkt() {
   printf '%s\n' "$*" >> "$RW/punkte"
   [ "$(wc -l < "$RW/punkte")" -ne "$RW_ABBRUCH" ] || kill "-${RW_SIGNAL:-KILL}" -- "-$RW_PGID"
 }
-docker() { case "$1 $*" in "compose "*' stop '*|"compose "*' start '*|"run "*' -d '*) rw_punkt "docker $*" ;; esac; command docker "$@"; }
+docker() { case "$1 $*" in "compose "*' stop '*|"compose "*' start '*|"compose "*' up '*' kern'|"run "*' -d '*) rw_punkt "docker $*" ;; esac; command docker "$@"; }
 mv() { rw_punkt "mv ${*: -1}"; command mv "$@"; }
 rm() { rw_punkt "rm $*"; command rm "$@"; }
 # RW_VOLL=<n>: ab dem n-ten Schreiben eines Vermerks ist die Platte voll.
@@ -227,6 +250,10 @@ rw_neu r3; rw_update $R2 r2 spaet; rw_update $R3 r3 spaet; rw_zurueck
 eq RW.naechstes-release "$R1|$R1|Daten $R1|1" "$(rw_stand)"
 rw_neu r3held; rw_update $R2 r2 held; rw_update $R3 r3 spaet; rw_zurueck
 eq RW.held-dann-naechstes-release "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+# Fortgesetzt, aber die Sicherung klappt wieder nicht: n8n bleibt nicht aus, der Minuten-Lauf startet es wieder (KU.beide-stehen).
+rw_neu sichfort; rw_update $R2 r2 held
+printf 'FROM_RELEASE=%s\nTO_RELEASE=\nBACKUP=%s\n' "$R1" "$RW/bk/pre-upgrade-1.dump.gpg" > "$RW/state/upgrade.pending"; rw_lauf $R2 sicherung
+rw_sagt RW.sicherung-scheitert-fortgesetzt-satz "Sicherung fehlgeschlagen, wahrscheinlich ist der Speicher voll — Update angehalten, dein Assistent startet in etwa einer Minute wieder. Platz schaffen, dann erneut starten: „docker exec -it lifeagents-master lifeagents update“."
 rw_neu dannok; rw_update $R2 r2 spaet; rw_lauf $R2
 eq RW.wiederholt-dann-erfolg-raeumt "$R2|$R2|Daten $R2|1 nein" "$(rw_stand) $(rw_merkzettel)"
 rw_zurueck; eq RW.wiederholt-dann-erfolg "$R1|$R1|Daten $R1|1" "$(rw_stand)"

@@ -36,6 +36,16 @@ _swap_write_stack_env() {
   chmod 0600 "$out"
 }
 
+# telegram_reachable — 0 = Telegram antwortet diesem Bot; 1 = keine Antwort oder 5xx. Auch ein abgelehnter Schluessel ist eine Antwort: Der Bot
+#   war dann schon vorher stumm. Ohne Schluessel gibt es nichts zu fragen: 0.
+telegram_reachable() {
+  local token code
+  token="$(owner_tg_token)"
+  [ -n "$token" ] || return 0
+  code="$(tg_api_curl "$token" getMe -sS --retry 2 --retry-connrefused --retry-max-time 30 --max-time 10 -o /dev/null -w '%{http_code}' 2>/dev/null || true)"
+  case "$code" in [1-4][0-9][0-9]) return 0 ;; *) return 1 ;; esac
+}
+
 # master_swap_begin <tag> <compose-datei> <ziel-image> [update|rollback] — <compose-datei> = die (gepruefte) compose.yml des
 #   Ziel-Stands (Update: aus dem Release; Rueckweg: die vorherige aus dem Merkzettel). Rolle 1 (siehe Kopf). Kehrt mit
 #   rc 0 zurueck, sobald der Helfer laeuft; der Aufrufer endet dann (der master wird gleich ersetzt). Jeder Fehler davor = die, das

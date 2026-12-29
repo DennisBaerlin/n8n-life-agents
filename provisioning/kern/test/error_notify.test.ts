@@ -50,7 +50,7 @@ test('Derselbe Alarm höchstens einmal in 10 Minuten, ein anderer sofort', async
   assert.equal(s.sent.length, 4);
 });
 
-test('Eine Störung wartet auf die Morgen-Nachricht; betrifft sie diese selbst oder hat der Owner keinen Chat, kommt sie sofort', async () => {
+test('Eine Störung wartet auf die Morgen-Nachricht; betrifft sie diese selbst, ist der Eingang blockiert oder hat der Owner keinen Chat, kommt sie sofort', async () => {
   const err = new KernError('db', 'db_42501');
   const s = setup({ note: { ok: true, id: 1 } });
   await s.alert('cron career.x', err, RUN);
@@ -60,6 +60,11 @@ test('Eine Störung wartet auf die Morgen-Nachricht; betrifft sie diese selbst o
   assert.deepEqual(detail, { workflow: 'cron career.x', step: 'db', error: `db_42501 (${RUN})` });
   for (const where of ['cron core.morning', 'kern start']) await s.alert(where, err);
   assert.deepEqual([s.sent.length, s.notes.length], [2, 1]);
+  await s.alert('kern.ingress.blocked', new KernError('telegram', 'webhook_set'));
+  assert.deepEqual([s.sent.length, s.notes.length], [3, 1]);
+  // Derselbe Weg, aber jede gescheiterte Nachricht und jeder Aussetzer: Das hält den Bot nicht an.
+  await s.alert('kern.ingress', new KernError('db', 'db_unreachable'));
+  assert.deepEqual([s.sent.length, s.notes.length], [3, 2]);
 
   const alone = setup({ note: { ok: false, reason: 'no_chat' } });
   await alone.alert('cron career.x', err);

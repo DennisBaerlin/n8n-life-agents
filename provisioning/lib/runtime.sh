@@ -188,15 +188,30 @@ svc_restart() { docker restart "$(_svc_container "$1")" >/dev/null; }
 # --- Dienst kern (provisioning/kern) -------------------------------------------------------------------------------------
 # Ordner und Schalter stehen hier statt in install_kern.sh, weil update und rollback jene Datei nicht einbinden (der Minuten-Lauf nur für kern_watch).
 LA_KERN_DIR="${LA_KERN_DIR:-/usr/local/lib/lifeagents-kern}"
-# kern_stop / kern_start — nie fatal. Ohne kern.env wartete der Container nur (compose.yml), darum startet kern_start ihn dann nicht.
+# Port fest, wie in compose.yml und provisioning/kern/src/config.ts.
+KERN_PORT=8095
+# kern_stop / kern_start — nie fatal. Ohne kern.env wartete der Container nur (compose.yml), darum startet kern_start ihn dann nicht. `start`
+#   weckt den Container, wie er war; erst nach einem Umbau legt `up` ihn mit der compose.yml des laufenden master neu an, vorher liefe der alte
+#   Stand mit deren Schaltern. Ohne upgrade_guard.sh (`package`) lief er eben noch: `start`. Nur ein Versuch: Beim Rückweg wartet n8n dahinter.
 kern_stop()  { ! rt_container_running "$LA_KERN_CONTAINER" || svc_stop lifeagents-kern || true; }
-kern_start() { [ ! -s "$LA_KERN_DIR/kern.env" ] || svc_start lifeagents-kern 2>/dev/null || true; }
+kern_start() { [ ! -s "$LA_KERN_DIR/kern.env" ] || if declare -F upgrade_rebuilt >/dev/null && upgrade_rebuilt; then RT_UP_RETRY_TRIES=1 svc_up lifeagents-kern; else svc_start lifeagents-kern; fi 2>/dev/null || true; }
 # rt_service_env <dienst> <name> -> Wert aus der compose.yml dieses Stands (leer = leer oder nicht gesetzt); rc != 0 = Datei nicht lesbar oder
 #   Dienst unbekannt. Die aufgeloeste Fassung enthaelt das Superuser-Passwort: sie geht nur in jq. Braucht pipefail beim Aufrufer:
 #   jq 1.6 (Debian 12) meldet auf leere Eingabe trotz -e Erfolg.
 rt_service_env() {
   _rt_compose config --format json 2>/dev/null \
     | jq -er --arg s "$1" --arg n "$2" 'if .services[$s] then (.services[$s].environment[$n] // "") else error("unbekannt") end' 2>/dev/null
+}
+# kern_ingress_on — 0 = in dieser Version holt der Dienst die Nachrichten bei Telegram ab, nicht n8n. Nicht lesbar = aus. Ob er es gerade tut,
+#   sagt nur kern_receives.
+kern_ingress_on() { [ "$(rt_service_env kern KERN_INGRESS)" = on ]; }
+# kern_receives — 0 = der Dienst holt Nachrichten ab: letzter Abruf jünger als 180 s (ein Abruf hält 50 s, die längste Pause danach 30 s),
+#   nichts blockiert. Vergleich statt `jq -e`, siehe rt_service_env.
+kern_receives() {
+  local h
+  h="$(curl -fsS --max-time 2 "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null)" || return 1
+  [ "$(jq -r '.ingress | .on == true and .blocked == null and .last_ok_at != null
+       and (now - (.last_ok_at | sub("\\.[0-9]+"; "") | fromdate) < 180)' <<<"$h" 2>/dev/null)" = true ]
 }
 
 # svc_logs_hint <unit> [zeilen] -> der Diagnose-Befehl fuer Meldungen (Text, wird nicht ausgefuehrt; Standard 100 Zeilen).

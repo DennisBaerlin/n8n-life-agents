@@ -8,7 +8,7 @@
 #      frass die Paket-Schleife); Compose-Aufrufe nur fuer Dienste des Verbunds.
 #   V  rt_volumes_ensure: legt fehlende Volumes mit Label an, bricht bei fremdem Volume gleichen Namens ab.
 #   N  install_postgres im Verbund startet PostgreSQL nie neu.
-#   T  Telegram-Pruefung (Pruefliste Nr. 10): frei / unser Webhook / fremder Webhook / 409 Long-Polling / nicht pruefbar;
+#   T  Telegram-Pruefung: frei / unser Webhook / fremder Webhook / 409 Long-Polling (fremd oder eigener Dienst) / nicht pruefbar;
 #      unattended Erstinstallation bricht ohne TELEGRAM_WEBHOOK_TAKEOVER=1 ab, nie mit offset/drop_pending_updates.
 #   R  Netz-Wiederholung (rt_stack_up bis zu fuenfmal, Pause waechst, Schlussmeldung).
 #   I  Sicherungs-Takt (backup_cli.sh): Hilfe ohne crontab, "faellig"-Rechnung, Chat-Hinweis mit Start-App-Text.
@@ -292,6 +292,18 @@ eq T.erstinstallation-fremd foreign "$(probe '')"
 TG_WH_CODE=401;                                                           eq T.token-abgelehnt unknown "$(probe '')"
 TG_WH_CODE=000;                                                           eq T.netz-weg unknown "$(probe '')"
 unset TG_WH_CODE
+# Holt der eigene Dienst kern mit genau diesem Bot ab, ist das 409 sein eigenes; bei einem anderen Bot bleibt es ein fremdes.
+# _own_poller <rc von kern_receives> <Schluessel in kern.env> -> "<zustand> <Zahl der getUpdates-Aufrufe>"
+_own_poller() (
+  W="$W/abholer"; LA_KERN_DIR="$W"; rc="$1"; mkdir -p "$W"; : > "$W/tg_calls"
+  printf 'TELEGRAM_BOT_TOKEN=%s\n' "$2" > "$W/kern.env"
+  kern_receives() { return "$rc"; }
+  TG_WH='{"ok":true,"result":{"url":"","pending_update_count":0}}'; TG_UP=409
+  printf '%s %s' "$(probe '')" "$(grep -c '^getUpdates' "$W/tg_calls")"
+)
+eq T.eigener-abholer 'ours 0' "$(_own_poller 0 tok)"
+eq T.eigener-abholer-anderer-bot 'foreign 1' "$(_own_poller 0 test-fake-anderer)"
+eq T.eigener-abholer-empfaengt-nicht 'foreign 1' "$(_own_poller 1 tok)"
 if grep -qiE 'offset|drop_pending' "$W/tg_calls"; then fail T.nie-offset "$(grep -iE 'offset|drop' "$W/tg_calls" | head -1)"; else pass T.nie-offset; fi
 # Entscheidung: unattended (kein TTY), Erstinstallation, fremder Webhook.
 export TELEGRAM_BOT_TOKEN=tok N8N_ENV_FILE="$W/n8n.env" LIFEAGENTS_DIR="$W/etc" UNATTENDED=1
@@ -1384,6 +1396,47 @@ _unhold "$fr_holder"
 ( unset LIFEAGENTS_UPDATE_LOCK_HELD; _fetch_case ) >/dev/null 2>&1
 eq K.update-sperre-frei-laeuft deps "$(cat "$W/fr.log")"
 
+# Antwortet Telegram ueberhaupt? Nein heisst nur: keine Antwort oder 5xx. Ein abgelehnter Schluessel ist eine Antwort.
+tg_case() (   # tg_case <http-code | weg> [ohne-schluessel] -> ja | nein
+  . "$ROOT/provisioning/lib/common.sh"   # tg_api_curl ist oben eine Attrappe, hier zaehlt der echte Weg des Schluessels
+  TELEGRAM_BOT_TOKEN=test-bot; [ -z "${2:-}" ] || TELEGRAM_BOT_TOKEN=''
+  lifeagents_env_file() { printf '%s' "$W/fehlt.env"; }
+  curl() { cat > "$W/tg.cfg"; echo "$*" >> "$W/tg.argv"; if [ "$TG_CODE" = weg ]; then printf 000; return 7; fi; printf '%s' "$TG_CODE"; }
+  TG_CODE="$1"; if telegram_reachable 2>>"$W/tg.argv"; then printf 'ja '; else printf 'nein '; fi
+)
+: > "$W/tg.argv"
+eq TG.antwortet 'ja ja ja ja ja ' "$(for c in 200 401 403 404 429; do tg_case "$c"; done)"
+eq TG.antwortet-nicht 'nein nein nein ' "$(for c in weg 502 503; do tg_case "$c"; done)"
+eq TG.schluessel-nur-ueber-stdin '1 0' "$(grep -c test-bot "$W/tg.cfg") $(grep -c test-bot "$W/tg.argv")"
+rm "$W/tg.cfg"; eq TG.ohne-schluessel-keine-frage 'ja nein' "$(tg_case weg ohne)$([ -e "$W/tg.cfg" ] && echo ja || echo nein)"
+
+# Holt die neue Version die Nachrichten selbst ab, muss Telegram vor dem master-Wechsel antworten: Danach liesse sich der Eingang nicht umstellen.
+# hand-injected: compose.yml des Ziels und Antwort von Telegram als Attrappe, Laden und Unterschrift pruefen tests/mock_github
+tz_case() (   # tz_case <KERN_INGRESS des Ziels | ohne-dienst> <http-code | weg> [laufendes abbild] -> "<gewechselt|eingespielt|grund>|<changed>|<bei Telegram gefragt>"
+  . "$ROOT/provisioning/lib/common.sh"
+  local d="$W/tz"; rm -rf "$d"; mkdir -p "$d/b/n8n-life-agents-v9.1.0/provisioning/compose"; TZ_EIN="$1" TZ_CODE="$2"
+  touch "$d/b/n8n-life-agents-v9.1.0/provisioning/provision.sh" "$d/b/n8n-life-agents-v9.1.0/provisioning/compose/compose.yml"
+  UPGRADE_MARKER="$d/kein-merkzettel"; export LIFEAGENTS_RESULT_FILE="$d/erg" TELEGRAM_BOT_TOKEN=test-bot LA_MASTER_IMAGE="reg.example/master:${3:-alt}"
+  for f in require_root update_lock_acquire _ensure_release_deps _gh_release_json _refuse_downgrade; do eval "$f() { :; }"; done
+  _release_tag_from() { echo v9.1.0; }; _release_keyring() { echo schluessel; }; _release_fetch_verify() { tar -czf "$2/$3" -C "$d/b" n8n-life-agents-v9.1.0; }
+  _rt_compose() {
+    local e="{\"KERN_INGRESS\":\"$TZ_EIN\"}" k; case "$LA_COMPOSE_FILE" in */n8n-life-agents-v9.1.0/provisioning/compose/compose.yml) ;; *) e='{"KERN_INGRESS":"on"}' ;; esac
+    k=",\"kern\":{\"environment\":$e}"; [ "$TZ_EIN" != ohne-dienst ] || k=''
+    printf '{"services":{"master":{"image":"reg.example/master:neu"}%s}}' "$k"
+  }
+  curl() { cat > /dev/null; echo x > "$d/gefragt"; if [ "$TZ_CODE" = weg ]; then printf 000; return 7; fi; printf '%s' "$TZ_CODE"; }
+  die_because() { result_set reason_code "$1"; shift; die "$@"; }   # das echte merkt sich den Grund nur in der Haupt-Shell
+  master_swap_begin() { echo gewechselt > "$d/wechsel"; }; _exec_applier() { echo eingespielt > "$d/wechsel"; }
+  ( set -euo pipefail; fetch_and_run_release latest ) > "$d/log" 2>&1
+  printf '%s|%s|%s' "$(cat "$d/wechsel" 2>/dev/null || read_env_value "$LIFEAGENTS_RESULT_FILE" reason_code)" "$(read_env_value "$LIFEAGENTS_RESULT_FILE" changed)" "$([ -e "$d/gefragt" ] && echo ja || echo nein)"
+)
+for c in weg 503; do eq "TZ.telegram-antwortet-nicht ($c)" 'telegram|false|ja' "$(tz_case on "$c")"; done
+if grep -qF 'Telegram antwortet nicht — Update abgebrochen, dieser Versuch hat an deinen Daten nichts geändert. Internetverbindung prüfen; ist sie in Ordnung, hat vielleicht Telegram eine Störung. Später erneut starten: „docker exec -it lifeagents-master lifeagents update“.' "$W/tz/log"; then pass TZ.telegram-antwortet-nicht-satz; else fail TZ.telegram-antwortet-nicht-satz "$(tail -n2 "$W/tz/log")"; fi
+for c in 200 401 404; do eq "TZ.telegram-antwortet ($c)" 'gewechselt|false|ja' "$(tz_case on "$c")"; done
+# Zweiter Versuch: Der neue master laeuft schon, der Bot haengt vielleicht noch an der alten Version.
+eq TZ.zweiter-versuch-telegram-weg 'telegram|false|ja' "$(tz_case on weg neu)"; eq TZ.zweiter-versuch 'eingespielt|false|ja' "$(tz_case on 200 neu)"
+for e in off '' ohne-dienst; do eq "TZ.eingang-nicht-im-dienst ('$e')" 'gewechselt|false|nein' "$(tz_case "$e" weg)"; done
+
 # Umstieg: Ohne die Faellig-fn geht das Ergebnis direkt hinaus, im Leerlauf bleibt es still.
 out="$( _ur_lock_release() { :; }; _ur_sql() { return 1; }; _ur_bot_up() { return 0; }; _ur_report() { echo "report $*"; }; _ur_reports_flush 7 )"
 eq K.flush-ohne-fn-direkt 'report 7 result bot_up=true' "$out"
@@ -1402,6 +1455,8 @@ _ready_case() ( lifeagents_env_file() { printf '%s' "$W/ready.env"; }; curl() { 
 eq K.bereit-aktiv ja "$(STATE='id\ttrue' _ready_case)"
 eq K.bereit-inaktiv nein "$(STATE='id\tfalse' _ready_case)"
 eq K.bereit-api-fehler nein "$(STATE='' _ready_case)"
+# Empfaengt der Dienst kern, gibt es keinen Orchestrator in n8n; der Bot antwortet trotzdem.
+eq K.bereit-dienst-empfaengt ja "$(kern_receives() { return 0; }; STATE='' _ready_case)"
 : > "$W/ready.env"
 eq K.bereit-ohne-schluessel ja "$(STATE='' _ready_case)"
 
@@ -2148,20 +2203,28 @@ rb_text() (   # rb_text -> Meldung, wenn das vorherige Programm-Paket nicht ladb
 )
 eq RB.programm-paket-nicht-ladbar-text "Die vorherige Version ließ sich nicht herunterladen (keine Internet-Verbindung oder zu wenig Speicherplatz?) — Rückweg abgebrochen, es wurde nichts geändert. Beides prüfen, dann 'lifeagents rollback' erneut starten." "$(rb_text)"
 
-# ---------------------------------------------------------------------------- KU: unterbrochenes Update ohne master-Wechsel
-# Starb der Lauf (Zeitgrenze, Neustart) nach upgrade_prepare, steht n8n; der naechste Runner schliesst den Auftrag als
-# interrupted und startet n8n wieder (der Merkzettel bleibt, das naechste Update setzt fort).
-ku_case() (   # ku_case <merkzettel 0|1> <recovered-json> -> gestartete Dienste
-  local d="$W/ku"; rm -rf "$d"; mkdir -p "$d"; UPGRADE_MARKER="$d/upgrade.pending"; [ "$1" = 1 ] && : > "$UPGRADE_MARKER"
-  require_root() { :; }; lifeagents_db_name() { N8N_DB_NAME=n8n; }; update_lock_acquire() { return 0; }; master_swap_pending() { return 1; }
-  _ur_installed() { printf v9.0.0; }; _ur_reports_flush() { :; }; _ur_menu_refresh() { :; }; _ur_alert() { :; }
-  _ur_sql() { printf '{"recovered":%s,"claimed":null}' "$KU_REC"; }; KU_REC="$2"
+# ---------------------------------------------------------------------------- KU: gescheitertes Update ohne master-Wechsel
+# Starb oder scheiterte ein Lauf nach upgrade_prepare, koennen n8n und der Dienst kern stehen: Solange der Merkzettel liegt, startet sie der
+# Minuten-Lauf, wer immer sie stehen liess (der Merkzettel bleibt, das naechste Update setzt fort).
+ku_case() (   # ku_case <merkzettel 0|1> <laufende dienste> [pause|sperre|ohne-env] -> gestartete Dienste
+  local d="$W/ku"; rm -rf "$d"; mkdir -p "$d/kern"; UPGRADE_MARKER="$d/upgrade.pending"; [ "$1" = 1 ] && : > "$UPGRADE_MARKER"
+  RB_NOTE="$d/rollback.pending"; UPDATE_TICK_PAUSE_FILE="$d/pause"; LA_KERN_DIR="$d/kern"; KU_AN=" $2 " KU_ART="${3:-}"
+  [ "$KU_ART" != pause ] || : > "$UPDATE_TICK_PAUSE_FILE"; [ "$KU_ART" = ohne-env ] || echo x > "$LA_KERN_DIR/kern.env"
+  require_root() { :; }; lifeagents_db_name() { N8N_DB_NAME=n8n; }; update_lock_acquire() { [ "$KU_ART" != sperre ]; }; master_swap_pending() { return 1; }
+  heartbeat_record() { :; }; rollback_minute() { :; }; svc_is_active() { [[ "$KU_AN" == *" $1 "* ]]; }
+  _ur_installed() { printf v9.0.0; }; _ur_reports_flush() { :; }; _ur_menu_refresh() { :; }; _ur_alert() { echo alarm >> "$d/a"; }
+  _ur_sql() { printf '{"recovered":[],"claimed":null}'; }
   svc_start() { echo "$*" >> "$d/s"; }
-  update_run_requested >/dev/null 2>&1; cat "$d/s" 2>/dev/null
+  update_run_requested >/dev/null 2>&1; printf '%s%s' "$(sort "$d/s" 2>/dev/null | tr '\n' ' ')" "$([ ! -e "$d/a" ] || echo gemeldet)"
 )
-eq KU.unterbrochen-mit-merkzettel-n8n-an n8n "$(ku_case 1 '[{"id":3,"tag":"v9.1.0","kind":"update","outcome":"interrupted"}]')"
-eq KU.ohne-merkzettel-nichts '' "$(ku_case 0 '[{"id":3,"tag":"v9.1.0","kind":"update","outcome":"interrupted"}]')"
-eq KU.nichts-erholt-nichts '' "$(ku_case 1 '[]')"
+eq KU.beide-stehen 'lifeagents-kern n8n gemeldet' "$(ku_case 1 '')"
+eq KU.n8n-steht 'lifeagents-kern n8n gemeldet' "$(ku_case 1 lifeagents-kern)"
+eq KU.dienst-steht 'lifeagents-kern n8n gemeldet' "$(ku_case 1 n8n)"
+eq KU.dienst-nicht-eingerichtet '' "$(ku_case 1 n8n ohne-env)"
+eq KU.beide-laufen '' "$(ku_case 1 'n8n lifeagents-kern')"
+eq KU.ohne-merkzettel-nichts '' "$(ku_case 0 '')"
+eq KU.pause-nichts '' "$(ku_case 1 '' pause)"
+eq KU.sperre-belegt-nichts '' "$(ku_case 1 '' sperre)"
 
 # Ein Satz, der auf den Knopf zeigt, nennt ihn, wie er heisst.
 for l in de en ko; do for k in toast.no_retry todo.help_hint done_not_ready; do
@@ -2505,7 +2568,7 @@ vh_rb() (   # vh_rb <FROM_RELEASE> <env-tag des Ziel-Abbilds> [stub-fail] -> "da
   # hand-injected: Umgebung und Etikett des master-Abbilds sind die Eingabe des Falls (echter Weg: genericity.yml Schritt "Update aus dev")
   export LIFEAGENTS_RUNTIME=compose STUB_REL_ENV="$2" STUB_REL_LABEL='' STUB_IMAGE_PRESENT=1 STUB_FAIL="${3:-}"; : > "${STUB_LOG}.env"
   printf 'INSTALL_PROFILE=release\n' > "$d/etc/core.env"; lifeagents_env_file() { printf '%s/%s.env' "$d/etc" "$1"; }
-  require_root() { :; }; N8N_DB_NAME=n8n
+  require_root() { :; }; N8N_DB_NAME=n8n; TELEGRAM_BOT_TOKEN=''
   UPGRADE_MARKER="$d/upgrade.pending"; printf 'x' > "$d/b.dump.gpg"; printf 'services: {}\n' > "$d/b.compose.yml"
   printf 'FROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=core.backup_key\nFROM_MASTER_IMAGE=reg.example/master@sha256:dddd\nFROM_COMPOSE=%s\n' \
     "$1" "$d/b.dump.gpg" "$d/b.compose.yml" > "$UPGRADE_MARKER"

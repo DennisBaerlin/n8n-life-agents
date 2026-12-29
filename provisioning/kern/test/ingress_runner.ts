@@ -1,6 +1,8 @@
 // Spielt die Eingangs-Fälle des Repos (tests/agent/core/real_ingress_cases*.json) gegen den ganzen Kern: Das Update liegt in der
 // Telegram-Attrappe, der Kern holt es ab, das Modell ist die Claude-Attrappe. Bedeutung der Felder wie im Treiber für n8n
 // (scripts/dev/real_ingress_test.ps1), damit ein Fall in beiden Läufen dasselbe prüft. Kein Fall wird für den Kern geändert.
+// Dazu eine Auswahl der Verteiler-Fälle (orch_cases*.json). Ihr Ziel gibt das Drehbuch der Modell-Attrappe vor: Geprüft sind Weiterleitung und
+// Reihenfolge, die Wahl des Agenten nur im bezahlten Lauf.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { RequestListener } from 'node:http';
@@ -19,8 +21,9 @@ import { loadRegistry } from '../src/loader.ts';
 import type { KernUnderTest } from '../src/main.ts';
 import { makeModel } from '../src/model.ts';
 import { makeTelegram } from '../src/telegram.ts';
-import type { HttpClient, JsonObject, LoadedAgent, Queryable } from '../src/types.ts';
-import { CASE_OWNER, caseHousehold, readList } from './case_runner.ts';
+import type { HttpClient, JsonObject, LoadedAgent, Message, Queryable } from '../src/types.ts';
+import { CASE_OWNER, caseHousehold, kernDeps, loadScenarios, pickScenario, readList } from './case_runner.ts';
+import type { Scenario } from './case_runner.ts';
 import { collectLog, freshDb, kern, lastCard, mocks, REPO, runSql, sleep, text, until } from './helpers.ts';
 import type { TgCall } from './helpers.ts';
 import { buttons, inSub, keyboard, outputs } from './ingress_steps.ts';
@@ -36,6 +39,7 @@ const WAIT_MS = 15_000;
 interface Expect { texts?: string[]; forbid?: string[]; buttons?: string[]; none?: boolean }
 interface Step { send?: 'owner' | 'member'; tap?: 'owner' | 'member'; text?: string; action?: string; recover?: boolean; timeout_s?: number; expect?: { owner?: Expect; member?: Expect }; doc?: string; caption?: string; tap_sql?: string; expect_toast?: string; check_sql?: string }
 interface BurstPart { type?: 'text' | 'doc' | 'photo'; text?: string; file_id?: string; caption?: string; forward?: boolean; file_name?: string; from_uid?: number; same_as?: number }
+interface RouterTurn { human?: string; agent: string; output: string; button?: boolean; handover?: { agent: string; output: string } }
 export interface IngressCase extends NodeNames {
   id: string; name?: string; kind: 'route' | 'hitl' | 'knock' | 'callback' | 'node_ran' | 'burst' | 'llm_pause' | 'pairing_lang' | 'sequence';
   chat_id?: number; from_uid?: number; update?: 'message' | 'callback'; text?: string; callback_data?: string; callback_caption?: string;
@@ -47,17 +51,50 @@ export interface IngressCase extends NodeNames {
   expect_texts?: string[]; forbid_texts?: string[]; text_chat?: number; expect_tg_method?: string; expect_system_tail?: string; expect_router_memory?: string;
   expect_keyboard?: { chat: string; buttons: number }; forbid_keyboard?: boolean; expect_next_button?: boolean; expect_answer_callbacks?: number;
   expect_photos?: { count: number; button?: string; buttons?: string[]; texts: number };
-  expected_route?: string; action?: string; cron_key?: string; target_uid?: number; sender_uid?: number;
+  expected_route?: string; router_history?: RouterTurn[]; followup_agent?: string; precondition_sql?: string; package_onboarding?: Record<string, string>; action?: string; cron_key?: string; target_uid?: number; sender_uid?: number;
   lang_person?: string; lang_before?: string; expect_lang?: string; expect_persona?: string;
   gate_decision?: 'approve' | 'decline' | 'adjust'; probe_card_open?: string; expect_probe_text?: string; probe_entry_open?: boolean; expect_task_verbatim?: boolean; expect_repeat_block?: boolean; expect_answer?: string;
   updates?: BurstPart[]; expect_processed?: number; expect_together?: string[]; forbid_together?: string[];
   fixture?: string; steps?: Step[]; person_id?: string; first_name?: string; expect_hint?: string;
 }
 
+// Felder der Verteiler-Fälle; null = hier bewusst nicht geprüft: Sie bewerten, was ein echtes Modell wählt und schreibt, oder gelten nur dem
+// anderen Treiber. Ein Feld, das einen Vorzustand setzt, ist nie null: Der Fall wäre grün, ohne seine Lage zu prüfen.
+const ROUTE_FIELDS: Record<string, keyof IngressCase | null> = {
+  id: 'id', name: 'name', task: 'text', expected_route: 'expected_route', router_history: 'router_history', followup_agent: 'followup_agent', package_onboarding: 'package_onboarding',
+  setup_sql: 'pre_sql', precondition_sql: 'precondition_sql', teardown_sql: 'post_sql',
+  chat_id: null, expected_route_via: null, expected_mood: null, expected_signal: null, expected_behavior: null, timeout_s: null, notes: null,
+};
+export function routeCase(raw: Record<string, unknown>): IngressCase {
+  const out: Record<string, unknown> = { kind: 'route' };
+  for (const [field, value] of Object.entries(raw)) {
+    const to = ROUTE_FIELDS[field];
+    if (to === undefined) throw new Error(`${String(raw.id)}: unbekanntes Feld ${field}`);
+    if (to && value !== null) out[to] = to === 'router_history' ? [value].flat() : value;
+  }
+  return out as unknown as IngressCase;
+}
+
+// Der erste Fall je Ziel und jeder mit Vorgeschichte, Folge-Bindung oder setup_sql; Dateien prüfen schon die Eingangs-Fälle, eine Reaktion ohne Text ri80.
+// Ohne Drehbuch antwortet die Attrappe mit ihrem Standard-Text, und der Fall wäre grün, ohne etwas zu beweisen.
+export function pickRouteCases(all: readonly Record<string, unknown>[], scenarios: readonly Scenario[]): IngressCase[] {
+  const targets = new Set<unknown>();
+  const picked = all.filter((c) => {
+    if (!c.id || String(c.task).includes('[attachment') || c.expect_body_empty === true) return false;
+    const first = !targets.has(c.expected_route);
+    targets.add(c.expected_route);
+    return first || c.setup_sql !== undefined || c.router_history !== undefined || c.followup_agent !== undefined;
+  });
+  const bare = picked.filter((c) => !pickScenario({ task: String(c.task) }, scenarios)).map((c) => c.id);
+  if (bare.length) throw new Error(`Verteiler-Fälle ohne Drehbuch in tests/mock_llm/scenarios*.json: ${bare.join(', ')}`);
+  return picked.map(routeCase);
+}
+
 export function loadIngressCases(): IngressCase[] {
   const dir = join(REPO, 'tests', 'agent', 'core');
+  const read = <T>(name: string): T[] => readdirSync(dir).filter((f) => new RegExp(`^${name}(_[a-z0-9_]+)?\\.json$`).test(f)).sort().flatMap((f) => readList<T>(join(dir, f)));
   // Einträge ohne id sind Kommentare.
-  const cases = readdirSync(dir).filter((f) => /^real_ingress_cases(_[a-z0-9_]+)?\.json$/.test(f)).sort().flatMap((f) => readList<IngressCase>(join(dir, f))).filter((c) => c.id);
+  const cases = [...read<IngressCase>('real_ingress_cases').filter((c) => c.id), ...pickRouteCases(read('orch_cases'), loadScenarios())];
   const twice = cases.find((c, i) => cases.findIndex((x) => x.id === c.id) !== i);
   if (twice) throw new Error(`Fall-id doppelt: ${twice.id}`);
   return cases;
@@ -171,6 +208,17 @@ export function checkNodes(c: IngressCase, o: Observed): string[] {
   return errors;
 }
 
+export function checkRoute(c: IngressCase, o: Observed): string[] {
+  const called = [...new Set(o.runs.map((r) => r.name).filter((name) => name !== 'orchestrator'))].join(', ');
+  const mine = o.calls.filter((x) => inChat(x, o.chat)).map((x) => x.method);
+  const [draft, answer] = [mine.lastIndexOf('sendMessageDraft'), mine.indexOf('sendMessage')];
+  return [
+    ...(called === (c.expected_route ?? '') ? [] : [`gerufen: ${called || 'niemand'}, erwartet ${c.expected_route ?? 'niemand'}`]),
+    ...(draft >= 0 && draft < answer ? [] : [`Denk-Anzeige endet nicht vor der Antwort: ${mine.join(', ') || 'nichts gesendet'}`]),
+    ...(!c.followup_agent || o.models[0]?.system.split('\n').includes(`followup_agent: ${c.followup_agent}`) ? [] : [`der Verteiler sah die Folge-Bindung an ${c.followup_agent} nicht`]),
+  ];
+}
+
 // Entspricht „Ausführung war erfolgreich“ in n8n: Ein Fehler in einem Lauf darunter ist abgefangen und zählt nicht.
 function checkStatus(c: IngressCase, o: Observed, troubles: readonly string[]): string[] {
   const codes = [...o.runs.filter((r) => !r.parent_run_id).flatMap((r) => [...r.steps.filter((s) => s.kind === 'error' && s.name !== 'refused').map((s) => `${r.name}: ${s.code}`), ...(r.state === 'failed' ? [`${r.name}: ${r.error_code}`] : [])]), ...troubles];
@@ -189,8 +237,15 @@ async function serve(handler: RequestListener): Promise<{ url: string; stop(): v
 
 // Die gemeinsamen Drehbücher der Modell-Attrappe rufen einen Agenten so, wie n8n ihn anbietet: mit Unterstrich am Namen und einem Feld task,
 // das n8n verwirft. Der Kern bietet das Werkzeug ohne beides an; hier wird übersetzt.
-const n8nNames = (target: string) => serve(async (req, res) => {
-  const body = (await readAll(req)).replace(/("name":"Call_agent_\w+)"/g, '$1_"');
+// lastTurnOnly: Die Attrappe sieht nur den laufenden Zug. Sie zählt Aufrufe und Stichworte der Vorgeschichte mit und riefe sonst niemanden mehr.
+const n8nNames = (target: string, lastTurnOnly: () => boolean) => serve(async (req, res) => {
+  let asked = await readAll(req);
+  if (asked && lastTurnOnly()) {
+    const { messages = [], ...rest } = JSON.parse(asked) as { messages?: Message[] };
+    const from = messages.findLastIndex((x) => x.role === 'user' && (typeof x.content === 'string' || x.content.some((b) => b.type === 'text')));
+    asked = JSON.stringify({ ...rest, messages: messages.slice(Math.max(from, 0)) });
+  }
+  const body = asked.replace(/("name":"Call_agent_\w+)"/g, '$1_"');
   const r = await fetch(`${target}${req.url}`, { method: req.method, ...(body ? { body } : {}) }).catch(() => null);
   if (!r) { res.destroy(); return; }
   let agentCall = false;
@@ -227,7 +282,8 @@ export async function startIngress(): Promise<IngressBench> {
   await setPerson('lena', { telegram_user_id: LENA, language: 'en' });
 
   const m = await mocks();
-  const names = await n8nNames(m.modelUrl);
+  let lastTurnOnly = false;
+  const names = await n8nNames(m.modelUrl, () => lastTurnOnly);
   const model = await startRecorder(names.url);
   let painting = true;
   const painter = await serve((_req, res) => { res.writeHead(painting ? 200 : 503, { 'content-type': 'image/png' }).end(Buffer.from('89504e470d0a1a0a', 'hex')); });
@@ -263,6 +319,9 @@ export async function startIngress(): Promise<IngressBench> {
     const built = await loadRegistry({ packagesDir: PACKAGES, installed, log, built: [{ package: 'core', audience: 'all', def: routerAgent(view) }] });
     (k.registry.agents as Map<string, LoadedAgent>).set('orchestrator', built.agents.get('orchestrator')!);
   }
+
+  // Vor- und Nachbereitung der Verteiler-Fälle wie bei den Fällen der Agenten.
+  const stage = kernDeps({ kern: k, db, admin, mocks: m, scenarios: [] });
 
   // ---- Senden und warten ----
   let updateId = 1000;
@@ -364,6 +423,33 @@ export async function startIngress(): Promise<IngressBench> {
       }
     } finally { if (c.fail_tg) await m.tgSwitch('fail', { method: String(c.fail_tg.method), off: 1 }); }
     return judge(c, chat);
+  }
+
+  // Zeilen wie im Betrieb: Name des Werkzeugs mit Unterstrich, denn so sucht ihn agent.fn_set_router_handover_turn.
+  async function writeRouterHistory(turns: readonly RouterTurn[]): Promise<void> {
+    const chat = String(CASE_OWNER);
+    const add = async (fn: `agent.fn_${string}`, p: JsonObject): Promise<void> => {
+      if ((await admin.fn<{ recorded?: boolean }>(fn, { chat_id: chat, ...p })).recorded !== true) throw new Error(`${fn}: nicht eingetragen`);
+    };
+    for (const [i, t] of turns.entries()) {
+      if (t.button) { await add('agent.fn_set_router_button_turn', { agent: t.agent, output: t.output }); continue; }
+      const call = { id: `toolu_test_router_history_${i}`, tool: `Call_${t.agent.replace('.', '_')}_`, input: { input: t.human! }, result: [{ output: t.output }], ok: true };
+      await admin.fn('agent.fn_memory_append', { memory: 'orchestrator', session: chat, user: t.human!, assistant: 'NOFRAME', steps: [call] });
+      if (t.handover) await add('agent.fn_set_router_handover_turn', { ...t.handover, from_agent: t.agent, from_output: t.output, raw: 'NOFRAME' });
+    }
+  }
+
+  async function route(c: IngressCase, chat: number): Promise<string[]> {
+    const turns = c.router_history ?? [];
+    await writeRouterHistory(turns);
+    // Leer löscht die Bindung, die ein früherer Fall diesem Chat hinterließ.
+    await admin.fn('agent.fn_set_dispatch_followup', { chat_id: String(chat), agent: c.followup_agent ?? '' });
+    await begin();
+    lastTurnOnly = turns.length > 0;
+    try { await say(chat, c.text!); } finally { lastTurnOnly = false; }
+    const heard = new Set(leaves(model.calls[mark.models]?.body.messages));
+    const missing = turns.flatMap((t) => [t.output, ...(t.handover ? [t.handover.output] : [])]).filter((said) => !heard.has(said));
+    return [...await judge(c, chat), ...checkRoute(c, await observe(chat)), ...missing.map((said) => `der Verteiler sah nicht: „${said}“`)];
   }
 
   // Feste Knöpfe: Vorzustand, Tipp, Wirkung in der Datenbank.
@@ -565,7 +651,7 @@ export async function startIngress(): Promise<IngressBench> {
       case 'llm_pause': return llmPause(c);
       case 'pairing_lang': return pairingLanguage(c, from);
       case 'sequence': return sequence(c, chat, from);
-      case 'route': await begin(); await say(chat, c.text!); return judge({ ...c, expected_sub: `agent.${c.expected_route}`, expected_node: `Start agent.${c.expected_route}` }, chat);
+      case 'route': return route(c, chat);
       case 'knock': {
         await begin();
         await say(chat, c.text!);
@@ -592,12 +678,17 @@ export async function startIngress(): Promise<IngressBench> {
       if (c.as_child) await setPerson('lisa', { telegram_user_id: LISA, language: 'de' });
       const errors: string[] = [];
       try {
-        if (c.pre_sql) await runSql(db, c.pre_sql);
+        if (c.kind === 'route') {
+          await stage.prepare({ id: c.id, setup_sql: c.pre_sql, precondition_sql: c.precondition_sql, package_onboarding: c.package_onboarding });
+          // prepare lässt nur dem Absender seine Kennung.
+          await setPerson('lena', { telegram_user_id: LENA });
+        } else if (c.pre_sql) await runSql(db, c.pre_sql);
         errors.push(...await play(c));
       } catch (err) { errors.push(`${(err as Error).message}; ${troubles().join(', ')}`); }
       try {
         // Wie im Treiber für n8n: Scheitert das Aufräumen eines Falls, ändert das sein Ergebnis nicht.
-        if (c.post_sql) await runSql(db, c.post_sql).catch(() => {});
+        if (c.kind === 'route') await stage.cleanup({ id: c.id, teardown_sql: c.post_sql });
+        else if (c.post_sql) await runSql(db, c.post_sql).catch(() => {});
         if (c.persona_person) await setPerson(c.persona_person, { persona: null });
         if (c.owner_lang) await setPerson('owner', { language: 'de' });
         if (c.as_child) await setPerson('lisa', { telegram_user_id: null });

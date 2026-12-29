@@ -37,7 +37,8 @@ export function makePoller(d: PollerDeps): { start(): Promise<void>; stop(): Pro
     if (state.blocked === kind) return;
     state.blocked = kind;
     d.log('ingress_poll', { blocked: kind });
-    void d.alert('kern.ingress', new KernError('telegram', kind));
+    // Eigener Ort: Der Bot ist stumm, das wartet nicht bis zum Morgen (AT_ONCE in error_notify.ts).
+    void d.alert('kern.ingress.blocked', new KernError('telegram', kind));
   }
 
   async function store(update: TgUpdate): Promise<void> {

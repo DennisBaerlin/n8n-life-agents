@@ -1143,21 +1143,19 @@ install_answers_load() {
 # Webhook zusaetzlich getUpdates (409 = ein anderes Programm holt Nachrichten per Long-Polling ab). Nie ein Offset, nie
 # drop_pending_updates: wartende Nachrichten bleiben unangetastet. Ergebnis in TG_WEBHOOK_STATE (free | ours | foreign |
 # unknown) + TG_WEBHOOK_HOST (nur der Rechnername, der Pfad kann ein Geheimnis tragen).
-#   ours    = der Webhook zeigt auf unsere bisherige WEBHOOK_URL (n8n.env, Bestand) -> nichts zu tun.
+#   ours    = Webhook auf unsere bisherige WEBHOOK_URL (n8n.env, Bestand) oder unser Dienst kern holt bei diesem Bot ab -> nichts zu tun.
 #   foreign = Erstinstallation oder andere Adresse -> interaktiv fragen; unattended nur mit TELEGRAM_WEBHOOK_TAKEOVER=1
 #             (der Wizard fragt vorher), sonst Abbruch vor jeder Aenderung. Bestand ohne Terminal (Update im Chat): der Bot
 #             gehoerte schon dieser Installation -> Warnung, weiter (sonst bliebe der Bot nach einem Update taub).
 #   unknown = Telegram nicht erreichbar oder Token abgelehnt -> Warnung, weiter (die Token-Pruefung sitzt woanders).
-# _tg_webhook_probe <token> <unsere-webhook-url|""> — setzt TG_WEBHOOK_STATE/_HOST/_URL/_PENDING/_REASON (unknown:
-#   unauthorized | unreachable). Nie fatal.
+# _tg_webhook_probe <token> <unsere-webhook-url|""> — setzt TG_WEBHOOK_STATE/_HOST/_URL/_PENDING/_REASON (unauthorized | unreachable). Nie fatal.
 _tg_webhook_probe() {
   local token="$1" ours="$2" out code body url
   TG_WEBHOOK_STATE=unknown; TG_WEBHOOK_HOST=''; TG_WEBHOOK_URL=''; TG_WEBHOOK_PENDING=0; TG_WEBHOOK_REASON=unreachable
   out="$(tg_api_curl "$token" getWebhookInfo -sS --max-time 10 -w '\n%{http_code}' 2>/dev/null)" || return 0
   code="${out##*$'\n'}"; body="${out%$'\n'*}"
   case "$code" in 200) ;; 401|403|404) TG_WEBHOOK_REASON=unauthorized; return 0 ;; *) return 0 ;; esac
-  # Ohne jq (die Pruefung laeuft vor der Paket-Installation, frische Rechner haben noch keins): die flache Bot-API-Antwort
-  # traegt url (nie mit Anfuehrungszeichen darin, Telegram verlangt eine HTTPS-URL) und pending_update_count.
+  # Ohne jq (laeuft vor der Paket-Installation): die flache Antwort traegt url (HTTPS, nie mit Anfuehrungszeichen) und pending_update_count.
   [[ $body =~ \"url\":\"([^\"]*)\" ]] || return 0
   url="${BASH_REMATCH[1]//\\\//\/}"
   [[ $body =~ \"pending_update_count\":([0-9]+) ]] && TG_WEBHOOK_PENDING="${BASH_REMATCH[1]}"
@@ -1168,6 +1166,8 @@ _tg_webhook_probe() {
     else TG_WEBHOOK_STATE=foreign; fi
     return 0
   fi
+  # Der eigene Dienst gaebe unten auch 409. Nur bei gleichem Schluessel: ein neuer Bot kann einen fremden Abnehmer haben.
+  if [ "$token" = "$(read_env_value "$LA_KERN_DIR/kern.env" TELEGRAM_BOT_TOKEN)" ] && kern_receives; then TG_WEBHOOK_STATE=ours; return 0; fi
   # Kein Webhook: holt jemand per Long-Polling ab? limit=1, timeout=0, ohne offset (bestaetigt nichts, loescht nichts).
   code="$(tg_api_curl "$token" 'getUpdates?limit=1&timeout=0' -sS --max-time 10 -o /dev/null -w '%{http_code}' 2>/dev/null)" || code=000
   case "$code" in

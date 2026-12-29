@@ -5,7 +5,7 @@
 # real-path-test: .github/workflows/genericity.yml (Schritt "Version jump, abort 3": echte Abbilder, Wechsel, Sicherung)
 # shellcheck shell=bash disable=SC1111,SC2016,SC2034,SC2153,SC2154  # Texte der Kind-Skripte stehen in einfachen Quotes; R0-R3, RW, RWT setzt rollback_retry_cases.sh
 RA_JOBS="${RA_JOBS:-$(nproc)}"
-mkdir -p "$W/ra_erg"; export RW_WECHSEL=echt UPDATE_BOT_WAIT_TRIES=1   # der Bot antwortet hier nie
+mkdir -p "$W/ra_erg"; export RW_WECHSEL=echt UPDATE_BOT_WAIT_TRIES=1   # nur ein Versuch: ob der Bot antwortet, legt der Fall fest
 
 ra_neu() {   # ra_neu <fall> [vorlage] — Kopie einer fertigen Ausgangslage; die Pfade in den Begleitdateien ziehen mit um
   local v="${2:-basis}"; RW="$W/ra_$1"; export RW; rm -rf "$RW"; cp -a "$W/ra_$v" "$RW"
@@ -67,8 +67,9 @@ ra_einspielen() { ra_neu "m$1"; ra_zurueck; RW_ABBRUCH="$1" ra_minute; ra_minute
 ra_reihe einspielen "$RA_M" ra_einspielen
 # Bringt das alte Release ein anderes n8n mit, sichert es davor selbst: Sein Merkzettel nennt eine Sicherung, die es bei einem Abbruch noch nicht gibt.
 ra_pin() { local RA_FERTIG="$R1|$R1|Daten $R1|2 | n8n=Daten $R1 | n8n an | Vermerk nein"; rw_n8n_pin "$@"; }
-ra_rat() ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; UPGRADE_MARKER="$RW/state/upgrade.pending"; RB_NOTE="$RW/state/rollback.pending"; UPGRADE_BACKUP_DIR="$RW/bk"; _fail=0
-  lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }; _doctor_open_update | grep -oE 'lifeagents (update|rollback)' | sort -u | tr '\n' ' ' )   # der Rat von doctor in dieser Lage
+ra_doctor() ( PATH="$W/rwbin:$PATH"; . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; UPDATE_TICK_STATE="$RW/state/tick"; UPGRADE_MARKER="$RW/state/upgrade.pending"; RB_NOTE="$RW/state/rollback.pending"; UPGRADE_BACKUP_DIR="$RW/bk"; _fail=0
+  lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }; if [ "$#" -gt 0 ]; then "$@"; else _doctor_open_update; fi )
+ra_rat() { ra_doctor | grep -oE 'lifeagents (update|rollback)' | sort -u | tr '\n' ' '; }   # der Rat von doctor in dieser Lage
 ra_neu nz; ra_zurueck; RW_ABBRUCH=0 ra_pin ra_minute; cp "$RW/punkte" "$W/ra_erg/einspielen-anderes-n8n.punkte"; RA_A="$(ra_punkte)"
 eq RA.anderes-n8n-glatt "$R1|$R1|Daten $R1|2 | n8n=Daten $R1 | n8n an | Vermerk nein" "$(ra_lage)"
 ra_pinlauf() { RW_ABBRUCH="$1" ra_minute; ra_minute; ra_heil "halb $R1"; ra_ankommen; }
@@ -164,6 +165,81 @@ for f in paket schluessel; do
 done
 ra_neu t_alt; ra_zurueck; RW_ALTES_R1=1 ra_minute paket; eq RA.unvollstaendig-altes-release "$RA_TEIL 1 lifeagents rollback " "$(ra_lage) $(ra_tg)"
 : > "$RW/tg"; RW_ALTES_R1=1 ra_zurueck paket; eq RA.unvollstaendig-altes-release-direkt "$RA_TEIL 0 " "$(ra_lage) $(ra_tg)"
+# Alles ist eingespielt, aber der Bot empfaengt nicht: Der Rueckweg ist trotzdem fertig, denn ein zweites `rollback` naehme alles mit, was seither
+# gespeichert wurde. Um den Bot kuemmert sich der Minuten-Lauf.
+ra_mit_bot() { printf '%s\n' DOMAIN=bot.example TELEGRAM_BOT_TOKEN=test-bot N8N_API_KEY=test-api > "$RW/etc/core.env"; }
+ra_wartet() { read_env_value "$RW/state/tick" BOT_WAIT 2>/dev/null || true; }
+RA_WARTET="↩️ Dein System läuft wieder auf $R1, nur empfängt der Bot noch keine Nachrichten. Du musst nichts tun: Ich prüfe das jede Minute und melde mich, sobald er wieder antwortet. Dauert es länger als zehn Minuten, zeigt dir dieser Befehl im Terminal (Mac, Linux) oder in der PowerShell (Windows), woran es liegt: docker exec -i lifeagents-master lifeagents doctor"
+RA_WIEDER="✅ Der Bot empfängt wieder Nachrichten. Damit ist der Rückweg auf $R1 fertig."
+ra_neu bot; ra_mit_bot; ra_zurueck; ra_minute; ra_minute; eq RA.bot-empfaengt "$RA_FERTIG  1 1" "$(ra_lage) $(ra_wartet) $(wc -l < "$RW/tg" | tr -d ' ') $(grep -c '^↩️ Der Rückweg ist fertig' "$RW/tg")"
+ra_neu stumm; ra_mit_bot; echo fest > "$RW/stumm"; ra_zurueck; ra_minute; ra_minute; ra_minute
+eq RA.bot-stumm-rueckweg-fertig "$RA_FERTIG $R1" "$(ra_lage) $(ra_wartet)"
+eq RA.bot-stumm-eine-meldung "$RA_WARTET" "$(cat "$RW/tg")"
+eq RA.bot-stumm-doctor "  [WARN] Seit dem Rückweg auf $R1 empfängt der Bot noch keine Nachrichten. Dein Assistent versucht es jede Minute selbst. Woran es liegt, zeigen die anderen Zeilen dieser Liste." "$(ra_doctor)"
+# Der Bot-Schluessel oder die Adresse kann der Grund sein. Beides aendert nur dieser Befehl.
+# Auch die anderen Zeilen raten dann nie zu `update`: Es braechte die Version zurueck, von der man gerade weg wollte.
+RA_ROUTE="im Reverse Proxy ergänzen, dann 'lifeagents update'"
+for f in _warn _red; do eq "RA.bot-stumm-doctor-raet-nicht-update ($f)" "im Reverse Proxy ergänzen, dann 'lifeagents reconfigure core' (dort „Unverändert neu anwenden“)" "$(ra_doctor $f "$RA_ROUTE" | sed 's/^  \[[A-Z]*\] //')"; done
+eq RA.bot-stumm-reconfigure 'gefragt angewendet' "$(rw_reconf reconfigure) $(rw_reconf anwenden)"
+ra_neu stumm_weg stumm; rm "$RW/stumm"; : > "$RW/tg"; RW_TG=000 ra_minute; eq RA.bot-wieder-da-senden-scheitert "$R1|" "$(ra_wartet)|$(cat "$RW/tg")"
+: > "$RW/pause"; UPDATE_TICK_PAUSE_FILE="$RW/pause" ra_minute; eq RA.bot-wieder-da-pause "$R1|" "$(ra_wartet)|$(cat "$RW/tg")"
+ra_minute; ra_minute; eq RA.bot-wieder-da-einmal-gemeldet "|$RA_WIEDER|" "$(ra_wartet)|$(cat "$RW/tg")|$(ra_doctor)"
+# Telegram faellt erst beim Einspielen aus: Der Orchestrator bleibt aus, bis ihn jemand neu anmeldet; ein Neustart von n8n tut das nicht. Die erste
+# Nachricht kam nicht durch, sie wird nachgeholt.
+ra_neu tgkurz; ra_mit_bot; ra_zurueck; RW_TG=000 ra_minute; RW_TG=000 ra_minute; eq RA.telegram-weg "$RA_FERTIG $R1 1|" "$(ra_lage) $(ra_wartet) $(wc -l < "$RW/anmelden" | tr -d ' ')|$(cat "$RW/tg")"
+# Haengt Telegram, haengt auch das Anmelden: Beides zusammen hielte die Sperre laenger, als ein Befehl im Terminal auf sie wartet.
+RW_TG=haengt ra_minute; eq RA.telegram-haengt-nicht-auch-anmelden 1 "$(wc -l < "$RW/anmelden" | tr -d ' ')"
+ra_minute; ra_minute; ra_minute; eq RA.telegram-wieder-da-meldet-neu-an "$RA_FERTIG |2|$RA_WARTET
+$RA_WIEDER" "$(ra_lage) $(ra_wartet)|$(wc -l < "$RW/anmelden" | tr -d ' ')|$(cat "$RW/tg")"
+# Ein abgelehnter Schluessel ist eine Antwort: Es geht zurueck, stumm bleibt der Bot, bis der richtige eingetragen ist.
+ra_neu tg401; ra_mit_bot; RW_TG=401 ra_zurueck; RW_TG=401 ra_minute; RW_TG=401 ra_minute
+eq RA.schluessel-abgelehnt "$RA_FERTIG $R1 gefragt angewendet" "$(ra_lage) $(ra_wartet) $(rw_reconf reconfigure) $(rw_reconf anwenden)"
+rw_lauf "$R1"; ra_minute; ra_minute; eq RA.neuer-schluessel "$RA_FERTIG |$RA_WIEDER" "$(ra_lage) $(ra_wartet)|$(cat "$RW/tg")"
+# Ein neues Update danach: Bricht es ab, hilft nur `update`; `rollback` naehme die Sicherung von vor dem Rueckweg. Der Minuten-Lauf haelt still.
+ra_abbruch() { ra_minute; printf '%s %s %s|%s' "$(ra_doctor | grep -oE 'lifeagents (update|rollback)' | head -n1)" "$(rw_reconf reconfigure)" "$(ra_wartet)" "$(cat "$RW/tg")"; }
+RA_VOR="lifeagents update lifeagents update“ $R1|"
+ra_neu stumm_z stumm; RW_ABBRUCH=0 rw_update "$R3" r3; n="$(grep -nm1 ' stop n8n' "$RW/punkte" | cut -d: -f1)"
+ra_neu stumm_frueh stumm; rm "$RW/stumm"; : > "$RW/tg"; RW_ABBRUCH="$n" rw_update "$R3" r3
+eq RA.neues-update-frueh-tot "ja  $RA_VOR" "$(rw_merkzettel) $(read_env_value "$RW/state/upgrade.pending" SWAPPING) $(ra_abbruch)"
+ra_neu stumm_held stumm; rw_update "$R3" r3 held; eq RA.neues-update-wartet-auf-angabe "lifeagents update“   [WARN] $RA_ROUTE" "$(rw_reconf reconfigure) $(ra_doctor _warn "$RA_ROUTE")"
+ra_neu stumm_spaet stumm; rm "$RW/stumm"; : > "$RW/tg"; rw_update "$R3" r3 spaet; eq RA.neues-update-spaet-tot "ja 1 $RA_VOR" "$(rw_merkzettel) $(read_env_value "$RW/state/upgrade.pending" SWAPPING) $(ra_abbruch)"
+rw_lauf "$R3"; ra_minute; eq RA.neues-update-fertig-still "$R3|$R3|Daten $R3|2 |" "$(rw_stand) $(ra_wartet)|$(cat "$RW/tg")"
+# Laeuft schon das vorige Programm, gilt am Terminal dasselbe, ebenso, wenn nur das Programm zurueckgeht.
+ra_neu stumm_direkt; ra_mit_bot; ra_zurueck; ra_minute spaet; echo fest > "$RW/stumm"; : > "$RW/tg"; ra_zurueck
+eq RA.bot-stumm-direkt "0 $RA_FERTIG $R1|$RA_WARTET" "$? $(ra_lage) $(ra_wartet)|$(cat "$RW/tg")"; rw_sagt RA.bot-stumm-direkt-terminal "Dein System läuft wieder auf $R1, nur empfängt der Bot noch keine Nachrichten."
+rw_neu stumm_prog; ra_mit_bot; rw_update "$R2" r2 held; echo fest > "$RW/stumm"; : > "$RW/tg"; ra_zurueck; ra_minute
+eq RA.bot-stumm-nur-programm "$R1|$R1|Daten $R1|0 $R1|$RA_WARTET" "$(rw_stand) $(ra_wartet)|$(cat "$RW/tg")"
+# Strg-C oder ein Neustart, waehrend auf den Bot gewartet wird: Eingespielt ist schon alles. Nichts raet zu einem zweiten Rueckweg, und der
+# Minuten-Lauf uebernimmt.
+ra_neu wart_strgc; ra_mit_bot; ra_zurueck; ra_minute spaet; echo fest > "$RW/stumm"; : > "$RW/tg"; : > "$RW/log"; RW_WARTEN=TERM ra_zurueck
+while kill -0 -- "-$(cat "$RW/pgid")" 2>/dev/null; do sleep 0.1; done
+eq RA.strgc-beim-warten "$RA_FERTIG $R1 0" "$(ra_lage) $(ra_wartet) $(grep -cE 'nichts geändert|lifeagents rollback' "$RW/log")"
+rw_sagt RA.strgc-beim-warten-vorher-gesagt "$R1 ist eingespielt. Gleich zeigt sich, ob der Bot wieder Nachrichten empfängt (höchstens ein paar Minuten)"
+ra_minute; eq RA.strgc-beim-warten-meldung "$RA_WARTET" "$(cat "$RW/tg")"
+ra_neu wart_tot; ra_mit_bot; ra_zurueck; echo fest > "$RW/stumm"; RW_WARTEN=KILL ra_minute; ra_minute
+eq RA.neustart-beim-warten "$RA_FERTIG $R1|$RA_WARTET" "$(ra_lage) $(ra_wartet)|$(cat "$RW/tg")"
+rm "$RW/stumm"; ra_minute; ra_minute; eq RA.neustart-beim-warten-dann-empfaengt "|$RA_WARTET
+$RA_WIEDER" "$(ra_wartet)|$(cat "$RW/tg")"
+# Kennt die eingespielte Version den wartenden Bot nicht, kuemmert sich danach niemand um ihn: Dann geht die Fertig-Nachricht hinaus.
+ra_alter_baum() { mkdir -p "$RW/lib/packages/core"; cp -r "$ROOT/packages/core/locales" "$RW/lib/packages/core/"; echo fest > "$RW/stumm"; : > "$RW/tg"; LIFEAGENTS_LIB="$RW/lib" RW_ALTER_BAUM=1 "$@"; }
+ra_neu alt_wechsel; ra_mit_bot; ra_zurueck; ra_alter_baum ra_minute; eq RA.alte-version-ohne-satz "$RA_FERTIG  1 1" "$(ra_lage) $(ra_wartet) $(wc -l < "$RW/tg" | tr -d ' ') $(grep -c '^↩️ Der Rückweg ist fertig' "$RW/tg")"
+ra_neu alt_direkt; ra_mit_bot; ra_zurueck; ra_minute spaet; ra_alter_baum ra_zurueck; eq RA.alte-version-ohne-satz-direkt "$RA_FERTIG  1 1" "$(ra_lage) $(ra_wartet) $(wc -l < "$RW/tg" | tr -d ' ') $(grep -c '^↩️ Der Rückweg ist fertig' "$RW/tg")"
+# Fehlt ein Paket, ist der Rueckweg nicht fertig, ob der Bot empfaengt oder nicht.
+ra_neu stumm_paket; ra_mit_bot; ra_zurueck; echo fest > "$RW/stumm"; ra_minute paket; ra_minute
+eq RA.bot-stumm-paket-fehlt "$RA_TEIL finance  1 lifeagents rollback | lifeagents rollback " "$(ra_lage) $(read_env_value "$RW/state/rollback.pending" MISSING) $(ra_wartet) $(ra_tg)| $(ra_rat)"
+# Holt der Dienst kern die Nachrichten ab, startet ihn der Minuten-Lauf; n8n meldet dann niemand an.
+ra_neu eing; ra_mit_bot; : > "$RW/eingang"; echo aus > "$RW/kern"; ra_zurueck; ra_minute; eq RA.dienst-steht "$RA_FERTIG $R1" "$(ra_lage) $(ra_wartet)"
+mkdir "$RW/kdir"; echo x > "$RW/kdir/kern.env"; : > "$RW/tg"; for _ in 1 2 3; do LA_KERN_DIR="$RW/kdir" ra_minute; done
+eq RA.dienst-steht-wird-gestartet "an |$RA_WIEDER|nein" "$(cat "$RW/kern") $(ra_wartet)|$(cat "$RW/tg")|$([ -e "$RW/anmelden" ] && echo ja || echo nein)"
+# Ohne eigene Adresse empfaengt n8n nie etwas, ohne n8n-Schluessel ist es nicht feststellbar: Darauf wartet niemand.
+for f in DOMAIN N8N_API_KEY; do ra_neu "ohne_$f"; ra_mit_bot; sed -i "/^$f=/d" "$RW/etc/core.env"; echo fest > "$RW/stumm"; ra_zurueck; ra_minute; eq "RA.bot-nicht-pruefbar ($f)" "$RA_FERTIG  1" "$(ra_lage) $(ra_wartet) $(grep -c '^↩️ Der Rückweg ist fertig' "$RW/tg")"; done
+# Antwortet Telegram nicht, liesse sich der Bot danach nicht anmelden: vor jeder Aenderung anhalten.
+ra_neu tgweg; ra_mit_bot; RW_TG=000 ra_zurueck
+eq RA.telegram-antwortet-nicht "telegram $R2|$R2|Daten $R2|1 | n8n=Daten $R2 | n8n an | Vermerk nein" "$(rw_erg reason_code) $(ra_lage)"
+rw_sagt RA.telegram-antwortet-nicht-satz "Telegram antwortet nicht — Rückweg abgebrochen, es wurde nichts geändert. Internetverbindung prüfen; ist sie in Ordnung, hat vielleicht Telegram eine Störung. Später erneut starten: „$RWC rollback“."
+if grep -q test-bot "$RW/log"; then fail RA.telegram-schluessel-nie-genannt "steht im Protokoll"; else pass RA.telegram-schluessel-nie-genannt; fi
+rw_neu tgprog; ra_mit_bot; rw_update "$R2" r2 held; RW_TG=502 rw_zurueck; eq RA.telegram-antwortet-nicht-nur-programm "$R2|$R1|Daten $R1|0 an" "$(rw_stand) $(cat "$RW/n8n")"
+
 # `package install` holt nach, was fehlte: Dann ist der Rueckweg fertig, und nichts raet mehr zu `rollback`. Echtes pkg_install_one, seine Stufen sind Attrappen.
 ra_paket() {   # ra_paket <paket> — wie im Terminal
   rw_bash "$(cat "$RW/VERSION")" - ". \"\$LIB_DIR/pkg_lifecycle.sh\"; for f in _pkg_gate_install _pkg_resolve_env _pkg_psql_scalar _pkg_set_status register_package apply_schema _pkg_provision_roles lifeagents_env_file \\

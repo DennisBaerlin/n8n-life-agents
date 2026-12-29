@@ -487,7 +487,7 @@ lauf install_kern; doc eingang-empfaengt "${OK}pass Der Bot holt Nachrichten bei
 NICHT="${OK}red Der Bot empfängt nichts"
 # Hier empfängt vielleicht noch n8n: Der Satz spricht nur vom Dienst.
 abruf 5 '{"blocked":"webhook_set"}'; doc eingang-adresse "${OK}red Der Dienst kern holt noch keine Nachrichten ab: Bei Telegram ist noch eine Webadresse eingetragen,"; sagt KD.eingang-adresse-hilft "'lifeagents update' erneut starten"
-abruf 5 '{"blocked":"conflict"}'; doc eingang-anderes-geraet "$NICHT: Ein anderes System nutzt denselben Bot,"; sagt KD.eingang-anderes-geraet-hilft 'den Bot dort ausschalten'
+abruf 5 '{"blocked":"conflict"}'; doc eingang-anderes-geraet "$NICHT: Ein anderes System nutzt denselben Bot, etwa eine alte Installation,"; sagt KD.eingang-anderes-geraet-hilft 'den Bot dort ausschalten'
 abruf '' '{"on":false,"agents_missing":["alpha","beta"]}'; doc eingang-teile-fehlen "$NICHT: Es fehlen Teile des Assistenten (alpha, beta),"
 abruf ''; doc eingang-noch-keiner "$NICHT, letzter Abruf: noch keiner,"; sagt KD.eingang-noch-keiner-hilft 'Internetverbindung prüfen. Diagnose: docker logs'
 # Ortszeit des Haushalts, im Winter eine und im Sommer zwei Stunden nach UTC.

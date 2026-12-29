@@ -399,7 +399,7 @@ kern_doctor() {
       [ -z "$at" ] || at="$(TZ="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE || true)" date -d "$at" '+%d.%m.%Y %H:%M Uhr')"
       _kern_line red "$(jq -r --arg at "${at:-noch keiner}" --arg log "$(svc_logs_hint "$KERN_UNIT_NAME" 50)" '.ingress
         | if .blocked == "webhook_set" then "Der Dienst kern holt noch keine Nachrichten ab: Bei Telegram ist noch eine Webadresse eingetragen — \u0027lifeagents update\u0027 erneut starten"
-          else "Der Bot empfängt nichts" + (if .blocked == "conflict" then ": Ein anderes System nutzt denselben Bot — den Bot dort ausschalten"
+          else "Der Bot empfängt nichts" + (if .blocked == "conflict" then ": Ein anderes System nutzt denselben Bot, etwa eine alte Installation — den Bot dort ausschalten"
           elif (.agents_missing // []) != [] then ": Es fehlen Teile des Assistenten (\(.agents_missing | join(", "))) — \u0027lifeagents update\u0027 erneut starten"
           else ", letzter Abruf: \($at) — Internetverbindung prüfen. Diagnose: \($log)" end) end' <<<"$health")"
     fi

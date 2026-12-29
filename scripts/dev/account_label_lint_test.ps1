@@ -83,6 +83,7 @@ Test-Kern 'kern: Name ohne Objekt davor ist rot' "card: (p, { depot_name }) => [
 Test-Kern 'kern: Kurzform im Parameter ist rot' "card: (p, { account_name }) => [note('finance.note.x', { account_name })]" $true 'account_name'
 Test-Kern 'kern: Feldname im Parameter mit Label ist gruen' "card: (p, c) => [note('finance.note.x', { account_name: c.account_label })]" $false
 Test-Kern 'kern: Zeile als Objekt ist rot' "card: (p, c) => [{ label: 'finance.label.account', kind: 'text', value: c.account_name }]" $true 'account_name'
+Test-Kern 'kern: Zeile mit Zusatz ist rot' "card: (p, c) => [{ ...text('finance.label.x', c.account_name), is_default: true }]" $true 'account_name'
 Test-Kern 'kern: Konto-Key mit x.name ist rot' "card: (p, from) => [change('finance.label.from', from.name)]" $true 'finance.label.from'
 Test-Kern 'kern: eigener Zeilen-Helfer ist rot' "const settlement = (n: V): CardLine => text('finance.label.x', n);`nexport default { card: (p, c) => [settlement(c.settlement_name)] };" $true 't.ts:2'
 Test-Kern 'kern: Name im SQL ist rot' "const Q = 'x';`nconst r = db.one(``SELECT a.name AS account FROM finance.accounts a WHERE a.id = `$1``, [id]);" $true 't.ts:2'

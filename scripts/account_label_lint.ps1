@@ -330,7 +330,7 @@ function Find-WorkflowHits([string]$rel, [string]$raw) {
 function Find-KernCardHits([string]$rel, [string]$code, [string[]]$lineFns) {
     $mask = Get-TsMask $code
     $calls = (@('text', 'tpl') + $lineFns | Select-Object -Unique) -join '|'
-    foreach ($m in [regex]::Matches($code, "(?<![\w.])(?:$calls)\((?=[^)])|(?<![\w.])\w+\((?=\s*'[a-z]+\.(?:label|note|tpl|value|hitl)\.)|\{(?=\s*label:)|\b(?:title_)?params:\s*\{")) {
+    foreach ($m in [regex]::Matches($code, "(?<!\w|(?<!\.\.)\.)(?:$calls)\((?=[^)])|(?<!\w|(?<!\.\.)\.)\w+\((?=\s*'[a-z]+\.(?:label|note|tpl|value|hitl)\.)|\{(?=\s*label:)|\b(?:title_)?params:\s*\{")) {
         $open = $m.Index + $m.Length - 1
         if ($mask[$open] -ne $code[$open] -or $mask.Substring(0, $m.Index) -match '\bfunction\s+$') { continue }
         $body = $code.Substring($open, (Find-Close $mask $open $(if ($code[$open] -eq '(') { '()' } else { '{}' })) - $open)

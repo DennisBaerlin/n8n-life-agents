@@ -45,7 +45,7 @@ function Get-KernCaseAgent {
     $text = @($Case | ForEach-Object { $_ | Select-Object * -ExcludeProperty name, notes, forbid_node, expected_not_node, '_*' | ConvertTo-Json -Depth 20 -Compress }) -join "`n"
     $said = @($text) + @($script:KernScenarios | Where-Object { $text.Contains($_.Match, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_.Text }) -join "`n"
     foreach ($m in $moved) {
-        if ($said -cmatch "(?:agent[._]|HANDOVER:\W*|`")$($m.Name)_?(?![a-z0-9_])|Run onboarding $($m.Package)`"") { $m.Name }
+        if ($said -cmatch "(?:agent[._]|agent\W+|HANDOVER:\W*|`")$($m.Name)_?(?![a-z0-9_])|Run onboarding $($m.Package)`"") { $m.Name }
     }
 }
 

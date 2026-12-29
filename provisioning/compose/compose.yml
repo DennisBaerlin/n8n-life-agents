@@ -209,8 +209,8 @@ services:
         exec node /kern/provisioning/kern/src/main.ts
     environment:
       NODE_OPTIONS: "--dns-result-order=ipv4first"
-      KERN_AGENTS: "career_advisor"
-      KERN_CRONS: "career.score_jobs,career.refresh_market_signals"
+      KERN_AGENTS: "career_advisor,estate_advisor"
+      KERN_CRONS: "career.score_jobs,career.refresh_market_signals,estate.remind_case_tasks"
       KERN_INGRESS: "off"
       KERN_CRONS_READY: ""
     healthcheck:

@@ -54,7 +54,18 @@ test('Vorbilder gefunden: einfache, mit Eintrage-Modus, mit weiteren Karten, mit
 });
 
 // Name der Aktion im letzten gebauten Ablauf, dazu die Abweichungen vom Üblichen (Eintrage-Modus, Rückfrage beim Anpassen, Zusatz-Felder).
-const MOVED: Record<string, [string, string[]]> = { 'career:record_job_match': ['the record_job_match action', []] };
+const ESTATE = [
+  'create_case', 'create_contact', 'create_digital_account', 'create_provider_contract', 'create_special_asset', 'create_storage_place',
+  'delete_contact', 'delete_digital_account', 'delete_provider_contract', 'delete_special_asset', 'export_emergency_binder', 'record_directive',
+  'set_case', 'set_contact', 'set_digital_account', 'set_funeral_preferences', 'set_person_record', 'set_provider_contract', 'set_storage_place',
+  'set_system_profile',
+];
+const MOVED: Record<string, [string, string[]]> = {
+  'career:record_job_match': ['the record_job_match action', []],
+  ...Object.fromEntries(ESTATE.map((name) => [`estate:${name}`, [`the ${name} action`, []]])),
+  'estate:cancel_case': ['the cancel_case action (the case stays open)', []],
+  'estate:set_case_task': ['the set_case_task action (the task status stays unchanged)', []],
+};
 test('Umgezogene Pakete: jedes Werkzeug mit Karte nennt seine Aktion wie vorher', async () => {
   const loaded = await loadRegistry({ packagesDir: path.join(ROOT, 'packages'), log: () => {} });
   const cards = [...loaded.tools.values()].filter((t) => packagesIn('kern').includes(t.package))

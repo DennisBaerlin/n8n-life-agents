@@ -149,14 +149,14 @@ BEGIN
   -- ---------- finish: done lässt die Karte eines früheren Aufrufs in Ruhe, prüft die Formen ----------
   r := agent.fn_run_step(jsonb_build_object('run_id', v_root, 'kind', 'card', 'name', 'career:record_job_match', 'ref', 'toolu_9'));
   v_token := agent.fn_open_hitl_card(v_card || jsonb_build_object('execution_id', 'kern-' || v_root || '-' || (r->>'seq')))->>'token';
-  UPDATE agent.runs SET snapshot = '{}', history = '[]' WHERE run_id = v_root;
+  UPDATE agent.runs SET snapshot = '{}', history = '[]', notes = '[{"id":"toolu_0"}]' WHERE run_id = v_root;
   BEGIN PERFORM agent.fn_run_finish(jsonb_build_object('run_id', v_root, 'state', 'failed'));
     RAISE EXCEPTION 'FAIL finish [Fehler ohne Code]'; EXCEPTION WHEN check_violation THEN NULL; END;
   BEGIN PERFORM agent.fn_run_finish(jsonb_build_object('run_id', v_root, 'state', 'waiting'));
     RAISE EXCEPTION 'FAIL finish [kein Endzustand]'; EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
   PERFORM agent.fn_run_finish(jsonb_build_object('run_id', v_root, 'state', 'done', 'output', 'Fertig.'));
   SELECT * INTO v_row FROM agent.runs WHERE run_id = v_root;
-  IF v_row.state <> 'done' OR v_row.output IS DISTINCT FROM 'Fertig.' OR v_row.snapshot IS NOT NULL OR v_row.history IS NOT NULL THEN RAISE EXCEPTION 'FAIL finish [done: %]', to_jsonb(v_row); END IF;
+  IF v_row.state <> 'done' OR v_row.output IS DISTINCT FROM 'Fertig.' OR v_row.snapshot IS NOT NULL OR v_row.history IS NOT NULL OR v_row.notes IS NOT NULL THEN RAISE EXCEPTION 'FAIL finish [done: %]', to_jsonb(v_row); END IF;
   IF (SELECT status FROM agent.hitl_cards WHERE token = v_token) IS DISTINCT FROM 'open' THEN RAISE EXCEPTION 'FAIL finish [done schließt Karten]'; END IF;
   RAISE NOTICE 'PASS finish [offener Unter-Lauf, Fehler räumt Karte und Sperre, zweites Ende ohne Wirkung, Zwischenstand geleert]';
 

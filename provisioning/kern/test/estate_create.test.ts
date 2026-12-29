@@ -1,4 +1,4 @@
-// Nachlass-Register: Anlegen bis zum gespeicherten Eintrag. Karten und Ablehnungen sind mit dem gebauten n8n-Ablauf verglichen.
+// Nachlass-Register: Anlegen bis zum gespeicherten Eintrag. Karten und Ablehnungen sind mit dem letzten n8n-Ablauf verglichen (fixtures/shipped/estate_create.json).
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { JsonObject } from '../src/types.ts';
@@ -7,7 +7,7 @@ import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let bench: ToolBench;
-before(async () => { bench = await toolBench('estate', 'estate_advisor'); });
+before(async () => { bench = await toolBench('estate', 'estate_advisor', { shipped: 'estate_create' }); });
 after(async () => { await bench?.drop(); });
 
 const row = async (table: string, id: unknown): Promise<JsonObject> =>
@@ -89,6 +89,8 @@ test('record_directive: noch einmal erfasst ergänzt den Eintrag; ohne Fundstell
   assert.deepEqual([r.created, r.doc_status], [false, 'does_not_exist']);
   const { doc_status, form, registry, location_note } = await row('directives', r.directive_id);
   assert.deepEqual({ doc_status, form, registry, location_note }, { doc_status: 'does_not_exist', form: 'notariell', registry: 'ztr', location_note: 'beim Gericht' });
+  const place = await bench.card('record_directive', { doc_type: 'testament', doc_status: 'exists', owner_person: 'Lena', storage_place_name: 'Muster-Tresor' });
+  assert.equal(place.request.summary.lines.find((l) => l.label === 'estate.label.storage_place')?.value, 'Muster-Tresor');
 });
 
 test('postgres_select: liest das Register mit den Abfragen aus der Beschreibung, sonst nichts', async () => {

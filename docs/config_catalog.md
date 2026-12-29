@@ -203,7 +203,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `burst_quiet_ms` | `1000` | integer >= 1 | So viele Millisekunden Ruhe wartet der neue Dienst nach der letzten Nachricht, bevor er antwortet. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `burst_sent_gap_s` | `3` | integer >= 1 | Mehr als so viele Sekunden auseinander geschriebene Nachrichten werden einzeln beantwortet. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `failed_window_s` | `86400` | integer >= 3600 | So viele Sekunden zurück zählt der Zustandsbericht gescheiterte Läufe des neuen Dienstes. | packages/core/db/migrations/R__fn_kern_status.sql |
-| `kern_packages` | `none` | string | Pakete, deren Assistenten im neuen Dienst laufen (Kommaliste, z. B. career,estate; none = keins). | agent.sub_dispatch_agent / Runtime |
+| `kern_packages` | `none` | string | Pakete, deren Assistenten im neuen Dienst laufen (z. B. finance; none = nur schon umgezogene). | agent.sub_dispatch_agent / Runtime |
 | `run_content_days` | `14` | integer >= 1 | Nach so vielen Tagen werden Inhalte beendeter Läufe geleert und fertige Zeitplan-Läufe gelöscht. | packages/core/db/migrations/R__fn_run_prune.sql |
 | `schedule_valid_s` | `120` | integer >= 1 | So viele Sekunden nach der geplanten Zeit startet eine Aufgabe noch; danach fällt sie aus. | packages/core/db/migrations/R__fn_schedule_claim.sql |
 | `uncollected_after_s` | `90` | integer 60..600 | So viele Sekunden wartet der neue Dienst auf n8n, bevor er eine fertige Antwort selbst schickt. | packages/core/db/migrations/R__fn_run_collect.sql |
@@ -262,7 +262,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `remind_case_tasks` | `true` | boolean | Schaltet die Fristen-Erinnerung im Todes- oder Vorsorgefall ein oder aus (true/false). | agent.estate.cron_remind_case_tasks / Cron enabled? |
+| `remind_case_tasks` | `true` | boolean | Schaltet die Fristen-Erinnerung im Todes- oder Vorsorgefall ein oder aus (true/false). | packages/estate/kern/crons/remind_case_tasks.ts |
 | `review_register` | `true` | boolean | Schaltet die Hinweise zum Notfall-Register ein oder aus (true/false). | packages/estate/db/migrations/R__fn_morning_due.sql<br>packages/estate/db/migrations/R__fn_open_items.sql |
 
 ### estate / general
@@ -275,13 +275,13 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `estate_advisor` | `claude-opus-latest` | text | KI-Modell für den Nachlass- und Vorsorge-Berater. | Modell-Knoten (config_test 4b) |
+| `estate_advisor` | `claude-opus-latest` | text | KI-Modell für den Nachlass- und Vorsorge-Berater. | packages/estate/kern/agents/estate_advisor.ts |
 
 ### estate / schedule
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `remind_case_tasks` | `0 10 * * *` | cron | Zeitplan der Fristen-Erinnerung im Ernstfall (Cron; „0 10 \* \* \*“ = täglich 10:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
+| `remind_case_tasks` | `0 10 * * *` | cron | Zeitplan der Fristen-Erinnerung im Ernstfall (Cron; „0 10 \* \* \*“ = täglich 10:00 Uhr) | packages/estate/kern/crons/remind_case_tasks.ts |
 
 ## finance
 

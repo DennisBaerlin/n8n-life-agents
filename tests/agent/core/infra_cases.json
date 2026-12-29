@@ -140,20 +140,6 @@
     "notes": "Anti-Loop-Backstop am dritten Agenten (agent.monitor) - Pflicht fuer jeden neuen AGENT-Workflow."
   },
   {
-    "id": "ic14",
-    "name": "estate advisor depth gate: call_depth >= 2 -> max_call_depth ohne LLM",
-    "harness_path": "estate-test",
-    "target_name": "agent.estate_advisor",
-    "body": { "task": "Tier-4-Infra-Test Depth-Gate Estate-Advisor - bitte ignorieren", "chat_id": "test_ic14", "call_depth": 2 },
-    "check_node": "Max call depth",
-    "check_field": "error",
-    "must_be_nonempty": null,
-    "must_contain": null,
-    "must_not_contain": null,
-    "must_equal": "max_call_depth",
-    "notes": "Anti-Loop-Backstop am Estate-Advisor (geteilte Eingangs-Naht New-AdvisorGateChain, gte-Pfad) - Pflicht fuer jeden neuen AGENT-Workflow (WS-1 estate)."
-  },
-  {
     "id": "ic16",
     "name": "dispatcher: call_depth=2 wird an den Paket-Agenten durchgereicht -> max_call_depth ohne LLM",
     "harness_path": "dispatch-test",
@@ -752,8 +738,8 @@
   },
   {
     "id": "ic51", "name": "Vermittler: Schalter nennt ein Paket aus n8n -> der Dienst kern antwortet, Rueckgabe nur output", "requires": ["mock_telegram", "mock_llm"],
-    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "TgeDJsFxMvotKCrr", "package": "estate", "agent": "estate_advisor", "task": "Tier-4-Infra-Test Kern an - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
-    "check_node": "Ensure output", "check_field": "output", "must_be_nonempty": true, "kern": { "service": "on", "packages": "estate", "ran": ["Kern answer"], "not_ran": ["Run agent", "Kern alarm"], "starts": [1, 1], "returns": ["output"], "runs": 1 },
+    "harness_path": "dispatch-test", "target_name": "agent.sub_dispatch_agent", "agent_state": true, "timeout_s": 60, "body": { "workflow_id": "8YCe205qQg7vzTEh", "package": "finance", "agent": "finance_advisor", "task": "Tier-4-Infra-Test Kern an - bitte ignorieren", "chat_id": "__OWNER_CHAT_ID__", "call_depth": 1 },
+    "check_node": "Ensure output", "check_field": "output", "must_be_nonempty": true, "kern": { "service": "on", "packages": "finance", "ran": ["Kern answer"], "not_ran": ["Run agent", "Kern alarm"], "starts": [1, 1], "returns": ["output"], "runs": 1 },
     "notes": "Mit dem Schalter liesse sich ein Paket umstellen, dessen n8n-Ablauf noch liegt. Jedes weitere Feld laese das Router-Modell mit und stuende in seinem Gedaechtnis."
   },
   {

@@ -1,5 +1,4 @@
 // Tägliche Fristen-Erinnerung im Ereignisfall: je Empfänger eine Nachricht in seiner Sprache, Knöpfe für die dringlichste Aufgabe.
-// Zwilling von packages/estate/build/workflows/cron.remind_case_tasks.ps1.
 import { defineCron, KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { CronContext } from '../../../../provisioning/kern/src/types.ts';
 import { noteProactiveTurn } from '../../../core/kern/lib/proactive_note.ts';

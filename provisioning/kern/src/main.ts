@@ -172,8 +172,8 @@ async function unknownNames(config: KernConfig, registry: Registry, installed: I
   return [...check('KERN_AGENTS', config.agents, agents), ...check('KERN_CRONS', config.crons, registry.crons)];
 }
 
-// overrides.ingress: Tests bringen eigene Teile mit; dann baut der Dienst keinen Verteiler.
-export async function assemble(config: KernConfig, overrides: { db?: Db; http?: HttpClient; log?: Log; ingress?: IngressParts } = {}): Promise<KernUnderTest> {
+// overrides.ingress: Tests bringen eigene Teile mit; dann baut der Dienst keinen Verteiler. tgWait: Sende-Pausen, nur Tests.
+export async function assemble(config: KernConfig, overrides: { db?: Db; http?: HttpClient; log?: Log; ingress?: IngressParts; tgWait?: (ms: number) => Promise<unknown> } = {}): Promise<KernUnderTest> {
   const log = overrides.log ?? makeLog();
   let dead = false;
   let stopping = false;
@@ -199,7 +199,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const quiet = async (): Promise<boolean> => {
       try { return (await db.as('host').one<{ ok: boolean }>('SELECT core.fn_in_reminder_window() AS ok'))?.ok !== true; } catch { return quietByClock(Date.now(), config.timeZone); }
     };
-    const tg = cut.all(makeTelegram(bot, { log, quiet }));
+    const tg = cut.all(makeTelegram(bot, { log, quiet, ...(overrides.tgWait ? { wait: overrides.tgWait } : {}) }));
     const unasked = unaskedOnly(tg);
     const files = cut.all(makeTelegramFiles(bot, { log }));
     const notify = makeErrorNotifier({ db, tg: unasked, log, ownerChatId: config.ownerChatId, timeZone: config.timeZone });

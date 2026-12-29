@@ -1,4 +1,4 @@
-// Ereignisfall und die drei Aktionen ohne Karte: Karten und Ablehnungen gegen den gebauten n8n-Ablauf, Gespeichertes gegen die Karte.
+// Ereignisfall und die drei Aktionen ohne Karte: Karten und Ablehnungen gegen den letzten n8n-Ablauf (fixtures/shipped/estate_case.json), Gespeichertes gegen die Karte.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { NOT_A_CASE, NOT_A_TASK } from '../../../packages/estate/kern/lib/register.ts';
@@ -8,7 +8,7 @@ import { toolBench } from './tool_bench.ts';
 import type { Parked, ToolBench } from './tool_bench.ts';
 
 let bench: ToolBench;
-before(async () => { bench = await toolBench('estate', 'estate_advisor'); });
+before(async () => { bench = await toolBench('estate', 'estate_advisor', { shipped: 'estate_case' }); });
 after(async () => { await bench?.drop(); });
 
 const setToday = (shift: number) => bench.admin.many(`CREATE OR REPLACE FUNCTION core.fn_today(p_at timestamptz DEFAULT pg_catalog.now()) RETURNS date LANGUAGE sql STABLE AS $$

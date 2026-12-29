@@ -9,7 +9,7 @@
 --   Rueckgabe: jsonb-Array [{chat_id ('' = Chat des Inhabers), ids[], tasks[{id, title, title_key, title_suffix, subject, due_date,
 --   overdue, hardness}]}]; Aufgaben dringendste zuerst (critical, dann Frist). Nichts faellig -> [].
 --   plpgsql statt sql: fn_case_tasks_due wird alphabetisch erst nach dieser Datei angelegt.
---   Leser: agent.estate.cron_remind_case_tasks (Knoten "Claim due tasks").
+--   Leser: der Zeitplan estate.remind_case_tasks (Dienst kern).
 --   Tests: tests/db/estate/test_fn_case_tasks_claim.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION estate.fn_case_tasks_claim(p_hold interval, p_date date DEFAULT current_date)

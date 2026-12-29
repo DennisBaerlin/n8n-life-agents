@@ -1,4 +1,4 @@
-// Paket estate als Ganzes: der Berater gegen den gebauten n8n-Agenten, Rechte über alle Werkzeuge, ganze Läufe und der Textkatalog.
+// Paket estate als Ganzes: der Berater gegen seinen letzten n8n-Ablauf (fixtures/shipped/estate_agent.json), Rechte über alle Werkzeuge, ganze Läufe und der Textkatalog.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,16 +8,16 @@ import { CASE_FLAGS, STATES } from '../../../packages/estate/kern/lib/register.t
 import { KernError } from '../src/types.ts';
 import type { JsonObject } from '../src/types.ts';
 import { CHILD, collectLog, kern, lastCard, mocks, OWNER, PARTNER, REPO, STRANGER, tap, text, until } from './helpers.ts';
-import { toolBench } from './tool_bench.ts';
+import { builtAgent, toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
-before(async () => { b = await toolBench('estate', 'estate_advisor'); });
+before(async () => { b = await toolBench('estate', 'estate_advisor', { shipped: 'estate_agent' }); });
 after(async () => { await b?.drop(); });
 
 // ---- Der Berater --------------------------------------------------------------------------------------------------
-test('Der Berater gleicht dem gebauten: 31 Werkzeuge, Texte, Felder, Kontext und Grenzen; die Anweisung nennt nur Werkzeuge, die er hat', () => {
-  b.sameAgent();
+test('Der Berater gleicht dem letzten aus n8n: 31 Werkzeuge, Texte, Felder, Kontext und Grenzen; die Anweisung nennt nur Werkzeuge, die er hat', async () => {
+  b.sameAgent(undefined, await b.recorded('Berater', () => builtAgent('estate', 'estate_advisor')));
   const names = b.registry.agents.get('estate_advisor')!.tools.map((t) => ('tool' in t ? t.binding.as ?? `tool_${t.tool.name}` : t.agent));
   assert.equal(names.length, 31);
   const prompt = readFileSync(join(REPO, 'packages', 'estate', 'contexts', 'estate_advisor_instructions.md'), 'utf8');
@@ -30,18 +30,15 @@ test('Der Berater gleicht dem gebauten: 31 Werkzeuge, Texte, Felder, Kontext und
 });
 
 // Der Hinweis entsteht nur, wenn die Fristen dadurch neu an den Fragenden gehen: Dafür braucht es außer dem Betroffenen zwei Erwachsene.
-test('Wer nach einem offenen Fall fragt, bekommt dessen Fristen und hört es einmal, wortgleich im gebauten Agenten; ein Lesefehler hält den Lauf nicht auf', async () => {
+test('Wer nach einem offenen Fall fragt, bekommt dessen Fristen und hört es einmal; ein Lesefehler hält den Lauf nicht auf', async () => {
   const family = (change: string, params: unknown[] = []) => b.admin.many(`UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', (metadata #> '{facts,persons}') ${change}) WHERE name = 'family'`, params);
   await family('|| $1::jsonb', [JSON.stringify({ person_id: 'kern_mia', first_name: 'Mia', last_name: 'Beispiel', role: 'partner', birth_date: '1950-02-02', telegram_user_id: STRANGER, language: 'de', as_of: '2026-06-11' })]);
   await b.admin.many("INSERT INTO estate.cases (case_type, subject_person_id, event_date, knowledge_date, bundesland) VALUES ('death', 'kern_erika', current_date, current_date, 'berlin')");
   const contact = async () => (await b.admin.one<{ who: string | null }>('SELECT contact_person_id AS who FROM estate.cases'))!.who;
-  const asks = async (chat: number, given?: { 'Note case contact': JsonObject }) => b.sameTail('Advisor Agent', await b.context(chat), given);
+  const asks = async (chat: number) => b.registry.agents.get('estate_advisor')!.def.promptTail!(await b.context(chat));
 
-  // Beide Fassungen schreiben: Die Antwort der gebauten kommt vorweg, danach steht alles wieder wie zuvor.
-  const { notice } = await b.admin.fn<{ notice: string }>('estate.fn_note_case_contact', { chat_id: String(STRANGER) });
-  await b.admin.many('UPDATE estate.cases SET contact_person_id = NULL');
-  assert.match(notice, /\(Erika Mustermann\) are sent to the user you are talking to/);
-  assert.deepEqual([await asks(STRANGER, { 'Note case contact': { notice } }), await contact()], [notice, 'kern_mia']);
+  assert.equal(await asks(STRANGER), 'From now on the deadline reminders of the open event case (Erika Mustermann) are sent to the user you are talking to. Say this in one short sentence in your answer.');
+  assert.equal(await contact(), 'kern_mia');
   for (const chat of [STRANGER, CHILD, OWNER]) assert.deepEqual([await asks(chat), await contact()], ['', 'kern_mia'], String(chat));
 
   const { log, rows } = collectLog();
@@ -53,7 +50,7 @@ test('Wer nach einem offenen Fall fragt, bekommt dessen Fristen und hört es ein
 });
 
 // ---- Rechte -------------------------------------------------------------------------------------------------------
-test('Kind: jedes Werkzeug lehnt ohne Karte ab; dieselbe Eingabe führt bei Erwachsenen zur Karte mit der Stufe des gebauten Ablaufs', async () => {
+test('Kind: jedes Werkzeug lehnt ohne Karte ab; dieselbe Eingabe führt bei Erwachsenen zur Karte mit der Stufe des letzten n8n-Ablaufs', async () => {
   await b.admin.many("INSERT INTO estate.provider_contracts (provider, category) VALUES ('Muster', 'utilities')");
   await b.admin.many("INSERT INTO estate.digital_accounts (provider, category) VALUES ('Muster', 'cloud')");
   await b.admin.many("INSERT INTO estate.contacts (name, role) VALUES ('Muster', 'lawyer')");
@@ -79,7 +76,7 @@ test('Kind: jedes Werkzeug lehnt ohne Karte ab; dieselbe Eingabe führt bei Erwa
     assert.equal(refused.ok, false, name);
     assert.match(String(refused.error ?? refused.reason), /only (adult household members|the household owner)/i, name);
     if (def.kind === 'action') assert.equal((await b.result(name, inputs[name]!, OWNER)).ok, true, name);
-    else assert.equal((await b.card(name, inputs[name]!, PARTNER)).request.tier, b.shippedTier(name), name);
+    else assert.equal((await b.card(name, inputs[name]!, PARTNER)).request.tier, await b.shippedTier(name), name);
   }
   assert.deepEqual(b.alerts, []);
 });

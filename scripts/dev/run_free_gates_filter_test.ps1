@@ -23,8 +23,8 @@ $plan = @(Get-Plan @{ Suites = 'twin_finance' })
 Assert-That (($plan -join ',') -eq (@($always | Where-Object { $_ -like 'twin_finance_*' }) -join ',')) "-Suites twin_finance: ohne die Teile auf Zuruf ($($plan -join ','))"
 $sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites $request[-1] | Out-String))
 Assert-That (($sel -join ',') -eq $request[-1]) "-ListJobs -Suites $($request[-1]): eine Suite auf Zuruf laeuft, wenn sie genannt ist"
-$plan = @(Get-Plan @{ Suites = 'mr_estate,hitl_gate' })
-Assert-That ($plan.Count -eq 2 -and $plan[0] -eq 'mr_estate' -and $plan[1] -eq 'hitl_gate') '-Suites mr_estate,hitl_gate: genau diese zwei'
+$plan = @(Get-Plan @{ Suites = 'mr_guide,hitl_gate' })
+Assert-That ($plan.Count -eq 2 -and $plan[0] -eq 'mr_guide' -and $plan[1] -eq 'hitl_gate') '-Suites mr_guide,hitl_gate: genau diese zwei'
 $plan = @(Get-Plan @{ Suites = 'infra' })
 Assert-That ($plan.Count -eq 1 -and $plan[0] -eq 'infra') '-Suites infra: nur infra'
 $plan = @(Get-Plan @{ Suites = 'backup' })
@@ -36,9 +36,9 @@ $inJobs = @($jobs | ForEach-Object { $_ -split ',' })
 Assert-That ($jobs.Count -gt 1 -and -not @($jobs | Where-Object { -not $_ }).Count) "-ListJobs: $($jobs.Count) Jobs, keiner leer"
 Assert-That ((@($inJobs | Sort-Object) -join ',') -eq (@($always | Sort-Object) -join ',')) '-ListJobs: jede Suite genau einmal, keine auf Zuruf'
 # Handstart mit Auswahl (free-gates.yml, Eingabe suites): nur Jobs mit gewaehlten Suiten, gekuerzt; Teil-Name waehlt alle Teile.
-$sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites 'mr_estate,backup' | Out-String))
+$sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites 'mr_guide,backup' | Out-String))
 $selSuites = @($sel | ForEach-Object { $_ -split ',' })
-Assert-That ((@($selSuites | Sort-Object) -join ',') -eq (@(@('mr_estate') + $parts | Sort-Object) -join ',')) "-ListJobs -Suites mr_estate,backup: $($sel -join ' | ')"
+Assert-That ((@($selSuites | Sort-Object) -join ',') -eq (@(@('mr_guide') + $parts | Sort-Object) -join ',')) "-ListJobs -Suites mr_guide,backup: $($sel -join ' | ')"
 $threw = $false; try { [void](& $gates -ListJobs -ChunkBudgetMin 0.1) } catch { $threw = "$_" -match 'Stueck' }
 Assert-That $threw '-ListJobs: ein Stueck ueber der Grenze (Summe Min) wirft'
 $threw = $false; try { [void](& $gates -ListJobs -ChunkBudgetMin 5.5) } catch { $threw = $true }
@@ -209,6 +209,7 @@ $riKern = @(Get-KernIds $riCases @(Get-RoutesMoved 'career'))
 $miss = @('ri13b', 'ri13g', 'ri16', 'ri16b', 'ri23', 'ri140', 'ri148', 'ri151', 'ri152', 'ri153', 'ri154', 'ri156', 'ri159', 'ri170' | Where-Object { $_ -notin $riKern })
 $extra = @('ri01', 'ri02', 'ri23b', 'ri23c', 'ri23e', 'ri109', 'ri122', 'ri155' | Where-Object { $_ -in $riKern })
 Assert-That (-not $miss.Count -and -not $extra.Count) "real_ingress: $($riKern.Count) Faelle brauchen den Dienst (fehlt: $($miss -join ', '); zu viel: $($extra -join ', '))"
+Assert-That ((@(Get-KernIds $riCases @(Get-RoutesMoved 'estate')) -contains 'ri17')) 'real_ingress: der Befehl /notfall (ri17) braucht den Dienst'
 $orchCases = @(Get-SuiteCases (Join-Path $repo 'tests/agent/core/orch_cases.json'))
 $orchKern = @(Get-KernIds $orchCases $routes)
 $miss = @($orchCases | Where-Object { $_.expected_route -in $moved.Name } | ForEach-Object { $_.id } | Where-Object { $_ -notin $orchKern })

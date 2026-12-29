@@ -11,7 +11,8 @@ import { REPO, installPackages, lastCard, resolveDatePlaceholders, runSql, seedR
 import type { Mocks, Person } from './helpers.ts';
 
 // ---- Fälle und Szenarien ------------------------------------------------------------------------------------------
-export type CaseOutcome = Exclude<CardOutcome, 'adjust'>;
+// owner_…: Das Mitglied bestätigt, auf der zweiten Karte antwortet der Owner so.
+export type CaseOutcome = Exclude<CardOutcome, 'adjust'> | 'owner_declined' | 'owner_expired';
 export interface AgentCase {
   id: string; name?: string; task?: string; chat_id?: string | number;
   expected_tool?: string | null; expected_tool_args?: JsonObject; expected_card_contains?: string[]; tolerated_tools?: string[];
@@ -220,7 +221,7 @@ function sqlPrelude(): string {
 }
 
 const STATES = ['completed', 'unknown', 'skipped'];
-const CHOICE: Record<CaseOutcome, 'a' | 'd' | null> = { approved: 'a', declined: 'd', expired: null };
+const CHOICE: Record<CaseOutcome, 'a' | 'd' | null> = { approved: 'a', declined: 'd', expired: null, owner_declined: 'd', owner_expired: null };
 
 // answer = Tipp auf jede Karte. Mit der Vorgabe d wird nur der Weg bis zur Karte geprüft, geschrieben wird nichts.
 // asked: die ganzen Anfragen ans Modell, von einem Mitschreiber davor (recorder.ts).
@@ -297,7 +298,8 @@ export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; moc
           if (card?.token === run.token) {
             seen = run.token;
             cards.push(card.text);
-            const choice = spec.outcome ? CHOICE[spec.outcome] : o.answer ?? 'd';
+            const before = spec.outcome?.startsWith('owner_') && Number(run.to) !== CASE_OWNER;
+            const choice = before ? 'a' : spec.outcome ? CHOICE[spec.outcome] : o.answer ?? 'd';
             if (choice) await tap(k, Number(run.to), `hitl:${run.token}:${choice}`);
             else {
               await admin.many("UPDATE agent.hitl_cards SET expires_at = created_at + interval '1 millisecond' WHERE token = $1", [run.token]);

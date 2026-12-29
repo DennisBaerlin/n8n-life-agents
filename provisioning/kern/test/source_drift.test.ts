@@ -131,7 +131,7 @@ test('Gegenprobe: ein verfälschtes Zeichen nennt genau die betroffene Kern-Date
   };
   assert.deepEqual(falsify('agent.finance.tool_extract_finance_document', edit('List files', 'jsCode')), ['packages/finance/kern/tools/extract_finance_document.ts']);
   assert.deepEqual(falsify('agent.finance', edit('tool_delete_loan', 'description')), ['packages/finance/kern/tools/delete_loan.ts']);
-  assert.deepEqual(falsify('agent.estate_advisor', edit('web_search', 'description')), ['packages/estate/kern/agents/estate_advisor.ts']);
+  assert.deepEqual(falsify('agent.finance_advisor', edit('web_search', 'description')), ['packages/finance/kern/agents/finance_advisor.ts']);
   assert.deepEqual(falsify('agent.finance.tool_extract_finance_document', (nodes) => {
     for (const n of nodes) n.position = [1, 1];
     nodes.push({ name: 'Notiz', type: 'n8n-nodes-base.stickyNote', parameters: { content: 'neu' } });

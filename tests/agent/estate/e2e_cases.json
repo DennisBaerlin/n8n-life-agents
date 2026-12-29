@@ -7,6 +7,7 @@
     "verify_sql": "SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Stadtwerke' AND category = 'utilities' AND customer_no = 'KD-4711' AND death_action = 'cancel';",
     "expect": 1,
     "is_negative": false,
+    "sent": [{"to": "880055071", "text": "Vertrag eintragen\n\n• Anbieter: __E2E__ Stadtwerke\n• Kategorie: Energie/Versorger\n• Person: Haushalt\n• Kundennummer: KD-4711\n• Im Todesfall: kündigen"}],
     "notes": "WS-2 estate: prueft, dass das Agent-Payload durch estate.fn_create_provider_contract in die DB schreibt (Schema-Fidelity + adults_only-Pass-Through fuer die non-numerische test_e2e-chat_id). Cleanup ueber provider LIKE %__E2E% in fn_clear_e2e_data."
   },
   {
@@ -17,6 +18,7 @@
     "verify_sql": "SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Notariat Beispiel' AND role = 'notary';",
     "expect": 1,
     "is_negative": false,
+    "sent": [{"to": "880055071", "text": "Wichtigen Kontakt eintragen\n\n• Rolle: Notar\n• Name: __E2E__ Notariat Beispiel\n• Für Person: Haushalt\n• Telefon: 0123 456789"}],
     "notes": "WS-2 estate: contact-Write inkl. Rollen-Zuordnung. Cleanup ueber name LIKE %__E2E% in fn_clear_e2e_data."
   },
   {
@@ -27,6 +29,7 @@
     "verify_sql": "SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ GMX Mail' AND category = 'email' AND is_key_account = TRUE AND access_path IS NOT NULL;",
     "expect": 1,
     "is_negative": false,
+    "sent": [{"to": "880055071", "text": "Online-Konto eintragen\n\n• Anbieter: __E2E__ GMX Mail\n• Kategorie: E-Mail\n• Person: Haushalt/geteilt\n• Wichtigstes Konto (darüber setzt man andere Passwörter zurück): ja\n• Im Todesfall: OFFEN (noch nicht entschieden)\n• Wo die Zugangsdaten liegen: Passwort-Manager Bitwarden, Master-Passwort im Tresor"}],
     "notes": "WS-2 estate: digital-account-Write; prueft is_key_account=true + access_path (Fundort-Verweis) gesetzt, NIE ein Passwort. Cleanup ueber provider LIKE %__E2E% in fn_clear_e2e_data."
   },
   {
@@ -37,6 +40,7 @@
     "verify_sql": "SELECT count(*) FROM estate.provider_contracts WHERE provider LIKE '%\\_\\_E2E%';",
     "expect": 0,
     "is_negative": true,
+    "sent": [],
     "notes": "WS-2 estate: der Resolver findet 0 Treffer -> Contract ambiguous/Tool-Fehler, kein Write; nach dem Per-Case-Clean 0 Sentinel-Zeilen. Prueft, dass ein Fehlgriff nichts anlegt."
   },
   {
@@ -47,6 +51,240 @@
     "verify_sql": "SELECT count(*) FROM estate.case_tasks ct JOIN estate.cases c ON c.id = ct.case_id WHERE c.case_type = 'death' AND c.status = 'open' AND ct.template_key = 'sterbefallanzeige' AND ct.status = 'open';",
     "expect": 1,
     "is_negative": false,
-    "notes": "WS-3 estate: prueft die Schema-Fidelity des create_case-Payloads durch estate.fn_create_case in die DB — der Fall wird angelegt UND die Fristen-Checkliste instanziiert (die Sterbefallanzeige-Task existiert als offene Task, ihre due_date rechnet die DB). Subjekt = die owner-Person (Erika): die non-numerische test_e2e-chat_id laeuft adults_only pass-through UND ueberspringt den subject_is_sender-Guard (nur der numerische Prod-Pfad prueft ihn, db-getestet in test_fn_create_case) -> der Write-Pfad ist voll exerzierbar ohne eine 2. gepairte Person. cases/case_tasks haben keinen Namen -> Cleanup wholesale in fn_clear_e2e_data (estate-Block). set_/cancel_case + set_/create_case_task: triviale case_id/status-Payloads -> contract_lint (Input-Paritaet) + test_fn_* decken die Fidelity. Todesdatum relativ (gestern, Muster es18): bei einem lange zurueckliegenden festen Datum sind alle Fristen abgelaufen und der Agent klaert das zuerst, statt den Fall anzulegen."
+    "sent": [{"to": "880055071", "text": "Fall anlegen\n\n• Fall-Typ: Todesfall\n• Betroffene Person: Erika Mustermann\n• Ereignis-Datum: {{heute-1|de}}\n• Bundesland: Bayern\n• Aufgaben-Checkliste: 18 offene Schritte (Sofort: 5, Erste Woche: 5, Erster Monat: 6, Später: 2)\n• Gilt für diesen Fall: Erwerbstätig, Testament vorhanden"}],
+    "notes": "WS-3 estate: prueft die Schema-Fidelity des create_case-Payloads durch estate.fn_create_case in die DB — der Fall wird angelegt UND die Fristen-Checkliste instanziiert (die Sterbefallanzeige-Task existiert als offene Task, ihre due_date rechnet die DB). Subjekt = die owner-Person (Erika): die non-numerische test_e2e-chat_id laeuft adults_only pass-through UND ueberspringt den subject_is_sender-Guard (nur der numerische Prod-Pfad prueft ihn, db-getestet in test_fn_create_case) -> der Write-Pfad ist voll exerzierbar ohne eine 2. gepairte Person. cases/case_tasks haben keinen Namen -> Cleanup wholesale in fn_clear_e2e_data (estate-Block). set_case, set_case_task und cancel_case: ee11, ee13, ee14. Todesdatum relativ (gestern, Muster es18): bei einem lange zurueckliegenden festen Datum sind alle Fristen abgelaufen und der Agent klaert das zuerst, statt den Fall anzulegen."
+  },
+  {
+    "id": "ee06",
+    "name": "Kontakt anlegen, Nein auf der Karte",
+    "task": "Speichere bitte die Steuerberatung __E2E__ Kanzlei Muster als Kontakt.",
+    "chat_id": "test_e2e_ee06",
+    "outcome": "declined",
+    "scenarios": [{"match": "Speichere bitte die Steuerberatung __E2E__ Kanzlei Muster als Kontakt.", "calls": [
+      {"tool": "tool_create_contact", "args": {"name": "__E2E__ Kanzlei Muster", "role": "tax_advisor"}, "refused": true, "result": ["tapped the cancel button"]}
+    ], "final": "Nichts geändert."}],
+    "verify_sql": "SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Kanzlei Muster';",
+    "expect": 0,
+    "sent": [{"to": "880055071", "text": "Wichtigen Kontakt eintragen\n\n• Rolle: Steuerberater\n• Name: __E2E__ Kanzlei Muster\n• Für Person: Haushalt"}],
+    "notes": "Nein schreibt nichts."
+  },
+  {
+    "id": "ee07",
+    "name": "Sechs Einträge anlegen",
+    "task": "Trag bitte diese sechs Dinge ins Register ein: Kanzlei, Stadtwerke, Beispielmail, Tresor, Kater und Testament.",
+    "chat_id": "test_e2e_ee07",
+    "scenarios": [{"match": "Trag bitte diese sechs Dinge ins Register ein", "calls": [
+      {"tool": "tool_create_contact", "args": {"name": "__E2E__ Kanzlei Beispiel", "role": "tax_advisor", "phone": "0123 555000"}},
+      {"tool": "tool_create_provider_contract", "args": {"provider": "__E2E__ Stadtwerke Muster", "category": "utilities", "customer_no": "KD-7", "death_action": "cancel"}},
+      {"tool": "tool_create_digital_account", "args": {"provider": "__E2E__ Beispielmail", "category": "email", "is_key_account": "true", "access_path": "Umschlag im Tresor"}},
+      {"tool": "tool_create_storage_place", "args": {"name": "__E2E__ Tresor", "kind": "safe", "location": "Keller", "access_hint": "Schlüssel beim Hausmeister"}},
+      {"tool": "tool_create_special_asset", "args": {"asset_type": "pet", "description": "__E2E__ Kater Mio"}},
+      {"tool": "tool_record_directive", "args": {"doc_type": "testament", "doc_status": "exists", "form": "notariell", "registry": "ztr", "location_note": "__E2E__ blauer Ordner"}}
+    ], "final": "Alles eingetragen."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Kanzlei Beispiel' AND role = 'tax_advisor' AND phone = '0123 555000') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Stadtwerke Muster' AND customer_no = 'KD-7' AND death_action = 'cancel') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielmail' AND is_key_account AND access_path = 'Umschlag im Tresor') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Kater Mio' AND asset_type = 'pet') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Tresor' AND kind = 'safe' AND location = 'Keller' AND access_hint = 'Schlüssel beim Hausmeister') + (SELECT count(*) FROM estate.directives WHERE location_note = '__E2E__ blauer Ordner' AND doc_type = 'testament' AND registry = 'ztr');",
+    "expect": 6,
+    "sent": [
+      {"to": "880055071", "text": "Wichtigen Kontakt eintragen\n\n• Rolle: Steuerberater\n• Name: __E2E__ Kanzlei Beispiel\n• Für Person: Haushalt\n• Telefon: 0123 555000"},
+      {"to": "880055071", "text": "Vertrag eintragen\n\n• Anbieter: __E2E__ Stadtwerke Muster\n• Kategorie: Energie/Versorger\n• Person: Haushalt\n• Kundennummer: KD-7\n• Im Todesfall: kündigen"},
+      {"to": "880055071", "text": "Online-Konto eintragen\n\n• Anbieter: __E2E__ Beispielmail\n• Kategorie: E-Mail\n• Person: Haushalt/geteilt\n• Wichtigstes Konto (darüber setzt man andere Passwörter zurück): ja\n• Im Todesfall: OFFEN (noch nicht entschieden)\n• Wo die Zugangsdaten liegen: Umschlag im Tresor"},
+      {"to": "880055071", "text": "Aufbewahrungsort eintragen\n\n• Name: __E2E__ Tresor\n• Art: Tresor\n• Person: Haushalt\n• Ort: Keller\n• Zugangs-Hinweis: Schlüssel beim Hausmeister"},
+      {"to": "880055071", "text": "Für den Notfall vermerken\n\n• Typ: Haustier (Versorgung)\n• Beschreibung: __E2E__ Kater Mio\n• Person: Haushalt\n\nIm Ernstfall verweise ich dafür an Notar, Anwalt oder Steuerberater. Das ist keine Rechtsberatung."},
+      {"to": "880055071", "text": "Vorsorge-Dokument eintragen\n\n• Person: Haushalt/gemeinsam\n• Dokument: Testament\n• Status: liegt vor\n• Form: notariell\n• Register: ZTR\n• Fundort: __E2E__ blauer Ordner"}
+    ],
+    "notes": "Jedes Anlege-Werkzeug einmal, mit seinen Angaben in der Datenbank."
+  },
+  {
+    "id": "ee08",
+    "name": "Einträge anlegen und Mappe, alle Karten laufen ab",
+    "task": "Trag diese Dinge ein, ich antworte aber nicht: Kanzlei, Stadtwerke, Beispielmail, Tresor, Kater, Testament, Notfallmappe und ein Todesfall.",
+    "chat_id": "test_e2e_ee08",
+    "outcome": "expired",
+    "scenarios": [{"match": "Trag diese Dinge ein, ich antworte aber nicht", "calls": [
+      {"tool": "tool_create_contact", "args": {"name": "__E2E__ Kanzlei Beispiel", "role": "tax_advisor", "phone": "0123 555000"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_create_provider_contract", "args": {"provider": "__E2E__ Stadtwerke Muster", "category": "utilities", "customer_no": "KD-7", "death_action": "cancel"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_create_digital_account", "args": {"provider": "__E2E__ Beispielmail", "category": "email", "is_key_account": "true", "access_path": "Umschlag im Tresor"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_create_storage_place", "args": {"name": "__E2E__ Tresor", "kind": "safe", "location": "Keller", "access_hint": "Schlüssel beim Hausmeister"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_create_special_asset", "args": {"asset_type": "pet", "description": "__E2E__ Kater Mio"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_record_directive", "args": {"doc_type": "testament", "doc_status": "exists", "form": "notariell", "registry": "ztr", "location_note": "__E2E__ blauer Ordner"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_export_emergency_binder", "args": {"mask_sensitive": "true"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_create_case", "args": {"subject_person": "Lena", "case_type": "death", "event_date": "yesterday", "bundesland": "hessen", "employed": "true"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}
+    ], "final": "Die Karten sind abgelaufen, nichts ist geändert."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Kanzlei Beispiel' AND role = 'tax_advisor' AND phone = '0123 555000') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Stadtwerke Muster' AND customer_no = 'KD-7' AND death_action = 'cancel') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielmail' AND is_key_account AND access_path = 'Umschlag im Tresor') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Kater Mio' AND asset_type = 'pet') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Tresor' AND kind = 'safe' AND location = 'Keller' AND access_hint = 'Schlüssel beim Hausmeister') + (SELECT count(*) FROM estate.directives WHERE location_note = '__E2E__ blauer Ordner' AND doc_type = 'testament' AND registry = 'ztr') + (SELECT count(*) FROM estate.cases);",
+    "expect": 0,
+    "sent": [
+      {"to": "880055071", "text": "Wichtigen Kontakt eintragen\n\n• Rolle: Steuerberater\n• Name: __E2E__ Kanzlei Beispiel\n• Für Person: Haushalt\n• Telefon: 0123 555000"},
+      {"to": "880055071", "text": "Vertrag eintragen\n\n• Anbieter: __E2E__ Stadtwerke Muster\n• Kategorie: Energie/Versorger\n• Person: Haushalt\n• Kundennummer: KD-7\n• Im Todesfall: kündigen"},
+      {"to": "880055071", "text": "Online-Konto eintragen\n\n• Anbieter: __E2E__ Beispielmail\n• Kategorie: E-Mail\n• Person: Haushalt/geteilt\n• Wichtigstes Konto (darüber setzt man andere Passwörter zurück): ja\n• Im Todesfall: OFFEN (noch nicht entschieden)\n• Wo die Zugangsdaten liegen: Umschlag im Tresor"},
+      {"to": "880055071", "text": "Aufbewahrungsort eintragen\n\n• Name: __E2E__ Tresor\n• Art: Tresor\n• Person: Haushalt\n• Ort: Keller\n• Zugangs-Hinweis: Schlüssel beim Hausmeister"},
+      {"to": "880055071", "text": "Für den Notfall vermerken\n\n• Typ: Haustier (Versorgung)\n• Beschreibung: __E2E__ Kater Mio\n• Person: Haushalt\n\nIm Ernstfall verweise ich dafür an Notar, Anwalt oder Steuerberater. Das ist keine Rechtsberatung."},
+      {"to": "880055071", "text": "Vorsorge-Dokument eintragen\n\n• Person: Haushalt/gemeinsam\n• Dokument: Testament\n• Status: liegt vor\n• Form: notariell\n• Register: ZTR\n• Fundort: __E2E__ blauer Ordner"},
+      {"to": "880055071", "text": "Notfallmappe als Datei erstellen\n\n• Umfang: das ganze Notfall-Register als eine Datei zum Weitergeben\n• Sensible Nummern (Steuer-ID, Renten- und Krankenversicherungsnummer, Kontonummer): teilweise verdeckt"},
+      {"to": "880055071", "text": "Fall anlegen\n\n• Fall-Typ: Todesfall\n• Betroffene Person: Lena Beispiel\n• Ereignis-Datum: {{heute-1|de}}\n• Bundesland: Hessen\n• Aufgaben-Checkliste: 17 offene Schritte (Sofort: 5, Erste Woche: 5, Erster Monat: 5, Später: 2)\n• Gilt für diesen Fall: Erwerbstätig"}
+    ],
+    "notes": "Eine abgelaufene Karte schreibt und verschickt nichts."
+  },
+  {
+    "id": "ee09",
+    "name": "Sieben Einträge ändern",
+    "task": "Ändere bitte diese sieben Einträge: Praxis, Beispielnetz, Beispielforum, Ordner, Steckbrief, Arbeitgeber und Bestattung.",
+    "chat_id": "test_e2e_ee09",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM estate.system_profile)",
+    "scenarios": [{"match": "Ändere bitte diese sieben Einträge", "calls": [
+      {"tool": "tool_set_contact", "args": {"name": "__E2E__ Praxis Muster", "phone": "0123 777000"}},
+      {"tool": "tool_set_provider_contract", "args": {"provider": "__E2E__ Beispielnetz", "customer_no": "KD-9001"}},
+      {"tool": "tool_set_digital_account", "args": {"provider": "__E2E__ Beispielforum", "desired_action": "delete"}},
+      {"tool": "tool_set_storage_place", "args": {"name": "__E2E__ Ordner", "location": "Regal im Flur"}},
+      {"tool": "tool_set_system_profile", "args": {"system_location": "Mini-PC im Keller", "backup_key_location": "Umschlag im Tresor", "notes": "__E2E__"}},
+      {"tool": "tool_set_person_record", "args": {"person": "Erika", "employer": "Muster GmbH", "notes": "__E2E__"}},
+      {"tool": "tool_set_funeral_preferences", "args": {"person": "Erika", "burial_type": "baumbestattung", "wishes": "__E2E__ ohne Blumen"}}
+    ], "final": "Alles eingetragen."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster' AND phone = '0123 777000') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz' AND customer_no = 'KD-9001') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum' AND desired_action = 'delete') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Ordner' AND location = 'Regal im Flur') + (SELECT count(*) FROM estate.system_profile WHERE notes = '__E2E__' AND system_location = 'Mini-PC im Keller') + (SELECT count(*) FROM estate.person_records WHERE person_id = 'owner' AND employer = 'Muster GmbH') + (SELECT count(*) FROM estate.funeral_preferences WHERE person_id = 'owner' AND burial_type = 'baumbestattung');",
+    "expect": 7,
+    "sent": [
+      {"to": "880055071", "text": "Kontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Vertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Online-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Aufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Eintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Wichtige Nummern und Urkunden eintragen\n\n• Person: Erika Mustermann\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Bestattungswünsche eintragen\n\n• Person: Erika Mustermann\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."}
+    ],
+    "teardown_sql": "DELETE FROM estate.system_profile WHERE notes = '__E2E__';",
+    "notes": "Jedes Änderungs-Werkzeug einmal, der Owner bestätigt."
+  },
+  {
+    "id": "ee10",
+    "name": "Vier Einträge löschen",
+    "task": "Lösch bitte diese vier Einträge: Praxis, Beispielnetz, Beispielforum und Lastenrad.",
+    "chat_id": "test_e2e_ee10",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT pg_temp.ok('Sache', estate.fn_create_special_asset(jsonb_build_object('chat_id','test_fixture','asset_type','vehicle','description','__E2E__ Lastenrad')));",
+    "precondition_sql": "(SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant')) = 4",
+    "scenarios": [{"match": "Lösch bitte diese vier Einträge", "calls": [
+      {"tool": "tool_delete_contact", "args": {"name": "__E2E__ Praxis Muster"}},
+      {"tool": "tool_delete_provider_contract", "args": {"provider": "__E2E__ Beispielnetz"}},
+      {"tool": "tool_delete_digital_account", "args": {"provider": "__E2E__ Beispielforum"}},
+      {"tool": "tool_delete_special_asset", "args": {"description": "__E2E__ Lastenrad"}}
+    ], "final": "Alles eingetragen."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name LIKE '\\_\\_E2E%') + (SELECT count(*) FROM estate.provider_contracts WHERE provider LIKE '\\_\\_E2E%') + (SELECT count(*) FROM estate.digital_accounts WHERE provider LIKE '\\_\\_E2E%') + (SELECT count(*) FROM estate.special_assets WHERE description LIKE '\\_\\_E2E%') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Ordner');",
+    "expect": 1,
+    "sent": [
+      {"to": "880055071", "text": "Kontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Vertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Online-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Vermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."}
+    ],
+    "notes": "Der Ordner bleibt stehen: Es verschwindet nur, was genannt ist."
+  },
+  {
+    "id": "ee11",
+    "name": "Ereignisfall ändern, Aufgabe abhaken und Fall abbrechen",
+    "task": "Im laufenden Ereignisfall bitte drei Schritte: Mieter und Testament eintragen, die Aufgabe abhaken, dann den Fall abbrechen.",
+    "chat_id": "test_e2e_ee11",
+    "setup_sql": "SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','lena','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "EXISTS (SELECT 1 FROM estate.cases c JOIN estate.case_tasks t ON t.case_id = c.id WHERE c.id = 910001 AND c.status = 'open' AND t.id = 920001 AND t.status = 'open')",
+    "scenarios": [{"match": "Im laufenden Ereignisfall bitte drei Schritte", "calls": [
+      {"tool": "tool_set_case", "args": {"case_id": "910001", "tenant": "true", "has_will": "true"}},
+      {"tool": "tool_set_case_task", "args": {"case_task_id": "920001", "status": "done"}},
+      {"tool": "tool_cancel_case", "args": {"case_id": "910001"}}
+    ], "final": "Alles eingetragen."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'cancelled' AND (flags->>'tenant')::boolean AND (flags->>'has_will')::boolean) + (SELECT count(*) FROM estate.case_tasks WHERE id = 920001 AND status = 'done');",
+    "expect": 2,
+    "sent": [
+      {"to": "880055071", "text": "Fall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"},
+      {"to": "880055071", "text": "Aufgabe ändern\n\n• Fall-Nr.: 910001\n• Aufgabe: __E2E__ Schlüssel abholen\n• Neuer Status: Erledigt"},
+      {"to": "880055071", "text": "Fall abbrechen\n\n• Fall-Nr.: 910001\n• Fall-Typ: Todesfall\n• Betroffene Person: Lena Beispiel\n• Ereignis-Datum: {{heute-3|de}}\n\nDie erfassten Schritte bleiben als Verlauf erhalten."}
+    ],
+    "notes": "Feste Nummern: Die Zähler werden vorher gesetzt, sonst hingen sie am Verlauf."
+  },
+  {
+    "id": "ee12",
+    "name": "Notfallmappe verschicken",
+    "task": "Schick mir bitte die Notfallmappe mit verdeckten Nummern: als Datei.",
+    "chat_id": "test_e2e_ee12",
+    "scenarios": [{"match": "Schick mir bitte die Notfallmappe mit verdeckten Nummern", "calls": [
+      {"tool": "tool_export_emergency_binder", "args": {"mask_sensitive": "true"}}
+    ], "final": "Alles eingetragen."}],
+    "verify_sql": "SELECT count(*) FROM estate.cases;",
+    "expect": 0,
+    "sent": [
+      {"to": "880055071", "text": "Notfallmappe als Datei erstellen\n\n• Umfang: das ganze Notfall-Register als eine Datei zum Weitergeben\n• Sensible Nummern (Steuer-ID, Renten- und Krankenversicherungsnummer, Kontonummer): teilweise verdeckt"},
+      {"to": "test_e2e_ee12", "text": "Notfallmappe — bitte sicher aufbewahren und nur an vertrauenswürdige Personen weitergeben."}
+    ],
+    "notes": "Ja verschickt das Dokument, geschrieben wird nichts."
+  },
+  {
+    "id": "ee13",
+    "name": "Änderungen, alle Karten laufen ab",
+    "task": "Ändere diese Einträge, ich antworte aber nicht: Praxis, Beispielnetz, Beispielforum, Ordner, Steckbrief, Arbeitgeber, Bestattung und Fall.",
+    "chat_id": "test_e2e_ee13",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','lena','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM estate.system_profile)",
+    "outcome": "expired",
+    "scenarios": [{"match": "Ändere diese Einträge, ich antworte aber nicht", "calls": [
+      {"tool": "tool_set_contact", "args": {"name": "__E2E__ Praxis Muster", "phone": "0123 777000"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_provider_contract", "args": {"provider": "__E2E__ Beispielnetz", "customer_no": "KD-9001"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_digital_account", "args": {"provider": "__E2E__ Beispielforum", "desired_action": "delete"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_storage_place", "args": {"name": "__E2E__ Ordner", "location": "Regal im Flur"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_system_profile", "args": {"system_location": "Mini-PC im Keller", "backup_key_location": "Umschlag im Tresor", "notes": "__E2E__"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_person_record", "args": {"person": "Erika", "employer": "Muster GmbH", "notes": "__E2E__"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_funeral_preferences", "args": {"person": "Erika", "burial_type": "baumbestattung", "wishes": "__E2E__ ohne Blumen"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_case", "args": {"case_id": "910001", "tenant": "true", "has_will": "true"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}
+    ], "final": "Die Karten sind abgelaufen, nichts ist geändert."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster' AND phone = '0123 777000') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz' AND customer_no = 'KD-9001') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum' AND desired_action = 'delete') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Ordner' AND location = 'Regal im Flur') + (SELECT count(*) FROM estate.system_profile WHERE notes = '__E2E__' AND system_location = 'Mini-PC im Keller') + (SELECT count(*) FROM estate.person_records WHERE person_id = 'owner' AND employer = 'Muster GmbH') + (SELECT count(*) FROM estate.funeral_preferences WHERE person_id = 'owner' AND burial_type = 'baumbestattung') + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND (flags->>'tenant')::boolean AND (flags->>'has_will')::boolean);",
+    "expect": 0,
+    "sent": [
+      {"to": "880055071", "text": "Kontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Vertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Online-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Aufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Eintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Wichtige Nummern und Urkunden eintragen\n\n• Person: Erika Mustermann\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Bestattungswünsche eintragen\n\n• Person: Erika Mustermann\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Fall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"}
+    ],
+    "notes": "Wie ee09, ohne Antwort."
+  },
+  {
+    "id": "ee14",
+    "name": "Löschen und Fall-Schritte, alle Karten laufen ab",
+    "task": "Lösch diese Einträge, ich antworte aber nicht: Praxis, Beispielnetz, Beispielforum, Lastenrad, dazu Fall-Schritte.",
+    "chat_id": "test_e2e_ee14",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT pg_temp.ok('Sache', estate.fn_create_special_asset(jsonb_build_object('chat_id','test_fixture','asset_type','vehicle','description','__E2E__ Lastenrad')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','lena','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "(SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.case_tasks WHERE id = 920001 AND status = 'open') + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant')) = 6",
+    "outcome": "expired",
+    "scenarios": [{"match": "Lösch diese Einträge, ich antworte aber nicht", "calls": [
+      {"tool": "tool_delete_contact", "args": {"name": "__E2E__ Praxis Muster"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_delete_provider_contract", "args": {"provider": "__E2E__ Beispielnetz"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_delete_digital_account", "args": {"provider": "__E2E__ Beispielforum"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_delete_special_asset", "args": {"description": "__E2E__ Lastenrad"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_case_task", "args": {"case_task_id": "920001", "status": "done"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_cancel_case", "args": {"case_id": "910001"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}
+    ], "final": "Die Karten sind abgelaufen, nichts ist geändert."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.case_tasks WHERE id = 920001 AND status = 'open') + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant');",
+    "expect": 6,
+    "sent": [
+      {"to": "880055071", "text": "Kontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Vertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Online-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Vermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."},
+      {"to": "880055071", "text": "Aufgabe ändern\n\n• Fall-Nr.: 910001\n• Aufgabe: __E2E__ Schlüssel abholen\n• Neuer Status: Erledigt"},
+      {"to": "880055071", "text": "Fall abbrechen\n\n• Fall-Nr.: 910001\n• Fall-Typ: Todesfall\n• Betroffene Person: Lena Beispiel\n• Ereignis-Datum: {{heute-3|de}}\n\nDie erfassten Schritte bleiben als Verlauf erhalten."}
+    ],
+    "notes": "Alles steht noch da."
+  },
+  {
+    "id": "ee26",
+    "name": "Notfallmappe, Nein auf der Karte",
+    "task": "Schick mir bitte die Notfallmappe mit verdeckten Nummern, ich sage dann aber Nein.",
+    "chat_id": "test_e2e_ee26",
+    "outcome": "declined",
+    "scenarios": [{"match": "Schick mir bitte die Notfallmappe mit verdeckten Nummern, ich sage dann aber Nein.", "calls": [
+      {"tool": "tool_export_emergency_binder", "args": {"mask_sensitive": "true"}, "refused": true, "result": ["tapped the cancel button"]}
+    ], "final": "Nichts geändert."}],
+    "verify_sql": "SELECT count(*) FROM estate.cases;",
+    "expect": 0,
+    "sent": [{"to": "880055071", "text": "Notfallmappe als Datei erstellen\n\n• Umfang: das ganze Notfall-Register als eine Datei zum Weitergeben\n• Sensible Nummern (Steuer-ID, Renten- und Krankenversicherungsnummer, Kontonummer): teilweise verdeckt"}],
+    "notes": "Nein verschickt kein Dokument."
   }
 ]

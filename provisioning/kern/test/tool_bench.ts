@@ -2,7 +2,7 @@
 // als Maßstab. Ein umgezogenes Paket hat keinen mehr; dort gelten feste Werte aus seinem letzten Ablauf. Eine Nachricht, ein Bild oder ein
 // Dokument an Telegram wird nur aufgezeichnet.
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { drawnEmoji } from '../src/card_picture.ts';
 import { composeCards, textAccess } from '../src/card_text.ts';
@@ -214,6 +214,48 @@ export function builtAgent(pkg: PackageName, agent: string): AgentFacts {
   };
 }
 
+// ---- Sollwerte eines umgezogenen Pakets ---------------------------------------------------------------------------
+// fixtures/shipped/<name>.json: je Vergleich, was der letzte gebaute Ablauf ergab; nie aus dem Kern abgeschrieben. Aufgezeichnet vor dem
+// Umzug: KERN_RECORD=<Ordner>, solange das Paket noch Abläufe hat. Wer einen Text bewusst ändert, ändert ihn dort von Hand mit.
+// Ein Tag steht als Abstand zu heute ({{heute-1}}, mit |de die Schreibweise), sonst wäre der Wert morgen falsch.
+// Gleiche Vergleiche zählt die Reihenfolge der Datei, auch laufende Nummern stehen im Wert: Solche Dateien ganz laufen lassen, nicht mit -Name.
+const DAY = 86_400_000;
+const DAY_FORMS: Record<string, [find: RegExp, write: string]> = {
+  '': [/\b(?<y>20\d\d)-(?<m>\d\d)-(?<d>\d\d)\b/g, 'y-m-d'], '|de': [/\b(?<d>\d\d)\.(?<m>\d\d)\.(?<y>20\d\d)\b/g, 'd.m.y'],
+  '|en': [/\b(?<d>\d\d)\/(?<m>\d\d)\/(?<y>20\d\d)\b/g, 'd/m/y'], '|ko': [/\b(?<y>20\d\d)\. (?<m>\d\d)\. (?<d>\d\d)\./g, 'y. m. d.'],
+};
+export const relativeDays = (text: string, today: string): string => Object.entries(DAY_FORMS).reduce((out, [form, [find]]) => out.replace(find, (...m) => {
+  const { y, m: month, d } = m.at(-1) as Record<string, string>;
+  const shift = (Date.parse(`${y}-${month}-${d}`) - Date.parse(today)) / DAY;
+  return Math.abs(shift) > 60 ? m[0] as string : `{{heute${shift < 0 ? '' : '+'}${shift}${form}}}`;
+}), text);
+export const absoluteDays = (text: string, today: string): string => text.replace(/\{\{heute([+-]\d+)(\|\w\w)?\}\}/g, (_all, shift: string, form = '') => {
+  const [y, m, d] = new Date(Date.parse(today) + Number(shift) * DAY).toISOString().slice(0, 10).split('-') as [string, string, string];
+  return DAY_FORMS[form as string]![1].replace(/[ymd]/g, (part) => ({ y, m, d })[part]!);
+});
+
+type Recorded = <T>(what: string, built: () => T | Promise<T>) => Promise<T>;
+export function shippedValues(name: string, moved: boolean, today: string): { recorded: Recorded; unasked(): string[] } {
+  const file = join(import.meta.dirname, 'fixtures', 'shipped', `${name}.json`);
+  const known: JsonObject = moved ? json(file) : {};
+  const seen = new Map<string, number>();
+  const asked = new Set<string>();
+  const recorded: Recorded = async <T>(what: string, built: () => T | Promise<T>): Promise<T> => {
+    const count = (seen.get(what) ?? 0) + 1;
+    seen.set(what, count);
+    const key = relativeDays(count > 1 ? `${what} (${count})` : what, today);
+    asked.add(key);
+    if (moved) return JSON.parse(absoluteDays(JSON.stringify(known[key] ?? assert.fail(`${file}: kein Sollwert „${key}“`)), today)) as T;
+    const value = await built();
+    if (process.env.KERN_RECORD) {
+      known[key] = JSON.parse(relativeDays(JSON.stringify(value), today));
+      writeFileSync(join(process.env.KERN_RECORD, `${name}.json`), `{\n${Object.entries(known).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n}\n`);
+    }
+    return value;
+  };
+  return { recorded, unasked: () => Object.keys(known).filter((key) => !asked.has(key)) };
+}
+
 // ---- Werkbank -----------------------------------------------------------------------------------------------------
 export interface Parked { request: PendingWrite; ctx: CallContext }
 export interface Sent { method: string; chat: string; args: unknown[] }
@@ -252,12 +294,15 @@ export interface ToolBench {
   // System-Prompt wie im Agenten-Knoten node des gebauten Ablaufs, samt Sprachregel; Rückgabe: nur der wechselnde Teil. given: siehe shippedFlow.
   sameTail(node: string, ctx: CallContext, given?: Given): Promise<string>;
   // Freigabe-Stufe im gebauten Ablauf.
-  shippedTier(name: string): string | undefined;
+  shippedTier(name: string): Promise<string | undefined>;
+  // Wert aus dem gebauten Ablauf, bei einem umgezogenen Paket der aufgezeichnete (shippedValues).
+  recorded<T>(what: string, built: () => T | Promise<T>): Promise<T>;
   drop(): Promise<void>;
 }
 
 // pictures: Der Bild-Maler antwortet; jeder Auftrag steht in painted, jedes Bild als sendPhoto in sent. Ohne die Angabe kommt immer der Text.
-export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: Record<string, string>; http?: HttpClient; pictures?: true } = {}): Promise<ToolBench> {
+// shipped: Datei der Sollwerte, nötig für same… und shippedTier eines umgezogenen Pakets.
+export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: Record<string, string>; http?: HttpClient; pictures?: true; shipped?: string } = {}): Promise<ToolBench> {
   const { db, admin, drop } = await freshDb();
   await household(admin);
   const registry = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
@@ -312,10 +357,19 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
   const shipped: ToolBench['shipped'] = (name, input, chat = OWNER, given = {}) =>
     shippedFlow(built(name), { ...Object.fromEntries(Object.entries(tool(name).def.fields as Fields).map(([f, d]) => [f, d.default ?? ''])), ...input, chat_id: String(chat) }, admin, given);
 
-  const shippedTier = (name: string) => built(name).map((n) => n.parameters.workflowInputs?.value?.approval_tier).find(Boolean);
+  const { today } = (await admin.one<{ today: string }>('SELECT core.fn_today()::text AS today'))!;
+  const { recorded, unasked } = o.shipped ? shippedValues(o.shipped, manifestOf(pkg).runtime === 'kern', today) : { recorded: (async (_what, value) => value()) as Recorded, unasked: (): string[] => [] };
+  const shippedTier = (name: string) => recorded(`${name}: Stufe`, () => built(name).map((n) => n.parameters.workflowInputs?.value?.approval_tier).find(Boolean));
+  // Laufende Nummern hängen am Verlauf des Tests, nicht am Vergleich.
+  const asked = (name: string, input: JsonObject, ctx: CallContext): string => `${name} ${JSON.stringify(input).replace(/(_id":)"\d+"/g, '$1"#"')}${ctx.chatId === String(OWNER) ? '' : ` von ${ctx.chatId}`}`;
 
   return {
-    db, admin, registry, alerts, sent, painted, log: rows, tool, context, result, card, shipped, shippedTier, drop,
+    db, admin, registry, alerts, sent, painted, log: rows, tool, context, result, card, shipped, shippedTier, recorded,
+    async drop() {
+      await drop();
+      // Ein Sollwert, den kein Vergleich mehr abfragt, prüft still nichts. Ein Lauf mit -Name fragt nie alle ab.
+      if (!process.execArgv.some((a) => a.startsWith('--test-name-pattern'))) assert.deepEqual(unasked(), [], `fixtures/shipped/${o.shipped}.json: Sollwert ohne Vergleich`);
+    },
     sameAgent(differs, want = builtAgent(pkg, agent)) {
       const { def, tools } = registry.agents.get(agent) ?? assert.fail(`${agent} nicht geladen: ${JSON.stringify(registry.problems)}`);
       const bound = (chatId: string) => tools.map((t) => {
@@ -367,16 +421,19 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
     },
     async sameCard(name, input, who, given) {
       const parked = await card(name, input, who);
-      const want = await shipped(name, { ...input, user_message: parked.ctx.task }, Number(parked.ctx.chatId), given)('Build Approval Summary', 'summary') as CardSummary;
+      const want = await recorded(asked(name, input, parked.ctx), async () => plain(await shipped(name, { ...input, user_message: parked.ctx.task }, Number(parked.ctx.chatId), given)('Build Approval Summary', 'summary')) as CardSummary);
       for (const lang of Object.keys(LOCALES)) assert.deepEqual(plain(renderCard(parked.request.summary, pkg, lang)), plain(renderCard(want, pkg, lang)), `${name} (${lang})`);
-      assert.equal(parked.request.tier, shippedTier(name), `${name}: Stufe`);
+      assert.equal(parked.request.tier, await shippedTier(name), `${name}: Stufe`);
       const { def } = tool(name);
-      assert.ok('action' in def && fieldOf(built(name), 'Return cancelled', 'message').includes(`The same confirmation card for ${def.action} was already`), `${name}: Satz der Aktion`);
+      const action = await recorded(`${name}: Aktion`, () => /The same confirmation card for (.+?) was already/.exec(fieldOf(built(name), 'Return cancelled', 'message'))?.[1]);
+      assert.equal('action' in def && def.action, action, `${name}: Satz der Aktion`);
       return parked;
     },
     async sameRefusal(name, input, node, who = OWNER, given) {
       const ctx = typeof who === 'number' ? await context(who) : who;
-      assert.deepEqual(await result(name, input, ctx), { ok: false, error: await shipped(name, { ...input, user_message: ctx.task }, Number(ctx.chatId), given)(node, 'error') }, name);
+      const got = await result(name, input, ctx);
+      const error = await recorded(`${asked(name, input, ctx)}: ${node}`, () => shipped(name, { ...input, user_message: ctx.task }, Number(ctx.chatId), given)(node, 'error'));
+      assert.deepEqual(got, { ok: false, error }, name);
     },
   };
 }

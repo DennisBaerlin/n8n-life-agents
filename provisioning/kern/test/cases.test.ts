@@ -90,7 +90,7 @@ test('Muster-Paket: grüne Fälle grün, rote Fälle rot aus dem richtigen Grund
   const { db, admin, drop } = await freshDb();
   t.after(drop);
   await caseHousehold(db, admin, FIXTURE_PACKAGES);
-  const k = await kern({ db, ownerChatId: CASE_OWNER, mocks: m });
+  const k = await kern({ db, ownerChatId: CASE_OWNER, mocks: m, unpaced: true });
   try {
     const deps = kernDeps({ kern: k, db, admin, mocks: m, scenarios: demoScenarios });
     const green = await runCases(suite('demo_cases'), deps);

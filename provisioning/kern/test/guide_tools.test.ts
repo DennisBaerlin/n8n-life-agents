@@ -21,7 +21,7 @@ const picker = (first_name: string, id: string) => ({
 });
 
 test('set_context_facts: gespeichert ist, was die Karte zeigt; nur eine neue Person ohne Sprache bringt dem Owner die Sprach-Auswahl', async () => {
-  assert.equal(bench.tool('set_context_facts').tier, bench.shippedTier('set_context_facts'));
+  assert.equal(bench.tool('set_context_facts').tier, await bench.shippedTier('set_context_facts'));
   bench.sent.length = 0;
   const parked = await bench.sameCard('set_context_facts', {
     persons: JSON.stringify([newcomer('Mira', { school_start_date: '-10 days', hobby: 'Klettern' }), newcomer('Jonas', { language: 'en' }), { person_id: 'kern_lena', employment_status: 'part_time', citizenships: null }]),
@@ -106,7 +106,7 @@ test('invite_household_member: ohne Ja kein offener Code, ein älterer gilt weit
   await refused('Kim', PARTNER);
 
   const open = async () => (await bench.admin.many<{ challenge: string }>('SELECT challenge FROM agent.pairing_state WHERE consumed_at IS NULL')).map((row) => row.challenge);
-  assert.equal(bench.tool(NAME).tier, bench.shippedTier(NAME));
+  assert.equal(bench.tool(NAME).tier, await bench.shippedTier(NAME));
   const first = await bench.sameCard(NAME, { person_name: 'kim' });
   assert.deepEqual(await open(), []);
   assert.deepEqual(first.request.params, { chat_id: String(OWNER), person_name: 'kim' });

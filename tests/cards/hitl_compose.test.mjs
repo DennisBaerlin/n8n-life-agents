@@ -126,7 +126,7 @@ test('Ausgangs-Zeilen je Art', () => {
 
 const EIGENE = [['core', 'agent.tool_publish_plan', 'core.hitl.btn_publish', '✅ Plan übernehmen', '✅ Plan übernommen', 'change'], ['core', 'agent.tool_sync_plan', 'core.hitl.btn_sync', '✅ Abgleichen', '✅ Abgeglichen', 'change'],
   ['finance', 'agent.finance.tool_defer_handoff_task', 'finance.hitl.btn_defer', '✅ Zurückstellen', '✅ Zurückgestellt', 'change'], ['core', 'agent.tool_record_plan_wish', 'core.hitl.btn_send_wish', '✅ Senden', '✅ Gesendet', 'create'],
-  ['core', 'agent.tool_record_handoff_correction', 'core.hitl.btn_catch_up', '✅ Nachholen', '✅ Nachgeholt', 'create'], ['estate', 'agent.estate.tool_export_emergency_binder', 'estate.hitl.btn_create_binder', '✅ Erstellen', '✅ Erstellt', 'create']];
+  ['core', 'agent.tool_record_handoff_correction', 'core.hitl.btn_catch_up', '✅ Nachholen', '✅ Nachgeholt', 'create'], ['estate', 'export_emergency_binder', 'estate.hitl.btn_create_binder', '✅ Erstellen', '✅ Erstellt', 'create']];
 
 test('eigenes Verb je Karte: Knopf, Satz unter dem Bild, Vergangenheitsform; Anpassen und Abbrechen bleiben', () => {
   for (const [pkg, tool, key, verb, done, kind] of EIGENE) {
@@ -136,9 +136,10 @@ test('eigenes Verb je Karte: Knopf, Satz unter dem Bild, Vergangenheitsform; Anp
     assert.equal(c.outcome.a, done, key);
     assert.match(c.caption, new RegExp('„' + verb.slice(2) + '“'), key);
     assert.notEqual(c.caption, texts('de')['core.hitl.caption_' + kind].replace('{verb}', verb.slice(2)), key + ': eigener Satz fehlt');
-    const dir = path.join(ROOT, 'packages', pkg, 'workflows');
-    const wf = fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-' + tool + '.json'))), 'utf8');
-    assert.ok(wf.includes(key), tool + ' nutzt ' + key + ' nicht');
+    // Ohne agent. davor: Werkzeug eines Pakets, das im Dienst kern läuft.
+    const dir = path.join(ROOT, 'packages', pkg, tool.startsWith('agent.') ? 'workflows' : 'kern/tools');
+    const source = fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-' + tool + '.json') || f === tool + '.ts')), 'utf8');
+    assert.ok(source.includes(key), tool + ' nutzt ' + key + ' nicht');
   }
 });
 
@@ -525,13 +526,6 @@ test('Sparziel schliessen: Buchungen aus dem Probelauf, „behalten“ und „l�
   const card = (r) => toolCard('tool_close_savings_goal', { savings_goal_name: 'Rad' }, r, {}, { 'Read Goal': { tx_count: 0, target_amount: 500, current_amount: 0, goal_status: 'active' } });
   assert.notEqual(card({ action: 'closed', tx_count: 3 }), card({ action: 'deleted', tx_count: 0 }));
   assert.match(card({ action: 'closed', tx_count: 3 }), /: 3/);
-});
-
-test('Dokument im Nachlass-Ordner: Aufbewahrungsort und Hinweis zum Fundort stehen beide auf der Karte', () => {
-  const card = (start) => toolCard('tool_record_directive', Object.assign({ doc_type: 'will', doc_status: 'present' }, start), {}, {}, {}, 'estate');
-  assert.match(card({ storage_place_name: 'Tresor', location_note: 'rote Mappe' }), /Tresor · rote Mappe/);
-  assert.match(card({ storage_place_name: 'Tresor' }), /Tresor(?! ·)/);
-  assert.match(card({ location_note: 'rote Mappe' }), /(?<!· )rote Mappe/);
 });
 
 test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene Aenderung', () => {

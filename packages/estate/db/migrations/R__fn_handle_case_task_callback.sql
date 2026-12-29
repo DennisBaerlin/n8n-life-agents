@@ -1,7 +1,7 @@
 -- ============================================================
 -- estate.fn_handle_case_task_callback (CALLBACK HANDLER)
 --   Callback-Handler hinter der Registry core.callback_handlers (prefix 'est' -> diese fn). Der Owner tippt an
---   der Erinnerungs-Karte (cron_remind_case_tasks) einen Button 'est:done:<task_id>' / 'est:skip:<task_id>'
+--   der Erinnerungs-Karte (Zeitplan estate.remind_case_tasks) einen Button 'est:done:<task_id>' / 'est:skip:<task_id>'
 --   -> der Orchestrator dispatcht ueber core.fn_dispatch_callback hierher (Eingabe p->>'data', p->>'chat_id').
 --   Muster career.fn_handle_job_feedback.
 --   Rollenmodell: SECURITY INVOKER + SET search_path=pg_catalog (CVE-2018-1058). Der Dispatcher laeuft

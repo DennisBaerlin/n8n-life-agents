@@ -10,7 +10,7 @@ import { firstStep, nextStep } from '../src/gate.ts';
 import { loadRegistry } from '../src/loader.ts';
 import type { ApprovalTier, CardOutcome, CardStage, JsonObject, Registry } from '../src/types.ts';
 import { CASE_OWNER, loadCases, loadScenarios, pickScenario, readList } from './case_runner.ts';
-import type { AgentCase, LoadedCase, Scenario } from './case_runner.ts';
+import type { AgentCase, CaseOutcome, LoadedCase, Scenario } from './case_runner.ts';
 import { loadE2eCases, loadE2eScenarios } from './e2e_runner.ts';
 import type { E2eCase, LoadedE2eCase } from './e2e_runner.ts';
 import { REPO } from './helpers.ts';
@@ -24,7 +24,7 @@ interface Manifest {
 }
 interface FileCase { pkg: string; spec: JsonObject }
 // Ein Fall des Vergleichs-Laufs. outcome: was mit jeder Karte geschieht, null ohne Karte. red: mit eingebautem Fehler.
-type TwinCase = Omit<AgentCase, 'outcome'> & { agent?: string; outcome?: CardOutcome | null; scenarios?: Scenario[]; red?: unknown };
+type TwinCase = Omit<AgentCase, 'outcome'> & { agent?: string; outcome?: CaseOutcome | null; scenarios?: Scenario[]; red?: unknown };
 interface CronTest { cron: string; file: string; title: string }
 interface Sources {
   cases: Pick<LoadedCase, 'agent' | 'spec'>[]; scenarios: Scenario[];
@@ -36,18 +36,21 @@ interface Sources {
 // ---- Karten-Ausgänge ----------------------------------------------------------------------------------------------
 const OUTCOMES: CardOutcome[] = ['approved', 'declined', 'expired'];
 
-// Karten, die ein Aufruf nacheinander öffnet, wenn jede dieselbe Antwort bekommt.
-function stages(tier: ApprovalTier, member: boolean, outcome: CardOutcome): CardStage[] {
-  const out: CardStage[] = [];
+// Karten, die ein Aufruf nacheinander öffnet, mit ihrer Antwort: überall dieselbe, bei owner_… erst auf der des Owners.
+function answered(tier: ApprovalTier, member: boolean, outcome: CaseOutcome): [CardStage, CardOutcome][] {
+  const [byOwner, last] = [outcome.startsWith('owner_'), outcome.replace('owner_', '') as CardOutcome];
+  const out: [CardStage, CardOutcome][] = [];
   let step = firstStep(tier, { chat_id: '1', person_id: member ? 'lena' : null, role: null, is_owner: false, lang: 'de' });
   while (step.do === 'card') {
-    out.push(step.stage);
-    step = nextStep(tier, step.stage, outcome);
+    const answer = byOwner && step.to !== 'owner' ? 'approved' : last;
+    out.push([step.stage, answer]);
+    step = nextStep(tier, step.stage, answer);
   }
   return out;
 }
 
-const twoStage = (tier: ApprovalTier): boolean => stages(tier, true, 'approved').length > 1;
+const stages = (tier: ApprovalTier, member: boolean): CardStage[] => answered(tier, member, 'approved').map(([stage]) => stage);
+const twoStage = (tier: ApprovalTier): boolean => stages(tier, true).length > 1;
 const exit = (tool: string, tier: ApprovalTier, stage: CardStage, outcome: CardOutcome): string => `${tool} ${twoStage(tier) ? `${stage} ` : ''}${outcome}`;
 
 const tiersOf = (m: Manifest): Map<string, ApprovalTier> => new Map(Object.entries(m.approval_matrix ?? {})
@@ -60,7 +63,7 @@ type Kind = keyof typeof KINDS;
 function wanted(m: Manifest): Record<Kind, string[]> {
   return {
     tools: (m.provides?.tools ?? []).map((t) => `${m.name}:${t}`),
-    cards: [...new Set([...tiersOf(m)].flatMap(([tool, tier]) => [false, true].flatMap((member) => stages(tier, member, 'approved')
+    cards: [...new Set([...tiersOf(m)].flatMap(([tool, tier]) => [false, true].flatMap((member) => stages(tier, member)
       .flatMap((stage) => OUTCOMES.map((outcome) => exit(tool, tier, stage, outcome))))))],
     crons: (m.provides?.crons ?? []).map((c) => `${m.name}.${c.replace(/^cron_/, '')}`),
     buttons: Object.keys(m.callback_handlers ?? {}).filter((prefix) => !prefix.startsWith('_')),
@@ -84,7 +87,7 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
     const owner = [home(agent), manifests.find((m) => m.name === 'core'), ...manifests].find((m) => m?.provides?.tools?.includes(name));
     return owner && `${owner.name}:${name}`;
   };
-  const count = (agent: string, spec: Pick<AgentCase, 'quarantined' | 'chat_id'>, called: string, outcome: CardOutcome | null): void => {
+  const count = (agent: string, spec: Pick<AgentCase, 'quarantined' | 'chat_id'>, called: string, outcome: CaseOutcome | null): void => {
     // Ein Fall ohne geladenen Agenten läuft im Kern nicht und belegt für ein umgezogenes Paket nichts.
     if (spec.quarantined || (home(agent)?.runtime === 'kern' && !registry.agents.has(agent))) return;
     const tool = toolKey(agent, called);
@@ -94,7 +97,7 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
     if (!tier || !outcome) return;
     // Test-Chats (test_e2e_…) fragen den Owner; nur eine andere Zahl ist ein Mitglied.
     const member = /^\d+$/.test(String(spec.chat_id ?? '')) && Number(spec.chat_id) !== CASE_OWNER;
-    for (const stage of stages(tier, member, outcome)) seen.add(exit(tool, tier, stage, outcome));
+    for (const [stage, answer] of answered(tier, member, outcome)) seen.add(exit(tool, tier, stage, answer));
   };
 
   // Der Fall-Läufer lehnt jede Karte ab. Die Schreib-Probe bestätigt jede, bei adjust die zweite, außer outcome sagt es anders; ein Aufruf,
@@ -107,7 +110,7 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
   // Hier trägt jeder Fall seine Szenarien selbst; ohne Angabe spricht der erste Agent des Pakets.
   for (const { pkg, spec } of src.twins) {
     const outcome = spec.outcome ?? null;
-    assert.ok(outcome === null || OUTCOMES.includes(outcome), `${spec.id}: outcome ${outcome}`);
+    assert.ok(outcome === null || OUTCOMES.some((o) => o === outcome), `${spec.id}: outcome ${outcome}`);
     const agent = spec.agent ?? manifests.find((m) => m.name === pkg)?.provides?.agents?.[0];
     if (!agent || spec.red || inKern(pkg)) continue;
     for (const call of (spec.scenarios ?? []).flatMap((s) => s.calls ?? [])) count(typeof agent === 'string' ? agent : agent.name, spec, call.tool, outcome);
@@ -151,6 +154,7 @@ function report(m: Manifest, seen: ReadonlySet<string>): string[] {
 const CRON_TESTS: CronTest[] = [
   { cron: 'career.score_jobs', file: 'career_jobs.test.ts', title: 'Zwei Personen: ganze Anfrage, gespeicherte und vorgemerkte Stellen, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht' },
   { cron: 'career.refresh_market_signals', file: 'career_jobs.test.ts', title: 'Markt-Zahlen: Such-Paare, Adressen und Zahlen; ein Ausfall kostet nur sein Paar' },
+  { cron: 'estate.remind_case_tasks', file: 'estate_send_cron.test.ts', title: 'Fristen im Ereignisfall: eine Nachricht wie in n8n, Dringendes zuerst, Knöpfe für die erste Aufgabe; danach still bis zum dritten Tag, auch die Pause hält sie nicht auf' },
 ];
 
 // ---- Repo ---------------------------------------------------------------------------------------------------------
@@ -200,6 +204,7 @@ test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
     ['zweistufig, der Owner fragt', { cases: [routed('tool_change', { chat_id: CASE_OWNER })] }, ['demo:change', change('owner', 'declined')]],
     ['zweistufig, ein Mitglied fragt: Nein beendet den Weg vor dem Owner', { cases: [routed('tool_change', { chat_id: MEMBER })] }, ['demo:change', change('member', 'declined')]],
     ['zweistufig bestätigt', { e2e: [written('Los', { chat_id: MEMBER })], e2eScenarios: [calling('los', 'tool_change')] }, ['demo:change', change('co', 'approved'), change('member', 'approved')]],
+    ['zweistufig, das Mitglied sagt Ja, der Owner Nein', { e2e: [written('Los', { chat_id: MEMBER, outcome: 'owner_declined' })], e2eScenarios: [calling('los', 'tool_change')] }, ['demo:change', change('co', 'declined'), change('member', 'approved')]],
     ['zweistufig, ein Test-Chat fragt: zählt als Owner', { e2e: [written('Los')], e2eScenarios: [calling('los', 'tool_change')] }, ['demo:change', change('owner', 'approved')]],
     ['anderer Name beim Modell', { cases: [routed('tool_my_facts')] }, ['core:facts', 'core:facts declined']],
     ['Anpassen: es zählt die zweite Karte', { e2e: [written('Los', { adjust: { text: 'Lieber morgen', changes: [] } })], e2eScenarios: [calling('los', 'tool_look'), calling('lieber', 'tool_add')] }, ['demo:add', 'demo:add approved']],
@@ -232,7 +237,7 @@ test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
 
 test('Gegenprobe: ein Zeitplan mit falschem Titel oder ein Vergleichs-Fall mit unbekanntem Ausgang ist rot', () => {
   assert.throws(() => see({ cronTests: [{ cron: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke' }] }), /demo\.daily/);
-  assert.throws(() => see({ twins: [twin({ outcome: 'abgelaufen' as CardOutcome })] }), /tw: outcome/);
+  assert.throws(() => see({ twins: [twin({ outcome: 'abgelaufen' as CaseOutcome })] }), /tw: outcome/);
 });
 
 test('Vergleichs-Fälle nennen ein Werkzeug, der Fall-Läufer übergeht sie trotzdem', () => {

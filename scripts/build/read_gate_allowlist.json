@@ -7,11 +7,6 @@
                       "reason":  "Abgefangen davor: laeuft erst nach dem Write; agent.fn_check_household_invite lehnt vor der Karte ab, wenn core.fn_app_bot_username() NULL ist (auch bei fehlender Config-Zeile)."
                   },
                   {
-                      "workflow":  "agent.estate.tool_set_case_task",
-                      "node":  "Read task",
-                      "reason":  "Abgefangen davor: der Probelauf estate.fn_set_case_task lehnt eine unbekannte case_task_id ab (Dry run rejected), Read task laeuft nur nach ok:true."
-                  },
-                  {
                       "workflow":  "agent.finance.tool_set_savings_goal",
                       "node":  "Read Current",
                       "reason":  "Abgefangen davor: Resolve Goal (fn_resolve_savings_goal, immer genau eine Zeile) + If hit_count=1; 0 Treffer -> Goal ambiguous (ToolError). Gelesen wird nur die eben aufgeloeste id."

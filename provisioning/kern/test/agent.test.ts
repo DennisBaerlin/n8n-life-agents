@@ -9,6 +9,7 @@ import type { Turn } from '../src/ingress/turn.ts';
 import { loadRegistry, specialistNames } from '../src/loader.ts';
 import { makeModel } from '../src/model.ts';
 import { buildSystem, REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
+import { stepContent } from '../src/runlog.ts';
 import { makeServices } from '../src/services.ts';
 import { KernError, type AgentDef, type Db, type FnName, type Json, type JsonObject, type LoadedAgent, type LoopEnd, type ModelRequest, type Queryable, type Registry, type RunFrame, type SendOptions, type Sender, type TelegramOut } from '../src/types.ts';
 import { CHILD, collectLog, FIXTURE_PACKAGES, freshDb, household, mocks, OWNER, PARTNER, REPO, STRANGER, text, waitingAlarms, type Mocks } from './helpers.ts';
@@ -229,6 +230,8 @@ test('Vertrauliches Werkzeug: Im Schritt stehen nur ok und code, sofort und nach
   const steps = await t.admin.many<{ r: JsonObject }>("SELECT content->'result' AS r FROM agent.run_steps WHERE run_id = $1 AND kind = 'tool' ORDER BY seq", [frames[1]!.run_id]);
   assert.deepEqual(steps.map((x) => x.r), [{ ok: true }, { ok: true, code: 'teils' }]);
   assert.ok(JSON.stringify(s.asked.findLast((q) => q.usageName === 'agent.demo_agent')!.messages).includes('Kiosk Muster'));
+  // Eine feste Kennung im Feld error bleibt lesbar, ein Satz nicht.
+  assert.deepEqual([stepContent({ ok: false, error: 'paperless_auth_failed' }, true), stepContent({ ok: false, error: 'Kiosk Muster' }, true)], [{ ok: false, code: 'paperless_auth_failed' }, { ok: false }]);
 });
 
 test('Bestätigung des Beendens geht verloren: die Antwort kommt trotzdem, auch die eines Tores', async () => {

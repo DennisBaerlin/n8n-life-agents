@@ -713,7 +713,7 @@ package that owns the workflow (the build engine knows no package; before Phase 
   (`scripts/build/lib/approval_matrix.ps1`). **Break-glass:** an entry with `"break_glass": true` may carry
   `owner_info` below its verb floor — only for a write a survivor must be able to do without the owner
   (`owner_approval` would deadlock when the owner is the affected person); the `reason` states why. First consumer:
-  `agent.estate.tool_set_case_task`.
+  `set_case_task` of the package estate.
 - **Ownership:** the declaring package must be the package of the workflow name (`Get-WorkflowPackage`) AND of the
   build def that produces it (build), resp. of the `workflows/` directory the built file lives in (lint).
 - **Fail-closed:** a gate caller without an entry = build error (deny by default); an entry without a built gate caller

@@ -35,7 +35,7 @@ before(async () => {
   stop.push(() => painter.stop());
   watched = keyWatch(db);
   stop.unshift(() => watched.db.close());
-  const k = await kern({ db: watched.db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, cardUrl: painter.url, mocks: { ...m, modelUrl: model.url } });
+  const k = await kern({ db: watched.db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, cardUrl: painter.url, mocks: { ...m, modelUrl: model.url }, unpaced: true });
   stop.unshift(() => k.stop({ waitMs: 0 }));
   const deps = (answer: 'd' | 'a' | 'e') => kernDeps({ kern: k, db, admin, mocks: m, scenarios, answer, keepChat: true, asked: () => model.calls });
   play = (specs, answer = 'a') => runCases(asCases(specs, scenarios), e2eDeps(deps(answer), deps('e'), admin));

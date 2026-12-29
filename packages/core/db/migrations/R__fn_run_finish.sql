@@ -1,7 +1,7 @@
 -- ============================================================
 -- agent.fn_run_finish(p) — Lauf beenden
 --   Eingabe p: {run_id, state (done|failed|expired), output?, error_code? (Pflicht bei failed, sonst verboten)}.
---   Rückgabe {ok:true} | {ok:false, reason:'not_running'}. Leert snapshot, history und pending. RAISE bei offenem Unter-Lauf
+--   Rückgabe {ok:true} | {ok:false, reason:'not_running'}. Leert snapshot, history, notes und pending. RAISE bei offenem Unter-Lauf
 --   oder unbekanntem Lauf.
 --   Bei failed räumt sie in derselben Transaktion auf: Jede Karte des Laufs wird geschlossen (gibt nie etwas frei) und die
 --   Karte-offen-Sperre des Chats fällt. Die Karten findet sie über die Schritte card: execution_id = kern-<run_id>-<seq>.
@@ -31,7 +31,7 @@ BEGIN
 
     UPDATE agent.runs
        SET state = p->>'state', output = p->>'output', error_code = p->>'error_code', finished_at = now(),
-           snapshot = NULL, history = NULL, pending = NULL
+           snapshot = NULL, history = NULL, notes = NULL, pending = NULL
      WHERE run_id = v_run;
     IF p->>'state' = 'failed' THEN
         FOR v_gate IN SELECT 'kern-' || run_id || '-' || seq FROM agent.run_steps WHERE run_id = v_run AND kind = 'card' ORDER BY seq

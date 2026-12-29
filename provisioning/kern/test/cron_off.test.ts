@@ -82,6 +82,7 @@ test('Gegenprobe: derselbe Ablauf mit einem Eintrag führt genau diesen aus', as
 const MOVED: Record<string, [string, string | null]> = {
   'career.refresh_market_signals': ['refresh_market_signals', 'refresh_market_signals'],
   'career.score_jobs': ['job_scan', 'score_jobs'],
+  'estate.remind_case_tasks': ['remind_case_tasks', 'remind_case_tasks'],
 };
 
 test('Jeder Zeitplan nimmt Uhrzeit und Schalter seines gebauten Ablaufs, ein umgezogener die seines letzten', async () => {

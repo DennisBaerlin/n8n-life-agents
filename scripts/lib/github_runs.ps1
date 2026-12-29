@@ -16,7 +16,7 @@ function Invoke-GitHubRepoApi([string]$PathAndQuery) {
         $slug = "$($Matches[1])/$($Matches[2])"
         $tok = Get-GitHubToken $slug
     }
-    return Invoke-RestMethod -Uri "https://api.github.com/repos/$slug/$PathAndQuery" -TimeoutSec 8 `
+    return Invoke-RestMethod -Uri "https://api.github.com/repos/$slug/$PathAndQuery" -TimeoutSec 20 `
         -Headers @{ Authorization = "Bearer $tok"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'lifeagents-ci-check' }
 }
 

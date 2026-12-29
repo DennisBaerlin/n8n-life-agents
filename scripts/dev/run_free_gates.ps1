@@ -32,7 +32,7 @@
 # Exit-Code = Anzahl roter Suiten (0 = alles gruen). Logs: $env:TEMP\free_gate_<N8NTEST_CONTAINER>_<suite>.log
 # (je Container benannt: den TEMP-Ordner teilen alle Sessions desselben Windows-Nutzers).
 # Sperre je Container (scripts/lib/container_lock.ps1): ein zweiter Lauf auf denselben Containern bricht ab, Kind-Laeufe nutzen sie mit.
-#   .\scripts\dev\run_free_gates.ps1 -Suites mr_estate,hitl_gate   # nur diese Substrat-Suiten, ohne db_test (mit -Reset frisches Substrat)
+#   .\scripts\dev\run_free_gates.ps1 -Suites mr_guide,hitl_gate   # nur diese Substrat-Suiten, ohne db_test (mit -Reset frisches Substrat)
 #   .\scripts\dev\run_free_gates.ps1 -Suites backup              # ein Name ohne _<n> faehrt alle Teile backup_<n> (ausser OnRequest)
 # -Child / -ResultFile sind intern (Kind-Prozess eines -Parallel-Laufs, je Stueck ein Job in .github/workflows/free-gates.yml).
 #   Ein Kind schreibt Minuten und SKIP-Zeilen je Suite ins Log und, in GitHub Actions, in die Job-Zusammenfassung.
@@ -109,10 +109,6 @@ $Gates = [ordered]@{
     twin_core_2 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '2/4' } }
     twin_core_3 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '3/4' } }
     twin_core_4 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '4/4' } }
-    twin_estate_1 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '1/4' } }
-    twin_estate_2 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '2/4' } }
-    twin_estate_3 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '3/4' } }
-    twin_estate_4 = @{ Min = 3.4; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'estate'; Shard = '4/4' } }
     twin_finance_1 = @{ Min = 5.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '1/28' } }
     twin_finance_2 = @{ Min = 5.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '2/28' } }
     twin_finance_3 = @{ Min = 5.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '3/28' } }
@@ -161,7 +157,6 @@ $Gates = [ordered]@{
     mr_advisor    = @{ Min = 1.6; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance_advisor'; WebhookPath = 'advisor-test'; CasesFile = 'tests\agent\finance\advisor_cases.json' } }
     mr_guide      = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.guide'; WebhookPath = 'guide-test'; CasesFile = 'tests\agent\core\guide_cases.json' } }
     mr_monitor    = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.monitor'; WebhookPath = 'monitor-test'; CasesFile = 'tests\agent\core\monitor_cases.json' } }
-    mr_estate     = @{ Min = 0.7; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.estate_advisor'; WebhookPath = 'estate-test'; CasesFile = 'tests\agent\estate\estate_cases.json' } }
     mr_paperless  = @{ Min = 0.1; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.paperless_assistant'; WebhookPath = 'paperless-test'; CasesFile = 'tests\agent\paperless\paperless_cases.json'; AgentNode = 'Document Agent' } }
     # real_ingress: fuenf Teile, weil zwei Faelle allein rund 2,5 Min brauchen (ri116, ri132) und das Teil mit ihnen unter der Grenze bleiben
     # muss. Min der Teile aus den Fall-Zeiten der frueheren drei Teile gerechnet (Select-TestShard teilt nach Fallzahl); nach dem ersten
@@ -181,7 +176,7 @@ $Gates = [ordered]@{
 # freier Buendel, weil jedes Stueck dann ein Ausschnitt einer Reihenfolge ist, die lokal schon auf einem Substrat laeuft. Ein Stueck
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
-$GroupA = @('infra', '|', 'twin_paperless_1', '|', 'twin_core_1', '|', 'twin_core_2', '|', 'twin_core_3', '|', 'twin_core_4', '|', 'twin_estate_1', '|', 'twin_estate_2', '|', 'twin_estate_3', '|', 'twin_estate_4', '|', 'twin_finance_1', '|',
+$GroupA = @('infra', '|', 'twin_paperless_1', '|', 'twin_core_1', '|', 'twin_core_2', '|', 'twin_core_3', '|', 'twin_core_4', '|', 'twin_finance_1', '|',
     'twin_finance_2', '|', 'twin_finance_3', '|', 'twin_finance_4', '|', 'twin_finance_5', '|', 'twin_finance_6', '|', 'twin_finance_7', '|',
     'twin_finance_8', '|', 'twin_finance_9', '|', 'twin_finance_10', '|', 'twin_finance_11', '|', 'twin_finance_12', '|', 'twin_finance_13', '|',
     'twin_finance_14', '|', 'twin_finance_15', '|', 'twin_finance_16', '|', 'twin_finance_17', '|', 'twin_finance_18', '|', 'twin_finance_19', '|',
@@ -189,7 +184,7 @@ $GroupA = @('infra', '|', 'twin_paperless_1', '|', 'twin_core_1', '|', 'twin_cor
             'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
             'mr_guide', 'mr_monitor', 'mr_paperless')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime_1', '|', 'runtime_2', '|',
-            'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'hitl_card', '|', 'mr_estate',
+            'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'hitl_card', '|',
             'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', 'real_ingress_2', 'real_ingress_3', '|', 'real_ingress_4', '|', 'real_ingress_5', '|',
             'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2')
 # Obergrenze je Stueck in Minuten reiner Pruefzeit (Summe Min): mit der gemessenen Ruestzeit (1,3 bis 2,2 Min je Job) bleibt jeder Job unter der Sperr-Grenze von

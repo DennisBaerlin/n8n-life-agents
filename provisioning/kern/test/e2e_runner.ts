@@ -10,10 +10,11 @@ import type { JsonObject, Queryable } from '../src/types.ts';
 import { CASE_OWNER, caseHousehold, formatReport, judge, kernDeps, loadCases, loadScenarios, pickScenario, readList, runCases } from './case_runner.ts';
 import type { AgentCase, CaseDeps, CaseRun, LoadedCase, Scenario, SentMessage } from './case_runner.ts';
 import { REPO, freshDb, kern, mocks, resolveDatePlaceholders } from './helpers.ts';
+import { absoluteDays } from './tool_bench.ts';
 
 // is_negative: Die Datenbank muss ablehnen. adjust: „Anpassen“ statt Ja, dann dieser Text; auf der zweiten Karte sind nur diese Zeilen anders.
 // scenarios: Antworten der Attrappe, die nur dieser Fall braucht. sent: alle Nachrichten des Laufs mit ganzem Text, in dieser Reihenfolge;
-// eine mehr oder eine weniger ist rot. Pflicht, sobald das Paket im Dienst läuft: Dort vergleicht kein n8n-Lauf mehr die Karten.
+// eine mehr oder eine weniger ist rot; ein Tag steht dort als {{heute-1|de}} (tool_bench.ts). Pflicht, sobald das Paket im Dienst läuft: Dort vergleicht kein n8n-Lauf mehr die Karten.
 export interface E2eCase extends AgentCase {
   verify_sql: string; expect: number; is_negative?: boolean; adjust?: { text: string; changes: string[] }; scenarios?: Scenario[]; sent?: SentMessage[];
 }
@@ -41,6 +42,7 @@ export function loadE2eCases(): LoadedE2eCase[] {
     const runtime = existsSync(manifest) ? readList<{ runtime?: string }>(manifest)[0]!.runtime : undefined;
     return readList<E2eCase>(join(root, path)).map((raw) => {
       const spec = resolveDatePlaceholders(raw);
+      if (spec.sent) spec.sent = JSON.parse(absoluteDays(JSON.stringify(spec.sent), process.env.MOCK_LLM_TODAY!)) as SentMessage[];
       const problem = specProblem(spec, runtime);
       if (problem) throw new Error(`${file}: ${spec.id} ${problem}`);
       if (seen.has(`${agent}/${spec.id}`)) throw new Error(`${file}: Fall-id ${spec.id} doppelt`);

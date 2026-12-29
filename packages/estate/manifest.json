@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Estate/emergency-preparedness domain: a household register of Vorsorge documents (Testament, Vorsorgevollmacht, Patientenverfügung, ...), non-finance provider contracts with customer numbers and death actions, the digital estate (accounts WITHOUT passwords, only access-path references), key contacts, official personal records, funeral preferences, storage places and special-asset stubs (vehicle/business/firearm/pet) - plus, from WS-3 on, a guided event-case checklist (death/incapacity) with DB-computed legal deadlines and, from WS-4/5 on, a yearly review and a printable emergency binder. Financial entities (accounts, insurances) stay in the finance package and are referenced, never duplicated.",
   "core_api": "0.4.0",
+  "runtime": "kern",
   "requires": [],
   "schema": "estate",
   "schemas": ["estate"],
@@ -49,12 +50,12 @@
     "reads": ["core.fn_core_api_version()", "finance.fn_insurance_register()", "finance.fn_account_register()", "finance.fn_liability_register()"]
   },
   "config": {
-    "_comment": "Per-Paket-Config (docs/package-contract.md §3.6): geseedet paket-skopiert (package='estate') via _seed_package_config; runtime via core.sub_load_config (model.*) ; schedule.* beim Deploy eingesetzt (__CFG_SCHEDULE_*__), Schwellen runtime via core.fn_config_get. WS-3: + schedule/cron_enable des Ereignisfall-Reminders + general.bundesland (fail-closed Default für die Fristen-Berechnung). WS-4: + cron_enable der Vorsorge-Hinweise (review_register) + advisor.estate_review_days (Staleness-Schwelle des Reviews).",
+    "_comment": "Per-Paket-Config (docs/package-contract.md §3.6): geseedet paket-skopiert (package='estate') via _seed_package_config; der Dienst kern liest alles zur Laufzeit, auch den Zeitplan (schedule.remind_case_tasks). WS-3: + schedule/cron_enable des Ereignisfall-Reminders + general.bundesland (fail-closed Default für die Fristen-Berechnung). WS-4: + cron_enable der Vorsorge-Hinweise (review_register) + advisor.estate_review_days (Staleness-Schwelle des Reviews).",
     "model": {
-      "estate_advisor": { "value": "claude-opus-latest", "description": "LLM for the Estate-Advisor agent (Nachlass & Vorsorge: register coaching + grief-aware event support). Opus by owner decision (parity finance_advisor/career_advisor: only the advisor agents use Opus; low request volume, quality over cost - the event mode carries the highest human stakes in the system; a higher tier than the Haiku router). Swap = change value to any model_key in agent.ai_models; a NEW model first needs a row in packages/core/seed/ai_models.json + selector regeneration (build script). Runtime-switchable: lifeagents config set model estate_advisor <key> (no rebuild).", "summary": "KI-Modell für den Nachlass- und Vorsorge-Berater." }
+      "estate_advisor": { "value": "claude-opus-latest", "description": "LLM for the Estate-Advisor agent (Nachlass & Vorsorge: register coaching + grief-aware event support). Opus by owner decision (parity finance_advisor/career_advisor: only the advisor agents use Opus; low request volume, quality over cost - the event mode carries the highest human stakes in the system; a higher tier than the Haiku router). Swap = change value to any model_key in agent.ai_models; a NEW model first needs a row in packages/core/seed/ai_models.json. Runtime-switchable: lifeagents config set model estate_advisor <key> (no rebuild).", "summary": "KI-Modell für den Nachlass- und Vorsorge-Berater." }
     },
     "schedule": {
-      "remind_case_tasks": { "value": "0 10 * * *", "type": "cron", "description": "Daily 10:00 - the event-case deadline reminder (agent.estate.cron_remind_case_tasks). No-op without an open case; sends one aggregated card of due/overdue open tasks to exactly one adult per case (estate.fn_case_recipient); a sent task comes again on the third day, an unsent one on the next run. Filled into the scheduleTrigger at deploy time (placeholder __CFG_SCHEDULE_<KEY>__, deploy_workflows.sh); change at runtime: lifeagents config set schedule <key> '<cron>' (redeploys the package workflows, effective immediately).", "summary": "Zeitplan der Fristen-Erinnerung im Ernstfall (Cron; „0 10 * * *“ = täglich 10:00 Uhr)" }
+      "remind_case_tasks": { "value": "0 10 * * *", "type": "cron", "description": "Daily 10:00 - the event-case deadline reminder (cron.remind_case_tasks). No-op without an open case; sends one aggregated card of due/overdue open tasks to exactly one adult per case (estate.fn_case_recipient); a sent task comes again on the third day, an unsent one on the next run. Read at RUNTIME by the scheduler of the service kern; change: lifeagents config set schedule <key> '<cron>' (effective immediately).", "summary": "Zeitplan der Fristen-Erinnerung im Ernstfall (Cron; „0 10 * * *“ = täglich 10:00 Uhr)" }
     },
     "cron_enable": {
       "remind_case_tasks": { "value": "true", "type": "boolean", "description": "Master switch for the event-case deadline reminder. Default true (always-on: an event checklist without reminders would silently miss deadlines). Listed as MANDATORY reminder (cron_labels.mandatory): /reminders shows it as info only, never a chat switch (Roter Faden Paket B) - toggle via console only: lifeagents config set cron_enable remind_case_tasks false.", "summary": "Schaltet die Fristen-Erinnerung im Todes- oder Vorsorgefall ein oder aus (true/false)." },
@@ -92,7 +93,35 @@
   "retired_workflows": {
     "_comment": "Früher ausgelieferte, aus dem Baum entfernte Workflows (docs/package-contract.md §2); deploy_workflows.sh löscht sie auf Bestands-Instanzen.",
     "list": [
-      { "id": "KWHcBHjHwr90hxtb", "name": "agent.estate.cron_review_register", "since": "2026-12-28" }
+      { "id": "KWHcBHjHwr90hxtb", "name": "agent.estate.cron_review_register", "since": "2026-12-28" },
+      { "id": "1w8QBobuoKG5FxuF", "name": "agent.estate.tool_set_system_profile", "since": "2026-12-29" },
+      { "id": "BYCvjcwCLu7HEwUf", "name": "agent.estate.tool_set_case_task", "since": "2026-12-29" },
+      { "id": "M33X2T4hAtlVSB9Q", "name": "agent.estate.tool_export_emergency_binder", "since": "2026-12-29" },
+      { "id": "RSmaDzykyn4i0xyU", "name": "agent.estate.tool_set_case", "since": "2026-12-29" },
+      { "id": "RUDzUdFgGcwrx08r", "name": "agent.estate.tool_set_storage_place", "since": "2026-12-29" },
+      { "id": "RXZxPhy3REiEMZyq", "name": "agent.estate.tool_cancel_case", "since": "2026-12-29" },
+      { "id": "TgeDJsFxMvotKCrr", "name": "agent.estate_advisor", "since": "2026-12-29" },
+      { "id": "UKFpdCjOZwfTJL6x", "name": "agent.estate.tool_create_case", "since": "2026-12-29" },
+      { "id": "V7fRct7fO27ctJBs", "name": "agent.estate.tool_record_directive", "since": "2026-12-29" },
+      { "id": "XXOuHlRuTIjd5i29", "name": "agent.estate.tool_confirm_review", "since": "2026-12-29" },
+      { "id": "YPlQ5QKka19P0vz2", "name": "agent.estate.tool_set_funeral_preferences", "since": "2026-12-29" },
+      { "id": "YiUoIZDeuhf81UWa", "name": "agent.estate.tool_set_contact", "since": "2026-12-29" },
+      { "id": "biYqEdLEi7MFuTId", "name": "agent.estate.tool_set_person_record", "since": "2026-12-29" },
+      { "id": "bszBGZdWRj5wQqLn", "name": "agent.estate.tool_create_provider_contract", "since": "2026-12-29" },
+      { "id": "cYgM4THcXthooJcP", "name": "agent.estate.tool_set_provider_contract", "since": "2026-12-29" },
+      { "id": "fa4wE2Ao7INc2IOM", "name": "agent.estate.tool_delete_digital_account", "since": "2026-12-29" },
+      { "id": "hLRDvySCAk6IvfRp", "name": "agent.estate.tool_delete_provider_contract", "since": "2026-12-29" },
+      { "id": "iJT9B7zgcD3IxHNc", "name": "agent.estate.tool_set_digital_account", "since": "2026-12-29" },
+      { "id": "jpaHogv82HwpdsmO", "name": "agent.estate.tool_set_onboarding_section", "since": "2026-12-29" },
+      { "id": "lUvP3cFdaR28K2Gv", "name": "agent.estate_advisor.test_harness", "since": "2026-12-29" },
+      { "id": "sXtNSBHm41c25xbR", "name": "agent.estate.tool_create_storage_place", "since": "2026-12-29" },
+      { "id": "sez6jdGxw5P5zIjQ", "name": "agent.estate.tool_delete_contact", "since": "2026-12-29" },
+      { "id": "siLxCsEhDjoMakdD", "name": "agent.estate.tool_delete_special_asset", "since": "2026-12-29" },
+      { "id": "vKZERh1X2eL71YfJ", "name": "agent.estate.tool_create_case_task", "since": "2026-12-29" },
+      { "id": "vY8jQdpBbqj6ljv0", "name": "agent.estate.tool_create_digital_account", "since": "2026-12-29" },
+      { "id": "x0llftn4YZuTbsmf", "name": "agent.estate.cron_remind_case_tasks", "since": "2026-12-29", "kern_cron": "estate.remind_case_tasks" },
+      { "id": "xAu6lURYEnKIDYTS", "name": "agent.estate.tool_create_contact", "since": "2026-12-29" },
+      { "id": "xzGOOsWTe8Xooh4e", "name": "agent.estate.tool_create_special_asset", "since": "2026-12-29" }
     ]
   },
   "context_renderers": {
@@ -142,7 +171,7 @@
   },
   "migrations": "db",
   "approval_matrix": {
-    "_comment": "Maker-Checker-Stufe je Gate-Aufrufer dieses Pakets (WS-5b): Workflow-Name -> {tier, reason}. build.ps1 injiziert den tier in jeden Gate-Call-Node (fail-closed: Gate-Aufrufer ohne Eintrag = Build-Fehler), approval_lint prüft die gebauten JSONs. Stufen, Verb-Präfix-Strenge + Besitz-Regel -> docs/package-contract.md §3.10.",
+    "_comment": "Maker-Checker-Stufe je Gate-Aufrufer dieses Pakets (WS-5b): Workflow-Name -> {tier, reason}. Der Dienst kern liest die Stufe beim Start von hier (provisioning/kern/src/loader.ts, fail-closed: Ein Schreib-Werkzeug ohne Eintrag lädt nicht). Stufen, Verb-Präfix-Strenge + Besitz-Regel -> docs/package-contract.md §3.10.",
     "agent.estate.tool_record_directive": { "tier": "owner_info", "reason": "record_: Vorsorge-Dokument ins Register (UPSERT auf owner_person_id+doc_type). Additiver Register-Eintrag, member-tauglich. adults_only-DB-Backstop in der fn (estate WS-2, erste Live-Nutzung)." },
     "agent.estate.tool_create_provider_contract": { "tier": "owner_info", "reason": "create_: Nicht-finance-Vertrag ins Register (additiv). adults_only-DB-Backstop in der fn." },
     "agent.estate.tool_create_digital_account": { "tier": "owner_info", "reason": "create_: digitales Konto ins Register OHNE Passwörter (additiv). adults_only-DB-Backstop in der fn." },
@@ -164,6 +193,6 @@
     "agent.estate.tool_set_case_task": { "tier": "owner_info", "break_glass": true, "reason": "set_: Status einer Checklisten-Task (erledigt/nicht zutreffend/offen) — Owner-Entscheid 2026-10-24 'Karte nur bei Abhaken' (Security-Audit: eine Pflichtfrist darf nie still per Modell abgehakt werden). BREAK-GLASS-Ausnahme vom set-Floor (break_glass, docs/package-contract.md §3.10): owner_approval deadlockte, wenn der Owner der Betroffene ist; der überlebende Partner muss allein abhaken können. adults_only-DB-Backstop + Offener-Fall-Guard in der fn." },
     "agent.estate.tool_cancel_case": { "tier": "owner_info", "reason": "cancel_: einen offenen Fall abbrechen — NEUES Verb cancel Floor 0 (owner_info-fähig, Break-Glass wie create_case; ein erwachsenes Mitglied kann einen Fall allein abbrechen, Owner-Info = Audit). adults_only-DB-Backstop in der fn (estate WS-3)." },
     "agent.estate.tool_set_system_profile": { "tier": "owner_approval", "reason": "set_: System-Steckbrief + backup_key-Offline-Fundort (Haushalts-Singleton). Floor owner_approval (gegatetes Mitglied -> Owner-Vier-Augen). adults_only-DB-Backstop in der fn (estate WS-5)." },
-    "agent.estate.tool_export_emergency_binder": { "tier": "owner_info", "reason": "export_: das GANZE Nachlass-Register als weiterleitbares Dokument — ERSTER gegateter READ-Egress (größter PII-Egress). BREAK-GLASS owner_info (Floor 0): owner_approval deadlockte bei totem/abwesendem Owner (Owner-Entscheid 8, überlebender Partner MUSS exportieren können); kompensierende Kontrolle ist das Audit (HITL-Tap + Chat-History). adults_only DOPPELT (n8n-IF + fn-RAISE-Backstop). NIST/HIPAA Break-the-Glass (estate WS-5)." }
+    "agent.estate.tool_export_emergency_binder": { "tier": "owner_info", "reason": "export_: das GANZE Nachlass-Register als weiterleitbares Dokument — ERSTER gegateter READ-Egress (größter PII-Egress). BREAK-GLASS owner_info (Floor 0): owner_approval deadlockte bei totem/abwesendem Owner (Owner-Entscheid 8, überlebender Partner MUSS exportieren können); kompensierende Kontrolle ist das Audit (HITL-Tap + Chat-History). adults_only DOPPELT (Werkzeug + fn-RAISE-Backstop). NIST/HIPAA Break-the-Glass (estate WS-5)." }
   }
 }

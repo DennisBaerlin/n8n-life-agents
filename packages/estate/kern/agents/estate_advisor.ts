@@ -1,5 +1,4 @@
 // Nachlass- und Vorsorge-Berater: Notfall-Register pflegen und im Ereignisfall begleiten.
-// Zwilling von packages/estate/build/workflows/agent.estate_advisor.ps1.
 import { defineAgent, KernError } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineAgent({

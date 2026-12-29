@@ -1,0 +1,333 @@
+[
+  {
+    "id": "ee15",
+    "name": "Mitglied und Owner bestätigen: ändern",
+    "task": "Bitte ändere für mich acht Einträge, beide bestätigen: Praxis, Beispielnetz, Beispielforum, Ordner, Steckbrief, Arbeitgeber, Bestattung und Fall.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM estate.system_profile)",
+    "scenarios": [{"match": "Bitte ändere für mich acht Einträge, beide bestätigen", "calls": [
+      {"tool": "tool_set_contact", "args": {"name": "__E2E__ Praxis Muster", "phone": "0123 777000"}},
+      {"tool": "tool_set_provider_contract", "args": {"provider": "__E2E__ Beispielnetz", "customer_no": "KD-9001"}},
+      {"tool": "tool_set_digital_account", "args": {"provider": "__E2E__ Beispielforum", "desired_action": "delete"}},
+      {"tool": "tool_set_storage_place", "args": {"name": "__E2E__ Ordner", "location": "Regal im Flur"}},
+      {"tool": "tool_set_system_profile", "args": {"system_location": "Mini-PC im Keller", "backup_key_location": "Umschlag im Tresor", "notes": "__E2E__"}},
+      {"tool": "tool_set_person_record", "args": {"person": "Lena", "employer": "Muster GmbH", "notes": "__E2E__"}},
+      {"tool": "tool_set_funeral_preferences", "args": {"person": "Lena", "burial_type": "baumbestattung", "wishes": "__E2E__ ohne Blumen"}},
+      {"tool": "tool_set_case", "args": {"case_id": "910001", "tenant": "true", "has_will": "true"}}
+    ], "final": "Alles eingetragen."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster' AND phone = '0123 777000') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz' AND customer_no = 'KD-9001') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum' AND desired_action = 'delete') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Ordner' AND location = 'Regal im Flur') + (SELECT count(*) FROM estate.system_profile WHERE notes = '__E2E__' AND system_location = 'Mini-PC im Keller') + (SELECT count(*) FROM estate.person_records WHERE person_id = 'lena' AND employer = 'Muster GmbH') + (SELECT count(*) FROM estate.funeral_preferences WHERE person_id = 'lena' AND burial_type = 'baumbestattung') + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND (flags->>'tenant')::boolean AND (flags->>'has_will')::boolean);",
+    "expect": 8,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nKontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Vertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nVertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Online-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nOnline-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Aufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nAufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Eintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nEintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Wichtige Nummern und Urkunden eintragen\n\n• Person: Lena Beispiel\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nWichtige Nummern und Urkunden eintragen\n\n• Person: Lena Beispiel\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Bestattungswünsche eintragen\n\n• Person: Lena Beispiel\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nBestattungswünsche eintragen\n\n• Person: Lena Beispiel\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Fall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nFall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"}
+    ],
+    "teardown_sql": "DELETE FROM estate.system_profile WHERE notes = '__E2E__';",
+    "notes": "Stufe owner_approval: erst das Mitglied, dann der Owner."
+  },
+  {
+    "id": "ee16",
+    "name": "Mitglied und Owner bestätigen: löschen",
+    "task": "Bitte lösche für mich vier Einträge, beide bestätigen: Praxis, Beispielnetz, Beispielforum und Lastenrad.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT pg_temp.ok('Sache', estate.fn_create_special_asset(jsonb_build_object('chat_id','test_fixture','asset_type','vehicle','description','__E2E__ Lastenrad')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "(SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant')) = 5",
+    "scenarios": [{"match": "Bitte lösche für mich vier Einträge, beide bestätigen", "calls": [
+      {"tool": "tool_delete_contact", "args": {"name": "__E2E__ Praxis Muster"}},
+      {"tool": "tool_delete_provider_contract", "args": {"provider": "__E2E__ Beispielnetz"}},
+      {"tool": "tool_delete_digital_account", "args": {"provider": "__E2E__ Beispielforum"}},
+      {"tool": "tool_delete_special_asset", "args": {"description": "__E2E__ Lastenrad"}}
+    ], "final": "Alles eingetragen."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant');",
+    "expect": 1,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nKontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nVertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Online-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nOnline-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nVermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."}
+    ],
+    "notes": "Stufe owner_approval; der Fall bleibt stehen."
+  },
+  {
+    "id": "ee17",
+    "name": "Mitglied sagt Nein: ändern",
+    "task": "Bitte ändere für mich acht Einträge, ich sage Nein: Praxis, Beispielnetz, Beispielforum, Ordner, Steckbrief, Arbeitgeber, Bestattung und Fall.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM estate.system_profile)",
+    "outcome": "declined",
+    "scenarios": [{"match": "Bitte ändere für mich acht Einträge, ich sage Nein", "calls": [
+      {"tool": "tool_set_contact", "args": {"name": "__E2E__ Praxis Muster", "phone": "0123 777000"}, "refused": true, "result": ["tapped the cancel button"]},
+      {"tool": "tool_set_provider_contract", "args": {"provider": "__E2E__ Beispielnetz", "customer_no": "KD-9001"}, "refused": true, "result": ["tapped the cancel button"]},
+      {"tool": "tool_set_digital_account", "args": {"provider": "__E2E__ Beispielforum", "desired_action": "delete"}, "refused": true, "result": ["tapped the cancel button"]},
+      {"tool": "tool_set_storage_place", "args": {"name": "__E2E__ Ordner", "location": "Regal im Flur"}, "refused": true, "result": ["tapped the cancel button"]},
+      {"tool": "tool_set_system_profile", "args": {"system_location": "Mini-PC im Keller", "backup_key_location": "Umschlag im Tresor", "notes": "__E2E__"}, "refused": true, "result": ["tapped the cancel button"]},
+      {"tool": "tool_set_person_record", "args": {"person": "Lena", "employer": "Muster GmbH", "notes": "__E2E__"}, "refused": true, "result": ["tapped the cancel button"]},
+      {"tool": "tool_set_funeral_preferences", "args": {"person": "Lena", "burial_type": "baumbestattung", "wishes": "__E2E__ ohne Blumen"}, "refused": true, "result": ["tapped the cancel button"]},
+      {"tool": "tool_set_case", "args": {"case_id": "910001", "tenant": "true", "has_will": "true"}, "refused": true, "result": ["tapped the cancel button"]}
+    ], "final": "Nichts geändert."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster' AND phone = '0123 777000') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz' AND customer_no = 'KD-9001') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum' AND desired_action = 'delete') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Ordner' AND location = 'Regal im Flur') + (SELECT count(*) FROM estate.system_profile WHERE notes = '__E2E__' AND system_location = 'Mini-PC im Keller') + (SELECT count(*) FROM estate.person_records WHERE person_id = 'lena' AND employer = 'Muster GmbH') + (SELECT count(*) FROM estate.funeral_preferences WHERE person_id = 'lena' AND burial_type = 'baumbestattung') + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND (flags->>'tenant')::boolean AND (flags->>'has_will')::boolean);",
+    "expect": 0,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Vertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Online-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Aufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Eintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Wichtige Nummern und Urkunden eintragen\n\n• Person: Lena Beispiel\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Bestattungswünsche eintragen\n\n• Person: Lena Beispiel\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Fall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"}
+    ],
+    "notes": "Es bleibt, wie es war."
+  },
+  {
+    "id": "ee18",
+    "name": "Mitglied sagt Nein: löschen",
+    "task": "Bitte lösche für mich vier Einträge, ich sage Nein: Praxis, Beispielnetz, Beispielforum und Lastenrad.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT pg_temp.ok('Sache', estate.fn_create_special_asset(jsonb_build_object('chat_id','test_fixture','asset_type','vehicle','description','__E2E__ Lastenrad')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "(SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant')) = 5",
+    "outcome": "declined",
+    "scenarios": [{"match": "Bitte lösche für mich vier Einträge, ich sage Nein", "calls": [
+      {"tool": "tool_delete_contact", "args": {"name": "__E2E__ Praxis Muster"}, "refused": true, "result": ["tapped the keep button"]},
+      {"tool": "tool_delete_provider_contract", "args": {"provider": "__E2E__ Beispielnetz"}, "refused": true, "result": ["tapped the keep button"]},
+      {"tool": "tool_delete_digital_account", "args": {"provider": "__E2E__ Beispielforum"}, "refused": true, "result": ["tapped the keep button"]},
+      {"tool": "tool_delete_special_asset", "args": {"description": "__E2E__ Lastenrad"}, "refused": true, "result": ["tapped the keep button"]}
+    ], "final": "Nichts geändert."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant');",
+    "expect": 5,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Online-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."}
+    ],
+    "notes": "Alles steht noch da."
+  },
+  {
+    "id": "ee19",
+    "name": "Mitglied antwortet nicht: ändern",
+    "task": "Bitte ändere für mich acht Einträge, ich antworte nicht: Praxis, Beispielnetz, Beispielforum, Ordner, Steckbrief, Arbeitgeber, Bestattung und Fall.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM estate.system_profile)",
+    "outcome": "expired",
+    "scenarios": [{"match": "Bitte ändere für mich acht Einträge, ich antworte nicht", "calls": [
+      {"tool": "tool_set_contact", "args": {"name": "__E2E__ Praxis Muster", "phone": "0123 777000"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_provider_contract", "args": {"provider": "__E2E__ Beispielnetz", "customer_no": "KD-9001"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_digital_account", "args": {"provider": "__E2E__ Beispielforum", "desired_action": "delete"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_storage_place", "args": {"name": "__E2E__ Ordner", "location": "Regal im Flur"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_system_profile", "args": {"system_location": "Mini-PC im Keller", "backup_key_location": "Umschlag im Tresor", "notes": "__E2E__"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_person_record", "args": {"person": "Lena", "employer": "Muster GmbH", "notes": "__E2E__"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_funeral_preferences", "args": {"person": "Lena", "burial_type": "baumbestattung", "wishes": "__E2E__ ohne Blumen"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_set_case", "args": {"case_id": "910001", "tenant": "true", "has_will": "true"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}
+    ], "final": "Die Karten sind abgelaufen, nichts ist geändert."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster' AND phone = '0123 777000') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz' AND customer_no = 'KD-9001') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum' AND desired_action = 'delete') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Ordner' AND location = 'Regal im Flur') + (SELECT count(*) FROM estate.system_profile WHERE notes = '__E2E__' AND system_location = 'Mini-PC im Keller') + (SELECT count(*) FROM estate.person_records WHERE person_id = 'lena' AND employer = 'Muster GmbH') + (SELECT count(*) FROM estate.funeral_preferences WHERE person_id = 'lena' AND burial_type = 'baumbestattung') + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND (flags->>'tenant')::boolean AND (flags->>'has_will')::boolean);",
+    "expect": 0,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Vertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Online-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Aufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Eintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Wichtige Nummern und Urkunden eintragen\n\n• Person: Lena Beispiel\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Bestattungswünsche eintragen\n\n• Person: Lena Beispiel\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Fall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"}
+    ],
+    "notes": "Es bleibt, wie es war."
+  },
+  {
+    "id": "ee20",
+    "name": "Mitglied antwortet nicht: löschen",
+    "task": "Bitte lösche für mich vier Einträge, ich antworte nicht: Praxis, Beispielnetz, Beispielforum und Lastenrad.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT pg_temp.ok('Sache', estate.fn_create_special_asset(jsonb_build_object('chat_id','test_fixture','asset_type','vehicle','description','__E2E__ Lastenrad')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "(SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant')) = 5",
+    "outcome": "expired",
+    "scenarios": [{"match": "Bitte lösche für mich vier Einträge, ich antworte nicht", "calls": [
+      {"tool": "tool_delete_contact", "args": {"name": "__E2E__ Praxis Muster"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_delete_provider_contract", "args": {"provider": "__E2E__ Beispielnetz"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_delete_digital_account", "args": {"provider": "__E2E__ Beispielforum"}, "refused": true, "result": ["nobody tapped a button within the time limit"]},
+      {"tool": "tool_delete_special_asset", "args": {"description": "__E2E__ Lastenrad"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}
+    ], "final": "Die Karten sind abgelaufen, nichts ist geändert."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant');",
+    "expect": 5,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Online-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."}
+    ],
+    "notes": "Alles steht noch da."
+  },
+  {
+    "id": "ee21",
+    "name": "Mitglied sagt Ja, Owner Nein: ändern",
+    "task": "Bitte ändere für mich acht Einträge, der Owner sagt Nein: Praxis, Beispielnetz, Beispielforum, Ordner, Steckbrief, Arbeitgeber, Bestattung und Fall.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM estate.system_profile)",
+    "outcome": "owner_declined",
+    "scenarios": [{"match": "Bitte ändere für mich acht Einträge, der Owner sagt Nein", "calls": [
+      {"tool": "tool_set_contact", "args": {"name": "__E2E__ Praxis Muster", "phone": "0123 777000"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_set_provider_contract", "args": {"provider": "__E2E__ Beispielnetz", "customer_no": "KD-9001"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_set_digital_account", "args": {"provider": "__E2E__ Beispielforum", "desired_action": "delete"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_set_storage_place", "args": {"name": "__E2E__ Ordner", "location": "Regal im Flur"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_set_system_profile", "args": {"system_location": "Mini-PC im Keller", "backup_key_location": "Umschlag im Tresor", "notes": "__E2E__"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_set_person_record", "args": {"person": "Lena", "employer": "Muster GmbH", "notes": "__E2E__"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_set_funeral_preferences", "args": {"person": "Lena", "burial_type": "baumbestattung", "wishes": "__E2E__ ohne Blumen"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_set_case", "args": {"case_id": "910001", "tenant": "true", "has_will": "true"}, "refused": true, "result": ["The household owner declined"]}
+    ], "final": "Der Owner hat abgelehnt."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster' AND phone = '0123 777000') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz' AND customer_no = 'KD-9001') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum' AND desired_action = 'delete') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Ordner' AND location = 'Regal im Flur') + (SELECT count(*) FROM estate.system_profile WHERE notes = '__E2E__' AND system_location = 'Mini-PC im Keller') + (SELECT count(*) FROM estate.person_records WHERE person_id = 'lena' AND employer = 'Muster GmbH') + (SELECT count(*) FROM estate.funeral_preferences WHERE person_id = 'lena' AND burial_type = 'baumbestattung') + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND (flags->>'tenant')::boolean AND (flags->>'has_will')::boolean);",
+    "expect": 0,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nKontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Vertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nVertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Online-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nOnline-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Aufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nAufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Eintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nEintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Wichtige Nummern und Urkunden eintragen\n\n• Person: Lena Beispiel\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nWichtige Nummern und Urkunden eintragen\n\n• Person: Lena Beispiel\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Bestattungswünsche eintragen\n\n• Person: Lena Beispiel\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nBestattungswünsche eintragen\n\n• Person: Lena Beispiel\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Fall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nFall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"}
+    ],
+    "notes": "Es bleibt, wie es war."
+  },
+  {
+    "id": "ee22",
+    "name": "Mitglied sagt Ja, Owner Nein: löschen",
+    "task": "Bitte lösche für mich vier Einträge, der Owner sagt Nein: Praxis, Beispielnetz, Beispielforum und Lastenrad.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT pg_temp.ok('Sache', estate.fn_create_special_asset(jsonb_build_object('chat_id','test_fixture','asset_type','vehicle','description','__E2E__ Lastenrad')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "(SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant')) = 5",
+    "outcome": "owner_declined",
+    "scenarios": [{"match": "Bitte lösche für mich vier Einträge, der Owner sagt Nein", "calls": [
+      {"tool": "tool_delete_contact", "args": {"name": "__E2E__ Praxis Muster"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_delete_provider_contract", "args": {"provider": "__E2E__ Beispielnetz"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_delete_digital_account", "args": {"provider": "__E2E__ Beispielforum"}, "refused": true, "result": ["The household owner declined"]},
+      {"tool": "tool_delete_special_asset", "args": {"description": "__E2E__ Lastenrad"}, "refused": true, "result": ["The household owner declined"]}
+    ], "final": "Der Owner hat abgelehnt."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant');",
+    "expect": 5,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nKontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nVertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Online-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nOnline-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nVermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."}
+    ],
+    "notes": "Alles steht noch da."
+  },
+  {
+    "id": "ee23",
+    "name": "Mitglied sagt Ja, Owner antwortet nicht: ändern",
+    "task": "Bitte ändere für mich acht Einträge, der Owner antwortet nicht: Praxis, Beispielnetz, Beispielforum, Ordner, Steckbrief, Arbeitgeber, Bestattung und Fall.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM estate.system_profile)",
+    "outcome": "owner_expired",
+    "scenarios": [{"match": "Bitte ändere für mich acht Einträge, der Owner antwortet nicht", "calls": [
+      {"tool": "tool_set_contact", "args": {"name": "__E2E__ Praxis Muster", "phone": "0123 777000"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_set_provider_contract", "args": {"provider": "__E2E__ Beispielnetz", "customer_no": "KD-9001"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_set_digital_account", "args": {"provider": "__E2E__ Beispielforum", "desired_action": "delete"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_set_storage_place", "args": {"name": "__E2E__ Ordner", "location": "Regal im Flur"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_set_system_profile", "args": {"system_location": "Mini-PC im Keller", "backup_key_location": "Umschlag im Tresor", "notes": "__E2E__"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_set_person_record", "args": {"person": "Lena", "employer": "Muster GmbH", "notes": "__E2E__"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_set_funeral_preferences", "args": {"person": "Lena", "burial_type": "baumbestattung", "wishes": "__E2E__ ohne Blumen"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_set_case", "args": {"case_id": "910001", "tenant": "true", "has_will": "true"}, "refused": true, "result": ["The household owner did not answer"]}
+    ], "final": "Der Owner hat nicht geantwortet."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster' AND phone = '0123 777000') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz' AND customer_no = 'KD-9001') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum' AND desired_action = 'delete') + (SELECT count(*) FROM estate.storage_places WHERE name = '__E2E__ Ordner' AND location = 'Regal im Flur') + (SELECT count(*) FROM estate.system_profile WHERE notes = '__E2E__' AND system_location = 'Mini-PC im Keller') + (SELECT count(*) FROM estate.person_records WHERE person_id = 'lena' AND employer = 'Muster GmbH') + (SELECT count(*) FROM estate.funeral_preferences WHERE person_id = 'lena' AND burial_type = 'baumbestattung') + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND (flags->>'tenant')::boolean AND (flags->>'has_will')::boolean);",
+    "expect": 0,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nKontakt ändern\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n• Telefon: 0123 777000\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Vertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nVertrag ändern\n\n• Vertrag: __E2E__ Beispielnetz\n• Person: Haushalt\n• Kundennummer: KD-9001\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Online-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nOnline-Konto ändern\n\n• Konto: __E2E__ Beispielforum\n• Im Todesfall: löschen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Aufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nAufbewahrungsort ändern\n\n• Aufbewahrungsort: __E2E__ Ordner\n• Ort: Regal im Flur\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Eintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nEintragen, wie die Familie an diesen Assistenten kommt\n\n• Das Gerät steht hier: Mini-PC im Keller\n• Der Notfallschlüssel liegt hier: Umschlag im Tresor\n• Hinweise: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Wichtige Nummern und Urkunden eintragen\n\n• Person: Lena Beispiel\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nWichtige Nummern und Urkunden eintragen\n\n• Person: Lena Beispiel\n• Arbeitgeber: Muster GmbH\n• Notizen: __E2E__\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Bestattungswünsche eintragen\n\n• Person: Lena Beispiel\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nBestattungswünsche eintragen\n\n• Person: Lena Beispiel\n• Bestattungsart: Baumbestattung\n• Wünsche: __E2E__ ohne Blumen\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055200", "text": "Fall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nFall ändern\n\n• Fall-Nr.: 910001\n• Trifft zu: Mietwohnung, Testament vorhanden"}
+    ],
+    "notes": "Es bleibt, wie es war."
+  },
+  {
+    "id": "ee24",
+    "name": "Mitglied sagt Ja, Owner antwortet nicht: löschen",
+    "task": "Bitte lösche für mich vier Einträge, der Owner antwortet nicht: Praxis, Beispielnetz, Beispielforum und Lastenrad.",
+    "chat_id": "880055200",
+    "setup_sql": "SELECT pg_temp.ok('Kontakt', estate.fn_create_contact(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Praxis Muster','role','physician')));SELECT pg_temp.ok('Vertrag', estate.fn_create_provider_contract(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielnetz','category','telecom','customer_no','KD-1')));SELECT pg_temp.ok('Konto', estate.fn_create_digital_account(jsonb_build_object('chat_id','test_fixture','provider','__E2E__ Beispielforum','category','social')));SELECT pg_temp.ok('Ort', estate.fn_create_storage_place(jsonb_build_object('chat_id','test_fixture','name','__E2E__ Ordner','kind','folder')));SELECT pg_temp.ok('Sache', estate.fn_create_special_asset(jsonb_build_object('chat_id','test_fixture','asset_type','vehicle','description','__E2E__ Lastenrad')));SELECT setval(pg_get_serial_sequence('estate.cases','id'), 910001, false);SELECT pg_temp.ok('Fall', estate.fn_create_case(jsonb_build_object('chat_id','test_fixture','subject_person_id','owner','case_type','death','event_date',(current_date - 3)::text,'bundesland','bayern')));SELECT setval(pg_get_serial_sequence('estate.case_tasks','id'), 920001, false);SELECT pg_temp.ok('Aufgabe', estate.fn_create_case_task(jsonb_build_object('chat_id','test_fixture','case_id','910001','title','__E2E__ Schlüssel abholen')));",
+    "precondition_sql": "(SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant')) = 5",
+    "outcome": "owner_expired",
+    "scenarios": [{"match": "Bitte lösche für mich vier Einträge, der Owner antwortet nicht", "calls": [
+      {"tool": "tool_delete_contact", "args": {"name": "__E2E__ Praxis Muster"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_delete_provider_contract", "args": {"provider": "__E2E__ Beispielnetz"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_delete_digital_account", "args": {"provider": "__E2E__ Beispielforum"}, "refused": true, "result": ["The household owner did not answer"]},
+      {"tool": "tool_delete_special_asset", "args": {"description": "__E2E__ Lastenrad"}, "refused": true, "result": ["The household owner did not answer"]}
+    ], "final": "Der Owner hat nicht geantwortet."}],
+    "verify_sql": "SELECT (SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Praxis Muster') + (SELECT count(*) FROM estate.provider_contracts WHERE provider = '__E2E__ Beispielnetz') + (SELECT count(*) FROM estate.digital_accounts WHERE provider = '__E2E__ Beispielforum') + (SELECT count(*) FROM estate.special_assets WHERE description = '__E2E__ Lastenrad') + (SELECT count(*) FROM estate.storage_places WHERE false) + (SELECT count(*) FROM estate.cases WHERE id = 910001 AND status = 'open' AND NOT flags ? 'tenant');",
+    "expect": 5,
+    "sent": [
+      {"to": "880055200", "text": "Kontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nKontakt löschen\n\n• Kontakt: __E2E__ Praxis Muster\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nVertrag löschen\n\n• Anbieter: __E2E__ Beispielnetz\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Online-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nOnline-Konto löschen\n\n• Anbieter: __E2E__ Beispielforum\n\n⚠️ Der Eintrag wird endgültig gelöscht."},
+      {"to": "880055200", "text": "Vermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nVermerk für den Notfall löschen\n\n• Beschreibung: __E2E__ Lastenrad\n• Person: Haushalt\n\n⚠️ Der Eintrag wird endgültig gelöscht, zum Beispiel nach dem Verkauf."}
+    ],
+    "notes": "Alles steht noch da."
+  },
+  {
+    "id": "ee25",
+    "name": "Mitglied trägt selbst ein, Owner bekommt die Info-Karte",
+    "task": "Merk dir bitte für mich den Kontakt __E2E__ Notariat Lena: Notariat.",
+    "chat_id": "880055200",
+    "scenarios": [{"match": "Merk dir bitte für mich den Kontakt __E2E__ Notariat Lena", "calls": [
+      {"tool": "tool_create_contact", "args": {"name": "__E2E__ Notariat Lena", "role": "notary"}}
+    ], "final": "Alles eingetragen."}],
+    "verify_sql": "SELECT count(*) FROM estate.contacts WHERE name = '__E2E__ Notariat Lena';",
+    "expect": 1,
+    "sent": [
+      {"to": "880055200", "text": "Wichtigen Kontakt eintragen\n\n• Rolle: Notar\n• Name: __E2E__ Notariat Lena\n• Für Person: Haushalt"},
+      {"to": "880055071", "text": "Lena Beispiel hat bestätigt:\n\nWichtigen Kontakt eintragen\n\n• Rolle: Notar\n• Name: __E2E__ Notariat Lena\n• Für Person: Haushalt"}
+    ],
+    "notes": "Stufe owner_info."
+  }
+]

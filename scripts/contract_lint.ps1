@@ -3017,7 +3017,7 @@ if ($saN.Count -ne 2 -or $saN[0].fn -ne 'foo' -or $saN[1].fn -ne 'baz') { $error
 #      Aggregation der aeussersten Abfrage, die immer eine Zeile liefert), braucht alwaysOutputData (New-RequiredRowGate setzt
 #      es). Ohne liefert n8n bei 0 Treffern kein Item, der Lauf endet still ("did not return a response") statt mit {ok:false}. Bestehende Knoten
 #      stehen in scripts/build/read_gate_allowlist.json (Ratchet: Liste schrumpft nur, ein Eintrag ohne Treffer ist ein
-#      Fehler). Selbst-Asserts, darunter der Rueckbau des echten cancel_case-Workflows.
+#      Fehler). Selbst-Asserts, darunter der Rueckbau des echten delete_loan-Workflows.
 # ---------------------------------------------------------------
 $rgAggRx = '(?i)\b(count|jsonb_agg|json_agg|bool_or|bool_and|array_agg|string_agg|sum|max|min)\s*'
 # Garantiert die aeusserste Abfrage eine Zeile? Unterabfragen zaehlen nicht (ihr Aggregat sagt nichts ueber die Zeilen
@@ -3059,10 +3059,10 @@ function Get-ReadGateIssues($Findings, $Allow) {
     return , $iss
 }
 $rgFindings = New-Object System.Collections.Generic.List[object]
-$rgCancel = $null
+$rgReal = $null
 foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json'))) {
     $wfObj = [System.IO.File]::ReadAllText($wfFile.FullName, $Utf8NoBom) | ConvertFrom-Json
-    if ($wfObj.name -eq 'agent.estate.tool_cancel_case') { $rgCancel = $wfObj }
+    if ($wfObj.name -eq 'agent.finance.tool_delete_loan') { $rgReal = $wfObj }
     $found = Get-ReadGateFindings $wfObj
     foreach ($h in $found) { $rgFindings.Add($h) }
 }
@@ -3090,12 +3090,12 @@ foreach ($sa in @(
     $got = (Get-ReadGateIssues (Get-ReadGateFindings $sa.w) $sa.a).Count
     if ($got -ne $sa.want) { $errors.Add("LESE-KNOTEN SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 40 ist defekt.") }
 }
-if ($null -eq $rgCancel) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': agent.estate.tool_cancel_case nicht gebaut gefunden -- Check 40 ist defekt.") }
+if ($null -eq $rgReal) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': agent.finance.tool_delete_loan nicht gebaut gefunden -- Check 40 ist defekt.") }
 else {
-    $rgBase = (Get-ReadGateFindings $rgCancel).Count
-    foreach ($rn in $rgCancel.nodes) { if ($rn.name -eq 'Read case') { $rn.alwaysOutputData = $false } }
-    $rgBack = (Get-ReadGateFindings $rgCancel).Count
-    if ($rgBase -ne 0 -or $rgBack -ne 1) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': cancel_case gebaut=$rgBase (erwartet 0), ohne alwaysOutputData=$rgBack (erwartet 1) -- Check 40 ist defekt.") }
+    $rgBase = (Get-ReadGateFindings $rgReal).Count
+    foreach ($rn in $rgReal.nodes) { if ($rn.name -eq 'Read Loan') { $rn.alwaysOutputData = $false } }
+    $rgBack = (Get-ReadGateFindings $rgReal).Count
+    if ($rgBase -ne 0 -or $rgBack -ne 1) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': delete_loan gebaut=$rgBase (erwartet 0), ohne alwaysOutputData=$rgBack (erwartet 1) -- Check 40 ist defekt.") }
 }
 
 # ---------------------------------------------------------------

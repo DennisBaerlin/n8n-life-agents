@@ -2,8 +2,8 @@
 -- estate.fn_case_task_title_parts(p_task_id) — Titel-Bausteine einer Fall-Aufgabe (READ-ONLY)
 --   Die eine Adresse dafuer, wie eine Aufgabe heisst: Vorlagen-Aufgabe -> Katalog-Key estate.task.<template_key>.title
 --   (+ Beschreibung der Sonderfall-Zeile als Zusatz); ohne Sonderfall-Zeile mehr bleibt der gespeicherte Schnappschuss.
---   Leser: der Cron agent.estate.cron_remind_case_tasks (loest den Key in seiner Text-Map auf) und
---   estate.fn_case_task_title (Ausgangs-Zeile des est:-Knopfs).
+--   Leser: der Zeitplan estate.remind_case_tasks (Dienst kern, loest den Key im Textkatalog auf) und
+--   estate.fn_case_task_title (Ausgangs-Zeile des est:-Knopfs, estate.fn_open_items).
 --   Rueckgabe: {title, title_key, title_suffix} | NULL (Aufgabe unbekannt).
 -- estate.fn_case_task_title(p_task_id, p_lang) — derselbe Titel als Text in p_lang (Key aufgeloest, sonst Schnappschuss;
 --   Zusatz mit ' — ' angehaengt). Rueckgabe: text | NULL (Aufgabe unbekannt).

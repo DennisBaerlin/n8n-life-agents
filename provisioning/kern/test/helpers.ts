@@ -404,6 +404,8 @@ export interface KernOptions { db: Db; packagesDir?: string; agents?: string[]; 
   // KERN_INGRESS=off, auch wenn Teile da sind.
   ingressOff?: true;
   googleApiKey?: string;
+  // Ohne Sende-Pausen: weder die Sekunde zwischen zwei Nachrichten an denselben Chat noch die vor einem neuen Versuch (telegram.test.ts).
+  unpaced?: true;
   // Zugangsdaten der Pakete (manifest.credentials.*.env); ohne Angabe ist keins eingerichtet.
   secrets?: Record<string, string> }
 
@@ -425,7 +427,7 @@ export async function stopKerns(): Promise<void> { for (const k of started) awai
 export async function kern(o: KernOptions): Promise<KernUnderTest> {
   // Erst hier geladen: Tests einzelner Module brauchen den Zusammenbau nicht.
   const { assemble } = await import('../src/main.ts');
-  const k = await assemble(kernConfig(o), { log: o.log ?? quiet, ...(o.http ? { http: o.http } : {}), ...(typeof o.ingress === 'object' ? { ingress: o.ingress } : {}), ...(wrapped.has(o.db) ? { db: o.db } : {}) });
+  const k = await assemble(kernConfig(o), { log: o.log ?? quiet, ...(o.http ? { http: o.http } : {}), ...(typeof o.ingress === 'object' ? { ingress: o.ingress } : {}), ...(wrapped.has(o.db) ? { db: o.db } : {}), ...(o.unpaced ? { tgWait: async () => {} } : {}) });
   started.add(k);
   return k;
 }

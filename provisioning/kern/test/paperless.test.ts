@@ -131,6 +131,8 @@ test('P3, P4, P9: Eingaben, Anfragen und Rückgabe', async () => {
     const { requests } = await same('search_documents', { query: ' Miete & Strom ', ...(limit === undefined ? {} : { limit }) });
     assert.deepEqual(['query', 'page_size'].map((k) => new URL(requests[0]!.url).searchParams.get(k)), ['Miete & Strom', String(size)]);
   }
+  // Was ein Dokument im Wortlaut liefert, bleibt aus dem Lauf-Protokoll.
+  assert.deepEqual(['search_documents', 'get_document', 'ask_documents'].map((name) => bench.tool(name).def.confidential), [undefined, true, true]);
   const { value, requests } = await same('get_document', { document_id: ' 12 ' });
   assert.deepEqual([value.correspondent, value.document_type, value.tags, value.truncated, value.note], ['Finanzamt Musterstadt', undefined, undefined, false, undefined], 'unsichtbarer Typ und unsichtbares Schlagwort fehlen');
   assert.deepEqual(requests.map((r) => r.url.slice(mock.url.length)), ['/api/documents/12/', '/api/correspondents/?id__in=4&page_size=100', '/api/document_types/?id__in=95&page_size=100', '/api/tags/?id__in=77&page_size=100']);

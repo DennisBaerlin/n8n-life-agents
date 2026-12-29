@@ -11,8 +11,10 @@ export interface RunLog { readonly runId: string; step(s: RunStep): Promise<numb
 // Was von einem Ergebnis im Schritt steht; confidential siehe ToolBase in types.ts.
 export function stepContent(r: Json, confidential: boolean | undefined): Json {
   if (!confidential) return r;
-  const { ok, code } = isPlainObject(r) ? r : {};
-  return { ok: ok !== false, ...(typeof code === 'string' && code ? { code } : {}) };
+  const { ok, code, error } = isPlainObject(r) ? r : {};
+  // Manche Werkzeuge nennen ihre feste Kennung error; ein Satz dort könnte Inhalt tragen.
+  const known = typeof code === 'string' && code ? code : typeof error === 'string' && /^[a-z_]+$/.test(error) ? error : null;
+  return { ok: ok !== false, ...(known ? { code: known } : {}) };
 }
 
 // Was agent.fn_run_saved meldet, als Satz an den Nutzer; bei none sagt der Aufrufer selbst etwas. Gleiche Zuordnung: agent.fn_run_answer.

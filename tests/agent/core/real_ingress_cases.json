@@ -385,13 +385,17 @@
   },
   {
     "id": "ri17",
-    "name": "/notfall-Command -> Command-Router-Dispatch-Arm -> agent.sub_dispatch_agent -> agent.estate_advisor -> export_emergency_binder -> HITL-Gate (decline)",
-    "kind": "hitl",
+    "name": "/notfall-Command -> Command-Router-Dispatch-Arm -> agent.sub_dispatch_agent mit dem Nachlass-Berater",
+    "kind": "node_ran",
+    "update": "message",
     "chat_id": 880055071,
     "from_uid": 880055071,
     "text": "/notfall",
-    "gate_decision": "decline",
-    "notes": "'/notfall' -> 'Command router' -> der build-time aus $CommandDispatchList generierte Arm 'Run command notfall' -> Core-Verteiler agent.sub_dispatch_agent (Ausdrucks-ID, waitForSubWorkflow) -> agent.estate_advisor; der synthetische Notfall-Task matcht unter Mock-LLM das es16-Szenario (Notfallmappe als Dokument) -> tool_export_emergency_binder -> Send-and-Wait. Frueher endete dieser Pfad im Absturz 'workflowResult is not iterable' (ExecuteWorkflow.node.ts, wartender Sub im direkten Inline-Aufruf); seit dem Verteiler wartet die Kette sauber und das Resume (decline) endet mit Orchestrator success."
+    "expected_sub": "agent.sub_dispatch_agent",
+    "expected_node": "Start",
+    "expect_task_contains": ["\"chat_id\":\"880055071\"", "Der Nutzer hat /notfall getippt", "\"agent\":\"estate_advisor\"", "\"runtime\":\"kern\""],
+    "forbid_texts": ["Dieser Bereich hat gerade nicht geantwortet"],
+    "notes": "Der build-time aus $CommandDispatchList generierte Arm 'Run command notfall' uebergibt Auftrag, Agent und runtime. Karte der Notfallmappe mit Ja, Nein und Ablauf: provisioning/kern/test/e2e_runner.test.ts (ee08, ee12, ee26). Eine Karte des Dienstes durch den echten Eingang prueft ri210."
   },
   {
     "id": "ri18",

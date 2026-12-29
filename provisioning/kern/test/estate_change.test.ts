@@ -1,4 +1,4 @@
-// Ändern und Löschen im Nachlass-Register: Karte wie im gebauten n8n-Ablauf, danach der gespeicherte Stand.
+// Ändern und Löschen im Nachlass-Register: Karte wie im letzten n8n-Ablauf (fixtures/shipped/estate_change.json), danach der gespeicherte Stand.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { JsonObject } from '../src/types.ts';
@@ -8,7 +8,7 @@ import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
 before(async () => {
-  b = await toolBench('estate', 'estate_advisor');
+  b = await toolBench('estate', 'estate_advisor', { shipped: 'estate_change' });
   // Je Register ein eindeutiger Name und zwei Namen, die es doppelt gibt: „Doppelt“ wird geändert, „Weg“ gelöscht.
   for (const [table, name, kind, values] of [
     ['provider_contracts', 'provider', 'category', ['utilities', 'telecom']], ['contacts', 'name', 'role', ['lawyer', 'landlord']],

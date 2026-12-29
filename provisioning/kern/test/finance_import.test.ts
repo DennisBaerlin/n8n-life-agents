@@ -277,7 +277,7 @@ test('extract_finance_document: Steuerbescheid mit eigenem Schema und eigener Ka
     if (!title.endsWith('prepayment')) await b.admin.many("UPDATE finance.accounts SET status = 'closed' WHERE status = 'active' AND account_type = 'cash' AND name <> 'Giro alt'");
     const parked = await b.card(DOC, ask, ctx);
     assert.deepEqual(rendered(parked.request.summary), rendered(await b.shipped(DOC, ask, OWNER, given(answer))('Build Approval Summary', 'summary')));
-    assert.deepEqual([parked.request.summary.title, parked.request.summary.approve_key, parked.request.tier], [title, 'finance.hitl.btn_take_over', b.shippedTier(DOC)]);
+    assert.deepEqual([parked.request.summary.title, parked.request.summary.approve_key, parked.request.tier], [title, 'finance.hitl.btn_take_over', await b.shippedTier(DOC)]);
     sameRequest('Read tax assessment', ask, requests.at(-1)!, model);
     const action = String((plain(await b.cancelled(parked, 'declined'))).message);
     assert.ok(action.includes('the tax assessment import (nothing was saved)'), action);

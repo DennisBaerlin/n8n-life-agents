@@ -1,10 +1,10 @@
 -- ============================================================
 -- estate.fn_note_case_contact (WRITE, ohne Karte) -- wer nach einem offenen Fall fragt, wird sein Ansprechpartner
---   Feste Schreibstelle am Eingang des Nachlass-Beraters (Knoten "Note case contact"). Setzt nur cases.contact_person_id, also
+--   Feste Schreibstelle am Eingang des Nachlass-Beraters (promptTail in packages/estate/kern/agents/estate_advisor.ts). Setzt nur cases.contact_person_id, also
 --   wer die Fristen bekommt, wenn der Inhaber ausfaellt (estate.fn_case_recipient); der zuletzt Fragende gilt.
 --   Nur ein Erwachsener (owner|partner) mit dieser chat_id, nur offene Faelle anderer Personen, und nur, wenn er nicht selbst
 --   betroffen ist (eigener Todesfall open|completed oder offener Vorsorgefall). Sonst kein Write.
---   Eingabe jsonb: chat_id (aus dem Start-Knoten, nie vom Modell).
+--   Eingabe jsonb: chat_id (des laufenden Gespraechs, nie vom Modell).
 --   Rueckgabe: {ok:true, changed: Zahl der geaenderten Faelle, notice: englischer Hinweis an den Berater, nur wenn die
 --   Erinnerungen eines Falls dadurch neu an den Fragenden gehen, sonst ''}. Nie ein RAISE bei unbekannter oder leerer chat_id.
 --   Tests: tests/db/estate/test_fn_note_case_contact.sql

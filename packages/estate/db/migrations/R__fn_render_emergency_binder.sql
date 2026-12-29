@@ -15,8 +15,8 @@
 --     geguardeten finance-Read von fn_render_register_body).
 --   adults_only-Backstop in der fn: als DEFINER kann sie core.fn_check_write_permission direkt rufen ->
 --     ein Kind erhaelt die Voll-PII-Mappe nie, auch bei Direkt-Aufruf. Klassifikation "echte Ausnahme"
---     (RAISE insufficient_privilege, nicht {ok:false}): das Tool-Gate (n8n-IF 'Adult?') haette schon greifen
---     muessen -> ein Erreichen als Kind ist eine Anomalie. Der n8n-Node bleibt der UX-Pre-Gate (blockt vor
+--     (RAISE insufficient_privilege, nicht {ok:false}): das Tool-Gate (export_emergency_binder) haette schon greifen
+--     muessen -> ein Erreichen als Kind ist eine Anomalie. Das Werkzeug bleibt der UX-Pre-Gate (blockt vor
 --     dem HITL, spart den Tap); diese fn ist der Backstop + db_test-Hook.
 --   Sprache: die der anfordernden Person (agent.fn_ui_texts_for, Kette Person -> Owner -> en); Datum per
 --     core.fn_fmt_date; deutsche Rechtsbegriffe der Eintraege bleiben deutsch.

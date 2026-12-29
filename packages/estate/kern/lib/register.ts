@@ -1,4 +1,4 @@
-// Auflösen und Ablehnen, bevor eine Karte entsteht. Texte wörtlich wie in packages/estate/build/workflows/tools.
+// Auflösen und Ablehnen, bevor eine Karte entsteht.
 import type { Json, ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
 
 export const refuse = (error: string): ToolRefusal => ({ ok: false, error });

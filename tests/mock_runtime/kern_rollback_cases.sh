@@ -39,15 +39,26 @@ rw_neu k_fort; rk_an; RW_ABBRUCH=0 rw_update "$R2" r2 spaet; eq RK.update-haelt-
 eq RK.update-haelt-n8n-zuerst-an 'n8n kern ' "$(sed -nE 's/.* stop (n8n|kern)$/\1/p' "$RW/punkte" | tr '\n' ' ')"
 echo "$R2" > "$RW/VERSION"; rk_an; rw_lauf "$R2"
 eq RK.fortgesetztes-update-haelt-an 'ok aus da' "$(rw_erg status) $(cat "$RW/kern") $(rk_env)"
-rw_neu k_sich; rk_an; rw_update "$R2" r2 sicherung; eq RK.sicherung-scheitert-beide-wieder-an 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+# Womit er wieder anläuft: `start` weckt den alten Container mit seiner alten Umgebung, `up` nimmt die compose.yml des laufenden master. Ist noch
+# nichts umgebaut, liefe er mit deren Schaltern auf dem alten Stand; ist umgebaut, kämen sie mit `start` nie an.
+rk_start() { sort -u "$RW/kern.start" 2>/dev/null | paste -sd,; }
+RK_ALT='start kern' RK_NEU='up -d --no-deps kern'
+rw_neu k_sich; rk_an; ra_update sicherung; eq RK.sicherung-scheitert-beide-wieder-an 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+eq RK.sicherung-scheitert-alter-container "$RK_ALT" "$(rk_start)"
 rw_neu k_spaet; rk_an; ra_update spaet; eq RK.update-scheitert-beide-wieder-an 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+eq RK.update-scheitert-neue-compose "$RK_NEU" "$(rk_start)"
+# hand-injected: kern.env schreibt sonst der Abgleich des alten Release, install_kern ist hier eine Attrappe
+rk_neu k_teil; ra_zurueck; rk_an; ra_minute paket; eq RK.rueckweg-unvollstaendig-neue-compose "ja $RK_NEU" "$(ra_vermerk) $(rk_start)"
+# Der Vermerk jenes Rückwegs liegt noch, wenn das nächste Update vor jedem Umbau scheitert.
+rm "$RW/kern.start"; ra_update sicherung; eq RK.vermerk-von-frueher-alter-container "ja $RK_ALT" "$(ra_vermerk) $(rk_start)"
 # Der Lauf starb, waehrend beide standen: ein zurueckgerollter master-Wechsel bzw. ein Auftrag, den die Datenbank als unterbrochen meldet.
-for f in zurueckgerollt unterbrochen; do
+for f in zurueckgerollt vor-dem-umbau unterbrochen; do
   rw_neu "k_$f"; rk_an; echo aus > "$RW/kern"; echo aus > "$RW/n8n"
   if [ "$f" = zurueckgerollt ]; then printf 'PHASE=rolled_back\nMODE=update\nTAG=%s\n' "$R2" > "$RW/swap/state"; ra_minute
-  else echo x > "$RW/state/upgrade.pending"; rw_bash "$R1" - 'for f in fetch_release update_runner; do . "$LIB_DIR/$f.sh"; done
+  else echo "SWAPPING=$([ "$f" = vor-dem-umbau ] || echo 1)" > "$RW/state/upgrade.pending"; rw_bash "$R1" - 'for f in fetch_release update_runner; do . "$LIB_DIR/$f.sh"; done
     _ur_sql() { echo "{\"recovered\":[{\"outcome\":\"interrupted\"}],\"claimed\":null}"; }; update_run_requested --no-idle'; fi
   eq "RK.$f-beide-wieder-an" 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+  eq "RK.wiederanlauf ($f)" "$([ "$f" = unterbrochen ] && echo "$RK_NEU" || echo "$RK_ALT")" "$(rk_start)"
 done
 unset RW_WECHSEL UPDATE_BOT_WAIT_TRIES
 

@@ -363,6 +363,15 @@ _upg_is_release() {
   [ "$t" = "$want" ]
 }
 
+# upgrade_rebuilt — 0 = ein offenes Update hat schon umgebaut, oder ein Rückweg hat die Daten zurückgeholt und sein Programm läuft. Der Vermerk
+#   allein genügt nicht: Nach einem unvollständigen Rückweg liegt er noch, wenn das nächste Update vor jedem Umbau scheitert.
+upgrade_rebuilt() {
+  local back
+  [ "$(read_env_value "$UPGRADE_MARKER" SWAPPING || true)" != 1 ] || return 0
+  back="$(_rb_get FROM_RELEASE)"
+  [ -n "$back" ] && _upg_is_release "$back" rt_master_release_tag
+}
+
 # upgrade_finish — nach install_cli: Merkzettel weg, alte Sicherungen bis auf die letzten UPGRADE_KEEP raeumen. Nur, wenn dieser
 # Lauf das Release des laufenden master einspielte (`reconfigure` faehrt nach einem gescheiterten Update noch den alten Baum im
 # neuen master) und keine neuere Version an den Daten gearbeitet hat (TO_RELEASE).

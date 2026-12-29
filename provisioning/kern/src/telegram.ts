@@ -84,10 +84,13 @@ export async function callBot(cfg: { baseUrl: string; token: string }, method: s
 
 // Wann abgeholt und wann gewartet wird, entscheidet src/ingress/poll.ts.
 export function makeUpdateSource(cfg: { baseUrl: string; token: string }): UpdateSource {
+  // Bis zum ersten Erfolg ohne Warten: Der Einbau erkennt am ersten gelungenen Abruf, dass der Bot empfängt.
+  let received = false;
   return {
     async next(offset, signal) {
-      const updates = await callBot(cfg, 'getUpdates', json({ offset, timeout: POLL_S, limit: 100, allowed_updates: ['message', 'callback_query'] }), POLL_TIMEOUT_MS, signal);
+      const updates = await callBot(cfg, 'getUpdates', json({ offset, timeout: received ? POLL_S : 0, limit: 100, allowed_updates: ['message', 'callback_query'] }), POLL_TIMEOUT_MS, signal);
       if (!Array.isArray(updates)) throw new KernError('telegram', 'tg_bad_answer');
+      received = true;
       return updates as TgUpdate[];
     },
     webhookUrl: async () => (await callBot(cfg, 'getWebhookInfo', json({}), TIMEOUT_MS) as { url?: string } | null)?.url ?? '',

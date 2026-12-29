@@ -6,7 +6,7 @@ import { KernError } from './types.ts';
 export interface KernConfig {
   db: DbConfig; apiKey: string; modelUrl: string; keepAliveHours: number; tgToken: string; tgUrl: string; ownerChatId: string; cardUrl: string;
   timeZone: string; secret: string; host: string; port: number; packagesDir: string; agents: '*' | readonly string[]; crons: readonly string[];
-  // Nachrichten selbst bei Telegram abholen.
+  // Nachrichten selbst bei Telegram abholen. Nur dann darf ownerChatId leer sein: Gekoppelt wird über diesen Eingang.
   ingress: boolean;
   // Abschrift von Sprachnachrichten; fehlt er, gibt es keine.
   googleApiKey: string | undefined;
@@ -54,8 +54,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): K
 
   const timeZone = text('HOUSEHOLD_TIMEZONE') ?? 'Europe/Berlin';
   try { new Intl.DateTimeFormat('en-US', { timeZone }); } catch { throw invalid('HOUSEHOLD_TIMEZONE'); }
-  const ownerChatId = need('OWNER_CHAT_ID');
-  if (!/^[0-9]{1,18}$/.test(ownerChatId)) throw invalid('OWNER_CHAT_ID');
+  const ownerChatId = ingress === 'on' ? text('OWNER_CHAT_ID') ?? '' : need('OWNER_CHAT_ID');
+  if (ownerChatId && !/^[0-9]{1,18}$/.test(ownerChatId)) throw invalid('OWNER_CHAT_ID');
   const secret = need('KERN_SECRET');
   if (secret.length < MIN_SECRET) throw invalid('KERN_SECRET');
 

@@ -8,7 +8,7 @@
 #      frass die Paket-Schleife); Compose-Aufrufe nur fuer Dienste des Verbunds.
 #   V  rt_volumes_ensure: legt fehlende Volumes mit Label an, bricht bei fremdem Volume gleichen Namens ab.
 #   N  install_postgres im Verbund startet PostgreSQL nie neu.
-#   T  Telegram-Pruefung (Pruefliste Nr. 10): frei / unser Webhook / fremder Webhook / 409 Long-Polling / nicht pruefbar;
+#   T  Telegram-Pruefung: frei / unser Webhook / fremder Webhook / 409 Long-Polling (fremd oder eigener Dienst) / nicht pruefbar;
 #      unattended Erstinstallation bricht ohne TELEGRAM_WEBHOOK_TAKEOVER=1 ab, nie mit offset/drop_pending_updates.
 #   R  Netz-Wiederholung (rt_stack_up bis zu fuenfmal, Pause waechst, Schlussmeldung).
 #   I  Sicherungs-Takt (backup_cli.sh): Hilfe ohne crontab, "faellig"-Rechnung, Chat-Hinweis mit Start-App-Text.
@@ -292,6 +292,18 @@ eq T.erstinstallation-fremd foreign "$(probe '')"
 TG_WH_CODE=401;                                                           eq T.token-abgelehnt unknown "$(probe '')"
 TG_WH_CODE=000;                                                           eq T.netz-weg unknown "$(probe '')"
 unset TG_WH_CODE
+# Holt der eigene Dienst kern mit genau diesem Bot ab, ist das 409 sein eigenes; bei einem anderen Bot bleibt es ein fremdes.
+# _own_poller <rc von kern_receives> <Schluessel in kern.env> -> "<zustand> <Zahl der getUpdates-Aufrufe>"
+_own_poller() (
+  W="$W/abholer"; LA_KERN_DIR="$W"; rc="$1"; mkdir -p "$W"; : > "$W/tg_calls"
+  printf 'TELEGRAM_BOT_TOKEN=%s\n' "$2" > "$W/kern.env"
+  kern_receives() { return "$rc"; }
+  TG_WH='{"ok":true,"result":{"url":"","pending_update_count":0}}'; TG_UP=409
+  printf '%s %s' "$(probe '')" "$(grep -c '^getUpdates' "$W/tg_calls")"
+)
+eq T.eigener-abholer 'ours 0' "$(_own_poller 0 tok)"
+eq T.eigener-abholer-anderer-bot 'foreign 1' "$(_own_poller 0 test-fake-anderer)"
+eq T.eigener-abholer-empfaengt-nicht 'foreign 1' "$(_own_poller 1 tok)"
 if grep -qiE 'offset|drop_pending' "$W/tg_calls"; then fail T.nie-offset "$(grep -iE 'offset|drop' "$W/tg_calls" | head -1)"; else pass T.nie-offset; fi
 # Entscheidung: unattended (kein TTY), Erstinstallation, fremder Webhook.
 export TELEGRAM_BOT_TOKEN=tok N8N_ENV_FILE="$W/n8n.env" LIFEAGENTS_DIR="$W/etc" UNATTENDED=1
@@ -1402,6 +1414,8 @@ _ready_case() ( lifeagents_env_file() { printf '%s' "$W/ready.env"; }; curl() { 
 eq K.bereit-aktiv ja "$(STATE='id\ttrue' _ready_case)"
 eq K.bereit-inaktiv nein "$(STATE='id\tfalse' _ready_case)"
 eq K.bereit-api-fehler nein "$(STATE='' _ready_case)"
+# Empfaengt der Dienst kern, gibt es keinen Orchestrator in n8n; der Bot antwortet trotzdem.
+eq K.bereit-dienst-empfaengt ja "$(kern_receives() { return 0; }; STATE='' _ready_case)"
 : > "$W/ready.env"
 eq K.bereit-ohne-schluessel ja "$(STATE='' _ready_case)"
 

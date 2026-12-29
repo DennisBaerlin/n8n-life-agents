@@ -135,10 +135,11 @@ _ur_n8n_port() {
   return 0
 }
 
-# _ur_bot_ready — 0, wenn der Bot antwortet: n8n bereit und Orchestrator aktiv. Ohne API-Schluessel (frueher Abbruch der
-#   Einrichtung) bleibt nur Readiness; ein API-Fehler zaehlt als nicht bereit.
+# _ur_bot_ready — 0, wenn der Bot antwortet: der Dienst kern holt Nachrichten ab, oder n8n ist bereit und der Orchestrator aktiv.
+#   Ohne API-Schluessel (frueher Abbruch der Einrichtung) bleibt nur Readiness; ein API-Fehler zaehlt als nicht bereit.
 _ur_bot_ready() {
   local key st port
+  kern_receives && return 0
   port="$(_ur_n8n_port)"
   curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:${port}/healthz/readiness" 2>/dev/null || return 1
   key="$(read_env_value "$(lifeagents_env_file core)" N8N_API_KEY 2>/dev/null || true)"

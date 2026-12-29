@@ -46,7 +46,8 @@ async function pair(challenge: string, { c, m, from, chatId, step }: Incoming, d
     await d.tg.sendText(chatId, (await d.texts({ chatId, keys: [key] })).text(key));
     return;
   }
-  if (r.pairing === 'staged') await askOwner(r.claim, d);
+  // Ohne gekoppelten Owner bräche der Sendefehler hier alles Weitere ab.
+  if (r.pairing === 'staged' && d.ownerChatId) await askOwner(r.claim, d);
   // Ihr Chat ist noch keiner Person zugeordnet, darum die Sprache über die Einladung.
   const waiting = await d.db.as('host').one<{ t: string }>("SELECT core.fn_ui_text('core.orch.member_waiting', agent.fn_person_lang($1)->>'lang') AS t", [r.claim.person_id]);
   await d.tg.sendText(r.claim.member_chat_id, waiting!.t);
@@ -64,7 +65,7 @@ async function knock({ c, from, step }: Incoming, d: IngressDeps): Promise<void>
   // Ohne knock: Beim ersten Versuch war der Absender noch bekannt, sein Ergebnis gehört einem anderen Schritt.
   const r = await once<{ knock?: { notify?: boolean } }>(c, d.db, async (q) => ({ knock: (await q.one<{ r: { notify?: boolean } }>('SELECT agent.fn_register_knock($1::bigint) AS r', [from.id]))!.r }));
   step('knock');
-  if (r.knock?.notify !== true) return;
+  if (r.knock?.notify !== true || !d.ownerChatId) return;
   const t = await d.texts({ keys: ['core.orch.unknown_user', 'core.orch.btn_block'] });
   await d.tg.sendText(d.ownerChatId, t.fill('core.orch.unknown_user', { name: from.first_name || '?', uid: String(from.id) }),
     { unasked: true, buttons: [[{ text: t.text('core.orch.btn_block'), data: `block:${from.id}` }]] });

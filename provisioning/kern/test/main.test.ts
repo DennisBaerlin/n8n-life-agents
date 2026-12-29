@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { Db, FnName, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
-import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until, waitingAlarms } from './helpers.ts';
+import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until, waitingAlarms, writeFamily } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import { keyWatch } from './tool_bench.ts';
 import type { KernUnderTest } from '../src/main.ts';
@@ -311,6 +311,43 @@ test('Scheitert der Weg einer Nachricht oder eines Tipps, erfährt es der Owner,
   assert.deepEqual([sentTo(PARTNER), sentTo(CHILD), sentTo(STRANGER)], [Array(2).fill(text('core.dispatch.no_answer')), [text('core.dispatch.no_answer')], []]);
   assert.deepEqual(await admin.many('SELECT execution_id FROM agent.thinking_lease'), [], 'keine Anzeige unter der Absage');
   assert.ok((await waitingAlarms(admin)).some((a) => a.endsWith(' db_57014')), 'Meldung an den Owner');
+});
+
+test('Ohne Owner nimmt der Dienst den Code zum Koppeln an und schickt nichts an ein leeres Konto; der Neustart mit Owner antwortet auf dieselbe Nachricht nicht noch einmal', async (t) => {
+  const own = await freshDb();
+  t.after(own.drop);
+  await household(own.admin);
+  const person = { last_name: 'Muster', birth_date: '1980-05-20', language: 'de' };
+  await writeFamily(own.admin, [{ ...person, person_id: 'kern_erika', first_name: 'Erika', role: 'owner' }, { ...person, person_id: 'kern_nora', first_name: 'Nora', role: 'partner' }]);
+  await own.admin.many(`INSERT INTO agent.pairing_state (role, person_id, challenge, expires_at)
+    VALUES ('owner', NULL, 'ErfundenerCode7', now() + interval '1 hour'), ('partner', 'kern_nora', 'ErfundeneEinladung7', now() + interval '1 hour')`);
+  const before = m.tgCalls('sendMessage').length;
+  const sent = () => m.tgCalls('sendMessage').slice(before).map((c) => [String(c.body.chat_id), String(c.body.text)]);
+  const done = async (...ids: number[]) => {
+    await until(async () => (await own.admin.many("SELECT 1 FROM agent.tg_updates WHERE state = 'done' AND code IS NULL AND update_id = ANY($1::bigint[])", [ids])).length === ids.length, `erledigt: ${ids.join(', ')}`);
+  };
+  const [guest, member, owner] = [900701, 900702, 900703];
+
+  const alone = await kern({ db: own.db, ingress: commandIngress({}), ownerChatId: '' });
+  await m.tgPush(messageUpdate(9201, guest, 'Hallo'));
+  await m.tgPush(messageUpdate(9202, member, '/start ErfundeneEinladung7'));
+  await done(9201, 9202);
+  const waiting = [String(member), text('core.orch.member_waiting').replace('{owner}', 'Erika')];
+  assert.deepEqual(sent(), [waiting], 'der Fremde hört nichts, das Mitglied wartet, und nichts geht an ein leeres Konto');
+  const pair = messageUpdate(9203, owner, '/start ErfundenerCode7');
+  await m.tgPush(pair);
+  await done(9203);
+  const paired = [String(owner), text('core.orch.pairing_ok')];
+  assert.deepEqual(sent(), [waiting, paired]);
+  await alone.stop();
+
+  const next = await kern({ db: own.db, ingress: commandIngress({}), ownerChatId: owner });
+  await m.tgPush(pair);
+  await m.tgPush(messageUpdate(9204, guest + 10, 'Hallo'));
+  await done(9203, 9204);
+  await next.stop();
+  assert.deepEqual(sent().slice(2).map(([chat]) => chat), [String(owner)], 'nur die Meldung über den zweiten Fremden');
+  assert.deepEqual(sent().filter(([, body]) => body === paired[1]), [paired]);
 });
 
 test('KERN_INGRESS=on ohne fremde Teile: Der Dienst baut Verteiler, Antwort und Knopf-Wege selbst; ein Fach-Agent eines nicht installierten Pakets wird nicht angeboten', async () => {

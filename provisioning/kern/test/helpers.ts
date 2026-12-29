@@ -408,7 +408,7 @@ export async function call(k: Pick<KernUnderTest, 'url'>, method: 'GET' | 'POST'
 }
 
 // ---- Dienst -------------------------------------------------------------------------------------------------------
-export interface KernOptions { db: Db; packagesDir?: string; agents?: string[]; crons?: string[]; http?: HttpClient; log?: Log; mocks?: Mocks; ownerChatId?: number; cardUrl?: string;
+export interface KernOptions { db: Db; packagesDir?: string; agents?: string[]; crons?: string[]; http?: HttpClient; log?: Log; mocks?: Mocks; ownerChatId?: number | ''; cardUrl?: string;
   // true: KERN_INGRESS=on; mit Teilen läuft der Eingang wirklich.
   ingress?: true | IngressParts;
   // KERN_INGRESS=off, auch wenn Teile da sind.

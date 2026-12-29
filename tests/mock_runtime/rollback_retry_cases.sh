@@ -47,7 +47,7 @@ case "$1 ${2:-}" in
       *' stop '*n8n*) echo aus > "$RW/n8n" ;;
       *' start '*n8n*) [ -n "${RW_N8N_DEAD:-}" ] || echo an > "$RW/n8n" ;;
       *' stop kern '*) [ ! -e "$RW/kern" ] || [ -n "${RW_KERN_FEST:-}" ] || echo aus > "$RW/kern" ;;
-      *' start kern '*) [ ! -e "$RW/kern" ] || echo an > "$RW/kern" ;;
+      *' start kern '*|*' up '*' kern '*) a="$*"; echo "${a#*.yml }" >> "$RW/kern.start"; [ ! -e "$RW/kern" ] || echo an > "$RW/kern" ;;
       *' start '*postgres*|*' up '*postgres*) [ -z "${RW_PG_KOMMT:-}" ] || { echo an > "$RW/pg"; case " $* " in *' up '*) echo neu ;; *) echo alt ;; esac >> "$RW/pg.start"; } ;;
     esac; exit 0 ;;
   "restart lifeagents-kern") [ "${RW_KERN_FEST:-stopp}" = stopp ] || exit 1; if [ -s "$LA_KERN_DIR/kern.env" ]; then echo an; else echo aus; fi > "$RW/kern"; exit 0 ;;
@@ -107,7 +107,7 @@ rw_punkt() {
   printf '%s\n' "$*" >> "$RW/punkte"
   [ "$(wc -l < "$RW/punkte")" -ne "$RW_ABBRUCH" ] || kill "-${RW_SIGNAL:-KILL}" -- "-$RW_PGID"
 }
-docker() { case "$1 $*" in "compose "*' stop '*|"compose "*' start '*|"run "*' -d '*) rw_punkt "docker $*" ;; esac; command docker "$@"; }
+docker() { case "$1 $*" in "compose "*' stop '*|"compose "*' start '*|"compose "*' up '*' kern'|"run "*' -d '*) rw_punkt "docker $*" ;; esac; command docker "$@"; }
 mv() { rw_punkt "mv ${*: -1}"; command mv "$@"; }
 rm() { rw_punkt "rm $*"; command rm "$@"; }
 # RW_VOLL=<n>: ab dem n-ten Schreiben eines Vermerks ist die Platte voll.

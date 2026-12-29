@@ -26,7 +26,7 @@ interface World {
   db?: Db;
 }
 function setup(w: World) {
-  const seen = { offsets: [] as (number | undefined)[], waits: [] as number[], alerts: [] as string[], stored: [] as number[], nudged: [] as (string | number)[], acks: [] as string[], webhooks: 0, blocked: [] as PollStatus['blocked'][] };
+  const seen = { offsets: [] as (number | undefined)[], waits: [] as number[], alerts: [] as string[], places: [] as string[], stored: [] as number[], nudged: [] as (string | number)[], acks: [] as string[], webhooks: 0, blocked: [] as PollStatus['blocked'][] };
   let clock = Date.parse('2026-06-01T08:00:00Z');
   const fake = { as: () => ({ async fn(_name: string, { update }: { update: TgUpdate }) {
     await w.record?.(update);
@@ -38,7 +38,7 @@ function setup(w: World) {
   const { log, rows } = collectLog();
   const poller = makePoller({
     db: w.db ?? fake, log, now: () => clock,
-    alert: async (_where, err) => { seen.alerts.push(codeOf(err)); },
+    alert: async (where, err) => { seen.alerts.push(codeOf(err)); seen.places.push(where); },
     ack: async (id) => { seen.acks.push(id); },
     queue: { message: (chat) => { seen.nudged.push(chat); }, tap: (id) => { seen.nudged.push(id); }, stop: async () => {} },
     async wait(ms) { seen.waits.push(ms / 1000); seen.blocked.push(poller.status().blocked); clock += ms; await turn(); },
@@ -101,6 +101,8 @@ test('Störungen: Wartezeiten, was bestätigt wird und wann ein Alarm kommt', as
     await s.drained();
     const got = { ...s.seen, nudged: s.seen.nudged.length };
     assert.deepEqual(got, { ...got, ...want }, what);
+    // Der eigene Ort entscheidet, dass der Owner es sofort erfährt (error_notify.ts).
+    assert.deepEqual(got.places, want.alerts.map((code) => (['webhook_set', 'conflict'].includes(code) ? 'kern.ingress.blocked' : 'kern.ingress')), what);
     assert.deepEqual(s.poller.status().blocked, null, what);
     assert.ok(!JSON.stringify(s.rows).includes('Notiz'), `${what}: kein Inhalt im Protokoll`);
   }

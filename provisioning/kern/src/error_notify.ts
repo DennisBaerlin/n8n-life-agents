@@ -1,5 +1,5 @@
 // Fehler-Fänger: Eine Störung wartet auf die nächste Morgen-Nachricht des Owners. Sofort kommt sie nur, wenn sie sich dort nicht merken lässt oder
-// die Morgen-Nachricht selbst betrifft. Zwilling von packages/core/build/workflows/core.sub_error_notify.ps1.
+// ihr Ort in AT_ONCE steht. Zwilling von packages/core/build/workflows/core.sub_error_notify.ps1.
 // Wirft nie und ruft sich nie selbst. In die Nachricht kommen nur Ort, fester Code und Lauf-Kennung.
 import { codeOf } from './log.ts';
 import { noteForOwner } from './morning_note.ts';
@@ -10,8 +10,9 @@ export type Alert = (where: string, err: unknown, runId?: string) => Promise<voi
 export interface ErrorNotifierDeps { db: Db; tg: TelegramOut; log: Log; ownerChatId: string; timeZone: string; now?: () => number }
 
 const QUIET_MS = 10 * 60_000;
-// Nach dem Start fehlt vielleicht gerade die Morgen-Nachricht.
-const AT_ONCE = new Set(['cron core.morning', 'kern start']);
+// Nach dem Start fehlt vielleicht gerade die Morgen-Nachricht. Bei blockiertem Eingang ist der Bot stumm. kern.ingress fehlt mit Absicht: Der Ort
+// steht auch für jede einzelne gescheiterte Nachricht und jeden Aussetzer.
+const AT_ONCE = new Set(['cron core.morning', 'kern start', 'kern.ingress.blocked']);
 // Ersatz, wenn die Datenbank weg ist: die einzige Ausnahme von „Texte kommen aus dem Katalog“ (Vertrag R6).
 const FALLBACK: Record<string, string> = {
   'core.error.title': 'A task in the background failed', 'core.error.workflow': 'Task', 'core.error.error': 'Error', 'core.error.time': 'Time',

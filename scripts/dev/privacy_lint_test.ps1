@@ -353,6 +353,8 @@ function Assert-OwnerFact([string]$Name, [bool]$ExpectFail, [string[]]$RelParts,
 $sentence = 'The owner' + ' dislikes meetings.'
 $marker = 'Owner-' + 'Befund 2026-01-01: ein Fall'
 Assert-OwnerFact 'Prompt: Satz ueber den Betreiber' $true @('packages', 'x', 'contexts', 'a.md') $sentence
+Assert-OwnerFact 'Prompt des Dienstes im Paket: Satz ueber den Betreiber' $true @('packages', 'x', 'kern', 'agents', 'a.ts') $sentence
+Assert-OwnerFact 'Prompt des Dienstes: Satz ueber den Betreiber' $true @('provisioning', 'kern', 'src', 'a.ts') $sentence
 Assert-OwnerFact 'Doku: derselbe Satz ist kein Prompt' $false @('docs', 'a.md') $sentence
 Assert-OwnerFact 'Marke in einem Testfall' $true @('tests', 'a.json') $marker
 Assert-OwnerFact 'Fachbegriff bleibt erlaubt' $false @('tests', 'a.sql') ('-- ' + 'Owner-' + 'Fallback greift')

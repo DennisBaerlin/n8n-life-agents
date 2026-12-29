@@ -214,7 +214,7 @@ Assert-That ('ri01' -in $swap -and 'ri155' -in $swap -and 'ri16b' -notin $swap) 
 Assert-That (-not (Get-KernIds $riCases @($routes | Where-Object { $_.Runtime -ne 'kern' })).Count) 'ohne umgezogenes Paket braucht kein Fall den Dienst'
 # Der Dienst belegt den Port, den llm_gateway_test und bot_menu_test selbst brauchen: Wer ihn startet, haelt ihn im finally an.
 function Get-CallCount($Ast, [string]$Name) { @($Ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq $Name }, $true)).Count }
-foreach ($d in 'dev/real_ingress_test.ps1', 'dev/mock_route_test.ps1', 'orch_test.ps1', 'conversation_test.ps1') {
+foreach ($d in 'dev/real_ingress_test.ps1', 'dev/mock_route_test.ps1', 'dev/plan_rollout_test.ps1', 'orch_test.ps1', 'conversation_test.ps1') {
     $da = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'scripts' $d), [ref]$null, [ref]$null)
     $tries = @($da.FindAll({ param($x) $x -is [System.Management.Automation.Language.TryStatementAst] -and $x.Finally }, $true) |
         Where-Object { (Get-CallCount $_.Finally 'Stop-KernCases') -and (Get-CallCount $_.Body 'Start-TestKernForCases') })

@@ -208,8 +208,11 @@ Write-Host ("-" * 64)
 $passed = 0; $failed = 0; $pkgOnbDirty = $false
 
 try {
+# Die festen Zusatzfaelle laufen je Lauf einmal: bei Teilen (-Shard) nur im Teil 1.
+$runExtras = @($cases).Count -gt 0 -and -not $Discover -and (-not $Shard -or $Shard.StartsWith('1/'))
+$extraTasks = @(if ($runExtras) { '__mock_thinking_binding__', '__mock_two_tool_rounds__', '__mock_step_limit__' }) | ForEach-Object { [pscustomobject]@{ task = $_ } }
 # Ein Agent als Ziel laeuft ohne Vermittler, da ruft niemand den Dienst kern.
-if ($isOrch) { Start-TestKernForCases $Container $RepoRoot $cases $routeAgents }
+if ($isOrch) { Start-TestKernForCases $Container $RepoRoot (@($cases) + @($extraTasks)) $routeAgents }
 foreach ($tc in $cases) {
     try {
         Write-Host ""
@@ -384,12 +387,9 @@ foreach ($tc in $cases) {
         if ($tdErr) { Write-Host "    [FAIL] $tdErr" -ForegroundColor Red; $failed++ }
     }
 }
-} finally { Stop-KernCases }
 
 # Die Zusatzfaelle unten setzen keinen Onboarding-Vorzustand: ohne Ruecksetzen erbten sie den des letzten Falls (z. B.
 # "onboarding": "unknown" -> der Agent antwortet nur mit "erst Haushalt").
-# Die festen Zusatzfaelle laufen je Lauf einmal: bei Teilen (-Shard) nur im Teil 1.
-$runExtras = @($cases).Count -gt 0 -and -not $Discover -and (-not $Shard -or $Shard.StartsWith('1/'))
 if (@($cases).Count -gt 0 -and -not $Discover) {
     Set-TestHouseholdOnboarding -Container $Container -Status 'completed'
     Set-TestPackageOnboarding -Container $Container -Sections $null
@@ -634,6 +634,8 @@ if ($isOrch -and @($cases).Count -gt 0 -and -not $Discover) {   # Abschluss-Prue
     if ($loopEnded) { $passed++; Write-Host "    [PASS]" -ForegroundColor Green }
     else { $failed++; Write-Host "    [FAIL] 'Denkt nach'-Schleife endet nicht nach dem Loeschen des Schalters" -ForegroundColor Red }
 }
+
+} finally { Stop-KernCases }
 
 # Haengende Gate-/Ziel-Executions aufraeumen (falls ein Case abbrach, bevor das Gate aufgeloest war).
 try { (Invoke-N8nGet "executions?workflowId=$TargetWfId&status=waiting&limit=20").data | ForEach-Object { Stop-Exec $_.id } } catch { }

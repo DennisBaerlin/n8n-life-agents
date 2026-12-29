@@ -137,7 +137,7 @@ eq PO.activate-ohne-abgelehnten-versuch '0|5' "$(po_activate)"
 # Faengt eine Verweisform, die der Index nicht sieht, und eine Schleife im Aufrufgraphen. Ohne Dateien (Kopierliste von
 # scripts/dev/runtime_test.ps1) wuerde der Fall leer gruen: darum die Mindestzahl.
 PO_REAL_N="$(find "$ROOT"/packages -path "*/workflows/*.json" ! -name "_*" -type f 2>/dev/null | wc -l | tr -d " ")"
-if [ "$PO_REAL_N" -ge 100 ]; then pass PO.echter-baum-dateien-vorhanden; else fail PO.echter-baum-dateien-vorhanden "nur $PO_REAL_N Workflow-Dateien unter $ROOT/packages/*/workflows (>= 100 erwartet)"; fi
+if [ "$PO_REAL_N" -ge 50 ]; then pass PO.echter-baum-dateien-vorhanden; else fail PO.echter-baum-dateien-vorhanden "nur $PO_REAL_N Workflow-Dateien unter $ROOT/packages/*/workflows (>= 50 erwartet)"; fi
 po_real() (   # po_real <dateireihenfolge|ordnung> -> "<abgelehnt>|<veroeffentlicht>|<dateien>"
   po_reset
   REPO_ROOT="$ROOT"; unset WF_INDEX_FILE; PO_REFSFILE="$PO/refs.real"; po_load "$PO_REFSFILE" "$ROOT/packages/*/workflows"

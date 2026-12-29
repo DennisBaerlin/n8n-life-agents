@@ -126,15 +126,16 @@ $Gates = [ordered]@{
     # real_ingress: fuenf Teile, weil zwei Faelle allein rund 2,5 Min brauchen (ri116, ri132) und das Teil mit ihnen unter der Grenze bleiben
     # muss. Min der Teile aus den Fall-Zeiten der frueheren drei Teile gerechnet (Select-TestShard teilt nach Fallzahl); nach dem ersten
     # Lauf mit fuenf Teilen aus der Job-Zusammenfassung nachziehen.
-    real_ingress_1  = @{ Min = 1.9; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '1/5' } }
-    real_ingress_2  = @{ Min = 1.0; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '2/5' } }
-    real_ingress_3  = @{ Min = 1.9; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '3/5' } }
+    real_ingress_1  = @{ Min = 2.4; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '1/5' } }
+    real_ingress_2  = @{ Min = 2.0; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '2/5' } }
+    real_ingress_3  = @{ Min = 5.4; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '3/5' } }
     real_ingress_4  = @{ Min = 5.1; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '4/5' } }
     real_ingress_5  = @{ Min = 3.5; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '5/5' } }
     plan_rollout  = @{ Min = 1.4; Script = 'scripts\dev\plan_rollout_test.ps1' }   # Gefuehrte Abfolge am Laufende gegen die Mocks
     monitor_probe = @{ Min = 1.5; Script = 'scripts\dev\monitor_probe_test.ps1' }   # Waechter-Heartbeat Ende-zu-Ende gegen die Mocks
-    conversation_1  = @{ Min = 3.1; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '1/2' } }
-    conversation_2  = @{ Min = 1.9; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '2/2' } }   # Ablauf-Faelle ueber den echten Eingang samt Laien-Messung (Mock-Modell)
+    conversation_1  = @{ Min = 5.0; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '1/3' } }
+    conversation_2  = @{ Min = 3.5; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '2/3' } }
+    conversation_3  = @{ Min = 3.2; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '3/3' } }   # Ablauf-Faelle ueber den echten Eingang samt Laien-Messung (Mock-Modell)
 }
 # Gruppen fuer -Parallel: je ein Substrat, nach Dauer verteilt.
 # '|' schneidet die Gruppen in die CI-Jobs (free-gates.yml, -ListJobs): je Stueck ein Runner mit eigenem Substrat. Stuecke statt
@@ -145,8 +146,8 @@ $GroupA = @('infra', '|', 'twin_core_1', '|', 'twin_core_2', '|', 'twin_core_3',
             'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_guide', 'mr_monitor')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime_1', '|', 'runtime_2', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'hitl_card', '|',
-            'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', 'real_ingress_2', 'real_ingress_3', '|', 'real_ingress_4', '|', 'real_ingress_5', '|',
-            'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2')
+            'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', 'real_ingress_2', '|', 'real_ingress_3', '|', 'real_ingress_4', '|', 'real_ingress_5', '|',
+            'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2', '|', 'conversation_3')
 # Obergrenze je Stueck in Minuten reiner Pruefzeit (Summe Min): mit der gemessenen Ruestzeit (1,3 bis 2,2 Min je Job) bleibt jeder Job unter der Sperr-Grenze von
 # job-budget (10 Min). Ein Stueck darueber bricht -ListJobs und jeden Lauf ab: dann teilen. -ChunkBudgetMin nur fuer den Selbsttest.
 if (-not $ChunkBudgetMin) { $ChunkBudgetMin = 5.5 }

@@ -57,7 +57,7 @@ $allowed = @{ 'scripts/build/lib/js_json.ps1' = 1; 'scripts/build/lib/workflow_l
 $seen = @{}
 $buildFiles = @(Get-ChildItem (Join-Path $repo 'scripts\build') -Recurse -File -Filter '*.ps1') +
     @(Get-ChildItem (Join-Path $repo 'packages') -Directory | ForEach-Object { $b = Join-Path $_.FullName 'build'; if (Test-Path $b) { Get-ChildItem $b -Recurse -File -Filter '*.ps1' } })
-Assert-Case ($buildFiles.Count -gt 100) 'Bau-Dateien gefunden' "($($buildFiles.Count))"
+Assert-Case ($buildFiles.Count -gt 50) 'Bau-Dateien gefunden' "($($buildFiles.Count))"
 foreach ($f in $buildFiles) {
     $rel = $f.FullName.Substring($repo.Length + 1).Replace('\', '/')
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)

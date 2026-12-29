@@ -2,7 +2,7 @@
 --   Ersetzt alle Zeilen von finance.networth_snapshots fuer den heutigen Tag (core.fn_today) durch den aktuellen Stand
 --   aus finance.networth_items, je (Objekt, bucket, Klasse, Person) summiert. Fruehere Tage schreibt sie nie (kein
 --   Nachholen: ein spaeterer Lauf kennt den damaligen Stand nicht). Mehrfach am Tag aufgerufen bleibt der letzte Stand.
---   Eingabe: keine. Aufrufer: agent.finance.cron_networth_snapshot (finance_rw).
+--   Eingabe: keine. Aufrufer: Zeitplan finance.networth_snapshot (finance_rw).
 --   Rueckgabe: {ok:true, snapshot_date, net_worth_eur (aus den geschriebenen Zeilen, je (Person, bucket, Klasse) gerundet
 --     wie networth_by_asset_class; Kredite negativ), has_fx_gap (mind. ein Wert ohne Wechselkurs)}. Keine ok:false-Zweige.
 --   Seiteneffekte: DELETE + INSERT auf finance.networth_snapshots (nur snapshot_date = heute), in einer Transaktion.

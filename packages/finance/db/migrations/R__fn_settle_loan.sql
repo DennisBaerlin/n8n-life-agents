@@ -36,7 +36,7 @@ $$;
 --     das Kreditkonto (fn_loan_debit_currency_reason) oder Depot-/Kreditkonto (fn_bookable_account_reason) ->
 --     {ok:false, reason}; Kredit nicht gefunden / mehrdeutig -> {ok:false, code:'not_found'|'ambiguous', candidates};
 --     Datum in der Zukunft -> code payoff_in_future; nicht aufloesbares Datum -> code invalid_date; unlesbarer settlement_amount (fn_resolve_numeric_inputs) -> {ok:false, reason}.
---   Eingabe jsonb: loan_name, debit_account_id (n8n-resolved), settlement_date (optional; leer = heute, auch relativ),
+--   Eingabe jsonb: loan_name, debit_account_id (vom Werkzeug aufgeloest), settlement_date (optional; leer = heute, auch relativ),
 --     settlement_amount (optional; default = Restschuld), new_loan_name (nur Umschuldung).
 --   RUECKGABE: {ok:true, settlement_tx_id (Umschuldung: null), principal_tx_id, remaining_debt, interest, card_lines (Abloesung liegt im bestaetigten
 --   Kontostand -> der Stand bleibt, fn_offset_confirmed_trade; Umschuldung: neuer Kredit, seine Restschuld, Differenz + Hinweis, wenn er

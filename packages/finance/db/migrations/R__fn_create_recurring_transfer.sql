@@ -9,7 +9,7 @@
 --   amount wird quellseitig negativ gespeichert (Geld verlaesst die Quelle); gebucht wird abs(amount).
 --   INSERT laeuft ueber den gemeinsamen Helper fn_add_recurring_payment (single source) + Folge-UPDATE
 --   fuer target_account_id (eine Transaktion, atomar). Der No-Self-Transfer-CHECK ist der Backstop.
---   Eingabe jsonb: name, from_account_id (n8n-resolved), to_account_id (n8n-resolved), amount (positiv),
+--   Eingabe jsonb: name, from_account_id (vom Werkzeug aufgeloest), to_account_id (vom Werkzeug aufgeloest), amount (positiv),
 --   schedule_interval (opt, default 1), schedule_unit, schedule_day_of_month (opt), first_payment_date,
 --   valid_from (opt, default first_payment_date), valid_to (opt; letzter gueltiger Tag, inklusiv -> gespeichert
 --   wird der Folgetag, Konvention [valid_from, valid_to) exklusiv), notes (opt).
@@ -23,10 +23,10 @@
 --   free_after bei until_free_money), execution} + optional savings_funding (fn_savings_funding_fold, Bericht ohne Frage:
 --   Spar-Deckung von Quelle und Ziel nach dem Write, je Deckungs-Konto eine Kartenzeile „Danach ...").
 --   card_lines tragen den Bank-Hinweis (fn_bank_note_recorded 'bank_setup': selbst bei der Bank einrichten), ausser bei
---   executed_by bank/manual und bei until_free_money (dort sagt der Schlusssatz des Workflows es schon).
+--   executed_by bank/manual und bei until_free_money (dort sagt der Schlusssatz des Werkzeugs es schon).
 --   fn_bank_note_recorded schreibt dazu einen offenen Punkt in finance.bank_todos (auch bei until_free_money).
 --   execution = aufgeloeste Ausfuehrung (bank|manual|unknown, fn_transfer_executed_by) als eigenes Feld, bewusst nicht unter
---   effective: New-FnWriteGate mischt effective in die Eingabe des echten Writes, ein abgeleitetes manual/unknown wuerde
+--   effective: das Tor (write_tool.ts) mischt effective in die Eingabe des echten Writes, ein abgeleitetes manual/unknown wuerde
 --   sonst fest gespeichert.
 --   Korrigierbar (amount<=0 oder unlesbar / Quelle==Ziel / Depot- oder Kreditkonto als Bein (fn_bookable_account_reason) /
 --   until_free_money mit valid_to / ungueltiger executed_by / Buchungstag (fn_schedule_dom_reason) / Ablehnung von
@@ -148,7 +148,7 @@ BEGIN
                                               FROM finance.recurring_payments r WHERE r.id = v_rp_id)
                                         || COALESCE(v_end, '{}'::jsonb),
                            'execution', finance.fn_transfer_executed_by(v_rp_id)),
-        -- Bank-Hinweis als letzte Kartenzeile; until_free_money hat seinen eigenen Bank-Satz im Workflow
+        -- Bank-Hinweis als letzte Kartenzeile; until_free_money hat seinen eigenen Bank-Satz im Werkzeug
         finance.fn_merge_fold(v_fold, jsonb_build_object('card_lines',
             CASE WHEN v_free THEN (SELECT '[]'::jsonb FROM finance.fn_bank_note_recorded(v_rp_id, 'bank_setup')) ELSE finance.fn_bank_note_recorded(v_rp_id, 'bank_setup') END)));
 END;

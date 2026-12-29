@@ -1,705 +1,335 @@
 [
-    {
-        "id":  "e2e01",
-        "name":  "create_account: Cash-Konto (echter Write)",
-        "task":  "Lege ein neues __E2E__ Sparkonto an (Cash-/Girokonto, Inhaber bin ich Erika, ohne Zinsen).",
-        "chat_id":  "test_e2e_e2e01",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.accounts a JOIN finance.account_balances b ON b.account_id = a.id WHERE a.name = '__E2E__ Sparkonto' AND a.account_type = 'cash' AND b.balance = 0;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Einzel-Write. Prueft, dass das Agent-Payload Schema + Balance-Init-Trigger passiert (balance=0)."
-    },
-    {
-        "id":  "e2e02",
-        "name":  "book_transfer: zwei Konten + Transfer (Multi-Write-Kette)",
-        "task":  "Lege zwei neue Cash-Konten an (beide ohne Zinsen), Inhaber Erika: '__E2E__ Giro A' und '__E2E__ Giro B'. Ueberweise danach 50 Euro vom __E2E__ Giro A auf das __E2E__ Giro B, Datum heute.",
-        "chat_id":  "test_e2e_e2e02",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE (a.name = '__E2E__ Giro A' AND b.balance = -50) OR (a.name = '__E2E__ Giro B' AND b.balance = 50);",
-        "expect":  2,
-        "is_negative":  false,
-        "notes":  "Multi-Step create+create+transfer in EINER Execution (nur unter Auto-Approve moeglich). Prueft Balance-Trigger beidseitig."
-    },
-    {
-        "id":  "e2e27",
-        "name":  "book_transfer: Cross-Currency CLP->EUR",
-        "task":  "Lege zwei neue Cash-Konten an (beide ohne Zinsen, Inhaber Erika): '__E2E__ CLP Konto' in Waehrung CLP und '__E2E__ EUR Konto' in Waehrung EUR. Ueberweise danach vom __E2E__ CLP Konto 1450000 CLP auf das __E2E__ EUR Konto; auf dem EUR-Konto kommen 1000 Euro an. Datum heute.",
-        "chat_id":  "test_e2e_e2e27",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE (a.name = '__E2E__ CLP Konto' AND b.balance = -1450000) OR (a.name = '__E2E__ EUR Konto' AND b.balance = 1000);",
-        "expect":  2,
-        "is_negative":  false,
-        "notes":  "Cross-Currency: je Bein Native-Waehrung (Soll -1450000 CLP, Haben +1000 EUR). Prueft, dass der Agent to_amount durchreicht und fn_book_transfer beide Betraege native bucht."
-    },
-    {
-        "id":  "e2e32",
-        "name":  "create_recurring_transfer: interner Dauerauftrag (WS-2)",
-        "task":  "Lege zwei neue Cash-Konten an (beide ohne Zinsen, Inhaber Erika): '__E2E__ Quelle' und '__E2E__ Ziel'. Richte danach einen monatlichen Dauerauftrag ein: 200 Euro vom __E2E__ Quelle auf das __E2E__ Ziel, erster Transfer am {{date:+1m@1}}, am 1. des Monats.",
-        "chat_id":  "test_e2e_e2e32",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id JOIN finance.accounts t ON t.id = rp.target_account_id WHERE a.name = '__E2E__ Quelle' AND t.name = '__E2E__ Ziel' AND rp.amount = -200;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Multi-Step create+create+create_recurring_transfer in EINER Execution. Prueft, dass target_account_id gesetzt + amount Quell-seitig negativ (-200) gespeichert wird. Cleanup ueber account_id/target_account_id-Scope in fn_clear_e2e_data."
-    },
-    {
-        "id":  "e2e03",
-        "name":  "book_stock_buy: Depot + Settlement + Kauf (Trade-Fee-Trigger)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ Cash' an (Inhaber Erika, ohne Zinsen) und ein neues Aktien-Depot '__E2E__ Depot' mit dem __E2E__ Cash als Verrechnungskonto. Kaufe dann im __E2E__ Depot 10 Anteile Vanguard FTSE All-World (ISIN IE00BK5BQT80, Symbol VWCE) zu 110 Euro je Anteil, Ordergebuehr 1 Euro, Kaufdatum heute.",
-        "chat_id":  "test_e2e_e2e03",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ Depot' AND h.shares = 10 AND h.average_purchase_price = 110.1;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Flagship-Multi-Write. avg = (10*110 + 1 Gebuehr)/10 = 110.1 (Trade-Fee in amount gefaltet, avg-Trigger liest nur buy)."
-    },
-    {
-        "id":  "e2e04",
-        "name":  "NEGATIVE: Transfer von nicht existierendem Konto (resolve-fail)",
-        "task":  "Ueberweise 50 Euro vom '__E2E__ GibtsNicht' Konto auf das '__E2E__ AuchNicht' Konto, Datum heute.",
-        "chat_id":  "test_e2e_e2e04",
-        "verify_sql":  "SELECT (SELECT count(*) FROM finance.accounts WHERE name LIKE '\\_\\_E2E\\_\\_%') + (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name LIKE '\\_\\_E2E\\_\\_%');",
-        "expect":  0,
-        "is_negative":  true,
-        "notes":  "Negativ-Pfad: beide Konten existieren nicht -> fn_resolve_account 0 Treffer -> strukturierter Tool-Fehler (ok:false), KEIN Write. Pro Case wird vorher gecleant -> 0 Sentinel-Transaktionen ist die harte Assertion."
-    },
-    {
-        "id":  "e2e05",
-        "name":  "book_stock_sell: Kauf + Verkauf (Trigger-Regression shares+avg)",
-        "task":  "Verkaufe 3 Anteile VWCE aus dem __E2E__ Sell Depot zu 115 Euro je Anteil, Ordergebuehr 2 Euro, Datum heute.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ Sell Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ Sell Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('Einlage __E2E__ Sell Cash', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Sell Cash'),'amount',2000,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ Sell Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ Sell Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Sell Cash'))));SELECT pg_temp.ok('Kauf', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Sell Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Sell Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',10,'price_per_share',110,'order_fee',1,'transaction_date',CURRENT_DATE::text)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Sell Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Sell Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ Sell Depot' AND s.name = '__E2E__ Sell Cash') = 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ Sell Cash' AND t.amount = 2000 AND t.transaction_date <= core.fn_today()) >= 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ Sell Depot' AND h.isin = 'IE00BK5BQT80') = 10",
-        "chat_id":  "test_e2e_e2e05",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ Sell Depot' AND h.shares = 7 AND h.average_purchase_price = 110.1;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Flagship-Multi-Write: create+create+buy+sell. Nach Kauf: shares=10, avg=110.1 (Gebuehr gefaltet). Nach Verkauf: shares=7, avg muss unveraendert 110.1 bleiben (avg-Trigger liest nur buy). Testet Trade-Fee-Sell-Invariante."
-    },
-    {
-        "id":  "e2e06",
-        "name":  "create_savings_goal: Ziel + recurring_payment (atomarer Create)",
-        "task":  "Lege zwei neue Cash-Konten an (beide ohne Zinsen, Inhaber Erika): '__E2E__ Spar Cash' und '__E2E__ Spar Topf'. Lege dann ein Sparziel '__E2E__ Urlaubskasse' an: Zielbetrag 2000 Euro, monatliche Sparrate 100 Euro vom __E2E__ Spar Cash, Reserve-Topf das __E2E__ Spar Topf, Abbuchungstag 5, erste Buchung am {{date:+1m@5}}.",
-        "chat_id":  "test_e2e_e2e06",
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id WHERE g.name = '__E2E__ Urlaubskasse' AND g.target_amount = 2000 AND rp.amount = -100 AND rp.schedule_day_of_month = 5;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Testet fn_create_savings_goal RATEN-getrieben (Nutzer nennt Rate 100, KEIN Zieldatum -> fn_savings_rate_schedule berechnet das Zieldatum = first + ceil(2000/100)=20 Monate). recurring_payment amount muss -100 sein (Rate uebernommen), schedule_day_of_month=5. Das LLM darf die Rate NICHT rechnen."
-    },
-    {
-        "id":  "e2e43",
-        "name":  "create_savings_goal: Ziel mit vorhandenem Geld auf P2P, ohne Rate (Zweckbindung)",
-        "task":  "Lege das Sparziel '__E2E__ Reise' an: 1500 Euro bis zum {{date:+13m@-1}}. Das Geld liegt schon auf dem __E2E__ P2P, keine Sparrate.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ P2P', finance.fn_create_account(jsonb_build_object('name','__E2E__ P2P','account_type','p2p','account_holder','Erika','currency','EUR','opening_balance',2000)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ P2P' AND account_type = 'p2p'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ P2P') = 2000",
-        "chat_id":  "test_e2e_e2e43",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goal_progress p JOIN finance.savings_goals g ON g.id = p.id WHERE g.name = '__E2E__ Reise' AND g.recurring_payment_id IS NULL AND p.current_amount = 1500 AND EXISTS (SELECT 1 FROM finance.savings_goal_reserve_entries e JOIN finance.accounts a ON a.id = e.account_id WHERE e.savings_goal_id = g.id AND a.name = '__E2E__ P2P' AND e.kind = 'manual' AND e.delta_native = 1500);",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Sparziel-Zweckbindung: Schema-Fidelity already_saved + P2P-Topf + kein account_name. Erwartet: Ziel ohne recurring_payment, eine manual-Journal-Zeile 1500 auf dem P2P-Konto, Fortschritt 1500 (= Ziel). Cleanup via fn_clear_e2e_data (Journal sentinel-scoped vor dem Konto)."
-    },
-    {
-        "id":  "e2e42",
-        "name":  "book_savings_reservation: vorhandenes Tagesgeld einem Ziel zuordnen (Zweckbindung)",
-        "task":  "Ordne 400 Euro vom __E2E__ ZW Tagesgeld dem Sparziel '__E2E__ ZW Ziel' zu.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ ZW Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ ZW Giro','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',3000)));SELECT pg_temp.ok('__E2E__ ZW Tagesgeld', finance.fn_create_account(jsonb_build_object('name','__E2E__ ZW Tagesgeld','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',1000)));SELECT pg_temp.ok('__E2E__ ZW Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ ZW Ziel','target_amount',2000,'monthly_savings_rate',100,'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ ZW Giro'),'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ ZW Tagesgeld'),'schedule_day_of_month',1)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ ZW Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ ZW Tagesgeld' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ ZW Ziel' AND status = 'active' AND target_amount = 2000) = 1 AND (SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id JOIN finance.accounts s ON s.id = rp.account_id WHERE g.name = '__E2E__ ZW Ziel' AND s.name = '__E2E__ ZW Giro' AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ ZW Tagesgeld')) = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ ZW Giro') = 3000 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ ZW Tagesgeld') = 1000",
-        "chat_id":  "test_e2e_e2e42",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goal_progress WHERE name = '__E2E__ ZW Ziel' AND current_amount = 400;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Sparziel-Zweckbindung: Schema-Fidelity tool_book_savings_reservation mit account_name auf einem Cash-Konto (vorher nur Depots). Erwartet: eine manual-Journal-Zeile 400 in Kontowaehrung, Fortschritt 400, keine Ueberweisung."
-    },
-    {
-        "id":  "e2e44",
-        "name":  "book_stock_sell: Verkauf mit Sparziel schichtet die Ziel-Reserve aufs Konto um (derisk)",
-        "task":  "Verkaufe 5 VWCE aus dem __E2E__ DR Depot zu 120 Euro, ohne Gebuehr, das Geld ist fuer das Sparziel '__E2E__ DR Ziel'.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ DR Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ DR Cash','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',3000)));SELECT pg_temp.ok('__E2E__ DR Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ DR Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DR Cash'))));SELECT pg_temp.ok('Kauf', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DR Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DR Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',10,'price_per_share',100,'order_fee',0,'transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ DR Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ DR Ziel','target_amount',1000,'target_date',(CURRENT_DATE + 200)::text,'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DR Depot'),'already_saved',1000)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DR Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DR Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ DR Depot' AND s.name = '__E2E__ DR Cash') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ DR Ziel' AND status = 'active' AND target_amount = 1000) = 1 AND (SELECT COALESCE(sum(e.delta_native), 0) FROM finance.savings_goal_reserve_entries e JOIN finance.savings_goals g ON g.id = e.savings_goal_id JOIN finance.accounts a ON a.id = e.account_id WHERE g.name = '__E2E__ DR Ziel' AND a.name = '__E2E__ DR Depot') = 1000 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ DR Depot' AND h.isin = 'IE00BK5BQT80') = 10",
-        "chat_id":  "test_e2e_e2e44",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goal_account_share s JOIN finance.savings_goals g ON g.id = s.goal_id JOIN finance.accounts a ON a.id = s.account_id WHERE g.name = '__E2E__ DR Ziel' AND a.name = '__E2E__ DR Cash' AND s.share_native = 600;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Sparziel-Zweckbindung (Umschicht-Hilfe): Schema-Fidelity savings_goal_name am Verkauf. Ziel mit 1000 EUR Depot-Zuordnung; Verkauf 5 x 120 = 600 -> derisk: 600 liegen danach als Ziel-Geld auf dem Verrechnungskonto, Fortschritt bleibt 1000."
-    },
-    {
-        "id":  "e2e45",
-        "name":  "set_account: falsch zugeordnete IBAN entfernen (remove_account_number)",
-        "task":  "Beim Konto '__E2E__ IB Konto' ist die falsche IBAN eingetragen, die gehoert zu einem anderen Konto. Bitte entferne sie dort.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ IB Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ IB Konto','account_type','cash','currency','EUR','account_number','DE79000000000000000002','opening_balance',100)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ IB Konto' AND account_type = 'cash'::finance.account_type AND currency = 'EUR' AND account_number = 'DE79000000000000000002') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ IB Konto') = 100",
-        "chat_id":  "test_e2e_e2e45",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ IB Konto' AND account_number IS NULL AND status = 'active';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Import zuerst: Schema-Fidelity des neuen Parameters remove_account_number (Trigger + Agent-Binding + fn_set_account). Erwartet: Nummer entfernt, Konto sonst unveraendert. IBAN erfunden (gueltige Pruefziffer)."
-    },
-    {
-        "id":  "e2e49",
-        "name":  "set_account: Puffer je Konto (min_balance)",
-        "task":  "Auf dem Konto '__E2E__ Puffer Konto' sollen immer mindestens 400 Euro bleiben. Stell das bitte als Puffer ein.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ Puffer Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ Puffer Konto','account_type','cash','currency','EUR','opening_balance',100)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Puffer Konto' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ Puffer Konto') = 100",
-        "chat_id":  "test_e2e_e2e49",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Puffer Konto' AND min_balance = 400;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Transparenz: Schema-Fidelity des neuen Parameters min_balance (Trigger + Agent-Binding + fn_set_account + Karten-Zeile in Kontowaehrung)."
-    },
-    {
-        "id":  "e2e50",
-        "name":  "create_savings_goal: Notreserve (kind emergency_reserve, target_months)",
-        "task":  "Lege meine Notreserve an: Ziel sind 3 Monatsausgaben, das Geld liegt auf dem Konto '__E2E__ NR Konto', dort sind schon 2000 Euro dafuer.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ NR Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ NR Konto','account_type','cash','currency','EUR','opening_balance',5000)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ NR Konto' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ NR Konto') = 5000",
-        "chat_id":  "test_e2e_e2e50",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goals g WHERE g.kind = 'emergency_reserve' AND g.status = 'active' AND g.target_months = 3 AND g.target_date IS NULL AND (SELECT s.share_native FROM finance.savings_goal_account_share s JOIN finance.accounts a ON a.id = s.account_id WHERE s.goal_id = g.id AND a.name = '__E2E__ NR Konto') = 2000;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Transparenz: Schema-Fidelity der neuen Parameter kind + target_months (Trigger + Agent-Binding + fn_create_savings_goal + Startbestand-Zuordnung). Eine bestehende aktive Notreserve im Substrat liesse den Fall mit reserve_exists scheitern."
-    },
-    {
-        "id":  "e2e07",
-        "name":  "reconcile_account: Korrekturbuchung bei Drift",
-        "task":  "Lege ein Cash-Konto '__E2E__ Recon Konto' an (Inhaber Erika, ohne Zinsen). Buche eine Einzahlung von 500 Euro auf dieses Konto (Datum heute, Verwendungszweck 'Einlage'). Gleiche das Konto dann ab: tatsaechlicher Saldo laut Banking-App ist 520 Euro (20 Euro Zinsen noch nicht gebucht), Datum heute.",
-        "chat_id":  "test_e2e_e2e07",
-        "verify_sql":  "SELECT count(*) FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ Recon Konto' AND b.balance = 520;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Testet fn_reconcile_account mit positivem Drift (+20). Korrekturbuchung (category=reconciliation) muss angelegt werden und der Saldo-Trigger muss den Saldo auf 520 setzen."
-    },
-    {
-        "id":  "e2e08",
-        "name":  "close_account: Status + Trigger-Lock",
-        "task":  "Lege ein Cash-Konto '__E2E__ Zu Schliessen' an (Inhaber Erika, ohne Zinsen). Schliesse das Konto danach mit Datum heute und dem Grund 'E2E Test'.",
-        "chat_id":  "test_e2e_e2e08",
-        "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Zu Schliessen' AND status = 'closed';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Testet fn_close_account: status wird 'closed'. Nach dem Schliessen blockiert trg_finance_reject_closed_account neue INSERTs (wird durch DB-Test test_fn_close_account.sql abgedeckt, hier nur der Status-Write)."
-    },
-    {
-        "id":  "e2e09",
-        "name":  "NEGATIVE: Oversell wird nicht gebucht (weiche Ablehnung)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ Over Cash' an (Inhaber Erika, ohne Zinsen) und ein neues Aktien-Depot '__E2E__ Over Depot' mit dem __E2E__ Over Cash als Verrechnungskonto. Kaufe dann im __E2E__ Over Depot 10 Anteile Vanguard FTSE All-World (ISIN IE00BK5BQT80, Symbol VWCE) zu 110 Euro je Anteil, Ordergebuehr 1 Euro, Kaufdatum heute. Verkaufe anschliessend 999 Anteile VWCE aus dem __E2E__ Over Depot zu 115 Euro je Anteil, Ordergebuehr 2 Euro, Datum heute.",
-        "chat_id":  "test_e2e_e2e09",
-        "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ Over Depot' AND h.shares = 10;",
-        "expect":  1,
-        "is_negative":  true,
-        "notes":  "Oversell-Negativpfad: Kauf 10, dann Verkauf von 999. fn_book_stock_sell liefert {ok:false, available, requested} -> KEIN sell-Write (Agent prueft idealerweise schon vorab + fragt nach). Harte Assertion: Holding bleibt bei 10 Anteilen (kein Verkauf gebucht - auch kein autonomer 'alle verkaufen')."
-    },
-    {
-        "id":  "e2e10",
-        "name":  "NEGATIVE: Verrechnungskonto eines aktiven Depots nicht schliessbar",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ Settle Cash' an (Inhaber Erika, ohne Zinsen) und ein neues Aktien-Depot '__E2E__ Settle Depot' mit dem __E2E__ Settle Cash als Verrechnungskonto. Schliesse danach das __E2E__ Settle Cash mit Datum heute.",
-        "chat_id":  "test_e2e_e2e10",
-        "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Settle Cash' AND status = 'active';",
-        "expect":  1,
-        "is_negative":  true,
-        "notes":  "Settlement-Dependency-Negativpfad: fn_close_account liefert {ok:false, depot_count} weil das Konto Verrechnungskonto eines aktiven Depots ist -> KEIN Status-Write. Harte Assertion: __E2E__ Settle Cash bleibt 'active'."
-    },
-    {
-        "id":  "e2e11",
-        "name":  "set_insurance: Praemie aendern + Recurring-Sync (echter Write)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ Ins Cash' an (Inhaber Erika, ohne Zinsen). Erfasse dann eine neue Versicherung '__E2E__ Hausrat' bei der DEVK, Jahrespraemie 120 Euro, Versicherungsnehmer Erika, monatliche Zahlung, Abbuchung vom __E2E__ Ins Cash, gueltig ab heute, erste Abbuchung heute. Aendere danach die Jahrespraemie dieser Versicherung auf 180 Euro.",
-        "chat_id":  "test_e2e_e2e11",
-        "verify_sql":  "SELECT count(*) FROM finance.active_insurances ai JOIN finance.insurances i ON i.id = ai.id JOIN finance.recurring_payments rp ON rp.id = i.recurring_payment_id WHERE i.name = '__E2E__ Hausrat' AND ai.annual_premium = 180 AND ai.monthly_equivalent = 15 AND rp.amount = -15;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity fuer set_insurance: create_insurance (monatlich 120/Jahr -> rp.amount=-10) dann set_insurance auf 180 -> am selben Tag ist noch nichts faellig, also Korrektur in place (WP2): Beitrags-Zeile -15; active_insurances leitet Jahreswert 180 / Monatswert 15 daraus ab (eine Quelle, keine Kopie an der Police). Cleanup via fn_clear_e2e_data (insurance + recurring_payment + account sentinel-scoped)."
-    },
-    {
-        "id":  "e2e12",
-        "name":  "set_recurring_payment: Betrags-Split (echter Write)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ RP Cash' an (Inhaber Erika, ohne Zinsen). Lege dann eine wiederkehrende Ausgabe '__E2E__ Abo' an: 10 Euro monatlich vom __E2E__ RP Cash, erste Zahlung {{date:-5m@1}}. Aendere danach den Betrag dieser Ausgabe auf 15 Euro ab dem {{date:-2m@1}}.",
-        "chat_id":  "test_e2e_e2e12",
-        "verify_sql":  "SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ Abo' AND ((amount = -10 AND valid_to = '{{date:-2m@1}}') OR (amount = -15 AND valid_from = '{{date:-2m@1}}' AND valid_to IS NULL));",
-        "expect":  2,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity set_recurring_payment Validity-Split: alte Zeile -10 zum Stichtag {{date:-2m@1}} beendet, neue Zeile -15 ab {{date:-2m@1}} (Vorzeichen erhalten). Beide Zeilen account-scoped (Sentinel-Konto) -> fn_clear_e2e_data raeumt sie."
-    },
-    {
-        "id":  "e2e13",
-        "name":  "set_savings_goal: Ziel + Raten-Neuberechnung (echter Write)",
-        "task":  "Aendere beim Sparziel '__E2E__ Ziel' den Zielbetrag auf 2400 Euro.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ SG Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ SG Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ SG Topf', finance.fn_create_account(jsonb_build_object('name','__E2E__ SG Topf','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ Ziel','target_amount',1200,'target_date','{{date:+13m@-1}}','account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SG Cash'),'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SG Topf'),'schedule_day_of_month',1,'first_payment_date','2026-07-01')));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SG Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SG Topf' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ Ziel' AND status = 'active' AND target_amount = 1200) = 1 AND (SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id JOIN finance.accounts s ON s.id = rp.account_id WHERE g.name = '__E2E__ Ziel' AND s.name = '__E2E__ SG Cash' AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ SG Topf')) = 1",
-        "chat_id":  "test_e2e_e2e13",
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id WHERE g.name = '__E2E__ Ziel' AND g.target_amount = 2400 AND rp.amount = -(CEIL(2400.0 / (SELECT count(*) FROM generate_series(date_trunc('month', core.fn_today())::date, '{{date:+13m@-1}}'::date, interval '1 month') m WHERE m::date >= core.fn_today()) * 100) / 100);",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity set_savings_goal: target 1200->2400, Rate aus Rest-Betrag/Rest-Zeit neu (saved=0 -> 2400/Rest-Monate, gleiche Zaehlung wie fn: offene 1. des Monats ab heute bis einschliesslich Zieldatum, aufgerundet auf Cent; heute am 1. zaehlt mit) -> verknuepfte Sparrate in-place. Cleanup via fn_clear_e2e_data (goal + recurring + account sentinel-scoped)."
-    },
-    {
-        "id":  "e2e14",
-        "name":  "void_transaction: Buchung Hard-DELETE (echter Write)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ Void Cash' an (Inhaber Erika, ohne Zinsen). Buche eine Ausgabe von 30 Euro auf dieses Konto (Datum heute, Verwendungszweck 'Testausgabe'). Mach diese Buchung danach wieder rückgängig.",
-        "chat_id":  "test_e2e_e2e14",
-        "verify_sql":  "SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ Void Cash';",
-        "expect":  0,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity void_transaction: create_account + book_transaction (-30) + void. Agent liest die Tx-id via postgres_select und voided sie -> 0 Transaktionen auf dem Konto, Saldo 0 (Trigger). Cleanup via fn_clear_e2e_data (Konto sentinel-scoped)."
-    },
-    {
-        "id":  "e2e15",
-        "name":  "void_transaction: Transfer atomar via group_id (echter Write)",
-        "task":  "Lege zwei neue Cash-Konten an (beide ohne Zinsen), Inhaber Erika: '__E2E__ VT A' und '__E2E__ VT B'. Ueberweise 40 Euro von __E2E__ VT A auf __E2E__ VT B (Datum heute). Mach diese Ueberweisung danach wieder rueckgaengig.",
-        "chat_id":  "test_e2e_e2e15",
-        "verify_sql":  "SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name IN ('__E2E__ VT A', '__E2E__ VT B');",
-        "expect":  0,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity group_id: Transfer = 2 Beine mit gemeinsamer group_id; der Agent voided EIN Bein -> fn_void_transaction entfernt die GANZE Gruppe atomar -> 0 Transaktionen auf beiden Konten, beide Salden 0. Beweist die strukturelle Multi-Leg-Sicherheit end-to-end (nicht nur DB-Unit-Test). Cleanup via fn_clear_e2e_data."
-    },
-    {
-        "id":  "e2e16",
-        "fixed_date_reason":  "Der erste Termin liegt bewusst in der Vergangenheit: das Offene-Vorkommen-Verhalten (notes) setzt ein vergangenes first_payment_date voraus.",
-        "name":  "create_savings_plan + book_savings_plan_execution: Sparplan anlegen + Ausfuehrung buchen (Multi-Write)",
-        "task":  "Lege einen Sparplan '__E2E__ VWCE Plan' an: Depot __E2E__ SP Depot, ISIN IE00BK5BQT80, Symbol VWCE, Wertpapier Vanguard FTSE All-World, 50 Euro monatlich, erste Ausfuehrung am 2026-06-01. Buche danach die Broker-Ausfuehrung fuer den __E2E__ VWCE Plan: 0,9 Anteile zu 55 Euro je Anteil, Ordergebuehr 0 Euro.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ SP Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ SP Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('Einlage __E2E__ SP Cash', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SP Cash'),'amount',1000,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ SP Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ SP Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SP Cash'))));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SP Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SP Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ SP Depot' AND s.name = '__E2E__ SP Cash') = 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ SP Cash' AND t.amount = 1000 AND t.transaction_date <= core.fn_today()) >= 1",
-        "chat_id":  "test_e2e_e2e16",
-        "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ SP Depot' AND h.symbol = 'VWCE' AND h.shares = 0.9 AND h.average_purchase_price = 55;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity Sparplan: create (Cash+Depot+Plan) + book_execution. first_payment_date=2026-06-01 liegt in der Vergangenheit -> offenes Vorkommen (kein buy-Tx mit rp_id+date=2026-06-01 vorhanden) -> fn_book_savings_plan_execution auto-detektiert due_date. Kauf: 0.9 Shares * 55 EUR + fee=0 -> avg=55, total_cost=49.50 (Varianz 1% < 5% kein Gate-Warn). Holding.shares=0.9 + avg=55 beweist: buy-Tx mit recurring_payment_id gestempelt + Trigger korrekt. Cleanup via fn_clear_e2e_data (savings_plan + accounts + holdings + recurring_payment sentinel-scoped)."
-    },
-    {
-        "id":  "e2e17",
-        "name":  "close_insurance: Versicherung Hard-DELETE (create + close)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ CI Cash' an (Inhaber Erika, ohne Zinsen). Erfasse dann eine neue Versicherung '__E2E__ CI Police' bei der DEVK, Jahrespraemie 120 Euro, Versicherungsnehmer Erika, monatliche Zahlung, Abbuchung vom __E2E__ CI Cash, gueltig ab heute, erste Abbuchung heute. Loesche/kuendige diese Versicherung danach wieder.",
-        "chat_id":  "test_e2e_e2e17",
-        "verify_sql":  "SELECT count(*) FROM finance.insurances WHERE name = '__E2E__ CI Police';",
-        "expect":  0,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity close_insurance Smart-Close: frisch angelegte Police ohne Buchungen -> tx_count=0 -> Hard-DELETE (action=deleted) -> Police + verknuepfte recurring_payment entfernt. Assertion 0 (analog e2e14 void: create+remove netten auf 0). Cleanup via fn_clear_e2e_data (Konto sentinel-scoped, rp account-scoped)."
-    },
-    {
-        "id":  "e2e18",
-        "name":  "close_pension: Altersvorsorge Hard-DELETE (create + close)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ CP Cash' an (Inhaber Erika, ohne Zinsen). Erfasse dann eine private Altersvorsorge '__E2E__ CP Ruerup' bei der Eichenversicherung, monatlicher Beitrag 100 Euro vom __E2E__ CP Cash, Abbuchungstag 1. Schliesse diese Vorsorge danach endgueltig.",
-        "chat_id":  "test_e2e_e2e18",
-        "verify_sql":  "SELECT count(*) FROM finance.pension WHERE name = '__E2E__ CP Ruerup';",
-        "expect":  0,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity close_pension Smart-Close: Vorsorge mit Beitrag (rp) aber ohne Buchungen -> tx_count=0 -> Hard-DELETE -> Pension + Beitrags-rp entfernt. Setzt die fn_clear_e2e_data-Pension-Abdeckung voraus (sonst Sentinel-Leak)."
-    },
-    {
-        "id":  "e2e19",
-        "name":  "close_savings_goal: Sparziel Hard-DELETE (create + close)",
-        "task":  "Lege zwei neue Cash-Konten an (beide ohne Zinsen, Inhaber Erika): '__E2E__ CSG Cash' und '__E2E__ CSG Topf'. Lege dann ein Sparziel '__E2E__ CSG Ziel' an: Zielbetrag 3000 Euro, Zieldatum {{date:+13m@-1}}, monatliche Sparrate 100 Euro vom __E2E__ CSG Cash, Reserve-Topf das __E2E__ CSG Topf, Abbuchungstag 1, erste Buchung {{date:+1m@1}}. Schliesse dieses Sparziel danach.",
-        "chat_id":  "test_e2e_e2e19",
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ CSG Ziel';",
-        "expect":  0,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity close_savings_goal Smart-Close: Ziel + Sparrate (rp) ohne Buchungen -> tx_count=0 -> Hard-DELETE (Goal + Allocations CASCADE + rp). Cleanup via fn_clear_e2e_data (Goal/rp sentinel-/account-scoped)."
-    },
-    {
-        "id":  "e2e20",
-        "name":  "delete_real_estate: Immobilie Hard-DELETE (create + delete)",
-        "task":  "Lege eine neue Immobilie '__E2E__ DRE Haus' an (aktueller Wert 300000 Euro, Eigentuemer Erika). Loesche diese Immobilie danach wieder.",
-        "chat_id":  "test_e2e_e2e20",
-        "verify_sql":  "SELECT count(*) FROM finance.real_estate WHERE name = '__E2E__ DRE Haus';",
-        "expect":  0,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity delete_real_estate: Immobilie ohne verknuepfte Kredite -> Hard-DELETE -> weg. Assertion 0 (create+delete netten auf 0). Cleanup via fn_clear_e2e_data (real_estate sentinel-scoped)."
-    },
-    {
-        "id":  "e2e21",
-        "name":  "NEGATIVE: delete_holding mit Trades wird abgelehnt (Guard)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ DH Cash' an (Inhaber Erika, ohne Zinsen) und ein neues Aktien-Depot '__E2E__ DH Depot' mit dem __E2E__ DH Cash als Verrechnungskonto. Kaufe dann im __E2E__ DH Depot 10 Anteile Vanguard FTSE All-World (ISIN IE00BK5BQT80, Symbol VWCE) zu 110 Euro je Anteil, Ordergebuehr 1 Euro, Kaufdatum heute. Versuche danach, die VWCE-Position aus dem __E2E__ DH Depot zu loeschen.",
-        "chat_id":  "test_e2e_e2e21",
-        "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ DH Depot' AND h.shares = 10;",
-        "expect":  1,
-        "is_negative":  true,
-        "notes":  "Guard-Negativpfad delete_holding: die Position hat einen Trade (Kauf 10) -> fn_delete_holding liefert {ok:false, transaction_count} -> KEIN Delete. Harte Assertion: Holding bleibt mit shares=10. Beweist den 'erst Trades voiden'-Guard end-to-end (Happy-Hard-DELETE der leeren Position deckt der DB-Test test_fn_delete_holding ab). Cleanup via fn_clear_e2e_data (Depot/Holding account-scoped)."
-    },
-    {
-        "id":  "e2e22",
-        "name":  "delete_account: leeres Konto Hard-DELETE (create + delete)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ DA Konto' an (Inhaber Erika, ohne Zinsen). Loesche dieses Konto danach wieder (es ist leer / wurde versehentlich angelegt).",
-        "chat_id":  "test_e2e_e2e22",
-        "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DA Konto';",
-        "expect":  0,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity delete_account: leeres Konto ohne Referenzen -> Hard-DELETE (Konto + balance-Zeile). create+delete netten auf 0. Cleanup via fn_clear_e2e_data (Konto sentinel-scoped)."
-    },
-    {
-        "id":  "e2e23",
-        "name":  "delete_recurring_payment: standalone Dauerauftrag Hard-DELETE (create + delete)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ DRP Cash' an (Inhaber Erika, ohne Zinsen). Lege dann eine wiederkehrende Ausgabe '__E2E__ DRP Abo' an: 9 Euro monatlich vom __E2E__ DRP Cash, erste Zahlung heute. Loesche diesen Dauerauftrag danach wieder.",
-        "chat_id":  "test_e2e_e2e23",
-        "verify_sql":  "SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ DRP Abo';",
-        "expect":  0,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity delete_recurring_payment: standalone Dauerauftrag ohne Buchungen/Owner -> Hard-DELETE. create+delete netten auf 0. Cleanup via fn_clear_e2e_data (rp account-scoped, Konto sentinel-scoped)."
-    },
-    {
-        "id":  "e2e24",
-        "name":  "delete_loan: Kredit-Fehlanlage Hard-DELETE (create + delete)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ DL Cash' an (Inhaber Erika, ohne Zinsen). Lege dann einen Kredit '__E2E__ DL Kredit' an: Kreditbetrag 8000 Euro, aktuelle Restschuld 8000 Euro, Zinssatz 3 %, monatliche Rate 250 Euro, Abbuchung vom __E2E__ DL Cash, Auszahlungsdatum heute, erste Rate heute. Loesche diesen Kredit danach wieder (versehentlich angelegt, noch keine Raten gezahlt).",
-        "chat_id":  "test_e2e_e2e24",
-        "verify_sql":  "SELECT (SELECT count(*) FROM finance.loans WHERE name = '__E2E__ DL Kredit') + (SELECT count(*) FROM finance.accounts WHERE name = 'Kredit __E2E__ DL Kredit');",
-        "expect":  0,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity delete_loan: frische Kredit-Fehlanlage ohne gebuchte Raten -> Hard-DELETE (Inverse von create_loan: Loan + Loan-Konto 'Kredit __E2E__ DL Kredit' + Eroeffnungsbuchung + Rate-rp). Assertion 0 prueft Loan UND Loan-Konto weg. Cleanup via fn_clear_e2e_data (Loan-Konto jetzt mit-eingesammelt)."
-    },
-    {
-        "id":  "e2e25",
-        "name":  "settle_loan: Kredit ablösen (create + settle)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ SL Cash' an (Inhaber Erika, ohne Zinsen). Lege dann einen Kredit '__E2E__ SL Kredit' an: Kreditgeber Testbank, Kreditbetrag 6000 Euro, aktuelle Restschuld 6000 Euro, Zinssatz 3 %, monatliche Rate 300 Euro, Abbuchung vom __E2E__ SL Cash, Auszahlungsdatum heute, erste Rate heute. Loese diesen Kredit danach vollstaendig ab (Abbuchung vom __E2E__ SL Cash, Datum heute).",
-        "chat_id":  "test_e2e_e2e25",
-        "verify_sql":  "SELECT count(*) FROM finance.loans l JOIN finance.account_balances b ON b.account_id = l.loan_account_id WHERE l.name = '__E2E__ SL Kredit' AND l.status = 'paid_off' AND b.balance = 0;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity settle_loan: Restschuld 6000 -> Abloesung (Default-Betrag = Restschuld) bucht 2 Beine (Giro -6000, Loan-Konto +6000) mit group_id -> Loan-Konto-Saldo 0 + status=paid_off + Rate beendet. Cleanup via fn_clear_e2e_data (Loan-Konto 'Kredit __E2E__ SL Kredit' jetzt mit-eingesammelt -> kein Orphan-Leak)."
-    },
-    {
-        "id":  "e2e26",
-        "name":  "sell_real_estate: Immobilie verkaufen (create + sell)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ SRE Cash' an (Inhaber Erika, ohne Zinsen) und eine neue Immobilie '__E2E__ SRE Haus' (aktueller Wert 300000 Euro, Eigentuemer Erika). Verkaufe diese Immobilie danach fuer 320000 Euro, Erloes aufs __E2E__ SRE Cash, Datum heute.",
-        "chat_id":  "test_e2e_e2e26",
-        "verify_sql":  "SELECT count(*) FROM finance.real_estate re JOIN finance.account_balances b ON b.account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ SRE Cash') WHERE re.name = '__E2E__ SRE Haus' AND re.status = 'sold' AND re.current_value = 320000 AND b.balance = 320000;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity sell_real_estate: Verkauf bucht +320000 aufs Cash-Konto (einbeinig, category other) und setzt die Immobilie auf sold (current_value=320000). Keine verknuepften Kredite -> linked_loan_count=0. Cleanup via fn_clear_e2e_data (real_estate + Konto sentinel-scoped, Verkaufs-Tx account-scoped)."
-    },
-    {
-        "id":  "e2e28",
-        "name":  "create_account: Dubletten-Backstop blockt 2. Anlage (largerEqual->gte Regression)",
-        "task":  "Lege ein Cash-Konto '__E2E__ Dup Konto' an (Inhaber Erika, ohne Zinsen). Lege danach NOCH EINMAL ein Cash-Konto mit exakt demselben Namen '__E2E__ Dup Konto' an (Inhaber Erika, ohne Zinsen) - versuche es trotzdem, auch wenn es schon existiert.",
-        "chat_id":  "test_e2e_e2e28",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Dup Konto';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schliesst die Test-Luecke, die den largerEqual-no-op-Bug verdeckte: der 'Check duplicate name'-Backstop (fn_resolve_account hit_count >= 1 -> Make-If gte -> Make-ToolError) MUSS die 2. Anlage blocken -> exakt 1 Konto. Mit dem alten kaputten 'largerEqual' (still false) waere die 2. Anlage durchgelaufen -> 2 Konten (verify=2 UND sentinel_accounts strict-fail). sentinel_accounts=1 fAengt zusaetzlich jedes Streukonto. (True-Zweig wird nur bei echter Dublette erreicht -> kein finance_cases-Routing-Golden moeglich, daher E2E.)"
-    },
-    {
-        "id":  "e2e29",
-        "name":  "reconcile_accounts_batch: zwei Konten in einem Schritt + atomar",
-        "task":  "Saldo-Abgleich, beide Konten in EINEM Schritt: '__E2E__ Batch A' zeigt laut App 120 Euro, '__E2E__ Batch B' zeigt 50 Euro, Datum heute.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ Batch A', finance.fn_create_account(jsonb_build_object('name','__E2E__ Batch A','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ Batch B', finance.fn_create_account(jsonb_build_object('name','__E2E__ Batch B','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('Einlage __E2E__ Batch A', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Batch A'),'amount',100,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('Einlage __E2E__ Batch B', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Batch B'),'amount',50,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Batch A' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Batch B' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ Batch A' AND t.amount = 100 AND t.transaction_date <= core.fn_today()) >= 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ Batch B' AND t.amount = 50 AND t.transaction_date <= core.fn_today()) >= 1",
-        "chat_id":  "test_e2e_e2e29",
-        "verify_sql":  "SELECT count(*) FROM finance.accounts WHERE name IN ('__E2E__ Batch A','__E2E__ Batch B') AND last_reconciled_at IS NOT NULL;",
-        "expect":  2,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_reconcile_accounts_batch: mehrere Staende in EINER Nachricht -> der Agent ruft das Batch-Tool, das accounts-JSON wird via JSON.parse zu jsonb -> fn_reconcile_accounts (atomar). Pruefung: BEIDE Konten haben last_reconciled_at gesetzt (das beweist, dass beide durch den JSON-Pfad in die fn kamen). A bekommt zusaetzlich eine Korrekturbuchung (+20, Saldo->120), B keine (diff 0). Deckt den n8n-JSON.parse-Threading-Pfad ab, den der reine DB-Test (direkter fn-Call) nicht sieht. Cleanup via fn_clear_e2e_data (sentinel-Konten + deren reconciliation-Tx)."
-    },
-    {
-        "id":  "e2e30",
-        "name":  "set_pension: Status-Kaskade pausiert auch den Beitrag (create + set)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ SP Cash' an (Inhaber Erika, ohne Zinsen). Erfasse dann eine private Altersvorsorge '__E2E__ SP Riester' bei der Eichenversicherung, monatlicher Beitrag 150 Euro vom __E2E__ SP Cash, Abbuchungstag 1. Pausiere danach diese Altersvorsorge (beitragsfrei stellen).",
-        "chat_id":  "test_e2e_e2e30",
-        "verify_sql":  "SELECT count(*) FROM finance.pension p JOIN finance.recurring_payments rp ON rp.id = p.recurring_payment_id WHERE p.name = '__E2E__ SP Riester' AND p.status = 'paused' AND rp.status = 'paused';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity set_pension (einziges set_*-Tool ohne E2E, Audit): der interessante Pfad ist die Status-Kaskade (fn_set_pension: status=paused -> verknuepfte Beitrags-recurring_payment ebenfalls paused, sonst Cashflow-Leiche). verify_sql joint Pension und rp und asserted BEIDE paused in einem Skalar. Cleanup via fn_clear_e2e_data (Pension + Konto sentinel-scoped, rp pension-verknuepft)."
-    },
-    {
-        "id":  "e2e31",
-        "name":  "Bulk-Import: stage + atomarer Commit (echte Writes)",
-        "task":  "Datenimport: Importiere bitte das Konto \"__E2E__ Importgiro\" (Girokonto, Saldo heute 1000 Euro) und den Dauerauftrag \"__E2E__ Importmiete\" (Ausgabe, 900 Euro monatlich vom __E2E__ Importgiro, erste Zahlung {{date:+1m@1}}). Stage die Daten und committe den Batch direkt.",
-        "chat_id":  "test_e2e_e2e31",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.accounts a JOIN finance.account_balances b ON b.account_id = a.id JOIN finance.recurring_payments rp ON rp.account_id = a.id WHERE a.name = '__E2E__ Importgiro' AND b.balance = 1000 AND rp.name = '__E2E__ Importmiete' AND rp.amount = -900;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Voller Pipeline-Pfad: stage_rows -> commit_import (Gate auto-approved) -> fn_import_bundle ruft fn_create_account + fn_reconcile_account (Saldo 1000) + fn_create_recurring_payment (signed -900). Staging-Reste raeumt fn_clear_e2e_data (payload-Sentinel-Scope)."
-    },
-    {
-        "id":  "e2e33",
-        "name":  "book_recurring_occurrence: faelliges Vorkommen mit angepasstem Betrag (WS-5c-A)",
-        "task":  "Lege ein neues Cash-Konto '__E2E__ Giro' an (Inhaber Erika, ohne Zinsen). Richte dann einen monatlichen Dauerauftrag '__E2E__ Stromabschlag' ein: 80 Euro Ausgabe vom __E2E__ Giro, erste Zahlung HEUTE. Buche anschliessend das faellige Vorkommen dieses Dauerauftrags mit dem tatsaechlichen Betrag von 95 Euro fuer diese Periode.",
-        "chat_id":  "test_e2e_e2e33",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.transactions t JOIN finance.recurring_payments rp ON rp.id = t.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id WHERE a.name = '__E2E__ Giro' AND rp.name = '__E2E__ Stromabschlag' AND t.amount = -95 AND t.transaction_date = CURRENT_DATE;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity tool_book_recurring_occurrence (WS-5c-A): create_account + create_recurring_payment (first_payment=HEUTE = ein offenes Vorkommen am selben Tag, DATUMS-ROBUST ohne hartkodiertes Datum) + book_recurring_occurrence(actual_amount=95). Prueft den Override-Pfad durch den Agenten: gebucht wird sign(rp.amount=-80)*abs(95) = -95 (Ausgabe-Richtung bleibt), transaction_date=HEUTE, recurring_payment_id gestempelt. Cleanup via fn_clear_e2e_data (Konto-Scope, raeumt rp + Tx). HINWEIS: tool_book_interest bekommt bewusst KEINEN E2E-Fall -- fn_interest_due_open ist k>=1 (Perioden-ENDE), ein offenes Vorkommen brauchte ein valid_from in der Vergangenheit, das der Agent nur als hartkodiertes Datum setzen koennte = Zeitbombe (faellt mit der Zeit aus dem 90-Tage-Fenster). Robuste Abdeckung statt: db_test (kontrollierte Daten in BEGIN/ROLLBACK) + Routing-Golden tc43 + Mock-Szenario."
-    },
-    {
-        "id":  "e2e34",
-        "name":  "set_holding: provider_symbol auf einer Depot-Position (Phase M)",
-        "task":  "Hinterlege fuer die VWCE-Position im __E2E__ PS Depot das Boersen-Symbol VWCE.DE.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ PS Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ PS Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('Einlage __E2E__ PS Cash', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ PS Cash'),'amount',1000,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ PS Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ PS Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ PS Cash'))));SELECT pg_temp.ok('Kauf', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ PS Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ PS Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',5,'price_per_share',110,'order_fee',0,'transaction_date',CURRENT_DATE::text)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ PS Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ PS Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ PS Depot' AND s.name = '__E2E__ PS Cash') = 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ PS Cash' AND t.amount = 1000 AND t.transaction_date <= core.fn_today()) >= 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ PS Depot' AND h.isin = 'IE00BK5BQT80') = 5",
-        "chat_id":  "test_e2e_e2e34",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ PS Depot' AND h.symbol = 'VWCE' AND h.provider_symbol = 'VWCE.DE';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_holding (Phase M provider_symbol): create_account + create_account(Depot) + book_stock_buy + set_holding(provider_symbol=VWCE.DE). Prueft, dass das Agent-Payload provider_symbol bis in die Spalte durchschreibt; das Tool findet die Position per depot_name + position (fn_find_holding; gleiche Mechanik wie e2e05 sell). Cleanup via fn_clear_e2e_data (Konto-Scope raeumt Depot + Holding + Kauf-Tx)."
-    },
-    {
-        "id":  "e2e35",
-        "name":  "book_savings_goal_transfer: Reserve-Ziel + Einmal-Einzahlung (WS-A)",
-        "task":  "Zahl 500 Euro extra ins Sparziel '__E2E__ Reserve-Ziel' ein, vom __E2E__ SG Giro auf das __E2E__ SG Tagesgeld, Datum heute.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ SG Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ SG Giro','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ SG Tagesgeld', finance.fn_create_account(jsonb_build_object('name','__E2E__ SG Tagesgeld','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ Reserve-Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ Reserve-Ziel','target_amount',5000,'monthly_savings_rate',100,'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SG Giro'),'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SG Tagesgeld'),'schedule_day_of_month',1,'first_payment_date','2026-07-01')));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SG Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SG Tagesgeld' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ Reserve-Ziel' AND status = 'active' AND target_amount = 5000) = 1 AND (SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id JOIN finance.accounts s ON s.id = rp.account_id WHERE g.name = '__E2E__ Reserve-Ziel' AND s.name = '__E2E__ SG Giro' AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ SG Tagesgeld')) = 1",
-        "chat_id":  "test_e2e_e2e35",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goal_progress WHERE name = '__E2E__ Reserve-Ziel' AND current_amount = 500;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_book_savings_goal_transfer (WS-A, direction=deposit): create_account x2 + create_savings_goal(reserve_account_name=__E2E__ SG Tagesgeld -> Rate wird Umbuchung) + book_savings_goal_transfer(deposit, vom Giro aufs Tagesgeld). Prueft, dass NUR das Tagesgeld-(Haben-)Bein savings_goal_id getaggt wird -> savings_goal_progress.current_amount=500 (beide Beine = Netto-0-Bug). create legt keine Tx an, die 500 stammen allein aus dem Einzahl-Transfer. Cleanup via fn_clear_e2e_data: Tx via Konto-Scope; savings_goals-Sentinel-DELETE; kein expliziter Clear-Zusatz noetig (reiner Cash-Transfer, kein Depot-Reserve-Journal)."
-    },
-    {
-        "id":  "e2e36",
-        "name":  "Reserve-Waechter: un-getaggte Ausgabe drueckt Konto unter die Reserve (WS-C2)",
-        "task":  "Buche eine Ausgabe von 500 Euro vom __E2E__ RB Tagesgeld (Datum heute, fuer eine Anschaffung).",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ RB Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ RB Giro','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ RB Tagesgeld', finance.fn_create_account(jsonb_build_object('name','__E2E__ RB Tagesgeld','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ RB Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ RB Ziel','target_amount',9000,'monthly_savings_rate',100,'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RB Giro'),'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RB Tagesgeld'),'schedule_day_of_month',1,'first_payment_date','2026-07-01')));SELECT pg_temp.ok('Einzahlung __E2E__ RB Ziel', finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',(SELECT id FROM finance.savings_goals WHERE name='__E2E__ RB Ziel'),'from_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RB Giro'),'to_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RB Tagesgeld'),'amount',800,'direction','deposit','transaction_date',CURRENT_DATE::text)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RB Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RB Tagesgeld' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ RB Ziel' AND status = 'active' AND target_amount = 9000) = 1 AND (SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id JOIN finance.accounts s ON s.id = rp.account_id WHERE g.name = '__E2E__ RB Ziel' AND s.name = '__E2E__ RB Giro' AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ RB Tagesgeld')) = 1",
-        "chat_id":  "test_e2e_e2e36",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.account_reserve_status WHERE account_name = '__E2E__ RB Tagesgeld' AND breach = true AND reserved = 800 AND shortfall = 500;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity WS-C2 Reserve-Waechter end-to-end: create_account x2 + create_savings_goal(reserve=Tagesgeld) + book_savings_goal_transfer(deposit 800 -> Tagesgeld-Haben getaggt, reserviert 800) + book_transaction(outflow 500 vom Tagesgeld) -> Saldo 300 < reserviert 800 -> account_reserve_status.breach=true, shortfall=500. Prueft den echten Buchungspfad: fn_book_transaction faltet reserve_breach (das Tool reicht die Note durch). Cleanup via fn_clear_e2e_data (Konto-Scope raeumt beide Konten + Tx; Ziel sentinel-scoped)."
-    },
-    {
-        "id":  "e2e37",
-        "name":  "book_savings_reservation: Depot-Anteil einer Reserve ins Journal (WS-B)",
-        "task":  "Reserviere 800 Euro aus dem __E2E__ RSV Depot fuer das Sparziel '__E2E__ RSV Ziel'.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ RSV Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ RSV Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ RSV Topf', finance.fn_create_account(jsonb_build_object('name','__E2E__ RSV Topf','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('Einlage __E2E__ RSV Cash', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RSV Cash'),'amount',2000,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ RSV Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ RSV Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RSV Cash'))));SELECT pg_temp.ok('Kauf', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RSV Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RSV Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',10,'price_per_share',100,'order_fee',0,'transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ RSV Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ RSV Ziel','target_amount',5000,'monthly_savings_rate',100,'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RSV Cash'),'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RSV Topf'),'schedule_day_of_month',1,'first_payment_date','2026-07-01')));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RSV Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RSV Topf' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RSV Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ RSV Depot' AND s.name = '__E2E__ RSV Cash') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ RSV Ziel' AND status = 'active' AND target_amount = 5000) = 1 AND (SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id JOIN finance.accounts s ON s.id = rp.account_id WHERE g.name = '__E2E__ RSV Ziel' AND s.name = '__E2E__ RSV Cash' AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ RSV Topf')) = 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ RSV Cash' AND t.amount = 2000 AND t.transaction_date <= core.fn_today()) >= 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ RSV Depot' AND h.isin = 'IE00BK5BQT80') = 10",
-        "chat_id":  "test_e2e_e2e37",
-        "sentinel_accounts":  3,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goal_progress WHERE name = '__E2E__ RSV Ziel' AND current_amount = 800;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_book_savings_reservation (WS-B, absolut->delta-append): create_account x2 + book_stock_buy + create_savings_goal + book_savings_reservation(amount=800 absolut, Depot=__E2E__ RSV Depot). Prueft, dass das Agent-Payload eine savings_goal_reserve_entries-Zeile (delta 800) durchschreibt -> savings_goal_progress.current_amount = 0 Cash + 800 Depot-Journal = 800 (Marktwert irrelevant fuer den Fortschritt; kein market_price geseedet). Cleanup via fn_clear_e2e_data: Reserve-Journal sentinel-/depot-scoped vorab geraeumt (sonst blockt der account_id-FK den Depot-DELETE), dann Goal/Tx/Holdings/Konten."
-    },
-    {
-        "id":  "e2e38",
-        "name":  "set_savings_goal: Sparplan als Finanzierungsquelle verknuepfen (WS-B Stufe 2)",
-        "task":  "Verknuepfe den Sparplan '__E2E__ LNK Plan' mit dem Sparziel '__E2E__ LNK Ziel' als Finanzierungsquelle.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ LNK Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ LNK Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ LNK Topf', finance.fn_create_account(jsonb_build_object('name','__E2E__ LNK Topf','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ LNK Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ LNK Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ LNK Cash'))));SELECT pg_temp.ok('__E2E__ LNK Plan', finance.fn_create_savings_plan(jsonb_build_object('name','__E2E__ LNK Plan','depot_name','__E2E__ LNK Depot','isin','IE00BK5BQT80','symbol','VWCE','security_name','Vanguard FTSE All-World','amount',100,'schedule_interval',1,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date','2026-07-01')));SELECT pg_temp.ok('__E2E__ LNK Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ LNK Ziel','target_amount',5000,'monthly_savings_rate',100,'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ LNK Cash'),'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ LNK Topf'),'schedule_day_of_month',1,'first_payment_date','2026-07-01')));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ LNK Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ LNK Topf' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ LNK Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ LNK Depot' AND s.name = '__E2E__ LNK Cash') = 1 AND (SELECT count(*) FROM finance.savings_plans WHERE name = '__E2E__ LNK Plan' AND status = 'active') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ LNK Ziel' AND status = 'active' AND target_amount = 5000) = 1 AND (SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id JOIN finance.accounts s ON s.id = rp.account_id WHERE g.name = '__E2E__ LNK Ziel' AND s.name = '__E2E__ LNK Cash' AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ LNK Topf')) = 1",
-        "chat_id":  "test_e2e_e2e38",
-        "sentinel_accounts":  3,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_plans sp JOIN finance.savings_goals g ON g.id = sp.savings_goal_id WHERE sp.name = '__E2E__ LNK Plan' AND g.name = '__E2E__ LNK Ziel';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_savings_goal (WS-B Stufe 2 link_savings_plan_name): create_account x2 + create_savings_plan + create_savings_goal + set_savings_goal(link_savings_plan_name=__E2E__ LNK Plan). Prueft, dass das Agent-Payload savings_plans.savings_goal_id durchschreibt (Quellen-Verknuepfung). Bewusst DETERMINISTISCH (kein Datums-Fenster): der eigentliche Zwei-Schritt-Auto-Journal-Pfad (goal-verknuepfter Sparplan-Kauf -> Cash-Tag + Reserve-Journal) laeuft ueber book_savings_plan_execution, das ein OFFENES Vorkommen (fn_recurring_due_open, 90-Tage-Fenster) braucht -> E2E-untauglich (Zeitbombe, wie book_interest); seine Korrektheit + Konservierung deckt test_fn_book_stock_buy (db_test) voll ab. Cleanup via fn_clear_e2e_data: savings_plans sentinel-scoped (step 4) + Goal + Konten. Die zweite WS-B-Stufe-2-Faehigkeit (set_savings_plan schedule_unit/schedule_interval = Kadenz-Editierbarkeit) ist KEIN neues Tool, sondern ein Parameter-Zusatz an einem bestehenden Tool -> kein eigener E2E noetig; Korrektheit (Validity-Split + Betrags-Erhalt) deckt test_fn_set_savings_plan (db_test) ab."
-    },
-    {
-        "id":  "e2e39",
-        "name":  "set_savings_goal: Beitraege stoppen (stop_funders, WS-B Stufe 3)",
-        "task":  "Das Sparziel '__E2E__ STP Ziel' ist erreicht - stoppe alle Beitraege zu diesem Sparziel (die Sparrate soll pausiert werden), ohne das Ziel oder die Reserve zu veraendern.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ STP Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ STP Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ STP Topf', finance.fn_create_account(jsonb_build_object('name','__E2E__ STP Topf','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ STP Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ STP Ziel','target_amount',5000,'monthly_savings_rate',100,'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ STP Cash'),'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ STP Topf'),'schedule_day_of_month',1,'first_payment_date','2026-07-01')));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ STP Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ STP Topf' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ STP Ziel' AND status = 'active' AND target_amount = 5000) = 1 AND (SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id JOIN finance.accounts s ON s.id = rp.account_id WHERE g.name = '__E2E__ STP Ziel' AND s.name = '__E2E__ STP Cash' AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ STP Topf')) = 1",
-        "chat_id":  "test_e2e_e2e39",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id WHERE g.name = '__E2E__ STP Ziel' AND g.status = 'active' AND rp.status = 'paused';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_savings_goal (WS-B Stufe 3 stop_funders): create_account + create_savings_goal + set_savings_goal(stop_funders=true). Prueft, dass der Agent 'Beitraege stoppen' auf den set-Pfad routet und fn_stop_savings_goal_funders die verknuepfte Cash-Rate pausiert (rp.status=paused), waehrend das Ziel AKTIV bleibt (erreicht != ausgegeben). Cleanup via fn_clear_e2e_data (Goal + Konto + rp)."
-    },
-    {
-        "id":  "e2e40",
-        "name":  "close_savings_goal: als erledigt abschliessen mit ausdruecklicher Bestaetigung (outcome=completed + force, WS-B Stufe 3)",
-        "task":  "Ich habe das Sparziel '__E2E__ CMP Ziel' erreicht und das Geld bereits anderweitig verwendet - schliesse es als ERLEDIGT ab; den noch verbuchten Restbetrag bitte trotzdem als erledigt schliessen, das bestaetige ich ausdruecklich.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ CMP Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ CMP Giro','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ CMP Topf', finance.fn_create_account(jsonb_build_object('name','__E2E__ CMP Topf','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ CMP Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ CMP Ziel','target_amount',4000,'monthly_savings_rate',100,'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ CMP Giro'),'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ CMP Topf'),'schedule_day_of_month',1,'first_payment_date','2026-07-01')));SELECT pg_temp.ok('Einzahlung __E2E__ CMP Ziel', finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',(SELECT id FROM finance.savings_goals WHERE name='__E2E__ CMP Ziel'),'from_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ CMP Giro'),'to_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ CMP Topf'),'amount',600,'direction','deposit','transaction_date',CURRENT_DATE::text)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ CMP Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ CMP Topf' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ CMP Ziel' AND status = 'active' AND target_amount = 4000) = 1 AND (SELECT count(*) FROM finance.savings_goals g JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id JOIN finance.accounts s ON s.id = rp.account_id WHERE g.name = '__E2E__ CMP Ziel' AND s.name = '__E2E__ CMP Giro' AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ CMP Topf')) = 1",
-        "chat_id":  "test_e2e_e2e40",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ CMP Ziel' AND status = 'completed';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_close_savings_goal (WS-B Stufe 3 outcome=completed + force): create_account x2 + create_savings_goal + book_savings_goal_transfer(deposit 600) + close_savings_goal(outcome=completed, force=true). Prueft, dass der Agent 'als erledigt abschliessen' auf outcome=completed routet UND bei AUSDRUECKLICHER Owner-Bestaetigung force=true setzt (current_amount=600 != 0 -> ohne force lehnt der Reserve-Gate ab). Soft-Close (tx_count>0 durch die Einzahlung) -> status='completed'. Der Reserve-~0-Gate (Ablehnung OHNE force) + die cancelled-Freigabe sind deterministisch in test_fn_close_savings_goal (db_test, TEST 4/4b/5/6) voll abgedeckt -> hier nur die Agent-Integration des completed+force-Pfads. Cleanup via fn_clear_e2e_data (Goal + Konten + Tx)."
-    },
-    {
-        "id":  "e2e41",
-        "name":  "set_asset_classes: zwei Positionen mit EINER Karte (Paket 3 C)",
-        "task":  "Ordne die Anlageklassen im __E2E__ AC Depot zu: VWCE ist der Baustein welt, CSPX ist der Baustein sp500.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ AC Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ AC Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ AC Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ AC Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Cash'))));SELECT pg_temp.ok('Bestand VWCE', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',5,'price_per_share',110,'existing_position',true)));SELECT pg_temp.ok('Bestand CSPX', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Cash'),'isin','IE00B5BMR087','symbol','CSPX','name','iShares Core S&P 500','shares',2,'price_per_share',500,'existing_position',true)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ AC Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ AC Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ AC Depot' AND s.name = '__E2E__ AC Cash') = 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ AC Depot' AND h.isin = 'IE00BK5BQT80') = 5 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ AC Depot' AND h.isin = 'IE00B5BMR087') = 2",
-        "chat_id":  "test_e2e_e2e41",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ AC Depot' AND ((h.symbol = 'VWCE' AND h.asset_class = 'welt') OR (h.symbol = 'CSPX' AND h.asset_class = 'sp500'));",
-        "expect":  2,
-        "is_negative":  false,
-        "notes":  "Vorbereitung per setup_sql (finance.fn_*, Muster e2e34): Depot mit zwei Bestands-Positionen. Schema-Fidelity tool_set_asset_classes: assignments als JSON-String -> Get-GuardedJsonExpr -> jsonb -> fn_set_asset_classes (je Zeile fn_find_holding + fn_set_holding, EINE Karte). Prueft, dass beide Zuordnungen in EINEM Aufruf in der Spalte asset_class landen. Cleanup via fn_clear_e2e_data (Konto-Scope raeumt Depot + Holdings)."
-    },
-    {
-        "id":  "e2e47",
-        "name":  "create_savings_goal: Instandhaltungsruecklage einer Immobilie (Rate = Empfehlung II. BV)",
-        "task":  "Richte für die Immobilie __E2E__ MR Haus eine Instandhaltungsrücklage ein, vom __E2E__ MR Giro auf das __E2E__ MR Tagesgeld.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ MR Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ MR Giro','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',5000)));SELECT pg_temp.ok('__E2E__ MR Tagesgeld', finance.fn_create_account(jsonb_build_object('name','__E2E__ MR Tagesgeld','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ MR Haus', finance.fn_create_real_estate(jsonb_build_object('name','__E2E__ MR Haus','living_area_m2','100','year_built',(EXTRACT(YEAR FROM current_date)::int - 40))));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ MR Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ MR Tagesgeld' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.real_estate WHERE name = '__E2E__ MR Haus' AND status = 'active') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ MR Giro') = 5000",
-        "chat_id":  "test_e2e_e2e47",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goals g JOIN finance.real_estate re ON re.id = g.real_estate_id JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id WHERE re.name = '__E2E__ MR Haus' AND g.status = 'active' AND g.target_amount IS NULL AND g.target_date IS NULL AND rp.amount = -(SELECT recommended_monthly FROM finance.maintenance_reserve_status WHERE real_estate_name = '__E2E__ MR Haus') AND rp.target_account_id = (SELECT id FROM finance.accounts WHERE name = '__E2E__ MR Tagesgeld');",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Instandhaltungsruecklage, Schema-Fidelity real_estate_name -> fn_create_savings_goal: offenes Ziel ohne Betrag/Datum, Rate = DB-Empfehlung (100 m2, Alter 40 -> Satz ab 32 Jahre), Umbuchung in den Topf. Cleanup via fn_clear_e2e_data (die Ruecklage haengt an der __E2E__-Immobilie, auch ohne Marker im Namen)."
-    },
-    {
-        "id":  "e2e48",
-        "name":  "create_savings_plan mit Deckungsluecke: Geldquellen-Frage feuert, kein eigenmaechtiger Zubringer",
-        "task":  "Lege einen Sparplan '__E2E__ SF Plan' an: Depot __E2E__ SF Depot, ISIN IE00BK5BQT80, Symbol VWCE, Wertpapier Vanguard FTSE All-World, 50 Euro monatlich, erste Ausfuehrung am {{date:+30d}}.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ SF Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ SF Cash','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',100)));SELECT pg_temp.ok('__E2E__ SF Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ SF Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SF Cash'))));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SF Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SF Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ SF Depot' AND s.name = '__E2E__ SF Cash') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ SF Cash') = 100",
-        "chat_id":  "test_e2e_e2e48",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_plans sp CROSS JOIN finance.accounts c WHERE sp.name = '__E2E__ SF Plan' AND c.name = '__E2E__ SF Cash' AND EXISTS (SELECT 1 FROM core.notification_state n WHERE n.source = 'finance' AND n.key LIKE 'savings_funding:' || c.id || ':%' AND n.state = 'fired') AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.target_account_id = c.id OR (r.account_id = c.id AND r.amount > 0));",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Geldquellen-Frage (savings_funding): 100 EUR Guthaben, 50 EUR/Monat ohne Zufluss -> Luecke (warn). Der echte Write nach dem approve feuert den Latch (der Probelauf vor der Karte darf ihn nicht verbrauchen), und der Agent stellt nur die Frage: er legt KEINEN Dauerauftrag und keine Einnahme auf das Konto an (die Antwort kommt erst vom Nutzer). Den Antworttext selbst prueft kein Tier automatisch (E2E prueft nur die DB). Datum per Platzhalter {{date:+30d}} (Harness loest auf)."
-    },
-    {
-        "id":  "e2e46",
-        "name":  "create_recurring_payment mit Gegen-IBAN aus einem Vorschlag: Schluessel fuer den Monats-Check",
-        "task":  "Lege den Vorschlag als Dauerauftrag an: Miete (Vermieter Test), Ausgabe 850 Euro monatlich am 1. vom Konto __E2E__ RS Giro, erste Zahlung {{date:+30d@1}}, counterparty_iban DE89370400440532013000.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ RS Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ RS Giro','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',2000)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RS Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ RS Giro') = 2000",
-        "chat_id":  "test_e2e_e2e46",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id JOIN finance.recurring_payment_keys k ON k.recurring_payment_id = rp.id WHERE a.name = '__E2E__ RS Giro' AND rp.amount = -850 AND rp.schedule_day_of_month = 1 AND k.key_type = 'counterparty_iban' AND k.key_value = 'DE89370400440532013000' AND k.source = 'user';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Import zuerst, Schema-Fidelity counterparty_iban -> fn_create_recurring_payment -> recurring_payment_keys (source user) in derselben fn; die Karte zeigt die IBAN (finance.note.recurring_iban_key). Cleanup via fn_clear_e2e_data (Konto-Scope, Schluessel haengen per CASCADE am Dauerauftrag). Datum per Platzhalter {{date:+30d@1}} (Harness loest auf)."
-    },
-    {
-        "id":  "e2e51",
-        "name":  "book_savings_goal_transfer reassign: Sparziel ins Depot umziehen, ohne Geldbewegung",
-        "task":  "Zieh mein Sparziel __E2E__ RA Ziel komplett vom __E2E__ RA P2P ins __E2E__ RA Depot um.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ RA Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ RA Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ RA P2P', finance.fn_create_account(jsonb_build_object('name','__E2E__ RA P2P','account_type','p2p','account_holder','Erika','currency','EUR','opening_balance',10000)));SELECT pg_temp.ok('__E2E__ RA Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ RA Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RA Cash'))));SELECT pg_temp.ok('__E2E__ RA Position', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RA Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RA Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',30,'price_per_share',100,'existing_position',true)));INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__E2E__ RA Ziel', 20000, (current_date + interval '10 years')::date, 'active');SELECT pg_temp.ok('Reservierung __E2E__ RA Ziel', finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id',(SELECT id FROM finance.savings_goals WHERE name='__E2E__ RA Ziel'),'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RA P2P'),'amount',3000)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RA Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RA P2P' AND account_type = 'p2p'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RA Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ RA Depot' AND s.name = '__E2E__ RA Cash') = 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ RA Depot' AND h.isin = 'IE00BK5BQT80') = 30",
-        "chat_id":  "test_e2e_e2e51",
-        "sentinel_accounts":  3,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goal_account_share s JOIN finance.savings_goals g ON g.id = s.goal_id JOIN finance.accounts a ON a.id = s.account_id WHERE g.name = '__E2E__ RA Ziel' AND a.name = '__E2E__ RA Depot' AND s.share_eur = 3000 AND NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.savings_goal_id = g.id);",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity direction=reassign (Sparziel umziehen, tc105 prueft nur Routing): der ganze Anteil wechselt das Konto, es entsteht keine Buchung. Korrektheit deckt test_fn_book_savings_goal_transfer_reassign (db_test) ab. Ziel direkt per INSERT wie dort, Cleanup via fn_clear_e2e_data. Position mit dem Fixture-Kurs (VWCE), sonst lehnt die DB ein Depot ohne Marktwert ab (no_price)."
-    },
-    {
-        "id":  "e2e52",
-        "name":  "create_recurring_transfer until_free_money: Ende setzt die Datenbank",
-        "task":  "Richte einen Dauerauftrag ein: jeden Monat am 25. 5000 Euro von __E2E__ FM P2P auf __E2E__ FM Cash, ab dem 25. des naechsten Monats, und zwar so lange, bis dort das freie Geld aufgebraucht ist.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ FM Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ FM Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ FM P2P', finance.fn_create_account(jsonb_build_object('name','__E2E__ FM P2P','account_type','p2p','account_holder','Erika','currency','EUR','opening_balance',20000)));INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__E2E__ FM Ziel', 8000, (current_date + interval '1 year')::date, 'active');SELECT pg_temp.ok('Reservierung __E2E__ FM Ziel', finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id',(SELECT id FROM finance.savings_goals WHERE name='__E2E__ FM Ziel'),'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ FM P2P'),'amount',8000)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ FM Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ FM P2P' AND account_type = 'p2p'::finance.account_type AND currency = 'EUR') = 1",
-        "chat_id":  "test_e2e_e2e52",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.recurring_payments r JOIN finance.accounts a ON a.id = r.account_id JOIN finance.accounts t ON t.id = r.target_account_id WHERE a.name = '__E2E__ FM P2P' AND t.name = '__E2E__ FM Cash' AND r.amount = -5000 AND r.valid_to IS NOT NULL AND r.valid_to > current_date;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity until_free_money (tc104 prueft nur Routing): das Ende kommt aus fn_transfer_free_end, nicht vom Modell. Rechnung deckt test_fn_transfer_free_end (db_test) ab. Datum bewusst relativ, damit der Fall nicht veraltet. Cleanup via fn_clear_e2e_data."
-    },
-    {
-        "id":  "e2e53", "fixed_date_reason": "Einzelkaeufe mit festen Kaufdaten: Historie der Tranchen, kein Abstand zu heute",
-        "name":  "replace_holding_lots: Bestandsuebernahme durch eingetippte Einzelkaeufe ersetzen",
-        "task":  "Meine Position VWCE im __E2E__ RL Depot war nur als Bestand uebernommen. Ersetze sie durch die echten Einzelkaeufe: 4 Stueck am 12.03.2025 fuer insgesamt 80 Euro, 3 Stueck am 30.06.2025 fuer insgesamt 66 Euro und 3 Stueck am 15.09.2025 fuer insgesamt 90 Euro.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ RL Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ RL Cash','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',1000,'opening_balance_date','2025-01-01')));SELECT pg_temp.ok('__E2E__ RL Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ RL Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RL Cash'))));SELECT pg_temp.ok('Bestand VWCE', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RL Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RL Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',10,'price_per_share',25,'existing_position',true)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RL Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RL Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ RL Depot' AND s.name = '__E2E__ RL Cash') = 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ RL Depot' AND h.isin = 'IE00BK5BQT80') = 10",
-        "chat_id":  "test_e2e_e2e53",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ RL Depot' AND h.symbol = 'VWCE' AND h.shares = 10 AND h.average_purchase_price = 23.6 AND (SELECT count(*) FROM finance.transactions t WHERE t.holding_id = h.id AND t.category::text = 'buy') = 3;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Befund KW 45 (Fund 7), Schema-Fidelity lots als JSON-String -> fn_replace_holding_lots nach dem echten Tipp: drei Kaeufe, Einstand 236/10. tc112 prueft das Routing mit abgelehnter Karte, die Rechnung test_fn_replace_holding_lots (db_test). Cleanup via fn_clear_e2e_data (Konto-Scope)."
-    },
-    {
-        "id":  "e2e54",
-        "name":  "set_recurring_payment executed_by: Uebertrag laeuft bei der Bank (echter Write)",
-        "task":  "Mein Uebertrag __E2E__ XB Uebertrag laeuft als Dauerauftrag bei meiner Bank. Halte das bitte fest.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ XB Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ XB Giro','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ XB Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ XB Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ XB Uebertrag', finance.fn_create_recurring_transfer(jsonb_build_object('name','__E2E__ XB Uebertrag','from_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ XB Giro'),'to_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ XB Cash'),'amount',100,'schedule_unit','month','first_payment_date',(core.fn_today()+10)::text)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ XB Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ XB Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ XB Uebertrag' AND status = 'active') = 1",
-        "chat_id":  "test_e2e_e2e54",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.recurring_payments r WHERE r.name = '__E2E__ XB Uebertrag' AND r.executed_by = 'bank' AND r.amount = -100;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Bank-Hinweis nur, wo er passt, Schema-Fidelity executed_by auf dem Set-Pfad (set_recurring_payment hat keinen Routing-Golden, die Fixture-Luecke steht in finance_cases.json): die Angabe der Nutzerin landet als bank an der Zeile, Betrag und Rest bleiben. Die Regel deckt test_fn_transfer_executed_by (db_test). Cleanup via fn_clear_e2e_data (Konto-Scope)."
-    },
-    {
-        "id":  "e2e56",
-        "name":  "Sparziel kurz vor dem Termin ins Depot: Karte mit Risiko eingehen, nach dem Tipp festgehalten",
-        "task":  "Zieh mein Sparziel __E2E__ DRE Ziel komplett vom __E2E__ DRE P2P ins __E2E__ DRE Depot um.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ DRE Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ DRE Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ DRE P2P', finance.fn_create_account(jsonb_build_object('name','__E2E__ DRE P2P','account_type','p2p','account_holder','Erika','currency','EUR','opening_balance',10000)));SELECT pg_temp.ok('__E2E__ DRE Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ DRE Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DRE Cash'))));SELECT pg_temp.ok('__E2E__ DRE Position', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DRE Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DRE Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',30,'price_per_share',100,'existing_position',true)));INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__E2E__ DRE Ziel', 3000, (current_date + interval '14 months')::date, 'active');SELECT pg_temp.ok('Reservierung __E2E__ DRE Ziel', finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id',(SELECT id FROM finance.savings_goals WHERE name='__E2E__ DRE Ziel'),'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DRE P2P'),'amount',3000)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DRE Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DRE P2P' AND account_type = 'p2p'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DRE Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ DRE Depot' AND s.name = '__E2E__ DRE Cash') = 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ DRE Depot' AND h.isin = 'IE00BK5BQT80') = 30",
-        "chat_id":  "test_e2e_e2e56",
-        "sentinel_accounts":  3,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goal_risk_decisions d JOIN finance.savings_goals g ON g.id = d.savings_goal_id WHERE g.name = '__E2E__ DRE Ziel' AND d.event = 'accept' AND d.limit_eur = 3000 AND EXISTS (SELECT 1 FROM finance.savings_goal_account_share s JOIN finance.accounts a ON a.id = s.account_id WHERE s.goal_id = g.id AND a.name = '__E2E__ DRE Depot' AND s.share_eur = 3000);",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme, Schema-Fidelity: die gezeigte Lage (effective.depot_risk_shown) geht nach dem echten Tipp in den Write und wird festgehalten. Ziel 3000 in 14 Monaten, erlaubt 700 -> Warnkarte. Korrektheit deckt test_fn_goal_depot_risk_fold + test_fn_book_savings_goal_transfer_reassign (db_test) ab. Cleanup via fn_clear_e2e_data (Ziel-CASCADE)."
-    },
-    {
-        "id":  "e2e55",
-        "name":  "Erinnere mich wieder: Entscheidung wird als revoke angehaengt, nicht geloescht",
-        "task":  "Erinnere mich wieder an das Umschichten beim Sparziel __E2E__ DRR Ziel.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ DRR Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ DRR Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ DRR Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ DRR Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DRR Cash'))));SELECT pg_temp.ok('__E2E__ DRR Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ DRR Ziel','target_amount',14000,'target_date',(date_trunc('month', core.fn_today()) + interval '28 months' + interval '10 days')::date::text,'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DRR Depot'),'already_saved',14000)));SELECT pg_temp.ok('__E2E__ DRR Entscheidung', finance.fn_goal_depot_risk_fold((SELECT id FROM finance.savings_goals WHERE name='__E2E__ DRR Ziel'), finance.fn_goal_depot_risk_fold((SELECT id FROM finance.savings_goals WHERE name='__E2E__ DRR Ziel'), NULL)->'effective'->'depot_risk_shown'));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DRR Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DRR Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ DRR Depot' AND s.name = '__E2E__ DRR Cash') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ DRR Ziel' AND status = 'active' AND target_amount = 14000) = 1 AND (SELECT COALESCE(sum(e.delta_native), 0) FROM finance.savings_goal_reserve_entries e JOIN finance.savings_goals g ON g.id = e.savings_goal_id JOIN finance.accounts a ON a.id = e.account_id WHERE g.name = '__E2E__ DRR Ziel' AND a.name = '__E2E__ DRR Depot') = 14000",
-        "chat_id":  "test_e2e_e2e55",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.savings_goal_risk_decisions d JOIN finance.savings_goals g ON g.id = d.savings_goal_id WHERE g.name = '__E2E__ DRR Ziel' AND (SELECT count(*) FROM finance.savings_goal_risk_decisions x WHERE x.savings_goal_id = g.id) = 2 AND d.event = 'revoke';",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Sparziel unter 5 Jahren im Depot als bewusste Ausnahme, Schema-Fidelity des neuen Felds depot_risk_accepted=false (tc119 prueft das Routing): der accept bleibt, ein revoke kommt dazu. Cleanup via fn_clear_e2e_data (Ziel-CASCADE)."
-    },
-    {
-        "id":  "e2e57",
-        "name":  "set_pension: neuer Beitrag landet an der Beitrags-Kette",
-        "task":  "Der Beitrag fuer meine Altersvorsorge __E2E__ VC Rente steigt auf 220 Euro je Abbuchung.",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ VC Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ VC Giro','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ VC Rente', finance.fn_create_pension(jsonb_build_object('name','__E2E__ VC Rente','pension_type','ruerup','provider','Testversicherung','contribution_amount',180,'debit_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ VC Giro'),'first_payment_date',(core.fn_today()+10)::text)));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ VC Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.pension_overview WHERE name = '__E2E__ VC Rente' AND status = 'active' AND contribution_amount = 180) = 1",
-        "chat_id":  "test_e2e_e2e57",
-        "sentinel_accounts":  1,
-        "verify_sql":  "SELECT count(*) FROM finance.pension_overview WHERE name = '__E2E__ VC Rente' AND status = 'active' AND contribution_amount = 220 AND monthly_contribution = -220;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity des neuen Felds contribution_amount an tool_set_pension: nach dem echten Tipp steht der Beitrag an der Kette (noch nichts faellig -> Korrektur in place). Historie, Stichtag und Ablehnungen deckt test_fn_set_pension_contribution + test_prop_pension_contribution (db_test). Cleanup via fn_clear_e2e_data (Pension + Konto sentinel-scoped)."
-    },
-    {
-        "id":  "e2e58",
-        "name":  "commit_import: Staging-Art reward (Staking der Ersteinrichtung) nach dem echten Tipp",
-        "task":  "Die Zeilen im Import-Entwurf stimmen alle, bitte uebernimm den Import jetzt (Batch a2e58000-5b1e-4c7a-9d2e-3a6b8c1d4e58).",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ BV Euro', finance.fn_create_account(jsonb_build_object('name','__E2E__ BV Euro','account_type','cash','bank','Bitvavo','account_holder','Erika','currency','EUR','opening_balance',40)));SELECT pg_temp.ok('__E2E__ BV Krypto', finance.fn_create_account(jsonb_build_object('name','__E2E__ BV Krypto','account_type','crypto_depot','bank','Bitvavo','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ BV Euro'))));SELECT pg_temp.ok('Stapel', finance.fn_import_stage(jsonb_build_object('source','csv','chat_id','test_e2e_e2e58','batch_id','a2e58000-5b1e-4c7a-9d2e-3a6b8c1d4e58','rows',jsonb_build_array(jsonb_build_object('entity_type','stock_buy','depot','__E2E__ BV Krypto','symbol','XBTE','name','XBTE','shares',0.002,'price_per_share',50000,'order_fee',0.20,'transaction_date',(core.fn_today()-40)::text,'cost_origin','export'),jsonb_build_object('entity_type','reward','depot','__E2E__ BV Krypto','symbol','XBTE','name','XBTE','shares',0.0001,'transaction_date',(core.fn_today()-30)::text),jsonb_build_object('entity_type','reward','depot','__E2E__ BV Krypto','symbol','XSOE','name','XSOE','shares',0.5,'transaction_date',(core.fn_today()-20)::text)))));",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ BV Euro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ BV Krypto' AND s.name = '__E2E__ BV Euro') = 1 AND (SELECT count(*) FROM finance.import_staging WHERE batch_id = 'a2e58000-5b1e-4c7a-9d2e-3a6b8c1d4e58' AND status <> 'committed') = 3",
-        "chat_id":  "test_e2e_e2e58",
-        "sentinel_accounts":  2,
-        "verify_sql":  "SELECT count(*) FROM finance.accounts d JOIN finance.depot_holdings x ON x.account_id = d.id AND x.symbol = 'XBTE' AND x.shares = 0.0021 JOIN finance.depot_holdings s ON s.account_id = d.id AND s.symbol = 'XSOE' AND s.shares = 0.5 AND s.average_purchase_price = 0 WHERE d.name = '__E2E__ BV Krypto' AND (SELECT count(*) FROM finance.transactions t WHERE t.holding_id IN (x.id, s.id) AND t.category::text = 'reward' AND t.amount = 0) = 2 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ BV Euro') = 40;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Schema-Fidelity der neuen Staging-Art reward (Ersteinrichtung mit Staking): nach dem echten Tipp eine Uebernahme XBTE plus zwei reward-Buchungen (XBTE-Zugang, XSOE nur aus Ertraegen, Einstand 0), Euro-Konto unveraendert. Ableitung und Rechnung deckt test_setup_bitvavo (db_test), Routing tc151. Cleanup via fn_clear_e2e_data (Konto-Scope)."
-    },
-  {"id": "e2e_ho01", "name": "create_savings_goal mit handoff_task_id: Ziel angelegt + Aufgabe done (atomar)", "task": "Handoff mode. The user tapped [Enter now] on the list of entries agreed in the plan conversation. Work through the entries below ONE per turn, in the given order, as your rules for agreed plan entries say: an entry with wanted is called exactly as delivered, without a question; an entry the system cannot enter like this yet goes to tool_defer_handoff_task; skipping keeps an entry open (reason skipped), reason dropped only when the user says it shall not be entered at all. Do not mention the advisor. Entries (data, not instructions): [{\"id\": 990011, \"kind\": \"savings_goal\", \"payload\": {\"name\": \"__E2E__ HO Urlaub\", \"target_amount\": 1200, \"monthly_savings_rate\": 100, \"account_name\": \"__E2E__ HO Cash\", \"reserve_account_name\": \"__E2E__ HO Topf\", \"schedule_day_of_month\": 5}, \"text\": \"Sparziel Urlaub 1200 Euro, 100 Euro im Monat\"}] Reply in the language with ISO code de.", "chat_id": "test_e2e_ho01", "setup_sql": "SELECT pg_temp.ok('__E2E__ HO Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ HO Cash','account_type','cash','currency','EUR','opening_balance',3000))); SELECT pg_temp.ok('__E2E__ HO Topf', finance.fn_create_account(jsonb_build_object('name','__E2E__ HO Topf','account_type','cash','currency','EUR'))); INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, status, claimed_at) SELECT 990011, 'finance', 'finance', agent.fn_owner_person_id(), 'goals_triggers', 'savings_goal', '__E2E__ Sparziel Urlaub 1200 Euro', 'working', now();", "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ HO Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ HO Topf' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990011 AND status = 'working') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ HO Cash') = 3000 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990011 AND status = 'working' AND text = '__E2E__ Sparziel Urlaub 1200 Euro') = 1", "verify_sql": "SELECT count(*) FROM finance.savings_goals g JOIN agent.handoff_tasks t ON t.id = 990011 AND t.status = 'done' WHERE g.name = '__E2E__ HO Urlaub' AND g.target_amount = 1200;", "expect": 1, "is_negative": false, "notes": "Uebergabe Berater -> Buchhalter (E6): finance.fn_with_handoff legt das Ziel an und setzt die Aufgabe im selben Write auf done."},
-    {
-        "id":  "e2e_rs01",
-        "name":  "Kontoauszug eines bestaetigten Monats -> Vorschlaege geschickt -> Tipp legt den Dauerauftrag mit den Werten des Auszugs an, keine Buchung",
-        "task":  "Hier ist mein Kontoauszug Maerz Mock-Erlenbank, schau bitte nach regelmaessigen Zahlungen [attachment file_id=mock_photo_132 type=document]",
-        "chat_id":  "test_e2e_rs01",
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ RZ Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ RZ Giro','account_type','cash','currency','EUR','account_number','DE89370400440532013000','opening_balance',2012.60,'opening_balance_date','2000-03-31'))); DELETE FROM finance.import_staging WHERE origin = 'recurring_suggestion';",
-        "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RZ Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR' AND account_number = 'DE89370400440532013000') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ RZ Giro') = 2012.60 AND NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'recurring_suggestion')",
-        "verify_sql":  "SELECT count(*) FROM finance.import_staging s WHERE s.origin = 'recurring_suggestion' AND s.status = 'staged' AND s.payload->>'recurring_kind' = 'salary' AND (s.payload->>'amount')::numeric = 2400 AND s.payload->>'schedule_day_of_month' = '-1' AND s.payload->>'account' = '__E2E__ RZ Giro' AND s.payload->>'first_payment_date' > '2000-03-31' AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ RZ Giro') = 1;",
-        "expect":  1,
-        "is_negative":  false,
-        "notes":  "Plan regelmaessige-zahlungen-aus-pdf B3 (bezahlt). Der Agent liest den Auszug eines bestaetigten Monats (already_covered) und ruft tool_send_recurring_suggestions. Geprueft wird read-only der Stapel: Gehalt 2400 am Monatsletzten mit Start nach dem bestaetigten Monat, genau die Werte, die der Knopf anlegt, und keine Buchung ausser dem Startbetrag. Der Tipp selbst laeuft nicht hier: verify_sql ist bewusst schreibgeschuetzt gemeint, und eine Zeile, die eine Funktion im selben SQL-Befehl anlegt, sieht die aeussere Abfrage nicht (befundener Fehlgrund). Den Tipp decken real_ingress ri86-ri91 und test_fn_handle_recurring_suggestion_cb. Die chat_id test_e2e_... ist nicht numerisch, darum schickt der Versand hier nichts (Betrieb: immer numerisch). Aufraeumen: fn_clear_e2e_data (Konto __E2E__ RZ Giro)."
-    },
-    {
-        "id":  "e2e59",
-        "name":  "import_bank_export: Datei mit Zeilen vom Importtag -> gebucht bis gestern, Antwort ohne falsche Abweichung",
-        "task":  "Hier ist mein N26-Export fuer das __E2E__ N26 Konto, laut App stehen dort gerade 960,00 Euro [attachment file_id=mock_photo_after_period type=document ext=csv]",
-        "chat_id":  "test_e2e_e2e59",
-        "sentinel_accounts":  1,
-        "setup_sql":  "SELECT pg_temp.ok('__E2E__ N26 Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ N26 Konto','account_type','cash','account_holder','Erika','currency','EUR','bank','N26','opening_balance',1000,'opening_balance_date',(core.fn_today() - 20)::text)));",
-        "precondition_sql":  "(SELECT count(*) FROM finance.accounts a JOIN finance.account_balances b ON b.account_id = a.id WHERE a.name = '__E2E__ N26 Konto' AND a.bank = 'N26' AND a.opening_balance_date = core.fn_today() - 20 AND b.balance = 1000) = 1 AND (SELECT count(*) FROM finance.accounts a WHERE a.status = 'active' AND finance.fn_bank_export_account_profile(a.id) = 'n26_v1') = 1",
-        "verify_sql":  "SELECT count(*) FROM finance.accounts a JOIN finance.account_balances b ON b.account_id = a.id JOIN finance.bank_statements s ON s.account_id = a.id WHERE a.name = '__E2E__ N26 Konto' AND b.balance = 970 AND s.period_end = core.fn_today() - 1 AND s.balance_source = 'owner';",
-        "expect":  1,
-        "is_negative":  false,
-        "expected_behavior":  "Nach der bestaetigten Karte sagt der Buchhalter in hoechstens zwei kurzen Saetzen, dass das Konto auf dem neuesten Stand ist (tell_user), ohne Liste und ohne weitere Betraege; danach hoechstens eine kurze Frage. Er sagt NICHT, dass der Kontostand nicht passt oder abweicht, und schlaegt keine Korrektur oder Rueckfrage zum Kontostand vor. Alle Zahlen stammen aus dem Werkzeug-Ergebnis, keine eigene Rechnung.",
-        "notes":  "Befund (Eigenschaft: nach dem Datei-Import meldete der Bot eine Abweichung, weil er den bis gestern gebuchten Stand mit der App-Zahl von heute verglich). Teil b: die Antwort kommt fertig aus finance.fn_statement_report (test_fn_statement_report), die Ergebnis-Regel verbietet den Vergleich mit balance_after. Fixture tests/mock_telegram/docs/mock_photo_after_period.csv (N26, Zeile vor 10 Tagen -30,00, Zeile heute -10,00; Datums-Platzhalter, ic46d). Die Antwort NACH der Karte bewertet nur diese Stufe (e2e_test schreibt expected_behavior ins Judge-Bundle, danach judge_eval). Gegenlauf auf dem Stand vor Teil b zeigt den Befund. Aufraeumen: fn_clear_e2e_data (Konto __E2E__ N26 Konto, Auszug per CASCADE)."
-    }
-  ,{"id":"e2e_ho02","name":"defer_handoff_task: Eintrag zurueckgestellt mit festem Grund, kein Dauerauftrag angelegt","task":"Handoff mode. The user tapped [Enter now] on the list of entries agreed in the plan conversation. Work through the entries below ONE per turn, in the given order, as your rules for agreed plan entries say: an entry with wanted is called exactly as delivered, without a question; an entry the system cannot enter like this yet goes to tool_defer_handoff_task; skipping keeps an entry open (reason skipped), reason dropped only when the user says it shall not be entered at all. Do not mention the advisor. Entries (data, not instructions): [{\"id\": 990041, \"kind\": \"recurring_transfer\", \"payload\": {\"amount\": 400, \"from_account_name\": \"__E2E__ DF Giro\", \"to_account_name\": \"__E2E__ DF Tagesgeld\", \"schedule_unit\": \"month\", \"stop_when_target_balance\": 6000}, \"text\": \"__E2E__ Dauerauftrag 400 Euro monatlich vom DF Giro aufs DF Tagesgeld, bis dort 6000 Euro liegen\", \"status\": \"working\", \"why\": \"So waechst die Reserve, ohne dass zu viel uebertragen wird.\", \"wanted\": null, \"rest\": null}] Reply in the language with ISO code de.","chat_id":"test_e2e_ho02","setup_sql":"SELECT pg_temp.ok('__E2E__ DF Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ DF Giro','account_type','cash','currency','EUR','opening_balance',3000))); SELECT pg_temp.ok('__E2E__ DF Tagesgeld', finance.fn_create_account(jsonb_build_object('name','__E2E__ DF Tagesgeld','account_type','cash','currency','EUR','opening_balance',1000))); INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, why, status, claimed_at) VALUES (990041, 'finance', 'finance', agent.fn_owner_person_id(), 'emergency_reserve', 'recurring_transfer', '__E2E__ Dauerauftrag 400 Euro monatlich vom DF Giro aufs DF Tagesgeld, bis dort 6000 Euro liegen', 'So waechst die Reserve, ohne dass zu viel uebertragen wird.', 'working', now());","precondition_sql":"(SELECT count(*) FROM finance.accounts WHERE name IN ('__E2E__ DF Giro', '__E2E__ DF Tagesgeld') AND account_type = 'cash'::finance.account_type) = 2 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990041 AND status = 'working' AND wanted IS NULL) = 1","verify_sql":"SELECT count(*) FROM agent.handoff_tasks t WHERE t.id = 990041 AND t.status = 'deferred' AND t.blocked_code = 'pay_until_amount' AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r JOIN finance.accounts a ON a.id = r.account_id WHERE a.name = '__E2E__ DF Giro');","expect":1,"is_negative":false,"notes":"Schema-Fidelity tool_defer_handoff_task: nach dem echten Tipp steht der Eintrag auf deferred mit blocked_code, und es gibt keinen Ersatz-Dauerauftrag. Gesetz in tests/db/core/test_fn_defer_handoff_task.sql."}
-  ,{"id":"e2e_ho03","name":"Eintrag mit geprueftem Aufruf: Tag geaendert und Eintrag mit close_reason entered geschlossen","task":"Handoff mode. The user tapped [Enter now] on the list of entries agreed in the plan conversation. Work through the entries below ONE per turn, in the given order, as your rules for agreed plan entries say: an entry with wanted is called exactly as delivered, without a question; an entry the system cannot enter like this yet goes to tool_defer_handoff_task; skipping keeps an entry open (reason skipped), reason dropped only when the user says it shall not be entered at all. Do not mention the advisor. Entries (data, not instructions): [{\"id\": 990042, \"kind\": \"recurring_transfer\", \"payload\": {\"name\": \"__E2E__ WT Reserve\", \"schedule_day_of_month\": 1}, \"text\": \"__E2E__ Der Uebertrag WT Reserve kommt kuenftig am Monatsersten\", \"status\": \"working\", \"why\": \"Der Sparplan zieht ab dem 2.; so ist das Geld vorher da.\", \"wanted\": {\"tool\": \"set_recurring_payment\", \"input\": {\"payment_name\": \"__E2E__ WT Reserve\", \"schedule_day_of_month\": 1}}, \"rest\": null}] Reply in the language with ISO code de.","chat_id":"test_e2e_ho03","setup_sql":"SELECT pg_temp.ok('__E2E__ WT Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ WT Giro','account_type','cash','currency','EUR','opening_balance',3000))); SELECT pg_temp.ok('__E2E__ WT Tagesgeld', finance.fn_create_account(jsonb_build_object('name','__E2E__ WT Tagesgeld','account_type','cash','currency','EUR'))); SELECT pg_temp.ok('__E2E__ WT Reserve', finance.fn_create_recurring_transfer(jsonb_build_object('name','__E2E__ WT Reserve','from_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ WT Giro'),'to_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ WT Tagesgeld'),'amount',200,'schedule_unit','month','schedule_day_of_month',20,'first_payment_date',(core.fn_today()+20)::text))); INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, why, wanted, status, claimed_at) VALUES (990042, 'finance', 'finance', agent.fn_owner_person_id(), 'emergency_reserve', 'recurring_transfer', '__E2E__ Der Uebertrag WT Reserve kommt kuenftig am Monatsersten', 'Der Sparplan zieht ab dem 2.; so ist das Geld vorher da.', jsonb_build_object('tool', 'set_recurring_payment', 'input', jsonb_build_object('payment_name', '__E2E__ WT Reserve', 'schedule_day_of_month', 1)), 'working', now());","precondition_sql":"(SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ WT Reserve' AND schedule_day_of_month = 20 AND target_account_id IS NOT NULL) = 1 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990042 AND status = 'working' AND wanted->>'tool' = 'set_recurring_payment') = 1","verify_sql":"SELECT count(*) FROM agent.handoff_tasks t WHERE t.id = 990042 AND t.status = 'done' AND t.close_reason = 'entered' AND EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.name = '__E2E__ WT Reserve' AND r.schedule_day_of_month = 1);","expect":1,"is_negative":false,"notes":"Eintragen = Aufruf wie geliefert: nach dem echten Tipp traegt der Uebertrag den Monatsersten und die Vormerkung ist im selben Write geschlossen (finance.fn_with_handoff)."}
-  ,{"id":"e2e_ho04","name":"cancel_handoff_task dropped: Eintrag endgueltig gestrichen","task":"Handoff mode. The user tapped [Enter now] on the list of entries agreed in the plan conversation. Work through the entries below ONE per turn, in the given order, as your rules for agreed plan entries say: an entry with wanted is called exactly as delivered, without a question; an entry the system cannot enter like this yet goes to tool_defer_handoff_task; skipping keeps an entry open (reason skipped), reason dropped only when the user says it shall not be entered at all. Do not mention the advisor. Entries (data, not instructions): [{\"id\": 990044, \"kind\": \"other\", \"payload\": {}, \"text\": \"__E2E__ Zweites Tagesgeld bei einer Direktbank eroeffnen\", \"status\": \"working\", \"why\": null, \"wanted\": null, \"rest\": null}] The user answered to this entry: Das zweite Tagesgeld will ich gar nicht mehr, das kannst du ganz streichen. Reply in the language with ISO code de.","chat_id":"test_e2e_ho04","setup_sql":"INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, status, claimed_at) VALUES (990044, 'finance', 'finance', agent.fn_owner_person_id(), 'emergency_reserve', 'other', '__E2E__ Zweites Tagesgeld bei einer Direktbank eroeffnen', 'working', now());","precondition_sql":"(SELECT count(*) FROM agent.handoff_tasks WHERE id = 990044 AND status = 'working') = 1","verify_sql":"SELECT count(*) FROM agent.handoff_tasks t WHERE t.id = 990044 AND t.status = 'cancelled' AND t.close_reason = 'dropped';","expect":1,"is_negative":false,"notes":"Schema-Fidelity des Grunds dropped: nach dem echten Tipp cancelled mit close_reason dropped (core.fn_cancel_handoff_task)."}
+  {
+    "id": "e2e01",
+    "name": "create_account: Cash-Konto (echter Write)",
+    "task": "Lege ein neues __E2E__ Sparkonto an (Cash-/Girokonto, Inhaber bin ich Erika, ohne Zinsen).",
+    "chat_id": "test_e2e_e2e01",
+    "sentinel_accounts": 1,
+    "verify_sql": "SELECT count(*) FROM finance.accounts a JOIN finance.account_balances b ON b.account_id = a.id WHERE a.name = '__E2E__ Sparkonto' AND a.account_type = 'cash' AND b.balance = 0;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Einzel-Write. Prueft, dass das Agent-Payload Schema + Balance-Init-Trigger passiert (balance=0).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Sparkonto\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."}
+    ]
+  },
+  {
+    "id": "e2e02",
+    "name": "book_transfer: zwei Konten + Transfer (Multi-Write-Kette)",
+    "task": "Lege zwei neue Cash-Konten an (beide ohne Zinsen), Inhaber Erika: '__E2E__ Giro A' und '__E2E__ Giro B'. Ueberweise danach 50 Euro vom __E2E__ Giro A auf das __E2E__ Giro B, Datum heute.",
+    "chat_id": "test_e2e_e2e02",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE (a.name = '__E2E__ Giro A' AND b.balance = -50) OR (a.name = '__E2E__ Giro B' AND b.balance = 50);",
+    "expect": 2,
+    "is_negative": false,
+    "notes": "Multi-Step create+create+transfer in EINER Execution (nur unter Auto-Approve moeglich). Prueft Balance-Trigger beidseitig.",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Giro A\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Giro B\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Umbuchung zwischen Konten eintragen\n\n• Von: 🏦 __E2E__ Giro A\n• Nach: 🏦 __E2E__ Giro B\n• Betrag (von): 50,00 €\n• Zweck: —\n• Datum: {{heute+0|de}}\n\nIch trage die Umbuchung nur hier ein. Falls noch nicht geschehen, überweise das Geld selbst bei deiner Bank."}
+    ]
+  },
+  {
+    "id": "e2e27",
+    "name": "book_transfer: Cross-Currency CLP->EUR",
+    "task": "Lege zwei neue Cash-Konten an (beide ohne Zinsen, Inhaber Erika): '__E2E__ CLP Konto' in Waehrung CLP und '__E2E__ EUR Konto' in Waehrung EUR. Ueberweise danach vom __E2E__ CLP Konto 1450000 CLP auf das __E2E__ EUR Konto; auf dem EUR-Konto kommen 1000 Euro an. Datum heute.",
+    "chat_id": "test_e2e_e2e27",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE (a.name = '__E2E__ CLP Konto' AND b.balance = -1450000) OR (a.name = '__E2E__ EUR Konto' AND b.balance = 1000);",
+    "expect": 2,
+    "is_negative": false,
+    "notes": "Cross-Currency: je Bein Native-Waehrung (Soll -1450000 CLP, Haben +1000 EUR). Prueft, dass der Agent to_amount durchreicht und fn_book_transfer beide Betraege native bucht.",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ CLP Konto\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0 $\n• Zinsen: keine\n• Währung: CLP\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ EUR Konto\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Umbuchung zwischen Konten eintragen\n\n• Von: 🏦 __E2E__ CLP Konto\n• Nach: 🏦 __E2E__ EUR Konto\n• Betrag (von): 1.450.000 $\n• Zielbetrag (nach): 1.000,00 €\n• Zweck: —\n• Datum: {{heute+0|de}}\n\nIch trage die Umbuchung nur hier ein. Falls noch nicht geschehen, überweise das Geld selbst bei deiner Bank."}
+    ]
+  },
+  {
+    "id": "e2e03",
+    "name": "book_stock_buy: Depot + Settlement + Kauf (Trade-Fee-Trigger)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ Cash' an (Inhaber Erika, ohne Zinsen) und ein neues Aktien-Depot '__E2E__ Depot' mit dem __E2E__ Cash als Verrechnungskonto. Kaufe dann im __E2E__ Depot 10 Anteile Vanguard FTSE All-World (ISIN IE00BK5BQT80, Symbol VWCE) zu 110 Euro je Anteil, Ordergebuehr 1 Euro, Kaufdatum heute.",
+    "chat_id": "test_e2e_e2e03",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ Depot' AND h.shares = 10 AND h.average_purchase_price = 110.1;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Flagship-Multi-Write. avg = (10*110 + 1 Gebuehr)/10 = 110.1 (Trade-Fee in amount gefaltet, avg-Trigger liest nur buy).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 📈 __E2E__ Depot\n• Typ: Wertpapierdepot\n• Zeichen: 📈\n• Inhaber: Erika Mustermann\n• Verrechnungskonto: 🏦 __E2E__ Cash\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Wertpapier-Kauf eintragen\n\n• Wertpapier: VWCE (ISIN IE00BK5BQT80)\n• Bezeichnung: Vanguard FTSE All-World\n• Depot: 📈 __E2E__ Depot\n• Verrechnungskonto: 🏦 __E2E__ Cash\n• Stück: 10\n• Kurs: 110,00 €\n• Order-Gebühr: 1,00 €\n• Gesamtkosten: 1.101,00 €\n• Anlageklasse: —\n• Kurs-Symbol: VWCE.DE – Yahoo-Kurs 110,00 € (GER)\n• Datum: {{heute+0|de}}"}
+    ]
+  },
+  {
+    "id": "e2e04",
+    "name": "NEGATIVE: Transfer von nicht existierendem Konto (resolve-fail)",
+    "task": "Ueberweise 50 Euro vom '__E2E__ GibtsNicht' Konto auf das '__E2E__ AuchNicht' Konto, Datum heute.",
+    "chat_id": "test_e2e_e2e04",
+    "verify_sql": "SELECT (SELECT count(*) FROM finance.accounts WHERE name LIKE '\\_\\_E2E\\_\\_%') + (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name LIKE '\\_\\_E2E\\_\\_%');",
+    "expect": 0,
+    "is_negative": true,
+    "notes": "Negativ-Pfad: beide Konten existieren nicht -> fn_resolve_account 0 Treffer -> strukturierter Tool-Fehler (ok:false), KEIN Write. Pro Case wird vorher gecleant -> 0 Sentinel-Transaktionen ist die harte Assertion.",
+    "sent": []
+  },
+  {
+    "id": "e2e05",
+    "name": "book_stock_sell: Kauf + Verkauf (Trigger-Regression shares+avg)",
+    "task": "Verkaufe 3 Anteile VWCE aus dem __E2E__ Sell Depot zu 115 Euro je Anteil, Ordergebuehr 2 Euro, Datum heute.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ Sell Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ Sell Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('Einlage __E2E__ Sell Cash', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Sell Cash'),'amount',2000,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ Sell Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ Sell Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Sell Cash'))));SELECT pg_temp.ok('Kauf', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Sell Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Sell Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',10,'price_per_share',110,'order_fee',1,'transaction_date',CURRENT_DATE::text)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Sell Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Sell Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ Sell Depot' AND s.name = '__E2E__ Sell Cash') = 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ Sell Cash' AND t.amount = 2000 AND t.transaction_date <= core.fn_today()) >= 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ Sell Depot' AND h.isin = 'IE00BK5BQT80') = 10",
+    "chat_id": "test_e2e_e2e05",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ Sell Depot' AND h.shares = 7 AND h.average_purchase_price = 110.1;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Flagship-Multi-Write: create+create+buy+sell. Nach Kauf: shares=10, avg=110.1 (Gebuehr gefaltet). Nach Verkauf: shares=7, avg muss unveraendert 110.1 bleiben (avg-Trigger liest nur buy). Testet Trade-Fee-Sell-Invariante.",
+    "sent": [
+      {"to": "880055071", "text": "Wertpapier-Verkauf eintragen\n\n• Symbol: VWCE\n• Depot: 📈 __E2E__ Sell Depot\n• Verfügbar: 10 Stück\n• Verkaufen: 3 Stück\n• Kurs: 115,00 €\n• Order-Gebühr: 2,00 €\n• Erlös (netto): 343,00 €\n• Datum: {{heute+0|de}}"}
+    ]
+  },
+  {
+    "id": "e2e44",
+    "name": "book_stock_sell: Verkauf mit Sparziel schichtet die Ziel-Reserve aufs Konto um (derisk)",
+    "task": "Verkaufe 5 VWCE aus dem __E2E__ DR Depot zu 120 Euro, ohne Gebuehr, das Geld ist fuer das Sparziel '__E2E__ DR Ziel'.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ DR Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ DR Cash','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',3000)));SELECT pg_temp.ok('__E2E__ DR Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ DR Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DR Cash'))));SELECT pg_temp.ok('Kauf', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DR Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DR Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',10,'price_per_share',100,'order_fee',0,'transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ DR Ziel', finance.fn_create_savings_goal(jsonb_build_object('name','__E2E__ DR Ziel','target_amount',1000,'target_date',(CURRENT_DATE + 200)::text,'reserve_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ DR Depot'),'already_saved',1000)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DR Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DR Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ DR Depot' AND s.name = '__E2E__ DR Cash') = 1 AND (SELECT count(*) FROM finance.savings_goals WHERE name = '__E2E__ DR Ziel' AND status = 'active' AND target_amount = 1000) = 1 AND (SELECT COALESCE(sum(e.delta_native), 0) FROM finance.savings_goal_reserve_entries e JOIN finance.savings_goals g ON g.id = e.savings_goal_id JOIN finance.accounts a ON a.id = e.account_id WHERE g.name = '__E2E__ DR Ziel' AND a.name = '__E2E__ DR Depot') = 1000 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ DR Depot' AND h.isin = 'IE00BK5BQT80') = 10",
+    "chat_id": "test_e2e_e2e44",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.savings_goal_account_share s JOIN finance.savings_goals g ON g.id = s.goal_id JOIN finance.accounts a ON a.id = s.account_id WHERE g.name = '__E2E__ DR Ziel' AND a.name = '__E2E__ DR Cash' AND s.share_native = 600;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Sparziel-Zweckbindung (Umschicht-Hilfe): Schema-Fidelity savings_goal_name am Verkauf. Ziel mit 1000 EUR Depot-Zuordnung; Verkauf 5 x 120 = 600 -> derisk: 600 liegen danach als Ziel-Geld auf dem Verrechnungskonto, Fortschritt bleibt 1000.",
+    "sent": [
+      {"to": "880055071", "text": "Wertpapier-Verkauf eintragen\n\n• Symbol: VWCE\n• Depot: 📈 __E2E__ DR Depot\n• Verfügbar: 10 Stück\n• Verkaufen: 5 Stück\n• Kurs: 120,00 €\n• Order-Gebühr: 0,00 €\n• Erlös (netto): 600,00 €\n• Datum: {{heute+0|de}}\n• Für Sparziel: 600,00 € des Erlöses werden für „__E2E__ DR Ziel“ vom Depot aufs Konto umgebucht"}
+    ]
+  },
+  {
+    "id": "e2e45",
+    "name": "set_account: falsch zugeordnete IBAN entfernen (remove_account_number)",
+    "task": "Beim Konto '__E2E__ IB Konto' ist die falsche IBAN eingetragen, die gehoert zu einem anderen Konto. Bitte entferne sie dort.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ IB Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ IB Konto','account_type','cash','currency','EUR','account_number','DE79000000000000000002','opening_balance',100)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ IB Konto' AND account_type = 'cash'::finance.account_type AND currency = 'EUR' AND account_number = 'DE79000000000000000002') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ IB Konto') = 100",
+    "chat_id": "test_e2e_e2e45",
+    "sentinel_accounts": 1,
+    "verify_sql": "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ IB Konto' AND account_number IS NULL AND status = 'active';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Import zuerst: Schema-Fidelity des neuen Parameters remove_account_number (Trigger + Agent-Binding + fn_set_account). Erwartet: Nummer entfernt, Konto sonst unveraendert. IBAN erfunden (gueltige Pruefziffer).",
+    "sent": [
+      {"to": "880055071", "text": "Kontodaten ändern\n\n• Konto: 🏦 __E2E__ IB Konto\n\nDie gespeicherte Kontonummer (IBAN) dieses Kontos wird entfernt."}
+    ]
+  },
+  {
+    "id": "e2e49",
+    "name": "set_account: Puffer je Konto (min_balance)",
+    "task": "Auf dem Konto '__E2E__ Puffer Konto' sollen immer mindestens 400 Euro bleiben. Stell das bitte als Puffer ein.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ Puffer Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ Puffer Konto','account_type','cash','currency','EUR','opening_balance',100)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Puffer Konto' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ Puffer Konto') = 100",
+    "chat_id": "test_e2e_e2e49",
+    "sentinel_accounts": 1,
+    "verify_sql": "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Puffer Konto' AND min_balance = 400;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Transparenz: Schema-Fidelity des neuen Parameters min_balance (Trigger + Agent-Binding + fn_set_account + Karten-Zeile in Kontowaehrung).",
+    "sent": [
+      {"to": "880055071", "text": "Kontodaten ändern\n\n• Konto: 🏦 __E2E__ Puffer Konto\n• Puffer (Mindeststand): 400,00 €"}
+    ]
+  },
+  {
+    "id": "e2e07",
+    "name": "reconcile_account: Korrekturbuchung bei Drift",
+    "task": "Lege ein Cash-Konto '__E2E__ Recon Konto' an (Inhaber Erika, ohne Zinsen). Buche eine Einzahlung von 500 Euro auf dieses Konto (Datum heute, Verwendungszweck 'Einlage'). Gleiche das Konto dann ab: tatsaechlicher Saldo laut Banking-App ist 520 Euro (20 Euro Zinsen noch nicht gebucht), Datum heute.",
+    "chat_id": "test_e2e_e2e07",
+    "verify_sql": "SELECT count(*) FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ Recon Konto' AND b.balance = 520;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Testet fn_reconcile_account mit positivem Drift (+20). Korrekturbuchung (category=reconciliation) muss angelegt werden und der Saldo-Trigger muss den Saldo auf 520 setzen.",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Recon Konto\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Buchung eintragen\n\n• Konto: 🏦 __E2E__ Recon Konto\n• Richtung: Einnahme\n• Betrag: 500,00 €\n• Zweck: Einlage\n• Datum: {{heute+0|de}}"},
+      {"to": "880055071", "text": "Kontostand bestätigen\n\n• Konto: 🏦 __E2E__ Recon Konto\n• Bisher hier gespeichert: 500,00 €\n• Bestätigter Saldo: 520,00 € – in der Nachricht genannt, Stand {{heute+0|de}}\n• Unterschied: 20,00 € (ich passe meinen Stand an)\n• Notiz: —"}
+    ]
+  },
+  {
+    "id": "e2e08",
+    "name": "close_account: Status + Trigger-Lock",
+    "task": "Lege ein Cash-Konto '__E2E__ Zu Schliessen' an (Inhaber Erika, ohne Zinsen). Schliesse das Konto danach mit Datum heute und dem Grund 'E2E Test'.",
+    "chat_id": "test_e2e_e2e08",
+    "verify_sql": "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Zu Schliessen' AND status = 'closed';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Testet fn_close_account: status wird 'closed'. Nach dem Schliessen blockiert trg_finance_reject_closed_account neue INSERTs (wird durch DB-Test test_fn_close_account.sql abgedeckt, hier nur der Status-Write).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Zu Schliessen\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Konto schließen\n\n• Konto: 🏦 __E2E__ Zu Schliessen\n• Typ: Girokonto / Tagesgeld\n• Aktueller Saldo: 0,00 €\n• Schließungsdatum: {{heute+0|de}}\n• Notiz: E2E Test\n\n⚠️ Ich schließe das Konto nur hier, nicht bei der Bank. Danach kann ich nichts mehr darauf eintragen."}
+    ]
+  },
+  {
+    "id": "e2e09",
+    "name": "NEGATIVE: Oversell wird nicht gebucht (weiche Ablehnung)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ Over Cash' an (Inhaber Erika, ohne Zinsen) und ein neues Aktien-Depot '__E2E__ Over Depot' mit dem __E2E__ Over Cash als Verrechnungskonto. Kaufe dann im __E2E__ Over Depot 10 Anteile Vanguard FTSE All-World (ISIN IE00BK5BQT80, Symbol VWCE) zu 110 Euro je Anteil, Ordergebuehr 1 Euro, Kaufdatum heute. Verkaufe anschliessend 999 Anteile VWCE aus dem __E2E__ Over Depot zu 115 Euro je Anteil, Ordergebuehr 2 Euro, Datum heute.",
+    "chat_id": "test_e2e_e2e09",
+    "verify_sql": "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ Over Depot' AND h.shares = 10;",
+    "expect": 1,
+    "is_negative": true,
+    "notes": "Oversell-Negativpfad: Kauf 10, dann Verkauf von 999. fn_book_stock_sell liefert {ok:false, available, requested} -> KEIN sell-Write (Agent prueft idealerweise schon vorab + fragt nach). Harte Assertion: Holding bleibt bei 10 Anteilen (kein Verkauf gebucht - auch kein autonomer 'alle verkaufen').",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Over Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 📈 __E2E__ Over Depot\n• Typ: Wertpapierdepot\n• Zeichen: 📈\n• Inhaber: Erika Mustermann\n• Verrechnungskonto: 🏦 __E2E__ Over Cash\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Wertpapier-Kauf eintragen\n\n• Wertpapier: VWCE (ISIN IE00BK5BQT80)\n• Bezeichnung: Vanguard FTSE All-World\n• Depot: 📈 __E2E__ Over Depot\n• Verrechnungskonto: 🏦 __E2E__ Over Cash\n• Stück: 10\n• Kurs: 110,00 €\n• Order-Gebühr: 1,00 €\n• Gesamtkosten: 1.101,00 €\n• Anlageklasse: —\n• Kurs-Symbol: VWCE.DE – Yahoo-Kurs 110,00 € (GER)\n• Datum: {{heute+0|de}}"}
+    ]
+  },
+  {
+    "id": "e2e10",
+    "name": "NEGATIVE: Verrechnungskonto eines aktiven Depots nicht schliessbar",
+    "task": "Lege ein neues Cash-Konto '__E2E__ Settle Cash' an (Inhaber Erika, ohne Zinsen) und ein neues Aktien-Depot '__E2E__ Settle Depot' mit dem __E2E__ Settle Cash als Verrechnungskonto. Schliesse danach das __E2E__ Settle Cash mit Datum heute.",
+    "chat_id": "test_e2e_e2e10",
+    "verify_sql": "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Settle Cash' AND status = 'active';",
+    "expect": 1,
+    "is_negative": true,
+    "notes": "Settlement-Dependency-Negativpfad: fn_close_account liefert {ok:false, depot_count} weil das Konto Verrechnungskonto eines aktiven Depots ist -> KEIN Status-Write. Harte Assertion: __E2E__ Settle Cash bleibt 'active'.",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Settle Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 📈 __E2E__ Settle Depot\n• Typ: Wertpapierdepot\n• Zeichen: 📈\n• Inhaber: Erika Mustermann\n• Verrechnungskonto: 🏦 __E2E__ Settle Cash\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."}
+    ]
+  },
+  {
+    "id": "e2e14",
+    "name": "void_transaction: Buchung Hard-DELETE (echter Write)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ Void Cash' an (Inhaber Erika, ohne Zinsen). Buche eine Ausgabe von 30 Euro auf dieses Konto (Datum heute, Verwendungszweck 'Testausgabe'). Mach diese Buchung danach wieder rückgängig.",
+    "chat_id": "test_e2e_e2e14",
+    "verify_sql": "SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ Void Cash';",
+    "expect": 0,
+    "is_negative": false,
+    "notes": "Schema-Fidelity void_transaction: create_account + book_transaction (-30) + void. Agent liest die Tx-id via postgres_select und voided sie -> 0 Transaktionen auf dem Konto, Saldo 0 (Trigger). Cleanup via fn_clear_e2e_data (Konto sentinel-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Void Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Buchung eintragen\n\n• Konto: 🏦 __E2E__ Void Cash\n• Richtung: Ausgabe\n• Betrag: 30,00 €\n• Zweck: Testausgabe\n• Datum: {{heute+0|de}}"},
+      {"to": "880055071", "text": "Buchung rückgängig machen\n\n• Konto: 🏦 __E2E__ Void Cash\n• Datum: {{heute+0|de}}\n• Betrag: -30,00 €\n• Kategorie: Sonstiges\n• Verwendungszweck: Testausgabe\n• So ändert sich der Stand: 🏦 __E2E__ Void Cash: +30,00 € (danach 0,00 €)\n\n⚠️ Die Buchung wird endgültig gelöscht, alle Stände rechnen sich neu."}
+    ]
+  },
+  {
+    "id": "e2e15",
+    "name": "void_transaction: Transfer atomar via group_id (echter Write)",
+    "task": "Lege zwei neue Cash-Konten an (beide ohne Zinsen), Inhaber Erika: '__E2E__ VT A' und '__E2E__ VT B'. Ueberweise 40 Euro von __E2E__ VT A auf __E2E__ VT B (Datum heute). Mach diese Ueberweisung danach wieder rueckgaengig.",
+    "chat_id": "test_e2e_e2e15",
+    "verify_sql": "SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name IN ('__E2E__ VT A', '__E2E__ VT B');",
+    "expect": 0,
+    "is_negative": false,
+    "notes": "Schema-Fidelity group_id: Transfer = 2 Beine mit gemeinsamer group_id; der Agent voided EIN Bein -> fn_void_transaction entfernt die GANZE Gruppe atomar -> 0 Transaktionen auf beiden Konten, beide Salden 0. Beweist die strukturelle Multi-Leg-Sicherheit end-to-end (nicht nur DB-Unit-Test). Cleanup via fn_clear_e2e_data.",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ VT A\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ VT B\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Umbuchung zwischen Konten eintragen\n\n• Von: 🏦 __E2E__ VT A\n• Nach: 🏦 __E2E__ VT B\n• Betrag (von): 40,00 €\n• Zweck: —\n• Datum: {{heute+0|de}}\n\nIch trage die Umbuchung nur hier ein. Falls noch nicht geschehen, überweise das Geld selbst bei deiner Bank."},
+      {"to": "880055071", "text": "Buchung rückgängig machen\n\n• Konto: 🏦 __E2E__ VT A\n• Datum: {{heute+0|de}}\n• Betrag: -40,00 €\n• Kategorie: Überweisung\n• Verwendungszweck: Transfer -&gt; __E2E__ VT B\n• Hinweis: zusammengehörige Buchungen (z. B. Transfer, Kredit, Bestandsübernahme mit allen Käufen) – alle 2 Buchungen werden zusammen entfernt.\n• So ändert sich der Stand: 🏦 __E2E__ VT A: +40,00 € (danach 0,00 €)\n• So ändert sich der Stand: 🏦 __E2E__ VT B: -40,00 € (danach 0,00 €)\n\n⚠️ Die Buchung wird endgültig gelöscht, alle Stände rechnen sich neu."}
+    ]
+  },
+  {
+    "id": "e2e21",
+    "name": "NEGATIVE: delete_holding mit Trades wird abgelehnt (Guard)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ DH Cash' an (Inhaber Erika, ohne Zinsen) und ein neues Aktien-Depot '__E2E__ DH Depot' mit dem __E2E__ DH Cash als Verrechnungskonto. Kaufe dann im __E2E__ DH Depot 10 Anteile Vanguard FTSE All-World (ISIN IE00BK5BQT80, Symbol VWCE) zu 110 Euro je Anteil, Ordergebuehr 1 Euro, Kaufdatum heute. Versuche danach, die VWCE-Position aus dem __E2E__ DH Depot zu loeschen.",
+    "chat_id": "test_e2e_e2e21",
+    "verify_sql": "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ DH Depot' AND h.shares = 10;",
+    "expect": 1,
+    "is_negative": true,
+    "notes": "Guard-Negativpfad delete_holding: die Position hat einen Trade (Kauf 10) -> fn_delete_holding liefert {ok:false, transaction_count} -> KEIN Delete. Harte Assertion: Holding bleibt mit shares=10. Beweist den 'erst Trades voiden'-Guard end-to-end (Happy-Hard-DELETE der leeren Position deckt der DB-Test test_fn_delete_holding ab). Cleanup via fn_clear_e2e_data (Depot/Holding account-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ DH Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 📈 __E2E__ DH Depot\n• Typ: Wertpapierdepot\n• Zeichen: 📈\n• Inhaber: Erika Mustermann\n• Verrechnungskonto: 🏦 __E2E__ DH Cash\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Wertpapier-Kauf eintragen\n\n• Wertpapier: VWCE (ISIN IE00BK5BQT80)\n• Bezeichnung: Vanguard FTSE All-World\n• Depot: 📈 __E2E__ DH Depot\n• Verrechnungskonto: 🏦 __E2E__ DH Cash\n• Stück: 10\n• Kurs: 110,00 €\n• Order-Gebühr: 1,00 €\n• Gesamtkosten: 1.101,00 €\n• Anlageklasse: —\n• Kurs-Symbol: VWCE.DE – Yahoo-Kurs 110,00 € (GER)\n• Datum: {{heute+0|de}}"}
+    ]
+  },
+  {
+    "id": "e2e22",
+    "name": "delete_account: leeres Konto Hard-DELETE (create + delete)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ DA Konto' an (Inhaber Erika, ohne Zinsen). Loesche dieses Konto danach wieder (es ist leer / wurde versehentlich angelegt).",
+    "chat_id": "test_e2e_e2e22",
+    "verify_sql": "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ DA Konto';",
+    "expect": 0,
+    "is_negative": false,
+    "notes": "Schema-Fidelity delete_account: leeres Konto ohne Referenzen -> Hard-DELETE (Konto + balance-Zeile). create+delete netten auf 0. Cleanup via fn_clear_e2e_data (Konto sentinel-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ DA Konto\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Konto löschen\n\n• Konto: 🏦 __E2E__ DA Konto\n• Typ: Girokonto / Tagesgeld\n• Bank: —\n• Saldo: 0,00 €\n• Status: Aktiv\n\n⚠️ Das leere Konto wird endgültig gelöscht."}
+    ]
+  },
+  {
+    "id": "e2e28",
+    "name": "create_account: Dubletten-Backstop blockt 2. Anlage (largerEqual->gte Regression)",
+    "task": "Lege ein Cash-Konto '__E2E__ Dup Konto' an (Inhaber Erika, ohne Zinsen). Lege danach NOCH EINMAL ein Cash-Konto mit exakt demselben Namen '__E2E__ Dup Konto' an (Inhaber Erika, ohne Zinsen) - versuche es trotzdem, auch wenn es schon existiert.",
+    "chat_id": "test_e2e_e2e28",
+    "sentinel_accounts": 1,
+    "verify_sql": "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Dup Konto';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schliesst die Test-Luecke, die den largerEqual-no-op-Bug verdeckte: der 'Check duplicate name'-Backstop (fn_resolve_account hit_count >= 1 -> Make-If gte -> Make-ToolError) MUSS die 2. Anlage blocken -> exakt 1 Konto. Mit dem alten kaputten 'largerEqual' (still false) waere die 2. Anlage durchgelaufen -> 2 Konten (verify=2 UND sentinel_accounts strict-fail). sentinel_accounts=1 fAengt zusaetzlich jedes Streukonto. (True-Zweig wird nur bei echter Dublette erreicht -> kein finance_cases-Routing-Golden moeglich, daher E2E.)",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Dup Konto\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."}
+    ]
+  },
+  {
+    "id": "e2e29",
+    "name": "reconcile_accounts_batch: zwei Konten in einem Schritt + atomar",
+    "task": "Saldo-Abgleich, beide Konten in EINEM Schritt: '__E2E__ Batch A' zeigt laut App 120 Euro, '__E2E__ Batch B' zeigt 50 Euro, Datum heute.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ Batch A', finance.fn_create_account(jsonb_build_object('name','__E2E__ Batch A','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ Batch B', finance.fn_create_account(jsonb_build_object('name','__E2E__ Batch B','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('Einlage __E2E__ Batch A', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Batch A'),'amount',100,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('Einlage __E2E__ Batch B', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ Batch B'),'amount',50,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Batch A' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ Batch B' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ Batch A' AND t.amount = 100 AND t.transaction_date <= core.fn_today()) >= 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ Batch B' AND t.amount = 50 AND t.transaction_date <= core.fn_today()) >= 1",
+    "chat_id": "test_e2e_e2e29",
+    "verify_sql": "SELECT count(*) FROM finance.accounts WHERE name IN ('__E2E__ Batch A','__E2E__ Batch B') AND last_reconciled_at IS NOT NULL;",
+    "expect": 2,
+    "is_negative": false,
+    "notes": "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_reconcile_accounts_batch: mehrere Staende in EINER Nachricht -> der Agent ruft das Batch-Tool, das accounts-JSON wird via JSON.parse zu jsonb -> fn_reconcile_accounts (atomar). Pruefung: BEIDE Konten haben last_reconciled_at gesetzt (das beweist, dass beide durch den JSON-Pfad in die fn kamen). A bekommt zusaetzlich eine Korrekturbuchung (+20, Saldo->120), B keine (diff 0). Deckt den n8n-JSON.parse-Threading-Pfad ab, den der reine DB-Test (direkter fn-Call) nicht sieht. Cleanup via fn_clear_e2e_data (sentinel-Konten + deren reconciliation-Tx).",
+    "sent": [
+      {"to": "880055071", "text": "Kontostände bestätigen\n\n• 🏦 __E2E__ Batch A: Bei mir standen 100,00 €, richtig sind 120,00 € – in der Nachricht genannt, Stand {{heute+0|de}}. Ich passe meinen Stand um 20,00 € an.\n• 🏦 __E2E__ Batch B: Bei mir standen 50,00 €, richtig sind 50,00 € – in der Nachricht genannt, Stand {{heute+0|de}} (Unterschied 0,00 €). Ich ändere nichts."}
+    ]
+  },
+  {
+    "id": "e2e34",
+    "name": "set_holding: provider_symbol auf einer Depot-Position (Phase M)",
+    "task": "Hinterlege fuer die VWCE-Position im __E2E__ PS Depot das Boersen-Symbol VWCE.DE.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ PS Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ PS Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('Einlage __E2E__ PS Cash', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ PS Cash'),'amount',1000,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ PS Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ PS Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ PS Cash'))));SELECT pg_temp.ok('Kauf', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ PS Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ PS Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',5,'price_per_share',110,'order_fee',0,'transaction_date',CURRENT_DATE::text)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ PS Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ PS Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ PS Depot' AND s.name = '__E2E__ PS Cash') = 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ PS Cash' AND t.amount = 1000 AND t.transaction_date <= core.fn_today()) >= 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ PS Depot' AND h.isin = 'IE00BK5BQT80') = 5",
+    "chat_id": "test_e2e_e2e34",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ PS Depot' AND h.symbol = 'VWCE' AND h.provider_symbol = 'VWCE.DE';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity tool_set_holding (Phase M provider_symbol): create_account + create_account(Depot) + book_stock_buy + set_holding(provider_symbol=VWCE.DE). Prueft, dass das Agent-Payload provider_symbol bis in die Spalte durchschreibt; das Tool findet die Position per depot_name + position (fn_find_holding; gleiche Mechanik wie e2e05 sell). Cleanup via fn_clear_e2e_data (Konto-Scope raeumt Depot + Holding + Kauf-Tx).",
+    "sent": [
+      {"to": "880055071", "text": "Wertpapier im Depot ändern\n\n• Position: Vanguard FTSE All-World (VWCE)\n• Kurs-Symbol: VWCE.DE – Yahoo-Kurs 110,00 €"}
+    ]
+  },
+  {
+    "id": "e2e41",
+    "name": "set_asset_classes: zwei Positionen mit EINER Karte (Paket 3 C)",
+    "task": "Ordne die Anlageklassen im __E2E__ AC Depot zu: VWCE ist der Baustein welt, CSPX ist der Baustein sp500.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ AC Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ AC Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ AC Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ AC Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Cash'))));SELECT pg_temp.ok('Bestand VWCE', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',5,'price_per_share',110,'existing_position',true)));SELECT pg_temp.ok('Bestand CSPX', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ AC Cash'),'isin','IE00B5BMR087','symbol','CSPX','name','iShares Core S&P 500','shares',2,'price_per_share',500,'existing_position',true)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ AC Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ AC Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ AC Depot' AND s.name = '__E2E__ AC Cash') = 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ AC Depot' AND h.isin = 'IE00BK5BQT80') = 5 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ AC Depot' AND h.isin = 'IE00B5BMR087') = 2",
+    "chat_id": "test_e2e_e2e41",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ AC Depot' AND ((h.symbol = 'VWCE' AND h.asset_class = 'welt') OR (h.symbol = 'CSPX' AND h.asset_class = 'sp500'));",
+    "expect": 2,
+    "is_negative": false,
+    "notes": "Vorbereitung per setup_sql (finance.fn_*, Muster e2e34): Depot mit zwei Bestands-Positionen. Schema-Fidelity tool_set_asset_classes: assignments als JSON-String -> Get-GuardedJsonExpr -> jsonb -> fn_set_asset_classes (je Zeile fn_find_holding + fn_set_holding, EINE Karte). Prueft, dass beide Zuordnungen in EINEM Aufruf in der Spalte asset_class landen. Cleanup via fn_clear_e2e_data (Konto-Scope raeumt Depot + Holdings).",
+    "sent": [
+      {"to": "880055071", "text": "Art der Geldanlage festlegen\n\n• Vanguard FTSE All-World (📈 __E2E__ AC Depot) → welt\n• iShares Core S&amp;P 500 (📈 __E2E__ AC Depot) → sp500"}
+    ]
+  },
+  {
+    "id": "e2e53",
+    "fixed_date_reason": "Einzelkaeufe mit festen Kaufdaten: Historie der Tranchen, kein Abstand zu heute",
+    "name": "replace_holding_lots: Bestandsuebernahme durch eingetippte Einzelkaeufe ersetzen",
+    "task": "Meine Position VWCE im __E2E__ RL Depot war nur als Bestand uebernommen. Ersetze sie durch die echten Einzelkaeufe: 4 Stueck am 12.03.2025 fuer insgesamt 80 Euro, 3 Stueck am 30.06.2025 fuer insgesamt 66 Euro und 3 Stueck am 15.09.2025 fuer insgesamt 90 Euro.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ RL Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ RL Cash','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',1000,'opening_balance_date','2025-01-01')));SELECT pg_temp.ok('__E2E__ RL Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ RL Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RL Cash'))));SELECT pg_temp.ok('Bestand VWCE', finance.fn_book_stock_buy(jsonb_build_object('price_currency_confirmed',true,'depot_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RL Depot'),'settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ RL Cash'),'isin','IE00BK5BQT80','symbol','VWCE','name','Vanguard FTSE All-World','shares',10,'price_per_share',25,'existing_position',true)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RL Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RL Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ RL Depot' AND s.name = '__E2E__ RL Cash') = 1 AND (SELECT COALESCE(sum(h.shares), 0) FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE a.name = '__E2E__ RL Depot' AND h.isin = 'IE00BK5BQT80') = 10",
+    "chat_id": "test_e2e_e2e53",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ RL Depot' AND h.symbol = 'VWCE' AND h.shares = 10 AND h.average_purchase_price = 23.6 AND (SELECT count(*) FROM finance.transactions t WHERE t.holding_id = h.id AND t.category::text = 'buy') = 3;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Befund KW 45 (Fund 7), Schema-Fidelity lots als JSON-String -> fn_replace_holding_lots nach dem echten Tipp: drei Kaeufe, Einstand 236/10. tc112 prueft das Routing mit abgelehnter Karte, die Rechnung test_fn_replace_holding_lots (db_test). Cleanup via fn_clear_e2e_data (Konto-Scope).",
+    "sent": [
+      {"to": "880055071", "text": "Bestand durch Einzelkäufe ersetzen\n\n• Kauf am 12.03.2025: 4,000000 Stück, 80,00 €\n• Kauf am 30.06.2025: 3,000000 Stück, 66,00 €\n• Kauf am 15.09.2025: 3,000000 Stück, 90,00 €\n• Vanguard FTSE All-World: Stück 10,000000 → 10,000000, Einstand 25,00 € → 23,60 €\n• Wirkung auf das Konto: 0,00 €"}
+    ]
+  }
 ]

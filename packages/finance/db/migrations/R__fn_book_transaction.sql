@@ -3,7 +3,7 @@
 --   Bucht eine einzelne Transaktion auf eines meiner Konten gegen eine externe, nicht
 --   getrackte Gegenseite (Ausgabe oder Einnahme) -- kein Transfer (nur ein Bein, kein
 --   Gegenkonto). Verwendung: Versicherungs-Abbuchung, Miete, Gehalt, Erstattung, externe Gebuehr.
---   Eingabe jsonb: account_id (im n8n aufgeloest), amount (immer positiv), direction ('inflow'|'outflow')
+--   Eingabe jsonb: account_id (vom Werkzeug aufgeloest), amount (immer positiv), direction ('inflow'|'outflow')
 --   (Pflicht); category (optional, Default 'other'; erlaubt nur other|fee|interest -- Kauf/Verkauf/Kredit/Abgleich/
 --   transfer brauchen ihr eigenes Tool, sonst CHECK-RAISE mit Owner-Alarm bzw. ein einbeiniger "transfer"),
 --   interest_correction (optional, nur intern: erlaubt interest als outflow fuer die Zinskorrektur des Kontoauszugs),

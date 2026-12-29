@@ -62,10 +62,10 @@ const [COMPUTE, GUARD] = [lintPattern('computeRe'), lintPattern('guardRe')];
 const WRITE_VERBS = [.../\$ApprovalVerbFloor = @\{([^}]+)\}/.exec(script('build/lib/approval_matrix.ps1'))![1]!.matchAll(/(\w+) = \d/g)].map((m) => m[1]!);
 const RAW_VALUES = JSON.parse(script('build/derived_input_allowlist.json')) as { tool: string; field: string; rule: 'N' | 'D' }[];
 
-function inputProblems({ name, input_schema }: Pick<ToolSchema, 'name' | 'input_schema'>): string[] {
+function inputProblems({ name, input_schema }: Pick<ToolSchema, 'name' | 'input_schema'>, allowed = RAW_VALUES): string[] {
   const writes = WRITE_VERBS.includes(/^tool_([a-z]+)_/.exec(name)?.[1] ?? '');
   return Object.entries(input_schema.properties).flatMap(([field, { type, description }]) => {
-    const raw = (rule: 'N' | 'D') => !writes || RAW_VALUES.some((a) => a.tool === name && a.field === field && a.rule === rule);
+    const raw = (rule: 'N' | 'D') => !writes || allowed.some((a) => a.tool === name && a.field === field && a.rule === rule);
     return [
       ...(field.endsWith('_id') && type !== 'string' ? [`${name}.${field}: ${type}`] : []),
       ...(!raw('N') && DERIVED.some((re) => re.test(field)) ? [`${name}.${field}: abgeleitete Größe`] : []),
@@ -218,7 +218,7 @@ for (const [label, root] of [['Repo', PACKAGES], ['Muster-Pakete', FIXTURE_PACKA
     // Beschreibung und Felder eines fremden Dienstes kommen aus dem Manifest des Anbieters, nicht aus der Datei.
     for (const agent of registry.agents.values()) {
       for (const b of agent.tools) if ('tool' in b) assert.deepEqual(identityFields(b.tool.def.fields as Fields).filter((f) => !Object.hasOwn(typeof b.binding.fixed === 'object' ? b.binding.fixed : {}, f)), [], `R4 ${agent.def.name}: ${b.tool.key}`);
-      assert.deepEqual(schemasOf(agent).flatMap(inputProblems), [], agent.def.name);
+      assert.deepEqual(schemasOf(agent).flatMap((s) => inputProblems(s)), [], agent.def.name);
       assert.deepEqual(trustFields(agent), [], `${agent.def.name}: vom Modell gefüllt`);
     }
   });
@@ -228,6 +228,17 @@ test('Repo: Jeder Agent eines umgezogenen Pakets bleibt unter seiner Werkzeug-De
   const { agents } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
   const moved = [...agents.values()].filter((a) => packagesIn('kern').includes(a.package));
   assert.deepEqual(loadProblems(Object.fromEntries(moved.map((a) => [a.def.name, loadOf(schemasOf(a))])), loadLimits(moved.map((a) => a.def.name), BUDGET), BUDGET.headroom_pct), []);
+});
+
+// Eine Ausnahme, die keinen Fund mehr deckt, ließe einen späteren an derselben Stelle still durch.
+const idle = (allowed: typeof RAW_VALUES, schemas: ToolSchema[]): string[] => allowed
+  .filter((a) => !schemas.some((s) => s.name === a.tool && inputProblems(s, allowed.filter((b) => b !== a)).length > inputProblems(s, allowed).length))
+  .map((a) => `${a.tool}.${a.field} (${a.rule}): deckt nichts`);
+test('Repo: Jede begründete Ausnahme der Eingabe-Felder wird gebraucht', async () => {
+  const { agents } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
+  const schemas = [...agents.values()].flatMap(schemasOf);
+  assert.deepEqual(idle(RAW_VALUES, schemas), []);
+  assert.deepEqual(idle([...RAW_VALUES, { tool: 'tool_create_account', field: 'notes', rule: 'D' }], schemas), ['tool_create_account.notes (D): deckt nichts']);
 });
 
 test('R1 im Kern selbst', () => {

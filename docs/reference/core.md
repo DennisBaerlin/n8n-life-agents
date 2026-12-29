@@ -12,7 +12,7 @@ On-demand lesen; **keine Regeln** (die stehen in `packages/core/CLAUDE.md`). Hie
 
 ## Trigger-Monitoring (`agent.monitor_*`)
 
-- **Cron oder Trigger, Live-Vorbild:** `cron_refresh_fx_rates` beschafft und speichert Kurse (Entwickler-Artefakt); ein Trigger mit der Methode `fx_rate` beobachtet den gespeicherten Wert (Agent-Artefakt, per Karte). Wünscht der Berater, dass etwas gespeichert wird, ist das ein Vorschlag: Der Entwickler baut den Cron, danach setzt der Berater einen `sql`-Trigger darauf.
+- **Cron oder Trigger, Live-Vorbild:** Der Zeitplan `finance.refresh_fx_rates` beschafft und speichert Kurse (Entwickler-Artefakt); ein Trigger mit der Methode `fx_rate` beobachtet den gespeicherten Wert (Agent-Artefakt, per Karte). Wünscht der Berater, dass etwas gespeichert wird, ist das ein Vorschlag: Der Entwickler baut den Cron, danach setzt der Berater einen `sql`-Trigger darauf.
 - Der Betriebs-Wächter `core.cron_heartbeat_watch` ist ein Core-Cron, kein Trigger (→ *Wächter des Hintergrund-Teils*).
 - `http_json` als Beschaffungsart ist vertagt.
 

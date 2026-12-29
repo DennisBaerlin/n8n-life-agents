@@ -489,7 +489,7 @@
   "finance.label.target_date": "목표일",
   "finance.label.reserve_balance": "적립 잔액",
   "finance.label.booked_movements": "기록된 이동",
-  "finance.note.close_goal_reserve_left": "⚠️ 이 목표를 위해 모아 둔 돈이 아직 있어요. 이미 다 썼을 때만 종료해 주세요. 종료하면 더 이상 따로 묶어 두지 않아요. 아니면 “유지하기”를 눌러 주세요.",
+  "finance.note.close_goal_reserve_left": "⚠️ 이 목표를 위해 모아 둔 돈이 아직 있어요. 이미 다 썼을 때만 종료하고, 아니면 “유지하기”를 눌러 주세요. 종료하면 더 이상 따로 묶어 두지 않아요.",
   "finance.note.close_goal_done": "목표를 달성 완료로 종료해요. 기존 기록은 남아요.",
   "finance.note.close_goal_cancel": "목표가 취소되고 적립이 끝나며 따로 표시한 돈은 다시 자유로워져요. 잔액과 기록은 남아요.",
   "finance.note.close_goal_delete": "⚠️ 아직 기록이 없어서 목표와 적립이 완전히 삭제돼요. 잔액은 그대로예요.",

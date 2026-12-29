@@ -489,7 +489,7 @@
   "finance.label.target_date": "Target date",
   "finance.label.reserve_balance": "Reserve balance",
   "finance.label.booked_movements": "Booked movements",
-  "finance.note.close_goal_reserve_left": "⚠️ There is still money set aside for this goal. Only close it if you have already spent it. After that it is no longer reserved. Otherwise tap “Keep”.",
+  "finance.note.close_goal_reserve_left": "⚠️ There is still money set aside for this goal. Only close it if you have already spent it, otherwise tap “Keep”. After that it is no longer reserved.",
   "finance.note.close_goal_done": "The goal is closed as done. Past bookings stay.",
   "finance.note.close_goal_cancel": "The goal is cancelled, the instalment ends and the money set aside is free again. Balances and bookings stay.",
   "finance.note.close_goal_delete": "⚠️ Nothing booked yet, so the goal and its instalment are deleted permanently. Balances stay.",

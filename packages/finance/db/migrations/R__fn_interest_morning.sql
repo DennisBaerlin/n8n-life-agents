@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_interest_morning (WRITE, VOLATILE) -- faellige Zinsen, die der Owner bestaetigen soll, fuer die Morgen-Nachricht
 --   Welche Zinsen gefragt werden, entscheidet finance.fn_interest_to_ask (je Konto nur die aelteste Periode); selbst buchende Konten
---   erledigt agent.finance.cron_remind_interest. Je Periode liegt eine Frage der Art interest bereit (core.fn_queue_package_prompt, prepared);
+--   erledigt der Zeitplan finance.remind_interest. Je Periode liegt eine Frage der Art interest bereit (core.fn_queue_package_prompt, prepared);
 --   hat sich der Betrag geaendert, tritt eine neue an ihre Stelle.
 --   Merker 'finance:interest', Key <konto>:<JJJJMMTT der Periode>; unbeantwortet wieder nach general.morning_note_quiet_days Tagen.
 --   p: {person_id, chat_id, role}, p_on Stichtag. RUECKGABE: [{key 'interest:<konto>:<JJJJMMTT>', latches}]; nur Owner, Schalter remind_interest.

@@ -1,4 +1,4 @@
-// Buchen und Ändern in den Finanzen: Karte wie im gebauten n8n-Ablauf, danach der gespeicherte Stand.
+// Buchen und Ändern in den Finanzen: Karte wie im letzten n8n-Ablauf (fixtures/shipped/finance_change.json), danach der gespeicherte Stand.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { FnName, Json, JsonObject, WithCard, WriteToolDef } from '../src/types.ts';
@@ -7,7 +7,7 @@ import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
 before(async () => {
-  b = await toolBench('finance', 'finance');
+  b = await toolBench('finance', 'finance', { shipped: 'finance_change' });
   const make = (fn: string, p: JsonObject) => b.admin.fn(`finance.fn_create_${fn}` as FnName, p);
   const { account_id: giro } = await make('account', { name: 'Musterkonto', account_type: 'cash', opening_balance: 50000 });
   const { account_id: dollar } = await make('account', { name: 'Dollarkonto', account_type: 'cash', currency: 'USD', opening_balance: 900 });
@@ -16,7 +16,10 @@ before(async () => {
   await b.admin.many("INSERT INTO finance.depot_holdings (account_id, symbol, name, shares, average_purchase_price, currency) VALUES ($1, 'KERNTEST', 'Musterfonds', 1000, 100, 'EUR')", [depot]);
   await b.admin.many("INSERT INTO finance.market_prices (symbol, price, currency, as_of) VALUES ('KERNTEST', 100, 'EUR', current_date)");
   await b.admin.many("INSERT INTO finance.account_interest_rates (account_id, annual_rate, schedule_interval, schedule_unit, schedule_day_of_month, day_count_convention, auto_post, valid_from) VALUES ($1, 1, 3, 'month', -1, '30E/360', false, current_date - 60)", [giro]);
-  await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('Reise', 6000, current_date + 740, 'active'), ('Fahrrad', 700, current_date + 740, 'active')");
+  // Zwei Wochen: Die erste Gutschrift liegt immer gleich weit weg. Ein Monatsende rückte jeden Tag näher, der Sollwert gälte nur am Tag der Aufzeichnung.
+  const { account_id: weekly } = await make('account', { name: 'Wochenkonto', account_type: 'cash' });
+  await b.admin.many("INSERT INTO finance.account_interest_rates (account_id, annual_rate, schedule_interval, schedule_unit, day_count_convention, auto_post, valid_from) VALUES ($1, 1, 2, 'week', '30E/360', false, current_date - 50)", [weekly]);
+  await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('Reise', 6000, '2035-06-30', 'active'), ('Fahrrad', 700, '2035-06-30', 'active')");
   await b.admin.many("INSERT INTO finance.real_estate (name, status) VALUES ('Garten', 'active')");
   await b.admin.many("INSERT INTO finance.real_estate (name, status, current_value, owner_person_id, living_area_m2, year_built) SELECT n, 'active', 300000, 'kern_lena', 90, 1990 FROM unnest(ARRAY['Ferienhaus', 'Altbau']) n");
   for (const name of ['Baukredit', 'Autokredit', 'Restkredit', 'Altkredit']) {
@@ -24,9 +27,14 @@ before(async () => {
   }
   await make('loan', { name: 'Neukredit', lender: 'Lindenbank', original_amount: '9000', interest_rate: '2', debit_account_id: giro });
   await b.admin.many("UPDATE finance.loans SET real_estate_id = (SELECT id FROM finance.real_estate WHERE name = 'Ferienhaus') WHERE name = 'Restkredit'");
+  // Diese Funktionen rechnen einen Abstand zu heute, der auf der Karte steht: das Alter des Hauses, die Monate bis zum Ziel. Er änderte sich jeden Monat,
+  // deshalb steht ihr Heute fest.
+  for (const [fn, day] of [['fn_maintenance_reserve_rate(numeric,int)', '2026-06-30'], ['fn_goal_in_derisk_window(int)', '2033-06-20'], ['fn_savings_goal_derisk_status(int)', '2033-06-20'], ['fn_goal_depot_risk_fold(int,jsonb,boolean)', '2033-06-20']]) {
+    await b.admin.many(`DO $do$ BEGIN EXECUTE regexp_replace(pg_get_functiondef('finance.${fn}'::regprocedure), 'current_date|core\\.fn_today\\(\\)', 'DATE ''${day}''', 'g'); END $do$`);
+  }
   // Zweimal derselbe Name: nicht eindeutig.
   await b.admin.many("INSERT INTO finance.accounts (name, account_type, currency, status) SELECT 'Doppelt', 'cash', 'EUR', 'active' FROM generate_series(1, 2)");
-  await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) SELECT 'Doppelt', 10, current_date + 740, 'active' FROM generate_series(1, 2)");
+  await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) SELECT 'Doppelt', 10, '2035-06-30', 'active' FROM generate_series(1, 2)");
   await b.admin.many("INSERT INTO finance.real_estate (name, status) SELECT 'Doppelt', 'active' FROM generate_series(1, 2)");
 });
 after(async () => { await b?.drop(); });
@@ -80,10 +88,10 @@ const CASES: { tool: string; what?: string; least: JsonObject; full: JsonObject;
     stored: { status: 'sold', current_value: 320000, amount: 320000, yesterday: true },
     result: (id) => ({ real_estate_id: id, sale_price: 320000, linked_loan_count: 1, linked_loans: [{ name: 'Restkredit', remaining_debt: 10000 }],
       note: '1 linked loan(s) remain after the sale and were NOT paid off automatically — settle them separately via settle_loan.' }) },
-  { tool: 'set_account_interest', least: { account_name: 'Musterkonto', annual_rate: '2,5' },
-    full: { account_name: 'Sparkonto', annual_rate: '1.75', schedule_interval: '1', schedule_unit: 'month', schedule_day_of_month: '15', posting_day_of_month: '5', day_count_convention: 'ACT/360', auto_post: 'true', valid_from: 'tomorrow' },
-    sql: "SELECT r.id, annual_rate, schedule_interval, schedule_unit, schedule_day_of_month, posting_day_of_month, day_count_convention, auto_post, valid_from = current_date + 1 AS tomorrow FROM finance.account_interest_rates r JOIN finance.accounts a ON a.id = r.account_id WHERE a.name = 'Sparkonto'",
-    stored: { annual_rate: 1.75, schedule_interval: 1, schedule_unit: 'month', schedule_day_of_month: 15, posting_day_of_month: 5, day_count_convention: 'ACT/360', auto_post: true, tomorrow: true },
+  { tool: 'set_account_interest', least: { account_name: 'Wochenkonto', annual_rate: '2,5' },
+    full: { account_name: 'Sparkonto', annual_rate: '1.75', schedule_interval: '1', schedule_unit: 'month', schedule_day_of_month: '15', posting_day_of_month: '5', day_count_convention: 'ACT/360', auto_post: 'true', valid_from: '2035-03-10' },
+    sql: "SELECT r.id, annual_rate, schedule_interval, schedule_unit, schedule_day_of_month, posting_day_of_month, day_count_convention, auto_post, valid_from FROM finance.account_interest_rates r JOIN finance.accounts a ON a.id = r.account_id WHERE a.name = 'Sparkonto'",
+    stored: { annual_rate: 1.75, schedule_interval: 1, schedule_unit: 'month', schedule_day_of_month: 15, posting_day_of_month: 5, day_count_convention: 'ACT/360', auto_post: true, valid_from: '2035-03-10' },
     result: (id) => ({ interest_rate_id: id, closed_previous: false }) },
   { tool: 'set_real_estate', least: { real_estate_name: 'Altbau' },
     full: { real_estate_name: 'Altbau', new_name: 'Stadthaus', current_value: '350000.50', value_updated_at: 'yesterday', owner_person: 'ich', status: 'active', notes: 'Notiz', living_area_m2: '105.5', year_built: '1985' },

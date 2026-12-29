@@ -66,7 +66,7 @@ $$;
 -- ============================================================
 -- fn_entity_name_reject (READ HELPER, IMMUTABLE — einheitliche Absage einer Namens-Dublette)
 --   Baut aus einem fn_entity_name_report-Ergebnis die korrigierbare Absage fuer den Probelauf vor der Karte
---   (New-FnWriteGate reicht reason, code, candidates an das Modell; die vergebenen Namen stehen darum im reason).
+--   (write_tool.ts reicht reason, code, candidates an das Modell; die vergebenen Namen stehen darum im reason).
 --   Eingabe: p_report (jsonb), p_label (englische Art fuer den Text, z. B. 'pension'), p_code (Default duplicate_name).
 --   Rueckgabe: NULL (kein Konflikt) | {ok:false, code, reason, candidates:[{name}], existing_names, suggested_name}.
 --     taken        -> code p_code ("already exists"), Vorschlag falls vorhanden.

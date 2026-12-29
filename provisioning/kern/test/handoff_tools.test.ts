@@ -1,5 +1,6 @@
-// Werkzeuge für vereinbarte Plan-Einträge, „Eintrag prüfen“, Wünsche und Kontohinweise. Karten, Absagen und Antworten sind mit dem gebauten
-// n8n-Ablauf verglichen. Beschreibung und Felder der zwei Finanz-Werkzeuge vergleicht finance_lib.test.ts.
+// Werkzeuge für vereinbarte Plan-Einträge, „Eintrag prüfen“, Wünsche und Kontohinweise. Karten, Absagen und Antworten sind mit dem
+// n8n-Ablauf verglichen: bei core mit dem gebauten, bei den Finanzen mit dem letzten (fixtures/shipped/handoff_tools.json).
+// Beschreibung und Felder der zwei Finanz-Werkzeuge vergleicht finance_lib.test.ts.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { toolSchema } from '../src/check_input.ts';
@@ -11,7 +12,7 @@ import type { ToolBench } from './tool_bench.ts';
 const bench = {} as Record<'finance' | 'core', ToolBench>;
 const HINTS = ['account_coverage:12', 'statement_stale:14'];
 before(async () => {
-  bench.finance = await toolBench('finance', 'finance');
+  bench.finance = await toolBench('finance', 'finance', { shipped: 'handoff_tools' });
   await bench.finance.admin.many("INSERT INTO finance.accounts (name, account_type) VALUES ('Musterkonto', 'cash')");
   bench.core = await toolBench('core', 'finance_advisor');
   const { admin } = bench.core;
@@ -79,10 +80,10 @@ for (const c of CASES) {
     for (const [outcome, state] of c.no) {
       const parked = c.node ? await b.card(c.tool, input, who) : await b.sameCard(c.tool, input, who);
       const { summary, params } = parked.request;
-      if (c.node) assert.deepEqual(shown(summary), shown(await b.shipped(c.tool, input, who)(c.node, 'summary') as CardSummary));
+      if (c.node) assert.deepEqual(shown(summary), shown(await b.recorded(`${c.title}: ${c.node}`, () => b.shipped(c.tool, input, who)(c.node!, 'summary') as Promise<CardSummary>)));
       assert.ok(!Object.values(params).includes(''), 'leerer Text statt fehlender Angabe');
       const gate = { approved: false, outcome, card_kind: summary.card_kind };
-      assert.equal((await b.cancelled(parked, outcome)).message, await b.shipped(c.tool, input, who, { 'Request Approval': gate, $json: gate })('Return cancelled', 'message'));
+      assert.equal((await b.cancelled(parked, outcome)).message, await b.recorded(`${c.title}: ${outcome}`, () => b.shipped(c.tool, input, who, { 'Request Approval': gate, $json: gate })('Return cancelled', 'message')));
       const { id: _id, ...now } = await stateOf(b, c.state, entry);
       assert.deepEqual([now, await writesOf(b, parked.ctx)], [state, []], outcome);
     }
@@ -101,17 +102,17 @@ test('cancel_handoff_task: Überspringen, auch ohne Grund, läuft ohne Karte und
   for (const reason of [undefined, ' Skipped ']) {
     const input = { handoff_task_id: await newEntry(b, 'working'), ...(reason ? { reason } : {}) };
     const ctx = await b.context();
-    const note = await b.shipped('cancel_handoff_task', input)('Return skipped', 'note') as string;
+    const note = await b.recorded(`Überspringen, Grund „${reason ?? ''}“`, () => b.shipped('cancel_handoff_task', input)('Return skipped', 'note'));
     assert.deepEqual(await b.result('cancel_handoff_task', input, ctx), { ok: true, handoff_task_id: Number(input.handoff_task_id), status: 'open', note });
     const { id: _id, ...now } = await stateOf(b, ENTRY, input.handoff_task_id);
     assert.deepEqual([now, await writesOf(b, ctx)], [OPEN, WRITTEN]);
   }
   const closed = { handoff_task_id: await newEntry(b, 'done') };
-  const error = await b.shipped('cancel_handoff_task', closed)('Skip rejected', 'error') as string;
+  const error = await b.recorded('Überspringen, geschlossen', () => b.shipped('cancel_handoff_task', closed)('Skip rejected', 'error'));
   assert.deepEqual(await b.result('cancel_handoff_task', closed), { ok: false, card_sent: false, error, code: 'handoff_task_closed', candidates: [] });
 });
 
-test('Absage der Datenbank kommt vor der Karte, im Wortlaut des gebauten Ablaufs', async () => {
+test('Absage der Datenbank kommt vor der Karte, im Wortlaut des n8n-Ablaufs', async () => {
   const REFUSED: [pkg: 'finance' | 'core', tool: string, input: JsonObject, code: string, entry: Status][] = [
     ['finance', 'cancel_handoff_task', { reason: 'done_elsewhere' }, 'nothing_to_tick', 'working'],
     ['finance', 'defer_handoff_task', { blocked_code: 'kein_code' }, 'unknown_blocked_code', 'working'],
@@ -122,7 +123,7 @@ test('Absage der Datenbank kommt vor der Karte, im Wortlaut des gebauten Ablaufs
   for (const [pkg, tool, own, code, entry] of REFUSED) {
     const b = bench[pkg];
     const input = tool === 'record_plan_wish' ? own : { ...own, handoff_task_id: await newEntry(b, entry) };
-    const error = await b.shipped(tool, input)('Dry run rejected', 'error') as string;
+    const error = await b.recorded(`${tool}: Absage`, () => b.shipped(tool, input)('Dry run rejected', 'error'));
     assert.deepEqual(await b.result(tool, input), { ok: false, card_sent: false, error, code, candidates: [] }, tool);
   }
 });
@@ -156,11 +157,10 @@ test('defer_hint und record_handoff_check: ein Vermerk ohne Karte, die Absage im
   assert.deepEqual(b.alerts, []);
 });
 
-test('Beschreibung und Felder der Kern-Werkzeuge: Wort für Wort wie im gebauten Finanz-Berater', () => {
-  const nodes = builtNodes('finance', 'agent.finance_advisor');
+test('Beschreibung und Felder der Kern-Werkzeuge: Wort für Wort wie im letzten n8n-Finanz-Berater', async () => {
   for (const name of ['record_plan_wish', 'defer_hint', 'record_handoff_check', 'record_handoff_correction']) {
     const tool = bench.core.tool(name);
     const own = toolSchema(`tool_${name}`, tool, { use: tool.key, ...('domain' in tool.def.fields ? { fixed: { domain: 'finance' } } : {}) }, false);
-    assert.deepEqual(own, shippedTool(nodeOf(nodes, `tool_${name}`)));
+    assert.deepEqual(own, await bench.finance.recorded(`Berater: ${name}`, () => shippedTool(nodeOf(builtNodes('finance', 'agent.finance_advisor'), `tool_${name}`))));
   }
 });

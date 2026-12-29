@@ -6,14 +6,16 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { PollStatus } from './ingress/types.ts';
+import { isPlainObject } from './check_input.ts';
 import { isEnabled } from './scheduler.ts';
 import { codeOf } from './log.ts';
-import type { Db, Json, Log, Opened, Registry, RunRequest } from './types.ts';
+import type { Db, Json, JsonObject, Log, Opened, Registry, RunRequest } from './types.ts';
 
 export interface ServerDeps {
   registry: Registry; db: Db; log: Log; secret: string; agents: '*' | readonly string[];
   open(req: RunRequest & { run_id: string }): Promise<Opened>;
   wake(ref: { run_id: string }): Promise<void>;
+  service(p: { run_id: string; service: string; args: JsonObject; chat_id: string }): Promise<JsonObject>;
   tap(p: { data: string; chat_id: string; chat_type: string; callback_id?: string }): Promise<{ handled: boolean }>;
   stopping(): boolean;
   // Eingeschaltete Zeitpläne und der Beginn des letzten Durchgangs, für /health. enable_key = Name des Schalters in cron_enable, null = keiner;
@@ -38,7 +40,7 @@ const CHAT_ID = /^([0-9]{1,18}|test_[A-Za-z0-9_-]{1,60})$/;
 const RUN_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 // Ins Protokoll und in die Meldung kommt nur einer dieser Wege, nie die Adresse: Sie ist fremder Text.
-const WAYS = /^\/(?:runs|telegram\/callback|hitl\/wake|health)(?=\?|$)/;
+const WAYS = /^\/(?:runs|services|telegram\/callback|hitl\/wake|health)(?=\?|$)/;
 const RUN_WAY = /^\/runs\/[^/?]+(\/collect)?(?=\?|$)/;
 const wayOf = (url = ''): string => {
   const run = RUN_WAY.exec(url);
@@ -54,6 +56,11 @@ class BadRequest extends Error {
   readonly answer: Answer;
   constructor(status: number, error: string) { super(error); this.answer = { status, body: { ok: false, error } }; }
 }
+const chatIdOf = ({ chat_id }: Fields): string => {
+  const id = typeof chat_id === 'number' ? String(chat_id) : chat_id;
+  if (typeof id !== 'string' || !CHAT_ID.test(id)) throw new BadRequest(400, 'invalid_chat_id');
+  return id;
+};
 const asFields = (v: unknown): Fields => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Fields : {});
 
 export function makeServer(deps: ServerDeps): KernServer {
@@ -101,11 +108,10 @@ export function makeServer(deps: ServerDeps): KernServer {
     const body = await readBody(req);
     if (deps.stopping()) return STOPPING;
     const { run_id, agent, task, deliver = 'poll' } = body;
-    const chatId = typeof body.chat_id === 'number' ? String(body.chat_id) : body.chat_id;
     if (typeof agent !== 'string' || !registry.agents.has(agent) || !isEnabled(deps.agents, agent)) return { status: 404, body: { ok: false, error: 'unknown_agent' } };
     if (typeof run_id !== 'string' || !RUN_ID.test(run_id)) throw new BadRequest(400, 'invalid_run_id');
     if (typeof task !== 'string' || !task.trim()) throw new BadRequest(400, 'invalid_task');
-    if (typeof chatId !== 'string' || !CHAT_ID.test(chatId)) throw new BadRequest(400, 'invalid_chat_id');
+    const chatId = chatIdOf(body);
     if (deliver !== 'telegram' && deliver !== 'poll') throw new BadRequest(400, 'invalid_deliver');
     // Der Aufrufer hat schon aufgegeben: Er fragte nie nach dem Ergebnis.
     if (req.socket.destroyed) return GONE;
@@ -127,6 +133,22 @@ export function makeServer(deps: ServerDeps): KernServer {
       const left = until - Date.now();
       if (left <= 0) return { status: 200, body: r as Json };
       await sleep(Math.min(COLLECT_STEP_MS, left));
+    }
+  }
+
+  // Ein Dienst hinter einem Knopf. Die Antwort wartet auf sein Ende: So sendet nur n8n, und niemand bekommt zwei Antworten oder keine.
+  async function runService(req: http.IncomingMessage): Promise<Answer> {
+    const body = await readBody(req);
+    if (deps.stopping()) return STOPPING;
+    const { run_id, service, args } = body;
+    if (typeof run_id !== 'string' || !RUN_ID.test(run_id)) throw new BadRequest(400, 'invalid_run_id');
+    if (typeof service !== 'string') throw new BadRequest(400, 'invalid_service');
+    if (!isPlainObject(args)) throw new BadRequest(400, 'invalid_args');
+    const chat_id = chatIdOf(body);
+    if (req.socket.destroyed) return GONE;
+    try { return { status: 200, body: await deps.service({ run_id, service, args, chat_id }) }; } catch (err) {
+      if (codeOf(err) === 'stopped') return STOPPING;
+      throw err;
     }
   }
 
@@ -152,7 +174,7 @@ export function makeServer(deps: ServerDeps): KernServer {
       return { status: 202, body: { ok: true } };
     }
     const [, runId, collecting] = /^\/runs\/([^/]+)(\/collect)?$/.exec(url.pathname) ?? [];
-    const known = runId === undefined ? way === 'POST /runs' || way === 'POST /telegram/callback' : req.method === (collecting ? 'POST' : 'GET');
+    const known = runId === undefined ? ['POST /runs', 'POST /services', 'POST /telegram/callback'].includes(way) : req.method === (collecting ? 'POST' : 'GET');
     if (!known) return { status: 404, body: { ok: false, error: 'not_found' } };
     if (!knowsSecret(req)) return { status: 401 };
     if (runId !== undefined) {
@@ -161,6 +183,7 @@ export function makeServer(deps: ServerDeps): KernServer {
       const r = await db.as('host').fn<{ ok: boolean; [key: string]: Json }>('agent.fn_run_get', { run_id: runId });
       return { status: r.ok ? 200 : 404, body: r };
     }
+    if (way === 'POST /services') return runService(req);
     return way === 'POST /runs' ? startAgent(req) : callback(await readBody(req));
   }
 

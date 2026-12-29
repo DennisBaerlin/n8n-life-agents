@@ -10,7 +10,7 @@
 --     des Angebots) }. Zeilen tragen confirmed_value (Kartenwert, mit user_message samt Herkunft der Zeile,
 --     finance.fn_ui_value_origin mit dem Stichtag der Zeile, wie auf der Einzel-Karte).
 --   Rueckgabe:
---     - bei 0/>1 Treffer oder leerer Liste: { ok:false, reason, candidates? }  (Tool -> Build-ToolError)
+--     - bei 0/>1 Treffer oder leerer Liste: { ok:false, reason, candidates? }  (das Werkzeug reicht es ans Modell)
 --     - sonst: { ok:true, n, rows:[{account_id, name, label (mit Konto-Zeichen), currency, db_balance, confirmed, diff, reconciliation_date
 --       (aufgeloester Stichtag; relativ wie "yesterday" erlaubt, core.fn_resolve_input_dates), skip_count, skip_until, skip_names[]}] }
 --       skip_until = spaeteste Faelligkeit der Termine, die der Abgleich als erledigt markiert (null ohne)

@@ -36,7 +36,7 @@ Vertrag → `docs/package-contract.md` §4; Rollen → Köpfe von `util_create_c
 
 Mechanik → Köpfe von `scripts/build/lib/workflow_lifecycle.ps1`, `builder_discovery.ps1` und `scripts/build/build.ps1`.
 
-- **Zwei Onboarding-Tore im finance-Berater:** Das Core-first-Tor (vor `Load Config`) ist der Boden, das per Config schaltbare `Onboarding gate` danach die strengere Stufe. career leitet dort nicht um, sondern ergänzt einen Prompt-Abschnitt: Der career_advisor ist selbst der Onboarding-Agent.
+- **Zwei Onboarding-Tore im finance-Berater:** Das Core-first-Tor (`gates.coreOnboarding`) ist der Boden, das per Config schaltbare Tor des Beraters (`refuse`, `feature.onboarding_gate`) danach die strengere Stufe. career leitet dort nicht um, sondern ergänzt einen Prompt-Abschnitt: Der career_advisor ist selbst der Onboarding-Agent.
 - **`core.services` ist kein Build-Input:** `build.ps1` hat keinen DB-Zugriff und löst Aliase aus dem Manifest und den Dateinamen auf; die Tabelle füllt erst der Seed.
 
 ## Command-Registry
@@ -59,7 +59,7 @@ Kurzform = Checkliste in `packages/CLAUDE.md` *Build-Gotchas*; hier Symptome und
 - **Telegram-Entities:** Die n8n-Signatur hängt als Link-Entity an, ihr Byte-Offset stimmt bei Mehrbyte-Zeichen nicht (`can't parse entities … at byte offset N`). Im Legacy-Markdown bricht ein einzelnes `_`, `*` oder `[` aus DB-Werten oder Workflow-Namen den Send, gepaarte Unterstriche werden still kursiv (`agent.toolhumanapproval`). Das trifft auch den Fehler-Alarm, wenn der gemeldete Workflow so heißt.
 - **Agent-Antworten an den Chat** gehen nur durch `New-TelegramRelayChain`, ohne Markdown-Versuch mit Rückfall: `retryOnFail` zusammen mit `onError=Continue` ist in n8n defekt (GH #10763), und ein leeres `parse_mode` setzt n8n still auf Markdown.
 - **Telegram-Send hängt 3–5 Min (KNOWN ISSUE):** Modell und Tool sind schnell fertig, die Nachricht kommt erst Minuten später; nur am Telegram-Node, nach einem n8n-Neustart weg, `curl` zur Telegram-API ist schnell. Ursache: Node.js ab 19 hält Verbindungen offen (`keepAlive:true`); schließt Telegram einen ruhenden Socket, bleibt er im Pool → `ECONNRESET` oder Hänger bis zum Zeitlimit. Kein IPv6-, DNS- oder Ressourcen-Problem. Wir warten auf n8n (GH #24007, #18762, #14310): Der Telegram-Node hat keinen Schalter dafür. Notlösung: den Relay-Send auf einen HTTP-Request-Node mit rund 20 s Zeitlimit und Retry umstellen.
-- **Free-SQL (`postgres_select`):** Das Modell rät Spaltennamen; ohne `continueRegularOutput` beendet `column "…" does not exist` den Lauf, mit ihm korrigiert der Agent in einer Iteration. Der Spickzettel `view_hints.ps1` ist die Ausnahme von „keine Spaltenliste im Prompt“: Fehlabfragen kommen fast nur von geratenen Namensspalten. Eine Lese-Funktion wurde verworfen, ihr Zusatzaufruf kostet denselben Schritt wie der Fehlversuch.
+- **Free-SQL (`postgres_select`):** Das Modell rät Spaltennamen; ohne `continueRegularOutput` beendet `column "…" does not exist` den Lauf, mit ihm korrigiert der Agent in einer Iteration. Der Spickzettel `packages/finance/kern/lib/view_hints.ts` ist die Ausnahme von „keine Spaltenliste im Prompt“: Fehlabfragen kommen fast nur von geratenen Namensspalten. Eine Lese-Funktion wurde verworfen, ihr Zusatzaufruf kostet denselben Schritt wie der Fehlversuch.
 - **HITL-Gate:** `owner_only` ist doppelt gesichert, im Gate und in der DB-fn (`fn_advisor_save_section`, `fn_advisor_publish_plan`, `fn_set_context_facts`). Das Auflösen des Absenders hat bewusst kein `onError`: Ein DB-Fehler stoppt hart, statt jemanden durchzulassen. Einen Test-Bypass gibt es nicht, alle Tiers tippen die Karte über den echten Eingang. Der `test_e2e`-Schalter (`__e2e_finance__`, `__e2e_monitor__`) bleibt: Er trennt Schreibtests von echten Daten.
 - **Array-Form:** Kollabiert PowerShell ein einzelnes Array-Element zum Objekt, meldet n8n beim Veröffentlichen `Model Selector: Error validating node parameters` bzw. beim PUT `connections.X.main (invalid_type): Expected array, received object`.
 - **Vergessener `$nodes`-Akkumulator:** `build.ps1` prüft nicht, ob jede Verbindung einen Knoten hat; erst `import:workflow` meldet `unknown_connection_target`. `workflow_lint` fängt es vorher.
@@ -79,7 +79,7 @@ Beispiel Monats-Check-Erinnerung, eine Sache der Morgen-Nachricht (`finance.fn_m
 
 - **Schlanke Rückgabe (Post-State):** Die berechneten Werte gehen mit zurück, damit kein zweiter Lese-Aufruf nötig ist; Eingaben nicht, weil sie das Modell nur Kontext kosten. Eine Anzahl ist erlaubt, wo sie Information trägt (`upserted`, `tx_count` beim Smart-Close, `deleted_count` eines Multi-Leg-Void).
 - **Korrigierbare Ablehnung:** Zusätzliche Zahlfelder (`available`/`requested`, `payoff_amount`) machen DB-Tests unabhängig vom Wortlaut. Korrigierbar ist auch ein erst in der fn aufgelöster Name (`code`, `candidates`); fehlt dagegen eine vom Tool schon aufgelöste id, ist das ein Defekt und bleibt RAISE.
-- **Probelauf vor der Karte (`New-FnWriteGate`):** Grenze und Grund stehen im Kopf von `core.fn_dry_run`: Was erst beim COMMIT feuert, sieht er nicht (`test_dry_run_finance.sql` hält fest, dass finance nichts davon hat). Der echte Write prüft nach dem Tipp erneut. Ausgenommen sind Tools mit eigenem Probelauf (`commit_import`, `reconcile_bank_statement`) und Tools ohne Karte.
+- **Probelauf vor der Karte (Dienst kern: `write_tool.ts`, n8n: `New-FnWriteGate`):** Grenze und Grund stehen im Kopf von `core.fn_dry_run`: Was erst beim COMMIT feuert, sieht er nicht (`test_dry_run_finance.sql` hält fest, dass finance nichts davon hat). Der echte Write prüft nach dem Tipp erneut. Ausgenommen sind Tools mit eigenem Probelauf (`commit_import`, `reconcile_bank_statement`) und Tools ohne Karte.
 
 ## HITL-Karten
 
@@ -88,7 +88,7 @@ Laien-Gerüst jeder Bestätigungskarte; Grenzen und Wortliste → `scripts/local
 - **Aufbau:** Titel → Zeilen (eine Ebene, je Block höchstens eine Kopfzeile) → höchstens eine Warnung (⚠️, nennt die Folge in Worten: „endgültig gelöscht“) → höchstens ein kurzer Hinweis → höchstens je eine Zeile 👉 und 🔔 als eigener Block. Einen Schluss-Satz gibt es nicht; unter dem Bild steht eine Zeile je Art, die den Knopf nennt (`core.hitl.caption_*`).
 - **👉 = das machst du selbst** (beginnt mit dem Ort, dann die Handlung), **🔔 = daran erinnere ich dich.** Beide Zeichen haben überall nur diese Bedeutung, auch in Erinnerungen (Vorbild `finance.dialog.bank_end_*`); ⚠️ bleibt echten Warnungen vorbehalten.
 - **Zahlen und Daten** gehören in eine Zeile, nicht in den Hinweis („dasselbe Datum“ statt Wiederholung).
-- **Art der Karte** (`-Kind`): `create`, `change`, `book` tragen „Anpassen“ und „Abbrechen“; `delete` und `end` tragen „Behalten“ und kein „Anpassen“ (Owner-Entscheid). Ohne gültige Art bricht das Gate ab, statt Knöpfe zu raten.
+- **Art der Karte** (`card_kind`, in n8n `-Kind`): `create`, `change`, `book` tragen „Anpassen“ und „Abbrechen“; `delete` und `end` tragen „Behalten“ und kein „Anpassen“ (Owner-Entscheid). Ohne gültige Art bricht das Gate ab, statt Knöpfe zu raten.
 - **Leere optionale Zeilen** entfallen (`-OmitEmpty`, Owner-Entscheid; Vorbild GOV.UK „Not provided“).
 
 ## Knopf-Ausgang
@@ -137,7 +137,7 @@ Bei uns anders als üblich; nicht ohne neuen Beleg neu öffnen.
 
 ## Bank-Import-Modul
 
-Kurzform → `packages/finance/CLAUDE.md` *Monats-Check*; Regeln je Schritt → Köpfe der genannten fns. Kette: Leser (`bank_export_table.ps1`) → `fn_bank_export_load`/`_normalize` (Profil per Signatur) → `fn_bank_export_normalize_<bank>` → kanonische Zeile → `fn_statement_prepare` → Karte → `fn_apply_bank_statement`, ab der kanonischen Zeile gemeinsam mit dem Kontoauszug-PDF.
+Kurzform → `packages/finance/CLAUDE.md` *Monats-Check*; Regeln je Schritt → Köpfe der genannten fns. Kette: Leser (`packages/finance/kern/lib/bank_table.ts`) → `fn_bank_export_load`/`_normalize` (Profil per Signatur) → `fn_bank_export_normalize_<bank>` → kanonische Zeile → `fn_statement_prepare` → Karte → `fn_apply_bank_statement`, ab der kanonischen Zeile gemeinsam mit dem Kontoauszug-PDF.
 
 - **Ein Profil je Bank, auch bei zwei Export-Sprachen** (Bondora): Kopfzeile und Typ-Texte werden auf die englischen Schlüssel übersetzt. Ein zweites Profil je Sprache würde Bank-Zuordnung, Pool-Regel und Fehlertext verdoppeln.
 - **Bondora „Automatische Überweisung“** bleibt ohne Zuordnung und erscheint als unbekannte Zeile: Die Richtung ist unbelegt. Nur mit Beleg abbilden.
@@ -155,5 +155,5 @@ Kurzform → `packages/finance/CLAUDE.md` *Monats-Check*; Regeln je Schritt → 
 Keine Liste hier, sie wäre eine Kopie:
 
 - **Welche es gibt:** `provides.tools` im Manifest des Pakets; `layout_lint` L9 hält sie gleich mit den Dateien (Ausnahmen: `scripts/build/layout_lint_allowlist.json`).
-- **Wozu:** die Tool-Description, die der Agent sieht, in der Agent-Def unter `packages/<pkg>/build/workflows/`; bei paperless `provides.services` im Manifest.
-- **Ablauf:** `packages/<pkg>/build/workflows/tools/<name>.ps1` und der Vertrag der `fn_*` in `docs/fn_catalog.md`.
+- **Wozu:** die Tool-Description, die der Agent sieht: `description` in der Werkzeug-Datei (der Agent kann sie beim Binden ersetzen), bei Diensten für andere Pakete `provides.services` im Manifest, bei core in n8n die Agent-Def.
+- **Ablauf:** `packages/<pkg>/kern/tools/<name>.ts` (core in n8n: `packages/core/build/workflows/tools/<name>.ps1`) und der Vertrag der `fn_*` in `docs/fn_catalog.md`.

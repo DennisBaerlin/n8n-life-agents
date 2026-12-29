@@ -338,7 +338,7 @@ $$;
 --   Eingabe: p_prep jsonb (Rueckgabe von fn_statement_prepare), p_chat text, p_origin text (statement = Auszug, file = Export).
 --   Nur bei code account_unknown mit Saldo-Probe (balance_verified) und gedruckter Kontonummer: Angebot an diese Nummer
 --   (fn_offer_user_value); tool_create_account bucht den Stand dann ohne Rueckfrage. Sonst nichts (ohne Nummer fragt der Bot).
---   Aufrufer: statement_chain.ps1 'Offer opening balance'. Tests: tests/db/finance/test_fn_user_value_origin.sql
+--   Aufrufer: packages/finance/kern/lib/statement_gate.ts. Tests: tests/db/finance/test_fn_user_value_origin.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_offer_statement_balance(p_prep jsonb, p_chat text, p_origin text)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -359,7 +359,7 @@ $$;
 --   Import-Stapel (batch_id, je Depot), fuer den Startstand des neuen Verrechnungskontos. Stand und Tag wie gedruckt, Herkunft file.
 --   Andere Zeilen, leere oder fehlende Liste: nichts. Tool tool_reconcile_account bzw. der Import bucht den Stand dann ohne
 --   Rueckfrage, wenn das Modell genau diesen Stand weitergibt (fn_stated_or_offered).
---   Rueckgabe: {ok:true, offered:<Anzahl>}. Aufrufer: extract_finance_document.ps1 'Offer balances', 'Offer balances only'.
+--   Rueckgabe: {ok:true, offered:<Anzahl>}. Aufrufer: tool_extract_finance_document.
 --   Tests: tests/db/finance/test_fn_user_value_origin.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_offer_balance_targets(p_balances jsonb, p_chat text)

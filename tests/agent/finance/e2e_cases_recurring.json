@@ -1,0 +1,205 @@
+[
+  {
+    "id": "e2e32",
+    "name": "create_recurring_transfer: interner Dauerauftrag (WS-2)",
+    "task": "Lege zwei neue Cash-Konten an (beide ohne Zinsen, Inhaber Erika): '__E2E__ Quelle' und '__E2E__ Ziel'. Richte danach einen monatlichen Dauerauftrag ein: 200 Euro vom __E2E__ Quelle auf das __E2E__ Ziel, erster Transfer am {{date:+1m@1}}, am 1. des Monats.",
+    "chat_id": "test_e2e_e2e32",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id JOIN finance.accounts t ON t.id = rp.target_account_id WHERE a.name = '__E2E__ Quelle' AND t.name = '__E2E__ Ziel' AND rp.amount = -200;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Multi-Step create+create+create_recurring_transfer in EINER Execution. Prueft, dass target_account_id gesetzt + amount Quell-seitig negativ (-200) gespeichert wird. Cleanup ueber account_id/target_account_id-Scope in fn_clear_e2e_data.",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Quelle\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Ziel\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Regelmäßige Umbuchung einplanen\n\n• Name: Uebertrag Ziel\n• Von: 🏦 __E2E__ Quelle\n• Nach: 🏦 __E2E__ Ziel\n• Betrag: 200,00 €\n• Rhythmus: monatlich\n• Abbuchungstag: 1. des Monats\n• Erster Transfer: {{tag:+1m@1|de}}\n• Gültig ab: {{tag:+1m@1|de}}\n• Gültig bis: unbefristet\n\nDanach fehlt Geld auf 🏦 __E2E__ Quelle ab {{tag:+1m@1|de}} – rein 0,00 €, raus 200,00 € im Monat.\n\nWichtig: Ich lege bei deiner Bank nichts an. Richte den Dauerauftrag dort selbst ein; ich prüfe ihn später am Kontoauszug."}
+    ]
+  },
+  {
+    "id": "e2e12",
+    "name": "set_recurring_payment: Betrags-Split (echter Write)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ RP Cash' an (Inhaber Erika, ohne Zinsen). Lege dann eine wiederkehrende Ausgabe '__E2E__ Abo' an: 10 Euro monatlich vom __E2E__ RP Cash, erste Zahlung {{date:-5m@1}}. Aendere danach den Betrag dieser Ausgabe auf 15 Euro ab dem {{date:-2m@1}}.",
+    "chat_id": "test_e2e_e2e12",
+    "verify_sql": "SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ Abo' AND ((amount = -10 AND valid_to = '{{date:-2m@1}}') OR (amount = -15 AND valid_from = '{{date:-2m@1}}' AND valid_to IS NULL));",
+    "expect": 2,
+    "is_negative": false,
+    "notes": "Schema-Fidelity set_recurring_payment Validity-Split: alte Zeile -10 zum Stichtag {{date:-2m@1}} beendet, neue Zeile -15 ab {{date:-2m@1}} (Vorzeichen erhalten). Beide Zeilen account-scoped (Sentinel-Konto) -> fn_clear_e2e_data raeumt sie.",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ RP Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Wiederkehrende Zahlung anlegen\n\n• Name: __E2E__ Abo\n• Konto: 🏦 __E2E__ RP Cash\n• Richtung: Ausgabe\n• Betrag: 10,00 €\n• Rhythmus: monatlich\n• Abbuchungstag: wie die erste Zahlung\n• Erste Zahlung: {{tag:-5m@1|de}}\n• Gültig ab: {{tag:-5m@1|de}}\n• Gültig bis: unbefristet"},
+      {"to": "880055071", "text": "Wiederkehrende Zahlung ändern\n\n• Zahlung: __E2E__ Abo\n• Neuer Betrag: 15,00 € (ab {{tag:-2m@1|de}}, bis dahin gilt der alte Betrag)"}
+    ]
+  },
+  {
+    "id": "e2e16",
+    "fixed_date_reason": "Der erste Termin liegt bewusst in der Vergangenheit: das Offene-Vorkommen-Verhalten (notes) setzt ein vergangenes first_payment_date voraus.",
+    "name": "create_savings_plan + book_savings_plan_execution: Sparplan anlegen + Ausfuehrung buchen (Multi-Write)",
+    "task": "Lege einen Sparplan '__E2E__ VWCE Plan' an: Depot __E2E__ SP Depot, ISIN IE00BK5BQT80, Symbol VWCE, Wertpapier Vanguard FTSE All-World, 50 Euro monatlich, erste Ausfuehrung am 2026-06-01. Buche danach die Broker-Ausfuehrung fuer den __E2E__ VWCE Plan: 0,9 Anteile zu 55 Euro je Anteil, Ordergebuehr 0 Euro.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ SP Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ SP Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('Einlage __E2E__ SP Cash', finance.fn_book_transaction(jsonb_build_object('account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SP Cash'),'amount',1000,'direction','inflow','description','Einlage','transaction_date',CURRENT_DATE::text)));SELECT pg_temp.ok('__E2E__ SP Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ SP Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SP Cash'))));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SP Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SP Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ SP Depot' AND s.name = '__E2E__ SP Cash') = 1 AND (SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = '__E2E__ SP Cash' AND t.amount = 1000 AND t.transaction_date <= core.fn_today()) >= 1",
+    "chat_id": "test_e2e_e2e16",
+    "verify_sql": "SELECT count(*) FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id WHERE d.name = '__E2E__ SP Depot' AND h.symbol = 'VWCE' AND h.shares = 0.9 AND h.average_purchase_price = 55;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Vorbereitung per setup_sql (finance.fn_*): der Agent macht nur den geprueften Schritt (vorher 4-5 Writes in einer Nachricht -> maxIterations). Schema-Fidelity Sparplan: create (Cash+Depot+Plan) + book_execution. first_payment_date=2026-06-01 liegt in der Vergangenheit -> offenes Vorkommen (kein buy-Tx mit rp_id+date=2026-06-01 vorhanden) -> fn_book_savings_plan_execution auto-detektiert due_date. Kauf: 0.9 Shares * 55 EUR + fee=0 -> avg=55, total_cost=49.50 (Varianz 1% < 5% kein Gate-Warn). Holding.shares=0.9 + avg=55 beweist: buy-Tx mit recurring_payment_id gestempelt + Trigger korrekt. Cleanup via fn_clear_e2e_data (savings_plan + accounts + holdings + recurring_payment sentinel-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Sparplan anlegen\n\n• Name: __E2E__ VWCE Plan\n• Depot: 📈 __E2E__ SP Depot\n• Verrechnungskonto: 🏦 __E2E__ SP Cash\n• ISIN: IE00BK5BQT80\n• Symbol / Wertpapier: VWCE / Vanguard FTSE All-World\n• Betrag: 50,00 €\n• Rhythmus: alle 1 Monat(e), am gleichen Tag\n• ≈ pro Monat: 50,00 €\n• Erste Ausführung: 01.06.2026\n• Begünstigte Person: Haushalt/gemeinsam\n• Notiz: —\n\nDanach reicht das Geld auf 🏦 __E2E__ SP Cash bis {{tag:+20m@1|de}} – rein 0,00 €, raus 50,00 € im Monat.\n\nWichtig: Ich lege bei deinem Broker nichts an. Richte den Sparplan dort selbst ein; ich prüfe ihn später am Kontoauszug."},
+      {"to": "880055071", "text": "Sparplan ausführen\n\n• Plan: __E2E__ VWCE Plan\n• Wertpapier: VWCE / Vanguard FTSE All-World\n• Fällig am: {{tag:-90d@1|de}}\n• Soll-Betrag: 50,00 €\n• Anteile (Stück): 0,9\n• Kurs: 55,00 €\n• Order-Gebühr: 0,00 €\n• Ist-Kosten: 49,50 €"}
+    ]
+  },
+  {
+    "id": "e2e23",
+    "name": "delete_recurring_payment: standalone Dauerauftrag Hard-DELETE (create + delete)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ DRP Cash' an (Inhaber Erika, ohne Zinsen). Lege dann eine wiederkehrende Ausgabe '__E2E__ DRP Abo' an: 9 Euro monatlich vom __E2E__ DRP Cash, erste Zahlung heute. Loesche diesen Dauerauftrag danach wieder.",
+    "chat_id": "test_e2e_e2e23",
+    "verify_sql": "SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ DRP Abo';",
+    "expect": 0,
+    "is_negative": false,
+    "notes": "Schema-Fidelity delete_recurring_payment: standalone Dauerauftrag ohne Buchungen/Owner -> Hard-DELETE. create+delete netten auf 0. Cleanup via fn_clear_e2e_data (rp account-scoped, Konto sentinel-scoped).",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ DRP Cash\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Wiederkehrende Zahlung anlegen\n\n• Name: __E2E__ DRP Abo\n• Konto: 🏦 __E2E__ DRP Cash\n• Richtung: Ausgabe\n• Betrag: 9,00 €\n• Rhythmus: monatlich\n• Abbuchungstag: wie die erste Zahlung\n• Erste Zahlung: {{heute+0|de}}\n• Gültig ab: {{heute+0|de}}\n• Gültig bis: unbefristet"},
+      {"to": "880055071", "text": "Dauerauftrag löschen\n\n• Bezeichnung: __E2E__ DRP Abo\n• Betrag: -9,00 €\n• Status: Aktiv\n• Bereits gebuchte Zahlungen: 0\n\n⚠️ Der Dauerauftrag wird endgültig gelöscht."}
+    ]
+  },
+  {
+    "id": "e2e33",
+    "name": "book_recurring_occurrence: faelliges Vorkommen mit angepasstem Betrag (WS-5c-A)",
+    "task": "Lege ein neues Cash-Konto '__E2E__ Giro' an (Inhaber Erika, ohne Zinsen). Richte dann einen monatlichen Dauerauftrag '__E2E__ Stromabschlag' ein: 80 Euro Ausgabe vom __E2E__ Giro, erste Zahlung HEUTE. Buche anschliessend das faellige Vorkommen dieses Dauerauftrags mit dem tatsaechlichen Betrag von 95 Euro fuer diese Periode.",
+    "chat_id": "test_e2e_e2e33",
+    "sentinel_accounts": 1,
+    "verify_sql": "SELECT count(*) FROM finance.transactions t JOIN finance.recurring_payments rp ON rp.id = t.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id WHERE a.name = '__E2E__ Giro' AND rp.name = '__E2E__ Stromabschlag' AND t.amount = -95 AND t.transaction_date = CURRENT_DATE;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity tool_book_recurring_occurrence (WS-5c-A): create_account + create_recurring_payment (first_payment=HEUTE = ein offenes Vorkommen am selben Tag, DATUMS-ROBUST ohne hartkodiertes Datum) + book_recurring_occurrence(actual_amount=95). Prueft den Override-Pfad durch den Agenten: gebucht wird sign(rp.amount=-80)*abs(95) = -95 (Ausgabe-Richtung bleibt), transaction_date=HEUTE, recurring_payment_id gestempelt. Cleanup via fn_clear_e2e_data (Konto-Scope, raeumt rp + Tx). HINWEIS: tool_book_interest bekommt bewusst KEINEN E2E-Fall -- fn_interest_due_open ist k>=1 (Perioden-ENDE), ein offenes Vorkommen brauchte ein valid_from in der Vergangenheit, das der Agent nur als hartkodiertes Datum setzen koennte = Zeitbombe (faellt mit der Zeit aus dem 90-Tage-Fenster). Robuste Abdeckung statt: db_test (kontrollierte Daten in BEGIN/ROLLBACK) + Routing-Golden tc43 + Mock-Szenario.",
+    "sent": [
+      {"to": "880055071", "text": "Neues Konto anlegen\n\n• Name: 🏦 __E2E__ Giro\n• Typ: Girokonto / Tagesgeld\n• Zeichen: 🏦\n• Inhaber: Erika Mustermann\n• Saldo: 0,00 €\n• Zinsen: keine\n• Währung: EUR (Standard)\n\nAnderes Zeichen? Sag es mir einfach."},
+      {"to": "880055071", "text": "Wiederkehrende Zahlung anlegen\n\n• Name: __E2E__ Stromabschlag\n• Konto: 🏦 __E2E__ Giro\n• Richtung: Ausgabe\n• Betrag: 80,00 €\n• Rhythmus: monatlich\n• Abbuchungstag: wie die erste Zahlung\n• Erste Zahlung: {{heute+0|de}}\n• Gültig ab: {{heute+0|de}}\n• Gültig bis: unbefristet"},
+      {"to": "880055071", "text": "Wiederkehrende Buchung anpassen\n\n• Posten: __E2E__ Stromabschlag\n• Konto: 🏦 __E2E__ Giro\n• Fällig am: {{heute+0|de}}\n• Geplant: 80,00 €\n• Tatsächlich buchen: 95,00 €\n\n⚠️ Mehr als 5 % anders als geplant."}
+    ]
+  },
+  {
+    "id": "e2e48",
+    "name": "create_savings_plan mit Deckungsluecke: Geldquellen-Frage feuert, kein eigenmaechtiger Zubringer",
+    "task": "Lege einen Sparplan '__E2E__ SF Plan' an: Depot __E2E__ SF Depot, ISIN IE00BK5BQT80, Symbol VWCE, Wertpapier Vanguard FTSE All-World, 50 Euro monatlich, erste Ausfuehrung am {{date:+1m@1}}.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ SF Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ SF Cash','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',50)));SELECT pg_temp.ok('__E2E__ SF Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ SF Depot','account_type','stocks_depot','account_holder','Erika','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ SF Cash'))));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SF Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ SF Depot' AND account_type = 'stocks_depot'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts d JOIN finance.accounts s ON s.id = d.settlement_account_id WHERE d.name = '__E2E__ SF Depot' AND s.name = '__E2E__ SF Cash') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ SF Cash') = 50",
+    "chat_id": "test_e2e_e2e48",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.savings_plans sp CROSS JOIN finance.accounts c WHERE sp.name = '__E2E__ SF Plan' AND c.name = '__E2E__ SF Cash' AND EXISTS (SELECT 1 FROM core.notification_state n WHERE n.source = 'finance' AND n.key LIKE 'savings_funding:' || c.id || ':%' AND n.state = 'fired') AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.target_account_id = c.id OR (r.account_id = c.id AND r.amount > 0));",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Geldquellen-Frage (savings_funding): 50 EUR Guthaben, 50 EUR/Monat ohne Zufluss -> Luecke (warn). Der echte Write nach dem approve feuert den Latch (der Probelauf vor der Karte darf ihn nicht verbrauchen), und der Agent stellt nur die Frage: er legt KEINEN Dauerauftrag und keine Einnahme auf das Konto an (die Antwort kommt erst vom Nutzer). Den Antworttext selbst prueft kein Tier automatisch (E2E prueft nur die DB).",
+    "sent": [
+      {"to": "880055071", "text": "Sparplan anlegen\n\n• Name: __E2E__ SF Plan\n• Depot: 📈 __E2E__ SF Depot\n• Verrechnungskonto: 🏦 __E2E__ SF Cash\n• ISIN: IE00BK5BQT80\n• Symbol / Wertpapier: VWCE / Vanguard FTSE All-World\n• Betrag: 50,00 €\n• Rhythmus: alle 1 Monat(e), am gleichen Tag\n• ≈ pro Monat: 50,00 €\n• Erste Ausführung: {{tag:+1m@1|de}}\n• Begünstigte Person: Haushalt/gemeinsam\n• Notiz: —\n\nDanach fehlt Geld auf 🏦 __E2E__ SF Cash ab {{tag:+2m@1|de}} – rein 0,00 €, raus 50,00 € im Monat.\n\nWichtig: Ich lege bei deinem Broker nichts an. Richte den Sparplan dort selbst ein; ich prüfe ihn später am Kontoauszug."}
+    ]
+  },
+  {
+    "id": "e2e46",
+    "name": "create_recurring_payment mit Gegen-IBAN aus einem Vorschlag: Schluessel fuer den Monats-Check",
+    "task": "Lege den Vorschlag als Dauerauftrag an: Miete (Vermieter Test), Ausgabe 850 Euro monatlich am 1. vom Konto __E2E__ RS Giro, erste Zahlung {{date:+30d@1}}, counterparty_iban DE89370400440532013000.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ RS Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ RS Giro','account_type','cash','account_holder','Erika','currency','EUR','opening_balance',2000)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ RS Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ RS Giro') = 2000",
+    "chat_id": "test_e2e_e2e46",
+    "sentinel_accounts": 1,
+    "verify_sql": "SELECT count(*) FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id JOIN finance.recurring_payment_keys k ON k.recurring_payment_id = rp.id WHERE a.name = '__E2E__ RS Giro' AND rp.amount = -850 AND rp.schedule_day_of_month = 1 AND k.key_type = 'counterparty_iban' AND k.key_value = 'DE89370400440532013000' AND k.source = 'user';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Import zuerst, Schema-Fidelity counterparty_iban -> fn_create_recurring_payment -> recurring_payment_keys (source user) in derselben fn; die Karte zeigt die IBAN (finance.note.recurring_iban_key). Cleanup via fn_clear_e2e_data (Konto-Scope, Schluessel haengen per CASCADE am Dauerauftrag). Datum per Platzhalter {{date:+30d@1}} (Harness loest auf).",
+    "sent": [
+      {"to": "880055071", "text": "Wiederkehrende Zahlung anlegen\n\n• Name: Miete (Vermieter Test)\n• Konto: 🏦 __E2E__ RS Giro\n• Richtung: Ausgabe\n• Betrag: 850,00 €\n• Rhythmus: monatlich\n• Abbuchungstag: 1. des Monats\n• Erste Zahlung: {{tag:+30d@1|de}}\n• Gültig ab: {{tag:+30d@1|de}}\n• Gültig bis: unbefristet\n\nDie Zahlung wird künftig an der IBAN DE89370400440532013000 erkannt, auch wenn der Betrag schwankt. Falls falsch, abbrechen."}
+    ]
+  },
+  {
+    "id": "e2e52",
+    "name": "create_recurring_transfer until_free_money: Ende setzt die Datenbank",
+    "task": "Richte einen Dauerauftrag ein: jeden Monat am 25. 5000 Euro von __E2E__ FM P2P auf __E2E__ FM Cash, ab dem 25. des naechsten Monats, und zwar so lange, bis dort das freie Geld aufgebraucht ist.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ FM Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ FM Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ FM P2P', finance.fn_create_account(jsonb_build_object('name','__E2E__ FM P2P','account_type','p2p','account_holder','Erika','currency','EUR','opening_balance',20000)));INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('__E2E__ FM Ziel', 8000, (current_date + interval '1 year')::date, 'active');SELECT pg_temp.ok('Reservierung __E2E__ FM Ziel', finance.fn_book_savings_reservation(jsonb_build_object('savings_goal_id',(SELECT id FROM finance.savings_goals WHERE name='__E2E__ FM Ziel'),'account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ FM P2P'),'amount',8000)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ FM Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ FM P2P' AND account_type = 'p2p'::finance.account_type AND currency = 'EUR') = 1",
+    "chat_id": "test_e2e_e2e52",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.recurring_payments r JOIN finance.accounts a ON a.id = r.account_id JOIN finance.accounts t ON t.id = r.target_account_id WHERE a.name = '__E2E__ FM P2P' AND t.name = '__E2E__ FM Cash' AND r.amount = -5000 AND r.valid_to IS NOT NULL AND r.valid_to > current_date;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity until_free_money (tc104 prueft nur Routing): das Ende kommt aus fn_transfer_free_end, nicht vom Modell. Rechnung deckt test_fn_transfer_free_end (db_test) ab. Datum bewusst relativ, damit der Fall nicht veraltet. Cleanup via fn_clear_e2e_data.",
+    "sent": [
+      {"to": "880055071", "text": "Regelmäßige Umbuchung einplanen\n\n• Name: Umschichtung\n• Von: 🤝 __E2E__ FM P2P\n• Nach: 🏦 __E2E__ FM Cash\n• Betrag: 5.000,00 €\n• Rhythmus: monatlich\n• Abbuchungstag: 25. des Monats\n• Erster Transfer: {{tag:+1m@25|de}}\n• Gültig ab: {{tag:+1m@25|de}}\n• Letzte Überweisung: {{tag:+2m@25|de}}\n\nIch habe das Ende so berechnet, dass kein Geld deiner Sparziele angefasst wird. Danach sind auf 🤝 __E2E__ FM P2P noch 2.000,00 € frei.\n\nNach dem {{tag:+2m@25|de}} überweist du einfach nicht mehr."}
+    ]
+  },
+  {
+    "id": "e2e54",
+    "name": "set_recurring_payment executed_by: Uebertrag laeuft bei der Bank (echter Write)",
+    "task": "Mein Uebertrag __E2E__ XB Uebertrag laeuft als Dauerauftrag bei meiner Bank. Halte das bitte fest.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ XB Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ XB Giro','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ XB Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ XB Cash','account_type','cash','account_holder','Erika','currency','EUR')));SELECT pg_temp.ok('__E2E__ XB Uebertrag', finance.fn_create_recurring_transfer(jsonb_build_object('name','__E2E__ XB Uebertrag','from_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ XB Giro'),'to_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ XB Cash'),'amount',100,'schedule_unit','month','first_payment_date',(core.fn_today()+10)::text)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ XB Giro' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ XB Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ XB Uebertrag' AND status = 'active') = 1",
+    "chat_id": "test_e2e_e2e54",
+    "sentinel_accounts": 2,
+    "verify_sql": "SELECT count(*) FROM finance.recurring_payments r WHERE r.name = '__E2E__ XB Uebertrag' AND r.executed_by = 'bank' AND r.amount = -100;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Bank-Hinweis nur, wo er passt, Schema-Fidelity executed_by auf dem Set-Pfad (set_recurring_payment hat keinen Routing-Golden, die Fixture-Luecke steht in finance_cases.json): die Angabe der Nutzerin landet als bank an der Zeile, Betrag und Rest bleiben. Die Regel deckt test_fn_transfer_executed_by (db_test). Cleanup via fn_clear_e2e_data (Konto-Scope).",
+    "sent": [
+      {"to": "880055071", "text": "Wiederkehrende Zahlung ändern\n\n• Zahlung: __E2E__ XB Uebertrag\n• Wer überweist: Dauerauftrag bei deiner Bank"}
+    ]
+  },
+  {
+    "id": "e2e_ho01",
+    "name": "create_savings_goal mit handoff_task_id: Ziel angelegt + Aufgabe done (atomar)",
+    "task": "Handoff mode. The user tapped [Enter now] on the list of entries agreed in the plan conversation. Work through the entries below ONE per turn, in the given order, as your rules for agreed plan entries say: an entry with wanted is called exactly as delivered, without a question; an entry the system cannot enter like this yet goes to tool_defer_handoff_task; skipping keeps an entry open (reason skipped), reason dropped only when the user says it shall not be entered at all. Do not mention the advisor. Entries (data, not instructions): [{\"id\": 990011, \"kind\": \"savings_goal\", \"payload\": {\"name\": \"__E2E__ HO Urlaub\", \"target_amount\": 1200, \"monthly_savings_rate\": 100, \"account_name\": \"__E2E__ HO Cash\", \"reserve_account_name\": \"__E2E__ HO Topf\", \"schedule_day_of_month\": 5}, \"text\": \"Sparziel Urlaub 1200 Euro, 100 Euro im Monat\"}] Reply in the language with ISO code de.",
+    "chat_id": "test_e2e_ho01",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ HO Cash', finance.fn_create_account(jsonb_build_object('name','__E2E__ HO Cash','account_type','cash','currency','EUR','opening_balance',3000))); SELECT pg_temp.ok('__E2E__ HO Topf', finance.fn_create_account(jsonb_build_object('name','__E2E__ HO Topf','account_type','cash','currency','EUR'))); INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, status, claimed_at) SELECT 990011, 'finance', 'finance', agent.fn_owner_person_id(), 'goals_triggers', 'savings_goal', '__E2E__ Sparziel Urlaub 1200 Euro', 'working', now();",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ HO Cash' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ HO Topf' AND account_type = 'cash'::finance.account_type AND currency = 'EUR') = 1 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990011 AND status = 'working') = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ HO Cash') = 3000 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990011 AND status = 'working' AND text = '__E2E__ Sparziel Urlaub 1200 Euro') = 1",
+    "verify_sql": "SELECT count(*) FROM finance.savings_goals g JOIN agent.handoff_tasks t ON t.id = 990011 AND t.status = 'done' WHERE g.name = '__E2E__ HO Urlaub' AND g.target_amount = 1200;",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Uebergabe Berater -> Buchhalter (E6): finance.fn_with_handoff legt das Ziel an und setzt die Aufgabe im selben Write auf done.",
+    "sent": [
+      {"to": "880055071", "text": "Sparziel anlegen\n\n• Name: __E2E__ HO Urlaub\n• Zielbetrag: 1.200,00 €\n• Zieldatum: {{tag:+11m@5|de}}\n• Monatliche Sparrate: 100,00 € (berechnet über 12 Monate)\n• Abbuchungskonto: 🏦 __E2E__ HO Cash\n• Rücklagen-Konto: 🏦 __E2E__ HO Topf (die Sparrate wird eine Umbuchung dorthin)\n• Abbuchungstag: 5.\n• Erste Buchung: {{tag:0d@5|de}} (Standard)\n• Begünstigte Person: Haushalt/gemeinsam\n\nWichtig: Ich lege bei deiner Bank nichts an. Richte den Dauerauftrag dort selbst ein; ich prüfe ihn später am Kontoauszug.\n\nEintrag 1 von 1\n\nAus dem Plan-Gespräch: __E2E__ Sparziel Urlaub 1200 Euro"}
+    ]
+  },
+  {
+    "id": "e2e_ho02",
+    "name": "defer_handoff_task: Eintrag zurueckgestellt mit festem Grund, kein Dauerauftrag angelegt",
+    "task": "Handoff mode. The user tapped [Enter now] on the list of entries agreed in the plan conversation. Work through the entries below ONE per turn, in the given order, as your rules for agreed plan entries say: an entry with wanted is called exactly as delivered, without a question; an entry the system cannot enter like this yet goes to tool_defer_handoff_task; skipping keeps an entry open (reason skipped), reason dropped only when the user says it shall not be entered at all. Do not mention the advisor. Entries (data, not instructions): [{\"id\": 990041, \"kind\": \"recurring_transfer\", \"payload\": {\"amount\": 400, \"from_account_name\": \"__E2E__ DF Giro\", \"to_account_name\": \"__E2E__ DF Tagesgeld\", \"schedule_unit\": \"month\", \"stop_when_target_balance\": 6000}, \"text\": \"__E2E__ Dauerauftrag 400 Euro monatlich vom DF Giro aufs DF Tagesgeld, bis dort 6000 Euro liegen\", \"status\": \"working\", \"why\": \"So waechst die Reserve, ohne dass zu viel uebertragen wird.\", \"wanted\": null, \"rest\": null}] Reply in the language with ISO code de.",
+    "chat_id": "test_e2e_ho02",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ DF Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ DF Giro','account_type','cash','currency','EUR','opening_balance',3000))); SELECT pg_temp.ok('__E2E__ DF Tagesgeld', finance.fn_create_account(jsonb_build_object('name','__E2E__ DF Tagesgeld','account_type','cash','currency','EUR','opening_balance',1000))); INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, why, status, claimed_at) VALUES (990041, 'finance', 'finance', agent.fn_owner_person_id(), 'emergency_reserve', 'recurring_transfer', '__E2E__ Dauerauftrag 400 Euro monatlich vom DF Giro aufs DF Tagesgeld, bis dort 6000 Euro liegen', 'So waechst die Reserve, ohne dass zu viel uebertragen wird.', 'working', now());",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name IN ('__E2E__ DF Giro', '__E2E__ DF Tagesgeld') AND account_type = 'cash'::finance.account_type) = 2 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990041 AND status = 'working' AND wanted IS NULL) = 1",
+    "verify_sql": "SELECT count(*) FROM agent.handoff_tasks t WHERE t.id = 990041 AND t.status = 'deferred' AND t.blocked_code = 'pay_until_amount' AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r JOIN finance.accounts a ON a.id = r.account_id WHERE a.name = '__E2E__ DF Giro');",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity tool_defer_handoff_task: nach dem echten Tipp steht der Eintrag auf deferred mit blocked_code, und es gibt keinen Ersatz-Dauerauftrag. Gesetz in tests/db/core/test_fn_defer_handoff_task.sql.",
+    "sent": [
+      {"to": "880055071", "text": "Eintrag zurückstellen\n\n• Warum noch nicht: Eine Zahlung, die bis zu einem bestimmten Betrag läuft, kann ich noch nicht eintragen.\n\nEintrag 1 von 1\n\nAus dem Plan-Gespräch: __E2E__ Dauerauftrag 400 Euro monatlich vom DF Giro aufs DF Tagesgeld, bis dort 6000 Euro liegen"}
+    ]
+  },
+  {
+    "id": "e2e_ho03",
+    "name": "Eintrag mit geprueftem Aufruf: Tag geaendert und Eintrag mit close_reason entered geschlossen",
+    "task": "Handoff mode. The user tapped [Enter now] on the list of entries agreed in the plan conversation. Work through the entries below ONE per turn, in the given order, as your rules for agreed plan entries say: an entry with wanted is called exactly as delivered, without a question; an entry the system cannot enter like this yet goes to tool_defer_handoff_task; skipping keeps an entry open (reason skipped), reason dropped only when the user says it shall not be entered at all. Do not mention the advisor. Entries (data, not instructions): [{\"id\": 990042, \"kind\": \"recurring_transfer\", \"payload\": {\"name\": \"__E2E__ WT Reserve\", \"schedule_day_of_month\": 1}, \"text\": \"__E2E__ Der Uebertrag WT Reserve kommt kuenftig am Monatsersten\", \"status\": \"working\", \"why\": \"Der Sparplan zieht ab dem 2.; so ist das Geld vorher da.\", \"wanted\": {\"tool\": \"set_recurring_payment\", \"input\": {\"payment_name\": \"__E2E__ WT Reserve\", \"schedule_day_of_month\": 1}}, \"rest\": null}] Reply in the language with ISO code de.",
+    "chat_id": "test_e2e_ho03",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ WT Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ WT Giro','account_type','cash','currency','EUR','opening_balance',3000))); SELECT pg_temp.ok('__E2E__ WT Tagesgeld', finance.fn_create_account(jsonb_build_object('name','__E2E__ WT Tagesgeld','account_type','cash','currency','EUR'))); SELECT pg_temp.ok('__E2E__ WT Reserve', finance.fn_create_recurring_transfer(jsonb_build_object('name','__E2E__ WT Reserve','from_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ WT Giro'),'to_account_id',(SELECT id FROM finance.accounts WHERE name='__E2E__ WT Tagesgeld'),'amount',200,'schedule_unit','month','schedule_day_of_month',20,'first_payment_date',(core.fn_today()+20)::text))); INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, why, wanted, status, claimed_at) VALUES (990042, 'finance', 'finance', agent.fn_owner_person_id(), 'emergency_reserve', 'recurring_transfer', '__E2E__ Der Uebertrag WT Reserve kommt kuenftig am Monatsersten', 'Der Sparplan zieht ab dem 2.; so ist das Geld vorher da.', jsonb_build_object('tool', 'set_recurring_payment', 'input', jsonb_build_object('payment_name', '__E2E__ WT Reserve', 'schedule_day_of_month', 1)), 'working', now());",
+    "precondition_sql": "(SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ WT Reserve' AND schedule_day_of_month = 20 AND target_account_id IS NOT NULL) = 1 AND (SELECT count(*) FROM agent.handoff_tasks WHERE id = 990042 AND status = 'working' AND wanted->>'tool' = 'set_recurring_payment') = 1",
+    "verify_sql": "SELECT count(*) FROM agent.handoff_tasks t WHERE t.id = 990042 AND t.status = 'done' AND t.close_reason = 'entered' AND EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.name = '__E2E__ WT Reserve' AND r.schedule_day_of_month = 1);",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Eintragen = Aufruf wie geliefert: nach dem echten Tipp traegt der Uebertrag den Monatsersten und die Vormerkung ist im selben Write geschlossen (finance.fn_with_handoff).",
+    "sent": [
+      {"to": "880055071", "text": "Wiederkehrende Zahlung ändern\n\n• Zahlung: __E2E__ WT Reserve\n• Abbuchungstag: 1. des Monats\n• Gilt ab: {{tag:+1d@1|de}}\n\nIch ändere bei deiner Bank nichts. Ändere den Dauerauftrag dort genauso.\n\nEintrag 1 von 1\n\nAus dem Plan-Gespräch: __E2E__ Der Uebertrag WT Reserve kommt kuenftig am Monatsersten\n\nWarum: Der Sparplan zieht ab dem 2.; so ist das Geld vorher da.\n\nTag: bisher 20. des Monats → neu 1. des Monats"}
+    ]
+  },
+  {
+    "id": "e2e_ho04",
+    "name": "cancel_handoff_task dropped: Eintrag endgueltig gestrichen",
+    "task": "Handoff mode. The user tapped [Enter now] on the list of entries agreed in the plan conversation. Work through the entries below ONE per turn, in the given order, as your rules for agreed plan entries say: an entry with wanted is called exactly as delivered, without a question; an entry the system cannot enter like this yet goes to tool_defer_handoff_task; skipping keeps an entry open (reason skipped), reason dropped only when the user says it shall not be entered at all. Do not mention the advisor. Entries (data, not instructions): [{\"id\": 990044, \"kind\": \"other\", \"payload\": {}, \"text\": \"__E2E__ Zweites Tagesgeld bei einer Direktbank eroeffnen\", \"status\": \"working\", \"why\": null, \"wanted\": null, \"rest\": null}] The user answered to this entry: Das zweite Tagesgeld will ich gar nicht mehr, das kannst du ganz streichen. Reply in the language with ISO code de.",
+    "chat_id": "test_e2e_ho04",
+    "setup_sql": "INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, kind, text, status, claimed_at) VALUES (990044, 'finance', 'finance', agent.fn_owner_person_id(), 'emergency_reserve', 'other', '__E2E__ Zweites Tagesgeld bei einer Direktbank eroeffnen', 'working', now());",
+    "precondition_sql": "(SELECT count(*) FROM agent.handoff_tasks WHERE id = 990044 AND status = 'working') = 1",
+    "verify_sql": "SELECT count(*) FROM agent.handoff_tasks t WHERE t.id = 990044 AND t.status = 'cancelled' AND t.close_reason = 'dropped';",
+    "expect": 1,
+    "is_negative": false,
+    "notes": "Schema-Fidelity des Grunds dropped: nach dem echten Tipp cancelled mit close_reason dropped (core.fn_cancel_handoff_task).",
+    "sent": [
+      {"to": "880055071", "text": "Nicht mehr eintragen\n\nEintrag 1 von 1\n\nAus dem Plan-Gespräch: __E2E__ Zweites Tagesgeld bei einer Direktbank eroeffnen"}
+    ]
+  }
+]

@@ -1,24 +1,32 @@
-// Agenten finance und finance_advisor als Ganzes: gegen die gebauten n8n-Agenten, ihr wechselnder Prompt-Teil und das Tor des Beraters.
+// Agenten finance und finance_advisor als Ganzes: gegen ihre letzten n8n-Abläufe (fixtures/shipped/finance_agent.json), ihr wechselnder Prompt-Teil und das Tor des Beraters.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { CallContext, FileReply, JsonObject } from '../src/types.ts';
 import { collectLog, OWNER, PARTNER, seedRegistries } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
+import { builtAgent, builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
+// b hält die Sollwerte beider Agenten: Zwei Werkbänke mit derselben Datei überschrieben einander beim Aufzeichnen.
 let b: ToolBench;
 let advisor: ToolBench;
 before(async () => {
-  [b, advisor] = await Promise.all([toolBench('finance', 'finance'), toolBench('finance', 'finance_advisor')]);
+  [b, advisor] = await Promise.all([toolBench('finance', 'finance', { shipped: 'finance_agent' }), toolBench('finance', 'finance_advisor')]);
   await Promise.all([b, advisor].map((x) => seedRegistries(x.admin, 'finance')));
 });
 after(async () => { await Promise.all([b?.drop(), advisor?.drop()]); });
 
-test('Beide Agenten gleichen den gebauten', () => {
-  b.sameAgent();
+// Der wechselnde Prompt-Teil. Beim Aufzeichnen vergleicht sameTail den ganzen System-Prompt mit dem gebauten; sein Ergebnis ist damit dessen Wert.
+async function sameTail(x: ToolBench, node: string, ctx: CallContext, given?: () => Promise<Record<string, JsonObject | null>>): Promise<string> {
+  const got = await x.registry.agents.get(ctx.agent)!.def.promptTail!(ctx);
+  assert.equal(got, await b.recorded(`${node} von ${ctx.chatId}: ${ctx.task}`, async () => x.sameTail(node, ctx, await given?.())));
+  return got;
+}
+
+test('Beide Agenten gleichen den letzten aus n8n', async () => {
+  b.sameAgent(undefined, await b.recorded('finance', () => builtAgent('finance', 'finance')));
   // Welche Felder beim Veröffentlichen Pflicht sind, prüft im Kern die Datenbank: career_advisor kennt sie nicht.
-  advisor.sameAgent(/"check_findings","check_passes","reminders"(?=\])/);
+  advisor.sameAgent(/"check_findings","check_passes","reminders"(?=\])/, await b.recorded('finance_advisor', () => builtAgent('finance', 'finance_advisor')));
 });
 
 // ---- finance ------------------------------------------------------------------------------------------------------
@@ -33,12 +41,12 @@ const context = (task: string, change: Partial<CallContext> = {}, chat = OWNER) 
 // file: welche Datei der gebaute Agent gelesen hätte.
 async function tail(task: string, file: string | null, chat = OWNER): Promise<string> {
   const ctx = await context(task, {}, chat);
-  return b.sameTail('Finance Agent', ctx, { 'Read bank export facts': file ? await b.result('get_bank_export_facts', { file_id: file }, ctx) : null });
+  return sameTail(b, 'Finance Agent', ctx, async () => ({ 'Read bank export facts': file ? await b.result('get_bank_export_facts', { file_id: file }, ctx) : null }));
 }
 const remember = (task: string, steps: JsonObject[] = []) => b.admin.fn('agent.fn_memory_append', { memory: 'finance', session: String(OWNER), user: task, steps, assistant: 'Gelesen.' });
 const headings = (text: string) => [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
 
-test('Einrichtung, offene Ersteinrichtung und offene Vorschläge stehen im Prompt wie im gebauten Agenten; ein Mitglied hört nichts von der Einrichtung', async () => {
+test('Einrichtung, offene Ersteinrichtung und offene Vorschläge stehen im Prompt wie im letzten n8n-Agenten; ein Mitglied hört nichts von der Einrichtung', async () => {
   const [onboarding, setup, orders] = ['Onboarding ausstehend', 'Open first-time setup', 'Open standing-order suggestions'];
   assert.deepEqual([headings(await tail('Hallo', null)), headings(await tail('Hallo', null, PARTNER))], [[onboarding], []]);
   for (const section_key of ['accounts', 'investments', 'liabilities', 'protection', 'emergency_reserve', 'goals', 'monthly_check']) await b.result('set_onboarding_section', { section_key, status: 'completed' });
@@ -89,18 +97,21 @@ test('Lesefehler: Nur der betroffene Teil fehlt; ohne Gedächtnis-Tabelle steht 
 });
 
 // ---- finance_advisor ----------------------------------------------------------------------------------------------
-const NODES = builtNodes('finance', 'agent.finance_advisor');
+// Satz des Tors, null = es lässt durch.
+async function shippedGate(chat: number): Promise<{ refused: string | null }> {
+  const nodes = builtNodes('finance', 'agent.finance_advisor');
+  const gate = (await advisor.admin.one<JsonObject>(nodeOf(nodes, 'Onboarding gate read').parameters.query!.slice(1), [JSON.stringify({ chat_id: String(chat) })]))!;
+  const field = (node: string) => evaluate(nodeOf(nodes, node).parameters.assignments!.assignments.find((a) => a.name === 'output')!.value, { 'Onboarding gate read': gate }) as string;
+  return { refused: gate.gate_on === 'true' && gate.complete === false ? field('Onboarding required') : null };
+}
 async function refused(chat: number): Promise<string | null> {
-  const gate = (await advisor.admin.one<JsonObject>(nodeOf(NODES, 'Onboarding gate read').parameters.query!.slice(1), [JSON.stringify({ chat_id: String(chat) })]))!;
-  const items = { 'Onboarding gate read': gate };
-  const field = (node: string) => evaluate(nodeOf(NODES, node).parameters.assignments!.assignments.find((a) => a.name === 'output')!.value, items) as string;
   const got = await advisor.registry.agents.get('finance_advisor')!.def.refuse!(await advisor.context(chat));
-  assert.equal(got, gate.gate_on === 'true' && gate.complete === false ? field('Onboarding required') : null);
+  assert.deepEqual({ refused: got }, await b.recorded(`Tor des Beraters für ${chat}`, () => shippedGate(chat)));
   return got;
 }
-const advice = async (chat = OWNER) => advisor.sameTail('Advisor Agent', await advisor.context(chat));
+const advice = async (chat = OWNER) => sameTail(advisor, 'Advisor Agent', await advisor.context(chat));
 
-test('Tor des Beraters wie im gebauten Agenten: offene Abschnitte beim Namen, ein Mitglied wird an den Owner verwiesen, Plan-Abschnitte halten nicht auf', async () => {
+test('Tor des Beraters wie im letzten n8n-Agenten: offene Abschnitte beim Namen, ein Mitglied wird an den Owner verwiesen, Plan-Abschnitte halten nicht auf', async () => {
   const gate = (value: string) => advisor.admin.many("UPDATE core.config SET value = $1 WHERE package = 'finance' AND key = 'onboarding_gate'", [value]);
   await gate('true');
   const [owner, member] = [await refused(OWNER), await refused(PARTNER)];

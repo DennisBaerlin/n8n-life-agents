@@ -18,7 +18,7 @@
 --   Termine einer Pause werden nicht nachgefordert.
 --   status='active' + Beitrag im selben Aufruf: erst reaktivieren, dann der Beitrag.
 --   Namen: eine Umbenennung fuehrt 'AV-Beitrag <Name>' an der Beitrags-Kette mit.
---   Eingabe jsonb: pension_id (im n8n via fn_resolve_pension aufgeloest), name, provider,
+--   Eingabe jsonb: pension_id (vom Werkzeug via fn_resolve_pension aufgeloest), name, provider,
 --   contract_number, owner_person_id (Slug; leer=unveraendert), current_value, value_updated_at, guaranteed_monthly_pension,
 --   retirement_start_date, status ('active'|'paused'|'paid_out'), notes, contribution_amount, effective_from,
 --   schedule_interval, schedule_unit, debit_account_id (nur beim ersten Beitrag).

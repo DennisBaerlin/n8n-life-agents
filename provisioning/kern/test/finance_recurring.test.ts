@@ -1,12 +1,12 @@
-// Daueraufträge: anlegen, ändern, löschen, mit anderem Betrag buchen und Vorschläge senden. Karten und Ablehnungen sind mit dem gebauten
-// n8n-Ablauf verglichen, Beschreibung und Felder in finance_lib.test.ts.
+// Daueraufträge: anlegen, ändern, löschen, mit anderem Betrag buchen und Vorschläge senden. Karten und Ablehnungen sind mit dem letzten
+// n8n-Ablauf (fixtures/shipped/finance_recurring.json) verglichen, Beschreibung und Felder in finance_lib.test.ts.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { JsonObject, TelegramOut } from '../src/types.ts';
 import { shippedSend } from './cron_bench.ts';
 import { CHILD, OWNER, PARTNER } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
+import { builtNodes, evaluate, manifestOf, nodeOf, toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -14,7 +14,7 @@ const tasks: Record<string, number> = {};
 const day = async (offset: number) => (await b.admin.one<{ d: string }>('SELECT (core.fn_today() + $1::int)::text AS d', [offset]))!.d;
 
 before(async () => {
-  b = await toolBench('finance', 'finance');
+  b = await toolBench('finance', 'finance', { shipped: 'finance_recurring' });
   await b.admin.many("INSERT INTO core.prompt_kinds (kind, answer_fn, on_reply, package) VALUES ('recurring_group', 'finance.fn_prompt_answer_recurring_group', 'supersede', 'finance')");
   await b.admin.many("INSERT INTO finance.currencies (code) VALUES ('USD') ON CONFLICT DO NOTHING");
   await b.admin.many(`INSERT INTO finance.accounts (name, account_type, currency) VALUES ('Giro', 'cash', 'EUR'), ('Dollarkonto', 'cash', 'USD'), ('Doppelt', 'cash', 'EUR'), ('Doppelt', 'p2p', 'EUR'),
@@ -29,11 +29,11 @@ before(async () => {
      VALUES ($1, (SELECT id FROM finance.accounts WHERE name = $2), $3, $4, $5::finance.schedule_unit, $6, $7, $8, $9, $10::finance.payment_status, (SELECT id FROM finance.accounts WHERE name = $11), (SELECT max(id) FROM finance.recurring_payments WHERE name = $12))`,
     [name, account, amount, o.every ?? 1, o.unit ?? 'month', o.dom ?? null, first, o.from ?? first, o.until ?? null, o.status ?? 'active', o.target ?? null, o.after ?? null]);
 
-  // Jährlich heißt: im Rückblick von 90 Tagen genau ein Termin.
+  // Jährlich heißt: im Rückblick von 90 Tagen genau ein Termin. Kein Termin liegt mehr als 60 Tage zurück: So weit rechnet ein Sollwert ab heute.
   const [ago, soon] = [await day(-20), await day(-10)];
   await add('Strom', 'Giro', -80, ago, { unit: 'year' });
   await add('Übertrag', 'Giro', -50, ago, { unit: 'year', target: 'Zweitkonto' });
-  await add('Turnen', 'Giro', -30, await day(-70), { every: 4, unit: 'week' });
+  await add('Turnen', 'Giro', -30, await day(-58), { every: 4, unit: 'week' });
   await add('Zeitung', 'Giro', -12, ago, { unit: 'year' });
   await b.admin.many("INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date, paused) SELECT id, first_payment_date, true FROM finance.recurring_payments WHERE name = 'Zeitung'");
   // Der offene Termin gehört noch dem alten Betrag.
@@ -41,7 +41,7 @@ before(async () => {
   await add('Pension', 'Dollarkonto', 120, ago, { unit: 'year', from: soon, after: 'Pension' });
 
   await add('Lohn', 'Giro', 2500, '2035-01-15');
-  await add('Verein', 'Dollarkonto', -20, await day(-70), { every: 4, unit: 'week', status: 'paused' });
+  await add('Verein', 'Dollarkonto', -20, await day(-58), { every: 4, unit: 'week', status: 'paused' });
   await add('Umschichtung', 'Puffer', -1000, '2035-01-15', { target: 'Giro' });
   await add('Zuwachs', 'Giro', -25, '2035-01-15', { target: 'Topf' });
   await add('Versehen', 'Giro', -9, '2035-01-15');
@@ -97,9 +97,9 @@ const CASES: Case[] = [
     saved: [{ ...PLAIN, name: 'Lohn', account: 'Giro', amount: 2500, first: '2035-01-15', starts: '2035-01-15', ends: '2035-05-01' }, { ...PLAIN, name: 'Lohn', account: 'Giro', amount: 2700.5, first: '2035-01-15', starts: '2035-05-01' }] },
   { title: 'pausiert, wieder aktiv mit neuem Betrag', tool: 'set_recurring_payment', input: { payment_name: 'Verein', status: 'active', amount: '25', new_name: 'Sportverein', notes: 'neu' },
     shows: ['finance.tpl.new_amount_resumed', 'core.label.status', 'finance.label.next_payment', 'finance.label.new_name'], hides: ['finance.note.no_auto_resume', 'finance.label.effective_from'],
-    result: async (at) => ({ ...SET, split: true, first_due: await at(14) }),
-    saved: async (at) => [{ ...PLAIN, name: 'Verein', account: 'Dollarkonto', amount: -20, every: 4, unit: 'week', first: await at(-70), starts: await at(-70), ends: await at(0) },
-      { ...PLAIN, name: 'Sportverein', account: 'Dollarkonto', amount: -25, every: 4, unit: 'week', first: await at(-70), starts: await at(0), notes: 'neu' }] },
+    result: async (at) => ({ ...SET, split: true, first_due: await at(26) }),
+    saved: async (at) => [{ ...PLAIN, name: 'Verein', account: 'Dollarkonto', amount: -20, every: 4, unit: 'week', first: await at(-58), starts: await at(-58), ends: await at(0) },
+      { ...PLAIN, name: 'Sportverein', account: 'Dollarkonto', amount: -25, every: 4, unit: 'week', first: await at(-58), starts: await at(0), notes: 'neu' }] },
 
   { title: 'ein Versehen', tool: 'delete_recurring_payment', input: { recurring_payment_name: 'Versehen' }, shows: ['core.label.amount', 'finance.label.booked_occurrences', 'finance.note.delete_rp_hard'], hides: ['finance.label.planned'],
     result: { action: 'deleted', recurring_payment_id: 'id', planned_from: '', remaining_amount: '' }, saved: [] },
@@ -112,8 +112,8 @@ const CASES: Case[] = [
     result: { due_date: 'due', transaction_id: 'id', amount: -95, plan_amount: -80 }, saved: async (at) => [{ account: 'Giro', amount: -95, due: await at(-20), planned: -80 }] },
   { title: 'Termin des alten Betrags, 4 % darunter', tool: 'book_recurring_occurrence', input: { recurring_payment_name: 'Pension', actual_amount: 96 }, who: PARTNER, hides: ['finance.note.deviation_planned'],
     result: { due_date: 'due', transaction_id: 'id', amount: 96, plan_amount: 100 }, saved: async (at) => [{ account: 'Dollarkonto', amount: 96, due: await at(-20), planned: 100 }] },
-  { title: 'einer von mehreren offenen', tool: 'book_recurring_occurrence', input: { recurring_payment_name: 'Turnen', actual_amount: 30, due_date: '-42 days' },
-    result: { due_date: 'due', transaction_id: 'id', amount: -30, plan_amount: -30 }, saved: async (at) => [{ account: 'Giro', amount: -30, due: await at(-42), planned: -30 }] },
+  { title: 'einer von mehreren offenen', tool: 'book_recurring_occurrence', input: { recurring_payment_name: 'Turnen', actual_amount: 30, due_date: '-30 days' },
+    result: { due_date: 'due', transaction_id: 'id', amount: -30, plan_amount: -30 }, saved: async (at) => [{ account: 'Giro', amount: -30, due: await at(-30), planned: -30 }] },
   { title: 'Übertrag mit anderem Betrag, beide Seiten', tool: 'book_recurring_occurrence', input: { recurring_payment_name: 'Übertrag', actual_amount: 60 },
     result: { due_date: 'due', amount: -60, plan_amount: -50 }, saved: async (at) => [{ account: 'Giro', amount: -60, due: await at(-20), planned: -50 }, { account: 'Zweitkonto', amount: 60, due: await at(-20), planned: -50 }] },
 ];
@@ -212,12 +212,13 @@ const REFUSALS: [tool: string, node: string, input: JsonObject][] = [
   ['set_recurring_payment', 'Payment ambiguous', { payment_name: 'Nirgends', amount: '-1' }],
   ['delete_recurring_payment', 'Recurring Payment not found', { recurring_payment_name: 'Nirgends' }],
 ];
-test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des gebauten Ablaufs; ein Zubringer scheitert im Probelauf', async () => {
-  const find = nodeOf(builtNodes('finance', 'tool_book_recurring_occurrence'), 'Find occurrence').parameters.query!.replace(/^=/, '');
+test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des letzten n8n-Ablaufs; ein Zubringer scheitert im Probelauf', async () => {
+  // Der gebaute Satz nennt die offenen Termine aus dem Knoten davor; ein Sollwert enthält sie schon.
+  const open = async (input: JsonObject) => (await b.admin.one<JsonObject>(nodeOf(builtNodes('finance', 'tool_book_recurring_occurrence'), 'Find occurrence').parameters.query!.replace(/^=/, ''),
+    [JSON.stringify({ id: (await b.admin.one<{ id: number }>('SELECT id FROM finance.fn_resolve_recurring_payment($1, TRUE)', [input.recurring_payment_name]))!.id, due_date: input.due_date ?? '' })]))!;
   for (const [tool, node, input] of REFUSALS) {
-    const open = tool !== 'book_recurring_occurrence' || node === 'Payment ambiguous' ? {}
-      : (await b.admin.one<JsonObject>(find, [JSON.stringify({ id: (await b.admin.one<{ id: number }>('SELECT id FROM finance.fn_resolve_recurring_payment($1, TRUE)', [input.recurring_payment_name]))!.id, due_date: input.due_date ?? '' })]))!;
-    await b.sameRefusal(tool, input, node, OWNER, { $json: open });
+    const reads = tool === 'book_recurring_occurrence' && node !== 'Payment ambiguous' && manifestOf('finance').runtime !== 'kern';
+    await b.sameRefusal(tool, input, node, OWNER, { $json: reads ? await open(input) : {} });
   }
   assert.match(String((await b.result('book_recurring_occurrence', { recurring_payment_name: 'Zeitung', actual_amount: 1 })).error), /fell into a pause/);
   const r = await b.result('delete_recurring_payment', { recurring_payment_name: 'Zuwachs' });
@@ -231,27 +232,27 @@ const suggest = async (name: string, amount: number, unit = 'month') => (await b
   `INSERT INTO finance.import_staging (batch_id, row_no, entity_type, payload, status, source, origin, chat_id, version, merged_at)
    SELECT '11111111-1111-4111-8111-111111111111', (SELECT count(*) + 1 FROM finance.import_staging), 'recurring_payment',
      jsonb_build_object('name', $1::text, 'series', $1::text, 'account_id', a.id, 'account', a.name, 'direction', 'expense', 'amount', $2::numeric, 'schedule_unit', $3::text, 'schedule_interval', 1, 'schedule_day_of_month', 5,
-       'first_payment_date', (date_trunc('month', core.fn_today()) + interval '1 month 4 days')::date, 'recurring_kind', 'subscription', 'rhythm_hint', 'monthly', 'origin_kind', 'statement',
+       'first_payment_date', '2035-01-05', 'recurring_kind', 'subscription', 'rhythm_hint', 'monthly', 'origin_kind', 'statement',
        'occurrences', (SELECT jsonb_agg(jsonb_build_object('date', (date_trunc('month', core.fn_today()) - make_interval(months => g) + interval '4 days')::date, 'amount', -$2::numeric, 'account_id', a.id)) FROM generate_series(0, 2) g)),
      'staged', 'vision', 'recurring_suggestion', $4, 1, now() FROM finance.accounts a WHERE a.name = 'Dollarkonto' RETURNING id`, [name, amount, unit, String(OWNER)]))!.id;
-// Antwort des gebauten Ablaufs, aus dem, was sein Knoten „Collect results“ gezählt hätte.
-const replied = (counted: JsonObject): JsonObject => ({ ok: true, ...Object.fromEntries(nodeOf(builtNodes('finance', SUGGEST), 'Return').parameters.assignments!.assignments.filter((a) => a.name !== 'ok')
-  .map((a) => [a.name, evaluate(a.value, { 'Collect results': { sent: [], rejected: [], more: 0, group: 0, open_count: 0, tried: 0, ...counted } })])) }) as JsonObject;
+// Antwort des letzten n8n-Ablaufs, aus dem, was sein Knoten „Collect results“ gezählt hätte.
+const replied = (counted: JsonObject) => b.recorded(`send_recurring_suggestions, gezählt ${JSON.stringify(counted)}`, () => ({ ok: true, ...Object.fromEntries(nodeOf(builtNodes('finance', SUGGEST), 'Return').parameters.assignments!.assignments.filter((a) => a.name !== 'ok')
+  .map((a) => [a.name, evaluate(a.value, { 'Collect results': { sent: [], rejected: [], more: 0, group: 0, open_count: 0, tried: 0, ...counted } })])) }) as JsonObject);
 const stamps = () => b.admin.many<{ name: string; status: string; sent: number | null }>("SELECT payload->>'name' AS name, status, sent_version AS sent FROM finance.import_staging ORDER BY id");
 const send = async (who: Parameters<ToolBench['result']>[2] = OWNER) => b.result('send_recurring_suggestions', {}, who);
 
 test('send_recurring_suggestions: Knopf-Nachricht wie in n8n; ein Sende-Fehler hält die übrigen nicht auf, und vermerkt wird nur Gesendetes', async () => {
-  assert.deepEqual(await send(), replied({}));
+  assert.deepEqual(await send(), await replied({}));
   await suggest('Abo Eins', 6);
   const { items } = await b.admin.fn<{ items: JsonObject[] }>('finance.fn_get_recurring_suggestion_queue', { chat_id: String(OWNER) });
-  assert.deepEqual([await send(CHILD), b.sent], [replied({}), []]);
+  assert.deepEqual([await send(CHILD), b.sent], [await replied({}), []]);
   const ctx = await b.context();
-  assert.deepEqual(await send(ctx), replied({ sent: [1], tried: 1, open_count: 1 }));
-  const want = shippedSend('finance', SUGGEST, 'Send suggestion', { Start: { chat_id: String(OWNER) } }, items[0]);
+  assert.deepEqual(await send(ctx), await replied({ sent: [1], tried: 1, open_count: 1 }));
+  const want = await b.recorded('send_recurring_suggestions: Nachricht', () => shippedSend('finance', SUGGEST, 'Send suggestion', { Start: { chat_id: String(OWNER) } }, items[0]));
   assert.deepEqual(b.sent.map((s) => [s.chat, s.args[0], (s.args[1] as { buttons: { text: string; data: string }[][] }).buttons.map((r) => r.map((x) => [x.text, x.data]))]), [[want.chat, want.text, want.buttons]]);
   // Der Text der Nachricht steht in keinem Schritt.
   assert.ok(!JSON.stringify(await b.admin.many('SELECT * FROM agent.run_steps WHERE run_id = $1', [ctx.runId])).includes('Abo Eins'));
-  assert.deepEqual(await send(), replied({ open_count: 1 }), 'schon im Chat');
+  assert.deepEqual(await send(), await replied({ open_count: 1 }), 'schon im Chat');
 
   // Solange eine Frage offen ist, gehen auch mehrere einzeln hinaus.
   await suggest('Abo Zwei', 7);
@@ -264,9 +265,9 @@ test('send_recurring_suggestions: Knopf-Nachricht wie in n8n; ein Sende-Fehler h
     if (args[1].includes('Abo Drei')) throw new KernError('telegram', 'tg_429', { status: 429 });
     return tg.sendText(...args);
   } } as TelegramOut;
-  assert.deepEqual(await send(await b.context(OWNER, { tg: flaky })), replied({ sent: [1], rejected: [1], tried: 2, open_count: 4 }));
+  assert.deepEqual(await send(await b.context(OWNER, { tg: flaky })), await replied({ sent: [1], rejected: [1], tried: 2, open_count: 4 }));
   assert.deepEqual((await stamps()).map((s) => [s.name, s.status, s.sent]), [['Abo Eins', 'staged', 1], ['Abo Zwei', 'staged', 1], ['Abo Drei', 'staged', null], ['Abo Unklar', 'declined', null]]);
-  assert.deepEqual(await send(), replied({ sent: [1], tried: 1, open_count: 3 }), 'der gescheiterte kommt beim nächsten Aufruf');
+  assert.deepEqual(await send(), await replied({ sent: [1], tried: 1, open_count: 3 }), 'der gescheiterte kommt beim nächsten Aufruf');
   assert.deepEqual([b.sent.length, b.alerts], [2, []]);
 });
 
@@ -275,6 +276,6 @@ test('send_recurring_suggestions, ab zwei: eine wartende Frage statt Nachrichten
   await b.admin.many('DELETE FROM finance.import_staging');
   await suggest('Abo Vier', 10);
   await suggest('Abo Fünf', 11);
-  assert.deepEqual(await send(), replied({ group: 2, open_count: 2 }));
+  assert.deepEqual(await send(), await replied({ group: 2, open_count: 2 }));
   assert.deepEqual([b.sent, (await stamps()).map((s) => s.sent), await b.admin.many('SELECT kind, status FROM agent.chat_prompts')], [[], [null, null], [{ kind: 'recurring_group', status: 'queued' }]]);
 });

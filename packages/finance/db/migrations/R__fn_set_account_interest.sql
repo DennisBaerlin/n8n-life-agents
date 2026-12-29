@@ -6,7 +6,7 @@
 --     1. aktuell offene Zeile (valid_to IS NULL) per valid_to = neues valid_from schliessen
 --        (nur falls vorhanden -- Konto kann zinslos sein),
 --     2. neue Zeile INSERTen. Das half-offene daterange '[)' verhindert dann Overlap.
---   Eingabe jsonb: account_id (im n8n aufgeloest), annual_rate (% p.a.), schedule_interval, schedule_unit,
+--   Eingabe jsonb: account_id (vom Werkzeug aufgeloest), annual_rate (% p.a.), schedule_interval, schedule_unit,
 --   schedule_day_of_month, valid_from (opt, ISO oder relativ -> fn_interest_rate_preview; leer = heute),
 --   day_count_convention, posting_day_of_month (gesetzt = Arrears), auto_post -- alle optional.
 --   Wirksame Werte und Pruefungen kommen aus finance.fn_interest_rate_preview (dieselbe fn speist die HITL-Karte ->

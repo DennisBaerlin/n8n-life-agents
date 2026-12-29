@@ -30,7 +30,7 @@
 #       per INSERT (VALUES, SELECT oder SELECT aus VALUES) in einer Nutzertext-Spalte ($userTextColumns) landet, auch ohne
 #       deutsche Signatur und in jeder Sprache (reine Kleinbuchstaben-Schluessel ausgenommen). Ort = Pfad.
 #   (e) Pakete im Dienst kern (Manifest "runtime": "kern"), packages/<pkg>/kern/**/*.ts: jeder Text und jede Vorlage. Ausgenommen sind die
-#       Felder description (liest nur das Modell) und noCard (Begruendung im Code). Ort = Pfad.
+#       Felder description, die Konstanten SYSTEM und <NAME>_SYSTEM (beides liest nur das Modell) und noCard (Begruendung im Code). Ort = Pfad.
 # Treffer (a)/(b)/(d)/(e) = Literal mit deutscher Signatur (Umlaut/ß oder ein typisches deutsches Funktionswort) und mindestens
 # einem Wort aus >= 3 Buchstaben; Katalog-Keys, englische Gruende/Codes und Identifier fallen so heraus.
 # Selbst-Asserts laufen vor jedem Scan, Scope-Selbst-Asserts (kein Workflow, keine R__-/Init-Datei, Helfer-Senke nicht erkannt)
@@ -559,7 +559,7 @@ if ($SqlFile) {
 }
 
 # (e) Deutsche Texte einer Quelle ohne Kommentare (Get-KernSources.Text).
-$tsNoUserRx = [regex]'\b(?:description|noCard):\s*(["''`])_*\1(?:\s*\+\s*(["''`])_*\2)*'
+$tsNoUserRx = [regex]'\b(?:(?:description|noCard):|const (?:[A-Z]+_)?SYSTEM =)\s*(["''`])_*\1(?:\s*\+\s*(["''`])_*\2)*'
 function Get-TsFindings([string]$Code) {
     $skip = @($tsNoUserRx.Matches((Get-TsMask $Code)))
     foreach ($l in (Get-TsLiterals $Code)) {

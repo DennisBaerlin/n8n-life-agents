@@ -4,7 +4,7 @@
 --   ("nicht gesendet = unveraendert"). Reine UPDATE -- kein Trigger/GENERATED; die Net-Worth-View
 --   finance_real_estate_overview liest current_value live.
 --   Wird current_value gesetzt ohne value_updated_at -> value_updated_at = heute (core.fn_today, Bewertungsdatum).
---   Eingabe jsonb: real_estate_id (im n8n via fn_resolve_real_estate aufgeloest), name,
+--   Eingabe jsonb: real_estate_id (vom Werkzeug via fn_resolve_real_estate aufgeloest), name,
 --   current_value (Betrag, auch deutsch geschrieben), value_updated_at, owner_person_id (Slug; leer=unveraendert),
 --   status ('active'; verkauft wird ueber fn_sell_real_estate), notes,
 --   living_area_m2, year_built (Instandhaltungsruecklage; leer=unveraendert).

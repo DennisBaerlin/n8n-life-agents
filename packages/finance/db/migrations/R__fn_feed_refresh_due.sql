@@ -1,6 +1,6 @@
 -- fn_feed_refresh_due (READ) -- "muss der Kurs-Abruf heute noch nachgeholt werden?"
---   Eine Adresse fuer das Nachholen der Kurs-Crons (cron_refresh_fx_rates, cron_refresh_market_prices): n8n-Start und
---   Stunden-Check fragen hier, die DB entscheidet. Ein Abruf je Kalendertag der Haushalts-Zeitzone (core.fn_today),
+--   Eine Adresse fuer das Nachholen der Kurs-Abrufe (Zeitplaene refresh_fx_rates, refresh_market_prices): der stuendliche
+--   Zeitplan refresh_catchup und die Tagesplaene selbst fragen hier, die DB entscheidet. Ein Abruf je Kalendertag der Haushalts-Zeitzone (core.fn_today),
 --   Wochenende und Feiertag kosten daher nur einen Abruf.
 --   Eingabe: p_feed 'fx' | 'prices' (anderer Wert -> RAISE).
 --   Rueckgabe: true, wenn der juengste Stand (max updated_at) vor dem Beginn des heutigen Kalendertags liegt.

@@ -298,27 +298,27 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `networth_snapshot` | `true` | boolean | Schaltet das tägliche Festhalten des Vermögensstands ein oder aus (true/false). | agent.finance.cron_networth_snapshot / Cron enabled? |
+| `networth_snapshot` | `true` | boolean | Schaltet das tägliche Festhalten des Vermögensstands ein oder aus (true/false). | packages/finance/kern/crons/networth_snapshot.ts |
 | `reconcile_accounts` | `true` | boolean | Schaltet die Monats-Check-Erinnerung (Kontoauszug schicken) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_morning_due.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
-| `refresh_fx_rates` | `true` | boolean | Schaltet den täglichen Wechselkurs-Abruf ein oder aus (true/false). | agent.finance.cron_refresh_fx_rates / Catch-up needed?<br>agent.finance.cron_refresh_fx_rates / Cron enabled?<br>packages/finance/db/migrations/R__fn_fx_feed_gap.sql |
-| `refresh_market_prices` | `true` | boolean | Schaltet den täglichen Wertpapierkurs-Abruf ein oder aus (true/false). | agent.finance.cron_refresh_market_prices / Catch-up needed? |
-| `remind_account_short` | `true` | boolean | Meldung, dass auf einem Konto das Geld voraussichtlich knapp wird. | agent.finance.cron_remind_account_short / Cron enabled? |
+| `refresh_fx_rates` | `true` | boolean | Schaltet den täglichen Wechselkurs-Abruf ein oder aus (true/false). | packages/finance/db/migrations/R__fn_fx_feed_gap.sql<br>packages/finance/kern/crons/refresh_fx_rates.ts |
+| `refresh_market_prices` | `true` | boolean | Schaltet den täglichen Wertpapierkurs-Abruf ein oder aus (true/false). | packages/finance/kern/crons/refresh_market_prices.ts |
+| `remind_account_short` | `true` | boolean | Meldung, dass auf einem Konto das Geld voraussichtlich knapp wird. | packages/finance/kern/crons/remind_account_short.ts |
 | `remind_bank_end` | `true` | boolean | Schaltet die Bank-Erinnerung an den Owner (beendete Aufträge) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_bank_end_reminders.sql<br>packages/finance/db/migrations/R__fn_set_savings_plan.sql |
 | `remind_bank_end_person` | `true` | boolean | Schaltet die Bank-Erinnerung an die Mitglieder für alle ein oder aus (true/false). | packages/finance/db/migrations/R__fn_bank_end_reminders.sql |
 | `remind_bank_todo` | `true` | boolean | Bank-Zettel an den Haushalts-Inhaber. | packages/finance/db/migrations/R__fn_bank_todos.sql |
 | `remind_bank_todo_person` | `true` | boolean | Bank-Zettel an erwachsene Mitglieder. | packages/finance/db/migrations/R__fn_bank_todos.sql |
-| `remind_interest` | `true` | boolean | Schaltet die Erinnerung an Zinsgutschriften ein oder aus (true/false). | agent.finance.cron_remind_interest / Cron enabled?<br>packages/finance/db/migrations/R__fn_interest_morning.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
+| `remind_interest` | `true` | boolean | Schaltet die Erinnerung an Zinsgutschriften ein oder aus (true/false). | packages/finance/db/migrations/R__fn_interest_morning.sql<br>packages/finance/db/migrations/R__fn_open_items.sql<br>packages/finance/kern/crons/remind_interest.ts |
 | `remind_loan_end` | `true` | boolean | Schaltet die Kredit-Erinnerung (Kredit läuft aus) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_loan_end_morning.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
 | `remind_missing_prices` | `true` | boolean | Schaltet den Kurs-Check (fehlende Wertpapierkurse melden) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_price_gap_morning.sql |
 | `remind_pension_statement` | `true` | boolean | Schaltet die Renten-Check-Erinnerung (Renteninformation schicken) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_morning_due.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
 | `remind_price_up` | `true` | boolean | Meldungen, dass eine regelmäßige Zahlung teurer geworden ist. | packages/finance/db/migrations/R__fn_open_items.sql<br>packages/finance/db/migrations/R__fn_price_up_morning.sql |
-| `remind_tax_objection` | `true` | boolean | Schaltet die Erinnerung an die Einspruchsfrist eines Steuerbescheids ein oder aus (true/false). | agent.finance.cron_remind_tax_objection / Cron enabled? |
+| `remind_tax_objection` | `true` | boolean | Schaltet die Erinnerung an die Einspruchsfrist eines Steuerbescheids ein oder aus (true/false). | packages/finance/kern/crons/remind_tax_objection.ts |
 
 ### finance / feature
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `onboarding_gate` | `true` | boolean | Finanzberatung erst nach abgeschlossenem Einstieg (/onboarding) (true/false). | agent.finance_advisor / Onboarding gate read |
+| `onboarding_gate` | `true` | boolean | Finanzberatung erst nach abgeschlossenem Einstieg (/onboarding) (true/false). | packages/finance/kern/agents/finance_advisor.ts |
 
 ### finance / finance
 
@@ -373,9 +373,9 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `finance` | `claude-sonnet-latest` | text | KI-Modell für den Finanz-Assistenten (Buchungen, Konten, Depot). | Modell-Knoten (config_test 4b) |
-| `finance_advisor` | `claude-opus-latest` | text | KI-Modell für den Finanzberater (Gespräch, Beratung, Finanzplan). | Modell-Knoten (config_test 4b) |
-| `vision_extract` | `claude-sonnet-latest` | text | KI-Modell, das Fotos/PDFs von Finanz-Unterlagen ausliest. | Modell-Knoten (config_test 4b) |
+| `finance` | `claude-sonnet-latest` | text | KI-Modell für den Finanz-Assistenten (Buchungen, Konten, Depot). | packages/finance/kern/agents/finance.ts |
+| `finance_advisor` | `claude-opus-latest` | text | KI-Modell für den Finanzberater (Gespräch, Beratung, Finanzplan). | packages/finance/kern/agents/finance_advisor.ts |
+| `vision_extract` | `claude-sonnet-latest` | text | KI-Modell, das Fotos/PDFs von Finanz-Unterlagen ausliest. | packages/finance/kern/lib/vision.ts |
 
 ### finance / monitor
 
@@ -387,13 +387,13 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `networth_snapshot` | `55 * * * *` | cron | Zeitplan des Vermögens-Tagesstands (Cron; „55 \* \* \* \*“ = stündlich, letzter Lauf des Tages zählt) | Bau-Platzhalter im Cron-Workflow |
-| `refresh_catchup` | `15 3-23 * * *` | cron | Zeitplan der Nachhol-Prüfung der Kurs-Abrufe (Cron; „15 3-23 \* \* \*“ = stündlich ab 3:15 Uhr) | Bau-Platzhalter im Cron-Workflow |
-| `refresh_fx_rates` | `0 6 * * *` | cron | Zeitplan des Wechselkurs-Abrufs (Cron; „0 6 \* \* \*“ = täglich 6:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
-| `refresh_market_prices` | `0 7 * * *` | cron | Zeitplan des Wertpapierkurs-Abrufs (Cron; „0 7 \* \* \*“ = täglich 7:00 Uhr) | Bau-Platzhalter im Cron-Workflow |
-| `remind_account_short` | `7 10-19 * * *` | cron | Wann der Bot prüft, ob auf einem Konto das Geld knapp wird. | Bau-Platzhalter im Cron-Workflow |
-| `remind_interest` | `10 10 * * *` | cron | Wann Zinsen still gebucht werden, wo das eingestellt ist (Cron; „10 10 \* \* \*“ = täglich 10:10 Uhr) | Bau-Platzhalter im Cron-Workflow |
-| `remind_tax_objection` | `18 10 * * *` | cron | Zeitplan der Erinnerung an die Einspruchsfrist (Cron-Ausdruck). | Bau-Platzhalter im Cron-Workflow |
+| `networth_snapshot` | `55 * * * *` | cron | Zeitplan des Vermögens-Tagesstands (Cron; „55 \* \* \* \*“ = stündlich, letzter Lauf des Tages zählt) | packages/finance/kern/crons/networth_snapshot.ts |
+| `refresh_catchup` | `15 3-23 * * *` | cron | Zeitplan der Nachhol-Prüfung der Kurs-Abrufe (Cron; „15 3-23 \* \* \*“ = stündlich ab 3:15 Uhr) | packages/finance/kern/crons/refresh_catchup.ts |
+| `refresh_fx_rates` | `0 6 * * *` | cron | Zeitplan des Wechselkurs-Abrufs (Cron; „0 6 \* \* \*“ = täglich 6:00 Uhr) | packages/finance/kern/crons/refresh_fx_rates.ts |
+| `refresh_market_prices` | `0 7 * * *` | cron | Zeitplan des Wertpapierkurs-Abrufs (Cron; „0 7 \* \* \*“ = täglich 7:00 Uhr) | packages/finance/kern/crons/refresh_market_prices.ts |
+| `remind_account_short` | `7 10-19 * * *` | cron | Wann der Bot prüft, ob auf einem Konto das Geld knapp wird. | packages/finance/kern/crons/remind_account_short.ts |
+| `remind_interest` | `10 10 * * *` | cron | Wann Zinsen still gebucht werden, wo das eingestellt ist (Cron; „10 10 \* \* \*“ = täglich 10:10 Uhr) | packages/finance/kern/crons/remind_interest.ts |
+| `remind_tax_objection` | `18 10 * * *` | cron | Zeitplan der Erinnerung an die Einspruchsfrist (Cron-Ausdruck). | packages/finance/kern/crons/remind_tax_objection.ts |
 
 ## paperless
 
@@ -401,10 +401,10 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `paperless_url` | (leer) | text | Adresse deiner Paperless-Instanz, z. B. <http://192.168.1.50:8000> (leer = aus). | agent.paperless.tool_ask_documents / Load config<br>agent.paperless.tool_get_document / Load config<br>agent.paperless.tool_search_documents / Load config |
+| `paperless_url` | (leer) | text | Adresse deiner Paperless-Instanz, z. B. <http://192.168.1.50:8000> (leer = aus). | packages/paperless/kern/lib/paperless.ts |
 
 ### paperless / model
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `paperless_assistant` | `claude-haiku-latest` | text | KI-Modell für den Dokumenten-Assistenten. | Modell-Knoten (config_test 4b) |
+| `paperless_assistant` | `claude-haiku-latest` | text | KI-Modell für den Dokumenten-Assistenten. | packages/paperless/kern/agents/paperless_assistant.ts |

@@ -177,7 +177,7 @@ try {
     $msg = ''; try { [void](Save-WorkflowFile $okWf 'agent.probe2' $wfOut '') } catch { $msg = $_.Exception.Message }
     Assert-Case (-not $msg) 'Tupel je Zeile: kein Abbruch' $msg
     # Crons ruft kein anderer Workflow per ID auf: ihr Fehlen bricht den Bau nicht ab, sondern muss als Drift erscheinen.
-    $crons = @(Get-ChildItem (Join-Path $sandbox 'packages\finance\workflows') -Filter '*.cron_*.json' | Sort-Object Name)
+    $crons = @(Get-ChildItem (Join-Path $sandbox 'packages\core\workflows') -Filter '*.cron_*.json' | Where-Object Name -notlike '*.test_harness.json' | Sort-Object Name)
     Assert-Case ($crons.Count -ge 3) 'drei Cron-Workflows als Versuchsobjekte da' "($($crons.Count))"
     $edited = $crons[0]; $invisible = $crons[1]; $deleted = $crons[2]
     $text = [System.IO.File]::ReadAllText($edited.FullName, $u8)
@@ -186,17 +186,17 @@ try {
     $at = $text.IndexOf('"name":', [System.StringComparison]::Ordinal) + 1
     [System.IO.File]::WriteAllText($invisible.FullName, $text.Insert($at, [string][char]0x200B), $u8)
     Remove-Item -LiteralPath $deleted.FullName
-    $orphan = Join-Path $sandbox 'packages\finance\workflows\AAAAAAAAAAAAAAAA-agent.finance.cron_gone.json'
+    $orphan = Join-Path $sandbox 'packages\core\workflows\AAAAAAAAAAAAAAAA-core.cron_gone.json'
     [System.IO.File]::WriteAllText($orphan, '{}', $u8)
     $before = [System.IO.File]::ReadAllText($edited.FullName, $u8)
 
     $r = Invoke-Verify
     Assert-Case ($r.code -eq 1) 'veraenderter Stand ist rot' "(Exit $($r.code))"
-    Assert-Case ($r.out.Contains("Workflow weicht vom Bau ab: packages/finance/workflows/$($edited.Name)")) 'Hand-Aenderung wird genannt' $r.out
-    Assert-Case ($r.out.Contains("Workflow weicht vom Bau ab: packages/finance/workflows/$($invisible.Name)")) 'Null-Breite-Zeichen wird genannt' $r.out
+    Assert-Case ($r.out.Contains("Workflow weicht vom Bau ab: packages/core/workflows/$($edited.Name)")) 'Hand-Aenderung wird genannt' $r.out
+    Assert-Case ($r.out.Contains("Workflow weicht vom Bau ab: packages/core/workflows/$($invisible.Name)")) 'Null-Breite-Zeichen wird genannt' $r.out
     $bare = $deleted.Name.Substring($deleted.Name.IndexOf('-') + 1)
-    Assert-Case ($r.out.Contains("Workflow weicht vom Bau ab: packages/finance/workflows/$bare")) 'fehlendes JSON wird genannt' $r.out
-    Assert-Case ($r.out.Contains('Workflow ohne Bau-Quelle: packages/finance/workflows/AAAAAAAAAAAAAAAA-agent.finance.cron_gone.json')) 'JSON ohne Bau-Quelle wird genannt' $r.out
+    Assert-Case ($r.out.Contains("Workflow weicht vom Bau ab: packages/core/workflows/$bare")) 'fehlendes JSON wird genannt' $r.out
+    Assert-Case ($r.out.Contains('Workflow ohne Bau-Quelle: packages/core/workflows/AAAAAAAAAAAAAAAA-core.cron_gone.json')) 'JSON ohne Bau-Quelle wird genannt' $r.out
     Assert-Case ([string]::Equals([System.IO.File]::ReadAllText($edited.FullName, $u8), $before, [System.StringComparison]::Ordinal) -and
                  -not (Test-Path -LiteralPath $deleted.FullName) -and (Test-Path -LiteralPath $orphan)) 'der Vergleich schreibt und loescht nichts'
 } finally {

@@ -1,5 +1,4 @@
-// Die eine Karte für eine Import-Mappe und ihr Schreiben, geteilt von commit_import und extract_finance_document. Zwilling von
-// packages/finance/build/workflows/tools/commit_import.ps1.
+// Die eine Karte für eine Import-Mappe und ihr Schreiben, geteilt von commit_import und extract_finance_document.
 import type { AfterContext, CardSummary, JsonObject, ReadContext, ToolRefusal, WriteCall } from '../../../../provisioning/kern/src/types.ts';
 import { text } from './card_lines.ts';
 import { importLines } from './import_lines.ts';

@@ -1,5 +1,6 @@
 // Die drei Paperless-Werkzeuge gegen tests/mock_paperless und einen kleinen eigenen Server, mit echter Datenbank und echtem HTTP-Zugang.
-// Maßstab ist der gebaute n8n-Ablauf: Er läuft mit derselben Eingabe gegen dieselbe Gegenstelle; Anfragen und Antwort müssen gleich sein.
+// Maßstab ist der letzte n8n-Ablauf (fixtures/shipped/paperless.json): Er lief mit derselben Eingabe gegen dieselbe Gegenstelle; Anfragen und
+// Antwort müssen gleich sein.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -12,7 +13,7 @@ import { makeHttp } from '../src/http.ts';
 import { KernError } from '../src/types.ts';
 import type { Fields, HttpRequest, JsonObject } from '../src/types.ts';
 import { CHILD, collectLog, kern, mocks, OWNER, PARTNER, REPO, startMock, STRANGER, text, until } from './helpers.ts';
-import { builtNodes, toolBench } from './tool_bench.ts';
+import { builtAgent, builtNodes, toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 const TOKEN = 'mock-paperless-token';
@@ -39,7 +40,7 @@ async function serve(answer: (req: IncomingMessage, res: ServerResponse) => void
 const setUrl = (value: string) => bench.admin.many("UPDATE core.config SET value = $1 WHERE package = 'paperless' AND category = 'general' AND key = 'paperless_url'", [value]);
 
 before(async () => {
-  bench = await toolBench('paperless', 'paperless_assistant', { secrets, http: { request: (req) => { seen.push(req); return real.request(req); } } });
+  bench = await toolBench('paperless', 'paperless_assistant', { shipped: 'paperless', secrets, http: { request: (req) => { seen.push(req); return real.request(req); } } });
   mock = await startMock('tests/mock_paperless/server.js', (port, logFile) => ({ N8NTEST_MOCK_PL_PORT: String(port), N8NTEST_MOCK_PL_LOG: logFile, N8NTEST_MOCK_PL_TOKEN: TOKEN }), '"listening"');
   odd = await serve((req, res) => handler(req, res));
   foreign = await serve((_req, res) => { res.end('{}'); });
@@ -56,7 +57,7 @@ interface Node { name: string; type: string; maxTries?: number; parameters: {
   jsCode?: string; method?: 'GET' | 'POST'; url?: string; jsonBody?: string; queryParameters?: { parameters: { name: string; value: string }[] };
   headerParameters?: { parameters: { name: string; value: string }[] }; options?: { timeout: number; response: { response: { responseFormat: string } } };
   assignments?: { assignments: { name: string; value: string }[] } } }
-const wire = (r: HttpRequest) => ({ method: r.method ?? 'GET', url: r.url, timeoutMs: r.timeoutMs, json: r.json, headers: Object.fromEntries(Object.entries(r.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])) });
+const wire = (r: HttpRequest) => ({ method: r.method ?? 'GET', url: r.url, timeoutMs: r.timeoutMs, ...(r.json === undefined ? {} : { json: r.json }), headers: Object.fromEntries(Object.entries(r.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])) });
 
 async function shipped(name: string, input: JsonObject): Promise<{ value: JsonObject; requests: ReturnType<typeof wire>[] }> {
   const nodes = builtNodes('paperless', `agent.paperless.tool_${name}`) as unknown as Node[];
@@ -96,12 +97,16 @@ async function shipped(name: string, input: JsonObject): Promise<{ value: JsonOb
   return { value: code(nodes.find((n) => n.name.startsWith('Shape '))!.name), requests };
 }
 
-// Antwort des Werkzeugs, verglichen mit dem gebauten Ablauf. Bei einem Fehler spart der Kern die Abfragen der Namen.
+// Die Ports der Gegenstellen wechseln je Lauf.
+const swap = <T>(value: T, pairs: [from: string, to: string][]): T => JSON.parse(pairs.reduce((s, [from, to]) => s.replaceAll(from, to), JSON.stringify(value))) as T;
+
+// Antwort des Werkzeugs, verglichen mit dem letzten n8n-Ablauf. Bei einem Fehler spart der Kern die Abfragen der Namen.
 async function same(name: string, input: JsonObject, label = JSON.stringify(input)): Promise<{ value: JsonObject; requests: ReturnType<typeof wire>[] }> {
   seen.length = 0;
   const value = await bench.result(name, input);
   const requests = seen.map(wire);
-  const want = await shipped(name, input);
+  const hosts: [string, string][] = [[mock.url, '{{paperless}}'], [odd.url, '{{eigener Server}}']];
+  const want = swap(await bench.recorded(`${name} ${label}`, async () => swap(await shipped(name, input), hosts)), hosts.map(([url, mark]) => [mark, url]));
   assert.deepEqual(value, want.value, `${name} ${label}`);
   assert.deepEqual(Object.keys(value), Object.keys(want.value), `${name} ${label}: Reihenfolge der Felder`);
   assert.deepEqual(requests, value.ok ? want.requests : want.requests.filter((r) => !r.url.includes('id__in=')), `${name} ${label}: Anfragen`);
@@ -109,19 +114,34 @@ async function same(name: string, input: JsonObject, label = JSON.stringify(inpu
 }
 
 // ---- Vergleich ----------------------------------------------------------------------------------------------------
-interface InfraCase { id: string; harness_path: string; target_name: string; body: { args: string }; check_field: string; must_be_nonempty: true | null; must_contain: string | null; must_not_contain: string | null; must_equal: unknown }
 const at = (value: unknown, path: string[]): unknown[] => (Array.isArray(value) ? value.flatMap((v) => at(v, path)) : path.length ? at((value as JsonObject | undefined)?.[path[0]!], path.slice(1)) : value === undefined ? [] : [value]);
 
 test('P1: die Fälle ic18 bis ic30 und ic34 der n8n-Fassung', async () => {
-  const cases = (JSON.parse(readFileSync(join(REPO, 'tests/agent/core/infra_cases.json'), 'utf8')) as InfraCase[]).filter((c) => /^paperless-(search|get|ask)-test$/.test(c.harness_path));
-  assert.deepEqual(cases.map((c) => c.id).sort(), [...Array.from({ length: 13 }, (_, i) => `ic${18 + i}`), 'ic34']);
-  for (const c of cases) {
-    const { value } = await same(c.target_name.split('.tool_')[1]!, JSON.parse(c.body.args) as JsonObject, c.id);
-    const found = at(value, c.check_field.split('.'));
-    if (c.must_equal !== null) assert.deepEqual(found, [c.must_equal], c.id);
-    if (c.must_be_nonempty) assert.ok(found.length > 0 && found.every((v) => v !== ''), c.id);
-    if (c.must_contain) assert.ok(found.join('\n').includes(c.must_contain), c.id);
-    if (c.must_not_contain) assert.ok(!found.join('\n').includes(c.must_not_contain), c.id);
+  // Feld der Antwort und was darin steht: is genau dieser Wert, has und no als Teil. Sonderfälle der Attrappe: tests/mock_paperless/server.js.
+  const cases: [id: string, name: string, input: JsonObject, field: string, want: { is?: unknown; has?: string; no?: string }][] = [
+    ['ic18', 'search_documents', { query: 'Mietvertrag', limit: 5 }, 'returned', { is: 2 }],
+    // Typ 95 sieht der Bot-Nutzer nicht: Der Name fehlt, das ist kein Fehler.
+    ['ic19', 'search_documents', { query: 'Mietvertrag' }, 'documents.document_type', { has: 'Vertrag', no: '95' }],
+    ['ic20', 'search_documents', { query: 'Mietvertrag', limit: 1 }, 'documents.snippet', { has: 'Mietvertrag', no: '<b>' }],
+    ['ic21', 'search_documents', { limit: 3 }, 'error', { is: 'invalid_args' }],
+    ['ic22', 'search_documents', { query: '__reset__' }, 'error', { is: 'paperless_unreachable' }],
+    ['ic34', 'search_documents', { query: '__html__' }, 'error', { is: 'paperless_error' }],
+    ['ic23', 'get_document', { document_id: '11' }, 'truncated', { is: true }],
+    ['ic24', 'get_document', { document_id: '404' }, 'error', { is: 'not_found' }],
+    ['ic25', 'get_document', { document_id: '401' }, 'error', { is: 'paperless_auth_failed' }],
+    ['ic26', 'get_document', { document_id: '406' }, 'error', { is: 'paperless_api_version_unsupported' }],
+    ['ic27', 'get_document', { document_id: 'Mietvertrag' }, 'error', { is: 'invalid_args' }],
+    ['ic28', 'ask_documents', { question: 'Welche Kuendigungsfrist hat der Mietvertrag?' }, 'references.title', { has: 'Mietvertrag' }],
+    ['ic29', 'ask_documents', { question: '__no_trailer__ Frage', document_id: '' }, 'answer', { has: 'ohne Quellen', no: '__PAPERLESS' }],
+    ['ic30', 'ask_documents', { question: '__ai_off__' }, 'error', { is: 'paperless_ai_disabled' }],
+  ];
+  for (const [id, name, input, field, { is, has, no }] of cases) {
+    const { value } = await same(name, input, id);
+    const found = at(value, field.split('.'));
+    if (is !== undefined) { assert.deepEqual(found, [is], id); continue; }
+    assert.ok(found.length > 0 && found.every((v) => v !== ''), id);
+    assert.ok(found.join('\n').includes(has!), id);
+    if (no) assert.ok(!found.join('\n').includes(no), id);
   }
   assert.deepEqual(bench.alerts, [], 'eine Absage von Paperless ist kein Alarm');
 });
@@ -270,8 +290,8 @@ test('P11, P12: ein fremder Agent bekommt Adresse und Token, Kind und Unbekannte
   } finally { await k.stop({ waitMs: 0 }); await m.stop(); }
 });
 
-test('P13, P15: der Assistent gleicht dem gebauten, hat genau die Werkzeuge seiner Anweisung und antwortet keinem Kind', async () => {
-  bench.sameAgent();
+test('P13, P15: der Assistent gleicht dem letzten aus n8n, hat genau die Werkzeuge seiner Anweisung und antwortet keinem Kind', async () => {
+  bench.sameAgent(undefined, await bench.recorded('Assistent', () => builtAgent('paperless', 'paperless_assistant')));
   const agent = bench.registry.agents.get('paperless_assistant')!;
   const instructions = readFileSync(join(PAPERLESS, 'contexts', 'paperless_assistant_instructions.md'), 'utf8');
   assert.deepEqual(agent.tools.map((t) => ('tool' in t ? t.binding.as ?? `tool_${t.tool.name}` : t.agent)).sort(), [...instructions.matchAll(/^- `([a-z_]+)` —/gm)].map((x) => x[1]).sort());

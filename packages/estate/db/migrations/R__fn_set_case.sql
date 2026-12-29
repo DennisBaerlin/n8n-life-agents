@@ -47,7 +47,7 @@ BEGIN
     END IF;
 
     -- Relative Angabe ("yesterday", "-3 days") rechnet die DB; der Probelauf meldet das Ergebnis als effective,
-    -- New-FnWriteGate reicht es an den echten Write (Karte = Speicher, auch beim Tipp nach Mitternacht).
+    -- das Tor (write_tool.ts) reicht es an den echten Write (Karte = Speicher, auch beim Tipp nach Mitternacht).
     v_dates := core.fn_resolve_input_dates(p, ARRAY['knowledge_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     v_new_know := NULLIF(v_dates->'resolved'->>'knowledge_date', '')::date;

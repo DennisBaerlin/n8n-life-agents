@@ -13,7 +13,7 @@
 --       sonst der Anteil; gespeichert, nicht angezeigt (gleicht der Betrag-Zeile).
 --     * im Fenster, im Pfad, nicht bestaetigt -> weicher Hinweis finance.note.goal_derisk_window.
 --     * sonst [] (auch: bestaetigt und unveraendert -> keine zweite Warnung).
---   Stempel (nur im echten Write): p_shown = p->'depot_risk_shown' des Aufrufers. New-FnWriteGate mischt das effective
+--   Stempel (nur im echten Write): p_shown = p->'depot_risk_shown' des Aufrufers. Das Tor (write_tool.ts) mischt das effective
 --   des Probelaufs fest in den echten Write; das Sprachmodell kann es nicht setzen (kein Tool-Input), interne Aufrufe
 --   und der Import bauen ihren Payload selbst und tragen es nie. Eintrag 'accept' nur, wenn p_shown vorliegt und das Ziel
 --   im Fenster liegt und der Anteil nach dem Write <= p_shown.limit_eur und das Zieldatum >= p_shown.target_date;

@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_recurring_suggestion_counts (STABLE) -- wie viele Dauerauftrags-Vorschlaege eines Chats offen sind
 --   Die eine Zaehlung fuer fn_get_recurring_suggestion_queue (open_count, sent_before) und den Prompt-Abschnitt des
---   Buchhalters (agent.finance, Knoten Onboarding status read). Offen = staged im nicht abgelaufenen Stapel
+--   Buchhalters (packages/finance/kern/agents/finance.ts). Offen = staged im nicht abgelaufenen Stapel
 --   (fn_recurring_suggestion_expired) dieses Chats; sent = davon in der aktuellen Fassung schon geschickt.
 --   Keine Rollenpruefung: Kinder erreichen den Buchhalter nicht (Haushalts-Sicht-Gate), die Queue prueft selbst.
 --   plpgsql: fn_recurring_suggestion_expired sortiert als R__ spaeter (late binding).

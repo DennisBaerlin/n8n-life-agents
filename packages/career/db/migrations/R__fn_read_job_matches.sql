@@ -3,7 +3,7 @@
 --   career.job_matches ist person-privat (person_id NOT NULL in einem per_user-Paket) -> fuer die Frei-SQL-Rollen
 --   career_ro/core_ro gesperrt (core.fn_provision_package_roles).
 --   Der career_advisor liest seine Treffer ueber das Werkzeug read_job_matches: Credential career_rw (keine
---   Frei-SQL-Rolle), chat_id build-fix aus dem Start-Node (nie $fromAI). Person aus agent.fn_resolve_sender
+--   Frei-SQL-Rolle), chat_id vom laufenden Gespraech (nie vom Modell). Person aus agent.fn_resolve_sender
 --   (fail-closed: unaufgeloest -> leer); ein Aufruf aus einer Frei-SQL-Sitzung (core.fn_is_free_sql_session) -> leer
 --   (Defense in depth: die *_ro-Rollen haben ohnehin kein EXECUTE).
 --   Eingabe: p_chat_id (text, nur Ziffern, sonst leer), p_limit Default 20, gekappt auf 1..100.

@@ -50,7 +50,7 @@ Ein einziger Durchlauf richtet alles ein:
 
 ## Das Programm im Hintergrund {#n8n-zugang}
 
-Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, auf dem fast alle Funktionen deines Assistenten laufen. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
+Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, das deine Nachrichten annimmt und verteilt. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
 
 Das Konto samt Passwort für n8n legt die Einrichtung selbst an, sowohl mit der Start-App als auch auf einem Linux-Server. Dieses Passwort wird dir nicht angezeigt, und für dich ist kein Zugang zu n8n vorgesehen, weil du dort nichts einstellen musst.
 

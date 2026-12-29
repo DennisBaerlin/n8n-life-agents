@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_recurring_rhythm_text (STABLE) -- Rhythmus eines Dauerauftrags als Nutzertext in einer Sprache
---   Fuer Texte, die eine DB-fn fertig baut (Knopf-Nachrichten der Dauerauftrags-Vorschlaege); Workflows rendern den
+--   Fuer Texte, die eine DB-fn fertig baut (Knopf-Nachrichten der Dauerauftrags-Vorschlaege); Karten rendern den
 --   Rhythmus selbst. Monatlich ueber die Bank-Zettel-Keys (gleicher Wortlaut wie dort), sonst eigene Keys.
 --   Eingabe: p_unit, p_interval, p_dom (Monatstag, -1 = Monatsletzter, -2 = vorletzter), p_lang. Rueckgabe: text.
 -- ============================================================

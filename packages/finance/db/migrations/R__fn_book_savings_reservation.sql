@@ -17,7 +17,7 @@
 --   Zuordnungen koennen den Guard nicht gemeinsam ueberholen). Senken/Freigeben ist immer erlaubt. Depot: der Marktwert
 --   ist nur Deckungsanzeige (market_value/shortfall), kein Guard (Kurse schwanken).
 --
---   Eingabe jsonb: savings_goal_id, account_id (im n8n aufgeloest), amount (>= 0, absolut, Kontowaehrung bzw. EUR)
+--   Eingabe jsonb: savings_goal_id, account_id (vom Werkzeug aufgeloest), amount (>= 0, absolut, Kontowaehrung bzw. EUR)
 --   (Pflicht); intern suppress_depot_risk (nie Tool-Input), depot_risk_shown (Probelauf-Stempel).
 --   chat_id (optional): Empfaenger des Merkers savings_goal_reached (core.fn_mark_told, nur bei Erhoehung, die das Ziel deckt).
 --   Rueckgabe ok:true: {ok:true, goal_id (= savings_goal_id), account_id, entry_id, delta (angehaengte Bewegung),

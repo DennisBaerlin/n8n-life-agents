@@ -83,16 +83,21 @@ const MOVED: Record<string, [string, string | null]> = {
   'career.refresh_market_signals': ['refresh_market_signals', 'refresh_market_signals'],
   'career.score_jobs': ['job_scan', 'score_jobs'],
   'estate.remind_case_tasks': ['remind_case_tasks', 'remind_case_tasks'],
+  // In n8n der zweite Auslöser von refresh_fx_rates und refresh_market_prices, hier ein eigener Zeitplan. Er fragt deren Schalter selbst.
+  'finance.refresh_catchup': ['refresh_catchup', null],
+  'finance.networth_snapshot': ['networth_snapshot', 'networth_snapshot'],
+  'finance.refresh_fx_rates': ['refresh_fx_rates', 'refresh_fx_rates'],
+  'finance.refresh_market_prices': ['refresh_market_prices', 'refresh_market_prices'],
+  'finance.remind_account_short': ['remind_account_short', 'remind_account_short'],
+  'finance.remind_interest': ['remind_interest', 'remind_interest'],
+  'finance.remind_tax_objection': ['remind_tax_objection', 'remind_tax_objection'],
 };
 
 test('Jeder Zeitplan nimmt Uhrzeit und Schalter seines gebauten Ablaufs, ein umgezogener die seines letzten', async () => {
   const { crons } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
-  // In n8n der zweite Auslöser von refresh_fx_rates und refresh_market_prices, hier ein eigener Zeitplan. Er fragt deren Schalter selbst.
-  assert.deepEqual([crons.get('finance.refresh_catchup')!.def.scheduleKey, crons.get('finance.refresh_catchup')!.def.enableKey], ['refresh_catchup', null]);
   const moved = [...crons.values()].filter((c) => packagesIn('kern').includes(c.package));
   assert.deepEqual(Object.fromEntries(moved.map(({ key, def }) => [key, [def.scheduleKey, def.enableKey]])), MOVED);
   for (const { key, package: pkg, name, def } of [...crons.values()].filter((c) => !moved.includes(c))) {
-    if (key === 'finance.refresh_catchup') continue;
     const built = JSON.stringify(builtNodes(pkg, `cron_${name}`));
     // Läuft der Ablauf bei einem von zwei Schaltern (Owner, Mitglieder), fragt der Zeitplan beide selbst.
     const switches = [...new Set([...built.matchAll(/'cron_enable','(\w+)'/g)].map((m) => m[1]!))];

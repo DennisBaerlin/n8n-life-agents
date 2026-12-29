@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_bank_export_normalize (READ, IMMUTABLE) -- Bank-Export-Datei -> kanonische Importzeilen (Bank-Import-Modul)
---   Dispatcher: Eingabe = Raster des Lesers im Workflow {rows:[[text]]} (CSV-Tokenizer bzw. xlsx ueber Extract From
---   File; die Bedeutung kennt der Leser nicht, die Kopfzeile steht im Raster). Sucht in den ersten 20 Zeilen die erste,
+--   Dispatcher: Eingabe = Raster des Lesers (packages/finance/kern/lib/bank_table.ts) {rows:[[text]]} (CSV oder
+--   xlsx; die Bedeutung kennt der Leser nicht, die Kopfzeile steht im Raster). Sucht in den ersten 20 Zeilen die erste,
 --   die alle required-Spalten eines Profils aus fn_bank_export_profiles traegt (Kleinschreibung, getrimmt, header_aliases
 --   des Profils -> kanonischer Name), und ruft die
 --   Profil-fn per festem CASE (kein dynamisches EXECUTE) mit {columns (Spaltenname der Kopfzeile, bereinigt wie bei der

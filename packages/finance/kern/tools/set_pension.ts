@@ -1,4 +1,4 @@
-// Altersvorsorge ändern: Wert, Beitrag, Status und Stammdaten. Zwilling von packages/finance/build/workflows/tools/set_pension.ps1.
+// Altersvorsorge ändern: Wert, Beitrag, Status und Stammdaten.
 import { DATE_HINT, DATE_HINT_FORWARD } from '../../../core/kern/lib/date_hint.ts';
 import { defineWriteTool, withCard, type CardValue } from '../../../../provisioning/kern/src/types.ts';
 import { dbLines, eur, lines, text } from '../lib/card_lines.ts';

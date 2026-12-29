@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { CASE_OWNER, caseHousehold, formatReport, kernDeps, runCases } from './case_runner.ts';
-import { asCases, e2eDeps, loadE2eCases, loadE2eScenarios, specProblem } from './e2e_runner.ts';
+import { asCases, e2eDeps, loadE2eCases, loadE2eScenarios, quietMarket, specProblem, spokenDays } from './e2e_runner.ts';
 import type { E2eCase } from './e2e_runner.ts';
 import { REPO, freshDb, kern, mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
@@ -18,6 +18,7 @@ const scenarios = [...loadE2eScenarios(), note('Probe mit falscher Firma', { emp
 
 let stop: (() => Promise<void>)[] = [];
 let watched: ReturnType<typeof keyWatch>;
+let market: ReturnType<typeof quietMarket>;
 let play: (specs: typeof cases, answer?: 'd' | 'a') => ReturnType<typeof runCases>;
 before(async () => {
   const m = await mocks(scenarios as unknown as JsonObject[]);
@@ -33,9 +34,10 @@ before(async () => {
   stop.push(() => model.stop());
   const painter = await startRecorder();
   stop.push(() => painter.stop());
+  market = quietMarket(painter.url);
   watched = keyWatch(db);
   stop.unshift(() => watched.db.close());
-  const k = await kern({ db: watched.db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, cardUrl: painter.url, mocks: { ...m, modelUrl: model.url }, unpaced: true });
+  const k = await kern({ db: watched.db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, cardUrl: painter.url, http: market.http, mocks: { ...m, modelUrl: model.url }, unpaced: true });
   stop.unshift(() => k.stop({ waitMs: 0 }));
   const deps = (answer: 'd' | 'a' | 'e') => kernDeps({ kern: k, db, admin, mocks: m, scenarios, answer, keepChat: true, asked: () => model.calls });
   play = (specs, answer = 'a') => runCases(asCases(specs, scenarios), e2eDeps(deps(answer), deps('e'), admin));
@@ -49,12 +51,14 @@ test('Jeder Schreib-Fall der geladenen Agenten schreibt nach dem Ja und hinterl�
   assert.deepEqual([report.passed.length, report.skipped], [cases.length, { no_task: [], agent_not_loaded: [], no_scenario: [] }]);
   assert.ok(watched.given.size > 0, 'kein Schreibvorgang gesehen');
   assert.deepEqual(await watched.unread(), []);
+  assert.deepEqual(market.asked, [], 'ein Fall wollte ins Netz');
 });
 
 test('Gegenprobe Angaben: ein Schlüssel, den die Funktion nie liest, wird genannt', () => {
   const bodies = new Map([['a.fn_x', "SELECT p->>'title', a.fn_y(p); -- p->>'employr'"], ['a.fn_y', "IF p ? 'chat_id' THEN RETURN a.fn_x(p); END IF;"]]);
   const given = (...keys: string[]) => new Map([['a.fn_x', new Set(keys)]]);
   assert.deepEqual(unreadKeys(given('title', 'chat_id'), bodies), []);
+  assert.deepEqual(unreadKeys(given('amount', 'amout'), new Map([['a.fn_x', "v numeric := b.fn_parse_numeric_or_null(p, 'amount', true);"]])), ['a.fn_x liest amout nie'], 'über den Zahlen-Helfer gelesen');
   assert.deepEqual(unreadKeys(given('title', 'employr'), bodies), ['a.fn_x liest employr nie'], 'auch nicht, wenn nur ein Kommentar ihn nennt');
 });
 
@@ -66,6 +70,14 @@ test('Ein Schreib-Fall eines Pakets im Dienst nennt seine Nachrichten', () => {
   const spec = { task: 'x', verify_sql: 'SELECT 1', expect: 1 };
   assert.deepEqual([specProblem(spec, undefined), specProblem({ ...spec, sent: [] }, 'kern'), specProblem({ task: 'x' }, undefined)], [null, null, 'braucht task, verify_sql und expect']);
   assert.match(specProblem(spec, 'kern')!, /^braucht sent/);
+});
+
+test('Ein Tag in sent folgt dem Kalender: der nächste Monatserste, ein Monat beim Namen', () => {
+  const [y, m, d] = process.env.MOCK_LLM_TODAY!.split('-').map(Number) as [number, number, number];
+  const first = new Date(Date.UTC(y, d === 1 ? m - 1 : m, 1));
+  assert.equal(spokenDays('ab {{tag:0d@1|de}}'), `ab 01.${String(first.getUTCMonth() + 1).padStart(2, '0')}.${first.getUTCFullYear()}`);
+  assert.equal(spokenDays('{{tag:0d@1|monat}}'), new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(first));
+  assert.throws(() => spokenDays('{{tag:bald|de}}'), /Platzhalter/);
 });
 
 test('Rot aus dem richtigen Grund', async () => {

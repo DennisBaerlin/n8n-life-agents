@@ -14,8 +14,8 @@
 --   Eingabe: p_domain/p_person_id = die einheitliche Registry-Signatur (wie gaps_fn); der Finanzplan ist haushaltsweit,
 --   beide werden nicht ausgewertet.
 --   Rueckgabe: jsonb { ready: bool, missing: [{key, section}, ...] } (missing leer gdw ready).
---   STABLE/INVOKER: Aufrufer sind core.fn_advisor_plan_status (SECURITY DEFINER, Menue/Knopf) und der Berater-Knoten
---   'Onboarding gate read' (agent.finance_advisor, Haupt-Cred wie der Rest dieses Knotens: liest core.config).
+--   STABLE/INVOKER: Aufrufer sind core.fn_advisor_plan_status (SECURITY DEFINER, Menue/Knopf) und der Prompt-Bau des
+--   Beraters (STATE_SQL in packages/finance/kern/agents/finance_advisor.ts, Haupt-Cred: liest core.config).
 --   Tests: tests/db/finance/test_fn_plan_readiness.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_plan_readiness(p_domain text, p_person_id text)

@@ -1,5 +1,4 @@
-// Karten-Zeilen einer Import-Mappe, je Art dieselben Angaben wie die Einzel-Karte. Zwilling von Get-FinanceHitlLines -Import und
-// $FIN_IMPORT_CARD (packages/finance/build/workflows/hitl_lines.ps1).
+// Karten-Zeilen einer Import-Mappe, je Art dieselben Angaben wie die Einzel-Karte.
 import type { CardLine, Json } from '../../../../provisioning/kern/src/types.ts';
 import { domKey, eur, interestSchedule, isSet, lines, opt, owner, rhythm, text, tpl } from './card_lines.ts';
 

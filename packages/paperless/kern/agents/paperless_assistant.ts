@@ -1,6 +1,5 @@
-// Dokumenten-Assistent: beantwortet Fragen aus den gespeicherten Papieren des Haushalts, nur lesend.
-// Kein web_search: Dokumenttext darf nie zur Suchanfrage werden. Zwilling von
-// packages/paperless/build/workflows/agent.paperless_assistant.ps1.
+// Dokumenten-Assistent: beantwortet Fragen aus den gespeicherten Papieren des Haushalts, nur lesend. Kein web_search: Dokumenttext darf nie zur
+// Suchanfrage werden.
 import { defineAgent } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineAgent({

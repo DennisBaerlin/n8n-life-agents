@@ -6,7 +6,7 @@
 --   general.morning_note_quiet_days Tagen. Behobenes verliert seinen Merker sofort: eine neue Luecke meldet sich am naechsten Morgen.
 --   p: {person_id, chat_id, role}. RUECKGABE: [{key 'price_gap:<position>' | 'price_feed' | 'fx_feed', latches}].
 --   Familie: fn_price_gap_items(p jsonb {role, news, reply_for}, p_lang) (READ, STABLE) = die Eintraege dazu fuer finance.fn_open_items_news. Eine Luecke
---     mit ISIN oder ohne traegt run {service, args}: der Tipp startet die Suche (agent.finance.sub_search_price). Ein alter Kurs von Hand und ein
+--     mit ISIN oder ohne traegt run {service, args}: der Tipp startet die Suche (Dienst finance:search_price). Ein alter Kurs von Hand und ein
 --     fehlender Split brauchen keine Suche, der Tipp sagt, was zu schreiben ist.
 --   INVOKER unter der Host-Credential. Tests: tests/db/finance/test_fn_price_gap_morning.sql
 -- ============================================================

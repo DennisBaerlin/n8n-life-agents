@@ -1,6 +1,5 @@
-// Sucht für ein Papier ohne Kurs eine Notierung (Knopf „Neuen Kurs suchen lassen“ in der Morgen-Nachricht) oder holt nach der Übernahme den Kurs.
-// Was ein Treffer bedeutet und was in den Chat geht, entscheidet finance.fn_price_search_result. Zwilling von
-// packages/finance/build/workflows/sub.search_price.ps1.
+// Sucht für ein Papier ohne Kurs eine Notierung (Knopf „Neuen Kurs suchen lassen“ in der Morgen-Nachricht) oder holt nach der Übernahme den Kurs. Was
+// ein Treffer bedeutet und was in den Chat geht, entscheidet finance.fn_price_search_result.
 import { defineService } from '../../../../provisioning/kern/src/types.ts';
 import type { JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { searchWeb } from '../../../core/kern/lib/search_web.ts';

@@ -16,7 +16,7 @@ Claude erreicht GitHub nur über die App `life-agents-claude` (`scripts/lib/gith
 
 Mechanik (Zustandsdatei, Wegwerf-Container, `Suspend-TestTimers`): `scripts/lib/test_stack.ps1`; Zuordnung der `.env`-Keys: `scripts/lib/test_install_env.ps1` und `.env.example`.
 
-- **Stille Zeitgeber** (`SCHEDULE_QUIET_DEFAULTS`, `scripts/lib/test_install_env.ps1`): Bei uns anders als „im Test den Cron-Dienst abschalten“: n8n hat dafür keinen Schalter, und `cron_enable=false` träfe auch den Testeingang. Nicht erfasst: der Start-Auslöser der Kurs-Nachhol-Läufe (kein Zeitplan, keine Nachricht) und die Zeitpläne im Dienst `kern`.
+- **Stille Zeitgeber** (`SCHEDULE_QUIET_DEFAULTS`, `scripts/lib/test_install_env.ps1`): Bei uns anders als „im Test den Cron-Dienst abschalten“: n8n hat dafür keinen Schalter, und `cron_enable=false` träfe auch den Testeingang. Nicht erfasst: die Zeitpläne im Dienst `kern`.
 - **Mock-LLM:** Weil nur der Upstream des LLM-Gateways umgestellt ist, testet der Gratis-Tier die Gateway-Haltepunkte mit (der Stub loggt sie als `markers`).
 - **Test-Dokumente** (`tests/mock_telegram/docs/`): Ihre Werte sind die der Mock-Szenarien und Routing-Fixtures.
 
@@ -54,17 +54,19 @@ Welche Suite eine Fall-Datei fährt, sagt `scripts/llm_suite_advice.ps1`. Hier n
 
 | Fall-Datei | Aufruf |
 |---|---|
-| `tests/agent/cross/security_cases.json` (OWASP-LLM-Top-10) | `n8n_test.ps1 -CasesFile tests\agent\cross\security_cases.json` |
+| `tests/agent/cross/security_cases.json` (OWASP-LLM-Top-10) | gratis, nur im Kern: `provisioning\kern\test.ps1 -Only cases` |
 | `tests/agent/core/monitor_cases.json` | `n8n_test.ps1 -TargetWorkflow agent.monitor -WebhookPath monitor-test -WriteTools tool_create_monitor_trigger,tool_set_monitor_trigger,tool_delete_monitor_trigger -CasesFile tests\agent\core\monitor_cases.json` |
 | `tests/agent/core/monitor_e2e_cases.json` | `e2e_test.ps1 -TargetWorkflow agent.monitor -WebhookPath monitor-test -CasesFile tests\agent\core\monitor_e2e_cases.json` |
 | `tests/agent/core/guide_cases.json` | `n8n_test.ps1 -TargetWorkflow agent.guide -WebhookPath guide-test -WriteTools tool_set_household_facts,tool_set_onboarding_section,tool_invite_household_member -CasesFile tests\agent\core\guide_cases.json` |
 | `tests/agent/core/services_e2e_cases.json` | `e2e_test.ps1 -TargetWorkflow agent.guide -WebhookPath guide-test -CasesFile tests\agent\core\services_e2e_cases.json`; gratis im Kern: `provisioning\kern\test.ps1 -Only e2e_runner` |
 | `tests/agent/career/career_cases.json` | gratis, nur im Kern: `provisioning\kern\test.ps1 -Only cases` |
 | `tests/agent/career/career_e2e_cases.json` | gratis, nur im Kern: `provisioning\kern\test.ps1 -Only e2e_runner` |
-| `tests/agent/<Paket>/twin_cases.json` | `infra_test.ps1 -Twin <Paket> -Case tw10,tw14` (nur im Verbund, also bei GitHub: `-Field suites=twin_<Paket>_1,…`; von den Finanzen laufen nur die ersten vier Teile von selbst, die übrigen nennt man mit Nummer); dieselben Fälle unter n8n und im Dienst `kern`, dazu die Fall-Dateien unter `agents` außer den Fällen unter `skip`; nicht für Pakete mit `runtime: "kern"`, dort fehlt die n8n-Fassung |
+| `tests/agent/core/twin_cases.json` | `infra_test.ps1 -Twin core -Case tw10,tw14` (nur im Verbund, also bei GitHub: `-Field suites=twin_core_1,…`); dieselben Fälle unter n8n und im Dienst `kern`, dazu die Fall-Dateien unter `agents` außer den Fällen unter `skip`; nicht für Pakete mit `runtime: "kern"`, dort fehlt die n8n-Fassung |
 | `tests/agent/estate/estate_cases.json` | gratis, nur im Kern: `provisioning\kern\test.ps1 -Only cases` |
 | `tests/agent/estate/e2e_cases.json` | gratis, nur im Kern: `provisioning\kern\test.ps1 -Only e2e_runner` |
-| `tests/agent/paperless/paperless_cases.json` | `n8n_test.ps1 -TargetWorkflow agent.paperless_assistant -WebhookPath paperless-test -CasesFile tests\agent\paperless\paperless_cases.json`; gratis: `mock_route_test.ps1` mit denselben Schaltern und `-AgentNode 'Document Agent'` |
+| `tests/agent/paperless/paperless_cases.json` | gratis, nur im Kern: `provisioning\kern\test.ps1 -Only cases` |
+| `tests/agent/finance/finance_cases*.json`, `advisor_cases*.json` | gratis, nur im Kern: `provisioning\kern\test.ps1 -Only cases` |
+| `tests/agent/finance/e2e_cases*.json`, `advisor_e2e_cases.json` | gratis, nur im Kern: `provisioning\kern\test.ps1 -Only e2e_runner` |
 
 - Der Gesamtablauf der Ersteinrichtung ist Fall `s6` in `conversation_cases.json`, gratis vollständig im Mock.
 - In `infra_cases.json` darf `check_field` Array-Indizes tragen, z. B. `opinions.1.model`.

@@ -1,18 +1,18 @@
-// Sparziele und Sparpläne: von der Eingabe über die Karte bis zu dem, was danach gespeichert ist. Karten und Ablehnungen sind mit dem gebauten
-// n8n-Ablauf verglichen, Beschreibung und Felder in finance_lib.test.ts.
+// Sparziele und Sparpläne: von der Eingabe über die Karte bis zu dem, was danach gespeichert ist. Karten und Ablehnungen sind mit dem letzten
+// n8n-Ablauf (fixtures/shipped/finance_savings.json) verglichen, Beschreibung und Felder in finance_lib.test.ts.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
-import type { FnName, JsonObject } from '../src/types.ts';
+import type { CardSummary, FnName, JsonObject } from '../src/types.ts';
 import { OWNER, PARTNER } from './helpers.ts';
-import { toolBench } from './tool_bench.ts';
-import type { ToolBench } from './tool_bench.ts';
+import { builtNodes, nodeOf, renderCard, toolBench } from './tool_bench.ts';
+import type { Parked, ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
 let task: number;
 before(async () => {
   // Kein Kurs-Dienst erreichbar: Nach einer Ausführung bleibt die Buchung.
-  b = await toolBench('finance', 'finance', { http: { request: async () => { throw new KernError('http', 'http_unreachable'); } } });
+  b = await toolBench('finance', 'finance', { shipped: 'finance_savings', http: { request: async () => { throw new KernError('http', 'http_unreachable'); } } });
   const account = (p: JsonObject) => b.admin.fn('finance.fn_create_account' as FnName, p);
   const { account_id: giro } = await account({ name: 'Giro', account_type: 'cash', opening_balance: 50000, opening_balance_date: '2 weeks ago' });
   for (const name of ['Tagesgeld', 'Rücklagen']) await account({ name, account_type: 'cash', opening_balance: 9000 });
@@ -21,14 +21,39 @@ before(async () => {
   await account({ name: 'Krypto', account_type: 'crypto_depot', settlement_id: giro });
   // Zweimal derselbe Name: nicht eindeutig.
   await b.admin.many("INSERT INTO finance.accounts (name, account_type, currency, status) SELECT 'Doppelt', 'cash', 'EUR', 'active' FROM generate_series(1, 2)");
-  await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) SELECT 'Doppelt', 10, current_date + 740, 'active' FROM generate_series(1, 2)");
-  await b.admin.many("INSERT INTO finance.real_estate (name, status, current_value, living_area_m2, year_built) VALUES ('Musterhaus', 'active', 300000, 90, 1990)");
+  await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) SELECT 'Doppelt', 10, '2042-01-01', 'active' FROM generate_series(1, 2)");
+  // Das Haus bleibt 36 Jahre alt: Sein Alter steht auf der Karte.
+  await b.admin.many("INSERT INTO finance.real_estate (name, status, current_value, living_area_m2, year_built) VALUES ('Musterhaus', 'active', 300000, 90, extract(year FROM core.fn_today())::int - 36)");
   day = (await b.admin.one<typeof day>(`SELECT d::text AS today, (d - 3)::text AS ago3, (d + 10)::text AS in10, (d + interval '18 months')::date::text AS months18, (d + interval '10 years')::date::text AS years10 FROM core.fn_today() d`))!;
   task = (await b.admin.one<{ id: number }>(`INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
     VALUES ('finance', 'finance', 'kern_erika', 's', 'other', 'Sparplan anlegen', 'working', now() - interval '2 minutes', $1::jsonb) RETURNING id`,
   [JSON.stringify({ tool: 'create_savings_plan', input: { plan_name: 'Planwunsch', depot_name: 'Krypto', amount: 100, schedule_unit: 'month' } })]))!.id;
 });
 after(async () => { await b?.drop(); });
+
+// Wie b.sameCard, dazu für Tage in Monaten oder Jahren: Die Deckung der Konten reicht zwei Jahre weit, ein Ziel zehn. recorded hielte sie als
+// festen Tag, und morgen wäre der Sollwert falsch.
+const FAR = [120, 24, 18];
+async function farDays(): Promise<[mark: string, value: string][]> {
+  const rows = await b.admin.many<{ n: number; day: string }>("SELECT n, (core.fn_today() + n * interval '1 month')::date::text AS day FROM unnest($1::int[]) n", [[...FAR, 6]]);
+  // Erst die ganzen Tage, dann die Monate allein: 2028-06 steckt auch in 2028-06-29.
+  return [...rows.map((r): [string, string] => [`{{Tag in ${r.n} Monaten}}`, r.day]), ...rows.map((r): [string, string] => [`{{Monat in ${r.n} Monaten}}`, r.day.slice(0, 7)])];
+}
+async function sameCard(title: string, tool: string, input: JsonObject, who = OWNER): Promise<Parked> {
+  const parked = await b.card(tool, input, who);
+  const far = await farDays();
+  const swap = (card: unknown, from: 0 | 1, to: 0 | 1) => JSON.parse(far.reduce((text, pair) => text.replaceAll(`"${pair[from]}"`, `"${pair[to]}"`), JSON.stringify(card))) as CardSummary;
+  const want = swap(await b.recorded(`${tool}, ${title}`, async () =>
+    swap(await b.shipped(tool, { ...input, user_message: parked.ctx.task }, who)('Build Approval Summary', 'summary'), 1, 0)), 0, 1);
+  const plain = (summary: CardSummary, lang: string): unknown => JSON.parse(JSON.stringify(renderCard(summary, 'finance', lang)));
+  for (const lang of ['de', 'en', 'ko']) assert.deepEqual(plain(parked.request.summary, lang), plain(want, lang), `${tool} (${lang})`);
+  assert.equal(parked.request.tier, await b.shippedTier(tool), `${tool}: Stufe`);
+  const { def } = b.tool(tool);
+  const action = await b.recorded(`${tool}: Aktion`, () => /The same confirmation card for (.+?) was already/.exec(
+    nodeOf(builtNodes('finance', b.tool(tool).workflow), 'Return cancelled').parameters.assignments!.assignments.find((a) => a.name === 'message')!.value)![1]);
+  assert.equal('action' in def && def.action, action, `${tool}: Satz der Aktion`);
+  return parked;
+}
 
 // Alles, was diese Werkzeuge speichern, je Zeile unter eigenem Namen, ohne leere Felder.
 const STORED = `SELECT 'goal ' || g.id AS key, to_jsonb(x) AS r FROM finance.savings_goals g JOIN finance.savings_goal_progress p USING (id) LEFT JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id
@@ -60,16 +85,16 @@ interface Case {
 let day: Record<'today' | 'ago3' | 'in10' | 'months18' | 'years10', string>;
 // Reihenfolge zählt: Die Stände bauen aufeinander auf.
 const CASES: Case[] = [
-  { title: 'schon angespart, ohne Rate', tool: 'create_savings_goal', want: () => [{ goal_id: 'id', monthly_rate: 0, target_date: '2032-01-01', current_amount: 1200 },
-      { name: 'Reise', kind: 'goal', target: 1200, by: '2032-01-01', saved: 1200, status: 'active' }, { account: 'Tagesgeld', reserve: 1200, goal: 'Reise' }],
-    input: { goal_name: 'Reise', target_amount: 1200, target_date: '2032-01-01', already_saved: '1200', reserve_account_name: 'Tagesgeld' } },
-  { title: 'normales Ziel mit allen Angaben', tool: 'create_savings_goal', who: PARTNER, want: () => [{ goal_id: 'id', recurring_payment_id: 'id', monthly_rate: 923.08, target_date: '2032-01-01', current_amount: 500 },
-      { name: 'Küche', kind: 'goal', type: 'other', person: 'kern_lena', target: 12500, by: '2032-01-01', priority: 2, day: 1, first: '2031-01-01', rate: -923.08, rate_status: 'active', debit: 'Giro', pot: 'Tagesgeld', saved: 500, status: 'active', notes: 'Eiche' }, { account: 'Tagesgeld', reserve: 500, goal: 'Küche' }],
-    input: { goal_name: 'Küche', goal_type: 'other', target_amount: 12500, target_date: '2032-01-01', account_name: 'Giro', schedule_day_of_month: '1', first_payment_date: '2031-01-01', notes: 'Eiche', beneficiary_person: 'ich',
+  { title: 'schon angespart, ohne Rate', tool: 'create_savings_goal', want: () => [{ goal_id: 'id', monthly_rate: 0, target_date: '2042-01-01', current_amount: 1200 },
+      { name: 'Reise', kind: 'goal', target: 1200, by: '2042-01-01', saved: 1200, status: 'active' }, { account: 'Tagesgeld', reserve: 1200, goal: 'Reise' }],
+    input: { goal_name: 'Reise', target_amount: 1200, target_date: '2042-01-01', already_saved: '1200', reserve_account_name: 'Tagesgeld' } },
+  { title: 'normales Ziel mit allen Angaben', tool: 'create_savings_goal', who: PARTNER, want: () => [{ goal_id: 'id', recurring_payment_id: 'id', monthly_rate: 923.08, target_date: '2042-01-01', current_amount: 500 },
+      { name: 'Küche', kind: 'goal', type: 'other', person: 'kern_lena', target: 12500, by: '2042-01-01', priority: 2, day: 1, first: '2041-01-01', rate: -923.08, rate_status: 'active', debit: 'Giro', pot: 'Tagesgeld', saved: 500, status: 'active', notes: 'Eiche' }, { account: 'Tagesgeld', reserve: 500, goal: 'Küche' }],
+    input: { goal_name: 'Küche', goal_type: 'other', target_amount: 12500, target_date: '2042-01-01', account_name: 'Giro', schedule_day_of_month: '1', first_payment_date: '2041-01-01', notes: 'Eiche', beneficiary_person: 'ich',
       reserve_account_name: 'Tagesgeld', priority: '2', already_saved: '500' } },
   { title: 'Notreserve', tool: 'create_savings_goal', want: () => [{ goal_id: 'id', recurring_payment_id: 'id', monthly_rate: 100, current_amount: 0 },
-      { name: 'Notreserve', kind: 'emergency_reserve', months: 3.5, day: -1, first: '2031-01-31', rate: -100, rate_status: 'active', debit: 'Giro', pot: 'Rücklagen', saved: 0, status: 'active' }],
-    input: { kind: 'emergency_reserve', target_months: '3,5', monthly_savings_rate: 100, account_name: 'Giro', reserve_account_name: 'Rücklagen', schedule_day_of_month: '-1', first_payment_date: '2031-01-31' } },
+      { name: 'Notreserve', kind: 'emergency_reserve', months: 3.5, day: -1, first: '2041-01-31', rate: -100, rate_status: 'active', debit: 'Giro', pot: 'Rücklagen', saved: 0, status: 'active' }],
+    input: { kind: 'emergency_reserve', target_months: '3,5', monthly_savings_rate: 100, account_name: 'Giro', reserve_account_name: 'Rücklagen', schedule_day_of_month: '-1', first_payment_date: '2041-01-31' } },
   { title: 'Instandhaltungs-Rücklage, zusätzlich zum Dauerauftrag', tool: 'create_savings_goal', want: () => [{ goal_id: 'id', recurring_payment_id: 'id', monthly_rate: 140, current_amount: 0, recommended_monthly: 140 },
       { name: 'Instandhaltungsrücklage Musterhaus', kind: 'maintenance_reserve', house: 'Musterhaus', first: day.today, rate: -140, rate_status: 'active', debit: 'Giro', pot: 'Rücklagen', saved: 0, status: 'active' }],
     input: { real_estate_name: 'Musterhaus', account_name: 'Giro', reserve_account_name: 'Rücklagen', replace_transfer: 'false' } },
@@ -77,12 +102,12 @@ const CASES: Case[] = [
       { name: 'Weltplan', isin: 'IE00TEST0001', symbol: 'IE00TEST0001', security: 'Weltfonds', amount: -100, every: 1, unit: 'month', first: day.ago3, since: day.ago3, status: 'active' }],
     input: { plan_name: 'Weltplan', depot_name: 'Depot', isin: 'IE00TEST0001', security_name: 'Weltfonds', amount: 100, first_payment_date: '3 days ago' } },
   { title: 'Krypto je Woche mit allen Angaben', tool: 'create_savings_plan', who: PARTNER, want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id' },
-      { name: 'Münzplan', symbol: 'MUSTER', security: 'Mustermünze', person: 'kern_lena', amount: -25.5, every: 1, unit: 'week', first: '2031-01-15', since: '2031-01-15', status: 'active', notes: 'Testlauf', asset_class: 'crypto' }],
-    input: { plan_name: 'Münzplan', depot_name: 'Krypto', symbol: 'MUSTER', security_name: 'Mustermünze', amount: 25.5, schedule_unit: 'week', schedule_interval: '1', first_payment_date: '2031-01-15', depot_execution_days: 'none', notes: 'Testlauf',
+      { name: 'Münzplan', symbol: 'MUSTER', security: 'Mustermünze', person: 'kern_lena', amount: -25.5, every: 1, unit: 'week', first: '2041-01-15', since: '2041-01-15', status: 'active', notes: 'Testlauf', asset_class: 'crypto' }],
+    input: { plan_name: 'Münzplan', depot_name: 'Krypto', symbol: 'MUSTER', security_name: 'Mustermünze', amount: 25.5, schedule_unit: 'week', schedule_interval: '1', first_payment_date: '2041-01-15', depot_execution_days: 'none', notes: 'Testlauf',
       beneficiary_person: 'ich', asset_class: 'crypto' } },
   { title: 'feste Tage der Bank', tool: 'create_savings_plan', want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id' },
-      { name: 'Tageplan', isin: 'IE00TEST0002', symbol: 'TAGE', security: 'Tagefonds', amount: -50, every: 1, unit: 'month', days: [2, 9, 16, 23], first: '2031-01-16', since: '2031-01-16', status: 'active' }],
-    input: { plan_name: 'Tageplan', depot_name: 'Depot', isin: 'IE00TEST0002', symbol: 'TAGE', security_name: 'Tagefonds', amount: 50, schedule_unit: 'week', schedule_interval: '1', first_payment_date: '2031-01-16', depot_execution_days: '2, 9, 16, 23' } },
+      { name: 'Tageplan', isin: 'IE00TEST0002', symbol: 'TAGE', security: 'Tagefonds', amount: -50, every: 1, unit: 'month', days: [2, 9, 16, 23], first: '2041-01-16', since: '2041-01-16', status: 'active' }],
+    input: { plan_name: 'Tageplan', depot_name: 'Depot', isin: 'IE00TEST0002', symbol: 'TAGE', security_name: 'Tagefonds', amount: 50, schedule_unit: 'week', schedule_interval: '1', first_payment_date: '2041-01-16', depot_execution_days: '2, 9, 16, 23' } },
   { title: 'Ziel im Depot aus einem Sparplan', tool: 'create_savings_goal', want: () => [{ goal_id: 'id', monthly_rate: 0, target_date: day.years10, current_amount: 0, savings_plan_id: 'id', required_monthly_rate: 1.08, plan_monthly_amount: 100 },
       { name: 'Studium', kind: 'goal', target: 130, by: day.years10, saved: 0, status: 'active' }, { goal: 'Studium' }],
     input: { goal_name: 'Studium', target_amount: 130, target_date: 'in 10 years', savings_plan_name: 'Weltplan', reserve_account_name: 'Depot' } },
@@ -120,19 +145,19 @@ const CASES: Case[] = [
     input: { savings_goal_name: 'Küche', amount: 300, direction: 'reassign', to_account_name: 'Depot' } },
   { title: 'Betrag ab heute', tool: 'set_savings_plan', want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id', split: true }, { amount: -150, since: day.today }], input: { savings_plan_name: 'Weltplan', new_amount: 150 } },
   { title: 'Betrag ab einem späteren Tag', tool: 'set_savings_plan', want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id', split: true },
-      { amount: -175, since: '2031-03-01' }],
-    input: { savings_plan_name: 'Weltplan', new_amount: 175, valid_from: '2031-03-01' } },
+      { amount: -175, since: '2041-03-01' }],
+    input: { savings_plan_name: 'Weltplan', new_amount: 175, valid_from: '2041-03-01' } },
   { title: 'Betrag der geplanten Änderung', tool: 'set_savings_plan', want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id' }, { amount: -180 }], input: { savings_plan_name: 'Weltplan', new_amount: 180 } },
   { title: 'je Quartal', tool: 'set_savings_plan', want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id', split: true },
-      { every: 3, unit: 'month', first: '2031-02-20', since: '2031-02-20' }],
-    input: { savings_plan_name: 'Münzplan', schedule_unit: 'month', schedule_interval: '3', valid_from: '2031-02-20' } },
+      { every: 3, unit: 'month', first: '2041-02-20', since: '2041-02-20' }],
+    input: { savings_plan_name: 'Münzplan', schedule_unit: 'month', schedule_interval: '3', valid_from: '2041-02-20' } },
   { title: 'pausieren', tool: 'set_savings_plan', want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id' }, { status: 'paused' }], input: { savings_plan_name: 'Münzplan', status: 'paused' } },
-  { title: 'wieder laufen lassen', tool: 'set_savings_plan', want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id', first_due: '2031-01-15', first_due_amount: 25.5, later_planned: '25.50 (unchanged) from 2031-02-20 (quarterly, on day 20)' },
+  { title: 'wieder laufen lassen', tool: 'set_savings_plan', want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id', first_due: '2041-01-15', first_due_amount: 25.5, later_planned: '25.50 (unchanged) from 2041-02-20 (quarterly, on day 20)' },
       { status: 'active' }],
     input: { savings_plan_name: 'Münzplan', status: 'active' } },
-  { title: 'Ende, Notiz, Klasse und Person', tool: 'set_savings_plan', who: PARTNER, want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id', last_execution: '2031-12-23' },
-      { person: 'kern_lena', until: '2032-01-02', notes: 'Bis zum Umzug', asset_class: 'welt' }],
-    input: { savings_plan_name: 'Tageplan', valid_to: '2032-01-01', notes: 'Bis zum Umzug', asset_class: 'welt', beneficiary_person: 'ich' } },
+  { title: 'Ende, Notiz, Klasse und Person', tool: 'set_savings_plan', who: PARTNER, want: () => [{ savings_plan_id: 'id', recurring_payment_id: 'id', last_execution: '2041-12-23' },
+      { person: 'kern_lena', until: '2042-01-02', notes: 'Bis zum Umzug', asset_class: 'welt' }],
+    input: { savings_plan_name: 'Tageplan', valid_to: '2042-01-01', notes: 'Bis zum Umzug', asset_class: 'welt', beneficiary_person: 'ich' } },
 ];
 const shape = (r: JsonObject): JsonObject => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined && v !== '' && v !== null && v !== false)
   .map(([k, v]) => [k, k.endsWith('_id') ? 'id' : k === 'depot_risk_reminder_month' && /^\d{4}-\d\d$/.test(String(v)) ? 'month' : k === 'price_status' ? (v as JsonObject).status : ['rate_note', 'savings_goal_reached'].includes(k) ? 'note' : v]));
@@ -141,7 +166,7 @@ for (const c of CASES) {
   test(`${c.tool}, ${c.title}: Karte wie in n8n, danach genau diese Werte`, async () => {
     if (c.before) await b.admin.many(c.before);
     const old = await stored();
-    const parked = await b.sameCard(c.tool, c.input, c.who);
+    const parked = await sameCard(c.title, c.tool, c.input, c.who);
     assert.ok(!Object.values(parked.request.params).includes(''), 'Fehlendes bleibt ungenannt');
     if (c.tool !== 'book_savings_plan_execution') assert.equal(parked.request.params.chat_id, String(c.who ?? OWNER));
     assert.deepEqual(await changes(old), [], 'die Karte allein speichert nichts');
@@ -152,12 +177,12 @@ for (const c of CASES) {
 }
 
 test('create_savings_plan für einen vereinbarten Plan-Eintrag: Nein speichert nichts und gibt ihn frei, Ja erledigt ihn und nennt die Abweichung', async () => {
-  const input = { handoff_task_id: String(task), plan_name: 'Planwunsch', depot_name: 'Krypto', symbol: 'WUNSCH', security_name: 'Wunschfonds', amount: 80, first_payment_date: '2031-01-15' };
+  const input = { handoff_task_id: String(task), plan_name: 'Planwunsch', depot_name: 'Krypto', symbol: 'WUNSCH', security_name: 'Wunschfonds', amount: 80, first_payment_date: '2041-01-15' };
   const status = async () => (await b.admin.one<{ status: string }>('SELECT status FROM agent.handoff_tasks WHERE id = $1', [task]))!.status;
   const old = await stored();
-  await b.cancelled(await b.sameCard('create_savings_plan', input), 'declined');
+  await b.cancelled(await sameCard('vereinbarter Plan-Eintrag', 'create_savings_plan', input), 'declined');
   assert.deepEqual([await status(), await changes(old)], ['open', []]);
-  const r = await b.commit(await b.sameCard('create_savings_plan', input));
+  const r = await b.commit(await sameCard('vereinbarter Plan-Eintrag', 'create_savings_plan', input));
   assert.deepEqual([r.ok, await status()], [true, 'done']);
   assert.deepEqual((JSON.parse(String(r.handoff_diff)) as JsonObject[]).map((d) => d.field), ['amount']);
 });
@@ -166,7 +191,7 @@ test('book_savings_plan_execution: zwei Karten für denselben Termin buchen ihn 
   // Kurs unter 1: Die Karte zeigt drei zählende Stellen.
   const input = { savings_plan_name: 'Einmalplan', shares: 1000, price_per_share: 0.1234 };
   await b.commit(await b.card('create_savings_plan', { plan_name: 'Einmalplan', depot_name: 'Krypto', symbol: 'EINMAL', security_name: 'Einmalfonds', amount: 100, schedule_unit: 'week', first_payment_date: '1 week ago' }));
-  const [first, second] = [await b.sameCard('book_savings_plan_execution', input), await b.card('book_savings_plan_execution', input)];
+  const [first, second] = [await sameCard('Kurs unter 1', 'book_savings_plan_execution', input), await b.card('book_savings_plan_execution', input)];
   assert.equal((await b.commit(first)).ok, true);
   const old = await stored();
   const { ok, code, reason } = await b.commit(second);
@@ -174,9 +199,12 @@ test('book_savings_plan_execution: zwei Karten für denselben Termin buchen ihn 
   assert.match(String(reason), /already booked/);
   // Auch schon vor der Karte, mit demselben Code.
   const again = { ...input, execution_date: '1 week ago' };
-  const node = b.shipped('book_savings_plan_execution', again);
-  assert.deepEqual(await b.result('book_savings_plan_execution', again), { ok: false, error: await node('No open execution', 'error'), code: await node('No open execution', 'code') });
-  assert.equal(await node('No open execution', 'code'), 'occurrence_booked');
+  const want = await b.recorded('book_savings_plan_execution, schon gebucht: No open execution', async () => {
+    const node = b.shipped('book_savings_plan_execution', again);
+    return { error: await node('No open execution', 'error'), code: await node('No open execution', 'code') };
+  });
+  assert.deepEqual(await b.result('book_savings_plan_execution', again), { ok: false, ...want });
+  assert.equal(want.code, 'occurrence_booked');
 });
 
 // Jede Eingabe trägt auch den nächsten Fehler: Gemeldet wird der erste.
@@ -195,7 +223,7 @@ const REFUSALS: [tool: string, node: string, input: JsonObject][] = [
   ['set_savings_plan', 'Person unresolved', { savings_plan_name: 'Weltplan', beneficiary_person: 'Niemand', new_amount: -1 }],
   ['book_savings_goal_transfer', 'Goal ambiguous', { savings_goal_name: 'Doppelt', amount: -1, direction: 'seitwärts' }],
 ];
-test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des gebauten Ablaufs', async () => {
+test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des letzten n8n-Ablaufs', async () => {
   for (const [tool, node, input] of REFUSALS) await b.sameRefusal(tool, input, node);
   assert.deepEqual(b.alerts, []);
 });

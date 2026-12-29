@@ -24,7 +24,7 @@
 --   Rate, Tag oder Status verschoebe jede andere Ablehnung oder das Fortsetzen ab heute auch seinen Stichtag (code interest_alone).
 --   Ausnahme: Ein Kredit ohne Rate braucht effective_from fuer die erste; liegt sie heute oder frueher, gilt der Zins mit ihr.
 --   Umschuldung laeuft ueber fn_settle_loan: 'refinanced' mit Restschuld -> code use_replacement; ersetzter Kredit -> code loan_replaced.
---   Eingabe jsonb: loan_id (im n8n aufgeloest), name, lender, borrower_person_id (Slug; leer=unveraendert),
+--   Eingabe jsonb: loan_id (vom Werkzeug aufgeloest), name, lender, borrower_person_id (Slug; leer=unveraendert),
 --   interest_rate, interest_rate_fixed_until, term_end_date, monthly_annuity, schedule_day_of_month, effective_from,
 --   original_amount, disbursement_date, status, notes.
 --   RUECKGABE: {ok:true, loan_id, recurring_payment_id (Kopf), split, previous_id (nur bei Split), effective_from (nur

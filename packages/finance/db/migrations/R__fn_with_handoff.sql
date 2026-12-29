@@ -25,7 +25,7 @@
 --   after} (field = Katalog-Key finance.handoff.field.<feld>, Werte typisiert; der Probelauf zeigt so "bisher -> neu"),
 --   core.hitl.handoff_rest {text} (nur mit offenem Rest). ok:false der Ziel-fn -> unveraendert zurueck, der Zustand der
 --   Aufgabe aendert sich nicht. Status-Wechsel stehen nicht in den Aenderungs-Zeilen (die Karte des Werkzeugs zeigt sie).
---   p_fn ist eine Build-/Code-Konstante der aufrufenden fn, nie Nutzer-Input (dynamischer EXECUTE nur darauf).
+--   p_fn ist eine Code-Konstante der aufrufenden fn, nie Nutzer-Input (dynamischer EXECUTE nur darauf).
 --   SECURITY INVOKER (laeuft unter finance_rw wie die Ziel-fn; agent.* liest sie nur ueber core.fn_handoff_tasks_read und
 --   core.fn_handoff_position). Tests: tests/db/finance/test_fn_with_handoff.sql, tests/db/finance/test_fn_reopen_handoff_task.sql
 -- ============================================================

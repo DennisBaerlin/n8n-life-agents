@@ -1,5 +1,5 @@
 -- ============================================================
--- fn_cancel_handoff_task (ATOMIC WRITE) -- Write-fn von agent.finance.tool_cancel_handoff_task (hinter der Karte)
+-- fn_cancel_handoff_task (ATOMIC WRITE) -- Write-fn von tool_cancel_handoff_task (hinter der Karte)
 --   Schliesst eine vereinbarte Plan-Aufgabe ohne Buchung: reason done_elsewhere (steht schon im System -> done),
 --   dropped (nicht mehr eintragen -> cancelled) oder skipped (bleibt offen, working -> open). Delegiert an das Core-Fenster
 --   core.fn_cancel_handoff_task (agent.handoff_tasks ist finance_rw verschlossen).

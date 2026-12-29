@@ -1,5 +1,4 @@
 // Vermögensstand des Tages. Läuft stündlich und ersetzt den Stand von heute: Der letzte Lauf des Tages bleibt, nachgeholt wird nie.
-// Zwilling von packages/finance/build/workflows/cron.networth_snapshot.ps1.
 import { defineCron } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineCron({

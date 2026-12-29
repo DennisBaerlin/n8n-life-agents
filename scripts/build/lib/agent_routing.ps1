@@ -337,17 +337,17 @@ function Get-AgentRouting($Manifests) {
     return @{ List = @($entries | Sort-Object Order, Name); Errors = @($errors); Warnings = @($warnings | Select-Object -Unique) }
 }
 
-# Abläufe des Grundpakets, die auch mit runtime 'kern' in n8n bleiben, bis der Eingang umzieht oder n8n geht: Verteiler samt Eingang, beide
-# Vermittler, die Zeitpläne an n8n-eigenen Teilen und deren Test-Starter core.cron_run. Dienste stehen nicht hier: Get-DoubleFormIssue
-# liest sie aus provides.services, denn Agenten in n8n rufen sie weiter.
-$KernStaysInN8n = @('agent.orchestrator.main_route', 'agent.sub_dispatch_agent', 'agent.sub_dispatch_tool', 'core.main_app_serve', 'core.sub_*',
+# Abläufe des Grundpakets, die auch mit runtime 'kern' in n8n bleiben, bis der Eingang umzieht oder n8n geht: Verteiler samt Eingang, der
+# Vermittler, die Zeitpläne an n8n-eigenen Teilen und deren Test-Starter core.cron_run. Die geteilten Dienste stehen nicht hier:
+# Get-DoubleFormIssue liest sie aus provides.services (Text-Form, nur core), denn Agenten in n8n rufen sie weiter.
+$KernStaysInN8n = @('agent.orchestrator.main_route', 'agent.sub_dispatch_agent', 'core.main_app_serve', 'core.sub_*',
     'core.cron_llm_probe', 'core.cron_import_llm_usage', 'core.cron_run')
 
 # Nie zwei Formen: Ein Paket mit runtime 'kern' hat keinen eigenen Ablauf mehr. Ein Test-Eingang zählt wie sein Ziel.
 # $WorkflowNames: Paket -> Namen seiner Abläufe. Rückgabe: ein Satz je Verstoß.
 function Get-DoubleFormIssue($Manifests, [hashtable]$WorkflowNames) {
     foreach ($m in @($Manifests | Where-Object { [string]$_.Json.runtime -ceq 'kern' })) {
-        $services = @($m.Json.provides.services.PSObject.Properties | ForEach-Object { if ($_.Value -is [string]) { $_.Value } else { [string]$_.Value.workflow } })
+        $services = @($m.Json.provides.services.PSObject.Properties.Value | Where-Object { $_ -is [string] })
         foreach ($name in @($WorkflowNames[[string]$m.Json.name] | Where-Object { $_ })) {
             $target = $name -creplace '\.test_harness$', ''
             if ($services -ccontains $target -or @($KernStaysInN8n | Where-Object { $target -clike $_ }).Count) { continue }

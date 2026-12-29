@@ -1,6 +1,5 @@
-// Monats-Abgleich eines Kontos: Vorschau der Datenbank, Karte, Buchung. Zwilling von packages/finance/build/workflows/statement_chain.ps1,
-// geteilt von reconcile_bank_statement (Foto, PDF) und import_bank_export (Datei). Rechnen und Karten-Zeilen kommen aus der Datenbank; hier
-// steht nur, was das Modell erfährt, und das sind nie Zeilen des Auszugs.
+// Monats-Abgleich eines Kontos: Vorschau der Datenbank, Karte, Buchung. Geteilt von reconcile_bank_statement (Foto, PDF) und import_bank_export
+// (Datei). Rechnen und Karten-Zeilen kommen aus der Datenbank; hier steht nur, was das Modell erfährt, und das sind nie Zeilen des Auszugs.
 import { instead, KernError, withCard } from '../../../../provisioning/kern/src/types.ts';
 import { replyFor } from '../../../core/kern/lib/final_reply.ts';
 import type { CardLine, CardSummary, Instead, Json, JsonObject, ReadContext, WithCard, WriteCall } from '../../../../provisioning/kern/src/types.ts';

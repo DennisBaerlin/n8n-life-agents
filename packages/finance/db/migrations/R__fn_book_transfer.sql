@@ -6,7 +6,7 @@
 --     - Verschiedene Wgr. -> to_amount (Zielbetrag) ist Pflicht (der Nutzer bestaetigt beide Betraege
 --       ueber das HITL-Gate; er ist die Kurs-Autoritaet). Soll = -from_amount (Quell-Wgr.),
 --       Haben = +to_amount (Ziel-Wgr.); realisierter Kurs fx_rate = to_amount/from_amount auf beiden Beinen.
---   Eingabe jsonb: from_account_id, to_account_id (im n8n aufgeloest), from_amount (alias: amount; Betraege auch
+--   Eingabe jsonb: from_account_id, to_account_id (vom Werkzeug aufgeloest), from_amount (alias: amount; Betraege auch
 --     deutsch geschrieben, unlesbar -> {ok:false}) (Pflicht); to_amount (nur Cross-Currency), transaction_date (ISO
 --     oder relativ, core.fn_resolve_input_dates; leer = heute), from_account_name, to_account_name (Buchungstext),
 --     purpose (optional). chat_id (optional; Empfaenger-Markierung des reserve_breach-Latch).

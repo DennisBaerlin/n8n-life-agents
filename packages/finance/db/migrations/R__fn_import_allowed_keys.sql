@@ -7,8 +7,8 @@
 --   (fn_import_resolve_depot/fn_import_depot_conflict; die Nummer speichert der Commit an einem Depot ohne Nummer,
 --   die Karte zeigt das). opening_balance_origin einer Konto-Zeile setzen nur fn_import_stage/fn_import_update_row aus der
 --   Herkunftspruefung (fn_import_row_origin), die Karte zeigt sie im Startstand. fn_import_validate_row macht jedes andere Feld
---   zum Zeilenfehler. Der Build gleicht diese Listen mit den Kartenzeilen ab (packages/finance/build/workflows/
---   hitl_lines.ps1, Test-FinanceImportKeysCovered) -> eine Zeile je Typ im Format WHEN '<typ>' THEN ARRAY[...].
+--   zum Zeilenfehler. Neues Feld hier -> eine Kartenzeile in packages/finance/kern/lib/import_lines.ts
+--   (provisioning/kern/test/finance_import.test.ts gleicht beide ab).
 --   cost_basis_total bleibt nur als Grundlage des daraus gerechneten price_per_share stehen (fn_import_normalize_payload), die Karte
 --   zeigt den Stueckpreis.
 --   Eingabe: p_type (entity_type). Rueckgabe: text[] (NULL = unbekannter Typ).

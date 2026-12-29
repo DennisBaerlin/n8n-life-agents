@@ -1,4 +1,4 @@
-// Notierungen eines Wertpapiers nachschlagen. Zwilling von packages/finance/build/workflows/tools/verify_price_symbol.ps1.
+// Notierungen eines Wertpapiers nachschlagen.
 import { defineReadTool } from '../../../../provisioning/kern/src/types.ts';
 import { priceRef, resolveYahooSymbol, type PriceRef } from '../lib/yahoo.ts';
 
@@ -12,7 +12,7 @@ export default defineReadTool({
   },
   async run({ isin, provider_symbol, price_currency }, ctx) {
     // Ohne Vergleichswert ist nichts sicher erkannt; die Notierungen nennt es trotzdem.
-    const known = await priceRef(ctx.db.as('finance_ro'), { isin }).catch((): PriceRef => ({ ref: null, fx: null }));
+    const known = await priceRef(ctx, { isin }).catch((): PriceRef => ({ ref: null, fx: null }));
     const y = await resolveYahooSymbol(ctx, { ...known, isin, provider_symbol, raw_symbol: provider_symbol, price_currency: price_currency || known.ref?.currency });
     return { ok: true, verified: y.verified, plausible: y.plausible, adoptable: y.adoptable, provider_symbol: y.adoptable ? y.provider_symbol : '', candidates: y.candidates };
   },

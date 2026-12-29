@@ -4,7 +4,7 @@
 -- nutzt (accounts.currency, depot_holdings.currency/quote_currency, die Waehrung des juengsten Kurses einer
 -- gehaltenen Position in finance.market_prices). EUR ist die Reporting-Basis und fehlt immer. Die Menge folgt den
 -- tatsaechlichen Objekten, nicht manuell gepflegten Stammdaten. Rolle: "was ist in Benutzung" fuer Hinweise
--- (fn_fx_rate_status -> Berater fx_rate_stale/null_rate, App-Hinweis). Den Kurs-Abruf treibt sie nicht: cron_refresh_fx_rates
+-- (fn_fx_rate_status -> Berater fx_rate_stale/null_rate, App-Hinweis). Den Kurs-Abruf treibt sie nicht: der Zeitplan refresh_fx_rates
 -- speichert jede Feed-Waehrung unabhaengig vom Bedarf.
 --
 -- quote_currency ist die native Markt-Waehrung einer ggf. EUR-gefuehrten Position

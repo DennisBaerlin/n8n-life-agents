@@ -7,8 +7,8 @@
 --   Eingabe jsonb: name, pension_type, provider, contract_number, owner_person_id (Slug, NULL=Haushalt), current_value (opt;
 --   Rueckkaufswert/Deckungskapital), value_updated_at (opt; leer bei Wert = heute), guaranteed_monthly_pension (opt),
 --   retirement_start_date (opt), contribution_amount (opt, positiv, je Abbuchung), schedule_interval/schedule_unit (opt),
---   debit_account_id (opt, n8n-
---   resolved; Pflicht wenn contribution gesetzt), schedule_day_of_month (opt), first_payment_date
+--   debit_account_id (opt, vom Werkzeug
+--   aufgeloest; Pflicht wenn contribution gesetzt), schedule_day_of_month (opt), first_payment_date
 --   (opt bei monatlichem Beitrag, sonst Pflicht), notes.
 --   Rueckgabe: Erfolg -> {ok:true, pension_id, recurring_payment_id, effective {aufgeloeste Datumsfelder +
 --   first_payment_date bei Beitrag + gespeichertes value_updated_at bei current_value}}; unaufloesbares Datum -> code invalid_date. Korrigierbar (unbekannter

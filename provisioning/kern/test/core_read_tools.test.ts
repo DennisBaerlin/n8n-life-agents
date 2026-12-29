@@ -1,5 +1,6 @@
 // Die gemeinsamen Lese-Werkzeuge des Grundpakets und ihre Hilfsdateien. Maßstab für Texte und Formen ist das JavaScript der gebauten
-// n8n-Abläufe (packages/core/workflows): Es läuft hier mit denselben Eingaben und muss dasselbe ergeben.
+// n8n-Abläufe (packages/core/workflows): Es läuft hier mit denselben Eingaben und muss dasselbe ergeben. Absagen zu mehreren Dateien stammen aus
+// dem letzten Finanz-Ablauf (fixtures/shipped/core_read_tools.json).
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -19,6 +20,7 @@ import type { CallContext, ContentBlock, CronContext, Db, FileReply, Json, JsonO
 import { makeToolRunner } from '../src/write_tool.ts';
 import { CHILD, collectLog, freshDb, household, mocks, OWNER, PARTNER, REPO, STRANGER } from './helpers.ts';
 import type { LogRow, Mocks } from './helpers.ts';
+import { builtNodes, manifestOf, nodeOf, shippedValues } from './tool_bench.ts';
 
 let db: Db;
 let admin: Queryable;
@@ -401,13 +403,12 @@ test('mehrere Dateien: Kennungen bereinigt, Blöcke beschriftet, Reihenfolge wie
     ['File 1 of 3:', ['image', 'image/png'], 'File 2 of 3:', ['document', 'application/pdf'], 'File 3 of 3:', ['image', 'image/png']]);
 });
 
-test('mehrere Dateien: jede Absage wörtlich wie im gebauten Ablauf (ic43d, ic43e, ic43f, ic43h)', async () => {
-  const workflow = 'agent.finance.tool_extract_finance_document';
-  const dir = join(REPO, 'packages', 'finance', 'workflows');
-  const flow = JSON.parse(readFileSync(join(dir, readdirSync(dir).find((f) => f.endsWith(`-${workflow}.json`))!), 'utf8')) as { nodes: Node[] };
-  const code = (name: string) => flow.nodes.find((n) => n.name === name)!.parameters.jsCode!;
+test('mehrere Dateien: jede Absage wörtlich wie im letzten n8n-Ablauf (ic43d, ic43e, ic43f, ic43h)', async () => {
+  const { recorded, unasked } = shippedValues('core_read_tools', manifestOf('finance').runtime === 'kern', (await admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d);
   // Beide Knoten hintereinander, dazwischen je Kennung ein Ergebnis.
   const theirs = (start: JsonObject, fetched: (id: string) => JsonObject | null): JsonObject => {
+    const nodes = builtNodes('finance', 'agent.finance.tool_extract_finance_document');
+    const code = (name: string) => nodeOf(nodes, name).parameters.jsCode!;
     const script = (body: string) => new vm.Script(`(function ($input, $) {${body}\n})`).runInThisContext() as (i: unknown, $: unknown) => { json: JsonObject }[];
     const list = script(code('List files'))(null, () => ({ first: () => ({ json: start }) }));
     const got = list.map((i) => ({ json: fetched(String(i.json.file_id)) })).filter((i) => i.json);
@@ -425,13 +426,18 @@ test('mehrere Dateien: jede Absage wörtlich wie im gebauten Ablauf (ic43d, ic43
   };
   const eleven = Array.from({ length: 11 }, (_, i) => `f${i}`).join(',');
   for (const [first, more] of [['', ''], ['none', 'null'], ['f1', eleven], ['f1', 'zip1'], ['csv1', 'f1'], ['f1', 'lost1, zip2'], ['zip1', ''], ['lost1', ''], ['big1', 'big2,big3'], ['big1', 'big2'], ['f1', 'gone1,gone2'], ['f1', 'gone1,zip1'], ['gone1', '']] as const) {
-    const answers = new Map<string, JsonObject | null>();
-    for (const id of ['', ...`${first},${more}`.split(/[^A-Za-z0-9_-]+/)]) answers.set(id, await single(id));
-    const expected = theirs({ file_id: first, more_file_ids: more }, (id) => answers.get(id)!);
+    const expected = await recorded(`${first} | ${more}`, async () => {
+      const answers = new Map<string, JsonObject | null>();
+      for (const id of ['', ...`${first},${more}`.split(/[^A-Za-z0-9_-]+/)]) answers.set(id, await single(id));
+      // Ohne die Dateien selbst: Sie sind bis zu 9 MB groß.
+      const { ok, error, failed_file_id, mime, file_ids } = theirs({ file_id: first, more_file_ids: more }, (id) => answers.get(id)!);
+      return { ok, error, failed_file_id, mime, file_ids };
+    });
     const mine = await read([first, more], async (id) => { if (id.startsWith('gone')) throw new KernError('telegram', 'tg_unreachable'); return file(id); });
     if (expected.ok) { assert.ok(mine.ok); assert.deepEqual(mine.fileIds, expected.file_ids); continue; }
     assert.deepEqual(mine, { ok: false, error: expected.error, ...(expected.failed_file_id ? { failed_file_id: expected.failed_file_id } : {}), ...(expected.mime ? { mime: expected.mime } : {}) }, `${first} | ${more}`);
   }
+  assert.deepEqual(unasked(), []);
   await assert.rejects(read(['f1'], async () => { throw new TypeError('Programmfehler'); }), TypeError);
 });
 

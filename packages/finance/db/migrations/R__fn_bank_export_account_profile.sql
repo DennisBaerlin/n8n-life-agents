@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_bank_export_account_profile (READ, STABLE) -- Datei-Import-Profil eines Kontos oder NULL
 --   Ein Konto "kann Datei-Import", wenn seine Bank (sonst sein Name) zum bank_pattern eines Profils aus
---   fn_bank_export_profiles passt. Leser: Monats-Erinnerung (cron.reconcile_accounts: Schritt-Text Datei statt PDF).
+--   fn_bank_export_profiles passt. Leser: fn_statements_due, fn_setup_next, fn_statement_prepare, fn_bank_export_resolve_account.
 --   plpgsql (late-bound): fn_bank_export_profiles liegt alphabetisch spaeter.
 --   Eingabe: p_account_id. Rueckgabe: Profil-key (text) | NULL (auch bei unbekannter Konto-id).
 -- ============================================================

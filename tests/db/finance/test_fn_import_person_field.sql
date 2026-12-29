@@ -1,6 +1,6 @@
 -- ============================================================
 -- test_fn_import_person_field -- das eine Personen-Feld je entity_type (NULL = Typ ohne Person)
---   Die Namen muessen den create_*-Tool-Feldern entsprechen (hitl_lines.ps1 liest die WHEN-Zeilen der fn).
+--   Die Namen muessen den create_*-Tool-Feldern entsprechen (die Import-Karte zeigt die Person statt des Feldes, finance_import.test.ts).
 -- ============================================================
 BEGIN;
 DO $$

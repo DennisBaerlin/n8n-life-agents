@@ -1,4 +1,4 @@
-// n8n-Seite der Naht: Der gebaute Vermittler agent.sub_dispatch_agent läuft hier Knoten für Knoten durch, in der Reihenfolge von n8n (Ausgänge von
+// n8n-Seite der Naht: Der gebaute Vermittler agent.sub_dispatch_agent und der Knopf-Ablauf core.sub_run_tapped laufen hier Knoten für Knoten durch, in der Reihenfolge von n8n (Ausgänge von
 // oben nach unten, jeder Zweig zu Ende). Seine Abfragen und Ausdrücke sind echt, die Antworten des Kerns und der Unter-Abläufe gibt der Test vor.
 // Ob n8n die Knoten mit diesen Parametern annimmt, belegt nur ein laufendes n8n.
 import assert from 'node:assert/strict';
@@ -15,8 +15,13 @@ interface Condition { leftValue: string; rightValue: unknown; operator: JsonObje
 type N8nNode = Node & { onError?: string; retryOnFail?: boolean; executeOnce?: boolean; alwaysOutputData?: boolean; credentials?: Record<string, { name: string }>;
   parameters: { conditions?: { conditions: [Condition, ...Condition[]] }; mode?: string; url?: string; jsonBody?: string; options?: { timeout?: number | string; response?: unknown; waitForSubWorkflow?: boolean };
     workflowId?: { value: string }; workflowInputs?: { value?: Record<string, string>; values?: { name: string }[] } } };
-const { nodes, connections } = builtWorkflow('core', 'agent.sub_dispatch_agent') as { nodes: N8nNode[]; connections: ReturnType<typeof builtWorkflow>['connections'] };
-const byName = new Map(nodes.map((n) => [n.name, n]));
+interface Flow { nodes: N8nNode[]; connections: ReturnType<typeof builtWorkflow>['connections']; byName: Map<string, N8nNode> }
+const flow = (name: string): Flow => {
+  const { nodes, connections } = builtWorkflow('core', name) as Omit<Flow, 'byName'>;
+  return { nodes, connections, byName: new Map(nodes.map((n) => [n.name, n])) };
+};
+const DISPATCH = flow('agent.sub_dispatch_agent');
+const { nodes, connections, byName } = DISPATCH;
 const kind = (n: N8nNode): string => n.type.replace('n8n-nodes-base.', '');
 const https = nodes.filter((n) => kind(n) === 'httpRequest');
 
@@ -30,17 +35,17 @@ before(async () => {
 after(() => drop?.());
 
 const LOST = 'verbindung weg';
-interface Call { to: 'start' | 'collect'; url: string; timeout: unknown; body?: JsonObject }
+interface Call { to: 'start' | 'collect' | 'service'; url: string; timeout: unknown; body?: JsonObject }
 interface Sub { node: string; input: JsonObject }
 interface Walk { ran: string[]; calls: Call[]; subs: Sub[]; output: JsonObject[] }
 // start, collect: Antwort je Aufruf; die letzte gilt für alle weiteren. agent: Ausgabe von Run agent. fails: dieser Knoten scheitert.
-interface Given { start?: Reply[]; collect?: Reply[]; agent?: JsonObject[]; fails?: string }
+interface Given { start?: Reply[]; collect?: Reply[]; service?: Reply[]; agent?: JsonObject[]; fails?: string }
 type Reply = JsonObject | typeof LOST | ((c: Call) => Promise<JsonObject>);
 // Ein Start-Knoten gibt nur die Eingaben weiter, die er nennt.
 const received = (start: N8nNode, input: JsonObject): JsonObject => Object.fromEntries(start.parameters.workflowInputs!.values!.map(({ name }) => [name, input[name]!]));
 const status = (statusCode: number, body?: JsonObject): JsonObject => ({ statusCode, ...(body && { body }) });
 
-async function walk(input: JsonObject, given: Given = {}): Promise<Walk> {
+async function walk(input: JsonObject, given: Given = {}, { nodes, connections, byName }: Flow = DISPATCH): Promise<Walk> {
   const items: Items = Object.fromEntries(nodes.map((n) => [n.name, null]));
   const w: Walk = { ran: [], calls: [], subs: [], output: [] };
   const runs = new Map<string, number>();
@@ -67,11 +72,11 @@ async function walk(input: JsonObject, given: Given = {}): Promise<Walk> {
       case 'code': return [runCode(nodes, n.name, input, items)];
       case 'set': return each((row) => Object.fromEntries(p.assignments!.assignments.map((a) => [a.name, val(a.value, row)])) as JsonObject);
       case 'postgres': return each(async (row) => {
-        try { return (await admin.one<JsonObject>(p.query!, [val(p.options!.queryReplacement, row)]))!; } catch (err) { return failed((err as Error).message); }
+        try { return (await admin.one<JsonObject>(p.query!.replace(/^=/, ''), p.options!.queryReplacement ? [val(p.options!.queryReplacement, row)] : []))!; } catch (err) { return failed((err as Error).message); }
       });
       case 'httpRequest': return each((row) => {
         const url = String(val(p.url, row));
-        const c: Call = { to: url.endsWith('/runs') ? 'start' : 'collect', url, timeout: val(p.options!.timeout, row), ...(p.jsonBody && { body: JSON.parse(String(val(p.jsonBody, row))) as JsonObject }) };
+        const c: Call = { to: url.endsWith('/runs') ? 'start' : url.endsWith('/services') ? 'service' : 'collect', url, timeout: val(p.options!.timeout, row), ...(p.jsonBody && { body: JSON.parse(String(val(p.jsonBody, row))) as JsonObject }) };
         w.calls.push(c);
         return answer(c);
       });
@@ -102,7 +107,7 @@ async function walk(input: JsonObject, given: Given = {}): Promise<Walk> {
     stack.push(...targets.sort((a, b) => at(b)[y] - at(a)[y] || at(b)[x] - at(a)[x]));
   }
   if (items['Close thinking lease']) assert.equal([items['Close thinking lease']].flat().length, 1, 'Die Anzeige wird einmal geschlossen, auch bei mehreren Einträgen');
-  assert.deepEqual([w.ran.at(-1), w.ran.filter((n) => n === 'Ensure output').length], ['Ensure output', 1], `Rückgabe ist die Ausgabe des letzten Knotens: ${w.ran.slice(-6).join(' > ')}`);
+  if (byName.has('Ensure output')) assert.deepEqual([w.ran.at(-1), w.ran.filter((n) => n === 'Ensure output').length], ['Ensure output', 1], `Rückgabe ist die Ausgabe des letzten Knotens: ${w.ran.slice(-6).join(' > ')}`);
   return w;
 }
 
@@ -281,4 +286,33 @@ test('Jeder Aufrufer nennt dem Vermittler Agent und Laufzeit; das Abgabe-Netz re
       assert.deepEqual([picked!.net, picked!.agent, picked!.name, picked!.runtime], [true, `agent.${target}`, target, packagesIn('kern').includes(pkg) ? 'kern' : ''], `${name}: ${target}`);
     }
   }
+});
+
+const TAPPED = flow('core.sub_run_tapped');
+const tappedRun = { service: 'finance:search_price', args: '{"holding_id":7,"step":"search"}', tap: 'm:price_gap:7', chat_id: String(OWNER) };
+test('Knopf-Ablauf: fragt mit einer Kennung, bis der Dienst antwortet, sendet genau einmal und gibt den Knopf danach frei', async () => {
+  const key = `${OWNER}:${tappedRun.tap}`;
+  const failed = text('core.open.run_failed');
+  const row = (await admin.one<{ row: JsonObject }>("SELECT core.fn_ui_tpl('core.open.toast_coming') AS row"))!.row;
+  const found = `${text('core.open.toast_coming')}\n\n${text('core.open.toast_coming')}`;
+  for (const [service, tries, lines] of [
+    [[status(200, { ok: true, lines: [row, row] })], 1, found],
+    [[LOST, status(503, { ok: false, error: 'stopping' }), status(200, { ok: true, lines: [row, row] })], 3, found],
+    [[status(200, { ok: false, error: 'not_permitted' })], 1, failed],
+    [[status(404, { ok: false, error: 'not_found' })], 1, failed], [[status(401)], 1, failed], [[LOST], 10, failed], [[status(500, { ok: false, error: 'db_unreachable' })], 10, failed],
+  ] as [Reply[], number, string][]) {
+    assert.equal((await admin.one<{ ok: boolean }>("SELECT core.fn_morning_reserve('tap_run', $1) AS ok", [key]))!.ok, true, 'Knopf ist frei');
+    const w = await walk(tappedRun, { service }, TAPPED);
+    const bodies = w.calls.map((c) => c.body!);
+    assert.match(String(bodies[0]!.run_id), /^[0-9a-f-]{36}$/);
+    assert.deepEqual(w.calls, Array(tries).fill({ to: 'service', url: 'http://127.0.0.1:8095/services', timeout: 330_000, body: { run_id: bodies[0]!.run_id, service: 'finance:search_price', args: { holding_id: 7, step: 'search' }, chat_id: String(OWNER) } }), JSON.stringify(service));
+    assert.deepEqual(w.subs.map((s) => [s.node, (JSON.parse(String(s.input.messages)) as JsonObject[]).map((m) => m.text)]), [['Send answer', [lines]]]);
+  }
+});
+
+test('Knopf-Ablauf: Eine bereitgelegte Frage geht als Frage hinaus; ohne Knopf (Antwort auf die Kurs-Frage) läuft er genauso', async () => {
+await admin.many("INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('kern', 'core.fn_kern_cb', 'core') ON CONFLICT DO NOTHING");
+  const { id } = (await admin.one<{ id: string }>(`INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options) VALUES ($1, 'kern_erika', 'agent.rat', 'kern', 'queued', '{}', '[{"key": "yes", "label": "Ja"}]') RETURNING id`, [String(OWNER)]))!;
+  const w = await walk({ ...tappedRun, tap: '' }, { service: [status(200, { ok: true, prompt_id: Number(id) })] }, TAPPED);
+  assert.deepEqual(w.subs.map((s) => [s.node, s.input.chat_id, s.input.send_next]), [['Send question', String(OWNER), 'true']]);
 });

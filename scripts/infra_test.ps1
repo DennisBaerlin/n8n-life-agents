@@ -2,7 +2,7 @@
 # Infra Sub-Workflow Tests (Tier 4).
 # Prueft Sub-Workflows und Werkzeuge direkt und isoliert (Faelle und ihre Ziele: tests/agent/core/infra_cases.json, Feld target_name).
 # Das HITL-Gate (agent.tool_human_approval) prueft diese Suite nicht: Approve/Decline deckt
-# scripts\dev\hitl_gate_test.ps1 ab (echtes Send-and-Wait ueber Mock-Telegram). Depth-Gates (ic08/11/12) +
+# scripts\dev\hitl_gate_test.ps1 ab (echtes Send-and-Wait ueber Mock-Telegram). Depth-Gates (ic12, ic16) +
 # web_search/expert_panel-Guards gehoeren hierher.
 # Dazu der Fall Zeitgeber (nur im Voll-Lauf ohne -Id, nicht in infra_cases.json, ohne Harness): kein Cron des Verbunds feuert von
 # selbst (DB-Abfrage + n8n-Liste).
@@ -12,15 +12,12 @@
 # prueft den Ausgabewert eines bestimmten Nodes.
 #
 # Assertions je Case: must_be_nonempty / must_contain / must_not_contain / must_equal.
-# Optional je Case: requires = Name eines State-Blocks (z. B. 'mock_paperless'; Punkt-Pfad 'mock_llm.cred_id' = Feld darin muss
+# Optional je Case: requires = Name eines State-Blocks (z. B. 'mock_telegram'; Punkt-Pfad 'mock_llm.cred_id' = Feld darin muss
 #   gesetzt sein) oder eine Liste davon, ohne die der Case mit klarem
 #   Hinweis fehlschlaegt (statt gegen eine fehlende Attrappe zu laufen); der Body-Platzhalter __OWNER_CHAT_ID__ pairt den
 #   Substrat-Owner deterministisch (Set-OwnerTelegramPairing, uid $TestOwnerTelegramUid wie mock_route_test) und setzt die uid ein,
-#   fuer Pfade, die einen aufgeloesten Haushalts-Absender brauchen (agent.sub_dispatch_tool: core.fn_resolve_service
-#   ist fail-closed fuer unbekannte Absender). agent_state: true = der Fall prueft einen Knoten hinter den Agenten-Toren;
+#   fuer Pfade, die einen aufgeloesten Haushalts-Absender brauchen. agent_state: true = der Fall prueft einen Knoten hinter den Agenten-Toren;
 #   vorher Fixture-Seed, Owner-Pairing und abgeschlossenes Onboarding (Initialize-AgentTestState wie mock_route_test).
-#   chat_history {table, messages[]} = Gedaechtnis der Session (body.chat_id) erst leeren, dann diese Unterhaltung hineinlegen
-#   (Set-TestChatHistory wie n8n_test/mock_route_test); leeres messages[] = Fall ohne Vorgeschichte, unabhaengig von der Reihenfolge.
 #   timeout_s = eigene Zeitgrenze statt -Timeout.
 # kern {service, ...} = Faelle zum Weg in den Dienst provisioning/kern (Vermittler agent.sub_dispatch_agent, Zweig 'In kern?'):
 #   service: off = kein Dienst; on = Test-Dienst; late = er startet erst nach dem Auftrag; wrong_secret = er kennt ein anderes Geheimnis als n8n.
@@ -409,11 +406,6 @@ foreach ($tc in $cases) {
             Set-OwnerTelegramPairing -Container $conn.Container -Uid $PairedOwnerUid
             $payload = $payload.Replace('__OWNER_CHAT_ID__', "$PairedOwnerUid")
         }
-        if ($tc.PSObject.Properties['chat_history'] -and $null -ne $tc.chat_history) {
-            $sid = [string](($payload | ConvertFrom-Json).chat_id)
-            Clear-ChatSessionMemory -Container $conn.Container -SessionId $sid
-            Set-TestChatHistory -Container $conn.Container -SessionId $sid -ChatHistory $tc.chat_history
-        }
         try {
             # Harness antwortet (responseMode=lastNode) erst nach Lauf-Ende -> POST blockiert;
             # Timeout ist kein Fehler (Polling unten uebernimmt).
@@ -467,13 +459,6 @@ foreach ($tc in $cases) {
         }
         if ($null -ne $tc.must_equal) {
             if ($val -ne $tc.must_equal) { $errors += "Erwartet $($tc.must_equal), erhalten: $val" }
-        }
-
-        # Mehrfach-Leser: N verschiedene Dateien stehen im Vision-Request (Mock-LLM protokolliert Art + Hash je Datei-Block).
-        if ($tc.PSObject.Properties['expect_llm_file_blocks']) {
-            $withFiles = @(Get-MockLlmRequests -Container $conn.Container | Where-Object { @($_.file_blocks).Count -gt 0 })
-            $distinct = if ($withFiles.Count) { @(@($withFiles[-1].file_blocks) | ForEach-Object { $_.sha } | Sort-Object -Unique).Count } else { 0 }
-            if ($distinct -ne [int]$tc.expect_llm_file_blocks) { $errors += "Erwartet $($tc.expect_llm_file_blocks) verschiedene Dateien im Vision-Request, gefunden: $distinct" }
         }
 
         if ($kern) { $errors += @(Test-KernRun $kern $ex @(Get-NewKernRuns $dbStart)) }

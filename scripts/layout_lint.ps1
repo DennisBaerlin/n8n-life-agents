@@ -13,7 +13,7 @@
 #      -> re-committetes db/ o.ae. failt hart.
 #   L2 Paket-Contract: je packages/<pkg>/ sind manifest.json + CLAUDE.md + build/ + workflows/ Pflicht
 #      (command_lint/config_test ueberspringen manifest-lose Pakete sonst still); im Dienst kern (Manifest "runtime": "kern")
-#      kern/ statt build/ + workflows/, und build/workflows/ + workflows/ nur noch fuer provides.services (welche Ablaeufe: contract_lint 19);
+#      kern/ statt build/ + workflows/;
 #      Subdirs subset {db,build,contexts,seed,workflows,onboarding,locales,kern} (kern = Agenten, Werkzeuge und Zeitplaene fuer den
 #      Dienst provisioning/kern; Paket-Code wie build/); direkt unter dem Paket nur
 #      manifest.json/CLAUDE.md; direkt unter packages/ nur CLAUDE.md.
@@ -84,7 +84,7 @@ $L1Files = @('.editorconfig', '.env.example', '.gitattributes', '.gitignore', '.
 $L2Subdirs     = @('db', 'build', 'contexts', 'seed', 'workflows', 'onboarding', 'locales', 'kern')
 $L2Required    = @('manifest.json', 'CLAUDE.md', 'build', 'workflows')   # je Paket Pflicht
 $L2KernRequired = @('manifest.json', 'CLAUDE.md', 'kern')                # dasselbe fuer ein Paket im Dienst kern
-$L2KernBanned  = @('build/workflows', 'workflows')                       # nie zwei Formen; Ausnahme: das Paket bietet Dienste (provides.services)
+$L2KernBanned  = @('build/workflows', 'workflows')                       # nie zwei Formen
 $L2DirectFiles = @('manifest.json', 'CLAUDE.md')                         # einzige direkt-im-Paket erlaubten Dateien
 $L6Generated   = @('VERSION')   # Release-Zeit-Artefakt, nicht getrackt (provision.sh install_cli-Mirror)
 $placeholderRx = '[<>{}\*\$\s]|http|\.\.\.'
@@ -311,7 +311,7 @@ $trackedSet = New-Object System.Collections.Generic.HashSet[string]
 foreach ($t in $tracked) { [void]$trackedSet.Add($t) }
 foreach ($pkg in $pkgNames) {
     $inKern = Test-InKern $pkg
-    foreach ($dir in $(if ($inKern -and -not $manifests[$pkg].provides.services) { $L2KernBanned })) {
+    foreach ($dir in $(if ($inKern) { $L2KernBanned })) {
         if (@($tracked -clike "packages/$pkg/$dir/*").Count) { Fail "L2: packages/$pkg/ laeuft im Dienst kern und hat noch '$dir/' -- alte Fassung loeschen (Tombstone in retired_workflows)." }
     }
     foreach ($req in $(if ($inKern) { $L2KernRequired } else { $L2Required })) {

@@ -52,15 +52,15 @@ function Select-SuitesGit([string[]]$Files) {
 }
 $got = Select-SuitesGit @('tests/backup/a,b.sh')  # lint-ignore: erfundene Pfade
 Check "Git-Weg: Komma im Namen bleibt eine Datei ($got)" ($got -eq 'backup')
-# Die Namen von git diff --name-only 0cc4195bc a254554fc: Der Lauf 51021880787 dazu fuhr keine Suite.
-$importNames = @('docs/fn_catalog.md', 'packages/finance/build/workflows/agent.finance.ps1', 'packages/finance/build/workflows/import_tool_specs.ps1',
-    'packages/finance/build/workflows/tools/import_bank_export.ps1', 'packages/finance/db/finance.import_init.sql', 'packages/finance/db/migrations/R__fn_statement_prepare.sql',
+# Eine lange, gemischte Liste (Doku, Ablaeufe, Migrationen, Texte, Faelle) muss alles fahren, nicht keine Suite.
+$importNames = @('docs/fn_catalog.md', 'packages/core/build/workflows/agent.monitor.ps1', 'packages/finance/kern/agents/finance.ts',
+    'packages/finance/kern/tools/import_bank_export.ts', 'packages/finance/db/finance.import_init.sql', 'packages/finance/db/migrations/R__fn_statement_prepare.sql',
     'packages/finance/db/migrations/R__fn_user_value_origin.sql', 'packages/finance/locales/de.json', 'packages/finance/locales/en.json', 'packages/finance/locales/ko.json',
-    'packages/finance/workflows/7SjtZ60SOvtX1pDL-agent.finance.tool_import_bank_export.json', 'packages/finance/workflows/S4gO9s0FAm6oFQYr-agent.finance.json',
+    'packages/core/workflows/QUUjeLfcepLQwpPS-agent.monitor.json', 'packages/finance/kern/lib/statement_gate.ts',
     'scripts/mock_lint.ps1', 'tests/agent/cross/conversation_cases_import.json', 'tests/db/cross/test_role_permissions.sql', 'tests/db/finance/test_bank_statement_bondora.sql',
     'tests/db/finance/test_bank_statement_csv.sql', 'tests/db/finance/test_bank_statement_pool.sql', 'tests/db/finance/test_fn_user_value_origin.sql', 'tests/mock_llm/scenarios_import.json')
 $got = Select-SuitesGit $importNames
-Check "Git-Weg: Liste von a254554fc wie -Changed ($got)" ($got -eq 'ALL' -and $got -eq (Select-Suites ($importNames -join ',')))
+Check "Git-Weg: lange gemischte Liste wie -Changed ($got)" ($got -eq 'ALL' -and $got -eq (Select-Suites ($importNames -join ',')))
 $got = Select-SuitesGit @('docs/reference/scripts.md', 'tests/agent/cross/conversation_cases_import.json')
 Check "Git-Weg: Doku vorn, Fall-Datei dahinter -> alle ($got)" ($got -eq 'ALL')
 $got = Select-SuitesGit @('docs/reference/scripts.md', 'docs/reference/ui.md', 'README.md')

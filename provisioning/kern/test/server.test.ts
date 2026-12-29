@@ -27,6 +27,8 @@ const runs: RunRequest[] = [];
 const collects: JsonObject[] = [];
 const wakes: string[] = [];
 const taps: object[] = [];
+const services: object[] = [];
+let served: JsonObject | KernError = {};
 const alerts: string[] = [];
 const logs: LogFields[] = [];
 
@@ -44,6 +46,7 @@ before(async () => {
     registry, db, secret: SECRET, agents: ['demo'], log: (_e, f = {}) => { logs.push(f); }, stopping: () => stopping,
     open: async (r) => { runs.push(r); if (opened instanceof KernError) throw opened; return opened; }, cronKeys: [{ key: 'demo.daily', enable_key: 'morning' }], lastTickAt: () => lastTick, ingress: () => INGRESS,
     wake: async ({ run_id }) => { wakes.push(run_id); throw new KernError('db', 'db_unreachable'); },
+    service: async (p) => { services.push(p); if (served instanceof KernError) throw served; return served; },
     tap: async (p) => { taps.push(p); return { handled: true }; },
     alert: async (where) => { alerts.push(where); },
   });
@@ -51,7 +54,7 @@ before(async () => {
 });
 after(() => server.close(0));
 // Der Lauf endet nie: Jede Antwort auf POST /runs kommt also vor seinem Ende.
-beforeEach(() => { opened = { ok: true, run_id: RUN, outcome: new Promise(() => {}) }; collected = [OPEN]; lastTick = null; stopping = false; dbDown = false; for (const l of [runs, collects, wakes, taps, alerts]) l.length = 0; });
+beforeEach(() => { opened = { ok: true, run_id: RUN, outcome: new Promise(() => {}) }; collected = [OPEN]; lastTick = null; stopping = false; dbDown = false; served = { ok: true, prompt_id: 7 }; for (const l of [runs, collects, wakes, taps, services, alerts]) l.length = 0; });
 
 function ask(method: string, path: string, o: { body?: unknown; raw?: string | Buffer; headers?: Record<string, string> } = {}): Promise<{ status: number; body: string; json: JsonObject; headers: http.IncomingHttpHeaders }> {
   const payload = o.raw ?? (o.body === undefined ? undefined : JSON.stringify(o.body));
@@ -82,7 +85,7 @@ async function asked(): Promise<void> {
 }
 
 test('Geheimnis: ohne oder falsch gibt 401 ohne Inhalt, vor dem Lesen des Inhalts', async () => {
-  for (const [method, path] of [['POST', '/runs'], ['POST', `/runs/${RUN}/collect`], ['POST', '/telegram/callback'], ['GET', `/runs/${RUN}`], ['GET', '/runs/egal']] as const) {
+  for (const [method, path] of [['POST', '/runs'], ['POST', '/services'], ['POST', `/runs/${RUN}/collect`], ['POST', '/telegram/callback'], ['GET', `/runs/${RUN}`], ['GET', '/runs/egal']] as const) {
     for (const given of ['', 'falsch', `${SECRET}x`, SECRET.slice(1)]) {
       const r = await ask(method, path, { headers: { 'x-kern-secret': given }, ...(method === 'POST' ? { raw: '{}' } : {}) });
       assert.deepEqual([r.status, r.body], [401, ''], `${path} mit "${given}"`);
@@ -90,7 +93,7 @@ test('Geheimnis: ohne oder falsch gibt 401 ohne Inhalt, vor dem Lesen des Inhalt
   }
   assert.equal((await ask('POST', '/runs?secret=' + SECRET, { headers: { 'x-kern-secret': '' }, body: {} })).status, 401);
   for (const path of ['/runs', `/runs/${RUN}/collect`]) assert.equal(await headOnly({ 'x-kern-secret': 'falsch', 'content-length': '10' }, path), 401);
-  assert.deepEqual([runs.length, collects.length, taps.length], [0, 0, 0]);
+  assert.deepEqual([runs.length, collects.length, taps.length, services.length], [0, 0, 0, 0]);
   assert.ok(!JSON.stringify(logs).includes('falsch') && !JSON.stringify(logs).includes(SECRET));
 });
 
@@ -227,6 +230,25 @@ test('Tipp: nur Knöpfe der Karten, Chat aus der Nachricht', async () => {
   assert.deepEqual(taps, [{ data: 'hitl:abc:a', chat_id: '900501', chat_type: 'private', callback_id: 'cb1' }]);
   for (const body of [{ data: 'rem:on:x', message }, { data: 'hitl:abc:a' }, {}, { data: 5, message }]) assert.deepEqual((await ask('POST', '/telegram/callback', { body })).json, { handled: false });
   assert.equal(taps.length, 1);
+});
+
+const serve = (more: JsonObject = {}) => ask('POST', '/services', { body: { run_id: RUN, service: 'demo:suchen', args: { id: 3 }, chat_id: '900501', ...more } });
+test('Dienst ausführen: Die Antwort ist sein Ergebnis; nur vier Angaben gehen weiter', async () => {
+  const r = await serve({ chat_id: 900501, role: 'owner', tap: 'x' });
+  assert.deepEqual([r.status, r.json], [200, { ok: true, prompt_id: 7 }]);
+  assert.deepEqual(services, [{ run_id: RUN, service: 'demo:suchen', args: { id: 3 }, chat_id: '900501' }]);
+  for (const [more, error] of [[{ run_id: 'x' }, 'invalid_run_id'], [{ service: 3 }, 'invalid_service'], [{ args: '{}' }, 'invalid_args'], [{ args: [1] }, 'invalid_args'], [{ chat_id: '1; DROP' }, 'invalid_chat_id']] as [JsonObject, string][]) {
+    const bad = await serve(more);
+    assert.deepEqual([bad.status, bad.json], [400, { ok: false, error }]);
+  }
+  assert.equal(services.length, 1);
+});
+
+test('Dienst ausführen: Hält der Kern an, sagt er 503 ohne Meldung an den Owner, damit n8n noch einmal fragt', async () => {
+  served = new KernError('run', 'stopped');
+  assert.deepEqual([(await serve()).status, alerts], [503, []]);
+  stopping = true;
+  assert.deepEqual([(await serve()).status, services.length], [503, 1]);
 });
 
 test('Lauf nachsehen und Zustand', async () => {

@@ -27,7 +27,7 @@ const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
 
 export interface Manifest { runtime?: string; provides?: { agents?: { name: string }[] } }
 export const manifestOf = (pkg: PackageName): Manifest => json(join(PACKAGES, pkg, 'manifest.json')) as Manifest;
-// kern = umgezogen (Manifest "runtime": "kern"): Von den Abläufen des Pakets bleiben höchstens seine Dienste (provides.services).
+// kern = umgezogen (Manifest "runtime": "kern"): In n8n liegt kein Ablauf des Pakets mehr.
 export const packagesIn = (runtime: 'n8n' | 'kern'): PackageName[] =>
   readdirSync(PACKAGES).filter((p) => existsSync(join(PACKAGES, p, 'manifest.json')) && (manifestOf(p).runtime === 'kern') === (runtime === 'kern'));
 
@@ -42,8 +42,11 @@ export const renderCard = (summary: CardSummary, pkg: PackageName, lang = 'de') 
 // PostgreSQL übergeht einen Schlüssel, den die fn nie liest: Ein Tippfehler in params oder ctx.write kostete die Angabe, ohne Fehler.
 // Ein Schlüssel zählt auch ohne Wert, darum genügt ein Fall je Schreib-Stelle. Gelesen gilt auch, was eine aufgerufene fn oder eine tiefere
 // Ebene liest: Die Prüfung übersieht eher etwas, als dass sie falsch rot wird. Eine fn ohne Text (ein Test hat sie umbenannt) zählt nicht.
-// ALSO_ASKED steuert nur die Antwort im Chat und fährt in params mit.
+// ALSO_ASKED steuert nur die Antwort im Chat und fährt in params mit, ebenso die Schlüssel in ONLY_SAID.
 type GivenKeys = ReadonlyMap<string, ReadonlySet<string>>;
+// Was ein Werkzeug absichtlich mitgibt, obwohl nur seine Antwort es liest (dort steht warum).
+const ONLY_SAID = new Set(['finance.fn_set_holding refresh_prices', 'finance.fn_apply_bank_statement report', 'finance.fn_apply_bank_statement collect_recurring',
+  'finance.fn_void_bank_statement report', 'finance.fn_import_bundle report', 'finance.fn_replace_takeover_with_lots mismatched', 'agent.fn_record_handoff_correction domain']);
 export function unreadKeys(given: GivenKeys, bodies: ReadonlyMap<string, string>): string[] {
   const reads = (fn: string, seen: Set<string>): string => {
     if (seen.has(fn)) return '';
@@ -53,7 +56,7 @@ export function unreadKeys(given: GivenKeys, bodies: ReadonlyMap<string, string>
   };
   return [...given].filter(([fn]) => bodies.has(fn)).flatMap(([fn, keys]) => {
     const text = reads(fn, new Set());
-    return [...keys].filter((key) => !(key in ALSO_ASKED) && !new RegExp(`(?:->>?|\\?)\\s*'${key}'`).test(text)).map((key) => `${fn} liest ${key} nie`);
+    return [...keys].filter((key) => !(key in ALSO_ASKED) && !ONLY_SAID.has(`${fn} ${key}`) && !new RegExp(`(?:->>?|\\?|\\bfn_parse_numeric_or_null\\(\\w+,)\\s*'${key}'`).test(text)).map((key) => `${fn} liest ${key} nie`);
   });
 }
 // Für kern({ db }): schreibt mit, was jeder Schreibvorgang eines umgezogenen Pakets seiner fn gibt, auch über ein geliehenes Werkzeug
@@ -66,6 +69,8 @@ export function keyWatch(db: Db, log: Log = () => {}): { db: Db; given: GivenKey
   const counts = (writer = ''): boolean => lent.has(writer) || (moved as string[]).includes(writer.split(/[:.]/)[0]!);
   const writers = new Map<string, string>();
   const given = new Map<string, Set<string>>();
+  // Kein Tippfehler: Diese Werte hat die fn beim Probelauf selbst genannt (preview.effective), der Kern mischt sie in die Schreib-Werte.
+  const own = new Set<string>();
   const real = makeDb(dbConfig(db), log);
   return {
     given,
@@ -75,12 +80,22 @@ export function keyWatch(db: Db, log: Log = () => {}): { db: Db; given: GivenKey
         // Der Name ist der Schlüssel des Werkzeugs (paket:name) oder des Zeitplans (paket.name).
         if (p.kind === 'write_started') writers.set(`${p.run_id} ${p.ref}`, String(p.name));
         return q.fn(name, p);
+      }, one: async <T extends object = JsonObject>(sql: string, values?: readonly unknown[]): Promise<T | null> => {
+        const row = await q.one<T>(sql, values);
+        if (sql.startsWith('SELECT core.fn_dry_run(')) {
+          const [fn, asked] = [String(values![0]).replace('(jsonb)', ''), JSON.parse(String(values![1])) as JsonObject];
+          for (const key of Object.keys((row as { r?: { effective?: JsonObject } } | null)?.r?.effective ?? {})) if (!(key in asked)) own.add(`${fn} ${key}`);
+        }
+        return row;
       } }; },
       tx: (role, work) => real.tx(role, (q) => {
         let last: [string, JsonObject] | undefined;
         return work({ ...q, fn: (name, p) => {
           if (name !== 'core.fn_run_write_finished') last = [name, p];
-          else if (last && counts(writers.get(`${p.run_id} ${p.ref}`))) given.set(last[0], new Set([...given.get(last[0]) ?? [], ...Object.keys(last[1])]));
+          else if (last && counts(writers.get(`${p.run_id} ${p.ref}`))) {
+            const [fn, keys] = [last[0], Object.keys(last[1])];
+            given.set(fn, new Set([...given.get(fn) ?? [], ...keys.filter((key) => !own.has(`${fn} ${key}`))]));
+          }
           return q.fn(name, p);
         } });
       }),

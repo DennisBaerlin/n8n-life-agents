@@ -1,5 +1,6 @@
-// Erinnerungen der Finanzen und ihr Teil der Morgen-Nachricht, das Nachholen der Kurse und der Bank-Zettel im Chat. Maßstab der Texte sind die Knoten der gebauten
-// Abläufe, die Ausgangslagen kommen aus tests/agent/finance/cron_text_cases.json. Yahoo und der Kurs-Dienst sind Attrappen.
+// Erinnerungen der Finanzen und ihr Teil der Morgen-Nachricht, das Nachholen der Kurse und der Bank-Zettel im Chat. Maßstab der Texte sind die letzten n8n-Abläufe
+// (fixtures/shipped/finance_crons.json), für die Morgen-Nachricht der gebaute des Kerns. Die Ausgangslagen der Morgen-Nachricht kommen aus tests/agent/finance/cron_text_cases.json. Yahoo
+// und der Kurs-Dienst sind Attrappen.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +13,8 @@ import type { CronBench } from './cron_bench.ts';
 import { collectLog, commandIngress, kern, mocks, OWNER, PARTNER, REPO, runSql, tapUpdate, text, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
+import { namedValues } from './shipped_names.ts';
+import type { NamedValues } from './shipped_names.ts';
 import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
 import type { Items, ToolBench } from './tool_bench.ts';
 
@@ -32,10 +35,12 @@ const http: HttpClient = { async request({ url: address }) {
 
 // ---- Aufbau -------------------------------------------------------------------------------------------------------
 let b: ToolBench;
+let v: NamedValues;
 let m: Mocks;
 let c: CronBench;
 before(async () => {
-  b = await toolBench('finance', 'finance', { http });
+  b = await toolBench('finance', 'finance', { http, shipped: 'finance_crons' });
+  v = namedValues(b, {});
   m = await mocks();
   c = cronBench(b, m, { http });
   // Diese Registrier-Zeilen füllt sonst der Installer aus dem Manifest.
@@ -56,7 +61,26 @@ beforeEach(async () => {
 
 const many = (sql: string, values: Json[] = []) => b.admin.many<JsonObject>(sql, values);
 interface Case { id: string; seed_sql: string[]; reset_sql: string[]; expect_sql?: { sql: string; expect: string }[] }
-const CASES = new Map((JSON.parse(readFileSync(join(REPO, 'tests/agent/finance/cron_text_cases.json'), 'utf8')) as Case[]).map((one) => [one.id, one]));
+// Zeitpläne, die nur noch der Dienst fährt: ein Bescheid, dessen Frist in den nächsten sieben Tagen endet, und ein Konto, das eine geplante Abbuchung unter den Puffer zieht.
+const OBJECTION = {
+  reset_sql: ["DELETE FROM core.notification_state WHERE source = 'finance:tax_objection'", "DELETE FROM core.proactive_budget WHERE slot = 'tax_objection'", 'DELETE FROM finance.tax_assessments WHERE tax_year = 1999'],
+  seed_sql: [`INSERT INTO finance.tax_assessments (kind, tax_year, assessment_date, assessed_total, paid_total, refunded_total, created_at) SELECT 'income_tax', 1999, max(d)::date, 1000, 1000, 0, now() - interval '2 days'
+    FROM generate_series(core.fn_today() - 45, core.fn_today() - 20, interval '1 day') d WHERE finance.fn_tax_objection_deadline(d::date) BETWEEN core.fn_today() AND core.fn_today() + 7`],
+};
+const objectionMark = (expr: string, expect: string) => [{ sql: `SELECT ${expr} FROM core.notification_state WHERE source = 'finance:tax_objection' AND key = (SELECT id::text FROM finance.tax_assessments WHERE tax_year = 1999)`, expect }];
+const SHORT = "(SELECT id FROM finance.accounts WHERE name LIKE '__ctfas%')";
+const OWN_CASES: Case[] = [
+  { id: 'ctf_tax_objection', ...OBJECTION, expect_sql: objectionMark("state || ' ' || (expires_at IS NULL)::text", 'fired true') },
+  { id: 'ctf_tax_objection_fail', ...OBJECTION, expect_sql: objectionMark('state', 'ok') },
+  { id: 'ctf_account_short', reset_sql: ["DELETE FROM agent.chat_prompts WHERE status IN ('open', 'queued') OR kind = 'account_short'", "DELETE FROM core.notification_state WHERE source IN ('finance:account_short', 'advisor:finance')",
+    ...['recurring_payments', 'bank_statements', 'account_balances'].map((table) => `DELETE FROM finance.${table} WHERE account_id IN ${SHORT}`), "DELETE FROM finance.accounts WHERE name LIKE '__ctfas%'"],
+    seed_sql: ["SELECT core.fn_should_notify('finance:account_short', h->>'key') FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) h",
+      "INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__ctfas Giro', 'cash', 'EUR', 'active', 'Musterbank')",
+      `INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in) SELECT id, current_date - 35, current_date - 5, 0, 0, 'EUR', 0, 0, 0, 0 FROM finance.accounts WHERE id IN ${SHORT}`,
+      `INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) SELECT '__ctfas Miete', id, -250, 'month', current_date + 3, current_date + 3 FROM finance.accounts WHERE id IN ${SHORT}`],
+    expect_sql: [{ sql: "SELECT count(*)::text FROM agent.chat_prompts WHERE kind = 'account_short' AND message_id IS NOT NULL", expect: '1' }] },
+];
+const CASES = new Map([...JSON.parse(readFileSync(join(REPO, 'tests/agent/finance/cron_text_cases.json'), 'utf8')) as Case[], ...OWN_CASES].map((one) => [one.id, one]));
 // Ausgangslage eines Falls; danach ist sie wieder weg. lena heißt in der Familie der Werkbank anders.
 async function inCase(id: string, work: () => Promise<void>, keepSwitches = false): Promise<void> {
   const one = CASES.get(id) ?? assert.fail(id);
@@ -79,12 +103,17 @@ const query = async (workflow: string, name: string, $json: JsonObject = {}): Pr
 const forgetClaims = async () => { for (const sql of ['DELETE FROM core.notification_state', 'DELETE FROM core.proactive_budget', 'UPDATE finance.bank_todos SET first_sent_at = NULL']) await many(sql); };
 async function shippedReminders(cron: string) {
   const workflow = `cron_${cron}`;
+  // Die Frist rückt auf den nächsten Werktag, und der Fall sucht sich den Bescheid dazu: Beider Abstand zu heute wechselt.
+  const [due] = await many('SELECT assessment_date::text AS assessed, finance.fn_tax_objection_deadline(assessment_date)::text AS day FROM finance.tax_assessments WHERE tax_year = 1999');
   await forgetClaims();
-  const nodes = builtNodes('finance', workflow);
-  const rows: JsonObject[] = [];
-  for (const one of runCode(nodes, 'Split messages', await query(workflow, 'Claim due'))) rows.push(...await query(workflow, 'Load texts', one));
+  const want = await v.recorded(`${workflow}: Nachrichten`, async () => {
+    const nodes = builtNodes('finance', workflow);
+    const rows: JsonObject[] = [];
+    for (const one of runCode(nodes, 'Split messages', await query(workflow, 'Claim due'))) rows.push(...await query(workflow, 'Load texts', one));
+    return rows.length ? runCode(nodes, 'Build message', rows).map((row) => shippedSend('finance', workflow, 'Send owner', {}, row)) : [];
+  }, { Frist: due!.day, Bescheid: due!.assessed });
   await forgetClaims();
-  return rows.length ? runCode(nodes, 'Build message', rows).map((row) => shippedSend('finance', workflow, 'Send owner', {}, row)) : [];
+  return want;
 }
 const failOnce = () => m.tgSwitch('fail', { method: 'sendMessage', times: 1 });
 
@@ -180,7 +209,10 @@ test('Konto wird knapp: offene Frage als Bild an den Owner, jede Lage einmal', a
     const { sent, code } = await bench.run('finance.remind_account_short');
     assert.deepEqual([code, sent.map((s) => [s.method, Number(s.chat)])], [undefined, [['sendPhoto', OWNER]]]);
     const labels = sent[0]!.buttons.flat().map(([label]) => label);
-    for (const key of ['btn_what', 'btn_everyday_add']) assert.ok(labels.includes(text(`finance.account_short.${key}`)), key);
+    assert.deepEqual(labels, [text('finance.account_short.btn_what'), text('finance.account_short.btn_everyday_add'), text('core.list.show_text'), text('core.reminders.btn_off')]);
+    const data = sent[0]!.buttons.flat().map(([, d]) => d!);
+    assert.ok(['plan:ask:finance:account_short:', 'q:', 'q:', 'cron_off:remind_account_short'].every((start, i) => data[i]!.startsWith(start)), data.join(' '));
+    assert.ok(sent[0]!.text.includes(text('finance.account_short.everyday_none')), 'der Auszug zeigt keine Alltagsausgaben');
     assert.deepEqual((await bench.run('finance.remind_account_short')).sent, [], 'dieselbe Lage nur einmal');
   });
   await many("DELETE FROM agent.chat_prompts WHERE kind = 'account_short'");
@@ -195,20 +227,23 @@ test('Zinsen: Wer selbst bucht, bekommt jede Periode einmal gebucht, ohne Nachri
       SELECT id, 2.4, 1, $2, '30E/360', current_date - $3::int, $4 FROM a`, [name, unit, days, auto]);
   }
   const booked = async (name: string) => (await many("SELECT t.id FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = $1 AND t.category = 'interest'", [name])).length;
-  const due = await query('cron_remind_interest', 'Get open interest');
   const [{ id: locked }] = (await many("SELECT id FROM finance.accounts WHERE name = 'Kern Gesperrt'")) as [{ id: number }];
-  const own = due.filter((row) => row.account_id !== locked).length;
-  assert.ok(own > 0 && due.length > own);
+  // Fällige Perioden wie im gebauten Ablauf: auf dem gesperrten Konto und auf den anderen, dazu der älteste Tag des gesperrten.
+  const { own, blocked, oldest } = await v.recorded('Zinsen: offene Perioden', async () => {
+    const due = await query('cron_remind_interest', 'Get open interest');
+    const [first, ...rest] = due.filter((row) => row.account_id === locked);
+    return { own: due.length - rest.length - 1, blocked: rest.length + 1, oldest: first!.value_date };
+  });
+  assert.ok(own > 0 && blocked > 0);
 
   // Scheitert nur die älteste Periode eines Kontos, warten seine späteren mit, sonst ginge sie verloren. Das andere Konto hält das nicht auf.
-  const oldest = due.find((row) => row.account_id === locked)!.value_date;
-  assert.ok(due.length - own > 1);
+  assert.ok(blocked > 1);
   await many(`ALTER TABLE finance.transactions ADD CONSTRAINT kern_locked CHECK (account_id <> ${locked} OR category <> 'interest' OR transaction_date <> '${oldest}'::date) NOT VALID`);
   const failed = await c.run('finance.remind_interest');
   await many('ALTER TABLE finance.transactions DROP CONSTRAINT kern_locked');
   assert.deepEqual([failed.sent, failed.ran, failed.alarms.length, await booked('Kern Täglich'), await booked('Kern Gesperrt')], [[], false, 1, own, 0]);
   const { sent, code } = await c.run('finance.remind_interest');
-  assert.deepEqual([sent, code, await booked('Kern Täglich'), await booked('Kern Gesperrt'), await booked('Kern Tagesgeld')], [[], undefined, own, due.length - own, 0]);
+  assert.deepEqual([sent, code, await booked('Kern Täglich'), await booked('Kern Gesperrt'), await booked('Kern Tagesgeld')], [[], undefined, own, blocked, 0]);
   await c.reset();
   await inCase('ctf02', async () => {
     const asked = await c.run('core.morning');
@@ -248,7 +283,8 @@ async function tapped(data: string, broken: string[] = []) {
 }
 
 // Antwort des gebauten Ablaufs. listed und found = was die Notierungs-Suche zuerst und nach der Web-Suche fand, web = deren Text. Die Datenbank steht danach wie vorher.
-async function shippedSearch(holding_id: string, listed: JsonObject, web: JsonObject = {}, found: JsonObject = {}) {
+const shippedSearch = (what: string, holding_id: string, listed: JsonObject, web?: JsonObject, found?: JsonObject) => v.recorded(`Kurs suchen: ${what}`, () => builtSearch(holding_id, listed, web, found));
+async function builtSearch(holding_id: string, listed: JsonObject, web: JsonObject = {}, found: JsonObject = {}) {
   const nodes = builtNodes('finance', SEARCH);
   const args = (step: string) => ({ chat_id: String(OWNER), args: JSON.stringify({ holding_id, step }) });
   const items: Items = { Start: args('search'), 'Resolve Yahoo symbol': listed, 'Resolve web tickers': null };
@@ -282,7 +318,7 @@ const running = () => text('finance.price_search.running').replace('{name}', 'Fo
 test('Kurs suchen: Ansage, dann die gefundene Notierung als Frage wie im gebauten Ablauf; „nutzen“ übernimmt sie, holt den Kurs und nennt ihn', async () => {
   const id = await holding({ feed: 'ALT.DE' });
   [quotes, listings] = [['ALT.DE', 'NEU.DE'], { 'NEU.DE': at(52) }];
-  const want = await shippedSearch(id, resolved('NEU.DE', 52, true));
+  const want = await shippedSearch('Yahoo-Treffer', id, resolved('NEU.DE', 52, true));
   assert.equal(want.question, true);
   const { sent, prompts } = await tapped(`open:m:price_gap:${id}`);
   assert.deepEqual([sent.map((s) => s.text), prompts], [[running(), want.text], []]);
@@ -324,7 +360,7 @@ test('Kurs suchen: Ohne annehmbaren Treffer hilft einmal die Web-Suche, höchste
     const id = await holding({ feed: 'ALT.DE' });
     setup();
     await m.scenarios([{ match: 'Yahoo Finance ticker symbols with exchange suffix', final: says ?? 'x', ...(says ? {} : { http_status: 400 }) }]);
-    const want = await shippedSearch(id, listed, says ? { ok: true, results: says } : { ok: false }, found);
+    const want = await shippedSearch(name, id, listed, says ? { ok: true, results: says } : { ok: false }, found);
     const { sent, prompts } = await tapped(`open:m:price_gap:${id}`, says ? [] : ['model_error', 'tool_error']);
     assert.deepEqual([sent.map((s) => s.text), sent[1]?.buttons.length !== 0], [[running(), want.text], want.question], name);
     assert.equal(prompts.length, 1, name);
@@ -335,7 +371,7 @@ test('Kurs suchen: Ohne annehmbaren Treffer hilft einmal die Web-Suche, höchste
   await c.reset();
   urls = [];
   const id = await holding({ isin: null });
-  const want = await shippedSearch(id, resolved('KERNX', null, false));
+  const want = await shippedSearch('ohne ISIN', id, resolved('KERNX', null, false));
   const { sent, prompts } = await tapped(`open:m:price_gap:${id}`);
   assert.deepEqual([sent.map((s) => s.text), prompts, urls, want.tickers], [[running(), want.text], [], [], []]);
 });
@@ -370,27 +406,29 @@ test('Nachholen: je Abruf nur bei dessen Schalter und nur, wenn heute etwas fehl
 // ---- Bank-Zettel im Chat ------------------------------------------------------------------------------------------
 test('send_bank_todos: je Bank eine Nachricht wie in n8n, ohne Abschalt-Knopf; das Modell hört, wie viele ankamen', async () => {
   const workflow = 'tool_send_bank_todos';
-  const nodes = builtNodes('finance', workflow);
-  const nothing = Object.fromEntries((nodeOf(nodes, 'Return nothing').parameters.assignments!.assignments).map(({ name, value }) => [name, value === 'true' ? true : value === 'false' ? false : value]));
+  const nodes = () => builtNodes('finance', workflow);
+  const nothing = await v.recorded(`${workflow}: Return nothing`, () => Object.fromEntries((nodeOf(nodes(), 'Return nothing').parameters.assignments!.assignments).map(({ name, value }) => [name, value === 'true' ? true : value === 'false' ? false : value])));
   assert.deepEqual(await b.result('send_bank_todos', {}), nothing);
   await inCase('ctf_bank_todo', async () => {
     await many(`WITH r AS (INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
         SELECT 'CRONTEXT BT', b.id, a.id, -20, 'month', 5, current_date + 5, current_date + 5 FROM finance.accounts a, finance.accounts b WHERE a.name = 'Lindenbank Giro' AND b.name = 'Testbroker Cash Girokonto' RETURNING id)
       INSERT INTO finance.bank_todos (head_id, event) SELECT id, 'setup' FROM r`);
     const start = { chat_id: String(OWNER) };
-    const { query: sql, options } = nodeOf(nodes, 'Read todos').parameters;
-    const want = runCode(nodes, 'Build messages', await many(sql!.replace(/^=/, ''), [evaluate(options!.queryReplacement!, { Start: start }) as Json]))
-      .map((row) => shippedSend('finance', workflow, 'Send todo', { Start: start }, row));
+    const want = await v.recorded(`${workflow}: Nachrichten`, async () => {
+      const { query: sql, options } = nodeOf(nodes(), 'Read todos').parameters;
+      return runCode(nodes(), 'Build messages', await many(sql!.replace(/^=/, ''), [evaluate(options!.queryReplacement!, { Start: start }) as Json]))
+        .map((row) => shippedSend('finance', workflow, 'Send todo', { Start: start }, row));
+    });
     assert.equal(want.length, 2);
     b.sent.length = 0;
-    const note = (delivered: boolean[]) => runCode(nodes, 'Return sent', delivered.map((ok) => (ok ? { result: { message_id: 1 } } : { error: 'x' })))[0]!;
-    assert.deepEqual(await b.result('send_bank_todos', {}), note([true, true]));
+    const note = (delivered: boolean[]) => v.recorded(`${workflow}: Return sent ${delivered.join(', ')}`, () => runCode(nodes(), 'Return sent', delivered.map((ok) => (ok ? { result: { message_id: 1 } } : { error: 'x' })))[0]!);
+    assert.deepEqual(await b.result('send_bank_todos', {}), await note([true, true]));
     assert.deepEqual(b.sent.map(({ method, chat, args: [message, o] }) => ({ method: method === 'sendText' ? 'sendMessage' : method, chat, text: message,
       buttons: (o as { buttons: { text: string; data: string }[][] }).buttons.map((row) => row.map((x) => [x.text, x.data])) })), want);
     for (const arrives of [[false, true], [false, false]]) {
       const left = [...arrives];
       const tg = { sendText: async () => { if (!left.shift()) throw new KernError('telegram', 'tg_502'); return [1]; } } as unknown as TelegramOut;
-      assert.deepEqual(await b.result('send_bank_todos', {}, await b.context(OWNER, { tg })), note(arrives));
+      assert.deepEqual(await b.result('send_bank_todos', {}, await b.context(OWNER, { tg })), await note(arrives));
     }
   });
 });

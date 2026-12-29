@@ -1,5 +1,5 @@
 // Darf dieser Absender das Werkzeug eines fremden Pakets nutzen? Die eine Prüfstelle ist core.fn_resolve_service (Dienst bekannt, Paket
-// aktiv, Stufe des Dienstes). Die Hinweise ans Modell sind wörtlich die aus packages/core/build/workflows/agent.sub_dispatch_tool.ps1.
+// aktiv, Stufe des Dienstes).
 import { codeOf } from './log.ts';
 import type { Db, Log, PackageName, Registry, ToolKey, ToolRefusal } from './types.ts';
 

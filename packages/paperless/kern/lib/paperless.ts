@@ -1,5 +1,4 @@
 // Gemeinsames der drei Paperless-Werkzeuge: Adresse, Zugang, Anfrage, Fehler als Daten, Namen zu Kennungen.
-// Hinweise wörtlich aus packages/paperless/build/workflows/paperless_common.ps1; provisioning/kern/test/paperless.test.ts vergleicht beide Fassungen.
 import { setTimeout as pause } from 'node:timers/promises';
 import { KernError, type HttpReply, type JsonObject, type ReadContext } from '../../../../provisioning/kern/src/types.ts';
 

@@ -1,5 +1,4 @@
-// Erinnert einmal je Steuer- oder Vorauszahlungsbescheid an das Ende der Einspruchsfrist. Zwilling von
-// packages/finance/build/workflows/cron.remind_tax_objection.ps1.
+// Erinnert einmal je Steuer- oder Vorauszahlungsbescheid an das Ende der Einspruchsfrist.
 import { defineCron, KernError, type Json } from '../../../../provisioning/kern/src/types.ts';
 import { noteProactiveTurn } from '../../../core/kern/lib/proactive_note.ts';
 

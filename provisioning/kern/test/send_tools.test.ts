@@ -1,4 +1,5 @@
-// sync_plan, show_list und send_handoff_overview: gegen die echte Datenbank und gegen die Knoten der gebauten n8n-Abläufe.
+// sync_plan, show_list und send_handoff_overview: gegen die echte Datenbank und gegen die Knoten der gebauten n8n-Abläufe; wie die Finanz-Agenten
+// die Werkzeuge beschrieben, steht in fixtures/shipped/send_tools.json.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { listSenders, sendHandoffPicture } from '../../../packages/core/kern/lib/send_lists.ts';
@@ -10,7 +11,7 @@ import type { CallContext, FnName, HttpClient, Json, JsonObject, TelegramOut } f
 import { runCode, shippedSend } from './cron_bench.ts';
 import { CHILD, faultyDb, OWNER, PARTNER, runSql, seedRegistries } from './helpers.ts';
 import { pairs, shippedPictures } from './shipped_pictures.ts';
-import { builtNodes, builtWorkflow, evaluate, nodeOf, shippedTool, toolBench } from './tool_bench.ts';
+import { builtNodes, builtWorkflow, evaluate, manifestOf, nodeOf, shippedTool, shippedValues, toolBench } from './tool_bench.ts';
 import type { Items, Node, ToolBench } from './tool_bench.ts';
 
 const LIST = 'agent.tool_show_list';
@@ -36,10 +37,13 @@ const steps = (runId: string) => b.admin.many<{ kind: string; ref: string }>('SE
 // Feste Angabe eines Antwort-Knotens.
 const fixed = (workflow: string, node: string, field: string) => nodeOf(builtNodes('core', workflow), node).parameters.assignments!.assignments.find((a) => a.name === field)!.value;
 
-test('Beschreibung und Felder wie beim gebauten Agenten', () => {
+test('Beschreibung und Felder wie beim letzten n8n-Agenten', async () => {
+  const { recorded, unasked } = shippedValues('send_tools', manifestOf(D).runtime === 'kern', await dayOf());
   for (const [agent, name, bound] of [['finance', 'show_list', { package: D }], ['finance_advisor', 'sync_plan', { domain: D }], ['finance_advisor', 'send_handoff_overview', { domain: D }]] as const) {
-    assert.deepEqual(toolSchema(`tool_${name}`, b.tool(name), { use: `core:${name}`, fixed: bound }, false), shippedTool(nodeOf(builtNodes('finance', `agent.${agent}`), `tool_${name}`)));
+    assert.deepEqual(toolSchema(`tool_${name}`, b.tool(name), { use: `core:${name}`, fixed: bound }, false),
+      await recorded(`${agent}: ${name}`, () => shippedTool(nodeOf(builtNodes(D, `agent.${agent}`), `tool_${name}`))));
   }
+  assert.deepEqual(unasked(), []);
 });
 
 // ---- sync_plan ----------------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-// Zeilen der Finanz-Karten. Zwilling von packages/finance/build/workflows/hitl_lines.ps1; gleich hält sie test/finance_lib.test.ts.
+// Zeilen der Finanz-Karten.
 import type { CardLine, CardValue, JsonObject } from '../../../../provisioning/kern/src/types.ts';
 
 type V = CardValue;

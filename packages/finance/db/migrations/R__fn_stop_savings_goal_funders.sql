@@ -16,7 +16,7 @@
 --     das Reserve-Journal (savings_goal_reserve_entries) und jeden Bestand (depot_holdings). Nie automatisch
 --     aufgerufen — nur auf Nutzerwunsch ueber den set-Pfad (tool_set_savings_goal stop_funders=true).
 --
---   Eingabe jsonb: goal_id (im n8n/Aufrufer aufgeloest).
+--   Eingabe jsonb: goal_id (vom Aufrufer aufgeloest).
 --   RUECKGABE: {ok:true, goal_id, paused_cash_rate (bool), paused_plan_count (int)} — Post-State-Zaehler.
 --   RAISE nur bei nicht gefunden (Aufrufer hat das Ziel schon validiert -> echte Ausnahme).
 -- ============================================================

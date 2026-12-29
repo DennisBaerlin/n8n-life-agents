@@ -1,5 +1,4 @@
 // Karte eines Werkzeugs, das einen vereinbarten Plan-Eintrag tragen kann (handoff_task_id): Ohne Ja ist der Eintrag sofort wieder offen.
-// Zwilling von New-HandoffCancelBranch (packages/finance/build/workflows/hitl_lines.ps1).
 import type { JsonObject, WriteCall } from '../../../../provisioning/kern/src/types.ts';
 
 const REOPEN: WriteCall = { fn: 'finance.fn_reopen_handoff_task', role: 'finance_rw' };

@@ -1,5 +1,5 @@
-// Spalten-Spickzettel für postgres_select beider Finanz-Agenten: Sonst nimmt das Modell naheliegende Spaltennamen aus der falschen Ansicht.
-// Zwilling von packages/finance/build/workflows/view_hints.ps1; jede Spalte prüft tests/db/finance/test_view_column_hints.sql.
+// Spalten-Spickzettel für postgres_select beider Finanz-Agenten: Sonst nimmt das Modell naheliegende Spaltennamen aus der falschen Ansicht. Jede
+// Spalte prüft tests/db/finance/test_view_column_hints.sql.
 const VIEWS = {
   account_overview: 'id, name = account name, account_holder = owner as a name, Haushalt for a joint account, account_type, balance = always 0 for a depot, use depot_holdings_overview, currency, status, settlement_account_id, balance_eur, label',
   depot_holdings_overview: 'id = holding_id, account_id = depot id, account_name = DEPOT name, name = position (security) name, isin, symbol, shares, book_value, market_value, market_value_eur, price_as_of, price_status = pending: Kurs folgt',

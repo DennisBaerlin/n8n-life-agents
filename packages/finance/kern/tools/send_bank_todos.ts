@@ -1,4 +1,4 @@
-// Was noch bei der Bank einzustellen ist, eine Nachricht je Bank. Zwilling von packages/finance/build/workflows/tools/send_bank_todos.ps1.
+// Was noch bei der Bank einzustellen ist, eine Nachricht je Bank.
 import { defineSendNowTool, type InlineButton, type Json, type Renderer } from '../../../../provisioning/kern/src/types.ts';
 
 const KEYS = ['intro', 'intro_generic', 'howto', 'btn_done', 'btn_done_generic'].map((k) => `finance.bank_todo.${k}`);

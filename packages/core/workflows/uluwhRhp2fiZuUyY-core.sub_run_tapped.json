@@ -24,7 +24,7 @@
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1.1,
       "position": [
-        -660,
+        -1100,
         0
       ],
       "id": "47462884-3c4f-5907-ba8d-b0211d637ef1",
@@ -32,44 +32,148 @@
     },
     {
       "parameters": {
-        "workflowId": {
-          "__rl": true,
-          "value": "npNHyR8HMRX8f8hD",
-          "mode": "list",
-          "cachedResultUrl": "/workflow/npNHyR8HMRX8f8hD",
-          "cachedResultName": "agent.sub_dispatch_tool"
-        },
-        "workflowInputs": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "service": "={{ String($('Start').first().json.service || '') }}",
-            "args": "={{ String($('Start').first().json.args || '') }}",
-            "chat_id": "={{ String($('Start').first().json.chat_id || '') }}"
-          },
-          "matchingColumns": [],
-          "schema": [],
-          "attemptToConvertTypes": false,
-          "convertFieldsToString": true
-        },
+        "operation": "executeQuery",
+        "query": "SELECT gen_random_uuid()::text AS run_id;",
         "options": {}
       },
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
       "position": [
-        -440,
+        -880,
+        0
+      ],
+      "id": "f3b5d304-6b6c-5414-8b77-6faa3fe3c7ff",
+      "name": "Run id",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8095/services",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ run_id: $('Run id').first().json.run_id, service: String($('Start').first().json.service || ''), args: JSON.parse($('Start').first().json.args || '{ }'), chat_id: String($('Start').first().json.chat_id || '') }) }}",
+        "options": {
+          "timeout": 330000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "autodetect"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -660,
         0
       ],
       "id": "4f9b18ec-eeb8-5a10-b1ce-ddaa39f82cb7",
       "name": "Run service",
       "onError": "continueRegularOutput",
-      "alwaysOutputData": true
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_KERN__",
+          "name": "Kern access"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9f8002d1-86e1-5e45-9976-36de9f36acf0",
+              "leftValue": "={{ Number($json.statusCode) === 200 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -440,
+        0
+      ],
+      "id": "fdecf6ea-e7db-5fda-824a-9952ec70e50c",
+      "name": "Answered?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0884e44b-74a7-55bc-8722-c97a5c992915",
+              "leftValue": "={{ !(Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) && $runIndex < 9 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -440,
+        200
+      ],
+      "id": "f37c0741-66a1-56b6-ab3a-f3f4999c9a39",
+      "name": "Retry?"
+    },
+    {
+      "parameters": {
+        "amount": 3,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -660,
+        200
+      ],
+      "id": "7f338979-40f3-5fa9-baa0-987e5d30c9d9",
+      "name": "Pause",
+      "webhookId": "be5e6c29-6174-5e3f-bcfe-890a1403247d"
     },
     {
       "parameters": {
         "operation": "executeQuery",
         "query": "=SELECT core.fn_tap_result($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), tap: String($('Start').first().json.tap || ''), result: $json }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), tap: String($('Start').first().json.tap || ''), result: (Number($json.statusCode) === 200 && $json.body) || null }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -188,15 +292,15 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Ein Knopf startet einen Dienst**\n\nDer Orchestrator (Registry run?) ruft diesen Baustein, wenn ein Knopf-Handler run {service, args, tap} zurückgibt, und wartet nicht. Run service: agent.sub_dispatch_tool prüft Paket und Absender (core.fn_resolve_service) und ruft den Dienst. Tap result (core.fn_tap_result): eine bereitgelegte Frage -> Send question; Zeilen -> Send answer; Fehler oder leere Antwort -> die feste Zeile core.open.run_failed. Danach darf derselbe Knopf wieder starten. Heute: Kurs suchen (finance:search_price).",
+        "content": "## Ablauf\n**Ein Knopf startet einen Dienst**\n\nDer Orchestrator (Registry run?) ruft diesen Baustein, wenn ein Knopf-Handler run {service, args, tap} zurückgibt, und wartet nicht. Run service: Der Dienst kern prüft Paket und Absender (core.fn_resolve_service), führt aus und antwortet mit dem Ergebnis; startet er gerade neu, wird bis zu neunmal mit derselben run_id gefragt. Tap result (core.fn_tap_result): eine bereitgelegte Frage -> Send question; Zeilen -> Send answer; Fehler oder leere Antwort -> die feste Zeile core.open.run_failed. Danach darf derselbe Knopf wieder starten. Heute: Kurs suchen (finance:search_price).",
         "height": 260,
-        "width": 620,
+        "width": 1060,
         "color": 4
       },
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -680,
+        -1120,
         -420
       ],
       "id": "69b0e3d8-6ed9-5aee-85d2-485ba59d1201",
@@ -205,6 +309,17 @@
   ],
   "connections": {
     "Start": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Run id",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Run id": {
       "main": [
         [
           {
@@ -220,7 +335,54 @@
         [
           {
             "index": 0,
+            "node": "Answered?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Answered?": {
+      "main": [
+        [
+          {
+            "index": 0,
             "node": "Tap result",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Retry?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Retry?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pause",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Tap result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Pause": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Run service",
             "type": "main"
           }
         ]

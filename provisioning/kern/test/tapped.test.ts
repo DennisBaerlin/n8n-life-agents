@@ -30,7 +30,7 @@ async function press(run: ServiceDef['run'], o: { service?: string; may?: boolea
   await admin.many("DELETE FROM core.notification_state WHERE source = 'tap_run'");
   await admin.many("SELECT core.fn_morning_reserve('tap_run', $1)", [`${CHAT}:k1`]);
   let failure: unknown = null;
-  await makeTapped(d)(CHAT, { service: o.service ?? 'demo:find', args: { id: 7 }, tap: 'k1' }, o.signal ?? new AbortController().signal).catch((err: unknown) => { failure = err; });
+  await makeTapped(d).runTapped(CHAT, { service: o.service ?? 'demo:find', args: { id: 7 }, tap: 'k1' }, o.signal ?? new AbortController().signal).catch((err: unknown) => { failure = err; });
   return { sent, alerts, failure, held: (await reserved())!.held, runs: await admin.many<JsonObject>('SELECT kind, name, state, error_code FROM agent.runs') };
 }
 

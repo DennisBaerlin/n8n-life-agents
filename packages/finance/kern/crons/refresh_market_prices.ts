@@ -1,4 +1,4 @@
-// Täglicher Kurs-Abruf aller Positionen. Zwilling von packages/finance/build/workflows/cron.refresh_market_prices.ps1, ohne das Nachholen.
+// Täglicher Kurs-Abruf aller Positionen.
 import { defineCron } from '../../../../provisioning/kern/src/types.ts';
 import { refreshMarketPrices } from '../lib/market_prices.ts';
 

@@ -20,16 +20,16 @@
 #
 # Assertion (auto je Case-Form):
 #   - Case hat `expected_route` (orch_cases.json): prueft `Call 'agent.<route>'` im Orchestrator-runData.
-#   - Case hat `expected_tool` (finance_cases.json etc.): prueft, ob genau dieses Write-Tool aufgerufen wurde.
+#   - Case hat `expected_tool` (monitor_cases.json etc.): prueft, ob genau dieses Write-Tool aufgerufen wurde.
 #   - Optional `expected_card_contains` (Liste): diese Texte stehen auf der Bestaetigungs-Karte (Mock-Telegram).
 #
 # Modi:
 #   .\scripts\dev\mock_route_test.ps1                       # Orchestrator-Routing (orch_cases.json)
 #   .\scripts\dev\mock_route_test.ps1 -Discover -Id oc01    # nur feuern + Mock-Log dumpen (Tool-Namen)
-#   .\scripts\dev\mock_route_test.ps1 -TargetWorkflow agent.finance -WebhookPath finance-test `
-#       -CasesFile tests\agent\finance\finance_cases.json   # Agent-Tool-Path (Agent-Node wird auto-erkannt)
-#   Webhook-Pfade je Agent-Ziel: finance-test / advisor-test / monitor-test / guide-test.
-#   ... -Id tc62; ... -Id tc06 -KeepMemory                  # Folge-Nachricht liest die Historie des ersten Falls
+#   .\scripts\dev\mock_route_test.ps1 -TargetWorkflow agent.monitor -WebhookPath monitor-test `
+#       -CasesFile tests\agent\core\monitor_cases.json      # Agent-Tool-Path (Agent-Node wird auto-erkannt)
+#   Webhook-Pfade je Agent-Ziel: monitor-test / guide-test. Agenten umgezogener Pakete prueft der Dienst (provisioning/kern/test/cases*.test.ts).
+#   ... -Id mc07; ... -Id mc01 -KeepMemory                  # Folge-Nachricht liest die Historie des ersten Falls
 #                                                          (Mehr-Tool-Runden im Gedaechtnis wieder einlesen)
 #
 # Voraussetzung: laufendes Substrat + enable_mock_llm.ps1 + enable_mock_telegram.ps1 + .env TEST_HARNESS_SECRET.
@@ -51,7 +51,7 @@ param(
     [string]$ForceAbortId,
     [int]$Timeout = 90,
     [string]$TargetWorkflow = 'agent.orchestrator.main_route',
-    [string]$WebhookPath = 'finance-test',
+    [string]$WebhookPath = 'monitor-test',
     [string]$AgentNode = 'Orchestrator agent',
     [string]$CasesFile = 'tests\agent\core\orch_cases.json',
     # Welche Tool-Node-Namen als Write-Tool zaehlen (expected_tool-Matching). Leer = Default 'tool_*'

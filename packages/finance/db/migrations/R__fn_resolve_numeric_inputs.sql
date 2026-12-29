@@ -6,7 +6,7 @@
 --   Eingabe: p jsonb (Payload), p_money text[], p_exact text[].
 --   Rueckgabe: {ok:true, p:<p, lesbare Strings als JSON-Zahl, leere/Leerzeichen-Strings als ''>, resolved:{key: gelesene Zahl}} |
 --     {ok:false, reason} (erster unlesbarer Key; kein RAISE).
---   resolved gehoert in effective der fn: die Karte zeigt und der Write bucht dann genau die gelesene Zahl (Get-WritePayloadExpr).
+--   resolved gehoert in effective der fn: die Karte zeigt und der Write bucht dann genau die gelesene Zahl (write_tool.ts).
 --   Fehlende Keys und JSON-null bleiben unberuehrt, JSON-Zahlen behalten ihren Wert und stehen ebenfalls in resolved.
 --   Aufruf-Muster (im Body vor jedem Write; im DECLARE die Keys nur ueber fn_parse_numeric_or_null(p, key, geld) lesen, nie per Cast):
 --     v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['amount']);

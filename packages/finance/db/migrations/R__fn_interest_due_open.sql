@@ -80,7 +80,7 @@ ORDER BY p.pe ASC;
 $$;
 
 -- ============================================================
--- fn_interest_to_ask (READ, STABLE) -- was der Zins-Cron heute bucht oder fragt (agent.finance.cron_remind_interest), und welches
+-- fn_interest_to_ask (READ, STABLE) -- was der Zins-Cron heute bucht oder fragt (Zeitplan finance.remind_interest), und welches
 --   Vorkommen tool_book_interest zu einem genannten Konto bucht: eine Auswahl fuer beide, sonst bucht die Antwort eine andere Periode.
 --   Eingabe: p_until (Stichtag), p_account_id (NULL = Cron, alle Konten). Rueckgabe je Vorkommen aus fn_interest_due_open: account_id, value_date, period_end,
 --     account_name, account_label, currency, amount (fn_interest_amount_due), auto_post. Aufsteigend nach period_end.

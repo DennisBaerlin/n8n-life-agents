@@ -2,14 +2,14 @@
 -- fn_handoff_tool_spec (READ, IMMUTABLE) -- die Eingabe-Form der Werkzeuge, die eine vereinbarte Plan-Aufgabe eintragen
 --   Eine Adresse fuer finance.fn_handoff_precheck (fertiger Aufruf), finance.fn_handoff_diff und finance.fn_with_handoff.
 --   Je Werkzeug-Schluessel (Manifest-Name ohne tool_): kinds (Vormerkungs-Arten, wie advisors.finance.handoff_tools im
---   Manifest), type (Art der eingetragenen Sache in entered_refs), inputs (Start-Knoten-Felder des Werkzeugs ohne
---   handoff_task_id, Build-Trigger in packages/finance/build/workflows/tools/<tool>.ps1), required (Pflicht fuer einen Tipp),
+--   Manifest), type (Art der eingetragenen Sache in entered_refs), inputs (Felder des Werkzeugs ohne
+--   handoff_task_id, packages/finance/kern/tools/<tool>.ts), required (Pflicht fuer einen Tipp),
 --   one_of (je Liste mindestens eines), requires_if ({feld: [Pflicht, wenn feld gesetzt]}), target (Namens-Feld der
 --   geaenderten Sache, nur set_*), refs ({feld: {type, account_types?}} = Namen, die das Werkzeug ueber einen fn_resolve_*
 --   aufloest), state ({feld: Feld aus finance.fn_handoff_ref_state} = was der Unterschied Soll gegen Ist vergleicht).
 --   Werkzeug-Eingaben sind Namen, keine Kennungen: das Werkzeug loest sie selbst auf; die Vorpruefung setzt deshalb den
 --   gespeicherten Namen der eindeutig gefundenen Sache ein.
---   Drift: inputs und kinds muessen zum Start-Knoten bzw. zum Manifest passen (Pruefung im contract_lint).
+--   Drift: inputs und kinds muessen zu den Werkzeug-Feldern bzw. zum Manifest passen (Pruefung im contract_lint).
 --   Rueckgabe jsonb {<tool>: {...}}. Tests: tests/db/finance/test_fn_handoff_precheck.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_handoff_tool_spec()

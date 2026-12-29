@@ -1,0 +1,15 @@
+{
+  " | ": {"ok":false,"error":"No file_id given.","failed_file_id":"","mime":"","file_ids":[]},
+  "none | null": {"ok":false,"error":"No file_id given.","failed_file_id":"","mime":"","file_ids":[]},
+  "f1 | f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,f10": {"ok":false,"error":"More than 10 files in one call - call this tool in several groups of at most 10 files.","failed_file_id":"","mime":"","file_ids":[]},
+  "f1 | zip1": {"ok":false,"error":"File zip1: unsupported file type application/octet-stream (send a photo or PDF) Nothing was read - call this tool again without this file_id.","failed_file_id":"zip1","mime":"","file_ids":[]},
+  "csv1 | f1": {"ok":false,"error":"File csv1: this is a CSV file, not a photo or PDF Nothing was read - call this tool again without this file_id.","failed_file_id":"csv1","mime":"text/csv","file_ids":[]},
+  "f1 | lost1, zip2": {"ok":false,"error":"File lost1: no binary file received from Telegram Nothing was read - call this tool again without this file_id.","failed_file_id":"lost1","mime":"","file_ids":[]},
+  "zip1 | ": {"ok":false,"error":"unsupported file type application/octet-stream (send a photo or PDF)","failed_file_id":"zip1","mime":"","file_ids":[]},
+  "lost1 | ": {"ok":false,"error":"no binary file received from Telegram","failed_file_id":"lost1","mime":"","file_ids":[]},
+  "big1 | big2,big3": {"ok":false,"error":"These files are too large together - call this tool in smaller groups of files.","failed_file_id":"","mime":"","file_ids":[]},
+  "big1 | big2": {"ok":true,"error":"","failed_file_id":"","mime":"","file_ids":["big1","big2"]},
+  "f1 | gone1,gone2": {"ok":false,"error":"Only 1 of 3 files could be fetched - ask the user to send them again.","failed_file_id":"","mime":"","file_ids":[]},
+  "f1 | gone1,zip1": {"ok":false,"error":"Only 2 of 3 files could be fetched - ask the user to send them again.","failed_file_id":"","mime":"","file_ids":[]},
+  "gone1 | ": {"ok":false,"error":"Only 0 of 1 files could be fetched - ask the user to send them again.","failed_file_id":"","mime":"","file_ids":[]}
+}

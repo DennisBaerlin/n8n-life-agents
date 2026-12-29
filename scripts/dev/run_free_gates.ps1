@@ -7,7 +7,7 @@
 # Unterbau: Docker-Verbund (bootstrap_test_stack.ps1, braucht N8NTEST_STACK_PORTS; -Reset = Schnappschuss, als CI-Kind mit
 # GITHUB_ACTIONS=true kalt ohne Schnappschuss (-NoSnapshot); -Cold = vorher -Down).
 # Voraussetzung: .env im Checkout (TEST_HARNESS_SECRET u. a.; ein frischer Worktree hat keine, CI legt sie mit new_ci_env.ps1 an).
-# Fallen bei Handarbeit: fehlende Mock-Vorbedingung (infra_test braucht mock_paperless), ein aus Bash
+# Fallen bei Handarbeit: fehlende Mock-Vorbedingung (infra_test braucht mock_llm), ein aus Bash
 # uebergebenes -WriteTools kommt als ein String an, und eine psql-NOTICE bricht unter *>-Umleitung ab.
 #
 # Parallel: -Parallel verteilt die Substrat-Suiten auf zwei Substrate
@@ -33,7 +33,7 @@
 # (je Container benannt: den TEMP-Ordner teilen alle Sessions desselben Windows-Nutzers).
 # Sperre je Container (scripts/lib/container_lock.ps1): ein zweiter Lauf auf denselben Containern bricht ab, Kind-Laeufe nutzen sie mit.
 #   .\scripts\dev\run_free_gates.ps1 -Suites mr_guide,hitl_gate   # nur diese Substrat-Suiten, ohne db_test (mit -Reset frisches Substrat)
-#   .\scripts\dev\run_free_gates.ps1 -Suites backup              # ein Name ohne _<n> faehrt alle Teile backup_<n> (ausser OnRequest)
+#   .\scripts\dev\run_free_gates.ps1 -Suites backup              # ein Name ohne _<n> faehrt alle Teile backup_<n>
 # -Child / -ResultFile sind intern (Kind-Prozess eines -Parallel-Laufs, je Stueck ein Job in .github/workflows/free-gates.yml).
 #   Ein Kind schreibt Minuten und SKIP-Zeilen je Suite ins Log und, in GitHub Actions, in die Job-Zusammenfassung.
 # -ListPlan gibt die Suiten aus, die dieser Aufruf fahren wuerde (Selbsttest: scripts/dev/run_free_gates_filter_test.ps1).
@@ -102,41 +102,10 @@ $Gates = [ordered]@{
     # twin_<Paket>: derselbe Auftrag unter n8n und im Dienst kern, nur fuer Pakete, die noch in n8n laufen. Die Teile bildet Get-TwinPlan
     # (scripts/lib/twin_run.ps1) nach geschaetzter Dauer; Min = geschaetzte Durchgaenge plus 0,5 fuer Umschalten und Aufwaermen, nach dem ersten
     # Lauf messen. So viele Teile, dass jeder samt Ruestzeit (rund 2 min) unter 5 min bleibt.
-    # OnRequest: laeuft nur, wenn -Suites es mit Nummer nennt. Alle Faelle der Finanzen braucht nur die Umstellung, sonst reichen die vier Teile: In sie faellt,
-    # weil die laengsten Faelle zuerst verteilt werden, auch der Fall mit den eingebauten Fehlern und der mit Ablauf.
-    twin_paperless_1 = @{ Min = 1.6; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'paperless'; Shard = '1/1' } }
     twin_core_1 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '1/4' } }
     twin_core_2 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '2/4' } }
     twin_core_3 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '3/4' } }
     twin_core_4 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '4/4' } }
-    twin_finance_1 = @{ Min = 5.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '1/28' } }
-    twin_finance_2 = @{ Min = 5.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '2/28' } }
-    twin_finance_3 = @{ Min = 5.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '3/28' } }
-    twin_finance_4 = @{ Min = 5.0; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '4/28' } }
-    twin_finance_5 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '5/28' } }
-    twin_finance_6 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '6/28' } }
-    twin_finance_7 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '7/28' } }
-    twin_finance_8 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '8/28' } }
-    twin_finance_9 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '9/28' } }
-    twin_finance_10 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '10/28' } }
-    twin_finance_11 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '11/28' } }
-    twin_finance_12 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '12/28' } }
-    twin_finance_13 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '13/28' } }
-    twin_finance_14 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '14/28' } }
-    twin_finance_15 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '15/28' } }
-    twin_finance_16 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '16/28' } }
-    twin_finance_17 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '17/28' } }
-    twin_finance_18 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '18/28' } }
-    twin_finance_19 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '19/28' } }
-    twin_finance_20 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '20/28' } }
-    twin_finance_21 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '21/28' } }
-    twin_finance_22 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '22/28' } }
-    twin_finance_23 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '23/28' } }
-    twin_finance_24 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '24/28' } }
-    twin_finance_25 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '25/28' } }
-    twin_finance_26 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '26/28' } }
-    twin_finance_27 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '27/28' } }
-    twin_finance_28 = @{ Min = 5.0; OnRequest = $true; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'finance'; Shard = '28/28' } }
     hitl_gate     = @{ Min = 5.0; Script = 'scripts\dev\hitl_gate_test.ps1' }
     hitl_card     = @{ Min = 5.0; Script = 'scripts\dev\hitl_card_test.ps1' }   # Karten als Bild und ihr Schutz; Min geschaetzt, nach dem ersten Lauf messen
     cron_text_1   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '1/2' } }   # Datums-Paritaet nur hier
@@ -152,12 +121,8 @@ $Gates = [ordered]@{
     mr_orch_1     = @{ Min = 3.6; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '1/3' } }
     mr_orch_2     = @{ Min = 2.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '2/3' } }
     mr_orch_3     = @{ Min = 2.4; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '3/3' } }
-    mr_finance_1  = @{ Min = 1.5; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance'; WebhookPath = 'finance-test'; CasesFile = 'tests\agent\finance\finance_cases.json'; Shard = '1/2' } }
-    mr_finance_2  = @{ Min = 2.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance'; WebhookPath = 'finance-test'; CasesFile = 'tests\agent\finance\finance_cases.json'; Shard = '2/2' } }
-    mr_advisor    = @{ Min = 1.6; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.finance_advisor'; WebhookPath = 'advisor-test'; CasesFile = 'tests\agent\finance\advisor_cases.json' } }
     mr_guide      = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.guide'; WebhookPath = 'guide-test'; CasesFile = 'tests\agent\core\guide_cases.json' } }
     mr_monitor    = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.monitor'; WebhookPath = 'monitor-test'; CasesFile = 'tests\agent\core\monitor_cases.json' } }
-    mr_paperless  = @{ Min = 0.1; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.paperless_assistant'; WebhookPath = 'paperless-test'; CasesFile = 'tests\agent\paperless\paperless_cases.json'; AgentNode = 'Document Agent' } }
     # real_ingress: fuenf Teile, weil zwei Faelle allein rund 2,5 Min brauchen (ri116, ri132) und das Teil mit ihnen unter der Grenze bleiben
     # muss. Min der Teile aus den Fall-Zeiten der frueheren drei Teile gerechnet (Select-TestShard teilt nach Fallzahl); nach dem ersten
     # Lauf mit fuenf Teilen aus der Job-Zusammenfassung nachziehen.
@@ -176,13 +141,8 @@ $Gates = [ordered]@{
 # freier Buendel, weil jedes Stueck dann ein Ausschnitt einer Reihenfolge ist, die lokal schon auf einem Substrat laeuft. Ein Stueck
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
-$GroupA = @('infra', '|', 'twin_paperless_1', '|', 'twin_core_1', '|', 'twin_core_2', '|', 'twin_core_3', '|', 'twin_core_4', '|', 'twin_finance_1', '|',
-    'twin_finance_2', '|', 'twin_finance_3', '|', 'twin_finance_4', '|', 'twin_finance_5', '|', 'twin_finance_6', '|', 'twin_finance_7', '|',
-    'twin_finance_8', '|', 'twin_finance_9', '|', 'twin_finance_10', '|', 'twin_finance_11', '|', 'twin_finance_12', '|', 'twin_finance_13', '|',
-    'twin_finance_14', '|', 'twin_finance_15', '|', 'twin_finance_16', '|', 'twin_finance_17', '|', 'twin_finance_18', '|', 'twin_finance_19', '|',
-    'twin_finance_20', '|', 'twin_finance_21', '|', 'twin_finance_22', '|', 'twin_finance_23', '|', 'twin_finance_24', '|', 'twin_finance_25', '|', 'twin_finance_26', '|', 'twin_finance_27', '|', 'twin_finance_28', '|',
-            'cron_text_1', '|', 'cron_text_2', '|', 'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_finance_1', '|', 'mr_finance_2', 'mr_advisor',
-            'mr_guide', 'mr_monitor', 'mr_paperless')
+$GroupA = @('infra', '|', 'twin_core_1', '|', 'twin_core_2', '|', 'twin_core_3', '|', 'twin_core_4', '|', 'cron_text_1', '|', 'cron_text_2', '|',
+            'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_guide', 'mr_monitor')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime_1', '|', 'runtime_2', '|',
             'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'hitl_card', '|',
             'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', 'real_ingress_2', 'real_ingress_3', '|', 'real_ingress_4', '|', 'real_ingress_5', '|',
@@ -245,10 +205,9 @@ function Get-ShardPartProblems([System.Collections.IDictionary]$Table) {
 $shardProblems = @(Get-ShardPartProblems $Gates)
 if ($shardProblems) { throw "run_free_gates: Fall-Teile unvollstaendig oder uneinheitlich (jeder Fall muss genau einmal laufen): $($shardProblems -join '; ')" }
 $GroupA = @($GroupA | Where-Object { $_ -ne '|' }); $GroupB = @($GroupB | Where-Object { $_ -ne '|' })
-$Always = @($Gates.Keys | Where-Object { -not $Gates[$_].OnRequest })
-# -Suites <name> ohne eigene Suite, aber mit Teilen <name>_<n>: alle Teile in Reihenfolge, die von selbst laufen.
+# -Suites <name> ohne eigene Suite, aber mit Teilen <name>_<n>: alle Teile in Reihenfolge.
 $Suites = @(foreach ($s in $Suites) {
-    $parts = @($Always | Where-Object { $_ -match ('^' + [regex]::Escape($s) + '_[0-9]+$') })
+    $parts = @($Gates.Keys | Where-Object { $_ -match ('^' + [regex]::Escape($s) + '_[0-9]+$') })
     if ($Gates.Contains($s) -or -not $parts) { $s } else { $parts }
 })
 $unknown = @($GroupA + $GroupB + $Suites | Where-Object { -not $Gates.Contains($_) })
@@ -256,13 +215,12 @@ if ($unknown) { throw "Unbekannte Suite(n): $($unknown -join ', ')" }
 $twice = @($GroupA + $GroupB | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
 $absent = @($Gates.Keys | Where-Object { $_ -notin ($GroupA + $GroupB) })
 if ($twice -or $absent) { throw "run_free_gates: jede Suite muss in genau einer Gruppe stehen (`$GroupA/`$GroupB). Doppelt: $($twice -join ', '); fehlt: $($absent -join ', ')" }
-$GroupA = @($GroupA | Where-Object { $_ -in $Always }); $GroupB = @($GroupB | Where-Object { $_ -in $Always })
 if ($ListSuites) { ConvertTo-Json -InputObject @($Gates.Keys) -Compress; exit 0 }
 # Je CI-Job ein Eintrag "suite,suite,..." (Reihenfolge = Laufreihenfolge); free-gates.yml reicht ihn an -Suites weiter. Mit -Suites
 # (Handstart mit Auswahl) nur die Jobs, die eine gewaehlte Suite tragen, gekuerzt auf diese; die Stuecke bleiben Ausschnitte.
 if ($ListJobs) {
     $out = foreach ($j in $Jobs) {
-        $keep = @(if ($Suites.Count) { $j | Where-Object { $_ -in $Suites } } else { $j | Where-Object { $_ -in $Always } })
+        $keep = @(if ($Suites.Count) { $j | Where-Object { $_ -in $Suites } } else { $j })
         if ($keep.Count) { $keep -join ',' }
     }
     ConvertTo-Json -InputObject @($out) -Compress; exit 0
@@ -271,7 +229,7 @@ if ($ListJobs) {
 # immer alle Suiten, ein Filter dazu waere still wirkungslos -> Fehler statt Ignorieren.
 if ($Parallel -and $Suites.Count -gt 0 -and -not $Child) { throw '-Suites und -Parallel schliessen sich aus (Parallel verteilt immer alle Suiten).' }
 $Filtered = ($Suites.Count -gt 0 -and -not $Child)
-$Planned = if ($Filtered) { @($Suites) } else { $Always }
+$Planned = if ($Filtered) { @($Suites) } else { @($Gates.Keys) }
 if ($ListPlan) { ConvertTo-Json -InputObject @($Planned) -Compress; exit 0 }
 if ($ListScripts) { ConvertTo-Json -InputObject @($Gates.Keys | ForEach-Object { [ordered]@{ Suite = $_; Script = $Gates[$_].Script } }) -Compress; exit 0 }
 # Vor der Sperre: ein Abbruch hier liesse sonst die Sperrdatei liegen.
@@ -420,7 +378,7 @@ Exit-TestContainerLock $lockNames
 
 # Vollstaendigkeit: jede Suite hat genau ein Ergebnis (ein fehlendes Kind-Ergebnis oder ein verschlucktes rotes darf nie
 # als "alles gruen" durchgehen).
-foreach ($n in $(if ($Filtered) { $Planned } else { $Always + 'db' })) {
+foreach ($n in $(if ($Filtered) { $Planned } else { @($Gates.Keys) + 'db' })) {
     if (-not ($results | Where-Object { $_.Suite -eq $n })) {
         $results.Add([pscustomobject]@{ Suite = $n; Substrat = '-'; Ok = $false; Exit = 98; Minuten = 0; Ergebnis = 'kein Ergebnis (nicht gelaufen?)' })
     }

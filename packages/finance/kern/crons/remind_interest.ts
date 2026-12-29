@@ -1,5 +1,4 @@
 // Tägliche und wöchentliche Zinsgutschriften bucht der Lauf still; nach allen anderen fragt die Morgen-Nachricht (finance.fn_interest_morning).
-// Zwilling von packages/finance/build/workflows/cron.remind_interest.ps1.
 import { defineCron } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineCron({

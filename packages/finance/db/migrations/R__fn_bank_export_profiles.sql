@@ -3,7 +3,7 @@
 --   Die eine Adresse fuer "welche Bank kann Datei-Import": fn_bank_export_normalize erkennt das Profil per Kopfzeilen-
 --   Signatur (alle required-Spalten in einer der ersten 20 Zeilen; Muster Portfolio Performance Extractor / beangulp
 --   identify()), fn_bank_export_account_profile ordnet ein Konto per bank_pattern zu (Monats-Erinnerung, Onboarding).
---   Das Dateiformat (CSV/xlsx) kennt das Profil nicht: der Leser im Workflow liefert ein rohes Raster.
+--   Das Dateiformat (CSV/xlsx) kennt das Profil nicht: der Leser liefert ein rohes Raster.
 --   Neues Profil = ein Eintrag hier + eine fn_bank_export_normalize_<bank> + ein CASE-Zweig im Dispatcher + Golden-File-Test.
 --   printed_balance: die Datei druckt Zeitraum + Anfangs-/Endstand (gedruckter Auszug, kein Owner-Saldo noetig);
 --   sonst nennt der Owner den App-Kontostand.

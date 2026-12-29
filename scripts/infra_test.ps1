@@ -198,8 +198,7 @@ function Test-KernCard($Case) {
             Invoke-KernDocker 'Neustart des Test-Dienstes kern' @('restart', '-t', '40', $TestKern.Name) | Out-Null
             Wait-KernHealth
         }
-        Invoke-HitlResume -Url (Get-HitlResumeUrl -Request $card -Approved $true -BridgeUrl $N8N_URL)
-        # Uebergeht den Lauf des Tipps, der frueher endet. Selbst tippt er hier nicht: Die Karte des Dienstes traegt keine n8n-Lauf-Kennung.
+        # Tippt die Karte und uebergeht den Lauf des Tipps, der frueher endet.
         $orch = Wait-ExecResolvingGates -WfId $in.OrchWfId -AfterId $before -Approve $true -Container $db -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
         if ($orch.status -ne 'success') { "Lauf des Verteilers: '$($orch.status)', erwartet success" }
         $sent = @(Get-MockTelegramRequests -Container $db)

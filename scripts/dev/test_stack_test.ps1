@@ -334,6 +334,14 @@ Assert-That ((Compare-AdjustedCard $c1 $c2.Replace('15,99', '12,99') @('Abbuchun
 Assert-That ((Compare-AdjustedCard $c1 $c1 @('Abbuchungstag')) -match 'nichts') 'Anpassen: zweite Karte gleich der ersten = Befund'
 Assert-That ((Compare-AdjustedCard $c1 '' @('Abbuchungstag')) -match 'fehlt') 'Anpassen: keine zweite Karte = Befund'
 Assert-That ((Test-HitlTapExecution $tapRun) -and -not (Test-HitlTapExecution $mainRun) -and -not (Test-HitlTapExecution $null)) 'Wait-ExecResolvingGates: der Lauf eines Karten-Tipps zaehlt nicht als Ergebnis'
+& {   # Karte des Dienstes kern: ohne -Kern wie bisher unbekannt (0), mit -Kern ihre Kennung, sonst wartet ein Lauf bis zur Zeitgrenze
+    $script:cardRow = 'kern-6a8ce7e8-2be5-4a1a-a48d-4e4d0f972f84-2'
+    function Get-TestN8nConnection { @{ Container = 'x' } }
+    function Invoke-TestN8nPsql { [pscustomobject]@{ Code = 0; Output = @($script:cardRow) } }
+    $tap = 'http://127.0.0.1:1/hitl-tap?cb=' + [uri]::EscapeDataString("hitl:$('a' * 32):a") + '&chat=1&msg=2'
+    $k = Get-HitlExecId -Url $tap -Kern; $k0 = Get-HitlExecId -Url $tap; $script:cardRow = '4711'; $n = Get-HitlExecId -Url $tap -Kern; $script:cardRow = ''; $none = Get-HitlExecId -Url $tap -Kern
+    Assert-That ($k -ceq 'kern-6a8ce7e8-2be5-4a1a-a48d-4e4d0f972f84-2' -and $k0 -eq 0 -and $n -is [int] -and $n -eq 4711 -and $none -eq 0) 'Karten-Kennung: Dienst kern als Text, n8n als Zahl, noch nicht erkennbar 0'
+}
 $e = ConvertFrom-DotEnvLine 'TEST_TELEGRAM_BOT_TOKEN="123456:ABC-def"'
 Assert-That ($e.Name -eq 'TEST_TELEGRAM_BOT_TOKEN' -and $e.Value -eq '123456:ABC-def') '.env: doppelte Anfuehrungszeichen um den Wert fallen ab'
 $e = ConvertFrom-DotEnvLine "  KEY = 'a=b c' "

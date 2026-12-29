@@ -302,7 +302,7 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
     $agents = @(Get-RoutedAgent -Tools $nodes -RouteAgents $routeAgents)
     $conv = ConvertTo-BotOutputs (Get-MockTelegramRequests -Container $Container)
 
-    $usage = @(Get-LlmUsage -Container $Container -AfterCursor $cursor)
+    $usage = @(Get-LlmUsage -Container $Container -AfterCursor $cursor) + @(Add-KernUsage)
     $cost = 0.0; $unpriced = 0
     foreach ($u in $usage) { $c = Get-LlmRequestCost -Row $u -Prices $prices; if ($c) { $cost += $c.Cost } else { $unpriced++ } }
     $models = @($usage | Group-Object { "$($_.model)" } | ForEach-Object { "$($_.Name) x$($_.Count)" })
@@ -383,7 +383,14 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
 }
 
 $runStart = Get-Date
-$runCursor = Get-LlmUsageCursor -Container $Container
+$runCursor = Get-LlmUsageCursor -Container $Container; $runKernSince = Get-SqlValue 'SELECT clock_timestamp();'
+$script:kernUsage = @(); $script:kernUsed = $false
+# Seit dem letzten Aufruf neue Zeilen des Dienstes, auch verspaetete einer frueheren Runde. Gesammelt, weil fresh_household core.llm_usage leert.
+function Add-KernUsage {
+    if (-not $script:kernUsed) { return }
+    $new = @(Select-NewUsage (Get-KernUsage $Container $runKernSince) (@(Get-LlmUsage -Container $Container -AfterCursor $runCursor) + $script:kernUsage))
+    $script:kernUsage += $new; $new
+}
 $failed = 0
 $results = @()
 $judgeBundle = @()
@@ -394,7 +401,10 @@ Write-Host "Durchspiel ($mode) -- $($cases.Count) Fall/Faelle  (Eingang: $($ingr
 if ($Real) { Write-Host "  KOSTET LLM-Credits." -ForegroundColor Yellow }
 Write-Host ("-" * 64)
 
+Enter-TestSubstrateLock   # vor dem try: Bei belegtem Verbund darf auch das finally den Dienst des anderen Laufs nicht anhalten
 try {
+Set-OwnerTelegramPairing -Container $Container   # ohne gekoppelten Owner schreibt der Installer keine kern.env
+Start-TestKernForCases $Container $RepoRoot $cases $routeAgents -RealLlm:$Real; $script:kernUsed = [bool]$TestKern.Mode
 Restore-ClosedAccounts   # Rest eines frueher abgebrochenen Laufs, auch wenn dieser Lauf keinen no_cash_account-Fall hat
 foreach ($tc in $cases) {
     Write-Host ""
@@ -479,6 +489,7 @@ foreach ($tc in $cases) {
     if ($td) { Write-Host "    [FAIL] $td" -ForegroundColor Red; $failed++ }
     # Auch bei Ctrl-C oder Fehler: wartende Karten-Executions stoppen, Karten-Sperre loesen (lib/paid_guard.ps1).
     Invoke-PaidRunCleanup -Container $Container -WorkflowId @($OrchWfId)
+    try { Stop-KernCases; [void]@(Add-KernUsage) } catch { Write-Host "    [FAIL] $($_.Exception.Message)" -ForegroundColor Red; $failed++ }
     # Geschlossene Geldkonten wieder oeffnen, __E2E__-Konten wegraeumen.
     try { Restore-ClosedAccounts } catch { Write-Host "    [FAIL] Wiederherstellung: $($_.Exception.Message)" -ForegroundColor Red; $failed++ }
     # fresh_household hat das Substrat geleert (und der Fall Daten angelegt, die nicht alle __E2E__ heissen): erst leeren, dann den
@@ -496,7 +507,7 @@ if (-not $OutDir) { $OutDir = Join-Path $RepoRoot '.local\conversation_runs' }
 $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $base  = Join-Path $OutDir "$stamp-$mode"
 
-$allUsage = @(Get-LlmUsage -Container $Container -AfterCursor $runCursor)
+$allUsage = @(Get-LlmUsage -Container $Container -AfterCursor $runCursor) + $script:kernUsage
 $md = New-Object System.Text.StringBuilder
 [void]$md.AppendLine("# Durchspiel ($mode) $((Get-Date).ToString('yyyy-MM-dd HH:mm'))")
 [void]$md.AppendLine("")

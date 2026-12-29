@@ -1,6 +1,6 @@
 // Zusammenbau: Start, Aufräumen nach einem Absturz, nur ein Kern je Datenbank, Zeitplan mit echtem Schreibweg, Stopp, eigener Prozess.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
@@ -9,6 +9,7 @@ import type { Db, FnName, HttpClient, JsonObject, Queryable, ReadContext } from 
 import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until, waitingAlarms, writeFamily } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import { keyWatch } from './tool_bench.ts';
+import { ABORT_WAIT_MS, STOP_WAIT_MS } from '../src/main.ts';
 import type { KernUnderTest } from '../src/main.ts';
 
 let db: Db;
@@ -530,6 +531,31 @@ test('Werkzeug im laufenden Dienst: Datei von Telegram, Texte und Zugangsdaten k
 test('Gescheiterter Start gibt den Platz wieder frei', async () => {
   await assert.rejects(kern({ db, packagesDir: '/gibt/es/nicht' }));
   await (await kern({ db })).stop();
+});
+
+// Wie viele Millisekunden stop_grace_period des Dienstes kern zu kurz ist; null bei ausgeschaltetem Eingang. 10 s bleiben für begonnene Schreibvorgänge.
+function graceMissing(compose: string): number | null {
+  const service = /^ {2}kern:\r?\n((?: {3,}.*\r?\n|\s*\r?\n)*)/m.exec(compose)?.[1] ?? '';
+  const ingress = /^ {6}KERN_INGRESS: "(on|off)"/m.exec(service)?.[1];
+  const grace = /^ {4}stop_grace_period: (\d+)s(?!\S)/m.exec(service)?.[1];
+  assert.ok(ingress && grace, 'KERN_INGRESS oder stop_grace_period (in Sekunden) des Dienstes kern in compose.yml nicht gefunden');
+  return ingress === 'off' ? null : Math.max(0, STOP_WAIT_MS + ABORT_WAIT_MS + 10_000 - Number(grace) * 1000);
+}
+
+test('Docker lässt dem Dienst beim Stopp genug Zeit für laufende Antworten', (t) => {
+  const missing = graceMissing(readFileSync(join(REPO, 'provisioning', 'compose', 'compose.yml'), 'utf8'));
+  if (missing === null) { t.skip('Eingang aus: Die Antworten sendet noch n8n'); return; }
+  assert.equal(missing, 0, 'stop_grace_period ist um so viele Millisekunden zu kurz');
+});
+
+// Laufende Antworten bekommen 120 s wie bei n8n (UPGRADE_DRAIN_SECS), dazu 5 s und 10 s: 135 s.
+test('Eine zu kurze Frist in compose.yml fällt auf, sobald der Eingang an ist', () => {
+  const compose = (ingress: string, grace: string): string =>
+    `services:\n  kern:\n    stop_grace_period: ${grace}   # Rest\n    environment:\n      KERN_INGRESS: "${ingress}"\n\n  master:\n    stop_grace_period: 300s\n`;
+  for (const [ingress, grace, want] of [['on', '40s', 95_000], ['on', '134s', 1000], ['on', '135s', 0], ['on', '150s', 0], ['off', '40s', null]] as const) {
+    assert.equal(graceMissing(compose(ingress, grace)), want, `${ingress} ${grace}`);
+  }
+  assert.throws(() => graceMissing(compose('on', '2m30s')), /nicht gefunden/);
 });
 
 test('Eigener Prozess: meldet sich, endet auf SIGTERM mit 0, bei falscher Einstellung mit 1', async (t) => {

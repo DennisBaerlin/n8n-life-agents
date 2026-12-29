@@ -4,6 +4,7 @@
 --   Rückgabe Liste, neueste zuerst: {ok:true, runs:[{run_id, kind, name, state, error_code, started_at, finished_at, ms, steps (Zahl),
 --     parent_run_id}]}. Mit run_id: {ok:true, run:{…, task?, output?}, steps:[{seq, kind, name, ok, code, ms, input_tokens, output_tokens,
 --     content?}]} | {ok:false, error:'unknown_run'} (auch bei einer Kennung, die keine UUID ist).
+--   Ein fertiger Zeitplan-Lauf steht nicht in der Liste, nur unter seiner run_id: core.llm_probe allein füllte sie sonst alle 40 Minuten.
 --   task, output und content nur mit content = true; nach runtime.run_content_days sind sie leer.
 --   Tests: tests/db/core/test_fn_run_overview.sql
 -- ============================================================
@@ -32,6 +33,7 @@ BEGIN
       FROM (SELECT * FROM agent.runs
              WHERE (v_one IS NULL OR run_id = v_one)
                AND (state = 'failed' OR v_one IS NOT NULL OR NOT COALESCE((p->>'errors')::boolean, false))
+               AND (v_one IS NOT NULL OR kind <> 'cron' OR state <> 'done')
              ORDER BY started_at DESC, run_id
              LIMIT LEAST(GREATEST(COALESCE((p->>'limit')::int, 20), 1), 200)) r;
     IF v_one IS NULL THEN

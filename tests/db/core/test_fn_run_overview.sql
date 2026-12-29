@@ -4,7 +4,7 @@
 BEGIN;
 
 DO $$
-DECLARE r jsonb; v_root uuid; v_child uuid; v_open uuid;
+DECLARE r jsonb; v_root uuid; v_child uuid; v_open uuid; v_quiet uuid; v_bad uuid;
 BEGIN
   DELETE FROM agent.runs;
   v_root := (agent.fn_run_start('{"kind":"agent","name":"demo_router","chat_id":"900501","task":"Auftrag"}')->>'run_id')::uuid;
@@ -34,10 +34,21 @@ BEGIN
   IF agent.fn_run_overview(jsonb_build_object('run_id', gen_random_uuid())) IS DISTINCT FROM '{"ok":false,"error":"unknown_run"}'::jsonb
      OR agent.fn_run_overview('{"run_id":"abc"}') IS DISTINCT FROM '{"ok":false,"error":"unknown_run"}'::jsonb THEN RAISE EXCEPTION 'FAIL overview [unbekannt]'; END IF;
 
+  -- Ein fertiger Zeitplan-Lauf nimmt keinen Platz weg: Er ist hier der neueste, limit 1 nennt trotzdem den davor.
+  v_quiet := (agent.fn_run_start('{"kind":"cron","name":"core.demo"}')->>'run_id')::uuid;
+  v_bad := (agent.fn_run_start('{"kind":"cron","name":"core.demo"}')->>'run_id')::uuid;
+  PERFORM agent.fn_run_finish(jsonb_build_object('run_id', v_quiet, 'state', 'done'));
+  PERFORM agent.fn_run_finish(jsonb_build_object('run_id', v_bad, 'state', 'failed', 'error_code', 'db_42501'));
+  UPDATE agent.runs SET started_at = now() - interval '30 seconds' WHERE run_id = v_bad;
+  IF jsonb_path_query_array(agent.fn_run_overview('{}'), '$.runs[*].run_id') IS DISTINCT FROM to_jsonb(ARRAY[v_bad, v_open, v_child, v_root])
+     OR jsonb_path_query_array(agent.fn_run_overview('{"limit":1}'), '$.runs[*].run_id') IS DISTINCT FROM to_jsonb(ARRAY[v_bad])
+     OR jsonb_path_query_array(agent.fn_run_overview('{"errors":true}'), '$.runs[*].run_id') IS DISTINCT FROM to_jsonb(ARRAY[v_bad, v_child])
+     OR agent.fn_run_overview(jsonb_build_object('run_id', v_quiet))->'run'->>'state' IS DISTINCT FROM 'done' THEN RAISE EXCEPTION 'FAIL overview [Zeitpläne]'; END IF;
+
   INSERT INTO agent.runs (kind, name) SELECT 'cron', 'core.demo' FROM generate_series(1, 250);
   IF (SELECT array_agg(jsonb_array_length(agent.fn_run_overview(q)->'runs') ORDER BY o) FROM unnest(ARRAY['{}', '{"limit":0}', '{"limit":50}', '{"limit":999}']::jsonb[]) WITH ORDINALITY t(q, o))
      IS DISTINCT FROM ARRAY[20, 1, 50, 200] THEN RAISE EXCEPTION 'FAIL overview [Zahl]'; END IF;
-  RAISE NOTICE 'PASS overview [Liste, gescheiterte, ein Lauf ohne und mit Inhalt, unbekannt, Zahl 1 bis 200]';
+  RAISE NOTICE 'PASS overview [Liste, gescheiterte, ein Lauf ohne und mit Inhalt, unbekannt, fertige Zeitpläne nur mit Kennung, Zahl 1 bis 200]';
 END $$;
 
 ROLLBACK;

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
-import { contextFor, makeRunner, withTask, type RunnerDeps, type StoppableRunner } from '../src/agent.ts';
+import { contextFor, makeRunner, RUN_MS, withTask, type RunnerDeps, type StoppableRunner } from '../src/agent.ts';
 import { makeErrorNotifier } from '../src/error_notify.ts';
 import { tellPause } from '../src/ingress/pause.ts';
+import { makeThinking } from '../src/ingress/thinking.ts';
 import type { Turn } from '../src/ingress/turn.ts';
 import { loadRegistry, specialistNames } from '../src/loader.ts';
 import { makeModel } from '../src/model.ts';
@@ -374,6 +375,14 @@ test('Zeitgrenze: run_timeout, Alarm; der Nutzer bekommt eine Meldung', async ()
   assert.ok(r.status === 'failed' && r.code === 'run_timeout', JSON.stringify(r));
   assert.deepEqual(s.alerts.map((a) => a[1]), ['run_timeout']);
   assert.equal(s.sent.length, 1);
+});
+
+test('Ein Lauf darf nicht länger rechnen, als „Bot denkt nach …“ zu sehen ist', async () => {
+  const minutes: unknown[] = [];
+  const db = { as: () => ({ fn: async (_name: FnName, p: JsonObject) => { minutes.push(p.ttl_minutes); return { ok: false }; } }) } as unknown as Db;
+  await makeThinking({ db, tg: { showThinking: async () => false }, log: () => {} }).open('900501', 'kern-frist');
+  assert.deepEqual(minutes, [15]);
+  assert.ok(RUN_MS <= 15 * 60_000, `${RUN_MS / 60_000} Minuten`);
 });
 
 test('Ausgang des Schreibens unklar: nichts beendet, nichts gesendet, ein Alarm, Klärung für die Wurzel', async () => {

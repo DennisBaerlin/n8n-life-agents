@@ -17,7 +17,8 @@ import type { ToolRunnerDeps } from './write_tool.ts';
 import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type LoopEnd, type Message, type ModelClient, type Opened, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type SendPictures, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal, type ToolUseBlock } from './types.ts';
 
 // Ein Lauf rechnet höchstens so lange am Stück; die Wartezeit auf eine Karte zählt nicht.
-const RUN_MS = 25 * 60_000;
+// Nicht länger als „Bot denkt nach …“ (ingress/thinking.ts): Danach sähe es aus, als käme nichts mehr.
+export const RUN_MS = 15 * 60_000;
 
 type ToolResult = { value: Json; isError?: boolean };
 type ChainResult = ToolResult & { unlinkAlerted?: true };

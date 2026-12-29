@@ -1,6 +1,6 @@
 # Kern
 
-Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Schreib-Werkzeuge mit Bestätigungs-Karte und Zeitpläne. Er läuft als Dienst `kern` im Verbund neben n8n (`provisioning/lib/install_kern.sh`). Was er übernimmt, steht in `compose.yml`: `KERN_AGENTS` und `KERN_CRONS` nennen die Agenten und Zeitpläne der umgezogenen Pakete (Manifest `"runtime": "kern"`). `KERN_INGRESS` ist `off`: Eingang und Verteilung der Telegram-Nachrichten macht weiter n8n.
+Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Schreib-Werkzeuge mit Bestätigungs-Karte und Zeitpläne. Er läuft als Dienst `kern` im Verbund neben n8n (`provisioning/lib/install_kern.sh`). Was er übernimmt, steht in `compose.yml`: `KERN_AGENTS` und `KERN_CRONS` nennen die Agenten und Zeitpläne der umgezogenen Pakete (Manifest `"runtime": "kern"`). `KERN_INGRESS` ist `on`: Der Dienst holt die Telegram-Nachrichten selbst ab und verteilt sie.
 
 ## Aufbau
 

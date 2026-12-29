@@ -184,13 +184,13 @@ case "$cmd" in
     # Postgres-Container). list = read-only, set = UPDATE-only (kein INSERT;
     # package-Ownership unveraenderbar). Ein geaenderter Zeitplan spielt die Workflows des Pakets neu ein ->
     # dieselben Deploy-Primitive wie der `package`-Arm (deploy_workflows + _pkg_resolve_env, ein Code-Pfad).
-    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh config_cli.sh; do
+    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh config_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done
     [ "$(id -u)" -eq 0 ] || { printf 'lifeagents config: braucht root (DB-Zugriff).\n' >&2; exit 1; }
     # shellcheck source=/dev/null
     . "${LIFEAGENTS_PROV}/lib/common.sh"
-    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh config_cli.sh; do
+    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh config_cli.sh; do
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done

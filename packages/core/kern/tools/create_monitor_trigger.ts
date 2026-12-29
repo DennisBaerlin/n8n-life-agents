@@ -1,5 +1,4 @@
 // Wächter oder Erinnerung anlegen. Der Wert wird vor der Karte einmal so beschafft wie später im Zeitplan; scheitert das, entsteht nichts.
-// Zwilling von agent.tool_create_monitor_trigger.
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import type { CardLine, Json, JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { every } from '../lib/check_interval.ts';

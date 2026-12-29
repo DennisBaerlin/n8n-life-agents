@@ -70,7 +70,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): K
     tgToken: need('TELEGRAM_BOT_TOKEN'), tgUrl: url('TELEGRAM_API_URL', 'https://api.telegram.org'), ownerChatId,
     cardUrl: url('CARD_RENDERER_URL', 'http://127.0.0.1:8085'),
     timeZone, secret, host: text('KERN_HOST') ?? '127.0.0.1', port: number('KERN_PORT', 8095, 1, 65535),
-    packagesDir: text('KERN_PACKAGES_DIR') ?? PACKAGES, agents: list('KERN_AGENTS'), crons: ready ? crons.filter((key) => ready.includes(key)) : crons, packageSecret: text,
+    packagesDir: env.KERN_PACKAGES_DIR?.trim() || PACKAGES, agents: list('KERN_AGENTS'), crons: ready ? crons.filter((key) => ready.includes(key)) : crons, packageSecret: text,
     ingress: ingress === 'on', googleApiKey: text('GOOGLE_API_KEY'),
   };
 }

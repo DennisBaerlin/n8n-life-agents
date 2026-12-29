@@ -1,4 +1,4 @@
-// Einrichtung des Haushalts und Hilfe zum Bot. Zwilling von packages/core/build/workflows/agent.guide.ps1.
+// Einrichtung des Haushalts und Hilfe zum Bot.
 import { defineAgent, KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { Json, ReadContext } from '../../../../provisioning/kern/src/types.ts';
 import { packageKnowledge } from '../lib/manifests.ts';
@@ -17,6 +17,8 @@ const HOUSEHOLD = `SELECT core.fn_sender_sees_household(p->>'chat_id') AS sees, 
                   WHERE c.name = 'family'), '') AS persons
   FROM (SELECT $1::jsonb AS p) q`;
 
+const KNOWN_SYSTEM = 'Do NOT ask again for the name or birth date of anyone listed here - confirm briefly instead (e.g. Dich kenne ich schon aus der Installation). Ask only for what is still missing (e.g. partner, children, employment).';
+
 interface Row {
   sees: boolean | null; household_status: string | null; persons: string;
   step: { kind?: string; label?: string; state?: string; offer?: boolean; example?: string | null } | null;
@@ -34,9 +36,7 @@ function nextStep(step: NonNullable<Row['step']>, role: string | undefined): str
 function blocks({ sees, household_status, persons, step, sender }: Row): string[] {
   const out: string[] = [];
   if (household_status) {
-    out.push(`## Household so far (from the installation and earlier onboarding - authoritative)\n${persons
-      ? `${persons}\nDo NOT ask again for the name or birth date of anyone listed here - confirm briefly instead (e.g. Dich kenne ich schon aus der Installation). Ask only for what is still missing (e.g. partner, children, employment).`
-      : 'No household members stored yet.'}\nHousehold onboarding status: ${household_status}`);
+    out.push(`## Household so far (from the installation and earlier onboarding - authoritative)\n${persons ? `${persons}\n${KNOWN_SYSTEM}` : 'No household members stored yet.'}\nHousehold onboarding status: ${household_status}`);
   }
   if (sender?.found === true) {
     out.push(['## Who is writing and the next step (from the system - authoritative)', `Current user: ${oneLine(sender.first_name || 'unknown')} (role ${sender.role || 'unknown'})`,

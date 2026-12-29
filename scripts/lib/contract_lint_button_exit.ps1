@@ -189,7 +189,7 @@ if ((@($gg) -join ',') -ne "a.btn_x ('Was jetzt?'),b.btn_y ('✅ Weiter')") { $e
 # als Zeile unter der getippten Nachricht (edit.append bzw. Vergangenheitsform); eine neue Nachricht danach bringt nur Neues.
 # Eine neue Nachricht mit Knopf beginnt mit dem Neuen und wiederholt die Zeile nicht (liest der Agent reviewer).
 # Deterministisch: jede reply eines Handlers ($beFns) traegt Knoepfe ('buttons') oder ihr Text-Key steht mit Grund in $beReplyOk;
-# jeder Telegram-Send der festen Orchestrator-Arme (orchestrator/callbacks.ps1) steht mit Grund in $beFixedSendOk (im Dienst kern callbacks/fixed.ts). Nicht erkannt:
+# jede Sende-Stelle der festen Arme (provisioning/kern/src/ingress/callbacks/fixed.ts) steht mit Grund in $beFixedSendOk. Nicht erkannt:
 # eine reply, die erst in einer Variable entsteht (dafuer der DB-Test des Handlers), und ob ein Knopf-Text die Tatsache wiederholt.
 $beReplyOk = Get-LintAllowMap 'contract_lint' 'beReplyOk'
 $beFixedSendOk = Get-LintAllowMap 'contract_lint' 'beFixedSendOk'
@@ -215,7 +215,7 @@ foreach ($fn in $beFns.Keys) {
         $errors.Add("KNOPF-AUSGANG: $fn ($($b.File)) schickt nach dem Tipp eine neue Nachricht ohne Knopf ($k) -- die Bestaetigung gehoert als Zeile in edit.append (nichts doppelt); nur eine Frage mit Grund in `$beReplyOk.")
     }
 }
-# Dienst kern: Sende-Stellen der festen Arme (callbacks/fixed.ts) ohne Eintrag, als '<Funktion>: <Text-Key>', ohne woertlichen Key mit dem Ausdruck.
+# Sende-Stellen der festen Arme ohne Eintrag, als '<Funktion>: <Text-Key>', ohne woertlichen Key mit dem Ausdruck.
 function Get-FixedArmSend([string]$Code, [hashtable]$Ok) {
     $mask = Get-TsMask $Code
     @(foreach ($m in [regex]::Matches($mask, '\.send[A-Z]\w*\(')) {
@@ -228,18 +228,9 @@ function Get-FixedArmSend([string]$Code, [hashtable]$Ok) {
 }
 $gf = @(Get-FixedArmSend "async function one(t) {`n  tg.sendText(t.uid, await t.text('x.done', { a: 1 })); tg.sendText(r.member_chat_id, hi);`n}`nconst two = (k) => async (t) => {`n  tg.sendText(t.uid, await t.text(k), { buttons: [[]] }); tg.sendPhoto(to, png); tg.sendText(t.uid, t.text('x.ok'));`n};" @{ 'two: x.ok' = 'Grund' }) -join ','
 if ($gf -cne 'one: x.done,one: hi,two: await t.text(k),two: png') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der festen Arme im Dienst verfehlt: $gf") }
-$beCbFile = Join-Path $pkgDir 'core\build\workflows\orchestrator\callbacks.ps1'
-if ($kernSources['core'].Count) {
-    $beArms = @($kernSources['core'] | Where-Object { $_.Rel -ceq 'provisioning/kern/src/ingress/callbacks/fixed.ts' })
-    if (-not $beArms.Count) { $errors.Add('KNOPF-AUSGANG: provisioning/kern/src/ingress/callbacks/fixed.ts fehlt -- Pruefung der festen Arme liefe leer.') }
-    foreach ($k in @($beArms | ForEach-Object { Get-FixedArmSend $_.Text $beFixedSendOk })) { $errors.Add("KNOPF-AUSGANG: ein fester Arm (callbacks/fixed.ts) sendet nach dem Tipp eine neue Nachricht ($k) -- die Bestaetigung gehoert als Zeile unter die getippte Nachricht (t.mark mit append); Ausnahme nur mit Grund in `$beFixedSendOk.") }
-} elseif (Test-Path $beCbFile) {
-    foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($beCbFile), "New-Telegram\w*Send\w*Node\s+'([^']+)'")) {
-        if (-not $beFixedSendOk.ContainsKey($m.Groups[1].Value)) {
-            $errors.Add("KNOPF-AUSGANG: fester Orchestrator-Arm sendet nach dem Tipp eine neue Nachricht ('$($m.Groups[1].Value)', orchestrator/callbacks.ps1) -- die Bestaetigung gehoert als Zeile unter die getippte Nachricht (New-MarkTappedFixedArmsNode -AppendExpr); Ausnahme nur mit Grund in `$beFixedSendOk.")
-        }
-    }
-} else { $errors.Add("KNOPF-AUSGANG: orchestrator/callbacks.ps1 fehlt -- Pruefung der festen Arme liefe leer.") }
+$beArms = @($kernSources['core'] | Where-Object { $_.Rel -ceq 'provisioning/kern/src/ingress/callbacks/fixed.ts' })
+if (-not $beArms.Count) { $errors.Add('KNOPF-AUSGANG: provisioning/kern/src/ingress/callbacks/fixed.ts fehlt -- Pruefung der festen Arme liefe leer.') }
+foreach ($k in @($beArms | ForEach-Object { Get-FixedArmSend $_.Text $beFixedSendOk })) { $errors.Add("KNOPF-AUSGANG: ein fester Arm (callbacks/fixed.ts) sendet nach dem Tipp eine neue Nachricht ($k) -- die Bestaetigung gehoert als Zeile unter die getippte Nachricht (t.mark mit append); Ausnahme nur mit Grund in `$beFixedSendOk.") }
 # Gegenprobe: reply ohne Knopf wird gemeldet (auch mit Klammern im Text), mit Knopf, erlaubter Frage oder edit.append nicht.
 $gr = Get-ReplyWithoutButton ("RETURN jsonb_build_object('ok', true, 'reply', jsonb_build_object('text', core.fn_ui_text('x.done', l, jsonb_build_object('a', '(b'))));" +
     " RETURN jsonb_build_object('ok', true, 'reply', jsonb_build_object('text', core.fn_ui_text('x.guide', l), 'buttons', jsonb_build_array()));" +

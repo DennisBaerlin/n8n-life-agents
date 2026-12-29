@@ -6,6 +6,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { toolSchema } from '../src/check_input.ts';
+import { manifestView } from '../src/ingress/manifest_view.ts';
+import { routerAgent } from '../src/ingress/router.ts';
 import { loadRegistry } from '../src/loader.ts';
 import type { Fields, LoadedAgent, ReadContext, Registry, ToolSchema } from '../src/types.ts';
 import { FIXTURE_PACKAGES, REPO } from './helpers.ts';
@@ -93,7 +95,7 @@ const LOAD_SIZES = ['tools', 'description_chars', 'longest_description'] as cons
 interface Budget { headroom_pct: number; agents: ({ agent: string } & Load)[] }
 const BUDGET = JSON.parse(script('build/size_budget.json')) as Budget;
 const loadLimits = (names: readonly string[], { agents }: Pick<Budget, 'agents'>): Record<string, Load> => Object.fromEntries(
-  agents.map((e) => [/^agent\.(\w+) \/ /.exec(e.agent)?.[1] ?? '', e] as const).filter(([name]) => names.includes(name)));
+  agents.map((e) => [/^agent\.(\w+)(?:\.\w+)? \/ /.exec(e.agent)?.[1] ?? '', e] as const).filter(([name]) => names.includes(name)));
 const loadOf = (tools: Pick<ToolSchema, 'description'>[]): Load => {
   const chars = tools.map((t) => t.description.length);
   return { tools: chars.length, description_chars: chars.reduce((a, b) => a + b, 0), longest_description: Math.max(0, ...chars) };
@@ -228,6 +230,14 @@ test('Repo: Jeder Agent eines umgezogenen Pakets bleibt unter seiner Werkzeug-De
   const { agents } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
   const moved = [...agents.values()].filter((a) => packagesIn('kern').includes(a.package));
   assert.deepEqual(loadProblems(Object.fromEntries(moved.map((a) => [a.def.name, loadOf(schemasOf(a))])), loadLimits(moved.map((a) => a.def.name), BUDGET), BUDGET.headroom_pct), []);
+});
+
+// Der Verteiler steht in keiner Datei unter kern/agents: Er entsteht aus den Manifesten, am größten mit allen Paketen.
+test('Repo: Auch der Verteiler bleibt unter seiner Werkzeug-Decke', () => {
+  const { name, tools } = routerAgent(manifestView({ packagesDir: PACKAGES, installed: new Set(packagesIn('kern')) }));
+  const now = loadOf(tools.map((t) => ({ description: t.description ?? '' })));
+  assert.deepEqual(loadProblems({ [name]: now }, loadLimits([name], BUDGET), BUDGET.headroom_pct), []);
+  assert.equal(loadProblems({ [name]: { ...now, description_chars: now.description_chars * 2 } }, loadLimits([name], BUDGET), BUDGET.headroom_pct).length, 1, 'doppelt so lang fällt auf');
 });
 
 // Eine Ausnahme, die keinen Fund mehr deckt, ließe einen späteren an derselben Stelle still durch.

@@ -1,4 +1,4 @@
-// Übersicht hinter /help und dem Knopf help:overview. Vorbild: „Split help“ in agent.orchestrator.ps1.
+// Übersicht hinter /help und dem Knopf help:overview.
 import { escapeHtml } from '../telegram.ts';
 import type { IngressDeps } from './types.ts';
 

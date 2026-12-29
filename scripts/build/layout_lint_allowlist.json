@@ -1,7 +1,11 @@
 {
   "_comment": "Ausnahmen von scripts/layout_lint.ps1 (Leser: scripts/lib/lint_allowlist.ps1). L8Allow: Pfad -> Grund (z. B. Testdaten fuer genau diesen Fehler). L9Allow: 'paket|art|name' -> Grund. Nur schrumpfen: ein neuer Eintrag braucht das Ja des Owners bei GitHub (rule-changes).",
   "L8Allow": [],
-  "L9Allow": [
-    { "name": "core|manifest|load_context", "reason": "Def liegt als agent.tool_load_context.ps1 neben den Agenten, nicht unter tools/" }
+  "L9Allow": [],
+  "doubleForm": [
+    { "name": "core.main_app_serve", "reason": "Liefert die Uebersicht-App aus; bleibt bis zum Ende von n8n" },
+    { "name": "core.sub_send_chat_prompt", "reason": "Ruft die Uebersicht-App (Im Chat); bleibt bis zum Ende von n8n" },
+    { "name": "core.sub_send_messages", "reason": "Rufen die Uebersicht-App und die Fehler-Meldung; bleibt bis zum Ende von n8n" },
+    { "name": "core.sub_error_notify", "reason": "Meldet Fehler der anderen drei (errorWorkflow); bleibt bis zum Ende von n8n" }
   ]
 }

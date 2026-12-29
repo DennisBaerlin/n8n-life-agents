@@ -19,8 +19,7 @@
 #            (reach_ports_free); sonst startet nichts und der Status raet zum Tunnel — nie etwas ueberschreiben.
 #   proxy    nicht beworbene Hintertuer fuer einen eigenen Reverse Proxy im Heimnetz: Dienst `lan` (Profil proxy) gibt die
 #            Pfad-Liste als HTTP auf Port REACH_LAN_PORT am Rechner frei, TLS und Zertifikat macht der Proxy; DOMAIN = seine
-#            Adresse. Port belegt -> nichts starten (wie fritzbox). TRUSTED_PROXIES nutzt der Verbund nur fuer den /etc/hosts-Pin
-#            der Knopf-Probe (common.sh hitl_chat_reachable), keine Firewall.
+#            Adresse. Port belegt -> nichts starten (wie fritzbox). TRUSTED_PROXIES wird nur gemerkt, keine Firewall.
 # Den Weg waehlt der Wizard (REACH_MODE in der Antwort-Datei; proxy bietet er nicht an, den setzt nur eine Antwort-Datei,
 # setup.sh --answers); gespeichert in core.env, damit ein Update ihn behaelt.
 

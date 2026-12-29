@@ -44,13 +44,13 @@ Ein einziger Durchlauf richtet alles ein:
 - Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch und sperrt alles andere.
 - Das komplette **Datenbank-Schema** samt Grunddaten (Modell-Liste, zentrale Einstellungen, die englischen Verhaltens-Anweisungen der Agenten — keine persönlichen Daten).
 - **Deine Einrichtung als Besitzer:** das Programm im Hintergrund wird eingerichtet, die Verbindung zu deinen gespeicherten Daten wird eingerichtet und der Telegram-Bot wird vorbereitet.
-- Die **Workflows des Grundsystems** (Orchestrator, Hilfe, Einrichtungs-Assistent, Erinnerungen, Werkzeuge) werden eingespielt und aktiviert.
+- Das **Grundsystem** (Orchestrator, Hilfe, Einrichtungs-Assistent, Erinnerungen, Übersicht) wird eingespielt und gestartet.
 - Das Hilfsprogramm **`lifeagents`** für später (siehe [unten](#befehle)).
 - Die **Fach-Funktionen** (Finanzen, Karriere, Nachlass & Vorsorge, Dokumente) sind eigene Pakete. Welche davon gleich mitkommen sollen, fragt der Fragebogen bei der Erstinstallation — als Auswahl-Liste mit einem Satz je Funktion; „Nur Grundsystem" heißt: später. Das Grundsystem läuft auch ganz ohne sie: Fragst du den Bot nach etwas aus einem nicht installierten Bereich, sagt er dir freundlich, dass die Funktion fehlt, und (dir als Besitzer) mit welchem Befehl du sie nachinstallierst.
 
 ## Das Programm im Hintergrund {#n8n-zugang}
 
-Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, das deine Nachrichten annimmt und verteilt. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
+Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, das deine Übersicht ausliefert. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
 
 Das Konto samt Passwort für n8n legt die Einrichtung selbst an, sowohl mit der Start-App als auch auf einem Linux-Server. Dieses Passwort wird dir nicht angezeigt, und für dich ist kein Zugang zu n8n vorgesehen, weil du dort nichts einstellen musst.
 

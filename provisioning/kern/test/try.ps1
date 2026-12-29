@@ -116,7 +116,6 @@ try {
         if (-not (Test-Path (Join-Path $RepoRoot $path))) { continue }
         Invoke-Docker "Kopieren von $path" @('cp', (Join-Path $RepoRoot $path), "${master}:/kern/$(Split-Path $path -Parent)/".Replace('\', '/')) | Out-Null
     }
-    Invoke-Sql ("UPDATE core.config SET value = '$($packages -join ',')' WHERE category = 'runtime' AND key = 'kern_packages';") | Out-Null
 
     $crons = @(Get-ChildItem (Join-Path $RepoRoot 'packages/*/kern/crons/*.ts') | ForEach-Object { "$($_.Directory.Parent.Parent.Name).$($_.BaseName)" } | Where-Object { $_.Split('.')[0] -in $packages })
     $entry = [string]$shipped.Config.Entrypoint[-1]

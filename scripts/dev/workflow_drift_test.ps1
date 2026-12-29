@@ -173,14 +173,16 @@ try {
     Assert-Case ($r.json -and -not $r.msg) 'Platzhalter-Wert 0 bricht nicht ab' $r.msg
     # Set-Felder: zwei Tupel in einer Zeile (`,@('a',..) ,@('b',..)`) liest PowerShell als verschachtelte Liste; das Feld haette dann einen
     # Listen-Namen und keinen Wert, und n8n setzt es still nicht. Der Bau bricht mit Workflow und Knoten ab.
-    $fieldWf = [ordered]@{ name = 'agent.probe'; nodes = @((Build-Return @(0, 0) @( ,@('ok', 'true', 'boolean') ,@('form', 'text', 'string') ) -Name 'Return probe')); connections = [ordered]@{}; settings = [ordered]@{} }
-    $msg = ''; try { [void](Save-WorkflowFile $fieldWf 'agent.probe' $wfOut '') } catch { $msg = $_.Exception.Message }
+    function Save-Fields([string]$Name, [object[]]$Fields) {
+        $wf = [ordered]@{ name = $Name; nodes = @((Build-Set 'Return probe' @(0, 0) $Fields)); connections = [ordered]@{}; settings = [ordered]@{} }
+        try { [void](Save-WorkflowFile $wf $Name $wfOut '') } catch { $_.Exception.Message }
+    }
+    $msg = Save-Fields 'agent.probe' @( ,@('ok', 'true', 'boolean') ,@('form', 'text', 'string') )
     Assert-Case ($msg -match "'agent\.probe'.*'Return probe'") 'Set-Feld mit verschachteltem Namen: Abbruch nennt Workflow und Knoten' $msg
-    $okWf = [ordered]@{ name = 'agent.probe2'; nodes = @((Build-Return @(0, 0) @(
+    $msg = Save-Fields 'agent.probe2' @(
         ,@('ok', 'true', 'boolean')
         ,@('form', 'text', 'string')
-    ) -Name 'Return probe')); connections = [ordered]@{}; settings = [ordered]@{} }
-    $msg = ''; try { [void](Save-WorkflowFile $okWf 'agent.probe2' $wfOut '') } catch { $msg = $_.Exception.Message }
+    )
     Assert-Case (-not $msg) 'Tupel je Zeile: kein Abbruch' $msg
     # Den Eingang der App ruft kein anderer Workflow per ID auf: Sein Fehlen bricht den Bau nicht ab, sondern muss als Drift erscheinen.
     $edited, $invisible, $deleted = @('core.sub_send_messages', 'core.sub_send_chat_prompt', 'core.main_app_serve' | ForEach-Object { Get-ChildItem (Join-Path $sandbox 'packages\core\workflows') -Filter "*-$_.json" })

@@ -1,4 +1,4 @@
-// Getippte Nachricht: Text samt Formatierung bleibt, darunter steht die Wahl, die Knöpfe verschwinden. Vorbild core.sub_mark_tapped.
+// Getippte Nachricht: Text samt Formatierung bleibt, darunter steht die Wahl, die Knöpfe verschwinden.
 import { codeOf } from '../../log.ts';
 import { markedHtml } from '../../park.ts';
 import { escapeHtml } from '../../telegram.ts';

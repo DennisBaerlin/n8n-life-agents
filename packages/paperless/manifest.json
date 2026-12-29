@@ -71,8 +71,8 @@
     ]
   },
   "consumes": {
-    "_comment": "services = die Core-Dienste des Dokumenten-Assistenten (Load Config/Context). Die EIGENEN Werkzeuge bindet der Assistent über dieselbe Registry - ein Paket nennt sich hier nie selbst. reads = das Core-API-Versions-Fenster (Parität career/estate); die URL liest paperless_ro über das zentral gegrantete core.fn_config_get.",
-    "services": ["core:load_config", "core:load_context"],
+    "_comment": "services = die Core-Dienste des Dokumenten-Assistenten (Kontext laden). Die EIGENEN Werkzeuge bindet der Assistent über dieselbe Registry - ein Paket nennt sich hier nie selbst. reads = das Core-API-Versions-Fenster (Parität career/estate); die URL liest paperless_ro über das zentral gegrantete core.fn_config_get.",
+    "services": ["core:load_context"],
     "reads": ["core.fn_core_api_version()"]
   },
   "config": {

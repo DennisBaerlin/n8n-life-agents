@@ -1422,8 +1422,6 @@ jobs:
           m="$LA_PROJECT-master"
           # Frische Attrappen (start_mocks.sh ersetzt laufende).
           bash tests/mock_pod/start_mocks.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock" tg llm
-          # Die Attrappe merkt sich setWebhook: n8n meldet den Bot beim Aktivieren auf DOMAIN an, doctor fragt das per getWebhookInfo ab.
-          docker exec "$m" curl -sf 'http://127.0.0.1:8089/__webhook?track=1' >/dev/null
           # Der master wurde beim Update neu angelegt: der Renderer liegt nicht mehr in /tmp.
           docker cp tests/wizard/render_ci_answers.js "$m:/tmp/render_ci_answers.js"
           docker exec "$m" node /tmp/render_ci_answers.js --reach tunnel --packages none --backup "$RUNNER_TEMP/bk-wizard" \
@@ -1688,7 +1686,7 @@ jobs:
           sudo docker exec lifeagents-master bash /opt/lifeagents/provisioning/doctor.sh
           q() { sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
           total="$(q 'SELECT count(*) FROM public.workflow_entity')"
-          want="$(find packages -path '*/workflows/*.json' ! -name '*.test_harness.json' | wc -l)"
+          want="$(find packages -path '*/workflows/*.json' | wc -l)"
           [ "$total" -eq "$want" ] && [ "$want" -gt 0 ] || { echo "FAIL workflows: $total ($want)"; exit 1; }
           sudo docker ps -a --filter "label=io.lifeagents.install=lifeagents" --format '{{.Names}} {{.ID}}' | sort > "$RUNNER_TEMP/ids.1"
           sha256sum /usr/local/bin/lifeagents /etc/systemd/system/lifeagents-stack.service > "$RUNNER_TEMP/files.1"
@@ -1763,7 +1761,7 @@ jobs:
           pw="$(sudo docker exec lifeagents-master printenv LA_PG_SUPERPW)"; echo "::add-mask::$pw"
           test "$(printf '%s' "$pw" | sha256sum | cut -c1-16)" = "$(cat "$RUNNER_TEMP/pw.hash")"
           total="$(sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM public.workflow_entity' | tr -d '[:space:]')"
-          want="$(find packages -path '*/workflows/*.json' ! -name '*.test_harness.json' | wc -l)"
+          want="$(find packages -path '*/workflows/*.json' | wc -l)"
           [ "$total" -eq "$want" ] && [ "$want" -gt 0 ] || { echo "FAIL Daten nach dem Neuaufbau: $total Workflows ($want)"; exit 1; }
 
       - name: Uninstall with data leaves nothing behind (no volumes, no image setup.sh or the core loaded), Docker stays

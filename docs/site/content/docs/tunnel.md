@@ -47,7 +47,7 @@ Preise und Bedingungen legt Tailscale fest und kann sie ändern. Maßgeblich sin
 - **Du brauchst ein Konto bei Tailscale**, und Tailscale sieht, dass Verbindungen zu deinem Rechner laufen.
 - **Fällt Tailscale aus**, lädt die Übersicht so lange nicht; der Chat geht weiter.
 - **Dein Rechner muss laufen**, sonst antwortet niemand (siehe [Dauerbetrieb](start-app.html#dauerbetrieb)).
-- **Nur die Übersicht und die Wege für Bestätigungen sind von außen erreichbar.** Den Rest, etwa die Verwaltungsoberfläche, lässt der Türsteher der App nicht durch.
+- **Nur die Übersicht ist von außen erreichbar.** Den Rest, etwa die Verwaltungsoberfläche, lässt der Türsteher der App nicht durch.
 
 ## Rückgängig machen
 

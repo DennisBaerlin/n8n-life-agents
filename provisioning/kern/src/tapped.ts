@@ -1,5 +1,4 @@
-// Ein Knopf startet einen Dienst: prüfen, laufen lassen, Ergebnis in den Chat. Nimmt n8n den Tipp an, holt core.sub_run_tapped nur das
-// Ergebnis (POST /services) und sendet selbst.
+// Ein Knopf startet einen Dienst: prüfen, laufen lassen, Ergebnis in den Chat.
 import { sendDuePrompt } from './ingress/due_prompt.ts';
 import type { PromptDeps } from './ingress/due_prompt.ts';
 import { runJob } from './job.ts';

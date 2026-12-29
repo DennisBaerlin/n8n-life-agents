@@ -1,4 +1,4 @@
-// Eine ganze Liste in den Chat stellen. Zwilling von agent.tool_show_list.
+// Eine ganze Liste in den Chat stellen.
 import { defineSendNowTool } from '../../../../provisioning/kern/src/types.ts';
 import { packageKnowledge } from '../lib/manifests.ts';
 import { sendList } from '../lib/send_lists.ts';

@@ -6,20 +6,17 @@ On-demand lesen; **keine Regeln** (die stehen in `provisioning/CLAUDE.md`). Hier
 
 - **Eigene Overrides gehören nach `/etc/lifeagents/core.env`**, nie nach `n8n.env`: die rendert jeder Lauf neu. Der n8n-Container liest `core.env` danach, ihr Eintrag gewinnt (`compose.yml`), und `env_upsert` lässt fremde Zeilen stehen.
 - **`core.env` wird gelesen, nie gesourct:** Zeilen sind roh `KEY=wert`. Ein Wert wie `OWNER_LAST_NAME=Mustermann Test` bricht ein `. core.env` mit „Test: not found“. Ad hoc: `read_env_value /etc/lifeagents/core.env <KEY>`.
-- **`_owner_psql` braucht `N8N_DB_NAME`** (`lifeagents_db_name`): Sonst verbindet es mit der Standard-Datenbank und findet kein `agent`-Schema. Ohne Datenbank geht `n8n_orchestrator_state` (API).
-- **Haushalts-Zeitzone:** `HOUSEHOLD_TIMEZONE` speist zwei Stellen: n8n (`GENERIC_TIMEZONE`, Zeitpläne) und die Sitzungs-Zeitzone der App-DB (`apply_db_timezone`: `CURRENT_DATE`, `::date`, `core.fn_today()`). `ALTER DATABASE` statt `ALTER ROLE`, weil die Werkzeug-Credential dieselbe Rolle nutzt wie n8n; n8n verträgt es, seine Zeitspalten sind `timestamptz`. Ein Bestand ohne Eintrag stellt beim Update auf Berlin um (Owner-Entscheid).
+- **`_owner_psql` braucht `N8N_DB_NAME`** (`lifeagents_db_name`): Sonst verbindet es mit der Standard-Datenbank und findet kein `agent`-Schema.
+- **Haushalts-Zeitzone:** `HOUSEHOLD_TIMEZONE` speist den Dienst kern (Zeitpläne), n8n (`GENERIC_TIMEZONE`) und die Sitzungs-Zeitzone der App-DB (`apply_db_timezone`: `CURRENT_DATE`, `::date`, `core.fn_today()`). `ALTER DATABASE` statt `ALTER ROLE`, weil die Werkzeug-Credential dieselbe Rolle nutzt wie n8n; n8n verträgt es, seine Zeitspalten sind `timestamptz`. Ein Bestand ohne Eintrag stellt beim Update auf Berlin um (Owner-Entscheid).
 
 ## Workflows, Zugänge, Seed
 
-- **Ein Import kostet immer eine Abmeldung:** `import:workflow` vergibt auch bei gleichem Inhalt eine neue versionId, setzt den Workflow unpublished und meldet einen Telegram-Trigger ab (n8n 2.44.4, `import.service`). Darum spielt `deploy_workflows` nur Geändertes ein (Fingerabdruck in `workflow_deploy.state`).
-- **Telegram-Trigger werden trotzdem immer neu angemeldet:** `_wire_telegram` löscht bei jedem Installer-Lauf den Bot-Webhook. Ohne das Neu-Anmelden wäre der Bot nach einem Update ohne Workflow-Änderung taub. Nachrichten dazwischen hält Telegram vor.
-- **Kein n8n-Neustart nach dem Deploy:** Er ist unnötig, weil die Zugänge ihre id behalten und laufende Auslöser vor dem Import abgemeldet werden (belegt an n8n 2.21.7, auf 2.44.4 beibehalten). `import:workflow` läuft in einem eigenen Prozess und erreicht den im laufenden n8n registrierten Auslöser nicht.
-- **Probe dazu:** Zeitplan „jede Minute“ per Import und Aktivieren auf „einmal im Jahr“ umgestellt → weiter 2 Läufe in 130 s; mit Abmelden vor dem Import → 0 Läufe.
+- **Ein Import kostet immer eine Abmeldung:** `import:workflow` vergibt auch bei gleichem Inhalt eine neue versionId und setzt den Workflow unpublished (n8n 2.44.4, `import.service`). Darum spielt `deploy_workflows` nur Geändertes ein (Fingerabdruck in `workflow_deploy.state`).
+- **Kein n8n-Neustart nach dem Deploy:** Er ist unnötig, weil die Zugänge ihre id behalten und laufende Auslöser vor dem Import abgemeldet werden (belegt an n8n 2.21.7, auf 2.44.4 beibehalten). `import:workflow` läuft in einem eigenen Prozess und erreicht den im laufenden n8n registrierten Auslöser nicht: Ein so umgestellter Zeitplan lief weiter im alten Takt, mit Abmelden vor dem Import nicht.
 - **Abmelden heißt `/unpublish`** (seit dem Update auf 2.44.4; `/activate` und `/deactivate` sind veraltet und fallen mit n8n 3 weg).
-- **Durable Scheduler** (ab n8n 2.45 Standard, Tabelle `public.scheduled_job`, eine Zeile je Zeitplan-Knoten): Probe auf 2.45.4 über `lifeagents config set schedule monitor_triggers`: „jede Minute“ → genau 1 Lauf je Minute, zurück auf „einmal im Jahr“ → 0 Läufe in 190 s, die alte Zeile wird beim Deploy ersetzt, `nextRunAt` folgt `GENERIC_TIMEZONE`. Das Abmelden vor dem Import bleibt trotzdem: harmlos, und es schützt den Rückfall `N8N_SCHEDULER_ENABLED=false`.
 - **Zugänge per CLI statt `PATCH /credentials/{id}`:** Beides wäre gleichwertig; die CLI ist erprobt und passt zu `import:workflow`. HTTP-nahe Zugänge brauchen ggf. den `allowedHttpRequestDomains`-Workaround.
 - **Seed überschreibt übernommene Zeilen nie** (`managed_by='agent'`). Ein Hinweis an den Owner, dass sich der ausgelieferte Standard geändert hat (`.dpkg-dist`-Muster), ist vertagt.
-- **Befunde im n8n-Protokoll:** `AxiosError 401` nach einem Neustart = Telegram-Auslöser mit ungültigem Token. „Workflow activation failed sub-workflow validation“ = ein aufgerufener Unter-Workflow war noch nicht veröffentlicht; `_wf_publish_order` verhindert das, eine solche Zeile ist darum ein echter Befund (`genericity` zählt sie).
+- **Befund im n8n-Protokoll:** „Workflow activation failed sub-workflow validation“ = ein aufgerufener Unter-Workflow war noch nicht veröffentlicht; `_wf_publish_order` verhindert das, eine solche Zeile ist darum ein echter Befund (`genericity` zählt sie).
 
 ## Install-UX
 
@@ -28,12 +25,12 @@ Muster: debconf (erst alle Fragen, dann ruhig installieren), Coolify-Installer u
 - **Durchklickbare Kette:** nacktes `lifeagents` → Verb-Menü → Auswahl fehlender Argumente. Ohne Terminal bleibt die Ausgabe byte-identisch zur klassischen Hilfe. `household block` hat keine Auswahl, weil es für unbekannte Anklopfer keine Liste gibt.
 - **Leere gum-Auswahl:** `gum choose` schneidet per `strings.TrimSpace` über die ganze Eingabe (`internal/stdin/stdin.go`). Der Fehler blieb lange unentdeckt, weil alle Proben mit `GUM_DISABLE=1` liefen. Rezept für Proben → *Von Hand prüfen*.
 - **Install-UX-Phase 6 (erste Schritte):** Der Paket-Zustand kommt für Chat-Kontext `installed_packages`, `/help` und Übersicht aus einer Regel (`seed_data.sh::_pkg_state_rows`). Kein Core-Workflow verweist literal auf einen Paket-Workflow (`workflow_lint`; `genericity.yml` zählt ins Leere zeigende Verweise in jedem Zustand), sonst risse ein deinstalliertes Paket den Bot mit.
-- **Install-UX-Phase 7 (Pflichtangaben, Übersicht, `lifeagents reconfigure`):** `reconfigure core` wendet per vollem Converge an, `package reconfigure` nur per Upsert des Zugangs. Grund: Angaben des Grundsystems tragen abgeleiteten Zustand (`WEBHOOK_URL`, Telegram-Webhook, Befehlsmenüs, Owner-Skelett, Pairing), Paket-Zugänge liest n8n bei jeder Ausführung frisch. Es speichert erst nach „Fertig“ und nie über `_review_edit`, denn das speichert sofort.
+- **Install-UX-Phase 7 (Pflichtangaben, Übersicht, `lifeagents reconfigure`):** `reconfigure core` wendet per vollem Converge an, `package reconfigure` nur per Upsert des Zugangs. Grund: Angaben des Grundsystems tragen abgeleiteten Zustand (`WEBHOOK_URL`, Befehlsmenüs, Owner-Skelett, Pairing). Es speichert erst nach „Fertig“ und nie über `_review_edit`, denn das speichert sofort.
 - **Pairing-Code erst am Ende** (`lib/owner_connect.sh`): Mitten im Lauf erzeugt, wäre er bis zum Schluss abgelaufen.
 
 ## Release-Ingress
 
-- Von außen offen ist nur die Liste `LA_PUBLIC_PATHS` (`lib/common.sh`), nie `/webhook-test/*`. **`/webhook-waiting/*` und `/webhook-waiting-telegram` sind Pflicht:** Ohne sie hängt jede Bestätigung.
+- Von außen offen ist nur die Liste `LA_PUBLIC_PATHS` (`lib/common.sh`), nie `/webhook-test/*`. Gebraucht wird davon nur noch die Übersicht unter `/webhook/*`: Tipps auf Karten kommen mit dem Abruf bei Telegram herein. Die beiden `/webhook-waiting`-Pfade bleiben für den Rückweg auf eine Version, die in n8n bestätigt.
 - **Geräte-Erreichbarkeit** (`reach_family`/`reach_assess`) vergleicht Antworten statt IPs. Bei uns anders: keine harte Sperre wie Nextcloud AIO, weil der Chat auch ohne Weg nach außen läuft; kein Vergleich „AAAA = eigene IPv6“ wie Mailcow, weil der Proxy auf einem anderen Rechner laufen kann. Ein IPv4-Fehlschlag kann Hairpin-NAT sein; das lässt sich vom Rechner aus nicht unterscheiden, darum nennt der Hinweis die Probe am Handy ohne WLAN.
 - **Domain:** Jeder Eingabeweg geht durch `normalize_domain`; `domain_problem` ist die eine Regel samt Klartext-Grund.
 
@@ -94,9 +91,9 @@ Einzelschritte, falls der Befehl hängen bleibt:
 
 ## Update im Chat
 
-Muster Home Assistant *update entity*: Kurzfassung und Link, Installation nur auf Tap. n8n bleibt ohne Rechte, alles mit root-Rechten liegt im Runner. Mechanik: Köpfe von `lib/update_runner.sh` und `lib/update_progress.sh`; Texte, Klassen und Knöpfe: `core.fn_update_report`, `core.fn_release_card`.
+Muster Home Assistant *update entity*: Kurzfassung und Link, Installation nur auf Tap. Dienst kern und n8n bleiben ohne Rechte, alles mit root-Rechten liegt im Runner. Mechanik: Köpfe von `lib/update_runner.sh` und `lib/update_progress.sh`; Texte, Klassen und Knöpfe: `core.fn_update_report`, `core.fn_release_card`.
 
-- **Der Runner traut der Auftrags-Zeile nicht,** denn n8n kann sie schreiben: Er installiert nur `releases/latest`, und nur wenn es neuer ist als `VERSION`. Ist `latest` älter als der Auftrag, wurde die Version zurückgezogen.
+- **Der Runner traut der Auftrags-Zeile nicht,** denn der Chat-Weg kann sie schreiben: Er installiert nur `releases/latest`, und nur wenn es neuer ist als `VERSION`. Ist `latest` älter als der Auftrag, wurde die Version zurückgezogen.
 - **Gemerkt wird erst nach dem 2xx von Telegram,** bei der Karte wie bei der Meldung. Telegram hat keinen Idempotenz-Schlüssel: Eine doppelte Meldung ist möglich, eine verlorene nicht.
 - **Fortschritt als Teilschale des Runners** ohne fd 9 (sonst hielte sie die Update-Sperre, `flock(2)`). Bei uns anders als ein eigener Prozess außerhalb: Mitsterben mit dem master ist gewollt, die Ergebnis-Meldung hängt nicht daran. Texte und Prozente kommen vorab aus der Datenbank, weil sie während des Updates zeitweise weg ist. Der Zustand liegt auf `var_la`, damit der neue master dieselbe Nachricht weiterführt.
 - **Zweite Auftragsart, Menü-Knöpfe der Übersicht:** eigene Sperre, damit ein Terminal-Update nie auf Telegram wartet (→ `docs/reference/core.md` *Mini-App*).
@@ -104,7 +101,7 @@ Muster Home Assistant *update entity*: Kurzfassung und Link, Installation nur au
 - **`changed` in der Ergebnis-Datei** entscheidet, ob die Meldung „System unverändert“ sagt: ab dem Merkzettel `true`, auch schon beim Laden, wenn ein früheres Update noch offen ist.
 - **Den Rückweg nennt die Meldung nur,** wenn zu diesem Update eine Sicherung bekannt ist und der Befehl laufen kann. Sonst nähme `rollback` die Sicherung des vorigen Updates.
 - **Kein Rückschritt** ohne `--allow-downgrade`; der Vergleich braucht keine Datenbank, damit er auch bei kaputter geht.
-- **Lebenszeichen** (`core.heartbeats`) meldet n8n, kein dritter Prozess (→ `docs/reference/core.md` *Wächter des Hintergrund-Teils*).
+- **Lebenszeichen** (`core.heartbeats`) wertet ein Zeitplan des Dienstes kern aus, kein dritter Prozess (→ `docs/reference/core.md` *Wächter des Hintergrund-Teils*).
 - **Test:** `scripts/dev/update_chat_test.ps1`.
 
 ## Release-Signatur
@@ -133,20 +130,20 @@ Schutz, Zustand und Seiten: Köpfe von `wizard/server.js`, `flow.js`, `ctl.js`. 
 
 ## LLM-Gateway
 
-Mechanik, Messung und Privacy: Kopf und Abschnitts-Kommentare von `llm_gateway/server.js`. Hier die Entscheide und Messwerte.
+Mechanik, Messung und Privacy: Kopf und Abschnitts-Kommentare von `llm_gateway/server.js`. Die Agenten laufen im Dienst kern und fragen Claude direkt; `model.ts`, `keepalive.ts` und `ingress/markers.ts` tragen dort dieselben Regeln. Aus n8n braucht den Gateway nur noch der Telegram-Relay und `/__llm_status`. Hier die Entscheide und Messwerte; sie gelten für beide.
 
 - **Eigener Dienst statt eines fertigen Gateways:** Keines setzt den Werkzeug-Haltepunkt für Anthropic direkt (LiteLLM nur System und Nachrichten, dazu Python-Lieferkette; Portkey und Envoy reichen `cache_control` nur durch).
-- **Ein Werkzeug je Antwort** (`LLM_GATEWAY_SERIAL_TOOLS`): Offen ist, ob n8n ab 2.45 ([#41241](https://github.com/n8n-io/n8n/pull/41241)) parallele Aufrufe trägt. Probe (bezahlt, Fall tc122 mit `0`, im Substrat `$env:LLM_GATEWAY_SERIAL_TOOLS=0` vor `bootstrap_test_stack.ps1`): Bleiben die Angaben beider Buchungen erhalten und kommt je Bestätigung genau eine Karte, fällt der Standard weg. Dass der Dienst kern beide Blöcke zurückspielt, bewacht `loop.test.ts`.
+- **Ein Werkzeug je Antwort** (`LLM_GATEWAY_SERIAL_TOOLS`): Offen ist, ob n8n ab 2.45 ([#41241](https://github.com/n8n-io/n8n/pull/41241)) parallele Aufrufe trägt. Probe (bezahlt, Fall tc122 mit `0`, im Substrat `$env:LLM_GATEWAY_SERIAL_TOOLS=0` vor `bootstrap_test_stack.ps1`): Bleiben die Angaben beider Buchungen erhalten und kommt je Bestätigung genau eine Karte, fällt der Standard weg. Der Dienst kern verlangt ein Werkzeug je Antwort selbst; dass er zwei Blöcke trotzdem zurückspielt, bewacht `loop.test.ts`.
 - **Frische Verbindung je Anfrage:** Eine Anfrage, die direkt nach dem Ende einer anderen Antwort startet, kann auf der wiederverwendeten Verbindung minutenlang hängen. Verworfen: ein Leerlauf-Limit allein (Node, undici, Anthropic-SDKs), weil es beim gerade frei gewordenen Socket nicht greift; ein Zeitlimit bis zum ersten Byte, weil das ohne Stream erst mit der ganzen Antwort kommt (Opus bis etwa 35 s) und ein Abbruch doppelt kostete; `TCP_USER_TIMEOUT`, weil Node 24 es nicht bietet.
 - **Strenge Router-Aufrufe** (`strict: true`, nur Werkzeuge mit reinen Text-Feldern): gemessen an einer Kontofrage mit je 200 gleichen Anfragen an Haiku 5.5. Ohne: 9-mal `tool_use` ohne Werkzeug-Block und 5-mal ein unbekannter Name; mit: keins von beiden (`strict` und Pflichtfeld nicht getrennt gemessen). Ein zweiter Versuch mit `tool_choice: any` half nicht. Quelle: [strict tool use](https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use).
-- **Leere Router-Antwort** wird hier einmal neu gesendet statt in einer Schleife im Workflow: Hier liegt noch nichts im Gedächtnis, und kein Werkzeug ist gelaufen. Bleibt auch die zweite leer, greift in n8n `core.orch.relay_empty`. Quelle: [handling stop reasons](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons).
+- **Leere Router-Antwort** wird einmal neu gefragt, solange noch nichts im Gedächtnis liegt und kein Werkzeug gelaufen ist. Bleibt auch die zweite leer, greift `core.orch.relay_empty`. Quelle: [handling stop reasons](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons).
 - **Anbieter-Fehler** (KI-Pause): `classifyUpstreamError` gibt jeder Nicht-200-Antwort einen festen Code (`spend_limit`, `credit_empty`, `auth`, `overloaded`, `upstream_error`, `unreachable`, `rate_limited`, sonst `other`); `GET /__llm_status` liefert den letzten Fehler mit `resume_at` und den letzten Erfolg.
   - Bei uns anders: ein Status-Endpunkt neben dem angereicherten Fehler, weil der Fehler-Ausgang des n8n-Agentenknotens nur `{error:"Bad request - please check your parameters"}` trägt (gemessen).
   - Kein Wiederholen im Gateway: n8n wiederholt 529 schon 7× über etwa 81 s (gemessen), zwei Schichten multiplizieren sich (Google SRE *Handling Overload*).
   - `count_tokens` ist keine Nachschau-Probe: Ob es Sperren zeigt, ist widersprüchlich belegt.
   - Pause, Texte und gemerkte Nachrichten macht der Core → `docs/reference/core.md` *KI-Pause*. Quellen: [Errors](https://platform.claude.com/docs/en/api/errors), [Rate limits](https://platform.claude.com/docs/en/api/rate-limits).
 - **Keep-Alive** spart je kaltem Finanz-Start etwa 0,19 $ (gemessen): Lesepreis statt erneutem Schreiben des 1h-Caches.
-- **Workflow-Kennung als Kennzeile statt einer Credential je Workflow** (Virtual-Key-Muster): Das wären 14 Kopien desselben Schlüssels ohne Gewinn bei Zugriff oder Budget. `install_llm_gateway` muss vor `deploy_workflows` laufen, sonst erreicht die Kennzeile einmal das Modell.
+- **Workflow-Kennung als Kennzeile statt einer Credential je Workflow** (Virtual-Key-Muster): Das wären lauter Kopien desselben Schlüssels ohne Gewinn bei Zugriff oder Budget. `install_llm_gateway` muss vor `deploy_workflows` laufen, sonst erreicht die Kennzeile einmal das Modell.
 - **Telegram-Relay** (`/__telegram/<methode>`): nur für Aufrufe, die n8n nicht oder nicht mit Zeitlimit kann. Verworfen: Community-Node für Reaktionen (Ein-Autor-Paket, Community-Pakete bleiben aus), lokaler Telegram-Bot-API-Server (C++-Build, `api_id` nötig, das Token stünde weiter im Pfad), Token im Workflow (Secret-Regel), eigener Prozess (kein zusätzlicher Schutz gegenüber dem Entfernen des Headers, aber ein zweiter Dienst). Alle Telegram-Nachrichten über den Relay zu schicken, ist vertagt. Die Credential `Telegram relay (gateway)` setzt jeder Lauf aus `TELEGRAM_BOT_TOKEN`, ein Token-Wechsel zieht also mit.
 - **Test-Weiche `LIFEAGENTS_LLM_UPSTREAM`** biegt das Ziel auf die KI-Attrappe, erlaubt ist nur `http://127.0.0.1:<port>`. Sie wird nicht gespeichert: Jeder weitere Lauf von `provision.sh` oder `lifeagents update` im Test muss sie wieder mitgeben. Sonst zeigt das Gateway wieder auf das echte Ziel (sicher, aber der Test erreicht die Attrappe nicht mehr).
 - **Blick ins Betriebs-Log:** `docker logs lifeagents-gateway`.
@@ -213,7 +210,7 @@ Jeder Einstieg (Start-App, `setup.sh`, CI, Test-Substrat) startet, prüft und en
 
 ### Dienst kern
 
-Agenten, Karten und Zeitpläne ohne n8n (`provisioning/kern/README.md`). Nicht zu verwechseln mit dem Kern des Einrichtens oben. Einspielen und Prüfen: `lib/install_kern.sh`; Anhalten und Starten: `kern_stop`/`kern_start` in `lib/runtime.sh`, weil `rollback` jene Datei nicht einbindet und `update` nur für den Wächter im Minuten-Lauf.
+Eingang, Agenten, Karten und Zeitpläne (`provisioning/kern/README.md`). Nicht zu verwechseln mit dem Kern des Einrichtens oben. Einspielen und Prüfen: `lib/install_kern.sh`; Anhalten und Starten: `kern_stop`/`kern_start` in `lib/runtime.sh`, weil `rollback` jene Datei nicht einbindet und `update` nur für den Wächter im Minuten-Lauf.
 
 - **Zwei Listen gegen doppelte Zeitpläne:** `KERN_CRONS` in `compose.yml` sagt, was eine Version erlaubt, und geht mit dem Rückweg zurück. `KERN_CRONS_READY` in `kern.env` sagt, was auf diesem Gerät frei ist. Es läuft nur die Schnittmenge; ob Liste, Grabsteine und Abläufe zusammenpassen, prüft `provisioning/kern/test/crons_shipped.test.ts`.
 - **Vermerk `kern-takeover.<pkg>`** (in `var_la`): Er entsteht, bevor `retire_workflows` einen Ablauf eines umgezogenen Pakets löscht, und geht erst nach geglückter Übernahme weg. Nur mit ihm hält n8n an und laufen offene Karten ab. `kern.env` taugt dafür nicht: Sie fehlt auch nach dem ersten Einrichten und nach jedem Trennen, und es verfielen Karten aller Pakete.
@@ -223,7 +220,7 @@ Agenten, Karten und Zeitpläne ohne n8n (`provisioning/kern/README.md`). Nicht z
 - **Versionswechsel und Rückweg:** n8n hält zuerst an, dann der Dienst, damit keine Nachricht mehr an ihn geht. Beim Rückweg steht er vor dem Tausch der Datenbank, denn beendete Sitzungen baute er sofort neu auf. Direkt danach geht `kern.env` weg, noch vor jedem Vermerk: Mit ihr liefen seine Zeitpläne auf den zurückgeholten Daten neben denen von n8n. Startete ihn nach einem Abbruch schon jemand mit ihr, hält ihn der nächste Minuten-Lauf an. Die alte Version schreibt sie beim Einspielen neu, falls sie den Dienst kennt.
 - **Owner getrennt:** Nennt `kern.env` ein anderes Telegram-Konto als die Datenbank, hält der Dienst an und die Datei geht, auch wenn die Update-Sperre belegt ist oder der Abgleich sonst ausfällt. Lässt er sich nicht anhalten (`compose.yml` nicht lesbar), startet er ohne die Datei neu und wartet nur noch. Geht auch das nicht, bleibt sie liegen, damit `doctor` und der nächste Lauf es sehen.
 - **Eingang im Dienst** (`KERN_INGRESS` in `compose.yml`): Bei `on` holt der Dienst die Nachrichten selbst ab, darum läuft er auch ohne Owner (`OWNER_CHAT_ID` und `KERN_CRONS_READY` leer, also ohne Zeitpläne), und Trennen tauscht nur das Konto, statt ihn anzuhalten (nur wenn sich `kern.env` nicht schreiben lässt, hält er doch an). Der Einbau löst vorher die Webadresse bei Telegram und gilt erst nach einem echten Abruf als gelungen (`kern_receives` in `lib/runtime.sh`). Bevor der erste stillgelegte Core-Ablauf aus n8n geht, laufen dessen Antworten zu Ende (`_kern_drain`), und mit der Übernahme kommt die Kosten-Mitschrift des Gateways einmal ganz in die Datenbank. Ein Update auf eine solche Version hält vor dem master-Wechsel und vor jedem weiteren Versuch an, wenn Telegram nicht antwortet (Grund `telegram`). Solange das laufende master-Abbild und `VERSION` verschiedene Versionen nennen, gleichen Paket-Befehle und Koppeln den Dienst nicht ab.
-- **`KERN_SECRET`** (`core.env`) weist n8n beim Dienst aus und wird wie `INGRESS_ID_KEY` einmal erzeugt.
+- **`KERN_SECRET`** (`core.env`) schützt die Adressen des Dienstes und wird wie `INGRESS_ID_KEY` einmal erzeugt; aus n8n ruft ihn kein Ablauf mehr.
 - **npm-Pakete** stecken im master-Abbild (`/opt/lifeagents/kern_modules`), gebaut nach Sperrdatei und ohne Installations-Skripte. Auf dem Gerät wird nie etwas nachgeladen.
 - **Nachsehen:** `lifeagents runs` (letzte Läufe, `-n 200` mehr davon, `--errors` nur gescheiterte), `docker logs lifeagents-kern`.
 
@@ -237,6 +234,8 @@ Agenten, Karten und Zeitpläne ohne n8n (`provisioning/kern/README.md`). Nicht z
 ## n8n-Patches
 
 Mechanik und Tabelle: `lib/n8n_patches.sh`. Verworfen: patch-package, `pnpm patch` und npm `overrides` (setzen ein eigenes Projekt-Manifest voraus, n8n liegt im unveränderlichen Image); ein Fork oder der Community-Ersatz-Agent ([better-ai-agent](https://github.com/fjrdomingues/n8n-nodes-better-ai-agent), seit 2025 ungepflegt, eigener Node-Typ), der mehr kostet als er nützt.
+
+Die vier verbliebenen Abläufe nutzen weder Karten-Knoten noch Chat-Memory; die beiden Patches fallen mit dem Ende von n8n weg.
 
 - **`hitl-chat-no-link-fallback`:** Scheitert Telegrams Vorprüfung, stoppt n8n nach drei Versuchen mit Fehler, statt still auf Link-Knöpfe auszuweichen. Fehlt die Stelle nach einem n8n-Wechsel, meldet doctor ROT statt „vermutlich behoben“, weil daran eine Sicherheitszusage hängt. Test `scripts/dev/n8n_patch_test.ps1`.
 - **`memory-revive-ai-message`** ([#41554](https://github.com/n8n-io/n8n/issues/41554)): Kommt eine frühere Werkzeug-Runde serialisiert zurück, bricht die Postgres-Chat-Memory mit `message.toDict is not a function` ab. Der Attrappen-Weg löst den Abbruch nicht aus, auch nicht auf 2.45.7 mit Karte (Probe). Die Korrektur bleibt, weil der n8n-Quelltext den Weg offen lässt.
@@ -253,8 +252,6 @@ Mechanik und Tabelle: `lib/n8n_patches.sh`. Verworfen: patch-package, `pnpm patc
 - Eingaben per `script -qec "<befehl>" /dev/null`. Ohne gum: `GUM_DISABLE=1 TERM=dumb`; mit gum: `TERM=xterm-256color`.
 - Tasten verzögert senden: `( sleep N; printf '\r' ) | script …` (Esc `\x1b`, Pfeil runter `\x1b[B`). gum verwirft beim Start gepufferte Eingaben; über einen Windows-Bind-Mount mindestens 8 s je Taste.
 
-**Telegram im Testverbund:** n8n signiert die Resume-Adresse einer Bestätigung nur über `pathname+search`. Die Attrappe darf den Host darum umschreiben, ohne die Signatur zu brechen.
-
 ## Entscheidungen (bei uns anders — belegt)
 
 - **1.1/1.4 Nacktes `lifeagents` und nacktes Nomen öffnen ein Verb-Menü** statt des Hilfetexts (gh, npm, kubectl): Kommando-geübte Nutzer hat die Ein-Owner-Appliance nicht. Das gilt nur, solange die Ausgabe ohne Terminal byte-identisch bleibt, Argumente das Menü immer umgehen und Esc zur klassischen Hilfe führt. Kein eigenes Verb `menu`.
@@ -264,12 +261,12 @@ Mechanik und Tabelle: `lib/n8n_patches.sh`. Verworfen: patch-package, `pnpm patc
 - **Keine Vorab-Frage „<Zugang> einrichten? [j/N]“** (Copier `when:`): Enter auf die erste Frage ist die Entscheidung. `value_prefix` ist flach statt eines Template-Strings. `package reconfigure` ist ein eigenes Verb, weder erneutes `install` noch Teil von `config`.
 - **Kein `NONINTERACTIVE`/`CI`-Schalter** (Homebrew): `--unattended` und „kein Terminal“ decken CI und Substrat. Kein RFC-8628-Code-Alphabet, weil der Code im Deep-Link steckt. Vertagt: Owner-chat_id zur Laufzeit statt eingebacken.
 - **Fehlender Pflicht-Schlüssel ohne Terminal:** Abbruch nur bei der Erstinstallation, ein Bestand hält das Update an (Muster unattended-upgrades). Sonst legte ein Release mit neuem Pflicht-Schlüssel den Bot lahm. Host-Fragen bleiben eine Tabelle (`_host_key_def`), kein Manifest-Block.
-- **`setMyCommands` ist ein Deploy-Schritt** (Discord.js `deploy-commands`), kein Workflow-Node. **Je Sprache über `language_code`, nicht je Person:** Ein Menü je Person müsste n8n bei jedem Sprachwechsel setzen. n8n hat dafür keine Operation, und die Telegram-Credential ist im HTTP-Node nicht nutzbar; das Token stünde im Workflow.
+- **`setMyCommands` ist ein Deploy-Schritt** (Discord.js `deploy-commands`), kein Workflow-Node. **Je Sprache über `language_code`, nicht je Person:** Ein Menü je Person müsste der Bot bei jedem Sprachwechsel neu setzen.
 - **Menü, Bot-Name und Knopf setzt ein Lauf einmal am Ende,** nicht je Paket: Ein Update mit fünf Paketen brauchte sonst etwa 80 Telegram-Aufrufe.
 - **Kein mengen-basiertes Prune** (kubectl ApplySet, Flux) für Workflows und Zugänge: Workflows tragen kein Besitz-Etikett, Namen fremder API-Zugänge nicht einmal ein Paket-Präfix. Stattdessen explizite Tombstones im Manifest.
 - **Owner-Anlage über `/rest/owner/setup`** statt `N8N_INSTANCE_OWNER_MANAGED_BY_ENV`: Das wirkt nur beim allerersten Start (n8n PR #27859), danach scheitert das Erzeugen des API-Schlüssels mit 401.
 - **Paket-Zustand als gespeicherte Projektion** (`installed_packages`, `/help`) statt einer Render-fn zur Laufzeit.
-- **`TRUSTED_PROXIES` nur für den `/etc/hosts`-Pin der Knopf-Probe** (bei Home Assistant, Gitea, Immich: Vertrauen in X-Forwarded-For; das regelt bei uns `N8N_PROXY_HOPS`). Keine Firewall, der Rand gibt ohnehin nur die Pfad-Liste frei.
+- **`TRUSTED_PROXIES`** ist kein Vertrauen in X-Forwarded-For wie bei Home Assistant, Gitea, Immich (das regelt bei uns `N8N_PROXY_HOPS`) und keine Firewall: Der Rand gibt ohnehin nur die Pfad-Liste frei.
 - **Eigener Reverse Proxy nur als Hintertür:** Tunnel und FritzBox decken Familien ohne Server-Wissen; wer schon einen Proxy betreibt, setzt `REACH_MODE=proxy`, `DOMAIN` und `TRUSTED_PROXIES` per Antwort-Datei.
 - **Backup mit `pg_dump` und `gpg`** statt einer eigenen Engine in der Datenbank (deren einziger Grund war die Sicherung über den Chat). Über Versionen hinweg nur bei passendem Tabellen-Aufbau: Im Manifest erklärte Entfernungen und Umbenennungen rechnet der Restore um, danach gleicht er an wie ein Update. Migrationen, die Zeilen umformen, holt er nicht nach.
 - **Die Sicherung nimmt keine n8n-Geheimnisse mit** (anders als GitLab `gitlab-secrets.json`, Nextcloud AIO, Home Assistant und n8n selbst mit `N8N_ENCRYPTION_KEY`): Sie enthält keine n8n-Tabellen. Zugänge reisen als env-Werte und werden auf dem Ziel neu angelegt, der Mini-App-Schlüssel folgt dem Bot-Schlüssel, der Sicherungs-Schlüssel kommt über das Notfallblatt. n8n-Protokolle, -Benutzer und -API-Schlüssel entstehen neu.

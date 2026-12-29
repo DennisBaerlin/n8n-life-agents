@@ -1,4 +1,4 @@
-// Merker am Ende des Verteiler-Prompts. Schreibweise wörtlich aus dem Knoten „Orchestrator agent“ (packages/core/build/workflows/agent.orchestrator.ps1).
+// Merker am Ende des Verteiler-Prompts.
 import { codeOf } from '../log.ts';
 import type { Json, Queryable, ReadContext } from '../types.ts';
 import type { IngressContext, ManifestView } from './types.ts';

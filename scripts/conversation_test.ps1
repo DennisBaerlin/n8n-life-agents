@@ -15,7 +15,7 @@
 #         Invoke-TestCaseSetup / Register-TestCaseTeardown in dev/test_n8n_state.ps1, __E2E__-Entitaeten, fn_clear_e2e_data danach),
 #         router_history (fruehere Spezialisten-Zuege im Gedaechtnis von Router und Agenten, lib/router_history.ps1),
 #         memory_sql (SQL-Bedingung, unmittelbar vor Runde 1 geprueft, z. B. Zahl der proaktiven Zeilen; falsch = Fall bricht ab),
-#         expect_shape: {"<Knoten>": {"<Feld>": "<Text wie exec_shape>"}} (in jeder Runde gegen die Form des Laufs; Abweichung =
+#         expect_shape: {"<Knoten>": {"<Feld>": "<Text aus ConvertTo-ShapeValue>"}} (in jeder Runde gegen die Form des Laufs; Abweichung =
 #         rot als "Zustand verfehlt", zaehlt nicht zu F; Get-ExpectShapeFailures in dev/lib/run_outcome_checks.ps1; nur fuer Faelle,
 #         deren Runden den Knoten durchlaufen: ein Knopf-Tipp am Router vorbei ergibt "missing"),
 #         mock_only: true (nur Attrappe, mit -Real uebersprungen; Select-RunnableCase in dev/lib/run_outcome_checks.ps1),
@@ -49,7 +49,7 @@
 #         -Repeat n: jeder Fall n-mal als <id>#<lauf>, reihum, je Lauf frischer Startzustand; -MaxCostUsd gilt ueber alle Laeufe.
 #         Am Ende je Fall die Weiterleit-Zaehlung (Get-RouterFailSummary): n, F (Runde verlangt Weiterleiten, kein Route-Knoten lief),
 #         Symptome, Klassen, falsch geroutet, Timeout, Zustand verfehlt, gueltige Runden, Netz; je Runde in .md/.json die Form des Laufs
-#         (exec_shape), die main_route-Zeilen und das Netz-Merkmal (Handover check.net, file_net). Danach die Zeile "alle Faelle des
+#         (Format-ExecShape), die main_route-Zeilen und das Netz-Merkmal (Handover check.net, file_net). Danach die Zeile "alle Faelle des
 #         Aufrufs" mit Klassen je Symptom, der Zaehlung der Form C2 (weitergeleitet, gescheitert samt main_route-Zeilen je Runde,
 #         anderes Scheitern) und dem Ergebnis der Entscheidungs-Tabelle; -MinValid n = Mindestzahl gueltiger Runden dafuer
 #         (0 = ohne Ergebnis). Verteiler-Faelle zaehlen dort nicht mit, sie bekommen je Fall "richtig x/n" mit den gerufenen Zielen

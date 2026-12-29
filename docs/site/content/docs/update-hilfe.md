@@ -76,7 +76,7 @@ Das Update wurde mittendrin unterbrochen, zum Beispiel weil der Server neu gesta
 
 ## Installiert, aber der Bot antwortet nicht {#done-not-ready}
 
-Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurück. Oft braucht n8n nach dem Start noch ein, zwei Minuten. Schreib dem Bot nach kurzer Wartezeit etwas; antwortet er, ist alles gut.
+Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurück. Oft braucht er nach dem Start noch ein, zwei Minuten. Schreib dem Bot nach kurzer Wartezeit etwas; antwortet er, ist alles gut.
 
 Antwortet er auch dann nicht, hilft `lifeagents doctor` (siehe [So gibst du einen Befehl ein](#befehle)). Es zeigt, was noch nicht läuft. Bringt das keine Lösung, gehst du wie bei [Der Bot läuft nicht mehr](#bot-down) vor und kehrst notfalls [zur vorherigen Version zurück](#rollback).
 
@@ -118,7 +118,7 @@ Gezählt wird nur die Zeit, in der der Bot selbst zugeschaut hat. Gemeldet wird 
 - **Klassische Installation auf dem Server:** `lifeagents doctor` ausführen. Es zeigt, was fehlt. Dahinter stecken drei Zeitgeber (Timer): `lifeagents-update-run`, `lifeagents-update-check` und `lifeagents-backup`.
 - **Der Bot weiß seine Version nicht:** Einmal `lifeagents update` von Hand ausführen.
 
-**Eine Grenze:** Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot das hier nicht melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.
+**Eine Grenze:** Ist der Rechner aus, oder stehen auf ihm das Programm des Assistenten oder die Datenbank still, kann der Bot das hier nicht melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.
 
 ## Der Bot meldet: Ein wichtiger Teil ist ausgefallen {#teil-ausgefallen}
 

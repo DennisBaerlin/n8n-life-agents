@@ -1,10 +1,6 @@
 {
   "_comment": "Baseline-Ratchet fuer scripts/core_literal_lint.ps1 (Phase 0 WS-0b, erweitert Phase B + Phase C: Agent-Namen-Klasse aus provides.agents). Jeder Eintrag = ein HEUTE im Core bzw. (Phase E) in einem Test-Treiber vorhandenes Paket-Literal (Datei|Literal|count) mit Begruendung. reason-Praefixe: 'doc' = Prosa/Beispiel in einer Sticky-Note, einem Kommentar-Block oder einer Config-Beschreibung (nennt ein Paket als Beispiel/Leser, KEINE Code-Kopplung); 'debt:<phase>' = Sonderlocke, die eine terminierte Phase generisch ersetzt. Seit Phase B gibt es KEINE debt-Eintraege mehr (die finance-Domain-Defaults + die Lern-Quellen-Liste sind generisch). 'fixture:' (Phase E) = Testdaten eines Test-Treibers (Default-Ziel, Fall-Szenario, Attrappe eines externen Paket-Dienstes) -- in Treibern nur 'fixture:'/'doc:'. Neues Literal ohne Eintrag = harter FAIL. Pflege: bei Entfernung count anpassen bzw. Eintrag loeschen.",
   "allow": [
-    { "file": "packages/core/build/workflows/agent.orchestrator.ps1", "literal": "career.fn_handle_job_feedback", "count": 1,
-      "reason": "doc -- Sticky nennt den ersten Konsumenten der generischen callback_handlers-Registry als Beispiel (Dispatch laeuft ueber die Registry)." },
-    { "file": "packages/core/build/workflows/tools/set_onboarding_section.ps1", "literal": "finance.onboarding_state", "count": 1,
-      "reason": "doc -- Sticky erklaert, dass der Guide nur household besitzt; Paket-Sektionen am Beispiel finance (kein Code-Bezug)." },
     { "file": "packages/core/manifest.json", "literal": "finance.fn_advisor_review", "count": 8,
       "reason": "doc -- Config-Beschreibungen der GETEILTEN advisor-Kategorie nennen ihren Leser (docs/package-contract.md §8 bei-uns-anders: Kategorie advisor ist geteilt)." },
     { "file": "packages/core/manifest.json", "literal": "finance.fn_render_finance_profile", "count": 1,

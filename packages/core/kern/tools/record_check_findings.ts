@@ -1,4 +1,4 @@
-// Funde eines Durchgangs der Schlussprüfung ablegen; die Karten dazu baut und zählt die fn. Zwilling von agent.tool_record_check_findings.
+// Funde eines Durchgangs der Schlussprüfung ablegen; die Karten dazu baut und zählt die fn.
 import { defineActionTool } from '../../../../provisioning/kern/src/types.ts';
 import { ALSO_ASKED, replyFor } from '../lib/final_reply.ts';
 

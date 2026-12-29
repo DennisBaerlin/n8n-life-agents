@@ -51,7 +51,7 @@ for m in "$M_DB" "$M_PKG"; do
 done
 
 # Host-Zugaenge: ihre Zeilen in inject_credentials() bauen das JSON nur ueber _cred_json (env), nie ueber --arg/--argjson.
-for v in TELEGRAM_BOT_TOKEN GOOGLE_API_KEY ANTHROPIC_API_KEY TEST_HARNESS_SECRET; do
+for v in TELEGRAM_BOT_TOKEN GOOGLE_API_KEY ANTHROPIC_API_KEY; do
   if grep -nE -- "--arg(json)? [a-z]+ \"\\\$\\{?${v}" "$ROOT/provisioning/lib/inject_credentials.sh" >/dev/null; then
     fail "Host-Zugang $v nicht per --arg" 'Zeile mit --arg gefunden'
   else pass "Host-Zugang $v nicht per --arg"; fi

@@ -2,8 +2,8 @@
 # run_outcome_checks.ps1 -- Pruefungen einer Gespraechs-Runde (scripts/conversation_test.ps1), dot-sourced. Kartentext (Felder
 # expect_card_texts / forbid_card_texts):
 # Get-CardTextFailures, mit Selbst-Assert beim Laden; den Weg ueber den echten Eingang belegt Fall ct01 auf der Attrappe.
-# Dazu die Form eines Laufs ohne Inhalt samt Symptom und Klasse einer Runde ohne Weiterleitung (scripts/dev/exec_shape.ps1,
-# conversation_test) und die Zaehlung Get-RouterFailSummary (Selbst-Assert beim Laden; den Weg belegt Fall cr05 auf der Attrappe), dazu
+# Dazu die Form eines Laufs ohne Inhalt samt Symptom und Klasse einer Runde ohne Weiterleitung und die Zaehlung
+# Get-RouterFailSummary (Selbst-Assert beim Laden; den Weg belegt Fall cr05 auf der Attrappe), dazu
 # der Zustand einer Runde (Get-ExpectShapeFailures, Fall-Feld expect_shape) und Klasse D, beide mit Selbst-Assert beim Laden.
 # Select-RunnableCase (mock_only mit -Real ueberspringen), mit Selbst-Assert beim Laden. Dazu das Feld blocks einer main_route-Zeile
 # (Format-UsageShapeRow, nur Arten aus $script:UsageBlockKinds) und Test-C2Form (Form C2 einer Runde, gezaehlt in Get-RouterFailSummary;
@@ -85,37 +85,10 @@ function Select-RunnableCase([object[]]$Cases, [switch]$Real) {
     if (-not $threw) { throw 'SELBST-ASSERT Select-RunnableCase: nur mock_only mit -Real bricht nicht ab.' }
 }
 
-# --- Form eines Laufs ohne Inhalt (scripts/dev/exec_shape.ps1, scripts/conversation_test.ps1) ---------------------------------
-# Liest runData eines Orchestrator-Laufs und gibt je Knoten nur Laeufe, Status und je Ausgabe-Feld (data.main[0][0].json des letzten
-# Laufs) den Typ mit Laenge oder Anzahl aus, Zahl und Wahrheitswert als Wert; nie einen Text. Zwei Quellen, dieselbe Ausgabe:
-# die API (includeData, schon entpackt) und die Spalte execution_data.data im flatted-Format von n8n (JSON-Liste, jeder Text in
-# einem Objekt oder einer Liste ist die Stelle seines Werts in der Liste). Gelesen wird nur der Pfad bis zu den Feldern, Stelle
-# fuer Stelle; ein Zyklus im Rest stoert darum nicht. Fehler nur als feste Codes (Ausnahme-Text = Code): parse_error, no_rundata.
-# Test: scripts/dev/exec_shape_test.ps1.
+# --- Form einer Runde ohne Inhalt (scripts/conversation_test.ps1) ------------------------------------------------------------------
+# Je Schritt nur Status und je Feld Typ mit Laenge oder Anzahl, Zahl und Wahrheitswert als Wert; nie ein Text: @{ nodes = [{ name; runs;
+# status; fields = [{ name; kind; value; size; text }] }] }. Test: scripts/dev/run_free_gates_filter_test.ps1.
 $script:ShapeFieldName = '^[A-Za-z0-9_.-]{1,64}$'
-$script:ShapeNodeName = "^[A-Za-z0-9 _.,'()?!:/+&#-]{1,80}$"
-
-function ConvertFrom-ShapeJson([string]$Text) {
-    try { return , ($Text.Trim() | ConvertFrom-Json -AsHashtable -DateKind String -NoEnumerate) } catch { throw 'parse_error' }
-}
-
-# Ein Schritt: in der flatted-Liste fuehrt ein Text zu seiner Stelle, sonst bleibt der Wert.
-function Get-ShapeHop($Flat, $V) {
-    if ($null -eq $Flat -or $V -isnot [string]) { return , $V }
-    $i = 0
-    if (-not [int]::TryParse($V, [Globalization.NumberStyles]::None, [Globalization.CultureInfo]::InvariantCulture, [ref]$i) -or $i -ge $Flat.Count) { throw 'parse_error' }
-    return , $Flat[$i]
-}
-
-function Get-ShapeMember($Flat, $Obj, [string]$Key) {
-    if ($Obj -isnot [System.Collections.IDictionary] -or -not $Obj.Contains($Key)) { return $null }
-    return , (Get-ShapeHop $Flat $Obj[$Key])
-}
-
-function Get-ShapeItem($Flat, $List, [int]$Index) {
-    if ($List -isnot [System.Collections.IList] -or $List.Count -le $Index) { return $null }
-    return , (Get-ShapeHop $Flat $List[$Index])
-}
 
 function ConvertTo-ShapeValue($V) {
     if ($null -eq $V) { return [pscustomobject]@{ kind = 'null'; value = $null; size = 0; text = 'null' } }
@@ -126,41 +99,6 @@ function ConvertTo-ShapeValue($V) {
     if ($V -is [double]) { return [pscustomobject]@{ kind = 'num'; value = $V; size = 0; text = $V.ToString('R', [Globalization.CultureInfo]::InvariantCulture) } }
     if ($V -is [ValueType] -and $V -is [IFormattable]) { return [pscustomobject]@{ kind = 'num'; value = $V; size = 0; text = $V.ToString($null, [Globalization.CultureInfo]::InvariantCulture) } }
     return [pscustomobject]@{ kind = 'other'; value = $null; size = 0; text = 'other' }
-}
-
-# $Root = die Wurzel der Lauf-Daten (API: .data, flatted: Stelle 0); $Flat = die flatted-Liste oder $null (API).
-# Liefert @{ nodes = [{ name; runs; status; fields = [{ name; kind; value; size; text }] }]; start_ms; end_ms }.
-function Get-ExecShape($Root, $Flat = $null) {
-    $rd = Get-ShapeMember $Flat (Get-ShapeMember $Flat $Root 'resultData') 'runData'
-    if ($rd -isnot [System.Collections.IDictionary]) { throw 'no_rundata' }
-    $start = $null; $end = $null
-    $names = [string[]]@($rd.Keys); [Array]::Sort($names, [StringComparer]::Ordinal)
-    $nodes = foreach ($n in $names) {
-        $runs = Get-ShapeHop $Flat $rd[$n]
-        if ($runs -isnot [System.Collections.IList] -or $runs.Count -eq 0) { continue }
-        $last = $null
-        foreach ($i in 0..($runs.Count - 1)) {
-            $run = Get-ShapeItem $Flat $runs $i
-            $last = $run
-            $t0 = Get-ShapeMember $Flat $run 'startTime'; $dt = Get-ShapeMember $Flat $run 'executionTime'
-            if ($t0 -is [ValueType] -and $t0 -isnot [bool]) {
-                $s = [double]$t0; $e = $s + $(if ($dt -is [ValueType] -and $dt -isnot [bool]) { [double]$dt } else { 0 })
-                if ($null -eq $start -or $s -lt $start) { $start = $s }
-                if ($null -eq $end -or $e -gt $end) { $end = $e }
-            }
-        }
-        $st = Get-ShapeMember $Flat $last 'executionStatus'
-        $status = if ($null -eq $st) { 'none' } elseif ($st -is [string] -and $st -cmatch '^[a-z]{1,20}$') { $st } else { 'invalid' }
-        $json = Get-ShapeMember $Flat (Get-ShapeItem $Flat (Get-ShapeItem $Flat (Get-ShapeMember $Flat (Get-ShapeMember $Flat $last 'data') 'main') 0) 0) 'json'
-        $fields = @(if ($json -is [System.Collections.IDictionary]) {
-                foreach ($k in @($json.Keys)) {
-                    $f = ConvertTo-ShapeValue (Get-ShapeHop $Flat $json[$k])
-                    $f | Add-Member -NotePropertyName name -NotePropertyValue $(if ("$k" -cmatch $script:ShapeFieldName) { "$k" } else { 'invalid' }) -PassThru
-                }
-            })
-        [pscustomobject]@{ name = $(if ($n -cmatch $script:ShapeNodeName) { $n } else { 'invalid' }); runs = $runs.Count; status = $status; fields = $fields }
-    }
-    return [pscustomobject]@{ nodes = @($nodes); start_ms = $start; end_ms = $end }
 }
 
 function Get-ShapeField($Shape, [string]$Node, [string]$Field) {
@@ -248,15 +186,7 @@ function Format-ExecShape($Shape) {
     return @($out) + @("route=$(if ($route.Count) { $route -join ',' } else { 'none' })", "symptom=$(Get-RouterFailSymptom $Shape)")
 }
 
-# Form eines Laufs ueber die API (includeData). Fehler nur als Code: not_found, fetch_error, parse_error, no_rundata.
-function Get-ExecShapeById([string]$Id, [string]$Url, [string]$ApiKey) {
-    if ($Id -notmatch '^\d{1,12}$') { throw 'not_found' }
-    try { $resp = Invoke-WebRequest -Uri "$Url/api/v1/executions/$Id`?includeData=true" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }
-    catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { throw 'not_found' }; throw 'fetch_error' }
-    return (Get-ExecShape (Get-ShapeMember $null (ConvertFrom-ShapeJson ([string]$resp.Content)) 'data'))
-}
-
-# expect_shape eines Falls: {"<Knoten>": {"<Feld>": "<Text wie exec_shape>"}} gegen die Form des Laufs; je Abweichung eine Meldung
+# expect_shape eines Falls: {"<Knoten>": {"<Feld>": "<Text aus ConvertTo-ShapeValue>"}} gegen die Form des Laufs; je Abweichung eine Meldung
 # "Zustand verfehlt: ...". Ein Knoten, der nicht lief, oder ein fehlendes Feld gilt als missing. Ohne Feld keine Meldung.
 # Erwartete Werte sind Text ("null", "str:21"); JSON-null oder eine Zahl waere sonst still ein anderer Text -> eigene Meldung.
 function Get-ExpectShapeFailures([object]$Expect, [object]$Shape) {

@@ -44,12 +44,15 @@ _pass() { printf '  [ OK ] %s\n' "$*"; }
 _red()  { printf '  [FAIL] %s\n' "$(_rat "$*")"; _fail=$((_fail+1)); }
 _skip() { printf '  [SKIP] %s\n' "$*"; }
 _warn() { printf '  [WARN] %s\n' "$(_rat "$*")"; }   # Hinweis, zaehlt nicht als Fehler (optionale Funktion fehlt)
-# _rat <satz> — wartet der Bot noch seit einem Rueckweg, braechte `update` die Version zurueck, von der man gerade weg wollte.
+# _rat <satz> — bei einem offenen Rueckweg, oder wenn der Bot seit einem fertigen wartet, braechte `update` die Version zurueck, von der man gerade weg wollte.
 _rat() {
-  local t="$1" u="'lifeagents update'"
-  # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
-  if [[ $t = *"$u"* ]] && bot_wait_tag >/dev/null; then t="${t//"$u"/"'lifeagents reconfigure core' (dort „Unverändert neu anwenden“)"}"; fi
-  printf '%s' "$t"
+  local t="$1" u="'lifeagents update'" n=''
+  if [[ $t = *"$u"* ]]; then
+    # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+    if [ "$(upgrade_next_cmd)" = rollback ]; then n="'lifeagents rollback'"
+    elif bot_wait_tag >/dev/null; then n="'lifeagents reconfigure core' (dort „Unverändert neu anwenden“)"; fi
+  fi
+  printf '%s' "${t//"$u"/"${n:-$u}"}"
 }
 
 svc_active() {

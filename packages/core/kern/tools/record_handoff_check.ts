@@ -1,4 +1,4 @@
-// „Eintrag prüfen“: Diese alten Einträge passen zum Plan. Zwilling von agent.tool_record_handoff_check.
+// „Eintrag prüfen“: Diese alten Einträge passen zum Plan.
 import { defineActionTool } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineActionTool({

@@ -1,6 +1,6 @@
 -- tests/db/core/test_handover_line_rule.sql
 -- GENERIERT: scripts/dev/next_step_marker_test.ps1 -Write (Fall-Tabelle dort, Ausdruck Get-HandoverSplitSql in scripts/lib/next_step_marker.ps1).
--- Die SQL-Fassung der Abgabe-Regel (Orchestrator-Knoten Previous specialist) entscheidet wie PowerShell und JavaScript.
+-- Die SQL-Fassung der Abgabe-Regel (agent.fn_previous_specialist) entscheidet wie PowerShell und TypeScript (markers.ts).
 BEGIN;
 DO $t$
 DECLARE c jsonb; r record;

@@ -179,11 +179,11 @@ The Mini App sample screenshots (`docs/site/static/img/app-uebersicht-*.png`) ar
 `scripts/dev/render_app_screenshots.ps1` loads the real app page with invented sample values in headless Chrome
 or Edge (light + dark). Re-run it whenever the net-worth screen changes visibly, then `build_site.ps1`.
 
-### Required for the DB / n8n tiers: Docker Desktop
+### Required for the DB / stack tiers: Docker Desktop
 
-Every test substrate (`bootstrap_test_db.ps1` for the DB tier, `bootstrap_test_stack.ps1` for the n8n
-tiers) runs as throwaway Docker containers — there is no live prod to test against. So `db_test`,
-`n8n_test`, `e2e_test` and friends all need a running **Docker Desktop**. `setup_dev_env.ps1` only
+Every test substrate (`bootstrap_test_db.ps1` for the DB tier, `bootstrap_test_stack.ps1` for the
+stack) runs as throwaway Docker containers — there is no live prod to test against. So `db_test`,
+`provisioning/kern/test.ps1`, `conversation_test` and friends all need a running **Docker Desktop**. `setup_dev_env.ps1` only
 *detects* it (a missing Docker blocks the success marker and keeps the session reminder up); it never
 installs it, because Docker Desktop needs a reboot. Install it from
 <https://www.docker.com/products/docker-desktop/>, restart Windows, then re-run `setup_dev_env.ps1`.
@@ -344,9 +344,9 @@ db functions).
 3. Make surgical changes against the approved plan.
 4. TDD for any `fn_*` / schema change: write `tests/db/<pkg>/test_*.sql` first; iterate with
    `db_test.ps1 -Filter '*<subject>*'`.
-5. Build workflows via `build.ps1`; deploy to the ephemeral Docker stack via
+5. Test agents, tools and crons with `provisioning/kern/test.ps1`; build workflows via `build.ps1`; deploy to the ephemeral Docker stack via
    `scripts/dev/bootstrap_test_stack.ps1` (no live prod sync — prod is a deploy-only target via
-   `lifeagents update`); verify against the substrate's real n8n run.
+   `lifeagents update`); verify against the real stack.
 6. Before pushing a phase or a blast-radius change, run the built-in `/code-review high` on the diff
    and fold in the findings; a new package surface additionally gets the
    parity checklist from `docs/package-contract.md` §8 against its reference analog.

@@ -1,5 +1,5 @@
-// Themen eines Plan-Teils als Karten vorschlagen; Senden und Speichern hängen am Tipp (agent.fn_prompt_answer_topic). Zwilling von
-// agent.tool_propose_plan_topics. topics geht unverändert durch: Prüfen, Streichen und Zahlen übernimmt allein die fn.
+// Themen eines Plan-Teils als Karten vorschlagen; Senden und Speichern hängen am Tipp (agent.fn_prompt_answer_topic). topics geht unverändert durch:
+// Prüfen, Streichen und Zahlen übernimmt allein die fn.
 import { defineActionTool } from '../../../../provisioning/kern/src/types.ts';
 import { ALSO_ASKED, replyFor } from '../lib/final_reply.ts';
 import type { Json } from '../../../../provisioning/kern/src/types.ts';

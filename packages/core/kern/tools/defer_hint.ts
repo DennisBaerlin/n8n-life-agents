@@ -1,4 +1,4 @@
-// Kontohinweis stilllegen, bis er sich in den Daten erledigt, höchstens 30 Tage. Zwilling von agent.tool_defer_hint.
+// Kontohinweis stilllegen, bis er sich in den Daten erledigt, höchstens 30 Tage.
 import { defineActionTool } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineActionTool({

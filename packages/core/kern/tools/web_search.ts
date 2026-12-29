@@ -1,4 +1,4 @@
-// Web-Suche über ein kleines Suchmodell. Zwilling von packages/core/build/workflows/tools/web_search.ps1.
+// Web-Suche über ein kleines Suchmodell.
 import { defineReadTool } from '../../../../provisioning/kern/src/types.ts';
 import { searchWeb } from '../lib/search_web.ts';
 

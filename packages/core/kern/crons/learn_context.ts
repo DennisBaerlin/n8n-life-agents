@@ -1,5 +1,5 @@
 // Sucht in den letzten Gesprächen des Owners, was sich zu merken lohnt. Gespeichert werden nur Vorschläge, nie agent.core_contexts: Das macht erst
-// sein Tipp in der Morgen-Nachricht, die sie zeigt. Zwilling von packages/core/build/workflows/cron.guide_learn_context.ps1.
+// sein Tipp in der Morgen-Nachricht, die sie zeigt.
 import { defineCron, type CronContext, type Json } from '../../../../provisioning/kern/src/types.ts';
 import { packageKnowledge } from '../lib/manifests.ts';
 import { answerText, stripFences } from '../lib/model_answer.ts';

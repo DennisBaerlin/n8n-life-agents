@@ -174,10 +174,12 @@ _kern_drain() {
   : "${N8N_OWNER_ENV_FILE:=$(lifeagents_env_file core)}" "${N8N_PORT:=5678}"
   _upg_drain
 }
+_kern_gateway_ok() { curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8090/__health 2>/dev/null; }
 # _kern_usage_import — die Kosten-Mitschrift des LLM-Gateways ganz nach core.llm_usage, von vorn: Der Zeiger aus core.fn_import_llm_usage nimmt die
 #   jüngste Zeile der Tabelle, und die füllt der Dienst selbst; was von n8n noch fehlt, überspränge er. Doppeltes übergeht die fn. Nie fatal.
 _kern_usage_import() {
   local page rows after='' next
+  _kern_wait 20 _kern_gateway_ok || true
   while :; do
     # Über stdin: Eine Seite ist länger, als ein Argument sein darf.
     if ! page="$(curl -fsS --max-time 20 "http://127.0.0.1:8090/__usage?after=$after" 2>/dev/null)" || ! rows="$(jq -c '{rows}' <<<"$page" 2>/dev/null)" \
@@ -192,7 +194,7 @@ _kern_usage_import() {
 
 # _kern_takeover — die Zeitpläne, die seit der vorigen kern.env dazukamen (KERN_READY), übernimmt der Dienst von n8n. Lag ein Paket auf diesem
 #   Gerät wirklich in n8n, steht n8n dafür einmal still: Ein gelöschter Zeitplan liefe sonst in seinem Speicher weiter, und alte Karten gäben
-#   noch frei. Das sagt nur der Vermerk aus _retire_workflow_entries (deploy_workflows.sh), nie kern.env: Sie fehlt auch beim ersten
+#   noch frei. Das sagt nur der Vermerk aus retire_workflows (deploy_workflows.sh), nie kern.env: Sie fehlt auch beim ersten
 #   Einrichten und nach jedem Trennen, und abgelaufen sind danach die Karten aller Pakete. Er liegt in var_la, denn kern_code nimmt schon
 #   ein Abbau ohne Daten mit. Scheitert etwas, läuft n8n trotzdem wieder, das Neue bleibt gesperrt (rc 1), der nächste Lauf versucht es erneut.
 _kern_takeover() {
@@ -208,6 +210,9 @@ _kern_takeover() {
     if [ "$rc" -eq 0 ]; then
       if res="$(_kern_sql "SELECT agent.fn_expire_n8n_cards('{}'::jsonb)")"; then _kern_tell "$res"; else rc=1; fi
     fi
+    # Das Gateway hielte die Prompt-Anfänge der gelöschten Agenten sonst noch bis zu 24 Stunden warm (Keep-Alive, nur im Speicher): bezahlt und
+    # nach diesem einen Einlesen in keiner Kosten-Übersicht.
+    [ ! -e "$note.core" ] || svc_restart lifeagents-llm-gateway || warn "Das KI-Gateway ließ sich nicht neu starten — die Kosten-Übersicht zeigt für heute vielleicht etwas zu wenig."
     svc_start n8n && wait_n8n_health || rc=1
     [ ! -e "$note.core" ] || _kern_usage_import
   fi

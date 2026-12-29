@@ -1822,7 +1822,7 @@ gs_case() (   # -> "<ordner>|<import-ordner>|<datei>|<geheimnis-in-argv?>"
   export PATH="$_gs/bin:$PATH" N8N_API_KEY=x REPO_ROOT="$_gs/repo" N8N_OWNER_ENV_FILE="$_gs/core.env" LIFEAGENTS_DEPLOY_FULL=1 N8N_USER=n8n N8N_ENV_FILE=/dev/null
   require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
   _list_existing_creds() { printf '[]'; }; _build_cred_remap() { printf '{}'; }; _resolve_owner_chat_id() { printf 0; }
-  _schedule_placeholder_map() { printf '{}'; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
+  _schedule_placeholder_map() { printf '{}'; }
   _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
   _wf_deploy_context() { printf ctx; }; n8n_input_dir() { printf '%s' "$_gs/in"; }
   n8n_cli_env() {   # Rechte des Ordners, des Import-Ordners und einer Datei, wie n8n sie saehe
@@ -1854,7 +1854,7 @@ go_case() (   # go_case <remap-json> <ok|fail> -> Zugaenge aller Knoten nach dem
   GO_REMAP="$1"; GO_LIST="$2"
   require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
   _list_existing_creds() { [ "$GO_LIST" = ok ] && printf '[]'; }; _build_cred_remap() { printf '%s' "$GO_REMAP"; }
-  _resolve_owner_chat_id() { printf 0; }; _schedule_placeholder_map() { printf '{}'; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
+  _resolve_owner_chat_id() { printf 0; }; _schedule_placeholder_map() { printf '{}'; }
   _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
   _wf_deploy_context() { printf ctx; }; n8n_input_dir() { printf '%s' "$_go/in"; }
   n8n_cli_env() { cp "$(ls -d "$_go"/in/n8n_wf_deploy.*)"/import/*.json "$_go/out.json"; return 1; }
@@ -2440,7 +2440,7 @@ uv_unset() (
   local files=("$ROOT"/provisioning/provision.sh "$ROOT"/provisioning/lib/*.sh) all used v bare
   # Bewusst von aussen gesetzt (Antwort-Datei, Umgebung des Kerns/der Tests) oder kein Shell-Wert: jq-Namen ($ARGS, $ENV in
   # jq-Programmen), Deskriptor-Variablen aus `exec {SC_OUT}>` des Kerns.
-  local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API TEST_HARNESS_SECRET '
+  local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API '
   local builtin=' HOME PATH PWD UID EUID TERM TMPDIR LANG LC_ALL BASH_SOURCE LINENO RANDOM SECONDS USER BASH_SUBSHELL OSTYPE IFS PPID FUNCNAME PIPESTATUS REPLY BASH_REMATCH OPTARG OPTIND BASHPID HOSTNAME SHELL COLUMNS LINES '
   all="$(cat "${files[@]}")"
   used="$(grep -hoE '\$\{?[A-Z][A-Z0-9_]{2,}\}?' "${files[@]}" | grep -v -- '-' | tr -d '${}' | sort -u)"
@@ -2759,9 +2759,6 @@ rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
 
 # ---------------------------------------------------------------------------- ZL: Zweitlauf ohne Aenderung (Seed-Fingerabdruck, Deploy ohne jq je Datei)
 . "$(dirname "${BASH_SOURCE[0]}")/zweitlauf_cases.sh"
-
-# ---------------------------------------------------------------------------- QS: stille Zeitgeber der Test-Installation
-. "$(dirname "${BASH_SOURCE[0]}")/quiet_schedule_cases.sh"
 
 # ---------------------------------------------------------------------------- PO: Veroeffentlichen in Aufruf-Reihenfolge (kein abgelehnter Versuch)
 . "$(dirname "${BASH_SOURCE[0]}")/publish_order_cases.sh"

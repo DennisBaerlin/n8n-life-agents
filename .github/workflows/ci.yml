@@ -91,7 +91,7 @@ jobs:
       - name: Stub .env (build.ps1 -VerifyCatalog guard; gitignored, never committed)
         shell: pwsh
         run: |
-          "OWNER_CHAT_ID=0`nTEST_HARNESS_CRED_ID=ci-stub`n" | Out-File -FilePath .env -Encoding utf8 -NoNewline
+          "OWNER_CHAT_ID=0`n" | Out-File -FilePath .env -Encoding utf8 -NoNewline
 
       # Hook-Umgebungen aus dem Zwischenspeicher (juengster Eintrag zum Praefix); fehlt etwas, installiert der naechste Schritt es.
       # PREK_HOME/cache bleibt draussen: Download-Reste von uv, Go und npm, die die fertigen Umgebungen nicht brauchen.

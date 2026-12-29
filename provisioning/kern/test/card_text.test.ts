@@ -1,5 +1,5 @@
 // Zwillings-Test: composeCards liefert genau das, was der ausgelieferte Knoten 'Compose messages' von agent.tool_human_approval rechnet
-// (fixtures/shipped/card_text.json). Verglichen wird mit dem gebauten Workflow wie in tests/cards/hitl_compose.test.mjs, nicht mit der Build-Quelle.
+// (fixtures/shipped/card_text.json). Der letzte Test prüft den Katalog von heute.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -230,8 +230,6 @@ test('Renderer nennt Sprache und Beschriftung für eine Anweisung ans Modell', (
 });
 
 test('Texte laden: Format-Wörter kommen immer mit, ohne chatId fragt niemand nach einem Chat; renderer rührt die Datenbank nicht an', async () => {
-  const build = fs.readFileSync(path.join(ROOT, 'scripts', 'build', 'lib', 'build_helpers.ps1'), 'utf8');
-  assert.deepEqual([...FORMAT_KEYS], [.../^\$script:UiRenderKeys = @\((.*)\)/m.exec(build)![1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]));
   const asked: [string, JsonObject][] = [];
   const host = { fn: async (name: string, p: JsonObject) => { asked.push([name, p]); return bundle('de'); } } as unknown as Queryable;
   const { texts: load, renderer } = textAccess(host);
@@ -243,4 +241,19 @@ test('Texte laden: Format-Wörter kommen immer mit, ohne chatId fragt niemand na
     ['core.fn_ui_texts_for', { chat_id: '900501', keys: [...FORMAT_KEYS, 'core.label.name'], doc }], ['core.fn_ui_texts_for', { keys: [...FORMAT_KEYS] }]]);
   assert.equal(renderer(bundle('en')).text('core.fmt.yes'), catalogs.en!['core.fmt.yes']);
   assert.equal(asked.length, 2);
+});
+
+test('Katalog: Jeder eigene Knopf hat seine Vergangenheitsform und seinen Satz, und kein Hinweis verweist auf Knöpfe, die es nicht mehr gibt', () => {
+  const read = (pkg: string, lang: string) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', pkg, 'locales', `${lang}.json`), 'utf8')) as Record<string, string>;
+  const buttons = fs.globSync('packages/*/kern/tools/*.ts', { cwd: ROOT }).flatMap((file) => [...fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/(approve|keep)_key: '((\w+)\.hitl\.\w+)'/g)]);
+  assert.ok(buttons.length >= 9, `${buttons.length} eigene Knöpfe`);
+  for (const lang of Object.keys(LOCALES)) {
+    for (const [, which, key, pkg] of buttons) {
+      const t = read(pkg!, lang);
+      assert.ok(t[key!] && t[`${key}_done`], `${lang} ${key}`);
+      if (which === 'approve') assert.match(t[key!.replace('.btn_', '.caption_')] ?? '', /\{verb\}/, `${lang} ${key}`);
+    }
+    const old = { de: /bestätige|wird angepasst/i, en: /confirm it there|being adjusted/i, ko: /확인해 주세요|수정 중 –/ }[lang]!;
+    for (const key of ['core.orch.card_note_saved', ...['create', 'change', 'book'].map((kind) => `core.hitl.out_adjust_${kind}`)]) assert.doesNotMatch(read('core', lang)[key]!, old, `${lang} ${key}`);
+  }
 });

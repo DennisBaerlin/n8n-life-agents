@@ -13,7 +13,7 @@
 #   … .\scripts\dev\bootstrap_test_stack.ps1 -Reset     # Schnappschuss zurueck (passt er nicht: kalt neu + neuer Schnappschuss)
 #   … .\scripts\dev\bootstrap_test_stack.ps1 -Down      # Verbund, Daten, Schnappschuss, Abbild, Zustandsdatei weg
 #     -Down braucht das gebaute Abbild, solange ein Verbund installiert ist (sonst Abbruch: erst ohne -Down bauen).
-#   -HitlChatApproval (Chat-Knoepfe statt Link-Knoepfe), -FullDeploy (alle Workflows neu), $env:LLM_GATEWAY_SERIAL_TOOLS (0|1):
+#   -FullDeploy (alle Workflows neu), $env:LLM_GATEWAY_SERIAL_TOOLS (0|1):
 #     Test-Schalter der Installation, Bedeutung in scripts/lib/test_install_env.ps1 Get-TestDevSwitches; -Verbose zeigt die Kern-Ausgabe.
 #   -NoSnapshot: nach einer kalten Installation keinen Schnappschuss (spart Anhalten, Kopie, Start; fuer Wegwerf-Rechner der CI,
 #     run_free_gates.ps1); ein spaeteres -Reset installiert dann kalt neu.
@@ -30,12 +30,11 @@
 # Attrappen: Telegram, KI und Paperless laufen am anchor (tests/mock_pod/start_mocks.sh, nach jedem Start neu); ihre Ziele gehen
 # als Test-Weichen ueber `stack install` (SC_TEST_SWITCHES im Kern) bzw. als Antworten in die Installation, das Bot-Token ist
 # erfunden (scripts/lib/test_stack.ps1 TestStackMock*). Kein Aufruf verlaesst den Rechner.
-# Voraussetzungen: Docker Desktop (Linux-Container), git, .env mit TEST_HARNESS_SECRET.
+# Voraussetzungen: Docker Desktop (Linux-Container), git, .env.
 # Exit 0 = Verbund bereit bzw. abgebaut (fehlender API-Schluessel nur als Warnung); jeder andere Fehler wirft (Exit ungleich 0).
 param(
     [switch]$Reset,
     [switch]$Down,
-    [switch]$HitlChatApproval,
     [switch]$FullDeploy,
     [switch]$NoSnapshot,
     [switch]$Incremental,
@@ -134,12 +133,11 @@ Write-Step "Abbild $($img.ImageId.Substring(7, 12)) (Baum $($img.Tree.Substring(
 $envValues = @{}
 $dotEnv = Read-DotEnvValues (Join-Path $RepoRoot '.env')
 foreach ($k in @($dotEnv.Keys | Where-Object { $_ -match '^TEST_[A-Z0-9_]+$' })) { $envValues[$k] = $dotEnv[$k] }
-if (-not $envValues['TEST_HARNESS_SECRET']) { Write-Warning 'TEST_HARNESS_SECRET fehlt in .env - Harness-Webhooks antworten dann 403.' }
 $windowOpen = $false
 if ($RealLlm) { . (Join-Path $RepoRoot '.claude\hooks\lib\grant_window.ps1'); $windowOpen = Test-GrantWindow 'owner_grant.txt' }
 $llm = Get-TestStackLlmMode -RealLlm:$RealLlm -WindowOpen $windowOpen -ApiKey ([string]$envValues['TEST_ANTHROPIC_API_KEY'])
 if ($llm.Real) { Write-Step 'Echte KI (-RealLlm): Gateway ohne Weiche, Owner-Fenster offen.'; $NoSnapshot = $true }
-$extra = ConvertTo-TestStackExtra -Map (Get-TestInstallEnvMap $RepoRoot) -Values $envValues -HitlChatApproval:$HitlChatApproval -FullDeploy:$FullDeploy -SerialTools ([string]$env:LLM_GATEWAY_SERIAL_TOOLS) -Override $llm.Answers
+$extra = ConvertTo-TestStackExtra -Map (Get-TestInstallEnvMap $RepoRoot) -Values $envValues -FullDeploy:$FullDeploy -SerialTools ([string]$env:LLM_GATEWAY_SERIAL_TOOLS) -Override $llm.Answers
 Assert-TestStackSwitches -Names @($llm.Switches.Keys) -Allowed (Get-TestStackSwitchNames ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\lib\stack_core.sh'), $Utf8NoBom)))
 $answers = Get-TestStackAnswers -RepoRoot $RepoRoot -Names $Names -BackupDir $BackupDir -ExtraText $extra -LogDir $LogDir
 $extra = $null

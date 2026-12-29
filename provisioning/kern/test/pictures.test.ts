@@ -35,7 +35,7 @@ async function run(order: Partial<PicturesOrder>, o: { tooTall?: string[]; fails
     if (o.refuse === text) throw new KernError('telegram', 'tg_400', { status: 400 });
     sent.push([kind, text, opts.buttons?.map((r) => r.map((b) => b.text)), ...(opts.once ? ['once'] : [])]);
   };
-  const d = { db: { as: () => ({ one: async (_sql: string, [key]: string[]) => { assert.equal(key, 'paint_budget_ms'); return { theme: 'dark', on: 'false', budget: o.budget ?? '20000', images: '2' }; } }) }, log, painterUrl: 'http://painter.invalid',
+  const d = { db: { as: () => ({ one: async () => ({ theme: 'dark', on: 'false', confirm: '1', paint: o.budget ?? '20000', images: '2' }) }) }, log, painterUrl: 'http://painter.invalid',
     tg: { sendText: async (_c: string, text: string, opts: SendOptions) => { said('text', text, opts); return [1]; }, sendPhoto: async (_c: string, _png: Buffer, opts: SendOptions & { caption: string }) => { said('photo', opts.caption, opts); return 10 + sent.length; } },
     http: { request: async (req: HttpRequest) => {
       const { data, theme } = req.json as { data: { id: string }; theme: string };

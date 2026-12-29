@@ -1,5 +1,5 @@
-// Weiter-Karte der Einrichtung: Hat ein Schreiben dieses Laufs (auch in einem Unter-Lauf oder nach einer Karte) einen Bereich geschlossen, kommt
-// vor der Antwort das Menü mit dem nächsten Abschnitt. Vorlage: packages/core/build/workflows/core.sub_onboarding_progress.ps1.
+// Weiter-Karte der Einrichtung: Hat ein Schreiben dieses Laufs (auch in einem Unter-Lauf oder nach einer Karte) einen Bereich geschlossen, kommt vor
+// der Antwort das Menü mit dem nächsten Abschnitt.
 import { orLog } from './menus/menu.ts';
 import type { DeliverDeps } from './types.ts';
 

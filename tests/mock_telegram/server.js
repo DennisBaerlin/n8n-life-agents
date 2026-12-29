@@ -205,9 +205,6 @@ function buildResult(method, body) {
       if (webhookTrack) webhookUrl = '';
       return true;
     case 'getWebhookInfo':
-      // Bestaetigen im Chat (n8n Telegram hitl/setup.js) fragt vor jedem Chat-Knopf-Send, wem der Bot-Webhook gehoert.
-      // Leere url = 'kein Webhook' -> n8n registriert seinen festen Endpunkt per setWebhook (Mock: true) und sendet
-      // callback_data-Knoepfe. (Echte Instanz: der Orchestrator-Trigger besitzt den Webhook -> kein setWebhook.)
       return { url: webhookUrl, has_custom_certificate: false, pending_update_count: 0, allowed_updates: [] };
     case 'getUpdates':
       if (body && body.offset > 0) updates = updates.filter((u) => u.update_id >= body.offset);
@@ -226,8 +223,7 @@ const failMethods = new Map();
 const hangMethods = new Set();
 // Webhook-Adresse, die getWebhookInfo meldet: GET /__webhook?url=<adresse> setzt sie ("der Bot hoert woanders", z. B.
 // tests/mock_telegram/relink_cases.sh), /__webhook?off=1 zurueck auf leer. &track=1 merkt sich zusaetzlich
-// setWebhook/deleteWebhook (sieht, ob n8n den Bot wieder anmeldet), &track=0 aus. Ohne Aufruf: leer, nichts gemerkt (n8n-Knopf-Karten
-// fragen getWebhookInfo und setzen bei leerer Adresse selbst einen Webhook; andere Suiten verlassen sich auf die leere Antwort).
+// setWebhook/deleteWebhook (sieht, ob jemand den Bot wieder an- oder abmeldet), &track=0 aus. Ohne Aufruf: leer, nichts gemerkt.
 let webhookUrl = '';
 let webhookTrack = false;
 

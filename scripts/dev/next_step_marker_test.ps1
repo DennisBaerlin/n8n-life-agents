@@ -1,19 +1,16 @@
 ﻿#Requires -Version 7.6
 # Selbsttest der Markerzeilen NEXT_STEP und HANDOVER im Direkt-Test (scripts/lib/next_step_marker.ps1). Kein Substrat, keine Kosten.
-# Haelt fest: Der Direkt-Test nimmt die Zeile wie der Relay aus dem Agententext und gibt sie als Knopf mit; das Muster ist
-# dasselbe, das der Relay-Baustein in sein JavaScript einsetzt (eine Quelle, kein zweites Regex). Dazu die Beschriftung des
-# System-Schritts (Get-SystemNextStepLabel), NEXT_STEP_BUTTON im Judge-Prompt (lib/judge_prompt.ps1) und dessen Verdrahtung in n8n_test.ps1.
-# Die Abgabe-Regel gibt es in drei Sprachen (PowerShell, JavaScript, SQL; scripts/lib/next_step_marker.ps1). Eine Fall-Tabelle hier laeuft
-# durch PowerShell und das echte JavaScript (node lokal, sonst Docker) und wird nach tests/db/core/test_handover_line_rule.sql geschrieben
-# (SQL-Fassung, laeuft in db_test); ein veralteter DB-Test ist rot -> -Write.
+# Haelt fest: Der Direkt-Test nimmt die Zeile aus dem Agententext und gibt sie als Knopf mit. Dazu die Beschriftung des System-Schritts
+# (Get-SystemNextStepLabel), NEXT_STEP_BUTTON im Judge-Prompt (lib/judge_prompt.ps1) und dessen Verdrahtung in n8n_test.ps1.
+# Die Abgabe-Regel gibt es in drei Sprachen: PowerShell und SQL (scripts/lib/next_step_marker.ps1), TypeScript (provisioning/kern/src/
+# ingress/markers.ts). Eine Fall-Tabelle hier laeuft durch PowerShell und wird nach tests/db/core/test_handover_line_rule.sql geschrieben
+# (db_test); markers.test.ts liest dieselbe Datei. Ein veralteter DB-Test ist rot -> -Write.
 # Usage:  .\scripts\dev\next_step_marker_test.ps1 [-Write]
 # Exit-Code = Anzahl Fehler.
 param([switch]$Write)
 $ErrorActionPreference = 'Stop'
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
-$CRED_TELEGRAM = @{ id = 'x'; name = 'x' }
-. (Join-Path $repo 'scripts\build\lib\build_helpers.ps1')
-. (Join-Path $repo 'scripts\build\lib\telegram_photo.ps1')   # Resolve-MessageMark
+. (Join-Path $repo 'scripts\lib\next_step_marker.ps1')
 . (Join-Path $repo 'scripts\lib\judge_prompt.ps1')
 $failed = 0
 . (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That
@@ -30,13 +27,7 @@ Assert-That ($s.marker -eq $false -and $s.text -match 'NEXT_STEP im Satz') 'nur 
 $s = Split-NextStepMarker ''
 Assert-That ($s.marker -eq $false -and $s.text -eq '') 'leerer Text'
 
-Write-Host "Ein Muster fuer Relay und Direkt-Test"
-$chain = New-TelegramRelayChain -Name 'T' -Pos @(0, 0) -TextJs "'x'" -ChatIdExpr '1'
-$js = [string]$chain.Nodes[0].parameters.jsCode
-$m = [regex]::Match($js, 'filter\(\(l\) => !/(.+?)/\.test\(l\)')
-Assert-That ($m.Success -and $m.Groups[1].Value -ceq $script:NextStepMarkerPattern) "Relay-Code filtert mit demselben Muster ($($script:NextStepMarkerPattern))"
-
-Write-Host "Abgabe-Zeile HANDOVER (PowerShell, JavaScript, SQL)"
+Write-Host "Abgabe-Zeile HANDOVER (PowerShell, SQL)"
 $bt = [string][char]96
 $table = [System.Collections.Generic.List[object]]@()
 function Add-HandoverCase([string]$In, [bool]$Hand, [string]$Target, [string]$Out) { $table.Add([ordered]@{ in = $In; hand = $Hand; target = $Target; out = $Out }) }
@@ -110,55 +101,15 @@ foreach ($c in $table) {
     foreach ($k in 'cut', 'rest') { if ($c.Contains($k)) { Assert-That ("$($r.$k)" -ceq "$($c[$k])") "PowerShell, ${k}: $(ConvertTo-Json -Compress -InputObject $c.in)" } else { $c[$k] = $r.$k } }
     Assert-That ($r.marker -eq $c.hand -and $r.target -ceq $c.target -and $r.text -ceq $c.out) "PowerShell: $(ConvertTo-Json -Compress -InputObject $c.in)"
     if ($c.Contains('sentence')) { Assert-That ("$($r.sentence)" -ceq $c.sentence) "PowerShell, Satz: $(ConvertTo-Json -Compress -InputObject $c.sentence) (got $(ConvertTo-Json -Compress -InputObject "$($r.sentence)"))" }
-    else { $c['sentence'] = "$($r.sentence)" }   # uebrige Faelle: JavaScript und SQL muessen wie PowerShell entscheiden
+    else { $c['sentence'] = "$($r.sentence)" }   # uebrige Faelle: SQL und TypeScript muessen wie PowerShell entscheiden
 }
-$code = "const split = $($script:HandoverSplitJs);`nconst T = $(ConvertTo-Json -Compress -InputObject @($table));`nfor (const c of T) { const r = split(c.in); console.log((r.hand === c.hand && r.target === c.target && r.text === c.out && r.sentence === c.sentence && r.cut === c.cut && r.rest === c.rest ? 'ok ' : 'FAIL ') + JSON.stringify(c.in)); }"
-$node = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $code | & node - } else {
-    $image = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $repo 'provisioning/compose/compose.yml')), 'node:24-alpine@sha256:[0-9a-f]{64}').Value
-    $code | & docker run --rm -i --network none $image node -
-}
-$node = @($node)
-# Niemand uebernimmt: fester Katalog-Text; schrieb ein Abgebender mehr als einen Satz, haengt sein ganzer Text an.
-$openCode = "const T = { 'core.orch.handover_open': 'OFFEN', 'core.orch.handover_part': 'TEIL:' }; const o = $($script:HandoverOpenJs); console.log(JSON.stringify([o([{ rest: '' }], T), o([{ rest: '' }, { rest: 'A eins. A zwei.' }, { rest: 'B eins. B zwei.' }], T), o([{ rest: '' }], null)]));"
-$open = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $openCode | & node - } else { $openCode | & docker run --rm -i --network none $image node - }
-Assert-That ("$open" -ceq '["OFFEN","TEIL:\nA eins. A zwei.\n\nB eins. B zwei.","core.orch.handover_open"]') "JavaScript, fester Text (got $open)"
-$wfJson = [System.IO.File]::ReadAllText((Get-ChildItem (Join-Path $repo 'packages/core/workflows') -Filter '*agent.orchestrator.main_route.json' | Select-Object -First 1).FullName) | ConvertFrom-Json
-$jsOf = { param($n) [string](($wfJson.nodes | Where-Object name -ceq $n).parameters.jsCode) }
-foreach ($n in 'Relay compose', 'Button handover reply', 'Relay onboarding cb split', 'Relay plan general split', 'Relay command notfall split') { Assert-That ((& $jsOf $n).Contains('core.orch.handover_open')) "fester Text im Knoten '$n'" }
-$skipJs = [string](($wfJson.nodes | Where-Object name -ceq 'Run plan rollout').parameters.workflowInputs.value.skip)
-foreach ($n in 'Relay onboarding cb split', 'Relay plan general split', 'Relay command notfall split', 'Button handover reply', 'Relay compose') { Assert-That ($skipJs.Contains("`$('$n')") -and $skipJs.Contains('.open === true')) "keine Karte der Abfolge unter dem festen Text: '$n'" }
-# [Jetzt eintragen] und core.sub_handoff_next: der Text des Buchhalters bleibt ungekuerzt (Rueckfrage), nur eine Antwort aus der blossen
-# Abgabe-Zeile (auch mit NO_REPLY) wird zum festen Text; NO_REPLY allein bleibt still. Gespielt werden die gebauten Knoten.
-$subJson = [System.IO.File]::ReadAllText((Get-ChildItem (Join-Path $repo 'packages/core/workflows') -Filter '*core.sub_handoff_next.json' | Select-Object -First 1).FullName) | ConvertFrom-Json
-$keepCases = @("HANDOVER: finance_advisor", "Handover", "HANDOVER: finance_advisor`nNO_REPLY", "Eintrag ist drin. Welches Konto?`nHANDOVER: finance_advisor", 'NO_REPLY', 'Eintrag ist drin. Alles gut.')
-$keepCode = "const C = $(ConvertTo-Json -Compress -InputObject $keepCases); const H = $(ConvertTo-Json -Compress -InputObject (& $jsOf 'Relay handoff finance split')); const S = $(ConvertTo-Json -Compress -InputObject ([string](($subJson.nodes | Where-Object name -ceq 'Reply text').parameters.jsCode)));`n" +
-    "const play = (code, o) => new Function('`$', code)((n) => ({ isExecuted: true, first: () => ({ json: n === 'Start' ? { open_text: 'OFFEN' } : n === 'Resolve callback sender' ? { t: { 'core.orch.handover_open': 'OFFEN' } } : { output: o } }) }))[0].json.text || '';`n" +
-    "console.log(JSON.stringify([C.map((o) => play(H, o)), C.map((o) => play(S, o))]));"
-$keep = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $keepCode | & node - } else { $keepCode | & docker run --rm -i --network none $image node - }
-$want = '["OFFEN","OFFEN","OFFEN","Eintrag ist drin. Welches Konto?","","Eintrag ist drin. Alles gut."]'
-Assert-That ("$keep" -ceq "[$want,$want]") "[Jetzt eintragen] und core.sub_handoff_next: nie Stille nach einer blossen Abgabe-Zeile (got $keep)"
-# Abgabe des Routers selbst (Satz und HANDOVER ohne Werkzeug): bekanntes Ziel ruft das Netz, sonst kommt der feste Text, nie der Satz.
-$ownCode = "const HC = $(ConvertTo-Json -Compress -InputObject (& $jsOf 'Handover check')); const RC = $(ConvertTo-Json -Compress -InputObject (& $jsOf 'Relay compose'));`n" + @'
-const play = (o) => {
-  const d = { 'Orchestrator agent': { output: o }, 'Resolve sender': { t: { 'core.orch.handover_open': 'OFFEN' } } };
-  const $ = (n) => ({ isExecuted: n in d, first: () => { if (!(n in d)) throw new Error(n); return { json: d[n] }; } });
-  const run = (code, i) => new Function('$', '$input', code)($, { first: () => ({ json: i }) })[0].json;
-  const h = d['Handover check'] = run(HC, {});
-  return [h.agent, run(RC, h.net ? { net_run: true, net_output: 'Antwort.' } : {}).body];
-};
-console.log(JSON.stringify(['Das gebe ich weiter.\nHANDOVER: finance', 'Das gebe ich weiter.\nHANDOVER: buchhalter', 'Hallo!'].map(play)));
-'@
-$own = if (Get-Command node -CommandType Application -ErrorAction SilentlyContinue) { $ownCode | & node - } else { $ownCode | & docker run --rm -i --network none $image node - }
-Assert-That ("$own" -ceq '[["agent.finance","Antwort."],["","OFFEN"],["","Hallo!"]]') "Abgabe des Routers ohne Aufruf (got $own)"
-Assert-That ($node.Count -eq $table.Count) "JavaScript: alle $($table.Count) Faelle gelaufen (got $($node.Count))"
-foreach ($l in $node) { Assert-That ($l.StartsWith('ok ')) "JavaScript: $($l -replace '^(ok|FAIL) ')" }
-# Die SQL-Fassung (Previous specialist) laesst NO_REPLY-Zeilen weg wie Relay compose.
+# Die SQL-Fassung (agent.fn_previous_specialist) laesst NO_REPLY-Zeilen weg.
 $sqlCases = @($table | ForEach-Object { [ordered]@{ in = $_.in; hand = $_.hand; out = ((@($_.out -split "`n") | Where-Object { $_ -notmatch $script:NoReplyMarkerPattern }) -join "`n").Trim()
     said = [bool]@($_.out -split "`n" | Where-Object { $_.Trim() -and $_ -cnotmatch $script:HandoverSkipPattern }); sentence = ((@($_.sentence -split "`n") | Where-Object { $_ -notmatch $script:NoReplyMarkerPattern }) -join "`n").Trim() } })
 $sql = @"
 -- tests/db/core/test_handover_line_rule.sql
 -- GENERIERT: scripts/dev/next_step_marker_test.ps1 -Write (Fall-Tabelle dort, Ausdruck Get-HandoverSplitSql in scripts/lib/next_step_marker.ps1).
--- Die SQL-Fassung der Abgabe-Regel (Orchestrator-Knoten Previous specialist) entscheidet wie PowerShell und JavaScript.
+-- Die SQL-Fassung der Abgabe-Regel (agent.fn_previous_specialist) entscheidet wie PowerShell und TypeScript (markers.ts).
 BEGIN;
 DO `$t`$
 DECLARE c jsonb; r record;
@@ -181,11 +132,6 @@ if ($Write) { [System.IO.File]::WriteAllText($sqlFile, $sql, [System.Text.UTF8En
 Assert-That ((Test-Path -LiteralPath $sqlFile) -and ([System.IO.File]::ReadAllText($sqlFile) -replace "`r`n", "`n") -ceq $sql) 'DB-Test test_handover_line_rule.sql ist aktuell (sonst -Write)'
 $prevSql = [System.IO.File]::ReadAllText((Join-Path $repo 'packages/core/db/migrations/R__fn_previous_specialist.sql'))
 Assert-That ($prevSql.Contains((Get-HandoverSplitSql 'r.txt'))) 'agent.fn_previous_specialist enthaelt die gemeinsame SQL-Fassung Zeichen fuer Zeichen'
-Assert-That ($js.Contains($script:HandoverSplitJs)) 'Relay-Kette trennt die Abgabe mit dem gemeinsamen Baustein'
-$own = @(Get-ChildItem (Join-Path $repo 'packages/*/build') -Recurse -Filter *.ps1 | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'Handover(Marker|Inline)Pattern' -Quiet } | ForEach-Object Name)
-Assert-That ($own.Count -eq 0) "kein Workflow nutzt die Muster an HandoverSplitJs/Get-HandoverSplitSql vorbei ($($own -join ', '))"
-$orch = [System.IO.File]::ReadAllText((Join-Path $repo 'packages\core\build\workflows\agent.orchestrator.ps1'), (New-Object System.Text.UTF8Encoding($false)))
-Assert-That ($orch -notmatch 'HANDOVER\\s\*|HANDOVER\(\?:' -and $orch -match "Replace\('__SPLIT_HAND__', \`$script:HandoverSplitJs\)") 'Orchestrator ohne eigenes Muster, Relay compose setzt den gemeinsamen Baustein ein'
 
 Write-Host "Knopf und Judge-Prompt"
 $rd = '{ "Household status read": [ { "data": { "main": [ [ { "json": { "step": { "kind": "section", "label": "Kredite" } } } ] ] } } ], "Guide Agent": [ { "data": { "main": [ [ { "json": { "output": "x" } } ] ] } } ] }' | ConvertFrom-Json

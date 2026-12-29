@@ -157,9 +157,9 @@ Three decisions make the difference: **the model proposes — the database decid
 flowchart TD
     TG["Telegram (one central bot)"] -->|long polling| KERN["kern service (fetches the messages)"]
     PH["Overview on your phone"] -->|HTTPS| RP["HTTPS gate (Tailscale tunnel or FritzBox route – /webhook* routes only)"]
-    KERN --> N8N["n8n 2.50.19 (self-hosted)"]
-    RP --> N8N
-    N8N --> ORCH["agent.orchestrator – LLM router"]
+    RP --> N8N["n8n 2.50.19 (self-hosted, serves the overview)"]
+    N8N --> PG
+    KERN --> ORCH["orchestrator – LLM router"]
     ORCH --> FIN["📒 agent.finance"]
     ORCH --> ADV["🧭 agent.finance_advisor"]
     ORCH --> MON["🔭 agent.monitor"]
@@ -167,7 +167,7 @@ flowchart TD
     ORCH --> CAR["💼 agent.career_advisor"]
     ORCH --> EST["🗂️ agent.estate_advisor"]
     ORCH --> DOC["📄 agent.paperless_assistant"]
-    FIN --> GATE["agent.tool_human_approval – HITL gate"]
+    FIN --> GATE["confirmation card – HITL gate"]
     CAR --> GATE
     EST --> GATE
     GATE --> PG[("PostgreSQL 17 – schemas core · agent · finance · career · estate · paperless")]
@@ -177,7 +177,7 @@ flowchart TD
     GUI --> GATE
 ```
 
-- The orchestrator's routing is **generated at build time from the package manifests** — a new agent needs no orchestrator edit.
+- The orchestrator's routing is **read from the package manifests** — a new agent needs no orchestrator edit.
 - Every domain package owns exactly one database schema and its own isolated read/write roles; cross-access only via deliberately published read windows.
 - Memory has four layers (always-loaded instructions · lazily loaded knowledge docs · chat history per agent · structured domain tables) — details in [the docs](https://dennisbaerlin.github.io/n8n-life-agents/docs/so-funktionierts.html) (German).
 

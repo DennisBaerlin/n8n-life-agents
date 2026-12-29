@@ -13,7 +13,7 @@
 #      -> re-committetes db/ o.ae. failt hart.
 #   L2 Paket-Contract: je packages/<pkg>/ sind manifest.json + CLAUDE.md + build/ + workflows/ Pflicht
 #      (command_lint/config_test ueberspringen manifest-lose Pakete sonst still); im Dienst kern (Manifest "runtime": "kern")
-#      kern/ statt build/ + workflows/;
+#      kern/ statt build/ + workflows/, bei core dazu genau die Ablaeufe aus doubleForm (Ausnahmeliste), jeder als Def und als JSON;
 #      Subdirs subset {db,build,contexts,seed,workflows,onboarding,locales,kern} (kern = Agenten, Werkzeuge und Zeitplaene fuer den
 #      Dienst provisioning/kern; Paket-Code wie build/); direkt unter dem Paket nur
 #      manifest.json/CLAUDE.md; direkt unter packages/ nur CLAUDE.md.
@@ -84,7 +84,6 @@ $L1Files = @('.editorconfig', '.env.example', '.gitattributes', '.gitignore', '.
 $L2Subdirs     = @('db', 'build', 'contexts', 'seed', 'workflows', 'onboarding', 'locales', 'kern')
 $L2Required    = @('manifest.json', 'CLAUDE.md', 'build', 'workflows')   # je Paket Pflicht
 $L2KernRequired = @('manifest.json', 'CLAUDE.md', 'kern')                # dasselbe fuer ein Paket im Dienst kern
-$L2KernBanned  = @('build/workflows', 'workflows')                       # nie zwei Formen
 $L2DirectFiles = @('manifest.json', 'CLAUDE.md')                         # einzige direkt-im-Paket erlaubten Dateien
 $L6Generated   = @('VERSION')   # Release-Zeit-Artefakt, nicht getrackt (provision.sh install_cli-Mirror)
 $placeholderRx = '[<>{}\*\$\s]|http|\.\.\.'
@@ -95,6 +94,7 @@ $L8Rx = [regex]('\u00C3[\u0080-\u00BF' + $L8Cp1252 + ']|\u00E2[\u20AC\u0080][\u0
 . (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
 $L8Allow = Get-LintAllowMap 'layout_lint' 'L8Allow'   # 'pfad' = 'Grund' (z. B. Testdaten fuer genau diesen Fehler)
 $L9Allow = Get-LintAllowMap 'layout_lint' 'L9Allow'
+$DoubleForm = Get-LintAllowNames 'layout_lint' 'doubleForm'   # Ablaeufe von core, die bis zum Ende von n8n bleiben (auch contract_lint 19)
 # L9: Abweichungen eines Pakets als Schluessel '<pkg>|manifest|<name>' (nur im Manifest) bzw. '<pkg>|file|<name>' (nur als Datei).
 function Get-L9Gaps([string]$Pkg, [string[]]$Declared, [string[]]$Defs) {
     @($Declared | Where-Object { $Defs -cnotcontains $_ } | ForEach-Object { "$Pkg|manifest|$_" }) +
@@ -311,8 +311,16 @@ $trackedSet = New-Object System.Collections.Generic.HashSet[string]
 foreach ($t in $tracked) { [void]$trackedSet.Add($t) }
 foreach ($pkg in $pkgNames) {
     $inKern = Test-InKern $pkg
-    foreach ($dir in $(if ($inKern) { $L2KernBanned })) {
-        if (@($tracked -clike "packages/$pkg/$dir/*").Count) { Fail "L2: packages/$pkg/ laeuft im Dienst kern und hat noch '$dir/' -- alte Fassung loeschen (Tombstone in retired_workflows)." }
+    if ($inKern) {
+        $stays = @(if ($pkg -ceq 'core') { $DoubleForm })
+        foreach ($form in @(@('workflows', '[A-Za-z0-9]+-(.+)\.json'), @('build/workflows', '([^/]+)\.ps1'))) {
+            $dir = "packages/$pkg/$($form[0])/"
+            $have = @(foreach ($rel in @($tracked -clike "$dir*")) {
+                $name = if ($rel.Substring($dir.Length) -cmatch "^$($form[1])$") { $Matches[1] }
+                if ($stays -ccontains $name) { $name } else { Fail "L2: $rel -- $pkg laeuft im Dienst kern: alte Fassung loeschen (Tombstone in retired_workflows)." }
+            })
+            foreach ($n in @($stays | Where-Object { $have -cnotcontains $_ })) { Fail "L2: $dir fehlt '$n' aus doubleForm (scripts/build/layout_lint_allowlist.json)." }
+        }
     }
     foreach ($req in $(if ($inKern) { $L2KernRequired } else { $L2Required })) {
         if ($req -eq 'manifest.json' -or $req -eq 'CLAUDE.md') {

@@ -1,5 +1,4 @@
-// Erstes Blatt einer Excel-Mappe (.xlsx) als Raster aus Text-Zellen, wie der Knoten Read sheet aus
-// packages/core/build/workflows/tools/fetch_telegram_file.ps1. Alles, was nicht dazugehört, ist ein Fehler: Der Aufrufer lehnt die Datei ab.
+// Erstes Blatt einer Excel-Mappe (.xlsx) als Raster aus Text-Zellen. Alles, was nicht dazugehört, ist ein Fehler: Der Aufrufer lehnt die Datei ab.
 import { inflateRawSync } from 'node:zlib';
 
 // Der Dienst hat wenig Arbeitsspeicher, und eine kleine Datei kann sich auf beliebig viel entpacken. MAX_CELLS gilt dem Raster samt Lücken

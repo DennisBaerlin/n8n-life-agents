@@ -1,5 +1,5 @@
-// Fakten in ein Haushalts-Dokument (family oder das eines Pakets). Den Geltungsbereich setzt die Datei selbst, damit keine Bindung ihn
-// vergessen kann. Zwilling von agent.tool_set_context_facts; eigene Fakten einer Person schreibt set_own_context_facts.
+// Fakten in ein Haushalts-Dokument (family oder das eines Pakets). Den Geltungsbereich setzt die Datei selbst, damit keine Bindung ihn vergessen
+// kann. Eigene Fakten einer Person schreibt set_own_context_facts.
 import { defineWriteTool } from '../../../../provisioning/kern/src/types.ts';
 import type { Json } from '../../../../provisioning/kern/src/types.ts';
 import { factsCard } from '../lib/facts_card.ts';

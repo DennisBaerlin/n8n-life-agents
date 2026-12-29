@@ -1,5 +1,4 @@
 // Wächter über Update-Prüfung, Aufträge aus dem Chat und Sicherung. Wann was zu melden ist, entscheidet core.fn_heartbeat_claim.
-// Zwilling von packages/core/build/workflows/cron.core_heartbeat_watch.ps1.
 import { defineCron } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineCron({

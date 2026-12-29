@@ -1315,15 +1315,11 @@ _pkg_dir() {
     printf '%s' "${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}/packages"
   fi
 }
-# thinking_workflow_id -> Workflow-ID der "Bot denkt nach"-Schleife (core.sub_show_thinking, stabile ID im Dateinamen), leer ohne
-#   Baum. Zaehlt beim Abwarten laufender Ausfuehrungen nie mit: sie laeuft rein kosmetisch Minuten lang, auch waehrend einer offenen
-#   Karte, ein Abbruch schadet nicht (upgrade_guard.sh _upg_drain).
+# thinking_workflow_id -> Workflow-ID der frueheren "Bot denkt nach"-Schleife in n8n (core.sub_show_thinking, retired_workflows), leer ohne
+#   Baum. Beim Update laeuft sie dort noch und zaehlt beim Abwarten nie mit: Sie laeuft rein kosmetisch Minuten lang, auch waehrend einer
+#   offenen Karte, ein Abbruch schadet nicht (upgrade_guard.sh _upg_drain).
 thinking_workflow_id() {
-  local f
-  for f in "$(_pkg_dir)"/core/workflows/*-core.sub_show_thinking.json; do
-    [ -e "$f" ] && basename "$f" '-core.sub_show_thinking.json'
-  done
-  return 0
+  jq -r '.retired_workflows.list[]? | select(.name == "core.sub_show_thinking") | .id' "$(_pkg_dir)/core/manifest.json" 2>/dev/null || true
 }
 # --- Owner per Telegram erreichen (best-effort; Backup-Off-Site + "Update wartet") -----------------
 # owner_tg_token -> Bot-Token auf stdout (Prozess-Env, sonst core.env), leer = keins. Immer rc 0 (set -e-sicher in $(…)).
@@ -1423,8 +1419,8 @@ is_router_myfritz_name() { printf '%s' "$1" | grep -qiE '^[^.]+\.myfritz\.net$';
 # die Domain (--resolve auf die DNS-Adresse) und direkt an dieses n8n, Status + Body muessen gleich sein. Nie
 # blockierend (keine harte Sperre).
 
-# dns_first_addr <host> <4|6> -> erste Adresse der Familie aus dem DNS, an /etc/hosts VORBEI (node/c-ares): der Pin aus
-#   hitl_chat_reachable zeigt die Domain auf dem Server auf den Proxy und verdeckte sonst genau den Weg der Geraete.
+# dns_first_addr <host> <4|6> -> erste Adresse der Familie aus dem DNS, an /etc/hosts VORBEI (node/c-ares): Ein Eintrag
+#   dort verdeckte sonst genau den Weg der Geraete.
 dns_first_addr() {
   need_cmd node || return 0
   node -e 'require("dns").promises["resolve"+process.argv[2]](process.argv[1]).then(a=>{if(a.length)console.log(a[0])},()=>{})' \
@@ -1530,13 +1526,6 @@ reach_assess() {
   return 0
 }
 
-# --- Bestaetigen im Chat: Selbst-Erreichbarkeit (geteilt von deploy_workflows.sh + doctor.sh) -------------------
-# Ein Tipp auf einen Bestaetigungs-Knopf kommt von Telegram beim Orchestrator-Trigger an; der POSTet ihn an
-# <WEBHOOK_URL>/webhook-waiting-telegram weiter (n8n TelegramTrigger hitlForwardUrl, best-effort: ein Fehlschlag
-# verschluckt den Tipp still). Diese Weiterleitung laeuft vom Server selbst ueber die oeffentliche Domain -> im
-# Heimnetz droht Hairpin-NAT bzw. der IPv6-Abzweig zur FritzBox (MyFRITZ!-AAAA = die Box selbst).
-HITL_ROUTE_SUFFIX='/webhook-waiting-telegram'
-
 # Die eine Liste oeffentlicher Pfade (contract_lint 34): Vorlage templates/Caddyfile.tpl, die Hilfetexte fuer einen eigenen
 # Proxy (owner_connect.sh, lifeagents proxy show) und der Rand des Docker-Verbunds
 # (lib/reach.sh schreibt denselben Baustein fuer edge). /webhook-waiting/* ist Pflicht fuer die Bestaetigungs-Knoepfe.
@@ -1546,81 +1535,6 @@ LA_PUBLIC_PATHS='/webhook/* /webhook-waiting/* /webhook-waiting-telegram'
 caddy_webhook_block() {
   render_template "$1/Caddyfile.tpl" SITE_ADDRESS=_ N8N_UPSTREAM="$2" PUBLIC_PATHS="$LA_PUBLIC_PATHS" \
     | sed -n '/>>> lifeagents-webhooks/,/<<< lifeagents-webhooks/p' | sed '1d;$d' | sed 's/^\t//'
-}
-
-# hitl_route_probe <webhook-url> [<ip>] -> rc0, wenn ein leerer Callback-POST an <webhook-url>/webhook-waiting-telegram
-#   (ueber DNS bzw. per --resolve auf <ip>) denselben Fingerabdruck (http_fp: Status + Body) liefert wie derselbe POST
-#   direkt an dieses n8n = die Anfrage ist bei diesem n8n gelandet (n8n antwortet ohne gueltigen Callback deterministisch
-#   und ohne Seiteneffekt). Vergleich statt fester Statuscode: FritzBox/Home Assistant/Proxy antworten auch 403/404.
-hitl_route_probe() {
-  local base="${1%/}" ip="${2:-}" host local_fp pub_fp post=(-X POST -H 'Content-Type: application/json' --data '{}')
-  case "$base" in https://*) ;; *) return 1 ;; esac
-  host="$(url_host "$base")"
-  local_fp="$(http_fp "${N8N_URL:-http://127.0.0.1:${N8N_PORT:-5678}}${HITL_ROUTE_SUFFIX}" "${post[@]}")"
-  case "$local_fp" in 000\|*) return 1 ;; esac
-  if [ -n "$ip" ]; then pub_fp="$(http_fp "${base}${HITL_ROUTE_SUFFIX}" "${post[@]}" --resolve "${host}:$(url_port "$base"):${ip}")"
-  else pub_fp="$(http_fp "${base}${HITL_ROUTE_SUFFIX}" "${post[@]}")"; fi
-  [ "${local_fp%|*|*}" = "${pub_fp%|*|*}" ]
-}
-
-# Verwalteter /etc/hosts-Block (Split-Horizon): die eigene Domain zeigt auf dem Server direkt auf den Reverse Proxy
-# (LAN-IP bzw. 127.0.0.1), nur IPv4. Den Proxmox-Block (# --- BEGIN PVE ---) und fremde Zeilen fassen wir nie an.
-HOSTS_FILE="${HOSTS_FILE:-/etc/hosts}"
-_HOSTS_BEGIN='# BEGIN lifeagents (Bestaetigungs-Knoepfe: eigene Domain -> Reverse Proxy)'
-_HOSTS_END='# END lifeagents'
-# hosts_pin_get <host> -> gepinnte IP oder leer.
-hosts_pin_get() {
-  [ -f "$HOSTS_FILE" ] || return 0
-  awk -v b="$_HOSTS_BEGIN" -v e="$_HOSTS_END" -v h="$1" '$0==b{f=1;next} $0==e{f=0} f && $2==h {print $1; exit}' "$HOSTS_FILE"
-}
-# hosts_pin_set <host> <ip> | hosts_pin_clear — idempotent (Datei nur bei echter Aenderung neu geschrieben).
-hosts_pin_set() {
-  [ "$(hosts_pin_get "$1")" = "$2" ] && return 0
-  hosts_pin_clear
-  # Fehlt der Datei der Schluss-Zeilenumbruch, klebte der BEGIN-Marker an der letzten Zeile (nie mehr exakt findbar).
-  if [ -s "$HOSTS_FILE" ] && [ -n "$(tail -c1 "$HOSTS_FILE")" ]; then printf '\n' >> "$HOSTS_FILE"; fi
-  printf '%s\n%s %s\n%s\n' "$_HOSTS_BEGIN" "$2" "$1" "$_HOSTS_END" >> "$HOSTS_FILE"
-}
-hosts_pin_clear() {
-  [ -f "$HOSTS_FILE" ] && grep -qxF "$_HOSTS_BEGIN" "$HOSTS_FILE" || return 0
-  local tmp; tmp="$(mktemp)"
-  awk -v b="$_HOSTS_BEGIN" -v e="$_HOSTS_END" '$0==b{f=1;next} $0==e{f=0;next} !f' "$HOSTS_FILE" > "$tmp"
-  cat "$tmp" > "$HOSTS_FILE"; rm -f "$tmp"   # cat statt mv: Inode/Rechte von /etc/hosts bleiben (Container-Bind-Mounts)
-}
-# hosts_pin_prune <behalten> — den Block entfernen, wenn er nicht genau <behalten> pinnt (leer = immer): nach einem
-#   Domain-Wechsel bliebe sonst der Pin des alten Namens stehen (hosts_pin_get findet nur den aktuellen). Immer rc 0.
-hosts_pin_prune() {
-  [ -f "$HOSTS_FILE" ] && grep -qxF "$_HOSTS_BEGIN" "$HOSTS_FILE" || return 0
-  if [ -n "$1" ] && [ -n "$(hosts_pin_get "$1")" ]; then return 0; fi
-  hosts_pin_clear
-  log "Veralteten /etc/hosts-Eintrag einer früheren Internet-Adresse entfernt."
-  return 0
-}
-
-# hitl_chat_state -> "true"/"false": der beim letzten Core-Deploy entschiedene Knopf-Modus (core.env HITL_CHAT_APPROVAL,
-#   ein Fakt fuer alle Workflows + doctor); leer = noch nie entschieden. Immer rc 0 (set -e-sicher in $(…)).
-hitl_chat_state() { read_env_value "$(lifeagents_env_file core)" HITL_CHAT_APPROVAL 2>/dev/null || true; return 0; }
-
-# hitl_chat_reachable <webhook-url> -> rc0, wenn der Server seinen Bestaetigungs-Endpunkt ueber die Domain erreicht.
-#   Klappt es ueber DNS nicht, aber ueber den Reverse Proxy direkt (erste Einzel-IP aus TRUSTED_PROXIES, sonst
-#   127.0.0.1 = Proxy auf diesem Rechner), wird die Domain in /etc/hosts darauf gepinnt (nur dann — ein Pin ohne
-#   Beleg koennte einen funktionierenden Weg kaputt machen). Ein veralteter Pin wird zuerst entfernt.
-hitl_chat_reachable() {
-  local wh="$1" host cand
-  host="$(url_host "$wh")"
-  [ -n "$host" ] || return 1
-  hosts_pin_prune "$host"   # Pin einer frueheren Domain (Domain-Wechsel) zuerst weg
-  hitl_route_probe "$wh" && return 0
-  if [ -n "$(hosts_pin_get "$host")" ]; then hosts_pin_clear; hitl_route_probe "$wh" && return 0; fi
-  for cand in $(printf '%s' "${TRUSTED_PROXIES:-}" | tr ',' ' ') 127.0.0.1; do
-    case "$cand" in */*|*:*) continue ;; esac   # nur Einzel-IPv4 (CIDR/IPv6 nie pinnen: der Block ist bewusst IPv4)
-    if hitl_route_probe "$wh" "$cand"; then
-      hosts_pin_set "$host" "$cand"
-      note "Eigene Domain zeigt auf diesem Server jetzt direkt auf den Reverse Proxy (${cand}, /etc/hosts) — sonst landeten Bestätigungs-Tipps im Heimnetz beim Router."
-      hitl_route_probe "$wh"; return
-    fi
-  done
-  return 1
 }
 
 # n8n_orchestrator_state <api-key> <base-url> -> "<id><TAB><true|false>" des Orchestrator-Workflows

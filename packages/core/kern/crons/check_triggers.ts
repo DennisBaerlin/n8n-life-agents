@@ -1,5 +1,5 @@
-// Stündliche Prüfung aller fälligen Wächter: Werte aus dem Netz holt der Zeitplan, alles andere samt der Entscheidung die Datenbank. Eine
-// Nachricht je Lauf, ohne Modell formuliert. Zwilling von packages/core/build/workflows/cron.monitor_check_triggers.ps1.
+// Stündliche Prüfung aller fälligen Wächter: Werte aus dem Netz holt der Zeitplan, alles andere samt der Entscheidung die Datenbank. Eine Nachricht
+// je Lauf, ohne Modell formuliert.
 import { defineCron, KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { CronResult, Json, JsonObject, Renderer } from '../../../../provisioning/kern/src/types.ts';
 import { packageKnowledge } from '../lib/manifests.ts';

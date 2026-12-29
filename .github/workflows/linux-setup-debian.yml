@@ -3,7 +3,7 @@
 # (tests/install/debian_vm.sh, dort Ablauf und Grenzen):
 #   klick   - Fragebogen im Browser (Playwright) mit erfundenen Werten, Telegram-Attrappe; keine Secrets, kein Environment.
 #   answers - Antwort-Datei-Weg ohne Fragebogen mit den echten Test-Zugaengen: Tailscale-Tunnel (Funnel), Test-Bot, Anthropic-Schluessel;
-#             prueft Tunnel ready, getWebhookInfo, oeffentlichen Pfad, Kosten 0; danach Zweitlauf, Abbau, Abmelden.
+#             prueft Tunnel ready, Abholen bei Telegram, oeffentlichen Pfad, Kosten 0; danach Zweitlauf, Abbau, Abmelden.
 # Secrets nur ueber das Environment install-test (Branch-Regel main), nur im env: des einen Schritts "answers", nur bei
 # schedule/workflow_dispatch, kein Artefakt-Upload. Schnittstelle:
 # docs/reference/scripts.md *Test-Zugaenge*.
@@ -19,7 +19,7 @@ permissions:
   contents: read
   packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
-# Der Test-Bot hat genau einen Webhook und das Test-Tailnet einen Namen je Lauf: zwei Laeufe gleichzeitig kaemen sich in die Quere.
+# Beim Test-Bot kann nur einer abholen, und das Test-Tailnet hat einen Namen je Lauf: zwei Laeufe gleichzeitig kaemen sich in die Quere.
 concurrency:
   group: install-test
   cancel-in-progress: false
@@ -140,13 +140,11 @@ jobs:
         timeout-minutes: 40
         run: bash tests/install/debian_vm.sh setup_answers
 
-      - name: Tunnel, webhook and cost checks (ready, ts.net address, getWebhookInfo, public path, no Anthropic calls)
+      - name: Tunnel, bot and cost checks (ready, ts.net address, the service fetches from Telegram, public path, no Anthropic calls)
         timeout-minutes: 30
         run: bash tests/install/debian_vm.sh reach
 
       - name: End check (n8n answers, stack healthy, doctor, workflows published)
-        env:
-          MIN_WORKFLOWS: '30'
         run: bash tests/install/debian_vm.sh verify
 
       - name: A second setup.sh run changes nothing
@@ -163,7 +161,7 @@ jobs:
         if: failure()
         run: bash tests/install/debian_vm.sh diag
 
-      - name: Clean up (tunnel device, webhook of the test bot, answers files)
+      - name: Clean up (tunnel device, answers files)
         if: always()
         run: bash tests/install/debian_vm.sh answers_cleanup
 

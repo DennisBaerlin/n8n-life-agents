@@ -670,7 +670,7 @@ di() {   # di <domain> <http-code der Domain> -> Zeilen von _doctor_ingress + "f
   ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1
     _fail=0; DOMAIN="$1"; N8N_ENV_FILE="$W/di.n8n"; code="$2"
     https_code() { printf '%s' "$code"; }; reach_mode() { printf fritzbox; }; _app_path() { printf app; }
-    _doctor_app_check() { printf 'app %s\n' "$*"; }; hitl_chat_state() { printf true; }; http_fp() { printf '000||7'; }
+    _doctor_app_check() { printf 'app %s\n' "$*"; }; http_fp() { printf '000||7'; }
     n8n_api_curl() { printf 'n8n\n' >> "$LOG"; printf '{"data":[{"id":"w1","name":"agent.orchestrator.main_route","active":false}]}'; }
     tg_api_curl() { printf 'tg %s\n' "$2" >> "$LOG"; printf '{"ok":true,"result":{"url":"","pending_update_count":0}}'; }
     read_env_value() { case "$2" in TELEGRAM_BOT_TOKEN) printf 123:fantasy ;; WEBHOOK_URL) printf 'https://bot.example.org/' ;; *) return 1 ;; esac; }

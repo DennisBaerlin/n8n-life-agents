@@ -69,6 +69,10 @@ Test-Case 'Eintrag fuer einen Agenten, den es nicht gibt, ist rot' @{ $B = (New-
 $inKern = @{ "$P/x/manifest.json" = '{ "runtime": "kern" }'; "$P/x/kern/agents/x.ts" = "export default 1;`n" }
 Test-Case 'Decke eines Agenten im Dienst ist gruen' (@{ $B = (New-Budget '' $entry) } + $inKern) $false ''
 Test-Case 'Decke eines Agenten, den auch der Dienst nicht hat, ist rot' (@{ $B = (New-Budget '' $entry.Replace('agent.x /', 'agent.weg /')) } + $inKern) $true "'agent.weg / A' gibt es"
+# Der Verteiler hat im Dienst keine Agenten-Datei, er entsteht aus den Manifesten.
+$router = '{ "agent": "agent.orchestrator.main_route / A", "tools": 2, "description_chars": 6, "longest_description": 4 }'
+Test-Case 'Decke des Verteilers im Dienst ist gruen' @{ $B = (New-Budget '' $router); 'provisioning/kern/src/ingress/router.ts' = "export {};`n" } $false ''
+Test-Case 'Decke des Verteilers ohne Verteiler ist rot' @{ $B = (New-Budget '' $router); $Def = $Three } $true "'agent.orchestrator.main_route / A' gibt es"
 Test-Case 'Zwilling eines Pakets in n8n zaehlt nicht als Agent' @{ $B = (New-Budget '' $entry); "$P/x/manifest.json" = '{}'; "$P/x/kern/agents/x.ts" = "export default 1;`n" } $true "'agent.x / A' gibt es"
 Test-Case 'ein Knoten anderen Typs ist kein Agent' @{ $B = (New-Budget); $Wf = (New-Workflow @('t1') '@n8n/n8n-nodes-langchain.agentTool') } $false ''
 

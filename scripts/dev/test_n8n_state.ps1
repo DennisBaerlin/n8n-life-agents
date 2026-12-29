@@ -15,8 +15,8 @@
 # Bibliothek, nur dot-sourcen. Funktionsgruppen: Verbindung und Ziel (Get-TestN8nConnection [-AllowMissing -> $null statt Throw],
 #   Get-TestN8nState, Get-TestN8nTarget, Invoke-TestN8nPsql/-PsqlFile); Attrappen-Log (Get-/Clear-MockTelegramRequests); HITL (Get-HitlResumeUrl, Invoke-HitlResume, Get-HitlTelegramSecret); LLM-Gateway und Kosten
 #   (Assert-LlmGatewayUpstream, Get-LlmUsage, Write-LlmCostReport); Fall-Vorbereitung (Initialize-AgentTestState,
-#   Invoke-TestCaseSetup/-Teardown, Set-TestSenderPairing, Set-TestPackageOnboarding); Lauf (Send-TelegramIngress,
-#   Wait-ExecResolvingGates, Start-TestCron, Write-CaseAbort); runData (Get-ToolCall, Get-CalledTool, Get-AgentOutput);
+#   Invoke-TestCaseSetup/-Teardown, Set-TestSenderPairing, Set-TestPackageOnboarding); Lauf (Wait-ExecResolvingGates,
+#   Write-CaseAbort); runData (Get-ToolCall, Get-CalledTool, Get-AgentOutput);
 #   Textkatalog (Get-CatalogText).
 # Get-TestN8nStateFile: Pfad der Zustandsdatei (Haupt-Checkout, je Container) -> scripts/lib/n8ntest_state_file.ps1.
 . (Join-Path $PSScriptRoot '..\lib\n8ntest_state_file.ps1')
@@ -682,22 +682,6 @@ function Get-MaxExecId {
     return 0
 }
 
-# Einen Cron sofort starten: core.cron_run.test_harness ruft den Workflow ueber seinen
-# 'Test run'-Einstieg (Build-Workflow) auf, statt den Zeitplan auf jede Minute zu stellen. Der POST kehrt direkt nach dem
-# Start zurueck (waitForSubWorkflow=false) -> der Aufrufer wartet selbst auf die neue Execution (Get-MaxExecId vorher).
-# Ein Startfehler (kein Einstieg, unbekannte id) kommt als 'error' der Antwort und wirft hier, statt als stiller Timeout.
-# Test-TestCronHarness: $true, wenn das Substrat den Eingang hat (aelteres Substrat -> Zeitplan-Weg des Aufrufers).
-function Start-TestCron {
-    param([Parameter(Mandatory)][string]$BridgeUrl, [Parameter(Mandatory)][string]$Secret, [Parameter(Mandatory)][string]$WorkflowId,
-          [int]$TimeoutSec = 60)
-    Enter-TestSubstrateLock
-    $r = Invoke-RestMethod -Uri "$BridgeUrl/webhook/cron-run-test" -Method Post -Headers @{ 'X-Test-Auth' = $Secret } `
-        -ContentType 'application/json; charset=utf-8' -TimeoutSec $TimeoutSec `
-        -Body ([System.Text.Encoding]::UTF8.GetBytes((@{ workflow_id = $WorkflowId } | ConvertTo-Json)))
-    if ($r.error) { throw "Cron $WorkflowId nicht gestartet: $(($r.error | ConvertTo-Json -Depth 4 -Compress))" }
-    return $r
-}
-
 # Den echten Telegram-Trigger-Webhook des Orchestrators aufloesen (Produktiv-Eingang, kein Harness).
 # Liefert @{ Url; Secret; OrchWfId }. n8n registriert die Produktiv-URL als {webhookId}/webhook; der
 # Telegram-Trigger validiert Header X-Telegram-Bot-Api-Secret-Token == {workflowId}_{nodeId}
@@ -723,36 +707,6 @@ function Resolve-OrchestratorIngress {
 # kollidiert praktisch nie und bleibt unter 2^53 (JSON-/JS-sicher).
 function New-TestUpdateId {
     return [long]([System.DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() * 100 + (Get-Random -Minimum 0 -Maximum 100))
-}
-
-# Ein Telegram-foermiges Update an den echten Webhook POSTen (numerische chat_id + from_uid). Client-
-# Timeout ist kein Fehler (Execution laeuft serverseitig weiter). Liefert die Fire-Zeit (UTC).
-function Send-TelegramIngress {
-    param(
-        [Parameter(Mandatory)][string]$IngressUrl, [Parameter(Mandatory)][string]$Secret,
-        [Parameter(Mandatory)][long]$ChatId, [Parameter(Mandatory)][long]$FromUid, [Parameter(Mandatory)][string]$Text
-    )
-    Enter-TestSubstrateLock
-    $update = @{
-        update_id = New-TestUpdateId
-        message   = @{
-            message_id = [int](Get-Random -Minimum 1000 -Maximum 99999)
-            date       = [long][System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-            from       = @{ id = $FromUid; is_bot = $false; first_name = 'IngressTest' }
-            chat       = @{ id = $ChatId; type = 'private' }
-            text       = $Text
-        }
-    }
-    $body = $update | ConvertTo-Json -Depth 6 -Compress
-    $fire = (Get-Date).ToUniversalTime()
-    try {
-        Invoke-RestMethod -Uri $IngressUrl -Method Post -TimeoutSec 8 `
-            -Headers @{ 'X-Telegram-Bot-Api-Secret-Token' = $Secret } `
-            -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
-    } catch {
-        if (-not (Test-RestTimeout $_)) { throw }
-    }
-    return $fire
 }
 
 # Ein Knopf-Tipp (callback_query ohne top-level message) an den echten Webhook. FromUid = wer tippt (Owner oder gepairtes

@@ -1,4 +1,4 @@
-// Zuordnung Bestaetigungs-Karte (Summary aus New-HitlSummary, scripts/build/lib/hitl.ps1) -> Daten der Vorlage object (object.mjs).
+// Zuordnung Bestaetigungs-Karte (CardSummary, provisioning/kern/src/types.ts) -> Daten der Vorlage object (object.mjs).
 // Reines Skript ohne Import wie list_picture.js: laeuft im Gate hinter uiRender (Get-UiRenderLibJs); pickPictures kommt von dort.
 //   objectPicture(S, U, opts) -> { text: reason } | { candidates: [ [ {template, data}, ... ], ... ] }
 //     S = Summary, U = uiRender des Empfaengers, opts = { maxImages, stamp (fertiges Datum), requester (fertiger Text, nur Antrag),

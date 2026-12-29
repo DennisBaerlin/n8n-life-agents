@@ -5,12 +5,9 @@ Die Bau-Engine (`build.ps1` + `lib/`) generiert alle n8n-Workflow-JSONs aus den 
 ## Layout
 
 - Die Engine kennt kein Paket beim Namen (`core_literal_lint` über `scripts/build/**/*.ps1`); alles Paket-Wissen kommt aus Manifesten und Paket-Build-Defs. Build-Defs liegen uniform unter `packages/<pkg>/build/workflows/`, Builder werden per AST entdeckt (keine Registry); eine `tools/`-Def hat genau eine `Build-*`-Funktion.
-- Credentials nur über die `$CRED_*`-Deskriptoren (`build.ps1`, `lib/credentials.ps1`).
+- Credentials nur über die `$CRED_*`-Deskriptoren (`build.ps1`).
 - **Build ist deterministisch** (`Save-WorkflowFile`, IDs als UUID-v5 aus den Namen): ein unveränderter Workflow baut byte-identisch (Refactor-Beweis = `git status` leer); eine feste/zufällige GUID oder ein doppelter Knoten-Name bricht den Build. Knoten- oder Workflow-Umbenennung = neue IDs (beim Telegram-Trigger: neue Empfangsadresse, n8n meldet sie beim Deploy neu an).
 
-## Modell-Node-Builder
+## Modelle
 
-- **Kein Config-Wert wird beim Bauen eingebacken** (`config_test` 4): Agenten lesen ihr Modell über `Load Config`, alle anderen Verbraucher über `New-ModelConfigNode` (`Load model config`, vor dem Modell-Aufruf; Build-Fehler, wenn das Manifest den Key nicht deklariert).
-- `New-ModelSelectorBundle` ist die eine Quelle der Modell-Nodes + des Selectors; **`-Effort` (low|medium|high) ist an jedem Modell-Builder Pflicht** (Mandatory; Default wäre `medium` + `max_tokens` 4096, das Denken zählt mit → lange Antworten still abgeschnitten); keine Sampling-Parameter (`temperature` → 400).
-- Selector ändern = nur den Builder ändern, dann alle Consumer neu bauen und `-Reset`; Modellwechsel braucht keinen Build (`model.<consumer>` im Manifest).
-- `New-AnthropicMessagesNode` ist die einzige Quelle für direkte Claude-Aufrufe (Vision, Structured Output, Server-Tool `web_search`); Modell nur per `-ConfigModelKey`, Auswertung nur über `Get-AnthropicResultJs`, Texte über `ConvertTo-JsLiteral`; URL = der lokale LLM-Gateway, nie direkt Anthropic (`config_test` (c)).
+- **Kein Config-Wert wird beim Bauen eingebacken** (`config_test` 4); Modell-Aufrufe gibt es nur im Dienst `kern`.

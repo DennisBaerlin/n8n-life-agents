@@ -1,4 +1,4 @@
-// Wächter endgültig löschen, seine Prüfungen gehen mit. Zwilling von agent.tool_delete_monitor_trigger.
+// Wächter endgültig löschen, seine Prüfungen gehen mit.
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import { DOMAINS, notFound, triggerDomain } from '../lib/monitor_value.ts';
 import type { Resolved } from '../lib/monitor_value.ts';

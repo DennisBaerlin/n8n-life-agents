@@ -102,7 +102,7 @@ BEGIN
   -- ---------- {owner} in den Karten-Texten: der Weg des Gates (Rolle core_ro) ----------
   -- 'Compose messages' fuellt nur eigene Parameter; ein roher {owner} staende als Luecke auf der Karte. Darum muss das
   -- Buendel selbst den Vornamen tragen, ohne Haushaltsdaten den Ersatztext. Die Test-DB traegt keinen Katalog: die Zeilen
-  -- hier haben die Form der Katalog-Texte (den Wortlaut prueft tests/cards/hitl_compose.test.mjs am echten Katalog).
+  -- hier haben die Form der Katalog-Texte.
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
     ('core.hitl.caption_member', 'de', 'Ja von {owner}, dann {verb}.', 'core'),
     ('core.hitl.caption_member.fallback', 'de', 'Ja vom Haushalt, dann {verb}.', 'core'),

@@ -1,5 +1,4 @@
-// Frei-SQL-Lesewerkzeug postgres_select, je Paket mit eigener Rolle und Beschreibung. Zwilling von New-PostgresSelectToolNode
-// (scripts/build/lib/build_helpers.ps1).
+// Frei-SQL-Lesewerkzeug postgres_select, je Paket mit eigener Rolle und Beschreibung.
 import { defineReadTool, KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { ReadToolDef, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
 

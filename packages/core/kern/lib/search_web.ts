@@ -1,5 +1,4 @@
-// Web-Suche über ein kleines Suchmodell, für das Werkzeug web_search und für Zeitpläne. Zwilling von
-// packages/core/build/workflows/tools/web_search.ps1.
+// Web-Suche über ein kleines Suchmodell, für das Werkzeug web_search und für Zeitpläne.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { ContentBlock, ModelReply, ReadContext } from '../../../../provisioning/kern/src/types.ts';
 import { answerText, lostSearch } from './model_answer.ts';

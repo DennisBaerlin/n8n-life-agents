@@ -136,7 +136,8 @@ _ur_n8n_port() {
 }
 
 # _ur_bot_ready — 0, wenn der Bot antwortet: der Dienst kern holt Nachrichten ab, oder n8n ist bereit und der Orchestrator aktiv.
-#   Ohne API-Schluessel (frueher Abbruch der Einrichtung) bleibt nur Readiness; ein API-Fehler zaehlt als nicht bereit.
+#   Der n8n-Zweig gilt nach einem Rueckweg auf eine Version, in der n8n den Bot empfaengt: Das Volume rt_tree ueberlebt den Wechsel des
+#   master, dort laeuft also noch dieser Code. Ohne API-Schluessel (frueher Abbruch der Einrichtung) bleibt nur Readiness; ein API-Fehler zaehlt als nicht bereit.
 _ur_bot_ready() {
   local key st port
   kern_receives && return 0

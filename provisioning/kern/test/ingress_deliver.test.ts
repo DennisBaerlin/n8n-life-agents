@@ -53,6 +53,7 @@ interface Options {
   // Lehnt eine Nachricht ab: Text oder Knöpfe treffen zu.
   refuse?(body: string, buttons: boolean): boolean;
   noReaction?: true;
+  menuFails?: true;
   sql?(sql: string): void;
   http?(req: HttpRequest): { status: number; body: Buffer };
 }
@@ -89,7 +90,7 @@ function bench(o: Options = {}) {
     },
     http: { request: async (req: HttpRequest) => o.http!(req) },
     thinking: { open: async () => { seen.push(['think']); }, close: async () => { seen.push(['quiet']); } },
-    menus: { rolloutNext: async (p: { footerKey: string; skip: boolean; agent?: string }) => { rolled.push(p.agent); seen.push(['plan', p.skip]); assert.equal(p.footerKey, ''); }, onboarding: async (_chat: string, _area: string, done: unknown) => { seen.push(['menu', done]); } },
+    menus: { rolloutNext: async (p: { footerKey: string; skip: boolean; agent?: string }) => { rolled.push(p.agent); seen.push(['plan', p.skip]); assert.equal(p.footerKey, ''); }, onboarding: async (_chat: string, _area: string, done: unknown) => { if (o.menuFails) throw new KernError('telegram', 'tg_unreachable'); seen.push(['menu', done]); } },
     sticker: async (_chat: string, name: string) => { seen.push(['sticker', name]); },
     // Wie der Runner: Zeile anlegen, rechnen, finishTurn rufen, erst dann zurückkommen.
     runner: { async start(req: RunRequest): Promise<RunOutcome> {
@@ -450,6 +451,7 @@ test('Weiter-Karte: vor der Antwort, je fertigem Bereich, auch aus einem Unter-L
   const r = await router(done('FRAME', [by('buch', 'Fertig.')]), { before: closed });
   assert.deepEqual(r.seen.filter(([what]) => what !== 'sticker'), [
     ['menu', { area: 'core', mode: 'done' }], ['menu', { area: 'career', mode: 'skipped' }], ['send', 'Fertig.'], ['finish'], ['plan', false]]);
+  assert.deepEqual((await router(done('FRAME', [by('buch', 'Fertig.')]), { before: closed, menuFails: true })).seen.filter(([what]) => what === 'send'), [['send', 'Fertig.']], 'ohne Karte kommt die Antwort trotzdem');
   // Alles eingerichtet: einmal das Angebot, von selbst zu lernen. Danach nicht noch einmal.
   await admin.many("UPDATE career.onboarding_state SET status = 'skipped'");
   const [menu, offer] = (await router(done('Gut.'), { before: closed })).seen;

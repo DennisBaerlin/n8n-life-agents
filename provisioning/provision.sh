@@ -251,15 +251,8 @@ derive_network_config() {
     N8N_HOST="localhost"
     N8N_EDITOR_BASE_URL=""
     if [ "$PROFILE" = "dev" ]; then
-      # Dev/Test: kein echter Ingress (kein Konflikt mit dem Router-Port 443 des Prod-Systems). Aber n8n
-      # aktiviert den Telegram-Trigger nur mit einer gueltigen https-WEBHOOK_URL: beim Activate ruft die
-      # create()-webhookMethod `setWebhook` mit der abgeleiteten Node-Webhook-URL; bei leerer/localhost-URL
-      # lehnt Telegram ab -> create() wirft -> /activate 400 -> der Orchestrator bleibt inaktiv -> keine
-      # lokal routbare /webhook-Route (webhook_entity bleibt leer). Ein RFC-2606-Platzhalter (example.com)
-      # erfuellt Telegrams Syntax-/DNS-Pruefung -> Activate gruen -> n8n registriert die Produktiv-Route
-      # `<webhookId>/webhook` und leitet den secret_token (`<wfId>_<nodeId>`; beide Trigger-ids je Instanz
-      # geheim, deploy_workflows) ab. Telegram liefert nie echte Updates dorthin; die Test-Tiers feuern ueber
-      # die Harness-Webhooks. Prod/Release nutzt --domain (echte URL).
+      # Dev/Test ohne echte Adresse: Der Uebersicht-Knopf im Bot braucht eine https-WEBHOOK_URL (deploy_workflows.sh), sonst bliebe er
+      # ungeprueft. RFC-2606-Platzhalter, nie echte Zustellung.
       WEBHOOK_URL="https://example.com/"
     else
       WEBHOOK_URL=""
@@ -335,8 +328,7 @@ main() {
   reach_prepare
 
   # TRUSTED_PROXIES (Env / --unattended-Datei / core.env) validieren und profilunabhaengig sofort persistieren (Muster
-  # INSTALL_PROFILE): der Weg proxy pinnt damit die eigene Domain in /etc/hosts auf den Proxy (common.sh
-  # hitl_chat_reachable). Nur IPs, keine Namensaufloesung.
+  # INSTALL_PROFILE). Nur IPs, keine Namensaufloesung.
   if [ -n "$TRUSTED_PROXIES" ]; then
     TRUSTED_PROXIES="$(normalize_trusted_proxies "$TRUSTED_PROXIES")" \
       || die "TRUSTED_PROXIES ungültig (erwartet IPv4 wie 192.168.178.10, mehrere mit Komma)."

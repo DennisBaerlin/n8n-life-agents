@@ -65,9 +65,10 @@ cfg=''; [ "$1" != -K ] || cfg="$(cat)"
 stumm=0; case " $* " in *' -o /dev/null '*) stumm=1 ;; esac
 case "$cfg $*" in
   *:8095/health*) [ -s "$K/an/kern" ] && ! grep -qx gesundheit "$K/stoer" || exit 7; [ "$stumm" = 1 ] || cat "$K/health.json" ;;
+  *:8090/__health*) ! grep -qx gateway "$K/stoer" ;;
   *:8090/__usage*) a="${*: -1}"; ! grep -qx gateway "$K/stoer" && cat "$K/usage.${a#*after=}" ;;
   *:5678/healthz/readiness*) [ -e "$K/an/n8n" ] && ! grep -qx bereit "$K/stoer" ;;
-  *:5678/api/v1/executions*) n=''; if [ -s "$K/laeufe" ]; then sed -i 1d "$K/laeufe"; echo abwarten >> "$K/log"; n='{"workflowId":"x"}'; fi; echo "{\"data\":[$n]}" ;;
+  *:5678/api/v1/executions*) n=''; if [ -s "$K/laeufe" ]; then n="{\"workflowId\":\"$(head -n1 "$K/laeufe")\"}"; sed -i 1d "$K/laeufe"; echo abwarten >> "$K/log"; fi; echo "{\"data\":[$n]}" ;;
   *:5678/api/v1/workflows/*) id="${cfg#*/workflows/}"; id="${id%%\"*}"
     case " $* " in *' DELETE '*) if grep -qxF "loeschen $id" "$K/stoer"; then printf 500; else rm -f "$K/n8n/$id"; printf 204; fi; exit 0 ;; esac
     [ "$stumm" = 1 ] || { n="agent.alpha.cron_${id#wf-}"; ! grep -qx fremd "$K/stoer" || n=agent.fremd; printf '{"name":"%s"}\n' "$n"; }
@@ -262,6 +263,9 @@ neu drain; umzug daily; lauf install_kern '_upg_drain() { echo "warten $N8N_PORT
 eq KN.laufende-laeufe-zuerst 'warten 5678,stop n8n' "$(head -n2 "$K/log" | paste -sd,)"
 # Die CLI lädt upgrade_guard.sh auf diesen Wegen nicht: Der Abgleich holt es selbst.
 neu drain-cli; umzug daily; printf '1\n1\n' > "$K/laeufe"; lauf install_kern; eq KN.laufende-laeufe-zuerst-cli "0|abwarten,abwarten,$SOLL,up kern" "$rc|$(log)"
+# Die alte Denk-Anzeige läuft minutenlang mit: Auf sie wartet niemand, sonst liefe die ganze Frist ab.
+neu drain-anzeige; umzug daily; echo '{"name":"core","retired_workflows":{"list":[{"id":"anzeige","name":"core.sub_show_thinking"}]}}' > "$T/packages/core/manifest.json"
+printf 'anzeige\nanzeige\n' > "$K/laeufe"; lauf install_kern; eq KN.denk-anzeige-haelt-nicht-auf "0|abwarten,$SOLL,up kern" "$rc|$(log)"
 
 # --- Nichts von n8n zu übernehmen: n8n läuft weiter, und offene Karten anderer Pakete bleiben gültig ---
 NUR='uebernehmen [{"keys":["alpha.daily"],"takeover":true}]'
@@ -458,8 +462,11 @@ kosten() { ke_neu "$1"; echo '{"name":"core","runtime":"kern"}' > "$T/packages/c
   echo '{"rows":[{"id":"1"}],"next_after":"1","has_more":true}' > "$K/usage."; echo '{"rows":[{"id":"2"}],"next_after":"2","has_more":false}' > "$K/usage.1"; }
 kosten kosten; lauf install_kern
 eq KE.kosten-einmal "0|kosten '{\"rows\":[{\"id\":\"1\"}]}',kosten '{\"rows\":[{\"id\":\"2\"}]}'" "$rc|$(grep kosten "$K/log" | paste -sd,)"
+# Das Gateway hielte die Anfänge der gelöschten Agenten sonst einen Tag lang bezahlt warm: Neustart, bevor n8n wieder läuft und bevor gelesen wird.
+eq KE.gateway-vergisst-alte-anfaenge 'stop n8n,restart gateway,start n8n,kosten,kosten' "$(sed -nE 's/^(kosten).*/\1/p; /^(stop n8n|restart|start n8n)/p' "$K/log" | paste -sd,)"
 lauf install_kern; eq KE.kosten-zweiter-lauf '0|0' "$rc|$(grep -c kosten "$K/log")"
 kosten kosten-stumm; echo gateway > "$K/stoer"; lauf install_kern; eq KE.kosten-gateway-stumm '0|0' "$rc|$(grep -c kosten "$K/log")"; sagt KE.kosten-gateway-stumm-sagt-es 'Kosten'
+kosten gateway-neustart; echo 'restart gateway' > "$K/stoer"; lauf install_kern; eq KE.gateway-ohne-neustart-geht-weiter '0|2' "$rc|$(grep -c kosten "$K/log")"
 kosten kosten-schleife; echo '{"rows":[],"next_after":"1","has_more":true}' > "$K/usage.1"; lauf install_kern; eq KE.kosten-gleiche-seite-endet '0|2' "$rc|$(grep -c kosten "$K/log")"
 
 # Eingang aus: Die Webadresse bleibt, sonst wäre der Bot stumm, und ohne Owner startet nichts.

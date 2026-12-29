@@ -1,5 +1,5 @@
 // Ein Agenten-Lauf von der Nachricht bis zur Antwort: Lauf anlegen, Tore, System-Prompt, Gedächtnis, Schleife, Antwort senden.
-// Dazu das Weitermachen einer Kette nach der Karte. Vorbild der Tore: agent.sub_dispatch_agent und New-AdvisorGateChain.
+// Dazu das Weitermachen einer Kette nach der Karte.
 import { randomBytes } from 'node:crypto';
 import { textAccess } from './card_text.ts';
 import { boundFields, checkInput, toolSchema } from './check_input.ts';

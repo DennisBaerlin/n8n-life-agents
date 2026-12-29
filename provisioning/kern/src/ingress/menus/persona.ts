@@ -1,4 +1,4 @@
-// Auswahl der Persönlichkeit, in der Sprache der Person. Vorlage: packages/core/build/workflows/core.sub_send_persona_picker.ps1.
+// Auswahl der Persönlichkeit, in der Sprache der Person.
 import type { InlineButton } from '../../types.ts';
 import type { MenuDeps } from './menu.ts';
 

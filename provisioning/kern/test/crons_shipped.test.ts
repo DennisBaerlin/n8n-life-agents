@@ -179,6 +179,14 @@ test('Jeder der 75 Abläufe des Grundpakets liegt im Baum oder hat einen Grabste
   assert.deepEqual(lost([`${first.id}-${first.name}.json`], all), [`${first.name}: im Baum und mit Grabstein`]);
 });
 
+// Die Tabelle core.services nennt für jeden Dienst von core den Ort kern, auch für error_notify: Wer in n8n dort nachschlüge, fände ihn nicht.
+test('Kein Ablauf in n8n schlägt einen Dienst in core.services nach', () => {
+  const dir = join(REPO, 'packages', 'core', 'workflows');
+  const asks = (text: string): boolean => /core\.services|fn_resolve_service/.test(text);
+  assert.deepEqual(names(dir, /^(.+\.json)$/).filter((file) => asks(readFileSync(join(dir, file), 'utf8'))), []);
+  assert.equal(asks('SELECT core.fn_resolve_service($1)'), true);
+});
+
 test('Sollwert: Fehlt vor dem Umzug die Datei oder der Eintrag, ist der Vergleich rot', async () => {
   delete process.env.KERN_RECORD;
   const ask = (file: string, what: string, moved: boolean) => shippedValues(file, moved, '1970-01-01').recorded(what, () => 'x');

@@ -98,7 +98,7 @@ export type InputOf<F extends Fields> =
   { [K in FilledKeys<F>]: ValueOf<F[K]> } & { [K in Exclude<keyof F, FilledKeys<F>>]?: ValueOf<F[K]> };
 
 // ---- Karte --------------------------------------------------------------------------------------------------------
-// Dieselbe Struktur wie New-HitlSummary/New-HitlLine (scripts/build/lib/hitl.ps1); alle Texte sind Katalog-Keys.
+// Alle Texte sind Katalog-Keys.
 export type CardKind = 'create' | 'change' | 'book' | 'delete' | 'end';
 export type ApprovalTier = 'owner_info' | 'owner_approval' | 'owner_only' | 'self';
 export type CardStage = 'owner' | 'member' | 'member_info' | 'co' | 'info' | 'self';

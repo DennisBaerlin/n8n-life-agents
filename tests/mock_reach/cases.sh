@@ -5,7 +5,7 @@
 # gegen den Mock tests/mock_reach/server.js (Gegenstellen je Loopback-Adresse): Domain-Normalisierung, Box-Namen-Regel,
 # Abruf je Adresse mit Vergleich gegen das "lokale n8n" (ok/fritz/fremd/aus/Zertifikat), die Einstufung fuer den
 # Installer (Hairpin neutral, IPv6-Zertifikatsfehler = IPv6 woanders, Server ohne IPv6 + Box-Name), den Hinweis-Text,
-# das Aufraeumen des /etc/hosts-Pins und den Geraete-Check ohne TTY. Braucht kein n8n und kein Netz.
+# und den Geraete-Check ohne TTY. Braucht kein n8n und kein Netz.
 #
 # Usage: bash cases.sh <root> <port>      Ausgabe je Fall "PASS <fall>" / "FAIL <fall>: <grund>" / "SKIP <fall>: <grund>";
 #                                          Exit = Anzahl FAIL. Belegt <port> und <port>+1.
@@ -81,12 +81,8 @@ eq probe_nolocal nolocal "$(N8N_URL="http://127.0.0.4:${PORT}" reach_probe_ip "$
 if [ "$HAVE_TLS" = 1 ]; then
   BS="https://reach.test:$((PORT + 1))"
   eq probe_cert cert "$(reach_probe_ip "$BS" "$P" 127.0.0.1)"
-  # Mit dem Test-Zertifikat als vertrauenswuerdig (CURL_CA_BUNDLE): HTTPS-Weg ok + die Bestaetigungs-Probe (POST ueber
-  # denselben Fingerabdruck-Baustein http_fp) erkennt "bei diesem n8n gelandet" bzw. "nicht erreichbar".
+  # Mit dem Test-Zertifikat als vertrauenswuerdig (CURL_CA_BUNDLE): HTTPS-Weg ok.
   eq probe_https_trusted ok "$(CURL_CA_BUNDLE="$W/c.pem" reach_probe_ip "$BS" "$P" 127.0.0.1)"
-  CURL_CA_BUNDLE="$W/c.pem" hitl_route_probe "$BS/" 127.0.0.1 && pass hitl_probe_same_n8n || fail hitl_probe_same_n8n "gleiche Antwort nicht erkannt"
-  CURL_CA_BUNDLE="$W/c.pem" hitl_route_probe "$BS/" 127.0.0.4 && fail hitl_probe_down "nicht erreichbar als ok gewertet" || pass hitl_probe_down
-  hitl_route_probe "$BS/" 127.0.0.1 && fail hitl_probe_untrusted "selbstsigniert als ok gewertet" || pass hitl_probe_untrusted
 else skip probe_cert "openssl fehlt im Container"; fi
 if [ "$HAVE_V6" = 1 ]; then
   eq probe_ipv6_brackets ok "$(reach_probe_ip "$B" "$P" ::1)"
@@ -121,34 +117,7 @@ reach_assess ok noroute deine-domain.myfritz.net
 reach_assess ok noroute meinproxy.deine-domain.myfritz.net
 { [ "$REACH_BAD" = 0 ] && has_line info 'nicht prüfbar'; } && pass assess_noroute_neutral || fail assess_noroute_neutral "bad=$REACH_BAD lines=$REACH_LINES"
 
-# --- 5 /etc/hosts-Pin aufraeumen (hosts_pin_prune <behalten>) -------------------------------------------------
-H="$W/hosts"
-mk_hosts() {
-  printf '127.0.0.1 localhost\n# --- BEGIN PVE ---\n10.0.0.5 pve.example.org pve\n# --- END PVE ---\n' > "$H"
-  [ -n "${1:-}" ] && printf '%s\n%s %s\n%s\n' "$_HOSTS_BEGIN" 192.168.178.20 "$1" "$_HOSTS_END" >> "$H"
-  return 0
-}
-mk_hosts alt.example.org
-HOSTS_FILE="$H" hosts_pin_prune neu.example.org
-{ ! grep -q 'alt.example.org' "$H" && grep -q 'pve.example.org' "$H" && grep -q '^127.0.0.1 localhost' "$H"; } \
-  && pass pin_prune_old_host || fail pin_prune_old_host "$(tr '\n' '|' < "$H")"
-mk_hosts neu.example.org; cp "$H" "$W/hosts.before"
-HOSTS_FILE="$H" hosts_pin_prune neu.example.org
-cmp -s "$H" "$W/hosts.before" && pass pin_keep_current || fail pin_keep_current "aktueller Pin angefasst"
-mk_hosts alt.example.org
-HOSTS_FILE="$H" hosts_pin_prune ''
-! grep -q 'alt.example.org' "$H" && pass pin_prune_no_domain || fail pin_prune_no_domain "Pin ohne Domain stehen geblieben"
-mk_hosts; cp "$H" "$W/hosts.before"
-( set -e; HOSTS_FILE="$H" hosts_pin_prune neu.example.org ) && cmp -s "$H" "$W/hosts.before" \
-  && pass pin_no_block_rc0 || fail pin_no_block_rc0 "rc!=0 oder Datei veraendert"
-( set -e; HOSTS_FILE="$W/fehlt" hosts_pin_prune neu.example.org ) && [ ! -e "$W/fehlt" ] \
-  && pass pin_missing_file_rc0 || fail pin_missing_file_rc0 "rc!=0 oder Datei angelegt"
-printf '127.0.0.1 localhost' > "$H"; HOSTS_FILE="$H" hosts_pin_set neu.example.org 192.168.178.20
-HOSTS_FILE="$H" hosts_pin_prune anders.example.org
-{ grep -qx '127.0.0.1 localhost' "$H" && ! grep -q 'neu.example.org' "$H"; } \
-  && pass pin_no_trailing_newline || fail pin_no_trailing_newline "$(tr '\n' '|' < "$H")"
-
-# --- 6 Geraete-Check ohne TTY: kein Prompt, keine Ausgabe ---------------------------------------------------------
+# --- 5 Geraete-Check ohne TTY: kein Prompt, keine Ausgabe ---------------------------------------------------------
 out="$(DOMAIN=bot.example.org _oc_device_check report < /dev/null 2>&1)"; rc=$?
 { [ "$rc" = 0 ] && [ -z "$out" ]; } && pass device_check_no_tty_silent || fail device_check_no_tty_silent "rc=$rc out=$out"
 

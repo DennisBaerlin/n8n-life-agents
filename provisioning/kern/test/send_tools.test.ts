@@ -1,6 +1,8 @@
 // sync_plan, show_list und send_handoff_overview: gegen die echte Datenbank und gegen die Knoten der n8n-Abläufe (fixtures/shipped/send_core.json); wie die Finanz-Agenten
 // die Werkzeuge beschrieben, steht in fixtures/shipped/send_tools.json.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { listSenders, sendHandoffPicture } from '../../../packages/core/kern/lib/send_lists.ts';
 import { textAccess } from '../src/card_text.ts';
@@ -9,7 +11,7 @@ import { sendPictures } from '../src/pictures.ts';
 import { KernError } from '../src/types.ts';
 import type { CallContext, FnName, HttpClient, Json, JsonObject, TelegramOut } from '../src/types.ts';
 import { runCode, shippedSend } from './cron_bench.ts';
-import { CHILD, faultyDb, OWNER, PARTNER, runSql, seedRegistries } from './helpers.ts';
+import { CHILD, faultyDb, OWNER, PARTNER, REPO, runSql, seedRegistries } from './helpers.ts';
 import { pairs, shippedPictures } from './shipped_pictures.ts';
 import { builtNodes, builtWorkflow, evaluate, manifestOf, nodeOf, shippedTool, shippedValues, toolBench } from './tool_bench.ts';
 import type { Items, Node, ToolBench } from './tool_bench.ts';
@@ -115,6 +117,16 @@ const offer = (doc: JsonObject) => runSql(b.db, `CREATE OR REPLACE FUNCTION core
 const probe = { package: D, list: ' Probe ' };
 
 const LONG = [{ key: 'a', rows: rows(38, 'Ein langer Name für ein Konto bei der Musterbank', { note: 'eine Notiz, die jede Zeile noch länger macht' }) }];
+test('show_list, Beispiel aus docs/package-contract.md: Die Karte geht durch den Verteiler und wird zu diesem Text', async () => {
+  await offer(JSON.parse(readFileSync(join(REPO, 'tests/fixtures/list_card_v1.json'), 'utf8')) as JsonObject);
+  assert.equal((await b.result('show_list', probe)).sent, true);
+  assert.equal(b.sent[0]!.args[0], ['<b>3 Versicherungen</b>', '', 'Beiträge umgerechnet zusammen 42,30\u00a0€ im Monat (ohne Kinder)', '',
+    '<b>Versicherungen</b>', '🚗 <b>Kfz Beispiel</b> · 123,90\u00a0€ · vierteljährlich, nächster Termin 01.03.2000', '📜 <b>Rechtsschutz Beispiel</b> · ⚠️ Beitrag fehlt',
+    '<blockquote expandable><b>Einzelheiten</b>', 'Kfz Beispiel: Beispiel Versicherung · gemeinsam</blockquote>',
+    '<b>Kinder</b>', '🩹 <b>Unfall Kind Beispiel</b> · 5,00\u00a0€ · monatlich', '<blockquote expandable><b>Einzelheiten</b>', 'Unfall Kind Beispiel: Kind Beispiel</blockquote>',
+    'Bei einem Eintrag fehlt noch etwas (⚠️). Soll ich das mit dir ergänzen?'].join('\n'));
+});
+
 const LISTS: [title: string, doc: JsonObject, has: RegExp][] = [
   ['mehrere Gruppen mit Summe, Marke, Einzelheiten und Frage', listDoc([
     { key: 'a', label: tpl('finance.list.group.accounts'), sum: money(2401), sum_note: tpl('finance.list.sum_note.balance'), rows: [row('Haushalt <1>', { note: 'Notiz & mehr', detail: ['Musterbank', tpl('core.list.joint')] }), row('Reise')] },

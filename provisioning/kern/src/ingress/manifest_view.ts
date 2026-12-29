@@ -12,7 +12,7 @@ interface Manifest {
   languages?: { list?: { code: string; name: string; ord: number }[] };
 }
 
-// Wörtlich Get-AgentFallbackSentence (scripts/build/lib/agent_routing.ps1).
+// Je Art aus fallback_for (scripts/build/lib/agent_routing.ps1) ein Satz; heute gibt es nur attachment.
 const ATTACHMENT_FALLBACK = 'Default recipient for an attachment marker whose document type stays unclear from caption and conversation.';
 
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

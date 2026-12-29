@@ -59,24 +59,25 @@ _cfg_require_owner() {
 #   Installation). Laeuft in einer Subshell (deploy_workflows kann `die`n); Fehlschlag = Warnung, der Wert ist
 #   trotzdem gespeichert und wirkt beim naechsten `lifeagents update`.
 _cfg_apply_schedule() {
-  if _cfg_is_window "$1" "$2"; then _cfg_redeploy_all; return 0; fi
+  if _cfg_is_window "$1" "$2"; then _cfg_redeploy_window; return 0; fi
   [ "$1" = "schedule" ] || return 0
   local pkg
   pkg="$(_cfg_psql -tA -c "SELECT package FROM core.config WHERE category = 'schedule' AND key = '$2'" 2>/dev/null || true)"
   _cfg_ident_ok "$pkg" || { warn "Besitzendes Paket von schedule/$2 unbekannt — Zeitplan wirkt nach 'lifeagents update'."; return 0; }
-  _cfg_redeploy_pkg "$pkg" "$2"
+  _cfg_redeploy_pkg "$pkg" SCHEDULE "$2"
 }
 
-# Das Erinnerungs-Fenster steckt in den Sende-Knoten aller Pakete ("ohne Ton" ausserhalb, Resolve-MessageMark).
+# Das Erinnerungs-Fenster steckt in den Sende-Knoten der Workflows ("ohne Ton" ausserhalb, Resolve-MessageMark).
 _cfg_is_window() { [ "$1" = general ] && case "$2" in reminders_from|reminders_until) return 0 ;; *) return 1 ;; esac; }
-_cfg_redeploy_all() {
+_cfg_redeploy_window() {
   local pkg
   while IFS= read -r pkg; do
-    if _cfg_ident_ok "$pkg"; then _cfg_redeploy_pkg "$pkg" </dev/null; fi
+    if _cfg_ident_ok "$pkg"; then _cfg_redeploy_pkg "$pkg" GENERAL </dev/null; fi
   done < <(_cfg_psql -tA -c "SELECT package FROM core.package_registry ORDER BY package <> 'core', package" 2>/dev/null)
 }
 
-# _cfg_redeploy_pkg <pkg> [<key>] — Workflows eines installierten Pakets neu einspielen, damit ein geaenderter Zeitplan gilt.
+# _cfg_redeploy_pkg <pkg> <SCHEDULE|GENERAL> [<key>] — Workflows eines installierten Pakets neu einspielen, damit ein geaenderter Zeitplan
+#   oder das Erinnerungs-Fenster gilt. Traegt keiner den Platzhalter __CFG_<art>_…, liest der Dienst kern den Wert selbst: nichts zu tun.
 _cfg_redeploy_pkg() {
   local pkg="$1" status
   status="$(_cfg_psql -tA -c "SELECT status FROM core.package_registry WHERE package = '${pkg}'" 2>/dev/null || true)"
@@ -84,13 +85,13 @@ _cfg_redeploy_pkg() {
     active|inactive) ;;
     *) log "Paket '$pkg' ist nicht installiert — der Zeitplan gilt ab der Installation."; return 0 ;;
   esac
-  if [ "$(_pkg_manifest_field "$pkg" .runtime || true)" = kern ]; then ok "Neuer Zeitplan gilt sofort."; return 0; fi
+  if ! grep -qs "__CFG_$2_" "$(_pkg_dir)/$pkg"/workflows/*.json; then ok "Neuer Zeitplan gilt sofort."; return 0; fi
   log "Zeitplan geändert -> Workflows von '$pkg' neu einspielen ..."
   _pkg_resolve_env
   # DEPLOY_STRICT_ACTIVATE=1: lief ein deaktivierter Workflow danach nicht wieder an, ist das ein Fehler (sonst
   # meldete die CLI "aktiv", waehrend der Zeitplan-Workflow stillsteht).
   if ( DEPLOY_STRICT_ACTIVATE=1 deploy_workflows "$pkg" ); then
-    ok "Neuer Zeitplan für ${2:-$pkg} ist aktiv."
+    ok "Neuer Zeitplan für ${3:-$pkg} ist aktiv."
   else
     warn "Workflows von '$pkg' konnten nicht (vollständig) neu eingespielt bzw. aktiviert werden — der Wert ist gespeichert; 'lifeagents doctor' prüft, 'lifeagents update' spielt erneut ein."
   fi
@@ -282,9 +283,9 @@ config_import_report() {
   ok "Einstellungen: ${n_app} übernommen, ${n_res} auf den Standard zurückgesetzt${tail}."
   if [ "${LIFEAGENTS_CONFIG_DEFER_APPLY:-0}" != 1 ]; then
     if jq -e 'any((.applied + .reset)[]; .category == "general" and (.key == "reminders_from" or .key == "reminders_until"))' <<<"$res" >/dev/null 2>&1; then
-      _cfg_redeploy_all
+      _cfg_redeploy_window
     else while IFS= read -r pkg; do
-      [ -n "$pkg" ] && _cfg_redeploy_pkg "$pkg"
+      [ -n "$pkg" ] && _cfg_redeploy_pkg "$pkg" SCHEDULE
     done < <(jq -r '[(.applied + .reset)[] | select(.category == "schedule") | .package] | unique[]' <<<"$res" 2>/dev/null)
     fi
   fi

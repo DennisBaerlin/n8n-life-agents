@@ -67,21 +67,21 @@ Assert-That (Test-Throws { Read-TestStackCoreResult @('{"v":2,"type":"result","o
 
 # --- TEST_*-Zuordnung und Zusatz-Zeilen ------------------------------------------------------
 $map = Get-TestInstallEnvMap $repo
-Assert-That ($map['TEST_TELEGRAM_BOT_TOKEN'] -eq 'TELEGRAM_BOT_TOKEN' -and $map['TEST_TELEGRAM_CHAT_ID'] -eq 'OWNER_CHAT_ID' -and $map['TEST_HARNESS_SECRET'] -eq 'TEST_HARNESS_SECRET') 'feste TEST_*-Zuordnung'
+Assert-That ($map['TEST_TELEGRAM_BOT_TOKEN'] -eq 'TELEGRAM_BOT_TOKEN' -and $map['TEST_TELEGRAM_CHAT_ID'] -eq 'OWNER_CHAT_ID') 'feste TEST_*-Zuordnung'
 Assert-That ($map['TEST_ADZUNA_APP_ID'] -eq 'ADZUNA_APP_ID') 'Paket-Zugang aus dem Manifest'
-$extra = ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_BOT_TOKEN = '1:invented'; TEST_GOOGLE_API_KEY = ''; UNRELATED = 'x' } -HitlChatApproval -FullDeploy -SerialTools '0'
+$extra = ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_BOT_TOKEN = '1:invented'; TEST_GOOGLE_API_KEY = ''; UNRELATED = 'x' } -FullDeploy -SerialTools '0'
 $lines = @($extra -split "`n" | Where-Object { $_ })
 Assert-That ($lines -contains 'TELEGRAM_BOT_TOKEN=1:invented') 'gesetzter TEST_*-Wert kommt als Kern-Schluessel'
 Assert-That (-not ($lines -match '^GOOGLE_API_KEY=') -and -not ($lines -match 'UNRELATED')) 'leere und fremde Werte fehlen'
-Assert-That ($lines -contains 'LIFEAGENTS_HITL_CHAT_APPROVAL=true' -and $lines -contains 'LIFEAGENTS_DEPLOY_FULL=1' -and $lines -contains 'LLM_GATEWAY_SERIAL_TOOLS=0') 'Schalter als Zeilen'
+Assert-That ($lines -contains 'LIFEAGENTS_DEPLOY_FULL=1' -and $lines -contains 'LLM_GATEWAY_SERIAL_TOOLS=0') 'Schalter als Zeilen'
 $plain = @((ConvertTo-TestStackExtra -Map $map -Values @{}) -split "`n" | Where-Object { $_ })
-$want = @('TEST_HARNESS_HEADER=X-Test-Auth', 'LIFEAGENTS_HITL_CHAT_APPROVAL=false', 'LIFEAGENTS_DEPLOY_FULL=0', 'LLM_GATEWAY_KEEPALIVE_HOURS=0', 'BOT_PROFILE_PHOTO=0', 'TELEGRAM_WEBHOOK_TAKEOVER=1', 'CRON_DISABLE=refresh_fx_rates backup_telegram_copy', 'SCHEDULE_QUIET_DEFAULTS=1')
+$want = @('LIFEAGENTS_DEPLOY_FULL=0', 'LLM_GATEWAY_KEEPALIVE_HOURS=0', 'BOT_PROFILE_PHOTO=0', 'TELEGRAM_WEBHOOK_TAKEOVER=1', 'CRON_DISABLE=refresh_fx_rates backup_telegram_copy')
 Assert-That (($plain -join '|') -eq ($want -join '|')) 'ohne Werte nur die Test-Schalter mit ihren Vorgaben, in fester Reihenfolge'
 
 # --- Eine Adresse fuer TEST_*-Zuordnung und Test-Schalter: der Bootstrap ruft scripts/lib/test_install_env.ps1 --------------
-$sw = Get-TestDevSwitches -HitlChatApproval -FullDeploy -SerialTools '1'
-Assert-That ((@($sw.Keys) -join ',') -eq 'TEST_HARNESS_HEADER,LIFEAGENTS_HITL_CHAT_APPROVAL,LIFEAGENTS_DEPLOY_FULL,LLM_GATEWAY_KEEPALIVE_HOURS,LLM_GATEWAY_SERIAL_TOOLS,BOT_PROFILE_PHOTO,TELEGRAM_WEBHOOK_TAKEOVER,CRON_DISABLE,SCHEDULE_QUIET_DEFAULTS') 'Test-Schalter: feste Reihenfolge, SerialTools nur wenn gesetzt'
-Assert-That ($sw['LIFEAGENTS_HITL_CHAT_APPROVAL'] -eq 'true' -and $sw['LIFEAGENTS_DEPLOY_FULL'] -eq '1' -and $sw['LLM_GATEWAY_SERIAL_TOOLS'] -eq '1') 'Schalter-Werte aus den Parametern'
+$sw = Get-TestDevSwitches -FullDeploy -SerialTools '1'
+Assert-That ((@($sw.Keys) -join ',') -eq 'LIFEAGENTS_DEPLOY_FULL,LLM_GATEWAY_KEEPALIVE_HOURS,LLM_GATEWAY_SERIAL_TOOLS,BOT_PROFILE_PHOTO,TELEGRAM_WEBHOOK_TAKEOVER,CRON_DISABLE') 'Test-Schalter: feste Reihenfolge, SerialTools nur wenn gesetzt'
+Assert-That ($sw['LIFEAGENTS_DEPLOY_FULL'] -eq '1' -and $sw['LLM_GATEWAY_SERIAL_TOOLS'] -eq '1') 'Schalter-Werte aus den Parametern'
 # CRON_DISABLE nennt nur cron_enable-Schluessel, die genau ein Manifest deklariert: ein umbenannter Schluessel liesse den UPDATE des Seeds
 # still ins Leere laufen, und die Test-Installationen holten wieder echte Kurse oder schickten die Sicherungs-Kopie in den Chat.
 foreach ($k in @(([string]$sw['CRON_DISABLE']) -split '[ ,]+' | Where-Object { $_ })) {
@@ -93,9 +93,9 @@ foreach ($k in @(([string]$sw['CRON_DISABLE']) -split '[ ,]+' | Where-Object { $
 Assert-That (@(([string]$sw['CRON_DISABLE']) -split '[ ,]+' | Where-Object { $_ }).Count -ge 1) 'CRON_DISABLE: mindestens ein Schluessel (sonst prueft die Schleife davor nichts)'
 $stackSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\bootstrap_test_stack.ps1'))
 Assert-That ($stackSrc -match 'ConvertTo-TestStackExtra' -and $stackSrc -match '-ExtraText \$extra') 'Verbund reicht die Zusatz-Zeilen (Werte + Schalter) an die Antwort-Datei'
-Assert-That ($stackSrc -notmatch "'TEST_TELEGRAM_BOT_TOKEN'\s*=" -and $stackSrc -notmatch 'TELEGRAM_WEBHOOK_TAKEOVER=1' -and $stackSrc -notmatch 'X-Test-Auth') 'Bootstrap haelt keine eigene Kopie der Zuordnung oder der Schalter'
+Assert-That ($stackSrc -notmatch "'TEST_TELEGRAM_BOT_TOKEN'\s*=" -and $stackSrc -notmatch 'TELEGRAM_WEBHOOK_TAKEOVER=1') 'Bootstrap haelt keine eigene Kopie der Zuordnung oder der Schalter'
 $js = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\wizard\render_ci_answers.js'))
-Assert-That ($js -notmatch 'X-Test-Auth|TELEGRAM_WEBHOOK_TAKEOVER') 'render_ci_answers.js haelt keine eigene Kopie der Test-Schalter'
+Assert-That ($js -notmatch 'TELEGRAM_WEBHOOK_TAKEOVER') 'render_ci_answers.js haelt keine eigene Kopie der Test-Schalter'
 Assert-That (Test-Throws { ConvertTo-TestStackExtra -Map $map -Values @{} -SerialTools '2' }) 'SerialTools nur 0 oder 1'
 Assert-That (Test-Throws { ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_BOT_TOKEN = "a`nB=1" } }) 'Zeilenumbruch im Wert = Abbruch'
 
@@ -118,8 +118,8 @@ Assert-That ($f.Count -eq 2 -and @($f | Where-Object { $_.Severity -eq 'error' -
 
 # --- Attrappen (tests/mock_pod/start_mocks.sh): feste Ziele ersetzen .env-Werte, Weichen nur aus der Liste des Kerns ---------
 $ov = [ordered]@{ PAPERLESS_API_TOKEN = 'mock-paperless-token'; CONFIG_GENERAL_PAPERLESS_URL = 'http://127.0.0.1:8092' }
-$x = @((ConvertTo-TestStackExtra -Map $map -Values @{ TEST_PAPERLESS_API_TOKEN = 'invented-from-env'; TEST_HARNESS_SECRET = 'h' } -Override $ov) -split "`n" | Where-Object { $_ })
-Assert-That (@($x -match '^PAPERLESS_API_TOKEN=').Count -eq 1 -and $x -contains 'PAPERLESS_API_TOKEN=mock-paperless-token' -and $x -contains 'CONFIG_GENERAL_PAPERLESS_URL=http://127.0.0.1:8092' -and $x -contains 'TEST_HARNESS_SECRET=h') 'Override ersetzt den .env-Wert (ein Schluessel einmal) und ergaenzt neue'
+$x = @((ConvertTo-TestStackExtra -Map $map -Values @{ TEST_PAPERLESS_API_TOKEN = 'invented-from-env'; TEST_GOOGLE_API_KEY = 'h' } -Override $ov) -split "`n" | Where-Object { $_ })
+Assert-That (@($x -match '^PAPERLESS_API_TOKEN=').Count -eq 1 -and $x -contains 'PAPERLESS_API_TOKEN=mock-paperless-token' -and $x -contains 'CONFIG_GENERAL_PAPERLESS_URL=http://127.0.0.1:8092' -and $x -contains 'GOOGLE_API_KEY=h') 'Override ersetzt den .env-Wert (ein Schluessel einmal) und ergaenzt neue'
 $core = [System.IO.File]::ReadAllText((Join-Path $repo 'provisioning\lib\stack_core.sh'))
 $sw = @(Get-TestStackSwitchNames $core)
 Assert-That ($sw -contains 'LIFEAGENTS_TELEGRAM_API' -and $sw -contains 'LIFEAGENTS_LLM_UPSTREAM') 'Weichen-Namen aus stack_core.sh (SC_TEST_SWITCHES)'

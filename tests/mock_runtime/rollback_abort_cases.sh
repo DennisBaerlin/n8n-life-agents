@@ -181,6 +181,7 @@ eq RA.bot-stumm-doctor "  [WARN] Seit dem Rückweg auf $R1 empfängt der Bot noc
 RA_ROUTE="im Reverse Proxy ergänzen, dann 'lifeagents update'"
 for f in _warn _red; do eq "RA.bot-stumm-doctor-raet-nicht-update ($f)" "im Reverse Proxy ergänzen, dann 'lifeagents reconfigure core' (dort „Unverändert neu anwenden“)" "$(ra_doctor $f "$RA_ROUTE" | sed 's/^  \[[A-Z]*\] //')"; done
 eq RA.bot-stumm-reconfigure 'gefragt angewendet' "$(rw_reconf reconfigure) $(rw_reconf anwenden)"
+ra_neu rat_offen t_alt; for f in _warn _red; do eq "RA.rueckweg-offen-doctor-raet-nicht-update ($f)" "im Reverse Proxy ergänzen, dann 'lifeagents rollback'" "$(ra_doctor $f "$RA_ROUTE" | sed 's/^  \[[A-Z]*\] //')"; done
 ra_neu stumm_weg stumm; rm "$RW/stumm"; : > "$RW/tg"; RW_TG=000 ra_minute; eq RA.bot-wieder-da-senden-scheitert "$R1|" "$(ra_wartet)|$(cat "$RW/tg")"
 : > "$RW/pause"; UPDATE_TICK_PAUSE_FILE="$RW/pause" ra_minute; eq RA.bot-wieder-da-pause "$R1|" "$(ra_wartet)|$(cat "$RW/tg")"
 ra_minute; ra_minute; eq RA.bot-wieder-da-einmal-gemeldet "|$RA_WIEDER|" "$(ra_wartet)|$(cat "$RW/tg")|$(ra_doctor)"

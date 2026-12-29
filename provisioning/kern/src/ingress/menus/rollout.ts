@@ -1,5 +1,4 @@
-// Geführte Abfolge: nach einer Antwort genau ein nächster Schritt zum veröffentlichten Plan. Vorlage:
-// packages/core/build/workflows/core.sub_plan_rollout_next.ps1.
+// Geführte Abfolge: nach einer Antwort genau ein nächster Schritt zum veröffentlichten Plan.
 import { noteProactiveTurn } from '../../../../../packages/core/kern/lib/proactive_note.ts';
 import type { Json, JsonObject } from '../../types.ts';
 import { orLog } from './menu.ts';

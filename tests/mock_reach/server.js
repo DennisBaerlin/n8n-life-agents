@@ -5,7 +5,7 @@
 //   127.0.0.3  = fremder Dienst (anderer Body)              127.0.0.4 = nichts (Verbindung abgelehnt)
 //   ::1        = "n8n" (nur wenn der Container IPv6-Loopback hat)
 // Mit MOCK_REACH_TLS_CERT/_KEY zusaetzlich ein HTTPS-Listener (selbstsigniert, Name reach.test) auf 127.0.0.1:<port+1> mit
-// dem n8n-Body (auch fuer POST, z. B. /webhook-waiting-telegram der Bestaetigungs-Probe).
+// dem n8n-Body.
 // Env: MOCK_REACH_PORT. Dependency-frei.
 'use strict';
 const http = require('http');

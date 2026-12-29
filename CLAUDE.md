@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.orchestrator` → Spezialisten-Agenten als Sub-Workflows, Daten und Instruktionen in PostgreSQL. Zielgruppe: Familien. Der Owner nimmt Verhalten und Aussehen ab, nicht den Code.
+Multi-Agent-System, selbst gehostet: Telegram-Bot → Dienst `kern` (Verteiler → Agenten), Daten und Instruktionen in PostgreSQL; n8n nur noch für die Übersicht-App. Zielgruppe: Familien. Der Owner nimmt Verhalten und Aussehen ab, nicht den Code.
 
 ## Der Weg: ein Wunsch, eine Session, fünf Schritte
 

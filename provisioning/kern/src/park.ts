@@ -1,4 +1,4 @@
-// Karte öffnen, Kette parken, senden, und nach Tipp oder Ablauf weitermachen. Vorbilder: agent.tool_human_approval, core.sub_hitl_send.
+// Karte öffnen, Kette parken, senden, und nach Tipp oder Ablauf weitermachen.
 // Geparkt wird vor dem Senden: Ein Tipp trifft so nie auf einen Lauf, der noch nicht wartet. Entschieden wird nur, was
 // agent.fn_run_claim_resume liefert, und sie liefert jede Wahl genau einem Aufrufer.
 import { randomUUID } from 'node:crypto';

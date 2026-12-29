@@ -191,7 +191,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     init: true               # leitet SIGTERM weiter, auch waehrend des Wartens und des Starts (wie beim master)
-    stop_grace_period: 40s   # 25 s warten + 5 s auslaufen (kern/src/main.ts), Rest fuer begonnene Schreibvorgaenge
+    stop_grace_period: 150s  # 120 s warten + 5 s auslaufen (kern/src/main.ts), Rest fuer begonnene Schreibvorgaenge
     depends_on:
       anchor:
         condition: service_started
@@ -209,9 +209,9 @@ services:
         exec node /kern/provisioning/kern/src/main.ts
     environment:
       NODE_OPTIONS: "--dns-result-order=ipv4first"
-      KERN_AGENTS: "career_advisor,estate_advisor,finance,finance_advisor,paperless_assistant"
-      KERN_CRONS: "career.score_jobs,career.refresh_market_signals,estate.remind_case_tasks,finance.refresh_fx_rates,finance.refresh_market_prices,finance.remind_interest,finance.remind_tax_objection,finance.remind_account_short,finance.networth_snapshot,finance.refresh_catchup"
-      KERN_INGRESS: "off"
+      KERN_AGENTS: "career_advisor,estate_advisor,finance,finance_advisor,guide,monitor,paperless_assistant"
+      KERN_CRONS: "career.score_jobs,career.refresh_market_signals,estate.remind_case_tasks,finance.refresh_fx_rates,finance.refresh_market_prices,finance.remind_interest,finance.remind_tax_objection,finance.remind_account_short,finance.networth_snapshot,finance.refresh_catchup,core.check_triggers,core.heartbeat_watch,core.learn_context,core.llm_probe,core.morning,core.review"
+      KERN_INGRESS: "on"
       KERN_CRONS_READY: ""
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8095/health"]

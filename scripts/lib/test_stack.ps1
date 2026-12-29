@@ -113,7 +113,7 @@ function Read-TestStackCoreResult([string[]]$Lines) {
 # danach immer die Test-Schalter (Get-TestDevSwitches), zuletzt -Override (feste Ziele der Attrappen): ein Schluessel aus
 # -Override ersetzt einen .env-Wert gleichen Namens (die Antwort-Datei duldet jeden Schluessel nur einmal).
 function ConvertTo-TestStackExtra {
-    param([Parameter(Mandatory)]$Map, [Parameter(Mandatory)][hashtable]$Values, [switch]$HitlChatApproval, [switch]$FullDeploy,
+    param([Parameter(Mandatory)]$Map, [Parameter(Mandatory)][hashtable]$Values, [switch]$FullDeploy,
           [string]$SerialTools = '', $Override = @{})
     $out = New-Object System.Text.StringBuilder
     foreach ($k in $Map.Keys) {
@@ -122,7 +122,7 @@ function ConvertTo-TestStackExtra {
         if ($v -match '[\x00-\x1f\x7f]') { throw ".env: Wert von $k enthaelt ein Steuerzeichen." }
         [void]$out.Append("$($Map[$k])=$v`n")
     }
-    $sw = Get-TestDevSwitches -HitlChatApproval:$HitlChatApproval -FullDeploy:$FullDeploy -SerialTools $SerialTools
+    $sw = Get-TestDevSwitches -FullDeploy:$FullDeploy -SerialTools $SerialTools
     foreach ($k in $sw.Keys) { if (-not $Override.Contains($k)) { [void]$out.Append("$k=$($sw[$k])`n") } }
     foreach ($k in $Override.Keys) { [void]$out.Append("$k=$($Override[$k])`n") }
     return $out.ToString()
@@ -697,8 +697,6 @@ function Stop-ShippedKern {   # vor dem ersten Abgleich mit gekoppeltem Owner gi
     $name = "$($TestKern.Project)-kern"
     if (Invoke-KernDocker 'docker ps' @('ps', '-q', '--filter', "name=^$name$")) { Invoke-KernDocker 'Anhalten des ausgelieferten Dienstes kern' @('stop', '-t', '40', $name) | Out-Null }
 }
-# Antwort-Code der Telegram-Route: ohne Secret 403, nicht angemeldet 404, n8n nicht erreichbar -1.
-function Get-TelegramRouteStatus([string]$Url) { try { [int](Invoke-WebRequest -Uri $Url -Method Post -ContentType 'application/json' -Body '{}' -TimeoutSec 15 -SkipHttpErrorCheck).StatusCode } catch { -1 } }
 # Fuellt kern_code und kern.env auf dem Weg der Auslieferung, dann geht der ausgelieferte Dienst aus: Zwei zugleich laesst die Sperre in der Datenbank nicht zu.
 function Initialize-KernService([switch]$RealLlm) {
     $c = $TestKern.Container; $mocks = $script:TestStackMockSwitches

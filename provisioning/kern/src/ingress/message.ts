@@ -1,4 +1,4 @@
-// Weg einer Nachricht von der Schlange bis zum Lauf des Verteilers. Vorbild und Reihenfolge: agent.orchestrator.ps1 ab „Resolve sender“.
+// Weg einer Nachricht von der Schlange bis zum Lauf des Verteilers.
 import { codeOf } from '../log.ts';
 import { noteForOwner, tpl } from '../morning_note.ts';
 import type { Json } from '../types.ts';

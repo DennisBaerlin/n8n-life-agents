@@ -1,5 +1,4 @@
-// Gesprächs-Kopf der Plan-Berater: Stand des Plans, offene Frage und offene Punkte, gerechnet von core.fn_advisor_progress und Nachbarn.
-// Zeichengleich mit New-AdvisorConversationRead (scripts/build/lib/build_helpers.ps1), geprüft in core_plan_tools.test.ts. Nie Datum
+// Gesprächs-Kopf der Plan-Berater: Stand des Plans, offene Frage und offene Punkte, gerechnet von core.fn_advisor_progress und Nachbarn. Nie Datum
 // oder Uhrzeit von heute: Der Kopf steht im System-Prompt.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { ReadContext } from '../../../../provisioning/kern/src/types.ts';

@@ -316,12 +316,19 @@ test('Tore: Lesefehler bei der Kinder-Sicht sperrt, bei Paket und Onboarding nic
 
 test('Tore: Paket aus, Haushalts-Onboarding offen, eigenes Tor', async () => {
   const s = setup();
-  await t.admin.many("UPDATE core.package_registry SET status = 'inactive' WHERE package = 'demo'");
+  // Der Owner liest, was zu tun ist; allen anderen hilft nur, dass es gerade nicht geht.
+  const registered = (name: string, status: string) => t.admin.many("UPDATE core.package_registry SET package = $1, status = $2 WHERE package LIKE 'demo%' AND package <> 'demo_svc'", [name, status]);
   try {
-    const r = await s.runner.start(request('liste', { agent: 'demo_agent' }));
-    assert.ok(r.status === 'refused' && r.error === 'package_inactive', JSON.stringify(r));
-    assert.match(r.output!, /demo|Demo/);
-  } finally { await t.admin.many("UPDATE core.package_registry SET status = 'active' WHERE package = 'demo'"); }
+    for (const [name, status, chat, key] of [
+      ['demo', 'inactive', OWNER, 'inactive'], ['demo', 'installing', OWNER, 'incomplete'], ['demo', 'installing', PARTNER, 'unavailable'], ['demo_away', 'active', OWNER, 'not_installed'],
+    ] as const) {
+      await registered(name, status);
+      const r = await s.runner.start(request('liste', { agent: 'demo_agent', chat }));
+      assert.ok(r.status === 'refused' && r.error === 'package_inactive', JSON.stringify(r));
+      assert.match(r.output!, /demo|Demo/);
+      assert.ok(r.output!.includes(text(`core.dispatch.${key}`).split('{docs_url}')[0]!.split('{name}')[1]!), r.output);
+    }
+  } finally { await registered('demo', 'active'); }
   const saved = await t.admin.many<{ s: JsonObject }>('SELECT to_jsonb(g) AS s FROM agent.guide_onboarding_state g');
   await t.admin.many("UPDATE agent.guide_onboarding_state SET status = 'unknown'");
   try {

@@ -1,5 +1,5 @@
 // Bilder senden: ein Weg für Karten, offene Fragen, Listen und Zeitpläne. Erst sind alle Bilder gemalt, dann geht das erste hinaus; danach die
-// Knöpfe am letzten. Vorbilder: core.sub_hitl_send, pictureMessages (list_picture.js), New-ListPhotoChain.
+// Knöpfe am letzten.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { checkPictureSequence, makePainter, pickPictures } from './card_picture.ts';
 import { codeOf } from './log.ts';
@@ -15,11 +15,12 @@ const STEP_MS = 8_500;
 // confirm = Bestätigungs-Karten: eigenes Budget und ein Schalter. Fehlt eine Einstellung, bleibt der Text.
 export async function paintSettings(d: Pick<PictureDeps, 'db' | 'log'>, kind: 'confirm' | 'paint'): Promise<PaintSettings> {
   try {
-    const c = await d.db.as('host').one<{ theme: string; on: string; budget: string; images: string }>(
+    const c = await d.db.as('host').one<{ theme: string; on: string; confirm: string; paint: string; images: string }>(
       `SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, core.fn_config_require('core', 'cards', 'confirm_picture') AS "on",
-              core.fn_config_require('core', 'cards', $1::text) AS budget, core.fn_config_require('core', 'cards', 'max_images') AS images`, [`${kind}_budget_ms`]);
+              core.fn_config_require('core', 'cards', 'confirm_budget_ms') AS confirm, core.fn_config_require('core', 'cards', 'paint_budget_ms') AS paint,
+              core.fn_config_require('core', 'cards', 'max_images') AS images`);
     const off = kind === 'confirm' && c!.on !== 'true';
-    return { theme: c!.theme === 'dark' ? 'dark' : 'light', budgetMs: off ? 0 : Number(c!.budget), maxImages: Number(c!.images) || 1, ...(kind === 'paint' ? { stepMs: STEP_MS } : {}) };
+    return { theme: c!.theme === 'dark' ? 'dark' : 'light', budgetMs: off ? 0 : Number(c![kind]), maxImages: Number(c!.images) || 1, ...(kind === 'paint' ? { stepMs: STEP_MS } : {}) };
   } catch (err) {
     d.log('db_error', { where: 'card_settings', code: codeOf(err) });
     return { theme: 'light', budgetMs: 0, maxImages: 1 };

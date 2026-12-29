@@ -394,6 +394,7 @@
     "expected_sub": "agent.sub_dispatch_agent",
     "expected_node": "Start",
     "expect_task_contains": ["\"chat_id\":\"880055071\"", "Der Nutzer hat /notfall getippt", "\"agent\":\"estate_advisor\"", "\"runtime\":\"kern\""],
+    "expect_texts": ["Ich bin da. Was brauchst du gerade?"],
     "forbid_texts": ["Dieser Bereich hat gerade nicht geantwortet"],
     "notes": "Der build-time aus $CommandDispatchList generierte Arm 'Run command notfall' uebergibt Auftrag, Agent und runtime. Karte der Notfallmappe mit Ja, Nein und Ablauf: provisioning/kern/test/e2e_runner.test.ts (ee08, ee12, ee26). Eine Karte des Dienstes durch den echten Eingang prueft ri210."
   },

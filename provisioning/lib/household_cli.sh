@@ -214,7 +214,7 @@ household_cmd_blocked() {
 #   QR-Code und fragt den Stand selbst ab. Bausteine sind die Funktionen oben (_oc_reachable, _arm_owner_challenge,
 #   _oc_finalize, _oc_send_welcome) — kein zweiter Pfad. Der Code steht nur in dieser Ausgabe (wie im Terminal nur im
 #   Kasten), nie im Log und nie über Telegram.
-#     reach    -> {"ok":true} | {"ok":false,"problem":"<Klartext>","wait":true?}       (Erreichbarkeit + Webhook, setzt ihn ggf. neu)
+#     reach    -> {"ok":true} | {"ok":false,"reason":"missing|not_running|not_receiving|bot_taken","wait":true?,"cmd":"<Befehl, nur not_running>"?}       (empfaengt der Bot Nachrichten? Texte: core.wizard.connect.<reason>)
 #     arm      -> {"ok":true,"connected":false,"bot":"…","link":"https://t.me/<bot>?start=<code>","expires_at":"…"}
 #                 | {"ok":true,"connected":true} | {"ok":false,"reason":"<code>"}
 #     status   -> {"ok":true,"connected":bool}
@@ -226,9 +226,9 @@ owner_connect_machine() {
   chat="$(_owner_chat_id_db)"
   # if-Kette statt case: contract_lint liest case-Arme in dieser Datei als CLI-Verben der Hilfe.
   if [ "$verb" = reach ]; then
-    [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${DOMAIN:-}" ] && [ -n "${N8N_API_KEY:-}" ] \
-      || { jq -nc '{ok:false, problem:"Für die Verbindung fehlt noch eine Angabe (Bot, Adresse oder n8n-Zugang)."}'; return 0; }
-    if _oc_reachable; then jq -nc '{ok:true}'; else jq -nc --arg p "$_OC_PROBLEM" --argjson w "${_OC_WAIT:-0}" '{ok:false, problem:$p} + (if $w == 1 then {wait:true} else {} end)'; fi
+    [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${N8N_API_KEY:-}" ] || { jq -nc '{ok:false, reason:"missing"}'; return 0; }
+    if _oc_reachable; then jq -nc '{ok:true}'; else jq -nc --arg r "$_OC_PROBLEM" --argjson w "$_OC_WAIT" --arg c "$(_oc_repair_cmd)" \
+      '{ok:false, reason:$r} + (if $w == 1 then {wait:true} else {} end) + (if $r == "not_running" then {cmd:$c} else {} end)'; fi
   elif [ "$verb" = arm ]; then
     if _oc_is_chat_id "$chat"; then jq -nc '{ok:true, connected:true}'; return 0; fi
     [ -n "${TELEGRAM_BOT_TOKEN:-}" ] || { jq -nc '{ok:false, reason:"no_token"}'; return 0; }
@@ -267,7 +267,7 @@ owner_connect_machine() {
 
 # --- pair-owner: den Owner mit Telegram verbinden (Erstverbindung ODER Re-Link nach `unlink <owner>`) ---
 # Derselbe gefuehrte Ablauf wie am Ende der Installation (owner_connect_guided —
-# ein Code-Pfad, zwei Aufrufer): Erreichbarkeit pruefen (ggf. Caddyfile + "Erneut pruefen/Spaeter"),
+# ein Code-Pfad, zwei Aufrufer): empfaengt der Bot Nachrichten (sonst "Erneut pruefen/Spaeter"),
 # Deep-Link t.me/<bot>?start=<code> zeigen, auf /start warten, danach den Bot auf die chat_id einstellen.
 # Ein bereits verbundener Owner wird abgelehnt (fn_arm_pairing_challenge lehnt ihn ab) — Re-Link erst nach
 # `unlink`. Mit [person_id] nur diese Hauptperson; bei zwei Hauptpersonen darf die andere verbunden sein.
@@ -293,14 +293,15 @@ household_cmd_pair_owner() {
     chat="$(_owner_chat_id_db)"
   fi
   if _oc_is_chat_id "$chat"; then
-    # Reparatur (Hinweis von doctor): verbunden, aber Workflows tragen noch chat_id 0 oder eine alte Nummer. Braucht kein Terminal.
+    # Reparatur (Hinweis von doctor): verbunden, aber Workflows tragen noch chat_id 0 oder eine alte Nummer, oder der Dienst kern
+    # empfaengt nicht bzw. kennt die Nummer noch nicht. Braucht kein Terminal.
     local _left
     _left="$(owner_chat_placeholder_count)" \
       || die "Die Verbindung steht, aber n8n antwortet gerade nicht. Deshalb ist offen, ob der Bot schon auf dich eingestellt ist. Was fehlt, zeigt: lifeagents doctor"
-    if [ "$_left" -gt 0 ]; then
-      log "Verbunden, aber ${_left} Telegram-Schritt(e) kennen dich noch nicht — stelle den Bot jetzt auf dich ein."
+    if [ "$_left" -gt 0 ] || { kern_ingress_on && ! _oc_kern_ready "$(_owner_chat_id_db)"; }; then
+      log "Verbunden, aber der Bot kennt dich noch nicht überall — ich stelle ihn jetzt auf dich ein."
       _oc_finalize_verified || die "Das hat nicht geklappt (${OC_FINALIZE_REASON}). Details stehen oben; danach noch einmal: lifeagents household pair-owner"
-      ok "Fertig — Bestätigungen im Chat funktionieren jetzt."
+      ok "Fertig — der Bot antwortet dir jetzt."
       return 0
     fi
     [ -z "$person" ] || die "'${person}' ist bereits mit Telegram verbunden. Für ein anderes Telegram-Konto erst 'lifeagents household unlink ${person}'."
@@ -368,7 +369,7 @@ lifeagents household <verb> — Owner-Lifecycle am Haushalt (Personen + Knocker-
                                          (Konten/Kredite/…) sie referenzieren; Owner nicht loeschbar.
   unlink <person_id>                     Telegram-ID von einer Person trennen (neues Konto) -> danach
                                          per Einladung (Mitglied) bzw. pair-owner (Owner) re-verbindbar.
-  pair-owner [person_id]                 Owner mit Telegram verbinden (geführt: Erreichbarkeit prüfen, Link
+  pair-owner [person_id]                 Owner mit Telegram verbinden (geführt: Empfang prüfen, Link
                                          zeigen, auf /start warten; auch Re-Link nach unlink). Braucht ein Terminal.
                                          Bei zwei Hauptpersonen mit person_id: gilt nur dieser.
   block <telegram_user_id> [grund]       Unbekannten Anklopfer sperren (keine Notiz mehr + kein Pairing).

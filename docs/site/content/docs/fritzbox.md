@@ -2,7 +2,7 @@
 title: "FritzBox einrichten"
 ---
 
-Diese Seite führt dich Schritt für Schritt durch die FritzBox, damit dein Assistent von außen erreichbar ist: für Telegram **und** für Handy und Laptop (zum Beispiel die [Übersicht](uebersicht-app.html)). Du brauchst dafür kein Technikwissen. Die Menünamen stehen hier genau so, wie die FritzBox sie zeigt (gemessen mit FRITZ!OS 8.25; ältere Versionen können leicht abweichen).
+Diese Seite führt dich Schritt für Schritt durch die FritzBox, damit Handy und Laptop deinen Assistenten von außen erreichen; das braucht die [Übersicht](uebersicht-app.html). Der Chat geht auch ohne: Seine Nachrichten holt der Bot selbst bei Telegram ab. Du brauchst dafür kein Technikwissen. Die Menünamen stehen hier genau so, wie die FritzBox sie zeigt (gemessen mit FRITZ!OS 8.25; ältere Versionen können leicht abweichen).
 
 Es gibt **einen** richtigen Weg: eine **MyFRITZ!-Freigabe** für den Rechner, auf dem dein Assistent läuft. Eine normale „Portfreigabe" reicht nicht, warum, steht [weiter unten](#warum-nicht-die-adresse-der-fritzbox).
 
@@ -12,7 +12,7 @@ Es gibt **einen** richtigen Weg: eine **MyFRITZ!-Freigabe** für den Rechner, au
 
 - **Welcher Rechner ist gemeint?** Der Rechner, auf dem dein Assistent läuft. Läuft er in einer virtuellen Maschine (ein Rechner im Rechner), zählt diese als eigener Rechner, so wie die FritzBox sie in der Geräteliste zeigt. Auf diesem Rechner läuft auch der Türsteher (Reverse Proxy), der Anfragen aus dem Internet annimmt. Die Einrichtung bringt ihn selbst mit, einen eigenen brauchst du nicht. Im Folgenden heißt dieser Rechner deshalb „Proxy-Rechner".
 - **Feste Adresse im Heimnetz:** Der Proxy-Rechner sollte immer dieselbe IPv4-Adresse bekommen. In der FritzBox: *Heimnetz → Netzwerk → Stift beim Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen"*.
-- **Anschluss ohne eigene IPv4 (DS-Lite):** Manche Kabel- und Glasfaser-Anschlüsse haben keine eigene öffentliche IPv4-Adresse (Fachwort „DS-Lite"). Telegram erreicht deinen Assistenten dann über die FritzBox gar nicht. Frag in diesem Fall deinen Anbieter nach einer eigenen IPv4-Adresse. Ob es dich betrifft, zeigt die FritzBox unter *Internet → Online-Monitor* („DS-Lite" steht dann dort).
+- **Anschluss ohne eigene IPv4 (DS-Lite):** Manche Kabel- und Glasfaser-Anschlüsse haben keine eigene öffentliche IPv4-Adresse (Fachwort „DS-Lite"). Dein Handy erreicht die Übersicht von unterwegs dann über die FritzBox nicht. Frag in diesem Fall deinen Anbieter nach einer eigenen IPv4-Adresse. Ob es dich betrifft, zeigt die FritzBox unter *Internet → Online-Monitor* („DS-Lite" steht dann dort).
 - **Nichts zuerst löschen.** Hast du schon Freigaben für den Proxy-Rechner (zum Beispiel für Home Assistant), lösche sie **nicht** vorab. Sonst sind Chat und andere Dienste offline, bis die neue Freigabe steht. Die Reihenfolge unten hält die Lücke bei wenigen Sekunden.
 
 ## Schritt für Schritt
@@ -27,7 +27,7 @@ Es gibt **einen** richtigen Weg: eine **MyFRITZ!-Freigabe** für den Rechner, au
 5. **Anwendung „HTTP-Server"** (Port 80) auswählen, Haken bei „**Freigabe aktivieren**" setzen, „OK". Port 80 braucht der Türsteher, um sein Sicherheits-Zertifikat zu holen. Alles andere, was dort ankommt, leitet er nur auf die verschlüsselte Seite (HTTPS) um.
    - Meldet die FritzBox „Freigabe existiert bereits", gibt es auf diesem Rechner noch eine alte Portfreigabe für Port 80. Für denselben Port erlaubt die FritzBox nicht beides. Lösche die alte (Mülleimer in ihrer Zeile) und lege die MyFRITZ!-Freigabe sofort an. Über Port 80 läuft nur die Zertifikats-Erneuerung, die kurze Lücke schadet nicht.
 6. **Noch einmal „Neue Freigabe" → „MyFRITZ!-Freigabe" → Anwendung „HTTPS-Server"** (Port 443), „Freigabe aktivieren" angehakt, „OK".
-   - Meldet die FritzBox „Freigabe existiert bereits", gibt es noch eine alte Portfreigabe für Port 443. Erst **jetzt** löschst du sie und legst die MyFRITZ!-Freigabe **sofort** danach an. Dazwischen ist alles hinter dem Türsteher kurz offline, Telegram liefert verpasste Nachrichten danach nach. Weil der Rechner aus Schritt 5 schon seinen eigenen Namen hat, musst du nicht zusätzlich warten.
+   - Meldet die FritzBox „Freigabe existiert bereits", gibt es noch eine alte Portfreigabe für Port 443. Erst **jetzt** löschst du sie und legst die MyFRITZ!-Freigabe **sofort** danach an. Dazwischen lädt die Übersicht kurz nicht, der Chat läuft weiter. Weil der Rechner aus Schritt 5 schon seinen eigenen Namen hat, musst du nicht zusätzlich warten.
 7. **Die drei IPv6-Haken nicht anhaken:** Auf der Geräteseite stehen oberhalb der Freigaben unter „**IPv6-Einstellungen**“ Haken für **PING6**, für **delegierte Präfixe** und für **Exposed Host**. Alle drei bleiben leer. Sie öffnen mehr als nötig, Exposed Host sogar alle Ports des Rechners.
 8. **Speichern:** auf der Geräteseite unten „**Übernehmen**". Die FritzBox fragt eventuell eine Bestätigung am Gerät oder per Telefon ab.
 9. **Den neuen Namen ablesen:** Er steht in der Freigabe im Feld „**MyFRITZ!-Adresse**" und in der Liste beim Proxy-Rechner, zum Beispiel `meinproxy.deine-domain.myfritz.net`. Das ist deine **Internet-Adresse** für den Assistenten. Sie hat vorne den Namen des Rechners, die Adresse der FritzBox selbst (`deine-domain.myfritz.net`) hat ihn nicht.
@@ -36,7 +36,7 @@ Es gibt **einen** richtigen Weg: eine **MyFRITZ!-Freigabe** für den Rechner, au
 
 ## Neu installieren
 
-Wähl im Fragebogen bei der Frage „Wie soll Telegram deinen Rechner erreichen?“ **Über meine FritzBox**. Er prüft dann zuerst selbst, ob dein Anschluss eine eigene IPv4-Adresse hat (bei DS-Lite bietet er den [Tunnel](tunnel.html) an), zeigt dir die Schritte oben in Kurzform und fragt nach der MyFRITZ!-Adresse. Die Endung (`deine-domain.myfritz.net`) liest er aus deiner FritzBox, du tippst nur noch den vorderen Teil aus Schritt 9 ein (im Beispiel `meinproxy`). Übernommen wird die Adresse, sobald sie auf deinen Anschluss zeigt; ist sie noch nicht eingetragen, wartest du die Minute aus Schritt 10 und wählst „Erneut prüfen“.
+Wähl im Fragebogen bei der Frage „Wie soll dein Handy deine Übersicht erreichen?“ **Über meine FritzBox**. Er prüft dann zuerst selbst, ob dein Anschluss eine eigene IPv4-Adresse hat (bei DS-Lite bietet er den [Tunnel](tunnel.html) an), zeigt dir die Schritte oben in Kurzform und fragt nach der MyFRITZ!-Adresse. Die Endung (`deine-domain.myfritz.net`) liest er aus deiner FritzBox, du tippst nur noch den vorderen Teil aus Schritt 9 ein (im Beispiel `meinproxy`). Übernommen wird die Adresse, sobald sie auf deinen Anschluss zeigt; ist sie noch nicht eingetragen, wartest du die Minute aus Schritt 10 und wählst „Erneut prüfen“.
 
 ## Schon installiert? So stellst du um
 
@@ -64,7 +64,7 @@ Im Terminal (dem Textfenster, in dem du auf dem Server Befehle eingibst), zum Be
 
 Geprüft wird:
 
-1. **IPv4:** Antwortet unter deinem Namen der Türsteher auf deinem Server? Klappt das vom Server aus nicht, obwohl Telegram ankommt, leitet dein Router Anfragen aus dem Heimnetz nicht an die eigene Adresse zurück. Das ist harmlos und erscheint als „–".
+1. **IPv4:** Antwortet unter deinem Namen der Türsteher auf deinem Server? Klappt das nicht, fehlt meist eine Freigabe. Öffnet sich die Übersicht auf dem Handy ohne WLAN trotzdem, leitet nur dein Router Anfragen aus dem Heimnetz nicht an die eigene Adresse zurück; dann ist nichts zu tun.
 2. **IPv6:** Landet IPv6 beim Türsteher auf deinem Server? Hat der Name gar keinen IPv6-Eintrag, ist das auch in Ordnung, dann nehmen alle Geräte IPv4. Antwortet über IPv6 die FritzBox, zeigt der Installer den Handgriff „MyFRITZ!-Freigabe" von dieser Seite.
 3. **Zertifikat:** Passt das HTTPS-Zertifikat zum Namen?
 
@@ -72,15 +72,15 @@ Bei einem ✗ wählst du „**Erneut prüfen**", sobald du die Einstellung geän
 
 ## Warum nicht die Adresse der FritzBox?
 
-Die MyFRITZ!-Adresse der FritzBox (`deine-domain.myfritz.net`) zeigt über IPv6 auf die **FritzBox selbst**. Telegram stellt Nachrichten nur über IPv4 zu, dort fällt das nie auf. Handy und Laptop nehmen aber oft IPv6. Dann erscheint zufällig eine FritzBox-Seite statt deines Servers: im Heimnetz „Die angegebene URL ist nicht verfügbar", unterwegs die Anmeldung zum Fernzugang der FritzBox. Auch die Zertifikats-Erneuerung kann daran scheitern, denn Let's Encrypt fragt zuerst über IPv6 an ([Let's Encrypt zu IPv6](https://letsencrypt.org/docs/ipv6-support/)).
+Die MyFRITZ!-Adresse der FritzBox (`deine-domain.myfritz.net`) zeigt über IPv6 auf die **FritzBox selbst**. Handy und Laptop nehmen oft IPv6. Dann erscheint zufällig eine FritzBox-Seite statt deines Servers: im Heimnetz „Die angegebene URL ist nicht verfügbar", unterwegs die Anmeldung zum Fernzugang der FritzBox. Auch die Zertifikats-Erneuerung kann daran scheitern, denn Let's Encrypt fragt zuerst über IPv6 an ([Let's Encrypt zu IPv6](https://letsencrypt.org/docs/ipv6-support/)).
 
 Erst die **MyFRITZ!-Freigabe** legt für den Proxy-Rechner einen eigenen Namen an, der über IPv4 auf deinen Anschluss und über IPv6 direkt auf den Proxy-Rechner zeigt. Eine normale Portfreigabe öffnet zwar Ports, legt aber keinen solchen Namen an. Eine andere Port-Nummer für den Fernzugang der FritzBox hilft auch nicht: Im Heimnetz antwortet die Box auf ihrer eigenen Adresse immer selbst. Dein Fernzugang zur FritzBox bleibt mit dem neuen Weg, wie er ist.
 
 ## Mit der Start-App (Mac oder PC) {#start-app}
 
-Dieser Abschnitt ist für dich, wenn du den Assistenten mit der [Start-App](start-app.html) auf einem Mac oder PC betreibst und in der App bei der Frage „Wie soll Telegram deinen Rechner erreichen?“ **Über meine FritzBox** wählst. Die App führt dich mit dem Link „Ausführliche Anleitung öffnen“ hierher. Der Rechner mit der App ist dann zugleich der Rechner, für den du die Freigaben anlegst: Die App bringt ihren Türsteher (Reverse Proxy) selbst mit und holt auch das Zertifikat selbst. Du richtest nur die FritzBox ein. Im Folgenden steht „Mac“; für einen Windows-PC gilt dasselbe.
+Dieser Abschnitt ist für dich, wenn du den Assistenten mit der [Start-App](start-app.html) auf einem Mac oder PC betreibst und in der App bei der Frage „Wie soll dein Handy deine Übersicht erreichen?“ **Über meine FritzBox** wählst. Die App führt dich mit dem Link „Ausführliche Anleitung öffnen“ hierher. Der Rechner mit der App ist dann zugleich der Rechner, für den du die Freigaben anlegst: Die App bringt ihren Türsteher (Reverse Proxy) selbst mit und holt auch das Zertifikat selbst. Du richtest nur die FritzBox ein. Im Folgenden steht „Mac“; für einen Windows-PC gilt dasselbe.
 
-{{< explain name="reach-fritzbox" width="280" height="560" alt="Deine Nachricht geht vom Handy über Telegram und eine Freigabe in deiner FritzBox zu deinem Rechner zu Hause." >}}
+{{< explain name="reach-fritzbox" width="280" height="560" alt="Dein Handy lädt deine Übersicht über das Internet und eine Freigabe in deiner FritzBox von deinem Rechner zu Hause." >}}
 
 **Die Regel für diesen Weg: Du löschst nichts.** Ist in der FritzBox schon etwas für Port 80 oder 443 eingerichtet, gehört das zu einem anderen Gerät oder Programm, zum Beispiel Home Assistant. Löschst du es, ist dieses offline. Nimm in diesem Fall den [Tunnel](tunnel.html), er braucht keine Freigabe.
 
@@ -93,7 +93,7 @@ Dieser Abschnitt ist für dich, wenn du den Assistenten mit der [Start-App](star
 1. **Hat dein Anschluss eine eigene IPv4-Adresse?** *Internet → Online-Monitor*.
 
    *Erwartet:* Bei IPv4 steht eine Adresse, und nirgends steht „DS-Lite“.
-   - Steht dort „DS-Lite“, erreicht Telegram deinen Mac über die FritzBox nicht, denn Telegram stellt nur über IPv4 zu. Nimm den [Tunnel](tunnel.html). Die App fragt dasselbe („Steht in deiner FritzBox „DS-Lite“?“); bei **Ja** nimmt sie den Tunnel.
+   - Steht dort „DS-Lite“, erreicht dein Handy deinen Mac von unterwegs über die FritzBox nicht. Nimm den [Tunnel](tunnel.html). Die App fragt dasselbe („Steht in deiner FritzBox „DS-Lite“?“); bei **Ja** nimmt sie den Tunnel.
    - Dasselbe gilt, wenn die IPv4-Adresse mit `100.` beginnt und die zweite Zahl zwischen 64 und 127 liegt: Dann teilst du dir die Adresse mit anderen Kunden deines Anbieters.
 2. **Sind Port 80 und 443 noch frei?** *Internet → Freigaben → Reiter „Portfreigaben“*.
 
@@ -118,7 +118,7 @@ Dieser Abschnitt ist für dich, wenn du den Assistenten mit der [Start-App](star
 
    *Erwartet:* Die Freigabe „HTTP-Server“ steht in der Liste des Macs.
    - Meldet die FritzBox, dass die Freigabe schon existiert oder der Port vergeben ist: „Abbrechen“, nichts löschen, und den [Tunnel](tunnel.html) nehmen.
-5. **Freigabe für Port 443:** noch einmal „**Neue Freigabe**“ → „**MyFRITZ!-Freigabe**“ → Anwendung „**HTTPS-Server**“, „**Freigabe aktivieren**“ angehakt, „**OK**“. Über Port 443 kommen die Nachrichten von Telegram.
+5. **Freigabe für Port 443:** noch einmal „**Neue Freigabe**“ → „**MyFRITZ!-Freigabe**“ → Anwendung „**HTTPS-Server**“, „**Freigabe aktivieren**“ angehakt, „**OK**“. Über Port 443 lädt dein Handy die Übersicht.
 
    *Erwartet:* Jetzt stehen „HTTP-Server“ und „HTTPS-Server“ in der Liste. Bei einer Meldung wie in Schritt 4 gilt dasselbe: abbrechen, Tunnel.
 6. **Die drei IPv6-Haken leer lassen und speichern:** Unter „**IPv6-Einstellungen**“ bleiben **PING6**, **delegierte Präfixe** und **Exposed Host** ohne Haken. Dann unten „**Übernehmen**“. Die FritzBox fragt eventuell eine Bestätigung am Gerät oder per Telefon ab.
@@ -132,15 +132,15 @@ Zeigt die App beim Einrichten einen Hinweis, dass eine Freigabe bereits existier
 
 ### Prüfen, ob es klappt
 
-- Vor der Installation prüft die App die Erreichbarkeit noch nicht. Erst nach der Installation, im Schritt „Verbinden“, schaut sie, ob Telegram deinen Mac erreicht. Kommt Telegram nicht durch, geh die Schritte oben noch einmal durch und klick dann auf **Noch einmal prüfen**.
-- Nach dem Verbinden mit Telegram: Schalt am Handy das WLAN aus und schreib dem Bot über mobile Daten. Er antwortet. Auch die [Übersicht](uebersicht-app.html) öffnet sich dann im WLAN und unterwegs, nie eine FritzBox-Seite.
+- Nach dem Verbinden mit Telegram: Schalt am Handy das WLAN aus und öffne im Chat die [Übersicht](uebersicht-app.html). Sie öffnet sich im WLAN und unterwegs, nie eine FritzBox-Seite.
+- Lädt sie nicht, geh die Schritte oben noch einmal durch. Der Chat funktioniert auch ohne die Freigaben.
 
 ### Rückgängig machen
 
 1. *Internet → Freigaben → Reiter „Portfreigaben“ → Stift beim Mac*.
 2. Bei den beiden Freigaben „**HTTP-Server**“ und „**HTTPS-Server**“, die du in Schritt 4 und 5 angelegt hast, auf den **Mülleimer** klicken. Andere Freigaben nicht anfassen. Dann „**Übernehmen**“.
 3. *Erwartet:* Beim Mac stehen keine Freigaben mehr. Die feste Adresse und der Name aus Schritt 1 schaden nicht und dürfen bleiben.
-4. Ab jetzt erreicht Telegram deinen Bot nicht mehr über die FritzBox. Brauchst du den Bot nicht mehr, entferne die App über **Deinstallieren** (siehe [Start-App → Entfernen](start-app.html#entfernen)). Nach der Installation auf den Tunnel umzustellen, bietet die App noch nicht an.
+4. Ab jetzt lädt die Übersicht nicht mehr, der Chat geht weiter. Brauchst du den Bot nicht mehr, entferne die App über **Deinstallieren** (siehe [Start-App → Entfernen](start-app.html#entfernen)). Nach der Installation auf den Tunnel umzustellen, bietet die App noch nicht an.
 
 ## Andere Router
 

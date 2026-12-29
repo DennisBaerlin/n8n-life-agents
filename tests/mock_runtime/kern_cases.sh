@@ -388,6 +388,17 @@ done
 halb docker-stumm; echo stumm > "$K/programm"; lauf _pkg_kern_sync; eq KE.programm-unbekannt '0|deleteWebhook {},up kern' "$rc|$(log)"; rm -r "$K"
 halb eingang-aus; version '' off; lauf _pkg_kern_sync; eq KE.wechsel-offen-eingang-aus '0|up kern' "$rc|$(log)"; koppeln; eq KE.wechsel-offen-eingang-aus-koppeln '0|up kern' "$rc|$(log)"; rm -r "$K"
 
+# „Der Bot antwortet dir jetzt“ gilt auch mitten im Wechsel nur, wenn er empfängt und das Konto kennt.
+halb wechsel-taub; abruf ''; koppeln; eq KE.wechsel-offen-koppeln-empfaengt-nicht '1|' "$rc|$(log)"; sagt KE.wechsel-offen-koppeln-sagt-was-hilft 'lifeagents update'; rm -r "$K"
+halb wechsel-neu; : > "$K/chat"; lauf _pkg_kern_sync; echo 4711 > "$K/chat"; koppeln; eq KE.wechsel-offen-neu-gekoppelt '1||niemand|' "$rc|$(log)|$(konto)"; rm -r "$K"
+
+# Koppeln: Empfängt der Dienst nicht oder kennt er den Owner nicht, antwortet niemand, also gescheitert. Ein gesperrter Zeitplan allein zählt nicht.
+ke_neu koppeln-taub; abruf ''; koppeln; eq KE.koppeln-empfaengt-nicht 1 "$rc"; rm -r "$K"
+ke_neu koppeln-fremd; : > "$K/chat"; lauf install_kern; echo 4711 > "$K/chat"; echo '{"lock":3}' > "$K/mod/package-lock.json"; koppeln
+eq KE.koppeln-dienst-kennt-owner-nicht '1|niemand|' "$rc|$(konto)"; rm -r "$K"
+ke_neu koppeln-plan; umzug daily; version alpha.daily on; echo 200 > "$K/n8n/wf-daily"; koppeln; eq KE.koppeln-zeitplan-gesperrt '0|4711|4711' "$rc|$(konto)"; rm -r "$K"
+neu koppeln-aus; umzug daily; echo gesundheit > "$K/stoer"; koppeln; eq KE.koppeln-eingang-aus 0 "$rc"; rm -r "$K"
+
 # Volle Platte: Was beim Ersetzen ankommt, ist leer oder abgeschnitten. Mit so einer Datei darf er nicht neu starten.
 for s in 0 40; do
   ke_neu platte; lauf install_kern; : > "$K/chat"

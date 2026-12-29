@@ -1749,7 +1749,7 @@ dd_ts() {   # dd_ts <REACH_MODE> <laeuft:0|1> <status-json> [funnel-json] -> Aus
 }
 dd_ok='{"BackendState":"Running","Self":{"DNSName":"bot.tail-fantasy.ts.net.","Expired":false,"CapMap":{"https":[],"funnel":[]}}}'
 eq D.tunnel-anderer-weg-still 'fail=0' "$(dd_ts fritzbox 0 "$dd_ok")"
-eq D.tunnel-container-aus-rot '  [FAIL] Tunnel: der Container tailscale läuft nicht — Telegram erreicht den Bot nicht (Start-App: Neu starten; docker logs --tail 100 t-tailscale)
+eq D.tunnel-container-aus-rot '  [FAIL] Tunnel: der Container tailscale läuft nicht — die Übersicht lädt nicht (Start-App: Neu starten; docker logs --tail 100 t-tailscale)
 fail=1' "$(dd_ts tunnel 1 "$dd_ok")"
 eq D.tunnel-steht-gruen '  [ OK ] Tunnel steht (Tailscale angemeldet, bot.tail-fantasy.ts.net)
 fail=0' "$(dd_ts tunnel 0 "$dd_ok")"
@@ -1902,7 +1902,7 @@ gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen l
 eq G.abbruch-sql-ohne-treiber-datei 0 "$(gk_case driver)"
 eq G.abbruch-import-ohne-zugangs-datei 0 "$(gk_case creds)"
 # Review-Funde: Funnel-Eintrag weg = Tunnel steht nicht; leerer Sicherungs-Zustand vor BACKUP_AUTO_AT ist noch kein Fehlalarm.
-eq D.tunnel-funnel-fehlt-rot '  [FAIL] Tunnel: Funnel-Einträge fehlen oder weichen ab — Telegram erreicht den Bot nicht (docker exec -i t-master lifeagents reconfigure core → „Unverändert neu anwenden“)
+eq D.tunnel-funnel-fehlt-rot '  [FAIL] Tunnel: Funnel-Einträge fehlen oder weichen ab — die Übersicht lädt nicht (docker exec -i t-master lifeagents reconfigure core → „Unverändert neu anwenden“)
 fail=1' "$(dd_ts tunnel 0 "$dd_ok" '{}')"
 dd_tick 2400 600; out="$(BACKUP_AUTO_AT=2359 dd_run _doctor_compose_backup_tick)"
 eq D.sicherung-vor-der-backup-uhrzeit-still 'fail=0' "$out"

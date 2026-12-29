@@ -55,8 +55,8 @@ const TG_APP = { phone: 'https://telegram.org/dl', mac: 'https://macos.telegram.
   web: 'https://web.telegram.org/k/', botfather: 'https://t.me/BotFather', botfatherWeb: 'https://web.telegram.org/k/#@BotFather' };
 const TG_APP_QR = qr.toSvg(qr.encode(TG_APP.phone));
 const POLL_MS = Math.max(50, parseInt(process.env.WIZARD_POLL_MS || '1000', 10));
-// Zertifikat und DNS brauchen nach dem Einrichten oft einige Minuten: so lange sichtbar warten (nur bei reach.wait, was Zeit nicht heilt, kommt sofort).
-const REACH_GRACE_MS = Math.max(0, parseInt(process.env.WIZARD_REACH_GRACE_MS || String(5 * 60 * 1000), 10));
+// Bis der Dienst nach dem Einrichten Nachrichten abholt, vergehen bis zu zwei Minuten: so lange sichtbar warten (nur bei reach.wait, was Zeit nicht heilt, kommt sofort).
+const REACH_GRACE_MS = Math.max(0, parseInt(process.env.WIZARD_REACH_GRACE_MS || String(3 * 60 * 1000), 10));
 // Tunnel-Schritt: so lange darf Tailscale „startet“ melden, dann der Hinweis mit „Erneut prüfen“ und „Zurück“.
 const TUNNEL_GRACE_MS = Math.max(0, parseInt(process.env.WIZARD_TUNNEL_GRACE_MS || String(2 * 60 * 1000), 10));
 const TOKEN_TTL_MS = 10 * 60 * 1000;
@@ -711,20 +711,12 @@ const REACH_TEXT = {
   key_expired: { title: 'key_expired_title', help: 'key_expired_help', link: 'login_link', wait: 'login_wait', art: 'ts_login' },
   ports_busy: { title: 'ports_busy_title', help: 'ports_busy_help', note: 'ports_busy_note', retry: true },
 };
-// keyExpiryNote — Tunnel: Tailscale meldet Geräte nach einer Frist ab (Standard 180 Tage), dann schweigt der Bot. Unter 30
+// keyExpiryNote — Tunnel: Tailscale meldet Geräte nach einer Frist ab (Standard 180 Tage), dann lädt die Übersicht nicht mehr. Unter 30
 //   Tagen (key_days_left) ein Hinweis, wie man den Ablauf abschaltet.
 function keyExpiryNote() {
   const t = P.notes.connect && P.notes.connect.tunnel;
   if (!t || t.days === null || t.days === undefined || t.days < 0 || t.days >= 30 || flow.reachMode(P.A) !== 'tunnel') return null;
   return { kind: 'warn', text: T('core.wizard.connect.key_expiry', { days: t.days }) };
-}
-// webhookNote — Zustellfehler verständlich erklären, mit dem nächsten Schritt je Weg, statt still zu warten.
-function webhookNote(c) {
-  const w = c.webhook;
-  if (!w) return null;
-  if (w.state === 'foreign') return { kind: 'warn', text: T('core.wizard.webhook.foreign') };
-  if (!w.error) return null;
-  return { kind: 'warn', text: T(flow.reachMode(P.A) === 'fritzbox' ? 'core.wizard.webhook.fritzbox' : 'core.wizard.webhook.tunnel') };
 }
 // qrSvg(text) -> SVG oder null, wenn der Text nicht in den Code passt (qr.encode wirft dann; TS_URL erlaubt längere Links,
 //   als ein Code trägt): die Seite kommt dann ohne QR-Code, der Link-Knopf bleibt.
@@ -748,7 +740,7 @@ function reachView(v, tun, R) {
     poll: !R.retry, action: R.retry ? 'connect_retry' : null, next: R.retry ? T('core.wizard.connect.check_again') : null });
 }
 // tunnelView — Tunnel VOR der Installation (Phase tunnel): Anmeldung bei Tailscale; meldet Tailscale länger als
-//   TUNNEL_GRACE_MS nur „startet“, ein Hinweis mit „Erneut prüfen“ (kein „Später anmelden“: ohne Tunnel kein Bot).
+//   TUNNEL_GRACE_MS nur „startet“, ein Hinweis mit „Erneut prüfen“ (kein „Später anmelden“: ohne Tunnel öffnet sich die Übersicht nicht).
 function tunnelView() {
   const tun = P.notes.tunnel || {};
   const v = { kind: 'connect', title: T('core.wizard.connect.title'), poll: true };
@@ -775,14 +767,14 @@ function connectView() {
     return Object.assign(v, { help: [{ p: C(c.finalizeAttempts ? 'finalize_retrying' : 'connected_wait') }], wait: C('finalize_wait') });
   }
   if (c.problem) {
-    return Object.assign(v, { help: [{ p: C('not_reaching') }], note: { kind: 'warn', text: problemText(c.problem) },
+    return Object.assign(v, { note: { kind: 'warn', text: problemText(c.problem, c.cmd) },
       poll: false, action: 'connect_retry', next: C('check_again') });
   }
   if (c.expired) return Object.assign(v, { help: [{ p: C('expired') }], poll: false, action: 'pair_new', next: C('new_code') });
   if (PAIR) {
     return Object.assign(v, { qr: PAIR.qr, link: { href: PAIR.link, label: C('open_link') },
       help: [{ p: C('scan') }, { p: C('tap_start') }, { p: C('code_valid') }],
-      note: webhookNote(c),
+      note: c.mute ? { kind: 'warn', text: problemText(c.mute, c.cmd) } : null,
       wait: C(c.connected ? 'connected_wait' : 'waiting') });
   }
   if (c.reachSince) {
@@ -791,10 +783,10 @@ function connectView() {
   }
   return Object.assign(v, { help: [{ p: C('preparing') }], wait: C('preparing_wait') });
 }
-// problemText — Grund beim Verbinden: eigene Codes aus dem Katalog; ein Text der CLI (deutsch) nur auf Deutsch, sonst allgemein.
-function problemText(p) {
-  if (p === 'code_failed') return T(`core.wizard.connect.${p}`);
-  return uiLang() === 'de' ? p : T('core.wizard.connect.not_reaching');
+// problemText — Grund beim Verbinden (Codes von owner_connect_machine reach, dazu code_failed); ein unbekannter gilt als „empfängt noch nicht“.
+//   cmd = der Befehl, den owner_connect_machine zu not_running mitgibt.
+function problemText(p, cmd) {
+  return T(`core.wizard.connect.${['missing', 'not_running', 'bot_taken', 'code_failed'].includes(p) ? p : 'not_receiving'}`, { cmd });
 }
 
 function view() {
@@ -1054,8 +1046,7 @@ let connectBusy = false;
 let PAIR = null;
 let lastConnect = 0;
 const TS_URL = /^https:\/\/login\.tailscale\.com\/[A-Za-z0-9/_?=&.%:-]{1,300}$/;
-const REACH_STATES = ['unavailable', 'starting', 'needs_login', 'needs_machine_auth', 'needs_funnel', 'key_expired', 'ports_busy',
-  'pending_activation', 'ready'];
+const REACH_STATES = ['unavailable', 'starting', 'needs_login', 'needs_machine_auth', 'needs_funnel', 'key_expired', 'ports_busy', 'ready'];
 const REACH = process.env.LA_REACH || path.join(__dirname, '..', 'compose', 'reach_ctl.sh');
 // readReach(r) -> {state, url, days, host}: Antwort von `bridge.sh reach-status` (reach_status_json), streng
 //   geprüft: nur bekannte Zustände, Links nur von login.tailscale.com, als Name nur ein gewürfelter Tailscale-Name (fürs Bild).
@@ -1121,9 +1112,8 @@ async function tunnelTick(force) {
   try {
     const r = readReach(await bridge(['reach-status'], { timeoutMs: 20000 }));
     if (P.phase !== 'tunnel') return;   // inzwischen „Zurück“
-    // pending_activation = Tunnel steht, Telegram zeigt nur noch nicht darauf (das erledigt die Installation).
     // Erst wenn reach_ctl.sh start fertig ist: beide schreiben core.env (reach_prepare), nie gleichzeitig.
-    if ((r.state === 'pending_activation' || r.state === 'ready') && !tunnelKick && !tunnelStop) {
+    if (r.state === 'ready' && !tunnelKick && !tunnelStop) {
       delete P.notes.tunnel;
       const s = startInstall();
       // Antwort fehlt oder ist kaputt: zurück zu den Fragen (startInstall setzt den Cursor), sonst bliebe die Seite stehen.
@@ -1143,13 +1133,11 @@ async function connectTick(force) {
   lastConnect = Date.now();
   const c = P.notes.connect || (P.notes.connect = {});
   try {
-    // Zustand des Wegs zu Telegram (reach_status_json): Tunnel-Anmeldung/-Freigabe, belegte Ports.
+    // Zustand des Wegs zur Übersicht (reach_status_json): Tunnel-Anmeldung/-Freigabe, belegte Ports.
     if (!(c.tunnel && c.tunnel.state === 'ready')) {
       c.tunnel = readReach(await bridge(['reach-status'], { timeoutMs: 20000 }));
       const state = c.tunnel.state;
-      // pending_activation nach der Installation = der Webhook steht nicht: kein zweiter Installer-Lauf, sondern die
-      // Prüfung unten (lifeagents … reach) meldet „Telegram erreicht deinen Rechner nicht“, mit Fehlerbericht.
-      if (!['ready', 'unavailable', 'pending_activation'].includes(state)) { save(); return; }
+      if (!['ready', 'unavailable'].includes(state)) { save(); return; }
     }
     if (!PAIR && !c.connected && !c.problem && !c.expired) {
       const reach = await laCli('reach');
@@ -1159,7 +1147,7 @@ async function connectTick(force) {
           if (Date.now() - c.reachSince < REACH_GRACE_MS) { save(); return; }
         }
         delete c.reachSince;   // „Erneut prüfen“ beginnt eine neue Frist
-        c.problem = String(reach.problem || T('core.wizard.connect.not_reaching')).slice(0, 400); save(); return;
+        c.problem = String(reach.reason); c.cmd = reach.cmd; save(); return;
       }
       delete c.reachSince;
       const a = await laCli('arm');
@@ -1172,12 +1160,12 @@ async function connectTick(force) {
       if (Date.now() - PAIR.armed > TOKEN_TTL_MS) { c.expired = true; PAIR = null; save(); return; }
       const st = await laCli('status');
       if (st && st.ok && st.connected) c.connected = true;
-      // Selbsttest: kommt Telegram bei diesem Rechner an? Alle 10 s den Webhook-Zustand lesen.
-      if (!c.connected && (!c.webhookAt || Date.now() - c.webhookAt > 10000)) {
-        c.webhookAt = Date.now();
-        const r = await bridge(['reach-status'], { timeoutMs: 20000 });
-        if (r) c.webhook = { state: ['ours', 'none', 'foreign', 'unknown'].includes(r.webhook) ? r.webhook : 'unknown',
-          error: flow.webhookFailing(r, Date.now() / 1000) };
+      // Selbsttest, alle 10 s: Empfängt der Bot noch? Sonst käme die Nachricht mit dem Code nie an.
+      if (!c.connected && (!c.reachAt || Date.now() - c.reachAt > 10000)) {
+        c.reachAt = Date.now();
+        const r = await laCli('reach');
+        c.mute = r && r.ok === false ? String(r.reason) : null;
+        c.cmd = r ? r.cmd : undefined;
       }
     }
     if (c.connected && !c.finalized) {

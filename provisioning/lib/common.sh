@@ -1488,29 +1488,27 @@ reach_family() {
 
 # Die Handgriffe (eine Quelle fuer doctor + Installer; Schritt fuer Schritt: Doku-Seite „FritzBox einrichten“).
 REACH_HINT_FRITZ='Die Adresse zeigt über IPv6 auf die FRITZ!Box selbst — Handy und Laptop öffnen dann zufällig eine FritzBox-Seite statt deines Servers. Abhilfe: beim Rechner mit dem Reverse Proxy eine MyFRITZ!-Freigabe „HTTPS-Server“ anlegen (Internet → Freigaben → Portfreigaben → Stift beim Gerät → Neue Freigabe → MyFRITZ!-Freigabe) und dessen eigene MyFRITZ!-Adresse (<gerät>.<kennung>.myfritz.net) als Internet-Adresse nehmen: lifeagents reconfigure core. Schritt für Schritt: Doku „FritzBox einrichten“.'
-REACH_HINT_CERT='Das Zertifikat passt nicht zur Adresse oder ist ungültig — der Reverse Proxy braucht ein gültiges Zertifikat für genau diesen Namen (Caddy holt es selbst; dafür muss Port 80 freigegeben bleiben).'
+REACH_HINT_ROUTER='Öffnet sich die Übersicht auf dem Handy ohne WLAN trotzdem, leitet nur dein Router Anfragen aus dem Heimnetz nicht zurück; dann ist nichts zu tun.'
+REACH_HINT_CERT='Das Zertifikat passt nicht zur Adresse oder ist ungültig — der Reverse Proxy braucht ein gültiges Zertifikat für genau diesen Namen (Caddy holt es selbst; dafür muss Port 80 freigegeben bleiben). '"$REACH_HINT_ROUTER"
 REACH_HINT_V6='Über IPv6 antwortet unter dieser Adresse nicht dein Reverse Proxy — der IPv6-Eintrag (AAAA) der Adresse muss auf den Proxy-Rechner zeigen oder ganz fehlen (FritzBox: Doku „FritzBox einrichten“).'
-REACH_HINT_V4='Über IPv4 antwortet unter dieser Adresse nicht dein Reverse Proxy — DNS-Eintrag (A) und die Weiterleitung von Port 443 auf den Proxy-Rechner prüfen.'
+REACH_HINT_V4='Über IPv4 antwortet unter dieser Adresse nicht dein Reverse Proxy — DNS-Eintrag (A) und die Weiterleitung von Port 443 auf den Proxy-Rechner prüfen. '"$REACH_HINT_ROUTER"
 
-# reach_assess <r4> <r6> <telegram_ok 0|1> <host> — Ergebnis je Familie (reach_family) in Zeilen + einen Handgriff
+# reach_assess <r4> <r6> <host> — Ergebnis je Familie (reach_family) in Zeilen + einen Handgriff
 #   uebersetzen. Setzt REACH_LINES ("ok|bad|info<TAB>Text" je Zeile), REACH_HINT (leer = nichts zu tun) und REACH_BAD (0/1).
-#   Regeln: das Zertifikat zaehlt aus IPv4 (rc 60 nur ueber IPv6 = IPv6 landet woanders); IPv4 scheitert vom Server aus
-#   (auch mit rc 60: dann antwortet z. B. die Router-Oberflaeche mit eigenem Zertifikat), obwohl Telegram an genau diese
-#   Adresse zustellt (telegram_ok = tg_webhook_delivers, Telegram verlangt ein gueltiges Zertifikat) = Hairpin-NAT
-#   (neutral); Server ohne IPv6 + Box-Name = die Falle trotzdem. Prioritaet des Handgriffs: FritzBox > Zertifikat > IPv6 > IPv4.
+#   Regeln: das Zertifikat zaehlt aus IPv4 (rc 60 nur ueber IPv6 = IPv6 landet woanders); IPv4 scheitert vom Server aus =
+#   Befund, obwohl es auch Hairpin-NAT sein kann: von hier nicht zu unterscheiden, das sagt REACH_HINT_ROUTER (auch beim Zertifikat: dann antwortet die Router-Oberflaeche); Server ohne IPv6 + Box-Name = die Falle trotzdem. Prioritaet des Handgriffs: FritzBox > Zertifikat > IPv6 > IPv4.
 # shellcheck disable=SC2034  # REACH_* lesen die Aufrufer (doctor.sh _doctor_app_check, owner_connect.sh _oc_device_check)
 REACH_LINES=''; REACH_HINT=''; REACH_BAD=0
 # shellcheck disable=SC2034  # s. o.
 reach_assess() {
-  local r4="$1" r6="$2" tg="$3" host="$4" l4 l6 h=''
+  local r4="$1" r6="$2" host="$3" l4 l6 h=''
   REACH_BAD=0
   case "$r4" in
     ok)      l4="ok	Über IPv4 antwortet dein Reverse Proxy" ;;
     noaddr)  l4="bad	Die Adresse hat keine IPv4 (A-Eintrag fehlt)"; h="$REACH_HINT_V4" ;;
     nodns|nolocal) l4="info	Über IPv4 hier nicht prüfbar" ;;
     *)
-      if [ "$tg" = 1 ]; then l4="info	Über IPv4 vom Server aus nicht prüfbar (Heimnetz-Umweg des Routers) — Telegram kommt an, das genügt"
-      elif [ "$r4" = cert ]; then l4="bad	Zertifikat ungültig"; h="$REACH_HINT_CERT"
+      if [ "$r4" = cert ]; then l4="bad	Zertifikat ungültig"; h="$REACH_HINT_CERT"
       else l4="bad	Über IPv4 antwortet nicht dein Reverse Proxy"; h="$REACH_HINT_V4"; fi ;;
   esac
   case "$r6" in
@@ -1529,45 +1527,6 @@ reach_assess() {
   REACH_HINT="$h"
   case "$l4" in bad*) REACH_BAD=1 ;; esac
   case "$l6" in bad*) REACH_BAD=1 ;; esac
-  return 0
-}
-
-# tg_webhook_points_to <getWebhookInfo-JSON> <domain> -> 0, wenn Telegram eine gueltige Antwort gibt und der Webhook auf
-#   https://<domain>/ zeigt (nur die Adresse, ohne Stau-Regel). Die eine Adresspruefung fuer relink, doctor und Installer.
-tg_webhook_points_to() {
-  local url
-  [ "$(printf '%s' "$1" | jq -r '.ok // false' 2>/dev/null || echo false)" = "true" ] || return 1
-  url="$(printf '%s' "$1" | jq -r '.result.url // ""' 2>/dev/null || true)"
-  [ -n "$2" ] && [ "${url#"https://${2}/"}" != "$url" ]
-}
-# tg_webhook_foreign <getWebhookInfo-JSON> <domain> -> 0 nur, wenn Telegram den Bot an eine ANDERE Adresse als <domain>
-#   zustellt (ein anderes System hat ihn uebernommen). Leere Adresse oder unbekannte Antwort zaehlt nicht als fremd.
-tg_webhook_foreign() {
-  local url
-  [ "$(printf '%s' "$1" | jq -r '.ok // false' 2>/dev/null || echo false)" = "true" ] || return 1
-  url="$(printf '%s' "$1" | jq -r '.result.url // ""' 2>/dev/null || true)"
-  [ -n "$url" ] && ! tg_webhook_points_to "$1" "$2"
-}
-# tg_webhook_foreign_blocking <getWebhookInfo-JSON> <domain> -> 0, wenn die fremde Adresse dem Bot schadet: Telegram haelt
-#   Nachrichten zurueck oder meldet einen frischen (< 15 Min) Zustellfehler. Eine fremde Adresse ohne beides ist kein Befund:
-#   das Dev-Profil traegt absichtlich https://example.com/ (kein Stau, kein Fehler), doctor darf dort nicht rot werden.
-tg_webhook_foreign_blocking() {
-  local pending errd
-  tg_webhook_foreign "$1" "$2" || return 1
-  pending="$(printf '%s' "$1" | jq -r '.result.pending_update_count // 0' 2>/dev/null || echo 0)"
-  errd="$(printf '%s' "$1" | jq -r '.result.last_error_date // 0' 2>/dev/null || echo 0)"
-  [ "${pending:-0}" -gt 0 ] 2>/dev/null && return 0
-  [ "${errd:-0}" -gt 0 ] 2>/dev/null && [ $(( $(date +%s) - errd )) -lt 900 ] 2>/dev/null
-}
-# tg_webhook_delivers <getWebhookInfo-JSON> <domain> -> 0, wenn Telegram nachweislich an https://<domain>/ zustellt:
-#   gueltige Antwort, Webhook zeigt auf genau diese Adresse, kein Stau mit frischem Zustellfehler (< 15 Min; dieselbe
-#   Regel wie doctor (3) ROT). Eine Adresse fuer doctor + Installer (telegram_ok von reach_assess). Braucht jq.
-tg_webhook_delivers() {
-  local pending errd
-  tg_webhook_points_to "$1" "$2" || return 1
-  pending="$(printf '%s' "$1" | jq -r '.result.pending_update_count // 0' 2>/dev/null || echo 0)"
-  errd="$(printf '%s' "$1" | jq -r '.result.last_error_date // 0' 2>/dev/null || echo 0)"
-  if [ "${pending:-0}" -gt 0 ] 2>/dev/null && [ $(( $(date +%s) - ${errd:-0} )) -lt 900 ] 2>/dev/null; then return 1; fi
   return 0
 }
 

@@ -34,7 +34,7 @@ Muster: debconf (erst alle Fragen, dann ruhig installieren), Coolify-Installer u
 ## Release-Ingress
 
 - Von außen offen ist nur die Liste `LA_PUBLIC_PATHS` (`lib/common.sh`), nie `/webhook-test/*`. **`/webhook-waiting/*` und `/webhook-waiting-telegram` sind Pflicht:** Ohne sie hängt jede Bestätigung.
-- **Geräte-Erreichbarkeit** (`reach_family`/`reach_assess`) vergleicht Antworten statt IPs. Bei uns anders: keine harte Sperre wie Nextcloud AIO, weil Telegram über IPv4 auch mit falschem AAAA-Eintrag läuft; kein Vergleich „AAAA = eigene IPv6“ wie Mailcow, weil der Proxy auf einem anderen Rechner laufen kann. Ein IPv4-Fehlschlag gilt als Hairpin-NAT (neutral), wenn Telegram nachweislich an genau diese Domain zustellt.
+- **Geräte-Erreichbarkeit** (`reach_family`/`reach_assess`) vergleicht Antworten statt IPs. Bei uns anders: keine harte Sperre wie Nextcloud AIO, weil der Chat auch ohne Weg nach außen läuft; kein Vergleich „AAAA = eigene IPv6“ wie Mailcow, weil der Proxy auf einem anderen Rechner laufen kann. Ein IPv4-Fehlschlag kann Hairpin-NAT sein; das lässt sich vom Rechner aus nicht unterscheiden, darum nennt der Hinweis die Probe am Handy ohne WLAN.
 - **Domain:** Jeder Eingabeweg geht durch `normalize_domain`; `domain_problem` ist die eine Regel samt Klartext-Grund.
 
 ## Release-Asset und Download
@@ -161,7 +161,7 @@ Die einzige Betriebsart: `provision.sh` läuft im Container `master` und steuert
 - **Fehler beim Laden in der CI:** Bei einem Aussetzer des Spiegels meldet Docker nur den Rückfall auf den gesperrten Hub; den Zustand zeigt `scripts/ci/hub_mirror.sh status`.
 - **n8n-Korrektur:** Die korrigierte Kopie liegt unter `<id>@<n8n-Version>/` im Volume `n8n_patches`. Die Version im Namen verhindert, dass nach Abbruch, Rechner-Neustart oder Rückweg Dateien einer anderen n8n-Fassung eingehängt werden (→ *n8n-Patches*).
 - **Antwort-Datei:** Format → *Einrichtungs-Wizard*. Der Weg `proxy` geht nur darüber.
-- **Bot schon anderswo verbunden:** Der Installer prüft das vor der ersten Änderung nur lesend. Unbeaufsichtigt bricht eine Erstinstallation ab, außer mit `TELEGRAM_WEBHOOK_TAKEOVER=1`; die alte Adresse steht danach in `/etc/lifeagents/telegram-webhook-before`. Hat ein anderes System den Bot übernommen: `lifeagents telegram relink`.
+- **Bot schon anderswo verbunden:** Der Installer prüft das vor der ersten Änderung nur lesend. Unbeaufsichtigt bricht eine Erstinstallation ab, außer mit `TELEGRAM_WEBHOOK_TAKEOVER=1`; die alte Adresse steht danach in `/etc/lifeagents/telegram-webhook-before`. Hat ein anderes System den Bot übernommen: `lifeagents telegram relink` (löst die fremde Webadresse und startet den Dienst neu; Wartendes bleibt).
 
 ### Erreichbarkeit
 
@@ -169,11 +169,11 @@ Wege, Anmeldung und Prüfungen: Kopf von `lib/reach.sh`. `:8088` am Rand ist die
 
 Steuerung im master: `compose/reach_ctl.sh status|start|stop|relogin`. **Format von `status`** (`reach_status_json`, gelesen von Wizard und Start-App), eine JSON-Zeile:
 
-`{mode, state, url, dns_name, key_expiry, key_days_left, webhook, webhook_pending, webhook_error, webhook_error_at, ipv4, ipv4_reason, ts_hostname, reason}`
+`{mode, state, url, dns_name, key_expiry, key_days_left, ipv4, ipv4_reason, ts_hostname, reason}`
 
-- `state`: `unavailable` · `starting` · `needs_login` · `needs_machine_auth` · `needs_funnel` · `key_expired` · `ports_busy` · `pending_activation` · `ready`.
+- `state`: `unavailable` · `starting` · `needs_login` · `needs_machine_auth` · `needs_funnel` · `key_expired` · `ports_busy` · `ready` (der Weg steht).
 - `url` nur `https://login.tailscale.com/…`; `ts_hostname` leer, wenn ungültig.
-- `ports_busy` ist das Ergebnis der letzten Prüfung, der Status selbst probt keine Ports. `pending_activation` = der Weg steht, Telegram zeigt noch nicht darauf.
+- `ports_busy` ist das Ergebnis der letzten Prüfung, der Status selbst probt keine Ports.
 - `ipv4`: `own` · `none` · `unknown`, nur vor der Wahl und beim FritzBox-Weg. `unknown` heißt immer: von Hand fragen, nie raten.
 
 ### Kern (`stack`)

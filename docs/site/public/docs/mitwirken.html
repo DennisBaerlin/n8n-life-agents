@@ -234,7 +234,7 @@
 <p>Falls du nur eines mitnimmst, dann diese drei Design-Entscheidungen:</p>
 <ol>
 <li><strong>Das Modell schlägt vor — die Datenbank entscheidet.</strong> Kein Agent rechnet Kontostände, Vorzeichen oder Raten. Das Sprachmodell liefert nur, was der Nutzer wörtlich sagt; jede abgeleitete Zahl berechnet eine Datenbank-Funktion, jede Regel erzwingt ein Constraint. Falsch rechnen kann das Modell nicht — es rechnet nicht.</li>
-<li><strong>Der Weg jeder Nachricht ist ein Einbahn-DAG.</strong> Telegram → Reverse-Proxy (nur Webhook-Routen) → Orchestrator → Spezialist → Bestätigungs-Gate → PostgreSQL. Agenten rufen keine Agenten; ein Tiefen-Riegel stoppt Schleifen, bevor das teure Modell überhaupt aufgerufen wird — weglaufende Kosten sind strukturell ausgeschlossen.</li>
+<li><strong>Der Weg jeder Nachricht ist ein Einbahn-DAG.</strong> Telegram → Dienst <code>kern</code> (holt die Nachrichten ab) → Orchestrator → Spezialist → Bestätigungs-Gate → PostgreSQL. Agenten rufen keine Agenten; ein Tiefen-Riegel stoppt Schleifen, bevor das teure Modell überhaupt aufgerufen wird — weglaufende Kosten sind strukturell ausgeschlossen.</li>
 <li><strong>Jeder Lebensbereich ist ein isoliertes Paket.</strong> Eigenes Datenbank-Schema, eigene Zugriffsrollen, eigenes Manifest. Der Karriere-Coach <em>kann</em> nicht in die Finanz-Tabellen schreiben — Pakete verbindet nur ein bewusst veröffentlichtes Lesefenster (Vertrag: <code>docs/package-contract.md</code> im Repo).</li>
 </ol>
 <h2 id="wo-die-antworten-stehen">Wo die Antworten stehen</h2>

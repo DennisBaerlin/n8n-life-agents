@@ -325,10 +325,10 @@ test('Durchlauf Tunnel: belegter Bot, Fehlschlag + neuer Versuch, Neustart, Tail
     fs.writeFileSync(path.join(w.fake, 'reach'), JSON.stringify({ mode: 'tunnel', state: 'needs_login', url: langerLink }));
     const lang = await waitFor(async () => { const p = await page(w); return p && p.link && p.link.href === langerLink ? p : null; });
     assert.equal(lang.qr, null, 'kein QR-Code, wenn der Link nicht hineinpasst');
-    // Tunnel steht (Telegram zeigt noch nicht darauf = pending_activation): jetzt die Installation, gleich mit der Adresse.
+    // Tunnel steht: jetzt die Installation, gleich mit der Adresse.
     // Fehlschlag in einer Stufe: Antworten bleiben, „Noch einmal versuchen“ führt über die Übersicht, ohne neue Anmeldung.
     fs.writeFileSync(path.join(w.fake, 'fail_stage'), 'workflows');
-    fs.writeFileSync(path.join(w.fake, 'reach'), JSON.stringify({ mode: 'tunnel', state: 'pending_activation', url: '' }));
+    fs.writeFileSync(path.join(w.fake, 'reach'), JSON.stringify({ mode: 'tunnel', state: 'ready', url: '', key_days_left: 12 }));
     const failed = await waitFor(async () => { const p = await page(w); return p.failed ? p : null; });
     assert.deepEqual(failed.items.map((i) => i.state), ['ok', 'ok', 'ok', 'ok', 'bad', '']);
     const rep = (await (require('./helpers').req)(w, 'GET', '/api/report', { headers: { Cookie: w.cookie } })).json.text;
@@ -353,10 +353,12 @@ test('Durchlauf Tunnel: belegter Bot, Fehlschlag + neuer Versuch, Neustart, Tail
     assert.equal(parsed.__packages, 'none', 'keine Module = --packages none');
     assert.equal(parsed.OWNER_LANGUAGE, 'en');
     assert.ok(!fs.readFileSync(path.join(w.fake, 'reach_calls'), 'utf8').includes('activate'), 'kein zweiter Installer-Lauf (activate)');
-    // Selbsttest beim Warten: Telegram meldet einen Zustellfehler -> Erklärung mit nächstem Schritt (Tunnel: Funnel).
-    fs.writeFileSync(path.join(w.fake, 'reach'), JSON.stringify({ mode: 'tunnel', state: 'ready', webhook: 'ours', webhook_error: 'Connection timed out', key_days_left: 12 }));
+    // Selbsttest beim Warten: Der Bot empfängt nicht mehr -> Grund neben dem Code; ist es vorbei, geht der Hinweis weg.
+    fs.writeFileSync(path.join(w.fake, 'unreachable'), '');
     const err = await waitFor(async () => { const x = await page(w); return x.qr && x.note ? x : null; }, 30000);
-    assert.match(err.note.text, /Funnel/);
+    assert.match(err.note.text, /anderen Dienst/);
+    fs.rmSync(path.join(w.fake, 'unreachable'));
+    await waitFor(async () => { const x = await page(w); return x.qr && !x.note; }, 30000);
     fs.writeFileSync(path.join(w.fake, 'paired'), '');
     const ho = await waitFor(async () => { const p = await page(w); return p.id === 'handoff' ? p : null; });
     assert.match(ho.note.text, /in 12 Tagen ab/, 'Hinweis zum Ablauf der Tailscale-Anmeldung');
@@ -587,11 +589,11 @@ test('Tunnel: Tailscale stumm, FritzBox gemessen, aber Ports belegt = kein Fritz
   } finally { await w.stop(); }
 });
 
-test('Verbinden: Adresse noch nicht da = sichtbar warten mit Restzeit, dann geht es von allein weiter', async () => {
+test('Verbinden: Bot empfängt noch nicht = sichtbar warten mit Restzeit, dann geht es von allein weiter', async () => {
   const w = await toConnect({}, 'reach_wait');
   try {
     const p = await waitFor(async () => { const x = await page(w); return /Minuten/.test(JSON.stringify(x.help || '')) ? x : null; });
-    assert.match(p.wait, /höchstens 5 Min/, 'Standard-Frist 5 Minuten');
+    assert.match(p.wait, /höchstens 3 Min/, 'Standard-Frist 3 Minuten');
     assert.equal(p.action || null, null, 'kein „Noch einmal prüfen“ während des Wartens');
     assert.equal(p.note || null, null, 'keine Warnung während des Wartens');
     fs.rmSync(path.join(w.fake, 'reach_wait'));
@@ -603,7 +605,15 @@ test('Verbinden: nach Ablauf der Frist erscheint das Problem mit „Noch einmal 
   const w = await toConnect({ WIZARD_REACH_GRACE_MS: '0' }, 'reach_wait');
   try {
     const p = await waitFor(async () => { const x = await page(w); return x.action === 'connect_retry' ? x : null; });
-    assert.equal(p.note.kind, 'warn');
+    assert.equal(p.note.kind, 'warn'); assert.match(p.note.text, /empfängt noch keine Nachrichten/);
+  } finally { await w.stop(); }
+});
+
+test('Verbinden: läuft der Dienst nicht, nennt die Seite den Befehl statt der Internetverbindung', async () => {
+  const w = await toConnect({ WIZARD_REACH_GRACE_MS: '0' }, 'not_running');
+  try {
+    const p = await waitFor(async () => { const x = await page(w); return x.action === 'connect_retry' ? x : null; });
+    assert.match(p.note.text, /docker exec -it beispiel-master lifeagents update/); assert.doesNotMatch(p.note.text, /Internet/);
   } finally { await w.stop(); }
 });
 
@@ -611,7 +621,7 @@ test('Verbinden: ein Fehler, den Warten nicht heilt, erscheint sofort', async ()
   const w = await toConnect({ WIZARD_REACH_GRACE_MS: '600000' }, 'unreachable');
   try {
     const p = await waitFor(async () => { const x = await page(w); return x.action === 'connect_retry' ? x : null; });
-    assert.equal(p.note.kind, 'warn');
+    assert.equal(p.note.kind, 'warn'); assert.match(p.note.text, /anderen Dienst/);
   } finally { await w.stop(); }
 });
 

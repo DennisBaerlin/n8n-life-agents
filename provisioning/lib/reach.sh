@@ -12,7 +12,7 @@
 #            (reach_ctl.sh start), die Installation laeuft dann einmal, gleich mit der Adresse. Funnel nimmt HTTPS
 #            auf 443 an, beendet TLS und reicht an 127.0.0.1:8088 weiter (`tailscale funnel --bg`, bleibt im Zustand
 #            gespeichert). Die Internet-Adresse ist der Tailscale-Name <rechner>.<tailnet>.ts.net: reach_prepare
-#            uebernimmt ihn als DOMAIN, n8n setzt beim Aktivieren des Telegram-Ausloesers den Webhook darauf. Ein Tailscale
+#            uebernimmt ihn als DOMAIN, unter ihr oeffnen Handy und Laptop die Uebersicht. Ein Tailscale
 #            auf dem Rechner selbst bleibt unberuehrt (eigener Knoten, eigener Namensraum); nie `tailscale reset`/`logout`.
 #   fritzbox Dienst `wan` (Caddy, Profil fritzbox) veroeffentlicht 80/443 am Rechner, holt das Zertifikat fuer DOMAIN
 #            (MyFRITZ!-Adresse) selbst und reicht an edge:8088 weiter. Vorher muessen 80 und 443 frei sein
@@ -44,7 +44,7 @@ reach_mode_label() {
     tunnel)   printf 'Tunnel (Tailscale)' ;;
     fritzbox) printf 'FritzBox' ;;
     proxy)    printf 'eigene Domain + eigener Reverse Proxy' ;;
-    *)        printf 'nur Heimnetz (Telegram erreicht den Bot dann nicht)' ;;
+    *)        printf 'keiner (die Übersicht lädt dann nicht)' ;;
   esac
 }
 
@@ -92,7 +92,6 @@ reach_ts_eval() {
 #   reconfigure“ durch seinen Befehls-Hinweis).
 reach_cli_state_text() {
   case "$1" in
-    ready)              printf 'bereit — Tailscale reicht die Telegram-Pfade an n8n weiter' ;;
     needs_login)        printf 'bei Tailscale anmelden: lifeagents reconfigure core → „Unverändert neu anwenden“' ;;
     needs_machine_auth) printf 'Gerät im Tailscale-Konto freigeben (Machines)' ;;
     needs_funnel)       printf 'Funnel im Tailscale-Konto erlauben (lifeagents reconfigure core zeigt den Link)' ;;
@@ -252,31 +251,9 @@ reach_funnel_ensure() {
   rm -f "$REACH_RUN_DIR/funnel-link" 2>/dev/null || true
 }
 
-# --- Telegram -------------------------------------------------------------------------------------------------------
-# reach_webhook_eval <domain> — zeigt der Bot (getWebhookInfo) auf https://<domain>/? Nur lesend. Setzt REACH_WH_STATE
-#   (ours | none | foreign | unknown; ein Netz-Wackler ist "unknown", nie "none", owner_connect.sh _oc_webhook_known) und
-#   fuer den Selbsttest nach „Verbinden" die Zustell-Angaben von Telegram: REACH_WH_PENDING (wartende Updates, leer =
-#   unbekannt), REACH_WH_ERROR (last_error_message, hoechstens 200 Zeichen) und REACH_WH_ERROR_AT (last_error_date, Epoch).
-reach_webhook_eval() {
-  local tok js url
-  REACH_WH_STATE=unknown; REACH_WH_PENDING=''; REACH_WH_ERROR=''; REACH_WH_ERROR_AT=''
-  tok="${TELEGRAM_BOT_TOKEN:-$(read_env_value "$REACH_CORE_ENV" TELEGRAM_BOT_TOKEN 2>/dev/null || true)}"
-  [ -n "$tok" ] || return 0
-  js="$(tg_api_curl "$tok" getWebhookInfo -fsS --max-time 8 2>/dev/null || true)"
-  [ "$(printf '%s' "$js" | jq -r '.ok // false' 2>/dev/null)" = true ] || return 0
-  url="$(printf '%s' "$js" | jq -r '.result.url // ""' 2>/dev/null)"
-  REACH_WH_PENDING="$(printf '%s' "$js" | jq -r '.result.pending_update_count // 0 | floor | tostring' 2>/dev/null || true)"
-  REACH_WH_ERROR="$(printf '%s' "$js" | jq -r '.result.last_error_message // "" | gsub("[[:cntrl:]]"; " ") | .[0:200]' 2>/dev/null || true)"
-  REACH_WH_ERROR_AT="$(printf '%s' "$js" | jq -r '.result.last_error_date // "" | tostring' 2>/dev/null || true)"
-  if [ -z "$url" ]; then REACH_WH_STATE=none
-  elif [ -n "$1" ] && [ "${url#"https://${1}/"}" != "$url" ]; then REACH_WH_STATE=ours
-  else REACH_WH_STATE=foreign; fi
-  return 0
-}
-
 # --- Eigene IPv4 (DS-Lite/CGNAT erkennen, FritzBox-Weg) -------------------------------------------------------------
-# Telegram stellt Webhooks nur ueber IPv4 zu (Bot-API); ohne eigene oeffentliche IPv4 (DS-Lite, Carrier-NAT) kommt ueber
-# die FritzBox nichts an -> Tunnel. MyFRITZ! traegt fuer die Box ihre IPv4 im Internet ein; bei DS-Lite ist die Box laut
+# Viele Geraete kommen unterwegs nur ueber IPv4; ohne eigene oeffentliche IPv4 (DS-Lite, Carrier-NAT) erreichen sie den
+# Rechner ueber die FritzBox nicht -> Tunnel. MyFRITZ! traegt fuer die Box ihre IPv4 im Internet ein; bei DS-Lite ist die Box laut
 # AVM nur ueber IPv6 erreichbar. Pruefung, ohne Nutzer und mit genau einem Fremd-Dienst:
 #   0. UPnP der FritzBox (fritz.box:49000, WANIPConnection:1, ohne Anmeldung, solange "Statusinformationen ueber UPnP
 #      uebertragen" an ist; je Aufruf 2 s). Nur bei NewConnectionStatus=Connected entscheidet NewExternalIPAddress:
@@ -334,7 +311,7 @@ reach_box_myfritz_zone() {
     | tr '[:upper:]' '[:lower:]' | grep -E '^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.myfritz\.net$' | head -n1 || true
 }
 
-# reach_domain_check <name> -> ok | pending | wrong | unknown: zeigt der Name (IPv4, ueber die Telegram zustellt) auf
+# reach_domain_check <name> -> ok | pending | wrong | unknown: zeigt der Name (IPv4) auf
 #   den eigenen Anschluss? pending = noch kein Eintrag (MyFRITZ! braucht etwa eine Minute); unknown = eigene IPv4 nicht
 #   ermittelbar — dann prueft das gefuehrte Ende ohnehin noch einmal.
 reach_domain_check() {
@@ -498,8 +475,7 @@ reach_wan_write_domain() {
 
 # --- Status fuer Wizard und Start-App -------------------------------------------------------------------------------
 # reach_status_json — eine JSON-Zeile (Format: docs/reference/provisioning.md *Docker-Verbund: Erreichbarkeit*):
-#   {mode, state, url, dns_name, key_expiry, key_days_left, webhook, webhook_pending, webhook_error, webhook_error_at,
-#   ipv4, ipv4_reason, ts_hostname, reason}. ts_hostname = LA_TS_HOSTNAME des master (compose.yml), leer wenn ungueltig.
+#   {mode, state, url, dns_name, key_expiry, key_days_left, ipv4, ipv4_reason, ts_hostname, reason}. ts_hostname = LA_TS_HOSTNAME des master (compose.yml), leer wenn ungueltig.
 #   ipv4 (own|none|unknown) nur beim FritzBox-Weg und vor der Wahl. Aendert nichts, ausser beim Tunnel zweierlei: den Funnel
 #   einzuschalten, sobald das Konto ihn erlaubt (die Zustimmung kam mit der 2. Bestaetigung), und eine Anmeldung anzustossen,
 #   wenn der Knoten NeedsLogin meldet und kein Link da ist (reach_login_start; jeder andere Zustand bleibt unberuehrt). Prueft keine
@@ -537,7 +513,6 @@ reach_status_json() {
   local mode state='unavailable' url='' dns='' kexp='' kdays='' reason='' dom
   mode="$(reach_mode)"
   dom="$(read_env_value "$REACH_CORE_ENV" DOMAIN 2>/dev/null || true)"
-  REACH_WH_STATE=unknown; REACH_WH_PENDING=''; REACH_WH_ERROR=''; REACH_WH_ERROR_AT=''
   REACH_IPV4=unknown; REACH_IPV4_REASON='not_checked'
   case "$mode" in
     tunnel)
@@ -558,38 +533,29 @@ reach_status_json() {
             [ -n "$url" ] || { _reach_funnel_on; url="$(reach_funnel_link)"; } ;;
           running)
             if [ -z "$dns" ] || ! reach_funnel_ensure "$dns"; then state=needs_funnel; url="$(reach_funnel_link)"
-            else
-              reach_webhook_eval "$dns"
-              if [ "$dom" = "$dns" ] && [ "$REACH_WH_STATE" = ours ]; then state=ready; else state=pending_activation; fi
-            fi ;;
+            else state=ready; fi ;;
         esac
       fi ;;
     fritzbox)
       dns="$dom"
       reach_ipv4_cached
       if [ -z "$dom" ]; then reason='no_domain'
-      elif rt_edge_active wan; then
-        reach_webhook_eval "$dom"
-        if [ "$REACH_WH_STATE" = ours ]; then state=ready; else state=pending_activation; fi
+      elif rt_edge_active wan; then state=ready
       elif [ -e "$REACH_CONF_DIR/ports-busy" ]; then state=ports_busy   # Ergebnis der letzten Pruefung (reach_converge)
       else state=starting; reason='not_started'; fi ;;
     proxy)
       dns="$dom"
       if [ -z "$dom" ]; then reason='no_domain'
-      elif rt_edge_active lan; then
-        reach_webhook_eval "$dom"
-        if [ "$REACH_WH_STATE" = ours ]; then state=ready; else state=pending_activation; fi
+      elif rt_edge_active lan; then state=ready
       elif [ -e "$REACH_CONF_DIR/ports-busy" ]; then state=ports_busy
       else state=starting; reason='not_started'; fi ;;
     *) reason='no_mode'; reach_ipv4_cached ;;   # vor der Wahl: hilft dem Wizard bei der Empfehlung
   esac
   jq -nc --arg mode "$mode" --arg state "$state" --arg url "$url" --arg dns "$dns" --arg kexp "$kexp" \
-    --arg kdays "$kdays" --arg wh "$REACH_WH_STATE" --arg whp "$REACH_WH_PENDING" --arg whe "$REACH_WH_ERROR" \
-    --arg whd "$REACH_WH_ERROR_AT" --arg v4 "$REACH_IPV4" --arg v4r "$REACH_IPV4_REASON" --arg reason "$reason" \
+    --arg kdays "$kdays" --arg v4 "$REACH_IPV4" --arg v4r "$REACH_IPV4_REASON" --arg reason "$reason" \
     --arg tsh "$(ts_name_valid "${LA_TS_HOSTNAME:-}" && printf '%s' "$LA_TS_HOSTNAME")" \
     'def num: if . == "" then null else (try tonumber catch null) end;
      {mode:$mode, state:$state, url:$url, dns_name:$dns, key_expiry:$kexp, key_days_left:($kdays | num),
-      webhook:$wh, webhook_pending:($whp | num), webhook_error:$whe, webhook_error_at:($whd | num),
       ipv4:$v4, ipv4_reason:$v4r, ts_hostname:$tsh, reason:$reason}'
 }
 
@@ -661,8 +627,8 @@ reach_converge() {
   # Alle Wege enden auf edge:8088: die Liste der oeffentlichen Pfade erst jetzt freigeben (n8n ist eingerichtet).
   if reach_edge_public_write; then log "Rand: Liste der öffentlichen Pfade aktualisiert (edge lädt sie binnen 5 s)."; fi
   if [ "$(reach_mode)" = tunnel ]; then
-    # Nach dem Deploy zeigt Telegram auf die Tunnel-Adresse: erst jetzt wan (80/443) anhalten, und nur, wenn DOMAIN der
-    # Tailscale-Name ist (Tunnel stand in reach_prepare); sonst bliebe der Bot beim Wechsel ohne Weg.
+    # Erst jetzt wan (80/443) anhalten, und nur, wenn DOMAIN der Tailscale-Name ist (Tunnel stand in reach_prepare); sonst
+    # bliebe die Uebersicht beim Wechsel ohne Weg.
     reach_ts_eval "$(_reach_ts_status)"
     if [ "$REACH_TS_STATE" = running ] && [ -n "$REACH_TS_DNS" ] && [ "${DOMAIN:-}" = "$REACH_TS_DNS" ]; then reach_stop_other tunnel; fi
     return 0
@@ -717,7 +683,7 @@ reach_lan_doctor() {
   if [ "$(reach_mode)" = proxy ]; then
     if rt_edge_active lan; then printf 'pass\tProxy-Weg: Eingang für den eigenen Reverse Proxy läuft (Port %s dieses Rechners)\n' "$REACH_LAN_PORT"
     elif [ -e "$REACH_CONF_DIR/ports-busy" ]; then printf 'warn\tProxy-Weg: Port %s ist auf diesem Rechner belegt, lan wurde nicht gestartet\n' "$REACH_LAN_PORT"
-    else printf 'red\tProxy-Weg: der Container lan läuft nicht — der eigene Reverse Proxy erreicht den Bot nicht (%s)\n' "$(rt_edge_logs_hint lan)"; fi
+    else printf 'red\tProxy-Weg: der Container lan läuft nicht — der eigene Reverse Proxy erreicht die Übersicht nicht (%s)\n' "$(rt_edge_logs_hint lan)"; fi
     return 0
   fi
   [ "$(reach_mode)" = fritzbox ] && [ -s "$REACH_CONF_DIR/domain" ] || return 0
@@ -725,7 +691,7 @@ reach_lan_doctor() {
     if [ -e "$REACH_CONF_DIR/ports-busy" ]; then
       printf 'warn\tFritzBox-Weg: Port 80/443 ist auf diesem Rechner belegt, wan wurde nicht gestartet — Empfehlung: der Tunnel\n'
     else
-      printf 'red\tFritzBox-Weg: der Container wan läuft nicht — Telegram erreicht den Bot nicht (Start-App: Neu starten; %s)\n' "$(rt_edge_logs_hint wan)"
+      printf 'red\tFritzBox-Weg: der Container wan läuft nicht — die Übersicht lädt nicht (Start-App: Neu starten; %s)\n' "$(rt_edge_logs_hint wan)"
     fi
     return 0
   fi
@@ -761,28 +727,28 @@ reach_lan_doctor() {
 reach_ingress_help() {
   case "$(reach_mode)" in
     tunnel) ui_box 'Erreichbarkeit: Tunnel (Tailscale Funnel)' <<EOF
-Telegram erreicht deinen Rechner über ${DOMAIN:-die Tailscale-Adresse} — dafür ist im Router nichts einzustellen.
-Den Stand zeigt die App (Anmeldung, Freigabe im Tailscale-Konto). Öffentlich sind nur die Telegram- und
-Bestätigungs-Pfade; der n8n-Editor bleibt auf diesem Rechner (http://127.0.0.1:${LA_EDGE_PORT:-<port>}).
-Läuft die Geräte-Anmeldung bei Tailscale ab, schweigt der Bot: im Tailscale-Konto unter Machines beim Gerät
-„Disable key expiry“ wählen. Schritt für Schritt: Doku-Seite „Tunnel“.
+Die Übersicht öffnet sich über ${DOMAIN:-die Tailscale-Adresse} — dafür ist im Router nichts einzustellen.
+Den Stand zeigt die App (Anmeldung, Freigabe im Tailscale-Konto). Öffentlich sind nur die Pfade
+${LA_PUBLIC_PATHS}; der n8n-Editor bleibt auf diesem Rechner (http://127.0.0.1:${LA_EDGE_PORT:-<port>}).
+Läuft die Geräte-Anmeldung bei Tailscale ab, lädt die Übersicht nicht mehr: im Tailscale-Konto unter Machines
+beim Gerät „Disable key expiry“ wählen. Schritt für Schritt: Doku-Seite „Tunnel“.
 EOF
       ;;
     fritzbox) ui_box 'Erreichbarkeit: FritzBox' <<EOF
-Telegram erreicht deinen Rechner über https://${DOMAIN:-<MyFRITZ!-Adresse>}/ — die FritzBox gibt dafür die Ports
+Die Übersicht öffnet sich über https://${DOMAIN:-<MyFRITZ!-Adresse>}/ — die FritzBox gibt dafür die Ports
 80 und 443 an diesen Rechner frei (MyFRITZ!-Freigabe „HTTPS-Server“ plus Port 80). Das Zertifikat holt der Rand
-selbst. Öffentlich sind nur die Telegram- und Bestätigungs-Pfade; der n8n-Editor bleibt auf diesem Rechner.
+selbst. Öffentlich sind nur die Pfade ${LA_PUBLIC_PATHS}; der n8n-Editor bleibt auf diesem Rechner.
 Schritt für Schritt: Doku-Seite „FritzBox einrichten“. Klappt es nicht (z. B. DS-Lite), nimm den Tunnel.
 EOF
       ;;
     proxy) ui_box 'Erreichbarkeit: eigener Reverse Proxy' <<EOF
-Telegram erreicht deinen Rechner über https://${DOMAIN:-<deine Adresse>}/ — dein Reverse Proxy leitet die Pfade
+Die Übersicht öffnet sich über https://${DOMAIN:-<deine Adresse>}/ — dein Reverse Proxy leitet die Pfade
 ${LA_PUBLIC_PATHS} per HTTP an Port ${REACH_LAN_PORT} dieses Rechners weiter (TLS macht der Proxy).
 Nur diese Pfade antworten dort; der n8n-Editor bleibt auf diesem Rechner.
 EOF
       ;;
     *) ui_box 'Erreichbarkeit' <<EOF
-Noch kein Weg nach außen gewählt — Telegram erreicht den Bot erst mit Tunnel oder FritzBox (Wizard bzw. App).
+Noch kein Weg nach außen gewählt — die Übersicht lädt erst mit Tunnel oder FritzBox (Wizard bzw. App).
 EOF
       ;;
   esac

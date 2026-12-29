@@ -10,7 +10,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const { REPO } = require('./helpers');
 
 const LIBS = ['common', 'release_inputs', 'apply_schema', 'seed_data', 'inject_credentials', 'deploy_workflows', 'pkg_teardown',
-  'pkg_lifecycle', 'bootstrap_owner', 'owner_connect', 'household_cli'];
+  'pkg_lifecycle', 'install_kern', 'bootstrap_owner', 'owner_connect', 'household_cli'];
 function machine(verb, env, stubs) {
   const P = path.join(REPO, 'provisioning', 'lib');
   const src = LIBS.map((l) => `. '${P}/${l}.sh'`).join('; ');
@@ -24,23 +24,34 @@ function machine(verb, env, stubs) {
 test('pair-owner --machine: eine JSON-Zeile je Verb, ohne Voraussetzungen kein Code', () => {
   assert.deepEqual(machine('status'), { ok: true, connected: false });
   assert.deepEqual(machine('arm'), { ok: false, reason: 'no_token' }, 'ohne Bot kein Code');
-  assert.equal(machine('reach').ok, false);
-  assert.match(machine('reach').problem, /fehlt noch eine Angabe/);
+  assert.deepEqual(machine('reach'), { ok: false, reason: 'missing' });
   assert.deepEqual(machine('finalize'), { ok: false, reason: 'not_connected' });
   assert.deepEqual(machine('unbekannt'), { ok: false, reason: 'usage' });
 });
 
+// Der Dienst kern holt die Nachrichten ab: Verbinden geht ohne Internet-Adresse, und niemand fragt Telegram oder n8n nach ihr.
+const health = (ingress) => `curl() { case "$*" in *:8095/health*) cat <<'JSON'
+${JSON.stringify({ ok: true, ingress: Object.assign({ on: true, blocked: null, failures: 0, last_ok_at: new Date(Date.now() - 5000).toISOString() }, ingress) })}
+JSON
+  ;; *) echo "unerwartet: $*" >&2; return 9;; esac; }`;
+const BOT = { TELEGRAM_BOT_TOKEN: '1:beispiel', N8N_API_KEY: 'beispiel' };
+const NOTG = `_tg_post() { [ "$2 $3" = 'deleteWebhook {}' ] && : > "$MARKE"; }`;
+test('reach: empfängt der Dienst, geht es ohne Internet-Adresse weiter', () => {
+  assert.deepEqual(machine('reach', BOT, health({})), { ok: true });
+});
+
 // Nur was Zeit heilt, trägt wait:true; der Wizard wartet dann statt zu melden.
-test('reach: Adresse antwortet noch nicht = wait:true, Proxy-Fehler ohne wait', () => {
-  const env = { TELEGRAM_BOT_TOKEN: '1:beispiel', DOMAIN: 'beispiel.example', N8N_API_KEY: 'beispiel' };
-  const soft = machine('reach', env, `https_code() { echo 000; }`);
-  assert.equal(soft.ok, false); assert.equal(soft.wait, true); assert.match(soft.problem, /beispiel\.example antwortet nicht/);
-  const gw = `https_code() { case "$1" in */webhook/*) echo 502;; *) echo 200;; esac; }`;
-  const hard = machine('reach', env, gw);
-  assert.equal(hard.ok, false); assert.equal(hard.wait, undefined); assert.match(hard.problem, /Weg nach außen antwortet \(Fehler 502\)/);
-  // Eigener Reverse Proxy (Antwort-Datei REACH_MODE=proxy): der Hinweis nennt das Ziel im Heimnetz (Port des Dienstes lan).
-  const proxy = machine('reach', Object.assign({ REACH_MODE: 'proxy' }, env), gw);
-  assert.equal(proxy.wait, undefined); assert.match(proxy.problem, /Reverse Proxy antwortet \(Fehler 502\).*:5678/);
+test('reach: empfängt er noch nicht = wait:true; holt ein anderer den Bot ab = sofort sagen', () => {
+  assert.deepEqual(machine('reach', BOT, health({ last_ok_at: null })), { ok: false, reason: 'not_receiving', wait: true });
+  // Läuft er nicht oder fehlen ihm Agenten, hilft weder Warten noch das Internet, sondern nur ein neuer Lauf des Installers.
+  const aus = { ok: false, reason: 'not_running', wait: true, cmd: 'docker exec -it lifeagents-master lifeagents update' };
+  assert.deepEqual(machine('reach', BOT, 'curl() { return 7; }'), aus, 'Dienst antwortet nicht');
+  assert.deepEqual(machine('reach', BOT, health({ on: false, last_ok_at: null, agents_missing: ['finance'] })), aus, 'Agenten fehlen');
+  assert.deepEqual(machine('reach', BOT, health({ blocked: 'conflict' })), { ok: false, reason: 'bot_taken' });
+  // Eine liegengebliebene Webadresse löst der Aufruf selbst, ohne Wartendes zu verwerfen; der Dienst merkt es binnen einer Minute.
+  const marke = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'reach-')), 'geloest');
+  assert.deepEqual(machine('reach', Object.assign({ MARKE: marke }, BOT), `${health({ blocked: 'webhook_set' })}; ${NOTG}`), { ok: false, reason: 'bot_taken', wait: true });
+  assert.ok(fs.existsSync(marke), 'deleteWebhook ohne drop_pending_updates');
 });
 
 // Die chat_id wird einmal gelesen und gilt für den ganzen Abschluss: ein späterer Lesefehler der DB darf keinen Deploy mit 0 erzeugen.
@@ -48,7 +59,7 @@ test('_oc_finalize: Lesefehler der DB mitten im Lauf ergibt keine chat_id 0', ()
   const P = path.join(REPO, 'provisioning', 'lib');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fin-'));
   const src = LIBS.map((l) => `. '${P}/${l}.sh'`).join('; ');
-  const stubs = `_owner_chat_id_db() { if [ -e '${dir}/read' ]; then return 0; fi; : > '${dir}/read'; echo 4711; }
+  const stubs = `_kern_leave_alone() { return 0; }; _owner_chat_id_db() { if [ -e '${dir}/read' ]; then return 0; fi; : > '${dir}/read'; echo 4711; }
     deploy_workflows() { echo "deploy $1 chat=$(_resolve_owner_chat_id)"; }
     _owner_psql() { echo finance; }; _set_bot_command_menus() { :; }`;
   const out = execFileSync('bash', ['-c', `set -euo pipefail; export REPO_ROOT='${REPO}'; UNATTENDED=1; ${src}; ${stubs}; unset OWNER_CHAT_ID; ( _oc_finalize )`],
@@ -134,6 +145,7 @@ test('finalize: eine alte feste Nummer in unseren Workflows zählt, fremde Workf
 
 test('_oc_finalize: auch ausgeschaltete Pakete bekommen die neue Nummer', () => {
   const { log } = logged(`deploy_workflows() { echo "deploy $1"; }; _set_bot_command_menus() { :; }
+    _kern_leave_alone() { return 0; }
     _owner_psql() { case "$*" in *inactive*) printf 'estate\nfinance\n';; *) echo finance;; esac; }; ${GOOD}`);
   assert.match(log, /deploy estate/); assert.match(log, /deploy finance/);
 });
@@ -175,6 +187,29 @@ test('pair-owner: verbunden, aber noch die alte Nummer = einstellen, mit und ohn
     const down = household(call, 'owner_chat_placeholder_count() { return 1; }; _oc_finalize_verified() { echo EINGESTELLT; }');
     assert.notEqual(down.rc, 0); assert.doesNotMatch(down.out, /unlink|EINGESTELLT/); assert.match(down.out, /n8n antwortet/);
   }
+});
+
+// Der Bot kennt den Owner nur über den Dienst: Ohne ihn hieße „bereits verbunden“, dass niemand antwortet.
+test('pair-owner: verbunden, aber der Dienst empfängt nicht oder kennt die Nummer nicht = einstellen', () => {
+  const kern = (an, bereit) => `kern_ingress_on() { return ${an ? 0 : 1}; }; _oc_kern_ready() { return ${bereit ? 0 : 1}; }; _oc_finalize_verified() { echo EINGESTELLT; }`;
+  const r = household('household_cmd_pair_owner', kern(true, false));
+  assert.equal(r.rc, 0, r.out); assert.match(r.out, /EINGESTELLT/);
+  for (const k of [kern(true, true), kern(false, false)]) assert.doesNotMatch(household('household_cmd_pair_owner', k).out, /EINGESTELLT/);
+});
+
+// Beim Koppeln im Terminal: keine Internet-Adresse nötig; empfängt der Dienst nicht, sagt es der Ablauf und geht auf „später“.
+test('Verbinden im Terminal: ohne Internet-Adresse bis zum Code, sonst mit Grund auf später', () => {
+  const stubs = (reach) => `unset DOMAIN; pg_su_psql() { :; }; _oc_owner_person_exists() { return 0; }; ui_choose() { cat >/dev/null; echo later; }
+    _oc_pair() { echo CODE; return 1; }; ${reach}`;
+  const run = (reach) => household('owner_connect_guided; echo "RESULT=$OWNER_CONNECT_RESULT/$OWNER_CONNECT_REASON"', stubs(reach)).out;
+  assert.match(run('kern_receives() { return 0; }'), /CODE\n[^]*RESULT=later\//);
+  const aus = run(health({ last_ok_at: null }));
+  assert.doesNotMatch(aus, /CODE/); assert.match(aus, /empfängt noch keine Nachrichten von Telegram/); assert.match(aus, /RESULT=later\/der Bot empfängt noch keine Nachrichten/);
+  assert.doesNotMatch(aus, /Reverse Proxy|Webhook/);
+  // Ohne laufenden Dienst gelingt „später erneut“ nie: Der Ablauf nennt den Befehl, der ihn einrichtet.
+  const tot = household('household_cmd_pair_owner', stubs('curl() { return 7; }'));
+  assert.notEqual(tot.rc, 0); assert.doesNotMatch(tot.out, /CODE|Internet|später erneut/);
+  assert.match(tot.out, /noch nicht vollständig[^\n]*lifeagents update/); assert.match(tot.out, /Abhilfe: docker exec -it lifeagents-master lifeagents update/);
 });
 
 test('pair-owner ohne Angabe bei zwei offenen Hauptpersonen: Befehl je Person statt die erste zu verbinden', () => {

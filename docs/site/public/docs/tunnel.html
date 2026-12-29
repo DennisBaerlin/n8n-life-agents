@@ -229,23 +229,23 @@
   </details>
   <article class="docs-content">
     <h1>Tunnel einrichten (empfohlen)</h1>
-    <p>Mit der <a href="start-app.html">Start-App</a> erreicht Telegram deinen Rechner am einfachsten über einen <strong>Tunnel</strong>. Dein Rechner baut dabei selbst eine verschlüsselte Verbindung nach außen zu einem Dienst namens <strong>Tailscale</strong> auf (genauer: Tailscale Funnel). Telegram schickt deine Nachrichten an eine öffentliche Adresse bei Tailscale, und Tailscale reicht sie durch diese Verbindung an deinen Rechner weiter. An deiner FritzBox oder deinem Router änderst du nichts, und der Weg ist auch bei Anschlüssen ohne eigene IPv4-Adresse (DS-Lite) möglich.</p>
+    <p>Mit der <a href="start-app.html">Start-App</a> erreicht dein Handy die <a href="uebersicht-app.html">Übersicht</a> am einfachsten über einen <strong>Tunnel</strong>. Dein Rechner baut dabei selbst eine verschlüsselte Verbindung nach außen zu einem Dienst namens <strong>Tailscale</strong> auf (genauer: Tailscale Funnel). Dein Handy öffnet eine öffentliche Adresse bei Tailscale, und Tailscale reicht die Anfrage durch diese Verbindung an deinen Rechner weiter. Der Chat braucht den Tunnel nicht: Seine Nachrichten holt der Bot selbst bei Telegram ab. An deiner FritzBox oder deinem Router änderst du nichts, und der Weg ist auch bei Anschlüssen ohne eigene IPv4-Adresse (DS-Lite) möglich.</p>
 
 
 <figure class="explain portrait">
-  <img src="../explain/reach-tunnel.de.light.svg" width="280" height="560" alt="Deine Nachricht geht vom Handy über Telegram und einen Tunnel durch deinen Router zu deinem Rechner zu Hause.">
+  <img src="../explain/reach-tunnel.de.light.svg" width="280" height="560" alt="Dein Handy lädt deine Übersicht über das Internet und einen Tunnel durch deinen Router von deinem Rechner zu Hause.">
 </figure>
 
 <p><strong>Du richtest einen eigenen Linux-Server ein?</strong> Dann bietet dir der Fragebogen im Browser denselben Tunnel als ersten Weg an; der Ablauf steht unter <a href="installation.html#tunnel">Installation → Weg 1: Tunnel</a>, den Rest unter <a href="linux.html">Auf einem Linux-Server</a>. Kosten, der neutrale Name und die Grenzen unten gelten genauso.</p>
 <h2 id="was-du-brauchst">Was du brauchst</h2>
 <ul>
-<li>Die <a href="start-app.html">Start-App</a>, die bis zur Frage „Wie soll Telegram deinen Rechner erreichen?“ gekommen ist.</li>
+<li>Die <a href="start-app.html">Start-App</a>, die bis zur Frage „Wie soll dein Handy deine Übersicht erreichen?“ gekommen ist.</li>
 <li>Ein <strong>Tailscale-Konto</strong>. Tailscale hat keine eigenen Passwörter: Du meldest dich mit einem Konto an, das du schon hast, zum Beispiel bei Google, Microsoft oder Apple. Das legst du im nächsten Schritt an, falls du noch keins hast.</li>
 </ul>
 <h2 id="schritt-für-schritt">Schritt für Schritt</h2>
 <ol>
 <li>
-<p><strong>Tunnel wählen:</strong> In der App bei der Frage „Wie soll Telegram deinen Rechner erreichen?“ <strong>Über einen sicheren Tunnel</strong> wählen. Diese Wahl ist schon vorausgewählt.</p>
+<p><strong>Tunnel wählen:</strong> In der App bei der Frage „Wie soll dein Handy deine Übersicht erreichen?“ <strong>Über einen sicheren Tunnel</strong> wählen. Diese Wahl ist schon vorausgewählt.</p>
 <p><em>Erwartet:</em> Die App fragt die restlichen Angaben ab. Auf der Übersicht steht, dass als Nächstes die Anmeldung bei Tailscale kommt.</p>
 </li>
 <li>
@@ -257,7 +257,7 @@
 </li>
 <li>
 <p><strong>Zurück zur App:</strong> Die App gibt deinem Rechner bei Tailscale einen neutralen Namen. Seine öffentliche Adresse endet auf <code>.ts.net</code>. Danach installiert die App, gleich mit dieser Adresse. Antwortet Tailscale zwei Minuten lang nicht, zeigt die App <strong>Erneut prüfen</strong>; mit <strong>Zurück</strong> kommst du zur Übersicht und kannst den Weg ändern. Hat die App vorher gemessen, dass dein Anschluss für die FritzBox taugt, schlägt sie diesen Weg vor.</p>
-<p><em>Erwartet:</em> Die App prüft, ob Telegram deinen Bot über diese Adresse erreicht. Bei einem neuen Konto kann es laut Tailscale bis zu 10 Minuten dauern, bis die Adresse im Internet bekannt ist. Kommt Telegram nicht durch, warte ein paar Minuten und klick auf <strong>Noch einmal prüfen</strong>.</p>
+<p><em>Erwartet:</em> Die App prüft, ob dein Bot Nachrichten empfängt, und zeigt dann den QR-Code. Bei einem neuen Konto kann es laut Tailscale bis zu 10 Minuten dauern, bis die Adresse im Internet bekannt ist; so lange lädt die Übersicht noch nicht.</p>
 </li>
 </ol>
 <p>Die Adresse brauchst du dir nicht zu merken.</p>
@@ -274,9 +274,9 @@
 <h2 id="grenzen">Grenzen</h2>
 <ul>
 <li><strong>Du brauchst ein Konto bei Tailscale</strong>, und Tailscale sieht, dass Verbindungen zu deinem Rechner laufen.</li>
-<li><strong>Fällt Tailscale aus</strong>, erreicht Telegram deinen Bot so lange nicht.</li>
+<li><strong>Fällt Tailscale aus</strong>, lädt die Übersicht so lange nicht; der Chat geht weiter.</li>
 <li><strong>Dein Rechner muss laufen</strong>, sonst antwortet niemand (siehe <a href="start-app.html#dauerbetrieb">Dauerbetrieb</a>).</li>
-<li><strong>Nur die Telegram-Wege und die Übersicht sind von außen erreichbar.</strong> Den Rest, etwa die Verwaltungsoberfläche, lässt der Türsteher der App nicht durch.</li>
+<li><strong>Nur die Übersicht und die Wege für Bestätigungen sind von außen erreichbar.</strong> Den Rest, etwa die Verwaltungsoberfläche, lässt der Türsteher der App nicht durch.</li>
 </ul>
 <h2 id="rückgängig-machen">Rückgängig machen</h2>
 <p>In der App <strong>Deinstallieren</strong> wählen (siehe <a href="start-app.html#entfernen">Entfernen</a>). Danach in deinem Tailscale-Konto in der Geräteliste den Rechner entfernen. Dein Tailscale-Konto selbst bleibt, bis du es dort löschst.</p>

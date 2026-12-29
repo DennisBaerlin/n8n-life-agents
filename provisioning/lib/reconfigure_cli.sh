@@ -8,7 +8,7 @@
 #                  Enter = behalten) ODER unverändert neu anwenden.
 #                  Anwenden = voller Converge des installierten Baums (run_installed_release = `lifeagents update` ohne
 #                  Download). Bei uns anders als `package reconfigure` (nur Credential-Upsert, kein Redeploy): Host-Keys
-#                  tragen abgeleiteten Zustand (WEBHOOK_URL, Telegram-Webhook, Befehlsmenues, Owner-Skelett, Pairing)
+#                  tragen abgeleiteten Zustand (WEBHOOK_URL, Befehlsmenues, Dienst kern, Owner-Skelett, Pairing)
 #                  -> docs/reference/provisioning.md *Install-UX*, Bullet „Install-UX-Phase 7".
 #   <paket>        pkg_cmd_reconfigure (Paket-Zugangsdaten, id-stabiler Credential-Upsert, kein Redeploy).
 
@@ -20,8 +20,8 @@ lifeagents reconfigure [core|<paket>] — Angaben nach der Installation ändern.
   core             Grundsystem: Internet-Adresse, Telegram-Bot-Token, Anthropic- und Google-Schlüssel
                    (und Name/Geburtsdatum, solange du noch nie mit dem Bot verbunden warst) einzeln
                    ändern — du wählst aus einer Liste, gefragt wird nur das Gewählte — oder
-                   unverändert neu anwenden (repariert z. B. den Telegram-Webhook oder das
-                   Befehlsmenü). Danach richtet es alles neu ein — wie 'lifeagents update', nur
+                   unverändert neu anwenden (repariert z. B. die Verbindung zu Telegram oder
+                   das Befehlsmenü). Danach richtet es alles neu ein — wie 'lifeagents update', nur
                    ohne Download (dauert einige Minuten).
   <paket>          Zugangsdaten eines Pakets erneut erfragen (= lifeagents package reconfigure <paket>).
 
@@ -96,7 +96,7 @@ EOF
   # shellcheck disable=SC2086  # Key-Namen sind [A-Z_] (kein Globbing/Leerzeichen)
   _host_status_box $keys
   action="$(printf '%s\t%s\n' "Angaben ändern …" edit \
-              "Unverändert neu anwenden (repariert Telegram-Webhook, Befehlsmenü, Verbindung)" apply \
+              "Unverändert neu anwenden (repariert Verbindung zu Telegram, Befehlsmenü)" apply \
               "Abbrechen" abort | ui_choose 'Grundsystem — was möchtest du tun?' 0)"
   case "$action" in
     edit)  : ;;
@@ -156,8 +156,7 @@ EOF
   case " $changed " in
     *" DOMAIN "*)
       if [ -n "${DOMAIN:-}" ]; then
-        log "Neue Internet-Adresse ${DOMAIN}: bitte in deinem Reverse Proxy eintragen — Telegram erreicht den Bot erst danach."
-        log "Steht der Proxy erst später: danach 'lifeagents reconfigure' → Grundsystem → „Unverändert neu anwenden“."
+        log "Neue Internet-Adresse ${DOMAIN}: bitte in deinem Reverse Proxy eintragen — die Übersicht lädt erst danach."
         emit_ingress_help "$DOMAIN"
       fi ;;
   esac

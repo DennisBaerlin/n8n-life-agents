@@ -19,7 +19,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 - **Secrets nie im argv:** nur `/etc/n8n/n8n.env` bzw. `/etc/lifeagents/<pkg>.env` (Volumes `etc_n8n`/`etc_la`); First-Init-Overrides aus Prozess-Env. HTTP mit Secrets nur über `curl_secret` (`curl -K -`) bzw. `n8n_api_curl`/`tg_api_curl` (`/proc/<pid>/cmdline` ist für jeden lesbar).
 - **Templates statt Heredocs** (`render_template <tpl> KEY=VAL …`); Werte sind Hex/Codenames/Pfade.
 - **UTF-8 unabhängig von der System-Locale:** Top-Scripts und master-Abbild setzen `LANG/LC_ALL=C.UTF-8`; der Cluster entsteht mit `POSTGRES_INITDB_ARGS` UTF8/C.UTF-8 (`compose.yml`), die App-DB per `createdb -E UTF8 --locale=C.UTF-8 -T template0`, `require_utf8_db` bricht schon im Preflight ab. Durchgesetzt von `contract_lint` 20, doctor, Substrat und `test_db_encoding.sql`.
-- **Doctor read-only** (Ausnahme: `wan`-Neustart), Exit = Anzahl ROT; der Ingress-Check misst das Outcome (Trigger aktiv + HTTPS erreichbar), nicht welcher Proxy läuft. Proxy-Allowlist → Referenz *Release-Ingress*.
+- **Doctor read-only** (Ausnahme: `wan`-Neustart), Exit = Anzahl ROT; der Ingress-Check misst das Outcome (Übersicht per HTTPS erreichbar), nicht welcher Proxy läuft. Proxy-Allowlist → Referenz *Release-Ingress*.
 - Skripte per `bash "<script>"` rufen (ohne Exec-Bit).
 
 ## Install-Ablauf (Regeln je Schritt)

@@ -32,9 +32,10 @@ _kern_minus() {
   for x in ${1//,/ }; do [[ ",$2," == *",$x,"* ]] || out="${out:+$out,}$x"; done
   printf '%s' "$out"
 }
-# _kern_chat -> Telegram-Konto des Owners, leer = nicht gekoppelt; rc 1 = Datenbank nicht lesbar (_owner_chat_id_db verschluckt das).
+# _kern_chat -> Telegram-Konto des Owners, leer = nicht gekoppelt; rc 1 = Datenbank nicht lesbar (_owner_chat_id_db verschluckt das, auch
+#   einen fehlenden N8N_DB_NAME: Leer hieße dann getrennt).
 _kern_chat() {
-  local c; c="$(_owner_chat_id_db)"
+  local c; lifeagents_db_name >/dev/null; c="$(_owner_chat_id_db)"
   if [ -z "$c" ]; then _kern_sql 'SELECT 1' >/dev/null 2>&1 || return 1; c="$(_owner_chat_id_db)"; fi
   printf '%s' "$c"
 }

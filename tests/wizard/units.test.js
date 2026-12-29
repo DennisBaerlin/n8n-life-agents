@@ -198,16 +198,6 @@ test('hints.env: streng gelesen, nie ausgeführt, eine verletzte Regel = keine V
   }
 });
 
-test('Zustellfehler: nur frisch und mit wartenden Nachrichten (Format Paket 3)', () => {
-  const f = flow.webhookFailing; const now = 1800000000;
-  assert.equal(f({ webhook_error: 'Connection timed out', webhook_error_at: now - 60, webhook_pending: 2 }, now), true);
-  assert.equal(f({ webhook_error: 'Connection timed out' }, now), true, 'ohne Zeit und Zähler zählt der Text');
-  assert.equal(f({ webhook_error: 'Connection timed out', webhook_error_at: now - 3600, webhook_pending: 2 }, now), false, 'alt');
-  assert.equal(f({ webhook_error: 'Connection timed out', webhook_error_at: now - 60, webhook_pending: 0 }, now), false, 'nichts wartet');
-  assert.equal(f({ webhook_error: '' }, now), false);
-  assert.equal(f(null, now), false);
-});
-
 test('Texte der Einrichtung: jeder feste Katalog-Key im Code steht in allen Sprachen', () => {
   const fs = require('fs');
   const { REPO } = require('./helpers');
@@ -223,7 +213,7 @@ test('Texte der Einrichtung: jeder feste Katalog-Key im Code steht in allen Spra
   for (const k of ['voice_no', 'voice_yes', 'tg_new', 'tg_take', 'reach_tunnel', 'reach_fritzbox', 'dslite_yes']) keys.add(`core.wizard.opt.${k}_desc`);
   for (const k of ['check', 'programs', 'database', 'access', 'bot', 'final']) keys.add(`core.wizard.stage.${k}`);
   for (const k of ['localhost', 'invalid', 'unreachable', 'not_paperless', 'token_rejected', 'too_old']) keys.add(`core.wizard.paperless.${k}`);
-  for (const k of ['title', 'not_reaching', 'check_again', 'expired', 'new_code', 'open_link', 'scan', 'tap_start',
+  for (const k of ['title', 'missing', 'not_receiving', 'not_running', 'bot_taken', 'check_again', 'expired', 'new_code', 'open_link', 'scan', 'tap_start',
     'code_valid', 'connected_wait', 'waiting', 'preparing', 'preparing_wait', 'code_failed', 'key_expiry']) keys.add(`core.wizard.connect.${k}`);
   for (const k of ['login_more', 'login_qr', 'down_title', 'down_help', 'down_note', 'down_note_fb', 'check_again']) keys.add(`core.wizard.tunnel.${k}`);
   for (const m of src.matchAll(/(\w+): '([a-z_]+)'/g)) if (/_(title|help|link|wait|note)$/.test(m[2])) keys.add(`core.wizard.reach.${m[2]}`);

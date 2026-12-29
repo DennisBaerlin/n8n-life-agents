@@ -92,42 +92,33 @@ if [ "$HAVE_V6" = 1 ]; then
   eq probe_ipv6_brackets ok "$(reach_probe_ip "$B" "$P" ::1)"
 else skip probe_ipv6_brackets "Container ohne IPv6-Loopback"; fi
 
-# --- 4 Einstufung fuer den Installer (reach_assess <r4> <r6> <telegram_ok> <host>) ------------------------------
+# --- 4 Einstufung fuer den Installer (reach_assess <r4> <r6> <host>) ------------------------------
 has_line() { grep -q "^$1	.*$2" <<<"$REACH_LINES"; }
-reach_assess ok noaddr 1 meinproxy.deine-domain.myfritz.net
+reach_assess ok noaddr meinproxy.deine-domain.myfritz.net
 { [ "$REACH_BAD" = 0 ] && has_line ok 'IPv6'; } && pass assess_no_aaaa_fine || fail assess_no_aaaa_fine "bad=$REACH_BAD lines=$REACH_LINES"
-reach_assess ok ok 1 meinproxy.deine-domain.myfritz.net
+reach_assess ok ok meinproxy.deine-domain.myfritz.net
 { [ "$REACH_BAD" = 0 ] && [ -z "$REACH_HINT" ]; } && pass assess_all_ok || fail assess_all_ok "bad=$REACH_BAD hint=$REACH_HINT"
-reach_assess ok fritz 1 deine-domain.myfritz.net
+reach_assess ok fritz deine-domain.myfritz.net
 { [ "$REACH_BAD" = 1 ] && has_line bad 'IPv6' && case "$REACH_HINT" in *'MyFRITZ!-Freigabe'*) true ;; *) false ;; esac; } \
   && pass assess_fritz || fail assess_fritz "bad=$REACH_BAD hint=$REACH_HINT"
 case "$REACH_HINT" in *'auch für IPv6 freigeben'*|*'IPv4 und IPv6'*) fail hint_not_old_way "alter Portfreigabe-Weg im Hinweis" ;; *) pass hint_not_old_way ;; esac
-reach_assess down ok 1 bot.example.org
-{ [ "$REACH_BAD" = 0 ] && has_line info 'Heimnetz'; } && pass assess_hairpin_neutral || fail assess_hairpin_neutral "bad=$REACH_BAD lines=$REACH_LINES"
-reach_assess down noaddr 0 bot.example.org
-[ "$REACH_BAD" = 1 ] && pass assess_v4_down_without_telegram || fail assess_v4_down_without_telegram "bad=$REACH_BAD"
-reach_assess ok cert 1 bot.example.org
+# IPv4 scheitert vom Server aus: zaehlt; ob nur der Router aus dem Heimnetz nicht zurueckleitet, sagt der Handgriff.
+reach_assess down ok bot.example.org
+{ [ "$REACH_BAD" = 1 ] && has_line bad 'IPv4' && case "$REACH_HINT" in *'ohne WLAN'*) true ;; *) false ;; esac; } \
+  && pass assess_v4_down_hint_router || fail assess_v4_down_hint_router "bad=$REACH_BAD hint=$REACH_HINT"
+reach_assess ok cert bot.example.org
 { [ "$REACH_BAD" = 1 ] && case "$REACH_HINT" in *IPv6*) true ;; *) false ;; esac && case "$REACH_HINT" in *Zertifikat*) false ;; *) true ;; esac; } \
   && pass assess_v6_cert_is_v6_elsewhere || fail assess_v6_cert_is_v6_elsewhere "hint=$REACH_HINT"
-reach_assess cert cert 0 bot.example.org
+reach_assess cert cert bot.example.org
 { [ "$REACH_BAD" = 1 ] && case "$REACH_HINT" in *Zertifikat*) true ;; *) false ;; esac; } && pass assess_cert || fail assess_cert "hint=$REACH_HINT"
-# Telegram stellt an genau diese Adresse zu (verlangt ein gueltiges Zertifikat) -> rc 60 vom Server aus = Router-Oberflaeche
-reach_assess cert noaddr 1 bot.example.org
-{ [ "$REACH_BAD" = 0 ] && has_line info 'Heimnetz'; } && pass assess_cert_hairpin_with_telegram || fail assess_cert_hairpin_with_telegram "bad=$REACH_BAD lines=$REACH_LINES"
-
-# --- 4b Stellt Telegram an genau diese Adresse zu? (tg_webhook_delivers <getWebhookInfo> <domain>) -------------------
-now="$(date +%s)"
-wh() { printf '{"ok":%s,"result":{"url":"%s","pending_update_count":%s,"last_error_date":%s}}' "$1" "$2" "$3" "$4"; }
-tg_webhook_delivers "$(wh true https://bot.example.org/webhook/x 0 0)" bot.example.org && pass tg_delivers_ok || fail tg_delivers_ok "gueltiger Webhook abgelehnt"
-tg_webhook_delivers "$(wh true https://alt.example.org/webhook/x 0 0)" bot.example.org && fail tg_delivers_old_domain "Webhook der alten Adresse akzeptiert" || pass tg_delivers_old_domain
-tg_webhook_delivers "$(wh true https://bot.example.org/webhook/x 3 "$now")" bot.example.org && fail tg_delivers_jam "Stau mit frischem Fehler akzeptiert" || pass tg_delivers_jam
-tg_webhook_delivers "$(wh true https://bot.example.org/webhook/x 3 $((now - 3600)))" bot.example.org && pass tg_delivers_old_error || fail tg_delivers_old_error "alter Fehler als Stau gewertet"
-tg_webhook_delivers "$(wh false '' 0 0)" bot.example.org && fail tg_delivers_unknown "ungueltige Antwort akzeptiert" || pass tg_delivers_unknown
-tg_webhook_delivers '' bot.example.org && fail tg_delivers_empty "leere Antwort akzeptiert" || pass tg_delivers_empty
-reach_assess ok noroute 1 deine-domain.myfritz.net
+# Leitet der Router nicht zurueck, antwortet er selbst mit seinem eigenen Zertifikat.
+reach_assess cert noaddr bot.example.org
+{ [ "$REACH_BAD" = 1 ] && case "$REACH_HINT" in *Zertifikat*'ohne WLAN'*) true ;; *) false ;; esac; } \
+  && pass assess_v4_cert_hint_router || fail assess_v4_cert_hint_router "bad=$REACH_BAD hint=$REACH_HINT"
+reach_assess ok noroute deine-domain.myfritz.net
 { [ "$REACH_BAD" = 1 ] && case "$REACH_HINT" in *'MyFRITZ!-Freigabe'*) true ;; *) false ;; esac; } \
   && pass assess_noroute_boxname || fail assess_noroute_boxname "bad=$REACH_BAD hint=$REACH_HINT"
-reach_assess ok noroute 1 meinproxy.deine-domain.myfritz.net
+reach_assess ok noroute meinproxy.deine-domain.myfritz.net
 { [ "$REACH_BAD" = 0 ] && has_line info 'nicht prüfbar'; } && pass assess_noroute_neutral || fail assess_noroute_neutral "bad=$REACH_BAD lines=$REACH_LINES"
 
 # --- 5 /etc/hosts-Pin aufraeumen (hosts_pin_prune <behalten>) -------------------------------------------------

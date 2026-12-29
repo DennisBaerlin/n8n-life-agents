@@ -39,7 +39,7 @@ text { font-family: var(--font); fill: var(--ink); }
   <path d="M49 74 H63" stroke="var(--hairline)" stroke-width="3" stroke-linecap="round" />
   <text class="lbl" x="114" y="50">Dein Handy</text>
   <path d="M47 170 a17 17 0 0 1 2 -34 a24 24 0 0 1 44 -8 a20 20 0 0 1 16 42 Z" fill="var(--bg-soft)" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round" transform="translate(-22 0)" />
-  <text class="lbl" x="114" y="152"><tspan x="114" dy="-11.5">Telegram im</tspan><tspan x="114" dy="23">Internet</tspan></text>
+  <text class="lbl" x="114" y="152">Das Internet</text>
   <g>
     <path d="M34 240 V226 M78 240 V226" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round" />
     <rect x="14" y="240" width="84" height="62" rx="10" fill="var(--bg-soft)" stroke="var(--ink)" stroke-width="2.5" />
@@ -58,8 +58,8 @@ text { font-family: var(--font); fill: var(--ink); }
   <rect class="ring on2" x="4" y="112" width="272" height="80" rx="14" />
   <rect class="ring on3" x="4" y="212" width="272" height="120" rx="14" />
   <rect class="ring on4" x="4" y="340" width="272" height="104" rx="14" />
-  <text class="cap on1" x="140" y="506"><tspan x="140" dy="-11">Du schreibst deinem</tspan><tspan x="140" dy="22">Assistenten auf dem Handy.</tspan></text>
-  <text class="cap on2" x="140" y="506"><tspan x="140" dy="-22">Telegram schickt die</tspan><tspan x="140" dy="22">Nachricht über das Internet</tspan><tspan x="140" dy="22">weiter.</tspan></text>
+  <text class="cap on1" x="140" y="506"><tspan x="140" dy="-11">Du öffnest auf dem Handy</tspan><tspan x="140" dy="22">deine Übersicht.</tspan></text>
+  <text class="cap on2" x="140" y="506"><tspan x="140" dy="-11">Dein Handy fragt über das</tspan><tspan x="140" dy="22">Internet zu Hause an.</tspan></text>
   <text class="cap on3" x="140" y="506"><tspan x="140" dy="-22">Deine FritzBox öffnet genau</tspan><tspan x="140" dy="22">einen Eingang, nur für diesen</tspan><tspan x="140" dy="22">Weg.</tspan></text>
   <text class="cap on4" x="140" y="506"><tspan x="140" dy="-11">Dein Rechner antwortet, deine</tspan><tspan x="140" dy="22">Daten bleiben zu Hause.</tspan></text>
 </svg>

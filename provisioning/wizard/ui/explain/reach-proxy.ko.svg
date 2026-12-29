@@ -40,7 +40,7 @@ text { font-family: var(--font); fill: var(--ink); }
   <path d="M49 74 H63" stroke="var(--hairline)" stroke-width="3" stroke-linecap="round" />
   <text class="lbl" x="114" y="50">내 휴대폰</text>
   <path d="M47 170 a17 17 0 0 1 2 -34 a24 24 0 0 1 44 -8 a20 20 0 0 1 16 42 Z" fill="var(--bg-soft)" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round" transform="translate(-22 0)" />
-  <text class="lbl" x="114" y="152"><tspan x="114" dy="-11.5">인터넷 속</tspan><tspan x="114" dy="23">텔레그램</tspan></text>
+  <text class="lbl" x="114" y="152">인터넷</text>
   <g>
     <rect x="22" y="228" width="68" height="88" rx="8" fill="var(--bg-soft)" stroke="var(--ink)" stroke-width="2.5" />
     <path d="M32 250 H66 M32 272 H66 M32 294 H66" stroke="var(--gray)" stroke-width="3" stroke-linecap="round" />

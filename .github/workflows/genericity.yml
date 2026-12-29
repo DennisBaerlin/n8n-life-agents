@@ -525,7 +525,7 @@ jobs:
           for p in / /rest/settings /healthz /webhook/../rest/settings; do test "$(w "$p")" = "Not Found"; done
           # Port 80 leitet auf HTTPS um (und dient der Zertifikats-Abfrage).
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: ci-edge.localhost' "http://$HOST_ADDR/")" = 308
-          test "$(st | jq -r .state)" = pending_activation
+          test "$(st | jq -r .state)" = ready
           # Zweiter Converge ist still (kein Neustart von wan).
           s1="$(docker inspect -f '{{.State.StartedAt}}' "$LA_PROJECT-wan")"
           docker exec "$LA_PROJECT-master" bash -c "$lib; DOMAIN=ci-edge.localhost reach_converge"

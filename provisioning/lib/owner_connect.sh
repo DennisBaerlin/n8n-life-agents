@@ -1,34 +1,32 @@
 # shellcheck disable=SC2034,SC1111  # SC1111: deutsche Anfuehrungszeichen in Nutzertexten gewollt; SC2034: OWNER_CONNECT_*/_INGRESS_HELP_SHOWN liest der Aufrufer (provision.sh, household_cli.sh)
-# owner_connect.sh — Gefuehrtes Ende der Installation: Erreichbarkeit (Weg nach aussen, lib/reach.sh) +
-# Telegram-Owner-Pairing. Gesourct (kein Shebang, kein set -e).
+# owner_connect.sh — Gefuehrtes Ende der Installation: Der Bot empfaengt Nachrichten + Telegram-Owner-Pairing.
+# Gesourct (kein Shebang, kein set -e).
 #
 # Ein Code-Pfad, zwei Aufrufer: owner_connect_guided am Ende von provision.sh main() und
 # `lifeagents household pair-owner` (Muster pkg_cmd_install: provision.sh + CLI teilen den Pfad).
 # Ablauf (interaktiv):
 #   1. schon gepairt? -> fertig.  Voraussetzungen fehlen / kein TTY -> "spaeter" (Recap nennt den Befehl).
-#   2. Erreichbarkeit: https://<domain> antwortet + Orchestrator aktiv + Telegram-Webhook gesetzt
-#      (getWebhookInfo ist das Pruefstor — ein lokaler HTTPS-Test besteht auch bei Hairpin-NAT/Split-DNS,
-#      wo Telegram trotzdem nicht durchkommt). Nicht erreichbar -> Hilfe zum Weg + Auswahl
-#      "Erneut pruefen / Spaeter". Webhook fehlt -> Orchestrator neu aktivieren (Telegram lehnt setWebhook
-#      ab, solange die Domain nicht aufloest).
+#   2. Holt der Dienst kern die Nachrichten bei Telegram ab (runtime.sh kern_receives)? Sonst Auswahl "Erneut pruefen /
+#      Spaeter". Eine Internet-Adresse braucht nur die Uebersicht; sie wird geprueft, haelt aber nichts auf.
 #   3. Pairing im Geraete-Code-Muster (RFC 8628 / `gh auth login`): Code armieren, Deep-Link
 #      t.me/<bot>?start=<code> zeigen (Telegram-Standard fuer Bot-Pairing), auf /start warten (DB-Poll).
 #      Ablauf (10 Min) -> nachfragen "Neuer Code / Spaeter" (RFC 8628 §3.5: kein Endlos-Re-Arm).
 #   4. Fertig einrichten: Workflows mit der echten chat_id neu deployen (core + registry-aktive Pakete; der
-#      Deploy meldet laufende Ausloeser vorher ab, kein n8n-Neustart noetig), Owner-Befehlsmenue setzen. Nicht-fatal.
+#      Deploy meldet laufende Ausloeser vorher ab, kein n8n-Neustart noetig), Owner-Befehlsmenue setzen, Dienst kern
+#      abgleichen (er lernt die chat_id erst hier). Nicht-fatal.
 #
 # Reads globals: N8N_DB_NAME, N8N_URL, N8N_API_KEY, N8N_PORT, DOMAIN, TELEGRAM_BOT_TOKEN, REPO_ROOT.
 # Ergebnis in OWNER_CONNECT_RESULT: connected | later | unavailable (+ OWNER_CONNECT_REASON; OWNER_CONNECT_FIX = der
 # passende Nachtrag-Satz fuer den Recap: fehlende Angabe -> `lifeagents reconfigure`).
 # Reuses (sourced siblings): _arm_owner_challenge/_set_bot_command_menus/_owner_psql (bootstrap_owner.sh),
-#   _owner_chat_id_db/deploy_workflows (deploy_workflows.sh), common.sh-Helfer.
+#   _owner_chat_id_db/deploy_workflows (deploy_workflows.sh), install_kern.sh, common.sh-Helfer.
 
 OWNER_CONNECT_RESULT=''
 OWNER_CONNECT_REASON=''
 OWNER_CONNECT_FIX=''
 _INGRESS_HELP_SHOWN=0
 _OC_PROBLEM=''
-_OC_ACT_ERR=''
+_OC_WAIT=0
 
 # emit_ingress_help <domain> — was der Nutzer fuer seinen Weg nach aussen tun muss (reach_ingress_help); ohne Domain nichts.
 emit_ingress_help() {
@@ -55,123 +53,46 @@ _oc_open_owner_rows() {
 
 _oc_is_chat_id() { printf '%s' "$1" | grep -qE '^[0-9]+$' && [ "$1" != "0" ]; }
 
-# _oc_webhook_info -> getWebhookInfo-JSON (leer bei Fehler). Token nur ueber den Config-Kanal.
-_oc_webhook_info() {
-  tg_api_curl "$TELEGRAM_BOT_TOKEN" getWebhookInfo -fsS --max-time 10 2>/dev/null || true
-}
-
-# _oc_webhook_known <getWebhookInfo-JSON> -> 0 nur bei einer gueltigen Telegram-Antwort (.ok == true). Ein curl-Fehler/
-#   Netz-Wackler liefert "" = „unbekannt", nicht „keine/falsche Adresse" (controller-runtime-Muster:
-#   bei Fehler nicht handeln) — sonst de-/reaktivierte jeder Wackler den Bot bzw. meldete eine falsche Diagnose.
-_OC_TG_UNKNOWN='Telegram ist gerade nicht erreichbar (Webhook-Stand unbekannt) — bitte gleich erneut prüfen'
-_oc_webhook_known() {
-  [ "$(printf '%s' "$1" | jq -r '.ok // false' 2>/dev/null || echo false)" = "true" ]
-}
-
-# _oc_activate_orchestrator <workflow-id> — de- + reaktivieren (zwingt n8n zu einem frischen setWebhook).
-#   0 = ok; sonst steht n8ns/Telegrams Fehlermeldung in _OC_ACT_ERR.
-_oc_activate_orchestrator() {
-  local id="$1" resp code
-  _OC_ACT_ERR=''
-  n8n_set_published unpublish "$id" -sS -o /dev/null 2>/dev/null || true
-  resp="$(n8n_set_published publish "$id" -sS -o - -w '\n%{http_code}' 2>/dev/null || true)"
-  code="$(printf '%s' "$resp" | tail -n1)"
-  case "$code" in 2*) return 0 ;; esac
-  _OC_ACT_ERR="$(printf '%s' "$resp" | sed '$d' | jq -r '.message // empty' 2>/dev/null || true)"
-  [ -n "$_OC_ACT_ERR" ] || _OC_ACT_ERR="HTTP ${code:-?}"
+# _oc_reachable — holt der Dienst kern die Nachrichten bei Telegram ab? 0 = ja; sonst der Grund in _OC_PROBLEM (not_running |
+#   not_receiving | bot_taken; Satz: _oc_problem_text). _OC_WAIT=1 = es fehlt vielleicht nur Zeit, der Wizard wartet dann statt zu melden.
+_oc_reachable() {
+  _OC_PROBLEM=''; _OC_WAIT=0
+  kern_receives && return 0
+  # Keine Antwort, oder der Dienst holt nichts ab, weil ihm Agenten fehlen: Das behebt nur ein neuer Lauf des Installers.
+  _OC_PROBLEM=not_running; _OC_WAIT=1
+  case "$(curl -fsS --max-time 2 "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null | jq -r 'select(.ingress.on == true) | .ingress.blocked // "frei"' 2>/dev/null || true)" in
+    frei)        _OC_PROBLEM=not_receiving ;;
+    # Der Dienst loescht eine Webadresse nie selbst und sieht ihr Fehlen erst bei seiner naechsten Pruefung, bis zu 60 s spaeter.
+    webhook_set) _OC_PROBLEM=bot_taken; _tg_post "${TELEGRAM_BOT_TOKEN:-}" deleteWebhook '{}' || true ;;
+    conflict)    _OC_PROBLEM=bot_taken; _OC_WAIT=0 ;;
+  esac
   return 1
 }
+# _oc_problem_text -> der Satz zu _OC_PROBLEM, derselbe wie im Wizard.
+_oc_problem_text() { local t; t="$(pkg_text core "wizard.connect.$_OC_PROBLEM")"; printf '%s' "${t//"{cmd}"/"$(_oc_repair_cmd)"}"; }
+_oc_repair_cmd() { printf '%s update' "$(rt_master_cli_hint tty)"; }
 
-# _oc_gateway_hint <http-code> — Klartext fuer "Eingang erreicht, n8n nicht" (502/503/504). Eigener Proxy: er muss die
-#   oeffentlichen Pfade an REACH_LAN_PORT dieses Rechners weiterleiten (Adresse = LA_HOST_IP der Start-App, falls da).
-_oc_gateway_hint() {
-  local ip
-  if [ "$(reach_mode)" = proxy ]; then
-    ip="$(_reach_hint LA_HOST_IP)"
-    printf 'Dein Reverse Proxy antwortet (Fehler %s), kommt aber nicht bis zu n8n durch. Prüfe: leitet er die Pfade %s per HTTP an http://%s:%s weiter? (Anzeige: lifeagents proxy show)' \
-      "$1" "$LA_PUBLIC_PATHS" "${ip:-<IP dieses Rechners>}" "$REACH_LAN_PORT"
-  else
-    printf 'Der Weg nach außen antwortet (Fehler %s), kommt aber nicht bis zu n8n durch — Details: lifeagents doctor' "$1"
-  fi
-}
-
-# _oc_reachable — ist der Bot von aussen erreichbar? 0 = ja; sonst Grund (Klartext) in _OC_PROBLEM.
-_oc_reachable() {
-  _OC_PROBLEM=''
-  _OC_WAIT=0   # 1 = nur Zeit fehlt (Zertifikat, DNS), der Wizard wartet dann statt zu melden
-  local code st id active info url
-  code="$(https_code "$DOMAIN")"
-  if [ "$code" = "000" ]; then
-    _OC_PROBLEM="https://${DOMAIN} antwortet nicht (DNS, Zertifikat, Reverse Proxy oder Port-Weiterleitung)"
-    _OC_WAIT=1
-    return 1
-  fi
-  # Aktive Probe der ganzen Kette: ein unbekannter Webhook-Pfad muss bis zu n8n durchgehen
-  # (n8n antwortet 404). 502/503/504 = der Proxy ist erreichbar, kommt aber nicht bis zu n8n durch — sofort
-  # erkannt, ohne erst auf ein /start und Telegrams Fehlermeldung zu warten.
-  code="$(https_code "${DOMAIN}/webhook/lifeagents-probe-$(rand_hex 4)")"
-  case "$code" in
-    502|503|504) _OC_PROBLEM="$(_oc_gateway_hint "$code")"; return 1 ;;
-  esac
-  st="$(n8n_orchestrator_state "$N8N_API_KEY" "$N8N_URL")"
-  if [ -z "$st" ]; then
-    _OC_PROBLEM="n8n antwortet nicht oder der Bot-Workflow fehlt ('lifeagents doctor' zeigt Details)"
-    return 1
-  fi
-  id="${st%%$'\t'*}"; active="${st#*$'\t'}"
-  info="$(_oc_webhook_info)"
-  url="$(printf '%s' "$info" | jq -r '.result.url // ""' 2>/dev/null || true)"
-  # Webhook-Zustand (_oc_webhook_known): Reaktivieren, wenn der Orchestrator inaktiv ist oder (bekannt
-  # ∧ URL zeigt nicht auf die Domain). Aktiv ∧ unbekannt -> nichts anfassen, „erneut prüfen" anbieten.
-  if [ "$active" = "true" ] && ! _oc_webhook_known "$info"; then
-    _OC_PROBLEM="$_OC_TG_UNKNOWN"
-    _OC_WAIT=1
-    return 1
-  fi
-  if [ "$active" != "true" ] || [ "${url#"https://${DOMAIN}/"}" = "$url" ]; then
-    if ! _oc_activate_orchestrator "$id"; then
-      _OC_PROBLEM="Telegram nimmt die Adresse noch nicht an: ${_OC_ACT_ERR}"
-      _OC_WAIT=1
-      return 1
-    fi
-    info="$(_oc_webhook_info)"
-    if ! _oc_webhook_known "$info"; then _OC_PROBLEM="$_OC_TG_UNKNOWN"; return 1; fi   # Wackler ≠ „keine Adresse"
-    url="$(printf '%s' "$info" | jq -r '.result.url // ""' 2>/dev/null || true)"
-    if [ "${url#"https://${DOMAIN}/"}" = "$url" ]; then
-      _OC_PROBLEM="Telegram hat keine Webhook-Adresse für ${DOMAIN} gespeichert (aktuell: ${url:-leer})"
-      return 1
-    fi
-  fi
-  return 0
-}
-
-# _oc_wait_reachable — Erreichbarkeit pruefen; bei Problem Hilfe zum Weg + Auswahl. 0 = erreichbar.
+# _oc_wait_reachable — warten, bis der Bot Nachrichten empfaengt; bei Problem Auswahl. 0 = er empfaengt.
 _oc_wait_reachable() {
   local choice
   while :; do
-    ui_step "Erreichbarkeit von https://${DOMAIN} prüfen"
+    ui_step 'Prüfen, ob der Bot Nachrichten empfängt'
     if _oc_reachable; then ui_step_done; return 0; fi
-    ui_step_bad "$_OC_PROBLEM"
-    if [ "$_INGRESS_HELP_SHOWN" -eq 0 ]; then
-      emit_ingress_help "$DOMAIN"
-    fi
-    choice="$(printf '%s\n' "Erneut prüfen (Reverse Proxy ist eingerichtet)	retry" "Später einrichten	later" \
-                | ui_choose 'Damit Telegram deinen Bot erreicht, muss der Reverse Proxy stehen:' 0)"
+    ui_step_bad "$(_oc_problem_text)"
+    choice="$(printf '%s\n' "Erneut prüfen	retry" "Später verbinden	later" | ui_choose 'Zum Verbinden muss der Bot Nachrichten empfangen:' 0)"
     [ "$choice" = "retry" ] || return 1
   done
 }
 
 # _oc_device_check ask|report — kommen auch Handy und Laptop bei deinem Server an? (common.sh reach_family/reach_assess,
-#   dieselbe Pruefung wie doctor). Telegram stellt nur ueber IPv4 zu; Geraete nehmen oft IPv6 — ein falscher AAAA-Eintrag
-#   (MyFRITZ!-Adresse der Box) faellt deshalb nur hier auf. Probe = ein zufaelliger, nicht geheimer /webhook/-Pfad (n8n
+#   dieselbe Pruefung wie doctor), nur dann laedt dort die Uebersicht. Geraete nehmen oft IPv6, ein falscher AAAA-Eintrag
+#   (MyFRITZ!-Adresse der Box) faellt sonst nicht auf. Probe = ein zufaelliger, nicht geheimer /webhook/-Pfad (n8n
 #   antwortet 404; dieselbe Antwort direkt und ueber die Domain = die Anfrage landete bei diesem n8n) -> gilt fuer alles
-#   hinter /webhook* (Uebersicht, Link-Knoepfe), ohne die geheime App-Adresse. Ein IPv4-Fehlschlag vom Server aus gilt
-#   nur dann als Hairpin-NAT (neutral), wenn Telegram nachweislich an genau diese Adresse zustellt (tg_webhook_delivers;
-#   im Zweig „bereits verbunden" ist das nicht vorausgesetzt, z. B. neue Domain noch nicht im Proxy). Nie blockierend: ask = bei offenem Punkt
+#   hinter /webhook* (Uebersicht, Link-Knoepfe), ohne die geheime App-Adresse. Nie blockierend: ask = bei offenem Punkt
 #   „Erneut prüfen / Später“ (Erstinstallation, Domain gerade geaendert), report = nur der Kasten (normales Update, ein
 #   bewusst belassener Zustand fragt nicht jedes Mal). Ohne TTY: still (doctor meldet weiterhin). Immer rc 0.
 _oc_device_check() {
-  local mode="${1:-report}" path r4 r6 kind text mark fams choice tg
+  local mode="${1:-report}" path r4 r6 kind text mark fams choice
   [ -n "${DOMAIN:-}" ] || return 0
   ui_interactive || return 0
   need_cmd node || return 0
@@ -180,9 +101,7 @@ _oc_device_check() {
     ui_step 'Erreichbarkeit für Handy und Laptop prüfen'
     r4="$(N8N_URL="http://127.0.0.1:${N8N_PORT:-5678}" reach_family "https://${DOMAIN}" "$path" 4)"
     r6="$(N8N_URL="http://127.0.0.1:${N8N_PORT:-5678}" reach_family "https://${DOMAIN}" "$path" 6)"
-    tg=0
-    if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && need_cmd jq && tg_webhook_delivers "$(_oc_webhook_info)" "$DOMAIN"; then tg=1; fi
-    reach_assess "$r4" "$r6" "$tg" "$DOMAIN"
+    reach_assess "$r4" "$r6" "$DOMAIN"
     if [ "$REACH_BAD" = 0 ]; then
       fams=''
       [ "$r4" = ok ] && fams='IPv4'
@@ -208,7 +127,7 @@ _oc_device_check() {
 
 # _oc_pair [person_id] — Code armieren, Deep-Link zeigen, auf /start warten. 0 = verbunden, 1 = spaeter/Fehler.
 _oc_pair() {
-  local person="${1:-}" bot code result exp fd frames i n key shown_at err_seen info err_date err_msg choice chat rc
+  local person="${1:-}" bot code result exp fd frames i n key shown_at err_seen choice chat rc
   fd="$(ui_fd)"
   bot="$(tg_api_curl "$TELEGRAM_BOT_TOKEN" getMe -fsS --max-time 10 2>/dev/null | jq -r '.result.username // empty' 2>/dev/null || true)"
   frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
@@ -249,20 +168,11 @@ EOF
           return 0
         fi
       fi
-      # Alle ~6 s: meldet Telegram einen Zustellfehler seit der Code-Anzeige? (einmal anzeigen)
-      if [ "$err_seen" -eq 0 ] && [ $((i % 30)) -eq 29 ]; then
-        info="$(_oc_webhook_info)"
-        err_date="$(printf '%s' "$info" | jq -r '.result.last_error_date // 0' 2>/dev/null || echo 0)"
-        if [ "${err_date:-0}" -ge "$shown_at" ] 2>/dev/null; then
-          err_msg="$(printf '%s' "$info" | jq -r '.result.last_error_message // ""' 2>/dev/null || true)"
-          { printf '\r\033[2K' >&"$fd"; } 2>/dev/null || true
-          case "$err_msg" in
-            *502*|*503*|*504*|*"Bad Gateway"*)
-              warn "Telegram meldet: ${err_msg}. $(_oc_gateway_hint "$(printf '%s' "$err_msg" | grep -oE '50[234]' | head -n1)") — ich warte weiter." ;;
-            *) warn "Telegram kann deinen Server gerade nicht erreichen: ${err_msg:-unbekannter Fehler} — Reverse Proxy prüfen; ich warte weiter." ;;
-          esac
-          err_seen=1
-        fi
+      # Alle ~6 s: empfaengt der Bot noch? (einmal anzeigen)
+      if [ "$err_seen" -eq 0 ] && [ $((i % 30)) -eq 29 ] && ! _oc_reachable; then
+        { printf '\r\033[2K' >&"$fd"; } 2>/dev/null || true
+        warn "$(_oc_problem_text) Ich warte weiter."
+        err_seen=1
       fi
       # Ablauf des Codes (10 Min, fn_arm_pairing_challenge)
       n=$(( $(date +%s) - shown_at ))
@@ -303,9 +213,13 @@ _oc_finalize() {
   pkgs="$(_owner_psql -tA -c "SELECT package FROM core.package_registry WHERE status IN ('active','inactive') AND package <> 'core' ORDER BY package;" 2>/dev/null || true)"
   for p in $pkgs; do deploy_workflows "$p" || return 1; done
   _set_bot_command_menus "${TELEGRAM_BOT_TOKEN:-}" || return 1
-  # Kein return 1: finalize_failed hiesse „Bestaetigungen im Chat gehen nicht“, und die Begruessung bliebe aus.
-  if declare -F install_kern >/dev/null; then _kern_leave_alone || install_kern || warn "Dienst kern läuft noch nicht — lifeagents doctor"; fi
+  _kern_leave_alone || install_kern || warn "Dienst kern läuft nicht oder nicht vollständig. Was fehlt, zeigt: $(rt_master_cli_hint) doctor"
+  # Holt der Dienst die Nachrichten ab, antwortet ohne ihn niemand; ob er das tut, sagt der rc von install_kern nicht. Auch mitten in
+  # einem Versionswechsel: Dann richtet ihn erst dessen Abschluss ein, und „verbunden“ wäre falsch.
+  ! kern_ingress_on || _oc_kern_ready "$chat"
 }
+# _oc_kern_ready <chat_id> — 0 = der Dienst holt Nachrichten ab, und der laufende Prozess kennt diese Nummer.
+_oc_kern_ready() { kern_receives && [ ! -e "$LA_KERN_DIR/restart.pending" ] && [ "$(_kern_env_old OWNER_CHAT_ID)" = "$1" ]; }
 
 # _oc_finalize_verified — der eine Abschluss nach dem Pairing (Terminal, Wizard, Reparatur): unter der Update-Sperre
 #   einspielen und nachpruefen, dass jeder Telegram-Knoten die Nummer des Owners traegt. rc0 nur nach bestandener Pruefung; sonst
@@ -376,7 +290,6 @@ owner_connect_guided() {
     return 0
   fi
   if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='kein Telegram-Bot-Token'; OWNER_CONNECT_FIX="$_reconf"; return 0; fi
-  if [ -z "${DOMAIN:-}" ]; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='keine Internet-Adresse (ohne öffentliche Adresse erreicht Telegram den Bot nicht)'; OWNER_CONNECT_FIX="$_reconf"; return 0; fi
   if [ -z "${N8N_API_KEY:-}" ]; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='n8n-Zugang fehlt (Owner-Bootstrap unvollständig)'; OWNER_CONNECT_FIX='Abhilfe: lifeagents update (richtet den n8n-Zugang neu ein)'; return 0; fi
   if ! _oc_owner_person_exists; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='Name/Geburtsdatum des Owners fehlen'; OWNER_CONNECT_FIX="$_reconf"; return 0; fi
   # Mehrere offene Hauptpersonen ohne Angabe: der Code gaelte der ersten nach Kennung, egal wer ihn antippt.
@@ -392,12 +305,15 @@ owner_connect_guided() {
   need_cmd jq || { OWNER_CONNECT_RESULT='later'; OWNER_CONNECT_REASON='jq fehlt'; return 0; }
 
   ui_section 'Verbindung zu Telegram'
-  if ! _oc_wait_reachable; then OWNER_CONNECT_RESULT='later'; OWNER_CONNECT_REASON='Reverse Proxy noch nicht erreichbar'; return 0; fi
+  if ! _oc_wait_reachable; then
+    if [ "$_OC_PROBLEM" = not_running ]; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='dein Assistent ist nicht vollständig gestartet'; OWNER_CONNECT_FIX="Abhilfe: $(_oc_repair_cmd)"; return 0; fi
+    OWNER_CONNECT_RESULT='later'; OWNER_CONNECT_REASON='der Bot empfängt noch keine Nachrichten'; return 0
+  fi
   _oc_device_check ask
   if ! _oc_pair "$person"; then OWNER_CONNECT_RESULT='later'; return 0; fi
   ui_step 'Bot auf dich einstellen'
   if ! _oc_finalize_verified; then
-    ui_step_bad "nicht fertig (${OC_FINALIZE_REASON}) — Bestätigungen im Chat gehen so nicht"
+    ui_step_bad "nicht fertig (${OC_FINALIZE_REASON}) — der Bot antwortet dir vielleicht noch nicht"
     OWNER_CONNECT_RESULT='unfinished'; OWNER_CONNECT_REASON="$OC_FINALIZE_REASON"; OWNER_CONNECT_FIX='Abhilfe: lifeagents household pair-owner'
     return 0
   fi

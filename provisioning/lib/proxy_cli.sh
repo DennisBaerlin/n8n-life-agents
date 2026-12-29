@@ -5,27 +5,28 @@
 
 # _proxy_compose_show — den Weg nach aussen und seinen Stand (reach_status_json) in Worten.
 _proxy_compose_show() {
-  local js state url dns days wh
+  local js state url dns days
   js="$(reach_status_json)"
   state="$(printf '%s' "$js" | jq -r '.state')"; url="$(printf '%s' "$js" | jq -r '.url')"
-  dns="$(printf '%s' "$js" | jq -r '.dns_name')"; days="$(printf '%s' "$js" | jq -r '.key_days_left // "" | if type == "number" and . < 0 then "" else . end')"
-  wh="$(printf '%s' "$js" | jq -r '.webhook')"
+  dns="$(printf '%s' "$js" | jq -r '.dns_name')"
+  # Nach einer neuen Anmeldung heißt das Gerät vielleicht anders; der Übersicht-Knopf öffnet bis zum nächsten Einspielen die Adresse aus core.env.
+  [ "$state" != ready ] || [ "$(read_env_value "$REACH_CORE_ENV" DOMAIN 2>/dev/null || true)" = "$dns" ] || state=other_address
+  days="$(printf '%s' "$js" | jq -r '.key_days_left // "" | if type == "number" and . < 0 then "" else . end')"
   ui_box 'Weg nach außen (Docker-Verbund)' <<EOF
 Weg:              $(case "$(reach_mode)" in tunnel) printf 'Tunnel (Tailscale Funnel)' ;; fritzbox) printf 'FritzBox' ;; proxy) printf 'eigener Reverse Proxy' ;; *) printf '— noch keiner gewählt' ;; esac)
 Stand:            $(_proxy_reach_state_text "$state")${url:+
 Link:             ${url}}
-Internet-Adresse: ${dns:-—}
-Telegram:         $(case "$wh" in ours) printf 'zeigt auf diese Adresse' ;; none) printf 'noch kein Webhook' ;; foreign) printf 'zeigt auf eine ANDERE Adresse' ;; *) printf 'gerade nicht prüfbar' ;; esac)${days:+
+Internet-Adresse: ${dns:-—}${days:+
 Tailscale-Anmeldung läuft ab in: ${days} Tag(en) — abschalten im Tailscale-Konto: Machines → Gerät → „Disable key expiry“}
 n8n-Editor:       nur auf diesem Rechner, http://127.0.0.1:${LA_EDGE_PORT:-<port>}
 EOF
 }
 
-# _proxy_reach_state_text <state> -> ein Satz fuer den Stand aus reach_status_json.
+# _proxy_reach_state_text <state> -> ein Satz fuer den Stand aus reach_status_json (dazu other_address, s. o.).
 _proxy_reach_state_text() {
   case "$1" in
-    ready)              printf 'bereit — Telegram erreicht den Bot' ;;
-    pending_activation) printf 'Weg steht, der Bot wird gleich umgestellt (oder: lifeagents update)' ;;
+    ready)              printf 'steht auf diesem Rechner — ob die Übersicht von außen lädt, zeigt: %s doctor' "$(rt_master_cli_hint)" ;;
+    other_address)      printf 'steht, aber dein Assistent nutzt noch nicht diese Internet-Adresse — übernehmen: %s update' "$(rt_master_cli_hint tty)" ;;
     needs_login)        printf 'bei Tailscale anmelden (Link unten)' ;;
     needs_machine_auth) printf 'Gerät im Tailscale-Konto freigeben (Machines)' ;;
     needs_funnel)       printf 'Funnel im Tailscale-Konto erlauben (Link unten)' ;;
@@ -51,9 +52,9 @@ proxy_cli() {
     show)  proxy_cmd_show "$@" ;;
     help|--help|-h)
       cat >&2 <<'HELP'
-lifeagents proxy show — wie Telegram deinen Bot erreicht und ob der Weg steht.
+lifeagents proxy show — über welchen Weg sich die Übersicht öffnet und ob er steht.
 
-  show                 Weg nach außen, Stand, Internet-Adresse und Telegram-Webhook anzeigen
+  show                 Weg nach außen, Stand und Internet-Adresse anzeigen
                        (beim eigenen Reverse Proxy auch die Pfade, die er weiterleiten muss). Braucht root.
 HELP
       ;;

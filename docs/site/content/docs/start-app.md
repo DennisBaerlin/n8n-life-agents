@@ -65,7 +65,7 @@ Die Fragen und Prüfregeln sind dieselben wie bei der Installation auf einem Ser
 
 ## Tunnel oder FritzBox? {#tunnel-oder-fritzbox}
 
-Damit Telegram deinem Bot Nachrichten zustellen kann, muss dein Rechner aus dem Internet erreichbar sein. Die App fragt darum „Wie soll Telegram deinen Rechner erreichen?“ und bietet zwei Wege an:
+Damit sich die [Übersicht](uebersicht-app.html) auf deinem Handy öffnet, muss dein Rechner aus dem Internet erreichbar sein. Den Chat betrifft das nicht, seine Nachrichten holt der Bot selbst bei Telegram ab. Die App fragt darum „Wie soll dein Handy deine Übersicht erreichen?“ und bietet zwei Wege an:
 
 - **Über einen sicheren Tunnel (empfohlen, vorausgewählt):** Du brauchst ein kostenloses Tailscale-Konto. Am Router änderst du nichts, und es geht auch bei Anschlüssen ohne eigene IPv4-Adresse (DS-Lite). Anleitung: [Tunnel einrichten](tunnel.html).
 - **Über meine FritzBox:** Du brauchst eine FritzBox mit eigener IPv4-Adresse, auf der Port 80 und 443 noch frei sind, und richtest zwei Freigaben auf deinen Rechner ein. Dafür kommst du ohne fremdes Konto aus. Anleitung: [FritzBox einrichten → Mit der Start-App](fritzbox.html#start-app).

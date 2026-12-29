@@ -68,5 +68,25 @@ Test-Wf 'Mehrzeiliger Parameter mit Namen ist rot' "    (New-HitlNote -Key 'fina
 Test-Wf 'Vorhanden-Pruefung ist gruen' "    (New-HitlLine 'finance.label.debit_account' `"(`$S.debit_account_name ? `$L.label : null)`" -If `"`$S.debit_account_name`")`n" $false
 Test-Wf 'Pg-Parameter ist gruen' "    -Params ([ordered]@{ account_name = '`$(''Start'').item.json.account_name' })`n" $false
 
+# Dieselben Regeln fuer ein Paket im Dienst kern.
+function Test-Kern([string]$Name, [string]$Ts, [bool]$ExpectRed, [string]$ExpectText = '') {
+    Test-LintCase -Lint $lint -Name $Name -Files @{ 'packages\x\manifest.json' = '{"runtime":"kern"}'; 'packages\x\kern\tools\t.ts' = $Ts } -ExpectRed $ExpectRed -ExpectText $ExpectText
+}
+Test-Kern 'kern: Karten-Zeile mit Namensfeld ist rot' "card: (p, c) => [`n  text('finance.label.account', c.account_name),`n]" $true 't.ts:2'
+Test-Kern 'kern: Karten-Zeile mit Label ist gruen' "card: (p, c) => [text('finance.label.account', c.label), text('finance.label.depot', x.depot_name_label || s.depot_name)]" $false
+Test-Kern 'kern: Konto-Key mit Modell-Eingabe ist rot' "card: (p) => [text('finance.label.depot', p.depot)]" $true 'finance.label.depot'
+Test-Kern 'kern: Parameter eines Hinweises mit Namensfeld ist rot' "card: (p, c) => [{ kind: 'note', value: 'finance.note.x', params: { pot: c.rate_pot_name } }]" $true 'rate_pot_name'
+Test-Kern 'kern: Vorhanden-Pruefung ist gruen' "card: (p, c) => [text('finance.label.debit_account', c.debit_account_name ? c.debit : null)]" $false
+Test-Kern 'kern: Titel-Parameter ist rot' "card: (p, c) => ({ title_params: { account: c.account_name } })" $true 'account_name'
+Test-Kern 'kern: Parameter nach einem Aufruf ist rot' "card: (p, c) => [{ kind: 'note', value: 'finance.note.x', params: { amount: eur(c.a), pot: c.rate_pot_name } }]" $true 'rate_pot_name'
+Test-Kern 'kern: Name ohne Objekt davor ist rot' "card: (p, { depot_name }) => [opt('finance.label.depot', depot_name)]" $true 'depot_name'
+Test-Kern 'kern: Kurzform im Parameter ist rot' "card: (p, { account_name }) => [note('finance.note.x', { account_name })]" $true 'account_name'
+Test-Kern 'kern: Feldname im Parameter mit Label ist gruen' "card: (p, c) => [note('finance.note.x', { account_name: c.account_label })]" $false
+Test-Kern 'kern: Zeile als Objekt ist rot' "card: (p, c) => [{ label: 'finance.label.account', kind: 'text', value: c.account_name }]" $true 'account_name'
+Test-Kern 'kern: Konto-Key mit x.name ist rot' "card: (p, from) => [change('finance.label.from', from.name)]" $true 'finance.label.from'
+Test-Kern 'kern: eigener Zeilen-Helfer ist rot' "const settlement = (n: V): CardLine => text('finance.label.x', n);`nexport default { card: (p, c) => [settlement(c.settlement_name)] };" $true 't.ts:2'
+Test-Kern 'kern: Name im SQL ist rot' "const Q = 'x';`nconst r = db.one(``SELECT a.name AS account FROM finance.accounts a WHERE a.id = `$1``, [id]);" $true 't.ts:2'
+Test-Kern 'kern: Label im SQL ist gruen' "const r = db.one(``SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) AS account FROM finance.accounts a WHERE a.id = `$1``, [id]);" $false
+
 if ($fails -eq 0) { Write-Host 'account_label_lint_test: alle Faelle bestanden' }
 exit $fails

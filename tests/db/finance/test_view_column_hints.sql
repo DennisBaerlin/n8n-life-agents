@@ -1,6 +1,6 @@
 -- ============================================================
 -- test_view_column_hints -- der Spalten-Spickzettel von postgres_select nennt nur echte Spalten--   Die Description von postgres_select (agent.finance + agent.finance_advisor) enthaelt aus
---   packages/finance/build/workflows/view_hints.ts je Ansicht die exakten Spaltennamen. Dieser Test prueft jede dort
+--   packages/finance/kern/lib/view_hints.ts je Ansicht die exakten Spaltennamen. Dieser Test prueft jede dort
 --   genannte Ansicht/Spalte gegen information_schema -- wird eine Spalte umbenannt, ist er rot. Die Zeilen zwischen
 --   view-hints:begin/end sind eine Kopie der Liste (der Test kann die TS-Datei nicht lesen); scripts/contract_lint.ps1
 --   (Check 31) prueft Mengengleichheit Liste <-> Kopie, damit beide nicht auseinanderlaufen.

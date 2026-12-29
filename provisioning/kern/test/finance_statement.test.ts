@@ -359,3 +359,16 @@ test('import_bank_export: kurze Karte wie in n8n, höchstens eine Frage darauf; 
     assert.match(String(got.tell_user), c.says);
   }
 });
+
+test('reconcile_bank_statement: scheitert nach der Buchung die Suche nach Daueraufträgen, kommt der fertige Satz trotzdem an', async () => {
+  const own = { ...STATEMENT, account_number: 'DE67000000000000000024' };
+  await saved('finance.fn_create_account', { name: 'Ohne Vorschläge', account_type: 'cash', currency: 'EUR', account_number: own.account_number, opening_balance: 2000, opening_balance_date: month.at(0, 0) });
+  const parked = await b.card(TOOL, { file_id: 'a1', doc_hint: 'Auszug', ...REPLY, collect_recurring: 'true' }, (await reader(own)).ctx);
+  await b.admin.many('ALTER FUNCTION finance.fn_import_stage_recurring(jsonb) RENAME TO fn_import_stage_recurring_away');
+  try {
+    const got = plain(await b.commit(parked));
+    assert.deepEqual([got.ok, got.recurring], [true, {}]);
+    assert.match(String(got.tell_user), /Ohne Vorschläge/);
+    assert.ok('question_open' in got, JSON.stringify(Object.keys(got)));
+  } finally { await b.admin.many('ALTER FUNCTION finance.fn_import_stage_recurring_away(jsonb) RENAME TO fn_import_stage_recurring'); }
+});

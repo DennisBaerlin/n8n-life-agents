@@ -61,10 +61,12 @@ $code = @'
 const SQL = `SELECT estate.fn_const($1) -- estate.fn_sql_kommentar(
   FROM core.fn_today()`;
 const PICK: Record<string, string> = { a: 'SELECT estate.fn_pick_a($1)', b: "SELECT estate.fn_pick_b($1)" };
+const SECOND = 'estate.fn_second';
 const db = (ctx: ReadContext) => ctx.db.as('estate_ro');
 export default defineWriteTool({
   description: 'Never call estate.fn_only_named( yourself',
   write: { fn: 'estate.fn_set', role: 'estate_rw' },
+  alsoWrites: [SECOND],
   async run(i, ctx) {
     const own = ctx.db.as('estate_rw');
     await own.fn<{ a: string }>('estate.fn_preview', { a: 1 });
@@ -75,7 +77,7 @@ export default defineWriteTool({
   },
 });
 '@
-$want = 'estate_ro|estate.fn_pick_a,estate_ro|estate.fn_pick_b,estate_rw|core.fn_today,estate_rw|estate.fn_const,estate_rw|estate.fn_preview,estate_rw|estate.fn_set'
+$want = 'estate_ro|estate.fn_pick_a,estate_ro|estate.fn_pick_b,estate_rw|core.fn_today,estate_rw|estate.fn_const,estate_rw|estate.fn_preview,estate_rw|estate.fn_second,estate_rw|estate.fn_set'
 foreach ($c in @(@{ n = 'Dienst: Rolle und fn aus db.as und write'; mf = '{ "runtime": "kern" }'; want = $want }, @{ n = 'Zwilling zaehlt nicht'; mf = '{}'; want = '' })) {
     $tree = New-TestTree @{ "$P/estate/manifest.json" = $c.mf; "$P/estate/kern/tools/x.ts" = $code }
     try { $got = @(Get-RoleCallPairs -Root $tree | ForEach-Object { "$($_.Role)|$($_.Fn)" } | Sort-Object) -join ',' } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
@@ -86,6 +88,10 @@ $tree = New-TestTree @{ "$P/estate/manifest.json" = '{ "runtime": "kern" }'; "$P
 try { $all = @(Get-KernRoleCalls (Join-Path $tree "$P/estate")); $bad = @($all | Where-Object { -not $_.Fn }) } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
 Check 'Dienst: je Zweig eine fn' ((@($all | Where-Object { $_.Fn } | ForEach-Object { $_.Fn }) -join ',') -eq 'estate.fn_e1,estate.fn_e2') ''
 Check 'Dienst: weitergereichte oder berechnete Rolle, SQL aus anderer Datei und berechnete fn werden gemeldet' ($bad.Count -eq 4 -and $bad[0].Where -match 'packages/estate/kern/lib/y\.ts') (($bad | ForEach-Object { $_.Where }) -join ',')   # lint-ignore: erfundener Pfad
+
+$tree = New-TestTree @{ "$P/estate/manifest.json" = '{ "runtime": "kern" }'; "$P/estate/kern/tools/z.ts" = "const A = 'estate.fn_a';`nexport default defineWriteTool({ alsoWrites: [A, IMPORTED], action: 'like estate.fn_other(', params: (i) => i });" }
+try { $all = @(Get-KernRoleCalls (Join-Path $tree "$P/estate") | ForEach-Object { "$($_.Fn)" }) } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
+Check 'Dienst: alsoWrites endet an seiner Klammer, ein nicht lesbarer Eintrag wird gemeldet' (($all -join ',') -eq 'estate.fn_a,') ($all -join ',')
 
 if ($fails -eq 0) { Write-Host 'PASS role_gap_lint_test' -ForegroundColor Green } else { Write-Host "role_gap_lint_test: $fails Fehler" -ForegroundColor Red }
 exit $fails

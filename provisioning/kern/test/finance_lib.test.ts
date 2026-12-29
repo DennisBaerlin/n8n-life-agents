@@ -1,9 +1,13 @@
 // Die geteilten Karten-Zeilen der Finanz-Werkzeuge, gegen den letzten n8n-Ablauf (fixtures/shipped/finance_lib.json).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { domKey, eur, interestSchedule, lines, rhythm, text, tpl } from '../../../packages/finance/kern/lib/card_lines.ts';
 import { change, changePlanned, nextDue } from '../../../packages/finance/kern/lib/change_lines.ts';
+import deferHandoffTask from '../../../packages/finance/kern/tools/defer_handoff_task.ts';
 import type { CardLine, CardSummary } from '../src/types.ts';
+import { REPO } from './helpers.ts';
 import { builtNodes, evaluate, manifestOf, nodeOf, shippedValues } from './tool_bench.ts';
 import type { Items } from './tool_bench.ts';
 
@@ -85,4 +89,12 @@ test('Änderungs-Karte: alt -> neu, geplant -> neu und die nächste Zahlung wie 
     assert.deepEqual(byLabel(own), byLabel(cards[i]!), what);
   }
   await sameCards('Sparplan: nächste Ausführung', 'tool_set_savings_plan', plan);
+});
+
+test('defer_handoff_task nennt genau die Gründe, für die der Textkatalog einen Satz hat', () => {
+  const texts = JSON.parse(readFileSync(join(REPO, 'packages/finance/locales/de.json'), 'utf8')) as Record<string, string>;
+  const codes = Object.keys(texts).flatMap((k) => /^finance\.handoff\.blocked\.(\w+)$/.exec(k)?.[1] ?? []).sort();
+  const field = deferHandoffTask.fields.blocked_code!.description;
+  assert.deepEqual(field.split('one of: ')[1]!.split(', ').sort(), codes);
+  for (const code of codes) assert.ok(deferHandoffTask.description.includes(code), code);
 });

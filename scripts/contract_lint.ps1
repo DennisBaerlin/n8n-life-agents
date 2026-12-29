@@ -120,7 +120,7 @@
 # PAKETE IM DIENST KERN (Manifest "runtime": "kern"): (1), (7), (9), (12b), (12g), (27), (48) lesen packages/<pkg>/kern/.
 #   Dort uebernehmen der Lader (provisioning/kern/src/loader.ts, rot in coverage.test.ts) (3), (6) und die Form der Felder aus (4), die Tests des
 #   Dienstes (2) (keyWatch in tool_bench.ts), *_id und Identitaet aus (4), (47) (coverage.test.ts), (36) (twin_coverage.test.ts).
-#   Ohne Nachfolger: (38), HANDOFF in (15).
+#   (38) -> finance_agent.test.ts (Beschreibung und Felder je Werkzeug gegen die Aufzeichnung). Ohne Nachfolger: HANDOFF in (15).
 #
 # Gerichtete Checks (Payload SUBSET-OF fn-Reads), bewusst keine Gleichheit: fns lesen auch
 # berechnete/aufgeloeste Keys, die kein Tool sendet. Umgekehrte Luecken (deklarierter

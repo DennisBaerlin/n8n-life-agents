@@ -496,3 +496,17 @@ test('Dateien über den echten Zugang gegen die Attrappe (ic42a bis ic42m, ic44c
   }
   assert.ok(!JSON.stringify(rows).includes(token), 'der Zugang steht nie im Protokoll');
 });
+
+// Fotos und PDFs reisen als base64: Was das Lesen erlaubt, muss auch durch das KI-Gateway passen.
+test('drei Dateien zu 6 MB: alle drei Blöcke, und die Anfrage bleibt unter dem Deckel des Gateways (ic43g)', async () => {
+  const files = makeTelegramFiles({ baseUrl: attrappen.tgUrl, token: 'test-fake-token' }, { log, wait: async () => {} });
+  const r = await read(['mock_big_6_a', 'mock_big_6_b,mock_big_6_c'], (f) => files.fetch(f));
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
+  assert.equal(r.blocks.filter((b) => b.type !== 'text').length, 3);
+  const source = readFileSync(join(REPO, 'provisioning/llm_gateway/server.js'), 'utf8');
+  const cap = Number(/const MAX_BODY = (\d+) \* 1024 \* 1024;/.exec(source)?.[1]) * 1024 * 1024;
+  assert.ok(Buffer.byteLength(JSON.stringify(r.blocks)) < cap, `Deckel ${cap}`);
+  const reader = readFileSync(join(REPO, 'packages/core/kern/lib/telegram_files.ts'), 'utf8');
+  // Der Rest der Anfrage (Anweisung, Werkzeuge) braucht auch Platz.
+  assert.ok(Number(/const MAX_TOTAL_BASE64 = (\d+) \* MB;/.exec(reader)?.[1]) * 1024 * 1024 + 1024 * 1024 <= cap);
+});

@@ -48,10 +48,10 @@ function Get-Mask([string]$s) {
     }
     return [string]::new($a)
 }
-function Find-Close([string]$Mask, [int]$Open) {
+function Find-Close([string]$Mask, [int]$Open, [string]$Pair = '()') {
     $d = 0
     for ($i = $Open; $i -lt $Mask.Length; $i++) {
-        if ($Mask[$i] -eq '(') { $d++ } elseif ($Mask[$i] -eq ')') { $d--; if ($d -eq 0) { return $i } }
+        if ($Mask[$i] -eq $Pair[0]) { $d++ } elseif ($Mask[$i] -eq $Pair[1]) { $d--; if ($d -eq 0) { return $i } }
     }
     return $Mask.Length
 }

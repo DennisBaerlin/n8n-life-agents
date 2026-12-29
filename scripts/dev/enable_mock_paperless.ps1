@@ -6,7 +6,7 @@
 # Die Installation setzt Adresse (paperless_url) und Mock-Token als Antworten (scripts/lib/test_stack.ps1 TestStackMockAnswers).
 # Was es tut (idempotent): die Attrappe <p>-mock-pl (tests/mock_paperless/server.js) neu starten (tests/mock_pod/start_mocks.sh pl),
 # die Adresse pruefen und einen `mock_paperless`-Block mit dem Log-Pfad auf dem Rechner ins State-File schreiben
-# (infra_test-Cases mit requires=mock_paperless).
+# (Faelle mit requires=mock_paperless).
 #
 # -Down: Attrappe und State-Block entfernen; die Adresse bleibt (Aufrufe scheitern dann).
 #

@@ -91,7 +91,10 @@ Write-Host '(5) Bezahlte Tests'
 $hook = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.claude\hooks\enforce_owner_window.ps1'))
 $hookLine = @($hook -split "`n" | Where-Object { $_ -match '\$isReset -or \$isRealConv' })[0]
 $hookNames = @([regex]::Match("$hookLine", "Get-ScriptRx '([^']+)'").Groups[1].Value -split '\|') + 'conversation_test'
-Assert 'Suiten-Liste gleich dem Treffer des Owner-Fenster-Hooks' ((@($hookNames | Sort-Object) -join ',') -eq (@($script:PaidSuites.Keys | Sort-Object) -join ',')) "Hook: $($hookNames -join ',')"
+# Eine Suite ohne Skript darf der Hook weiter sperren (in anderen Arbeitsordnern liegt es noch) oder schon vergessen haben.
+$live = @($script:PaidSuites.Keys | Where-Object { $_ -notin $script:PaidSuitesRetired } | Sort-Object)
+Assert 'Suiten-Liste gleich dem Treffer des Owner-Fenster-Hooks' ((@($hookNames | Where-Object { $_ -notin $script:PaidSuitesRetired } | Sort-Object) -join ',') -eq ($live -join ',')) "Hook: $($hookNames -join ',')"
+Assert 'als weggefallen gilt nur eine Suite ohne Skript' (-not @($script:PaidSuitesRetired | Where-Object { Test-Path -LiteralPath (Join-Path $PSScriptRoot "..\$_.ps1") }).Count)
 
 function LogLine([string]$Time, [string]$Label) { '{"t":"' + $Time + '","label":"' + $Label + '","requests":3,"cost_usd":0.1234}' }
 $lines = @(
@@ -139,11 +142,14 @@ try {
     Assert 'erster Satz: was die Tabelle zeigt und was nicht; hält die Freigabe nicht auf' (($sec -split "`n")[0] -eq '**Bezahlte Tests:** Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief, nicht, ob er bestanden hat. Sie hält die Freigabe nicht auf.')
     Assert 'abgebrochen steht dabei' ($sec -match '\(orch_test\) \| 04\.01\.2026, abgebrochen \|')
     Assert 'ohne Eintrag: nicht gelaufen' ($sec -match '\(conversation_test\) \| nicht gelaufen \(keine Aufzeichnung\) \|')
-    # monitor_probe schreibt nur beim Abbruch eine Zeile: ein Eintrag von ihr sagt nichts ueber den letzten Lauf.
+    # Alte Listen tragen noch Zeilen weggefallener Suiten: orch_test bleibt lesbar, monitor_probe schrieb nur beim Abbruch und zaehlt nicht.
     $probeRec = New-PaidRunRecord @((LogLine '2026-01-09T08:00:00Z' 'monitor_probe (abgebrochen)')) ([datetime]::UtcNow) $zone
     [System.IO.File]::WriteAllText($file, (ConvertTo-Json $probeRec -Depth 5), $u8)
     $probeSec = Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0'
-    Assert 'nicht festgehaltene Proben sagen das, auch mit altem Abbruch-Eintrag' ($probeSec -match '\(llm_pause_probe\) \| wird nicht aufgezeichnet \|' -and $probeSec -match '\(monitor_probe\) \| wird nicht aufgezeichnet \|')
+    Assert 'nicht festgehaltene Probe sagt das' ($probeSec -match '\(llm_pause_probe\) \| wird nicht aufgezeichnet \|')
+    Assert 'weggefallene Suite ohne Eintrag hat keine Zeile' ($probeSec -notmatch 'orch_test|monitor_probe' -and $probeSec -match '\(e2e_test\) \| nicht gelaufen')
+    $oldBeleg = Format-PaidRunSection (Read-PaidRunRecord (Join-Path $PSScriptRoot '..\..\docs\releases\v0.64.0.paid.json')) 'v0.64.0'
+    Assert 'echter alter Beleg mit orch_test bleibt lesbar' ($oldBeleg -match '\(orch_test\) \| \d\d\.\d\d\.\d{4}')
     Assert 'sagt: Teil-Läufe zählen, und ohne Aufzeichnung kann ein Test gelaufen sein' ($sec.Contains('nur einzelne Fälle') -and $sec.Contains('Auch ohne Aufzeichnung kann ein Test gelaufen sein'))
     $part = New-PaidRunRecord @((LogLine '2026-01-09T08:00:00Z' 'n8n_test finance_cases_handover')) ([datetime]::UtcNow) $zone
     [System.IO.File]::WriteAllText($file, (ConvertTo-Json $part -Depth 5), $u8)
@@ -193,7 +199,7 @@ try {
     $summary = Join-Path $tmp 'summary.md'
     $out = & pwsh -NoProfile -File $wtScript -Version v1.0.0 -Prerelease ja -Sha $sha -Summary $summary 2>&1
     $page = [System.IO.File]::ReadAllText($summary, $u8)
-    Assert 'die Anfrage zur Version trägt die Zeile je Suite (echtes Skript)' ($page -match '\(e2e_test\) \| 0[123]\.01\.2026 \|' -and $page -match '\(orch_test\) \| nicht gelaufen' -and "$out" -notmatch '::warning::')
+    Assert 'die Anfrage zur Version trägt die Zeile je Suite (echtes Skript)' ($page -match '\(e2e_test\) \| 0[123]\.01\.2026 \|' -and $page -match '\(judge_eval\) \| nicht gelaufen' -and "$out" -notmatch '::warning::')
     $out = & pwsh -NoProfile -File $wtScript -Version v2.0.0 -Prerelease ja -Sha $sha 2>&1
     Assert 'ohne Datei warnt der Lauf und nennt Claude den Befehl' ("$out" -match '::warning::.*-Version v2\.0\.0 -RecordPaidRuns')
     # Der Pruef-Weg liest die Datei; wuerde er beim Pruefen des Versions-Texts neu aufzeichnen, ueberschriebe er sie.

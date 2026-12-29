@@ -15,7 +15,7 @@
 --   * zusammengefuehrtes Update ohne entities (Offsets passten nicht mehr)
 --   * anderer Absender im selben Chat (Gruppe) wird nie verschmolzen; beanspruchte Zeilen verlieren ihren Payload
 --   * CHECKs: solo ohne Payload, unbeanspruchte text/file-Zeile behaelt ihn; record raeumt Zeilen > 2 min weg
--- Die Lock-/Schnappschuss-Paralleliaet prueft ein Ein-Sitzungs-Test nicht -> real_ingress_test (kind burst).
+-- Die Lock-/Schnappschuss-Paralleliaet prueft ein Ein-Sitzungs-Test nicht -> ingress_cases.test.ts (kind burst).
 -- BEGIN...ROLLBACK -> kein Residual-State.
 BEGIN;
 

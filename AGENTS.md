@@ -24,7 +24,7 @@ script and git hook runs in `pwsh`; the older PowerShell that ships with Windows
 3. `scripts/db_test.ps1 -Filter '*<subject>*'` — the deterministic DB tests for your own files against a throwaway Docker
    database (the full suite runs in CI; a full local run stops at once, see `scripts/lib/local_runs.ps1`).
 
-No API credits are needed for any of this. The paid LLM suites need your own Anthropic key in `.env` (`TEST_ANTHROPIC_API_KEY` for the agent suites, `ANTHROPIC_API_KEY` for `judge_eval` and `monitor_probe`).
+No API credits are needed for any of this. The paid LLM suites need your own Anthropic key in `.env` (`TEST_ANTHROPIC_API_KEY` for the agent suites, `ANTHROPIC_API_KEY` for `judge_eval`).
 
 ## Hard rules (the rest is in CLAUDE.md)
 

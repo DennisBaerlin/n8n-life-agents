@@ -3,7 +3,7 @@
 #
 # Der ephemere Test-Verbund (scripts/dev/bootstrap_test_stack.ps1) schreibt seine Verbindungsdaten
 # (URL der socat-Bruecke + frisch geminteter N8N_API_KEY) nach .local/n8ntest_state.<container>.json. Die Tier-
-# Skripte (infra_test/n8n_test/orch_test/e2e_test/multiturn_test) lesen sie hierueber, statt die
+# Skripte (n8n_test/e2e_test/multiturn_test/conversation_test) lesen sie hierueber, statt die
 # (abgeschaltete) Prod-Instanz aus .env zu nehmen — strukturell sauber raus aus Prod.
 #
 # Dot-sourcen + aufrufen:
@@ -13,12 +13,11 @@
 # Throw (kein Silent-Fallback): laeuft kein Test-Substrat, soll der Tier-Lauf mit klarer Anweisung
 # abbrechen statt versehentlich gegen eine fremde Instanz zu feuern.
 # Bibliothek, nur dot-sourcen. Funktionsgruppen: Verbindung und Ziel (Get-TestN8nConnection [-AllowMissing -> $null statt Throw],
-#   Get-TestN8nState, Get-TestN8nTarget, Invoke-TestN8nPsql/-PsqlFile); Attrappen-Logs (Get-/Clear-MockTelegramRequests,
-#   Get-/Clear-MockLlmRequests); HITL (Get-HitlResumeUrl, Invoke-HitlResume, Get-HitlTelegramSecret); LLM-Gateway und Kosten
-#   (Assert-LlmGatewayUpstream, Get-LlmUsage, Write-LlmCostReport); Fall-Vorbereitung (Initialize-AgentTestState, Reset-TestCaseState,
+#   Get-TestN8nState, Get-TestN8nTarget, Invoke-TestN8nPsql/-PsqlFile); Attrappen-Log (Get-/Clear-MockTelegramRequests); HITL (Get-HitlResumeUrl, Invoke-HitlResume, Get-HitlTelegramSecret); LLM-Gateway und Kosten
+#   (Assert-LlmGatewayUpstream, Get-LlmUsage, Write-LlmCostReport); Fall-Vorbereitung (Initialize-AgentTestState,
 #   Invoke-TestCaseSetup/-Teardown, Set-TestSenderPairing, Set-TestPackageOnboarding); Lauf (Send-TelegramIngress,
 #   Wait-ExecResolvingGates, Start-TestCron, Write-CaseAbort); runData (Get-ToolCall, Get-CalledTool, Get-AgentOutput);
-#   Textkatalog (Get-CatalogText, Test-TextHasKey).
+#   Textkatalog (Get-CatalogText).
 # Get-TestN8nStateFile: Pfad der Zustandsdatei (Haupt-Checkout, je Container) -> scripts/lib/n8ntest_state_file.ps1.
 . (Join-Path $PSScriptRoot '..\lib\n8ntest_state_file.ps1')
 # Namen, Log-Ordner und Attrappen-Ziele des Verbunds (eine Adresse); bringt Invoke-Native (test_common.ps1) mit.
@@ -172,7 +171,7 @@ function Invoke-TestN8nPsql {
 }
 
 # Set-TestCardPicture -Value false -- Bestaetigungs-Karten als Text-Fassung (cards.confirm_picture): die Suiten lesen den Kartentext aus dem
-# Telegram-Protokoll. Bilder prueft hitl_card_test.ps1, sie schaltet den Wert fuer ihre Laufzeit ein.
+# Telegram-Protokoll. Bilder prueft provisioning/kern/test/card_picture.test.ts.
 function Set-TestCardPicture {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][ValidateSet('true', 'false')][string]$Value)
     $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAq', '-c', "UPDATE core.config SET value = '$Value' WHERE category = 'cards' AND key = 'confirm_picture' RETURNING value;")
@@ -181,8 +180,7 @@ function Set-TestCardPicture {
 
 # Clear-HitlPending — Karte-offen-Sperre (agent.hitl_pending) im Substrat leeren. Ein per Stop-Exec beendeter
 # Gate-Lauf erreicht nie 'Close pending' -> seine Zeile sperrte den Owner-Chat bis zur TTL (16 Min) und jeder
-# Folgefall liefe in 'Reply card open'. Aufrufer: Initialize-AgentTestState, hitl_gate_test, real_ingress_test;
-# das SQL nutzt zusaetzlich Reset-TestCaseState (mock_route_test).
+# Folgefall liefe in 'Reply card open'. Aufrufer: Initialize-AgentTestState, conversation_test.
 # Ebenso die offenen Fragen (agent.chat_prompts, fluechtig): alle Router-Faelle laufen im selben Owner-Chat, eine offene
 # Frage eines Vorfalls setzte sonst open_prompt_agent (Router-Regel 2c) und lenkte den naechsten Fall zum Berater.
 # Tabelle fehlt (altes Substrat) -> to_regclass-Guard, kein Fehler.
@@ -461,30 +459,6 @@ function Invoke-HitlResume {
 # das ist zugleich der Discovery-Kanal fuer die exakten (sanitisierten) Tool-Function-Namen.
 $script:MockLlmLog = '/tmp/mock_llm.jsonl'
 
-# Get-MockLlmRequests — alle aufgezeichneten Entscheidungen als Objekte (aelteste zuerst). Leer = @().
-function Get-MockLlmRequests {
-    param(
-        [Parameter(Mandatory)][string]$Container,
-        [string]$LogFile = $script:MockLlmLog
-    )
-    return (Get-MockLogEntries -Container $Container -LogFile $LogFile)
-}
-
-# Clear-MockLlmRequests — Logdatei truncaten (Test-Isolation vor dem naechsten Fall).
-function Clear-MockLlmRequests {
-    param(
-        [Parameter(Mandatory)][string]$Container,
-        [string]$LogFile = $script:MockLlmLog
-    )
-    Clear-ContainerLogFiles -Container $Container -Paths $LogFile
-}
-
-# Clear-MockRequestLogs — Telegram- und LLM-Mock-Log zusammen leeren (ein docker exec statt zwei).
-function Clear-MockRequestLogs {
-    param([Parameter(Mandatory)][string]$Container)
-    Clear-ContainerLogFiles -Container $Container -Paths @($script:MockTelegramLog, $script:MockLlmLog)
-}
-
 # --- LLM-Gateway (provisioning/llm_gateway): Upstream-Waechter + Kosten-Report ---------------------
 # Alle Claude-Aufrufe des Substrats laufen ueber den Gateway-Container (127.0.0.1:8090 im Netz-Namensraum des anchor). Er schreibt
 # je Anfrage eine JSON-Zeile {"ev":"usage",...} (nur Token-Zahlen) in sein Container-Log. Die Suiten merken sich am Start einen
@@ -692,7 +666,7 @@ function Invoke-TestN8nPsqlFile {
 # Gate, das ueber das abgefangene Mock-Telegram aufgeloest wird. Diese Helfer kapseln die gemeinsame
 # Mechanik (Ingress aufloesen, Telegram-Update feuern, Owner pairen, Memory leeren, Execution zum
 # Terminalstatus treiben + jedes Gate ueber die signierte Resume-URL aufloesen). Genutzt von
-# real_ingress/orch_test/mock_route_test/n8n_test/e2e_test/multiturn_test — eine Quelle, kein Drift.
+# n8n_test/e2e_test/multiturn_test — eine Quelle, kein Drift.
 
 # Hoechste bestehende Execution-id eines Workflows (n8n vergibt global monotone Integer-ids). Vor dem
 # Feuern aufnehmen -> die eigene Execution ist danach die einzige mit id > diesem Wert (race-frei, kein
@@ -713,11 +687,6 @@ function Get-MaxExecId {
 # Start zurueck (waitForSubWorkflow=false) -> der Aufrufer wartet selbst auf die neue Execution (Get-MaxExecId vorher).
 # Ein Startfehler (kein Einstieg, unbekannte id) kommt als 'error' der Antwort und wirft hier, statt als stiller Timeout.
 # Test-TestCronHarness: $true, wenn das Substrat den Eingang hat (aelteres Substrat -> Zeitplan-Weg des Aufrufers).
-function Test-TestCronHarness {
-    param([Parameter(Mandatory)][string]$BridgeUrl, [Parameter(Mandatory)][string]$ApiKey)
-    $wf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$BridgeUrl/api/v1/$p" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }).data
-    return $null -ne ($wf | Where-Object { $_.name -eq 'core.cron_run.test_harness' -and $_.active })
-}
 function Start-TestCron {
     param([Parameter(Mandatory)][string]$BridgeUrl, [Parameter(Mandatory)][string]$Secret, [Parameter(Mandatory)][string]$WorkflowId,
           [int]$TimeoutSec = 60)
@@ -869,26 +838,14 @@ WHERE name = 'family';
 "@
 }
 
-# Rolle der Fixture-Person, der $ChatId gehoert (laut TestSenderUids), aus den family-Facts der Container-DB; '' = keine Fixture-Person
-# (Owner oder unbekannt). Dient dem Beleg, dass der Absender mit dieser Rolle im Agenten ankommt (mock_route_test).
-function Get-TestSenderRole {
-    param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][long]$ChatId)
-    $who = $script:TestSenderUids["$ChatId"]
-    if (-not $who) { return '' }
-    $q = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-c', "SELECT p->>'role' FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') p WHERE c.name = 'family' AND p->>'person_id' = '$who';")
-    if ($q.Code -ne 0) { throw "Rolle der Fixture-Person $who nicht lesbar: $($q.Output -join ' ')" }
-    return (@($q.Output | ForEach-Object { "$_".Trim() }) | Select-Object -First 1)
-}
-
 function Set-TestSenderPairing {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][long]$ChatId)
     $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', (Get-TestSenderPairingSql -ChatId $ChatId))
     if ($r.Code -ne 0) { throw "Absender-Pairing (Container-DB) fehlgeschlagen: $($r.Output -join "`n")" }
 }
 
-# Bot-Persona einer Person in den family-Facts setzen ('' oder 'neutral' = Key entfernen, wie fn_set_context_facts) bzw.
-# zuruecklesen ('' = Key fehlt). Konsumenten: real_ingress_test (persona_person/-before/expect_persona) und orch_test
-# (Case-Feld persona, Owner). Der Code wird nicht geprueft — der Validator der Container-DB lehnt Unbekanntes ab.
+# Bot-Persona einer Person in den family-Facts setzen ('' oder 'neutral' = Key entfernen, wie fn_set_context_facts),
+# fuer das Fall-Feld persona. Der Code wird nicht geprueft — der Validator der Container-DB lehnt Unbekanntes ab.
 function Set-TestPersonaFact {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$PersonId, [string]$Code = '')
     if ("$PersonId$Code" -match "'") { throw "Set-TestPersonaFact: kein Hochkomma in PersonId/Code." }
@@ -896,12 +853,6 @@ function Set-TestPersonaFact {
     $sql = "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', (SELECT jsonb_agg(CASE WHEN p->>'person_id' = '$PersonId' THEN $val ELSE p END) FROM jsonb_array_elements(metadata->'facts'->'persons') p)) WHERE name = 'family';"
     $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', $sql)
     return ($r.Code -eq 0)
-}
-function Get-TestPersonaFact {
-    param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$PersonId)
-    if ($PersonId -match "'") { throw "Get-TestPersonaFact: kein Hochkomma in PersonId." }
-    $q = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tA', '-c', "SELECT COALESCE(p->>'persona', '') FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') p WHERE c.name = 'family' AND p->>'person_id' = '$PersonId';")
-    return (@($q.Output | ForEach-Object { "$_".Trim() }) | Select-Object -First 1)
 }
 
 # Judge-Bundle schreiben (tests/agent/judge_bundle.json, transient = der letzte Lauf; e2e_test leert es vorher mit Clear-JudgeBundle) —
@@ -988,8 +939,7 @@ function Set-TestChatHistory {
 
 # Optionaler Haushalts-Onboarding-Vorzustand eines Cases (Case-Feld "onboarding": completed|unknown|skipped).
 # Self-contained je Case: der Fixture-Seed setzt alle Sektionen auf completed; Faelle, die einen neuen Nutzer
-# brauchen (Guide: "wo fangen wir an", "Haushalt ueberspringen"), setzen unknown. Eine Stelle fuer real_ingress_test,
-# n8n_test und mock_route_test. Ungueltiger Wert -> throw (der Treiber wertet den Case als FAIL).
+# brauchen (Guide: "wo fangen wir an", "Haushalt ueberspringen"), setzen unknown. Ungueltiger Wert -> throw (der Treiber wertet den Case als FAIL).
 function Get-HouseholdOnboardingSql([string]$Status) {
     if ($Status -notin @('completed', 'unknown', 'skipped')) { throw "Unbekannter onboarding-Wert '$Status' (erwartet completed|unknown|skipped)." }
     "UPDATE agent.guide_onboarding_state SET status = '$Status', status_changed_at = now();"
@@ -998,20 +948,6 @@ function Set-TestHouseholdOnboarding {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$Status)
     $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', (Get-HouseholdOnboardingSql $Status))
     if ($r.Code -ne 0) { throw "Onboarding-Vorbereitung fehlgeschlagen: $($r.Output -join "`n")" }
-}
-
-# Reset-TestCaseState — Vorbereitung je Fall in einem psql-Aufruf statt drei: jedes docker exec kostet auf
-# Docker Desktop (Windows) ~0,2 s Anlauf, bei ~250 Faellen je Komplettlauf Minuten. Inhalt = Clear-ChatSessionMemory
-# (ohne -SessionId uebersprungen) + Clear-HitlPending + Set-TestHouseholdOnboarding; dieselben SQL-Bausteine.
-function Reset-TestCaseState {
-    param([Parameter(Mandatory)][string]$Container, [string]$SessionId, [Parameter(Mandatory)][string]$Onboarding)
-    Enter-TestSubstrateLock
-    $parts = @()
-    if ($SessionId) { $parts += Get-ClearChatSessionMemorySql $SessionId }
-    $parts += $script:ClearHitlPendingSql
-    $parts += Get-HouseholdOnboardingSql $Onboarding
-    $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', ($parts -join "`n"))
-    if ($r.Code -ne 0) { throw "Fall-Vorbereitung fehlgeschlagen: $($r.Output -join "`n")" }
 }
 
 # Optionaler Paket-Onboarding-Vorzustand eines Cases (Case-Feld "package_onboarding": {"<pkg>.<section_key>":
@@ -1091,7 +1027,7 @@ function Invoke-TestCaseSetup {
 
 # Teardown (optional je Case, Feld teardown_sql): raeumt, was agent.fn_clear_e2e_data() nicht kennt (Zustand ohne __E2E__-Sentinel, den ein
 # setup_sql setzt, z. B. Plan-Zahlen in core_contexts), damit er spaetere Faelle nicht erreicht. Gleiche Regeln wie setup_sql (einfache
-# Hochkommas). Ablauf aller Treiber mit setup_sql (n8n_test, mock_route_test, e2e_test, multiturn_test): Register-TestCaseTeardown merkt
+# Hochkommas). Ablauf aller Treiber mit setup_sql (n8n_test, e2e_test, multiturn_test, conversation_test): Register-TestCaseTeardown merkt
 # das Feld vor dem setup_sql (es laeuft also auch, wenn das setup_sql mittendrin scheitert); Complete-TestCaseTeardown fuehrt es aus, und zwar
 # nach dem fn_clear_e2e_data des Falls, vor dem naechsten Fall und im finally am Lauf-Ende (rot, abgebrochen, Vorbereitung gescheitert: egal).
 # Complete wirft nie (laeuft im finally) und liefert die Fehlermeldung oder $null; der Treiber zaehlt sie als roten Fall.
@@ -1115,7 +1051,7 @@ function Complete-TestCaseTeardown {
     catch { return "Aufraeumen nach [$($p.id)]: $($_.Exception.Message)" }
 }
 
-# Agent-Test-Vorbereitung (n8n_test + mock_route_test + e2e_test, eine Stelle): der Test-Absender ist immer der gepairte
+# Agent-Test-Vorbereitung (n8n_test + e2e_test, eine Stelle): der Test-Absender ist immer der gepairte
 # Fixture-Owner (wie produktiv: der Owner schreibt dem Bot). Eine Zufalls-chat_id gehoerte keiner Person — dann
 # blieben per-Person-Gates zu, Haushalts-Schreibwege (adults_only, owner_only) lehnten ab und Agenten fragten
 # "wer schreibt?" statt zu handeln (z. B. estate/guide-Goldens). Die Case-Isolation haelt das Leeren der
@@ -1176,7 +1112,7 @@ function Get-ResolvedCardDecision { if ($script:LastGateResult.approved -and $sc
 #   $Approve=$false  -> decline (Routing-Tiers: Tool nimmt 'cancelled', kein Write)
 #   $Approve=$true   -> approve (E2E-Tier: der Write laeuft echt durch; mehrere Gates pro Lauf moeglich)
 # Korrelation race-frei: globale monotone Exec-id (Gate-id > $AfterId) + vor dem Feuern geleertes
-# Mock-Log (Clear-MockTelegramRequests bzw. Clear-MockRequestLogs). Resolvte Gates werden getrackt (kein Doppel-Resume).
+# Mock-Log (Clear-MockTelegramRequests). Resolvte Gates werden getrackt (kein Doppel-Resume).
 # Liefert das Terminal-Execution-Detail (mit .data) oder $null (Timeout ohne Execution).
 # Test-HitlTapExecution -- der Lauf ist nur die Verarbeitung eines Karten-Tipps (Route hitl). Seit der Tipp ueber den Orchestrator-Eingang
 # laeuft, liegt er zwischen den Laeufen des Falls; die Listen-API blendet den danach weiterlaufenden Hauptlauf aus.
@@ -1265,26 +1201,11 @@ function Get-CatalogText {
     if ($null -eq $v) { throw "Get-CatalogText: Key '$Key' fehlt in packages/$pkg/locales/$Lang.json" }
     [string]$v
 }
-function Get-CatalogFragments {
-    param([Parameter(Mandatory)][string]$Key, [Parameter(Mandatory)][string]$Lang, [int]$MinLength = 2)
-    @((Get-CatalogText $Key $Lang) -split '\{\w+\}|\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -ge $MinLength })
-}
 # Telegram escapt Legacy-Markdown (_ * ` [) mit Backslash -> fuer den Vergleich zuruecknehmen.
 function ConvertFrom-TgEscaped([string]$Text) { [regex]::Replace([string]$Text, '\\([_*`\[])', '$1') }
-# $true, wenn alle festen Stuecke des Keys (in $Lang, ohne -Lang in irgendeiner Katalogsprache) im Text stehen.
-function Test-TextHasKey {
-    param([Parameter(Mandatory)][string]$Text, [Parameter(Mandatory)][string]$Key, [string]$Lang)
-    $plain = ConvertFrom-TgEscaped $Text
-    $langs = if ($Lang) { @($Lang) } else { @('de', 'en', 'ko') }
-    foreach ($l in $langs) {
-        $frags = Get-CatalogFragments $Key $l
-        if ($frags.Count -gt 0 -and @($frags | Where-Object { -not $plain.Contains($_) }).Count -eq 0) { return $true }
-    }
-    return $false
-}
 
 # ===== Fall-Abbruch: eine Ausnahme im Fall ist ein roter Fall, kein Ende des Laufs =====
-# Gemeinsam fuer alle Treiber mit Fall-Liste (real_ingress, mock_route, infra, hitl_gate). Haeufigster Anlass: HTTP 500 vom
+# Gemeinsam fuer alle Treiber mit Fall-Liste. Haeufigster Anlass: HTTP 500 vom
 # Eingang unter Last ("Regular expression execution timed out", n8n-Zeitschutz). Einbau je Fall:
 #   foreach ($tc in $cases) {
 #       try { Test-ForceAbort $tc.id $ForceAbortId; ...Fall...; $failed++ bei rot... }
@@ -1346,15 +1267,6 @@ function Assert-ForceAbortFired([string]$ForceAbortId) {
     return 0
 }
 
-# Sprache des Owners in der Familien-Context-Zeile setzen; leerer Code entfernt sie (Rueckfall auf den Standard).
-function Set-OwnerLanguage {
-    param([Parameter(Mandatory)][string]$Container, [string]$Code)
-    $patch = if ($Code) { "p || jsonb_build_object('language', '$Code')" } else { "p - 'language'" }
-    $sql = "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', (SELECT jsonb_agg(CASE WHEN p->>'person_id' = 'owner' THEN $patch ELSE p END) FROM jsonb_array_elements(metadata->'facts'->'persons') p)) WHERE name = 'family';"
-    $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', $sql)
-    if ($r.Code -ne 0) { throw "Owner-Sprache setzen fehlgeschlagen: $($r.Output -join ' ')" }
-}
-
 # ===== Test-Eingaenge (Harness-Webhooks) =====
 # Ein Client-Timeout ist hier der Normalfall: der Eingang antwortet erst, wenn das Gate nach dem Tipp auf die Karte endet
 # (die Aufrufer warten selbst auf Karte bzw. Execution). Alles andere (HTTP-Fehler, Port zu, falsches Secret) ist ein Ausfall
@@ -1366,21 +1278,8 @@ function Test-RestTimeout($ErrorRecord) {
     }
     return $false
 }
-function Send-HarnessRequest {
-    param([Parameter(Mandatory)][string]$Uri, [Parameter(Mandatory)][hashtable]$Headers, [Parameter(Mandatory)][hashtable]$Body, [int]$TimeoutSec = 4)
-    Enter-TestSubstrateLock
-    $json = ($Body | ConvertTo-Json -Compress -Depth 10)
-    try {
-        Invoke-RestMethod -Uri $Uri -Method Post -Headers $Headers -TimeoutSec $TimeoutSec -ContentType 'application/json; charset=utf-8' `
-            -Body ([System.Text.Encoding]::UTF8.GetBytes($json)) | Out-Null
-    } catch {
-        if (Test-RestTimeout $_) { return }
-        $reason = Get-CaseAbortReason $_
-        throw (New-Object System.Exception ("Test-Eingang ${Uri}: $reason"), $_.Exception)
-    }
-}
 
-# ===== Agent-runData lesen (n8n_test, multiturn_test, e2e_test, orch_test, mock_route_test) =====
+# ===== Agent-runData lesen (n8n_test, multiturn_test, e2e_test) =====
 # Alle Tool-Calls (Read + Write) eines Agent-Nodes als @{ tool; input; inputObj }.
 # Quelle 1: die Werkzeug-Knoten im runData (Ein- oder Ausgang ai_tool, je Aufruf ein Lauf mit startTime), zeitlich sortiert.
 # Der Aktions-Log des Agent-Knotens nennt bei mehreren Aufrufen nacheinander nur den letzten (Selbsttest tool_call_order_test.ps1)
@@ -1503,13 +1402,4 @@ function Test-ToolArg([object]$InputObj, [object]$Expected) {
         }
     }
     return $errs
-}
-
-# Erwarteter fester Text aus dem Textkatalog (packages/<pkg>/locales/<lang>.json), damit ein Test nie eine Kopie des Wortlauts traegt.
-function Get-LocaleText([string]$Pkg, [string]$Lang, [string]$Key) {
-    $root = git -C $PSScriptRoot rev-parse --show-toplevel
-    $f = Join-Path $root "packages\$Pkg\locales\$Lang.json"
-    $v = ([System.IO.File]::ReadAllText($f, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json).$Key
-    if (-not $v) { throw "Locale-Text fehlt: $Pkg/$Lang $Key" }
-    [string]$v
 }

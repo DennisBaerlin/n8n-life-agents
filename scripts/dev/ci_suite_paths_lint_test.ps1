@@ -23,7 +23,7 @@ Check 'Punkt ist woertlich' (-not ('configXui' -cmatch (ConvertTo-CiGlobRegex 'c
 $sel = Join-Path $Repo 'scripts/ci_affected_suites.ps1'
 function Select-Suites([string]$Changed) { return ((& pwsh -NoProfile -File $sel -Changed $Changed) -join '').Trim() }
 Check 'nur Doku -> keine Suite' ((Select-Suites 'docs/reference/scripts.md') -eq 'NONE')
-Check 'Treiber -> nur seine Suite' ((Select-Suites 'scripts/dev/cron_text_test.ps1') -eq 'cron_text')
+Check 'Treiber -> nur seine Suite' ((Select-Suites 'scripts/dev/bot_menu_test.ps1') -eq 'bot_menu')
 Check 'Fall-Daten von backup -> backup' ((Select-Suites 'tests/backup/cases.sh') -eq 'backup')
 Check 'Paket -> alle' ((Select-Suites 'packages/core/manifest.json') -eq 'ALL')
 Check 'unbekannte Datei -> alle (lieber zu viel)' ((Select-Suites 'neu/datei.txt') -eq 'ALL')

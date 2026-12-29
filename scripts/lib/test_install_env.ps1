@@ -51,7 +51,7 @@ function Get-TestInstallEnvMap([string]$RepoRoot) {
 
 # Get-TestDevSwitches -- feste Schalter jeder Test-Installation, Reihenfolge = Zeilen-Reihenfolge der Zusatz-Zeilen:
 #   TEST_HARNESS_HEADER=X-Test-Auth     die Harness-Webhooks nutzen httpHeaderAuth und alle Test-Skripte senden X-Test-Auth;
-#                                       inject_credentials.sh nimmt sonst x-harness-secret -> infra_test bekaeme 403.
+#                                       inject_credentials.sh nimmt sonst x-harness-secret -> die Suiten bekaemen 403.
 #   LIFEAGENTS_HITL_CHAT_APPROVAL       true nur mit -HitlChatApproval: das Substrat hat keine echte Domain, die Selbst-Probe in
 #                                       deploy_workflows.sh (_hitl_chat_approval) bliebe sonst bei Link-Knoepfen (Prod-Weg ohne Domain).
 #   LIFEAGENTS_DEPLOY_FULL              1 nur mit -FullDeploy (Not-Schalter, sonst nur neue/geaenderte Workflows).
@@ -66,7 +66,7 @@ function Get-TestInstallEnvMap([string]$RepoRoot) {
 #                                       n8n-Start Feed und 5 Jahre EZB aus dem echten Netz: ~160 Waehrungen und ~38000 Kurse in jedem
 #                                       Substrat, Faelle mit eigenen Kursen (ON CONFLICT DO NOTHING) liefen gegen Zufallswerte. Der Seed setzt den
 #                                       Wert, bevor das Paket seine Workflows bekommt (ein `config set` danach kaeme zu spaet); ein Fall, der den
-#                                       Abruf braucht, schaltet ihn selbst ein und danach wieder aus (cron_text_cases ctf09). Der Marktpreis-Abruf
+#                                       Abruf braucht, schaltet ihn selbst ein und danach wieder aus. Der Marktpreis-Abruf
 #                                       bleibt per cron_enable an: tool_book_stock_buy ruft ihn beim Kauf als Sofort-Abruf, die e2e-Faelle nutzen
 #                                       das. Der Substrat-Unterschied zur Auslieferung (Kurs-Abruf aus) ist gewollt; fn_fx_feed_gap und die
 #                                       Berater-Hinweise pruefen die DB-Tests mit eigener Config. Waechter: scripts/dev/test_stack_test.ps1
@@ -77,7 +77,7 @@ function Get-TestInstallEnvMap([string]$RepoRoot) {
 #   SCHEDULE_QUIET_DEFAULTS=1           Zeitgeber mit Standard-Zeitplan werden abgeschaltet eingespielt (provisioning/lib/quiet_schedules.sh):
 #                                       Suiten sehen so zu jeder Uhrzeit nur Nachrichten, die sie selbst ausloesen. Suiten starten Crons ueber
 #                                       'Test run' (Start-TestCron); wer den echten Zeitgeber braucht, stellt ihn per `lifeagents config set
-#                                       schedule` auf einen anderen Wert, `reset` stellt ihn wieder still. Waechter: scripts/infra_test.ps1,
+#                                       schedule` auf einen anderen Wert, `reset` stellt ihn wieder still. Waechter:
 #                                       tests/mock_runtime/quiet_schedule_cases.sh.
 function Get-TestDevSwitches {
     param([switch]$HitlChatApproval, [switch]$FullDeploy, [string]$SerialTools = '')

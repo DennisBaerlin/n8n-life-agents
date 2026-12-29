@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# Bausteine fuer orch_test und conversation_test: aus dem Fall-Feld router_history das Gedaechtnis des Routers und der Agenten bauen,
+# Bausteine fuer conversation_test: aus dem Fall-Feld router_history das Gedaechtnis des Routers und der Agenten bauen,
 # die echte Werkzeug-Eingabe fuer den Bewerter lesen, Faelle wiederholen. Rein bis auf das Lesen des Bauplans und Set-TestRouterHistory
 # (schreibt in die Test-Datenbank), per Dot-Sourcing laden. Selbsttest dev/router_history_test.ps1; den Schreibweg pruefen die
 # Faelle cr01/cr02 (conversation_cases_router.json) auf der Attrappe.
@@ -83,7 +83,7 @@ function Get-RouterToolInput([object]$RunData, [scriptblock]$GetExec) {
 
 # Fall-Feld expected_route_via: neben der strengen Route (Test-ExpectedRoute) gilt auch, dass der Verteiler erst $Via ruft, dieser mit der
 # Abgabe-Zeile antwortet und der Verteiler danach nur noch $Expected ruft. $Tools in Aufruf-Reihenfolge (Get-ToolCall), weil Get-RoutedAgent
-# nach Manifest ordnet. Uebernimmt das feste Netz statt des Verteilers, bleibt der Fall rot: das pruefen die real_ingress-Faelle.
+# nach Manifest ordnet. Uebernimmt das feste Netz statt des Verteilers, bleibt der Fall rot: das pruefen die real_ingress_cases im Dienst (ingress_cases.test.ts).
 function Test-RouteVia {
     param([Parameter(Mandatory)][object]$RunData, [AllowEmptyCollection()][string[]]$Tools = @(), [string]$Expected, [string]$Via, [Parameter(Mandatory)]$RouteAgents)
     if (-not $Via -or -not $Expected) { return $false }
@@ -145,6 +145,6 @@ function Get-RepeatSummary([object[]]$Row, [string[]]$Planned) {
     $Row = @($Row) + @($Planned | Where-Object { $_ -cnotin @($Row.id) } | ForEach-Object { [pscustomobject]@{ id = $_; pass = $false; route = '(Abbruch)' } })
     foreach ($g in ($Row | Group-Object { ($_.id -split '#')[0] })) {
         $routes = @($g.Group | Group-Object route | Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', '
-        "$($g.Name): Route richtig $(@($g.Group | Where-Object pass).Count)/$($g.Count) ($routes)"
+        "$($g.Name): richtig $(@($g.Group | Where-Object pass).Count)/$($g.Count) ($routes)"
     }
 }

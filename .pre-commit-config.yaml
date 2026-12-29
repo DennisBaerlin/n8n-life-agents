@@ -467,7 +467,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_abort_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/(case_abort_test|test_n8n_state|hitl_gate_test|mock_route_test|real_ingress_test)\.ps1$|^scripts/(infra_test|n8n_test|e2e_test|multiturn_test|conversation_test)\.ps1$
+        files: ^scripts/dev/(case_abort_test|test_n8n_state)\.ps1$|^scripts/(n8n_test|e2e_test|multiturn_test|conversation_test)\.ps1$
 
       - id: paid-guard-test
         priority: 10
@@ -476,7 +476,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/paid_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/paid_guard_test|dev/test_n8n_state|lib/paid_guard|lib/judge_record|n8n_test|orch_test|e2e_test|multiturn_test|conversation_test|monitor_probe|judge_eval)\.ps1$
+        files: ^scripts/(dev/paid_guard_test|dev/test_n8n_state|lib/paid_guard|lib/judge_record|n8n_test|e2e_test|multiturn_test|conversation_test|judge_eval)\.ps1$
 
       - id: date-placeholder-test
         priority: 10
@@ -521,7 +521,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_free_gates_filter_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/(run_free_gates|run_free_gates_filter_test|real_ingress_test)|infra_test|lib/(mock_scenarios|test_stack|twin_run|test_common))\.ps1$
+        files: ^scripts/(dev/(run_free_gates|run_free_gates_filter_test|lib/run_outcome_checks)|conversation_test|lib/(mock_scenarios|test_stack|router_history|test_common))\.ps1$
 
       - id: next-step-marker-test
         priority: 10
@@ -548,7 +548,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_teardown_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/(case_teardown_test|test_n8n_state|mock_route_test)|n8n_test|e2e_test|multiturn_test)\.ps1$
+        files: ^scripts/(dev/(case_teardown_test|test_n8n_state)|n8n_test|e2e_test|multiturn_test)\.ps1$
 
       - id: chat-sender-test
         priority: 10
@@ -557,7 +557,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/chat_sender_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/(chat_sender_test|test_n8n_state|mock_route_test)|n8n_test)\.ps1$
+        files: ^scripts/(dev/(chat_sender_test|test_n8n_state)|n8n_test)\.ps1$
 
       - id: tool-call-order-test
         priority: 10
@@ -580,11 +580,11 @@ repos:
       - id: router-history-test
         priority: 10
         stages: [manual]
-        name: router_history_test (the orchestrator suite fills the memory of the agents, hands the judge the real tool input and skips quarantined cases)
+        name: router_history_test (conversation_test fills the memory of the agents, hands the judge the real tool input and skips quarantined cases)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/router_history_test.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/(build/workflows/|kern/agents/|manifest\.json$)|tests/agent/(core/orch_cases[^/]*|finance/finance_cases_handover)\.json$|scripts/(lib/(router_history|config_reads|next_step_marker|choices_marker)|dev/router_history_test|build/lib/agent_routing|orch_test|e2e_test)\.ps1$)
+        files: ^(packages/[^/]+/(build/workflows/|kern/agents/|manifest\.json$)|tests/agent/(core/orch_cases[^/]*|finance/finance_cases_handover)\.json$|scripts/(lib/(router_history|config_reads|next_step_marker|choices_marker)|dev/router_history_test|build/lib/agent_routing|conversation_test|e2e_test)\.ps1$)
 
       - id: lay-metrics-test
         priority: 10
@@ -786,7 +786,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/suite_cases_test.ps1
         pass_filenames: false
-        files: ^scripts/(build/lib/agent_cases|lib/mock_scenarios|dev/suite_cases_test|mock_lint|n8n_test|orch_test|e2e_test|multiturn_test|conversation_test|infra_test|monitor_probe|dev/(real_ingress|mock_route|cron_text)_test)\.ps1$
+        files: ^scripts/(build/lib/agent_(cases|routing)|lib/(mock_scenarios|git_sandbox)|dev/suite_cases_test|mock_lint|llm_suite_advice|n8n_test|e2e_test|multiturn_test|conversation_test)\.ps1$
 
       - id: installer-shell-lint
         priority: 10
@@ -1243,15 +1243,6 @@ repos:
         pass_filenames: false
         files: ^(scripts/.*\.ps1|\.claude/skills/.*\.md)$
 
-      - id: probe-window-test
-        priority: 10
-        stages: [manual]
-        name: probe_window_test (monitor_probe_test computes its reminder window after waiting past the hour change; injected clock, no substrate)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/probe_window_test.ps1
-        pass_filenames: false
-        files: ^scripts/(dev/probe_window_test|lib/probe_window)\.ps1$
-
       - id: cron-toggle-lint-test
         priority: 10
         stages: [manual]
@@ -1618,11 +1609,10 @@ repos:
         files: '^(docs/site/|scripts/build_site\.ps1$)'
         stages: [manual]
 
-      # Soft pre-push checks (never block, exit 0): reachability-gated infra_test + external
-      # contract_test as warnings (a briefly unreachable VM must not block a push).
+      # Soft pre-push check (never blocks, exit 0): an external API being down must not block a push.
       - id: infra-softcheck
         priority: 10
-        name: infra_test + contract_test (soft; warning only)
+        name: contract_test (soft; warning only)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/infra_softcheck.ps1
         pass_filenames: false

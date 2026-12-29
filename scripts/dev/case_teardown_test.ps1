@@ -48,18 +48,14 @@ $drivers = @{
     'scripts\n8n_test.ps1'              = $true
     'scripts\e2e_test.ps1'              = $true
     'scripts\multiturn_test.ps1'        = $true
-    'scripts\dev\mock_route_test.ps1'   = $true
 }
 foreach ($rel in $drivers.Keys) {
     $t = [System.IO.File]::ReadAllText((Join-Path $repo $rel), $utf8)
     $reg = $t.IndexOf('Register-TestCaseTeardown $tc'); $setup = [regex]::Match($t, '(try \{ |^\s*)Invoke-TestCaseSetup -Container', 'Multiline').Index
     $completeCount = ([regex]::Matches($t, 'Complete-TestCaseTeardown -Container \$Container')).Count
     Assert-That ($reg -ge 0 -and $reg -lt $setup) "$rel merkt teardown_sql vor dem setup_sql"
-    $expect = if ($rel -like '*mock_route_test*') { 1 } else { 2 }   # mock_route_test: ein finally je Fall; sonst vor dem naechsten Fall + am Lauf-Ende
-    Assert-That ($completeCount -ge $expect) "$rel fuehrt es aus ($completeCount Stellen, mind. $expect)"
+    Assert-That ($completeCount -ge 2) "$rel fuehrt es aus: vor dem naechsten Fall und am Lauf-Ende ($completeCount Stellen)"
 }
-$mr = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\mock_route_test.ps1'), $utf8)
-Assert-That ($mr -match '(?s)finally \{[^}]*fn_clear_e2e_data[^}]*\}?[^}]*Complete-TestCaseTeardown') 'mock_route_test: im finally jedes Falls, nach dem fn_clear_e2e_data'
 
 Write-Host "precondition_sql (Invoke-TestCaseSetup -Precondition)"
 $script:Out = @('t')

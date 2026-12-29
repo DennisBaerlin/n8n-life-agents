@@ -1403,7 +1403,7 @@ return { json: Object.assign({}, $input.item.json, { stale_tap: stale }) };
 # -Rows statt -Buttons = mehrere Reihen (Array von Button-Arrays, z. B. ein Knopf je Reihe).
 # Data ist kein Nutzer-Text (kein parse_mode) -> nicht escapt, darf eine n8n-Expression sein
 # (z. B. "={{ 'confirm:' + ... }}"). n8n baut daraus reply_markup.inline_keyboard (GenericFunctions
-# addAdditionalFields: rows[].row.buttons[].{text, additionalFields.callback_data}); hitl_gate_test prueft es.
+# addAdditionalFields: rows[].row.buttons[].{text, additionalFields.callback_data}).
 function New-TelegramInlineKeyboardSendNode {
     param([string]$Name, [int[]]$Pos, [string]$TextExpr, [array]$Buttons, [array]$Rows, [Parameter(Mandatory)][string]$Message, [string]$ReplyWhenJs,
           [string]$ChatIdExpr = '__OWNER_CHAT_ID__',
@@ -1693,7 +1693,7 @@ function Build-Workflow {
     # Test-Startpunkt je Cron: ein Workflow mit dem Zeitplan-Trigger bekommt
     # generisch einen zweiten Einstieg 'Test run' (Build-Trigger, Eingaben leer bis auf chat_id) mit denselben Kanten. Der
     # Test-Eingang core.cron_run.test_harness (nur Test-Instanzen) startet den Cron darueber sofort, statt den Zeitplan
-    # auf jede Minute zu stellen und zu warten (cron_text_test). Nur aus n8n selbst erreichbar; kein Cron liest seinen
+    # auf jede Minute zu stellen und zu warten. Nur aus n8n selbst erreichbar; kein Cron liest seinen
     # Trigger-Knoten, der Lauf ist mit jedem Start-Item identisch.
     $sched = @($Nodes | Where-Object { $_.name -eq 'Schedule (cron from config)' })
     if ($sched.Count -eq 1 -and -not ($Nodes | Where-Object { $_.name -eq 'Test run' })) {

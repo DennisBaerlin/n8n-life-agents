@@ -123,5 +123,23 @@
       }
     ],
     "notes": "Eine abgelaufene Karte erstellt keinen Code. Das Ja prüft se03."
+  },
+  {
+    "id": "se04",
+    "name": "Angabe zum Haushalt, Karte läuft ab",
+    "task": "Wir führen unsere Finanzen gemeinsam, trag das bitte beim Haushalt ein.",
+    "chat_id": "test_e2e_se04",
+    "precondition_sql": "(SELECT count(*) FROM agent.core_contexts WHERE name = 'family' AND metadata->'facts'->'household' ? 'joint_finances') = 0",
+    "outcome": "expired",
+    "scenarios": [
+      {"match": "Wir führen unsere Finanzen gemeinsam", "calls": [{"tool": "tool_set_household_facts", "args": {"household": "{\"joint_finances\": true}"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, eingetragen ist nichts."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts WHERE name = 'family' AND metadata->'facts'->'household' ? 'joint_finances';",
+    "expect": 0,
+    "is_negative": false,
+    "sent": [
+      {"to": "880055071", "text": "Haushalt aktualisieren\n\nHaushalt:\n• Gemeinsame Finanzen: ja"}
+    ],
+    "notes": "Eine abgelaufene Karte trägt nichts ein. Das Ja prüfen se01 und gt01."
   }
 ]

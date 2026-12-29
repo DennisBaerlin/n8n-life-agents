@@ -99,18 +99,6 @@ Assert-That ($js -notmatch 'X-Test-Auth|TELEGRAM_WEBHOOK_TAKEOVER') 'render_ci_a
 Assert-That (Test-Throws { ConvertTo-TestStackExtra -Map $map -Values @{} -SerialTools '2' }) 'SerialTools nur 0 oder 1'
 Assert-That (Test-Throws { ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_BOT_TOKEN = "a`nB=1" } }) 'Zeilenumbruch im Wert = Abbruch'
 
-# --- Zeitgeber-Waechter (infra_test): welcher Knoten im Verbund von selbst feuern wuerde --------------------------------------
-$schedNode = { param($name, $expr, $off) [pscustomobject]@{ name = $name; type = 'n8n-nodes-base.scheduleTrigger'; disabled = $off; parameters = [pscustomobject]@{ rule = [pscustomobject]@{ interval = @([pscustomobject]@{ field = 'cronExpression'; expression = $expr }) } } } }
-$live = @(
-    [pscustomobject]@{ name = 'still'; active = $true; nodes = @((& $schedNode 'a' '10 10 * * *' $true), [pscustomobject]@{ name = 'Test run'; type = 'n8n-nodes-base.executeWorkflowTrigger' }) }
-    [pscustomobject]@{ name = 'laut'; active = $true; nodes = @(& $schedNode 'b' '10 10 * * *' $null) }
-    [pscustomobject]@{ name = 'scharf'; active = $true; nodes = @(& $schedNode 'c' '* * * * *' $false) }
-    [pscustomobject]@{ name = 'aus'; active = $false; nodes = @(& $schedNode 'd' '5 10 1 * *' $false) }
-)
-$leaks = @(Get-TestStackScheduleLeaks -Workflows $live -Armed @('* * * * *'))
-Assert-That ($leaks.Count -eq 1 -and $leaks[0] -eq 'laut :: b (10 10 * * *)') "Zeitgeber-Waechter: nur der eingeschaltete mit Standard-Zeitplan in einem aktiven Workflow ($($leaks -join '; '))"
-Assert-That (@(Get-TestStackScheduleLeaks -Workflows $live).Count -eq 2) 'Zeitgeber-Waechter: ohne gezielt scharf gestellten Plan zaehlt auch der'
-
 # --- Abbau-Abgleich: nur Eigenes darf fehlen -----------------------------------------------------------------------------
 # Eigen = Container mit dem Install-Etikett (vom Aufrufer gelesen) + Volumes <p>_* / <p>snap_* + Abbild <p>-master:wt; andere
 # Objekte mit demselben Anfang (s4t0-dbtest, s4t0-wizardtest:…) gehoeren der Session, nicht dem Verbund.
@@ -280,7 +268,7 @@ $mk = @(Get-TestStackNodeUnitCreateArgs -Project 's4t3b' -Unit 'n8ntest-gwt-mock
 Assert-That ($mk[0] -eq 'create' -and $mk[($mk.IndexOf('--network') + 1)] -eq 'container:s4t3b-anchor' -and $mk -contains 'MOCK_LLM_PORT=8096') 'Attrappen-Einheit: docker create im Namensraum des anchor (danach docker cp, docker start)'
 Assert-That ($mk[-1] -eq '/tmp/gwtest_mock.js' -and $mk[-2] -eq 's4t3b-master:wt') 'Attrappen-Einheit: node + Skript im master-Abbild'
 
-foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test', 'cron_text_test')) {
+foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test')) {
     $p = Join-Path $repo "scripts\dev\$s.ps1"
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null)
     $sus = @(Get-SuiteCommands $p 'Suspend-TestTimers')
@@ -443,27 +431,9 @@ Assert-That (Test-Throws { New-TestStackSnapshot $snapNames @('pgdata', 'var_la'
 Assert-That ($script:snapVols.Count -eq 0) 'Schnappschuss: nach abgebrochener Kopie bleibt kein Volume mit Schluessel zurueck'
 Assert-That ($null -eq (Get-TestStackSnapshotKeyStored $snapNames @('pgdata', 'var_la'))) 'Schnappschuss: der naechste -Reset findet keinen passenden Schluessel'
 
-# --- Mock-LLM-Szenarien zur Laufzeit + verbundfaehige Treiber -------------------------------------------------------------
-# Die Zusatz-Szenarien gehen als POST /__scenarios an die Attrappe, byte-genau ueber stdin (Umlaute). Docker ist hier eine Attrappe (ueberschreibt Invoke-NativeStdinBytes, darum am Dateiende).
-$script:scnCalls = @(); $script:scnCode = 0
-function Invoke-NativeStdinBytes {
-    param([string]$FilePath, [string[]]$ArgumentList = @(), [string]$InputText = '', [switch]$CaptureOutput)
-    $script:scnCalls += [pscustomobject]@{ Args = $ArgumentList; Text = $InputText }
-    return [pscustomobject]@{ Code = $script:scnCode; Output = @('nein') }
-}
-Assert-That ([bool](Get-Command Set-TestMockLlmScenarios -ErrorAction SilentlyContinue)) 'Helfer Set-TestMockLlmScenarios vorhanden'
-if (Get-Command Set-TestMockLlmScenarios -ErrorAction SilentlyContinue) {
-    Set-TestMockLlmScenarios -Container 's4t0-master' -Scenarios @(@{ match = 'A'; final = 'b' })
-    Set-TestMockLlmScenarios -Container 's4t0-master' -Port 8123
-    $one = $script:scnCalls[0]; $none = $script:scnCalls[1]
-    Assert-That (($one.Args -join ' ') -eq 'exec -i s4t0-master curl -sS --fail -X POST -H Content-Type: application/json --data-binary @- http://127.0.0.1:8088/__scenarios') 'Szenarien: curl im Ziel-Container, Inhalt ueber stdin'
-    Assert-That ($one.Text.StartsWith('[') -and @($one.Text | ConvertFrom-Json).Count -eq 1) 'Szenarien: auch ein einzelnes Szenario bleibt eine Liste'
-    Assert-That (($none.Text -replace '\s', '') -eq '[]' -and ($none.Args -join ' ').EndsWith('http://127.0.0.1:8123/__scenarios')) 'Szenarien: ohne -Scenarios eine leere Liste (loeschen), Port waehlbar'
-    $script:scnCode = 22
-    Assert-That (Test-Throws { Set-TestMockLlmScenarios -Container 's4t0-master' }) 'Szenarien: Fehler der Attrappe bricht ab'
-}
+# --- verbundfaehige Treiber ----------------------------------------------------------------------------------------------
 # Die Treiber laufen im Verbund: dort gibt es weder systemd noch /opt/mock_llm.
-foreach ($f in @('cron_text_test.ps1', 'plan_rollout_test.ps1', 'monitor_probe_test.ps1', 'enable_mock_llm.ps1', 'enable_mock_telegram.ps1', 'enable_mock_paperless.ps1', 'llm_gateway_test.ps1')) {
+foreach ($f in @('enable_mock_llm.ps1', 'enable_mock_telegram.ps1', 'enable_mock_paperless.ps1', 'llm_gateway_test.ps1')) {
     $t = [System.IO.File]::ReadAllText((Join-Path $repo "scripts\dev\$f"))
     Assert-That ($t -notmatch '/opt/mock_llm|systemctl|journalctl|systemd-run') "$f ohne systemd-Sonderweg (/opt/mock_llm, systemctl)"
 }

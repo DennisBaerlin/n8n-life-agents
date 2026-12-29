@@ -45,8 +45,6 @@ const fs = require('fs');
 
 const PORT = parseInt(process.env.MOCK_LLM_PORT || '8088', 10);
 const LOG_FILE = process.env.MOCK_LLM_LOG || '/tmp/mock_llm.jsonl';
-// MOCK_LLM_FULL_LOG (gesetzt = an, infra_test.ps1 -Twin): je Anfrage zusaetzlich eine Zeile mit dem ganzen Body, ohne Kopfzeilen.
-const FULL_LOG = !!process.env.MOCK_LLM_FULL_LOG;
 const SCENARIOS_FILE = process.env.MOCK_LLM_SCENARIOS || '/opt/mock_llm/scenarios.json';
 // Aufgezeichnete Anthropic-Fehlerantworten (anthropic_errors.json neben dieser Datei): Marker __mock_upstream_err_<name>__ im
 // Body (nur diese Anfrage) oder Schalter GET /__upstream_error?name=<name> (alle /v1/messages bis ?off=1) = Anbieter gesperrt
@@ -309,7 +307,7 @@ function fillResults(calls, body) {
 }
 // Zurueckgespielte Aufrufe ohne ihre Angaben: das j-te assistant-tool_use der Historie gegen die Angaben, die der Mock
 // selbst emittiert hat (eligible[j].args). Treffer = n8n hat sie verloren (Befund: das Modell
-// wiederholte den "leeren" Aufruf mit neuer Karte) -> mock_route_test schlaegt fehl.
+// wiederholte den "leeren" Aufruf mit neuer Karte).
 // parallel: die Bloecke EINES Turns gehoeren der Reihe nach zu eligible[0..n-1] (sonst ein Turn = ein Aufruf).
 function replayLostInputs(messages, eligible, parallel) {
   const lost = [];
@@ -352,7 +350,7 @@ function anthropicText(text) {
     usage: { input_tokens: 1, output_tokens: 1 } };
 }
 
-// Test-Ausloeser leere Antwort (llm_gateway_test (q), real_ingress ri190/ri191):
+// Test-Ausloeser leere Antwort (llm_gateway_test (q), Faelle ri190/ri191):
 // __mock_empty_<once|always>[_blank|_thinking|_signal|_signalmood|_signaltext|_signalhand|_toolname|_maxtokens|_tooluse|_tooluse_other|_tooluse_text]__, nur in der letzten Nachricht
 // gelesen (im Verlauf spaeterer Anfragen steht der Marker noch). once = leer, ausser dieselbe Anfrage bekam eben erst (EMPTY_PAIR_MS)
 // die leere Antwort: das ist der Neuversuch. Ohne Frist ginge ein wiederholter Testlauf auch ohne Neuversuch gruen durch.
@@ -399,7 +397,7 @@ function poisonReply(body) {
     usage: { input_tokens: 1, output_tokens: 1 } };
 }
 
-// Test-Ausloeser Werkzeug-Name (llm_gateway_test (r); real_ingress nutzt das Szenario-Feld router_unknown_tool): __mock_unknown_tool[<name>]__ in der letzten
+// Test-Ausloeser Werkzeug-Name (llm_gateway_test (r); die Verteiler-Faelle nutzen das Szenario-Feld router_unknown_tool): __mock_unknown_tool[<name>]__ in der letzten
 // Nachricht einer Router-Anfrage (bietet ein Call_*-Werkzeug an) -> tool_use mit genau diesem Namen, in jeder Runde, auch
 // wenn die Anfrage ihn nicht anbietet. So ruft das Modell ein Werkzeug, das n8n nicht kennt: n8n verwirft den Aufruf und
 // fragt erneut, bis maxIterations greift. Nur Router-Anfragen: der Spezialist bekommt dieselbe Nutzer-Nachricht und soll
@@ -473,7 +471,7 @@ function decide(body) {
     return { payload: anthropicText('unused'), why: 'thinking-binding-400', offered, task, http_status: 400 };
   }
   // delay_ms (optional): Antwort erst nach dieser Zeit -> ein "langsames" LLM fuer die "Bot denkt nach"-Schleife
-  // (mock_route_test [thinking-keepalive]); gilt fuer jeden Turn des Szenarios.
+  // (Fall draft-fail); gilt fuer jeden Turn des Szenarios.
   const delay = (scenario && Number(scenario.delay_ms)) || 0;
   if (!scenario || !Array.isArray(scenario.calls)) {
     // scripted = reines Antwort-Szenario ohne calls, dessen `final` JSON ist (z. B. die Vision-Antwort eines
@@ -484,7 +482,11 @@ function decide(body) {
       stop_reason: scenario && scenario.stop_reason, http_status: scenario && Number(scenario.http_status) };
   }
   // Nur die Calls, deren Tool im Request ANGEBOTEN wird (Namespace-Filter Orchestrator vs Agent).
-  const eligible = scenario.calls.filter((c) => offered.indexOf(c.tool) !== -1);
+  // Die Szenarien nennen einen Agenten wie n8n: mit Unterstrich am Namen und einem Feld task. Der Dienst kern bietet ihn ohne beides an.
+  const eligible = scenario.calls.map((c) => {
+    const bare = String(c.tool).replace(/^(Call_agent_\w+)_$/, '$1');
+    return offered.indexOf(c.tool) === -1 && offered.indexOf(bare) !== -1 ? { ...c, tool: bare, args: {} } : c;
+  }).filter((c) => offered.indexOf(c.tool) !== -1);
   // parallel (Szenario-Feld): alle angebotenen Calls in EINEM Turn (ein Denkblock, mehrere tool_use-Bloecke).
   const parallel = scenario.parallel === true;
   const replay_lost = replayLostInputs(run, eligible, parallel).concat(replayPairing(run, eligible, parallel));
@@ -498,7 +500,7 @@ function decide(body) {
   // Signal FRAME/NOFRAME (Prompt-Regel 6) — der Workflow haengt die Spezialisten-Antwort selbst an. Der Router ist der
   // Request, der Call_*-Tools anbietet; final_router (optional) ersetzt dort das Spezialisten-final, Default NOFRAME.
   const isRouter = offered.some((t) => /^Call_/.test(t));
-  // router_unknown_tool (Szenario-Feld, real_ingress ri193/ri195): nach den gescripteten Aufrufen ruft der Router in jeder weiteren
+  // router_unknown_tool (Szenario-Feld, Faelle ri193/ri195): nach den gescripteten Aufrufen ruft der Router in jeder weiteren
   // Runde dieses nicht angebotene Werkzeug; n8n verwirft den Aufruf und fragt neu, bis maxIterations greift.
   if (isRouter && typeof scenario.router_unknown_tool === 'string' && scenario.router_unknown_tool) {
     return { payload: anthropicToolUse([{ tool: scenario.router_unknown_tool, args: {} }], k, null), why: 'router-unknown-tool', offered, task, delay, replay_lost };
@@ -565,8 +567,6 @@ const server = http.createServer((req, res) => {
     const raw = Buffer.concat(chunks).toString('utf8');
     let body = {};
     try { body = JSON.parse(raw); } catch (e) { /* leer lassen */ }
-    // Vor allen Sonderwegen, damit auch eine Anfrage mitsteht, die einen Fehler oder nie eine Antwort bekommt.
-    if (FULL_LOG) logLine({ method: '__request', url: req.url, body });
     const markers = cacheMarkers(body || {});
     // Aufgezeichneter Anbieter-Fehler (Marker oder Schalter, s. ERRORS_FILE): mit Zeile im Log, damit Tests die Versuche zaehlen.
     const errMark = /__mock_upstream_err_([a-z0-9_]{1,40})__/.exec(raw);
@@ -623,7 +623,7 @@ const server = http.createServer((req, res) => {
       out.payload = anthropicText(JSON.stringify(fromSchema(fmt.schema)));
       out.why += '+schema-placeholder';
     }
-    // Fehlerbilder der Monitor-Probe (monitor_probe_test mf10): Szenario-Felder stop_reason und http_status.
+    // Fehlerbilder der Monitor-Probe (Fall mf10): Szenario-Felder stop_reason und http_status.
     if (out.stop_reason) out.payload.stop_reason = out.stop_reason;
     const empty = emptyReply(out.payload, (body && body.messages) || [], raw);
     if (empty) { out.payload = empty; out.why += '+empty'; }
@@ -633,10 +633,10 @@ const server = http.createServer((req, res) => {
     else if (poison) { out.payload = poison; out.why = 'shape-poison'; }
     // Aufzeichnung (eine JSON-Zeile je Call; der Harness liest sie via `docker exec cat`).
     // system_tail: die letzten Zeichen des System-Prompts (dort stehen die wechselnden Runtime-Flags vor der Sprachregel, z. B.
-    // "persona: butler") -> real_ingress_test prueft gratis, dass ein Flag das Modell erreicht.
+    // "persona: butler"): damit laesst sich gratis pruefen, dass ein Flag das Modell erreicht.
     const sysText = systemTextOf(body);
     logLine({ url: req.url, dialect: 'anthropic', conn, model: body ? body.model : null, offered: out.offered, task: out.task, decision: out.why, markers,
-      replay_lost: out.replay_lost || [],                   // mock_route_test: zurueckgespielte Aufrufe ohne Angaben
+      replay_lost: out.replay_lost || [],                   // zurueckgespielte Aufrufe ohne Angaben
       system_tail: sysText.slice(-900),
       // Workflow-Kennung des Gateways (Kosten-Report): darf upstream NIE ankommen, weder als Kennzeile im Body noch
       // als Header -> llm_gateway_test + die Mock-Tiers pruefen beide Felder.

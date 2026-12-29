@@ -1,7 +1,7 @@
 # quiet_schedules.sh — Test-Installationen spielen Zeitgeber mit Standard-Zeitplan abgeschaltet ein: eine Suite saehe sonst je
 # nach Uhrzeit Nachrichten, die sie nicht ausgeloest hat. Gesourct von deploy_workflows.sh; braucht common.sh (env_upsert,
 # read_env_value, lifeagents_env_file, pg_su_psql) und N8N_DB_NAME.
-# Test: tests/mock_runtime/quiet_schedule_cases.sh; im echten Verbund scripts/infra_test.ps1 (Fall Zeitgeber).
+# Test: tests/mock_runtime/quiet_schedule_cases.sh.
 # shellcheck shell=bash disable=SC2016,SC2034  # jq-Variablen in einfachen Quotes; _QUIET_TIMERS_JQ liest deploy_workflows.sh
 
 # jq-Funktion `quiet_timers` (Variable $quiet = Liste der Platzhalter): schaltet im Workflow jeden scheduleTrigger ab, dessen

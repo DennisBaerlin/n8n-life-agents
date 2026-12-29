@@ -49,7 +49,7 @@ Vertrag → `docs/package-contract.md` §2 (`commands`), Abdeckung → Kopf von 
 
 Kurzform = Checkliste in `packages/CLAUDE.md` *Build-Gotchas*; hier Symptome und Gründe.
 
-- **IF-Operator:** n8n veröffentlicht unbekannte Operatoren (`largerEqual`) und wertet sie zur Laufzeit still als false. So feuerten alle Dubletten-Backstops der `create_*`-Werkzeuge nie; unbemerkt, weil der True-Zweig nur bei echter Dublette läuft. Abgesichert: `infra_cases.json` ic08.
+- **IF-Operator:** n8n veröffentlicht unbekannte Operatoren (`largerEqual`) und wertet sie zur Laufzeit still als false. So feuerten alle Dubletten-Backstops der `create_*`-Werkzeuge nie; unbemerkt, weil der True-Zweig nur bei echter Dublette läuft.
 - **`queryReplacement` droppt leere Werte:** Ein einziger leerer Wert ergibt `there is no parameter $1`; ein leerer Wert zwischen anderen verschiebt die Parameter (`invalid input syntax for type integer: "<Folgewert>"`). Ein JSON-Objekt ist nie leer und wird nicht zerteilt, darum der eine `jsonb`-Parameter.
 - **`$fromAI`:** Ein Apostroph in der Beschreibung ergibt `Unbalanced parentheses while parsing $fromAI call`. Ob ein Feld Pflicht ist (`Required → at <feld>`), entscheidet allein das 4. Argument; `schema.required:false` im resourceMapper wirkt nicht.
 - **Tool-Input an zwei Stellen:** `executeWorkflowTrigger` gibt nur deklarierte `workflowInputs` weiter. Ein nur am Agent-Node gemappter Input kommt ohne Meldung als `undefined` an.

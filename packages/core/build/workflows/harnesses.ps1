@@ -4,8 +4,6 @@
 # leben generisch in der Engine (scripts/build/lib/harness.ps1).
 #
 # Kein orchestrator.test_harness: der Orchestrator hat nur den echten Telegram-Trigger als Eingang.
-# Orchestrator-Tests (orch_test, mock_route_test-Default) feuern am echten Telegram-Webhook (real_ingress-Muster,
-# numerische chat_id + Gate ueber Mock-Telegram) statt ueber einen Harness.
 $script:Harnesses += @(
     [ordered]@{ name='agent.tool_load_context.test_harness';    targetName='agent.tool_load_context';   path='load-ctx-test';    inputMap=[ordered]@{ agent_name='body.agent_name'; include_manifest='body.include_manifest' } }
     [ordered]@{ name='core.sub_load_config.test_harness';       targetName='core.sub_load_config';       path='load-config-test'; inputMap=[ordered]@{} }
@@ -14,7 +12,7 @@ $script:Harnesses += @(
     [ordered]@{ name='agent.tool_expert_panel.test_harness';    targetName='agent.tool_expert_panel';    path='panel-test';       inputMap=[ordered]@{ question='body.question'; dossier='body.dossier'; personas='body.personas'; chat_id='body.chat_id' } }
     [ordered]@{ name='agent.monitor.test_harness';              targetName='agent.monitor';              path='monitor-test';     inputMap=$null }
     [ordered]@{ name='agent.guide.test_harness';                targetName='agent.guide';                path='guide-test';       inputMap=$null }
-    # Core-Verteiler zu Paket-Agenten (infra_cases ic16/ic17: Tiefen-Schutz durchgereicht + nicht installiert).
+    # Core-Verteiler zu Paket-Agenten (Tiefen-Schutz durchgereicht + nicht installiert).
     [ordered]@{ name='agent.sub_dispatch_agent.test_harness';   targetName='agent.sub_dispatch_agent';   path='dispatch-test';    inputMap=[ordered]@{ workflow_id='body.workflow_id'; package='body.package'; task='body.task'; chat_id='body.chat_id'; call_depth='body.call_depth'; audience='body.audience'; empty_ok='body.empty_ok'; agent='body.agent'; runtime='body.runtime' } }
     # Der eine Fakten-Schreibweg: hitl_gate_test fuehrt den Approve-Zweig bis in die DB (Schema-Fidelity
     # Payload->fn->Zeile, kostenlos; kein anderer freier Tier faehrt den Write-Zweig dieses Tools).
@@ -27,9 +25,9 @@ $script:Harnesses += @(
     [ordered]@{ name='agent.tool_record_handoff_correction.test_harness'; targetName='agent.tool_record_handoff_correction'; path='handoff-correction-test'; inputMap=[ordered]@{ handoff_task_id='body.handoff_task_id'; kind='body.kind'; payload='body.payload'; text='body.text'; why='body.why'; option='body.option'; chat_id='body.chat_id' } }
     # Text ans Modell im Vier-Augen-Weg (hitl_gate_test hitlT4/T5): ein Tool der Stufe owner_approval ohne LLM-Agent davor.
     [ordered]@{ name='agent.tool_delete_monitor_trigger.test_harness'; targetName='agent.tool_delete_monitor_trigger'; path='monitor-delete-test'; inputMap=[ordered]@{ domain='body.domain'; label='body.label'; chat_id='body.chat_id' } }
-    # Sprachnachricht: Erfolgs- und Fehlerwege des Transkriptions-Tools (infra_cases, target agent.tool_transcribe_telegram_voice).
+    # Sprachnachricht: Erfolgs- und Fehlerwege des Transkriptions-Tools (target agent.tool_transcribe_telegram_voice).
     [ordered]@{ name='agent.tool_transcribe_telegram_voice.test_harness'; targetName='agent.tool_transcribe_telegram_voice'; path='voice-test'; inputMap=[ordered]@{ file_id='body.file_id' } }
-    # Datei-Baustein: Typ-Erkennung am Inhalt (infra_cases, target agent.tool_fetch_telegram_file).
+    # Datei-Baustein: Typ-Erkennung am Inhalt (target agent.tool_fetch_telegram_file).
     [ordered]@{ name='agent.tool_fetch_telegram_file.test_harness'; targetName='agent.tool_fetch_telegram_file'; path='fetch-file-test'; inputMap=[ordered]@{ file_id='body.file_id'; accept='body.accept' } }
     # Die Karten nach einem Onboarding-Schritt deterministisch testbar (cron_text_test ctk06-ctk08: Bereich
     # fertig, alles fertig + Lern-Angebot, "Es kann losgehen" an ein Mitglied) — ohne LLM-Agent davor.

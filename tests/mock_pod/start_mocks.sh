@@ -8,7 +8,7 @@
 # Die Attrappen laufen mit dem Abbild des master (Node ist dort), Skripte schreibgeschuetzt eingehaengt, Logs je Attrappe in
 # <logordner>/mock_<name>.jsonl auf dem Rechner. Die Attrappen sind dependency-frei.
 # Aufruf:  bash tests/mock_pod/start_mocks.sh <projekt> <logordner> [tg] [llm] [pl]    (ohne Auswahl: alle drei)
-# Umgebung: MOCK_LLM_TODAY (YYYY-MM-DD) und MOCK_LLM_FULL_LOG gehen an die KI-Attrappe, falls gesetzt. MOCK_TG_DOCS = Ordner der
+# Umgebung: MOCK_LLM_TODAY (YYYY-MM-DD) geht an die KI-Attrappe, falls gesetzt. MOCK_TG_DOCS = Ordner der
 # Test-Dokumente fuer die Telegram-Attrappe (/m/docs), Standard tests/mock_telegram/docs; enable_mock_telegram.ps1 gibt einen
 # Ordner mit aufgeloesten Datums-Platzhaltern.
 # Idempotent (entfernt vorhandene Attrappen mit `docker rm -fv`, auch nach einem Schnappschuss-Reset). Exit 0 = alle
@@ -51,7 +51,7 @@ for w in "${want[@]}"; do
            -e N8NTEST_MOCK_TG_PORT=8089 -e N8NTEST_MOCK_TG_LOG=/log/mock_telegram.jsonl -v "$TG_DOCS:/m/docs:ro" ;;
     llm) start "$P-mock-llm" 8088 mock_llm.jsonl /m/server.js "$TESTS/mock_llm" /m \
            -e MOCK_LLM_PORT=8088 -e MOCK_LLM_LOG=/log/mock_llm.jsonl -e MOCK_LLM_SCENARIOS=/m/scenarios.json \
-           ${MOCK_LLM_TODAY:+-e "MOCK_LLM_TODAY=$MOCK_LLM_TODAY"} ${MOCK_LLM_FULL_LOG:+-e "MOCK_LLM_FULL_LOG=$MOCK_LLM_FULL_LOG"} ;;
+           ${MOCK_LLM_TODAY:+-e "MOCK_LLM_TODAY=$MOCK_LLM_TODAY"} ;;
     pl)  start "$P-mock-pl" 8092 mock_paperless.jsonl /m/server.js "$TESTS/mock_paperless/server.js" /m/server.js \
            -e N8NTEST_MOCK_PL_PORT=8092 -e N8NTEST_MOCK_PL_LOG=/log/mock_paperless.jsonl ;;
     *)   echo "FAIL unbekannte Attrappe '$w' (tg, llm, pl)" >&2; exit 2 ;;

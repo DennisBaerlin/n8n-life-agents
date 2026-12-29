@@ -28,7 +28,7 @@ const LOG_FILE = process.env.N8NTEST_MOCK_TG_LOG || '/tmp/mock_telegram.jsonl';
 // Fehlt das Dokument, bleibt alles wie bisher (1x1-PNG fuer mock_photo_*).
 const DOC_DIR = path.join(__dirname, 'docs');
 // Dateien OHNE Endung im Pfad (echte Telegram-Dokumente ohne Namensendung; Download hart application/octet-stream),
-// file_id mock_noext_<art>. Typ-Erkennung am Inhalt: agent.tool_fetch_telegram_file (infra_cases). Text erfunden.
+// file_id mock_noext_<art>. Typ-Erkennung am Inhalt: core_read_tools.test.ts im Dienst kern. Text erfunden.
 function utf16(s) { return Buffer.from(s, 'utf16le'); }
 // Dateien MIT Endung .xls im Pfad (Name .xls, Inhalt je nach Art), file_id mock_xlsname_<art>: book = xlsx-Workbook
 // (Bondora-Form, erfunden), ole = echtes altes .xls (OLE), zip = ZIP ohne xl/workbook. Download hart application/vnd.ms-excel.
@@ -376,7 +376,7 @@ const server = http.createServer((req, res) => {
         result_message_id: (result && typeof result === 'object' && result.message_id) || undefined }) + '\n');
     } catch (e) { /* Logging-Fehler nie den Mock-Response kippen lassen */ }
 
-    // Per /__fail eingeschaltete Methode (mock_route_test [draft-fail]) -> HTTP 400 wie die echte Bot-API.
+    // Per /__fail eingeschaltete Methode (Fall draft-fail) -> HTTP 400 wie die echte Bot-API.
     if (hangMethods.has(method)) return;
     const fm = failMethods.get(method);
     if (fm && fm.skip > 0) fm.skip -= 1;
@@ -413,7 +413,7 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, error_code: 409, description: 'Conflict: mock webhook is active' }));
       return;
     }
-    // Magischer Fehler-Ausloeser (Modell-Phase 2, infra_cases Voice-Fehlerweg): getFile mit der file_id
+    // Magischer Fehler-Ausloeser (Fehlerweg der Sprachnachricht): getFile mit der file_id
     // 'mock_bad_file' antwortet wie die echte Bot-API bei einer unbekannten Datei (HTTP 400) -> der
     // Download-Node des Transkriptions-Tools nimmt seinen Fehler-Ausgang.
     if (method === 'getFile' && body && body.file_id === 'mock_bad_file') {

@@ -114,7 +114,7 @@ Write-Host "Suche Workflows ($TargetWorkflow + $TargetWorkflow.test_harness) ...
 # Ein Nicht-Route-Agent bricht ab.
 $routeAgents = Get-TestRouteAgent
 $target = Resolve-TestTarget -RouteAgents $routeAgents -TargetWorkflow $TargetWorkflow
-if ($null -eq $target) { throw "n8n_test prueft einen Agenten ueber seinen Harness; fuer den Orchestrator: .\scripts\orch_test.ps1" }
+if ($null -eq $target) { throw "n8n_test prueft einen Agenten ueber seinen Harness; fuer den Orchestrator: .\scripts\conversation_test.ps1 -Real -Id oc01" }
 
 $wfList = Get-N8nWorkflows
 $targetWf  = $wfList.data | Where-Object { $_.name -eq $TargetWorkflow } | Select-Object -First 1
@@ -143,7 +143,7 @@ $cases = @($cases | ForEach-Object { Resolve-DatePlaceholderDeep -Obj $_ })   # 
 if (-not $cases) { throw "Fall-Datei '$CasesFile' enthaelt keinen Fall." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
-# Pre-Flight (jedes Ziel, gemeinsam mit mock_route_test: Initialize-AgentTestState): Absender = gepairter
+# Pre-Flight (jedes Ziel, gemeinsam mit e2e_test: Initialize-AgentTestState): Absender = gepairter
 # Fixture-Owner, Fixtures + abgeschlossenes Onboarding in die Container-DB seeden, dann verifizieren.
 Write-Host "Pre-Flight: Owner pairen + Routing-Fixtures + abgeschlossenes Onboarding seeden ..."
 Initialize-AgentTestState -Container $Container -RepoRoot $RepoRoot
@@ -195,7 +195,7 @@ foreach ($tc in $cases) {
     }
     catch { Write-Host "    [FAIL] $($_.Exception.Message)" -ForegroundColor Red; $failed++; continue }
     # Optionale Voraussetzungen des Cases (setup_sql, __E2E__-Entitaeten, z. B. die Einnahme, ohne die fn_plan_readiness das
-    # Plan-Interview sperrt): gelten nur fuer diesen Case, die Fixtures bleiben ohne Einnahme (real_ingress ri07e).
+    # Plan-Interview sperrt): gelten nur fuer diesen Case, die Fixtures bleiben ohne Einnahme (Fall ri07e).
     if ($setupDirty) { Clear-TestCaseSetup; $setupDirty = $false }
     $tdErr = Complete-TestCaseTeardown -Container $Container
     if ($tdErr) { Write-Host "    [FAIL] $tdErr" -ForegroundColor Red; $failed++ }

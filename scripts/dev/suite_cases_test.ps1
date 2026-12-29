@@ -4,7 +4,7 @@
 # Suite mit gleichem Anfang (x_e2e_cases.json) zaehlt nicht dazu, Objekte ohne id fallen weg, Get-AgentCaseFile findet die
 # Teil-Datei fuer die Lints, Datums-Platzhalter einer Teil-Datei werden aufgeloest, und jeder Treiber mit Fall-Datei laedt ueber
 # Get-SuiteCases (Liste $drivers unten; wer Platzhalter aufloest, muss es weiter tun). Dazu die Szenario-Dateien der KI-Attrappe
-# (scripts/lib/mock_scenarios.ps1): Teil-Dateien, Reihenfolge, Dubletten. Kein Docker, kein git.
+# (scripts/lib/mock_scenarios.ps1): Teil-Dateien, Reihenfolge, Dubletten; und die Push-Empfehlung in einem Wegwerf-Repo. Kein Docker.
 # Usage: .\scripts\dev\suite_cases_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -88,13 +88,11 @@ Check 'mock_lint liest die Szenarien ueber Get-MockScenarioFile und prueft Duble
 
 # Die Treiber laden ihre Faelle ueber den Baustein (sonst fehlen Teil-Dateien dort still); n8n_test loest dazu die Platzhalter auf.
 $u = New-Object System.Text.UTF8Encoding($false)
-$drivers = @(@('n8n_test.ps1', $true), @('orch_test.ps1', $true), @('e2e_test.ps1', $true), @('multiturn_test.ps1', $true),
-    @('conversation_test.ps1', $false), @('infra_test.ps1', $false), @('monitor_probe.ps1', $false),
-    @('dev\real_ingress_test.ps1', $false), @('dev\mock_route_test.ps1', $true), @('dev\cron_text_test.ps1', $false))
+$drivers = @(@('n8n_test.ps1', $true), @('e2e_test.ps1', $true), @('multiturn_test.ps1', $true), @('conversation_test.ps1', $false))
 foreach ($d in $drivers) {
     $txt = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\$($d[0])"), $u)
     Check "$($d[0]) laedt ueber Get-SuiteCases" ($txt.Contains('Get-SuiteCases'))
-    if ($d[0] -in @('n8n_test.ps1', 'orch_test.ps1', 'e2e_test.ps1')) { Check "$($d[0]) waehlt Faelle ueber Select-SuiteCases (-Id als Liste)" ($txt.Contains('Select-SuiteCases') -and $txt.Contains('[string[]]$Id')) }
+    if ($d[0] -in @('n8n_test.ps1', 'e2e_test.ps1')) { Check "$($d[0]) waehlt Faelle ueber Select-SuiteCases (-Id als Liste)" ($txt.Contains('Select-SuiteCases') -and $txt.Contains('[string[]]$Id')) }
     if ($d[1]) { Check "$($d[0]) loest Datums-Platzhalter auf" ($txt.Contains('Resolve-DatePlaceholderDeep')) }
 }
 # Teil-Datei -> Haupt-Datei ihrer Suite: die Push-Empfehlung ordnet eine geaenderte Teil-Datei derselben Suite zu wie die Haupt-Datei.
@@ -105,6 +103,32 @@ foreach ($pair in @(@('x_cases_loan.json', 'x_cases.json'), @('x_cases.json', 'x
 }
 $adv = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\llm_suite_advice.ps1'), $u)
 Check 'llm_suite_advice ordnet Teil-Dateien ueber Get-SuiteMainName zu' ($adv.Contains('Get-SuiteMainName') -and $adv.Contains('_cases(_[^/]+)?\.json$'))
-Check 'llm_suite_advice: Fall-Dateien freier Treiber und der Monitor-Probe fallen nicht in die Agent-Suite' ($adv.Contains('(infra|real_ingress|cron_text)_cases') -and $adv.Contains("'^monitor_probe_cases"))
+# Was die Empfehlung zu geaenderten Fall-Dateien wirklich ausgibt, in einem Wegwerf-Repo; core vor und nach seinem Umzug in den Dienst.
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
+$sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ('suite_advice_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory $sandbox | Out-Null
+try {
+    Initialize-GitSandbox $sandbox
+    foreach ($f in 'scripts/llm_suite_advice.ps1', 'scripts/build/lib/agent_routing.ps1', 'scripts/build/lib/agent_cases.ps1') {
+        Write-SandboxFile $f ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "../../$f"), $u))
+    }
+    Write-SandboxFile 'packages/finance/manifest.json' '{ "name": "finance", "runtime": "kern" }'
+    foreach ($runtime in '', ', "runtime": "kern"') {
+        Write-SandboxFile 'packages/core/manifest.json' "{ ""name"": ""core""$runtime }"
+        Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'manifest')
+        $files = 'core/cron_text_cases', 'finance/cron_text_cases', 'core/orch_cases_y', 'core/real_ingress_cases', 'cross/security_cases', 'finance/x_cases', 'finance/x_e2e_cases_y'
+        foreach ($f in $files) { Write-SandboxFile ('tests/agent/' + $f + '.json') "[{ ""id"": ""a$($runtime.Length)"" }]" }
+        Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'cases')
+        $said = @(& (Join-Path $sandbox 'scripts/llm_suite_advice.ps1') 6>&1 | ForEach-Object { "$_" })
+        $got = @($files | ForEach-Object { $f = $_; "$f=$(@($said | Where-Object { $_.Contains("tests/agent/$f.json") } | ForEach-Object { [regex]::Match($_, '^\s+- (.+?):').Groups[1].Value }) -join ' + ')" })
+        $kern = 'provisioning/kern/test.ps1 -Only'
+        $want = "core/cron_text_cases=$kern crons", "finance/cron_text_cases=$kern crons", "core/orch_cases_y=conversation_test.ps1 -Real -Id oc.. + $kern ingress_cases",
+            "core/real_ingress_cases=$kern cases", "cross/security_cases=$kern cases", "finance/x_cases=$kern cases", "finance/x_e2e_cases_y=$kern e2e_runner"
+        Check "llm_suite_advice nennt je Fall-Datei den Lauf, der sie liest (core $(if ($runtime) { 'im Dienst' } else { 'in n8n' }))" (($got -join "`n") -ceq ($want -join "`n")) "`n$($got -join "`n")"
+    }
+} finally {
+    Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue
+}
 Write-Host ("suite_cases_test: {0} Fehler" -f $fails)
 exit $fails

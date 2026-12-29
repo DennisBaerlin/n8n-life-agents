@@ -7,7 +7,7 @@
 # Unterbau: Docker-Verbund (bootstrap_test_stack.ps1, braucht N8NTEST_STACK_PORTS; -Reset = Schnappschuss, als CI-Kind mit
 # GITHUB_ACTIONS=true kalt ohne Schnappschuss (-NoSnapshot); -Cold = vorher -Down).
 # Voraussetzung: .env im Checkout (TEST_HARNESS_SECRET u. a.; ein frischer Worktree hat keine, CI legt sie mit new_ci_env.ps1 an).
-# Fallen bei Handarbeit: fehlende Mock-Vorbedingung (infra_test braucht mock_llm), ein aus Bash
+# Fallen bei Handarbeit: fehlende Mock-Vorbedingung (conversation_test braucht mock_llm), ein aus Bash
 # uebergebenes -WriteTools kommt als ein String an, und eine psql-NOTICE bricht unter *>-Umleitung ab.
 #
 # Parallel: -Parallel verteilt die Substrat-Suiten auf zwei Substrate
@@ -32,7 +32,7 @@
 # Exit-Code = Anzahl roter Suiten (0 = alles gruen). Logs: $env:TEMP\free_gate_<N8NTEST_CONTAINER>_<suite>.log
 # (je Container benannt: den TEMP-Ordner teilen alle Sessions desselben Windows-Nutzers).
 # Sperre je Container (scripts/lib/container_lock.ps1): ein zweiter Lauf auf denselben Containern bricht ab, Kind-Laeufe nutzen sie mit.
-#   .\scripts\dev\run_free_gates.ps1 -Suites mr_guide,hitl_gate   # nur diese Substrat-Suiten, ohne db_test (mit -Reset frisches Substrat)
+#   .\scripts\dev\run_free_gates.ps1 -Suites bot_menu,app_endpoint   # nur diese Substrat-Suiten, ohne db_test (mit -Reset frisches Substrat)
 #   .\scripts\dev\run_free_gates.ps1 -Suites backup              # ein Name ohne _<n> faehrt alle Teile backup_<n>
 # -Child / -ResultFile sind intern (Kind-Prozess eines -Parallel-Laufs, je Stueck ein Job in .github/workflows/free-gates.yml).
 #   Ein Kind schreibt Minuten und SKIP-Zeilen je Suite ins Log und, in GitHub Actions, in die Job-Zusammenfassung.
@@ -61,7 +61,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 Set-Location $RepoRoot
-# Ueber pwsh -File kommt eine Liste als ein String an ("a,b,c") -> aufteilen (Muster mock_route_test -WriteTools).
+# Ueber pwsh -File kommt eine Liste als ein String an ("a,b,c") -> aufteilen.
 $Suites = @($Suites | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 . (Join-Path $RepoRoot 'scripts\lib\test_stack.ps1')
@@ -76,7 +76,7 @@ if ($missing -and -not ($ListSuites -or $ListJobs -or $ListScripts)) { throw "Ei
 $Gates = [ordered]@{
     # Min = Richtwert der reinen Pruefzeit in Minuten: die Zeile "| <suite> | <Minuten> | ..." der Job-Zusammenfassung eines Kind-Laufs
     # (Invoke-Gate misst von Suite-Start bis -Ende), Mittel der vollen gruenen free-gates-Laeufe 46899540838 und 46879029414.
-    # Nicht enthalten ist die Ruestzeit des Jobs (Checkout, Abbilder laden, Verbund einspielen, Attrappen: 1,3 bis 2,2 Min, Median 1,7): die Jobdauer liegt darum darueber (real_ingress_3: 6,9 Min Suite, 8,9 Min Job).
+    # Nicht enthalten ist die Ruestzeit des Jobs (Checkout, Abbilder laden, Verbund einspielen, Attrappen: 1,3 bis 2,2 Min, Median 1,7): die Jobdauer liegt darum darueber.
     # Nur fuer den Schnitt der CI-Stuecke unten; die echte Dauer misst der Schluss-Job job-budget (scripts/ci_job_budget.ps1).
     release_fetch = @{ Min = 0.1; Script = 'scripts\dev\release_fetch_test.ps1' }   # Release-Download gegen Mock-GitHub (nur Container)
     reachability  = @{ Min = 0.4; Script = 'scripts\dev\reachability_test.ps1' }   # Geraete-Erreichbarkeit IPv4/IPv6 gegen Mock (nur Container)
@@ -98,56 +98,24 @@ $Gates = [ordered]@{
     backup_8      = @{ Min = 2.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '8' } }   # Min geschaetzt (eine volle Wiederherstellung), nach dem ersten Lauf messen
     backup_10     = @{ Min = 4.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '10' } }   # Min geschaetzt (zwei volle Wiederherstellungen), nach dem ersten Lauf messen
     n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
-    infra        = @{ Min = 4.6; Script = 'scripts\infra_test.ps1' }   # gemessen 0,6 ohne die Faelle zum Dienst kern; mit ihnen geschaetzt, nach dem ersten Lauf messen
-    # twin_<Paket>: derselbe Auftrag unter n8n und im Dienst kern, nur fuer Pakete, die noch in n8n laufen. Die Teile bildet Get-TwinPlan
-    # (scripts/lib/twin_run.ps1) nach geschaetzter Dauer; Min = geschaetzte Durchgaenge plus 0,5 fuer Umschalten und Aufwaermen, nach dem ersten
-    # Lauf messen. So viele Teile, dass jeder samt Ruestzeit (rund 2 min) unter 5 min bleibt.
-    twin_core_1 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '1/4' } }
-    twin_core_2 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '2/4' } }
-    twin_core_3 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '3/4' } }
-    twin_core_4 = @{ Min = 4.3; Script = 'scripts\infra_test.ps1'; Params = @{ Twin = 'core'; Shard = '4/4' } }
-    hitl_gate     = @{ Min = 5.0; Script = 'scripts\dev\hitl_gate_test.ps1' }
-    hitl_card     = @{ Min = 5.0; Script = 'scripts\dev\hitl_card_test.ps1' }   # Karten als Bild und ihr Schutz; Min geschaetzt, nach dem ersten Lauf messen
-    cron_text_1   = @{ Min = 2.0; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '1/2' } }   # Datums-Paritaet nur hier
-    cron_text_2   = @{ Min = 3.4; Script = 'scripts\dev\cron_text_test.ps1'; Params = @{ Shard = '2/2' } }
     bot_menu      = @{ Min = 0.8; Script = 'scripts\dev\bot_menu_test.ps1' }
     bot_profile_photo = @{ Min = 0.2; Script = 'scripts\dev\bot_profile_photo_test.ps1' }   # Bot-Profilbild gegen Mock-Telegram (nur Container)
     app_endpoint  = @{ Min = 0.1; Script = 'scripts\dev\app_endpoint_test.ps1' }   # Mini-App-Eingang (HTTP, initData, CORS)
     update_chat   = @{ Min = 3.1; Script = 'scripts\dev\update_chat_test.ps1' }   # Update im Chat gegen Mock-GitHub + Mock-Telegram
     llm_gateway   = @{ Min = 0.9; Script = 'scripts\dev\llm_gateway_test.ps1' }
-    # Mock-Routing je Agent-Ziel (Default-Erkennung tool_* deckt alle Write-Tools; -WriteTools wuerde nur verengen). Die festen
-    # Zusatzfaelle von mock_route_test laufen nur im Teil 1.
-    # mr_orch_* und real_ingress_1, _4, _5: darin 0,5 geschaetzt fuer den Start des Dienstes kern (Start-TestKernForCases), nach dem ersten Lauf messen.
-    mr_orch_1     = @{ Min = 3.6; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '1/3' } }
-    mr_orch_2     = @{ Min = 2.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '2/3' } }
-    mr_orch_3     = @{ Min = 2.4; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ Shard = '3/3' } }
-    mr_guide      = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.guide'; WebhookPath = 'guide-test'; CasesFile = 'tests\agent\core\guide_cases.json' } }
-    mr_monitor    = @{ Min = 0.2; Script = 'scripts\dev\mock_route_test.ps1'; Params = @{ TargetWorkflow = 'agent.monitor'; WebhookPath = 'monitor-test'; CasesFile = 'tests\agent\core\monitor_cases.json' } }
-    # real_ingress: fuenf Teile, weil zwei Faelle allein rund 2,5 Min brauchen (ri116, ri132) und das Teil mit ihnen unter der Grenze bleiben
-    # muss. Min der Teile aus den Fall-Zeiten der frueheren drei Teile gerechnet (Select-TestShard teilt nach Fallzahl); nach dem ersten
-    # Lauf mit fuenf Teilen aus der Job-Zusammenfassung nachziehen.
-    real_ingress_1  = @{ Min = 2.4; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '1/5' } }
-    real_ingress_2  = @{ Min = 2.0; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '2/5' } }
-    real_ingress_3  = @{ Min = 5.4; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '3/5' } }
-    real_ingress_4  = @{ Min = 5.1; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '4/5' } }
-    real_ingress_5  = @{ Min = 3.5; Script = 'scripts\dev\real_ingress_test.ps1'; Params = @{ Shard = '5/5' } }
-    plan_rollout  = @{ Min = 1.4; Script = 'scripts\dev\plan_rollout_test.ps1' }   # Gefuehrte Abfolge am Laufende gegen die Mocks
-    monitor_probe = @{ Min = 1.5; Script = 'scripts\dev\monitor_probe_test.ps1' }   # Waechter-Heartbeat Ende-zu-Ende gegen die Mocks
+    # Ablauf-Faelle ueber den Eingang des Dienstes kern samt Laien-Messung (Mock-Modell).
     conversation_1  = @{ Min = 5.0; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '1/3' } }
     conversation_2  = @{ Min = 3.5; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '2/3' } }
-    conversation_3  = @{ Min = 3.2; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '3/3' } }   # Ablauf-Faelle ueber den echten Eingang samt Laien-Messung (Mock-Modell)
+    conversation_3  = @{ Min = 3.2; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '3/3' } }
 }
 # Gruppen fuer -Parallel: je ein Substrat, nach Dauer verteilt.
 # '|' schneidet die Gruppen in die CI-Jobs (free-gates.yml, -ListJobs): je Stueck ein Runner mit eigenem Substrat. Stuecke statt
 # freier Buendel, weil jedes Stueck dann ein Ausschnitt einer Reihenfolge ist, die lokal schon auf einem Substrat laeuft. Ein Stueck
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
-$GroupA = @('infra', '|', 'twin_core_1', '|', 'twin_core_2', '|', 'twin_core_3', '|', 'twin_core_4', '|', 'cron_text_1', '|', 'cron_text_2', '|',
-            'bot_menu', 'update_chat', '|', 'llm_gateway', 'mr_guide', 'mr_monitor')
-$GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|', 'runtime_1', '|', 'runtime_2', '|',
-            'backup_5', '|', 'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo', '|', 'hitl_gate', '|', 'hitl_card', '|',
-            'mr_orch_1', '|', 'mr_orch_2', '|', 'mr_orch_3', '|', 'real_ingress_1', 'real_ingress_2', '|', 'real_ingress_3', '|', 'real_ingress_4', '|', 'real_ingress_5', '|',
-            'app_endpoint', 'monitor_probe', 'plan_rollout', '|', 'conversation_1', '|', 'conversation_2', '|', 'conversation_3')
+$GroupA = @('runtime_1', '|', 'runtime_2', '|', 'backup_5', '|', 'bot_menu', 'update_chat', 'app_endpoint', 'llm_gateway', '|', 'conversation_1', '|', 'conversation_2', '|', 'conversation_3')
+$GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|',
+            'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo')
 # Obergrenze je Stueck in Minuten reiner Pruefzeit (Summe Min): mit der gemessenen Ruestzeit (1,3 bis 2,2 Min je Job) bleibt jeder Job unter der Sperr-Grenze von
 # job-budget (10 Min). Ein Stueck darueber bricht -ListJobs und jeden Lauf ab: dann teilen. -ChunkBudgetMin nur fuer den Selbsttest.
 if (-not $ChunkBudgetMin) { $ChunkBudgetMin = 5.5 }
@@ -295,7 +263,7 @@ function Invoke-SubstrateBoot {
 # Ein Substrat vorbereiten + Suiten fahren (seriell oder als Kind eines -Parallel-Laufs).
 function Invoke-SubstrateSuites([string[]]$Names) {
     if ($Reset -and -not (Invoke-SubstrateBoot)) { return $false }
-    # Alle Mocks vor den Substrat-Suiten (infra_test-Faelle verlangen mock_paperless/mock_llm/mock_telegram im State;
+    # Alle Mocks vor den Substrat-Suiten (backup und conversation_test finden sie im State;
     # ein Substrat-Redeploy setzt sie zurueck -> hier immer neu einschalten).
     foreach ($m in 'enable_mock_llm', 'enable_mock_telegram', 'enable_mock_paperless') {
         Invoke-Gate ($m -replace '^enable_', '') "scripts\dev\$m.ps1"

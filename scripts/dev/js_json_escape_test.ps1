@@ -57,7 +57,10 @@ $allowed = @{ 'scripts/build/lib/js_json.ps1' = 1; 'scripts/build/lib/workflow_l
 $seen = @{}
 $buildFiles = @(Get-ChildItem (Join-Path $repo 'scripts\build') -Recurse -File -Filter '*.ps1') +
     @(Get-ChildItem (Join-Path $repo 'packages') -Directory | ForEach-Object { $b = Join-Path $_.FullName 'build'; if (Test-Path $b) { Get-ChildItem $b -Recurse -File -Filter '*.ps1' } })
-Assert-Case ($buildFiles.Count -gt 50) 'Bau-Dateien gefunden' "($($buildFiles.Count))"
+# Je Quelle eine Datei, die bleibt, solange es n8n gibt: Eine Zahl waere mit jedem abgeloesten Ablauf falsch.
+$found = @($buildFiles | ForEach-Object { $_.FullName.Substring($repo.Length + 1).Replace('\', '/') })
+$lost = @('scripts/build/build.ps1', 'packages/core/build/workflows/core.sub_error_notify.ps1' | Where-Object { $_ -notin $found })
+Assert-Case (-not $lost.Count) 'Wachposten liest beide Bau-Ordner' "(fehlt: $($lost -join ', '))"
 foreach ($f in $buildFiles) {
     $rel = $f.FullName.Substring($repo.Length + 1).Replace('\', '/')
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)

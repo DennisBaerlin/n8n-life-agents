@@ -16,10 +16,10 @@
   {"_comment": "tc160 Geld vormerken: tool_book_savings_reservation.", "match": "sollen 3000 Euro fuer das Sparziel '__E2E__ BR Ziel' vorgemerkt sein", "calls": [{"tool": "tool_book_savings_reservation", "args": {"savings_goal_name": "__E2E__ BR Ziel", "account_name": "__E2E__ BR Tagesgeld", "amount": 3000}}], "final": "Die Vormerkung wurde nicht gebucht."},
   {"_comment": "tc161 Handoff-Eintrag ueberspringen: tool_cancel_handoff_task.", "match": "I do not want to enter this one, skip it", "calls": [{"tool": "tool_cancel_handoff_task", "args": {"handoff_task_id": "990011", "reason": "skipped"}}], "final": "Der Eintrag bleibt auf der Liste offen."},
   {
-    "_comment": "Mehr Tool-Runden als das Memory-Fenster (mock_route_test [memory-thinking]): thinking_binding prueft die Signaturen wie die API.",
+    "_comment": "Mehr Tool-Runden als das Memory-Fenster (Fall memory-all-rounds): thinking_binding prueft die Signaturen wie die API.",
     "match": "__mock_thinking_binding__",
     "thinking_binding": true,
-    "driver": "scripts/dev/mock_route_test.ps1",
+    "driver": "provisioning/kern/test/ingress_cases.test.ts",
     "calls": [
       { "tool": "Call_agent_finance_", "args": { "task": "__mock_thinking_binding__" } }
     ],
@@ -296,8 +296,9 @@
     "final": "Der Guide fuehrt dich durch die Einrichtung."
   },
   {
-    "match": "Start or continue the household onboarding. Reply in the language with ISO code en",
-    "driver": "scripts/dev/real_ingress_test.ps1",
+    "_comment": "ri12h, ri12i (Owner auf Englisch): der deutsche Knopf-Auftrag trifft das laengere match mit Sprache.",
+    "match": "Start or continue the household onboarding.",
+    "driver": "provisioning/kern/src/ingress/callbacks/onboarding.ts",
     "calls": [
       { "tool": "tool_set_household_facts", "args": { "household": "{\"joint_finances\": true}" } }
     ],
@@ -836,7 +837,7 @@
     "final": "Ausgabe von 85 EUR auf Lindenbank Giro gebucht."
   },
   {
-    "_comment": "PARALLELE AUFRUFE (tc122): zwei Buchungen in einer Nachricht = zwei tool_use-Bloecke unter EINEM Denkblock (parallel:true). mock_route_test meldet, wenn n8n einen Block oder seine Angaben beim Zurueckspielen verliert (replay_lost: dropped/unpaired).",
+    "_comment": "PARALLELE AUFRUFE (tc122): zwei Buchungen in einer Nachricht = zwei tool_use-Bloecke unter EINEM Denkblock (parallel:true). loop.test.ts meldet, wenn ein Block oder seine Angaben beim Zurueckspielen verloren gehen (replay_lost: dropped/unpaired).",
     "match": "18 Euro für Parkgebühren und 32 Euro für Blumen",
     "parallel": true,
     "calls": [
@@ -919,7 +920,7 @@
   },
 
   {
-    "_comment": "ADVISOR (Anthropic/Opus, Phase 6b): der dialekt-aware Stub bedient /v1/messages -> tool_use. Lauf: mock_route_test.ps1 -TargetWorkflow agent.finance_advisor -WebhookPath advisor-test -CasesFile tests\\agent\\finance\\advisor_cases.json -WriteTools tool_propose_plan_topics,tool_publish_plan,tool_create_monitor_trigger. Voraussetzung: Onboarding aufgeloest (sonst blockt das feature.onboarding_gate VOR dem LLM). Pflicht-$fromAI: tool_propose_plan_topics{section_key,topics}; tool_create_monitor_trigger{label,trigger_type,check_interval,action_note}. tool_publish_plan ist in -WriteTools nur zur Erkennung gelistet (kein advisor_cases-Case erwartet es) -> kein Szenario, kein Lint-Drift. Der Monitor-Case mc01 hat ein eigenes Szenario (lte/1300, laengerer match).",
+    "_comment": "ADVISOR (Anthropic/Opus, Phase 6b): der dialekt-aware Stub bedient /v1/messages -> tool_use. Faelle: tests\\agent\\finance\\advisor_cases.json -WriteTools tool_propose_plan_topics,tool_publish_plan,tool_create_monitor_trigger. Voraussetzung: Onboarding aufgeloest (sonst blockt das feature.onboarding_gate VOR dem LLM). Pflicht-$fromAI: tool_propose_plan_topics{section_key,topics}; tool_create_monitor_trigger{label,trigger_type,check_interval,action_note}. tool_publish_plan ist in -WriteTools nur zur Erkennung gelistet (kein advisor_cases-Case erwartet es) -> kein Szenario, kein Lint-Drift. Der Monitor-Case mc01 hat ein eigenes Szenario (lte/1300, laengerer match).",
     "match": "Speichere die Sektion jetzt in den Plan-Entwurf",
     "calls": [
       { "tool": "tool_propose_plan_topics", "args": {"user_also_asked": false, "one_card": false, "more_in_part": false, "section_key":"household_basics","topics":"[{\"topic\":\"Haushalt\",\"content\":\"2 Erwachsene (Erika Vollzeit, Lena Teilzeit), 1 Kind (Lisa), Nettoeinkommen 5000 EUR/Monat, Sparquote 50 EUR.\"}]"} }
@@ -1011,7 +1012,7 @@
   },
 
   {
-    "_comment": "CAREER-ADVISOR (Anthropic/Opus, WS-1). Lauf: mock_route_test.ps1 -TargetWorkflow agent.career_advisor -WebhookPath career-test -CasesFile tests\\agent\\career\\career_cases.json (Default tool_* erkennt alle career-Tools; -WriteTools nur zur Verengung). Voraussetzung: Core-Onboarding aufgeloest (Core-first-Gate VOR dem LLM; KEIN feature.onboarding_gate fuer career). Pflicht-$fromAI: tool_set_profile_facts{facts}; tool_propose_plan_topics{section_key,topics}; tool_extract_cv{file_id} (WS-1b, read-only CV-Vision). cc03/cc04 sind NULL-Cases -> kein Szenario. tool_publish_plan ist nur zur Erkennung (kein Case erwartet es) -> kein Szenario.",
+    "_comment": "CAREER-ADVISOR (Anthropic/Opus, WS-1). Faelle: tests\\agent\\career\\career_cases.json (Default tool_* erkennt alle career-Tools; -WriteTools nur zur Verengung). Voraussetzung: Core-Onboarding aufgeloest (Core-first-Gate VOR dem LLM; KEIN feature.onboarding_gate fuer career). Pflicht-$fromAI: tool_set_profile_facts{facts}; tool_propose_plan_topics{section_key,topics}; tool_extract_cv{file_id} (WS-1b, read-only CV-Vision). cc03/cc04 sind NULL-Cases -> kein Szenario. tool_publish_plan ist nur zur Erkennung (kein Case erwartet es) -> kein Szenario.",
     "match": "aktueller Titel ist Senior Vertriebsleiter",
     "calls": [
       { "tool": "tool_set_profile_facts", "args": { "facts": "{\"current_title\":\"Senior Vertriebsleiter\",\"industry\":\"Logistik\",\"career_start_date\":\"-12 years\"}" } }
@@ -1573,16 +1574,9 @@
     "final": "[{\"entity_type\":\"stock_buy\",\"depot\":\"Testbroker Depot\",\"depot_number\":\"9000000001\",\"depot_holder\":\"Erika Mustermann\",\"isin\":\"US0378331005\",\"name\":\"Testaktie Muster AG\",\"shares\":2.5},{\"entity_type\":\"stock_buy\",\"depot\":\"Testbroker Depot\",\"depot_number\":\"9000000001\",\"depot_holder\":\"Erika Mustermann\",\"isin\":\"IE00B5BMR087\",\"name\":\"S&P 500 (Acc)\",\"shares\":20.123456},{\"entity_type\":\"settlement_balance\",\"depot\":\"Testbroker Depot\",\"depot_number\":\"9000000001\",\"depot_holder\":\"Erika Mustermann\",\"balance\":1234.56,\"balance_date\":\"2000-01-31\"}]"
   },
   {
-    "_comment": "BOT DENKT NACH (mock_route_test [thinking-keepalive]): langsames LLM, der Orchestrator antwortet direkt (kein Routing) erst nach 25 s -> die Draft-Schleife (core.sub_show_thinking, 5-s-Takt) laeuft mehrere Runden, pausiert bei offener Karte und verstummt vor der Antwort.",
-    "match": "__mock_slow_answer_long__",
-    "driver": "scripts/dev/mock_route_test.ps1",
-    "delay_ms": 25000,
-    "final": "Fertig nachgedacht."
-  },
-  {
-    "_comment": "ZWEI WERKZEUG-RUNDEN (mock_route_test [memory-all-rounds]): der Router ruft den Finanz-Agenten zweimal nacheinander, dann das Signal. Beide Runden muessen im Router-Gedaechtnis landen (n8n Agent V3 saveToMemory). Der Sub-Agent hat kein eligible Tool und antwortet mit final.",
+    "_comment": "ZWEI WERKZEUG-RUNDEN (Fall memory-all-rounds): der Router ruft den Finanz-Agenten zweimal nacheinander, dann das Signal. Beide Runden muessen im Router-Gedaechtnis landen (n8n Agent V3 saveToMemory). Der Sub-Agent hat kein eligible Tool und antwortet mit final.",
     "match": "__mock_two_tool_rounds__",
-    "driver": "scripts/dev/mock_route_test.ps1",
+    "driver": "provisioning/kern/test/ingress_cases.test.ts",
     "calls": [
       { "tool": "Call_agent_finance_", "args": { "task": "__mock_two_tool_rounds__" } },
       { "tool": "Call_agent_finance_", "args": { "task": "__mock_two_tool_rounds__" } }
@@ -1590,24 +1584,9 @@
     "final": "Zwei Runden ok"
   },
   {
-    "_comment": "SCHRITTLIMIT (mock_route_test [step-limit]): der Orchestrator-Router ruft den Finanz-Agenten siebenmal nacheinander und ueberschreitet damit maxIterations 6. Erwartet: Hinweis core.orch.step_limit an den Nutzer, danach Execution-Fehler fuer den Owner-Alarm. Der Sub-Agent hat kein eligible Tool und antwortet mit final.",
-    "match": "__mock_step_limit__",
-    "driver": "scripts/dev/mock_route_test.ps1",
-    "calls": [
-      { "tool": "Call_agent_finance_", "args": { "task": "__mock_step_limit__" } },
-      { "tool": "Call_agent_finance_", "args": { "task": "__mock_step_limit__" } },
-      { "tool": "Call_agent_finance_", "args": { "task": "__mock_step_limit__" } },
-      { "tool": "Call_agent_finance_", "args": { "task": "__mock_step_limit__" } },
-      { "tool": "Call_agent_finance_", "args": { "task": "__mock_step_limit__" } },
-      { "tool": "Call_agent_finance_", "args": { "task": "__mock_step_limit__" } },
-      { "tool": "Call_agent_finance_", "args": { "task": "__mock_step_limit__" } }
-    ],
-    "final": "Fertig."
-  },
-  {
-    "_comment": "BOT DENKT NACH (mock_route_test [draft-fail]): kurz verzoegert (3 s), damit die Schleife sicher mindestens einen Draft versucht, bevor die Antwort kommt.",
+    "_comment": "BOT DENKT NACH (Fall draft-fail): kurz verzoegert (3 s), damit die Schleife sicher mindestens einen Draft versucht, bevor die Antwort kommt.",
     "match": "__mock_slow_answer_short__",
-    "driver": "scripts/dev/mock_route_test.ps1",
+    "driver": "provisioning/kern/test/ingress_cases.test.ts",
     "delay_ms": 3000,
     "final": "Kurz nachgedacht."
   },
@@ -1651,13 +1630,6 @@
     "final": "Eine Buchung mit dieser Nummer gibt es nicht. Soll ich die gemeinte Buchung mit dir suchen?"
   },
   {
-    "_comment": "FREI-SQL OHNE QUERY (mock_route_test [sql-guard], Befund): postgres_select mit leeren Argumenten -> der Guard liefert {ok:false, error} statt eines n8n-Absturzes ('reading match').",
-    "match": "__mock_select_no_query__",
-    "driver": "scripts/dev/mock_route_test.ps1",
-    "calls": [{ "tool": "postgres_select", "args": {} }],
-    "final": "Die Abfrage fehlte, ich habe es erneut versucht."
-  },
-  {
     "_comment": "Plan teilen: Wunsch-Modus ac11 -> tool_record_plan_wish (Pflicht-$fromAI wish_text); oc34/oc35 = Folge-Bindung -> Router ruft den Berater.",
     "match": "Wir sollten den Notgroschen auf sechs Monatsausgaben erhoehen",
     "calls": [
@@ -1680,7 +1652,7 @@
     "final": "Der Berater nimmt deinen Wunsch auf."
   },
   {
-    "_comment": "oc47-oc49 Folge-Bindung gegen offene Frage im Router-Verlauf: das echte Abwaegen prueft nur der bezahlte orch_test.",
+    "_comment": "oc47-oc49 Folge-Bindung gegen offene Frage im Router-Verlauf: das echte Abwaegen prueft nur der bezahlte Lauf (conversation_test).",
     "match": "die Wohnung in der Musterstrasse ist vermietet",
     "calls": [
       { "tool": "Call_agent_finance_advisor_", "args": { "task": "Ja das stimmt, die Wohnung in der Musterstrasse ist vermietet und zaehlt nicht als Kosten, und die Versicherung nimm erstmal mit diesem Betrag an." } }
@@ -1864,7 +1836,7 @@
     "final": "Das Sparziel Altersvorsorge 2050 habe ich nicht gefunden."
   },
   {
-    "_comment": "oc50 Antwort auf die Umschicht-Erinnerung (das bleibt so) -> Call_agent_finance_ (der Berater bucht nie; das Abwaegen prueft der bezahlte orch_test).",
+    "_comment": "oc50 Antwort auf die Umschicht-Erinnerung (das bleibt so) -> Call_agent_finance_ (der Berater bucht nie; das Abwaegen prueft der bezahlte Lauf, conversation_test).",
     "match": "Zur Erinnerung wegen der Hausanzahlung",
     "calls": [
       { "tool": "Call_agent_finance_", "args": { "task": "Zur Erinnerung wegen der Hausanzahlung: Das Geld soll im Depot bleiben, das bleibt so." } }

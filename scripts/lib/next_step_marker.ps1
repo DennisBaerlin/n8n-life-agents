@@ -9,7 +9,7 @@
 $script:NextStepMarkerPattern = '^\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\s*$'
 
 # Die Zeile NO_REPLY: der Spezialist hat bewusst nichts zu sagen (agent.tool_show_list hat die Liste samt Frage schon gesendet).
-# Relay compose, New-TelegramRelayChain und core.sub_handoff_next senden dann nichts, auch keinen Leer-Hinweis; Test real_ingress ri129.
+# Relay compose, New-TelegramRelayChain und core.sub_handoff_next senden dann nichts, auch keinen Leer-Hinweis; Test ingress_cases.test.ts ri129.
 $script:NoReplyMarkerPattern = '^\s*NO_REPLY\s*$'
 
 # Die Zeile HANDOVER: <ziel>: die Anfrage gehoert einem anderen Spezialisten (Regel global_instructions.md *Ending a message*). Relay compose laesst

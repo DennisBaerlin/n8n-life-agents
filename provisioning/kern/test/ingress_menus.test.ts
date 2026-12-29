@@ -1,8 +1,6 @@
 // Zwillings-Probe der festen Menüs: Dieselbe Datenbank füttert die gebauten n8n-Abläufe (ihre eigenen Abfragen, Code- und Sende-Knoten)
 // und die Fassung im Kern; verglichen werden Text, Knöpfe und Empfänger (fixtures/shipped/ingress_menus.json).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { makeRenderer, textAccess } from '../src/card_text.ts';
 import { makeIngress } from '../src/ingress/ingress.ts';
@@ -22,7 +20,7 @@ import type { Turn } from '../src/ingress/turn.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, FnName, Json, JsonObject, Queryable, Renderer, Sender, TelegramOut } from '../src/types.ts';
 import { cronBench, runCode, shippedSend } from './cron_bench.ts';
-import { CHILD, collectLog, commandIngress, freshDb, household, OWNER, PARTNER, REPO, runSql, seedRegistries, STRANGER, text } from './helpers.ts';
+import { CHILD, collectLog, commandIngress, freshDb, household, OWNER, PARTNER, runSql, seedCronLabels, seedRegistries, STRANGER, text } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { builtNodes, coreValues, evaluate, nodeOf } from './tool_bench.ts';
 import type { Items, ShippedValues } from './tool_bench.ts';
@@ -43,12 +41,7 @@ before(async () => {
     [JSON.stringify({ person_id: 'kern_tom', first_name: 'Tom', last_name: 'Beispiel', role: 'partner', birth_date: '1984-01-02', telegram_user_id: PARTNER_2, language: 'de', persona: 'butler', as_of: '2026-06-11' })]);
   for (const pkg of ['core', 'finance', 'career', 'estate']) {
     await seedRegistries(admin, pkg);
-    // Wie _seed_cron_labels (provisioning/lib/seed_data.sh).
-    const { cron_labels } = JSON.parse(readFileSync(join(REPO, 'packages', pkg, 'manifest.json'), 'utf8')) as { cron_labels: JsonObject };
-    await admin.many(`INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled, mandatory)
-      SELECT k, $1, 'household', true, false FROM jsonb_array_elements_text($2::jsonb->'list') k
-      UNION ALL SELECT k, $1, 'household', true, true FROM jsonb_array_elements_text($2::jsonb->'mandatory') k
-      UNION ALL SELECT k, $1, 'person', (v->>'default_enabled')::boolean, false FROM jsonb_each($2::jsonb->'person') e(k, v) WHERE k <> '_comment'`, [pkg, JSON.stringify(cron_labels)]);
+    await seedCronLabels(admin, pkg);
   }
   await admin.many("UPDATE core.advisors SET readiness_fn = 'finance.fn_plan_readiness', gaps_fn = 'finance.fn_plan_gap_count' WHERE domain = 'finance'");
   bench = cronBench({ db, admin }, undefined as unknown as Mocks);

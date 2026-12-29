@@ -3,7 +3,7 @@
 # bleibt jede Datei wie bisher.
 # Eingebunden von cases.sh nach zweitlauf_cases.sh (nutzt dessen zl_deploy und Attrappen). Ersetzt ist zusaetzlich die Liste der
 # stillen Platzhalter (pg_su_psql); echt sind Schalter, Merken in core.env und das Patchen.
-# real-path-test: scripts/infra_test.ps1 (Fall "Zeitgeber": echte DB-Abfrage, echtes n8n im Test-Verbund)
+# real-path-test: scripts/dev/bootstrap_test_stack.ps1 (spielt jeden Test-Verbund mit dem Schalter ein; zaehlt die stillen Zeitgeber nicht nach)
 # shellcheck shell=bash disable=SC2030,SC2031,SC2034,SC2154
 
 QS_WF='{"id":"wfT","name":"core.main_t","nodes":[

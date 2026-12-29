@@ -24,7 +24,7 @@ if (-not $changed) { $changed = @() }
 $recs = @()
 $docTouchpoints = @()
 # Agenten je Paket aus den Manifesten (geteilte lib wie build.ps1). Der Orchestrator hat seine eigene
-# Suite (orch_test, unten) und zaehlt hier nicht.
+# Suite (conversation_test, unten) und zaehlt hier nicht.
 . (Join-Path $PSScriptRoot 'build\lib\agent_routing.ps1')
 # Umgezogene Pakete (Manifest runtime kern): Ihre Agenten gibt es in n8n nicht mehr, die bezahlten n8n-Suiten finden dort nichts.
 $agentsByPkg = @{}
@@ -50,29 +50,32 @@ foreach ($p in $toolPkgs) {
     $docTouchpoints += "Tool in '$p' beruehrt -> provides.tools im Manifest, Golden-Case (tests/agent/$p/*_cases.json), 'Not yet available'-Liste im Prompt pruefen."
 }
 if ($changed | Where-Object { $_ -match '^packages/[^/]+/manifest\.json$' -or $_ -match '^packages/core/seed/ai_models\.json$' }) {
-    $recs += "n8n_test.ps1 + orch_test.ps1: Manifest-/Modell-/Config-Wechsel -> Routing kann still kippen (Config lebt in den Manifesten)."
+    $recs += "n8n_test.ps1 + conversation_test.ps1 -Real -Id oc..: Manifest-/Modell-/Config-Wechsel -> Routing kann still kippen (Config lebt in den Manifesten)."
 }
 if ($changed | Where-Object { $_ -match 'orchestrator' }) {
-    $recs += "orch_test.ps1: Orchestrator-Workflow geaendert -> Routing-Entscheidung pruefen."
+    $recs += "conversation_test.ps1 -Real -Id oc..: Orchestrator-Workflow geaendert -> Routing-Entscheidung pruefen."
 }
 # Case-Dateien -> die Suite, die sie faehrt (Zuordnung nach Dateiname; Aufrufe mit Parametern: docs/reference/scripts.md *Aufrufe je Fall-Datei*).
 # Eine Teil-Datei x_cases_<teil>.json zaehlt zur Suite ihrer Haupt-Datei; die Treiber laden die Teile ueber die Haupt-Datei mit.
 . (Join-Path $PSScriptRoot 'build\lib\agent_cases.ps1')
-foreach ($cf in @($changed | Where-Object { $_ -match '^tests/agent/[^/]+/[^/]+_cases(_[^/]+)?\.json$' })) {
+foreach ($cf in @($changed | Where-Object { $_ -match '^tests/agent/[^/]+/[^/]+_cases(_[^/]+)?\.json$' -and (Test-Path -LiteralPath (Join-Path $RepoRoot $_)) })) {   # geloeschte Dateien faehrt keine Suite
     $main = Get-SuiteMainName (Split-Path $cf -Leaf)
     $mainRel = "$(($cf -split '/')[0..2] -join '/')/$main"
+    if ($main -ceq 'cron_text_cases.json') { $kernRecs += "provisioning/kern/test.ps1 -Only crons: Faelle geaendert ($cf)."; continue }
+    if ($main -ceq 'orch_cases.json') {   # Im freien Lauf gibt das Drehbuch das Ziel vor; ob das echte Modell es waehlt, zeigt nur der bezahlte.
+        $kernRecs += "provisioning/kern/test.ps1 -Only ingress_cases: Faelle geaendert ($cf)."
+        $recs += "conversation_test.ps1 -Real -Id oc..: Routing-Cases geaendert ($cf) -> neuen/geaenderten Golden gegenpruefen."
+        continue
+    }
     if (($cf -split '/')[2] -cin $kernPkgs) {
-        if ($main -cnotmatch '^cron_text_') { $kernRecs += "provisioning/kern/test.ps1 -Only $(if ($main -cmatch 'e2e_cases') { 'e2e_runner' } else { 'cases' }): Faelle geaendert ($cf)." }
+        $kernRecs += "provisioning/kern/test.ps1 -Only $(if ($main -cmatch 'e2e_cases') { 'e2e_runner' } else { 'cases' }): Faelle geaendert ($cf)."
         continue
     }
     switch -Regex ($main) {
-        '^orch_cases\.json$'                 { $recs += "orch_test.ps1: Routing-Cases geaendert ($cf) -> neuen/geaenderten Golden gegenpruefen." }
         'e2e_cases\.json$'                   { $recs += "e2e_test.ps1 -CasesFile $mainRel : E2E-Cases geaendert ($cf) -> Schreibpfad gegenpruefen." }
-        '^security_cases\.json$'             { $kernRecs += "provisioning/kern/test.ps1 -Only cases: Faelle geaendert ($cf)." }
+        '^(security|real_ingress)_cases\.json$' { $kernRecs += "provisioning/kern/test.ps1 -Only cases: Faelle geaendert ($cf)." }
         '^multiturn_cases\.json$'            { }   # Treiber ausser Betrieb, Nachfolger stehen in conversation_cases_import.json
         '^conversation_cases\.json$'         { $recs += "conversation_test.ps1 -Real: Durchspiel-Faelle geaendert ($cf); gratis vorher ohne -Real." }
-        '^monitor_probe_cases\.json$'        { $recs += "monitor_probe.ps1: Faelle der Monitor-Probe geaendert ($cf)." }
-        '^(infra|real_ingress|cron_text)_cases\.json$' { }   # freie Treiber (infra_test/real_ingress_test/cron_text_test) -> keine LLM-Empfehlung
         default                              { $recs += "n8n_test.ps1 -CasesFile $mainRel (+ judge_eval.ps1): Agent-Cases geaendert ($cf) -> neuen/geaenderten Golden gegenpruefen." }
     }
 }

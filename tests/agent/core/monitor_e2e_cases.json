@@ -74,7 +74,7 @@
         "text": "Neue Überwachung anlegen\n\n• Name: __E2E__ Aluminium USD\n• Bereich: __e2e_monitor__\n• Typ: Wert über oder unter einer Grenze\n• Bedingung: Wert mindestens 1000000 USD/t\n• Prüfrhythmus: jeden Tag\n• Quelle: Web-Suche (KI-Recherche)\n• Wonach ich suche (Anfang): \"Current LME aluminium cash price in USD per metric tonne, report the unit as USD/t\"\n• Heutiger Wert (Probe): 2500 USD/t (Quelle: https://example.com/aluminium, Stand: {{heute+0}})\n• Daran erinnere ich dich dann: E2E-Test"
       }
     ],
-    "notes": "Laeuft ueber monitor_probe.ps1 (Kostendeckel). Grenze bewusst unerreichbar: echte Probe, Karte per Mock bestaetigt, Zeile + erste Beobachtung."
+    "notes": "Grenze bewusst unerreichbar: Probe vor der Karte, Karte per Mock bestaetigt, Zeile + erste Beobachtung."
   },
   {
     "id": "me05",
@@ -251,5 +251,234 @@
       }
     ],
     "notes": "Stufe owner_approval: zwei Karten. Aufräumen wie gt04."
+  },
+  {
+    "id": "me06",
+    "name": "Erinnerung anlegen, Karte läuft ab",
+    "task": "Leg mir bitte eine jährliche Erinnerung für die __E2E__ Rauchmelder an.",
+    "chat_id": "test_e2e_me06",
+    "outcome": "expired",
+    "scenarios": [
+      {"match": "Erinnerung für die __E2E__ Rauchmelder an", "calls": [{"tool": "tool_create_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Rauchmelder", "trigger_type": "recurring_info", "acquisition_method": "none", "check_interval": "1 year", "first_check": "next 5th", "action_note": "Batterien prüfen"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, es gibt keine Erinnerung."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Rauchmelder';",
+    "expect": 0,
+    "is_negative": false,
+    "sent": [
+      {"to": "880055071", "text": "Neue Überwachung anlegen\n\n• Name: __E2E__ Rauchmelder\n• Bereich: __e2e_monitor__\n• Typ: Wiederkehrende Info\n• Prüfrhythmus: jedes Jahr\n• Erste Prüfung: {{tag:+1d@5|de}}\n• Uhrzeit: zwischen 10 und 20 Uhr\n• Quelle: Keine (Termin/Erinnerung)\n• Daran erinnere ich dich dann: Batterien prüfen"}
+    ],
+    "notes": "Eine abgelaufene Karte legt nichts an. Das Ja prüft me01."
+  },
+  {
+    "id": "me07",
+    "name": "Erinnerung verschieben, die Karte des Owners läuft ab",
+    "task": "Verschiebe bitte die Erinnerung __E2E__ Reifen auf den {{date:+5m@1}}.",
+    "chat_id": "test_e2e_me07",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('__e2e_monitor__', '__E2E__ Reifen', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Reifen') = 1",
+    "outcome": "expired",
+    "scenarios": [
+      {"match": "Verschiebe bitte die Erinnerung __E2E__ Reifen", "calls": [{"tool": "tool_set_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Reifen", "due_date": "{{date:+5m@1}}"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Reifen' AND due_date = CURRENT_DATE + 90 AND status = 'armed';",
+    "expect": 1,
+    "is_negative": false,
+    "sent": [
+      {"to": "880055071", "text": "Überwachung ändern\n\n• Überwachung: __E2E__ Reifen (__e2e_monitor__, Status: an)\n• Neuer Termin: {{tag:+5m@1|de}}\n\nAlles andere bleibt, wie es ist."}
+    ]
+  },
+  {
+    "id": "me08",
+    "name": "Erinnerung verschieben, Mitglied sagt Nein",
+    "task": "Verschiebe bitte die Erinnerung __E2E__ Impfung auf den {{date:+5m@1}}.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Impfung', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Impfung') = 1",
+    "outcome": "declined",
+    "scenarios": [
+      {"match": "Verschiebe bitte die Erinnerung __E2E__ Impfung", "calls": [{"tool": "tool_set_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Impfung", "due_date": "{{date:+5m@1}}"}, "refused": true, "result": ["tapped the cancel button"]}], "final": "Es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Impfung' AND due_date = CURRENT_DATE + 90 AND status = 'armed';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Impfung';",
+    "sent": [
+      {"to": "880055200", "text": "Überwachung ändern\n\n• Überwachung: __E2E__ Impfung (general, Status: an)\n• Neuer Termin: {{tag:+5m@1|de}}\n\nAlles andere bleibt, wie es ist."}
+    ]
+  },
+  {
+    "id": "me09",
+    "name": "Erinnerung verschieben, die Karte des Mitglieds läuft ab",
+    "task": "Verschiebe bitte die Erinnerung __E2E__ Zählerstand auf den {{date:+5m@1}}.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Zählerstand', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Zählerstand') = 1",
+    "outcome": "expired",
+    "scenarios": [
+      {"match": "Verschiebe bitte die Erinnerung __E2E__ Zählerstand", "calls": [{"tool": "tool_set_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Zählerstand", "due_date": "{{date:+5m@1}}"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Zählerstand' AND due_date = CURRENT_DATE + 90 AND status = 'armed';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Zählerstand';",
+    "sent": [
+      {"to": "880055200", "text": "Überwachung ändern\n\n• Überwachung: __E2E__ Zählerstand (general, Status: an)\n• Neuer Termin: {{tag:+5m@1|de}}\n\nAlles andere bleibt, wie es ist."}
+    ]
+  },
+  {
+    "id": "me10",
+    "name": "Erinnerung verschieben, Mitglied sagt Ja, der Owner Nein",
+    "task": "Verschiebe bitte die Erinnerung __E2E__ Schornstein auf den {{date:+5m@1}}.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Schornstein', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Schornstein') = 1",
+    "outcome": "owner_declined",
+    "scenarios": [
+      {"match": "Verschiebe bitte die Erinnerung __E2E__ Schornstein", "calls": [{"tool": "tool_set_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Schornstein", "due_date": "{{date:+5m@1}}"}, "refused": true, "result": ["The household owner declined the confirmation card"]}], "final": "Der Owner hat abgelehnt, es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Schornstein' AND due_date = CURRENT_DATE + 90 AND status = 'armed';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Schornstein';",
+    "sent": [
+      {"to": "880055200", "text": "Überwachung ändern\n\n• Überwachung: __E2E__ Schornstein (general, Status: an)\n• Neuer Termin: {{tag:+5m@1|de}}\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nÜberwachung ändern\n\n• Überwachung: __E2E__ Schornstein (general, Status: an)\n• Neuer Termin: {{tag:+5m@1|de}}\n\nAlles andere bleibt, wie es ist."}
+    ]
+  },
+  {
+    "id": "me11",
+    "name": "Erinnerung verschieben, Mitglied sagt Ja, der Owner antwortet nicht",
+    "task": "Verschiebe bitte die Erinnerung __E2E__ Ausweis auf den {{date:+5m@1}}.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Ausweis', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Ausweis') = 1",
+    "outcome": "owner_expired",
+    "scenarios": [
+      {"match": "Verschiebe bitte die Erinnerung __E2E__ Ausweis", "calls": [{"tool": "tool_set_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Ausweis", "due_date": "{{date:+5m@1}}"}, "refused": true, "result": ["The household owner did not answer the confirmation card"]}], "final": "Der Owner hat nicht rechtzeitig geantwortet, es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Ausweis' AND due_date = CURRENT_DATE + 90 AND status = 'armed';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Ausweis';",
+    "sent": [
+      {"to": "880055200", "text": "Überwachung ändern\n\n• Überwachung: __E2E__ Ausweis (general, Status: an)\n• Neuer Termin: {{tag:+5m@1|de}}\n\nAlles andere bleibt, wie es ist."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nÜberwachung ändern\n\n• Überwachung: __E2E__ Ausweis (general, Status: an)\n• Neuer Termin: {{tag:+5m@1|de}}\n\nAlles andere bleibt, wie es ist."}
+    ]
+  },
+  {
+    "id": "me12",
+    "name": "Erinnerung löschen, Nein des Owners",
+    "task": "Die Erinnerung __E2E__ Hecke brauche ich nicht mehr, lösch sie bitte.",
+    "chat_id": "test_e2e_me12",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('__e2e_monitor__', '__E2E__ Hecke', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Hecke') = 1",
+    "outcome": "declined",
+    "scenarios": [
+      {"match": "Die Erinnerung __E2E__ Hecke brauche ich nicht mehr", "calls": [{"tool": "tool_delete_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Hecke"}, "refused": true, "result": ["tapped the keep button"]}], "final": "Es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Hecke';",
+    "expect": 1,
+    "is_negative": false,
+    "sent": [
+      {"to": "880055071", "text": "Überwachung löschen\n\n• Name: __E2E__ Hecke\n• Bereich: __e2e_monitor__\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."}
+    ]
+  },
+  {
+    "id": "me13",
+    "name": "Erinnerung löschen, Mitglied und Owner sagen Ja",
+    "task": "Die Erinnerung __E2E__ Gartentor brauche ich nicht mehr, lösch sie bitte.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Gartentor', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Gartentor') = 1",
+    "outcome": "approved",
+    "scenarios": [
+      {"match": "Die Erinnerung __E2E__ Gartentor brauche ich nicht mehr", "calls": [{"tool": "tool_delete_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Gartentor"}}], "final": "Die Erinnerung ist gelöscht."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Gartentor';",
+    "expect": 0,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Gartentor';",
+    "sent": [
+      {"to": "880055200", "text": "Überwachung löschen\n\n• Name: __E2E__ Gartentor\n• Bereich: general\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nÜberwachung löschen\n\n• Name: __E2E__ Gartentor\n• Bereich: general\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."}
+    ]
+  },
+  {
+    "id": "me14",
+    "name": "Erinnerung löschen, Mitglied sagt Nein",
+    "task": "Die Erinnerung __E2E__ Heizöl brauche ich nicht mehr, lösch sie bitte.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Heizöl', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Heizöl') = 1",
+    "outcome": "declined",
+    "scenarios": [
+      {"match": "Die Erinnerung __E2E__ Heizöl brauche ich nicht mehr", "calls": [{"tool": "tool_delete_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Heizöl"}, "refused": true, "result": ["tapped the keep button"]}], "final": "Es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Heizöl';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Heizöl';",
+    "sent": [
+      {"to": "880055200", "text": "Überwachung löschen\n\n• Name: __E2E__ Heizöl\n• Bereich: general\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."}
+    ]
+  },
+  {
+    "id": "me15",
+    "name": "Erinnerung löschen, die Karte des Mitglieds läuft ab",
+    "task": "Die Erinnerung __E2E__ Fahrrad brauche ich nicht mehr, lösch sie bitte.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Fahrrad', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Fahrrad') = 1",
+    "outcome": "expired",
+    "scenarios": [
+      {"match": "Die Erinnerung __E2E__ Fahrrad brauche ich nicht mehr", "calls": [{"tool": "tool_delete_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Fahrrad"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Fahrrad';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Fahrrad';",
+    "sent": [
+      {"to": "880055200", "text": "Überwachung löschen\n\n• Name: __E2E__ Fahrrad\n• Bereich: general\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."}
+    ]
+  },
+  {
+    "id": "me16",
+    "name": "Erinnerung löschen, Mitglied sagt Ja, der Owner Nein",
+    "task": "Die Erinnerung __E2E__ Kaminholz brauche ich nicht mehr, lösch sie bitte.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Kaminholz', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Kaminholz') = 1",
+    "outcome": "owner_declined",
+    "scenarios": [
+      {"match": "Die Erinnerung __E2E__ Kaminholz brauche ich nicht mehr", "calls": [{"tool": "tool_delete_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Kaminholz"}, "refused": true, "result": ["The household owner declined the confirmation card"]}], "final": "Der Owner hat abgelehnt, es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Kaminholz';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Kaminholz';",
+    "sent": [
+      {"to": "880055200", "text": "Überwachung löschen\n\n• Name: __E2E__ Kaminholz\n• Bereich: general\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nÜberwachung löschen\n\n• Name: __E2E__ Kaminholz\n• Bereich: general\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."}
+    ]
+  },
+  {
+    "id": "me17",
+    "name": "Erinnerung löschen, Mitglied sagt Ja, der Owner antwortet nicht",
+    "task": "Die Erinnerung __E2E__ Regentonne brauche ich nicht mehr, lösch sie bitte.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Regentonne', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Regentonne') = 1",
+    "outcome": "owner_expired",
+    "scenarios": [
+      {"match": "Die Erinnerung __E2E__ Regentonne brauche ich nicht mehr", "calls": [{"tool": "tool_delete_monitor_trigger", "args": {"domain": "general", "label": "__E2E__ Regentonne"}, "refused": true, "result": ["The household owner did not answer the confirmation card"]}], "final": "Der Owner hat nicht rechtzeitig geantwortet, es bleibt, wie es war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Regentonne';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Regentonne';",
+    "sent": [
+      {"to": "880055200", "text": "Überwachung löschen\n\n• Name: __E2E__ Regentonne\n• Bereich: general\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."},
+      {"to": "880055071", "text": "Antrag von Lena Beispiel\n\nÜberwachung löschen\n\n• Name: __E2E__ Regentonne\n• Bereich: general\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."}
+    ]
   }
 ]

@@ -1,20 +1,19 @@
 ﻿#Requires -Version 7.6
-# Durchspiel-Werkzeug: fuehrt Gespraeche wie ein Mensch ueber den echten Telegram-Eingang des Orchestrators
+# Durchspiel-Werkzeug: fuehrt Gespraeche wie ein Mensch ueber den echten Eingang des Dienstes kern
 # (Freitext, /befehl, Knopf-Tipp; Absender Owner oder Mitglied) und schreibt jede Bot-Ausgabe je Runde auf:
 # Text, Knoepfe, Sticker, Reaktion, Knopf-Quittung, dazu welcher Agent lief, HITL-Karten und Kosten der Runde.
 # Ueber den Inhalt urteilt es nicht; jede Runde misst es mit der Laien-Messung (Form: lib/lay_metrics.ps1, ein Verstoss ist
 # ein Fehler). Optionale Pruefungen je Runde (expect_texts / forbid_texts / expect_agent) sind fuer die feste
 # Vorher/Nachher-Abnahme gedacht. Faelle: tests/agent/cross/conversation_cases.json.
 #
-# Eingang wie real_ingress_test (Webhook + Secret zur Laufzeit aus dem Orchestrator-Workflow). Anders als dort kann ein
-# Fall mehrere Runden fahren, ohne das Gedaechtnis dazwischen zu leeren (einmal je Fall), und der Lauf laeuft auch mit dem
-# echten Modell. Anders als multiturn_test trifft er den Orchestrator, nicht den Harness eines Agenten.
+# Eingang: Das Update liegt in der Telegram-Attrappe, der Test-Dienst (Start-TestKern in lib/test_stack.ps1) holt es dort ab wie bei
+# Telegram. Ein Fall kann mehrere Runden fahren, ohne das Gedaechtnis dazwischen zu leeren (einmal je Fall), auch mit dem echten Modell.
 #
 # Fall: { id, name, sender: owner|member, start: onboarding_done|member_confirmed|no_cash_account|household_open|fresh_household,
 #         hitl: decline|approve (Default decline), mock_fresh_memory: true (nur Mock: Chat-Gedaechtnis vor jeder Runde leeren),
 #         setup_sql / precondition_sql / teardown_sql (optional, nach dem Startzustand; Regeln wie in den anderen Treibern:
 #         Invoke-TestCaseSetup / Register-TestCaseTeardown in dev/test_n8n_state.ps1, __E2E__-Entitaeten, fn_clear_e2e_data danach),
-#         router_history (wie orch_test: fruehere Spezialisten-Zuege im Gedaechtnis von Router und Agenten, lib/router_history.ps1),
+#         router_history (fruehere Spezialisten-Zuege im Gedaechtnis von Router und Agenten, lib/router_history.ps1),
 #         memory_sql (SQL-Bedingung, unmittelbar vor Runde 1 geprueft, z. B. Zahl der proaktiven Zeilen; falsch = Fall bricht ab),
 #         expect_shape: {"<Knoten>": {"<Feld>": "<Text wie exec_shape>"}} (in jeder Runde gegen die Form des Laufs; Abweichung =
 #         rot als "Zustand verfehlt", zaehlt nicht zu F; Get-ExpectShapeFailures in dev/lib/run_outcome_checks.ps1; nur fuer Faelle,
@@ -53,9 +52,11 @@
 #         (exec_shape), die main_route-Zeilen und das Netz-Merkmal (Handover check.net, file_net). Danach die Zeile "alle Faelle des
 #         Aufrufs" mit Klassen je Symptom, der Zaehlung der Form C2 (weitergeleitet, gescheitert samt main_route-Zeilen je Runde,
 #         anderes Scheitern) und dem Ergebnis der Entscheidungs-Tabelle; -MinValid n = Mindestzahl gueltiger Runden dafuer
-#         (0 = ohne Ergebnis). -Repeat hoechstens 60; vor zu hohen Kosten schuetzt -MaxCostUsd.
+#         (0 = ohne Ergebnis). Verteiler-Faelle zaehlen dort nicht mit, sie bekommen je Fall "richtig x/n" mit den gerufenen Zielen
+#         (Get-RouteCaseSummary). -Repeat hoechstens 60; vor zu hohen Kosten schuetzt -MaxCostUsd.
 #         -ForceAbortId s2: wirft am Anfang dieses Falls (zeigt den Abbruch-Pfad ohne Kosten; gemeinsame Absicherung: lib/paid_guard.ps1)
 #         .\scripts\conversation_test.ps1 -Real [-Id s2]                                                   # kostet LLM-Credits
+#         .\scripts\conversation_test.ps1 -Real -Id oc01,oc29   # einzelne Verteiler-Faelle (tests/agent/core/orch_cases*.json), nur mit Namen
 # Beispiel-Runden der Faelle: "hallo", "und jetzt?", "kannst du mich beraten?", "wie viel Geld haben wir?", "/help",
 # "da sind gerade 1.200 Euro drauf", "Das Gehalt sind 3000 netto, das kommt am 1." (Mock-Szenarien matchen woertlich, mock_lint C2).
 # s6 (Mock-Treffer): "Wir sind nur zu zweit im Haushalt", "Der Haushalt ist damit fertig", "Mein Girokonto ist das __E2E__ Erlenbank Giro",
@@ -96,8 +97,6 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\lib\router_history.ps1"
 . "$PSScriptRoot\lib\lay_metrics.ps1"
 $conn      = Get-TestN8nConnection
-$N8nUrl    = $conn.Url
-$ApiKey    = $conn.ApiKey
 $Container = $conn.Container
 
 $state = Get-TestN8nState
@@ -109,15 +108,177 @@ else {
 }
 $mode = if ($Real) { 'real' } else { 'mock' }
 
-$ingress     = Resolve-OrchestratorIngress -BridgeUrl $N8nUrl -ApiKey $ApiKey
-$OrchWfId    = $ingress.OrchWfId
 $routeAgents = Get-TestRouteAgent
 $prices      = Get-LlmPriceTable -RepoRoot $RepoRoot
-$MemberUid   = 880055200   # Fixture-Person Lena; Uid wie real_ingress_test (Fixture-Konstante, kein echter Wert)
+$MemberUid   = 880055200   # Fixture-Person Lena (Fixture-Konstante, kein echter Wert)
+
+function Test-HasField($Obj, [string]$Name) { return ($Obj.PSObject.Properties.Name -contains $Name) -and $null -ne $Obj.$Name -and "$($Obj.$Name)" -ne '' }
+
+# --- Eine Runde im Dienst kern -------------------------------------------------------------------------------------------------
+# Rein bis auf Get-KernRoundRecord und Wait-KernRound; Selbsttest mit Sollwerten von Hand: dev/run_free_gates_filter_test.ps1. Die Form einer
+# Runde traegt die Knoten-Namen des n8n-Verteilers, weil Symptom, Klasse und Zaehlung (dev/lib/run_outcome_checks.ps1) sie lesen.
+function Get-KernRoundRecord([string]$Since, [long[]]$Sent) {
+    $ids = $Sent -join ','
+    return Get-SqlValue @"
+WITH r AS (SELECT * FROM agent.runs WHERE kind = 'agent' AND started_at >= '$Since')
+SELECT jsonb_build_object(
+  'done',  (SELECT count(*) FROM agent.tg_updates WHERE update_id IN ($ids) AND state = 'done'),
+  'busy',  (SELECT count(*) FROM agent.tg_updates WHERE state <> 'done') + (SELECT count(*) FROM r WHERE state IN ('running', 'waiting') OR turn IS NOT NULL),
+  'codes', (SELECT coalesce(jsonb_agg(code), '[]') FROM agent.tg_updates WHERE update_id IN ($ids) AND code IS NOT NULL),
+  'runs',  (SELECT coalesce(jsonb_agg(jsonb_build_object('id', run_id, 'parent', parent_run_id, 'name', name, 'state', state, 'task', task, 'output', output) ORDER BY started_at), '[]') FROM r),
+  'steps', (SELECT coalesce(jsonb_agg(jsonb_build_object('run_id', s.run_id, 'kind', s.kind, 'name', s.name, 'ref', s.ref, 'output_tokens', s.output_tokens,
+                                                         'content', CASE WHEN s.kind = 'model' THEN s.content END) ORDER BY s.seq), '[]')
+              FROM agent.run_steps s JOIN r USING (run_id) WHERE s.kind IN ('model', 'tool')))::text;
+"@ | ConvertFrom-Json
+}
+function Get-RouterRun($Record) { return @($Record.runs | Where-Object { $_.name -ceq 'orchestrator' })[0] }
+function Get-MainRouteRows($Record) {
+    $r = Get-RouterRun $Record
+    foreach ($s in @($Record.steps | Where-Object { $r -and $_.run_id -ceq $r.id -and $_.kind -ceq 'model' })) {
+        [pscustomobject]@{ wf = 'agent.orchestrator.main_route'; stop = $s.content.stop; tool_uses = $s.content.tool_uses; texts = $s.content.texts; output_tokens = $s.output_tokens }
+    }
+}
+# Was der Verteiler selbst rief: tools in Aufruf-Reihenfolge, data in der Form von runData (lib/router_history.ps1 liest sie). Der Netz-Lauf
+# nach einer Abgabe oder zu einer Datei (Verweis toolu_handover_) steht getrennt in net, er ist keine Entscheidung des Verteilers.
+function Get-KernCallData($Record) {
+    $r = Get-RouterRun $Record
+    $steps = @($Record.steps | Where-Object { $r -and $_.run_id -ceq $r.id -and $_.kind -ceq 'tool' -and $_.name -cmatch '^Call_agent_' })
+    $net = @($steps | Where-Object { $_.ref -cmatch '^toolu_handover_' })[-1]
+    $left = [System.Collections.Generic.List[object]]@($Record.runs | Where-Object { $r -and $_.parent -ceq $r.id })
+    $data = [ordered]@{}; $tools = @(); $texts = @(); $at = 0
+    foreach ($s in @($steps | Where-Object { $_ -ne $net })) {
+        $agent = $s.name -creplace '^Call_agent_', ''; $node = "Call 'agent.$agent'"; $tools += $node
+        $child = @($left | Where-Object { $_.name -ceq $agent })[0]
+        if ($child) { [void]$left.Remove($child); $texts += "$($child.output)" }
+        $data[$node] = @(@($data[$node]) + @{ startTime = ++$at; data = @{ ai_tool = @(, @(@{ json = @{ output = "$($child.output)" } })) }
+                inputOverride = @{ ai_tool = @(, @(@{ json = @{ task = "$($child.task)" } })) } } | Where-Object { $_ })
+    }
+    return @{ tools = $tools; data = [pscustomobject]$data; net = $net; specialist = "$(@($texts | Sort-Object Length)[-1])" }
+}
+# Signal-Zeile des Verteilers, gleiche Regeln wie compose() in provisioning/kern/src/ingress/compose.ts.
+function Get-RouterSignal([string]$Text, [bool]$Called) {
+    $said = $Text.Trim(); $first = ($said -split "`n")[0]
+    $react = -not $Called -and $first -match '^\W*REACT\b'
+    $signal = if ($said -match '^\W*(NOFRAME|FRAME)\b') { $Matches[1].ToUpperInvariant() } else { '' }
+    $line = $first -match '^[^A-Za-z]*(NOFRAME|FRAME)([^A-Za-z]+(LOVE|CHEER|RELIEF|FUN))?[^A-Za-z]*$'
+    $mood = if (($react -or ($line -and $signal -ceq 'FRAME')) -and $first -match '\b(LOVE|CHEER|RELIEF|FUN)\b') { $Matches[1].ToUpperInvariant() } else { '' }
+    return [pscustomobject]@{ signal = $signal; mood = $mood; react = $react; only = $line -and -not $said.Contains("`n") }
+}
+# Endete der Verteiler mit einem Werkzeug-Aufruf, traf er die Schrittgrenze: Der Lauf heisst trotzdem done.
+function Test-StepLimit($Record) { $last = @(Get-MainRouteRows $Record)[-1]; return [bool]($last -and [long]$last.tool_uses -gt 0) }
+function Get-KernRoundStatus($Record) {
+    if (@($Record.codes).Count -or @($Record.runs | Where-Object { $_.state -in @('failed', 'expired') }).Count -or (Test-StepLimit $Record)) { return 'error' }
+    return 'success'
+}
+# $Body = gesendeter Text ohne Karten; $Pins = Hinweise fuer den Verteiler, vor der Runde gelesen (nur expect_shape braucht sie).
+function Get-KernRoundShape($Record, [string]$Body, $Pins) {
+    $calls = Get-KernCallData $Record; $called = [bool]$calls.tools.Count; $net = [bool]$calls.net; $r = Get-RouterRun $Record
+    $n = [ordered]@{}
+    if ($Pins) {
+        $n['Interview pin'] = [ordered]@{ interview_advisor = $Pins.interview_advisor; paused_advisor = $Pins.paused_advisor; open_prompt_agent = $Pins.open_prompt_agent }
+        $n['Followup pin'] = [ordered]@{ followup_agent = $Pins.followup_agent }
+    }
+    foreach ($t in $calls.tools) { $n[$t] = [ordered]@{} }
+    if ($r) {
+        $limit = Test-StepLimit $Record; $raw = "$($r.output)"; $sig = Get-RouterSignal $raw $called
+        $n['Handover check'] = [ordered]@{ net = $net; file_net = $net -and -not $called }
+        if ($limit -or $r.state -cne 'done') { $n['Agent error reply'] = [ordered]@{ step_limit = $limit } }
+        else {
+            $open = -not $net -and $raw -cmatch '(?m)^[\s*_`]*HANDOVER\b'
+            $n['Relay compose'] = [ordered]@{ tool_called = $called; net_parts = [int]$net; open = $open; has_text = [bool]$Body
+                reply_ok = $called -or $net -or ([bool]$raw.Trim() -and -not $sig.only -and -not $open); react_only = $sig.react -and -not $Body; body = $Body }
+        }
+    }
+    return [pscustomobject]@{ nodes = @(foreach ($k in $n.Keys) {
+        [pscustomobject]@{ name = $k; runs = [Math]::Max(1, @($calls.tools | Where-Object { $_ -ceq $k }).Count); status = 'success'
+            fields = @(foreach ($f in $n[$k].Keys) { ConvertTo-ShapeValue $n[$k][$f] | Add-Member -NotePropertyName name -NotePropertyValue $f -PassThru }) } }) }
+}
+# Namen fuer expect_node: feste Wege am Verteiler vorbei. $Log = Protokoll des Dienstes zum Update der Runde.
+function Get-KernNodeName($Record, $Outputs, [string]$Log) {
+    if ($Log -match '"step":"welcome_new"') { 'Send welcome new' }
+    foreach ($a in @($Record.runs | Where-Object { -not $_.parent -and $_.name -cne 'orchestrator' })) { if ($a.name -ceq 'guide') { 'Run onboarding cb' } else { "Run onboarding $($a.name)" } }
+    if (@($Outputs | Where-Object { $_.method -ceq 'sendMessage' } | ForEach-Object { $_.buttons } | Where-Object { $_.target -cmatch '^cb:(onboarding|plan):' }).Count) { 'Send with next step' }
+}
+# Karten mit Ja und Nein aus den Anfragen an Telegram. Braucht ein Eintrag zwei Zustimmungen, kommt dieselbe Karte noch einmal an den Owner.
+function Get-OpenCard($Requests) {
+    foreach ($q in @($Requests | Where-Object { $_.method -cin @('sendMessage', 'sendPhoto') -and $_.body.reply_markup })) {
+        if ((ConvertTo-Json -InputObject $q.body.reply_markup -Depth 8 -Compress) -cmatch 'hitl:([0-9a-f]{32}):[ad]') {
+            [pscustomobject]@{ token = $Matches[1]; chat = [long]$q.body.chat_id; message_id = [long]$q.result_message_id }
+        }
+    }
+}
+# Wartet, bis der Dienst mit dem Update und allem daraus fertig ist, und beantwortet dabei jede Karte einmal, mit einem Tipp wie ein Mensch.
+function Wait-KernRound([string]$Container, [string]$Since, [long]$UpdateId, [bool]$Approve, [int]$TimeoutSec) {
+    $sent = @($UpdateId); $tapped = [System.Collections.Generic.HashSet[string]]::new(); $quiet = 0; $end = (Get-Date).AddSeconds($TimeoutSec)
+    do {
+        $rec = Get-KernRoundRecord $Since $sent; $new = $false
+        foreach ($c in @(Get-OpenCard (Get-MockTelegramRequests -Container $Container))) {
+            if (-not $tapped.Add("$($c.token)|$($c.chat)|$($c.message_id)")) { continue }
+            $id = New-TestUpdateId; $sent += $id; $new = $true
+            Send-TestKernUpdate ([ordered]@{ update_id = $id; callback_query = [ordered]@{ id = "$id"; from = [ordered]@{ id = $c.chat; is_bot = $false; first_name = 'IngressTest' }
+                message = [ordered]@{ message_id = $c.message_id; date = [System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); chat = [ordered]@{ id = $c.chat; type = 'private' }; text = 'card' }
+                data = "hitl:$($c.token):$(if ($Approve) { 'a' } else { 'd' })" } })
+        }
+        # Zweimal: Zwischen dem Ende eines Laufs und dem naechsten (Uebergabe-Kette) liegt ein Augenblick ohne beides.
+        if (-not $new -and [int]$rec.done -eq $sent.Count -and [int]$rec.busy -eq 0) { $quiet++ } else { $quiet = 0 }
+        if ($quiet -ge 2) { return [pscustomobject]@{ over = $true; record = $rec } }
+        Start-Sleep -Milliseconds 700
+    } while ((Get-Date) -lt $end)
+    return [pscustomobject]@{ over = $false; record = $rec }
+}
+
+# --- Einzelne Verteiler-Faelle (tests/agent/core/orch_cases*.json) ----------------------------------------------------------------
+# Felder: expected_route (null = antwortet selbst), expected_route_via (auch erlaubt: erst dieser Agent mit Abgabe-Zeile), expected_signal
+# FRAME|NOFRAME, expected_mood LOVE|CHEER|RELIEF|FUN|'' (keine), expect_body_empty (nur eine Reaktion), verbatim_relay (Antwort des Spezialisten
+# woertlich, dazu hoechstens ein Satz), persona, followup_agent (wie nach einem Knopf-Tipp), package_onboarding, router_history, setup_sql,
+# precondition_sql, teardown_sql, quarantined (laeuft, zaehlt nicht), expected_behavior.
+function ConvertTo-ConversationCase($Oc) {
+    $turn = [ordered]@{ text = "$($Oc.task)"; route_case = $Oc; lay = 'off'; notes = 'Verteiler-Fall: geprueft wird der Weg.' }
+    foreach ($f in 'expected_behavior', 'timeout_s') { if (Test-HasField $Oc $f) { $turn[$f] = $Oc.$f } }
+    $case = [ordered]@{ id = "$($Oc.id)"; name = "$($Oc.name)"; sender = 'owner'; start = 'onboarding_done'; turns = @([pscustomobject]$turn) }
+    foreach ($f in 'persona', 'followup_agent', 'package_onboarding', 'router_history', 'setup_sql', 'precondition_sql', 'teardown_sql', 'quarantined') { if (Test-HasField $Oc $f) { $case[$f] = $Oc.$f } }
+    return [pscustomobject]$case
+}
+# Grund der Abweichung oder nichts.
+function Test-VerbatimRelay([string]$Specialist, [string]$Final) {
+    $norm = { param($s) ([regex]::Replace("$s", '\s+', ' ')).Trim() }
+    # Marken-Zeilen nimmt der Dienst vor dem Senden heraus.
+    $sp = & $norm ([regex]::Replace($Specialist, '(?m)^\s*(NEXT_STEP|NO_REPLY|CHOICES\b.*)\s*$', '')); $fi = & $norm $Final
+    if (-not $sp) { return 'kein Spezialisten-Text gefunden' }
+    $at = $fi.IndexOf($sp, [StringComparison]::Ordinal)
+    if ($at -lt 0) { return 'Spezialisten-Text nicht woertlich im Endtext' }
+    $rest = ($fi.Substring(0, $at) + ' ' + $fi.Substring($at + $sp.Length)).Trim()
+    $more = @([regex]::Split($rest, '(?<=[.!?。！？])\s+') | Where-Object { $_ -match '\w' }).Count
+    if ($more -gt 1) { return "$more Saetze ausserhalb des Spezialisten-Texts (hoechstens 1)" }
+}
+function Get-RouteCaseFailures($Oc, $Record, [string]$Body, $RouteAgents) {
+    $calls = Get-KernCallData $Record; $routed = @(Get-RoutedAgent -Tools $calls.tools -RouteAgents $RouteAgents); $want = "$($Oc.expected_route)"
+    if (-not ((Test-ExpectedRoute -Routed $routed -Expected $want -RouteAgents $RouteAgents) -or
+            (Test-RouteVia -RunData $calls.data -Tools $calls.tools -Expected $want -Via "$($Oc.expected_route_via)" -RouteAgents $RouteAgents))) { "Route '$($routed -join '+')', erwartet '$want'" }
+    if ($Oc.verbatim_relay) { $v = Test-VerbatimRelay $calls.specialist $Body; if ($v) { "verbatim_relay: $v" } }
+    $sig = Get-RouterSignal "$((Get-RouterRun $Record).output)" ([bool]$calls.tools.Count)
+    if ($Oc.expected_signal -and $sig.signal -cne "$($Oc.expected_signal)") { "signal '$($sig.signal)', erwartet '$($Oc.expected_signal)'" }
+    if ($null -ne $Oc.expected_mood -and $sig.mood -cne "$($Oc.expected_mood)") { "mood '$($sig.mood)', erwartet '$($Oc.expected_mood)'" }
+    if ($Oc.expect_body_empty -and $Body) { 'Text gesendet, erwartet nur eine Reaktion' }
+}
+# Mit -Repeat je Verteiler-Fall: wie viele Laeufe ohne Fehler blieben und welche Ziele der Verteiler rief.
+function Get-RouteCaseSummary($Cases, $Results) {
+    $planned = @($Cases | Where-Object { $_.id.Contains('#') -and (Test-HasField @($_.turns)[0] 'route_case') } | ForEach-Object { $_.id })
+    if (-not $planned.Count) { return }
+    $rows = @(foreach ($r in @($Results | Where-Object { $_.id -cin $planned })) { foreach ($rd in @($r.rounds)) {
+        [pscustomobject]@{ id = $r.id; pass = -not @($rd.failures).Count; route = $(if (@($rd.agents).Count) { @($rd.agents) -join '+' } else { '(Router direkt)' }) } } })
+    Get-RepeatSummary $rows $planned
+}
 
 if (-not $CasesFile) { $CasesFile = Join-Path $RepoRoot 'tests\agent\cross\conversation_cases.json' }
 . "$PSScriptRoot\build\lib\agent_cases.ps1"
 $allCases = @(Get-SuiteCases $CasesFile)   # samt Teil-Dateien <name>_<teil>.json, nur Faelle mit id, doppelte id wirft
+if (@($Id | Where-Object { $_ -and $_ -notin @($allCases.id) }).Count) {
+    . "$PSScriptRoot\lib\date_placeholder.ps1"
+    $route = @(Get-SuiteCases (Join-Path $RepoRoot 'tests\agent\core\orch_cases.json') | Where-Object { $_.id -in $Id })
+    if ($route -and -not $Real) { throw "Verteiler-Faelle brauchen das echte Modell (-Real): $(@($route.id) -join ', ')." }
+    $allCases += @($route | ForEach-Object { ConvertTo-ConversationCase (Resolve-DatePlaceholderDeep -Obj $_) })
+}
 $cases    = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCases })
 $cases    = @(Select-TestShard -Items $cases -Shard $Shard)
 $missing  = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.id)) { $one } })
@@ -243,26 +404,14 @@ WHERE name = 'family';
     if ("$($Tc.start)" -eq 'no_cash_account') { Close-CashAccounts }
 }
 
-# Ein Dokument (message.document + Bildunterschrift) an den echten Eingang, wie Telegram es bei einem angehaengten Auszug schickt.
-function Send-TelegramDocIngress([long]$ChatId, [long]$FromUid, [string]$FileId, [string]$Caption, [string]$FileName, [string]$MimeType) {
-    $msg = @{
-        message_id = [int](Get-Random -Minimum 1000 -Maximum 99999)
-        date       = [long][System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        from       = @{ id = $FromUid; is_bot = $false; first_name = 'IngressTest' }
-        chat       = @{ id = $ChatId; type = 'private' }
-        document   = @{ file_id = $FileId; file_unique_id = "u$FileId"; file_name = $FileName; mime_type = $MimeType }
-    }
-    if ($Caption) { $msg['caption'] = $Caption }
-    $body = @{ update_id = New-TestUpdateId; message = $msg } | ConvertTo-Json -Depth 8 -Compress
-    try {
-        Invoke-RestMethod -Uri $ingress.Url -Method Post -TimeoutSec 8 -Headers @{ 'X-Telegram-Bot-Api-Secret-Token' = $ingress.Secret } `
-            -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
-    } catch {
-        if (-not (Test-RestTimeout $_)) { throw }
-    }
+# Beendet, was nach der Frist noch laeuft, sonst schriebe es in die naechste Runde. Ein Lauf lebt im Dienst, darum steht er dabei still.
+function Reset-KernRound {
+    Invoke-Native docker @('stop', '-t', '40', $TestKern.Name) | Out-Null
+    [void](Get-SqlValue "WITH u AS (DELETE FROM agent.tg_updates WHERE state <> 'done' RETURNING 1), r AS (DELETE FROM agent.runs WHERE state IN ('running', 'waiting') OR turn IS NOT NULL RETURNING 1) SELECT count(*) FROM u;")
+    $r = Invoke-Native docker @('start', $TestKern.Name)
+    if ($r.Code -ne 0) { throw "Test-Dienst kern startet nicht wieder: $($r.Output -join ' ')" }
+    Wait-KernHealth
 }
-
-function Test-HasField($Obj, [string]$Name) { return ($Obj.PSObject.Properties.Name -contains $Name) -and $null -ne $Obj.$Name -and "$($Obj.$Name)" -ne '' }
 
 function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
     # mock_fresh_memory: der Mock zaehlt Werkzeug-Runden im Gedaechtnis mit und waehlt sein Szenario ueber alle frueheren Nutzertexte;
@@ -273,54 +422,56 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
     # Nur die Karten-Sperre: offene Fragen aus setup_sql oder Vorrunde sind Zustand dieser Runde (Fall-Start raeumt beides).
     Clear-HitlPending -Container $Container -KeepPrompts
     Clear-ThinkingLease -Container $Container
-    $base   = Get-MaxExecId -WfId $OrchWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
-    $cursor = Get-LlmUsageCursor -Container $Container
+    $since = Get-SqlValue 'SELECT clock_timestamp();'
+    # Vor dem Senden gelesen: Der Zug verbraucht die Folge-Bindung.
+    $pins = if (Test-HasField $Tc 'expect_shape') { Get-SqlValue "SELECT (core.fn_advisor_pins(agent.fn_resolve_sender($Uid) || jsonb_build_object('chat_id', '$Uid')) || jsonb_build_object('followup_agent', (SELECT agent FROM agent.dispatch_followup WHERE chat_id = '$Uid')))::text;" | ConvertFrom-Json }
     $t0 = Get-Date
-    $kind = 'text'; $input = ''
+    $kind = 'text'; $input = ''; $update = [ordered]@{ update_id = New-TestUpdateId }
+    $from = [ordered]@{ id = $Uid; is_bot = $false; first_name = 'IngressTest' }
+    $message = [ordered]@{ message_id = (Get-Random -Minimum 1000 -Maximum 99999); date = [System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); chat = [ordered]@{ id = $Uid; type = 'private' } }
     if (Test-HasField $Turn 'tap') {
-        $kind = 'tap'; $input = "$($Turn.tap)"
-        Send-TelegramCallbackIngress -IngressUrl $ingress.Url -Secret $ingress.Secret -ChatId $Uid -FromUid $Uid -Data $input
+        $kind = 'tap'; $input = "$($Turn.tap)"; $message.text = 'button message'
+        $update.callback_query = [ordered]@{ id = "$($update.update_id)"; from = $from; message = $message; data = $input }
     } elseif (Test-HasField $Turn 'doc') {
-        $kind = 'doc'; $input = "$($Turn.doc)"
-        $fname = if (Test-HasField $Turn 'file_name') { "$($Turn.file_name)" } else { 'auszug.pdf' }
-        $mime  = if (Test-HasField $Turn 'mime_type') { "$($Turn.mime_type)" } else { 'application/pdf' }
-        $cap   = if (Test-HasField $Turn 'caption') { "$($Turn.caption)" } else { '' }
-        Send-TelegramDocIngress -ChatId $Uid -FromUid $Uid -FileId $input -Caption $cap -FileName $fname -MimeType $mime
-        if ($cap) { $input = "$input | $cap" }
+        $kind = 'doc'; $input = "$($Turn.doc)"; $message.from = $from; $update.message = $message
+        $message.document = [ordered]@{ file_id = $input; file_unique_id = "u$input"
+            file_name = $(if (Test-HasField $Turn 'file_name') { "$($Turn.file_name)" } else { 'auszug.pdf' })
+            mime_type = $(if (Test-HasField $Turn 'mime_type') { "$($Turn.mime_type)" } else { 'application/pdf' }) }
+        if (Test-HasField $Turn 'caption') { $message.caption = "$($Turn.caption)"; $input = "$input | $($Turn.caption)" }
     } elseif (Test-HasField $Turn 'text') {
-        $input = "$($Turn.text)"
-        Send-TelegramIngress -IngressUrl $ingress.Url -Secret $ingress.Secret -ChatId $Uid -FromUid $Uid -Text $input | Out-Null
+        $input = "$($Turn.text)"; $message.from = $from; $message.text = $input; $update.message = $message
     } else { throw "Runde $N von $($Tc.id): weder text noch tap noch doc." }
+    Send-TestKernUpdate $update
     $approve = if (Test-HasField $Turn 'hitl') { "$($Turn.hitl)" -eq 'approve' } else { "$($Tc.hitl)" -eq 'approve' }
     $roundTimeout = if (Test-HasField $Turn 'timeout_s') { [int]$Turn.timeout_s } else { $Timeout }
-    $ex = Wait-ExecResolvingGates -WfId $OrchWfId -AfterId $base -Approve $approve -Container $Container -BridgeUrl $N8nUrl -ApiKey $ApiKey -TimeoutSec $roundTimeout
-    Start-Sleep -Milliseconds 1500   # Relay-/Reaktions-Sends und das Gateway-Journal brauchen einen Atemzug nach dem Lauf-Ende
+    $round = Wait-KernRound $Container $since $update.update_id $approve $roundTimeout; $rec = $round.record
+    Start-Sleep -Milliseconds 1500   # die letzte Reaktion und die Verbrauchs-Zeile koennen erst nach dem Lauf-Ende kommen
     $secs = [Math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
 
-    $nodes = @()
-    if ($ex) { try { $nodes = @($ex.data.resultData.runData.PSObject.Properties.Name) } catch { } }
-    $agents = @(Get-RoutedAgent -Tools $nodes -RouteAgents $routeAgents)
+    $calls = Get-KernCallData $rec
+    # Ein Knopf oder Befehl startet seinen Agenten am Verteiler vorbei.
+    $agents = @(@(Get-RoutedAgent -Tools $calls.tools -RouteAgents $routeAgents) + @($rec.runs | Where-Object { -not $_.parent -and $_.name -cne 'orchestrator' } | ForEach-Object { $_.name }) | Select-Object -Unique)
     $conv = ConvertTo-BotOutputs (Get-MockTelegramRequests -Container $Container)
+    $nodes = @(Get-KernNodeName $rec $conv.outputs (@((Invoke-Native docker @('logs', '--tail', '400', $TestKern.Name)).Output | Where-Object { "$_".Contains("$($update.update_id)") }) -join "`n"))
+    $body = @($conv.outputs | Where-Object { $_.method -ceq 'sendMessage' -and -not $_.card -and $_.text } | ForEach-Object { $_.text }) -join "`n`n"
 
-    $usage = @(Get-LlmUsage -Container $Container -AfterCursor $cursor) + @(Add-KernUsage)
+    $usage = @(Add-KernUsage)
     $cost = 0.0; $unpriced = 0
     foreach ($u in $usage) { $c = Get-LlmRequestCost -Row $u -Prices $prices; if ($c) { $cost += $c.Cost } else { $unpriced++ } }
     $models = @($usage | Group-Object { "$($_.model)" } | ForEach-Object { "$($_.Name) x$($_.Count)" })
 
-    $status = if ($ex) { "$($ex.status)" } else { 'timeout' }
-    # Form des Laufs ohne Inhalt und die main_route-Zeilen der Runde (Zaehlung des Weiterleitens, dev/lib/run_outcome_checks.ps1).
-    $shapeLines = @(); $route = @(); $symptom = ''; $shapeErr = ''; $shape = $null
-    if ($ex) {
-        try { $shape = Get-ExecShapeById "$($ex.id)" $N8nUrl $ApiKey; $shapeLines = @(Format-ExecShape $shape); $route = @(Get-ShapeRoute $shape); $symptom = Get-RouterFailSymptom $shape }
-        catch { $shapeErr = "$($_.Exception.Message)"; $symptom = 'unread' }
-    }
-    $mainRows = @($usage | Where-Object { "$(Get-UsageRowField $_ 'wf')" -ceq 'agent.orchestrator.main_route' })
-    $isTrue = { param($F) $x = if ($shape) { Get-ShapeField $shape 'Handover check' $F }; $null -ne $x -and $x.kind -eq 'bool' -and $x.value -eq $true }
-    $net = & $isTrue 'net'; $fileNet = & $isTrue 'file_net'
-    $class = if ($ex -and -not $route.Count -and $status -notin $script:UnfinishedRunStatus -and $symptom -cne 'unread') { Get-RouterFailClass $mainRows -Symptom $symptom } else { '' }
+    $status = if ($round.over) { Get-KernRoundStatus $rec } else { 'timeout' }
+    # Form der Runde ohne Inhalt und die Modell-Schritte des Verteilers (Zaehlung des Weiterleitens, dev/lib/run_outcome_checks.ps1).
+    $shape = Get-KernRoundShape $rec $body $pins; $mainRows = @(Get-MainRouteRows $rec)
+    $shapeLines = @(Format-ExecShape $shape); $route = @(Get-ShapeRoute $shape); $symptom = Get-RouterFailSymptom $shape
+    $net = [bool]$calls.net; $fileNet = $net -and -not $calls.tools.Count
+    $class = if ($round.over -and -not $route.Count) { Get-RouterFailClass $mainRows -Symptom $symptom } else { '' }
     $fails = @()
-    if ($shapeErr) { $fails += "Form des Laufs nicht lesbar: $shapeErr" }
-    if ($status -ne 'success') { $fails += "Execution-Status '$status' (erwartet success)" }
+    if ($status -ne 'success') {
+        $why = @(@($rec.runs | Where-Object { $_.state -cne 'done' } | ForEach-Object { "$($_.name) $($_.state)" }) + @($rec.codes)) -join ', '
+        $fails += "Status '$status', erwartet success ($why)"
+    }
+    if (Test-HasField $Turn 'route_case') { $fails += @(Get-RouteCaseFailures $Turn.route_case $rec $body $routeAgents) }
     # expect_fail: die Runde verlangt Weiterleiten und muss genau so scheitern (Attrappe, Weg einer gescheiterten Runde).
     if (Test-HasField $Turn 'expect_fail') {
         $ef = $Turn.expect_fail
@@ -336,7 +487,7 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
     }
     # expect_shape: lief die Runde im Zustand, den der Fall behauptet? Sonst rot als "Zustand verfehlt", nie als F (Get-RouterFailSummary).
     $stateMiss = $false
-    if ((Test-HasField $Tc 'expect_shape') -and $shape) { $sf = @(Get-ExpectShapeFailures $Tc.expect_shape $shape); if ($sf.Count) { $fails += $sf; $stateMiss = $true } }
+    if (Test-HasField $Tc 'expect_shape') { $sf = @(Get-ExpectShapeFailures $Tc.expect_shape $shape); if ($sf.Count) { $fails += $sf; $stateMiss = $true } }
     $hay = Get-OutputText $conv.outputs
     foreach ($e in @($Turn.expect_texts)) { if ($e -and -not $hay.Contains("$e")) { $fails += "Text fehlt: '$e'" } }
     foreach ($e in @($Turn.forbid_texts)) { if ($e -and $hay.Contains("$e")) { $fails += "Text darf nicht vorkommen: '$e'" } }
@@ -344,7 +495,7 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
     if ($Turn.PSObject.Properties['expect_agent'] -and $Turn.expect_agent -and $agents -notcontains "$($Turn.expect_agent)") {
         $fails += "Agent '$($Turn.expect_agent)' nicht gerufen (gerufen: $($agents -join ', '))"
     }
-    # expect_node: ein fester Pfad (Knopf-Arm, Befehl) hat keinen Route-Agenten; dessen Orchestrator-Knoten steht im runData.
+    # expect_node: ein fester Weg am Verteiler vorbei (Get-KernNodeName).
     if ((Test-HasField $Turn 'expect_node') -and $nodes -notcontains "$($Turn.expect_node)") {
         $fails += "Knoten '$($Turn.expect_node)' lief nicht"
     }
@@ -371,11 +522,12 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
     $rubric = if (Test-HasField $Turn 'expected_behavior') { "$($Turn.expected_behavior)" } else { '' }
     $stopOnFail = (Test-HasField $Turn 'stop_on_fail') -and [bool]$Turn.stop_on_fail
     return [pscustomobject]@{
-        n = $N; kind = $kind; input = $input; status = $status; seconds = $secs; execution = $(if ($ex) { "$($ex.id)" } else { '' })
+        n = $N; kind = $kind; input = $input; status = $status; seconds = $secs; execution = "$(@($rec.runs)[0].id)"
         agents = $agents; cards = @($conv.outputs | Where-Object { $_.card }).Count; card_decision = $(if ($approve) { 'angenommen' } else { 'abgelehnt' })
         outputs = $conv.outputs; other_calls = $conv.other; lay = $lay; lay_off = $layOff; functional_failures = $functional
         usage = [pscustomobject]@{ requests = $usage.Count; cost_usd = [Math]::Round($cost, 4); unpriced = $unpriced; models = $models }
         nodes = $nodes; failures = $fails; sql_checks = $sqlChecks; rubric = $rubric; stop_on_fail = $stopOnFail
+        specialist = $calls.specialist; tool_input = (Get-RouterToolInput $calls.data {})
         wants_route = ((Test-HasField $Turn 'expect_agent') -or (Test-HasField $Turn 'expect_fail')); route = $route; symptom = $symptom; class = $class
         wrong = ((Test-HasField $Turn 'expect_agent') -and $route.Count -gt 0 -and $agents -notcontains "$($Turn.expect_agent)"); state_miss = $stateMiss
         net = $net; file_net = $fileNet; shape = $shapeLines; main_route = @($mainRows | ForEach-Object { Format-UsageShapeRow $_ }); c2_form = $c2Form
@@ -383,12 +535,11 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
 }
 
 $runStart = Get-Date
-$runCursor = Get-LlmUsageCursor -Container $Container; $runKernSince = Get-SqlValue 'SELECT clock_timestamp();'
-$script:kernUsage = @(); $script:kernUsed = $false
+$runKernSince = Get-SqlValue 'SELECT clock_timestamp();'
+$script:kernUsage = @()
 # Seit dem letzten Aufruf neue Zeilen des Dienstes, auch verspaetete einer frueheren Runde. Gesammelt, weil fresh_household core.llm_usage leert.
 function Add-KernUsage {
-    if (-not $script:kernUsed) { return }
-    $new = @(Select-NewUsage (Get-KernUsage $Container $runKernSince) (@(Get-LlmUsage -Container $Container -AfterCursor $runCursor) + $script:kernUsage))
+    $new = @(Select-NewUsage (Get-KernUsage $Container $runKernSince) $script:kernUsage)
     $script:kernUsage += $new; $new
 }
 $failed = 0
@@ -397,14 +548,14 @@ $judgeBundle = @()
 $script:runCost = 0.0; $script:stopRun = $false
 
 Write-Host ""
-Write-Host "Durchspiel ($mode) -- $($cases.Count) Fall/Faelle  (Eingang: $($ingress.Url))"
+Write-Host "Durchspiel ($mode) -- $($cases.Count) Fall/Faelle"
 if ($Real) { Write-Host "  KOSTET LLM-Credits." -ForegroundColor Yellow }
 Write-Host ("-" * 64)
 
 Enter-TestSubstrateLock   # vor dem try: Bei belegtem Verbund darf auch das finally den Dienst des anderen Laufs nicht anhalten
 try {
 Set-OwnerTelegramPairing -Container $Container   # ohne gekoppelten Owner schreibt der Installer keine kern.env
-Start-TestKernForCases $Container $RepoRoot $cases $routeAgents -RealLlm:$Real; $script:kernUsed = [bool]$TestKern.Mode
+Start-TestKern $Container $RepoRoot -RealLlm:$Real
 Restore-ClosedAccounts   # Rest eines frueher abgebrochenen Laufs, auch wenn dieser Lauf keinen no_cash_account-Fall hat
 foreach ($tc in $cases) {
     Write-Host ""
@@ -422,6 +573,9 @@ foreach ($tc in $cases) {
             Set-TestRouterHistory -Container $Container -SessionId "$uid" -Turn $tc.router_history
             foreach ($mh in @(Get-AgentMemoryHistory $tc.router_history)) { Set-TestChatHistory -Container $Container -SessionId "$uid" -ChatHistory $mh }
         }
+        if ((Test-HasField $tc 'persona') -and -not (Set-TestPersonaFact -Container $Container -PersonId 'owner' -Code "$($tc.persona)")) { throw "Persona '$($tc.persona)' nicht gesetzt." }
+        if (Test-HasField $tc 'followup_agent') { [void](Get-SqlValue "SELECT agent.fn_set_dispatch_followup(jsonb_build_object('chat_id', '$uid', 'agent', '$($tc.followup_agent)'));") }
+        if (Test-HasField $tc 'package_onboarding') { Set-TestPackageOnboarding -Container $Container -Sections $tc.package_onboarding }
         if (Test-HasField $tc 'setup_sql') { Invoke-TestCaseSetup -Container $Container -Sql "$($tc.setup_sql)" -Precondition "$($tc.precondition_sql)" }
         # Unmittelbar vor Runde 1: Verlauf und proaktive Runden muessen jetzt im Gedaechtnis stehen, sonst laeuft die (bezahlte) Runde
         # in einem anderen Zustand, als der Fall behauptet.
@@ -450,26 +604,27 @@ foreach ($tc in $cases) {
         catch { Write-Host "    [FAIL] Runde ${n}: $($_.Exception.Message)" -ForegroundColor Red; Write-CaseAbort -ErrorRecord $_ -CaseId "$($tc.id)"; $failed++; break }
         $res.rounds += $rd
         $script:runCost += $rd.usage.cost_usd
-        # Zeitueberschreitung: die Execution laeuft evtl. weiter und wuerde die naechste Runde mit ihren Ausgaben vermischen.
         if ($rd.status -in $script:UnfinishedRunStatus) {
-            try { if ($rd.execution) { Stop-Exec $rd.execution } } catch { }
+            Reset-KernRound
             $abortCase = $true   # der Status-Fehler selbst steht in $rd.failures und wird unten gezaehlt
         }
         $line ="    Runde ${n}: '$($rd.input)' -> $($rd.status), Agent: $(if ($rd.agents.Count) { $rd.agents -join '+' } else { '(Router direkt)' }), $(@($rd.outputs).Count) Ausgabe(n), $($rd.usage.requests) Anfr., $($rd.usage.cost_usd) USD"
-        if ($rd.failures.Count) { Write-Host $line -ForegroundColor Red; foreach ($f in $rd.failures) { Write-Host "      - $f" -ForegroundColor Red }; $failed += $rd.failures.Count }
+        $counts = -not (Test-HasField $tc 'quarantined')
+        if ($rd.failures.Count) { Write-Host "$line$(if (-not $counts) { ' [Quarantaene, zaehlt nicht]' })" -ForegroundColor Red; foreach ($f in $rd.failures) { Write-Host "      - $f" -ForegroundColor Red }; if ($counts) { $failed += $rd.failures.Count } }
         else { Write-Host $line -ForegroundColor Green }
         # Bei einer roten Runde immer die gesendeten Texte (nur Testdaten des Verbunds; gekuerzt), sonst nur mit -Verbose.
         if ($Verbose -or $rd.failures.Count) { foreach ($o in $rd.outputs) { $ot = "$($o.text)"; Write-Host "      > [$($o.method)] $($ot.Substring(0, [Math]::Min(300, $ot.Length)))" -ForegroundColor DarkGray } }
         # Rubric der Runde -> Judge-Bundle (nur das echte Modell; die gescripteten Mock-Antworten sagen nichts ueber echte Texte).
-        if ($Real -and $rd.rubric) {
+        if ($Real -and $rd.rubric -and $counts) {
             $agentShown = if ($rd.agents.Count) { $rd.agents -join '+' } else { '(kein)' }
+            $rc = if (Test-HasField $turn 'route_case') { $turn.route_case }
             $split = Split-JudgeCardOutput $rd.outputs
             $judgeBundle += [ordered]@{
                 id = ("{0}-r{1:D2}" -f $tc.id, $rd.n); name = "$($tc.name) / Runde $($rd.n)"; task = "$($rd.input)"
-                expected_behavior = $rd.rubric; expected_tool = ''
+                expected_behavior = $rd.rubric; expected_tool = "$($rc.expected_route)"
                 card_decision = $(if ($rd.card_decision -eq 'angenommen') { 'approved' } else { 'declined' })
-                det_pass = ($rd.failures.Count -eq 0); actual_tool = $agentShown; actual_tool_input = ''
-                read_tools = ''; specialist_output = ''; card_text = $split.card; db_checks = (Format-JudgeDbChecks $rd.sql_checks); actual_output = $split.reply
+                det_pass = ($rd.failures.Count -eq 0); actual_tool = $agentShown; actual_tool_input = $rd.tool_input
+                read_tools = ''; specialist_output = $(if ($rc) { $rd.specialist } else { '' }); det_note = $(if ($rc) { $rd.failures -join '; ' } else { '' }); card_text = $split.card; db_checks = (Format-JudgeDbChecks $rd.sql_checks); actual_output = $split.reply
             }
         }
         if ($abortCase) { break }
@@ -487,9 +642,9 @@ foreach ($tc in $cases) {
 } finally {
     $td = Complete-TestCaseTeardown -Container $Container
     if ($td) { Write-Host "    [FAIL] $td" -ForegroundColor Red; $failed++ }
-    # Auch bei Ctrl-C oder Fehler: wartende Karten-Executions stoppen, Karten-Sperre loesen (lib/paid_guard.ps1).
-    Invoke-PaidRunCleanup -Container $Container -WorkflowId @($OrchWfId)
-    try { Stop-KernCases; [void]@(Add-KernUsage) } catch { Write-Host "    [FAIL] $($_.Exception.Message)" -ForegroundColor Red; $failed++ }
+    # Auch bei Ctrl-C oder Fehler: Karten-Sperre loesen (lib/paid_guard.ps1), Dienst anhalten.
+    Invoke-PaidRunCleanup -Container $Container
+    try { Stop-TestKern;[void]@(Add-KernUsage) } catch { Write-Host "    [FAIL] $($_.Exception.Message)" -ForegroundColor Red; $failed++ }
     # Geschlossene Geldkonten wieder oeffnen, __E2E__-Konten wegraeumen.
     try { Restore-ClosedAccounts } catch { Write-Host "    [FAIL] Wiederherstellung: $($_.Exception.Message)" -ForegroundColor Red; $failed++ }
     # fresh_household hat das Substrat geleert (und der Fall Daten angelegt, die nicht alle __E2E__ heissen): erst leeren, dann den
@@ -507,11 +662,10 @@ if (-not $OutDir) { $OutDir = Join-Path $RepoRoot '.local\conversation_runs' }
 $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $base  = Join-Path $OutDir "$stamp-$mode"
 
-$allUsage = @(Get-LlmUsage -Container $Container -AfterCursor $runCursor) + $script:kernUsage
 $md = New-Object System.Text.StringBuilder
 [void]$md.AppendLine("# Durchspiel ($mode) $((Get-Date).ToString('yyyy-MM-dd HH:mm'))")
 [void]$md.AppendLine("")
-[void]$md.AppendLine("Eingang: echter Telegram-Webhook des Orchestrators, Antworten aus dem Mock-Telegram. Modell: $(if ($Real) { 'echt (bezahlt)' } else { 'Mock (gratis, gescriptete Antworten, keine Aussage ueber echte Texte)' }).")
+[void]$md.AppendLine("Eingang: Der Dienst kern holt die Nachrichten bei der Telegram-Attrappe ab, dort landen auch die Antworten. Modell: $(if ($Real) { 'echt (bezahlt)' } else { 'Mock (gratis, gescriptete Antworten, keine Aussage ueber echte Texte)' }).")
 foreach ($r in $results) {
     [void]$md.AppendLine("")
     [void]$md.AppendLine("## $($r.name)")
@@ -554,15 +708,21 @@ if ($routeSummary.Count) {
     [void]$md.AppendLine(""); [void]$md.AppendLine("## Weiterleiten (je Fall, dann alle Faelle des Aufrufs)"); [void]$md.AppendLine("")
     foreach ($l in $routeSummary) { [void]$md.AppendLine("- $l") }
 }
+$repeatSummary = @(Get-RouteCaseSummary $cases $results)
+if ($repeatSummary.Count) {
+    [void]$md.AppendLine(""); [void]$md.AppendLine("## Verteiler-Faelle (je Fall ueber alle Laeufe)"); [void]$md.AppendLine("")
+    foreach ($l in $repeatSummary) { [void]$md.AppendLine("- $l") }
+}
 [System.IO.File]::WriteAllText("$base.md", $md.ToString(), $Utf8NoBom)
 # Vor Aufzeichnung und Schlusszeile: beide tragen die Fehlerzahl, auf die sich der Exit-Code stuetzt.
 $failed += Assert-ForceAbortFired $ForceAbortId
-[System.IO.File]::WriteAllText("$base.json", (ConvertTo-Json -InputObject ([pscustomobject]@{ mode = $mode; started = $runStart.ToUniversalTime().ToString('o'); failures = $failed; route_summary = $routeSummary; cases = $results }) -Depth 14), $Utf8NoBom)
+[System.IO.File]::WriteAllText("$base.json", (ConvertTo-Json -InputObject ([pscustomobject]@{ mode = $mode; started = $runStart.ToUniversalTime().ToString('o'); failures = $failed; route_summary = $routeSummary; repeat_summary = $repeatSummary; cases = $results }) -Depth 14), $Utf8NoBom)
 
 Write-Host ""
 Write-Host ("-" * 64)
 Write-AbortedCases
 if ($routeSummary.Count) { Write-Host "Weiterleiten (F = Runde verlangt Weiterleiten, kein Route-Knoten lief):"; foreach ($l in $routeSummary) { Write-Host "  $l" } }
+if ($repeatSummary.Count) { Write-Host "Verteiler-Faelle ueber alle Laeufe:"; foreach ($l in $repeatSummary) { Write-Host "  $l" } }
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
 $verdict = if ($failed -eq 0) { 'bestanden' } else { 'FAIL' }   # run_free_gates liest die letzte Zeile mit einem dieser Woerter
 Write-Host "$($cases.Count) Fall/Faelle gespielt, $failed Fehler -- $verdict." -ForegroundColor $color
@@ -570,6 +730,6 @@ Write-Host "Aufzeichnung: $base.md" -ForegroundColor Cyan
 Write-Host "              $base.json" -ForegroundColor Cyan
 # Ohne Rubric-Runde bleibt ein vorhandenes Bundle (z. B. von n8n_test) unangetastet; mit -Real ersetzt es dieser Lauf.
 if ($judgeBundle.Count -gt 0) { Write-JudgeBundle -Entries $judgeBundle -RepoRoot $RepoRoot -Suite "conversation_test-$mode" }
-Write-LlmCostReport -Usage $allUsage -Label "conversation_test-$mode" -RepoRoot $RepoRoot
+Write-LlmCostReport -Usage $script:kernUsage -Label "conversation_test-$mode" -RepoRoot $RepoRoot
 Write-Host ""
 exit $failed

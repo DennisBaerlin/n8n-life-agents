@@ -1,5 +1,5 @@
 [
-  {"_comment": "Monats-Check und Renten-Check als Bild (Knopf docs:text:<kind>, finance.fn_handle_docs_text_cb): echter Eingang, Mock-KI + Mock-Telegram, Treiber scripts/dev/real_ingress_test.ps1. Faelle der Handler-Logik (Gruppenchat, Paket aus, kaputte Daten) prueft tests/db/finance/test_fn_handle_docs_text_cb.sql. Dieses Objekt hat kein id-Feld."},
+  {"_comment": "Monats-Check und Renten-Check als Bild (Knopf docs:text:<kind>, finance.fn_handle_docs_text_cb): echter Eingang, Mock-KI + Mock-Telegram, Treiber provisioning/kern/test/ingress_runner.ts. Faelle der Handler-Logik (Gruppenchat, Paket aus, kaputte Daten) prueft tests/db/finance/test_fn_handle_docs_text_cb.sql. Dieses Objekt hat kein id-Feld."},
   {
     "id": "ri_docs_text",
     "name": "Owner tippt Als Text zeigen am Monats-Check-Foto -> die Erinnerung kommt als Text mit dem Abschalt-Knopf, das Foto verliert die Knoepfe (editMessageCaption)",

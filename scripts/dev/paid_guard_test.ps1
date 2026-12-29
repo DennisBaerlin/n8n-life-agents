@@ -6,7 +6,7 @@
 #     die Absicherung (Parameter -MaxCostUsd und
 #     -ForceAbortId, Kostenpruefung, finally-Aufraeumen, Abbruch-Fall-Helfer). Eine neue bezahlte Suite ohne sie macht diesen Test rot.
 #  4. Bewerter-Urteile (lib/judge_record.ps1): Schreibweg mit Attrappe in einem Temp-Ordner (Zeilenformat, Dateiname, Kalibrier-Zeile, Schreibfehler),
-#     Ablageort im Haupt-Checkout, Verdrahtung in judge_eval und den drei Bundle-Schreibern (Suite).
+#     Ablageort im Haupt-Checkout, Verdrahtung in judge_eval und den Bundle-Schreibern (Suite).
 # Usage:  .\scripts\dev\paid_guard_test.ps1
 # Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
@@ -64,7 +64,7 @@ Write-Host "Bezahlte Suiten"
 # Bezahlt = echtes Gateway (-Expect real) oder direkter Anthropic-Aufruf (judge_eval); alle scripts/*.ps1, nicht nur *_test.
 $paid = @(Get-ChildItem (Join-Path $repo 'scripts') -Filter '*.ps1' | Where-Object {
     [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) -match 'Assert-LlmGatewayUpstream[^\r\n]*-Expect real|api\.anthropic\.com/v1/messages' })
-$expected = @('conversation_test.ps1', 'e2e_test.ps1', 'multiturn_test.ps1', 'n8n_test.ps1', 'orch_test.ps1', 'monitor_probe.ps1', 'judge_eval.ps1', 'infra_test.ps1')
+$expected = @('conversation_test.ps1', 'e2e_test.ps1', 'multiturn_test.ps1', 'n8n_test.ps1', 'judge_eval.ps1')
 foreach ($e in $expected) { Assert-That ($paid.Name -contains $e) "$e wird als bezahlte Suite erkannt" }
 foreach ($f in $paid) {
     $text = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)
@@ -95,33 +95,6 @@ $ct = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\conversation_test.
 Assert-That (([regex]::Matches($ct, 'Write-CaseAbort -ErrorRecord')).Count -ge 2 -and $ct -match '(?m)^Write-AbortedCases') 'conversation_test: Setup- und Runden-Abbruch rufen Write-CaseAbort, die Liste steht vor der Schlusszeile'
 Assert-That ($ct.IndexOf('Assert-ForceAbortFired $ForceAbortId') -gt 0 -and $ct.IndexOf('Assert-ForceAbortFired $ForceAbortId') -lt $ct.IndexOf('failures = $failed')) 'conversation_test: Abbruch-Pruefung vor Aufzeichnung und Schlusszeile'
 
-# infra_test ist sonst gratis: Der bezahlte Zweig prueft das Owner-Fenster selbst, vor dem ersten Aufruf.
-$it = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\infra_test.ps1'), $Utf8NoBom)
-$paidPart = $it.Substring($it.IndexOf('if ($Twin -and $RealLlm) {'))
-$gateAt = $paidPart.IndexOf("Test-GrantWindow 'owner_grant.txt'")
-Assert-That ($gateAt -gt 0 -and $gateAt -lt $paidPart.IndexOf('Invoke-TwinRun')) 'infra_test -RealLlm: Owner-Fenster geprueft, bevor der Lauf beginnt'
-
-# --- 3b. Was der Bewerter vom Zwillings-Lauf mit dem echten Modell sieht (lib/twin_run.ps1) ---------------------
-Write-Host "Zwillings-Lauf: Eintrag fuer den Bewerter"
-. (Join-Path $PSScriptRoot 'test_n8n_state.ps1')
-. (Join-Path $PSScriptRoot '..\lib\next_step_marker.ps1')
-. (Join-Path $PSScriptRoot '..\lib\twin_run.ps1')
-$said = @('[{"role":"user","content":[{"type":"text","text":"Merk dir das."}]},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"postgres_select","input":{"q":1}},{"type":"tool_use","id":"t2","name":"tool_a","input":{"name":"X"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"[1]"},{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"{\"ok\":true}"}]}]},{"role":"assistant","content":[{"type":"text","text":"Gemerkt.\nNEXT_STEP"}]}]' | ConvertFrom-Json)
-$case = [pscustomobject]@{ name = 'n'; task = 'Merk dir das.'; expected_behavior = 'merkt es sich'; expected_tool = 'tool_a'; expected_tool_args = [pscustomobject]@{ name = 'X' } }
-$twin = [pscustomobject]@{ Id = 'zz01'; Case = $case; Suite = 'demo_cases'; Outcome = 'declined' }
-$got = ConvertTo-TwinJudgeEntry $twin 'k' $said @()
-$e = $got.Entry[0]
-Assert-That (-not $got.Errors.Count -and $e.det_pass -and $e.id -eq 'zz01 kern' -and $e.card_decision -eq 'declined') 'richtiger Aufruf: gruen, Kennung nennt die Seite'
-Assert-That ($e.actual_tool -eq 'tool_a' -and $e.actual_tool_input -eq '{"name":"X"}' -and $e.actual_tool_output -eq 'tool_a: {"ok":true}' -and $e.read_tool_outputs -eq 'postgres_select: [1]') 'Werkzeuge mit Eingabe und Rueckgabe, Lesen getrennt'
-Assert-That ($e.actual_output -eq 'Gemerkt.' -and $e.next_step_button -eq 'yes') 'Antwort ohne Markerzeile, dafuer der Knopf'
-$case.expected_tool_args.name = 'Y'
-Assert-That (@((ConvertTo-TwinJudgeEntry $twin 'a' $said @()).Errors).Count -eq 1) 'falsche Angabe im Aufruf: rot'
-$case.expected_tool = $null
-$got = ConvertTo-TwinJudgeEntry $twin 'a' $said @()
-Assert-That (@($got.Errors).Count -eq 1 -and -not $got.Entry[0].det_pass -and $got.Entry[0].id -eq 'zz01 n8n') 'Schreib-Werkzeug, obwohl keins erwartet: rot'
-$case.expected_behavior = $null
-Assert-That (@((ConvertTo-TwinJudgeEntry $twin 'a' $said @('Durchgang rot')).Entry).Count -eq 0) 'Fall ohne Rubrik: kein Eintrag'
-
 # --- 4. Urteile des Bewerters bleiben erhalten (lib/judge_record.ps1) --------------------------------------------
 Write-Host "Bewerter-Urteile"
 . (Join-Path $PSScriptRoot '..\lib\judge_record.ps1')
@@ -145,8 +118,8 @@ try {
     Add-JudgeRunRecord -Path $file -Entry $e3 -Verdict 'FAIL' -Reason 'x' -Model 'm-test' -Overall 'FAIL' -Commit 'abc1234'
     $r3 = ([System.IO.File]::ReadAllLines($file, $Utf8NoBom) | Select-Object -Last 1) | ConvertFrom-Json
     Assert-That ($r3.write_tools -eq 'tool_a, tool_b' -and $r3.read_tools -eq 'postgres_select' -and $r3.det_note -eq "Tool='tool_a', erwartet='tool_c'") 'gerufene Werkzeuge und Grund der roten deterministischen Pruefung stehen in der Zeile'
-    $suiteSrc = @('n8n_test.ps1', 'orch_test.ps1') | ForEach-Object { [System.IO.File]::ReadAllText((Join-Path $repo "scripts\$_"), $Utf8NoBom) }
-    Assert-That (@($suiteSrc | Where-Object { $_ -match 'write_tools = ' -and $_ -match 'det_note = ' }).Count -eq 2) 'beide Suiten geben write_tools und det_note ins Bewerter-Buendel'
+    $suiteSrc = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\n8n_test.ps1'), $Utf8NoBom)
+    Assert-That ($suiteSrc -match 'write_tools = ' -and $suiteSrc -match 'det_note = ') 'n8n_test gibt write_tools und det_note ins Bewerter-Buendel'
     $fileC = Get-JudgeRunFile -RepoRoot $repo -Suite 'calibrate' -LocalRoot $tmpRoot
     Add-JudgeRunRecord -Path $fileC -Entry ([pscustomobject]@{ id = 'jl1'; human_verdict = 'FAIL' }) -Verdict 'PASS' -Reason 'x' -Model 'm-test' -Mode 'calibrate'
     $rc = ([System.IO.File]::ReadAllLines($fileC, $Utf8NoBom) | Select-Object -First 1) | ConvertFrom-Json
@@ -155,7 +128,7 @@ try {
     $blocked = Join-Path $tmpRoot 'blocked.jsonl'; New-Item -ItemType Directory -Path $blocked -Force | Out-Null
     $threw = $false; try { Add-JudgeRunRecord -Path $blocked -Entry $e1 -Verdict 'PASS' -Reason 'x' -Model 'm' 3>$null } catch { $threw = $true }
     Assert-That (-not $threw) 'Schreibfehler wirft nicht (nur Warnung)'
-    Assert-That ((Get-JudgeRunSuite @($e1, $e2)) -eq 'n8n_test-demo_cases' -and (Get-JudgeRunSuite @($e1, [pscustomobject]@{ id = 'x'; suite = 'orch_test' })) -eq 'gemischt' -and (Get-JudgeRunSuite @([pscustomobject]@{ id = 'x' })) -eq 'unbekannt') 'Suite des Laufs: gemeinsame, gemischt, unbekannt'
+    Assert-That ((Get-JudgeRunSuite @($e1, $e2)) -eq 'n8n_test-demo_cases' -and (Get-JudgeRunSuite @($e1, [pscustomobject]@{ id = 'x'; suite = 'conversation_test' })) -eq 'gemischt' -and (Get-JudgeRunSuite @([pscustomobject]@{ id = 'x' })) -eq 'unbekannt') 'Suite des Laufs: gemeinsame, gemischt, unbekannt'
 } finally { Remove-Item -Recurse -Force $tmpRoot -ErrorAction SilentlyContinue }
 Assert-That ((Resolve-MainCheckoutRoot -RepoRoot 'C:\repo\wt' -CommonDir 'C:/repo/.git') -eq 'C:\repo') 'Worktree: Ort ist der Haupt-Checkout (absolutes git-common-dir)'
 Assert-That ((Resolve-MainCheckoutRoot -RepoRoot 'C:\repo' -CommonDir '.git') -eq 'C:\repo') 'Haupt-Checkout: relatives .git bleibt im Repo'
@@ -166,14 +139,14 @@ Assert-That ($realFile -match '\\\.local\\judge_runs\\' -and (Test-Path (Split-P
 $tmpB = Join-Path ([System.IO.Path]::GetTempPath()) ("judge_bundle_test_" + [guid]::NewGuid().ToString('N'))
 try {
     New-Item -ItemType Directory -Path (Join-Path $tmpB 'tests\agent') -Force | Out-Null
-    Write-JudgeBundle -Entries @([ordered]@{ id = 'a1' }, [ordered]@{ id = 'a2'; suite = 'eigene' }) -RepoRoot $tmpB -Suite 'orch_test' 6>$null
+    Write-JudgeBundle -Entries @([ordered]@{ id = 'a1' }, [ordered]@{ id = 'a2'; suite = 'eigene' }) -RepoRoot $tmpB -Suite 'conversation_test' 6>$null
     $bd = [System.IO.File]::ReadAllText((Join-Path $tmpB 'tests\agent\judge_bundle.json'), $Utf8NoBom) | ConvertFrom-Json
-    Assert-That ($bd[0].suite -eq 'orch_test' -and $bd[1].suite -eq 'eigene') 'Write-JudgeBundle stempelt die Suite, eine vorhandene bleibt'
+    Assert-That ($bd[0].suite -eq 'conversation_test' -and $bd[1].suite -eq 'eigene') 'Write-JudgeBundle stempelt die Suite, eine vorhandene bleibt'
 } finally { Remove-Item -Recurse -Force $tmpB -ErrorAction SilentlyContinue }
 # Verdrahtung: judge_eval speichert je Urteil, die Bundle-Schreiber stempeln die Suite.
 $je = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\judge_eval.ps1'), $Utf8NoBom)
 Assert-That ($je -match 'lib\\judge_record\.ps1' -and ([regex]::Matches($je, 'Save-JudgeVerdict \$e \$j')).Count -eq 2) 'judge_eval speichert in beiden Modi (Bundle und Kalibrierung) jedes Urteil'
-foreach ($s in 'n8n_test', 'orch_test', 'conversation_test') {
+foreach ($s in 'n8n_test', 'conversation_test') {
     $st = [System.IO.File]::ReadAllText((Join-Path $repo "scripts\$s.ps1"), $Utf8NoBom)
     Assert-That ($st -match 'Write-JudgeBundle [^\r\n]*-Suite ') "${s}: Write-JudgeBundle stempelt die Suite"
 }

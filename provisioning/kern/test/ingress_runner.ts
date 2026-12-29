@@ -1,6 +1,5 @@
 // Spielt die Eingangs-Fälle des Repos (tests/agent/core/real_ingress_cases*.json) gegen den ganzen Kern: Das Update liegt in der
-// Telegram-Attrappe, der Kern holt es ab, das Modell ist die Claude-Attrappe. Bedeutung der Felder wie im Treiber für n8n
-// (scripts/dev/real_ingress_test.ps1), damit ein Fall in beiden Läufen dasselbe prüft. Kein Fall wird für den Kern geändert.
+// Telegram-Attrappe, der Kern holt es ab, das Modell ist die Claude-Attrappe.
 // Dazu eine Auswahl der Verteiler-Fälle (orch_cases*.json). Ihr Ziel gibt das Drehbuch der Modell-Attrappe vor: Geprüft sind Weiterleitung und
 // Reihenfolge, die Wahl des Agenten nur im bezahlten Lauf.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

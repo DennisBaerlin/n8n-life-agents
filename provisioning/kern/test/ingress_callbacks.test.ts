@@ -28,7 +28,8 @@ await runSql(db, `CREATE TABLE core.kern_cb (ret jsonb, calls int NOT NULL DEFAU
   INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package)
   SELECT p, 'core.fn_kern_cb', true, 'core' FROM unnest(ARRAY['tst', 'plan', 'rem', 'llm', 'own', 'list']) p;
   INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('onboarding', 'core.fn_handle_onboarding_cb', true, 'core'),
-    ('handoff', 'core.fn_handle_handoff_cb', true, 'core'), ('q', 'core.fn_answer_chat_prompt', true, 'core');
+    ('handoff', 'core.fn_handle_handoff_cb', true, 'core'), ('q', 'core.fn_answer_chat_prompt', true, 'core'),
+    ('upd', 'core.fn_handle_update_cb', false, 'core'), ('watch', 'core.fn_handle_watch_cb', false, 'core'), ('mem', 'core.fn_handle_mem_cb', false, 'core');
   INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('kern', 'core.fn_kern_cb', 'core');
   UPDATE core.callback_handlers SET member_permeable = false WHERE prefix = 'own'`);
 
@@ -170,6 +171,42 @@ test('Lern-Vorschlag: merken, verwerfen, zurücknehmen und jede Absage', async (
     [`ok:${fact}`, done], [`no:${no}`, done], [`no:${no}`, already],
     [`ok:${old}`, refused(`${text('core.toast.save_failed')} (candidate expired)`)], ['later:1', refused(text('core.orch.toast_action_unavailable'))],
   ] as [string, Seen[]][]) assert.deepEqual((await tap(OWNER, `learn:${data}`)).seen, want, data);
+});
+
+test('Merk-Vorschläge der Morgen-Nachricht: Jeder Tipp nimmt nur seine Reihe weg, die nächsten kommen als neue Nachricht; ein Mitglied nicht', async () => {
+  await admin.many('DELETE FROM agent.guide_learn_candidates');
+  await admin.many("UPDATE agent.core_contexts SET managed_by = 'agent' WHERE name = 'family'");
+  await admin.many("INSERT INTO core.cron_labels (cron_key, package) VALUES ('learn_context', 'core') ON CONFLICT DO NOTHING");
+  await admin.many("UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'learn_context'");
+  const ids = (await admin.many<{ id: number }>(`INSERT INTO agent.guide_learn_candidates (agent_name, source_id, target_kind, context_name, proposed_value, kind, slot_key, expires_at)
+    SELECT 'guide', n, 'note', 'family', 'Notiz ' || n, 'new', 'mem' || n, now() + interval '7 days' FROM generate_series(1, 4) n RETURNING id`)).map((r) => r.id).toSorted((a, b) => a - b);
+  // Nur was in der Morgen-Nachricht stand, hat Knöpfe.
+  const [due] = (await admin.one<{ r: { key: string }[] }>("SELECT core.fn_learn_due('kern_erika') AS r"))!.r;
+  const day = due!.key.replace('learn:', '');
+  const row = (nr: number, id: number, from: number) => (['save', 'discard'] as const).map((what) => [fill(text(`core.learn.btn_nr_${what}`), { nr: String(nr) }), `mem:${what === 'save' ? 'ok' : 'no'}:${id}:${day}:${from}`]);
+  const more = [[fill(text('core.learn.btn_more'), { n: '1' }), `mem:more:${day}:3`]];
+  const off = [[text('core.learn.btn_stop'), 'cron_off:learn_context']];
+  const status = async (id: number) => (await admin.one<{ status: string }>('SELECT status FROM agent.guide_learn_candidates WHERE id = $1', [id]))!.status;
+  const [a, b, c, d] = ids as [number, number, number, number];
+
+  assert.deepEqual((await tap(PARTNER, `mem:ok:${a}:${day}:0`)).seen, [['ack', fill(text('core.toast.owner_only'), { owner })]]);
+  assert.equal(await status(a), 'pending');
+  assert.deepEqual((await tap(OWNER, `mem:ok:${a}:${day}:0`)).seen, [['ack', text('core.learn.btn_save_done')], ['rows', row(2, b, 0), row(3, c, 0), more, off],
+    ['send', OWNER, text('core.orch.learn_undo_offer'), [[text('core.orch.btn_undo'), `learn:undo:${a}`]]]]);
+  assert.deepEqual((await tap(OWNER, `mem:no:${b}:${day}:0`)).seen, [['ack', text('core.learn.btn_discard_done')], ['rows', row(3, c, 0), more, off]]);
+  assert.deepEqual([await status(a), await status(b), await status(c)], ['approved', 'rejected', 'pending']);
+  assert.deepEqual((await tap(OWNER, `mem:more:${day}:3`)).seen, [['ack', ''], ['send', OWNER, `${text('core.learn.list_head')}\n\n1. Notiz 4`, row(1, d, 3), off]]);
+});
+
+test('Update-Knopf: Ein Auftrag für die angekündigte Version, ein zweiter Tipp startet keinen; ein Mitglied und eine fremde Version nie', async () => {
+  const requests = () => admin.many('SELECT kind, tag, requested_by FROM core.update_requests');
+  assert.equal((await admin.one<{ sent: boolean }>("SELECT core.fn_release_card_sent('v9.9.0') AS sent"))!.sent, true);
+  assert.deepEqual((await tap(PARTNER, 'upd:now:v9.9.0')).seen, [['ack', fill(text('core.toast.owner_only'), { owner })]]);
+  assert.deepEqual((await tap(OWNER, 'upd:now:v9.9.1')).seen, [['ack', text('core.update.toast.invalid')]]);
+  assert.deepEqual(await requests(), []);
+  assert.deepEqual((await tap(OWNER, 'upd:now:v9.9.0')).seen, [['ack', text('core.update.toast.started')], ['mark', CHOSEN]]);
+  assert.deepEqual((await tap(OWNER, 'upd:now:v9.9.0')).seen, [['ack', text('core.update.toast.running')]]);
+  assert.deepEqual(await requests(), [{ kind: 'update', tag: 'v9.9.0', requested_by: 'kern_erika' }]);
 });
 
 // ---- Rechte und Wege ----------------------------------------------------------------------------------------------
@@ -585,4 +622,18 @@ test('Jetzt eintragen: Der Fach-Agent bekommt die beanspruchten Einträge; ohne 
   assert.equal(b.requests[0]!.task, await shippedTask('Run handoff finance', data, 'de', { tasks }));
   turnOf({ requests: b.requests, c }, { mode: 'handoff', lang: 'de', handoff: { domain: 'finance', ids, tasks } });
   assert.deepEqual((await tap(OWNER, data)).seen, [['ack', text('core.toast.handoff_nothing_open')]]);
+});
+
+test('Über den Plan wachen: Der Knopf der geltenden Version schaltet beide Prüfungen ein, der einer alten Version und ein Mitglied nicht', async () => {
+  await seedRegistries(admin, 'finance');
+  const KEYS = ['drift_check', 'plan_review'];
+  await admin.many("INSERT INTO core.cron_labels (cron_key, package) SELECT k, 'core' FROM unnest($1::text[]) k ON CONFLICT DO NOTHING", [KEYS]);
+  await admin.many("UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = ANY($1)", [KEYS]);
+  await admin.many("INSERT INTO agent.advisor_plans (domain, plan_name, status, version) VALUES ('finance', 'Kernprobe', 'active', 3)");
+  const on = async () => (await admin.many<{ key: string }>("SELECT key FROM core.config WHERE category = 'cron_enable' AND key = ANY($1) AND value = 'true' ORDER BY key", [KEYS])).map((r) => r.key);
+  assert.deepEqual((await tap(PARTNER, 'watch:on:finance:3')).seen, [['ack', fill(text('core.toast.owner_only'), { owner })]]);
+  assert.deepEqual((await tap(OWNER, 'watch:on:finance:2')).seen, [['ack', text('core.toast.plan_not_current')]]);
+  assert.deepEqual(await on(), []);
+  assert.deepEqual((await tap(OWNER, 'watch:on:finance:3')).seen, [['ack', ''], ['mark', CHOSEN]]);
+  assert.deepEqual(await on(), KEYS);
 });

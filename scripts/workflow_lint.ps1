@@ -219,8 +219,7 @@ if ($en) {
 }
 
 # --- agent.tool_human_approval (HITL-Gate) ---
-# Das Gate hat keinen Test-Bypass; alle Tiers loesen die echte Karte ueber das abgefangene Mock-Telegram auf (hitl_gate_test,
-# hitl_card_test). Hier nur die statische Definition: die Text-Fassung (core.sub_hitl_send) geht mit Telegrams Legacy-Markdown raus und
+# Das Gate hat keinen Test-Bypass; alle Tiers loesen die echte Karte ueber das abgefangene Mock-Telegram auf. Hier nur die statische Definition: die Text-Fassung (core.sub_hitl_send) geht mit Telegrams Legacy-Markdown raus und
 # muss die 4 Entities (_ * ` [) escapen, sonst crasht jede Karte mit rohen Underscores (DB-Werte/Nutzerdaten) mit "can't parse entities".
 Write-Host ""
 Write-Host "agent.tool_human_approval (HITL-Gate):"
@@ -573,8 +572,8 @@ foreach ($wfFile in (Get-AllWfFiles)) {
         }
     }
     # (Test-Startpunkt) Jeder Cron (Name *.cron_* oder Zeitplan-Knoten) traegt genau einen 'Test run' (executeWorkflowTrigger
-    # ueber Build-Trigger, nie passthrough) mit denselben Kanten wie der Zeitplan (Build-Workflow) -> cron_text_test und
-    # hitl_gate_test starten ihn ueber core.cron_run.test_harness. Ein Cron mit anders benanntem Zeitplan-Knoten bekaeme
+    # ueber Build-Trigger, nie passthrough) mit denselben Kanten wie der Zeitplan (Build-Workflow) -> Start-TestCron
+    # startet ihn ueber core.cron_run.test_harness. Ein Cron mit anders benanntem Zeitplan-Knoten bekaeme
     # keinen Einstieg und fiele sonst erst als Timeout im Test auf.
     if (($w.name -match '\.cron_' -and $w.name -notlike '*.test_harness') -or $nodeNames -contains 'Schedule (cron from config)') {
         $tr = @($w.nodes | Where-Object { $_.name -eq 'Test run' })

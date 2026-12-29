@@ -1,7 +1,7 @@
 // Zeitpläne des Grundpakets ohne den Wächter (monitor.test.ts). Maßstab der Nachrichten sind die Knoten der n8n-Abläufe
-// (fixtures/shipped/core_crons.json), Vorlage der Lebenszeichen-Fälle ist tests/agent/core/cron_text_cases.json.
+// (fixtures/shipped/core_crons.json), dazu die Fälle aller Pakete außer den Finanzen (tests/agent/*/cron_text_cases.json, finance_crons.test.ts).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import learnContext from '../../../packages/core/kern/crons/learn_context.ts';
@@ -15,9 +15,10 @@ import type { TgMessage } from '../src/ingress/types.ts';
 import { attachmentTask } from '../src/ingress/update.ts';
 import { KernError } from '../src/types.ts';
 import type { CronContext, Db, Json, JsonObject, ModelRequest, Queryable, ReadContext } from '../src/types.ts';
+import { readList } from './case_runner.ts';
 import { cronBench, runCode, shippedSend } from './cron_bench.ts';
-import type { CronBench } from './cron_bench.ts';
-import { freshDb, household, mocks, OWNER, ownModel, PARTNER, REPO, runSql, text } from './helpers.ts';
+import type { CronBench, TextCase } from './cron_bench.ts';
+import { CHILD, freshDb, household, mocks, OWNER, ownModel, PARTNER, REPO, runSql, seedCronLabels, text } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import { builtNodes, coreValues, evaluate, nodeOf } from './tool_bench.ts';
@@ -39,7 +40,7 @@ const REGISTRY = `INSERT INTO core.advisors (domain, plan_context, review_fn, ad
     ('estate', 'estate_overview', 'estate.fn_advisor_review', 'agent.estate_advisor', 'estate', false, true, NULL);
   INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance');
   INSERT INTO core.context_scopes (context_name, scope, write_permission, package) VALUES ('career_planning', 'per_user', 'own_user_only', 'career');
-  INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('onboarding_nudge', 'core', 'person', true), ('advisor_resume', 'core', 'person', true), ('plan_rollout', 'core', 'household', true);
+  INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('onboarding_nudge', 'core', 'person', true), ('advisor_resume', 'core', 'person', true), ('plan_rollout', 'core', 'household', true) ON CONFLICT DO NOTHING;
   UPDATE agent.core_contexts SET managed_by = 'agent' WHERE name = 'family';`;
 
 before(async () => {
@@ -86,8 +87,28 @@ test('review: Bericht wie in n8n, ohne Ton, je Person mit Namen; setzt nie Merke
   assert.deepEqual([none.ran, none.sent, none.prompts], [true, [], []]);
 });
 
-interface TextCase { id: string; owner_lang?: string; tg_fail?: string; seed_sql: string[]; reset_sql: string[]; expect_keys: string[]; expect_sql?: { sql: string; expect: string }[] }
-const textCases = (JSON.parse(readFileSync(join(REPO, 'tests/agent/core/cron_text_cases.json'), 'utf8')) as TextCase[]);
+// ---- Fälle der Pakete ---------------------------------------------------------------------------------------------
+const casesDir = join(REPO, 'tests', 'agent');
+const textCases = readdirSync(casesDir).filter((pkg) => pkg !== 'finance').flatMap((pkg) => readdirSync(join(casesDir, pkg)).filter((f) => /^cron_text_cases(_\w+)?\.json$/.test(f))
+  .flatMap((f) => readList<TextCase>(join(casesDir, pkg, f))));
+// Genau eine Nachricht, an den Empfänger in seiner Sprache, mit den Sätzen und Knöpfen des Falls.
+async function playCase(x: TextCase, bench: CronBench, key: 'core.morning' | 'core.heartbeat_watch'): Promise<void> {
+  const [chat, lang] = x.recipient === 'owner' ? [OWNER, x.owner_lang ?? 'ko'] : [PARTNER, 'en'];
+  await bench.reset();
+  await bench.setLang(0, x.owner_lang ?? 'ko');
+  await bench.setLang(1, 'en');
+  await bench.inCase(x, async () => {
+    const { sent: all, ran, code, rows } = await bench.run(key);
+    // Die Fälle kennen nur die zwei Erwachsenen.
+    const sent = all.filter((s) => s.chat !== String(CHILD));
+    assert.deepEqual([ran, code, sent.map((s) => s.chat)], [true, undefined, [String(chat)]], `${x.id} ${JSON.stringify([sent, rows])}`);
+    for (const k of x.expect_keys ?? []) for (const part of text(k, lang).split(/\{\w+\}/)) assert.ok(sent[0]!.text.includes(part), `${x.id} ${k}: ${sent[0]!.text}`);
+    const buttons = sent[0]!.buttons.flat();
+    if (!x.expect_buttons) assert.deepEqual(buttons, [], x.id);
+    for (const k of x.expect_buttons ?? []) assert.ok(buttons.some(([label]) => label === text(k, lang)), `${x.id} ${k}: ${JSON.stringify(buttons)}`);
+    for (const start of x.expect_data ?? []) assert.ok(buttons.some(([, data]) => data!.startsWith(start)), `${x.id} ${start}: ${JSON.stringify(buttons)}`);
+  });
+}
 const memoryOf = async (memory: string, part: string): Promise<number> =>
   (await admin.many(`SELECT 1 FROM agent.${memory}_chat_memory WHERE session_id = $1 AND strpos(message::text, $2) > 0`, [String(OWNER), part])).length;
 
@@ -290,23 +311,40 @@ test('morning: Eine gemerkte Störung steht dort wie in n8n', async () => {
   assert.deepEqual(timeless((await c.run('core.morning')).sent), want);
 });
 
-// ---- Lebenszeichen ------------------------------------------------------------------------------------------------
-const watchCases = textCases.filter((x) => /^ctw\d+$/.test(x.id));
+test('morning: jede Sache für sich allein, mit den Sätzen und Knöpfen ihres Falls', async () => {
+  // Eigene Datenbank: Was die Tests davor offen lassen, stünde sonst mit in der Nachricht.
+  const own = await freshDb();
+  try {
+    await household(own.admin);
+    for (const pkg of ['core', 'finance', 'career', 'estate']) await seedCronLabels(own.admin, pkg);
+    // Ein geltender Plan, ohne seine nächsten Schritte, eine fertige Vorsorge-Einrichtung und ein Depot, auf das ein Sparziel zeigt.
+    await runSql(own.db, `${REGISTRY}${SECTIONS}
+      UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'plan_rollout';
+      INSERT INTO agent.advisor_plans (domain, plan_name, status, version) VALUES ('finance', 'Kern-Test Plan', 'active', 1);
+      INSERT INTO estate.onboarding_state (section_key, ord, label, status) VALUES ('documents', 1, 'Dokumente', 'completed');
+      WITH cash AS (INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('Testbroker Cash', 'cash', 'EUR', 'active') RETURNING id)
+      INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) SELECT 'Testbroker Depot', 'stocks_depot', 'EUR', 'active', id FROM cash;`);
+    const bench = cronBench(own, m);
+    for (const x of textCases.filter((one) => one.workflow === 'core.cron_morning')) {
+      await bench.setConfig('cron_enable', 'drift_check', String(x.cron_enable === 'drift_check'));
+      await playCase(x, bench, 'core.morning');
+    }
+  } finally { await own.drop(); }
+});
 
+test('kein Fall ohne Lauf: jeder nennt einen Zeitplan, den ein Test hier spielt', () => {
+  assert.deepEqual(textCases.filter((x) => !['core.cron_morning', 'core.cron_heartbeat_watch'].includes(x.workflow ?? '')).map((x) => x.id), []);
+});
+
+// ---- Lebenszeichen ------------------------------------------------------------------------------------------------
 test('heartbeat_watch: Fälle des n8n-Laufs; genau ein Versuch je Nachricht, ein Sendefehler lässt den Lauf nicht scheitern', async () => {
-  assert.equal(watchCases.length, 5);
-  for (const x of watchCases) {
-    const lang = x.owner_lang ?? 'ko';
-    await runSql(db, x.reset_sql.concat(x.seed_sql).join('\n'));
-    await c.setLang(0, lang);
+  const cases = textCases.filter((x) => x.workflow === 'core.cron_heartbeat_watch');
+  assert.equal(cases.length, 5);
+  for (const x of cases) {
     // Bei einem 5xx versuchte es das Senden sonst dreimal.
     if (x.tg_fail) await m.tgSwitch('fail', { method: x.tg_fail, code: 500 });
-    const { sent, ran, rows } = await c.run('core.heartbeat_watch');
-    assert.deepEqual([ran, sent.length, sent[0]?.chat, sent[0]?.buttons], [true, 1, String(OWNER), []], `${x.id} ${JSON.stringify(rows)}`);
-    for (const key of x.expect_keys) for (const part of text(key, lang).split(/\{\w+\}/)) assert.ok(sent[0]!.text.includes(part), `${x.id} ${key}: ${sent[0]!.text}`);
-    for (const { sql, expect } of x.expect_sql!) assert.equal(String(Object.values((await admin.one(sql))!)[0]), expect, `${x.id} ${sql}`);
+    await playCase(x, c, 'core.heartbeat_watch');
   }
-  await runSql(db, 'DELETE FROM core.heartbeats; DELETE FROM core.heartbeat_observer;');
 });
 
 test('Außerhalb des Fensters kommt ein Zeitplan ohne Ton', async () => {

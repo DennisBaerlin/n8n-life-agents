@@ -1,10 +1,10 @@
 // Schreib-Probe: jeder Fall der *_e2e_cases*.json, dessen Agent im Kern geladen ist, schreibt einmal wirklich und räumt wieder auf.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
 import { CASE_OWNER, caseHousehold, formatReport, kernDeps, runCases } from './case_runner.ts';
 import { asCases, e2eDeps, loadE2eCases, loadE2eScenarios, quietMarket, specProblem, spokenDays } from './e2e_runner.ts';
-import type { E2eCase } from './e2e_runner.ts';
+import type { E2eCase, LoadedE2eCase } from './e2e_runner.ts';
 import { REPO, freshDb, kern, mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import type { JsonObject } from '../src/types.ts';
@@ -16,42 +16,56 @@ const cases = loadE2eCases();
 const note = (match: string, args: JsonObject) => ({ match, calls: [{ tool: 'tool_record_job_match', args: { title: '__E2E__ Lagerleitung', ...args } }], final: 'Erledigt.' });
 const scenarios = [...loadE2eScenarios(), note('Probe mit falscher Firma', { employer: 'Muster Logistik GmbH', location: 'Leipzig' }), note('Probe ohne Ort', { employer: 'Beispiel Spedition GmbH' })];
 
-let stop: (() => Promise<void>)[] = [];
-let watched: ReturnType<typeof keyWatch>;
-let market: ReturnType<typeof quietMarket>;
-let play: (specs: typeof cases, answer?: 'd' | 'a') => ReturnType<typeof runCases>;
-before(async () => {
-  const m = await mocks(scenarios as unknown as JsonObject[]);
-  stop.push(() => m.stop());
-  const { db, admin, drop } = await freshDb();
-  stop.unshift(drop);
-  await caseHousehold(db, admin, PACKAGES);
-  // Was sonst der Installer einträgt: Name des Bots, Kurs-Quelle der Wächter, Löschschutz der persönlichen Dokumente.
-  await admin.many("UPDATE core.config SET value = 'muster_test_bot' WHERE category = 'telegram' AND key = 'bot_username'");
-  await admin.many("INSERT INTO core.monitor_acquisition_methods (method, acquire_fn, validate_fn, package) VALUES ('fx_rate', 'finance.fn_monitor_acquire_fx_rate', 'finance.fn_monitor_validate_fx_rate', 'finance') ON CONFLICT DO NOTHING");
-  await admin.many("INSERT INTO core.protected_contexts (context_name, package) VALUES ('career_profile', 'career'), ('career_preferences', 'career') ON CONFLICT DO NOTHING");
-  const model = await startRecorder(m.modelUrl);
-  stop.push(() => model.stop());
-  const painter = await startRecorder();
-  stop.push(() => painter.stop());
-  market = quietMarket(painter.url);
-  watched = keyWatch(db);
-  stop.unshift(() => watched.db.close());
-  const k = await kern({ db: watched.db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, cardUrl: painter.url, http: market.http, mocks: { ...m, modelUrl: model.url }, unpaced: true });
-  stop.unshift(() => k.stop({ waitMs: 0 }));
-  const deps = (answer: 'd' | 'a' | 'e') => kernDeps({ kern: k, db, admin, mocks: m, scenarios, answer, keepChat: true, asked: () => model.calls });
-  play = (specs, answer = 'a') => runCases(asCases(specs, scenarios), e2eDeps(deps(answer), deps('e'), admin));
-});
-after(async () => { for (const end of stop) await end(); stop = []; });
+type Specs = readonly LoadedE2eCase[];
+// Ein Dienst mit eigener Datenbank; jeder Teil und die Gegenproben haben ihren.
+async function bench() {
+  const ends: (() => Promise<void>)[] = [];
+  const stop = async (): Promise<void> => { for (const end of ends.splice(0)) await end(); };
+  try {
+    const m = await mocks(scenarios as unknown as JsonObject[]);
+    ends.push(() => m.stop());
+    const { db, admin, drop } = await freshDb();
+    ends.unshift(drop);
+    await caseHousehold(db, admin, PACKAGES);
+    // Was sonst der Installer einträgt: Name des Bots, Kurs-Quelle der Wächter, Löschschutz der persönlichen Dokumente.
+    await admin.many("UPDATE core.config SET value = 'muster_test_bot' WHERE category = 'telegram' AND key = 'bot_username'");
+    await admin.many("INSERT INTO core.monitor_acquisition_methods (method, acquire_fn, validate_fn, package) VALUES ('fx_rate', 'finance.fn_monitor_acquire_fx_rate', 'finance.fn_monitor_validate_fx_rate', 'finance') ON CONFLICT DO NOTHING");
+    await admin.many("INSERT INTO core.protected_contexts (context_name, package) VALUES ('career_profile', 'career'), ('career_preferences', 'career') ON CONFLICT DO NOTHING");
+    const model = await startRecorder(m.modelUrl);
+    ends.push(() => model.stop());
+    const painter = await startRecorder();
+    ends.push(() => painter.stop());
+    const market = quietMarket(painter.url);
+    const watched = keyWatch(db);
+    ends.unshift(() => watched.db.close());
+    const k = await kern({ db: watched.db, packagesDir: PACKAGES, ownerChatId: CASE_OWNER, cardUrl: painter.url, http: market.http, mocks: { ...m, modelUrl: model.url }, unpaced: true });
+    ends.unshift(() => k.stop({ waitMs: 0 }));
+    const deps = (answer: 'd' | 'a' | 'e') => kernDeps({ kern: k, db, admin, mocks: m, scenarios, answer, keepChat: true, asked: () => model.calls });
+    const play = (specs: Specs, answer: 'd' | 'a' = 'a') => runCases(asCases(specs, scenarios), e2eDeps(deps(answer), deps('e'), admin));
+    return { play, watched, market, stop };
+  } catch (err) { await stop(); throw err; }
+}
 
-test('Jeder Schreib-Fall der geladenen Agenten schreibt nach dem Ja und hinterlässt nichts', async (t) => {
-  const report = await play(cases);
-  t.diagnostic(formatReport(report));
-  assert.ok(report.ok, formatReport(report));
-  assert.deepEqual([report.passed.length, report.skipped], [cases.length, { no_task: [], agent_not_loaded: [], no_scenario: [] }]);
-  assert.ok(watched.given.size > 0, 'kein Schreibvorgang gesehen');
-  assert.deepEqual(await watched.unread(), []);
-  assert.deepEqual(market.asked, [], 'ein Fall wollte ins Netz');
+// Nebeneinander, denn die Zeitgrenze gilt auch für alle Teile zusammen.
+const SHARDS = 4;
+const PART = Math.ceil(cases.length / SHARDS);
+test('Jeder Schreib-Fall der geladenen Agenten schreibt nach dem Ja und hinterlässt nichts, jeder genau einmal', { concurrency: SHARDS }, async (all) => {
+  const played: string[] = [];
+  await Promise.all(Array.from({ length: SHARDS }, (_, i) => all.test(`Teil ${i + 1} von ${SHARDS}`, async (t) => {
+    const { play, watched, market, stop } = await bench();
+    try {
+      const part = cases.slice(i * PART, (i + 1) * PART);
+      const report = await play(part);
+      t.diagnostic(formatReport(report));
+      assert.ok(report.ok, formatReport(report));
+      assert.deepEqual([report.passed.length, report.skipped], [part.length, { no_task: [], agent_not_loaded: [], no_scenario: [] }]);
+      assert.ok(watched.given.size > 0, 'kein Schreibvorgang gesehen');
+      assert.deepEqual(await watched.unread(), []);
+      assert.deepEqual(market.asked, [], 'ein Fall wollte ins Netz');
+      played.push(...report.passed);
+    } finally { await stop(); }
+  })));
+  assert.deepEqual(played.toSorted(), cases.map((c) => `${c.agent}/${c.spec.id}`).toSorted(), 'gelaufen gegen geladen');
 });
 
 test('Gegenprobe Angaben: ein Schlüssel, den die Funktion nie liest, wird genannt', () => {
@@ -96,9 +110,12 @@ test('Rot aus dem richtigen Grund', async () => {
     ['Ablauf statt Nein', variant('ce11', { outcome: 'expired' }), /^tool_publish_plan: Ergebnis ohne „tapped the cancel button“/],
     ['kein Szenario', variant('ce01', { task: 'Dazu gibt es kein Szenario.' }), /^ohne Szenario$/],
   ];
-  for (const [what, c, wanted, answer] of table) {
-    const r = await play([c], answer);
-    assert.deepEqual([r.ok, r.passed], [false, []], what);
-    assert.match(r.uncovered.length ? 'ohne Szenario' : r.failed[0]!.errors.join(' | '), wanted, what);
-  }
+  const { play, stop } = await bench();
+  try {
+    for (const [what, c, wanted, answer] of table) {
+      const r = await play([c], answer);
+      assert.deepEqual([r.ok, r.passed], [false, []], what);
+      assert.match(r.uncovered.length ? 'ohne Szenario' : r.failed[0]!.errors.join(' | '), wanted, what);
+    }
+  } finally { await stop(); }
 });

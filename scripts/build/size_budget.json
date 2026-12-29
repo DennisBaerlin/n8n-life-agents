@@ -2,7 +2,7 @@
   "_comment": "Regeln und Bestand von scripts/size_lint.ps1 (dort die Bedeutung der Felder). max_files_<bereich>: Hoechstzahl der Dateien, sinkt nur. rules und sticky_chars: Grenzen fuer Neues. files, agents und stickies: Bestand ueber einer Grenze bzw. je Agent, die Decken sinken nur; anheben oder neu eintragen ist eine Owner-Entscheidung. scripts/size_lint.ps1 -Update senkt nur: Liegt der gemeinsame Stand nach dem Zusammenfuehren ueber einer Decke, aufteilen oder verdichten.",
   "headroom_pct": 10,
   "sticky_chars": 4000,
-  "max_files_scripts": 421,
+  "max_files_scripts": 407,
   "max_files_claude": 33,
   "max_files_config": 20,
   "max_files_github": 17,
@@ -72,8 +72,6 @@
 
     { "path": "packages/finance/CLAUDE.md", "bytes": 14070 },
 
-
-
     { "path": "packages/finance/db/migrations/R__fn_advisor_review.sql", "lines": 1198, "_reason": "S4r4 acceptable/accept_via je Alert-Art (bewusst so entschieden), Kopf + 2 Zeilen" },
 
     { "path": "packages/finance/db/migrations/R__fn_app_screen_depot.sql", "lines": 423 },
@@ -124,14 +122,9 @@
 
     { "path": "scripts/contract_lint.ps1", "lines": 3304, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28) + R4-n8n Check 33 Patch-Mount-Regeln (subpath <id>@<N8N_VERSION>)" },
 
-    { "path": "scripts/dev/hitl_gate_test.ps1", "lines": 1310 },
-
-    { "path": "scripts/dev/real_ingress_test.ps1", "lines": 1298 },
-
     { "path": "scripts/dev/test_n8n_state.ps1", "lines": 1515 },
 
     { "path": "tests/CLAUDE.md", "bytes": 8064 },
-
 
     { "path": "tests/agent/core/orch_cases.json", "lines": 729 },
 

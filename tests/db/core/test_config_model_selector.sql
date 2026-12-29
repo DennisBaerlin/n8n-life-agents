@@ -8,7 +8,7 @@
 --   (3) die Chat-Modelle tragen lueckenlos selector_index 1..n (der Selector-Build verdrahtet Eingang
 --       selector_index-1 bei numberInputs = n; eine Luecke ergaebe eine ungueltige Verbindung)
 -- Existenz erzwingt der Fremdschluessel (core:V024); n8n-Selector-Aktivierung ist nur per LLM-Call pruefbar
--- -> implizit durch Tier-2 (n8n_test / orch_test).
+-- -> implizit durch Tier-2 (n8n_test).
 BEGIN;
 DO $$
 DECLARE

@@ -18,7 +18,7 @@ architecture in the [CLAUDE.md](CLAUDE.md) family.
   real names, amounts, account numbers or addresses, neither your own nor anyone else's.
 - You need **no API credits** for the free gates (lints, `db_test`, the mock-based substrate suites). The
   paid LLM suites run against your own Anthropic key (`TEST_ANTHROPIC_API_KEY` for the agent suites,
-  `ANTHROPIC_API_KEY` for `judge_eval` and `monitor_probe`); you do not have to run them for a PR.
+  `ANTHROPIC_API_KEY` for `judge_eval`); you do not have to run them for a PR.
 - The PR template's **Real behavior proof** comes from your own throwaway Docker stack
   (`scripts/dev/bootstrap_test_stack.ps1`), not from a production instance.
 - By contributing you agree that your contribution is licensed under the repository's
@@ -252,9 +252,9 @@ owner opened a window in the terminal with `scripts/grant_owner_window.ps1`. Cha
 same way (`.claude/hooks/enforce_app_window.ps1`, window: `scripts/grant_app_window.ps1`): its presentation is always
 the owner's own plan.
 
-The **free substrate suites** (`scripts/dev/hitl_gate_test.ps1`, `real_ingress_test.ps1`, `mock_route_test.ps1`,
-`bot_menu_test.ps1`, `cron_text_test.ps1` — the last one triggers every cron and checks its Telegram texts in the
-recipient's language, ~3 min in total) run against the mock Telegram/LLM in your own Docker substrate;
+The **free substrate suites** (`scripts/dev/app_endpoint_test.ps1`, `bot_menu_test.ps1`) run against the mock
+Telegram/LLM in your own Docker substrate; agents, tools, crons, buttons and routing are covered by the service tests
+(`provisioning/kern/test.ps1`, mock model and a throwaway database, no n8n);
 `release_fetch_test.ps1` tests the anonymous release download against a mock GitHub in a container (no n8n
 needed), `reachability_test.ps1` the installer/doctor reachability check (IPv4/IPv6, FritzBox trap) against mock
 endpoints in a container, `runtime_test.ps1` the installer's runtime seam (Docker stack wrappers, the

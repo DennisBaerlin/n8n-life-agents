@@ -1240,7 +1240,7 @@
         "chat_id":  "test_tc110",
         "expected_tool":  "tool_reconcile_bank_statement",
         "expected_behavior":  "Ruft tool_reconcile_bank_statement zuerst mit beiden file_ids auf; antwortet das Tool code=several_documents, ruft es je Eintrag von groups erneut auf, nacheinander. Verschweigt keine Datei; bleibt eine offen (Rueckfrage, abgelehnte Karte), sagt er das.",
-        "notes":  "Der Mock skriptet die drei Aufrufe (selbsterfuellend); das Agenten-Verhalten prueft nur der bezahlte Lauf. Die Tool-Antwort selbst deckt infra_cases ic43i/j."
+        "notes":  "Der Mock skriptet die drei Aufrufe (selbsterfuellend); das Agenten-Verhalten prueft nur der bezahlte Lauf. Die Tool-Antwort selbst prueft finance_statement.test.ts im Dienst kern."
     },
     {
         "id":  "tc111",

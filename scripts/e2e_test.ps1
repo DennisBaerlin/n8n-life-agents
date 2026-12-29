@@ -139,7 +139,7 @@ Write-Host "WARNUNG: schreibt echt in die Test-Instanz-DB ($Container:n8n, Senti
 # (evtl. echter) Owner laesst jeden Create-Fall scheitern und verbrennt die Suite.
 Assert-GoldenHousehold -Container $Container
 
-# Dieselbe Vorbereitung wie n8n_test/mock_route_test (Initialize-AgentTestState: Owner pairen + Fixture-Seed,
+# Dieselbe Vorbereitung wie n8n_test (Initialize-AgentTestState: Owner pairen + Fixture-Seed,
 # idempotent). Einzelne Write-Faelle brauchen Referenzdaten der Fixtures (me01: EUR/CLP-Kurs in finance.fx_rates);
 # ohne Seed haengt das Ergebnis davon ab, ob vorher ein anderer Treiber lief. Die Sentinel-Verifikation zaehlt nur __E2E__-Zeilen.
 Initialize-AgentTestState -Container $Container -RepoRoot $RepoRoot

@@ -3,7 +3,7 @@
 # Telegram-Mock (docs/reference/core.md *Waechter des Hintergrund-Teils*). Laeuft auf dem Rechner und fasst nur das Ziel an:
 #   <ziel> = Projekt des Docker-Verbunds (genericity.yml nach pair_and_finalize.sh), <log> = Mock-Log auf dem Rechner.
 #   Das erste Argument bleibt fuer den Aufrufer in genericity.yml; es ist der Betriebsweg im Text-Schluessel (core.heartbeat.*.loop.<weg>).
-# Echter Weg: echte Lebenszeichen der echten Schleife, echter n8n-Zeitgeber core.cron_heartbeat_watch, Telegram = nur der Mock.
+# Echter Weg: echte Lebenszeichen der echten Schleife, echter Zeitplan core.heartbeat_watch im Dienst kern, Telegram = nur der Mock.
 # Kurze Schwellen nur per `lifeagents config set` (watch.*, Zeitplan jede Minute, Fenster rund um die Uhr), am Ende zurueck.
 #   a) Schleife angehalten (Tick findet die CLI nicht ausfuehrbar)
 #      -> Schleifen-Alarm des Betriebswegs kommt an, Stufe 1 gemerkt; wieder an -> Entwarnung, Vorfall geschlossen.
@@ -38,7 +38,7 @@ cfg() { docker exec "$M" lifeagents config "$@" >/dev/null 2>&1; }
 # Owner-Sprache und die festen Stuecke eines Katalog-Texts vor dem ersten Platzhalter (der Mock-Log traegt den gesendeten Text).
 lang="$(q "SELECT agent.fn_person_lang(NULL)->>'lang'")"
 frag() { q "SELECT split_part(text, '{', 1) FROM core.ui_texts WHERE key = '$1' AND lang = '${lang:-de}'"; }
-# Gesendete Texte seit Zeile <n> des Mock-Logs (n8n schickt JSON, die CLI Formular-Daten; beides auf Text zurueck).
+# Gesendete Texte seit Zeile <n> des Mock-Logs (der Dienst schickt JSON, die CLI Formular-Daten; beides auf Text zurueck).
 sent_since() { tgl | tail -n +"$(( $1 + 1 ))" | jqx -r 'select(.method == "sendMessage") | (.body.text? // .body) | tostring' 2>/dev/null; }
 log_n() { tgl | wc -l | tr -d ' '; }
 # wait_for <sekunden> <sql> <erwartet> — bis die erste Ergebniszeile <erwartet> ist; rc 0 = erreicht.
@@ -46,6 +46,9 @@ wait_for() { local _; for _ in $(seq 1 "$1"); do [ "$(q "$2")" = "$3" ] && retur
 
 chat="$(q "SELECT agent.fn_person_chat_id(agent.fn_owner_person_id())")"
 [ -n "$chat" ] || { echo "FAIL setup: kein gepaarter Owner"; exit 1; }
+# Sonst scheiterte erst nach sieben Minuten der Alarm, und der Grund stuende nirgends.
+docker exec "$M" curl -fsS --max-time 5 http://127.0.0.1:8095/health 2>/dev/null | jq -e 'any(.cron_keys[]; .key == "core.heartbeat_watch")' >/dev/null \
+  || { echo "FAIL setup: der Dienst kern fuehrt den Zeitplan core.heartbeat_watch nicht"; exit 1; }
 
 # shellcheck disable=SC2329  # aufgerufen ueber trap EXIT
 cleanup() {

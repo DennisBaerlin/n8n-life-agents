@@ -9,7 +9,7 @@ import type { IngressCase } from './ingress_runner.ts';
 import { nodesOf, probeOf } from './ingress_steps.ts';
 import type { Observed } from './ingress_steps.ts';
 
-// Fälle nur für den Kern: In real_ingress_cases*.json spielte sie auch der Treiber für n8n.
+// Eingangs-Fälle, die hier statt in real_ingress_cases*.json stehen.
 const OWN: IngressCase[] = [
   { id: 'draft-fail', name: 'Telegram lehnt die Denk-Anzeige ab: Die Antwort kommt trotzdem', kind: 'node_ran', text: '__mock_slow_answer_short__', fail_tg: { method: 'sendMessageDraft' },
     expect_tg_method: 'sendMessageDraft', expected_node: 'Send a text message', expect_texts: ['Kurz nachgedacht.'] },
@@ -44,7 +44,7 @@ test('jeder Fall ist geladen, jede Ausnahme nennt einen Fall genau einmal', () =
   assert.deepEqual(listed.filter((id, i) => listed.indexOf(id) !== i || !CASES.some((c) => c.id === id)), []);
 });
 
-// Fälle, die vorher nur gegen gebaute Abläufe liefen (Vergleichs-Lauf, infra_cases.json, feste Fälle von mock_route_test.ps1).
+// Fälle, die nur gegen die gebauten n8n-Abläufe liefen. Die Liste hält fest, dass keiner verloren geht.
 const RESCUED = ['draft-fail', 'memory-all-rounds', 'gt01', 'gt03', 'gt04', 'gt05', 'gt06', 'gt07', 'gt08', 'ri210', 'ri211', 'oc84', 'oc85', 'oc86',
   'me01', 'me02', 'me03', 'me04', 'me05', 'se01', 'se02', 'se03'];
 test('jeder gerettete Fall läuft im Kern: als Eingangs-Fall, als Schreib-Fall mit seinen Nachrichten oder als Test mit seiner Kennung', () => {

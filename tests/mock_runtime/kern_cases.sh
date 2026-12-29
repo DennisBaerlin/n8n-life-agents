@@ -365,18 +365,18 @@ for s in 0 40; do
   ke_neu platte; lauf install_kern; : > "$K/chat"
   lauf _pkg_kern_sync "flock() { return 1; }; mv() { case \"\${*: -1}\" in */kern.env) truncate -s $s \"\${*: -2:1}\" ;; esac; command mv \"\$@\"; }"
   eq "KE.getrennt-platte-voll ($s)" '0|stop kern|||nein' "$rc|$(log)|$(konto)|$([ -e "$K/kern/kern.env" ] && echo ja || echo nein)"
-  sagt "KE.getrennt-platte-voll-sagt-es ($s)" 'Einstellungen des Dienstes kern nicht geschrieben'; rm -r "$K"
+  sagt "KE.getrennt-platte-voll-sagt-es ($s)" "der Bot antwortet dann nicht. Freien Speicherplatz prüfen, dann 'lifeagents update' erneut starten."; rm -r "$K"
 done
 ke_neu rechte; lauf install_kern; : > "$K/chat"; lauf _pkg_kern_sync 'flock() { return 1; }'; eq KE.getrennt-rechte-bleiben '640 root:n8n' "$(stat -c '%a %U:%G' "$K/kern/kern.env")"
 
 # Die alte Webadresse geht unmittelbar vor dem Start weg, Wartendes bleibt. Ob es gelang, entscheidet erst der Abruf.
 ke_neu adresse; lauf install_kern; eq KE.adresse-geloest '0|deleteWebhook {},up kern' "$rc|$(log)"
 echo deleteWebhook > "$K/stoer"; lauf install_kern; eq KE.adresse-nicht-geloest '0|deleteWebhook {},deleteWebhook {},up kern' "$rc|$(log)"
-sagt KE.adresse-nicht-geloest-sagt-es 'Webadresse'
+sagt KE.adresse-nicht-geloest-sagt-es 'ob der Bot trotzdem empfängt, wird gleich geprüft'
 if grep -q test-bot "$K/out"; then fail KE.schluessel-nie-genannt "$(cat "$K/out")"; else pass KE.schluessel-nie-genannt; fi
 ke_neu holt-nicht; umzug daily; version alpha.daily on; abruf 5 '{"blocked":"webhook_set"}'; lauf install_kern
 eq KE.holt-nicht-ab '1|4711' "$rc|$(cat "$K/an/kern")"
-sagt KE.holt-nicht-ab-sagt-es "Der Dienst kern läuft, holt aber keine Nachrichten ab — 'lifeagents doctor' nennt den Grund."
+sagt KE.holt-nicht-ab-sagt-es "Der Dienst kern läuft, holt aber keine Nachrichten ab, der Bot antwortet vielleicht nicht — 'lifeagents doctor' zeigt den Stand."
 abruf ''; lauf install_kern 'n=0; sleep() { n=$((n + 1)); [ "$n" -ne 60 ] || echo "{\"ok\":true,\"ingress\":{\"on\":true,\"blocked\":null,\"last_ok_at\":\"$(date -u +%FT%T.000Z)\"}}" > "$K/health.json"; }'
 eq KE.wartet-auf-den-ersten-abruf 0 "$rc"
 
@@ -487,10 +487,12 @@ lauf install_kern; doc eingang-empfaengt "${OK}pass Der Bot holt Nachrichten bei
 NICHT="${OK}red Der Bot empfängt nichts"
 # Hier empfängt vielleicht noch n8n: Der Satz spricht nur vom Dienst.
 abruf 5 '{"blocked":"webhook_set"}'; doc eingang-adresse "${OK}red Der Dienst kern holt noch keine Nachrichten ab: Bei Telegram ist noch eine Webadresse eingetragen,"; sagt KD.eingang-adresse-hilft "'lifeagents update' erneut starten"
-abruf 5 '{"blocked":"conflict"}'; doc eingang-anderes-geraet "$NICHT: Ein anderes Gerät holt mit demselben Bot Nachrichten ab,"; sagt KD.eingang-anderes-geraet-hilft 'dort ausschalten'
-abruf '' '{"on":false,"agents_missing":["alpha","beta"]}'; doc eingang-teile-fehlen "$NICHT: Es fehlen Teile (alpha, beta),"
-abruf ''; doc eingang-noch-keiner "$NICHT, letzter Abruf: noch keiner,"
-abruf 200; doc eingang-alt "$NICHT, letzter Abruf: $(jq -r .ingress.last_ok_at "$K/health.json"),"
+abruf 5 '{"blocked":"conflict"}'; doc eingang-anderes-geraet "$NICHT: Ein anderes System nutzt denselben Bot,"; sagt KD.eingang-anderes-geraet-hilft 'den Bot dort ausschalten'
+abruf '' '{"on":false,"agents_missing":["alpha","beta"]}'; doc eingang-teile-fehlen "$NICHT: Es fehlen Teile des Assistenten (alpha, beta),"
+abruf ''; doc eingang-noch-keiner "$NICHT, letzter Abruf: noch keiner,"; sagt KD.eingang-noch-keiner-hilft 'Internetverbindung prüfen. Diagnose: docker logs'
+# Ortszeit des Haushalts, im Winter eine und im Sommer zwei Stunden nach UTC.
+abruf 5 '{"last_ok_at":"2026-01-12T23:41:07.123Z"}'; doc eingang-alt "$NICHT, letzter Abruf: 13.01.2026 00:41 Uhr,"
+abruf 5 '{"last_ok_at":"2026-07-12T09:41:07.123Z"}'; doc eingang-alt-sommer "$NICHT, letzter Abruf: 12.07.2026 11:41 Uhr,"
 # Ohne Owner laufen keine Zeitpläne: Sie als fehlend zu melden wäre falsch.
 umzug daily; version alpha.daily on; : > "$K/chat"; abruf 5; lauf install_kern; doc eingang-ohne-owner "${OK}pass Der Bot holt Nachrichten bei Telegram ab,"
 # Gekoppelt, aber der Abgleich danach fiel aus: Das ist kein getrenntes Konto, und die Zeitpläne fehlen nur bis zum Abgleich.

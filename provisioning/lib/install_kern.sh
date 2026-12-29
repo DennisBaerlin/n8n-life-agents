@@ -76,7 +76,7 @@ _kern_let_go() {
   [ -n "$old" ] && chat="$(_kern_chat)" && [ "$chat" != "$old" ] || return 0
   if kern_ingress_on; then
     if ! { : > "$LA_KERN_DIR/restart.pending" && new="$(sed "s/^KERN_CRONS_READY=.*/KERN_CRONS_READY=/; s/^OWNER_CHAT_ID=.*/OWNER_CHAT_ID=$chat/" "$f")" \
-      && _kern_env_put "$new"; }; then warn "Einstellungen des Dienstes kern nicht geschrieben (${f}) — er wird angehalten. 'lifeagents update' erneut starten."
+      && _kern_env_put "$new"; }; then warn "Einstellungen des Dienstes kern nicht geschrieben (${f}) — er wird angehalten, der Bot antwortet dann nicht. Freien Speicherplatz prüfen, dann 'lifeagents update' erneut starten."
     elif ! svc_is_active "$KERN_UNIT_NAME" || svc_restart "$KERN_UNIT_NAME" 2>/dev/null; then return 0; fi
     env_upsert "$f" OWNER_CHAT_ID "$old"   # der Prozess kennt es noch; bleibt er an, sehen es doctor und der nächste Lauf nur hier
   fi
@@ -299,13 +299,13 @@ install_kern() {
   fi
   # Mit eingetragener Webadresse schickt Telegram alles dorthin, und der Dienst löscht sie nie selbst. Nie drop_pending_updates: Es verwürfe, was
   # während des Einspielens geschrieben wurde. Ein Fehler ist nur eine Warnung, ob er empfängt, zeigt der Abruf unten.
-  if [ "$an" = 1 ]; then _tg_post "$(owner_tg_token)" deleteWebhook '{}' || warn "Die bisherige Webadresse des Bots ließ sich bei Telegram nicht austragen (${TG_ERR:-ohne Grund})."; fi
+  if [ "$an" = 1 ]; then _tg_post "$(owner_tg_token)" deleteWebhook '{}' || warn "Die bisherige Webadresse des Bots ließ sich bei Telegram nicht austragen (${TG_ERR:-ohne Grund}) — ob der Bot trotzdem empfängt, wird gleich geprüft."; fi
   svc_up "$KERN_UNIT_NAME" || { _kern_skip "Dienst kern ließ sich nicht starten. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return; }
   rm -f "$LA_KERN_DIR/restart.pending"
   _kern_wait 60 _kern_health || { _kern_skip "Dienst kern antwortet nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return; }
   # 90 s: Eine eben gelöste Webadresse bemerkt der Dienst erst bei seiner nächsten Prüfung, bis zu 60 s später.
   if [ "$an" = 1 ]; then
-    _kern_wait 90 kern_receives || { _kern_skip "Der Dienst kern läuft, holt aber keine Nachrichten ab — 'lifeagents doctor' nennt den Grund."; return; }
+    _kern_wait 90 kern_receives || { _kern_skip "Der Dienst kern läuft, holt aber keine Nachrichten ab, der Bot antwortet vielleicht nicht — 'lifeagents doctor' zeigt den Stand."; return; }
   fi
   if [ -n "$KERN_BLOCKED" ]; then warn "Zeitpläne nicht freigegeben, sie laufen nicht im Dienst kern: ${KERN_BLOCKED//,/, } — 'lifeagents doctor' zeigt den Stand, 'lifeagents update' versucht es erneut."; rc=1; fi
   [ "$rc" -ne 0 ] || ok "Dienst kern Health OK (http://127.0.0.1:${KERN_PORT}/health)."
@@ -361,7 +361,7 @@ kern_watch() {
 
 # kern_doctor -> Zeilen <pass|warn|red>\t<text> für doctor.sh; nur lesend, immer rc 0.
 kern_doctor() {
-  local bad=warn folge='noch nutzt ihn kein Paket' f="$LA_KERN_DIR/kern.env" secret chat health crons installed key state keys st an=0 ohne=0
+  local bad=warn folge='noch nutzt ihn kein Paket' f="$LA_KERN_DIR/kern.env" secret chat health crons installed key state keys st at an=0 ohne=0
   _kern_line() { printf '%s\t%s\n' "$1" "$2"; }
   [ "$(id -u)" -eq 0 ] || { _kern_line warn "Dienst kern nicht geprüft (braucht root)"; return 0; }
   lifeagents_db_name >/dev/null
@@ -395,11 +395,13 @@ kern_doctor() {
     if kern_receives; then _kern_line pass "Der Bot holt Nachrichten bei Telegram ab"
     else
       # Mit eingetragener Webadresse empfängt vielleicht noch n8n: Darum spricht dieser Satz nur vom Dienst.
-      _kern_line red "$(jq -r '.ingress
+      at="$(jq -r '.ingress.last_ok_at // ""' <<<"$health")"
+      [ -z "$at" ] || at="$(TZ="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE || true)" date -d "$at" '+%d.%m.%Y %H:%M Uhr')"
+      _kern_line red "$(jq -r --arg at "${at:-noch keiner}" --arg log "$(svc_logs_hint "$KERN_UNIT_NAME" 50)" '.ingress
         | if .blocked == "webhook_set" then "Der Dienst kern holt noch keine Nachrichten ab: Bei Telegram ist noch eine Webadresse eingetragen — \u0027lifeagents update\u0027 erneut starten"
-          else "Der Bot empfängt nichts" + (if .blocked == "conflict" then ": Ein anderes Gerät holt mit demselben Bot Nachrichten ab — dort ausschalten"
-          elif (.agents_missing // []) != [] then ": Es fehlen Teile (\(.agents_missing | join(", "))) — \u0027lifeagents update\u0027 erneut starten"
-          else ", letzter Abruf: \(.last_ok_at // "noch keiner")" end) end' <<<"$health")"
+          else "Der Bot empfängt nichts" + (if .blocked == "conflict" then ": Ein anderes System nutzt denselben Bot — den Bot dort ausschalten"
+          elif (.agents_missing // []) != [] then ": Es fehlen Teile des Assistenten (\(.agents_missing | join(", "))) — \u0027lifeagents update\u0027 erneut starten"
+          else ", letzter Abruf: \($at) — Internetverbindung prüfen. Diagnose: \($log)" end) end' <<<"$health")"
     fi
   fi
   [ "$ohne" = 0 ] || return 0   # kennt der Dienst keinen Owner, läuft kein Zeitplan, und keiner davon fehlt

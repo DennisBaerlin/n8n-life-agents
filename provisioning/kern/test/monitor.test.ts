@@ -1,4 +1,4 @@
-// Wächter: die vier Werkzeuge und der stündliche Zeitplan. Maßstab für Texte, Karten und Nachrichten ist der gebaute n8n-Ablauf.
+// Wächter: die vier Werkzeuge und der stündliche Zeitplan. Maßstab für Texte, Karten und Nachrichten ist der n8n-Ablauf (fixtures/shipped/monitor.json).
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { webValue } from '../../../packages/core/kern/lib/monitor_value.ts';
@@ -8,7 +8,7 @@ import { cronBench, runCode } from './cron_bench.ts';
 import type { CronBench } from './cron_bench.ts';
 import { CHILD, hang, mocks, OWNER, ownModel, text } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
+import { builtNodes, evaluate, nodeOf, once, toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -16,7 +16,7 @@ let m: Mocks;
 let c: CronBench;
 let acquirer: string;
 before(async () => {
-  b = await toolBench('core', 'monitor');
+  b = await toolBench('core', 'monitor', { shipped: 'monitor' });
   acquirer = await ownModel(b.admin, 'monitor_acquisition');
   m = await mocks();
   c = cronBench(b, m);
@@ -44,7 +44,7 @@ const day = async (offset: number): Promise<string> => (await b.admin.one<{ d: s
 // ---- Wert aus dem Netz --------------------------------------------------------------------------------------------
 const usage = { input_tokens: 1, cache_creation_input_tokens: 0, ephemeral_1h_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1, web_search_requests: 1 };
 const said = (answer: string, stop: ModelReply['stop'] = 'end_turn'): ModelReply => ({ content: [{ type: 'text', text: answer }], stop, usage, ms: 1 });
-const FOUND = { ok: true, value: 4188.5, unit: 'USD/t', as_of: '2026-12-01', source_url: 'https://example.com/kurs' };
+const FOUND = { ok: true, value: 4188.5, unit: 'USD/t', as_of: '2026-02-03', source_url: 'https://example.com/kurs' };
 function web(reply: ModelReply | Error) {
   const asked: ModelRequest[] = [];
   return { asked, model: { close: async () => {}, async create(req: ModelRequest) { asked.push(req); if (reply instanceof Error) throw reply; return reply; } } };
@@ -54,11 +54,11 @@ const OTHER_UNIT = { ...FOUND, unit: 'EUR/t' };
 const PROMPT = 'What is the current example price in USD per tonne?';
 
 test('Web-Wert: Auftrag und Auswertung wie in n8n; ein Ausfall des Modells oder der Ablauf der 120 Sekunden wird ein Ergebnis, ein Abbruch nicht', async (t) => {
-  const nodes = builtNodes('core', 'agent.tool_create_monitor_trigger');
-  const { parameters } = nodeOf(nodes, 'Acquire web value') as unknown as { parameters: { jsonBody: string } };
+  const nodes = once(() => builtNodes('core', 'agent.tool_create_monitor_trigger'));
   const today = await day(0);
   const items = { 'Load model config': { model: { monitor_acquisition: 'claude-sonnet-latest' } }, Start: { acquisition_prompt: PROMPT } };
-  const body = JSON.parse(String(evaluate(parameters.jsonBody, items, { $now: { toISODate: () => today } }))) as JsonObject;
+  const body = await b.recorded('Web-Wert: Auftrag', () =>
+    JSON.parse(String(evaluate((nodeOf(nodes(), 'Acquire web value') as unknown as { parameters: { jsonBody: string } }).parameters.jsonBody, items, { $now: { toISODate: () => today } }))) as JsonObject);
   const value = async (reply: ModelReply | Error) => {
     const { asked, model } = web(reply);
     const got = await webValue(await b.context(OWNER, { model }), { usageName: 'x', model: 'claude-sonnet-5-5', prompt: PROMPT });
@@ -71,8 +71,8 @@ test('Web-Wert: Auftrag und Auswertung wie in n8n; ein Ausfall des Modells oder 
   for (const reply of [said(found), said(`Text davor \`{\`} ${found}`), said(`Hier: ${found} und danach {`), said(`\`\`\`json\n${found}\n\`\`\``), said('kein JSON'), said('{"ok": true, "value": 1'), said('{ok: true}'),
     said('{"ok": false, "reason": "no date"}'), said('{"ok": false}'), said('{"ok": true, "value": "4,5"}'), said('{"ok": true, "value": 0}'), said(' '), said(found, 'max_tokens'), said(found, 'refusal'), said(found, 'pause_turn'),
     { ...said(found), content: [LOST, ...said(found).content] }, { ...said(found), content: [LOST, { type: 'web_search_tool_result', content: [] } as ContentBlock, ...said(found).content] }]) {
-    const [want] = runCode(nodes, 'Shape probe observation', [{ content: reply.content, stop_reason: reply.stop } as unknown as JsonObject]);
-    assert.deepEqual(await value(reply), want!.probe, JSON.stringify(reply.content));
+    const want = await b.recorded(`Web-Wert: ${reply.stop} ${JSON.stringify(reply.content)}`, () => runCode(nodes(), 'Shape probe observation', [{ content: reply.content, stop_reason: reply.stop } as unknown as JsonObject])[0]!.probe);
+    assert.deepEqual(await value(reply), want, JSON.stringify(reply.content));
   }
   assert.deepEqual(await value({ ...said(found), content: [LOST, ...said(found).content] }), { ok: false, reason: 'web search failed: unavailable' });
   assert.deepEqual(await value(new KernError('model', 'overloaded')), { ok: false, reason: 'overloaded' });
@@ -108,7 +108,7 @@ const CREATES: { name: string; input: JsonObject; probe?: JsonObject; stored: Js
   { name: 'Termin ohne Vorwarnung', input: { label: 'Termin', trigger_type: 'date', due_date: 'in 2 weeks', check_interval: '1 month' }, stored: { warn_days_before: 0, anchor_day: null } },
   { name: 'Termin mit Vorwarnung', input: { label: 'Termin warnt', trigger_type: 'date', acquisition_method: 'none', due_date: 'in 3 weeks', warn_days_before: '5', check_interval: '1 year', action_note: 'Unterlagen' }, stored: { warn_days_before: 5 } },
   { name: 'Hinweis in krummem Rhythmus', input: { label: 'Hinweis', trigger_type: 'recurring_info', first_check: 'tomorrow', check_interval: '90 minutes' }, stored: { check_interval: '01:30:00' } },
-  { name: 'Vorschlag: eigener Titel, ohne Quelle und ohne wiederholten Text', input: { label: 'Ordner sichten', domain: 'general', trigger_type: 'recurring_info', first_check: 'next monday', check_interval: '2 weeks', action_note: ' ordner sichten ', proposal_reason: long },
+  { name: 'Vorschlag: eigener Titel, ohne Quelle und ohne wiederholten Text', input: { label: 'Ordner sichten', domain: 'general', trigger_type: 'recurring_info', first_check: 'in 5 days', check_interval: '2 weeks', action_note: ' ordner sichten ', proposal_reason: long },
     stored: { action_note: 'ordner sichten' } },
   { name: 'Vorschlag für einen Termin mit eigenem Text', input: { label: 'Vertrag', domain: 'general', trigger_type: 'date', due_date: 'in 10 days', warn_days_before: '2', check_interval: '1 day', action_note: 'Kündigen', proposal_reason: 'Passt.' }, stored: { warn_days_before: 2 } },
   { name: 'Begründung an einem Wert-Wächter zählt nicht als Vorschlag', input: { label: 'Zahl', trigger_type: 'threshold', acquisition_method: 'sql', acquisition_sql: SQL_201, comparator: 'gte', threshold_value: '3', check_interval: '3 months', proposal_reason: 'x' },
@@ -119,8 +119,8 @@ for (const { name, input, probe, stored, result, full } of CREATES) test(`Anlege
   const given = { $json: probe ? { probe } : {} };
   const parked = await b.sameCard(CREATE, { ...input, ...PKG }, await b.context(OWNER, probe ? { model } : {}), given);
   assert.deepEqual(asked.map((r) => [r.usageName, r.model]), probe ? [['agent.tool_create_monitor_trigger', acquirer]] : []);
-  const want = await b.shipped(CREATE, { ...input, ...PKG }, OWNER, given)('Build Approval Summary', 'summary') as JsonObject;
-  assert.equal(parked.request.summary.repeat_key, want.repeat_key, 'Wiederhol-Sperre');
+  const repeatKey = await b.recorded(`${name}: Wiederhol-Sperre`, async () => (await b.shipped(CREATE, { ...input, ...PKG }, OWNER, given)('Build Approval Summary', 'summary') as JsonObject).repeat_key);
+  assert.equal(parked.request.summary.repeat_key, repeatKey, 'Wiederhol-Sperre');
   if (full !== undefined) assert.equal(parked.request.summary.lines.some((l) => l.value === 'core.note.monitor_full_text'), full);
   // Ohne chat_id prüfte die fn beim Schreiben nicht, ob der Absender das darf.
   assert.deepEqual([parked.request.tier, 'proposal_reason' in parked.request.params, parked.request.params.chat_id, await trigger(input.label as string)], ['owner_info', false, String(OWNER), undefined]);
@@ -213,7 +213,7 @@ test('Ändern: Karte wie in n8n; der Test sieht die gespeicherte Quelle mit den 
   await b.commit(net);
   assert.deepEqual([(await trigger('Netz'))!.acquisition_spec, (await trigger('Netz'))!.reference_value], [{ prompt: PROMPT }, null]);
 
-  const due = await b.sameCard(SET, { label: 'Frist', due_date: 'in 2 months', warn_days_before: '3', status: 'armed' }, OWNER, NO_PROBE);
+  const due = await b.sameCard(SET, { label: 'Frist', due_date: 'in 6 weeks', warn_days_before: '3', status: 'armed' }, OWNER, NO_PROBE);
   await b.commit(due);
   assert.deepEqual([(await trigger('Frist'))!.due_date, (await trigger('Frist'))!.status], [due.request.params.due_date, 'armed']);
 });
@@ -285,9 +285,11 @@ async function evaluated(): Promise<JsonObject> {
   return row!.content;
 }
 async function shippedMessage(r: JsonObject): Promise<string> {
-  const ui = await b.admin.one<{ ui: JsonObject }>("SELECT core.fn_ui_texts_for(jsonb_build_object('keys', (SELECT jsonb_agg(DISTINCT key) FROM core.ui_texts WHERE key ~ '^core\\.(monitor|fmt|enum\\.comparator)\\.|\\.package\\.name$'))) AS ui");
-  const [out] = runCode(builtNodes('core', FLOW), 'Build message', [{ ...Object.fromEntries(['fired', 'info', 'problems'].map((k) => [k, JSON.stringify(r[k])])), ui: JSON.stringify(ui!.ui) }]);
-  return String(out!.message);
+  return b.recorded('Nachricht des Zeitplans', async () => {
+    const ui = await b.admin.one<{ ui: JsonObject }>("SELECT core.fn_ui_texts_for(jsonb_build_object('keys', (SELECT jsonb_agg(DISTINCT key) FROM core.ui_texts WHERE key ~ '^core\\.(monitor|fmt|enum\\.comparator)\\.|\\.package\\.name$'))) AS ui");
+    const [out] = runCode(builtNodes('core', FLOW), 'Build message', [{ ...Object.fromEntries(['fired', 'info', 'problems'].map((k) => [k, JSON.stringify(r[k])])), ui: JSON.stringify(ui!.ui) }]);
+    return String(out!.message);
+  });
 }
 
 test('Zeitplan: eine Nachricht wie in n8n über alle Arten; ausgelöst wird einmal, ein stiller Lauf sendet nichts', async () => {

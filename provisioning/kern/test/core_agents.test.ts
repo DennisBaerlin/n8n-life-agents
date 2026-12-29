@@ -1,4 +1,4 @@
-// Agenten guide und monitor als Ganzes: gegen die gebauten n8n-Agenten, und was ein Absender ohne Haushalts-Sicht bekommt.
+// Agenten guide und monitor als Ganzes: gegen die n8n-Agenten (fixtures/shipped/core_guide.json, core_monitor.json), und was ein Absender ohne Haushalts-Sicht bekommt.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -9,7 +9,7 @@ import { CHILD, collectLog, faultyDb, kern, mocks, OWNER, PARTNER, REPO, seedReg
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import type { Recorder } from './recorder.ts';
-import { builtNodes, nodeOf, toolBench } from './tool_bench.ts';
+import { builtAgent, builtNodes, nodeOf, toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let guide: ToolBench;
@@ -18,19 +18,19 @@ let m: Mocks;
 // Die Attrappe schreibt nur das Ende des Prompts mit, und dort steht die Sprachregel.
 let model: Recorder;
 before(async () => {
-  guide = await toolBench('core', 'guide');
+  guide = await toolBench('core', 'guide', { shipped: 'core_guide' });
   for (const pkg of ['finance', 'career', 'estate']) await seedRegistries(guide.admin, pkg);
-  monitor = await toolBench('core', 'monitor');
+  monitor = await toolBench('core', 'monitor', { shipped: 'core_monitor' });
   m = await mocks([{ match: 'kern: endlos', calls: Array(20).fill({ tool: 'load_context', args: { context_name: 'family' } }) as JsonObject[], final: 'Fertig.' }]);
   model = await startRecorder(m.modelUrl);
 });
 after(async () => { await model?.stop(); await m?.stop(); await guide?.drop(); await monitor?.drop(); });
 
-test('guide und monitor gleichen den gebauten; ohne Haushalts-Sicht bleiben guide das Laden von Texten und weniger Runden', () => {
-  guide.sameAgent();
-  monitor.sameAgent();
-  const personal = nodeOf(builtNodes('core', 'agent.guide'), 'Guide Agent (personal)').parameters.options!;
-  assert.deepEqual(guide.registry.agents.get('guide')!.def.noHousehold, { tools: ['load_context'], maxIterations: personal.maxIterations });
+test('guide und monitor gleichen den gebauten; ohne Haushalts-Sicht bleiben guide das Laden von Texten und weniger Runden', async () => {
+  guide.sameAgent(undefined, await guide.recorded('guide', () => builtAgent('core', 'guide')));
+  monitor.sameAgent(undefined, await monitor.recorded('monitor', () => builtAgent('core', 'monitor')));
+  const maxIterations = await guide.recorded('Runden ohne Haushalts-Sicht', () => nodeOf(builtNodes('core', 'agent.guide'), 'Guide Agent (personal)').parameters.options!.maxIterations);
+  assert.deepEqual(guide.registry.agents.get('guide')!.def.noHousehold, { tools: ['load_context'], maxIterations });
 });
 
 test('Zusatz am Prompt wie im gebauten Agenten: für jeden Absender, ein Kind sieht keine Geburtsdaten und keine Ziele der Übergabe', async () => {

@@ -55,8 +55,11 @@ function Get-KernRoleCalls([string]$PkgDir) {
         }
         foreach ($m in [regex]::Matches($mask, '\.(?:as|tx)\(')) {
             $end = Find-Close $mask ($m.Index + $m.Length - 1)
-            $role = [regex]::Match($code.Substring($m.Index + $m.Length, $end - $m.Index - $m.Length).Trim(), "^'([a-z_]+)'$").Groups[1].Value
+            $given = Get-Span $code (Get-ArgSpans $mask ($m.Index + $m.Length - 1))[0]   # tx nimmt dahinter noch die Arbeit
+            $role = [regex]::Match($given, "^'([a-z_]+)'$").Groups[1].Value
             if ($role -ceq 'host') { continue }
+            # Der Rahmen reicht die Rolle des Aufrufers weiter; gezaehlt wird an dessen Stelle.
+            if ($src.Rel -like 'provisioning/kern/src/*' -and $given -cmatch '^([\w.]+\.)?role$') { continue }
             # .many|one|fn<...>( direkt dahinter oder an dem Namen, der die Rolle haelt: const db = ...as(..) bzw. (ctx) => ...as(..)
             $call = '\s*\.(?:many|one|fn)\b(?:<[^()]*>)?\('
             $at = @([regex]::new("\G$call").Match($mask, $end + 1) | Where-Object Success)
@@ -70,7 +73,7 @@ function Get-KernRoleCalls([string]$PkgDir) {
                     if ($text -notmatch '["''`]' -and $mask -notmatch "\bconst\s+$([regex]::Match($text, '^\w+').Value)\b[^=;]*=(?!>)") { $open = $true }
                 })
             if ($open) { @{ Role = $role; Fn = $null; Where = $src.Rel } }
-            foreach ($f in $fns) { @{ Role = $role; Fn = $f; Where = $src.Rel } }
+            if ($role) { foreach ($f in $fns) { @{ Role = $role; Fn = $f; Where = $src.Rel } } }
         }
     }
 }

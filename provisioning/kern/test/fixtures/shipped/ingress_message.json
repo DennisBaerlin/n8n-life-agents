@@ -1,0 +1,20 @@
+{
+  "Offene Liste: /open": "true",
+  "Offene Liste: /Offen bitte": "true",
+  "Offene Liste: Was ist offen?": "true",
+  "Offene Liste:   was   IST noch offen ?!": "true",
+  "Offene Liste: What’s open?": "true",
+  "Offene Liste: what's still open": "true",
+  "Offene Liste: 남은 일이 뭐야?": "true",
+  "Offene Liste: /offene": "false",
+  "Offene Liste: Was ist offen im Plan?": "false",
+  "Offene Liste: offen": "false",
+  "Offene Liste: ?": "false",
+  "Hilfe: 9272 Zeichen, \"# Hilfe\\r\\nEinleitung\\r\"": "1 Vergleiche, sha256 4488eb6716d1bdf285c72f7956ed8b63b937c546c4f4d95da85d4f8b23c61fe3",
+  "Hilfe: 0 Zeichen, \"\"": [["Keine Hilfe da."]],
+  "Hilfe: 2 Zeichen, \"  \"": [["Keine Hilfe da."]],
+  "Hilfe: 16 Zeichen, \"# Nur Einleitung\"": [["(1/1)\nNur Einleitung\n\nMehr dazu:\n"]],
+  "Hilfe: 43 Zeichen, \"## Bereich 1 <b>\\nZei\"": [["(1/1)\n> Bereich 1 <b>\nZeile & mehr\nZeile & mehr\n\nMehr dazu:\n"]],
+  "Hilfe: 4009 Zeichen, \"# Hilfe\\n## a\\nxxxxxxx\"": "1 Vergleiche, sha256 42742313b767f3fb30d3af61a1bf869ba38549ee7f997617b45fd5f6ab7194ca",
+  "Hilfe: 4011 Zeichen, \"# Hilfe\\n## a\\nxxxxxxx\"": "1 Vergleiche, sha256 9a32eee12e6cefbee007ee44e8fdc0d11af94c23fb55886818331070a74dde75"
+}

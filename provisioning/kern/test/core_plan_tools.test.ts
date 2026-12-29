@@ -1,5 +1,5 @@
 // Plan-Werkzeuge, Fakten-Karte, Gesprächs-Kopf und Manifest-Wissen aus packages/core/kern: gegen die echte Datenbank und Zeichen für
-// Zeichen gegen die gebauten n8n-Abläufe (deren Ausdrücke laufen hier mit denselben Werten). Die Köpfe der Job-Suche (fester Text hier) und der
+// Zeichen gegen die n8n-Abläufe mit denselben Werten (fixtures/shipped/plan_core.json). Die Köpfe der Job-Suche (fester Text hier) und der
 // Finanzen (fixtures/shipped/core_plan_tools.json) stammen aus den letzten n8n-Beratern, nicht aus dem Kern.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { makeToolRunner } from '../src/write_tool.ts';
 import { KernError } from '../src/types.ts';
 import type { AfterContext, CardSummary, Db, Json, JsonObject, PendingWrite, Queryable, ReadContext, Registry, Sender } from '../src/types.ts';
 import { collectLog, freshDb, household, OWNER, PARTNER, REPO, seedRegistries, STRANGER, text } from './helpers.ts';
-import { manifestOf, shippedValues } from './tool_bench.ts';
+import { coreValues, manifestOf, once, shippedValues } from './tool_bench.ts';
 
 const LANGS = ['de', 'en', 'ko'];
 const PLAN_PACKAGES = ['finance', 'career', 'estate'];
@@ -54,6 +54,7 @@ let db: Db;
 let admin: Queryable;
 let drop: () => Promise<void>;
 let registry: Registry;
+let core: ReturnType<typeof coreValues>;
 const alerts: string[] = [];
 
 before(async () => {
@@ -61,8 +62,9 @@ before(async () => {
   await household(admin);
   for (const pkg of PLAN_PACKAGES) await seedRegistries(admin, pkg);
   registry = await loadRegistry({ packagesDir: join(REPO, 'packages'), log: () => {} });
+  core = coreValues('plan_core', (await admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d);
 });
-after(async () => { await drop?.(); });
+after(async () => { await drop?.(); core?.check(); });
 
 const sent: string[] = [];
 async function context(chat: number): Promise<AfterContext> {
@@ -153,17 +155,16 @@ describe('propose_plan_topics', () => {
     assert.deepEqual([await prompts(), await plans()], [[], []]);
   });
 
-  test('Der Satz der Ablehnung ist der des gebauten Ablaufs', () => {
-    const w = workflow('core', 'agent.tool_propose_plan_topics');
+  const w = once(() => workflow('core', 'agent.tool_propose_plan_topics'));
+  test('Der Satz der Ablehnung ist der des gebauten Ablaufs', async () => {
     for (const r of [{ code: 'too_long', reason: 'x' }, { reason: 'y', topic_index: 3 }, { code: 'a', topic_index: 1 }, {}] as JsonObject[]) {
-      assert.equal(proposePlanTopics.rejected!(r, {} as never).error, answerOf(w, 'Topics rejected', 'error', r));
+      assert.equal(proposePlanTopics.rejected!(r, {} as never).error, await core.recorded(`propose_plan_topics, abgelehnt ${JSON.stringify(r)}`, () => answerOf(w(), 'Topics rejected', 'error', r)));
     }
   });
 
   test('Kleine Änderung am gültigen Plan: Die Karte ist gleich die eine Frage; ohne Unterschied keine. Was danach kommt, sagt next wie im gebauten Ablauf', async () => {
-    const w = workflow('core', 'agent.tool_propose_plan_topics');
     for (const r of [{ cards: 1 }, { cards: 1, deferred_entries: [] }, { cards: 1, deferred_entries: [{ id: 1 }] }, { cards: 0, next: 'Say so.' }, { cards: 0 }] as JsonObject[]) {
-      assert.equal((proposePlanTopics.result!(r, {} as never) as JsonObject).next, answerOf(w, 'Return', 'next', r), JSON.stringify(r));
+      assert.equal((proposePlanTopics.result!(r, {} as never) as JsonObject).next, await core.recorded(`propose_plan_topics, danach ${JSON.stringify(r)}`, () => answerOf(w(), 'Return', 'next', r)), JSON.stringify(r));
     }
     await save('targets', 'Rolle', 'Teamleitung im Gartenbau.');
     await publishNow();
@@ -240,16 +241,23 @@ describe('record_check_findings', () => {
 });
 
 describe('publish_plan', () => {
-  const N8N = workflow('core', 'agent.tool_publish_plan');
+  const n8n = once(() => workflow('core', 'agent.tool_publish_plan'));
   // Der Nutzer wollte den ganzen Plan durchgehen: Erst dann bestätigt auch bei einem gültigen Plan die Karte.
   const wholePlan = () => admin.many("UPDATE agent.advisor_plans SET full_review = true WHERE status = 'draft'");
   // Karte des gebauten Ablaufs: seine eigene Abfrage und derselbe Probelauf, eingesetzt in seinen Ausdruck.
-  async function shippedSummary(input: JsonObject, chat: number): Promise<CardSummary> {
-    const start = { ...input, chat_id: String(chat) };
-    const state = await admin.one<JsonObject>(query(N8N, 'Read plan state'), [JSON.stringify(start)]);
-    const dry = await admin.one<{ r: JsonObject }>("SELECT core.fn_dry_run('agent.fn_advisor_publish_plan(jsonb)'::regprocedure, $1::jsonb) AS r", [JSON.stringify(start)]);
-    return evaluate(N8N, 'Build Approval Summary', 'summary', { Start: start, 'Read plan state': state!, 'Dry run': dry! }) as CardSummary;
-  }
+  const shippedSummary = async (input: JsonObject, chat: number): Promise<CardSummary> => {
+    // Der Schlüssel des Entwurfs enthält die Uhrzeit des Speicherns, darum steht er nicht im Sollwert.
+    const { content_key } = (await admin.one<{ content_key: string }>("SELECT md5(interview_state::text) AS content_key FROM agent.advisor_plans WHERE domain = $1 AND status = 'draft'", [String(input.domain)]))!;
+    const card = await core.recorded(`publish_plan ${JSON.stringify(input)} von ${chat}`, async () => {
+      const start = { ...input, chat_id: String(chat) };
+      const state = await admin.one<JsonObject>(query(n8n(), 'Read plan state'), [JSON.stringify(start)]);
+      const dry = await admin.one<{ r: JsonObject }>("SELECT core.fn_dry_run('agent.fn_advisor_publish_plan(jsonb)'::regprocedure, $1::jsonb) AS r", [JSON.stringify(start)]);
+      const built = evaluate(n8n(), 'Build Approval Summary', 'summary', { Start: start, 'Read plan state': state!, 'Dry run': dry! }) as CardSummary;
+      assert.equal(built.content_key, content_key);
+      return { ...built, content_key: '' };
+    });
+    return { ...card, content_key };
+  };
 
   test('Ohne Entwurf kommt keine Karte, sondern der Weg dorthin', async () => {
     const error = `No draft plan exists for domain '${D}'. Propose the topics of at least one part with tool_propose_plan_topics; the user saves them by tapping the topic card. Publish only after that.`;
@@ -367,13 +375,13 @@ describe('publish_plan', () => {
 
   test('Kleine Änderung am gültigen Plan: Statt der Karte steht die eine Frage im Chat, eine Absage kommt vorher; beides wie im gebauten Ablauf', async () => {
     await replacing();
-    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: true, published: false, note: answerOf(N8N, 'Return asked', 'note', {}), final_reply: '' });
+    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: true, published: false, note: await core.recorded('publish_plan, nur gefragt', () => answerOf(n8n(), 'Return asked', 'note', {})), final_reply: '' });
     const [asked] = await admin.many('SELECT kind, status FROM agent.chat_prompts');
     assert.deepEqual([asked, (await plans()).map((p) => p.status)], [{ kind: 'plan_change', status: 'queued' }, ['active', 'draft']]);
     await enter();
     const raw = await admin.fn('agent.fn_advisor_propose_change', { domain: D, chat_id: String(OWNER) });
     assert.equal(raw.code, 'replaced_entry_done');
-    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: false, error: answerOf(N8N, 'Change rejected', 'error', raw) });
+    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: false, error: await core.recorded('publish_plan, Änderung abgelehnt', () => answerOf(n8n(), 'Change rejected', 'error', raw)) });
   });
 
   test('replaced_entry_done vor der Karte: keine Karte, der Code kommt an', async () => {
@@ -399,12 +407,12 @@ describe('publish_plan', () => {
 });
 
 describe('set_own_context_facts', () => {
-  const N8N = workflow('core', 'agent.tool_set_own_context_facts');
-  const shipped = (context_name: string, facts: Json | undefined, content = ''): CardSummary => evaluate(N8N, 'Build Approval Summary', 'summary',
-    { Start: { context_name, content }, 'Resolve dates': { facts_resolved: facts === undefined ? null : JSON.stringify(facts) } }) as CardSummary;
+  const n8n = once(() => workflow('core', 'agent.tool_set_own_context_facts'));
+  const shipped = (context_name: string, facts: Json | undefined, content = ''): Promise<CardSummary> => core.recorded(`Fakten-Karte ${context_name} ${JSON.stringify(facts)} ${JSON.stringify(content)}`, () => evaluate(n8n(), 'Build Approval Summary', 'summary',
+    { Start: { context_name, content }, 'Resolve dates': { facts_resolved: facts === undefined ? null : JSON.stringify(facts) } }) as CardSummary);
   const stored = async (context_name: string, person: string) => (await admin.one<{ facts: JsonObject }>("SELECT metadata->'facts' AS facts FROM agent.core_contexts WHERE name = $1", [`${context_name}__${person}`]))?.facts;
 
-  test('Karte je Zeilenart, mit Personen und Haushalt: dieselbe wie im gebauten Ablauf', () => {
+  test('Karte je Zeilenart, mit Personen und Haushalt: dieselbe wie im gebauten Ablauf', async () => {
     const every: JsonObject = {
       zusatz: 'Freier Text', persona: 'butler', language: 'en', role: 'partner', birth_date: '1985-06-21', citizenships: ['DE', null, 7], employment_status: 'part_time',
       gone: null, yes: true, no: false, number: 12.5, code: 'gross', year: '2014', empty: '', map: { a: 1 }, list: [],
@@ -418,7 +426,7 @@ describe('set_own_context_facts', () => {
       ['career_profile', '__invalid_json__', ''], ['career_profile', [1, 2], ''], ['family', { household: {}, persons: 'kaputt' }, ''],
     ];
     for (const [contextName, facts, content] of cases) {
-      assert.deepEqual(plain(factsCard({ contextName, package: packageKnowledge().contextPackage(contextName), facts, content })), plain(shipped(contextName, facts, content)), `${contextName} ${JSON.stringify(facts)}`);
+      assert.deepEqual(plain(factsCard({ contextName, package: packageKnowledge().contextPackage(contextName), facts, content })), plain(await shipped(contextName, facts, content)), `${contextName} ${JSON.stringify(facts)}`);
     }
     const kinds = factsCard({ contextName: 'career_profile', package: 'career', facts: every, content: 'x' }).lines.map((l) => l.kind);
     assert.deepEqual([...new Set(kinds)].sort(), ['bool', 'date', 'enum', 'key', 'language', 'note', 'removed', 'text']);
@@ -434,7 +442,9 @@ describe('set_own_context_facts', () => {
     assert.match(String(want.career_start_date), /^\d{4}$/);
     assert.match(String(want.last_job_change_date), /^\d{4}-\d{2}-\d{2}$/);
     assert.deepEqual(request.params, { context_name: 'career_profile', facts: want, content: '', chat_id: String(PARTNER) });
-    assert.deepEqual(plain(request.summary), plain(shipped('career_profile', want)));
+    // Das aufgelöste Jahr wandert mit dem Kalender, der Sollwert kennt eines.
+    const in2014 = <T>(v: T): T => JSON.parse(JSON.stringify(v).replaceAll(`"${String(want.career_start_date)}"`, '"2014"')) as T;
+    assert.deepEqual(in2014(plain(request.summary)), plain(await shipped('career_profile', in2014(want))));
     const line = (key: string) => request.summary.lines.find((l) => l.label === `career.facts.career_profile.${key}`)!;
     assert.deepEqual([line('career_start_date').value, line('last_job_change_date').kind, line('last_job_change_date').value], [want.career_start_date, 'date', want.last_job_change_date]);
     for (const lang of LANGS) assert.ok(rendered(request.summary, lang).includes(`• ${text('career.facts.career_profile.current_title', lang)}: Gärtnerin`), lang);
@@ -575,46 +585,51 @@ describe('conversationHead', () => {
 });
 
 describe('packageKnowledge', () => {
+  type Piece = (what: string, re: RegExp) => Promise<string[]>;
   const k = packageKnowledge();
   const list = (raw: string): string[] => [...raw.matchAll(/'([^']*)'/g)].map((m) => m[1]!);
-  const GUIDE = workflow('core', 'agent.guide');
-  const MONITOR = workflow('core', 'agent.monitor');
+  // Ein Stück aus dem Text eines Ablaufs, je nach Muster mit mehreren Teilen.
+  const [guide, monitor, morning, factsTool] = ['agent.guide', 'agent.monitor', 'core.cron_morning', 'agent.tool_set_context_facts'].map((name) => {
+    const w = once(() => workflow('core', name));
+    return (what: string, re: RegExp): Promise<string[]> => core.recorded(`${name}: ${what}`, () => (re.exec(w().text) ?? assert.fail(`${name}: ${what}`)).slice(1));
+  }) as [Piece, Piece, Piece, Piece];
 
   test('wird einmal je Prozess gelesen', () => { assert.equal(packageKnowledge(), k); });
 
-  test('Reihenfolgen wie in guide und der Morgen-Nachricht', () => {
-    const guide = /order: \[([^\]]*)\], plan_order: \[([^\]]*)\]/.exec(GUIDE.text)!;
-    const morning = /'order', jsonb_build_array\(([^)]*)\), 'plan_order', jsonb_build_array\(([^)]*)\)/.exec(workflow('core', 'core.cron_morning').text)!;
-    for (const m of [guide, morning]) assert.deepEqual([k.stepOrder, k.planOrder], [list(m[1]!), list(m[2]!)]);
+  test('Reihenfolgen wie in guide und der Morgen-Nachricht', async () => {
+    for (const [steps, plans] of [await guide('Reihenfolgen', /order: \[([^\]]*)\], plan_order: \[([^\]]*)\]/), await morning('Reihenfolgen', /'order', jsonb_build_array\(([^)]*)\), 'plan_order', jsonb_build_array\(([^)]*)\)/)]) {
+      assert.deepEqual([k.stepOrder, k.planOrder], [list(steps!), list(plans!)]);
+    }
     assert.deepEqual(k.areaOrder, [...new Set(k.stepOrder.map((step) => step.split(':')[0]))]);
     assert.ok(k.stepOrder.length > 10 && k.planOrder.length > 1 && k.areaOrder.length > 3);
   });
 
-  test('Ziele der Übergabe wie in guide und monitor', () => {
-    for (const [name, w] of [['guide', GUIDE], ['monitor', MONITOR]] as const) {
-      const built = /(\\n\\n## Hand-over targets.*?)' \}\}/.exec(w.text)![1]!.replace(/\\n/g, '\n');
-      assert.equal(`\n\n${k.handoverTargets(name)}`, built, name);
+  test('Ziele der Übergabe wie in guide und monitor', async () => {
+    for (const [name, piece] of [['guide', guide], ['monitor', monitor]] as const) {
+      const [built] = await piece('Ziele der Übergabe', /(\\n\\n## Hand-over targets.*?)' \}\}/);
+      assert.equal(`\n\n${k.handoverTargets(name)}`, built!.replace(/\\n/g, '\n'), name);
     }
   });
 
-  test('Sprachen und Haushalts-Kontexte wie in guide', () => {
-    assert.equal(k.languages.join('|'), /ONLY one of ([a-z|]+) and/.exec(GUIDE.text)![1]);
-    assert.equal(k.householdContexts.join(', '), /a package household profile \(([^)]+)\)/.exec(GUIDE.text)![1]);
+  test('Sprachen und Haushalts-Kontexte wie in guide', async () => {
+    assert.deepEqual([k.languages.join('|')], await guide('Sprachen', /ONLY one of ([a-z|]+) and/));
+    assert.deepEqual([k.householdContexts.join(', ')], await guide('Haushalts-Kontexte', /a package household profile \(([^)]+)\)/));
   });
 
-  test('Berater-Domänen, Methoden und Lese-Sichten wie in monitor', () => {
-    assert.equal([...k.advisorDomains, 'general'].join(' | '), /Domain bucket: ([a-z |]+) \(/.exec(MONITOR.text)![1]);
+  test('Berater-Domänen, Methoden und Lese-Sichten wie in monitor', async () => {
+    assert.deepEqual([[...k.advisorDomains, 'general'].join(' | ')], await monitor('Domänen', /Domain bucket: ([a-z |]+) \(/));
     assert.deepEqual(k.advisorDomains.map((d) => k.advisorPackage(d)), [...k.advisorDomains]);
     assert.equal(k.advisorPackage('general'), null);
     const methods = Object.entries(k.monitorMethods);
-    assert.ok(MONITOR.text.includes(`'${[...methods.map(([m]) => m), 'sql', 'web_search', 'none'].join(' | ')}'`));
-    assert.ok(MONITOR.text.includes(`available: ${methods.map(([m, x]) => `${m} (package ${x.package}) ${x.paramsDescription}`).join('; ')}`));
-    const views = /preferred first stop, per package - finance: ([^)]*)\)/.exec(MONITOR.text)![1]!;
-    assert.deepEqual(k.readSurface, views.split(', '));
+    assert.deepEqual([[...methods.map(([m]) => m), 'sql', 'web_search', 'none'].join(' | ')], await monitor('Methoden', /'([^'\n]* \| sql \| web_search \| none)'/));
+    const [available] = await monitor('Angaben der Methoden', /(available: .*)/);
+    assert.ok(available!.startsWith(`available: ${methods.map(([m, x]) => `${m} (package ${x.package}) ${x.paramsDescription}`).join('; ')}`), available);
+    const [views] = await monitor('Lese-Sichten', /preferred first stop, per package - finance: ([^)]*)\)/);
+    assert.deepEqual(k.readSurface, views!.split(', '));
   });
 
-  test('Kontext zu Paket wie in der Fakten-Karte; Unbekanntes gehört zum Kern', () => {
-    const map = JSON.parse(/\((\{"career_profile"[^}]*\})\[c\]/.exec(workflow('core', 'agent.tool_set_context_facts').text)![1]!) as Record<string, string>;
+  test('Kontext zu Paket wie in der Fakten-Karte; Unbekanntes gehört zum Kern', async () => {
+    const map = JSON.parse((await factsTool('Kontext zu Paket', /\((\{"career_profile"[^}]*\})\[c\]/))[0]!) as Record<string, string>;
     assert.ok(Object.keys(map).length > 2);
     for (const [name, pkg] of Object.entries(map)) assert.equal(k.contextPackage(name), pkg, name);
     assert.deepEqual([k.contextPackage('family'), k.contextPackage('fremd')], ['core', 'core']);

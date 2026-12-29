@@ -1,17 +1,34 @@
 ﻿#Requires -Version 7.6
 # Dot-gesourct von scripts/workflow_lint.ps1 (nutzt dessen Check, Resolve-WfPath, Get-AllWfFiles, New-LintTmpFile, Invoke-LintNode,
 # $LintNode, $Utf8NoBom, $Verbose): Logik-Tests der Chat-Renderer, Listen (agent.tool_show_list) und Knopf-Ausgang (core.sub_mark_tapped).
+# Steht core im Dienst kern (Manifest "runtime": "kern"), gibt es beide Ablaeufe nicht mehr: Ihre Logik prueft provisioning/kern/test, der
+# Waechter des Knopf-Ausgangs liest hier die Quellen des Dienstes (Get-KernTapExitViolation).
+. (Join-Path $PSScriptRoot 'config_reads.ps1')
+$kernCore = @(Get-KernSources (Join-Path $RepoRoot 'packages\core'))
+# jsCode eines Knotens; $null = Ablauf fehlt (rot, solange core in n8n laeuft). Fehlt nur der Knoten, bleibt der Text leer und die Logik-Tests werden rot.
+function Get-CoreNodeJs([string]$Workflow, [string]$Node) {
+    $path = Resolve-WfPath $Workflow; $there = [bool]$path -and (Test-Path $path)
+    if (-not $kernCore.Count) { Check 'Workflow-Datei vorhanden' { $there } }
+    if (-not $there) { return $null }
+    $wf = [System.IO.File]::ReadAllText($path, $Utf8NoBom) | ConvertFrom-Json
+    return "$(($wf.nodes | Where-Object { $_.name -eq $Node } | Select-Object -First 1).parameters.jsCode)"
+}
+# Faehrt $Fixture mit dem jsCode an der Stelle __CODE__ und liest dessen JSON-Ausgabe ($null, wenn sie keine ist).
+function Invoke-NodeFixture([string]$Js, [string]$Fixture) {
+    $tmp = New-LintTmpFile '.js'
+    [System.IO.File]::WriteAllText($tmp.Full, $Fixture.Replace('__CODE__', ($Js | ConvertTo-Json -Compress)), $Utf8NoBom)
+    $raw = ''
+    try { $raw = Invoke-LintNode @($tmp.Rel) } finally { Remove-Item $tmp.Full -ErrorAction SilentlyContinue }
+    try { return $raw | ConvertFrom-Json } catch { Write-Host "    node-Ausgabe: $raw" -ForegroundColor DarkGray }
+}
 # --- agent.tool_show_list (Listen im Chat) ---
 # Logik-Test von 'Render list' (Get-UiRenderLibJs + Get-CardRenderJs, Zeilenart item) gegen erfundene Listen-Karten v1 in
 # der Form von core.fn_list_card: Kopfzeile, Gruppen-Summe, Zeile mit Wert/Zusatz/Marke, Escaping, ein Kasten je Gruppe,
 # genau ein Eintrag ohne Kasten, 40 lange Zeilen <= 4096 Zeichen und <= 90 Formatierungen, Klartext-Kopie. Kein Telegram, keine DB.
 Write-Host ""
 Write-Host "agent.tool_show_list (Listen-Renderer):"
-$listPath = Resolve-WfPath 'agent.tool_show_list'
-Check 'Workflow-Datei vorhanden' { [bool]$listPath -and (Test-Path $listPath) }
-if ($listPath -and (Test-Path $listPath) -and $LintNode) {
-    $lw = [System.IO.File]::ReadAllText($listPath, $Utf8NoBom) | ConvertFrom-Json
-    $ljs = "$(($lw.nodes | Where-Object { $_.name -eq 'Render list' } | Select-Object -First 1).parameters.jsCode)"
+$ljs = Get-CoreNodeJs 'agent.tool_show_list' 'Render list'
+if ($null -ne $ljs -and $LintNode) {
     $listFixture = @'
 const tpl = (value, params) => ({ kind: 'tpl', value, params: params || {} });
 const money = (value) => ({ kind: 'money', value, currency: 'EUR' });
@@ -38,11 +55,7 @@ const fx = JSON.parse(require('fs').readFileSync('tests/fixtures/list_card_v1.js
 out.fixture = run(Object.assign(fx, { ui })).html;
 process.stdout.write(JSON.stringify(out));
 '@
-    $tmpL = New-LintTmpFile '.js'
-    [System.IO.File]::WriteAllText($tmpL.Full, $listFixture.Replace('__CODE__', ($ljs | ConvertTo-Json -Compress)), $Utf8NoBom)
-    $lraw = ''
-    try { $lraw = Invoke-LintNode @($tmpL.Rel) } finally { Remove-Item $tmpL.Full -ErrorAction SilentlyContinue }
-    $lo = $null; try { $lo = $lraw | ConvertFrom-Json } catch { Write-Host "    node-Ausgabe: $lraw" -ForegroundColor DarkGray }
+    $lo = Invoke-NodeFixture $ljs $listFixture
     if ($Verbose -and $lo) { Write-Host "    Liste:`n$($lo.html)`n    Einzeln:`n$($lo.single)" -ForegroundColor DarkGray }
     Check 'Liste: Kopfzeile fett, Note, Gruppe mit „zusammen“ direkt ueber ihren Zeilen' {
         $lo -and $lo.html.StartsWith("<b>3 Versicherungen</b>`n`nim Monat`n`n<b>Versicherungen · zusammen 42,30 € im Monat</b>`n🚗 <b>Kfz &lt;Test&gt; &amp; Co</b> · 123,90 € · vierteljährlich")
@@ -57,7 +70,7 @@ process.stdout.write(JSON.stringify(out));
     Check 'Liste: 40 lange Zeilen <= 4096 Zeichen, Kopf bleibt, <= 90 Formatierungen' { $lo -and $lo.bigLen -le 4096 -and $lo.bigHead -and $lo.bigTags -le 90 }
     Check 'Liste: Vertrags-Beispiel tests/fixtures/list_card_v1.json rendert (Zeilen, Marke, Kinder-Gruppe)' { $lo -and $lo.fixture.Contains('<b>Kfz Beispiel</b>') -and $lo.fixture.Contains('<b>Rechtsschutz Beispiel</b>') -and $lo.fixture.Contains('<b>Unfall Kind Beispiel</b>') }
     Check 'Liste: zu lang -> Zeilen selbst weggelassen, Hinweis und {n} weitere und die Luecken-Frage bleiben am Ende' { $lo -and $lo.bigHint }
-} elseif ($listPath -and -not $LintNode) {
+} elseif ($null -ne $ljs) {
     Check 'Liste: node lokal oder Docker verfuegbar' { $false }
 }
 
@@ -67,11 +80,8 @@ process.stdout.write(JSON.stringify(out));
 #     (docs/reference/packages.md *Knopf-Ausgang*); die Gegenprobe beschaedigt eine Kopie des Orchestrators und muss rot werden.
 Write-Host ""
 Write-Host "core.sub_mark_tapped (Knopf-Ausgang):"
-$markPath = Resolve-WfPath 'core.sub_mark_tapped'
-Check 'Workflow-Datei vorhanden' { [bool]$markPath -and (Test-Path $markPath) }
-if ($markPath -and (Test-Path $markPath) -and $LintNode) {
-    $mw = [System.IO.File]::ReadAllText($markPath, $Utf8NoBom) | ConvertFrom-Json
-    $mjs = "$(($mw.nodes | Where-Object { $_.name -eq 'Build mark' } | Select-Object -First 1).parameters.jsCode)"
+$mjs = Get-CoreNodeJs 'core.sub_mark_tapped' 'Build mark'
+if ($null -ne $mjs -and $LintNode) {
     $markFixture = @'
 const run = (start, tap) => (new Function('$', __CODE__))((n) => ({ first: () => ({ json: n === 'Tap line' ? { r: (tap === undefined ? { line: 'Abgebrochen <x>' } : tap) } : start }) })).json;
 const kb = { inline_keyboard: [ [ { text: 'Übernehmen', callback_data: 'x:ok:1' }, { text: 'Nein', callback_data: 'x:no:1' } ] ] };
@@ -104,11 +114,7 @@ const ql = run({ message_json: qmsg({ caption: 'Wort '.repeat(400), caption_enti
 Object.assign(out, { qlVis: ql.html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length, qlEnd: ql.html.endsWith('…\n\nÜbernommen'), qlDue: ql.due });
 process.stdout.write(JSON.stringify(out));
 '@
-    $tmpM = New-LintTmpFile '.js'
-    [System.IO.File]::WriteAllText($tmpM.Full, $markFixture.Replace('__CODE__', ($mjs | ConvertTo-Json -Compress)), $Utf8NoBom)
-    $raw = ''
-    try { $raw = Invoke-LintNode @($tmpM.Rel) } finally { Remove-Item $tmpM.Full -ErrorAction SilentlyContinue }
-    $mo = $null; try { $mo = $raw | ConvertFrom-Json } catch { Write-Host "    node-Ausgabe: $raw" -ForegroundColor DarkGray }
+    $mo = Invoke-NodeFixture $mjs $markFixture
     if ($Verbose -and $mo) { Write-Host "    Markiert:`n$($mo.a)" -ForegroundColor DarkGray }
     Check 'Markieren: Text samt Formatierung bleibt, darunter die Vergangenheitsform aus Tap line (escapt)' {
         $mo -and $mo.a -eq "<b>Teil 3 · Topf 💰</b>`n<i>Stand heute</i>`n`nAbgebrochen &lt;x&gt;" -and $mo.adue -eq $true -and $mo.aid -eq '77' -and $mo.achat -eq '42'
@@ -125,7 +131,7 @@ process.stdout.write(JSON.stringify(out));
     }
     Check 'Markieren: q:-Foto plain -> nur Knoepfe weg; ohne Knoepfe (Doppeltipp) -> kein Edit; Abschalten am Frage-Foto -> markiert' { $mo -and $mo.qpPlain -eq '<b>Bild</b>-Frage &lt;1&gt;' -and $mo.qpPlainDue -eq $true -and $mo.qpNoKb -eq $false -and $mo.qpOff -eq $true }
     Check 'Markieren: zu lange Bildunterschrift <= 1024 sichtbare Zeichen, gekuerzt, Auswahl bleibt' { $mo -and $mo.qlVis -le 1024 -and $mo.qlEnd -and $mo.qlDue -eq $true }
-} elseif ($markPath -and -not $LintNode) {
+} elseif ($null -ne $mjs) {
     Check 'Markieren: node lokal oder Docker verfuegbar' { $false }
 }
 
@@ -193,7 +199,65 @@ if ($orchWfPath) {
         ((Get-TapExitViolation $g1) -match "'Answer confirm' hinter festem Arm") -and ((Get-TapExitViolation $g2) -match 'Dispatch callback') -and
         ((Get-TapExitViolation $g3) -match 'Answer stray') -and ((Get-TapExitViolation $g4) -match 'Answer beside')
     }
-}# editMessageText ist der Ausgang selbst: ausserhalb von core.sub_mark_tapped nur das Neu-Zeichnen veralteter Karten ohne Tipp.
+}
+
+# Derselbe Waechter fuer den Dienst kern: Verstoesse der Quellen (Get-KernSources von core; leer = ok).
+#   1. jeder feste Arm (FIXED) ruft .mark(, ebenso registryTap in dispatch.ts;
+#   2. auf jede Quittung (.ack( bzw. .answerCallback() in callbacks/ folgt .mark( vor dem naechsten return; ausgenommen der fremde Absender
+#      (handleCallback) und die Definition von ack (makeTap);
+#   3. Quittungen und Aenderungen an gesendeten Nachrichten gibt es nur in den Dateien der zwei Listen.
+$kernAnswerFiles = 'ingress/callbacks/dispatch.ts', 'ingress/callbacks/fixed.ts', 'ingress/callbacks/onboarding.ts', 'tap.ts', 'ingress/ingress.ts', 'ingress/poll.ts'   # tap = Bestaetigungskarte (markiert park.ts), ingress und poll = Tipp in einer Gruppe
+$kernEditFiles = 'ingress/callbacks/mark.ts', 'park.ts', 'ingress/due_prompt.ts'   # Ausgang, Ausgang der Bestaetigungskarte, veraltete Karten
+function Get-KernTapExitViolation($Files) {
+    $v = @(); $blocks = @{}; $arms = @()
+    foreach ($f in $Files) {
+        $rel = $f.Rel -replace '^provisioning/kern/src/', ''; $mask = Get-TsMask $f.Text
+        if ($mask -cmatch '\.answerCallback\b|\.ack\(' -and $kernAnswerFiles -cnotcontains $rel) { $v += "$($f.Rel): Quittung liegt neben dem Knopf-Ausgang" }
+        if ($mask -cmatch '\.edit(Text|Caption|Buttons)\b' -and $kernEditFiles -cnotcontains $rel) { $v += "$($f.Rel): aendert eine gesendete Nachricht neben dem Knopf-Ausgang" }
+        if ($rel -cnotmatch '^ingress/callbacks/(dispatch|fixed|onboarding)\.ts$') { continue }
+        foreach ($b in ($mask -split '(?m)^(?=(?:export )?(?:async function|function|const) \w)')) {
+            $name = [regex]::Match($b, '^(?:export )?(?:async function|function|const) (\w+)').Groups[1].Value; $blocks[$name] = $b
+            if ($name -cin 'handleCallback', 'makeTap') { continue }
+            foreach ($a in [regex]::Matches($b, '\.(?:ack|answerCallback)\(')) {
+                if (($b.Substring($a.Index) -split '\breturn\b', 2)[0] -cnotmatch '\.mark\(') { $v += "$rel, ${name}: Quittung ohne Markieren" }
+            }
+        }
+        if ($rel -clike '*/fixed.ts') { $arms = @(Get-KernFixedArms $f.Text) }
+    }
+    if (-not $arms.Count) { $v += 'callbacks/fixed.ts: keine festen Arme gefunden' }
+    foreach ($a in $arms) { if ("$($blocks[$a.Fn])" -cnotmatch '\.mark\(') { $v += "fester Arm '$($a.Prefix)' ohne Markieren" } }
+    if ("$($blocks['registryTap'])" -cnotmatch '\.mark\(') { $v += 'registryTap ohne Markieren' }
+    return ,$v
+}
+if ($kernCore.Count) {
+    $kv = Get-KernTapExitViolation $kernCore
+    $kv | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray }
+    Check 'Knopf-Ausgang im Dienst: jeder Tipp-Weg markiert, Quittungen und Aenderungen nur an ihrem Ort' { $kv.Count -eq 0 }
+}
+# Gegenprobe an erfundenen Quellen: sauber still, sonst je genau ein Verstoss.
+$kFixed = "const X = [['nein', 1]];`nasync function ok(t) {`n  await t.ack('');`n  await t.mark('choice');`n}`nconst sw = (on) => async (t) => {`n  if (!on) { await t.ack('x'); await t.mark('plain'); return; }`n  await t.mark('choice');`n};`nexport const FIXED = new Map([`n  ['zza', ok], ['zzb', sw(true)],`n]);"
+$kDispatch = "export async function handleCallback(c, d) {`n  await d.tg.answerCallback(c.id);`n  return undefined;`n}`nconst ROUTES = [];`nasync function registryTap(t) {`n  await t.ack('');`n  if (t.x) await t.mark('choice');`n  return undefined;`n}"
+$kRun = { param($Fix, $Dis, $Extra, $ExtraText) (Get-KernTapExitViolation @(@{ Rel = 'provisioning/kern/src/ingress/callbacks/fixed.ts'; Text = $Fix }, @{ Rel = 'provisioning/kern/src/ingress/callbacks/dispatch.ts'; Text = $Dis }, @{ Rel = $Extra; Text = $ExtraText })) -join ' | ' }
+$kGot = @(
+    (& $kRun $kFixed $kDispatch 'provisioning/kern/src/ingress/callbacks/mark.ts' 'd.tg.editText(1);')
+    (& $kRun $kFixed.Replace("await t.mark('plain'); ", '') $kDispatch 'x.ts' '')
+    (& $kRun $kFixed.Replace("['zzb', sw(true)]", "['zzb', sw(true)], ['zzc', async (t) => {}]") $kDispatch 'x.ts' '')
+    (& $kRun $kFixed ($kDispatch -replace "if \(t\.x\) await t\.mark\('choice'\);", '') 'x.ts' '')
+    (& $kRun $kFixed $kDispatch 'packages/core/kern/tools/x.ts' 'ctx.tg.answerCallback(id);')   # lint-ignore: erfundener Pfad
+    (& $kRun $kFixed $kDispatch 'provisioning/kern/src/ingress/callbacks/handoff.ts' "await t.ack('');")
+    (& $kRun $kFixed $kDispatch 'provisioning/kern/src/ingress/help.ts' 'd.tg.editCaption(1);')) -join "`n"
+$kWant = @(
+    ''
+    'ingress/callbacks/fixed.ts, sw: Quittung ohne Markieren'
+    "fester Arm 'zzc' ohne Markieren"
+    'ingress/callbacks/dispatch.ts, registryTap: Quittung ohne Markieren | registryTap ohne Markieren'
+    'packages/core/kern/tools/x.ts: Quittung liegt neben dem Knopf-Ausgang'   # lint-ignore: erfundener Pfad
+    'provisioning/kern/src/ingress/callbacks/handoff.ts: Quittung liegt neben dem Knopf-Ausgang'
+    'provisioning/kern/src/ingress/help.ts: aendert eine gesendete Nachricht neben dem Knopf-Ausgang') -join "`n"
+if ($kGot -cne $kWant) { Write-Host "    $kGot" -ForegroundColor DarkGray }
+Check 'Knopf-Ausgang im Dienst Gegenprobe: fehlendes Markieren, unlesbarer Arm, Quittung und Aenderung daneben -> je rot' { $kGot -ceq $kWant }
+
+# editMessageText ist der Ausgang selbst: ausserhalb von core.sub_mark_tapped nur das Neu-Zeichnen veralteter Karten ohne Tipp.
 # Quittungen (answerCallbackQuery) gibt es nur im Orchestrator, dort bewacht oben.
 $editAllow = Get-LintAllowNames 'workflow_lint' 'editAllow'
 $editBad = @(); $answerBad = @()

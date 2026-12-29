@@ -1,23 +1,23 @@
-// Auswahl und Malen der Bild-Karte: pickPictures und checkPictureSequence gegen den ausgelieferten Knoten 'Paint card' von core.sub_hitl_send.
+// Auswahl und Malen der Bild-Karte: pickPictures und checkPictureSequence gegen den n8n-Knoten 'Paint card' von core.sub_hitl_send
+// (fixtures/shipped/card_picture.json).
 // Die Daten der Vorlage object vergleicht card_text.test.ts mit dem Gate.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { checkPictureSequence, drawnEmoji, makePainter, pickPictures } from '../src/card_picture.ts';
 import type { PaintResult } from '../src/card_picture.ts';
 import { KernError } from '../src/types.ts';
 import type { HttpClient, HttpReply, HttpRequest, PictureSpec } from '../src/types.ts';
+import { builtNodes, coreValues, nodeOf, once } from './tool_bench.ts';
 
-const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
-const WF = path.join(ROOT, 'packages', 'core', 'workflows');
-const send = JSON.parse(fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith('-core.sub_hitl_send.json'))!), 'utf8'));
-const paintNode = send.nodes.find((n: { name: string }) => n.name === 'Paint card').parameters.jsCode as string;
-const helpersOnly = paintNode.slice(0, paintNode.indexOf("const C = $('Read card')"));
-const shipped = new Function(`${helpersOnly}\nreturn { pickPictures, checkPictureSequence };`)() as {
-  pickPictures(c: PictureSpec[][], p: (s: PictureSpec) => Promise<unknown>): Promise<{ images?: unknown[]; candidate?: number; text?: string }>;
-  checkPictureSequence(s: PictureSpec[], t: string[]): string;
-};
+const values = coreValues('card_picture');
+after(() => { values.check(); });
+const shipped = once(() => {
+  const paintNode = nodeOf(builtNodes('core', 'core.sub_hitl_send'), 'Paint card').parameters.jsCode!;
+  return new Function(`${paintNode.slice(0, paintNode.indexOf("const C = $('Read card')"))}\nreturn { pickPictures, checkPictureSequence };`)() as {
+    pickPictures(c: PictureSpec[][], p: (s: PictureSpec) => Promise<unknown>): Promise<{ images?: unknown[]; candidate?: number; text?: string }>;
+    checkPictureSequence(s: PictureSpec[], t: string[]): string;
+  };
+});
 const spec = (id: string, part = ''): PictureSpec => ({ template: 'object', data: { id, part }, caption: '' });
 const png = (s: string): PaintResult => ({ ok: true, png: Buffer.from(s) });
 
@@ -32,13 +32,15 @@ test('Auswahl wie im ausgelieferten Knoten: zu hoch -> nächste Stufe, jeder and
     { 1: { ok: false, reason: 'too_tall' }, 2: { ok: false, reason: 'too_tall' }, '3a': { ok: false, reason: 'too_tall' } },
   ];
   for (const c of cases) {
-    const calls: string[][] = [[], []];
-    const paint = (i: number) => async (s: PictureSpec) => { calls[i]!.push(String(s.data.id)); return c[String(s.data.id)]!; };
-    const mine = await pickPictures(cands, paint(0));
-    const theirs = await shipped.pickPictures(cands, paint(1));
-    assert.deepEqual(calls[0], calls[1], 'dieselben Mal-Aufträge');
-    assert.equal('text' in mine ? mine.text : null, theirs.images ? null : theirs.text);
-    assert.equal('images' in mine ? mine.candidate : null, theirs.images ? theirs.candidate : null);
+    const painting = (calls: string[]) => async (s: PictureSpec) => { calls.push(String(s.data.id)); return c[String(s.data.id)]!; };
+    const calls: string[] = [];
+    const mine = await pickPictures(cands, painting(calls));
+    const reasons = Object.entries(c).map(([id, r]) => `${id} ${r.ok ? 'gemalt' : r.reason}`).join(', ');
+    assert.deepEqual({ calls, text: 'text' in mine ? mine.text : null, candidate: 'images' in mine ? mine.candidate : null }, await values.recorded(`Auswahl: ${reasons}`, async () => {
+      const asked: string[] = [];
+      const theirs = await shipped().pickPictures(cands, painting(asked));
+      return { calls: asked, text: theirs.images ? null : theirs.text, candidate: theirs.images ? theirs.candidate : null };
+    }), reasons);
   }
 });
 
@@ -49,15 +51,12 @@ test('Bild-Folge: gleiche Urteile wie der ausgelieferte Knoten', () => {
   ] as [string[], string[], string][]) {
     const specs = parts.map((p, i) => spec(String(i), p));
     assert.equal(checkPictureSequence(specs, texts), want);
-    assert.equal(shipped.checkPictureSequence(specs, texts), want);
+    if (!values.moved) assert.equal(shipped().checkPictureSequence(specs, texts), want);
   }
 });
 
-test('gezeichnete Emoji = Liste im ausgelieferten Gate', () => {
-  const gate = fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith('-agent.tool_human_approval.json'))!), 'utf8');
-  const code = JSON.parse(gate).nodes.find((n: { name: string }) => n.name === 'Compose messages').parameters.jsCode as string;
-  const list = /emoji: (\[[^\]]+\])/.exec(code);
-  assert.deepEqual(drawnEmoji(), JSON.parse(list![1]!));
+test('gezeichnete Emoji = Liste im ausgelieferten Gate', async () => {
+  assert.deepEqual(drawnEmoji(), await values.recorded('Emoji', () => JSON.parse(/emoji: (\[[^\]]+\])/.exec(nodeOf(builtNodes('core', 'agent.tool_human_approval'), 'Compose messages').parameters.jsCode!)![1]!) as string[]));
 });
 
 const http = (answer: (r: HttpRequest) => Partial<HttpReply> & { status: number }): { client: HttpClient; calls: HttpRequest[] } => {

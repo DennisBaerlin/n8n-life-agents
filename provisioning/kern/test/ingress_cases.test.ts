@@ -1,12 +1,32 @@
 // Alle Eingangs-Fälle des Repos und ausgewählte Verteiler-Fälle gegen den ganzen Kern (Runner: ingress_runner.ts, Knoten-Namen: ingress_steps.ts).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { loadE2eCases, specProblem } from './e2e_runner.ts';
 import { checkNodes, checkRoute, checkTexts, loadIngressCases, pickRouteCases, routeCase, startIngress } from './ingress_runner.ts';
 import type { IngressCase } from './ingress_runner.ts';
 import { nodesOf, probeOf } from './ingress_steps.ts';
 import type { Observed } from './ingress_steps.ts';
 
-const CASES = loadIngressCases();
+// Fälle nur für den Kern: In real_ingress_cases*.json spielte sie auch der Treiber für n8n.
+const OWN: IngressCase[] = [
+  { id: 'draft-fail', name: 'Telegram lehnt die Denk-Anzeige ab: Die Antwort kommt trotzdem', kind: 'node_ran', text: '__mock_slow_answer_short__', fail_tg: { method: 'sendMessageDraft' },
+    expect_tg_method: 'sendMessageDraft', expected_node: 'Send a text message', expect_texts: ['Kurz nachgedacht.'] },
+  { id: 'memory-all-rounds', name: 'Zwei Werkzeug-Runden in einer Nachricht: beide im Gedächtnis, die nächste Nachricht liest sie', kind: 'node_ran',
+    before: [{ text: '__mock_two_tool_rounds__', answer: 'Zwei Runden ok' }], text: '__mock_thinking_binding__', expect_texts: ['Bindung ok'],
+    check_sql: `SELECT count(*) FILTER (WHERE id < last AND message #> '{tool_calls,0}' IS NOT NULL) = 2
+        AND count(*) FILTER (WHERE id < last AND message->>'type' = 'tool' AND message::text LIKE '%Zwei Runden ok%') = 2
+      FROM (SELECT *, max(id) FILTER (WHERE message->>'type' = 'human') OVER () AS last FROM agent.orchestrator_chat_memory WHERE session_id = '880055071') h` },
+  { id: 'gt05', name: 'Ein Kind kommt nicht zu den Erinnerungen: Der Vermittler antwortet selbst', kind: 'node_ran', as_child: true, chat_id: 880055201, text: 'Erinnere mich bitte morgen an die Schule.',
+    scenarios: [{ match: 'morgen an die Schule', calls: [{ tool: 'Call_agent_monitor_' }] }],
+    expected_sub: 'agent.monitor', expected_node: 'Household only', expected_not_ran: ['Monitor Agent'], expect_texts: ['nur den Erwachsenen'] },
+  { id: 'ri210', name: 'Karte über den Eingang, Ja: eine Zeile, Knöpfe und Sperre weg, eine Antwort', kind: 'hitl', text: 'Kernprobe eins Stelle vormerken', gate_decision: 'approve',
+    scenarios: [{ match: 'Kernprobe eins', calls: [{ tool: 'Call_agent_career_advisor_' }, { tool: 'tool_record_job_match', args: { title: 'Kernprobe eins Stelle vormerken', employer: 'Beispiel GmbH' } }], final: 'Kernprobe eins steht auf der Liste.' }],
+    expect_answer: 'Kernprobe eins steht auf der Liste.', check_sql: "SELECT count(*) = 1 FROM career.job_matches WHERE title = 'Kernprobe eins Stelle vormerken' AND employer = 'Beispiel GmbH'",
+    post_sql: "DELETE FROM career.job_matches WHERE title = 'Kernprobe eins Stelle vormerken'; DELETE FROM agent.chat_prompts WHERE chat_id = '880055071';" },
+];
+const CASES = [...loadIngressCases(), ...OWN];
 const SHARDS = 5;
 
 // Fälle, denen im Kern noch etwas fehlt. Sie laufen mit und zählen als ungeprüft; wird einer grün, ist der Test rot und die Zeile muss weg.
@@ -19,9 +39,18 @@ const REPLACED = ['ri52'];
 const reasonOf = (id: string): string | undefined => Object.entries(UNCHECKED).find(([, ids]) => ids.includes(id))?.[0];
 
 test('jeder Fall ist geladen, jede Ausnahme nennt einen Fall genau einmal', () => {
-  assert.equal(CASES.length, 257);
+  assert.equal(CASES.length, 264);
   const listed = [...Object.values(UNCHECKED).flat(), ...REPLACED];
   assert.deepEqual(listed.filter((id, i) => listed.indexOf(id) !== i || !CASES.some((c) => c.id === id)), []);
+});
+
+// Fälle, die vorher nur gegen gebaute Abläufe liefen (Vergleichs-Lauf, infra_cases.json, feste Fälle von mock_route_test.ps1).
+const RESCUED = ['draft-fail', 'memory-all-rounds', 'gt01', 'gt03', 'gt04', 'gt05', 'gt06', 'gt07', 'gt08', 'ri210', 'ri211', 'oc84', 'oc85', 'oc86',
+  'me01', 'me02', 'me03', 'me04', 'me05', 'se01', 'se02', 'se03'];
+test('jeder gerettete Fall läuft im Kern: als Eingangs-Fall, als Schreib-Fall mit seinen Nachrichten oder als Test mit seiner Kennung', () => {
+  const titles = [...readFileSync(join(import.meta.dirname, 'restart.test.ts'), 'utf8').matchAll(/^test\('(\w+): /gm)].map((m) => m[1]!);
+  const played = [...CASES.map((c) => c.id), ...loadE2eCases().filter((c) => !specProblem(c.spec, 'kern')).map((c) => c.spec.id), ...titles];
+  assert.deepEqual(RESCUED.filter((id) => !played.includes(id)), []);
 });
 
 test('Verteiler-Fälle: jedes Ziel ist dabei, die Felder kommen übersetzt an, ein unbekanntes Feld bricht ab', () => {
@@ -36,6 +65,8 @@ test('Verteiler-Fälle: jedes Ziel ist dabei, die Felder kommen übersetzt an, e
 test('Verteiler-Fälle: eine Reaktion ohne Text ist nicht dabei, ein ausgewählter Fall ohne Drehbuch bricht ab', () => {
   const pick = (...all: Record<string, unknown>[]): string[] => pickRouteCases(all, [{ match: 'kontostand' }]).map((c) => c.id);
   const known = { id: 'a', task: 'Mein Kontostand?', expected_route: 'finance' };
+  const file = { id: 'datei', task: 'Kontostand [attachment file_id=x type=document ext=csv]', expected_route: 'finance' };
+  assert.deepEqual(pick(file, known, { ...file, id: 'vorbereitet', setup_sql: 'A' }), ['a', 'vorbereitet']);
   assert.deepEqual(pick({ id: 'leer', task: 'Danke', expected_route: null, setup_sql: 'A', expect_body_empty: true }, known, { ...known, id: 'zweiter', task: 'Ohne Drehbuch' }), ['a']);
   assert.throws(() => pick(known, { id: 'b', task: 'Wetter?', expected_route: null }, { id: 'c', task: 'Termin?', expected_route: 'monitor' }), /ohne Drehbuch.*: b, c$/);
 });

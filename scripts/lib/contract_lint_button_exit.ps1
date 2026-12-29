@@ -91,6 +91,13 @@ foreach ($wf in (Get-ChildItem (Join-Path $pkgDir '*\workflows\*.json') -ErrorAc
 }
 $gp = @(Get-PhotoButtonKey "const a = U.t('x.list.show');`nreturn { btn_text: U.t('x.list.show_text'), button: { text: U.t(n ? 'x.a' : 'x.b') } };")
 if ((@($gp) -join ',') -ne 'x.list.show_text,x.a,x.b') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Foto-Knopf-Erkennung verfehlt: $(@($gp) -join ',')") }
+# Dienst kern: Knoepfe stehen als { text: ...text('<key>'), data: ... } im Code.
+function Get-KernButtonKey([string]$Code) {
+    @(foreach ($m in [regex]::Matches($Code, "\{\s*text:\s*([^{}]*(?:\{[^{}]*\}[^{}]*)*?),\s*data:")) { foreach ($k in [regex]::Matches($m.Groups[1].Value, "'([a-z0-9_]+\.[a-z0-9_.]+)'")) { $k.Groups[1].Value } })
+}
+foreach ($src in $kernFiles) { $beUsed += @(Get-KernButtonKey $src.Text | Where-Object { $beCat.ContainsKey($_) }) }
+$gn = @(Get-KernButtonKey "note({ text: t.text('x.note') }); buttons: [[{ text: t.text(n ? 'x.a' : 'x.b', { n: 1 }), data: ``help:`${n}`` }]]") -join ','
+if ($gn -ne 'x.a,x.b') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Knopf-Erkennung im Dienst verfehlt: $gn") }
 foreach ($k in (Get-MissingDoneKey $beCat $beUsed)) { $errors.Add("KNOPF-AUSGANG: Knopf-Text '$k' ohne Vergangenheitsform '${k}_done' im Katalog (de/en/ko) -- die getippte Nachricht zeigte sonst nur 'Gewählt: <Knopftext>'.") }
 # Gegenprobe: ein Knopf ohne _done wird gemeldet, mit _done nicht, Start-App-Knoepfe und benutzte Keys werden mitgezaehlt.
 $g = Get-MissingDoneKey @{ 'x.a.btn_go' = 1; 'x.a.btn_ok' = 1; 'x.a.btn_ok_done' = 1; 'core.desktop.kit.button' = 1; 'x.hitl.yes' = 1; 'x.a.pause_btn' = 1; 'core.app.menu_button' = 1 } @('x.hitl.yes')
@@ -182,7 +189,7 @@ if ((@($gg) -join ',') -ne "a.btn_x ('Was jetzt?'),b.btn_y ('✅ Weiter')") { $e
 # als Zeile unter der getippten Nachricht (edit.append bzw. Vergangenheitsform); eine neue Nachricht danach bringt nur Neues.
 # Eine neue Nachricht mit Knopf beginnt mit dem Neuen und wiederholt die Zeile nicht (liest der Agent reviewer).
 # Deterministisch: jede reply eines Handlers ($beFns) traegt Knoepfe ('buttons') oder ihr Text-Key steht mit Grund in $beReplyOk;
-# jeder Telegram-Send der festen Orchestrator-Arme (orchestrator/callbacks.ps1) steht mit Grund in $beFixedSendOk. Nicht erkannt:
+# jeder Telegram-Send der festen Orchestrator-Arme (orchestrator/callbacks.ps1) steht mit Grund in $beFixedSendOk (im Dienst kern callbacks/fixed.ts). Nicht erkannt:
 # eine reply, die erst in einer Variable entsteht (dafuer der DB-Test des Handlers), und ob ein Knopf-Text die Tatsache wiederholt.
 $beReplyOk = Get-LintAllowMap 'contract_lint' 'beReplyOk'
 $beFixedSendOk = Get-LintAllowMap 'contract_lint' 'beFixedSendOk'
@@ -208,8 +215,25 @@ foreach ($fn in $beFns.Keys) {
         $errors.Add("KNOPF-AUSGANG: $fn ($($b.File)) schickt nach dem Tipp eine neue Nachricht ohne Knopf ($k) -- die Bestaetigung gehoert als Zeile in edit.append (nichts doppelt); nur eine Frage mit Grund in `$beReplyOk.")
     }
 }
+# Dienst kern: Sende-Stellen der festen Arme (callbacks/fixed.ts) ohne Eintrag, als '<Funktion>: <Text-Key>', ohne woertlichen Key mit dem Ausdruck.
+function Get-FixedArmSend([string]$Code, [hashtable]$Ok) {
+    $mask = Get-TsMask $Code
+    @(foreach ($m in [regex]::Matches($mask, '\.send[A-Z]\w*\(')) {
+        $what = Get-Span $Code (Get-ArgSpans $mask ($m.Index + $m.Length - 1))[1]
+        if ($what -match "'([a-z0-9_]+\.[a-z0-9_.]+)'") { $what = $Matches[1] }
+        $arm = @([regex]::Matches($mask.Substring(0, $m.Index), '(?m)^(?:export )?(?:async function|function|const) (\w+)'))[-1]
+        $k = "$($arm.Groups[1].Value): $what"
+        if (-not $Ok.ContainsKey($k)) { $k }
+    })
+}
+$gf = @(Get-FixedArmSend "async function one(t) {`n  tg.sendText(t.uid, await t.text('x.done', { a: 1 })); tg.sendText(r.member_chat_id, hi);`n}`nconst two = (k) => async (t) => {`n  tg.sendText(t.uid, await t.text(k), { buttons: [[]] }); tg.sendPhoto(to, png); tg.sendText(t.uid, t.text('x.ok'));`n};" @{ 'two: x.ok' = 'Grund' }) -join ','
+if ($gf -cne 'one: x.done,one: hi,two: await t.text(k),two: png') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der festen Arme im Dienst verfehlt: $gf") }
 $beCbFile = Join-Path $pkgDir 'core\build\workflows\orchestrator\callbacks.ps1'
-if (Test-Path $beCbFile) {
+if ($kernSources['core'].Count) {
+    $beArms = @($kernSources['core'] | Where-Object { $_.Rel -ceq 'provisioning/kern/src/ingress/callbacks/fixed.ts' })
+    if (-not $beArms.Count) { $errors.Add('KNOPF-AUSGANG: provisioning/kern/src/ingress/callbacks/fixed.ts fehlt -- Pruefung der festen Arme liefe leer.') }
+    foreach ($k in @($beArms | ForEach-Object { Get-FixedArmSend $_.Text $beFixedSendOk })) { $errors.Add("KNOPF-AUSGANG: ein fester Arm (callbacks/fixed.ts) sendet nach dem Tipp eine neue Nachricht ($k) -- die Bestaetigung gehoert als Zeile unter die getippte Nachricht (t.mark mit append); Ausnahme nur mit Grund in `$beFixedSendOk.") }
+} elseif (Test-Path $beCbFile) {
     foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($beCbFile), "New-Telegram\w*Send\w*Node\s+'([^']+)'")) {
         if (-not $beFixedSendOk.ContainsKey($m.Groups[1].Value)) {
             $errors.Add("KNOPF-AUSGANG: fester Orchestrator-Arm sendet nach dem Tipp eine neue Nachricht ('$($m.Groups[1].Value)', orchestrator/callbacks.ps1) -- die Bestaetigung gehoert als Zeile unter die getippte Nachricht (New-MarkTappedFixedArmsNode -AppendExpr); Ausnahme nur mit Grund in `$beFixedSendOk.")

@@ -1,5 +1,5 @@
 // Werkzeuge für vereinbarte Plan-Einträge, „Eintrag prüfen“, Wünsche und Kontohinweise. Karten, Absagen und Antworten sind mit dem
-// n8n-Ablauf verglichen: bei core mit dem gebauten, bei den Finanzen mit dem letzten (fixtures/shipped/handoff_tools.json).
+// n8n-Ablauf verglichen: bei core fixtures/shipped/handoff_core.json, bei den Finanzen handoff_tools.json.
 // Beschreibung und Felder der zwei Finanz-Werkzeuge vergleicht finance_lib.test.ts.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -14,7 +14,7 @@ const HINTS = ['account_coverage:12', 'statement_stale:14'];
 before(async () => {
   bench.finance = await toolBench('finance', 'finance', { shipped: 'handoff_tools' });
   await bench.finance.admin.many("INSERT INTO finance.accounts (name, account_type) VALUES ('Musterkonto', 'cash')");
-  bench.core = await toolBench('core', 'finance_advisor');
+  bench.core = await toolBench('core', 'finance_advisor', { shipped: 'handoff_core' });
   const { admin } = bench.core;
   await seedRegistries(admin, 'finance');
   await admin.many(`CREATE FUNCTION core.fn_t_hints(text) RETURNS jsonb LANGUAGE sql AS $f$ SELECT '${JSON.stringify(HINTS.map((key) => ({ key })))}'::jsonb $f$`);
@@ -64,7 +64,7 @@ const CASES: Case[] = [
   { ...CORRECTION, title: 'Korrektur, nur Pflichtfelder', input: { kind: 'other', text: 'Rücklage 60 € im Monat' },
     result: { status: 'open', blocked_code: '' }, saved: { kept: 'done', status: 'open', code: null, text: 'Rücklage 60 € im Monat', why: null } },
   { ...CORRECTION, title: 'Korrektur, die sich noch nicht eintragen lässt', input: { kind: 'recurring_payment', text: 'Rate 60 € im Monat', why: 'So steht es im Plan.',
-    payload: JSON.stringify({ name: 'Rate', account_name: 'Nirgends', direction: 'expense', amount: 60, schedule_unit: 'month', first_payment_date: '2027-01-15' }) },
+    payload: JSON.stringify({ name: 'Rate', account_name: 'Nirgends', direction: 'expense', amount: 60, schedule_unit: 'month', first_payment_date: '2035-01-15' }) },
     result: { status: 'deferred', blocked_code: 'target_missing' }, saved: { kept: 'done', status: 'deferred', code: 'target_missing', text: 'Rate 60 € im Monat', why: 'So steht es im Plan.' } },
   { title: 'Wunsch an den Owner', pkg: 'core', tool: 'record_plan_wish', who: PARTNER, input: { domain: 'finance', wish_text: 'Bitte mehr Rücklage' }, state: WISH,
     no: [['declined', { wishes: null }]], result: { plan_version: 3 }, saved: { wishes: ['kern_lena: Bitte mehr Rücklage'] } },
@@ -90,7 +90,7 @@ for (const c of CASES) {
     const parked = await b.card(c.tool, input, who);
     const { ok, handoff_task_id, wish_id, note, ...rest } = await b.commit(parked);
     assert.deepEqual([ok, rest], [true, c.result]);
-    if (c.tool === 'record_handoff_correction') assert.equal(note, await b.shipped(c.tool, input)('Return', 'note'));
+    if (c.tool === 'record_handoff_correction') assert.equal(note, await b.recorded(`${c.title}: Antwort`, () => b.shipped(c.tool, input)('Return', 'note')));
     else assert.equal(note, undefined);
     assert.deepEqual([await stateOf(b, c.state, entry), await writesOf(b, parked.ctx)], [{ id: handoff_task_id ?? wish_id, ...c.saved }, WRITTEN]);
     assert.deepEqual(b.alerts, []);
@@ -131,6 +131,8 @@ test('Absage der Datenbank kommt vor der Karte, im Wortlaut des n8n-Ablaufs', as
 test('defer_hint und record_handoff_check: ein Vermerk ohne Karte, die Absage im Wortlaut des gebauten Ablaufs', async () => {
   const b = bench.core;
   const ids = [await newEntry(b, 'done'), await newEntry(b, 'done')];
+  // Feste Nummer: Sie steht im Sollwert, und jeder Vergleich davor verbraucht welche.
+  await b.admin.many("SELECT setval(pg_get_serial_sequence('agent.handoff_tasks', 'id'), 9000)");
   const open = await newEntry(b, 'working');
   const DONE: [tool: string, input: JsonObject, result: JsonObject, state: string, want: unknown][] = [
     ['defer_hint', { key: HINTS[0]! }, { key: HINTS[0]! }, "SELECT core.fn_advisor_hint_state('finance')->'deferred' AS r", [HINTS[0]]],

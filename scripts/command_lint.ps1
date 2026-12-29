@@ -11,6 +11,8 @@
 #   plus Registry-Selbstkonsistenz (cmd-Form, visibility-Enum, keine Dubletten, keine description im Manifest), genau ein
 #   Switch-Node 'Command router' im Bau und der Menue-Text je Sprache
 #   (Katalog-Key <pkg>.cmd.<name>, nicht leer, Laengen-Cap; docs/package-contract.md §3.11).
+# Steht core im Dienst kern (Manifest "runtime": "kern"), gibt es keinen Switch: Dann zaehlen die '/xxx'-Texte aus
+# provisioning/kern/src/ingress/commands.ts und die Manifest-Eintraege mit dispatch (die nimmt dieselbe Datei aus den Manifesten).
 # Aufruf: .\scripts\command_lint.ps1 [-Verbose]   (-Verbose listet die im Router behandelten Befehle)
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Substrat.
 param([switch]$Verbose)
@@ -21,12 +23,45 @@ $u8 = New-Object System.Text.UTF8Encoding($false)
 $fails = 0
 function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails++ }
 
+. (Join-Path $PSScriptRoot 'lib\config_reads.ps1')
+. (Join-Path $PSScriptRoot 'lib\test_common.ps1')
+
+# Befehle des Dienstes: @{ found (Datei gelesen); cmds }. $null, solange core in n8n laeuft.
+function Get-KernCommands([string]$Root) {
+    $src = @(Get-KernSources (Join-Path $Root 'packages' 'core'))
+    if (-not $src.Count) { return $null }
+    $file = @($src | Where-Object { $_.Rel -ceq 'provisioning/kern/src/ingress/commands.ts' })
+    $cmds = @(foreach ($f in $file) { foreach ($l in (Get-TsLiterals $f.Text)) { if ($l.Text -cmatch '^/[a-z][a-z0-9_]*$') { $l.Text } } })
+    return @{ found = $file.Count -eq 1 -and $cmds.Count -gt 0; cmds = @($cmds | Select-Object -Unique) }
+}
+
+# Behandelt <-> registriert, beidseitig -> Fehlertexte.
+function Compare-Commands([string[]]$Handled, [string[]]$Registered, [string]$Place) {
+    # (a) jeder behandelte Nicht-Hidden-Befehl ist registriert
+    foreach ($cmd in ($Handled | Sort-Object)) {
+        if ($cmd -notin $hidden -and $cmd -notin $Registered) { "Router behandelt '$cmd' ($Place), aber es ist in KEINEM manifest commands.list (un-katalogisiertes Command)" }
+    }
+    # (b) kein Orphan
+    foreach ($cmd in ($Registered | Sort-Object)) { if ($cmd -notin $Handled) { "registry: '$cmd' ist registriert, aber NICHT im $Place verdrahtet (Orphan)" } }
+}
+
 # --- Hidden-Allowlist: deterministische Befehle, die bewusst nicht im Menue stehen ---
 #   /start = Telegram-Spezial (auto-invoked beim Erstkontakt); /hilfe = DE-Alias von /help, /sprache = DE-Alias
 #   von /language, /erinnerungen = DE-Alias von /reminders, /kosten = DE-Alias von /costs, /offen = DE-Alias von /open (jeweils selber Branch).
 $hidden = @('/start', '/hilfe', '/sprache', '/erinnerungen', '/kosten', '/offen')
 $descCap = 48   # Kuerze-Cap fuer ein aufgeraeumtes Menue (Telegram-Hard-Limit der description: 256)
 $langs = @((([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages\core\manifest.json'), $u8) | ConvertFrom-Json).languages.list) | ForEach-Object { [string]$_.code })
+
+# --- Selbst-Assert: ein erfundener Baum ohne Ablaeufe, core im Dienst ---
+foreach ($c in @(
+        @{ rt = 'kern'; ts = "switch (n) { case '/zza': case '/hilfe': return; } // '/weg'`nif (n === '/zzb') a('x /zzc');"; want = "Router behandelt '/zzb'|registry: '/zzd'" }
+        @{ rt = 'kern'; ts = 'export {};'; want = 'leer' }
+        @{ rt = 'n8n'; ts = "'/zzb'"; want = 'n8n' })) {
+    $tree = New-TestTree @{ 'packages/core/manifest.json' = "{ `"runtime`": `"$($c.rt)`" }"; 'provisioning/kern/src/ingress/commands.ts' = $c.ts }
+    try { $k = Get-KernCommands $tree } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
+    $got = if (-not $k) { 'n8n' } elseif (-not $k.found) { 'leer' } else { @(Compare-Commands $k.cmds @('/zza', '/zzd') 'x' | ForEach-Object { [regex]::Match($_, "^[^']*'[^']*'").Value }) -join '|' }
+    if ($got -cne $c.want) { Fail "Selbst-Assert Dienst: '$($c.ts)' ($($c.rt)) -> erwartet '$($c.want)', gefunden '$got' -- Erkennung defekt" }
+}
 
 $locCache = @{}
 function Get-Locale([string]$Pkg, [string]$Lang) {
@@ -40,6 +75,7 @@ function Get-Locale([string]$Pkg, [string]$Lang) {
 
 # --- (1) Registry laden, Selbstkonsistenz, Menue-Texte; nebenbei die Tail-Bodies je Sprache fuer (c) ---
 $registered = @{}            # cmd -> visibility
+$dispatched = @()            # Befehle, die ein Agent beantwortet
 $tailBodies = @{}            # lang -> List[string]
 foreach ($l in $langs) { $tailBodies[$l] = New-Object System.Collections.Generic.List[string] }
 foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))) {
@@ -64,6 +100,7 @@ foreach ($mf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\manifest.json'))
             elseif ($desc.Length -gt $descCap)      { Fail "registry: '$cmd' Menue-Text $key ($l) $($desc.Length) Zeichen > $descCap (Kuerze-Cap; Telegram-Hard-Limit 256)" }
         }
         $registered[$cmd] = $vis
+        if ($c.dispatch) { $dispatched += $cmd }
     }
 }
 
@@ -82,7 +119,12 @@ foreach ($file in (Get-ChildItem $wfDirs -Filter '*.json')) {
     }
 }
 $handled = @{}
-if ($routerNodes.Count -ne 1) {
+$kern = Get-KernCommands $RepoRoot
+if ($kern) {
+    if (-not $kern.found) { Fail 'core steht im Dienst kern, aber provisioning/kern/src/ingress/commands.ts fehlt oder nennt keinen Befehl (umbenannt?)' }
+    foreach ($cmd in $kern.cmds + $dispatched) { $handled[$cmd] = $true }
+    foreach ($e in (Compare-Commands @($handled.Keys) @($registered.Keys) 'Dienst (ingress/commands.ts)')) { Fail $e }
+} elseif ($routerNodes.Count -ne 1) {
     Fail "Genau EIN Switch-Node 'Command router' erwartet, $($routerNodes.Count) gefunden (Rename/Build-Drift?)"
 } else {
     foreach ($r in $routerNodes[0].parameters.rules.values) {
@@ -93,15 +135,7 @@ if ($routerNodes.Count -ne 1) {
             }
         }
     }
-    # (a) jeder behandelte Nicht-Hidden-Befehl ist registriert
-    foreach ($cmd in ($handled.Keys | Sort-Object)) {
-        if ($hidden -contains $cmd) { continue }
-        if (-not $registered.ContainsKey($cmd)) { Fail "Router behandelt '$cmd', aber es ist in KEINEM manifest commands.list (un-katalogisiertes Command)" }
-    }
-    # (b) kein Orphan
-    foreach ($cmd in ($registered.Keys | Sort-Object)) {
-        if (-not $handled.ContainsKey($cmd)) { Fail "registry: '$cmd' ist registriert, aber NICHT im 'Command router' verdrahtet (Orphan)" }
-    }
+    foreach ($e in (Compare-Commands @($handled.Keys) @($registered.Keys) "'Command router'")) { Fail $e }
 }
 if ($Verbose) { Write-Host "  handled = $(@($handled.Keys | Sort-Object) -join ', ')" -ForegroundColor DarkGray }
 

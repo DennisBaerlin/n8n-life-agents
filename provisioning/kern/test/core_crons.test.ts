@@ -1,5 +1,5 @@
-// Zeitpläne des Grundpakets ohne den Wächter (monitor.test.ts). Maßstab der Nachrichten sind die Knoten der gebauten n8n-Abläufe,
-// Vorlage der Lebenszeichen-Fälle ist tests/agent/core/cron_text_cases.json.
+// Zeitpläne des Grundpakets ohne den Wächter (monitor.test.ts). Maßstab der Nachrichten sind die Knoten der n8n-Abläufe
+// (fixtures/shipped/core_crons.json), Vorlage der Lebenszeichen-Fälle ist tests/agent/core/cron_text_cases.json.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,7 +20,7 @@ import type { CronBench } from './cron_bench.ts';
 import { freshDb, household, mocks, OWNER, ownModel, PARTNER, REPO, runSql, text } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
-import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
+import { builtNodes, coreValues, evaluate, nodeOf } from './tool_bench.ts';
 
 let db: Db;
 let admin: Queryable;
@@ -28,6 +28,7 @@ let drop: () => Promise<void>;
 let m: Mocks;
 let c: CronBench;
 let adviceModel: string;
+let v: ReturnType<typeof coreValues>;
 
 const SECTIONS = `INSERT INTO finance.onboarding_state (section_key, ord, label, status) VALUES ('accounts', 1, 'Konten', 'completed');
   INSERT INTO career.onboarding_state (section_key, ord, label, person_id, status, for_roles) SELECT 'profile_basics', 1, 'Profil', p, 'completed', '{owner,partner}' FROM unnest(ARRAY['kern_erika', 'kern_lena']) p;`;
@@ -50,14 +51,14 @@ before(async () => {
     [JSON.stringify({ facts: { target_roles: [{ title: 'Kern-Test Gärtnerin', required_skills: [{ name: 'Kern-Test Baumschnitt', level: 'advanced' }] }] } })]);
   m = await mocks();
   c = cronBench({ db, admin }, m);
+  v = coreValues('core_crons', (await admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d);
   adviceModel = await ownModel(admin, 'advisor_review');
   await admin.many("UPDATE core.config SET value = 'true' WHERE category = 'cron_enable'");
 });
-after(async () => { await m?.stop(); await drop?.(); });
+after(async () => { await m?.stop(); await drop?.(); v?.check(); });
 beforeEach(async () => { await c.reset(); await m.tgSwitch('fail', { method: 'sendMessage', off: 1 }); });
 
-const query = async (workflow: string, node: string, params?: JsonObject): Promise<JsonObject> =>
-  (await admin.one<JsonObject>(nodeOf(builtNodes('core', workflow), node).parameters.query!.replace(/^=/, ''), params && [JSON.stringify(params)]))!;
+const shippedMorning = (what: string) => v.recorded(`morning: ${what}`, () => c.shippedMorning());
 
 // ---- Rückblick ----------------------------------------------------------------------------------------------------
 test('review: Bericht wie in n8n, ohne Ton, je Person mit Namen; setzt nie Merker, ohne Modell geht der fertige Text hinaus, Berater mit eigenem Zeitplan fehlen', async () => {
@@ -67,12 +68,15 @@ test('review: Bericht wie in n8n, ohne Ton, je Person mit Namen; setzt nie Merke
   for (const [lang, answer, usable] of [['de', { final: 'Freundlich formuliert.' }, true], ['ko', { final: 'x', http_status: 400 }, false]] as const) {
     await c.setLang(0, lang);
     await m.scenarios([{ match: 'periodic advisor check-in', ...answer }]);
-    const want = await c.shipped('core', flow, 'Evaluate advisors', 'Build message');
-    assert.ok(String(want.det_text).includes('Lena:\n') && String(want.det_text).includes('----------'), String(want.det_text));
+    const want = await v.recorded(`review: ${lang}`, async () => {
+      const built = await c.shipped('core', flow, 'Evaluate advisors', 'Build message');
+      const lead = (nodeOf(builtNodes('core', flow), 'Phrase message').parameters as unknown as { text: string }).text;
+      return { text: String(built.det_text), sent: shippedSend('core', flow, 'Send review', { 'Build message': built }, { message: usable ? answer.final : built.det_text! }), task: evaluate(lead, {}, { $json: built }) };
+    });
+    assert.ok(want.text.includes('Lena:\n') && want.text.includes('----------'), want.text);
     const { sent, prompts, rows } = await c.run('core.review');
-    assert.deepEqual(sent, [{ ...shippedSend('core', flow, 'Send review', { 'Build message': want }, { message: usable ? answer.final : want.det_text! }), silent: true }], lang);
-    const lead = (nodeOf(builtNodes('core', flow), 'Phrase message').parameters as unknown as { text: string }).text;
-    assert.deepEqual(prompts.map((p) => [p.task, p.model]), [[evaluate(lead, {}, { $json: want }), adviceModel]]);
+    assert.deepEqual(sent, [{ ...want.sent, silent: true }], lang);
+    assert.deepEqual(prompts.map((p) => [p.task, p.model]), [[want.task, adviceModel]]);
     assert.equal(rows.find((r) => /^model_(call|error)$/.test(r.event))!.fields.wf, flow);
     assert.deepEqual(await admin.many('SELECT 1 FROM core.notification_state UNION ALL SELECT 1 FROM core.proactive_budget'), []);
   }
@@ -95,6 +99,7 @@ const say = async (said: string | null, chat = OWNER, task = said ?? '') => {
 };
 const SWITCHED = previousReply({ agent: 'agent.monitor', agents: [], reply: 'Kern-Test geheim' }, 'guide');
 const watermark = async () => (await admin.one<{ id: number }>("SELECT (SELECT last_seen_id FROM agent.guide_learn_watermark WHERE agent_name = 'guide') = (SELECT max(id) FROM agent.guide_chat_memory WHERE message->>'type' = 'human' AND session_id = $1) AS id", [String(OWNER)]))!.id;
+const newest = async () => (await admin.one<{ source_id: number }>('SELECT source_id FROM core.fn_collect_chat_since() ORDER BY agent_name, source_id LIMIT 1'))!.source_id;
 const proposals = () => admin.many<{ id: string; proposed_value: string; status: string }>('SELECT id, proposed_value, status FROM agent.guide_learn_candidates ORDER BY id');
 
 test('learn_context: Vom Gedächtnis des Kerns gehen nur Worte des Owners ans Modell, ohne Wechsel-Block und Datei-Marken', async () => {
@@ -116,8 +121,12 @@ test('learn_context: Auftrag wie in n8n, speichert nur Vorschläge und schickt n
   await say(news, OWNER, news + SWITCHED);
   await say('Kern-Test Nachricht der Partnerin', PARTNER);
   await c.setLang(0, 'ko');
-  const [before, nodes, collected] = [await contexts(), builtNodes('core', LEARN), await query(LEARN, 'Collect chat')];
-  const [{ source_id }] = JSON.parse(String(collected.rows)) as [{ source_id: number }];
+  const [before, source_id] = [await contexts(), await newest()];
+  const want = await v.recorded('learn_context: Auftrag', async () => {
+    const nodes = builtNodes('core', LEARN);
+    const collected = (await admin.one<JsonObject>(nodeOf(nodes, 'Collect chat').parameters.query!.replace(/^=/, '')))!;
+    return String(runCode(nodes, 'Build prompt', [{}], { 'Collect chat': [collected] })[0]!.prompt);
+  });
   const from = { agent_name: 'guide', source_id };
   await m.scenarios([{ match: 'You extract DURABLE', final: `\`\`\`json\n${JSON.stringify([
     { target_kind: 'fact', context_name: 'family', person_slug: 'kern_lena', field: 'last_name', value: 'Musterfrau', ...from, rationale: 'Kern-Test Grund' },
@@ -126,7 +135,6 @@ test('learn_context: Auftrag wie in n8n, speichert nur Vorschläge und schickt n
 
   const { sent, prompts, rows, ran } = await c.run('core.learn_context');
   assert.deepEqual([ran, sent], [true, []], JSON.stringify(rows));
-  const want = String(runCode(nodes, 'Build prompt', [{}], { 'Collect chat': [collected] })[0]!.prompt);
   assert.ok(want.includes('ziehen im Mai um.') && want.includes('ko (한국어)') && !/geheim|Partnerin/.test(want), want);
   assert.deepEqual(prompts.map((p) => [p.task, p.model, p.max_tokens, p.has_system]), [[want, model, 16_000, false]]);
   assert.equal(rows.find((r) => r.event === 'model_call')!.fields.wf, LEARN);
@@ -159,7 +167,7 @@ test('learn_context: Ein Vorschlag mit unlesbarer Nummer der Nachricht oder ohne
   // Sonst hielte die Tagesgrenze den Vorschlag zurück.
   await admin.many('DELETE FROM agent.guide_learn_candidates');
   await say('Kern-Test: Wir mögen Seen');
-  const [{ source_id }] = JSON.parse(String((await query(LEARN, 'Collect chat')).rows)) as [{ source_id: number }];
+  const source_id = await newest();
   const note = (id: Json, value: string): JsonObject => ({ target_kind: 'note', context_name: 'family', value, agent_name: 'guide', source_id: id });
   const { target_kind: _kind, ...kindless } = note(source_id, 'Kern-Test ohne Art');
   await m.scenarios([{ match: 'You extract DURABLE', final: JSON.stringify([...['msg 123', 123.5, 1e20, { a: 1 }, [source_id]].map((id) => note(id, 'Kern-Test kaputt')), kindless, null, note(String(source_id), 'Kern-Test mag Seen')]) }]);
@@ -191,7 +199,7 @@ test('morning: je Person eine Nachricht in ihrer Sprache wie in n8n; nicht angek
   await sectionOpen('finance.onboarding_state', true);
   await sectionOpen('career.onboarding_state', true);
   await daysAgo(20);
-  const both = await c.shippedMorning();
+  const both = await shippedMorning('beide Personen');
   assert.deepEqual(both.map((w) => [w.chat, w.buttons[0]![0]![1]]), [[String(OWNER), 'onboarding:finance:accounts'], [String(PARTNER), 'onboarding:career:profile_basics']]);
   assert.ok(both[1]!.text.startsWith(text('core.nudge.stage1', 'en').split('{step}')[0]!), both[1]!.text);
   // Die Attrappe zeichnet auch die abgelehnte Nachricht auf.
@@ -201,12 +209,12 @@ test('morning: je Person eine Nachricht in ihrer Sprache wie in n8n; nicht angek
   assert.deepEqual([(await c.latches('onboarding_nudge')).length, (await c.run('core.morning')).sent], [1, []]);
 
   await later(1);
-  const again = await c.shippedMorning();
+  const again = await shippedMorning('am nächsten Tag');
   assert.deepEqual(again, [both[0]]);
   assert.deepEqual((await c.run('core.morning')).sent, again);
 
   await later(8);
-  const last = await c.shippedMorning();
+  const last = await shippedMorning('letzte Stufe');
   assert.deepEqual([last.length, last[1]!.text.startsWith(text('core.nudge.stage2', 'en').split('{step}')[0]!)], [2, true]);
   assert.deepEqual((await c.run('core.morning')).sent, last);
   await later(8);
@@ -219,13 +227,13 @@ test('morning: Ein angefangener Plan geht der Einrichtung vor; eine kaputte Quel
       jsonb_build_object('emergency_reserve', jsonb_build_object('saved_at', now() - interval '20 days')));`);
   await sectionOpen('career.onboarding_state', true);
   await daysAgo(20);
-  const want = await c.shippedMorning();
+  const want = await shippedMorning('angefangener Plan');
   assert.deepEqual(want.map((w) => [w.chat, w.buttons[0]![0]![1]!.replace(/\d+$/, 'n')]), [[String(OWNER), 'plan:resume:finance:n'], [String(PARTNER), 'onboarding:career:profile_basics']]);
   assert.deepEqual((await c.run('core.morning')).sent, want);
 
   await runSql(db, 'DELETE FROM core.notification_state; DELETE FROM core.proactive_budget;');
   await c.setConfig('advisor', 'resume_first_days', '14');
-  const one = await c.shippedMorning();
+  const one = await shippedMorning('eine Quelle kaputt');
   const broken = await c.run('core.morning');
   const quiet = await c.run('core.morning');
   await c.setConfig('advisor', 'resume_first_days', '4');
@@ -275,9 +283,11 @@ test('morning: Der nächste Schritt zum Plan kommt für sich allein mit Fußzeil
 test('morning: Eine gemerkte Störung steht dort wie in n8n', async () => {
   const alert = makeErrorNotifier({ db, tg: { sendText: () => assert.fail('sofort gesendet') } as unknown as CronContext['tg'], log: () => {}, ownerChatId: String(OWNER), timeZone: 'Europe/Berlin' });
   await alert('cron kern.test', new KernError('http', 'http_timeout'));
-  const want = await c.shippedMorning();
+  // Die Uhrzeit ist die dieses Laufs.
+  const timeless = <T extends { text: string }>(messages: T[]): T[] => messages.map((x) => ({ ...x, text: x.text.replace(/\b\d\d:\d\d\b/, 'hh:mm') }));
+  const want = await v.recorded('morning: gemerkte Störung', async () => timeless(await c.shippedMorning()));
   assert.deepEqual([want.length, want[0]?.chat, want[0]?.text.includes(text('core.note.error_head'))], [1, String(OWNER), true], JSON.stringify(want));
-  assert.deepEqual((await c.run('core.morning')).sent, want);
+  assert.deepEqual(timeless((await c.run('core.morning')).sent), want);
 });
 
 // ---- Lebenszeichen ------------------------------------------------------------------------------------------------
@@ -352,6 +362,20 @@ test('llm_probe: Antwortet das Modell nicht, bleibt der Zeitplan still und plant
   const tg = { sendText: async (...message: unknown[]) => { said.push(message); return [1]; } } as unknown as CronContext['tg'];
   await probeModel({ db, tg, model: { create: async () => { throw new KernError('model', 'overloaded'); } } }, 'button');
   assert.deepEqual(said, [[String(OWNER), text('core.llm_pause.still_blocked'), { buttons: [[{ text: text('core.llm_pause.btn_check_again'), data: `llm:check:${id}` }]], unasked: true }]]);
+});
+
+test('llm_probe: Bei vollem Nachrichten-Budget kommt die Entwarnung trotzdem, und sie verbraucht keinen Platz', async () => {
+  await runSql(db, `DELETE FROM core.proactive_budget; INSERT INTO core.proactive_budget (person_id, day, slot, class)
+    SELECT p, core.fn_today(), 'kern_test_' || n, 'normal' FROM unnest(ARRAY['kern_erika', 'kern_lena']) p, generate_series(1, core.fn_config_require('core', 'general', 'proactive_daily_max')::int) n`);
+  const budget = () => admin.many('SELECT person_id, day::text, slot, class FROM core.proactive_budget ORDER BY 1, 2, 3');
+  const before = await budget();
+  assert.deepEqual(await admin.many("SELECT p, core.fn_proactive_has_room(p, 'llm_probe') AS room FROM unnest(ARRAY['kern_erika', 'kern_lena']) p"), [{ p: 'kern_erika', room: false }, { p: 'kern_lena', room: false }]);
+  await m.scenarios([{ match: 'ping', final: 'o' }]);
+  await pause('-1 minute');
+  const { sent, code } = await c.run('core.llm_probe');
+  assert.deepEqual([code, sent.map((s) => s.chat)], [undefined, [String(PARTNER), String(OWNER)]]);
+  assert.deepEqual([(await incident())!.open, await budget()], [false, before]);
+  await runSql(db, 'DELETE FROM core.proactive_budget; DELETE FROM agent.llm_held_messages; DELETE FROM core.llm_incidents;');
 });
 
 test('llm_probe: Endet der Lauf während der Anfrage, zählt das nicht als Antwort des Anbieters', async () => {

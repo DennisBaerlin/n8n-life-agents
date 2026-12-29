@@ -25,7 +25,7 @@
 #   (6b) CROSS-PACKAGE READS: consumes.reads (nicht core.*) braucht ein passendes provides.reads im Provider-Paket.
 #   (7) CRON-ENABLE: jeder Schalter, den ein Gate liest, steht im Manifest (.config.cron_enable.<key>), und umgekehrt (ORPHAN).
 #       Gates = die Postgres-Knoten der Workflows, die Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Host-Schalter) und
-#       core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren (Morgen-Nachricht).
+#       core.fn_reminder_allowed('<key>') in den Quellen der Morgen-Nachricht (Get-ReminderSwitchKeys).
 #   (8) BACKUP-BLOCK-HYGIENE (arch-3 Obj 3 + M4): der manifest-`backup`-Block darf den
 #       Backup-Key und Code-Seeds nie in ein Bundle ziehen. (8a) Schema `core` nie in einem backup-Block
 #       (kein `core.<tabelle>` in full_tables/filtered_tables; kein schema_dump auf einem Paket, das Schema
@@ -117,7 +117,7 @@
 #   (46) WECHSELKURS-ANBIETER: rate_providers-Block gueltig, rate_fn im eigenen Schema mit R__-Datei (scripts/lib/contract_lint_manifest_fn.ps1).
 #   (47) VERTRAUENSGRENZE-SCHLUESSEL (Fortsetzung von (4)): kein $fromAI-Schluessel package/p_package/*_slug/*_person_id; (48) kein reset_*-Werkzeug; (49) kein docker prune und kein --all/-a beim Loeschen in scripts/ (Fortsetzung von (32)); alle in scripts/lib/contract_lint_gate.ps1.
 #
-# PAKETE IM DIENST KERN (Manifest "runtime": "kern"): (1), (7), (9), (12b), (12g), (27), (48) lesen packages/<pkg>/kern/.
+# PAKETE IM DIENST KERN (Manifest "runtime": "kern"): (1), (7), (9), (12b), (12g), (27), (48) lesen packages/<pkg>/kern/, (6) und (9b) bei core im Dienst auch.
 #   Dort uebernehmen der Lader (provisioning/kern/src/loader.ts, rot in coverage.test.ts) (3), (6) und die Form der Felder aus (4), die Tests des
 #   Dienstes (2) (keyWatch in tool_bench.ts), *_id und Identitaet aus (4), (47) (coverage.test.ts), (36) (twin_coverage.test.ts).
 #   (38) -> finance_agent.test.ts (Beschreibung und Felder je Werkzeug gegen die Aufzeichnung). Ohne Nachfolger: HANDOFF in (15).
@@ -434,6 +434,7 @@ function Read-Manifest([string]$Pkg) {
     if (-not (Test-Path $mf)) { return $null }
     return ([System.IO.File]::ReadAllText($mf, $Utf8NoBom) | ConvertFrom-Json)
 }
+. (Join-Path $PSScriptRoot 'lib\contract_lint_manifest_fn.ps1')  # (45) Prompt-Arten, (46) Wechselkurs-Anbieter, Suche im Dienst kern
 $coreMf = Read-Manifest 'core'
 if ($null -eq $coreMf) {
     $errors.Add("SERVICE-ALIAS: packages/core/manifest.json nicht lesbar -- D9-Lint kann nicht laufen.")
@@ -456,7 +457,8 @@ if ($null -eq $coreMf) {
         $wn = $providerAliases[$alias]
         $cnt = if ($wfNameCounts.ContainsKey($wn)) { $wfNameCounts[$wn] } else { 0 }
         if ($cnt -eq 0) {
-            $errors.Add("SERVICE-ALIAS Provider: core provides.services['$alias'] -> '$wn' trifft keinen getrackten Workflow.")
+            if (Test-KernService $wn @($kernSources['core'] | ForEach-Object { $_.Rel })) { continue }
+            $errors.Add("SERVICE-ALIAS Provider: core provides.services['$alias'] -> '$wn' trifft keinen getrackten Workflow$(if ($kernSources['core'].Count) { ' und kein Werkzeug unter packages/core/kern/tools/' }).")
         } elseif ($cnt -gt 1) {
             $errors.Add("SERVICE-ALIAS Provider: core provides.services['$alias'] -> '$wn' ist MEHRDEUTIG ($cnt Workflows gleichen Namens) -- _seed_services-Aufloesung waere nicht eindeutig.")
         }
@@ -623,7 +625,6 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 #     (das Literal ist eingebacken, die provides.crons<->config-Namensentkopplung ist hier egal), dazu die
 #     Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Schalter, die der Host-Teil selbst liest: Kopie der Sicherung).
 # ---------------------------------------------------------------
-. (Join-Path $PSScriptRoot 'lib\contract_lint_manifest_fn.ps1')  # (45) Prompt-Arten, (46) Wechselkurs-Anbieter, Suche im Dienst kern
 $cronEnableRefs = $kernUse.Switches   # "<pkg>|<key>", dazu die aus den Gate-Queries
 $cronEnableRx = "fn_config_get\(\s*'([a-z][a-z0-9_]*)'\s*,\s*'cron_enable'\s*,\s*'([a-z][a-z0-9_]*)'\s*\)"
 foreach ($w in $workflows.Values) {
@@ -674,7 +675,8 @@ foreach ($decl in $cronEnableDeclared) {
 #     extra-Fallback-Ausgabe sieht). Quelle der hartkodierten Arme = der gebaute Orchestrator-Switch (rightValue
 #     je Bedingung, wie command_lint den Command-Router liest), Quelle der Registry-Prefixes = die Manifest-
 #     callback_handlers-Bloecke. Zusaetzlich: das Schema { "<prefix>": { handler_fn, member_permeable } }
-#     validieren (member_permeable steuert die Member-Callback-Route).
+#     validieren (member_permeable steuert die Member-Callback-Route). Steht core im Dienst kern, sind die Arme FIXED in
+#     provisioning/kern/src/ingress/callbacks/fixed.ts und die Vorsilben in dispatch.ts.
 # ---------------------------------------------------------------
 #     Ausnahme (Mitglieder-Pfad): eine Kollision ist erlaubt, wenn die Registry-Zeile member_permeable=true traegt --
 #     dann ist sie nicht tot: der Owner nimmt den Switch-Arm, aufgeloeste Mitglieder gehen am Switch vorbei direkt in
@@ -703,7 +705,10 @@ foreach ($id in $workflows.Keys) {
         }
     }
 }
-if ($cbSwitchCount -ne 1) {
+if ($kernSources['core'].Count) {
+    foreach ($p in @(Get-KernTapPrefixes $kernSources['core'])) { [void]$hardcodedCbPrefixes.Add($p) }
+    if (-not $hardcodedCbPrefixes.Count) { $errors.Add("CALLBACK-DISPATCH: keine festen Knoepfe in provisioning/kern/src/ingress/callbacks/fixed.ts (FIXED) gefunden (umbenannt? -- Prefix-Kollisionscheck kann nicht laufen).") }
+} elseif ($cbSwitchCount -ne 1) {
     $errors.Add("CALLBACK-DISPATCH: genau EIN 'Callback action'-Switch erwartet, $cbSwitchCount gefunden (Rename/Build-Drift -- Prefix-Kollisionscheck kann nicht laufen).")
 }
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
@@ -713,7 +718,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
     foreach ($p in $mf.callback_handlers.PSObject.Properties) {
         if ($p.Name -eq '_comment') { continue }
         if ($hardcodedCbPrefixes.Contains($p.Name) -and -not (Test-CbCollisionAllowed $p.Value)) {
-            $errors.Add("CALLBACK-PREFIX-KOLLISION: packages/$pkg/manifest.json deklariert callback_handlers-Prefix '$($p.Name)', der bereits ein hartkodierter 'Callback action'-Switch-Arm ist -- der Switch faengt ihn zuerst, die Registry-Zeile feuert NIE (tote Bindung). Anderes Prefix waehlen (oder bewusst member_permeable=true: Owner nimmt den Switch, Mitglieder die Registry).")
+            $errors.Add("CALLBACK-PREFIX-KOLLISION: packages/$pkg/manifest.json deklariert callback_handlers-Prefix '$($p.Name)', der bereits ein fester Arm ist ('Callback action'-Switch, im Dienst kern callbacks/fixed.ts und dispatch.ts) -- der faengt ihn zuerst, die Registry-Zeile feuert NIE (tote Bindung). Anderes Prefix waehlen (oder bewusst member_permeable=true: Owner nimmt den Switch, Mitglieder die Registry).")
         }
         # Schema { handler_fn, member_permeable } erzwingen (ein flacher String liesse seed_data
         # .value.handler_fn=null lesen; member_permeable steuert die fail-closed Member-Route).

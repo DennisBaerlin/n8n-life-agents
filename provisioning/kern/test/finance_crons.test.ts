@@ -1,5 +1,5 @@
 // Erinnerungen der Finanzen und ihr Teil der Morgen-Nachricht, das Nachholen der Kurse und der Bank-Zettel im Chat. Maßstab der Texte sind die letzten n8n-Abläufe
-// (fixtures/shipped/finance_crons.json), für die Morgen-Nachricht der gebaute des Kerns. Die Ausgangslagen der Morgen-Nachricht kommen aus tests/agent/finance/cron_text_cases.json. Yahoo
+// (fixtures/shipped/finance_crons.json), für die Morgen-Nachricht der des Kerns (morning_finance.json). Die Ausgangslagen der Morgen-Nachricht kommen aus tests/agent/finance/cron_text_cases.json. Yahoo
 // und der Kurs-Dienst sind Attrappen.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import { namedValues } from './shipped_names.ts';
 import type { NamedValues } from './shipped_names.ts';
-import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
+import { builtNodes, coreValues, evaluate, nodeOf, toolBench } from './tool_bench.ts';
 import type { Items, ToolBench } from './tool_bench.ts';
 
 // ---- Gegenstellen -------------------------------------------------------------------------------------------------
@@ -154,20 +154,25 @@ test('Morgen-Nachricht mit Sachen der Finanzen wie in n8n: Bild, sonst Text; Mer
   t.after(() => painter.stop());
   const [drawn, plain] = [cronBench(b, m, { painter }), cronBench(b, m)];
   for (const agent of ['finance_advisor', 'orchestrator']) await many(`CREATE TABLE IF NOT EXISTS agent.${agent}_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL)`);
+  const morning = coreValues('morning_finance', (await b.admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d);
+  // Der letzte Monat und der Monat nach der letzten Rate liegen nicht jeden Tag gleich weit weg.
+  const { last, month } = (await b.admin.one<{ last: string; month: string }>(`SELECT d::text AS last, to_char(d, 'YYYY"년 "FMMM"월"') AS month FROM (SELECT date_trunc('month', core.fn_today())::date - 1 AS d) x`))!;
+  const timeless = (line: string): string => line.replaceAll(last, '{{Ende des Vormonats}}').replaceAll(month, '{{Vormonat}}').replace(/20\d\d년 \d+월부터/g, '{{Monat danach}}');
   await c.setLang(1, 'en');
   for (const [id, bench, lang, method] of [['ctf03', plain, 'ko', 'sendMessage'], ['ctf04', plain, 'de', 'sendMessage'], ['ctf08', plain, 'ko', 'sendMessage'], ['ctf_bank_todo', plain, 'ko', 'sendMessage'], ['ctf06', plain, 'ko', 'sendMessage'], ['ctf09', plain, 'ko', 'sendMessage'],
     ['ctf_docs_one', drawn, 'ko', 'sendPhoto'], ['ctf_docs_pensions', drawn, 'ko', 'sendPhoto'], ['ctf12', drawn, 'ko', 'sendPhoto'], ['ctf_morning_two', drawn, 'ko', 'sendMessage']] as const) {
     await inCase(id, async () => {
       await c.setLang(0, lang);
-      const want = await bench.shippedMorning();
+      const want = await morning.recorded(id, async () => (await bench.shippedMorning()).map((one) => ({ ...one, text: timeless(one.text) })));
       const { sent, code, painted } = await bench.run('core.morning');
       // Die Nummer der Frage zählt nach dem Rückweg des Vergleichs weiter.
       for (const one of [...want, ...sent]) one.buttons = one.buttons.map((row) => row.map(([label, data]) => [label!, data!.replace(/^(open:m:price_up:)\d+$/, '$1n')]));
-      assert.deepEqual([sent, code, sent.map((s) => [s.method, Number(s.chat)])], [want, undefined, [[method, id === 'ctf08' ? PARTNER : OWNER]]], id);
+      assert.deepEqual([sent.map((one) => ({ ...one, text: timeless(one.text) })), code, sent.map((s) => [s.method, Number(s.chat)])], [want, undefined, [[method, id === 'ctf08' ? PARTNER : OWNER]]], id);
       assert.equal(painted.length, method === 'sendPhoto' ? 1 : 0, id);
       assert.deepEqual((await bench.run('core.morning')).sent, [], `${id}: zweiter Lauf`);
     }, true);
   }
+  morning.check();
 });
 
 test('Morgen-Nachricht: Foto ohne Antwort wird zum Text; lehnt Telegram ab, gilt nur der Tag als versucht', async (t) => {

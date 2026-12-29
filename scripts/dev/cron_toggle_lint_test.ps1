@@ -48,7 +48,7 @@ try {
     $kd = Join-Path $dir 'kern_pkg'; New-Item -ItemType Directory -Force (Join-Path $kd 'kern\crons'), (Join-Path $kd 'kern\lib') | Out-Null
     $put = { param($rel, $text) [System.IO.File]::WriteAllText((Join-Path $kd $rel), $text, (New-Object System.Text.UTF8Encoding($false))) }
     $cron = { param($key, $body) "import { tell } from '../lib/tell.ts';`nexport default defineCron({ scheduleKey: '$key', enableKey: null, async run(ctx) { $body } });" }
-    & $put 'kern\lib\tell.ts' "export const tell = (d) => d.tg.sendText('1', 'x', { buttons: [[{ text: 'x', data: 'rem:off:score_jobs' }]] });"
+    & $put 'kern\lib\tell.ts' "export const tell = (d) => d.tg.sendText(d.chatId, 'x', { buttons: [[{ text: 'x', data: 'rem:off:score_jobs' }]] });"
     $kernCases = @(
         @{ n = 'sauber';                        ts = (& $cron 'job_scan' "// data: 'cron_on:zz_comment'`n return 1;").Replace("import { tell } from '../lib/tell.ts';", '') }
         @{ n = 'Knopf auf unbekannten Key';     ts = "export const b = { data: 'cron_off:zz_ts_dangling' };"; want = "Dangling: cron-Toggle auf 'zz_ts_dangling'" }
@@ -60,14 +60,39 @@ try {
         @{ n = 'Budget-Weg fehlt';              ts = (& $cron 'remind_tax_objection' "await ctx.sendReady('1', m);"); want = "'remind_tax_objection' .*Budget-Weg 'fn_tax_objection_claim' fehlt" }
         @{ n = 'Nachricht kann warten';         ts = (& $cron 'interest' "await ctx.sendReady('1', m);"); want = "schickt von allein 'interest'" }
     )
-    foreach ($c in $kernCases) {
-        & $put 'kern\crons\x.ts' $c.ts
+    $bothRuntimes = { param($pkg, $c)
         foreach ($rt in 'kern', 'n8n') {
-            & $put 'manifest.json' "{`"name`":`"zz`",`"runtime`":`"$rt`"}"
+            & $put 'manifest.json' "{`"name`":`"$pkg`",`"runtime`":`"$rt`"}"
             $out = (& (Get-Process -Id $PID).Path -NoProfile -File $lint -ExtraKernDir $kd) -join ' '
             $ok = if ($c.want -and $rt -eq 'kern') { $LASTEXITCODE -ne 0 -and $out -match $c.want } else { $LASTEXITCODE -eq 0 }
-            if (-not $ok) { Write-Host "FAIL: Dienst kern, $($c.n) (runtime $rt): $out" -ForegroundColor Red; exit 1 }
+            if (-not $ok) { Write-Host "FAIL: Dienst kern, Paket $pkg, $($c.n) (runtime $rt): $out" -ForegroundColor Red; exit 1 }
         }
+    }
+    foreach ($c in $kernCases) {
+        & $put 'kern\crons\x.ts' $c.ts
+        & $bothRuntimes 'zz' $c
+    }
+    # core im Dienst: Der Rahmen provisioning/kern/src gehoert dazu (Knoepfe, ungefragte Nachrichten je Datei), Hilfsdateien der Zeitplaene auch.
+    $kd = Join-Path $dir 'repo\packages\core'; $frame = '..\..\provisioning\kern\src\ingress'
+    New-Item -ItemType Directory -Force (Join-Path $kd 'kern\crons'), (Join-Path $kd 'kern\lib'), (Join-Path $kd $frame) | Out-Null
+    & $put 'kern\lib\tell.ts' "export const tell = (d) => d.tg.sendText(d.chatId, 'x');"
+    $clean = "export const g = (d) => d.tg.sendText(d.chatId, 'x');"
+    $frameCases = @(
+        @{ n = 'sauber';                              file = 'zz.ts';    ts = "$clean`nexport const off = (b) => b.data.startsWith('cron_off:');" }
+        @{ n = 'Rahmen: Knopf auf unbekannten Key';   file = 'zz.ts';    ts = "export const b = { data: 'cron_off:zz_frame_dangling' };"; want = "Dangling: cron-Toggle auf 'zz_frame_dangling'" }
+        @{ n = 'Rahmen: berechneter Knopf';           file = 'zz.ts';    ts = "export const b = (k) => ({ data: 'cron_off:' + k });"; want = 'ingress/zz\.ts: Knopf .cron_off:. ist kein sauberes Literal' }
+        @{ n = 'Rahmen: ungefragt, nicht eingeteilt'; file = 'zz.ts';    ts = "export const g = (d) => d.tg.sendText('1', 'x', { unasked: true });"; want = 'ingress/zz\.ts sendet ungefragt' }
+        @{ n = 'Rahmen: Angabe ohne Nachricht';       file = 'pause.ts'; ts = $clean; want = 'ingress/pause\.ts sendet nichts ungefragt' }
+        @{ n = 'Rahmen: zweite ungefragte Nachricht'; file = 'pause.ts'; ts = "export const g = (d) => { d.tg.sendText('1', 'x', { unasked: true }); d.tg.sendText('1', 'y', { unasked: true }); };"; want = 'ingress/pause\.ts sendet an 2 Stellen ungefragt.* nennt 1' }
+        @{ n = 'Rahmen: an andere ohne unasked';      file = 'zz.ts';    ts = "export const g = (d, m) => d.tg.sendText(m.chat_id, 'x', { buttons: [[]], html: true });"; want = "ingress/zz\.ts sendet 1-mal ohne unasked .*m\.chat_id" }
+        @{ n = 'Rahmen: an andere mit unasked';       file = 'pause.ts'; ts = "export const g = (d, m) => d.tg.sendText(m.chat_id, 'x', { buttons: [[]], unasked: true });" }
+        @{ n = 'Zeitplan sendet ueber Hilfsdatei';    file = 'zz.ts';    ts = $clean; cron = (& $cron 'zz_ts_helper' 'await tell(ctx);'); want = "Nachricht 'zz_ts_helper' ist in keinem Manifest-Block messages eingeteilt" }
+    )
+    foreach ($c in $frameCases) {
+        Get-ChildItem (Join-Path $kd $frame) -File | Remove-Item
+        & $put "$frame\$($c.file)" $c.ts
+        & $put 'kern\crons\x.ts' $(if ($c.cron) { $c.cron } else { 'export {};' })
+        & $bothRuntimes 'core' $c
     }
     # „dringend“ nur aus der geschuetzten Liste: ein Paket erklaert eine Nachricht fuer dringend, die dort fehlt.
     $mfDir = Join-Path $dir 'mf'; New-Item -ItemType Directory -Path $mfDir | Out-Null

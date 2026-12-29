@@ -14,14 +14,16 @@ import { REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, FnName, Json, JsonObject, ReadContext, Sender } from '../src/types.ts';
 import { CHILD, collectLog, freshDb, household, OWNER, PARTNER, REPO, seedRegistries } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
+import { builtNodes, coreValues, evaluate, nodeOf, once } from './tool_bench.ts';
 import type { Items, Node } from './tool_bench.ts';
 
 const PACKAGES = join(REPO, 'packages');
 const ALL = ['core', 'finance', 'career', 'estate', 'paperless'];
 const view = (...installed: string[]): ManifestView => manifestView({ packagesDir: PACKAGES, installed: new Set(installed) });
-const NODES = builtNodes('core', 'agent.orchestrator.main_route');
-const paramsOf = (name: string): Node['parameters'] => nodeOf(NODES, name).parameters;
+const NODES = once(() => builtNodes('core', 'agent.orchestrator.main_route'));
+const paramsOf = (name: string): Node['parameters'] => nodeOf(NODES(), name).parameters;
+const values = coreValues('ingress_router');
+after(() => { values.check(); });
 const TURN: Turn = { v: 1, mode: 'router', update_id: 7, message_id: 3, run_at: '2026-06-11 10:00', lang: 'de', smalltalk: null, has_file: false, next: null, previous: null };
 
 let t: Awaited<ReturnType<typeof freshDb>>;
@@ -52,22 +54,26 @@ test('Ansicht der Manifeste: nur installierte Pakete, in der Reihenfolge des Bau
 
 test('Verteiler wie der gebaute Agent: Modell, Runden, Gedächtnis, Kontext, Ziele und ihr Auftrag', async () => {
   const def = routerAgent(view(...ALL));
-  const agent = paramsOf('Orchestrator agent');
-  const memory = paramsOf('Postgres Chat Memory');
-  const models = NODES.filter((n) => n.type.endsWith('.lmChatAnthropic')).map((n) => [n.parameters.options!.maxTokensToSample, n.parameters.options!.effort]);
-  assert.deepEqual([...new Set(models.map((x) => JSON.stringify(x)))], [JSON.stringify([def.model.maxTokens, def.model.effort])]);
-  assert.deepEqual([def.maxIterations, `agent.${def.memory!.name}_chat_memory`, def.memory!.turns], [agent.options!.maxIterations, memory.tableName, memory.contextWindowLength]);
-  assert.ok(agent.options!.systemMessage!.startsWith(`=<<la-wf:${def.usageName}>>\n`));
-  assert.deepEqual({ agent_name: def.context.agentName, include_manifest: String(def.context.manifest) }, paramsOf('Load Agent Context').workflowInputs!.value);
-  assert.deepEqual([...JSON.stringify(NODES.filter((n) => n.type.endsWith('.modelSelector'))).matchAll(/\.json\.model\.(\w+)/g)].map((x) => x[1]).filter((k) => k !== def.model.configKey), []);
+  assert.deepEqual({
+    models: [JSON.stringify([def.model.maxTokens, def.model.effort])], configKeys: [def.model.configKey], usageName: def.usageName,
+    rounds: def.maxIterations, memory: [`agent.${def.memory!.name}_chat_memory`, def.memory!.turns], context: { agent_name: def.context.agentName, include_manifest: String(def.context.manifest) },
+  }, await values.recorded('Agent', () => {
+    const [agent, memory] = [paramsOf('Orchestrator agent').options!, paramsOf('Postgres Chat Memory')];
+    const models = NODES().filter((n) => n.type.endsWith('.lmChatAnthropic')).map((n) => JSON.stringify([n.parameters.options!.maxTokensToSample, n.parameters.options!.effort]));
+    const configKeys = [...JSON.stringify(NODES().filter((n) => n.type.endsWith('.modelSelector'))).matchAll(/\.json\.model\.(\w+)/g)].map((x) => x[1]!);
+    return { models: [...new Set(models)], configKeys: [...new Set(configKeys)], usageName: /^=<<la-wf:(.+?)>>\n/.exec(agent.systemMessage!)![1]!,
+      rounds: agent.maxIterations as number, memory: [memory.tableName!, memory.contextWindowLength!], context: paramsOf('Load Agent Context').workflowInputs!.value as { agent_name: string; include_manifest: string } };
+  }));
   assert.equal(def.emptyOk, undefined);
 
-  const shipped = NODES.filter((n) => n.type.endsWith('.toolWorkflow') && n.name.startsWith("Call 'agent."));
-  assert.deepEqual(def.tools.map((b) => 'agent' in b && [`Call 'agent.${b.agent}'`, b.description]), shipped.map((n) => [n.name, n.parameters.description]));
+  const shipped = once(() => NODES().filter((n) => n.type.endsWith('.toolWorkflow') && n.name.startsWith("Call 'agent.")));
+  assert.deepEqual(Object.fromEntries(def.tools.map((b) => ('agent' in b ? [b.agent, b.description] : []))), await values.recorded('Ziele', () => Object.fromEntries(shipped().map((n) => [/'agent\.(.+)'/.exec(n.name)![1]!, n.parameters.description]))));
+  assert.deepEqual(def.tools.map((b) => 'agent' in b && b.agent), await values.recorded('Reihenfolge der Ziele', () => shipped().map((n) => /'agent\.(.+)'/.exec(n.name)![1]!)));
   for (const previous of [null, { agent: 'agent.finance_advisor', agents: ['callagentfinanceadvisor'], reply: 'Zwei "Wege"\nstehen offen.' }]) {
-    for (const [i, n] of shipped.entries()) {
-      const want = evaluate(n.parameters.workflowInputs!.value!.task!, { 'Agent input': { chat_message: 'Und jetzt?' }, 'Previous specialist': { prev: previous } });
-      assert.equal(def.childTask!({ task: 'Und jetzt?', turn: { ...TURN, previous } } as unknown as ReadContext, (def.tools[i] as { agent: string }).agent), want, n.name);
+    for (const [i, { agent }] of (def.tools as { agent: string }[]).entries()) {
+      const want = await values.recorded(`Auftrag an ${agent}${previous ? ' nach finance_advisor' : ''}`, () =>
+        evaluate(shipped()[i]!.parameters.workflowInputs!.value!.task!, { 'Agent input': { chat_message: 'Und jetzt?' }, 'Previous specialist': { prev: previous } }));
+      assert.equal(def.childTask!({ task: 'Und jetzt?', turn: { ...TURN, previous } } as unknown as ReadContext, agent), want, agent);
     }
   }
 
@@ -113,25 +119,25 @@ test('Merker zeichengleich zum gebauten Prompt; fällt eine Quelle aus, steht do
     const db = { as: (r: string) => { assert.equal(r, 'host'); return { fn: (name: FnName, p: JsonObject) => { asked[name] = p; return get(name); }, one: () => get('update') }; } } as unknown as Db;
     return { text: await runtimeFlags({ runId: 'r', chatId: '1', task: 'Hallo', sender: { ...SENDER, role }, db, log, turn: { ...TURN, smalltalk: 'greeting' } } as unknown as ReadContext, view(...ALL)), rows };
   };
-  const shipped = ({ pins = {}, who = { sender: {} }, step = {}, update = {}, role = 'owner' }: Sources) => shippedFlags({
+  const shipped = (what: string, { pins = {}, who = { sender: {} }, step = {}, update = {}, role = 'owner' }: Sources) => values.recorded(what, () => shippedFlags({
     'Interview pin': pins, 'Followup pin': { followup_agent: update.agent ?? null }, 'Onboarding pin': { onboarding_in_progress: who.onboarding_in_progress ?? null },
-    'Resolve sender': { ...who, sender: { ...(who.sender as JsonObject), role } }, 'Next step': { step } });
+    'Resolve sender': { ...who, sender: { ...(who.sender as JsonObject), role } }, 'Next step': { step } }));
   const full: Sources = {
     pins: { open_prompt_agent: 'agent.guide', interview_advisor: 'agent.career_advisor', paused_advisor: 'agent.estate_advisor' }, update: { agent: 'agent.finance' },
     who: { sender: { full_name: 'Erika Mustermann', persona: 'butler' }, user_style: 'emoji', daypart: 'evening', onboarding_in_progress: true },
     step: { kind: 'section', label: 'Konten "und"\r\nDepots', state: 'open', offer: true, example: 'Was ist\n"offen"?' },
   };
   for (const s of [{}, full, { step: { kind: 'plan', label: 'Finanzplan', state: 'draft', offer: false } }, { step: { kind: 'plan', label: 'Konten', state: 'first' } }, { step: { kind: 'section' } },
-    { step: { kind: 'wait', example: '' } }, { step: { kind: 'none', example: 'Wie geht es?' } }, { role: null }] satisfies Sources[]) assert.equal((await flags(s)).text, shipped(s), JSON.stringify(s));
+    { step: { kind: 'wait', example: '' } }, { step: { kind: 'none', example: 'Wie geht es?' } }, { role: null }] satisfies Sources[]) assert.equal((await flags(s)).text, await shipped(`Merker ${JSON.stringify(s)}`, s), JSON.stringify(s));
 
   const items = { 'Trigger normalize': { message: { chat: { id: 1 }, text: 'Hallo' } }, 'Resolve sender': { smalltalk: 'greeting', sender: { person_id: 'p', role: null } } };
   for (const [name, node] of [['core.fn_advisor_pins', 'Interview pin'], ['core.fn_get_next_step', 'Next step']] as const) {
-    assert.deepEqual(asked[name], JSON.parse(evaluate(paramsOf(node).options!.queryReplacement!, items) as string), name);
+    assert.deepEqual(asked[name], await values.recorded(node, () => JSON.parse(evaluate(paramsOf(node).options!.queryReplacement!, items) as string) as JsonObject), name);
   }
 
   for (const [source, without] of [['core.fn_advisor_pins', { ...full, pins: {} }], ['agent.fn_ingress_context', { ...full, who: { sender: {} } }], ['core.fn_get_next_step', { ...full, step: {} }], ['update', { ...full, update: {} }]] as const) {
     const { text, rows } = await flags(full, source);
-    assert.equal(text, shipped(without), source);
+    assert.equal(text, await shipped(`Merker ohne ${source}`, without), source);
     assert.deepEqual(rows.map((r) => [r.event, r.fields.code]), [['ingress_error', 'db_unreachable']], source);
   }
 });
@@ -144,14 +150,19 @@ test('Merker aus der echten Datenbank: dieselben Werte wie die Abfragen des geba
     VALUES (7, 'message', 'solo', $1, $1, 3, 'working', 7, 1, '{}', '{"agent":"agent.guide"}')`, [String(OWNER)]);
   const texts = new Set<string>();
   for (const [chat, update_id] of [[OWNER, 7], [PARTNER, 8], [CHILD, 8]] as const) for (const text of ['Hallo', '/start']) {
-    const items: Record<string, JsonObject> = { 'Trigger normalize': { message: { chat: { id: chat }, from: { id: chat }, text } }, 'Followup pin': { followup_agent: update_id === 7 ? 'agent.guide' : null } };
-    for (const name of ['Resolve sender', 'Interview pin', 'Onboarding pin', 'Next step']) {
-      const { query, options } = paramsOf(name);
-      items[name] = (await t.admin.one<Record<string, Json>>(query!.replace(/^=/, ''), options?.queryReplacement ? [evaluate(options.queryReplacement, items)] : []))!;
-    }
     const { sender } = await t.admin.fn<{ sender: Sender }>('agent.fn_run_start', { kind: 'agent', name: 'orchestrator', chat_id: String(chat), task: text });
-    const got = await runtimeFlags({ runId: 'r', chatId: String(chat), sender, task: text, db: t.db, log, turn: { ...TURN, update_id, smalltalk: items['Resolve sender']!.smalltalk as string | null } } as unknown as ReadContext, m);
-    assert.equal(got, shippedFlags(items), `${chat} ${text}`);
+    const { smalltalk } = (await t.admin.one<{ smalltalk: string | null }>('SELECT core.fn_smalltalk_kind($1) AS smalltalk', [text]))!;
+    const got = await runtimeFlags({ runId: 'r', chatId: String(chat), sender, task: text, db: t.db, log, turn: { ...TURN, update_id, smalltalk } } as unknown as ReadContext, m);
+    // Die Tageszeit hängt an der Uhr des Laufs.
+    const timeless = (flags: string): string => flags.replace(/^(daypart: )\w+$/m, '$1…');
+    assert.equal(timeless(got), await values.recorded(`Datenbank ${chat} ${text}`, async () => {
+      const items: Record<string, JsonObject> = { 'Trigger normalize': { message: { chat: { id: chat }, from: { id: chat }, text } }, 'Followup pin': { followup_agent: update_id === 7 ? 'agent.guide' : null } };
+      for (const name of ['Resolve sender', 'Interview pin', 'Onboarding pin', 'Next step']) {
+        const { query, options } = paramsOf(name);
+        items[name] = (await t.admin.one<Record<string, Json>>(query!.replace(/^=/, ''), options?.queryReplacement ? [evaluate(options.queryReplacement, items)] : []))!;
+      }
+      return timeless(shippedFlags(items));
+    }), `${chat} ${text}`);
     texts.add(got);
   }
   assert.ok(texts.size >= 4 && [...texts].some((x) => x.includes('next_step: "')), [...texts].join('\n\n'));

@@ -150,8 +150,16 @@ function report(m: Manifest, seen: ReadonlySet<string>): string[] {
   return [`${m.name}: ${open.map((o) => `${KINDS[o.kind]} ${o.all - o.missing.length} von ${o.all}`).join(', ')}`, ...lines];
 }
 
-// Was kein Fall erreicht, sondern ein eigener Test prüft: Zeitpläne, dazu ein Werkzeug, das kein Agent bindet.
+// Was kein Fall erreicht, sondern ein eigener Test prüft: Zeitpläne, dazu einzelne Werkzeuge.
 const OWN_TESTS: OwnTest[] = [
+  { item: 'core.check_triggers', file: 'monitor.test.ts', title: 'Zeitplan: eine Nachricht wie in n8n über alle Arten; ausgelöst wird einmal, ein stiller Lauf sendet nichts' },
+  { item: 'core.review', file: 'core_crons.test.ts', title: 'review: Bericht wie in n8n, ohne Ton, je Person mit Namen; setzt nie Merker, ohne Modell geht der fertige Text hinaus, Berater mit eigenem Zeitplan fehlen' },
+  { item: 'core.learn_context', file: 'core_crons.test.ts', title: 'learn_context: Auftrag wie in n8n, speichert nur Vorschläge und schickt nichts; ohne Neues kein Modell' },
+  { item: 'core.heartbeat_watch', file: 'core_crons.test.ts', title: 'heartbeat_watch: Fälle des n8n-Laufs; genau ein Versuch je Nachricht, ein Sendefehler lässt den Lauf nicht scheitern' },
+  { item: 'core.llm_probe', file: 'core_crons.test.ts', title: 'llm_probe: Ohne fällige Pause keine Anfrage; eine Antwort, auch abgeschnitten, beendet sie, und jede Nachricht geht für sich hinaus' },
+  { item: 'core.morning', file: 'core_crons.test.ts', title: 'morning: je Person eine Nachricht in ihrer Sprache wie in n8n; nicht angekommen gilt nicht als gesagt und kommt am nächsten Tag, heute gibt es keinen zweiten Versuch' },
+  { item: 'core:list_monitor_triggers', file: 'monitor.test.ts', title: 'Auflisten: jeder Status des Bereichs, ohne Freitext; leer ist eine leere Liste' },
+  { item: 'core:defer_hint', file: 'handoff_tools.test.ts', title: 'defer_hint und record_handoff_check: ein Vermerk ohne Karte, die Absage im Wortlaut des gebauten Ablaufs' },
   { item: 'career.score_jobs', file: 'career_jobs.test.ts', title: 'Zwei Personen: ganze Anfrage, gespeicherte und vorgemerkte Stellen, jede in ihrer Sprache; der zweite Lauf fragt das Modell nicht' },
   { item: 'career.refresh_market_signals', file: 'career_jobs.test.ts', title: 'Markt-Zahlen: Such-Paare, Adressen und Zahlen; ein Ausfall kostet nur sein Paar' },
   { item: 'estate.remind_case_tasks', file: 'estate_send_cron.test.ts', title: 'Fristen im Ereignisfall: eine Nachricht wie in n8n, Dringendes zuerst, Knöpfe für die erste Aufgabe; danach still bis zum dritten Tag, auch die Pause hält sie nicht auf' },

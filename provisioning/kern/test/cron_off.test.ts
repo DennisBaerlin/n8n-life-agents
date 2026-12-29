@@ -78,8 +78,15 @@ test('Gegenprobe: derselbe Ablauf mit einem Eintrag führt genau diesen aus', as
   assert.deepEqual([[...new Set(seen.claims)], seen.urls, seen.state, seen.runs], [[ONE], 1, [ONE], [ONE]]);
 });
 
-// Umgezogene Zeitpläne: Uhrzeit und Schalter aus dem letzten gebauten Ablauf, Platzhalter __CFG_SCHEDULE_<X>__ und 'cron_enable','<x>'.
-const MOVED: Record<string, [string, string | null]> = {
+// Uhrzeit und Schalter jedes Zeitplans aus seinem letzten gebauten Ablauf, Platzhalter __CFG_SCHEDULE_<X>__ und 'cron_enable','<x>'. null: Er
+// fragt keinen oder mehrere Schalter, beides tut der Zeitplan selbst.
+const SHIPPED: Record<string, [string, string | null]> = {
+  'core.check_triggers': ['monitor_triggers', null],
+  'core.heartbeat_watch': ['heartbeat_watch', null],
+  'core.learn_context': ['learn_scan', 'learn_context'],
+  'core.llm_probe': ['llm_probe', null],
+  'core.morning': ['morning', null],
+  'core.review': ['plan_review', 'plan_review'],
   'career.refresh_market_signals': ['refresh_market_signals', 'refresh_market_signals'],
   'career.score_jobs': ['job_scan', 'score_jobs'],
   'estate.remind_case_tasks': ['remind_case_tasks', 'remind_case_tasks'],
@@ -95,9 +102,8 @@ const MOVED: Record<string, [string, string | null]> = {
 
 test('Jeder Zeitplan nimmt Uhrzeit und Schalter seines gebauten Ablaufs, ein umgezogener die seines letzten', async () => {
   const { crons } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
-  const moved = [...crons.values()].filter((c) => packagesIn('kern').includes(c.package));
-  assert.deepEqual(Object.fromEntries(moved.map(({ key, def }) => [key, [def.scheduleKey, def.enableKey]])), MOVED);
-  for (const { key, package: pkg, name, def } of [...crons.values()].filter((c) => !moved.includes(c))) {
+  assert.deepEqual(Object.fromEntries([...crons.values()].map(({ key, def }) => [key, [def.scheduleKey, def.enableKey]])), SHIPPED);
+  for (const { key, package: pkg, name, def } of [...crons.values()].filter((c) => packagesIn('n8n').includes(c.package))) {
     const built = JSON.stringify(builtNodes(pkg, `cron_${name}`));
     // Läuft der Ablauf bei einem von zwei Schaltern (Owner, Mitglieder), fragt der Zeitplan beide selbst.
     const switches = [...new Set([...built.matchAll(/'cron_enable','(\w+)'/g)].map((m) => m[1]!))];

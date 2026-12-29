@@ -443,9 +443,9 @@ export async function kern(o: KernOptions): Promise<KernUnderTest> {
 }
 
 // Eingang ohne Verteiler: Jeder Befehl geht mit seinem Auftrag an demo_agent, dessen Text ist die Antwort.
-export const commandIngress = (tasks: Record<string, string>): IngressParts => ({
+export const commandIngress = (tasks: Record<string, string>, agent = 'demo_agent'): IngressParts => ({
   manifests: { routed: [], attachmentFallback: null, handoffAgent: new Map(), advisors: new Map(), onboardingAgent: new Map(), nextStepOrder: [], planOrder: [], languages: [],
-    commands: new Map(Object.entries(tasks).map(([name, task]) => [name, { agent: 'demo_agent', package: 'demo', task }])) },
+    commands: new Map(Object.entries(tasks).map(([name, task]) => [name, { agent, package: 'demo', task }])) },
   routes: [], sticker: async () => {},
   async finishTurn(turn, o, { runId, sender }, d) {
     await d.thinking.close(thinkingKey(turn.update_id));

@@ -201,8 +201,8 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_test.ps1
         pass_filenames: false
-        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
-        files: ^(packages/|tests/util/util_cron_cases\.sql$|scripts/(build/|config_test\.ps1$|lib/config_reads\.ps1$))
+        # read-ok: provisioning -- Get-KernSources liest dort nur kern/src (im Filter); den Rest von config_reads.ps1 nutzt nur config_fallback_lint.
+        files: ^(packages/|provisioning/kern/src/|tests/util/util_cron_cases\.sql$|scripts/(build/|config_test\.ps1$|lib/config_reads\.ps1$))
 
       - id: config-fallback-lint
         priority: 10
@@ -228,17 +228,18 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/mock_lint.ps1
         pass_filenames: false
-        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
+        # read-ok: provisioning, provisioning/kern/src -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources mit -Part, ohne den Rahmen.
         files: ^(packages|scripts|tests)/
 
       - id: workflow-lint
         priority: 10
         # skip-lib: scripts/lib/version_pins.ps1 -- nur Get-RuntimePins (provision.sh, steht im Filter); der Baum-Abgleich gehoert doc_lint.
+        # read-ok: provisioning -- Get-KernSources liest dort nur kern/src (im Filter); den Rest von config_reads.ps1 nutzt nur config_fallback_lint.
         name: workflow_lint (error-notify + cross-cutting workflow laws + expression syntax)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
         pass_filenames: false
-        files: ^(packages/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/workflow_lint_show_list\.ps1$|lib/workflow_lint_node_refs\.ps1$|lib/workflow_lint_hitl_card\.ps1$|lib/lint_allowlist\.ps1$|lib/ci_retry\.ps1$|ci/hub_mirror\.sh$)|provisioning/provision\.sh$)
+        files: ^(packages/|provisioning/kern/src/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/config_reads\.ps1$|lib/workflow_lint_show_list\.ps1$|lib/workflow_lint_node_refs\.ps1$|lib/workflow_lint_hitl_card\.ps1$|lib/lint_allowlist\.ps1$|lib/ci_retry\.ps1$|ci/hub_mirror\.sh$)|provisioning/provision\.sh$)
         stages: [manual]
 
       - id: locale-lint
@@ -274,7 +275,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/approval_lint.ps1
         pass_filenames: false
-        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
+        # read-ok: provisioning, provisioning/kern/src -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources mit -Part, ohne den Rahmen.
         files: ^(packages/|scripts/(build/|approval_lint\.ps1$|lib/config_reads\.ps1$))
 
       - id: command-lint
@@ -283,7 +284,8 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/command_lint.ps1
         pass_filenames: false
-        files: ^(packages/|scripts/command_lint\.ps1$)
+        # read-ok: provisioning -- Get-KernSources liest dort nur kern/src (im Filter); den Rest von config_reads.ps1 nutzt nur config_fallback_lint.
+        files: ^(packages/|provisioning/kern/src/|scripts/(command_lint|lib/(config_reads|test_common))\.ps1$)
 
       - id: cron-toggle-lint
         priority: 10
@@ -291,20 +293,21 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/cron_toggle_lint.ps1
         pass_filenames: false
-        # read-ok: provisioning -- liest dort nur *.sh (im Filter).
+        # read-ok: provisioning -- liest dort nur *.sh und ueber Get-KernSources kern/src (im Filter).
         # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/cron_toggle_lint_allowlist.json (im Filter).
-        files: ^(packages/|provisioning/lib/|provisioning/.*\.sh$|scripts/(cron_toggle_lint\.ps1|lib/(lint_allowlist|config_reads)\.ps1|build/cron_toggle_lint_allowlist\.json)$)
+        files: ^(packages/|provisioning/lib/|provisioning/kern/src/|provisioning/.*\.sh$|scripts/(cron_toggle_lint\.ps1|lib/(lint_allowlist|config_reads)\.ps1|build/cron_toggle_lint_allowlist\.json)$)
 
       - id: core-literal-lint
         priority: 10
-        # read-ok: packages, scripts, scripts/dev -- liest nur core-Bau/-DB/-Kontexte, Manifeste, *.ps1 unter scripts/, scripts/build/ und scripts/dev/.
+        # read-ok: packages, packages/core, scripts, scripts/dev -- liest nur core-Bau/-DB/-Kontexte, packages/core/kern, Manifeste, *.ps1 unter scripts/, scripts/build/ und scripts/dev/.
+        # read-ok: provisioning -- Get-KernSources liest dort nur kern/src (im Filter); den Rest von config_reads.ps1 nutzt nur config_fallback_lint.
         name: core_literal_lint (no new core package-literal; ratchet allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/core_literal_lint.ps1
         pass_filenames: false
-        # Nur wenn eine Datei im Umfang des Lints gestagt ist (Core-Build/-DB/-Kontexte/-Manifest, Manifeste der Pakete = Literal-Quelle,
+        # Nur wenn eine Datei im Umfang des Lints gestagt ist (Core-Build/-DB/-Kontexte/-Manifest, Dienst, Manifeste der Pakete = Literal-Quelle,
         # Bau-Engine samt Allowlist, Test-Treiber); die Aussage des Ratchets bleibt baumweit, die CI (--all-files) faehrt ihn voll.
-        files: ^(packages/core/(build|db|contexts)/|packages/core/manifest\.json|packages/[^/]+/manifest\.json|scripts/(build/|dev/[^/]+\.ps1|[^/]+\.ps1))
+        files: ^(packages/core/(build|db|contexts|kern)/|provisioning/kern/src/|packages/core/manifest\.json|packages/[^/]+/manifest\.json|scripts/(build/|dev/[^/]+\.ps1|lib/config_reads\.ps1|[^/]+\.ps1))
 
       - id: ui-literal-lint
         priority: 10
@@ -330,8 +333,8 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/role_test_lint.ps1
         pass_filenames: false
-        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
-        files: ^(packages/|tests/db/|scripts/(role_test_lint\.ps1|lib/(role_call_pairs|config_reads)\.ps1|build/role_test_[a-z_]+\.json)$)
+        # read-ok: provisioning -- Get-KernSources liest dort nur kern/src (im Filter); den Rest von config_reads.ps1 nutzt nur config_fallback_lint.
+        files: ^(packages/|provisioning/kern/src/|tests/db/|scripts/(role_test_lint\.ps1|lib/(role_call_pairs|config_reads)\.ps1|build/role_test_[a-z_]+\.json)$)
 
       - id: role-gap-lint-test
         priority: 10
@@ -648,12 +651,12 @@ repos:
         priority: 10
         # read-ok: packages -- liest nur packages/*/db/**/*.sql, packages/*/build/**/*.ps1, packages/*/manifest.json und packages/*/kern/**/*.ts, alle im files-Filter.
         # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/account_label_allowlist.json (im Filter).
-        # read-ok: provisioning -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources.
+        # read-ok: provisioning -- Get-KernSources liest dort nur kern/src (im Filter); den Rest von config_reads.ps1 nutzt nur config_fallback_lint.
         name: account_label_lint (an account reaches users or the model only with its sign - fn_account_label or a *_label/symbol sibling; reasoned shrink-only allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/account_label_lint.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/db/.*\.sql|packages/[^/]+/build/.*\.ps1|packages/[^/]+/(manifest\.json|kern/.*\.ts)|tests/db/finance/test_account_label_canary\.sql|scripts/(account_label_lint\.ps1|build/account_label_allowlist\.json|lib/(lint_allowlist|config_reads)\.ps1))$
+        files: ^(packages/[^/]+/db/.*\.sql|packages/[^/]+/build/.*\.ps1|packages/[^/]+/(manifest\.json|kern/.*\.ts)|provisioning/kern/src/.*\.ts|tests/db/finance/test_account_label_canary\.sql|scripts/(account_label_lint\.ps1|build/account_label_allowlist\.json|lib/(lint_allowlist|config_reads)\.ps1))$
 
       - id: account-label-lint-test
         priority: 10
@@ -1890,4 +1893,4 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_literal_lint_test.ps1
         pass_filenames: false
-        files: ^scripts/(ui_literal_lint|dev/ui_literal_lint_test|lib/config_reads)\.ps1$
+        files: ^scripts/(ui_literal_lint|dev/ui_literal_lint_test|lib/config_reads|lib/git_sandbox)\.ps1$

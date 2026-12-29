@@ -29,10 +29,11 @@
 #     Attrappe eines externen Paket-Dienstes) oder 'doc:...'. Scope-Selbst-Asserts brechen ab, wenn die Treiber-Erkennung
 #     nichts mehr findet.
 # Selbst-Asserts (synthetisches Paket 'zzp') laufen vor jedem Scan; stirbt die Erkennung still, bricht der Lint.
-# Scope: packages/core/build/**/*.ps1 + packages/core/db/**/*.sql + packages/core/manifest.json (alle Klassen),
+# Scope: packages/core/build/**/*.ps1 + packages/core/db/**/*.sql + packages/core/manifest.json (alle Klassen), steht core im
+#   Dienst kern (Manifest "runtime": "kern") dazu packages/core/kern/**/*.ts und provisioning/kern/src/**/*.ts,
 #   packages/core/contexts/*.md (nur die ungequoteten Klassen, Prosa-Prompts), scripts/build/**/*.ps1 und die Test-Treiber
 #   (nur Segment; die Lint-Allowlist-JSONs in scripts/build sind Unterdrueckungs-Daten).
-#   Ausgenommen: Kommentare (#-/--, quote-aware gestrippt), die unveraenderlichen Flyway-V-Migrationen
+#   Ausgenommen: Kommentare (#-/--//, quote-aware gestrippt), die unveraenderlichen Flyway-V-Migrationen
 #   (**/migrations/V*__*.sql = einmalige Daten-Backfills), generierte Dateien.
 # Aufruf: .\scripts\core_literal_lint.ps1 [-Verbose]
 #   -Baseline druckt die gefundenen (file,literal,count) als JSON-Geruest (reason:'TODO') als Start fuer die Allowlist.
@@ -82,6 +83,7 @@ foreach ($p in $pkgNames) {
 }
 
 # --- Kommentar-Anteil quote-aware strippen (#-/--Kommentar; '...'/"..." bleiben) ---
+. (Join-Path $PSScriptRoot 'lib\config_reads.ps1')   # Get-KernSources, Remove-TsComment
 function Get-CodePart {
     param([string]$Line, [string]$Kind)   # Kind = 'ps' (#) | 'sql' (--)
     $inS = $false; $inD = $false
@@ -192,10 +194,11 @@ $selfCases = @(
     @{ c = 'a zzp question for realzzp_advisor';   k = 'md'; want = @() },                      # bares Paketwort + Praefix
     @{ c = 'ask the zzp_advisor now';              k = 'md'; want = @('zzp_advisor') },
     @{ c = '$x = ''agent.zzp_advisor''';           k = 'ps'; want = @('agent.zzp_advisor') },   # Dedupe: nur 1x
-    @{ c = '$s = ''Text mit agent.zzp.cron_x drin''';  k = 'ps'; want = @('agent.zzp') }        # Praefix, kein zzp.<ident>
+    @{ c = '$s = ''Text mit agent.zzp.cron_x drin''';  k = 'ps'; want = @('agent.zzp') },       # Praefix, kein zzp.<ident>
+    @{ c = "if (d === 'zzp') run(`SELECT zzp.fn_x()`); // 'zzp_advisor'"; k = 'ts'; want = @('zzp.fn_x', 'zzp') }   # Dienst kern
 )
 foreach ($sc in $selfCases) {
-    $got = @(Get-LineHits $sc.c $sc.k $tTok $quoteRx $tLits $tAg)
+    $got = @(Get-LineHits $(if ($sc.k -eq 'ts') { Remove-TsComment $sc.c } else { $sc.c }) $sc.k $tTok $quoteRx $tLits $tAg)
     if (($got -join '|') -ne (@($sc.want) -join '|')) {
         Fail "Selbst-Assert: '$($sc.c)' ($($sc.k)) -> erwartet [$(@($sc.want) -join ', ')], gefunden [$($got -join ', ')] -- Erkennung defekt, Lint-Ergebnis waere wertlos"
     }
@@ -234,6 +237,9 @@ foreach ($f in ($targets | Sort-Object FullName -Unique)) {
         $lineHits = if ($isSegment) { Get-SegmentHits $code $pkgNames } else { Get-LineHits $code $kind $tokenRx $quoteRx $litSet $agentRx }
         foreach ($h in $lineHits) { Add-Found $rel $h }
     }
+}
+foreach ($src in (Get-KernSources (Join-Path $RepoRoot 'packages\core'))) {
+    foreach ($line in ($src.Text -split '\r?\n')) { foreach ($h in (Get-LineHits $line 'ts' $tokenRx $quoteRx $litSet $agentRx)) { Add-Found $src.Rel $h } }
 }
 
 # --- Baseline-Modus: Allowlist-Geruest drucken ---

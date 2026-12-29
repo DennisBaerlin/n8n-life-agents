@@ -8,7 +8,13 @@
     "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE domain = '__e2e_monitor__' AND lower(label) = lower('__E2E__ EUR-CLP ueber 1600') AND trigger_type = 'threshold' AND acquisition_method = 'fx_rate' AND comparator = 'gte' AND threshold_value = 1600 AND status = 'armed';",
     "expect": 1,
     "is_negative": false,
-    "notes": "Auto-Approve (test_e2e) -> Probe (FX-Fast-Path) -> fn_create_monitor_trigger. Domain-Switch IM Tool (chat_id test_e2e -> __e2e_monitor__); fn_clear_e2e_data raeumt domain ILIKE __E2E% inkl. Observations (CASCADE)."
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Neue Überwachung anlegen\n\n• Name: __E2E__ EUR-CLP ueber 1600\n• Bereich: __e2e_monitor__\n• Typ: Wert über oder unter einer Grenze\n• Bedingung: Wert mindestens 1600\n• Prüfrhythmus: jeden Tag\n• Quelle: Wechselkurs\n• Währungspaar: EUR/CLP\n• Heutiger Wert (Probe): 1450.0000000000000000 CLP per EUR (Quelle: finance.fx_rates, Stand: {{heute+0}})\n• Daran erinnere ich dich dann: E2E-Test"
+      }
+    ],
+    "notes": "Auto-Approve (test_e2e) -> Probe (FX-Fast-Path) -> fn_create_monitor_trigger. Domain-Switch IM Tool (chat_id test_e2e -> __e2e_monitor__); fn_clear_e2e_data raeumt domain ILIKE __E2E% inkl. Observations (CASCADE). Die Nullen hinter dem Kurs in sent sind der heutige Stand der Karte, nicht gewollt: finance.fn_fx_rate teilt ohne trim_scale."
   },
   {
     "id": "me02",
@@ -19,6 +25,16 @@
     "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE domain = '__e2e_monitor__' AND lower(label) = lower('__E2E__ TUEV Termin') AND trigger_type = 'date' AND due_date = '{{date:+4m@-1}}' AND warn_days_before = 30 AND status = 'disabled';",
     "expect": 1,
     "is_negative": false,
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Neue Überwachung anlegen\n\n• Name: __E2E__ TUEV Termin\n• Bereich: __e2e_monitor__\n• Typ: Termin\n• Termin: {{tag:+4m@-1|de}} (Vorwarnung 30 Tage vorher)\n• Uhrzeit: zwischen 10 und 20 Uhr\n• Quelle: Keine (Termin/Erinnerung)\n• Daran erinnere ich dich dann: E2E-Test"
+      },
+      {
+        "to": "880055071",
+        "text": "Überwachung ändern\n\n• Überwachung: __E2E__ TUEV Termin (__e2e_monitor__, Status: an)\n• Status: ausschalten\n\nAlles andere bleibt, wie es ist."
+      }
+    ],
     "notes": "Multi-Step in EINER Execution (jeder Write auto-approved): tool_create_monitor_trigger -> tool_set_monitor_trigger (Lifecycle disabled). Deckt set_* ohne dauerhafte Fixture (Tier-Wahl-Regel: E2E ist Primaerabdeckung)."
   },
   {
@@ -30,6 +46,16 @@
     "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE domain = '__e2e_monitor__' AND lower(label) = lower('__E2E__ Fehlanlage');",
     "expect": 0,
     "is_negative": false,
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Neue Überwachung anlegen\n\n• Name: __E2E__ Fehlanlage\n• Bereich: __e2e_monitor__\n• Typ: Termin\n• Termin: {{tag:+7m@-1|de}}\n• Uhrzeit: zwischen 10 und 20 Uhr\n• Quelle: Keine (Termin/Erinnerung)\n• Daran erinnere ich dich dann: E2E-Test"
+      },
+      {
+        "to": "880055071",
+        "text": "Überwachung löschen\n\n• Name: __E2E__ Fehlanlage\n• Bereich: __e2e_monitor__\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."
+      }
+    ],
     "notes": "tool_create_monitor_trigger -> tool_delete_monitor_trigger (Hard-DELETE, Observations via FK-CASCADE). verify erwartet 0 Zeilen nach dem Delete."
   },
   {
@@ -42,6 +68,12 @@
     "verify_sql": "SELECT count(*) FROM agent.monitor_triggers t WHERE t.domain = '__e2e_monitor__' AND lower(t.label) = lower('__E2E__ Aluminium USD') AND t.acquisition_method = 'web_search' AND t.status = 'armed' AND EXISTS (SELECT 1 FROM agent.monitor_observations o WHERE o.trigger_id = t.id AND o.ok);",
     "expect": 1,
     "is_negative": false,
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Neue Überwachung anlegen\n\n• Name: __E2E__ Aluminium USD\n• Bereich: __e2e_monitor__\n• Typ: Wert über oder unter einer Grenze\n• Bedingung: Wert mindestens 1000000 USD/t\n• Prüfrhythmus: jeden Tag\n• Quelle: Web-Suche (KI-Recherche)\n• Wonach ich suche (Anfang): \"Current LME aluminium cash price in USD per metric tonne, report the unit as USD/t\"\n• Heutiger Wert (Probe): 2500 USD/t (Quelle: https://example.com/aluminium, Stand: {{heute+0}})\n• Daran erinnere ich dich dann: E2E-Test"
+      }
+    ],
     "notes": "Laeuft ueber monitor_probe.ps1 (Kostendeckel). Grenze bewusst unerreichbar: echte Probe, Karte per Mock bestaetigt, Zeile + erste Beobachtung."
   },
   {
@@ -55,6 +87,169 @@
     "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE domain = '__e2e_monitor__' AND lower(label) = lower('__E2E__ Sparrate pruefen') AND trigger_type = 'recurring_info' AND status = 'armed' AND extract(day FROM next_check_at AT TIME ZONE current_setting('TimeZone')) = 27",
     "expect": 1,
     "is_negative": false,
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Mein Vorschlag für deine Erinnerung\n\n• Name: __E2E__ Sparrate pruefen\n• Bereich: __e2e_monitor__\n• Typ: Wiederkehrende Info\n• Prüfrhythmus: jeden Monat\n• Erste Prüfung: {{tag:+1d@27|de}}\n• Uhrzeit: zwischen 10 und 20 Uhr\n• Warum dieser Vorschlag: Dein Gehalt kommt laut deinen Einnahmen am 27.\n• Daran erinnere ich dich dann: Bitte die Sparrate pruefen\n\nDas ist ein Vorschlag, gespeichert ist noch nichts. Passt etwas nicht, tippe auf „Anpassen“."
+      }
+    ],
     "notes": "Vorschlags-Weg mit echtem Write: Der Tag kommt aus der gespeicherten Einnahme (Tag 27, erfundene Fixture), die Karte (Mock bestaetigt) traegt den Vorschlag; next_check_at liegt am 27. Rhythmus-Anker wird von der DB gerechnet (next 27th)."
+  },
+  {
+    "id": "gt04",
+    "name": "Erinnerung anlegen, Mitglied bestätigt selbst, Owner bekommt die Info-Karte",
+    "task": "Erinnere mich bitte jeden Monat an die __E2E__ Blumen auf dem Balkon.",
+    "chat_id": "880055200",
+    "outcome": "approved",
+    "scenarios": [
+      {
+        "match": "an die __E2E__ Blumen auf dem Balkon",
+        "calls": [
+          {
+            "tool": "tool_create_monitor_trigger",
+            "args": {
+              "domain": "general",
+              "label": "__E2E__ Blumen",
+              "trigger_type": "recurring_info",
+              "acquisition_method": "none",
+              "check_interval": "1 month",
+              "first_check": "next 5th",
+              "action_note": "Blumen düngen"
+            }
+          }
+        ],
+        "final": "Die Erinnerung ist angelegt."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Blumen';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Blumen';",
+    "sent": [
+      {
+        "to": "880055200",
+        "text": "Neue Überwachung anlegen\n\n• Name: __E2E__ Blumen\n• Typ: Wiederkehrende Info\n• Prüfrhythmus: jeden Monat\n• Erste Prüfung: {{tag:+1d@5|de}}\n• Uhrzeit: zwischen 10 und 20 Uhr\n• Quelle: Keine (Termin/Erinnerung)\n• Daran erinnere ich dich dann: Blumen düngen"
+      },
+      {
+        "to": "880055071",
+        "text": "Lena Beispiel hat bestätigt:\n\nNeue Überwachung anlegen\n\n• Name: __E2E__ Blumen\n• Typ: Wiederkehrende Info\n• Prüfrhythmus: jeden Monat\n• Erste Prüfung: {{tag:+1d@5|de}}\n• Uhrzeit: zwischen 10 und 20 Uhr\n• Quelle: Keine (Termin/Erinnerung)\n• Daran erinnere ich dich dann: Blumen düngen"
+      }
+    ],
+    "notes": "Stufe owner_info. Bereich general, den agent.fn_clear_e2e_data nicht räumt: teardown_sql."
+  },
+  {
+    "id": "gt06",
+    "name": "Erinnerung ändern, Nein auf der Karte",
+    "task": "Die Erinnerung __E2E__ Filter soll jetzt alle 14 Tage kommen.",
+    "chat_id": "test_e2e_gt06",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('__e2e_monitor__', '__E2E__ Filter', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Filter') = 1",
+    "outcome": "declined",
+    "scenarios": [
+      {
+        "match": "Die Erinnerung __E2E__ Filter soll jetzt",
+        "calls": [
+          {
+            "tool": "tool_set_monitor_trigger",
+            "args": {
+              "label": "__E2E__ Filter",
+              "check_interval": "14 days"
+            },
+            "refused": true,
+            "result": [
+              "tapped the cancel button"
+            ]
+          }
+        ],
+        "final": "Es bleibt, wie es war."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Filter' AND check_interval = interval '7 days';",
+    "expect": 1,
+    "is_negative": false,
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Überwachung ändern\n\n• Überwachung: __E2E__ Filter (__e2e_monitor__, Status: an)\n• Neuer Prüfrhythmus: alle 14 Tage\n\nAlles andere bleibt, wie es ist."
+      }
+    ],
+    "notes": "Nein ändert nichts."
+  },
+  {
+    "id": "gt07",
+    "name": "Erinnerung löschen, Karte läuft ab",
+    "task": "Lösch bitte die Erinnerung __E2E__ Pumpe ganz.",
+    "chat_id": "test_e2e_gt07",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('__e2e_monitor__', '__E2E__ Pumpe', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Pumpe') = 1",
+    "outcome": "expired",
+    "scenarios": [
+      {
+        "match": "die Erinnerung __E2E__ Pumpe ganz",
+        "calls": [
+          {
+            "tool": "tool_delete_monitor_trigger",
+            "args": {
+              "label": "__E2E__ Pumpe"
+            },
+            "refused": true,
+            "result": [
+              "nobody tapped a button within the time limit"
+            ]
+          }
+        ],
+        "final": "Die Karte ist abgelaufen, die Erinnerung bleibt."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Pumpe';",
+    "expect": 1,
+    "is_negative": false,
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Überwachung löschen\n\n• Name: __E2E__ Pumpe\n• Bereich: __e2e_monitor__\n• Typ: Termin (Status: an)\n• Bisherige Messwerte: 0 Einträge (werden mitgelöscht)\n\n⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“."
+      }
+    ],
+    "notes": "Eine abgelaufene Karte löscht nichts."
+  },
+  {
+    "id": "gt08",
+    "name": "Mitglied schaltet eine Erinnerung ab, der Owner gibt frei",
+    "task": "Schalte bitte die Erinnerung __E2E__ Dachrinne ab.",
+    "chat_id": "880055200",
+    "setup_sql": "INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, due_date, warn_days_before, check_interval, action_note) VALUES ('general', '__E2E__ Dachrinne', 'date', 'none', CURRENT_DATE + 90, 14, interval '7 days', 'Bitte prüfen');",
+    "precondition_sql": "(SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Dachrinne') = 1",
+    "outcome": "approved",
+    "scenarios": [
+      {
+        "match": "Schalte bitte die Erinnerung __E2E__ Dachrinne ab",
+        "calls": [
+          {
+            "tool": "tool_set_monitor_trigger",
+            "args": {
+              "domain": "general",
+              "label": "__E2E__ Dachrinne",
+              "status": "disabled"
+            }
+          }
+        ],
+        "final": "Die Erinnerung ist aus."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Dachrinne' AND status = 'disabled';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.monitor_triggers WHERE label = '__E2E__ Dachrinne';",
+    "sent": [
+      {
+        "to": "880055200",
+        "text": "Überwachung ändern\n\n• Überwachung: __E2E__ Dachrinne (general, Status: an)\n• Status: ausschalten\n\nAlles andere bleibt, wie es ist."
+      },
+      {
+        "to": "880055071",
+        "text": "Antrag von Lena Beispiel\n\nÜberwachung ändern\n\n• Überwachung: __E2E__ Dachrinne (general, Status: an)\n• Status: ausschalten\n\nAlles andere bleibt, wie es ist."
+      }
+    ],
+    "notes": "Stufe owner_approval: zwei Karten. Aufräumen wie gt04."
   }
 ]

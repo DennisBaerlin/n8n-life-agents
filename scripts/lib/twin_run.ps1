@@ -6,8 +6,8 @@ $TwinBase   = '/tmp/twin_base.sql'   # im Postgres-Container
 $TwinFields = @('id', 'name', 'task', 'chat_id', 'chat_history', 'expect_handover', 'expect_handover_target', 'expected_behavior', 'expected_tool', 'expected_tool_args', 'notes',
     'precondition_sql', 'setup_sql', 'teardown_sql', 'timeout_s', 'verify_sql', 'expect', 'is_negative', 'adjust', 'outcome', 'scenarios', 'red', 'expect_red', 'extra_message',
     'gate', 'onboarding', 'package_onboarding', 'card_picture', 'requires', 'agent',
-    # Angaben fuer die Urteile der bezahlten Suiten, hier ohne Wirkung.
-    'tolerated_tools', 'expected_card_contains', 'fixed_date_reason', 'plan_readiness_reason', 'sentinel_accounts')
+    # Angaben fuer die Urteile der bezahlten Suiten und der Schreib-Probe im Dienst, hier ohne Wirkung.
+    'sent', 'tolerated_tools', 'expected_card_contains', 'fixed_date_reason', 'plan_readiness_reason', 'sentinel_accounts')
 # n8n haelt seine Tabellen in public; alles andere gehoert dem Bot.
 $TwinTables = "FROM pg_tables WHERE schemaname NOT IN ('public', 'information_schema') AND schemaname !~ '^pg_'"
 

@@ -15,7 +15,7 @@
 # Defaults = die Manifest-`.config.cron_enable`-Bloecke (wie contract_lint F9); Quelle der Buttons = die getrackten
 # gebauten Workflow-JSONs (kein dist/) und cron_on:/cron_off:-Literale in Nicht-Kommentar-Zeilen von provisioning/lib/*.sh
 # (Knoepfe, die der Host-Teil selbst sendet, z. B. die Kopie der Sicherung). Fuer Pakete im Dienst kern (Manifest "runtime": "kern")
-# sind es Texte und Zeitplaene in packages/<pkg>/kern/**/*.ts. Fail-closed:
+# sind es Texte und Zeitplaene in packages/<pkg>/kern/**/*.ts, bei core dazu im Rahmen provisioning/kern/src. Fail-closed:
 #   (a) jeder Opt-in-Key hat einen erreichbaren cron_off:<key> (der Abschaltknopf);
 #   (b) jeder Opt-in-Key hat einen erreichbaren cron_on:<key> (die Setup-Aktivierung; alle Opt-in-Crons starten AUS);
 #       Ausnahme drift_check und plan_review, solange das Core-Manifest callback_handlers.watch fuehrt (watch:on);
@@ -129,12 +129,46 @@ foreach ($file in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\
 # ueber relative import-Zeilen erreichen (Text), denn gesendet wird auch aus Hilfsdateien.
 . (Join-Path $PSScriptRoot 'lib\config_reads.ps1')
 $kernDirs = @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | ForEach-Object { $_.FullName }); if ($ExtraKernDir) { $kernDirs += $ExtraKernDir }
-$kernCrons = @()
+$kernCrons = @(); $seen = @{}
+# Dienst-Datei, die ungefragt sendet -> Zahl der Stellen, dann ihre Nachrichten (Regel l). Einen Zeitplan nennt sein scheduleKey; telegram.ts ist der
+# Sender selbst. Die Zahl haelt an, wenn eine Stelle dazukommt: Ihre Nachricht braucht einen Schluessel, eine dringende das Ja des Owners.
+$kernSenders = @{
+    'provisioning/kern/src/agent.ts' = @(1, 'pairing_answer'); 'provisioning/kern/src/main.ts' = @(1, 'error_alert'); 'provisioning/kern/src/park.ts' = @(1, 'approval_request')
+    'provisioning/kern/src/ingress/pairing.ts' = @(2, 'pairing_request', 'unknown_sender'); 'provisioning/kern/src/ingress/pause.ts' = @(1, 'llm_pause')
+    'provisioning/kern/src/ingress/callbacks/fixed.ts' = @(4, 'pairing_answer'); 'provisioning/kern/src/ingress/menus/language.ts' = @(1, 'pairing_answer')
+    'provisioning/kern/src/ingress/menus/rollout.ts' = @(1, 'plan_rollout'); 'packages/core/kern/lib/llm_probe.ts' = @(1, 'llm_pause')
+}
+# Was nicht an den Chat des Ausloesers geht und kein unasked traegt -> Zahl der Stellen, Grund.
+$kernLate = 'Antwort auf eine eigene Nachricht, die ein Neustart oder Abbruch aufhielt'
+$kernPlain = @{
+    'provisioning/kern/src/uncollected.ts' = @(1, $kernLate); 'provisioning/kern/src/main.ts' = @(1, $kernLate); 'provisioning/kern/src/park.ts' = @(1, $kernLate)
+    'provisioning/kern/src/error_notify.ts' = @(2, 'main.ts gibt nur den Sender aus unaskedOnly'); 'packages/core/kern/tools/set_context_facts.ts' = @(1, 'agent.ts gibt jedem Werkzeug den Sender aus answersOnly')
+}
+$kernOwnChat = '(^|\.)(chatId|uid)$|^(String\()?p\.chat_id\)?$|\.claim\.member_chat_id$'
+$kernSendRx = '\btg\.send[A-Z]\w*\(|\bctx\.(sendReady|duePrompt|rolloutNext)\('
 foreach ($dir in $kernDirs) {
     foreach ($src in (Get-KernSources $dir)) {
+        $isSender = $src.Rel -ceq 'provisioning/kern/src/telegram.ts'
+        $unasked = if ($isSender) { 0 } else { [regex]::Matches($src.Text, '\bunasked: true\b|\b(unaskedOnly|answersOnly)\(').Count }
+        if ($unasked -and -not $kernSenders.ContainsKey($src.Rel)) { Fail "$($src.Rel) sendet ungefragt, aber `$kernSenders nennt die Nachricht nicht -> Datei mit ihrem Schluessel aus messages eintragen" }
+        elseif (-not $unasked -and $kernSenders.ContainsKey($src.Rel)) { Fail "$($src.Rel) sendet nichts ungefragt, steht aber in `$kernSenders -> Eintrag entfernen" }
+        elseif ($unasked -and $kernSenders[$src.Rel][0] -ne $unasked) { Fail "$($src.Rel) sendet an $unasked Stellen ungefragt, `$kernSenders nennt $($kernSenders[$src.Rel][0]) -> je Nachricht ein Schluessel aus messages, dann die Zahl anpassen" }
+        if ($unasked) { foreach ($k in @($kernSenders[$src.Rel] | Select-Object -Skip 1)) { $seen[$k] = $true } }
+        # Zeitplaene bekommen nur den Sender aus unaskedOnly (cronContext in main.ts).
+        if (-not $isSender -and $src.Rel -cnotlike '*/kern/crons/*') {
+            $mask = Get-TsMask $src.Text
+            $plain = @(foreach ($m in [regex]::Matches($mask, '\btg\.send[A-Z]\w*\(')) {
+                $open = $m.Index + $m.Length - 1
+                $to = Get-Span $src.Text (Get-ArgSpans $mask $open)[0]
+                if ($to -cnotmatch $kernOwnChat -and $mask.Substring($open, (Find-Close $mask $open) - $open) -cnotmatch '\bunasked: true\b') { $to }
+            })
+            $may = if ($kernPlain.ContainsKey($src.Rel)) { $kernPlain[$src.Rel][0] } else { 0 }
+            if ($plain.Count -ne $may) { Fail "$($src.Rel) sendet $($plain.Count)-mal ohne unasked an einen Chat, der nicht der des Ausloesers ist ($($plain -join ', ')); `$kernPlain nennt $may -> unasked: true und Schluessel in `$kernSenders, oder Grund in `$kernPlain" }
+        }
         if ($src.Text -match '(cron_|rem:)(on|off):') {
             foreach ($l in (Get-TsLiterals $src.Text)) {
                 if ($l.Text -notmatch '^(cron_|rem:)(on|off):') { continue }
+                if ($l.Text -cmatch ':$' -and $src.Text.Substring(0, $l.Start) -match '\.startsWith\($') { continue }   # Vergleich, kein Knopf
                 if ($l.Text -cnotmatch '^(cron_on|cron_off|rem:on|rem:off):([a-z][a-z0-9_]*)$') { Fail "$($src.Rel): Knopf '$($l.Text)' ist kein sauberes Literal (cron_on|cron_off|rem:on|rem:off):<key> (berechnet -> entzieht sich dem Gate)"; continue }
                 $k = $Matches[2]
                 switch ($Matches[1]) { 'cron_on' { $onKeys[$k] = $src.Rel } 'cron_off' { $offKeys[$k] = $src.Rel } 'rem:off' { $sqlRemOff[$k] = $src.Rel } }
@@ -143,17 +177,18 @@ foreach ($dir in $kernDirs) {
         }
         $sm = [regex]::Match($src.Text, "\bscheduleKey:\s*'([a-z0-9_]+)'")
         if (-not $sm.Success) { continue }
-        $reach = [ordered]@{}; $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue((Join-Path $dir ($src.Rel -replace '^packages/[^/]+/', '')))
+        $reach = [ordered]@{}; $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue($src.Path)
         while ($todo.Count) {
             $f = [System.IO.Path]::GetFullPath($todo.Dequeue())
             if ($reach.Contains($f) -or $f -notmatch '[\\/]packages[\\/]|[\\/]kern[\\/](crons|lib)[\\/]' -or -not (Test-Path $f)) { continue }
             $reach[$f] = Remove-TsComment ([System.IO.File]::ReadAllText($f, $u8))
             foreach ($m in [regex]::Matches($reach[$f], "\bfrom\s+'(\.[^']+)'")) { $todo.Enqueue((Join-Path (Split-Path $f) $m.Groups[1].Value)) }
         }
-        $kernCrons += @{ key = $sm.Groups[1].Value; rel = $src.Rel; own = $src.Text; all = (@($reach.Values) -join "`n") }
+        # Sendende Hilfsdateien mit eigenem Eintrag in $kernSenders nennen ihre Nachricht selbst.
+        $plain = @($reach.Keys | Where-Object { $reach[$_] -cmatch $kernSendRx -and -not $kernSenders.ContainsKey(($_.Replace('\', '/') -replace '^.*/(?=packages/[^/]+/kern/)', '')) })
+        $kernCrons += @{ key = $sm.Groups[1].Value; rel = $src.Rel; own = $src.Text; all = (@($reach.Values) -join "`n"); sends = $plain.Count -gt 0 }
     }
 }
-$kernSendRx = '\btg\.send[A-Z]\w*\(|\bctx\.(sendReady|duePrompt|rolloutNext)\('
 
 # Eine Erinnerung, die in der Morgen-Nachricht steht (R__-Datei mit fn_morning_reserve und fn_reminder_allowed('<key>')), braucht keinen eigenen
 # Knopf: die Nachricht traegt unten den Weg zum Abschalten (core.morning.footer). Fehlt die Zeile dort, gilt das fuer keine.
@@ -418,6 +453,7 @@ foreach ($k in $urgentOk.Keys) { if ($msgClass[$k] -notin 'now', 'today') { Fail
 # Fragen klingeln im Fenster immer (prompt_kind steht erst zur Laufzeit fest) -> silent wirkte still nicht
 foreach ($k in $kindsOf.Keys) { if ($msgClass[$k] -eq 'silent') { Fail "Frage-Art '$k': Klasse silent gibt es fuer offene Fragen nicht" } }
 foreach ($k in $kindsOf.Keys) { if (-not $msgClass.ContainsKey($k)) { Fail "Frage-Art '$k' ($($kindsOf[$k]).prompt_kinds) ist nicht eingeteilt (Manifest-Block messages)" } }
+foreach ($k in @($seen.Keys)) { if (-not $msgClass.ContainsKey($k)) { Fail "`$kernSenders: Nachricht '$k' ist in keinem Manifest-Block messages eingeteilt" } }
 
 # Von allein laufende Workflows und alles, was sie aufrufen.
 $calls = @{}; $queue = [System.Collections.Generic.Queue[string]]::new(); $selfRun = @{}; $wfs = @{}
@@ -429,7 +465,6 @@ foreach ($file in $allFiles) {
 while ($queue.Count) { $id = $queue.Dequeue(); foreach ($c in @($calls[$id])) { if ($wfs.ContainsKey($c) -and -not $selfRun.ContainsKey($c)) { $selfRun[$c] = $selfRun[$id]; $queue.Enqueue($c) } } }
 # Chat des Ausloesers: Eingang des Orchestrators oder die chat_id, die der Aufrufer mitgibt.
 $ownChat = [regex]"Trigger normalize'\)|\`$\('Start'\)\.(first\(\)|item)\.json\.chat_id|\.member_chat_id"
-$seen = @{}
 foreach ($id in $wfs.Keys) {
     $wf = $wfs[$id]
     foreach ($n in $wf.nodes) {
@@ -474,7 +509,7 @@ foreach ($root in $wfs.Keys) {
 # Dienst kern: der Rahmen nimmt jeder Nachricht eines Zeitplans nachts den Ton (provisioning/kern/src/telegram.ts, unaskedOnly); hier bleibt die
 # Einteilung. Schluessel der Nachricht = scheduleKey, auch ohne remind_. Die Morgen-Nachricht selbst darf Standard sein.
 foreach ($c in $kernCrons) {
-    if ($c.own -cnotmatch $kernSendRx) { continue }
+    if (-not $c.sends) { continue }
     $key = @($c.key, ($c.key -replace '^remind_', '') | Where-Object { $msgClass.ContainsKey($_) })[0]
     if (-not $key) { Fail "$($c.rel): Nachricht '$($c.key)' ist in keinem Manifest-Block messages eingeteilt"; continue }
     $seen[$key] = $true

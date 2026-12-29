@@ -22,7 +22,7 @@ const SCENARIOS: JsonObject[] = [
   scenario('Neuerprozess', { calls: [{ tool: 'Call_agent_demo_agent', args: {} }, note('Neuerprozess')], final_router: 'Antwort nach dem neuen Prozess.' }),
   scenario('Harterabbruch', { delay_ms: 2_500 }),
   scenario('Ohneweckruf'),
-  scenario('Kartebleibt'),
+  scenario('Kartebleibt', { calls: [{ tool: 'Call_agent_demo_agent', args: {} }, note('Kartebleibt')], final_router: 'Antwort zu Kartebleibt.' }),
   ...['Abgelegt', 'Beansprucht', 'Begonnen', 'Ungesendet', 'Unvermerkt'].map((title) => scenario(title, { calls: [] })), scenario('Erste', { calls: [], delay_ms: 1_500 }), scenario('Zweite', { calls: [] }),
 ];
 const MESSAGES = ['core.run.interrupted', 'core.run.interrupted_saved', 'core.run.interrupted_partly', 'core.run.interrupted_unclear'] as const;
@@ -322,16 +322,19 @@ test('Zwei Einträge hinter einem Tipp, Absturz beim zweiten: eine Meldung, und 
   assert.deepEqual(counts().map((n, i) => n - seen[i]!), [0, 1, 0, 0]);
 });
 
-test('Neustart bei offener Karte einer Nachricht: Nach dem Tipp kommt die Antwort einmal, gemeldet wird nichts', async () => {
+test('ri211: Neustart bei offener Karte einer Nachricht: Nach dem Tipp eine Zeile, eine Antwort, Knöpfe und Sperre weg, gemeldet wird nichts', async () => {
   const seen = counts();
-  const first = await kern({ db, mocks: m, ingress: answering });
+  const routed = { ...commandIngress({ '/kartebleibt': say('Kartebleibt') }, 'demo_router'), finishTurn };
+  const first = await kern({ db, mocks: m, ingress: routed });
   await m.tgPush(messageUpdate(8303, OWNER, '/kartebleibt'));
-  const { token } = await cardFor('Kartebleibt');
+  const { token, messageId } = await cardFor('Kartebleibt');
+  assert.notEqual(await pendingState(), null, 'die Karte sperrt den Chat');
   await first.kill();
-  const second = await kern({ db, mocks: m, ingress: answering });
+  const second = await kern({ db, mocks: m, ingress: routed });
   await m.tgPush(tapUpdate(8304, OWNER, `hitl:${token}:a`));
   const left = async () => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM agent.runs WHERE task = $1 AND turn IS NOT NULL', [say('Kartebleibt')]))!.n;
   await until(async () => await left() === 0 && sent('Antwort zu Kartebleibt.') === 1, 'Antwort nach dem Tipp');
   await second.stop();
-  assert.deepEqual([await rows('Kartebleibt'), await runsOf('Kartebleibt'), counts()], [1, 1, seen]);
+  const edit = m.tgCalls().findLast((c) => /^editMessage/.test(c.method) && Number(c.body.message_id) === messageId);
+  assert.deepEqual([await rows('Kartebleibt'), sent('Antwort zu Kartebleibt.'), counts(), await pendingState(), edit !== undefined && !edit.body.reply_markup], [1, 1, seen, null, true]);
 });

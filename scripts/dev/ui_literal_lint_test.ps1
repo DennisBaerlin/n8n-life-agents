@@ -4,11 +4,14 @@
 # auch ueber Variable, printf oder ${x:-Text}); gruen bleiben Katalog-Lookups, Protokoll-Zeilen, Kommentare, Here-Docs.
 # (d) Rot: neue deutsche Literale und Nutzertext-Spalten in Init-/V__-SQL; gruen: Schluessel, Codes, Kommentare, COMMENT ON.
 # (e) Rot: deutsches Literal in einer Quelle des Dienstes kern; gruen: Katalog-Keys, Kommentare, Text fuers Modell (description), noCard.
+# Zuletzt ein ganzer Lauf in einem Wegwerf-Repo: Zu core im Dienst gehoert der Rahmen provisioning/kern/src.
 # Aufruf: .\scripts\dev\ui_literal_lint_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $lint = (Resolve-Path (Join-Path $PSScriptRoot '..\ui_literal_lint.ps1')).Path
 $u8 = New-Object System.Text.UTF8Encoding($false)
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
 $fails = 0
 function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails++ }
 
@@ -166,6 +169,18 @@ try {
         [System.IO.File]::WriteAllText($f, ($c.ts -replace "`r`n", "`n") + "`n", $u8)
         $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -TsFile $f
         if ($LASTEXITCODE -ne $c.want) { Fail "$($c.id): erwartet $($c.want) Treffer, war $LASTEXITCODE ($(($out | Select-Object -First 5) -join ' | '))" }
+    }
+    # Ganzer Lauf in einem Wegwerf-Repo ohne Ablaeufe: Steht core im Dienst, zaehlt auch der Rahmen provisioning/kern/src.
+    $box = Join-Path $dir 'repo'
+    New-Item -ItemType Directory -Force (Join-Path $box 'scripts/lib'), (Join-Path $box 'provisioning/lib'), (Join-Path $box 'provisioning/kern/src/ingress'), (Join-Path $box 'packages/core') | Out-Null
+    Copy-Item $lint (Join-Path $box 'scripts'); Copy-Item (Join-Path $PSScriptRoot '../lib/*.ps1') (Join-Path $box 'scripts/lib')
+    Initialize-GitSandbox $box
+    [System.IO.File]::WriteAllText((Join-Path $box 'provisioning/kern/src/ingress/x.ts'), "// Deine Rechnung ist da`nexport const a = 'Bitte schick den Brief noch einmal.';`n", $u8)
+    foreach ($c in @(@{ rt = 'kern'; want = 'provisioning/kern/src/ingress/x.ts: Bitte schick den Brief noch einmal.' }, @{ rt = 'n8n'; want = '' })) {
+        [System.IO.File]::WriteAllText((Join-Path $box 'packages/core/manifest.json'), "{`"name`":`"core`",`"runtime`":`"$($c.rt)`"}", $u8)
+        $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $box 'scripts/ui_literal_lint.ps1') -Baseline) -join "`n"
+        $got = if ($out -match '(?s)\{\s*"_comment".*$') { @(($Matches[0] | ConvertFrom-Json).allow | ForEach-Object { "$($_.where): $($_.literal)" }) -join ' | ' } else { "keine Liste: $out" }
+        if ($got -cne $c.want) { Fail "Rahmen, runtime $($c.rt): erwartet '$($c.want)', gefunden '$got'" }
     }
 } finally { Remove-Item -Recurse -Force $dir }
 

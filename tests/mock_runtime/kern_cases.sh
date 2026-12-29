@@ -5,7 +5,7 @@
 # Usage: bash kern_cases.sh <root>   (<root>/provisioning/lib/ vorhanden)   Ausgabe je Fall PASS/FAIL, Exit = Anzahl FAIL.
 # Braucht root, bash 5, jq und die Gruppe n8n (wie im master-Abbild); kein n8n, kein Docker, kein Netz.
 # real-path-test: .github/workflows/genericity.yml (ab T10: Installation, Update und Rückweg mit dem echten Dienst)
-# shellcheck disable=SC2016,SC1091  # Texte der Kind-Skripte stehen in einfachen Quotes
+# shellcheck disable=SC2016,SC1091,SC1111  # Texte der Kind-Skripte stehen in einfachen Quotes; deutsche Anführungszeichen
 set -uo pipefail
 ROOT="$1"; export ROOT
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
@@ -28,7 +28,8 @@ echo "docker $1" >> "$K/rufe"
 last="${*: -1}"
 case "$1" in
   restart) last="${last#lifeagents-}"; tu "restart $last" || exit 1; an "$last" ;;
-  inspect) [ -e "$K/an/${last#lifeagents-}" ] || { echo false false; exit 0; }
+  inspect) case "$3" in *Config.Env*) t="$(cat "$K/programm" 2>/dev/null)"; [ "$t" != stumm ] || exit 1; printf 'RELEASE_TAG=%s\n\n' "$t"; exit 0 ;; esac   # Version des laufenden master, stumm = Docker antwortet nicht
+    [ -e "$K/an/${last#lifeagents-}" ] || { echo false false; exit 0; }
     case "$3" in *Restarting*) echo true false ;; *) echo true ;; esac ;;
   compose) ! grep -qx config "$K/stoer" || exit 1   # jeder Unterbefehl liest dieselbe Datei
     case " $* " in
@@ -359,6 +360,30 @@ ke_neu unlesbar; lauf install_kern; : > "$K/chat"; echo config > "$K/stoer"; lau
 ke_neu haengt; lauf install_kern; : > "$K/chat"; printf '%s\n' 'stop kern' 'restart kern' > "$K/stoer"; lauf install_kern
 eq KE.getrennt-haengt '0|4711|4711' "$rc|$(konto)"; sagt KE.getrennt-haengt-sagt-es 'ließ sich nicht anhalten'
 : > "$K/stoer"; lauf install_kern; eq KE.getrennt-haengt-nachgeholt '0|niemand||2' "$rc|$(ke_env)"
+
+# Mitten in einem Versionswechsel gehört die compose.yml schon zur neuen Version, die CLI noch zur alten: Paket-Befehle und Koppeln rühren den Dienst
+# nicht an, nur das Update selbst.
+halb() { ke_neu "$1"; echo "${2:-v9.1.0}" > "$T/VERSION"; echo "${3:-v9.2.0}" > "$K/programm"; lauf install_kern; }   # halb <fall> [VERSION] [laufendes programm]
+koppeln() { lauf _oc_finalize '. "$ROOT/provisioning/lib/owner_connect.sh"; N8N_DB_NAME=n8n; deploy_workflows() { :; }; _set_bot_command_menus() { :; }; _owner_psql() { :; }'; }
+for s in 'v9.1.0 v9.2.0' 'v9.2.0 v9.1.0' 'v9.2.0-rc.1 v9.2.0'; do
+  # shellcheck disable=SC2086  # zwei Angaben
+  halb wechsel-offen $s; eq "KE.wechsel-offen-update-richtet-ein ($s)" '0|deleteWebhook {},up kern' "$rc|$(log)"
+  lauf _pkg_kern_sync; eq "KE.wechsel-offen-paket-befehl ($s)" '0|' "$rc|$(log)"; c=update; w='Ein Update'; [ "${s% *}" != v9.2.0 ] || { c=rollback; w='Ein Rückweg auf die vorige Version'; }
+  sagt "KE.wechsel-offen-paket-befehl-sagt-es ($s)" "$w ist noch nicht fertig. Bis dahin wirkt deine Änderung vielleicht noch nicht überall. Bring das jetzt zu Ende: „docker exec -it lifeagents-master lifeagents $c“."
+  koppeln; eq "KE.wechsel-offen-koppeln ($s)" '0|' "$rc|$(log)"; rm -r "$K"
+done
+# Die Daten sind schon zurück, der neue master läuft noch: `update` ginge in die falsche Richtung.
+halb wechsel-rueckweg; mkdir -p "$K/state"; printf 'FROM_RELEASE=v9.1.0\nKEEP_DB=n8n_before_rollback\nAPPLIED=1\n' > "$K/state/rollback.pending"
+lauf _pkg_kern_sync; sagt KE.wechsel-offen-rueckweg-sagt-es 'lifeagents rollback“'; rm -r "$K"
+# Das getrennte Konto vergisst er trotzdem sofort.
+halb wechsel-getrennt; : > "$K/chat"; lauf _pkg_kern_sync; eq KE.wechsel-offen-getrennt '0|restart kern|niemand||2' "$rc|$(log)|$(ke_env)"; rm -r "$K"
+for s in 'v9.1.0 v9.1.0' 'dev-0123abc v9.1.0' 'v9.1.0 dev'; do
+  # shellcheck disable=SC2086  # zwei Angaben
+  halb kein-wechsel $s; lauf _pkg_kern_sync; eq "KE.kein-wechsel-paket-befehl ($s)" '0|deleteWebhook {},up kern' "$rc|$(log)"
+  koppeln; eq "KE.kein-wechsel-koppeln ($s)" '0|deleteWebhook {},up kern' "$rc|$(log)"; rm -r "$K"
+done
+halb docker-stumm; echo stumm > "$K/programm"; lauf _pkg_kern_sync; eq KE.programm-unbekannt '0|deleteWebhook {},up kern' "$rc|$(log)"; rm -r "$K"
+halb eingang-aus; version '' off; lauf _pkg_kern_sync; eq KE.wechsel-offen-eingang-aus '0|up kern' "$rc|$(log)"; koppeln; eq KE.wechsel-offen-eingang-aus-koppeln '0|up kern' "$rc|$(log)"; rm -r "$K"
 
 # Volle Platte: Was beim Ersetzen ankommt, ist leer oder abgeschnitten. Mit so einer Datei darf er nicht neu starten.
 for s in 0 40; do

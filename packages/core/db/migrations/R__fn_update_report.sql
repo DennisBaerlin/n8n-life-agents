@@ -119,6 +119,7 @@ BEGIN
         WHEN 'n8n_start' THEN 'core.update.reason.n8n_start'  WHEN 'package'    THEN 'core.update.reason.package'
         WHEN 'locked'    THEN 'core.update.reason.locked'     WHEN 'downgrade'  THEN 'core.update.reason.downgrade'
         WHEN 'master_image' THEN 'core.update.reason.master_image' WHEN 'pg_major' THEN 'core.update.reason.pg_major'
+        WHEN 'telegram'  THEN 'core.update.reason.telegram'
         ELSE 'core.update.reason.unknown' END;
     v_params := jsonb_build_object(
         'tag',     v_r.tag,

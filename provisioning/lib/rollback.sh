@@ -118,6 +118,25 @@ _rb_stale() {
 rollback_open() {
   [ -n "$(_rb_get KEEP_DB)" ] && ! _rb_stale && ! upgrade_open_to "$(_rb_get FROM_RELEASE)" >/dev/null
 }
+# upgrade_next_cmd -> update | rollback: der Befehl, der einen angefangenen Versionswechsel zu Ende bringt; leer = keiner offen. dev-Staende sind
+#   nicht vergleichbar und gelten als fertig.
+upgrade_next_cmd() {
+  local have run
+  if rollback_open; then printf rollback
+  elif [ -f "$UPGRADE_MARKER" ]; then printf update
+  elif [ -f "$RB_NOTE" ] && ! _rb_stale; then printf rollback
+  elif have="$(_upg_installed_release)" && [ -n "$have" ] && run="$(rt_master_release_tag)"; then
+    case "$(release_cmp "$run" "$have" 2>/dev/null || true)" in 1) printf update ;; -1) printf rollback ;; esac
+  fi
+  return 0
+}
+
+# bot_wait_tag -> die Version, auf die ein fertiger Rueckweg ging, seit dem der Bot nicht empfaengt (BOT_WAIT, _ur_rollback_done). rc 1 = keine,
+#   oder ein neuer Versionswechsel ist offen: Dann gilt dessen Rat.
+bot_wait_tag() {
+  local v; v="$(read_env_value "${UPDATE_TICK_STATE:-${UPGRADE_STATE_DIR}/update-tick.state}" BOT_WAIT || true)"
+  [ -n "$v" ] && [ -z "$(upgrade_next_cmd)" ] && printf '%s' "$v"
+}
 
 # _rb_recover [quiet] — nach einem Abbruch (Strom, Strg-C) aus Vermerk und Kennungen den Stand bestimmen und aufraeumen. RB_STATE:
 #   none    nichts offen
@@ -396,6 +415,9 @@ upgrade_rollback() {
     from_rel="$(rt_image_release_tag "$from_img")" \
       || die_because no_version "Der vorherige Stand trägt keine Versionsnummer, auch sein Programm-Paket nicht — Rückweg abgebrochen, es wurde nichts geändert."
   fi
+  # Auch wenn nur das Programm zurueckgeht: Die vorherige Version meldet den Bot neu bei Telegram an, sonst bliebe er danach stumm.
+  telegram_reachable \
+    || die_because telegram "Telegram antwortet nicht — Rückweg abgebrochen, es wurde nichts geändert. Internetverbindung prüfen; ist sie in Ordnung, hat vielleicht Telegram eine Störung. Später erneut starten: „${cli} rollback“."
   [ "$mode" = program ] || _rb_space_check
 
   local rc=0
@@ -481,6 +503,9 @@ _rb_program() {
     ok "$([ "$mode" = program ] || printf 'Daten zurück. ')Der vorherige Stand ${from_rel} wird gerade eingespielt (docker logs $(rt_master_container))."
     return 0
   fi
+  # Vor dem Einspielen: Danach liegt hier der Baum der vorherigen Version.
+  # shellcheck source=/dev/null  # update_runner.sh laedt seinerseits diese Datei: shellcheck liefe im Kreis
+  declare -F _ur_rollback_done >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/update_runner.sh"
   log "Vorherigen Stand ${from_rel} einspielen ..."
   rf="$(mktemp /tmp/lifeagents-update-result.XXXXXX)" || return 1
   RELEASE_TAG="$from_rel" LIFEAGENTS_ALLOW_DOWNGRADE=1 LIFEAGENTS_RESULT_FILE="$rf" bash "${MASTER_IMAGE_TREE}/provisioning/provision.sh" </dev/null || rc=$?
@@ -490,6 +515,6 @@ _rb_program() {
   # Eine aeltere Fassung kennt den Vermerk nicht: dann raeumt dieser Lauf.
   [ "$rc" -ne 0 ] || [ ! -f "$RB_NOTE" ] || RELEASE_TAG="$from_rel" rollback_finish
   if [ "$rc" -ne 0 ] || [ -f "$RB_NOTE" ]; then warn "Das Einspielen von ${from_rel} ist nicht fertig geworden (Exit ${rc})."; return 1; fi
-  notify_owner_telegram "$done_text" || true
-  ok "$done_text"
+  RB_OK=1   # ab hier ist nur noch der Bot offen, ein Strg-C aendert daran nichts
+  _ur_rollback_done "$from_rel" "$done_text"
 }

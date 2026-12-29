@@ -144,6 +144,10 @@ BEGIN
   v_txt := r->>'text'; v_kb := r->>'keyboard';
   IF position('core.update.fail.unchanged' IN v_txt) = 0 OR position('core.update.reason.net' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [8b Klasse]: %', v_txt; END IF;
   IF position('upd:retry:v0.15.0' IN v_kb) = 0 OR position('https://example.org/hilfe#' IN v_kb) = 0 THEN RAISE EXCEPTION 'FAIL [8b Knoepfe]: %', v_kb; END IF;
+  -- Telegram antwortete vor dem Update nicht: eigener Grund, Wiederholen hilft
+  UPDATE core.update_requests SET reason_code = 'telegram' WHERE id = v_id;
+  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true));
+  IF position('core.update.reason.telegram' IN r->>'text') = 0 OR position('upd:retry:v0.15.0' IN r->>'keyboard') = 0 THEN RAISE EXCEPTION 'FAIL [8b Telegram]: %', r; END IF;
   -- der Verweis auf den Anleitungs-Knopf steht nur unter Schritten, die das "Wie" brauchen (Wiederholen allein nicht)
   IF position('core.update.todo.help_hint' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [8b kein Verweis]: %', v_txt; END IF;
   -- 8c Sicherheitswarnung -> kein Wiederholen, dafuer [Problem melden] ohne Freitext

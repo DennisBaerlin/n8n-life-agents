@@ -160,6 +160,53 @@ _ur_bot_up() {
   return 1
 }
 
+# _ur_bot_receives [nowait] — 0 = der Bot empfaengt, oder er koennte es auf diesem Geraet gar nicht: ohne Bot-Schluessel, und ohne eigene Adresse
+#   (DOMAIN), solange n8n ihn empfaengt; n8n laesst den Orchestrator dort aus.
+_ur_bot_receives() {
+  [ -n "$(owner_tg_token)" ] || return 0
+  if ! kern_ingress_on && [ -z "${DOMAIN:-$(read_env_value "$(lifeagents_env_file core)" DOMAIN 2>/dev/null || true)}" ]; then return 0; fi
+  _ur_bot_up "$@"
+}
+
+# _ur_rollback_done <release> <text> — ein Rueckweg ist fertig eingespielt: <text> an den Owner. Empfaengt der Bot noch nicht, steht die Version
+#   danach als BOT_WAIT in UPDATE_TICK_STATE, und _ur_bot_wait kuemmert sich. Fertig ist der Rueckweg trotzdem: Ein weiteres `rollback` naehme alles
+#   mit, was seither gespeichert wurde. BOT_WAIT_TOLD=1: Der Owner weiss es. BOT_WAIT steht schon vor dem Warten da, falls es abbricht. Fehlt der
+#   Satz, ist die eingespielte Version zu alt fuer BOT_WAIT: Dann wartet niemand.
+_ur_rollback_done() {
+  local wait; wait="$(rollback_text update.rollback.bot_wait "$1")"
+  if [ -n "$wait" ]; then
+    { env_upsert "$UPDATE_TICK_STATE" BOT_WAIT_TOLD 0 && env_upsert "$UPDATE_TICK_STATE" BOT_WAIT "$1"; } || true
+    log "${1} ist eingespielt. Gleich zeigt sich, ob der Bot wieder Nachrichten empfängt (höchstens ein paar Minuten) ..."
+    if ! _ur_bot_receives; then _ur_bot_wait_tell "$1"; warn "$wait"; return 0; fi
+  fi
+  notify_owner_telegram "$2" || true
+  env_remove_key "$UPDATE_TICK_STATE" BOT_WAIT || true
+  ok "$2"
+}
+_ur_bot_wait_tell() {
+  [ "$(read_env_value "$UPDATE_TICK_STATE" BOT_WAIT_TOLD || true)" != 1 ] || return 0
+  ! notify_owner_telegram "$(rollback_text update.rollback.bot_wait "$1")" || env_upsert "$UPDATE_TICK_STATE" BOT_WAIT_TOLD 1 || true
+}
+
+# _ur_bot_wait — Schritt des Minuten-Laufs unter der Update-Sperre, solange BOT_WAIT gilt: Empfaengt der Bot, erfaehrt es der Owner einmal. Sonst
+#   den Dienst kern starten, falls er steht, oder den Orchestrator neu veroeffentlichen: Nur dabei meldet n8n ihn bei Telegram an, ein Neustart
+#   holt es nicht nach. Befehle im Terminal warten nur 30 s auf die Sperre; haengt schon das Senden, haengt das Anmelden auch.
+_ur_bot_wait() {
+  local tag key url st start=$SECONDS
+  [ ! -e "$UPDATE_TICK_PAUSE_FILE" ] && tag="$(bot_wait_tag)" || return 0
+  if _ur_bot_receives nowait; then
+    ! notify_owner_telegram "$(rollback_text update.rollback.bot_back "$tag")" || env_remove_key "$UPDATE_TICK_STATE" BOT_WAIT || true
+    return 0
+  fi
+  _ur_bot_wait_tell "$tag"
+  [ $((SECONDS - start)) -lt 15 ] || return 0
+  if kern_ingress_on; then svc_is_active lifeagents-kern || kern_start; return 0; fi
+  key="$(read_env_value "$(lifeagents_env_file core)" N8N_API_KEY 2>/dev/null || true)"; url="http://127.0.0.1:$(_ur_n8n_port)"
+  st="$(n8n_orchestrator_state "$key" "$url")"
+  [ "${st#*$'\t'}" = false ] || return 0
+  N8N_API_KEY="$key" N8N_URL="$url" n8n_set_published publish "${st%%$'\t'*}" -fsS --max-time 8 -o /dev/null 2>/dev/null || true
+}
+
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
 #   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest, to) als key=value, leere zaehlen nicht;
 #   ohne backup/to gelten Sicherung (leer = keine da) und Ziel eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag),
@@ -474,14 +521,15 @@ update_run_requested() {
   # denn sein Auftrag steht bis zum Abschluss offen (lib/master_swap.sh).
   if master_swap_pending; then _ur_swap_continue; return 0; fi
   rollback_minute   # vor dem naechsten Auftrag: ein abgebrochener Rueckweg liesse n8n aus (lib/rollback.sh)
+  _ur_bot_wait
   installed="$(_ur_installed)"
   claim="$(_ur_sql "$(jq -nc --arg i "$installed" '{installed:$i, report:true}')" "SELECT core.fn_update_request_claim(:'p'::jsonb);")" \
     || { _ur_alert "Update-Runner: DB nicht erreichbar."; return 0; }
-  # Ein erholter, unterbrochener Lauf (Zeitgrenze, Neustart) kann nach upgrade_prepare gestorben sein: n8n steht dann, bis das
-  # naechste Update den Merkzettel fortsetzt -> wieder an (der Merkzettel bleibt).
-  if [ -f "$UPGRADE_MARKER" ] \
-     && [ "$(jq -r '[.recovered[]? | select(.outcome == "interrupted")] | length' <<<"$claim" 2>/dev/null || echo 0)" -gt 0 ]; then
-    _ur_alert "Update-Runner: ein Update wurde unterbrochen — n8n wird wieder gestartet; 'lifeagents update' setzt es fort."
+  # Jeder gescheiterte oder gestorbene Lauf nach upgrade_prepare, auch einer aus dem Terminal, kann n8n und den Dienst kern stehen lassen -> wieder
+  # an (der Merkzettel bleibt, das naechste Update setzt fort). Die Sperre oben schliesst einen laufenden Umbau und eine Sicherung aus.
+  if [ -f "$UPGRADE_MARKER" ] && [ ! -e "$UPDATE_TICK_PAUSE_FILE" ] \
+     && { ! svc_is_active n8n || { [ -s "$LA_KERN_DIR/kern.env" ] && ! svc_is_active lifeagents-kern; }; }; then
+    _ur_alert "Update-Runner: ein Update wurde nicht fertig, n8n oder der Dienst kern steht — beide werden wieder gestartet; 'lifeagents update' setzt es fort."
     svc_start n8n 2>/dev/null || true
     kern_start
   fi
@@ -579,9 +627,9 @@ _ur_swap_continue() {
       if [ "$rc" -eq 0 ] && [ "$(_ur_result "$rf" status)" = ok ]; then whole=1; fi
       if [ "$whole" = 1 ] && [ -f "$RB_NOTE" ]; then RELEASE_TAG="$tag" rollback_finish
       elif [ "$whole" = 1 ] && [ -n "$drop" ]; then pg_su_exec dropdb --if-exists --force "$drop" >/dev/null 2>&1 || true; fi
-      if [ "$whole" = 1 ] && [ -n "$note" ] && [ ! -f "$RB_NOTE" ]; then notify_owner_telegram "$note" || true; fi
       if [ "$rc" -ne 0 ] || { [ "$mode" = rollback ] && { [ "$whole" = 0 ] || [ -f "$RB_NOTE" ]; }; }; then rc="${rc/#0/1}"; svc_start n8n 2>/dev/null || true; kern_start; fi   # der Lauf hielt beide an
       master_swap_close
+      if [ "$whole" = 1 ] && [ -n "$note" ] && [ ! -f "$RB_NOTE" ]; then _ur_rollback_done "$tag" "$note"; fi
       if [ -n "$id" ]; then _ur_conclude "$id" "$rc" "$rf" "$log"; else rm -f -- "$rf"; fi
       if [ "$rc" -ne 0 ] && [ -z "$id" ]; then _ur_swap_tell "$mode" "$tag"; fi
       if [ "$rc" -eq 0 ]; then _ur_notice "Update auf ${tag} abgeschlossen."; else _ur_alert "Update auf ${tag} gescheitert (Exit ${rc}) — Protokoll ${log}"; fi

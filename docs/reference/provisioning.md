@@ -72,6 +72,7 @@ Muster GitLab Omnibus (Sicherung vor jedem Paket-Upgrade, <https://docs.gitlab.c
 - **Rückweg-Ziel ist das Abbild mit der Nummer aus `VERSION`,** nicht das laufende: Nach einem früh gescheiterten Update läuft schon das neue Programm. Ohne eindeutigen Treffer hält `lifeagents rollback` an.
 - **Nach einem Abbruch** übernimmt der nächste Lauf die vorhandene Sicherung. Fehlt sie, zieht er sie nur neu, solange `SWAPPING` fehlt; danach sind die Daten schon umgebaut.
 - **Workflow löschen:** Seit n8n 2.4x lehnt `DELETE /workflows/{id}` einen veröffentlichten Workflow ab, also vorher `unpublish`. 2.44.4 meldet dafür 200, bevor die Abmeldung fertig ist (DELETE = 409 „still being unpublished“); `n8n_delete_workflow` wiederholt darum bei 409.
+- **Steht danach n8n oder der Dienst kern,** startet der Minuten-Lauf beide, solange der Merkzettel liegt, die Update-Sperre frei ist und keine Pause gesetzt ist.
 - **Notschalter** `UPGRADE_ALLOW_NO_BACKUP=1`: nur wenn der Schlüssel trotz vorhandener Daten fehlt und das bewusst hingenommen wird.
 
 ### Rückweg
@@ -83,13 +84,13 @@ Einzelschritte, falls der Befehl hängen bleibt:
 1. Quelle bestimmen: Merkzettel eines offenen Updates, sonst `rollback.pending`, sonst die Begleitdatei `<sicherung>.meta` der jüngsten `pre-upgrade-*`-Sicherung. Hat das Update die Daten noch nicht angefasst, geht nur das Programm zurück (weiter bei 9).
 2. Zusammenfassung und Rückfrage.
 3. Schlüssel an der Sicherung prüfen (voll entschlüsseln).
-4. Vorheriges master-Image, seine `compose.yml` und die Dienst-Images daraus bereitlegen, dann den freien Platz prüfen; fehlt etwas, Abbruch vor jeder Änderung.
+4. Vorheriges master-Image, seine `compose.yml` und die Dienst-Images daraus bereitlegen, dann prüfen, ob Telegram antwortet und der Platz reicht; fehlt etwas, Abbruch vor jeder Änderung.
 5. Sicherung mit `pg_restore` in eine neue Datenbank neben der laufenden einspielen; n8n läuft weiter.
 6. n8n stoppen.
 7. Schlüssel-Zeilen der laufenden Datenbank übernehmen, sonst wäre ein inzwischen geändertes Notfallblatt falsch.
 8. Beide Datenbanken in einer Transaktion umbenennen. Ein Abbruch davor lässt die Daten, wie sie waren.
 9. master auf das vorherige Image wechseln.
-10. Der vorherige master spielt seinen Stand ein, löscht erst danach die beiseitegelegte Datenbank und meldet sich in Telegram.
+10. Der vorherige master spielt seinen Stand ein, löscht erst danach die beiseitegelegte Datenbank und meldet sich in Telegram. Damit ist der Rückweg fertig, auch wenn der Bot noch nicht empfängt; diesen Stand hält `BOT_WAIT` (die Version) in `update-tick.state`: Der Minuten-Lauf meldet n8n neu bei Telegram an oder startet den stehenden Dienst und schickt `core.update.rollback.bot_back`, sobald der Bot empfängt. Bis dahin rät `doctor` zu `reconfigure core` statt zu `update`. Ein neues Update, das fertig wird, löscht den Eintrag still. Kennt die eingespielte Version `BOT_WAIT` noch nicht, geht sofort die Fertig-Nachricht hinaus.
 
 ## Update im Chat
 
@@ -221,7 +222,7 @@ Agenten, Karten und Zeitpläne ohne n8n (`provisioning/kern/README.md`). Nicht z
 - **Ganz weg meldet der master** (`kern_watch`, Schritt im Minuten-Lauf): Fehlt zehnmal in Folge die Antwort auf `/health`, bekommt der Owner eine Nachricht (`core.heartbeat.alert.kern.compose`), je Ausfall eine; erst eine gesunde Antwort macht wieder scharf. Der Stand steht als `KERN_DOWN` in `update-tick.state`. Außerhalb des Erinnerungs-Fensters zählt er weiter und sendet später; bei belegter Update-Sperre beginnt er neu; braucht kein Paket den Dienst oder fehlt `kern.env`, bleibt er still. Nicht erkannt: ein Dienst, der abstürzt und dazwischen kurz antwortet.
 - **Versionswechsel und Rückweg:** n8n hält zuerst an, dann der Dienst, damit keine Nachricht mehr an ihn geht. Beim Rückweg steht er vor dem Tausch der Datenbank, denn beendete Sitzungen baute er sofort neu auf. Direkt danach geht `kern.env` weg, noch vor jedem Vermerk: Mit ihr liefen seine Zeitpläne auf den zurückgeholten Daten neben denen von n8n. Startete ihn nach einem Abbruch schon jemand mit ihr, hält ihn der nächste Minuten-Lauf an. Die alte Version schreibt sie beim Einspielen neu, falls sie den Dienst kennt.
 - **Owner getrennt:** Nennt `kern.env` ein anderes Telegram-Konto als die Datenbank, hält der Dienst an und die Datei geht, auch wenn die Update-Sperre belegt ist oder der Abgleich sonst ausfällt. Lässt er sich nicht anhalten (`compose.yml` nicht lesbar), startet er ohne die Datei neu und wartet nur noch. Geht auch das nicht, bleibt sie liegen, damit `doctor` und der nächste Lauf es sehen.
-- **Eingang im Dienst** (`KERN_INGRESS` in `compose.yml`): Bei `on` holt der Dienst die Nachrichten selbst ab, darum läuft er auch ohne Owner (`OWNER_CHAT_ID` und `KERN_CRONS_READY` leer, also ohne Zeitpläne), und Trennen tauscht nur das Konto, statt ihn anzuhalten (nur wenn sich `kern.env` nicht schreiben lässt, hält er doch an). Der Einbau löst vorher die Webadresse bei Telegram und gilt erst nach einem echten Abruf als gelungen (`kern_receives` in `lib/runtime.sh`).
+- **Eingang im Dienst** (`KERN_INGRESS` in `compose.yml`): Bei `on` holt der Dienst die Nachrichten selbst ab, darum läuft er auch ohne Owner (`OWNER_CHAT_ID` und `KERN_CRONS_READY` leer, also ohne Zeitpläne), und Trennen tauscht nur das Konto, statt ihn anzuhalten (nur wenn sich `kern.env` nicht schreiben lässt, hält er doch an). Der Einbau löst vorher die Webadresse bei Telegram und gilt erst nach einem echten Abruf als gelungen (`kern_receives` in `lib/runtime.sh`). Ein Update auf eine solche Version hält vor dem master-Wechsel und vor jedem weiteren Versuch an, wenn Telegram nicht antwortet (Grund `telegram`). Solange das laufende master-Abbild und `VERSION` verschiedene Versionen nennen, gleichen Paket-Befehle und Koppeln den Dienst nicht ab.
 - **`KERN_SECRET`** (`core.env`) weist n8n beim Dienst aus und wird wie `INGRESS_ID_KEY` einmal erzeugt.
 - **npm-Pakete** stecken im master-Abbild (`/opt/lifeagents/kern_modules`), gebaut nach Sperrdatei und ohne Installations-Skripte. Auf dem Gerät wird nie etwas nachgeladen.
 - **Nachsehen:** `lifeagents runs` (letzte Läufe, `-n 200` mehr davon, `--errors` nur gescheiterte), `docker logs lifeagents-kern`.

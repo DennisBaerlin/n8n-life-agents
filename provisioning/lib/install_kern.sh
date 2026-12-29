@@ -321,6 +321,23 @@ kern_part_report() {
   if [ "$rest" = "$1" ]; then printf '%s' "$1"; else printf '%s%s' "$rest" "$(kern_part_name "$(backup_kit_lang)")"; fi
 }
 
+# _kern_leave_alone — 0 = der Dienst bleibt, wie er ist: Mitten in einem Versionswechsel gehört compose.yml schon zum laufenden master, Code und
+#   Datenbank noch zu VERSION. Holt der Dienst Nachrichten ab, bekäme der Bot sonst zwei Empfänger oder keinen. Nur ein getrenntes Konto vergisst
+#   er trotzdem sofort. Ein Update ruft install_kern direkt. Nicht vergleichbar (dev, Docker antwortet nicht): kein Wechsel erkennbar.
+_kern_leave_alone() {
+  local have run cmd what='Ein Update ist noch nicht fertig'
+  kern_ingress_on || return 1
+  have="$(head -n1 "$(lifeagents_version_marker)" 2>/dev/null)"; run="$(rt_master_release_tag)" || return 1
+  case "$(release_cmp "$have" "$run")" in 1|-1) ;; *) return 1 ;; esac
+  _kern_let_go
+  # In einer Teilschale: Mit upgrade_guard.sh startete kern_start den Dienst danach anders.
+  # shellcheck source=upgrade_guard.sh
+  cmd="$(. "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"; upgrade_next_cmd)"
+  [ "$cmd" != rollback ] || what='Ein Rückweg auf die vorige Version ist noch nicht fertig'
+  # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+  warn "${what}. Bis dahin wirkt deine Änderung vielleicht noch nicht überall. Bring das jetzt zu Ende: „$(rt_master_cli_hint tty) ${cmd}“."
+}
+
 # _pkg_kern_sync — install_kern für die CLI, immer rc 0. Mit Update-Sperre: Die Paket-Befehle nehmen selbst keine, und der Abgleich
 #   startete den Dienst sonst mitten in der Sicherung oder im Umbau eines Updates aus dem Chat.
 _pkg_kern_sync() {
@@ -328,7 +345,7 @@ _pkg_kern_sync() {
   (
     update_lock_acquire 30 || { _kern_let_go
       warn "Dienst kern nicht abgeglichen: Gerade läuft ein Update (es holt das am Ende nach) oder eine Sicherung (dann danach 'lifeagents update')."; exit 0; }
-    install_kern
+    _kern_leave_alone || install_kern
   ) || warn "Dienst kern läuft nicht oder nicht vollständig — lifeagents doctor"
 }
 

@@ -1204,7 +1204,8 @@ jobs:
           # Die Wiederholung lässt den Dienst kern stehen; der Rückweg soll einen laufenden antreffen.
           docker start "$LA_PROJECT-kern" >/dev/null
           kern_ok
-          docker exec "$LA_PROJECT-master" lifeagents rollback --yes
+          # hand-injected: Der Rückweg fragt vorher, ob Telegram antwortet; hier antwortet die Attrappe.
+          docker exec -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 "$LA_PROJECT-master" lifeagents rollback --yes
           # Die Daten sind zurück, das Programm noch nicht: Der Dienst kern steht und hat keine Zugänge mehr. Erst am Ende des Einspielens
           # richtet ihn die vorige Fassung neu ein. Die zweite Datei belegt, dass das Volume lesbar ist.
           vol_cat kern_code provisioning/kern/package.json >/dev/null

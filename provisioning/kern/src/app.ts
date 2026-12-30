@@ -20,7 +20,7 @@ export const LIMITS = {
   // Der Dienst hat zehn Verbindungen; die übrigen bleiben dem Bot.
   queries: 4, waiting: 20, databaseMs: 10_000,
   connections: 200, openPerConnection: 10, headersMs: 5_000, requestMs: 10_000, answerMs: 30_000,
-  retryMs: 2_000,
+  retryMs: 2_000, busyLogMs: 60_000,
 };
 export interface AppDeps {
   // null = kein brauchbarer Pfad in kern.env; dann lauscht nichts.
@@ -100,7 +100,21 @@ export function makeApp(d: AppDeps): App {
   const working = new Set<Promise<unknown>>();
   const open = new WeakMap<Socket, number>();
   let page: Record<'plain' | 'br' | 'gzip', Buffer> | null = null;
-  const failed = (err: unknown): void => { d.log('ingress_error', { where: 'app', code: codeOf(err) }); };
+  // Unter Last kommen Zehntausende Abweisungen je Minute; einzeln protokolliert füllten sie die Platte.
+  let busy = 0;
+  let busyTimer: NodeJS.Timeout | undefined;
+  const logBusy = (): void => {
+    clearTimeout(busyTimer);
+    busyTimer = undefined;
+    if (busy) d.log('ingress_error', { where: 'app', code: 'app_busy', count: busy });
+    busy = 0;
+  };
+  const failed = (err: unknown): void => {
+    const code = codeOf(err);
+    if (code !== 'app_busy') { d.log('ingress_error', { where: 'app', code }); return; }
+    busy++;
+    busyTimer ??= setTimeout(logBusy, limits.busyLogMs).unref();
+  };
 
   // null = zu groß. Wirft, wenn die Leitung vorher abreißt.
   async function readBody(req: http.IncomingMessage): Promise<string | null> {
@@ -248,6 +262,7 @@ export function makeApp(d: AppDeps): App {
       let limit: NodeJS.Timeout | undefined;
       await Promise.race([Promise.all([...working]), new Promise((resolve) => { limit = setTimeout(resolve, workMs); })]);
       clearTimeout(limit);
+      logBusy();
     },
   };
 }

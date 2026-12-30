@@ -298,6 +298,27 @@ test('Hängt die Datenbank: höchstens vier Abfragen zugleich, jeder bekommt nac
   assert.deepEqual([jsonOf(await post(s, { init_data: 'x' })), s.alerts], [{ ok: true, screens: [] }, []]);
 });
 
+test('Überlast: Abgewiesene Anfragen stehen gesammelt im Protokoll, eine Zeile je Zeitraum mit ihrer Anzahl; das Beenden schreibt den Rest', async () => {
+  const gate = Promise.withResolvers<void>();
+  let running = 0;
+  const s = await serve({ tx: answers(async () => { running++; await gate.promise; return { ok: true }; }), limits: { waiting: 0, busyLogMs: 600 } });
+  const lines = () => s.rows.filter((r) => r.event === 'ingress_error').map((r) => r.fields);
+  const held = Array.from({ length: 4 }, () => post(s, { init_data: 'x' }));
+  await until(() => running === 4, 'vier Abfragen');
+  const refused = async (n: number) => { for (const r of await Promise.all(Array.from({ length: n }, () => post(s, { init_data: 'x' })))) assert.equal(r.body.toString(), PLAIN_ERROR); };
+  await refused(30);
+  await until(() => lines().length > 0, 'erste Zeile');
+  assert.deepEqual(lines(), [{ where: 'app', code: 'app_busy', count: 30 }]);
+  await sleep(700);
+  assert.equal(lines().length, 1, 'ohne neue Abweisung keine neue Zeile');
+  await refused(5);
+  gate.resolve();
+  await Promise.all(held);
+  await s.app.close(0);
+  assert.deepEqual(lines().slice(1), [{ where: 'app', code: 'app_busy', count: 5 }]);
+  assert.equal(LIMITS.busyLogMs, 60_000);
+});
+
 test('Zu langsame Aktion: Die Datenbank bricht selbst ab und nimmt zurück, was die Seite als Fehler gemeldet bekam', async () => {
   let ended: unknown = null;
   const tx: Db['tx'] = (role, work) => db.tx(role, (q) => work({ ...q, many: q.many, fn: q.fn, one: async (sql, p) => {

@@ -817,7 +817,7 @@ if in_part 8; then
 # ---------------------------------------------------------------------------- F: automatische Sicherung
 # `backup auto`: Ziel ist der gemerkte Rechner-Ordner (hier ein Wegwerf-Unterordner darin); die letzten 14, Vorab-Sicherungen und fremde Schluessel bleiben, --scheduled nur wenn heute noch nichts gelang. curl ist eine Attrappe (die Off-Site-Kopie ginge sonst ans Netz).
 set_active "$KA"
-mkdir -p "$W/shim"; printf '#!/bin/sh\nexit 0\n' > "$W/shim/curl"; chmod +x "$W/shim/curl"
+mkdir -p "$W/shim"; printf '#!/bin/sh\ncase " $* " in *" http://127.0.0.1:"*"/health "*) exec %s "$@" ;; esac\nexit 0\n' "$(command -v curl)" > "$W/shim/curl"; chmod +x "$W/shim/curl"   # /health geht durch: Sonst wartet jeder Abgleich des Dienstes kern beim Einspielen die volle Frist
 PATH_VOR_F="$PATH"; export PATH="$W/shim:$PATH"
 FDIR="$(hd_join "$HD0" bk-faelle)"; bkh 'rm -rf -- bk-faelle && mkdir bk-faelle'; hd_set "$FDIR"; HD_SRC="$(hd_form "$FDIR")"
 in_f() { bkh "$1"; }

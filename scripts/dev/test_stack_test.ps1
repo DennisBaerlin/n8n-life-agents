@@ -412,6 +412,105 @@ Assert-That (Test-TestStackDockerLinux 0 @('linux')) 'Docker-Pruefung: Erfolg un
 Assert-That (-not (Test-TestStackDockerLinux 1 @('error during connect: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.'))) 'Docker-Pruefung: Fehlermeldung mit dem Wort Linux gilt nicht als bereit'
 Assert-That (-not (Test-TestStackDockerLinux 0 @('windows'))) 'Docker-Pruefung: Windows-Container gelten nicht'
 
+# --- Mit und ohne n8n: Schalter, Bereitschaft, Kostenschutz (Docker als Attrappe) --------------------------------------------
+# Der Schalter wird in die echte compose.yml gesetzt bzw. aus ihr entfernt: Der Test gilt vor und nach dem Umschalten.
+$cy = [System.IO.File]::ReadAllText((Join-Path $repo 'provisioning\compose\compose.yml'), $utf8) -replace '(?m)^\s+KERN_APP:.*\r?\n', ''
+$cyLine = { param($Line) $new = $cy -replace '(?m)^(\s+)(KERN_INGRESS:.*)$', "`$1`$2`n`$1$Line"; if ($new -ceq $cy) { throw 'KERN_INGRESS nicht in compose.yml' }; $new }
+Assert-That (Test-TestStackNeedsN8n $cy) 'Schalter: ohne KERN_APP braucht der Verbund n8n'
+Assert-That (-not (Test-TestStackNeedsN8n (& $cyLine 'KERN_APP: "on"'))) 'Schalter: KERN_APP "on" = ohne n8n'
+foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { Assert-That (Test-TestStackNeedsN8n (& $cyLine $l)) "Schalter: '$l' schaltet n8n nicht ab" }
+& {
+    $script:down = @(); $script:web = 200
+    function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+        $a = $Arguments -join ' '
+        $part = if ($a -match 'pg_isready') { 'db' } elseif ($a -match 'kern\.env') { 'kern' } elseif ($a -match '^exec s4t0-master ') { 'master' } else { throw "unerwartet: $a" }
+        [pscustomobject]@{ Code = [int]($script:down -contains $part); Output = @() }
+    }
+    function Invoke-WebRequest { if ($script:web -ne 200) { throw 'keine Antwort' }; [pscustomobject]@{ StatusCode = 200 } }
+    $names = Get-TestStackNames 's4t0'
+    Assert-That (@(Get-TestStackGap $names 'http://127.0.0.1:1').Count -eq 0) 'Bereitschaft: Datenbank, master, Dienst kern und n8n da = nichts fehlt'
+    foreach ($c in @(@{ D = 'db'; M = 'Datenbank' }, @{ D = 'master'; M = 'master' }, @{ D = 'kern'; M = 'kern' })) {
+        $script:down = @($c.D)
+        foreach ($u in 'http://127.0.0.1:1', '') { $g = @(Get-TestStackGap $names $u); Assert-That ($g.Count -eq 1 -and $g[0] -match $c.M) "Bereitschaft: $($c.D) fehlt = nicht bereit (mit n8n: $([bool]$u))" }
+    }
+    $script:down = @(); $script:web = 0
+    Assert-That ("$(Get-TestStackGap $names 'http://127.0.0.1:1')" -match '^n8n ') 'Bereitschaft: n8n gebraucht und stumm = nicht bereit'
+    Assert-That (@(Get-TestStackGap $names '').Count -eq 0) 'Bereitschaft: ohne n8n zaehlt n8n nicht'
+    $script:down = @('db'); $msg = ''; try { Wait-TestStackReady $names '' -TimeoutSec 0 } catch { $msg = "$_" }
+    Assert-That ($msg -match 'Datenbank') 'Bereitschaft: die Meldung nach der Zeitgrenze nennt das Fehlende'
+}
+& {
+    $script:run = @(); $script:kern = ''; $script:gw = $null; $script:fail = ''
+    function Get-TestN8nTarget { $tp }
+    function Get-LlmGatewayHealth { $script:gw }
+    function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+        $part = switch ($Arguments[0]) { 'ps' { 'ps' } 'exec' { 'exec' } default { throw "unerwartet: $Arguments" } }
+        if ($part -eq 'exec' -and $Arguments[1] -cne $tp.Master) { throw "falscher Container: $Arguments" }
+        if ($script:fail -eq $part) { return [pscustomobject]@{ Code = 1; Output = @('http://127.0.0.1:8088') } }
+        [pscustomobject]@{ Code = 0; Output = @($(if ($part -eq 'ps') { $script:run } else { $script:kern })) }
+    }
+    function Get-Guard([string]$Expect) { try { Assert-LlmGatewayUpstream -Container 'probe-master' -Expect $Expect; '' } catch { "$_" } }
+    $m = 'http://127.0.0.1:8088'; $r = 'https://api.anthropic.com'; $old = @('probe-master', 'probe-n8n', 'probe-gateway'); $new = @('probe-master', 'probe-kern')
+    foreach ($c in @(
+            @{ N = 'n8n laeuft, beide Ziele Attrappe'; Run = $old; Kern = $m; Gw = $m; Mock = ''; Real = 'Mock' }
+            @{ N = 'n8n laeuft, beide Ziele echt'; Run = $old; Kern = ''; Gw = $r; Mock = 'ECHTE'; Real = '' }
+            @{ N = 'n8n laeuft, nur der Dienst echt'; Run = $old; Kern = ''; Gw = $m; Mock = 'kern.*ECHTE'; Real = 'Gateway.*Mock' }
+            @{ N = 'n8n laeuft, nur das Gateway echt'; Run = $old; Kern = $m; Gw = $r; Mock = 'Gateway.*ECHTE'; Real = 'kern.*Mock' }
+            @{ N = 'n8n laeuft, Gateway stumm'; Run = $old; Kern = $m; Gw = $null; Mock = 'antwortet'; Real = 'antwortet' }
+            @{ N = 'n8n laeuft ohne Gateway'; Run = @('probe-master', 'probe-n8n'); Kern = $m; Gw = $null; Mock = 'antwortet'; Real = 'antwortet' }
+            @{ N = 'ohne n8n, Attrappe'; Run = $new; Kern = $m; Gw = $null; Mock = ''; Real = 'kern.*Mock' }
+            @{ N = 'ohne n8n, keine Angabe'; Run = $new; Kern = ''; Gw = $null; Mock = 'kern.*ECHTE'; Real = '' }
+            @{ N = 'ohne n8n, fremde Adresse mit gleichem Anfang'; Run = $new; Kern = 'http://127.0.0.1.example.com'; Gw = $null; Mock = 'ECHTE'; Real = '' }
+            @{ N = 'ohne n8n, zwei Angaben'; Run = $new; Kern = @($m, $r); Gw = $null; Mock = 'ECHTE'; Real = '' })) {
+        $script:run = $c.Run; $script:kern = $c.Kern; $script:gw = if ($c.Gw) { [pscustomobject]@{ upstream = $c.Gw } }
+        foreach ($e in 'mock', 'real') { $said = Get-Guard $e; Assert-That ($(if ($c[$e]) { $said -cmatch $c[$e] } else { $said -eq '' })) "Kostenschutz ($($c.N)), erwartet $e`: $(if ($c[$e]) { 'Abbruch' } else { 'laeuft' }) ($said)" }
+    }
+    $script:run = $new; $script:kern = $m
+    foreach ($f in 'ps', 'exec') { $script:fail = $f; foreach ($e in 'mock', 'real') { Assert-That ((Get-Guard $e) -ne '') "Kostenschutz: docker $f scheitert = Abbruch, nie still kostenlos (erwartet $e)" } }
+}
+# Was im master laeuft, entscheidet ueber Kosten und Bereitschaft: dieselben Befehle in echter bash mit der echten Regel des Installers gegen
+# Wegwerf-Dateien; ersetzt sind nur die beiden festen Ordner und curl.
+& {
+    $native = ${function:Invoke-Native}; $bash = Get-TestStackBash
+    $box = Join-Path ([System.IO.Path]::GetTempPath()) ('kernenv_' + [guid]::NewGuid().ToString('N')); $b = $box -replace '\\', '/'
+    $script:curl = 0
+    function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+        $a = $Arguments -join ' '
+        if ($a -cmatch '^exec s4t0-(postgres pg_isready|master test) ') { return [pscustomobject]@{ Code = 0; Output = @() } }
+        if ("$Exe $a" -cnotmatch '^docker exec s4t0-master (ba)?sh -c ' -or $Arguments.Count -ne 5) { throw "unerwartet: $Exe $a" }
+        $sh = "unset LIFEAGENTS_LLM_UPSTREAM LLM_GATEWAY_UPSTREAM; export LIFEAGENTS_DIR='$b/etc' LLM_GATEWAY_DIR='$b/gw'`n" +
+            "curl() { case `"`$*`" in *' http://127.0.0.1:8095/health') return $script:curl ;; *) return 99 ;; esac; }`n" +
+            $Arguments[4].Replace('/kern/kern.env', "$b/kern/kern.env").Replace('/opt/lifeagents/', "$repo/")
+        [System.IO.File]::WriteAllText("$box/run.sh", $sh, $utf8)
+        & $native $bash @("$b/run.sh")
+    }
+    function Set-Box([hashtable]$Files) {
+        Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue
+        foreach ($d in 'kern', 'etc', 'gw') { [void](New-Item -ItemType Directory -Force (Join-Path $box $d)) }
+        foreach ($f in $Files.Keys) { [System.IO.File]::WriteAllText("$box/$f", "FREMD=x`n$($Files[$f])`n", $utf8) }
+    }
+    $m = 'http://127.0.0.1:8088'; $r = 'https://modell.example'
+    try {
+        foreach ($c in @(
+                @{ N = 'kern.env mit Attrappe'; F = @{ 'kern/kern.env' = "KERN_MODEL_URL=$m" }; Want = $m }
+                @{ N = 'kern.env ohne Ziel, Weichen in core.env und gateway.env'; F = @{ 'kern/kern.env' = 'KERN_SECRET=test-kern'; 'etc/core.env' = "LIFEAGENTS_LLM_UPSTREAM=$m"; 'gw/gateway.env' = "LLM_GATEWAY_UPSTREAM=$m" }; Want = '' }
+                @{ N = 'ohne kern.env, Weiche in core.env'; F = @{ 'etc/core.env' = "LIFEAGENTS_LLM_UPSTREAM=$m" }; Want = $m }
+                @{ N = 'ohne kern.env, Weiche nur in gateway.env'; F = @{ 'etc/core.env' = ''; 'gw/gateway.env' = "LLM_GATEWAY_UPSTREAM=$m" }; Want = $m }
+                @{ N = 'ohne kern.env, core.env gilt vor gateway.env'; F = @{ 'etc/core.env' = "LIFEAGENTS_LLM_UPSTREAM=$r"; 'gw/gateway.env' = "LLM_GATEWAY_UPSTREAM=$m" }; Want = $r }
+                @{ N = 'ohne kern.env, Weiche nirgends'; F = @{ 'etc/core.env' = ''; 'gw/gateway.env' = '' }; Want = '' }
+                @{ N = 'keine der Dateien'; F = @{}; Want = '' })) {
+            Set-Box $c.F
+            $got = try { Get-TestKernModelUrl 's4t0-master' } catch { "$_" }
+            Assert-That ($got -ceq $c.Want) "Modell-Ziel des Dienstes ($($c.N)): '$($c.Want)' ($got)"
+        }
+        $names = Get-TestStackNames 's4t0'
+        foreach ($c in @(@{ F = @{}; Curl = 7; Gap = 0; N = 'ohne kern.env zaehlt er nicht' }, @{ F = @{ 'kern/kern.env' = '' }; Curl = 0; Gap = 0; N = 'antwortet' }, @{ F = @{ 'kern/kern.env' = '' }; Curl = 7; Gap = 1; N = 'stumm = nicht bereit' })) {
+            Set-Box $c.F; $script:curl = $c.Curl
+            Assert-That (@(Get-TestStackGap $names).Count -eq $c.Gap) "Bereitschaft: Dienst kern ueber /health, $($c.N)"
+        }
+    } finally { Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # --- Schnappschuss: bricht die Kopie ab, bleibt kein Volume mit gueltigem Schluessel zurueck -------------------------------
 # Docker als Attrappe (ueberschreibt Invoke-Native, darum am Dateiende): die Kopie (`docker run`) scheitert, alles andere gelingt.
 $script:snapVols = @{}

@@ -325,8 +325,8 @@ function Get-TestStackAnswers {
     return [pscustomobject]@{ Text = $answers; Packages = ($r.Output -join '').Trim() }
 }
 
-# Bruecke 127.0.0.1:<port> -> anchor:5678 (n8n): der Rand gibt /api/v1 nicht frei, die Tests brauchen REST + Webhooks
-# ueber eine feste Adresse auf dem Rechner. Am Netz <p>_egress: am Netz internal (internal: true) laesst Docker keine Ports zu.
+# Bruecke 127.0.0.1:<port> -> anchor:5678 (n8n, mit KERN_APP der Eingang der Uebersicht im Dienst kern): der Rand gibt /api/v1 nicht
+# frei, die Tests brauchen REST + Webhooks ueber eine feste Adresse auf dem Rechner. Am Netz <p>_egress: am Netz internal (internal: true) laesst Docker keine Ports zu.
 # Node aus dem eigenen Abbild (kein socat darin, kein weiteres Abbild aus dem Netz).
 $script:TestStackBridgeJs = "const n=require('net');n.createServer(c=>{const u=n.connect(5678,'anchor');c.pipe(u);u.pipe(c);u.on('error',()=>c.destroy());c.on('error',()=>u.destroy());}).listen(5680,'0.0.0.0');"
 function Remove-TestStackBridge($Names) {
@@ -344,17 +344,43 @@ function Start-TestStackBridge {
     if ($r.Code -ne 0) { throw "REST-Bruecke $($Names.Bridge) liess sich nicht starten: $($r.Output -join "`n")" }
 }
 
-# Wait-TestStackReady -- n8n bereit ueber die Bruecke (/healthz/readiness, nicht /healthz: das meldet vor den Migrationen ok).
-function Wait-TestStackReady([string]$Url, [int]$TimeoutSec = 180) {
+# Test-TestStackNeedsN8n <compose.yml-Text> -- mit KERN_APP "on" liefert der Dienst kern die Uebersicht, n8n und Gateway stehen still.
+function Test-TestStackNeedsN8n([string]$ComposeText) { return ($ComposeText -cnotmatch '(?m)^\s+KERN_APP:\s*["'']on["'']\s*(#.*)?$') }
+
+# Get-TestStackGap <namen> [<n8n-adresse>] -- was zur Bereitschaft fehlt, leer = bereit; ohne Adresse zaehlt n8n nicht. Ohne kern.env zaehlt der
+# Dienst kern nicht: Das Profil dev speichert dessen Zugaenge nicht in core.env, erst Start-TestKern richtet ihn ein.
+function Get-TestStackGap($Names, [string]$N8nUrl = '') {
+    if ((Invoke-Native docker @('exec', $Names.Postgres, 'pg_isready', '-q', '-h', '127.0.0.1', '-U', 'postgres')).Code -ne 0) { "Datenbank ($($Names.Postgres))" }
+    if ((Invoke-Native docker @('exec', $Names.Master, 'test', '-x', '/usr/local/bin/lifeagents')).Code -ne 0) { "master ($($Names.Master): laeuft nicht oder ohne CLI)" }
+    if ((Invoke-Native docker @('exec', $Names.Master, 'sh', '-c', '[ ! -s /kern/kern.env ] || curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:8095/health')).Code -ne 0) { 'Dienst kern (/health)' }
+    # /healthz/readiness, nicht /healthz: das meldet vor den Migrationen ok.
+    if ($N8nUrl) { try { [void](Invoke-WebRequest -Uri "$N8nUrl/healthz/readiness" -UseBasicParsing -TimeoutSec 5) } catch { "n8n ($N8nUrl/healthz/readiness: $($_.Exception.Message))" } }
+}
+function Wait-TestStackReady($Names, [string]$N8nUrl = '', [int]$TimeoutSec = 180) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    while ((Get-Date) -lt $deadline) {
-        try {
-            $resp = Invoke-WebRequest -Uri "$Url/healthz/readiness" -UseBasicParsing -TimeoutSec 5
-            if ($resp.StatusCode -eq 200) { return }
-        } catch { Write-Debug "readiness: $($_.Exception.Message)" }
+    while (($gaps = @(Get-TestStackGap $Names $N8nUrl)).Count) {
+        if ((Get-Date) -ge $deadline) { throw "Test-Verbund $($Names.Project) wurde nicht bereit ($TimeoutSec s). Es fehlt: $($gaps -join '; ')" }
         Start-Sleep -Seconds 2
     }
-    throw "n8n unter $Url wurde nicht bereit ($TimeoutSec s, /healthz/readiness)."
+}
+
+# --- Kostenschutz: wohin gehen Modell-Aufrufe (Assert-LlmGatewayUpstream, scripts/dev/test_n8n_state.ps1) ------------------------------
+# Nur die Form, die auch der Installer als Attrappe zulaesst (loopback_url, provisioning/lib/common.sh); alles andere gilt als echt.
+function Test-TestMockUpstream([string]$Url) { return ($Url -cmatch '^http://127\.0\.0\.1:\d{1,5}/?$') }
+# Test-TestStackUsesGateway <projekt> -- $true, solange n8n oder das Gateway laeuft: n8n erreicht das Modell nur ueber das Gateway.
+function Test-TestStackUsesGateway([string]$Project) {
+    $r = Invoke-Native docker @('ps', '--filter', "label=io.lifeagents.install=$Project", '--format', '{{.Names}}')
+    if ($r.Code -ne 0) { throw "Laufende Container von $Project nicht lesbar: $($r.Output -join ' | ')" }
+    return (@($r.Output | Where-Object { $_ -cin @("$Project-n8n", "$Project-gateway") }).Count -gt 0)
+}
+# Get-TestKernModelUrl <master> -- Modell-Ziel des Dienstes kern, leer = keine Angabe, also die echte API. Vor Start-TestKern gibt es kern.env
+# nicht: Dann gilt, was der Installer hineinschreiben wird, mit seiner eigenen Regel gelesen.
+function Get-TestKernModelUrl([string]$Master) {
+    $sh = 'set -e; if [ -s /kern/kern.env ]; then sed -n "s/^KERN_MODEL_URL=//p" /kern/kern.env; else cd /opt/lifeagents/provisioning/lib; ' +
+        '. ./common.sh; . ./runtime.sh; . ./install_kern.sh; _kern_switch LIFEAGENTS_LLM_UPSTREAM LLM_GATEWAY_UPSTREAM; fi'
+    $r = Invoke-Native docker @('exec', $Master, 'bash', '-c', $sh)
+    if ($r.Code -ne 0) { throw "Modell-Ziel des Dienstes kern in $Master nicht lesbar: $($r.Output -join ' | ') - Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
+    return ($r.Output -join ' ').Trim()
 }
 
 # Test-TestStackDockerLinux <Exit-Code> <Ausgabe> von `docker version --format '{{.Server.Os}}'` -> $true nur bei Erfolg und "linux".

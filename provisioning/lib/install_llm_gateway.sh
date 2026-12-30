@@ -52,12 +52,8 @@ install_llm_gateway() {
   # andere Wert bricht ab, bevor etwas geschrieben wird (die Meldung nennt den Wert nie).
   local upstream="${LIFEAGENTS_LLM_UPSTREAM:-}"
   if [ -n "$upstream" ]; then
-    local up_port=0
-    [[ "$upstream" =~ ^http://127\.0\.0\.1:([0-9]{1,5})$ ]] && up_port=$((10#${BASH_REMATCH[1]}))
-    if [ "$up_port" -lt 1 ] || [ "$up_port" -gt 65535 ]; then
-      die "LIFEAGENTS_LLM_UPSTREAM muss http://127.0.0.1:<port> sein (Test-Weiche); Inhalte gehen sonst nur an api.anthropic.com."
-    fi
-    upstream="http://127.0.0.1:${up_port}"   # ohne fuehrende Nullen gespeichert
+    upstream="$(loopback_url "$upstream")" \
+      || die "LIFEAGENTS_LLM_UPSTREAM muss http://127.0.0.1:<port> sein (Test-Weiche); Inhalte gehen sonst nur an api.anthropic.com."
   fi
 
   # Cache-Keep-Alive (Kopf von server.js): Stunden 0-48, Standard 24, 0 = aus. Quelle: Install-Env (Test-Substrat
@@ -66,7 +62,7 @@ install_llm_gateway() {
   local ka_hours="${LLM_GATEWAY_KEEPALIVE_HOURS:-}"
   [ -n "$ka_hours" ] || ka_hours="$(read_env_value "$INSTALL_ENV_FILE" LLM_GATEWAY_KEEPALIVE_HOURS 2>/dev/null || true)"
   [ -n "$ka_hours" ] || ka_hours=24
-  if ! [[ "$ka_hours" =~ ^[0-9]{1,2}$ ]] || [ "$ka_hours" -gt 48 ]; then
+  if ! keepalive_hours_ok "$ka_hours"; then
     warn "LLM_GATEWAY_KEEPALIVE_HOURS='$ka_hours' ungueltig (0-48) — nehme 24."
     ka_hours=24
   fi

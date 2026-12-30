@@ -229,22 +229,40 @@ _kern_takeover() {
   return 1
 }
 
-# _kern_env_take <datei> <name…> — vorhandene Werte an $KERN_ENV hängen, fehlende Namen an $missing (aus _kern_env_build).
+# _kern_env_add <name> <wert> — an $KERN_ENV hängen, ohne Wert den Namen an $missing (aus _kern_env_build); _kern_env_take <datei> <name…>
+#   dasselbe mit den Werten einer Datei.
+_kern_env_add() { if [ -n "$2" ]; then KERN_ENV+="$1=$2"$'\n'; else missing="${missing:+$missing, }$1"; fi; }
 _kern_env_take() {
-  local f="$1" n v; shift
-  for n in "$@"; do
-    v="$(read_env_value "$f" "$n" || true)"
-    if [ -n "$v" ]; then KERN_ENV+="$n=$v"$'\n'; else missing="${missing:+$missing, }$n"; fi
+  local f="$1" n; shift
+  for n in "$@"; do _kern_env_add "$n" "$(read_env_value "$f" "$n" || true)"; done
+}
+_kern_gw_env() { printf '%s/gateway.env' "${LLM_GATEWAY_DIR:-/usr/local/lib/lifeagents-llm-gateway}"; }
+# _kern_switch <name> [name in gateway.env] -> der Wert aus der Umgebung, core.env oder gateway.env; leer = nirgends. gateway.env zählt, solange es sie
+#   gibt: Ein Test-Verbund, dessen core.env die Weichen noch nicht kennt, riefe sonst die echte Adresse.
+_kern_switch() {
+  local v="${!1:-}"
+  [ -n "$v" ] || v="$(read_env_value "$(lifeagents_env_file core)" "$1" || true)"
+  [ -n "$v" ] || v="$(read_env_value "$(_kern_gw_env)" "${2:-$1}" || true)"
+  printf '%s' "$v"
+}
+# kern_switches_keep — Test-Weichen und Warmhalte-Stunden aus der Umgebung dieses Laufs nach core.env (provision.sh): Trennen, Koppeln und der Tick
+#   schreiben kern.env neu und kennen diese Umgebung nicht. Nur Gesetztes und Gültiges; die Meldung zu Falschem macht der Nutzer des Wertes.
+kern_switches_keep() {
+  local n v core; core="$(lifeagents_env_file core)"
+  for n in LIFEAGENTS_LLM_UPSTREAM LIFEAGENTS_TELEGRAM_API LLM_GATEWAY_KEEPALIVE_HOURS; do
+    v="${!n:-}"
+    case "$n" in *_HOURS) keepalive_hours_ok "$v" || continue ;; *) v="$(loopback_url "$v")" || continue ;; esac
+    [ "$(read_env_value "$core" "$n" || true)" = "$v" ] || env_upsert "$core" "$n" "$v"
   done
 }
 # _kern_env_build — setzt KERN_ENV: der Inhalt von kern.env ohne das Ergebnis der Übernahme, nur mit den Namen von hier; rc 1 = etwas fehlt.
 #   N8N_ENCRYPTION_KEY braucht der Dienst nicht. KERN_CRONS, KERN_AGENTS und KERN_INGRESS dürfen nie hinein: Die Schleife in compose.yml
 #   überschriebe damit den Stand der Version.
 _kern_env_build() {
-  local missing='' core gw p n v
+  local missing='' core p n v
   KERN_ENV=''
   core="$(lifeagents_env_file core)"
-  _kern_env_take "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_DATABASE DB_POSTGRESDB_USER DB_POSTGRESDB_PASSWORD
+  for n in DB_POSTGRESDB_DATABASE DB_POSTGRESDB_USER DB_POSTGRESDB_PASSWORD; do _kern_env_add "$n" "$(db_env_value "$n" || true)"; done
   _kern_env_take "$core" ANTHROPIC_API_KEY TELEGRAM_BOT_TOKEN KERN_SECRET CORE_RO_PASSWORD CONTEXT_RO_PASSWORD
   if [ -n "$missing" ]; then
     # Diese zwei kennt nur der Owner; alles andere legt ein Update neu an.
@@ -252,6 +270,8 @@ _kern_env_build() {
     warn "Für den Dienst kern fehlen Angaben: ${missing} — ${v}."; return 1
   fi
   _kern_env_take "$core" HOUSEHOLD_TIMEZONE GOOGLE_API_KEY
+  # Nur der fertige Pfad: Aus INGRESS_ID_KEY sind alle Eingangs-Adressen ableitbar.
+  _kern_env_add KERN_APP_PATH "$(_app_path)"
   # Die Sprache braucht nur kern_watch, wenn die Datenbank steht.
   KERN_ENV+="OWNER_CHAT_ID=$chat"$'\n'"OWNER_LANGUAGE=$(backup_kit_lang)"$'\n'
   for p in $installed; do
@@ -260,17 +280,17 @@ _kern_env_build() {
     _kern_env_take "$(lifeagents_env_file "$p")" "${p^^}_RW_PASSWORD" "${p^^}_RO_PASSWORD" \
       $(jq -r '(.credentials // {}) | to_entries[] | select(.key != "_comment") | (.value.env // {}) | keys[]' "$KERN_TREE/packages/$p/manifest.json" 2>/dev/null)
   done
-  # Den Keep-Alive hat install_llm_gateway.sh schon geprüft; mit einem ungültigen Wert aus core.env startete der Dienst nicht.
-  # Test-Weiche: Beim Koppeln kennt nur gateway.env die Adressen der Attrappen. Im Zweifel nicht schreiben, sonst riefe ein Test-Verbund
-  # die echte Adresse.
-  gw="${LLM_GATEWAY_DIR:-/usr/local/lib/lifeagents-llm-gateway}/gateway.env"
-  [ -r "$gw" ] || { warn "Einstellungen des LLM-Gateways nicht lesbar (${gw})."; return 1; }
-  _kern_env_take "$gw" LLM_GATEWAY_KEEPALIVE_HOURS
-  for n in LLM_GATEWAY_UPSTREAM:KERN_MODEL_URL LLM_GATEWAY_TELEGRAM_API:TELEGRAM_API_URL; do
-    v="$(read_env_value "$gw" "${n%%:*}" || true)"
+  # Im Zweifel nicht schreiben, sonst riefe ein Test-Verbund die echte Adresse.
+  p="$(_kern_gw_env)"
+  [ ! -e "$p" ] || { [ -f "$p" ] && [ -r "$p" ]; } || { warn "Einstellungen des LLM-Gateways nicht lesbar (${p})."; return 1; }
+  v="$(_kern_switch LLM_GATEWAY_KEEPALIVE_HOURS)"
+  if [ -n "$v" ] && ! keepalive_hours_ok "$v"; then warn "LLM_GATEWAY_KEEPALIVE_HOURS='$v' ungültig (0-48) — nehme 24."; v=24; fi
+  _kern_env_add LLM_GATEWAY_KEEPALIVE_HOURS "${v:-24}"
+  for n in LIFEAGENTS_LLM_UPSTREAM:LLM_GATEWAY_UPSTREAM:KERN_MODEL_URL LIFEAGENTS_TELEGRAM_API:LLM_GATEWAY_TELEGRAM_API:TELEGRAM_API_URL; do
+    p="${n#*:}"; v="$(_kern_switch "${n%%:*}" "${p%:*}")"
     [ -n "$v" ] || continue
-    [[ "$v" =~ ^http://127\.0\.0\.1:[0-9]{1,5}$ ]] || { warn "${n%%:*} in ${gw} ist keine Test-Adresse (http://127.0.0.1:<port>)."; return 1; }
-    KERN_ENV+="${n#*:}=$v"$'\n'
+    v="$(loopback_url "$v")" || { warn "${n%%:*} ist keine Test-Adresse (http://127.0.0.1:<port>)."; return 1; }
+    _kern_env_add "${p#*:}" "$v"
   done
 }
 # _kern_env_put <inhalt> — nach kern.env und zurücklesen; rc 1 = steht nicht so da (volle Platte, fehlende Gruppe).

@@ -96,7 +96,7 @@ neu() {
   echo '{"name":"core"}' > "$T/packages/core/manifest.json"; paket ''
   printf '%s\n' DB_POSTGRESDB_DATABASE=n8n DB_POSTGRESDB_USER=n8n DB_POSTGRESDB_PASSWORD=test-db N8N_ENCRYPTION_KEY=test-geheim > "$K/etc/n8n.env"
   printf '%s\n' ANTHROPIC_API_KEY=test-modell TELEGRAM_BOT_TOKEN=test-bot KERN_SECRET=test-kern CORE_RO_PASSWORD=test-ro \
-    CONTEXT_RO_PASSWORD=test-ctx HOUSEHOLD_TIMEZONE=Europe/Berlin N8N_API_KEY=test-api GOOGLE_API_KEY=test-google > "$K/etc/core.env"
+    CONTEXT_RO_PASSWORD=test-ctx HOUSEHOLD_TIMEZONE=Europe/Berlin N8N_API_KEY=test-api GOOGLE_API_KEY=test-google INGRESS_ID_KEY=test-eingang > "$K/etc/core.env"
   printf '%s\n' ALPHA_RW_PASSWORD=test-arw ALPHA_RO_PASSWORD=test-aro ALPHA_URL=http://alpha.example KERN_CRONS=alpha.boese > "$K/etc/alpha.env"
   echo LLM_GATEWAY_PORT=8090 > "$K/gw/gateway.env"
   echo '{"ok":true,"problems":0,"cron_keys":[]}' > "$K/health.json"
@@ -152,17 +152,44 @@ for s in gesundheit 'up kern' config; do
 done
 
 # --- (b) kern.env: Rechte, genau diese Namen, Test-Adressen nur auf 127.0.0.1 ---
-# Den Keep-Alive hat das Gateway schon geprüft; mit dem rohen Wert aus core.env startete der Dienst nicht.
+# Mit 72 Stunden startete der Dienst nicht: Es gilt der Standard.
 neu env; echo LLM_GATEWAY_KEEPALIVE_HOURS=72 >> "$K/etc/core.env"
-printf '%s\n' LLM_GATEWAY_KEEPALIVE_HOURS=24 LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8099 LLM_GATEWAY_TELEGRAM_API=http://127.0.0.1:8089 >> "$K/gw/gateway.env"; lauf install_kern
+printf '%s\n' LLM_GATEWAY_KEEPALIVE_HOURS=12 LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8099 LLM_GATEWAY_TELEGRAM_API=http://127.0.0.1:8089 >> "$K/gw/gateway.env"; lauf install_kern
 eq KN.env-rechte '640 root:n8n' "$(stat -c '%a %U:%G' "$K/kern/kern.env")"
-eq KN.env-namen 'ALPHA_RO_PASSWORD ALPHA_RW_PASSWORD ALPHA_URL ANTHROPIC_API_KEY CONTEXT_RO_PASSWORD CORE_RO_PASSWORD DB_POSTGRESDB_DATABASE DB_POSTGRESDB_PASSWORD DB_POSTGRESDB_USER GOOGLE_API_KEY HOUSEHOLD_TIMEZONE KERN_CRONS_READY KERN_MODEL_URL KERN_PACKAGES KERN_SECRET LLM_GATEWAY_KEEPALIVE_HOURS OWNER_CHAT_ID OWNER_LANGUAGE TELEGRAM_API_URL TELEGRAM_BOT_TOKEN' \
+eq KN.env-namen 'ALPHA_RO_PASSWORD ALPHA_RW_PASSWORD ALPHA_URL ANTHROPIC_API_KEY CONTEXT_RO_PASSWORD CORE_RO_PASSWORD DB_POSTGRESDB_DATABASE DB_POSTGRESDB_PASSWORD DB_POSTGRESDB_USER GOOGLE_API_KEY HOUSEHOLD_TIMEZONE KERN_APP_PATH KERN_CRONS_READY KERN_MODEL_URL KERN_PACKAGES KERN_SECRET LLM_GATEWAY_KEEPALIVE_HOURS OWNER_CHAT_ID OWNER_LANGUAGE TELEGRAM_API_URL TELEGRAM_BOT_TOKEN' \
   "$(cut -d= -f1 "$K/kern/kern.env" | LC_ALL=C sort | paste -sd' ')"
 eq KN.env-werte 'http://127.0.0.1:8099 http://127.0.0.1:8089 4711 test-kern 24' \
   "$(env_wert KERN_MODEL_URL) $(env_wert TELEGRAM_API_URL) $(env_wert OWNER_CHAT_ID) $(env_wert KERN_SECRET) $(env_wert LLM_GATEWAY_KEEPALIVE_HOURS)"
+# Der fertige App-Pfad statt des Schlüssels, zeichengleich mit dem Menü-Knopf, auch nach Trennen und Koppeln.
+app_pfad() { env_wert KERN_APP_PATH | grep -xE 'app-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'; }
+lauf _app_path; knopf="$(cat "$K/out")"; eq KN.app-pfad-wie-menue-knopf "$knopf" "$(app_pfad)"
+: > "$K/chat"; lauf install_kern; eq KN.app-pfad-getrennt nein "$([ -e "$K/kern/kern.env" ] && echo ja || echo nein)"
+echo 4711 > "$K/chat"; lauf install_kern; eq KN.app-pfad-nach-koppeln "$knopf" "$(app_pfad)"
+neu ohne-app; sed -i /^INGRESS_ID_KEY=/d "$K/etc/core.env"; lauf install_kern; eq KN.ohne-app-pfad-laeuft-der-bot '0|up kern|0' "$rc|$(log)|$(grep -c APP_PATH "$K/kern/kern.env")"
+# Der Datenbank-Zugang: erst core.env, dann n8n.env.
+db_wert() { printf '%s %s %s' "$(env_wert DB_POSTGRESDB_DATABASE)" "$(env_wert DB_POSTGRESDB_USER)" "$(env_wert DB_POSTGRESDB_PASSWORD)"; }
+neu zugang; printf '%s\n' DB_POSTGRESDB_DATABASE=n8n DB_POSTGRESDB_USER=n8n DB_POSTGRESDB_PASSWORD=test-db >> "$K/etc/core.env"; rm "$K/etc/n8n.env"
+lauf install_kern; eq KN.zugang-ohne-n8n-env '0|n8n n8n test-db' "$rc|$(db_wert)"
+# Test-Weichen und Warmhalte-Stunden: Umgebung, core.env, solange es sie gibt gateway.env, sonst der Standard. Kommt nur eine Weiche aus core.env,
+# gilt die andere weiter aus gateway.env: Ein Test-Verbund riefe sonst die echte Adresse.
+weichen() { printf '%s|%s|%s' "$(env_wert KERN_MODEL_URL)" "$(env_wert TELEGRAM_API_URL)" "$(env_wert LLM_GATEWAY_KEEPALIVE_HOURS)"; }
+WM=http://127.0.0.1:8099 WT=http://127.0.0.1:8089
+neu weichen; printf '%s\n' LIFEAGENTS_LLM_UPSTREAM=$WM LIFEAGENTS_TELEGRAM_API=$WT LLM_GATEWAY_KEEPALIVE_HOURS=0 >> "$K/etc/core.env"; rm "$K/gw/gateway.env"
+lauf install_kern; eq KN.weichen-aus-core-env "0|$WM|$WT|0" "$rc|$(weichen)"
+: > "$K/chat"; lauf install_kern; echo 4711 > "$K/chat"; lauf install_kern; eq KN.weichen-nach-koppeln "0|$WM|$WT|0" "$rc|$(weichen)"
+neu weichen2; echo LIFEAGENTS_TELEGRAM_API=$WT >> "$K/etc/core.env"; printf '%s\n' LLM_GATEWAY_UPSTREAM=$WM LLM_GATEWAY_KEEPALIVE_HOURS=0 >> "$K/gw/gateway.env"
+lauf install_kern; eq KN.weichen-aus-beiden "0|$WM|$WT|0" "$rc|$(weichen)"
+neu ohne-gateway; rm "$K/gw/gateway.env"; lauf install_kern; eq KN.ohne-gateway-env '0|||24' "$rc|$(weichen)"
+# Ein Installer-Lauf merkt sich, was ihm mitgegeben wurde: Trennen und Koppeln laufen ohne diese Umgebung. Falsches merkt er sich nicht.
+neu merken; lauf kern_switches_keep "export LIFEAGENTS_LLM_UPSTREAM=$WM LIFEAGENTS_TELEGRAM_API=$WT LLM_GATEWAY_KEEPALIVE_HOURS=0"; rm "$K/gw/gateway.env"
+eq KN.weichen-gemerkt "$WM $WT 0" "$(sed -n 's/^\(LIFEAGENTS_LLM_UPSTREAM\|LIFEAGENTS_TELEGRAM_API\|LLM_GATEWAY_KEEPALIVE_HOURS\)=//p' "$K/etc/core.env" | paste -sd' ')"
+lauf install_kern; eq KN.weichen-gemerkt-wirken "0|$WM|$WT|0" "$rc|$(weichen)"
+h="$(sha256sum "$K/etc/core.env")"; lauf kern_switches_keep; eq KN.weichen-gemerkt-bleiben "0|$h" "$rc|$(sha256sum "$K/etc/core.env")"
+neu merken-falsch; h="$(sha256sum "$K/etc/core.env")"; lauf kern_switches_keep 'export LIFEAGENTS_LLM_UPSTREAM=https://modell.example LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:0 LLM_GATEWAY_KEEPALIVE_HOURS=72'
+eq KN.falsche-weichen-nicht-gemerkt "0|$h" "$rc|$(sha256sum "$K/etc/core.env")"
 neu ohne-google; sed -i /^GOOGLE_API_KEY=/d "$K/etc/core.env"; lauf install_kern
 eq KN.ohne-google-schluessel '0|up kern|0|0' "$rc|$(log)|$(grep -c GOOGLE "$K/kern/kern.env")|$(grep -c 'fehlen Angaben' "$K/out")"
-for s in 'echo LLM_GATEWAY_UPSTREAM=https://modell.example >> "$K/gw/gateway.env"' 'rm "$K/gw/gateway.env"' 'sed -i /^KERN_SECRET=/d "$K/etc/core.env"'; do
+for s in 'echo LLM_GATEWAY_UPSTREAM=https://modell.example >> "$K/gw/gateway.env"' 'echo LIFEAGENTS_LLM_UPSTREAM=https://modell.example >> "$K/etc/core.env"' 'echo LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:99999 >> "$K/etc/core.env"' 'rm "$K/gw/gateway.env"; mkdir "$K/gw/gateway.env"' 'sed -i /^DB_POSTGRESDB_PASSWORD=/d "$K/etc/n8n.env"' 'sed -i /^KERN_SECRET=/d "$K/etc/core.env"'; do
   neu env-nicht; eval "$s"; lauf install_kern; eq "KN.env-nicht-geschrieben ($s)" '0||nein' "$rc|$(log)|$([ -e "$K/kern/kern.env" ] && echo ja || echo nein)"
   rm -r "$K"
 done
@@ -172,14 +199,14 @@ for s in TELEGRAM_BOT_TOKEN:reconfigure ANTHROPIC_API_KEY:reconfigure KERN_SECRE
   eq "KN.fehlende-angabe (${s%:*})" "${s#*:}" "$(grep "fehlen Angaben: ${s%:*}" "$K/out" | grep -oE 'lifeagents (reconfigure core|update)' | cut -d' ' -f2)"; rm -r "$K"
 done
 # Solange etwas fehlt, ginge die Übernahme bei jedem Lauf von vorn los und hielte jedes Mal n8n an: Sie wartet, bis alles da ist.
-for s in 'sed -i /^ANTHROPIC_API_KEY=/d "$K/etc/core.env"' 'mv "$K/gw/gateway.env" "$K/gw/weg"' 'echo LLM_GATEWAY_UPSTREAM=https://modell.example >> "$K/gw/gateway.env"'; do
+for s in 'sed -i /^ANTHROPIC_API_KEY=/d "$K/etc/core.env"' 'echo LIFEAGENTS_LLM_UPSTREAM=https://modell.example >> "$K/etc/core.env"' 'echo LLM_GATEWAY_UPSTREAM=https://modell.example >> "$K/gw/gateway.env"'; do
   neu angabe-umzug; umzug daily; cp "$K/etc/core.env" "$K/etc/voll"; eval "$s"; lauf install_kern; eq "KN.ohne-angabe-bleibt-n8n-an ($s)" '1||n8n-an' "$rc|$(log)|$([ -e "$K/an/n8n" ] && echo n8n-an)"
   mv "$K/etc/voll" "$K/etc/core.env"; echo LLM_GATEWAY_PORT=8090 > "$K/gw/gateway.env"; lauf install_kern
   eq "KN.ohne-angabe-nachgeholt ($s)" '0|alpha.daily|alpha|n8n-an' "$(frei)"; rm -r "$K"
 done
 # Der Code war schon neu, als kern.env scheiterte: Der nächste Lauf muss trotzdem neu starten.
-neu nachholen; lauf install_kern; echo neu > "$T/provisioning/kern/src/main.ts"; mv "$K/gw/gateway.env" "$K/gw/weg"; lauf install_kern
-mv "$K/gw/weg" "$K/gw/gateway.env"; lauf install_kern; eq KN.neustart-nachgeholt '0|stop kern,up kern' "$rc|$(log)"
+neu nachholen; lauf install_kern; echo neu > "$T/provisioning/kern/src/main.ts"; mv "$K/etc/core.env" "$K/etc/weg"; lauf install_kern
+mv "$K/etc/weg" "$K/etc/core.env"; lauf install_kern; eq KN.neustart-nachgeholt '0|stop kern,up kern' "$rc|$(log)"
 # Lässt er sich nicht anhalten, liefe er nach `up` mit altem Code weiter: nicht starten, die Merkdatei bleibt.
 echo neuer > "$T/provisioning/kern/src/main.ts"; echo 'stop kern' > "$K/stoer"; lauf install_kern
 eq KN.laesst-sich-nicht-anhalten '0|stop kern|gemerkt' "$rc|$(log)|$([ -e "$K/kern/restart.pending" ] && echo gemerkt)"
@@ -238,7 +265,7 @@ for s in 'stop kern:|4712' 'schreiben:|' 'stop kern,restart kern:4711|4711'; do
   lauf install_kern '! grep -qx schreiben "$K/stoer" || chown() { return 1; }'; eq "KN.anderes-konto-scheitert (${s%%:*})" "0|${s#*:}" "$rc|$(konto)"; rm -r "$K"
 done
 # Auch ohne Wechsel: Ohne kern.env sähe niemand mehr, welches Konto der Prozess kennt.
-neu schreiben; lauf install_kern; echo LLM_GATEWAY_KEEPALIVE_HOURS=24 >> "$K/gw/gateway.env"; lauf install_kern 'chown() { return 1; }'
+neu schreiben; lauf install_kern; echo LLM_GATEWAY_KEEPALIVE_HOURS=12 >> "$K/etc/core.env"; lauf install_kern 'chown() { return 1; }'
 eq KN.nicht-geschrieben-haelt-an '0|stop kern||' "$rc|$(log)|$(konto)"; lauf install_kern; eq KN.nicht-geschrieben-nachgeholt '0|4711|4711' "$rc|$(konto)"
 # Getrennt, während die Übernahme von n8n läuft: Das eben gelesene Konto gilt nicht mehr.
 neu mitten; lauf install_kern; umzug daily; lauf install_kern '_upg_drain() { : > "$K/chat"; _kern_let_go; }'

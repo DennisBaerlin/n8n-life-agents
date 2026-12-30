@@ -393,7 +393,7 @@ main() {
   ui_step 'Basis-Pakete installieren' base
   log "Die Basis-Pakete stecken im master-Image."
   prepare_n8n_env        # mint/preserve secrets + render env (PG needs the DB password)
-  public_url_mark
+  public_url_mark; kern_switches_keep
   ui_step_done
   # Versionswechsel (n8n, Node, PG-Minor) auf einer Bestands-Instanz: n8n anhalten + DB verschluesselt sichern, bevor
   # install_postgres/install_n8n irgendetwas tauschen (upgrade_guard.sh). Ein normales Update ueberspringt das.

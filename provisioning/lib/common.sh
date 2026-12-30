@@ -1289,6 +1289,16 @@ tg_api_curl() {
   curl_cfg url "${LIFEAGENTS_TELEGRAM_API:-https://api.telegram.org}/bot${token}/${method}" | curl_secret "$@"
 }
 
+# loopback_url <wert> -> die Adresse einer Attrappe ohne fuehrende Nullen im Port; rc 1 = nicht http://127.0.0.1:<port>. Mit einem anderen Ziel
+#   verliessen Inhalte den Rechner.
+loopback_url() {
+  [[ "$1" =~ ^http://127\.0\.0\.1:([0-9]{1,5})$ ]] || return 1
+  local p=$((10#${BASH_REMATCH[1]}))
+  [ "$p" -ge 1 ] && [ "$p" -le 65535 ] && printf 'http://127.0.0.1:%s' "$p"
+}
+# keepalive_hours_ok <wert> — LLM_GATEWAY_KEEPALIVE_HOURS: 0 (aus) bis 48. Mit einem anderen Wert startete der Dienst kern nicht (kern/src/config.ts).
+keepalive_hours_ok() { [[ "$1" =~ ^[0-9]{1,2}$ ]] && [ "$1" -le 48 ]; }
+
 # _ingress_uuid <key> <seed> -> UUID (Version-4-Form), deterministisch je Instanz aus sha256(key:seed). Fuer die
 #   telegramTrigger-ids (s. deploy_workflows): stabil ueber Deploys (Fingerprint/Only-changed), aber ohne den
 #   Instanz-Schluessel nicht aus dem oeffentlichen Repo ableitbar. printf ist ein Builtin -> der Schluessel steht in

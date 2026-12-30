@@ -199,6 +199,7 @@ END $$;
 --       angebliche new_monthly_rate
 --  (N2) dasselbe mit account_id -> neue Rate (rp) vom Konto in den Topf (= Konto mit dem Ziel-Geld), Ziel zeigt darauf
 --  (N3) ohne Topf und ohne reserve_account_id -> ok:false (Topf nennen)
+--  (N4) nur ein Topf, aber keine Rate, die dorthin fliessen koennte -> ok:false; mit Abbuchungskonto dazu -> Rate in den Topf
 DO $$
 DECLARE
   v_giro INT; v_p2p INT; v_goal INT; v_goal2 INT; v_res JSONB; v_rp INT; v_months INT; v_exp NUMERIC;
@@ -232,6 +233,15 @@ BEGIN
   v_res := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_goal2, 'account_id', v_giro));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'FAIL set_savings_goal [N3 ohne Topf]: %', v_res; END IF;
+
+  -- (N4)
+  v_res := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_goal2, 'reserve_account_id', v_p2p));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL set_savings_goal [N4 Topf ohne Rate]: %', v_res; END IF;
+  v_res := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_goal2, 'reserve_account_id', v_p2p, 'account_id', v_giro));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (SELECT rp.target_account_id FROM finance.savings_goals g
+       JOIN finance.recurring_payments rp ON rp.id = g.recurring_payment_id WHERE g.id = v_goal2) IS DISTINCT FROM v_p2p THEN
+    RAISE EXCEPTION 'FAIL set_savings_goal [N4 mit Abbuchungskonto]: %', v_res; END IF;
 
   RAISE NOTICE 'PASS set_savings_goal [ohne Rate: no_rate_running, Rate per account_id starten, ohne Topf abgelehnt]';
 END $$;

@@ -1,6 +1,7 @@
 -- tests/db/finance/test_fn_goal_transfer_candidates.sql
 -- Testet finance.fn_goal_transfer_candidates: freistehende Dauerauftraege in einen Sparziel-Topf (ein bestehender
---   Uebertrag darf nicht geloescht und als Ziel-Rate ohne Tag neu angelegt werden).
+--   Uebertrag darf nicht geloescht und als Ziel-Rate ohne Tag neu angelegt werden). Dazu fn_goal_transfer_choice: die Antwort
+--   "fortfuehren" bei mehreren und bei keinem Kandidaten (genau einer: test_fn_create_savings_goal).
 BEGIN;
 
 DO $$
@@ -59,6 +60,23 @@ BEGIN
      OR (v_r->0->>'monthly_amount')::numeric <> 100.00 THEN
     RAISE EXCEPTION 'FAIL fn_goal_transfer_candidates [quartalsweise]: %', v_r; END IF;
   RAISE NOTICE 'PASS fn_goal_transfer_candidates [quartalsweise -> nicht ersetzbar, Monatsbetrag]';
+
+  -- "fortfuehren" bei zwei Kandidaten: nie still einen nehmen; mit dem genannten Abbuchungskonto geht es weiter
+  v_r := finance.fn_goal_transfer_choice(v_pot, NULL, true);
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'existing_transfer'
+     OR jsonb_array_length(v_r->'transfers') IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'FAIL fn_goal_transfer_choice [mehrere]: %', v_r; END IF;
+  v_r := finance.fn_goal_transfer_choice(v_pot, v_from, true);
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->'transfer'->>'name' IS DISTINCT FROM '__test_gtc_monthly__' THEN
+    RAISE EXCEPTION 'FAIL fn_goal_transfer_choice [Abbuchungskonto genannt]: %', v_r; END IF;
+  -- "fortfuehren" ohne Kandidat: ablehnen; ohne Antwort (der genannte Weg) entsteht eine neue Rate
+  v_r := finance.fn_goal_transfer_choice(v_from, NULL, true);
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL fn_goal_transfer_choice [keiner]: %', v_r; END IF;
+  v_r := finance.fn_goal_transfer_choice(v_from, NULL, NULL);
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'transfer' IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL fn_goal_transfer_choice [keiner, ohne Antwort]: %', v_r; END IF;
+  RAISE NOTICE 'PASS fn_goal_transfer_choice [mehrere -> Konto nennen, keiner -> ablehnen]';
 
   -- ohne festen Tag, erste Ausfuehrung am 31. -> Tag -1 (Monatsletzter), nicht dauerhaft der 30. eines kurzen Monats
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__test_gtc_pot31__', 'cash', 'EUR', 'active');

@@ -633,7 +633,7 @@ test('Docker lässt dem Dienst beim Stopp genug Zeit für laufende Antworten', (
   assert.equal(missing, 0, 'stop_grace_period ist um so viele Millisekunden zu kurz');
 });
 
-// Laufende Antworten bekommen 120 s wie bei n8n (UPGRADE_DRAIN_SECS), dazu 5 s und 10 s: 135 s.
+// Laufende Antworten bekommen 120 s, dazu 5 s und 10 s: 135 s.
 test('Eine zu kurze Frist in compose.yml fällt auf, sobald der Eingang an ist', () => {
   const compose = (ingress: string, grace: string): string =>
     `services:\n  kern:\n    stop_grace_period: ${grace}   # Rest\n    environment:\n      KERN_INGRESS: "${ingress}"\n\n  master:\n    stop_grace_period: 300s\n`;

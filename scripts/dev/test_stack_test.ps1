@@ -511,6 +511,69 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
     } finally { Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# --- Attrappen scharf schalten (enable_mock_*.ps1): ohne n8n reicht der Dienst kern, mit n8n bleiben Schluessel und Gateway Pflicht -------
+# Die Skripte laufen echt in einem Wegwerf-Ordner; ersetzt sind Docker, die REST-API und der Zustand des Verbunds.
+& {
+    $box = Join-Path ([System.IO.Path]::GetTempPath()) ('enablemock_' + [guid]::NewGuid().ToString('N')); $global:LaMk = @{}   # global: "script:" waere im gerufenen Skript dessen eigener Bereich
+    [void](New-Item -ItemType Directory -Force "$box/scripts/dev", "$box/provisioning/compose", "$box/logs")
+    function git { $box }
+    [System.IO.File]::WriteAllText("$box/scripts/dev/test_n8n_state.ps1", @"
+. '$repo/scripts/lib/test_stack.ps1'
+"@ + @'
+
+function Enter-TestSubstrateLock { }
+function Get-TestN8nConnection { [pscustomobject]@{ Container = 's4t0-master'; Url = 'http://127.0.0.1:1'; ApiKey = $global:LaMk.Key } }
+function Get-TestN8nStateFile { "$RepoRoot/state.json" }
+function Get-TestN8nTarget { [pscustomobject]@{ Project = 's4t0'; Master = 's4t0-master' } }
+function Get-TestEnvValue { 'test-fake-google' }
+function Get-TestStackLogDir { "$RepoRoot/logs" }
+function Start-TestStackMocks { param($Names, $RepoRoot, $LogDir, $Which, $Env) $global:LaMk.Log += "start $Which" }
+function Resolve-TestMockLogPath { 'log' }
+function Set-TestN8nStateBlock { param($Name, $Block) $global:LaMk.Log += "block $Name $(if ($Block) { $Block.url } else { 'weg' })" }
+function Get-LlmGatewayHealth { $global:LaMk.Log += 'gateway'; if ($global:LaMk.Gateway) { [pscustomobject]@{ upstream = $global:LaMk.Gateway[0]; telegram = [pscustomobject]@{ upstream = $global:LaMk.Gateway[1] } } } }
+function Invoke-RestMethod { param($Uri, $Headers, $Method, $ContentType, $Body) $global:LaMk.Log += "n8n $Method"
+    [pscustomobject]@{ data = @(@('googlePalmApi', 'Google Gemini(PaLM) Api account'), @('telegramApi', 'Telegram account'), @('httpHeaderAuth', "$CredName") | ForEach-Object { [pscustomobject]@{ id = 'c1'; type = $_[0]; name = $_[1] } }) } }
+function Invoke-TestN8nPsql { param($Container, $PsqlArgs) [pscustomobject]@{ Code = 0; Output = @($(if ("$PsqlArgs" -match 'core\.config') { $script:TestStackMockAnswers.Values -match '^http' } else { '2026-01-02' })) } }
+function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+    $a = $Arguments -join ' '
+    if ($a -cmatch 'KERN_MODEL_URL') { return [pscustomobject]@{ Code = 0; Output = @($global:LaMk.Kern[0]) } }
+    if ($a -cmatch 'TELEGRAM_API_URL') { return [pscustomobject]@{ Code = 0; Output = @($global:LaMk.Kern[1]) } }
+    if ($a -cmatch '^rm -fv s4t0-(mock-llm|tgmock|mock-pl)$') { $global:LaMk.Log += $a; return [pscustomobject]@{ Code = 0; Output = @() } }
+    throw "unerwartet: $Exe $a"
+}
+'@, $utf8)
+    $sw = $script:TestStackMockSwitches; $ok = @($sw.LIFEAGENTS_LLM_UPSTREAM, $sw.LIFEAGENTS_TELEGRAM_API); $third = @(Get-ChildItem (Join-Path $PSScriptRoot 'enable_mock_*.ps1') | ForEach-Object { $_.BaseName -replace '^enable_mock_', '' } | Where-Object { $_ -notin 'llm', 'telegram' })
+    # -> Ablauf in einem Text, oder die Meldung, mit der das Skript abbricht
+    function Invoke-EnableMock([string]$Name, [string]$Compose, [hashtable]$World, [hashtable]$Params = @{}) {
+        [System.IO.File]::WriteAllText("$box/provisioning/compose/compose.yml", $Compose, $utf8)
+        [System.IO.File]::WriteAllText("$box/state.json", '{"mock_llm":{}}', $utf8)
+        Copy-Item (Join-Path $PSScriptRoot "enable_mock_$Name.ps1") "$box/scripts/dev" -Force
+        $global:LaMk = @{ Key = ''; Kern = $ok; Gateway = $null; Log = @() }; foreach ($k in $World.Keys) { $global:LaMk[$k] = $World[$k] }
+        try { & (Join-Path $box 'scripts/dev' "enable_mock_$Name.ps1") @Params 6>$null | Out-Null } catch { return "Abbruch: $_" }
+        return ($global:LaMk.Log -join ', ')
+    }
+    $new = & $cyLine 'KERN_APP: "on"'
+    Assert-That ($third.Count -eq 1) "drei Attrappen-Skripte, ein neues braucht hier einen Fall ($third)"
+    try {
+        foreach ($c in @(@('llm', 'llm', $ok[0], 'mock-llm'), @('telegram', 'tg', $ok[1], 'tgmock'), @($third[0], 'pl', @($script:TestStackMockAnswers.Values -match '^http')[0], 'mock-pl'))) {
+            $got = Invoke-EnableMock $c[0] $new @{}
+            Assert-That ($got -ceq "start $($c[1]), block mock_$($c[0]) $($c[2])") "enable_mock_$($c[0]) ohne n8n: kein Schluessel, keine REST-API, kein Gateway ($got)"
+            $got = Invoke-EnableMock $c[0] $new @{} @{ Down = $true }
+            Assert-That ($got -ceq "rm -fv s4t0-$($c[3]), block mock_$($c[0]) weg") "enable_mock_$($c[0]) -Down ohne n8n ($got)"
+            Assert-That ((Invoke-EnableMock $c[0] $cy @{}) -cmatch '^Abbruch: Kein N8N_API_KEY') "enable_mock_$($c[0]) mit n8n: ohne Schluessel Abbruch"
+            $got = Invoke-EnableMock $c[0] $cy @{ Key = 'test-fake-key'; Gateway = $ok }
+            Assert-That ($got -cmatch '^n8n Get, start ' -and $got -cmatch 'block mock_' -and ($c[0] -in $third -or $got -cmatch 'gateway')) "enable_mock_$($c[0]) mit n8n: Credential und Gateway geprueft ($got)"
+        }
+        # Falsches oder fehlendes Ziel kostete Credits bzw. schriebe an echte Chats: Abbruch, und der Zustand meldet die Attrappe nicht als aktiv.
+        foreach ($bad in '', 'https://modell.example') {
+            foreach ($c in @(@('llm', @($bad, $ok[1])), @('telegram', @($ok[0], $bad)))) {
+                $got = Invoke-EnableMock $c[0] $new @{ Kern = $c[1] }
+                Assert-That ($got -cmatch '^Abbruch: Der Dienst kern' -and "$($global:LaMk.Log)" -cnotmatch 'block') "enable_mock_$($c[0]) ohne n8n: Ziel '$bad' = Abbruch ($got)"
+            }
+        }
+    } finally { Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue; Remove-Variable LaMk -Scope Global }
+}
+
 # --- Schnappschuss: bricht die Kopie ab, bleibt kein Volume mit gueltigem Schluessel zurueck -------------------------------
 # Docker als Attrappe (ueberschreibt Invoke-Native, darum am Dateiende): die Kopie (`docker run`) scheitert, alles andere gelingt.
 $script:snapVols = @{}

@@ -691,6 +691,8 @@ wege="$(for m in tunnel fritzbox proxy ''; do REACH_MODE="$m" DOMAIN=bot.example
   proxy_cli help 2>&1
   for m in fritzbox proxy; do cfg REACH_MODE="$m" DOMAIN=bot.example.org; A_WAN_UP=0; A_LAN_UP=0; rm -f "$REACH_CONF_DIR/ports-busy"; lan 1; done)"
 eq O_wege_nennen_telegram_nicht '' "$(grep -E 'Telegram|Bot|Bestätigungs-Pfade' <<<"$wege")"
+eq O_wege_nennen_n8n_nicht '' "$(grep -iE 'n8n|Gateway' <<<"$wege")"
+for m in tunnel fritzbox proxy; do eq "O_weg_sagt_was_gesperrt_ist ($m)" 1 "$(REACH_MODE="$m" DOMAIN=bot.example.org reach_ingress_help | grep -c 'alles andere weist dieser Rechner ab')"; done
 eq O_wege_nennen_uebersicht ja "$(grep -q 'Übersicht' <<<"$wege" && echo ja)"
 # Der Stand sagt nur, was hier geprueft ist: Ob die Uebersicht von aussen laedt, weiss erst doctor.
 stand() { ( cfg REACH_MODE="$1" DOMAIN="$2"; A_TS_UP=1; A_WAN_UP=1; A_LAN_UP=1; A_TS_JSON="$(ts_json Running '' '["https","funnel"]')"; rm -f "$W/ts.json"; printf '%s' "$FUN_ON" > "$W/funnel.json"

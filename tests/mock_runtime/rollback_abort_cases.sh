@@ -156,9 +156,9 @@ ra_neueres() {
 }
 ra_reihe neueres-update-raeumt "$RA_U" ra_neueres
 
-# Das alte Release laeuft durch, aber ein Paket oder die Workflows fehlen: nicht fertig, die Daten von davor bleiben, eine Meldung nennt den Befehl.
+# Das alte Release laeuft durch, aber ein Paket oder der Dienst kern fehlt: nicht fertig, die Daten von davor bleiben, eine Meldung nennt den Befehl.
 RA_TEIL="$R1|$R1|Daten $R1|1 | n8n=Daten $R1 n8n_before_rollback=Daten $R2 | n8n an | Vermerk ja"
-for f in paket schluessel; do
+for f in paket dienst; do
   ra_neu "t_$f"; ra_zurueck; ra_minute $f; ra_minute; eq "RA.unvollstaendig-$f" "$RA_TEIL 1 lifeagents rollback " "$(ra_lage) $(ra_tg)"
   : > "$RW/tg"; ra_zurueck $f; eq "RA.unvollstaendig-$f-direkt" "$RA_TEIL 0 " "$(ra_lage) $(ra_tg)"
   ra_zurueck; eq "RA.unvollstaendig-$f-dann-fertig" "$RA_FERTIG" "$(ra_lage)"
@@ -261,7 +261,7 @@ ra_neu t_nach; ra_zurueck; ra_minute paket; ra_paket career; eq RA.anderes-paket
 echo aus > "$RW/n8n"; ra_paket finance; echo an > "$RW/n8n"; eq RA.paket-nachgeholt-n8n-aus-bleibt-offen "$RA_TEIL" "$(ra_lage)"
 LIFEAGENTS_UPDATE_LOCK_HELD=1 ra_paket finance; eq RA.paket-im-laufenden-update-bleibt-offen "$RA_TEIL" "$(ra_lage)"
 ra_paket finance; eq RA.paket-nachgeholt-fertig "$RA_FERTIG " "$(ra_lage) $(ra_rat)"
-ra_neu t_nach2; ra_zurueck; ra_minute schluessel; ra_paket finance; eq RA.workflows-fehlen-paket-hilft-nicht "$RA_TEIL" "$(ra_lage)"
+ra_neu t_nach2; ra_zurueck; ra_minute dienst; ra_paket finance; eq RA.dienst-fehlt-paket-hilft-nicht "$RA_TEIL" "$(ra_lage)"
 # Der Helfer des Wechsels startet nicht: Die Daten sind schon getauscht, also darf nichts "nichts geaendert" sagen.
 ra_neu t_helfer; RW_HELFER=tot ra_zurueck; eq RA.helfer-startet-nicht "$R2|$R1|Daten $R1|1 | n8n=Daten $R1 n8n_before_rollback=Daten $R2 | n8n an | Vermerk ja" "$(ra_lage)"
 rw_sagt RA.helfer-startet-nicht-satz 'Der Helfer für den master-Wechsel ließ sich nicht starten'

@@ -60,7 +60,51 @@ for f in zurueckgerollt vor-dem-umbau unterbrochen; do
   eq "RK.$f-beide-wieder-an" 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
   eq "RK.wiederanlauf ($f)" "$([ "$f" = unterbrochen ] && echo "$RK_NEU" || echo "$RK_ALT")" "$(rk_start)"
 done
-unset RW_WECHSEL UPDATE_BOT_WAIT_TRIES
+
+# RN: R1 braucht n8n noch, R2 und R3 nicht mehr. Nach jedem Abbruch laeuft genau das, was die eingespielte Version (VERSION) braucht: bei R1 n8n,
+# Gateway und Dienst, ab R2 nur der Dienst. Die Datei des laufenden master sagt es nicht: Nach dem Wechsel ist sie schon die neue.
+# hand-injected: nur die Attrappe von docker liest es, sie schreibt damit den Schalter in die compose.yml dieser Abbilder
+export RW_OHNE_N8N='id-r2 id-r3'
+rn_neu() { rw_neu "$1"; rw_baum; rk_an; echo an > "$RW/gw"; : > "$RW/eingang"; }
+rn_kern() { rn_neu "$1"; rw_update "$R2" r2; }   # Ausgangslage: R2 ist fertig eingespielt
+rn_lage() { printf 'n8n %s, Gateway %s, Dienst %s' "$(cat "$RW/n8n")" "$(cat "$RW/gw")" "$(cat "$RW/kern")"; }
+RN_ALLE='n8n an, Gateway an, Dienst an' RN_DIENST='n8n aus, Gateway aus, Dienst an'
+rn_neu n_sich; for f in 1 2; do rw_update "$R2" r2 sicherung; eq "RN.sicherung-scheitert-$f" "$R2|$R1|Daten $R1|0 false $RN_ALLE" "$(rw_stand) $(rw_erg changed) $(rn_lage)"; done
+rn_neu n_ab; rw_update "$R2" r2 spaet; ra_minute; eq RN.umbau-scheitert "$RN_ALLE" "$(rn_lage)"
+rw_lauf "$R2"; eq RN.umbau-dann-erfolg "$R2|$R2|Daten $R2|1 ok $RN_DIENST" "$(rw_stand) $(rw_erg status) $(rn_lage)"
+ra_minute; eq RN.minute-laesst-n8n-aus "$RN_DIENST" "$(rn_lage)"
+rn_kern n_sich2; for f in 1 2; do rw_update "$R3" r3 sicherung; eq "RN.ohne-n8n-sicherung-scheitert-$f" "$R3|$R2|Daten $R2|1 false $RN_DIENST" "$(rw_stand) $(rw_erg changed) $(rn_lage)"; done
+rw_sagt RN.sicherung-scheitert-satz 'dein Assistent läuft weiter wie bisher'
+rn_kern n_ab2; rw_update "$R3" r3 spaet; echo aus > "$RW/kern"; ra_minute; eq RN.ohne-n8n-umbau-scheitert "$RN_DIENST" "$(rn_lage)"
+# Alles eingespielt, nur der Merkzettel blieb: Die Bibliothek der vorigen Version hat n8n im Minuten-Lauf inzwischen wieder gestartet.
+rn_neu n_fort; rw_update "$R2" r2 spaet; echo "$R2" > "$RW/VERSION"; echo an | tee "$RW/n8n" "$RW/gw" > "$RW/kern"; RW_ABBRUCH=0 rw_lauf "$R2"
+eq RN.fortgesetzt-haelt-n8n-an "n8n kern gateway | $RN_DIENST" "$(sed -nE 's/.* stop (n8n|kern|gateway)$/\1/p' "$RW/punkte" | awk '!a[$0]++' | tr '\n' ' ')| $(rn_lage)"
+eq RN.vor-dem-start-stehen-beide 'gateway kern' "$(sed -nE '/^n8n_halt$/,$ s/.* (stop gateway|up -d --no-deps kern)$/\1/p' "$RW/punkte" | sed 's/.* //' | awk '!a[$0]++' | tr '\n' ' ' | sed 's/ $//')"
+
+# Rueckweg, an jeder Stelle einmal abgebrochen: von R2 auf R1 und von R3 auf R2.
+rn_heil() {   # rn_heil <von> <nach> -> leer = nach dem Minuten-Lauf laeuft, was VERSION braucht
+  local v; v="$(cat "$RW/VERSION")"
+  case "$v $(cat "$RW/db")" in "$1 Daten $1"|"$2 Daten $2") ;; *) printf ' %s zu %s' "$v" "$(cat "$RW/db")" ;; esac
+  case "$v" in "$R1") [ "$(cat "$RW/n8n") $(cat "$RW/gw")" = 'an an' ] ;; *) [ "$(cat "$RW/n8n") $(cat "$RW/gw")" = 'aus aus' ] ;; esac || printf ' %s mit %s' "$v" "$(rn_lage)"
+  [ "$(rk_env)" = weg ] || [ "$(cat "$RW/kern")" = an ] || printf ' Dienst-aus-trotz-kern.env'
+  [ "$v" != "$1" ] || [ "$(rk_env)" = da ] || printf ' kern.env-weg-ohne-Rueckweg'
+}
+rn_ziel() { ra_minute; rn_heil "$1" "$2"; if [ "$(cat "$RW/VERSION")" != "$2" ] || [ "$(ra_vermerk)" = ja ]; then ra_zurueck; ra_minute; fi
+  [ "$(rw_stand | cut -d'|' -f1-3) $(rn_lage) $(ra_vermerk)" = "$2|$2|Daten $2 $3 nein" ] || printf ' Ziel-verfehlt: %s %s %s' "$(rw_stand)" "$(rn_lage)" "$(ra_vermerk)"; }
+rn_basis() { find "$RW/bk" -type f -exec sed -i "s|$RW/|$W/ra_$1/|g" {} +; rm -rf "$W/ra_$1"; cp -a "$RW" "$W/ra_$1"; }
+rn_kern n_b2; rn_basis n8nweg; rn_kern n_b3; rw_update "$R3" r3; rn_basis ohnen8n
+rn_vor() { ra_neu "$1" "$2"; export LA_KERN_DIR="$RW/kdir"; }
+rn_vor na n8nweg; RW_ABBRUCH=0 ra_zurueck; cp "$RW/punkte" "$W/ra_erg/n8n-kommt-wieder.punkte"; RN_A="$(ra_punkte)"; ra_minute
+eq RN.rueckweg-n8n-kommt-wieder "$R1|$R1|Daten $R1|1 $RN_ALLE nein" "$(rw_stand) $(rn_lage) $(ra_vermerk)"
+rn_vor nb ohnen8n; RW_ABBRUCH=0 ra_zurueck; cp "$RW/punkte" "$W/ra_erg/ohne-n8n.punkte"; RN_B="$(ra_punkte)"; ra_minute
+eq RN.rueckweg-ohne-n8n "$R2|$R2|Daten $R2|2 $RN_DIENST nein" "$(rw_stand) $(rn_lage) $(ra_vermerk)"
+rn_a() { rn_vor "na$1" n8nweg; RW_ABBRUCH="$1" ra_zurueck; rn_ziel "$R2" "$R1" "$RN_ALLE"; }
+rn_b() { rn_vor "nb$1" ohnen8n; RW_ABBRUCH="$1" ra_zurueck; rn_ziel "$R3" "$R2" "$RN_DIENST"; }
+ra_reihe n8n-kommt-wieder "$RN_A" rn_a; ra_reihe ohne-n8n "$RN_B" rn_b
+# Die Daten sind zurueck, der Wechsel begann nicht: Der eingespielte Baum ist noch der neue, VERSION nennt schon R1.
+rn_vor nw n8nweg; ra_zurueck wechsel; eq RN.daten-zurueck-programm-noch-nicht "$R2|$R1|Daten $R1|1 n8n an, Gateway an, Dienst aus ja" "$(rw_stand) $(rn_lage) $(ra_vermerk)"
+rn_vor nv ohnen8n; ra_zurueck tausch; eq RN.tausch-scheitert-ohne-n8n "$R3|$R3|Daten $R3|2 $RN_DIENST" "$(rw_stand) $(rn_lage)"
+unset RW_WECHSEL UPDATE_BOT_WAIT_TRIES RW_OHNE_N8N
 
 # Das echte main ruft den Abgleich einmal, nach den Paketen; sein Fehler macht den Lauf unvollstaendig.
 rk_main() {   # rk_main <rc von install_kern> -> <Reihenfolge> <Ergebnis>
@@ -102,7 +146,7 @@ eq RK.wizard-reicht-ordner-durch '/x/kern|/x/gw' "$(LA_KERN_DIR=/x/kern LLM_GATE
 
 # Neuer Pin: Ein laufender Dienst kommt mit, ein bewusst angehaltener bleibt aus.
 rk_erneuern() ( export STUB_RUNNING="$1"; rt_container_id() { echo e1; }; _rt_compose() { echo "$*" > "$W/rk.up"; }; rt_stack_refresh >/dev/null 2>&1; cat "$W/rk.up" )
-eq RK.erneuern-nur-wenn-er-laeuft 'up -d --no-deps edge gateway cards kern|up -d --no-deps edge gateway cards' "$(rk_erneuern lifeagents-kern)|$(rk_erneuern '')"
+eq RK.erneuern-nur-wenn-er-laeuft 'up -d --no-deps edge cards kern|up -d --no-deps edge cards' "$(rk_erneuern lifeagents-kern)|$(rk_erneuern '')"
 
 # Das Geheimnis entsteht einmal und bleibt dann stehen: Bis zum nächsten Abgleich kennt der laufende Dienst nur das alte.
 rk_geheimnis() (
@@ -113,18 +157,5 @@ rk_geheimnis() (
 )
 eq RK.geheimnis-einmal 'neu|alt' "$(rk_geheimnis '')|$(rk_geheimnis $'KERN_SECRET=alt\n')"
 
-# Neu eingespielt wird ein Paket nur, wenn ein Ablauf den geaenderten Wert fest eingebacken traegt: core traegt das Fenster, seine Zeitplaene laufen im Dienst.
-rk_wert() (
-  # shellcheck source=/dev/null
-  . "$ROOT/provisioning/lib/pkg_lifecycle.sh"; . "$ROOT/provisioning/lib/config_cli.sh"
-  export LIFEAGENTS_LIB="$W/rk_baum"; mkdir -p "$LIFEAGENTS_LIB/packages/core/workflows" "$LIFEAGENTS_LIB/packages/finance"
-  echo '{"runtime":"kern"}' | tee "$LIFEAGENTS_LIB/packages/core/manifest.json" > "$LIFEAGENTS_LIB/packages/finance/manifest.json"
-  echo '{"q":"={{ $now.hour < __CFG_GENERAL_REMINDERS_FROM__ }}"}' > "$LIFEAGENTS_LIB/packages/core/workflows/a-core.x.json"
-  _cfg_psql() { case "$*" in *'SELECT package FROM core.package_registry'*) printf 'core\nfinance\n' ;; *'SELECT package'*) echo core ;; *) echo active ;; esac; }
-  _pkg_resolve_env() { :; }; deploy_workflows() { echo "eingespielt $1"; }
-  _cfg_apply_schedule "$1" "$2" 2>&1 | grep -oE 'eingespielt [a-z]+|gilt sofort' | paste -sd,
-)
-eq RK.fenster-spielt-core-neu-ein 'eingespielt core,gilt sofort' "$(rk_wert general reminders_until)"
-eq RK.neuer-zeitplan 'gilt sofort' "$(rk_wert schedule morning)"
-# retire_workflows (deploy_workflows.sh) ruft _kern_drain: Wer in der CLI Ablaeufe einspielt, laedt auch install_kern.sh.
+# Einrichten, Entfernen und Koppeln bauen kern.env neu: Jeder Befehl der CLI mit pkg_lifecycle.sh laedt auch install_kern.sh.
 eq RK.cli-laedt-dienst-mit '' "$(grep -E 'for f in .*deploy_workflows\.sh.* pkg_lifecycle\.sh' "$ROOT/provisioning/templates/lifeagents.tpl" | grep -v install_kern.sh)"

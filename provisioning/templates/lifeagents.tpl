@@ -147,8 +147,7 @@ case "$cmd" in
     ;;
   package)
     # Fach-Paket-Lebenszyklus: common.sh + pkg_lifecycle.sh + pkg_teardown.sh sourcen und dispatchen.
-    # Braucht root (DB-Zugriff ueber den Postgres-Container; uninstall stoppt/startet n8n). pkg_teardown.sh
-    # traegt die n8n-REST-Teardown-Helfer fuer `uninstall`. release_inputs.sh liefert
+    # Braucht root (DB-Zugriff ueber den Postgres-Container). release_inputs.sh liefert
     # _prompt_validated + die Validator-fns fuer den Stage-4-Secrets-Wizard/`reconfigure`.
     # install braucht die paket-skopierten Primitive (apply_schema/seed_data/inject_credentials/
     # deploy_workflows) — denselben Code wie provision.sh (ein Code-Pfad, zwei Aufrufer).
@@ -182,8 +181,7 @@ case "$cmd" in
   config)
     # Zentraler Config-Store (core.config): config_cli.sh sourcen und dispatchen. Braucht root (DB-Zugriff via
     # Postgres-Container). list = read-only, set = UPDATE-only (kein INSERT;
-    # package-Ownership unveraenderbar). Ein geaenderter Zeitplan spielt die Workflows des Pakets neu ein ->
-    # dieselben Deploy-Primitive wie der `package`-Arm (deploy_workflows + _pkg_resolve_env, ein Code-Pfad).
+    # package-Ownership unveraenderbar). Ein geaenderter Zeitplan gilt sofort: Der Dienst kern liest ihn bei jedem Durchgang.
     for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh config_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done

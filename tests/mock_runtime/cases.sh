@@ -13,7 +13,9 @@
 #   R  Netz-Wiederholung (rt_stack_up bis zu fuenfmal, Pause waechst, Schlussmeldung).
 #   I  Sicherungs-Takt (backup_cli.sh): Hilfe ohne crontab, "faellig"-Rechnung, Chat-Hinweis mit Start-App-Text.
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
+#   DN doctor ohne n8n: ganzer Lauf ohne n8n.env und Schluessel, Reste von n8n, App-Eingang, Netz-Grenze, Env-Rechte.
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
+#   NN Braucht die Installation n8n noch (compose_needs_n8n, installed_needs_n8n), Anhalten, Wiederanlauf, Ziel-Abbilder.
 #   TE Datenbank-Zugang und Internet-Adresse: core.env vor n8n.env, nie neu erzeugt, Domain-Wechsel ohne n8n.env.
 #   RW Rueckweg nach einem wiederholten Update (echtes main von provision.sh); eigene Datei rollback_retry_cases.sh.
 #   RA Rueckweg, an jeder Stelle einmal abgebrochen; eigene Datei rollback_abort_cases.sh.
@@ -339,22 +341,47 @@ te() {   # te <befehle> [NAME=wert…]
   local c="$1"; shift
   env -i PATH="$PATH" LANG=C.UTF-8 TE="$TE" LIFEAGENTS_DIR="$TE/la" "$@" bash -c '. "$TE/provisioning/main.sh"; eval "$1"' _ "$c" 2>"$TE/err"
 }
-te_lauf() { te 'load_install_env; OPT_DB_PASSWORD="${N8N_DB_PASSWORD:-}"; derive_network_config; if public_url_changed; then echo wechsel; fi; prepare_n8n_env; public_url_mark' "$@"; }
+te_lauf() { te 'load_install_env; OPT_DB_PASSWORD="${N8N_DB_PASSWORD:-}"; resolve_household_timezone; if public_url_changed; then echo wechsel; fi; prepare_db_access; public_url_mark' "$@"; }
 te_db() { sed -n 's/^DB_POSTGRESDB_\(DATABASE\|USER\|PASSWORD\)=//p' "$1" 2>/dev/null | paste -sd' '; }
 te_stand() { (cd "$TE" && find la ne -type f -printf '%p %T@ %m %u:%g\n' | LC_ALL=C sort; cat la/* ne/*) | sha256sum; }
-eq TE.schritte-in-main 'derive_network_config telegram_webhook_preflight public_url_changed prepare_n8n_env public_url_mark kern_switches_keep install_llm_gateway' \
-  "$(te 'declare -f main' | grep -oE 'derive_network_config|telegram_webhook_preflight|public_url_changed|prepare_n8n_env|public_url_mark|kern_switches_keep|install_llm_gateway' | paste -sd' ')"
+eq TE.schritte-in-main 'resolve_household_timezone telegram_webhook_preflight public_url_changed prepare_db_access public_url_mark kern_switches_keep install_postgres bootstrap_owner pkg_install_one install_kern_run' \
+  "$(te 'declare -f main' | grep -oE 'resolve_household_timezone|telegram_webhook_preflight|public_url_changed|prepare_db_access|public_url_mark|kern_switches_keep|install_postgres|bootstrap_owner|pkg_install_one|install_kern_run' | paste -sd' ')"
+eq TE.einbau-ohne-n8n '' "$(te 'declare -f main pkg_install_one pkg_cmd_reconfigure bootstrap_owner owner_connect_guided _oc_finalize' |
+  grep -oE 'N8N_API_KEY|prepare_n8n_env|install_n8n|install_llm_gateway|inject_[a-z_]+|deploy_workflows|activate_inactive_workflows|_mint_api_key|WF_INDEX_FILE' | sort -u | paste -sd' ')"
 TE_ALT=$'DB_POSTGRESDB_DATABASE=meine\nDB_POSTGRESDB_USER=rolle\nDB_POSTGRESDB_PASSWORD=test-fake-alt'
 te_neu "$TE_ALT"; te_lauf N8N_DB_PASSWORD=test-fake-anderes >/dev/null
 eq TE.zugang-uebernommen 'meine rolle test-fake-alt|meine rolle test-fake-alt' "$(te_db "$TE/la/core.env")|$(te_db "$TE/ne/n8n.env")"
 eq TE.zugang-rechte '640 root:n8n' "$(stat -c '%a %U:%G' "$TE/la/core.env")"
 te_vor="$(te_stand)"; te_lauf >/dev/null; eq TE.zweiter-lauf-aendert-nichts "$te_vor" "$(te_stand)"
+# n8n.env braucht der Rückweg auf eine Version mit n8n: Sie bleibt byte-gleich, auch wenn sich die Adresse ändert.
+te_neu "$TE_ALT"$'\nWEBHOOK_URL=https://a.example.org/\nN8N_ENCRYPTION_KEY=test-fake-schluessel'; te_vor="$(stat -c '%Y %a' "$TE/ne/n8n.env") $(cat "$TE/ne/n8n.env")"
+te_lauf DOMAIN=b.example.org INSTALL_PROFILE=release >/dev/null; eq TE.n8n-env-bleibt "$te_vor" "$(stat -c '%Y %a' "$TE/ne/n8n.env") $(cat "$TE/ne/n8n.env")"
 # Geht eine der beiden Dateien verloren, gilt die andere: Ein neues Passwort sperrte jeden aus, der das alte noch hat.
-rm "$TE/ne/n8n.env"; te_lauf N8N_DB_PASSWORD=test-fake-anderes >/dev/null
-eq TE.zugang-ohne-n8n-env 'meine rolle test-fake-alt|meine rolle test-fake-alt' "$(te_db "$TE/la/core.env")|$(te_db "$TE/ne/n8n.env")"
-: > "$TE/la/core.env"; te_lauf >/dev/null; eq TE.zugang-ohne-core-env 'meine rolle test-fake-alt' "$(te_db "$TE/la/core.env")"
+rm "$TE/ne/n8n.env"; te_lauf N8N_DB_PASSWORD=test-fake-anderes >/dev/null; eq TE.zugang-ohne-n8n-env 'meine rolle test-fake-alt' "$(te_db "$TE/la/core.env")"
+te_neu "$TE_ALT"; te_lauf >/dev/null; eq TE.zugang-ohne-core-env 'meine rolle test-fake-alt' "$(te_db "$TE/la/core.env")"
 te_neu; te_lauf >/dev/null; te_pw="$(sed -n 's/^DB_POSTGRESDB_PASSWORD=//p' "$TE/la/core.env")"
-eq TE.zugang-erstinstallation "n8n n8n 48 zeichen|gleich" "$(te_db "$TE/la/core.env" | cut -d' ' -f1,2) ${#te_pw} zeichen|$([ "$(te_db "$TE/la/core.env")" = "$(te_db "$TE/ne/n8n.env")" ] && echo gleich)"
+eq TE.zugang-erstinstallation "n8n n8n 48 zeichen|" "$(te_db "$TE/la/core.env" | cut -d' ' -f1,2) ${#te_pw} zeichen|$(ls "$TE/ne")"
+te_neu; te_lauf N8N_DB_PASSWORD=test-fake-vorgabe >/dev/null; eq TE.zugang-vorgabe-erstinstallation 'n8n n8n test-fake-vorgabe' "$(te_db "$TE/la/core.env")"
+
+# Owner-Bootstrap ohne n8n: keine Anfrage an n8n, kein Konto, kein Schlüssel. Ein gespeicherter N8N_API_KEY bleibt für den Rückweg stehen.
+# real-path-test: die kalte Installation bei GitHub (genericity); hier fehlen nur Datenbank und Telegram.
+te_boot() { te 'curl() { echo "curl $*" >> "$TE/netz"; return 1; }; provision_role_password() { [ -n "$(read_env_value "$2" "$3")" ] || env_upsert "$2" "$3" test-fake-rolle; }; _ensure_backup_secret() { :; }
+  _wire_telegram() { echo telegram; }; _seed_owner_skeleton() { echo skelett; }; load_install_env; bootstrap_owner >"$TE/boot" 2>&1; echo "rc $?"; grep -xE "telegram|skelett" "$TE/boot"' "$@" | paste -sd' '; }
+te_neu; rm -f "$TE/netz" "$TE/la/core.env"
+eq TE.bootstrap-ohne-n8n 'rc 0 telegram skelett||640 root:n8n' "$(te_boot N8N_OWNER_EMAIL=owner@example.org N8N_OWNER_PASSWORD=test-fake-Pw1)|$(cat "$TE/netz" 2>/dev/null)|$(stat -c '%a %U:%G' "$TE/la/core.env")"
+eq TE.bootstrap-schluessel 'CONTEXT_RO_PASSWORD CORE_RO_PASSWORD INGRESS_ID_KEY KERN_SECRET' "$(sed -n 's/^\([A-Z0-9_]*\)=..*/\1/p' "$TE/la/core.env" | sort | paste -sd' ')"
+te_vor="$(te_stand)"; te_boot >/dev/null; eq TE.bootstrap-zweiter-lauf "$te_vor" "$(te_stand)"
+te_neu '' N8N_API_KEY=test-fake-alt; te_boot >/dev/null; eq TE.bootstrap-alter-schluessel-bleibt test-fake-alt "$(read_env_value "$TE/la/core.env" N8N_API_KEY)"
+
+# Niemand fragt nach dem n8n-Konto. Eine alte Antwort-Datei lädt trotzdem, und was sie davon in core.env schrieb, bleibt für den Rückweg stehen.
+eq TE.keine-frage-nach-n8n 0 "$(te 'for k in $_INSTALL_ENV_KEYS; do _host_key_def "$k"; echo "$k $_HK_PROMPT $_HK_HELP"; done | grep -ci n8n')"
+te_neu '' $'N8N_OWNER_EMAIL=owner@example.org\nN8N_OWNER_PASSWORD=test-fake-Pw1'; printf '# lifeagents-answers v1\nN8N_OWNER_EMAIL=neu@example.org\nN8N_OWNER_PASSWORD=test-fake-Pw2\nOWNER_FIRST_NAME=Erika\n' > "$TE/antworten"; chmod 600 "$TE/antworten"
+eq TE.alte-antwort-datei 'rc 0 Erika owner@example.org test-fake-Pw1' "$(te 'install_answers_load "$TE/antworten"; load_install_env; UNATTENDED=1; _persist_install_env >/dev/null 2>&1; echo "rc $?"
+  for k in OWNER_FIRST_NAME N8N_OWNER_EMAIL N8N_OWNER_PASSWORD; do read_env_value "$TE/la/core.env" "$k"; echo; done' | paste -sd' ')"
+
+# Abschluss-Kasten: nichts mehr von n8n, weder Anmeldung noch Datei.
+eq TE.recap-ohne-n8n '0 Schlüssel' "$(te 'load_install_env; _recap_skipped_pkg_keys() { :; }; _pkg_psql_scalar() { :; }; ui_box() { cat; }; PROFILE=release; OWNER_PLAINTEXT=test-fake-Pw1; OWNER_CONNECT_RESULT=connected
+  display_install_recap > "$TE/recap"; echo "$(grep -ci n8n "$TE/recap") $(grep -x Schlüssel "$TE/recap")"')"
 # Erst core.env, dann n8n.env; eine leere Zeile zählt nicht.
 te_lies() { te 'for n in DATABASE USER PASSWORD; do db_env_value "DB_POSTGRESDB_$n" || printf fehlt; echo; done' | paste -sd' '; }
 te_neu "$TE_ALT" $'DB_POSTGRESDB_DATABASE=\nDB_POSTGRESDB_PASSWORD=test-fake-core'; eq TE.lesen-reihenfolge 'meine rolle test-fake-core' "$(te_lies)"
@@ -380,16 +407,17 @@ te_neu 'WEBHOOK_URL=https://a.example.org/'; eq TE.bestand-ohne-merker-kein-wech
 te_neu 'WEBHOOK_URL=https://a.example.org/'; eq TE.bestand-ohne-merker-wechsel wechsel "$(te_wechsel b.example.org)"
 eq TE.wechsel-nur-einmal '' "$(te_wechsel b.example.org)"
 rm "$TE/ne/n8n.env"; eq TE.ohne-n8n-env-kein-wechsel '' "$(te_wechsel b.example.org)"
-rm "$TE/ne/n8n.env"; eq TE.ohne-n8n-env-wechsel wechsel "$(te_wechsel a.example.org)"
+eq TE.ohne-n8n-env-wechsel wechsel "$(te_wechsel a.example.org)"
 te_neu; eq TE.erstinstallation-kein-wechsel '' "$(te_wechsel a.example.org)"
 eq TE.domain-gilt-auch-spaeter https://a.example.org/ "$(te public_url)"
 # Rückweg auf eine Version ohne Merker, dort die Domain gewechselt: Ihre n8n.env ist jünger als unser Merker.
-sed -i 's/a\.example\.org/c.example.org/' "$TE/ne/n8n.env"; touch -d '+1 minute' "$TE/ne/n8n.env"
+te_rueckweg() { echo WEBHOOK_URL=https://c.example.org/ > "$TE/ne/n8n.env"; touch -d '+1 minute' "$TE/ne/n8n.env"; }
+te_rueckweg
 eq TE.nach-rueckweg-kein-wechsel '' "$(te_wechsel c.example.org)"
-te_neu; te_wechsel a.example.org >/dev/null; sed -i 's/a\.example\.org/c.example.org/' "$TE/ne/n8n.env"; touch -d '+1 minute' "$TE/ne/n8n.env"
+te_neu; te_wechsel a.example.org >/dev/null; te_rueckweg
 eq TE.nach-rueckweg-wechsel wechsel "$(te_wechsel a.example.org)"
 # Beim Wechsel steht bei Telegram noch die alte Adresse: Das ist unsere, kein fremdes System.
-te_neu; te_wechsel a.example.org >/dev/null; rm "$TE/ne/n8n.env"
+te_neu; te_wechsel a.example.org >/dev/null
 te_tg() { te 'tg_api_curl() { printf "%s\n200" "{\"ok\":true,\"result\":{\"url\":\"https://a.example.org/webhook/x/webhook\",\"pending_update_count\":0}}"; }; '"$1" TELEGRAM_BOT_TOKEN=tok DOMAIN=b.example.org; }
 eq TE.alte-adresse-ist-unsere '"state":"ours"' "$(te_tg telegram_webhook_json | grep -o '"state":"[a-z]*"')"
 eq TE.alte-adresse-ohne-rueckfrage ours "$(te_tg 'telegram_webhook_preflight >/dev/null; echo "$TG_WEBHOOK_STATE"')"
@@ -652,6 +680,69 @@ eq U.pg-image-wechsel 'PostgreSQL-Image postgres:17@alt -> postgres:17@neu' "$(S
 eq U.erstinstallation-kein-tausch '' "$(_upg_changes_compose)"
 if ( STUB_RUNNING=lifeagents-postgres STUB_PG_MAJOR=16 upgrade_detect ) >/dev/null 2>&1; then fail U.pg-hauptversion-bricht-ab "kein Abbruch"; else pass U.pg-hauptversion-bricht-ab; fi
 eq U.sicherung-auf-volume /var/lib/lifeagents/backups "$UPGRADE_BACKUP_DIR"
+# ---------------------------------------------------------------------------- NN: braucht diese Installation n8n noch?
+# Die compose.yml zweier Versionen: die alte ohne, die neue mit Schalter. Zwischen master-Wechsel und Abschluss ist die laufende Datei schon die
+# neue, eingespielt ist noch die alte; nach einem halben Rueckweg ist es umgekehrt.
+nn_alt() { printf 'services:\n  n8n:\n    image: n:1\n  kern:\n    environment:\n      KERN_INGRESS: "on"\n'; }
+nn_neu() { nn_alt; printf '      KERN_APP: "on"\n'; }
+nn_ja() { if "$@"; then echo ja; else echo nein; fi; }
+nn_alt > "$W/nn.alt"; nn_neu > "$W/nn.neu"
+nn_datei() { printf '%s\n' "$1" > "$W/nn.x"; nn_ja compose_needs_n8n "$W/nn.x"; }
+eq NN.datei-alt-neu 'ja nein' "$(nn_ja compose_needs_n8n "$W/nn.alt") $(nn_ja compose_needs_n8n "$W/nn.neu")"
+eq NN.datei-nur-genau-diese-form 'ja ja ja ja' "$(nn_datei '      KERN_APP: "off"') $(nn_datei '#      KERN_APP: "on"') $(nn_datei '      KERN_APP: on') $(nn_datei '      KERN_APP_PATH: "on"')"
+eq NN.datei-fehlt ja "$(nn_ja compose_needs_n8n "$W/nn.fehlt" 2>/dev/null)"
+eq NN.ausgelieferte-datei 'nein kern:' "$(nn_ja compose_needs_n8n "$ROOT/provisioning/compose/compose.yml") $(awk '/^  [a-z]/ {d = $1} /^      KERN_APP: "on"$/ {print d}' "$ROOT/provisioning/compose/compose.yml")"
+nn_inst() (   # nn_inst <VERSION|-> <baum alt|neu|-> <laufende datei alt|neu> [Ziel eines halben Rueckwegs: <release> <alt|neu>] -> ja | nein
+  local d="$W/nn"; rm -rf "$d"; mkdir -p "$d/lib/provisioning/compose" "$d/state"; export LIFEAGENTS_LIB="$d/lib"
+  UPGRADE_STATE_DIR="$d/state"; RB_NOTE="$d/state/rollback.pending"; LA_COMPOSE_FILE="$W/nn.$3"
+  [ "$1" = - ] || echo "$1" > "$d/lib/VERSION"; [ "$2" = - ] || cp "$W/nn.$2" "$d/lib/provisioning/compose/compose.yml"
+  [ -z "${4:-}" ] || printf 'FROM_RELEASE=%s\nFROM_COMPOSE=%s\nKEEP_DB=x\nAPPLIED=1\n' "$4" "$W/nn.$5" > "$RB_NOTE"
+  lifeagents_version_marker() { printf '%s' "$LIFEAGENTS_LIB/VERSION"; }
+  nn_ja installed_needs_n8n
+)
+eq NN.nach-dem-wechsel-zaehlt-die-eingespielte ja "$(nn_inst v0.66.0 alt neu)"
+eq NN.eingespielt-ohne-n8n 'nein nein' "$(nn_inst v0.67.0 neu neu) $(nn_inst v0.67.0 neu alt)"
+eq NN.halber-rueckweg 'ja nein' "$(nn_inst v0.66.0 neu neu v0.66.0 alt) $(nn_inst v0.67.0 neu neu v0.67.0 neu)"
+eq NN.alter-vermerk-zaehlt-nicht nein "$(nn_inst v0.67.0 neu neu v0.66.0 alt)"
+eq NN.ersteinrichtung-zaehlt-die-laufende 'nein ja' "$(nn_inst - - neu) $(nn_inst - - alt)"
+eq NN.baum-unlesbar ja "$(nn_inst v0.67.0 - neu)"
+# Anhalten und Wiederanlauf gegen einen kleinen Verbund: $W/nn.an nennt die laufenden Container.
+nn_verbund() (   # nn_verbund <befehl> <braucht n8n ja|nein> <laufend> [laesst sich nicht anhalten | fehlt | docker-weg] -> <rc> <laufend danach>
+  local rc=0 d="$W/nnv"; rm -rf "$d"; mkdir -p "$d"; LA_KERN_DIR="$d"; echo x > "$d/kern.env"; tr ' ' '\n' <<<"$3" > "$d/an"; NN_ART="${4:-}" NN_BRAUCHT="$2" NN_D="$d"
+  installed_needs_n8n() { [ "$NN_BRAUCHT" = ja ]; }; upgrade_rebuilt() { return 1; }
+  docker() {
+    local l="${*: -1}"
+    case "$*" in
+      inspect*) [ "$NN_ART" != docker-weg ] || { echo 'Cannot connect to the Docker daemon' >&2; return 1; }
+        [ "$NN_ART $l" != 'fehlt lifeagents-gateway' ] || { echo "Error: No such object: $l" >&2; return 1; }
+        case "$*" in *State.Running*) grep -qx "${l#lifeagents-}" "$NN_D/an" && echo true || echo false ;; *) echo x ;; esac ;;
+      *' stop '*) [ "$NN_ART" = "$l" ] || sed -i "/^$l\$/d" "$NN_D/an" ;;
+      *' start '*) [ "$NN_ART $l" != 'fehlt gateway' ] || { echo gateway-fehlt >> "$NN_D/an"; return 1; }; grep -qx "$l" "$NN_D/an" || echo "$l" >> "$NN_D/an" ;;
+    esac
+  }
+  "$1" >/dev/null 2>&1 || rc=$?; printf '%s %s' "$rc" "$(sed '/^$/d' "$d/an" | sort | tr '\n' ' ')"
+)
+eq NN.anhalten '0 kern  0 kern ' "$(nn_verbund n8n_halt nein 'gateway kern n8n') $(nn_verbund n8n_halt nein kern)"
+eq NN.anhalten-nachweislich '1 kern n8n  1 gateway kern ' "$(nn_verbund n8n_halt nein 'gateway kern n8n' n8n) $(nn_verbund n8n_halt nein 'gateway kern n8n' gateway)"
+eq NN.anhalten-ohne-container '0 kern ' "$(nn_verbund n8n_halt nein 'kern n8n' fehlt)"
+eq NN.anhalten-docker-antwortet-nicht 1 "$(nn_verbund n8n_halt nein kern docker-weg | cut -d' ' -f1)"
+eq NN.wiederanlauf-mit-n8n '0 gateway kern n8n ' "$(nn_verbund assistant_start ja '')"
+eq NN.wiederanlauf-gateway-fehlt '0 kern n8n ' "$(nn_verbund assistant_start ja '' fehlt)"
+eq NN.wiederanlauf-ohne-n8n '0 kern  0 kern ' "$(nn_verbund assistant_start nein '') $(nn_verbund assistant_start nein 'gateway n8n')"
+eq NN.laeuft-mit-n8n '0 1 1' "$(for a in 'kern n8n' kern n8n; do nn_verbund assistant_runs ja "$a" | cut -d' ' -f1; done | paste -sd' ')"
+eq NN.laeuft-ohne-n8n '0 1' "$(for a in kern n8n; do nn_verbund assistant_runs nein "$a" | cut -d' ' -f1; done | paste -sd' ')"
+# Ein anderes n8n-Abbild zaehlt nur als Tausch, wenn die Version n8n noch startet; Postgres immer.
+eq NN.n8n-abbild-kein-tausch 'PostgreSQL-Image postgres:17@alt -> postgres:17@neu' \
+  "$(LA_COMPOSE_FILE="$W/nn.neu" STUB_IMG_lifeagents_n8n=n8nio/n8n:alt STUB_IMG_lifeagents_postgres=postgres:17@alt _upg_changes_compose)"
+# Ziel-Abbilder gegen die Datei des Ziels: n8n und Gateway nur, wenn jene Version sie braucht und kennt.
+nn_abbilder() (   # nn_abbilder <ziel-datei> <dienste jener datei> -> geladene Dienste, sortiert
+  rt_stack_images() { local d; for d in $NN_KENNT; do echo "$d $d:1"; done; }; rt_stack_pull() { printf '%s\n' "$@" | sort | tr '\n' ' '; }
+  NN_KENNT="$2"; rt_container_running() { return 1; }; rt_target_images "$W/nn.$1" m:1
+)
+eq NN.ziel-alt 'edge gateway n8n postgres ' "$(nn_abbilder alt 'postgres n8n gateway edge')"
+eq NN.ziel-ohne-n8n 'edge postgres ' "$(nn_abbilder neu 'postgres n8n gateway edge')"
+eq NN.ziel-ohne-eintrag 'edge postgres |edge postgres ' "$(nn_abbilder neu 'postgres edge')|$(nn_abbilder alt 'postgres edge')"
+eq NN.ziel-dienste-unlesbar 'edge gateway n8n postgres ' "$(nn_abbilder alt '')"
 
 # ---------------------------------------------------------------------------- R: Sicherungs-Ordner auf dem Rechner (Fund 7)
 # shellcheck source=/dev/null
@@ -915,7 +1006,7 @@ has_text B.ausgang-unklar-welche-vorher "$(out_case unknown '')" "Beim nächsten
 parts_case() (   # parts_case <rc Abgleich> <rc Gespraeche> [<rc beim Schreiben eines Zugangs>] -> Meldungen von _bkp_restore_parts
   _C="$1"; _M="$2"; BACKUP_STATE_FILE="$W/rs.state"; _BKP_CHILD=0
   _Z="${3:-}"; printf '{}' > "$W/rs_out/access.json"; _bkp_has_part() { [ "$2" = memory ] || { [ "$2" = access ] && [ -n "$_Z" ]; }; }
-  _bkp_memory_restore() { return "$_M"; }; _bkp_converge() { return "$_C"; }; _bkp_access_inject() { :; }; read_env_value() { :; }
+  _bkp_memory_restore() { return "$_M"; }; _bkp_converge() { return "$_C"; }; read_env_value() { :; }
   _bkp_access_rows() { printf 'host\0TESTZUGANG\0wert\0'; }; BACKUP_HOST_ACCESS_KEYS=TESTZUGANG; env_upsert() { return "$_Z"; }
   _bkp_restore_parts "$W/rs_out" 2>&1
 )
@@ -1270,6 +1361,19 @@ eq SC.start-neustart-schleife 'false|start_failed' "$(res .ok)|$(res .reason)"
 # nichts gestartet -> nie ok mit started:[]. Ganz unlesbar endet schon sc_init mit internal.
 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING='lifeagents-anchor' STUB_FAIL='|config|--profiles' STUB_FAIL_FROM=2 scr start --json
 eq SC.start-dienste-unlesbar 'false|start_failed' "$(res .ok)|$(res .reason)"
+# "Neu starten" laesst n8n und Gateway aus, sobald die eingespielte Version sie nicht braucht. Die Datei dieses Kerns ist immer die neue: Nach einem
+# Update, das an der Sperre fuer aeltere Versionen anhielt, muss n8n trotzdem wieder anlaufen.
+sc_n8n() {   # sc_n8n <VERSION> <datei des eingespielten baums> [fehlerstelle] -> gestartete Dienste
+  STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING='lifeagents-anchor lifeagents-edge lifeagents-n8n lifeagents-gateway lifeagents-kern' STUB_RUNNING=lifeagents-anchor \
+    SC_CFG="$(jq -c '.services += ({n8n:{},gateway:{},kern:{}} | with_entries(.value = {image:"x:t",container_name:"lifeagents-\(.key)"}))' <<<"$SC_CFG")" \
+    STUB_CAT__rt_tree_VERSION="$1" STUB_CAT__rt_tree_provisioning_compose_compose_yml="$2" STUB_FAIL="${3:-}" scr start --json
+  res '.started | sort | tostring'
+}
+eq SC.start-ohne-n8n '["edge","kern"]' "$(sc_n8n v0.67.0 "$(nn_neu)")"
+eq SC.start-vor-dem-umschalten '["edge","gateway","kern","n8n"]' "$(sc_n8n v0.65.0 "$(nn_alt)")"
+eq SC.start-version-unlesbar '["edge","gateway","kern","n8n"]' "$(sc_n8n v0.67.0 "$(nn_neu)" '|/rt_tree/VERSION')"
+eq SC.start-halber-rueckweg '["edge","gateway","kern","n8n"]' "$(STUB_CAT__var_la_rollback_pending=$'FROM_RELEASE=v0.66.0\nFROM_COMPOSE=/var/lib/lifeagents/backups/b.compose.yml' \
+  STUB_CAT__var_la_backups_b_compose_yml="$(nn_alt)" sc_n8n v0.66.0 "$(nn_neu)")"
 # Test-Weichen kommen nur als Umgebung durch: jede steht in der festen Sperrliste der Antwort-Datei.
 _sw="$(sed -n 's/^SC_TEST_SWITCHES="\(.*\)"$/\1/p' "$ROOT/provisioning/lib/stack_core.sh")"
 _bad=''; for _s in $_sw; do
@@ -1854,6 +1958,101 @@ fail=0' "$(dd_tsw 2 5)"
 eq D.tunnel-startet-dauerhaft-rot '  [FAIL] Tunnel: startet …
 fail=1' "$(dd_tsw 99 3)"
 
+# DN doctor ohne n8n: das echte main; Attrappen sind nur Docker, HTTP und Datenbank. Kein n8n.env, kein N8N_API_KEY.
+dn_neu() {   # frischer Stand: Dienst kern läuft und liefert die Übersicht, n8n und Gateway stehen
+  DN="$W/dn"; rm -rf "$DN"; mkdir -p "$DN"/{etc,kern}; echo 'KERN_APP_PATH=x' > "$DN/kern/kern.env"
+  printf '%s\n' INGRESS_ID_KEY=test-eingang DOMAIN=bot.example.org > "$DN/etc/core.env"; chmod 640 "$DN/etc/core.env"
+  echo '{"ok":true,"app":{"listening":true}}' > "$DN/health"; echo 200 > "$DN/seite"; echo 5678 > "$DN/offen"
+  echo 'postgres cards kern master' > "$DN/an"; : > "$DN/unklar"; echo 200 | tee "$DN/anthropic" > "$DN/google"; : > "$DN/gefragt"
+}
+dn_run() {   # dn_run [eval-text] -> ganze Ausgabe von doctor + fail=<n>
+  ( export LIFEAGENTS_DIR="$DN/etc" N8N_ENV_FILE="$DN/n8n.env" N8N_OWNER_ENV_FILE="$DN/etc/core.env" LA_KERN_DIR="$DN/kern" LA_PROJECT=t DOMAIN=''
+    . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; set +e; LA_KERN_CONTAINER='t-kern'
+    id() { echo 0; }; reach_mode() { printf proxy; }; reach_lan_doctor() { :; }; need_su_tools() { return 1; }; pg_ready() { :; }; pg_db_encoding() { echo UTF8; }
+    kern_doctor() { printf 'pass\tDienst kern Health OK\n'; }; https_code() { printf 200; }; _doctor_last_update() { :; }; upgrade_open_backup() { return 1; }; bot_wait_tag() { return 1; }; rollback_open() { return 1; }
+    for f in _doctor_compose_tick _doctor_compose_check _doctor_compose_backup_tick _doctor_release_version _doctor_backup; do eval "$f() { :; }"; done
+    dn_an() { case " $(cat "$DN/an") " in *" $1 "*) ;; *) return 1 ;; esac; }
+    svc_is_active() { case "$1" in postgresql) dn_an postgres ;; lifeagents-llm-gateway) dn_an gateway ;; *) dn_an "$1" ;; esac; }
+    rt_container_running() { dn_an "${1#t-}"; }; rt_container_up() { dn_an "${1#t-}"; }; rt_netns() { echo net; }
+    rt_container_running_known() { ! grep -qxF "${1#t-}" "$DN/unklar" || return 2; dn_an "${1#t-}"; }
+    rt_probe_internal() { grep -qx "$1" "$DN/offen"; }; n8n_exec() { return 1; }
+    curl() { local k; case "$*" in '-K -'*) k="$(cat)"; echo "$*" >> "$DN/argv"
+        case "$k" in *api.anthropic.com*) k=anthropic ;; *generativelanguage*) k=google ;; *) return 7 ;; esac; echo "$k" >> "$DN/gefragt"; cat "$DN/$k" ;; *:8095/health*) dn_an kern && cat "$DN/health" ;; *:8085/health*) ;; *) return 7 ;; esac; }
+    http_fp() { printf '%s|abc|0|0' "$(cat "$DN/seite")"; }; reach_family() { if [ "$3" = 4 ]; then printf ok; else printf noaddr; fi; }
+    eval "${1:-}"; main; echo "fail=$_fail" ) 2>&1
+}
+dn_hat() { if grep -qF -- "$2" "$DN/out"; then pass "DN.$1"; else fail "DN.$1" "'$2' fehlt in: $(cat "$DN/out")"; fi; }
+dn_ohne() { if grep -qE -- "$2" "$DN/out"; then fail "DN.$1" "'$2' steht in: $(grep -E -- "$2" "$DN/out")"; else pass "DN.$1"; fi; }
+dn_doc() { dn_run "${1:-}" > "$DN/out"; }
+dn_rot() { grep '^  \[FAIL\]' "$DN/out" | sed 's/^  \[FAIL\] //'; }
+dn_neu; dn_doc; eq DN.gruen-ohne-n8n 'fail=0' "$(tail -n1 "$DN/out")"
+eq DN.gruen-keine-rote-zeile '' "$(dn_rot)"
+dn_hat n8n-steht '[ OK ] n8n und das KI-Gateway stehen still'
+dn_hat uebersicht-antwortet '[ OK ] Die Übersicht wird auf diesem Rechner ausgeliefert'
+dn_hat uebersicht-ueber-die-domain '[ OK ] Übersicht (Mini-App) lädt über https://bot.example.org/webhook/…'
+dn_hat rand-erreicht-uebersicht '[ OK ] Rand erreicht die Übersicht'
+dn_hat netz-nennt-nur-geprueftes 'Pod teilt einen Netz-Namensraum (anchor, postgres, cards, kern, master)'
+dn_hat rechte-core-env '[ OK ] Env-Datei-Rechte 640 (core.env)'
+# Ohne lesbare Antwort von Docker steht nichts fest: nie grün.
+for f in n8n gateway; do
+  dn_neu; echo "postgres cards kern master $f" > "$DN/an"; dn_doc
+  eq "DN.rest-laeuft-rot ($f)" "fail=1|t-$f" "$(tail -n1 "$DN/out")|$(dn_rot | grep -oE 't-(n8n|gateway)' | paste -sd,)"
+  dn_hat "rest-laeuft-sagt-was-hilft ($f)" "'lifeagents update' erneut starten"
+  dn_neu; echo "$f" > "$DN/unklar"; dn_doc; dn_ohne "docker-stumm-nie-gruen ($f)" 'OK.*stehen still'; dn_hat "docker-stumm-hinweis ($f)" '[WARN] Nicht geprüft, ob n8n und das KI-Gateway still stehen'
+done
+# Der Eingang lauscht nicht (Port belegt), auch wenn ein anderer dort eine Seite liefert; oder kern meldet ihn gar nicht (alter Stand).
+for f in '{"ok":true,"app":{"listening":false}}' '{"ok":true}'; do
+  dn_neu; echo "$f" > "$DN/health"; dn_doc; eq "DN.app-lauscht-nicht-rot ($f)" 'fail=1' "$(tail -n1 "$DN/out")"
+  dn_hat "app-lauscht-nicht-sagt-es ($f)" 'Die Übersicht wird nicht ausgeliefert'; dn_hat "app-lauscht-nicht-chat ($f)" 'der Chat ist davon nicht betroffen'; dn_ohne "app-lauscht-nicht-nie-gruen ($f)" 'OK.*Übersicht'
+done
+# Er lauscht, kennt aber einen anderen Pfad als der Knopf im Chat.
+dn_neu; echo 404 > "$DN/seite"; dn_doc; eq DN.app-falscher-pfad-rot 'fail=1' "$(tail -n1 "$DN/out")"; dn_hat app-falscher-pfad-sagt-es 'HTTP 404'
+# Läuft der Dienst nicht, sagt das seine eigene Zeile: keine zweite rote für die Übersicht, aber auch keine grüne.
+for f in 'echo "postgres cards master" > "$DN/an"' 'rm "$DN/kern/kern.env"' 'echo > "$DN/health"'; do
+  dn_neu; eval "$f"; dn_doc; eq "DN.dienst-steht-keine-zweite-rote ($f)" 'fail=0' "$(tail -n1 "$DN/out")"; dn_ohne "dienst-steht-nie-gruen ($f)" 'OK.*Übersicht'; dn_hat "dienst-steht-hinweis ($f)" '[SKIP] Übersicht nicht geprüft'
+done
+# Mit Domain, aber ohne Adresse der Übersicht: Hinweis statt Überspringen. Ohne Domain ebenso, sonst schwiege doctor zur Meldung von kern_watch.
+for f in bot.example.org ''; do
+  dn_neu; echo "DOMAIN=$f" > "$DN/etc/core.env"; echo '{"ok":true,"app":{"listening":false}}' > "$DN/health"; dn_doc
+  eq "DN.ohne-adresse-ein-hinweis ($f)" 1 "$(grep -c '^  \[WARN\] Adresse der Übersicht fehlt' "$DN/out")"; dn_ohne "ohne-adresse-nie-uebersprungen ($f)" 'SKIP.*Übersicht nicht geprüft: Der Dienst'
+done
+# Netz-Grenze: von außen nur der App-Eingang.
+for f in 5432 8085 8095; do dn_neu; echo "$f" >> "$DN/offen"; dn_doc; eq "DN.innerer-port-offen-rot ($f)" "fail=1|Port $f" "$(tail -n1 "$DN/out")|$(dn_rot | grep -oE 'Port [0-9]+')"; done
+dn_neu; : > "$DN/offen"; dn_doc; eq DN.rand-erreicht-nichts-rot 'Rand erreicht die Übersicht nicht' "$(dn_rot | sed 's/ — .*//')"
+dn_neu; chmod 644 "$DN/etc/core.env"; dn_doc; eq DN.core-env-offen-rot 'Env-Datei-Rechte zu offen: 644 (core.env, erwartet 640)' "$(dn_rot)"
+dn_neu; echo N8N_ENCRYPTION_KEY=test-geheim > "$DN/n8n.env"; chmod 644 "$DN/n8n.env"; dn_doc; eq DN.alte-n8n-env-offen-rot 'Env-Datei-Rechte zu offen: 644 (n8n.env, erwartet 640)' "$(dn_rot)"
+
+# Gespeicherte Schlüssel fragt doctor einmal beim Anbieter ab: Ein Lauf ohne Terminal prüft sie sonst nie, und der Bot scheiterte erst bei der ersten Nachricht.
+# real-path-test: none (ein echter Schlüssel gehört nicht in den Test; der Aufruf ist derselbe wie bei der Eingabe)
+dn_schluessel() { dn_neu; printf '%s\n' INSTALL_PROFILE=release TELEGRAM_BOT_TOKEN=test-fake-bot ANTHROPIC_API_KEY=test-fake-modell GOOGLE_API_KEY=test-fake-sprache >> "$DN/etc/core.env"; }
+dn_schluessel; dn_doc; eq DN.schluessel-gueltig 'fail=0|anthropic,google' "$(tail -n1 "$DN/out")|$(paste -sd, "$DN/gefragt")"
+dn_hat schluessel-gueltig-sagt-es '[ OK ] Anthropic nimmt den API-Schlüssel an'; dn_hat schluessel-google-gueltig '[ OK ] Google nimmt den API-Schlüssel an'
+if grep -q test-fake "$DN/out" "$DN/argv"; then fail DN.schluessel-nie-genannt "$(grep -h test-fake "$DN/out" "$DN/argv")"; else pass DN.schluessel-nie-genannt; fi
+for f in 401 403; do
+  dn_schluessel; echo "$f" > "$DN/anthropic"; dn_doc; eq "DN.schluessel-abgelehnt-rot ($f)" 'fail=1|Anthropic lehnt den API-Schlüssel ab' "$(tail -n1 "$DN/out")|$(dn_rot | sed 's/ — .*//')"
+  dn_hat "schluessel-abgelehnt-hilft ($f)" "lifeagents reconfigure core"
+done
+# Google braucht nur die Sprachnachrichten: Hinweis, nicht rot.
+for f in 400 403; do dn_schluessel; echo "$f" > "$DN/google"; dn_doc; eq "DN.schluessel-google-abgelehnt ($f)" 'fail=0|1' "$(tail -n1 "$DN/out")|$(grep -c '^  \[WARN\] Google lehnt den API-Schlüssel ab' "$DN/out")"; done
+# Kein Netz oder eine Störung beim Anbieter sagt nichts über den Schlüssel: weder rot noch grün.
+for f in 000 429 500 529; do
+  dn_schluessel; echo "$f" | tee "$DN/anthropic" > "$DN/google"; dn_doc; eq "DN.schluessel-nicht-pruefbar ($f)" 'fail=0|2' "$(tail -n1 "$DN/out")|$(grep -c '^  \[WARN\] API-Schlüssel nicht geprüft' "$DN/out")"
+  dn_ohne "schluessel-nicht-pruefbar-nie-gruen ($f)" 'OK.*nimmt den API-Schlüssel an'
+done
+# Ein Test-Verbund mit erfundenen Schlüsseln fragt nie den echten Anbieter; ohne Release-Profil und ohne Schlüssel gibt es nichts zu fragen.
+dn_schluessel; echo LIFEAGENTS_LLM_UPSTREAM=http://127.0.0.1:8088 >> "$DN/etc/core.env"; dn_doc; eq DN.schluessel-testweiche-fragt-nicht 'fail=0|0' "$(tail -n1 "$DN/out")|$(wc -l < "$DN/gefragt")"
+dn_hat schluessel-testweiche-sagt-es '[SKIP] API-Schlüssel nicht geprüft'
+dn_schluessel; sed -i s/=release/=dev/ "$DN/etc/core.env"; dn_doc; eq DN.schluessel-dev-fragt-nicht 0 "$(wc -l < "$DN/gefragt")"
+dn_schluessel; sed -i /^GOOGLE_API_KEY=/d "$DN/etc/core.env"; dn_doc; eq DN.schluessel-ohne-google anthropic "$(paste -sd, "$DN/gefragt")"
+# Dieselbe Einordnung bei der Eingabe: Nur eine Ablehnung ist ein falscher Schlüssel.
+eq P.antwort-des-anbieters '200:0 400:1 401:1 403:1 404:1 000:2 429:2 500:2 529:2' "$(for f in 200 400 401 403 404 000 429 500 529; do _live_rc "$f"; printf '%s:%s ' "$f" "$?"; done | sed 's/ $//')"
+
+# Datenbank ohne UTF-8 mit Daten: Der Abbruch verspricht nur, was stimmt. n8n läuft in dieser Version nicht.
+ua() ( . "$ROOT/provisioning/lib/install_pg.sh"; N8N_DB_NAME=n8n; pg_db_encoding() { echo LATIN1; }; UA_DATEN="$1"; _pg_super() { echo "$UA_DATEN"; }; require_utf8_db ) 2>&1
+has_text UA.mit-daten "$(ua 1)" 'dieser Installer bricht ab, an deinen Daten wurde nichts geändert'
+no_text UA.mit-daten-ohne-n8n "$(ua 1)" 'n8n läuft'
+has_text UA.ohne-daten "$(ua '')" 'Sie enthält noch keine Daten'
+
 # G  Fingerabdruck des Workflow-Deploys (deploy_workflows.sh): die n8n-Version kommt im Docker-Verbund aus dem Image des
 #    laufenden n8n-Containers, nicht aus dem Pin von provision.sh. Sonst ergaebe dieselbe Instanz je Einstieg (Installer
 #    mit Pin, CLI ohne) zwei Fingerabdruecke und jeder CLI-Lauf spielte alle Workflows neu ein.
@@ -2155,19 +2354,20 @@ kr_case() (   # kr_case <laufend> <edge-id-vorher> <edge-id-nachher> -> Compose-
   KR_AFTER="$3"; rm -f "$W/kr.calls"
   rt_stack_refresh >/dev/null 2>&1; tr '\n' ';' < "$W/kr.calls"
 )
-eq KR.rand-und-gateway 'up -d --no-deps edge gateway cards;' "$(kr_case '' e1 e1)"
-eq KR.wan-laeuft-mit 'up -d --no-deps edge gateway cards wan;' "$(kr_case 'lifeagents-wan' e1 e1)"
-eq KR.tailscale-neuer-pin 'up -d --no-deps edge gateway cards;up -d --no-deps tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e1)"
-eq KR.edge-neu-tailscale-neu 'up -d --no-deps edge gateway cards;up -d --no-deps --force-recreate tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e2)"
-eq KR.ohne-tailscale-kein-tailscale 'up -d --no-deps edge gateway cards;' "$(kr_case '' e1 e2)"
+eq KR.rand-und-gateway 'up -d --no-deps edge cards;' "$(kr_case '' e1 e1)"
+eq KR.wan-laeuft-mit 'up -d --no-deps edge cards wan;' "$(kr_case 'lifeagents-wan' e1 e1)"
+eq KR.tailscale-neuer-pin 'up -d --no-deps edge cards;up -d --no-deps tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e1)"
+eq KR.edge-neu-tailscale-neu 'up -d --no-deps edge cards;up -d --no-deps --force-recreate tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e2)"
+eq KR.ohne-tailscale-kein-tailscale 'up -d --no-deps edge cards;' "$(kr_case '' e1 e2)"
 # Der spaete Installer-Haken ruft die Erneuerung bei jedem Weg nach aussen (auch ohne FritzBox).
 kr_conv() ( rt_stack_refresh() { echo refresh; }; reach_edge_public_write() { return 1; }; reach_mode() { printf tunnel; }; reach_converge 2>/dev/null )
 eq KR.converge-erneuert refresh "$(kr_conv)"
-# Nach einer Neuanlage des Gateways wartet der Lauf auf dessen Antwort; antwortet es nicht, steht es als Warnung im Lauf.
+# Das KI-Gateway gehört nicht mehr dazu: Der Lauf fragt es nicht, wartet nicht und warnt nicht, auch wenn die Prüfung noch geladen ist.
 kr_gw() ( rt_stack_refresh() { :; }; reach_edge_public_write() { return 1; }; reach_mode() { printf tunnel; }
-          _wait_llm_gateway_health() { return "$KR_GW"; }; warn() { echo "warn $*"; }; KR_GW="$1"; reach_converge 2>/dev/null | cut -c1-25 )
-eq KR.gateway-antwortet-still '' "$(kr_gw 0)"
-eq KR.gateway-stumm-warnung 'warn KI-Gateway antwortet' "$(kr_gw 1)"
+          _wait_llm_gateway_health() { echo gefragt; return 1; }; warn() { echo "warn $*"; }; reach_converge 2>/dev/null )
+eq KR.gateway-nicht-gefragt '' "$(kr_gw)"
+kr_rand() ( rt_stack_refresh() { return 1; }; reach_edge_public_write() { return 1; }; reach_mode() { printf tunnel; }; warn() { echo "warn $*"; }; reach_converge 2>/dev/null | grep -oi 'gateway\|es läuft der vorherige' )
+eq KR.rand-scheitert-nennt-kein-gateway 'es läuft der vorherige' "$(kr_rand)"
 
 # ---------------------------------------------------------------------------- KL: Update-Protokolle aufraeumen
 # Die neuesten 10 bleiben immer, aelter als 30 Tage und darueber hinaus gehen; fremde Dateien im Ordner nie.
@@ -2504,10 +2704,12 @@ eq RS.provision-bricht-vor-jeder-aenderung-ab '1|master_image|false|0|satz' "$(r
 # aber nirgends setzt, bricht die echte Installation mit „unbound variable“ ab (Fund: entfernter Schalter, Abfrage blieb).
 # Statisch, in Sekunden; der echte Weg ist der kalte Verbund-Lauf (genericity compose-stack-cold).
 uv_unset() (
-  local files=("$ROOT"/provisioning/provision.sh "$ROOT"/provisioning/lib/*.sh) all used v bare
+  # Die Dateien des angehaltenen n8n laedt provision.sh nicht mehr; ihre Vorgaben (N8N_HOME …) setzt dort niemand.
+  local f files=("$ROOT"/provisioning/provision.sh) all used v bare
+  for f in "$ROOT"/provisioning/lib/*.sh; do case "${f##*/}" in install_n8n.sh|n8n_patches.sh|install_llm_gateway.sh|inject_credentials.sh|pkg_teardown.sh) ;; *) files+=("$f") ;; esac; done
   # Bewusst von aussen gesetzt (Antwort-Datei, Umgebung des Kerns/der Tests) oder kein Shell-Wert: jq-Namen ($ARGS, $ENV in
-  # jq-Programmen), Deskriptor-Variablen aus `exec {SC_OUT}>` des Kerns.
-  local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API '
+  # jq-Programmen), Deskriptor-Variablen aus `exec {SC_OUT}>` des Kerns. LIFEAGENTS_LIB und WF_*_FILE liest der Code nur hinter `${…:-}`.
+  local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API LIFEAGENTS_LIB WF_INDEX_FILE WF_LIVE_FILE '
   local builtin=' HOME PATH PWD UID EUID TERM TMPDIR LANG LC_ALL BASH_SOURCE LINENO RANDOM SECONDS USER BASH_SUBSHELL OSTYPE IFS PPID FUNCNAME PIPESTATUS REPLY BASH_REMATCH OPTARG OPTIND BASHPID HOSTNAME SHELL COLUMNS LINES '
   all="$(cat "${files[@]}")"
   used="$(grep -hoE '\$\{?[A-Z][A-Z0-9_]{2,}\}?' "${files[@]}" | grep -v -- '-' | tr -d '${}' | sort -u)"
@@ -2521,6 +2723,7 @@ uv_unset() (
   done
 )
 eq UV.keine-ungesetzte-variable '' "$(uv_unset)"
+eq UV.n8n-dateien-nicht-geladen '' "$(grep -oE '^\. "\$LIB_DIR/(install_n8n|n8n_patches|install_llm_gateway|inject_credentials|pkg_teardown)\.sh"' "$ROOT/provisioning/provision.sh")"
 
 # BL: Datenbank-Grundstand (schema_baseline_guard, lib/apply_schema.sh): eine Installation unter der Baseline bricht vor
 # der ersten Aenderung ab (master_image, changed=false, Satz nennt den Pflicht-Zwischenstand); ein nicht lesbarer Stand
@@ -2556,6 +2759,28 @@ eq BL.ledger-unbekannt-bricht-ab '1|failed|db|false|unlesbar|' "$(bl_guard 1 '?'
 eq BL.offenes-update-abfrage-fehler '1|failed|db|true|unlesbar|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 FAIL)"
 eq BL.offenes-update-zu-alt '1|failed|master_image|true|satz|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 'core finance')"
 eq BL.offenes-update-verspricht-nichts 0 "$(grep -c 'läuft weiter' "$W/bl.err")"
+# Der zweite Pflicht-Zwischenschritt: Erst v0.66.0 holt offene Karten und Zeitplaene aus n8n. Aelter, oder ein Vermerk kern-takeover.<paket> liegt
+# noch da: Abbruch vor jeder Aenderung, kein Dienst wird angefasst.
+bl_schritt() (   # bl_schritt <VERSION|-> [vermerk|offen] [baum alt|neu] [stand des Pakets im Vermerk, - = entfernt, FEHLER = nicht lesbar] -> <rc>|<grund>|<changed>|<genannte version>|<docker-aufrufe, die etwas aendern>
+  local d="$W/bls" rc=0; rm -rf "$d"; mkdir -p "$d/lib/provisioning/compose" "$d/state"; cp "$W/nn.${3:-alt}" "$d/lib/provisioning/compose/compose.yml"; : > "$STUB_LOG"
+  [ "$1" = - ] || echo "$1" > "$d/lib/VERSION"
+  case "${2:-}" in vermerk) echo 1 > "$d/state/kern-takeover.finance" ;; offen) printf 'SWAPPING=1\n' > "$d/state/upgrade.pending" ;; esac
+  BLS_PAKET="${4:-active}" LIFEAGENTS_RESULT_FILE="$d/erg" LIFEAGENTS_LIB="$d/lib" UPGRADE_STATE_DIR="$d/state" UPGRADE_MARKER="$d/state/upgrade.pending" LA_PROJECT=la-x \
+    bash -c '. "$1/provisioning/lib/common.sh"; . "$1/provisioning/lib/apply_schema.sh"; schema_baseline_missing() { :; }
+      pg_su_psql() { case "$BLS_PAKET" in FEHLER) return 2 ;; -) echo core ;; *) printf "core\nfinance\n" ;; esac; }; schema_baseline_guard' _ "$ROOT" 2> "$W/bls.err" || rc=$?
+  printf '%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$d/erg" reason_code)" "$(read_env_value "$d/erg" changed)" \
+    "$(sed -nE 's/.*„docker exec -it la-x-master lifeagents update --version ([^“]+)“.*/\1/p' "$W/bls.err")" "$(grep -cE '\|(up|start|stop|restart|down)\|' "$STUB_LOG")"
+)
+eq BL.schritt-aeltere-haelt-an '1|master_image|false|v0.66.0|0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.65.0) $(bl_schritt v0.64.0)"
+eq BL.schritt-satz 'Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Dein Assistent läuft weiter. Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „docker exec -it la-x-master lifeagents update --version v0.66.0“ ein und starte das Update danach erneut.' "$(grep -o 'Das Update wurde.*' "$W/bls.err")"
+eq BL.schritt-fertig-laeuft-durch '0||||0 0||||0 0||||0' "$(bl_schritt v0.66.0-rc.1) $(bl_schritt v0.66.0) $(bl_schritt v0.66.1)"
+eq BL.schritt-vermerk-haelt-an '1|master_image|false|v0.66.0|0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.66.0-rc.1 vermerk) $(bl_schritt v0.66.0 vermerk)"
+eq BL.schritt-vermerk-nie-rueckwaerts '1|master_image|false|v0.66.1|0' "$(bl_schritt v0.66.1 vermerk)"
+# Den Vermerk eines entfernten Pakets raeumt auch der Zwischenschritt nicht weg: Er hielte jedes Update fuer immer an.
+eq BL.schritt-vermerk-entferntes-paket '0||||0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.66.0 vermerk alt -) $(bl_schritt v0.66.0 vermerk alt FEHLER)"
+eq BL.schritt-frisch-und-entwickler '0||||0 0||||0' "$(bl_schritt -) $(bl_schritt dev-0123abc)"
+eq BL.schritt-schon-ohne-n8n '0||||0' "$(bl_schritt v0.67.0 vermerk neu)"
+eq BL.schritt-offenes-update '1|master_image|true|v0.66.0|0' "$(bl_schritt v0.65.0 offen)"
 
 # TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
 # normalisiert (/32 weg, Netz auf Netzadresse, Enthaltenes und Doppeltes faellt weg, leer = 127.0.0.1), ungueltig = rc 1.

@@ -16,20 +16,23 @@ a personal project — but credit is given on request.
 
 ## Scope
 
-The supported version is the current `main` branch. n8n is pinned to **2.50.19** and PostgreSQL to
-**17**; issues that only reproduce on other versions are still welcome but may not be actionable.
+The supported version is the current `main` branch. PostgreSQL is pinned to
+**17**; issues that only reproduce on other versions are still welcome but may not be actionable. n8n is no longer
+started; its stopped container and its tables, including the encrypted credential store, may remain on updated
+installations.
 
 Highest-value areas: anything touching credentials, the Telegram ingress (reverse proxy / webhook routes),
-the HITL approval gate, the PostgreSQL roles and `fn_*` write path, the local LLM gateway, and the
+the HITL approval gate, the PostgreSQL roles and `fn_*` write path, the service `kern` (model calls, overview app), and the
 provisioning / multi-user bootstrap.
 
-**Local LLM gateway** (`provisioning/llm_gateway/server.js`, container `gateway`): every Claude
-request from n8n passes through it (127.0.0.1:8090 only) so it can add prompt-caching breakpoints. It forwards
-to `api.anthropic.com` unchanged otherwise, adds no key of its own (the caller's `x-api-key` is passed
-through), keeps on disk only `usage.jsonl` (token counts, model, workflow name, time; 62 days), and logs only token counts plus fixed error codes — never
-headers, keys, prompt or response content. A log line containing prompt text or a key is a security bug.
+**Service `kern`** (`provisioning/kern`, container `kern`): it sends every Claude request itself, only to
+`api.anthropic.com`, and sets the prompt-caching breakpoints. It writes token counts, model, agent name and time to
+`core.llm_usage` (13 months) and logs only token counts plus fixed error codes — never headers, keys, prompt or
+response content. A log line containing prompt text or a key is a security bug. It listens on two ports inside the
+stack: 8095 (loopback only) and 5678, which serves the overview app and nothing else; the edge proxy forwards only
+the listed public paths to 5678.
 For the cache keep-alive it holds, **in memory only**, the shared prefix of recent agent requests (tool
-definitions + system prompt, never the conversation) together with the caller's auth headers, for up to
+definitions + system prompt, never the conversation), for up to
 `LLM_GATEWAY_KEEPALIVE_HOURS` (default 24, `0` = off) after the last real use, and re-sends that prefix to
 `api.anthropic.com` with `max_tokens: 0` every 55 minutes.
 
@@ -37,7 +40,7 @@ definitions + system prompt, never the conversation) together with the caller's 
 
 These are the mechanisms already in place — understanding them helps when reporting:
 
-- **No secrets in the repo.** Tokens / OAuth / API keys live in the n8n credential store; local
+- **No secrets in the repo.** Tokens and API keys live on the instance in `/etc/lifeagents/<pkg>.env`; local
   author/test secrets (`TEST_*`) live in `.env` (gitignored). Install and update need no GitHub token (anonymous
   download from the public repo, SHA256-verified). The backup encryption key lives in `core.backup_key`
   (database), set out-of-band — never through the chat or the repo. Installer secrets on the instance

@@ -4,7 +4,7 @@
 # Verb-Dispatch + die Prereq-/Dep-/core_api-Gates (gegen die DB-
 # Wahrheit core.package_registry + core.fn_pkg_*); read-only-Verben (catalog/list/doctor); die reinen
 # Status-Flips (activate/deactivate); **install** (der per-Paket-Zustandsfluss Gate->Migration->
-# Rollen->Credentials->Seed->Deploy->active, dpkg-analog installing->active) und **uninstall**
+# Rollen->Zugaenge->Seed->active, dpkg-analog installing->active) und **uninstall**
 # (--keep-data|--purge). Der install-Pfad ist derselbe Code, den provision.sh je gebuendeltem
 # Nicht-Core-Paket aufruft (ein Code-Pfad, zwei Aufrufer) und den die Restore-vor-Install nutzt.
 #
@@ -137,9 +137,9 @@ _pkg_gate_install() {
 }
 
 # --- _pkg_resolve_env: Laufzeit-Umgebung fuer den per-Paket-Install (Provision- und Standalone-CLI-Kontext) -
-# Setzt die Globals, die apply_schema/seed_data/inject/deploy erwarten. In provision.sh sind sie schon
+# Setzt die Globals, die apply_schema/seed_data/install_kern erwarten. In provision.sh sind sie schon
 # gesetzt (keine Ueberschreibung); im CLI-Kontext kommen sie aus dem gespiegelten Baum, dem
-# Datenbank-Zugang (db_env_value), n8n.env (Port) und core.env (API-Key).
+# Datenbank-Zugang (db_env_value).
 _pkg_resolve_env() {
   [ -n "${REPO_ROOT:-}" ] || REPO_ROOT="${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}"
   export REPO_ROOT
@@ -147,18 +147,11 @@ _pkg_resolve_env() {
   : "${N8N_ENV_FILE:=/etc/n8n/n8n.env}"
   : "${N8N_USER:=n8n}"
   [ -n "${N8N_DB_USER:-}" ] || N8N_DB_USER="$(db_env_value DB_POSTGRESDB_USER || true)"
-  if [ -z "${N8N_API_KEY:-}" ]; then
-    N8N_API_KEY="$(read_env_value "${N8N_OWNER_ENV_FILE:-/etc/lifeagents/core.env}" N8N_API_KEY || true)"
-  fi
-  if [ -z "${N8N_PORT:-}" ]; then
-    N8N_PORT="$(read_env_value "$N8N_ENV_FILE" N8N_PORT || true)"; [ -n "${N8N_PORT:-}" ] || N8N_PORT=5678
-  fi
-  N8N_URL="${N8N_URL:-http://127.0.0.1:${N8N_PORT}}"
-  export N8N_DB_NAME N8N_ENV_FILE N8N_USER N8N_DB_USER N8N_API_KEY N8N_URL N8N_PORT
+  export N8N_DB_NAME N8N_ENV_FILE N8N_USER N8N_DB_USER
 }
 
 # --- Paket-Secrets-Wizard (Stage 4; docs/package-contract.md §3.8) ----------------
-# Manifest-`credentials`-Block = Deklaration (Paket); dieser Wizard + inject_package_credentials =
+# Manifest-`credentials`-Block = Deklaration (Paket); dieser Wizard + _kern_env_build =
 # Ausfuehrung (Host, generisch — kein Paket-Literal, Naht-Guard-gelintet).
 
 # _pkg_validator_fn <enum>  -> Name der Validator-fn (release_inputs.sh). Geschlossenes Enum
@@ -259,7 +252,7 @@ _PKG_SETTING_ROWS_JQ='(.config // {}) | to_entries[] | select(.key != "_comment"
 # _pkg_secrets_wizard <pkg> <envf> [reask] [credential]  — die manifest-deklarierten env-Keys erfragen.
 #   env-override-first -> Seen-Gate (KEY=-Zeile in <pkg>.env, debconf) -> interaktiv (ui_interactive:
 #   TTY ∧ ¬UNATTENDED — kein Prompt erreicht je den unattended-Pfad). Optional + Enter = skip mit
-#   Nachtrag-Hinweis; required + non-interaktiv failt spaeter fail-fast im Inject. reask=1
+#   Nachtrag-Hinweis; required + non-interaktiv bricht danach in _pkg_require_creds ab. reask=1
 #   (reconfigure, Uebersicht vor dem Installieren): auch gesetzte Keys erneut anbieten — Enter = behalten; ein Secret
 #   wird nie angezeigt, ein secret:false-Wert als Vorgabe (debconf-Standard). credential = nur die
 #   env-Keys dieses Credentials (Uebersicht „Eine Angabe ändern": Mehr-Key-Credentials gemeinsam). Persistenz: Wert
@@ -839,6 +832,16 @@ pkg_cmd_install() {
   [ -z "$fail_list" ]
 }
 
+# _pkg_require_creds <pkg> <envf> — Abbruch, wenn einem Pflicht-Zugang (Manifest required:true) ein Wert fehlt: Das Paket bliebe sonst an und
+#   scheiterte erst im Betrieb.
+_pkg_require_creds() {
+  local k missing=''
+  while IFS= read -r k; do
+    [ -z "$k" ] || [ -n "$(_pkg_secret_value "$2" "$k")" ] || missing="${missing:+$missing, }$k"
+  done <<<"$(jq -r '(.credentials // {}) | to_entries[] | select(.key != "_comment" and .value.required == true) | .value.env | keys[]' "$(_pkg_dir)/$1/manifest.json" 2>/dev/null)"
+  [ -z "$missing" ] || die "Pflicht-Zugang ($1) unvollständig, es fehlt: ${missing}. Abhilfe: lifeagents package reconfigure $1"
+}
+
 # _pkg_provision_roles <pkg> — core.fn_provision_package_roles (Paket-Rollen + Isolation + person-private Tabellen),
 #   idempotent; Fehler = die. per_user kommt aus dem MANIFEST (context_scopes): core.context_scopes fuellt erst der
 #   Seed (Stufe 5) — ohne das Flag blieben person-private Tabellen beim Erst-Install bis zum naechsten Update lesbar.
@@ -850,12 +853,12 @@ _pkg_provision_roles() {
     || die "Rollen-Provisionierung '$1' fehlgeschlagen."
 }
 
-# --- pkg_install_one: Gate -> register(installing) -> Migration -> Rollen -> Creds -> Seed -> Deploy -> active -
+# --- pkg_install_one: Gate -> register(installing) -> Migration -> Rollen -> Zugaenge -> Seed -> active -
 # Der per-Paket-Install-Zustandsfluss (dpkg-analog, zwei Status-Stufen installing->active). Idempotent;
 # bei Teil-Fehler bleibt status='installing' (kein Auto-Rollback) -> ein Re-Run konvergiert. Ein Code-Pfad
 # fuer provision.sh (Bundle-Loop) und die CLI (`package install`, Restore-vor-Install via --no-seed). Fragt
 # selbst nichts Neues (die Fragen-Phase liegt davor; das Seen-Gate des Wizards greift still). Sourct keine
-# eigenen Libs — provision.sh + lifeagents.tpl `package` sourcen apply_schema/seed_data/inject/deploy daneben.
+# eigenen Libs — provision.sh + lifeagents.tpl `package` sourcen apply_schema/seed_data daneben.
 pkg_install_one() {
   local pkg="" no_seed=0 a
   for a in "$@"; do
@@ -874,14 +877,12 @@ pkg_install_one() {
 
   # Stufe 0: Gate (Prereq Core active + Dep/core_api).
   _pkg_gate_install "$pkg" || die "Install abgebrochen (Gate, siehe oben)."
-  # Stufe 0b: Laufzeit-Umgebung + n8n-Erreichbarkeit (Install kann ohne n8n nicht abschliessen).
   _pkg_resolve_env
-  [ -n "${N8N_API_KEY:-}" ] || die "Kein N8N_API_KEY (/etc/lifeagents/core.env) — der Install braucht die n8n-REST-API. Owner-Bootstrap/Provision zuerst."
 
   log "Installiere Paket '$pkg'$([ "$no_seed" -eq 1 ] && printf ' (--no-seed)') ..."
 
   # Vorher-Status merken: ein vom Owner deaktiviertes Paket bleibt inaktiv (sonst
-  # schaltete jedes `lifeagents update` es per Stufe 7 still wieder ein). Leer = nicht installiert.
+  # schaltete jedes `lifeagents update` es per Stufe 6 still wieder ein). Leer = nicht installiert.
   local prior_status
   prior_status="$(_pkg_psql_scalar "SELECT status FROM core.package_registry WHERE package = '${pkg}'" 2>/dev/null || true)"
 
@@ -895,15 +896,14 @@ pkg_install_one() {
   _pkg_provision_roles "$pkg"
 
   # Stufe 4: Passwoerter (generisch, override-first -> /etc/lifeagents/<pkg>.env, immer ALTER ROLE)
-  #   + Paket-Secrets-Wizard (manifest-deklarierte Fremd-API-Keys, interaktiv-gegatet)
-  #   + alle Paket-n8n-Creds (2 Postgres + Manifest-Creds) id-stabil injizieren.
+  #   + Paket-Secrets-Wizard (manifest-deklarierte Fremd-API-Keys, interaktiv-gegatet). Der Dienst kern bekommt alles in kern.env.
   ensure_lifeagents_dir
   local envf up; envf="$(lifeagents_env_file "$pkg")"; up="$(printf '%s' "$pkg" | tr '[:lower:]' '[:upper:]')"
-  provision_role_password "${pkg}_rw" "$envf" "${up}_RW_PASSWORD" || warn "Passwort fuer ${pkg}_rw fehlgeschlagen -> Schreib-Credential wird uebersprungen."
-  provision_role_password "${pkg}_ro" "$envf" "${up}_RO_PASSWORD" || warn "Passwort fuer ${pkg}_ro fehlgeschlagen -> Lese-Credential wird uebersprungen."
+  provision_role_password "${pkg}_rw" "$envf" "${up}_RW_PASSWORD" || warn "Passwort fuer ${pkg}_rw fehlgeschlagen — das Paket kann dann nichts speichern."
+  provision_role_password "${pkg}_ro" "$envf" "${up}_RO_PASSWORD" || warn "Passwort fuer ${pkg}_ro fehlgeschlagen — das Paket kann dann nichts nachlesen."
   _pkg_secrets_wizard "$pkg" "$envf" 0
   ui_interactive || _pkg_settings_from_env "$pkg"   # ohne Terminal: Einstellungen aus CONFIG_* (vor dem Seed, s. Funktion)
-  inject_package_credentials "$pkg"
+  _pkg_require_creds "$pkg" "$envf"
 
   # Stufe 5: Seed paket-skopiert (config/contexts/validators/protected/onboarding/services nur fuer <pkg>).
   #   --no-seed ueberspringt nur <pkg>.onboarding_state (Restore bringt sie); unveraenderte Eingaben -> nichts (seed_data.sh Kopf).
@@ -912,10 +912,7 @@ pkg_install_one() {
   # Stufe 5b: vorab erfragte Paket-Einstellungen (Manifest .config.prompt) in die eben geseedeten Zeilen.
   _pkg_apply_settings "$pkg"
 
-  # Stufe 6: nur die Paket-Workflows deployen (Wortgrenze-Prefix aus provides.agents) + aktivieren.
-  deploy_workflows "$pkg"
-
-  # Stufe 7: status=active (zuletzt) -> der Pre-Router routet sofort auf das Paket. Ausnahme: war es
+  # Stufe 6: status=active (zuletzt) -> der Pre-Router routet sofort auf das Paket. Ausnahme: war es
   # vorher 'inactive' (Owner-Entscheid `package deactivate`), bleibt es inaktiv — Install/Update aktualisiert
   # nur Code + Schema, schaltet aber nie still wieder ein.
   if [ "$prior_status" = "inactive" ]; then
@@ -931,11 +928,10 @@ pkg_install_one() {
   # (Keine Einzel-Box: die Uebersicht liefern pkg_cmd_install bzw. der provision.sh-End-Recap.)
 }
 
-# --- reconfigure: Paket-Secrets erneut erfragen + Credentials re-injizieren (dpkg-reconfigure-Parität) -
+# --- reconfigure: Paket-Secrets erneut erfragen + dem Dienst kern geben (dpkg-reconfigure-Parität) -
 # Eigenstaendiges Verb, kein install-Re-Run (install = Lifecycle-Anlage) und nicht unter
 # `lifeagents config` (dort lebt core.config-Runtime). Re-ask erlaubt Ueberschreiben (Enter = behalten; ein Secret
-# wird nie angezeigt, ein secret:false-Wert als Vorgabe); danach id-stabiler Credential-Upsert —
-# kein Redeploy/Restart noetig (n8n liest Creds per-Execution aus Postgres). Auch erreichbar als `lifeagents reconfigure <pkg>`.
+# wird nie angezeigt, ein secret:false-Wert als Vorgabe); danach baut der Abgleich kern.env neu. Auch erreichbar als `lifeagents reconfigure <pkg>`.
 # _pkg_reconfigure_rows -> Picker-Zeilen "anzeige<TAB>pkg" der installierten Pakete mit credentials-Block — Registry ∩
 #   Manifest-jq (die Registry allein kennt den Block nicht). Geteilt von `package reconfigure` und
 #   `lifeagents reconfigure`. Gibt immer 0 zurueck.
@@ -977,24 +973,15 @@ pkg_cmd_reconfigure() {
   # Strg-C mittendrin = nichts gespeichert: der Wizard schreibt erst nach der letzten Antwort.
   # shellcheck disable=SC2034  # gelesen von ui_abort (common.sh)
   UI_ABORT_MSG='Abgebrochen — nichts geändert.'
-  _pkg_resolve_env   # vor dem Inject (N8N_API_KEY/URL/ENV_FILE — sonst _inject_preflight-die)
-  [ -n "${N8N_API_KEY:-}" ] || die "Kein N8N_API_KEY (/etc/lifeagents/core.env) — reconfigure braucht die n8n-REST-API."
+  _pkg_resolve_env
   ensure_lifeagents_dir
   local envf; envf="$(lifeagents_env_file "$pkg")"
-  # Rollen-Passwoerter aus <pkg>.env in die Prozess-Env laden (override-first): inject re-asserted
-  # dann auch die 2 Postgres-Paket-Creds statt sie mit irrefuehrender Warnung zu skippen.
-  local up _pw; up="$(printf '%s' "$pkg" | tr '[:lower:]' '[:upper:]')"
-  _pw="$(read_env_value "$envf" "${up}_RW_PASSWORD" || true)"
-  if [ -n "$_pw" ]; then eval "${up}_RW_PASSWORD=\$_pw; export ${up}_RW_PASSWORD"; fi
-  _pw="$(read_env_value "$envf" "${up}_RO_PASSWORD" || true)"
-  if [ -n "$_pw" ]; then eval "${up}_RO_PASSWORD=\$_pw; export ${up}_RO_PASSWORD"; fi
   _pkg_secrets_wizard "$pkg" "$envf" 1
-  inject_package_credentials "$pkg"
-  ok "Paket '$pkg' rekonfiguriert — Credentials id-stabil aktualisiert (in n8n gilt das sofort)."
-  if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi   # zuletzt: Seine Warnung stünde sonst vor einem „gilt sofort“
+  ok "Paket '$pkg' rekonfiguriert — neue Zugangsdaten gespeichert."
+  if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi   # zuletzt: Seine Warnung stünde sonst vor dem Erfolg
 }
 
-# --- activate / deactivate: reiner Runtime-Status-Flip (kein Redeploy, keine Daten geloescht) ------
+# --- activate / deactivate: reiner Status-Wechsel (keine Daten geloescht) ------
 _pkg_set_status() {
   local pkg="$1" status="$2"
   _pkg_name_ok "$pkg" || die "Ungueltiger Paketname: $pkg"
@@ -1004,7 +991,7 @@ _pkg_set_status() {
   if ! printf '%s' "$res" | jq -e '.ok == true' >/dev/null 2>&1; then
     die "Status-Flip abgelehnt: $(printf '%s' "$res" | jq -r '.reason // .' 2>/dev/null)"
   fi
-  ok "Paket '$pkg' -> status=$status (Pre-Router-Gate greift sofort, kein Redeploy)."
+  ok "Paket '$pkg' -> status=$status (gilt sofort)."
   # /help-Katalog + Telegram-Befehlsmenue folgen dem Paket-Status.
   _pkg_refresh_surfaces
   return 0
@@ -1060,8 +1047,7 @@ _pkg_confirm() {
 }
 
 # --- uninstall: --keep-data (Default, = apt remove) | --purge (= apt purge: + Schema/Rollen/Daten weg) -----
-# Ablauf: core-Reject -> Reverse-Dep-Guard -> Confirm -> n8n-Teardown (Workflows + 2 Paket-Creds +
-#   gegateter Restart, pkg_teardown.sh) -> DB-Teardown (keep-data: nur Dereg; purge: eine psql-TX mit
+# Ablauf: core-Reject -> Reverse-Dep-Guard -> Confirm -> DB-Teardown (keep-data: nur Dereg; purge: eine psql-TX mit
 #   fn_pkg_purge_data + DROP SCHEMA CASCADE + fn_drop_package_roles + fn_pkg_remove, all-or-nothing).
 pkg_cmd_uninstall() {
   local pkg="" purge=0 force=0 a
@@ -1106,22 +1092,16 @@ pkg_cmd_uninstall() {
 
   # 3) Confirm (destruktiv; --yes/-y ueberspringt).
   if [ "$purge" -eq 1 ]; then
-    warn "PURGE '$pkg': entfernt Workflows + Credentials, DROP SCHEMA $pkg CASCADE, DROP ROLE ${pkg}_rw/${pkg}_ro"
+    warn "PURGE '$pkg': entfernt die Zugangsdaten, DROP SCHEMA $pkg CASCADE, DROP ROLE ${pkg}_rw/${pkg}_ro"
     warn "  + alle paket-besessenen Host-Daten (Contexts/Config/Services/Validator-/Schutz-Registries). UNWIDERRUFLICH."
     _pkg_confirm "$force" "Paket '$pkg' wirklich VOLL purgen (Schema + Rollen + Daten unwiderruflich)?" || die "Abgebrochen."
   else
-    log "uninstall --keep-data '$pkg': entfernt nur die Laufzeit-Artefakte (n8n-Workflows + Paket-Credentials)"
-    log "  + deregistriert; Schema/Rollen/Daten bleiben (Re-Install findet sie wieder)."
-    _pkg_confirm "$force" "Paket '$pkg' deinstallieren (Workflows/Credentials weg, Daten bleiben)?" || die "Abgebrochen."
+    log "uninstall --keep-data '$pkg': meldet das Paket ab; Schema/Rollen/Daten und Zugangsdaten bleiben"
+    log "  (Re-Install findet sie wieder)."
+    _pkg_confirm "$force" "Paket '$pkg' deinstallieren (Daten bleiben)?" || die "Abgebrochen."
   fi
 
-  # 4) n8n-Teardown (Workflows nach provides.agents-Namenspraefix + die 2 Paket-Creds + gegateter Restart).
-  #    Der Paketname selbst ist zusaetzlicher Praefix-Kandidat (agent.<pkg>.*-Pipeline-Workflows —
-  #    Symmetrie zu deploy_workflows._wf_pkg_agents; sonst blieben sie als Waisen).
-  local agents; agents="$(_pkg_manifest_field "$pkg" "([\"$pkg\"] + [(.provides.agents // [])[] | if type==\"object\" then .name else . end]) | unique | join(\",\")")" || agents="$pkg"
-  _pkgt_teardown "$pkg" "$agents"
-
-  # 5) DB-Teardown.
+  # 4) DB-Teardown.
   if [ "$purge" -eq 1 ]; then
     # Eine psql-Transaktion (ein DO-Block = atomar): PG-DDL (DROP SCHEMA/ROLE) ist transaktional ->
     # all-or-nothing (Atomaritaet-ist-Gesetz). Single-App-DB-Annahme: der cluster-globale DROP-ROLE-
@@ -1156,7 +1136,7 @@ END
     res="$(_pkg_psql_scalar "SELECT (core.fn_pkg_remove(jsonb_build_object('package','${esc}')))::text")" \
       || die "fn_pkg_remove fehlgeschlagen."
     ok "Paket '$pkg' deinstalliert (Registry dereg, removed=$(printf '%s' "$res" | jq -r '.removed' 2>/dev/null)); Schema/Rollen/Daten bleiben."
-    log "Re-Install: 'lifeagents package install ${pkg}' (redeployt Workflows + Credentials)."
+    log "Re-Install: 'lifeagents package install ${pkg}'."
   fi
   # /help-Katalog + Telegram-Befehlsmenue ohne das entfernte Paket.
   _pkg_refresh_surfaces
@@ -1244,18 +1224,17 @@ lifeagents package <verb> — Fach-Pakete verwalten (Core/Package-Architektur).
   list                          Installierte Pakete + Status.
   install [<pkg>…] [--no-seed]  Erst alle Fragen (Zugangsdaten + Einstellungen) + Übersicht zum
                                 Prüfen (einzeln ändern, Esc = abbrechen), dann je Paket
-                                Gate -> Migration/Rollen/Credentials/Seed/Deploy -> aktiv. Ohne
+                                Gate -> Migration/Rollen/Zugänge/Seed -> aktiv. Ohne
                                 Paketname: Auswahl-Liste (Mehrfachauswahl). --no-seed laesst
                                 <pkg>.onboarding_state aus (Restore-vor-Install, fragt nichts).
   reconfigure <pkg>             Manifest-deklarierte Paket-Secrets erneut erfragen (Enter = behalten)
-                                + Credentials id-stabil re-injizieren (dpkg-reconfigure-Analog;
-                                interaktiv, kein Redeploy). Dasselbe wie `lifeagents reconfigure
+                                + dem Dienst geben (dpkg-reconfigure-Analog; interaktiv). Dasselbe wie `lifeagents reconfigure
                                 <pkg>`; Grund-Zugänge: `lifeagents reconfigure core`.
-  activate <pkg>                Paket aktivieren (Runtime-Status-Flip, kein Redeploy).
+  activate <pkg>                Paket aktivieren (gilt sofort).
   deactivate <pkg>              Paket deaktivieren (Daten bleiben, Pre-Router-Gate kappt).
   uninstall <pkg> [--keep-data|--purge] [--yes]
-                                Deinstallieren. --keep-data (Default, = apt remove): Workflows +
-                                Paket-Credentials weg + dereg, Schema/Rollen/Daten bleiben. --purge
+                                Deinstallieren. --keep-data (Default, = apt remove): nur
+                                abgemeldet, Schema/Rollen/Daten bleiben. --purge
                                 (= apt purge): zusätzlich DROP SCHEMA/Rollen + alle Host-Daten des
                                 Pakets (atomar). --yes: ohne Rückfrage.
   doctor                        Registry-Diagnose (read-only).

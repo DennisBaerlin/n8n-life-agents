@@ -954,8 +954,7 @@ _collect_workflow_name_ids() { { wf_index_rows 2>/dev/null || true; } | awk -F'\
 
 # wf_index_build — je Workflow-Datei (packages/*/workflows/*.json ohne _*.json) eine Zeile <pfad> <name> <id> <tg 0|1> <__APP_PATH__
 #   0|1> <subs>, getrennt durch \x1f (ein Tab ist fuer `read` Leerraum: eine leere id verschoebe die Spalten), aus einem jq-Lauf (statt eines
-#   Prozessstarts je Datei und Paket-Durchgang); rc != 0 = kein JSON. wf_index_rows liest WF_INDEX_FILE (provision.sh, einmal je
-#   Lauf; Unterschalen erben ihn), sonst frisch.
+#   Prozessstarts je Datei und Paket-Durchgang); rc != 0 = kein JSON. wf_index_rows liest WF_INDEX_FILE (Tests), sonst frisch.
 #   subs = die festen Kennungen der aufgerufenen Unter-Workflows, kommagetrennt, sortiert. Gezaehlt wird, was n8n beim Veroeffentlichen prueft
 #   (WorkflowValidationService.validateSubWorkflowReferences): nur `executeWorkflow`-Knoten (kein `toolWorkflow`), nicht ausgeschaltet, source
 #   leer oder `database`, Kennung als Text oder `{value}`, kein Ausdruck (`=…`). Leser: _wf_publish_order (deploy_workflows.sh).
@@ -998,23 +997,17 @@ _seed_fingerprint() {
 # --- (6) core.services — generischer Service-Alias-Seeder -------------
 # Jedes Paket deklariert seine Dienste im manifest.json (provides.services: { <alias>: <workflow-name> });
 # der Host materialisiert sie in core.services (alias -> workflow_id + package). Gleiche Deklaration-vs-
-# Ausfuehrung-Mechanik wie _seed_context_validators (das Paket schreibt die Registry nie selbst). Die
-# Workflow-id kommt artefakt-deklariert aus den getrackten JSONs (n8n uebernimmt sie id-erhaltend beim
-# Import) -> kein REST-Read-Back. Declared state: die Deploy-Existenz bestaetigt der Verify post-deploy.
+# Ausfuehrung-Mechanik wie _seed_context_validators (das Paket schreibt die Registry nie selbst).
 # Per-Paket-Reconcile (ownership-scoped, k8s ownerReference): loescht nur aus diesem Paket-Manifest
 # verschwundene Aliase, nie fremde.
 # Zwei Formen (docs/package-contract.md §5): Core = String-Form { <alias>: <workflow-name> }, Zeilenname
 # unqualifiziert. Nicht-Core-Paket-Tool-Services = Objekt-Form { <alias>: { workflow, description, permission,
 # inputs } }, Zeilenname qualifiziert '<pkg>:<alias>' (globaler PK -> keine Kollision zwischen Anbietern; der
 # Praefix-CHECK in core.services erzwingt es) + permission/description fuer die Pruefstelle core.fn_resolve_service.
-# Laeuft das Paket im Dienst kern (runtime), gibt es keinen Ablauf: Dann steht statt der Kennung die feste Marke kern. Leer duerfte
-# sie nicht sein, die Pruefstelle hielte den Dienst sonst fuer unbekannt.
+# Laeuft das Paket im Dienst kern (runtime), gibt es keinen Ablauf: Dann steht statt der Kennung die feste Marke kern, auch wenn im Baum
+# keine einzige Ablauf-Datei liegt. Leer duerfte sie nicht sein, die Pruefstelle hielte den Dienst sonst fuer unbekannt.
 _seed_services() {
   local nameids; nameids="$(_collect_workflow_name_ids)"
-  if [ -z "$nameids" ]; then
-    warn "Kein Workflow-Baum gefunden (name->id leer) — core.services-Seed uebersprungen (kein Reconcile)."
-    return 0
-  fi
   local mf pkg runtime has alias wf_name perm desc row wid aliases
   for mf in "$REPO_ROOT"/packages/*/manifest.json; do
     [ -f "$mf" ] || continue
@@ -1127,7 +1120,7 @@ seed_data() {
 # Manifest) und optional auf <status> setzen (leer = nur registrieren -> fn_pkg_register setzt bei der
 # Erstanlage 'installing', laesst den Status bei Re-Register unangetastet). provision.sh registriert den Core
 # ('active') in der Core-Phase; jedes andere Paket registriert+aktiviert der per-Paket-Install
-# (pkg_install_one Stage 1 'register' -> Stage 7 'active'). Idempotent. Reads globals: REPO_ROOT, N8N_DB_NAME.
+# (pkg_install_one Stage 1 'register' -> Stage 6 'active'). Idempotent. Reads globals: REPO_ROOT, N8N_DB_NAME.
 register_package() {
   local pkg="$1" status="${2:-}"
   [ -n "${REPO_ROOT:-}" ]   || die "REPO_ROOT nicht gesetzt."

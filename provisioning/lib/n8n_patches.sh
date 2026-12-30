@@ -1,6 +1,6 @@
 # shellcheck disable=SC2034  # N8N_PATCH_CHANGED liest install_n8n_unit (install_n8n.sh, gesourct): Neustart nach angewendeter Korrektur
 # n8n_patches.sh — gezielte Korrekturen an Dateien des n8n-Images, bis n8n sie selbst liefert.
-# Gesourct von provision.sh (apply_n8n_patches in install_n8n) + doctor.sh (n8n_patch_status, read-only).
+# Der Installer laedt die Datei nicht, solange n8n still steht; gelesen von contract_lint 33 und den Tests (tests/mock_n8n_patch, patch_dir_cases.sh).
 #
 # Warum ein eigener Mechanismus: n8n liegt im unveraenderlichen Image n8nio/n8n (kein eigenes Image, kein Projekt-Manifest)
 # -> patch-package/pnpm patch/npm overrides greifen nicht. Etabliertes Muster stattdessen: idempotenter, verankerter Ersatz

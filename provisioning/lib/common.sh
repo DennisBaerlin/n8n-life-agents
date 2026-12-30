@@ -1217,18 +1217,6 @@ _wf_live_pages() {
   done
 }
 
-# owner_chat_placeholder_count -> Anzahl der Telegram-Knoten mit Platzhalter-chat_id 0 oder, in unseren Workflows (agent.*, core.*), einer festen
-#   Nummer, die nicht die des verbundenen Owners ist (Kontowechsel); Entwurf und veroeffentlichte Fassung (gescheiterter Publish).
-#   rc1 = n8n-API oder Owner nicht lesbar. Die eine Pruefung fuer Pairing-Abschluss und doctor. Braucht N8N_API_KEY + N8N_URL.
-owner_chat_placeholder_count() {
-  local rows chat; chat="$(_owner_chat_id_db)"; [ -n "$chat" ] || return 1
-  # shellcheck disable=SC2016  # $w/$own/$c sind jq-Variablen
-  rows="$(_wf_live_pages 'excludePinnedData=true' '.data[] | .id as $w | ((.name // "") | test("^(agent|core)[.]")) as $own | ((.nodes // []) + (.activeVersion.nodes // []))[]
-    | select(.type == "n8n-nodes-base.telegram") | ((.parameters.chatId // "") | tostring) as $c
-    | select($c == "0" or ($own and $c != "'"$chat"'" and ($c | test("^[0-9]+$")))) | "\($w)\t\(.name)"')" || return 1
-  if [ -z "$rows" ]; then echo 0; else printf '%s\n' "$rows" | sort -u | wc -l; fi
-}
-
 # n8n_set_published <publish|unpublish> <id> [curl-args...] — der Veroeffentlichen-/Abmelden-Aufruf (Public API seit
 #   n8n 2.33; /activate + /deactivate sind veraltet und fallen mit n8n 3 weg). Body {} + Content-Type sind Pflicht
 #   (sonst 415). Fehler-/Ausgabe-Modus (-fsS -o … -w …) waehlt der Aufrufer.
@@ -1329,12 +1317,6 @@ _pkg_dir() {
   else
     printf '%s' "${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}/packages"
   fi
-}
-# thinking_workflow_id -> Workflow-ID der frueheren "Bot denkt nach"-Schleife in n8n (core.sub_show_thinking, retired_workflows), leer ohne
-#   Baum. Beim Update laeuft sie dort noch und zaehlt beim Abwarten nie mit: Sie laeuft rein kosmetisch Minuten lang, auch waehrend einer
-#   offenen Karte, ein Abbruch schadet nicht (upgrade_guard.sh _upg_drain).
-thinking_workflow_id() {
-  jq -r '.retired_workflows.list[]? | select(.name == "core.sub_show_thinking") | .id' "$(_pkg_dir)/core/manifest.json" 2>/dev/null || true
 }
 # --- Owner per Telegram erreichen (best-effort; Backup-Off-Site + "Update wartet") -----------------
 # owner_tg_token -> Bot-Token auf stdout (Prozess-Env, sonst core.env), leer = keins. Immer rc 0 (set -e-sicher in $(…)).
@@ -1459,7 +1441,7 @@ is_router_myfritz_name() { printf '%s' "$1" | grep -qiE '^[^.]+\.myfritz\.net$';
 # Telegram stellt nur ueber IPv4 zu; Handy und Laptop oeffnen Seiten unter der Domain direkt und nehmen oft IPv6. Ein
 # falscher AAAA-Eintrag (MyFRITZ!-Adresse der Box = die Box selbst) faellt deshalb im Chat nie auf. Gemessen wird das
 # Ergebnis, nicht die IP (der Proxy kann auf einem anderen Rechner laufen): je Adressfamilie dieselbe Anfrage ueber
-# die Domain (--resolve auf die DNS-Adresse) und direkt an dieses n8n, Status + Body muessen gleich sein. Nie
+# die Domain (--resolve auf die DNS-Adresse) und direkt an diesen Rechner, Status + Body muessen gleich sein. Nie
 # blockierend (keine harte Sperre).
 
 # dns_first_addr <host> <4|6> -> erste Adresse der Familie aus dem DNS, an /etc/hosts VORBEI (node/c-ares): Ein Eintrag
@@ -1479,8 +1461,8 @@ url_port() {
 }
 
 # http_fp <url> [curl-args...] -> "<status>|<sha256 des Body>|<1 = FRITZ!Box-Seite, sonst 0>|<curl-rc>" — der eine
-#   Fingerabdruck fuer „ist die Anfrage bei diesem n8n gelandet?“ (Geraete-Check, Bestaetigungs-Route): dieselbe Anfrage
-#   direkt an n8n und ueber die Domain, die ersten beiden Felder muessen gleich sein. Die URL geht nur ueber die
+#   Fingerabdruck fuer „ist die Anfrage bei diesem Rechner gelandet?“ (Geraete-Check, Bestaetigungs-Route): dieselbe Anfrage
+#   direkt an 127.0.0.1 und ueber die Domain, die ersten beiden Felder muessen gleich sein. Die URL geht nur ueber die
 #   curl-Config auf stdin, nie ins argv (der App-Pfad ist je Instanz geheim, provisioning/CLAUDE.md).
 http_fp() {
   local url="$1" out rc=0 code body; shift
@@ -1491,9 +1473,9 @@ http_fp() {
 }
 
 # reach_probe_ip <base> <path> <ip> -> ok | fritz | cert | down | other:<status> | nolocal. <base> = http(s)://host[:port]
-#   (Port aus dem Schema, sonst der angegebene), <path> beginnt mit /. Vergleich mit derselben Anfrage an dieses n8n
+#   (Port aus dem Schema, sonst der angegebene), <path> beginnt mit /. Vergleich mit derselben Anfrage an diesen Rechner
 #   (${N8N_URL}, sonst 127.0.0.1:N8N_PORT). cert nur bei curl-rc 60 (falscher Name, abgelaufen und selbstsigniert enden
-#   alle so; 51 gibt es seit curl 7.62 nicht mehr). nolocal = das lokale n8n antwortet selbst nicht (kein Befund).
+#   alle so; 51 gibt es seit curl 7.62 nicht mehr). nolocal = der Rechner antwortet selbst nicht (kein Befund).
 reach_probe_ip() {
   local base="${1%/}" path="$2" ip="$3" host port ref res
   host="$(url_host "$base")"; port="$(url_port "$base")"

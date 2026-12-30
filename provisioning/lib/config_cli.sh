@@ -16,9 +16,8 @@
 #
 # Jede Zeile, die `list` zeigt, wirkt: Systemwerte (managed_by='system', z. B. api.core_version) sind ausgeblendet
 # und nicht aenderbar, Installationswerte (managed_by='instance', z. B. telegram.bot_username) sichtbar, aber nicht
-# aenderbar und reisen nie mit einer Sicherung; ein Zeitplan (category='schedule') steckt im Workflow (n8n liest ihn nur beim Aktivieren)
-# -> nach `set`/`reset` spielt die CLI die Workflows des besitzenden Pakets neu ein (_cfg_apply_schedule); bei `runtime: kern` liest ihn
-# der Dienst selbst.
+# aenderbar und reisen nie mit einer Sicherung. Zeitplan und Erinnerungs-Fenster gelten sofort: Der Dienst kern liest beide bei jedem
+# Durchgang aus der Datenbank (scheduler.ts look, core.fn_in_reminder_window).
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 
@@ -53,48 +52,21 @@ _cfg_require_owner() {
   esac
 }
 
-# _cfg_apply_schedule <category> <key>  — nach set/reset: ist es ein Zeitplan, die Workflows des besitzenden Pakets
-#   neu einspielen. deploy_workflows setzt den Wert aus core.config ein und meldet den alten Zeitplan vorher ab ->
-#   der neue gilt sofort, ohne n8n-Neustart. Nicht installiertes Paket -> nichts zu tun (der Wert gilt ab der
-#   Installation). Laeuft in einer Subshell (deploy_workflows kann `die`n); Fehlschlag = Warnung, der Wert ist
-#   trotzdem gespeichert und wirkt beim naechsten `lifeagents update`.
+# _cfg_apply_schedule <category> <key> — nach set/reset: sagen, ab wann ein Zeitplan oder das Erinnerungs-Fenster gilt. Andere Werte: still.
 _cfg_apply_schedule() {
-  if _cfg_is_window "$1" "$2"; then _cfg_redeploy_window; return 0; fi
-  [ "$1" = "schedule" ] || return 0
-  local pkg
+  local pkg status
+  case "$1.$2" in
+    general.reminders_from|general.reminders_until) ok "Neues Erinnerungs-Fenster gilt sofort."; return 0 ;;
+    schedule.*) ;;
+    *) return 0 ;;
+  esac
   pkg="$(_cfg_psql -tA -c "SELECT package FROM core.config WHERE category = 'schedule' AND key = '$2'" 2>/dev/null || true)"
-  _cfg_ident_ok "$pkg" || { warn "Besitzendes Paket von schedule/$2 unbekannt — Zeitplan wirkt nach 'lifeagents update'."; return 0; }
-  _cfg_redeploy_pkg "$pkg" SCHEDULE "$2"
-}
-
-# Das Erinnerungs-Fenster steckt in den Sende-Knoten der Workflows ("ohne Ton" ausserhalb, Resolve-MessageMark).
-_cfg_is_window() { [ "$1" = general ] && case "$2" in reminders_from|reminders_until) return 0 ;; *) return 1 ;; esac; }
-_cfg_redeploy_window() {
-  local pkg
-  while IFS= read -r pkg; do
-    if _cfg_ident_ok "$pkg"; then _cfg_redeploy_pkg "$pkg" GENERAL </dev/null; fi
-  done < <(_cfg_psql -tA -c "SELECT package FROM core.package_registry ORDER BY package <> 'core', package" 2>/dev/null)
-}
-
-# _cfg_redeploy_pkg <pkg> <SCHEDULE|GENERAL> [<key>] — Workflows eines installierten Pakets neu einspielen, damit ein geaenderter Zeitplan
-#   oder das Erinnerungs-Fenster gilt. Traegt keiner den Platzhalter __CFG_<art>_…, liest der Dienst kern den Wert selbst: nichts zu tun.
-_cfg_redeploy_pkg() {
-  local pkg="$1" status
+  _cfg_ident_ok "$pkg" || return 0
   status="$(_cfg_psql -tA -c "SELECT status FROM core.package_registry WHERE package = '${pkg}'" 2>/dev/null || true)"
   case "$status" in
-    active|inactive) ;;
-    *) log "Paket '$pkg' ist nicht installiert — der Zeitplan gilt ab der Installation."; return 0 ;;
+    active|inactive) ok "Neuer Zeitplan gilt sofort." ;;
+    *) log "Paket '$pkg' ist nicht installiert — der Zeitplan gilt ab der Installation." ;;
   esac
-  if ! grep -qs "__CFG_$2_" "$(_pkg_dir)/$pkg"/workflows/*.json; then ok "Neuer Zeitplan gilt sofort."; return 0; fi
-  log "Zeitplan geändert -> Workflows von '$pkg' neu einspielen ..."
-  _pkg_resolve_env
-  # DEPLOY_STRICT_ACTIVATE=1: lief ein deaktivierter Workflow danach nicht wieder an, ist das ein Fehler (sonst
-  # meldete die CLI "aktiv", waehrend der Zeitplan-Workflow stillsteht).
-  if ( DEPLOY_STRICT_ACTIVATE=1 deploy_workflows "$pkg" ); then
-    ok "Neuer Zeitplan für ${3:-$pkg} ist aktiv."
-  else
-    warn "Workflows von '$pkg' konnten nicht (vollständig) neu eingespielt bzw. aktiviert werden — der Wert ist gespeichert; 'lifeagents doctor' prüft, 'lifeagents update' spielt erneut ein."
-  fi
 }
 
 # --- list: alle Config-Zeilen, je Paket eine Ueberschrift, je Eintrag zwei Zeilen -------------------
@@ -267,11 +239,10 @@ config_import_rows() {
     pg_su_stdin psql -v ON_ERROR_STOP=1 -X -q -tA -d "$N8N_DB_NAME" -f -
 }
 
-# config_import_report <ergebnis-json> — meldet Uebernommenes und Uebersprungenes (Namen + Grund, nie Werte) und spielt je
-#   betroffenem Paket die Workflows einmal neu ein, wenn ein Zeitplan sich geaendert hat (ausser LIFEAGENTS_CONFIG_DEFER_APPLY=1:
-#   der Aufrufer spielt danach ohnehin alles neu ein). rc 1, wenn etwas uebersprungen wurde.
+# config_import_report <ergebnis-json> — meldet Uebernommenes und Uebersprungenes (Namen + Grund, nie Werte). rc 1, wenn etwas
+#   uebersprungen wurde.
 config_import_report() {
-  local res="$1" n_app n_res n_skip line pkg
+  local res="$1" n_app n_res n_skip line
   n_app="$(jq '.applied | length' <<<"$res" 2>/dev/null || echo 0)"
   n_res="$(jq '.reset | length' <<<"$res" 2>/dev/null || echo 0)"
   n_skip="$(jq '.skipped | length' <<<"$res" 2>/dev/null || echo 0)"
@@ -281,14 +252,6 @@ config_import_report() {
       instance: "gehört zu dieser Installation", invalid: "Wert passt hier nicht"}[.reason] // .reason) + " — nicht übernommen."' <<<"$res" 2>/dev/null)
   local tail=''; [ "$n_skip" = 0 ] || tail=", ${n_skip} nicht übernommen"
   ok "Einstellungen: ${n_app} übernommen, ${n_res} auf den Standard zurückgesetzt${tail}."
-  if [ "${LIFEAGENTS_CONFIG_DEFER_APPLY:-0}" != 1 ]; then
-    if jq -e 'any((.applied + .reset)[]; .category == "general" and (.key == "reminders_from" or .key == "reminders_until"))' <<<"$res" >/dev/null 2>&1; then
-      _cfg_redeploy_window
-    else while IFS= read -r pkg; do
-      [ -n "$pkg" ] && _cfg_redeploy_pkg "$pkg" SCHEDULE
-    done < <(jq -r '[(.applied + .reset)[] | select(.category == "schedule") | .package] | unique[]' <<<"$res" 2>/dev/null)
-    fi
-  fi
   [ "$n_skip" = 0 ]
 }
 

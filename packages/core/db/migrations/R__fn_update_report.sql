@@ -84,8 +84,8 @@ DECLARE
         {"code":"gateway",   "pct":62, "key":"core.update.stage.gateway"},
         {"code":"schema",    "pct":66, "key":"core.update.stage.schema"},
         {"code":"access",    "pct":74, "key":"core.update.stage.access"},
-        {"code":"workflows", "pct":77, "key":"core.update.stage.workflows"},
-        {"code":"packages",  "pct":85, "key":"core.update.stage.packages"},
+        {"code":"packages",  "pct":77, "key":"core.update.stage.packages"},
+        {"code":"workflows", "pct":88, "key":"core.update.stage.workflows"},
         {"code":"cli",       "pct":92, "key":"core.update.stage.cli"},
         {"code":"backup_dir","pct":93, "key":"core.update.stage.backup_dir"},
         {"code":"final",     "pct":95, "key":"core.update.stage.final"}]'::jsonb;

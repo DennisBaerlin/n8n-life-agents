@@ -56,7 +56,7 @@ export interface KernUnderTest {
   lockLost: Promise<void>;
 }
 
-// So lange wie n8n vor einem Update (UPGRADE_DRAIN_SECS in lib/upgrade_guard.sh). stop_grace_period in compose.yml muss länger sein.
+// So lange dürfen laufende Antworten beim Stopp noch fertig werden. stop_grace_period in compose.yml muss länger sein.
 export const STOP_WAIT_MS = 120_000;
 // Danach für Nachrichten, die noch unterwegs sind. Abgebrochene Läufe und begonnene Schreibvorgänge wartet runner.stop ab.
 export const ABORT_WAIT_MS = 5_000;

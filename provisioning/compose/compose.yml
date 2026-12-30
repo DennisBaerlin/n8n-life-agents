@@ -1,15 +1,16 @@
 # compose.yml — der Docker-Verbund (LIFEAGENTS_RUNTIME=compose im master), die einzige Betriebsart.
 #
 # POD-MUSTER (wie Kubernetes): `anchor` haelt den Netz-Namensraum, postgres, n8n, gateway, cards, kern und master haengen per
-# network_mode: service:anchor daran. Dadurch gelten 127.0.0.1:5432 (Postgres), :5678 (n8n), :8090 (Gateway), :8085
-# (Bild-Maler) und :8095 (kern) fuer alle Container gleich (lib/runtime.sh). Alle ausser n8n lauschen nur auf 127.0.0.1.
+# network_mode: service:anchor daran. Dadurch gelten 127.0.0.1:5432 (Postgres), :5678 (Uebersicht, aus kern), :8085 (Bild-Maler)
+# und :8095 (kern, innen) fuer alle Container gleich (lib/runtime.sh). Alle ausser :5678 lauschen nur auf 127.0.0.1.
+# n8n und gateway stehen still (KERN_APP beim Dienst kern): Ihre Eintraege braucht der Installer zum Anhalten vorhandener Container.
 #
 # DER RAND (`edge`, Caddy; beim Tunnel-Weg zusaetzlich `tailscale` in DESSEN Namensraum, beim FritzBox-Weg `wan` mit 80/443
 # und Zertifikat) liegt AUSSERHALB des Pods:
 # nur er veroeffentlicht Ports (Port-Wechsel ohne neuen anchor) und erreicht den Pod nur ueber das interne Netz
-# `internal` (Docker veroeffentlicht an einem internal-Netz keine Ports, darum zusaetzlich `edge_public`). n8n lauscht im
-# Pod auf 0.0.0.0 und ist so fuer den Rand erreichbar, Postgres/Gateway/Bild-Maler nicht (Probe: rt_probe_internal, doctor _doctor_compose_pod). Die eine Liste
-# oeffentlicher Pfade, die Sperre aus dem Tailnet und beide Wege nach aussen: Kopf von lib/reach.sh.
+# `internal` (Docker veroeffentlicht an einem internal-Netz keine Ports, darum zusaetzlich `edge_public`). kern lauscht
+# im Pod mit :5678 auf 0.0.0.0 und ist so fuer den Rand erreichbar, Postgres/Bild-Maler und :8095 nicht
+# (Probe: rt_probe_internal, doctor _doctor_compose_pod). Die eine Liste oeffentlicher Pfade, die Sperre aus dem Tailnet und beide Wege nach aussen: Kopf von lib/reach.sh.
 #
 # SCHUTZ FUER NACHBARN (Paperless & Co.): fester Projektname, alle Namen mit Vorsatz
 # ${LA_PROJECT}, alles traegt das Label io.lifeagents.install, alle Images per Digest (ein Pull verschiebt nie ein Tag des
@@ -17,8 +18,8 @@
 # angelegt von rt_volumes_ensure): `compose down` loescht sie nie, auch nicht den Schluessel in etc_n8n.
 #
 # ANLAUF: zuerst `up -d anchor postgres master edge` (master wartet auf die gesunde Datenbank), dann richtet der master
-# per provision.sh den Rest ein und startet n8n, gateway, cards und kern selbst (`up -d --no-deps`): n8n braucht die erzeugte
-# Patch-Datei, gateway und kern ihre Env-Datei, cards den kopierten Code — das gibt es vor dem ersten Lauf nicht.
+# per provision.sh den Rest ein und startet cards und kern selbst (`up -d --no-deps`): kern braucht seine Env-Datei, beide den
+# kopierten Code — das gibt es vor dem ersten Lauf nicht.
 #
 # PFLICHT-VARIABLEN (setzt der Kern, lib/stack_core.sh, aus seiner Werte-Datei im Volume var_la; der master bekommt dieselben,
 # damit sein `docker compose` die Container nicht als geaendert ansieht): LA_PROJECT, LA_EDGE_PORT und LA_WIZARD_PORT (zwei
@@ -177,8 +178,8 @@ services:
     volumes:
       - cards_code:/cards:ro
 
-  # Dienst kern (provisioning/kern, lib/install_kern.sh): Agenten, Karten und Zeitplaene ohne n8n. Lauscht nur auf 127.0.0.1.
-  # KERN_AGENTS, KERN_CRONS und KERN_INGRESS gehoeren zur Version, darum hier und nicht in kern.env: Der Rueckweg holt mit der vorigen
+  # Dienst kern (provisioning/kern, lib/install_kern.sh): Agenten, Karten, Zeitplaene und Uebersicht (:5678 fuer den Rand, :8095 nur innen).
+  # KERN_AGENTS, KERN_CRONS, KERN_INGRESS und KERN_APP gehoeren zur Version, darum hier und nicht in kern.env: Der Rueckweg holt mit der vorigen
   # compose.yml auch ihren Stand zurueck. Was auf diesem Geraet laufen darf, schreibt der Installer (KERN_CRONS_READY).
   kern:
     <<: *pod
@@ -212,6 +213,8 @@ services:
       KERN_AGENTS: "career_advisor,estate_advisor,finance,finance_advisor,guide,monitor,paperless_assistant"
       KERN_CRONS: "career.score_jobs,career.refresh_market_signals,estate.remind_case_tasks,finance.refresh_fx_rates,finance.refresh_market_prices,finance.remind_interest,finance.remind_tax_objection,finance.remind_account_short,finance.networth_snapshot,finance.refresh_catchup,core.check_triggers,core.heartbeat_watch,core.learn_context,core.llm_probe,core.morning,core.review"
       KERN_INGRESS: "on"
+      # Der Dienst liefert auch die Uebersicht (Port 5678), n8n und gateway bleiben aus. Woertlich so gesucht (runtime.sh compose_needs_n8n).
+      KERN_APP: "on"
       KERN_CRONS_READY: ""
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8095/health"]
@@ -310,17 +313,17 @@ services:
       - "127.0.0.1:${LA_WIZARD_PORT:?LA_WIZARD_PORT fehlt}:8081"
     # Konfiguration aus der Umgebung statt aus einer Datei (keine Bind-Mounts, s. Kopf). `admin off`: keine
     # Verwaltungs-Schnittstelle, die ein Prozess im Netz umkonfigurieren koennte. Drei Eingaenge (lib/reach.sh):
-    #   :8080 n8n samt Editor, :8081 Wizard — nur ueber die veroeffentlichten Ports auf 127.0.0.1 des Rechners. Verbindungen
-    #         aus dem EIGENEN Namensraum (127.0.0.1/::1) bricht Caddy ab: dort sitzt nur Tailscale, und Tailscale (Userspace)
-    #         reicht Zugriffe aus dem Tailnet auf 127.0.0.1 weiter — so kaeme sonst jedes Tailnet-Geraet an Editor und
-    #         Wizard. Ueber Docker veroeffentlichte Verbindungen kommen nie von 127.0.0.1 (Absender = Docker-Gateway).
+    #   :8080 alles, was :5678 im Pod beantwortet, :8081 Wizard — nur ueber die veroeffentlichten Ports auf
+    #         127.0.0.1 des Rechners. Verbindungen aus dem EIGENEN Namensraum (127.0.0.1/::1) bricht Caddy ab: dort sitzt nur Tailscale, und Tailscale (Userspace)
+    #         reicht Zugriffe aus dem Tailnet auf 127.0.0.1 weiter — so kaeme sonst jedes Tailnet-Geraet an :8080
+    #         und Wizard. Ueber Docker veroeffentlichte Verbindungen kommen nie von 127.0.0.1 (Absender = Docker-Gateway).
     #   :8088 die EINE Liste oeffentlicher Pfade, alles andere 404. Ziel von Funnel (tunnel) und wan (fritzbox).
     #         Die Liste steht NICHT hier: der master schreibt den Baustein der CLI (common.sh LA_PUBLIC_PATHS ->
     #         templates/Caddyfile.tpl, contract_lint 34) nach reach_conf/edge-public.caddy (lib/reach.sh). Der Befehl unten
     #         uebernimmt eine geaenderte Fassung binnen 5 s per `caddy run --watch` (geht auch mit `admin off`, Probe) —
     #         ohne Neustart, denn ein Neustart von edge risse den Namensraum von tailscale ab. Vor der Installation ist der
     #         Baustein leer: :8088 antwortet dann ueberall 404. trusted_proxies: Funnel und wan setzen X-Forwarded-For
-    #         selbst, n8n sieht so den echten Absender (N8N_PROXY_HOPS=2 im Verbund).
+    #         selbst, der Dienst dahinter sieht so den echten Absender.
     volumes:
       - reach_conf:/reach:ro
     environment:

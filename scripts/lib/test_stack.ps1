@@ -784,3 +784,17 @@ function Stop-TestKern {
     foreach ($a in @('stop', '-t', '40', "$($TestKern.Project)-kern"), @('exec', $TestKern.Container, 'rm', '-f', '/kern/kern.env')) { Invoke-Native docker $a | Out-Null }   # <projekt>-kern laeuft noch, wenn die Vorbereitung abbrach
     $script:TestKern = @{}
 }
+
+# Get-TestMockContext -> Container, n8n-Adresse, "Verbund braucht n8n", REST-Kopf, Ziel fuer enable_mock_*.ps1; nimmt die Sperre des
+#   Substrats (kein zweiter Lauf darauf, container_lock.ps1). Braucht test_n8n_state.ps1.
+function Get-TestMockContext([string]$RepoRoot) {
+    Enter-TestSubstrateLock; $conn = Get-TestN8nConnection
+    $needs = Test-TestStackNeedsN8n ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\compose\compose.yml')))
+    if ($needs -and [string]::IsNullOrWhiteSpace($conn.ApiKey)) { throw "Kein N8N_API_KEY im State - die Credentials brauchen die REST-API. Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
+    return $conn.Container, $conn.Url, $needs, @{ 'X-N8N-API-KEY' = $conn.ApiKey }, (Get-TestN8nTarget -Container $conn.Container)
+}
+# Get-TestN8nCredId -> Laufzeit-Nummer einer Credential (die Installation vergibt sie neu); -AnyName: notfalls die erste dieses Typs.
+function Get-TestN8nCredId([string]$Url, [hashtable]$Headers, [string]$Type, [string]$Name, [switch]$AnyName) {
+    $all = @((Invoke-RestMethod -Uri "$Url/api/v1/credentials?limit=250" -Headers $Headers -Method Get).data | Where-Object { $_.type -eq $Type })
+    return (@($all | Where-Object { $_.name -eq $Name }) + @(if ($AnyName) { $all }) | Select-Object -First 1).id
+}

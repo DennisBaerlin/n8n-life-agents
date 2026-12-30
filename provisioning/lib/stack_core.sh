@@ -469,18 +469,20 @@ sc_up() {
   sc_ok "$x"
 }
 
-# _sc_start_todo — fuellt SC_TODO mit den vorhandenen Diensten, die nicht laufen oder in einer Neustart-Schleife stecken.
+# _sc_start_todo — fuellt SC_TODO mit den vorhandenen Diensten, die nicht laufen oder in einer Neustart-Schleife stecken. SC_N8N=0: n8n und Gateway
+#   sind noch da, die eingespielte Version braucht sie aber nicht (installed_needs_n8n).
 _sc_start_todo() {
   local svc c
   SC_TODO=()
   while read -r svc c; do
     [ -n "$c" ] || continue
+    case "$SC_N8N $svc" in '0 n8n'|'0 gateway') continue ;; esac
     [ -n "$(rt_container_id "$c" || true)" ] || continue
     rt_container_up "$c" || SC_TODO+=("$svc")
   done <<<"$SC_SERVICES"
 }
 sc_start() {
-  local svc started=() tried=() rc try SC_SERVICES='' SC_TODO=()
+  local svc started=() tried=() rc try SC_SERVICES='' SC_N8N=1 SC_TODO=()
   _sc_need_core
   rt_docker_ok || sc_fail docker_unreachable "Docker antwortet nicht."
   sc_init
@@ -491,6 +493,7 @@ sc_start() {
   sc_values_read; sc_values_export
   SC_SERVICES="$(_sc_ro rt_stack_services)" && [ -n "$SC_SERVICES" ] \
     || sc_fail start_failed "Die Dienste aus compose.yml liessen sich nicht lesen — nichts gestartet."
+  installed_needs_n8n || SC_N8N=0
   # Nach einem Docker-Neustart (Boot-Einheit, PartOf=docker.service) startet Docker die Container mit Neustart-Regel
   # gleichzeitig selbst; ein Start in diesem Fenster kann scheitern (compose meldet Fehler) oder der Container endet gleich
   # wieder. Darum nach jedem Start kurz warten, neu lesen und bis zu dreimal starten; was danach steht, ist start_failed.

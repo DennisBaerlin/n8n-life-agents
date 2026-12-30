@@ -122,6 +122,7 @@ MENU
     "jsonb_build_object('first_name','$(_hh_sql_lit "$first")','last_name','$(_hh_sql_lit "$last")','birth_date','$(_hh_sql_lit "$bdate")','role','$(_hh_sql_lit "$role")','language',NULLIF('$(_hh_sql_lit "$lang")',''))"
   [ "$HH_OK" = "true" ] || die "Anlegen abgelehnt: ${HH_REASON:-unbekannter Grund}."
   ok "Person angelegt: ${first} ${last} (${role}${lang:+, Sprache $lang}), person_id='${HH_DETAIL}'."
+  if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi
 }
 
 # --- remove: Person loeschen ---------------------------------------------------------------------
@@ -139,6 +140,7 @@ household_cmd_remove() {
   _hh_call_fn fn_remove_household_person "jsonb_build_object('person_id','$(_hh_sql_lit "$pid")')"
   [ "$HH_OK" = "true" ] || die "Loeschen abgelehnt: ${HH_REASON:-unbekannter Grund}."
   ok "Person '${pid}' geloescht."
+  if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi
 }
 
 # --- unlink: Telegram-ID von einer Person trennen ------------------------------------------------
@@ -218,15 +220,15 @@ household_cmd_blocked() {
 #     arm      -> {"ok":true,"connected":false,"bot":"…","link":"https://t.me/<bot>?start=<code>","expires_at":"…"}
 #                 | {"ok":true,"connected":true} | {"ok":false,"reason":"<code>"}
 #     status   -> {"ok":true,"connected":bool}
-#     finalize -> {"ok":true,"welcome_sent":bool} | {"ok":false,"reason":"not_connected|busy|finalize_failed|check_failed|placeholders_left","placeholders":n?}
-#                 (Ausgabe des Einspielens gefiltert in $LA_FINALIZE_LOG)
+#     finalize -> {"ok":true,"welcome_sent":bool} | {"ok":false,"reason":"not_connected|busy|finalize_failed"}
+#                 (Ausgabe des Abschlusses gefiltert in $LA_FINALIZE_LOG)
 owner_connect_machine() {
   local verb="${1:-}" chat code result bot exp
   need_cmd jq || { printf '{"ok":false,"reason":"jq_missing"}\n'; return 0; }
   chat="$(_owner_chat_id_db)"
   # if-Kette statt case: contract_lint liest case-Arme in dieser Datei als CLI-Verben der Hilfe.
   if [ "$verb" = reach ]; then
-    [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${N8N_API_KEY:-}" ] || { jq -nc --arg c "$(_oc_repair_cmd)" '{ok:false, reason:"missing", cmd:$c}'; return 0; }
+    [ -n "${TELEGRAM_BOT_TOKEN:-}" ] || { jq -nc --arg c "$(_oc_repair_cmd)" '{ok:false, reason:"missing", cmd:$c}'; return 0; }
     if _oc_reachable; then jq -nc '{ok:true}'; else jq -nc --arg r "$_OC_PROBLEM" --argjson w "$_OC_WAIT" --arg c "$(_oc_repair_cmd)" \
       '{ok:false, reason:$r} + (if $w == 1 then {wait:true} else {} end) + (if $r == "not_running" then {cmd:$c} else {} end)'; fi
   elif [ "$verb" = arm ]; then
@@ -255,7 +257,7 @@ owner_connect_machine() {
     _oc_finalize_verified > >(_oc_log_scrub >>"$log") 2>&1 || rc=$?
     wait "$!" 2>/dev/null || true
     if [ "$rc" -ne 0 ]; then
-      jq -nc --arg r "$OC_FINALIZE_REASON" --argjson n "$OC_FINALIZE_PLACEHOLDERS" '{ok:false, reason:$r} + (if $n > 0 then {placeholders:$n} else {} end)'
+      jq -nc --arg r "$OC_FINALIZE_REASON" '{ok:false, reason:$r}'
       return 0
     fi
     if _oc_send_welcome; then jq -nc '{ok:true, welcome_sent:true}'; else jq -nc '{ok:true, welcome_sent:false}'; fi
@@ -293,13 +295,9 @@ household_cmd_pair_owner() {
     chat="$(_owner_chat_id_db)"
   fi
   if _oc_is_chat_id "$chat"; then
-    # Reparatur (Hinweis von doctor): verbunden, aber Workflows tragen noch chat_id 0 oder eine alte Nummer, oder der Dienst kern
-    # empfaengt nicht bzw. kennt die Nummer noch nicht. Braucht kein Terminal.
-    local _left
-    _left="$(owner_chat_placeholder_count)" \
-      || die "Die Verbindung steht, aber n8n antwortet gerade nicht. Deshalb ist offen, ob der Bot schon auf dich eingestellt ist. Was fehlt, zeigt: lifeagents doctor"
-    if [ "$_left" -gt 0 ] || { kern_ingress_on && ! _oc_kern_ready "$(_owner_chat_id_db)"; }; then
-      log "Verbunden, aber der Bot kennt dich noch nicht überall — ich stelle ihn jetzt auf dich ein."
+    # Reparatur (Hinweis von doctor): verbunden, aber der Dienst kern empfaengt nicht oder kennt die Nummer noch nicht. Braucht kein Terminal.
+    if kern_ingress_on && ! _oc_kern_ready "$(_owner_chat_id_db)"; then
+      log "Verbunden, aber der Bot kennt dich noch nicht — ich stelle ihn jetzt auf dich ein."
       _oc_finalize_verified || die "Das hat nicht geklappt (${OC_FINALIZE_REASON}). Details stehen oben; danach noch einmal: lifeagents household pair-owner"
       ok "Fertig — der Bot antwortet dir jetzt."
       return 0

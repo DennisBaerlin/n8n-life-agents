@@ -9,10 +9,10 @@
 # Ausgabe je Pruefung: [ OK ], [FAIL] (ROT), [WARN] und [SKIP] zaehlen nicht als Fehler.
 # Exit-Code = Anzahl ROT (0 = alles gruen, CI-/Gate-tauglich).
 #
-# Pruefungen (Gliederung = die `# ---`-Abschnitte in main): Platz, PostgreSQL + UTF-8, n8n + n8n-Korrekturen, Update im Chat
-# (Tick-Schleife, Release-Check, Sicherung, Versionsnummer), LLM-Gateway, Pod + Netz-Grenze (FritzBox-Weg), Credential-Dubletten,
-# Paket-Secrets, Grund-Zugaenge, Env-Datei, Ingress (Tunnel, Owner-chat_id, HTTPS, Mini-App). Beim Ingress zaehlt das Ergebnis (oeffentliches
-# HTTPS erreichbar), nicht welcher Proxy laeuft. Ob der Bot Nachrichten empfaengt, sagt kern_doctor.
+# Pruefungen (Gliederung = die `# ---`-Abschnitte in main): Platz, PostgreSQL + UTF-8, Reste von n8n, Update im Chat (Tick-Schleife,
+# Release-Check, Sicherung, Versionsnummer), Bild-Maler, Dienst kern, App-Eingang, Pod + Netz-Grenze (FritzBox-Weg), Paket-Secrets,
+# Grund-Zugaenge (die API-Schluessel fragt sie beim Anbieter ab), Env-Dateien, Ingress (Tunnel, HTTPS, Mini-App). Beim Ingress zaehlt das Ergebnis (oeffentliches HTTPS erreichbar),
+# nicht welcher Proxy laeuft. Ob der Bot Nachrichten empfaengt, sagt kern_doctor.
 # Test-Naehte: DOCTOR_PROC_ROOT (ersetzt /proc), DOCTOR_TS_TRIES, UPDATE_TICK_STATE, N8N_ENV_FILE.
 set -euo pipefail
 # UTF-8 unabhaengig von der System-Locale, auch bei direktem Aufruf auf einem LANG="C"-System.
@@ -21,21 +21,19 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/lib/common.sh"
-# shellcheck source=lib/n8n_patches.sh
-. "$SCRIPT_DIR/lib/n8n_patches.sh"   # n8n_patch_status (read-only): sind die n8n-Korrekturen aktiv?
-
 # shellcheck source=lib/upgrade_guard.sh
 . "$SCRIPT_DIR/lib/upgrade_guard.sh"   # upgrade_open_text (read-only): Hinweis zu einem offenen Update
 # shellcheck source=lib/install_kern.sh
 . "$SCRIPT_DIR/lib/install_kern.sh"   # kern_doctor (read-only)
+# shellcheck source=lib/release_inputs.sh
+. "$SCRIPT_DIR/lib/release_inputs.sh"   # _validate_anthropic, _validate_google
 
 N8N_ENV_FILE="${N8N_ENV_FILE:-/etc/n8n/n8n.env}"
-N8N_PORT="$(read_env_value "$N8N_ENV_FILE" N8N_PORT || true)"
-[ -n "$N8N_PORT" ] || N8N_PORT=5678
+APP_PORT=5678   # fest wie in compose.yml (Rand) und provisioning/kern/src/config.ts
 N8N_DB_NAME="$(db_env_value DB_POSTGRESDB_DATABASE || printf n8n)"
-# DOMAIN aus der Env oder dem Merge-Store core.env (Env gewinnt, Muster wie _apikey unten) — sonst saehe ein
+# DOMAIN aus der Env oder dem Merge-Store core.env (Env gewinnt) — sonst saehe ein
 # standalone `lifeagents doctor` die Domain nie und der Ingress-Check skippte immer.
-DOMAIN="${DOMAIN:-$(read_env_value /etc/lifeagents/core.env DOMAIN 2>/dev/null || true)}"
+DOMAIN="${DOMAIN:-$(read_env_value "$(lifeagents_env_file core)" DOMAIN 2>/dev/null || true)}"
 DOMAIN="$(normalize_domain "$DOMAIN")"   # nur im Speicher (doctor ist read-only): eine von Hand eingefuegte URL zaehlt schon jetzt
 
 _fail=0
@@ -59,21 +57,78 @@ svc_active() {
   if svc_is_active "$unit"; then _pass "$label aktiv ($unit)"; else _red "$label NICHT aktiv ($unit)"; fi
 }
 
+# _doctor_n8n_still — n8n und das KI-Gateway gehoeren nicht mehr zu dieser Version. Ein laufender Rest (abgebrochenes Update) kann dem Dienst kern
+#   den Port der Uebersicht wegnehmen.
+_doctor_n8n_still() {
+  local c k run='' unk=''
+  for c in n8n gateway; do
+    k=0; rt_container_running_known "${LA_PROJECT}-$c" || k=$?
+    case "$k" in 0) run="${run:+$run, }${LA_PROJECT}-$c" ;; 1) ;; *) unk=1 ;; esac
+  done
+  if [ -n "$run" ]; then _red "Ein altes Programm läuft noch, das nicht mehr gebraucht wird (${run}) — es kann die Übersicht blockieren. Abhilfe: 'lifeagents update' erneut starten"
+  elif [ -n "$unk" ]; then _warn "Nicht geprüft, ob n8n und das KI-Gateway still stehen (Docker antwortet nicht)"
+  else _pass "n8n und das KI-Gateway stehen still (werden nicht mehr gebraucht)"; fi
+}
+
+# _doctor_keys <core.env> — nimmt der Anbieter die gespeicherten API-Schluessel noch an? Ein unbeaufsichtigter Lauf, eine von Hand geaenderte
+#   core.env und ein inzwischen gesperrter Schluessel fielen sonst erst bei der ersten Nachricht auf. Mit Test-Weiche nie: Die Schluessel sind dort erfunden.
+_doctor_keys() {
+  local v rc
+  if [ -n "$(_kern_switch LIFEAGENTS_LLM_UPSTREAM LLM_GATEWAY_UPSTREAM)" ]; then _skip "API-Schlüssel nicht geprüft (Test-Adresse für die KI gesetzt)"; return 0; fi
+  v="$(read_env_value "$1" ANTHROPIC_API_KEY 2>/dev/null || true)"
+  if [ -n "$v" ]; then
+    rc=0; _validate_anthropic "$v" || rc=$?
+    case "$rc" in
+      0) _pass "Anthropic nimmt den API-Schlüssel an" ;;
+      1) _red "Anthropic lehnt den API-Schlüssel ab — so kann der Bot nicht antworten. Den aktuellen eintragen: lifeagents reconfigure core" ;;
+      *) _warn "API-Schlüssel nicht geprüft: Anthropic antwortet gerade nicht (keine Verbindung oder Störung dort)" ;;
+    esac
+  fi
+  v="$(read_env_value "$1" GOOGLE_API_KEY 2>/dev/null || true)"
+  if [ -n "$v" ]; then
+    rc=0; _validate_google "$v" || rc=$?
+    case "$rc" in
+      0) _pass "Google nimmt den API-Schlüssel an" ;;
+      1) _warn "Google lehnt den API-Schlüssel ab — Sprachnachrichten gehen so nicht. Den aktuellen eintragen: lifeagents reconfigure core" ;;
+      *) _warn "API-Schlüssel nicht geprüft: Google antwortet gerade nicht (keine Verbindung oder Störung dort)" ;;
+    esac
+  fi
+}
+
+_doctor_app_no_path() { _warn "Adresse der Übersicht fehlt (INGRESS_ID_KEY in core.env) — sie lädt so nicht. Abhilfe: 'lifeagents update' erneut starten"; }
+
+# _doctor_app — liefert der Dienst kern die Uebersicht auf diesem Rechner aus? Sonst _app_down=1: Dann sagen die Pruefungen vom Rand und ueber
+#   die Domain nichts Eigenes. Erst /health, dann die Seite: Belegt ein anderes Programm den Port, antwortet dort vielleicht dessen Seite. Gefragt wird
+#   die Adresse des Knopfs im Chat; kennt der Dienst eine andere, ist das hier 404.
+_app_down=''
+_doctor_app() {
+  local app health ref
+  _app_down=1
+  if [ "$(id -u)" -ne 0 ]; then _skip "Übersicht nicht geprüft (braucht root)"; return 0; fi
+  app="$(_app_path)"
+  if [ -z "$app" ]; then [ -n "$DOMAIN" ] || _doctor_app_no_path; return 0; fi   # mit Domain sagt es _doctor_ingress
+  health="$(curl -fsS --max-time 5 "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null || true)"
+  if [ ! -s "$LA_KERN_DIR/kern.env" ] || [ -z "$health" ]; then _skip "Übersicht nicht geprüft: Der Dienst kern, der sie ausliefert, läuft nicht (siehe seine Zeile)"; return 0; fi
+  if [ "$(jq -r '.app.listening' <<<"$health" 2>/dev/null || true)" != true ]; then
+    _red "Die Übersicht wird nicht ausgeliefert (Port ${APP_PORT} im Dienst kern ist zu) — 'lifeagents update' erneut starten; der Chat ist davon nicht betroffen. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0
+  fi
+  ref="$(http_fp "http://127.0.0.1:${APP_PORT}/webhook/${app}")"
+  case "$ref" in
+    200\|*) _app_down=''; _pass "Die Übersicht wird auf diesem Rechner ausgeliefert" ;;
+    *) _red "Die Übersicht antwortet unter ihrer Adresse nicht (HTTP ${ref%%|*}) — 'lifeagents update' erneut starten; der Chat ist davon nicht betroffen" ;;
+  esac
+}
+
 # _doctor_app_check <webhook-base> <app-path> — die Seite je Adressfamilie ueber die Domain abrufen und
-#   mit dem lokalen n8n vergleichen (common.sh reach_family/reach_assess, dieselbe Pruefung wie der Installer; Body statt
+#   mit der Antwort dieses Rechners vergleichen (common.sh reach_family/reach_assess, dieselbe Pruefung wie der Installer; Body statt
 #   Statuscode: FritzBox/Home Assistant antworten auch 200). Typischer Befund: die MyFRITZ!-Adresse hat per IPv6 die
 #   FritzBox selbst (aus dem Heimnetz ihre Oberflaeche, von unterwegs der Fernzugang). Nur WARN/SKIP, nie ROT.
 _doctor_app_check() {
-  local base="$1" app="$2" host ref r4 r6 kind text fams=''
+  local base="$1" app="$2" host r4 r6 kind text fams=''
   host="${base#https://}"; host="${host%%/*}"; host="${host%%:*}"
-  ref="$(http_fp "http://127.0.0.1:${N8N_PORT}/webhook/${app}")"
-  case "$ref" in
-    200\|*) ;;
-    *) _warn "Übersicht (Mini-App): n8n liefert die Seite nicht aus (HTTP ${ref%%|*}) — 'lifeagents update' ausführen; der Chat ist davon nicht betroffen"; return 0 ;;
-  esac
   if ! need_cmd node; then _skip "Übersicht-Check über die Domain (node fehlt für die DNS-Abfrage)"; return 0; fi
-  r4="$(N8N_URL="http://127.0.0.1:${N8N_PORT}" reach_family "$base" "/webhook/${app}" 4)"
-  r6="$(N8N_URL="http://127.0.0.1:${N8N_PORT}" reach_family "$base" "/webhook/${app}" 6)"
+  r4="$(N8N_URL="http://127.0.0.1:${APP_PORT}" reach_family "$base" "/webhook/${app}" 4)"
+  r6="$(N8N_URL="http://127.0.0.1:${APP_PORT}" reach_family "$base" "/webhook/${app}" 6)"
   if [ "$r4" = noaddr ] && [ "$r6" = noaddr ]; then _warn "Übersicht: die Domain ${host} hat im DNS keine Adresse"; return 0; fi
   reach_assess "$r4" "$r6" "$host"
   [ "$r4" = ok ] && fams='IPv4'
@@ -249,8 +304,8 @@ _doctor_ingress() {
     # Adressfamilie (Happy Eyeballs), darum je Familie getrennt pruefen. Nur WARN: Der Chat laeuft auch ohne sie.
     _url="$(public_url)"
     _app="$(_app_path)"
-    if [ -z "$_app" ]; then _warn "Adresse der Übersicht fehlt (INGRESS_ID_KEY in core.env) — sie lädt so nicht. Abhilfe: 'lifeagents update' erneut starten"
-    else _doctor_app_check "${_url%/}" "$_app"; fi
+    if [ -z "$_app" ]; then _doctor_app_no_path
+    elif [ -z "$_app_down" ]; then _doctor_app_check "${_url%/}" "$_app"; fi
   elif [ "$(reach_mode)" = tunnel ]; then
     _skip "Noch keine Internet-Adresse — sie kommt mit der Tailscale-Anmeldung (Übersicht nicht geprüft)"
   else
@@ -320,23 +375,23 @@ _doctor_backup() {
   _red "Letzte Sicherung: ${when} — ${fix}"
 }
 
-# _doctor_compose_pod <bind> — Docker-Verbund: (1) alle Pod-Container im Netz-Namensraum des anchor (nach einem
+# _doctor_compose_pod — Docker-Verbund: (1) alle Pod-Container im Netz-Namensraum des anchor (nach einem
 #   `docker restart` des anchor haengen sie sonst an einem toten Namensraum), (2) Netz-Grenze von aussen.
 _doctor_compose_pod() {
-  local anchor ns c n bad='' p
+  local anchor ns c n bad='' seen='' p
   anchor="$(rt_netns "${LA_PROJECT}-anchor" || true)"
   if [ -z "$anchor" ]; then
     _red "anchor-Container läuft nicht — der ganze Verbund ist ohne Netz (Start-App: Neu starten)"
   else
-    for c in postgres n8n gateway cards kern master; do
+    for c in postgres cards kern master; do
       rt_container_running "${LA_PROJECT}-${c}" || continue   # laeuft nicht: melden die Dienst-Pruefungen
-      ns="$(rt_netns "${LA_PROJECT}-${c}" || true)"
+      ns="$(rt_netns "${LA_PROJECT}-${c}" || true)"; seen="${seen}, ${c}"
       [ "$ns" = "$anchor" ] || bad="${bad:+${bad}, }${c}"
     done
     if [ -n "$bad" ]; then
       _red "Netz-Namensraum getrennt (${bad}) — der anchor wurde einzeln neu gestartet. Abhilfe: in der Start-App Neu starten (docker compose -p ${LA_PROJECT} restart anchor — startet die Pod-Container danach mit)"
     else
-      _pass "Pod teilt einen Netz-Namensraum (anchor, postgres, n8n, gateway, cards, kern, master)"
+      _pass "Pod teilt einen Netz-Namensraum (anchor${seen})"
     fi
   fi
   # Rand: tailscale haengt per network_mode am Namensraum von edge — wird edge neu angelegt (z. B. anderer Port), bleibt
@@ -357,16 +412,18 @@ _doctor_compose_pod() {
       _red "tailscale hängt nicht mehr am Rand (edge wurde neu angelegt) — Abhilfe: docker compose -p ${LA_PROJECT} restart tailscale (hängt sich beim Start an den aktuellen Rand)"
     fi
   fi
-  if rt_probe_internal "$N8N_PORT"; then _pass "Rand erreicht n8n (gemessen aus dem internen Netz, n8n bindet $1 im Verbund)"
-  else _red "Rand erreicht n8n nicht — die Übersicht lädt nicht (gemessen aus dem internen Netz)"; fi
+  if [ -z "$_app_down" ]; then
+    if rt_probe_internal "$APP_PORT"; then _pass "Rand erreicht die Übersicht (gemessen aus dem internen Netz)"
+    else _red "Rand erreicht die Übersicht nicht — sie lädt auf keinem Gerät (gemessen aus dem internen Netz)"; fi
+  fi
   local open=0
-  for p in 5432 8090 8085 8095; do
+  for p in 5432 8085 8095; do
     if rt_probe_internal "$p"; then
-      open=1; n="PostgreSQL"; [ "$p" = 8090 ] && n="LLM-Gateway"; [ "$p" = 8085 ] && n="Bild-Maler"; [ "$p" = 8095 ] && n="Dienst kern"
+      open=1; n="PostgreSQL"; [ "$p" = 8085 ] && n="Bild-Maler"; [ "$p" = 8095 ] && n="Dienst kern"
       _red "${n} (Port ${p}) ist aus dem internen Netz erreichbar — muss nur im Verbund lauschen (127.0.0.1)"
     fi
   done
-  [ "$open" -eq 1 ] || _pass "PostgreSQL, LLM-Gateway, Bild-Maler und Dienst kern von außen nicht erreichbar (gemessen)"
+  [ "$open" -eq 1 ] || _pass "PostgreSQL, Bild-Maler und das Innere des Dienstes kern von außen nicht erreichbar (gemessen)"
   # FritzBox-Weg: Antwort über die Adresse des Rechners; bei Ausbleiben startet reach_lan_doctor wan einmal neu.
   local lvl txt
   while IFS=$'\t' read -r lvl txt; do
@@ -438,38 +495,8 @@ main() {
     else _skip "Datenbank-Kodierung: '${N8N_DB_NAME}' nicht lesbar"; fi
   else _skip "Datenbank-Kodierung: nur als root prüfbar"; fi
 
-  # --- n8n ---
-  svc_active n8n "n8n"
-  # readiness = DB verbunden und migriert (nach einem Versionssprung erst nach den Migrationen gruen).
-  if curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:${N8N_PORT}/healthz/readiness" 2>/dev/null; then
-    _pass "n8n bereit (http://127.0.0.1:${N8N_PORT}/healthz/readiness)"
-  else _red "n8n meldet sich nicht bereit (Port ${N8N_PORT}) — $(svc_logs_hint n8n)"; fi
-  # Installierte Version gegen den Pin des installierten Baums (eine Adresse: provision.sh) + Node.
-  local _pin _have
-  # shellcheck disable=SC2016  # $ ist hier ein Literal im sed-Muster (die Default-Zeile von provision.sh)
-  _pin="$(sed -n 's/^N8N_VERSION="\${N8N_VERSION:-\(.*\)}"$/\1/p' "$SCRIPT_DIR/provision.sh" 2>/dev/null || true)"
-  _have="$(n8n_exec n8n --version 2>/dev/null || true)"
-  if [ -n "$_pin" ] && [ -n "$_have" ] && [ "$_pin" != "$_have" ]; then
-    _red "n8n ${_have} installiert, erwartet ${_pin} — 'lifeagents update' erneut starten"
-  elif [ -n "$_have" ]; then
-    _pass "n8n ${_have} · Node.js $(n8n_exec node -v 2>/dev/null || printf '?')"
-  fi
-  # n8n-Korrekturen (lib/n8n_patches.sh): aktiv = gruen; Zeile von n8n geaendert = Hinweis (vermutlich behoben,
-  # Patch pruefen); Original noch da oder unbekannte Fassung = ROT (der Fehler wirkt im Betrieb).
-  if n8n_present; then
-    local _pid _pst
-    while IFS= read -r _pid; do
-      [ -n "$_pid" ] || continue
-      _pst="$(n8n_patch_status "$_pid")"
-      case "$_pst" in
-        patched)  _pass "n8n-Korrektur '${_pid}' aktiv" ;;
-        changed)  if n8n_patch_must_stay "$_pid"; then _red "n8n-Korrektur '${_pid}': n8n hat die Stelle geändert, die Korrektur fehlt — Patch an die n8n-Version anpassen"
-                  else _warn "n8n-Korrektur '${_pid}': n8n hat die Stelle geändert (vermutlich behoben) — Patch prüfen/entfernen"; fi ;;
-        original) _red "n8n-Korrektur '${_pid}' fehlt — 'lifeagents update' erneut starten" ;;
-        *)        _red "n8n-Korrektur '${_pid}': ${_pst} (Datei unbekannt/fehlt) — nicht gepatcht, Patch an die n8n-Version anpassen" ;;
-      esac
-    done < <(n8n_patch_ids)
-  fi
+  # --- Reste von n8n ---
+  _doctor_n8n_still
   _doctor_open_update
 
   # --- Update im Chat: Tick-Schleife im master (compose.yml, lib/update_runner.sh update_tick) ---
@@ -497,20 +524,6 @@ main() {
     fi
   fi
 
-  # --- LLM-Gateway (lib/install_llm_gateway.sh): alle Claude-Aufrufe laufen darueber -> Ausfall = ROT ---
-  svc_active lifeagents-llm-gateway "LLM-Gateway"
-  if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8090/__health" 2>/dev/null; then   # Port fest (install_llm_gateway.sh)
-    _pass "LLM-Gateway Health OK (Prompt-Caching aktiv)"
-  else _red "LLM-Gateway antwortet nicht — kein Agent erreicht Claude. Diagnose: $(svc_logs_hint lifeagents-llm-gateway 50)"; fi
-  # fallback = Anthropic lehnte eine Ergaenzung des Gateways ab (Journal upstream_400_<was>), die Anfrage lief ohne sie.
-  if [ "$(id -u)" -eq 0 ]; then
-    local _fb
-    _fb="$(svc_journal_since lifeagents-llm-gateway '-24h' | grep -c '"fallback":true' || true)"
-    if [ "${_fb:-0}" -gt 0 ]; then
-      _warn "LLM-Gateway: ${_fb} Anfrage(n) in 24 h ohne eine Ergänzung wiederholt (Anthropic lehnte sie ab, Code upstream_400_* im Protokoll) — $(svc_logs_hint lifeagents-llm-gateway 50)"
-    fi
-  fi
-
   # --- Bild-Maler (lib/install_card_renderer.sh): Ausfall = Listen kommen als Text, darum nur WARN ---
   if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8085/health" 2>/dev/null; then   # Port fest (install_card_renderer.sh)
     _pass "Bild-Maler Health OK (Listen kommen als Bild)"
@@ -522,29 +535,13 @@ main() {
     case "$_lvl" in pass) _pass "$_txt" ;; warn) _warn "$_txt" ;; red) _red "$_txt" ;; esac
   done <<<"$(kern_doctor)"
 
+  # --- App-Eingang des Dienstes kern ---
+  _doctor_app
+
   # --- Netzwerk: Pod + Netz-Grenze ---
   # Ein Netz-Namensraum fuer den ganzen Pod, und die Grenze von aussen gemessen — ein Kurzlauf-Container im internen
-  # Netz sieht, was der Rand sieht: n8n ja, Postgres, Gateway und Bild-Maler nein.
-  local _bind
-  _bind="$(read_env_value "$N8N_ENV_FILE" N8N_LISTEN_ADDRESS 2>/dev/null || true)"
-  _doctor_compose_pod "${_bind:-0.0.0.0}"
-
-  # --- Credential-Dubletten (read-only; id-Churn-Symptom / Versions-Pin-Backstop) ---
-  # Je (name,type) genau eine Credential erwartet. >1 = ein n8n-Bump, der den import:credentials-Upsert
-  # auf id-Match bricht (dann akkumulieren Dubletten).
-  # API-Key aus core.env; fehlt er / n8n nicht erreichbar -> SKIP (nicht ROT).
-  local _apikey _dups
-  _apikey="$(read_env_value /etc/lifeagents/core.env N8N_API_KEY 2>/dev/null || true)"
-  if [ -n "$_apikey" ] && need_cmd jq; then
-    _dups="$(n8n_api_curl "$_apikey" "http://127.0.0.1:${N8N_PORT}/api/v1/credentials?limit=250" -fsS --max-time 5 \
-              2>/dev/null \
-              | jq -r '[.data[]? | [.name,.type]] | group_by(.) | map(select(length>1)) | length' 2>/dev/null || true)"
-    if [ -z "$_dups" ]; then _skip "Credential-Dubletten-Check (n8n-API nicht erreichbar)"
-    elif [ "$_dups" = "0" ]; then _pass "Keine Credential-Dubletten (id-stabil)"
-    else _red "${_dups} Credential-Name/Typ mehrfach vorhanden (id-Churn? je Name genau EINE erwartet)"; fi
-  else
-    _skip "Credential-Dubletten-Check (kein N8N_API_KEY in core.env / kein jq)"
-  fi
+  # Netz sieht, was der Rand sieht: den App-Eingang ja, Postgres, Bild-Maler und den inneren Weg des Dienstes kern nein.
+  _doctor_compose_pod
 
   # --- deklarierte Paket-Secrets (manifest `credentials`-Block, docs/package-contract.md §3.8) ---
   # Je installiertem Paket die deklarierten env-Keys gegen den Store pruefen: required fehlt/leer -> ROT mit
@@ -606,7 +603,7 @@ main() {
   # keine Sprachnachrichten (WARN, optional). Nur Release-Instanzen (dev/CI laufen bewusst ohne); ohne root ist
   # core.env nicht lesbar -> SKIP. Gate auf das Verzeichnis: /etc/lifeagents ist 0750 root:n8n, ohne Gruppenrecht
   # scheitert schon `-e` auf die Datei (die SKIP-Zeile fiele sonst still weg).
-  local _ce=/etc/lifeagents/core.env _gmiss=''
+  local _ce _gmiss=''; _ce="$(lifeagents_env_file core)"
   if [ -d /etc/lifeagents ] && [ "$(id -u)" -ne 0 ] && [ ! -r "$_ce" ]; then
     _skip "Grund-Zugänge (braucht root)"
   elif [ -r "$_ce" ] && [ "$(read_env_value "$_ce" INSTALL_PROFILE 2>/dev/null || true)" = "release" ]; then
@@ -617,31 +614,24 @@ main() {
     if [ -z "$(read_env_value "$_ce" GOOGLE_API_KEY 2>/dev/null || true)" ]; then
       _warn "Kein Google-API-Schlüssel — Sprachnachrichten sind aus (optional). Einrichten: lifeagents reconfigure"
     fi
+    _doctor_keys "$_ce"
   fi
 
-  # --- env file integrity (encryption key present + tight perms) ---
-  if [ -f "$N8N_ENV_FILE" ]; then
-    if read_env_value "$N8N_ENV_FILE" N8N_ENCRYPTION_KEY >/dev/null; then _pass "Encryption-Key in $N8N_ENV_FILE gesetzt"
-    else _red "N8N_ENCRYPTION_KEY fehlt in $N8N_ENV_FILE"; fi
-    local perms; perms="$(stat -c '%a' "$N8N_ENV_FILE" 2>/dev/null || echo '?')"
-    case "$perms" in 600|640|660) _pass "Env-Datei-Rechte ${perms}" ;; *) _red "Env-Datei-Rechte zu offen: ${perms} (erwartet 640)" ;; esac
-  else _red "Env-Datei fehlt: $N8N_ENV_FILE"; fi
+  # --- Env-Dateien: Geheimnisse nur fuer root und die Dienst-Gruppe lesbar ---
+  # n8n.env bleibt fuer den Rueckweg liegen und enthaelt weiter Geheimnisse, fehlt aber auf neuen Installationen.
+  local _ef _perms
+  for _ef in "$_ce" "$N8N_ENV_FILE"; do
+    if [ ! -f "$_ef" ]; then
+      if [ "$_ef" = "$_ce" ] && [ "$(id -u)" -eq 0 ]; then _red "Env-Datei fehlt: $_ce — 'lifeagents update' erneut starten"; fi
+      continue
+    fi
+    _perms="$(stat -c '%a' "$_ef" 2>/dev/null || echo '?')"
+    case "$_perms" in 600|640|660) _pass "Env-Datei-Rechte ${_perms} (${_ef##*/})" ;; *) _red "Env-Datei-Rechte zu offen: ${_perms} (${_ef##*/}, erwartet 640)" ;; esac
+  done
 
   # --- Ingress-Gesundheit (proxy-agnostisch) ---
   # Tunnel: steht der Tailscale-Weg selbst? Auch ohne Domain (die kommt erst mit der Anmeldung).
   _doctor_compose_tunnel
-  # Gleiche Pruefung wie der Pairing-Abschluss: ein verbundener Owner, dessen Workflows noch chat_id 0 oder eine alte Nummer tragen, bekommt keine Fehler-Warnungen.
-  if [ -n "$_apikey" ] && need_cmd jq; then
-    local _owner_chat _ph_left
-    _owner_chat="$(_owner_chat_id_db)"
-    if [ -z "$_owner_chat" ]; then _skip "Owner-chat_id in den Workflows (Owner noch nicht verbunden)"
-    elif ! _ph_left="$(N8N_API_KEY="$_apikey" N8N_URL="http://127.0.0.1:${N8N_PORT}" owner_chat_placeholder_count)"; then _skip "Owner-chat_id in den Workflows (n8n-API nicht erreichbar)"
-    elif [ "$_ph_left" -eq 0 ]; then _pass "Owner-chat_id in allen Workflows eingetragen"
-    else _red "${_ph_left} Telegram-Schritt(e) sind nicht auf das verbundene Telegram-Konto eingestellt — Fehler-Warnungen aus n8n kommen dort nicht an. Abhilfe: lifeagents household pair-owner"; fi
-  else
-    _skip "Owner-chat_id in den Workflows (kein N8N_API_KEY in core.env / kein jq)"
-  fi
-
   _doctor_ingress
 
   echo

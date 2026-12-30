@@ -110,8 +110,6 @@
 
     { "path": "provisioning/lib/seed_data.sh", "lines": 1173, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28) + Paket C Zweitlauf (Plan r4-verbund); P6a+b kuerzt danach" },
 
-    { "path": "provisioning/provision.sh", "lines": 844 },
-
     { "path": "scripts/CLAUDE.md", "bytes": 10683 },
 
     { "path": "scripts/build/CLAUDE.md", "bytes": 1317 },

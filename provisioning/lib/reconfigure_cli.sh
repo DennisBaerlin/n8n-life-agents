@@ -7,10 +7,10 @@
 #                  kein Owner-Skelett existiert) einzeln aus einer Auswahl aendern (nur das Gewaehlte wird gefragt,
 #                  Enter = behalten) ODER unverändert neu anwenden.
 #                  Anwenden = voller Converge des installierten Baums (run_installed_release = `lifeagents update` ohne
-#                  Download). Bei uns anders als `package reconfigure` (nur Credential-Upsert, kein Redeploy): Host-Keys
-#                  tragen abgeleiteten Zustand (WEBHOOK_URL, Befehlsmenues, Dienst kern, Owner-Skelett, Pairing)
+#                  Download). Bei uns anders als `package reconfigure` (nur Env-Datei + Dienst kern): Host-Keys
+#                  tragen abgeleiteten Zustand (Internet-Adresse, Befehlsmenues, Dienst kern, Owner-Skelett, Pairing)
 #                  -> docs/reference/provisioning.md *Install-UX*, Bullet „Install-UX-Phase 7".
-#   <paket>        pkg_cmd_reconfigure (Paket-Zugangsdaten, id-stabiler Credential-Upsert, kein Redeploy).
+#   <paket>        pkg_cmd_reconfigure (Paket-Zugangsdaten, danach der Abgleich des Dienstes kern).
 
 _reconfigure_usage() {
   cat >&2 <<'EOF'
@@ -25,9 +25,8 @@ lifeagents reconfigure [core|<paket>] — Angaben nach der Installation ändern.
                    ohne Download (dauert einige Minuten).
   <paket>          Zugangsdaten eines Pakets erneut erfragen (= lifeagents package reconfigure <paket>).
 
-Nicht hier: die n8n-Anmeldung (in n8n selbst), Name/Geburtsdatum nach dem Verbinden (pflegt der
-Bot im Chat), der Weg nach außen (Wizard bzw. App). Optionale Angaben lassen sich hier nur ändern,
-nicht leeren.
+Nicht hier: Name/Geburtsdatum nach dem Verbinden (pflegt der Bot im Chat), der Weg nach außen
+(Wizard bzw. App). Optionale Angaben lassen sich hier nur ändern, nicht leeren.
 EOF
 }
 
@@ -88,7 +87,7 @@ EOF
   fi
   [ -e "$(lifeagents_version_marker)" ] || die "Keine installierte Instanz gefunden ($(lifeagents_version_marker) fehlt) — erst einrichten (setup.sh oder Start-App)."
   installed_release_guard
-  _pkg_resolve_env   # N8N_DB_NAME/N8N_API_KEY/… — die Owner-Skelett-Pruefung (_host_editable_keys) braucht die DB
+  _pkg_resolve_env   # N8N_DB_NAME/… — die Owner-Skelett-Pruefung (_host_editable_keys) braucht die DB
   load_install_env   # die gespeicherten Antworten aus core.env (sonst saehe alles leer aus)
   ensure_gum
 

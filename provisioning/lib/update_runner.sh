@@ -528,11 +528,9 @@ update_run_requested() {
     || { _ur_alert "Update-Runner: DB nicht erreichbar."; return 0; }
   # Jeder gescheiterte oder gestorbene Lauf nach upgrade_prepare, auch einer aus dem Terminal, kann n8n und den Dienst kern stehen lassen -> wieder
   # an (der Merkzettel bleibt, das naechste Update setzt fort). Die Sperre oben schliesst einen laufenden Umbau und eine Sicherung aus.
-  if [ -f "$UPGRADE_MARKER" ] && [ ! -e "$UPDATE_TICK_PAUSE_FILE" ] \
-     && { ! svc_is_active n8n || { [ -s "$LA_KERN_DIR/kern.env" ] && ! svc_is_active lifeagents-kern; }; }; then
-    _ur_alert "Update-Runner: ein Update wurde nicht fertig, n8n oder der Dienst kern steht — beide werden wieder gestartet; 'lifeagents update' setzt es fort."
-    svc_start n8n 2>/dev/null || true
-    kern_start
+  if [ -f "$UPGRADE_MARKER" ] && [ ! -e "$UPDATE_TICK_PAUSE_FILE" ] && ! assistant_runs; then
+    _ur_alert "Update-Runner: ein Update wurde nicht fertig, der Assistent steht — er wird wieder gestartet; 'lifeagents update' setzt es fort."
+    assistant_start
   fi
 
   if [ "$(jq -r '.claimed' <<<"$claim")" = null ]; then
@@ -628,7 +626,7 @@ _ur_swap_continue() {
       if [ "$rc" -eq 0 ] && [ "$(_ur_result "$rf" status)" = ok ]; then whole=1; fi
       if [ "$whole" = 1 ] && [ -f "$RB_NOTE" ]; then RELEASE_TAG="$tag" rollback_finish
       elif [ "$whole" = 1 ] && [ -n "$drop" ]; then pg_su_exec dropdb --if-exists --force "$drop" >/dev/null 2>&1 || true; fi
-      if [ "$rc" -ne 0 ] || { [ "$mode" = rollback ] && { [ "$whole" = 0 ] || [ -f "$RB_NOTE" ]; }; }; then rc="${rc/#0/1}"; svc_start n8n 2>/dev/null || true; kern_start; fi   # der Lauf hielt beide an
+      if [ "$rc" -ne 0 ] || { [ "$mode" = rollback ] && { [ "$whole" = 0 ] || [ -f "$RB_NOTE" ]; }; }; then rc="${rc/#0/1}"; assistant_start; fi   # der Lauf hielt alles an
       master_swap_close
       if [ "$whole" = 1 ] && [ -n "$note" ] && [ ! -f "$RB_NOTE" ]; then _ur_rollback_done "$tag" "$note"; fi
       if [ -n "$id" ]; then _ur_conclude "$id" "$rc" "$rf" "$log"; else rm -f -- "$rf"; fi
@@ -639,11 +637,10 @@ _ur_swap_continue() {
     rolled_back|interrupted)
       master_swap_close
       _ur_alert "master-Wechsel auf ${tag:-?} nicht abgeschlossen (${what}) — es läuft der vorherige Stand."
-      # n8n kann gestoppt sein: der Rueckweg haelt es fuer das Zuruecksetzen an, ein Update fuer die Sicherung vor einem
+      # Der Assistent kann stehen: der Rueckweg haelt ihn fuer das Zuruecksetzen an, ein Update fuer die Sicherung vor einem
       # Versionswechsel (upgrade_prepare), und ein Abbruch durch die Zeitgrenze trifft mitten hinein -> wieder an, sonst
       # bliebe der Bot aus (start auf einen laufenden Container aendert nichts). Die beiseitegelegte DB bleibt liegen.
-      svc_start n8n 2>/dev/null || true
-      kern_start
+      assistant_start
       if [ -z "$id" ]; then _ur_swap_tell "$mode" "$tag"; fi
       if [ -n "$id" ]; then
         # Schritt "base": die Basis-Programme stecken im master-Image (core.fn_update_report kennt den Code).

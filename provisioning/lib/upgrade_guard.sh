@@ -7,17 +7,17 @@
 # Darum „erst sichern, dann aendern" (Muster GitLab Omnibus: Auto-Backup vor jedem Paket-Upgrade):
 #   upgrade_detect   — gibt es etwas zu schuetzen? (Image-Wechsel von n8n oder PostgreSQL oder Release-Wechsel auf einer Instanz
 #                      mit DB, oder ein unvollendeter frueherer Tausch = Merkzettel vorhanden)
-#   upgrade_prepare  — vor install_postgres: Merkzettel -> laufende Ausfuehrungen abwarten -> n8n stoppen ->
-#                      ganze DB per pg_dump -Fc verschluesselt sichern (common.sh gpg_sym_encrypt, core.backup_key).
-#                      Danach tauschen install_postgres/install_n8n die Container bei stehendem n8n; install_n8n_unit
-#                      startet + wartet hart auf /healthz/readiness (UPGRADE_ACTIVE).
+#   upgrade_prepare  — vor install_postgres: Merkzettel -> n8n und Dienst kern stoppen (der wartet laufende Antworten selbst ab,
+#                      stop_grace_period) -> ganze DB per pg_dump -Fc verschluesselt sichern (common.sh gpg_sym_encrypt,
+#                      core.backup_key). Danach tauschen die Einbau-Schritte die Container, waehrend beide stehen.
 #   upgrade_finish   — nach install_cli: Merkzettel weg, Sicherungen bis auf die letzten UPGRADE_KEEP raeumen. Vorher sind
 #                      die Daten halb umgebaut und VERSION nennt noch den alten Stand; ein Lauf ohne Merkzettel sicherte dann die
 #                      halb umgebauten Daten, und der Rueckweg naehme diese Sicherung.
 # VERSION ist der Stand der Daten; das Programm dazu ist das lokale master-Abbild mit dieser Nummer. Welches Abbild gerade
 # laeuft, sagt darueber nichts: Nach einem gescheiterten Update ist das schon das neue.
 # Der Merkzettel (upgrade.pending) haelt den Zustand ueber Abbrueche: existiert er, setzt jeder Wiederholungslauf
-# die Sicherung voraus (fehlt sie, wird sie gezogen, solange noch nichts getauscht ist: SWAPPING) und startet n8n + Gateway neu.
+# die Sicherung voraus (fehlt sie, wird sie gezogen, solange noch nichts getauscht ist: SWAPPING).
+# Was nach einem Abbruch wieder anlaufen muss, sagt die eingespielte Version (assistant_start), nicht die compose.yml dieses Laufs.
 # Rueckweg bewusst manuell (upgrade_rollback_hint -> `lifeagents rollback` mit Rueckfrage): ein automatisches Zurueckspielen
 # auf eine halb migrierte DB waere riskanter als ein Mensch im Loop.
 # Ein normales Update ohne Versionswechsel beruehrt nichts davon (kein Stopp, keine Sicherung).
@@ -28,7 +28,6 @@ UPGRADE_MARKER="${UPGRADE_STATE_DIR}/upgrade.pending"
 # Auf dem Volume var_la — das Container-Dateisystem des master verschwindet mit jedem Image-Wechsel (Rueckweg!).
 UPGRADE_BACKUP_DIR="${UPGRADE_BACKUP_DIR:-/var/lib/lifeagents/backups}"
 UPGRADE_KEEP=2
-UPGRADE_DRAIN_SECS="${UPGRADE_DRAIN_SECS:-120}"
 UPGRADE_ACTIVE=0      # 1 = dieser Lauf tauscht Versionen (oder setzt einen abgebrochenen Tausch fort)
 UPGRADE_CHANGES=''    # von upgrade_detect gefuellt: eine Zeile je anstehendem Tausch
 RELEASE_HISTORY_START="v0.35.0"   # erstes Release im Repo; aeltere Tags sind dort nicht ladbar (Repo ohne Historie)
@@ -36,6 +35,35 @@ RELEASE_HISTORY_START="v0.35.0"   # erstes Release im Repo; aeltere Tags sind do
 # Der Rueckweg selbst (upgrade_rollback, Vermerk rollback.pending). Von hier geladen: Auch eine aeltere CLI kennt nur diese Datei.
 # shellcheck source=rollback.sh
 . "$(dirname "${BASH_SOURCE[0]}")/rollback.sh"
+
+# assistant_start — alles wieder an, was die eingespielte Version braucht (installed_needs_n8n); nie fatal. n8n zuletzt: Stirbt der Lauf dazwischen,
+#   steht es noch, und die Erholung holt alle nach. Braucht sie n8n nicht, geht es aus: Sonst bliebe Port 5678 belegt.
+assistant_start() {
+  if installed_needs_n8n; then
+    [ -z "$(rt_container_image "$LA_GW_CONTAINER" || true)" ] || svc_start lifeagents-llm-gateway 2>/dev/null || true
+    kern_start
+    svc_start n8n 2>/dev/null || true
+  else
+    n8n_halt 2>/dev/null || true
+    kern_start
+  fi
+}
+# assistant_runs — 0 = es laeuft, was die eingespielte Version braucht. Ohne kern.env (frisch oder nach dem Zurueckholen der Daten) wartet der Dienst
+#   nur, dann zaehlt er nicht. Das Gateway zaehlt nie: Kein Bot-Weg haengt mehr daran.
+assistant_runs() {
+  { [ ! -s "$LA_KERN_DIR/kern.env" ] || svc_is_active lifeagents-kern; } && { ! installed_needs_n8n || svc_is_active n8n; }
+}
+# assistant_ready [sekunden] — antwortet der Dienst, der die Uebersicht liefert (n8n oder kern)? Ohne kern.env gibt es im zweiten Fall nichts zu pruefen.
+assistant_ready() {
+  local _
+  if installed_needs_n8n; then wait_n8n_health "${1:-60}"; return; fi
+  [ -s "$LA_KERN_DIR/kern.env" ] || return 0
+  for _ in $(seq 1 "${1:-60}"); do
+    ! curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null || return 0
+    sleep 2
+  done
+  return 1
+}
 
 # _release_is_gone <tag> — 0, wenn <tag> ein reines oder Vorab-Tag vor RELEASE_HISTORY_START ist (also nicht mehr ladbar).
 #   Vergleich per release_cmp wie _refuse_downgrade: bewusst ohne DB, der Rueckweg muss auch bei einer kaputten DB laufen.
@@ -63,10 +91,11 @@ _upg_changes() {
 
 # _upg_changes_compose — Image des laufenden Containers != Pin der compose.yml im master (n8n, Postgres). Die
 #   Node-Version steckt im n8n-Image (ein Tausch kommt als n8n-Image-Wechsel). Ein noch nie angelegter Container ist
-#   kein Tausch (Erstinstallation).
+#   kein Tausch (Erstinstallation), ein n8n, das diese Version nicht mehr startet, auch nicht.
 _upg_changes_compose() {
   local cur
-  cur="$(rt_container_image "$LA_N8N_CONTAINER" || true)"
+  cur=''
+  ! compose_needs_n8n "$LA_COMPOSE_FILE" || cur="$(rt_container_image "$LA_N8N_CONTAINER" || true)"
   if [ -n "$cur" ] && [ -n "${LA_N8N_IMAGE:-}" ] && [ "$cur" != "$LA_N8N_IMAGE" ]; then printf 'n8n-Image %s -> %s\n' "$cur" "$LA_N8N_IMAGE"; fi
   cur="$(rt_container_image "$LA_PG_CONTAINER" || true)"
   if [ -n "$cur" ] && [ -n "${LA_PG_IMAGE:-}" ] && [ "$cur" != "$LA_PG_IMAGE" ]; then printf 'PostgreSQL-Image %s -> %s\n' "$cur" "$LA_PG_IMAGE"; fi
@@ -135,29 +164,10 @@ _upg_has_user_data() {
   [ "$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c "SELECT to_regnamespace('core') IS NOT NULL" 2>/dev/null)" = t ]
 }
 
-# _upg_new_backup_path -> Zieldatei einer neuen Sicherung (Versionsname: welches n8n die DB beschrieb).
+# _upg_new_backup_path -> Zieldatei einer neuen Sicherung (mit der n8n-Version, die die DB beschrieb, falls eines lief).
 _upg_new_backup_path() {
-  printf '%s/pre-upgrade-n8n-%s-%s.dump.gpg' "$UPGRADE_BACKUP_DIR" "$(_upg_n8n_version || true)" "$(date -u +%Y%m%dT%H%M%SZ)"
-}
-
-# _upg_drain — laufende Ausfuehrungen begrenzt abwarten (UPGRADE_DRAIN_SECS), damit ein Agenten-Lauf nicht mitten im
-# Schritt abbricht. Wartende HITL-Bestaetigungen (status=waiting) ueberleben den Stopp ohnehin (in der DB persistiert).
-# Ohne API-Key oder ohne laufendes n8n: nichts abzuwarten. Die "Bot denkt nach"-Schleife zaehlt nicht (common.sh
-# thinking_workflow_id) -> sonst reizte jede offene Karte die volle Wartezeit aus.
-_upg_drain() {
-  local key n skip='' left="$UPGRADE_DRAIN_SECS"
-  key="$(read_env_value "$N8N_OWNER_ENV_FILE" N8N_API_KEY 2>/dev/null || true)"
-  if [ -z "$key" ] || ! svc_is_active n8n; then return 0; fi
-  skip="$(thinking_workflow_id)"
-  while [ "$left" -gt 0 ]; do
-    n="$(n8n_api_curl "$key" "http://127.0.0.1:${N8N_PORT}/api/v1/executions?status=running&limit=100" \
-           -fsS -H 'accept: application/json' 2>/dev/null \
-         | jq -r --arg skip "$skip" '[(.data // [])[] | select(.workflowId != $skip)] | length' 2>/dev/null || true)"
-    case "$n" in ''|0) return 0 ;; esac
-    log "Warte auf ${n} laufende Ausführung(en), bevor n8n für das Update anhält (noch höchstens ${left} s) ..."
-    sleep 5; left=$((left - 5))
-  done
-  warn "Nach ${UPGRADE_DRAIN_SECS} s laufen noch Ausführungen — n8n hält trotzdem an."
+  local v; v="$(_upg_n8n_version || true)"
+  printf '%s/pre-upgrade-%s%s.dump.gpg' "$UPGRADE_BACKUP_DIR" "${v:+n8n-${v}-}" "$(date -u +%Y%m%dT%H%M%SZ)"
 }
 
 # _upg_snapshot <key> <ziel> — pg_dump -Fc der ganzen App-DB, direkt in gpg gestreamt (kein Klartext auf der Platte).
@@ -184,7 +194,8 @@ _upg_snapshot() {
   return 1
 }
 
-# _upg_stop_n8n — n8n und danach den Dienst kern anhalten (idempotent); in dieser Reihenfolge geht keine neue Nachricht mehr an ihn.
+# _upg_stop_n8n — n8n und danach den Dienst kern anhalten (idempotent, auch ohne n8n-Container). Das Gateway bleibt: Bricht der Lauf ab, startet die
+#   vorige Version es nicht wieder; vor dem Start des Dienstes haelt n8n_halt es an.
 _upg_stop_n8n() {
   if svc_is_active n8n; then
     log "n8n für das Update anhalten ..."
@@ -210,8 +221,8 @@ upgrade_detect() {
   _upg_db_exists
 }
 
-# upgrade_prepare — Merkzettel, Abwarten, Stopp, Sicherung (siehe Kopf). Fehlgeschlagene Sicherung = Abbruch, bevor
-# irgendetwas getauscht wurde; n8n laeuft dann in der alten Version weiter.
+# upgrade_prepare — Merkzettel, Stopp, Sicherung (siehe Kopf). Fehlgeschlagene Sicherung = Abbruch, bevor irgendetwas getauscht
+# wurde; die eingespielte Version laeuft dann weiter.
 upgrade_prepare() {
   local from backup line swapping old=0
   # shellcheck disable=SC2034  # gelesen von install_n8n.sh + install_llm_gateway.sh (erzwungener Neustart)
@@ -239,9 +250,9 @@ upgrade_prepare() {
     UPGRADE_CHANGES="$(_upg_changes)"
     warn "Ein früheres Update wurde nicht abgeschlossen — setze es fort (Sicherung: ${backup:-keine})."
     if [ -z "$UPGRADE_CHANGES" ] && { [ "$swapping" = 1 ] || [ "$old" = 1 ]; }; then   # alles schon getauscht -> nur Neustart + Pruefung
-      _upg_backup_recorded "$backup"; _upg_mark_swapping "$old"; kern_stop; return 0   # sonst liefe er mit altem Code weiter
+      _upg_backup_recorded "$backup"; _upg_mark_swapping "$old"; _upg_stop_n8n; return 0   # der Minuten-Lauf der vorigen Version kann beide gestartet haben
     fi
-    _upg_drain; _upg_stop_n8n
+    _upg_stop_n8n
     # Damals ohne Schluessel, inzwischen mit -> jetzt doch sichern (der Merkzettel bekommt den Pfad nachgetragen).
     if [ -z "$backup" ] && [ -n "$_UPG_KEY" ] && [ "$swapping" != 1 ]; then
       backup="$(_upg_new_backup_path)"
@@ -273,7 +284,6 @@ upgrade_prepare() {
   result_set changed true
   _upg_record_master_from
 
-  _upg_drain
   _upg_stop_n8n
   if [ -z "$_UPG_KEY" ]; then
     # Ohne Schluessel und ohne core-Schema kam die Erstinstallation nie bis zu den Nutzerdaten (oder der Owner hat
@@ -284,13 +294,12 @@ upgrade_prepare() {
     _upg_backup_recorded "$backup"
   else
     rm -f "$UPGRADE_MARKER"
-    svc_start n8n || true
-    kern_start
-    if svc_is_active n8n; then
+    assistant_start
+    if assistant_runs; then
       result_set changed false
-      die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, es wurde nichts getauscht (n8n läuft weiter in Version ${from}). Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"
+      die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, es wurde nichts getauscht, dein Assistent läuft weiter wie bisher. Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"
     fi
-    die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, an den Daten wurde nichts geändert. n8n ist aber nicht wieder gestartet, dein Assistent antwortet gerade nicht. Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"
+    die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, an den Daten wurde nichts geändert. Der Neustart hat aber nicht geklappt, dein Assistent antwortet gerade nicht. Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"
   fi
   _upg_mark_swapping 0
 }
@@ -463,11 +472,13 @@ upgrade_open_text() {
     "$have" "$to" "$to" "$cli" "$back"
 }
 
-# upgrade_rollback_hint — der manuelle Rueckweg (nur wenn n8n nach dem Update nicht bereit wird): der Befehl
+# upgrade_rollback_hint — der manuelle Rueckweg (nur wenn der Assistent nach dem Update nicht bereit wird): der Befehl
 # `lifeagents rollback` ueber docker exec -it (vorheriges master-Image + compose.yml aus dem Merkzettel), versprochen nur,
 # wenn er laufen kann (Tests: tests/mock_runtime/cases.sh RH).
 upgrade_rollback_hint() {
-  local backup from_rel txt
+  local backup from_rel txt logs=lifeagents-kern
+  ! compose_needs_n8n "$LA_COMPOSE_FILE" || logs=n8n   # dieser Lauf ist gescheitert, also zaehlt seine Datei
+  logs="$(svc_logs_hint "$logs")"
   backup="$(read_env_value "$UPGRADE_MARKER" BACKUP 2>/dev/null || true)"
   from_rel="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE 2>/dev/null || true)"
   # Releases vor RELEASE_HISTORY_START: im Repo gibt es ihr Tag nicht mehr. Dann keine Rueckweg-Kommandos drucken — alte
@@ -476,7 +487,7 @@ upgrade_rollback_hint() {
     txt="
   KEIN RÜCKWEG über das öffentliche Repo: der vorherige Stand ${from_rel} stammt aus der Zeit vor ${RELEASE_HISTORY_START} und ist dort
   nicht mehr ladbar. Die Daten NICHT zurückspielen. Die Sicherung von vor dem Update liegt unverändert unter
-  ${backup:-?}; die Diagnose ($(svc_logs_hint n8n)) bitte an den Entwickler geben.
+  ${backup:-?}; die Diagnose (${logs}) bitte an den Entwickler geben.
 "
     printf '%s\n' "$txt" >&2
     if [ "$(ui_fd)" = 3 ]; then { printf '%s\n' "$txt" >&3; } 2>/dev/null || true; fi
@@ -495,12 +506,12 @@ upgrade_rollback_hint() {
 
   Der Befehl fragt vorher nach. Er holt die Daten von vor dem Update zurück (Sicherung ${backup}) und startet wieder den
   vorherigen Stand (${from_rel}); alles, was seitdem gespeichert wurde, geht dabei verloren.
-  Was los war, zeigt: $(svc_logs_hint n8n)
+  Was los war, zeigt: ${logs}
 "
   else
     txt="
   Ein Rückweg per Befehl geht hier nicht: der Merkzettel nennt kein vorheriges Programm-Paket oder keine Version.
-  Die Daten von vor dem Update liegen unverändert unter ${backup}. Was los war, zeigt: $(svc_logs_hint n8n)
+  Die Daten von vor dem Update liegen unverändert unter ${backup}. Was los war, zeigt: ${logs}
 "
   fi
   # Ins Protokoll (stderr) UND — im ruhigen TUI-Modus — aufs Terminal (fd3): dort sieht der Owner sonst nur die ✗-Zeile.

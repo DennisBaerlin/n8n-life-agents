@@ -39,7 +39,7 @@ Hast du den Tunnel gewählt, meldest du dich nach der Übersicht bei Tailscale a
 Ein einziger Durchlauf richtet alles ein:
 
 - **PostgreSQL 17** (die Datenbank) — die Hauptversion bleibt fest.
-- **n8n 2.50.19** (das Programm im Hintergrund, siehe [unten](#n8n-zugang)).
+- **Das Programm deines Assistenten** (es arbeitet im Hintergrund, siehe [unten](#n8n-zugang)).
 - Beim **Tunnel**: **Tailscale**. Darüber öffnet dein Handy die Übersicht; alles andere bleibt von außen gesperrt.
 - Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt von außen nur durch, was die Übersicht braucht, und sperrt alles andere.
 - Das komplette **Datenbank-Schema** samt Grunddaten (Modell-Liste, zentrale Einstellungen, die englischen Verhaltens-Anweisungen der Agenten — keine persönlichen Daten).
@@ -50,9 +50,9 @@ Ein einziger Durchlauf richtet alles ein:
 
 ## Das Programm im Hintergrund {#n8n-zugang}
 
-Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, das deine Übersicht ausliefert. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
+Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet das Programm deines Assistenten. Es holt deine Nachrichten ab, schickt dir Erinnerungen und liefert deine Übersicht aus. Alles Alltägliche erledigst du im Chat.
 
-Das Konto samt Passwort für n8n legt die Einrichtung selbst an, sowohl mit der Start-App als auch auf einem Linux-Server. Dieses Passwort wird dir nicht angezeigt, und für dich ist kein Zugang zu n8n vorgesehen, weil du dort nichts einstellen musst.
+Ein eigenes Konto oder Passwort brauchst du dafür nicht. Frühere Versionen nutzten zusätzlich das Programm n8n. Ist es auf deinem Rechner noch vorhanden, steht es still, und du musst nichts tun.
 
 ## Funktionen hinzufügen {#funktionen-dazunehmen}
 
@@ -74,7 +74,7 @@ Es öffnet sich eine Auswahl-Liste (Leertaste markiert, Enter startet). Danach l
 
 **Zeitzone des Haushalts:** Erinnerungen, Zeitpläne und „heute“ (zum Beispiel das Buchungsdatum, wenn du keins nennst) richten sich nach der Zeitzone **Europe/Berlin**, nicht nach der Uhr des Servers. Viele Container-Vorlagen laufen auf UTC; dort lagen Erinnerungen bisher ein bis zwei Stunden später, und kurz nach Mitternacht galt noch der Vortag. Bestehende Installationen stellen beim nächsten `lifeagents update` automatisch um. Wer woanders wohnt, setzt beim Installieren `HOUSEHOLD_TIMEZONE` (z. B. `HOUSEHOLD_TIMEZONE=Europe/Vienna` in der `--unattended`-Datei). Der Wert wird gespeichert und bleibt bei jedem Update erhalten.
 
-**Jedes Update sichert vorher:** Wechselt ein Update die Version (eine neue Version des Projekts oder von n8n, Node.js bzw. PostgreSQL), wartet der Installer kurz laufende Agenten-Schritte ab, hält n8n an und legt eine **verschlüsselte Sicherung der ganzen Datenbank** an. Sie liegt auf dem Rechner, auf dem dein Assistent läuft; die letzten zwei Sicherungen bleiben liegen. Erst danach wird getauscht; bei einer neuen n8n-Version stellt n8n seine Tabellen um, das kann einige Minuten dauern. Offene Bestätigungen bleiben erhalten. Bricht das Update ab, setzt ein erneutes `lifeagents update` mit derselben Sicherung fort, und `lifeagents doctor` weist darauf hin. Willst du zurück zur vorherigen Version, holt `lifeagents rollback` die Daten von vor dem Update zurück und spielt den vorherigen Stand ein (fragt vorher nach, weil alles seit der Sicherung verloren geht). Erneut dieselbe Version einspielen (z. B. `lifeagents reconfigure`) sichert nicht.
+**Jedes Update sichert vorher:** Wechselt ein Update die Version (eine neue Version des Projekts oder von Node.js bzw. PostgreSQL), wartet der Installer kurz laufende Agenten-Schritte ab, hält deinen Assistenten an und legt eine **verschlüsselte Sicherung der ganzen Datenbank** an. Sie liegt auf dem Rechner, auf dem dein Assistent läuft; die letzten zwei Sicherungen bleiben liegen. Erst danach wird getauscht; das kann einige Minuten dauern. Offene Bestätigungen bleiben erhalten. Bricht das Update ab, setzt ein erneutes `lifeagents update` mit derselben Sicherung fort, und `lifeagents doctor` weist darauf hin. Willst du zurück zur vorherigen Version, holt `lifeagents rollback` die Daten von vor dem Update zurück und spielt den vorherigen Stand ein (fragt vorher nach, weil alles seit der Sicherung verloren geht). Erneut dieselbe Version einspielen (z. B. `lifeagents reconfigure`) sichert nicht.
 
 ## Erreichbarkeit
 
@@ -98,7 +98,7 @@ So läuft es:
 3. Verlangt Tailscale die Freigabe für Anfragen von außen (Funnel), zeigt der Fragebogen auch dafür einen Link. Stimme einmal zu, danach geht es von selbst weiter.
 4. Steht der Tunnel, startet die Installation. Danach kommt der [Telegram-Schritt](#mit-telegram-verbinden). Bei einem neuen Tailscale-Konto kann es laut Tailscale bis zu 10 Minuten dauern, bis die Adresse im Internet bekannt ist; so lange lädt die Übersicht noch nicht, der Chat geht schon.
 
-Was der Tunnel freigibt: nur Pfade, die mit `/webhook` beginnen; darüber lädt die [Übersicht](uebersicht-app.html). Alles andere antwortet mit 404. Die n8n-Oberfläche ist von außen nicht erreichbar. Den Stand zeigen `lifeagents proxy show` und `lifeagents doctor`. Läuft die Geräte-Anmeldung bei Tailscale einmal ab, lädt die Übersicht nicht mehr; im Tailscale-Konto unter *Machines* beim Gerät „Disable key expiry“ wählen, dann läuft sie nicht ab.
+Was der Tunnel freigibt: nur Pfade, die mit `/webhook` beginnen; darüber lädt die [Übersicht](uebersicht-app.html). Alles andere antwortet mit 404. Den Stand zeigen `lifeagents proxy show` und `lifeagents doctor`. Läuft die Geräte-Anmeldung bei Tailscale einmal ab, lädt die Übersicht nicht mehr; im Tailscale-Konto unter *Machines* beim Gerät „Disable key expiry“ wählen, dann läuft sie nicht ab.
 
 ### Weg 2: FritzBox
 

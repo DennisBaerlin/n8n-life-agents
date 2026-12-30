@@ -451,7 +451,8 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
         $part = if ($a -match 'pg_isready') { 'db' } elseif ($a -match 'kern\.env') { 'kern' } elseif ($a -match '^exec s4t0-master ') { 'master' } else { throw "unerwartet: $a" }
         [pscustomobject]@{ Code = [int]($script:down -contains $part); Output = @() }
     }
-    function Invoke-WebRequest { if ($script:web -ne 200) { throw 'keine Antwort' }; [pscustomobject]@{ StatusCode = 200 } }
+    function Get-FakeWeb { if ($script:web -ne 200) { throw 'keine Antwort' }; [pscustomobject]@{ StatusCode = 200 } }
+    Set-Alias Invoke-WebRequest Get-FakeWeb
     $names = Get-TestStackNames 's4t0'
     Assert-That (@(Get-TestStackGap $names 'http://127.0.0.1:1').Count -eq 0) 'Bereitschaft: Datenbank, master, Dienst kern und n8n da = nichts fehlt'
     foreach ($c in @(@{ D = 'db'; M = 'Datenbank' }, @{ D = 'master'; M = 'master' }, @{ D = 'kern'; M = 'kern' })) {
@@ -535,7 +536,7 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
                 @{ F = $env; Curl = 7; Said = ''; Gap = 1; Old = 1; N = 'stumm = nicht bereit' })) {
             Set-Box $c.F; $script:curl = $c.Curl; $script:said = $c.Said
             Assert-That (@(Get-TestStackGap $names).Count -eq $c.Gap) "Bereitschaft: Dienst kern ueber /health, $($c.N)"
-            $old = & { function Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }; @(Get-TestStackGap $names 'http://127.0.0.1:1').Count }
+            $old = & { function Get-FakeWeb { [pscustomobject]@{ StatusCode = 200 } }; Set-Alias Invoke-WebRequest Get-FakeWeb; @(Get-TestStackGap $names 'http://127.0.0.1:1').Count }
             Assert-That ($old -eq $c.Old) "Bereitschaft: Dienst kern neben n8n, $($c.N)"
         }
     } finally { Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue }
@@ -573,7 +574,7 @@ Assert-That ($en.Count -eq 1 -and $wt.Count -eq 1 -and $en[0].Extent.StartOffset
 # --- Attrappen scharf schalten (enable_mock_*.ps1): ohne n8n reicht der Dienst kern, mit n8n bleiben Schluessel und Gateway Pflicht -------
 # Die Skripte laufen echt in einem Wegwerf-Ordner; ersetzt sind Docker, die REST-API und der Zustand des Verbunds.
 & {
-    $box = Join-Path ([System.IO.Path]::GetTempPath()) ('enablemock_' + [guid]::NewGuid().ToString('N')); $global:LaMk = @{}   # global: "script:" waere im gerufenen Skript dessen eigener Bereich
+    $box = Join-Path ([System.IO.Path]::GetTempPath()) ('enablemock_' + [guid]::NewGuid().ToString('N')); $mk = @{}; Set-Variable LaMk $mk -Scope Global   # global: "script:" waere im gerufenen Skript dessen eigener Bereich
     [void](New-Item -ItemType Directory -Force "$box/scripts/dev", "$box/provisioning/compose", "$box/logs")
     function git { $box }
     [System.IO.File]::WriteAllText("$box/scripts/dev/test_n8n_state.ps1", @"
@@ -607,9 +608,9 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments) {
         [System.IO.File]::WriteAllText("$box/provisioning/compose/compose.yml", $Compose, $utf8)
         [System.IO.File]::WriteAllText("$box/state.json", '{"mock_llm":{}}', $utf8)
         Copy-Item (Join-Path $PSScriptRoot "enable_mock_$Name.ps1") "$box/scripts/dev" -Force
-        $global:LaMk = @{ Key = ''; Kern = $ok; Gateway = $null; Log = @() }; foreach ($k in $World.Keys) { $global:LaMk[$k] = $World[$k] }
+        $mk.Key = ''; $mk.Kern = $ok; $mk.Gateway = $null; $mk.Log = @(); foreach ($k in $World.Keys) { $mk[$k] = $World[$k] }
         try { & (Join-Path $box 'scripts/dev' "enable_mock_$Name.ps1") @Params 6>$null | Out-Null } catch { return "Abbruch: $_" }
-        return ($global:LaMk.Log -join ', ')
+        return ($mk.Log -join ', ')
     }
     $new = & $cyLine 'KERN_APP: "on"'
     Assert-That ($third.Count -eq 1) "drei Attrappen-Skripte, ein neues braucht hier einen Fall ($third)"
@@ -627,7 +628,7 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments) {
         foreach ($bad in '', 'https://modell.example') {
             foreach ($c in @(@('llm', @($bad, $ok[1])), @('telegram', @($ok[0], $bad)))) {
                 $got = Invoke-EnableMock $c[0] $new @{ Kern = $c[1] }
-                Assert-That ($got -cmatch '^Abbruch: Der Dienst kern' -and "$($global:LaMk.Log)" -cnotmatch 'block') "enable_mock_$($c[0]) ohne n8n: Ziel '$bad' = Abbruch ($got)"
+                Assert-That ($got -cmatch '^Abbruch: Der Dienst kern' -and "$($mk.Log)" -cnotmatch 'block') "enable_mock_$($c[0]) ohne n8n: Ziel '$bad' = Abbruch ($got)"
             }
         }
     } finally { Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue; Remove-Variable LaMk -Scope Global }

@@ -127,6 +127,12 @@ env:
       for _ in $(seq 1 45); do s="$(docker inspect -f '{{.State.Health.Status}}' "$LA_PROJECT-kern")"; [ "$s" = healthy ] && return 0; sleep 2; done
       echo "FAIL Dienst kern: Docker meldet $s"; return 1
     }
+    # pg_healthy — nach einem Docker-Neustart antwortet die Übersicht, bevor Docker die Datenbank zum ersten Mal geprüft hat.
+    pg_healthy() {
+      local s='' _
+      for _ in $(seq 1 45); do s="$(docker inspect -f '{{.State.Health.Status}}' "$LA_PROJECT-postgres")"; [ "$s" = healthy ] && return 0; sleep 2; done
+      echo "FAIL Datenbank: Docker meldet $s"; return 1
+    }
 
 jobs:
   # Kein Doppel-Lauf auf main: hat genau dieser Stand schon einen gruenen vollen Lauf (meist die Anfrage nach main, deren
@@ -648,6 +654,7 @@ jobs:
           core_run start1 start
           core_res start1 | jq -e '.ok'
           front_ready 240 || { docker ps -a --filter "label=io.lifeagents.install=$LA_PROJECT" --format '{{.Names}} {{.Status}}'; exit 1; }
+          pg_healthy
           core_run status2 status
           core_res status2 | jq -e '.running and ([.services[] | select(.name == "postgres") | .health] == ["healthy"])'
           # Danach laeuft jeder Container des Verbunds wieder (nicht nur die, die die Pruefung oben anfragt).
@@ -1660,6 +1667,8 @@ jobs:
           core_res up3 | jq -e '.ok and .changed and .ports.edge == 5890 and .version == "v9.1.0"'
           test "$(docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "SELECT content FROM agent.core_contexts WHERE name = 'ci_restore_probe'" | tr -d '[:space:]')" = vorher
           imgs="$(LA_MASTER_IMAGE="$B_REF" docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml --profile tunnel --profile fritzbox config --images | sort -u)"
+          # Nur was da ist, kann verschwinden: n8n und Gateway stehen in compose.yml, werden aber nicht mehr geladen.
+          imgs="$(for i in $imgs; do ! docker image inspect "$i" >/dev/null 2>&1 || echo "$i"; done)"; grep -qxF "$B_REF" <<<"$imgs"
           CORE_IMAGE="$B_REF" core_run un2 uninstall --delete-data
           # Bestand der App ohne Merkliste: kein Abbild wird entfernt (es koennte vorher schon da gewesen sein).
           core_res un2 | jq -e '.ok and .removed.images == [] and (.removed.volumes | length) == 9'
@@ -1893,6 +1902,7 @@ jobs:
           for _ in $(seq 1 30); do st="$(systemctl is-active lifeagents-stack.service || true)"; [ "$st" = activating ] || break; sleep 1; done
           [ "$st" = active ] || { echo "FAIL Einheit $st"; sudo journalctl -u lifeagents-stack.service --no-pager | tail -40; exit 1; }
           front_ready 240 || { sudo docker ps -a --filter "label=io.lifeagents.install=lifeagents" --format '{{.Names}} {{.Status}}'; exit 1; }
+          pg_healthy
           sudo docker exec lifeagents-master stack status --json | tail -n1 | jq -e '.running and ([.services[] | select(.name == "postgres") | .health] == ["healthy"])'
           # Die Attrappen tragen das Etikett fuer den Abbau, gehoeren aber nicht zum Verbund (ohne Neustart-Regel, nach dem Docker-Neustart immer beendet).
           if sudo docker ps -a --filter "label=io.lifeagents.install=lifeagents" --filter status=exited --format '{{.Names}}' | grep -Ev -- '-(core|tgmock|mock-llm|mock-pl)$'; then

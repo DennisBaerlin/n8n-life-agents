@@ -300,10 +300,10 @@ release_cmp() {
 }
 _install_profile() { read_env_value "$(lifeagents_env_file core)" INSTALL_PROFILE 2>/dev/null || true; }
 
-# lifeagents_help_url -> die Hilfeseite "Wenn ein Update fehlschlaegt" (GitHub Pages des Repos; eine Adresse: der Slug).
+# lifeagents_help_url [abschnitt] -> die Hilfeseite "Wenn ein Update fehlschlaegt" (GitHub Pages des Repos; eine Adresse: der Slug).
 lifeagents_help_url() {
   local owner="${PROVISION_REPO_SLUG%%/*}" repo="${PROVISION_REPO_SLUG#*/}"
-  printf 'https://%s.github.io/%s/docs/update-hilfe.html' "$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')" "$repo"
+  printf 'https://%s.github.io/%s/docs/update-hilfe.html%s' "$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')" "$repo" "${1:+#$1}"
 }
 
 # heartbeat_record <signal> <status> [busy_s] [extra-json] — Lebenszeichen des Hintergrund-Teils (core.fn_heartbeat_record,
@@ -315,7 +315,7 @@ heartbeat_record() {
   [ -n "$extra" ] || extra='{}'
   lifeagents_db_name >/dev/null 2>&1 || return 0
   p="$(jq -nc --arg s "$sig" --arg st "$status" --arg b "$busy" \
-         --arg h "$(lifeagents_help_url)" --argjson x "$extra" \
+         --arg h "$(lifeagents_help_url '')" --argjson x "$extra" \
          '{signal:$s, status:$st, help_url:$h, runtime:"compose"} + (if $b == "" then {} else {busy_s:($b|tonumber)} end) + $x' \
          2>/dev/null)" || { log "Lebenszeichen ${sig}/${status}: Eingabe nicht lesbar."; return 0; }
   # connect_timeout in der Verbindungs-Zeichenkette: PGCONNECT_TIMEOUT erreicht psql im Docker-Verbund nicht (docker exec

@@ -390,7 +390,7 @@ _kern_watch_step() {
   lang="$(backup_kit_lang)"
   chat="$(_kern_chat)" || { chat="$(_kern_env_old OWNER_CHAT_ID)"; lang="$(_kern_env_old OWNER_LANGUAGE)"; }
   text="$(pkg_text core "$4" "${lang:-de}")"
-  text="${text//"{help_url}"/"$(lifeagents_help_url)#$5"}"
+  text="${text//"{help_url}"/"$(lifeagents_help_url "$5")"}"
   if OWNER_CHAT_ID="$chat" notify_owner_telegram "$text"; then env_upsert "$UPDATE_TICK_STATE" "$1" told || true; fi
   return 0
 }

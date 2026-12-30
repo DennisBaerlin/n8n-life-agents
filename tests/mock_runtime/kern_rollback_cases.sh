@@ -124,7 +124,7 @@ rn_heil() {   # rn_heil <von> <nach> -> leer = nach dem Minuten-Lauf laeuft, was
 }
 rn_ziel() { ra_minute; rn_heil "$1" "$2"; if [ "$(cat "$RW/VERSION")" != "$2" ] || [ "$(ra_vermerk)" = ja ]; then ra_zurueck; ra_minute; fi
   [ "$(rw_stand | cut -d'|' -f1-3) $(rn_lage) $(ra_vermerk)" = "$2|$2|Daten $2 $3 nein" ] || printf ' Ziel-verfehlt: %s %s %s' "$(rw_stand)" "$(rn_lage)" "$(ra_vermerk)"; }
-rn_basis() { find "$RW/bk" -type f -exec sed -i "s|$RW/|$W/ra_$1/|g" {} +; rm -rf "$W/ra_$1"; cp -a "$RW" "$W/ra_$1"; }
+rn_basis() { ra_pfade "$RW/" "$W/ra_$1/" "$RW/bk"; rm -rf "$W/ra_$1"; cp -a "$RW" "$W/ra_$1"; }
 rn_kern n_b2; rn_basis n8nweg; rn_kern n_b3; rw_update "$R3" r3; rn_basis ohnen8n
 rn_vor() { ra_neu "$1" "$2"; export LA_KERN_DIR="$RW/kdir"; }
 rn_vor na n8nweg; RW_ABBRUCH=0 ra_zurueck; cp "$RW/punkte" "$W/ra_erg/n8n-kommt-wieder.punkte"; RN_A="$(ra_punkte)"; ra_minute

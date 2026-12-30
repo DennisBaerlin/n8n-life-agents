@@ -118,8 +118,9 @@ try {
         Assert-True "$rel nimmt die Sperre" ((& $read $rel) -match '(?m)^[^#\n]*Enter-TestContainerLock\b')
     }
     foreach ($rel in 'scripts\dev\enable_mock_llm.ps1', 'scripts\dev\enable_mock_telegram.ps1', 'scripts\dev\enable_mock_paperless.ps1') {
-        Assert-True "$rel nimmt die Sperre" ((& $read $rel) -match '(?m)^Enter-TestSubstrateLock\b')
+        Assert-True "$rel nimmt die Sperre" ((& $read $rel) -match '(?m)^[^#\n]*\bGet-TestMockContext\b')
     }
+    Assert-True 'test_stack: Get-TestMockContext nimmt die Sperre' ((& $read 'scripts\lib\test_stack.ps1') -match 'function Get-TestMockContext\([^)]*\) \{\s*Enter-TestSubstrateLock\b')
     $tokens = $null; $errs = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'scripts\dev\test_n8n_state.ps1'), [ref]$tokens, [ref]$errs)
     # Erste veraendernde Aktion eines Laufs: nimmt die Sperre selbst oder ruft einen Helfer, der sie nimmt.

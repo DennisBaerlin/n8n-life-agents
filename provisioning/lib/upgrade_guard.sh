@@ -80,7 +80,7 @@ _tell_unchanged() {
   case "$code" in master_image|pg_major) ;; *) todo=$'\n\n'"$(rollback_text update.cmd.later "${RELEASE_TAG:-}")" ;; esac   # dort hilft derselbe Versuch nicht
   msg="$(rollback_text update.fail.unchanged "${RELEASE_TAG:-}")${todo}"$'\n\n'"$(pkg_text core update.detail "$lang")"
   msg="${msg//"{reason}"/"$reason"}"; msg="${msg//"{from_note}"/"$note"}"; msg="${msg//"{detail}"/"$1"}"
-  notify_owner_telegram "${msg}"$'\n'"$(pkg_text core update.button.help "$lang"): $(lifeagents_help_url)#unchanged"
+  notify_owner_telegram "${msg}"$'\n'"$(pkg_text core update.button.help "$lang"): $(lifeagents_help_url unchanged)"
 }
 # assistant_ready [sekunden] — antwortet der Dienst, der die Uebersicht liefert (n8n oder kern)? Ohne kern.env gibt es im zweiten Fall nichts zu pruefen.
 assistant_ready() {

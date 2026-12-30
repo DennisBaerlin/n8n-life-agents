@@ -446,7 +446,7 @@ _hold_update_for_missing_keys() {
     lang="$(backup_kit_lang)"
     if upgrade_open_backup >/dev/null; then run=update.held.open; fi
     msg="$(pkg_text core update.held_notice "$lang")"; msg="${msg//"{running}"/"$(pkg_text core "$run" "$lang")"}"; msg="${msg//"{from_note}"/}"
-    msg="${msg//"{labels}"/"$labels"}"; msg="${msg//"{help_url}"/"$(lifeagents_help_url)#held"}"
+    msg="${msg//"{labels}"/"$labels"}"; msg="${msg//"{help_url}"/"$(lifeagents_help_url held)"}"
     if [ -n "$msg" ] && notify_owner_telegram "$msg"; then
       { printf '%s' "$keyset" > "$marker"; chmod 600 "$marker"; } 2>/dev/null || true
       log "Owner per Telegram informiert."

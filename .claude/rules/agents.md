@@ -13,17 +13,17 @@ paths:
 
 ## Schreibzugriffe: HITL & Atomarität
 
-- Persistente Writes bestätigt ein Tipp: Karte über `agent.tool_human_approval` (Maker-Checker: Owner ein Tap, Mitglieder je `approval_matrix`; Decline → `{ok:false, cancelled:true}`; Text erreicht die wartende Karte nicht; Format → `packages/CLAUDE.md` *HITL-Bestätigungs-Format*) oder Knopf einer Vorschlags-Nachricht (Callback-Registry, z. B. `rsug`; Werte aus der DB → `docs/reference/packages.md` *Knopf statt Karte*).
+- Persistente Writes bestätigt ein Tipp: Karte über das Gate des Dienstes `kern` (`defineWriteTool`; Maker-Checker: Owner ein Tap, Mitglieder je `approval_matrix`; Decline → `{ok:false, cancelled:true}`; Text erreicht die wartende Karte nicht; Format → `packages/CLAUDE.md` *HITL-Bestätigungs-Format*) oder Knopf einer Vorschlags-Nachricht (Callback-Registry, z. B. `rsug`; Werte aus der DB → `docs/reference/packages.md` *Knopf statt Karte*).
 - Alle Writes eines Tools in einer PL/pgSQL-Function `fn_<tool>(p jsonb)` (RAISE → Rollback), auch bei 1-INSERT-Tools.
 - Fehlerform → `packages/CLAUDE.md` *Korrigierbare Ablehnung*.
 
 ## Anti-Loop-Konvention
 
-Strikter DAG `orchestrator → agent.<x> → tool_* → human_approval`; kein `tool_*` enthält einen Agenten (Depth-Gate → `packages/CLAUDE.md` *Workflow-Bau*).
+Strikter DAG `Verteiler → agent.<x> → tool_* → Karte`; kein `tool_*` enthält einen Agenten (Depth-Gate → `packages/CLAUDE.md` *Workflow-Bau*).
 
 ## Modell-/Kosten-Politik
 
-Alle Sprachmodelle sind Claude (Register `packages/core/seed/ai_models.json`); Denk-Tiefe (`effort`) je Verbraucher bewusst: Router low, Werkzeug-Agenten medium, Berater/Panel high (Opus). Direkte Aufrufe nur über `New-AnthropicMessagesNode`; keine Sampling-Parameter (5.5 lehnt `temperature` ab). `agent.finance` und die Vision-Auswertung bleiben auf Sonnet (Haiku verlor den Vergleich).
+Alle Sprachmodelle sind Claude (Register `packages/core/seed/ai_models.json`); Denk-Tiefe (`effort`) je Verbraucher bewusst: Router low, Werkzeug-Agenten medium, Berater/Panel high (Opus). Direkte Aufrufe nur über `provisioning/kern/src/model.ts`; keine Sampling-Parameter (5.5 lehnt `temperature` ab). `agent.finance` und die Vision-Auswertung bleiben auf Sonnet (Haiku verlor den Vergleich).
 
 ## Agenten & Prompt-Design
 

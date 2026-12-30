@@ -181,7 +181,7 @@ BEGIN
 
     -- ---------- Noch nicht gestartete, jaehrliche Ausgabe (ac15: erfasst, Berater fragt nicht danach) ----------
     -- Erster Termin 200 Tage voraus -> innerhalb des eigenen Rhythmus, zaehlt also in der Monatsrechnung mit starts_on.
-    -- Bewusst keine Einnahme: real_ingress ri07* braucht einen Haushalt ohne Einnahme (Plan-Knopf "es fehlen noch Daten").
+    -- Bewusst keine Einnahme: Fall ri07* braucht einen Haushalt ohne Einnahme (Plan-Knopf "es fehlen noch Daten").
     IF NOT EXISTS (SELECT 1 FROM finance.recurring_payments WHERE lower(name) = lower('Jahresbeitrag Testfixture')) THEN
         v_r := finance.fn_create_recurring_payment(jsonb_build_object(
             'name','Jahresbeitrag Testfixture', 'account_id', v_lindenbank,
@@ -331,6 +331,6 @@ BEGIN
     RAISE NOTICE 'FIXTURES OK: Onboarding-Sektionen auf completed gesetzt.';
 END $$;
 
--- Die gefuehrte Abfolge schickt sonst nach dem ersten Lauf eine Zusatznachricht; plan_rollout_test schaltet sie selbst ein.
+-- Die gefuehrte Abfolge schickt sonst nach dem ersten Lauf eine Zusatznachricht.
 UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'plan_rollout';
 COMMIT;

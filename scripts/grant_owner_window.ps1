@@ -6,7 +6,7 @@
 #
 # Maker-Checker: nur der Owner fuehrt dieses Skript aus, im Terminal. Der Hook verweigert es Claude
 # immer -- ein Hook-'ask' (Rueckfrage) wuerde in der VS-Code-Erweiterung still durchgewinkt, deshalb
-# gibt es keinen Chat-Freigabe-Pfad. 30 Min decken n8n_test + orch_test + einen -Id-Nachlauf
+# gibt es keinen Chat-Freigabe-Pfad. 30 Min decken n8n_test samt einem -Id-Nachlauf
 # eines flaky Cases bzw. eine Install-Test-Schleife mit /reset-dev.
 # Die Datei (.claude/owner_grant.txt) liegt immer im Haupt-Checkout: das Fenster gilt fuer alle Sessions und Worktrees
 # zugleich, auch wenn der Owner das Skript aus einem Worktree startet.

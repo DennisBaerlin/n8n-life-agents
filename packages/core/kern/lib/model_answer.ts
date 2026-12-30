@@ -1,4 +1,4 @@
-// Text aus einer Modell-Antwort lesen. Zwilling von Get-AnthropicResultJs (scripts/build/lib/build_helpers.ps1).
+// Text aus einer Modell-Antwort lesen.
 import type { ModelReply } from '../../../../provisioning/kern/src/types.ts';
 
 const STOPPED: { readonly [stop: string]: string } = {

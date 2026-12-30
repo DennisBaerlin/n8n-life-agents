@@ -6,7 +6,7 @@
 # Turns) -> prueft Kontext-Erhalt (Pronomen-Aufloesung) und den HITL-Korrektur-Loop (ablehnen ->
 # korrigieren -> neu planen). Der letzte Turn wird gegen expected_tool (+ optional expected_tool_args)
 # deterministisch geprueft.
-# Absender = der gepairte Fixture-Owner (wie n8n_test/orch_test): eine fremde Zufalls-chat_id gehoert keiner Person,
+# Absender = der gepairte Fixture-Owner (wie n8n_test): eine fremde Zufalls-chat_id gehoert keiner Person,
 # dann lehnen Haushalts-Schreibwege ab und der Agent fragt "wer schreibt?". Die Isolation zwischen den Cases haelt das
 # Leeren des Chat-Gedaechtnisses je Case; die Fixture-Konten (Lindenbank Giro ...) kommen aus Initialize-AgentTestState.
 #

@@ -1,0 +1,10 @@
+{
+  "11493 Zeichen, \"Absatz 0 wort wort w\"": "1 Vergleiche, sha256 9b9663b922b8cc5435140cefe76432975e8b65a606eaa5f4444452a3ebeca3ee",
+  "9000 Zeichen, \"xxxxxxxxxxxxxxxxxxxx\"": "1 Vergleiche, sha256 4fde2dc9edced2d66fbc8e1ff5113e6c9090839b7761caa33db372fee6a7d600",
+  "9004 Zeichen, \"zeile\\nzeile\\nzeile\\nze\"": "1 Vergleiche, sha256 b71db98b2f21699b1b5c019c38fce647f8999a45adfed9ac832c94da2ecb4577",
+  "14999 Zeichen, \"wort wort wort wort \"": "1 Vergleiche, sha256 041ee6b8b01b278a9dda3dce771c20d5960a013826926eeae17a9af7ff706bab",
+  "5012 Zeichen, \"kurz\\n\\ny y y y y y y \"": "1 Vergleiche, sha256 2b1deae52651351cf2cb511ec5f2e01945569d8aae54b49b8824ffc2763704be",
+  "4 Zeichen, \"eins\"": [["eins"]],
+  "3500 Zeichen, \"Absatz 0 wort wort w\"": "1 Vergleiche, sha256 bcb9f5525c3215262bf00f1b57d164e6447df70a1fe29704d53b288cbc90a816",
+  "3501 Zeichen, \"Absatz 0 wort wort w\"": "1 Vergleiche, sha256 5a325f72bb5cc8a63cc9f17d7012963031c07e18145355376136064b301e2043"
+}

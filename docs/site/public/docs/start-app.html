@@ -235,7 +235,7 @@
 <ul>
 <li><strong>Ein Rechner, der an bleiben darf</strong>, am Netzteil: ein Mac mit Apple-Chip (M1 oder neuer; ältere Macs mit Intel-Chip gehen nicht) oder ein Windows-PC mit 64-Bit-Windows. Docker (die Technik, in der der Bot auf deinem Rechner läuft) verlangt mindestens 4 GB Arbeitsspeicher beim Mac und 8 GB bei Windows. Die App prüft das selbst und sagt dir, wenn etwas fehlt.</li>
 <li><strong>Die Zugänge für den Bot:</strong> ein Telegram-Bot-Token und ein Anthropic-Schlüssel (Pflicht), ein Google-Schlüssel nur für Sprachnachrichten (freiwillig). Was das ist und wo du es bekommst, steht unter <a href="installation.html#bevor-du-startest">Bevor du startest</a> und <a href="installation.html#telegram-bot-anlegen">Telegram-Bot anlegen</a>. Eine eigene Domain und einen Reverse Proxy brauchst du auf diesem Weg <strong>nicht</strong>.</li>
-<li><strong>Für den Weg ins Internet</strong> (siehe <a href="#tunnel-oder-fritzbox">unten</a>): ein kostenloses Tailscale-Konto, das du nach der Installation anlegst, wenn die App dich dazu auffordert, oder Zugang zur Oberfläche deiner FritzBox.</li>
+<li><strong>Für den Weg ins Internet</strong> (siehe <a href="#tunnel-oder-fritzbox">unten</a>): ein kostenloses Tailscale-Konto, das du kurz vor der Installation anlegst, wenn die App dich dazu auffordert, oder Zugang zur Oberfläche deiner FritzBox.</li>
 </ul>
 <p>Docker musst du nicht vorher installieren, das erledigt die App. <strong>Ist Docker schon da</strong>, zum Beispiel weil dort Paperless läuft, nutzt die App es mit. Sie installiert es nie ein zweites Mal, ändert nie seine Version, und deine anderen Programme darin bleiben, wie sie sind.</p>
 <p>Docker Desktop ist für private Nutzung kostenlos. Wer es beruflich in einer größeren Firma nutzt, braucht laut Docker ein Abo (<a href="https://www.docker.com/pricing/faq/">Docker-Preise</a>, keine Rechtsberatung).</p>
@@ -275,14 +275,14 @@
 </ol>
 <p>Die Fragen und Prüfregeln sind dieselben wie bei der Installation auf einem Server. Die genauen Texte der App können sich bis zur ersten Version noch ändern.</p>
 <h2 id="tunnel-oder-fritzbox">Tunnel oder FritzBox?</h2>
-<p>Damit Telegram deinem Bot Nachrichten zustellen kann, muss dein Rechner aus dem Internet erreichbar sein. Die App fragt darum „Wie soll Telegram deinen Rechner erreichen?“ und bietet zwei Wege an:</p>
+<p>Damit sich die <a href="uebersicht-app.html">Übersicht</a> auf deinem Handy öffnet, muss dein Rechner aus dem Internet erreichbar sein. Den Chat betrifft das nicht, seine Nachrichten holt der Bot selbst bei Telegram ab. Die App fragt darum „Wie soll dein Handy deine Übersicht erreichen?“ und bietet zwei Wege an:</p>
 <ul>
 <li><strong>Über einen sicheren Tunnel (empfohlen, vorausgewählt):</strong> Du brauchst ein kostenloses Tailscale-Konto. Am Router änderst du nichts, und es geht auch bei Anschlüssen ohne eigene IPv4-Adresse (DS-Lite). Anleitung: <a href="tunnel.html">Tunnel einrichten</a>.</li>
 <li><strong>Über meine FritzBox:</strong> Du brauchst eine FritzBox mit eigener IPv4-Adresse, auf der Port 80 und 443 noch frei sind, und richtest zwei Freigaben auf deinen Rechner ein. Dafür kommst du ohne fremdes Konto aus. Anleitung: <a href="fritzbox.html#start-app">FritzBox einrichten → Mit der Start-App</a>.</li>
 </ul>
 <p>Der Tunnel ist empfohlen, weil du am Router nichts änderst und er auch dort funktioniert, wo die FritzBox-Freigabe nicht geht.</p>
 <h2 id="dauerbetrieb">Dauerbetrieb</h2>
-<p>Der Bot antwortet nur, solange dein Rechner läuft. Am Ende fragt die App darum: „Soll dieser Rechner durchlaufen?“ Bei <strong>Ja</strong> fragt dein Rechner nach seinem Passwort, bei <strong>Nein</strong> ändert sich nichts.</p>
+<p>Der Bot antwortet nur, solange dein Rechner läuft. Was du ihm schreibst, während der Rechner aus ist, hebt Telegram bis zu 24 Stunden auf; der Bot holt es nach, sobald der Rechner wieder läuft. Am Ende fragt die App darum: „Soll dieser Rechner durchlaufen?“ Bei <strong>Ja</strong> fragt dein Rechner nach seinem Passwort, bei <strong>Nein</strong> ändert sich nichts.</p>
 <p>Auf dem <strong>Mac</strong> stellt die App bei Ja ein:</p>
 <ul>
 <li>Der Mac schläft am Netzteil nicht mehr ein.</li>

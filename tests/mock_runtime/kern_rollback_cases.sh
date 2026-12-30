@@ -104,20 +104,27 @@ eq RK.wizard-reicht-ordner-durch '/x/kern|/x/gw' "$(LA_KERN_DIR=/x/kern LLM_GATE
 rk_erneuern() ( export STUB_RUNNING="$1"; rt_container_id() { echo e1; }; _rt_compose() { echo "$*" > "$W/rk.up"; }; rt_stack_refresh >/dev/null 2>&1; cat "$W/rk.up" )
 eq RK.erneuern-nur-wenn-er-laeuft 'up -d --no-deps edge gateway cards kern|up -d --no-deps edge gateway cards' "$(rk_erneuern lifeagents-kern)|$(rk_erneuern '')"
 
-# Das Geheimnis entsteht einmal und steht danach immer in der Umgebung, sonst legte inject_credentials den Platzhalter an.
+# Das Geheimnis entsteht einmal und bleibt dann stehen: Bis zum nächsten Abgleich kennt der laufende Dienst nur das alte.
 rk_geheimnis() (
   # shellcheck source=/dev/null
   . "$ROOT/provisioning/lib/bootstrap_owner.sh"
-  N8N_OWNER_ENV_FILE="$W/rk.env"; N8N_USER=root; rand_hex() { echo neu; }; ok() { :; }; unset KERN_SECRET
-  printf '%s' "$1" > "$N8N_OWNER_ENV_FILE"; _ensure_kern_secret >/dev/null 2>&1; printf '%s %s' "$(read_env_value "$N8N_OWNER_ENV_FILE" KERN_SECRET)" "$(bash -c 'echo "$KERN_SECRET"')"
+  N8N_OWNER_ENV_FILE="$W/rk.env"; N8N_USER=root; rand_hex() { echo neu; }; ok() { :; }
+  printf '%s' "$1" > "$N8N_OWNER_ENV_FILE"; _ensure_kern_secret >/dev/null 2>&1; read_env_value "$N8N_OWNER_ENV_FILE" KERN_SECRET
 )
-eq RK.geheimnis-einmal 'neu neu|alt alt' "$(rk_geheimnis '')|$(rk_geheimnis $'KERN_SECRET=alt\n')"
+eq RK.geheimnis-einmal 'neu|alt' "$(rk_geheimnis '')|$(rk_geheimnis $'KERN_SECRET=alt\n')"
 
-# Zeitplan geaendert: Ein Paket im Dienst kern wird nicht neu eingespielt.
-rk_zeitplan() (
+# Neu eingespielt wird ein Paket nur, wenn ein Ablauf den geaenderten Wert fest eingebacken traegt: core traegt das Fenster, seine Zeitplaene laufen im Dienst.
+rk_wert() (
   # shellcheck source=/dev/null
   . "$ROOT/provisioning/lib/pkg_lifecycle.sh"; . "$ROOT/provisioning/lib/config_cli.sh"
-  _pkg_manifest_field() { echo "$RK_LAEUFT_IN"; }; _cfg_psql() { echo active; }; _pkg_resolve_env() { :; }
-  deploy_workflows() { echo eingespielt; }; RK_LAEUFT_IN="$1"; _cfg_redeploy_pkg finance 2>&1 | grep -oE 'eingespielt|gilt sofort'
+  export LIFEAGENTS_LIB="$W/rk_baum"; mkdir -p "$LIFEAGENTS_LIB/packages/core/workflows" "$LIFEAGENTS_LIB/packages/finance"
+  echo '{"runtime":"kern"}' | tee "$LIFEAGENTS_LIB/packages/core/manifest.json" > "$LIFEAGENTS_LIB/packages/finance/manifest.json"
+  echo '{"q":"={{ $now.hour < __CFG_GENERAL_REMINDERS_FROM__ }}"}' > "$LIFEAGENTS_LIB/packages/core/workflows/a-core.x.json"
+  _cfg_psql() { case "$*" in *'SELECT package FROM core.package_registry'*) printf 'core\nfinance\n' ;; *'SELECT package'*) echo core ;; *) echo active ;; esac; }
+  _pkg_resolve_env() { :; }; deploy_workflows() { echo "eingespielt $1"; }
+  _cfg_apply_schedule "$1" "$2" 2>&1 | grep -oE 'eingespielt [a-z]+|gilt sofort' | paste -sd,
 )
-eq RK.neuer-zeitplan 'gilt sofort|eingespielt' "$(rk_zeitplan kern)|$(rk_zeitplan '')"
+eq RK.fenster-spielt-core-neu-ein 'eingespielt core,gilt sofort' "$(rk_wert general reminders_until)"
+eq RK.neuer-zeitplan 'gilt sofort' "$(rk_wert schedule morning)"
+# retire_workflows (deploy_workflows.sh) ruft _kern_drain: Wer in der CLI Ablaeufe einspielt, laedt auch install_kern.sh.
+eq RK.cli-laedt-dienst-mit '' "$(grep -E 'for f in .*deploy_workflows\.sh.* pkg_lifecycle\.sh' "$ROOT/provisioning/templates/lifeagents.tpl" | grep -v install_kern.sh)"

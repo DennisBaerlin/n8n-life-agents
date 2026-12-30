@@ -1,0 +1,9 @@
+{
+  "Auswahl: 1 gemalt": {"calls":["1"],"text":null,"candidate":0},
+  "Auswahl: 1 too_tall, 2 gemalt": {"calls":["1","2"],"text":null,"candidate":1},
+  "Auswahl: 1 too_tall, 2 too_tall, 3a gemalt, 3b gemalt": {"calls":["1","2","3a","3b"],"text":null,"candidate":2},
+  "Auswahl: 1 too_tall, 2 too_tall, 3a gemalt, 3b budget": {"calls":["1","2","3a","3b"],"text":"budget","candidate":null},
+  "Auswahl: 1 unreachable": {"calls":["1"],"text":"unreachable","candidate":null},
+  "Auswahl: 1 too_tall, 2 too_tall, 3a too_tall": {"calls":["1","2","3a"],"text":"too_tall","candidate":null},
+  "Emoji": ["⚖️","❤️","🌟","🌱","🌴","🍀","🎁","🎓","🎯","🏛️","🏠","🏡","🏢","🏦","🐷","🐾","👛","👶","💎","💰","💳","💶","💸","💼","📈","📊","📜","🔒","🔧","🔹","🚗","🛋️","🛒","🛟","🛡️","🤝","🤲","🧾","🩹","🩺"]
+}

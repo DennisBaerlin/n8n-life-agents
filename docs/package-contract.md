@@ -42,35 +42,35 @@ key='core_version')`, seeded from the `.config` block of `packages/core/manifest
 | `version` | ✓ | SemVer of the package. |
 | `description` | ✓ | Long English technical description (developer/model layer; non-empty). Not shown to the owner. The owner-facing name + one-liner (AppStream `name`/`summary`/`description` triad) live in the text catalog as `<pkg>.package.name` / `<pkg>.package.summary` (§3.11; the former manifest fields `display_name`/`summary` are retired, `contract_lint` 15). |
 | `core_api` | ✓ | Minimum `CORE_API_VERSION` required (SemVer). |
-| `runtime` | – | Where the package's agents, tools and crons run: absent = as n8n workflows, `"kern"` = as files under `packages/<name>/kern/` in the agent service `kern` (`provisioning/kern`); any other value fails the build. Never both forms: with `"kern"` the package ships no workflow of its own; only core keeps some: its `provides.services` and the workflows listed in `$KernStaysInN8n` (`scripts/build/lib/agent_routing.ps1`, checked by `contract_lint`), and the dispatchers hand its agents to the service. `install_kern.sh` starts such a cron only once its n8n form is gone: it needs a `retired_workflows.list[]` entry with `kern_cron: "<pkg>.<cron>"`, or its key in `retired_workflows.kern_new` when n8n never had it. |
+| `runtime` | – | Where the package's agents, tools and crons run: absent = as n8n workflows, `"kern"` = as files under `packages/<name>/kern/` in the agent service `kern` (`provisioning/kern`); any other value fails the build. Never both forms: with `"kern"` the package ships no workflow of its own; only core keeps the ones listed in `doubleForm` (`scripts/build/layout_lint_allowlist.json`, checked by `contract_lint` and `layout_lint`). `install_kern.sh` starts such a cron only once its n8n form is gone: it needs a `retired_workflows.list[]` entry with `kern_cron: "<pkg>.<cron>"`, or its key in `retired_workflows.kern_new` when n8n never had it. |
 | `requires` | – | `[]` of package names that must be installed **and** `active` first (dep graph, checked **before** any mutation). |
 | `schema` | ✓ | The package's primary Postgres schema name (= `name`; **Core exception** — multi-schema `core`+`agent`, see the privileged fields below). |
-| `provides` | ✓ | `{ agents[], tools[], crons[], routes[], config[], models[], services{}, reads[]? }` — what the package adds (drives catalog/onboarding/routing materialization in later phases). `services` is the host's public service surface (§5): a `{ alias → workflow-name }` map (bare alias keys); consumers reference it as `core:<alias>`. A non-core package with `runtime: "kern"` declares cross-package **tool services** in object form `{ alias → {workflow, description, permission, inputs} }` (§5.1), referenced as `<pkg>:<alias>`. `reads[]` = provider-owned read-fns this package publishes for OTHER packages to consume cross-package (mirror of `consumes.reads`, §4.2; e.g. `["finance.fn_liquidity_snapshot()"]`). `agents[]` = objects `{name, router_description, order, fallback_for?}`: `router_description` (EN, layer 1, **required** for every agent except `orchestrator`) is the agent's **whole routing knowledge** — what it handles, its boundaries (`NOT for … -> agent.<x>`, every `agent.<x>` must be a declared agent — a reference to an agent of a package ABSENT from the repo is only a warning, Phase D; a near-miss of a declared/present name stays an error), which attachment document kinds it accepts; the build bakes it into the router's call-tool description, the core router prompt names no package (Phase C). `fallback_for` (optional list, allowed kinds: `attachment`) = this agent receives an attachment whose kind stays unclear; each kind is claimed by at most one agent across all packages (the build throws otherwise). Enforced by `scripts/build/lib/agent_routing.ps1` (build + `contract_lint` Check 19). |
+| `provides` | ✓ | `{ agents[], tools[], crons[], routes[], config[], models[], services{}, reads[]? }` — what the package adds (drives catalog/onboarding/routing materialization in later phases). `services` is the host's public service surface (§5): a `{ alias → workflow-name }` map (bare alias keys); consumers reference it as `core:<alias>`. A non-core package with `runtime: "kern"` declares cross-package **tool services** in object form `{ alias → {workflow, description, permission, inputs} }` (§5.1), referenced as `<pkg>:<alias>`. `reads[]` = provider-owned read-fns this package publishes for OTHER packages to consume cross-package (mirror of `consumes.reads`, §4.2; e.g. `["finance.fn_liquidity_snapshot()"]`). `agents[]` = objects `{name, router_description, order, fallback_for?}`: `router_description` (EN, layer 1, **required** for every agent except `orchestrator`) is the agent's **whole routing knowledge** — what it handles, its boundaries (`NOT for … -> agent.<x>`, every `agent.<x>` must be a declared agent — a reference to an agent of a package ABSENT from the repo is only a warning, Phase D; a near-miss of a declared/present name stays an error), which attachment document kinds it accepts; at start the service builds the router's tools from it (`provisioning/kern/src/ingress/router.ts`), the core router prompt names no package (Phase C). `fallback_for` (optional list, allowed kinds: `attachment`) = this agent receives an attachment whose kind stays unclear; each kind is claimed by at most one agent across all packages (the build throws otherwise). Enforced by `scripts/build/lib/agent_routing.ps1` (`contract_lint` Check 19). |
 | `consumes` | – | `{ services[], reads[] }` — namespaced core service aliases `core:<name>` (§5) + opt-in tool services of other packages `<pkg>:<alias>` (§5.1, never the own package) and published read-fns the package may call: `core.fn_*(…)` (host read windows) **and** cross-package `<pkg>.fn_*(…)` declared in that provider's `provides.reads` (§4.2, optional dependency). **The lint source** for D9/D10: a package may only reference what it declares here; `contract_lint` reconciles non-`core.*` entries against the provider's `provides.reads` (fail-closed). |
 | `context_validators` | – | `{ "<context_name>": "<schema>.<fn>" }` — declares a structural validator for a package-owned `core_contexts` facts-sidecar (§3.3). The host seeds it into `core.context_validators`; the core trigger dispatches generically. `<schema>` **must** equal `name` (own-schema-scoped). |
 | `context_renderers` | – | `{ "<context_name>": "<schema>.<fn>" }` — declares the header renderer (`fn(text)→text`) for a facts-carrying `core_contexts` row (§3.3). Host seeds it into `core.context_renderers`; `core.fn_fetch_context` (SECURITY DEFINER) dispatches + wraps banner/stamp/prose generically. Own-schema-scoped; **core** may bind `agent.*` (only the host `family` renderer; package contexts register their own renderer, e.g. `finance.fn_render_finance_profile`). |
-| `advisors` | – | **Nested** `{ "<domain>": { "plan_context": "<context>", "review_fn": "<schema>.<fn>", "advisor_agent", "learn_notes"? } }` — declares an advisor domain (Soll-Ist drift/staleness/digest, §3.3). Host (`_seed_advisors`) seeds it into `core.advisors`; the generic wrapper `core.fn_advisor_review_evaluate` dispatches + latches. `review_fn` (`fn(text,text,jsonb)→jsonb` = domain, person_id, observations — P2a uniform person-fanning) own-schema-scoped. Tuning lives in `core.config`. Optional `learn_notes` (bool, default false, Phase A) = the plan document may carry owner-confirmed learned notes (`## Gelernt`, `core.fn_note_context_allowed`); household plan contexts only (`contract_lint` 16c). Optional `own_review_cron` (bool, default false, Roter Faden) = the domain reports under its own switch, so the plan alerts (`drift_check`) and the plan review (`plan_review`) skip it (estate: `review_register`, `estate.fn_morning_due`). Optional `plan_step` (bool, default false) = the domain offers the recommended onboarding plan step (button `plan:<domain>` → `advisor_agent`; §3.2); the package then carries `<pkg>.plan.name` in every language (reminder, menu and plan card name the plan); with it, optional `gaps_fn` (`fn(text,text)→int`, open points of the active plan) and `readiness_fn` (`fn(text,text)→jsonb {ready, missing:[{key, section}]}`, hard minimum data for a meaningful plan; missing-item texts `<pkg>.plan_ready.<key>`, short button text `<pkg>.plan_ready.<key>_short`), both own-schema-scoped and read only by `core.fn_advisor_plan_status` (`contract_lint` 16c). Optional `handoff_agent` (`agent.<name>` from this package's `provides.agents`, only with `plan_step`; build-time only, not seeded) = the agent that enters what the user agreed in the plan conversation: it switches on `handoff_tasks` at the plan tool and the orchestrator arm behind the [Enter now] button (`handoff:<domain>:<max_task_id>`, `core.fn_handle_handoff_cb`; `contract_lint` 16c). Optional `plan_validate_fn` (`<pkg>.fn_*`, `fn(jsonb)→text`, error text or NULL; own-schema-scoped, no `plan_step` needed) = the structural check of the plan document's facts: the third lookup of `agent.fn_validate_context_facts` after `context_validators`, so the plan does not become a facts-context (reset, learn pre-filter and staleness guards read only `context_validators`); a context carries only one of the two bindings (`contract_lint` 16c/41). Optional `rollout_fn` (`<pkg>.fn_*`, Signatur `(text,text)`, returns `{wait?, messages:[{msg, buttons, latch}]}`): the package step of the guided sequence after publishing (`core.fn_plan_rollout_next`). A message without a button is dropped; errors are neutral. Optional `ask_data_fn` (`<pkg>.fn_*`, `fn(text topic, text ref, text chat_id)→jsonb`, only with `plan_step`): the data behind the advisor button of a proactive package message (`plan:ask:<domain>:<topic>:<ref>`, `core.fn_handle_plan_cb`, no active plan needed); typed fields only, NULL = nothing left to do (hint instead of an advisor run); errors are neutral. Optional `handoff_check_fn` (`<pkg>.fn_*`, `fn(jsonb)→jsonb`) = the entry check of an agreed entry: `{mode: agree or recheck, domain, chat_id, kind, payload, text, option?, task_id?, status?, wanted?}` → `{ok:true, call}` or `{ok:true, calls}` (the finished write-tool call, stored as `wanted`), `{ok:true, unsupported:true, blocked_code, call?}` (entry starts `deferred`, a buildable call is still stored as `wanted`; codes = catalog keys `<pkg>.handoff.blocked.<code>`) or a correctable `{ok:false, code, reason}` with `candidates`, `missing` or `options` (`handoff_choice_needed` with exactly one `recommended` option); called by `agent.fn_advisor_save_section` (agree) and `core.fn_handoff_register` (recheck). Optional `handoff_diff_fn` (`<pkg>.fn_*`, `fn(int task_id)→jsonb [{field, wanted, current}]`, empty = as agreed) = the derived difference between `wanted` and today's state of the entered thing, never stored; an agreed call with nothing entered yet is an element with `call:{tool, input}`. Optional `entry_effects_fn` (`<pkg>.fn_*`, `fn(text domain)→jsonb {accounts:int}`) = how many accounts carry a warning that only comes from agreed entries not yet entered; with `accounts > 0` the list after publishing gets the line `core.handoff.effect`. All three errors are neutral. Optional `alert_prompt_fn` (`<pkg>.fn_*`, `fn(jsonb alert, text chat_id)→jsonb {kind, card, options, payload, open_key}` or NULL, no `plan_step` needed): turns one new plan alert (`core.fn_advisor_hint_due`) into its own matter of the morning message (`core.fn_advisor_alert_prompts`: the question is stored ready and goes out on the tap or as the only matter of the day; `open_key` = key prefix of its entry in `<pkg>.fn_open_items`; at most one per run, not on the first run; NULL, an error or a refusal keep it a line of the alert); signature checked by `contract_lint` (ALERT-PROMPT). |
+| `advisors` | – | **Nested** `{ "<domain>": { "plan_context": "<context>", "review_fn": "<schema>.<fn>", "advisor_agent", "learn_notes"? } }` — declares an advisor domain (Soll-Ist drift/staleness/digest, §3.3). Host (`_seed_advisors`) seeds it into `core.advisors`; the generic wrapper `core.fn_advisor_review_evaluate` dispatches + latches. `review_fn` (`fn(text,text,jsonb)→jsonb` = domain, person_id, observations — P2a uniform person-fanning) own-schema-scoped. Tuning lives in `core.config`. Optional `learn_notes` (bool, default false, Phase A) = the plan document may carry owner-confirmed learned notes (`## Gelernt`, `core.fn_note_context_allowed`); household plan contexts only (`contract_lint` 16c). Optional `own_review_cron` (bool, default false, Roter Faden) = the domain reports under its own switch, so the plan alerts (`drift_check`) and the plan review (`plan_review`) skip it (estate: `review_register`, `estate.fn_morning_due`). Optional `plan_step` (bool, default false) = the domain offers the recommended onboarding plan step (button `plan:<domain>` → `advisor_agent`; §3.2); the package then carries `<pkg>.plan.name` in every language (reminder, menu and plan card name the plan); with it, optional `gaps_fn` (`fn(text,text)→int`, open points of the active plan) and `readiness_fn` (`fn(text,text)→jsonb {ready, missing:[{key, section}]}`, hard minimum data for a meaningful plan; missing-item texts `<pkg>.plan_ready.<key>`, short button text `<pkg>.plan_ready.<key>_short`), both own-schema-scoped and read only by `core.fn_advisor_plan_status` (`contract_lint` 16c). Optional `handoff_agent` (`agent.<name>` from this package's `provides.agents`, only with `plan_step`; build-time only, not seeded) = the agent that enters what the user agreed in the plan conversation: it switches on `handoff_tasks` at the plan tool and the way behind the [Enter now] button (`handoff:<domain>:<max_task_id>`, `core.fn_handle_handoff_cb`; `contract_lint` 16c). Optional `plan_validate_fn` (`<pkg>.fn_*`, `fn(jsonb)→text`, error text or NULL; own-schema-scoped, no `plan_step` needed) = the structural check of the plan document's facts: the third lookup of `agent.fn_validate_context_facts` after `context_validators`, so the plan does not become a facts-context (reset, learn pre-filter and staleness guards read only `context_validators`); a context carries only one of the two bindings (`contract_lint` 16c/41). Optional `rollout_fn` (`<pkg>.fn_*`, Signatur `(text,text)`, returns `{wait?, messages:[{msg, buttons, latch}]}`): the package step of the guided sequence after publishing (`core.fn_plan_rollout_next`). A message without a button is dropped; errors are neutral. Optional `ask_data_fn` (`<pkg>.fn_*`, `fn(text topic, text ref, text chat_id)→jsonb`, only with `plan_step`): the data behind the advisor button of a proactive package message (`plan:ask:<domain>:<topic>:<ref>`, `core.fn_handle_plan_cb`, no active plan needed); typed fields only, NULL = nothing left to do (hint instead of an advisor run); errors are neutral. Optional `handoff_check_fn` (`<pkg>.fn_*`, `fn(jsonb)→jsonb`) = the entry check of an agreed entry: `{mode: agree or recheck, domain, chat_id, kind, payload, text, option?, task_id?, status?, wanted?}` → `{ok:true, call}` or `{ok:true, calls}` (the finished write-tool call, stored as `wanted`), `{ok:true, unsupported:true, blocked_code, call?}` (entry starts `deferred`, a buildable call is still stored as `wanted`; codes = catalog keys `<pkg>.handoff.blocked.<code>`) or a correctable `{ok:false, code, reason}` with `candidates`, `missing` or `options` (`handoff_choice_needed` with exactly one `recommended` option); called by `agent.fn_advisor_save_section` (agree) and `core.fn_handoff_register` (recheck). Optional `handoff_diff_fn` (`<pkg>.fn_*`, `fn(int task_id)→jsonb [{field, wanted, current}]`, empty = as agreed) = the derived difference between `wanted` and today's state of the entered thing, never stored; an agreed call with nothing entered yet is an element with `call:{tool, input}`. Optional `entry_effects_fn` (`<pkg>.fn_*`, `fn(text domain)→jsonb {accounts:int}`) = how many accounts carry a warning that only comes from agreed entries not yet entered; with `accounts > 0` the list after publishing gets the line `core.handoff.effect`. All three errors are neutral. Optional `alert_prompt_fn` (`<pkg>.fn_*`, `fn(jsonb alert, text chat_id)→jsonb {kind, card, options, payload, open_key}` or NULL, no `plan_step` needed): turns one new plan alert (`core.fn_advisor_hint_due`) into its own matter of the morning message (`core.fn_advisor_alert_prompts`: the question is stored ready and goes out on the tap or as the only matter of the day; `open_key` = key prefix of its entry in `<pkg>.fn_open_items`; at most one per run, not on the first run; NULL, an error or a refusal keep it a line of the alert); signature checked by `contract_lint` (ALERT-PROMPT). |
 | `context_scopes` | – | **Nested** `{ "<context_name>": { "scope", "write_permission" } }` — declares the scope (`household`/`per_user`) + write_permission (`owner_only`/`adults_only`/`own_user_only`) of a facts-context (§3.3, P0a). Host (`_seed_context_scopes`) seeds it into `core.context_scopes`; `agent.fn_check_write_permission` enforces it (identity from `fn_resolve_sender`). Data enums, **no** own-schema check. Every `context_validators` key needs a row (`contract_lint` Check 10). |
 | `context_skeletons` | – | **Nested** `{ "<context_name>": { agent_name, description, content, facts } }` — package-owned facts-contexts whose EMPTY skeleton the package itself creates (Install-UX-Phase 6; Debian-postinst pattern). Host (`seed_data.sh _seed_context_skeletons`) inserts the row **insert-only** (`ON CONFLICT DO NOTHING`, lazy, `managed_by='agent'`, `package=<pkg>`) on every install/update, also with `--no-seed` — existing (PII) facts are never touched; `fn_pkg_purge_data` removes it with the package. Every key must be a `context_validators` key and must not be `per_user`; conversely every household-scoped `context_validators` key needs a skeleton (`contract_lint` 15b/16a; details §3.3). |
-| `monitor_acquisition_methods` | – | **Nested** `{ "<method>": { acquire_fn, validate_fn, params_description } }` — package value-acquisition methods of the core trigger monitoring (§3.9, Phase B). Host (`_seed_monitor_acquisition_methods`) upserts them into `core.monitor_acquisition_methods` (fns own-schema-scoped, `(jsonb)` arity); `params_description` (EN) is build-time data baked into the monitor tools; the owner-visible name lives in the text catalog (`<pkg>.monitor_method.<method>`, §3.11). **Core** declares none (its builtins are init rows). `contract_lint` Check 18. |
+| `monitor_acquisition_methods` | – | **Nested** `{ "<method>": { acquire_fn, validate_fn, params_description } }` — package value-acquisition methods of the core trigger monitoring (§3.9, Phase B). Host (`_seed_monitor_acquisition_methods`) upserts them into `core.monitor_acquisition_methods` (fns own-schema-scoped, `(jsonb)` arity); `params_description` (EN) goes into the description of the monitor tools; the owner-visible name lives in the text catalog (`<pkg>.monitor_method.<method>`, §3.11). **Core** declares none (its builtins are init rows). `contract_lint` Check 18. |
 | `languages` | – | **Core only.** `{ "_comment", "list": [ { code, name, locale, date_pattern, ord, aliases[] } ] }` — THE list of supported languages for fixed user texts (§3.11). Host (`_seed_ui_languages`) upserts it into `core.ui_languages` (never deletes a code in use); `locale_lint` keeps every `locales/` complete against it. |
 | `personas` | – | **Core only.** `{ "_comment", "list": [ { code, ord } ] }` — THE list of bot personas per person (`family.persons[].persona`; `neutral` = key omitted). Host (`_seed_ui_personas`) upserts it into `core.ui_personas` (never deletes); every code needs `core.persona.name.<code>` (`locale_lint`) and, except `neutral`, a `### <code>` section in `packages/core/contexts/persona_styles.md` (`contract_lint`). |
 | `retired_workflows` | – | `{ "_comment", "list": [ { "id", "name", "since", "kern_cron"? } ], "kern_new"?: ["<pkg>.<cron>"] }` — explicit tombstones of workflows this package once shipped (Phase A; dpkg `rm_conffile` analogue). `deploy_workflows.sh retire_workflows` deletes them on existing instances after the import (GET name check, 404 = already gone, an active trigger ⟹ one n8n restart). A retired id must not be in the tree nor referenced (`contract_lint` 16e). `kern_cron`/`kern_new`: see `runtime`. **Bei uns anders:** no set-based prune (ApplySet/Flux) — n8n workflows carry no ownership label, a name-prefix prune would be heuristic. |
 | `retired_credentials` | – | `{ "_comment", "list": [ { "name", "type", "env_keys": [], "since" } ] }` — explicit tombstones of n8n credentials this package once created (paperless v0.3.0; sibling of `retired_workflows`, dpkg `rm_conffile` analogue). `deploy_workflows.sh retire_credentials` runs right AFTER `retire_workflows` (the retired workflows referenced them): deletes only on matching name AND type (mismatch = warn), 404/absent = already gone, never fatal; then strips exactly the listed `env_keys` from `/etc/lifeagents/<pkg>.env` (no secret left behind). `contract_lint` 16f: a retired name/env key belongs to no current `credentials` entry. **Bei uns anders:** tombstones, not a reconcile — same reason as `retired_workflows` (external credential names do not even carry a package prefix). |
-| `catalog` | – | Capabilities-catalog **block** owning the STRUCTURE of this package's `/help` categories + tail sections (§3.5): `{ ord, categories[{id,ord}], tail[{id,ord}] }`; the texts are catalog keys `<pkg>.help.<id>.*` (§3.11). `build.ps1` renders one fragment per catalog language from it + the co-located tool `_manifest`s; the host composes all fragments by package `ord`. |
-| `commands` | – | Slash-command registry **block** (WS-5): `{ list:[{cmd, visibility:owner\|member\|all, dispatch?:{agent,task}}] }` — the single SoT for the package's deterministic Telegram commands; the menu text is the catalog key `<pkg>.cmd.<name>` (§3.11, ≤ 48 chars per language). Feeds `scripts/command_lint.ps1` (coverage vs the orchestrator `Command router` + the `/help` tail in every language, fail-closed) and `setMyCommands` (owner menu = visibility IN (owner,all); default menu = visibility IN (member,all); one menu per catalog language + a fallback in the owner's language, §3.11). Hidden deterministic commands (the `$hidden` allowlist in `scripts/command_lint.ps1`) are allowlisted in the lint, not registered. **`dispatch:{agent,task}` (optional, WS-5 estate `/notfall`) = a CODE-PATH command:** `build.ps1 $CommandDispatchList` (mirror of `$OnboardingDispatchList`) generates a `/xxx` switch case in the orchestrator `Command router` + a Run/Relay dispatch arm → `agent.<agent>` INLINE (message.text path, synthetic `task`, `call_depth=1`; fallback stays LAST). Core commands (`/help`/`/onboarding`/`/start`) have NO `dispatch` = host-bespoke handlers. **Discriminant (§8):** a code-path command → the build-time `Command router` switch; a pure text-/button-callback prefix → the runtime `core.callback_handlers` registry. |
+| `catalog` | – | Capabilities-catalog **block** owning the STRUCTURE of this package's `/help` categories + tail sections (§3.5): `{ ord, categories[{id,ord}], tail[{id,ord}] }`; the texts are catalog keys `<pkg>.help.<id>.*` (§3.11). `build.ps1` renders one fragment per catalog language from it; the host composes all fragments by package `ord`. |
+| `commands` | – | Slash-command registry **block** (WS-5): `{ list:[{cmd, visibility:owner\|member\|all, dispatch?:{agent,task}}] }` — the single SoT for the package's deterministic Telegram commands; the menu text is the catalog key `<pkg>.cmd.<name>` (§3.11, ≤ 48 chars per language). Feeds `scripts/command_lint.ps1` (coverage vs `provisioning/kern/src/ingress/commands.ts` + the `/help` tail in every language, fail-closed) and `setMyCommands` (owner menu = visibility IN (owner,all); default menu = visibility IN (member,all); one menu per catalog language + a fallback in the owner's language, §3.11). Hidden deterministic commands (the `$hidden` allowlist in `scripts/command_lint.ps1`) are allowlisted in the lint, not registered. **`dispatch:{agent,task}` (optional, WS-5 estate `/notfall`) = a CODE-PATH command:** the service reads it at start and runs `agent.<agent>` directly with the fixed `task`, without the router. Core commands (`/help`/`/onboarding`/`/start`) have NO `dispatch` = host-bespoke handlers. **Discriminant (§8):** a code-path command → this block; a pure text-/button-callback prefix → the runtime `core.callback_handlers` registry. |
 | `backup` | – | Declarative backup surface (§3.7) — which of the package's user-data tables the CLI (`lifeagents backup`) dumps/restores: `{ schema_dump?, exclude_tables[]?, full_tables[]?, filtered_tables{qual→WHERE}?, system_tables[]?, removed_tables{}?, removed_columns{}?, renamed_columns{}? }`. Read by `backup_cli.sh` (jq), not by SQL. |
 | `credentials` | – | Declarative package secrets (§3.8) — the n8n credentials a package needs from external API keys: `{ "<name>": { placeholder, name, type, required?, env{ KEY: {field, validator?, secret?, prompt} } } }`. Read by `inject_credentials.sh` + the stage-4 wizard (jq), never by SQL. |
-| `approval_matrix` | – | Maker-checker tier per HITL-gate caller of this package (§3.10): `{ "<workflow-name>": { tier, reason[, break_glass] } }`. Build data (`build.ps1` injects the tier, `approval_lint` verifies), read at start by the service with `runtime: "kern"` — never by the installer or SQL. |
+| `approval_matrix` | – | Maker-checker tier per write tool of this package (§3.10): `{ "agent.<pkg>.tool_<name>": { tier, reason[, break_glass] } }`. Read at start by the service (`approval_lint` verifies) — never by the installer or SQL. |
 | `app_screens` | – | Screens this package contributes to the Telegram Mini App (reads, plus one-tap actions from the callback registry; §3.12): `{ "<screen>": { handler_fn, ord, icon } }`. Host (`_seed_app_screens`) seeds them into `core.app_screens`; `core.fn_app_screen` dispatches generically. Own-schema-scoped, `(jsonb)` arity. |
 | `prompt_kinds` | – | Package kinds of the open question (`agent.chat_prompts`, button data `q:<id>:<key>`): `{ "<kind>": { answer_fn, on_reply } }`. Host (`_seed_prompt_kinds`) upserts them into `core.prompt_kinds` (core kinds are init rows, the core manifest declares none); `core.fn_answer_chat_prompt` runs `answer_fn(jsonb)` generically. `on_reply` = `resend` (the question stays where it is with working buttons and is never repeated below a reply; it is sent again only when the user goes on: [Weiter], the plan button, or "weiter", which the advisor answers with an empty reply; after a reply of any other agent all waiting cards of that advisor pause (`core.fn_chat_prompt_pause`): what is shown stays where it is, its buttons keep working, it pins no routing and lets package notices pass; advisor cards; a hint card is re-read from `hints_fn` first and withdrawn once it no longer applies) or `supersede` (unprompted package notices: a bot reply to something else makes the notice step back, its buttons keep working for 30 days, it is never sent again). Own-schema-scoped, `(jsonb)` arity; uninstall removes the kinds and their open questions (`core.fn_pkg_purge_data`). A package creates a notice only through `core.fn_queue_package_prompt` (refuses `busy` while another question is queued or freshly open or a turn is running; a paused question does not count) and sends it through `core:send_chat_prompt` with `send_next: 'notice'` from its own cron, or `'morning'` when the shared morning message sends it as the only matter of the day; nothing else sends a notice: it never appears below a reply or after a tap. `resume: true` creates nothing and returns the question whose delivery Telegram never confirmed, so the next cron run sends it again; `drop_lost: true` withdraws such questions instead and returns their payloads as `dropped`, for a notice whose figures age and must be rebuilt. A queued question whose turn ended without sending it steps back on the next call. `payload.subject` names the matter: a new notice replaces an older one of the same kind and subject. The card may carry `picture {template, data, caption:{key, params}}` with typed values: the question then goes out as a protected photo with one caption line, the answer buttons and `q:<id>:text` (show as text, a reserved option key); the text lines stay the fallback. A switch-off button goes into `extra_buttons` (`cron_off:<key>`), so photo and text carry it alike. The card may also carry `extra_buttons [{label_key, data}]` (only `plan:ask:<domain>:<topic>:<ref>` and `cron_off:<key>`, the latter only for the owner): after the answer buttons (`extra_first: true`: the `plan:ask` buttons before them), on the photo and in the text version. A `hints_fn` hint may carry `picture` (same shape); the hint card shows it with the warning line as caption. A tool inside a running turn may queue a question with `in_run: true` (its own chat only; an open or waiting question is `busy`, a paused one is not); the orchestrator sends it at the end of the turn. Options may carry `label_params`; an `answer_fn` may return `reply` (one `{text, buttons}` or a list) for new messages to the tapping person and `rollout: true` to start the guided steps; a follow-up question is a queued row with `payload.asked_from` = the tapped id. |
 | `config` | – | Per-package central config block `config.<category>.<key> = { value, description, summary, … }`, seeded into `core.config` (§3.6). |
 | `cron_labels` | – | `{ list[], person?, mandatory[]? }` — the package's reminders: the household ones (`list`) are switched by the owner, the personal ones (`person`) by each person for themselves in `/reminders` or at the card, `mandatory` = legally required reminders shown as info only (§8); the texts are catalog keys `<pkg>.cron.<key>.*` (§3.11, §8). |
-| `messages` | – | `{ "<key>": "now" \| "today" \| "standard" \| "silent" }` — the class of every message nobody asked for (rule 23 in `docs/reference/ui.md`). Every send helper takes `-Message '<key>'`, or `'reply'` for an answer in the chat that triggered it; the build stops without it. Anything but `reply` arrives without sound outside the reminder window (`general.reminders_from`/`_until`, filled in by the installer); `silent` never makes a sound. `now` and `today` are the urgent classes and need an entry with a reason in `scripts/build/cron_toggle_lint_allowlist.json` (`urgentMessages`). Every `prompt_kinds` key is listed too. Enforced by `cron_toggle_lint` (l). |
+| `messages` | – | `{ "<key>": "now" \| "today" \| "standard" \| "silent" }` — the class of every message nobody asked for (rule 23 in `docs/reference/ui.md`). The service marks such a message with `unasked` when sending; the n8n send helpers take `-Message '<key>'` (`'reply'` for an answer in the chat that triggered it). Anything but a reply arrives without sound outside the reminder window (`general.reminders_from`/`_until`, filled in by the installer); `silent` never makes a sound. `now` and `today` are the urgent classes and need an entry with a reason in `scripts/build/cron_toggle_lint_allowlist.json` (`urgentMessages`). Every `prompt_kinds` key is listed too. Enforced by `cron_toggle_lint` (l). |
 | `messages_open` | – | `{ "<key>": "open:<kind>" \| "app:<screen>" \| "none: <reason>" }` (several with a comma) — where each key of `messages` stands while it waits for the user (rule 24 in `docs/reference/ui.md`): an entry of the package's `fn_open_items` (§6 hook), a notice of an app screen, or a reason why it waits for nothing. Enforced by `cron_toggle_lint` (l). |
-| `callback_handlers` | – | **Nested** `{ "<prefix>": { handler_fn, member_permeable, app_allowed? } }` — package button prefixes dispatched by `core.fn_dispatch_callback` (§8). The handler returns `{ok, toast?, edit?, reply?, then?, choice_card?, owner_notice?, route?, run?, rollout?}` and never RAISEs; `toast` only for a refusal or a hint the line does not carry (a wait, whose setting changed), never a repeat of the line. Every tap ends in the one button exit `core.sub_mark_tapped` (`docs/reference/packages.md` *Knopf-Ausgang*): on `ok:true` the tapped message keeps its text and formatting, loses its buttons and shows one line below in the past tense, `edit.append` (rendered by the handler in the tapper's language) or else the button's past form `<key>_done` from the catalog (`core.fn_tap_line`; `Gewählt: <label>` for a label without a catalog key); on `ok:false` with `edit.append` the same happens with that line (e.g. why nothing was created), with an `edit` without `append` (a stale button) only the buttons go; a refusal without `edit` leaves the message as it is (the button may still count later). A list with buttons per number returns `edit.mode: 'rows'` and `edit.buttons` = all rows that remain, computed from the database: only the tapped row goes, the text stays. A `parts` entry is `{t, b?, u?}` (`b` bold, `u` an http(s) link). Everything beyond that line is a new message: `reply` = `{text, buttons, parts?}` (or an array of them) to the tapper, `then: 'next'` = send the waiting question now (`core.fn_next_chat_prompt`), `choice_card` = a new picker card, `owner_notice` = text the orchestrator sends to the owner (e.g. a member created something by button), `run` = start a sub-workflow whose result follows as its own message (`core.sub_run_tapped`), `rollout` = `{domain, agent}`, send the next plan step now (`core.sub_plan_rollout_next`), `route` = an orchestrator path (`onboarding`, `plan`, `handoff`, `reminders`, `llm_probe`, `replay`, `hitl`). Route `hitl` (confirmation cards, core only) is not marked by the generic exit, the gate marks its card itself; its result also carries `action` (`decide` or `text`), `stage` and `resume_url`, or `token`, for `core.sub_hitl_tap`. No handler replaces the text of the tapped message (`edit.text`; `contract_lint` (44)). |
+| `callback_handlers` | – | **Nested** `{ "<prefix>": { handler_fn, member_permeable, app_allowed? } }` — package button prefixes dispatched by `core.fn_dispatch_callback` (§8). The handler returns `{ok, toast?, edit?, reply?, then?, choice_card?, owner_notice?, route?, run?, rollout?}` and never RAISEs; `toast` only for a refusal or a hint the line does not carry (a wait, whose setting changed), never a repeat of the line. Every tap ends in the one button exit `provisioning/kern/src/ingress/callbacks/mark.ts` (`docs/reference/packages.md` *Knopf-Ausgang*): on `ok:true` the tapped message keeps its text and formatting, loses its buttons and shows one line below in the past tense, `edit.append` (rendered by the handler in the tapper's language) or else the button's past form `<key>_done` from the catalog (`core.fn_tap_line`; `Gewählt: <label>` for a label without a catalog key); on `ok:false` with `edit.append` the same happens with that line (e.g. why nothing was created), with an `edit` without `append` (a stale button) only the buttons go; a refusal without `edit` leaves the message as it is (the button may still count later). A list with buttons per number returns `edit.mode: 'rows'` and `edit.buttons` = all rows that remain, computed from the database: only the tapped row goes, the text stays. A `parts` entry is `{t, b?, u?}` (`b` bold, `u` an http(s) link). Everything beyond that line is a new message: `reply` = `{text, buttons, parts?}` (or an array of them) to the tapper, `then: 'next'` = send the waiting question now (`core.fn_next_chat_prompt`), `choice_card` = a new picker card, `owner_notice` = text the service sends to the owner (e.g. a member created something by button), `run` = start a package service whose result follows as its own message (§5.1), `rollout` = `{domain, agent}`, send the next plan step now (`ingress/menus/rollout.ts`), `route` = a path of the service (`onboarding`, `plan`, `handoff`, `reminders`, `llm_probe`, `replay`, `hitl`). Route `hitl` (confirmation cards, core only) is not marked by the generic exit, the gate marks its card itself; its result also carries `action` (`decide` or `text`), `stage` and `token`, for `provisioning/kern/src/tap.ts`. No handler replaces the text of the tapped message (`edit.text`; `contract_lint` (44)). |
 | `protected_contexts` | – | List of the package's instruction contexts that cannot be deleted (§3.4). |
-| `read_surface` | – | Declares the package's read window for the core agents (`preferred_views` feed the SELECT-node descriptions at build time; §4.1). |
+| `read_surface` | – | Declares the package's read window for the core agents (`preferred_views` feed the `postgres_select` descriptions; §4.1). |
 | `migrations` | ✓ | Path to the package's `db/` migration set (own schema only; **no core/agent DDL** — DB4/R11). |
 
 The **core is itself a package** (`name: "core"`, always `active`) for homogeneous handling (D1/PM4) — but
@@ -127,7 +127,7 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
 - **Each package owns only data:** a state table of the **homogeneous shape** `<schema>.onboarding_state`
   (`section_key`/`ord`/`label`/`status`/`updated_at`/`status_changed_at`) in its own schema, seeded from its
   `sections.json`. The host maps the package key → `<pkg>.onboarding_state` by **convention** (derivable →
-  no registry, "one fact one address"); the package key is a build-time constant, never `$fromAI`. Core's
+  no registry, "one fact one address"); the package key is fixed in the tool, never chosen by the model. Core's
   own onboarding table is the host-exception `agent.guide_onboarding_state` (key `'core'`, holds `household`).
 - **Agent-driven on first invocation:** the owning agent requests its onboarding itself — the finance agent
   reads `core.fn_onboarding_status('finance')` at its entry (under its read role) and, when incomplete,
@@ -135,14 +135,13 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   is **no** guide→package delegation: the guide onboards only `household`; each package onboards its own
   sections. The mandatory-onboarding gate (finance advisor pre-req, finance-owned key `feature.onboarding_gate`) reads the same combined
   fn (`core.complete AND package.complete`), except that open sections marked `"gates_advisor": false` in `sections.json` do not block it (finance: the emergency reserve and the monthly statement check). The flag only matters for a package whose advisor has such a hard entry gate and is not itself the onboarding agent (finance); career's advisor onboards its own sections, estate has no package gate.
-- **Next-step card + follow-up (Roter Faden):** after every `set_onboarding_section` that closed an area
-  `core.sub_onboarding_progress` runs: the guide's tool calls it (`New-OnboardingProgressCallNode`, fire-and-forget), for a
-  run in the service `kern` `agent.sub_dispatch_agent` does, before the answer. `core.fn_set_onboarding_section` returns `area_completed_now` (this call closed the area — advisory-locked per
-  (package, person), exactly once per transition) and `area_all_skipped`; the sub then sends the `/onboarding` overview
+- **Next-step card + follow-up (Roter Faden):** when a run closed an area, the service sends the card before the
+  answer (`provisioning/kern/src/ingress/onboarding_progress.ts`). `core.fn_set_onboarding_section` returns `area_completed_now` (this call closed the area — advisory-locked per
+  (package, person), exactly once per transition) and `area_all_skipped`; the service then sends the `/onboarding` overview
   with a header ("<area> set up") and its "Weiter" button, once the learn-loop offer (owner, after the LAST area) and once
   "you can start" to the paired members (household done) — latched in `core.fn_onboarding_progress_event`. The agent
   therefore never points to the next area itself (`packages/core/contexts/global_instructions.md` *Onboarding hand-off*). Stalled onboarding is
-  followed up in the morning message (`core.cron_morning` → `core.fn_onboarding_nudges_due`: 3 / 10 idle days on
+  followed up in the morning message (cron `core.morning` → `core.fn_onboarding_nudges_due`: 3 / 10 idle days on
   `status_changed_at`, then silence until new open sections appear) — so `status_changed_at` is part of the convention
   and is stamped only by `fn_set_onboarding_section` / `fn_reset_onboarding_state` (status changes, not label resyncs).
 - **Plan step:** an advisor domain with `advisors.<domain>.plan_step` (§1 table) gets a *recommended* step
@@ -159,7 +158,7 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   open anywhere, or (owner only, started advice comes first) while a ready draft is younger than
   `advisor.resume_last_days` or its last reminder is still due (`core.fn_get_next_step` rule 3a); missing minimum data turn the button into "First: <section>" (`onboarding:<pkg>:<section>`).
   The button `plan:<domain>` is a `callback_handlers` prefix (`core.fn_handle_plan_cb`, member_permeable) → the
-  orchestrator's build-time arm per domain starts the `advisor_agent` with a fixed English task + the tapper's reply
+  service (`ingress/callbacks/plan.ts`) starts the `advisor_agent` with a fixed English task + the tapper's reply
   language.
 - **Plan cards:** a package that binds `core:propose_plan_topics` carries `<pkg>.plan.name` and
   `<pkg>.plan_section.<section_key>` in every language (the cards show them; `contract_lint` 28b checks them against the
@@ -168,7 +167,7 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   `agent.fn_advisor_propose_change`), and only the tap publishes. The tool takes the results of the
   final check and the plan sync along (`check_findings`, `reminders`, …), so the question carries both.
 - **Plan sharing:** after publishing a **household** plan, `tool_publish_plan` offers the owner
-  "Inform adults" (`core.fn_plan_share_preview`; button `plan:share:<domain>:<version>`). `core.sub_share_plan`
+  "Inform adults" (`core.fn_plan_share_preview`; button `plan:share:<domain>:<version>`). `ingress/menus/share_plan.ts`
   (`core.fn_plan_share_note`) notes the plan for each adult member (role `partner`, connected, person reminder `plan_news`
   on; one rule `core.fn_plan_adult_recipients`) once per plan version (latch `plan_news` `<pid>:<domain>:p<plan_id>`); they
   read it in their next morning message, as long as that version is still active. The owner gets the result as a message,
@@ -179,15 +178,15 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
 - **Agreed plan entries (handoff):** entries the user agreed to in a section (`handoff_tasks` at a topic of `tool_propose_plan_topics`,
   `agent.handoff_tasks`) come after the publish, or on request via `tool_send_handoff_overview`, as a list with the button
   `handoff:<domain>:<max_task_id>` (`core.fn_handle_handoff_cb`, member_permeable: private chat, tapper = person of the
-  entries, `can_write`; claims open entries up to `max_task_id`). The orchestrator's build-time arm per domain with
-  `advisors.<domain>.handoff_agent` starts that agent with a fixed English task and the entries as data (no agent-to-agent
+  entries, `can_write`; claims open entries up to `max_task_id`). For a domain with
+  `advisors.<domain>.handoff_agent` the service starts that agent with a fixed English task and the entries as data (no agent-to-agent
   call); each entry is booked behind its normal card with `handoff_task_id`, which closes it in the same write.
   `advisors.<domain>.handoff_tools` (`{ "<kind>": ["<tool>", …] }`, one key per value of `handoff_tasks.kind`) names the
   write tools that can fulfil an entry of that kind; `contract_lint` checks that each has `handoff_task_id` in its
   fields, its write payload and the handoff agent's binding, and that its write fn hands it to the package's `fn_with_handoff`.
   An entry may need several writes in the same round: each carries the same `handoff_task_id`.
-  Advisors and their `handoff_agent` may end a reply with answer buttons (last line `CHOICES a | b`, build list
-  `Get-ChoiceAgentList`); the line of any other agent is removed.
+  Advisors and their `handoff_agent` may end a reply with answer buttons (last line `CHOICES a | b`,
+  `choiceAgents` in `ingress/manifest_view.ts`); the line of any other agent is removed.
   An entry that cannot be entered as agreed yet is `deferred` (`core.fn_defer_handoff_task`, or directly at agreement when the
   entry check says `unsupported`); it never counts as open. `core.fn_handoff_register` lists deferred, deviating and legacy
   entries; the guided sequence offers what can be entered now (step `fix`, button `handoff:<domain>:<max>:fix`): deferred
@@ -217,9 +216,8 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   the sections still come from the convention `packages/<pkg>/onboarding/sections.json` (no `sections_file` field —
   arch-challenge D3, "one fact one address"). The menu reads the no-arg window `core.fn_onboarding_overview()` →
   `{ok, sections:[{package,key,label,status,ord}]}` (core household first, then active packages); buttons encode
-  `onboarding:<package>:<key>` and the orchestrator's onboarding-callback arm is **build-time generated** per package
-  (parity with `$AgentRoutingList` — a new onboarding package docks without an orchestrator edit; convention over a
-  runtime registry, arch-challenge D1). `contract_lint` check 11 enforces `provides.onboarding.agent` ⟺ a non-empty
+  `onboarding:<package>:<key>` and the service reads the agent per package from the manifests at start (a new
+  onboarding package docks without a core edit; convention over a runtime registry, arch-challenge D1). `contract_lint` check 11 enforces `provides.onboarding.agent` ⟺ a non-empty
   `sections.json` (bidirectional, fail-closed) + that the agent is one of the package's `provides.agents`. Core stays
   the hardcoded special case (household → `agent.guide`, no `provides.onboarding`). The hard per-package onboarding
   gate (advisor pre-req) for a per-person package (career) is **implemented in P2b-1**: career-local
@@ -275,7 +273,7 @@ siblings): `{ "<domain>": { "plan_context": "<context>", "review_fn": "<schema>.
 own-schema-scoped (`review_fn` must be `<pkg>.*`; core may bind `core.*`/`agent.*`). The generic wrapper
 `core.fn_advisor_review_evaluate(domain[, person_id])` dispatches over the registry (`domain → review_fn`, dynamic EXECUTE,
 `search_path=pg_catalog`, `to_regprocedure` guard) and applies the generic latch (the shared
-`core.notification_state` via `core.fn_morning_reserve`, `source='advisor:'||domain||COALESCE(':'||person_id,'')` — P2a person-suffix, NULL=household byte-equal) plus reconcile-GC; `core.fn_advisor_hint_due` (part `hint` of the morning message) and `agent.advisor.cron_review` iterate the registry through `core.fn_advisor_scopes`. The
+`core.notification_state` via `core.fn_morning_reserve`, `source='advisor:'||domain||COALESCE(':'||person_id,'')` — P2a person-suffix, NULL=household byte-equal) plus reconcile-GC; `core.fn_advisor_hint_due` (part `hint` of the morning message) and the cron `core.review` iterate the registry through `core.fn_advisor_scopes`. The
 `review_fn` signature is **`fn(text,text,jsonb)→jsonb`** (domain, person_id, observations; P2a uniform 3-arg — finance ignores person_id=household, career uses it) returning `{alerts, digest}` (`digest` optional: a domain with `own_review_cron` is not fanned out by the quarterly cron and returns none) where each alert and the digest
 carry a package-rendered `text` field (the generic crons know no package fields — they only join `text`).
 An alert may carry `acceptable: true` (a recommendation the household may keep deliberately: stored with a reason via
@@ -309,7 +307,7 @@ hardcode); **P0b wires `per_user`/`own_user_only` live for `career_profile` + `c
 All three career contexts are now `per_user`/`own_user_only`; `financial_planning` stays `household` (registry-driven).
 **Per-user storage = name suffix** `<base>__<person_id>` in `agent.core_contexts` (arbiter decision: `name` stays
 UNIQUE, no schema migration, no FK). `core.fn_fetch_context(p_name, p_chat_id)` (read) + `agent.fn_set_context_facts` (write) resolve the
-`person_id` from the chat_id via `fn_resolve_sender` (never `$fromAI`), suffix for content I/O, and **strip back to the
+`person_id` from the chat_id via `fn_resolve_sender` (never from the model), suffix for content I/O, and **strip back to the
 base name for every registry lookup** (registries stay exact-match). Unresolved sender ⟹ fail-closed (read = empty base
 row, write = `{ok:false}`). `trg_core_contexts_protect` is suffix-aware (a living member's per_user PII stays
 delete-protected); `fn_remove_household_person` purges the removed person's per_user rows generically over
@@ -321,9 +319,9 @@ benefit moot), and the column variant would force a `DROP UNIQUE(name)` breaking
 
 **Facts write path (Phase A — ONE write path for every facts-sidecar).** A package-owned PII facts-sidecar must be
 written at runtime, yet D10 forbids any package role from writing the shared host table `agent.core_contexts`. The
-single core service `agent.fn_set_context_facts(p jsonb)` (HITL tool `agent.tool_set_context_facts`, approval tier
-`owner_only`; one workflow, several bindings — the guide binds it as `tool_set_household_facts` with `scope='household'`
-fixed, never `$fromAI`; career binds the sibling `agent.tool_set_own_context_facts` (tier `self`, scope `per_user` set by `agent.fn_set_own_context_facts`) as `tool_set_profile_facts`/`tool_set_career_preferences`)
+single core service `agent.fn_set_context_facts(p jsonb)` (HITL tool `core:set_context_facts`, approval tier
+`owner_only`; one tool, several bindings — the guide binds it as `tool_set_household_facts` with `scope='household'`
+fixed, never chosen by the model; career binds the sibling `core:set_own_context_facts` (tier `self`, scope `per_user` set by `agent.fn_set_own_context_facts`) as `tool_set_profile_facts`/`tool_set_career_preferences`)
 mediates it — gated **not** by a hardcoded context allowlist but by the registries: a package opts in by declaring a
 `context_validators` entry (+ `context_scopes`). It replaced `fn_set_household_facts` + `fn_set_profile_facts`.
 - **household branch** (`family` = host context, hard `owner_only` checked first; plus registered household contexts of
@@ -357,8 +355,8 @@ written).
 **HITL labels of a facts-context** live in the package's text catalog (§3.11), not in the manifest: the title
 `<pkg>.facts.<context>.title` (required per `context_validators` key, `locale_lint`) and one key per field
 `<pkg>.facts.<context>.<field>` (one flat namespace for top-level, `persons[]` and `household` keys; an open field
-without a key shows its readable field name). `build.ps1` derives `{context: package}` from the `context_validators`
-blocks and bakes it into `agent.tool_set_context_facts`; the gate renders the labels in the recipient's language. The
+without a key shows its readable field name). The tool derives `{context: package}` from the `context_validators`
+blocks (`packages/core/kern/lib/facts_card.ts`); the gate renders the labels in the recipient's language. The
 former `facts_display` block is retired (`contract_lint` 16b rejects it).
 
 ### 3.4 `protected_contexts` manifest block (WS-B2b — deletion protection)
@@ -379,18 +377,14 @@ uninstall purge.
 ### 3.5 `catalog` manifest block (WS-B7 — per-fragment capabilities catalog)
 
 Each package **owns** its `/help` capability surface in its manifest `catalog` block — the STRUCTURE only:
-`categories[{id,ord}]` (the `id` must equal the `Category` of the package's co-located tool `_manifest`s — a tool
-whose `Category` is undeclared here is a hard `build.ps1 -VerifyCatalog` FAIL, the cross-package leak guard; the
-**reverse** is allowed — a category declared with **no** matching tool `_manifest` is silently **skipped** at
-render time, the forward-declaration pattern for planned tools) + package-owned `tail[{id,ord}]` (capabilities
-without a tool: advice, commands). With `runtime: "kern"` there is no `_manifest`: every declared category renders. The TEXTS live in the package's text catalog (§3.11, Textkatalog Phase B):
+`categories[{id,ord}]` (every declared category renders) + package-owned `tail[{id,ord}]` (capabilities
+without a tool: advice, commands). The TEXTS live in the package's text catalog (§3.11, Textkatalog Phase B):
 `<pkg>.help.<id>.title|description` + up to three examples `<pkg>.help.<id>.ex1..ex3` per category,
 `<pkg>.help.<id>.title|body` per tail section, the header `core.help.*`. Examples are curated in the catalog (no
 longer pulled from the tools); the **German** value of every example must be a verbatim routing-case utterance
 (`Find-CatalogExamplesWithoutCase`, the golden cases are German) — the translations carry the same statement.
 `build.ps1` **renders** one GENERATED fragment per package AND catalog language
-(`packages/<pkg>/seed/capabilities_catalog/<lang>.fragment.md`, path by convention) from this block + the tool
-`_manifest`s + the catalog, then **composes** the fragments of each language by package `ord` (low first;
+(`packages/<pkg>/seed/capabilities_catalog/<lang>.fragment.md`, path by convention) from this block + the catalog, then **composes** the fragments of each language by package `ord` (low first;
 core/host chrome uses a high `ord` so it trails) + the header into `packages/core/seed/capabilities_catalog/<lang>.md`.
 All are **tracked** GENERATED artifacts — `-VerifyCatalog` compares each against a fresh render (per fragment and
 language) + compose-integrity, and fails on a missing catalog text. The host engine (`scripts/build/lib/catalog.ps1`)
@@ -402,12 +396,12 @@ layering: structured SSOT (manifest + catalog) → build-time renderer (`build.p
 composes at install time from the header of the composed file (up to the first `##` heading) + the fragments of
 core + every **active** registry package (same rule as the command menu; + the package being seeded),
 ordered by `catalog.ord`, + the section „more functions" (`core.help.more_*`, `<pkg>.package.*`) — one row per
-catalog language in **`core.help_catalog(lang, content)`**, which the orchestrator reads for `/help` in the sender's
+catalog language in **`core.help_catalog(lang, content)`**, which the service reads for `/help` in the sender's
 language (missing → en). The lazy context `capabilities_catalog` (guide agent, model knowledge) is the German
 rendering of the same composition (one source, no prompt change). `pkg_lifecycle.sh::_pkg_refresh_surfaces`
 re-composes it (and the Telegram command menu, §6) after every install/activate/deactivate/uninstall.
 
-**/help-Chunking (WS-5):** the seeded catalog body is split at `##` category boundaries into multiple Telegram messages at runtime (the `Split help` Code node in the orchestrator, with an index card first + `(n/N)` prefixes); `Build-ComposedCatalog` asserts each category block **and** the projected index message ≤ `PACK_BUDGET` (4000) — so every runtime chunk stays < 4096 by construction without duplicating the packer. The per-block cap replaced the old whole-body 3900 throw.
+**/help-Chunking (WS-5):** the seeded catalog body is split at `##` category boundaries into multiple Telegram messages at runtime (`provisioning/kern/src/ingress/help.ts`, with an index card first + `(n/N)` prefixes); `Build-ComposedCatalog` asserts each category block **and** the projected index message ≤ `PACK_BUDGET` (4000) — so every runtime chunk stays < 4096 by construction without duplicating the packer. The per-block cap replaced the old whole-body 3900 throw.
 
 ### 3.6 `config` manifest block (WS4a — per-package central config)
 
@@ -423,9 +417,8 @@ for the owner — shown by `lifeagents config list` and in the `config set` expl
 display text, `description` English developer/model text — the split follows the language policy (layer 2 vs. 1),
 not the same-language summary/description pair of AppStream/GSettings. `help` (askable entries, below) is the
 installer wizard's explanation; `summary` is the one-liner for `config list`/`config set` — different jobs, no
-duplication. **Rule: every row `config list` shows takes effect** — a value is read at runtime, or (schedules) filled
-in at deploy time and re-deployed by `config set`. No config value is baked in at build time (`config_test` (4)
-proves every `model.*` row is read by a workflow).
+duplication. **Rule: every row `config list` shows takes effect** — a value is read at runtime. No config value is baked in at build time (`config_test` (4)
+proves every `model.*` row has a reader).
 
 **Value types (JSON Schema `type`/`minimum`/`maximum`, stored like `pg_settings.vartype`/`min_val`/`max_val`).**
 `type` ∈ `string` (default) | `integer` | `number` | `boolean` (exactly `true`/`false`) | `cron` (5 fields, or 6 with
@@ -439,14 +432,9 @@ unchanged values, so an old owner value never aborts an update.
 **`managed_by`** ∈ `owner` (default) | `system`: a `system` row (e.g. `api.core_version`) is overwritten by every
 seed and hidden from `config list`/`set`/`reset` (not an owner setting).
 
-**Schedules.** A workflow's `scheduleTrigger` carries the placeholder `__CFG_SCHEDULE_<KEY>__`
-(`Build-ScheduleTrigger -ScheduleKey`); `deploy_workflows.sh` fills it from `core.config` at deploy time (exact
-string match via `jq`, a leftover placeholder aborts the deploy) and **deactivates every live workflow with its own
-trigger before the import** — `n8n import:workflow` runs in a separate process and would leave the old in-memory
-schedule running next to the new one. `lifeagents config set|reset schedule <key>` re-deploys the owning package's
-workflows, so the new schedule applies at once, no n8n restart. The `schedule.<key>` row lives in the manifest of the
-package that owns the workflow (`config_test` (3), both directions). With `runtime: "kern"` there is no placeholder and no
-re-deploy: the service reads `schedule.<key>` at runtime, a change applies at once.
+**Schedules.** The cron file names its key (`scheduleKey`); the service reads `schedule.<key>` at runtime, a change with
+`lifeagents config set|reset schedule <key>` applies at once. The row lives in the manifest of the package that owns the
+cron (`config_test` (3), both directions).
 
 **Seeding (host-mediated, package-scoped).** The installer seeder `seed_data.sh _seed_package_config` loops
 **all** manifests and upserts each entry into `core.config(package, category, key, value, description, summary,
@@ -474,11 +462,10 @@ text, validator ∈ the closed enum, `choices` entries with non-empty value+labe
 no `choices` value `__later__` — reserved for the wizard's own „Später festlegen" option).
 Like §3.8 the `prompt`/`help`/`label` texts are German (owner-facing terminal UX).
 
-**Reads — runtime only.** Agents pivot `core.config` via `core.sub_load_config` (Owner-cred, package-agnostic) for
-`model.*`; every other model consumer (crons, tools, direct Claude calls) reads its key each run through the
-build helper `New-ModelConfigNode` (Pg node `Load model config` → `core.fn_config_get`); the published read-window
+**Reads — runtime only.** The service reads `model.*` (agents by `model.configKey`, tools and crons through
+`packages/core/kern/lib/model_id.ts`), `cron_enable.*` and every other key at each run; the published read-window
 `core.fn_config_get(package, category, key)` (SECURITY DEFINER, **read-all**, NULL when absent) lets a package
-role read **any** package's value. The service `kern` reads `model.*`, `cron_enable.*` and every other key at runtime too.
+role read **any** package's value.
 
 **Window access model (Owner directive, applies to every window-mediated table).** **Read = all** (any role
 may read any package's config via the window). **Write = own only**, host-mediated and package-scoped:
@@ -493,7 +480,7 @@ host-mediated writes).
 COALESCE(core.fn_config_get('<pkg>','cron_enable','<cron>')='true', false)` — **fail-closed** (inactive
 package OR missing row OR `'false'` → off; the DB decides the comparison). The `cron_enable` default row
 guarantees the flag exists (always-on crons `'true'`, opt-in `'false'`); `contract_lint` check (7) enforces
-that every gated cron's `cron_enable` literal is declared (and flags an orphan flag). Only core crons without a `cron_enable` key (e.g. `llm_usage_import`) are ungated; the core advisor/learn crons are opt-in gated like package crons (see §8, cron toggle model). `lifeagents config set cron_enable <cron> false` toggles a cron at runtime, no rebuild.
+that every gated cron's `cron_enable` literal is declared (and flags an orphan flag). Only core crons without a `cron_enable` key (e.g. `llm_probe`) are ungated; the core advisor/learn crons are opt-in gated like package crons (see §8, cron toggle model). `lifeagents config set cron_enable <cron> false` toggles a cron at runtime, no rebuild.
 
 ### 3.7 `backup` manifest block (Phase 4b — declarative backup surface)
 
@@ -570,13 +557,13 @@ via `_cred_pkg_placeholder_names`. **Host code carries no package secret literal
 Adzuna/JSearch hardcode in `inject_credentials` stages 8/9 + `_INSTALL_ENV_KEYS` was exactly the
 core-single-package seam this block removes; `contract_lint` seam-guard fails any recurrence at commit).
 
-With `runtime: "kern"` the service gets the declared env keys through `kern.env` (`install_kern.sh`, `_kern_env_write`).
+The service gets the declared env keys through `kern.env` (`install_kern.sh`, `_kern_env_write`).
 The n8n credential is still created, but no workflow uses it.
 
 ```jsonc
 "credentials": {
   "adzuna": {                                    // block key = logical name (like provides.services)
-    "placeholder": "__CRED_ADZUNA__",            // __CRED_*__ token in the built workflow JSONs (none with runtime "kern")
+    "placeholder": "__CRED_ADZUNA__",            // __CRED_*__ token in the built workflow JSONs (none today)
     "name": "Adzuna Jobs API",                   // n8n credential NAME (deploy resolves by name+type)
     "type": "httpCustomAuth",                    // n8n credential TYPE (keys the bash data assembler)
     "required": false,                           // credential-level (all-or-fail); default false
@@ -664,7 +651,7 @@ the host registry **`core.monitor_acquisition_methods(method, acquire_fn, valida
 
 - **Seeding** `seed_data.sh _seed_monitor_acquisition_methods`: own-schema boundary (both fns in `<pkg>.*`), arity
   warning `(jsonb)`, fills a V020 placeholder, never steals another package's method. `params_description` is
-  **build data** (`build.ps1 $MonitorAcquisitionMethodList` → monitor tool descriptions), not DB; the owner-visible
+  read from the manifest at start (`packages/core/kern/lib/manifests.ts` → monitor tool descriptions), not DB; the owner-visible
   method name is the catalog key `<pkg>.monitor_method.<method>` (§3.11, required by `locale_lint`).
 - **DB law.** `agent.monitor_triggers.acquisition_method` → FK on the registry (NO ACTION, core:V020); the spec of a
   package method is checked by its `validate_fn` in a `BEFORE INSERT OR UPDATE OF acquisition_method,
@@ -678,8 +665,7 @@ the host registry **`core.monitor_acquisition_methods(method, acquire_fn, valida
 - **Availability** (`agent.fn_monitor_method_status`): unknown / placeholder / fn missing / package not active →
   not available. The heartbeat **parks** such triggers (no fail streak, no alert, resumes when the package is
   active again); probe/create return `{ok:false}`; disabling a trigger always works.
-- **Tool input:** the monitor tools take package-method parameters as ONE field `acquisition_params` (JSON string,
-  parsed via the shared `Get-GuardedJsonExpr`). Config a method needs is package-owned (finance `monitor.fx_stale_days`;
+- **Tool input:** the monitor tools take package-method parameters as ONE field `acquisition_params` (JSON string). Config a method needs is package-owned (finance `monitor.fx_stale_days`;
   the former core row needs no V-migration — `core.fn_config_seed` re-owns an existing `(category,key)` to the
   declaring package on conflict and keeps an owner-changed `value`).
 - **Uninstall:** `fn_pkg_purge_data` step 3c (§6). **Restore:** a bundle trigger whose method is not registered on
@@ -688,8 +674,7 @@ the host registry **`core.monitor_acquisition_methods(method, acquire_fn, valida
 
 ### 3.10 `approval_matrix` manifest block (WS-5b maker-checker; Phase D — owned per package)
 
-Every workflow that calls the shared gate `agent.tool_human_approval` needs a deliberate **tier** — declared by the
-package that owns the workflow (the build engine knows no package; before Phase D this was one central file):
+Every tool with a confirmation card needs a deliberate **tier** — declared by the package that owns the tool:
 
 ```jsonc
 "approval_matrix": {
@@ -701,9 +686,9 @@ package that owns the workflow (the build engine knows no package; before Phase 
 - **Tiers** (strictest last): `owner_info` (member confirms + owner is informed) < `owner_approval` (member confirms,
   THEN the owner releases — four eyes) < `owner_only` (a non-owner is hard-blocked; plus a DB backstop in the fn).
 - **`self`** (outside the scale and the verb floor): the asking person confirms their OWN data; the owner is neither
-  asked nor informed (an info message would carry private per_user data to the owner). Allowed only for a workflow whose
+  asked nor informed (an info message would carry private per_user data to the owner). Allowed only for a tool whose
   sole write is `agent.fn_set_own_context_facts` (scope fixed to `per_user` inside the fn) and that has no `scope`
-  input — enforced by `approval_lint` (e) on the built JSON. First consumer: `set_own_context_facts`.
+  input — enforced by `approval_lint` (e). First consumer: `set_own_context_facts`.
 - **Verb floor** (the tier must be at least as strict as the verb implies; stricter is allowed, weaker = build error):
   `save`/`publish`/`invite` → `owner_only`; `set`/`close`/`delete`/`void`/`settle`/`sell`/`reconcile`/`commit`/`import`/`replace` →
   `owner_approval`; `create`/`book`/`record`/`cancel`/`export` → `owner_info`. `record_` = idempotent tracking entry
@@ -712,13 +697,10 @@ package that owns the workflow (the build engine knows no package; before Phase 
   `owner_info` below its verb floor — only for a write a survivor must be able to do without the owner
   (`owner_approval` would deadlock when the owner is the affected person); the `reason` states why. First consumer:
   `set_case_task` of the package estate.
-- **Ownership:** the declaring package must be the package of the workflow name (`Get-WorkflowPackage`) AND of the
-  build def that produces it (build), resp. of the `workflows/` directory the built file lives in (lint).
-- **Fail-closed:** a gate caller without an entry = build error (deny by default); an entry without a built gate caller
-  or, in the service `kern`, a tool file = lint error (orphan). Harnesses (`*.test_harness`) pass `approval_tier` via their webhook and are exempt.
-- Consumers: `build.ps1` `Set-ApprovalTier` (injects the tier into every gate-call node) + `scripts/approval_lint.ps1`
-  (verifies the built JSONs) — both through the shared `scripts/build/lib/approval_matrix.ps1`. With `runtime: "kern"` the
-  service reads the tier at start (`provisioning/kern/src/loader.ts`); a write tool without an entry does not load.
+- **Ownership:** the declaring package must be the package of the entry's name (`Get-WorkflowPackage`).
+- **Fail-closed:** the service reads the tier at start (`provisioning/kern/src/loader.ts`); a write tool without an entry
+  does not load. An entry without a tool file = lint error (orphan).
+- `scripts/approval_lint.ps1` checks entries and verb floor through `scripts/build/lib/approval_matrix.ps1`.
 
 ### 3.11 `locales/<lang>.json` — text catalog of fixed user texts
 
@@ -747,9 +729,8 @@ fixed texts.
   `fn_pkg_purge_data` leaves the texts alone.
 - **Runtime — one lookup path:** `core.fn_ui_text` / `core.fn_ui_texts` (fallback language → `en` → key) and, for the
   gate, `core.fn_hitl_texts`; the recipient's language comes from `agent.fn_person_lang` (person → owner → `en`).
-  - **Workflows** load the keys they need ONCE per recipient as a `t`-map (`core.fn_ui_texts`; build helpers
-    `Get-UiKeysSql` + `Get-UiTextJs`/`Get-UiTextExpr` check every key at build time). The orchestrator's sender
-    resolution returns `lang` + `t` (sender/tapper) + `t_owner`; pairing nodes add `t_person` (the invited person).
+  - **The service** loads the keys it needs ONCE per recipient (`ctx.texts`, `provisioning/kern/src/types.ts`
+    `TextAccess`), n8n helpers as a `t`-map (`core.fn_ui_texts`, `Get-UiKeysSql` checks every key at build time).
   - **DB callback handlers** return their toast via `core.fn_ui_text(key, agent.fn_person_lang(<tapper>)->>'lang')`
     (unresolved tapper → owner language), pattern `agent.fn_set_person_language`.
   - **Package roles** (crons/gates under `<pkg>_rw/_ro`, D10) use the published window `core.fn_ui_texts_for({chat_id?,
@@ -762,17 +743,17 @@ fixed texts.
     `{kind:'tpl', value:<key>, params}` with raw values (`core.fn_ui_tpl` + `fn_ui_money`/`fn_ui_num`/`fn_ui_date`/
     `fn_ui_month` (month + year, „04.2027“); keys
     only as complete literals, `locale_lint` checks them). `fn_advisor_review` alerts carry `msg` (sentences), the digest
-    `lines` (null = blank line). The workflow renders them with the ONE renderer `Get-UiRenderLibJs` (also inside the
-    HITL gate): amounts/dates/numbers via Intl in the recipient's locale (`Fmt-MoneyJs`/`Fmt-DateJs` require a locale);
+    `lines` (null = blank line). The sender renders them (service: `provisioning/kern/src/card_text.ts`, n8n: `Get-UiRenderLibJs`):
+    amounts/dates/numbers via Intl in the recipient's locale;
     an LLM only rephrases in the recipient's language and keeps every number. Messages to the LLM (tool results such as
     "cancelled", finance fold hints) are model layer → English.
   - **SQL-rendered documents** (emergency binder, register body) call `core.fn_ui_text(s)` directly; the one date uses
     `core.fn_fmt_date(date, lang)` with the language's `date_pattern` (core manifest `languages.list`, same output as
     Intl). **Bei uns anders:** PostgreSQL has no Intl.
-  - **Welcome:** `core.fn_render_welcome(p_lang text DEFAULT NULL)` (NULL → owner language) — orchestrator `/start`
+  - **Welcome:** `core.fn_render_welcome(p_lang text DEFAULT NULL)` (NULL → owner language) — the service at `/start`
     and the installer (`owner_connect._oc_send_welcome`) share it, incl. the button texts.
   - **`/help`:** one composed text per language in `core.help_catalog` (§3.5).
-- **Own language:** `/language` (hidden alias `/sprache`) sends `core.sub_send_language_picker` in mode `self` (the
+- **Own language:** `/language` (hidden alias `/sprache`) sends the picker (`ingress/menus/language.ts`) in mode `self` (the
   question in all catalog languages, nothing stored until the tap; the `lang:` callback lets a member set only
   themselves). At pairing, Telegram's `from.language_code` is normalised (`agent.fn_normalize_language`) and kept only
   as `agent.pairing_state.language_hint`; after the owner's confirm a member without an own language gets the picker
@@ -780,8 +761,7 @@ fixed texts.
 - **Command menu:** `deploy_workflows.sh _set_bot_command_menus` sets per catalog language `Default+language_code`
   and `Chat(owner)+language_code`, plus both without `language_code` in the owner's language (texts read from the
   tracked `locales/*.json`). **Bei uns anders:** the menu follows the language of the person's Telegram app, not the
-  person's language — n8n has no `setMyCommands` operation and its Telegram credential cannot be used by the HTTP
-  node (no `authenticate`), so a per-person chat menu would need the bot token inside a workflow
+  person's language — a per-person chat menu would have to be set again at every language switch
   ([Bot API order](https://core.telegram.org/bots/api#determining-list-of-commands): Chat+lc beats Chat, no shadowing).
 - **Lint:** `locale_lint` — languages = manifest list, key and placeholder parity, no empty values, no umlaut
   substitutes in German, required keys (`facts.<context>.title`, `monitor_method.<method>`), every catalog key literal in
@@ -794,8 +774,8 @@ fixed texts.
   `debt:`. Installer scripts (`provisioning/*.sh`,
   `provisioning/lib/**/*.sh`): a Telegram text (`text=`/`caption=`, or an argument of a helper that sends it such as
   `notify_owner_telegram`) holds no fixed word in any language, only variables and lookups like
-  `$(pkg_text <pkg> <key>)` / `$(backup_text <suffix>)`; remaining spots carry `debt:`. Behaviour test `scripts/dev/cron_text_test.ps1`
-  (every cron send in the recipient's language, against the mock Telegram/LLM).
+  `$(pkg_text <pkg> <key>)` / `$(backup_text <suffix>)`; remaining spots carry `debt:`. Behaviour tests `provisioning/kern/test/*_crons.test.ts`
+  (every cron send in the recipient's language, cases `cron_text_cases.json`).
 - **Bei uns anders:** plain `{name}` placeholders, no ICU MessageFormat/Fluent (no plural/gender cases in the
   catalog; CLDR: ko has only `other`).
 
@@ -947,7 +927,7 @@ page computes nothing — states, progress and sums come from the DB.
 ### 3.13 `chat_lists` manifest block — lists in the chat
 
 A question for a whole list (all insurances, all accounts …) is answered by the system, not typed by the model: the
-package's read-fn builds the list (rows, groups, sums, symbols, gaps), the one core tool `agent.tool_show_list` renders
+package's read-fn builds the list (rows, groups, sums, symbols, gaps), the one core tool `core:show_list` renders
 and sends it, the model only picks the key and writes at most one sentence afterwards.
 
 ```jsonc
@@ -961,18 +941,17 @@ and sends it, the model only picks the key and writes at most one sentence after
 - **Registry** (host-seeded like `app_screens`, §3.12): `seed_data.sh _seed_chat_lists` replaces the package's rows in
   `core.chat_lists(list_key, package, handler_fn, ord, picture)`; own-schema boundary, `(jsonb)` arity warning; keys are
   unique across packages (unlike §3.12 there is no core exception: core has no list, a core handler would need the `core.*`/`agent.*` boundary first); `fn_pkg_purge_data` deletes the package's rows. `description` (English, no apostrophe) is
-  build data: the binding agent puts its own package's keys and descriptions into the tool description
-  (`Get-ChatListCatalog`). `picture` = key of an image template (`provides.pictures` of the package or of core; core
+  model text: the tool description lists the keys and descriptions. `picture` = key of an image template (`provides.pictures` of the package or of core; core
   ships the generic templates `list` and `progress`, `provides.pictures: [{key, file}]`), empty = text only.
   `list:<package>:<list_key>` must fit Telegram's 64-byte `callback_data` (CHECK `chat_lists_button_fits`). `contract_lint` (43).
 - **Picture cards:** with a `picture` key the tool paints the list on the local card renderer (`127.0.0.1:8085`,
   `provisioning/card_renderer`) and sends one protected photo (`protect_content`) per image: caption = one line (the
   head line, or the gaps question instead of it), button "show as text" (`list:<package>:<list>`, registry handler
-  `core.fn_handle_list_cb`, orchestrator `List route?` → `agent.tool_show_list` with `mode = 'text'`, no model run).
+  `core.fn_handle_list_cb`, then the same sender as text, no model run).
   More than one image: an announcement with the button "whole list as text" first. Any failure (no renderer, budget
   `cards.paint_budget_ms` used up, `missing_glyph`, Telegram refuses) sends the text list. The model sees the same
   tool result either way.
-- **Binding:** an agent binds `core:show_list` with the fixed input `package = '<own package>'` (never `$fromAI`); the
+- **Binding:** an agent binds `core:show_list` with the fixed input `package = '<own package>'` (never chosen by the model); the
   dispatcher only serves lists of that package.
 - **Dispatcher** `core.fn_list_card(p {list, package, chat_id})` (INVOKER under the host credential, never RAISEs):
   registry + package → `unknown_list`; package inactive → `package_inactive`; handler missing → `list_unavailable`;
@@ -985,7 +964,7 @@ and sends it, the model only picks the key and writes at most one sentence after
   `core.fn_ui_money` in the row's currency, dates `core.fn_ui_date`, raw names plain. Helpers `core.fn_list_parts`,
   `core.fn_list_group`, `core.fn_list_count` (`_one`/`_other` keys), `core.fn_list_card_result` (envelope, single group
   without heading, „(ohne Kinder)“ note).
-- **List card v1** (fixture `tests/fixtures/list_card_v1.json`; field names shared with the image template `list`):
+- **List card v1** (fixture `tests/fixtures/list_card_v1.json`, sent through the real path in `provisioning/kern/test/send_tools.test.ts`; field names shared with the image template `list`):
 
 ```jsonc
 { "ok": true, "v": 1, "count": <all entries>, "gaps": { "<code>": n, "total": n },
@@ -1004,10 +983,9 @@ and sends it, the model only picks the key and writes at most one sentence after
   `sum` + `sum_note` repeat the head sum of `headline_note` as money plus a catalog note starting with „zusammen“ (the
   image template takes the big number from them; both null without a sum); `progress.pct` is the bar of a savings goal
   with a target (`finance.fn_goal_progress_pct`, same value as the overview).
-- **Rendering** (`agent.tool_show_list`, node `Render list`): `Get-UiRenderLibJs` formats typed values in the
-  recipient's locale, `Get-CardRenderJs` sets the HTML (line kind `item`: symbol, bold name, value, note, ⚠️ flag); one
-  expandable „Einzelheiten“ box per group, details directly below for a single entry. `const mode = 'text'` is the one
-  place where images or the Telegram table can be chosen later. The tool returns `{sent, count, gaps}` (no copy of the rows: with one the model repeated entries) and a
+- **Rendering** (`packages/core/kern/lib/send_lists.ts`): typed values in the
+  recipient's locale, `card_html.ts` sets the HTML (line kind `item`: symbol, bold name, value, note, ⚠️ flag); one
+  expandable „Einzelheiten“ box per group, details directly below for a single entry. The tool returns `{sent, count, gaps}` (no copy of the rows: with one the model repeated entries) and a
   note: one short sentence, or one sentence about the gaps plus one question.
 
 ### 3.14 `rate_providers` manifest block — exchange rates for a second currency
@@ -1074,8 +1052,8 @@ before saving it as a trigger). The narrow package role `<pkg>_ro` cannot serve 
   "Core gets no core_rw/_ro" rule in §2 which is about isolation roles). In `agent` + `core` it reads **only an
   allowlist** (Owner decision): the list and the reason per entry are in
   `packages/core/db/util/util_create_core_ro.sql`; a new table stays invisible until it is listed there
-  (`tests/db/core/test_core_ro_allowlist.sql`); `core.backup_key` is REVOKEd from it (backup key). The core-agent n8n
-  read credentials (`__CRED_POSTGRES_CORE_RO__`) connect as `core_ro`. Write-safety for LLM-authored SQL is
+  (`tests/db/core/test_core_ro_allowlist.sql`); `core.backup_key` is REVOKEd from it (backup key). The free SQL of the core agents
+  runs as `core_ro`. Write-safety for LLM-authored SQL is
   preserved (read-only role) — the reason a read role exists at all.
 - **Package opens a read window (declaration vs. execution):** when a domain package is provisioned,
   `core.fn_provision_package_roles('<pkg>')` **unconditionally** grants `core_ro` `SELECT` on schema `<pkg>`
@@ -1091,12 +1069,12 @@ before saving it as a trigger). The narrow package role `<pkg>_ro` cannot serve 
   the install passes `per_user` read from the manifest, because the registry is only seeded afterwards). Row-level: RLS hides per_user context rows (`<base>__<person_id>`) and person plans
   (`agent.advisor_plans.person_id NOT NULL`) from `core_ro`; `util_create_core_ro.sql` denies chat memories,
   pairing codes, raw ingress and open card texts. A person reads their own data only through a **bound DEFINER
-  window** called with the build-fixed `chat_id` under a non-free-SQL credential; such a window returns nothing
+  window** called with the `chat_id` of the run under a non-free-SQL credential; such a window returns nothing
   for per_user data when `core.fn_is_free_sql_session()` (login role `*_ro` — the `chat_id` would be LLM-chosen).
   The menu windows (`core.fn_onboarding_overview`, `core.fn_advisor_plan_status`, `core.fn_get_next_step`,
   `core.fn_reminders_overview`) are revoked from `core_ro`: menus, router and guide read them with the main credential.
   **Accepted residual (status metadata, no content):** `core.fn_onboarding_status` takes a `chat_id` and stays
-  executable by `core_ro`/`<pkg>_ro`, because the deterministic gate nodes share those login roles; it reveals only
+  executable by `core_ro`/`<pkg>_ro`, because package agents read it under those login roles; it reveals only
   which onboarding sections a person finished.
 - **The package only DECLARES, the host EXECUTES.** Package SQL contains **no** `GRANT`/`CREATE|ALTER ROLE`
   and references no foreign schema (only `EXECUTE` on published core read-fns). The sole privilege authority
@@ -1104,11 +1082,11 @@ before saving it as a trigger). The narrow package role `<pkg>_ro` cannot serve 
   the package's preferred views as **data**; the host role is always `core_ro` (granted unconditionally). Enforcement: structural (the host fn
   cannot target a foreign schema) + a boundary lint (package SQL has no role-DDL / foreign grant) as
   defense-in-depth.
-- **Read-surface descriptions are package-contributed (built, Phase B):** the SELECT-node descriptions of the
-  core agents are **assembled build-time** from a core base + every package's `read_surface.preferred_views`
-  (`build.ps1 $ReadSurfaceList`; `agent.monitor` lists the views per package, `agent.guide` names "the schema of
-  every ACTIVE package"). Build set = repo tree, not the installed set: a view of an uninstalled package simply
-  fails the dry-run (graceful) — no per-install rebuild.
+- **Read-surface descriptions are package-contributed (built, Phase B):** the `postgres_select` descriptions of the
+  core agents are assembled at start from a core base + every package's `read_surface.preferred_views`
+  (`packages/core/kern/lib/manifests.ts`; `agent.monitor` lists the views per package, `agent.guide` names "the schema of
+  every ACTIVE package"). Source = the bundled packages, not the installed set: a view of an uninstalled package simply
+  fails the dry-run (graceful).
 
 Verified: `tests/db/finance/test_finance_isolation.sql` (finance_ro VF3 + `core_ro` reads finance read-only +
 `core.backup_key` denied + `finance_rw` write-roundtrip).
@@ -1148,15 +1126,14 @@ Opus arbiter) — do not re-open without new evidence.
 
 ---
 
-## 5. Service alias (D9, build-time)
+## 5. Service alias (D9)
 
 The host declares its public service surface in `core/manifest.json` → `provides.services`: a
-`{ alias → workflow-name }` map (bare keys, e.g. `human_approval → agent.tool_human_approval`,
-`load_config → core.sub_load_config`). Packages reference a service as **`core:<name>`** (the provider
-namespace lives in the value, not the field name). At build time `build.ps1`'s `Resolve-CoreServiceAlias`
-dereferences `core:<name>` → the physical workflow **name** (from `provides.services`), and the existing
-`Get-WorkflowIdByName` resolves the name → id from the **tracked file state** — `build.ps1` has **no DB
-access**, so resolution is manifest + filename, never the DB. Deploy stays id-preserving.
+`{ alias → name }` map (bare keys, e.g. `web_search → agent.tool_web_search`). Packages reference a service as **`core:<name>`** (the provider
+namespace lives in the value, not the field name). The loader of the service (`provisioning/kern/src/loader.ts`) resolves
+`core:<name>` to the tool file; the names `agent.tool_*` are only names. A core service that still runs in n8n (`doubleForm`,
+`scripts/build/layout_lint_allowlist.json`) resolves for other workflows through `build.ps1` (`Resolve-CoreServiceAlias`),
+from manifest + filename, never the DB.
 
 The DB table **`core.services`** (formerly `core.core_services`) holds the same alias→id map as **declared
 state** plus the owning `package` column: `seed_data` materializes it generically from `provides.services`
@@ -1168,7 +1145,7 @@ map is WS-B8, not the seeding here.)
 
 The lint (SC1, `contract_lint.ps1`) allows only the aliases a package declares in `consumes.services`
 (entries are `core:<name>`, identical to the build-def reference token → direct set check), checks every
-`provides.services` value resolves to **exactly one** real core workflow (ambiguous `.name` → `_seed_services`
+`provides.services` value resolves to **exactly one** real core tool or workflow (ambiguous `.name` → `_seed_services`
 id-collision), and that every `consumes.services` entry names a real provided service.
 
 ### 5.1 Cross-package tool services
@@ -1193,8 +1170,8 @@ binds only the first two); `finance` → `search_price` behind a button.
   from `chat_id`, unresolved = denied?). A refusal reaches the model as data `{ok:false, error, hint}` (`unknown_service` /
   `package_unavailable` / `not_permitted`; `dispatch_unavailable` when the check itself fails). A consumer therefore starts
   and runs without the provider package.
-- **Button.** A handler returns `run {service, args, tap}`; `core.sub_run_tapped` posts it to `POST /services`
-  (`provisioning/kern/src/tapped.ts`: same check, then the service file) and sends what `core.fn_tap_result` makes of the
+- **Button.** A handler returns `run {service, args, tap}`; `provisioning/kern/src/tapped.ts` runs the service file after
+  the same check and sends what `core.fn_tap_result` makes of the
   result.
 - **Fail-closed** on a check error, unlike the package gate of an agent (a tool does not re-check itself). Decision point
   in the DB = the PEP/PDP pattern of `core.fn_dispatch_callback`.
@@ -1211,7 +1188,7 @@ binds only the first two); `finance` → `search_price` behind a button.
 `core.package_registry` is the install/status truth; `core.fn_pkg_register / _set_status /
 _check_deps / _remove` are the DB steps. Status lifecycle is **two-stage** `installing → active ⇄ inactive`
 (`active` is always set **last** = atomic convergence deploy, R7; the `installed` value stays in the CHECK
-but is unused — KISS, the pre-router only reads `active`, M1). The CLI verbs (`pkg_lifecycle.sh`):
+but is unused — KISS, the gate only reads `active`, M1). The CLI verbs (`pkg_lifecycle.sh`):
 `catalog · list · install [<pkg>…] [--no-seed] · reconfigure · activate · deactivate · uninstall [--keep-data|--purge] · doctor`.
 
 **Installed set (Install-UX-Phase 4, apt/dnf model).** A fresh install brings **core only**; packages are added
@@ -1242,28 +1219,21 @@ the 2 role creds + the declared external-API creds — id-stably upserted). A la
 `--no-seed` skips **only** `<pkg>.onboarding_state` — restore brings it — code-seeds always run; **(5b)** the
 buffered answers to askable config entries, §3.6) **(6) deploy**
 (only the package's workflows by `provides.agents` name-prefix; credential remap by **name resolution** against
-live n8n, no remap-file) **(7) active** (`fn_pkg_set_status active`, last → pre-router routes immediately).
+live n8n, no remap-file) **(7) active** (`fn_pkg_set_status active`, last → the router reaches its agent immediately).
 `deactivate`/`activate` are **pure runtime** (status flip, no redeploy) — enforced by the **routing
 status gate (R4, WS-B8)**: before a package agent runs, **before the LLM**, the service `kern` reads
 `core.fn_package_status` (`gates.packageActive` in the agent file) and declines with `{ok:false,error:'package_inactive'}` when the package is not `active`. A DB-read error fails **open** (lifecycle gate, not a security quarantine), an explicit non-`active`
 status fails **closed**. Package **crons** are gated too (F9): the scheduler of the service starts one only when
 `core.fn_package_active('<pkg>') AND core.fn_config_get('<pkg>','cron_enable','<cron>')='true'` (fail-closed; `enableKey: null` = no switch of its own, only the package check).
 
-**Reaching package agents from core — the dispatcher (Install-UX-Phase 4).** n8n (verified at 2.21.7 and 2.44.4, pin → `provisioning/provision.sh`) refuses to
-**activate** a workflow whose *literal* `executeWorkflow` target does not exist (`workflow-validation.service.ts`;
-expression ids `=…` are skipped). A core workflow with a literal reference to a package workflow therefore makes
-core unusable without that package (a deaf bot after a core-only install or an uninstall). Rule: **no core
-workflow references a package workflow literally** (`workflow_lint` seam check). The orchestrator's router tools,
-onboarding arms and command arms call **`agent.sub_dispatch_agent`** with build-time fixed inputs
-(`workflow_id`, `package` + `task`/`chat_id`/`call_depth`; the package's display name + the hints come from the
-text catalog in the sender's language at runtime, §3.11); the dispatcher asks
-`core.fn_package_status` (`{ok, status, reason: not_installed|incomplete|inactive, is_owner}`) and only then calls
-the agent by **expression id** (`waitForSubWorkflow`, HITL waits propagate). Not usable → a friendly
-`{ok:false, output}` (the owner gets the CLI hint `lifeagents package install|activate <pkg>`). `call_depth` is
-passed through unchanged (the dispatcher is a `sub`, not an agent hop). `contract_lint` re-checks the lost static
-edge (each dispatcher target's trigger declares `task`/`chat_id`/`call_depth`). The onboarding menu labels
+**Reaching package agents from core (Install-UX-Phase 4).** Core has to run without any domain package: the router offers the
+agents of every bundled package, and the service asks `core.fn_package_status`
+(`{ok, status, reason: not_installed|incomplete|inactive, is_owner}`) before it runs one. Not usable → a friendly answer in the
+sender's language (the owner gets the CLI hint `lifeagents package install|activate <pkg>`). In n8n **no core workflow references a
+package workflow literally** (`workflow_lint` seam check): n8n refuses to activate a workflow whose literal target does not exist.
+The onboarding menu labels
 sections of non-active packages „nicht installiert" (`fn_onboarding_overview.active_packages`) and then adds a footer with
-the server command (Install-UX-Phase 6; hiding them is impossible — n8n keyboards are build-time, n8n#19955); the Telegram
+the server command (Install-UX-Phase 6); the Telegram
 command menu (`setMyCommands`) is built from core + **active** packages and re-set on every status change.
 
 **Uninstall (per-package, WS-2/Phase-4a — built consumer).** `lifeagents package uninstall <pkg>
@@ -1322,8 +1292,7 @@ fall with `DROP SCHEMA <pkg> CASCADE`.
     backup key, instruction contexts, the package fact skeletons (emptied) and a setting without a default (the
     installer asked for it). Every other setting returns to its default. A running update order stays, the runner has
     to finish it.
-  - Not covered by the function: n8n reads a schedule only on deploy (the service `kern` at runtime), so run `lifeagents update` afterwards if one was
-    changed; the usage log also lives in the gateway file (62 days) and the next import brings it back.
+  - Not covered by the function: what the LLM gateway logged before the agents moved to the service stays in its file for up to 62 days.
   - **A package adds a table that only the installation fills ⟹ mark it in the init file**, which runs on every update
     and so reaches existing databases (`IS NULL` takes a marker away again). Never mark a table that carries persons or
     chats, or that a cron or a tool fills from household data: prices, rates and other caches come back with the next
@@ -1398,26 +1367,26 @@ wird unten als „bei uns anders"-Notiz festgehalten (damit sie nicht je Paket r
 | **Plan-/Prosa-Kontext** | `agent.advisor_plans` (`(domain, person_id)`-keyed seit P0c, draft/active, versioniert) + `core_contexts`-Prosa; Sektionen via `tool_propose_plan_topics` (Themen-Karte, gespeichert beim Tipp; kleine Änderung am gültigen Plan: gleich im Entwurf, eine Frage `plan_change`)/`tool_publish_plan`; Fakten-Header via Renderer. scope/Person aus der `core.context_scopes`-Registry (household → `person_id` NULL; per_user → Sender via `fn_resolve_sender`, Prosa-Doc suffigiert). Domain→Context-Map aus `core.advisors.plan_context`. | `financial_planning` (household) / `career_planning` (per_user) | `db_test fn_advisor_save_section`/`_publish_plan`/`advisor_plans_person_keying` |
 | **Instruktions-Kontext** | seedbare `.md` (Frontmatter `description`/`agent_name`/`load_strategy`), `managed_by='seed'`, in `protected_contexts` | `finance_advisor_instructions` (`packages/<pkg>/contexts/*.md`) | `doc_lint`, Seed |
 | **Write-fn** | `fn_<tool>(p jsonb)` atomar → `{ok:true, …post_state}` \| `{ok:false, reason}` (korrigierbar, kein RAISE) \| RAISE (unrecoverable → errorWorkflow); abgeleitete Werte **DB-seitig** | `finance.fn_book_transaction` | `db_test test_fn_<name>` (Happy + {ok:false}) |
-| **Write-Tool** | Dienst kern: eine Datei je Werkzeug mit `defineWriteTool` (`fields` → `params` löst Namen auf und lehnt ab → Probelauf der `write.fn` → `card` → Freigabe, Stufe aus dem `approval_matrix`-Block des Paket-Manifests, §3.10 → Write-fn → `result`); Ablauf in `provisioning/kern/src/write_tool.ts`. Core-Werkzeuge in n8n: Sub-Workflow Trigger→Resolve→Check→HITL-Gate (`agent.tool_human_approval`)→Write-fn→Return; `Build-Trigger`+`$fromAI` an ZWEI Stellen; `_manifest` (Category/Examples) ODER `@{ Internal = $true }` (genau eins); genau EINE Top-Level-`Build-*` je `tools/`-Def (Builder-Discovery `scripts/build/lib/builder_discovery.ps1`, keine Registry) | `packages/finance/kern/tools/book_transaction.ts` | `approval_lint`, Lader (`loader.ts`), `write_tool.test.ts` und die Karten-Tests des Pakets in `provisioning/kern/test/`; n8n: `mock_route`, `-VerifyCatalog` |
+| **Write-Tool** | Dienst kern: eine Datei je Werkzeug mit `defineWriteTool` (`fields` → `params` löst Namen auf und lehnt ab → Probelauf der `write.fn` → `card` → Freigabe, Stufe aus dem `approval_matrix`-Block des Paket-Manifests, §3.10 → Write-fn → `result`); Ablauf in `provisioning/kern/src/write_tool.ts`. | `packages/finance/kern/tools/book_transaction.ts` | `approval_lint`, Lader (`loader.ts`), `write_tool.test.ts` und die Karten-Tests des Pakets in `provisioning/kern/test/` |
 | **Read-Pfad** | `postgres_select` (`<pkg>_ro`, `onError continue`) · `load_context` · publizierte Views; Manifest `read_surface` | finance `account_overview` + `read_surface`-Block | `contract_lint` |
 | **Cross-Paket-Read** (optional-provider, §4.2) | Provider veröffentlicht provider-eigene Lese-fn + `provides.reads`; Consumer `consumes.reads` + **Doppel-Guard** (`fn_package_active`+`to_regprocedure`)+graceful NULL; Oberfläche A=plain fn render-at-fetch (kein Grant), C=DEFINER+Grant unter `<pkg>_ro`; KEIN generischer Core-Dispatcher (1 Konsument) | finance `fn_liquidity_snapshot()`→career `fn_runway`/Runway-Zeile (WS-5) | `contract_lint` (consumes.reads↔provides.reads), `role_test_lint` (Oberfläche-C DEFINER+`_ro`-Grant ⟹ `SET LOCAL ROLE`-Perspektiv-Test-Pflicht), `db_test test_fn_runway`/`_render_career_planning` |
 | **Paket-Tool-Service** (Cross-Paket-Werkzeug, §5.1) | Nur im Dienst kern. Provider: Objekt-Form in `provides.services` ({workflow, description, permission, inputs}) + Datei `kern/tools/<name>.ts` (für einen Knopf `kern/services/<name>.ts`); Konsument: `consumes.services` `<pkg>:<alias>` + `use: '<pkg>:<alias>'` im Agenten; Laufzeit: `services.ts` fragt vor jedem Aufruf aus einem fremden Paket `core.fn_resolve_service` (Service/Paket/Absender, fail-closed) | paperless `search_documents`/`get_document`/`ask_documents` → finance (ohne `ask_documents`)/finance_advisor/career_advisor/estate_advisor; Knopf: finance `search_price` | `contract_lint` (6 Objekt-Form), Lader (Bindung ↔ Manifest), `workflow_lint` (Fremd-Paket-Naht), `db_test test_fn_resolve_service`, `services.test.ts`, `tapped.test.ts` |
-| **Cron** | Dienst kern: eine Datei je Zeitplan mit `defineCron` (`scheduleKey`, `enableKey`), den Zeitplan `config.schedule.<job>` liest der Dienst zur Laufzeit; Core in n8n: dedizierter `cron.*.ps1`, Schedule als Deploy-Platzhalter (`Build-ScheduleTrigger -ScheduleKey`, nie eingebacken); Schwellen zur Laufzeit via `fn_config_require` (kein Ersatzwert im Code); F9-Gate `fn_package_active AND fn_config_get(cron_enable)`; **zwei Toggle-Muster nach `cron_enable`-Default** (Opt-in `value=false`: `cron_on:<key>` Setup + `cron_off:<key>` Laufzeit, Re-Aktivieren per `/reminders`; always-on `value=true`: Plumbing nur Konsole, registrierte Erinnerungen an der Karte + `/reminders`) — s. Cron-Toggle-Modell unten; errorWorkflow auto; jede Sendestelle mit Klasse im Manifest-Block `messages` | `cron.advisor_review.ps1` (opt-in, `cron_off`-Knopf) / `tools/publish_plan.ps1` (opt-in `cron_on`-Emitter, **kein** Cron) / `packages/finance/kern/crons/remind_account_short.ts` (always-on) | `config_test`, `cron_toggle_lint`, `db_test` |
-| **Config-Eintrag** (§3.6) | Manifest `config.<cat>.<key> = {value, description, summary, type?, minimum?, maximum?, managed_by?}` → `_seed_package_config` → `core.fn_config_seed` (conffile); Wert-Typ = DB-Gesetz (`trg_config_check_value_type`, nur bei Wertänderung; Seed setzt typ-ungültige Altwerte zurück); `managed_by system` = ausgeblendet; Verbraucher lesen zur Laufzeit (`core.fn_config_get`/`core.sub_load_config`). **Bei uns anders:** die Form-/Typ-Prüfung der Manifest-Felder lebt in `config_test` (nicht in `contract_lint` 12e/12f), weil sie denselben Wert-Prüfer braucht, der `core.fn_config_value_valid` spiegelt (Standardwerte + gemeinsame Cron-Fallliste) — ein Split doppelte ihn | `finance.reconcile_overdue_days` (integer ≥ 1), `core` `schedule.*` (cron), `api.core_version` (system) | `config_test` (2–4), `test_config_value_checks.sql`, `contract_lint` 12f (`summary`) |
-| **Agent** | Dienst kern: eine Datei mit `defineAgent`: `gates` (Paket aktiv, Haushalt zuerst), `refuse` = eigenes Tor des Pakets, Werkzeuge per `use: '<pkg>:<name>'`, Memory `agent.<agent>_chat_memory`, `maxIterations`-Deckel; Ablauf in `provisioning/kern/src/agent.ts`. Core-Agenten in n8n: Load-Config → `New-ModelSelectorBundle` → Tool-Bindings (`New-AdvisorToolNode`) → LM-Chat → Memory | `packages/finance/kern/agents/finance_advisor.ts` | Lader (`loader.ts`), `agent.test.ts`, `orch_test`; n8n: `infra_test` (Depth-Gate) |
+| **Cron** | Dienst kern: eine Datei je Zeitplan mit `defineCron` (`scheduleKey`, `enableKey`), den Zeitplan `config.schedule.<job>` liest der Dienst zur Laufzeit; Schwellen zur Laufzeit via `fn_config_require` (kein Ersatzwert im Code); F9-Gate `fn_package_active AND fn_config_get(cron_enable)`; **zwei Toggle-Muster nach `cron_enable`-Default** (Opt-in `value=false`: `cron_on:<key>` Setup + `cron_off:<key>` Laufzeit, Re-Aktivieren per `/reminders`; always-on `value=true`: Plumbing nur Konsole, registrierte Erinnerungen an der Karte + `/reminders`) — s. Cron-Toggle-Modell unten; errorWorkflow auto; jede Sendestelle mit Klasse im Manifest-Block `messages` | `packages/core/kern/crons/review.ts` (opt-in, `cron_off`-Knopf) / `packages/core/kern/tools/publish_plan.ts` (opt-in `cron_on`-Emitter, **kein** Cron) / `packages/finance/kern/crons/remind_account_short.ts` (always-on) | `config_test`, `cron_toggle_lint`, `db_test` |
+| **Config-Eintrag** (§3.6) | Manifest `config.<cat>.<key> = {value, description, summary, type?, minimum?, maximum?, managed_by?}` → `_seed_package_config` → `core.fn_config_seed` (conffile); Wert-Typ = DB-Gesetz (`trg_config_check_value_type`, nur bei Wertänderung; Seed setzt typ-ungültige Altwerte zurück); `managed_by system` = ausgeblendet; Verbraucher lesen zur Laufzeit (`core.fn_config_get`). **Bei uns anders:** die Form-/Typ-Prüfung der Manifest-Felder lebt in `config_test` (nicht in `contract_lint` 12e/12f), weil sie denselben Wert-Prüfer braucht, der `core.fn_config_value_valid` spiegelt (Standardwerte + gemeinsame Cron-Fallliste) — ein Split doppelte ihn | `finance.reconcile_overdue_days` (integer ≥ 1), `core` `schedule.*` (cron), `api.core_version` (system) | `config_test` (2–4), `test_config_value_checks.sql`, `contract_lint` 12f (`summary`) |
+| **Agent** | Dienst kern: eine Datei mit `defineAgent`: `gates` (Paket aktiv, Haushalt zuerst), `refuse` = eigenes Tor des Pakets, Werkzeuge per `use: '<pkg>:<name>'`, Memory `agent.<agent>_chat_memory`, `maxIterations`-Deckel; Ablauf in `provisioning/kern/src/agent.ts`. | `packages/finance/kern/agents/finance_advisor.ts` | Lader (`loader.ts`), `agent.test.ts`, `conversation_test` |
 | **Registry** | im Manifest deklarieren → `seed_data.sh _seed_*` upsertet generisch (`package=$pkg`, **kein** Core-Paket-Literal) → Core-Dispatcher via dynamic `EXECUTE format(...)` (`to_regprocedure`-Guard, INVOKER, pinned `search_path`) | `core.context_validators`/`advisors` + `core.fn_advisor_review_evaluate`; **Callback:** `core.callback_handlers`+`core.fn_dispatch_callback` | `db_test`, `contract_lint`, `core_literal_lint` |
 | **Callback-Handler** | NEUER Paket-Prefix = **nested Daten-Zeile** in `core.callback_handlers` (`prefix→{handler_fn, member_permeable}`), dispatch via die generische `extra`-Fallback-Verzweigung; die direkt-verdrahteten Core-Prefixes stehen nicht in der Registry (Multi-Node-Ketten). **`member_permeable`** (bool, **fail-closed** DEFAULT false) = darf ein aufgelöstes Nicht-Owner-Mitglied den Prefix auslösen? Der Dispatcher `core.fn_dispatch_callback` enforced es (re-resolvt den Sender selbst: owner/member/unresolved), die FEINE Auth (adults_only/Per-Item-Eigentum) macht der Handler; Owner-Admin-Prefixes (nicht in der Registry) sind für Mitglieder strukturell unerreichbar (`unknown_callback_prefix`) | `learn:` (direkt) · z. B. `job:`/`est:`/`lang:`/`rem:`/`plan:`/`handoff:` (Registry, vollständig: `callback_handlers` in `packages/core/manifest.json`; `member_permeable=true`; `lang:` = Sprach-Picker, Owner jede Person, Mitglied nur sich; `plan:` = Plan-Schritt, Mitglied bekommt den Handler-Toast; `handoff:` = Durchgehen vereinbarter Plan-Eintraege) | `real_ingress` (ri19–21, ri23–24), `contract_lint` (9b), `db_test test_fn_set_person_language` |
-| **Fester Nutzertext** (Textkatalog, §3.11) | Text nie als Literal im Build-Def/SQL, sondern Key in `packages/<pkg>/locales/<code>.json` (alle Sprachen der Core-Liste, ganze Sätze, `{platzhalter}`); Laufzeit-Lookup über `core.fn_ui_text(s)` in der Sprache des Empfängers (`agent.fn_person_lang`); HITL-Karte = `card` des Werkzeugs, in n8n `New-HitlSummary` (Keys + typisierte Rohwerte, das Gate rendert je Empfänger); Workflow-Text = `t`-Map + `Get-UiTextExpr`; DB-Toast = `core.fn_ui_text` mit der Sprache des Tippenden | `packages/finance/kern/tools/book_transaction.ts`; Orchestrator-Toasts (`Resolve callback sender` → `t`); `estate.fn_handle_case_task_callback` | `locale_lint`, `ui_literal_lint` (Ratchet), `workflow_lint` (HITL-Summary strukturiert, echte Umlaute), `hitl_gate_test` (hitl08), `real_ingress_test` (ri30–ri37) |
+| **Fester Nutzertext** (Textkatalog, §3.11) | Text nie als Literal im Code/SQL, sondern Key in `packages/<pkg>/locales/<code>.json` (alle Sprachen der Core-Liste, ganze Sätze, `{platzhalter}`); Laufzeit-Lookup über `core.fn_ui_text(s)` in der Sprache des Empfängers (`agent.fn_person_lang`); HITL-Karte = `card` des Werkzeugs (Keys + typisierte Rohwerte, der Dienst rendert je Empfänger); DB-Toast = `core.fn_ui_text` mit der Sprache des Tippenden | `packages/finance/kern/tools/book_transaction.ts`; `estate.fn_handle_case_task_callback` | `locale_lint`, `ui_literal_lint` (Ratchet), `card_text.test.ts`, `ingress_cases.test.ts` (ri30–ri37) |
 | **App-Bildschirm** (Mini-App, §3.12) | Manifest-Block `app_screens` → `_seed_app_screens` **ersetzt** die Zeilen des Pakets (DELETE+INSERT; bei uns anders als upsert-only: ein entfernter Bildschirm bleibt nicht als tote Navigation stehen) → `core.app_screens` → Dispatcher `core.fn_app_screen` (initData, Person, Schalter, `fn_package_active`+`to_regprocedure`) → `<pkg>.fn_app_screen_<screen>(jsonb)` = DEFINER-Fenster, löst die Rolle selbst auf (nur owner/partner = Haushalt), liefert das View-Modell mit typisierten Text-Verweisen | `finance.fn_app_screen_overview` | `contract_lint` (29/29b), `db_test test_fn_app_screen`/`test_fn_app_screen_overview`/`test_fn_pkg_purge_data`/`test_role_permissions`, `app_endpoint_test` |
 | **Wartende Sache („Was ist offen?“)** (§6) | Konventions-Hook `<pkg>.fn_open_items(jsonb)` (STABLE, liest nur, fragt `core.fn_reminder_allowed` selbst; gültig ist die Sache, nicht die Frage dazu) → `core.fn_open_items` → App oben (`core.fn_app_nav`), Chat (`core.fn_open_items_message`), Tipp `open:<key>` (`core.fn_handle_open_cb`); jede ungefragte Nachricht nennt im Manifest `messages_open` ihren Eintrag oder den Grund | `finance.fn_open_items` | `cron_toggle_lint` (l), `tests/db/core/test_fn_open_items.sql`, `tests/db/finance/test_fn_open_items.sql` |
-| **Sache in der Morgen-Nachricht** | Konventions-Hook `<pkg>.fn_morning_due(jsonb)` (Eingabe `{person_id, chat_id, role}`; prüft Fälligkeit und `core.fn_reminder_allowed` selbst, reserviert über `core.fn_morning_reserve`) → `[{key, latches}]`, für eine Quelle, die wirft, `{source, error}` statt eines Abbruchs; `key` = Schlüssel aus `fn_open_items`, dessen Eintrag dazu `news` trägt (ein Satz und `reply` = `{text, buttons, parts?, picture?, note?}`, die ganze Nachricht nach dem Tipp) → `core.fn_morning_claim` → `core.cron_morning` (eine Sache: direkt ihre Nachricht; mehrere: Sammel-Nachricht mit einem Knopf `open:m:<key>` je Sache) → `core.fn_morning_done` hält den Merker nach dem Senden fest; scheitert das Senden, kommt alles am nächsten Tag wieder. Was nur einmal gesagt werden muss und an keinem Bestand hängt (Störung, Neues zu Mitgliedern), liegt als Notiz in `agent.morning_notes` (`core.fn_morning_note`), weil es sonst nirgends abzuleiten ist; nach 30 Tagen weg, nicht gesichert, beim Entfernen der Person mitgelöscht. Der Bot schickt Standard-Nachrichten nie über einen eigenen Zeitplan (→ `docs/reference/ui.md` Regel 23) | `finance.fn_morning_due` | `cron_toggle_lint` (Budget-Weg `morning`; l: kein anderer Zeitplan schickt eine Standard-Nachricht), `tests/db/core/test_fn_morning_claim.sql`, `cron_text_test` |
-| **Liste im Chat** (§3.13) | Manifest-Block `chat_lists` → `_seed_chat_lists` ersetzt die Zeilen des Pakets (DELETE+INSERT) → `core.chat_lists` → Verteiler `core.fn_list_card` (INVOKER, nur Host-Credential, Chat-Tor `core.fn_sender_sees_household`, Paket fest gebunden, Deckel 40) → Handler `<pkg>.fn_list_card_<key>` (DEFINER-Lesefenster, Listen-Karte v1, typisierte Werte) → Kern-Werkzeug `agent.tool_show_list` (Renderer `Get-CardRenderJs`, Zeilenart `item`) | `finance.fn_list_card_accounts` + `finance` Manifest `chat_lists` | `contract_lint` 43, `db_test test_fn_list_card*` + `test_fn_pkg_purge_data` + `test_role_permissions`, `workflow_lint` (Listen-Renderer), `app_endpoint_test` (5c) |
+| **Sache in der Morgen-Nachricht** | Konventions-Hook `<pkg>.fn_morning_due(jsonb)` (Eingabe `{person_id, chat_id, role}`; prüft Fälligkeit und `core.fn_reminder_allowed` selbst, reserviert über `core.fn_morning_reserve`) → `[{key, latches}]`, für eine Quelle, die wirft, `{source, error}` statt eines Abbruchs; `key` = Schlüssel aus `fn_open_items`, dessen Eintrag dazu `news` trägt (ein Satz und `reply` = `{text, buttons, parts?, picture?, note?}`, die ganze Nachricht nach dem Tipp) → `core.fn_morning_claim` → Zeitplan `core.morning` (eine Sache: direkt ihre Nachricht; mehrere: Sammel-Nachricht mit einem Knopf `open:m:<key>` je Sache) → `core.fn_morning_done` hält den Merker nach dem Senden fest; scheitert das Senden, kommt alles am nächsten Tag wieder. Was nur einmal gesagt werden muss und an keinem Bestand hängt (Störung, Neues zu Mitgliedern), liegt als Notiz in `agent.morning_notes` (`core.fn_morning_note`), weil es sonst nirgends abzuleiten ist; nach 30 Tagen weg, nicht gesichert, beim Entfernen der Person mitgelöscht. Der Bot schickt Standard-Nachrichten nie über einen eigenen Zeitplan (→ `docs/reference/ui.md` Regel 23) | `finance.fn_morning_due` | `cron_toggle_lint` (Budget-Weg `morning`; l: kein anderer Zeitplan schickt eine Standard-Nachricht), `tests/db/core/test_fn_morning_claim.sql`, `core_crons.test.ts` |
+| **Liste im Chat** (§3.13) | Manifest-Block `chat_lists` → `_seed_chat_lists` ersetzt die Zeilen des Pakets (DELETE+INSERT) → `core.chat_lists` → Verteiler `core.fn_list_card` (INVOKER, nur Host-Credential, Chat-Tor `core.fn_sender_sees_household`, Paket fest gebunden, Deckel 40) → Handler `<pkg>.fn_list_card_<key>` (DEFINER-Lesefenster, Listen-Karte v1, typisierte Werte) → Werkzeug `packages/core/kern/tools/show_list.ts` (Renderer `card_html.ts`, Zeilenart `item`) | `finance.fn_list_card_accounts` + `finance` Manifest `chat_lists` | `contract_lint` 43, `db_test test_fn_list_card*` + `test_fn_pkg_purge_data` + `test_role_permissions`, `workflow_lint` (Listen-Renderer), `app_endpoint_test` (5c) |
 | **Wechselkurs-Anbieter** (§3.14) | Manifest-Block `rate_providers {rate_fn}` → `_seed_rate_providers` ersetzt die Zeile des Pakets → `core.rate_providers` → `core.fn_currency_rate` (INVOKER, `to_regprocedure` + `fn_package_active`, Fehler = kein Kurs) → Verbraucher `core.fn_get_llm_cost_report` (Block `converted`, Anzeige-Währung aus `core.config cost.display_currency`) | `finance.fn_fx_rate` | `db_test test_fn_currency_rate`/`test_fn_pkg_purge_data`/`test_role_permissions`, `app_endpoint_test` (5d), `contract_lint` (46), `core_literal_lint` |
 | **Prompt-Art der offenen Frage** (§2 `prompt_kinds`) | Manifest-Block `prompt_kinds` → `_seed_prompt_kinds` upsertet die Arten des Pakets → `core.prompt_kinds` (`answer_fn`, `on_reply`) → Tipp `q:<id>:<key>` über `core.fn_answer_chat_prompt` (Dispatch per `EXECUTE`, schließt die Frage nur bei `ok:true`; eine endgültige Ablehnung schließt die answer_fn selbst) → `<pkg>.fn_prompt_answer_<kind>(jsonb)`; angelegt wird die Frage nur über `core.fn_queue_package_prompt`, gesendet über `core:send_chat_prompt`: Standard aus der Morgen-Nachricht (`finance.fn_price_up_morning`), Dringendes aus einem eigenen Cron (`ctx.duePrompt`). **Bei uns anders:** „Konto wird knapp“ läuft stündlich statt täglich (ein beschäftigter Chat verschiebt die Warnung sonst um einen Tag), geht nur an den Owner, belegt den Slot als `deadline` (weder Tagesgrenze noch Pause halten sie auf), merkt sich die Lage in `core.notification_state` statt in einer eigenen Tabelle (es gibt keine Antwort zu speichern) und baut eine nie bestätigte Meldung neu (ihre Zahlen altern) | `core.fn_prompt_answer_hint` (Init-Art) / `finance.fn_prompt_answer_price_up` | `contract_lint` (35, 44, 45), `db_test test_chat_prompts` |
 | **Monitor-Beschaffungs-Methode** (Phase B, §3.9) | Manifest-Block `monitor_acquisition_methods` → `core.monitor_acquisition_methods` (Core-Builtins web_search/sql/none fest, Paket-Methoden per Registry-Dispatch, `to_regprocedure`-Guard) + FK von `monitor_triggers.acquisition_method` + `validate_fn` im BEFORE-Trigger; nicht verfuegbar → Trigger geparkt | finance `fx_rate` | `contract_lint` (18), `db_test test_monitor_acquisition_methods`/`test_core_only` |
 | **Daten-Lebenszyklus** (Phase B, §6) | Werkszustand-Reset deny-by-default ueber Tabellen-Marker `lifecycle:reference` / Schema-Marker `lifecycle:reset-skip` (kein Paket-Code); E2E-Cleanup = Konventions-Hook `<pkg>.fn_clear_e2e_data(text)` (Muster `<pkg>.onboarding_state`) | finance/career/estate (paperless No-op, leeres Schema) | `contract_lint` (17), `db_test test_fn_reset_user_data`/`test_fn_clear_e2e_data`/`test_core_only` |
-| **Command-Handler** (WS-5) | NEUER Paket-Slash-Command = Eintrag im Manifest-`commands`-Block mit `dispatch:{agent,task}` (= **CODE-PFAD-Command**, startet einen Agenten) → `build.ps1 $CommandDispatchList` (Union aller Manifeste, Muster `$OnboardingDispatchList`) generiert build-time einen `/xxx`-Switch-Case im Orchestrator-`Command router` + einen Run/Relay-Dispatch-Arm → `agent.<agent>` INLINE (message.text, synthetischer Task, call_depth=1); Fallback ZULETZT. **DISCRIMINANT:** Code-Pfad-Command → Build-Zeit-`Command router`-Switch; reiner Text-/Button-Callback-Prefix → Laufzeit-`core.callback_handlers` (Zeile oben). Core-Commands (`/help`/`/onboarding`/`/start`) haben KEIN `dispatch` = host-bespoke | estate `/notfall`→`agent.estate_advisor` | `command_lint`, `real_ingress` (ri17/ri18) |
-| **Agenten-Routing** | Orchestrator-Call-Nodes + Switch + ai_tool-Bindings **build-time generiert** aus `provides.agents[{name,router_description,order,fallback_for?,audience?}]` (`audience`: Default `adults`, `all` = jeder Absender; geprüft zentral in `agent.sub_dispatch_agent` über `core.fn_sender_sees_household`, Rollenfrage nur dort) (Union aller Manifeste, `orchestrator` ausgeschlossen, `agent.`-Prefix); das Routing-Wissen eines Pakets = seine `router_description`s, der Core-Prompt bleibt paket-neutral (Phase C) | `agent.orchestrator.ps1` (Build-Gen) + `lib/agent_routing.ps1`; Analog finance/career/estate-Manifest | `contract_lint` 19, `core_literal_lint` (Agent-Namen-Klasse), `real_ingress` (Routen-Verhaltensgleichheit), `orch_test` |
+| **Command-Handler** (WS-5) | NEUER Paket-Slash-Command = Eintrag im Manifest-`commands`-Block mit `dispatch:{agent,task}` (= **CODE-PFAD-Command**, startet einen Agenten) → der Dienst liest beim Start alle Manifeste (`provisioning/kern/src/ingress/commands.ts`) und startet den Agenten direkt. **DISCRIMINANT:** Code-Pfad-Command → `commands`-Block; reiner Text-/Button-Callback-Prefix → Laufzeit-`core.callback_handlers` (Zeile oben). Core-Commands (`/help`/`/onboarding`/`/start`) haben KEIN `dispatch` = host-bespoke | estate `/notfall`→`agent.estate_advisor` | `command_lint`, `real_ingress` (ri17/ri18) |
+| **Agenten-Routing** | Die Werkzeuge des Verteilers entstehen beim Start des Dienstes aus `provides.agents[{name,router_description,order,fallback_for?,audience?}]` (`audience`: Default `adults`, `all` = jeder Absender; geprüft zentral in `provisioning/kern/src/agent.ts` über `core.fn_sender_sees_household`, Rollenfrage nur dort) (Union aller Manifeste, `orchestrator` ausgeschlossen, `agent.`-Prefix); das Routing-Wissen eines Pakets = seine `router_description`s, der Core-Prompt bleibt paket-neutral (Phase C) | `provisioning/kern/src/ingress/router.ts`; Analog finance/career/estate-Manifest | `contract_lint` 19, `core_literal_lint` (Agent-Namen-Klasse), `ingress_cases.test.ts` (Routen-Verhaltensgleichheit), `conversation_test` |
 | **Test-Tiers** | welche Suite zu welcher berührten Oberfläche gehört: `tests/CLAUDE.md` | `scripts/llm_suite_advice.ps1` | Pre-Push-Hook |
 
 ### „Bei uns anders" / justified-different (nicht re-litigieren)
@@ -1478,14 +1447,14 @@ wird unten als „bei uns anders"-Notiz festgehalten (damit sie nicht je Paket r
   ALLER nutzer-sichtbaren Crons in drei Ebenen — `list` (Haushalt, Default an ODER aus; der Owner schaltet per
   `cron_off:<key>` an der Karte oder per `rem:on|off:<key>:m` im Menü), `person` (s. o.) und `mandatory` (Pflicht,
   z. B. Fristen im Ereignisfall: nur Anzeige, `fn_set_cron_enable` + Handler lehnen ab; CHECK nur household).
-  `core.sub_send_reminders_menu` (Knöpfe build-time aus den Manifesten, Stand aus `core.fn_reminders_overview`, Owner
+  `ingress/menus/reminders.ts` (Knöpfe aus den Manifesten, Stand aus `core.fn_reminders_overview`, Owner
   alles / Mitglied nur `person`) sendet nach jedem Menü-Tipp neu (`route:'reminders'`). `cron_toggle_lint` erzwingt:
-  jeder Telegram-sendende Cron ist registriert (Ausnahmen: der Wächter-Herzschlag `monitor_triggers` und `core.cron_morning`, dort hat jede Sache ihren eigenen Schalter), jede
+  jeder Telegram-sendende Cron ist registriert (Ausnahmen: der Wächter-Herzschlag `monitor_triggers` und `core.morning`, dort hat jede Sache ihren eigenen Schalter), jede
   Haushalts-Erinnerung lässt sich an ihrer Karte abschalten (`cron_off:<key>` oder Fußzeile `core.reminders.card_footer`
   bei Bestätigungs-Karten; für Sachen der Morgen-Nachricht genügt deren Zeile `core.morning.footer`), Pflicht ohne Knopf, Default-Zeitplan im Fenster. `score_jobs` ist seit career:V006 ein
   Person-Reminder (Default aus, jede Person für sich).
 - **Host-Rollen-Invariante (Callback-Dispatch & dynamic EXECUTE):** ein via Registry dispatchter `handler_fn` (z. B.
-  `career.fn_*`) läuft unter der Orchestrator-Cred `N8N_DB_USER`, die per `apply_schema.sh _emit_pkg_owner_grants`
+  `career.fn_*`) läuft unter der Host-Rolle `N8N_DB_USER`, die per `apply_schema.sh _emit_pkg_owner_grants`
   EXECUTE auf **jedem** `<pkg>.*`-Schema hat — darum funktioniert der Core→Paket-Dispatch trotz D10 (die engen
   `<pkg>_rw/_ro` sind nur für Agenten, Werkzeuge und Zeitpläne). Schema-qualifizierte Aufrufe (kein search_path-Verlass).
 - **career-Asymmetrien (gewollt):** 1 Instruktions-Datei (`career_advisor_instructions.md`) · Domänen-Crons nur für Stellen-Scan und Marktsignale (`provides.crons` in `packages/career/manifest.json`), die Advisor-Crons erbt es über die `core.advisors`-Registrierung ·

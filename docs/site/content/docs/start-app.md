@@ -10,7 +10,7 @@ Dieser Weg ist für dich, wenn du **keinen eigenen Server** hast, aber einen Mac
 
 - **Ein Rechner, der an bleiben darf**, am Netzteil: ein Mac mit Apple-Chip (M1 oder neuer; ältere Macs mit Intel-Chip gehen nicht) oder ein Windows-PC mit 64-Bit-Windows. Docker (die Technik, in der der Bot auf deinem Rechner läuft) verlangt mindestens 4 GB Arbeitsspeicher beim Mac und 8 GB bei Windows. Die App prüft das selbst und sagt dir, wenn etwas fehlt.
 - **Die Zugänge für den Bot:** ein Telegram-Bot-Token und ein Anthropic-Schlüssel (Pflicht), ein Google-Schlüssel nur für Sprachnachrichten (freiwillig). Was das ist und wo du es bekommst, steht unter [Bevor du startest](installation.html#bevor-du-startest) und [Telegram-Bot anlegen](installation.html#telegram-bot-anlegen). Eine eigene Domain und einen Reverse Proxy brauchst du auf diesem Weg **nicht**.
-- **Für den Weg ins Internet** (siehe [unten](#tunnel-oder-fritzbox)): ein kostenloses Tailscale-Konto, das du nach der Installation anlegst, wenn die App dich dazu auffordert, oder Zugang zur Oberfläche deiner FritzBox.
+- **Für den Weg ins Internet** (siehe [unten](#tunnel-oder-fritzbox)): ein kostenloses Tailscale-Konto, das du kurz vor der Installation anlegst, wenn die App dich dazu auffordert, oder Zugang zur Oberfläche deiner FritzBox.
 
 Docker musst du nicht vorher installieren, das erledigt die App. **Ist Docker schon da**, zum Beispiel weil dort Paperless läuft, nutzt die App es mit. Sie installiert es nie ein zweites Mal, ändert nie seine Version, und deine anderen Programme darin bleiben, wie sie sind.
 
@@ -65,7 +65,7 @@ Die Fragen und Prüfregeln sind dieselben wie bei der Installation auf einem Ser
 
 ## Tunnel oder FritzBox? {#tunnel-oder-fritzbox}
 
-Damit Telegram deinem Bot Nachrichten zustellen kann, muss dein Rechner aus dem Internet erreichbar sein. Die App fragt darum „Wie soll Telegram deinen Rechner erreichen?“ und bietet zwei Wege an:
+Damit sich die [Übersicht](uebersicht-app.html) auf deinem Handy öffnet, muss dein Rechner aus dem Internet erreichbar sein. Den Chat betrifft das nicht, seine Nachrichten holt der Bot selbst bei Telegram ab. Die App fragt darum „Wie soll dein Handy deine Übersicht erreichen?“ und bietet zwei Wege an:
 
 - **Über einen sicheren Tunnel (empfohlen, vorausgewählt):** Du brauchst ein kostenloses Tailscale-Konto. Am Router änderst du nichts, und es geht auch bei Anschlüssen ohne eigene IPv4-Adresse (DS-Lite). Anleitung: [Tunnel einrichten](tunnel.html).
 - **Über meine FritzBox:** Du brauchst eine FritzBox mit eigener IPv4-Adresse, auf der Port 80 und 443 noch frei sind, und richtest zwei Freigaben auf deinen Rechner ein. Dafür kommst du ohne fremdes Konto aus. Anleitung: [FritzBox einrichten → Mit der Start-App](fritzbox.html#start-app).
@@ -74,7 +74,7 @@ Der Tunnel ist empfohlen, weil du am Router nichts änderst und er auch dort fun
 
 ## Dauerbetrieb {#dauerbetrieb}
 
-Der Bot antwortet nur, solange dein Rechner läuft. Am Ende fragt die App darum: „Soll dieser Rechner durchlaufen?“ Bei **Ja** fragt dein Rechner nach seinem Passwort, bei **Nein** ändert sich nichts.
+Der Bot antwortet nur, solange dein Rechner läuft. Was du ihm schreibst, während der Rechner aus ist, hebt Telegram bis zu 24 Stunden auf; der Bot holt es nach, sobald der Rechner wieder läuft. Am Ende fragt die App darum: „Soll dieser Rechner durchlaufen?“ Bei **Ja** fragt dein Rechner nach seinem Passwort, bei **Nein** ändert sich nichts.
 
 Auf dem **Mac** stellt die App bei Ja ein:
 

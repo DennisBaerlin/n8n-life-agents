@@ -293,17 +293,21 @@ TG_WH_CODE=401;                                                           eq T.t
 TG_WH_CODE=000;                                                           eq T.netz-weg unknown "$(probe '')"
 unset TG_WH_CODE
 # Holt der eigene Dienst kern mit genau diesem Bot ab, ist das 409 sein eigenes; bei einem anderen Bot bleibt es ein fremdes.
-# _own_poller <rc von kern_receives> <Schluessel in kern.env> -> "<zustand> <Zahl der getUpdates-Aufrufe>"
+# _own_poller <rc von kern_receives> <Schluessel in kern.env> [an|aus = der Dienst in einem offenen Update] -> "<zustand> <Zahl der getUpdates-Aufrufe>"
 _own_poller() (
   W="$W/abholer"; LA_KERN_DIR="$W"; rc="$1"; mkdir -p "$W"; : > "$W/tg_calls"
   printf 'TELEGRAM_BOT_TOKEN=%s\n' "$2" > "$W/kern.env"
-  kern_receives() { return "$rc"; }
+  kern_receives() { return "$rc"; }; UPGRADE_MARKER="$W/offen"; rm -f "$W/offen"; [ -z "${3:-}" ] || : > "$W/offen"; an="${3:-an}"; svc_is_active() { [ "$an" = an ]; }
   TG_WH='{"ok":true,"result":{"url":"","pending_update_count":0}}'; TG_UP=409
   printf '%s %s' "$(probe '')" "$(grep -c '^getUpdates' "$W/tg_calls")"
 )
 eq T.eigener-abholer 'ours 0' "$(_own_poller 0 tok)"
 eq T.eigener-abholer-anderer-bot 'foreign 1' "$(_own_poller 0 test-fake-anderer)"
 eq T.eigener-abholer-empfaengt-nicht 'foreign 1' "$(_own_poller 1 tok)"
+# Mitten in einem Update holt der eigene Dienst vielleicht schon ab, ohne es melden zu koennen: kein fremdes System.
+eq T.eigener-abholer-im-update 'unknown 1' "$(_own_poller 1 tok an)"
+eq T.eigener-abholer-im-update-anderer-bot 'foreign 1' "$(_own_poller 1 test-fake-anderer an)"
+eq T.eigener-abholer-im-update-steht 'foreign 1' "$(_own_poller 1 tok aus)"
 if grep -qiE 'offset|drop_pending' "$W/tg_calls"; then fail T.nie-offset "$(grep -iE 'offset|drop' "$W/tg_calls" | head -1)"; else pass T.nie-offset; fi
 # Entscheidung: unattended (kein TTY), Erstinstallation, fremder Webhook.
 export TELEGRAM_BOT_TOKEN=tok N8N_ENV_FILE="$W/n8n.env" LIFEAGENTS_DIR="$W/etc" UNATTENDED=1
@@ -1745,7 +1749,7 @@ dd_ts() {   # dd_ts <REACH_MODE> <laeuft:0|1> <status-json> [funnel-json] -> Aus
 }
 dd_ok='{"BackendState":"Running","Self":{"DNSName":"bot.tail-fantasy.ts.net.","Expired":false,"CapMap":{"https":[],"funnel":[]}}}'
 eq D.tunnel-anderer-weg-still 'fail=0' "$(dd_ts fritzbox 0 "$dd_ok")"
-eq D.tunnel-container-aus-rot '  [FAIL] Tunnel: der Container tailscale läuft nicht — Telegram erreicht den Bot nicht (Start-App: Neu starten; docker logs --tail 100 t-tailscale)
+eq D.tunnel-container-aus-rot '  [FAIL] Tunnel: der Container tailscale läuft nicht — die Übersicht lädt nicht (Start-App: Neu starten; docker logs --tail 100 t-tailscale)
 fail=1' "$(dd_ts tunnel 1 "$dd_ok")"
 eq D.tunnel-steht-gruen '  [ OK ] Tunnel steht (Tailscale angemeldet, bot.tail-fantasy.ts.net)
 fail=0' "$(dd_ts tunnel 0 "$dd_ok")"
@@ -1818,7 +1822,7 @@ gs_case() (   # -> "<ordner>|<import-ordner>|<datei>|<geheimnis-in-argv?>"
   export PATH="$_gs/bin:$PATH" N8N_API_KEY=x REPO_ROOT="$_gs/repo" N8N_OWNER_ENV_FILE="$_gs/core.env" LIFEAGENTS_DEPLOY_FULL=1 N8N_USER=n8n N8N_ENV_FILE=/dev/null
   require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
   _list_existing_creds() { printf '[]'; }; _build_cred_remap() { printf '{}'; }; _resolve_owner_chat_id() { printf 0; }
-  _schedule_placeholder_map() { printf '{}'; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
+  _schedule_placeholder_map() { printf '{}'; }
   _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
   _wf_deploy_context() { printf ctx; }; n8n_input_dir() { printf '%s' "$_gs/in"; }
   n8n_cli_env() {   # Rechte des Ordners, des Import-Ordners und einer Datei, wie n8n sie saehe
@@ -1850,7 +1854,7 @@ go_case() (   # go_case <remap-json> <ok|fail> -> Zugaenge aller Knoten nach dem
   GO_REMAP="$1"; GO_LIST="$2"
   require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
   _list_existing_creds() { [ "$GO_LIST" = ok ] && printf '[]'; }; _build_cred_remap() { printf '%s' "$GO_REMAP"; }
-  _resolve_owner_chat_id() { printf 0; }; _schedule_placeholder_map() { printf '{}'; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
+  _resolve_owner_chat_id() { printf 0; }; _schedule_placeholder_map() { printf '{}'; }
   _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
   _wf_deploy_context() { printf ctx; }; n8n_input_dir() { printf '%s' "$_go/in"; }
   n8n_cli_env() { cp "$(ls -d "$_go"/in/n8n_wf_deploy.*)"/import/*.json "$_go/out.json"; return 1; }
@@ -1898,7 +1902,7 @@ gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen l
 eq G.abbruch-sql-ohne-treiber-datei 0 "$(gk_case driver)"
 eq G.abbruch-import-ohne-zugangs-datei 0 "$(gk_case creds)"
 # Review-Funde: Funnel-Eintrag weg = Tunnel steht nicht; leerer Sicherungs-Zustand vor BACKUP_AUTO_AT ist noch kein Fehlalarm.
-eq D.tunnel-funnel-fehlt-rot '  [FAIL] Tunnel: Funnel-Einträge fehlen oder weichen ab — Telegram erreicht den Bot nicht (docker exec -i t-master lifeagents reconfigure core → „Unverändert neu anwenden“)
+eq D.tunnel-funnel-fehlt-rot '  [FAIL] Tunnel: Funnel-Einträge fehlen oder weichen ab — die Übersicht lädt nicht (docker exec -i t-master lifeagents reconfigure core → „Unverändert neu anwenden“)
 fail=1' "$(dd_ts tunnel 0 "$dd_ok" '{}')"
 dd_tick 2400 600; out="$(BACKUP_AUTO_AT=2359 dd_run _doctor_compose_backup_tick)"
 eq D.sicherung-vor-der-backup-uhrzeit-still 'fail=0' "$out"
@@ -2436,7 +2440,7 @@ uv_unset() (
   local files=("$ROOT"/provisioning/provision.sh "$ROOT"/provisioning/lib/*.sh) all used v bare
   # Bewusst von aussen gesetzt (Antwort-Datei, Umgebung des Kerns/der Tests) oder kein Shell-Wert: jq-Namen ($ARGS, $ENV in
   # jq-Programmen), Deskriptor-Variablen aus `exec {SC_OUT}>` des Kerns.
-  local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API TEST_HARNESS_SECRET '
+  local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API '
   local builtin=' HOME PATH PWD UID EUID TERM TMPDIR LANG LC_ALL BASH_SOURCE LINENO RANDOM SECONDS USER BASH_SUBSHELL OSTYPE IFS PPID FUNCNAME PIPESTATUS REPLY BASH_REMATCH OPTARG OPTIND BASHPID HOSTNAME SHELL COLUMNS LINES '
   all="$(cat "${files[@]}")"
   used="$(grep -hoE '\$\{?[A-Z][A-Z0-9_]{2,}\}?' "${files[@]}" | grep -v -- '-' | tr -d '${}' | sort -u)"
@@ -2755,9 +2759,6 @@ rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
 
 # ---------------------------------------------------------------------------- ZL: Zweitlauf ohne Aenderung (Seed-Fingerabdruck, Deploy ohne jq je Datei)
 . "$(dirname "${BASH_SOURCE[0]}")/zweitlauf_cases.sh"
-
-# ---------------------------------------------------------------------------- QS: stille Zeitgeber der Test-Installation
-. "$(dirname "${BASH_SOURCE[0]}")/quiet_schedule_cases.sh"
 
 # ---------------------------------------------------------------------------- PO: Veroeffentlichen in Aufruf-Reihenfolge (kein abgelehnter Versuch)
 . "$(dirname "${BASH_SOURCE[0]}")/publish_order_cases.sh"

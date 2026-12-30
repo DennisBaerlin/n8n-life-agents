@@ -1,5 +1,5 @@
 // Abgabe-Netz im Text-Weg: Gab jeder Spezialist des Zugs ab, oder rief der Verteiler bei einer Datei niemanden, bekommt noch genau ein
-// Agent die Nachricht. Regeln und Texte wörtlich aus packages/core/build/workflows/orchestrator/handover_net.ps1.
+// Agent die Nachricht.
 import type { LoopEnd, ReadContext } from '../types.ts';
 import { isPlainObject } from '../check_input.ts';
 import { MARKER_LINES, splitHandover } from './markers.ts';

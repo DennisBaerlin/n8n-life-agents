@@ -25,7 +25,7 @@ function Read-DotEnvValues([string]$Path) {
     return $map
 }
 
-# Import-DotEnvVariables <pfad> -> legt jeden Schluessel als Variable des aufrufenden Skripts an ($TEST_HARNESS_SECRET, $OWNER_CHAT_ID ...).
+# Import-DotEnvVariables <pfad> -> legt jeden Schluessel als Variable des aufrufenden Skripts an ($OWNER_CHAT_ID ...).
 # -Scope Script trifft das Skript, das diese Datei dot-sourct, nicht dessen Aufrufer; Variablennamen unterscheiden keine
 # Gross-/Kleinschreibung, ein .env-Schluessel ueberschreibt darum eine gleichnamige Skript-Variable, die vorher gesetzt wurde.
 function Import-DotEnvVariables([string]$Path) {

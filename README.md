@@ -57,7 +57,7 @@ The system has a fixed core (router, approval logic, memory, onboarding) plus on
 ## Requirements and running costs
 
 - A **Linux server** (Debian 12/13 or Ubuntu 22.04/24.04, amd64 or arm64, 4 GB RAM recommended, 10 GB free), preferably a VM. Docker is installed by the setup script if it is missing.
-- **A way in from the internet**, chosen in the questionnaire: a free **Tailscale** account for a Funnel tunnel (recommended, works with any connection, nothing to set up on the router), or a **FritzBox** share.
+- **A way in from the internet** for the overview on your phone (the chat works without it), chosen in the questionnaire: a free **Tailscale** account for a Funnel tunnel (recommended, works with any connection, nothing to set up on the router), or a **FritzBox** share.
 - A **Telegram bot token** from @BotFather.
 - An **Anthropic API key** (required — every agent runs on Claude).
 - Optional: a **Google Gemini API key on the paid tier**, only for voice messages. Without it the bot asks you to type instead.
@@ -76,13 +76,13 @@ To verify the file by hand first, fetch the release's `SHA256SUMS` next to it an
 
 `setup.sh` checks the machine before it changes anything, installs Docker from Docker's official apt repository if it is missing (after asking; `--yes` answers yes), starts the stack through its control container and installs the `lifeagents` command plus a systemd unit (`lifeagents-stack.service`) that brings the stack back after a reboot or a Docker restart. It then prints an SSH command that forwards the **questionnaire** to your laptop and a link to open in the browser (valid for 10 minutes; a new one: `lifeagents wizard-url`).
 
-The questionnaire asks **everything first**: how Telegram reaches your server (tunnel or FritzBox), details about you (including the language for the bot's fixed messages), Telegram token, Anthropic and (optionally) Google keys, which packages to install and where the nightly backup goes (a folder on another disk is best). Every answer is saved immediately, and a final **summary** lets you confirm, change a single answer or cancel. With the tunnel, the setup sets up Tailscale and shows the sign-in link; it then pairs you with the bot through a link in Telegram.
+The questionnaire asks **everything first**: how your phone reaches the overview (tunnel or FritzBox), details about you (including the language for the bot's fixed messages), Telegram token, Anthropic and (optionally) Google keys, which packages to install and where the nightly backup goes (a folder on another disk is best). Every answer is saved immediately, and a final **summary** lets you confirm, change a single answer or cancel. With the tunnel, the setup sets up Tailscale and shows the sign-in link; it then pairs you with the bot through a link in Telegram.
 
 Remove it again with `bash setup.sh --uninstall` (data and Docker stay) or `--uninstall --delete-data` (asks first). On Proxmox a VM is recommended for Docker; a Debian LXC with `nesting=1,keyctl=1` works at your own risk. The control container holds the Docker socket, which means root on the server — the guide explains what that implies.
 
 Step-by-step guide: **[Linux server page](https://dennisbaerlin.github.io/n8n-life-agents/docs/linux.html)** (German); Telegram bot setup and the way into the internet: **[Installation page](https://dennisbaerlin.github.io/n8n-life-agents/docs/installation.html)** (German); FritzBox users: **[FritzBox setup](https://dennisbaerlin.github.io/n8n-life-agents/docs/fritzbox.html)** (German).
 
-**No server of your own?** A second, equivalent way is in the works: a desktop start app for a Mac or a Windows PC (tests on real machines are still open) that installs Docker if needed and walks you through every question in a window, no terminal. Telegram reaches the computer through a Tailscale Funnel tunnel (recommended) or a FritzBox share. Guide: **[Start app](https://dennisbaerlin.github.io/n8n-life-agents/docs/start-app.html)** (German).
+**No server of your own?** A second, equivalent way is in the works: a desktop start app for a Mac or a Windows PC (tests on real machines are still open) that installs Docker if needed and walks you through every question in a window, no terminal. Your phone reaches the overview on it through a Tailscale Funnel tunnel (recommended) or a FritzBox share. Guide: **[Start app](https://dennisbaerlin.github.io/n8n-life-agents/docs/start-app.html)** (German).
 
 <details>
 <summary><strong>What the run does in detail</strong></summary>
@@ -100,7 +100,7 @@ lifeagents update                    # self-update: latest release + DB migratio
 lifeagents package catalog|list|install|uninstall …  # install/uninstall packages individually
 lifeagents reconfigure [core|<pkg>]  # change or add settings (address, bot token, keys) and re-apply
 lifeagents config list|set|reset …   # central runtime config
-lifeagents proxy show                # how Telegram reaches the server (tunnel or FritzBox route), read-only
+lifeagents proxy show                # how the overview is reached from outside (tunnel or FritzBox route), read-only
 lifeagents household …               # list/add/remove/pair-owner/block members
 lifeagents backup export|restore|key # encrypted backup of your user data; key = emergency sheet
 lifeagents rollback                  # after a failed update: back to the previous version (asks first)
@@ -155,9 +155,11 @@ Three decisions make the difference: **the model proposes — the database decid
 
 ```mermaid
 flowchart TD
-    TG["Telegram (one central bot)"] -->|Webhook| RP["HTTPS gate (Tailscale tunnel or FritzBox route – /webhook* routes only)"]
-    RP --> N8N["n8n 2.50.19 (self-hosted)"]
-    N8N --> ORCH["agent.orchestrator – LLM router"]
+    TG["Telegram (one central bot)"] -->|long polling| KERN["kern service (fetches the messages)"]
+    PH["Overview on your phone"] -->|HTTPS| RP["HTTPS gate (Tailscale tunnel or FritzBox route – /webhook* routes only)"]
+    RP --> N8N["n8n 2.50.19 (self-hosted, serves the overview)"]
+    N8N --> PG
+    KERN --> ORCH["orchestrator – LLM router"]
     ORCH --> FIN["📒 agent.finance"]
     ORCH --> ADV["🧭 agent.finance_advisor"]
     ORCH --> MON["🔭 agent.monitor"]
@@ -165,7 +167,7 @@ flowchart TD
     ORCH --> CAR["💼 agent.career_advisor"]
     ORCH --> EST["🗂️ agent.estate_advisor"]
     ORCH --> DOC["📄 agent.paperless_assistant"]
-    FIN --> GATE["agent.tool_human_approval – HITL gate"]
+    FIN --> GATE["confirmation card – HITL gate"]
     CAR --> GATE
     EST --> GATE
     GATE --> PG[("PostgreSQL 17 – schemas core · agent · finance · career · estate · paperless")]
@@ -175,7 +177,7 @@ flowchart TD
     GUI --> GATE
 ```
 
-- The orchestrator's routing is **generated at build time from the package manifests** — a new agent needs no orchestrator edit.
+- The orchestrator's routing is **read from the package manifests** — a new agent needs no orchestrator edit.
 - Every domain package owns exactly one database schema and its own isolated read/write roles; cross-access only via deliberately published read windows.
 - Memory has four layers (always-loaded instructions · lazily loaded knowledge docs · chat history per agent · structured domain tables) — details in [the docs](https://dennisbaerlin.github.io/n8n-life-agents/docs/so-funktionierts.html) (German).
 

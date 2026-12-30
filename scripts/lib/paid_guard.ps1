@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
-# Gemeinsame Abbruch-Absicherung der bezahlten Suiten (n8n_test, orch_test, e2e_test, multiturn_test, conversation_test; Teile
-# nutzen auch judge_eval (Kostengrenze) und monitor_probe (Kostengrenze, Invoke-PaidRunCleanup)):
+# Gemeinsame Abbruch-Absicherung der bezahlten Suiten (n8n_test, e2e_test, multiturn_test, conversation_test; die
+# Kostengrenze nutzt auch judge_eval):
 # Kostengrenze je Lauf + sauberes Ende (laufende/wartende Executions stoppen, Karten-Sperre loesen, Kostenbericht auch beim Abbruch).
 # Dot-sourcen nach scripts/dev/test_n8n_state.ps1 (nutzt Get-LlmUsage, Get-LlmRequestCost, Stop-Exec, Invoke-N8nGet, Clear-HitlPending).
 # Vertrag je Suite: Parameter -MaxCostUsd; vor jedem Fall/jeder Runde Test-RunCostExceeded; Fallschleife in try { } finally { Invoke-PaidRunCleanup };

@@ -1,4 +1,4 @@
-// Übersicht der im Plan-Gespräch vereinbarten, noch offenen Einträge mit [Jetzt eintragen]. Zwilling von agent.tool_send_handoff_overview.
+// Übersicht der im Plan-Gespräch vereinbarten, noch offenen Einträge mit [Jetzt eintragen].
 import { defineSendNowTool, KernError } from '../../../../provisioning/kern/src/types.ts';
 import { sendHandoff } from '../lib/send_lists.ts';
 

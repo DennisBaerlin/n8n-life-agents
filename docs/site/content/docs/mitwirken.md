@@ -9,7 +9,7 @@ Diese Seite richtet sich an neugierige Entwickler, die sich den Code ansehen ode
 Falls du nur eines mitnimmst, dann diese drei Design-Entscheidungen:
 
 1. **Das Modell schlägt vor — die Datenbank entscheidet.** Kein Agent rechnet Kontostände, Vorzeichen oder Raten. Das Sprachmodell liefert nur, was der Nutzer wörtlich sagt; jede abgeleitete Zahl berechnet eine Datenbank-Funktion, jede Regel erzwingt ein Constraint. Falsch rechnen kann das Modell nicht — es rechnet nicht.
-2. **Der Weg jeder Nachricht ist ein Einbahn-DAG.** Telegram → Reverse-Proxy (nur Webhook-Routen) → Orchestrator → Spezialist → Bestätigungs-Gate → PostgreSQL. Agenten rufen keine Agenten; ein Tiefen-Riegel stoppt Schleifen, bevor das teure Modell überhaupt aufgerufen wird — weglaufende Kosten sind strukturell ausgeschlossen.
+2. **Der Weg jeder Nachricht ist ein Einbahn-DAG.** Telegram → Dienst `kern` (holt die Nachrichten ab) → Orchestrator → Spezialist → Bestätigungs-Gate → PostgreSQL. Agenten rufen keine Agenten; ein Tiefen-Riegel stoppt Schleifen, bevor das teure Modell überhaupt aufgerufen wird — weglaufende Kosten sind strukturell ausgeschlossen.
 3. **Jeder Lebensbereich ist ein isoliertes Paket.** Eigenes Datenbank-Schema, eigene Zugriffsrollen, eigenes Manifest. Der Karriere-Coach *kann* nicht in die Finanz-Tabellen schreiben — Pakete verbindet nur ein bewusst veröffentlichtes Lesefenster (Vertrag: `docs/package-contract.md` im Repo).
 
 ## Wo die Antworten stehen

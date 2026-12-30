@@ -1,5 +1,5 @@
-// Fakten der fragenden Person in ihr eigenes Dokument (Lebenslauf-Daten, Vorlieben). Die Person bestätigt selbst, der Owner erfährt nichts;
-// darum kennt das Werkzeug weder scope noch persons oder household. Zwilling von agent.tool_set_own_context_facts.
+// Fakten der fragenden Person in ihr eigenes Dokument (Lebenslauf-Daten, Vorlieben). Die Person bestätigt selbst, der Owner erfährt nichts; darum
+// kennt das Werkzeug weder scope noch persons oder household.
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import type { Json } from '../../../../provisioning/kern/src/types.ts';
 import { factsCard } from '../lib/facts_card.ts';

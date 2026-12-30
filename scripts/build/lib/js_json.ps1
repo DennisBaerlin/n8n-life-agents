@@ -12,9 +12,3 @@ function ConvertTo-JsJson {
     # Nur das echte Escape: eine gerade Zahl Backslashes davor sind selbst escapte Backslashes, ein Wert mit dem Text u0022 bleibt unberuehrt.
     return [regex]::Replace($j, '(?<!\\)((?:\\\\)*)\\u0022', '$1\"')
 }
-
-# ConvertTo-JsArray -- Liste als JS-Array-Literal, auch leer und mit genau einem Element ein Array.
-function ConvertTo-JsArray {
-    param([AllowNull()]$Items)
-    return (ConvertTo-JsJson -InputObject @($Items))
-}

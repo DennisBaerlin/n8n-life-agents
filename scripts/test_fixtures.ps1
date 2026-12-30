@@ -53,7 +53,7 @@ foreach ($f in $manifest.fixtures) {
 }
 $sql = "SELECT string_agg(m.name, ', ') FROM (`n" + ($clauses -join "`n  UNION ALL ") + "`n) m"
 
-# Die Fixtures liegen in der Container-DB (von n8n_test, mock_route_test und e2e_test ueber Initialize-AgentTestState -> util_seed_test_fixtures.sql geseedet);
+# Die Fixtures liegen in der Container-DB (von n8n_test und e2e_test ueber Initialize-AgentTestState -> util_seed_test_fixtures.sql geseedet);
 # der Zugriff laeuft ueber docker exec psql im Postgres-Container (Invoke-TestN8nPsql).
 . "$PSScriptRoot\dev\test_n8n_state.ps1"
 $conn = Get-TestN8nConnection -AllowMissing

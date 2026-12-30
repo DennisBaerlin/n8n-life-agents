@@ -6,17 +6,17 @@ title: "Installation, Update & Betrieb"
 
 Es gibt zwei gleichwertige Wege. Der Bot kann danach in beiden dasselbe. Die Frage ist: **Hast du einen eigenen Server?**
 
-- **Ja, ich habe einen eigenen Linux-Server** (am besten eine virtuelle Maschine) und etwas Technik-Wissen: **Einrichter für Linux.** Ein Befehl im Terminal startet ihn, die Fragen beantwortest du in einem Fragebogen im Browser deines Laptops. Ins Internet kommt der Bot per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Auf einem Linux-Server](linux.html).
-- **Nein, ich habe einen Mac oder Windows-PC**, der durchlaufen kann, und kein Technik-Wissen: **Start-App.** Datei laden, App öffnen, die Fragen kommen im Fenster. Ins Internet kommt der Bot per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Installation mit der Start-App](start-app.html).
+- **Ja, ich habe einen eigenen Linux-Server** (am besten eine virtuelle Maschine) und etwas Technik-Wissen: **Einrichter für Linux.** Ein Befehl im Terminal startet ihn, die Fragen beantwortest du in einem Fragebogen im Browser deines Laptops. Von unterwegs erreichst du die Übersicht per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Auf einem Linux-Server](linux.html).
+- **Nein, ich habe einen Mac oder Windows-PC**, der durchlaufen kann, und kein Technik-Wissen: **Start-App.** Datei laden, App öffnen, die Fragen kommen im Fenster. Von unterwegs erreichst du die Übersicht per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Installation mit der Start-App](start-app.html).
 
-Diese Seite sammelt, was für beide Wege gilt: was du vorher brauchst, wie der Bot ins Internet kommt, wie du Telegram verbindest, wie du Funktionen dazunimmst und welche Befehle es danach gibt. Den Ablauf der Einrichtung selbst beschreiben die Seiten der beiden Wege. Der Bot läuft auf beiden in Docker. Die Einrichtung bringt das **Grundsystem** mit (Telegram-Bot, Hilfe, Einrichtungs-Assistent, Erinnerungen); die Fach-Funktionen — Finanzen, Karriere, Nachlass, Dokumente — wählst du **einzeln** dazu (siehe [„Funktionen hinzufügen"](#funktionen-dazunehmen)). Wie Telegram deinen Rechner erreicht, ist eine der Fragen (siehe [„Erreichbarkeit"](#erreichbarkeit)): am einfachsten über einen **Tunnel**, den die Einrichtung selbst einrichtet.
+Diese Seite sammelt, was für beide Wege gilt: was du vorher brauchst, wie dein Handy die Übersicht erreicht, wie du Telegram verbindest, wie du Funktionen dazunimmst und welche Befehle es danach gibt. Den Ablauf der Einrichtung selbst beschreiben die Seiten der beiden Wege. Der Bot läuft auf beiden in Docker. Die Einrichtung bringt das **Grundsystem** mit (Telegram-Bot, Hilfe, Einrichtungs-Assistent, Erinnerungen); die Fach-Funktionen — Finanzen, Karriere, Nachlass, Dokumente — wählst du **einzeln** dazu (siehe [„Funktionen hinzufügen"](#funktionen-dazunehmen)). Wie dein Handy die Übersicht erreicht, ist eine der Fragen (siehe [„Erreichbarkeit"](#erreichbarkeit)): am einfachsten über einen **Tunnel**, den die Einrichtung selbst einrichtet.
 
 ## Bevor du startest
 
 Diese Dinge brauchst du vorher:
 
 - Einen **Telegram-Bot-Token** von @BotFather (dem offiziellen Telegram-Werkzeug zum Anlegen eines Bots — Schritt-für-Schritt weiter unten unter [„Telegram-Bot anlegen"](#telegram-bot-anlegen)).
-- **Einen Weg ins Internet**, eins von beiden:
+- **Einen Weg von außen zu deinem Rechner**, damit die Übersicht am Handy lädt (der Chat geht auch ohne), eins von beiden:
   - ein kostenloses **Tailscale-Konto** für den Tunnel (empfohlen, geht mit jedem Anschluss, am Router ist nichts einzustellen). Das Konto kannst du auch erst während der Installation anlegen.
   - oder eine **FritzBox** mit eigener IPv4-Adresse, in der du zwei Freigaben einrichtest (siehe [FritzBox einrichten](fritzbox.html)).
 
@@ -40,17 +40,17 @@ Ein einziger Durchlauf richtet alles ein:
 
 - **PostgreSQL 17** (die Datenbank) — die Hauptversion bleibt fest.
 - **n8n 2.50.19** (das Programm im Hintergrund, siehe [unten](#n8n-zugang)).
-- Beim **Tunnel**: **Tailscale**. Es lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch.
-- Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch und sperrt alles andere.
+- Beim **Tunnel**: **Tailscale**. Darüber öffnet dein Handy die Übersicht; alles andere bleibt von außen gesperrt.
+- Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt von außen nur durch, was die Übersicht braucht, und sperrt alles andere.
 - Das komplette **Datenbank-Schema** samt Grunddaten (Modell-Liste, zentrale Einstellungen, die englischen Verhaltens-Anweisungen der Agenten — keine persönlichen Daten).
 - **Deine Einrichtung als Besitzer:** das Programm im Hintergrund wird eingerichtet, die Verbindung zu deinen gespeicherten Daten wird eingerichtet und der Telegram-Bot wird vorbereitet.
-- Die **Workflows des Grundsystems** (Orchestrator, Hilfe, Einrichtungs-Assistent, Erinnerungen, Werkzeuge) werden eingespielt und aktiviert.
+- Das **Grundsystem** (Orchestrator, Hilfe, Einrichtungs-Assistent, Erinnerungen, Übersicht) wird eingespielt und gestartet.
 - Das Hilfsprogramm **`lifeagents`** für später (siehe [unten](#befehle)).
 - Die **Fach-Funktionen** (Finanzen, Karriere, Nachlass & Vorsorge, Dokumente) sind eigene Pakete. Welche davon gleich mitkommen sollen, fragt der Fragebogen bei der Erstinstallation — als Auswahl-Liste mit einem Satz je Funktion; „Nur Grundsystem" heißt: später. Das Grundsystem läuft auch ganz ohne sie: Fragst du den Bot nach etwas aus einem nicht installierten Bereich, sagt er dir freundlich, dass die Funktion fehlt, und (dir als Besitzer) mit welchem Befehl du sie nachinstallierst.
 
 ## Das Programm im Hintergrund {#n8n-zugang}
 
-Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, das deine Nachrichten annimmt und verteilt. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
+Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, das deine Übersicht ausliefert. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
 
 Das Konto samt Passwort für n8n legt die Einrichtung selbst an, sowohl mit der Start-App als auch auf einem Linux-Server. Dieses Passwort wird dir nicht angezeigt, und für dich ist kein Zugang zu n8n vorgesehen, weil du dort nichts einstellen musst.
 
@@ -78,7 +78,7 @@ Es öffnet sich eine Auswahl-Liste (Leertaste markiert, Enter startet). Danach l
 
 ## Erreichbarkeit
 
-Damit Telegram deinem Bot Nachrichten schicken kann, muss dein Rechner **von außen über HTTPS erreichbar** sein. Darum fragt der Fragebogen: „Wie soll Telegram deinen Rechner erreichen?“ Es gibt zwei Wege. Den nötigen Türsteher (HTTPS-Zugang) bringt die Einrichtung selbst mit; du brauchst keine eigene Domain und keinen eigenen Reverse Proxy.
+Deine Nachrichten holt der Bot selbst bei Telegram ab, dafür genügt eine Internetverbindung. Die [Übersicht](uebersicht-app.html) lädt dein Handy dagegen direkt von deinem Rechner; dafür muss er **von außen über HTTPS erreichbar** sein. Darum fragt der Fragebogen: „Wie soll dein Handy deine Übersicht erreichen?“ Es gibt zwei Wege. Den nötigen Türsteher (HTTPS-Zugang) bringt die Einrichtung selbst mit; du brauchst keine eigene Domain und keinen eigenen Reverse Proxy.
 
 | Weg | Für wen | Was du brauchst |
 |---|---|---|
@@ -89,16 +89,16 @@ Den Weg legst du bei der Einrichtung fest. Später wechseln geht nicht. Beim Fri
 
 ### Weg 1: Tunnel (empfohlen) {#tunnel}
 
-Dein Rechner baut selbst eine verschlüsselte Verbindung zu **Tailscale** auf (genauer: Tailscale Funnel). Telegram schickt an eine öffentliche Adresse bei Tailscale (`<name>.<tailnet>.ts.net`), Tailscale reicht durch diese Verbindung weiter. Am Router stellst du nichts ein. Hintergrund, Kosten und Grenzen: [Tunnel einrichten](tunnel.html).
+Dein Rechner baut selbst eine verschlüsselte Verbindung zu **Tailscale** auf (genauer: Tailscale Funnel). Dein Handy öffnet eine öffentliche Adresse bei Tailscale (`<name>.<tailnet>.ts.net`), Tailscale reicht die Anfrage durch diese Verbindung weiter. Am Router stellst du nichts ein. Hintergrund, Kosten und Grenzen: [Tunnel einrichten](tunnel.html).
 
 So läuft es:
 
-1. Im Fragebogen bei der Frage „Wie soll Telegram deinen Rechner erreichen?“ **Über einen sicheren Tunnel** wählen (vorausgewählt). Weitere Fragen zur Erreichbarkeit gibt es nicht.
+1. Im Fragebogen bei der Frage „Wie soll dein Handy deine Übersicht erreichen?“ **Über einen sicheren Tunnel** wählen (vorausgewählt). Weitere Fragen zur Erreichbarkeit gibt es nicht.
 2. Nach der Übersicht, noch vor der Installation, zeigt der Fragebogen den Knopf **Tailscale-Anmeldung öffnen**. Melde dich dort an (oder leg ein Konto an) und bestätige das neue Gerät.
-3. Verlangt Tailscale die Freigabe für Nachrichten von außen (Funnel), zeigt der Fragebogen auch dafür einen Link. Stimme einmal zu, danach geht es von selbst weiter.
-4. Steht der Tunnel, startet die Installation. Danach kommt der [Telegram-Schritt](#mit-telegram-verbinden). Bei einem neuen Tailscale-Konto kann es laut Tailscale bis zu 10 Minuten dauern, bis die Adresse im Internet bekannt ist.
+3. Verlangt Tailscale die Freigabe für Anfragen von außen (Funnel), zeigt der Fragebogen auch dafür einen Link. Stimme einmal zu, danach geht es von selbst weiter.
+4. Steht der Tunnel, startet die Installation. Danach kommt der [Telegram-Schritt](#mit-telegram-verbinden). Bei einem neuen Tailscale-Konto kann es laut Tailscale bis zu 10 Minuten dauern, bis die Adresse im Internet bekannt ist; so lange lädt die Übersicht noch nicht, der Chat geht schon.
 
-Was der Tunnel freigibt: nur die Telegram-Pfade aus der Liste unter [Reverse Proxy](#reverse-proxy) und die [Übersicht](uebersicht-app.html), alles andere antwortet mit 404. Die n8n-Oberfläche ist von außen nicht erreichbar. Den Stand zeigen `lifeagents proxy show` und `lifeagents doctor`. Läuft die Geräte-Anmeldung bei Tailscale einmal ab, schweigt der Bot danach; im Tailscale-Konto unter *Machines* beim Gerät „Disable key expiry“ wählen, dann läuft sie nicht ab.
+Was der Tunnel freigibt: nur Pfade, die mit `/webhook` beginnen; darüber lädt die [Übersicht](uebersicht-app.html). Alles andere antwortet mit 404. Die n8n-Oberfläche ist von außen nicht erreichbar. Den Stand zeigen `lifeagents proxy show` und `lifeagents doctor`. Läuft die Geräte-Anmeldung bei Tailscale einmal ab, lädt die Übersicht nicht mehr; im Tailscale-Konto unter *Machines* beim Gerät „Disable key expiry“ wählen, dann läuft sie nicht ab.
 
 ### Weg 2: FritzBox
 
@@ -106,7 +106,7 @@ Wählst du **Über meine FritzBox**, prüft die Einrichtung zuerst, ob dein Ansc
 
 ## Reverse Proxy (bestehende Installationen) {#reverse-proxy}
 
-Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine **bestehende Installation**, die früher mit `install.sh` und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Eine solche Installation läuft weiter, bekommt aber keine Updates mehr. Das kannst du tun: auf einen frischen Rechner umziehen, deine Daten kommen mit (siehe [Neuer Rechner](sicherung.html#neuer-rechner)). Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht **nur** die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.
+Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine **bestehende Installation**, die früher mit `install.sh` und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Eine solche Installation läuft weiter, bekommt aber keine Updates mehr. Nur bei ihr kommen auch die Telegram-Nachrichten über den Proxy. Das kannst du tun: auf einen frischen Rechner umziehen, deine Daten kommen mit (siehe [Neuer Rechner](sicherung.html#neuer-rechner)). Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht **nur** die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.
 
 - Leite **ausschließlich** diese Adress-Pfade an n8n weiter, alles andere soll der Proxy abweisen:
   - `/webhook/*`, `/webhook-waiting/*`, `/webhook-waiting-telegram`
@@ -135,14 +135,14 @@ Noch kein Bot-Token? So bekommst du eins:
 
 Am Ende der Einrichtung verbindet der Fragebogen dich als Owner (Besitzer) mit deinem Bot, ohne dass du etwas abtippen musst:
 
-1. **Erreichbarkeit prüfen.** Der Fragebogen wartet, bis Telegram deinen Rechner von außen erreicht: Er holt sich sein Sicherheitszertifikat, und die Adresse muss sich im Internet herumsprechen, das dauert meist ein paar Minuten. Erreicht Telegram ihn noch nicht, sagt er das; erledige, was fehlt (beim Tunnel die Anmeldung bei Tailscale, beim FritzBox-Weg die Schritte aus [FritzBox einrichten](fritzbox.html)), und wähle „Noch einmal prüfen“.
+1. **Empfang prüfen.** Der Fragebogen wartet, bis dein Bot Nachrichten von Telegram empfängt, das dauert meist ein, zwei Minuten. Klappt es nicht, sagt er, woran es liegt (keine Internetverbindung, ein anderer Dienst nutzt denselben Bot, oder dein Assistent ist noch nicht vollständig gestartet); erledige, was fehlt, und wähle „Noch einmal prüfen“.
 2. **QR-Code scannen.** Der Fragebogen zeigt einen QR-Code und einen Link der Form `https://t.me/<dein-bot>?start=<code>`. Scanne den Code mit dem Handy: Telegram startet den Chat mit deinem Bot und schickt den Code mit. (Alternativ öffnest du den Link auf einem Rechner mit Telegram oder tippst `/start <code>` von Hand.) Der Code steht nur im Fragebogen, nie im Chat — so kann sich niemand, der zufällig Zugriff auf den Chat hätte, selbst als Besitzer eintragen. Er gilt 10 Minuten; danach bietet der Fragebogen dir einen neuen an.
 3. **Warten, fertig.** Der Fragebogen wartet, bis deine Nachricht angekommen ist (der Bot antwortet kurz „Verbunden! Einen Moment …“), und stellt den Bot dann selbst fertig auf dich ein (Befehlsmenü, Benachrichtigungen an dich). Ein zweiter Lauf ist nicht nötig.
 4. **Begrüßung.** Sobald alles bereit ist, schreibt dir der Bot in Telegram: mit deinem Vornamen, welche Funktionen installiert sind, und einem Knopf **„Haushalt einrichten“** als nächstem Schritt. Kommt die Nachricht nicht, schreib ihm einfach `/start`.
 
 Hat dein Bot noch kein Profilbild, bekommt er beim Installieren oder beim nächsten Update einmal das Zeichen des Projekts. Ein eigenes Bild bleibt unverändert. Gefällt dir das Zeichen nicht, lösch es bei @BotFather oder setz dort ein eigenes; ein gelöschtes Bild kommt nicht zurück. Für ein Update, das gar nicht erst nachsehen soll: `BOT_PROFILE_PHOTO=0` in `/etc/lifeagents/core.env`.
 
-Hast du den Schritt übersprungen: `lifeagents household pair-owner` startet den Ablauf neu (der Verbindungs-Link steht dann im Terminal). Hast du ein neues Telegram-Konto, trenn vorher das alte mit `lifeagents household unlink <person_id>`. Gibt es bei euch zwei Hauptpersonen, häng die Kennung der Person an, die verbunden werden soll: `lifeagents household pair-owner <person_id>`; die Kennungen zeigt `lifeagents household list`. Fehlte für die Verbindung noch eine Angabe (z. B. die Internet-Adresse), trägst du sie mit `lifeagents reconfigure` nach — danach läuft die Verbindung von selbst an. Neuer Bot? Ebenfalls `lifeagents reconfigure`; schreib dem neuen Bot danach einmal `/start`.
+Hast du den Schritt übersprungen: `lifeagents household pair-owner` startet den Ablauf neu (der Verbindungs-Link steht dann im Terminal). Hast du ein neues Telegram-Konto, trenn vorher das alte mit `lifeagents household unlink <person_id>`. Gibt es bei euch zwei Hauptpersonen, häng die Kennung der Person an, die verbunden werden soll: `lifeagents household pair-owner <person_id>`; die Kennungen zeigt `lifeagents household list`. Fehlte für die Verbindung noch eine Angabe (z. B. das Bot-Token), trägst du sie mit `lifeagents reconfigure` nach — danach läuft die Verbindung von selbst an. Neuer Bot? Ebenfalls `lifeagents reconfigure`; schreib dem neuen Bot danach einmal `/start`.
 
 ## So geht's weiter
 
@@ -208,4 +208,4 @@ Klappt es trotz eingetragenem Schlüssel nicht, prüfe bei Google den bezahlten 
 
 ## Etwas stimmt nicht?
 
-Der erste Schritt bei jedem Problem ist immer derselbe: `lifeagents doctor` ausführen. Er prüft Dienste, Datenbank und Verbindungen (auch, ob Telegram deinen Server wirklich erreicht), verändert dabei nichts, und zeigt dir mit einer Ampel-Übersicht genau, welcher Teil klemmt. Ist bei der Installation etwas schiefgegangen, steht das vollständige Protokoll in `/var/log/lifeagents/install.log`.
+Der erste Schritt bei jedem Problem ist immer derselbe: `lifeagents doctor` ausführen. Er prüft Dienste, Datenbank und Verbindungen (auch, ob dein Bot Nachrichten empfängt und ob die Übersicht von außen erreichbar ist), verändert dabei nichts, und zeigt dir mit einer Ampel-Übersicht genau, welcher Teil klemmt. Ist bei der Installation etwas schiefgegangen, steht das vollständige Protokoll in `/var/log/lifeagents/install.log`.

@@ -1,5 +1,4 @@
 // Meinungen erfundener Fachleute, verteilt auf zwei Modelle. Zusammenfassen muss der rufende Berater selbst, damit Widerspruch sichtbar bleibt.
-// Zwilling von packages/core/build/workflows/tools/expert_panel.ps1.
 import { defineReadTool, KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { Json, ReadContext } from '../../../../provisioning/kern/src/types.ts';
 import { answerText } from '../lib/model_answer.ts';
@@ -59,7 +58,7 @@ export default defineReadTool({
     if (!question) return { ok: false, error: 'question must be non-empty.' };
 
     const host = ctx.db.as('host');
-    const models = await Promise.all(['panel_a', 'panel_b'].map((key) => orNull(ctx, modelId(host, 'core', key))));
+    const models = await Promise.all([modelId(host, 'core', 'panel_a'), modelId(host, 'core', 'panel_b')].map((id) => orNull(ctx, id)));
     const lanes = await Promise.all(models.map(async (model, lane): Promise<Opinion[]> => {
       const own = personas.filter((_, i) => i % 2 === lane);
       if (!own.length || model === null) return [];

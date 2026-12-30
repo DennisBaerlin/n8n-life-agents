@@ -3,11 +3,17 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { Db, HttpClient, JsonObject, PackageName, Queryable } from '../src/types.ts';
-import { collectLog, kern, OWNER, REPO, waitingAlarms } from './helpers.ts';
+import { collectLog, kern, OWNER, REPO, runSql, waitingAlarms } from './helpers.ts';
 import type { Mocks, TgCall } from './helpers.ts';
 import { builtNodes, evaluate, keyWatch, nodeOf, nodeView } from './tool_bench.ts';
 import type { Items, Node } from './tool_bench.ts';
 import type { Recorder } from './recorder.ts';
+
+// Ein Fall aus tests/agent/<Paket>/cron_text_cases.json. expect_keys: Sätze des Katalogs im Text, expect_buttons: Aufschriften, expect_data: Anfänge der Knopf-Daten.
+export interface TextCase {
+  id: string; workflow?: string; recipient?: 'owner' | 'person:lena'; owner_lang?: string; cron_enable?: string; tg_fail?: string; seed_sql: string[]; reset_sql: string[];
+  expect_keys?: string[]; expect_buttons?: string[]; expect_data?: string[]; expect_sql?: { sql: string; expect: string }[];
+}
 
 // Ein Code-Knoten mit vorgegebenen Eingaben: input = Ausgabe des Knotens davor, items = Ausgaben der Knoten, die er beim Namen liest.
 export function runCode(nodes: Node[], name: string, input: JsonObject[], items: Items = {}): JsonObject[] {
@@ -78,6 +84,21 @@ export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks,
       assert.deepEqual(await watched.unread(), []);
       const sent = readable(m.tgCalls().slice(messages));
       return { sent, alarms: (await alarms()).slice(waiting), painted: (painter?.calls ?? []).slice(pictures).map((c) => c.body), rows, prompts: m.modelCalls().slice(models), code: rows.find((r) => r.event === 'schedule_error')?.fields.code, ran: rows.some((r) => r.event === 'schedule_run') };
+    },
+    // Spielt work in der Ausgangslage eines Falls; danach ist sie wieder weg. lena heißt in der Familie der Werkbank anders.
+    async inCase(one: TextCase, work: () => Promise<void>): Promise<void> {
+      const own = (sql: string): string => sql.replaceAll("'lena'", "'kern_lena'").replaceAll('__OWNER_UID__', String(OWNER));
+      const reset = async () => { for (const sql of one.reset_sql) await runSql(db, own(sql)); };
+      await reset();
+      for (const sql of one.seed_sql) await runSql(db, own(sql));
+      try {
+        await work();
+        for (const { sql, expect } of one.expect_sql ?? []) {
+          const got = Object.values((await admin.one(own(sql)))!)[0];
+          // psql schreibt Wahrheitswerte als t und f.
+          assert.equal(typeof got === 'boolean' ? String(got)[0] : String(got), expect, `${one.id}: ${sql}`);
+        }
+      } finally { await reset(); }
     },
     // Was der gebaute Ablauf core.cron_morning jetzt schickte, ohne die Fragen. Die Datenbank steht danach wie vorher.
     async shippedMorning() {

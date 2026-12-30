@@ -1,13 +1,13 @@
-// Zwillings-Test: dieselben Felder wie der Knoten 'Return cancelled' in jedem gebauten Werkzeug, für jeden Ausgang mit und ohne Notiz. Ein
-// umgezogenes Paket hat keine mehr; für seine Werkzeuge stehen die Angaben, aus denen die Sätze entstehen, unten fest.
-import { test } from 'node:test';
+// Zwillings-Test: dieselben Felder wie der Knoten 'Return cancelled' in jedem gebauten Werkzeug, für jeden Ausgang mit und ohne Notiz. Die
+// Knoten liegen auch in fixtures/shipped; für jedes Werkzeug stehen die Angaben, aus denen die Sätze entstehen, unten fest.
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadRegistry } from '../src/loader.ts';
 import { cancelledResult, ownerOnlyResult, repeatBlockedResult, unchangedResult } from '../src/tool_messages.ts';
 import type { CardKind, CardSummary, JsonObject } from '../src/types.ts';
-import { packagesIn } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 const summary = (card_kind: CardKind): CardSummary => ({ title: 'x', card_kind, lines: [] });
@@ -38,13 +38,15 @@ function add(file: string, fields: Field[]): void {
 // Die 56 Finanz-Werkzeuge kannten in ihrem letzten gebauten Ablauf genau vier Antworten, die sich mehr als im Namen der Aktion unterschieden.
 const LAST = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'shipped', 'tool_messages.json'), 'utf8')) as Record<string, Field[]>;
 for (const [name, fields] of Object.entries(LAST)) add(name, fields);
-for (const pkg of packagesIn('n8n')) {
-  const dir = path.join(ROOT, 'packages', pkg, 'workflows');
-  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+const core = coreValues('tool_messages_core');
+after(() => { core.check(); });
+for (const [name, fields] of await core.recorded('Return cancelled', () => {
+  const dir = path.join(ROOT, 'packages', 'core', 'workflows');
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).flatMap((file): [string, Field[]][] => {
     const wf = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { nodes?: { name: string; parameters: { assignments?: { assignments: Field[] } } }[] };
-    for (const node of (wf.nodes ?? []).filter((n) => n.name.startsWith('Return cancelled'))) add(/-agent\.(.+?)\.json$/.exec(file)?.[1] ?? file, node.parameters.assignments!.assignments);
-  }
-}
+    return (wf.nodes ?? []).filter((n) => n.name.startsWith('Return cancelled')).map((n) => [/-agent\.(.+?)\.json$/.exec(file)?.[1] ?? file, n.parameters.assignments!.assignments]);
+  });
+})) add(name, fields);
 
 test('Vorbilder gefunden: einfache, mit Eintrage-Modus, mit weiteren Karten, mit Rückfrage beim Anpassen', () => {
   assert.ok(tools.length > Object.keys(LAST).length, 'auch die von core');
@@ -75,7 +77,13 @@ const FINANCE_HANDOFF = [
   'cancel_handoff_task', 'create_pension', 'create_recurring_payment', 'create_recurring_transfer', 'create_savings_goal', 'create_savings_plan',
   'defer_handoff_task', 'set_pension', 'set_recurring_payment', 'set_savings_goal', 'set_savings_plan',
 ];
-const MOVED: Record<string, [string, string[]]> = {
+const CARDS: Record<string, [string, string[]]> = {
+  ...Object.fromEntries(['create_monitor_trigger', 'delete_monitor_trigger', 'invite_household_member', 'record_plan_wish', 'set_context_facts', 'set_monitor_trigger'].map((name) => [`core:${name}`, [`the ${name} action`, []]])),
+  // Heißt für das Modell wie das Werkzeug des Owners.
+  'core:set_own_context_facts': ['the set_context_facts action', []],
+  'core:publish_plan': ['the publish_plan action', ['adjustAsks']],
+  'core:sync_plan': ['the sync_plan action', ['adjustAsks']],
+  'core:record_handoff_correction': ['the record_handoff_correction action', ['handoff', 'handoffMore', 'release']],
   ...Object.fromEntries(FINANCE.map((name) => [`finance:${name}`, [`the ${name} action`, []]])),
   ...Object.fromEntries(FINANCE_HANDOFF.map((name) => [`finance:${name}`, [`the ${name} action`, ['handoff', 'release']]])),
   'finance:commit_import': ['the commit_import action (the staged import stays; it can be corrected and committed again)', []],
@@ -90,11 +98,10 @@ const MOVED: Record<string, [string, string[]]> = {
   'estate:cancel_case': ['the cancel_case action (the case stays open)', []],
   'estate:set_case_task': ['the set_case_task action (the task status stays unchanged)', []],
 };
-test('Umgezogene Pakete: jedes Werkzeug mit Karte nennt seine Aktion wie vorher', async () => {
+test('Jedes Werkzeug mit Karte nennt seine Aktion wie im letzten gebauten Ablauf', async () => {
   const loaded = await loadRegistry({ packagesDir: path.join(ROOT, 'packages'), log: () => {} });
-  const cards = [...loaded.tools.values()].filter((t) => packagesIn('kern').includes(t.package))
-    .flatMap(({ key, def }) => ('action' in def ? [[key, [def.action, Object.keys(def.cancel ?? {})]] as const] : []));
-  assert.deepEqual(Object.fromEntries(cards), MOVED);
+  const cards = [...loaded.tools.values()].flatMap(({ key, def }) => ('action' in def ? [[key, [def.action, Object.keys(def.cancel ?? {})]] as const] : []));
+  assert.deepEqual(Object.fromEntries(cards), CARDS);
 });
 
 test('Zusatz-Felder: nach „Anpassen“ die erkannten Zahlungen, sonst eine leere Liste', () => {

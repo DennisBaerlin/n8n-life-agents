@@ -59,12 +59,13 @@ $script:PaidSuites = [ordered]@{
     'judge_eval'        = 'KI-Bewertung der Antworten'
     'conversation_test' = 'Durchgespielte Gespräche'
     'multiturn_test'    = 'Rückfragen über mehrere Nachrichten'
-    'monitor_probe'     = 'Probe der Webseiten-Überwachung'
     'llm_pause_probe'   = 'Probe der KI-Pause'
 }
-# Ein zu Ende gelaufener Lauf dieser beiden schreibt keine Zeile in die Kosten-Liste (monitor_probe.ps1 nur beim Abbruch): "nicht
-# gelaufen" oder ein alter Abbruch waeren eine Behauptung ohne Grundlage.
-$script:PaidSuitesUnrecorded = @('monitor_probe', 'llm_pause_probe')
+# Suiten ohne Skript. orch_test bleibt oben stehen, weil alte Listen und Belege ihre Läufe noch tragen; ihre Zeile erscheint nur mit
+# Eintrag, sonst stünde dort für immer "nicht gelaufen".
+$script:PaidSuitesRetired = @('orch_test', 'monitor_probe')
+# Ein zu Ende gelaufener Lauf schreibt keine Zeile in die Kosten-Liste: "nicht gelaufen" waere eine Behauptung ohne Grundlage.
+$script:PaidSuitesUnrecorded = @('llm_pause_probe')
 
 # ConvertFrom-Json macht ISO-Zeiten zu DateTime, ein von Hand geschriebener Wert bleibt Text (.claude/rules/powershell.md).
 function ConvertTo-PaidRunUtc($Value) {
@@ -151,6 +152,7 @@ function Format-PaidRunSection($Read, [string]$Version) {
         '| Test | Letzter Lauf (Datum) |', '|---|---|')
     foreach ($s in $script:PaidSuites.Keys) {
         $run = $Read.Record.runs[$s]
+        if (-not $run -and $s -in $script:PaidSuitesRetired) { continue }
         $cell = if ($s -in $script:PaidSuitesUnrecorded) { 'wird nicht aufgezeichnet' }
         elseif (-not $run) { 'nicht gelaufen (keine Aufzeichnung)' }
         else {

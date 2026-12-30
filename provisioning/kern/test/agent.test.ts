@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
-import { contextFor, makeRunner, withTask, type RunnerDeps, type StoppableRunner } from '../src/agent.ts';
+import { contextFor, makeRunner, RUN_MS, withTask, type RunnerDeps, type StoppableRunner } from '../src/agent.ts';
 import { makeErrorNotifier } from '../src/error_notify.ts';
 import { tellPause } from '../src/ingress/pause.ts';
+import { makeThinking } from '../src/ingress/thinking.ts';
 import type { Turn } from '../src/ingress/turn.ts';
 import { loadRegistry, specialistNames } from '../src/loader.ts';
 import { makeModel } from '../src/model.ts';
@@ -315,12 +316,19 @@ test('Tore: Lesefehler bei der Kinder-Sicht sperrt, bei Paket und Onboarding nic
 
 test('Tore: Paket aus, Haushalts-Onboarding offen, eigenes Tor', async () => {
   const s = setup();
-  await t.admin.many("UPDATE core.package_registry SET status = 'inactive' WHERE package = 'demo'");
+  // Der Owner liest, was zu tun ist; allen anderen hilft nur, dass es gerade nicht geht.
+  const registered = (name: string, status: string) => t.admin.many("UPDATE core.package_registry SET package = $1, status = $2 WHERE package LIKE 'demo%' AND package <> 'demo_svc'", [name, status]);
   try {
-    const r = await s.runner.start(request('liste', { agent: 'demo_agent' }));
-    assert.ok(r.status === 'refused' && r.error === 'package_inactive', JSON.stringify(r));
-    assert.match(r.output!, /demo|Demo/);
-  } finally { await t.admin.many("UPDATE core.package_registry SET status = 'active' WHERE package = 'demo'"); }
+    for (const [name, status, chat, key] of [
+      ['demo', 'inactive', OWNER, 'inactive'], ['demo', 'installing', OWNER, 'incomplete'], ['demo', 'installing', PARTNER, 'unavailable'], ['demo_away', 'active', OWNER, 'not_installed'],
+    ] as const) {
+      await registered(name, status);
+      const r = await s.runner.start(request('liste', { agent: 'demo_agent', chat }));
+      assert.ok(r.status === 'refused' && r.error === 'package_inactive', JSON.stringify(r));
+      assert.match(r.output!, /demo|Demo/);
+      assert.ok(r.output!.includes(text(`core.dispatch.${key}`).split('{docs_url}')[0]!.split('{name}')[1]!), r.output);
+    }
+  } finally { await registered('demo', 'active'); }
   const saved = await t.admin.many<{ s: JsonObject }>('SELECT to_jsonb(g) AS s FROM agent.guide_onboarding_state g');
   await t.admin.many("UPDATE agent.guide_onboarding_state SET status = 'unknown'");
   try {
@@ -374,6 +382,14 @@ test('Zeitgrenze: run_timeout, Alarm; der Nutzer bekommt eine Meldung', async ()
   assert.ok(r.status === 'failed' && r.code === 'run_timeout', JSON.stringify(r));
   assert.deepEqual(s.alerts.map((a) => a[1]), ['run_timeout']);
   assert.equal(s.sent.length, 1);
+});
+
+test('Ein Lauf darf nicht länger rechnen, als „Bot denkt nach …“ zu sehen ist', async () => {
+  const minutes: unknown[] = [];
+  const db = { as: () => ({ fn: async (_name: FnName, p: JsonObject) => { minutes.push(p.ttl_minutes); return { ok: false }; } }) } as unknown as Db;
+  await makeThinking({ db, tg: { showThinking: async () => false }, log: () => {} }).open('900501', 'kern-frist');
+  assert.deepEqual(minutes, [15]);
+  assert.ok(RUN_MS <= 15 * 60_000, `${RUN_MS / 60_000} Minuten`);
 });
 
 test('Ausgang des Schreibens unklar: nichts beendet, nichts gesendet, ein Alarm, Klärung für die Wurzel', async () => {

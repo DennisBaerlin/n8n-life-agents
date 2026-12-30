@@ -1,6 +1,6 @@
 // Fertige Nachrichten der DB im gebauten core.sub_send_messages: Text und Knopf-Form, Bild (Auszuege, Renten, Kredit) durch den echten Maler,
 // Text als Ersatz, Rueckmeldung „angekommen“. Die Bild-Daten selbst prueft die DB (test_fn_docs_due_message, test_fn_loan_runoff_message).
-// Dazu core.cron_morning: ein Aufruf je Person, eine kaputte Quelle laesst den Lauf nach dem Senden scheitern. Werte erfunden.
+// Werte erfunden.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +11,6 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const WF = path.join(ROOT, 'packages', 'core', 'workflows');
 const load = (name) => JSON.parse(fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith(`-${name}.json`))), 'utf8'));
 const send = load('core.sub_send_messages');
-const morning = load('core.cron_morning');
 const code = (wf, name) => wf.nodes.find((n) => n.name === name).parameters.jsCode;
 const targets = (wf, name, out) => wf.connections[name].main[out].map((t) => t.node);
 const expr = (value, json, nodes = {}) => new Function('$', '$json', `return (${String(value).replace(/^=\{\{/, '').replace(/\}\}$/, '')})`)(
@@ -81,37 +80,4 @@ test('angekommen ist nur, was eine message_id bekam; die Notiz folgt nur dann', 
   assert.deepEqual(at(true, withNote), ['Note turn']);
   assert.deepEqual(at(false, withNote), ['Result']);
   assert.deepEqual(at(true, split([{ chat_id: '7601', text: 'x', buttons: [] }])[0]), ['Result']);
-});
-
-const people = (r) => new Function('$input', code(morning, 'Split people'))({ first: () => ({ json: { r: JSON.stringify(r) } }) }).map((i) => i.json);
-const L = [{ source: 'morning', key: 'nora:20310305' }];
-
-test('Morgen-Ablauf: je Person ein Aufruf mit genau ihrer Nachricht; eine einzelne Frage nimmt den Frage-Weg', () => {
-  const p = people({ ok: true, items: [{ person_id: 'nora', chat_id: '7601', message: { text: 'Hallo', buttons: [] }, latches: L }, { person_id: 'lars', chat_id: '7602', prompt_id: '12', latches: L }], errors: [] });
-  assert.deepEqual(JSON.parse(p[0].messages), [{ chat_id: '7601', text: 'Hallo', buttons: [] }]);
-  assert.deepEqual(targets(morning, 'Question?', ifOut(morning, 'Question?', p[0])), ['Plan step?']);
-  assert.deepEqual(targets(morning, 'Plan step?', ifOut(morning, 'Plan step?', p[0])), ['Send message']);
-  assert.deepEqual(targets(morning, 'Plan step?', ifOut(morning, 'Plan step?', { ...p[0], rollout_agent: 'agent.finance_advisor' })), ['Send plan step']);
-  assert.deepEqual(targets(morning, 'Question?', ifOut(morning, 'Question?', p[1])), ['Recall question']);
-  for (const n of ['Send message', 'Send question']) assert.equal(morning.nodes.find((x) => x.name === n).parameters.mode, 'each');
-});
-
-test('Morgen-Ablauf: gemeldet wird „angekommen“ nur fuer die richtige Frage', () => {
-  const q = morning.nodes.find((n) => n.name === 'Settle').parameters.options.queryReplacement;
-  const m = /"?sent"?\s*:\s*(\(.*?\)\))/.exec(q);
-  assert.ok(m, q);
-  const at = (json, prompt_id) => expr(m[1], json, { 'Split people': { prompt_id, latches: L } });
-  assert.equal(at({ sent: true }, ''), true);
-  assert.equal(at({ sent: false }, ''), false);
-  assert.equal(at({ error: 'x' }, ''), false);
-  assert.equal(at({ sent: true, prompt_id: '12' }, '12'), true);
-  assert.equal(at({ sent: true, prompt_id: '13' }, '12'), false);
-});
-
-test('Morgen-Ablauf: eine kaputte Quelle laesst den Lauf scheitern, aber erst nach dem Senden', () => {
-  const report = (r) => new Function('$input', code(morning, 'Report broken sources'))({ first: () => ({ json: { r: JSON.stringify(r) } }) });
-  assert.deepEqual(report({ items: [], errors: [] }), []);
-  assert.throws(() => report({ items: [], errors: ['finance.fn_morning_due: x'] }), /finance\.fn_morning_due/);
-  const y = (name) => morning.nodes.find((n) => n.name === name).position[1];
-  assert.ok(y('Report broken sources') > y('Split people'), 'n8n arbeitet Aeste von oben nach unten ab');
 });

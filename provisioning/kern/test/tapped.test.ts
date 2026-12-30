@@ -5,7 +5,7 @@ import { textAccess } from '../src/card_text.ts';
 import { makeTapped } from '../src/tapped.ts';
 import type { TappedDeps } from '../src/tapped.ts';
 import { KernError } from '../src/types.ts';
-import type { CronContext, JsonObject, LoadedService, ServiceDef, ToolKey } from '../src/types.ts';
+import type { CronContext, JsonObject, LoadedService, SendOptions, ServiceDef, ToolKey } from '../src/types.ts';
 import { collectLog, freshDb, household, OWNER, text } from './helpers.ts';
 
 const { db, admin, drop } = await freshDb();
@@ -18,7 +18,8 @@ async function press(run: ServiceDef['run'], o: { service?: string; may?: boolea
   const sent: string[] = [];
   const alerts: string[] = [];
   const loaded: LoadedService = { key: 'demo:find', package: 'demo', name: 'find', def: { timeoutS: o.timeoutS ?? 5, run } };
-  const tg = { sendText: async (_chat: string, body: string) => { sent.push(body); return [1]; }, sendHtml: async (_chat: string, body: string) => { sent.push(body); return [1]; } };
+  const buttons: unknown[] = [];
+  const tg = { sendText: async (_chat: string, body: string, opts?: SendOptions) => { sent.push(body); if (opts?.buttons?.length) buttons.push(opts.buttons); return [1]; }, sendHtml: async (_chat: string, body: string) => { sent.push(body); return [1]; } };
   const d = {
     registry: { services: new Map<ToolKey, LoadedService>([['demo:find', loaded]]) }, db, tg, log: collectLog().log, ...textAccess(db.as('host')),
     services: { allow: async () => (o.may === false ? { ok: false, error: 'not_permitted', hint: 'x' } : { ok: true }) },
@@ -31,14 +32,14 @@ async function press(run: ServiceDef['run'], o: { service?: string; may?: boolea
   await admin.many("SELECT core.fn_morning_reserve('tap_run', $1)", [`${CHAT}:k1`]);
   let failure: unknown = null;
   await makeTapped(d).runTapped(CHAT, { service: o.service ?? 'demo:find', args: { id: 7 }, tap: 'k1' }, o.signal ?? new AbortController().signal).catch((err: unknown) => { failure = err; });
-  return { sent, alerts, failure, held: (await reserved())!.held, runs: await admin.many<JsonObject>('SELECT kind, name, state, error_code FROM agent.runs') };
+  return { sent, buttons, alerts, failure, held: (await reserved())!.held, runs: await admin.many<JsonObject>('SELECT kind, name, state, error_code FROM agent.runs') };
 }
 
 test('Der Dienst bekommt Chat und Angaben des Knopfs; seine Zeilen gehen hinaus, der Knopf ist wieder frei', async () => {
   const asked: unknown[] = [];
   const r = await press(async (_ctx, p) => { asked.push(p); return { ok: true, lines: ['Eins', { kind: 'tpl', value: 'core.open.toast_gone', params: {} }] }; });
   assert.deepEqual(asked, [{ chatId: CHAT, args: { id: 7 } }]);
-  assert.deepEqual(r, { sent: [`Eins\n\n${text('core.open.toast_gone')}`], alerts: [], failure: null, held: false, runs: [{ kind: 'cron', name: 'demo.find', state: 'done', error_code: null }] });
+  assert.deepEqual(r, { sent: [`Eins\n\n${text('core.open.toast_gone')}`], buttons: [], alerts: [], failure: null, held: false, runs: [{ kind: 'cron', name: 'demo.find', state: 'done', error_code: null }] });
 });
 
 test('Wer tippt, bekommt immer eine Antwort: Absage, unbekannter Dienst, Fehler und Zeitgrenze enden im selben Satz', async () => {
@@ -52,6 +53,15 @@ test('Wer tippt, bekommt immer eine Antwort: Absage, unbekannter Dienst, Fehler 
     const r = await press(run, o);
     assert.deepEqual([r.sent, r.alerts, r.failure, r.held, r.runs.map((x) => x.error_code)], [[FAILED], alerts, null, false, code === undefined ? [] : [code]], name);
   }
+});
+
+test('Bereitgelegte Frage: Sie geht als Frage hinaus, mit ihren Knöpfen, statt einer Antwort-Zeile', async () => {
+  await admin.many("INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('kern', 'core.fn_kern_cb', 'core')");
+  const { id } = (await admin.one<{ id: string }>(`INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, card, options)
+    VALUES ($1, 'kern_erika', 'agent.rat', 'kern', 'queued', '{"lines": [{"kind": "text", "text": "Welcher Kurs?"}]}', '[{"key": "yes", "label": "Ja"}]') RETURNING id`, [CHAT]))!;
+  const r = await press(async () => ({ ok: true, prompt_id: Number(id) }));
+  assert.deepEqual([r.sent, r.alerts, r.failure, r.held], [['Welcher Kurs?'], [], null, false]);
+  assert.deepEqual(r.buttons, [[[{ text: 'Ja', data: `q:${id}:yes` }]]]);
 });
 
 test('Hält der Dienst an, geht nichts hinaus, und der Tipp bleibt offen für den nächsten Start', async () => {

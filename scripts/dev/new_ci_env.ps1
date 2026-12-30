@@ -15,7 +15,6 @@ $target = Join-Path $RepoRoot '.env'
 if (Test-Path $target) { throw ".env existiert schon: $target" }
 $lines = @(
     'OWNER_CHAT_ID=1000001'
-    "TEST_HARNESS_SECRET=$([guid]::NewGuid().ToString('N'))"
     "TEST_TELEGRAM_BOT_TOKEN=1000001:AA$([guid]::NewGuid().ToString('N'))"
     'TEST_TELEGRAM_CHAT_ID=1000001'
     'TEST_OWNER_FIRST_NAME=Erika'

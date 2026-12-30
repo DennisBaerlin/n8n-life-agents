@@ -136,7 +136,8 @@ _ur_n8n_port() {
 }
 
 # _ur_bot_ready — 0, wenn der Bot antwortet: der Dienst kern holt Nachrichten ab, oder n8n ist bereit und der Orchestrator aktiv.
-#   Ohne API-Schluessel (frueher Abbruch der Einrichtung) bleibt nur Readiness; ein API-Fehler zaehlt als nicht bereit.
+#   Der n8n-Zweig gilt nach einem Rueckweg auf eine Version, in der n8n den Bot empfaengt: Das Volume rt_tree ueberlebt den Wechsel des
+#   master, dort laeuft also noch dieser Code. Ohne API-Schluessel (frueher Abbruch der Einrichtung) bleibt nur Readiness; ein API-Fehler zaehlt als nicht bereit.
 _ur_bot_ready() {
   local key st port
   kern_receives && return 0
@@ -711,8 +712,10 @@ update_tick() {
   _ur_step "$UPDATE_RUN_TIMEOUT_S" update --run-requested --no-idle
   _ur_step "$UPDATE_IDLE_TIMEOUT_S" update --idle
   # Eigene Shell: Nach einem Update im selben Tick ist install_kern.sh neuer als die hier geladenen Bibliotheken.
+  # Ohne kern.env antwortet niemand, wenn der Dienst die Nachrichten abholt. Im halb fertigen Rueckweg fehlt sie mit Absicht: Das meldet
+  # rollback_minute, mit dem Befehl, der dort hilft.
   # shellcheck source=install_kern.sh
-  if [ -s "$LA_KERN_DIR/kern.env" ]; then ( . "$(dirname "${BASH_SOURCE[0]}")/install_kern.sh"; kern_watch ) || true; fi
+  if [ -s "$LA_KERN_DIR/kern.env" ] || { ! rollback_open && kern_ingress_on; }; then ( . "$(dirname "${BASH_SOURCE[0]}")/install_kern.sh"; kern_watch ) || true; fi
   local tz now last nowe
   tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
   now="$(TZ="${tz:-Europe/Berlin}" date +%H%M)"

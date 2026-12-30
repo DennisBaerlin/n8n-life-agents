@@ -2,8 +2,6 @@
 // ist nachgebaut; er merkt sich, was er bekommt.
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { makeParking, markedHtml } from '../src/park.ts';
 import type { Parking, ParkingDeps } from '../src/park.ts';
 import { handleTap } from '../src/tap.ts';
@@ -13,8 +11,9 @@ import { defineSendTool, defineWriteTool, KernError, withCard } from '../src/typ
 import { escapeHtml } from '../src/telegram.ts';
 import type { Turn } from '../src/ingress/turn.ts';
 import type { ApprovalTier, CallContext, Db, HttpClient, HttpReply, Json, JsonObject, LoadedTool, Queryable, RunFrame, Sender, TelegramOut, ToolDef } from '../src/types.ts';
-import { collectLog, freshDb, household, lastCard, mocks, OWNER, PARTNER, REPO, STRANGER, text, until } from './helpers.ts';
+import { collectLog, freshDb, household, lastCard, mocks, OWNER, PARTNER, STRANGER, text, until } from './helpers.ts';
 import type { LogRow, Mocks } from './helpers.ts';
+import { builtNodes, coreValues, nodeOf, once } from './tool_bench.ts';
 
 let db: Db;
 let admin: Queryable;
@@ -458,25 +457,26 @@ test('Sperre und Merker fallen aus: Karte und Schreibvorgang laufen trotzdem', a
   assert.deepEqual(s.alerts, []);
 });
 
-test('markierte Nachricht wie core.sub_mark_tapped, auch an den Längen-Grenzen', () => {
-  const dir = path.join(REPO, 'packages', 'core', 'workflows');
-  const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-core.sub_mark_tapped.json'))!), 'utf8'));
-  const code = wf.nodes.find((n: { name: string }) => n.name === 'Build mark').parameters.jsCode as string;
+test('markierte Nachricht wie core.sub_mark_tapped, auch an den Längen-Grenzen', async () => {
+  const values = coreValues('mark_lengths');
+  const code = once(() => nodeOf(builtNodes('core', 'core.sub_mark_tapped'), 'Build mark').parameters.jsCode!);
   const shipped = (kind: 'photo' | 'text', body: string, append: string, marks: Json[] = []): string => {
     const msg = { message_id: 5, chat: { id: 1 }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] }, ...(kind === 'photo' ? { caption: body, caption_entities: marks } : { text: body, entities: marks }) };
     const nodes: Record<string, unknown> = { Start: { message_json: JSON.stringify(msg), data: 'card', append, mode: '' }, 'Tap line': { r: { line: null } } };
     const $ = (name: string) => ({ first: () => ({ json: nodes[name] }), item: { json: nodes[name] } });
-    return (new Function('$', '$json', code)($, {}) as { json: { html: string } }).json.html;
+    return (new Function('$', '$json', code())($, {}) as { json: { html: string } }).json.html;
   };
   const words = 'Wort & <mehr> '.repeat(400);
   for (const kind of ['photo', 'text'] as const) for (const len of [10, 900, 1010, 1022, 1024, 3000, 3900, 4000]) for (const outcome of ['✅ Gebucht', '', 'x < y'.repeat(300)]) {
+    const compared = values.group(`${kind} ${len} ${outcome.slice(0, 10)}`);
     for (const body of [words.slice(0, len), 'y'.repeat(len)]) {
-      const got = markedHtml(kind, body, outcome);
-      assert.equal(got, shipped(kind, body, outcome), `${kind} ${len}`);
+      await compared.same(markedHtml(kind, body, outcome), () => shipped(kind, body, outcome), `${kind} ${len}`);
       const bold = `<b>${escapeHtml(body.slice(0, 4))}</b>${escapeHtml(body.slice(4))}`;
-      assert.equal(markedHtml(kind, body, outcome, bold), shipped(kind, body, outcome, [{ type: 'bold', offset: 0, length: 4 }]), `${kind} ${len} fett`);
+      await compared.same(markedHtml(kind, body, outcome, bold), () => shipped(kind, body, outcome, [{ type: 'bold', offset: 0, length: 4 }]), `${kind} ${len} fett`);
     }
+    compared.end();
   }
+  values.check();
 });
 
 // Zugang, der die Übernahme genau einmal stört: vor der Anweisung oder nach ihrem COMMIT.

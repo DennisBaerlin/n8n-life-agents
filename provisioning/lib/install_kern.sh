@@ -1,12 +1,12 @@
 # install_kern.sh — den Dienst kern (provisioning/kern: Agenten, Karten und Zeitpläne ohne n8n) auf diesem Gerät abgleichen.
 # Gesourct von provision.sh, doctor.sh, lifeagents.tpl und dem Minuten-Lauf (update_runner.sh). Für andere Dateien: install_kern,
-# kern_required, _pkg_kern_sync, kern_watch, kern_doctor.
+# install_kern_run, kern_required, _pkg_kern_sync, kern_watch, kern_doctor.
 #
 # Zwei Listen verhindern doppelte Zeitpläne: KERN_CRONS (compose.yml) sagt, was diese Version erlaubt; KERN_CRONS_READY (kern.env, von
 # hier) sagt, was auf diesem Gerät frei ist: Paket installiert und n8n-Fassung nachweislich weg. Es läuft nur die Schnittmenge.
 #
-# Nie fatal: Solange kein Paket im Dienst läuft, darf sein Ausfall kein Update abbrechen. provision.sh ruft `install_kern || …`, das
-# schaltet set -e in allem hier ab: Jeder Schritt prüft seine Rückgabe selbst. Der Aufrufer braucht pipefail (rt_service_env).
+# Nie fatal, nur install_kern_run kann ein Update abbrechen. Jeder Aufruf steht als `install_kern || …`, das schaltet set -e in allem hier ab:
+# Jeder Schritt prüft seine Rückgabe selbst. Der Aufrufer braucht pipefail (rt_service_env).
 
 # Dienstname wie in svc_service (runtime.sh).
 KERN_UNIT_NAME="lifeagents-kern"
@@ -32,9 +32,10 @@ _kern_minus() {
   for x in ${1//,/ }; do [[ ",$2," == *",$x,"* ]] || out="${out:+$out,}$x"; done
   printf '%s' "$out"
 }
-# _kern_chat -> Telegram-Konto des Owners, leer = nicht gekoppelt; rc 1 = Datenbank nicht lesbar (_owner_chat_id_db verschluckt das).
+# _kern_chat -> Telegram-Konto des Owners, leer = nicht gekoppelt; rc 1 = Datenbank nicht lesbar (_owner_chat_id_db verschluckt das, auch
+#   einen fehlenden N8N_DB_NAME: Leer hieße dann getrennt).
 _kern_chat() {
-  local c; c="$(_owner_chat_id_db)"
+  local c; lifeagents_db_name >/dev/null; c="$(_owner_chat_id_db)"
   if [ -z "$c" ]; then _kern_sql 'SELECT 1' >/dev/null 2>&1 || return 1; c="$(_owner_chat_id_db)"; fi
   printf '%s' "$c"
 }
@@ -165,9 +166,35 @@ _kern_tell() {
   done <<<"$(jq -c '.messages[]' <<<"$1")"
 }
 
+# _kern_drain — laufende Antworten von n8n zu Ende kommen lassen (_upg_drain).
+_kern_drain() {
+  # shellcheck source=upgrade_guard.sh
+  declare -F _upg_drain >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
+  # Diese zwei setzt nur der Installer.
+  : "${N8N_OWNER_ENV_FILE:=$(lifeagents_env_file core)}" "${N8N_PORT:=5678}"
+  _upg_drain
+}
+_kern_gateway_ok() { curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:8090/__health 2>/dev/null; }
+# _kern_usage_import — die Kosten-Mitschrift des LLM-Gateways ganz nach core.llm_usage, von vorn: Der Zeiger aus core.fn_import_llm_usage nimmt die
+#   jüngste Zeile der Tabelle, und die füllt der Dienst selbst; was von n8n noch fehlt, überspränge er. Doppeltes übergeht die fn. Nie fatal.
+_kern_usage_import() {
+  local page rows after='' next
+  _kern_wait 20 _kern_gateway_ok || true
+  while :; do
+    # Über stdin: Eine Seite ist länger, als ein Argument sein darf.
+    if ! page="$(curl -fsS --max-time 20 "http://127.0.0.1:8090/__usage?after=$after" 2>/dev/null)" || ! rows="$(jq -c '{rows}' <<<"$page" 2>/dev/null)" \
+      || ! { psql_setvar la_usage "$rows"; echo "SELECT core.fn_import_llm_usage(:'la_usage'::jsonb);"; } | psql_superuser_driver >/dev/null 2>&1; then
+      warn "Die Kosten der letzten Tage ließen sich nicht ganz übernehmen — die Kosten-Übersicht zeigt dafür vielleicht zu wenig."; return 0
+    fi
+    next="$(jq -r 'if .has_more then .next_after // "" else "" end' <<<"$page")"
+    if [ -z "$next" ] || [ "$next" = "$after" ]; then return 0; fi
+    after="$next"
+  done
+}
+
 # _kern_takeover — die Zeitpläne, die seit der vorigen kern.env dazukamen (KERN_READY), übernimmt der Dienst von n8n. Lag ein Paket auf diesem
 #   Gerät wirklich in n8n, steht n8n dafür einmal still: Ein gelöschter Zeitplan liefe sonst in seinem Speicher weiter, und alte Karten gäben
-#   noch frei. Das sagt nur der Vermerk aus _retire_workflow_entries (deploy_workflows.sh), nie kern.env: Sie fehlt auch beim ersten
+#   noch frei. Das sagt nur der Vermerk aus retire_workflows (deploy_workflows.sh), nie kern.env: Sie fehlt auch beim ersten
 #   Einrichten und nach jedem Trennen, und abgelaufen sind danach die Karten aller Pakete. Er liegt in var_la, denn kern_code nimmt schon
 #   ein Abbau ohne Daten mit. Scheitert etwas, läuft n8n trotzdem wieder, das Neue bleibt gesperrt (rc 1), der nächste Lauf versucht es erneut.
 _kern_takeover() {
@@ -178,16 +205,16 @@ _kern_takeover() {
   [ -n "$keys$pkgs" ] || return 0
   if [ -n "$pkgs" ]; then
     log "Der Assistent antwortet jetzt kurz nicht, höchstens ein paar Minuten: Ein Teil von ihm zieht intern um (${pkgs//,/, }). Karten im Chat, die noch auf eine Antwort warten, verfallen; danach einfach noch einmal schreiben ..."
-    # shellcheck source=upgrade_guard.sh
-    declare -F _upg_drain >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
-    # Diese zwei setzt nur der Installer.
-    : "${N8N_OWNER_ENV_FILE:=$(lifeagents_env_file core)}" "${N8N_PORT:=5678}"
-    _upg_drain
+    _kern_drain
     svc_stop n8n && ! svc_is_active n8n || rc=1
     if [ "$rc" -eq 0 ]; then
       if res="$(_kern_sql "SELECT agent.fn_expire_n8n_cards('{}'::jsonb)")"; then _kern_tell "$res"; else rc=1; fi
     fi
+    # Das Gateway hielte die Prompt-Anfänge der gelöschten Agenten sonst noch bis zu 24 Stunden warm (Keep-Alive, nur im Speicher): bezahlt und
+    # nach diesem einen Einlesen in keiner Kosten-Übersicht.
+    [ ! -e "$note.core" ] || svc_restart lifeagents-llm-gateway || warn "Das KI-Gateway ließ sich nicht neu starten — die Kosten-Übersicht zeigt für heute vielleicht etwas zu wenig."
     svc_start n8n && wait_n8n_health || rc=1
+    [ ! -e "$note.core" ] || _kern_usage_import
   fi
   if [ "$rc" -eq 0 ] && [ -n "$keys" ]; then
     _kern_sql "SELECT core.fn_schedule_sync('$(jq -cn --arg k "$keys" '{keys: ($k | split(",")), takeover: true}')'::jsonb)" >/dev/null || rc=1
@@ -267,7 +294,8 @@ _kern_wait() {
 }
 _kern_health() { curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null; }
 
-# install_kern — rc 0 = läuft oder darf noch nicht laufen; rc 1 = ein Paket braucht ihn, und er läuft nicht oder nicht vollständig.
+# install_kern — rc 0 = läuft oder darf noch nicht laufen; rc 1 = ein Paket braucht ihn, und er läuft nicht oder nicht vollständig; rc 2 = er
+#   läuft vollständig, nur holt er keine Nachrichten ab.
 install_kern() {
   local crons chat installed moved rc=0 an=0 nicht="Einstellungen des Dienstes kern nicht geschrieben (${LA_KERN_DIR}/kern.env)."
   lifeagents_db_name >/dev/null
@@ -305,11 +333,43 @@ install_kern() {
   _kern_wait 60 _kern_health || { _kern_skip "Dienst kern antwortet nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return; }
   # 90 s: Eine eben gelöste Webadresse bemerkt der Dienst erst bei seiner nächsten Prüfung, bis zu 60 s später.
   if [ "$an" = 1 ]; then
-    _kern_wait 90 kern_receives || { _kern_skip "Der Dienst kern läuft, holt aber keine Nachrichten ab, der Bot antwortet vielleicht nicht — 'lifeagents doctor' zeigt den Stand."; return; }
+    _kern_wait 90 kern_receives || { _kern_skip "Der Dienst kern läuft, holt aber keine Nachrichten ab, der Bot antwortet vielleicht nicht — 'lifeagents doctor' zeigt den Stand." && return 0
+      [ "$rc" -eq 0 ] && [ -z "$KERN_BLOCKED" ] && return 2; return 1; }
   fi
   if [ -n "$KERN_BLOCKED" ]; then warn "Zeitpläne nicht freigegeben, sie laufen nicht im Dienst kern: ${KERN_BLOCKED//,/, } — 'lifeagents doctor' zeigt den Stand, 'lifeagents update' versucht es erneut."; rc=1; fi
   [ "$rc" -ne 0 ] || ok "Dienst kern Health OK (http://127.0.0.1:${KERN_PORT}/health)."
   return "$rc"
+}
+
+# _kern_key_rejected -> der Satz für den Owner, wenn Telegram den Bot-Schlüssel ablehnt; sonst rc 1.
+_kern_key_rejected() {
+  # shellcheck source=master_swap.sh
+  declare -F telegram_rejects_key >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/master_swap.sh"
+  telegram_rejects_key || return 1
+  # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+  printf 'Der Bot empfängt nichts: Telegram lehnt den Schlüssel (Token) des Bots ab — den aktuellen von BotFather eintragen: „%s reconfigure core“' "$(rt_master_cli_hint tty)"
+}
+
+# install_kern_run — install_kern im Installer (provision.sh, vor install_cli und upgrade_finish), dazu, was ein Fehler für den ganzen Lauf heißt.
+#   Hört nach einem Update niemand auf den Bot, endet der Lauf hier: Nur mit dem Merkzettel bleiben zweiter Versuch und Rückweg offen. Ein Rückweg,
+#   dem nur der Empfang fehlt, ist dagegen eingespielt, und BOT_WAIT übernimmt (_ur_rollback_done): Ein zweites `rollback` hülfe nicht. Alles andere
+#   heißt unvollständig, auch bei der Erstinstallation: Dort führt kein Weg zurück, und ohne CLI wäre sie schlechter dran. Ebenso bei einem
+#   abgelehnten Bot-Schlüssel: Den ändert nur `reconfigure core`, und das sperrt der Merkzettel (installed_release_guard).
+# shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+install_kern_run() {
+  local rc=0 back='' cli key
+  install_kern || rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  if [ "$(_swap_get MODE)" = rollback ] || { [ -n "$(_rb_get KEEP_DB)" ] && [ "$(_rb_get FROM_RELEASE)" = "${RELEASE_TAG:-}" ]; }; then back=1; fi
+  if [ -n "$back" ]; then [ "$rc" -ne 2 ] || return 0
+  elif [ -f "$UPGRADE_MARKER" ] && kern_ingress_on && ! kern_receives; then
+    if key="$(_kern_key_rejected)"; then warn "$key"
+    else
+      cli="$(rt_master_cli_hint tty)"; ! upgrade_can_rollback || back=" Zurück auf die vorige Version: „${cli} rollback“."
+      die "Nach dem Update empfängt der Bot keine Nachrichten, deshalb ist es nicht abgeschlossen. Noch einmal versuchen: „${cli} update“.${back} Woran es liegt, zeigt „${cli} doctor“."
+    fi
+  fi
+  FAILED_PACKAGES="${FAILED_PACKAGES:+$FAILED_PACKAGES, }$(kern_part_name)"
 }
 
 # kern_part_name [<sprache>] -> Name des Dienstes in FAILED_PACKAGES, dort deutsch wie die Paketnamen (Abschluss-Übersicht im Terminal). Nie
@@ -350,12 +410,12 @@ _pkg_kern_sync() {
 }
 
 # kern_watch — Schritt des Minuten-Laufs (update_tick): Antwortet der Dienst zehnmal in Folge nicht, erfährt es der Owner, je Ausfall einmal
-#   und nur im Erinnerungs-Fenster. Direkt an Telegram, denn n8n und der Dienst können selbst stehen. KERN_DOWN in UPDATE_TICK_STATE =
-#   Fehlversuche in Folge oder told; Zähler statt Uhrzeit, damit eine gestellte Uhr nichts auslöst. Immer rc 0.
+#   und nur im Erinnerungs-Fenster; ohne gekoppeltes Konto zählt nichts. Direkt an Telegram, denn n8n und der Dienst können selbst stehen.
+#   KERN_DOWN in UPDATE_TICK_STATE = Fehlversuche in Folge oder told; Zähler statt Uhrzeit, damit eine gestellte Uhr nichts auslöst. Immer rc 0.
 kern_watch() {
-  local n chat lang text
+  local n chat='' lang text
   n="$(read_env_value "$UPDATE_TICK_STATE" KERN_DOWN || true)"
-  if _kern_health || { [ "$n" != told ] && { ! update_lock_free 5 || ! kern_required; }; }; then
+  if _kern_health || { [ "$n" != told ] && { ! update_lock_free 5 || ! kern_required || { chat="$(_kern_chat)" && [ -z "$chat" ]; }; }; }; then
     case "$n" in ''|0) ;; *) env_upsert "$UPDATE_TICK_STATE" KERN_DOWN 0 || true ;; esac
     return 0
   fi
@@ -376,9 +436,9 @@ kern_watch() {
   return 0
 }
 
-# kern_doctor -> Zeilen <pass|warn|red>\t<text> für doctor.sh; nur lesend, immer rc 0.
+# kern_doctor -> Zeilen <pass|warn|red>\t<text> für doctor.sh; nur lesend, immer rc 0. Braucht upgrade_guard.sh.
 kern_doctor() {
-  local bad=warn folge='noch nutzt ihn kein Paket' f="$LA_KERN_DIR/kern.env" secret chat health crons installed key state keys st at an=0 ohne=0
+  local bad=warn folge='noch nutzt ihn kein Paket' f="$LA_KERN_DIR/kern.env" secret chat health crons installed key state keys st at an=0 ohne=0 hilft
   _kern_line() { printf '%s\t%s\n' "$1" "$2"; }
   [ "$(id -u)" -eq 0 ] || { _kern_line warn "Dienst kern nicht geprüft (braucht root)"; return 0; }
   lifeagents_db_name >/dev/null
@@ -410,15 +470,20 @@ kern_doctor() {
   [ "$st" = 0 ] || _kern_line warn "Dienst kern meldet ${st} Problem(e) beim Start. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"
   if [ "$an" = 1 ]; then
     if kern_receives; then _kern_line pass "Der Bot holt Nachrichten bei Telegram ab"
+    elif key="$(_kern_key_rejected)"; then _kern_line red "$key"
     else
-      # Mit eingetragener Webadresse empfängt vielleicht noch n8n: Darum spricht dieser Satz nur vom Dienst.
+      # Bei einem offenen Rückweg, oder wenn der Bot seit einem fertigen wartet, brächte `update` die Version zurück, von der man gerade weg wollte.
+      # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+      if [ "$(upgrade_next_cmd)" = rollback ]; then hilft="erst den Rückweg zu Ende bringen: „$(rt_master_cli_hint tty) rollback“"
+      elif bot_wait_tag >/dev/null; then hilft="neu anwenden: „$(rt_master_cli_hint tty) reconfigure core“ (dort „Unverändert neu anwenden“)"
+      else hilft="noch einmal starten: „$(rt_master_cli_hint tty) update“"; fi
       at="$(jq -r '.ingress.last_ok_at // ""' <<<"$health")"
-      [ -z "$at" ] || at="$(TZ="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE || true)" date -d "$at" '+%d.%m.%Y %H:%M Uhr')"
-      _kern_line red "$(jq -r --arg at "${at:-noch keiner}" --arg log "$(svc_logs_hint "$KERN_UNIT_NAME" 50)" '.ingress
-        | if .blocked == "webhook_set" then "Der Dienst kern holt noch keine Nachrichten ab: Bei Telegram ist noch eine Webadresse eingetragen — \u0027lifeagents update\u0027 erneut starten"
+      [ -z "$at" ] || at="zuletzt am $(TZ="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE || true)" date -d "$at" '+%d.%m.%Y %H:%M Uhr')"
+      _kern_line red "$(jq -r --arg at "${at:-bisher noch nie}" --arg hilft "$hilft" --arg log "$(svc_logs_hint "$KERN_UNIT_NAME" 50)" '.ingress
+        | if .blocked == "webhook_set" then "Nachrichten kommen vielleicht nicht an: Bei Telegram ist für den Bot noch eine alte Internet-Adresse eingetragen — \($hilft)"
           else "Der Bot empfängt nichts" + (if .blocked == "conflict" then ": Ein anderes System nutzt denselben Bot, etwa eine alte Installation — den Bot dort ausschalten"
-          elif (.agents_missing // []) != [] then ": Es fehlen Teile des Assistenten (\(.agents_missing | join(", "))) — \u0027lifeagents update\u0027 erneut starten"
-          else ", letzter Abruf: \($at) — Internetverbindung prüfen. Diagnose: \($log)" end) end' <<<"$health")"
+          elif (.agents_missing // []) != [] then ": Es fehlen Teile des Assistenten (\(.agents_missing | join(", "))) — \($hilft)"
+          else ", \($at) — Internetverbindung prüfen. Diagnose: \($log)" end) end' <<<"$health")"
     fi
   fi
   [ "$ohne" = 0 ] || return 0   # kennt der Dienst keinen Owner, läuft kein Zeitplan, und keiner davon fehlt

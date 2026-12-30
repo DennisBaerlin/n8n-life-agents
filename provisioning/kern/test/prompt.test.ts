@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { buildSystem, LOAD_CONTEXT_SQL, REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import type { AgentDef, ReadContext } from '../src/types.ts';
 import { freshDb, REPO } from './helpers.ts';
+import { coreValues } from './tool_bench.ts';
 
 let t: Awaited<ReturnType<typeof freshDb>>;
 before(async () => {
@@ -22,9 +23,13 @@ const system = (more: { audience?: string; manifest?: boolean; tail?: AgentDef['
   { context: { agentName: 'kern_x', manifest: more.manifest ?? false, ...(more.audience ? { audience: more.audience } : {}) }, ...(more.tail ? { promptTail: more.tail } : {}) } as AgentDef,
   { db: t.db } as unknown as ReadContext);
 
-test('Abfrage ist wörtlich die der n8n-Fassung', () => {
-  const source = readFileSync(join(REPO, 'packages/core/build/workflows/agent.tool_load_context.ps1'), 'utf8').replaceAll('\r\n', '\n');
-  assert.equal(source.includes(`@'\n${LOAD_CONTEXT_SQL}\n'@`), true);
+test('Abfrage ist wörtlich die der n8n-Fassung', async () => {
+  const shipped = coreValues('load_context');
+  assert.equal(LOAD_CONTEXT_SQL, await shipped.recorded('Abfrage', () => {
+    const source = readFileSync(join(REPO, 'packages/core/build/workflows/agent.tool_load_context.ps1'), 'utf8').replaceAll('\r\n', '\n');
+    return [...source.matchAll(/@'\n([^]*?)\n'@/g)].map((x) => x[1]!).filter((x) => /^\s*(?:--|SELECT|WITH)/.test(x))[0];
+  }));
+  shipped.check();
 });
 
 test('Reihenfolge und Sichtbarkeit: Allgemeines, Geteiltes, Eigenes; nie Fremdes', async () => {

@@ -1,5 +1,4 @@
-// Wunsch eines erwachsenen Mitglieds zum Haushalts-Plan. Den Wortlaut bekommt der Owner über die Stufe owner_info, ein eigenes Senden gibt es
-// nicht. Zwilling von agent.tool_record_plan_wish.
+// Wunsch eines erwachsenen Mitglieds zum Haushalts-Plan. Den Wortlaut bekommt der Owner über die Stufe owner_info, ein eigenes Senden gibt es nicht.
 import { defineWriteTool } from '../../../../provisioning/kern/src/types.ts';
 
 export default defineWriteTool({

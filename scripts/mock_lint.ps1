@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # Mock-Szenario-Lint. Kein LLM, kein Substrat, kein Netz: rein statisch ueber tests/mock_llm/scenarios.json samt scenarios_<teil>.json
-# und die *_cases.json. Haelt den Mock-LLM-Tier (scripts/dev/mock_route_test.ps1) als hartes Gate ehrlich: faengt Drift
+# und die *_cases.json. Haelt den Mock-LLM-Tier (provisioning/kern/test) als hartes Gate ehrlich: faengt Drift
 # zwischen den Szenarien und den echten Test-Cases commit-time, bevor ein vergessenes/umbenanntes Szenario den
 # Gratis-Tier still loechrig macht.
 #
@@ -10,7 +10,7 @@
 #      der Mock fuer seinen Task waehlen wuerde (laengster `match`-Substring, wie pickScenario in
 #      server.js) und dessen calls den erwarteten Call enthalten. NULL-Cases (expected=null) sind
 #      ausgenommen: sie brauchen kein Szenario (kein Match -> finaler Text -> kein Tool -> PASS). Traegt ein Fall eigene
-#      Szenarien (Feld scenarios, infra_test.ps1 -Twin), waehlt der Mock aus ihnen und den Dateien zusammen.
+#      Szenarien (Feld scenarios), waehlt der Mock aus ihnen und den Dateien zusammen.
 #   C2 (kein Orphan): jeder Szenario-`match` ist Substring mindestens eines echten Case-Tasks oder einer gesendeten Fall-Nachricht
 #      (text, before[].text, steps[].caption, turns[].text/caption, Datei-Runde turns[].doc als "[attachment file_id=<doc>"), oder
 #      das Szenario nennt per `driver` das Test-Skript, das den Task selbst schickt (das Skript muss den match woertlich enthalten).
@@ -209,7 +209,7 @@ foreach ($s in $scenarios) {
     foreach ($c in $cases) { if ($c.Task.ToLower().Contains($m.ToLower())) { $hit = $true; break } }
     if (-not $hit) { $hit = Test-MatchSent $m $sentTexts }
     # Treiber-eigenes Szenario (`driver` = Repo-Pfad des Test-Skripts, das den Task selbst schickt, z. B. die
-    # "Bot denkt nach"-Faelle in mock_route_test): zaehlt, wenn das Skript den match-Text woertlich enthaelt.
+    # "Bot denkt nach"-Faelle in ingress_cases.test.ts): zaehlt, wenn das Skript den match-Text woertlich enthaelt.
     if (-not $hit -and $s.PSObject.Properties['driver']) {
         $drv = Join-Path $RepoRoot ([string]$s.driver)
         $hit = (Test-Path $drv) -and ([System.IO.File]::ReadAllText($drv, $Utf8NoBom).ToLower().Contains($m.ToLower()))
@@ -223,8 +223,7 @@ foreach ($s in $scenarios) {
 # --- C3: eligible>0 / Tool-Namens-Drift (jeder Szenario-Call ist ein echter erwarteter Call) ---
 foreach ($s in $scenarios) {
     foreach ($tool in (Get-ScenarioTools $s)) {
-        # Treiber-eigenes Szenario: ein Call, den der Treiber selbst prueft (Tool-Name woertlich im Skript, z. B.
-        # [sql-guard] postgres_select ohne query in mock_route_test), ist kein Drift.
+        # Treiber-eigenes Szenario: ein Call, den der Treiber selbst prueft (Tool-Name woertlich im Skript), ist kein Drift.
         if (-not $allExpected.ContainsKey($tool) -and $s.PSObject.Properties['driver']) {
             $drv = Join-Path $RepoRoot ([string]$s.driver)
             if ((Test-Path $drv) -and [System.IO.File]::ReadAllText($drv, $Utf8NoBom).Contains($tool)) { continue }
@@ -284,7 +283,7 @@ foreach ($k in ($fixedAllow.Keys | Sort-Object)) {
 }
 
 # --- C6: numerische chat_id eines Agent-Falls ist ein bekannter Absender (TestSenderUids in dev/test_n8n_state.ps1) ---
-# n8n_test und mock_route_test paaren nur diese Personen; eine andere Zahl liefe als nicht erkannter Absender (Knock-Zweig) statt als gemeinte Person.
+# n8n_test paart nur diese Personen; eine andere Zahl liefe als nicht erkannter Absender (Knock-Zweig) statt als gemeinte Person.
 # Nicht numerische Werte (z. B. 'test_ac01') bedeuten bewusst den Owner. Faelle mit `kind` (Real-Ingress/Infra) haben eigene Treiber und eigene uids.
 . (Join-Path $RepoRoot 'scripts\dev\test_n8n_state.ps1')
 $knownSenders = @{ "$($script:TestOwnerTelegramUid)" = $true }

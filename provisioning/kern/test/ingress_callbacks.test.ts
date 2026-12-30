@@ -12,7 +12,7 @@ import { KernError } from '../src/types.ts';
 import type { Db, InlineButton, Json, JsonObject, RunOutcome, RunRequest, SendOptions } from '../src/types.ts';
 import { textAccess } from '../src/card_text.ts';
 import { breakWrite, CHILD, collectLog, faultyDb, freshDb, household, OWNER, PARTNER, runSql, seedRegistries, STRANGER, text, until } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
+import { builtNodes, coreValues, evaluate, nodeOf, once } from './tool_bench.ts';
 
 const { db, admin, drop } = await freshDb();
 after(drop);
@@ -28,7 +28,8 @@ await runSql(db, `CREATE TABLE core.kern_cb (ret jsonb, calls int NOT NULL DEFAU
   INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package)
   SELECT p, 'core.fn_kern_cb', true, 'core' FROM unnest(ARRAY['tst', 'plan', 'rem', 'llm', 'own', 'list']) p;
   INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('onboarding', 'core.fn_handle_onboarding_cb', true, 'core'),
-    ('handoff', 'core.fn_handle_handoff_cb', true, 'core'), ('q', 'core.fn_answer_chat_prompt', true, 'core');
+    ('handoff', 'core.fn_handle_handoff_cb', true, 'core'), ('q', 'core.fn_answer_chat_prompt', true, 'core'),
+    ('upd', 'core.fn_handle_update_cb', false, 'core'), ('watch', 'core.fn_handle_watch_cb', false, 'core'), ('mem', 'core.fn_handle_mem_cb', false, 'core');
   INSERT INTO core.prompt_kinds (kind, answer_fn, package) VALUES ('kern', 'core.fn_kern_cb', 'core');
   UPDATE core.callback_handlers SET member_permeable = false WHERE prefix = 'own'`);
 
@@ -170,6 +171,42 @@ test('Lern-Vorschlag: merken, verwerfen, zurücknehmen und jede Absage', async (
     [`ok:${fact}`, done], [`no:${no}`, done], [`no:${no}`, already],
     [`ok:${old}`, refused(`${text('core.toast.save_failed')} (candidate expired)`)], ['later:1', refused(text('core.orch.toast_action_unavailable'))],
   ] as [string, Seen[]][]) assert.deepEqual((await tap(OWNER, `learn:${data}`)).seen, want, data);
+});
+
+test('Merk-Vorschläge der Morgen-Nachricht: Jeder Tipp nimmt nur seine Reihe weg, die nächsten kommen als neue Nachricht; ein Mitglied nicht', async () => {
+  await admin.many('DELETE FROM agent.guide_learn_candidates');
+  await admin.many("UPDATE agent.core_contexts SET managed_by = 'agent' WHERE name = 'family'");
+  await admin.many("INSERT INTO core.cron_labels (cron_key, package) VALUES ('learn_context', 'core') ON CONFLICT DO NOTHING");
+  await admin.many("UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'learn_context'");
+  const ids = (await admin.many<{ id: number }>(`INSERT INTO agent.guide_learn_candidates (agent_name, source_id, target_kind, context_name, proposed_value, kind, slot_key, expires_at)
+    SELECT 'guide', n, 'note', 'family', 'Notiz ' || n, 'new', 'mem' || n, now() + interval '7 days' FROM generate_series(1, 4) n RETURNING id`)).map((r) => r.id).toSorted((a, b) => a - b);
+  // Nur was in der Morgen-Nachricht stand, hat Knöpfe.
+  const [due] = (await admin.one<{ r: { key: string }[] }>("SELECT core.fn_learn_due('kern_erika') AS r"))!.r;
+  const day = due!.key.replace('learn:', '');
+  const row = (nr: number, id: number, from: number) => (['save', 'discard'] as const).map((what) => [fill(text(`core.learn.btn_nr_${what}`), { nr: String(nr) }), `mem:${what === 'save' ? 'ok' : 'no'}:${id}:${day}:${from}`]);
+  const more = [[fill(text('core.learn.btn_more'), { n: '1' }), `mem:more:${day}:3`]];
+  const off = [[text('core.learn.btn_stop'), 'cron_off:learn_context']];
+  const status = async (id: number) => (await admin.one<{ status: string }>('SELECT status FROM agent.guide_learn_candidates WHERE id = $1', [id]))!.status;
+  const [a, b, c, d] = ids as [number, number, number, number];
+
+  assert.deepEqual((await tap(PARTNER, `mem:ok:${a}:${day}:0`)).seen, [['ack', fill(text('core.toast.owner_only'), { owner })]]);
+  assert.equal(await status(a), 'pending');
+  assert.deepEqual((await tap(OWNER, `mem:ok:${a}:${day}:0`)).seen, [['ack', text('core.learn.btn_save_done')], ['rows', row(2, b, 0), row(3, c, 0), more, off],
+    ['send', OWNER, text('core.orch.learn_undo_offer'), [[text('core.orch.btn_undo'), `learn:undo:${a}`]]]]);
+  assert.deepEqual((await tap(OWNER, `mem:no:${b}:${day}:0`)).seen, [['ack', text('core.learn.btn_discard_done')], ['rows', row(3, c, 0), more, off]]);
+  assert.deepEqual([await status(a), await status(b), await status(c)], ['approved', 'rejected', 'pending']);
+  assert.deepEqual((await tap(OWNER, `mem:more:${day}:3`)).seen, [['ack', ''], ['send', OWNER, `${text('core.learn.list_head')}\n\n1. Notiz 4`, row(1, d, 3), off]]);
+});
+
+test('Update-Knopf: Ein Auftrag für die angekündigte Version, ein zweiter Tipp startet keinen; ein Mitglied und eine fremde Version nie', async () => {
+  const requests = () => admin.many('SELECT kind, tag, requested_by FROM core.update_requests');
+  assert.equal((await admin.one<{ sent: boolean }>("SELECT core.fn_release_card_sent('v9.9.0') AS sent"))!.sent, true);
+  assert.deepEqual((await tap(PARTNER, 'upd:now:v9.9.0')).seen, [['ack', fill(text('core.toast.owner_only'), { owner })]]);
+  assert.deepEqual((await tap(OWNER, 'upd:now:v9.9.1')).seen, [['ack', text('core.update.toast.invalid')]]);
+  assert.deepEqual(await requests(), []);
+  assert.deepEqual((await tap(OWNER, 'upd:now:v9.9.0')).seen, [['ack', text('core.update.toast.started')], ['mark', CHOSEN]]);
+  assert.deepEqual((await tap(OWNER, 'upd:now:v9.9.0')).seen, [['ack', text('core.update.toast.running')]]);
+  assert.deepEqual(await requests(), [{ kind: 'update', tag: 'v9.9.0', requested_by: 'kern_erika' }]);
 });
 
 // ---- Rechte und Wege ----------------------------------------------------------------------------------------------
@@ -327,9 +364,13 @@ test('Scheitert das Zurücklegen einer gemerkten Nachricht, ist auch ihr Lösche
 });
 
 // ---- Plan und Einrichtung: Aufträge wie im gebauten Ablauf --------------------------------------------------------
-const main = builtNodes('core', 'agent.orchestrator.main_route');
-const shippedTask = (node: string, data: string, lang: string, result: JsonObject = {}) => evaluate(nodeOf(main, node).parameters.workflowInputs!.value!.task!,
-  { 'Trigger normalize': { callback_query: { data } }, 'Dispatch callback': { result }, 'Resolve callback sender': { lang } });
+const values = coreValues('ingress_callbacks');
+after(() => { values.check(); });
+const main = once(() => builtNodes('core', 'agent.orchestrator.main_route'));
+const ruleOf = (node: string): string => nodeOf(main(), node).parameters.conditions!.conditions[0]!.leftValue;
+const shippedTask = (node: string, data: string, lang: string, result: JsonObject = {}) =>
+  values.recorded(`${node}, ${data.replace(/\d+/g, 'n')}, ${lang}: ${JSON.stringify(result)}`, () => evaluate(nodeOf(main(), node).parameters.workflowInputs!.value!.task!,
+    { 'Trigger normalize': { callback_query: { data } }, 'Dispatch callback': { result }, 'Resolve callback sender': { lang } }) as string);
 const turnOf = (r: { requests: RunRequest[]; c: Claimed }, more: JsonObject): JsonObject => {
   const { run_at, ...turn } = r.requests[0]!.turn!;
   assert.match(run_at, /\d/);
@@ -347,7 +388,7 @@ test('Plan-Knöpfe: Auftrag, Sprache und Angaben für die Antwort; Quittung und 
     await handler(result);
     const r = await tap(who, `plan:${String(more.verb)}:${domain}`);
     const [req] = r.requests;
-    const task = shippedTask(`Run plan ${domain}`, '', lang, result) as string;
+    const task = await shippedTask(`Run plan ${domain}`, '', lang, result);
     assert.equal(req!.task, task);
     const agent = domain === 'general' ? 'monitor' : 'advisor';
     assert.deepEqual(r.seen, [['ack', text('core.orch.toast_plan', lang)], ['mark', chosen], ['thinking', `kern-${r.c.updateId}`], ['free'], ['run', agent], ['quiet', `kern-${r.c.updateId}`]]);
@@ -362,14 +403,13 @@ test('Plan-Knöpfe: Auftrag, Sprache und Angaben für die Antwort; Quittung und 
 });
 
 test('Eintrag der Liste „Offen“: Seine Frage steht wieder im Chat, ohne Lauf; der Rest der Liste kommt mit fetten Namen und bis zu vier Knöpfen', async () => {
-  const route = nodeOf(main, 'Prompt route?').parameters.conditions!.conditions[0]!.leftValue;
   await admin.many("INSERT INTO core.callback_handlers (prefix, handler_fn, member_permeable, package) VALUES ('open', 'core.fn_kern_cb', true, 'core') ON CONFLICT (prefix) DO UPDATE SET handler_fn = EXCLUDED.handler_fn");
   await admin.many('DELETE FROM agent.chat_prompts');
   await question('queued', 'Wartende Frage');
   const result = { ok: true, then: 'next' };
   await handler(result);
   const r = await tap(OWNER, 'open:price_up:1');
-  assert.equal(evaluate(route, { 'Trigger normalize': { callback_query: { data: 'open:price_up:1' } }, 'Dispatch callback': { result } }), true);
+  assert.equal(await values.recorded('Frage nach open:', () => evaluate(ruleOf('Prompt route?'), { 'Trigger normalize': { callback_query: { data: 'open:price_up:1' } }, 'Dispatch callback': { result } }) as boolean), true);
   assert.deepEqual([r.seen.map((s) => s.slice(0, 3)), r.requests.length], [[['ack', ''], ['mark', CHOSEN], ['send', OWNER, 'Wartende Frage']], 0]);
 
   const buttons = [1, 2, 3, 4].map((n) => [{ text: `Zeigen ${n}`, data: `open:x:${n}` }]);
@@ -378,19 +418,17 @@ test('Eintrag der Liste „Offen“: Seine Frage steht wieder im Chat, ohne Lauf
 });
 
 test('Plan-Knopf, während eine Frage des Beraters wartet: Sie kommt gleich, ohne Lauf', async () => {
-  const route = nodeOf(main, 'Prompt route?').parameters.conditions!.conditions[0]!.leftValue;
   for (const then of ['next', 'none']) {
     await admin.many('DELETE FROM agent.chat_prompts');
     await question('queued', 'Wartende Frage');
     await handler({ ok: true, then });
     const r = await tap(OWNER, 'plan:finance');
-    const comes = evaluate(route, { 'Trigger normalize': { callback_query: { data: 'plan:finance' } }, 'Dispatch callback': { result: { ok: true, then } } });
+    const comes = await values.recorded(`Frage nach plan:, then ${then}`, () => evaluate(ruleOf('Prompt route?'), { 'Trigger normalize': { callback_query: { data: 'plan:finance' } }, 'Dispatch callback': { result: { ok: true, then } } }) as boolean);
     assert.deepEqual([comes, r.seen.map((s) => s.slice(0, 3)), r.requests.length], [then === 'next', [['ack', ''], ['mark', CHOSEN], ...(comes ? [['send', OWNER, 'Wartende Frage']] : [])], 0], then);
   }
 });
 
 test('Der Tipp setzt den Plan in Kraft: Ohne weitere Frage folgen gleich die vereinbarten Einträge', async () => {
-  const rollout = nodeOf(main, 'Prompt rollout?').parameters.conditions!.conditions[0]!.leftValue;
   const steps: Seen = ['rolloutNext', { chatId: String(OWNER), footerKey: '', skip: false, agent: '' }];
   // „Nächsten Schritt zeigen“ aus der Morgen-Nachricht nennt den Bereich; gemeint ist sein Berater.
   await handler({ ok: true, edit: { mode: 'keep' }, rollout: true, domain: 'finance' });
@@ -410,7 +448,7 @@ test('Der Tipp setzt den Plan in Kraft: Ohne weitere Frage folgen gleich die ver
       assert.match(String(runStartedAt), /^\d{4}-/);
       r.seen.splice(-1, 1, [name, rest]);
     }
-    const want = evaluate(rollout, { 'Dispatch callback': { result }, 'Prompt card': { sent } });
+    const want = await values.recorded(`Einträge nach ${JSON.stringify(ret)}, Frage ${sent ? 'kam' : 'kam nicht'}`, () => evaluate(ruleOf('Prompt rollout?'), { 'Dispatch callback': { result }, 'Prompt card': { sent } }) as boolean);
     assert.deepEqual([sent, r.seen.at(-1)], [waiting && ret.then === 'next', want ? steps : r.seen[sent ? 2 : 1]], JSON.stringify([ret, waiting]));
   }
 });
@@ -418,7 +456,6 @@ test('Der Tipp setzt den Plan in Kraft: Ohne weitere Frage folgen gleich die ver
 test('Plan teilen: ohne Modell, das Ergebnis kommt als Nachricht', async () => {
   await handler({ ok: true, route: 'plan', verb: 'share', domain: 'finance', version: 3 });
   const none = { ok: true, sent: 0, failed: 0, already: 0, none: true };
-  const node = nodeOf(main, 'Notify share result').parameters as unknown as { text: string };
   for (const [key, share] of [
     ['core.plan_share.toast_sent', { ...none, sent: 2, failed: 1 }], ['core.plan_share.toast_failed', { ...none, failed: 1, already: 1 }], ['core.plan_share.toast_already', { ...none, already: 1 }],
     ['core.toast.plan_not_current', { ...none, ok: false, reason: 'stale' }], ['core.plan_share.toast_none', none], ['core.plan_share.toast_none', null],
@@ -426,7 +463,11 @@ test('Plan teilen: ohne Modell, das Ergebnis kommt als Nachricht', async () => {
     const r = await tap(OWNER, 'plan:share:finance:3', { menus: { sharePlan: async () => { if (!share) throw new KernError('db', 'db_unreachable'); return share; } } });
     const want = fill(text(key), { n: String(share?.sent) });
     assert.deepEqual(r.seen, [['ack', text('core.plan_share.toast_working')], ['mark', CHOSEN], ['sharePlan', { domain: 'finance', version: 3, chatId: String(OWNER) }], ['send', OWNER, want]]);
-    assert.equal(String(evaluate(node.text, { 'Run share plan': share ?? {}, 'Resolve callback sender': { t: { [key]: text(key) } }, 'Trigger normalize': {} })).replace(/\\([_*`[])/g, '$1'), want);
+    // Der Schlüssel als Text: Welcher Satz kommt, sagt der gebaute Ablauf, nicht sein Wortlaut.
+    assert.equal(await values.recorded(`Teilen ${JSON.stringify(share)}`, () => {
+      const { text: line } = nodeOf(main(), 'Notify share result').parameters as unknown as { text: string };
+      return String(evaluate(line, { 'Run share plan': share ?? {}, 'Resolve callback sender': { t: { [key]: key } }, 'Trigger normalize': {} })).replace(/\\([_*`[])/g, '$1');
+    }), key);
     assert.equal(r.requests.length, 0);
   }
 });
@@ -440,7 +481,7 @@ test('Einrichtungs-Knöpfe: Auftrag je Abschnitt; Mitglieder erst nach der Prüf
     const r = await tap(who, data);
     const [req] = r.requests;
     assert.deepEqual(r.seen, [['ack', ''], ['mark', CHOSEN], ['thinking', `kern-${r.c.updateId}`], ['free'], ['run', agent], ['quiet', `kern-${r.c.updateId}`]], data);
-    assert.equal(req!.task, shippedTask(node, data, lang));
+    assert.equal(req!.task, await shippedTask(node, data, lang));
     turnOf(r, { mode: 'onboarding', lang });
   }
   assert.deepEqual((await tap(PARTNER, 'onboarding:core:household')).seen, [['ack', fill(text('core.toast.owner_sets_up'), { owner })]]);
@@ -472,7 +513,7 @@ test('Tipp auf eine Antwort: Berater und Fach-Agent mit Knopf-Recht laufen mit d
     const key = `kern-${r.c.updateId}`;
     assert.deepEqual(r.seen, node ? [...lines, ['thinking', key], ['free'], ['run', agent], ['quiet', key]] : lines, agent);
     if (!node) continue;
-    assert.equal(r.requests[0]!.task, shippedTask(node, `q:${id}:o1`, 'de', { continue: { text: 'Ja, "gern"', as: 'message' } }));
+    assert.equal(r.requests[0]!.task, await shippedTask(node, `q:${id}:o1`, 'de', { continue: { text: 'Ja, "gern"', as: 'message' } }));
     turnOf(r, { mode: 'advisor', lang: 'de', tap_task: 'Ja, "gern"' });
     assert.deepEqual((await tap(OWNER, `q:${id}:o1`)).seen, [['ack', text('core.toast.prompt_outdated')], ['mark', 'Frage']], 'zweiter Tipp');
   }
@@ -488,7 +529,7 @@ test('Antwort auf eine Frage: fester Auftrag mit Sprach-Satz, auch nach einer Ab
     await handler(ret);
     const r = await tap(OWNER, `q:${await question('open', 'A')}:yes`);
     assert.equal(r.seen[0]![1], toast);
-    assert.equal(r.requests[0]!.task, shippedTask('Run prompt finance', '', 'de', ret));
+    assert.equal(r.requests[0]!.task, await shippedTask('Run prompt finance', '', 'de', ret));
     turnOf(r, { mode: 'advisor', lang: 'de', tap_task: 'Resume the plan.' });
     await admin.many('DELETE FROM agent.chat_prompts');
   }
@@ -515,14 +556,16 @@ test('Antwort auf eine Frage: fester Auftrag mit Sprach-Satz, auch nach einer Ab
 
 test('Als Text zeigen: Der Sender bekommt Liste und Chat; kommt nichts an, sagt es der Satz des gebauten Ablaufs', async () => {
   await handler({ ok: true, route: 'list', package: 'finance', list: 'accounts' });
-  const node = nodeOf(main, 'Notify list text failed').parameters as unknown as { text: string };
   const KEYS = ['core.list.text_refused', 'core.list.text_empty', 'core.list.text_unavailable'];
   const say = (key: string): Seen[] => [['send', PARTNER, text(key)]];
   for (const got of [{ ok: true, sent: true, count: 3 }, { ok: true, sent: false, count: 0 }, { ok: true, sent: false, count: 0, reason: 'send_failed' }, { ok: true, sent: false, count: 2 }, { ok: false, sent: false }, null]) {
     const asked: unknown[] = [];
     const r = await tap(PARTNER, 'list:finance:accounts', { routes: makeRoutes({ list: async (p) => { asked.push(p); if (!got) throw new KernError('telegram', 'tg_broken'); return got; } }) });
-    const shipped = evaluate(node.text, { 'Resolve callback sender': { t: Object.fromEntries(KEYS.map((k) => [k, k])) } }, { $json: got ?? { error: 'x' } });
-    assert.deepEqual(r.seen, [['ack', ''], ['mark', CHOSEN], ...(got?.sent ? [] : say(String(shipped).replace(/\\/g, '')))], JSON.stringify(got));
+    const shipped = await values.recorded(`Liste als Text ${JSON.stringify(got)}`, () => {
+      const { text: line } = nodeOf(main(), 'Notify list text failed').parameters as unknown as { text: string };
+      return String(evaluate(line, { 'Resolve callback sender': { t: Object.fromEntries(KEYS.map((k) => [k, k])) } }, { $json: got ?? { error: 'x' } }));
+    });
+    assert.deepEqual(r.seen, [['ack', ''], ['mark', CHOSEN], ...(got?.sent ? [] : say(shipped.replace(/\\/g, '')))], JSON.stringify(got));
     assert.deepEqual([asked, r.requests.length], [[{ package: 'finance', list: 'accounts', chatId: String(PARTNER) }], 0]);
   }
   assert.deepEqual((await tap(PARTNER, 'list:finance:accounts')).seen.slice(2), say('core.list.text_unavailable'), 'ohne Sender');
@@ -576,7 +619,21 @@ test('Jetzt eintragen: Der Fach-Agent bekommt die beanspruchten Einträge; ohne 
   assert.deepEqual(b.seen, started({ c }));
   const { tasks, task_ids } = (await admin.one<{ result: { tasks: JsonObject[]; task_ids: number[] } }>('SELECT result FROM agent.tg_updates WHERE update_id = $1', [c.updateId]))!.result;
   assert.deepEqual([task_ids, tasks.map((t) => t.text)], [ids, ['Sparziel "Rad"', 'Dauerauftrag']]);
-  assert.equal(b.requests[0]!.task, shippedTask('Run handoff finance', data, 'de', { tasks }));
+  assert.equal(b.requests[0]!.task, await shippedTask('Run handoff finance', data, 'de', { tasks }));
   turnOf({ requests: b.requests, c }, { mode: 'handoff', lang: 'de', handoff: { domain: 'finance', ids, tasks } });
   assert.deepEqual((await tap(OWNER, data)).seen, [['ack', text('core.toast.handoff_nothing_open')]]);
+});
+
+test('Über den Plan wachen: Der Knopf der geltenden Version schaltet beide Prüfungen ein, der einer alten Version und ein Mitglied nicht', async () => {
+  await seedRegistries(admin, 'finance');
+  const KEYS = ['drift_check', 'plan_review'];
+  await admin.many("INSERT INTO core.cron_labels (cron_key, package) SELECT k, 'core' FROM unnest($1::text[]) k ON CONFLICT DO NOTHING", [KEYS]);
+  await admin.many("UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = ANY($1)", [KEYS]);
+  await admin.many("INSERT INTO agent.advisor_plans (domain, plan_name, status, version) VALUES ('finance', 'Kernprobe', 'active', 3)");
+  const on = async () => (await admin.many<{ key: string }>("SELECT key FROM core.config WHERE category = 'cron_enable' AND key = ANY($1) AND value = 'true' ORDER BY key", [KEYS])).map((r) => r.key);
+  assert.deepEqual((await tap(PARTNER, 'watch:on:finance:3')).seen, [['ack', fill(text('core.toast.owner_only'), { owner })]]);
+  assert.deepEqual((await tap(OWNER, 'watch:on:finance:2')).seen, [['ack', text('core.toast.plan_not_current')]]);
+  assert.deepEqual(await on(), []);
+  assert.deepEqual((await tap(OWNER, 'watch:on:finance:3')).seen, [['ack', ''], ['mark', CHOSEN]]);
+  assert.deepEqual(await on(), KEYS);
 });

@@ -1,6 +1,6 @@
 #Requires -Version 7.6
-# Selbsttest der Bausteine fuer orch_test (scripts/lib/router_history.ps1): Agenten-Gedaechtnis aus router_history, echte Werkzeug-Eingabe
-# fuer den Bewerter, Wiederholungen samt Zusammenfassung; dazu die Verdrahtung in orch_test und e2e_test (Quarantaene, Buendel leeren).
+# Selbsttest der Bausteine der Verteiler-Faelle (scripts/lib/router_history.ps1): Agenten-Gedaechtnis aus router_history, echte Werkzeug-Eingabe
+# fuer den Bewerter, Wiederholungen samt Zusammenfassung; dazu die Verdrahtung in conversation_test und e2e_test (Quarantaene, Buendel leeren).
 # Kein Substrat, keine Kosten.
 # Usage:  .\scripts\dev\router_history_test.ps1
 # Exit-Code = Anzahl Fehler.
@@ -42,8 +42,7 @@ Assert-That (($m | Where-Object table -ceq 'guide_chat_memory').messages[0].cont
 $threw = $false; try { [void](Get-AgentMemoryHistory (ConvertTo-Turn '{"button":true,"agent":"agent.finance_advisor","output":"x","net":{"agent":"agent.finance","output":"y"}}')) } catch { $threw = $true }
 Assert-That $threw 'Knopf zusammen mit handover/net: klare Ablehnung'
 Assert-That ((Get-PrevSpecialistBlock 'agent.finance' "NO_REPLY`nCHOICES a | b") -ceq '' -and (Get-PrevSpecialistBlock 'agent.finance' ('a' * 2000 + 'ENDE')).Contains('"' + ('a' * 1496) + 'ENDE"')) 'Block wie im Betrieb: nur System-Zeilen = keiner, sonst die letzten 1500 Zeichen'
-$names = (@(Get-ChildItem (Join-Path $repo 'packages/*/build/workflows/agent.*.ps1') | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $utf8) }) +
-    @(Get-ChildItem (Join-Path $repo 'packages') -Directory | ForEach-Object { Get-KernSources $_.FullName 'agents' } | ForEach-Object { "agent.$([regex]::Match($_.Text, "memory: \{ name: '(\w+)'").Groups[1].Value)_chat_memory" })) -join "`n"
+$names = (@(Get-ChildItem (Join-Path $repo 'packages') -Directory | ForEach-Object { Get-KernSources $_.FullName 'agents' } | ForEach-Object { "agent.$([regex]::Match($_.Text, "memory: \{ name: '(\w+)'").Groups[1].Value)_chat_memory" })) -join "`n"
 $all = @(Get-ChildItem (Join-Path $repo 'tests/agent/core') -Filter 'orch_cases*.json' | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json } | Where-Object { $_.router_history })
 $tables = @($all | ForEach-Object { Get-AgentMemoryHistory $_.router_history } | ForEach-Object { $_.table } | Sort-Object -Unique)
 Assert-That ($tables.Count -ge 3 -and @($tables | Where-Object { -not $names.Contains("agent.$_") }).Count -eq 0) "jede Tabelle der Faelle steht in einem Agenten-Bauplan ($($tables -join ', '))"
@@ -84,17 +83,18 @@ $cs = @([pscustomobject]@{ id = 'a'; task = 't' }, [pscustomobject]@{ id = 'b'; 
 Assert-That (((Expand-RepeatedCase $cs 1).id -join ',') -ceq 'a,b') 'ohne Wiederholung unveraendert'
 $ex = @(Expand-RepeatedCase $cs 3)
 Assert-That (($ex.id -join ',') -ceq 'a#1,b#1,a#2,b#2,a#3,b#3' -and $cs[0].id -ceq 'a') 'reihum statt blockweise, Original bleibt'
-$sum = @(Get-RepeatSummary @([pscustomobject]@{ id = 'a#1'; pass = $true; route = 'finance' }, [pscustomobject]@{ id = 'a#2'; pass = $false; route = 'finance_advisor' }, [pscustomobject]@{ id = 'b#1'; pass = $true; route = 'finance' }) @('a#1', 'b#1', 'a#2', 'b#2'))
-Assert-That (($sum -join '|') -ceq 'a: Route richtig 1/2 (finance 1, finance_advisor 1)|b: Route richtig 1/2 ((Abbruch) 1, finance 1)') "Zusammenfassung je Fall (got $($sum -join '|'))"
+$sum = @(Get-RepeatSummary @([pscustomobject]@{ id = 'a#1'; pass = $true; route = 'x' }, [pscustomobject]@{ id = 'a#2'; pass = $false; route = 'y' }, [pscustomobject]@{ id = 'b#1'; pass = $true; route = 'x' }) @('a#1', 'b#1', 'a#2', 'b#2'))
+Assert-That (($sum -join '|') -ceq 'a: richtig 1/2 (x 1, y 1)|b: richtig 1/2 ((Abbruch) 1, x 1)') "Zusammenfassung je Fall (got $($sum -join '|'))"
 
 Write-Host 'Verdrahtung'
-$ot = Read-Repo 'scripts/orch_test.ps1'
-Assert-That ($ot.Contains('Get-AgentMemoryHistory $tc.router_history') -and $ot.Contains('Set-TestChatHistory')) 'orch_test fuellt das Agenten-Gedaechtnis'
-Assert-That ($ot.Contains('actual_tool_input = (Get-RouterToolInput ') -and -not $ot.Contains("actual_tool_input = ''")) 'orch_test gibt die Werkzeug-Eingabe weiter'
-Assert-That ($ot.IndexOf('if ($tc.quarantined)') -gt 0 -and $ot.IndexOf('if ($tc.quarantined)') -lt $ot.IndexOf('$judgeBundle += ')) 'orch_test: Quarantaene vor Wertung und Buendel'
-Assert-That ($ot.Contains('$pass = (Test-ExpectedRoute -Routed $routed -Expected $expect -RouteAgents $routeAgents) -or (Test-RouteVia -RunData $runData -Tools $tools -Expected $expect -Via ([string]$tc.expected_route_via) -RouteAgents $routeAgents)')) 'orch_test: strenge Route, der Weg ueber einen anderen nur mit Feld'
-Assert-That ($ot.Contains('Expand-RepeatedCase') -and $ot.Contains('Get-RepeatSummary')) 'orch_test: -Repeat mit Zusammenfassung'
-Assert-That ($ot.Contains('$ForceAbortId = "$ForceAbortId#1"')) 'orch_test: -ForceAbortId wirkt auch mit -Repeat'
+$ct = Read-Repo 'scripts/conversation_test.ps1'
+Assert-That ($ct.Contains('Get-AgentMemoryHistory $tc.router_history') -and $ct.Contains('Set-TestChatHistory')) 'conversation_test fuellt das Agenten-Gedaechtnis'
+Assert-That ($ct.Contains('tool_input = (Get-RouterToolInput ') -and $ct.Contains('actual_tool_input = $rd.tool_input')) 'conversation_test gibt die Werkzeug-Eingabe weiter'
+$counts = $ct.IndexOf("`$counts = -not (Test-HasField `$tc 'quarantined')")
+Assert-That ($counts -gt 0 -and $counts -lt $ct.IndexOf('$judgeBundle += ') -and $ct.Contains('$rd.rubric -and $counts')) 'conversation_test: Quarantaene vor Wertung und Buendel'
+Assert-That ($ct.Contains('Test-ExpectedRoute -Routed $routed -Expected $want -RouteAgents $RouteAgents) -or') -and $ct.Contains('-Via "$($Oc.expected_route_via)"')) 'conversation_test: strenge Route, der Weg ueber einen anderen nur mit Feld'
+Assert-That ($ct.Contains('Expand-RepeatedCase $cases $Repeat') -and $ct.Contains('Get-RouteCaseSummary $cases $results')) 'conversation_test: -Repeat wiederholt die Faelle reihum und fasst Verteiler-Faelle zusammen'
+Assert-That ($ct.Contains('$ForceAbortId = "$ForceAbortId#1"')) 'conversation_test: -ForceAbortId wirkt auch mit -Repeat'
 $et = Read-Repo 'scripts/e2e_test.ps1'
 $clear = $et.IndexOf('Clear-JudgeBundle -RepoRoot')
 Assert-That ($clear -gt 0 -and $clear -lt $et.IndexOf('foreach ($tc in $cases)')) 'e2e_test leert das Buendel vor dem ersten Fall'

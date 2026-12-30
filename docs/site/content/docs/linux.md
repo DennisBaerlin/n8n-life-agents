@@ -64,7 +64,7 @@ Ist die Einrichtung abgeschlossen, endet der Fragebogen von selbst. Einen Link g
 
 ### Der Weg ins Internet {#internet}
 
-Damit Telegram deinem Bot Nachrichten zustellen kann, muss dein Server aus dem Internet erreichbar sein. Der Fragebogen bietet zwei Wege an:
+Damit sich die [Übersicht](uebersicht-app.html) auf deinem Handy öffnet, muss dein Server aus dem Internet erreichbar sein. Den Chat betrifft das nicht, seine Nachrichten holt der Bot selbst bei Telegram ab. Der Fragebogen bietet zwei Wege an:
 
 - **Über einen sicheren Tunnel (empfohlen, vorausgewählt):** ein kostenloses Tailscale-Konto, am Router änderst du nichts. Anleitung: [Tunnel einrichten](tunnel.html).
 - **Über meine FritzBox:** Du richtest zwei Freigaben in der FritzBox ein, dafür brauchst du kein fremdes Konto. Anleitung: [FritzBox einrichten](fritzbox.html).

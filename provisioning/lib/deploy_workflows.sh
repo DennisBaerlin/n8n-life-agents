@@ -2,9 +2,7 @@
 # Gesourct von provision.sh + der Runtime-CLI (`lifeagents package`). Definiert deploy_workflows [pkg].
 #
 # Scope: `deploy_workflows core` (Default) deployt die Core-Workflows = alle, die keinem
-# Nicht-Core-Paket gehoeren (Orchestrator/monitor/guide + geteilte tool_/sub_-Infra + Harnesses).
-# Test-Harnesses (*.test_harness) nur auf Test-Instanzen (TEST_HARNESS_SECRET gesetzt oder Harness-Credential live);
-# eine Prod-/Dev-Instanz stagt sie nicht und entfernt vorhandene Live-Kopien (retire_stale).
+# Nicht-Core-Paket gehoeren.
 # `deploy_workflows <pkg>` deployt nur die Workflows dieses Pakets (Wortgrenze-Prefix aus provides.agents,
 # wie pkg_teardown — symmetrisch zum Uninstall). Jedes Paket haelt seine Workflows unter
 # packages/<pkg>/workflows -> Scope ueber den Namen, nicht das Verzeichnis.
@@ -39,25 +37,23 @@
 # der Deploy mit Klartext ab (nie ein Platzhalter als Cron).
 #
 # Liest Globals: REPO_ROOT, N8N_URL, N8N_API_KEY, N8N_USER, N8N_ENV_FILE, N8N_DB_NAME, OWNER_CHAT_ID (optional),
-#   SCHEDULE_QUIET_DEFAULTS (optional, quiet_schedules.sh),
 #   WF_INDEX_FILE/WF_LIVE_FILE (optional: provision.sh liest Dateien und Live-Versionen einmal je Lauf statt je Scope).
 # Nutzt (gesourcte Geschwister): _list_existing_creds/_cred_host_placeholder_names/_cred_pkg_placeholder_names
 #   (inject_credentials.sh), wf_index_rows (seed_data.sh: Kennzahlen aller Workflow-Dateien aus einem jq-Lauf), _wf_publish_order (wf_publish_order.sh).
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
-# shellcheck source=quiet_schedules.sh
-. "$(dirname "${BASH_SOURCE[0]}")/quiet_schedules.sh"
 # shellcheck source=wf_publish_order.sh
 . "$(dirname "${BASH_SOURCE[0]}")/wf_publish_order.sh"
 
 # activate_inactive_workflows — nach dem Bundle-Loop (provision.sh): Workflows, die ein Deploy-Pass nicht veroeffentlichen
 #   konnte, jetzt nachholen: in Aufruf-Reihenfolge (_wf_publish_order), dazu der Fixpunkt als Netz.
-#   Non-fatal; was dann noch inaktiv ist (Telegram-Trigger ohne erreichbare Domain), holt das gefuehrte
-#   Ende bzw. `lifeagents household pair-owner` nach — fehlt die Adresse ganz, `lifeagents reconfigure`.
+#   Non-fatal; was dann noch inaktiv ist, versucht der naechste Lauf
+#   (`lifeagents update`) erneut.
 activate_inactive_workflows() {
   local ids id n=0 progressed
   local -a pending next
-  ids="$(_wf_live_pages 'active=false' '.data[]?.id' || true)"
+  # Stillgelegtes, das sich noch nicht loeschen liess, bleibt aus: Ein alter Eingang zoege die Nachrichten wieder an sich.
+  ids="$({ _wf_live_pages 'active=false' '.data[]?.id' || true; } | grep -vxFf <(jq -r '(.retired_workflows.list // [])[].id' "$REPO_ROOT"/packages/*/manifest.json 2>/dev/null) || true)"
   [ -n "$ids" ] || return 0
   # shellcheck disable=SC2086  # bewusstes Wort-Splitting: n8n-ids sind [A-Za-z0-9]
   mapfile -t pending < <(_wf_publish_order $ids)
@@ -73,7 +69,7 @@ activate_inactive_workflows() {
   done
   if [ "$n" -gt 0 ]; then ok "${n} Workflow(s) nachaktiviert (ihre Sub-Workflows sind jetzt vorhanden)."; fi
   if [ "${#pending[@]}" -gt 0 ]; then
-    note "${#pending[@]} Workflow(s) weiterhin inaktiv: ${pending[*]} (Telegram-Trigger ohne erreichbare Internet-Adresse — das Pairing am Ende bzw. 'lifeagents household pair-owner' holt es nach; fehlt die Adresse ganz: 'lifeagents reconfigure')."
+    note "${#pending[@]} Workflow(s) weiterhin inaktiv: ${pending[*]} — die Übersicht lädt vielleicht nicht. Noch einmal versuchen: 'lifeagents update'; was fehlt, zeigt 'lifeagents doctor'."
   fi
   return 0
 }
@@ -114,7 +110,7 @@ _ingress_id_map() {
 
 # _WF_OWN_TRIGGER_JQ — jq-Funktion `own_trigger`: hat der Workflow einen EIGENEN Ausloeser, den n8n beim Aktivieren
 #   im laufenden Prozess registriert (Cron/Webhook/Telegram/Error-Trigger)? executeWorkflowTrigger zaehlt nicht
-#   (reiner Sub-Workflow-Eingang). Geteilt von _retire_workflow_entries (Neustart noetig?) und _deactivate_live_triggers.
+#   (reiner Sub-Workflow-Eingang). Geteilt von retire_workflows (Neustart noetig?) und _deactivate_live_triggers.
 _WF_OWN_TRIGGER_JQ='def own_trigger: [.nodes[]?.type | select((test("Trigger$") and (. != "n8n-nodes-base.executeWorkflowTrigger")) or . == "n8n-nodes-base.webhook")] | length > 0;'
 
 # _schedule_placeholder_map — {"__CFG_SCHEDULE_<KEY>__": "<cron>", …} aus core.config (category 'schedule'; die DB
@@ -125,45 +121,6 @@ _schedule_placeholder_map() {
   pg_su_psql -tA -X -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" -c \
     "SELECT COALESCE(jsonb_object_agg('__CFG_' || upper(category || '_' || key) || '__', value), '{}'::jsonb) FROM core.config WHERE category = 'schedule' OR (category = 'general' AND key IN ('reminders_from', 'reminders_until'));" \
     2>/dev/null | head -n1 || true
-}
-
-# _hitl_chat_approval <scope> — "true"/"false" fuer den Platzhalter __HITL_CHAT_APPROVAL__ (Telegram-Node chatApproval
-#   in New-TelegramSendAndWaitNode): true = Bestaetigungs-Knoepfe antworten im Chat (callback_data, kein Browser). Nur,
-#   wenn der Server seinen eigenen /webhook-waiting-telegram ueber die n8n-WEBHOOK_URL erreicht (hitl_chat_reachable,
-#   pinnt bei Bedarf /etc/hosts) — sonst verschluckte n8n jeden Tipp still. Sonst false = Link-Knoepfe ueber
-#   /webhook-waiting/* (kein Update verschlechtert eine laufende Installation). Entschieden wird nur beim
-#   Core-Deploy (Installation/update/reconfigure) und in core.env HITL_CHAT_APPROVAL festgehalten; Paket-Deploys
-#   (package install, config set schedule) uebernehmen diesen Wert -> alle Workflows im selben Modus, doctor liest ihn.
-#   LIFEAGENTS_HITL_CHAT_APPROVAL=true|false erzwingt den Wert (nur Test-Substrat, bootstrap_test_stack -HitlChatApproval;
-#   dort gibt es keinen /etc/hosts-Pin, darum raeumt dieser Zweig bewusst nichts auf).
-_hitl_chat_approval() {
-  local scope="${1:-core}" envf; envf="$(lifeagents_env_file core)"
-  if [ -z "${_HITL_CHAT_APPROVAL_VAL:-}" ] && [ "$scope" != core ] && [ -z "${LIFEAGENTS_HITL_CHAT_APPROVAL:-}" ]; then
-    case "$(hitl_chat_state)" in true|false) _HITL_CHAT_APPROVAL_VAL="$(hitl_chat_state)" ;; esac
-  fi
-  if [ -z "${_HITL_CHAT_APPROVAL_VAL:-}" ]; then
-    case "${LIFEAGENTS_HITL_CHAT_APPROVAL:-}" in
-      true|false) _HITL_CHAT_APPROVAL_VAL="$LIFEAGENTS_HITL_CHAT_APPROVAL" ;;
-      *)
-        local wh; wh="$(read_env_value "$N8N_ENV_FILE" WEBHOOK_URL 2>/dev/null || true)"
-        [ -n "${TRUSTED_PROXIES:-}" ] || TRUSTED_PROXIES="$(read_env_value "$(lifeagents_env_file core)" TRUSTED_PROXIES 2>/dev/null || true)"
-        _HITL_CHAT_APPROVAL_VAL=false
-        if [ -n "$wh" ] && [ "$wh" != "https://example.com/" ]; then   # example.com = Dev-Platzhalter (provision.sh)
-          if hitl_chat_reachable "$wh"; then _HITL_CHAT_APPROVAL_VAL=true
-          else
-            warn "Bestätigen im Chat bleibt AUS: ${wh%/}${HITL_ROUTE_SUFFIX} erreicht n8n nicht. Ergänze im Reverse Proxy die Weiterleitung von ${HITL_ROUTE_SUFFIX} (wie /webhook-waiting/*) und führe danach 'lifeagents update' erneut aus. Bis dahin öffnen die Bestätigungs-Knöpfe eine Webseite."
-          fi
-        else
-          hosts_pin_prune ''   # keine echte Domain (mehr) -> ein Pin einer frueheren Adresse ist nur noch Drift
-        fi ;;
-    esac
-    [ "$_HITL_CHAT_APPROVAL_VAL" = true ] && log "Bestätigen im Chat: an (Knöpfe antworten über Telegram)."
-    # Festhalten nur beim Core-Deploy (er spielt das HITL-Gate ein); ein Paket-Deploy ohne Eintrag probt nur fuer sich.
-    if [ "$scope" = core ] && [ -d "$(dirname "$envf")" ] && [ "$(hitl_chat_state)" != "$_HITL_CHAT_APPROVAL_VAL" ]; then
-      env_upsert "$envf" HITL_CHAT_APPROVAL "$_HITL_CHAT_APPROVAL_VAL"
-    fi
-  fi
-  printf '%s' "$_HITL_CHAT_APPROVAL_VAL"
 }
 
 # _deactivate_live_triggers <id…> — vor dem Import: jeden Workflow des Deploy-Sets, der live aktiv ist und einen
@@ -325,48 +282,42 @@ retire_workflows() {
   local mf="$REPO_ROOT/packages/$scope/manifest.json"
   [ -r "$mf" ] || return 0
   local entries; entries="$(jq -r '(.retired_workflows.list // [])[] | [.id, .name] | @tsv' "$mf" 2>/dev/null || true)"
-  _retire_workflow_entries "$scope" retired_workflows "$entries" "$@"
-}
-
-# _retire_workflow_entries <scope> <label> <entries-tsv: id<TAB>name je Zeile> [staging-ids...]  — die eine
-#   Loesch-Schleife mit den Schutzregeln von retire_workflows (id aus dem Deploy-Set nie, abweichender Live-Name nie,
-#   404 = schon weg, eigener aktiver Ausloeser -> _RETIRE_NEEDS_RESTART). Konsumenten: retire_workflows (Manifest-
-#   Tombstones) und retire_stale (Test-Harnesses, die eine Prod-Instanz nicht deployt, s. deploy_workflows).
-_retire_workflow_entries() {
-  local scope="$1" label="$2" entries="$3"; shift 3
   [ -n "$entries" ] || return 0
-  local id name wf live_name had_trigger n_del=0 need_restart=0 s skip note=''
-  if [ "$label" = retired_workflows ] && jq -e '.runtime == "kern"' "$REPO_ROOT/packages/$scope/manifest.json" >/dev/null 2>&1; then note="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/kern-takeover.$scope"; fi
+  local id name wf live_name had_trigger n_del=0 need_restart=0 s skip note='' drain=0
+  [ "$scope" != core ] || drain=1
+  if jq -e '.runtime == "kern"' "$REPO_ROOT/packages/$scope/manifest.json" >/dev/null 2>&1; then note="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/kern-takeover.$scope"; fi
   while IFS=$'\t' read -r id name; do
     [ -n "$id" ] || continue
     skip=0
     for s in "$@"; do [ "$s" = "$id" ] && skip=1; done
-    if [ "$skip" -eq 1 ]; then warn "$label: $id ($name) ist Teil des aktuellen Deploys -> nicht geloescht (Manifest pruefen)."; continue; fi
+    if [ "$skip" -eq 1 ]; then warn "retired_workflows: $id ($name) ist Teil des aktuellen Deploys -> nicht geloescht (Manifest pruefen)."; continue; fi
     wf="$(n8n_api_curl "$N8N_API_KEY" "$N8N_URL/api/v1/workflows/$id" -sS -w '\n%{http_code}' 2>/dev/null || true)"
     case "$(printf '%s' "$wf" | tail -n1)" in
       404) continue ;;                       # schon weg (frische Instanz / frueherer Lauf)
       200) ;;
-      *) warn "$label: GET $id fehlgeschlagen -> uebersprungen (naechster Lauf holt es nach)."; continue ;;
+      *) warn "retired_workflows: GET $id fehlgeschlagen -> uebersprungen (naechster Lauf holt es nach)."; continue ;;
     esac
     wf="$(printf '%s' "$wf" | sed '$d')"
     live_name="$(printf '%s' "$wf" | jq -r '.name // empty' 2>/dev/null)" || live_name=""
     if [ "$live_name" != "$name" ]; then
-      warn "$label: $id heisst live '$live_name' statt '$name' -> NICHT geloescht."
+      warn "retired_workflows: $id heisst live '$live_name' statt '$name' -> NICHT geloescht."
       continue
     fi
     had_trigger="$(printf '%s' "$wf" | jq -r "${_WF_OWN_TRIGGER_JQ} (.active // false) and own_trigger" 2>/dev/null || echo false)"
     # Vermerk fuer _kern_takeover (install_kern.sh), vor dem Loeschen: Nach einem Abbruch dazwischen saehe sonst niemand mehr, dass hier etwas in n8n lag.
     if [ -n "$note" ] && ! { mkdir -p "${note%/*}" && : > "$note"; } 2>/dev/null; then warn "Der Umzug von $name hat noch nicht geklappt, es bleibt vorerst in n8n: $note ist nicht schreibbar. Freien Speicherplatz und Rechte von ${note%/*} pruefen, dann 'lifeagents update' erneut starten."; continue; fi
+    # Holt der Dienst kern die Nachrichten ab, bricht das Loeschen sonst Antworten ab, an denen der alte Eingang noch arbeitet.
+    if [ "$drain" -eq 1 ] && kern_ingress_on; then _kern_drain; fi; drain=0
     if n8n_delete_workflow "$id"; then
       n_del=$((n_del + 1))
       [ "$had_trigger" = "true" ] && need_restart=1
-      ok "Workflow entfernt ($label): $name ($id)."
+      ok "Workflow entfernt (retired_workflows): $name ($id)."
     else
-      warn "$label: DELETE $id ($name) fehlgeschlagen -> naechster Lauf versucht es erneut."
+      warn "retired_workflows: DELETE $id ($name) fehlgeschlagen -> naechster Lauf versucht es erneut."
     fi
   done <<< "$entries"
   [ "$need_restart" -eq 1 ] && _RETIRE_NEEDS_RESTART=1   # Neustart macht retire_stale einmal am Ende
-  [ "$n_del" -eq 0 ] || log "Scope '$scope': $n_del Workflow(s) entfernt ($label)."
+  [ "$n_del" -eq 0 ] || log "Scope '$scope': $n_del Workflow(s) entfernt (retired_workflows)."
   return 0
 }
 
@@ -416,13 +367,10 @@ retire_credentials() {
 #   gesund, bevor die REST-API antwortet (GET /credentials scheiterte direkt nach dem Neustart).
 #   Auch der Deploy-Fall "ein laufender Ausloeser liess sich vor dem Import nicht abmelden" (_DEPLOY_DEACT_FAILED,
 #   _deactivate_live_triggers) laeuft ueber diesen einen Neustart-Weg.
-#   Test-Harnesses, die deploy_workflows auf einer Prod-Instanz herausgefiltert hat (_DEPLOY_HARNESS_RETIRE), raeumt
-#   derselbe Schritt mit denselben Schutzregeln ab.
 retire_stale() {
   _RETIRE_NEEDS_RESTART=0
   if [ "${_DEPLOY_DEACT_FAILED:-0}" -gt 0 ]; then _RETIRE_NEEDS_RESTART=1; fi
   retire_workflows "$@"
-  _retire_workflow_entries "$1" test_harness "${_DEPLOY_HARNESS_RETIRE:-}" "${@:2}"
   retire_credentials "$1"
   if [ "$_RETIRE_NEEDS_RESTART" -eq 1 ]; then
     log "Alte In-Memory-Ausloeser (entfernter Workflow oder nicht abgemeldeter Zeitplan) -> n8n einmal neu starten (#21770) ..."
@@ -438,7 +386,7 @@ _wf_private() { local m="$1" c="$2"; shift 2; if ! { chown "root:${N8N_USER:-n8n
 # deploy_workflows [scope]  — scope='core' (Default) | '<pkg>'. Deployt die Workflows des Scopes.
 deploy_workflows() {
   local scope="${1:-core}"
-  _DEPLOY_DEACTIVATED=(); _DEPLOY_DEACT_FAILED=0; _DEPLOY_HARNESS_RETIRE=''   # kein Rest eines frueheren Aufrufs (retire_stale liest es)
+  _DEPLOY_DEACTIVATED=(); _DEPLOY_DEACT_FAILED=0   # kein Rest eines frueheren Aufrufs (retire_stale liest es)
   [ -n "${N8N_API_KEY:-}" ] || die "N8N_API_KEY nicht gesetzt (Owner-Bootstrap)."
   require_cmd jq; require_cmd curl; require_su_tools
   local n8n_bin; n8n_bin="$(n8n_bin_path)"
@@ -469,16 +417,6 @@ deploy_workflows() {
   local creds_ok=1
   _EXISTING_CREDS_JSON="$(_list_existing_creds)" || { warn "GET /credentials fehlgeschlagen -> Remap ggf. unvollstaendig."; _EXISTING_CREDS_JSON='[]'; creds_ok=0; }
   local remap_json; remap_json="$(_build_cred_remap "$scope")"
-  # Test-Harnesses (*.test_harness) nur auf Test-Instanzen: Marker = TEST_HARNESS_SECRET gesetzt (Substrat-Erstlauf)
-  # oder die installer-eigene Harness-Credential ('lifeagents test harness auth', inject_credentials.sh; bewusst
-  # nicht n8ns Standardname) existiert live (Folge-Deploys ohne das Secret in der Env, z. B. lifeagents update auf
-  # dem Substrat). Sonst (Prod/Dev-Instanz) werden sie nicht gestaged und eine Live-Kopie per retire_stale entfernt —
-  # aber nur bei erfolgreich geladener Credential-Liste (fail-safe: bei GET-Fehler bleibt alles unveraendert).
-  local keep_harness=1
-  if [ -z "${TEST_HARNESS_SECRET:-}" ] && [ "$creds_ok" -eq 1 ] \
-     && ! printf '%s' "$_EXISTING_CREDS_JSON" | jq -e 'any(.[]; .name == "lifeagents test harness auth" and .type == "httpHeaderAuth")' >/dev/null 2>&1; then
-    keep_harness=0
-  fi
   [ -n "$remap_json" ] || remap_json='{}'
   # Platzhalter optionaler Paket-Zugaenge (Manifest required:false, nur Knoten ohne Zugangspflicht wie HTTP-Abruf) ohne Schluessel fallen aus
   # dem Knoten, sonst lehnt n8n das Veroeffentlichen ab ("Credential … no longer exists"); nur bei gelesener Zugangsliste, Pflicht bleibt.
@@ -493,13 +431,10 @@ deploy_workflows() {
   printf '%s' "$cfg_map" | jq -e 'type == "object"' >/dev/null 2>&1 || cfg_map='{}'
   # Fenster-Stunden stehen mitten im Ausdruck der Sende-Knoten (Resolve-MessageMark) -> sed; ohne Wert bricht der Rest-Check unten ab
   local win_sed; win_sed="$(jq -r 'to_entries[] | select(.key | startswith("__CFG_GENERAL_")) | "s/\(.key)/\(.value | tonumber)/g;"' <<<"$cfg_map" 2>/dev/null | tr -d '\n' || true)"
-  local quiet; quiet="$(_quiet_schedule_placeholders "$scope")" \
-    || die "SCHEDULE_QUIET_DEFAULTS=1: die stillen Zeitpläne sind aus core.config nicht lesbar — nichts eingespielt."
   # Geheime Telegram-Eingangs-ids je Instanz: secret_token <workflowId>_<nodeId> und Route <webhookId>/webhook stehen im Repo ->
   # id + webhookId jedes telegramTrigger aus INGRESS_ID_KEY (core.env, bootstrap_owner._ensure_ingress_id_key). Ohne Schluessel:
   # Abbruch beim ersten Trigger-Workflow, nie ein Rueckfall auf die oeffentlichen ids.
   local ingress_key; ingress_key="$(read_env_value "${N8N_OWNER_ENV_FILE:-/etc/lifeagents/core.env}" INGRESS_ID_KEY || true)"
-  local hitl_chat; _hitl_chat_approval "$scope" >/dev/null; hitl_chat="$_HITL_CHAT_APPROVAL_VAL"   # Cache im Eltern-Prozess setzen
   local app_path; app_path="$(_app_path)"
 
   # Der Ordner traegt die geheimen Eingangs-ids: root:n8n 0750/0640 (n8n liest als n8n, im Verbund uid 1000), sonst niemand.
@@ -515,14 +450,6 @@ deploy_workflows() {
       [ -n "$excl_agents" ] && _wf_name_matches "$name" "$excl_agents" && continue   # gehoert einem Paket
     else
       _wf_name_matches "$name" "$incl_agents" || continue                            # nur dieses Paket
-    fi
-    # Test-Harness auf einer Prod-Instanz: nicht stagen, (id, name) aus dem Baum zum Entfernen vormerken.
-    if [ "$keep_harness" -eq 0 ]; then
-      case "$name" in
-        *.test_harness)
-          _DEPLOY_HARNESS_RETIRE+="${wid}"$'\t'"${name}"$'\n'
-          continue ;;
-      esac
     fi
     if [ "$tg" = 1 ]; then
       if [ -z "$ingress_key" ]; then
@@ -553,16 +480,15 @@ deploy_workflows() {
   # Umgebung, nie im argv (/proc/<pid>/cmdline ist fuer jeden lesbar, environ nicht).
   local ctx; ctx="$(_wf_deploy_context)"
   mkdir -p "$staging/.fp"
-  if ! WF_ING_MAPS="$ing_maps" WF_APP_PATH="$app_path" jq -r --argjson map "$remap_json" --argjson cfg "$cfg_map" --argjson hitl "$hitl_chat" --argjson opt "$opt_creds" --argjson quiet "$quiet" "$_QUIET_TIMERS_JQ"'
+  if ! WF_ING_MAPS="$ing_maps" WF_APP_PATH="$app_path" jq -r --argjson map "$remap_json" --argjson cfg "$cfg_map" --argjson opt "$opt_creds" '
       (input_filename | sub("^.*/"; "")) as $base | (($ENV.WF_ING_MAPS | fromjson)[$base] // {}) as $ing | $ENV.WF_APP_PATH as $app
-      | quiet_timers | ("\u001e" + $base), (walk(
+      | ("\u001e" + $base), (walk(
           if (type == "object") and (has("credentials")) and ((.credentials | type) == "object")
           then (.credentials |= (map_values(
                  if (type == "object") and (.id != null) and ($map[.id] != null)
                  then .id = $map[.id] else . end)
                  | with_entries(select(((.value | type) == "object") and ((.value.id // "") as $i | $opt | index([$i])) | not)))) | if .credentials == {} then del(.credentials) else . end
           elif (type == "string") and ($cfg[.] != null) then $cfg[.]
-          elif . == "__HITL_CHAT_APPROVAL__" then $hitl
           elif . == "__APP_PATH__" then $app
           else . end)
         | if has("nodes") then .nodes |= map(
@@ -687,9 +613,9 @@ deploy_workflows() {
     warn "${#lost[@]} vorher laufende(r) Workflow(s) liess(en) sich nicht wieder aktivieren: ${lost[*]} — 'lifeagents doctor' / 'lifeagents update'."
   fi
   if [ "${#pending[@]}" -gt 0 ]; then
-    # note statt warn: ein Telegram-Trigger ohne erreichbare Adresse bleibt im Pass inaktiv — provision.sh holt das per
-    # activate_inactive_workflows nach; was dann noch fehlt, meldet jenes. Ein Unter-Workflow, der fehlt, zeigt sich hier ebenfalls.
-    note "${#pending[@]} Workflow(s) nach $pass Pass/Pässen nicht published (ggf. Sub-Workflows noch nicht da oder Trigger ohne WEBHOOK_URL): ${pending[*]}"
+    # note statt warn: Ein Unter-Workflow kann erst mit einem spaeteren Paket kommen — provision.sh holt das per
+    # activate_inactive_workflows nach; was dann noch fehlt, meldet jenes.
+    note "${#pending[@]} Workflow(s) nach $pass Pass/Pässen nicht published (ggf. Sub-Workflows noch nicht da): ${pending[*]}"
   fi
   ok "Scope '$scope' deployed: $n_import neu eingespielt, $((${#publish_ids[@]} - ${#import_ids[@]})) nur (neu) veröffentlicht, $n_skip unverändert ($activated published/aktiviert)."
   # Kein Deploy-Restart (id-stabile Credentials + Deaktivieren vor dem Import; s. Kopf-Kommentar) — ausser

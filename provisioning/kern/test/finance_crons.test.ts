@@ -1,5 +1,5 @@
 // Erinnerungen der Finanzen und ihr Teil der Morgen-Nachricht, das Nachholen der Kurse und der Bank-Zettel im Chat. Maßstab der Texte sind die letzten n8n-Abläufe
-// (fixtures/shipped/finance_crons.json), für die Morgen-Nachricht der gebaute des Kerns. Die Ausgangslagen der Morgen-Nachricht kommen aus tests/agent/finance/cron_text_cases.json. Yahoo
+// (fixtures/shipped/finance_crons.json), für die Morgen-Nachricht der des Kerns (morning_finance.json). Die Ausgangslagen der Morgen-Nachricht kommen aus tests/agent/finance/cron_text_cases.json. Yahoo
 // und der Kurs-Dienst sind Attrappen.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,13 +9,13 @@ import { KernError } from '../src/types.ts';
 import type { HttpClient, Json, JsonObject, TelegramOut } from '../src/types.ts';
 import { makeRoutes } from '../src/ingress/callbacks/routes.ts';
 import { cronBench, readable, runCode, shippedSend } from './cron_bench.ts';
-import type { CronBench } from './cron_bench.ts';
+import type { CronBench, TextCase } from './cron_bench.ts';
 import { collectLog, commandIngress, kern, mocks, OWNER, PARTNER, REPO, runSql, tapUpdate, text, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import { namedValues } from './shipped_names.ts';
 import type { NamedValues } from './shipped_names.ts';
-import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
+import { builtNodes, coreValues, evaluate, nodeOf, toolBench } from './tool_bench.ts';
 import type { Items, ToolBench } from './tool_bench.ts';
 
 // ---- Gegenstellen -------------------------------------------------------------------------------------------------
@@ -60,7 +60,6 @@ beforeEach(async () => {
 });
 
 const many = (sql: string, values: Json[] = []) => b.admin.many<JsonObject>(sql, values);
-interface Case { id: string; seed_sql: string[]; reset_sql: string[]; expect_sql?: { sql: string; expect: string }[] }
 // Zeitpläne, die nur noch der Dienst fährt: ein Bescheid, dessen Frist in den nächsten sieben Tagen endet, und ein Konto, das eine geplante Abbuchung unter den Puffer zieht.
 const OBJECTION = {
   reset_sql: ["DELETE FROM core.notification_state WHERE source = 'finance:tax_objection'", "DELETE FROM core.proactive_budget WHERE slot = 'tax_objection'", 'DELETE FROM finance.tax_assessments WHERE tax_year = 1999'],
@@ -69,7 +68,7 @@ const OBJECTION = {
 };
 const objectionMark = (expr: string, expect: string) => [{ sql: `SELECT ${expr} FROM core.notification_state WHERE source = 'finance:tax_objection' AND key = (SELECT id::text FROM finance.tax_assessments WHERE tax_year = 1999)`, expect }];
 const SHORT = "(SELECT id FROM finance.accounts WHERE name LIKE '__ctfas%')";
-const OWN_CASES: Case[] = [
+const OWN_CASES: TextCase[] = [
   { id: 'ctf_tax_objection', ...OBJECTION, expect_sql: objectionMark("state || ' ' || (expires_at IS NULL)::text", 'fired true') },
   { id: 'ctf_tax_objection_fail', ...OBJECTION, expect_sql: objectionMark('state', 'ok') },
   { id: 'ctf_account_short', reset_sql: ["DELETE FROM agent.chat_prompts WHERE status IN ('open', 'queued') OR kind = 'account_short'", "DELETE FROM core.notification_state WHERE source IN ('finance:account_short', 'advisor:finance')",
@@ -80,22 +79,15 @@ const OWN_CASES: Case[] = [
       `INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from) SELECT '__ctfas Miete', id, -250, 'month', current_date + 3, current_date + 3 FROM finance.accounts WHERE id IN ${SHORT}`],
     expect_sql: [{ sql: "SELECT count(*)::text FROM agent.chat_prompts WHERE kind = 'account_short' AND message_id IS NOT NULL", expect: '1' }] },
 ];
-const CASES = new Map([...JSON.parse(readFileSync(join(REPO, 'tests/agent/finance/cron_text_cases.json'), 'utf8')) as Case[], ...OWN_CASES].map((one) => [one.id, one]));
-// Ausgangslage eines Falls; danach ist sie wieder weg. lena heißt in der Familie der Werkbank anders.
-async function inCase(id: string, work: () => Promise<void>, keepSwitches = false): Promise<void> {
-  const one = CASES.get(id) ?? assert.fail(id);
-  const own = (sql: string): string => sql.replaceAll("'lena'", "'kern_lena'").replaceAll('__OWNER_UID__', String(OWNER));
-  for (const sql of [...one.reset_sql, ...one.seed_sql]) await runSql(b.db, own(sql));
-  if (!keepSwitches) await many("UPDATE core.config SET value = 'true' WHERE package = 'finance' AND category = 'cron_enable'");
-  try {
+const CASES = new Map([...JSON.parse(readFileSync(join(REPO, 'tests/agent/finance/cron_text_cases.json'), 'utf8')) as TextCase[], ...OWN_CASES].map((one) => [one.id, one]));
+const played = new Set<string>();
+const inCase = (id: string, work: () => Promise<void>, keepSwitches = false): Promise<void> => {
+  played.add(id);
+  return c.inCase(CASES.get(id) ?? assert.fail(id), async () => {
+    if (!keepSwitches) await many("UPDATE core.config SET value = 'true' WHERE package = 'finance' AND category = 'cron_enable'");
     await work();
-    for (const { sql, expect } of one.expect_sql ?? []) {
-      const got = Object.values((await many(own(sql)))[0]!)[0];
-      // psql schreibt Wahrheitswerte als t und f.
-      assert.equal(typeof got === 'boolean' ? String(got)[0] : got, expect, `${id}: ${sql}`);
-    }
-  } finally { for (const sql of one.reset_sql) await runSql(b.db, own(sql)); }
-}
+  });
+};
 const query = async (workflow: string, name: string, $json: JsonObject = {}): Promise<JsonObject[]> => {
   const { query: sql, options } = nodeOf(builtNodes('finance', workflow), name).parameters;
   return many(sql!.replace(/^=/, ''), options?.queryReplacement ? [evaluate(options.queryReplacement, {}, { $json }) as Json] : []);
@@ -154,20 +146,25 @@ test('Morgen-Nachricht mit Sachen der Finanzen wie in n8n: Bild, sonst Text; Mer
   t.after(() => painter.stop());
   const [drawn, plain] = [cronBench(b, m, { painter }), cronBench(b, m)];
   for (const agent of ['finance_advisor', 'orchestrator']) await many(`CREATE TABLE IF NOT EXISTS agent.${agent}_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL)`);
+  const morning = coreValues('morning_finance', (await b.admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d);
+  // Der letzte Monat und der Monat nach der letzten Rate liegen nicht jeden Tag gleich weit weg.
+  const { last, month } = (await b.admin.one<{ last: string; month: string }>(`SELECT d::text AS last, to_char(d, 'YYYY"년 "FMMM"월"') AS month FROM (SELECT date_trunc('month', core.fn_today())::date - 1 AS d) x`))!;
+  const timeless = (line: string): string => line.replaceAll(last, '{{Ende des Vormonats}}').replaceAll(month, '{{Vormonat}}').replace(/20\d\d년 \d+월부터/g, '{{Monat danach}}');
   await c.setLang(1, 'en');
   for (const [id, bench, lang, method] of [['ctf03', plain, 'ko', 'sendMessage'], ['ctf04', plain, 'de', 'sendMessage'], ['ctf08', plain, 'ko', 'sendMessage'], ['ctf_bank_todo', plain, 'ko', 'sendMessage'], ['ctf06', plain, 'ko', 'sendMessage'], ['ctf09', plain, 'ko', 'sendMessage'],
     ['ctf_docs_one', drawn, 'ko', 'sendPhoto'], ['ctf_docs_pensions', drawn, 'ko', 'sendPhoto'], ['ctf12', drawn, 'ko', 'sendPhoto'], ['ctf_morning_two', drawn, 'ko', 'sendMessage']] as const) {
     await inCase(id, async () => {
       await c.setLang(0, lang);
-      const want = await bench.shippedMorning();
+      const want = await morning.recorded(id, async () => (await bench.shippedMorning()).map((one) => ({ ...one, text: timeless(one.text) })));
       const { sent, code, painted } = await bench.run('core.morning');
       // Die Nummer der Frage zählt nach dem Rückweg des Vergleichs weiter.
       for (const one of [...want, ...sent]) one.buttons = one.buttons.map((row) => row.map(([label, data]) => [label!, data!.replace(/^(open:m:price_up:)\d+$/, '$1n')]));
-      assert.deepEqual([sent, code, sent.map((s) => [s.method, Number(s.chat)])], [want, undefined, [[method, id === 'ctf08' ? PARTNER : OWNER]]], id);
+      assert.deepEqual([sent.map((one) => ({ ...one, text: timeless(one.text) })), code, sent.map((s) => [s.method, Number(s.chat)])], [want, undefined, [[method, id === 'ctf08' ? PARTNER : OWNER]]], id);
       assert.equal(painted.length, method === 'sendPhoto' ? 1 : 0, id);
       assert.deepEqual((await bench.run('core.morning')).sent, [], `${id}: zweiter Lauf`);
     }, true);
   }
+  morning.check();
 });
 
 test('Morgen-Nachricht: Foto ohne Antwort wird zum Text; lehnt Telegram ab, gilt nur der Tag als versucht', async (t) => {
@@ -431,4 +428,8 @@ test('send_bank_todos: je Bank eine Nachricht wie in n8n, ohne Abschalt-Knopf; d
       assert.deepEqual(await b.result('send_bank_todos', {}, await b.context(OWNER, { tg })), await note(arrives));
     }
   });
+});
+
+test('jeder Fall der Datei wird gespielt', () => {
+  assert.deepEqual([...CASES.keys()].filter((id) => !played.has(id)), []);
 });

@@ -1,5 +1,5 @@
-// Vierteljährlicher Rückblick aller Berater in einer stillen Nachricht an den Owner. Liest nur: Setzte er Merker, nennte die Morgen-Nachricht
-// eine Abweichung nie mehr. Zwilling von packages/core/build/workflows/cron.advisor_review.ps1.
+// Vierteljährlicher Rückblick aller Berater in einer stillen Nachricht an den Owner. Liest nur: Setzte er Merker, nennte die Morgen-Nachricht eine
+// Abweichung nie mehr.
 import { defineCron, FORMAT_KEYS, type Json, type UiTexts } from '../../../../provisioning/kern/src/types.ts';
 import { modelId } from '../lib/model_id.ts';
 import { CHECK_IN_LEAD, rephrase } from '../lib/phrase.ts';

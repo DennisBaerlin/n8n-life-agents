@@ -1,5 +1,5 @@
-// Haushalts-Fakten, Einladung und Einrichtungs-Haken des guide: Karten und Ablehnungen gegen den gebauten n8n-Ablauf, Gespeichertes gegen
-// die Karte.
+// Haushalts-Fakten, Einladung und Einrichtungs-Haken des guide: Karten und Ablehnungen gegen den n8n-Ablauf
+// (fixtures/shipped/guide_tools.json), Gespeichertes gegen die Karte.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { JsonObject, TelegramOut } from '../src/types.ts';
@@ -8,7 +8,7 @@ import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let bench: ToolBench;
-before(async () => { bench = await toolBench('core', 'guide'); });
+before(async () => { bench = await toolBench('core', 'guide', { shipped: 'guide_tools' }); });
 after(async () => { await bench?.drop(); });
 
 const facts = async (context: string) => (await bench.admin.one<{ facts: { persons: JsonObject[]; household?: JsonObject } }>("SELECT metadata->'facts' AS facts FROM agent.core_contexts WHERE name = $1", [context]))!.facts;
@@ -96,7 +96,7 @@ test('invite_household_member: ohne Ja kein offener Code, ein älterer gilt weit
   const NAME = 'invite_household_member';
   const refused = async (person_name: string, chat = OWNER) => {
     const r = await bench.result(NAME, { person_name }, chat);
-    assert.deepEqual([r.ok, r.error], [false, await bench.shipped(NAME, { person_name }, chat)('Invite invalid', 'error')], person_name);
+    assert.deepEqual([r.ok, r.error], [false, await bench.recorded(`${NAME} „${person_name}“ von ${chat}`, () => bench.shipped(NAME, { person_name }, chat)('Invite invalid', 'error'))], person_name);
   };
   const setBot = (name: string) => bench.admin.many("UPDATE core.config SET value = $1 WHERE category = 'telegram' AND key = 'bot_username'", [name]);
   await setBot('your_bot');

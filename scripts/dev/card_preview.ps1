@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
-# card_preview.ps1 -- Vorher/Nachher der Bild-Karten mit erfundenen Werten: links die Text-Liste aus dem jsCode des Knotens
-# 'Render list' im gebauten Workflow agent.tool_show_list, rechts dieselbe Liste so, wie sie im Chat ankommt (pictureMessages aus
+# card_preview.ps1 -- Vorher/Nachher der Bild-Karten mit erfundenen Werten: links die Text-Liste des Dienstes
+# (listHtml, packages/core/kern/lib/send_lists.ts), rechts dieselbe Liste so, wie sie im Chat ankommt (pictureMessages aus
 # list_picture.js + Bild-Maler: Ankuendigung, Bilder, die eine Zeile darunter, Knoepfe), hell und dunkel; am Ende die Hinweise
 # des Knopf-Wegs. Die Listen kommen ueber den echten Weg core.fn_list_card aus der Test-DB (erfundener Haushalt
 # tests/util/util_app_household.sql, Testchat = Owner, alles in einer Transaktion mit ROLLBACK); dazu erfundene Versicherungen
@@ -10,7 +10,7 @@
 # agent.fn_ui_texts_for sie liefert. Ergebnis: .local/ui_review/cards/vergleich.html (Bilder eingebettet; Seitenrumpf ohne
 # html/head/body, Form einer privaten Artefakt-Seite fuers Handy) und die PNG daneben (fuer den Pruefer).
 # Voraussetzungen: Docker; Test-DB laeuft (scripts/db_test.ps1 bzw. bootstrap_test_db.ps1, eigene $env:DBTEST_CONTAINER/
-# $env:DBTEST_PG_PORT); psql wie db_apply.ps1; gebauter Workflow (packages/core/workflows/*-agent.tool_show_list.json).
+# $env:DBTEST_PG_PORT); psql wie db_apply.ps1.
 #   .\scripts\dev\card_preview.ps1 [-Lang de]
 # Exit-Code 0 = Seite geschrieben; Fehler brechen per throw ab.
 param([string]$Lang = 'de')
@@ -100,26 +100,25 @@ foreach ($pkg in 'core', 'finance') {
 }
 $locale = @{ de = 'de-DE'; en = 'en-GB'; ko = 'ko-KR' }[$Lang]
 [System.IO.File]::WriteAllText((Join-Path $gen 'ui.json'), (ConvertTo-Json ([ordered]@{ lang = $Lang; locale = $locale; t = $t }) -Depth 4 -Compress), $Utf8NoBom)
-$wf = Get-ChildItem (Join-Path $RepoRoot 'packages/core/workflows') -Filter '*-agent.tool_show_list.json' | Select-Object -First 1
-$wfObj = [System.IO.File]::ReadAllText($wf.FullName, $Utf8NoBom) | ConvertFrom-Json
-[System.IO.File]::WriteAllText((Join-Path $gen 'render_list.js'), ($wfObj.nodes | Where-Object { $_.name -eq 'Render list' } | Select-Object -First 1).parameters.jsCode, $Utf8NoBom)
 [System.IO.File]::WriteAllText((Join-Path $gen 'ui_render.js'), (Get-UiRenderLibJs), $Utf8NoBom)
 
 # --- 3) Malen im Wegwerf-Container (ohne Netz) -------------------------------------------------------------------------
 $js = @'
 import fs from 'node:fs';
 import { createPainter } from '/repo/provisioning/card_renderer/painter.mjs';
+import { listHtml } from '/repo/packages/core/kern/lib/send_lists.ts';
+import { textAccess } from '/repo/provisioning/kern/src/card_text.ts';
 const lib = fs.readFileSync('/gen/ui_render.js', 'utf8') + '\n' + fs.readFileSync('/repo/packages/core/build/cards/list_picture.js', 'utf8');
 const { uiRender, listPicture, pickPictures, pictureMessages } = new Function(lib + '\nreturn { uiRender, listPicture, pickPictures, pictureMessages };')();
-const renderList = fs.readFileSync('/gen/render_list.js', 'utf8');
 const ui = JSON.parse(fs.readFileSync('/gen/ui.json', 'utf8'));
 const lists = JSON.parse(fs.readFileSync('/gen/lists.json', 'utf8'));
 const painter = await createPainter({ templatesDir: '/repo/packages/core/build/cards' });
 const U = uiRender(ui);
+const texts = textAccess().renderer(ui);
 const out = [];
 for (const [key, res] of Object.entries(lists)) {
   res.ui = ui;
-  const text = (new Function('$', renderList))(() => ({ item: { json: { r: JSON.stringify(res) } } })).json.html;
+  const text = listHtml(res.card, texts);
   const entry = { key, count: res.count, text, images: { light: [], dark: [] }, note: null };
   const pic = listPicture(res, U, { maxImages: 4 });
   if (pic.text) entry.note = 'Text-Liste (' + pic.text + ')';

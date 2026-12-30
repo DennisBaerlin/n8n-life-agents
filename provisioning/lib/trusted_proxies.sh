@@ -1,6 +1,6 @@
 # trusted_proxies.sh — Adressen des eigenen Reverse Proxys pruefen und normalisieren (Weg proxy, die nicht beworbene
-# Hintertuer: REACH_MODE=proxy + DOMAIN + TRUSTED_PROXIES nur ueber die Antwort-Datei). Gesourct von provision.sh; der
-# Verbund nutzt TRUSTED_PROXIES nur fuer den /etc/hosts-Pin der Knopf-Probe (common.sh hitl_chat_reachable).
+# Hintertuer: REACH_MODE=proxy + DOMAIN + TRUSTED_PROXIES nur ueber die Antwort-Datei). Gesourct von provision.sh, das den
+# Wert nur in core.env merkt.
 # Test: tests/mock_runtime/cases.sh (TP.*).
 
 # _ipv4_ok <a.b.c.d> — vier Oktette 0..255 ohne fuehrende Null (010 waere je nach Parser oktal = mehrdeutig).

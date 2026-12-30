@@ -1,5 +1,5 @@
 // Plan-Knöpfe: plan:<verb>… nach der Prüfung in core.fn_handle_plan_cb. [Teilen] sendet ohne Modell, alles andere geht als Auftrag an den
-// Berater der Domäne. Aufträge wörtlich aus agent.orchestrator.ps1.
+// Berater der Domäne.
 import type { IngressDeps } from '../types.ts';
 import type { Result, Route, Tap } from './dispatch.ts';
 

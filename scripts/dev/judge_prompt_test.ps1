@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # Selbsttest der Judge-Prompt-Bausteine (scripts/lib/judge_prompt.ps1): der Karten-Entscheid eines Eintrags steuert die
-# Karten-Regel im System-Text und steht im User-Text; ohne Feld bleibt es bei "abgelehnt" (n8n_test, orch_test, alte
+# Karten-Regel im System-Text und steht im User-Text; ohne Feld bleibt es bei "abgelehnt" (n8n_test, alte
 # Bundles). Dazu: der Weg Durchspiel -> Bundle-Datei -> Judge behaelt das Feld, und die Lese-Rueckgaben des Agenten
 # (Get-ReadToolOutput, Abschnitt READ_TOOL_OUTPUTS). Kein Substrat, kein API-Aufruf, keine Kosten.
 # Usage:  .\scripts\dev\judge_prompt_test.ps1

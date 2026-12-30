@@ -1,4 +1,4 @@
-// Prüfrhythmus eines Wächters in Worten („alle 2 Wochen“). Zwilling von Get-MonitorEveryJs (scripts/build/lib/monitor_helpers.ps1).
+// Prüfrhythmus eines Wächters in Worten („alle 2 Wochen“).
 import type { CardLine } from '../../../../provisioning/kern/src/types.ts';
 
 // Ausgeschrieben, damit der Abgleich mit dem Textkatalog jeden Schlüssel sieht.

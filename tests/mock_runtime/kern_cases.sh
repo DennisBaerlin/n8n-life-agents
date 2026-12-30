@@ -51,6 +51,7 @@ case "$1" in
         echo '{"ok":true,"messages":[{"chat_id":"101","text":"Erste Karte"},{"chat_id":"102","text":"Zweite Karte"}]}' ;;
       *fn_schedule_sync*) tu "uebernehmen [$(grep -oE '\{.*\}' <<<"$last")]" || exit 1; echo '{"ok":true,"taken":1}' ;;
       *fn_kern_status*) printf '%s\n' "$last" > "$K/status.sql"; cat "$K/status.json" ;;
+      -) grep -oE "la_usage '.*'" | sed "s/^la_usage/kosten/" >> "$K/log" ;;   # Mitschrift der Kosten: das SQL kommt über stdin
       *fn_run_overview*) grep -oE '\{.*\}' <<<"$last" > "$K/runs.p"; cat "$K/runs.json" ;;
       *) echo "docker-Attrappe: unerwartet: $last" >&2; exit 9 ;;
     esac ;;
@@ -64,13 +65,16 @@ cfg=''; [ "$1" != -K ] || cfg="$(cat)"
 stumm=0; case " $* " in *' -o /dev/null '*) stumm=1 ;; esac
 case "$cfg $*" in
   *:8095/health*) [ -s "$K/an/kern" ] && ! grep -qx gesundheit "$K/stoer" || exit 7; [ "$stumm" = 1 ] || cat "$K/health.json" ;;
+  *:8090/__health*) ! grep -qx gateway "$K/stoer" ;;
+  *:8090/__usage*) a="${*: -1}"; ! grep -qx gateway "$K/stoer" && cat "$K/usage.${a#*after=}" ;;
   *:5678/healthz/readiness*) [ -e "$K/an/n8n" ] && ! grep -qx bereit "$K/stoer" ;;
-  *:5678/api/v1/executions*) n=''; if [ -s "$K/laeufe" ]; then sed -i 1d "$K/laeufe"; echo abwarten >> "$K/log"; n='{"workflowId":"x"}'; fi; echo "{\"data\":[$n]}" ;;
+  *:5678/api/v1/executions*) n=''; if [ -s "$K/laeufe" ]; then n="{\"workflowId\":\"$(head -n1 "$K/laeufe")\"}"; sed -i 1d "$K/laeufe"; echo abwarten >> "$K/log"; fi; echo "{\"data\":[$n]}" ;;
   *:5678/api/v1/workflows/*) id="${cfg#*/workflows/}"; id="${id%%\"*}"
     case " $* " in *' DELETE '*) if grep -qxF "loeschen $id" "$K/stoer"; then printf 500; else rm -f "$K/n8n/$id"; printf 204; fi; exit 0 ;; esac
     [ "$stumm" = 1 ] || { n="agent.alpha.cron_${id#wf-}"; ! grep -qx fremd "$K/stoer" || n=agent.fremd; printf '{"name":"%s"}\n' "$n"; }
     cat "$K/n8n/$id" 2>/dev/null || printf 404 ;;
   */deleteWebhook*) a="$*"; a="${a#*--data }"; echo "deleteWebhook ${a%% *}" >> "$K/log"; ! grep -qx deleteWebhook "$K/stoer" || exit 7; echo '{"ok":true}' ;;
+  */getMe*) cat "$K/getme" 2>/dev/null || printf 200 ;;   # nur der HTTP-Code
   */sendMessage*) ! grep -qx senden "$K/stoer" || exit 22; a="$*"; t=''; case "$a" in *disable_notification=true*) t=stumm- ;; esac
     a="${a#*chat_id=}"; a="${a% --data-urlencode disable_notification=*}"; printf '%stg %s\n' "$t" "${a/ --data-urlencode text=/ }" >> "$K/log" ;;
   *) echo "curl-Attrappe: unerwartet" >&2; exit 9 ;;
@@ -259,6 +263,9 @@ neu drain; umzug daily; lauf install_kern '_upg_drain() { echo "warten $N8N_PORT
 eq KN.laufende-laeufe-zuerst 'warten 5678,stop n8n' "$(head -n2 "$K/log" | paste -sd,)"
 # Die CLI lädt upgrade_guard.sh auf diesen Wegen nicht: Der Abgleich holt es selbst.
 neu drain-cli; umzug daily; printf '1\n1\n' > "$K/laeufe"; lauf install_kern; eq KN.laufende-laeufe-zuerst-cli "0|abwarten,abwarten,$SOLL,up kern" "$rc|$(log)"
+# Die alte Denk-Anzeige läuft minutenlang mit: Auf sie wartet niemand, sonst liefe die ganze Frist ab.
+neu drain-anzeige; umzug daily; echo '{"name":"core","retired_workflows":{"list":[{"id":"anzeige","name":"core.sub_show_thinking"}]}}' > "$T/packages/core/manifest.json"
+printf 'anzeige\nanzeige\n' > "$K/laeufe"; lauf install_kern; eq KN.denk-anzeige-haelt-nicht-auf "0|abwarten,$SOLL,up kern" "$rc|$(log)"
 
 # --- Nichts von n8n zu übernehmen: n8n läuft weiter, und offene Karten anderer Pakete bleiben gültig ---
 NUR='uebernehmen [{"keys":["alpha.daily"],"takeover":true}]'
@@ -385,6 +392,17 @@ done
 halb docker-stumm; echo stumm > "$K/programm"; lauf _pkg_kern_sync; eq KE.programm-unbekannt '0|deleteWebhook {},up kern' "$rc|$(log)"; rm -r "$K"
 halb eingang-aus; version '' off; lauf _pkg_kern_sync; eq KE.wechsel-offen-eingang-aus '0|up kern' "$rc|$(log)"; koppeln; eq KE.wechsel-offen-eingang-aus-koppeln '0|up kern' "$rc|$(log)"; rm -r "$K"
 
+# „Der Bot antwortet dir jetzt“ gilt auch mitten im Wechsel nur, wenn er empfängt und das Konto kennt.
+halb wechsel-taub; abruf ''; koppeln; eq KE.wechsel-offen-koppeln-empfaengt-nicht '1|' "$rc|$(log)"; sagt KE.wechsel-offen-koppeln-sagt-was-hilft 'lifeagents update'; rm -r "$K"
+halb wechsel-neu; : > "$K/chat"; lauf _pkg_kern_sync; echo 4711 > "$K/chat"; koppeln; eq KE.wechsel-offen-neu-gekoppelt '1||niemand|' "$rc|$(log)|$(konto)"; rm -r "$K"
+
+# Koppeln: Empfängt der Dienst nicht oder kennt er den Owner nicht, antwortet niemand, also gescheitert. Ein gesperrter Zeitplan allein zählt nicht.
+ke_neu koppeln-taub; abruf ''; koppeln; eq KE.koppeln-empfaengt-nicht 1 "$rc"; rm -r "$K"
+ke_neu koppeln-fremd; : > "$K/chat"; lauf install_kern; echo 4711 > "$K/chat"; echo '{"lock":3}' > "$K/mod/package-lock.json"; koppeln
+eq KE.koppeln-dienst-kennt-owner-nicht '1|niemand|' "$rc|$(konto)"; rm -r "$K"
+ke_neu koppeln-plan; umzug daily; version alpha.daily on; echo 200 > "$K/n8n/wf-daily"; koppeln; eq KE.koppeln-zeitplan-gesperrt '0|4711|4711' "$rc|$(konto)"; rm -r "$K"
+neu koppeln-aus; umzug daily; echo gesundheit > "$K/stoer"; koppeln; eq KE.koppeln-eingang-aus 0 "$rc"; rm -r "$K"
+
 # Volle Platte: Was beim Ersetzen ankommt, ist leer oder abgeschnitten. Mit so einer Datei darf er nicht neu starten.
 for s in 0 40; do
   ke_neu platte; lauf install_kern; : > "$K/chat"
@@ -400,10 +418,56 @@ echo deleteWebhook > "$K/stoer"; lauf install_kern; eq KE.adresse-nicht-geloest 
 sagt KE.adresse-nicht-geloest-sagt-es 'ob der Bot trotzdem empfängt, wird gleich geprüft'
 if grep -q test-bot "$K/out"; then fail KE.schluessel-nie-genannt "$(cat "$K/out")"; else pass KE.schluessel-nie-genannt; fi
 ke_neu holt-nicht; umzug daily; version alpha.daily on; abruf 5 '{"blocked":"webhook_set"}'; lauf install_kern
-eq KE.holt-nicht-ab '1|4711' "$rc|$(cat "$K/an/kern")"
+eq KE.holt-nicht-ab '2|4711' "$rc|$(cat "$K/an/kern")"
 sagt KE.holt-nicht-ab-sagt-es "Der Dienst kern läuft, holt aber keine Nachrichten ab, der Bot antwortet vielleicht nicht — 'lifeagents doctor' zeigt den Stand."
 abruf ''; lauf install_kern 'n=0; sleep() { n=$((n + 1)); [ "$n" -ne 60 ] || echo "{\"ok\":true,\"ingress\":{\"on\":true,\"blocked\":null,\"last_ok_at\":\"$(date -u +%FT%T.000Z)\"}}" > "$K/health.json"; }'
 eq KE.wartet-auf-den-ersten-abruf 0 "$rc"
+
+# Was ein Fehler für das ganze Update heißt: Nur ohne Empfang nach einem Versionswechsel endet es, denn nur dann führt ein Weg zurück.
+SCHLUESSEL='Telegram lehnt den Schlüssel (Token) des Bots ab — den aktuellen von BotFather eintragen: „docker exec -it lifeagents-master lifeagents reconfigure core“'
+im_update() { lauf 'install_kern_run; echo "weiter: ${FAILED_PACKAGES:-}"' 'for f in master_swap upgrade_guard; do . "$ROOT/provisioning/lib/$f.sh"; done; SWAP_STATE="$K/swap"; _pkg_dir() { printf %s "$ROOT/packages"; }'"${1:+; $1}"; }
+wie_weiter() { printf '%s|%s|%s' "$rc" "$(sed -n 's/^weiter: $/fertig/p; s/^weiter: ..*/unvollständig/p' "$K/out")" "$([ -e "$K/state/upgrade.pending" ] && echo Merkzettel)"; }
+bereit() { ke_neu "$1"; umzug daily; version alpha.daily "${2-on}"; mkdir -p "$K/state"; echo FROM_RELEASE=v9.1.0 > "$K/state/upgrade.pending"; }
+bereit update-stumm; abruf ''; im_update; eq KE.update-ohne-empfang-bricht-ab '1||Merkzettel' "$(wie_weiter)"
+sagt KE.update-ohne-empfang-nochmal 'Noch einmal versuchen: „docker exec -it lifeagents-master lifeagents update“.'
+echo 'up kern' > "$K/stoer"; echo gesundheit >> "$K/stoer"; im_update; eq KE.update-dienst-startet-nicht-bricht-ab '1||Merkzettel' "$(wie_weiter)"
+# Mit einem abgelehnten Schlüssel hülfe kein weiteres Update, nur `reconfigure core`, und das sperrte der Merkzettel. Ohne Antwort ist er nicht abgelehnt.
+for s in 401 403 404; do
+  bereit update-schluessel; abruf ''; echo "$s" > "$K/getme"; im_update; eq "KE.update-schluessel-abgelehnt-geht-weiter ($s)" '0|unvollständig|Merkzettel' "$(wie_weiter)"
+  sagt "KE.update-schluessel-abgelehnt-sagt-es ($s)" "$SCHLUESSEL"; rm -r "$K"
+done
+bereit update-telegram-weg; abruf ''; echo 000 > "$K/getme"; im_update; eq KE.update-telegram-weg-bricht-ab '1||Merkzettel' "$(wie_weiter)"
+bereit erst-stumm; rm "$K/state/upgrade.pending"; abruf ''; im_update; eq KE.erstinstallation-ohne-empfang-geht-weiter '0|unvollständig|' "$(wie_weiter)"
+bereit aus-stumm off; echo gesundheit > "$K/stoer"; im_update; eq KE.update-eingang-aus-geht-weiter '0|unvollständig|Merkzettel' "$(wie_weiter)"
+bereit zeitplan-gesperrt; echo 200 > "$K/n8n/wf-daily"; im_update; eq KE.update-nur-zeitplaene-gesperrt-geht-weiter '0|unvollständig|Merkzettel' "$(wie_weiter)"
+bereit update-gut; im_update; eq KE.update-mit-empfang '0|fertig|Merkzettel' "$(wie_weiter)"
+# Der Rückweg ist eingespielt, wenn nur der Empfang fehlt; fehlt mehr, bleibt er offen. Der alte Stand kann dabei selbst einen Merkzettel schreiben.
+for s in 'echo MODE=rollback > "$K/swap"' 'printf "KEEP_DB=x\nFROM_RELEASE=v9.1.0\n" > "$K/state/rollback.pending"'; do
+  bereit rueckweg-stumm; abruf ''; eval "$s"; im_update RELEASE_TAG=v9.1.0; eq "KE.rueckweg-ohne-empfang-eingespielt ($s)" '0|fertig|Merkzettel' "$(wie_weiter)"
+  echo 200 > "$K/n8n/wf-daily"; im_update RELEASE_TAG=v9.1.0; eq "KE.rueckweg-fehlt-mehr ($s)" '0|unvollständig|Merkzettel' "$(wie_weiter)"; rm -r "$K"
+done
+bereit update-nach-rueckweg; abruf ''; printf 'KEEP_DB=x\nFROM_RELEASE=v9.1.0\n' > "$K/state/rollback.pending"; im_update RELEASE_TAG=v9.2.0; eq KE.neueres-update-ueber-altem-rueckweg-bricht-ab '1||Merkzettel' "$(wie_weiter)"
+
+# Bevor der alte Verteiler geht, laufen seine Antworten zu Ende: einmal, nur wenn wirklich etwas gelöscht wird.
+aus() { ke_neu "$1"; version '' "$2"; echo '{"name":"core","retired_workflows":{"list":[{"id":"wf-a","name":"agent.alpha.cron_a"},{"id":"wf-b","name":"agent.alpha.cron_b"}]}}' | tee "$T/packages/core/manifest.json" > "$T/packages/alpha/manifest.json"
+  for c in $4; do echo 200 > "$K/n8n/wf-$c"; done
+  lauf "retire_workflows $3" 'REPO_ROOT="$KERN_TREE" N8N_API_KEY=test-api N8N_URL=http://127.0.0.1:5678; _upg_drain() { echo warten >> "$K/log"; }; n8n_delete_workflow() { echo "weg $1" >> "$K/log"; }'; eq "KE.auslaufen ($1)" "0|$5" "$rc|$(log)"; }
+aus vor-dem-ersten on core 'a b' 'warten,weg wf-a,weg wf-b'
+aus eingang-aus off core 'a b' 'weg wf-a,weg wf-b'
+aus schon-weg on core '' ''
+aus anderes-paket on alpha a 'weg wf-a'
+
+# Die Kosten holt danach niemand mehr ab: einmal alles, Seite für Seite.
+kosten() { ke_neu "$1"; echo '{"name":"core","runtime":"kern"}' > "$T/packages/core/manifest.json"; mkdir "$K/state"; touch "$K/state/kern-takeover.core"
+  echo '{"rows":[{"id":"1"}],"next_after":"1","has_more":true}' > "$K/usage."; echo '{"rows":[{"id":"2"}],"next_after":"2","has_more":false}' > "$K/usage.1"; }
+kosten kosten; lauf install_kern
+eq KE.kosten-einmal "0|kosten '{\"rows\":[{\"id\":\"1\"}]}',kosten '{\"rows\":[{\"id\":\"2\"}]}'" "$rc|$(grep kosten "$K/log" | paste -sd,)"
+# Das Gateway hielte die Anfänge der gelöschten Agenten sonst einen Tag lang bezahlt warm: Neustart, bevor n8n wieder läuft und bevor gelesen wird.
+eq KE.gateway-vergisst-alte-anfaenge 'stop n8n,restart gateway,start n8n,kosten,kosten' "$(sed -nE 's/^(kosten).*/\1/p; /^(stop n8n|restart|start n8n)/p' "$K/log" | paste -sd,)"
+lauf install_kern; eq KE.kosten-zweiter-lauf '0|0' "$rc|$(grep -c kosten "$K/log")"
+kosten kosten-stumm; echo gateway > "$K/stoer"; lauf install_kern; eq KE.kosten-gateway-stumm '0|0' "$rc|$(grep -c kosten "$K/log")"; sagt KE.kosten-gateway-stumm-sagt-es 'Kosten'
+kosten gateway-neustart; echo 'restart gateway' > "$K/stoer"; lauf install_kern; eq KE.gateway-ohne-neustart-geht-weiter '0|2' "$rc|$(grep -c kosten "$K/log")"
+kosten kosten-schleife; echo '{"rows":[],"next_after":"1","has_more":true}' > "$K/usage.1"; lauf install_kern; eq KE.kosten-gleiche-seite-endet '0|2' "$rc|$(grep -c kosten "$K/log")"
 
 # Eingang aus: Die Webadresse bleibt, sonst wäre der Bot stumm, und ohne Owner startet nichts.
 for s in off ''; do
@@ -478,7 +542,7 @@ done
 for s in key:blatt help: :; do MENUE="${s%:*}" arm backup; eq "KN.menue-ohne-restore-gleicht-nicht-ab (${s%:*})" "0|${s#*:}" "$rc|$(grep -v '\.sh$' "$K/log" | paste -sd,)"; done
 
 # --- kern_doctor ---
-doc() { lauf kern_doctor "${3:-}"; eq "KD.$1" "0|$2" "$rc|$(sed 's/ — .*//; s/ Diagnose:.*//' "$K/out" | tr '\t\n' ' ,')"; }
+doc() { lauf kern_doctor ". \"\$ROOT/provisioning/lib/upgrade_guard.sh\"; ${3:-}"; eq "KD.$1" "0|$2" "$rc|$(sed 's/ — .*//; s/ Diagnose:.*//' "$K/out" | tr '\t\n' ' ,')"; }
 OK='pass Dienst kern Health OK,'
 neu doctor; : > "$K/chat"; doc ungekoppelt 'pass Dienst kern startet, sobald ein Telegram-Konto gekoppelt ist,'
 umzug daily; doc ungekoppelt-gebraucht 'pass Dienst kern startet, sobald ein Telegram-Konto gekoppelt ist,'
@@ -511,19 +575,25 @@ ke_neu doctor-ein; doc eingang-ohne-env 'warn Dienst kern wartet, kern.env fehlt
 lauf install_kern; doc eingang-empfaengt "${OK}pass Der Bot holt Nachrichten bei Telegram ab,"
 NICHT="${OK}red Der Bot empfängt nichts"
 # Hier empfängt vielleicht noch n8n: Der Satz spricht nur vom Dienst.
-abruf 5 '{"blocked":"webhook_set"}'; doc eingang-adresse "${OK}red Der Dienst kern holt noch keine Nachrichten ab: Bei Telegram ist noch eine Webadresse eingetragen,"; sagt KD.eingang-adresse-hilft "'lifeagents update' erneut starten"
+abruf 5 '{"blocked":"webhook_set"}'; doc eingang-adresse "${OK}red Nachrichten kommen vielleicht nicht an: Bei Telegram ist für den Bot noch eine alte Internet-Adresse eingetragen,"; sagt KD.eingang-adresse-hilft 'noch einmal starten: „docker exec -it lifeagents-master lifeagents update“'
+doc eingang-adresse-nach-rueckweg "${OK}red Nachrichten kommen vielleicht nicht an: Bei Telegram ist für den Bot noch eine alte Internet-Adresse eingetragen," 'bot_wait_tag() { echo v9.1.0; }'; sagt KD.eingang-nach-rueckweg-nicht-update 'lifeagents reconfigure core“ (dort „Unverändert neu anwenden“)'
+# Ein Rückweg, der noch nicht fertig ist: `update` ginge in die falsche Richtung.
+mkdir -p "$K/state"; printf 'FROM_RELEASE=v9.1.0\nKEEP_DB=n8n_before_rollback\nAPPLIED=1\n' > "$K/state/rollback.pending"; echo v9.1.0 > "$T/VERSION"
+doc eingang-adresse-im-rueckweg "${OK}red Nachrichten kommen vielleicht nicht an: Bei Telegram ist für den Bot noch eine alte Internet-Adresse eingetragen,"
+sagt KD.eingang-im-rueckweg-hilft 'erst den Rückweg zu Ende bringen: „docker exec -it lifeagents-master lifeagents rollback“'; rm "$K/state/rollback.pending" "$T/VERSION"
 abruf 5 '{"blocked":"conflict"}'; doc eingang-anderes-geraet "$NICHT: Ein anderes System nutzt denselben Bot, etwa eine alte Installation,"; sagt KD.eingang-anderes-geraet-hilft 'den Bot dort ausschalten'
-abruf '' '{"on":false,"agents_missing":["alpha","beta"]}'; doc eingang-teile-fehlen "$NICHT: Es fehlen Teile des Assistenten (alpha, beta),"
-abruf ''; doc eingang-noch-keiner "$NICHT, letzter Abruf: noch keiner,"; sagt KD.eingang-noch-keiner-hilft 'Internetverbindung prüfen. Diagnose: docker logs'
+abruf '' '{"on":false,"agents_missing":["alpha","beta"]}'; doc eingang-teile-fehlen "$NICHT: Es fehlen Teile des Assistenten (alpha, beta),"; sagt KD.eingang-teile-fehlen-hilft 'lifeagents update“'
+abruf ''; doc eingang-noch-keiner "$NICHT, bisher noch nie,"; sagt KD.eingang-noch-keiner-hilft 'Internetverbindung prüfen. Diagnose: docker logs'
+echo 401 > "$K/getme"; doc eingang-schluessel-abgelehnt "$NICHT: Telegram lehnt den Schlüssel (Token) des Bots ab,"; sagt KD.eingang-schluessel-abgelehnt-hilft "$SCHLUESSEL"; rm "$K/getme"
 # Ortszeit des Haushalts, im Winter eine und im Sommer zwei Stunden nach UTC.
-abruf 5 '{"last_ok_at":"2026-01-12T23:41:07.123Z"}'; doc eingang-alt "$NICHT, letzter Abruf: 13.01.2026 00:41 Uhr,"
-abruf 5 '{"last_ok_at":"2026-07-12T09:41:07.123Z"}'; doc eingang-alt-sommer "$NICHT, letzter Abruf: 12.07.2026 11:41 Uhr,"
+abruf 5 '{"last_ok_at":"2026-01-12T23:41:07.123Z"}'; doc eingang-alt "$NICHT, zuletzt am 13.01.2026 00:41 Uhr,"
+abruf 5 '{"last_ok_at":"2026-07-12T09:41:07.123Z"}'; doc eingang-alt-sommer "$NICHT, zuletzt am 12.07.2026 11:41 Uhr,"
 # Ohne Owner laufen keine Zeitpläne: Sie als fehlend zu melden wäre falsch.
 umzug daily; version alpha.daily on; : > "$K/chat"; abruf 5; lauf install_kern; doc eingang-ohne-owner "${OK}pass Der Bot holt Nachrichten bei Telegram ab,"
 # Gekoppelt, aber der Abgleich danach fiel aus: Das ist kein getrenntes Konto, und die Zeitpläne fehlen nur bis zum Abgleich.
 echo 4711 > "$K/chat"; doc eingang-gekoppelt-ohne-abgleich "warn Dienst kern kennt dein Telegram-Konto noch nicht, Zeitpläne laufen noch nicht,${OK}pass Der Bot holt Nachrichten bei Telegram ab,"
 sagt KD.eingang-gekoppelt-ohne-abgleich-hilft "'lifeagents update' erneut starten"
-abruf ''; doc eingang-gekoppelt-ohne-abgleich-stumm "warn Dienst kern kennt dein Telegram-Konto noch nicht, Zeitpläne laufen noch nicht,$NICHT, letzter Abruf: noch keiner,"; abruf 5
+abruf ''; doc eingang-gekoppelt-ohne-abgleich-stumm "warn Dienst kern kennt dein Telegram-Konto noch nicht, Zeitpläne laufen noch nicht,$NICHT, bisher noch nie,"; abruf 5
 echo datenbank > "$K/stoer"; doc eingang-ohne-datenbank "${OK}pass Der Bot holt Nachrichten bei Telegram ab,warn Dienst kern: Stand der Läufe nicht lesbar,"
 
 # --- kern_watch: der Minuten-Lauf meldet einen Ausfall, je Ausfall einmal ---
@@ -554,7 +624,12 @@ eq KW.ohne-datenbank-nachts-ohne-ton 1 "$(grep -c '^stumm-tg 4711 ⚠️ ' "$K/l
 weg wacht-getrennt; : > "$K/chat"; ticks 12; tw getrennt 0
 # Nicht speicherbar heißt nicht senden: Sonst käme die Nachricht jede Minute.
 weg wacht-platte; ticks 9; ticks 3 'env_upsert() { [ "$2" != KERN_DOWN ]; }'; tw nicht-gemerkt 0
-neu wacht-ohne-env; umzug daily; ticks 12; eq KW.ohne-kern-env '0||' "$rc|$(cat "$K/out")|$(cat "$K/rufe")"
+neu wacht-ohne-env; umzug daily; ticks 12; eq KW.ohne-kern-env '0||0' "$rc|$(cat "$K/out")|$(grep -c curl "$K/rufe")"
+ke_neu wacht-eingang; umzug daily; version alpha.daily on; echo gesundheit > "$K/stoer"; ticks 10; tw ohne-env-meldet 1
+# Im halb fertigen Rückweg fehlt kern.env mit Absicht. Das meldet rollback_minute mit dem richtigen Befehl, ein Neustart des Rechners hülfe nicht.
+ke_neu wacht-rueckweg; umzug daily; version alpha.daily on; echo gesundheit > "$K/stoer"; mkdir -p "$K/state"; printf 'FROM_RELEASE=v9.0.0\nKEEP_DB=n8n_before_rollback\nAPPLIED=1\n' > "$K/state/rollback.pending"
+ticks 12; tw halber-rueckweg-schweigt 0; rm "$K/state/rollback.pending"; ticks 10; tw nach-dem-rueckweg-meldet 1
+ke_neu wacht-ungekoppelt; umzug daily; version alpha.daily on; echo gesundheit > "$K/stoer"; : > "$K/chat"; ticks 12; tw ungekoppelt-schweigt 0; eq KW.ungekoppelt-ganz-still '' "$(cat "$K/out")"
 for s in de en ko; do
   weg "wacht-$s"; echo "$s" > "$K/sprache"; ticks 10; tw "text ($s)" 1
   eq "KW.text-fertig ($s)" "$(jq -r '."core.heartbeat.alert.kern.compose" | split("{help_url}")[0]' "$ROOT/packages/core/locales/$s.json")" "$(sed -n 's/^tg 4711 \(.*\)https:.*/\1/p' "$K/log")"

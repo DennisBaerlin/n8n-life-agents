@@ -1,4 +1,4 @@
-// Erinnerungs-Menü (/reminders): Zeitplan und Schalter je Erinnerung. Vorlage: packages/core/build/workflows/core.sub_send_reminders_menu.ps1.
+// Erinnerungs-Menü (/reminders): Zeitplan und Schalter je Erinnerung.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import type { InlineButton, Renderer } from '../../types.ts';
 import { orLog, sendMenu } from './menu.ts';

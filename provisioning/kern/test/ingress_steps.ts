@@ -68,8 +68,7 @@ const notices = (o: Observed, chat: string): TgCall[] => (onButton(o) ? sent(o.c
 const edits = (method: string): Probe => (o) => sent(o.calls, method).map(words);
 
 const NODES: Record<string, Probe> = {
-  // runtime steht hier fest, denn im Dienst gibt es keinen Vermittler. Was dieser wirklich angibt, prüfen dieselben Fälle am Vermittler in
-  // scripts/dev/real_ingress_test.ps1.
+  // runtime steht hier fest, denn im Dienst gibt es keinen Vermittler; die Fälle nennen das Feld noch.
   'agent.sub_dispatch_agent > Start': (o) => o.runs.filter((r) => r.name !== 'orchestrator').map((r) => JSON.stringify({ agent: r.name, runtime: 'kern', chat_id: r.chat_id, task: r.task })),
   // Eingang. Der Kern unterscheidet im Protokoll nicht, welcher Filter griff.
   'Private chat?': step('filtered'),

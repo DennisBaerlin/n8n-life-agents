@@ -52,17 +52,6 @@ function New-TelegramEditCaptionNode {
     }
 }
 
-# Nur die Tastatur einer Nachricht ersetzen (Liste mit Knoepfen je Nummer, core.sub_mark_tapped mode rows) ueber dasselbe Relay: Text samt
-# Links bleibt, die Zahl der Reihen ist frei. -ButtonsJs = [[{text, data}]]. Nicht fatal.
-function New-TelegramEditKeyboardNode {
-    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$ChatIdJs,
-          [Parameter(Mandatory)][string]$MessageIdJs, [Parameter(Mandatory)][string]$ButtonsJs)
-    $n = New-TelegramEditCaptionNode $Name $Pos -ChatIdJs $ChatIdJs -MessageIdJs $MessageIdJs -CaptionHtmlJs "''"
-    $n.parameters.url = 'http://127.0.0.1:8090/__telegram/editMessageReplyMarkup'
-    $n.parameters.jsonBody = "={{ JSON.stringify({ chat_id: $ChatIdJs, message_id: $MessageIdJs, buttons: $ButtonsJs }) }}"
-    $n
-}
-
 # Der eine Sende-Baustein fuer jedes Foto: Send photo -> Photo sent? -> (nein) Retry photo? -> Pause before retry (1,5 s) ->
 # Send photo again -> Photo sent again?. Zugestellt gilt nur, was der Gateway mit 200 und body.ok === true beantwortet; jede andere
 # Antwort (5xx, 504, upstream_*, keine Antwort) ist gescheitert und geht nach einem zweiten Versuch an -OnFailed (Text-Fassung des

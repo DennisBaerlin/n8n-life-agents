@@ -48,21 +48,32 @@ env:
       [ "$l" = "$1=http://127.0.0.1:8088" ] || { echo "FAIL $2 zeigt nicht auf die KI-Attrappe"; return 1; }
     }
     # kern_ok — der Dienst kern antwortet ohne Problem, und in ihm läuft genau das, was compose.yml und die installierten Pakete vorgeben:
-    # die umgezogenen Pakete (Manifest runtime kern) und davon die Zeitpläne aus KERN_CRONS.
+    # die umgezogenen Pakete (Manifest runtime kern) und davon die Zeitpläne aus KERN_CRONS, ohne gekoppelten Owner keiner. Holt er die
+    # Nachrichten ab, gilt erst ein frischer Abruf (Schwelle wie kern_receives, lib/runtime.sh).
     kern_ok() {
-      local h='' f="$GITHUB_WORKSPACE/provisioning/compose/compose.yml" agents crons pkgs p key moved='' ready='' _
+      local h='' f="$GITHUB_WORKSPACE/provisioning/compose/compose.yml" agents crons ingress pkgs chat p key moved='' ready='' _
+      local fresh='(.ingress | .on == false or (.blocked == null and .last_ok_at != null and (now - (.last_ok_at | sub("\\.[0-9]+"; "") | fromdate) < 180)))'
       agents="$(sed -n 's/^      KERN_AGENTS: "\(.*\)"$/\1/p' "$f")"; crons="$(sed -n 's/^      KERN_CRONS: "\(.*\)"$/\1/p' "$f")"
+      ingress="$(sed -n 's/^      KERN_INGRESS: "\(.*\)"$/\1/p' "$f")"
       pkgs="$(docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "SELECT package FROM core.package_registry WHERE status IN ('active','inactive') ORDER BY 1")"
       grep -qx core <<<"$pkgs" || { echo "FAIL installierte Pakete nicht lesbar"; return 1; }
       for p in $pkgs; do if jq -e '.runtime == "kern"' "$GITHUB_WORKSPACE/packages/$p/manifest.json" >/dev/null; then moved="${moved:+$moved,}$p"; fi; done
-      for key in ${crons//,/ }; do if grep -qx "${key%%.*}" <<<"$pkgs"; then ready="${ready:+$ready,}$key"; fi; done
-      for _ in $(seq 1 60); do h="$(docker exec "$LA_PROJECT-master" curl -fsS --max-time 3 http://127.0.0.1:8095/health 2>/dev/null)" && break; sleep 2; done
-      echo "kern: ${h:-keine Antwort}"; echo "erwartet: Pakete '$moved', Zeitpläne '$ready'"
-      [ -n "$h" ] && jq -e --arg ready "$ready" '.ok and .problems == 0 and ([.cron_keys[].key] | sort) == ($ready | split(",") | sort) and .ingress.on == false' <<<"$h" >/dev/null || { echo "FAIL Dienst kern"; docker logs --tail 40 "$LA_PROJECT-kern"; return 1; }
-      [ "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$LA_PROJECT-kern" | grep '^KERN_' | LC_ALL=C sort)" = "$(printf '%s\n' "KERN_AGENTS=$agents" "KERN_CRONS=$crons" KERN_CRONS_READY= KERN_INGRESS=off)" ] \
+      chat="$(docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "SELECT agent.fn_person_chat_id(agent.fn_owner_person_id())")"
+      for key in ${crons//,/ }; do if [ -n "$chat" ] && grep -qx "${key%%.*}" <<<"$pkgs"; then ready="${ready:+$ready,}$key"; fi; done
+      for _ in $(seq 1 60); do
+        h="$(docker exec "$LA_PROJECT-master" curl -fsS --max-time 3 http://127.0.0.1:8095/health 2>/dev/null)" \
+          && jq -e "$fresh" <<<"$h" >/dev/null && break
+        sleep 2
+      done
+      echo "kern: ${h:-keine Antwort}"; echo "erwartet: Pakete '$moved', Zeitpläne '$ready', Eingang '$ingress'"
+      [ -n "$h" ] && jq -e --arg ready "$ready" --arg ingress "$ingress" '.ok and .problems == 0 and ([.cron_keys[].key] | sort) == ($ready | split(",") | sort) and (.ingress.on == ($ingress == "on")) and '"$fresh" <<<"$h" >/dev/null || { echo "FAIL Dienst kern"; docker logs --tail 40 "$LA_PROJECT-kern"; return 1; }
+      [ "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$LA_PROJECT-kern" | grep '^KERN_' | LC_ALL=C sort)" = "$(printf '%s\n' "KERN_AGENTS=$agents" "KERN_CRONS=$crons" KERN_CRONS_READY= "KERN_INGRESS=$ingress")" ] \
         && [ "$(docker exec "$LA_PROJECT-master" grep -E '^KERN_(CRONS_READY|PACKAGES)=' /kern/kern.env)" = "$(printf '%s\n' "KERN_CRONS_READY=$ready" "KERN_PACKAGES=$moved")" ] \
         || { echo "FAIL im Dienst kern ist etwas anderes eingeschaltet"; return 1; }
     }
+    # kern_on — vor einem doctor nach einem Neustart: Holt der Dienst die Nachrichten ab, läuft er auch ohne Owner, und doctor ist erst nach
+    # dem ersten Abruf grün. Sonst gibt es nichts abzuwarten.
+    kern_on() { ! grep -q '^      KERN_INGRESS: "on"$' "$GITHUB_WORKSPACE/provisioning/compose/compose.yml" || kern_ok; }
     # kern_healthy — dazu meldet Docker ihn gesund (die Prüfung ruft wget aus dem Alpine-Abbild).
     kern_healthy() {
       local s='' _
@@ -231,7 +242,7 @@ jobs:
             docker run --rm --network none --mount "type=volume,src=${LA_PROJECT}_$1,dst=/v,readonly" \
               "$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-anchor" 2>/dev/null || echo busybox:1.37)" cat "/v/$2"
           }
-          eval "$KERN_CHECKS"   # llm_mock, kern_ok, kern_healthy (Kopf dieser Datei)
+          eval "$KERN_CHECKS"   # llm_mock, kern_ok, kern_on, kern_healthy (Kopf dieser Datei)
           CORE
 
       - name: Neighbour before (foreign container + volume + network, no label of ours)
@@ -325,12 +336,11 @@ jobs:
           test "$(docker exec "$LA_PROJECT-master" df -Pm /dev/shm | awk 'NR==2 {print $2}')" -ge 256
           q() { docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
           test "$(q "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname='n8n'")" = UTF8
-          total="$(q 'SELECT count(*) FROM public.workflow_entity')"
+          # In n8n liegen genau die Ablaeufe der einen Liste, alle veroeffentlicht: Sonst fehlt einer, oder ein stillgelegter blieb.
+          want="$(jq -r '(.doubleForm // error("Liste doubleForm fehlt in scripts/build/layout_lint_allowlist.json"))[].name' scripts/build/layout_lint_allowlist.json | LC_ALL=C sort)"
+          have="$(docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc 'SELECT name FROM public.workflow_entity' | LC_ALL=C sort)"
           unpub="$(q 'SELECT count(*) FROM public.workflow_entity WHERE "activeVersionId" IS NULL')"
-          echo "workflows: $total, unpublished: $unpub"
-          # Jeder Ablauf aus dem Baum ausser den Test-Huellen, sonst fehlt einer oder ein stillgelegter blieb.
-          want="$(find packages -path '*/workflows/*.json' ! -name '*.test_harness.json' | wc -l)"
-          [ "$total" -eq "$want" ] && [ "$want" -gt 0 ] && [ "$unpub" = 0 ] || { echo "FAIL workflows: $total ($want), unpublished: $unpub (0)"; exit 1; }
+          [ -n "$want" ] && [ "$have" = "$want" ] && [ "$unpub" = 0 ] || { echo "FAIL Ablaeufe in n8n, unveroeffentlicht: $unpub (0), Unterschied zu doubleForm:"; diff <(echo "$want") <(echo "$have") || true; exit 1; }
           # Der Installer veroeffentlicht Aufgerufene vor Aufrufern (_wf_publish_order): n8n lehnt nie einen Versuch ab und
           # schreibt nie "failed sub-workflow validation". Eine Zeile hier = ein Unter-Workflow fehlt oder die Reihenfolge stimmt nicht.
           rejected="$(docker logs "$LA_PROJECT-n8n" 2>&1 | grep -c 'failed sub-workflow validation' || true)"
@@ -357,6 +367,8 @@ jobs:
           # Wie `lifeagents update`: ohne --packages -> Grundsystem + die installierten Pakete (aus der Registry, also ueber
           # den Datenbank-Wrapper des master); keines darf verloren gehen.
           docker exec -i "$LA_PROJECT-master" sh -c 'umask 077; cat > /run/lifeagents-wizard/answers.env' < "$RUNNER_TEMP/answers.env"
+          running() { docker ps -q --filter "label=io.lifeagents.install=$LA_PROJECT" | xargs docker inspect -f '{{.Name}} {{.Id}} {{.State.StartedAt}}' | LC_ALL=C sort; }
+          running > "$RUNNER_TEMP/run.1"
           zl_t0="$(date +%s)"
           # hand-injected: wie im Erstlauf (LIFEAGENTS_TELEGRAM_API, LIFEAGENTS_LLM_UPSTREAM, Gateway ohne Aufwaermen); ein Lauf ohne sie setzte beide Ziele auf die echten Adressen zurueck
           docker exec -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 -e LIFEAGENTS_LLM_UPSTREAM=http://127.0.0.1:8088 -e LLM_GATEWAY_KEEPALIVE_HOURS=0 "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/provision.sh --profile release --unattended /run/lifeagents-wizard/answers.env 2>&1 | tee "$RUNNER_TEMP/second-run.log"
@@ -374,9 +386,12 @@ jobs:
           core_run up2 up
           core_res up2 | jq -e '.ok and (.changed | not) and .pulled == []'
           docker ps --filter "label=io.lifeagents.install=$LA_PROJECT" --format '{{.Names}} {{.ID}}' | sort > "$RUNNER_TEMP/ids.2"
-          # n8n, gateway, der Bild-Maler (cards) und der Tunnel-Knoten entstehen erst im Erstlauf; wan startet erst im Rand-Schritt.
-          grep -v -e '-n8n ' -e '-gateway ' -e '-cards ' -e '-tailscale ' "$RUNNER_TEMP/ids.1" > "$RUNNER_TEMP/ids.1.base"
-          grep -v -e '-n8n ' -e '-gateway ' -e '-cards ' -e '-tailscale ' "$RUNNER_TEMP/ids.2" > "$RUNNER_TEMP/ids.2.base"
+          # Der Zweitlauf legt keinen Container neu an und startet keinen neu: Jeder Neustart des Dienstes kern haelt den Chat an.
+          running > "$RUNNER_TEMP/run.2"
+          diff "$RUNNER_TEMP/run.1" "$RUNNER_TEMP/run.2"
+          # n8n, gateway, der Bild-Maler (cards), der Dienst kern und der Tunnel-Knoten entstehen erst im Erstlauf; wan startet erst im Rand-Schritt.
+          grep -v -e '-n8n ' -e '-gateway ' -e '-cards ' -e '-kern ' -e '-tailscale ' "$RUNNER_TEMP/ids.1" > "$RUNNER_TEMP/ids.1.base"
+          grep -v -e '-n8n ' -e '-gateway ' -e '-cards ' -e '-kern ' -e '-tailscale ' "$RUNNER_TEMP/ids.2" > "$RUNNER_TEMP/ids.2.base"
           diff "$RUNNER_TEMP/ids.1.base" "$RUNNER_TEMP/ids.2.base"
           # Die Grenze für die Prüfung unten ist der Neustart: Was die Zugangs-Prüfungen der Einspielung vorher ins n8n-Log
           # schrieben, zählt nicht.
@@ -515,18 +530,18 @@ jobs:
           for p in / /rest/settings /healthz /webhook/../rest/settings; do test "$(w "$p")" = "Not Found"; done
           # Port 80 leitet auf HTTPS um (und dient der Zertifikats-Abfrage).
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: ci-edge.localhost' "http://$HOST_ADDR/")" = 308
-          test "$(st | jq -r .state)" = pending_activation
+          test "$(st | jq -r .state)" = ready
           # Zweiter Converge ist still (kein Neustart von wan).
           s1="$(docker inspect -f '{{.State.StartedAt}}' "$LA_PROJECT-wan")"
           docker exec "$LA_PROJECT-master" bash -c "$lib; DOMAIN=ci-edge.localhost reach_converge"
           test "$(docker inspect -f '{{.State.StartedAt}}' "$LA_PROJECT-wan")" = "$s1"
 
-      - name: Pair the owner over the real ingress, then the finish step against the Telegram mock
+      - name: Pair the owner (the service fetches /start from the Telegram mock), then the finish step
         if: (matrix.reach == 'tunnel') && (matrix.leg != 'noop')
         timeout-minutes: 15
         run: bash tests/mock_telegram/pair_and_finalize.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock"
 
-      # Vor dem Koppeln gibt es den Container nicht: Die Port-Prüfung oben bewiese für ihn nichts.
+      # Zeitpläne laufen erst nach dem Koppeln, vorher ist nicht alles belegt.
       - name: Service kern after pairing (healthy on Alpine, model mock, runs exactly what is installed, closed to the edge; a second sync is a no-op)
         if: matrix.leg == 'main'
         run: |
@@ -587,6 +602,8 @@ jobs:
           if [ "${HOST_ADDR:-127.0.0.1}" != 127.0.0.1 ]; then
             docker exec "$LA_PROJECT-master" sh -c "umask 077; mkdir -p /run/lifeagents-wizard; echo LA_HOST_IP=$HOST_ADDR > /run/lifeagents-wizard/hints.env"
           fi
+          docker start "$LA_PROJECT-tgmock" "$LA_PROJECT-mock-llm" >/dev/null   # ohne Neustart-Regel; ohne sie holt der Dienst nichts ab
+          kern_on
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Service kern is back after the Docker restart
@@ -653,11 +670,11 @@ jobs:
   # CLI ueberlebt jede Neuanlage des master, Sicherung in einen Ordner auf dem Rechner + Restore, doctor misst Namensraum und
   # Netz-Grenze, Deinstallation ohne und mit Daten neben einem Nachbarn (Vorher-Nachher gleich). Kern-Installation
   # (--packages none) haelt den Lauf kurz; alle Pakete prueft compose-stack-cold.
-  # Acht Teile auf acht Runnern zugleich, je mit eigener Installation (Schritte mit `if: matrix.leg`), jeder mit Luft unter der
+  # Neun Teile auf neun Runnern zugleich, je mit eigener Installation (Schritte mit `if: matrix.leg`), jeder mit Luft unter der
   # Sperr-Grenze von job-budget (am Stueck dauerte der Job ~28 Min). ops = Sicherung, Release, Update per echtem Auftrag (die Schritte
   # bauen aufeinander auf); rollback = Abbruch 3 mit Rueckweg, beides mit laufendem Dienst kern, und proxy = Proxy-Weg, Abbau, Installation von vor dem Kern, beide ab dem
   # Stand nach einem Update (Tausch-Helfer, Schritt vor Abbruch 3); packages = Paket-Weg (Kern allein, career dazu, Update,
-  # Deinstallation; nach dem Koppeln career noch einmal bei laufendem Dienst kern), danach der wartende Dienst kern nach einem Rueckweg; aborts = Sperren, Abbruch 1 und 2; watch-loop und watch-sleep = die zwei unabhaengigen Haelften des Waechters
+  # Deinstallation; nach dem Koppeln career noch einmal bei laufendem Dienst kern), danach der Dienst ohne kern.env; no-receive = ein Update, nach dem der Dienst nichts empfaengt, und der Rueckweg; aborts = Sperren, Abbruch 1 und 2; watch-loop und watch-sleep = die zwei unabhaengigen Haelften des Waechters
   # (heartbeat_e2e.sh Phase loop/sleep); restart = Schlaf und Neustart des Rechners. Ein Tausch vorher bringt dort nichts: er legt den
   # master ueber denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
   compose-stack-ops:
@@ -668,7 +685,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [ops, rollback, proxy, packages, aborts, watch-loop, watch-sleep, restart]
+        leg: [ops, rollback, proxy, packages, aborts, no-receive, watch-loop, watch-sleep, restart]
     env:
       LA_PROJECT: ci-ops
       LA_EDGE_PORT: '5890'
@@ -701,8 +718,10 @@ jobs:
         run: |
           set -euo pipefail
           . scripts/ci/net_retry.sh
-          build_master() { git archive --format=tar HEAD provisioning packages .gitattributes | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t ci-ops-master:a -; }
+          build_master() { git archive --format=tar HEAD provisioning packages .gitattributes | docker build -q -f provisioning/compose/master.Dockerfile --build-arg RELEASE_TAG=v9.0.0 -t ci-ops-master:tree -; }
           ci_net_retry "master-Abbild bauen (Basis-Abbilder ueber den Spiegel)" build_master
+          # hand-injected: Die Test-Weichen stehen im Abbild. Nach einem Wechsel spielt der neue master ohne Umgebung des Aufrufers ein; ohne sie holte der Dienst dann beim echten Telegram ab, und kein Update waere fertig
+          printf 'FROM ci-ops-master:tree\nENV LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 LIFEAGENTS_LLM_UPSTREAM=http://127.0.0.1:8088\n' | docker build -q -t ci-ops-master:a -
           # b traegt wie ein echter Release-Bau seine eigene Nummer (der Kern vergleicht sie mit VERSION der Daten).
           printf 'FROM ci-ops-master:a\nENV RELEASE_TAG=v9.1.0\nLABEL io.lifeagents.ci=b\n' | docker build -q -t ci-ops-master:b -
           printf 'FROM ci-ops-master:a\nRUN rm /usr/bin/jq\n' | docker build -q -t ci-ops-master:c -
@@ -741,7 +760,7 @@ jobs:
             docker run --rm --network none --mount "type=volume,src=${LA_PROJECT}_$1,dst=/v,readonly" \
               "$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-anchor" 2>/dev/null || echo busybox:1.37)" cat "/v/$2"
           }
-          eval "$KERN_CHECKS"   # llm_mock, kern_ok, kern_healthy (Kopf dieser Datei)
+          eval "$KERN_CHECKS"   # llm_mock, kern_ok, kern_on, kern_healthy (Kopf dieser Datei)
           # app_start <master-abbild> — Start wie die Start-App vor dem Kern: Volumes mit Etikett, Werte ueber die Umgebung,
           # `compose up` vom Rechner (provisioning/desktop/core/src/core_start.rs). Setzt APP_PW.
           app_start() {
@@ -752,6 +771,16 @@ jobs:
             # hand-injected: so uebergibt die Start-App ihre Werte (app.env); genau diesen Bestand soll der Kern uebernehmen
             LA_PG_SUPERPW="$APP_PW" LA_MASTER_IMAGE="$1" LA_TS_HOSTNAME=bot \
               ci_net_retry "Verbund starten" docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml up -d --wait anchor postgres master edge
+          }
+          # reprovision — wie `lifeagents update` ohne neue Version: ohne --packages -> Kern + die installierten Pakete.
+          reprovision() {
+            local m="$LA_PROJECT-master"
+            docker exec "$m" node /tmp/render_ci_answers.js --reach tunnel --packages none --backup "$RUNNER_TEMP/bk-wizard" \
+              | docker exec -i "$m" sh -c 'umask 077; cat > /run/lifeagents-wizard/answers.env'
+            # hand-injected: wie im Erstlauf (LIFEAGENTS_TELEGRAM_API, LIFEAGENTS_LLM_UPSTREAM, Gateway ohne Aufwaermen); ein Lauf ohne sie setzte beide Ziele auf die echten Adressen zurueck
+            docker exec -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 -e LIFEAGENTS_LLM_UPSTREAM=http://127.0.0.1:8088 -e LLM_GATEWAY_KEEPALIVE_HOURS=0 "$m" bash /opt/lifeagents/provisioning/provision.sh --profile release --unattended /run/lifeagents-wizard/answers.env
+            docker exec "$m" rm -f /run/lifeagents-wizard/answers.env
+            llm_mock LLM_GATEWAY_UPSTREAM /gw/gateway.env
           }
           pq() { docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
           # dangling — literale executeWorkflow/toolWorkflow-Ziele ohne Workflow. n8n aktiviert so einen Workflow nicht
@@ -837,7 +866,7 @@ jobs:
           docker exec "$LA_PROJECT-master" test ! -e /tmp/pwned
           docker exec "$LA_PROJECT-master" test ! -e /usr/local/lib/lifeagents/VERSION
 
-      - name: Install the core (release v9.0.0 on image a), CLI + tick loop alive
+      - name: Install the core (release v9.0.0 on image a), CLI in place
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
@@ -853,10 +882,6 @@ jobs:
           llm_mock LLM_GATEWAY_UPSTREAM /gw/gateway.env
           test "$(docker exec "$LA_PROJECT-master" lifeagents version)" = v9.0.0
           docker exec "$LA_PROJECT-master" test -L /usr/local/bin/lifeagents
-          # Die Tick-Schleife laeuft neben dem Wizard (der hier nie "Fertig" bekommt) und schreibt binnen einer Minute.
-          for _ in $(seq 1 30); do docker exec "$LA_PROJECT-master" grep -q '^LAST_TICK=' /var/lib/lifeagents/update-tick.state 2>/dev/null && break; sleep 5; done
-          docker exec "$LA_PROJECT-master" cat /var/lib/lifeagents/update-tick.state \
-            || { echo "FAIL tick loop wrote no update-tick.state within 150 s"; docker top "$LA_PROJECT-master"; exit 1; }
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       # Nur Kern, dann ein Paket: beweist, dass der Paket-Weg generisch ist (nicht heimlich an finance gebunden) und dass in
@@ -903,13 +928,7 @@ jobs:
           . "$RUNNER_TEMP/core.sh"
           m="$LA_PROJECT-master"
           docker exec "$m" lifeagents package deactivate career
-          # Wie `lifeagents update`: ohne --packages -> Kern + die installierten Pakete.
-          docker exec "$m" node /tmp/render_ci_answers.js --reach tunnel --packages none --backup "$RUNNER_TEMP/bk-wizard" \
-            | docker exec -i "$m" sh -c 'umask 077; cat > /run/lifeagents-wizard/answers.env'
-          # hand-injected: wie im Erstlauf (LIFEAGENTS_TELEGRAM_API, LIFEAGENTS_LLM_UPSTREAM, Gateway ohne Aufwaermen); ein Lauf ohne sie setzte beide Ziele auf die echten Adressen zurueck
-          docker exec -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 -e LIFEAGENTS_LLM_UPSTREAM=http://127.0.0.1:8088 -e LLM_GATEWAY_KEEPALIVE_HOURS=0 "$m" bash /opt/lifeagents/provisioning/provision.sh --profile release --unattended /run/lifeagents-wizard/answers.env
-          docker exec "$m" rm -f /run/lifeagents-wizard/answers.env
-          llm_mock LLM_GATEWAY_UPSTREAM /gw/gateway.env
+          reprovision
           test "$(pq "SELECT status FROM core.package_registry WHERE package='career'")" = inactive
           test "$(pq "SELECT count(*) FROM core.package_registry WHERE package NOT IN ('core','career')")" = 0
           test "$(pq "SELECT to_regnamespace('finance') IS NULL")" = t
@@ -925,8 +944,8 @@ jobs:
           assert_no_dangling 'nach der Deinstallation'
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
-      - name: Pair the owner (real ingress, Telegram mock) — the update card and its tap need a paired owner, the service kern starts only then
-        if: matrix.leg != 'aborts' && matrix.leg != 'restart'
+      - name: Pair the owner (Telegram mock) — the update card and its tap need a paired owner, the crons of the service kern start only then
+        if: matrix.leg != 'aborts' && matrix.leg != 'restart' && matrix.leg != 'no-receive'
         timeout-minutes: 15
         run: |
           set -euo pipefail
@@ -935,7 +954,7 @@ jobs:
           kern_healthy
           llm_mock KERN_MODEL_URL /kern/kern.env
 
-      # Vor dem Koppeln steht der Dienst. Erst hier belegt ein Lauf, dass er ein Paket aufnimmt und wieder loslässt. In n8n lag es nie, also
+      # Vor dem Koppeln laufen keine Zeitpläne. Erst hier belegt ein Lauf, dass der Dienst ein Paket ganz aufnimmt und wieder loslässt. In n8n lag es nie, also
       # darf n8n dafür nicht anhalten: Offene Karten anderer Pakete verfielen sonst.
       - name: Add career while the service kern runs, then uninstall it — the service takes over exactly its agent and crons and lets go of them again
         if: matrix.leg == 'packages'
@@ -953,12 +972,12 @@ jobs:
           kern_healthy
           test "$(n8n_start)" = "$before" || { echo "FAIL n8n hielt an, obwohl career nie in n8n lag"; exit 1; }
           # kern_ok leitet seine Erwartung aus dem Manifest ab: Diese Zeile belegt, dass sie hier nicht leer war.
-          docker exec "$m" grep -qx 'KERN_PACKAGES=career' /kern/kern.env
+          docker exec "$m" grep -Eq '^KERN_PACKAGES=(.*,)?career(,|$)' /kern/kern.env
           llm_mock KERN_MODEL_URL /kern/kern.env
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
           pkg uninstall career --yes; synced
           kern_healthy
-          docker exec "$m" grep -qx 'KERN_PACKAGES=' /kern/kern.env
+          if docker exec "$m" grep -E '^KERN_PACKAGES=(.*,)?career(,|$)' /kern/kern.env; then echo "FAIL career nach der Deinstallation noch im Dienst"; exit 1; fi
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: Watcher — a stopped master loop reaches the owner, the all-clear follows, a paused stack stays silent
@@ -1067,7 +1086,7 @@ jobs:
           set -euo pipefail
           m="$LA_PROJECT-master"; log="$RUNNER_TEMP/tgmock/mock_telegram.jsonl"
           q() { docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
-          # hand-injected: Release-Quelle und Bot-Adresse zeigen auf die Mocks; die Tick-Schleife des master hat diese Umgebung nicht
+          # hand-injected: Release-Quelle und Bot-Adresse zeigen auf die Mocks; die Tick-Schleife des master kennt diese Release-Quelle nicht
           upd() { docker exec -e PROVISION_GH_API=http://127.0.0.1:8093 -e PROVISION_REPO_SLUG=owner/repo -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 "$m" lifeagents update "$@"; }
           # Unter der Update-Sperre heilt die Tick-Schleife nicht (lifeagents_version_heal): so sieht doctor den Zustand ohne Nummer.
           if docker exec "$m" flock /run/lifeagents-update.lock sh -c 'echo dev > /usr/local/lib/lifeagents/VERSION; bash /opt/lifeagents/provisioning/doctor.sh' > "$RUNNER_TEMP/doctor-dev.txt"; then
@@ -1080,6 +1099,28 @@ jobs:
           test "$(docker exec "$m" lifeagents version)" = v9.0.0 || { echo "FAIL Versionsnummer nicht nachgetragen: $(docker exec "$m" lifeagents version)"; exit 1; }
           grep -q 'upd%3Anow%3Av9.1.0' "$log" || { echo "FAIL aus 'dev' kommt keine Update-Karte fuer v9.1.0"; tail -n 5 "$log"; exit 1; }
 
+      # Der Dienst der neuen Fassung holt die Nachrichten bei Telegram ab. Antwortet Telegram nicht, bliebe der Bot nach dem Update stumm.
+      - name: Update while Telegram is down — stops before the first change
+        if: matrix.leg == 'ops'
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
+          m="$LA_PROJECT-master"
+          stand() { docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.Config.Image}}' "$m" "$LA_PROJECT-n8n" "$LA_PROJECT-kern"; }
+          mock() { docker exec "$m" curl -fsS "http://127.0.0.1:8089/__fail?$1" >/dev/null; }
+          before="$(stand)"
+          mock 'method=getMe&code=502'
+          # hand-injected: Release-Quelle und Bot-Adresse zeigen auf die Mocks, wie in den Schritten daneben
+          rc=0; docker exec -e PROVISION_GH_API=http://127.0.0.1:8093 -e PROVISION_REPO_SLUG=owner/repo -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 "$m" lifeagents update --version v9.1.0 > "$RUNNER_TEMP/tg-down.txt" 2>&1 || rc=$?
+          mock 'method=getMe&off=1'
+          tail -n 5 "$RUNNER_TEMP/tg-down.txt"
+          [ "$rc" != 0 ] || { echo "FAIL das Update lief trotz totem Telegram"; exit 1; }
+          grep -qF 'Telegram antwortet nicht' "$RUNNER_TEMP/tg-down.txt"
+          test "$(stand)" = "$before"
+          test "$(docker exec "$m" lifeagents version)" = v9.0.0
+          for f in master-swap/state upgrade.pending; do docker exec "$m" test ! -e "/var/lib/lifeagents/$f"; done
+          kern_ok
+
       - name: Update by a real order (card -> tap -> order -> tick -> swap -> version + report), not by calling the helper
         if: matrix.leg == 'ops'
         run: |
@@ -1088,7 +1129,7 @@ jobs:
           m="$LA_PROJECT-master"; log="$RUNNER_TEMP/tgmock/mock_telegram.jsonl"
           q() { docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
           # Der Hand-Tick ignoriert den Pause-Merker (Pfad ins Leere), den dieser Schritt fuer die Schleife legt.
-          # hand-injected: Release-Quelle und Bot-Adresse zeigen auf die Mocks; die Tick-Schleife des master hat diese Umgebung nicht.
+          # hand-injected: Release-Quelle und Bot-Adresse zeigen auf die Mocks; die Tick-Schleife des master kennt diese Release-Quelle nicht.
           upd() { docker exec -e PROVISION_GH_API=http://127.0.0.1:8093 -e PROVISION_REPO_SLUG=owner/repo -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 -e UPDATE_TICK_PAUSE_FILE=/nonexistent "$m" lifeagents update "$@"; }
           test "$(docker exec "$m" lifeagents version)" = v9.0.0
           q "DELETE FROM core.notification_state WHERE source='release_update'; DELETE FROM core.update_requests" >/dev/null
@@ -1099,7 +1140,7 @@ jobs:
           # 2. Der Tipp des Owners ueber den echten Dispatcher legt genau einen Auftrag an.
           owner="$(q "SELECT pp->>'telegram_user_id' FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons','[]'::jsonb)) pp WHERE c.name='family' AND pp->>'role'='owner' LIMIT 1")"
           [[ "$owner" =~ ^[0-9]+$ ]]
-          # Die Tick-Schleife des master hat die Mock-Umgebung nicht: ein Tick von ihr nahm den Auftrag gegen das echte GitHub
+          # Die Tick-Schleife des master kennt die Release-Quelle des Mocks nicht: ein Tick von ihr nahm den Auftrag gegen das echte GitHub
           # (superseded) oder hielt die Update-Sperre. Darum ruht sie vom Tipp bis zum eigenen Tick, per Pause-Merker wie
           # Suspend-/Resume-TestStackTick (scripts/lib/test_stack.ps1, Begruendung dort): liegt er da, kehrt `update --tick`
           # sofort zurueck. Ein Schritt, der den Test vor dem Merker ueberholt, faengt das zweite Warten ab. Fortsetzen immer
@@ -1146,9 +1187,9 @@ jobs:
           done
           [ -n "$ticked" ] || { echo "FAIL die Tick-Schleife tickt nach dem Update nicht wieder (15 min)"; exit 1; }
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
-          # Der Dienst kern lief beim Auftrag und läuft danach mit dem Code der neuen Fassung. Die Adresse des Modells ist wieder die echte
-          # (der neue master kennt die Test-Weiche nicht); ohne ein installiertes Paket, das in ihm läuft, ruft er sie nie.
+          # Der Dienst kern lief beim Auftrag und läuft danach mit dem Code der neuen Fassung.
           kern_healthy
+          llm_mock KERN_MODEL_URL /kern/kern.env
           kern1="$(docker inspect -f '{{.State.StartedAt}}' "$LA_PROJECT-kern")"
           [[ "$kern1" > "$kern0" ]] || { echo "FAIL Dienst kern nicht neu gestartet: $kern0 -> $kern1"; exit 1; }
 
@@ -1224,46 +1265,98 @@ jobs:
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
           kern_ok
 
-      # Alle Abbilder hier enthalten den Dienst kern, die vorige Fassung richtet ihn also wieder ein. Eine ohne ihn ließe ihn so stehen wie
-      # Abbruch 3 (Teil rollback) direkt nach dem Zurücksetzen: Container da, kern.env weg. Diesen Stand stellt der Schritt von Hand her,
-      # er braucht nur einen gekoppelten Verbund und läuft darum im kürzesten Teil mit.
-      - name: After a way back to a version without the service kern — stack start is fine with it waiting, the bot answers
+      # Das Einspielen gelingt bis auf das Letzte: Der Dienst läuft, aber Telegram lässt ihn nicht abholen. So ein Update darf nicht als fertig
+      # gelten, sonst fehlte der Rückweg. Ein eigener Teil, weil das Warten auf den ersten Abruf allein 90 s dauert.
+      - name: Update after which the service receives nothing — ends as failed, then lifeagents rollback --yes brings the bot back
+        if: matrix.leg == 'no-receive'
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
+          m="$LA_PROJECT-master"
+          mock() { docker exec "$m" curl -fsS "http://127.0.0.1:8089/__fail?$1" >/dev/null; }
+          # swapped <abbild> — der Wechsel auf dieses Abbild ist samt Einspielen zu Ende, gelungen oder nicht.
+          swapped() {
+            local _
+            for _ in $(seq 1 120); do
+              [ "$(docker inspect -f '{{.Config.Image}}' "$m" 2>/dev/null)" = "$1" ] && docker exec "$m" test ! -e /var/lib/lifeagents/master-swap/state 2>/dev/null && return 0
+              sleep 5
+            done
+            docker logs --tail 60 "$m"; return 1
+          }
+          kern_ok
+          pq "INSERT INTO agent.core_contexts (name, description, managed_by, content) VALUES ('ci_restore_probe', 'CI', 'agent', 'vorher')" >/dev/null
+          mock 'method=getUpdates&code=502'
+          docker exec "$m" bash -c '. /opt/lifeagents/provisioning/lib/common.sh; . /opt/lifeagents/provisioning/lib/master_swap.sh; master_swap_begin v9.1.0 "$LA_COMPOSE_FILE" ci-ops-master:b'
+          swapped ci-ops-master:b
+          docker exec "$m" test -e /var/lib/lifeagents/upgrade.pending || { echo "FAIL das Update gilt als fertig, obwohl der Bot nichts empfaengt"; exit 1; }
+          test "$(docker exec "$m" lifeagents version)" = v9.0.0
+          # Aus dem richtigen Grund gescheitert, nicht an einem frueheren Schritt.
+          { docker logs "$m"; docker exec "$m" sh -c 'cat /var/lib/lifeagents/log/*.log' || true; } > "$RUNNER_TEMP/no-receive.txt" 2>&1
+          grep -qF 'holt aber keine Nachrichten ab' "$RUNNER_TEMP/no-receive.txt" || { tail -n 40 "$RUNNER_TEMP/no-receive.txt"; exit 1; }
+          pq "UPDATE agent.core_contexts SET content = 'nachher' WHERE name = 'ci_restore_probe'" >/dev/null
+          mock 'method=getUpdates&off=1'
+          # hand-injected: Der Rückweg fragt vorher, ob Telegram antwortet; hier antwortet die Attrappe.
+          docker exec -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 "$m" lifeagents rollback --yes
+          swapped ci-ops-master:a
+          kern_ok
+          # Erst wenn der Bot empfaengt, geht die beiseitegelegte Datenbank; das kann der naechste Minuten-Lauf sein.
+          aside=1
+          for _ in $(seq 1 36); do aside="$(pq "SELECT count(*) FROM pg_database WHERE datname = 'n8n_before_rollback'")"; [ "$aside" = 0 ] && break; sleep 5; done
+          [ "$aside" = 0 ] || { echo "FAIL der Rueckweg wird nicht fertig"; docker logs --tail 60 "$m"; exit 1; }
+          docker exec "$m" test ! -e /var/lib/lifeagents/upgrade.pending
+          test "$(docker exec "$m" lifeagents version)" = v9.0.0
+          test "$(pq "SELECT content FROM agent.core_contexts WHERE name = 'ci_restore_probe'")" = vorher
+          docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
+
+      # Fehlt kern.env, wartet der Dienst still, und sonst holt niemand die Nachrichten ab. Braucht nur einen gekoppelten Verbund und läuft
+      # darum im kürzesten Teil mit.
+      - name: Without kern.env the bot is silent — stack start is fine, the minute run tells the owner, the next update heals it
         if: matrix.leg == 'packages'
         run: |
           set -euo pipefail
           . "$RUNNER_TEMP/core.sh"
           m="$LA_PROJECT-master"; log="$RUNNER_TEMP/tgmock/mock_telegram.jsonl"
-          llm_mock LLM_GATEWAY_UPSTREAM /gw/gateway.env
-          llm_mock KERN_MODEL_URL /kern/kern.env
+          # Rund um die Uhr melden: Sonst hinge das Ergebnis an der Uhrzeit des Laufs.
+          docker exec "$m" lifeagents config set general reminders_from 0 >/dev/null
+          docker exec "$m" lifeagents config set general reminders_until 24 >/dev/null
           docker exec "$m" rm /kern/kern.env
           docker stop "$LA_PROJECT-kern" "$LA_PROJECT-n8n" >/dev/null
           core_run start3 start
           core_res start3 | jq -e '.ok'
-          # n8n meldet den Bot erst nach dem Start an, bis dahin antwortet der Eingang 404.
-          chat="$(pq "SELECT agent.fn_person_chat_id(agent.fn_owner_person_id())")"; [[ "$chat" =~ ^[0-9]+$ ]]
-          IFS='|' read -r wf node hook <<<"$(pq "SELECT w.id||'|'||(n->>'id')||'|'||(n->>'webhookId') FROM public.workflow_entity w, jsonb_array_elements(w.nodes::jsonb) n WHERE w.name='agent.orchestrator.main_route' AND n->>'type'='n8n-nodes-base.telegramTrigger'")"
-          body="$(jq -nc --argjson d "$(date +%s)" --argjson c "$chat" '{update_id:2, message:{message_id:2, from:{id:$c, is_bot:false, first_name:"Ci", language_code:"de"}, chat:{id:$c, type:"private"}, date:$d, text:"/help", entities:[{offset:0, length:5, type:"bot_command"}]}}')"
+          # Wartet, statt immer neu zu starten.
+          docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$LA_PROJECT-kern" | grep -x 'running 0'
+          docker logs --tail 1 "$LA_PROJECT-kern" 2>&1 | grep -F '"kern_waiting"'
+          # Gemeldet wird erst der zehnte Fehlversuch: Neun stehen hier vorweg. Mehrere Anlaeufe, weil die Schleife des master zugleich zaehlen kann.
           : > "$log"
-          http=""
-          for _ in $(seq 1 60); do
-            http="$(docker exec "$m" curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H "X-Telegram-Bot-Api-Secret-Token: ${wf}_${node}" -H 'Content-Type: application/json' --data "$body" "http://127.0.0.1:5678/webhook/$hook/webhook" || true)"
-            [ "$http" = 200 ] && break
-            sleep 3
+          told() { docker exec "$m" grep -qx 'KERN_DOWN=told' /var/lib/lifeagents/update-tick.state; }
+          for _ in 1 2 3; do
+            told && break
+            docker exec "$m" bash -c '. /opt/lifeagents/provisioning/lib/common.sh; env_upsert /var/lib/lifeagents/update-tick.state KERN_DOWN 9'
+            docker exec "$m" lifeagents update --tick
           done
-          [ "$http" = 200 ] || { echo "FAIL Eingang antwortet $http (200)"; docker logs --tail 40 "$LA_PROJECT-n8n"; exit 1; }
+          told || { echo "FAIL niemand meldet den stummen Bot"; docker exec "$m" cat /var/lib/lifeagents/update-tick.state; exit 1; }
+          alert="$(docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "SELECT split_part(text, '{', 1) FROM core.ui_texts WHERE key = 'core.heartbeat.alert.kern.compose' AND lang = agent.fn_person_lang(NULL)->>'lang'" | sed -n 1p)"; [ -n "$alert" ]
+          # Die CLI schickt Formular-Daten.
+          jq -r 'select(.method == "sendMessage") | .body | tostring' "$log" | python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote_plus(sys.stdin.read()))' > "$RUNNER_TEMP/alert.txt"
+          grep -qF -- "$alert" "$RUNNER_TEMP/alert.txt" || { echo "FAIL Meldung nicht im Mock"; tail -n 5 "$log"; exit 1; }
+          reprovision
+          kern_ok
+          llm_mock KERN_MODEL_URL /kern/kern.env
+          chat="$(pq "SELECT agent.fn_person_chat_id(agent.fn_owner_person_id())")"; [[ "$chat" =~ ^[0-9]+$ ]]
+          : > "$log"
+          jq -nc --argjson d "$(date +%s)" --argjson c "$chat" '{update_id:$d, message:{message_id:2, from:{id:$c, is_bot:false, first_name:"Ci", language_code:"de"}, chat:{id:$c, type:"private"}, date:$d, text:"/help", entities:[{offset:0, length:5, type:"bot_command"}]}}' \
+            | docker exec -i "$m" curl -fsS -X POST --data-binary @- http://127.0.0.1:8089/__push >/dev/null
           help="$(docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "SELECT core.fn_ui_text('core.help.title', agent.fn_person_lang(NULL)->>'lang')")"; [ -n "$help" ]
           answered=""
           for _ in $(seq 1 30); do if grep -F '"method":"sendMessage"' "$log" | grep -F "$chat" | grep -F -- "$help" >/dev/null; then answered=1; break; fi; sleep 2; done
           [ -n "$answered" ] || { echo "FAIL der Bot antwortet nicht auf /help"; tail -n 5 "$log"; exit 1; }
-          # Wartet, statt immer neu zu starten.
-          docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$LA_PROJECT-kern" | grep -x 'running 0'
-          docker logs --tail 1 "$LA_PROJECT-kern" 2>&1 | grep -F '"kern_waiting"'
 
       - name: Sleep and restart of the host — frozen containers (docker pause), then every container stopped and started at once
         if: matrix.leg == 'restart'
         timeout-minutes: 20
         run: |
           set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
           m="$LA_PROJECT-master"
           ours() { docker ps -aq --filter "label=io.lifeagents.install=$LA_PROJECT"; }
           running() { docker ps -q --filter "label=io.lifeagents.install=$LA_PROJECT"; }
@@ -1271,7 +1364,9 @@ jobs:
           ready() { for _ in $(seq 1 120); do curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${LA_EDGE_PORT}/healthz/readiness" && return 0; sleep 3; done; return 1; }
           # Schlaf: der Rechner friert alle Prozesse ein, die Uhr springt danach um die Schlafzeit weiter (hier: docker pause).
           v0="$(docker exec "$m" lifeagents version)"
-          before="$(tick)"; [[ "$before" =~ ^[0-9]+$ ]]
+          # Die Tick-Schleife laeuft neben dem Wizard (der hier nie "Fertig" bekommt) und schreibt binnen einer Minute. Nur dieser Teil wartet darauf.
+          for _ in $(seq 1 30); do before="$(tick)"; [[ "$before" =~ ^[0-9]+$ ]] && break; sleep 5; done
+          [[ "$before" =~ ^[0-9]+$ ]] || { echo "FAIL tick loop wrote no update-tick.state within 150 s"; docker top "$m"; exit 1; }
           # Je Container: einer, der im Schlaf endet (sein cgroup ist dann weg, resume scheitert), kommt ueber die
           # Neustart-Regel zurueck; rot ist nur ein Container, der eingefroren bleibt. Die Zeile nennt ihn fuer die Diagnose.
           state() { docker inspect -f '{{.Name}} {{.State.Status}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' "$1" 2>&1; }
@@ -1300,12 +1395,14 @@ jobs:
           for _ in $(seq 1 60); do now="$(tick)"; if [[ "$now" =~ ^[0-9]+$ ]] && [ "$now" -gt "$before" ]; then woke=1; break; fi; sleep 3; done
           [ -n "$woke" ] || { echo "FAIL die Tick-Schleife tickt nach dem Neustart nicht wieder"; exit 1; }
           test "$(docker exec "$m" lifeagents version)" = "$v0"
+          kern_on
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
 
       - name: doctor sees a separated namespace after a lone anchor restart (Einwand 17)
         if: matrix.leg == 'restart'
         run: |
           set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
           # Die Attrappen haengen am Namensraum des anchor und werden vor dessen Neustart entfernt.
           docker rm -fv "$LA_PROJECT-tgmock" "$LA_PROJECT-mock-llm" >/dev/null 2>&1 || true
           docker restart "$LA_PROJECT-anchor" >/dev/null
@@ -1313,6 +1410,8 @@ jobs:
           printf '%s\n' "$out" | grep 'Netz-Namensraum getrennt'
           docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml restart anchor >/dev/null   # restart: true im Pod zieht die Mitglieder nach
           for _ in $(seq 1 60); do curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:${LA_EDGE_PORT}/healthz/readiness" && break; sleep 3; done
+          bash tests/mock_pod/start_mocks.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock" tg llm
+          kern_on
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
       # Proxy-Hintertuer (lib/reach.sh, Weg proxy): nur eine Antwort-Datei setzt ihn, der Wizard bietet ihn nicht an. Ein
@@ -1328,8 +1427,6 @@ jobs:
           m="$LA_PROJECT-master"
           # Frische Attrappen (start_mocks.sh ersetzt laufende).
           bash tests/mock_pod/start_mocks.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock" tg llm
-          # Die Attrappe merkt sich setWebhook: n8n meldet den Bot beim Aktivieren auf DOMAIN an, doctor fragt das per getWebhookInfo ab.
-          docker exec "$m" curl -sf 'http://127.0.0.1:8089/__webhook?track=1' >/dev/null
           # Der master wurde beim Update neu angelegt: der Renderer liegt nicht mehr in /tmp.
           docker cp tests/wizard/render_ci_answers.js "$m:/tmp/render_ci_answers.js"
           docker exec "$m" node /tmp/render_ci_answers.js --reach tunnel --packages none --backup "$RUNNER_TEMP/bk-wizard" \
@@ -1594,7 +1691,7 @@ jobs:
           sudo docker exec lifeagents-master bash /opt/lifeagents/provisioning/doctor.sh
           q() { sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
           total="$(q 'SELECT count(*) FROM public.workflow_entity')"
-          want="$(find packages -path '*/workflows/*.json' ! -name '*.test_harness.json' | wc -l)"
+          want="$(find packages -path '*/workflows/*.json' | wc -l)"
           [ "$total" -eq "$want" ] && [ "$want" -gt 0 ] || { echo "FAIL workflows: $total ($want)"; exit 1; }
           sudo docker ps -a --filter "label=io.lifeagents.install=lifeagents" --format '{{.Names}} {{.ID}}' | sort > "$RUNNER_TEMP/ids.1"
           sha256sum /usr/local/bin/lifeagents /etc/systemd/system/lifeagents-stack.service > "$RUNNER_TEMP/files.1"
@@ -1638,7 +1735,11 @@ jobs:
           if sudo docker ps -a --filter "label=io.lifeagents.install=lifeagents" --filter status=exited --format '{{.Names}}' | grep -Ev -- '-(core|tgmock|mock-llm|mock-pl)$'; then
             echo "FAIL Container nach dem Neustart nicht gestartet"; exit 1
           fi
-          sudo docker exec lifeagents-master bash /opt/lifeagents/provisioning/doctor.sh
+          # Der Dienst kern holt die Nachrichten bei der Attrappe ab; doctor ist erst nach dem ersten Abruf gruen.
+          sudo docker start lifeagents-tgmock lifeagents-mock-llm >/dev/null
+          ok=""
+          for _ in $(seq 1 18); do if sudo docker exec lifeagents-master bash /opt/lifeagents/provisioning/doctor.sh > "$RUNNER_TEMP/doctor.out" 2>&1; then ok=1; break; fi; sleep 5; done
+          cat "$RUNNER_TEMP/doctor.out"; [ -n "$ok" ]
 
       - name: A classic installation on the same machine stops setup.sh before it changes anything
         run: |
@@ -1665,7 +1766,7 @@ jobs:
           pw="$(sudo docker exec lifeagents-master printenv LA_PG_SUPERPW)"; echo "::add-mask::$pw"
           test "$(printf '%s' "$pw" | sha256sum | cut -c1-16)" = "$(cat "$RUNNER_TEMP/pw.hash")"
           total="$(sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM public.workflow_entity' | tr -d '[:space:]')"
-          want="$(find packages -path '*/workflows/*.json' ! -name '*.test_harness.json' | wc -l)"
+          want="$(find packages -path '*/workflows/*.json' | wc -l)"
           [ "$total" -eq "$want" ] && [ "$want" -gt 0 ] || { echo "FAIL Daten nach dem Neuaufbau: $total Workflows ($want)"; exit 1; }
 
       - name: Uninstall with data leaves nothing behind (no volumes, no image setup.sh or the core loaded), Docker stays

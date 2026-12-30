@@ -1,5 +1,4 @@
-// Dateien, die der Nutzer geschickt hat: Fotos und PDFs als Blöcke fürs Modell, eine Tabelle als Text. Zwilling von New-TelegramFilesReader
-// (scripts/build/lib/build_helpers.ps1) und dem Knoten To base64 aus packages/core/build/workflows/tools/fetch_telegram_file.ps1.
+// Dateien, die der Nutzer geschickt hat: Fotos und PDFs als Blöcke fürs Modell, eine Tabelle als Text.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { ContentBlock, FileReply, ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
 import { readXlsx } from './xlsx.ts';

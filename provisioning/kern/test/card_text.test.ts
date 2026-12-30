@@ -1,6 +1,6 @@
-// Zwillings-Test: composeCards liefert genau das, was der ausgelieferte Knoten 'Compose messages' von agent.tool_human_approval rechnet.
-// Verglichen wird mit dem gebauten Workflow wie in tests/cards/hitl_compose.test.mjs, nicht mit der Build-Quelle.
-import { test } from 'node:test';
+// Zwillings-Test: composeCards liefert genau das, was der ausgelieferte Knoten 'Compose messages' von agent.tool_human_approval rechnet
+// (fixtures/shipped/card_text.json). Der letzte Test prüft den Katalog von heute.
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,42 +10,47 @@ import type { CardName, HitlTexts, TextBundle } from '../src/card_text.ts';
 import { drawnEmoji } from '../src/card_picture.ts';
 import { FORMAT_KEYS } from '../src/types.ts';
 import type { ApprovalTier, CardKind, CardLine, CardSummary, CardValue, Json, JsonObject, Queryable, RenderedCard } from '../src/types.ts';
+import { builtNodes, coreValues, nodeOf, once } from './tool_bench.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
-const WF = path.join(ROOT, 'packages', 'core', 'workflows');
-const gate = JSON.parse(fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith('-agent.tool_human_approval.json'))!), 'utf8'));
-const shipped = gate.nodes.find((n: { name: string }) => n.name === 'Compose messages').parameters.jsCode as string;
-const script = new vm.Script(`(function ($) {${shipped}\n})`);
+const shipped = coreValues('card_text');
+after(() => { shipped.check(); });
+const script = once(() => new vm.Script(`(function ($) {${nodeOf(builtNodes('core', 'agent.tool_human_approval'), 'Compose messages').parameters.jsCode}\n})`));
 
 const LOCALES: Record<string, string> = { de: 'de-DE', en: 'en-GB', ko: 'ko-KR' };
 const EXTRA = { 'zz.hitl.title': 'Konto {name} anlegen', 'zz.hitl.ask': 'Schon da – abhaken?', 'zz.label.a': 'Betrag', 'zz.note.warn': '⚠️ Achtung: {amount} am {day}', 'zz.enum.kind.a_b': 'Wert AB', 'zz.tpl.x': '{a} von {b}, {fehlt}', 'zz.label.p': 'Rate {amount} ab {day}', 'zz.note.leer': '{fehlt}' };
-const catalog = (lang: string): Record<string, string> => Object.assign({}, ...['core', 'finance', 'estate', 'career']
-  .map((p) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', `${lang}.json`), 'utf8'))), EXTRA);
-const catalogs = Object.fromEntries(Object.keys(LOCALES).map((l) => [l, catalog(l)]));
+// Die Karten sind mit den Texten von damals gerechnet: Ein später geänderter Satz sagt nichts über den Aufbau der Karte.
+const USED = /^core\.(?:hitl|fmt)\.|^core\.label\.name$|^finance\.label\.designation$|^finance\.hitl\.(?:accept_depot_risk|btn_tick_off|btn_leave_open)$/;
+const catalog = async (lang: string): Promise<Record<string, string>> => ({ ...await shipped.recorded(`Texte ${lang}`, () => Object.fromEntries(['core', 'finance']
+  .flatMap((p) => Object.entries(JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', `${lang}.json`), 'utf8')) as Record<string, string>)).filter(([key]) => USED.test(key)))), ...EXTRA });
+const catalogs = Object.fromEntries(await Promise.all(Object.keys(LOCALES).map(async (l) => [l, await catalog(l)] as const)));
 const bundle = (lang: string): TextBundle => ({ lang, locale: LOCALES[lang]!, t: catalogs[lang]! });
 const texts = (owner: string, member: string | null): HitlTexts => ({ owner: bundle(owner), member: member ? { ...bundle(member), name: 'Lena' } : null,
   languages: { de: 'Deutsch', en: 'English', ko: '한국어' }, today: '2026-12-02' });
 
 const shippedCards = (summary: CardSummary, t: HitlTexts, hint = false): Record<CardName, RenderedCard> => {
   const nodes: Record<string, unknown> = { Start: { summary }, 'Render texts': { r: t }, 'Unchanged check': { r: { hint } } };
-  return JSON.parse(JSON.stringify(script.runInThisContext()((name: string) => ({ first: () => ({ json: nodes[name] }) })).json));
+  return JSON.parse(JSON.stringify(script().runInThisContext()((name: string) => ({ first: () => ({ json: nodes[name] }) })).json));
 };
 const emoji = drawnEmoji();
 const compose = (summary: CardSummary, t: HitlTexts, tier: ApprovalTier, unchangedHint = false): Record<CardName, RenderedCard | null> =>
   composeCards(summary, t, { tier, maxImages: 4, emoji, unchangedHint });
 
-function same(summary: CardSummary, t: HitlTexts, what: string, hint = false): Record<CardName, RenderedCard> {
-  const want = shippedCards(summary, t, hint);
-  const seen = new Set<string>();
+// Rückgabe: die fünf Karten des Kerns.
+async function same(summary: CardSummary, t: HitlTexts, what: string, hint = false): Promise<Record<CardName, RenderedCard>> {
+  const want = once(() => shippedCards(summary, t, hint));
+  const compared = shipped.group(what);
+  const seen = {} as Record<CardName, RenderedCard>;
   for (const tier of ['owner_info', 'owner_approval', 'self', 'owner_only'] as const) {
     for (const [name, card] of Object.entries(compose(summary, t, tier, hint)) as [CardName, RenderedCard | null][]) {
       if (!card) continue;
-      seen.add(name);
-      assert.deepEqual(JSON.parse(JSON.stringify(card)), want[name], `${what}: ${name} (${tier})`);
+      seen[name] = JSON.parse(JSON.stringify(card)) as RenderedCard;
+      await compared.same(seen[name], () => want()[name], `${what}: ${name} (${tier}) ${JSON.stringify(summary)}`);
     }
   }
-  assert.deepEqual([...seen].sort(), ['co', 'info', 'member', 'member_co', 'owner'], 'jede der fünf Karten verglichen');
-  return want;
+  compared.end();
+  assert.deepEqual(Object.keys(seen).sort(), ['co', 'info', 'member', 'member_co', 'owner'], 'jede der fünf Karten verglichen');
+  return seen;
 }
 
 const name: CardLine = { label: 'core.label.name', kind: 'text', value: 'Girokonto Lindenbank' };
@@ -85,18 +90,18 @@ const everyKind: CardLine[] = [
 ];
 const summary = (over: Partial<CardSummary> = {}): CardSummary => ({ title: 'zz.hitl.title', title_params: { name: 'Haus' }, card_kind: 'create', symbol: '🏦', lines: everyKind, ...over });
 
-test('alle Zeilen-Arten, fünf Karten, drei Sprachen, alle Karten-Arten', () => {
+test('alle Zeilen-Arten, fünf Karten, drei Sprachen, alle Karten-Arten', async () => {
   for (const card_kind of ['create', 'change', 'book', 'delete', 'end'] as CardKind[]) {
     for (const [o, m] of [['de', 'en'], ['en', 'ko'], ['ko', 'de'], ['de', null]] as [string, string | null][]) {
-      const want = same(summary({ card_kind }), texts(o, m), `${card_kind} ${o}/${m}`);
+      const want = await same(summary({ card_kind }), texts(o, m), `${card_kind} ${o}/${m}`);
       assert.ok(want.owner.picture!.length >= 3, 'mit Bild-Kandidaten');
     }
   }
 });
 
-test('gleiche Karte nach „Anpassen“: der Hinweis steht bei dem, der gefragt hat, vor den Notizen und in der Unterschrift, nie beim Mitentscheider und nie im Bild', () => {
+test('gleiche Karte nach „Anpassen“: der Hinweis steht bei dem, der gefragt hat, vor den Notizen und in der Unterschrift, nie beim Mitentscheider und nie im Bild', async () => {
   const t = texts('de', 'en');
-  const [off, on] = [same(summary(), t, 'ohne Hinweis'), same(summary(), t, 'mit Hinweis', true)];
+  const [off, on] = [await same(summary(), t, 'ohne Hinweis'), await same(summary(), t, 'mit Hinweis', true)];
   for (const [name, lang] of [['owner', 'de'], ['member', 'en'], ['member_co', 'en'], ['co', null], ['info', null]] as const) {
     const note = lang ? catalogs[lang]!['core.hitl.note_unchanged']! : '';
     assert.equal(on[name].caption, note ? `${note} ${off[name].caption}` : off[name].caption, name);
@@ -105,48 +110,48 @@ test('gleiche Karte nach „Anpassen“: der Hinweis steht bei dem, der gefragt 
   }
 });
 
-test('Einzelheiten stehen nur in der Text-Fassung, und der Knopf sagt es', () => {
+test('Einzelheiten stehen nur in der Text-Fassung, und der Knopf sagt es', async () => {
   const lines: CardLine[] = [name, { label: 'zz.label.a', kind: 'text', value: 'vorn' }, { label: 'zz.label.a', kind: 'heading', value: null, detail: true }, { label: 'zz.label.a', kind: 'text', value: 'nur im Text', detail: true }];
-  const { owner } = same(summary({ lines }), texts('de', 'en'), 'Einzelheiten');
+  const { owner } = await same(summary({ lines }), texts('de', 'en'), 'Einzelheiten');
   assert.ok(owner.buttons.flat().some((b) => b.text === catalogs.de!['core.hitl.show_details']));
   assert.match(owner.parts.join('\n'), /nur im Text/);
   assert.doesNotMatch(JSON.stringify(owner.picture), /nur im Text/);
 });
 
-test('Preis je Stück: unter 1 drei zählende Stellen, sonst wie jeder Betrag; ohne die Angabe zwei', () => {
+test('Preis je Stück: unter 1 drei zählende Stellen, sonst wie jeder Betrag; ohne die Angabe zwei', async () => {
   const lines: [value: CardValue, currency: string, unit: boolean, want: string][] = [
     [0.00412, 'EUR', true, '0,00412 €'], ['0.0040000', 'EUR', true, '0,004 €'], [-0.0299, 'EUR', true, '-0,0299 €'], [1e-10, 'EUR', true, '0,00 €'], [0.5, 'EUR', true, '0,50 €'],
     [0, 'EUR', true, '0,00 €'], [12.4, 'EUR', true, '12,40 €'], [0.00412, 'EUR', false, '0,00 €'], [0.00412, 'Taler', true, '0,00412 Taler'],
   ];
-  const card = same(summary({ lines: [
+  const card = (await same(summary({ lines: [
     ...lines.map(([value, currency, unit]): CardLine => ({ label: 'zz.label.a', kind: 'money', value, currency, ...(unit ? { unit } : {}) })),
     { kind: 'note', value: 'zz.note.warn', params: { amount: { kind: 'money', value: 0.00412, currency: 'EUR', unit: true } } },
-  ] }), texts('de', 'en'), 'Preis je Stück').owner.parts.join('\n').replaceAll('\u00a0', ' ');
+  ] }), texts('de', 'en'), 'Preis je Stück')).owner.parts.join('\n').replaceAll('\u00a0', ' ');
   assert.deepEqual([...card.matchAll(/^• Betrag: (.*)$/gm)].map(([, shown]) => shown), lines.map(([, , , want]) => want));
   assert.match(card, /Achtung: 0,00412 € am/);
 });
 
-test('eigene Knopf-Texte, Frage als Titel, Fließtext', () => {
+test('eigene Knopf-Texte, Frage als Titel, Fließtext', async () => {
   const t = texts('de', 'de');
-  same(summary({ approve_key: 'finance.hitl.accept_depot_risk' }), t, 'eigenes Ja');
-  const both = same(summary({ card_kind: 'end', title: 'zz.hitl.ask', approve_key: 'finance.hitl.btn_tick_off', keep_key: 'finance.hitl.btn_leave_open' }), t, 'eigenes Ja und Behalten');
+  await same(summary({ approve_key: 'finance.hitl.accept_depot_risk' }), t, 'eigenes Ja');
+  const both = await same(summary({ card_kind: 'end', title: 'zz.hitl.ask', approve_key: 'finance.hitl.btn_tick_off', keep_key: 'finance.hitl.btn_leave_open' }), t, 'eigenes Ja und Behalten');
   assert.equal(both.owner.buttons[0]![1]!.text, '↩️ Offen lassen');
-  const body = same(summary({ lines: [name, { kind: 'body', value: 'Erster {name}\r\n\r\nZweiter' }] }), t, 'Fließtext');
+  const body = await same(summary({ lines: [name, { kind: 'body', value: 'Erster {name}\r\n\r\nZweiter' }] }), t, 'Fließtext');
   assert.equal(body.owner.picture, null);
 });
 
-test('lange Karten: Teile, harte Schnitte, nie ein halbes Emoji', () => {
+test('lange Karten: Teile, harte Schnitte, nie ein halbes Emoji', async () => {
   const t = texts('de', 'en');
   const rows = Array.from({ length: 120 }, (_, i): CardLine => ({ label: 'zz.label.a', kind: 'text', value: `Wert ${i} ${'y'.repeat(80)}` }));
-  assert.ok(same(summary({ lines: rows }), t, '120 Zeilen').owner.parts.length >= 3);
-  same(summary({ lines: [{ label: 'zz.label.a', kind: 'text', value: 'z'.repeat(9000) }, ...everyKind] }), t, 'eine Zeile über dem Limit');
-  same(summary({ lines: [{ kind: 'body', value: `${'🎄'.repeat(4500)}\n\n${'Wort '.repeat(2000)}\nEnde` }, everyKind.at(-1)!] }), t, 'Fließtext über dem Limit');
-  same(summary({ lines: [...rows.slice(0, 43), ...Array.from({ length: 30 }, () => everyKind.at(-1)!)] }), t, 'Hinweise passen nicht mehr in den letzten Teil');
-  same(summary({ lines: rows.map((l, i) => (i % 9 ? l : { label: 'zz.label.a', kind: 'heading', value: `Block ${i}` })) }), t, 'Blöcke');
+  assert.ok((await same(summary({ lines: rows }), t, '120 Zeilen')).owner.parts.length >= 3);
+  await same(summary({ lines: [{ label: 'zz.label.a', kind: 'text', value: 'z'.repeat(9000) }, ...everyKind] }), t, 'eine Zeile über dem Limit');
+  await same(summary({ lines: [{ kind: 'body', value: `${'🎄'.repeat(4500)}\n\n${'Wort '.repeat(2000)}\nEnde` }, everyKind.at(-1)!] }), t, 'Fließtext über dem Limit');
+  await same(summary({ lines: [...rows.slice(0, 43), ...Array.from({ length: 30 }, () => everyKind.at(-1)!)] }), t, 'Hinweise passen nicht mehr in den letzten Teil');
+  await same(summary({ lines: rows.map((l, i) => (i % 9 ? l : { label: 'zz.label.a', kind: 'heading', value: `Block ${i}` })) }), t, 'Blöcke');
 });
 
 // Fester Startwert: derselbe Lauf bei jedem Aufruf.
-test('250 gewürfelte Karten, auch mit kaputten Werten', () => {
+test('250 gewürfelte Karten, auch mit kaputten Werten', async () => {
   let seed = 20261202;
   const rnd = (n: number): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
   const pick = <T,>(xs: readonly T[]): T => xs[rnd(xs.length)]!;
@@ -164,7 +169,7 @@ test('250 gewürfelte Karten, auch mit kaputten Werten', () => {
   for (let i = 0; i < 250; i++) {
     const s = summary({ card_kind: pick(['create', 'change', 'book', 'delete', 'end'] as const), title: pick(['zz.hitl.title', 'zz.hitl.ask', 'fehlt.im_katalog', '']),
       ...(rnd(3) ? {} : { approve_key: 'core.hitl.btn_publish' }), lines: Array.from({ length: rnd(14) }, line) });
-    if (same(s, texts(pick(['de', 'en', 'ko']), pick(['de', 'en', 'ko', null])), `Karte ${i} ${JSON.stringify(s)}`).owner.picture) pictures++;
+    if ((await same(s, texts(pick(['de', 'en', 'ko']), pick(['de', 'en', 'ko', null])), `Karte ${i}`)).owner.picture) pictures++;
   }
   assert.ok(pictures > 60, `zu wenige Bild-Karten für eine Aussage: ${pictures}`);
 });
@@ -178,10 +183,10 @@ test('nur die Karten der Stufe; ohne gültige Art kein Ergebnis', () => {
   assert.throws(() => compose(summary({ card_kind: 'weg' as CardKind }), texts('de', null), 'self'), { code: 'card_kind_invalid' });
 });
 
-test('weniger Bilder erlaubt: Kandidaten wie nach dem Filter von core.sub_hitl_send', () => {
+test('weniger Bilder erlaubt: Kandidaten wie nach dem Filter von core.sub_hitl_send', async () => {
   const s = summary({ lines: Array.from({ length: 24 }, (_, i): CardLine => ({ label: 'zz.label.a', kind: 'text', value: `Wert ${i}` })) });
   const t = texts('de', null);
-  const want = shippedCards(s, t).owner.picture!;
+  const want = (await same(s, t, 'Bild-Kandidaten')).owner.picture!;
   assert.deepEqual(want.map((c) => c.length), [1, 1, 2, 3, 4]);
   for (const maxImages of [1, 2, 3]) {
     assert.deepEqual(JSON.parse(JSON.stringify(composeCards(s, t, { tier: 'self', maxImages, emoji }).owner!.picture)), want.filter((c) => c.length <= maxImages));
@@ -196,21 +201,23 @@ test('Renderer: ein eingesetzter Wert wird nicht erneut nach Platzhaltern durchs
 
 // Derselbe Renderer, den n8n in seine Zeitpläne baut, aus einem ausgelieferten Ablauf gezogen.
 interface ShippedRenderer { msg(x: unknown): string; lines(x: unknown): string; val(x: unknown): string }
-const review = fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith('-agent.advisor.cron_review.json'))!), 'utf8');
-const reviewCode = (JSON.parse(review).nodes as { parameters: { jsCode?: string } }[]).map((n) => n.parameters.jsCode ?? '').find((c) => c.includes('function uiRender('))!;
-const source = /function uiRender\(B, LANGS\) \{[^]*?\n\}/.exec(reviewCode)![0];
-const uiRender = new vm.Script(`(${source})`).runInThisContext() as (b: unknown, l?: unknown) => ShippedRenderer;
+const uiRender = once(() => {
+  const code = builtNodes('core', 'agent.advisor.cron_review').map((n) => n.parameters.jsCode ?? '').find((c) => c.includes('function uiRender('))!;
+  return new vm.Script(`(${/function uiRender\(B, LANGS\) \{[^]*?\n\}/.exec(code)![0]})`).runInThisContext() as (b: unknown, l?: unknown) => ShippedRenderer;
+});
 
-test('msg und lines: Ausgabe wie der Renderer der ausgelieferten Zeitpläne, auch mit kaputten Strukturen', () => {
+test('msg und lines: Ausgabe wie der Renderer der ausgelieferten Zeitpläne, auch mit kaputten Strukturen', async () => {
   const parts: Json[] = [null, '', 0, false, 'Text', ['a', null, 'b'], [], { kind: 'money', value: 12.5, currency: 'EUR' }, { kind: 'date', value: '2026-12-24' }, { kind: 'date', value: 'bald' }, { kind: 'tpl', value: 'zz.tpl.x', params: { a: 1, b: { kind: 'number', value: 3 } } },
     { kind: 'key', value: 'core.label.name' }, { kind: 'enum', enum: 'zz.enum.kind', value: 'A-B' }, { kind: 'language', value: 'ko' }, { kind: 'list', value: [] }, { ohne: 'art' }];
   const rows: Json[] = [parts, ...parts.map((p) => [p]), ...parts.map((p): Json => [null, p, 'Ende']), [[null], ['', ''], 'Zeile', null, ['x', { kind: 'bool', value: true }]], [], null, 'kein Feld', 5, { kind: 'text', value: 'x' }];
   for (const lang of Object.keys(LOCALES)) {
-    const [mine, theirs] = [makeRenderer(bundle(lang), {}), uiRender(bundle(lang))];
+    const [mine, theirs] = [makeRenderer(bundle(lang), {}), once(() => uiRender()(bundle(lang)))];
+    const compared = shipped.group(`msg und lines ${lang}`);
     for (const row of rows) {
-      assert.equal(mine.msg(row), theirs.msg(row), `msg ${lang} ${JSON.stringify(row)}`);
-      assert.equal(mine.lines(row), theirs.lines(row), `lines ${lang} ${JSON.stringify(row)}`);
+      await compared.same(mine.msg(row), () => theirs().msg(row), `msg ${lang} ${JSON.stringify(row)}`);
+      await compared.same(mine.lines(row), () => theirs().lines(row), `lines ${lang} ${JSON.stringify(row)}`);
     }
+    compared.end();
   }
   const de = makeRenderer(bundle('de'), {});
   assert.equal(de.msg(['Heute', null, '', { kind: 'date', value: '2026-12-24' }]), 'Heute 24.12.2026');
@@ -223,8 +230,6 @@ test('Renderer nennt Sprache und Beschriftung für eine Anweisung ans Modell', (
 });
 
 test('Texte laden: Format-Wörter kommen immer mit, ohne chatId fragt niemand nach einem Chat; renderer rührt die Datenbank nicht an', async () => {
-  const build = fs.readFileSync(path.join(ROOT, 'scripts', 'build', 'lib', 'build_helpers.ps1'), 'utf8');
-  assert.deepEqual([...FORMAT_KEYS], [.../^\$script:UiRenderKeys = @\((.*)\)/m.exec(build)![1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]));
   const asked: [string, JsonObject][] = [];
   const host = { fn: async (name: string, p: JsonObject) => { asked.push([name, p]); return bundle('de'); } } as unknown as Queryable;
   const { texts: load, renderer } = textAccess(host);
@@ -236,4 +241,19 @@ test('Texte laden: Format-Wörter kommen immer mit, ohne chatId fragt niemand na
     ['core.fn_ui_texts_for', { chat_id: '900501', keys: [...FORMAT_KEYS, 'core.label.name'], doc }], ['core.fn_ui_texts_for', { keys: [...FORMAT_KEYS] }]]);
   assert.equal(renderer(bundle('en')).text('core.fmt.yes'), catalogs.en!['core.fmt.yes']);
   assert.equal(asked.length, 2);
+});
+
+test('Katalog: Jeder eigene Knopf hat seine Vergangenheitsform und seinen Satz, und kein Hinweis verweist auf Knöpfe, die es nicht mehr gibt', () => {
+  const read = (pkg: string, lang: string) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', pkg, 'locales', `${lang}.json`), 'utf8')) as Record<string, string>;
+  const buttons = fs.globSync('packages/*/kern/tools/*.ts', { cwd: ROOT }).flatMap((file) => [...fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/(approve|keep)_key: '((\w+)\.hitl\.\w+)'/g)]);
+  assert.ok(buttons.length >= 9, `${buttons.length} eigene Knöpfe`);
+  for (const lang of Object.keys(LOCALES)) {
+    for (const [, which, key, pkg] of buttons) {
+      const t = read(pkg!, lang);
+      assert.ok(t[key!] && t[`${key}_done`], `${lang} ${key}`);
+      if (which === 'approve') assert.match(t[key!.replace('.btn_', '.caption_')] ?? '', /\{verb\}/, `${lang} ${key}`);
+    }
+    const old = { de: /bestätige|wird angepasst/i, en: /confirm it there|being adjusted/i, ko: /확인해 주세요|수정 중 –/ }[lang]!;
+    for (const key of ['core.orch.card_note_saved', ...['create', 'change', 'book'].map((kind) => `core.hitl.out_adjust_${kind}`)]) assert.doesNotMatch(read('core', lang)[key]!, old, `${lang} ${key}`);
+  }
 });

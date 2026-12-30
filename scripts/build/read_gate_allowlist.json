@@ -1,10 +1,4 @@
 {
     "_comment":  "Ratchet fuer contract_lint Check 40 (LESE-KNOTEN OHNE ZEILE): Werkzeug-Lese-Knoten mit WHERE ohne alwaysOutputData. Jeder Eintrag ist einzeln belegt: der Knoten kann keine 0 Zeilen liefern, weil ein Knoten davor das schon abfaengt (Resolve mit hit_count=1-If, Probelauf, Pre-Check) oder die Abfrage immer eine Zeile ergibt. Kommt ein neuer Knoten ohne solchen Beleg dazu -> New-RequiredRowGate. Die Liste darf nur schrumpfen; ein Eintrag ohne Treffer ist ein Fehler.",
-    "allow":  [
-                  {
-                      "workflow":  "agent.guide.tool_invite_household_member",
-                      "node":  "Load bot username",
-                      "reason":  "Abgefangen davor: laeuft erst nach dem Write; agent.fn_check_household_invite lehnt vor der Karte ab, wenn core.fn_app_bot_username() NULL ist (auch bei fehlender Config-Zeile)."
-                  }
-              ]
+    "allow":  []
 }

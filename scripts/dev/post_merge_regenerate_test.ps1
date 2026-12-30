@@ -25,7 +25,7 @@ Test-Case 'fn-Generator mit Windows-Pfad'   @('scripts\gen_fn_catalog.ps1')     
 Test-Case 'Katalog-Output allein loest nichts' @('docs/fn_catalog.md')                       'Tokens=False Site=False FnCatalog=False ConfigCatalog=False'
 Test-Case 'Versions-Migration ist keine fn-Quelle' @('packages/core/db/migrations/V043__drop_heartbeat_runtime.sql') 'Tokens=False Site=False FnCatalog=False ConfigCatalog=False'
 Test-Case 'Manifest: nur Einstellungs-Uebersicht'  @('packages/finance/manifest.json')                'Tokens=False Site=False FnCatalog=False ConfigCatalog=True'
-Test-Case 'Workflow und Shell-Leser'          @('packages/core/workflows/Wm3rT8kZq5Lp2VxN-core.sub_send_reminders_menu.json', 'provisioning/lib/backup_cli.sh') 'Tokens=False Site=False FnCatalog=False ConfigCatalog=True'
+Test-Case 'Workflow und Shell-Leser'          @('packages/core/workflows/OXCkBEPjtixssZXK-core.sub_send_messages.json', 'provisioning/lib/backup_cli.sh') 'Tokens=False Site=False FnCatalog=False ConfigCatalog=True'
 Test-Case 'Leser im Dienst kern'             @('packages/career/kern/crons/score_jobs.ts') 'Tokens=False Site=False FnCatalog=False ConfigCatalog=True'
 Test-Case 'Uebersichts-Generator'             @('scripts\gen_config_catalog.ps1')             'Tokens=False Site=False FnCatalog=False ConfigCatalog=True'
 # Echter Git-Ablauf im Wegwerf-Repo (-Plan baut nichts). Ohne die GIT_*-Variablen wuerde jedes git hier das Repo des Aufrufers

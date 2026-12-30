@@ -1,78 +1,15 @@
 #Requires -Version 7.6
-# run_outcome_checks.ps1 -- Ausgang eines node_ran-Falls in scripts/dev/real_ingress_test.ps1 (dot-sourced, wie card_case_checks.ps1).
-# Fall-Felder, nur kind node_ran ohne expected_sub (sonst Abbruch vor dem ersten Fall, Assert-RunOutcomeFields):
-#   expected_status    success|error, Standard success; es gilt genau dieser Status, ein anderer Wert ist ein Testfehler.
-#   expected_error     Pflicht bei error: {node, contains} = Knoten, an dem der Lauf endete, und ein fester Teil der Meldung,
-#                      damit nur der gemeinte Fehler gruen ist.
-#   expected_node_runs {Knoten: Zahl} = so oft lief der Knoten im Orchestrator-Lauf.
-# Beim Laden prueft ein Selbst-Assert beide Richtungen (ohne Feld ist ein error-Lauf rot, bei erwartetem error ein success-Lauf).
-# Dazu der Kartentext einer Gespraechs-Runde (scripts/conversation_test.ps1, Felder expect_card_texts / forbid_card_texts):
-# Get-CardTextFailures, ebenfalls mit Selbst-Assert beim Laden; den Weg ueber den echten Eingang belegt Fall ct01 auf der Attrappe.
-# Dazu die Form eines Laufs ohne Inhalt samt Symptom und Klasse einer Runde ohne Weiterleitung (scripts/dev/exec_shape.ps1,
-# conversation_test) und die Zaehlung Get-RouterFailSummary (Selbst-Assert beim Laden; den Weg belegt Fall cr05 auf der Attrappe), dazu
+# run_outcome_checks.ps1 -- Pruefungen einer Gespraechs-Runde (scripts/conversation_test.ps1), dot-sourced. Kartentext (Felder
+# expect_card_texts / forbid_card_texts):
+# Get-CardTextFailures, mit Selbst-Assert beim Laden; den Weg ueber den echten Eingang belegt Fall ct01 auf der Attrappe.
+# Dazu die Form eines Laufs ohne Inhalt samt Symptom und Klasse einer Runde ohne Weiterleitung und die Zaehlung
+# Get-RouterFailSummary (Selbst-Assert beim Laden; den Weg belegt Fall cr05 auf der Attrappe), dazu
 # der Zustand einer Runde (Get-ExpectShapeFailures, Fall-Feld expect_shape) und Klasse D, beide mit Selbst-Assert beim Laden.
 # Select-RunnableCase (mock_only mit -Real ueberspringen), mit Selbst-Assert beim Laden. Dazu das Feld blocks einer main_route-Zeile
 # (Format-UsageShapeRow, nur Arten aus $script:UsageBlockKinds) und Test-C2Form (Form C2 einer Runde, gezaehlt in Get-RouterFailSummary;
 # den Weg belegt Fall cr08 auf der Attrappe), beide mit Selbst-Assert beim Laden.
 
 . (Join-Path $PSScriptRoot '..\..\lib\judge_card_text.ps1')
-
-function Get-RunOutcomeProblems([object]$Tc, [object]$Exec) {
-    $p = [System.Collections.Generic.List[string]]::new()
-    $want = if ($Tc.PSObject.Properties['expected_status']) { [string]$Tc.expected_status } else { 'success' }
-    if ($want -cnotin @('success', 'error')) { $p.Add("expected_status '$want' unbekannt (success|error)"); return @($p) }
-    $status = ''; try { $status = [string]$Exec.status } catch { }
-    if ($status -ne $want) { $p.Add("status '$status', erwartet $want") }
-    if ($want -eq 'error') {
-        $ee = if ($Tc.PSObject.Properties['expected_error']) { $Tc.expected_error } else { $null }
-        if (-not $ee -or -not [string]$ee.node -or -not [string]$ee.contains) { $p.Add('expected_status error ohne expected_error {node, contains}') }
-        else {
-            $last = ''; try { $last = [string]$Exec.data.resultData.lastNodeExecuted } catch { }
-            $msg = ''; try { $msg = [string]$Exec.data.resultData.error.message } catch { }
-            if ($last -cne [string]$ee.node) { $p.Add("Lauf endete an '$last', erwartet '$($ee.node)'") }
-            if (-not $msg.Contains([string]$ee.contains)) { $p.Add("Fehlermeldung ohne '$($ee.contains)'") }
-        }
-    }
-    if ($Tc.PSObject.Properties['expected_node_runs'] -and $Tc.expected_node_runs) {
-        foreach ($nr in $Tc.expected_node_runs.PSObject.Properties) {
-            $runs = $null; try { $runs = $Exec.data.resultData.runData.($nr.Name) } catch { }
-            $n = @($runs | Where-Object { $null -ne $_ }).Count
-            if ($n -ne [int]$nr.Value) { $p.Add("Knoten '$($nr.Name)' lief $n-mal, erwartet $($nr.Value)") }
-        }
-    }
-    return @($p)
-}
-
-# Die Felder wirken nur dort, wo Get-RunOutcomeProblems laeuft; anderswo blieben sie still ohne Wirkung.
-function Assert-RunOutcomeFields([object[]]$Cases) {
-    $bad = @($Cases | Where-Object { ($_.PSObject.Properties['expected_status'] -or $_.PSObject.Properties['expected_error'] -or $_.PSObject.Properties['expected_node_runs']) -and ($_.kind -ne 'node_ran' -or $_.expected_sub) } | ForEach-Object { $_.id })
-    if ($bad.Count) { throw "expected_status/expected_error/expected_node_runs nur in node_ran-Faellen ohne expected_sub: $($bad -join ', ')." }
-}
-
-& {
-    $node = "Call 'agent.sample'"
-    $mk = { param($Status, $Last, $Msg, $Runs) [pscustomobject]@{ status = $Status; data = [pscustomobject]@{ resultData = [pscustomobject]@{
-        lastNodeExecuted = $Last; error = $(if ($Msg) { [pscustomobject]@{ message = $Msg } }); runData = [pscustomobject]@{ $node = @(1..$Runs | ForEach-Object { @{ run = $_ } }) } } } } }
-    $err = & $mk 'error' 'Agent error alert' 'Orchestrator agent failed (the user got a reply): Max iterations (6) reached' 1
-    $ok = & $mk 'success' 'Send a text message' '' 1
-    $want = [pscustomobject]@{ expected_status = 'error'; expected_error = [pscustomobject]@{ node = 'Agent error alert'; contains = 'Max iterations' } }
-    $checks = @(
-        @('ohne Feld, Lauf error -> rot', [pscustomobject]@{}, $err, $true),
-        @('ohne Feld, Lauf success -> gruen', [pscustomobject]@{}, $ok, $false),
-        @('error erwartet, Lauf success -> rot', $want, $ok, $true),
-        @('error erwartet, passender Fehler -> gruen', $want, $err, $false),
-        @('error erwartet, anderer Knoten -> rot', $want, (& $mk 'error' 'Send a text message' 'Max iterations (6) reached' 1), $true),
-        @('error erwartet, andere Meldung -> rot', $want, (& $mk 'error' 'Agent error alert' 'Orchestrator agent failed: timeout' 1), $true),
-        @('error ohne expected_error -> rot', [pscustomobject]@{ expected_status = 'error' }, $err, $true),
-        @('unbekannter Wert -> rot', [pscustomobject]@{ expected_status = 'failed' }, $err, $true),
-        @('Lauf-Zahl passt -> gruen', [pscustomobject]@{ expected_node_runs = [pscustomobject]@{ $node = 1 } }, $ok, $false),
-        @('Lauf-Zahl weicht ab -> rot', [pscustomobject]@{ expected_node_runs = [pscustomobject]@{ $node = 1 } }, (& $mk 'success' 'Send a text message' '' 2), $true)
-    )
-    foreach ($c in $checks) {
-        $red = @(Get-RunOutcomeProblems $c[1] $c[2]).Count -gt 0
-        if ($red -ne $c[3]) { throw "SELBST-ASSERT Get-RunOutcomeProblems: $($c[0]) stimmt nicht." }
-    }
-}
 
 # Je Karte geprueft (Ausgabe mit card = $true: Text und Knopf-Beschriftungen dieser einen Ausgabe), nie auf zusammengefuegtem Text, damit
 # ein Eintrag nicht ueber die Grenze zweier Karten zustande kommt. Die Antwort des Agenten zaehlt nicht. Vorher wird jeder Leerraum
@@ -148,37 +85,10 @@ function Select-RunnableCase([object[]]$Cases, [switch]$Real) {
     if (-not $threw) { throw 'SELBST-ASSERT Select-RunnableCase: nur mock_only mit -Real bricht nicht ab.' }
 }
 
-# --- Form eines Laufs ohne Inhalt (scripts/dev/exec_shape.ps1, scripts/conversation_test.ps1) ---------------------------------
-# Liest runData eines Orchestrator-Laufs und gibt je Knoten nur Laeufe, Status und je Ausgabe-Feld (data.main[0][0].json des letzten
-# Laufs) den Typ mit Laenge oder Anzahl aus, Zahl und Wahrheitswert als Wert; nie einen Text. Zwei Quellen, dieselbe Ausgabe:
-# die API (includeData, schon entpackt) und die Spalte execution_data.data im flatted-Format von n8n (JSON-Liste, jeder Text in
-# einem Objekt oder einer Liste ist die Stelle seines Werts in der Liste). Gelesen wird nur der Pfad bis zu den Feldern, Stelle
-# fuer Stelle; ein Zyklus im Rest stoert darum nicht. Fehler nur als feste Codes (Ausnahme-Text = Code): parse_error, no_rundata.
-# Test: scripts/dev/exec_shape_test.ps1.
+# --- Form einer Runde ohne Inhalt (scripts/conversation_test.ps1) ------------------------------------------------------------------
+# Je Schritt nur Status und je Feld Typ mit Laenge oder Anzahl, Zahl und Wahrheitswert als Wert; nie ein Text: @{ nodes = [{ name; runs;
+# status; fields = [{ name; kind; value; size; text }] }] }. Test: scripts/dev/run_free_gates_filter_test.ps1.
 $script:ShapeFieldName = '^[A-Za-z0-9_.-]{1,64}$'
-$script:ShapeNodeName = "^[A-Za-z0-9 _.,'()?!:/+&#-]{1,80}$"
-
-function ConvertFrom-ShapeJson([string]$Text) {
-    try { return , ($Text.Trim() | ConvertFrom-Json -AsHashtable -DateKind String -NoEnumerate) } catch { throw 'parse_error' }
-}
-
-# Ein Schritt: in der flatted-Liste fuehrt ein Text zu seiner Stelle, sonst bleibt der Wert.
-function Get-ShapeHop($Flat, $V) {
-    if ($null -eq $Flat -or $V -isnot [string]) { return , $V }
-    $i = 0
-    if (-not [int]::TryParse($V, [Globalization.NumberStyles]::None, [Globalization.CultureInfo]::InvariantCulture, [ref]$i) -or $i -ge $Flat.Count) { throw 'parse_error' }
-    return , $Flat[$i]
-}
-
-function Get-ShapeMember($Flat, $Obj, [string]$Key) {
-    if ($Obj -isnot [System.Collections.IDictionary] -or -not $Obj.Contains($Key)) { return $null }
-    return , (Get-ShapeHop $Flat $Obj[$Key])
-}
-
-function Get-ShapeItem($Flat, $List, [int]$Index) {
-    if ($List -isnot [System.Collections.IList] -or $List.Count -le $Index) { return $null }
-    return , (Get-ShapeHop $Flat $List[$Index])
-}
 
 function ConvertTo-ShapeValue($V) {
     if ($null -eq $V) { return [pscustomobject]@{ kind = 'null'; value = $null; size = 0; text = 'null' } }
@@ -189,41 +99,6 @@ function ConvertTo-ShapeValue($V) {
     if ($V -is [double]) { return [pscustomobject]@{ kind = 'num'; value = $V; size = 0; text = $V.ToString('R', [Globalization.CultureInfo]::InvariantCulture) } }
     if ($V -is [ValueType] -and $V -is [IFormattable]) { return [pscustomobject]@{ kind = 'num'; value = $V; size = 0; text = $V.ToString($null, [Globalization.CultureInfo]::InvariantCulture) } }
     return [pscustomobject]@{ kind = 'other'; value = $null; size = 0; text = 'other' }
-}
-
-# $Root = die Wurzel der Lauf-Daten (API: .data, flatted: Stelle 0); $Flat = die flatted-Liste oder $null (API).
-# Liefert @{ nodes = [{ name; runs; status; fields = [{ name; kind; value; size; text }] }]; start_ms; end_ms }.
-function Get-ExecShape($Root, $Flat = $null) {
-    $rd = Get-ShapeMember $Flat (Get-ShapeMember $Flat $Root 'resultData') 'runData'
-    if ($rd -isnot [System.Collections.IDictionary]) { throw 'no_rundata' }
-    $start = $null; $end = $null
-    $names = [string[]]@($rd.Keys); [Array]::Sort($names, [StringComparer]::Ordinal)
-    $nodes = foreach ($n in $names) {
-        $runs = Get-ShapeHop $Flat $rd[$n]
-        if ($runs -isnot [System.Collections.IList] -or $runs.Count -eq 0) { continue }
-        $last = $null
-        foreach ($i in 0..($runs.Count - 1)) {
-            $run = Get-ShapeItem $Flat $runs $i
-            $last = $run
-            $t0 = Get-ShapeMember $Flat $run 'startTime'; $dt = Get-ShapeMember $Flat $run 'executionTime'
-            if ($t0 -is [ValueType] -and $t0 -isnot [bool]) {
-                $s = [double]$t0; $e = $s + $(if ($dt -is [ValueType] -and $dt -isnot [bool]) { [double]$dt } else { 0 })
-                if ($null -eq $start -or $s -lt $start) { $start = $s }
-                if ($null -eq $end -or $e -gt $end) { $end = $e }
-            }
-        }
-        $st = Get-ShapeMember $Flat $last 'executionStatus'
-        $status = if ($null -eq $st) { 'none' } elseif ($st -is [string] -and $st -cmatch '^[a-z]{1,20}$') { $st } else { 'invalid' }
-        $json = Get-ShapeMember $Flat (Get-ShapeItem $Flat (Get-ShapeItem $Flat (Get-ShapeMember $Flat (Get-ShapeMember $Flat $last 'data') 'main') 0) 0) 'json'
-        $fields = @(if ($json -is [System.Collections.IDictionary]) {
-                foreach ($k in @($json.Keys)) {
-                    $f = ConvertTo-ShapeValue (Get-ShapeHop $Flat $json[$k])
-                    $f | Add-Member -NotePropertyName name -NotePropertyValue $(if ("$k" -cmatch $script:ShapeFieldName) { "$k" } else { 'invalid' }) -PassThru
-                }
-            })
-        [pscustomobject]@{ name = $(if ($n -cmatch $script:ShapeNodeName) { $n } else { 'invalid' }); runs = $runs.Count; status = $status; fields = $fields }
-    }
-    return [pscustomobject]@{ nodes = @($nodes); start_ms = $start; end_ms = $end }
 }
 
 function Get-ShapeField($Shape, [string]$Node, [string]$Field) {
@@ -311,15 +186,7 @@ function Format-ExecShape($Shape) {
     return @($out) + @("route=$(if ($route.Count) { $route -join ',' } else { 'none' })", "symptom=$(Get-RouterFailSymptom $Shape)")
 }
 
-# Form eines Laufs ueber die API (includeData). Fehler nur als Code: not_found, fetch_error, parse_error, no_rundata.
-function Get-ExecShapeById([string]$Id, [string]$Url, [string]$ApiKey) {
-    if ($Id -notmatch '^\d{1,12}$') { throw 'not_found' }
-    try { $resp = Invoke-WebRequest -Uri "$Url/api/v1/executions/$Id`?includeData=true" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }
-    catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { throw 'not_found' }; throw 'fetch_error' }
-    return (Get-ExecShape (Get-ShapeMember $null (ConvertFrom-ShapeJson ([string]$resp.Content)) 'data'))
-}
-
-# expect_shape eines Falls: {"<Knoten>": {"<Feld>": "<Text wie exec_shape>"}} gegen die Form des Laufs; je Abweichung eine Meldung
+# expect_shape eines Falls: {"<Knoten>": {"<Feld>": "<Text aus ConvertTo-ShapeValue>"}} gegen die Form des Laufs; je Abweichung eine Meldung
 # "Zustand verfehlt: ...". Ein Knoten, der nicht lief, oder ein fehlendes Feld gilt als missing. Ohne Feld keine Meldung.
 # Erwartete Werte sind Text ("null", "str:21"); JSON-null oder eine Zahl waere sonst still ein anderer Text -> eigene Meldung.
 function Get-ExpectShapeFailures([object]$Expect, [object]$Shape) {

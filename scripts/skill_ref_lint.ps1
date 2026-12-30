@@ -15,7 +15,7 @@
 param([string]$Root, [string]$Allow = (@(
             'code-review',                                             # eingebaut in Claude Code
             'notfall', 'reminders',                                    # Befehle des Telegram-Bots
-            'healthz', 'publish', 'webhook-waiting-telegram'   # Web-Pfade
+            'healthz', 'publish'   # Web-Pfade
         ) -join ','))
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'

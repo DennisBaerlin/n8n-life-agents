@@ -25,7 +25,7 @@
 #   (6b) CROSS-PACKAGE READS: consumes.reads (nicht core.*) braucht ein passendes provides.reads im Provider-Paket.
 #   (7) CRON-ENABLE: jeder Schalter, den ein Gate liest, steht im Manifest (.config.cron_enable.<key>), und umgekehrt (ORPHAN).
 #       Gates = die Postgres-Knoten der Workflows, die Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Host-Schalter) und
-#       core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren (Morgen-Nachricht).
+#       core.fn_reminder_allowed('<key>') in den Quellen der Morgen-Nachricht (Get-ReminderSwitchKeys).
 #   (8) BACKUP-BLOCK-HYGIENE (arch-3 Obj 3 + M4): der manifest-`backup`-Block darf den
 #       Backup-Key und Code-Seeds nie in ein Bundle ziehen. (8a) Schema `core` nie in einem backup-Block
 #       (kein `core.<tabelle>` in full_tables/filtered_tables; kein schema_dump auf einem Paket, das Schema
@@ -63,7 +63,7 @@
 #       Funktion scripts/build/lib/agent_routing.ps1 — Pflicht-router_description (kein Agent ausser orchestrator
 #       ohne Routing-Wissen), agent.<x>-Verweise in Beschreibungen sind deklarierte Agenten, fallback_for
 #       (Liste, erlaubte Art, nicht am orchestrator, je Art hoechstens ein Agent), runtime fehlt oder kern; mit kern liegt kein
-#       eigener Ablauf des Pakets mehr in n8n (Ausnahmen: $KernStaysInN8n, geteilte Dienste von core). Selbst-Asserts.
+#       Ablauf des Pakets mehr in n8n, bei core genau die aus doubleForm (scripts/build/layout_lint_allowlist.json). Selbst-Asserts.
 #   (19b) ONBOARDING-REIHENFOLGE: die aus consumes abgeleitete Paket-Reihenfolge (Get-OnboardingPackageOrder, geteilt mit
 #       build.ps1) laesst sich bilden (kein Zyklus). Selbst-Asserts (Konsument nach Lieferant, Tie-Break, Zyklus).
 #   (20) UTF-8-PFLICHT BEI DB-ANLAGE: jede createdb / CREATE DATABASE / pg_createcluster / initdb-Anweisung
@@ -117,7 +117,7 @@
 #   (46) WECHSELKURS-ANBIETER: rate_providers-Block gueltig, rate_fn im eigenen Schema mit R__-Datei (scripts/lib/contract_lint_manifest_fn.ps1).
 #   (47) VERTRAUENSGRENZE-SCHLUESSEL (Fortsetzung von (4)): kein $fromAI-Schluessel package/p_package/*_slug/*_person_id; (48) kein reset_*-Werkzeug; (49) kein docker prune und kein --all/-a beim Loeschen in scripts/ (Fortsetzung von (32)); alle in scripts/lib/contract_lint_gate.ps1.
 #
-# PAKETE IM DIENST KERN (Manifest "runtime": "kern"): (1), (7), (9), (12b), (12g), (27), (48) lesen packages/<pkg>/kern/.
+# PAKETE IM DIENST KERN (Manifest "runtime": "kern"): (1), (7), (9), (12b), (12g), (27), (48) lesen packages/<pkg>/kern/, (6) und (9b) bei core im Dienst auch.
 #   Dort uebernehmen der Lader (provisioning/kern/src/loader.ts, rot in coverage.test.ts) (3), (6) und die Form der Felder aus (4), die Tests des
 #   Dienstes (2) (keyWatch in tool_bench.ts), *_id und Identitaet aus (4), (47) (coverage.test.ts), (36) (twin_coverage.test.ts).
 #   (38) -> finance_agent.test.ts (Beschreibung und Felder je Werkzeug gegen die Aufzeichnung). Ohne Nachfolger: HANDOFF in (15).
@@ -434,6 +434,7 @@ function Read-Manifest([string]$Pkg) {
     if (-not (Test-Path $mf)) { return $null }
     return ([System.IO.File]::ReadAllText($mf, $Utf8NoBom) | ConvertFrom-Json)
 }
+. (Join-Path $PSScriptRoot 'lib\contract_lint_manifest_fn.ps1')  # (45) Prompt-Arten, (46) Wechselkurs-Anbieter, Suche im Dienst kern
 $coreMf = Read-Manifest 'core'
 if ($null -eq $coreMf) {
     $errors.Add("SERVICE-ALIAS: packages/core/manifest.json nicht lesbar -- D9-Lint kann nicht laufen.")
@@ -456,7 +457,8 @@ if ($null -eq $coreMf) {
         $wn = $providerAliases[$alias]
         $cnt = if ($wfNameCounts.ContainsKey($wn)) { $wfNameCounts[$wn] } else { 0 }
         if ($cnt -eq 0) {
-            $errors.Add("SERVICE-ALIAS Provider: core provides.services['$alias'] -> '$wn' trifft keinen getrackten Workflow.")
+            if (Test-KernService $wn @($kernSources['core'] | ForEach-Object { $_.Rel })) { continue }
+            $errors.Add("SERVICE-ALIAS Provider: core provides.services['$alias'] -> '$wn' trifft keinen getrackten Workflow$(if ($kernSources['core'].Count) { ' und kein Werkzeug unter packages/core/kern/tools/' }).")
         } elseif ($cnt -gt 1) {
             $errors.Add("SERVICE-ALIAS Provider: core provides.services['$alias'] -> '$wn' ist MEHRDEUTIG ($cnt Workflows gleichen Namens) -- _seed_services-Aufloesung waere nicht eindeutig.")
         }
@@ -623,7 +625,6 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 #     (das Literal ist eingebacken, die provides.crons<->config-Namensentkopplung ist hier egal), dazu die
 #     Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Schalter, die der Host-Teil selbst liest: Kopie der Sicherung).
 # ---------------------------------------------------------------
-. (Join-Path $PSScriptRoot 'lib\contract_lint_manifest_fn.ps1')  # (45) Prompt-Arten, (46) Wechselkurs-Anbieter, Suche im Dienst kern
 $cronEnableRefs = $kernUse.Switches   # "<pkg>|<key>", dazu die aus den Gate-Queries
 $cronEnableRx = "fn_config_get\(\s*'([a-z][a-z0-9_]*)'\s*,\s*'cron_enable'\s*,\s*'([a-z][a-z0-9_]*)'\s*\)"
 foreach ($w in $workflows.Values) {
@@ -674,7 +675,8 @@ foreach ($decl in $cronEnableDeclared) {
 #     extra-Fallback-Ausgabe sieht). Quelle der hartkodierten Arme = der gebaute Orchestrator-Switch (rightValue
 #     je Bedingung, wie command_lint den Command-Router liest), Quelle der Registry-Prefixes = die Manifest-
 #     callback_handlers-Bloecke. Zusaetzlich: das Schema { "<prefix>": { handler_fn, member_permeable } }
-#     validieren (member_permeable steuert die Member-Callback-Route).
+#     validieren (member_permeable steuert die Member-Callback-Route). Steht core im Dienst kern, sind die Arme FIXED in
+#     provisioning/kern/src/ingress/callbacks/fixed.ts und die Vorsilben in dispatch.ts.
 # ---------------------------------------------------------------
 #     Ausnahme (Mitglieder-Pfad): eine Kollision ist erlaubt, wenn die Registry-Zeile member_permeable=true traegt --
 #     dann ist sie nicht tot: der Owner nimmt den Switch-Arm, aufgeloeste Mitglieder gehen am Switch vorbei direkt in
@@ -703,7 +705,10 @@ foreach ($id in $workflows.Keys) {
         }
     }
 }
-if ($cbSwitchCount -ne 1) {
+if ($kernSources['core'].Count) {
+    foreach ($p in @(Get-KernTapPrefixes $kernSources['core'])) { [void]$hardcodedCbPrefixes.Add($p) }
+    if (-not $hardcodedCbPrefixes.Count) { $errors.Add("CALLBACK-DISPATCH: keine festen Knoepfe in provisioning/kern/src/ingress/callbacks/fixed.ts (FIXED) gefunden (umbenannt? -- Prefix-Kollisionscheck kann nicht laufen).") }
+} elseif ($cbSwitchCount -ne 1) {
     $errors.Add("CALLBACK-DISPATCH: genau EIN 'Callback action'-Switch erwartet, $cbSwitchCount gefunden (Rename/Build-Drift -- Prefix-Kollisionscheck kann nicht laufen).")
 }
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
@@ -713,7 +718,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
     foreach ($p in $mf.callback_handlers.PSObject.Properties) {
         if ($p.Name -eq '_comment') { continue }
         if ($hardcodedCbPrefixes.Contains($p.Name) -and -not (Test-CbCollisionAllowed $p.Value)) {
-            $errors.Add("CALLBACK-PREFIX-KOLLISION: packages/$pkg/manifest.json deklariert callback_handlers-Prefix '$($p.Name)', der bereits ein hartkodierter 'Callback action'-Switch-Arm ist -- der Switch faengt ihn zuerst, die Registry-Zeile feuert NIE (tote Bindung). Anderes Prefix waehlen (oder bewusst member_permeable=true: Owner nimmt den Switch, Mitglieder die Registry).")
+            $errors.Add("CALLBACK-PREFIX-KOLLISION: packages/$pkg/manifest.json deklariert callback_handlers-Prefix '$($p.Name)', der bereits ein fester Arm ist ('Callback action'-Switch, im Dienst kern callbacks/fixed.ts und dispatch.ts) -- der faengt ihn zuerst, die Registry-Zeile feuert NIE (tote Bindung). Anderes Prefix waehlen (oder bewusst member_permeable=true: Owner nimmt den Switch, Mitglieder die Registry).")
         }
         # Schema { handler_fn, member_permeable } erzwingen (ein flacher String liesse seed_data
         # .value.handler_fn=null lesen; member_permeable steuert die fail-closed Member-Route).
@@ -1811,7 +1816,7 @@ foreach ($re in $routingRes.Errors)   { $errors.Add("AGENTEN-ROUTING: $re") }
 foreach ($rw in $routingRes.Warnings) { $warns.Add("AGENTEN-ROUTING: $rw") }
 $wfByPackage = @{}
 foreach ($w in $workflows.Values) { $wfByPackage[$w.Package] = @($wfByPackage[$w.Package]) + $w.Name }
-foreach ($di in @(Get-DoubleFormIssue $routingMfs $wfByPackage)) { $errors.Add("ZWEI FORMEN: $di") }
+foreach ($di in @(Get-DoubleFormIssue $routingMfs $wfByPackage (Get-LintAllowNames 'layout_lint' 'doubleForm'))) { $errors.Add("ZWEI FORMEN: $di") }
 function New-SynthMf([string]$Agents, [string]$Top = '') { @{ Path = 'synthetic'; Json = ('{"name":"zzp",' + $Top + '"provides":{"services":{"a":"agent.tool_y","b":{"workflow":"agent.zzp.tool_x"}},"agents":[' + $Agents + ']}}' | ConvertFrom-Json) } }
 $synthOk = 'ok sentence. NOT for x -> agent.zzb.'
 $synth = @(
@@ -1834,11 +1839,18 @@ foreach ($sc in $synth) {
     if (@($res.Warnings).Count -ne $wantW) { $errors.Add("AGENTEN-ROUTING SELBST-ASSERT '$($sc.n)': erwartet $wantW Warnung(en), gefunden $(@($res.Warnings).Count) -- lib/agent_routing.ps1 defekt.") }
 }
 $mfN8n, $mfKern = '', '"runtime":"kern",' | ForEach-Object { New-SynthMf '{"name":"zza","router_description":"a","order":1}' $_ }
+$mfCore = @{ Path = 'synthetic'; Json = [pscustomobject]@{ name = 'core'; runtime = 'kern' } }
+$dfStays = 'core.main_a', 'core.sub_b', 'core.sub_c', 'core.sub_d'
+$dfCount = { param($Mf, [string[]]$Names) @(Get-DoubleFormIssue @($Mf) @{ [string]$Mf.Json.name = $Names } $dfStays).Count }
 foreach ($sc in @(
     @{ n = 'Runtime je Eintrag'; got = @($mfN8n, $mfKern | ForEach-Object { (Get-AgentRouting @($_)).List[0].Runtime }) -join ','; want = 'n8n,kern' },
-    @{ n = 'n8n mit Agenten-Ablauf'; got = @(Get-DoubleFormIssue @($mfN8n) @{ zzp = @('agent.zza') }).Count; want = 0 },
-    @{ n = 'kern mit Agenten-Ablauf, Test-Eingang, Zeitplan, Paket-Werkzeug'; got = @(Get-DoubleFormIssue @($mfKern) @{ zzp = @('agent.zza', 'agent.zza.test_harness', 'agent.zzp.cron_z', 'agent.zzp.tool_x') }).Count; want = 4 },
-    @{ n = 'kern mit ausgenommenen Ablaeufen'; got = @(Get-DoubleFormIssue @($mfKern) @{ zzp = @('agent.orchestrator.main_route', 'agent.tool_y.test_harness', 'core.sub_zz') }).Count; want = 0 },
+    @{ n = 'n8n mit Agenten-Ablauf'; got = & $dfCount $mfN8n @('agent.zza'); want = 0 },
+    @{ n = 'kern mit Agenten-Ablauf, Test-Eingang, Zeitplan, Paket-Werkzeug'; got = & $dfCount $mfKern @('agent.zza', 'agent.zza.test_harness', 'agent.zzp.cron_z', 'agent.zzp.tool_x'); want = 4 },
+    @{ n = 'core mit genau den vier'; got = & $dfCount $mfCore $dfStays; want = 0 },
+    @{ n = 'core mit einem fuenften'; got = & $dfCount $mfCore ($dfStays + 'core.sub_e'); want = 1 },
+    @{ n = 'core, einer fehlt'; got = & $dfCount $mfCore $dfStays[0..2]; want = 1 },
+    @{ n = 'core mit dem Test-Eingang eines der vier'; got = & $dfCount $mfCore ($dfStays + "$($dfStays[0]).test_harness"); want = 1 },
+    @{ n = 'anderes Paket mit einem der vier Namen'; got = & $dfCount $mfKern @($dfStays[0]); want = 1 },
     @{ n = 'Vermittler-Ziele'; want = '0,1,1,0,1'; got = @(@('W1', ''), @('W2', ''), @('', ''), @('', 'kern'), @('', 'kern', 'zzb') | ForEach-Object {
         @(Get-DispatchTargetIssue ([pscustomobject]@{ workflow_id = $_[0]; runtime = $_[1]; package = 'zzp'; agent = ($_[2] ?? 'zza') }) @('W1') @('zzp/zza')).Count }) -join ',' })) {
     if ([string]$sc.got -cne [string]$sc.want) { $errors.Add("AGENTEN-ROUTING SELBST-ASSERT '$($sc.n)': erwartet $($sc.want), gefunden $($sc.got) -- lib/agent_routing.ps1 defekt.") }
@@ -2970,7 +2982,7 @@ if ($saN.Count -ne 2 -or $saN[0].fn -ne 'foo' -or $saN[1].fn -ne 'baz') { $error
 #      Aggregation der aeussersten Abfrage, die immer eine Zeile liefert), braucht alwaysOutputData (New-RequiredRowGate setzt
 #      es). Ohne liefert n8n bei 0 Treffern kein Item, der Lauf endet still ("did not return a response") statt mit {ok:false}. Bestehende Knoten
 #      stehen in scripts/build/read_gate_allowlist.json (Ratchet: Liste schrumpft nur, ein Eintrag ohne Treffer ist ein
-#      Fehler). Selbst-Asserts, darunter der Rueckbau eines echten Workflows.
+#      Fehler). Selbst-Asserts mit erfundenen Workflows.
 # ---------------------------------------------------------------
 $rgAggRx = '(?i)\b(count|jsonb_agg|json_agg|bool_or|bool_and|array_agg|string_agg|sum|max|min)\s*'
 # Garantiert die aeusserste Abfrage eine Zeile? Unterabfragen zaehlen nicht (ihr Aggregat sagt nichts ueber die Zeilen
@@ -3012,10 +3024,8 @@ function Get-ReadGateIssues($Findings, $Allow) {
     return , $iss
 }
 $rgFindings = New-Object System.Collections.Generic.List[object]
-$rgReal = $null
 foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json'))) {
     $wfObj = [System.IO.File]::ReadAllText($wfFile.FullName, $Utf8NoBom) | ConvertFrom-Json
-    if ($wfObj.name -eq 'agent.tool_delete_monitor_trigger') { $rgReal = $wfObj }
     $found = Get-ReadGateFindings $wfObj
     foreach ($h in $found) { $rgFindings.Add($h) }
 }
@@ -3042,13 +3052,6 @@ foreach ($sa in @(
     @{ n = 'Ausnahme stale';   w = (New-SaWf $saQ $true);                                         a = $saAl;  want = 1 })) {
     $got = (Get-ReadGateIssues (Get-ReadGateFindings $sa.w) $sa.a).Count
     if ($got -ne $sa.want) { $errors.Add("LESE-KNOTEN SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 40 ist defekt.") }
-}
-if ($null -eq $rgReal) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': agent.tool_delete_monitor_trigger nicht gebaut gefunden -- Check 40 ist defekt.") }
-else {
-    $rgBase = (Get-ReadGateFindings $rgReal).Count
-    foreach ($rn in $rgReal.nodes) { if ($rn.name -eq 'Resolve trigger') { $rn.alwaysOutputData = $false } }
-    $rgBack = (Get-ReadGateFindings $rgReal).Count
-    if ($rgBase -ne 0 -or $rgBack -ne 1) { $errors.Add("LESE-KNOTEN SELBST-ASSERT 'Rueckbau': delete_monitor_trigger gebaut=$rgBase (erwartet 0), ohne alwaysOutputData=$rgBack (erwartet 1) -- Check 40 ist defekt.") }
 }
 
 # ---------------------------------------------------------------

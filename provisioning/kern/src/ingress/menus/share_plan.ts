@@ -1,5 +1,4 @@
-// Erwachsene über einen neuen Haushalts-Plan informieren: Sie lesen es in ihrer nächsten Morgen-Nachricht. Vorlage:
-// packages/core/build/workflows/core.sub_share_plan.ps1.
+// Erwachsene über einen neuen Haushalts-Plan informieren: Sie lesen es in ihrer nächsten Morgen-Nachricht.
 import type { Menus } from '../types.ts';
 import type { MenuDeps } from './menu.ts';
 

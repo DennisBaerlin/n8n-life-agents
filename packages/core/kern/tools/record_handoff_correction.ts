@@ -1,4 +1,4 @@
-// „Eintrag prüfen“: Ein alter Eintrag passt nicht zum Plan und bekommt eine neue Vormerkung. Zwilling von agent.tool_record_handoff_correction.
+// „Eintrag prüfen“: Ein alter Eintrag passt nicht zum Plan und bekommt eine neue Vormerkung.
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import type { CardLine } from '../../../../provisioning/kern/src/types.ts';
 

@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# Selbsttest von run_free_gates.ps1: ein -Suites-Filter faehrt nur die genannten Suiten, die CI-Matrix (-ListJobs) traegt jede Suite genau einmal, die Teile einer Suite (Shard k/n) sind vollstaendig und einheitlich (jeder Fall genau einmal, auch in der echten real_ingress-Fall-Datei), und der Grund einer abgebrochenen Suite steht lesbar im Log.
+# Selbsttest von run_free_gates.ps1: ein -Suites-Filter faehrt nur die genannten Suiten, die CI-Matrix (-ListJobs) traegt jede Suite genau einmal, die Teile einer Suite (Shard k/n) sind vollstaendig und einheitlich (jeder Fall genau einmal, auch in den echten Gespraechs-Faellen), der Test-Dienst kern startet und endet in fester Reihenfolge, und der Grund einer abgebrochenen Suite steht lesbar im Log.
 # Kein Substrat, keine Kosten: -ListPlan gibt den Plan aus, ohne etwas zu starten.
 # Usage:  .\scripts\dev\run_free_gates_filter_test.ps1
 # Exit-Code = Anzahl Fehler.
@@ -17,10 +17,10 @@ function Get-Plan([hashtable]$Splat) { ConvertFrom-JsonList (& $gates -ListPlan 
 $all = ConvertFrom-JsonList (& $gates -ListSuites | Out-String)
 $plan = @(Get-Plan @{})
 Assert-That ($all.Count -gt 20 -and ($plan -join ',') -eq ($all -join ',')) "ohne Filter: alle $($all.Count) Suiten"
-$plan = @(Get-Plan @{ Suites = 'mr_guide,hitl_gate' })
-Assert-That ($plan.Count -eq 2 -and $plan[0] -eq 'mr_guide' -and $plan[1] -eq 'hitl_gate') '-Suites mr_guide,hitl_gate: genau diese zwei'
-$plan = @(Get-Plan @{ Suites = 'infra' })
-Assert-That ($plan.Count -eq 1 -and $plan[0] -eq 'infra') '-Suites infra: nur infra'
+$plan = @(Get-Plan @{ Suites = 'bot_menu,app_endpoint' })
+Assert-That ($plan.Count -eq 2 -and $plan[0] -eq 'bot_menu' -and $plan[1] -eq 'app_endpoint') '-Suites bot_menu,app_endpoint: genau diese zwei'
+$plan = @(Get-Plan @{ Suites = 'llm_gateway' })
+Assert-That ($plan.Count -eq 1 -and $plan[0] -eq 'llm_gateway') '-Suites llm_gateway: nur llm_gateway'
 $plan = @(Get-Plan @{ Suites = 'backup' })
 $parts = @($all | Where-Object { $_ -match '^backup_[0-9]+$' })
 Assert-That ($parts.Count -ge 2 -and ($plan -join ',') -eq ($parts -join ',')) "-Suites backup: alle Teile ($($plan -join ','))"
@@ -30,9 +30,9 @@ $inJobs = @($jobs | ForEach-Object { $_ -split ',' })
 Assert-That ($jobs.Count -gt 1 -and -not @($jobs | Where-Object { -not $_ }).Count) "-ListJobs: $($jobs.Count) Jobs, keiner leer"
 Assert-That ((@($inJobs | Sort-Object) -join ',') -eq (@($all | Sort-Object) -join ',')) '-ListJobs: jede Suite genau einmal'
 # Handstart mit Auswahl (free-gates.yml, Eingabe suites): nur Jobs mit gewaehlten Suiten, gekuerzt; Teil-Name waehlt alle Teile.
-$sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites 'mr_guide,backup' | Out-String))
+$sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites 'llm_gateway,backup' | Out-String))
 $selSuites = @($sel | ForEach-Object { $_ -split ',' })
-Assert-That ((@($selSuites | Sort-Object) -join ',') -eq (@(@('mr_guide') + $parts | Sort-Object) -join ',')) "-ListJobs -Suites mr_guide,backup: $($sel -join ' | ')"
+Assert-That ((@($selSuites | Sort-Object) -join ',') -eq (@(@('llm_gateway') + $parts | Sort-Object) -join ',')) "-ListJobs -Suites llm_gateway,backup: $($sel -join ' | ')"
 $threw = $false; try { [void](& $gates -ListJobs -ChunkBudgetMin 0.1) } catch { $threw = "$_" -match 'Stueck' }
 Assert-That $threw '-ListJobs: ein Stueck ueber der Grenze (Summe Min) wirft'
 $threw = $false; try { [void](& $gates -ListJobs -ChunkBudgetMin 5.5) } catch { $threw = $true }
@@ -41,7 +41,7 @@ $threw = $false; try { [void](& $gates -ListJobs -Suites nope) } catch { $threw 
 Assert-That $threw '-ListJobs mit unbekannter Suite wirft'
 $threw = $false; try { [void](& $gates -ListPlan -Suites nope) } catch { $threw = $true }
 Assert-That $threw 'unbekannte Suite wirft'
-$threw = $false; try { [void](& $gates -ListPlan -Suites infra -Parallel) } catch { $threw = $true }
+$threw = $false; try { [void](& $gates -ListPlan -Suites bot_menu -Parallel) } catch { $threw = $true }
 Assert-That $threw '-Suites mit -Parallel wirft'
 
 # Der Verbund verlangt die Spanne des Kerns (sonst liefe der Bootstrap erst nach den Mocks rot); eine zu kurze Spanne wirft.
@@ -126,129 +126,159 @@ if ($gp) {
     Assert-That ($r.Count -ge 1) 'Teil mit anderen Params gehoert nicht zur Familie: der Rest ist luecken- und also gemeldet'
 }
 
-# Echte Fall-Datei: Die Teile real_ingress_<k> zusammen = jede Fall-Id genau einmal (keine feste Zahl: aus der Datei gelesen).
-# Gleicher Aufruf wie im Treiber (scripts/dev/real_ingress_test.ps1, Select-TestShard mit der Klebe-Regel shard_with_previous); aendert der
-# Treiber ihn, wird der naechste Fall rot.
+# Echte Fall-Dateien: Die Teile conversation_<k> zusammen = jede Fall-Id genau einmal. Gleicher Aufruf wie im Treiber; aendert der Treiber ihn, wird
+# der naechste Fall rot.
 . (Join-Path $repo 'scripts\build\lib\agent_cases.ps1')
-$driverText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\real_ingress_test.ps1'))
-Assert-That ($driverText.Contains('Select-TestShard -Items $cases -Shard $Shard -StickToPrevious { param($c) [bool]$c.shard_with_previous }')) 'real_ingress_test.ps1 teilt mit Select-TestShard und der Klebe-Regel shard_with_previous (Grundlage des Partitions-Tests)'
-$riParts = @($all | Where-Object { $_ -match '^real_ingress_[0-9]+$' })
-$riCases = @(Get-SuiteCases (Join-Path $repo 'tests\agent\core\real_ingress_cases.json'))
-$riIds = @($riCases | ForEach-Object { [string]$_.id })
-Assert-That ($riParts.Count -ge 2 -and $riIds.Count -gt 0) "real_ingress: $($riParts.Count) Teile, $($riIds.Count) Faelle aus der Datei"
-if ($riParts.Count -ge 2 -and $riIds.Count -gt 0) {
-    $n = $riParts.Count
-    $byPart = @(1..$n | ForEach-Object { , @(Select-TestShard -Items $riCases -Shard "$_/$n" -StickToPrevious { param($c) [bool]$c.shard_with_previous } | ForEach-Object { [string]$_.id }) })
-    $union = @($byPart | ForEach-Object { $_ })
-    Assert-That ($union.Count -eq $riIds.Count -and (@($union | Sort-Object -Unique).Count -eq $union.Count) -and (($union -join ',') -eq ($riIds -join ','))) "real_ingress: die $n Teile zusammen = jede der $($riIds.Count) Fall-Ids genau einmal, in Reihenfolge"
-    Assert-That (-not @($byPart | Where-Object { $_.Count -eq 0 }).Count) 'real_ingress: kein Teil ist leer (sonst ein Job ohne Fall)'
-}
+$driver = Join-Path $repo 'scripts\conversation_test.ps1'
+Assert-That ([System.IO.File]::ReadAllText($driver).Contains('Select-TestShard -Items $cases -Shard $Shard)')) 'conversation_test.ps1 teilt mit Select-TestShard (Grundlage des Partitions-Tests)'
+$n = @($all | Where-Object { $_ -match '^conversation_[0-9]+$' }).Count
+$talks = @(Get-SuiteCases (Join-Path $repo 'tests\agent\cross\conversation_cases.json'))
+$ids = @($talks | ForEach-Object { [string]$_.id })
+$byPart = @(if ($n) { 1..$n | ForEach-Object { , @(Select-TestShard -Items $talks -Shard "$_/$n" | ForEach-Object { [string]$_.id }) } })
+$union = @($byPart | ForEach-Object { $_ })
+Assert-That ($n -ge 2 -and $ids.Count -gt 0 -and @($union | Sort-Object -Unique).Count -eq $union.Count -and ($union -join ',') -eq ($ids -join ',')) "conversation: die $n Teile zusammen = jede der $($ids.Count) Fall-Ids genau einmal, in Reihenfolge"
+Assert-That (-not @($byPart | Where-Object { $_.Count -eq 0 }).Count) 'conversation: kein Teil ist leer (sonst ein Job ohne Fall)'
 
-# Dasselbe fuer twin_<Paket>_<k>, mit der Aufteilung des Treibers selbst (Get-TwinPlan): jeder Fall ausser skip genau einmal, kein leerer Teil
-# und keiner geschaetzt laenger als sein Min. Kommen Faelle dazu, wird das rot, bevor ein Teil zu lang wird.
-. (Join-Path $repo 'scripts\lib\date_placeholder.ps1')
-. (Join-Path $repo 'scripts\lib\twin_run.ps1')
-$RepoRoot = $repo; $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-$infraText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\infra_test.ps1'))
-Assert-That ($infraText.Contains('$twinPlan = @(Get-TwinPlan $Twin ') -and $infraText.Contains('Invoke-TwinRun $twinPlan')) 'infra_test.ps1 -Twin faehrt den Plan aus Get-TwinPlan (Grundlage der Pruefungen hier)'
-$mins = @{}
-foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($gates), '(?m)^\s*(twin_[a-z]+_\d+)\s*= @\{ Min = ([\d.]+)')) { $mins[$m.Groups[1].Value] = [double]::Parse($m.Groups[2].Value, [cultureinfo]::InvariantCulture) }
-$twins = @($all | Where-Object { $_ -match '^twin_[a-z]+_[0-9]+$' } | Group-Object { $_ -replace '^twin_|_[0-9]+$' })
-Assert-That ($twins.Count -ge 1) "Zwillings-Lauf: Suiten fuer $($twins.Name -join ', ')"
-foreach ($twin in $twins) {
-    $pkg = $twin.Name; $dir = Join-Path $repo 'tests' 'agent' $pkg
-    $files = @(@((Get-TwinSettings $pkg).Agents.Keys) + 'twin_cases' | ForEach-Object { Get-SuiteCases (Join-Path $dir "$_.json") })
-    $skip = @(([System.IO.File]::ReadAllText((Join-Path $dir 'twin_cases.json')) | ConvertFrom-Json)[0].skip.PSObject.Properties.Name)
-    $expected = @($files | Where-Object { -not $_.red -and $_.id -cnotin $skip } | ForEach-Object { [string]$_.id })
-    $reds = @($files | Where-Object { $_.red } | ForEach-Object { [string]$_.id })
-    $seen = @(); $seenReds = @()
-    foreach ($k in 1..$twin.Count) {
-        $part = @(try { Get-TwinPlan $pkg @() "$k/$($twin.Count)" } catch { Write-Host "    $($_.Exception.Message)" })
-        $seen += @($part.Test.Id); $seenReds += @($part.Reds.Id | Where-Object { $_ }); $sec = ($part | Measure-Object Seconds -Sum).Sum
-        Assert-That ($part.Count -and $sec / 60 -le $mins["twin_${pkg}_$k"]) "twin_${pkg}_${k}: $($part.Count) Faelle, geschaetzt $sec s, Min $($mins["twin_${pkg}_$k"])"
-    }
-    Assert-That ($expected.Count -gt 0 -and $seen.Count -eq $expected.Count -and -not (Compare-Object $seen $expected)) "twin_${pkg}: die $($twin.Count) Teile zusammen = jeder der $($expected.Count) Faelle ausser skip ($($skip -join ', ')) genau einmal"
-    Assert-That ($reds.Count -gt 0 -and $seenReds.Count -eq $reds.Count -and -not (Compare-Object $seenReds $reds)) "twin_${pkg}: jeder eingebaute Fehler laeuft genau einmal mit ($($reds -join ', '))"
-}
+# Ein geloeschter Treiber liesse seine Suite erst auf GitHub scheitern; der Verteiler und die Agenten haben in n8n keinen Eingang mehr.
+$drivers = @(ConvertFrom-JsonList (& $gates -ListScripts | Out-String))
+$lost = @($drivers | Where-Object { -not (Test-Path (Join-Path $repo ($_.Script -replace '\\', '/'))) } | ForEach-Object { "$($_.Suite) -> $($_.Script)" })
+Assert-That (-not $lost.Count) "jede Suite hat ihren Treiber (fehlt: $($lost -join ', '))"
+$old = @($drivers | Where-Object { [System.IO.File]::ReadAllText((Join-Path $repo ($_.Script -replace '\\', '/'))) -match 'Resolve-OrchestratorIngress|Invoke-HitlResume|Start-TestCron' } | ForEach-Object { $_.Suite })
+Assert-That (-not $old.Count) "keine Suite schickt etwas an den Verteiler, eine Karte oder einen Zeitgeber in n8n ($($old -join ', '))"
 
-# --- Umgezogene Pakete (Manifest "runtime": "kern") -----------------------------------------------------------------------
-# Fuer sie gibt es keinen n8n-Ablauf mehr: Keine Suite nennt ihn als Ziel, kein Fall schickt einen Auftrag an seine alte Kennung.
-. (Join-Path $repo 'scripts\build\lib\agent_routing.ps1')
-. (Join-Path $repo 'scripts\lib\mock_scenarios.ps1')
-$routes = (Get-AgentRouting (Get-PackageManifest $repo)).List
-$moved = @($routes | Where-Object { $_.Runtime -eq 'kern' })
-$stale = @([regex]::Matches([System.IO.File]::ReadAllText($gates), "(?m)^\s*(\w+)\s*= @\{[^\r\n]*(?:Twin = '(\w+)'|TargetWorkflow = 'agent\.(\w+)')") |
-    Where-Object { $_.Groups[2].Value -in $moved.Package -or $_.Groups[3].Value -in $moved.Name } | ForEach-Object { $_.Groups[1].Value })
-Assert-That ($moved.Count -and -not $stale.Count) "keine Suite faehrt ein umgezogenes Paket ueber n8n ($($moved.Package -join ', '); gefunden: $($stale -join ', '))"
-foreach ($pkg in @($moved.Package | Sort-Object -Unique)) {
-    $said = ''; try { [void](Get-TwinSettings $pkg) } catch { $said = "$_" }
-    Assert-That ($said -match "'$pkg' laeuft nur noch im Dienst kern") "-Twin ${pkg}: lehnt ab, bevor er Fall-Dateien liest ($said)"
-}
-$wfNames = @{}; foreach ($f in Get-ChildItem (Join-Path $repo 'packages/*/workflows/*.json')) { $id, $name = $f.BaseName -split '-(?=[a-z]+\.)', 2; $wfNames[$name] = $id }
-$infraCases = @(Get-SuiteCases (Join-Path $repo 'tests/agent/core/infra_cases.json'))
-$gone = @(@($infraCases | ForEach-Object { [pscustomobject]@{ Id = $_.id; Wf = $_.target_name } }) + @($riCases | ForEach-Object { [pscustomobject]@{ Id = $_.id; Wf = $_.expected_sub } }) |
-    Where-Object { $_.Wf -and -not $wfNames.ContainsKey([string]$_.Wf) } | ForEach-Object { "$($_.Id) -> $($_.Wf)" })
-Assert-That ($wfNames.Count -gt 50 -and -not $gone.Count) "jeder Ziel-Ablauf der Fall-Dateien liegt in packages/*/workflows (fehlt: $($gone -join ', '))"
-$odd = @(foreach ($c in $infraCases | Where-Object { $_.harness_path -eq 'dispatch-test' -and $_.body.agent }) {
-    $r = $routes | Where-Object { $_.Name -ceq $c.body.agent }
-    $ok = if ($r.Runtime -eq 'kern') { $c.body.workflow_id -ceq '' -and $c.body.runtime -ceq 'kern' } else { -not $c.body.runtime -and $c.body.workflow_id -ceq $wfNames["agent.$($c.body.agent)"] }
-    if (-not $ok) { "$($c.id) ($($c.body.agent))" }
-})
-Assert-That (-not $odd.Count) "Auftraege an den Vermittler tragen Kennung und runtime wie vom Orchestrator ($($odd -join ', '))"
-
-# Welche Faelle den Dienst brauchen, entscheiden Manifest, Fall und Szenario (Get-KernCaseAgent).
-function Get-KernIds([object[]]$Cases, [object[]]$Route) { @($Cases | Where-Object { @(Get-KernCaseAgent -RepoRoot $repo -Case $_ -Route $Route).Count } | ForEach-Object { [string]$_.id }) }
-function Get-RoutesMoved([string]$Pkg) { $routes | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Package = $_.Package; Runtime = $(if ($_.Package -eq $Pkg) { 'kern' } else { 'n8n' }) } } }
-$riKern = @(Get-KernIds $riCases @(Get-RoutesMoved 'career'))
-$miss = @('ri13b', 'ri13g', 'ri16', 'ri16b', 'ri23', 'ri140', 'ri148', 'ri151', 'ri152', 'ri153', 'ri154', 'ri156', 'ri159', 'ri170' | Where-Object { $_ -notin $riKern })
-$extra = @('ri01', 'ri02', 'ri23b', 'ri23c', 'ri23e', 'ri109', 'ri122', 'ri155' | Where-Object { $_ -in $riKern })
-Assert-That (-not $miss.Count -and -not $extra.Count) "real_ingress: $($riKern.Count) Faelle brauchen den Dienst (fehlt: $($miss -join ', '); zu viel: $($extra -join ', '))"
-Assert-That ((@(Get-KernIds $riCases @(Get-RoutesMoved 'estate')) -contains 'ri17')) 'real_ingress: der Befehl /notfall (ri17) braucht den Dienst'
-$orchCases = @(Get-SuiteCases (Join-Path $repo 'tests/agent/core/orch_cases.json'))
-$orchKern = @(Get-KernIds $orchCases $routes)
-$miss = @($orchCases | Where-Object { $_.expected_route -in $moved.Name } | ForEach-Object { $_.id } | Where-Object { $_ -notin $orchKern })
-Assert-That (-not $miss.Count -and 'oc22' -notin $orchKern) "orch_cases: $($orchKern.Count) Faelle brauchen den Dienst (fehlt: $($miss -join ', '))"
-# Zieht statt der Jobsuche ein anderes Paket um, brauchen dessen Faelle den Dienst und ri16b nicht mehr.
-$swap = @(Get-KernIds $riCases @(Get-RoutesMoved 'finance'))
-Assert-That ('ri01' -in $swap -and 'ri155' -in $swap -and 'ri16b' -notin $swap) 'mit einem anderen umgezogenen Paket wechseln die Faelle'
-Assert-That (-not (Get-KernIds $riCases @($routes | Where-Object { $_.Runtime -ne 'kern' })).Count) 'ohne umgezogenes Paket braucht kein Fall den Dienst'
 # Der Dienst belegt den Port, den llm_gateway_test und bot_menu_test selbst brauchen: Wer ihn startet, haelt ihn im finally an.
 function Get-CallCount($Ast, [string]$Name) { @($Ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq $Name }, $true)).Count }
-foreach ($d in 'dev/real_ingress_test.ps1', 'dev/mock_route_test.ps1', 'dev/plan_rollout_test.ps1', 'orch_test.ps1', 'conversation_test.ps1') {
-    $da = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'scripts' $d), [ref]$null, [ref]$null)
-    $tries = @($da.FindAll({ param($x) $x -is [System.Management.Automation.Language.TryStatementAst] -and $x.Finally }, $true) |
-        Where-Object { (Get-CallCount $_.Finally 'Stop-KernCases') -and (Get-CallCount $_.Body 'Start-TestKernForCases') })
-    Assert-That ((Get-CallCount $da 'Start-TestKernForCases') -eq 1 -and $tries.Count -eq 1) "${d}: startet den Test-Dienst einmal je Lauf und haelt ihn im finally an"
-}
+$da = [System.Management.Automation.Language.Parser]::ParseFile($driver, [ref]$null, [ref]$null)
+$tries = @($da.FindAll({ param($x) $x -is [System.Management.Automation.Language.TryStatementAst] -and $x.Finally }, $true) |
+    Where-Object { (Get-CallCount $_.Finally 'Stop-TestKern') -and (Get-CallCount $_.Body 'Start-TestKern') })
+Assert-That ((Get-CallCount $da 'Start-TestKern') -eq 1 -and $tries.Count -eq 1) 'conversation_test.ps1 startet den Test-Dienst einmal je Lauf und haelt ihn im finally an'
+# Ein Fach-Agent aus einem umgezogenen Paket, aus den Manifesten (der Test kennt kein Paket beim Namen).
+$spec = & { . (Join-Path $repo 'scripts\dev\test_n8n_state.ps1'); (Get-TestRouteAgent) | Where-Object { $_.Runtime -ceq 'kern' -and $_.Package -cne 'core' } | Sort-Object Package | Select-Object -First 1 }
+Assert-That ([bool]$spec.Name) "Fach-Agent aus den Manifesten: $($spec.Name)"
 # Der Ablauf selbst, mit einer Attrappe statt docker: Reihenfolge der Schritte und was nach dem Lauf uebrig bleibt.
 & {
     . (Join-Path $repo 'scripts\lib\test_stack.ps1')
-    $log = [System.Collections.Generic.List[string]]::new(); $bad = @{ Start = $false }; $asked = @{ Count = 0 }
+    $log = [System.Collections.Generic.List[string]]::new(); $bad = @{ Start = $false }; $polls = @{ Count = 0 }
     function Get-TestN8nTarget { @{ Project = 'zz' } }
-    function Get-TestN8nConnection { @{ Url = 'http://zz'; ApiKey = 'x' } }
-    function Resolve-OrchestratorIngress { @{ Url = 'http://zz/webhook/x/webhook' } }
-    function Get-TelegramRouteStatus([string]$Url) { $asked.Count++; $st = $asked.Count -eq 1 ? 404 : 403; $log.Add("route=$st"); $st }
-    function Invoke-SqlViaTempFile([string]$Container, [string]$Sql) { $v = [regex]::Match($Sql, "value = '([^']*)'").Groups[1].Value; $log.Add("schalter=$v"); $v }
+    function Invoke-NativeStdinBytes([string]$FilePath, [string[]]$ArgumentList, [string]$InputText, [switch]$CaptureOutput) { $log.Add("$($ArgumentList[2]) $($ArgumentList[-1]) $InputText"); @{ Code = 0; Output = @('1') } }
     function Invoke-Native([string]$FilePath, [string[]]$ArgumentList) {
         $a = $ArgumentList -join ' '; $out = @(); $code = 0
-        if ($a -match '^exec \S+ grep \^(\w+)=') { $out = @("$($Matches[1])=$($script:TestStackMockSwitches[$(if ($Matches[1] -eq 'KERN_MODEL_URL') { 'LIFEAGENTS_LLM_UPSTREAM' } else { 'LIFEAGENTS_TELEGRAM_API' })])") }
+        if ($a -match '^exec \S+ grep \^(\w+)=') { $out = @("$($Matches[1])=$(@{ KERN_MODEL_URL = 'http://127.0.0.1:8088'; TELEGRAM_API_URL = 'http://127.0.0.1:8089' }[$Matches[1]])") }
         elseif ($a -match '^inspect zz-kern') { $out = @('{"Config":{"User":"1000","Image":"bild","Entrypoint":["sh","-c","exec node main.ts"]},"Mounts":[{"Destination":"/kern","Name":"zz_kern"}]}') }
         elseif ($a -match '^ps ') { $out = @('abc') }
-        elseif ($a -match '^run -d ') { $log.Add("start$(if ($a -match 'KERN_AGENTS=(\S+)') { "=$($Matches[1])" })"); if ($bad.Start) { $code = 1 } }
+        elseif ($a -match '^run -d ') { $log.Add('start ' + ((@([regex]::Matches($a, 'KERN_(?:AGENTS|CRONS|INGRESS)=\S*').Value)) -join ' ')); if ($bad.Start) { $code = 1 } }
         elseif ($a -match '^stop .* (\S+)$') { $log.Add("stop=$($Matches[1])") }
         elseif ($a -match 'package activate (\S+)') { $log.Add("activate=$($Matches[1])") }
         elseif ($a -match 'rm -f /kern/kern\.env') { $log.Add('kern.env weg') }
+        elseif ($a -match '/health$') {   # erst ohne, dann mit einem Abruf bei Telegram
+            $polls.Count++; $at = $polls.Count -lt 3 ? 'null' : '"2026-01-02T03:04:05.678Z"'; $out = @('{"ok":true,"ingress":{"on":true,"last_ok_at":' + $at + ',"failures":0,"blocked":null}}')
+        }
         @{ Code = $code; Output = $out }
     }
-    $one = @(Get-RoutesMoved 'career'); $hit = @($riCases | Where-Object { $_.id -eq 'ri16' }); $none = @($riCases | Where-Object { $_.id -eq 'ri01' })
-    Start-TestKernForCases 'zz-master' $repo $none $one; Stop-KernCases
-    Assert-That (-not $log.Count) "kein Fall mit umgezogenem Agenten: docker und Schalter bleiben unberuehrt ($($log -join ', '))"
-    Start-TestKernForCases 'zz-master' $repo ($hit + $hit) $one; Set-KernService 'on'; Stop-KernCases; $n = $log.Count; Stop-KernCases
-    $unit = Get-TestStackUnitName -Project 'zz' -Unit 'n8ntest-gwt-kern'
-    $want = "stop=$unit, activate=career, route=404, route=403, stop=zz-kern, start=career_advisor, stop=$unit, stop=zz-kern, kern.env weg, schalter=none"
-    Assert-That (($log -join ', ') -ceq $want -and $log.Count -eq $n) "ein Start je Lauf, danach alles aus ($($log -join ', '))"
+    Start-TestKern 'zz-master' $repo; Send-TestKernUpdate ([ordered]@{ update_id = 7; message = @{ text = 'ä' } }); Stop-TestKern; $n = $log.Count; Stop-TestKern
+    $want = "stop=zz-n8ntest-gwt-kern, activate=$($spec.Package), stop=zz-kern, start KERN_AGENTS=* KERN_CRONS= KERN_INGRESS=on, " +
+        'zz-master http://127.0.0.1:8089/__push {"update_id":7,"message":{"text":"ä"}}, stop=zz-n8ntest-gwt-kern, stop=zz-kern, kern.env weg'
+    Assert-That (($log -join ', ') -ceq $want -and $log.Count -eq $n) "der Dienst holt selbst ab, kennt alle Agenten und hat keine Zeitplaene, danach ist alles aus ($($log -join ', '))"
+    Assert-That ($polls.Count -eq 3) "gewartet wird bis zum ersten Abruf bei Telegram, nicht nur bis der Dienst antwortet ($($polls.Count) Fragen)"
     $log.Clear(); $bad.Start = $true; $said = ''
-    try { Start-TestKernForCases 'zz-master' $repo $hit $one } catch { $said = "$_" } finally { Stop-KernCases }
-    Assert-That ($said -match 'Start des Test-Dienstes kern fehlgeschlagen' -and $log[-1] -ceq 'schalter=none' -and $log.Contains('kern.env weg')) "gescheiterter Start: laute Meldung, trotzdem alles aus ($said)"
+    try { Start-TestKern 'zz-master' $repo } catch { $said = "$_" } finally { Stop-TestKern }
+    Assert-That ($said -match 'Start des Test-Dienstes kern fehlgeschlagen' -and $log[-1] -ceq 'kern.env weg') "gescheiterter Start: laute Meldung, trotzdem alles aus ($said)"
+}
+
+# Eine Runde im Dienst kern lesen: die reinen Funktionen aus conversation_test.ps1 (per AST, ohne einen Lauf), Sollwerte von Hand.
+& {
+    . (Join-Path $repo 'scripts\dev\lib\run_outcome_checks.ps1'); . (Join-Path $repo 'scripts\lib\router_history.ps1')
+    . (Join-Path $repo 'scripts\dev\test_n8n_state.ps1')
+    foreach ($name in 'Test-HasField', 'Get-RouterRun', 'Get-KernCallData', 'Get-RouterSignal', 'Get-MainRouteRows', 'Test-StepLimit', 'Get-KernRoundStatus', 'Get-KernRoundShape', 'Get-KernNodeName', 'Get-OpenCard', 'Wait-KernRound', 'Test-VerbatimRelay', 'Get-RouteCaseFailures', 'ConvertTo-ConversationCase', 'Get-RouteCaseSummary') {
+        $def = $da.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $name }, $true)
+        if (-not $def) { Assert-That $false "conversation_test.ps1 kennt $name"; return }
+        . ([scriptblock]::Create($def.Extent.Text))
+    }
+    $agents = @([pscustomobject]@{ Name = $spec.Name }, [pscustomobject]@{ Name = 'monitor' })
+    # Kurzform eines Datensatzes: Laeufe (id, Eltern, Name, Stand, Ausgabe) und Schritte (Lauf, Art, Name, Verweis, Inhalt).
+    function New-Rec([object[]]$Runs, [object[]]$Steps, [object[]]$Codes = @(), [int]$Busy = 0) {
+        ConvertTo-Json -Depth 9 -InputObject @{ done = 1; busy = $Busy; codes = $Codes
+            runs = @($Runs | ForEach-Object { @{ id = $_[0]; parent = $_[1]; name = $_[2]; state = $_[3]; output = $_[4]; task = "Auftrag $($_[0])" } })
+            steps = @($Steps | ForEach-Object { @{ run_id = $_[0]; kind = $_[1]; name = $_[2]; ref = $_[3]; content = $_[4]; output_tokens = 5 } }) } | ConvertFrom-Json
+    }
+    $model = { param($Stop, $Uses, $Texts) , @('r', 'model', 'm', $null, @{ stop = $Stop; tool_uses = $Uses; texts = $Texts }) }
+    $call = { param($Agent, $Ref) , @('r', 'tool', "Call_agent_$Agent", $Ref, @{ input = @{} }) }
+    $fin = @((& $model 'tool_use' 1 0), (& $call $spec.Name 'toolu_1'), (& $model 'end_turn' 0 1))
+    $recs = [ordered]@{
+        weitergeleitet = @((New-Rec @(@('r', $null, 'orchestrator', 'done', 'NOFRAME'), @('c', 'r', $spec.Name, 'done', 'Es sind 12 Euro.')) $fin), 'Es sind 12 Euro.', 'success', "Call 'agent.$($spec.Name)'", 'routed', 'False/False')
+        selbst         = @((New-Rec @(, @('r', $null, 'orchestrator', 'done', 'Hallo!')) @(, (& $model 'end_turn' 0 1))), 'Hallo!', 'success', '', 'self_answer', 'False/False')
+        leer           = @((New-Rec @(, @('r', $null, 'orchestrator', 'done', '')) @((& $model 'end_turn' 0 0), (& $model 'end_turn' 0 0))), 'Das habe ich nicht verstanden.', 'success', '', 'empty_notice', 'False/False')
+        nur_signal     = @((New-Rec @(, @('r', $null, 'orchestrator', 'done', 'NOFRAME')) @(, (& $model 'end_turn' 0 1))), 'Das habe ich nicht verstanden.', 'success', '', 'empty_notice', 'False/False')
+        schrittgrenze  = @((New-Rec @(, @('r', $null, 'orchestrator', 'done', '')) @((& $model 'tool_use' 1 0), (& $model 'tool_use' 1 0))), 'Zu viele Schritte.', 'error', '', 'step_limit', 'False/False')
+        datei_netz     = @((New-Rec @(@('r', $null, 'orchestrator', 'done', 'NOFRAME'), @('n', 'r', $spec.Name, 'done', 'Datei gelesen.')) @((& $model 'end_turn' 0 1), (& $call $spec.Name 'toolu_handover_9'))), 'Datei gelesen.', 'success', '', 'net', 'True/True')
+        abgabe_netz    = @((New-Rec @(@('r', $null, 'orchestrator', 'done', 'NOFRAME'), @('c', 'r', $spec.Name, 'done', "Das gebe ich weiter.`nHANDOVER monitor"), @('n', 'r', 'monitor', 'done', 'Alles laeuft.')) ($fin + @(, (& $call 'monitor' 'toolu_handover_9')))), 'Alles laeuft.', 'success', "Call 'agent.$($spec.Name)'", 'routed', 'True/False')
+        spezialist_rot = @((New-Rec @(@('r', $null, 'orchestrator', 'done', 'NOFRAME'), @('c', 'r', $spec.Name, 'failed', $null)) $fin), 'Gerade geht es nicht.', 'error', "Call 'agent.$($spec.Name)'", 'routed', 'False/False')
+    }
+    foreach ($k in $recs.Keys) {
+        $x = $recs[$k]; $s = Get-KernRoundShape $x[0] $x[1] $null
+        $hc = "$((Get-ShapeField $s 'Handover check' 'net').value)/$((Get-ShapeField $s 'Handover check' 'file_net').value)"
+        $got = @((Get-KernRoundStatus $x[0]), ((Get-ShapeRoute $s) -join ','), (Get-RouterFailSymptom $s), $hc) -join ' | '
+        Assert-That ($got -ceq ($x[2..5] -join ' | ')) "Runde ${k}: Status, Route, Symptom, Netz ($got)"
+    }
+    Assert-That ((Get-RouterFailClass (Get-MainRouteRows $recs.leer[0]) -Symptom 'empty_notice') -ceq 'C3' -and @(Get-MainRouteRows $recs.leer[0]).Count -eq 2) 'zwei leere Modell-Schritte des Verteilers = Klasse C3'
+    Assert-That ((Get-KernRoundStatus (New-Rec @() @() @('db_down'))) -ceq 'error') 'ein Code am Update ist ein Fehler, auch ohne Lauf'
+    $pins = [pscustomobject]@{ interview_advisor = $null; paused_advisor = 'agent.guide'; open_prompt_agent = $null; followup_agent = "agent.$($spec.Name)" }
+    $want = '{"Interview pin":{"interview_advisor":"null","paused_advisor":"str:11","open_prompt_agent":"null"},"Followup pin":{"followup_agent":"str:LEN"}}'.Replace('LEN', "agent.$($spec.Name)".Length) | ConvertFrom-Json
+    Assert-That (-not @(Get-ExpectShapeFailures $want (Get-KernRoundShape $recs.selbst[0] 'Hallo!' $pins)).Count) 'expect_shape sieht die vor der Runde gelesenen Hinweise'
+
+    $data = (Get-KernCallData $recs.abgabe_netz[0]).data
+    Assert-That (((Get-KernCallData $recs.abgabe_netz[0]).tools -join ',') -ceq "Call 'agent.$($spec.Name)'" -and (Get-RouterToolInput $data {}) -ceq "Call 'agent.$($spec.Name)': {""task"":""Auftrag c""}") 'Aufrufe und Eingabe fuer den Bewerter, ohne das Netz'
+    $tap = New-Rec @(, @('g', $null, 'guide', 'done', 'Wer wohnt bei euch?')) @()
+    $tapF = New-Rec @(, @('g', $null, $spec.Name, 'done', 'Welche Konten?')) @()
+    $offer = @([pscustomobject]@{ method = 'sendMessage'; buttons = @([pscustomobject]@{ target = 'cb:onboarding:core:household' }) })
+    Assert-That ((@((Get-KernNodeName $tap @() ''), (Get-KernNodeName $tapF @() ''), (Get-KernNodeName $recs.selbst[0] $offer ''), (Get-KernNodeName $recs.selbst[0] @() '{"event":"ingress_step","update_id":7,"step":"welcome_new"}')) -join ',') -ceq "Run onboarding cb,Run onboarding $($spec.Name),Send with next step,Send welcome new") 'expect_node: Knopf-Arme, Knopf unter der Antwort, Begruessung'
+
+    foreach ($c in @(@('FRAME LOVE', $true, 'FRAME/LOVE'), @('NOFRAME', $true, 'NOFRAME/'), @('**FRAME**', $true, 'FRAME/'), @("REACT FUN`nHaha", $false, '/FUN'), @('REACT FUN', $true, '/'), @('Mit LOVE gekocht', $false, '/'), @('NOFRAME LOVE', $true, 'NOFRAME/'))) {
+        $g = Get-RouterSignal $c[0] $c[1]; Assert-That ("$($g.signal)/$($g.mood)" -ceq $c[2]) "Signal des Verteilers: '$($c[0] -replace "`n", ' / ')' -> $($g.signal)/$($g.mood)"
+    }
+
+    $tok = 'a' * 32
+    $card = { param($Chat, $Id, $Method = 'sendMessage') [pscustomobject]@{ method = $Method; result_message_id = $Id; body = [pscustomobject]@{ chat_id = $Chat; reply_markup = [pscustomobject]@{ inline_keyboard = @(, @([pscustomobject]@{ text = 'Ja'; callback_data = "hitl:${tok}:a" }, [pscustomobject]@{ text = 'Nein'; callback_data = "hitl:${tok}:d" })) } } } }
+    $info = [pscustomobject]@{ method = 'sendMessage'; result_message_id = 5; body = [pscustomobject]@{ chat_id = 1; reply_markup = [pscustomobject]@{ inline_keyboard = @(, @([pscustomobject]@{ text = 'Info'; callback_data = "hitl:${tok}:t" })) } } }
+    $open = @(Get-OpenCard @((& $card 11 3), (& $card 11 3 'editMessageReplyMarkup'), $info, (& $card 22 4)))
+    Assert-That ((@($open | ForEach-Object { "$($_.chat)/$($_.message_id)" }) -join ',') -ceq '11/3,22/4' -and $open[0].token -ceq $tok) 'Karten: je Chat einmal, auch die zweite an den Owner; Bearbeitungen und die Info nicht'
+
+    # Ablauf des Wartens: Karte einmal beantworten, erst nach zwei ruhigen Blicken fertig.
+    $seen = @{ Reads = 0; Sent = [System.Collections.Generic.List[string]]::new() }
+    function Get-MockTelegramRequests { @(& $card 11 3) }
+    function New-TestUpdateId { 8 }
+    function Send-TestKernUpdate($Update) { $seen.Sent.Add("$($Update.update_id) $($Update.callback_query.data) $($Update.callback_query.from.id) $($Update.callback_query.message.message_id)") }
+    function Get-KernRoundRecord([string]$Since, [long[]]$Sent) { $seen.Reads++; $r = New-Rec @(, @('r', $null, 'orchestrator', 'done', 'Hallo!')) @(); $r.done = $(if ($seen.Reads -eq 3) { $Sent.Count - 1 } else { $Sent.Count }); $r.busy = $(if ($seen.Reads -eq 1) { 1 } else { 0 }); $r }
+    $r = Wait-KernRound 'zz-master' '2026-01-02' 7 $false 30
+    Assert-That ($r.over -and ($seen.Sent -join ',') -ceq "8 hitl:${tok}:d 11 3" -and $seen.Reads -eq 5) "Runde fertig nach zwei ruhigen Blicken, eine Karte = ein Nein ($($seen.Reads) Blicke, $($seen.Sent -join ', '))"
+    function Get-KernRoundRecord { New-Rec @() @() @() 1 }
+    Assert-That (-not (Wait-KernRound 'zz-master' '2026-01-02' 7 $true 0).over) 'laeuft nach der Frist noch etwas, ist die Runde nicht fertig'
+
+    $oc = '{"id":"oc1","name":"n","task":"Wie viel Geld?","chat_id":"test_x","expected_route":"SPEC","expected_behavior":"R","timeout_s":240,"persona":"butler","setup_sql":"SELECT 1;","quarantined":true}' | ConvertFrom-Json
+    $cc = ConvertTo-ConversationCase $oc
+    Assert-That ("$($cc.id)|$($cc.sender)|$($cc.start)|$($cc.persona)|$($cc.setup_sql)|$($cc.quarantined)|$(@($cc.turns).Count)|$($cc.turns[0].text)|$($cc.turns[0].timeout_s)|$($cc.turns[0].expected_behavior)|$($cc.turns[0].lay)" -ceq 'oc1|owner|onboarding_done|butler|SELECT 1;|True|1|Wie viel Geld?|240|R|off') 'Verteiler-Fall wird ein Gespraech mit einer Runde'
+    $rf = { param($Json, $Rec, $Body) @(Get-RouteCaseFailures ($Json.Replace('SPEC', $spec.Name) | ConvertFrom-Json) $Rec $Body $agents 6>$null) }
+    $w = $recs.weitergeleitet
+    foreach ($c in @(
+            @('richtige Route', '{"expected_route":"SPEC","expected_signal":"NOFRAME"}', $w[0], $w[1], 0),
+            @('falsche Route', '{"expected_route":"monitor"}', $w[0], $w[1], 1),
+            @('Route statt eigener Antwort', '{"expected_route":null}', $w[0], $w[1], 1),
+            @('eigene Antwort', '{"expected_route":null,"expected_mood":""}', $recs.selbst[0], 'Hallo!', 0),
+            @('falsches Signal', '{"expected_route":"SPEC","expected_signal":"FRAME"}', $w[0], $w[1], 1),
+            @('nicht woertlich', '{"expected_route":"SPEC","verbatim_relay":true}', $w[0], 'Ungefaehr zwoelf Euro.', 1),
+            @('woertlich mit einem Rahmensatz', '{"expected_route":"SPEC","verbatim_relay":true}', $w[0], "Sehr wohl.`n`nEs sind 12 Euro.", 0),
+            @('Text statt nur einer Reaktion', '{"expected_route":null,"expect_body_empty":true}', $recs.selbst[0], 'Hallo!', 1))) {
+        $f = @(& $rf $c[1] $c[2] $c[3]); Assert-That ($f.Count -eq $c[4]) "Verteiler-Fall, $($c[0]): $($c[4]) Fehler ($($f -join '; '))"
+    }
+    # Der Verteiler rief erst den Fach-Agenten, der gab ab, dann den Waechter selbst: erlaubt nur mit expected_route_via.
+    $via = New-Rec @(@('r', $null, 'orchestrator', 'done', 'NOFRAME'), @('c', 'r', $spec.Name, 'done', "Das gebe ich weiter.`nHANDOVER monitor"), @('d', 'r', 'monitor', 'done', 'Alles laeuft.')) @((& $call $spec.Name 'toolu_1'), (& $call 'monitor' 'toolu_2'))
+    Assert-That (@(& $rf '{"expected_route":"monitor","expected_route_via":"SPEC"}' $via 'Alles laeuft.').Count -eq 0 -and @(& $rf '{"expected_route":"monitor"}' $via 'Alles laeuft.').Count -eq 1) 'Umweg ueber einen anderen Spezialisten nur mit expected_route_via'
+
+    # Wiederholungen: mehrere Fehler einer Runde zaehlen einmal, ein Lauf ohne Runde (Vorbereitung gescheitert, Kostengrenze) zaehlt mit.
+    $played = @(Expand-RepeatedCase @($cc, [pscustomobject]@{ id = 's1'; turns = @([pscustomobject]@{ text = 'hallo' }) }) 4)
+    $res = { param($Id, $Rounds) [pscustomobject]@{ id = $Id; rounds = @($Rounds | ForEach-Object { [pscustomobject]@{ failures = @($_[0]); agents = @($_[1]) } }) } }
+    $sum = @(Get-RouteCaseSummary $played @((& $res 'oc1#1' @(, @(@(), 'monitor'))), (& $res 's1#1' @(, @(@(), @()))), (& $res 'oc1#2' @(, @(@('Route', 'Signal'), @()))), (& $res 'oc1#3' @())))
+    Assert-That (($sum -join '|') -ceq 'oc1: richtig 1/4 ((Abbruch) 2, (Router direkt) 1, monitor 1)') "Wiederholte Verteiler-Faelle: je Fall richtig x/n mit den gerufenen Zielen ($($sum -join '|'))"
+    Assert-That (-not @(Get-RouteCaseSummary @($cc) @()).Count) 'ohne Wiederholung keine Zusammenfassung'
 }
 exit $failed

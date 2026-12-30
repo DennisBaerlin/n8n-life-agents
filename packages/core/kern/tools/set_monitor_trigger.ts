@@ -1,5 +1,4 @@
 // Einen Wächter ändern, reparieren, wieder scharf stellen oder stilllegen. Eine neue Quelle wird vor der Karte ausprobiert.
-// Zwilling von agent.tool_set_monitor_trigger.
 import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/types.ts';
 import type { CardLine, CardValue, JsonObject } from '../../../../provisioning/kern/src/types.ts';
 import { every } from '../lib/check_interval.ts';

@@ -1,4 +1,4 @@
-// Sprach-Auswahl je Person. Vorlage: packages/core/build/workflows/core.sub_send_language_picker.ps1.
+// Sprach-Auswahl je Person.
 import type { MenuDeps } from './menu.ts';
 
 // self: Wer noch keine Sprache hat, liest die Frage in allen, die vorgeschlagene zuerst. other: in der Sprache des Empfängers.

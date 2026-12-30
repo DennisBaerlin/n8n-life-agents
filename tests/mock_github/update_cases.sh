@@ -10,6 +10,7 @@
 #   Runner: succeeded, already_current, superseded, partial, held, failed (mittendrin), Sperre belegt, interrupted.
 #   Signatur (Phase 2): gueltig / fremder Schluessel / fehlend — lifeagents update; Downgrade-Sperre.
 #
+# real-path-test: tests/install/debian_vm.sh
 # Usage: bash update_cases.sh <root> <gh-port> <tg-port>    Ausgabe je Fall "PASS <fall>" / "FAIL <fall>: <grund>".
 set -uo pipefail
 ROOT="$1"; PORT="$2"; TGPORT="$3"
@@ -114,7 +115,18 @@ curl -fsS "http://127.0.0.1:${TGPORT}/__health" >/dev/null || { echo "FAIL setup
 # Schluesselbund-Modus immer AUSDRUECKLICH: der installierte Baum traegt den echten Projekt-Schluessel (install_release_keyring
 # legt ihn nach /etc) — alle Faelle laufen gegen das Bund des Test-Schluessels; EXTRA_ENV ueberschreibt es gezielt
 # (eine spaetere Zuweisung gewinnt bei env), Fall 17 prueft den Abbruch ohne Bund.
-RUNENV=(LIFEAGENTS_RELEASE_KEYRING="$W/kr.gpg"
+# hand-injected: Der Dienst kern steht im Test-Verbund still, darum meldet ihn dieses curl als empfangend. Ohne ihn wartete jedes gelungene Update
+# die volle Frist von _ur_bot_up. Solange $W/kern_weg da ist, antwortet er nicht. `exec -a`: token_not_in_argv sucht nach Aufrufen, die mit curl beginnen.
+CURL="$(command -v curl)"; mkdir -p "$W/bin"
+cat > "$W/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *:8095/health*) [ ! -e /tmp/upd_test/kern_weg ] || exit 7; printf '{"ok":true,"ingress":{"on":true,"blocked":null,"last_ok_at":"%s"}}' "$(date -u +%FT%T.000Z)" ;;
+  *) exec -a curl "$CURL" "$@" ;;
+esac
+STUB
+chmod +x "$W/bin/curl"
+RUNENV=(PATH="$W/bin:$PATH" CURL="$CURL" LIFEAGENTS_RELEASE_KEYRING="$W/kr.gpg"
         PROVISION_GH_API="$API" PROVISION_REPO_SLUG="$SLUG" LIFEAGENTS_TELEGRAM_API="http://127.0.0.1:${TGPORT}"
         TELEGRAM_BOT_TOKEN=mock-token OWNER_CHAT_ID=4242 N8N_DB_NAME="$DB")
 cli() { OUT="$(env "${RUNENV[@]}" ${EXTRA_ENV:+$EXTRA_ENV} lifeagents update "$@" 2>&1 </dev/null)"; RC=$?; }
@@ -430,11 +442,11 @@ tg_mode fail 'method=editMessageText&off=1'
 if [ "${o%%|*}" = succeeded ] && [ "$e" = 1 ] && [ "$(tg_n)" = 2 ]; then pass progress_deleted_message; else fail progress_deleted_message "outcome=$o edits=$e sends=$(tg_n)"; fi
 
 # 23 Bot nicht bereit: keine Fertig-Meldung und keine 100 %, nach der Frist genau eine ehrliche Meldung
-fresh ok; EXTRA_ENV="$FAST N8N_PORT=1"; id="$(request v9.9.10)"; cli --run-requested
+fresh ok; EXTRA_ENV="$FAST"; touch "$W/kern_weg"; id="$(request v9.9.10)"; cli --run-requested
 o="$(outcome "$id")"; n1="$(tg_n)"; rs="$(report_state "$id")"
 tg_clear; cli --run-requested; n2="$(tg_n)"
 sql "UPDATE core.update_requests SET finished_at = now() - interval '16 minutes' WHERE id = $id" >/dev/null
-tg_clear; cli --run-requested; n3="$(tg_n)"; all="$(tg_all)"; ed="$(tg_edits)"
+tg_clear; cli --run-requested; n3="$(tg_n)"; all="$(tg_all)"; ed="$(tg_edits)"; rm -f "$W/kern_weg"
 if [ "${o%%|*}" = succeeded ] && [ "$n1" = 1 ] && [ "$rs" = due ] && [ "$n2" = 0 ] && [ "$n3" = 1 ] \
    && grep -q 'update-hilfe.html#done-not-ready' <<<"$all" && ! grep -q 'lifeagents doctor' <<<"$all" && ! grep -q '100 %' <<<"$ed"; then pass bot_not_ready_waits
 else fail bot_not_ready_waits "outcome=$o n1=$n1 state=$rs n2=$n2 n3=$n3 $(show "$all")"; fi

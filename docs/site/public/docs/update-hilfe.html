@@ -319,7 +319,7 @@
 <h2 id="interrupted">Unterbrochen</h2>
 <p>Das Update wurde mittendrin unterbrochen, zum Beispiel weil der Server neu gestartet ist. Der Bot merkt das beim nächsten Start und meldet sich. Weiter geht es wie bei <a href="#midway">Mittendrin abgebrochen</a>.</p>
 <h2 id="done-not-ready">Installiert, aber der Bot antwortet nicht</h2>
-<p>Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurück. Oft braucht n8n nach dem Start noch ein, zwei Minuten. Schreib dem Bot nach kurzer Wartezeit etwas; antwortet er, ist alles gut.</p>
+<p>Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurück. Oft braucht er nach dem Start noch ein, zwei Minuten. Schreib dem Bot nach kurzer Wartezeit etwas; antwortet er, ist alles gut.</p>
 <p>Antwortet er auch dann nicht, hilft <code>lifeagents doctor</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Es zeigt, was noch nicht läuft. Bringt das keine Lösung, gehst du wie bei <a href="#bot-down">Der Bot läuft nicht mehr</a> vor und kehrst notfalls <a href="#rollback">zur vorherigen Version zurück</a>.</p>
 <h2 id="done-open">Installiert, aber ein früheres Update ist noch offen</h2>
 <p>Ein früheres Update ist mittendrin abgebrochen. Danach hast du eine andere, ältere Version installiert. Deine Daten sind aber schon zum Teil für die neuere Version umgebaut. Programm und Daten passen deshalb nicht ganz zusammen, und dein Assistent läuft vielleicht nicht vollständig. Die Sicherung von vor dem früheren Update bleibt liegen, bis das geklärt ist.</p>
@@ -371,12 +371,12 @@
 <li><strong>Klassische Installation auf dem Server:</strong> <code>lifeagents doctor</code> ausführen. Es zeigt, was fehlt. Dahinter stecken drei Zeitgeber (Timer): <code>lifeagents-update-run</code>, <code>lifeagents-update-check</code> und <code>lifeagents-backup</code>.</li>
 <li><strong>Der Bot weiß seine Version nicht:</strong> Einmal <code>lifeagents update</code> von Hand ausführen.</li>
 </ul>
-<p><strong>Eine Grenze:</strong> Ist der Rechner aus, oder stehen n8n oder PostgreSQL still, kann der Bot das hier nicht melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.</p>
+<p><strong>Eine Grenze:</strong> Ist der Rechner aus, oder stehen auf ihm das Programm des Assistenten oder die Datenbank still, kann der Bot das hier nicht melden. Nachrichten an ihn hebt Telegram bis zu 24 Stunden auf; die holt er nach, sobald er wieder läuft. War er etwa einen Tag oder länger weg, sagt er dir das einmal. Schick Wichtiges, das älter ist, dann noch einmal.</p>
 <h2 id="teil-ausgefallen">Der Bot meldet: Ein wichtiger Teil ist ausgefallen</h2>
 <p>Der Teil, der dir antwortet und dich an Termine erinnert, reagiert seit mindestens 10 Minuten nicht. Bis er wieder läuft, bekommst du vielleicht keine Antwort. Deine Daten sind nicht weg.</p>
 <ol>
 <li>Starte den Rechner, auf dem der Bot läuft, einmal ganz neu. Auf einem Mac oder Windows-PC mit der Start-App meldest du dich danach an, erst dann startet der Bot.</li>
-<li>Warte ein paar Minuten und schreib dem Bot. Antwortet er, ist alles in Ordnung. Schick ihm Wichtiges aus der Zwischenzeit noch einmal.</li>
+<li>Warte ein paar Minuten und schreib dem Bot. Antwortet er, ist alles in Ordnung. Was du ihm in der Zwischenzeit geschrieben hast, holt er bis zu 24 Stunden lang selbst nach. Kommt zu etwas Wichtigem keine Antwort, schick es noch einmal.</li>
 <li>Antwortet er weiter nicht, gib <code>lifeagents doctor</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Es zeigt, was noch nicht läuft.</li>
 </ol>
 <p>Die Meldung kommt je Ausfall nur einmal und nur an dich als Besitzer. Ein „Läuft wieder“ schickt der Bot hier nicht. Normalerweise meldet er sich nur in der Zeit für <a href="so-funktionierts.html">Erinnerungen</a>; steht auch die Datenbank still, kommt die Meldung zu jeder Uhrzeit.</p>

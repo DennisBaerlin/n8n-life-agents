@@ -1,9 +1,12 @@
 // Reine Regeln des Eingangs: was wegfällt, welche Art eine Nachricht hat, Auftrag für Dateien, Befehle.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { attachmentTask, commandOf, intakeOf, messageKind } from '../src/ingress/update.ts';
 import type { TgMessage, TgUpdate } from '../src/ingress/types.ts';
-import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
+import { builtNodes, coreValues, evaluate, nodeOf } from './tool_bench.ts';
+
+const values = coreValues('ingress_update');
+after(() => { values.check(); });
 
 const chat = { id: 900501, type: 'private' };
 const from = { id: 900501 };
@@ -29,19 +32,17 @@ test('Angenommen werden nur Nachrichten von Menschen und Tipps im Einzelchat', (
   for (const [what, u, want] of cases) assert.deepEqual(intakeOf(u), want, what);
 });
 
-test('Art der Nachricht, in fester Reihenfolge', () => {
+test('Art der Nachricht, in fester Reihenfolge', async () => {
   const all = { audio: { file_id: 'a' }, voice: { file_id: 'v' }, text: 't', photo: [{ file_id: 'p' }], document: { file_id: 'd' } };
   const order = ['audio', 'voice', 'text', 'photo', 'document'] as const;
   for (const [i, kind] of order.entries()) assert.equal(messageKind(msg(Object.fromEntries(order.slice(i).map((k) => [k, all[k]])))), kind);
   // Was kein Agent lesen kann, bekommt eine feste Antwort; Sticker und Ähnliches bleiben still.
-  const { conditions } = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), 'Unsupported type?').parameters as unknown as { conditions: { conditions: { leftValue: string }[] } };
-  const kinds = ['video', 'video_note', 'location', 'contact', 'sticker', 'poll', 'dice', 'story'].map((key) => {
-    const message = msg({ [key]: {} });
-    const kind = messageKind(message);
-    assert.equal(kind === 'unsupported', evaluate(conditions.conditions[0]!.leftValue, { 'Trigger normalize': { message } as never }), key);
-    return kind;
-  });
-  assert.deepEqual(kinds, [...Array(4).fill('unsupported'), ...Array(4).fill('none')]);
+  const kinds = ['video', 'video_note', 'location', 'contact', 'sticker', 'poll', 'dice', 'story'].map((key) => [key, messageKind(msg({ [key]: {} }))]);
+  assert.deepEqual(kinds.map(([, kind]) => kind), [...Array(4).fill('unsupported'), ...Array(4).fill('none')]);
+  assert.deepEqual(Object.fromEntries(kinds.map(([key, kind]) => [key, kind === 'unsupported'])), await values.recorded('Feste Antwort', () => {
+    const rule = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), 'Unsupported type?').parameters.conditions!.conditions[0]!.leftValue;
+    return Object.fromEntries(kinds.map(([key]) => [key, evaluate(rule, { 'Trigger normalize': { message: msg({ [key!]: {} }) } as never }) as boolean]));
+  }));
   // Neuere Arten mit Text darin, etwa die weitergeleitete Antwort eines anderen Bots. n8n schweigt dazu.
   assert.deepEqual(['rich_message', 'checklist'].map((key) => messageKind(msg({ [key]: {} }))), ['unsupported', 'unsupported']);
 });

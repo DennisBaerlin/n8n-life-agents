@@ -1,4 +1,4 @@
-// Wächter und Erinnerungen eines Bereichs, damit ein Berater nichts doppelt vorschlägt. Zwilling von agent.tool_list_monitor_triggers.
+// Wächter und Erinnerungen eines Bereichs, damit ein Berater nichts doppelt vorschlägt.
 import { defineReadTool } from '../../../../provisioning/kern/src/types.ts';
 import type { Json } from '../../../../provisioning/kern/src/types.ts';
 

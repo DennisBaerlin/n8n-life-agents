@@ -2,7 +2,7 @@
   "_comment": "Regeln und Bestand von scripts/size_lint.ps1 (dort die Bedeutung der Felder). max_files_<bereich>: Hoechstzahl der Dateien, sinkt nur. rules und sticky_chars: Grenzen fuer Neues. files, agents und stickies: Bestand ueber einer Grenze bzw. je Agent, die Decken sinken nur; anheben oder neu eintragen ist eine Owner-Entscheidung. scripts/size_lint.ps1 -Update senkt nur: Liegt der gemeinsame Stand nach dem Zusammenfuehren ueber einer Decke, aufteilen oder verdichten.",
   "headroom_pct": 10,
   "sticky_chars": 4000,
-  "max_files_scripts": 421,
+  "max_files_scripts": 399,
   "max_files_claude": 33,
   "max_files_config": 20,
   "max_files_github": 17,
@@ -58,21 +58,17 @@
 
     { "path": "CLAUDE.md", "bytes": 4210 },
 
-    { "path": "packages/CLAUDE.md", "bytes": 14052 },
+    { "path": "packages/CLAUDE.md", "bytes": 11126 },
 
     { "path": "packages/career/CLAUDE.md", "bytes": 2492 },
 
     { "path": "packages/core/CLAUDE.md", "bytes": 14132 },
-
-    { "path": "packages/core/build/workflows/agent.orchestrator.ps1", "lines": 1889, "bytes": 198172, "line_chars": 7715, "_reason": "Callback-Teil in orchestrator/callbacks.ps1 ausgelagert; weitere Teilung U-P4" },
 
     { "path": "packages/core/db/migrations/R__fn_advisor_save_section.sql", "lines": 514 },
 
     { "path": "packages/estate/CLAUDE.md", "bytes": 4312 },
 
     { "path": "packages/finance/CLAUDE.md", "bytes": 14070 },
-
-
 
     { "path": "packages/finance/db/migrations/R__fn_advisor_review.sql", "lines": 1198, "_reason": "S4r4 acceptable/accept_via je Alert-Art (bewusst so entschieden), Kopf + 2 Zeilen" },
 
@@ -118,20 +114,13 @@
 
     { "path": "scripts/CLAUDE.md", "bytes": 10683 },
 
-    { "path": "scripts/build/CLAUDE.md", "bytes": 2328 },
-
-    { "path": "scripts/build/lib/build_helpers.ps1", "lines": 2210, "_reason": "Listen im Chat r4-listen; S4r4 Relay-Kette leer -> Folge-Schritt (NO_REPLY)" },
+    { "path": "scripts/build/CLAUDE.md", "bytes": 1317 },
 
     { "path": "scripts/contract_lint.ps1", "lines": 3304, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28) + R4-n8n Check 33 Patch-Mount-Regeln (subpath <id>@<N8N_VERSION>)" },
 
-    { "path": "scripts/dev/hitl_gate_test.ps1", "lines": 1310 },
-
-    { "path": "scripts/dev/real_ingress_test.ps1", "lines": 1298 },
-
-    { "path": "scripts/dev/test_n8n_state.ps1", "lines": 1515 },
+    { "path": "scripts/dev/test_n8n_state.ps1", "lines": 1359 },
 
     { "path": "tests/CLAUDE.md", "bytes": 8064 },
-
 
     { "path": "tests/agent/core/orch_cases.json", "lines": 729 },
 
@@ -154,19 +143,11 @@
 
     { "agent": "agent.guide / Guide Agent", "tools": 5, "description_chars": 3021, "longest_description": 1118 },
 
-    { "agent": "agent.guide / Guide Agent (personal)", "tools": 1, "description_chars": 316, "longest_description": 316 },
-
     { "agent": "agent.monitor / Monitor Agent", "tools": 6, "description_chars": 5739, "longest_description": 2452 },
 
     { "agent": "agent.orchestrator.main_route / Orchestrator agent", "tools": 7, "description_chars": 7250, "longest_description": 1648 },
 
     { "agent": "agent.paperless_assistant / Document Agent", "tools": 4, "description_chars": 966, "longest_description": 299 }
   ],
-  "stickies": [
-    { "sticky": "agent.orchestrator.main_route / Doc: Agent + Modell + Send", "chars": 6234 },
-
-    { "sticky": "agent.orchestrator.main_route / Doc: Callback-Handler (Owner + Member)", "chars": 7863 },
-
-    { "sticky": "core.sub_send_onboarding_menu / Doc: Überblick", "chars": 4381 }
-  ]
+  "stickies": []
 }

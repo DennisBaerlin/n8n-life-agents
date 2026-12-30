@@ -26,6 +26,8 @@ export interface LoadedE2eCase { file: string; agent: string; spec: E2eCase }
 // Mit Ordner, denn e2e_cases gibt es bei zwei Paketen. Teile (e2e_cases_loan) gehören zur selben Suite.
 const E2E_SUITE_AGENT: Record<string, string> = {
   'career/career_e2e_cases': 'career_advisor', 'core/monitor_e2e_cases': 'monitor', 'core/services_e2e_cases': 'guide',
+  // Die Plan-Werkzeuge des Kerns, die nur dieser Berater führt.
+  'core/plan_e2e_cases': 'finance_advisor',
   'estate/e2e_cases': 'estate_advisor', 'finance/e2e_cases': 'finance', 'finance/advisor_e2e_cases': 'finance_advisor',
 };
 

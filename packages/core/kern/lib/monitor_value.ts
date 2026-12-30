@@ -1,5 +1,5 @@
-// Gemeinsames der Wächter: Wert aus dem Netz beschaffen und den Test vor der Karte zeigen. Werkzeuge und Zeitplan rufen dasselbe, damit der
-// Test prüft, was später läuft. Zwilling von scripts/build/lib/monitor_helpers.ps1.
+// Gemeinsames der Wächter: Wert aus dem Netz beschaffen und den Test vor der Karte zeigen. Werkzeuge und Zeitplan rufen dasselbe, damit der Test
+// prüft, was später läuft.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { CardLine, CardValue, CronContext, Json, JsonObject, ModelReply, ReadContext, ToolRefusal } from '../../../../provisioning/kern/src/types.ts';
 import { answerText, lostSearch, stripFences } from './model_answer.ts';

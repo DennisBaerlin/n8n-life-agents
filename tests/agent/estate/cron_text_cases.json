@@ -20,6 +20,7 @@
     ],
     "expect_buttons": [
       "core.reminders.btn_off"
-    ]
+    ],
+    "expect_data": ["cron_off:review_register"]
   }
 ]

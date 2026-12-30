@@ -1,5 +1,5 @@
 // Die eine Morgen-Nachricht je Person: alles, was heute dran ist und nicht eilt. Wer sie bekommt, Text und Knöpfe entscheidet allein
-// core.fn_morning_claim; ohne eigenen Schalter, denn abgeschaltet wird je Sache. Zwilling von packages/core/build/workflows/cron.core_morning.ps1.
+// core.fn_morning_claim; ohne eigenen Schalter, denn abgeschaltet wird je Sache.
 import { defineCron, KernError, type CronContext, type JsonObject, type ReadyMessage } from '../../../../provisioning/kern/src/types.ts';
 import { packageKnowledge } from '../lib/manifests.ts';
 

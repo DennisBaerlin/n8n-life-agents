@@ -1,5 +1,4 @@
-// Fertigen Bericht eines Zeitplans vom Modell freundlicher formulieren lassen. Zwilling von New-AdvisorPhrasingTail
-// (scripts/build/lib/build_helpers.ps1).
+// Fertigen Bericht eines Zeitplans vom Modell freundlicher formulieren lassen.
 import type { CronContext } from '../../../../provisioning/kern/src/types.ts';
 import { answerText } from './model_answer.ts';
 

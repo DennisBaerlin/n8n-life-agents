@@ -63,7 +63,7 @@ Der Anteil eines Ziels je Konto sind getaggte Buchungen plus Reserve-Journal; de
   - Der erste Fold, der schreibt: nur im bestätigten Write und nur, was die Karte gezeigt hat.
   - Festgehaltene Entscheidung statt reiner Warnung, denn der Berater muss wissen, dass er schweigt.
   - Kein Bestätiger im Eintrag: Die Write-fn kennt den Tippenden nicht, Tipps von Mitgliedern sieht der Owner am Gate (`owner_info`, beim Ändern des Ziels `owner_approval`).
-  - Reihenfolge und zwei Knöpfe gibt n8n *Send and Wait* vor; die Alternative bietet darum erst der Buchhalter nach dem Abbrechen an.
+  - Reihenfolge und Knöpfe sind auf jeder Karte gleich; die Alternative bietet darum erst der Buchhalter nach dem Abbrechen an.
   - Kein Freitext-Grund, weil die Karte nur Knöpfe kennt.
 - **Vertagt (privates Backlog):** Ziel-Geld aus dem FIRE-Topf herausrechnen; Buchwert als Ersatz für einen fehlenden Depot-Kurs in der Reserve-Deckung (im Gesamtvermögen gibt es ihn schon).
 

@@ -26,6 +26,7 @@
     "expect_buttons": [
       "career.jobcard.btn_off"
     ],
+    "expect_data": ["job:up:1:", "job:down:2:", "rem:off:score_jobs"],
     "expect_sql": [
       {
         "sql": "SELECT count(*) FROM core.notification_state WHERE source = 'career:jobs' AND state = 'fired' AND expires_at IS NULL;",

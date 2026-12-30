@@ -3498,7 +3498,7 @@
 ## agent.fn_run_overview
 - `agent.fn_run_overview(p jsonb) -> jsonb`
 - jsonb-Keys: content, errors, limit, run_id
-- agent.fn_run_overview(p) (READ-ONLY) — Läufe des Dienstes provisioning/kern für `lifeagents runs` Eingabe p: {limit? (1..200, Standard 20), errors? (nur gescheiterte), run_id? (ein Lauf mit Schritten), content? (Texte dazu)}. Rückgabe Liste, neueste zuerst: {ok:true, runs:[{run_id, kind, name, state, error_code, started_at, finished_at, ms, steps (Zahl), parent_run_id}]}. Mit run_id: {ok:true, run:{…, task?, output?}, steps:[{seq, kind, name, ok, code, ms, input_tokens, output_tokens, content?}]} | {ok:false, error:'unknown_run'} (auch bei einer Kennung, die keine UUID ist). task, output und content nur mit content = true; nach runtime.run_content_days sind sie leer. Tests: tests/db/core/test_fn_run_overview.sql
+- agent.fn_run_overview(p) (READ-ONLY) — Läufe des Dienstes provisioning/kern für `lifeagents runs` Eingabe p: {limit? (1..200, Standard 20), errors? (nur gescheiterte), run_id? (ein Lauf mit Schritten), content? (Texte dazu)}. Rückgabe Liste, neueste zuerst: {ok:true, runs:[{run_id, kind, name, state, error_code, started_at, finished_at, ms, steps (Zahl), parent_run_id}]}. Mit run_id: {ok:true, run:{…, task?, output?}, steps:[{seq, kind, name, ok, code, ms, input_tokens, output_tokens, content?}]} | {ok:false, error:'unknown_run'} (auch bei einer Kennung, die keine UUID ist). Ein fertiger Zeitplan-Lauf steht nicht in der Liste, nur unter seiner run_id: core.llm_probe allein füllte sie sonst alle 40 Minuten. task, output und content nur mit content = true; nach runtime.run_content_days sind sie leer. Tests: tests/db/core/test_fn_run_overview.sql
 
 ## agent.fn_run_park
 - `agent.fn_run_park(p jsonb) -> jsonb`

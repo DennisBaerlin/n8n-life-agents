@@ -69,7 +69,12 @@ try {
         Move-Item -LiteralPath $aside -Destination $tools
     }
     # OWNER_CHAT_ID=0 (.env-Stummel): Ein Bau darf aus einem "0" im JSON keinen Platzhalter machen. Leer oder kein Zahlenwert bricht ab.
-    $zeroWf = 'agent.tool_show_list'; $zeroJson = (Get-ChildItem (Join-Path $sandbox 'packages\core\workflows') -Filter "*-$zeroWf.json").FullName
+    # Das "0" bekommt der Bauplan im Wegwerf-Repo: Kein Ablauf, der in n8n bleibt, traegt von sich aus eines.
+    $zeroWf = 'core.sub_send_chat_prompt'; $zeroJson = (Get-ChildItem (Join-Path $sandbox 'packages\core\workflows') -Filter "*-$zeroWf.json").FullName
+    $zeroDef = Join-Path $sandbox "packages\core\build\workflows\$zeroWf.ps1"
+    $defText = [System.IO.File]::ReadAllText($zeroDef, $u8); $shipped = [System.IO.File]::ReadAllText($zeroJson, $u8)
+    [System.IO.File]::WriteAllText($zeroDef, $defText.Replace("mode = 'runOnceForEachItem'; ", "mode = 'runOnceForEachItem'; probe = '0'; "), $u8)
+    [void](Invoke-Script $build @('-Only', $zeroWf))
     $zeroText = [System.IO.File]::ReadAllText($zeroJson, $u8)
     [System.IO.File]::WriteAllText((Join-Path $sandbox '.env'), "OWNER_CHAT_ID=0`n", $u8)
     $r = Invoke-Script $build @('-Only', $zeroWf)
@@ -81,6 +86,7 @@ try {
         $r = Invoke-Script $build @('-Only', $zeroWf)
         Assert-Case ($r.code -ne 0 -and $r.out -match 'keine Zahl' -and [System.IO.File]::ReadAllText($zeroJson, $u8) -ceq $zeroText) "Bau mit OWNER_CHAT_ID='$bad' bricht ab" "(Exit $($r.code))"
     }
+    [System.IO.File]::WriteAllText($zeroDef, $defText, $u8); [System.IO.File]::WriteAllText($zeroJson, $shipped, $u8)
     [System.IO.File]::WriteAllText((Join-Path $sandbox '.env'), "OWNER_CHAT_ID=909000000000001`n", $u8)
     $fnGen = Join-Path $sandbox 'scripts\gen_fn_catalog.ps1'; $fnMd = Join-Path $sandbox 'docs\fn_catalog.md'
     $r = Invoke-Script $fnGen @('-Verify')
@@ -167,19 +173,20 @@ try {
     Assert-Case ($r.json -and -not $r.msg) 'Platzhalter-Wert 0 bricht nicht ab' $r.msg
     # Set-Felder: zwei Tupel in einer Zeile (`,@('a',..) ,@('b',..)`) liest PowerShell als verschachtelte Liste; das Feld haette dann einen
     # Listen-Namen und keinen Wert, und n8n setzt es still nicht. Der Bau bricht mit Workflow und Knoten ab.
-    $fieldWf = [ordered]@{ name = 'agent.probe'; nodes = @((Build-Return @(0, 0) @( ,@('ok', 'true', 'boolean') ,@('form', 'text', 'string') ) -Name 'Return probe')); connections = [ordered]@{}; settings = [ordered]@{} }
-    $msg = ''; try { [void](Save-WorkflowFile $fieldWf 'agent.probe' $wfOut '') } catch { $msg = $_.Exception.Message }
+    function Save-Fields([string]$Name, [object[]]$Fields) {
+        $wf = [ordered]@{ name = $Name; nodes = @((Build-Set 'Return probe' @(0, 0) $Fields)); connections = [ordered]@{}; settings = [ordered]@{} }
+        try { [void](Save-WorkflowFile $wf $Name $wfOut '') } catch { $_.Exception.Message }
+    }
+    $msg = Save-Fields 'agent.probe' @( ,@('ok', 'true', 'boolean') ,@('form', 'text', 'string') )
     Assert-Case ($msg -match "'agent\.probe'.*'Return probe'") 'Set-Feld mit verschachteltem Namen: Abbruch nennt Workflow und Knoten' $msg
-    $okWf = [ordered]@{ name = 'agent.probe2'; nodes = @((Build-Return @(0, 0) @(
+    $msg = Save-Fields 'agent.probe2' @(
         ,@('ok', 'true', 'boolean')
         ,@('form', 'text', 'string')
-    ) -Name 'Return probe')); connections = [ordered]@{}; settings = [ordered]@{} }
-    $msg = ''; try { [void](Save-WorkflowFile $okWf 'agent.probe2' $wfOut '') } catch { $msg = $_.Exception.Message }
+    )
     Assert-Case (-not $msg) 'Tupel je Zeile: kein Abbruch' $msg
-    # Crons ruft kein anderer Workflow per ID auf: ihr Fehlen bricht den Bau nicht ab, sondern muss als Drift erscheinen.
-    $crons = @(Get-ChildItem (Join-Path $sandbox 'packages\core\workflows') -Filter '*.cron_*.json' | Where-Object Name -notlike '*.test_harness.json' | Sort-Object Name)
-    Assert-Case ($crons.Count -ge 3) 'drei Cron-Workflows als Versuchsobjekte da' "($($crons.Count))"
-    $edited = $crons[0]; $invisible = $crons[1]; $deleted = $crons[2]
+    # Den Eingang der App ruft kein anderer Workflow per ID auf: Sein Fehlen bricht den Bau nicht ab, sondern muss als Drift erscheinen.
+    $edited, $invisible, $deleted = @('core.sub_send_messages', 'core.sub_send_chat_prompt', 'core.main_app_serve' | ForEach-Object { Get-ChildItem (Join-Path $sandbox 'packages\core\workflows') -Filter "*-$_.json" })
+    Assert-Case ($edited -and $invisible -and $deleted) 'drei Workflows als Versuchsobjekte da'
     $text = [System.IO.File]::ReadAllText($edited.FullName, $u8)
     [System.IO.File]::WriteAllText($edited.FullName, ([regex]'"name": "').Replace($text, '"name": "von Hand ', 1), $u8)
     $text = [System.IO.File]::ReadAllText($invisible.FullName, $u8)

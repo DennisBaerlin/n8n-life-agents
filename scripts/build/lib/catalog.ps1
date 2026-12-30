@@ -12,8 +12,7 @@
 #   - Build-ComposedCatalog: setzt die Fragmente einer Sprache (nach Paket-`ord`) + Kopf zur getrackten
 #     packages/core/seed/capabilities_catalog/<lang>.md zusammen (Kopf-Quelle des Install-Compose) und faehrt die
 #     Telegram-Laengen-Assert. Der Installer komponiert zur Laufzeit nur die aktiven Pakete (seed_data.sh).
-# Eine Kategorie erscheint nur, wenn ein Tool des Pakets sie per _manifest.Category = <id> nutzt (forward-
-# declaration erlaubt). Jedes deutsche Beispiel ist verbatim eine reale Routing-Case-Utterance (Drift-Check);
+# Jedes deutsche Beispiel ist verbatim eine reale Routing-Case-Utterance (Drift-Check);
 # die Uebersetzungen tragen dieselbe Aussage.
 
 # GENERATED-Marker je Fragment-File (beim Compose gestrippt, sonst Literal-Text im /help).
@@ -89,20 +88,6 @@ function Find-CatalogExamplesWithoutCase {
     return $missing
 }
 
-# --- Findet Tool-Categories, die nicht im catalog-Block des eigenen Pakets deklariert sind ---
-# Harter Verify-FAIL (faengt Tippfehler-Categories) + Cross-Paket-Leck-Schutz.
-# $PkgManifests: hashtable name -> @{Category} (Tools dieses Pakets). $DeclaredIds: string[] der catalog.categories[].id.
-function Find-UndeclaredCategories {
-    param([Parameter(Mandatory)]$PkgManifests, [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$DeclaredIds)
-    $missing = @()
-    foreach ($name in (Sort-Ordinal @($PkgManifests.Keys))) {
-        $cat = $PkgManifests[$name].Category
-        if (-not $cat) { continue }
-        if ($DeclaredIds -notcontains $cat) { $missing += "$name -> '$cat'" }
-    }
-    return $missing
-}
-
 # --- Fehlende Pflicht-Texte eines catalog-Blocks (Titel/Beschreibung je Kategorie, Titel/Body je Tail) ---
 function Find-MissingCatalogTexts {
     param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)]$CatalogMeta)
@@ -118,25 +103,19 @@ function Find-MissingCatalogTexts {
 
 # --- Rendert das Katalog-Fragment eines Pakets in einer Sprache (deterministisch -> stabiler Hash) ---
 # $CatalogMeta: der manifest.json-`catalog`-Block (.categories[{id,ord}], .tail[{id,ord}]).
-# $PkgManifests: hashtable name -> @{Category} der Tools dieses Pakets.
 # Rueckgabe: Fragment-Markdown (frontmatter-los, fuehrender GENERATED-Kommentar; eof = ein '\n').
 function Build-CatalogFragment {
     param(
         [Parameter(Mandatory)][string]$Package,
         [Parameter(Mandatory)]$CatalogMeta,
-        [Parameter(Mandatory)]$PkgManifests,
         [Parameter(Mandatory)][string]$Lang,
         [Parameter(Mandatory)][string]$RepoRoot
     )
-    $used = @{}
-    foreach ($name in @($PkgManifests.Keys)) { $c = $PkgManifests[$name].Category; if ($c) { $used[[string]$c] = $true } }
-
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.AppendLine($script:CatalogGeneratedComment)
     [void]$sb.AppendLine('')
-    # Kategorien nach ord; nur rendern, wenn ein Tool des Pakets sie nutzt. Beispiele ex1..ex3, soweit im Katalog.
+    # Kategorien nach ord. Beispiele ex1..ex3, soweit im Katalog.
     foreach ($c in (@($CatalogMeta.categories) | Sort-Object { [int]$_.ord }, { $_.id })) {
-        if (-not $used.ContainsKey([string]$c.id)) { continue }
         $base = "$Package.help.$($c.id)"
         [void]$sb.AppendLine('## ' + (Get-CatalogText $RepoRoot "$base.title" $Lang))
         [void]$sb.AppendLine((Get-CatalogText $RepoRoot "$base.description" $Lang))
@@ -183,12 +162,11 @@ function Build-ComposedCatalog {
     $md = ($sb.ToString() -replace "`r`n", "`n").TrimEnd() + "`n"
 
     # /help-Chunking-Invariante: /help splittet den Text an `## `-Kategorie-Grenzen in mehrere Telegram-
-    # Nachrichten (Code-Node `Split help` im Orchestrator) + sendet sie per-Item. Telegram-Hardfail bei 4096 -> hier
+    # Nachrichten (provisioning/kern/src/ingress/help.ts). Telegram-Hardfail bei 4096 -> hier
     # build-time je Block + Index hart begrenzen, damit der Runtime-Greedy-Packer jeden Chunk per Konstruktion < 4096
     # haelt. Keine Packer-Duplikation: der Build sichert nur die Block-/Index-Invariante, der Runtime
-    # packt. Format-Mirror: $tx + Index-Aufbau unten == der JS-Transform/Index in `Split help`
-    # (packages/core/build/workflows/agent.orchestrator.ps1); die Index-Zeile ist core.help.index.
-    $PackBudget = 4000   # 4096 - (n/N)-Praefix(<=16) - Marge; spiegelt `const PACK_BUDGET` im Split-help-Code-Node.
+    # packt. Format-Mirror: $tx + Index-Aufbau unten == der Transform/Index in help.ts; die Index-Zeile ist core.help.index.
+    $PackBudget = 4000   # 4096 - (n/N)-Praefix(<=16) - Marge; spiegelt `const PACK_BUDGET` in help.ts.
     $tx = { param($s) ($s -replace '(?m)^##\s*', '> ') -replace '(?m)^#\s*', '' }           # exakt der Runtime-Transform
     $parts    = $md -split '(?m)(?=^## )'                                                   # [Praeambel, Block1, Block2, ...]
     $preamble = $parts[0]

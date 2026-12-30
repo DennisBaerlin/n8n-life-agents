@@ -31,7 +31,7 @@
 
   <!-- Telegram (Internet) -->
   <path d="M47 170 a17 17 0 0 1 2 -34 a24 24 0 0 1 44 -8 a20 20 0 0 1 16 42 Z" fill="var(--bg-soft)" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round" transform="translate(-22 0)"/>
-  <text class="lbl" x="114" y="152" data-t="reach.telegram" data-wrap="15" data-lh="23" data-max="2" data-valign="middle"/>
+  <text class="lbl" x="114" y="152" data-t="reach.internet" data-wrap="15" data-lh="23" data-max="2" data-valign="middle"/>
 
   <!-- Weg: Tunnel durch den unveränderten Router -->
   <g data-variant="tunnel">

@@ -1,5 +1,6 @@
-// Ergebnis eines Schreib-Werkzeugs ohne Bestätigung, für das Modell. Sätze wörtlich aus Build-ToolCancelled (scripts/build/lib/hitl.ps1);
-// test/tool_messages.test.ts vergleicht sie mit allen gebauten Werkzeugen. Warum sie so lauten, steht dort.
+// Ergebnis eines Schreib-Werkzeugs ohne Bestätigung, für das Modell. Abbruch und Ablauf haben eigene Sätze, sonst rät das Modell (es vermutete einen
+// Technikfehler). Das Verbot, neu aufzurufen, steht hier und nicht nur im Prompt: Sonst kam nach „Abbrechen“ im selben Lauf dieselbe Karte noch
+// einmal. Mit handoff_task_id gilt genau ein Satz ohne Rückfrage: Der Eintrag kommt über Liste und Abfolge wieder.
 import type { CardSummary, JsonObject } from './types.ts';
 
 const STOP = 'Nothing was saved. Do NOT call this tool again in this turn.';

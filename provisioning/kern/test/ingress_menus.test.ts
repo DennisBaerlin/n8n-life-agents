@@ -1,8 +1,6 @@
 // Zwillings-Probe der festen Menüs: Dieselbe Datenbank füttert die gebauten n8n-Abläufe (ihre eigenen Abfragen, Code- und Sende-Knoten)
-// und die Fassung im Kern; verglichen werden Text, Knöpfe und Empfänger.
+// und die Fassung im Kern; verglichen werden Text, Knöpfe und Empfänger (fixtures/shipped/ingress_menus.json).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { makeRenderer, textAccess } from '../src/card_text.ts';
 import { makeIngress } from '../src/ingress/ingress.ts';
@@ -22,15 +20,16 @@ import type { Turn } from '../src/ingress/turn.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, FnName, Json, JsonObject, Queryable, Renderer, Sender, TelegramOut } from '../src/types.ts';
 import { cronBench, runCode, shippedSend } from './cron_bench.ts';
-import { CHILD, collectLog, commandIngress, freshDb, household, OWNER, PARTNER, REPO, runSql, seedRegistries, STRANGER, text } from './helpers.ts';
+import { CHILD, collectLog, commandIngress, freshDb, household, OWNER, PARTNER, runSql, seedCronLabels, seedRegistries, STRANGER, text } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
-import type { Items } from './tool_bench.ts';
+import { builtNodes, coreValues, evaluate, nodeOf } from './tool_bench.ts';
+import type { Items, ShippedValues } from './tool_bench.ts';
 
 let db: Db;
 let admin: Queryable;
 let drop: () => Promise<void>;
 let bench: ReturnType<typeof cronBench>;
+let values: ShippedValues & { check(): void };
 
 const LANGS = [['de', 'de-DE'], ['en', 'en-GB'], ['ko', 'ko-KR']] as const;
 const PARTNER_2 = 900504;
@@ -42,17 +41,13 @@ before(async () => {
     [JSON.stringify({ person_id: 'kern_tom', first_name: 'Tom', last_name: 'Beispiel', role: 'partner', birth_date: '1984-01-02', telegram_user_id: PARTNER_2, language: 'de', persona: 'butler', as_of: '2026-06-11' })]);
   for (const pkg of ['core', 'finance', 'career', 'estate']) {
     await seedRegistries(admin, pkg);
-    // Wie _seed_cron_labels (provisioning/lib/seed_data.sh).
-    const { cron_labels } = JSON.parse(readFileSync(join(REPO, 'packages', pkg, 'manifest.json'), 'utf8')) as { cron_labels: JsonObject };
-    await admin.many(`INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled, mandatory)
-      SELECT k, $1, 'household', true, false FROM jsonb_array_elements_text($2::jsonb->'list') k
-      UNION ALL SELECT k, $1, 'household', true, true FROM jsonb_array_elements_text($2::jsonb->'mandatory') k
-      UNION ALL SELECT k, $1, 'person', (v->>'default_enabled')::boolean, false FROM jsonb_each($2::jsonb->'person') e(k, v) WHERE k <> '_comment'`, [pkg, JSON.stringify(cron_labels)]);
+    await seedCronLabels(admin, pkg);
   }
   await admin.many("UPDATE core.advisors SET readiness_fn = 'finance.fn_plan_readiness', gaps_fn = 'finance.fn_plan_gap_count' WHERE domain = 'finance'");
   bench = cronBench({ db, admin }, undefined as unknown as Mocks);
+  values = coreValues('ingress_menus', (await admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d);
 });
-after(async () => { await drop?.(); });
+after(async () => { await drop?.(); values?.check(); });
 
 interface Out { chat: string; text: string; buttons: (string | undefined)[][][] }
 const flat = (m: Menu): Pick<Out, 'text' | 'buttons'> => ({ text: m.text, buttons: m.buttons.map((row) => row.map((b) => [b.text, b.data])) });
@@ -92,12 +87,14 @@ function shippedOnboarding(row: JsonObject, start: JsonObject): Out {
 }
 
 test('onboarding: die reine Bau-Funktion ist der Zwilling des gebauten Textes, über Rolle, Stand, Pakete, Plan, Bereich und Fertig-Karte', async () => {
-  const keys = (await admin.many<{ key: string }>("SELECT key FROM core.ui_texts WHERE lang = 'en'")).map((r) => r.key);
+  // Texte und Abschnitte von damals: Ein später geänderter Satz oder ein neuer Abschnitt sagt nichts über den Aufbau des Menüs.
+  const keys = (await admin.many<{ key: string }>("SELECT key FROM core.ui_texts WHERE lang = 'en' AND key ~ '^core[.]next_step[.]|[.](onboarding|plan_step|plan_ready|package)[.]'")).map((r) => r.key);
   const catalogs = await Promise.all(LANGS.map(async ([lang, locale]): Promise<{ t: Record<string, string>; r: Renderer }> => {
-    const t = (await admin.one<{ t: Record<string, string> }>('SELECT core.fn_ui_texts($1, $2::text[]) AS t', [lang, keys]))!.t;
+    const t = await values.recorded(`Texte ${lang}`, async () => (await admin.one<{ t: Record<string, string> }>('SELECT core.fn_ui_texts($1, $2::text[]) AS t', [lang, keys]))!.t);
     return { t, r: makeRenderer({ lang, locale, t }, {}) };
   }));
-  const seeded = (await admin.one<{ r: OnboardingState['overview'] }>('SELECT core.fn_onboarding_overview($1) AS r', [String(OWNER)]))!.r.sections!;
+  const seeded = await values.recorded('Abschnitte', async () => (await admin.one<{ r: OnboardingState['overview'] }>('SELECT core.fn_onboarding_overview($1) AS r', [String(OWNER)]))!.r.sections!
+    .map((s) => ({ ...s, changed_at: null })));
   assert.ok(seeded.length > 10 && seeded.some((s) => s.per_user) && seeded.some((s) => !s.per_user));
   const done: Record<string, (s: { package: string; key: string }, i: number) => string> = {
     nothing: () => 'unknown', core: (s) => (s.package === 'core' ? 'completed' : 'unknown'),
@@ -126,14 +123,20 @@ test('onboarding: die reine Bau-Funktion ist der Zwilling des gebauten Textes, �
   ];
   const texts = new Set<string>();
   let n = 0;
-  for (const overview of views) for (const rows of plans) for (const [area, card] of targets) {
-    // Schritt und Sprache wechseln mit; teilerfremde Längen bringen jedes Paar zusammen.
-    const step = steps[n % 5]!;
-    const { t, r } = catalogs[n++ % 3]!;
-    const mine = flat(onboardingMenu({ overview, plans: rows, step }, r, area, card));
-    const theirs = shippedOnboarding({ overview, plans: rows, step, example: step.example ?? null, t } as unknown as JsonObject, { chat_id: String(OWNER), area: area ?? '', done_area: card?.area ?? '', done_mode: card?.mode ?? '' });
-    assert.deepEqual(mine, { text: theirs.text, buttons: theirs.buttons }, JSON.stringify({ overview: { ...overview, sections: overview.sections?.map((s) => s.status).join() }, rows, step, area, card }));
-    texts.add(mine.text);
+  for (const [area, card] of targets) {
+    const compared = values.group(`Einrichtung, Bereich ${area ?? 'keiner'}, fertig ${card ? `${card.area} ${card.mode}` : 'nichts'}`);
+    for (const overview of views) for (const rows of plans) {
+      // Schritt und Sprache wechseln mit; teilerfremde Längen bringen jedes Paar zusammen.
+      const step = steps[n % 5]!;
+      const { t, r } = catalogs[n++ % 3]!;
+      const mine = flat(onboardingMenu({ overview, plans: rows, step }, r, area, card));
+      await compared.same(mine, () => {
+        const theirs = shippedOnboarding({ overview, plans: rows, step, example: step.example ?? null, t } as unknown as JsonObject, { chat_id: String(OWNER), area: area ?? '', done_area: card?.area ?? '', done_mode: card?.mode ?? '' });
+        return { text: theirs.text, buttons: theirs.buttons };
+      }, JSON.stringify({ overview: { ...overview, sections: overview.sections?.map((s) => s.status).join() }, rows, step, area, card }));
+      texts.add(mine.text);
+    }
+    compared.end();
   }
   assert.ok(texts.size > 500, `nur ${texts.size} verschiedene Texte`);
 });
@@ -145,8 +148,7 @@ test('onboarding: der Sender liest dieselben Stände, je Betrachter und Sprache;
       const { d, sent } = menus();
       await sendOnboarding(d, String(chat), area);
       const start = { chat_id: String(chat), area, done_area: '', done_mode: '' };
-      const row = await query(ONBOARDING, 'Read onboarding status', { Start: start });
-      assert.deepEqual(sent, [shippedOnboarding(row, start)], `${chat} ${area}`);
+      assert.deepEqual(sent, [await values.recorded(`Einrichtung ${chat} ${area}`, async () => shippedOnboarding(await query(ONBOARDING, 'Read onboarding status', { Start: start }), start))], `${chat} ${area}`);
     }
   }
   const { d, sent, rows } = menus({ host: (real) => ({ ...failing('fn_onboarding_overview')(real), fn: () => Promise.reject(new KernError('db', 'db_unreachable')) }) });
@@ -169,19 +171,19 @@ test('onboarding: Die Antwort eines Laufs erreicht das Menü mit der Kopfzeile e
 // ---- Erinnerungen -------------------------------------------------------------------------------------------------
 test('reminders: Zwilling je Betrachter mit Zeitplan-Texten, Pause, Pflicht und fehlendem Paket; Lesefehler ohne Knöpfe, fehlende Einstellung laut', async () => {
   const flow = 'core.sub_send_reminders_menu';
-  const shipped = async (chat: number, failed = false): Promise<Out> => {
+  const shipped = (chat: number, failed = false) => values.recorded(`Erinnerungen ${chat}${failed ? ' ohne Datenbank' : ''}`, async (): Promise<Out> => {
     const start = { chat_id: String(chat) };
     const items = { Start: start, 'Read texts': await query(flow, 'Read texts', { Start: start }) };
     const [built] = runCode(builtNodes('core', flow), 'Build menu', [failed ? {} : await query(flow, 'Read reminders', items)], { Start: [start], 'Read texts': [items['Read texts']] });
     if (failed) return { chat: String(chat), text: String(built!.text), buttons: [] };
     return pick(shippedSend('core', flow, built!.owner ? 'Send owner menu' : 'Send member menu', { ...items, 'Build menu': built! }, built));
-  };
+  });
   const plans = ['5 8 * * *', '30 7 * * 1-5', '0 9 1,15 * *', '0 9 2 1,4,7,10 *', '*/5 * * * *', '0 9 1 2 *', '0 9 * * 6', '0 9 * 3 *', '0 9 1 * 1'];
   const crons = await admin.many<{ key: string }>("SELECT c.key FROM core.config c JOIN core.cron_labels l ON l.cron_key = c.key WHERE c.category = 'schedule' ORDER BY l.scope DESC, c.key");
   for (const [i, { key }] of crons.entries()) await bench.setConfig('schedule', key, plans[i % plans.length]!);
   await bench.setConfig('cron_enable', 'remind_loan_end', 'false');
   await admin.many("UPDATE core.package_registry SET status = 'inactive' WHERE package = 'career'");
-  await admin.many("INSERT INTO agent.reminder_pause (person_id, until_date) VALUES ('kern_lena', core.fn_today() + 3)");
+  await admin.many("INSERT INTO agent.reminder_pause (person_id, until_date) VALUES ('kern_lena', '2035-03-08')");
   for (const chat of [OWNER, PARTNER, PARTNER_2, STRANGER]) {
     const { d, sent } = menus();
     await sendReminders(d, String(chat));
@@ -206,15 +208,15 @@ test('language, persona: Zwilling je Empfänger und Person, mit Vorschlag, unbek
     const { d, sent } = menus();
     await sendLanguagePicker(d, p);
     const Start = { person_id: p.personId, chat_id: p.chatId, mode: p.mode, suggest: p.suggest ?? '' };
-    const row = await query('core.sub_send_language_picker', 'Load picker text', { Start });
-    assert.deepEqual(sent, [pick(shippedSend('core', 'core.sub_send_language_picker', 'Send language picker', { Start }, row))]);
+    assert.deepEqual(sent, [await values.recorded(`Sprache ${JSON.stringify(p)}`, async () =>
+      pick(shippedSend('core', 'core.sub_send_language_picker', 'Send language picker', { Start }, await query('core.sub_send_language_picker', 'Load picker text', { Start }))))]);
   }
   for (const [personId, chat] of [['kern_erika', OWNER], ['kern_lena', PARTNER], ['kern_tom', PARTNER_2]] as const) {
     const { d, sent } = menus();
     await sendPersonaPicker(d, personId, String(chat));
     const Start = { person_id: personId, chat_id: String(chat) };
-    const row = await query('core.sub_send_persona_picker', 'Load picker text', { Start });
-    assert.deepEqual(sent, [pick(shippedSend('core', 'core.sub_send_persona_picker', 'Send persona picker', { Start }, row))], personId);
+    assert.deepEqual(sent, [await values.recorded(`Persönlichkeit ${personId}`, async () =>
+      pick(shippedSend('core', 'core.sub_send_persona_picker', 'Send persona picker', { Start }, await query('core.sub_send_persona_picker', 'Load picker text', { Start }))))], personId);
   }
 });
 
@@ -222,39 +224,39 @@ test('language, persona: Zwilling je Empfänger und Person, mit Vorschlag, unbek
 test('cost: Zwilling des gebauten Textes in jeder Sprache; der Sender zeigt leeren und gefüllten Stand, dem Mitglied nur den Hinweis, nach einem Lesefehler die Ausrede', async () => {
   const flow = 'core.sub_send_cost_report';
   const [rich, plain]: CostReport[] = [{
-    ok: true, data_since: '2026-12-09', converted: { currency: 'EUR', as_of: '2026-12-24', d7_total: 10.5, d30_total: '40.2', projected_month: 50 },
+    ok: true, data_since: '2035-12-09', converted: { currency: 'EUR', as_of: '2035-12-24', d7_total: 10.5, d30_total: '40.2', projected_month: 50 },
     periods: { d7: { total_usd: 12.345, avg_per_day_usd: 1.76, change_pct: 12.5 }, d30: { total_usd: 1234.5, projected_month_usd: 2000, days_covered: 17, unpriced_requests: 2 } },
     by_workflow: [{ workflow: 'agent.finance', usd_d7: 7, usd_d30: 9 }, { workflow: 'agent.a-very.long_name<here>', usd_d7: null, usd_d30: 1 }, { other: true, usd_d7: 1, usd_d30: 2 }],
     by_model: [{ model: 'claude-sonnet-5-5', usd_d7: 3, usd_d30: 4 }, { model: 'claude-opus-6', usd_d7: 1, usd_d30: 1 }, { model: '', usd_d7: 0, usd_d30: 0 }],
     kinds_d7: [{ kind: 'input', usd: 3, pct: 40 }, { kind: 'cache_read', usd: 0, pct: 0 }, { kind: 'output', usd: 2, pct: 60 }],
-    insights: { cold_starts_d7: 3, cold_start_usd_d7: 1.2, top_day: '2026-12-20', top_day_usd: 4, cache_hit_pct_d7: 88 },
+    insights: { cold_starts_d7: 3, cold_start_usd_d7: 1.2, top_day: '2035-12-20', top_day_usd: 4, cache_hit_pct_d7: 88 },
   }, {
     ok: true, data_since: '2026-10-01', by_workflow: [], by_model: [], kinds_d7: [], insights: { cold_starts_d7: 0, top_day: null, cache_hit_pct_d7: null },
     periods: { d7: { total_usd: 0, avg_per_day_usd: null, change_pct: -3 }, d30: { total_usd: 0, projected_month_usd: 0, days_covered: 30, unpriced_requests: 0 } },
   }];
-  const shipped = async (chat: number, rep?: CostReport): Promise<Out> => {
+  const shipped = (what: string, chat: number, rep?: CostReport) => values.recorded(`Kosten ${what}`, async (): Promise<Out> => {
     const Start = { chat_id: String(chat) };
     const row = rep ? { rep: rep as unknown as JsonObject } : await query(flow, 'Read report', { Start });
     const [built] = runCode(builtNodes('core', flow), 'Build message', [row], { Start: [Start], 'Read texts': [await query(flow, 'Read texts', { Start })] });
     return { chat: String(chat), text: String(built!.text), buttons: [] };
-  };
+  });
   const labels = { finance: 'Finanzen <1>' };
   for (const [lang] of LANGS) {
     await bench.setLang(0, lang);
     await admin.many("UPDATE core.ui_texts SET text = 'Finanzen <1>' WHERE key LIKE '%.wf.finance'");
     const costKeys = (await admin.many<{ key: string }>("SELECT key FROM core.ui_texts WHERE key LIKE 'core.cost.%' AND lang = 'en'")).map((r) => r.key);
     const r = await textAccess(admin).texts({ chatId: String(OWNER), keys: costKeys });
-    for (const rep of [rich!, plain!]) assert.equal(costMessage(rep, labels, r), (await shipped(OWNER, rep)).text, lang);
+    for (const rep of [rich!, plain!]) assert.equal(costMessage(rep, labels, r), (await shipped(`${rep === rich ? 'voll' : 'leer'} ${lang}`, OWNER, rep)).text, lang);
   }
   await bench.setLang(0, 'de');
   const send = async (chat: number, o?: Parameters<typeof menus>[0]): Promise<Out[]> => { const { d, sent } = menus(o); await sendCost(d, String(chat)); return sent; };
-  assert.deepEqual(await send(OWNER), [await shipped(OWNER)]);
+  assert.deepEqual(await send(OWNER), [await shipped('ohne Zeilen', OWNER)]);
   await admin.many(`INSERT INTO core.llm_usage (id, ts, wf, model, keepalive, input_tokens, output_tokens, status)
     SELECT '100000000000' || i || '-aaaaaa-00000' || i, now() - make_interval(days => i), 'agent.finance', 'claude-sonnet-5-5', false, 1000000, 100000, 200 FROM generate_series(1, 3) i`);
   const [filled] = await send(OWNER);
-  assert.deepEqual(filled, await shipped(OWNER));
+  assert.deepEqual(filled, await shipped('mit Zeilen', OWNER));
   assert.ok(filled!.text.includes('Finanzen &lt;1&gt;') && filled!.text.includes('Sonnet 5.5'));
-  assert.deepEqual(await send(PARTNER), [await shipped(PARTNER)]);
+  assert.deepEqual(await send(PARTNER), [await shipped('für ein Mitglied', PARTNER)]);
   assert.deepEqual(await send(OWNER, { host: failing('fn_get_llm_cost_report') }), [{ chat: String(OWNER), text: text('core.cost.load_failed'), buttons: [] }]);
 });
 
@@ -275,12 +277,12 @@ test('share_plan: jeder Erwachsene bekommt eine Notiz für seine Morgen-Nachrich
 
 // ---- Geführte Abfolge ---------------------------------------------------------------------------------------------
 const ROLLOUT = 'core.sub_plan_rollout_next';
-async function shippedStep(step: JsonObject, footer: string): Promise<Out> {
+const shippedStep = (what: string, step: JsonObject, footer: string) => values.recorded(`Schritt ${what}`, async (): Promise<Out> => {
   const nodes = builtNodes('core', ROLLOUT);
   const [split] = runCode(nodes, 'Split messages', [{ r: JSON.stringify({ messages: [step] }) }], { Start: [{ footer_key: footer }] });
   const [built] = runCode(nodes, 'Build message', [await query(ROLLOUT, 'Load texts', {}, split)], { 'Split messages': [split!] });
   return pick(shippedSend('core', ROLLOUT, (built!.buttons as Json[]).length >= 2 ? 'Send two' : 'Send one', { 'Build message': built! }));
-}
+});
 
 // Merker, die für immer gelten; der Claim reserviert sie nur auf Zeit.
 const kept = async (source: string): Promise<string[]> =>
@@ -307,7 +309,7 @@ test('rollout: ein echter Schritt gilt erst nach der Zustellung und steht dann i
   assert.equal(await rolloutNext(ok.d, p), true);
   assert.deepEqual(await kept('plan_rollout'), ['finance:household:3:0']);
   const msg = [{ kind: 'tpl', value: 'core.rollout.scan_offer' }];
-  assert.deepEqual(ok.sent, [await shippedStep({ chat_id: p.chatId, msg, buttons: [{ text_key: 'core.rollout.btn_scan', data: 'plan:scan:finance:3' }] }, p.footerKey)]);
+  assert.deepEqual(ok.sent, [await shippedStep('aus der Datenbank', { chat_id: p.chatId, msg, buttons: [{ text_key: 'core.rollout.btn_scan', data: 'plan:scan:finance:3' }] }, p.footerKey)]);
   assert.deepEqual(ok.calls.slice(1), [{ agent: 'agent.finance_advisor' }, { agent: 'orchestrator', via: 'agent.finance_advisor' }].map((to) => ({ fn: 'agent.fn_note_proactive_turn', params: { chat_id: p.chatId, ...to, msg } })));
   const again = menus();
   await rolloutNext(again.d, p);
@@ -325,10 +327,10 @@ test('rollout: jede Form einer Nachricht wie in n8n; Bild zuerst, ohne Bild der 
     await rolloutNext(m.d, { chatId: String(OWNER), footerKey, skip: false, agent: '', runStartedAt: '' });
     return { sent: m.sent, latches: await kept('kern_test') };
   };
-  const lines = [{ kind: 'tpl', value: 'core.rollout.finish' }, null, [{ kind: 'date', value: '2026-12-24' }, { kind: 'key', value: 'core.rollout.watch_offer' }]];
-  for (const [one, footer] of [[step({}), ''], [step({ lines }), 'core.reminders.card_footer'], [step({ buttons: buttons.slice(1, 2), latches: [], latch: { source: 'kern_test', key: 'c' } }), '']] as const) {
+  const lines = [{ kind: 'tpl', value: 'core.rollout.finish' }, null, [{ kind: 'date', value: '2035-12-24' }, { kind: 'key', value: 'core.rollout.watch_offer' }]];
+  for (const [what, one, footer] of [['mit drei Knöpfen', step({}), ''], ['mit Zeilen und Fuß', step({ lines }), 'core.reminders.card_footer'], ['mit einem Knopf', step({ buttons: buttons.slice(1, 2), latches: [], latch: { source: 'kern_test', key: 'c' } }), '']] as const) {
     const { sent, latches } = await run([one, step({ buttons: [] })], footer);
-    assert.deepEqual(sent, [await shippedStep(one, footer)]);
+    assert.deepEqual(sent, [await shippedStep(what, one, footer)]);
     assert.deepEqual(latches, one.latch ? ['c'] : ['a', 'b']);
   }
   const picture = step({ picture: { domain: 'finance' } });

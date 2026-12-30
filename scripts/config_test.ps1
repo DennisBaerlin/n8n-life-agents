@@ -20,9 +20,10 @@
 #       (b) jede Manifest-Modell-Zeile wird von mindestens einem Workflow gelesen (jede Zeile in config list wirkt), und ein
 #           model.<key> steht nur in einem Paket (core.config UNIQUE(category,key));
 #       (c) jeder Anthropic-HTTP-Knoten (url */v1/messages) geht ueber den LLM-Gateway (nie api.anthropic.com), traegt kein
-#           Modell-Literal und liest das Modell aus einem Config-Knoten; findet (4) keinen solchen Knoten, ist das ein Fehler;
+#           Modell-Literal und liest das Modell aus einem Config-Knoten; findet (4) keinen solchen Knoten, ist das ein Fehler,
+#           solange core in n8n laeuft;
 #           Dienst kern: configKey und modelId(<db>, '<pkg>', '<key>') sind die Leser, beide mit Manifest-Zeile; kein Modell-Name
-#           und kein api.anthropic.com in einer Quelle.
+#           und kein api.anthropic.com in einer Quelle (die Adresse nur im Modell-Zugang des Rahmens, config.ts und model.ts).
 #       (d) die Bau-Zeit-Helfer Get-PackageConfig/Get-AnthropicModel duerfen im Bau-Code nicht vorkommen.
 #   (5) Modell-Register packages/core/seed/ai_models.json (Quelle des Selector-Baus): mode chat|embedding, chat <=>
 #       selector_index, Chat nur Anthropic, Chat-Nummern lueckenlos 1..n, und jeder Manifest-model.*-Standard ist dort
@@ -173,12 +174,22 @@ Write-Host "  (2) $entries Config-Eintraege geprueft ($($schedules.Count) Zeitpl
 # ---------- (3) Zeitplan-Platzhalter <-> schedule-Zeilen ----------
 foreach ($e in (Test-ConfigReadScanner)) { Fail $e }
 # Zeitplan- und Modell-Angaben der Pakete im Dienst kern, fuer (3) und (4)
-$kernReads = @(); $kernCount = 0
+$kernReads = @(); $kernCount = 0; $coreInKern = $false
+# Modell-Name oder Adresse des Anbieters im Code. Die Adresse kennt nur der Modell-Zugang des Rahmens, einen Modell-Namen niemand.
+function Get-KernModelIssue([string]$Rel, [string]$Text) {
+    $rx = if ($Rel -cin 'provisioning/kern/src/config.ts', 'provisioning/kern/src/model.ts') { "['""``]claude-" } else { "['""``]claude-|api\.anthropic\.com" }
+    if ($Text -match $rx) { "${Rel}: '$($Matches[0])' im Code -- Modell per configKey oder modelId zur Laufzeit lesen, Aufrufe gehen ueber ctx.model" }
+}
+foreach ($c in @(
+        @{ rel = 'provisioning/kern/src/ingress/router.ts'; ts = "const m = 'claude-zz';"; bad = $true }, @{ rel = 'provisioning/kern/src/ingress/router.ts'; ts = "fetch('https://api.anthropic.com/v1')"; bad = $true }
+        @{ rel = 'provisioning/kern/src/model.ts'; ts = "const m = 'claude-zz';"; bad = $true }, @{ rel = 'provisioning/kern/src/model.ts'; ts = "const A = 'https://api.anthropic.com';"; bad = $false })) {
+    if ([bool](Get-KernModelIssue $c.rel $c.ts) -ne $c.bad) { Fail "Selbst-Assert Modell im Dienst: '$($c.ts)' in $($c.rel) -> erwartet Fund=$($c.bad) -- Erkennung defekt" }
+}
 foreach ($pkgDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) {
     foreach ($src in (Get-KernSources $pkgDir.FullName)) {
-        $kernCount++
+        $kernCount++; if ($pkgDir.Name -ceq 'core') { $coreInKern = $true }
         foreach ($r in (Get-TsReads $src.Text $pkgDir.Name)) { if ($r.kind -eq 'ts') { $r.where = $src.Rel; $kernReads += $r } }
-        if ($src.Text -match "['""``]claude-|api\.anthropic\.com") { Fail "$($src.Rel): '$($Matches[0])' im Code -- Modell per configKey oder modelId zur Laufzeit lesen, Aufrufe gehen ueber ctx.model" }
+        foreach ($e in (Get-KernModelIssue $src.Rel $src.Text)) { Fail $e }
     }
 }
 # Die Lese-Stellen einer Kategorie im Dienst; jede braucht einen festen Key und ihre Zeile im Manifest.
@@ -312,7 +323,7 @@ foreach ($f in $srcFiles) {
         }
     }
 }
-if ($httpCount -eq 0) { Fail "(4) kein Anthropic-HTTP-Knoten (url */v1/messages) gefunden — der Modell-Literal-Waechter liefe still leer (Selektor pruefen)" }
+if ($httpCount -eq 0 -and -not $coreInKern) { Fail "(4) kein Anthropic-HTTP-Knoten (url */v1/messages) gefunden — der Modell-Literal-Waechter liefe still leer (Selektor pruefen)" }
 Write-Host "  (4) $refCount Modell-Bezuege + $httpCount Anthropic-HTTP-Knoten + $kernCount Dienst-Quellen geprueft; $($readKeys.Count) Keys gelesen, $($modelKeys.Count) Manifest-Modell-Zeilen"
 
 # ---------- (5) Modell-Register packages/core/seed/ai_models.json ----------

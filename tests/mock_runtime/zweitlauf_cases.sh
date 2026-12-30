@@ -106,8 +106,7 @@ zl_deploy_stubs() {   # zl_deploy_stubs <arbeitsordner mit core.env, in/, repo/>
   lifeagents_env_file() { printf '%s/%s.env' "$LIFEAGENTS_DIR" "$1"; }
   require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
   _list_existing_creds() { printf '[]'; }; _build_cred_remap() { printf '{}'; }; _resolve_owner_chat_id() { printf 4242; }
-  _schedule_placeholder_map() { local none='{}'; printf '%s' "${ZL_SCHED_MAP:-$none}"; }; _hitl_chat_approval() { _HITL_CHAT_APPROVAL_VAL=false; }
-  pg_su_psql() { echo x >> "$ZL/psql.log"; [ -z "${ZL_QUIET_FAIL:-}" ] || return 1; printf '%s\n' "${ZL_QUIET:-[]}"; }   # nur die Liste der stillen Zeitgeber (quiet_schedule_cases.sh)
+  _schedule_placeholder_map() { local none='{}'; printf '%s' "${ZL_SCHED_MAP:-$none}"; }
   _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
   _wf_deploy_context() { printf 'ctx-test'; }; n8n_input_dir() { printf '%s' "$LIFEAGENTS_DIR/in"; }
   retire_stale() { :; }
@@ -121,7 +120,7 @@ zl_deploy() (   # zl_deploy <anzahl-dateien> -> Anzahl jq-Starts; gepatchte Date
       > "$r/repo/packages/core/workflows/wf$i-core.cron_$i.json"
   done
   [ -z "${ZL_EXTRA:-}" ] || printf '%s' "$ZL_EXTRA" > "$r/repo/packages/core/workflows/wfT-core.main_t.json"
-  printf 'INGRESS_ID_KEY=test-fake-ingress-key\n%s\n' "${ZL_ENV_LINE:-}" > "$r/core.env"
+  printf 'INGRESS_ID_KEY=test-fake-ingress-key\n' > "$r/core.env"
   : > "$ZL/jq.log"
   zl_deploy_stubs "$r"
   n8n_set_published() { return 0; }
@@ -145,3 +144,20 @@ ZL_EXTRA='{"name":"core.main_t","nodes":[{"id":"n1","type":"n8n-nodes-base.teleg
 eq ZL.datei-ohne-id-eingang-abgeleitet "$(_ingress_uuid test-fake-ingress-key n1)" \
   "$("$ZL_REALJQ" -r '.nodes[0].id' "$ZL/out/wfT-core.main_t.json" 2>/dev/null)"
 eq ZL.datei-ohne-id-nicht-im-zustand 'wf1,wf2' "$(cut -f1 "$ZL/state" | sort | paste -sd,)"
+
+# Erinnerungs-Fenster im Ausdruck der Sende-Knoten ("ohne Ton" ausserhalb): die Stunden stehen mitten im Text, nicht als ganzer Wert.
+# shellcheck disable=SC2016  # n8n-Ausdruck, keine Shell-Variable
+ZL_WIN='{"id":"wfT","name":"core.main_t","nodes":[{"id":"a","parameters":{"q":"={{ $now.hour < __CFG_GENERAL_REMINDERS_FROM__ || $now.hour >= __CFG_GENERAL_REMINDERS_UNTIL__ }}"}}]}'
+zl_win() { ZL_EXTRA="$ZL_WIN" ZL_SCHED_MAP="$1" zl_deploy 1 >/dev/null
+  if [ -f "$ZL/out/wfT-core.main_t.json" ]; then "$ZL_REALJQ" -r '.nodes[0].parameters.q' "$ZL/out/wfT-core.main_t.json"; else printf 'nichts eingespielt'; fi; }
+# shellcheck disable=SC2016  # n8n-Ausdruck, keine Shell-Variable
+eq ZL.fenster-stunden-im-ausdruck '={{ $now.hour < 9 || $now.hour >= 21 }}' "$(zl_win '{"__CFG_GENERAL_REMINDERS_FROM__":"9","__CFG_GENERAL_REMINDERS_UNTIL__":"21"}')"
+eq ZL.fenster-ohne-wert-bricht-ab 'nichts eingespielt' "$(zl_win '{"__CFG_GENERAL_REMINDERS_FROM__":"9"}')"
+
+# Eine geaenderte Fenster-Stunde geht an alle Pakete (welches neu eingespielt wird: RK.fenster-spielt-core-neu-ein); jede andere general-Einstellung nicht.
+# shellcheck disable=SC2329  # die Ersatz-Funktionen ruft config_cli.sh
+zl_cfg() ( # shellcheck source=/dev/null
+  . "$ROOT/provisioning/lib/config_cli.sh"; _cfg_psql() { printf 'core\nfinance\n'; }; _cfg_redeploy_pkg() { printf '%s ' "$1"; }
+  _cfg_apply_schedule "$1" "$2" )
+eq ZL.fenster-geaendert-alle-pakete 'core finance ' "$(zl_cfg general reminders_from)"
+eq ZL.andere-einstellung-nichts '' "$(zl_cfg general monitor_pause_days)"

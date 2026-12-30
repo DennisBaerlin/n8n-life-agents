@@ -147,7 +147,7 @@ Erscheint statt der Übersicht manchmal eine **FritzBox-Seite** (Anmeldung oder 
 - **Die Zahlen kommen direkt von deinem Server auf dein Handy.** Telegram öffnet nur das Fenster; die Inhalte laufen nicht über die Telegram-Server. Aus dem Internet lädt die Seite nur ein kleines Hilfsprogramm von Telegram (für Farben, Zurück-Knopf und Anmeldung), keine deiner Daten.
 - **Jeder Abruf wird geprüft.** Telegram gibt der App einen unterschriebenen Ausweis mit, wer sie geöffnet hat. Dein Server prüft diese Unterschrift bei jedem Abruf, und die Datenbank entscheidet anhand deiner Rolle im Haushalt, was du sehen darfst. Ein gefälschter oder abgelaufener Ausweis bekommt keine Daten.
 - **Nichts bleibt liegen.** Die App speichert auf dem Handy nichts, und dein Server legt von diesen Abrufen keine Protokolle mit Inhalten an.
-- Der Weg ins Internet ist derselbe wie für den Chat: Dein Türsteher (Reverse Proxy) braucht dafür keine neue Regel. Mehr dazu unter [Datenschutz & Sicherheit](datenschutz.html).
+- **Der Weg von außen** läuft über den Türsteher auf deinem Rechner, per Tunnel oder FritzBox-Freigabe (siehe [Erreichbarkeit](installation.html#erreichbarkeit)). Der Chat braucht ihn nicht. Mehr dazu unter [Datenschutz & Sicherheit](datenschutz.html).
 
 ## Für Admins: an- und abschalten
 

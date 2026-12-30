@@ -93,5 +93,22 @@ $tree = New-TestTree @{ "$P/estate/manifest.json" = '{ "runtime": "kern" }'; "$P
 try { $all = @(Get-KernRoleCalls (Join-Path $tree "$P/estate") | ForEach-Object { "$($_.Fn)" }) } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
 Check 'Dienst: alsoWrites endet an seiner Klammer, ein nicht lesbarer Eintrag wird gemeldet' (($all -join ',') -eq 'estate.fn_a,') ($all -join ',')
 
+# Der Rahmen gehoert zu core: Er reicht die Rolle des Aufrufers weiter (role, call.role), gezaehlt wird an dessen Stelle. Eine Rolle als Text zaehlt.
+$frame = @'
+export const own = (deps) => ({ db: { as: (role) => deps.db.as(role) } });
+export async function card(db, r) {
+  await db.tx('host', async (q) => q.one('SELECT core.fn_frame_owner()'));
+  await db.as(r.call.role).fn(r.call.fn, r.params);
+  return db.as('core_ro').fn<{ t: string }>('core.fn_frame_texts', {});
+}
+'@
+foreach ($c in @(
+        @{ n = 'Rahmen: feste Rolle zaehlt, weitergereichte und host nicht'; ts = $frame; want = 'core_ro|core.fn_frame_texts' }
+        @{ n = 'Rahmen: selbst gebaute Rolle wird gemeldet, ohne Zeile mit leerer Rolle'; ts = 'export const a = (db, pkg) => db.as(`${pkg}_ro`).one(''SELECT core.fn_today()'');'; want = '|' })) {
+    $tree = New-TestTree @{ "$P/core/manifest.json" = '{ "runtime": "kern" }'; 'provisioning/kern/src/park.ts' = $c.ts }
+    try { $got = @(Get-KernRoleCalls (Join-Path $tree "$P/core") | ForEach-Object { "$($_.Role)|$($_.Fn)" }) -join ',' } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
+    Check $c.n ($got -ceq $c.want) $got
+}
+
 if ($fails -eq 0) { Write-Host 'PASS role_gap_lint_test' -ForegroundColor Green } else { Write-Host "role_gap_lint_test: $fails Fehler" -ForegroundColor Red }
 exit $fails

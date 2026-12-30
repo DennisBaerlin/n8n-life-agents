@@ -5,10 +5,11 @@ Fast onboarding surface for contributors — human or coding agent. The conventi
 
 ## What this project is
 
-A personal multi-agent system on self-hosted **n8n 2.50.19** + **PostgreSQL 17**. One Telegram bot feeds
-an orchestrator that routes to specialist agent sub-workflows. Agent instructions and cross-agent memory
-live in PostgreSQL (`agent.core_contexts`); workflows are build-generated into
-`packages/<pkg>/workflows/*.json` and deployed from the tracked tree (no live sync). Full picture: root
+A personal multi-agent system on self-hosted **n8n 2.50.19** + **PostgreSQL 17**. The service `kern`
+(`provisioning/kern`) fetches the messages of one Telegram bot and runs the orchestrator, the specialist agents, their tools
+and the schedules; n8n serves the overview app and three helper workflows. Agent instructions and cross-agent memory
+live in PostgreSQL (`agent.core_contexts`); the workflows are build-generated into
+`packages/core/workflows/*.json` and deployed from the tracked tree (no live sync). Full picture: root
 [CLAUDE.md](CLAUDE.md).
 
 ## Quick start
@@ -24,14 +25,14 @@ script and git hook runs in `pwsh`; the older PowerShell that ships with Windows
 3. `scripts/db_test.ps1 -Filter '*<subject>*'` — the deterministic DB tests for your own files against a throwaway Docker
    database (the full suite runs in CI; a full local run stops at once, see `scripts/lib/local_runs.ps1`).
 
-No API credits are needed for any of this. The paid LLM suites need your own Anthropic key in `.env` (`TEST_ANTHROPIC_API_KEY` for the agent suites, `ANTHROPIC_API_KEY` for `judge_eval` and `monitor_probe`).
+No API credits are needed for any of this. The paid LLM suites need your own Anthropic key in `.env` (`TEST_ANTHROPIC_API_KEY` for the agent suites, `ANTHROPIC_API_KEY` for `judge_eval`).
 
 ## Hard rules (the rest is in CLAUDE.md)
 
 - **Data integrity is law:** DB constraints/triggers → `fn_*` enforcement → tool/prompt are convenience.
-  **The LLM does not do arithmetic** — derived values are computed in the DB, never by a `$fromAI` field.
+  **The LLM does not do arithmetic** — derived values are computed in the DB, never by a field the model fills.
 - **HITL before persistent writes** as `approval_matrix` decides (exceptions: [.claude/rules/agents.md](.claude/rules/agents.md) → *Schreibzugriffe*, `packages/CLAUDE.md`), via the
-  shared `agent.tool_human_approval` gate; all writes of a tool run in one PL/pgSQL function. Finance is CQRS:
+  shared confirmation card (`provisioning/kern/src/write_tool.ts`); all writes of a tool run in one PL/pgSQL function. Finance is CQRS:
   reads via `postgres_select`, writes only via `tool_*`.
 - **Secrets never enter the repo**; no PII in the tracked tree (owner chat id is redacted to `__OWNER_CHAT_ID__`).
 - **Workflows are generated** — write `packages/<pkg>/workflows/` only via `scripts/build/build.ps1`;

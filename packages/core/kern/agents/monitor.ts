@@ -1,4 +1,4 @@
-// Wächter und Erinnerungen anlegen, ändern, löschen. Zwilling von packages/core/build/workflows/agent.monitor.ps1.
+// Wächter und Erinnerungen anlegen, ändern, löschen.
 import { defineAgent } from '../../../../provisioning/kern/src/types.ts';
 import { packageKnowledge } from '../lib/manifests.ts';
 

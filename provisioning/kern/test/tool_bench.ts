@@ -2,6 +2,7 @@
 // als Maßstab. Ein umgezogenes Paket hat keinen mehr; dort gelten feste Werte aus seinem letzten Ablauf. Eine Nachricht, ein Bild oder ein
 // Dokument an Telegram wird nur aufgezeichnet.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { drawnEmoji } from '../src/card_picture.ts';
@@ -202,6 +203,8 @@ function shippedFlow(nodes: Node[], start: JsonObject, admin: Queryable, given: 
 // ---- Agent --------------------------------------------------------------------------------------------------------
 const CHATS = [String(OWNER), 'test_e2e_1', 'test_cc01'];
 const ATTACHMENTS = [0, 1, 4, 30];
+// Wessen leere Antwort im letzten n8n-Eingang kein Fehler war: Ein Berater fragt oft nur über Karten.
+const MAY_BE_EMPTY = ['career_advisor', 'estate_advisor', 'finance_advisor'];
 const taskWith = (attachments: number): string => '[attachment file_id=x type=photo] '.repeat(attachments);
 // fixed: feste Angaben je Chat und Werkzeug, ohne '': Das versteckt nur ein Feld, und das zeigt schon tools. rounds: Runden je Zahl der Anhänge.
 export interface AgentFacts {
@@ -232,7 +235,8 @@ export function builtAgent(pkg: PackageName, agent: string): AgentFacts {
 // ---- Sollwerte eines umgezogenen Pakets ---------------------------------------------------------------------------
 // fixtures/shipped/<name>.json: je Vergleich, was der letzte gebaute Ablauf ergab; nie aus dem Kern abgeschrieben. Aufgezeichnet vor dem
 // Umzug: KERN_RECORD=<Ordner>, solange das Paket noch Abläufe hat. Wer einen Text bewusst ändert, ändert ihn dort von Hand mit.
-// Ein Tag steht als Abstand zu heute ({{heute-1}}, mit |de die Schreibweise), sonst wäre der Wert morgen falsch.
+// Ein Tag steht als Abstand zu heute ({{heute-1}}, mit |de die Schreibweise), sonst wäre der Wert morgen falsch. Ein festes Beispiel-Datum
+// eines Tests liegt darum weit weg von heute (2035).
 // Gleiche Vergleiche zählt die Reihenfolge der Datei, auch laufende Nummern stehen im Wert: Solche Dateien ganz laufen lassen, nicht mit -Name.
 const DAY = 86_400_000;
 const DAY_FORMS: Record<string, [find: RegExp, write: string]> = {
@@ -250,25 +254,73 @@ export const absoluteDays = (text: string, today: string): string => text.replac
 });
 
 type Recorded = <T>(what: string, built: () => T | Promise<T>) => Promise<T>;
-export function shippedValues(name: string, moved: boolean, today: string): { recorded: Recorded; unasked(): string[] } {
+// Viele Vergleiche, ein Sollwert. Solange es den Ablauf gibt, vergleicht same jeden einzeln; danach vergleicht end alle zusammen.
+export interface Group { same(got: unknown, built: () => unknown, label?: string): Promise<void>; end(): void }
+export interface ShippedValues { moved: boolean; recorded: Recorded; group(what: string): Group; unasked(): string[] }
+const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v);
+export function shippedValues(name: string, moved: boolean, today: string): ShippedValues {
   const file = join(import.meta.dirname, 'fixtures', 'shipped', `${name}.json`);
-  const known: JsonObject = moved ? json(file) : {};
+  const target = moved ? undefined : process.env.KERN_RECORD;
+  const known: JsonObject = !target && existsSync(file) ? json(file) : {};
   const seen = new Map<string, number>();
   const asked = new Set<string>();
-  const recorded: Recorded = async <T>(what: string, built: () => T | Promise<T>): Promise<T> => {
+  const open = new Set<string>();
+  const keyOf = (what: string): string => {
     const count = (seen.get(what) ?? 0) + 1;
     seen.set(what, count);
     const key = relativeDays(count > 1 ? `${what} (${count})` : what, today);
     asked.add(key);
-    if (moved) return JSON.parse(absoluteDays(JSON.stringify(known[key] ?? assert.fail(`${file}: kein Sollwert „${key}“`)), today)) as T;
+    return key;
+  };
+  const stored = (key: string): unknown => JSON.parse(absoluteDays(JSON.stringify(known[key] ?? assert.fail(`${file}: kein Sollwert „${key}“`)), today));
+  // Vor dem Umzug: Ein Sollwert, der dem Ablauf nicht mehr gleicht, fiele sonst erst auf, wenn es den Ablauf nicht mehr gibt.
+  const keep = (key: string, value: unknown): void => {
+    const now = JSON.parse(relativeDays(JSON.stringify(value), today)) as JsonObject;
+    if (!target) { assert.deepEqual(now, known[key], existsSync(file) ? `${file}: „${key}“ gleicht nicht dem gebauten Ablauf` : `${file} fehlt: mit KERN_RECORD aufzeichnen`); return; }
+    known[key] = now;
+    writeFileSync(join(target, `${name}.json`), `{\n${Object.entries(known).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n}\n`);
+  };
+  const recorded: Recorded = async <T>(what: string, built: () => T | Promise<T>): Promise<T> => {
+    const key = keyOf(what);
+    if (moved) return stored(key) as T;
     const value = await built();
-    if (process.env.KERN_RECORD) {
-      known[key] = JSON.parse(relativeDays(JSON.stringify(value), today));
-      writeFileSync(join(process.env.KERN_RECORD, `${name}.json`), `{\n${Object.entries(known).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n}\n`);
-    }
+    keep(key, value);
     return value;
   };
-  return { recorded, unasked: () => Object.keys(known).filter((key) => !asked.has(key)) };
+  const pack = (values: unknown[]): unknown => {
+    const text = relativeDays(JSON.stringify(sorted(plain(values))), today);
+    return text.length > 2000 ? `${values.length} Vergleiche, sha256 ${createHash('sha256').update(text).digest('hex')}` : JSON.parse(absoluteDays(text, today));
+  };
+  const group = (what: string): Group => {
+    const values: unknown[] = [];
+    open.add(what);
+    return {
+      async same(got, built, label) {
+        const want = moved ? got : await built();
+        assert.deepEqual(got, want, label);
+        values.push(want ?? null);
+      },
+      end() {
+        open.delete(what);
+        const key = keyOf(what);
+        if (moved) assert.deepEqual(pack(values), stored(key), `${what}: nicht wie im letzten gebauten Ablauf`);
+        else keep(key, pack(values));
+      },
+    };
+  };
+  return { moved, recorded, group, unasked: () => [...Object.keys(known).filter((key) => !asked.has(key)), ...open] };
+}
+// Sollwerte aus den Abläufen des Kerns, für Tests ohne Werkbank. today nur, wo ein Wert mit dem Tag wandert: Ohne die Angabe bleibt jedes Datum
+// stehen, wie es ist. check gehört in after(); ein Lauf mit -Name fragt nie alle ab.
+const NAMED_RUN = process.execArgv.some((a) => a.startsWith('--test-name-pattern'));
+export function coreValues(name: string, today = '1970-01-01'): ShippedValues & { check(): void } {
+  const values = shippedValues(name, manifestOf('core').runtime === 'kern', today);
+  return { ...values, check() { if (!NAMED_RUN) assert.deepEqual(values.unasked(), [], `fixtures/shipped/${name}.json: Sollwert ohne Vergleich`); } };
+}
+// Liest den gebauten Ablauf erst, wenn ein Vergleich ihn braucht: Nach dem Umzug fragt niemand mehr danach.
+export function once<T>(make: () => T): () => T {
+  let made: { value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
 }
 
 // ---- Werkbank -----------------------------------------------------------------------------------------------------
@@ -303,9 +355,9 @@ export interface ToolBench {
   // Der Agent wie der gebaute: Werkzeuge in Reihenfolge samt Texten, Feldern und festen Angaben, Kontext, Tore, Kostenname, leere Antwort, Runden, Gedächtnis,
   // Modell-Einstellung, Denk-Tiefe.
   // Seine Anweisung nennt nur Werkzeuge, die er hat, bei einem Berater auch die der anderen Agenten seines Pakets.
-  // differs: gewollt anderer Teil einer Beschreibung, auf beiden Seiten ausgenommen. want: bei einem umgezogenen Paket die festen Werte, das
-  // Ergebnis von builtAgent für seinen letzten Ablauf.
-  sameAgent(differs?: RegExp, want?: AgentFacts): void;
+  // differs: gewollt anderer Teil einer Beschreibung, auf beiden Seiten ausgenommen. want: builtAgent seines
+  // letzten Ablaufs, aus fixtures/shipped.
+  sameAgent(differs: RegExp | undefined, want: AgentFacts): void;
   // System-Prompt wie im Agenten-Knoten node des gebauten Ablaufs, samt Sprachregel; Rückgabe: nur der wechselnde Teil. given: siehe shippedFlow.
   sameTail(node: string, ctx: CallContext, given?: Given): Promise<string>;
   // Freigabe-Stufe im gebauten Ablauf.
@@ -383,9 +435,9 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
     async drop() {
       await drop();
       // Ein Sollwert, den kein Vergleich mehr abfragt, prüft still nichts. Ein Lauf mit -Name fragt nie alle ab.
-      if (!process.execArgv.some((a) => a.startsWith('--test-name-pattern'))) assert.deepEqual(unasked(), [], `fixtures/shipped/${o.shipped}.json: Sollwert ohne Vergleich`);
+      if (!NAMED_RUN) assert.deepEqual(unasked(), [], `fixtures/shipped/${o.shipped}.json: Sollwert ohne Vergleich`);
     },
-    sameAgent(differs, want = builtAgent(pkg, agent)) {
+    sameAgent(differs, want) {
       const { def, tools } = registry.agents.get(agent) ?? assert.fail(`${agent} nicht geladen: ${JSON.stringify(registry.problems)}`);
       const bound = (chatId: string) => tools.map((t) => {
         assert.ok('tool' in t, 'Agent als Werkzeug');
@@ -403,9 +455,7 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       };
       const { tools: _tools, ...rest } = want;
       assert.deepEqual(got, rest);
-      const call = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), `Call 'agent.${agent}'`);
-      // Agenten des Kerns ruft er ohne Vermittler, also ohne diese Angabe.
-      assert.equal(String(def.emptyOk === true), call.parameters.workflowInputs!.value!.empty_ok ?? 'false', 'emptyOk');
+      assert.equal(def.emptyOk === true, MAY_BE_EMPTY.includes(agent), 'emptyOk');
       const contexts = join(PACKAGES, pkg, 'contexts');
       const file = readdirSync(contexts).find((f) => [`${agent}_instructions.md`, `${agent}_agent_instructions.md`].includes(f)) ?? assert.fail('Anweisung fehlt');
       const named = [...readFileSync(join(contexts, file), 'utf8').matchAll(/`(tool_\w+|postgres_select|load_context|web_search|expert_panel|read_plan|read_job_matches)`/g)].map((m) => m[1]!);
@@ -416,11 +466,13 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       assert.deepEqual(named.filter((n) => !known.includes(n)), [], file);
     },
     async sameTail(node, ctx, given) {
-      const nodes = builtNodes(pkg, `agent.${agent}`);
-      const start = { chat_id: ctx.chatId, task: ctx.task };
-      const rows: Given = { [`Start agent.${agent}`]: start, 'Load Agent Context': { system_prompt: 'BASE' }, ...given };
-      const system_prompt = await shippedFlow(nodes, start, admin, rows)('Build Agent Input', 'system_prompt') as string;
-      const want = await shippedFlow(nodes, start, admin, { $json: { system_prompt } })(node, 'systemMessage');
+      const want = await recorded(`${node} von ${ctx.chatId}: ${ctx.task}`, async () => {
+        const nodes = builtNodes(pkg, `agent.${agent}`);
+        const start = { chat_id: ctx.chatId, task: ctx.task };
+        const rows: Given = { [`Start agent.${agent}`]: start, 'Load Agent Context': { system_prompt: 'BASE' }, ...given };
+        const system_prompt = await shippedFlow(nodes, start, admin, rows)('Build Agent Input', 'system_prompt') as string;
+        return shippedFlow(nodes, start, admin, { $json: { system_prompt } })(node, 'systemMessage');
+      });
       const { def } = registry.agents.get(agent)!;
       const tail = await def.promptTail!(ctx);
       assert.equal(`<<la-wf:${def.usageName}>>\nBASE${tail ? `\n\n${tail}` : ''}\n\n${REPLY_LANGUAGE_RULE}`, want);

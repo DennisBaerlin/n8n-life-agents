@@ -34,7 +34,7 @@ Write-Host ("-" * 64)
 $passed = 0; $failed = 0
 try {
 $root = '/opt/runtime_test'
-$r = Invoke-Native docker @('exec', $Container, 'sh', '-c', "rm -rf $root && mkdir -p $root/packages/core $root/tests")
+$r = Invoke-Native docker @('exec', $Container, 'sh', '-c', "rm -rf $root && mkdir -p $root/packages/core $root/tests $root/scripts/build")
 if ($r.Code -ne 0) { throw "Test-Verzeichnis im Container nicht anlegbar: $($r.Output -join ' | ')" }
 # tests/mock_llm = die echte KI-Attrappe fuer den Fall L.echter-weg; die Paket-Manifeste lesen die Paket-Fragen und -Antworten (Faelle P.*).
 $manifestPairs = @()
@@ -52,7 +52,7 @@ foreach ($d in Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory) {
     $manifestPairs += , @("packages\$($d.Name)\workflows", "packages/$($d.Name)/workflows")
 }
 # tests/backup: altes Notfallblatt (fixtures/) und sein Erzeuger old_sheet_lib.sh fuer die Schluessel-Faelle B.*.
-foreach ($pair in (@(@('provisioning', 'provisioning'), @('packages\core\locales', 'packages/core/locales'), @('tests\mock_llm', 'tests/mock_llm'), @('tests\mock_runtime', 'mock_runtime'), @('tests\backup', 'backup')) + $manifestPairs)) {
+foreach ($pair in (@(@('provisioning', 'provisioning'), @('packages\core\locales', 'packages/core/locales'), @('tests\mock_llm', 'tests/mock_llm'), @('tests\mock_runtime', 'mock_runtime'), @('tests\backup', 'backup'), @('scripts\build\layout_lint_allowlist.json', 'scripts/build/layout_lint_allowlist.json')) + $manifestPairs)) {
     $r = Invoke-Native docker @('cp', (Join-Path $RepoRoot $pair[0]), "${Container}:$root/$($pair[1])")
     if ($r.Code -ne 0) { throw "docker cp $($pair[0]) fehlgeschlagen: $($r.Output -join ' | ')" }
 }

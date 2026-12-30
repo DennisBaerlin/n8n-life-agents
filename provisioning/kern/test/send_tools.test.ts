@@ -1,6 +1,8 @@
-// sync_plan, show_list und send_handoff_overview: gegen die echte Datenbank und gegen die Knoten der gebauten n8n-Abläufe; wie die Finanz-Agenten
+// sync_plan, show_list und send_handoff_overview: gegen die echte Datenbank und gegen die Knoten der n8n-Abläufe (fixtures/shipped/send_core.json); wie die Finanz-Agenten
 // die Werkzeuge beschrieben, steht in fixtures/shipped/send_tools.json.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { listSenders, sendHandoffPicture } from '../../../packages/core/kern/lib/send_lists.ts';
 import { textAccess } from '../src/card_text.ts';
@@ -9,7 +11,7 @@ import { sendPictures } from '../src/pictures.ts';
 import { KernError } from '../src/types.ts';
 import type { CallContext, FnName, HttpClient, Json, JsonObject, TelegramOut } from '../src/types.ts';
 import { runCode, shippedSend } from './cron_bench.ts';
-import { CHILD, faultyDb, OWNER, PARTNER, runSql, seedRegistries } from './helpers.ts';
+import { CHILD, faultyDb, OWNER, PARTNER, REPO, runSql, seedRegistries } from './helpers.ts';
 import { pairs, shippedPictures } from './shipped_pictures.ts';
 import { builtNodes, builtWorkflow, evaluate, manifestOf, nodeOf, shippedTool, shippedValues, toolBench } from './tool_bench.ts';
 import type { Items, Node, ToolBench } from './tool_bench.ts';
@@ -21,7 +23,7 @@ const TRIGGERS = `SELECT label, due_date::text FROM agent.monitor_triggers WHERE
 
 let b: ToolBench;
 before(async () => {
-  b = await toolBench('core', 'finance_advisor');
+  b = await toolBench('core', 'finance_advisor', { shipped: 'send_core' });
   await seedRegistries(b.admin, D);
   await b.admin.many("UPDATE core.advisors SET handoff_item_fn = 'finance.fn_handoff_item' WHERE domain = $1", [D]);
   await b.admin.many("INSERT INTO core.chat_lists (list_key, package, handler_fn, ord) VALUES ('probe', 'finance', 'core.fn_kern_probe_list', 1)");
@@ -35,7 +37,12 @@ beforeEach(async () => {
 const down = { sendText: async () => { throw new KernError('telegram', 'tg_403', { status: 403 }); } } as unknown as TelegramOut;
 const steps = (runId: string) => b.admin.many<{ kind: string; ref: string }>('SELECT kind, ref FROM agent.run_steps WHERE run_id = $1 ORDER BY seq', [runId]);
 // Feste Angabe eines Antwort-Knotens.
-const fixed = (workflow: string, node: string, field: string) => nodeOf(builtNodes('core', workflow), node).parameters.assignments!.assignments.find((a) => a.name === field)!.value;
+const told = new Map<string, Promise<string>>();
+function fixed(workflow: string, node: string, field: string): Promise<string> {
+  const what = `${workflow}: ${node}, ${field}`;
+  if (!told.has(what)) told.set(what, b.recorded(what, () => nodeOf(builtNodes('core', workflow), node).parameters.assignments!.assignments.find((a) => a.name === field)!.value));
+  return told.get(what)!;
+}
 
 test('Beschreibung und Felder wie beim letzten n8n-Agenten', async () => {
   const { recorded, unasked } = shippedValues('send_tools', manifestOf(D).runtime === 'kern', await dayOf());
@@ -68,7 +75,7 @@ test('sync_plan mit Änderung: Karte wie in n8n; nach einem Nein steht nichts da
   // Nach „Anpassen“ mit Notiz erst fragen, wie in n8n.
   const { def } = b.tool('sync_plan');
   assert.ok(def.kind === 'write');
-  assert.equal(def.cancel?.adjustAsks === true, !fixed('agent.tool_sync_plan', 'Return cancelled', 'message').includes('do not ask: call this tool again now'));
+  assert.equal(def.cancel?.adjustAsks === true, !(await fixed('agent.tool_sync_plan', 'Return cancelled', 'message')).includes('do not ask: call this tool again now'));
 });
 
 test('sync_plan ohne Änderung: nur der Stempel, ohne Karte, wie am Tor des gebauten Ablaufs vorbei', async () => {
@@ -79,11 +86,13 @@ test('sync_plan ohne Änderung: nur der Stempel, ohne Karte, wie am Tor des geba
   assert.deepEqual(rest, { ok: true, plan_id: plan, created: [], moved: [], retired: [], skipped: [], accepted: [], unaccepted: [], changes: 0 });
   assert.deepEqual((await steps(ctx.runId)).map((s) => s.kind), ['write_started', 'write_finished']);
 
-  const { nodes, connections } = builtWorkflow('core', 'agent.tool_sync_plan');
-  const gate = nodeOf(nodes, 'Anything to confirm?') as Node & { parameters: { conditions: { conditions: { leftValue: string; rightValue: number; operator: { operation: string } }[] } } };
-  const [{ leftValue, rightValue, operator }] = gate.parameters.conditions.conditions as [{ leftValue: string; rightValue: number; operator: { operation: string } }];
-  assert.deepEqual([evaluate(leftValue, { 'Dry run': { r: { changes: 0 } } }), operator.operation, rightValue], [0, 'gt', 0]);
-  assert.deepEqual(connections[gate.name]!.main!.map((to) => to!.map((t) => t.node)), [['Build Approval Summary'], ['Sync plan (atomic)']]);
+  const gate = await b.recorded('sync_plan: Tor „Anything to confirm?“', () => {
+    const { nodes, connections } = builtWorkflow('core', 'agent.tool_sync_plan');
+    const { name, parameters } = nodeOf(nodes, 'Anything to confirm?') as Node & { parameters: { conditions: { conditions: { leftValue: string; rightValue: number; operator: { operation: string } }[] } } };
+    const [{ leftValue, rightValue, operator }] = parameters.conditions.conditions as [{ leftValue: string; rightValue: number; operator: { operation: string } }];
+    return { changes: evaluate(leftValue, { 'Dry run': { r: { changes: 0 } } }), operation: operator.operation, than: rightValue, to: connections[name]!.main!.map((to) => to!.map((t) => t.node)) };
+  });
+  assert.deepEqual(gate, { changes: 0, operation: 'gt', than: 0, to: [['Build Approval Summary'], ['Sync plan (atomic)']] });
 });
 
 test('sync_plan ohne gültigen Plan, oder ohne Karte vom Partner: Ablehnung, nichts geschrieben', async () => {
@@ -108,6 +117,16 @@ const offer = (doc: JsonObject) => runSql(b.db, `CREATE OR REPLACE FUNCTION core
 const probe = { package: D, list: ' Probe ' };
 
 const LONG = [{ key: 'a', rows: rows(38, 'Ein langer Name für ein Konto bei der Musterbank', { note: 'eine Notiz, die jede Zeile noch länger macht' }) }];
+test('show_list, Beispiel aus docs/package-contract.md: Die Karte geht durch den Verteiler und wird zu diesem Text', async () => {
+  await offer(JSON.parse(readFileSync(join(REPO, 'tests/fixtures/list_card_v1.json'), 'utf8')) as JsonObject);
+  assert.equal((await b.result('show_list', probe)).sent, true);
+  assert.equal(b.sent[0]!.args[0], ['<b>3 Versicherungen</b>', '', 'Beiträge umgerechnet zusammen 42,30\u00a0€ im Monat (ohne Kinder)', '',
+    '<b>Versicherungen</b>', '🚗 <b>Kfz Beispiel</b> · 123,90\u00a0€ · vierteljährlich, nächster Termin 01.03.2000', '📜 <b>Rechtsschutz Beispiel</b> · ⚠️ Beitrag fehlt',
+    '<blockquote expandable><b>Einzelheiten</b>', 'Kfz Beispiel: Beispiel Versicherung · gemeinsam</blockquote>',
+    '<b>Kinder</b>', '🩹 <b>Unfall Kind Beispiel</b> · 5,00\u00a0€ · monatlich', '<blockquote expandable><b>Einzelheiten</b>', 'Unfall Kind Beispiel: Kind Beispiel</blockquote>',
+    'Bei einem Eintrag fehlt noch etwas (⚠️). Soll ich das mit dir ergänzen?'].join('\n'));
+});
+
 const LISTS: [title: string, doc: JsonObject, has: RegExp][] = [
   ['mehrere Gruppen mit Summe, Marke, Einzelheiten und Frage', listDoc([
     { key: 'a', label: tpl('finance.list.group.accounts'), sum: money(2401), sum_note: tpl('finance.list.sum_note.balance'), rows: [row('Haushalt <1>', { note: 'Notiz & mehr', detail: ['Musterbank', tpl('core.list.joint')] }), row('Reise')] },
@@ -123,8 +142,8 @@ for (const [title, doc, has] of LISTS) {
   test(`show_list, ${title}`, async () => {
     await offer(doc);
     const r = await b.admin.fn('core.fn_list_card', { list: 'probe', package: D, chat_id: String(OWNER) });
-    const want = runCode(builtNodes('core', LIST), 'Render list', [{}], { 'Read list': { r: JSON.stringify(r) } })[0]!;
-    assert.deepEqual(await b.result('show_list', probe), { ok: true, sent: true, count: want.count, gaps: want.gaps, note: fixed(LIST, 'Return sent', 'note') });
+    const want = await b.recorded(title, () => runCode(builtNodes('core', LIST), 'Render list', [{}], { 'Read list': { r: JSON.stringify(r) } })[0]!);
+    assert.deepEqual(await b.result('show_list', probe), { ok: true, sent: true, count: want.count, gaps: want.gaps, note: await fixed(LIST, 'Return sent', 'note') });
     assert.deepEqual(b.sent, [{ method: 'sendText', chat: String(OWNER), args: [want.html, { html: true }] }]);
     assert.match(String(want.html), has);
     assert.ok(String(want.html).length <= 4096);
@@ -133,10 +152,10 @@ for (const [title, doc, has] of LISTS) {
 
 test('show_list, leer und Sende-Fehler: Der Satz sagt, dass nichts ankam', async () => {
   await offer(listDoc([]));
-  assert.deepEqual(await b.result('show_list', probe), { ok: true, sent: false, count: 0, note: fixed(LIST, 'Return empty', 'note') });
+  assert.deepEqual(await b.result('show_list', probe), { ok: true, sent: false, count: 0, note: await fixed(LIST, 'Return empty', 'note') });
   assert.deepEqual(b.sent, []);
   await offer(listDoc([{ key: 'a', rows: [row('Haushalt')] }]));
-  assert.deepEqual(await b.result('show_list', probe, await b.context(OWNER, { tg: down })), { ok: true, sent: false, reason: 'send_failed', note: fixed(LIST, 'Return not sent', 'note') });
+  assert.deepEqual(await b.result('show_list', probe, await b.context(OWNER, { tg: down })), { ok: true, sent: false, reason: 'send_failed', note: await fixed(LIST, 'Return not sent', 'note') });
   assert.deepEqual(b.alerts, []);
 });
 
@@ -158,9 +177,11 @@ test('Übersicht: Text und Knopf wie in n8n, danach der Merker', async () => {
   const max = await agree('Dauerauftrag <Miete>');
   const ctx = await b.context();
   assert.deepEqual(await b.result('send_handoff_overview', { domain: D }, ctx), { ok: true, sent: true, open_count: 2 });
-  const { ov, ui } = (await b.admin.one<{ ov: string; ui: string }>(nodeOf(builtNodes('core', OVERVIEW), 'Read overview').parameters.query!.replace(/^=/, ''), [JSON.stringify({ domain: D, chat_id: String(OWNER) })]))!;
-  const items = { Start: { domain: D, chat_id: String(OWNER) }, 'Read overview': { ov, ui } };
-  const want = shippedSend('core', OVERVIEW, 'Send overview', { ...items, 'Render overview': runCode(builtNodes('core', OVERVIEW), 'Render overview', [{}], items)[0]! });
+  const want = await b.recorded('Übersicht als Text', async () => {
+    const { ov, ui } = (await b.admin.one<{ ov: string; ui: string }>(nodeOf(builtNodes('core', OVERVIEW), 'Read overview').parameters.query!.replace(/^=/, ''), [JSON.stringify({ domain: D, chat_id: String(OWNER) })]))!;
+    const items = { Start: { domain: D, chat_id: String(OWNER) }, 'Read overview': { ov, ui } };
+    return shippedSend('core', OVERVIEW, 'Send overview', { ...items, 'Render overview': runCode(builtNodes('core', OVERVIEW), 'Render overview', [{}], items)[0]! });
+  });
   assert.deepEqual(b.sent.map((s) => [s.chat, s.args[0], (s.args[1] as { buttons: { text: string; data: string }[][] }).buttons.map((r) => r.map((x) => [x.text, x.data]))]), [[want.chat, want.text, want.buttons]]);
   assert.deepEqual(want.buttons, [[['Jetzt eintragen', `handoff:${D}:${max}`]]]);
   assert.deepEqual(await shown(), [`${D}:household:0:handoff:${max}`]);
@@ -224,9 +245,13 @@ const out = () => b.sent.map(({ method, chat, args }) => {
   return { method: method === 'sendText' ? 'sendMessage' : method, chat, text: o.caption ?? String(args[0]), buttons: pairs(o.buttons) };
 });
 // Leere Felder, die nur eine der beiden Fassungen mitschickt; die Vorlagen behandeln sie wie fehlende.
-const tidy = (data: unknown): unknown => JSON.parse(JSON.stringify(data, (_k, x: unknown) => (x === '' || x === null ? undefined : x)));
+const tidy = (data: unknown): Json => JSON.parse(JSON.stringify(data, (_k, x: unknown) => (x === '' || x === null ? undefined : x))) as Json;
+const shippedSequence = async (what: string, workflow: string, items: () => Promise<Items>) => b.recorded(`${what}, als Bild`, async () => {
+  const { sent, painted, out: { effect } } = await shippedPictures('core', workflow, await items(), await dayOf());
+  return { sent, painted: tidy(painted.map((p) => p.data)), effect: effect ?? '' };
+});
 const cards = async () => (await b.admin.one<JsonObject>(nodeOf(builtNodes('core', LIST), 'Read cards config').parameters.query!.replace(/^=/, '')))!;
-const drawable = (doc: JsonObject): JsonObject => ({ ...doc, card: { title: 'Titel', stamp: { kind: 'date', value: '2026-11-28' }, ...doc.card as JsonObject } });
+const drawable = (doc: JsonObject): JsonObject => ({ ...doc, card: { title: 'Titel', stamp: { kind: 'date', value: '2035-11-28' }, ...doc.card as JsonObject } });
 const goals = (n: number, more: JsonObject = {}): JsonObject => ({ key: `g${n}`, label: tpl('finance.list.group.goals'), rows: rows(n, `Ziel ${n}.`), ...more });
 const kids = { key: 'k', label: tpl('core.list.group_kids'), kid: true, rows: rows(2, 'Kind', { kid: true }) };
 const spending = { sum: money(2216.63), sum_note: tpl('finance.list.sum_note.spending') };
@@ -249,12 +274,12 @@ test('show_list als Bild: Bilder, Unterschriften, Ankündigung und Knöpfe wie i
       b.sent.length = 0;
       await offer(drawable(doc));
       const r = await b.admin.fn('core.fn_list_card', { list: 'probe', package: D, chat_id: String(OWNER) });
-      const want = await shippedPictures('core', LIST, { Start: probe, 'Read list': { r: JSON.stringify(r) }, 'Read cards config': await cards() }, await dayOf());
+      const want = await shippedSequence(title, LIST, async () => ({ Start: probe, 'Read list': { r: JSON.stringify(r) }, 'Read cards config': await cards() }));
       assert.equal(want.sent.filter((s) => s.method === 'sendPhoto').length, photos, title);
       const { ctx, painted } = await painting();
       const answer = await b.result('show_list', probe, ctx);
-      assert.deepEqual([answer.ok, answer.sent, answer.note], [true, true, fixed(LIST, 'Return sent', 'note')], title);
-      assert.deepEqual(tidy(painted), tidy(want.painted.map((p) => p.data)), title);
+      assert.deepEqual([answer.ok, answer.sent, answer.note], [true, true, await fixed(LIST, 'Return sent', 'note')], title);
+      assert.deepEqual(tidy(painted), want.painted, title);
       if (photos) assert.deepEqual(out(), want.sent, title);
       else assert.deepEqual(b.sent.map((s) => [s.method, s.args[1]]), [['sendText', { html: true }]], title);
     }
@@ -288,10 +313,11 @@ test('Übersicht als Bild: wie in n8n, danach der Merker; für die Abfolge ander
     let max = 0;
     for (let i = 1; i <= count; i++) max = await agree(`Sparziel ${i}`);
     for (const via of ['advisor', 'rollout'] as const) {
-      const start = { domain: D, chat_id: String(OWNER), via, with_effect: String(via === 'rollout') };
-      const read = (await b.admin.one<JsonObject>(nodeOf(builtNodes('core', HANDOFF), 'Read overview').parameters.query!.replace(/^=/, ''), [JSON.stringify(start)]))!;
-      const items: Items = { Start: start, 'Read overview': read, 'Read cards config': await cards() };
-      const want = await shippedPictures('core', HANDOFF, items, await dayOf());
+      const want = await shippedSequence(`${count} Einträge für ${via}`, HANDOFF, async () => {
+        const start = { domain: D, chat_id: String(OWNER), via, with_effect: String(via === 'rollout') };
+        const read = (await b.admin.one<JsonObject>(nodeOf(builtNodes('core', HANDOFF), 'Read overview').parameters.query!.replace(/^=/, ''), [JSON.stringify(start)]))!;
+        return { Start: start, 'Read overview': read, 'Read cards config': await cards() };
+      });
       assert.equal(want.sent.filter((s) => s.method === 'sendPhoto').length, photos);
       b.sent.length = 0;
       const { ctx, painted } = await painting();
@@ -303,8 +329,8 @@ test('Übersicht als Bild: wie in n8n, danach der Merker; für die Abfolge ander
         assert.equal(await sendHandoffPicture({ domain: D, chatId: String(OWNER) }, ctx), photos > 0);
         assert.deepEqual(await shown(), []);
       }
-      assert.deepEqual(tidy(painted), tidy(want.painted.map((p) => p.data)), `${count} ${via}`);
-      const effect = via === 'rollout' && want.out.effect ? [{ method: 'sendMessage', chat: String(OWNER), text: want.out.effect, buttons: [] }] : [];
+      assert.deepEqual(tidy(painted), want.painted, `${count} ${via}`);
+      const effect = via === 'rollout' && want.effect ? [{ method: 'sendMessage', chat: String(OWNER), text: want.effect, buttons: [] }] : [];
       if (photos) assert.deepEqual(out(), [...want.sent, ...effect], `${count} ${via}`);
       else assert.deepEqual(b.sent.map((s) => s.method), via === 'advisor' ? ['sendText'] : []);
     }

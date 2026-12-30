@@ -11,9 +11,8 @@
 #
 # Pruefungen (Gliederung = die `# ---`-Abschnitte in main): Platz, PostgreSQL + UTF-8, n8n + n8n-Korrekturen, Update im Chat
 # (Tick-Schleife, Release-Check, Sicherung, Versionsnummer), LLM-Gateway, Pod + Netz-Grenze (FritzBox-Weg), Credential-Dubletten,
-# Paket-Secrets, Grund-Zugaenge, Env-Datei, Ingress (Tunnel, Owner-chat_id, Orchestrator-Trigger, HTTPS, Telegram-Webhook,
-# Bestaetigen im Chat, Mini-App). Beim Ingress zaehlt das Ergebnis (Trigger aktiv + oeffentliches HTTPS erreichbar), nicht
-# welcher Proxy laeuft.
+# Paket-Secrets, Grund-Zugaenge, Env-Datei, Ingress (Tunnel, Owner-chat_id, HTTPS, Mini-App). Beim Ingress zaehlt das Ergebnis (oeffentliches
+# HTTPS erreichbar), nicht welcher Proxy laeuft. Ob der Bot Nachrichten empfaengt, sagt kern_doctor.
 # Test-Naehte: DOCTOR_PROC_ROOT (ersetzt /proc), DOCTOR_TS_TRIES, UPDATE_TICK_STATE, N8N_ENV_FILE.
 set -euo pipefail
 # UTF-8 unabhaengig von der System-Locale, auch bei direktem Aufruf auf einem LANG="C"-System.
@@ -45,12 +44,15 @@ _pass() { printf '  [ OK ] %s\n' "$*"; }
 _red()  { printf '  [FAIL] %s\n' "$(_rat "$*")"; _fail=$((_fail+1)); }
 _skip() { printf '  [SKIP] %s\n' "$*"; }
 _warn() { printf '  [WARN] %s\n' "$(_rat "$*")"; }   # Hinweis, zaehlt nicht als Fehler (optionale Funktion fehlt)
-# _rat <satz> — wartet der Bot noch seit einem Rueckweg, braechte `update` die Version zurueck, von der man gerade weg wollte.
+# _rat <satz> — bei einem offenen Rueckweg, oder wenn der Bot seit einem fertigen wartet, braechte `update` die Version zurueck, von der man gerade weg wollte.
 _rat() {
-  local t="$1" u="'lifeagents update'"
-  # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
-  if [[ $t = *"$u"* ]] && bot_wait_tag >/dev/null; then t="${t//"$u"/"'lifeagents reconfigure core' (dort „Unverändert neu anwenden“)"}"; fi
-  printf '%s' "$t"
+  local t="$1" u="'lifeagents update'" n=''
+  if [[ $t = *"$u"* ]]; then
+    # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+    if [ "$(upgrade_next_cmd)" = rollback ]; then n="'lifeagents rollback'"
+    elif bot_wait_tag >/dev/null; then n="'lifeagents reconfigure core' (dort „Unverändert neu anwenden“)"; fi
+  fi
+  printf '%s' "${t//"$u"/"${n:-$u}"}"
 }
 
 svc_active() {
@@ -58,12 +60,12 @@ svc_active() {
   if svc_is_active "$unit"; then _pass "$label aktiv ($unit)"; else _red "$label NICHT aktiv ($unit)"; fi
 }
 
-# _doctor_app_check <webhook-base> <app-path> [telegram_ok] — die Seite je Adressfamilie ueber die Domain abrufen und
+# _doctor_app_check <webhook-base> <app-path> — die Seite je Adressfamilie ueber die Domain abrufen und
 #   mit dem lokalen n8n vergleichen (common.sh reach_family/reach_assess, dieselbe Pruefung wie der Installer; Body statt
 #   Statuscode: FritzBox/Home Assistant antworten auch 200). Typischer Befund: die MyFRITZ!-Adresse hat per IPv6 die
 #   FritzBox selbst (aus dem Heimnetz ihre Oberflaeche, von unterwegs der Fernzugang). Nur WARN/SKIP, nie ROT.
 _doctor_app_check() {
-  local base="$1" app="$2" tg="${3:-0}" host ref r4 r6 kind text fams=''
+  local base="$1" app="$2" host ref r4 r6 kind text fams=''
   host="${base#https://}"; host="${host%%/*}"; host="${host%%:*}"
   ref="$(http_fp "http://127.0.0.1:${N8N_PORT}/webhook/${app}")"
   case "$ref" in
@@ -74,7 +76,7 @@ _doctor_app_check() {
   r4="$(N8N_URL="http://127.0.0.1:${N8N_PORT}" reach_family "$base" "/webhook/${app}" 4)"
   r6="$(N8N_URL="http://127.0.0.1:${N8N_PORT}" reach_family "$base" "/webhook/${app}" 6)"
   if [ "$r4" = noaddr ] && [ "$r6" = noaddr ]; then _warn "Übersicht: die Domain ${host} hat im DNS keine Adresse"; return 0; fi
-  reach_assess "$r4" "$r6" "$tg" "$host"
+  reach_assess "$r4" "$r6" "$host"
   [ "$r4" = ok ] && fams='IPv4'
   [ "$r6" = ok ] && fams="${fams:+$fams + }IPv6"
   [ "$r6" = noaddr ] && fams="${fams:+$fams; }kein IPv6-Eintrag"
@@ -210,7 +212,7 @@ _doctor_compose_tunnel() {
   local hint tries="${DOCTOR_TS_TRIES:-8}" txt
   hint="$(rt_master_cli_hint)"
   if ! rt_edge_active tailscale; then
-    _red "Tunnel: der Container tailscale läuft nicht — Telegram erreicht den Bot nicht (Start-App: Neu starten; $(rt_edge_logs_hint tailscale))"
+    _red "Tunnel: der Container tailscale läuft nicht — die Übersicht lädt nicht (Start-App: Neu starten; $(rt_edge_logs_hint tailscale))"
     return 0
   fi
   reach_ts_eval "$(_reach_ts_status)"
@@ -221,7 +223,7 @@ _doctor_compose_tunnel() {
     running)
       if reach_funnel_configured "$REACH_TS_DNS" "$(rt_edge_exec tailscale tailscale funnel status --json 2>/dev/null || true)"; then
         _pass "Tunnel steht (Tailscale angemeldet${REACH_TS_DNS:+, ${REACH_TS_DNS}})"
-      else _red "Tunnel: Funnel-Einträge fehlen oder weichen ab — Telegram erreicht den Bot nicht (${hint} reconfigure core → "'„Unverändert neu anwenden“'")"; fi ;;
+      else _red "Tunnel: Funnel-Einträge fehlen oder weichen ab — die Übersicht lädt nicht (${hint} reconfigure core → "'„Unverändert neu anwenden“'")"; fi ;;
     *)
       txt="$(reach_cli_state_text "$REACH_TS_STATE")"; txt="${txt//lifeagents reconfigure/${hint} reconfigure}"
       case "$REACH_TS_STATE" in
@@ -230,7 +232,30 @@ _doctor_compose_tunnel() {
       esac ;;
   esac
   if [ -n "$REACH_TS_KEY_DAYS" ] && [ "$REACH_TS_KEY_DAYS" -ge 0 ] 2>/dev/null && [ "$REACH_TS_KEY_DAYS" -le 14 ]; then
-    _warn "Tailscale-Anmeldung läuft in ${REACH_TS_KEY_DAYS} Tag(en) ab — danach schweigt der Bot. Im Tailscale-Konto: Machines → Gerät → "'„Disable key expiry“'
+    _warn "Tailscale-Anmeldung läuft in ${REACH_TS_KEY_DAYS} Tag(en) ab — danach lädt die Übersicht nicht mehr. Im Tailscale-Konto: Machines → Gerät → "'„Disable key expiry“'
+  fi
+}
+
+# _doctor_ingress — die Internet-Adresse: Nur die Uebersicht braucht sie, der Chat laeuft auch ohne. Der HTTPS-Reverse-Proxy ist
+#   bring-your-own, geprueft wird das Ergebnis, nicht welcher laeuft.
+_doctor_ingress() {
+  if [ -n "$DOMAIN" ]; then
+    # Jede HTTP-Antwort (auch 404 auf /) heisst "TLS-Endpunkt + Reverse Proxy erreichbar"; 000 (DNS, Zertifikat, Proxy,
+    # Port-Weiterleitung) kann voruebergehend sein -> nicht ROT.
+    local _code _whurl _app
+    _code="$(https_code "$DOMAIN")"
+    if [ "$_code" != "000" ]; then _pass "HTTPS-Ingress erreichbar (${DOMAIN}, HTTP ${_code})"
+    else _skip "HTTPS ${DOMAIN} nicht erreichbar — DNS/Cert/Reverse-Proxy/Port-Weiterleitung prüfen"; fi
+    # Mini-App „Übersicht“ (docs/package-contract.md §3.12): Handy und Laptop oeffnen die Seite direkt ueber die Domain, je
+    # Adressfamilie (Happy Eyeballs), darum je Familie getrennt pruefen. Nur WARN: Der Chat laeuft auch ohne sie.
+    _whurl="$(read_env_value "$N8N_ENV_FILE" WEBHOOK_URL 2>/dev/null || true)"
+    _app="$(_app_path)"
+    if [ -z "$_whurl" ] || [ -z "$_app" ]; then _skip "Übersicht-Check (keine WEBHOOK_URL bzw. kein INGRESS_ID_KEY)"
+    else _doctor_app_check "${_whurl%/}" "$_app"; fi
+  elif [ "$(reach_mode)" = tunnel ]; then
+    _skip "Noch keine Internet-Adresse — sie kommt mit der Tailscale-Anmeldung (Übersicht nicht geprüft)"
+  else
+    _skip "Keine Internet-Adresse — die Übersicht lädt so nicht, der Chat braucht sie nicht"
   fi
 }
 
@@ -334,7 +359,7 @@ _doctor_compose_pod() {
     fi
   fi
   if rt_probe_internal "$N8N_PORT"; then _pass "Rand erreicht n8n (gemessen aus dem internen Netz, n8n bindet $1 im Verbund)"
-  else _red "Rand erreicht n8n nicht — Telegram und Mini-App kommen nicht an (gemessen aus dem internen Netz)"; fi
+  else _red "Rand erreicht n8n nicht — die Übersicht lädt nicht (gemessen aus dem internen Netz)"; fi
   local open=0
   for p in 5432 8090 8085 8095; do
     if rt_probe_internal "$p"; then
@@ -604,102 +629,21 @@ main() {
   else _red "Env-Datei fehlt: $N8N_ENV_FILE"; fi
 
   # --- Ingress-Gesundheit (proxy-agnostisch) ---
-  # Der HTTPS-Reverse-Proxy ist bring-your-own -> doctor prueft nicht, welcher Terminierer laeuft, sondern das
-  # Outcome. Beide Checks nur bei gesetzter Domain (= Public-Ingress erwartet, Release): ohne Domain gibt es
-  # keinen oeffentlichen Eingang (dev/Substrat — die Tiers feuern ueber die Harness-Webhooks, nicht ueber
-  # Telegram), ein inaktiver Orchestrator ist dort der Normalfall -> SKIP statt Fehl-ROT.
   # Tunnel: steht der Tailscale-Weg selbst? Auch ohne Domain (die kommt erst mit der Anmeldung).
   _doctor_compose_tunnel
-  # Gleiche Pruefung wie der Pairing-Abschluss: ein verbundener Owner, dessen Workflows noch chat_id 0 oder eine alte Nummer tragen, bekommt keine Karten.
+  # Gleiche Pruefung wie der Pairing-Abschluss: ein verbundener Owner, dessen Workflows noch chat_id 0 oder eine alte Nummer tragen, bekommt keine Fehler-Warnungen.
   if [ -n "$_apikey" ] && need_cmd jq; then
     local _owner_chat _ph_left
     _owner_chat="$(_owner_chat_id_db)"
     if [ -z "$_owner_chat" ]; then _skip "Owner-chat_id in den Workflows (Owner noch nicht verbunden)"
     elif ! _ph_left="$(N8N_API_KEY="$_apikey" N8N_URL="http://127.0.0.1:${N8N_PORT}" owner_chat_placeholder_count)"; then _skip "Owner-chat_id in den Workflows (n8n-API nicht erreichbar)"
     elif [ "$_ph_left" -eq 0 ]; then _pass "Owner-chat_id in allen Workflows eingetragen"
-    else _red "${_ph_left} Telegram-Schritt(e) sind nicht auf das verbundene Telegram-Konto eingestellt — Bestätigungen kommen dort nicht an. Abhilfe: lifeagents household pair-owner"; fi
+    else _red "${_ph_left} Telegram-Schritt(e) sind nicht auf das verbundene Telegram-Konto eingestellt — Fehler-Warnungen aus n8n kommen dort nicht an. Abhilfe: lifeagents household pair-owner"; fi
   else
     _skip "Owner-chat_id in den Workflows (kein N8N_API_KEY in core.env / kein jq)"
   fi
 
-  if [ -n "$DOMAIN" ]; then
-    # (1) Kern-Check: ist der Orchestrator-Trigger aktiv? Nur dann hat n8n den Telegram-Webhook registriert
-    # -> nur dann erreicht Telegram den Bot. `_apikey` wurde oben gelesen (function-local). SKIP ohne
-    # Key/jq/API (Muster wie Dubletten).
-    if [ -n "$_apikey" ] && need_cmd jq; then
-      local _orch_state _orch_active
-      # Geteilter Helfer (common.sh, auch vom gefuehrten Ende owner_connect.sh genutzt): "<id>\t<active>".
-      _orch_state="$(n8n_orchestrator_state "$_apikey" "http://127.0.0.1:${N8N_PORT}")"
-      _orch_active="${_orch_state#*$'\t'}"
-      if [ -z "$_orch_state" ]; then _skip "Orchestrator-Aktiv-Check (n8n-API nicht erreichbar / Workflow fehlt)"
-      elif [ "$_orch_active" = "true" ]; then _pass "Orchestrator-Trigger aktiv (Telegram-Webhook registriert)"
-      else _red "Orchestrator-Trigger INAKTIV — Telegram erreicht den Bot nicht (Reverse Proxy live? dann: lifeagents reconfigure → Grundsystem → Unverändert neu anwenden; noch nie mit Telegram verbunden: lifeagents household pair-owner)"; fi
-    else
-      _skip "Orchestrator-Aktiv-Check (kein N8N_API_KEY in core.env / kein jq)"
-    fi
-
-    # (2) Public-HTTPS-Reachability: jede HTTP-Antwort (auch 404 = unser gesunder webhook-only /-Zustand)
-    # heisst "TLS-Endpunkt + Reverse Proxy erreichbar". Nur 000 (kein TLS/keine Verbindung) -> SKIP
-    # (DNS/Cert/Proxy/Port-Weiterleitung; transient -> nicht ROT, der Orchestrator-Check oben ist ROT-faehig).
-    local _code
-    _code="$(https_code "$DOMAIN")"
-    if [ "$_code" != "000" ]; then _pass "HTTPS-Ingress erreichbar (${DOMAIN}, HTTP ${_code})"
-    else _skip "HTTPS ${DOMAIN} nicht erreichbar — DNS/Cert/Reverse-Proxy/Port-Weiterleitung prüfen"; fi
-
-    # (3) Telegrams Sicht (getWebhookInfo) — der lokale HTTPS-Test besteht auch bei Hairpin-NAT/Split-DNS,
-    # waehrend Telegram von aussen nicht durchkommt. ROT nur, wenn Telegram Updates staut (pending > 0) und
-    # der letzte Zustellfehler frisch ist (< 15 Min) — dann ist der Bot taub.
-    local _tg_token _wh _wh_url _wh_pending _wh_err_date _wh_err _tg_ok=0
-    _tg_token="$(read_env_value /etc/lifeagents/core.env TELEGRAM_BOT_TOKEN 2>/dev/null || true)"
-    if [ -n "$_tg_token" ] && need_cmd jq; then
-      _wh="$(tg_api_curl "$_tg_token" getWebhookInfo -fsS --max-time 10 2>/dev/null || true)"
-      _wh_url="$(printf '%s' "$_wh" | jq -r '.result.url // ""' 2>/dev/null || true)"
-      _wh_pending="$(printf '%s' "$_wh" | jq -r '.result.pending_update_count // 0' 2>/dev/null || echo 0)"
-      _wh_err_date="$(printf '%s' "$_wh" | jq -r '.result.last_error_date // 0' 2>/dev/null || echo 0)"
-      _wh_err="$(printf '%s' "$_wh" | jq -r '.result.last_error_message // ""' 2>/dev/null || true)"
-      if [ -z "$_wh" ]; then _skip "Telegram-Webhook-Check (Telegram-API nicht erreichbar)"
-      elif [ -z "$_wh_url" ]; then _red "Telegram kennt keine Webhook-Adresse — der Bot empfängt nichts (Reparatur: lifeagents reconfigure → Grundsystem → Unverändert neu anwenden; noch nie mit Telegram verbunden: lifeagents household pair-owner)"
-      elif [ "${_wh_pending:-0}" -gt 0 ] 2>/dev/null && [ $(( $(date +%s) - ${_wh_err_date:-0} )) -lt 900 ] 2>/dev/null; then
-        _red "Telegram kann den Bot nicht erreichen (${_wh_pending} Nachricht(en) warten): ${_wh_err:-unbekannter Fehler}. Abhilfe: lifeagents telegram relink$(tg_webhook_foreign "$_wh" "$DOMAIN" && printf ' — Telegram stellt an %s zu: ein anderes System nutzt denselben Bot, relink holt ihn hierher zurück' "$(url_host "$_wh_url")")"
-      elif tg_webhook_foreign_blocking "$_wh" "$DOMAIN"; then
-        _red "Telegram stellt den Bot an $(url_host "$_wh_url") zu, nicht an ${DOMAIN} — ein anderes System nutzt denselben Bot. Abhilfe: lifeagents telegram relink (danach bekommt das andere System keine Nachrichten mehr)"
-      else _pass "Telegram stellt an ${_wh_url%%/webhook/*}/… zu"; fi
-      # Nur wenn Telegram an genau diese Domain zustellt, gilt ein IPv4-Fehlschlag in (5) als Hairpin (neutral).
-      if tg_webhook_delivers "$_wh" "$DOMAIN"; then _tg_ok=1; fi
-    else
-      _skip "Telegram-Webhook-Check (kein TELEGRAM_BOT_TOKEN in core.env / kein jq)"
-    fi
-
-    # (4) Bestaetigen im Chat: der Orchestrator-Trigger reicht jeden Knopf-Tipp an <WEBHOOK_URL>/webhook-waiting-
-    # telegram weiter — vom Server selbst ueber die Domain (common.sh hitl_route_probe; read-only, pinnt nichts).
-    # ROT nur, wenn die Chat-Knoepfe deployt sind (dann gingen Tipps still verloren); sonst WARN mit dem Weg dorthin.
-    # Deploy-Modus = core.env HITL_CHAT_APPROVAL (deploy_workflows.sh haelt ihn fuer alle Workflows fest, ohne API).
-    local _whurl _chat
-    _whurl="$(read_env_value "$N8N_ENV_FILE" WEBHOOK_URL 2>/dev/null || true)"
-    _chat="$(hitl_chat_state)"
-    if [ -z "$_whurl" ]; then _skip "Bestätigen-im-Chat-Check (keine WEBHOOK_URL in ${N8N_ENV_FILE})"
-    elif N8N_URL="http://127.0.0.1:${N8N_PORT}" hitl_route_probe "$_whurl"; then
-      if [ "$_chat" = "true" ]; then _pass "Bestätigungs-Knöpfe im Chat erreichen n8n (${_whurl%/}${HITL_ROUTE_SUFFIX})"
-      else _warn "Bestätigungs-Route erreichbar, Knöpfe aber noch als Webseiten-Link — 'lifeagents update' schaltet Bestätigen im Chat ein"; fi
-    elif [ "$_chat" = "true" ]; then
-      _red "Bestätigungs-Tipps erreichen n8n NICHT (${_whurl%/}${HITL_ROUTE_SUFFIX}) — jede Bestätigung läuft ins Leere. Reverse Proxy: ${HITL_ROUTE_SUFFIX} wie /webhook-waiting/* an n8n weiterleiten, dann 'lifeagents update'"
-    else
-      _warn "Bestätigen im Chat ist aus (Knöpfe öffnen eine Webseite): ${_whurl%/}${HITL_ROUTE_SUFFIX} erreicht n8n nicht — im Reverse Proxy ergänzen, dann 'lifeagents update'"
-    fi
-
-    # (5) Mini-App „Übersicht“ (docs/package-contract.md §3.12): Handy und Laptop oeffnen die Seite DIREKT ueber die
-    # Domain, je Adressfamilie (Happy Eyeballs) — Telegram-Webhooks laufen nur ueber IPv4, ein falscher IPv6-Weg faellt
-    # im Chat also nie auf. Darum je Familie getrennt pruefen (_doctor_app_check). Nur WARN: die App ist optional,
-    # der Chat laeuft auch ohne sie. Nichts aendern, nur lesen (GET liefert eine statische Seite ohne Daten).
-    local _app
-    _app="$(_app_path)"
-    if [ -z "$_whurl" ] || [ -z "$_app" ]; then _skip "Übersicht-Check (keine WEBHOOK_URL bzw. kein INGRESS_ID_KEY)"
-    else _doctor_app_check "${_whurl%/}" "$_app" "$_tg_ok"; fi
-  elif [ "$(reach_mode)" = tunnel ]; then
-    _skip "Noch keine Internet-Adresse — sie kommt mit der Tailscale-Anmeldung (Orchestrator-/HTTPS-Checks übersprungen)"
-  else
-    _skip "Kein Public-Ingress (keine Domain) — Orchestrator-/HTTPS-Checks übersprungen (dev/Substrat)"
-  fi
+  _doctor_ingress
 
   echo
   if [ "$_fail" -eq 0 ]; then ok "Diagnose: alle Checks grün."; else err "Diagnose: ${_fail} Check(s) ROT."; fi

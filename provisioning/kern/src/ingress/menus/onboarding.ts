@@ -1,6 +1,5 @@
-// Einrichtungs-Menü: Übersicht oder ein Bereich. Portierung des Knotens „Build menu“ und der Sende-Knoten aus
-// packages/core/build/workflows/core.sub_send_onboarding_menu.ps1, dort stehen die Gründe der Regeln; test/ingress_menus.test.ts vergleicht
-// beide.
+// Einrichtungs-Menü: Übersicht oder ein Bereich. Reihenfolge der Bereiche: Wer Daten eines anderen Pakets liest, kommt danach. Der Plan-Schritt
+// eines Beraters steht hinter den Abschnitten seines Pakets und zählt nicht zum Fortschritt.
 import { readFileSync } from 'node:fs';
 import { packageKnowledge } from '../../../../../packages/core/kern/lib/manifests.ts';
 import type { InlineButton, PackageName, Renderer } from '../../types.ts';

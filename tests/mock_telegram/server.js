@@ -28,7 +28,7 @@ const LOG_FILE = process.env.N8NTEST_MOCK_TG_LOG || '/tmp/mock_telegram.jsonl';
 // Fehlt das Dokument, bleibt alles wie bisher (1x1-PNG fuer mock_photo_*).
 const DOC_DIR = path.join(__dirname, 'docs');
 // Dateien OHNE Endung im Pfad (echte Telegram-Dokumente ohne Namensendung; Download hart application/octet-stream),
-// file_id mock_noext_<art>. Typ-Erkennung am Inhalt: agent.tool_fetch_telegram_file (infra_cases). Text erfunden.
+// file_id mock_noext_<art>. Typ-Erkennung am Inhalt: core_read_tools.test.ts im Dienst kern. Text erfunden.
 function utf16(s) { return Buffer.from(s, 'utf16le'); }
 // Dateien MIT Endung .xls im Pfad (Name .xls, Inhalt je nach Art), file_id mock_xlsname_<art>: book = xlsx-Workbook
 // (Bondora-Form, erfunden), ole = echtes altes .xls (OLE), zip = ZIP ohne xl/workbook. Download hart application/vnd.ms-excel.
@@ -205,9 +205,6 @@ function buildResult(method, body) {
       if (webhookTrack) webhookUrl = '';
       return true;
     case 'getWebhookInfo':
-      // Bestaetigen im Chat (n8n Telegram hitl/setup.js) fragt vor jedem Chat-Knopf-Send, wem der Bot-Webhook gehoert.
-      // Leere url = 'kein Webhook' -> n8n registriert seinen festen Endpunkt per setWebhook (Mock: true) und sendet
-      // callback_data-Knoepfe. (Echte Instanz: der Orchestrator-Trigger besitzt den Webhook -> kein setWebhook.)
       return { url: webhookUrl, has_custom_certificate: false, pending_update_count: 0, allowed_updates: [] };
     case 'getUpdates':
       if (body && body.offset > 0) updates = updates.filter((u) => u.update_id >= body.offset);
@@ -226,8 +223,7 @@ const failMethods = new Map();
 const hangMethods = new Set();
 // Webhook-Adresse, die getWebhookInfo meldet: GET /__webhook?url=<adresse> setzt sie ("der Bot hoert woanders", z. B.
 // tests/mock_telegram/relink_cases.sh), /__webhook?off=1 zurueck auf leer. &track=1 merkt sich zusaetzlich
-// setWebhook/deleteWebhook (sieht, ob n8n den Bot wieder anmeldet), &track=0 aus. Ohne Aufruf: leer, nichts gemerkt (n8n-Knopf-Karten
-// fragen getWebhookInfo und setzen bei leerer Adresse selbst einen Webhook; andere Suiten verlassen sich auf die leere Antwort).
+// setWebhook/deleteWebhook (sieht, ob jemand den Bot wieder an- oder abmeldet), &track=0 aus. Ohne Aufruf: leer, nichts gemerkt.
 let webhookUrl = '';
 let webhookTrack = false;
 
@@ -376,7 +372,7 @@ const server = http.createServer((req, res) => {
         result_message_id: (result && typeof result === 'object' && result.message_id) || undefined }) + '\n');
     } catch (e) { /* Logging-Fehler nie den Mock-Response kippen lassen */ }
 
-    // Per /__fail eingeschaltete Methode (mock_route_test [draft-fail]) -> HTTP 400 wie die echte Bot-API.
+    // Per /__fail eingeschaltete Methode (Fall draft-fail) -> HTTP 400 wie die echte Bot-API.
     if (hangMethods.has(method)) return;
     const fm = failMethods.get(method);
     if (fm && fm.skip > 0) fm.skip -= 1;
@@ -413,7 +409,7 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, error_code: 409, description: 'Conflict: mock webhook is active' }));
       return;
     }
-    // Magischer Fehler-Ausloeser (Modell-Phase 2, infra_cases Voice-Fehlerweg): getFile mit der file_id
+    // Magischer Fehler-Ausloeser (Fehlerweg der Sprachnachricht): getFile mit der file_id
     // 'mock_bad_file' antwortet wie die echte Bot-API bei einer unbekannten Datei (HTTP 400) -> der
     // Download-Node des Transkriptions-Tools nimmt seinen Fehler-Ausgang.
     if (method === 'getFile' && body && body.file_id === 'mock_bad_file') {

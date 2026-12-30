@@ -1,5 +1,4 @@
-// Erinnerungen des gültigen Plans mit dem Bestand abgleichen, ohne neue Version. Zwilling von agent.tool_sync_plan. Prüfen, Einordnen und
-// Zählen übernimmt allein die fn.
+// Erinnerungen des gültigen Plans mit dem Bestand abgleichen, ohne neue Version. Prüfen, Einordnen und Zählen übernimmt allein die fn.
 import { defineWriteTool } from '../../../../provisioning/kern/src/types.ts';
 import type { CardLine } from '../../../../provisioning/kern/src/types.ts';
 

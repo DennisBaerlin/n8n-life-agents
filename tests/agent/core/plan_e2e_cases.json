@@ -1,0 +1,79 @@
+[
+  {
+    "id": "pe01",
+    "name": "Erinnerungen des Plans abgleichen, Karte läuft ab",
+    "task": "Gleich bitte die Termine aus dem __E2E__ Plan Abgleich mit meinen Erinnerungen ab.",
+    "chat_id": "test_e2e_pe01",
+    "setup_sql": "SELECT pg_temp.publish_plan('__e2e_finance__', '__E2E__ Plan Abgleich', jsonb_build_array(jsonb_build_object('section_key','emergency_reserve','topic','Notreserve','content','Die Notreserve liegt auf dem Tagesgeld.')));",
+    "precondition_sql": "(SELECT count(*) FROM agent.advisor_plans WHERE domain = '__e2e_finance__' AND status = 'active') = 1",
+    "outcome": "expired",
+    "scenarios": [
+      {"match": "die Termine aus dem __E2E__ Plan Abgleich", "calls": [{"tool": "tool_sync_plan", "args": {"reminders": "[{\"label\": \"__E2E__ Zinsbindung\", \"remind_on\": \"{{date:+4m@1}}\"}]"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, angelegt ist nichts."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.monitor_triggers WHERE label = '__E2E__ Zinsbindung';",
+    "expect": 0,
+    "is_negative": false,
+    "teardown_sql": "SELECT pg_temp.restore_plan('__e2e_finance__', '__E2E__ Plan Abgleich');",
+    "sent": [
+      {"to": "880055071", "text": "Plan abgleichen\n\n• Neu: {{tag:+4m@1|de}}: __E2E__ Zinsbindung"}
+    ],
+    "notes": "Eine abgelaufene Karte legt keine Erinnerung an."
+  },
+  {
+    "id": "pe02",
+    "name": "Wunsch zum Haushalts-Plan, Ja des Mitglieds, der Owner bekommt die Info-Karte",
+    "task": "Schick bitte diesen Wunsch zum Plan: __E2E__ Bitte legt mehr für den Urlaub zurück.",
+    "chat_id": "880055200",
+    "precondition_sql": "(SELECT count(*) FROM agent.advisor_plans WHERE domain = 'finance' AND person_id IS NULL AND status = 'active' AND version = 1) = 1",
+    "outcome": "approved",
+    "scenarios": [
+      {"match": "__E2E__ Bitte legt mehr für den Urlaub zurück.", "calls": [{"tool": "tool_record_plan_wish", "args": {"wish_text": "__E2E__ Bitte legt mehr für den Urlaub zurück."}}], "final": "Dein Wunsch ist beim Owner."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.advisor_plan_wishes w JOIN agent.advisor_plans p ON p.id = w.plan_id WHERE p.domain = 'finance' AND p.status = 'active' AND w.person_id = 'lena' AND w.wish_text = '__E2E__ Bitte legt mehr für den Urlaub zurück.';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "DELETE FROM agent.advisor_plan_wishes WHERE wish_text = '__E2E__ Bitte legt mehr für den Urlaub zurück.';",
+    "sent": [
+      {"to": "880055200", "text": "Wunsch an Erika senden\n\n• Version: 1\n• Wunsch: __E2E__ Bitte legt mehr für den Urlaub zurück.\n\nDer Wunsch ändert den Plan nicht – Erika entscheidet."},
+      {"to": "880055071", "text": "Lena Beispiel hat bestätigt:\n\nWunsch an Erika senden\n\n• Version: 1\n• Wunsch: __E2E__ Bitte legt mehr für den Urlaub zurück.\n\nDer Wunsch ändert den Plan nicht – Erika entscheidet."}
+    ],
+    "notes": "Stufe owner_info. Den Wunsch räumt agent.fn_clear_e2e_data nicht, solange der Plan steht: teardown_sql."
+  },
+  {
+    "id": "pe03",
+    "name": "Wunsch zum Haushalts-Plan, Karte läuft ab",
+    "task": "Schick bitte diesen Wunsch zum Plan: __E2E__ Bitte spart weniger für das Auto.",
+    "chat_id": "880055200",
+    "precondition_sql": "(SELECT count(*) FROM agent.advisor_plans WHERE domain = 'finance' AND person_id IS NULL AND status = 'active' AND version = 1) = 1",
+    "outcome": "expired",
+    "scenarios": [
+      {"match": "__E2E__ Bitte spart weniger für das Auto.", "calls": [{"tool": "tool_record_plan_wish", "args": {"wish_text": "__E2E__ Bitte spart weniger für das Auto."}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, der Wunsch ist nicht verschickt."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.advisor_plan_wishes w JOIN agent.advisor_plans p ON p.id = w.plan_id WHERE p.domain = 'finance' AND p.status = 'active' AND w.person_id = 'lena' AND w.wish_text = '__E2E__ Bitte spart weniger für das Auto.';",
+    "expect": 0,
+    "is_negative": false,
+    "sent": [
+      {"to": "880055200", "text": "Wunsch an Erika senden\n\n• Version: 1\n• Wunsch: __E2E__ Bitte spart weniger für das Auto.\n\nDer Wunsch ändert den Plan nicht – Erika entscheidet."}
+    ],
+    "notes": "Der Owner erfährt nichts von einer abgelaufenen Karte."
+  },
+  {
+    "id": "pe04",
+    "name": "Eintrag prüfen: Korrektur, Karte läuft ab",
+    "task": "Der alte Eintrag 990082 passt nicht mehr zum Plan, merk bitte die Korrektur vor.",
+    "chat_id": "test_e2e_pe04",
+    "setup_sql": "INSERT INTO agent.handoff_tasks (id, domain, package, person_id, section_key, topic, kind, text, status, closed_at) VALUES (990082, 'finance', 'finance', agent.fn_owner_person_id(), 'emergency_reserve', 'Notreserve', 'other', '__E2E__ Notreserve auf zwei Monate', 'done', now());",
+    "precondition_sql": "(SELECT count(*) FROM agent.handoff_tasks o WHERE o.id = 990082 AND o.status = 'done' AND o.close_reason IS NULL AND NOT EXISTS (SELECT 1 FROM agent.handoff_tasks n WHERE n.follows_task_id = o.id)) = 1",
+    "outcome": "expired",
+    "scenarios": [
+      {"match": "Der alte Eintrag 990082 passt nicht mehr", "calls": [{"tool": "tool_record_handoff_correction", "args": {"handoff_task_id": "990082", "kind": "other", "text": "__E2E__ Notreserve auf fünf Monate anheben", "why": "Der Plan nennt jetzt fünf Monate."}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, der Eintrag bleibt, wie er war."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.handoff_tasks o WHERE o.id = 990082 AND o.status = 'done' AND o.close_reason IS NULL AND NOT EXISTS (SELECT 1 FROM agent.handoff_tasks n WHERE n.follows_task_id = o.id);",
+    "expect": 1,
+    "is_negative": false,
+    "sent": [
+      {"to": "880055071", "text": "Eintrag nachholen\n\nAus dem Plan-Gespräch: __E2E__ Notreserve auf fünf Monate anheben\n\nWarum: Der Plan nennt jetzt fünf Monate."}
+    ],
+    "notes": "Nur ein Tipp entscheidet: Nach dem Ablauf bleibt der alte Eintrag ungeprüft, ohne Folge-Aufgabe. Das Ja prüft ae-check-1."
+  }
+]

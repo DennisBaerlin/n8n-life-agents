@@ -96,11 +96,6 @@ ALTER TABLE core.config DROP CONSTRAINT IF EXISTS config_bounds_check;
 ALTER TABLE core.config ADD CONSTRAINT config_bounds_check CHECK (
     ((minimum IS NULL AND maximum IS NULL) OR value_type IN ('integer', 'number'))
     AND (minimum IS NULL OR maximum IS NULL OR minimum <= maximum));
--- Pakete, deren Agenten der Dienst provisioning/kern übernimmt: Kommaliste ohne Leerzeichen, 'none' = keins. Ein Leerzeichen oder
--- Großbuchstabe fände das Paket nicht und ließe es still in n8n.
-ALTER TABLE core.config DROP CONSTRAINT IF EXISTS config_kern_packages_check;
-ALTER TABLE core.config ADD CONSTRAINT config_kern_packages_check CHECK (NOT (category = 'runtime' AND key = 'kern_packages')
-    OR (value ~ '^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$' AND (default_value IS NULL OR default_value ~ '^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$')));
 
 -- model_ref / model_default_ref: value bzw. default_value, aber nur bei category='model' (sonst
 -- NULL). PG kennt keinen Fremdschluessel mit WHERE — die generierten Spalten machen ihn moeglich: darauf je ein

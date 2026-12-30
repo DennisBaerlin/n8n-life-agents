@@ -1,29 +1,31 @@
-// Zeilen, die das Modell für das System schreibt: dieselben Muster und dieselbe Zerlegung wie im gebauten n8n-Ablauf. Dazu unten die
+// Zeilen, die das Modell für das System schreibt: dieselben Muster und dieselbe Zerlegung wie im n8n-Ablauf (fixtures/shipped/markers.json). Dazu unten die
 // Telegram-Attrappe: Sie gibt Updates heraus wie Telegram beim Abholen.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { chatText, FIRST_SENTENCE, HANDOVER_LINE, MARKER_LINES, MORE_THAN_ONE_SENTENCE, splitHandover, stripMarkers } from '../src/ingress/markers.ts';
 import { specialistNames } from '../src/loader.ts';
 import { makeUpdateSource } from '../src/telegram.ts';
 import type { JsonObject, KernError } from '../src/types.ts';
 import { readLines, REPO, startMock } from './helpers.ts';
+import { builtNodes, coreValues, nodeOf, once } from './tool_bench.ts';
 
 const SPECIALISTS = await specialistNames(join(REPO, 'packages'));
+const shippedCode = (node: string): string => nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), node).parameters.jsCode!;
+const values = coreValues('markers');
+after(() => { values.check(); });
+// Erzeugt aus der Fall-Tabelle in scripts/dev/next_step_marker_test.ps1.
+const handoverCases = () => JSON.parse(/\$c\$(\[[^]*?\])\$c\$/.exec(readFileSync(join(REPO, 'tests/db/core/test_handover_line_rule.sql'), 'utf8'))![1]!) as { in: string; out: string }[];
 
-test('Abgabe ohne Nachfolger: gesendet wird dasselbe wie auf den direkten Wegen in n8n', () => {
-  const dir = join(REPO, 'packages', 'core', 'workflows');
-  const file = readdirSync(dir).find((f) => f.endsWith('-agent.orchestrator.main_route.json'))!;
-  const { nodes } = JSON.parse(readFileSync(join(dir, file), 'utf8')) as { nodes: { name: string; parameters: { jsCode?: string } }[] };
-  const code = nodes.find((n) => n.name === 'Relay onboarding cb split')!.parameters.jsCode!;
+test('Abgabe ohne Nachfolger: gesendet wird dasselbe wie auf den direkten Wegen in n8n', async () => {
   // Ohne Texte setzt der Knoten den Schlüssel ein.
   const shipped = (output: string): string => {
-    const items = new Function('$', code)(() => ({ first: () => ({ json: { output, t: {} } }) })) as { json: { text?: string } }[];
+    const items = new Function('$', shippedCode('Relay onboarding cb split'))(() => ({ first: () => ({ json: { output, t: {} } }) })) as { json: { text?: string } }[];
     return items.map((i) => i.json.text ?? '').join('\n\n').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
   };
-  const sql = readFileSync(join(REPO, 'tests/db/core/test_handover_line_rule.sql'), 'utf8');
-  const table = (JSON.parse(/\$c\$(\[[^]*?\])\$c\$/.exec(sql)![1]!) as { in: string }[]).map((c) => c.in);
+  // Aufgezeichnet wie die Antworten: Zu einem Fall, der nach dem Umzug dazukommt, gäbe es keine. Ihn prüft „Abgabe-Zeile“ unten.
+  const table = await values.recorded('Fälle der Abgabe-Zeile', () => handoverCases().map((c) => c.in));
   const more = ['Ich gebe das weiter.\nHANDOVER: finance', 'Erledigt. Den Rest gebe ich weiter.\nHANDOVER: finance', 'Zeile eins\nZeile zwei\nHANDOVER: finance', 'Welches Konto meinst du?\nHANDOVER: finance',
     'Das ist am 3. März fällig.\nHANDOVER: finance', 'Ich gebe das weiter.\nhandover: finance', 'Hier die Punkte.\nHandover: morgen', 'Weiter.\nHANDOVER: finance\nCHOICES Ja | Nein', 'HANDOVER: finance\nNoch ein Satz.', 'Handover: checklist\nWeiter.\nHANDOVER', 'Gut.'];
   let notices = 0;
@@ -32,7 +34,7 @@ test('Abgabe ohne Nachfolger: gesendet wird dasselbe wie auf den direkten Wegen 
     if (r.notice) notices++;
     const got = [r.notice, r.notice ? r.rest : r.text].filter(Boolean).join('\n');
     // Einzige Abweichung: Wo n8n nach einer zweifelhaften Abgabe gar nichts sendet, kommt hier der feste Text.
-    assert.equal(got, shipped(c) || (r.notice ? 'core.orch.handover_open' : ''), JSON.stringify(c));
+    assert.equal(got, await values.recorded(`Abgabe ${JSON.stringify(c)}`, () => shipped(c)) || (r.notice ? 'core.orch.handover_open' : ''), JSON.stringify(c));
   }
   assert.ok(notices > 10);
 });
@@ -48,9 +50,8 @@ test('Marken: dieselben Muster wie in scripts/lib', () => {
 });
 
 test('Abgabe-Zeile: dieselben Fälle wie in n8n', () => {
-  // Erzeugt aus der Fall-Tabelle in scripts/dev/next_step_marker_test.ps1. Knöpfe und nächster Schritt fallen hier zusätzlich weg.
-  const sql = readFileSync(join(REPO, 'tests/db/core/test_handover_line_rule.sql'), 'utf8');
-  const cases = JSON.parse(/\$c\$(\[[^]*?\])\$c\$/.exec(sql)![1]!) as { in: string; hand: boolean; out: string }[];
+  // Knöpfe und nächster Schritt fallen hier zusätzlich weg.
+  const cases = handoverCases();
   assert.ok(cases.length > 30);
   for (const c of cases) {
     const out = c.out.split('\n').filter((l) => !MARKER_LINES.some((re) => re.test(l))).join('\n').trim();
@@ -60,33 +61,36 @@ test('Abgabe-Zeile: dieselben Fälle wie in n8n', () => {
   assert.deepEqual([...SPECIALISTS].sort(), ['career_advisor', 'estate_advisor', 'finance', 'finance_advisor', 'guide', 'monitor', 'paperless_assistant']);
 });
 
-test('Zerlegen: Abgabe, erster Satz und Knöpfe wie im gebauten n8n-Text', () => {
-  const dir = join(REPO, 'packages', 'core', 'workflows');
-  const file = readdirSync(dir).find((f) => f.endsWith('-agent.orchestrator.main_route.json'))!;
-  const { nodes } = JSON.parse(readFileSync(join(dir, file), 'utf8')) as { nodes: { name: string; parameters: { jsCode?: string } }[] };
-  const code = nodes.find((n) => n.name === 'Relay compose')!.parameters.jsCode!;
+test('Zerlegen: Abgabe, erster Satz und Knöpfe wie im gebauten n8n-Text', async () => {
   // Nur die Hilfsfunktionen des Knotens; was er daraus zusammensetzt, prüft die Probe von compose.
-  const n8n = new Function(`${code.slice(code.indexOf('const MARK_RE'), code.indexOf('const rawFull'))}\n${/^const NOREPLY_RE = .*$/m.exec(code)![0]}\nreturn { splitHand, stripMarker, stripChoices, NOREPLY_RE };`)() as {
-    splitHand(s: string): JsonObject; stripMarker(s: string): { text: string; marked: boolean }; stripChoices(s: string): { text: string; options: string[] }; NOREPLY_RE: RegExp };
+  const n8n = once(() => {
+    const code = shippedCode('Relay compose');
+    return new Function(`${code.slice(code.indexOf('const MARK_RE'), code.indexOf('const rawFull'))}\n${/^const NOREPLY_RE = .*$/m.exec(code)![0]}\nreturn { splitHand, stripMarker, stripChoices, NOREPLY_RE };`)() as {
+      splitHand(s: string): JsonObject; stripMarker(s: string): { text: string; marked: boolean }; stripChoices(s: string): { text: string; options: string[] }; NOREPLY_RE: RegExp };
+  });
+  const shipped = (c: string) => {
+    const { splitHand, stripMarker, stripChoices, NOREPLY_RE } = n8n();
+    const [h, all] = [splitHand(c), c.split('\n')];
+    const marked = stripMarker(all.filter((l) => !NOREPLY_RE.test(l)).join('\n'));
+    const { text, options } = stripChoices(marked.text);
+    return [{ ...h, target: h.target || null }, { text, nextStep: marked.marked, noReply: all.some((l) => NOREPLY_RE.test(l)), choices: options.length ? options : null }];
+  };
   const lines = ['', 'Gern!', 'Ich gebe das weiter.', 'Das kostet z. B. ca. 5 Euro. Ich gebe es an die Finanzen weiter! Danke.', 'Fällig am 3. März 2027 bei der Beispiel GmbH. "Geprüft." Mehr folgt', 'Welches Konto?',
     'HANDOVER', 'HANDOVER: finance', '**HANDOVER:** agent.Finance_Advisor', 'handover: monitor', 'Handover: morgen', 'NEXT_STEP', ' next_step ', 'NO_REPLY',
     'CHOICES Ja | Nein', '**Choices: Ja | Nein | Später**', 'CHOICES nur eine', 'CHOICES a | b | c | d', 'CHOICES Ja | https://example.org', `CHOICES Ja | ${'x'.repeat(24)}`, `CHOICES Ja | ${'x'.repeat(25)}`, 'choices gibt es viele', 'CHOICES', 'CHOICES\r', 'Gut.\r'];
-  const cases = lines.flatMap((a) => lines.flatMap((b) => lines.map((c) => [a, b, c].join('\n'))));
   const seen = { cut: 0, shortened: 0, rest: 0, choices: 0, nextStep: 0 };
-  for (const c of cases) {
-    const h = n8n.splitHand(c);
-    const got = splitHandover(c, SPECIALISTS);
-    assert.deepEqual(got, { ...h, target: h.target || null }, JSON.stringify(c));
-    const all = c.split('\n');
-    const marked = n8n.stripMarker(all.filter((l) => !n8n.NOREPLY_RE.test(l)).join('\n'));
-    const { text, options } = n8n.stripChoices(marked.text);
-    const plain = stripMarkers(c);
-    assert.deepEqual(plain, { text, nextStep: marked.marked, noReply: all.some((l) => n8n.NOREPLY_RE.test(l)), choices: options.length ? options : null }, JSON.stringify(c));
-    if (got.cut) seen.cut++;
-    if (got.cut && got.rest && got.sentence !== got.rest) seen.shortened++;
-    if (got.rest) seen.rest++;
-    if (plain.choices) seen.choices++;
-    if (plain.nextStep) seen.nextStep++;
+  for (const a of lines) {
+    const compared = values.group(`Zerlegen, erste Zeile ${JSON.stringify(a)}`);
+    for (const c of lines.flatMap((b) => lines.map((last) => [a, b, last].join('\n')))) {
+      const [got, plain] = [splitHandover(c, SPECIALISTS), stripMarkers(c)];
+      await compared.same([got, plain], () => shipped(c), JSON.stringify(c));
+      if (got.cut) seen.cut++;
+      if (got.cut && got.rest && got.sentence !== got.rest) seen.shortened++;
+      if (got.rest) seen.rest++;
+      if (plain.choices) seen.choices++;
+      if (plain.nextStep) seen.nextStep++;
+    }
+    compared.end();
   }
   assert.ok(Object.values(seen).every((n) => n > 500), JSON.stringify(seen));
 });

@@ -14,7 +14,7 @@
 #  - Tunnel: der Klicker prueft die Tailscale-Seite (kommt vor der Installation, Anmelde-Link, neues Fenster, QR, Zurueck), kommt dort
 #    ohne Tailscale-Konto aber nicht weiter. Er wechselt ueber Zurueck und die Uebersicht auf die FritzBox-Adresse (erfundener Name)
 #    und installiert damit; der echte Tunnel laeuft im Antwort-Datei-Weg (unten). Kopplung und
-#    Abschluss fahren danach wie im Verbund-Lauf von genericity.yml (pair_and_finalize.sh, Webhook-Update statt Telegram).
+#    Abschluss fahren danach wie im Verbund-Lauf von genericity.yml (pair_and_finalize.sh, /start ueber die Attrappe).
 #  - Paperless: die Adresse wird uebersprungen (optional); ein echtes Paperless im LAN fehlt dem Lauf.
 #  - Antwort-Datei-Weg (Schritte answers/setup_answers/reach): mit den Test-Zugaengen (nur Environment install-test auf main) echt - Tunnel,
 #    Test-Bot, Anthropic-Schluessel. Ohne sie (ANSWERS_STANDIN=1, Lauf auf Entwicklungs-Branches) erfundene Werte ohne Tailnet:
@@ -259,7 +259,7 @@ step_klick() {
 }
 
 # Kopplung und Abschluss ohne echtes Telegram: dasselbe Skript wie in genericity.yml (Verbund-Lauf). Es armiert die Kopplung ueber
-# `lifeagents household pair-owner --machine`, schickt /start <Code> an den echten Webhook des Orchestrators und prueft Abschluss,
+# `lifeagents household pair-owner --machine`, legt /start <Code> in die Telegram-Attrappe, wo der Dienst kern abholt, und prueft Abschluss,
 # Begruessung (kommt bei der Attrappe an), chat_id in den Workflows und doctor. Der Fragebogen steht dabei auf der Seite "Verbinden"; sein eigenes Koppeln ist nicht Teil des Laufs.
 step_pair() {
   vm_scp tests/mock_telegram/pair_and_finalize.sh debian@127.0.0.1:mocks/pair_and_finalize.sh
@@ -275,11 +275,10 @@ step_verify() {
   vm 'curl -fsS --max-time 5 -o /dev/null -w "n8n readiness: HTTP %{http_code}\n" http://127.0.0.1:5880/healthz/readiness'
   vm 'sudo docker exec lifeagents-master stack status --json | tail -n1 | jq -e ".running and ([.services[] | select(.name == \"postgres\") | .health] == [\"healthy\"])" >/dev/null && echo "stack status: running, postgres healthy"'
   vm 'sudo docker exec lifeagents-master bash /opt/lifeagents/provisioning/doctor.sh'
-  local total
-  total="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM public.workflow_entity' | tr -d '[:space:]'")"
-  echo "Workflows: $total"
-  local min="${MIN_WORKFLOWS:-100}"
-  [ "$total" -ge "$min" ] || { echo "::error::Workflows: $total (erwartet >= $min)"; exit 1; }
+  local want have
+  want="$(jq -r '(.doubleForm // error("Liste doubleForm fehlt in scripts/build/layout_lint_allowlist.json"))[].name' scripts/build/layout_lint_allowlist.json | LC_ALL=C sort)"
+  have="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT name FROM public.workflow_entity'" | tr -d '\r' | LC_ALL=C sort)"
+  [ -n "$want" ] && [ "$have" = "$want" ] || { echo "::error::Ablaeufe in n8n anders als doubleForm"; diff <(echo "$want") <(echo "$have") || true; exit 1; }
   [ "$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM public.workflow_entity WHERE \"activeVersionId\" IS NULL' | tr -d '[:space:]'")" = 0 ] \
     || { echo "::error::Unveroeffentlichte Workflows"; exit 1; }
   vm 'sudo docker ps -a --filter "label=io.lifeagents.install=lifeagents" --format "{{.Names}} {{.ID}}" | sort' > "$RUNNER_TEMP/ids.1"
@@ -381,8 +380,8 @@ step_setup_answers() {
   cat "$RUNNER_TEMP/setup1.out"
 }
 
-# Nach der Installation mit Tunnel: Tunnel steht (ready = Adresse da und Telegram zeigt darauf), Adresse *.ts.net, getWebhookInfo ohne
-# Fehler, oeffentlicher Pfad ueber Funnel antwortet von n8n (404 von n8n, nicht von Tailscale; DNS neuer Funnel-Namen braucht bis 10 Min),
+# Nach der Installation mit Tunnel: Tunnel steht, Adresse *.ts.net, der Dienst kern holt beim echten Telegram ab (letzter Abruf
+# gelungen, nichts gesperrt), oeffentlicher Pfad ueber Funnel antwortet von n8n (404 von n8n, nicht von Tailscale; DNS neuer Funnel-Namen braucht bis 10 Min),
 # Kosten 0 (usage.jsonl leer). Ohne Tailnet im Lauf (kein REACH_MODE in der Antwort-Datei): nur der Hinweis.
 step_reach() {
   mask_secrets
@@ -399,12 +398,16 @@ step_reach() {
   [ "$st" = ready ] || { echo "::error::Tunnel nicht ready nach 15 Minuten (Zustand: ${st:-?})"; vm 'sudo docker exec lifeagents-master bash /opt/lifeagents/provisioning/compose/reach_ctl.sh status' || true; exit 1; }
   dom="$(vm "sudo docker exec lifeagents-master sh -c 'grep ^DOMAIN= /etc/lifeagents/core.env | cut -d= -f2-'" | tr -d "\r'\"")"
   case "$dom" in *.ts.net) echo "Adresse: $dom" ;; *) echo "::error::DOMAIN ist keine ts.net-Adresse"; exit 1 ;; esac
-  local tok info
-  tok="$(sed -n "s/^TELEGRAM_BOT_TOKEN='\(.*\)'\$/\1/p" "$RUNNER_TEMP/answers.env" | head -1)"
-  info="$(printf 'url = "https://api.telegram.org/bot%s/getWebhookInfo"\n' "$tok" | curl -sS --max-time 20 -K -)"
-  jq -e --arg p "https://$dom/webhook/" '.result.url | startswith($p)' <<<"$info" >/dev/null || { echo "::error::Telegram zeigt nicht auf die Adresse des Rechners"; exit 1; }
-  jq -e '(.result.last_error_message // "") == ""' <<<"$info" >/dev/null || { echo "::error::getWebhookInfo meldet einen Zustellfehler"; exit 1; }
-  echo "getWebhookInfo: Adresse stimmt, kein Zustellfehler"
+  local ein='' ok=''
+  for _ in $(seq 1 60); do
+    ein="$(vm 'sudo docker exec lifeagents-master curl -fsS --max-time 3 http://127.0.0.1:8095/health' 2>/dev/null | jq -c '.ingress' 2>/dev/null || true)"
+    # Textvergleich statt -e: jq 1.6 meldet bei leerer Eingabe Erfolg.
+    ok="$(jq '.on == true and .blocked == null and .last_ok_at != null' <<<"$ein" 2>/dev/null || true)"
+    [ "$ok" = true ] && break
+    sleep 2
+  done
+  [ "$ok" = true ] || { echo "::error::Der Dienst kern holt bei Telegram nichts ab: ${ein:-keine Antwort}"; exit 1; }
+  echo "Eingang: der Dienst kern holt bei Telegram ab"
   local body="$RUNNER_TEMP/probe.body"
   for _ in $(seq 1 60); do
     code="$(curl -s -o "$body" -w '%{http_code}' --max-time 10 "https://$dom/webhook/lifeagents-probe-ci" || true)"
@@ -423,18 +426,9 @@ step_reach() {
   mark reach_ok
 }
 
-# Aufraeumen (auch nach Fehlern): Tailscale-Geraet abmelden, Webhook des Test-Bots loeschen (nie drop_pending_updates), Antwort-Dateien weg.
-# Der Token kommt aus der Antwort-Datei, damit kein weiterer Schritt Secrets braucht.
+# Aufraeumen (auch nach Fehlern): Tailscale-Geraet abmelden, Antwort-Dateien weg.
 step_answers_cleanup() {
   vm 'sudo docker exec lifeagents-tailscale tailscale logout' >/dev/null 2>&1 || true
-  if [ -s "$RUNNER_TEMP/answers.env" ]; then
-    local tok
-    tok="$(sed -n "s/^TELEGRAM_BOT_TOKEN='\(.*\)'\$/\1/p" "$RUNNER_TEMP/answers.env" | head -1)"
-    [ -z "$tok" ] || echo "::add-mask::$tok"
-    if [ "${ANSWERS_STANDIN:-}" != 1 ] && [ -n "$tok" ]; then
-      printf 'url = "https://api.telegram.org/bot%s/deleteWebhook"\n' "$tok" | curl -sS -o /dev/null -w 'deleteWebhook: HTTP %{http_code}\n' --max-time 20 -K - || true
-    fi
-  fi
   vm 'rm -f ~/answers.env' >/dev/null 2>&1 || true
   rm -f "$RUNNER_TEMP/answers.env"
 }

@@ -25,13 +25,11 @@
     { "name": "finance.cash.ask_amount", "reason": "Frage nach dem Bargeld-Bestand: die Antwort kommt als Nachricht des Nutzers" }
   ],
   "beFixedSendOk": [
-    { "name": "Notify member confirmed", "reason": "geht an das neue Mitglied, nicht an den Tippenden" },
-    { "name": "Notify member confirmed (areas)", "reason": "geht an das neue Mitglied, nicht an den Tippenden" },
-    { "name": "Notify member rejected", "reason": "geht an die abgelehnte Person, nicht an den Tippenden" },
-    { "name": "Notify block done", "reason": "traegt den Gegen-Knopf (entsperren); Text nur die Folge, nicht die Zeile" },
-    { "name": "Notify unblock done", "reason": "traegt den Gegen-Knopf (sperren); Text nur die Folge, nicht die Zeile" },
-    { "name": "Notify cron on", "reason": "nur bei Ablehnung (Cron on failed?): Hinweis auf /reminders; Erfolg = Zeile" },
-    { "name": "Notify cron off", "reason": "nur bei Ablehnung (Cron off failed?): Hinweis auf /reminders; Erfolg = Zeile" },
-    { "name": "Offer undo", "reason": "traegt den Knopf Notiz wieder loeschen; Text nur die Frage, nicht die Zeile" }
+    { "name": "confirm: hello", "reason": "geht an das neue Mitglied, nicht an den Tippenden" },
+    { "name": "confirm: core.onboarding.ready.member_areas", "reason": "geht an das neue Mitglied, nicht an den Tippenden" },
+    { "name": "reject: core.orch.member_rejected", "reason": "geht an die abgelehnte Person, nicht an den Tippenden" },
+    { "name": "knocker: await t.text(done)", "reason": "traegt den Gegen-Knopf (sperren bzw. entsperren); Text nur die Folge, nicht die Zeile" },
+    { "name": "cron: core.reminders.card_footer", "reason": "nur bei Ablehnung: Hinweis auf /reminders; Erfolg = Zeile" },
+    { "name": "learn: core.orch.learn_undo_offer", "reason": "traegt den Knopf Notiz wieder loeschen; Text nur die Frage, nicht die Zeile" }
   ]
 }

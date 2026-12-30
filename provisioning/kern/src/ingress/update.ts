@@ -1,4 +1,4 @@
-// Reine Regeln für ein Telegram-Update, ohne Zugriffe. Vorbild: agent.orchestrator.ps1 (Private chat?, Human message?, Which type of message, Chat message normalization).
+// Reine Regeln für ein Telegram-Update, ohne Zugriffe.
 import type { Intake, MessageKind, TgMessage, TgUpdate } from './types.ts';
 
 // Dienst-Meldungen von Telegram; der Anfang des Schlüssels genügt.

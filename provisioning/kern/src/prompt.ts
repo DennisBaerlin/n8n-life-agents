@@ -1,5 +1,5 @@
-// System-Prompt eines Agenten aus agent.core_contexts. Die Abfrage ist wörtlich die von
-// packages/core/build/workflows/agent.tool_load_context.ps1 (Reihenfolge und Sichtbarkeit dort erklärt); prompt.test.ts vergleicht beide.
+// System-Prompt eines Agenten aus agent.core_contexts. Die Texte einer Zielgruppe (audience, etwa alle Berater) stehen vor denen des Agenten, damit
+// der gemeinsame Anfang im Cache-Präfix liegt. Zeilen je Person stehen nie in der Liste der nachladbaren Texte.
 import type { AgentDef, ReadContext } from './types.ts';
 
 export const LOAD_CONTEXT_SQL = `WITH static_docs AS (
@@ -25,8 +25,7 @@ manifest AS (
 SELECT COALESCE((SELECT static_part FROM static_docs), '')
     || CASE WHEN (($1::jsonb)->>'include_manifest') = 'false' THEN '' ELSE COALESCE((SELECT manifest_part FROM manifest), '') END AS system_prompt;`;
 
-// Wörtlich $script:ReplyLanguageRule (scripts/build/lib/workflow_lifecycle.ps1). Steht als Letztes: Vorher kommen viele
-// deutsche Beispiele und Daten.
+// Steht als Letztes: Vorher kommen viele deutsche Beispiele und Daten.
 export const REPLY_LANGUAGE_RULE = "## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies.";
 
 // Der wechselnde Teil steht hinter allem Festen aus der Datenbank: Bis dorthin bleibt der Prompt byte-gleich und trifft den Zwischenspeicher

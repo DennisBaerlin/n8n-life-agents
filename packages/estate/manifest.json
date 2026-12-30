@@ -44,8 +44,8 @@
     ]
   },
   "consumes": {
-    "_comment": "services = die Core-Dienste des estate_advisor (WS-1: Load Config/Context + web_search; KEIN human_approval - dieser WS hat keine HITL-Tools, kommt mit WS-2). reads = das Core-API-Versions-Fenster (Parität career) + die drei finance-Nachlass-Register (fn_insurance_register/fn_account_register/fn_liability_register, §4.2 optionale Dependency: finance steht bewusst NICHT in requires -> die WS-1-Renderer-Call-Site estate.fn_render_estate_overview doppel-guardet fn_package_active('finance') + to_regprocedure, graceful sichtbare Absenz-Zeile). Oberfläche A (PLAIN STABLE, kein Grant): gelesen NICHT unter estate_ro, sondern render-at-fetch im core.fn_fetch_context-DEFINER; contract_lint erzwingt nur die Deklaration hier (Spiegel zu finance provides.reads).",
-    "services": ["core:load_config", "core:load_context", "core:web_search", "core:onboarding_progress",
+    "_comment": "services = die Core-Dienste des estate_advisor (Kontext laden + Websuche). reads = das Core-API-Versions-Fenster (Parität career) + die drei finance-Nachlass-Register (fn_insurance_register/fn_account_register/fn_liability_register, §4.2 optionale Dependency: finance steht bewusst NICHT in requires -> die WS-1-Renderer-Call-Site estate.fn_render_estate_overview doppel-guardet fn_package_active('finance') + to_regprocedure, graceful sichtbare Absenz-Zeile). Oberfläche A (PLAIN STABLE, kein Grant): gelesen NICHT unter estate_ro, sondern render-at-fetch im core.fn_fetch_context-DEFINER; contract_lint erzwingt nur die Deklaration hier (Spiegel zu finance provides.reads).",
+    "services": ["core:load_context", "core:web_search",
                  "paperless:search_documents", "paperless:get_document", "paperless:ask_documents"],
     "reads": ["core.fn_core_api_version()", "finance.fn_insurance_register()", "finance.fn_account_register()", "finance.fn_liability_register()"]
   },

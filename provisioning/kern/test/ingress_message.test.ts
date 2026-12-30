@@ -11,13 +11,14 @@ import { KernError } from '../src/types.ts';
 import type { Db, InlineButton, JsonObject, Queryable, RunOutcome, RunRequest } from '../src/types.ts';
 import { runCode } from './cron_bench.ts';
 import { CHILD, collectLog, faultyDb, freshDb, household, OWNER, PARTNER, STRANGER, text, writeFamily } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
+import { builtNodes, coreValues, evaluate, nodeOf, once } from './tool_bench.ts';
 
 let db: Db;
 let admin: Queryable;
 let drop: () => Promise<void>;
 before(async () => { ({ db, admin, drop } = await freshDb()); });
-after(async () => { await drop?.(); });
+const values = coreValues('ingress_message');
+after(async () => { await drop?.(); values.check(); });
 beforeEach(async () => {
   for (const table of ['agent.tg_updates', 'agent.runs', 'agent.hitl_pending', 'agent.dispatch_followup', 'agent.pairing_state', 'agent.reaction_log', 'core.notification_state', 'agent.llm_held_messages', 'core.llm_incidents']) {
     await admin.many(`DELETE FROM ${table}`);
@@ -236,16 +237,18 @@ test('Befehle: fester Weg ohne Lauf und ohne Anzeige; Groß- und Kleinschreibung
 
 test('„Was ist offen?“: Befehl und feste Sätze jeder Sprache bringen die Liste ohne Lauf, wie der gebaute Knoten „Command router“; alles andere ist Text', async () => {
   const { m } = (await db.as('host').one<{ m: { text: string } }>('SELECT core.fn_open_items_message($1) AS m', [String(PARTNER)]))!;
-  const { rules } = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), 'Command router').parameters as unknown as { rules: { values: { outputKey: string; conditions: { conditions: { leftValue: string }[] } }[] } };
-  const rule = rules.values.find((r) => r.outputKey === 'open')!.conditions.conditions[0]!.leftValue;
+  const rule = once(() => {
+    const { rules } = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), 'Command router').parameters as unknown as { rules: { values: { outputKey: string; conditions: { conditions: { leftValue: string }[] } }[] } };
+    return rules.values.find((r) => r.outputKey === 'open')!.conditions.conditions[0]!.leftValue;
+  });
   for (const [said, opens] of [
     ['/open', true], ['/Offen bitte', true], ['Was ist offen?', true], ['  was   IST noch offen ?!', true], ['What’s open?', true], ["what's still open", true], ['남은 일이 뭐야?', true],
     ['/offene', false], ['Was ist offen im Plan?', false], ['offen', false], ['?', false],
   ] as const) {
     const b = bench();
     await b.send(PARTNER, { text: said });
-    const built = evaluate(rule, { 'Trigger normalize': { message: { text: said } } });
-    assert.deepEqual([String(built), steps(b)[0], b.runs.length], [String(opens), opens ? 'open_list' : 'kind_text', opens ? 0 : 1], said);
+    const built = await values.recorded(`Offene Liste: ${said}`, () => String(evaluate(rule(), { 'Trigger normalize': { message: { text: said } } })));
+    assert.deepEqual([built, steps(b)[0], b.runs.length], [String(opens), opens ? 'open_list' : 'kind_text', opens ? 0 : 1], said);
     if (opens) assert.deepEqual(b.events.map((e) => e.slice(0, 2)), [['text', PARTNER]], said);
   }
   const b = bench();
@@ -293,13 +296,14 @@ test('/start: Owner vor und nach der Einrichtung, Mitglied, unlesbare Begrüßun
 test('/help: Übersicht in der Sprache der Person, sonst englisch, sonst ein Satz; geteilt wie im gebauten Ablauf', async () => {
   const block = (n: number, size: number) => `## Bereich ${n} <b>\n${'Zeile & mehr\n'.repeat(size)}`;
   const content = `# Hilfe\r\nEinleitung\r\n\r\n${[block(1, 60), block(2, 300), block(3, 40), block(4, 306)].join('\n')}`;
-  const nodes = builtNodes('core', 'main_route');
   // Zusammen genau 4000 Zeichen in der gesendeten Form, und zwei mehr.
   const full = (n: number) => `# Hilfe\n## a\n${'x'.repeat(n)}\n## b\n${'x'.repeat(n)}`;
   const t = { unavailable: text('core.help.unavailable'), index: text('core.help.index') };
+  const own = { unavailable: 'Keine Hilfe da.', index: 'Mehr dazu:' };
   for (const c of [content, '', '  ', '# Nur Einleitung', block(1, 2), full(1995), full(1996)]) {
-    const built = runCode(nodes, 'Split help', [{ content: c, t: { 'core.help.unavailable': t.unavailable, 'core.help.index': t.index } }]).map((r) => r.chunk);
-    assert.deepEqual(splitHelp(c, t), built, c.slice(0, 20));
+    const compared = values.group(`Hilfe: ${c.length} Zeichen, ${JSON.stringify(c.slice(0, 20))}`);
+    await compared.same(splitHelp(c, own), () => runCode(builtNodes('core', 'main_route'), 'Split help', [{ content: c, t: { 'core.help.unavailable': own.unavailable, 'core.help.index': own.index } }]).map((r) => r.chunk), c.slice(0, 20));
+    compared.end();
   }
   await admin.many('DELETE FROM core.help_catalog');
   const none = bench();

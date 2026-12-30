@@ -347,16 +347,6 @@ function parseHints(text) {
   return out;
 }
 
-// webhookFailing(r, nowSec) -> true, wenn Telegram laut reach_status_json (Paket 3) gerade nicht bei diesem Rechner ankommt:
-//   Fehlertext von getWebhookInfo, frisch (webhook_error_at jünger als 15 Min) und Nachrichten warten (webhook_pending > 0).
-//   Fehlt Zeit oder Zähler, zählt der Fehlertext allein (lieber ein Hinweis zu viel als still warten).
-function webhookFailing(r, nowSec) {
-  if (!r || typeof r.webhook_error !== 'string' || r.webhook_error === '') return false;
-  if (Number.isInteger(r.webhook_error_at) && nowSec - r.webhook_error_at > 900) return false;
-  if (Number.isInteger(r.webhook_pending) && r.webhook_pending <= 0) return false;
-  return true;
-}
-
 // backupCandidates(v) -> [{kind, path}]: Ordner-Vorschläge der Start-App (hints.env LA_BACKUP_CANDIDATES = "<art>|<pfad>;…",
 //   art icloud|onedrive|dropbox|documents). Nur volle Pfade (Mac/Linux "/…", Windows "X:\…"); ein Pfad mit Trennzeichen
 //   (, | ; ") oder Steuerzeichen fällt weg (Komma trennt die --mount-Angabe, " bricht die Antwort-Datei), jede Art einmal.
@@ -391,4 +381,4 @@ function packagesArg(Q, A) {
 
 module.exports = { steps, reachMode, fritzboxFits, answered, envOf, question, stepOf, helpBlocks, valueProblem,
   allowedKeys, answerLines, renderAnswers, parseAnswers, packagesArg, paperlessGuess, myfritzZone, myfritzCandidates, domainCheck, myfritzGuess,
-  userLanguage, userName, parseHints, webhookFailing, hostDef, pkgDef, backupCandidates, backupSteps };
+  userLanguage, userName, parseHints, hostDef, pkgDef, backupCandidates, backupSteps };

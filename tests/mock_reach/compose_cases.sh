@@ -4,7 +4,7 @@
 #   E  Einordnung von `tailscale status --json` (Anmelde-Link nur von login.tailscale.com, Geraete-Freigabe, Funnel fehlt,
 #      Ablauf der Anmeldung in Tagen, abgelaufen, kaputtes JSON).
 #   F  Funnel: erkannt nur fuer <name>:443 -> 127.0.0.1:8088; Einschalten ruft `tailscale funnel --bg` genau dann.
-#   S  reach_status_json je Weg und Zustand (Format, Telegram-Webhook ours/foreign/none/unknown, Ports belegt).
+#   S  reach_status_json je Weg und Zustand (Format, ready ohne eine Frage an Telegram, Ports belegt).
 #   P  Installer-Haken: REACH_MODE pruefen und merken, Tunnel-Adresse als DOMAIN nur bei fertigem Tunnel, FritzBox-Weg
 #      startet wan nur bei freien Ports und ueberschreibt nichts, ungueltige Adresse = Abbruch; eigener Proxy (Hintertuer)
 #      startet lan nur bei freiem Port, ohne Zertifikat.
@@ -14,7 +14,7 @@
 #   N  Tailscale-Rechnername: Wortliste, Pruefwerte der Zieh-Regel (auch fuer die Start-App), einmal ziehen, Bestand bleibt.
 #   K  Anmeldeschluessel TS_AUTHKEY im Verbund: per stdin in den laufenden Container, nie compose.yml/Stack-.env, nur bei
 #      NeedsLogin (echter Weg: scripts/dev/tailscale_authkey_test.ps1).
-# Die Attrappen ersetzen nur die Docker-/Telegram-Wrapper (rt_edge_*, rt_stack_up, rt_host_port_free, tg_api_curl);
+# Die Attrappen ersetzen nur die Docker-/Telegram-Wrapper (rt_edge_*, rt_stack_up, rt_host_port_free, tg_api_curl = nur Protokoll);
 # alles andere ist der echte Lib-Code des Checkouts.
 #
 # Usage: bash compose_cases.sh <root>     Ausgabe je Fall "PASS <fall>" / "FAIL <fall>: <grund>"; Exit = Anzahl FAIL.
@@ -81,7 +81,7 @@ reach_funnel_configured bot.tail-fantasy.ts.net '' && fail F_empty "leer" || pas
 
 # --- Attrappen fuer S/P ----------------------------------------------------------------------------------------------
 LOG="$W/calls.log"; : > "$LOG"
-A_TS_UP=1; A_WAN_UP=0; A_LAN_UP=0; A_TS_JSON=''; rm -f "$W/funnel.json"; A_FUNNEL_JSON='{}'; A_FUNNEL_ALLOWED=0; A_PORTS_FREE=1; A_TG=''
+A_TS_UP=1; A_WAN_UP=0; A_LAN_UP=0; A_TS_JSON=''; rm -f "$W/funnel.json"; A_FUNNEL_JSON='{}'; A_FUNNEL_ALLOWED=0; A_PORTS_FREE=1
 # Attrappe der beiden SOAP-Aufrufe an die FritzBox (Gruppe D): A_UP_STATUS = NewConnectionStatus, A_UP_IP =
 # NewExternalIPAddress (Wert '-' = Tag fehlt), A_UP_DOWN=1 = keine Antwort (kein fritz.box, UPnP-Status aus).
 A_UP_DOWN=1; A_UP_STATUS=Connected; A_UP_IP=''
@@ -116,8 +116,7 @@ rt_edge_exec() {
   esac
 }
 rt_edge_exec_detached() { [ "$1" = tailscale ] || return 2; shift; printf 'execd %s\n' "$*" >> "$LOG"; }
-tg_api_curl() { printf 'tg %s\n' "$2" >> "$LOG"; [ -n "$A_TG" ] && printf '%s' "$A_TG"; [ -n "$A_TG" ]; }
-tg_url() { jq -nc --arg u "$1" '{ok:true, result:{url:$u, pending_update_count:0}}'; }
+tg_api_curl() { printf 'tg %s\n' "$2" >> "$LOG"; return 1; }
 cfg() { rm -f "$REACH_CORE_ENV"; for kv in "$@"; do env_upsert "$REACH_CORE_ENV" "${kv%%=*}" "${kv#*=}"; done; }
 js() { reach_status_json; }
 field() { printf '%s' "$1" | jq -r ".$2 | if . == null then \"null\" else tostring end"; }
@@ -127,7 +126,7 @@ unset REACH_MODE
 cfg TELEGRAM_BOT_TOKEN=123:fantasy
 out="$(js)"
 eq S_no_mode "none|unavailable|no_mode" "$(field "$out" mode)|$(field "$out" state)|$(field "$out" reason)"
-eq S_keys "dns_name,ipv4,ipv4_reason,key_days_left,key_expiry,mode,reason,state,ts_hostname,url,webhook,webhook_error,webhook_error_at,webhook_pending" "$(printf '%s' "$out" | jq -r 'keys | join(",")')"
+eq S_keys "dns_name,ipv4,ipv4_reason,key_days_left,key_expiry,mode,reason,state,ts_hostname,url" "$(printf '%s' "$out" | jq -r 'keys | join(",")')"
 
 cfg REACH_MODE=tunnel TELEGRAM_BOT_TOKEN=123:fantasy
 A_TS_UP=0; out="$(js)"
@@ -141,23 +140,14 @@ eq S_ts_funnel_cached "https://login.tailscale.com/f/funnel?node=nFantasy1" "$(f
 grep -q 'funnel --bg' "$LOG" && fail S_ts_funnel_cache_hit "Link nicht zwischengespeichert (zweiter funnel-Aufruf)" || pass S_ts_funnel_cache_hit
 rm -f "$REACH_RUN_DIR/funnel-link"
 
-# Funnel erlaubt, aber noch nicht eingeschaltet -> Status schaltet ihn ein; Bot zeigt noch nirgends hin.
+# Funnel erlaubt, aber noch nicht eingeschaltet -> Status schaltet ihn ein; vor der Installation gibt es noch kein DOMAIN.
 A_TS_JSON="$(ts_json Running '' '["https","funnel"]' "$(iso $((NOW + 100*86400)))")"; rm -f "$W/funnel.json"; A_FUNNEL_JSON='{}'; A_FUNNEL_ALLOWED=1
-A_TG="$(tg_url '')"; : > "$LOG"; out="$(js)"
-eq S_ts_pending "pending_activation|none|bot.tail-fantasy.ts.net" "$(field "$out" state)|$(field "$out" webhook)|$(field "$out" dns_name)"
+: > "$LOG"; out="$(js)"
+eq S_ts_ready "ready|bot.tail-fantasy.ts.net" "$(field "$out" state)|$(field "$out" dns_name)"
 grep -q 'exec timeout 8 tailscale funnel --bg --yes http://127.0.0.1:8088' "$LOG" && pass S_ts_funnel_switched_on || fail S_ts_funnel_switched_on "$(tr '\n' ';' < "$LOG")"
 [ "$(field "$out" key_days_left)" -ge 1 ] 2>/dev/null && pass S_ts_key_days || fail S_ts_key_days "$(field "$out" key_days_left)"
 : > "$LOG"; js >/dev/null
 grep -q 'funnel --bg' "$LOG" && fail S_ts_funnel_idempotent "schon an, trotzdem neu eingeschaltet" || pass S_ts_funnel_idempotent
-A_TG="$(tg_url 'https://old.example.org/webhook/x')"; out="$(js)"
-eq S_ts_foreign "pending_activation|foreign" "$(field "$out" state)|$(field "$out" webhook)"
-cfg REACH_MODE=tunnel TELEGRAM_BOT_TOKEN=123:fantasy DOMAIN=bot.tail-fantasy.ts.net
-A_TG="$(tg_url 'https://bot.tail-fantasy.ts.net/webhook/abc/webhook')"; out="$(js)"
-eq S_ts_ready "ready|ours" "$(field "$out" state)|$(field "$out" webhook)"
-A_TG="$(tg_url 'https://bot.tail-fantasy.ts.net.evil.example/webhook/abc')"; out="$(js)"
-eq S_ts_lookalike_webhook "pending_activation|foreign" "$(field "$out" state)|$(field "$out" webhook)"
-A_TG=''; out="$(js)"
-eq S_ts_tg_down "pending_activation|unknown" "$(field "$out" state)|$(field "$out" webhook)"
 A_TS_JSON="$(ts_json Stopped '' '[]')"; out="$(js)"
 eq S_ts_stopped "unavailable|stopped" "$(field "$out" state)|$(field "$out" reason)"
 
@@ -171,10 +161,8 @@ eq S_fb_ports_busy "ports_busy" "$(field "$out" state)"
 grep -q portprobe "$LOG" && fail S_fb_status_no_probe "Status startet eine Port-Probe" || pass S_fb_status_no_probe
 rm -f "$REACH_CONF_DIR/ports-busy"; out="$(js)"
 eq S_fb_not_started "starting|not_started" "$(field "$out" state)|$(field "$out" reason)"
-A_WAN_UP=1; A_TG="$(tg_url 'https://meinproxy.deine-domain.myfritz.net/webhook/abc/webhook')"; out="$(js)"
-eq S_fb_ready "ready|ours|meinproxy.deine-domain.myfritz.net" "$(field "$out" state)|$(field "$out" webhook)|$(field "$out" dns_name)"
-A_TG="$(tg_url '')"; out="$(js)"
-eq S_fb_pending "pending_activation|none" "$(field "$out" state)|$(field "$out" webhook)"
+A_WAN_UP=1; out="$(js)"
+eq S_fb_ready "ready|meinproxy.deine-domain.myfritz.net" "$(field "$out" state)|$(field "$out" dns_name)"
 A_WAN_UP=0
 
 # Eigener Proxy (Hintertuer): Zustaende wie beim FritzBox-Weg, Dienst lan statt wan.
@@ -186,11 +174,10 @@ A_LAN_UP=0; mkdir -p "$REACH_CONF_DIR"; : > "$REACH_CONF_DIR/ports-busy"; : > "$
 eq S_px_ports_busy "ports_busy" "$(field "$out" state)"
 rm -f "$REACH_CONF_DIR/ports-busy"; out="$(js)"
 eq S_px_not_started "starting|not_started" "$(field "$out" state)|$(field "$out" reason)"
-A_LAN_UP=1; A_TG="$(tg_url 'https://bot.example.org/webhook/abc/webhook')"; out="$(js)"
-eq S_px_ready "ready|ours|bot.example.org" "$(field "$out" state)|$(field "$out" webhook)|$(field "$out" dns_name)"
-A_TG="$(tg_url '')"; out="$(js)"
-eq S_px_pending "pending_activation|none" "$(field "$out" state)|$(field "$out" webhook)"
-A_LAN_UP=0; A_TG=''
+A_LAN_UP=1; out="$(js)"
+eq S_px_ready "ready|bot.example.org" "$(field "$out" state)|$(field "$out" dns_name)"
+grep -q '^tg ' "$LOG" && fail S_fragt_telegram_nicht "$(tr '\n' ';' < "$LOG")" || pass S_fragt_telegram_nicht
+A_LAN_UP=0
 
 # --- P: Installer-Haken --------------------------------------------------------------------------------------------
 # hand-injected: kurze Fristen nur fuer die Attrappe (Standard 30/60 s); die echten Fristen decken scripts/dev/tailscale_authkey_test.ps1 und tailscale_login_wait_test.ps1
@@ -509,18 +496,6 @@ grep -qE '^(upnp|echo)' "$LOG" && fail D_cached "Box/Echo trotz Zwischenspeicher
 cfg TELEGRAM_BOT_TOKEN=123:fantasy; rm -f "$REACH_RUN_DIR/ipv4"; A_UP_IP=''; out="$(js)"
 eq D_status_field "none|upnp_no_ipv4" "$(field "$out" ipv4)|$(field "$out" ipv4_reason)"
 A_UP_DOWN=1; hint ''; A_DNS4=''; A_DNS6=''; A_ECHO=''; rm -f "$REACH_RUN_DIR/ipv4"
-# --- W: Webhook-Angaben fuer den Selbsttest nach „Verbinden" ----------------------------------------------------------
-cfg REACH_MODE=fritzbox TELEGRAM_BOT_TOKEN=123:fantasy DOMAIN=meinproxy.deine-domain.myfritz.net; A_WAN_UP=1
-A_TG="$(jq -nc '{ok:true, result:{url:"https://meinproxy.deine-domain.myfritz.net/webhook/a/webhook", pending_update_count:3,
-  last_error_date:1800000000, last_error_message:"Connection timed out\nzweite Zeile"}}')"
-out="$(js)"
-eq W_fields "ours|3|1800000000" "$(field "$out" webhook)|$(field "$out" webhook_pending)|$(field "$out" webhook_error_at)"
-eq W_error_one_line "Connection timed out zweite Zeile" "$(field "$out" webhook_error)"
-A_TG="$(tg_url 'https://meinproxy.deine-domain.myfritz.net/webhook/a/webhook')"; out="$(js)"
-eq W_no_error "0||null" "$(field "$out" webhook_pending)|$(field "$out" webhook_error)|$(field "$out" webhook_error_at)"
-A_TG=''; out="$(js)"
-eq W_unknown "unknown|null" "$(field "$out" webhook)|$(field "$out" webhook_pending)"
-
 # --- N: Tailscale-Rechnername aus zwei Woertern (lib/reach.sh ts_name_ensure, eine Liste lib/ts_names.json) ---------------------
 L="$ROOT/provisioning/lib/ts_names.json"
 jq -e '[.adjectives, .nouns] | all(length >= 40 and (unique | length) == length and all(test("^[a-z]+$")))' "$L" >/dev/null \
@@ -687,5 +662,42 @@ out="$(dv release dev)"
 grep -q '^  \[FAIL\] Keine Versionsnummer eingetragen (VERSION: dev)' <<<"$out" && eq D_version_dev_fail 'fail=1' "$(printf '%s' "$out" | tail -n1)" || fail D_version_dev "$out"
 out="$(dv release v1.2.3)"; grep -q '^  \[WARN\]' <<<"$out" && fail D_version_tag_kein_warn "$out" || eq D_version_tag_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)"
 out="$(dv dev dev)";        grep -q '^  \[WARN\]' <<<"$out" && fail D_version_devprofil_still "$out" || pass D_version_devprofil_still
+
+# doctor, Adresse nach aussen (echter Code, Teilschale): Telegram stellt nirgends mehr zu. Eine leere Webadresse und ein abgeschalteter
+# n8n-Verteiler sind der Normalfall; gefragt wird nur noch, ob die Uebersicht von aussen erreichbar ist.
+di() {   # di <domain> <http-code der Domain> -> Zeilen von _doctor_ingress + "fail=<n>"
+  printf '%s\n' WEBHOOK_URL=https://bot.example.org/ > "$W/di.n8n"; : > "$LOG"
+  ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1
+    _fail=0; DOMAIN="$1"; N8N_ENV_FILE="$W/di.n8n"; code="$2"
+    https_code() { printf '%s' "$code"; }; reach_mode() { printf fritzbox; }; _app_path() { printf app; }
+    _doctor_app_check() { printf 'app %s\n' "$*"; }; http_fp() { printf '000||7'; }
+    n8n_api_curl() { printf 'n8n\n' >> "$LOG"; printf '{"data":[{"id":"w1","name":"agent.orchestrator.main_route","active":false}]}'; }
+    tg_api_curl() { printf 'tg %s\n' "$2" >> "$LOG"; printf '{"ok":true,"result":{"url":"","pending_update_count":0}}'; }
+    read_env_value() { case "$2" in TELEGRAM_BOT_TOKEN) printf 123:fantasy ;; WEBHOOK_URL) printf 'https://bot.example.org/' ;; *) return 1 ;; esac; }
+    _doctor_ingress test-api; echo "fail=$_fail" )
+}
+out="$(di bot.example.org 404)"; eq O_leere_webadresse_kein_rot 'fail=0' "$(printf '%s' "$out" | tail -n1)"
+grep -q '^  \[ OK \] HTTPS-Ingress erreichbar (bot.example.org, HTTP 404)' <<<"$out" && pass O_adresse_geprueft || fail O_adresse_geprueft "$out"
+grep -qx 'app https://bot.example.org app' <<<"$out" && pass O_uebersicht_geprueft || fail O_uebersicht_geprueft "$out"
+eq O_fragt_weder_telegram_noch_n8n '' "$(tr '\n' ';' < "$LOG")"
+out="$(di bot.example.org 000)"; grep -q '^  \[SKIP\] HTTPS bot.example.org nicht erreichbar' <<<"$out" && eq O_adresse_antwortet_nicht 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail O_adresse_antwortet_nicht "$out"
+out="$(di '' 000)"; grep -q '^  \[SKIP\] Keine Internet-Adresse' <<<"$out" && eq O_ohne_adresse 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail O_ohne_adresse "$out"
+
+# Der Weg nach aussen traegt nur die Uebersicht: Kein Satz zum Weg behauptet, Telegram kaeme darueber.
+. "$ROOT/provisioning/lib/proxy_cli.sh"
+ui_box() { printf '%s\n' "$1"; cat; }
+wege="$(for m in tunnel fritzbox proxy ''; do REACH_MODE="$m" DOMAIN=bot.example.org reach_ingress_help; REACH_MODE="$m" _proxy_compose_show; reach_mode_label "$m"; echo; done
+  proxy_cli help 2>&1
+  for m in fritzbox proxy; do cfg REACH_MODE="$m" DOMAIN=bot.example.org; A_WAN_UP=0; A_LAN_UP=0; rm -f "$REACH_CONF_DIR/ports-busy"; lan 1; done)"
+eq O_wege_nennen_telegram_nicht '' "$(grep -E 'Telegram|Bot|Bestätigungs-Pfade' <<<"$wege")"
+eq O_wege_nennen_uebersicht ja "$(grep -q 'Übersicht' <<<"$wege" && echo ja)"
+# Der Stand sagt nur, was hier geprueft ist: Ob die Uebersicht von aussen laedt, weiss erst doctor.
+stand() { ( cfg REACH_MODE="$1" DOMAIN="$2"; A_TS_UP=1; A_WAN_UP=1; A_LAN_UP=1; A_TS_JSON="$(ts_json Running '' '["https","funnel"]')"; rm -f "$W/ts.json"; printf '%s' "$FUN_ON" > "$W/funnel.json"
+  _proxy_compose_show | sed -n 's/^Stand: *//p' ); }
+steht='steht auf diesem Rechner — ob die Übersicht von außen lädt, zeigt: docker exec -i t-master lifeagents doctor'
+for m in tunnel:bot.tail-fantasy.ts.net fritzbox:bot.example.org proxy:bot.example.org; do eq "O_stand_steht_${m%%:*}" "$steht" "$(stand "${m%%:*}" "${m#*:}")"; done
+for d in alt.tail-fantasy.ts.net ''; do
+  eq "O_stand_andere_adresse ($d)" 'steht, aber dein Assistent nutzt noch nicht diese Internet-Adresse — übernehmen: docker exec -it t-master lifeagents update' "$(stand tunnel "$d")"
+done
 printf 'compose_cases: %s Fehler\n' "$fails"
 exit "$fails"

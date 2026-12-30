@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # Dot-gesourct von scripts/contract_lint.ps1 (nutzt dessen $pkgDir, $RepoRoot, Read-Manifest, $errors): Pruefungen (45) und (46), beide: ein
-# Manifest-Block nennt eine fn des eigenen Pakets. Unten die Suche fuer Pakete im Dienst kern, zu (1), (7), (9), (12b), (12g) und (27).
+# Manifest-Block nennt eine fn des eigenen Pakets. Unten die Suche fuer Pakete im Dienst kern, zu (1), (6), (7), (9), (9b), (12b), (12g) und (27).
 # ---------------------------------------------------------------
 # (45) PROMPT-ARTEN (docs/package-contract.md §2 prompt_kinds): jeder Eintrag ist ein Objekt {answer_fn, on_reply}; answer_fn
 #     zeigt ins eigene Paket-Schema und hat eine R__fn-Datei (sonst ueberspringt der Seeder still mit Warnung); on_reply ist
@@ -164,6 +164,16 @@ function Get-KernContextWriteIssues([string]$Cron, $Texts, [string]$WriteRe, $Wr
         }
     }
 }
+# (6) im Dienst: agent.tool_<name> ist packages/core/kern/tools/<name>.ts (workflowNames in provisioning/kern/src/loader.ts).
+function Test-KernService([string]$Workflow, [string[]]$Rels) { return $Workflow -cmatch '^agent\.tool_([a-z0-9_]+)$' -and $Rels -ccontains "packages/core/kern/tools/$($Matches[1]).ts" }
+# (9b) im Dienst: Vorsilben, die ein fester Arm nimmt, bevor die Registry gefragt wird. Leer = Erkennung defekt.
+function Get-KernTapPrefixes($Files) {
+    $text = { param($name) [string](@($Files | Where-Object { $_.Rel -ceq "provisioning/kern/src/ingress/callbacks/$name.ts" })[0].Text) }
+    $arms = @(Get-KernFixedArms (& $text 'fixed'))
+    if (-not $arms.Count) { return }
+    $arms | ForEach-Object { $_.Prefix }
+    foreach ($m in [regex]::Matches((& $text 'dispatch'), "\bprefix === '([a-z_]+)' \?|\.startsWith\('([a-z_]+):'\)")) { "$($m.Groups[1].Value)$($m.Groups[2].Value)" }
+}
 
 $kernSources = @{}
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) { $kernSources[$pdir.Name] = @(Get-KernSources $pdir.FullName) }
@@ -183,7 +193,12 @@ $ksUse = Get-KernUse @{ zz = @($ksFiles.Keys | Where-Object { $_ -clike 'package
 $ksTexts = Get-KernImportClosure @(@{ Rel = 'packages/zz/kern/crons/a.ts' }) { param($rel) $ksFiles[$rel] }   # lint-ignore: erfundener Pfad
 $ksRe = '(?i)UPDATE\s+agent\.core_contexts\b'
 $ksCred = '{"_comment":"x","c":{"placeholder":"__CRED_C__","env":{"ZZ_KEY":{},"ZZ_ID":{}}}}' | ConvertFrom-Json
+$ksTaps = @(@{ Rel = 'provisioning/kern/src/ingress/callbacks/fixed.ts'; Text = "const X = [['nein', 1]];`nexport const FIXED: ReadonlyMap<string, Arm> = new Map<string, Arm>([`n  ['zza', a], ['zzb', b('x.fn_y', 'k')],`n]);" }
+    @{ Rel = 'provisioning/kern/src/ingress/callbacks/dispatch.ts'; Text = "if (data.startsWith('zzc:')) x(); const f = prefix === 'zzd' ? t : FIXED.get(prefix); if (prefix === 'zze' && r) y();" })
 foreach ($sa in @(
+    @{ n = 'feste Knoepfe';          got = @(Get-KernTapPrefixes $ksTaps) -join ','; want = 'zza,zzb,zzc,zzd' },
+    @{ n = 'feste Knoepfe fehlen';   got = @(Get-KernTapPrefixes @($ksTaps[1])).Count; want = 0 },
+    @{ n = 'Core-Dienst';            got = @('agent.tool_zz', 'agent.tool_weg', 'core.sub_zz' | Where-Object { Test-KernService $_ @('packages/core/kern/tools/zz.ts') }) -join ','; want = 'agent.tool_zz' },   # lint-ignore: erfundener Pfad
     @{ n = 'Schalter';               got = (@($ksUse.Switches) | Sort-Object) -join ','; want = 'zz|k1,zz|k2' },
     @{ n = 'Laufzeit-Werte';         got = (@($ksUse.Config.Keys) | Sort-Object) -join ','; want = 'zz|cron_enable|k2,zz|general|url' },
     @{ n = 'Einbindung ueber zwei Stufen'; got = (@($ksTexts.Keys) | Sort-Object) -join ','; want = 'packages/core/kern/lib/c.ts,packages/zz/kern/crons/a.ts,packages/zz/kern/lib/b.ts' },   # lint-ignore: erfundener Pfad

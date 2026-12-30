@@ -1,6 +1,5 @@
-// Spielt die Fall-Dateien des Repos (tests/agent/**/*_cases*.json) gegen den Kern und die Claude-Attrappe. Felder eines Falls und ihre
-// Bedeutung wie im kostenlosen n8n-Lauf (scripts/dev/mock_route_test.ps1, Felder: tests/CLAUDE.md), damit ein Fall in beiden Läufen
-// dasselbe prüft. expected_behavior und expect_handover bewertet nur ein echtes Modell.
+// Spielt die Fall-Dateien des Repos (tests/agent/**/*_cases*.json) gegen den Kern und die Claude-Attrappe. Felder eines Falls: tests/CLAUDE.md.
+// expected_behavior und expect_handover bewertet nur ein echtes Modell.
 // Ein Fall ohne passendes Szenario ist nie grün: Die Attrappe antwortete sonst mit ihrem Standard-Text und der Fall prüfte nichts.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -31,7 +30,7 @@ export interface Scenario { match: string; calls?: { tool: string; args?: JsonOb
 // null: Diese Suite prüft etwas anderes als ein Werkzeug eines Agenten.
 export const SUITE_AGENT: Record<string, string | null> = {
   finance_cases: 'finance', advisor_cases: 'finance_advisor', security_cases: 'finance', guide_cases: 'guide', monitor_cases: 'monitor',
-  career_cases: 'career_advisor', estate_cases: 'estate_advisor', paperless_cases: 'paperless_assistant', multiturn_cases: null, twin_cases: null,
+  career_cases: 'career_advisor', estate_cases: 'estate_advisor', paperless_cases: 'paperless_assistant', multiturn_cases: null,
 };
 
 const TIMEOUT_S = 60;

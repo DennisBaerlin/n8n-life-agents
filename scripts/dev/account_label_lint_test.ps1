@@ -87,6 +87,7 @@ Test-Kern 'kern: Zeile mit Zusatz ist rot' "card: (p, c) => [{ ...text('finance.
 Test-Kern 'kern: Konto-Key mit x.name ist rot' "card: (p, from) => [change('finance.label.from', from.name)]" $true 'finance.label.from'
 Test-Kern 'kern: eigener Zeilen-Helfer ist rot' "const settlement = (n: V): CardLine => text('finance.label.x', n);`nexport default { card: (p, c) => [settlement(c.settlement_name)] };" $true 't.ts:2'
 Test-Kern 'kern: Name im SQL ist rot' "const Q = 'x';`nconst r = db.one(``SELECT a.name AS account FROM finance.accounts a WHERE a.id = `$1``, [id]);" $true 't.ts:2'
+Test-LintCase -Lint $lint -Name 'kern: der Rahmen von core zaehlt mit' -Files @{ 'packages\core\manifest.json' = '{"runtime":"kern"}'; 'provisioning\kern\src\ingress\x.ts' = "export const card = (c) => [text('finance.label.account', c.account_name)];" } -ExpectRed $true -ExpectText 'provisioning/kern/src/ingress/x.ts:1'
 Test-Kern 'kern: Label im SQL ist gruen' "const r = db.one(``SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) AS account FROM finance.accounts a WHERE a.id = `$1``, [id]);" $false
 
 if ($fails -eq 0) { Write-Host 'account_label_lint_test: alle Faelle bestanden' }

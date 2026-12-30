@@ -9,8 +9,7 @@
 #      Ordner im Log-Ordner des Verbunds legen und die Attrappe <p>-tgmock damit neu starten (tests/mock_pod/start_mocks.sh tg,
 #      MOCK_TG_DOCS).
 #   2) Das Ziel des Telegram-Relays im LLM-Gateway pruefen (/__health.telegram.upstream).
-#   3) Jeden Workflow mit telegramTrigger, dessen Webhook-Route 404 liefert (setWebhook scheiterte beim Deploy), per API
-#      unpublish/publish gegen die Attrappe neu anmelden; Bot-Name per core.fn_set_bot_username('mock_test_bot') setzen.
+#   3) Bot-Name per core.fn_set_bot_username('mock_test_bot') setzen.
 #   4) Einen `mock_telegram`-Block ins State-File schreiben (Port/URL/Log-Pfad auf dem Rechner/Container) fuer die Tier-Skripte.
 #
 # -Down: Attrappe und State-Block entfernen; die Ziele bleiben (Aufrufe scheitern dann).
@@ -34,7 +33,7 @@ $Container = $conn.Container
 $N8nUrl    = $conn.Url
 $ApiKey    = $conn.ApiKey
 if ([string]::IsNullOrWhiteSpace($ApiKey)) {
-    throw "Kein N8N_API_KEY im State — die Credential-Umbiegung braucht die REST-API. Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset"
+    throw "Kein N8N_API_KEY im State — die Suche nach der Credential braucht die REST-API. Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset"
 }
 
 $MockLog    = '/tmp/mock_telegram.jsonl'
@@ -105,27 +104,6 @@ if (-not $h -or -not $h.telegram -or [string]$h.telegram.upstream -ne $MockUrl) 
 }
 $MockLog = Resolve-TestMockLogPath -Target $Target -LogFile $MockLog
 
-# Ohne echten Bot (CI free-gates.yml, erfundener Token) lehnt Telegram beim Deploy setWebhook ab: n8n meldet den Workflow
-# trotzdem aktiv ("partially published"), seine Route fehlt aber. Darum zaehlt die Route, nicht das Feld active: ohne Secret
-# antwortet sie 403, nicht angemeldet 404. Jetzt geht setWebhook an die Attrappe -> ab- und anmelden.
-$allWf = (Get-N8nWorkflowList -Get { param($p) Invoke-RestMethod -Uri "$N8nUrl/api/v1/$p" -Headers $Headers -Method Get }).data
-foreach ($wf in @($allWf | Where-Object { $_.nodes.type -contains 'n8n-nodes-base.telegramTrigger' })) {
-    $hookId = ($wf.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegramTrigger' } | Select-Object -First 1).webhookId
-    $route = "$N8nUrl/webhook/$hookId/webhook"
-    if ((Get-TelegramRouteStatus $route) -ne 404) { continue }
-    $api = "$N8nUrl/api/v1/workflows/$($wf.id)"
-    try { Invoke-RestMethod -Uri "$api/unpublish" -Headers $Headers -Method Post -ContentType 'application/json' -Body '{}' | Out-Null } catch { Write-Host "  unpublish $($wf.name): $($_.Exception.Message)" }
-    # unpublish antwortet, bevor die Abmeldung fertig ist (provisioning/lib/common.sh n8n_delete_workflow) -> kurz wiederholen.
-    $st = 404
-    for ($i = 0; $i -lt 15 -and $st -eq 404; $i++) {
-        try { Invoke-RestMethod -Uri "$api/publish" -Headers $Headers -Method Post -ContentType 'application/json' -Body '{}' | Out-Null } catch { Write-Host "  publish $($wf.name): $($_.Exception.Message)" }
-        Start-Sleep -Seconds 2
-        $st = Get-TelegramRouteStatus $route
-    }
-    if ($st -eq 404) { throw "Telegram-Route von $($wf.name) blieb nach dem Neu-Anmelden gegen den Mock 404." }
-    Write-Host "Telegram-Trigger von $($wf.name) gegen den Mock angemeldet (Route $st)."
-}
-
 # --- 4) State-Block schreiben -----------------------------------------------------------------------
 $mockBlock = [ordered]@{ port = [int]$MockPort; url = $MockUrl; log = $MockLog; container = $mockC; cred_id = $credId }
 Set-TestN8nStateBlock -Name 'mock_telegram' -Block $mockBlock
@@ -140,6 +118,5 @@ Write-Host "  Attrappe:  $mockC  (127.0.0.1:$MockPort im Verbund)"
 Write-Host "  Log:       $MockLog  (lesen: Get-MockTelegramRequests)"
 Write-Host "  Ziel:      n8n und Gateway-Relay -> $MockUrl (Test-Weiche der Installation)"
 Write-Host ""
-Write-Host "  HITL-Gate deterministisch pruefen:  .\scripts\dev\hitl_gate_test.ps1"
-Write-Host "  deaktivieren:                       .\scripts\dev\enable_mock_telegram.ps1 -Down"
+Write-Host "  deaktivieren:  .\scripts\dev\enable_mock_telegram.ps1 -Down"
 Write-Host "============================================================"

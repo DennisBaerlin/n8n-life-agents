@@ -1,5 +1,5 @@
-// Nachschau während einer Pause der KI: eine winzige eigene Anfrage, für den Zeitplan und den Knopf „Erledigt“. Ob jetzt nachgeschaut wird und
-// was danach zu sagen ist, entscheidet die Datenbank. Zwilling von packages/core/build/workflows/core.sub_llm_probe.ps1.
+// Nachschau während einer Pause der KI: eine winzige eigene Anfrage, für den Zeitplan und den Knopf „Erledigt“. Ob jetzt nachgeschaut wird und was
+// danach zu sagen ist, entscheidet die Datenbank.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { CronContext, InlineButton } from '../../../../provisioning/kern/src/types.ts';
 import { modelId } from './model_id.ts';

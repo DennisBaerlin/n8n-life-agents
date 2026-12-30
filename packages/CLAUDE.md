@@ -7,24 +7,23 @@ Geteilte Gesetze für alle Pakete; Domänen-Deltas → `packages/<pkg>/CLAUDE.md
 
 ## Workflow-Bau
 
-Autoren-Regeln für jeden Workflow/Def in n8n (Paket core; Dateien im Dienst kern → `provisioning/kern/README.md`); Engine-Mechanik → `scripts/build/CLAUDE.md`, Lifecycle → `scripts/build/lib/workflow_lifecycle.ps1`.
+Agenten, Werkzeuge und Zeitpläne sind Dateien des Dienstes kern (`packages/<pkg>/kern/{agents,tools,crons,services}`) → `provisioning/kern/README.md`. In n8n laufen nur noch die Übersicht-App und drei Helfer (Paket core, `packages/core/build/workflows/`); neue Abläufe kommen dort nicht dazu. Engine-Mechanik → `scripts/build/CLAUDE.md`, Lifecycle → `scripts/build/lib/workflow_lifecycle.ps1`.
 
-- **IDs:** der Autor vergibt die 16-Zeichen-nanoid im Dateinamen `packages/<pkg>/workflows/<id>-<name>.json`; `import:workflow` ist id-erhaltend. Keine hardcodierten Workflow-IDs: jede Cross-Referenz per `Get-RequiredWorkflowId` (name-aufgelöst). Flow: `build.ps1` → Substrat `bootstrap_test_stack.ps1` (spielt nur Geänderte ein; frisch: `-Reset`).
-- **Core-Dienste nie über den physischen Namen:** Defs und Dienst-Dateien nutzen `core:<alias>` (SSOT `packages/core/manifest.json` `provides.services`); Werkzeuge fremder Pakete gibt es nur im Dienst kern, gebunden als `<pkg>:<alias>` (Vertrag `docs/package-contract.md` §5.1; `contract_lint` 6).
-- **Neuer Def** gehört ins Paket, dessen Manifest ihn in `provides.{agents,tools,crons,routes}` führt → `packages/core/build/workflows/{,tools}/`; Discovery per AST, keine Registry.
-- **Neues Tool / neuer Route-Agent:** Platzhalter `packages/<pkg>/workflows/<id>-<name>.json` mit `{}` VORAB anlegen (eigene 16-Zeichen-nanoid; die Agent-Def wird bei jedem Build ausgewertet und verlangt die ID schon im ersten Lauf, auch mit `-Only`) → `tools/<neu>.ps1` mit genau einer `Build-<Neu>`; Trigger-Inputs in `Build-Trigger` und `$fromAI`-Mapping in der Agent-Def → `build.ps1` → `-Reset`.
-- **Agent-Eingang:** jeder Agent-Workflow (nicht Tool, nicht Orchestrator) trägt das Depth-Gate (`call_depth >= 2 → max_call_depth`; `call_depth` = Tiefe des Empfängers: Root 0, Sub-Agent `caller_depth + 1`, Tools keines). Paket-Agenten im Dienst kern über `gates`: Package-Active (`core.fn_package_status`, fail-open) → Core-first (`core.fn_onboarding_status('core')`). Geteilt sind nur diese Gates; Onboarding-Pflicht-Gates sind paket-lokal (`refuse`). Core-Agenten (monitor/guide) brauchen beides nicht. Paket-Crons gaten fail-closed (`fn_package_active AND cron_enable`).
-- **Write-Tool** nur via `New-FnWriteGate` (→ `docs/reference/packages.md` *Tool-Bau*).
-- **Falle `Build-Pg`:** Default ist die WRITE-Cred → bei RO-Reads `-Cred <pkg>_ro` + `-ContinueOnError` an `Build-Pg` übergeben (sonst still ignoriert). `New-AdvisorToolNode -StartNode` ist Pflicht (kein Default-Erben der chat_id-Quelle).
-- **Capabilities-Manifest:** jedes nutzer-facing Tool gibt `Build-Workflow` `@{ Category = '<id>' }` oder `@{ Internal = $true }`; Texte + Beispiele im Katalog (`<pkg>.help.<id>.*`, deutsche Beispiele = Routing-Case-`task`s, `-VerifyCatalog`). Danach `build.ps1 -CatalogOnly` + committen.
-- **Feste Nutzertexte nie als Literal:** Katalog-Key + `t`-Map (`Get-UiTextExpr`) bzw. `core.fn_ui_text` mit der Empfänger-Sprache; `ui_literal_lint` (Ratchet, §3.11).
-- **Command-Registry:** Slash-Befehle leben im `commands`-Block des Manifests; `dispatch:{agent,task}` = Code-Pfad-Command (Build-Zeit-Switch), reiner Text-/Callback-Prefix = Laufzeit-`core.callback_handlers`. Switch-Fallback zuletzt dynamisch verdrahten (sonst bleibt Chat-Text still).
+- **n8n-IDs:** die 16-Zeichen-nanoid steht im Dateinamen `packages/core/workflows/<id>-<name>.json`, `import:workflow` erhält sie; Querverweise nur per `Get-RequiredWorkflowId`. Flow: `build.ps1` → Substrat `bootstrap_test_stack.ps1` (spielt nur Geänderte ein; frisch: `-Reset`).
+- **Dienste nie über den physischen Namen:** gebunden wird `core:<alias>` (SSOT `packages/core/manifest.json` `provides.services`) bzw. `<pkg>:<alias>` (Vertrag `docs/package-contract.md` §5.1; `contract_lint` 6).
+- **Neues Teil** gehört ins Paket, dessen Manifest es in `provides.{agents,tools,crons,routes}` führt.
+- **Agent-Eingang:** Ein Fach-Agent ruft keinen weiteren Agenten (`agent.fn_run_start` lehnt ab Tiefe 2 mit `max_call_depth` ab). Paket-Agenten über `gates`: Package-Active (`core.fn_package_status`, fail-open) → Core-first (`core.fn_onboarding_status('core')`). Geteilt sind nur diese Gates; Onboarding-Pflicht-Gates sind paket-lokal (`refuse`). Core-Agenten (monitor/guide) brauchen beides nicht. Paket-Crons gaten fail-closed (`fn_package_active AND cron_enable`).
+- **Write-Tool** nur via `defineWriteTool` (→ `docs/reference/packages.md` *Tool-Bau*); ohne Karte (`defineActionTool`, `defineSendNowTool`) nur mit Grund in `noCard`.
+- **Falle `Build-Pg`:** Default ist die WRITE-Cred → bei RO-Reads `-Cred` + `-ContinueOnError` an `Build-Pg` übergeben (sonst still ignoriert).
+- **Hilfe-Seite des Bots:** Kategorien im `catalog`-Block des Manifests, Texte + Beispiele im Katalog (`<pkg>.help.<id>.*`, deutsche Beispiele = Routing-Case-`task`s, `-VerifyCatalog`). Danach `build.ps1 -CatalogOnly` + committen.
+- **Feste Nutzertexte nie als Literal:** Katalog-Key, gerendert mit `ctx.texts` bzw. `core.fn_ui_text` in der Empfänger-Sprache; `ui_literal_lint` (Ratchet, §3.11).
+- **Command-Registry:** Slash-Befehle leben im `commands`-Block des Manifests; `dispatch:{agent,task}` = der Dienst startet den Agenten, reiner Text-/Callback-Prefix = Laufzeit-`core.callback_handlers`.
 
 ## n8n-Versionshinweise (2.50.19)
 
 - **Typed Sub-Workflow Inputs** im Start-Node des Sub-Workflows deklarieren (`executeWorkflowTrigger` → `workflowInputs.values`), nicht im Aufrufer; immer `inputSource: "workflowInputs"` — `passthrough` unterdrückt jede Schema-Deklaration still.
-- **Node-`typeVersion`s bleiben beim n8n-Update stehen**: neue ändern Verhalten still (z. B. `scheduleTrigger` 1.4 Nachholen, `lmChatAnthropic` 1.6 eigenes Caching); ein Bump ist ein eigenes, getestetes Feature. Ein Postgres-SELECT liefert bei 0 Zeilen kein Item (auch mit `WITH`/Kommentar vorn) → aggregieren (`count`/`jsonb_agg`), wenn der Folge-Node laufen muss; Tool-Read per id/Name → `New-RequiredRowGate`.
-- Nodes nur über die Helper (`Build-If`/`Build-Pg`/Telegram-Helper/Modell-Builder), direkt konstruierte Nodes sind Altlast. Ein neues Gotcha wird Builder (Helper verhindert es) oder Lint (Gate fängt es), Prosa nur mit Grund.
+- **Node-`typeVersion`s bleiben beim n8n-Update stehen**: neue ändern Verhalten still; ein Bump ist ein eigenes, getestetes Feature. Ein Postgres-SELECT liefert bei 0 Zeilen kein Item (auch mit `WITH`/Kommentar vorn) → aggregieren (`count`/`jsonb_agg`), wenn der Folge-Node laufen muss.
+- Nodes nur über die Helper (`Build-If`/`Build-Pg`/Telegram-Helper), direkt konstruierte Nodes sind Altlast. Ein neues Gotcha wird Builder (Helper verhindert es) oder Lint (Gate fängt es), Prosa nur mit Grund.
 
 ### Build-Gotchas
 
@@ -32,40 +31,36 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 
 - **IF `rightValue` typgerecht** (`true`/`1`, kein String; `Build-If` konvertiert). Operatoren nur kanonisch `gt/gte/lt/lte` — unbekannte Strings (`largerEqual`) publishen, routen aber still immer false; `Build-If`-Aliase nutzen, nie raten (`Build-If` bricht den Build bei unbekanntem Operator).
 - **Jeder Postgres-Node = ein `jsonb`-Parameter** (`Build-Pg` mit `[ordered]@{…}` → `($1::jsonb)->>'feld'`): n8n droppt leere Werte in komma-getrennter `queryReplacement` (Parameter-Shift). Positionale `$1,$2` und `'__none__'`-Sentinel sind Altlast.
-- **`$fromAI`:** keine Apostrophe in Descriptions (bricht den Parser); 3-arg = Pflichtfeld, 4. Argument = Default (Zahlenfelder: Zahl, `''` nur bei `string`); vom LLM aufgelöste IDs als `'string'` (es quotet gelegentlich), die fn castet.
 - **Deploy:** Sub-Workflows vor Aufrufern publishen; `POST /publish` braucht `Content-Type: application/json` + Body `{}` (415 in 1 s ist nicht der keepAlive-Hang); `deploy_workflows.sh` erledigt beides.
-- **Ausdrücke:** bedingten Textteil klammern `Text + ((Bed) ? a : b)`; **nie `}}`** in einem Ausdruck, auch nicht im Text einer `$fromAI`-Beschreibung (JSON-Beispiele mit Leerzeichen `} }`); `workflow_lint` prüft JS-Syntax, die Rangfolge nicht.
-- **Telegram nur über die Helper** (`New-TelegramSendNode`, Alert-Formatter in `core.sub_error_notify.ps1`): sie setzen Attribution, Retry und das Escaping der Legacy-Markdown-Entities (`sendAndWait` ist hart `Markdown`); `workflow_lint` prüft jeden Send; Fotos nur `New-TelegramSendPhotoNode`.
-- **LLM-Relay = `New-TelegramRelayChain`** (HTML = echtes Plain, Retry nur je Teil; Details im Helper-Kommentar); maxTries klemmt n8n auf 2..5 (ein Versuch: -MaxTries 1).
-- **KNOWN ISSUE Telegram-Send hängt 3–5 Min:** Node.js-keepAlive-Socket, Upstream-Problem — nicht im Workflow debuggen.
-- **Free-SQL `postgres_select`:** `onError='continueRegularOutput'` + Description „`SELECT *`, `information_schema`", keine Spaltenliste im Prompt außer `view_hints.ts` (`contract_lint` 31). Nie auf deterministische `tool_*`-Nodes anwenden (dort ist ein DB-Fehler ein echter Defekt).
-- **Bestätigen im Chat:** Karten über das Gate (`New-HitlCardWait`), Fragen des Bots als gespeicherte Frage (`prompt_kinds`, `core.fn_queue_package_prompt`), nie als wartender Lauf mit `sendAndWait`.
-- **HITL-Gate:** `approval_tier` kommt aus dem `approval_matrix`-Block des besitzenden Pakets (`Set-ApprovalTier` injiziert, `approval_lint` prüft, auch Stufe `self`); `owner_only` ist doppelt gesichert (Gate + DB-Backstop); beim Ändern beide Stickies (`Doc HITL Dual-Control`, `Doc Zwei-Send-Risiko`) mitführen; der `test_e2e`-Sentinel-Switch bleibt bewusst.
+- **Ausdrücke:** bedingten Textteil klammern `Text + ((Bed) ? a : b)`; **nie `}}`** in einem Ausdruck (JSON-Beispiele mit Leerzeichen `} }`); `workflow_lint` prüft JS-Syntax, die Rangfolge nicht.
+- **Telegram nur über die Helper** (`New-TelegramSendNode`, Alert-Formatter in `core.sub_error_notify.ps1`): sie setzen Attribution, Retry und das Escaping der Legacy-Markdown-Entities; `workflow_lint` prüft jeden Send; Fotos nur `New-TelegramSendPhotoNode`. maxTries klemmt n8n auf 2..5 (ein Versuch: -MaxTries 1).
+- **KNOWN ISSUE Telegram-Send aus n8n hängt 3–5 Min:** Node.js-keepAlive-Socket, Upstream-Problem — nicht im Workflow debuggen.
+- **Free-SQL `postgres_select`:** Description „`SELECT *`, `information_schema`", keine Spaltenliste im Prompt außer `view_hints.ts` (`contract_lint` 31).
+- **Bestätigen im Chat:** Karten über das Gate, Fragen des Bots als gespeicherte Frage (`prompt_kinds`, `core.fn_queue_package_prompt`), nie als wartender Lauf.
+- **HITL-Gate:** `approval_tier` kommt aus dem `approval_matrix`-Block des besitzenden Pakets (der Lader liest sie, `approval_lint` prüft, auch Stufe `self`); `owner_only` ist doppelt gesichert (Gate + DB-Backstop).
 - **Filter-/Selector-`conditions` und `connections` in Array-Form** schreiben (`conditions = @(…)`, `@(,@(…))`, Unary-Komma beim Serialisieren) — PS-`ConvertTo-Json` kollabiert sonst Einzel-Elemente, der Import failt.
-- **Prompt-Caching macht der LLM-Gateway, nicht der Node:** wechselnde Prompt-Teile (Absender, Onboarding, Haushalt, Manifest) nur ans ENDE des System-Prompts, nie `$now`/Datum; die n8n-2.37-Node-Option auch nach Update aus lassen.
-- **`chat_id` ist produktiv eine Zahl:** String-Ops nur `String(… || '')`-gewrappt (`Build-If` wrappt automatisch; `workflow_lint` prüft Hand-Expressions + Orchestrator-Bindings).
+- **Prompt-Caching:** wechselnde Prompt-Teile (Absender, Onboarding, Haushalt) nur ans ENDE des System-Prompts (`promptTail`), nie `$now`/Datum; die Haltepunkte setzt `model.ts`.
+- **`chat_id` ist in n8n produktiv eine Zahl:** String-Ops nur `String(… || '')`-gewrappt (`Build-If` wrappt automatisch; `workflow_lint` prüft Hand-Expressions).
 - **Code-Node:** `runOnceForEachItem` returnt `{ json: {…} }`, nie ein Array (`workflow_lint` prüft Mode ↔ Shape).
-- Außerdem: parametrisierte Query = nur ein Statement, `maxIterations`-Cap, Reverse-Proxy `/webhook-waiting/*` + `/webhook-waiting-telegram` für den HITL-Resume.
+- Außerdem: parametrisierte Query = nur ein Statement.
 
 ## Scheduled Workflows (`cron`)
 
-- Dedizierter Workflow, Rolle `cron`, Scope nach Domäne (`agent.<pkg>.cron_*`); Defs `packages/core/build/workflows/cron.*.ps1`, im Dienst kern `packages/<pkg>/kern/crons/*.ts`, Zuordnung = Manifest-`provides.crons`.
-- **Schedule immer aus `core.config`:** `Build-ScheduleTrigger … -ScheduleKey '<job>'` schreibt `__CFG_SCHEDULE_<JOB>__`, `deploy_workflows.sh` setzt den Wert ein (n8n liest den Plan statisch beim Aktivieren, der Dienst kern zur Laufzeit); Cron-Expression als `config.schedule.<job>` im Manifest. Schwellen zur Laufzeit per `core.fn_config_require` lesen (ohne Ersatzwert im Code), nie einbacken (`config_test` 4, `config_fallback_lint`); LLM-Schritte lesen ihr Modell über `New-ModelConfigNode`.
+- Eine Datei `packages/<pkg>/kern/crons/*.ts` je Zeitplan, Zuordnung = Manifest-`provides.crons`.
+- **Schedule immer aus `core.config`:** `scheduleKey` nennt den Schlüssel `config.schedule.<job>` im Manifest (Cron-Expression, zur Laufzeit gelesen). Schwellen und Modelle ebenso zur Laufzeit per `core.fn_config_require` (ohne Ersatzwert im Code), nie einbacken (`config_test` 4, `config_fallback_lint`).
 - **Ableiten statt materialisieren:** Pattern speichern, Vorkommen per testbarer `fn_*(p_date)` berechnen (DB-Test zuerst, Vorlage `test_fn_recurring_due_open.sql`); nur nicht-ableitbaren State (Skips) materialisieren.
-- **Loop = `splitInBatches` v3:** `main[0]=done`, `main[1]=loop`, alle Zweige zurück zur Loop-Node.
 - Deterministische Crons brauchen keine Agent-Test-Tier (Beispiel → `docs/reference/packages.md` *Scheduled Workflows*).
 
 ## Tool-Bau: paket-übergreifende Verträge
 
-- **KI-Tool-Namen:** gebundene Write-Tools tragen `tool_` (Workflow-Name minus Scope), bare nur `web_search`/`postgres_select`/`load_context`/`expert_panel`; geteilte Tools behalten ihren KI-Namen (LLM-Vertrag). Node-Namen + `errorMessage` Englisch, Stickies Deutsch, gespeicherte `description` Deutsch.
-- **Stickies im Tool:** DB-Automatik (Trigger, GENERATED, CHECK) als `Build-Sticky` an der Stelle im Tool; bei `agent.fn_*`-Tools zählt die Sticky die Function-Schritte auf.
+- **KI-Tool-Namen:** gebundene Write-Tools tragen `tool_`, bare nur `web_search`/`postgres_select`/`load_context`/`expert_panel`; geteilte Tools behalten ihren KI-Namen (LLM-Vertrag). Modell-Texte Englisch, Stickies Deutsch, gespeicherte `description` Deutsch.
 
 ### Verb-Taxonomie
 
 - **`create_*`** neue Stammdaten-Entität (Pflicht-Dublettenprüfung; darf verknüpfte Zeilen erzeugen). Ausnahme `create_case_task` (disposable Child, keine Dublettenprüfung, kein HITL).
 - **`book_*`** verbucht Transaktionen auf bestehende Entitäten. **`set_*`** partielles UPDATE (`COALESCE(NULLIF(p->>'feld',''), spalte)`), legt nichts an; entitäts-besessene Recurring in-place ändern und beim Deaktivieren mit-pausieren; Validity-Split nur im standalone `set_recurring_payment`.
 - **`record_*`** idempotenter UPSERT auf externen Schlüssel · **`cancel_*`** Abbruch auf terminalen Nicht-Erfolgs-Status mit Historie · **`export_*`** Datei-Egress (erster gegateter READ-Egress). Verben mit Mindest-Stufe: `$ApprovalVerbFloor` (`scripts/build/lib/approval_matrix.ps1`). **`reset_*`** nie Agent-Tool (`contract_lint` 48; Owner-Ops), nicht `purge` (Deinstallation) und `clear_*` (Test-Sentinel).
-- Read/Helper: `resolve_*` (Name→ID, 0/>1 → `Build-ToolError`), `get_*`, `fetch_*`, `verify_*`/`validate_*`, `<entity>_context()`. Begründungen → `docs/reference/packages.md` *Entscheidungen*.
+- Read/Helper: `resolve_*` (Name→ID, 0/>1 → `{ok:false}`), `get_*`, `fetch_*`, `verify_*`/`validate_*`, `<entity>_context()`. Begründungen → `docs/reference/packages.md` *Entscheidungen*.
 
 ### Post-State-Vertrag (Erfolgs-Rückgabe)
 
@@ -73,12 +68,12 @@ Jede Write-`fn` gibt im `ok:true` genau drei Kategorien zurück: (1) Handles (`i
 
 ### Korrigierbare Ablehnung
 
-Nutzer-korrigierbare Fehler (Oversell, Über-/Unterzahlung, nicht-positive Beträge, Typ-Mismatch …) gibt die fn vor dem Write als Daten zurück: `{ok:false, reason:'<EN mit Beträgen>', <zahlfelder>}`, kein RAISE (der löste je Fehlgriff einen Owner-Alert aus). Tool-Graph: `Build-If 'Write ok?'` → false: `Build-ToolError` mit `reason`. Echte Ausnahmen (not-found, already-closed, DB-CHECK/Trigger) bleiben RAISE; `Build-Err` nur für Schreibfehler nach Approval; wo möglich ein spiegelnder `CHECK` als Backstop.
+Nutzer-korrigierbare Fehler (Oversell, Über-/Unterzahlung, nicht-positive Beträge, Typ-Mismatch …) gibt die fn vor dem Write als Daten zurück: `{ok:false, reason:'<EN mit Beträgen>', <zahlfelder>}`, kein RAISE (der löste je Fehlgriff einen Owner-Alert aus). Der Dienst reicht `reason` ans Modell weiter. Echte Ausnahmen (not-found, already-closed, DB-CHECK/Trigger) bleiben RAISE; wo möglich ein spiegelnder `CHECK` als Backstop.
 
 ### HITL-Bestätigungs-Format
 
-- **Die Karte ist eine Struktur, kein Text:** im Dienst kern `card`, in n8n `New-HitlSummary` (Titel-Key + `New-HitlLine`/`New-HitlNote`, typisierte Rohwerte); das Gate rendert sie je Empfänger in dessen Sprache. Texte als Keys im Textkatalog des Pakets (`docs/package-contract.md` §3.11), Keys prüft der Build.
-- Titel `Verb + Objekt` ohne Zusatz; ein Feld pro Zeile `• <Label>: <Wert>`, Labels nutzerfreundlich (nie DB-Spaltennamen; Laien-Prüfstempel vor dem Push); ENUMs als `-Kind enum` (Wert-Key `<pkg>.enum.<typ>.<wert>`).
-- **Beträge und Daten nur als `-Kind money`/`-Kind date`** — nie hart „€"/„EUR"; Währung per `-Currency` aus der Zeile; festes `'EUR'` nur mit `-EurByModel` (sonst bricht `hitl.ps1` den Build).
-- **Je Art dieselben Zeilen**, leer = `—`; optionale Info ohne Wert `-OmitEmpty` (entfällt); `-If` für Unterart/Folgegruppen; Default `-IsDefault`. Plain text, kein Markdown (auch nicht im Katalog: `_ * [` Backtick). Knöpfe, Bild, Bildzeile und Teile langer Karten macht das Gate; Laien-Gerüst → `docs/reference/packages.md` *HITL-Karten*.
+- **Die Karte ist eine Struktur, kein Text:** `card` liefert Titel-Key und Zeilen mit typisierten Rohwerten (`CardSummary` in `provisioning/kern/src/types.ts`); das Gate rendert sie je Empfänger in dessen Sprache. Texte als Keys im Textkatalog des Pakets (`docs/package-contract.md` §3.11).
+- Titel `Verb + Objekt` ohne Zusatz; ein Feld pro Zeile `• <Label>: <Wert>`, Labels nutzerfreundlich (nie DB-Spaltennamen; Laien-Prüfstempel vor dem Push); ENUMs als `kind: 'enum'` (Wert-Key `<pkg>.enum.<typ>.<wert>`).
+- **Beträge und Daten nur als `kind: 'money'`/`'date'`** — nie hart „€"/„EUR"; `currency` aus der Zeile, festes `'EUR'` nur, wo das Datenmodell nur Euro kennt.
+- **Je Art dieselben Zeilen**, leer = `—`; optionale Info ohne Wert `omit_empty` (entfällt); Vorgabe `is_default`. Plain text, kein Markdown (auch nicht im Katalog: `_ * [` Backtick). Knöpfe, Bild, Bildzeile und Teile langer Karten macht das Gate; Laien-Gerüst → `docs/reference/packages.md` *HITL-Karten*.
 - **Ganzer Text zum Prüfen:** Zeilenart `body` (nie gekürzt); formuliert das Modell ihn je Aufruf neu → `repeat_key` (`docs/reference/core.md` *Wiederhol-Sperre*).

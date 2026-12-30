@@ -1,6 +1,5 @@
-// Listen, die der Bot fertig in den Chat stellt: ein Weg für die Werkzeuge und für den Knopf „Als Text zeigen“ (provisioning/kern/src/main.ts).
-// Zwilling von agent.tool_show_list, agent.tool_send_handoff_overview und core.sub_send_handoff_picture. Ohne pictures geht nur der Text
-// hinaus: So holt der Knopf ihn nach einem Bild.
+// Listen, die der Bot fertig in den Chat stellt: ein Weg für die Werkzeuge und für den Knopf „Als Text zeigen“ (provisioning/kern/src/main.ts). Ohne
+// pictures geht nur der Text hinaus: So holt der Knopf ihn nach einem Bild.
 import { KernError } from '../../../../provisioning/kern/src/types.ts';
 import type { CardValue, DbRole, InlineButton, JsonObject, Log, Queryable, Renderer, SendPictures, TelegramOut, TextAccess, ToolRefusal, UiTexts } from '../../../../provisioning/kern/src/types.ts';
 import { cardHtml, escapeHtml } from './card_html.ts';
@@ -20,8 +19,8 @@ const NOTES = {
   failed: 'The list could not be delivered. Tell the user in one sentence and offer to try again; do not type the list yourself.',
 };
 
-// Knoten Render list.
-function listHtml(card: Card, r: Renderer): string {
+// Auch für scripts/dev/card_preview.ps1.
+export function listHtml(card: Card, r: Renderer): string {
   const v = (x: CardValue): string => (r.isEmpty(x) ? '' : r.val(x));
   const shown = card.groups.reduce((n, g) => n + g.rows.length, 0);
   const total = shown + Number(card.more?.params.n.value ?? 0);

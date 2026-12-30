@@ -1,5 +1,4 @@
 // Werkzeuge ausführen: lesen, schreiben oder senden ohne Karte, beides mit Karte bis zum Parken, und nach dem Ja der Vorgang selbst.
-// Vorbild: New-FnWriteGate und agent.tool_human_approval.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { firstStep } from './gate.ts';
 import { codeOf } from './log.ts';
@@ -37,7 +36,7 @@ type AnyAction = ActionToolDef<any, any>;
 type AnySend = SendToolDef<any, any, any>;
 
 const isEmpty = (v: CardValue): boolean => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
-// Wie New-HitlLine -OmitEmpty: eine Vorlage ist leer, wenn ihr Schlüssel fehlt oder kein Platzhalter etwas trägt.
+// Eine Vorlage ist leer, wenn ihr Schlüssel fehlt oder kein Platzhalter etwas trägt.
 function isEmptyLine(l: CardLine): boolean {
   if (l.kind === 'removed' || l.kind === 'heading') return false;
   const params = l.kind === 'tpl' ? Object.values(l.params ?? {}) : [];

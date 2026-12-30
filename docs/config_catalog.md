@@ -100,14 +100,14 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `confirm_budget_ms` | `8000` | integer 2000..20000 | So lange (Millisekunden) wartet eine Bestätigungs-Karte auf ihr Bild, danach kommt die Text-Fassung. | core.sub_hitl_send / Read cards config |
+| `confirm_budget_ms` | `8000` | integer 2000..20000 | So lange (Millisekunden) wartet eine Bestätigungs-Karte auf ihr Bild, danach kommt die Text-Fassung. | provisioning/kern/src/pictures.ts |
 | `confirm_keep_days` | `7` | integer 1..90 | So viele Tage merkt sich der Bot abgelaufene Bestätigungs-Karten. | packages/core/db/migrations/R__fn_claim_hitl_unchanged.sql<br>packages/core/db/migrations/R__fn_open_hitl_card.sql |
-| `confirm_picture` | `true` | text | Bestätigungs-Karten als Bild (true) oder als Text (false). | core.sub_hitl_send / Read cards config |
-| `list_max_rows` | `7` | integer 2..7 | Höchstens so viele Einträge stehen in einem Listen-Bild. | agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_docs_due_message.sql<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql<br>packages/finance/db/migrations/R__fn_reconcile_open_due_names.sql |
-| `list_min_rows` | `2` | integer 2..7 | Ab so vielen Einträgen kommt eine Liste als Bild, darunter als Text. | agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
-| `max_images` | `4` | integer 1..4 | Höchstens so viele Bilder je Liste oder Bestätigungs-Karte, sonst kommt sie als Text. | agent.tool_show_list / Read cards config<br>core.sub_hitl_send / Read cards config<br>core.sub_send_handoff_picture / Read cards config |
-| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | agent.tool_show_list / Read cards config<br>core.sub_send_chat_prompt / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>core.sub_send_messages / Read cards config |
-| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | agent.tool_show_list / Read cards config<br>core.sub_hitl_send / Read cards config<br>core.sub_send_chat_prompt / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>core.sub_send_messages / Read cards config |
+| `confirm_picture` | `true` | text | Bestätigungs-Karten als Bild (true) oder als Text (false). | provisioning/kern/src/pictures.ts |
+| `list_max_rows` | `7` | integer 2..7 | Höchstens so viele Einträge stehen in einem Listen-Bild. | packages/core/kern/lib/list_picture.ts<br>packages/finance/db/migrations/R__fn_docs_due_message.sql<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql<br>packages/finance/db/migrations/R__fn_reconcile_open_due_names.sql |
+| `list_min_rows` | `2` | integer 2..7 | Ab so vielen Einträgen kommt eine Liste als Bild, darunter als Text. | packages/core/kern/lib/list_picture.ts<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
+| `max_images` | `4` | integer 1..4 | Höchstens so viele Bilder je Liste oder Bestätigungs-Karte, sonst kommt sie als Text. | packages/core/kern/lib/list_picture.ts<br>provisioning/kern/src/pictures.ts |
+| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | core.sub_send_chat_prompt / Read cards config<br>core.sub_send_messages / Read cards config<br>provisioning/kern/src/pictures.ts |
+| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | core.sub_send_chat_prompt / Read cards config<br>core.sub_send_messages / Read cards config<br>provisioning/kern/src/pictures.ts |
 
 ### core / cost
 
@@ -123,17 +123,17 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `advisor_resume` | `true` | boolean | Notschalter der Beratungs-Erinnerung für alle (true/false); jede Person schaltet ihre per Knopf. | packages/core/db/migrations/R__fn_advisor_resume_due.sql<br>packages/core/db/migrations/R__fn_get_next_step.sql<br>packages/core/db/migrations/R__fn_open_items.sql |
 | `backup_telegram_copy` | `true` | boolean | Neueste Sicherung als angeheftete Kopie in deinem Telegram-Chat (true/false). | provisioning/lib/backup_cli.sh |
 | `drift_check` | `false` | boolean | Schaltet die Plan-Hinweise in der Morgen-Nachricht ein oder aus (true/false). | packages/core/db/migrations/R__fn_advisor_hint_due.sql<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
-| `learn_context` | `false` | boolean | Schaltet die täglichen Merk-Vorschläge aus deinen Chats ein oder aus (true/false). | agent.guide.cron_learn_context / Cron enabled?<br>packages/core/db/migrations/R__fn_learn_list.sql<br>packages/core/db/migrations/R__fn_onboarding_progress_event.sql |
+| `learn_context` | `false` | boolean | Schaltet die täglichen Merk-Vorschläge aus deinen Chats ein oder aus (true/false). | packages/core/db/migrations/R__fn_learn_list.sql<br>packages/core/db/migrations/R__fn_onboarding_progress_event.sql<br>packages/core/kern/crons/learn_context.ts |
 | `onboarding_nudge` | `true` | boolean | Notschalter der Einrichtungs-Erinnerung für alle (true/false); jede Person schaltet ihre per Knopf. | packages/core/db/migrations/R__fn_onboarding_nudges_due.sql |
-| `plan_news` | `true` | boolean | Notschalter der Plan-Nachrichten an Erwachsene (true/false); jede Person schaltet ihre per Knopf. | core.sub_share_plan / Note for adults<br>packages/core/db/migrations/R__fn_plan_adult_recipients.sql |
-| `plan_review` | `false` | boolean | Schaltet den regelmäßigen Plan-Rückblick ein oder aus (true/false). | agent.advisor.cron_review / Cron enabled?<br>packages/core/db/migrations/R__fn_plan_rollout_next.sql |
+| `plan_news` | `true` | boolean | Notschalter der Plan-Nachrichten an Erwachsene (true/false); jede Person schaltet ihre per Knopf. | packages/core/db/migrations/R__fn_plan_adult_recipients.sql |
+| `plan_review` | `false` | boolean | Schaltet den regelmäßigen Plan-Rückblick ein oder aus (true/false). | packages/core/db/migrations/R__fn_plan_rollout_next.sql<br>packages/core/kern/crons/review.ts |
 | `plan_rollout` | `true` | boolean | Schaltet die geführten Schritte nach dem Veröffentlichen ein oder aus. | packages/core/db/migrations/R__fn_open_items.sql<br>packages/core/db/migrations/R__fn_plan_rollout_claim.sql<br>packages/core/db/migrations/R__fn_plan_rollout_due.sql<br>packages/finance/db/migrations/R__fn_bank_todos.sql |
 
 ### core / feature
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `monitor_triggers` | `true` | boolean | Hauptschalter für alle Wert-Beobachtungen, z. B. Kurs-Alarme (true/false). | agent.monitor.cron_check_triggers / Read feature flag |
+| `monitor_triggers` | `true` | boolean | Hauptschalter für alle Wert-Beobachtungen, z. B. Kurs-Alarme (true/false). | packages/core/kern/crons/check_triggers.ts |
 | `update_check` | `true` | boolean | Regelmäßig nach neuen Versionen schauen und dir eine Update-Karte schicken (true/false). | packages/core/db/migrations/R__fn_release_card.sql<br>provisioning/lib/update_runner.sh |
 
 ### core / general
@@ -146,9 +146,9 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `morning_retry_minutes` | `30` | integer 10..240 | Nach so vielen Minuten versucht der Bot eine Morgen-Nachricht erneut, deren Versand abgebrochen ist. | packages/core/db/migrations/R__fn_morning_reserve.sql |
 | `proactive_age_days` | `3` | integer 1..7 | Nach so vielen Tagen Warten kommt eine zurückgestellte Nachricht auf jeden Fall. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
 | `proactive_daily_max` | `2` | integer 0..20 | So viele normale Nachrichten schickt der Bot höchstens von sich aus am Tag. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
-| `proactive_pause_days` | `14` | integer 1..90 | So viele Tage dauert eine Pause der Erinnerungen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_set_proactive_pause.sql |
-| `reminders_from` | `10` | integer 0..23 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot Erinnerungen, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_create_monitor_trigger.sql<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
-| `reminders_until` | `20` | integer 1..24 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot keine Erinnerungen mehr, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_create_monitor_trigger.sql<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
+| `proactive_pause_days` | `14` | integer 1..90 | So viele Tage dauert eine Pause der Erinnerungen. | packages/core/db/migrations/R__fn_set_proactive_pause.sql<br>provisioning/kern/src/ingress/menus/reminders.ts |
+| `reminders_from` | `10` | integer 0..23 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot Erinnerungen, die nicht eilen. | packages/core/db/migrations/R__fn_create_monitor_trigger.sql<br>packages/core/db/migrations/R__fn_in_reminder_window.sql<br>provisioning/kern/src/ingress/menus/reminders.ts |
+| `reminders_until` | `20` | integer 1..24 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot keine Erinnerungen mehr, die nicht eilen. | packages/core/db/migrations/R__fn_create_monitor_trigger.sql<br>packages/core/db/migrations/R__fn_in_reminder_window.sql<br>provisioning/kern/src/ingress/menus/reminders.ts |
 
 ### core / learn_context
 
@@ -161,15 +161,15 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `advisor_review` | `claude-haiku-latest` | text | KI-Modell für den Text des Plan-Rückblicks. | Modell-Knoten (config_test 4b) |
-| `guide` | `claude-sonnet-latest` | text | KI-Modell für freie Fragen zum System und die Einrichtung im Gespräch (/help läuft ohne KI). | Modell-Knoten (config_test 4b) |
-| `learn_context` | `claude-sonnet-latest` | text | KI-Modell, das aus deinen Chats Merk-Vorschläge für den Haushalt herausliest. | Modell-Knoten (config_test 4b) |
-| `monitor` | `claude-sonnet-latest` | text | KI-Modell für den Beobachtungs-Assistenten (Kurs-Alarme anlegen und pflegen). | Modell-Knoten (config_test 4b) |
-| `monitor_acquisition` | `claude-sonnet-latest` | text | KI-Modell, das beobachtete Werte im Web nachschlägt. | Modell-Knoten (config_test 4b) |
-| `orchestrator` | `claude-haiku-latest` | text | KI-Modell, das jede Nachricht an den passenden Assistenten weiterleitet. | Modell-Knoten (config_test 4b) |
-| `panel_a` | `claude-sonnet-latest` | text | Erstes KI-Modell der Zweitmeinungs-Runde. | Modell-Knoten (config_test 4b) |
-| `panel_b` | `claude-opus-latest` | text | Zweites KI-Modell der Zweitmeinungs-Runde, stärkeres Modell. | Modell-Knoten (config_test 4b) |
-| `web_search` | `claude-sonnet-latest` | text | KI-Modell für die Websuche der Assistenten (kostet ca. 10 $ je 1.000 Suchen). | Modell-Knoten (config_test 4b) |
+| `advisor_review` | `claude-haiku-latest` | text | KI-Modell für den Text des Plan-Rückblicks. | packages/core/kern/crons/review.ts |
+| `guide` | `claude-sonnet-latest` | text | KI-Modell für freie Fragen zum System und die Einrichtung im Gespräch (/help läuft ohne KI). | packages/core/kern/agents/guide.ts |
+| `learn_context` | `claude-sonnet-latest` | text | KI-Modell, das aus deinen Chats Merk-Vorschläge für den Haushalt herausliest. | packages/core/kern/crons/learn_context.ts |
+| `monitor` | `claude-sonnet-latest` | text | KI-Modell für den Beobachtungs-Assistenten (Kurs-Alarme anlegen und pflegen). | packages/core/kern/agents/monitor.ts |
+| `monitor_acquisition` | `claude-sonnet-latest` | text | KI-Modell, das beobachtete Werte im Web nachschlägt. | packages/core/kern/crons/check_triggers.ts<br>packages/core/kern/tools/create_monitor_trigger.ts<br>packages/core/kern/tools/set_monitor_trigger.ts |
+| `orchestrator` | `claude-haiku-latest` | text | KI-Modell, das jede Nachricht an den passenden Assistenten weiterleitet. | packages/core/kern/lib/llm_probe.ts<br>provisioning/kern/src/ingress/router.ts |
+| `panel_a` | `claude-sonnet-latest` | text | Erstes KI-Modell der Zweitmeinungs-Runde. | packages/core/kern/tools/expert_panel.ts |
+| `panel_b` | `claude-opus-latest` | text | Zweites KI-Modell der Zweitmeinungs-Runde, stärkeres Modell. | packages/core/kern/tools/expert_panel.ts |
+| `web_search` | `claude-sonnet-latest` | text | KI-Modell für die Websuche der Assistenten (kostet ca. 10 $ je 1.000 Suchen). | packages/core/kern/lib/search_web.ts |
 
 ### core / monitor
 
@@ -203,10 +203,9 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `burst_quiet_ms` | `1000` | integer >= 1 | So viele Millisekunden Ruhe wartet der neue Dienst nach der letzten Nachricht, bevor er antwortet. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `burst_sent_gap_s` | `3` | integer >= 1 | Mehr als so viele Sekunden auseinander geschriebene Nachrichten werden einzeln beantwortet. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `failed_window_s` | `86400` | integer >= 3600 | So viele Sekunden zurück zählt der Zustandsbericht gescheiterte Läufe des neuen Dienstes. | packages/core/db/migrations/R__fn_kern_status.sql |
-| `kern_packages` | `none` | string | Pakete, deren Assistenten im neuen Dienst laufen (z. B. finance; none = nur schon umgezogene). | agent.sub_dispatch_agent / Runtime |
 | `run_content_days` | `14` | integer >= 1 | Nach so vielen Tagen werden Inhalte beendeter Läufe geleert und fertige Zeitplan-Läufe gelöscht. | packages/core/db/migrations/R__fn_run_prune.sql |
 | `schedule_valid_s` | `120` | integer >= 1 | So viele Sekunden nach der geplanten Zeit startet eine Aufgabe noch; danach fällt sie aus. | packages/core/db/migrations/R__fn_schedule_claim.sql |
-| `uncollected_after_s` | `90` | integer 60..600 | So viele Sekunden wartet der neue Dienst auf n8n, bevor er eine fertige Antwort selbst schickt. | packages/core/db/migrations/R__fn_run_collect.sql |
+| `uncollected_after_s` | `90` | integer 60..600 | So viele Sekunden wartet der neue Dienst auf n8n, bevor er eine fertige Antwort selbst schickt. | packages/core/db/migrations/R__fn_run_collect.sql<br>provisioning/kern/src/main.ts |
 | `uncollected_until_s` | `3600` | integer 900..86400 | Bis so viele Sekunden nach dem Ende schickt der neue Dienst eine liegen gebliebene Antwort noch. | packages/core/db/migrations/R__fn_run_collect.sql |
 | `update_attempts` | `3` | integer >= 1 | So oft beginnt der neue Dienst eine Nachricht, bevor er sie nach Abstürzen aufgibt. | packages/core/db/migrations/R__fn_recover_updates.sql |
 | `update_keep_days` | `2` | integer 1..6 | Nach so vielen Tagen wird der Vermerk über eine erledigte Nachricht gelöscht. | packages/core/db/migrations/R__fn_chat_quiet.sql<br>packages/core/db/migrations/R__fn_prune_updates.sql |
@@ -215,25 +214,24 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `heartbeat_watch` | `*/10 * * * *` | cron | Wie oft der Wächter den Hintergrund-Teil prüft (Cron; „\*/10 \* \* \* \*“ = alle 10 Minuten) | Bau-Platzhalter im Cron-Workflow |
-| `learn_scan` | `20 9 * * *` | cron | Suche nach Merk-Vorschlägen (Cron; „20 9 \* \* \*“ = täglich 9:20 Uhr, vor der Morgen-Nachricht) | Bau-Platzhalter im Cron-Workflow |
-| `llm_probe` | `*/2 * * * *` | cron | Wie oft der Bot in einer KI-Pause nachschaut (Cron; „\*/2 \* \* \* \*“ = alle 2 Minuten) | Bau-Platzhalter im Cron-Workflow |
-| `llm_usage_import` | `40 3 * * *` | cron | Zeitplan der nächtlichen KI-Kosten-Übernahme (Cron; „40 3 \* \* \*“ = täglich 03:40 Uhr) | Bau-Platzhalter im Cron-Workflow |
-| `monitor_triggers` | `10 * * * *` | cron | Grundtakt der Beobachtungs-Prüfung (Cron; „10 \* \* \* \*“ = stündlich zur Minute 10) | Bau-Platzhalter im Cron-Workflow |
-| `morning` | `*/15 10-19 * * *` | cron | Zeitplan der gemeinsamen Morgen-Nachricht (Cron-Ausdruck). | Bau-Platzhalter im Cron-Workflow |
-| `plan_review` | `5 10 1 1,4,7,10 *` | cron | Zeitplan des Plan-Rückblicks (Cron; „5 10 1 1,4,7,10 \*“ = quartalsweise am 1., 10:05) | Bau-Platzhalter im Cron-Workflow |
+| `heartbeat_watch` | `*/10 * * * *` | cron | Wie oft der Wächter den Hintergrund-Teil prüft (Cron; „\*/10 \* \* \* \*“ = alle 10 Minuten) | packages/core/kern/crons/heartbeat_watch.ts |
+| `learn_scan` | `20 9 * * *` | cron | Suche nach Merk-Vorschlägen (Cron; „20 9 \* \* \*“ = täglich 9:20 Uhr, vor der Morgen-Nachricht) | packages/core/kern/crons/learn_context.ts |
+| `llm_probe` | `*/2 * * * *` | cron | Wie oft der Bot in einer KI-Pause nachschaut (Cron; „\*/2 \* \* \* \*“ = alle 2 Minuten) | packages/core/kern/crons/llm_probe.ts |
+| `monitor_triggers` | `10 * * * *` | cron | Grundtakt der Beobachtungs-Prüfung (Cron; „10 \* \* \* \*“ = stündlich zur Minute 10) | packages/core/kern/crons/check_triggers.ts |
+| `morning` | `*/15 10-19 * * *` | cron | Zeitplan der gemeinsamen Morgen-Nachricht (Cron-Ausdruck). | packages/core/kern/crons/morning.ts |
+| `plan_review` | `5 10 1 1,4,7,10 *` | cron | Zeitplan des Plan-Rückblicks (Cron; „5 10 1 1,4,7,10 \*“ = quartalsweise am 1., 10:05) | packages/core/kern/crons/review.ts |
 
 ### core / telegram
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `bot_username` | `your_bot` | text (verwaltet: instance) | Name deines Telegram-Bots (ohne @) – für Einladungs-Links an Haushaltsmitglieder. | agent.guide.tool_invite_household_member / Load bot username<br>packages/core/db/migrations/R__fn_app_bot_username.sql |
+| `bot_username` | `your_bot` | text (verwaltet: instance) | Name deines Telegram-Bots (ohne @) – für Einladungs-Links an Haushaltsmitglieder. | packages/core/db/migrations/R__fn_app_bot_username.sql |
 
 ### core / transcription
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `provider` | `google` | text | Dienst, der Sprachnachrichten in Text umwandelt (nur google). | agent.tool_transcribe_telegram_voice / Voice unavailable<br>agent.tool_transcribe_telegram_voice / Which transcription model |
+| `provider` | `google` | text | Dienst, der Sprachnachrichten in Text umwandelt (nur google). | provisioning/kern/src/media/voice.ts |
 
 ### core / watch
 

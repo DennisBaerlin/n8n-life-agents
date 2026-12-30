@@ -171,7 +171,7 @@ _prompt_label() {
 }
 
 # _prompt_reask_text <prompt> -> derselbe Prompt ohne den „Enter = …"-Zusatz (beim erneuten Fragen heisst Enter
-#   „behalten"): "Adresse (z. B. x; Enter = nur im Heimnetz): " -> "Adresse (z. B. x): ",
+#   „behalten"): "Adresse (z. B. x; Enter = ohne Übersicht am Handy): " -> "Adresse (z. B. x): ",
 #   "Schlüssel (optional, Enter = überspringen): " -> "Schlüssel (optional): ", "Token (Enter = …): " -> "Token: ".
 _prompt_reask_text() {
   printf '%s' "$1" | sed -E 's/[;,] *Enter = [^)]*//; s/ *\(Enter = [^)]*\)//'
@@ -339,14 +339,14 @@ _host_key_def() {
   _HK_PROMPT="$1: "; _HK_VFN='_validate_any'; _HK_SECRET=0; _HK_CONFIRM=0; _HK_HELP=''
   case "$1" in
     DOMAIN)
-      _HK_PROMPT="Internet-Adresse (z. B. bot.example.com; Enter = nur im Heimnetz): "; _HK_VFN=_validate_domain
+      _HK_PROMPT="Internet-Adresse (z. B. bot.example.com; Enter = ohne Übersicht am Handy): "; _HK_VFN=_validate_domain
       _HK_HELP="Deine eigene Domain (oder ein DynDNS-Name), unter der dein Reverse Proxy aus dem Internet per
-HTTPS erreichbar ist. Dein Proxy leitet die Telegram-Pfade per HTTP an Port ${REACH_LAN_PORT:-5678}
-dieses Rechners weiter — welche Pfade, steht am Ende. Ohne Adresse (Enter) läuft alles nur im Heimnetz.
-Nachtragen geht später jederzeit: lifeagents reconfigure" ;;
+HTTPS erreichbar ist. Dein Proxy leitet die Pfade der Übersicht per HTTP an Port ${REACH_LAN_PORT:-5678}
+dieses Rechners weiter (welche, steht am Ende). Ohne Adresse (Enter) lädt die Übersicht am Handy
+nicht, der Chat geht trotzdem. Nachtragen geht später jederzeit: lifeagents reconfigure" ;;
     N8N_OWNER_EMAIL)
       _HK_PROMPT="E-Mail für die n8n-Anmeldung (Enter = Platzhalter-Adresse): "; _HK_VFN=_validate_email
-      _HK_HELP="n8n ist die Plattform, auf der deine Agenten laufen. Mit dieser E-Mail und dem folgenden
+      _HK_HELP="n8n ist das Programm, das deine Übersicht ausliefert. Mit dieser E-Mail und dem folgenden
 Passwort meldest du dich an der n8n-Weboberfläche an (nur für Wartung nötig).
 Es werden keine Mails verschickt — die Adresse ist nur dein Anmeldename." ;;
     N8N_OWNER_PASSWORD)
@@ -519,8 +519,8 @@ collect_release_inputs() {
     ensure_gum
     ui_box 'Installation — was gleich gefragt wird' >&2 <<'INTRO'
 Der Reihe nach:
-  1. Adresse         nur beim FritzBox-Weg oder eigenen Proxy: unter welcher Adresse Telegram
-                     deinen Server erreicht
+  1. Adresse         nur beim FritzBox-Weg oder eigenen Proxy: unter welcher Adresse dein
+                     Handy die Übersicht erreicht
   2. n8n-Anmeldung    E-Mail + Passwort für die Verwaltungsoberfläche
   3. Über dich        Vor- und Nachname, Geburtsdatum (Pflicht)
   4. Schlüssel        Telegram-Bot + Anthropic (Pflicht), Google (optional, Sprachnachrichten)
@@ -773,7 +773,7 @@ _ask_fritz_domain() {
     raw="$(printf '%s' "$raw" | tr -d ' \r\n\t')"
     if [ -z "$raw" ]; then
       [ "$reask" = "1" ] && return 0
-      note "  übersprungen — ohne Adresse erreicht Telegram den Bot nicht (später: lifeagents reconfigure core)."
+      note "  übersprungen — ohne Adresse lädt die Übersicht am Handy nicht, der Chat geht trotzdem (später: lifeagents reconfigure core)."
       _store_answer "${INSTALL_ENV_FILE:-}" DOMAIN ""
       return 0
     fi
@@ -928,7 +928,7 @@ _review_status() {
       _host_key_def "$id"
       case "$id" in
         N8N_OWNER_PASSWORD) if [ -n "$v" ]; then printf 'selbst gewählt'; else printf 'wird erzeugt (am Ende einmal angezeigt)'; fi ;;
-        DOMAIN)             printf '%s' "${v:-— nur Heimnetz (Telegram erreicht den Bot dann nicht)}" ;;
+        DOMAIN)             printf '%s' "${v:-— keine (die Übersicht lädt dann nicht, der Chat geht trotzdem)}" ;;
         N8N_OWNER_EMAIL)    printf '%s' "${v:-— (Platzhalter-Adresse)}" ;;
         OWNER_LANGUAGE)     printf '%s' "$(_owner_language_name "${v:-de}")" ;;
         OWNER_PERSONA)      printf '%s' "$(_owner_persona_name "${v:-neutral}")" ;;
@@ -1140,17 +1140,16 @@ install_answers_load() {
 # --- Telegram: hoert der Bot schon woanders zu? (beide Wege) ------------------------------------------
 # Den produktiven Webhook setzt n8n beim Aktivieren des Telegram-Triggers selbst (bootstrap_owner.sh) und ueberschreibt
 # damit still einen fremden Abnehmer (anderes System, Bastel-Skript). Darum vor jeder Aenderung: getWebhookInfo; ohne
-# Webhook zusaetzlich getUpdates (409 = ein anderes Programm holt Nachrichten per Long-Polling ab). Nie ein Offset, nie
-# drop_pending_updates: wartende Nachrichten bleiben unangetastet. Ergebnis in TG_WEBHOOK_STATE (free | ours | foreign |
-# unknown) + TG_WEBHOOK_HOST (nur der Rechnername, der Pfad kann ein Geheimnis tragen).
+# Webhook zusaetzlich getUpdates (409 = ein anderes Programm holt Nachrichten per Long-Polling ab). Nie ein Offset, nie drop_pending_updates:
+# wartende Nachrichten bleiben unangetastet. Ergebnis in TG_WEBHOOK_STATE + TG_WEBHOOK_HOST (nur der Rechnername, der Pfad kann ein Geheimnis tragen).
 #   ours    = Webhook auf unsere bisherige WEBHOOK_URL (n8n.env, Bestand) oder unser Dienst kern holt bei diesem Bot ab -> nichts zu tun.
-#   foreign = Erstinstallation oder andere Adresse -> interaktiv fragen; unattended nur mit TELEGRAM_WEBHOOK_TAKEOVER=1
-#             (der Wizard fragt vorher), sonst Abbruch vor jeder Aenderung. Bestand ohne Terminal (Update im Chat): der Bot
-#             gehoerte schon dieser Installation -> Warnung, weiter (sonst bliebe der Bot nach einem Update taub).
-#   unknown = Telegram nicht erreichbar oder Token abgelehnt -> Warnung, weiter (die Token-Pruefung sitzt woanders).
+#   foreign = Erstinstallation oder andere Adresse -> interaktiv fragen; unattended nur mit TELEGRAM_WEBHOOK_TAKEOVER=1 (der Wizard fragt
+#             vorher), sonst Abbruch vor jeder Aenderung. Bestand ohne Terminal: Warnung, weiter (sonst bliebe der Bot nach einem Update taub).
+#   unknown = Telegram nicht erreichbar oder Token abgelehnt (prueft eine andere Stelle), oder 409 in einem offenen Update, waehrend unser Dienst
+#             laeuft: wohl er selbst, mit altem Code und neuen Schaltern meldet er seinen Empfang nicht -> Warnung, weiter.
 # _tg_webhook_probe <token> <unsere-webhook-url|""> — setzt TG_WEBHOOK_STATE/_HOST/_URL/_PENDING/_REASON (unauthorized | unreachable). Nie fatal.
 _tg_webhook_probe() {
-  local token="$1" ours="$2" out code body url
+  local token="$1" ours="$2" out code body url eigen=0
   TG_WEBHOOK_STATE=unknown; TG_WEBHOOK_HOST=''; TG_WEBHOOK_URL=''; TG_WEBHOOK_PENDING=0; TG_WEBHOOK_REASON=unreachable
   out="$(tg_api_curl "$token" getWebhookInfo -sS --max-time 10 -w '\n%{http_code}' 2>/dev/null)" || return 0
   code="${out##*$'\n'}"; body="${out%$'\n'*}"
@@ -1167,12 +1166,13 @@ _tg_webhook_probe() {
     return 0
   fi
   # Der eigene Dienst gaebe unten auch 409. Nur bei gleichem Schluessel: ein neuer Bot kann einen fremden Abnehmer haben.
-  if [ "$token" = "$(read_env_value "$LA_KERN_DIR/kern.env" TELEGRAM_BOT_TOKEN)" ] && kern_receives; then TG_WEBHOOK_STATE=ours; return 0; fi
+  if [ "$token" = "$(read_env_value "$LA_KERN_DIR/kern.env" TELEGRAM_BOT_TOKEN)" ]; then eigen=1; if kern_receives; then TG_WEBHOOK_STATE=ours; return 0; fi; fi
   # Kein Webhook: holt jemand per Long-Polling ab? limit=1, timeout=0, ohne offset (bestaetigt nichts, loescht nichts).
   code="$(tg_api_curl "$token" 'getUpdates?limit=1&timeout=0' -sS --max-time 10 -o /dev/null -w '%{http_code}' 2>/dev/null)" || code=000
   case "$code" in
     200) TG_WEBHOOK_STATE=free ;;
-    409) TG_WEBHOOK_STATE=foreign; TG_WEBHOOK_HOST='(anderes Programm per Long-Polling)' ;;
+    409) if [ "$eigen" = 1 ] && [ -e "${UPGRADE_MARKER:-}" ] && svc_is_active lifeagents-kern; then return 0; fi
+         TG_WEBHOOK_STATE=foreign; TG_WEBHOOK_HOST='(anderes Programm per Long-Polling)' ;;
     *)   TG_WEBHOOK_STATE=unknown ;;
   esac
 }
@@ -1188,7 +1188,7 @@ telegram_webhook_preflight() {
   case "$TG_WEBHOOK_STATE" in
     free) ok "Telegram: der Bot ist frei (kein anderer Abnehmer)."; return 0 ;;
     ours) ok "Telegram: der Bot ist schon mit dieser Installation verbunden."; return 0 ;;
-    unknown) warn "Telegram: konnte nicht prüfen, ob der Bot schon woanders verbunden ist (Telegram nicht erreichbar oder Token abgelehnt)."; return 0 ;;
+    unknown) warn "Telegram: konnte nicht prüfen, ob der Bot schon woanders verbunden ist (Telegram nicht erreichbar, Token abgelehnt oder ein früheres Update noch nicht fertig)."; return 0 ;;
   esac
   warn "Telegram: dieser Bot ist schon mit einem anderen System verbunden (${TG_WEBHOOK_HOST:-unbekannt}). Wird er hier eingerichtet, bekommt das andere System keine Nachrichten mehr."
   [ "${TG_WEBHOOK_PENDING:-0}" = 0 ] || log "Telegram: ${TG_WEBHOOK_PENDING} wartende Nachricht(en) bleiben unangetastet."

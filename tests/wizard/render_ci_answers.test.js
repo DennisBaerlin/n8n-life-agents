@@ -57,16 +57,16 @@ test('CI-Antwort-Datei --profile dev: Zusatz-Zeilen ersetzen und ergänzen, echt
   assert.equal(render({ flow, Q, reach: 'tunnel', backup: '/x', profile: 'dev', what: 'packages' }), Q.packages.map((p) => p.id).join(','));
   const release = render({ flow, Q, reach: 'tunnel', backup: '/x' });
   const txt = render({ flow, Q, reach: 'tunnel', backup: '/x', profile: 'dev',
-    extra: 'TELEGRAM_BOT_TOKEN=2000002:inventedDevToken\nTEST_HARNESS_HEADER=X-Test-Auth\nLIFEAGENTS_DEPLOY_FULL=1\nTEST_HARNESS_SECRET=invented-harness\n' });
+    extra: 'TELEGRAM_BOT_TOKEN=2000002:inventedDevToken\nBOT_PROFILE_PHOTO=0\nLIFEAGENTS_DEPLOY_FULL=1\nGOOGLE_API_KEY=invented-google\n' });
   const m = flow.parseAnswers(txt);
-  assert.equal(m.get('TEST_HARNESS_HEADER'), 'X-Test-Auth');
+  assert.equal(m.get('BOT_PROFILE_PHOTO'), '0');
   assert.equal(m.get('LIFEAGENTS_DEPLOY_FULL'), '1');
   assert.equal(m.get('TELEGRAM_BOT_TOKEN'), '2000002:inventedDevToken');
-  assert.equal(m.get('TEST_HARNESS_SECRET'), 'invented-harness');
+  assert.equal(m.get('GOOGLE_API_KEY'), 'invented-google');
   // Ersetzt an Ort und Stelle: die Reihenfolge der Release-Zeilen bleibt, neue Schlüssel kommen ans Ende.
   const relKeys = [...flow.parseAnswers(release).keys()];
   assert.deepEqual([...m.keys()].slice(0, relKeys.length), relKeys);
-  const r = installerReads(txt, ['TEST_HARNESS_HEADER', 'TELEGRAM_BOT_TOKEN', 'LIFEAGENTS_DEPLOY_FULL']);
+  const r = installerReads(txt, ['BOT_PROFILE_PHOTO', 'TELEGRAM_BOT_TOKEN', 'LIFEAGENTS_DEPLOY_FULL']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^TELEGRAM_BOT_TOKEN=2000002:inventedDevToken$/m);
   assert.match(r.stdout, /^LIFEAGENTS_DEPLOY_FULL=1$/m);
@@ -91,7 +91,7 @@ test('CI-Antwort-Datei --profile dev: kaputte Zusatz-Zeilen brechen ab und nenne
 // Profil dev läuft ohne Attrappen gegen echte Dienste: die erfundenen CI-Schlüssel dürfen dort nie stehen. Ohne .env-Wert
 // bleibt der Schlüssel leer (der Installer überspringt den Zugang wie im klassischen Unterbau), mit Wert gilt der Wert.
 test('CI-Antwort-Datei --profile dev: keine erfundenen Zugänge, nur leer oder der Wert aus .env', () => {
-  const m = flow.parseAnswers(render({ flow, Q, reach: 'tunnel', backup: '/x', profile: 'dev', extra: 'TEST_HARNESS_HEADER=X-Test-Auth\n' }));
+  const m = flow.parseAnswers(render({ flow, Q, reach: 'tunnel', backup: '/x', profile: 'dev', extra: 'BOT_PROFILE_PHOTO=0\n' }));
   assert.equal(m.get('TELEGRAM_BOT_TOKEN'), '');
   assert.equal(m.get('ANTHROPIC_API_KEY'), '');
   const r = flow.parseAnswers(render({ flow, Q, reach: 'tunnel', backup: '/x', profile: 'dev', extra: 'ANTHROPIC_API_KEY=sk-ant-invented-dev\n' }));

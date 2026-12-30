@@ -1,5 +1,5 @@
-// Entwurf eines Plans veröffentlichen, mit Karte. Zwilling von agent.tool_publish_plan. Alle Felder außer domain sind Kann-Felder: Ein
-// Berater ohne Schlussprüfung und Erinnerungen blendet sie mit leeren festen Werten aus, die Pflicht der übrigen prüft die fn.
+// Entwurf eines Plans veröffentlichen, mit Karte. Alle Felder außer domain sind Kann-Felder: Ein Berater ohne Schlussprüfung und Erinnerungen
+// blendet sie mit leeren festen Werten aus, die Pflicht der übrigen prüft die fn.
 import { defineWriteTool, instead, withCard } from '../../../../provisioning/kern/src/types.ts';
 import { ALSO_ASKED, replyFor } from '../lib/final_reply.ts';
 import type { CardLine } from '../../../../provisioning/kern/src/types.ts';

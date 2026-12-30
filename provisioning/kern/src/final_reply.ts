@@ -1,6 +1,6 @@
 // Fertige Antwort statt Modell-Text. Ein Werkzeug, dessen Ergebnis schon alles sagt, liefert final_reply: '' = die Karte im Chat genügt,
 // sonst der fertige Satz; null oder kein Feld = das Modell antwortet. Prompt-Regeln allein halten nur meistens. Im Zweifel bleibt der
-// Modell-Text: lieber zu viel als eine verlorene Antwort. Zwilling von Get-FinalReplyJs in scripts/build/lib/agent_routing.ps1.
+// Modell-Text: lieber zu viel als eine verlorene Antwort.
 import { splitHandover } from './ingress/markers.ts';
 import type { JsonObject, StepNote } from './types.ts';
 

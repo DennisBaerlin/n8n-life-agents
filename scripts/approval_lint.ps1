@@ -12,7 +12,6 @@
 #       Gate kein executeWorkflow, kein scope-Eingang (Grund am Block); im Dienst kern: ein Schreib-Werkzeug, das nur diese fn ruft, ohne scope.
 # (a) und (d) uebernimmt im Dienst der Lader (provisioning/kern/src/loader.ts): Er liest die Stufe aus dem Manifest des eigenen Pakets,
 # und ein Schreib-Werkzeug ohne Stufe ist ein Problem, an dem coverage.test.ts rot wird.
-# Harnesses (*.test_harness) liefern approval_tier ueber den Test-Webhook -> ausgenommen.
 # Aufruf: .\scripts\approval_lint.ps1
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Substrat.
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -38,7 +37,6 @@ $seen  = @{}
 foreach ($file in (Get-ChildItem $wfDirs -Filter '*.json')) {
     $wf = [System.IO.File]::ReadAllText($file.FullName, $u8) | ConvertFrom-Json
     $name = [string]$wf.name
-    if ($name -like '*.test_harness') { continue }
     foreach ($n in $wf.nodes) {
         if ($n.type -ne 'n8n-nodes-base.executeWorkflow') { continue }
         if ([string]$n.parameters.workflowId.cachedResultName -ne $GATE) { continue }

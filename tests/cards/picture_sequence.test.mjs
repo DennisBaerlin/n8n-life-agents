@@ -2,6 +2,7 @@
 // „Bild i von n“ (data.part), eine Karte mit einem Bild keine; jedes Bild vor dem letzten hat eine Zeile darunter. Die Pruefung
 // steckt in packages/core/build/cards/picture_sequence.js; jede Sende-Stelle ruft sie vor dem Verschicken (Fehler -> Text-Fassung).
 // Der Maler sieht immer nur ein Bild, darum prueft hier zusaetzlich jeder gebaute Code-Knoten, der den Maler ruft, dass er sie aufruft.
+// Im Dienst ruft nur provisioning/kern/src/pictures.ts den Maler (test/pictures.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -49,5 +50,5 @@ test('jeder gebaute Code-Knoten, der den Bild-Maler ruft, prueft die Folge vor d
       }
     }
   }
-  assert.ok(found.length >= 5, 'zu wenige Maler-Knoten gefunden: ' + found.join(', '));
+  assert.deepEqual(found.map((x) => x.slice(17)), ['core.sub_send_messages.json / Paint picture', 'core.sub_send_chat_prompt.json / Paint picture']);
 });

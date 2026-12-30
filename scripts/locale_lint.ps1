@@ -40,7 +40,8 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot  = git -C $PSScriptRoot rev-parse --show-toplevel
 . (Join-Path $RepoRoot 'scripts\build\lib\umlaut.ps1')
 . (Join-Path $RepoRoot 'scripts\lib\config_reads.ps1')
-# Pakete im Dienst kern (Manifest "runtime": "kern"): Karten und Nachrichten stehen in packages/<pkg>/kern/**/*.ts statt in Build-Defs.
+# Pakete im Dienst kern (Manifest "runtime": "kern"): Karten und Nachrichten stehen in packages/<pkg>/kern/**/*.ts statt in Build-Defs,
+# bei core dazu im Rahmen provisioning/kern/src.
 $kernSources = @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | ForEach-Object { Get-KernSources $_.FullName })
 
 $script:failed = 0
@@ -61,6 +62,8 @@ Write-Host ('-' * 64)
 $core  = Read-Json (Join-Path $RepoRoot 'packages\core\manifest.json')
 $langs = @($core.languages.list)
 $codes = @($langs | ForEach-Object { [string]$_.code })
+
+Check 'Dienst-Quellen: Leser intakt (zu core im Dienst gehoert provisioning/kern/src)' { foreach ($e in (Test-ConfigReadScanner)) { $e } }
 
 Check 'Sprachliste: Core-Manifest languages.list (Code/Name/Locale, eindeutig, V027 ⊆ Liste)' {
     if ($langs.Count -eq 0) { 'Datei packages/core/manifest.json: languages.list fehlt oder ist leer' }

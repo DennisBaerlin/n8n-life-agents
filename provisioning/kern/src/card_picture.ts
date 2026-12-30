@@ -9,7 +9,7 @@ import type { CardLine, CardSummary, HttpClient, Json, JsonObject, Lang, Picture
 export interface PictureOptions { theme: 'light' | 'dark'; maxImages: number; stamp?: string; requester?: string; emoji?: string[] }
 
 const FIELD_CHARS = 200;
-const NAME_LABELS = ['core.label.name', 'finance.label.designation'];
+const NAME_LABEL = /^(core\.label\.name|\w+\.label\.designation)$/;
 const NO_FIELD: readonly CardLine['kind'][] = ['note', 'heading', 'raw', 'body'];
 const EMOJI_FILE = new URL('../../../packages/core/build/cards/emoji.txt', import.meta.url);
 
@@ -29,7 +29,7 @@ export function objectPicture(summary: CardSummary, r: Renderer, opts: PictureOp
   // Unter einer Überschrift zählt kein Name: Sammel-Karten haben je Block einen, keiner steht für die ganze Karte.
   const firstHeading = lines.findIndex((l) => l.kind === 'heading');
   const object = lines.find((l) => l.object === true)
-    ?? (firstHeading < 0 ? lines : lines.slice(0, firstHeading)).find((l) => !NO_FIELD.includes(l.kind) && NAME_LABELS.includes(l.label ?? '') && !r.isEmpty(l.value));
+    ?? (firstHeading < 0 ? lines : lines.slice(0, firstHeading)).find((l) => !NO_FIELD.includes(l.kind) && NAME_LABEL.test(l.label ?? '') && !r.isEmpty(l.value));
   const big = lines.find((l) => l.headline === true && l !== object);
 
   // open = Überschrift mit Wert, unter der noch keine Zeile kam: Bleibt sie leer, wird sie selbst zur Zeile.

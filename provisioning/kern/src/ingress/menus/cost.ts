@@ -1,4 +1,4 @@
-// KI-Kosten (/costs). Vorlage: packages/core/build/workflows/core.sub_send_cost_report.ps1. Die Datenbank rechnet, hier wird gesetzt.
+// KI-Kosten (/costs). Die Datenbank rechnet, hier wird gesetzt.
 import { escapeHtml } from '../../telegram.ts';
 import type { Renderer } from '../../types.ts';
 import { orLog, withTexts } from './menu.ts';

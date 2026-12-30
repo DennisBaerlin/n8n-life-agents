@@ -62,7 +62,7 @@ Usage: lifeagents <befehl> [optionen]
               atomar); im Docker-Verbund außerdem host-dir/auto (Sicherungs-Ordner auf dem Rechner).
               `lifeagents backup help` für Details. Braucht root.
   telegram    Telegram-Bot warten: release-webhook (Webhook loesen; ruft die Start-App beim Abbau), relink (Bot wieder
-              mit dieser Installation verbinden, wenn Telegram ihn nicht erreicht). `lifeagents telegram help` für Details.
+              mit dieser Installation verbinden, wenn er nichts empfaengt). `lifeagents telegram help` für Details.
   images      Docker-Verbund: keep = Abbilder, die Betrieb und Rückweg noch brauchen (JSON für die Start-App);
               prune = alte eigene Abbilder entfernen (läuft nach jedem Update von selbst, --dry-run zeigt nur).
               `lifeagents images help` für Details. Braucht root.
@@ -184,13 +184,13 @@ case "$cmd" in
     # Postgres-Container). list = read-only, set = UPDATE-only (kein INSERT;
     # package-Ownership unveraenderbar). Ein geaenderter Zeitplan spielt die Workflows des Pakets neu ein ->
     # dieselben Deploy-Primitive wie der `package`-Arm (deploy_workflows + _pkg_resolve_env, ein Code-Pfad).
-    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh config_cli.sh; do
+    for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh config_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done
     [ "$(id -u)" -eq 0 ] || { printf 'lifeagents config: braucht root (DB-Zugriff).\n' >&2; exit 1; }
     # shellcheck source=/dev/null
     . "${LIFEAGENTS_PROV}/lib/common.sh"
-    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh config_cli.sh; do
+    for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh install_kern.sh config_cli.sh; do
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"
     done
@@ -244,7 +244,7 @@ case "$cmd" in
     ;;
   telegram)
     # Bot-Wartung (release-webhook fuer die Start-App beim Abbau, relink). Kein root-Zwang: der Schluessel kommt aus Env/core.env.
-    for f in common.sh deploy_workflows.sh owner_connect.sh telegram_cli.sh; do
+    for f in common.sh deploy_workflows.sh install_kern.sh owner_connect.sh telegram_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"

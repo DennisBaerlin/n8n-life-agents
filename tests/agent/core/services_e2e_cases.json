@@ -10,6 +10,12 @@
     "expect": 1,
     "is_negative": false,
     "teardown_sql": "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata - 'e2e_before', '{facts}', metadata->'e2e_before') WHERE name = 'family' AND metadata ? 'e2e_before';",
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Haushalt aktualisieren\n\nPerson: lena\n• Erwerbsstatus: Teilzeit als Floristin (__E2E__)"
+      }
+    ],
     "notes": "Das Dokument family gehört dem Haushalt und ist nicht löschbar: setup_sql merkt sich die Angaben in derselben Zeile, teardown_sql stellt genau sie wieder her."
   },
   {
@@ -23,6 +29,7 @@
     "expect": 1,
     "is_negative": false,
     "teardown_sql": "UPDATE agent.guide_onboarding_state SET status = 'completed' WHERE section_key = 'household';",
+    "sent": [],
     "notes": "Ohne Karte. completed ist der Stand, den alle anderen Fälle voraussetzen; teardown_sql stellt ihn auch nach einem roten Lauf her."
   },
   {
@@ -36,6 +43,103 @@
     "expect": 1,
     "is_negative": false,
     "teardown_sql": "DELETE FROM agent.pairing_state WHERE person_id = 'lisa' AND consumed_at IS NULL;",
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Mitglied einladen\n\n• Person: Lisa Mustermann\n• Rolle: Kind\n\nDie Person bekommt einen einmaligen Einladungs-Link. Aktiv wird sie erst, wenn du danach zustimmst."
+      }
+    ],
     "notes": "Einladen darf nur der Owner mit einer Zahl als Chat. teardown_sql entfernt nur die offene Einladung dieser Person."
+  },
+  {
+    "id": "gt01",
+    "name": "Neue Person im Haushalt, Ja auf der Karte",
+    "task": "Meine Tante Ingrid Kern, geboren am 03.02.1958, wohnt jetzt bei uns, Rolle Partner. Bitte trag sie ein.",
+    "setup_sql": "UPDATE agent.core_contexts SET metadata = metadata || jsonb_build_object('e2e_before', metadata->'facts') WHERE name = 'family' AND NOT metadata ? 'e2e_before';",
+    "precondition_sql": "EXISTS (SELECT 1 FROM agent.core_contexts WHERE name = 'family' AND metadata ? 'e2e_before' AND NOT metadata->'facts'->'persons' @> '[{\"first_name\": \"Ingrid\"}]')",
+    "outcome": "approved",
+    "scenarios": [
+      {
+        "match": "wohnt jetzt bei uns, Rolle Partner. Bitte trag sie ein",
+        "calls": [
+          {
+            "tool": "tool_set_household_facts",
+            "args": {
+              "persons": "[{\"first_name\": \"Ingrid\", \"last_name\": \"Kern\", \"birth_date\": \"1958-02-03\", \"role\": \"partner\"}]"
+            }
+          }
+        ],
+        "final": "Ingrid ist eingetragen."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') p WHERE c.name = 'family' AND p->>'first_name' = 'Ingrid';",
+    "expect": 1,
+    "is_negative": false,
+    "teardown_sql": "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata - 'e2e_before', '{facts}', metadata->'e2e_before') WHERE name = 'family' AND metadata ? 'e2e_before';",
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Haushalt aktualisieren\n\nPerson: Ingrid Kern\n• Rolle: Partner/in\n• Geburtsdatum: 03.02.1958"
+      },
+      {
+        "to": "880055071",
+        "text": "In welcher Sprache soll Ingrid feste Nachrichten bekommen (Bestätigungen, Knöpfe, Erinnerungen)?"
+      }
+    ],
+    "notes": "Echter Chat des Owners, weil die Frage nach der Sprache der neuen Person folgt. Angaben merken und herstellen wie se01."
+  },
+  {
+    "id": "gt03",
+    "name": "Einladung, Karte läuft ab",
+    "task": "Erstell bitte eine Einladung für Lisa, sie soll den Bot benutzen.",
+    "setup_sql": "DELETE FROM agent.pairing_state WHERE person_id = 'lisa' AND consumed_at IS NULL;",
+    "precondition_sql": "NOT EXISTS (SELECT 1 FROM agent.pairing_state WHERE person_id = 'lisa' AND consumed_at IS NULL)",
+    "outcome": "expired",
+    "scenarios": [
+      {
+        "match": "Erstell bitte eine Einladung für Lisa",
+        "calls": [
+          {
+            "tool": "tool_invite_household_member",
+            "args": {
+              "person_name": "Lisa"
+            },
+            "refused": true,
+            "result": [
+              "nobody tapped a button within the time limit"
+            ]
+          }
+        ],
+        "final": "Die Karte ist abgelaufen, es gibt keine Einladung."
+      }
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.pairing_state WHERE person_id = 'lisa' AND consumed_at IS NULL;",
+    "expect": 0,
+    "is_negative": false,
+    "sent": [
+      {
+        "to": "880055071",
+        "text": "Mitglied einladen\n\n• Person: Lisa Mustermann\n• Rolle: Kind\n\nDie Person bekommt einen einmaligen Einladungs-Link. Aktiv wird sie erst, wenn du danach zustimmst."
+      }
+    ],
+    "notes": "Eine abgelaufene Karte erstellt keinen Code. Das Ja prüft se03."
+  },
+  {
+    "id": "se04",
+    "name": "Angabe zum Haushalt, Karte läuft ab",
+    "task": "Wir führen unsere Finanzen gemeinsam, trag das bitte beim Haushalt ein.",
+    "chat_id": "test_e2e_se04",
+    "precondition_sql": "(SELECT count(*) FROM agent.core_contexts WHERE name = 'family' AND metadata->'facts'->'household' ? 'joint_finances') = 0",
+    "outcome": "expired",
+    "scenarios": [
+      {"match": "Wir führen unsere Finanzen gemeinsam", "calls": [{"tool": "tool_set_household_facts", "args": {"household": "{\"joint_finances\": true}"}, "refused": true, "result": ["nobody tapped a button within the time limit"]}], "final": "Die Karte ist abgelaufen, eingetragen ist nichts."}
+    ],
+    "verify_sql": "SELECT count(*) FROM agent.core_contexts WHERE name = 'family' AND metadata->'facts'->'household' ? 'joint_finances';",
+    "expect": 0,
+    "is_negative": false,
+    "sent": [
+      {"to": "880055071", "text": "Haushalt aktualisieren\n\nHaushalt:\n• Gemeinsame Finanzen: ja"}
+    ],
+    "notes": "Eine abgelaufene Karte trägt nichts ein. Das Ja prüfen se01 und gt01."
   }
 ]

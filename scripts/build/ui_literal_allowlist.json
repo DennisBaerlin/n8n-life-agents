@@ -2,6 +2,24 @@
     "_comment":  "Ratchet-Allowlist von scripts/ui_literal_lint.ps1 (Textkatalog, docs/package-contract.md §3.11): jede verbliebene fest deutsche Text-Stelle mit Begruendung. Seit Phase C gibt es keine Nutzertexte mehr ausserhalb des Katalogs; erlaubt sind nur model:/admin:/data: (kein fester Nutzertext: Modell-Eingabe/-Kontext, Konsolen-RAISE, gespeicherte Inhalte). Einzige Schuld-Klasse: debt: fuer Telegram-Texte des Installers (provisioning/) und fuer den Bestand fester Texte in den Grundlagen-SQL-Dateien (packages/*/db/*.sql, migrations/V*.sql), die noch nicht aus dem Katalog kommen. Nur schrumpfen; neue Nutzertexte kommen in den Katalog.",
     "allow":  [
                   {
+                      "where":  "provisioning/kern/src/ingress/update.ts",
+                      "literal":  "Der Nutzer hat ${what} ohne Bildunterschrift gesendet.",
+                      "count":  1,
+                      "reason":  "model:agent-eingabe (Prompt-/Marker-Text fuer das Sprachmodell)"
+                  },
+                  {
+                      "where":  "provisioning/kern/src/ingress/update.ts",
+                      "literal":  "ein Dokument",
+                      "count":  1,
+                      "reason":  "model:agent-eingabe (Prompt-/Marker-Text fuer das Sprachmodell)"
+                  },
+                  {
+                      "where":  "provisioning/kern/src/ingress/update.ts",
+                      "literal":  "ein Foto",
+                      "count":  1,
+                      "reason":  "model:agent-eingabe (Prompt-/Marker-Text fuer das Sprachmodell)"
+                  },
+                  {
                       "where":  "packages/finance/db/migrations/R__fn_setup_reanchor.sql",
                       "literal":  "Eröffnungssaldo",
                       "count":  1,
@@ -66,36 +84,6 @@
                       "literal":  "hallöchen",
                       "count":  1,
                       "reason":  "data:vergleichswort (Erkennungsmuster fuer eine eingehende Nutzernachricht - reiner Dank/Gruss, Bot mit Gesicht; nie ein Bot-Text)"
-                  },
-                  {
-                      "where":  "agent.guide / Build Agent Input",
-                      "literal":  "\\nDo NOT ask again for the name or birth date of anyone listed here - confirm briefly instead (e.g. Dich kenne ich schon aus der Installation). Ask only for what is still missing (e.g. partner, children, employment).",
-                      "count":  1,
-                      "reason":  "model:agent-eingabe (Prompt-/Marker-Text fuer das Sprachmodell)"
-                  },
-                  {
-                      "where":  "agent.orchestrator.main_route / Chat message normalization document",
-                      "literal":  "Der Nutzer hat ein Dokument ohne Bildunterschrift gesendet.",
-                      "count":  1,
-                      "reason":  "model:agent-eingabe (Prompt-/Marker-Text fuer das Sprachmodell)"
-                  },
-                  {
-                      "where":  "agent.orchestrator.main_route / Chat message normalization photo",
-                      "literal":  "Der Nutzer hat ein Foto ohne Bildunterschrift gesendet.",
-                      "count":  1,
-                      "reason":  "model:agent-eingabe (Prompt-/Marker-Text fuer das Sprachmodell)"
-                  },
-                  {
-                      "where":  "agent.orchestrator.main_route / Chat message normalization document",
-                      "literal":  "Der Nutzer hat mehrere Dateien ohne Bildunterschrift gesendet.",
-                      "count":  1,
-                      "reason":  "model:agent-eingabe (Satz bei mehreren Dateien ohne Bildunterschrift, fuer das Sprachmodell)"
-                  },
-                  {
-                      "where":  "agent.orchestrator.main_route / Chat message normalization photo",
-                      "literal":  "Der Nutzer hat mehrere Dateien ohne Bildunterschrift gesendet.",
-                      "count":  1,
-                      "reason":  "model:agent-eingabe (Satz bei mehreren Dateien ohne Bildunterschrift, fuer das Sprachmodell)"
                   },
                   {
                       "where":  "packages/finance/db/migrations/R__fn_bank_initials.sql",

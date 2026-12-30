@@ -23,7 +23,7 @@ Check 'Punkt ist woertlich' (-not ('configXui' -cmatch (ConvertTo-CiGlobRegex 'c
 $sel = Join-Path $Repo 'scripts/ci_affected_suites.ps1'
 function Select-Suites([string]$Changed) { return ((& pwsh -NoProfile -File $sel -Changed $Changed) -join '').Trim() }
 Check 'nur Doku -> keine Suite' ((Select-Suites 'docs/reference/scripts.md') -eq 'NONE')
-Check 'Treiber -> nur seine Suite' ((Select-Suites 'scripts/dev/cron_text_test.ps1') -eq 'cron_text')
+Check 'Treiber -> nur seine Suite' ((Select-Suites 'scripts/dev/bot_menu_test.ps1') -eq 'bot_menu')
 Check 'Fall-Daten von backup -> backup' ((Select-Suites 'tests/backup/cases.sh') -eq 'backup')
 Check 'Paket -> alle' ((Select-Suites 'packages/core/manifest.json') -eq 'ALL')
 Check 'unbekannte Datei -> alle (lieber zu viel)' ((Select-Suites 'neu/datei.txt') -eq 'ALL')
@@ -53,10 +53,10 @@ function Select-SuitesGit([string[]]$Files) {
 $got = Select-SuitesGit @('tests/backup/a,b.sh')  # lint-ignore: erfundene Pfade
 Check "Git-Weg: Komma im Namen bleibt eine Datei ($got)" ($got -eq 'backup')
 # Eine lange, gemischte Liste (Doku, Ablaeufe, Migrationen, Texte, Faelle) muss alles fahren, nicht keine Suite.
-$importNames = @('docs/fn_catalog.md', 'packages/core/build/workflows/agent.monitor.ps1', 'packages/finance/kern/agents/finance.ts',
+$importNames = @('docs/fn_catalog.md', 'packages/core/build/workflows/core.sub_send_messages.ps1', 'packages/finance/kern/agents/finance.ts',
     'packages/finance/kern/tools/import_bank_export.ts', 'packages/finance/db/finance.import_init.sql', 'packages/finance/db/migrations/R__fn_statement_prepare.sql',
     'packages/finance/db/migrations/R__fn_user_value_origin.sql', 'packages/finance/locales/de.json', 'packages/finance/locales/en.json', 'packages/finance/locales/ko.json',
-    'packages/core/workflows/QUUjeLfcepLQwpPS-agent.monitor.json', 'packages/finance/kern/lib/statement_gate.ts',
+    'packages/core/workflows/OXCkBEPjtixssZXK-core.sub_send_messages.json', 'packages/finance/kern/lib/statement_gate.ts',
     'scripts/mock_lint.ps1', 'tests/agent/cross/conversation_cases_import.json', 'tests/db/cross/test_role_permissions.sql', 'tests/db/finance/test_bank_statement_bondora.sql',
     'tests/db/finance/test_bank_statement_csv.sql', 'tests/db/finance/test_bank_statement_pool.sql', 'tests/db/finance/test_fn_user_value_origin.sql', 'tests/mock_llm/scenarios_import.json')
 $got = Select-SuitesGit $importNames

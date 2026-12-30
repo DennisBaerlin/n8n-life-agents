@@ -238,6 +238,15 @@ export async function seedRegistries(admin: Queryable, pkg: string): Promise<voi
   [readFileSync(sections, 'utf8'), pkg]);
 }
 
+// Erinnerungen, die eine Person selbst schaltet, wie _seed_cron_labels (provisioning/lib/seed_data.sh).
+export async function seedCronLabels(admin: Queryable, pkg: string): Promise<void> {
+  await admin.many(`INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled, mandatory)
+    SELECT k, $1, 'household', true, false FROM jsonb_array_elements_text($2::jsonb->'list') k
+    UNION ALL SELECT k, $1, 'household', true, true FROM jsonb_array_elements_text($2::jsonb->'mandatory') k
+    UNION ALL SELECT k, $1, 'person', (v->>'default_enabled')::boolean, false FROM jsonb_each($2::jsonb->'person') e(k, v) WHERE k <> '_comment'
+    ON CONFLICT DO NOTHING`, [pkg, JSON.stringify(readJson(join(REPO, 'packages', pkg, 'manifest.json')).cron_labels)]);
+}
+
 export interface Person { person_id: string; first_name: string; last_name: string; role: 'owner' | 'partner' | 'child'; birth_date: string; telegram_user_id?: number; language?: string }
 export async function writeFamily(admin: Queryable, persons: readonly Person[]): Promise<void> {
   await admin.many(`INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
@@ -443,9 +452,9 @@ export async function kern(o: KernOptions): Promise<KernUnderTest> {
 }
 
 // Eingang ohne Verteiler: Jeder Befehl geht mit seinem Auftrag an demo_agent, dessen Text ist die Antwort.
-export const commandIngress = (tasks: Record<string, string>): IngressParts => ({
+export const commandIngress = (tasks: Record<string, string>, agent = 'demo_agent'): IngressParts => ({
   manifests: { routed: [], attachmentFallback: null, handoffAgent: new Map(), advisors: new Map(), onboardingAgent: new Map(), nextStepOrder: [], planOrder: [], languages: [],
-    commands: new Map(Object.entries(tasks).map(([name, task]) => [name, { agent: 'demo_agent', package: 'demo', task }])) },
+    commands: new Map(Object.entries(tasks).map(([name, task]) => [name, { agent, package: 'demo', task }])) },
   routes: [], sticker: async () => {},
   async finishTurn(turn, o, { runId, sender }, d) {
     await d.thinking.close(thinkingKey(turn.update_id));

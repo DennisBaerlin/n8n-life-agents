@@ -87,6 +87,8 @@ $kernAgents = New-Object System.Collections.Generic.List[string]   # 'agent.<nam
 function Test-KernAgent([string]$Key) { return $kernAgents.Contains(($Key -split ' / ')[0]) }
 function Read-BuiltWorkflows {
     $pkgRoot = Join-Path $Root 'packages'
+    # Der Verteiler hat keine Datei unter kern/agents: router.ts baut ihn aus den Manifesten.
+    if (Test-Path ([System.IO.Path]::Combine($Root, 'provisioning', 'kern', 'src', 'ingress', 'router.ts'))) { $kernAgents.Add('agent.orchestrator.main_route') }
     if (-not (Test-Path $pkgRoot)) { return }
     foreach ($pkg in (Get-ChildItem $pkgRoot -Directory)) {
         $mf = Join-Path $pkg.FullName 'manifest.json'

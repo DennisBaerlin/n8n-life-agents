@@ -5,7 +5,7 @@
 # Scan: packages/*/db/**/*.sql ohne migrations/V*.sql (angewandte Migrationen sind eingefroren), die SQL-/Ausdrucks-Texte der gebauten
 # Workflows packages/*/workflows/*.json (Stickies nicht), provisioning/**/*.sh|*.tpl (nur Literal-Aufrufe in SQL-Strings) und
 # Prompt-Token {cfg:<pkg>.<kategorie>.<key>} in packages/*/contexts/*.md (das Rendern beim Abruf ist ein Lesen). Ein Paket im Dienst kern
-# (Manifest "runtime": "kern") hat statt der Workflows seine Quellen packages/<pkg>/kern/**/*.ts: SQL-Texte und die Angaben scheduleKey,
+# (Manifest "runtime": "kern") hat statt der Workflows seine Quellen packages/<pkg>/kern/**/*.ts (core dazu den Rahmen): SQL-Texte und die Angaben scheduleKey,
 # enableKey, configKey, modelId(<db>, '<pkg>', '<key>').
 # Lese-Formen: core.fn_config_get / core.fn_config_require (paket, kategorie, key), SELECT value FROM core.config, Helfer mit
 # Config-Lesen ($ConfigReadHelpers) und in Ausdruecken .json.<kategorie>.<key> (Rueckfall: || bzw. ?? <wert>).
@@ -337,25 +337,36 @@ function Get-TsReads([string]$Code, [string]$Pkg) {
     $mask = Get-TsMask $Code
     foreach ($m in [regex]::Matches($mask, '(?<!\bfunction\s+)\bmodelId\(')) {
         $spans = Get-ArgSpans $mask ($m.Index + $m.Length - 1)
+        if ($spans.Count -lt 3) { continue }   # eine andere Funktion gleichen Namens (agent.ts)
         $lit = @($spans | Select-Object -Skip 1 | ForEach-Object { [regex]::Match((Get-Span $Code $_), "^'([a-z0-9_]+)'$").Groups[1].Value })
         $found += @{ pkg = $(if ($lit[0]) { $lit[0] } else { $null }); cat = 'model'; key = $(if ($lit[1]) { $lit[1] } else { $null }) }
     }
     foreach ($f in $found) { @{ pkg = $f.pkg; cat = $f.cat; key = $f.key; fallback = $null; label = "$($f.cat).$(if ($f.key) { $f.key } else { '?' })"; kind = 'ts'; required = $true } }
 }
-# Die Quellen eines umgezogenen Pakets (Manifest "runtime": "kern"): packages/<pkg>/kern/<Part>/**/*.ts, Part leer = alles.
-# -> @{Rel (ab Repo, '/'); Name (Datei ohne .ts); Text (ohne Kommentare)}. Leer, solange das Paket in n8n laeuft: Dann sind die Dateien
+# Die Quellen eines umgezogenen Pakets (Manifest "runtime": "kern"): packages/<pkg>/kern/<Part>/**/*.ts, Part leer = alles, bei core
+# dazu der Rahmen provisioning/kern/src/**/*.ts (Eingang, Verteiler, Menues).
+# -> @{Rel (ab Repo, '/'); Path; Name (Datei ohne .ts); Text (ohne Kommentare)}. Leer, solange das Paket in n8n laeuft: Dann sind die Dateien
 # Zwillinge und zaehlten doppelt. Jede Regel, die gebaute n8n-Ablaeufe liest, nimmt fuer ein umgezogenes Paket diese Quellen.
 function Get-KernSources([string]$PkgDir, [string]$Part = '') {
     $mf = Join-Path $PkgDir 'manifest.json'
     if (-not (Test-Path -LiteralPath $mf)) { return }
     if (([System.IO.File]::ReadAllText($mf) | ConvertFrom-Json).runtime -cne 'kern') { return }
     $base = (Get-Item -LiteralPath $PkgDir).FullName.TrimEnd('\', '/')
-    $dir = Join-Path $base 'kern' $Part
-    if (-not (Test-Path -LiteralPath $dir)) { return }
-    foreach ($f in (Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.ts' | Sort-Object FullName)) {
-        @{ Rel = "packages/$(Split-Path $base -Leaf)$($f.FullName.Substring($base.Length).Replace('\', '/'))"; Name = $f.BaseName
-           Text = Remove-TsComment ([System.IO.File]::ReadAllText($f.FullName)) }
+    $leaf = Split-Path $base -Leaf
+    $trees = @(@{ at = Join-Path $base 'kern' $Part; cut = $base; rel = "packages/$leaf" })   # lint-ignore: zusammengesetzter Pfad
+    if ($leaf -ceq 'core' -and -not $Part) { $repo = Split-Path (Split-Path $base); $trees += @{ at = Join-Path $repo 'provisioning' 'kern' 'src'; cut = $repo; rel = '' } }
+    foreach ($t in @($trees | Where-Object { Test-Path -LiteralPath $_.at })) {
+        foreach ($f in (Get-ChildItem -LiteralPath $t.at -Recurse -File -Filter '*.ts' | Sort-Object FullName)) {
+            @{ Rel = "$($t.rel)$($f.FullName.Substring($t.cut.Length).Replace('\', '/'))".TrimStart('/'); Path = $f.FullName; Name = $f.BaseName
+               Text = Remove-TsComment ([System.IO.File]::ReadAllText($f.FullName)) }
+        }
     }
+}
+
+# Feste Knopf-Arme des Rahmens (FIXED in provisioning/kern/src/ingress/callbacks/fixed.ts), Selbst-Asserts bei den zwei Lesern. Leer = Erkennung defekt.
+function Get-KernFixedArms([string]$Code) {
+    $list = [regex]::Match($Code, '(?s)\bFIXED\b[^=]*=\s*new Map[^(]*\(\[(.*?)\]\);').Groups[1].Value
+    foreach ($m in [regex]::Matches($list, "\[\s*'([a-z_]+)'\s*,\s*(\w+)")) { @{ Prefix = $m.Groups[1].Value; Fn = $m.Groups[2].Value } }
 }
 
 # --- Gesamt-Scan -------------------------------------------------------------------------------------------------------
@@ -414,13 +425,18 @@ function Get-ConfigReads([string]$Root, $Manifest) {
     return @{ reads = $reads; sqlCount = $sqlCount; wfCount = $wfCount; kernCount = $kernCount }
 }
 
-# Schalter der Morgen-Nachricht: core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren (ein Lesen
-# anderswo, etwa in einer Liste, zaehlt nicht). Verbraucher: scripts/contract_lint.ps1 (7).
+# Schalter der Morgen-Nachricht: core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren, und in der
+# Empfaenger-Regel einer fn, die eine Notiz fuer sie ablegt (core.fn_morning_note). Ein Lesen anderswo, etwa in einer Liste, zaehlt nicht.
+# Verbraucher: scripts/contract_lint.ps1 (7).
 function Get-ReminderSwitchKeys([string]$PkgDir) {
-    $keys = foreach ($f in (Get-ChildItem (Join-Path $PkgDir '*\db\migrations\R__*.sql'))) {
-        $sql = Remove-SqlComment ([System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8))
-        if ($sql -notmatch 'fn_reminder_allowed' -or $sql -notmatch 'fn_morning_reserve|fn_nudge_stage|fn_advisor_hint_due') { continue }
-        foreach ($r in (Get-SqlReads $sql)) { if ($r.cat -eq 'cron_enable' -and $r.key) { $r.key } }
+    $sqls = @(foreach ($f in (Get-ChildItem (Join-Path $PkgDir '*\db\migrations\R__*.sql'))) {
+        @{ Fn = $f.BaseName.Substring(3); Text = Remove-SqlComment ([System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8)) }
+    })
+    $notes = @($sqls | Where-Object { $_.Text -match '\bfn_morning_note\(' -and $_.Fn -cne 'fn_morning_note' } | ForEach-Object { $_.Text }) -join "`n"
+    $keys = foreach ($s in $sqls) {
+        if ($s.Text -notmatch 'fn_reminder_allowed') { continue }
+        if ($s.Text -notmatch 'fn_morning_reserve|fn_nudge_stage|fn_advisor_hint_due' -and $notes -notmatch "\b$($s.Fn)\(") { continue }
+        foreach ($r in (Get-SqlReads $s.Text)) { if ($r.cat -eq 'cron_enable' -and $r.key) { $r.key } }
     }
     return @($keys | Sort-Object -Unique)
 }
@@ -466,7 +482,7 @@ function Test-ConfigReadScanner {
         "export default defineCron({ scheduleKey: 'plan', enableKey: null, model: { configKey: 'big' },"
         "  sql: ``SELECT core.fn_config_require('x','a','k2') -- it's`n, core.fn_config_get('x','a','k3')``,"
         "  one: 'SELECT COALESCE(core.fn_config_get(\'x\',\'a\',\'k4\'), \'7\')',"
-        "  m: [modelId(ctx.db.as('host'), 'x', 'small'), modelId(db, 'x', key)] });"
+        "  m: [modelId(ctx.db.as('host'), 'x', 'small'), modelId(db, 'x', key), modelId(def, pkg)] });"
         "async function modelId(db: Queryable, pkg: string, k: string) {}") -join "`n"
     $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('crs_' + [guid]::NewGuid().ToString('N'))
     try {
@@ -479,6 +495,22 @@ function Test-ConfigReadScanner {
         $got = "$(@(Get-KernSources (Join-Path $dir 'stays')).Count) $(@(Get-KernSources (Join-Path $dir 'moved') 'tools').Count) $($src.Rel) $($src.Name)"
         if ($got -cne '0 0 packages/moved/kern/crons/c.ts c') { $errs.Add("Selbst-Assert Get-KernSources: gefunden '$got' -- Erkennung defekt") }
         $code = [string]$src.Text
+        # Zu core gehoert der Rahmen, aber nur im Dienst und nur ohne Part.
+        foreach ($c in @(@{ mf = '{"runtime":"kern"}'; part = ''; want = 'packages/core/kern/lib/a.ts provisioning/kern/src/ingress/b.ts' }, @{ mf = '{"runtime":"kern"}'; part = 'lib'; want = 'packages/core/kern/lib/a.ts' }, @{ mf = '{}'; part = ''; want = '' })) {
+            foreach ($f in @{ 'packages/core/manifest.json' = $c.mf; 'packages/core/kern/lib/a.ts' = 'a'; 'provisioning/kern/src/ingress/b.ts' = 'b' }.GetEnumerator()) {   # lint-ignore: erfundener Pfad
+                New-Item -ItemType Directory -Force (Split-Path (Join-Path $dir $f.Key)) | Out-Null; [System.IO.File]::WriteAllText((Join-Path $dir $f.Key), $f.Value)
+            }
+            $got = @(Get-KernSources (Split-Path (Join-Path $dir 'packages/core/manifest.json')) $c.part | ForEach-Object { $_.Rel }) -join ' '
+            if ($got -cne $c.want) { $errs.Add("Selbst-Assert Get-KernSources (core, Part '$($c.part)', $($c.mf)): erwartet '$($c.want)', gefunden '$got' -- Erkennung defekt") }
+        }
+        # Schalter der Morgen-Nachricht: Merker oder Notiz zaehlt, auch ueber die Empfaenger-Regel; eine blosse Liste nicht.
+        $mig = Join-Path $dir 'moved' 'db' 'migrations'; New-Item -ItemType Directory -Force $mig | Out-Null
+        foreach ($f in @{ fn_a = "core.fn_reminder_allowed('k_merker', p) AND core.fn_morning_reserve(p)"; fn_b = "FROM core.fn_who(d) LOOP PERFORM core.fn_morning_note(r)"
+                          fn_who = "core.fn_reminder_allowed('k_wer', p)"; fn_list = "core.fn_reminder_allowed('k_liste', p) FROM core.fn_who(d)" }.GetEnumerator()) {
+            [System.IO.File]::WriteAllText((Join-Path $mig "R__$($f.Key).sql"), "CREATE FUNCTION core.$($f.Key)() AS `$`$ SELECT $($f.Value); `$`$; -- core.fn_list()")
+        }
+        $got = @(Get-ReminderSwitchKeys $dir) -join ' '
+        if ($got -cne 'k_merker k_wer') { $errs.Add("Selbst-Assert Get-ReminderSwitchKeys: erwartet 'k_merker k_wer', gefunden '$got' -- Erkennung defekt") }
     } finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
     if ($code.Split("`n").Count -ne $ts.Split("`n").Count -or $code -match 'weg|k1|offen' -or -not $code.Contains('https://a.b/*c*/') -or -not $code.Contains('// bleibt`;')) { $errs.Add("Selbst-Assert Remove-TsComment: gefunden '$code' -- Erkennung defekt") }
     $got = (@(Get-TsReads $code 'x' | ForEach-Object { "$($_.pkg)/$($_.label)=$(if ($null -ne $_.fallback) { $_.fallback } else { '-' })$(if ($_.required) { '!' })" }) | Sort-Object) -join ';'

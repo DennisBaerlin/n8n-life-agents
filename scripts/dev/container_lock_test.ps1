@@ -123,8 +123,7 @@ try {
     $tokens = $null; $errs = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'scripts\dev\test_n8n_state.ps1'), [ref]$tokens, [ref]$errs)
     # Erste veraendernde Aktion eines Laufs: nimmt die Sperre selbst oder ruft einen Helfer, der sie nimmt.
-    $mutating = 'Initialize-AgentTestState', 'Invoke-TestCaseSetup', 'Reset-TestCaseState', 'Send-TelegramIngress', 'Send-HarnessRequest',
-        'Start-TestCron', 'Clear-MockTelegramRequests', 'Clear-MockLlmRequests', 'Clear-MockRequestLogs', 'Clear-ContainerLogFiles',
+    $mutating = 'Initialize-AgentTestState', 'Invoke-TestCaseSetup', 'Clear-MockTelegramRequests', 'Clear-ContainerLogFiles',
         'Restart-TestLlmGateway', 'Clear-HitlPending'
     $fns = @{}
     foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { $fns[$fn.Name] = $fn.Body.Extent.Text }

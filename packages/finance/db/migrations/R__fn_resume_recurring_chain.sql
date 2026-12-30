@@ -142,6 +142,55 @@ END;
 $$;
 
 -- ============================================================
+-- fn_resume_plan_from (INTERNAL HELPER — not tool-facing) -- Raten-Kette eines Sparplans ab p_from wieder laufen lassen
+--   Ein eingetragener, noch nicht begonnener Neustart (fn_plan_restart_pending) faellt vorher ganz weg: Verschoben bliebe sein altes Glied als
+--   wirkungslose geplante Aenderung in der Kette. Danach je nach Lage beendet, ab heute oder ab einem spaeteren Tag.
+--   Eingabe: p_rp_id, p_from (ab heute). Rueckgabe: Felder des gerufenen Helfers mit recurring_payment_id (Kopf danach), resumed, from
+--   | {ok:false, ...}, nichts geschrieben: no_payment_left, already_active, restart_pending (eine geplante Aenderung haengt am Neustart).
+--   Gerufen von fn_set_savings_plan. Tests: tests/db/finance/test_fn_resume_plan_from.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_resume_plan_from(p_rp_id int, p_from date)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE
+    v_old  INT := finance.fn_plan_restart_pending(p_rp_id);
+    v_new  INT;
+    v_head INT := finance.fn_recurring_lineage_head(p_rp_id);
+    v_res  JSONB;
+BEGIN
+    IF v_old IS NOT NULL THEN
+        v_head := (finance.fn_delete_planned_change(v_old)->>'recurring_payment_id')::int;
+        IF v_head IS NULL THEN
+            v_res := jsonb_build_object('ok', false, 'code', 'restart_pending',
+                'reason', 'Nothing was changed: a restart and a later change of the plan are both entered. Offer to pause the plan first (only status paused), then resume it from the new day in a second step.');
+            RAISE EXCEPTION USING ERRCODE = 'LA002', MESSAGE = 'resume rejected';
+        END IF;
+    END IF;
+    v_res := CASE WHEN finance.fn_recurring_chain_ended(v_head, p_from) THEN finance.fn_resume_owned_chain(v_head, false, p_from)
+                  WHEN p_from > core.fn_today() THEN finance.fn_resume_recurring_from(v_head, p_from)
+                  ELSE finance.fn_resume_plan_chain(v_head, true) || jsonb_build_object('recurring_payment_id', v_head) END;
+    IF (v_res->>'ok')::boolean AND finance.fn_recurring_next_open((v_res->>'recurring_payment_id')::int, p_from) IS NULL THEN
+        v_res := jsonb_build_object('ok', false, 'code', 'no_payment_left', 'last_valid_day', finance.fn_recurring_last_valid_day(v_head),
+            'reason', 'Nothing was changed: no execution would be left from ' || p_from || ' on (last valid day '
+                   || finance.fn_recurring_last_valid_day(v_head) || '). Set a later end first (valid_to), then resume it.');
+    END IF;
+    IF v_res->>'code' = 'already_active' AND (v_res->>'active_from')::date <= core.fn_today() THEN
+        v_res := v_res || jsonb_build_object('reason', 'Nothing was changed: the plan is running. For a gap until ' || p_from
+                     || ' make two steps, each with its own card: first only valid_to = the last day it should still run, then status active with valid_from = ' || p_from || '.');
+    END IF;
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN
+        RAISE EXCEPTION USING ERRCODE = 'LA002', MESSAGE = 'resume rejected';
+    END IF;
+    -- schliesst der Neustart lueckenlos an ein laufendes Glied mit denselben Bedingungen an, laeuft dieses einfach weiter
+    SELECT r.id INTO v_new FROM finance.recurring_payments r JOIN finance.recurring_payments pr ON pr.id = r.predecessor_id
+     WHERE r.id = (v_res->>'recurring_payment_id')::int AND r.valid_from > core.fn_today() AND pr.status = 'active' AND pr.valid_to = r.valid_from AND finance.fn_recurring_same_terms(r.id, pr.id);
+    IF FOUND THEN v_res := (v_res - 'previous_id') || jsonb_build_object('recurring_payment_id', finance.fn_delete_planned_change(v_new)->'recurring_payment_id'); END IF;
+    RETURN jsonb_build_object('from', p_from) || v_res || '{"resumed":true}'::jsonb;
+EXCEPTION WHEN SQLSTATE 'LA002' THEN
+    RETURN v_res;
+END;
+$$;
+
+-- ============================================================
 -- fn_restart_recurring_chain (INTERNAL HELPER — not tool-facing) -- eine am Tag p_from beendete Zahlung laeuft wieder
 --   Neues Glied ab p_from ueber fn_reopen_recurring_payment; die Luecke wird nie faellig, alte Glieder behalten Ende und Status.
 --   Gekuendigte Aenderungen (leere Glieder), deren Stichtag nach dem Start liegt, werden vorher vom Ende der Kette her entfernt

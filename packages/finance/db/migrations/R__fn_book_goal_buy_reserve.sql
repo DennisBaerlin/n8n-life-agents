@@ -119,6 +119,8 @@ BEGIN
                            || '", so its reserve there cannot be restored. Nothing was changed. The way out, only if the user agrees: cancel savings goal "'
                            || v_bad.goal_name || '" (tool_close_savings_goal, outcome cancelled), void this booking, then re-open the goal (tool_set_savings_goal, status active)'
                            || CASE WHEN v_bad.status = 'completed' THEN ' and complete it again (tool_close_savings_goal, outcome completed)' ELSE '' END
+                           || CASE WHEN EXISTS (SELECT 1 FROM finance.savings_goals g WHERE g.status = 'active' AND g.id <> v_bad.savings_goal_id AND finance.fn_name_matches(g.name, v_bad.goal_name, false))
+                                   THEN '. IMPORTANT: another active goal has the same name and would be cancelled instead - first rename that one (tool_set_savings_goal, new_name)' ELSE '' END
                            || '. Tell the user all steps and the side effects before you start: cancelling ends its monthly rate and unlinks its savings plans; when it is '
                            || 're-opened, the rate starts again from that day, and the savings plans have to be linked again (link_savings_plan_name).',
                     'savings_goal_id', v_bad.savings_goal_id, 'resulting_reserve', round(v_bad.resulting, 2));

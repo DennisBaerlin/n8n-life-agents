@@ -56,10 +56,10 @@ SELECT jsonb_build_object(
   'set_savings_plan', jsonb_build_object(
       'kinds', jsonb_build_array('savings_plan'), 'type', 'savings_plan', 'target', 'savings_plan_name',
       'inputs', jsonb_build_array('savings_plan_name','new_amount','schedule_unit','schedule_interval','status','valid_from','notes',
-                                  'beneficiary_person','asset_class','depot_execution_days','valid_to'),
+                                  'beneficiary_person','asset_class','depot_execution_days','schedule_day_of_month','valid_to'),
       'required', jsonb_build_array('savings_plan_name'),
       'refs', jsonb_build_object('savings_plan_name', jsonb_build_object('type','savings_plan')),
-      'state', jsonb_build_object('new_amount','amount','valid_to','valid_to','status','status')),
+      'state', jsonb_build_object('new_amount','amount','schedule_day_of_month','day','valid_to','valid_to','status','status')),
   'create_recurring_payment', jsonb_build_object(
       'kinds', jsonb_build_array('recurring_payment'), 'type', 'recurring_payment',
       'inputs', jsonb_build_array('name','account_name','direction','amount','schedule_interval','schedule_unit','schedule_day_of_month',

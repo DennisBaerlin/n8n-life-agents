@@ -37,6 +37,7 @@ before(async () => {
   await make('savings_goal', { ...goal, name: 'Auto', target_date: date, already_saved: 500, account_id: giro, first_payment_date: 'today' });
   await b.admin.many("INSERT INTO finance.savings_goals (name, kind, target_months, status) VALUES ('Irrtum', 'emergency_reserve', 3, 'active')");
   await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date) SELECT 'Doppelt', 10, '2035-06-30' FROM generate_series(1, 2)");
+  await b.admin.many("INSERT INTO finance.savings_goals (name, target_amount, target_date, status) VALUES ('Urlaub', 1000, '2024-06-30', 'completed'), ('Urlaub', 2000, '2035-06-30', 'active')");
   await b.admin.many("INSERT INTO finance.accounts (name, account_type, currency) SELECT 'Doppelt', 'cash', 'EUR' FROM generate_series(1, 2)");
   await b.admin.many("INSERT INTO finance.insurances (name, valid_from) SELECT 'Doppelt', current_date FROM generate_series(1, 2)");
   await b.admin.many("INSERT INTO finance.pension (name, pension_type) SELECT 'Doppelt', 'private' FROM generate_series(1, 2)");
@@ -117,6 +118,16 @@ for (const c of CASES) test(`${c.tool} ${c.name}: Karte wie in n8n; nach dem Ja 
   const row = await stored(c.tool, c.name);
   if (c.name === 'Altkonto') assert.match(String(row?.notes), /^\[Geschlossen \d{4}-\d\d-\d\d: Bankwechsel\]$/);
   assert.deepEqual(row, c.row && { ...(c.name === 'Altkonto' && { notes: row?.notes }), ...c.row });
+});
+
+test('close_savings_goal: Neben einem alten Ziel gleichen Namens zeigt die Karte das laufende, und nur dieses wird beendet', async () => {
+  const goals = () => b.admin.many<JsonObject>("SELECT target_amount::int AS amount, status::text FROM finance.savings_goals WHERE name = 'Urlaub' ORDER BY id");
+  const parked = await b.card('close_savings_goal', inputOf('close_savings_goal', 'Urlaub'));
+  const shown = parked.request.summary.lines.find((l) => l.label === 'finance.label.target_amount');
+  assert.equal(Number(shown?.value), 2000);
+  assert.deepEqual(await goals(), [{ amount: 1000, status: 'completed' }, { amount: 2000, status: 'active' }]);
+  assert.equal((await b.commit(parked)).ok, true);
+  assert.deepEqual(await goals(), [{ amount: 1000, status: 'completed' }]);
 });
 
 test('close_savings_goal: Groß geschrieben schließt die Datenbank genauso als erledigt; die Karte sagt dasselbe, n8n nannte es Abbrechen', async () => {

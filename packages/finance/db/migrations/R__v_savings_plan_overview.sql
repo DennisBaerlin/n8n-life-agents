@@ -11,7 +11,8 @@
 --   starts_on = sein erster Termin). Eine geplante Aenderung (Kopf <> heute gueltiges Glied, Validity-Split mit kuenftigem Stichtag)
 --   steht in change_from / new_amount_per_execution / new_rhythm.
 --   next_execution kettenbewusst (nur aktive Plaene): erster Rasterpunkt des heute gueltigen Glieds ab
---   max(heute, juengste erledigte Ausfuehrung der Kette + 1, valid_from) vor dessen valid_to, sonst der des Kopfs.
+--   max(heute, juengste erledigte Ausfuehrung der Kette + 1, valid_from) vor dessen valid_to, sonst der naechste offene Termin der
+--   uebrigen Kette (fn_recurring_next_open; auch wenn das heutige Glied noch pausiert ist, "laeuft wieder ab <Tag>").
 --   Bewusst eigene Datei (R__v_*, sortiert nach R__fn_*) und nur Tabellen + Funktionen, keine Views aus
 --   R__finance_views: deren DROP ... CASCADE wuerde diese View sonst still mitreissen (Repeatables laufen nur bei
 --   eigener Checksum-Aenderung). Das Aktiv-Praedikat von active_recurring_payments ist deshalb hier nicht noetig:
@@ -55,12 +56,8 @@ SELECT sp.id,
            (SELECT min(o.d)
               FROM finance.fn_schedule_occurrences(c.first_payment_date, c.schedule_interval, c.schedule_unit,
                        c.schedule_day_of_month, c.schedule_days_of_month, ch.next_from, ch.next_from + 400) AS o(d)
-             WHERE c.valid_to IS NULL OR o.d < c.valid_to),
-           (SELECT min(o.d)
-              FROM finance.fn_schedule_occurrences(h.first_payment_date, h.schedule_interval, h.schedule_unit,
-                       h.schedule_day_of_month, h.schedule_days_of_month,
-                       greatest(ch.next_from, h.valid_from), greatest(ch.next_from, h.valid_from) + 400) AS o(d)
-             WHERE h.id <> c.id AND (h.valid_to IS NULL OR o.d < h.valid_to)))
+             WHERE c.status = 'active' AND (c.valid_to IS NULL OR o.d < c.valid_to)),
+           finance.fn_recurring_next_open(h.id, current_date))
        END                                      AS next_execution,
        CASE WHEN h.id <> c.id THEN h.valid_from END AS change_from,
        CASE WHEN h.id <> c.id THEN abs(h.amount) END AS new_amount_per_execution,

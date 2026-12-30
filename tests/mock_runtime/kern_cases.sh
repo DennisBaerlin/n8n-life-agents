@@ -447,7 +447,7 @@ bereit zeitplan-gesperrt; echo uebernehmen > "$K/stoer"; im_update; eq KE.update
 bereit app-stumm; app "$APP_ZU"; im_update; eq KE.update-nur-app-stumm-geht-weiter '0|unvollständig|Merkzettel' "$(wie_weiter)"
 # Fehlt nur die Übersicht, gehen Antworten und Erinnerungen: Der Bericht nennt dann nur sie.
 eq KE.nur-app-stumm-nennt-die-uebersicht 'weiter: die Übersicht' "$(grep '^weiter' "$K/out")"
-echo uebernehmen > "$K/stoer"; im_update; eq KE.app-stumm-und-zeitplan-nennt-den-dienst "weiter: $(jq -r '."core.update.part.kern"' "$ROOT/packages/core/locales/de.json")" "$(grep '^weiter' "$K/out")"; : > "$K/stoer"
+bereit app-und-zeitplan; app "$APP_ZU"; echo uebernehmen > "$K/stoer"; im_update; eq KE.app-stumm-und-zeitplan-nennt-den-dienst "weiter: $(jq -r '."core.update.part.kern"' "$ROOT/packages/core/locales/de.json")" "$(grep '^weiter' "$K/out")"; : > "$K/stoer"
 abruf ''; app "$APP_ZU"; im_update; eq KE.update-bot-und-app-stumm-bricht-ab '1||Merkzettel' "$(wie_weiter)"
 bereit update-gut; im_update; eq KE.update-mit-empfang '0|fertig|Merkzettel' "$(wie_weiter)"
 # Der Rückweg ist eingespielt, wenn nur der Empfang fehlt; fehlt mehr, bleibt er offen. Der alte Stand kann dabei selbst einen Merkzettel schreiben.

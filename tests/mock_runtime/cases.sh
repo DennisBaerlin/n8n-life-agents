@@ -1895,7 +1895,8 @@ gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen l
   p=$!   # erst abbrechen, wenn die Attrappe erreicht ist: vorher gibt es die Datei mit den Geheimnissen noch nicht
   for i in $(seq 1 300); do [ ! -e "$d/bereit" ] || break; sleep 0.1; done
   [ -e "$d/bereit" ] || printf 'nie-erreicht '; kill -TERM -- "-$p" 2>/dev/null
-  for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
+  # Auf die ganze Gruppe warten: Die Teilschale mit der Aufraeum-Falle ueberlebt p kurz, kill -9 naehme ihr sonst das Aufraeumen.
+  for i in $(seq 1 50); do kill -0 -- "-$p" 2>/dev/null || break; sleep 0.1; done
   kill -9 -- "-$p" 2>/dev/null; wait "$p" 2>/dev/null
   if [ "$1" = driver ]; then printf '%s' "$(( $(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l) - before ))"; else find "$d/in" -mindepth 1 | wc -l | tr -d ' '; fi
 )

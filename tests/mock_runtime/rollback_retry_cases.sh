@@ -185,6 +185,7 @@ pg_su_psql() {
     *'SELECT oid FROM pg_database'*) n="${a##*datname = \'}"; cat "$RW/dbs/${n%%\'*}/oid" 2>/dev/null || true ;;
     *aclexplode*) [ "${RW_PG:-}" != rechte ] || return 2; case "$(cat "$RW/dbs/${db}/inhalt")" in unvollstaendig*|leer) echo 0 ;; *) echo 2 ;; esac ;;
     *pg_database_size*) echo 100 ;;
+    *package_registry*) printf 'core\nfinance\n' ;;
     *'UPDATE core.update_requests'*) rw_punkt "auftrag $db"; [ ! -e "$RW/dbs/$db/auftrag" ] || echo zu > "$RW/dbs/$db/auftrag" ;;
     *'SELECT 1 FROM pg_database'*) [ ! -d "$RW/dbs/n8n" ] || echo 1 ;;
   esac

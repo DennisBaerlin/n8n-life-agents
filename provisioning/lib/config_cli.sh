@@ -22,7 +22,7 @@
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 
-# N8N_DB_NAME aus der n8n.env ableiten (Runtime-CLI laeuft ausserhalb von provision.sh) — eine Adresse: common.sh.
+# Die Runtime-CLI laeuft ausserhalb von provision.sh: N8N_DB_NAME setzt sie selbst (common.sh).
 _cfg_resolve_db() { lifeagents_db_name >/dev/null; }
 
 # _cfg_psql <psql-args...>  -> psql als postgres-Superuser am lokalen Socket (ON_ERROR_STOP).

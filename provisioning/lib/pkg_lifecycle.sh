@@ -15,7 +15,7 @@ DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 
 # Paket-Quelle (_pkg_dir) + Katalog-Texte (pkg_text/pkg_display_name) leben in common.sh.
 
-# N8N_DB_NAME aus der n8n.env ableiten (Runtime-CLI laeuft ausserhalb von provision.sh) — eine Adresse: common.sh.
+# Die Runtime-CLI laeuft ausserhalb von provision.sh: N8N_DB_NAME setzt sie selbst (common.sh).
 _pkg_resolve_db() { lifeagents_db_name >/dev/null; }
 
 # _pkg_psql_scalar <sql>  -> einzelner Skalar auf stdout (leer wenn NULL/keine Zeile).
@@ -138,8 +138,8 @@ _pkg_gate_install() {
 
 # --- _pkg_resolve_env: Laufzeit-Umgebung fuer den per-Paket-Install (Provision- und Standalone-CLI-Kontext) -
 # Setzt die Globals, die apply_schema/seed_data/inject/deploy erwarten. In provision.sh sind sie schon
-# gesetzt (keine Ueberschreibung); im CLI-Kontext leitet sie sie aus dem gespiegelten Baum + n8n.env +
-# /etc/lifeagents/core.env ab (n8n-Erreichbarkeit; API-Key aus core.env).
+# gesetzt (keine Ueberschreibung); im CLI-Kontext kommen sie aus dem gespiegelten Baum, dem
+# Datenbank-Zugang (db_env_value), n8n.env (Port) und core.env (API-Key).
 _pkg_resolve_env() {
   [ -n "${REPO_ROOT:-}" ] || REPO_ROOT="${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}"
   export REPO_ROOT

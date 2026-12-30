@@ -45,7 +45,7 @@ curl -sf "http://127.0.0.1:$PORT/__health" >/dev/null 2>&1 || { fail setup 'Mock
 
 TOKEN='1000001:MARKERTOKENzz9'
 # LIFEAGENTS_TG_RETRY_MAX=0: der eine Wiederholversuch von _tg_post wartet nicht (die Fehler-Faelle schalten den Fehler dauerhaft).
-# hand-injected: N8N_DB_NAME kommt im echten Weg aus der n8n-Env-Datei, die DB ist hier ein Stub; RETRY_MAX nur gegen Wartezeit.
+# hand-injected: N8N_DB_NAME kommt im echten Weg aus db_env_value (common.sh), die DB ist hier ein Stub; RETRY_MAX nur gegen Wartezeit.
 export LIFEAGENTS_TELEGRAM_API="http://127.0.0.1:$PORT" N8N_DB_NAME=testdb TELEGRAM_BOT_TOKEN="$TOKEN" LIFEAGENTS_TG_RETRY_MAX=0
 _bkp_resolve_db() { :; }
 CHAT=111

@@ -185,6 +185,10 @@ neu merken; lauf kern_switches_keep "export LIFEAGENTS_LLM_UPSTREAM=$WM LIFEAGEN
 eq KN.weichen-gemerkt "$WM $WT 0" "$(sed -n 's/^\(LIFEAGENTS_LLM_UPSTREAM\|LIFEAGENTS_TELEGRAM_API\|LLM_GATEWAY_KEEPALIVE_HOURS\)=//p' "$K/etc/core.env" | paste -sd' ')"
 lauf install_kern; eq KN.weichen-gemerkt-wirken "0|$WM|$WT|0" "$rc|$(weichen)"
 h="$(sha256sum "$K/etc/core.env")"; lauf kern_switches_keep; eq KN.weichen-gemerkt-bleiben "0|$h" "$rc|$(sha256sum "$K/etc/core.env")"
+# Stehen die Weichen nur in gateway.env, müssen sie mit, die Stunden nicht.
+neu merken-gateway; printf '%s\n' LLM_GATEWAY_UPSTREAM=$WM LLM_GATEWAY_TELEGRAM_API=$WT LLM_GATEWAY_KEEPALIVE_HOURS=24 >> "$K/gw/gateway.env"
+lauf kern_switches_keep; echo LLM_GATEWAY_KEEPALIVE_HOURS=24 > "$K/gw/gateway.env"; lauf install_kern
+eq KN.weichen-aus-gateway-env-gemerkt "0|$WM|$WT|24|0" "$rc|$(weichen)|$(grep -c KEEPALIVE "$K/etc/core.env")"
 neu merken-falsch; h="$(sha256sum "$K/etc/core.env")"; lauf kern_switches_keep 'export LIFEAGENTS_LLM_UPSTREAM=https://modell.example LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:0 LLM_GATEWAY_KEEPALIVE_HOURS=72'
 eq KN.falsche-weichen-nicht-gemerkt "0|$h" "$rc|$(sha256sum "$K/etc/core.env")"
 neu ohne-google; sed -i /^GOOGLE_API_KEY=/d "$K/etc/core.env"; lauf install_kern

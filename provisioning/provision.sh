@@ -267,7 +267,7 @@ main() {
   if [ "$UNATTENDED" -eq 1 ]; then
     install_answers_load "$UNATTENDED_ENV_FILE"
   fi
-  # Secret-Overrides (nur First-Init; bestehende n8n.env gewinnt immer) NACH dem Einlesen erfassen.
+  # Secret-Overrides (nur First-Init; ein gespeicherter Wert gewinnt immer) NACH dem Einlesen erfassen.
   OPT_ENCRYPTION_KEY="${N8N_ENCRYPTION_KEY:-}"
   OPT_DB_PASSWORD="${N8N_DB_PASSWORD:-}"
 

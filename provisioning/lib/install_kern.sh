@@ -247,11 +247,15 @@ _kern_switch() {
 }
 # kern_switches_keep — Test-Weichen und Warmhalte-Stunden aus der Umgebung dieses Laufs nach core.env (provision.sh): Trennen, Koppeln und der Tick
 #   schreiben kern.env neu und kennen diese Umgebung nicht. Nur Gesetztes und Gültiges; die Meldung zu Falschem macht der Nutzer des Wertes.
+#   Die Weichen auch aus gateway.env, darum vor install_llm_gateway: Ohne die Umgebung schreibt es die Datei ohne sie neu. Die Stunden dort nicht:
+#   Da steht auf jedem Gerät der Standard, in core.env gälte er für immer.
 kern_switches_keep() {
   local n v core; core="$(lifeagents_env_file core)"
-  for n in LIFEAGENTS_LLM_UPSTREAM LIFEAGENTS_TELEGRAM_API LLM_GATEWAY_KEEPALIVE_HOURS; do
-    v="${!n:-}"
-    case "$n" in *_HOURS) keepalive_hours_ok "$v" || continue ;; *) v="$(loopback_url "$v")" || continue ;; esac
+  for n in LIFEAGENTS_LLM_UPSTREAM:LLM_GATEWAY_UPSTREAM LIFEAGENTS_TELEGRAM_API:LLM_GATEWAY_TELEGRAM_API LLM_GATEWAY_KEEPALIVE_HOURS; do
+    case "$n" in
+      *:*) v="$(loopback_url "$(_kern_switch "${n%:*}" "${n#*:}")")" || continue; n="${n%:*}" ;;
+      *) v="${!n:-}"; keepalive_hours_ok "$v" || continue ;;
+    esac
     [ "$(read_env_value "$core" "$n" || true)" = "$v" ] || env_upsert "$core" "$n" "$v"
   done
 }

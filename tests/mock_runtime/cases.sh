@@ -342,8 +342,8 @@ te() {   # te <befehle> [NAME=wert…]
 te_lauf() { te 'load_install_env; OPT_DB_PASSWORD="${N8N_DB_PASSWORD:-}"; derive_network_config; if public_url_changed; then echo wechsel; fi; prepare_n8n_env; public_url_mark' "$@"; }
 te_db() { sed -n 's/^DB_POSTGRESDB_\(DATABASE\|USER\|PASSWORD\)=//p' "$1" 2>/dev/null | paste -sd' '; }
 te_stand() { (cd "$TE" && find la ne -type f -printf '%p %T@ %m %u:%g\n' | LC_ALL=C sort; cat la/* ne/*) | sha256sum; }
-eq TE.schritte-in-main 'derive_network_config telegram_webhook_preflight public_url_changed prepare_n8n_env public_url_mark' \
-  "$(te 'declare -f main' | grep -oE 'derive_network_config|telegram_webhook_preflight|public_url_changed|prepare_n8n_env|public_url_mark' | paste -sd' ')"
+eq TE.schritte-in-main 'derive_network_config telegram_webhook_preflight public_url_changed prepare_n8n_env public_url_mark kern_switches_keep install_llm_gateway' \
+  "$(te 'declare -f main' | grep -oE 'derive_network_config|telegram_webhook_preflight|public_url_changed|prepare_n8n_env|public_url_mark|kern_switches_keep|install_llm_gateway' | paste -sd' ')"
 TE_ALT=$'DB_POSTGRESDB_DATABASE=meine\nDB_POSTGRESDB_USER=rolle\nDB_POSTGRESDB_PASSWORD=test-fake-alt'
 te_neu "$TE_ALT"; te_lauf N8N_DB_PASSWORD=test-fake-anderes >/dev/null
 eq TE.zugang-uebernommen 'meine rolle test-fake-alt|meine rolle test-fake-alt' "$(te_db "$TE/la/core.env")|$(te_db "$TE/ne/n8n.env")"
@@ -359,6 +359,15 @@ eq TE.zugang-erstinstallation "n8n n8n 48 zeichen|gleich" "$(te_db "$TE/la/core.
 te_lies() { te 'for n in DATABASE USER PASSWORD; do db_env_value "DB_POSTGRESDB_$n" || printf fehlt; echo; done' | paste -sd' '; }
 te_neu "$TE_ALT" $'DB_POSTGRESDB_DATABASE=\nDB_POSTGRESDB_PASSWORD=test-fake-core'; eq TE.lesen-reihenfolge 'meine rolle test-fake-core' "$(te_lies)"
 te_neu; eq TE.lesen-nirgends 'fehlt fehlt fehlt' "$(te_lies)"
+# Die Befehle außerhalb des Installers ohne n8n.env; den Dienst selbst prüft KN.zugang-ohne-n8n-env.
+te_neu '' "$TE_ALT"
+eq TE.paket-befehle-ohne-n8n-env 'meine rolle' "$(te 'unset N8N_DB_NAME N8N_DB_USER; _pkg_resolve_env; echo "$N8N_DB_NAME $N8N_DB_USER"')"
+eq TE.doctor-ohne-n8n-env meine "$(te 'unset N8N_DB_NAME; . "$ROOT/provisioning/doctor.sh"; echo "$N8N_DB_NAME"' ROOT="$ROOT")"
+mkdir -p "$TE/baum/packages/demo/db"; echo "SELECT 1;" > "$TE/baum/packages/demo/db/demo_init.sql"
+eq TE.schema-ohne-n8n-env rolle "$(te 'unset N8N_DB_USER; REPO_ROOT="$TE/baum"; _schema_psql() { grep -ow rolle "$2" | sort -u >&3; }; apply_schema demo 3>&1 >/dev/null')"
+printf 'agent.demo_chat_memory\t0\n' > "$TE/counts"
+eq TE.gedaechtnis-ohne-n8n-env 'meine SET ROLE rolle;' "$(te 'unset N8N_DB_NAME; . "$ROOT/provisioning/lib/backup_cli.sh"; _bkp_memory_tables() { :; }; pg_su_stdin() { :; }; _bkp_psql_scalar() { echo committed; }
+  pg_su_psql() { echo "$N8N_DB_NAME $(grep "^SET ROLE")" > "$TE/sql"; echo 1; }; _bkp_memory_restore /dev/null "$TE/counts" >/dev/null; cat "$TE/sql"' ROOT="$ROOT")"
 
 eq TE.adresse-aus-domain https://bot.example.org/ "$(te_neu '' $'INSTALL_PROFILE=release\nDOMAIN=https://Bot.Example.org:443/'; te public_url)"
 eq TE.adresse-umgebung-gewinnt https://neu.example.org/ "$(te public_url DOMAIN=neu.example.org)"
@@ -381,8 +390,9 @@ te_neu; te_wechsel a.example.org >/dev/null; sed -i 's/a\.example\.org/c.example
 eq TE.nach-rueckweg-wechsel wechsel "$(te_wechsel a.example.org)"
 # Beim Wechsel steht bei Telegram noch die alte Adresse: Das ist unsere, kein fremdes System.
 te_neu; te_wechsel a.example.org >/dev/null; rm "$TE/ne/n8n.env"
-eq TE.alte-adresse-ist-unsere '"state":"ours"' "$(te 'tg_api_curl() { printf "%s\n200" "{\"ok\":true,\"result\":{\"url\":\"https://a.example.org/webhook/x/webhook\",\"pending_update_count\":0}}"; }
-  telegram_webhook_json' TELEGRAM_BOT_TOKEN=tok DOMAIN=b.example.org | grep -o '"state":"[a-z]*"')"
+te_tg() { te 'tg_api_curl() { printf "%s\n200" "{\"ok\":true,\"result\":{\"url\":\"https://a.example.org/webhook/x/webhook\",\"pending_update_count\":0}}"; }; '"$1" TELEGRAM_BOT_TOKEN=tok DOMAIN=b.example.org; }
+eq TE.alte-adresse-ist-unsere '"state":"ours"' "$(te_tg telegram_webhook_json | grep -o '"state":"[a-z]*"')"
+eq TE.alte-adresse-ohne-rueckfrage ours "$(te_tg 'telegram_webhook_preflight >/dev/null; echo "$TG_WEBHOOK_STATE"')"
 
 # ---------------------------------------------------------------------------- Z: Wizard-Form der Antwort-Datei
 H='# lifeagents-answers v1'

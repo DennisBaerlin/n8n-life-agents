@@ -37,7 +37,7 @@ DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 # BACKUP_KEY_NAME, Schluessel-Lesen und gpg-Ver-/Entschluesselung leben in common.sh (geteilt mit der Upgrade-Sicherung).
 # shellcheck source=backup_snapshot.sh
 . "$(dirname "${BASH_SOURCE[0]}")/backup_snapshot.sh"
-# N8N_DB_NAME aus der n8n.env ableiten — eine Adresse: common.sh.
+# Die Runtime-CLI laeuft ausserhalb von provision.sh: N8N_DB_NAME setzt sie selbst (common.sh).
 _bkp_resolve_db() { lifeagents_db_name >/dev/null; }
 
 # _bkp_psql_scalar <sql> -> einzelner Wert auf stdout (leer bei NULL/keine Zeile).

@@ -998,11 +998,11 @@ _pkg_set_status() {
 }
 
 # _pkg_menus_defer / _pkg_menus_flush — Menue, Bot-Name, Knoepfe, /help-Katalog und der Dienst kern einmal nach einer Paket-Schleife statt je Paket
-#   (deploy_workflows.sh menus_defer_begin/menus_flush; ohne diese Datei im Lauf: no-op, jeder Statuswechsel setzt sofort).
+#   (telegram_cli.sh menus_defer_begin/menus_flush; ohne diese Datei im Lauf: no-op, jeder Statuswechsel setzt sofort).
 _pkg_menus_defer() { if declare -F menus_defer_begin >/dev/null; then menus_defer_begin; fi; return 0; }
 _pkg_menus_flush() { if declare -F menus_flush >/dev/null; then _pkg_resolve_env; menus_flush; fi; if declare -F _pkg_kern_sync >/dev/null; then _pkg_kern_sync; fi; return 0; }
 
-# _pkg_refresh_surfaces — /help-Katalog (seed_data.sh) + Telegram-Befehlsmenue (deploy_workflows.sh) nach
+# _pkg_refresh_surfaces — /help-Katalog (seed_data.sh) + Telegram-Befehlsmenue (telegram_cli.sh) nach
 # einem Paket-Statuswechsel neu setzen (beide zeigen nur aktive Pakete). Nie fatal; _pkg_resolve_env stellt
 # REPO_ROOT/N8N_DB_NAME auch im Standalone-CLI-Kontext sicher (die psql-Helfer laufen in Subshells). Im Aufschub
 # (menus_defer_begin) setzt menus_flush beides einmal am Ende der Paket-Schleife.

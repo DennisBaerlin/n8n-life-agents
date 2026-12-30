@@ -458,8 +458,8 @@ if ($Site) {
 }
 
 # ---------------------------------------------------------------------------
-# 12) .env aus .env.example (OWNER_CHAT_ID=0-Platzhalter -- sonst crasht der always-run-Hook
-#     capabilities-catalog/build.ps1 -VerifyCatalog beim allerersten Commit).
+# 12) .env aus .env.example (OWNER_CHAT_ID=0-Platzhalter -- ohne eine Zahl
+#     bricht ein voller Bau mit build.ps1 ab).
 # ---------------------------------------------------------------------------
 Write-Step "12) .env (Owner-Toolchain)"
 $envFile     = Join-Path $RepoRoot '.env'

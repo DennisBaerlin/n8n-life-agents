@@ -567,7 +567,7 @@ function New-TelegramEditMessageNode {
 #   @{ Category='<id>' } (id einer catalog.categories[] des eigenen Pakets) bzw. @{ Internal = $true } —
 #   co-located in der Build-Funktion, damit ein neues Tool seine Capability nicht vergessen kann. Wird als
 #   '_manifest' angehaengt; Build-/'_*'-Keys werden von Save-WorkflowFile nie serialisiert (reine Build-Zeit-
-#   Metadaten). Der Katalog-Renderer (lib/catalog.ps1) zeigt nur Kategorien, die ein Tool nutzt; Titel, Beschreibung
+#   Metadaten). Der Katalog-Renderer (gen_help_catalog.ps1) zeigt nur Kategorien, die ein Tool nutzt; Titel, Beschreibung
 #   und Beispiele stehen im Textkatalog (<pkg>.help.<id>.*).
 function Build-Workflow {
     param([string]$Name, [array]$Nodes, $Connections, $Manifest = $null)

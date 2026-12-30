@@ -33,7 +33,7 @@ mkdir -p "$LIFEAGENTS_DIR"
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/common.sh"
 # shellcheck source=/dev/null
-. "$ROOT/provisioning/lib/deploy_workflows.sh"
+. "$ROOT/provisioning/lib/telegram_cli.sh"
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/backup_cli.sh"
 

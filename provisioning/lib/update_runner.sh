@@ -1,8 +1,8 @@
 # update_runner.sh — Update im Chat: Release-Check alle 2 Stunden + Runner fuer Update-Auftraege.
 #
 # Gesourct von der lifeagents-CLI im master fuer die Arme `update --tick` (die Schleife im master, jede Minute; darin
-# `update --run-requested` und alle 2 h `update --check`) — zusammen mit common.sh, deploy_workflows.sh (Owner-chat_id aus
-# der DB) und fetch_release.sh (_gh_http). Laeuft als root; n8n bleibt ohne Rechte.
+# `update --run-requested` und alle 2 h `update --check`) — zusammen mit common.sh, telegram_cli.sh (Uebersicht-Knopf
+# nachziehen) und fetch_release.sh (_gh_http). Laeuft als root; n8n bleibt ohne Rechte.
 #
 # Ablauf (Begruendung -> docs/reference/provisioning.md *Update im Chat*):
 #   Check:  GET /releases (anonym, 1 Abfrage) -> jq-Auszug -> core.fn_release_card (faellig? Text/Knoepfe in Owner-

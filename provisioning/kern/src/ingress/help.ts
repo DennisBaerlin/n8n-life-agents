@@ -2,7 +2,7 @@
 import { escapeHtml } from '../telegram.ts';
 import type { IngressDeps } from './types.ts';
 
-// Wie Build-ComposedCatalog (scripts/build/lib/catalog.ps1): Der Bau sichert dort, dass kein Abschnitt länger ist.
+// Wie Build-ComposedCatalog (scripts/build/gen_help_catalog.ps1): Der Bau sichert dort, dass kein Abschnitt länger ist.
 const PACK_BUDGET = 4000;
 
 export function splitHelp(content: string, t: { unavailable: string; index: string }): string[] {

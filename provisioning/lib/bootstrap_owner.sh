@@ -246,7 +246,7 @@ _ensure_backup_secret() {
   fi
 }
 
-# Eingangs-Schluessel INGRESS_ID_KEY: Aus ihm leitet deploy_workflows.sh (_app_path) die geheime Adresse der Uebersicht ab, die Werte im Repo sind
+# Eingangs-Schluessel INGRESS_ID_KEY: Aus ihm leitet common.sh (_app_path) die geheime Adresse der Uebersicht ab, die Werte im Repo sind
 # oeffentlich. Einmal erzeugen, nie rotieren (sonst zeigt jeder verschickte Knopf ins Leere); Wert nur ueber env_upsert (kein argv).
 _ensure_ingress_id_key() {
   if [ -n "$(read_env_value "$N8N_OWNER_ENV_FILE" INGRESS_ID_KEY || true)" ]; then return 0; fi

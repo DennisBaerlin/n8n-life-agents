@@ -613,7 +613,6 @@ foreach ($wfDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | 
         }
     }
 }
-if ($wfCount -eq 0) { Fail 'Scope-Selbst-Assert: keine gebauten Workflows gefunden -- Scan tot (Pfad?)' }
 $sqlCount = 0
 foreach ($f in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\R__*.sql'))) {
     $sqlCount++
@@ -636,6 +635,7 @@ $tsCount = 0
 foreach ($d in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) {
     foreach ($src in (Get-KernSources $d.FullName)) { $tsCount++; foreach ($t in (Get-TsFindings $src.Text)) { Add-Found $src.Rel $t } }
 }
+if ($wfCount + $tsCount -eq 0) { Fail 'Scope-Selbst-Assert: weder Ablaeufe noch Dienst-Quellen gefunden -- Scan tot (Pfad?)' }
 $prov = Join-Path $RepoRoot 'provisioning'
 $shPaths = @(Get-ChildItem $prov -Filter '*.sh' -File) + @(Get-ChildItem (Join-Path $prov 'lib') -Filter '*.sh' -File -Recurse)
 $shRes = Invoke-ShScan @(Read-ShFiles ($shPaths | ForEach-Object { $_.FullName }))

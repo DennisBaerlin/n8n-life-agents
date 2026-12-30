@@ -237,3 +237,55 @@ $gr = Get-ReplyWithoutButton ("RETURN jsonb_build_object('ok', true, 'reply', js
     " RETURN jsonb_build_object('ok', true, 'reply', jsonb_build_object('text', core.fn_ui_text('x.ask', l)));" +
     " RETURN jsonb_build_object('ok', true, 'edit', jsonb_build_object('keep_text', true, 'append', core.fn_ui_text('x.line', l)));") @{ 'x.ask' = 'Frage' }
 if ((@($gr) -join ',') -ne 'x.done') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Doppel-Pruefung verfehlt: $(@($gr) -join ',')") }
+
+# Der Knopf-Ausgang im Dienst; die Logik von Listen und Markieren prueft provisioning/kern/test.
+# Verstoesse der Quellen (Get-KernSources von core; leer = ok).
+#   1. jeder feste Arm (FIXED) ruft .mark(, ebenso registryTap in dispatch.ts;
+#   2. auf jede Quittung (.ack( bzw. .answerCallback() in callbacks/ folgt .mark( vor dem naechsten return; ausgenommen der fremde Absender
+#      (handleCallback) und die Definition von ack (makeTap);
+#   3. Quittungen und Aenderungen an gesendeten Nachrichten gibt es nur in den Dateien der zwei Listen.
+$kernAnswerFiles = 'ingress/callbacks/dispatch.ts', 'ingress/callbacks/fixed.ts', 'ingress/callbacks/onboarding.ts', 'tap.ts', 'ingress/ingress.ts', 'ingress/poll.ts'   # tap = Bestaetigungskarte (markiert park.ts), ingress und poll = Tipp in einer Gruppe
+$kernEditFiles = 'ingress/callbacks/mark.ts', 'park.ts', 'ingress/due_prompt.ts'   # Ausgang, Ausgang der Bestaetigungskarte, veraltete Karten
+function Get-KernTapExitViolation($Files) {
+    $v = @(); $blocks = @{}; $arms = @()
+    foreach ($f in $Files) {
+        $rel = $f.Rel -replace '^provisioning/kern/src/', ''; $mask = Get-TsMask $f.Text
+        if ($mask -cmatch '\.answerCallback\b|\.ack\(' -and $kernAnswerFiles -cnotcontains $rel) { $v += "$($f.Rel): Quittung liegt neben dem Knopf-Ausgang" }
+        if ($mask -cmatch '\.edit(Text|Caption|Buttons)\b' -and $kernEditFiles -cnotcontains $rel) { $v += "$($f.Rel): aendert eine gesendete Nachricht neben dem Knopf-Ausgang" }
+        if ($rel -cnotmatch '^ingress/callbacks/(dispatch|fixed|onboarding)\.ts$') { continue }
+        foreach ($b in ($mask -split '(?m)^(?=(?:export )?(?:async function|function|const) \w)')) {
+            $name = [regex]::Match($b, '^(?:export )?(?:async function|function|const) (\w+)').Groups[1].Value; $blocks[$name] = $b
+            if ($name -cin 'handleCallback', 'makeTap') { continue }
+            foreach ($a in [regex]::Matches($b, '\.(?:ack|answerCallback)\(')) {
+                if (($b.Substring($a.Index) -split '\breturn\b', 2)[0] -cnotmatch '\.mark\(') { $v += "$rel, ${name}: Quittung ohne Markieren" }
+            }
+        }
+        if ($rel -clike '*/fixed.ts') { $arms = @(Get-KernFixedArms $f.Text) }
+    }
+    if (-not $arms.Count) { $v += 'callbacks/fixed.ts: keine festen Arme gefunden' }
+    foreach ($a in $arms) { if ("$($blocks[$a.Fn])" -cnotmatch '\.mark\(') { $v += "fester Arm '$($a.Prefix)' ohne Markieren" } }
+    if ("$($blocks['registryTap'])" -cnotmatch '\.mark\(') { $v += 'registryTap ohne Markieren' }
+    return ,$v
+}
+foreach ($kv in (Get-KernTapExitViolation $kernSources['core'])) { $errors.Add("KNOPF-AUSGANG: $kv -- jeder Tipp-Weg markiert, Quittungen und Aenderungen stehen nur an ihrem Ort.") }
+# Gegenprobe an erfundenen Quellen: sauber still, sonst je genau ein Verstoss.
+$kFixed = "const X = [['nein', 1]];`nasync function ok(t) {`n  await t.ack('');`n  await t.mark('choice');`n}`nconst sw = (on) => async (t) => {`n  if (!on) { await t.ack('x'); await t.mark('plain'); return; }`n  await t.mark('choice');`n};`nexport const FIXED = new Map([`n  ['zza', ok], ['zzb', sw(true)],`n]);"
+$kDispatch = "export async function handleCallback(c, d) {`n  await d.tg.answerCallback(c.id);`n  return undefined;`n}`nconst ROUTES = [];`nasync function registryTap(t) {`n  await t.ack('');`n  if (t.x) await t.mark('choice');`n  return undefined;`n}"
+$kRun = { param($Fix, $Dis, $Extra, $ExtraText) (Get-KernTapExitViolation @(@{ Rel = 'provisioning/kern/src/ingress/callbacks/fixed.ts'; Text = $Fix }, @{ Rel = 'provisioning/kern/src/ingress/callbacks/dispatch.ts'; Text = $Dis }, @{ Rel = $Extra; Text = $ExtraText })) -join ' | ' }
+$kGot = @(
+    (& $kRun $kFixed $kDispatch 'provisioning/kern/src/ingress/callbacks/mark.ts' 'd.tg.editText(1);')
+    (& $kRun $kFixed.Replace("await t.mark('plain'); ", '') $kDispatch 'x.ts' '')
+    (& $kRun $kFixed.Replace("['zzb', sw(true)]", "['zzb', sw(true)], ['zzc', async (t) => {}]") $kDispatch 'x.ts' '')
+    (& $kRun $kFixed ($kDispatch -replace "if \(t\.x\) await t\.mark\('choice'\);", '') 'x.ts' '')
+    (& $kRun $kFixed $kDispatch 'packages/core/kern/tools/x.ts' 'ctx.tg.answerCallback(id);')   # lint-ignore: erfundener Pfad
+    (& $kRun $kFixed $kDispatch 'provisioning/kern/src/ingress/callbacks/handoff.ts' "await t.ack('');")
+    (& $kRun $kFixed $kDispatch 'provisioning/kern/src/ingress/help.ts' 'd.tg.editCaption(1);')) -join "`n"
+$kWant = @(
+    ''
+    'ingress/callbacks/fixed.ts, sw: Quittung ohne Markieren'
+    "fester Arm 'zzc' ohne Markieren"
+    'ingress/callbacks/dispatch.ts, registryTap: Quittung ohne Markieren | registryTap ohne Markieren'
+    'packages/core/kern/tools/x.ts: Quittung liegt neben dem Knopf-Ausgang'   # lint-ignore: erfundener Pfad
+    'provisioning/kern/src/ingress/callbacks/handoff.ts: Quittung liegt neben dem Knopf-Ausgang'
+    'provisioning/kern/src/ingress/help.ts: aendert eine gesendete Nachricht neben dem Knopf-Ausgang') -join "`n"
+if ($kGot -cne $kWant) { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Tipp-Wege verfehlt: $kGot") }

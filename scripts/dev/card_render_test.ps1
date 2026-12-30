@@ -4,7 +4,7 @@
 # (Grenzen, busy, Ruhezustand, Zeitgrenze), Zuordnung Listen-Karte -> Bild (list_picture.js, Teilung langer Listen).
 # Vorher: build_card_renderer.ps1 -Verify (Pruefsummen der Fremd-Dateien, Emoji-Kette). Kein LLM, kein Substrat, kein n8n:
 # ein Wegwerf-Container (--rm, --network none) aus node:24-alpine (Digest aus provisioning/compose/compose.yml), Repo-Baum
-# schreibgeschuetzt eingehaengt. uiRender kommt aus der Bau-Engine (Get-UiRenderLibJs) als Datei in einen Temp-Ordner.
+# schreibgeschuetzt eingehaengt; uiRender lesen die Tests aus packages/core/build/app/ui_render.js.
 # gate: CI (Job card-render in .github/workflows/ci.yml ruft dieses Skript)
 #   .\scripts\dev\card_render_test.ps1                      alle Faelle
 #   .\scripts\dev\card_render_test.ps1 -Filter Ruhezustand  nur Tests, deren Name passt (node --test-name-pattern)
@@ -24,7 +24,6 @@ if (-not $Container) { $Container = if ($env:CARDTEST_CONTAINER) { $env:CARDTEST
 & (Join-Path $PSScriptRoot 'build_card_renderer.ps1') -Verify
 if ($LASTEXITCODE -ne 0) { Write-Host '  [FAIL] card_render_test (Fremd-Dateien passen nicht)' -ForegroundColor Red; exit 1 }
 
-. (Join-Path $RepoRoot 'scripts/build/lib/build_helpers.ps1')
 $compose = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/compose/compose.yml'), $Utf8NoBom)
 $image = [regex]::Match($compose, 'node:24-alpine@sha256:[0-9a-f]{64}').Value
 if (-not $image) { throw 'node:24-alpine-Digest in provisioning/compose/compose.yml nicht gefunden' }
@@ -36,7 +35,6 @@ Install-DockerImage $image
 $gen = Join-Path ([System.IO.Path]::GetTempPath()) ('lifeagents_cardtest_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path (Join-Path $gen 'out') | Out-Null
 try {
-    [System.IO.File]::WriteAllText((Join-Path $gen 'ui_render.js'), (Get-UiRenderLibJs), $Utf8NoBom)
     # Filter als Umgebungsvariable, nie in den Shell-Text geklebt (Anfuehrungszeichen im Muster braechen sonst den Befehl)
     # Ein Filter ohne Treffer endet rot (Exit 3) statt mit null Tests gruen (scripts/lib/test_filter_hit.ps1).
     . (Join-Path $RepoRoot 'scripts/lib/test_filter_hit.ps1')
@@ -44,7 +42,7 @@ try {
         -Command 'cd /repo && node --test --test-concurrency=1 ${CARDS_FILTER:+--test-name-pattern="$CARDS_FILTER"} tests/cards/*.test.mjs'
     $env:MSYS_NO_PATHCONV = '1'
     $dockerArgs = @('run', '--rm', '--name', $Container, '--network', 'none', '-v', "${RepoRoot}:/repo:ro", '-v', "${gen}:/gen",
-                    '-e', 'UI_RENDER_JS=/gen/ui_render.js', '-e', 'CARDS_OUT=/gen/out', '-e', "CARDS_FILTER=$Filter")
+                    '-e', 'CARDS_OUT=/gen/out', '-e', "CARDS_FILTER=$Filter")
     if ($UpdateGolden) { $dockerArgs += @('-v', "$(Join-Path $RepoRoot 'tests/cards'):/repo/tests/cards", '-e', 'CARDS_GOLDEN_UPDATE=1') }
     $dockerArgs += @($image, 'sh', '-c', $cmd)
     if ($Verbose) { Write-Host "  Image $image, Container $Container" -ForegroundColor DarkGray }

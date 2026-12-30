@@ -1326,11 +1326,33 @@ owner_tg_token() {
   printf '%s' "$t"
   return 0
 }
-# owner_tg_chat_id -> die gepairte Owner-chat_id auf stdout, leer = unbekannt/ungepairt. Braucht _resolve_owner_chat_id
-#   (deploy_workflows.sh) + N8N_DB_NAME. Immer rc 0.
+# _resolve_owner_chat_id  — reale Owner-chat_id (DB nach dem Pairing, sonst OWNER_CHAT_ID-env, sonst '0').
+_resolve_owner_chat_id() {
+  local v
+  v="$(_owner_chat_id_db)"
+  [ -n "$v" ] || v="${OWNER_CHAT_ID:-}"
+  printf '%s' "$v" | grep -qE '^[0-9]+$' || v='0'
+  printf '%s' "$v"
+}
+
+# owner_tg_silent -> true|false fuer disable_notification: ausserhalb des Erinnerungs-Fensters kommt jede ungefragte Meldung ohne Ton
+#   (docs/reference/ui.md Regel 23). Quelle core.fn_in_reminder_window; antwortet die DB nicht (Ausfall, mitten im Rueckweg), zaehlt
+#   die Uhr des Haushalts mit dem Standard-Fenster 10-20, damit ein Ausfall am Tag hoerbar bleibt. Immer rc 0.
+owner_tg_silent() {
+  local in='' tz h
+  if declare -F pg_su_psql >/dev/null; then
+    in="$(pg_su_psql -X -tA -d "${N8N_DB_NAME:-}" -c 'SELECT core.fn_in_reminder_window();' 2>/dev/null </dev/null || true)"
+  fi
+  case "$in" in t) printf false; return 0 ;; f) printf true; return 0 ;; esac
+  tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
+  h="$(TZ="${tz:-Europe/Berlin}" date +%H)"
+  if [ "$((10#$h))" -ge 10 ] && [ "$((10#$h))" -lt 20 ]; then printf false; else printf true; fi
+  return 0
+}
+
+# owner_tg_chat_id -> die gepairte Owner-chat_id auf stdout, leer = unbekannt/ungepairt. Braucht N8N_DB_NAME. Immer rc 0.
 owner_tg_chat_id() {
-  local c=''
-  if declare -F _resolve_owner_chat_id >/dev/null; then c="$(_resolve_owner_chat_id 2>/dev/null || true)"; fi
+  local c; c="$(_resolve_owner_chat_id 2>/dev/null || true)"
   case "$c" in '' | 0 | *[!0-9]*) c='' ;; esac
   printf '%s' "$c"
   return 0

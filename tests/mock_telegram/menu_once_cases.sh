@@ -24,7 +24,7 @@ hasnt() { case "$3" in *"$2"*) fail "$1" "'$2' steht in: $3" ;; *) pass "$1" ;; 
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/common.sh"
 # shellcheck source=/dev/null
-. "$ROOT/provisioning/lib/deploy_workflows.sh"
+. "$ROOT/provisioning/lib/telegram_cli.sh"
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/pkg_lifecycle.sh"
 

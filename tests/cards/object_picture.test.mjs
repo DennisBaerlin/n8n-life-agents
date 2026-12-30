@@ -1,20 +1,16 @@
 // Zuordnung Bestaetigungs-Karte (Summary aus New-HitlSummary) -> Daten der Vorlage object (packages/core/build/cards/object_picture.js)
-// samt Stufen fuer zu hohe Karten ueber den echten Maler. UI_RENDER_JS legt scripts/dev/card_render_test.ps1 bereit; Texte aus
+// samt Stufen fuer zu hohe Karten ueber den echten Maler. Texte aus
 // dem echten Katalog (core + finance, de), der Titel steht hier als eigener Schluessel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createPainter } from '../../provisioning/card_renderer/painter.mjs';
+import { CARDS, cardLib } from './card_lib.mjs';
 
-const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const CARDS = path.join(ROOT, 'packages', 'core', 'build', 'cards');
-assert.ok(process.env.UI_RENDER_JS, 'UI_RENDER_JS fehlt (scripts/dev/card_render_test.ps1 legt die Datei an)');
-const lib = [fs.readFileSync(process.env.UI_RENDER_JS, 'utf8'), ...['list_picture.js', 'object_picture.js'].map((f) => fs.readFileSync(path.join(CARDS, f), 'utf8'))].join('\n');
-const { uiRender, objectPicture, pickPictures } = new Function(lib + '\nreturn { uiRender, objectPicture, pickPictures };')();
-const T = Object.assign({}, ...['core', 'finance'].map((p) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', 'de.json'), 'utf8'))),
-  { 'zz.hitl.title': 'Zahlung {what} ändern', 'zz.label.a': 'Betrag', 'zz.label.b': 'Konto', 'zz.label.group': 'Bleibt', 'zz.note.gone': '⚠️ Wird endgültig gelöscht.', 'zz.note.self': '👉 Das machst du selbst.', 'zz.note.tip': 'Anderes Zeichen? Sag es mir.' });
-const U = uiRender({ lang: 'de', locale: 'de-DE', t: T });
+const { objectPicture, pickPictures, T, U } = cardLib(['list_picture.js', 'object_picture.js'], ['objectPicture', 'pickPictures'], {
+  more: { 'zz.hitl.title': 'Zahlung {what} ändern', 'zz.label.a': 'Betrag', 'zz.label.b': 'Konto', 'zz.label.group': 'Bleibt', 'zz.note.gone': '⚠️ Wird endgültig gelöscht.', 'zz.note.self': '👉 Das machst du selbst.', 'zz.note.tip': 'Anderes Zeichen? Sag es mir.' },
+});
 const OPT = { maxImages: 4, stamp: '02.12.2026' };
 // Der Maler laesst sich je Prozess nur einmal starten (initWasm)
 let painterOnce;

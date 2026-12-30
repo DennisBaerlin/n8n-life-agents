@@ -327,7 +327,7 @@ _rb_plan() {
 
 # upgrade_rollback — `lifeagents rollback`: der gefuehrte Rueckweg (fuehrt aus, was upgrade_rollback_hint druckt). Zeigt, was passiert, und
 #   fragt nach (nur mit Terminal: Daten seit der Sicherung gehen verloren -> nie automatisch, auch nicht aus dem Chat).
-#   Braucht: common.sh, master_swap.sh, deploy_workflows.sh (Owner-chat_id fuer die Meldung).
+#   Braucht: common.sh, master_swap.sh.
 upgrade_rollback() {
   # --yes fuer einen Aufruf per `docker exec` ohne Terminal (Aufrufer: CI genericity.yml). Das "rollback" der Start-App ist
   # etwas anderes (nimmt das Journal der Einrichtung zurueck) und ruft dies nicht auf.

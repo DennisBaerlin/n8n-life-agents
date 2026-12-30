@@ -407,9 +407,9 @@ cli backup restore "$A" --parts --yes; rc=$?
 ok_if R.parts-text-wahr '[ "$rc" -eq 0 ] && ! said "ALLE aktuellen Nutzerdaten" && said "nachgeholt"' "rc=$rc $(head -c 160 "$W/out.$n" | tr '\n' ' ')"
 # _bkp_rs_apply liest die Option --parts aus seinen Argumenten, nicht aus einer Variablen des Aufrufers (set -u: sonst "unbound").
 mkdir -p "$W/leer"
-ok_if R.rs-apply-parts-ohne-aufrufer '( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; unset parts_only; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" 1 ) > "$W/out.rsa" 2>&1' "$(head -c 200 "$W/out.rsa" 2>/dev/null | tr '\n' ' ')"
+ok_if R.rs-apply-parts-ohne-aufrufer '( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh telegram_cli.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; unset parts_only; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" 1 ) > "$W/out.rsa" 2>&1' "$(head -c 200 "$W/out.rsa" 2>/dev/null | tr '\n' ' ')"
 # Fehlt die Option, scheitert der Aufruf laut, statt still den ersetzenden Weg zu nehmen.
-ok_if R.rs-apply-ohne-option-laut '! ( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" ) > "$W/out.rsb" 2>&1 && grep -q "parts_only" "$W/out.rsb"' "$(head -c 200 "$W/out.rsb" 2>/dev/null | tr '\n' ' ')"
+ok_if R.rs-apply-ohne-option-laut '! ( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh telegram_cli.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" ) > "$W/out.rsb" 2>&1 && grep -q "parts_only" "$W/out.rsb"' "$(head -c 200 "$W/out.rsb" 2>/dev/null | tr '\n' ' ')"
 
 fi
 
@@ -474,7 +474,7 @@ ok_if P.abbruch-raeumt-klartext '[ ! -d "$(read_env_value "$BACKUP_STATE_FILE" L
 # „Eigene Daten“: System-Tabellen (Code-Seed, abgerufene Kurse) zaehlen nicht.
 pg_su_psql -X -q -d "$N8N_DB_NAME" -c "CREATE TABLE public.bk_leer(x int); CREATE TABLE public.bk_voll(x int); INSERT INTO public.bk_voll VALUES (1);" >/dev/null 2>&1
 # shellcheck source=/dev/null
-hd() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done
+hd() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh telegram_cli.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done
          _sys="${2:-}"
          [ -n "$_sys" ] && _bkp_system_tables() { printf '%s\n' "$_sys"; }
          if _bkp_has_data "$1"; then echo ja; else echo nein; fi ) 2>/dev/null; }
@@ -961,7 +961,7 @@ n=$((n + 1)); PATH="$W/shim3:$PATH" "$CLI" backup restore "$M1" --yes --json > "
 ok_if M.strom-abgerissen-daten '[ "$(grep -c x "$W/abgerissen")" -ge 1 ] && [ "$rc" -ne 0 ] && [ "$(mctx)|$(fin)" = "$C5" ] && grep -q "Das Wiederherstellen hat nicht geklappt. Deine Daten sind unverändert." "$W/err.$n"' "rc=$rc Schnitte=$(grep -c x "$W/abgerissen") Daten $( [ "$(mctx)|$(fin)" = "$C5" ] && echo unveraendert || echo WEG) / $(tail -n1 "$W/err.$n")"
 # libs <befehl…> -> eine Funktion der CLI direkt (Teilschale).
 # shellcheck source=/dev/null
-libs() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; "$@" ) 2>/dev/null; }
+libs() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh telegram_cli.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; "$@" ) 2>/dev/null; }
 q "DROP TABLE IF EXISTS ${SW_MEM}; CREATE TABLE ${SW_MEM} (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); INSERT INTO ${SW_MEM} (session_id, message) VALUES ('bk-sw', '{}')"
 : > "$W/abgerissen"; : > "$W/leer.counts"; PATH="$W/shim3:$PATH" libs _bkp_memory_restore - "$W/leer.counts" >/dev/null; rc=$?
 mn="$(sc "SELECT count(*) FROM ${SW_MEM}" 2>/dev/null)"

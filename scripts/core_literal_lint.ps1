@@ -238,7 +238,9 @@ foreach ($f in ($targets | Sort-Object FullName -Unique)) {
         foreach ($h in $lineHits) { Add-Found $rel $h }
     }
 }
-foreach ($src in (Get-KernSources (Join-Path $RepoRoot 'packages\core'))) {
+$kernSrc = @(Get-KernSources (Join-Path $RepoRoot 'packages\core'))
+if (-not $kernSrc.Count) { Fail 'Scope-Selbst-Assert: keine Dienst-Quellen von core gefunden -- Scan tot (Pfad oder runtime im Manifest?)' }
+foreach ($src in $kernSrc) {
     foreach ($line in ($src.Text -split '\r?\n')) { foreach ($h in (Get-LineHits $line 'ts' $tokenRx $quoteRx $litSet $agentRx)) { Add-Found $src.Rel $h } }
 }
 

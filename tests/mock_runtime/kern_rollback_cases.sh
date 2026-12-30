@@ -158,4 +158,5 @@ rk_geheimnis() (
 eq RK.geheimnis-einmal 'neu|alt' "$(rk_geheimnis '')|$(rk_geheimnis $'KERN_SECRET=alt\n')"
 
 # Einrichten, Entfernen und Koppeln bauen kern.env neu: Jeder Befehl der CLI mit pkg_lifecycle.sh laedt auch install_kern.sh.
-eq RK.cli-laedt-dienst-mit '' "$(grep -E 'for f in .*deploy_workflows\.sh.* pkg_lifecycle\.sh' "$ROOT/provisioning/templates/lifeagents.tpl" | grep -v install_kern.sh)"
+rk_listen="$(grep -E 'for f in .* telegram_cli\.sh pkg_lifecycle\.sh' "$ROOT/provisioning/templates/lifeagents.tpl")"
+eq RK.cli-laedt-dienst-mit '' "$(grep -v ' install_kern\.sh' <<<"${rk_listen:-keine Ladeliste gefunden}")"

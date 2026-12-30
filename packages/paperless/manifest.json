@@ -110,7 +110,7 @@
     "preferred_views": []
   },
   "catalog": {
-    "_comment": "Per-Fragment-Katalog (docs/package-contract.md §3.5): ord 400 = nach finance(100)/career(200)/estate(300), vor dem Core-Host-Chrome(900). Die drei Werkzeuge tragen die Kategorie 'documents' (Texte + Beispiele im Textkatalog paperless.help.documents.*, die deutschen Beispiele = verbatim Case-Tasks, -VerifyCatalog-geprüft).",
+    "_comment": "Per-Fragment-Katalog (docs/package-contract.md §3.5): ord 400 = nach finance(100)/career(200)/estate(300), vor dem Core-Host-Chrome(900). Die drei Werkzeuge tragen die Kategorie 'documents' (Texte + Beispiele im Textkatalog paperless.help.documents.*, die deutschen Beispiele = verbatim Case-Tasks, gen_help_catalog-geprüft).",
     "ord": 400,
     "categories": [
       { "id": "documents", "ord": 10 }

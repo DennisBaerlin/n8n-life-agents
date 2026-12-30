@@ -1,19 +1,12 @@
 // Zuordnung Listen-Karte v1 -> Bild-Daten (packages/core/build/cards/list_picture.js) samt Teilung langer Listen
-// (docs/reference/ui.md *Bild-Karten*) und Kandidaten-Wahl ueber den echten Maler. uiRender (Get-UiRenderLibJs aus der Bau-Engine) legt
-// scripts/dev/card_render_test.ps1 als Datei UI_RENDER_JS bereit; Texte aus dem echten Katalog (core + finance, de).
+// (docs/reference/ui.md *Bild-Karten*) und Kandidaten-Wahl ueber den echten Maler. uiRender und Texte
+// sind die echten (ui_render.js, Katalog core + finance, de).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { createPainter } from '../../provisioning/card_renderer/painter.mjs';
+import { CARDS, cardLib } from './card_lib.mjs';
 
-const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const CARDS = path.join(ROOT, 'packages', 'core', 'build', 'cards');
-assert.ok(process.env.UI_RENDER_JS, 'UI_RENDER_JS fehlt (scripts/dev/card_render_test.ps1 legt die Datei an)');
-const lib = fs.readFileSync(process.env.UI_RENDER_JS, 'utf8') + '\n' + fs.readFileSync(path.join(CARDS, 'list_picture.js'), 'utf8');
-const { uiRender, listPicture, pickPictures } = new Function(lib + '\nreturn { uiRender, listPicture, pickPictures };')();
-const T = Object.assign({}, ...['core', 'finance'].map((p) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', 'de.json'), 'utf8'))));
-const U = uiRender({ lang: 'de', locale: 'de-DE', t: T });
+const { listPicture, pickPictures, T, U } = cardLib(['list_picture.js'], ['listPicture', 'pickPictures']);
 
 const tpl = (value, params) => ({ kind: 'tpl', value, params: params || {} });
 const money = (value) => ({ kind: 'money', value, currency: 'EUR' });

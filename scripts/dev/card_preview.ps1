@@ -18,7 +18,6 @@ param([string]$Lang = 'de')
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-. (Join-Path $RepoRoot 'scripts/build/lib/build_helpers.ps1')
 
 $outDir = Join-Path $RepoRoot '.local/ui_review/cards'
 if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
@@ -92,7 +91,7 @@ if ($listJson.Count -ne $lists.Count + 1) { throw "nur $($listJson.Count) von $(
 $lj = '{' + (($listJson.Keys | ForEach-Object { '"' + $_ + '":' + $listJson[$_] }) -join ',') + '}'
 [System.IO.File]::WriteAllText((Join-Path $gen 'lists.json'), $lj, $Utf8NoBom)
 
-# --- 2) Texte, Renderer-Code, Formatier-Bibliothek ---------------------------------------------------------------------
+# --- 2) Texte ---------------------------------------------------------------------
 $t = [ordered]@{}
 foreach ($pkg in 'core', 'finance') {
     $loc = [System.IO.File]::ReadAllText((Join-Path $RepoRoot "packages\$pkg\locales\$Lang.json"), $Utf8NoBom) | ConvertFrom-Json
@@ -100,7 +99,6 @@ foreach ($pkg in 'core', 'finance') {
 }
 $locale = @{ de = 'de-DE'; en = 'en-GB'; ko = 'ko-KR' }[$Lang]
 [System.IO.File]::WriteAllText((Join-Path $gen 'ui.json'), (ConvertTo-Json ([ordered]@{ lang = $Lang; locale = $locale; t = $t }) -Depth 4 -Compress), $Utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $gen 'ui_render.js'), (Get-UiRenderLibJs), $Utf8NoBom)
 
 # --- 3) Malen im Wegwerf-Container (ohne Netz) -------------------------------------------------------------------------
 $js = @'
@@ -108,7 +106,7 @@ import fs from 'node:fs';
 import { createPainter } from '/repo/provisioning/card_renderer/painter.mjs';
 import { listHtml } from '/repo/packages/core/kern/lib/send_lists.ts';
 import { textAccess } from '/repo/provisioning/kern/src/card_text.ts';
-const lib = fs.readFileSync('/gen/ui_render.js', 'utf8') + '\n' + fs.readFileSync('/repo/packages/core/build/cards/list_picture.js', 'utf8');
+const lib = fs.readFileSync('/repo/packages/core/build/app/ui_render.js', 'utf8') + '\n' + fs.readFileSync('/repo/packages/core/build/cards/list_picture.js', 'utf8');
 const { uiRender, listPicture, pickPictures, pictureMessages } = new Function(lib + '\nreturn { uiRender, listPicture, pickPictures, pictureMessages };')();
 const ui = JSON.parse(fs.readFileSync('/gen/ui.json', 'utf8'));
 const lists = JSON.parse(fs.readFileSync('/gen/lists.json', 'utf8'));

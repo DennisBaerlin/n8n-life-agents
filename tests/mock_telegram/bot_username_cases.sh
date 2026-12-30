@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bot_username_cases.sh — Fall-Runner von scripts/dev/bot_profile_photo_test.ps1, laeuft IM Container (bash/curl/jq/node).
 #
-# Faehrt den echten Installer-Schritt _sync_bot_username (provisioning/lib/deploy_workflows.sh) gegen den Mock
+# Faehrt den echten Installer-Schritt _sync_bot_username (provisioning/lib/telegram_cli.sh) gegen den Mock
 # tests/mock_telegram/server.js. Die Datenbank ist ein Stub, der die SQL mitschreibt; die Regeln der fn prueft
 # tests/db/core/test_fn_set_bot_username.sql.
 #
@@ -10,24 +10,15 @@
 set -uo pipefail
 ROOT="$1"; PORT="$2"
 W=/tmp/bot_username_test
-export LANG=C.UTF-8 LC_ALL=C.UTF-8 GUM_DISABLE=1
 fails=0
-pass() { printf 'PASS %s\n' "$1"; }
-fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
-eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "erwartet '$2', bekommen '$3'"; fi; }
-
+# shellcheck source=/dev/null
+. "$ROOT/mock_telegram/case_lib.sh"
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/common.sh"
 # shellcheck source=/dev/null
-. "$ROOT/provisioning/lib/deploy_workflows.sh"
+. "$ROOT/provisioning/lib/telegram_cli.sh"
 
-rm -rf "$W"; mkdir -p "$W/mock"; cp "$ROOT/mock_telegram/server.js" "$W/mock/server.js"
-LOG="$W/requests.jsonl"
-N8NTEST_MOCK_TG_PORT="$PORT" N8NTEST_MOCK_TG_LOG="$LOG" node "$W/mock/server.js" >/dev/null 2>&1 &
-MOCK_PID=$!
-trap 'kill "$MOCK_PID" 2>/dev/null || true' EXIT
-for _ in $(seq 1 25); do curl -sf "http://127.0.0.1:$PORT/__health" >/dev/null 2>&1 && break; sleep 0.2; done
-curl -sf "http://127.0.0.1:$PORT/__health" >/dev/null 2>&1 || { fail setup 'Mock antwortet nicht'; exit 1; }
+start_mock
 
 TOKEN='1000001:MARKERTOKENzz9'
 SQL="$W/sql.log"

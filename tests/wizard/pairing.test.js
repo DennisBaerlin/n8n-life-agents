@@ -9,8 +9,8 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const { REPO } = require('./helpers');
 
-const LIBS = ['common', 'release_inputs', 'apply_schema', 'seed_data', 'inject_credentials', 'deploy_workflows', 'pkg_teardown',
-  'pkg_lifecycle', 'install_kern', 'bootstrap_owner', 'owner_connect', 'household_cli'];
+const LIBS = ['common', 'release_inputs', 'apply_schema', 'seed_data', 'telegram_cli', 'pkg_lifecycle',
+  'install_kern', 'bootstrap_owner', 'owner_connect', 'household_cli'];
 function machine(verb, env, stubs) {
   const P = path.join(REPO, 'provisioning', 'lib');
   const src = LIBS.map((l) => `. '${P}/${l}.sh'`).join('; ');

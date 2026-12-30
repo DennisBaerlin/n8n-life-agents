@@ -60,8 +60,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$LIB_DIR/seed_data.sh"
 # shellcheck source=lib/bootstrap_owner.sh
 . "$LIB_DIR/bootstrap_owner.sh"
-# shellcheck source=lib/deploy_workflows.sh
-. "$LIB_DIR/deploy_workflows.sh"   # Befehlsmenue, Bot-Name, Knoepfe, App-Pfad; eingespielt wird nichts
+# shellcheck source=lib/telegram_cli.sh
+. "$LIB_DIR/telegram_cli.sh"   # Befehlsmenue, Bot-Name, Knoepfe
 # shellcheck source=lib/pkg_lifecycle.sh
 . "$LIB_DIR/pkg_lifecycle.sh"   # Bundle = Metapackage: main() installiert jedes Nicht-Core-Paket ueber pkg_install_one
 # shellcheck source=lib/trusted_proxies.sh

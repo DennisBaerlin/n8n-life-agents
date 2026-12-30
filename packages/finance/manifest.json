@@ -395,7 +395,7 @@
     "removed_columns": { "pension_statements": { "is_nominal": "V044" } }
   },
   "catalog": {
-    "_comment": "Per-Fragment-Katalog (WS-B7, docs/package-contract.md §3.5): dieses Paket besitzt die STRUKTUR seiner /help-Kategorien + Tail-Sektionen (Beratung/Auswertungen = Advisor/Reads); Titel, Beschreibungen, Beispiele und Tail-Texte stehen im Textkatalog (finance.help.<id>.*, §3.11). build.ps1 rendert je Sprache das Fragment (seed/capabilities_catalog/<lang>.fragment.md) und composet es nach `ord`. categories[].id MUSS dem `Category` der Tool-_manifeste entsprechen (sonst harter -VerifyCatalog-FAIL).",
+    "_comment": "Per-Fragment-Katalog (WS-B7, docs/package-contract.md §3.5): dieses Paket besitzt die STRUKTUR seiner /help-Kategorien + Tail-Sektionen (Beratung/Auswertungen = Advisor/Reads); Titel, Beschreibungen, Beispiele und Tail-Texte stehen im Textkatalog (finance.help.<id>.*, §3.11). gen_help_catalog.ps1 rendert je Sprache das Fragment (seed/capabilities_catalog/<lang>.fragment.md) und composet es nach `ord`. categories[].id MUSS dem `Category` der Tool-_manifeste entsprechen (sonst ist gen_help_catalog.ps1 -Verify rot).",
     "ord": 100,
     "categories": [
       { "id": "accounts", "ord": 10 },

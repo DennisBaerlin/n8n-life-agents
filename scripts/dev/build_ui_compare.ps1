@@ -17,7 +17,6 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-. (Join-Path $RepoRoot 'scripts\build\lib\build_helpers.ps1')
 . (Join-Path $PSScriptRoot 'lib\app_preview.ps1')
 
 $patchJs = [System.IO.File]::ReadAllText((Resolve-Path $Patch).Path, $Utf8NoBom)

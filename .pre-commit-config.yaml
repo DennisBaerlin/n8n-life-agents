@@ -234,7 +234,6 @@ repos:
       - id: workflow-lint
         priority: 10
         # skip-lib: scripts/lib/version_pins.ps1 -- nur Get-RuntimePins (provision.sh, steht im Filter); der Baum-Abgleich gehoert doc_lint.
-        # read-ok: provisioning -- Get-KernSources liest dort nur kern/src (im Filter); den Rest von config_reads.ps1 nutzt nur config_fallback_lint.
         name: workflow_lint (error-notify + cross-cutting workflow laws + expression syntax)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
@@ -1405,23 +1404,33 @@ repos:
 
       - id: capabilities-catalog
         priority: 10
-        name: build.ps1 -VerifyCatalog -VerifyWorkflows (capabilities catalog drift; a generated workflow JSON that differs from a fresh build)
+        name: gen_help_catalog -Verify (capabilities catalog drift, a missing help text, a German example without a routing case)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyCatalog -VerifyWorkflows
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build/gen_help_catalog.ps1 -Verify
         pass_filenames: false
-        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Baus (oder ein generiertes JSON, Routing-Case) geaendert ist. Reine
-        # Loeschungen sieht der Filter nicht; sie faengt der volle Lauf (CI mit --all-files).
-        files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal)\.ps1)|tests/agent/)
+        # Reine Loeschungen sieht der Filter nicht; sie faengt der volle Lauf (CI mit --all-files).
+        files: ^(packages/|scripts/build/(gen_help_catalog|lib/agent_cases)\.ps1$|tests/agent/)
+        stages: [manual]
+
+      - id: workflow-verify
+        priority: 10
+        name: build.ps1 -VerifyWorkflows (a generated workflow JSON that differs from a fresh build)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyWorkflows
+        pass_filenames: false
+        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Baus (oder ein generiertes JSON) geaendert ist. Reine Loeschungen
+        # sieht der Filter nicht; sie faengt der volle Lauf (CI mit --all-files).
+        files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal)\.ps1))
         stages: [manual]
 
       - id: workflow-drift-test
         priority: 10
         stages: [manual]
-        name: workflow_drift_test (a hand-edited, orphaned, missing or id-less workflow JSON turns -VerifyWorkflows red, a SECURITY DEFINER function without its own REVOKE turns gen_fn_catalog red; throwaway repo, no Docker)
+        name: workflow_drift_test (a hand-edited, orphaned, missing or id-less workflow JSON turns -VerifyWorkflows red; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_drift_test.ps1
         pass_filenames: false
-        files: ^scripts/(build/build\.ps1|build/lib/(workflow_lifecycle|catalog)\.ps1|dev/workflow_drift_test\.ps1|lib/(git_sandbox|ordinal)\.ps1|gen_fn_catalog\.ps1)$
+        files: ^scripts/(build/build\.ps1|build/lib/workflow_lifecycle\.ps1|dev/workflow_drift_test\.ps1|lib/(git_sandbox|ordinal)\.ps1)$
 
       - id: js-json-escape-test
         priority: 10
@@ -1452,11 +1461,11 @@ repos:
       - id: gen-config-catalog-test
         priority: 10
         stages: [manual]
-        name: gen_config_catalog_test (overview line per key with default, bounds, summary and readers; -Verify catches drift; deterministic; no Docker)
+        name: gen_config_catalog_test (overview line per key with default, bounds, summary and readers; -Verify catches drift; deterministic; bot help byte-equal without any workflow, red on drift, a missing text or an example without a case; a SECURITY DEFINER function without its own REVOKE or search_path turns gen_fn_catalog red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gen_config_catalog_test.ps1
         pass_filenames: false
-        files: ^scripts/(gen_config_catalog|dev/gen_config_catalog_test|lib/config_reads)\.ps1$
+        files: ^scripts/(gen_config_catalog|gen_fn_catalog|dev/gen_config_catalog_test|lib/(config_reads|git_sandbox|ordinal)|build/gen_help_catalog|build/lib/agent_cases)\.ps1$
 
       # PowerShell static analysis (PSScriptAnalyzer) over scripts/**/*.ps1 and packages/*/build/**/*.ps1.
       # language:system because PSScriptAnalyzer is a module, not a binary: preinstalled on windows-latest CI, locally in

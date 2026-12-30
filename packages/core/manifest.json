@@ -407,7 +407,7 @@
     }
   },
   "catalog": {
-    "_comment": "Per-Fragment-Katalog (WS-B7, docs/package-contract.md §3.5): dieses Paket besitzt die STRUKTUR seiner /help-Kategorien + Tail-Sektionen (id + ord); Titel, Beschreibungen, Beispiele und Tail-Texte stehen im Textkatalog (<pkg>.help.<id>.*, §3.11). build.ps1 rendert je Sprache ein Fragment (seed/capabilities_catalog/<lang>.fragment.md) und composet alle Fragmente nach `ord` (core = hoch -> Host-Chrome trägt zuletzt) in packages/core/seed/capabilities_catalog/<lang>.md. Tail = Capabilities ohne Tool.",
+    "_comment": "Per-Fragment-Katalog (WS-B7, docs/package-contract.md §3.5): dieses Paket besitzt die STRUKTUR seiner /help-Kategorien + Tail-Sektionen (id + ord); Titel, Beschreibungen, Beispiele und Tail-Texte stehen im Textkatalog (<pkg>.help.<id>.*, §3.11). gen_help_catalog.ps1 rendert je Sprache ein Fragment (seed/capabilities_catalog/<lang>.fragment.md) und composet alle Fragmente nach `ord` (core = hoch -> Host-Chrome trägt zuletzt) in packages/core/seed/capabilities_catalog/<lang>.md. Tail = Capabilities ohne Tool.",
     "ord": 900,
     "categories": [
       { "id": "monitoring", "ord": 10 }

@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# Build-Orchestrator: generiert alle Workflow-JSONs nach packages/<pkg>/workflows/ und den /help-Katalog.
+# Build-Orchestrator: generiert alle Workflow-JSONs nach packages/<pkg>/workflows/.
 # Keine API-Calls (Deploy ins Substrat = bootstrap_test_stack.ps1 -Reset; Prod = provision.sh).
 #
 # Lifecycle: jede Build-Funktion liefert ein Workflow-Objekt ohne id; Save-WorkflowFile
@@ -11,22 +11,17 @@
 # ids tauscht.
 #
 # Voraussetzungen: PowerShell 7.6; git im PATH; .env im Repo-Root mit OWNER_CHAT_ID (eine Zahl, sonst throw; 0 = erfundener Wert; -VerifyWorkflows liest keine .env).
-# Exit-Code: 0 = OK; 1 = -VerifyCatalog/-VerifyWorkflows findet Drift bzw. ein Katalog-Text fehlt; jeder throw
+# Exit-Code: 0 = OK; 1 = -VerifyWorkflows findet Drift oder kein Workflow passt zu -Only; jeder throw
 # (Vertragsbruch in Manifest/Build-Def) bricht den Lauf mit ungleich 0 ab.
 #
 # Usage:
 #   .\scripts\build\build.ps1                       # alle Workflows bauen
 #   .\scripts\build\build.ps1 -Only '*send_messages*'  # nur passende (Glob auf den Workflow-Namen)
 #   danach: .\scripts\dev\bootstrap_test_stack.ps1 -Reset   # ins Docker-Substrat deployen (Prod: provision.sh)
-#   .\scripts\build\build.ps1 -VerifyCatalog          # Drift-Check: getrackter Katalog == frisch generiert
-#                                                       # (kein File-Write; Exit 1 bei Drift/Example-ohne-Case)
-#   .\scripts\build\build.ps1 -CatalogOnly            # nur den /help-Katalog neu schreiben (packages/core/seed/capabilities_catalog/<lang>.md + Paket-Fragmente)
-#                                                       # (keine Workflow-JSONs anfassen)
 #   .\scripts\build\build.ps1 -VerifyWorkflows        # Drift-Check: getrackte packages/*/workflows/*.json == frischer Bau (byte-genau),
-#                                                       # keine Datei ohne Bau-Quelle (nur beim vollen Lauf ohne -Only); kein File-Write;
-#                                                       # mit -VerifyCatalog kombinierbar.
+#                                                       # keine Datei ohne Bau-Quelle (nur beim vollen Lauf ohne -Only); kein File-Write.
 #                                                       # Test: scripts/dev/workflow_drift_test.ps1
-param([string]$Only = '*', [switch]$VerifyCatalog, [switch]$CatalogOnly, [switch]$VerifyWorkflows)
+param([string]$Only = '*', [switch]$VerifyWorkflows)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -50,7 +45,6 @@ if ($OWNER_CHAT_ID -eq '0') {
     $OWNER_CHAT_ID = $InventedOwnerId
     Write-Host 'Hinweis: OWNER_CHAT_ID ist 0. Gebaut wird mit einem erfundenen Wert, in den Dateien steht wie immer nur der Platzhalter.' -ForegroundColor Yellow
 }
-$NoWrite = $VerifyCatalog -or $CatalogOnly -or $VerifyWorkflows
 
 # --- Credentials: lesbare Platzhalter-Tokens (__CRED_*__), keine echten ids/Secrets.
 #     inject_credentials.sh legt die Credential beim Deploy frisch an, deploy_workflows.sh tauscht den
@@ -67,8 +61,6 @@ $HostCredentialVars = @('CRED_POSTGRES', 'CRED_TELEGRAM', 'CRED_TELEGRAM_RELAY')
 . "$PSScriptRoot\lib\telegram_photo.ps1"   # New-TelegramSendPhotoNode (Bild-Karten)
 . "$PSScriptRoot\lib\list_photos.ps1"   # New-PictureOrTextChain (Bild, sonst Text)
 . "$PSScriptRoot\lib\workflow_lifecycle.ps1"
-. "$PSScriptRoot\lib\agent_cases.ps1"   # Test-Case-Dateien per Glob (Katalog-Example-Pool; auch mock_lint)
-. "$PSScriptRoot\lib\catalog.ps1"
 
 # Workflow-Such-Liste packages/*/workflows: Cross-Ref-Aufloesung (Get-WorkflowIdByName) spannt alle
 # Pakete; geschrieben wird je Workflow in seine Home-Dir (Get-WorkflowHomeDir, in Save-AndReport).
@@ -126,7 +118,7 @@ function Save-AndReport([object]$Wf, [object]$Def) {
     $script:built++; if ($res.IsNew) { $script:new++ }
 }
 
-if ($VerifyWorkflows -or -not $NoWrite) { foreach ($d in $Discovery.Builders) { Save-AndReport (& $d.Function) $d } }
+foreach ($d in $Discovery.Builders) { Save-AndReport (& $d.Function) $d }
 
 # --- Workflow-Drift (-VerifyWorkflows) --------------------------------------------
 $workflowFail = $false
@@ -154,100 +146,7 @@ if ($VerifyWorkflows) {
     } else {
         Write-Host "Workflow-Verify OK ($($script:expectedFiles.Count) Workflows gleich dem Bau)." -ForegroundColor Green
     }
-    if (-not $VerifyCatalog) { exit ([int]$workflowFail) }
-}
-
-# --- Capabilities-Katalog je Sprache (Fragmente je Paket) ------------------------
-# Generierung nur bei vollem Build (-Only '*') oder -Verify/-CatalogOnly. Jedes Paket besitzt
-# seine Katalog-Struktur im manifest.json-`catalog`-Block (ord/categories/tail), die Texte im Textkatalog
-# (<pkg>.help.*). build.ps1 rendert je Paket und Katalogsprache ein Fragment
-# (packages/<pkg>/seed/capabilities_catalog/<lang>.fragment.md) + composet sie je Sprache nach Paket-`ord` in die
-# getrackte packages/core/seed/capabilities_catalog/<lang>.md (Kopf-Quelle des Install-Compose, seed_data.sh).
-# Drift-Check je Fragment (nennt Paket + Sprache) + Compose-Integritaet je Sprache.
-$catDir = "$RepoRoot\packages\core\seed\capabilities_catalog"
-if ($VerifyCatalog -or $CatalogOnly -or $Only -eq '*') {
-    $pkgCatalogs = @{}
-    foreach ($mf in (Get-ChildItem "$RepoRoot\packages\*\manifest.json")) {
-        $mjson = [System.IO.File]::ReadAllText($mf.FullName, $Utf8NoBom) | ConvertFrom-Json
-        if (-not $mjson.catalog) { continue }
-        # Ohne ein Werkzeug traegt ein Paket keine Kategorie in /help.
-        if (-not (Test-Path "$($mf.Directory.FullName)\kern\tools\*.ts")) { $mjson.catalog | Add-Member categories @() -Force }
-        $pkgCatalogs[$mf.Directory.Name] = $mjson.catalog
-    }
-    $missingTexts = @()
-    foreach ($p in ($pkgCatalogs.Keys | Sort-Object)) {
-        $missingTexts += (Find-MissingCatalogTexts $RepoRoot $p $pkgCatalogs[$p])
-    }
-
-    # Je Sprache: Fragmente rendern + composen (Laengen-Assert im Compose). Fehlende Texte -> kein Render (Verify meldet sie).
-    $fragments = @()
-    $composed  = @()
-    if ($missingTexts.Count -eq 0) {
-        foreach ($lang in (Get-CatalogLanguages $RepoRoot)) {
-            $langFrags = @()
-            foreach ($p in ($pkgCatalogs.Keys | Sort-Object)) {
-                $body = Build-CatalogFragment $p $pkgCatalogs[$p] $lang $RepoRoot
-                $langFrags += @{ Package = $p; Lang = $lang; Ord = [int]$pkgCatalogs[$p].ord; Body = $body
-                                 Path = "$RepoRoot\packages\$p\seed\capabilities_catalog\$lang.fragment.md" }
-            }
-            $fragments += $langFrags
-            $composed  += @{ Lang = $lang; Md = (Build-ComposedCatalog $langFrags $lang $RepoRoot); Path = "$catDir\$lang.md" }
-        }
-    }
-    $missing = Find-CatalogExamplesWithoutCase $RepoRoot
-
-    if ($VerifyCatalog) {
-        $fail = 0
-        if ($missing.Count -gt 0) {
-            Write-Host "DRIFT: $($missing.Count) deutsche Katalog-Beispiel(e) ohne Routing-Case:" -ForegroundColor Red
-            foreach ($m in $missing) { Write-Host "    - $m" -ForegroundColor Red }
-            $fail = 1
-        }
-        if ($missingTexts.Count -gt 0) {
-            Write-Host "DRIFT: $($missingTexts.Count) Katalog-Text(e) der /help-Struktur fehlen im Textkatalog:" -ForegroundColor Red
-            foreach ($u in $missingTexts) { Write-Host "    - $u" -ForegroundColor Red }
-            $fail = 1
-        }
-        # Per-Fragment-Drift (nennt Paket + Sprache) ... Ordinal wie Save-WorkflowFile: -ne uebergeht Gross-/Kleinschreibung und Zeichen ohne Gewicht.
-        foreach ($f in $fragments) {
-            $onDisk = if (Test-Path $f.Path) { (([System.IO.File]::ReadAllText($f.Path, $Utf8NoBom)) -replace "`r`n","`n").TrimEnd() + "`n" } else { '' }
-            if (-not [string]::Equals($onDisk, $f.Body, [System.StringComparison]::Ordinal)) {
-                Write-Host "DRIFT: Fragment packages/$($f.Package)/seed/capabilities_catalog/$($f.Lang).fragment.md != frisch generiert. 'build.ps1' (voll) + commit." -ForegroundColor Red
-                $fail = 1
-            }
-        }
-        # ... und Compose-Integritaet je Sprache (komponierte .md == compose(on-disk-Fragmente)).
-        foreach ($c in $composed) {
-            $onDiskCat = if (Test-Path $c.Path) { (([System.IO.File]::ReadAllText($c.Path, $Utf8NoBom)) -replace "`r`n","`n").TrimEnd() + "`n" } else { '' }
-            if (-not [string]::Equals($onDiskCat, $c.Md, [System.StringComparison]::Ordinal)) {
-                Write-Host "DRIFT: packages/core/seed/capabilities_catalog/$($c.Lang).md != compose(Fragmente). 'build.ps1' (voll) + commit." -ForegroundColor Red
-                $fail = 1
-            }
-        }
-        if ($fail) { Write-Host "Catalog-Verify FEHLGESCHLAGEN." -ForegroundColor Red; exit 1 }
-        Write-Host "Catalog-Verify OK ($($composed.Count) Sprachen, $($fragments.Count) Fragmente, Compose stimmt, jedes deutsche Beispiel hat einen Case)." -ForegroundColor Green
-        exit ([int]$workflowFail)
-    } else {
-        if ($missing.Count -gt 0) {
-            Write-Host ("-" * 64)
-            Write-Host "WARNUNG: $($missing.Count) deutsche Katalog-Beispiel(e) ohne Routing-Case (Pre-Push-Lint wird blocken):" -ForegroundColor Yellow
-            foreach ($m in $missing) { Write-Host "    - $m" -ForegroundColor Yellow }
-        }
-        if ($missingTexts.Count -gt 0) {
-            Write-Host "FEHLER: $($missingTexts.Count) Katalog-Text(e) fehlen — /help nicht generiert:" -ForegroundColor Red
-            foreach ($u in $missingTexts) { Write-Host "    - $u" -ForegroundColor Red }
-            exit 1
-        }
-        foreach ($f in $fragments) {
-            $fragDir = Split-Path $f.Path -Parent
-            if (-not (Test-Path $fragDir)) { New-Item -ItemType Directory -Path $fragDir -Force | Out-Null }
-            [System.IO.File]::WriteAllText($f.Path, $f.Body, $Utf8NoBom)
-        }
-        if (-not (Test-Path $catDir)) { New-Item -ItemType Directory -Path $catDir -Force | Out-Null }
-        foreach ($c in $composed) { [System.IO.File]::WriteAllText($c.Path, $c.Md, $Utf8NoBom) }
-        Write-Host "  capabilities_catalog: $($composed.Count) Sprache(n) + $($fragments.Count) Fragment(e) generiert" -ForegroundColor Green
-        if ($CatalogOnly) { exit 0 }
-    }
+    exit ([int]$workflowFail)
 }
 
 Write-Host ("-" * 64)

@@ -2706,7 +2706,7 @@ eq RS.provision-bricht-vor-jeder-aenderung-ab '1|master_image|false|0|satz' "$(r
 uv_unset() (
   # Die Dateien des angehaltenen n8n laedt provision.sh nicht mehr; ihre Vorgaben (N8N_HOME …) setzt dort niemand.
   local f files=("$ROOT"/provisioning/provision.sh) all used v bare
-  for f in "$ROOT"/provisioning/lib/*.sh; do case "${f##*/}" in install_n8n.sh|n8n_patches.sh|install_llm_gateway.sh|inject_credentials.sh|pkg_teardown.sh) ;; *) files+=("$f") ;; esac; done
+  for f in "$ROOT"/provisioning/lib/*.sh; do case "${f##*/}" in install_n8n.sh|n8n_patches.sh|install_llm_gateway.sh|inject_credentials.sh|pkg_teardown.sh|deploy_workflows.sh|wf_publish_order.sh) ;; *) files+=("$f") ;; esac; done
   # Bewusst von aussen gesetzt (Antwort-Datei, Umgebung des Kerns/der Tests) oder kein Shell-Wert: jq-Namen ($ARGS, $ENV in
   # jq-Programmen), Deskriptor-Variablen aus `exec {SC_OUT}>` des Kerns. LIFEAGENTS_LIB und WF_*_FILE liest der Code nur hinter `${…:-}`.
   local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API LIFEAGENTS_LIB WF_INDEX_FILE WF_LIVE_FILE '
@@ -2723,7 +2723,7 @@ uv_unset() (
   done
 )
 eq UV.keine-ungesetzte-variable '' "$(uv_unset)"
-eq UV.n8n-dateien-nicht-geladen '' "$(grep -oE '^\. "\$LIB_DIR/(install_n8n|n8n_patches|install_llm_gateway|inject_credentials|pkg_teardown)\.sh"' "$ROOT/provisioning/provision.sh")"
+eq UV.n8n-dateien-nicht-geladen '' "$(grep -oE '^\. "\$LIB_DIR/(install_n8n|n8n_patches|install_llm_gateway|inject_credentials|pkg_teardown|deploy_workflows|wf_publish_order)\.sh"' "$ROOT/provisioning/provision.sh")"
 
 # BL: Datenbank-Grundstand (schema_baseline_guard, lib/apply_schema.sh): eine Installation unter der Baseline bricht vor
 # der ersten Aenderung ab (master_image, changed=false, Satz nennt den Pflicht-Zwischenstand); ein nicht lesbarer Stand

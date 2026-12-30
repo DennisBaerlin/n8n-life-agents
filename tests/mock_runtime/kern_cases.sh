@@ -110,7 +110,7 @@ im_kern() {
   paket "\"runtime\":\"kern\",\"retired_workflows\":{\"kern_new\":[\"alpha.neu\"],\"list\":[$l]}"
   version "alpha.${1//,/,alpha.}"
 }
-raeumen() { lauf 'retire_workflows alpha' 'REPO_ROOT="$KERN_TREE" N8N_API_KEY=test-api N8N_URL=http://127.0.0.1:5678'; }
+raeumen() { lauf 'retire_workflows alpha' '. "$ROOT/provisioning/lib/deploy_workflows.sh"; REPO_ROOT="$KERN_TREE" N8N_API_KEY=test-api N8N_URL=http://127.0.0.1:5678'; }
 umzug() { im_kern "$1"; }
 app() { jq -c --argjson a "$1" '.app = $a' "$K/health.json" > "$K/h.neu" && mv "$K/h.neu" "$K/health.json"; }   # was der Dienst über seinen App-Eingang sagt
 APP_ZU='{"listening":false}'; APP_AUF='{"listening":true}'
@@ -121,7 +121,7 @@ lauf() {
   # hand-injected: Pause 0 s statt 10 s je Wiederholung von `up`; Ordner statt der Volumes, im master nennt sie compose.yml
   RT_UP_RETRY_DELAY=0 PATH="$W/bin:$PATH" LIFEAGENTS_DIR="$K/etc" N8N_ENV_FILE="$K/etc/n8n.env" N8N_OWNER_ENV_FILE="$K/etc/core.env" LA_KERN_DIR="$K/kern" UPGRADE_STATE_DIR="$K/state" \
     LLM_GATEWAY_DIR="$K/gw" KERN_TREE="$T" KERN_MODULES_SRC="$K/mod" LIFEAGENTS_LIB="$T" LIFEAGENTS_UPDATE_LOCK="$K/sperre" LA_PROJECT=lifeagents \
-    bash -euo pipefail -c 'for f in common deploy_workflows pkg_lifecycle install_kern runs_cli; do . "$ROOT/provisioning/lib/$f.sh"; done
+    bash -euo pipefail -c 'for f in common telegram_cli pkg_lifecycle install_kern runs_cli; do . "$ROOT/provisioning/lib/$f.sh"; done
       sleep() { :; }; eval "${2:-:}"; eval "$1"' _ "$1" "${2:-}" > "$K/out" 2>&1 < /dev/null || rc=$?
 }
 env_wert() { sed -n "s/^$1=//p" "$K/kern/kern.env" 2>/dev/null; }
@@ -562,6 +562,54 @@ for s in '--yes:pakete,daten,zugaenge,abgleich' '--yes --detach --json:pakete,da
 done
 for s in key:blatt help: :; do MENUE="${s%:*}" arm backup; eq "KN.menue-ohne-restore-gleicht-nicht-ab (${s%:*})" "0|${s#*:}" "$rc|$(grep -v '\.sh$' "$K/log" | paste -sd,)"; done
 
+# --- OB: Nachricht an den Owner, Befehlsmenü und Übersicht-Knopf brauchen keine Datei des alten n8n. Fehlt eine Funktion, bleibt die Nachricht
+#     still aus (declare -F). Echt sind CLI und provision.sh samt Ladelisten; Einstieg je Befehl, Datenbank und curl sind ersetzt ---
+OB_ALT='deploy_workflows wf_publish_order install_n8n n8n_patches inject_credentials install_llm_gateway pkg_teardown'
+mkdir "$W/bin_ob"; cat > "$W/bin_ob/curl" <<'STUB'
+#!/usr/bin/env bash
+cfg=''; case " $* " in *' -K - '*) cfg="$(cat)" ;; esac
+m="${cfg#*/bot}"; m="${m#*/}"; m="${m%%\"*}"; echo "$m $* ${cfg//\\/}" | tr '\n' ' ' >> "$K/log"; echo >> "$K/log"
+echo '{"ok":true,"result":{"username":"beispiel_bot","type":"web_app"}}'; case "$*" in *http_code*) echo 200 ;; esac
+STUB
+chmod +x "$W/bin_ob/curl"
+ob_neu() {   # ob_neu <fall> [bleibende alte Datei]
+  local f; neu "$1"; echo DOMAIN=bot.example.org >> "$K/etc/core.env"
+  mkdir -p "$K/packages/core" "$K/provisioning"; cp -r "$ROOT/packages/core/locales" "$K/packages/core/"; cp -r "$ROOT"/provisioning/{lib,templates,compose} "$K/provisioning/"
+  for f in $OB_ALT; do [ "$f" = "${2:-}" ] || rm -f "$K/provisioning/lib/$f.sh"; done
+  echo '{"name":"core","languages":{"list":[{"code":"de","ord":1}]},"commands":{"list":[{"cmd":"/help","visibility":"all"}]}}' > "$K/packages/core/manifest.json"
+  sed "s|@@LIBDIR@@|$K|g" "$ROOT/provisioning/templates/lifeagents.tpl" > "$K/cli"
+  sed '$d' "$ROOT/provisioning/provision.sh" > "$K/provisioning/main.sh"
+  cat >> "$K/provisioning/lib/common.sh" <<'STUB'
+pg_su_psql() { case "$*" in *"'cfg'"*) printf '%s\n' 'cfg|true|owner|1|true' '4711|owner|de||' ;; *telegram_user_id*) echo 4711 ;; *fn_in_reminder_window*) echo t ;; *claim*) echo 1 ;; esac; }
+ob() { lifeagents_db_name > /dev/null; notify_owner_telegram Hallo || echo "Nachricht: rc $?" >> "$K/log"; case "$1" in nachricht) ;; knopf) _ur_menu_refresh ;; *) _pkg_refresh_surfaces ;; esac; }
+STUB
+}
+# Je Befehl: die Datei, die er zuletzt lädt, sein Einstieg und was er können muss.
+ob_ein() { echo "${4:-:}; $2() { ob $3; }; _pkg_kern_sync() { :; }; refresh_capabilities_catalog() { :; }" >> "$K/provisioning/lib/$1.sh"; }
+ob_lauf() {   # ob_lauf <befehl…> -> <rc>|<Nachricht an 4711>|<Befehlsmenü ja/nein>|<Adresse des Knopfes>
+  : > "$K/log"; rc=0
+  PATH="$W/bin_ob:$W/bin:$PATH" LIFEAGENTS_DIR="$K/etc" N8N_ENV_FILE="$K/etc/n8n.env" N8N_OWNER_ENV_FILE="$K/etc/core.env" UPGRADE_STATE_DIR="$K/state" LA_PROJECT=lifeagents \
+    LIFEAGENTS_LIB="$K" LIFEAGENTS_MENU_LOCK="$K/menue" GUM_DISABLE=1 bash "$@" > "$K/out" 2>&1 < /dev/null || rc=$?
+  printf '%s|%s|%s|%s' "$rc" "$(grep -cE '^sendMessage .*chat_id=4711 .*text=Hallo ' "$K/log")" "$(grep -q '^setMyCommands ' "$K/log" && echo ja || echo nein)" \
+    "$(sed -n 's|^setChatMenuButton .*\(https://bot\.example\.org/webhook/app-[0-9a-f-]*\)".*|\1|p' "$K/log" | paste -sd,)"
+}
+ob_neu ob; ob_url="https://bot.example.org/webhook/$(lauf _app_path; cat "$K/out")"
+ob_ein update_runner update_cli knopf '_ur_sql() { echo "{\"open\":true,\"gen\":1}"; }'; ob_ein upgrade_guard upgrade_rollback nachricht; ob_ein images_cli images_cli nachricht
+ob_ein runs_cli runs_cli nachricht; ob_ein proxy_cli proxy_cli nachricht; ob_ein install_kern pkg_lifecycle alles
+for s in reconfigure config household backup; do ob_ein "${s}_cli" "${s}_cli" alles; done
+for s in update rollback images runs proxy; do n=''; [ "$s" != update ] || n="$ob_url"; eq "OB.$s" "0|1|nein|$n" "$(ob_lauf "$K/cli" "$s")"; done
+for s in package reconfigure household config; do eq "OB.$s" "0|1|ja|$ob_url" "$(ob_lauf "$K/cli" "$s")"; done
+# Die CLI lädt config_cli.sh nach backup_cli.sh.
+eq OB.backup "0|1|ja|$ob_url" "$(ob_lauf "$K/cli" backup)"
+eq OB.telegram-loest-webadresse '0|1' "$(ob_lauf "$K/cli" telegram release-webhook > /dev/null; printf '%s|%s' "$rc" "$(grep -c '^deleteWebhook ' "$K/log")")"
+eq OB.installer "0|1|ja|$ob_url" "$(ob_lauf -c '. "$K/provisioning/main.sh"; REPO_ROOT="$K"; _pkg_kern_sync() { :; }; refresh_capabilities_catalog() { :; }; menus_defer_begin; _pkg_refresh_surfaces; [ ! -s "$K/log" ] || echo zu frueh >> "$K/log"; notify_owner_telegram Hallo; menus_flush')"
+ob_lauf -c '. "$K/provisioning/main.sh"; pg_su_psql() { echo t; }; echo 4711 > "$K/liste"; _app_button_legacy test-bot "$K/liste" false' > /dev/null
+eq OB.alter-knopf-erkannt 'proven|getChatMenuButton 4711' "$(cat "$K/out")|$(sed -n 's/^\(getChatMenuButton\) .*{"chat_id":\([0-9]*\)}.*/\1 \2/p' "$K/log")"
+# Stirbt ein Update zwischen Baum- und CLI-Tausch, lädt die alte CLI noch deploy_workflows.sh: Ohne die Datei bräche jeder weitere Befehl ab.
+ob_neu ob-alte-cli deploy_workflows; cp "$ROOT/provisioning/lib/wf_publish_order.sh" "$K/provisioning/lib/" 2>/dev/null || true
+sed -i 's/for f in telegram_cli\.sh update_runner\.sh/for f in deploy_workflows.sh update_runner.sh/' "$K/cli"; ob_ein update_runner update_cli knopf '_ur_sql() { echo "{\"open\":true,\"gen\":1}"; }'
+eq OB.alte-cli-neuer-baum "0|1|nein|$ob_url|1" "$(ob_lauf "$K/cli" update)|$(grep -c 'for f in deploy_workflows.sh update_runner.sh' "$K/cli")"
+
 # --- lifeagents config: Zeitplan und Erinnerungs-Fenster liest der Dienst bei jedem Durchgang (scheduler.ts look, fn_in_reminder_window), eingespielt
 #     wird nichts. Dass er sie ohne Neustart liest: provisioning/kern/test/scheduler.test.ts ---
 cfg() {   # cfg <name> <erwartet> <befehl> [status des Pakets]
@@ -637,7 +685,7 @@ ke_neu doctor-compose2; : > "$K/chat"; echo config > "$K/stoer"; doc compose-unl
 # hand-injected: BACKUP_AUTO_AT=2400, damit keine Sicherung fällig ist
 ticks() {
   : > "$K/rufe"
-  lauf "for _ in \$(seq $1); do ( update_tick ); done" 'unset -f kern_watch; for f in deploy_workflows update_runner; do . "$ROOT/provisioning/lib/$f.sh"; done
+  lauf "for _ in \$(seq $1); do ( update_tick ); done" 'unset -f kern_watch; for f in telegram_cli update_runner; do . "$ROOT/provisioning/lib/$f.sh"; done
     UPDATE_TICK_STATE="$K/tick"; BACKUP_AUTO_AT=2400; _ur_step() { :; }; _pkg_dir() { printf %s "$ROOT/packages"; }
     lifeagents_version_marker() { echo v9.0.0 > "$K/VERSION"; printf %s "$K/VERSION"; }; '"${2:-}"
 }

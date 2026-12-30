@@ -1,12 +1,12 @@
 ﻿#Requires -Version 7.6
 # app_preview.ps1 -- baut die Mini-App-Seite (packages/core/build/app/index.html) ohne Server als eigenstaendige HTML-Seite:
-# echter Renderer (Get-UiRenderLibJs), Texte aus dem Katalog (packages/core und packages/finance, locales/de.json), fetch-Stub, der wie
+# echter Renderer (ui_render.js daneben), Texte aus dem Katalog (packages/core und packages/finance, locales/de.json), fetch-Stub, der wie
 # core.fn_app_screen antwortet (Navigation + Startseite, dann jeder Bildschirm einzeln; eine Aktion acem:<id>:<zeichen>
 # ersetzt das Zeichen im Modell und antwortet mit Toast) -- aus dem erfundenen Datenmodell
 # scripts/dev/lib/app_preview_data.json (Form der echten Handler-Antworten, alle Zustaende, nie echte Daten; Repo
 # oeffentlich). Das Telegram-Skript entfaellt (window.Telegram wird gestubbt). Kein Netz, keine DB, kein Container.
 # Verbraucher: per Grep nach app_preview.ps1 (Doku-Bilder, Vorher/Nachher-Vergleich, Freigabe-Bilder, Live-Vorschau im Browser
-# der Claude-Desktop-App). Dot-sourcen nach build_helpers.ps1 (Get-UiRenderLibJs);
+# der Claude-Desktop-App). Dot-sourcen;
 # $RepoRoot muss gesetzt sein. Katalog, Datenmodell und Seite werden bei jedem Aufruf frisch gelesen.
 # Die Text-Map (ui.t) entsteht wie in agent.fn_ui_texts_for: jeder {kind:'tpl'}-Key im Dokument + jeder Enum-Wert-Key
 # <enum>.<wert> + die Shell-Keys des Dispatchers; ein Key, den der Katalog nicht kennt, bricht ab (Tippfehler im Modell).
@@ -83,10 +83,11 @@ function Get-AppPreviewPage {
           [ValidateSet('', 'refusal', 'nothing', 'single', 'neterror', 'empty-section')][string]$State = '')
     $ui = Get-AppPreviewUiJson
     $data = Get-AppPreviewDataText
-    # Seite wie im Build (core.main_app_serve) + fetch-Stub statt Server, ohne Telegram-Skript. Hell/Dunkel fest ueber
+    # Seite wie im Dienst (provisioning/kern/src/app.ts, loadPage) + fetch-Stub statt Server, ohne Telegram-Skript. Hell/Dunkel fest ueber
     # Telegrams colorScheme (data-scheme) statt ueber die Betriebssystem-Einstellung.
     $html = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages\core\build\app\index.html'), $script:AppPreviewUtf8NoBom)
-    $html = $html.Replace('/*__UI_RENDER_LIB__*/', (Get-UiRenderLibJs))
+    $renderer = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages\core\build\app\ui_render.js'), $script:AppPreviewUtf8NoBom) -replace '\n\z', ''
+    $html = $html.Replace('/*__UI_RENDER_LIB__*/', $renderer)
     $html = [regex]::Replace($html, '<script src="https://telegram\.org/[^"]*"></script>', '')
     if ($Scheme -eq 'dark') {
         if (-not $html.Contains('@media (prefers-color-scheme: dark)')) { throw 'Vorschau: Dunkel-Regel in der Seite nicht gefunden (Get-AppPreviewPage anpassen).' }

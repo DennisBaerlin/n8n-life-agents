@@ -3,16 +3,9 @@
 // Mal-Budget. Der Maler ist hier eine Attrappe (paint); den echten Maler pruefen painter/list_picture.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { cardLib } from './card_lib.mjs';
 
-const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const CARDS = path.join(ROOT, 'packages', 'core', 'build', 'cards');
-assert.ok(process.env.UI_RENDER_JS, 'UI_RENDER_JS fehlt (scripts/dev/card_render_test.ps1 legt die Datei an)');
-const lib = fs.readFileSync(process.env.UI_RENDER_JS, 'utf8') + '\n' + fs.readFileSync(path.join(CARDS, 'list_picture.js'), 'utf8');
-const { uiRender, pictureMessages } = new Function(lib + '\nreturn { uiRender, pictureMessages };')();
-const T = Object.assign({}, ...['core', 'finance'].map((p) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', 'de.json'), 'utf8'))));
-const U = uiRender({ lang: 'de', locale: 'de-DE', t: T });
+const { pictureMessages, T, U } = cardLib(['list_picture.js'], ['pictureMessages']);
 
 const tpl = (value, params) => ({ kind: 'tpl', value, params: params || {} });
 const money = (value) => ({ kind: 'money', value, currency: 'EUR' });

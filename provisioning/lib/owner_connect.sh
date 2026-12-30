@@ -17,7 +17,7 @@
 # Ergebnis in OWNER_CONNECT_RESULT: connected | later | unavailable (+ OWNER_CONNECT_REASON; OWNER_CONNECT_FIX = der
 # passende Nachtrag-Satz fuer den Recap: fehlende Angabe -> `lifeagents reconfigure`).
 # Reuses (sourced siblings): _arm_owner_challenge/_set_bot_command_menus/_owner_psql (bootstrap_owner.sh),
-#   _owner_chat_id_db (deploy_workflows.sh), install_kern.sh, common.sh-Helfer.
+#   _set_bot_command_menus/_tg_post (telegram_cli.sh), install_kern.sh, common.sh-Helfer.
 
 OWNER_CONNECT_RESULT=''
 OWNER_CONNECT_REASON=''

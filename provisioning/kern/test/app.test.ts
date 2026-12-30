@@ -108,6 +108,18 @@ test('Die Seite ist byte-gleich mit der des ausgelieferten Ablaufs; der Renderer
   assert.ok(!readFileSync(join(REPO, 'scripts/build/lib/build_helpers.ps1'), 'utf8').includes('function uiRender('));
 });
 
+test('Seite = index.html, darin ui_render.js wörtlich an seiner Stelle', async () => {
+  const [html, renderer] = ['index.html', 'ui_render.js'].map((f) => readFileSync(join(PAGE_DIR, f), 'utf8')) as [string, string];
+  const parts = html.split('/*__UI_RENDER_LIB__*/');
+  assert.equal(parts.length, 2);
+  assert.equal(page, parts.join(renderer.slice(0, -1)));
+  // Ersatz-Zeichen von String.replace im Renderer bleiben Text.
+  const dir = mkdtempSync(join(tmpdir(), 'kern-app-'));
+  writeFileSync(join(dir, 'index.html'), 'a/*__UI_RENDER_LIB__*/b');
+  writeFileSync(join(dir, 'ui_render.js'), "$& $' $1 $$\n");
+  assert.equal(await loadPage(dir), "a$& $' $1 $$b");
+});
+
 test('GET: ganze Seite mit den Köpfen, die der Browser braucht; Frage-Teil, Schrägstrich am Ende und If-None-Match ändern nichts', async () => {
   const s = await serve();
   const plain = { 'content-security-policy': SANDBOX, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', vary: 'Accept-Encoding', 'content-length': String(Buffer.byteLength(page)) };

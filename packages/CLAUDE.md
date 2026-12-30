@@ -15,7 +15,7 @@ Agenten, Werkzeuge und Zeitpläne sind Dateien des Dienstes kern (`packages/<pkg
 - **Agent-Eingang:** Ein Fach-Agent ruft keinen weiteren Agenten (`agent.fn_run_start` lehnt ab Tiefe 2 mit `max_call_depth` ab). Paket-Agenten über `gates`: Package-Active (`core.fn_package_status`, fail-open) → Core-first (`core.fn_onboarding_status('core')`). Geteilt sind nur diese Gates; Onboarding-Pflicht-Gates sind paket-lokal (`refuse`). Core-Agenten (monitor/guide) brauchen beides nicht. Paket-Crons gaten fail-closed (`fn_package_active AND cron_enable`).
 - **Write-Tool** nur via `defineWriteTool` (→ `docs/reference/packages.md` *Tool-Bau*); ohne Karte (`defineActionTool`, `defineSendNowTool`) nur mit Grund in `noCard`.
 - **Falle `Build-Pg`:** Default ist die WRITE-Cred → bei RO-Reads `-Cred` + `-ContinueOnError` an `Build-Pg` übergeben (sonst still ignoriert).
-- **Hilfe-Seite des Bots:** Kategorien im `catalog`-Block des Manifests, Texte + Beispiele im Katalog (`<pkg>.help.<id>.*`, deutsche Beispiele = Routing-Case-`task`s, `-VerifyCatalog`). Danach `build.ps1 -CatalogOnly` + committen.
+- **Hilfe-Seite des Bots:** Kategorien im `catalog`-Block des Manifests, Texte + Beispiele im Katalog (`<pkg>.help.<id>.*`, deutsche Beispiele = Routing-Case-`task`s). Dann `scripts/build/gen_help_catalog.ps1` (`-Verify` prüft).
 - **Feste Nutzertexte nie als Literal:** Katalog-Key, gerendert mit `ctx.texts` bzw. `core.fn_ui_text` in der Empfänger-Sprache; `ui_literal_lint` (Ratchet, §3.11).
 - **Command-Registry:** Slash-Befehle leben im `commands`-Block des Manifests; `dispatch:{agent,task}` = der Dienst startet den Agenten, reiner Text-/Callback-Prefix = Laufzeit-`core.callback_handlers`.
 

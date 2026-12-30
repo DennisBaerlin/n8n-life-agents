@@ -49,6 +49,7 @@ if ($Fingerprint) {
 # die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
 # Quelle von ps-lint (179) und privacy-lint-test (212): ci-Laeufe 50347365841, 50347384499, 50347391283 am Stand 12158e11d95a (163/179/241 s und 187/212/241 s).
 # Quelle von approval-request-test (101): ci-Laeufe 50373654158, 50375256694, 50375268110, 50379049614 an drei Staenden (121/104/69/99 s, Median 101,5 abgerundet), die Testdatei in allen unveraendert.
+# capabilities-catalog (19) und workflow-verify (24) sind geschaetzt: zusammen waren sie ein Haken mit 43, geteilt nach der Zeit an einem Rechner (3,6 und 4,5 s).
 # Jeder Haken, der einen Test startet (entry: *_test.ps1), steht hier, ausser den Haken aus $Elsewhere (eigener Job): ohne Eintrag zaehlt er 2 und die Verteilung sieht ihn nicht, darum
 # ist der Selbsttest ci_prek_shard_test dann rot.
 $Weight = @{
@@ -61,7 +62,7 @@ $Weight = @{
     'ps-edition-lint-test' = 63; 'app-window-hook-test' = 93; 'push-branch-test' = 93
     'pr-merge-test' = 83; 'approval-request-test' = 101; 'ci-images-test' = 64
     'bounded-process-test' = 40; 'rule-changes-test' = 47
-    'sqlfluff-lint' = 57; 'hook-filter-lint-test' = 54; 'capabilities-catalog' = 43
+    'sqlfluff-lint' = 57; 'hook-filter-lint-test' = 54; 'capabilities-catalog' = 19; 'workflow-verify' = 24
     'live-update-test' = 45; 'config-fallback-lint-test' = 38; 'ci-download-lint-test' = 45; 'layout-lint' = 24
     'size-lint-test' = 39; 'substrate-reservation-test' = 65; 'account-label-lint-test' = 38
     'rule-guards-test' = 24; 'workflow-run-test' = 40; 'standin-lint-test' = 27

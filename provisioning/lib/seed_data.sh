@@ -218,7 +218,7 @@ _seed_context_md() {
 # (packages/core/seed/capabilities_catalog/<lang>.md) aus allen Paketen. Der Installer komponiert zur Laufzeit je
 # Sprache: Kopf (bis zur ersten '## '-Kategorie) der komponierten Datei + die Fragmente von Core + jedem 'active'
 # Paket in core.package_registry (dieselbe Regel wie Telegram-Menue + Onboarding), sortiert nach Manifest catalog.ord.
-# Gleiche Reihenfolge-/Strip-Regel wie Build-ComposedCatalog (scripts/build/lib/catalog.ps1).
+# Gleiche Reihenfolge-/Strip-Regel wie Build-ComposedCatalog (scripts/build/gen_help_catalog.ps1).
 #
 # Zusatz-Sektion „Weitere Funktionen" am Ende (gebuendelte, aber nicht aktive Pakete mit
 # Einzeiler + dem richtigen Server-Befehl, Texte core.help.more_* + <pkg>.package.*) — gleiche Zustands-Regel wie
@@ -363,7 +363,7 @@ _seed_capabilities_catalog() {
 }
 
 # refresh_capabilities_catalog — den Katalog nach einem Status-Wechsel bzw. am Ende einer Paket-Schleife neu komponieren (eigene
-# kurze Transaktion; nie fatal). Aufrufer: pkg_lifecycle.sh und menus_flush (deploy_workflows.sh).
+# kurze Transaktion; nie fatal). Aufrufer: pkg_lifecycle.sh und menus_flush (telegram_cli.sh).
 refresh_capabilities_catalog() {
   [ -n "${N8N_DB_NAME:-}" ] || return 0
   local driver; driver="$(mktemp /tmp/seed_catalog.XXXXXX.sql)"; chmod 0644 "$driver"

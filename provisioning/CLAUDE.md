@@ -66,7 +66,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 - **In-Memory-Trigger:** `import:workflow` meldet einen laufenden Auslöser nicht ab → REST-`unpublish` vor dem Import (Deploy; schadet auch unter dem 2.40-Veröffentlichungs-Dienst nicht); ein Paket-Uninstall löscht Workflows wirklich → `pkg_teardown.sh` startet n8n einmal neu.
 - **gum `choose` verschluckt ein leeres Label** (`TrimSpace` über die ganze Eingabe) → `_UI_EMPTY_VALUE`; Picker-Änderungen immer auch mit gum proben, nicht nur `GUM_DISABLE=1` (Rezept → Referenz).
 - **`[ -r /dev/tty ]` ist kein TTY-Test** (crw-rw-rw-, ENXIO beim Zugriff) → `tty_usable`.
-- **`INGRESS_ID_KEY`** (core.env): Daraus leitet `deploy_workflows` die Adresse der Übersicht je Instanz ab (`_app_path`), der Dienst kern bekommt nur den fertigen Pfad (`KERN_APP_PATH`); die Repo-Werte sind öffentlich.
+- **`INGRESS_ID_KEY`** (core.env): Daraus leitet `common.sh` die Adresse der Übersicht je Instanz ab (`_app_path`), der Dienst kern bekommt nur den fertigen Pfad (`KERN_APP_PATH`); die Repo-Werte sind öffentlich.
 - **Die App-Rolle (`N8N_DB_USER`) braucht `CREATE ON SCHEMA agent`:** `agent.fn_memory_append` legt `agent.<agent>_chat_memory` zur Laufzeit an (`apply_schema.sh` Phase 4 grantet es; nur agent).
 - **Attrappen im Pod nie als Compose-Override** (`up` risse sie mit), sondern eigene Container → Referenz *Docker-Verbund*; Weiche `LIFEAGENTS_LLM_UPSTREAM` → *LLM-Gateway*.
 - **Versionswechsel = erst sichern, dann tauschen** (`lib/upgrade_guard.sh`, Ablauf + Rückweg → Referenz *Versionswechsel*); auf n8n immer über `/healthz/readiness` warten (`/healthz` ist grün, bevor die Migrationen fertig sind). `DELETE /workflows/{id}` → Referenz *Versionswechsel*.

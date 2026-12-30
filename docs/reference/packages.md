@@ -43,7 +43,7 @@ Mechanik → Köpfe von `scripts/build/lib/workflow_lifecycle.ps1`, `builder_dis
 
 Vertrag → `docs/package-contract.md` §2 (`commands`), Abdeckung → Kopf von `scripts/command_lint.ps1`.
 
-- **`PACK_BUDGET`** in `provisioning/kern/src/ingress/help.ts` spiegelt `$PackBudget` in `scripts/build/lib/catalog.ps1`. Kein Lint fängt die Drift, beide zusammen ändern.
+- **`PACK_BUDGET`** in `provisioning/kern/src/ingress/help.ts` spiegelt `$PackBudget` in `scripts/build/gen_help_catalog.ps1`. Kein Lint fängt die Drift, beide zusammen ändern.
 
 ## Build-Gotchas
 
@@ -128,7 +128,7 @@ Bei uns anders als üblich; nicht ohne neuen Beleg neu öffnen.
 - **View-Familie in einer Sammeldatei** (`R__<pkg>_views.sql`): `DROP … CASCADE` und die Prüfsumme je Datei zusammen verlören bei einem Split abhängige Views auf bestehenden Systemen still.
 - **`core_ro` behält die Paket-Schemata im search_path:** `agent.monitor` und `agent.guide` schreiben freies SQL ohne Schema-Namen.
 - **Kein generischer Core-Verteiler für Cross-Paket-Reads** und keine `core.fn_*`, die `finance.*` nennt: core kennt kein Paket, wir fanden kein Vorbild in Open Source, und die Angriffsfläche wäre größer.
-- **`command_lint.ps1` statt einer Prüfung in `-VerifyCatalog`:** `-VerifyCatalog` kennt nur Katalog und Manifeste, der Lint vergleicht sie mit den Befehlen des Dienstes (samt Alias `/hilfe`).
+- **`command_lint.ps1` statt einer Prüfung in `gen_help_catalog.ps1 -Verify`:** `gen_help_catalog.ps1` kennt nur Katalog und Manifeste, der Lint vergleicht sie mit den Befehlen des Dienstes (samt Alias `/hilfe`).
 - **Hard-DELETE statt Storno-Ledger, kein globales Double-Entry:** bewusst für einen privaten Tracker; Trigger heilen abgeleiteten Zustand, Karte und Chat-Verlauf sind die Spur.
 
 ## Bank-Import-Modul

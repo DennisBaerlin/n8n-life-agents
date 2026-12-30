@@ -88,11 +88,6 @@ jobs:
           ./scripts/ci_download.ps1 -Url $url -OutFile "$dir\squawk.exe"
           $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
-      - name: Stub .env (build.ps1 -VerifyCatalog guard; gitignored, never committed)
-        shell: pwsh
-        run: |
-          "OWNER_CHAT_ID=0`n" | Out-File -FilePath .env -Encoding utf8 -NoNewline
-
       # Hook-Umgebungen aus dem Zwischenspeicher (juengster Eintrag zum Praefix); fehlt etwas, installiert der naechste Schritt es.
       # PREK_HOME/cache bleibt draussen: Download-Reste von uv, Go und npm, die die fertigen Umgebungen nicht brauchen.
       - name: Restore hook environments
@@ -194,7 +189,7 @@ jobs:
         run: node --test --test-concurrency=1 tests/wizard/*.test.js
 
   # Gratis-Tests des Bild-Malers (provisioning/card_renderer, Vorlagen packages/core/build/cards): Pruefsummen der Fremd-Dateien,
-  # Maler, Huelle, Zuordnung Liste -> Bild. Wegwerf-Container node:24-alpine ohne Netz; uiRender aus der Bau-Engine (pwsh).
+  # Maler, Huelle, Zuordnung Liste -> Bild. Wegwerf-Container node:24-alpine ohne Netz.
   card-render:
     runs-on: ubuntu-latest
     steps:

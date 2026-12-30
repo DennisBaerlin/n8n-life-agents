@@ -1164,7 +1164,7 @@
   "core.heartbeat.clear.loop.compose": "✅ Running again: my background part is working normally again.",
   "core.heartbeat.clear.check": "✅ Running again: the update check is working normally again.",
   "core.heartbeat.clear.backup": "✅ Running again: the backup is working normally again.",
-  "core.heartbeat.lookback": "I was unreachable for about {dauer}, for example because the computer was off or asleep. Telegram keeps messages to me for up to 24 hours, and I catch up on those. Please send anything important that is older again.",
+  "core.heartbeat.lookback": "I was unreachable for about {dauer}, for example because the computer was off or asleep. Telegram keeps messages to me for up to 24 hours, and I catch up on those. If you sent me something important before that, please send it once more.",
   "core.heartbeat.since.minute": "a minute",
   "core.heartbeat.since.minutes": "{n} minutes",
   "core.heartbeat.since.hour": "an hour",

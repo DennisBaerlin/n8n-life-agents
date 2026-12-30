@@ -637,7 +637,7 @@ display_install_recap() {
   case "${OWNER_CONNECT_RESULT:-}" in
     connected) : ;;
     unfinished)
-      _todo="${_todo}  ${_n}. Telegram ist verbunden, der Bot aber noch nicht auf dich eingestellt (Bestätigungen gehen so nicht) —
+      _todo="${_todo}  ${_n}. Telegram ist verbunden, der Bot aber noch nicht auf dich eingestellt (er antwortet dir vielleicht nicht) —
      ${OWNER_CONNECT_FIX}
 "; _n=$((_n + 1)) ;;
     unavailable)
@@ -646,7 +646,7 @@ display_install_recap() {
 "; _n=$((_n + 1)) ;;
     *)
       _todo="${_todo}  ${_n}. Mit Telegram verbinden:   lifeagents household pair-owner
-     (prüft die Erreichbarkeit, zeigt deinen Verbindungs-Link und wartet auf dich)
+     (prüft, ob der Bot Nachrichten empfängt, zeigt deinen Verbindungs-Link und wartet auf dich)
 "; _n=$((_n + 1)) ;;
   esac
   [ -n "$_skipped" ] && { _todo="${_todo}  ${_n}. Übersprungene Zugangsdaten nachtragen (siehe oben), wenn du die Funktionen nutzen willst.

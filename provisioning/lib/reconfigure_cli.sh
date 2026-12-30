@@ -156,7 +156,8 @@ EOF
   case " $changed " in
     *" DOMAIN "*)
       if [ -n "${DOMAIN:-}" ]; then
-        log "Neue Internet-Adresse ${DOMAIN}: bitte in deinem Reverse Proxy eintragen — die Übersicht lädt erst danach."
+        if [ "$(reach_mode)" = fritzbox ]; then log "Neue Internet-Adresse ${DOMAIN}: Die Übersicht lädt, sobald die Freigaben in deiner FritzBox stehen."
+        else log "Neue Internet-Adresse ${DOMAIN}: bitte in deinem Reverse Proxy eintragen — die Übersicht lädt erst danach."; fi
         emit_ingress_help "$DOMAIN"
       fi ;;
   esac

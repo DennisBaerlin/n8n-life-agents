@@ -307,7 +307,7 @@ test('Durchlauf Tunnel: belegter Bot, Fehlschlag + neuer Versuch, Neustart, Tail
     await login(w);
     assert.equal((await waitFor(async () => { const p = await page(w); return p.link ? p : null; })).id, 'tunnel');
     fs.writeFileSync(path.join(w.fake, 'reach'), 'needs_funnel');
-    const fu = await waitFor(async () => { const p = await page(w); return p.title === 'Erlaube deinem Rechner den Empfang' ? p : null; });
+    const fu = await waitFor(async () => { const p = await page(w); return p.title === 'Erlaube Verbindungen zu deinem Rechner' ? p : null; });
     assert.equal(fu.link, null, 'fremde Adresse wird nie als Knopf gezeigt');
     assert.equal(fu.art, 'ts_funnel');
     // Paket-3-Zustände (reach_status_json): Geräte-Freigabe ohne Link -> feste Geräteliste; Funnel-Seite von Tailscale.

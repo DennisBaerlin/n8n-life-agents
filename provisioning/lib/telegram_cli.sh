@@ -54,11 +54,11 @@ telegram_cmd_relink() {
   update_lock_acquire 30 || { warn "Gerade läuft ein Update oder eine Sicherung — bitte in ein paar Minuten noch einmal."; return 1; }
   if _kern_leave_alone; then return 1; fi   # sagt selbst, was zu tun ist
   log "Der Bot wird mit dieser Installation verbunden. Nutzt ein anderes System denselben Bot, bekommt es danach keine Nachrichten mehr. Wartende Nachrichten bleiben erhalten."
-  _tg_post "$TELEGRAM_BOT_TOKEN" deleteWebhook '{}' || { warn "Telegram ist nicht erreichbar oder lehnt ab: ${TG_ERR}"; return 1; }
+  _tg_post "$TELEGRAM_BOT_TOKEN" deleteWebhook '{}' || { warn "Telegram hat nicht geantwortet oder abgelehnt (${TG_ERR}). Internetverbindung prüfen, dann diesen Befehl noch einmal eingeben."; return 1; }
   svc_restart "$KERN_UNIT_NAME" 2>/dev/null || { warn "Der Dienst kern ließ sich nicht neu starten. Was fehlt, zeigt: ${doc}"; return 1; }
   # 90 s wie install_kern.
   if _kern_wait 90 kern_receives; then ok "Der Bot ist wieder mit dieser Installation verbunden."; return 0; fi
-  _oc_reachable || warn "$(_oc_problem_text) Was fehlt, zeigt: ${doc}"
+  _oc_reachable || { [ "$_OC_PROBLEM" = not_running ] && doc=''; warn "$(_oc_problem_text)${doc:+ Was fehlt, zeigt: ${doc}}"; }
   return 1
 }
 

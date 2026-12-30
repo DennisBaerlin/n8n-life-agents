@@ -306,7 +306,7 @@ export interface Mocks {
 }
 let current: Mocks | null = null;
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const { port } = server.address() as AddressInfo;
@@ -420,6 +420,8 @@ export async function call(k: Pick<KernUnderTest, 'url'>, method: 'GET' | 'POST'
 export interface KernOptions { db: Db; packagesDir?: string; agents?: string[]; crons?: string[]; http?: HttpClient; log?: Log; mocks?: Mocks; ownerChatId?: number | ''; cardUrl?: string;
   // true: KERN_INGRESS=on; mit Teilen läuft der Eingang wirklich.
   ingress?: true | IngressParts;
+  // KERN_APP=on mit diesem Pfad und Port.
+  app?: KernConfig['app'];
   // KERN_INGRESS=off, auch wenn Teile da sind.
   ingressOff?: true;
   googleApiKey?: string;
@@ -435,7 +437,7 @@ export function kernConfig(o: KernOptions): KernConfig {
   return {
     ...packageSecrets, db: dbConfig(o.db), apiKey: 'test-fake-key', modelUrl: m.modelUrl, keepAliveHours: 0, tgToken: 'test-fake-bot', tgUrl: m.tgUrl, ownerChatId: String(o.ownerChatId ?? OWNER),
     cardUrl: o.cardUrl ?? 'http://127.0.0.1:1', timeZone: TIME_ZONE, secret: SECRET, host: '127.0.0.1', port: 0,
-    packagesDir: o.packagesDir ?? FIXTURE_PACKAGES, agents: o.agents ?? '*', crons: o.crons ?? [], ingress: o.ingress !== undefined && !o.ingressOff, googleApiKey: o.googleApiKey,
+    packagesDir: o.packagesDir ?? FIXTURE_PACKAGES, agents: o.agents ?? '*', crons: o.crons ?? [], ingress: o.ingress !== undefined && !o.ingressOff, googleApiKey: o.googleApiKey, app: o.app ?? null,
   };
 }
 

@@ -23,6 +23,8 @@ export interface ServerDeps {
   cronKeys: readonly { key: string; enable_key: string | null }[]; lastTickAt(): Date | null;
   // Stand des Abholens bei Telegram, für /health.
   ingress(): PollStatus;
+  // Ob die Übersicht ausgeliefert wird; null = nicht eingeschaltet. Fehlt sie, bleibt der Zustand gut: Der Chat geht.
+  app(): { listening: boolean } | null;
   alert(where: string, err: unknown): Promise<void>;
 }
 export interface KernServer {
@@ -89,9 +91,10 @@ export function makeServer(deps: ServerDeps): KernServer {
 
   async function health(): Promise<Answer> {
     const tick = deps.lastTickAt();
+    const app = deps.app();
     const counts = {
       agents: registry.agents.size, tools: registry.tools.size, crons: registry.crons.size, problems: registry.problems.length,
-      cron_keys: [...deps.cronKeys], last_tick_at: tick?.toISOString() ?? null, ingress: { ...deps.ingress() },
+      cron_keys: [...deps.cronKeys], last_tick_at: tick?.toISOString() ?? null, ingress: { ...deps.ingress() }, ...(app ? { app } : {}),
     };
     try {
       const row = await db.as('host').one<{ n: number }>(`SELECT count(*)::int AS n FROM agent.runs WHERE state = 'waiting'`);

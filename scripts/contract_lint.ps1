@@ -2119,7 +2119,7 @@ foreach ($ef in (Get-ChildItem (Join-Path $pkgDir '*\db\migrations\R__fn_next_st
 #     Bildschirm-Key ist paket-uebergreifend eindeutig (core.app_screens.screen ist PK, der Seeder wuerde sonst
 #     still umhaengen); der Tab-Titel <pkg>.app.screen.<screen> steht im Katalog (de.json; locale_lint haelt en/ko
 #     gleich). (29b) Die Seite rendert Namen aus Importen -> kein HTML-Parser auf Daten: innerHTML/outerHTML/
-#     insertAdjacentHTML/document.write/eval sind in packages/*/build/app/*.html verboten (XSS: die Seite haelt
+#     insertAdjacentHTML/document.write/eval sind in packages/*/build/app/*.{html,js} verboten (XSS: die Seite haelt
 #     die initData, ein eingeschleustes Skript koennte Daten abziehen).
 # ---------------------------------------------------------------
 # (30) EINE FRAGE JE ABSCHNITT (docs/package-contract.md §3.12 Structure rules): der
@@ -2194,7 +2194,7 @@ foreach ($sa in @(@{ t = $saHead; want = 0 },
     if (@(Get-AppHeadIssues $sa.t).Count -ne $sa.want) { $errors.Add("APP-FRAGE SELBST-ASSERT: Check 30 ist defekt ($(@(Get-AppHeadIssues $sa.t) -join '; ')).") }
 }
 $htmlParserRe = '\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval)\b'
-foreach ($hf in (Get-ChildItem (Join-Path $pkgDir '*\build\app\*.html') -ErrorAction SilentlyContinue)) {
+foreach ($hf in (Get-ChildItem (Join-Path $pkgDir '*\build\app\*') -File -ErrorAction SilentlyContinue | Where-Object Extension -in '.html', '.js')) {
     $rel = $hf.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'
     foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($hf.FullName, $Utf8NoBom), $htmlParserRe)) {
         $errors.Add("APP-XSS: $rel nutzt '$($m.Value)' -- Daten nur per createElement/textContent in die Seite (Namen kommen aus Importen).")

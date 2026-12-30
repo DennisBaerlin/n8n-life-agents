@@ -22,6 +22,7 @@ let collected: JsonObject[] = [];
 let lastTick: Date | null = null;
 let stopping = false;
 let dbDown = false;
+let app: { listening: boolean } | null = null;
 const INGRESS: PollStatus = { on: true, last_ok_at: '2026-06-11T08:00:00.000Z', failures: 3, blocked: 'conflict' };
 const runs: RunRequest[] = [];
 const collects: JsonObject[] = [];
@@ -44,7 +45,7 @@ before(async () => {
   const registry = { agents: new Map([['demo', {}], ['aus', {}]]), tools: new Map([['a:b', {}]]), crons: new Map(), problems: [{ where: 'geheimer Ort', problem: 'x' }] } as unknown as Registry;
   server = makeServer({
     registry, db, secret: SECRET, agents: ['demo'], log: (_e, f = {}) => { logs.push(f); }, stopping: () => stopping,
-    open: async (r) => { runs.push(r); if (opened instanceof KernError) throw opened; return opened; }, cronKeys: [{ key: 'demo.daily', enable_key: 'morning' }], lastTickAt: () => lastTick, ingress: () => INGRESS,
+    open: async (r) => { runs.push(r); if (opened instanceof KernError) throw opened; return opened; }, cronKeys: [{ key: 'demo.daily', enable_key: 'morning' }], lastTickAt: () => lastTick, ingress: () => INGRESS, app: () => app,
     wake: async ({ run_id }) => { wakes.push(run_id); throw new KernError('db', 'db_unreachable'); },
     service: async (p) => { services.push(p); if (served instanceof KernError) throw served; return served; },
     tap: async (p) => { taps.push(p); return { handled: true }; },
@@ -261,6 +262,13 @@ test('Lauf nachsehen und Zustand', async () => {
   const down = await ask('GET', '/health');
   assert.deepEqual([down.status, down.json.ok, down.json.error], [503, false, 'db_unreachable']);
   assert.deepEqual(down.json.ingress, { ...INGRESS }, 'auch ohne Datenbank sichtbar');
+  dbDown = false;
+  for (const listening of [true, false]) {
+    app = { listening };
+    const r = await ask('GET', '/health');
+    assert.deepEqual([r.status, r.json.app], [200, { listening }], 'der Chat geht auch ohne Übersicht');
+  }
+  app = null;
   for (const [method, path] of [['POST', '/agent/run'], ['GET', '/runs'], ['GET', `/runs/${RUN}/collect`], ['POST', `/runs/${RUN}`], ['POST', '/health'], ['GET', '/'], ['DELETE', `/runs/${RUN}`]] as const) assert.equal((await ask(method, path)).status, 404, `${method} ${path}`);
 });
 

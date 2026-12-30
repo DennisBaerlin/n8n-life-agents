@@ -1,12 +1,13 @@
 // Zusammenbau: Start, Aufräumen nach einem Absturz, nur ein Kern je Datenbank, Zeitplan mit echtem Schreibweg, Stopp, eigener Prozess.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
-import type { Db, FnName, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
-import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until, waitingAlarms, writeFamily } from './helpers.ts';
+import type { Db, FnName, HttpClient, JsonObject, Log, Queryable, ReadContext } from '../src/types.ts';
+import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freePort, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until, waitingAlarms, writeFamily } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import { keyWatch } from './tool_bench.ts';
 import { ABORT_WAIT_MS, STOP_WAIT_MS } from '../src/main.ts';
@@ -531,6 +532,90 @@ test('Werkzeug im laufenden Dienst: Datei von Telegram, Texte und Zugangsdaten k
 test('Gescheiterter Start gibt den Platz wieder frei', async () => {
   await assert.rejects(kern({ db, packagesDir: '/gibt/es/nicht' }));
   await (await kern({ db })).stop();
+});
+
+const APP = 'app-11111111-2222-4333-8444-555555555555';
+const appStatus = (port: number): Promise<number> => fetch(`http://127.0.0.1:${port}/webhook/${APP}`, { headers: { connection: 'close' } }).then(async (r) => { await r.text(); return r.status; }, () => 0);
+
+test('Übersicht: Ist ihr Port belegt, läuft der Bot trotzdem, und sie kommt von selbst, sobald er frei ist; ohne Schalter lauscht nichts', async (t) => {
+  const port = await freePort();
+  const off = await kern({ db });
+  assert.deepEqual(['app' in (await call(off, 'GET', '/health')).body, await appStatus(5678)], [false, 0]);
+  await off.stop();
+
+  // Wie n8n: alle Adressen des Verbunds.
+  const other = createServer((c) => { c.destroy(); });
+  t.after(() => { other.close(); });
+  await new Promise<void>((resolve) => { other.listen(port, resolve); });
+  const { log, rows } = collectLog();
+  const k = await kern({ db, log, packagesDir: join(REPO, 'packages'), app: { path: APP, port }, ingress: commandIngress({}) });
+  const health = async () => { const { status, body } = await call(k, 'GET', '/health'); return [status, body.ok, body.app]; };
+  assert.deepEqual(await health(), [200, true, { listening: false }]);
+  await m.tgPush(messageUpdate(9301, PARTNER, '/help'));
+  await until(async () => (await admin.many("SELECT 1 FROM agent.tg_updates WHERE update_id = 9301 AND state = 'done'")).length === 1, 'Nachricht bearbeitet');
+  await sleep(2_500);
+  assert.deepEqual(rows.filter((r) => r.fields.where === 'app').map((r) => r.fields.code), ['app_port_busy'], 'einmal, nicht je Versuch');
+  await new Promise((resolve) => { other.close(resolve); });
+  await until(async () => (await appStatus(port)) === 200, 'Übersicht kommt', 8_000);
+  assert.deepEqual(await health(), [200, true, { listening: true }]);
+  await k.stop();
+  assert.ok(!JSON.stringify(rows).includes(APP));
+});
+
+test('Übersicht beim Beenden: Sie antwortet, solange eine Antwort ausläuft, und schließt nach dem inneren Eingang', async () => {
+  const port = await freePort();
+  const gate = Promise.withResolvers<void>();
+  let held = 0;
+  // Der Zustand hängt: So lange schließt der innere Eingang noch, neue Anfragen nimmt er nicht mehr an.
+  const slow = faultyDb(db, (real) => ({ as: (role) => {
+    const q = real.as(role);
+    return { ...q, one: async (sql, p) => { if (sql.includes("state = 'waiting'")) { held++; await gate.promise; } return q.one(sql, p); } };
+  } }));
+  const k = await kern({ db: slow, packagesDir: join(REPO, 'packages'), app: { path: APP, port } });
+  assert.equal(await appStatus(port), 200);
+  const hanging = fetch(`${k.url}/health`).then((r) => r.status, () => 0);
+  await until(() => held === 1, 'Zustand hängt');
+  const ended = k.stop();
+  await until(() => fetch(`${k.url}/gibt-es-nicht`).then(() => false, () => true), 'innerer Eingang zu');
+  assert.equal(await appStatus(port), 200, 'die Übersicht ist noch da');
+  gate.resolve();
+  await Promise.all([ended, hanging]);
+  assert.equal(await appStatus(port), 0);
+});
+
+test('Übersicht beim Beenden: Eine gerade gespeicherte Aktion schickt ihre Nachricht noch, auch wenn der Bot sonst nichts zu tun hat', async (t) => {
+  const port = await freePort();
+  const gate = Promise.withResolvers<void>();
+  t.after(() => { gate.resolve(); });
+  let asked = false;
+  const slow = faultyDb(db, (real) => ({ tx: (role, work) => real.tx(role, (q) => work({ ...q, one: async <T extends object>(sql: string, p?: readonly unknown[]) => {
+    if (!sql.includes('core.fn_app_screen')) return q.one<T>(sql, p);
+    asked = true;
+    await gate.promise;
+    return { r: { ok: true, toast: 'Kommt.', close: true, send: { kind: 'message', messages: [{ chat_id: String(OWNER), text: 'Aus der Übersicht 77' }], failed_toast: 'Ging nicht.' } } } as unknown as T;
+  } })) }));
+  const k = await kern({ db: slow, packagesDir: join(REPO, 'packages'), app: { path: APP, port } });
+  const reply = fetch(`http://127.0.0.1:${port}/webhook/${APP}`, { method: 'POST', body: '{}' }).then((r) => r.status, () => 0);
+  await until(() => asked, 'Abfrage läuft');
+  let over = false;
+  const ended = k.stop().then(() => { over = true; });
+  // Länger als die Sekunde, nach der die Leitung gekappt wird.
+  await sleep(1_500);
+  assert.equal(over, false, 'der Dienst wartet auf die Aktion');
+  gate.resolve();
+  await Promise.all([ended, reply]);
+  assert.equal(m.tgCalls('sendMessage').filter((c) => c.body.text === 'Aus der Übersicht 77').length, 1);
+});
+
+test('Übersicht: Absturz und gescheiterter Start geben ihren Port frei', async () => {
+  const port = await freePort();
+  const o = { db, packagesDir: join(REPO, 'packages'), app: { path: APP, port } };
+  await (await kern(o)).kill();
+  assert.equal(await appStatus(port), 0);
+  const steps: unknown[] = [];
+  const log: Log = (event, f = {}) => { if (f.where === 'app') steps.push(f.step); if (event === 'kern_ready') throw new Error('Start scheitert nach dem Öffnen'); };
+  await assert.rejects(kern({ ...o, log }), /nach dem Öffnen/);
+  assert.deepEqual([steps, await appStatus(port)], [['listening'], 0]);
 });
 
 // Wie viele Millisekunden stop_grace_period des Dienstes kern zu kurz ist; null bei ausgeschaltetem Eingang. 10 s bleiben für begonnene Schreibvorgänge.

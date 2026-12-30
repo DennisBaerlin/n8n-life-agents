@@ -5,6 +5,7 @@ import pg from 'pg';
 import { sendHandoffPicture } from '../../../packages/core/kern/lib/send_lists.ts';
 import { contextFor, makeRunner } from './agent.ts';
 import type { Runner } from './agent.ts';
+import { makeApp } from './app.ts';
 import { textAccess } from './card_text.ts';
 import { loadConfig } from './config.ts';
 import type { KernConfig } from './config.ts';
@@ -296,10 +297,11 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
         handoffPicture: (p) => sendHandoffPicture(p, { ...sending, tg: unasked, pictures: picturesOver({ db, tg: unasked }) }),
       }, parts);
     }
+    const app = config.app && makeApp({ ...config.app, pageDir: join(config.packagesDir, 'core', 'build', 'app'), db, log, alert, sender: { db, tg, http, log, painterUrl: config.cardUrl } });
     const server = makeServer({
       registry, db, log, secret: config.secret, agents: config.agents, alert,
       open: (req) => runner.open(req), cronKeys: keys.map((key) => ({ key, enable_key: registry.crons.get(key)!.def.enableKey })), lastTickAt: scheduler.lastTickAt,
-      ingress: () => ingress?.status() ?? { on: false, last_ok_at: null, failures: 0, blocked: null, ...(missing.length ? { agents_missing: missing } : {}) }, wake, service: (p) => track(tapped.runService(p, halt.signal)), tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
+      ingress: () => ingress?.status() ?? { on: false, last_ok_at: null, failures: 0, blocked: null, ...(missing.length ? { agents_missing: missing } : {}) }, app: () => app && { listening: app.listening() }, wake, service: (p) => track(tapped.runService(p, halt.signal)), tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
     });
 
     type Lost = { messages: { chat_id: string; text: string }[] };
@@ -320,6 +322,8 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
 
     port = await server.listen(config.port, config.host);
     undo.push(() => server.close(0));
+    if (app) undo.push(() => app.close(0));
+    await app?.start();
     if (registry.problems.length) void alert('kern start', new KernError('definition', 'definition_problem'));
     log('kern_ready', { port, agents: registry.agents.size, tools: registry.tools.size, crons: keys.length, problems: registry.problems.length });
     uncollected = makeUncollected({
@@ -347,6 +351,8 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
         await Promise.race([Promise.allSettled([...background]), new Promise((r) => { setTimeout(r, 50); })]);
       }
       await server.close();
+      // Zuletzt, aber vor der Datenbank: So fehlt die Übersicht nicht, solange Antworten auslaufen.
+      await app?.close(1_000, Math.max(ABORT_WAIT_MS, until + ABORT_WAIT_MS - Date.now()));
       await rawModel.close();
       await held.release();
       await ownDb?.close();
@@ -361,7 +367,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
         void scheduler.stop({ waitMs: 0 });
         void ingress?.stop(0);
         void runner.stop(0);
-        await server.close(0);
+        await Promise.all([server.close(0), app?.close(0)]);
         void rawModel.close().catch(() => {});
         await held.release();
         void ownDb?.close();

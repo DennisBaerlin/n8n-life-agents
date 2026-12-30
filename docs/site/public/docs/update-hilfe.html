@@ -276,8 +276,8 @@
 					<td>Ein Update spielt nie von selbst eine ältere Version ein. Brauchst du die ältere bewusst, geht das nur im Terminal mit <code>lifeagents update --version &lt;Version&gt; --allow-downgrade</code>.</td>
 			</tr>
 			<tr>
-					<td>Dieser Version fehlt ein Teil, den deine Installation braucht</td>
-					<td>Oft liegt deine Version zu weit zurück, und es fehlt ein Zwischenschritt. Gib <code>lifeagents update</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Braucht es einen, nennt dir die Meldung den fertigen Befehl dafür. Führe ihn aus und starte danach das Update noch einmal.</td>
+					<td>Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht</td>
+					<td>Meist ist deine Version zu alt für den direkten Weg, und es fehlt ein <a href="#zwischenschritt">Zwischenschritt</a>.</td>
 			</tr>
 			<tr>
 					<td>Ein anderes Update läuft schon</td>
@@ -294,6 +294,16 @@
 	</tbody>
 </table>
 <p>Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit <code>lifeagents update</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</p>
+<h3 id="zwischenschritt">Erst ein Zwischenschritt</h3>
+<p>Von einer Version vor v0.66.0 kommst du nicht direkt auf die neueste. Du installierst erst v0.66.0 und danach die neueste.</p>
+<p><strong>Daran erkennst du es:</strong> In der Nachricht steht „Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht“ und weiter unten bei „Technische Details“ das Wort „Zwischenschritt“. Vielleicht steht dort auch „Du musst jetzt nichts tun“. Dein Assistent läuft zwar weiter, neue Versionen bekommst du aber erst nach dem Zwischenschritt.</p>
+<ol>
+<li>Öffne auf dem Rechner, auf dem dein Assistent läuft, das Textfenster: mit der Start-App auf dem Mac das Programm „Terminal“, unter Windows die „PowerShell“, auf einem Linux-Server dessen Terminal. In der Start-App selbst und im Chat geht dieser Schritt nicht.</li>
+<li>Gib diesen Befehl ein: <code>docker exec -it lifeagents-master lifeagents update --version v0.66.0</code>. Nennt die Nachricht einen anderen, nimm den aus der Nachricht.</li>
+<li>Warte ein paar Minuten und gib dann <code>docker exec -it lifeagents-master lifeagents version</code> ein. Steht dort v0.66.0, ist der Zwischenschritt fertig. Steht dort noch die alte Version, warte noch etwas.</li>
+<li>Aktualisiere jetzt wie gewohnt: <code>docker exec -it lifeagents-master lifeagents update</code>.</li>
+</ol>
+<p>Zwischen dem angehaltenen Update und dem letzten Schritt kann <code>lifeagents doctor</code> Rotes zeigen, obwohl der Bot läuft. Das ist in dieser Zeit normal. Prüfe erst wieder, wenn die neueste Version installiert ist.</p>
 <h2 id="security">Sicherheitswarnung: nicht installiert</h2>
 <p>Das Update wurde <strong>nicht</strong> installiert, weil die heruntergeladene Datei keine gültige Unterschrift des Projekts trägt oder nicht zu ihrer Prüfsumme passt. Dein System läuft unverändert weiter. Steht in der Nachricht, dass ein früheres Update noch nicht fertig ist, läuft dein Assistent bis dahin vielleicht nicht vollständig.</p>
 <p><strong>Bitte nichts weiter tun</strong> und das Update auch nicht von Hand einspielen. Ein solcher Fall kann heißen, dass jemand eine veränderte Version untergeschoben hat. Melde es über den Knopf <strong>Problem melden</strong> (siehe <a href="#melden">unten</a>). Der Bot bietet hier absichtlich keinen Wiederholen-Knopf an.</p>

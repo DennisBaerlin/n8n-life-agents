@@ -74,6 +74,7 @@ cat > "$RWT/stubs.sh" <<'STUB'
 SWAP_DIR="$RW/swap"; SWAP_STATE="$RW/swap/state"; UPGRADE_STATE_DIR="$RW/state"; UPGRADE_MARKER="$RW/state/upgrade.pending"
 UPGRADE_BACKUP_DIR="$RW/bk"; RB_NOTE="$RW/state/rollback.pending"; UPDATE_TICK_STATE="$RW/state/tick"; N8N_DB_NAME=n8n; LA_COMPOSE_FILE="$RW/compose.yml"
 lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }
+eval "$(declare -f schema_baseline_guard | sed '1s/schema_baseline_guard/_rw_sperre/')"
 for f in require_root update_lock_acquire load_install_env schema_baseline_guard reach_prepare apply_db_timezone _ask_initial_packages \
          resolve_household_timezone prepare_db_access telegram_webhook_preflight _preflight_summary \
          install_card_renderer install_kern ensure_lifeagents_dir register_package seed_data menus_defer_begin \
@@ -82,6 +83,7 @@ for f in require_root update_lock_acquire load_install_env schema_baseline_guard
          n8n_patches_prune images_prune_own pg_wait_ready _upg_carry_backup_keys rt_image_ensure rt_target_images \
          lifeagents_db_name; do eval "$f() { :; }"; done
 OWNER_CONNECT_RESULT=connected
+schema_baseline_guard() { [ "$RW_FAIL" != schritt ] || { schema_baseline_missing() { :; }; _rw_sperre; }; }
 rt_wait_healthy() { return 1; }
 wait_n8n_health() { [ "$(cat "$RW/n8n")" = an ]; }
 notify_owner_telegram() { [ "${RW_TG:-200}" != haengt ] || SECONDS=$((SECONDS + 20)); [ "${RW_TG:-200}" = 200 ] || return 1; printf "%s\n" "${1//$'\n'/ }" >> "$RW/tg"; }
@@ -183,6 +185,7 @@ pg_su_psql() {
     *'SELECT oid FROM pg_database'*) n="${a##*datname = \'}"; cat "$RW/dbs/${n%%\'*}/oid" 2>/dev/null || true ;;
     *aclexplode*) [ "${RW_PG:-}" != rechte ] || return 2; case "$(cat "$RW/dbs/${db}/inhalt")" in unvollstaendig*|leer) echo 0 ;; *) echo 2 ;; esac ;;
     *pg_database_size*) echo 100 ;;
+    *'UPDATE core.update_requests'*) rw_punkt "auftrag $db"; [ ! -e "$RW/dbs/$db/auftrag" ] || echo zu > "$RW/dbs/$db/auftrag" ;;
     *'SELECT 1 FROM pg_database'*) [ ! -d "$RW/dbs/n8n" ] || echo 1 ;;
   esac
 }
@@ -191,6 +194,7 @@ pg_su_stdin() {
   case "$*" in *pg_restore*--create*) rw_db_neu n8n leer || return 1; n=n8n ;; esac
   rw_punkt "herstellen $n"; echo "unvollstaendig $neu" > "$RW/dbs/$n/inhalt"; [ "$RW_FAIL" != herstellen ] || return 1
   rw_punkt "herstellen-halb $n"; echo "$neu" > "$RW/dbs/$n/inhalt"
+  [ ! -e "$RW/auftrag" ] || echo offen > "$RW/dbs/$n/auftrag"   # die Sicherung entstand waehrend eines Auftrags aus dem Chat
 }
 _upg_load_backup_key() { _UPG_KEY="${RW_KEY-k}"; _UPG_KEY_TABLE=core.backup_key; }
 _upg_has_user_data() { return 1; }

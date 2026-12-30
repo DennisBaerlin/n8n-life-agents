@@ -674,4 +674,25 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'FAIL [19c danach gelungen oder zu alt -> nichts]: % / %', current_setting('test.h_danach_gut'), current_setting('test.h_alt'); END IF;
 END $$;
 
+-- ---------- 20) Rueckweg: Die Sicherung traegt den Auftrag offen in sich, uebernommen oder noch nicht. Danach meldet ihn niemand, und kein Lauf
+-- uebernimmt ihn. Dieselbe Anweisung wie in provisioning/lib/rollback.sh (_rb_data); beim Aendern beide anfassen. ----------
+DELETE FROM core.update_requests;
+INSERT INTO core.update_requests (tag, claimed_at, from_version) VALUES ('v0.16.0', now(), 'v0.15.0');
+UPDATE core.update_requests SET claimed_at = coalesce(claimed_at, now()), finished_at = now(), outcome = 'superseded' WHERE finished_at IS NULL;
+INSERT INTO core.update_requests (tag) VALUES ('v0.16.0');
+UPDATE core.update_requests SET claimed_at = coalesce(claimed_at, now()), finished_at = now(), outcome = 'superseded' WHERE finished_at IS NULL;
+\set stand 'v0.15.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_zurueck', :'upd_help', TRUE);
+DO $$
+DECLARE r jsonb;
+BEGIN
+  r := core.fn_update_request_claim('{"installed":"v0.15.0","report":true}');
+  IF r <> '{"recovered":[],"claimed":null}'::jsonb THEN RAISE EXCEPTION 'FAIL [20a nach dem Rueckweg offen]: %', r; END IF;
+  r := core.fn_update_report_due('{}');
+  IF r <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [20b Meldung faellig]: %', r; END IF;
+  IF current_setting('test.h_zurueck') <> '' THEN RAISE EXCEPTION 'FAIL [20c doctor raet zum Fortsetzen]: %', current_setting('test.h_zurueck'); END IF;
+  IF (SELECT count(*) FROM core.update_requests WHERE outcome = 'superseded') <> 2 THEN RAISE EXCEPTION 'FAIL [20d beide geschlossen]'; END IF;
+END $$;
+
 ROLLBACK;

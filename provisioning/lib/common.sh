@@ -28,7 +28,15 @@ warn() {
 err()  { printf '%s[x]%s %s\n' "$_C_RED"    "$_C_RST" "$*" >&2; }
 # die: nur in der Haupt-Shell zaehlt ein Abbruch als gescheitertes Update (Ergebnis-Datei, s. result_set) — ein `die` in
 # einer Subshell (Paket-Install `( pkg_install_one )`, $(...)) beendet nur diesen Teil, der Lauf geht weiter.
-die()  { err "$*"; [ "${BASH_SUBSHELL:-0}" -eq 0 ] && result_set status failed; exit 1; }
+# Hat der Lauf es dem Owner schon selbst gesagt (_tell_unchanged, release_inputs.sh), endet er mit 0.
+die() {
+  err "$*"
+  if [ "${BASH_SUBSHELL:-0}" -eq 0 ]; then
+    result_set status failed
+    if declare -F _tell_unchanged >/dev/null && _tell_unchanged "$*"; then exit 0; fi
+  fi
+  exit 1
+}
 # die_because <reason_code> <text> — wie die, merkt aber den festen Grund fuer die Fehler-Hilfe im Chat
 # (Codes und ihre Texte: core.fn_update_report; neue Abbruchstelle = neuer Code dort).
 die_because() { [ "${BASH_SUBSHELL:-0}" -eq 0 ] && result_set reason_code "$1"; shift; die "$@"; }
